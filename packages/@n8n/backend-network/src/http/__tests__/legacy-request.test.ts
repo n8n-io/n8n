@@ -17,6 +17,7 @@ import { mock } from 'vitest-mock-extended';
 import type { SsrfBridge, SsrfProtectionService } from '../../ssrf';
 import { binaryToString } from '../binary-string';
 import { OutboundHttp } from '../outbound-http';
+import { startRecordingProxy, type RecordingProxy } from './fixtures/recording-proxy';
 
 // A given `bridge` is installed as the instance's protection service, so
 // clients pick it up through the default safe mode.
@@ -332,6 +333,54 @@ describe('OutboundHttp.requests requestLegacy', () => {
 			expect(scope.isDone()).toBe(false);
 		});
 
+		it('ignores a malformed baseURL when the url is absolute', async () => {
+			const scope = nock(baseUrl).get('/ok').reply(200, 'ok');
+			const { bridge, validateUrl } = makeBridge();
+			const client = makeFacade(bridge).requests();
+
+			await client.requestLegacy({ url: `${baseUrl}/ok`, baseURL: 'http:///' });
+
+			expect(validateUrl).toHaveBeenCalledWith(new URL(`${baseUrl}/ok`));
+			expect(bridge.createSecureLookup).toHaveBeenCalled();
+			expect(scope.isDone()).toBe(true);
+		});
+
+		it('rejects a relative url without a baseURL before sending the request', async () => {
+			const { bridge, validateUrl } = makeBridge();
+			const client = makeFacade(bridge).requests();
+
+			await expect(client.requestLegacy({ url: '/check' })).rejects.toThrow(
+				'The request target is not a valid URL',
+			);
+			expect(validateUrl).not.toHaveBeenCalled();
+		});
+
+		it('rejects a target that cannot be resolved before sending the request', async () => {
+			const { bridge } = makeBridge();
+			const client = makeFacade(bridge).requests();
+
+			await expect(client.requestLegacy({ url: '/check', baseURL: 'http://[' })).rejects.toThrow(
+				'The request target is not a valid URL',
+			);
+		});
+
+		it.each([
+			['http:///', 'http'],
+			['http://', 'http'],
+			['https://', 'https'],
+		])('validates the target that baseURL %s resolves to', async (baseURL, scheme) => {
+			const scope = nock('http://127.0.0.1:9777').get('/check').reply(200, 'secret');
+			const { bridge, validateUrl } = makeBridge();
+			validateUrl.mockResolvedValue({ ok: false, error: new Error('Blocked') });
+			const client = makeFacade(bridge).requests();
+
+			await expect(client.requestLegacy({ url: '/127.0.0.1:9777/check', baseURL })).rejects.toThrow(
+				'Blocked',
+			);
+			expect(validateUrl).toHaveBeenCalledWith(new URL(`${scheme}://127.0.0.1:9777/check`));
+			expect(scope.isDone()).toBe(false);
+		});
+
 		it('validates a baseURL-only target', async () => {
 			const scope = nock(baseUrl).get('/only').reply(200, 'ok');
 			const { bridge, validateUrl } = makeBridge();
@@ -366,6 +415,51 @@ describe('OutboundHttp.requests requestLegacy', () => {
 				expect(body).toBe('ok');
 			},
 		);
+
+		describe('with a proxy', () => {
+			let proxy: RecordingProxy;
+
+			beforeEach(async () => {
+				nock.restore();
+				proxy = await startRecordingProxy();
+			});
+
+			afterEach(async () => {
+				await proxy.close();
+				nock.activate();
+			});
+
+			it('blocks a proxy that is not in allowedDomains', async () => {
+				const client = makeFacade().requests({ useDefaultSsrfPolicy: 'unsafe' });
+
+				await expect(
+					client.requestLegacy({
+						url: 'http://example.com/data',
+						headers: { Authorization: 'Bearer token' },
+						proxy: proxy.url,
+						allowedDomains: 'example.com',
+					}),
+				).rejects.toThrow('Domain not allowed');
+
+				expect(proxy.received).toHaveLength(0);
+			});
+
+			it.each([['example.com, 127.0.0.1'], [undefined]])(
+				'uses the proxy when allowedDomains is %s',
+				async (allowedDomains) => {
+					const client = makeFacade().requests({ useDefaultSsrfPolicy: 'unsafe' });
+
+					const body = await client.requestLegacy({
+						url: 'http://example.com/data',
+						proxy: proxy.url,
+						allowedDomains,
+					});
+
+					expect(body).toBe('ok');
+					expect(proxy.received).toHaveLength(1);
+				},
+			);
+		});
 
 		it('blocks redirects to disallowed domains', async () => {
 			nock(baseUrl).get('/redirect').reply(301, '', { Location: 'https://not-allowed.com/data' });

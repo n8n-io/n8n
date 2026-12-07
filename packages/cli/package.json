@@ -1,6 +1,7 @@
 {
   "name": "n8n",
-  "version": "2.50.0",
+  "version": "3.5.0",
+  "private": true,
   "description": "n8n Workflow Automation Tool",
   "main": "dist/index",
   "types": "dist/index.d.ts",
@@ -57,7 +58,7 @@
     "workflow"
   ],
   "engines": {
-    "node": ">=24.0.0"
+    "node": ">=26.0.0"
   },
   "files": [
     "bin",
@@ -92,6 +93,7 @@
     "@types/mime-types": "catalog:",
     "@types/ms": "catalog:",
     "@types/multer": "^2.1.0",
+    "@types/parseurl": "catalog:",
     "@types/pg": "^8.15.6",
     "@types/psl": "^1.1.0",
     "@types/replacestream": "^4.0.1",
@@ -170,6 +172,7 @@
     "@n8n/backend-module-execution-ledger": "workspace:*",
     "@n8n/backend-module-execution-limits": "workspace:*",
     "@n8n/backend-module-insights": "workspace:*",
+    "@n8n/backend-module-mcp-servers": "workspace:*",
     "@n8n/backend-module-quick-connect": "workspace:*",
     "@n8n/backend-module-workflow-builder": "workspace:*",
     "@n8n/backend-network": "workspace:*",
@@ -202,7 +205,7 @@
     "@n8n/workflow-engine-check": "workspace:*",
     "@n8n/workflow-sdk": "workspace:*",
     "@n8n_io/ai-assistant-sdk": "catalog:",
-    "@n8n_io/license-sdk": "4.3.0",
+    "@n8n_io/license-sdk": "4.4.0",
     "@opentelemetry/api": "catalog:",
     "@opentelemetry/core": "2.10.0",
     "@opentelemetry/exporter-trace-otlp-grpc": "^0.221.0",
@@ -245,7 +248,7 @@
     "handlebars": "4.7.10",
     "helmet": "8.1.0",
     "http-proxy-middleware": "^3.0.7",
-    "ioredis": "5.3.2",
+    "ioredis": "catalog:",
     "isbot": "3.6.13",
     "isolated-vm": "catalog:",
     "jose": "^6.2.9",
@@ -275,6 +278,7 @@
     "otpauth": "9.1.1",
     "p-cancelable": "2.1.1",
     "p-limit": "catalog:",
+    "parseurl": "catalog:",
     "pdf-parse": "catalog:",
     "pg": "catalog:",
     "picocolors": "catalog:",
@@ -285,7 +289,7 @@
     "raw-body": "3.0.0",
     "reflect-metadata": "catalog:",
     "replacestream": "4.0.3",
-    "samlify": "2.13.0",
+    "samlify": "2.15.1",
     "semver": "catalog:",
     "shelljs": "0.10.0",
     "simple-git": "catalog:",

@@ -10,6 +10,7 @@ import PromotionEnvironmentDisconnect from '../commands/promotion-environment/di
 import PromotionEnvironmentGet from '../commands/promotion-environment/get';
 import PromotionEnvironmentListChanges from '../commands/promotion-environment/list-changes';
 import PromotionEnvironmentListProjects from '../commands/promotion-environment/list-projects';
+import PromotionEnvironmentPromoteCheck from '../commands/promotion-environment/promote-check';
 import PromotionEnvironmentRemoveProject from '../commands/promotion-environment/remove-project';
 import PromotionEnvironmentUpdate from '../commands/promotion-environment/update';
 import PromotionProviderDelete from '../commands/promotion-provider/delete';
@@ -18,6 +19,8 @@ import PromotionProviderList from '../commands/promotion-provider/list';
 import PromotionProviderListBranches from '../commands/promotion-provider/list-branches';
 import PromotionProviderListRepositories from '../commands/promotion-provider/list-repositories';
 import PromotionProviderUpdate from '../commands/promotion-provider/update';
+import PromotionReviewGet from '../commands/promotion-review/get';
+import PromotionReviewList from '../commands/promotion-review/list';
 import PromotionSettingsGet from '../commands/promotion-settings/get';
 import PromotionSettingsUpdate from '../commands/promotion-settings/update';
 import { commands } from '../index';
@@ -96,6 +99,20 @@ const CASES: WiringCase[] = [
 		callArgs: ['prov-1'],
 	},
 	{
+		title: 'promotion-review list',
+		commandClass: PromotionReviewList,
+		flags: { state: 'closed', limit: 5 },
+		method: 'listPromotionReviews',
+		callArgs: ['closed', 5],
+	},
+	{
+		title: 'promotion-review get',
+		commandClass: PromotionReviewGet,
+		args: { id: 'rev-1' },
+		method: 'getPromotionReview',
+		callArgs: ['rev-1'],
+	},
+	{
 		title: 'promotion-environment get',
 		commandClass: PromotionEnvironmentGet,
 		args: { id: 'env-1' },
@@ -149,6 +166,13 @@ const CASES: WiringCase[] = [
 		args: { projectId: 'proj-1', direction: 'promote' },
 		method: 'listProjectPromotionChanges',
 		callArgs: ['proj-1', 'promote'],
+	},
+	{
+		title: 'promotion-environment promote-check',
+		commandClass: PromotionEnvironmentPromoteCheck,
+		args: { id: 'env-1' },
+		method: 'getPromoteCheck',
+		callArgs: ['env-1'],
 	},
 	{
 		title: 'promotion-environment add-project',
@@ -210,31 +234,24 @@ describe('promotion-settings', () => {
 		expect(commands['promotion-settings:update']).toBe(PromotionSettingsUpdate);
 	});
 
-	it('update keeps the settings of the flags that were left out', async () => {
+	it('update sends only the settings of the flags that were given', async () => {
 		const command = instantiate(PromotionSettingsUpdate);
 		const internals = command as unknown as Internals;
 		const updatePromotionSettings = vi.fn().mockResolvedValue({});
-		const client = {
-			getPromotionSettings: vi.fn().mockResolvedValue({
-				whoCanPromote: 'instanceAdmins',
-				whoCanApprove: 'projectAdmins',
-				whoCanApply: 'instanceAdmins',
-			}),
-			updatePromotionSettings,
-		};
+		const client = { updatePromotionSettings };
 		vi.spyOn(internals, 'parse').mockResolvedValue({
 			args: {},
-			flags: { 'who-can-promote': 'projectAdminsAndEditors' },
+			flags: { 'who-can-promote': 'projectAdminsAndEditors', 'require-approval': 'alwaysRequired' },
 		});
 		vi.spyOn(internals, 'getClient').mockReturnValue(client as unknown as N8nClient);
 		vi.spyOn(internals, 'output').mockImplementation(() => {});
 
 		await command.run();
 
+		// The API keeps the other settings, so a newer change by another admin stays.
 		expect(updatePromotionSettings).toHaveBeenCalledWith({
 			whoCanPromote: 'projectAdminsAndEditors',
-			whoCanApprove: 'projectAdmins',
-			whoCanApply: 'instanceAdmins',
+			requireApproval: 'alwaysRequired',
 		});
 	});
 });

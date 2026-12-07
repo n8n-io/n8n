@@ -17,7 +17,6 @@ vi.mock('@n8n/instance-ai', async () => {
 		resolvePromptProfile: profiles.resolvePromptProfile,
 		MAX_STEPS: profiles.MAX_STEPS,
 		createThreadApprovalContext: profiles.createThreadApprovalContext,
-		threadTargetsAgent: profiles.threadTargetsAgent,
 		assertInstanceAiPromptVersion: profiles.assertInstanceAiPromptVersion,
 		CONCISE_PROMPT_VERSION: profiles.CONCISE_PROMPT_VERSION,
 		SELF_HEALING_PROFILE_VERSION: profiles.SELF_HEALING_PROFILE_VERSION,
@@ -38,8 +37,11 @@ vi.mock('@n8n/instance-ai', async () => {
 		threadProvenanceMetadata: vi.fn(() => ({ thread_source: 'evals' })),
 		orchestratorAgentId: (runId: string) => `orchestrator-${runId}`,
 		deriveInstanceContextReach: profiles.deriveInstanceContextReach,
+		parseMcpServerTarget: profiles.parseMcpServerTarget,
 		WorkSummaryAccumulator: profiles.WorkSummaryAccumulator,
 		mergeInstanceContextReach: profiles.mergeInstanceContextReach,
+		deriveAssistantUsageTier: profiles.deriveAssistantUsageTier,
+		listAssistantToolsUsed: profiles.listAssistantToolsUsed,
 		suspendedInstanceContextSchema: profiles.suspendedInstanceContextSchema,
 		enrichMessageWithBackgroundTasks: profiles.enrichMessageWithBackgroundTasks,
 		patchThread: vi.fn(async () => {}),
@@ -239,6 +241,7 @@ vi.mock('@/permissions.ee/check-access', () => ({
 
 import {
 	createRuntimeSkillSource,
+	OutputLimitReachedError,
 	type ScopedMemoryTaskEvent,
 	type SerializableAgentState,
 } from '@n8n/agents';
@@ -287,6 +290,7 @@ import type { Mock, MockedFunction } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import { InstanceAiBuilderDelegateAdapterService } from '../instance-ai-builder-delegate.adapter';
+import type { InstanceAiCreditService } from '../instance-ai-credit.service';
 import { ForbiddenError, UserError } from '@n8n/errors';
 
 import { EvalThreadCredentialAllowlistService } from '../eval/thread-credential-allowlist.service';
@@ -314,6 +318,7 @@ import type {
 	RebuildSuspendedRunOutcome,
 	ResumableOrphan,
 } from '../suspended-run-restorer.service';
+import type { AssistantTurnRuntime } from '../turn-setup/assistant-turn-runtime';
 
 type StartRunServiceInternals = {
 	startRun: InstanceAiService['startRun'];
@@ -592,6 +597,7 @@ type TerminalGuardOrderServiceInternals = {
 	finalizeCancelledSuspendedRun: (run: SuspendedRunState<User>, reason?: string) => Promise<void>;
 	runState: {
 		setPromptVersion: Mock;
+		setSetupPanelEnabled: Mock;
 		getPromptVersion: Mock;
 		getPromptConfiguration: Mock;
 		setPromptConfiguration: Mock;
@@ -726,6 +732,7 @@ function createTerminalGuardOrderService(): TerminalGuardOrderServiceInternals {
 	Object.assign(service, { agentFactory: { disconnectMcpClients: vi.fn(async () => {}) } });
 	service.runState = {
 		setPromptVersion: vi.fn(),
+		setSetupPanelEnabled: vi.fn(),
 		getPromptVersion: vi.fn(),
 		getPromptConfiguration: vi.fn(),
 		setPromptConfiguration: vi.fn(),
@@ -817,7 +824,7 @@ function stubInitialRunSurface(
 ): void {
 	Object.assign(service, {
 		adapterService: {
-			resolveExperimentGates: vi.fn(async () => ({ nodeContextEnabled: false })),
+			resolveExperimentGates: vi.fn(async () => ({})),
 		},
 		resolveContextAttachments: vi.fn(() => []),
 		createProxyRunConfig: vi.fn(async () => ({})),
@@ -1004,7 +1011,6 @@ describe('InstanceAiService — runtime workspace setup', () => {
 				conversationHistoryEnabled: false,
 				draftWorkflowPreviewEnabled: false,
 				nodeUsageEnabled: !instanceContextEnabled,
-				nodeContextEnabled: false,
 				folderExplorationEnabled: false,
 				instanceContextEnabled,
 			}),
@@ -1358,7 +1364,6 @@ describe('InstanceAiService — runtime workspace setup', () => {
 				draftWorkflowPreviewEnabled: false,
 				conciseStyleEnabled: concise,
 				nodeUsageEnabled: false,
-				nodeContextEnabled: false,
 				folderExplorationEnabled: true,
 				assistantSkillsEnabled: enabled,
 			}),
@@ -1974,7 +1979,7 @@ describe('InstanceAiService — self-healing launcher', () => {
 			expect.any(String),
 			[],
 			fakeUser.id,
-			expect.objectContaining({ errorMessage: 'Not authorized for this thread' }),
+			expect.objectContaining({ errorSource: 'exception' }),
 		);
 		expect(createContext).not.toHaveBeenCalled();
 		expect(service.agentMemory.getThreadProjectId).not.toHaveBeenCalled();
@@ -2573,7 +2578,7 @@ type SuspendedRunResumeServiceInternals = {
 				customText?: string;
 				skipped?: boolean;
 			}>;
-			action?: 'apply' | 'test-trigger';
+			action?: 'apply';
 			resourceDecision?: string;
 			connectedSlugs?: string[];
 		},
@@ -2841,6 +2846,23 @@ describe('InstanceAiService — suspended run user revalidation', () => {
 		);
 	});
 
+	it('records the answer to the card as Assistant usage', async () => {
+		const service = Object.assign(createSuspendedRunResumeService(), {
+			agentMemory: { getThreadProjectId: vi.fn(async () => 'project-1') },
+			usageService: { recordAction: vi.fn(async () => {}) },
+		});
+		service.revalidateActiveUser.mockResolvedValue(fakeUser);
+
+		await service.resumeSuspendedRun('user-1', 'req-1', { approved: false });
+
+		await vi.waitFor(() =>
+			expect(service.usageService.recordAction).toHaveBeenCalledWith(
+				{ userId: 'user-1', threadId: 'thread-a', projectId: 'project-1' },
+				{ type: 'card-answered', data: { toolName: 'workflows', approved: false } },
+			),
+		);
+	});
+
 	it('stamps the browser extension dimensions on the approval-resume trace', async () => {
 		const service = createSuspendedRunResumeService();
 		service.revalidateActiveUser.mockResolvedValue(fakeUser);
@@ -3085,7 +3107,7 @@ describe('InstanceAiService — suspended run user revalidation', () => {
 				threadId: 'thread-a',
 				runId: 'run-1',
 				status: 'errored',
-				errorInfo: { errorMessage: 'Agent rebuild failed', errorSource: 'exception' },
+				errorInfo: { errorSource: 'exception' },
 			}),
 		);
 		expect(service.runState.clearActiveRun).toHaveBeenCalled();
@@ -3429,7 +3451,6 @@ describe('InstanceAiService — terminal response guard wiring', () => {
 		expect(service.telemetry.track).toHaveBeenCalledWith('Builder generation errored', {
 			thread_id: 'thread-a',
 			run_id: 'run-1',
-			error_message: 'provider failed',
 			error_source: 'exception',
 			user_id: 'user-1',
 			prompt_version: 'concise@1',
@@ -3597,23 +3618,20 @@ describe('InstanceAiService — terminal response guard wiring', () => {
 		expect(service.telemetry.track).toHaveBeenCalledWith('Builder generation errored', {
 			thread_id: 'thread-a',
 			run_id: 'run-1',
-			error_message: 'model overloaded',
 			error_source: 'stream',
 			user_id: 'user-1',
 			prompt_version: 'default@1',
 		});
 	});
 
-	it('scrubs secrets from the "Builder generation errored" message', async () => {
+	it('sends "Builder generation errored" without the error text', async () => {
 		const service = createTerminalGuardOrderService();
 		const abortController = new AbortController();
 		mockClaimedResumeResult({
 			status: 'errored',
 			agentRunId: 'agent-run-1',
 			text: Promise.resolve(''),
-			error: new Error(
-				'provider rejected key sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
-			),
+			error: new Error('provider failed'),
 			workSummary: emptyWorkSummary(),
 		});
 
@@ -3631,11 +3649,118 @@ describe('InstanceAiService — terminal response guard wiring', () => {
 			},
 		);
 
-		expect(service.telemetry.track).toHaveBeenCalledWith(
-			'Builder generation errored',
-			expect.objectContaining({
-				error_message: 'provider rejected key [REDACTED]',
-			}),
+		const errored = service.telemetry.track.mock.calls.find(
+			([event]) => event === 'Builder generation errored',
+		);
+		expect(errored?.[1]).toMatchObject({ thread_id: 'thread-a', run_id: 'run-1' });
+		expect(errored?.[1]).not.toHaveProperty('error_message');
+	});
+
+	it('sends "Builder sent message" without the reply text', async () => {
+		const service = createTerminalGuardOrderService();
+		const abortController = new AbortController();
+		mockClaimedResumeResult({
+			status: 'completed',
+			agentRunId: 'agent-run-1',
+			text: Promise.resolve('done'),
+			workSummary: emptyWorkSummary(),
+		});
+
+		await service.processResumedStream(
+			{},
+			{},
+			{
+				runId: 'run-1',
+				agentRunId: 'agent-run-1',
+				threadId: 'thread-a',
+				user: fakeUser,
+				toolCallId: 'tool-call-1',
+				signal: abortController.signal,
+				abortController,
+			},
+		);
+
+		const sent = service.telemetry.track.mock.calls.find(
+			([event]) => event === 'Builder sent message',
+		);
+		expect(sent?.[1]).toStrictEqual({ thread_id: 'thread-a' });
+	});
+
+	it('sends an intermediate "Builder sent message" without the text when a resumed run suspends', async () => {
+		const service = createTerminalGuardOrderService();
+		vi.spyOn(service.terminalOutcome, 'evaluateWaitingResponse').mockResolvedValue(undefined);
+		const abortController = new AbortController();
+		mockClaimedResumeResult({
+			status: 'suspended',
+			agentRunId: 'agent-run-1',
+			text: Promise.resolve('One question first.'),
+			workSummary: emptyWorkSummary(),
+			suspension: { toolCallId: 'tool-call-1', requestId: 'req-1', suspendPayload: {} },
+		});
+
+		await service.processResumedStream(
+			{},
+			{},
+			{
+				runId: 'run-1',
+				agentRunId: 'agent-run-1',
+				threadId: 'thread-a',
+				user: fakeUser,
+				toolCallId: 'tool-call-1',
+				signal: abortController.signal,
+				abortController,
+			},
+		);
+
+		const sent = service.telemetry.track.mock.calls.find(
+			([event]) => event === 'Builder sent message',
+		);
+		expect(sent?.[1]).toStrictEqual({ thread_id: 'thread-a', is_intermediate: true });
+	});
+
+	it('records the tokens of a resumed run as Assistant usage', async () => {
+		const service = Object.assign(createTerminalGuardOrderService(), {
+			agentMemory: { getThreadProjectId: vi.fn(async () => 'project-1') },
+			usageService: { recordTokens: vi.fn(async () => {}) },
+		});
+		const abortController = new AbortController();
+		const usage: BuilderUsageItem[] = [
+			{
+				type: 'llmTokens',
+				model: 'anthropic/claude-sonnet',
+				uncachedInput: 80,
+				cacheRead: 20,
+				cacheWrite: 0,
+				output: 20,
+			},
+		];
+		mockClaimedResumeResult({
+			status: 'completed',
+			agentRunId: 'agent-run-1',
+			text: Promise.resolve('done'),
+			workSummary: emptyWorkSummary(),
+			usage: { promptTokens: 100, completionTokens: 20, totalTokens: 120, costUsd: 0, usage },
+		});
+
+		await service.processResumedStream(
+			{},
+			{},
+			{
+				runId: 'run-1',
+				agentRunId: 'agent-run-1',
+				threadId: 'thread-a',
+				user: fakeUser,
+				toolCallId: 'tool-call-1',
+				signal: abortController.signal,
+				abortController,
+			},
+		);
+
+		await vi.waitFor(() =>
+			expect(service.usageService.recordTokens).toHaveBeenCalledWith(
+				{ userId: 'user-1', threadId: 'thread-a', projectId: 'project-1' },
+				usage,
+			),
 		);
 	});
 
@@ -3676,7 +3801,6 @@ describe('InstanceAiService — terminal response guard wiring', () => {
 		);
 		expect(service.telemetry.track).toHaveBeenCalledWith('Builder sent message', {
 			thread_id: 'thread-a',
-			message: 'done',
 			prompt_version: 'concise@1',
 		});
 		expect(service.telemetry.track).toHaveBeenCalledWith('Builder satisfied user intent', {
@@ -4851,7 +4975,6 @@ describe('InstanceAiService — run error reporter lifecycle', () => {
 		expect(service.telemetry.track).toHaveBeenCalledWith('Builder generation errored', {
 			thread_id: 'thread-a',
 			run_id: 'run-1',
-			error_message: 'checkpoint unavailable',
 			error_source: 'stream',
 			user_id: 'user-1',
 			prompt_version: 'concise@1',
@@ -4940,7 +5063,6 @@ describe('InstanceAiService — run error reporter lifecycle', () => {
 		expect(service.telemetry.track).toHaveBeenCalledWith('Builder generation errored', {
 			thread_id: 'thread-a',
 			run_id: 'run-1',
-			error_message: 'Invalid resume payload: data must NOT have additional properties',
 			error_source: 'exception',
 			user_id: 'user-1',
 		});
@@ -5283,6 +5405,38 @@ describe('InstanceAiService — run error reporter lifecycle', () => {
 		);
 	});
 
+	// A main that has not run a turn for this thread (restart, multi-main) has no flag yet.
+	it('reads the setup panel flag of the user when the environment fails before the turn', async () => {
+		const service = createTerminalGuardOrderService();
+		stubInitialRunSurface(service);
+		const registry = new RunStateRegistry<User>((user) => user.id);
+		Object.assign(service.runState, {
+			setSetupPanelEnabled: registry.setSetupPanelEnabled.bind(registry),
+			hasSuspendedRun: vi.fn(() => false),
+		});
+		Object.assign(service, {
+			adapterService: {
+				resolveExperimentGates: vi.fn(async () => ({
+					setupPanelEnabled: true,
+				})),
+			},
+			createExecutionEnvironment: vi.fn(async () => {
+				throw new Error('Model resolution failed');
+			}),
+		});
+		service.finalizeRun = vi.fn(async () => {});
+		service.taskProjector = { syncFromWorkflowLoop: vi.fn(async () => {}) };
+		const flagSeenByFollowUp: boolean[] = [];
+		service.maybeStartWorkflowSetupFollowUp = vi.fn(async (_user: User, threadId: string) => {
+			flagSeenByFollowUp.push(registry.isSetupPanelEnabled(threadId));
+		});
+
+		await service.executeRun(fakeUser, 'thread-a', 'run-1', 'Hello', new AbortController());
+
+		expect(service.maybeStartWorkflowSetupFollowUp).toHaveBeenCalledTimes(1);
+		expect(flagSeenByFollowUp).toEqual([true]);
+	});
+
 	describe('after a user stop', () => {
 		const runStoppedNote = {
 			threadId: 'thread-a',
@@ -5488,7 +5642,7 @@ describe('InstanceAiService run input gates', () => {
 			formBaseUrl: 'https://acme.example.com/form',
 			tracing: { createOrchestratorResumeTraceContext: vi.fn(async () => undefined) },
 			adapterService: {
-				resolveExperimentGates: vi.fn(async () => ({ nodeContextEnabled: false })),
+				resolveExperimentGates: vi.fn(async () => ({})),
 			},
 			resolveContextAttachments: vi.fn(() => []),
 			instanceAiErrorReporter: { beginRun: vi.fn(), endRun: vi.fn() },
@@ -5512,6 +5666,7 @@ describe('InstanceAiService run input gates', () => {
 			buildOrchestratorAgentStreamOptions: vi.fn(() => ({})),
 			shouldPreserveHitlOnShutdown: vi.fn(() => true),
 			runState: {
+				setSetupPanelEnabled: vi.fn(),
 				clearActiveRun: vi.fn(),
 				hasSuspendedRun: vi.fn(() => true),
 				getActiveRun: vi.fn(() => undefined),
@@ -5520,6 +5675,7 @@ describe('InstanceAiService run input gates', () => {
 			cloudBrowserTaskService: stubCloudBrowserTaskService(),
 			domainAccessTrackersByThread: new Map(),
 			updateInternalFollowUpFailureStreak: vi.fn(),
+			recordMessage: vi.fn(),
 		}) as {
 			executeRun: (
 				user: User,
@@ -5576,6 +5732,28 @@ describe('InstanceAiService run input gates', () => {
 		expect(input).not.toContain('<instance-urls>');
 	});
 
+	it('records a user turn as a message of the user, and an internal follow-up as none', async () => {
+		const { service } = createRunInputService(false);
+		const { recordMessage } = service as unknown as { recordMessage: Mock };
+
+		await service.executeRun(fakeUser, 'thread-1', 'run-1', 'Hello', new AbortController());
+		await service.executeRun(
+			fakeUser,
+			'thread-1',
+			'run-2',
+			'(continue)',
+			new AbortController(),
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			'workflow_setup',
+		);
+
+		expect(recordMessage).toHaveBeenCalledTimes(1);
+		expect(recordMessage).toHaveBeenCalledWith('user-1', 'thread-1');
+	});
+
 	it.each([true, false])(
 		'forwards the setup panel target and the shared instance gate: %s',
 		async (enabled) => {
@@ -5622,7 +5800,12 @@ describe('InstanceAiService — user message persistence on cancel', () => {
 		memoryService: { getThreadMetadata: Mock };
 		createProxyRunConfig: Mock;
 		isRunDebugEnabled: Mock;
-		runState: { clearActiveRun: Mock; hasSuspendedRun: Mock; getActiveRun: Mock };
+		runState: {
+			setSetupPanelEnabled: Mock;
+			clearActiveRun: Mock;
+			hasSuspendedRun: Mock;
+			getActiveRun: Mock;
+		};
 		domainAccessTrackersByThread: Map<string, unknown>;
 		instanceAiErrorReporter: { beginRun: Mock; endRun: Mock };
 		taskProjector: { syncFromWorkflowLoop: Mock };
@@ -5641,6 +5824,7 @@ describe('InstanceAiService — user message persistence on cancel', () => {
 		service.isRunDebugEnabled = vi.fn(() => false);
 		// hasSuspendedRun → true short-circuits the finally's post-run scheduling
 		service.runState = {
+			setSetupPanelEnabled: vi.fn(),
 			clearActiveRun: vi.fn(),
 			hasSuspendedRun: vi.fn(() => true),
 			getActiveRun: vi.fn(() => undefined),
@@ -5655,7 +5839,7 @@ describe('InstanceAiService — user message persistence on cancel', () => {
 			getExtensionTraceContext: vi.fn(() => ({ connectionState: 'disconnected' })),
 		};
 		service.adapterService = {
-			resolveExperimentGates: vi.fn(async () => ({ nodeContextEnabled: false })),
+			resolveExperimentGates: vi.fn(async () => ({})),
 		};
 		return service;
 	}
@@ -5816,7 +6000,10 @@ describe('InstanceAiService — editor handoff context resources', () => {
 		expect(source).toMatch(
 			/resolveThreadArtifactsTurn\(\s*threadId\s*,\s*threadArtifacts\s*,\s*contextAttachments\s*,/,
 		);
-		expect(source).toMatch(/buildThreadArtifactsBlock\)?\s*\(\s*context\s*,\s*attachments\s*\)/);
+		// The message goes too, so the block can list the resources that it mentions inline.
+		expect(source).toMatch(
+			/buildThreadArtifactsBlock\)?\s*\(\s*context\s*,\s*attachments\s*,\s*message\s*\)/,
+		);
 		expect(source).toMatch(/buildThreadContextBlock\)?/);
 		expect(source).not.toContain('buildContextResourcesBlock');
 		expect(source).not.toContain('EDITOR_CONTEXT_OPEN_TAG');
@@ -7237,7 +7424,7 @@ describe('getThreadMemory', () => {
 			cursor: { lastObservedMessageId: 'm137', lastObservedAt: '2020-01-01T00:00:00.000Z' },
 		});
 		expect(service.observationRepo.findActiveForThread).toHaveBeenCalledWith('thread-1');
-		expect(service.observationCursorRepo.findForThread).toHaveBeenCalledWith('thread-1');
+		expect(service.observationCursorRepo.findForThread).toHaveBeenCalledWith('thread-1', {});
 	});
 
 	it('returns a null cursor and no rows when the observer never ran', async () => {
@@ -7914,5 +8101,190 @@ describe('approval context of orchestrator runs', () => {
 		for (const options of optionsFor(createOptionsService(), undefined)) {
 			expect(options).not.toHaveProperty('approvalContext');
 		}
+	});
+});
+
+describe('InstanceAiService — Assistant usage', () => {
+	const scope = { userId: 'user-1', threadId: 'thread-1', projectId: 'project-1' };
+
+	function createUsageService() {
+		const service = Object.create(InstanceAiService.prototype) as unknown as {
+			recordMessage: InstanceAiService['recordMessage'];
+			createTurnRuntime: (user: User, threadId: string, runId: string) => AssistantTurnRuntime;
+			cloudBrowserCredits: () => { claimRunUsage: InstanceAiCreditService['claimRunUsage'] };
+			createAgentFromEnvironment: (
+				environment: unknown,
+				threadId: string,
+				runId: string,
+				user: User,
+				tracing: undefined,
+			) => Promise<unknown>;
+			agentFactory: { createAgent: Mock };
+			memoryTaskObserverFor: Mock;
+			runState: { getObserverThresholdTokens: Mock };
+			creditService: { claimRunUsage: Mock };
+			agentMemory: { getThreadProjectId: Mock };
+			usageService: {
+				recordAction: Mock;
+				recordArtifact: Mock;
+				recordTokens: Mock;
+				recordAutoApproval: Mock;
+			};
+			threadTabsService: { showArtifactTab: Mock };
+			logger: { warn: Mock };
+			createBrowserCredentialSetupTracker: Mock;
+			isRunDebugEnabled: Mock;
+		};
+		service.agentMemory = { getThreadProjectId: vi.fn(async () => 'project-1') };
+		service.creditService = { claimRunUsage: vi.fn(async () => 3) };
+		service.agentFactory = { createAgent: vi.fn(async () => ({})) };
+		service.memoryTaskObserverFor = vi.fn();
+		service.runState = { getObserverThresholdTokens: vi.fn() };
+		service.usageService = {
+			recordAction: vi.fn(async () => {}),
+			recordArtifact: vi.fn(async () => {}),
+			recordTokens: vi.fn(async () => {}),
+			recordAutoApproval: vi.fn(async () => {}),
+		};
+		service.threadTabsService = { showArtifactTab: vi.fn(async () => {}) };
+		service.logger = { warn: vi.fn() };
+		service.createBrowserCredentialSetupTracker = vi.fn();
+		service.isRunDebugEnabled = vi.fn(() => false);
+		return service;
+	}
+
+	it('records a message of the user in the working project of the thread', async () => {
+		const service = createUsageService();
+
+		service.recordMessage('user-1', 'thread-1');
+
+		await vi.waitFor(() =>
+			expect(service.usageService.recordAction).toHaveBeenCalledWith(scope, {
+				type: 'message-sent',
+			}),
+		);
+	});
+
+	it('logs and continues when the project of the thread does not load', async () => {
+		const service = createUsageService();
+		service.agentMemory.getThreadProjectId.mockRejectedValue(new Error('db down'));
+
+		service.recordMessage('user-1', 'thread-1');
+
+		await vi.waitFor(() =>
+			expect(service.logger.warn).toHaveBeenCalledWith('Failed to record Assistant usage', {
+				threadId: 'thread-1',
+				error: 'db down',
+			}),
+		);
+		expect(service.usageService.recordAction).not.toHaveBeenCalled();
+	});
+
+	it('records the changed artifacts, helper tokens and Auto mode approvals of a turn', async () => {
+		const service = createUsageService();
+		const runtime = service.createTurnRuntime(fakeUser, 'thread-1', 'run-1');
+		const artifact = { type: 'workflow' as const, id: 'wf-1', change: 'modified' as const };
+		const usage: BuilderUsageItem[] = [
+			{
+				type: 'llmTokens',
+				model: 'anthropic/claude-haiku',
+				uncachedInput: 10,
+				cacheRead: 0,
+				cacheWrite: 0,
+				output: 2,
+			},
+		];
+
+		await runtime.onArtifactChanged?.(artifact);
+		runtime.recordModelUsage?.(usage);
+		runtime.recordAutoApproval?.({ toolName: 'workflows', decidedBy: 'judge' });
+
+		await vi.waitFor(() => {
+			expect(service.usageService.recordArtifact).toHaveBeenCalledWith(scope, artifact);
+			expect(service.usageService.recordTokens).toHaveBeenCalledWith(scope, usage);
+			expect(service.usageService.recordAutoApproval).toHaveBeenCalledWith(scope, {
+				toolName: 'workflows',
+				decidedBy: 'judge',
+			});
+		});
+	});
+
+	it('records the tokens of the observer and reflector calls of the agent', async () => {
+		const service = createUsageService();
+		const usage: BuilderUsageItem[] = [
+			{
+				type: 'llmTokens',
+				model: 'anthropic/claude-haiku',
+				uncachedInput: 500,
+				cacheRead: 0,
+				cacheWrite: 0,
+				output: 30,
+			},
+		];
+
+		await service.createAgentFromEnvironment({}, 'thread-1', 'run-1', fakeUser, undefined);
+		const [, runtime] = service.agentFactory.createAgent.mock.calls[0] as [
+			unknown,
+			Pick<AssistantTurnRuntime, 'recordModelUsage'>,
+		];
+		runtime.recordModelUsage?.(usage);
+
+		await vi.waitFor(() =>
+			expect(service.usageService.recordTokens).toHaveBeenCalledWith(scope, usage),
+		);
+	});
+
+	it('records the tokens of a cloud browser task when it claims the credits', async () => {
+		const service = createUsageService();
+		const usage: BuilderUsageItem[] = [
+			{
+				type: 'llmTokens',
+				model: 'anthropic/claude-sonnet',
+				uncachedInput: 40,
+				cacheRead: 0,
+				cacheWrite: 0,
+				output: 8,
+			},
+		];
+
+		const credits = await service
+			.cloudBrowserCredits()
+			.claimRunUsage(fakeUser, 'thread-1', 'task-1', usage, 'completed');
+
+		expect(credits).toBe(3);
+		expect(service.creditService.claimRunUsage).toHaveBeenCalledWith(
+			fakeUser,
+			'thread-1',
+			'task-1',
+			usage,
+			'completed',
+			undefined,
+		);
+		await vi.waitFor(() =>
+			expect(service.usageService.recordTokens).toHaveBeenCalledWith(scope, usage),
+		);
+	});
+});
+
+describe('InstanceAiService — attachments of a failed turn', () => {
+	it('keeps the files when the model only reached its output limit', () => {
+		const service = Object.create(InstanceAiService.prototype) as unknown as {
+			shouldDropTurnAttachments: (args: {
+				turnHadAttachments: boolean;
+				producedNoOutput: boolean;
+				error: unknown;
+			}) => boolean;
+		};
+		const failedTurn = { turnHadAttachments: true, producedNoOutput: true };
+
+		expect(service.shouldDropTurnAttachments({ ...failedTurn, error: new Error('refused') })).toBe(
+			true,
+		);
+		expect(
+			service.shouldDropTurnAttachments({
+				...failedTurn,
+				error: new OutputLimitReachedError('limit reached', 32_000),
+			}),
+		).toBe(false);
 	});
 });

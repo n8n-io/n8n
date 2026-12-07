@@ -1,6 +1,7 @@
 import { wrapUntrustedData, type ExecutionOptions } from '@n8n/agents';
 import type { User } from '@n8n/db';
 import {
+	CLOUD_BROWSER_SUMMARY_MAX_LENGTH,
 	CloudBrowserTaskStorage,
 	createInstanceAiTraceContext,
 	orchestratorAgentId,
@@ -29,6 +30,8 @@ import { nanoid } from 'nanoid';
 import { N8N_VERSION, WORKFLOW_SDK_VERSION } from '@/constants';
 
 import type { BrowserDomainGate } from './browser.helpers';
+import type { SavedLoginPolicy } from './cloud-browser-saved-login-policy';
+import type { CloudBrowserLocalMcpServer } from './cloud-browser-local-mcp-server';
 import type { InstanceAiCloudBrowserService } from './instance-ai-cloud-browser.service';
 import type { InstanceAiCreditService } from '../instance-ai-credit.service';
 import type { SuspendedThreadPersistenceService } from '../suspended-thread-persistence.service';
@@ -42,12 +45,6 @@ import {
 
 /** Same role as the cloud browser agent's. It names the task's events and its untrusted result. */
 const CLOUD_BROWSER_AGENT_ROLE = 'cloud-browser';
-
-/**
- * Longest task summary the orchestrator gets. The agent writes a few sentences, so this only cuts
- * a report that repeats too much page content.
- */
-const TASK_SUMMARY_MAX_LENGTH = 4000;
 
 /** How often the main that runs a task records that it is still alive. */
 export const TASK_ALIVE_INTERVAL_MS = 5 * 60 * 1000;
@@ -71,6 +68,8 @@ export interface InstanceAiCloudBrowserTaskServiceOptions {
 	tracing: Pick<InstanceAiTracingService, 'finalizeBackgroundTaskTracing'>;
 	/** Where the task's trace is sent: through the AI service proxy, or nowhere when unset. */
 	resolveTracingProxyConfig: (user: Pick<User, 'id'>) => Promise<ServiceProxyConfig | undefined>;
+	/** Output token limit of each model call (`N8N_INSTANCE_AI_MAX_OUTPUT_TOKENS`). Zero is automatic. */
+	maxOutputTokens?: number;
 	/** Step hooks that show the task in the run debug panel. Unset while run debug is off. */
 	createRunDebugStepHooks?: (task: {
 		taskId: string;
@@ -113,6 +112,8 @@ export interface CloudBrowserRunOptions {
 	tracing?: InstanceAiTraceContext;
 	/** The run's site approvals and permissions. */
 	domainGate: BrowserDomainGate;
+	/** Returns the admin's current rules for saved logins. */
+	getSavedLoginPolicy: () => SavedLoginPolicy;
 	/**
 	 * The run's credential type lookup, for the credentials the task creates. Empty for an
 	 * unknown type. Absent when the host cannot look up credential types.
@@ -168,6 +169,8 @@ export class InstanceAiCloudBrowserTaskService {
 		const brief: CloudBrowserAgentBrief = {
 			goal: input.goal,
 			startUrl: input.startUrl,
+			...(input.userRequest ? { userRequest: scrubSecretsInText(input.userRequest) } : {}),
+			...(input.context ? { context: scrubSecretsInText(input.context) } : {}),
 			...(credentialsToCreate.length > 0 ? { credentialsToCreate } : {}),
 		};
 
@@ -329,12 +332,14 @@ export class InstanceAiCloudBrowserTaskService {
 		}, TASK_ALIVE_INTERVAL_MS);
 		aliveTimer.unref();
 
+		let mcpServer: CloudBrowserLocalMcpServer | undefined;
 		try {
-			const mcpServer = await cloudBrowserService.createServer(
+			mcpServer = await cloudBrowserService.createServer(
 				user.id,
 				threadId,
 				taskId,
 				run.domainGate,
+				run.getSavedLoginPolicy,
 			);
 			mcpServer.setCurrentWindowListener(() =>
 				eventBus.publish(threadId, {
@@ -363,6 +368,7 @@ export class InstanceAiCloudBrowserTaskService {
 					mcpServer,
 					userActionHost: mcpServer,
 					modelId: run.modelId,
+					maxOutputTokens: this.options.maxOutputTokens,
 					threadId,
 					runId,
 					eventBus,
@@ -378,7 +384,11 @@ export class InstanceAiCloudBrowserTaskService {
 					tracing: task.tracing,
 				});
 				await this.claimUsage(run, taskId, result);
-				await this.taskStore.markFinished(threadId, taskId, result);
+				await mcpServer.release();
+				await this.taskStore.markFinished(threadId, taskId, {
+					...result,
+					loginSaveResults: mcpServer.getLoginSaveResults(),
+				});
 				return { text: result.summary, outcome: { outcome: result.outcome } };
 			} finally {
 				await cloudBrowserService.release(taskId);
@@ -386,9 +396,12 @@ export class InstanceAiCloudBrowserTaskService {
 				for (const requestId of confirmationCards) await this.closeConfirmationCard(requestId);
 			}
 		} catch (error) {
+			// A stop releases the browser in the background. Wait for it, so the login save results are final.
+			await mcpServer?.release();
 			await this.taskStore.markFinished(threadId, taskId, {
 				outcome: 'failed',
 				summary: `The browser task failed: ${error instanceof Error ? error.message : String(error)}`,
+				loginSaveResults: mcpServer?.getLoginSaveResults(),
 			});
 			throw error;
 		} finally {
@@ -418,7 +431,13 @@ export class InstanceAiCloudBrowserTaskService {
 	): Promise<InstanceAiTraceContext | undefined> {
 		const { taskId, agentId } = task;
 		const spawnedBy = run.tracing;
-		const inputs = { title: task.title, goal: brief.goal, startUrl: brief.startUrl };
+		const inputs = {
+			title: task.title,
+			goal: brief.goal,
+			userRequest: brief.userRequest,
+			context: brief.context,
+			startUrl: brief.startUrl,
+		};
 		try {
 			const tracing = await createInstanceAiTraceContext({
 				threadId: run.threadId,
@@ -624,6 +643,47 @@ export class InstanceAiCloudBrowserTaskService {
 }
 
 /**
+ * The task's summary, cleaned for the prompt, and a note when it was cut. The agent's prompt
+ * states the length limit, so a cut is rare. The note goes outside the untrusted block, so the
+ * orchestrator does not present a partial answer as complete.
+ */
+function taskSummaryLines(summary: string | undefined): string[] {
+	const text = sanitisePromptText(scrubSecretsInText(summary ?? ''), Number.POSITIVE_INFINITY);
+	const lines = [
+		wrapUntrustedData(text.slice(0, CLOUD_BROWSER_SUMMARY_MAX_LENGTH), CLOUD_BROWSER_AGENT_ROLE),
+	];
+	if (text.length > CLOUD_BROWSER_SUMMARY_MAX_LENGTH) {
+		lines.push(
+			`The report was cut after ${CLOUD_BROWSER_SUMMARY_MAX_LENGTH} of its ${text.length} characters. Tell the user that the end is missing.`,
+		);
+	}
+	return lines;
+}
+
+/**
+ * Tells the orchestrator which logins the user chose to save were saved, and which were not. n8n
+ * writes these lines, not the agent, so they are outside the untrusted data. The system prompt says
+ * what to tell the user about them.
+ */
+function loginSaveResultLines(loginSaveResults: CloudBrowserTaskRecord['loginSaveResults'] = []) {
+	const savedSites: string[] = [];
+	const unsavedSites: string[] = [];
+	const removedSites: string[] = [];
+	for (const { domain, status } of loginSaveResults) {
+		const site = sanitisePromptText(domain);
+		if (status === 'saved') savedSites.push(site);
+		if (status === 'notSaved') unsavedSites.push(site);
+		if (status === 'removed') removedSites.push(site);
+	}
+
+	const lines: string[] = [];
+	if (savedSites.length > 0) lines.push(`Logins saved: ${savedSites.join(', ')}.`);
+	if (unsavedSites.length > 0) lines.push(`Logins not saved: ${unsavedSites.join(', ')}.`);
+	if (removedSites.length > 0) lines.push(`Saved logins removed: ${removedSites.join(', ')}.`);
+	return lines;
+}
+
+/**
  * The follow-up message that tells the orchestrator how its tasks ended. The UI never shows it:
  * `internal-messages.ts` strips the block, and the trailing follow-up marker hides the rest.
  * Each summary is the agent's own report, which can repeat content from the pages it visited,
@@ -636,16 +696,14 @@ function buildTasksCompletedMessage(tasks: CloudBrowserTaskRecord[]): string {
 	const entries = tasks.flatMap((task) => [
 		`<task taskId="${task.taskId}" outcome="${task.outcome ?? 'failed'}">`,
 		`Title: ${sanitisePromptText(scrubSecretsInText(task.title))}`,
-		wrapUntrustedData(
-			sanitisePromptText(scrubSecretsInText(task.summary ?? ''), TASK_SUMMARY_MAX_LENGTH),
-			CLOUD_BROWSER_AGENT_ROLE,
-		),
+		...taskSummaryLines(task.summary),
+		...loginSaveResultLines(task.loginSaveResults),
 		'</task>',
 	]);
 	return [
 		CLOUD_BROWSER_TASK_COMPLETED_OPEN_TAG,
 		'Virtual browser tasks that ended. This is an automated report, not a message from the user. ' +
-			'Tell the user what each task found, or why it did not finish, in a few sentences.',
+			'Tell the user what each task found or did, or why it did not finish.',
 		...entries,
 		CLOUD_BROWSER_TASK_COMPLETED_CLOSE_TAG,
 		'',

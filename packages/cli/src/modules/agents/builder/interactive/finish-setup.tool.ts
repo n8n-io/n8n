@@ -499,6 +499,7 @@ async function suspendForPhase(params: {
 		credentialType: string;
 		reason: string;
 		existingCredentials: Array<Pick<CredentialListItem, 'id' | 'name'>>;
+		target: 'agent';
 	}> = [];
 	for (const slot of phase.slots) {
 		if (seenTypes.has(slot.credentialType)) continue;
@@ -510,6 +511,7 @@ async function suspendForPhase(params: {
 			credentialType: slot.credentialType,
 			reason: slot.purpose,
 			existingCredentials: credentialsOfType(all, slot.credentialType),
+			target: 'agent',
 		});
 	}
 	return await ctx.suspend({

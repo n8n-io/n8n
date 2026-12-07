@@ -9,6 +9,7 @@ type Mock = NonNullable<WorkflowTestData['nock']>['mocks'][number];
 const baseUrl = 'https://test.app.n8n.cloud/api/v1';
 const workflow = { id: 'wf1', name: 'Example workflow' };
 const otherWorkflow = { id: 'wf2', name: 'Other workflow' };
+const execution = { id: '123', status: 'success', workflowId: 'wf1' };
 
 const testData = (
 	description: string,
@@ -38,7 +39,12 @@ const testData = (
 	output: { nodeData: { n8n: [output.map((json) => ({ json }))] } },
 });
 
-describe('N8nV2 workflow operations', () => {
+const inTimeZone = (timezone: string, data: WorkflowTestData): WorkflowTestData => ({
+	...data,
+	input: { workflowData: { ...data.input.workflowData, settings: { timezone } } },
+});
+
+describe('N8nV2 operations', () => {
 	const harness = new NodeTestHarness();
 	const getNodeType = NodeTypes.prototype.getByNameAndVersion;
 	const n8nV2 = new N8nV2({
@@ -141,6 +147,78 @@ describe('N8nV2 workflow operations', () => {
 				},
 			],
 			[workflow, otherWorkflow],
+		),
+	);
+
+	harness.setupTest(
+		testData(
+			'should send the execution ID in the request path',
+			{ resource: 'execution', operation: 'getExecution', executionId: '123' },
+			[{ method: 'get', path: '/executions/123', statusCode: 200, responseBody: execution }],
+			[execution],
+		),
+	);
+
+	harness.setupTest(
+		testData(
+			'should send the limit in the query when Return All is off',
+			{ resource: 'execution', operation: 'getExecutions', returnAll: false, limit: 5 },
+			[
+				{
+					method: 'get',
+					path: '/executions?limit=5',
+					statusCode: 200,
+					responseBody: { data: [execution], nextCursor: null },
+				},
+			],
+			[execution],
+		),
+	);
+
+	harness.setupTest(
+		testData(
+			'should send the workflow ID from a workflow URL in the query',
+			{
+				resource: 'execution',
+				operation: 'getExecutions',
+				returnAll: true,
+				options: {
+					workflowId: { __rl: true, mode: 'url', value: 'https://test.app.n8n.cloud/workflow/wf1' },
+				},
+			},
+			[
+				{
+					method: 'get',
+					path: '/executions?workflowId=wf1',
+					statusCode: 200,
+					responseBody: { data: [execution], nextCursor: null },
+				},
+			],
+			[execution],
+		),
+	);
+
+	harness.setupTest(
+		inTimeZone(
+			'Europe/Berlin',
+			testData(
+				'should send a picked date with the offset of the workflow time zone',
+				{
+					resource: 'execution',
+					operation: 'getExecutions',
+					returnAll: true,
+					options: { startedAfter: '2024-03-10T09:30:00' },
+				},
+				[
+					{
+						method: 'get',
+						path: '/executions?startedAfter=2024-03-10T09%3A30%3A00.000%2B01%3A00',
+						statusCode: 200,
+						responseBody: { data: [execution], nextCursor: null },
+					},
+				],
+				[execution],
+			),
 		),
 	);
 });

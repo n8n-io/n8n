@@ -7,7 +7,6 @@ import {
 	N8nCombobox2,
 	N8nIcon,
 	N8nIconButton,
-	N8nLoading,
 	N8nSegmentControl,
 	N8nText,
 	N8nSettingsLayout,
@@ -16,11 +15,11 @@ import {
 	N8nSettingsRowGroup,
 	N8nSettingsSection,
 	N8nSwitch,
-	useMessage,
 	type ComboboxItem,
 	type ComboboxValue,
 	type SegmentOption,
 } from '@n8n/design-system';
+import { N8nLoading, useMessage } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import {
 	PERSONAL_SELF_HEALING_CONFIGURATION_VIEW,
@@ -33,6 +32,7 @@ import { computed, onMounted, ref, toRaw, watch } from 'vue';
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router';
 
 import ProjectMembersIcon from '../components/ProjectMembersIcon.vue';
+import SelfHealingAssistantNotice from '../components/SelfHealingAssistantNotice.vue';
 import SubWorkflowPill from '../components/SubWorkflowPill.vue';
 import { useSubWorkflowScope, type SubWorkflowCoverage } from '../composables/useSubWorkflowScope';
 import { useSelfHealingStore } from '../self-healing.store';
@@ -94,6 +94,7 @@ const scopeOptions = computed<Array<SegmentOption<'all' | 'selected'>>>(() => [
 	},
 	{ value: 'selected', label: i18n.baseText('selfHealing.config.selected') },
 ]);
+const workflowPickerOpen = ref(false);
 const workflowPickerItems = computed<ComboboxItem[]>(() =>
 	(choices.value?.workflows ?? [])
 		.filter(({ id }) => !form.value.workflowIds.includes(id))
@@ -102,6 +103,17 @@ const workflowPickerItems = computed<ComboboxItem[]>(() =>
 			label: name,
 			icon: 'workflow',
 			disabled: reservedWorkflows.value.has(id),
+			// Keep the menu open so users can add several workflows in a row.
+			onSelect: (event: Event) => {
+				event.preventDefault();
+				// Reka still emits select for disabled items.
+				if (reservedWorkflows.value.has(id)) return;
+
+				addWorkflow(id);
+				if (workflowPickerItems.value.length === 0) {
+					workflowPickerOpen.value = false;
+				}
+			},
 		})),
 );
 const projectWorkflowNames = computed(
@@ -185,10 +197,10 @@ const reviewerPickerItems = computed<ComboboxItem[]>(() => [
 		.sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' })),
 ]);
 
-function addWorkflow(value: ComboboxValue | ComboboxValue[] | undefined) {
-	if (typeof value === 'string' && value && !form.value.workflowIds.includes(value)) {
-		form.value.workflowIds.push(value);
-		void subWorkflowScope.load([value]);
+function addWorkflow(id: string) {
+	if (!form.value.workflowIds.includes(id)) {
+		form.value.workflowIds.push(id);
+		void subWorkflowScope.load([id]);
 	}
 }
 
@@ -401,6 +413,7 @@ onBeforeRouteUpdate(async (to, from) => {
 					>
 				</template>
 			</N8nSettingsPageHeader>
+			<SelfHealingAssistantNotice :class="$style.notice" />
 			<div v-if="loading" data-test-id="self-healing-config-loading">
 				<N8nSettingsSection :title="i18n.baseText('selfHealing.config.scope')">
 					<N8nSettingsRowGroup>
@@ -469,15 +482,16 @@ onBeforeRouteUpdate(async (to, from) => {
 						<N8nSettingsRow layout="custom">
 							<N8nCombobox2
 								id="self-healing-workflows"
+								v-model:open="workflowPickerOpen"
 								model-value=""
 								icon="search"
+								open-on-click
 								:class="$style.searchPicker"
 								:items="workflowPickerItems"
 								:disabled="saving"
 								:aria-label="i18n.baseText('selfHealing.config.workflows')"
 								:placeholder="i18n.baseText('selfHealing.config.chooseWorkflows')"
 								data-test-id="self-healing-workflows"
-								@update:model-value="addWorkflow"
 								@keydown.enter.prevent
 							>
 								<template #item-trailing="{ item }">
@@ -523,6 +537,7 @@ onBeforeRouteUpdate(async (to, from) => {
 							<N8nCombobox2
 								id="self-healing-reviewers"
 								model-value=""
+								open-on-click
 								:items="reviewerPickerItems"
 								:disabled="saving || form.includeAllProjectMembers"
 								:aria-label="i18n.baseText('selfHealing.config.reviewers')"
@@ -666,6 +681,16 @@ onBeforeRouteUpdate(async (to, from) => {
 
 .layout {
 	padding-top: var(--spacing--2xs);
+}
+
+/* N8nSettingsLayout puts 48px after the page header. The notice belongs to the header
+ * text, so it sits closer, and the form keeps the 48px gap below it. */
+.layout .notice {
+	margin-block-start: var(--spacing--sm);
+
+	+ * {
+		margin-block-start: var(--spacing--2xl);
+	}
 }
 
 .actions {

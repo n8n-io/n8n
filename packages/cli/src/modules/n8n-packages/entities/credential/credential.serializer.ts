@@ -38,13 +38,14 @@ export class CredentialSerializer {
 		credential: CredentialsEntity,
 		{
 			data,
+			omittedFields,
 			dataIsComplete,
-			includeDescription,
 		}: {
 			data?: SerializedCredentialData;
+			/** Names of the fields that stay on the source. The data is complete when it is empty. */
+			omittedFields?: string[];
+			/** Only for `expression-values-only`, which writes no `omittedFields`. */
 			dataIsComplete?: boolean;
-			/** Set when the source instance has credential descriptions on. An empty one exports as `null`. */
-			includeDescription?: boolean;
 		} = {},
 	): SerializedCredential {
 		return serializedCredentialSchema.parse(
@@ -52,9 +53,15 @@ export class CredentialSerializer {
 				id: credential.id,
 				name: credential.name,
 				type: credential.type,
-				...(includeDescription ? { description: credential.description ?? null } : {}),
+				// An empty description exports as `null`.
+				description: credential.description ?? null,
 				...(data !== undefined ? { data } : {}),
-				...(dataIsComplete !== undefined ? { dataIsComplete } : {}),
+				...(omittedFields?.length ? { omittedFields } : {}),
+				...(data !== undefined && omittedFields !== undefined
+					? { dataIsComplete: omittedFields.length === 0 }
+					: dataIsComplete !== undefined
+						? { dataIsComplete }
+						: {}),
 			}),
 		);
 	}

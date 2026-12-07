@@ -1,6 +1,7 @@
+import validator from 'validator';
 import { z } from 'zod';
 
-const executionLimitPeriodUnitSchema = z.enum(['day', 'week', 'month']);
+export const executionLimitPeriodUnitSchema = z.enum(['day', 'week', 'month']);
 export const EXECUTION_LIMIT_PERIOD_UNITS = executionLimitPeriodUnitSchema.options;
 export type ExecutionLimitPeriodUnit = z.infer<typeof executionLimitPeriodUnitSchema>;
 
@@ -11,6 +12,12 @@ export const executionLimitMaxExecutionsSchema = z
 	.int()
 	.min(1)
 	.max(EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING);
+
+// SQLite compares the stored id as case-sensitive text.
+export const executionLimitPolicyIdSchema = z
+	.string()
+	.refine((value) => validator.isUUID(value), { message: 'must be a valid ID' })
+	.transform((value) => value.toLowerCase());
 
 export const executionLimitSettingsSchema = z.object({
 	periodUnit: executionLimitPeriodUnitSchema,

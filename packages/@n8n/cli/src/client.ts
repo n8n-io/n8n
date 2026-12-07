@@ -5,10 +5,16 @@ import type {
 	ImportPackageSelectionRequestDto,
 } from '@n8n/api-types/dist/dto/packages/import-package-request.dto';
 import type { ImportResultDto } from '@n8n/api-types/dist/dto/packages/import-result.dto';
-import type { PromotionMissingProject } from '@n8n/api-types/dist/dto/promotions/promotion-apply-check.dto';
+import type {
+	PromotionApplyWarning,
+	PromotionDependencyWarning,
+	PromotionMissingDependency,
+	PromotionMissingProject,
+} from '@n8n/api-types/dist/dto/promotions/promotion-apply-check.dto';
 import type {
 	PromotionInstanceApplyPreview,
 	PromotionPreview,
+	PromotionPromoteCheck,
 } from '@n8n/api-types/dist/dto/promotions/promotion-preview.dto';
 import type { CreateProjectPublicDto } from '@n8n/api-types/dist/dto/project/project-public.dto';
 import { N8N_CLIENT_HEADER, N8N_CLIENT_N8N_CLI } from '@n8n/constants';
@@ -42,6 +48,8 @@ export type ExportPackageFields = Partial<ExportPackageRequestDto>;
 
 /** True per-entity counts of what ended up in an exported package. */
 export interface ExportPackageCounts {
+	preferences?: number;
+	skills?: number;
 	/** Older servers can omit Agent and project counts. */
 	agents?: number;
 	projects?: number;
@@ -110,17 +118,29 @@ export interface PromotionGitResult {
 	branchName: string;
 }
 
-/** Outcome of promoting the team projects through an environment. */
-export type PromotePackageResult = {
-	environmentId: string;
-	counts: ExportPackageCounts;
-	git: PromotionGitResult;
-};
+/**
+ * Outcome of promoting the team projects through an environment. Only `promoted` pushed anything.
+ * A server that does not know the missing dependencies sends a `promoted` result without `status`
+ * and without the list.
+ */
+export type PromotePackageResult =
+	| {
+			status?: 'promoted';
+			environmentId: string;
+			counts: ExportPackageCounts;
+			git: PromotionGitResult;
+			missingDependencies?: PromotionMissingDependency[];
+	  }
+	| { status: 'preview-changed'; environmentId: string }
+	| {
+			status: 'missing-dependencies';
+			environmentId: string;
+			missingDependencies: PromotionMissingDependency[];
+			dependencyWarnings: PromotionDependencyWarning[];
+	  };
 
-/** Outcome of promoting a selection of a project. Only `promoted` pushed anything. */
-export type PromoteSelectionResult =
-	| (PromotePackageResult & { status: 'promoted' })
-	| { status: 'preview-changed'; environmentId: string };
+/** Outcome of promoting a selection of a project. */
+export type PromoteSelectionResult = PromotePackageResult;
 
 /** The reviewed source that Apply must still match. Any mismatch reports `source-changed`. */
 export interface PromotionExpectedSource {
@@ -136,6 +156,8 @@ export interface PromotionExpectedSource {
 export interface PromotionSelection {
 	workflowIds?: string[];
 	folderIds?: string[];
+	/** Credentials that the project owns. Promote and Apply never send their secret values. */
+	credentialIds?: string[];
 }
 
 /** References in a package that must be set up on this instance before Apply can import it. */
@@ -145,6 +167,11 @@ export interface PromotionApplyCheck {
 	accessRequirements: Array<Record<string, unknown>>;
 	conflicts: Array<Record<string, unknown>>;
 	warnings: Array<Record<string, unknown>>;
+	/**
+	 * What the applied workflows use and this instance cannot give them after the Apply.
+	 * An older server does not send it.
+	 */
+	missingDependencies?: PromotionMissingDependency[];
 }
 
 /** A team project that a full Apply deletes, because the package does not hold it. */
@@ -164,13 +191,22 @@ export type ApplyPackageResult =
 	| (ApplyPackageIdentity & {
 			status: 'applied';
 			counts: ImportPackageCounts;
-			warnings: Array<Record<string, unknown>>;
+			warnings: PromotionApplyWarning[];
+			/** A server that does not know the list does not send it. */
+			missingDependencies?: PromotionMissingDependency[];
 	  })
 	| (ApplyPackageIdentity & { status: 'blocked'; check: PromotionApplyCheck })
 	| (ApplyPackageIdentity & { status: 'source-changed' })
 	| (ApplyPackageIdentity & { status: 'preview-changed' });
 
-export type { PromotionInstanceApplyPreview, PromotionPreview };
+export type {
+	PromotionApplyWarning,
+	PromotionDependencyWarning,
+	PromotionInstanceApplyPreview,
+	PromotionMissingDependency,
+	PromotionPreview,
+	PromotionPromoteCheck,
+};
 
 /** A repository that the token of a Git host provider can access. */
 export interface PromotionRepository {
@@ -376,7 +412,7 @@ export class N8nClient {
 	}
 
 	async updatePromotionSettings(body: unknown) {
-		return await this.put<Record<string, unknown>>('/promotions/settings', body);
+		return await this.patch<Record<string, unknown>>('/promotions/settings', body);
 	}
 
 	async getPromotionProvider(id: string) {
@@ -471,8 +507,20 @@ export class N8nClient {
 		return await this.del<undefined>(`/promotions/environments/${id}/projects/${projectId}`);
 	}
 
-	async promotePackage(id: string, body: { commitMessage?: string; force?: boolean }) {
+	async promotePackage(
+		id: string,
+		body: {
+			commitMessage?: string;
+			force?: boolean;
+			expectedPreviewRevision?: string;
+			confirmMissingDependencies?: boolean;
+		},
+	) {
 		return await this.post<PromotePackageResult>(`/promotions/environments/${id}/promote`, body);
+	}
+
+	async getPromoteCheck(id: string) {
+		return await this.get<PromotionPromoteCheck>(`/promotions/environments/${id}/promote/check`);
 	}
 
 	async listInstanceApplyChanges(id: string) {
@@ -496,11 +544,13 @@ export class N8nClient {
 		expectedSource: PromotionExpectedSource,
 		confirmDestructiveChanges?: boolean,
 		expectedPreviewRevision?: string,
+		confirmMissingDependencies?: boolean,
 	) {
 		return await this.post<ApplyPackageResult>(`/promotions/environments/${id}/apply/continue`, {
 			expectedSource,
 			confirmDestructiveChanges,
 			expectedPreviewRevision,
+			confirmMissingDependencies,
 		});
 	}
 
@@ -515,12 +565,14 @@ export class N8nClient {
 		selection: PromotionSelection,
 		commitMessage?: string,
 		expectedPreviewRevision?: string,
+		confirmMissingDependencies?: boolean,
 	) {
 		return await this.post<PromoteSelectionResult>(`/promotions/projects/${projectId}/promote`, {
 			...selection,
 			// Dropped by JSON serialization when undefined, so the server defaults apply.
 			commitMessage,
 			expectedPreviewRevision,
+			confirmMissingDependencies,
 		});
 	}
 
@@ -544,13 +596,29 @@ export class N8nClient {
 		expectedSource: PromotionExpectedSource,
 		confirmDestructiveChanges?: boolean,
 		expectedPreviewRevision?: string,
+		confirmMissingDependencies?: boolean,
 	) {
 		return await this.post<ApplyPackageResult>(`/promotions/projects/${projectId}/apply/continue`, {
 			...selection,
 			expectedSource,
 			confirmDestructiveChanges,
 			expectedPreviewRevision,
+			confirmMissingDependencies,
 		});
+	}
+
+	// ─── Promotion reviews ─────────────────────────────────────────
+
+	async listPromotionReviews(state?: 'open' | 'closed', limit?: number) {
+		return await this.paginate<Record<string, unknown>>(
+			'/promotions/reviews',
+			state ? { state } : {},
+			limit,
+		);
+	}
+
+	async getPromotionReview(id: string) {
+		return await this.get<Record<string, unknown>>(`/promotions/reviews/${id}`);
 	}
 
 	// ─── Workflows ─────────────────────────────────────────────────
@@ -806,6 +874,11 @@ export class N8nClient {
 	async exportPackage(fields: ExportPackageFields): Promise<ExportPackageResult> {
 		// Empty collections are dropped so the API's per-field "at least one" rule isn't tripped.
 		const body: ExportPackageFields = {};
+		if (fields.preferenceIds?.length) body.preferenceIds = fields.preferenceIds;
+		if (fields.includePreferences !== undefined)
+			body.includePreferences = fields.includePreferences;
+		if (fields.skillIds?.length) body.skillIds = fields.skillIds;
+		if (fields.includeSkills) body.includeSkills = true;
 		if (fields.agentIds?.length) body.agentIds = fields.agentIds;
 		if (fields.workflowIds?.length) body.workflowIds = fields.workflowIds;
 		if (fields.folderIds?.length) body.folderIds = fields.folderIds;
@@ -847,8 +920,12 @@ export class N8nClient {
 	): Promise<ImportResultDto> {
 		const form = new FormData();
 		form.append('package', new Blob([new Uint8Array(file.buffer)]), file.filename);
+		if (fields.deletedPreferenceIds !== undefined)
+			form.append('deletedPreferenceIds', JSON.stringify(fields.deletedPreferenceIds));
 		for (const [key, value] of Object.entries(fields)) {
 			if (typeof value === 'string' && value !== '') form.append(key, value);
+			if ((key === 'skillIds' || key === 'deletedSkillIds') && Array.isArray(value))
+				form.append(key, JSON.stringify(value));
 		}
 		return await this.request<ImportResultDto>('POST', '/n8n-packages/import', {
 			formData: form,
@@ -863,6 +940,7 @@ export class N8nClient {
 		form.append('package', new Blob([new Uint8Array(file.buffer)]), file.filename);
 		const stringFields: Record<string, string | undefined> = {
 			selectedProjectId: fields.selectedProjectId,
+			preferenceConflictPolicy: fields.preferenceConflictPolicy,
 			conflictPolicy: fields.conflictPolicy,
 			idPolicy: fields.idPolicy,
 			overwriteDeletionPolicy: fields.overwriteDeletionPolicy,
@@ -872,9 +950,17 @@ export class N8nClient {
 		}
 		// The endpoint expects ID arrays encoded as JSON in multipart text fields.
 		form.append('selectedWorkflowIds', JSON.stringify(fields.selectedWorkflowIds));
+		if (fields.selectedPreferenceIds !== undefined)
+			form.append('selectedPreferenceIds', JSON.stringify(fields.selectedPreferenceIds));
+		if (fields.deletedPreferenceIds !== undefined)
+			form.append('deletedPreferenceIds', JSON.stringify(fields.deletedPreferenceIds));
 		if (fields.deletedWorkflowIds !== undefined) {
 			form.append('deletedWorkflowIds', JSON.stringify(fields.deletedWorkflowIds));
 		}
+		if (fields.selectedSkillIds !== undefined)
+			form.append('selectedSkillIds', JSON.stringify(fields.selectedSkillIds));
+		if (fields.deletedSkillIds !== undefined)
+			form.append('deletedSkillIds', JSON.stringify(fields.deletedSkillIds));
 		return await this.request<ImportResultDto>('POST', '/n8n-packages/import-selection', {
 			formData: form,
 		});

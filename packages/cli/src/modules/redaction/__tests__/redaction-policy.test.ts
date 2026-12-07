@@ -1,7 +1,7 @@
 import type { RedactionFloor } from '@n8n/api-types';
 import type { WorkflowSettings } from 'n8n-workflow';
 
-import { policyForFloor, policyMeetsFloor } from '../redaction-policy';
+import { policyForFloor, policyMeetsFloor, raisePolicyToFloor } from '../redaction-policy';
 
 type Policy = WorkflowSettings.RedactionPolicy;
 
@@ -43,5 +43,52 @@ describe('policyForFloor', () => {
 		const seed = policyForFloor(floor);
 		expect(seed).toBeDefined();
 		expect(policyMeetsFloor(seed as Policy, floor)).toBe(true);
+	});
+});
+
+describe('raisePolicyToFloor', () => {
+	// Exhaustive: every policy × every floor.
+	const CASES: Array<[RedactionFloor, Policy, Policy]> = [
+		['off', 'none', 'none'],
+		['off', 'manual-only', 'manual-only'],
+		['off', 'non-manual', 'non-manual'],
+		['off', 'all', 'all'],
+
+		['production', 'none', 'non-manual'],
+		// Keeps manual redaction: not the 'non-manual' seed.
+		['production', 'manual-only', 'all'],
+		['production', 'non-manual', 'non-manual'],
+		['production', 'all', 'all'],
+
+		['all', 'none', 'all'],
+		['all', 'manual-only', 'all'],
+		['all', 'non-manual', 'all'],
+		['all', 'all', 'all'],
+	];
+
+	it.each(CASES)('floor=%s, policy=%s → %s', (floor, policy, expected) => {
+		expect(raisePolicyToFloor(policy, floor)).toBe(expected);
+	});
+
+	// Invariant: the result always meets the floor.
+	it.each(CASES)('floor=%s, policy=%s result meets the floor', (floor, policy) => {
+		expect(policyMeetsFloor(raisePolicyToFloor(policy, floor), floor)).toBe(true);
+	});
+
+	// A hand-edited Git file can carry any value. It must not throw.
+	describe('with a value outside the enum', () => {
+		const unknownValues = ['non_manual', null] as unknown as Policy[];
+
+		it.each(unknownValues)('returns %s unchanged when the floor is off', (policy) => {
+			expect(raisePolicyToFloor(policy, 'off')).toBe(policy);
+		});
+
+		it.each(unknownValues)('raises %s to non-manual under a production floor', (policy) => {
+			expect(raisePolicyToFloor(policy, 'production')).toBe('non-manual');
+		});
+
+		it.each(unknownValues)('raises %s to all under an all floor', (policy) => {
+			expect(raisePolicyToFloor(policy, 'all')).toBe('all');
+		});
 	});
 });

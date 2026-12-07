@@ -9,16 +9,19 @@ import {
 	findToolGuardrailRefIssues,
 	findVectorStoreToolNameCollisions,
 	getAgentModelProviderCredentialTypes,
+	getGuardrailCheckWorkflowIncompatibilityReason,
 	getWorkflowToolIncompatibilityReason,
 	isDraftAgentConfig,
 	integrationNeedsCredential,
 	isDraftIntegration,
 	nodeTypeAvailabilityScopeSchema,
+	TOOL_GUARDRAIL_RESPONSES,
 	type AgentConfigValidationIssue,
 	type AgentConfigValidationIssueCode,
 	type AgentConfigValidationResponse,
 	type AgentConfigValidationRestriction,
 	type AgentConfigValidationWarning,
+	type AgentHitlConfiguration,
 	type AgentIntegrationConfig,
 	type AgentTaskConfig,
 	type AgentJsonConfig,
@@ -26,9 +29,10 @@ import {
 	type AgentJsonWorkflowToolConfig,
 	type AgentSkill,
 } from '@n8n/api-types';
-import { WorkflowRepository, type WorkflowEntity } from '@n8n/db';
+import { WorkflowRepository, type User, type WorkflowEntity } from '@n8n/db';
 import type { PolicyViolation } from '@n8n/decorators';
-import { Service } from '@n8n/di';
+import { Container, Service } from '@n8n/di';
+import { AgentsConfig, isHumanReviewEnabled } from '@n8n/config';
 import {
 	isMcpOAuth2Authentication,
 	NodeHelpers,
@@ -46,6 +50,7 @@ import {
 } from '@/policy/policed-agent-nodes';
 import { checkAiGatewayEligibility } from '@/services/ai-gateway-eligibility';
 import { AiGatewayService } from '@/services/ai-gateway.service';
+import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import { AgentDefinitionService } from './agent-definition.service';
 import { AgentPolicyService } from './agent-policy.service';
@@ -61,13 +66,21 @@ import type { AgentSkillRefs } from './json-config/agent-document';
 import { ChatIntegrationRegistry } from './integrations/agent-chat-integration';
 import { isValidCronExpression } from './integrations/cron-validation';
 import { AgentRepository } from './repositories/agent.repository';
-import { findWorkflowToolWorkflows } from './tools/workflow-tool-workflow-resolver';
+import {
+	findReadableUnarchivedWorkflowIds,
+	findWorkflowToolWorkflows,
+} from './tools/workflow-tool-workflow-resolver';
 import {
 	extractAgentWorkflowRefs,
 	extractGuardrailCheckWorkflowIds,
 } from './utils/extract-agent-workflow-refs';
 import { findHttpRequestToolUrlFromAiViolations } from './utils/node-tool-validation';
-import { findNameClashGroups } from '@/modules/skills';
+import {
+	directWorkflowIds,
+	findSkillWorkflowTools,
+	type SkillWorkflowTool,
+} from './utils/skill-workflow-tools';
+import { findNameClashGroups, WorkflowsInSkillsFlagGate } from '@/modules/skills';
 
 type AgentValidationScope = 'runtime' | 'publish';
 
@@ -87,6 +100,7 @@ interface ConfigurationValidationContext {
 	integrations: AgentIntegrationConfig[];
 	tasks: ReadonlyMap<string, TaskBody>;
 	credentialProvider: CredentialProvider;
+	user?: User;
 }
 
 function issue(
@@ -154,6 +168,8 @@ export class AgentValidationService {
 		private readonly aiGatewayService: AiGatewayService,
 		private readonly agentSkillRefs: AgentSkillRefsService,
 		private readonly agentPolicyService: AgentPolicyService,
+		private readonly workflowsInSkillsFlagGate: WorkflowsInSkillsFlagGate,
+		private readonly workflowFinderService: WorkflowFinderService,
 	) {}
 
 	/**
@@ -224,6 +240,7 @@ export class AgentValidationService {
 		credentialProvider: CredentialProvider,
 		scope: AgentValidationScope = 'publish',
 		pending?: PendingSkillRefs,
+		user?: User,
 	): Promise<AgentConfigValidationResponse> {
 		if (scope === 'runtime') {
 			return await this.validateAgentEntityConfiguration(
@@ -243,6 +260,7 @@ export class AgentValidationService {
 			agent.integrations ?? [],
 			credentialProvider,
 			scope,
+			user,
 		);
 	}
 
@@ -286,6 +304,7 @@ export class AgentValidationService {
 		history: AgentHistory,
 		currentIntegrations: AgentIntegrationConfig[],
 		credentialProvider: CredentialProvider,
+		user?: User,
 	): Promise<AgentConfigValidationResponse> {
 		const definition = await this.definitionService.readVersion(history);
 		return await this.validateDefinition(
@@ -295,6 +314,7 @@ export class AgentValidationService {
 			currentIntegrations,
 			credentialProvider,
 			'publish',
+			user,
 		);
 	}
 
@@ -305,6 +325,7 @@ export class AgentValidationService {
 		integrations: AgentIntegrationConfig[],
 		credentialProvider: CredentialProvider,
 		scope: AgentValidationScope,
+		user?: User,
 	): Promise<AgentConfigValidationResponse> {
 		return await this.runValidation(
 			{
@@ -316,6 +337,7 @@ export class AgentValidationService {
 				tasks: definition.tasks,
 				integrations,
 				credentialProvider,
+				user,
 			},
 			scope,
 		);
@@ -374,14 +396,18 @@ export class AgentValidationService {
 			return credentialList.find((credential) => credential.id === credentialId);
 		};
 
+		const skillWorkflowTools = await this.findSkillWorkflowTools(ctx, scope);
 		const { agentsById, workflowsByReference, guardrailWorkflowsById } =
-			await this.prefetchReferenceLookups(ctx);
+			await this.prefetchReferenceLookups(ctx, skillWorkflowTools);
 
 		this.collectCoreIssues(config, issues);
 		this.collectVectorStoreIssues(config, issues);
+		// Tool guardrails ride the approvals module: with it off, stale guardrails
+		// stay inert at run time and must not block publish or run with issues.
+		const toolGuardrailsEnabled = await isHumanReviewEnabled(Container.get(AgentsConfig));
 		// Runs in both scopes: a dangling guardrail ref blocks publish and run,
 		// but never the draft save (which does not reach this service).
-		this.collectToolGuardrailRefIssues(config, issues);
+		if (toolGuardrailsEnabled) this.collectToolGuardrailRefIssues(config, issues);
 		await this.collectMainCredentialIssues(
 			config,
 			findCredential,
@@ -410,23 +436,98 @@ export class AgentValidationService {
 			await this.collectChannelIssues(ctx.integrations, findCredential, issues);
 		}
 		await this.collectToolIssues(ctx, findCredential, workflowsByReference, issues, scope);
-		this.collectGuardrailWorkflowIssues(config, guardrailWorkflowsById, issues, scope);
+		await this.collectSkillWorkflowIssues(ctx, skillWorkflowTools, workflowsByReference, issues);
+		if (toolGuardrailsEnabled) {
+			this.collectGuardrailWorkflowIssues(config, guardrailWorkflowsById, issues, scope);
+			await this.collectGuardrailReviewIssues(ctx, issues, scope);
+		}
 		await this.collectMcpServerIssues(config, findCredential, issues);
 		await this.collectHumanReviewIssues(ctx, findCredential, issues, scope);
 
 		return this.dedupe(withoutIssuesOfLockedEntries(issues));
 	}
 
-	private async prefetchReferenceLookups(ctx: ConfigurationValidationContext): Promise<{
+	private async findSkillWorkflowTools(
+		ctx: ConfigurationValidationContext,
+		scope: AgentValidationScope,
+	): Promise<SkillWorkflowTool[]> {
+		if (
+			scope !== 'publish' ||
+			!ctx.config.skills?.length ||
+			!(await this.workflowsInSkillsFlagGate.isEnabled())
+		) {
+			return [];
+		}
+		return findSkillWorkflowTools(ctx.config, ctx.skills);
+	}
+
+	private async collectSkillWorkflowIssues(
+		{ config, user }: ConfigurationValidationContext,
+		skillWorkflowTools: SkillWorkflowTool[],
+		workflowsByReference: Map<string, WorkflowEntity>,
+		issues: AgentConfigValidationIssue[],
+	) {
+		const attached = directWorkflowIds(config, workflowsByReference);
+		const unattached = skillWorkflowTools.filter(({ tool }) => !attached.has(tool.workflowId));
+		const outsideProjectIds = await this.findReadableWorkflowsOutsideProject(
+			unattached
+				.map(({ tool }) => tool.workflowId)
+				.filter((workflowId) => !workflowsByReference.has(workflowId)),
+			user,
+		);
+		for (const { skillIds, tool } of unattached) {
+			const path = `skills.${skillIds[0]}.workflows.${tool.workflowId}`;
+			const workflow = workflowsByReference.get(tool.workflowId);
+			const isAvailable = workflow !== undefined && !workflow.isArchived;
+			const capability: AgentConfigValidationIssue['capability'] = {
+				kind: 'tool',
+				id: isAvailable ? workflow.name : tool.workflow,
+				toolType: 'workflow',
+			};
+			if (isAvailable) {
+				const incompatibility = getWorkflowToolIncompatibilityReason(workflow);
+				if (incompatibility) {
+					issues.push(issue('incompatible_reference', path, capability, incompatibility.reason));
+				} else if (!workflow.activeVersionId) {
+					issues.push(issue('incompatible_reference', path, capability, 'not_published'));
+				}
+			} else if (outsideProjectIds.has(tool.workflowId)) {
+				issues.push(issue('incompatible_reference', path, capability, 'not_in_project'));
+			} else {
+				issues.push(issue('missing_reference', path, capability));
+			}
+		}
+	}
+
+	private async findReadableWorkflowsOutsideProject(
+		workflowIds: string[],
+		user: User | undefined,
+	): Promise<Set<string>> {
+		if (!user) return new Set();
+		return await findReadableUnarchivedWorkflowIds(
+			this.workflowFinderService,
+			this.workflowRepository,
+			workflowIds,
+			user,
+		);
+	}
+
+	private async prefetchReferenceLookups(
+		ctx: ConfigurationValidationContext,
+		skillWorkflowTools: SkillWorkflowTool[],
+	): Promise<{
 		agentsById: Map<string, Pick<Agent, 'id' | 'activeVersionId'>>;
 		workflowsByReference: Map<string, WorkflowEntity>;
 		/** Check workflows keyed by id. Separate from tool names, which share that map. */
 		guardrailWorkflowsById: Map<string, WorkflowEntity>;
 	}> {
 		const subAgentIds = new Set<string>();
-		const workflowRefs = extractAgentWorkflowRefs(ctx.config).filter(
-			(ref) => ref.enabled !== false && ref.workflow,
-		);
+		const workflowRefs = [
+			...extractAgentWorkflowRefs(ctx.config).filter(
+				(ref) => (ref.enabled !== false || skillWorkflowTools.length > 0) && ref.workflow,
+			),
+			...skillWorkflowTools.map(({ tool }) => tool),
+		];
 		const guardrailCheckWorkflowIds = extractGuardrailCheckWorkflowIds(ctx.config);
 
 		for (const ref of ctx.config.subAgents?.agents ?? []) {
@@ -700,7 +801,8 @@ export class AgentValidationService {
 				continue;
 			}
 
-			const incompatibility = getWorkflowToolIncompatibilityReason(workflow);
+			// A check may also start with the decision trigger, unlike a tool.
+			const incompatibility = getGuardrailCheckWorkflowIncompatibilityReason(workflow);
 			if (incompatibility) {
 				issues.push(issue('incompatible_reference', path, capability, incompatibility.reason));
 				continue;
@@ -856,33 +958,10 @@ export class AgentValidationService {
 			const path = `hitlConfigurations.${index}`;
 			const capability = { kind: 'humanReview' as const, id: configuration.id, index };
 			if (configuration.method === 'workflow') {
-				const workflow = await this.workflowRepository.findOneByAgentToolReference(
-					ctx.projectId,
-					{ workflowId: configuration.workflowId, workflowName: configuration.name },
-					{ withActiveVersion: scope === 'publish' },
-				);
-				if (!workflow || workflow.isArchived) {
-					issues.push(issue('missing_reference', `${path}.workflowId`, capability));
-					continue;
+				const problem = await this.findReviewWorkflowProblem(ctx.projectId, configuration, scope);
+				if (problem) {
+					issues.push(issue(problem.code, `${path}.workflowId`, capability, problem.reason));
 				}
-				if (scope === 'publish' && !workflow.activeVersionId) {
-					issues.push(
-						issue('incompatible_reference', `${path}.workflowId`, capability, 'not_published'),
-					);
-					continue;
-				}
-				const nodes = scope === 'publish' ? workflow.activeVersion?.nodes : workflow.nodes;
-				if (
-					!nodes?.some((node) => node.type === AGENT_DECISION_TRIGGER_NODE_TYPE && !node.disabled)
-				)
-					issues.push(
-						issue(
-							'incompatible_reference',
-							`${path}.workflowId`,
-							capability,
-							'no_decision_trigger',
-						),
-					);
 				continue;
 			}
 			const platform = this.chatIntegrationRegistry.get(configuration.channel);
@@ -902,6 +981,93 @@ export class AgentValidationService {
 			if (!credential) issues.push(issue('invalid_credential', `${path}.credentialId`, capability));
 			else if (credential.type !== platform.hitl.credentialType)
 				issues.push(issue('incompatible_credential', `${path}.credentialId`, capability));
+		}
+	}
+
+	/**
+	 * Why a workflow review destination cannot receive a request, or undefined
+	 * when it can. The runtime loads the published version for published runs,
+	 * so publish scope checks that version.
+	 */
+	private async findReviewWorkflowProblem(
+		projectId: string,
+		configuration: Extract<AgentHitlConfiguration, { method: 'workflow' }>,
+		scope: AgentValidationScope,
+	): Promise<
+		| { code: 'missing_reference'; reason?: undefined }
+		| { code: 'incompatible_reference'; reason: 'not_published' | 'no_decision_trigger' }
+		| undefined
+	> {
+		const workflow = await this.workflowRepository.findOneByAgentToolReference(
+			projectId,
+			{ workflowId: configuration.workflowId, workflowName: configuration.name },
+			{ withActiveVersion: scope === 'publish' },
+		);
+		if (!workflow || workflow.isArchived) return { code: 'missing_reference' };
+		if (scope === 'publish' && !workflow.activeVersionId) {
+			return { code: 'incompatible_reference', reason: 'not_published' };
+		}
+		const nodes = scope === 'publish' ? workflow.activeVersion?.nodes : workflow.nodes;
+		if (!nodes?.some((node) => node.type === AGENT_DECISION_TRIGGER_NODE_TYPE && !node.disabled)) {
+			return { code: 'incompatible_reference', reason: 'no_decision_trigger' };
+		}
+		return undefined;
+	}
+
+	/**
+	 * A `Send to review` guardrail must point at a review destination that can
+	 * receive its request. The run keeps going when the request cannot route, so
+	 * this is the only place that the builder shows the gap before it happens.
+	 */
+	private async collectGuardrailReviewIssues(
+		ctx: ConfigurationValidationContext,
+		issues: AgentConfigValidationIssue[],
+		scope: AgentValidationScope,
+	): Promise<void> {
+		const guardrails = ctx.config.config?.guardrails?.tools ?? [];
+		const configurations = new Map(
+			(ctx.config.hitlConfigurations ?? []).map((configuration) => [
+				configuration.id,
+				configuration,
+			]),
+		);
+		for (let index = 0; index < guardrails.length; index++) {
+			const guardrail = guardrails[index];
+			const response = guardrail.response ?? TOOL_GUARDRAIL_RESPONSES[guardrail.kind].default;
+			if (response !== 'approval') continue;
+
+			const path = `config.guardrails.tools.${index}.approvalConfigurationId`;
+			const capability: AgentConfigValidationIssue['capability'] = {
+				kind: 'guardrail',
+				id: guardrail.id,
+			};
+			const configuration =
+				guardrail.approvalConfigurationId === undefined
+					? undefined
+					: configurations.get(guardrail.approvalConfigurationId);
+			if (!configuration) {
+				issues.push(issue('missing_reference', path, capability));
+				continue;
+			}
+			if (configuration.method === 'channel') {
+				issues.push(
+					issue('incompatible_reference', path, capability, 'review_channel_unsupported'),
+				);
+				continue;
+			}
+			const problem = await this.findReviewWorkflowProblem(ctx.projectId, configuration, scope);
+			if (problem) {
+				// Qualified reasons: the frontend resolves the reason before the code, and
+				// the plain ones carry copy that names a workflow, not a guardrail.
+				issues.push(
+					issue(
+						problem.code,
+						path,
+						capability,
+						problem.reason === undefined ? undefined : `review_${problem.reason}`,
+					),
+				);
+			}
 		}
 	}
 

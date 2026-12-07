@@ -33,6 +33,10 @@ import { AgentDefinitionService } from './agent-definition.service';
 import { AgentsCredentialProvider } from './adapters/agents-credential-provider';
 import { AgentSaveCompletionService } from './agent-save-completion.service';
 import { AgentSkillRefsService } from './agent-skill-refs.service';
+import {
+	AgentSkillVersionTelemetryService,
+	type AgentDraftSkillPinState,
+} from './agent-skill-version-telemetry.service';
 import type { AgentDefinition } from './utils/agent-definition';
 import { buildAgentCapabilityTelemetryProperties } from './agent-telemetry';
 import { builderTelemetrySessionProperties } from './builder/builder-telemetry-session';
@@ -133,6 +137,7 @@ export class AgentPublishService {
 		private readonly knowledgeFileRepository: KnowledgeFileRepository,
 		private readonly publishHistory: AgentPublishHistoryRepository,
 		private readonly knowledgeAvailabilityService: KnowledgeAvailabilityService,
+		private readonly skillVersionTelemetry: AgentSkillVersionTelemetryService,
 	) {}
 
 	/** `pushRef`: push connection of the tab that made the change; excluded from the `agentUpdated` broadcast. */
@@ -187,7 +192,10 @@ export class AgentPublishService {
 			published,
 		);
 
-		const knowledgeTotals = await this.readKnowledgeTotalsForTelemetry(agent.id);
+		const [knowledgeTotals, draftSkillPinState] = await Promise.all([
+			this.readKnowledgeTotalsForTelemetry(agent.id),
+			this.readDraftSkillPinStateForTelemetry(agent),
+		]);
 
 		await this.commitPublication(agent, expectedPublicationRevision, user, targetHistory, metadata);
 		this.eventService.emit('agent-saved', { agentId });
@@ -195,7 +203,16 @@ export class AgentPublishService {
 
 		this.runtimeCacheService.clearRuntimes(agentId);
 
-		this.trackPublished(agent, projectId, user, emitter, wasPublished, published, knowledgeTotals);
+		this.trackPublished(
+			agent,
+			projectId,
+			user,
+			emitter,
+			wasPublished,
+			published,
+			knowledgeTotals,
+			draftSkillPinState,
+		);
 		await emitSetupCompleted?.();
 
 		await this.reconcilePublishedServices(agent.id);
@@ -241,6 +258,7 @@ export class AgentPublishService {
 			targetHistory,
 			agent.integrations ?? [],
 			credentialProvider,
+			user,
 		);
 
 		requireValidValidation(validation);
@@ -433,6 +451,22 @@ export class AgentPublishService {
 		}
 	}
 
+	/** Make sure a failed draft pin read never stops the publication. */
+	private async readDraftSkillPinStateForTelemetry(
+		agent: ProjectAgent,
+	): Promise<AgentDraftSkillPinState | undefined> {
+		try {
+			const draftSkillRefs = await this.agentSkillRefs.refsForDraft(agent, {});
+			return await this.skillVersionTelemetry.collectDraftSkillPinState(draftSkillRefs);
+		} catch (error) {
+			this.logger.warn('Failed to read draft skill pin state for the publish event', {
+				agentId: agent.id,
+				error,
+			});
+			return undefined;
+		}
+	}
+
 	/**
 	 * One event per surface rather than one event with a `by` property, matching
 	 * the creation and modification events. Written as a switch because
@@ -447,6 +481,7 @@ export class AgentPublishService {
 		wasPublished: boolean,
 		published: AgentJsonConfig | null,
 		knowledgeTotals: KnowledgeFileTotals | undefined,
+		draftSkillPinState: AgentDraftSkillPinState | undefined,
 	): void {
 		const properties = {
 			agent_id: agent.id,
@@ -457,6 +492,7 @@ export class AgentPublishService {
 			// agent.versionId, so it is never null on this path.
 			version_id: agent.activeVersionId!,
 			...buildAgentCapabilityTelemetryProperties(published, agent.integrations),
+			...draftSkillPinState,
 			...(knowledgeTotals && {
 				knowledge_file_count: knowledgeTotals.fileCount,
 				knowledge_total_bytes: knowledgeTotals.totalBytes,
@@ -582,37 +618,44 @@ export class AgentPublishService {
 		const previousSkillRefs = await this.agentSkillRefs.refsForDraft(agent, {});
 		const previousSchema = agent.schema ? toAgentDocument(agent.schema, previousSkillRefs) : null;
 		const previousTools = agent.tools ?? {};
-		const { tasksChanged, nextSchema, nextSkillRefs } = await this.transactionRunner.run(
-			{},
-			async (ctx) => {
-				const definition = await this.definitionService.readVersion(version, ctx);
-				definition.schema = draftSchemaFromVersion(definition.schema);
-				agent.versionId = nextVersionId;
-				// Each skill ref is pinned to the version that the published version ran.
-				// No skill row is written, so this needs no skill permission.
-				const changed = await this.definitionService.replaceDraft(agent, definition, ctx, version);
-				await this.definitionService.captureVersion(agent, context.user, ctx, context.modifiedBy);
-				return {
-					tasksChanged: changed,
-					nextSchema: definition.schema,
-					nextSkillRefs: await this.agentSkillRefs.refsForDraft(agent, ctx),
-				};
-			},
-		);
+		const { tasksChanged, nextSkillRefs } = await this.transactionRunner.run({}, async (ctx) => {
+			const definition = await this.definitionService.readVersion(version, ctx);
+			definition.schema = draftSchemaFromVersion(definition.schema);
+			agent.versionId = nextVersionId;
+			// Each skill ref is pinned to the version that the published version ran.
+			// No skill row is written, so this needs no skill permission.
+			const changed = await this.definitionService.replaceDraft(agent, definition, ctx, version);
+			await this.definitionService.captureVersion(agent, context.user, ctx, context.modifiedBy);
+			return {
+				tasksChanged: changed,
+				nextSkillRefs: await this.agentSkillRefs.refsForDraft(agent, ctx),
+			};
+		});
 		const integrations = agent.integrations ?? [];
+		const nextConfig = agent.schema ? toAgentDocument(agent.schema, nextSkillRefs) : null;
+		const draftSkillPinState = await this.skillVersionTelemetry.recordVersionChanges({
+			agentId: agent.id,
+			projectId: agent.projectId,
+			userId: context.user.id,
+			surface: context.modifiedBy,
+			origin: 'agent_restore',
+			previousSkillRefs,
+			nextSkillRefs,
+		});
 		await this.saveCompletion.configurationSaved(
 			{
 				agent,
-				config: nextSchema,
+				config: nextConfig,
 				projectId: agent.projectId,
 				user: context.user,
 				by: context.modifiedBy,
-				changedParts: diffAgentConfigParts(previousSchema, nextSchema, integrations, integrations, {
+				changedParts: diffAgentConfigParts(previousSchema, nextConfig, integrations, integrations, {
 					tools: !isEqual(previousTools, agent.tools),
 					skills: !isEqual(previousSkillRefs, nextSkillRefs),
 					tasks: tasksChanged,
 				}),
-				changedSettings: diffAgentConfigSettings(previousSchema, nextSchema),
+				changedSettings: diffAgentConfigSettings(previousSchema, nextConfig),
+				draftSkillPinState,
 			},
 			context.pushRef,
 			null,

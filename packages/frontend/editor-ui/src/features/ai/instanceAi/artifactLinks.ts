@@ -1,9 +1,11 @@
 import { useRouter, type RouteLocationRaw } from 'vue-router';
 import { APP_DETAIL_VIEW } from '@n8n/frontend-module-apps';
+import { MCP_SERVER_VIEW, MCP_SERVERS_LIST_VIEW } from '@n8n/frontend-module-mcp-servers';
 import { VIEWS } from '@/app/constants';
 import { getSameOriginUrl } from '@/features/ai/shared/components/ChatMarkdown/ChatResourceLink.utils';
 import { AGENT_BUILDER_VIEW, AGENTS_LIST_VIEW } from '@/features/agents/constants';
 import { DATA_TABLE_DETAILS, DATA_TABLE_VIEW } from '@/features/core/dataTable/constants';
+import { skillNavigationQuery } from '@/features/settings/context/skills.telemetry';
 
 const ARTIFACT_LINK_TYPES = [
 	'workflow',
@@ -12,6 +14,7 @@ const ARTIFACT_LINK_TYPES = [
 	'agent',
 	'skill',
 	'app',
+	'mcp-server',
 ] as const;
 
 export type ArtifactLinkType = (typeof ARTIFACT_LINK_TYPES)[number];
@@ -45,9 +48,16 @@ function artifactRoute(
 				? { name: AGENT_BUILDER_VIEW, params: { projectId, agentId: id } }
 				: { name: AGENTS_LIST_VIEW };
 		case 'skill':
-			return { name: VIEWS.SETTINGS_CONTEXT_SKILLS, query: { skillId: id } };
+			return {
+				name: VIEWS.SETTINGS_CONTEXT_SKILLS,
+				query: { ...skillNavigationQuery('assistant_artifact'), skillId: id },
+			};
 		case 'app':
 			return projectId ? { name: APP_DETAIL_VIEW, params: { projectId, appId: id } } : undefined;
+		case 'mcp-server':
+			return projectId
+				? { name: MCP_SERVER_VIEW, params: { projectId, serverId: id } }
+				: { name: MCP_SERVERS_LIST_VIEW };
 	}
 }
 
@@ -80,9 +90,14 @@ export function useArtifactLinks() {
 		return true;
 	}
 
-	/** Adds the router base and keeps the path, query and fragment as written. */
+	/**
+	 * Adds the router base and keeps the path, query and fragment as written.
+	 * Returns `#` when the result is not an app path on this origin.
+	 */
 	function routerPathHref(fullPath: string): string {
-		return router.options.history.createHref(fullPath);
+		if (!fullPath.startsWith('/')) return '#';
+		const href = router.options.history.createHref(fullPath);
+		return getSameOriginUrl(href) ? href : '#';
 	}
 
 	/**

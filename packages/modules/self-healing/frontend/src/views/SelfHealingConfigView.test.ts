@@ -5,7 +5,9 @@ import {
 	PERSONAL_SELF_HEALING_CONFIGURATION_VIEW,
 	PERSONAL_SELF_HEALING_VIEW,
 } from '@n8n/frontend-constants/self-healing';
+import { INSTANCE_AI_SETTINGS_VIEW } from '@n8n/frontend-constants/instance-ai';
 import { VIEWS } from '@n8n/frontend-constants/views';
+import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router';
 
@@ -21,8 +23,8 @@ const { confirm, showError, showMessage } = vi.hoisted(() => ({
 vi.mock('@n8n/composables/useToast', () => ({
 	useToast: () => ({ showError, showMessage }),
 }));
-vi.mock('@n8n/design-system', async (importOriginal) => ({
-	...(await importOriginal<typeof import('@n8n/design-system')>()),
+vi.mock('@n8n/design-system/legacy', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@n8n/design-system/legacy')>()),
 	useMessage: () => ({ confirm }),
 }));
 vi.mock('../self-healing.api', async (importOriginal) => ({
@@ -79,6 +81,11 @@ beforeEach(() => {
 				component: SelfHealingConfigView,
 				props: true,
 			},
+			{
+				path: '/settings/assistant',
+				name: INSTANCE_AI_SETTINGS_VIEW,
+				component: { render: () => null },
+			},
 		],
 	});
 	const store = useSelfHealingStore();
@@ -109,6 +116,71 @@ it.each([
 		} as typeof settingsStore.moduleSettings;
 		const view = await renderView('new');
 		expect(await view.findByTestId('self-healing-cost-note')).toHaveTextContent(text);
+	},
+);
+
+const DISABLED = "The n8n Assistant is disabled, so self-healing can't run.";
+const SETUP_INCOMPLETE = "The n8n Assistant isn't set up, so self-healing can't run.";
+
+it('shows no Assistant notice when the Assistant is enabled and set up', async () => {
+	const settingsStore = useSettingsStore();
+	settingsStore.moduleSettings = {
+		'instance-ai': { enabled: true, setupCompleted: true },
+	} as typeof settingsStore.moduleSettings;
+
+	const view = await renderView('new');
+	await view.findByRole('button', { name: 'Create configuration' });
+	expect(view.queryByTestId('self-healing-assistant-notice')).not.toBeInTheDocument();
+});
+
+it.each([
+	{
+		assistant: { enabled: false, setupCompleted: true },
+		expected: `${DISABLED} Ask an instance owner or admin to turn it on.`,
+	},
+	{
+		assistant: { enabled: true, setupCompleted: false },
+		expected: `${SETUP_INCOMPLETE} Ask an instance owner or admin to finish the setup.`,
+	},
+])('tells a member to ask an admin for $assistant', async ({ assistant, expected }) => {
+	const settingsStore = useSettingsStore();
+	settingsStore.moduleSettings = {
+		'instance-ai': assistant,
+	} as typeof settingsStore.moduleSettings;
+
+	const view = await renderView('new');
+	expect(await view.findByTestId('self-healing-assistant-notice')).toHaveTextContent(expected);
+	expect(view.queryByTestId('self-healing-assistant-notice-link')).not.toBeInTheDocument();
+});
+
+it.each([
+	{
+		assistant: { enabled: false, setupCompleted: true },
+		reason: DISABLED,
+		link: 'Turn it on',
+	},
+	{
+		assistant: { enabled: true, setupCompleted: false },
+		reason: SETUP_INCOMPLETE,
+		link: 'Finish the setup',
+	},
+])(
+	'links an Assistant manager to the Assistant settings for $assistant',
+	async ({ assistant, reason, link }) => {
+		const settingsStore = useSettingsStore();
+		settingsStore.moduleSettings = {
+			'instance-ai': assistant,
+		} as typeof settingsStore.moduleSettings;
+		useRBACStore().setGlobalScopes(['instanceAi:manage']);
+
+		const view = await renderView('new');
+		const notice = await view.findByTestId('self-healing-assistant-notice');
+		expect(notice).toHaveTextContent(reason);
+		expect(notice).not.toHaveTextContent('Ask an instance owner or admin');
+		expect(within(notice).getByRole('link', { name: link })).toHaveAttribute(
+			'href',
+			'/settings/assistant',
+		);
 	},
 );
 
@@ -557,9 +629,66 @@ it('keeps workflows reserved by other configurations unavailable in the picker',
 	await fireEvent.click(view.getByRole('radio', { name: 'Select manually' }));
 	await fireEvent.click(view.getAllByRole('button', { name: 'Show popup' })[0]);
 
-	expect(await view.findByRole('option', { name: /Production workflow/ })).toHaveAttribute(
-		'data-disabled',
-	);
+	const option = await view.findByRole('option', { name: /Production workflow/ });
+	expect(option).toHaveAttribute('data-disabled');
+
+	await fireEvent.click(option);
+	expect(view.queryByTestId('self-healing-selected-workflow')).not.toBeInTheDocument();
+});
+
+it('keeps the workflow picker open so several workflows can be added in a row', async () => {
+	const store = useSelfHealingStore();
+	store.options.project.workflows.push({ id: 'other', name: 'Other workflow' });
+	const view = await renderView('new');
+	await view.findByRole('button', { name: 'Create configuration' });
+	await fireEvent.click(view.getByRole('radio', { name: 'Select manually' }));
+	await fireEvent.click(view.getAllByRole('button', { name: 'Show popup' })[0]);
+	await fireEvent.click(await view.findByRole('option', { name: 'Production workflow' }));
+
+	expect(view.queryByRole('option', { name: 'Production workflow' })).not.toBeInTheDocument();
+	await fireEvent.click(view.getByRole('option', { name: 'Other workflow' }));
+
+	expect(
+		view.getAllByTestId('self-healing-selected-workflow').map((row) => row.textContent?.trim()),
+	).toEqual(['Production workflow', 'Other workflow']);
+	// Nothing is left to add, so the picker closes.
+	await waitFor(() => expect(view.queryByRole('listbox')).not.toBeInTheDocument());
+});
+
+it('reopens the workflow picker when its field is clicked again after it closes', async () => {
+	const store = useSelfHealingStore();
+	store.options.project.workflows.push({ id: 'other', name: 'Other workflow' });
+	const view = await renderView('new');
+	await view.findByRole('button', { name: 'Create configuration' });
+	await fireEvent.click(view.getByRole('radio', { name: 'Select manually' }));
+	await fireEvent.click(view.getAllByRole('button', { name: 'Show popup' })[0]);
+	await fireEvent.click(await view.findByRole('option', { name: 'Production workflow' }));
+	const input = view.getByRole('combobox', { name: 'Workflows' });
+	await fireEvent.keyDown(input, { key: 'Escape' });
+	await waitFor(() => expect(view.queryByRole('option')).not.toBeInTheDocument());
+
+	await fireEvent.click(input);
+
+	expect(await view.findByRole('option', { name: 'Other workflow' })).toBeVisible();
+});
+
+it('reopens the reviewer picker when its field is clicked again after a selection', async () => {
+	const store = useSelfHealingStore();
+	store.options.project.reviewers.push({
+		id: 'maya',
+		email: 'maya@example.com',
+		firstName: 'Maya',
+		lastName: 'Editor',
+	});
+	const view = await renderView('new');
+	await view.findByRole('button', { name: 'Create configuration' });
+	await fireEvent.click(view.getByRole('button', { name: 'Show popup' }));
+	await fireEvent.click(await view.findByRole('option', { name: /Maya Editor/ }));
+	await waitFor(() => expect(view.queryByRole('option')).not.toBeInTheDocument());
+
+	await fireEvent.click(view.getByRole('combobox', { name: 'Reviewers' }));
+
+	expect(await view.findByRole('option', { name: 'People from Acme project' })).toBeVisible();
 });
 
 it('returns to project settings at the self-healing section', async () => {

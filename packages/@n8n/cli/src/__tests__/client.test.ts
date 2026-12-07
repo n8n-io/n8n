@@ -76,6 +76,48 @@ describe('N8nClient', () => {
 	});
 
 	describe('packages', () => {
+		describe('Preference package fields', () => {
+			it('sends export selection and collection inclusion', async () => {
+				fetchMock.mockResolvedValue(binaryResponse(200, new Uint8Array([1])));
+				await client.exportPackage({
+					projectIds: ['project'],
+					preferenceIds: ['id'],
+					includePreferences: true,
+				});
+				const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+				expect(JSON.parse(init.body as string)).toMatchObject({
+					preferenceIds: ['id'],
+					includePreferences: true,
+				});
+			});
+			it.each(['full', 'selection'])(
+				'encodes explicit removal and replacement for %s import',
+				async (mode) => {
+					fetchMock.mockResolvedValue(jsonResponse(200, { workflows: [] }));
+					const file = { buffer: Buffer.from('package'), filename: 'preferences.n8np' };
+					if (mode === 'full')
+						await client.importPackage(file, {
+							conflictPolicy: 'fail',
+							preferenceConflictPolicy: 'replace',
+							deletedPreferenceIds: ['remove'],
+						});
+					else
+						await client.importPackageSelection(file, {
+							selectedProjectId: 'project',
+							selectedWorkflowIds: [],
+							selectedPreferenceIds: ['keep'],
+							preferenceConflictPolicy: 'replace',
+							deletedPreferenceIds: ['remove'],
+						});
+					const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+					const form = init.body as FormData;
+					expect(form.get('preferenceConflictPolicy')).toBe('replace');
+					expect(form.get('deletedPreferenceIds')).toBe('["remove"]');
+					if (mode === 'selection') expect(form.get('selectedPreferenceIds')).toBe('["keep"]');
+				},
+			);
+		});
+
 		describe('promotions', () => {
 			it('promotes and applies through the environment routes', async () => {
 				const promoted = {
@@ -150,6 +192,19 @@ describe('N8nClient', () => {
 					path: 'apply/continue',
 					body: { expectedSource, confirmDestructiveChanges: true, expectedPreviewRevision },
 				},
+				{
+					title: 'posts continue with the confirmation of the missing dependencies',
+					send: async () =>
+						await client.continueApplyPackage(
+							'env-1',
+							expectedSource,
+							undefined,
+							expectedPreviewRevision,
+							true,
+						),
+					path: 'apply/continue',
+					body: { expectedSource, expectedPreviewRevision, confirmMissingDependencies: true },
+				},
 			])('$title', async ({ send, path, body }) => {
 				fetchMock.mockResolvedValue(jsonResponse(200, { status: 'applied' }));
 
@@ -169,6 +224,16 @@ describe('N8nClient', () => {
 						await client.applyProjectSelection('proj-1', { workflowIds: ['wf-1', 'wf-2'] }),
 					path: 'apply',
 					body: { workflowIds: ['wf-1', 'wf-2'] },
+				},
+				{
+					title: 'applies a selection with credential ids',
+					send: async () =>
+						await client.applyProjectSelection('proj-1', {
+							workflowIds: ['wf-1'],
+							credentialIds: ['c-1'],
+						}),
+					path: 'apply',
+					body: { workflowIds: ['wf-1'], credentialIds: ['c-1'] },
 				},
 				{
 					title: 'pins the reviewed source when applying a selection',
@@ -201,6 +266,45 @@ describe('N8nClient', () => {
 					path: 'apply/continue',
 					body: { workflowIds: ['wf-1'], expectedSource, confirmDestructiveChanges: true },
 				},
+				{
+					title: 'continues a selection apply with the confirmation of the missing dependencies',
+					send: async () =>
+						await client.continueApplyProjectSelection(
+							'proj-1',
+							{ workflowIds: ['wf-1'] },
+							expectedSource,
+							undefined,
+							undefined,
+							true,
+						),
+					path: 'apply/continue',
+					body: { workflowIds: ['wf-1'], expectedSource, confirmMissingDependencies: true },
+				},
+				{
+					title: 'promotes a selection with the reviewed revision and the confirmation',
+					send: async () =>
+						await client.promoteProjectSelection(
+							'proj-1',
+							{ workflowIds: ['wf-1'] },
+							'promote checkout flow',
+							expectedPreviewRevision,
+							true,
+						),
+					path: 'promote',
+					body: {
+						workflowIds: ['wf-1'],
+						commitMessage: 'promote checkout flow',
+						expectedPreviewRevision,
+						confirmMissingDependencies: true,
+					},
+				},
+				{
+					title: 'promotes a selection without a confirmation by default',
+					send: async () =>
+						await client.promoteProjectSelection('proj-1', { workflowIds: ['wf-1'] }),
+					path: 'promote',
+					body: { workflowIds: ['wf-1'] },
+				},
 			])('$title', async ({ send, path, body }) => {
 				fetchMock.mockResolvedValue(jsonResponse(200, { status: 'source-changed' }));
 
@@ -211,6 +315,35 @@ describe('N8nClient', () => {
 				]);
 				const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
 				expect(JSON.parse(init.body as string)).toEqual(body);
+			});
+
+			it('promotes the instance with the reviewed revision and the confirmation', async () => {
+				const refused = { status: 'missing-dependencies', environmentId: 'env-1' };
+				fetchMock.mockResolvedValue(jsonResponse(200, refused));
+
+				await expect(
+					client.promotePackage('env-1', {
+						expectedPreviewRevision,
+						confirmMissingDependencies: true,
+					}),
+				).resolves.toEqual(refused);
+
+				const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+				expect(JSON.parse(init.body as string)).toEqual({
+					expectedPreviewRevision,
+					confirmMissingDependencies: true,
+				});
+			});
+
+			it('reads the check of an instance Promote', async () => {
+				const check = { missingDependencies: [], warnings: [], revision: 'c'.repeat(64) };
+				fetchMock.mockResolvedValue(jsonResponse(200, check));
+
+				await expect(client.getPromoteCheck('env-1')).resolves.toEqual(check);
+
+				expect(requestLines(fetchMock)).toEqual([
+					'GET https://n8n.example.com/api/v1/promotions/environments/env-1/promote/check',
+				]);
 			});
 
 			describe('list changes', () => {
@@ -235,6 +368,11 @@ describe('N8nClient', () => {
 				{
 					send: async () => await client.getPromotionEnvironment('env-1'),
 					request: 'GET https://n8n.example.com/api/v1/promotions/environments/env-1',
+					body: undefined,
+				},
+				{
+					send: async () => await client.getPromotionReview('rev-1'),
+					request: 'GET https://n8n.example.com/api/v1/promotions/reviews/rev-1',
 					body: undefined,
 				},
 				{
@@ -269,15 +407,18 @@ describe('N8nClient', () => {
 						'DELETE https://n8n.example.com/api/v1/promotions/environments/env-1/projects/proj-1',
 					body: undefined,
 				},
-			])('calls the promotion environment routes: $request', async ({ send, request, body }) => {
-				fetchMock.mockResolvedValue(jsonResponse(200, {}));
+			])(
+				'calls the promotion environment and review routes: $request',
+				async ({ send, request, body }) => {
+					fetchMock.mockResolvedValue(jsonResponse(200, {}));
 
-				await send();
+					await send();
 
-				expect(requestLines(fetchMock)).toEqual([request]);
-				const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-				expect(typeof init.body === 'string' ? JSON.parse(init.body) : init.body).toEqual(body);
-			});
+					expect(requestLines(fetchMock)).toEqual([request]);
+					const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+					expect(typeof init.body === 'string' ? JSON.parse(init.body) : init.body).toEqual(body);
+				},
+			);
 
 			it('connects and disconnects the checkout of an environment', async () => {
 				const checkout = {
@@ -351,6 +492,17 @@ describe('N8nClient', () => {
 				]);
 			});
 
+			it('asks for the closed promotion reviews', async () => {
+				fetchMock.mockResolvedValue(jsonResponse(200, { data: [], nextCursor: null }));
+
+				await client.listPromotionReviews('closed');
+
+				// Without the state, the API answers with the open reviews.
+				expect(requestLines(fetchMock)).toEqual([
+					'GET https://n8n.example.com/api/v1/promotions/reviews?state=closed',
+				]);
+			});
+
 			describe('repository discovery', () => {
 				it('lists the repositories of a provider with search and limit', async () => {
 					const repository = {
@@ -406,6 +558,16 @@ describe('N8nClient', () => {
 		});
 
 		describe('exportPackage', () => {
+			it.each([{ skillIds: ['skill-1'] }, { projectIds: ['project-1'], includeSkills: true }])(
+				'forwards the Skill export options %j',
+				async (fields) => {
+					fetchMock.mockResolvedValue(binaryResponse(200, new Uint8Array([1])));
+					await client.exportPackage(fields);
+					const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+					expect(JSON.parse(init.body as string)).toEqual(fields);
+				},
+			);
+
 			it('posts Agent and workflow IDs as JSON and returns the archive bytes', async () => {
 				fetchMock.mockResolvedValue(binaryResponse(200, new Uint8Array([1, 2, 3])));
 
@@ -504,7 +666,7 @@ describe('N8nClient', () => {
 			it('omits an empty collection from the body', async () => {
 				fetchMock.mockResolvedValue(binaryResponse(200, new Uint8Array([1])));
 
-				await client.exportPackage({ workflowIds: [], folderIds: ['f1'] });
+				await client.exportPackage({ workflowIds: [], skillIds: [], folderIds: ['f1'] });
 
 				const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
 				expect(init.body).toBe(JSON.stringify({ folderIds: ['f1'] }));
@@ -619,12 +781,19 @@ describe('N8nClient', () => {
 
 				await client.importPackageSelection(
 					{ buffer: Buffer.from('package-bytes'), filename: 'project.n8np' },
-					{ selectedProjectId: 'project-1', selectedWorkflowIds: [] },
+					{
+						selectedProjectId: 'project-1',
+						selectedWorkflowIds: [],
+						selectedSkillIds: ['one'],
+						deletedSkillIds: [],
+					},
 				);
 
 				const form = (fetchMock.mock.calls[0] as [string, RequestInit])[1].body as FormData;
 				expect(form.get('selectedProjectId')).toBe('project-1');
 				expect(form.get('selectedWorkflowIds')).toBe('[]');
+				expect(form.get('selectedSkillIds')).toBe('["one"]');
+				expect(form.get('deletedSkillIds')).toBe('[]');
 				expect(form.has('deletedWorkflowIds')).toBe(false);
 				expect(form.has('conflictPolicy')).toBe(false);
 				expect(form.has('idPolicy')).toBe(false);
@@ -657,6 +826,8 @@ describe('N8nClient', () => {
 					{ buffer: Buffer.from('package-bytes'), filename: 'export.n8np' },
 					{
 						conflictPolicy: 'fail',
+						skillIds: ['one'],
+						deletedSkillIds: ['two'],
 						projectId: 'proj-1',
 						folderId: '',
 						idPolicy: 'source',
@@ -674,6 +845,8 @@ describe('N8nClient', () => {
 				const form = init.body as FormData;
 				expect(form.get('conflictPolicy')).toBe('fail');
 				expect(form.get('projectId')).toBe('proj-1');
+				expect(form.get('skillIds')).toBe('["one"]');
+				expect(form.get('deletedSkillIds')).toBe('["two"]');
 				expect(form.get('idPolicy')).toBe('source');
 				expect(form.get('publishingPolicy')).toBe('match-source');
 				expect(form.get('bindings')).toBe('{"credentials":{"source":"target"}}');

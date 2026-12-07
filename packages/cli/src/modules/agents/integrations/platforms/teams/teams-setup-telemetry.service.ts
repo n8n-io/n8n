@@ -33,7 +33,8 @@ export type TeamsSetupFailure =
 	| 'provider_registering'
 	| 'endpoint_not_https'
 	| 'teams_channel_failed'
-	| 'not_signed_in';
+	| 'not_signed_in'
+	| 'admin_approval_required';
 
 const FAILURE_TAG = 'teamsSetupFailure';
 

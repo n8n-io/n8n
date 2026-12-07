@@ -17,8 +17,10 @@ const { listThreads, listPreviewThreads } = vi.hoisted(() => ({
 
 vi.mock('../composables/useAgentThreadsApi', async (importOriginal) => ({
 	...(await importOriginal()),
-	listThreads: (...args: Parameters<typeof listThreadsApi>) =>
-		args[3].previewOnly ? listPreviewThreads(...args) : listThreads(...args),
+	listThreads: (...args: Parameters<typeof listThreadsApi>) => {
+		if (args[3].previewOnly) return listPreviewThreads(...args);
+		return listThreads(...args);
+	},
 }));
 
 vi.mock('@n8n/stores/useRootStore', () => ({
@@ -222,6 +224,31 @@ describe('useAgentSessionsStore', () => {
 
 		expect(store.threads.map(({ id }) => id)).toEqual([...firstPageIds, 'session-21']);
 		expect(store.nextCursor).toBe('cursor-2');
+	});
+
+	it('requests Preview with previewOnly on load and on each background refresh', async () => {
+		listThreads
+			.mockResolvedValueOnce(page(['history'], null))
+			.mockResolvedValueOnce(page(['history'], null));
+		listPreviewThreads.mockResolvedValue(page(['private'], null));
+		const store = useAgentSessionsStore();
+
+		await store.fetchThreads('project-1', 'agent-1');
+		await store.refreshThreads('project-1', 'agent-1');
+
+		expect(listPreviewThreads).toHaveBeenCalledTimes(2);
+		for (const call of listPreviewThreads.mock.calls) {
+			expect(call).toEqual([
+				{ baseUrl: '/rest' },
+				'project-1',
+				'agent-1',
+				{ limit: 20, previewOnly: true },
+			]);
+		}
+		for (const [, , , options] of listThreads.mock.calls) {
+			expect(options).not.toHaveProperty('previewOnly');
+		}
+		expect(store.previewThreads.map(({ id }) => id)).toEqual(['private']);
 	});
 
 	it('keeps the newest result when background refreshes overlap', async () => {

@@ -1,10 +1,5 @@
-import {
-	CHAT_TRIGGER_NODE_TYPE,
-	FORM_TRIGGER_NODE_TYPE,
-	MANUAL_TRIGGER_NODE_TYPE,
-	SCHEDULE_TRIGGER_NODE_TYPE,
-	WEBHOOK_NODE_TYPE,
-} from 'n8n-workflow';
+import { SUPPORTED_PRODUCTION_MCP_TRIGGERS } from '@n8n/api-types';
+import { MANUAL_TRIGGER_NODE_TYPE } from 'n8n-workflow';
 
 /**
  * TELEMETRY EVENTS - backend
@@ -94,14 +89,24 @@ export const MCP_MIGRATE_WORKFLOW_TOOL_NAME = 'migrate_workflow';
 export const MCP_SET_MIGRATION_FINDING_STATUS_TOOL_NAME = 'set_migration_finding_status';
 
 /**
- * Triggers supported in production mode for MCP execution
+ * Custom MCP server tools. Reading needs `mcpServer:read`; building and editing need
+ * `mcpServer:write`.
  */
-export const SUPPORTED_PRODUCTION_MCP_TRIGGERS = {
-	[SCHEDULE_TRIGGER_NODE_TYPE]: 'Schedule Trigger',
-	[WEBHOOK_NODE_TYPE]: 'Webhook Trigger',
-	[FORM_TRIGGER_NODE_TYPE]: 'Form Trigger',
-	[CHAT_TRIGGER_NODE_TYPE]: 'Chat Trigger',
-};
+export const MCP_LIST_CUSTOM_MCP_SERVERS_TOOL_NAME = 'list_custom_mcp_servers';
+export const MCP_GET_CUSTOM_MCP_SERVER_TOOL_NAME = 'get_custom_mcp_server';
+export const MCP_CREATE_CUSTOM_MCP_SERVER_TOOL_NAME = 'create_custom_mcp_server';
+export const MCP_UPDATE_CUSTOM_MCP_SERVER_TOOL_NAME = 'update_custom_mcp_server';
+export const MCP_DELETE_CUSTOM_MCP_SERVER_TOOL_NAME = 'delete_custom_mcp_server';
+export const MCP_LIST_CUSTOM_MCP_SERVER_TOOL_CANDIDATES_TOOL_NAME =
+	'list_custom_mcp_server_tool_candidates';
+export const MCP_ADD_CUSTOM_MCP_SERVER_WORKFLOW_TOOLS_TOOL_NAME =
+	'add_custom_mcp_server_workflow_tools';
+export const MCP_ADD_CUSTOM_MCP_SERVER_AGENT_TOOL_NAME = 'add_custom_mcp_server_agent_tool';
+export const MCP_ADD_CUSTOM_MCP_SERVER_NODE_TOOL_NAME = 'add_custom_mcp_server_node_tool';
+export const MCP_UPDATE_CUSTOM_MCP_SERVER_TOOL_ITEM_NAME = 'update_custom_mcp_server_tool';
+export const MCP_REMOVE_CUSTOM_MCP_SERVER_TOOL_NAME = 'remove_custom_mcp_server_tool';
+
+export { SUPPORTED_PRODUCTION_MCP_TRIGGERS };
 
 /**
  * All triggers supported for MCP (production + manual mode)

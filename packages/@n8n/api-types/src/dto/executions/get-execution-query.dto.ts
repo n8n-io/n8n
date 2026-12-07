@@ -7,7 +7,7 @@ export class GetExecutionQueryDto extends Z.class({
 	includeData: booleanFromString
 		.optional()
 		.default('false')
-		.openapi({ description: "Whether or not to include the execution's detailed data." }),
+		.openapi({ description: "Whether or not to include the execution's detailed data" }),
 	ignoreDataSizeLimit: booleanFromString
 		.optional()
 		.default('false')
@@ -19,7 +19,7 @@ export class GetExecutionQueryDto extends Z.class({
 		}),
 	redactExecutionData: booleanFromString.optional().openapi({
 		description:
-			'Controls execution data redaction. When `true`, execution output data is always redacted. ' +
+			'Whether to redact execution data. When `true`, execution output data is always redacted. ' +
 			'When `false`, requests unredacted (revealed) data — requires the `execution:reveal` scope. ' +
 			'When omitted, follows the workflow redaction policy.',
 	}),

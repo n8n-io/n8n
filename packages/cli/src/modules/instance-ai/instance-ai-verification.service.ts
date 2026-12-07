@@ -12,7 +12,9 @@ import { TelemetryProxy } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { ForbiddenError } from '@n8n/errors';
 import type { ModelConfig, SandboxConfig } from '@n8n/instance-ai';
+import { hasGlobalScope } from '@n8n/permissions';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { sanitizeErrorDetail } from '@n8n/utils/redaction/sanitize-error-detail';
@@ -27,18 +29,25 @@ const VERIFICATION_TIMEOUT_MS = 30_000;
 const MAX_ERROR_MESSAGE_LENGTH = 512;
 
 /**
- * The probe only needs the call to succeed, not its text, but OpenAI's
- * Responses API rejects `max_output_tokens` below 16.
- */
-const VERIFICATION_MAX_OUTPUT_TOKENS = 16;
-
-/**
  * Providers can echo credentials back in error messages. Scrub known secret
  * shapes (API keys, bearer tokens, key=value pairs), drop URL query strings
  * (e.g. ?key=...), and cap the length.
  */
 function sanitizeVerificationError(error: unknown): string {
 	return sanitizeErrorDetail(ensureError(error).message, MAX_ERROR_MESSAGE_LENGTH);
+}
+
+/**
+ * A draft is a connection, or the service URL of one, before it is saved. Its check needs the
+ * permission that the save needs.
+ */
+function assertCanCheckDraft(
+	user: User,
+	draft: InstanceAiConnectionUpdate | string | undefined,
+): void {
+	if (draft !== undefined && !hasGlobalScope(user, 'credential:manageInstance')) {
+		throw new ForbiddenError('You do not have permission to manage provider connections');
+	}
 }
 
 function modelProviderOf(config: ModelConfig): string | null {
@@ -116,16 +125,28 @@ export class InstanceAiVerificationService {
 		user: User,
 		request: InstanceAiVerifyModelRequest,
 	): Promise<InstanceAiVerificationResponse> {
+		assertCanCheckDraft(user, request.connection);
 		let provider: string | null = null;
 		try {
 			const connection = request.connection
 				? await this.settingsService.resolveModelConnectionForVerification(request.connection)
 				: undefined;
 			const modelConfig = connection
-				? this.settingsService.buildModelConfigForConnection(connection, request.modelName ?? '')
-				: request.modelName
-					? await this.settingsService.resolveModelConfigForVerification(user, request.modelName)
-					: await this.modelService.resolveAgentModelConfig(user);
+				? this.settingsService.buildModelConfigForConnection(
+						connection,
+						request.modelName ?? '',
+						request.modelApiFormat,
+					)
+				: request.credentialId
+					? await this.settingsService.buildModelConfigForCredential(
+							user,
+							request.credentialId,
+							request.modelName ?? '',
+							request.modelApiFormat,
+						)
+					: request.modelName
+						? await this.settingsService.resolveModelConfigForVerification(user, request.modelName)
+						: await this.modelService.resolveAgentModelConfig(user);
 			// Under the AI service proxy the resolved model is a pre-built LanguageModel
 			// whose `provider` reflects the proxy transport, not the configured model —
 			// attribute from the configured model id instead.
@@ -138,8 +159,8 @@ export class InstanceAiVerificationService {
 			const startedAt = performance.now();
 			await generateText({
 				model: createModel(modelConfig, createAiProxyFetch(this.outboundHttp)),
+				// No output limit: on /chat/completions it becomes `max_tokens`, which GPT-5 models refuse.
 				prompt: 'Reply with OK.',
-				maxOutputTokens: VERIFICATION_MAX_OUTPUT_TOKENS,
 				abortSignal: AbortSignal.timeout(VERIFICATION_TIMEOUT_MS),
 			});
 			return { ok: true, latencyMs: Math.round(performance.now() - startedAt) };
@@ -154,6 +175,7 @@ export class InstanceAiVerificationService {
 		user: User,
 		request: InstanceAiVerifySandboxRequest,
 	): Promise<InstanceAiVerificationResponse> {
+		assertCanCheckDraft(user, request.connection ?? request.serviceUrl);
 		const provider = request.provider ?? this.globalConfig.instanceAi.sandboxProvider;
 		let abortSignal: AbortSignal | undefined;
 		let raceWithAbort: typeof import('@n8n/agents').raceWithAbort | undefined;
@@ -214,8 +236,10 @@ export class InstanceAiVerificationService {
 	}
 
 	async verifySearch(
+		user: User,
 		request: InstanceAiVerifySearchRequest,
 	): Promise<InstanceAiVerificationResponse> {
+		assertCanCheckDraft(user, request.connection);
 		let provider: string | null = null;
 		try {
 			const connection = request.connection
