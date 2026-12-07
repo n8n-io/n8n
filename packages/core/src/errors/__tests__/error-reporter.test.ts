@@ -834,22 +834,27 @@ describe('ErrorReporter', () => {
 					return err;
 				};
 
-				boundedReporter.error(makeErrorWithFrame(0));
-				expect(captureException).toHaveBeenCalledTimes(1);
-
-				// Duplicate of entry 0 is suppressed before captureException
-				boundedReporter.error(makeErrorWithFrame(0));
-				expect(captureException).toHaveBeenCalledTimes(1);
-
-				// Fill cache past MAX_SEEN_ERRORS to evict entry 0
-				for (let i = 1; i <= MAX_SEEN_ERRORS; i++) {
+				// Fill cache to capacity with entries 0..(MAX_SEEN_ERRORS - 1)
+				for (let i = 0; i < MAX_SEEN_ERRORS; i++) {
 					boundedReporter.error(makeErrorWithFrame(i));
 				}
-				expect(captureException).toHaveBeenCalledTimes(1 + MAX_SEEN_ERRORS);
+				expect(captureException).toHaveBeenCalledTimes(MAX_SEEN_ERRORS);
 
-				// Entry 0 was evicted, so reporting it again calls captureException once more
+				// Hit entry 0 after the fill so it becomes most-recently-used (entry 1 is now LRU)
 				boundedReporter.error(makeErrorWithFrame(0));
-				expect(captureException).toHaveBeenCalledTimes(2 + MAX_SEEN_ERRORS);
+				expect(captureException).toHaveBeenCalledTimes(MAX_SEEN_ERRORS);
+
+				// Adding one more distinct stack evicts entry 1 (LRU), not entry 0
+				boundedReporter.error(makeErrorWithFrame(MAX_SEEN_ERRORS));
+				expect(captureException).toHaveBeenCalledTimes(MAX_SEEN_ERRORS + 1);
+
+				// Entry 0 is still cached and suppressed before captureException
+				boundedReporter.error(makeErrorWithFrame(0));
+				expect(captureException).toHaveBeenCalledTimes(MAX_SEEN_ERRORS + 1);
+
+				// Entry 1 was evicted, so reporting it again calls captureException
+				boundedReporter.error(makeErrorWithFrame(1));
+				expect(captureException).toHaveBeenCalledTimes(MAX_SEEN_ERRORS + 2);
 			});
 
 			it('rolls back deduplication reservation when beforeSendFilter drops the event', async () => {
@@ -959,6 +964,54 @@ describe('ErrorReporter', () => {
 				// Existing sent deduplication entry must remain intact
 				filteredReporter.error(laterError);
 				expect(captureException).toHaveBeenCalledTimes(1);
+			});
+
+			it('does not clear a newer reservation when an older evicted reservation is released', async () => {
+				const beforeSendFilter = vi
+					.fn()
+					.mockReturnValueOnce(false) // secondError is kept
+					.mockReturnValueOnce(true); // stale firstError is dropped after eviction
+				const filteredReporter = await createInitializedReporter({ beforeSendFilter });
+				const makeTargetError = (id: string) => {
+					const err = new Error(`Target ${id}`);
+					err.stack = `Error: Target ${id}\n    at target (/app/src/target.ts:1:1)`;
+					return err;
+				};
+				const makeFillerError = (index: number) => {
+					const err = new Error(`Filler #${index}`);
+					err.stack = `Error: Filler #${index}\n    at filler (/app/src/filler.ts:${index}:1)`;
+					return err;
+				};
+
+				const firstError = makeTargetError('1');
+				const secondError = makeTargetError('2');
+				const thirdError = makeTargetError('3');
+
+				// Reserve firstError in seenErrors
+				filteredReporter.error(firstError);
+				expect(captureException).toHaveBeenCalledTimes(1);
+
+				// Evict firstError's hash from seenErrors before its beforeSend completes
+				for (let i = 0; i < MAX_SEEN_ERRORS; i++) {
+					filteredReporter.error(makeFillerError(i));
+				}
+				expect(captureException).toHaveBeenCalledTimes(1 + MAX_SEEN_ERRORS);
+
+				// Reserve and send secondError for the same stack hash with a new token
+				filteredReporter.error(secondError);
+				expect(captureException).toHaveBeenCalledTimes(2 + MAX_SEEN_ERRORS);
+				expect(
+					await filteredReporter.beforeSend({} as ErrorEvent, { originalException: secondError }),
+				).not.toBeNull();
+
+				// Dropping the stale firstError must not clear secondError's deduplication entry
+				expect(
+					await filteredReporter.beforeSend({} as ErrorEvent, { originalException: firstError }),
+				).toBeNull();
+
+				// Existing deduplication entry from secondError must remain intact
+				filteredReporter.error(thirdError);
+				expect(captureException).toHaveBeenCalledTimes(2 + MAX_SEEN_ERRORS);
 			});
 
 			it('handles errors without standard V8 stack frames or without a stack trace', async () => {
