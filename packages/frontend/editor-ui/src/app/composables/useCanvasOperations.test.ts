@@ -461,7 +461,7 @@ describe('useCanvasOperations', () => {
 			);
 
 			expect(geometryStore.setPendingCenterY).toHaveBeenCalledWith(
-				workflowDocumentStoreInstance.workflowId,
+				workflowDocumentStoreInstance.documentId,
 				result.id,
 				result.position[1] + DEFAULT_AGENT_HEIGHT / 2,
 			);
@@ -812,8 +812,10 @@ describe('useCanvasOperations', () => {
 			);
 			vi.spyOn(workflowDocumentStoreInstance, 'getNodeByName').mockReturnValue(nodeA as INodeUi);
 			nodeTypesStore.getNodeType = vi.fn().mockReturnValue(nodeTypeDescription);
-			geometryStore.getNodeHeight.mockImplementation((_canvasId, nodeId) =>
-				nodeId === agent.id ? 224 : undefined,
+			geometryStore.getNodeHeight.mockImplementation((canvasId, nodeId) =>
+				canvasId === workflowDocumentStoreInstance.documentId && nodeId === agent.id
+					? 224
+					: undefined,
 			);
 
 			const { resolveNodePosition } = useCanvasOperations();
@@ -2205,7 +2207,7 @@ describe('useCanvasOperations', () => {
 			const card = addNodeSpy.mock.calls[1][0];
 			expect(card.position).toEqual([224, -16]);
 			expect(geometryStore.setPendingCenterY).toHaveBeenCalledWith(
-				workflowDocumentStoreInstance.workflowId,
+				workflowDocumentStoreInstance.documentId,
 				card.id,
 				-16 + DEFAULT_AGENT_HEIGHT / 2,
 			);
@@ -9155,7 +9157,7 @@ describe('useCanvasOperations', () => {
 
 			// The handle of the 96 px node sits 48 px below its top
 			expect(geometryStore.setPendingCenterY).toHaveBeenCalledWith(
-				workflowDocumentStoreInstance.workflowId,
+				workflowDocumentStoreInstance.documentId,
 				card.id,
 				96 + DEFAULT_NODE_SIZE[1] / 2,
 			);

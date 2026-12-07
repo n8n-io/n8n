@@ -626,6 +626,38 @@ describe('N8nDialog', () => {
 			});
 		});
 
+		describe('overlay', () => {
+			it('shows no overlay for a non-modal dialog by default', async () => {
+				const user = userEvent.setup();
+				const { getByTestId, getByRole } = renderDialog({ modal: false });
+
+				await user.click(getByTestId('dialog-trigger'));
+
+				expect(getByRole('dialog')).toBeInTheDocument();
+				expect(document.querySelector('[data-dialog-overlay]')).toBeNull();
+			});
+
+			it('renders a visible overlay without a modal dialog, on the given layer', () => {
+				render(N8nDialogOverlay, { props: { visible: true, zIndex: 1699 } });
+
+				const overlay = document.querySelector('[data-dialog-overlay]');
+				expect(overlay).toHaveAttribute('data-state', 'open');
+				expect(overlay).toHaveStyle({ zIndex: '1699' });
+			});
+		});
+
+		describe('zIndex', () => {
+			it('puts the dialog on the given layer and its overlay one level below', async () => {
+				const user = userEvent.setup();
+				const { getByTestId, getByRole } = renderDialog({ zIndex: 1700 });
+
+				await user.click(getByTestId('dialog-trigger'));
+
+				expect(getByRole('dialog')).toHaveStyle({ zIndex: '1700' });
+				expect(document.querySelector('[data-dialog-overlay]')).toHaveStyle({ zIndex: '1699' });
+			});
+		});
+
 		describe('closeOnEscape', () => {
 			it('closes when the user presses Escape', async () => {
 				const user = userEvent.setup();

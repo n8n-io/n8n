@@ -32,7 +32,9 @@ const {
 	mockSetActiveNodeName,
 	mockUnsetActiveNodeName,
 	injected,
+	nodeViewMounts,
 } = vi.hoisted(() => ({
+	nodeViewMounts: { count: 0 },
 	mockDocumentStore: {
 		documentId: 'test-workflow@execution-preview',
 		workflowId: 'test-workflow',
@@ -82,6 +84,7 @@ vi.mock('@/app/views/NodeView.vue', () => ({
 	default: defineComponent({
 		name: 'NodeViewStub',
 		setup() {
+			nodeViewMounts.count += 1;
 			injected.workflowId = inject(WorkflowIdKey);
 			injected.documentStore = inject(WorkflowDocumentStoreKey);
 			injected.enabledFeatures = inject(EditorEnabledFeaturesKey);
@@ -256,38 +259,7 @@ describe('ExecutionPreviewHost', () => {
 		expect(injected.canvasEventBus).not.toBe(canvasEventBus);
 	});
 
-	it('does not change the connections of another canvas document when switching versions', async () => {
-		const otherDocument = { connections: { Trigger: { main: [[]] } } };
-		const otherCanvasListener = vi.fn((connections: typeof otherDocument.connections) => {
-			otherDocument.connections = connections;
-		});
-		canvasEventBus.on('setConnections:onNodesInit', otherCanvasListener);
-		let loadIndex = 0;
-		mockLoad.mockImplementation(async () => {
-			mockPreview.documentStore.value = {
-				...mockDocumentStore,
-				documentId: `test-workflow@execution-preview/v${loadIndex + 1}`,
-				connectionsBySourceNode: { [`Preview ${loadIndex}`]: { main: [[]] } },
-			};
-			mockPreview.execution.value = { id: `execution-${loadIndex + 1}` } as IExecutionResponse;
-			loadIndex += 1;
-		});
-
-		try {
-			const { rerender, emitSpy } = await renderAndSpyOnPreviewBus('execution-1');
-			await rerender({ executionId: 'execution-2' });
-
-			await waitFor(() =>
-				expect(emitSpy).toHaveBeenCalledWith('setConnections:onNodesInit', expect.anything()),
-			);
-			expect(otherCanvasListener).not.toHaveBeenCalled();
-			expect(otherDocument.connections).toEqual({ Trigger: { main: [[]] } });
-		} finally {
-			canvasEventBus.off('setConnections:onNodesInit', otherCanvasListener);
-		}
-	});
-
-	it('defers the fit until canvas re-init when switching to a different workflow version', async () => {
+	it('remounts the canvas and fits it when switching to a different workflow version', async () => {
 		const documentIds = [
 			'test-workflow@execution-preview/v1',
 			'test-workflow@execution-preview/v2',
@@ -306,15 +278,16 @@ describe('ExecutionPreviewHost', () => {
 		// Let the first-load fit land, then clear so we assert only on the switch.
 		await waitFor(() => expect(emitSpy).toHaveBeenCalledWith('fitView'));
 		emitSpy.mockClear();
+		const mountsBeforeSwitch = nodeViewMounts.count;
 
 		await rerender({ executionId: 'execution-2' });
 
-		await waitFor(() => expect(emitSpy).toHaveBeenCalledWith('fitView:onNodesInit'));
-		expect(emitSpy).toHaveBeenCalledWith('setConnections:onNodesInit', expect.anything());
-		expect(emitSpy).not.toHaveBeenCalledWith('fitView');
+		await waitFor(() => expect(emitSpy).toHaveBeenCalledWith('fitView'));
+		expect(nodeViewMounts.count).toBe(mountsBeforeSwitch + 1);
+		expect(injected.documentStore?.value?.documentId).toBe('test-workflow@execution-preview/v2');
 	});
 
-	it('fits immediately when switching between executions of the same version', async () => {
+	it('keeps the canvas and fits it when switching between executions of the same version', async () => {
 		mockLoad.mockImplementation(async () => {
 			mockPreview.documentStore.value = {
 				...mockDocumentStore,
@@ -327,9 +300,10 @@ describe('ExecutionPreviewHost', () => {
 		await waitFor(() => expect(mockLoad).toHaveBeenCalledTimes(1));
 
 		emitSpy.mockClear();
+		const mountsBeforeSwitch = nodeViewMounts.count;
 		await rerender({ executionId: 'execution-2' });
 
 		await waitFor(() => expect(emitSpy).toHaveBeenCalledWith('fitView'));
-		expect(emitSpy).not.toHaveBeenCalledWith('fitView:onNodesInit');
+		expect(nodeViewMounts.count).toBe(mountsBeforeSwitch);
 	});
 });

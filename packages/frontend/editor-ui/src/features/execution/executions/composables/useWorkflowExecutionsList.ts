@@ -60,6 +60,7 @@ export function useWorkflowExecutionsList(workflowId: MaybeRefOrGetter<string>) 
 
 	let loadedPages = 0;
 	let filterGeneration = 0;
+	let latestFirstPageRequest = 0;
 	let pollingIntervalMs: number | null = null;
 	let pollingTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -89,8 +90,38 @@ export function useWorkflowExecutionsList(workflowId: MaybeRefOrGetter<string>) 
 		loadedPages = 0;
 	}
 
-	function mergePage(results: ExecutionSummaryWithScopes[], page: PageToLoad) {
-		let current = page === 'more' ? currentExecutionsById.value : {};
+	/**
+	 * Without a status filter, the backend puts every current row on the first page,
+	 * so a refresh rebuilds them all. With a status filter, current rows are paged like
+	 * the others, so keep the rows that sort after the first page until a later page reloads them.
+	 */
+	function currentRowsBelowFirstPage(
+		results: ExecutionSummaryWithScopes[],
+		nextCursor: SerializedCursor | null,
+	): ExecutionsById {
+		const lastRow = [...results].sort(compareExecutionListItems).at(-1);
+		if (!searchFilter.value.status?.length || nextCursor === null || !lastRow) return {};
+
+		return Object.fromEntries(
+			Object.entries(currentExecutionsById.value).filter(
+				([, execution]) => compareExecutionListItems(execution, lastRow) > 0,
+			),
+		);
+	}
+
+	function mergePage(
+		{
+			results,
+			nextCursor,
+		}: { results: ExecutionSummaryWithScopes[]; nextCursor: SerializedCursor | null },
+		page: PageToLoad,
+	) {
+		let current =
+			page === 'more'
+				? currentExecutionsById.value
+				: page === 'refresh'
+					? currentRowsBelowFirstPage(results, nextCursor)
+					: {};
 		let completed = page === 'first' ? {} : completedExecutionsById.value;
 
 		for (const execution of results) {
@@ -113,7 +144,10 @@ export function useWorkflowExecutionsList(workflowId: MaybeRefOrGetter<string>) 
 		if (page === 'more' && (!cursor || isLoadingMore.value)) return;
 
 		const requestGeneration = filterGeneration;
-		const isStale = () => requestGeneration !== filterGeneration;
+		const firstPageRequest = page === 'more' ? undefined : ++latestFirstPageRequest;
+		const isStale = () =>
+			requestGeneration !== filterGeneration ||
+			(firstPageRequest !== undefined && firstPageRequest !== latestFirstPageRequest);
 		const loadingFlag = page === 'more' ? isLoadingMore : isLoading;
 		loadingFlag.value = true;
 
@@ -121,7 +155,7 @@ export function useWorkflowExecutionsList(workflowId: MaybeRefOrGetter<string>) 
 			const data = await executionsStore.fetchExecutionsPage(filter.value, cursor ?? undefined);
 			if (isStale()) return;
 
-			mergePage(data.results, page);
+			mergePage(data, page);
 
 			if (page !== 'refresh' || loadedPages <= 1) nextCursor.value = data.nextCursor;
 			if (page === 'first') loadedPages = 1;

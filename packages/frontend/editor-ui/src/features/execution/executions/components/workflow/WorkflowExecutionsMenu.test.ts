@@ -7,6 +7,7 @@ import userEvent from '@testing-library/user-event';
 import { DateTime } from 'luxon';
 import { createRouter, createWebHistory } from 'vue-router';
 import type { ExecutionStatus } from 'n8n-workflow';
+import { nextTick } from 'vue';
 
 import { createComponentRenderer } from '@/__tests__/render';
 import type {
@@ -14,6 +15,8 @@ import type {
 	IExecutionsListResponse,
 } from '@/features/execution/executions/executions.types';
 import { MODAL_CONFIRM, VIEWS } from '@/app/constants';
+import { createWorkflowDocumentId } from '@/app/stores/workflowDocument.store';
+import { useWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionState.store';
 import WorkflowExecutionsMenu from './WorkflowExecutionsMenu.vue';
 
 const trackMock = vi.hoisted(() => vi.fn());
@@ -188,6 +191,26 @@ describe('WorkflowExecutionsMenu', () => {
 		window.dispatchEvent(new Event('focus'));
 
 		expect(await screen.findByTestId('workflow-executions-menu-button')).toBeInTheDocument();
+	});
+
+	it('refreshes the list when a run of the workflow starts or ends in the editor', async () => {
+		vi.mocked(makeRestApiRequest)
+			.mockResolvedValueOnce(page([]))
+			.mockResolvedValueOnce(page([execution('1', 'running')]))
+			.mockResolvedValue(page([execution('1', 'success')]));
+		renderComponent();
+		await waitFor(() => expect(makeRestApiRequest).toHaveBeenCalledTimes(1));
+		const executionState = useWorkflowExecutionStateStore(createWorkflowDocumentId('wf-1'));
+
+		executionState.setActiveExecutionId(null);
+		await nextTick();
+		expect(makeRestApiRequest).toHaveBeenCalledTimes(1);
+
+		executionState.setActiveExecutionId('1');
+		expect(await screen.findByTestId('workflow-executions-menu-button')).toBeInTheDocument();
+
+		executionState.setActiveExecutionId(undefined);
+		await waitFor(() => expect(makeRestApiRequest).toHaveBeenCalledTimes(3));
 	});
 
 	it('renders the status, time and run time of each execution', async () => {

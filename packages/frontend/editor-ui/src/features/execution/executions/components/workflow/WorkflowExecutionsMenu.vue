@@ -21,6 +21,8 @@ import type { AnnotationVote, ExecutionStatus, ExecutionSummary } from 'n8n-work
 import { computed, onMounted, ref, shallowRef, useCssModule, useTemplateRef, watch } from 'vue';
 import { useToast } from '@n8n/composables/useToast';
 
+import { createWorkflowDocumentId } from '@/app/stores/workflowDocument.store';
+import { useWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionState.store';
 import ExecutionsTime from '@/features/execution/executions/components/ExecutionsTime.vue';
 import {
 	useExecutionHelpers,
@@ -162,6 +164,17 @@ onMounted(() => {
 useEventListener(window, 'focus', () => {
 	if (!isOpen.value) void list.refresh();
 });
+
+const executionState = computed(() =>
+	useWorkflowExecutionStateStore(createWorkflowDocumentId(props.workflowId)),
+);
+
+watch(
+	() => executionState.value.activeExecutionId,
+	(activeExecutionId) => {
+		if (activeExecutionId !== null) void list.refresh();
+	},
+);
 
 useIntersectionObserver(showMoreSentinel, ([entry]) => {
 	if (entry?.isIntersecting) void list.loadMore();
@@ -400,7 +413,6 @@ async function onPreviewVote(vote: AnnotationVote | null) {
 }
 
 .runTime {
-	font-family: var(--font-family--monospace);
 	font-variant-numeric: tabular-nums;
 }
 

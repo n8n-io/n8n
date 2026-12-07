@@ -9,6 +9,7 @@ import {
 	N8nDialog,
 	N8nDialogClose,
 	N8nDialogHeader,
+	N8nDialogOverlay,
 	N8nSpinner,
 	N8nText,
 } from '@n8n/design-system';
@@ -46,8 +47,10 @@ const body = useTemplateRef<HTMLElement>('body');
 const host = useTemplateRef<InstanceType<typeof ExecutionPreviewHost>>('host');
 
 // The app modals element sits in the isolated page content, below this dialog
-// at any z-index. Render the node details view on the body, above the dialog.
-provide(NdvLayerKey, { teleportTo: 'body', zIndex: APP_Z_INDEXES.DIALOG_NDV });
+// at any z-index. Render the node details view on the body. This dialog sits on
+// a layer below the node details view, so the view and the dialogs that it opens
+// show on top.
+provide(NdvLayerKey, { teleportTo: 'body', zIndex: APP_Z_INDEXES.NDV });
 // The canvas fills the dialog body, so overlays such as the node creator align
 // to the page and not to the canvas of the artifact behind the dialog.
 provide(EmbeddedCanvasElementKey, ref(null));
@@ -147,17 +150,19 @@ function onInteractOutside(event: Event) {
 		:show-close-button="false"
 		:aria-label="i18n.baseText('executionPreviewDialog.title')"
 		:container-class="$style.dialog"
+		:z-index="APP_Z_INDEXES.CANVAS_DIALOG"
 		data-test-id="execution-preview-dialog"
 		@escape-key-down="onEscapeKeyDown"
 		@interact-outside="onInteractOutside"
 	>
 		<!--
 			The dialog is not modal: a modal dialog traps focus and blocks pointer events
-			outside it, which makes the node details view unusable. This backdrop gives
-			the modal look, and a click on it closes the dialog.
+			outside it, which makes the node details view unusable. The overlay gives the
+			modal look, and a click on it closes the dialog. It renders on the body, because
+			the dialog content positions fixed children relative to itself.
 		-->
 		<Teleport to="body">
-			<div :class="$style.backdrop" data-test-id="execution-preview-dialog-backdrop" />
+			<N8nDialogOverlay visible :z-index="APP_Z_INDEXES.CANVAS_DIALOG - 1" />
 		</Teleport>
 		<N8nDialogHeader :class="$style.header">
 			<ExecutionPreviewHeader
@@ -187,6 +192,7 @@ function onInteractOutside(event: Event) {
 			</div>
 			<ExecutionPreviewHost
 				v-else-if="execution"
+				:key="execution.status"
 				ref="host"
 				:workflow-id="execution.workflowId"
 				:execution-id="execution.id"
@@ -197,14 +203,6 @@ function onInteractOutside(event: Event) {
 </template>
 
 <style module lang="scss">
-.backdrop {
-	position: fixed;
-	inset: 0;
-	z-index: calc(var(--dialogs--z) - 1);
-	background-color: light-dark(var(--color--black-alpha-300), var(--color--black-alpha-600));
-	backdrop-filter: blur(8px);
-}
-
 .dialog {
 	overflow: hidden;
 }
