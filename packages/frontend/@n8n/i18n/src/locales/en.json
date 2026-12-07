@@ -6574,6 +6574,8 @@
 	"settings.migrationReport.documentation": "Documentation",
 	"settings.migrationReport.workflowsCount": "{count} Workflow | {count} Workflows",
 	"settings.migrationReport.resolved": "Resolved",
+	"settings.migrationReport.resolvedRules.title": "Resolved rules",
+	"settings.migrationReport.resolvedRules.description": "These rules have no open workflows. Select a rule to reopen a workflow marked as won't fix.",
 	"settings.migrationReport.findingCount.open": "{count} open",
 	"settings.migrationReport.findingCount.wontFix": "{count} won't fix",
 	"settings.migrationReport.detail.affectedTag": "{count} affected",
