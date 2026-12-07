@@ -8,9 +8,9 @@ import {
 	N8nDialogBody,
 	N8nDialogFooter,
 	N8nInputLabel,
+	N8nSelect2,
 	N8nText,
 } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
@@ -44,6 +44,21 @@ const saving = ref(false);
 const error = ref<string>();
 
 const picked = computed(() => projects.find((project) => project.projectId === projectId.value));
+
+const projectItems = computed(() =>
+	projects.map((project) => ({
+		value: project.projectId,
+		label: project.name,
+	})),
+);
+
+function projectIcon(value: string | number) {
+	return projects.find((project) => project.projectId === value)?.icon;
+}
+
+function onProjectChange(value: string | number | undefined) {
+	projectId.value = typeof value === 'string' ? value : undefined;
+}
 
 watch(open, (isOpen) => {
 	if (!isOpen) return;
@@ -103,24 +118,18 @@ async function onAdd() {
 				:bold="false"
 				size="small"
 			>
-				<N8nSelect
-					v-model="projectId"
+				<N8nSelect2
+					:model-value="projectId"
+					:items="projectItems"
 					:placeholder="i18n.baseText('typeAvailabilityPolicies.addProjectPolicy.placeholder')"
-					:teleported="false"
+					size="large"
 					data-test-id="add-project-policy-select"
+					@update:model-value="onProjectChange"
 				>
-					<N8nOption
-						v-for="project in projects"
-						:key="project.projectId"
-						:value="project.projectId"
-						:label="project.name"
-					>
-						<span :class="$style.option">
-							<ProjectPolicyIcon :icon="project.icon" size="small" />
-							{{ project.name }}
-						</span>
-					</N8nOption>
-				</N8nSelect>
+					<template #item-leading="{ item, ui }">
+						<ProjectPolicyIcon :class="ui.class" :icon="projectIcon(item.value)" size="small" />
+					</template>
+				</N8nSelect2>
 			</N8nInputLabel>
 			<N8nText tag="p" size="xsmall" color="text-light">
 				{{ i18n.baseText('typeAvailabilityPolicies.addProjectPolicy.teamOnly') }}
@@ -154,11 +163,5 @@ async function onAdd() {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--xs);
-}
-
-.option {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--2xs);
 }
 </style>

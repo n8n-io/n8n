@@ -49,23 +49,67 @@ vi.mock('vue-router', () => ({
 vi.mock('@n8n/composables/useToast', () => ({ useToast: () => ({ showMessage }) }));
 vi.mock('../type-availability-policies.api', () => api);
 
-// Element Plus selects do not open in jsdom, so a native select stands in for it.
-vi.mock('@n8n/design-system/legacy', async (importOriginal) => ({
-	...(await importOriginal<object>()),
-	N8nSelect: {
-		name: 'N8nSelect',
-		inheritAttrs: false,
-		props: ['modelValue'],
-		emits: ['update:modelValue'],
-		template:
-			'<select v-bind="$attrs" :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value)"><slot /></select>',
-	},
-	N8nOption: {
-		name: 'N8nOption',
-		props: ['value', 'label'],
-		template: '<option :value="value">{{ label }}</option>',
-	},
-}));
+// The add-project menu does not open in jsdom, so a native select stands in for that one.
+// The table filter keeps the real select: this view opens it and reads its menu.
+vi.mock('@n8n/design-system', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@n8n/design-system')>();
+	const { defineComponent, h } = await import('vue');
+	return {
+		...actual,
+		N8nSelect2: defineComponent({
+			name: 'N8nSelect2',
+			inheritAttrs: false,
+			props: {
+				modelValue: { type: [String, Number], default: undefined },
+				items: { type: Array, default: () => [] },
+				disabled: { type: Boolean, default: false },
+			},
+			emits: ['update:modelValue'],
+			setup(props, { attrs, slots, emit }) {
+				return () => {
+					if (attrs['data-test-id'] === 'add-project-policy-select') {
+						const items = props.items ?? [];
+						return h(
+							'select',
+							{
+								...attrs,
+								value: props.modelValue ?? '',
+								disabled: props.disabled || undefined,
+								onChange: (event: Event) => {
+									const target = event.target;
+									if (!(target instanceof HTMLSelectElement)) return;
+									emit('update:modelValue', target.value);
+								},
+							},
+							items.map((item) => {
+								const option = item as { value?: string | number; label?: string };
+								return h(
+									'option',
+									{ value: option.value, key: String(option.value) },
+									option.label,
+								);
+							}),
+						);
+					}
+
+					return h(
+						actual.N8nSelect2,
+						{
+							...attrs,
+							modelValue: props.modelValue,
+							items: props.items,
+							disabled: props.disabled,
+							'onUpdate:modelValue': (value: string | number | undefined) => {
+								emit('update:modelValue', value);
+							},
+						},
+						slots,
+					);
+				};
+			},
+		}),
+	};
+});
 
 const INSTANCE = {
 	node: { allowed: 40, restricted: 46 },

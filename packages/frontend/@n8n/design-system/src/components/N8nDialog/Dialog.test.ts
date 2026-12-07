@@ -598,6 +598,33 @@ describe('N8nDialog', () => {
 				expect(getByRole('dialog')).toBeInTheDocument();
 			});
 
+			it('keeps a portaled menu clickable without closing the dialog', async () => {
+				const user = userEvent.setup();
+				const onPick = vi.fn();
+				const { getByTestId, getByRole } = renderDialog();
+
+				await user.click(getByTestId('dialog-trigger'));
+
+				const menu = document.createElement('div');
+				menu.setAttribute('data-reka-popper-content-wrapper', '');
+				menu.style.pointerEvents = 'auto';
+				const option = document.createElement('button');
+				option.type = 'button';
+				option.textContent = 'People Ops';
+				option.addEventListener('click', onPick);
+				menu.append(option);
+				document.body.append(menu);
+
+				try {
+					await user.click(option);
+
+					expect(onPick).toHaveBeenCalledOnce();
+					expect(getByRole('dialog')).toBeInTheDocument();
+				} finally {
+					menu.remove();
+				}
+			});
+
 			it('applies a code editor suggestion without closing the dialog', async () => {
 				const user = userEvent.setup();
 				const onPick = vi.fn();

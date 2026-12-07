@@ -4,21 +4,30 @@ import { describe, expect, it, vi } from 'vitest';
 
 import TypeAccessSelect from './TypeAccessSelect.vue';
 
-// Element Plus selects do not open in jsdom, so a native select stands in for it.
-vi.mock('@n8n/design-system/legacy', async (importOriginal) => ({
+// The menu does not open in jsdom, so a native select stands in for it.
+// The stub draws #item-leading for the selected value, as N8nSelect2 does on the trigger.
+vi.mock('@n8n/design-system', async (importOriginal) => ({
 	...(await importOriginal<object>()),
-	N8nSelect: {
-		name: 'N8nSelect',
+	N8nSelect2: {
+		name: 'N8nSelect2',
 		inheritAttrs: false,
-		props: ['modelValue', 'disabled'],
+		props: ['modelValue', 'disabled', 'items', 'size'],
 		emits: ['update:modelValue'],
+		computed: {
+			selectedItem(this: { items?: unknown[]; modelValue?: string | number }) {
+				const items = this.items;
+				if (!items) return undefined;
+				return items.find((item) => {
+					if (typeof item !== 'object' || item === null || !('value' in item)) return false;
+					const { value } = item;
+					return (
+						(typeof value === 'string' || typeof value === 'number') && value === this.modelValue
+					);
+				});
+			},
+		},
 		template:
-			'<div><slot name="prefix" /><select v-bind="$attrs" :value="modelValue" :disabled="disabled" @change="$emit(\'update:modelValue\', $event.target.value)"><slot /></select></div>',
-	},
-	N8nOption: {
-		name: 'N8nOption',
-		props: ['value', 'label'],
-		template: '<option :value="value">{{ label }}</option>',
+			'<div><slot v-if="selectedItem" name="item-leading" :item="selectedItem" :ui="{}" /><slot /><select v-bind="$attrs" :value="modelValue ?? \'\'" :disabled="disabled" @change="$emit(\'update:modelValue\', $event.target.value)"><option v-for="item in items" :key="item.value" :value="item.value">{{ item.label }}</option></select></div>',
 	},
 }));
 
