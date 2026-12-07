@@ -19,9 +19,9 @@ export function httpUrl(value: string | undefined): string | undefined {
 	}
 }
 
-/** Splits a translated sentence on `%%link%%`, so only the link words become the link. */
+/** Splits a translated sentence on `%%url%%`, so the link sits inside the sentence. */
 export function linkSegments(sentence: string, url: string): WarningSegment[] {
-	const [before, after = ''] = sentence.split('%%link%%');
+	const [before, after = ''] = sentence.split('%%url%%');
 	return [
 		...(before ? [{ kind: 'text' as const, text: before }] : []),
 		{ kind: 'link', url },

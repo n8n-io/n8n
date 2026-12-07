@@ -117,7 +117,7 @@ export class PromotionReviewsService {
 			return {
 				warnings: [
 					{
-						message: `A merge request (${webUrl}) was opened, but n8n couldn't record the review.`,
+						message: `The merge request ${webUrl} was opened, but n8n could not record the review. Review it on GitLab.`,
 						linkUrl: webUrl,
 					},
 				],
@@ -147,6 +147,6 @@ const settle = async <T>(run: () => Promise<T>): Promise<Result<T, unknown>> => 
 const mergeRequestWarning = (error: unknown): PromotionPromoteWarning => {
 	const prefix = 'No merge request was opened';
 	// A raw Error can carry request details. Only an n8n error has a message safe to show.
-	const message = error instanceof BaseError ? `${prefix}. ${error.message}` : `${prefix}.`;
+	const message = error instanceof BaseError ? `${prefix}: ${error.message}` : `${prefix}.`;
 	return { message };
 };

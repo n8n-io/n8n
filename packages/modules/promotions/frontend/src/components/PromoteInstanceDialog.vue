@@ -19,7 +19,7 @@ import isEqual from 'lodash/isEqual';
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 
 import { usePromotionRequireApproval } from '../composables/usePromotionRequireApproval';
-import { httpUrl, linkSegments, notIncludedNote, warningSegments } from '../promotionResult';
+import { httpUrl, notIncludedNote, warningSegments } from '../promotionResult';
 import { fetchPromoteCheck, promotePackage } from '../promotionsSettings.api';
 import type { PromotedResult } from '../promotions.types';
 import PromotionCommitMessageField from './PromotionCommitMessageField.vue';
@@ -141,12 +141,6 @@ const bodyText = computed(() => {
 const mergeRequestUrl = computed(() => httpUrl(result.value?.review?.webUrl));
 
 const reviewNotRecorded = computed(() => i18n.baseText('promotions.result.reviewNotRecorded'));
-
-const mergeRequestSegments = computed(() =>
-	mergeRequestUrl.value
-		? linkSegments(i18n.baseText('promotions.result.mergeRequestOpened'), mergeRequestUrl.value)
-		: [],
-);
 
 const pushedText = computed(() =>
 	result.value
@@ -319,25 +313,23 @@ async function submit() {
 		<template v-else>
 			<N8nDialogBody>
 				<div :class="$style.body">
-					<N8nText v-if="mergeRequestUrl" color="text-base" data-test-id="promote-result-summary">
-						<template v-for="(segment, segmentIndex) in mergeRequestSegments" :key="segmentIndex">
-							<N8nLink
-								v-if="segment.kind === 'link'"
-								:to="segment.url"
-								new-window
-								data-test-id="promote-merge-request-link"
-							>
-								{{ i18n.baseText('promotions.result.mergeRequest') }}
-							</N8nLink>
-							<template v-else>{{ segment.text }}</template>
-						</template>
+					<N8nLink
+						v-if="mergeRequestUrl"
+						:to="mergeRequestUrl"
+						new-window
+						data-test-id="promote-merge-request-link"
+					>
+						{{ i18n.baseText('promotions.result.viewMergeRequest') }}
+					</N8nLink>
+					<N8nText v-else color="text-base" data-test-id="promote-result-summary">
+						{{ pushedText }}
 					</N8nText>
 					<N8nText
-						v-else-if="!result.warnings?.length"
+						v-if="notIncludedText"
 						color="text-base"
-						data-test-id="promote-result-summary"
+						data-test-id="promote-result-not-included"
 					>
-						{{ pushedText }}
+						{{ notIncludedText }}
 					</N8nText>
 					<N8nText
 						v-for="(warning, index) in result.warnings"
@@ -350,17 +342,10 @@ async function submit() {
 							:key="segmentIndex"
 						>
 							<N8nLink v-if="segment.kind === 'link'" :to="segment.url" new-window>
-								{{ i18n.baseText('promotions.result.mergeRequest') }}
+								{{ segment.url }}
 							</N8nLink>
 							<template v-else>{{ segment.text }}</template>
 						</template>
-					</N8nText>
-					<N8nText
-						v-if="notIncludedText"
-						color="text-base"
-						data-test-id="promote-result-not-included"
-					>
-						{{ notIncludedText }}
 					</N8nText>
 				</div>
 			</N8nDialogBody>

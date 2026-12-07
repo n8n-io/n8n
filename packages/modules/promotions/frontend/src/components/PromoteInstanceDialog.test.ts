@@ -116,7 +116,7 @@ describe('PromoteInstanceDialog', () => {
 				},
 			],
 		});
-		const { findByTestId, getByTestId, getAllByTestId } = renderComponent();
+		const { findByTestId, getByTestId, getAllByTestId, queryByTestId } = renderComponent();
 
 		await userEvent.type(await findByTestId('promote-commit-message'), 'Deploy today');
 		await userEvent.click(getByTestId('promote-confirm-button'));
@@ -124,15 +124,14 @@ describe('PromoteInstanceDialog', () => {
 		const link = await findByTestId('promote-merge-request-link');
 		expect(link).toHaveAttribute('href', 'https://gitlab.example/mr/3');
 		expect(link).toHaveAttribute('target', '_blank');
-		expect(link).toHaveTextContent('merge request');
-		expect(getByTestId('promote-result-summary')).toHaveTextContent('A merge request was opened.');
+		expect(queryByTestId('promote-result-summary')).not.toBeInTheDocument();
 		const warnings = getAllByTestId('promote-warning');
 		expect(warnings[0]).toHaveTextContent('see https://gitlab.example/help');
 		expect(warnings[0]?.querySelector('a')).toBeNull();
 		const recordedLink = warnings[1]?.querySelector('a');
 		expect(recordedLink).toHaveAttribute('href', 'https://gitlab.example/mr/9');
 		expect(warnings[1]).toHaveTextContent(
-			"A merge request was opened, but n8n couldn't record the review.",
+			'The merge request https://gitlab.example/mr/9 was opened, but n8n could not record the review. Review it on GitLab.',
 		);
 		expect(warnings[1]).not.toHaveTextContent('ignored by the ui');
 	});
