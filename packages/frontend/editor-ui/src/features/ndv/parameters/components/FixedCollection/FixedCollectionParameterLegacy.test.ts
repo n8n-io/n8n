@@ -315,6 +315,21 @@ describe('FixedCollectionParameterLegacy.vue', () => {
 			});
 		});
 
+		it('emits again when the same optional value is picked twice', async () => {
+			const { getByTestId, getByRole, emitted } = renderRequiredOnly();
+			await flushPromises();
+
+			await userEvent.click(getByTestId('select-trigger'));
+			await userEvent.click(getByRole('option', { name: 'Placeholder' }));
+			await flushPromises();
+
+			await userEvent.click(getByTestId('select-trigger'));
+			await userEvent.click(getByRole('option', { name: 'Placeholder' }));
+			await flushPromises();
+
+			expect(emitted('valueChanged')).toHaveLength(2);
+		});
+
 		it('initializes with optional values visible when they have non-default data', async () => {
 			const propsWithSavedValue: Props = {
 				...hideOptionalFieldsProps,

@@ -845,7 +845,7 @@ export class NodeDetailsViewPage extends BasePage {
 
 	async addFixedCollectionProperty(propertyName: string, index?: number) {
 		const picker = this.getFixedCollectionPropertyPicker(index);
-		await picker.locator('input').click();
+		await picker.getByTestId('select-trigger').click();
 		await this.getVisiblePopoverOption(propertyName, { exact: true }).click();
 	}
 

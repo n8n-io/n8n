@@ -24,6 +24,8 @@ import type { SelectValue } from '@n8n/design-system';
 import { isPresent } from '@/app/utils/typesUtils';
 
 const selectedOption = ref<string | undefined>(undefined);
+// Reka SelectRoot keeps the last pick when the model stays undefined.
+const addSelectKey = ref(0);
 
 export interface Props {
 	hideDelete?: boolean;
@@ -159,6 +161,9 @@ const addOptionItems = computed(() =>
 );
 
 function optionSelected(optionName: SelectValue | undefined) {
+	addSelectKey.value += 1;
+	if (typeof optionName !== 'string') return;
+
 	const option = getOptionProperties(optionName);
 	if (!option) return;
 
@@ -248,6 +253,7 @@ function valueChanged(parameterData: IUpdateInformation) {
 				/>
 				<N8nSelect2
 					v-else
+					:key="addSelectKey"
 					:model-value="selectedOption"
 					:items="addOptionItems"
 					:placeholder="getPlaceholderText"

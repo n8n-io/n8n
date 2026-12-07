@@ -217,7 +217,9 @@ const onToolConfigCredentialSelected = inject(ToolConfigCredentialSelectedKey, u
 const parameterModalContext = inject(ParameterInputModalContextKey, undefined);
 const parameterEditorId = useId();
 
-const inputField = ref<InstanceType<typeof N8nInput | typeof N8nSelect> | HTMLElement>();
+const inputField = ref<
+	InstanceType<typeof N8nInput | typeof N8nSelect> | HTMLElement | { focus: () => void }
+>();
 const wrapper = ref<HTMLDivElement>();
 
 const nodeName = ref('');
@@ -701,8 +703,6 @@ const getIssues = computed<string[]>(() => {
 		// Currently, it only displays an error in the node itself in
 		// case the value is not valid. The workflow can still be executed
 		// and the error is not displayed on the node in the workflow
-		const validOptions = parameterOptions.value.map((options) => options.value);
-
 		let checkValues: string[] = [];
 
 		if (!shouldSkipParamValidation(props.parameter, displayValue.value)) {
@@ -714,7 +714,7 @@ const getIssues = computed<string[]>(() => {
 		}
 
 		for (const checkValue of checkValues) {
-			if (checkValue === null || !validOptions.includes(checkValue)) {
+			if (checkValue === null || !isSupportedOptionValue(checkValue)) {
 				issues.parameters = issues.parameters ?? {};
 
 				const issue = i18n.baseText('parameterInput.theValueIsNotSupported', {
@@ -960,6 +960,13 @@ function optionValuesMatch(optionValue: string | number, current: unknown): bool
 		return true;
 	}
 	return false;
+}
+
+function isSupportedOptionValue(checkValue: unknown): boolean {
+	return parameterOptions.value.some((option) => {
+		if (option.value === checkValue) return true;
+		return isSelect2Scalar(option.value) && optionValuesMatch(option.value, checkValue);
+	});
 }
 
 const parameterSelect2Ready = computed(
@@ -2208,6 +2215,7 @@ onUpdated(async () => {
 
 			<N8nSelect2
 				v-else-if="parameter.type === 'options' && parameterSelect2Ready"
+				ref="inputField"
 				:size="inputSize"
 				:model-value="parameterSelect2SingleModel"
 				:items="parameterSelect2Items"
@@ -2218,6 +2226,8 @@ onUpdated(async () => {
 				:title="displayTitle"
 				@update:model-value="valueChanged"
 				@keydown.stop
+				@focus="setFocus"
+				@blur="onBlur"
 			>
 				<template #item-label="{ item }">
 					<div class="list-option">
@@ -2281,6 +2291,7 @@ onUpdated(async () => {
 
 			<N8nSelect2
 				v-else-if="parameter.type === 'multiOptions' && parameterSelect2Ready"
+				ref="inputField"
 				multiple
 				:size="inputSize"
 				:model-value="parameterSelect2MultipleModel"
@@ -2290,6 +2301,8 @@ onUpdated(async () => {
 				:placeholder="i18n.baseText('parameterInput.select')"
 				@update:model-value="valueChanged"
 				@keydown.stop
+				@focus="setFocus"
+				@blur="onBlur"
 			>
 				<template #item-label="{ item }">
 					<div class="list-option">

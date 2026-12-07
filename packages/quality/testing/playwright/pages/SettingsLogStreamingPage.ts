@@ -265,17 +265,20 @@ export class SettingsLogStreamingPage extends BasePage {
 	}
 
 	getMethodInput(): Locator {
-		return this.getDestinationModal().getByTestId('parameter-input-method').locator('input');
+		// The method control is a select trigger. It has no text input.
+		return this.getDestinationModal()
+			.getByTestId('parameter-input-method')
+			.getByTestId('select-trigger');
 	}
 
 	/** Selects an HTTP method (GET/POST/PUT) from the method options dropdown. */
 	async selectMethod(method: string): Promise<void> {
-		await this.getDestinationModal().getByTestId('parameter-input-method').click();
+		await this.getMethodInput().click();
 		await this.getVisiblePopoverOption(method).click();
 	}
 
 	async getMethodValue(): Promise<string> {
-		return await this.getMethodInput().inputValue();
+		return (await this.getMethodInput().innerText()).trim();
 	}
 
 	/** Toggles the "Add Headers" switch to reveal the header parameter rows. */
@@ -291,7 +294,10 @@ export class SettingsLogStreamingPage extends BasePage {
 	 * modal, so the option must be picked explicitly before the header inputs render.
 	 */
 	async selectSpecifyHeaders(optionText: string): Promise<void> {
-		await this.getDestinationModal().getByTestId('parameter-input-specifyHeaders').click();
+		await this.getDestinationModal()
+			.getByTestId('parameter-input-specifyHeaders')
+			.getByTestId('select-trigger')
+			.click();
 		await this.getVisiblePopoverOption(optionText).click();
 	}
 

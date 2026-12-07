@@ -395,7 +395,7 @@ describe('ParameterInput.vue', () => {
 	});
 
 	test('matches a string model to a numeric option on the v2 select', async () => {
-		const { getByRole, getByTestId, emitted } = renderComponent({
+		const { getByRole, getByTestId, queryByTestId, emitted } = renderComponent({
 			props: {
 				path: 'facility',
 				parameter: createTestNodeProperties({
@@ -418,9 +418,44 @@ describe('ParameterInput.vue', () => {
 		});
 
 		expect(getByTestId('select-trigger')).toHaveTextContent('Local0');
+		expect(queryByTestId('parameter-issues')).not.toBeInTheDocument();
 		await userEvent.click(getByTestId('select-trigger'));
 		await userEvent.click(getByRole('option', { name: 'Kernel' }));
 		expect(emitted('update')).toContainEqual([expect.objectContaining({ value: 0 })]);
+	});
+
+	test('forwards focus and blur on the v2 options select', async () => {
+		const { getByTestId, emitted } = renderComponent({
+			props: {
+				path: 'parameters.method',
+				parameter: createTestNodeProperties({
+					displayName: 'Method',
+					name: 'method',
+					type: 'options',
+					options: [
+						{ name: 'GET', value: 'GET' },
+						{ name: 'POST', value: 'POST' },
+					],
+					default: 'POST',
+				}),
+				modelValue: 'POST',
+			},
+			global: {
+				provide: {
+					[ParameterSelectV2Key]: true,
+				},
+			},
+		});
+
+		const trigger = getByTestId('select-trigger');
+		await fireEvent.focus(trigger);
+		await flushPromises();
+		expect(emitted('focus')).toHaveLength(1);
+		expect(trigger).toHaveFocus();
+
+		await fireEvent.blur(trigger);
+		await flushPromises();
+		expect(emitted('blur')).toHaveLength(1);
 	});
 
 	describe('AI gateway action filtering', () => {

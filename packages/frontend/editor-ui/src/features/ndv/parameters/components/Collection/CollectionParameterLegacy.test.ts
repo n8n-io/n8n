@@ -208,6 +208,33 @@ describe('CollectionParameterLegacy.vue', () => {
 			]);
 		});
 
+		it('emits again when the same option is picked twice', async () => {
+			const { getByRole, getByTestId, emitted } = renderComponent();
+
+			await userEvent.click(getByTestId('collection-parameter-add'));
+			await userEvent.click(getByRole('option', { name: 'Currency' }));
+			await flushPromises();
+
+			await userEvent.click(getByTestId('collection-parameter-add'));
+			await userEvent.click(getByRole('option', { name: 'Currency' }));
+			await flushPromises();
+
+			expect(emitted('valueChanged')).toEqual([
+				[
+					expect.objectContaining({
+						name: 'parameters.additionalFields.currency',
+						value: 'USD',
+					}),
+				],
+				[
+					expect.objectContaining({
+						name: 'parameters.additionalFields.currency',
+						value: 'USD',
+					}),
+				],
+			]);
+		});
+
 		it('filters out already added options from dropdown', async () => {
 			const { getByTestId, getAllByRole } = renderComponent({
 				props: {

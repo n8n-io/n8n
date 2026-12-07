@@ -1,5 +1,14 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, toRaw, useTemplateRef, watch } from 'vue';
+import {
+	computed,
+	onBeforeUnmount,
+	onMounted,
+	provide,
+	ref,
+	toRaw,
+	useTemplateRef,
+	watch,
+} from 'vue';
 import get from 'lodash/get';
 import isEqual from 'lodash/isEqual';
 import set from 'lodash/set';
@@ -37,6 +46,7 @@ import { useRBACStore } from '@n8n/stores/rbac.store';
 import { destinationToFakeINodeUi, isDestinationComplete } from '../logStreaming.utils';
 import type { BaseTextKey } from '@n8n/i18n';
 import EventSelection from './EventSelection.vue';
+import { ParameterSelectV2Key } from '@n8n/composables/injectionKeys';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
 import { useRootStore } from '@n8n/stores/useRootStore';
@@ -94,6 +104,8 @@ const rbacStore = useRBACStore();
 const workflowDocument = capabilityRegistry.use(capabilities.workflowDocument)({
 	provide: true,
 });
+// This modal reuses the node parameter form outside the node editor.
+provide(ParameterSelectV2Key, true);
 const modalCloser = capabilityRegistry.use(capabilities.modalCloser);
 const ParameterInputList = computed(() => componentRegistry.get('parameter-input-list'));
 const SaveButton = computed(() => componentRegistry.get('save-button'));

@@ -68,6 +68,9 @@ const activeNode = computed(() => ndvStore.value.activeNode);
 const mutableValues = ref({} as Record<string, INodeParameters[] | INodeParameters>);
 const selectedOption = ref<string | null | undefined>(null);
 const optionalFieldPickerValue = ref<string | undefined>(undefined);
+// Reka SelectRoot keeps the last pick when the model stays undefined.
+const addSelectKey = ref(0);
+const optionalFieldPickerKey = ref(0);
 
 const getOptionProperties = (optionName: string): INodePropertyCollection | undefined => {
 	if (!isINodePropertyCollectionList(props.parameter.options)) return undefined;
@@ -406,6 +409,7 @@ function pickerSelectItems(property: INodePropertyCollection, index?: number) {
 }
 
 function onSelectV2Option(value: SelectValue | undefined) {
+	addSelectKey.value += 1;
 	if (typeof value !== 'string') return;
 	void optionSelected(value);
 }
@@ -415,6 +419,7 @@ function onOptionalFieldSelect(
 	value: SelectValue | undefined,
 	index?: number,
 ) {
+	optionalFieldPickerKey.value += 1;
 	if (typeof value !== 'string') return;
 	toggleOptionalValue(property, value, index);
 	optionalFieldPickerValue.value = undefined;
@@ -557,6 +562,7 @@ function getItemKey(_item: INodeParameters, index: number) {
 									data-test-id="fixed-collection-add-property"
 								>
 									<N8nSelect2
+										:key="optionalFieldPickerKey"
 										:model-value="optionalFieldPickerValue"
 										:placeholder="addOptionalFieldButtonText"
 										size="small"
@@ -626,6 +632,7 @@ function getItemKey(_item: INodeParameters, index: number) {
 						data-test-id="fixed-collection-add-property"
 					>
 						<N8nSelect2
+							:key="optionalFieldPickerKey"
 							:model-value="optionalFieldPickerValue"
 							:placeholder="addOptionalFieldButtonText"
 							size="small"
@@ -661,6 +668,7 @@ function getItemKey(_item: INodeParameters, index: number) {
 			/>
 			<N8nSelect2
 				v-else
+				:key="addSelectKey"
 				:model-value="selectedOption ?? undefined"
 				:items="addOptionItems"
 				:placeholder="getPlaceholderText"
