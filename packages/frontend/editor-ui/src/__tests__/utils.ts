@@ -70,17 +70,8 @@ function rekaPopupTrigger(combobox: HTMLElement): HTMLElement | null {
 	const marked = combobox.closest(
 		'[data-reka-combobox-root], .n8n-combobox, [class*="comboboxAnchor"]',
 	);
-	if (marked instanceof HTMLElement) {
-		return directPopupTrigger(marked) ?? triggerUnderChild(marked);
-	}
-
-	let node = combobox.parentElement;
-	for (let depth = 0; node && depth < 8; depth += 1) {
-		const trigger = directPopupTrigger(node);
-		if (trigger) return trigger;
-		node = node.parentElement;
-	}
-	return null;
+	if (!(marked instanceof HTMLElement)) return null;
+	return directPopupTrigger(marked) ?? triggerUnderChild(marked);
 }
 
 function triggerUnderChild(root: HTMLElement): HTMLButtonElement | null {
