@@ -1404,6 +1404,7 @@ describe('Custom MCP server connections', () => {
 		await consents.saveGrant(outsider.id, CLIENT_ID, [], {});
 		const lastUsedAt = async (user: User) =>
 			(await consents.findOneBy({ userId: user.id, clientId: CLIENT_ID }))?.lastUsedAt ?? null;
+		const recordLastUsed = vi.spyOn(consents, 'recordLastUsed');
 
 		await post(serverSlug, await tokenFor(outsider, resourceUrl(serverSlug))).expect(403);
 		await post(serverSlug, await tokenFor(member, resourceUrl(serverSlug))).expect(200);
@@ -1411,6 +1412,8 @@ describe('Custom MCP server connections', () => {
 		await vi.waitFor(async () => {
 			expect(await lastUsedAt(member)).toBeInstanceOf(Date);
 		});
+		// The write is fire-and-forget, so check the calls and not only the stored value.
+		expect(recordLastUsed.mock.calls.map(([use]) => use.userId)).toEqual([member.id]);
 		expect(await lastUsedAt(outsider)).toBeNull();
 	});
 });

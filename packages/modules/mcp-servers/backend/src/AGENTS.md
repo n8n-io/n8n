@@ -84,6 +84,7 @@ This package exposes three entrypoints in `package.json`:
 | `OAuthClientUsagePort`, `OAuthClientUse`     | Port for setting "Last used" of an OAuth client grant               | `packages/cli` (`OAuthClientUsageAdapter`)                              |
 | `RefreshTokenPort`                           | Port for revoking OAuth refresh tokens on block, restore, or delete | `packages/cli` (`RefreshTokenAdapter`, connections integration tests)   |
 | `SkillPort` and skill types                  | Port for checking, listing, and reading the skills of a server      | `packages/cli` (`SkillAdapter`)                                         |
+| `OAuthFlowStepsPort`, `OAuthFlowStepSignal`  | Port for subscribing to the steps of the shared OAuth server        | `packages/cli` (`OAuthFlowStepsAdapter`)                                |
 
 ### Exports of `@n8n/backend-module-mcp-servers/testing` (`src/testing/index.ts`)
 
