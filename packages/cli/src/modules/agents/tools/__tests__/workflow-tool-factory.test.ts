@@ -17,7 +17,14 @@ import { mock } from 'vitest-mock-extended';
 import type { ActiveExecutions } from '@/active-executions';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
 import { ExecutionService } from '@/executions/execution.service';
+import { EngineV2ExecutionReader } from '@/executions/engine-v2-execution-reader.service';
 import type { SubworkflowPolicyChecker } from '@/executions/pre-execution-checks';
+import {
+	EngineV2RunAwaiter,
+	type EngineV2RunOutcome,
+} from '@/modules/engine-v2/engine-v2-run-awaiter.service';
+import { EngineDataPlaneProxyService } from '@/services/engine-data-plane-proxy.service';
+import { EngineV2Dispatcher } from '@/services/engine-v2-dispatcher.service';
 import type { EphemeralNodeExecutor } from '@/node-execution/ephemeral-node-executor';
 import { WebhookResponseRelay } from '@/scaling/webhook-response-relay';
 import type { WorkflowRunner } from '@/workflow-runner';
@@ -449,8 +456,18 @@ describe('executeWorkflow → instrumented runs stay on main', () => {
 	it('still runs an Engine v2 workflow that is not instrumented', async () => {
 		setQueue('regular');
 		const run = vi.fn().mockResolvedValue('exec-1');
+		// An integrated run is not routed to engine v2.
+		Container.set(EngineV2Dispatcher, {
+			routesToEngineV2: () => false,
+		} as unknown as EngineV2Dispatcher);
 
-		await executeWorkflow(v2Workflow, triggerNode, {}, buildContext(run), false);
+		await executeWorkflow(
+			v2Workflow,
+			triggerNode,
+			{},
+			{ ...buildContext(run), executionMode: 'integrated' },
+			false,
+		);
 
 		expect(run).toHaveBeenCalledOnce();
 	});
@@ -1886,6 +1903,131 @@ describe('workflow tool → workflow that a skill mentions', () => {
 			{ workflowId: 'wf-1', workflowName: 'Lookup workflow' },
 			{ usePublishedVersion: false },
 		);
+		expect(run).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('executeWorkflow → engine v2 workflows', () => {
+	const v2Workflow = { ...workflow, settings: { engineType: 'v2' } } as unknown as WorkflowEntity;
+	const v2Id = 'v2:00000000-0000-4000-8000-000000000001';
+
+	const setup = (outcome: EngineV2RunOutcome, execution: unknown) => {
+		const runAndWait = vi.fn().mockResolvedValue({ executionId: v2Id, outcome });
+		const findOne = vi.fn().mockResolvedValue(execution);
+		const cancelExecution = vi.fn().mockResolvedValue({ cancelled: true });
+		Container.set(EngineV2Dispatcher, {
+			routesToEngineV2: (data: IWorkflowExecutionDataProcess) => data.executionMode === 'manual',
+		} as EngineV2Dispatcher);
+		Container.set(EngineV2RunAwaiter, { runAndWait } as unknown as EngineV2RunAwaiter);
+		Container.set(EngineV2ExecutionReader, { findOne } as unknown as EngineV2ExecutionReader);
+		Container.set(EngineDataPlaneProxyService, {
+			cancelExecution,
+		} as unknown as EngineDataPlaneProxyService);
+		return { runAndWait, findOne, cancelExecution };
+	};
+
+	afterEach(() => {
+		Container.reset();
+	});
+
+	it('starts from the trigger, not at a pinned node, and reads the v2 result', async () => {
+		const { runAndWait, findOne } = setup(
+			{ kind: 'finished', status: 'success' },
+			{
+				status: 'success',
+				data: {
+					resultData: { runData: { Set: [{ data: { main: [[{ json: { ok: true } }]] } }] } },
+				},
+			},
+		);
+		const run = vi.fn();
+
+		const result = await executeWorkflow(v2Workflow, triggerNode, { value: 1 }, buildContext(run));
+
+		expect(run).not.toHaveBeenCalled();
+		const runData = runAndWait.mock.calls[0][0] as IWorkflowExecutionDataProcess;
+		expect(runData.startNodes).toBeUndefined();
+		expect(runData.triggerToStartFrom?.name).toBe(triggerNode.name);
+		expect(runData.pinData).toBeUndefined();
+		expect(runData.triggerToStartFrom?.data?.data?.main).toEqual([[{ json: { value: 1 } }]]);
+		expect(findOne).toHaveBeenCalledWith(v2Id, ['wf-1']);
+		expect(result).toMatchObject({ executionId: v2Id, status: 'success' });
+		expect(result.data).toBeDefined();
+	});
+
+	it('surfaces the error of a failed v2 run to the agent', async () => {
+		setup(
+			{ kind: 'finished', status: 'error' },
+			{ status: 'error', data: { resultData: { runData: {}, error: { message: 'HTTP 500' } } } },
+		);
+
+		const result = await executeWorkflow(v2Workflow, triggerNode, {}, buildContext(vi.fn()));
+
+		expect(result).toMatchObject({ executionId: v2Id, status: 'error', error: 'HTTP 500' });
+	});
+
+	it('propagates a start failure from the v2 run', async () => {
+		const { runAndWait } = setup({ kind: 'finished', status: 'success' }, undefined);
+		runAndWait.mockRejectedValue(new Error('Engine v2 is not available'));
+
+		await expect(
+			executeWorkflow(v2Workflow, triggerNode, {}, buildContext(vi.fn())),
+		).rejects.toThrow('Engine v2 is not available');
+	});
+
+	it('cancels a run that is still going at the timeout', async () => {
+		const { cancelExecution } = setup({ kind: 'timeout' }, { status: 'running' });
+
+		const result = await executeWorkflow(v2Workflow, triggerNode, {}, buildContext(vi.fn()));
+
+		expect(cancelExecution).toHaveBeenCalledWith(v2Id);
+		expect(result.status).toBe('error');
+		expect(result.error).toContain('timed out');
+	});
+
+	it('cancels the run and rethrows the reason when aborted', async () => {
+		const { runAndWait, cancelExecution } = setup({ kind: 'aborted' }, undefined);
+		const controller = new AbortController();
+		const reason = new Error('Response stopped');
+		runAndWait.mockImplementation(async () => {
+			controller.abort(reason);
+			return { executionId: v2Id, outcome: { kind: 'aborted' } };
+		});
+
+		await expect(
+			executeWorkflow(
+				v2Workflow,
+				triggerNode,
+				{},
+				{
+					...buildContext(vi.fn()),
+					abortSignal: controller.signal,
+				},
+			),
+		).rejects.toBe(reason);
+		expect(cancelExecution).toHaveBeenCalledWith(v2Id);
+	});
+
+	it('keeps integrated runs on the v1 path', async () => {
+		const { runAndWait } = setup({ kind: 'finished', status: 'success' }, undefined);
+		Container.set(ExecutionPersistence, {
+			findSingleExecution: vi
+				.fn()
+				.mockResolvedValue({ status: 'success', data: { resultData: { runData: {} } } }),
+		} as unknown as ExecutionPersistence);
+		const run = vi.fn().mockResolvedValue('exec-1');
+
+		await executeWorkflow(
+			v2Workflow,
+			triggerNode,
+			{},
+			{
+				...buildContext(run),
+				executionMode: 'integrated',
+			},
+		);
+
+		expect(runAndWait).not.toHaveBeenCalled();
 		expect(run).toHaveBeenCalledTimes(1);
 	});
 });

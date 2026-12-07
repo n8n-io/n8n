@@ -44,7 +44,7 @@ import { z } from 'zod';
 
 import { hostMetadataExecutionId } from '../types/agent-queued-message';
 import type { ActiveExecutions } from '@/active-executions';
-import { isExecutionIdV2 } from '@/executions/execution-id';
+import { type ExecutionIdV2, isExecutionIdV2 } from '@/executions/execution-id';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
 import type { SubworkflowPolicyChecker } from '@/executions/pre-execution-checks';
 import type { EphemeralNodeExecutor } from '@/node-execution/ephemeral-node-executor';
@@ -420,6 +420,34 @@ export async function executeWorkflow(
 		};
 	}
 
+	// Engine v2 cannot start a run at a pinned node and does not report to
+	// `activeExecutions`, so such a run starts from the trigger and is awaited and read
+	// through the v2 services. Only a manual run goes to v2 (`routesToEngineV2`); an
+	// integrated (published) run is not routed there and stays on v1.
+	if (workflow.settings?.engineType === 'v2') {
+		const { EngineV2Dispatcher } = await import('@/services/engine-v2-dispatcher.service.js');
+		const v2RunData: IWorkflowExecutionDataProcess = {
+			...runData,
+			startNodes: undefined,
+			pinData: undefined,
+			executionData: undefined,
+			// The trigger's output travels as its task data, which v2 reads as the payload.
+			triggerToStartFrom: {
+				name: triggerNode.name,
+				data: {
+					startTime: Date.now(),
+					executionIndex: 0,
+					executionTime: 0,
+					source: [],
+					data: { main: [triggerPinData[triggerNode.name]] },
+				},
+			},
+		};
+		if (Container.get(EngineV2Dispatcher).routesToEngineV2(v2RunData)) {
+			return await executeEngineV2Workflow(v2RunData, workflow.id, context, allOutputs);
+		}
+	}
+
 	const responsePromise = createDeferredPromise<IExecuteResponsePromiseData>();
 	let webhookResponse: IExecuteResponsePromiseData | undefined;
 	void responsePromise.promise
@@ -511,6 +539,59 @@ export async function executeWorkflow(
 		}
 		return result;
 	});
+}
+
+async function cancelEngineV2Run(executionId: string): Promise<void> {
+	try {
+		const { EngineDataPlaneProxyService } = await import(
+			'@/services/engine-data-plane-proxy.service.js'
+		);
+		await Container.get(EngineDataPlaneProxyService).cancelExecution(executionId as ExecutionIdV2);
+	} catch {
+		// A failed cancel must not hide the outcome of the wait.
+	}
+}
+
+/** Runs the workflow on engine v2 and reads its result through the v2 execution reader. */
+async function executeEngineV2Workflow(
+	runData: IWorkflowExecutionDataProcess,
+	workflowId: string,
+	context: Pick<WorkflowToolRunContext, 'abortSignal' | 'timeoutMs'>,
+	allOutputs: boolean,
+): Promise<WorkflowToolExecutionResult> {
+	const timeoutMs = context.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+	const { EngineV2RunAwaiter } = await import(
+		'@/modules/engine-v2/engine-v2-run-awaiter.service.js'
+	);
+	const { executionId, outcome } = await Container.get(EngineV2RunAwaiter).runAndWait(runData, {
+		timeoutMs,
+		abortSignal: context.abortSignal,
+	});
+
+	if (outcome.kind === 'aborted') {
+		await cancelEngineV2Run(executionId);
+		throw context.abortSignal?.reason ?? new OperationalError('The workflow run was cancelled');
+	}
+
+	const { EngineV2ExecutionReader } = await import(
+		'@/executions/engine-v2-execution-reader.service.js'
+	);
+	const execution = await Container.get(EngineV2ExecutionReader).findOne(executionId, [workflowId]);
+
+	if (outcome.kind === 'timeout') {
+		// The end event can be lost, so a run that has ended is not a timeout.
+		if (!execution || !isTerminalExecutionStatus(execution.status)) {
+			await cancelEngineV2Run(executionId);
+			return {
+				executionId,
+				status: 'error',
+				error: `Execution timed out after ${timeoutMs}ms and was cancelled`,
+			};
+		}
+	}
+
+	if (!execution) return { executionId, status: 'unknown' };
+	return formatResult(executionId, execution.status, execution.data, allOutputs);
 }
 
 /**
