@@ -32,7 +32,7 @@ export type IconOrEmojiGlyphProps = {
 	 * Omitted follows the parent font size.
 	 * A select or combobox row defaults this to `large`.
 	 */
-	size?: IconSize | number;
+	size?: IconSize;
 	/**
 	 * Icon stroke width, in pixels.
 	 * Omitted keeps the icon stroke.

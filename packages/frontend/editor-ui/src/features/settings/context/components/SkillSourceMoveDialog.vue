@@ -23,7 +23,7 @@ import {
 	N8nIcon,
 	N8nSelect2,
 	N8nText,
-	type SelectItem,
+	type SelectOptionBase,
 } from '@n8n/design-system';
 
 import type { AgentSkillModalScopeOption } from '@/features/agents/components/AgentSkillModal.vue';
@@ -55,7 +55,7 @@ const scopeLabelId = useId();
 const credentialLabelId = useId();
 const NONE = '__none__';
 
-const scopeItems = computed<SelectItem[]>(() =>
+const scopeItems = computed<SelectOptionBase[]>(() =>
 	props.scopeOptions
 		.filter(
 			(option) =>

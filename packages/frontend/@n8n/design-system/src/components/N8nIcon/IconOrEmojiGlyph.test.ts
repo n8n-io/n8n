@@ -6,14 +6,13 @@ import type { IconSize } from '../../types/icon';
 const emoji = { type: 'emoji' as const, value: '🚀' };
 
 describe('IconOrEmojiGlyph', () => {
-	it.each<[IconSize | number, string]>([
+	it.each<[IconSize, string]>([
 		['xsmall', '10px'],
 		['small', '12px'],
 		['medium', '14px'],
 		['large', '16px'],
 		['xlarge', '20px'],
 		['xxlarge', '40px'],
-		[24, '24px'],
 	])('sizes an emoji at %s (%s), matching Icon', (size, pixels) => {
 		const { getByText } = render(IconOrEmojiGlyph, {
 			props: { icon: emoji, size },

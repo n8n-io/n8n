@@ -231,7 +231,7 @@ export type SelectItemUi = {
 	class: string;
 	/** Icon stroke width for the current field size. */
 	strokeWidth?: number;
-	/** Icon size for the current field size. */
+	/** Icon size for this row. */
 	size?: IconSize;
 };
 
