@@ -534,7 +534,7 @@ defineExpose({ focus, blur, select });
 	align-self: stretch;
 	padding: 0 var(--input--padding);
 	background-color: light-dark(var(--color--neutral-150), var(--color--neutral-800));
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	font-size: var(--input--font-size, var(--font-size--sm));
 	white-space: nowrap;
 }

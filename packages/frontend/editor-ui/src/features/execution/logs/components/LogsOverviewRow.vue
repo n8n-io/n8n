@@ -370,7 +370,7 @@ watch(
 	}
 
 	.container:hover:not(.selected) & {
-		background-color: var(--background--subtle);
+		background-color: light-dark(var(--background--subtle), var(--color--neutral-850));
 	}
 
 	.selected:not(:hover).error & {

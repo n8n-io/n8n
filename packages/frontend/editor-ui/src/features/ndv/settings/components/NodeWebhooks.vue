@@ -249,7 +249,7 @@ watch(
 .webhooks {
 	padding-bottom: var(--spacing--xs);
 	margin: var(--spacing--xs) 0;
-	border-bottom: 1px solid var(--text-color--subtler);
+	border-bottom: var(--border);
 
 	.headline {
 		color: $color-primary;

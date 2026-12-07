@@ -139,7 +139,7 @@ watchOnce(isVisible, (visible) => {
 	border-radius: var(--radius) !important;
 	overflow: hidden;
 
-	--canvas-node--border-color: var(--text-color--subtler);
+	--canvas-node--border-color: var(--border-color);
 	--embedded-ndv--max-height--expanded: min(
 		calc(var(--canvas-node--height) * 2),
 		var(--input--max-height--focus),

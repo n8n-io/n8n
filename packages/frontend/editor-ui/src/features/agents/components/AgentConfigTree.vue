@@ -262,7 +262,7 @@ function onSectionClick(section: SectionDescriptor) {
 
 .disabled {
 	cursor: not-allowed;
-	color: var(--text-color--subtler);
+	color: var(--text-color--disabled);
 
 	&:hover {
 		background: transparent;

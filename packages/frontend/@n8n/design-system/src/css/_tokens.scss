@@ -3,10 +3,8 @@
 /**
  * Public compatibility overrides.
  *
- * Embed customers theme n8n with the old single-dash variables, for example
- * `--color-text-dark` or `--color-success`. These tokens read the old variable
- * first and use the semantic default when it is not set. Keep this section until
- * the old variables are removed from the public embed contract.
+ * This mixin lists the legacy embed overrides that the semantic tokens still
+ * read. Each entry uses its default when the embed override is unset.
  */
 /* stylelint-disable @n8n/css-var-naming */
 @mixin theme-public-compat {
