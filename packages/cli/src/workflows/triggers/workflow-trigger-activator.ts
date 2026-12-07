@@ -641,7 +641,7 @@ export class WorkflowTriggerActivator {
 
 	/**
 	 * Registers an activation error for a failed async trigger node and runs the error workflow.
-	 * Does nothing unless the published version registers `failedNode` the same way.
+	 * Does nothing unless the published version has `failedNode` enabled and registers it the same way.
 	 */
 	async reportAsyncTriggerFailure(
 		workflowId: string,
@@ -680,7 +680,9 @@ export class WorkflowTriggerActivator {
 			await this.triggerExecutionContextFactory.findPublishedWorkflowData(workflowId);
 		const publishedNode = workflowData?.nodes.find((candidate) => candidate.id === failedNode.id);
 		const node =
-			publishedNode && registrationEqual(publishedNode, failedNode) ? publishedNode : undefined;
+			publishedNode && !publishedNode.disabled && registrationEqual(publishedNode, failedNode)
+				? publishedNode
+				: undefined;
 
 		if (node) {
 			const recording = this.activationErrorsService.register(workflowId, error.message);

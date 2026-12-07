@@ -2464,7 +2464,7 @@ describe('WorkflowTriggerActivator', () => {
 		const leasedNode = node('n-1', 'leased', { name: 'Leased trigger' });
 
 		const publishedWorkflow = (nodes: INode[] = [leasedNode]) =>
-			mock<IWorkflowBase>({ id: 'wf-1', name: 'Test workflow', nodes, connections: {} });
+			({ id: 'wf-1', name: 'Test workflow', nodes, connections: {} }) as unknown as IWorkflowBase;
 
 		function setup(published: IWorkflowBase | null) {
 			const triggerExecutionContextFactory = mock<TriggerExecutionContextFactory>();
@@ -2549,6 +2549,17 @@ describe('WorkflowTriggerActivator', () => {
 			const republishedNode = { ...leasedNode, parameters: { interval: 5 } };
 			const { activator, triggerExecutionContextFactory, activationErrorsService, errorReporter } =
 				setup(publishedWorkflow([republishedNode]));
+
+			await activator.reportAsyncTriggerFailure('wf-1', leasedNode, new Error('lease lost'));
+
+			expect(activationErrorsService.register).not.toHaveBeenCalled();
+			expect(triggerExecutionContextFactory.executeErrorWorkflow).not.toHaveBeenCalled();
+			expect(errorReporter.warn).not.toHaveBeenCalled();
+		});
+
+		test('ignores a failure for a node disabled in the published version', async () => {
+			const { activator, triggerExecutionContextFactory, activationErrorsService, errorReporter } =
+				setup(publishedWorkflow([{ ...leasedNode, disabled: true }]));
 
 			await activator.reportAsyncTriggerFailure('wf-1', leasedNode, new Error('lease lost'));
 
