@@ -21,7 +21,12 @@ import {
 } from '../database/repositories/mcp-server.repository';
 import { McpServerNotFoundError } from '../errors/mcp-server-not-found.error';
 import { RefreshTokenPort } from '../ports/refresh-token.port';
-import type { McpServerActor, McpServerUpdatedField } from '../utils/mcp-server-events';
+import { classifyMcpServerBuilderError } from '../utils/mcp-server-builder-error';
+import type {
+	McpServerActor,
+	McpServerBuilderAction,
+	McpServerUpdatedField,
+} from '../utils/mcp-server-events';
 import { McpServerProtectedResource } from './mcp-server-protected-resource.service';
 
 function toResponse(server: McpServer, project: McpServerProject): McpServerResponse {
@@ -60,21 +65,25 @@ export class McpServersService {
 		dto: CreateMcpServerDto,
 		actor: McpServerActor,
 	): Promise<McpServerResponse> {
-		if (!(await this.servers.projectExists(projectId))) {
-			throw new NotFoundError('Project not found');
-		}
-		const server = await this.servers.create({
-			projectId,
-			name: dto.name,
-			slug: dto.slug,
-			description: dto.description,
-			createdById: actor.userId,
+		const created = await this.withFailureEvent('create_server', actor, {}, async () => {
+			if (!(await this.servers.projectExists(projectId))) {
+				throw new NotFoundError('Project not found');
+			}
+			const server = await this.servers.create({
+				projectId,
+				name: dto.name,
+				slug: dto.slug,
+				description: dto.description,
+				createdById: actor.userId,
+			});
+			// A slug is free again after its project is deleted. Grants for the old server must not
+			// reach the new one.
+			await this.refreshTokens.deleteForResource(this.resources.serverUrl(server));
+			this.events.emit('mcp-server-created', { ...actor, serverId: server.id, projectId });
+			return server;
 		});
-		// A slug is free again after its project is deleted. Grants for the old server must not
-		// reach the new one.
-		await this.refreshTokens.deleteForResource(this.resources.serverUrl(server));
-		this.events.emit('mcp-server-created', { ...actor, serverId: server.id, projectId });
-		return await this.withProject(server);
+		// The server is saved. A failed read of the response is not a failed builder action.
+		return await this.withProject(created);
 	}
 
 	async list(projectId: string, user: User): Promise<McpServerListItem[]> {
@@ -109,22 +118,86 @@ export class McpServersService {
 		dto: UpdateMcpServerDto,
 		actor: McpServerActor,
 	): Promise<McpServerResponse> {
-		if (dto.name === undefined && dto.description === undefined && dto.slug === undefined) {
-			throw new BadRequestError('Give a name, a description, or a URL to change.');
-		}
-		if (dto.expectedSlug !== undefined && dto.slug === undefined) {
-			throw new BadRequestError('Send expectedSlug only when changing the URL.');
-		}
-		if (!this.isServerId(serverId)) throw new McpServerNotFoundError();
+		const action: McpServerBuilderAction = dto.slug !== undefined ? 'change_url' : 'update_server';
+		const updated = await this.withFailureEvent(action, actor, { serverId }, async () => {
+			if (dto.name === undefined && dto.description === undefined && dto.slug === undefined) {
+				throw new BadRequestError('Give a name, a description, or a URL to change.');
+			}
+			if (dto.expectedSlug !== undefined && dto.slug === undefined) {
+				throw new BadRequestError('Send expectedSlug only when changing the URL.');
+			}
+			if (!this.isServerId(serverId)) throw new McpServerNotFoundError();
 
-		const { slug, expectedSlug, ...rest } = dto;
-		const updatedFields: McpServerUpdatedField[] = [
-			...(rest.name !== undefined ? (['name'] as const) : []),
-			...(rest.description !== undefined ? (['description'] as const) : []),
-		];
-		if (slug === undefined) {
-			const server = await this.servers.update(projectId, serverId, rest);
-			if (!server) throw new McpServerNotFoundError();
+			const { slug, expectedSlug, ...rest } = dto;
+			const updatedFields: McpServerUpdatedField[] = [
+				...(rest.name !== undefined ? (['name'] as const) : []),
+				...(rest.description !== undefined ? (['description'] as const) : []),
+			];
+			if (slug === undefined) {
+				const server = await this.servers.update(projectId, serverId, rest);
+				if (!server) throw new McpServerNotFoundError();
+				if (updatedFields.length > 0) {
+					this.events.emit('mcp-server-updated', {
+						...actor,
+						serverId: server.id,
+						fields: updatedFields,
+					});
+				}
+				return server;
+			}
+
+			const { server, oldSlug, connectionCount } = await this.txRunner.run({}, async (ctx) => {
+				const current = await this.servers.findInProjectForUpdate(projectId, serverId, ctx);
+				if (!current) throw new McpServerNotFoundError();
+
+				const oldSlug = expectedSlug ?? current.slug;
+				if (slug === current.slug && oldSlug === current.slug) {
+					if (rest.name === undefined && rest.description === undefined) {
+						return { server: current, oldSlug: null, connectionCount: 0 };
+					}
+					const updated = await this.servers.update(projectId, serverId, rest, ctx);
+					if (!updated) throw new McpServerNotFoundError();
+					return { server: updated, oldSlug: null, connectionCount: 0 };
+				}
+
+				const updated = await this.servers.changeSlug(
+					projectId,
+					serverId,
+					oldSlug,
+					slug,
+					rest,
+					ctx,
+				);
+				if (!updated) throw new McpServerNotFoundError();
+				// A blocked person has no access, so only the connections of the other people end.
+				const [connections, blocks] = await Promise.all([
+					this.connections.listByServer(serverId, ctx),
+					this.blocks.listByServer(serverId, ctx),
+				]);
+				const blocked = new Set(blocks.map((block) => block.userId));
+				const activeCount = connections.filter((c) => !blocked.has(c.userId)).length;
+				await this.connections.deleteForServer(serverId, ctx);
+				// Revoke refresh and access tokens for the old and new URLs inside the transaction so a
+				// failure rolls back the URL change and taking back an old URL never revives old tokens.
+				await this.refreshTokens.deleteForResource(
+					this.resources.serverUrl({ slug: oldSlug }),
+					ctx,
+				);
+				await this.refreshTokens.deleteForResource(this.resources.serverUrl(updated), ctx);
+				return {
+					server: updated,
+					oldSlug,
+					connectionCount: activeCount,
+				};
+			});
+
+			if (oldSlug !== null) {
+				this.events.emit('mcp-server-url-changed', {
+					...actor,
+					serverId: server.id,
+					connectionCount,
+				});
+			}
 			if (updatedFields.length > 0) {
 				this.events.emit('mcp-server-updated', {
 					...actor,
@@ -132,81 +205,35 @@ export class McpServersService {
 					fields: updatedFields,
 				});
 			}
-			return await this.withProject(server);
-		}
 
-		const { server, oldSlug, connectionCount } = await this.txRunner.run({}, async (ctx) => {
-			const current = await this.servers.findInProjectForUpdate(projectId, serverId, ctx);
-			if (!current) throw new McpServerNotFoundError();
-
-			const oldSlug = expectedSlug ?? current.slug;
-			if (slug === current.slug && oldSlug === current.slug) {
-				if (rest.name === undefined && rest.description === undefined) {
-					return { server: current, oldSlug: null, connectionCount: 0 };
-				}
-				const updated = await this.servers.update(projectId, serverId, rest, ctx);
-				if (!updated) throw new McpServerNotFoundError();
-				return { server: updated, oldSlug: null, connectionCount: 0 };
-			}
-
-			const updated = await this.servers.changeSlug(projectId, serverId, oldSlug, slug, rest, ctx);
-			if (!updated) throw new McpServerNotFoundError();
-			// A blocked person has no access, so only the connections of the other people end.
-			const [connections, blocks] = await Promise.all([
-				this.connections.listByServer(serverId, ctx),
-				this.blocks.listByServer(serverId, ctx),
-			]);
-			const blocked = new Set(blocks.map((block) => block.userId));
-			const activeCount = connections.filter((c) => !blocked.has(c.userId)).length;
-			await this.connections.deleteForServer(serverId, ctx);
-			// Revoke refresh and access tokens for the old and new URLs inside the transaction so a
-			// failure rolls back the URL change and taking back an old URL never revives old tokens.
-			await this.refreshTokens.deleteForResource(this.resources.serverUrl({ slug: oldSlug }), ctx);
-			await this.refreshTokens.deleteForResource(this.resources.serverUrl(updated), ctx);
-			return {
-				server: updated,
-				oldSlug,
-				connectionCount: activeCount,
-			};
+			return server;
 		});
-
-		if (oldSlug !== null) {
-			this.events.emit('mcp-server-url-changed', {
-				...actor,
-				serverId: server.id,
-				connectionCount,
-			});
-		}
-		if (updatedFields.length > 0) {
-			this.events.emit('mcp-server-updated', {
-				...actor,
-				serverId: server.id,
-				fields: updatedFields,
-			});
-		}
-
-		return await this.withProject(server);
+		// The change is saved. A failed read of the response is not a failed builder action.
+		return await this.withProject(updated);
 	}
 
 	/** Also deletes the refresh tokens of the server at once, so no client keeps a way back in. */
 	async delete(projectId: string, serverId: string, actor: McpServerActor): Promise<void> {
-		const server = await this.find(projectId, serverId);
-		// The tokens go first. If their delete fails, the server stays and a retry works.
-		await this.refreshTokens.deleteForResource(this.resources.serverUrl(server));
-		if (!(await this.servers.softDelete(projectId, server.id))) {
-			throw new McpServerNotFoundError();
-		}
-		const toolCounts = await this.tools.countByServers([server.id]);
-		const serverAgeSeconds =
-			server.createdAt instanceof Date
-				? Math.max(0, Math.floor((Date.now() - server.createdAt.getTime()) / 1000))
-				: 0;
-		this.events.emit('mcp-server-deleted', {
-			...actor,
-			serverId,
-			projectId,
-			serverAgeSeconds,
-			toolCount: toolCounts?.get(server.id) ?? 0,
+		await this.withFailureEvent('delete_server', actor, { serverId }, async () => {
+			const server = await this.find(projectId, serverId);
+			// Count before the delete, so a failed count does not report a deleted server as failed.
+			const toolCounts = await this.tools.countByServers([server.id]);
+			// The tokens go first. If their delete fails, the server stays and a retry works.
+			await this.refreshTokens.deleteForResource(this.resources.serverUrl(server));
+			if (!(await this.servers.softDelete(projectId, server.id))) {
+				throw new McpServerNotFoundError();
+			}
+			const serverAgeSeconds =
+				server.createdAt instanceof Date
+					? Math.max(0, Math.floor((Date.now() - server.createdAt.getTime()) / 1000))
+					: 0;
+			this.events.emit('mcp-server-deleted', {
+				...actor,
+				serverId,
+				projectId,
+				serverAgeSeconds,
+				toolCount: toolCounts?.get(server.id) ?? 0,
+			});
 		});
 	}
 
@@ -223,6 +250,29 @@ export class McpServersService {
 		return status === 'free'
 			? { available: true, reason: null }
 			: { available: false, reason: status };
+	}
+
+	private async withFailureEvent<T>(
+		action: McpServerBuilderAction,
+		actor: McpServerActor,
+		meta: { serverId?: string },
+		fn: () => Promise<T>,
+	): Promise<T> {
+		try {
+			return await fn();
+		} catch (error) {
+			const { errorReason, errorName } = classifyMcpServerBuilderError(error);
+			this.events.emit('mcp-server-builder-action-failed', {
+				...actor,
+				action,
+				errorReason,
+				errorName,
+				// The id comes from the request path. Send only a valid id, never other text.
+				...(meta.serverId !== undefined &&
+					this.isServerId(meta.serverId) && { serverId: meta.serverId }),
+			});
+			throw error;
+		}
 	}
 
 	private async find(projectId: string, serverId: string): Promise<McpServer> {

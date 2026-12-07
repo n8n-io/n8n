@@ -21,7 +21,7 @@ import ExecutionStopAllText from '../ExecutionStopAllText.vue';
 import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHelper';
 import { useIntersectionObserver } from '@/app/composables/useIntersectionObserver';
 
-import { N8nCheckbox, N8nText } from '@n8n/design-system';
+import { N8nSwitch, N8nText } from '@n8n/design-system';
 import { N8nLoading } from '@n8n/design-system/legacy';
 type AutoScrollDeps = { activeExecutionSet: boolean; cardsMounted: boolean; scroll: boolean };
 
@@ -193,9 +193,9 @@ const goToUpgrade = () => {
 			<ExecutionStopAllText :executions="props.executions" />
 		</div>
 		<div :class="$style.controls">
-			<N8nCheckbox
+			<N8nSwitch
 				v-model="executionsStore.autoRefresh"
-				data-test-id="auto-refresh-checkbox"
+				data-test-id="auto-refresh-switch"
 				:label="i18n.baseText('executionsList.autoRefresh')"
 				@update:model-value="onAutoRefreshChange"
 			/>

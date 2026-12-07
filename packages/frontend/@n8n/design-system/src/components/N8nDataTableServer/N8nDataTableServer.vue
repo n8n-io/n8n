@@ -457,7 +457,7 @@ const showPagination = computed(
 		(props.itemsLength > Math.min(...props.pageSizes) || (props.pageCount ?? 0) > 1),
 );
 
-const sortBy = defineModel<SortingState>('sort-by', { default: [], required: false });
+const sortBy = defineModel<SortingState>('sort-by', { default: () => [], required: false });
 
 function handleSortingChange(updaterOrValue: Updater<SortingState>) {
 	const newValue =

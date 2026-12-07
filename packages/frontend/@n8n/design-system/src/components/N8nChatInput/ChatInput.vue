@@ -605,8 +605,15 @@ defineExpose({
 	gap: var(--spacing--2xs);
 }
 
+/* In a narrow composer the start controls wrap, so the send button stays visible. */
+.leftActions {
+	min-width: 0;
+	flex-wrap: wrap;
+}
+
 .rightActions {
 	margin-left: auto;
+	flex-shrink: 0;
 }
 
 // Common styles

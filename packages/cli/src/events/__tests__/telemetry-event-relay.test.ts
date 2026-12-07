@@ -2836,6 +2836,41 @@ describe('TelemetryEventRelay', () => {
 			});
 		});
 
+		it('should track `workflow-created` for a `ui` create and not for an `n8n-ai` create', async () => {
+			const event: RelayEventMap['workflow-created'] = {
+				user: {
+					id: 'user123',
+					email: 'user@example.com',
+					firstName: 'John',
+					lastName: 'Doe',
+					role: { slug: GLOBAL_OWNER_ROLE.slug },
+				},
+				workflow: mock<IWorkflowBase>({
+					id: 'workflow123',
+					name: 'Test Workflow',
+					nodes: [],
+					connections: {},
+					staticData: {},
+				}),
+				publicApi: false,
+				projectId: 'project123',
+				projectType: 'personal',
+			};
+
+			eventService.emit('workflow-created', { ...event, source: 'n8n-ai' });
+			await flushPromises();
+
+			expect(telemetry.track).not.toHaveBeenCalledWith('User created workflow', expect.anything());
+
+			eventService.emit('workflow-created', { ...event, source: 'ui' });
+			await flushPromises();
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				'User created workflow',
+				expect.objectContaining({ workflow_id: 'workflow123', source: 'ui' }),
+			);
+		});
+
 		it('should track OTEL custom telemetry tag counts on `workflow-created` event', async () => {
 			const event: RelayEventMap['workflow-created'] = {
 				user: {
@@ -7769,6 +7804,57 @@ describe('TelemetryEventRelay', () => {
 					user_id: 'user-1',
 					connection_count: 4,
 					source: 'ui',
+					thread_id: undefined,
+				},
+			);
+		});
+
+		it('tracks a failed builder action with server_id, tool_kind, and thread_id when present', () => {
+			mcpEventService.emit('mcp-server-builder-action-failed', {
+				action: 'add_tool',
+				errorReason: 'conflict',
+				errorName: 'McpServerToolNameTakenError',
+				serverId: 'server-1',
+				toolKind: 'workflow',
+				userId: 'user-1',
+				source: 'assistant',
+				threadId: 'thread-1',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.CUSTOM_MCP_SERVER_BUILDER_ACTION_FAILED,
+				{
+					action: 'add_tool',
+					error_reason: 'conflict',
+					error_name: 'McpServerToolNameTakenError',
+					server_id: 'server-1',
+					tool_kind: 'workflow',
+					user_id: 'user-1',
+					source: 'assistant',
+					thread_id: 'thread-1',
+				},
+			);
+		});
+
+		it('tracks a failed create_server action without server_id, tool_kind, or thread_id', () => {
+			mcpEventService.emit('mcp-server-builder-action-failed', {
+				action: 'create_server',
+				errorReason: 'conflict',
+				errorName: 'McpServerUrlTakenError',
+				userId: 'user-1',
+				source: 'mcp',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.CUSTOM_MCP_SERVER_BUILDER_ACTION_FAILED,
+				{
+					action: 'create_server',
+					error_reason: 'conflict',
+					error_name: 'McpServerUrlTakenError',
+					server_id: undefined,
+					tool_kind: undefined,
+					user_id: 'user-1',
+					source: 'mcp',
 					thread_id: undefined,
 				},
 			);

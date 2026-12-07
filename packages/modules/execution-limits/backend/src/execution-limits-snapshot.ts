@@ -6,7 +6,11 @@ import { Service } from '@n8n/di';
 import { latestWins } from '@n8n/utils/promise/latest-wins';
 
 import { ExecutionLimitAssignmentRepository } from './execution-limit-assignment.repository';
-import { instanceLimitsFrom, resolveProjectPolicies } from './execution-limit-rules';
+import {
+	instanceLimitsFrom,
+	resolveProjectPolicies,
+	toProjectLimits,
+} from './execution-limit-rules';
 import { ExecutionLimitSettingsStore } from './execution-limit-settings.store';
 import type { ApplicableLimits, ExecutionLimits, ProjectLimits } from './execution-limits.types';
 import type { UsageScope } from './execution-usage';
@@ -146,14 +150,7 @@ export class ExecutionLimitsSnapshot {
 
 		this.loaded = new LoadedLimits(
 			instanceLimitsFrom(settings),
-			new Map(
-				[...projectPolicies.values()].map(
-					({ projectId, policyId, name, periodUnit, maxExecutions }) => [
-						projectId,
-						{ periodUnit, maxExecutions, policy: { id: policyId, name } },
-					],
-				),
-			),
+			new Map([...projectPolicies.values()].map((row) => [row.projectId, toProjectLimits(row)])),
 		);
 	});
 

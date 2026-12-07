@@ -139,7 +139,10 @@ import { createUndoUserPreferenceTool } from './tools/undo-user-preference.tool'
 import { createUnpublishWorkflowTool } from './tools/unpublish-workflow.tool';
 import { createUpdateFolderTool } from './tools/update-folder.tool';
 import { createUpdateUserPreferenceTool } from './tools/update-user-preference.tool';
-import { MCP_CREATE_WORKFLOW_FROM_CODE_TOOL } from './tools/workflow-builder/constants';
+import {
+	MAX_WORKFLOW_CODE_LENGTH,
+	MCP_CREATE_WORKFLOW_FROM_CODE_TOOL,
+} from './tools/workflow-builder/constants';
 import { createCreateWorkflowFromCodeTool } from './tools/workflow-builder/create-workflow-from-code.tool';
 import { createArchiveWorkflowTool } from './tools/workflow-builder/delete-workflow.tool';
 import { createExploreNodeResourcesTool } from './tools/workflow-builder/explore-node-resources.tool';
@@ -165,7 +168,6 @@ interface PendingMcpResponse {
 
 /** User experience gates and the instance context gate. */
 export type McpFeatureFlags = {
-	credentialDescriptionsEnabled?: boolean;
 	/** Enables context tools, the context resource, and the context instructions. */
 	instanceContextEnabled: boolean;
 	skillsExtensionEnabled?: boolean;
@@ -303,7 +305,6 @@ export class McpService {
 		const preferencesNoteFlag = flags[MCP_EMPTY_PREFERENCES_NOTE_FLAG];
 
 		return {
-			credentialDescriptionsEnabled: true,
 			instanceContextEnabled: true,
 			skillsExtensionEnabled: flags[MCP_SKILLS_EXTENSION_FLAG] === true,
 			preferencesNoteVariant:
@@ -553,7 +554,6 @@ export class McpService {
 						? (MIGRATION_REPORT_TARGET_VERSION ?? undefined)
 						: undefined,
 					isCustomMcpServersEnabled: customMcpServersInstructionsEnabled,
-					credentialDescriptionsEnabled: featureFlags.credentialDescriptionsEnabled === true,
 				}),
 			},
 		);
@@ -703,7 +703,6 @@ export class McpService {
 			this.credentialsService,
 			this.telemetry,
 			this.aiGatewayService,
-			featureFlags.credentialDescriptionsEnabled === true,
 		);
 
 		const listN8nGatewayServicesTool = createListN8nGatewayServicesTool(
@@ -712,11 +711,9 @@ export class McpService {
 			this.telemetry,
 		);
 		registerIfAllowed(listCredentialsTool);
-		if (featureFlags.credentialDescriptionsEnabled === true) {
-			registerIfAllowed(
-				createUpdateCredentialDescriptionTool(user, this.credentialsService, this.telemetry, ctx),
-			);
-		}
+		registerIfAllowed(
+			createUpdateCredentialDescriptionTool(user, this.credentialsService, this.telemetry, ctx),
+		);
 
 		registerIfAllowed(listN8nGatewayServicesTool);
 
@@ -1087,7 +1084,17 @@ export class McpService {
 		);
 		registerIfAllowed(exploreNodeResourcesTool);
 
-		const validateTool = createValidateWorkflowCodeTool(user, this.telemetry, this.nodeTypes);
+		const maxWorkflowCodeLength =
+			typeof this.mcpConfig.maxWorkflowCodeLength === 'number'
+				? this.mcpConfig.maxWorkflowCodeLength
+				: MAX_WORKFLOW_CODE_LENGTH;
+
+		const validateTool = createValidateWorkflowCodeTool(
+			user,
+			this.telemetry,
+			this.nodeTypes,
+			maxWorkflowCodeLength,
+		);
 		registerIfAllowed(validateTool);
 
 		const validateNodeTool = createValidateNodeTool(user, this.telemetry);
@@ -1104,7 +1111,10 @@ export class McpService {
 			this.projectRepository,
 			dataTableOps,
 			this.aiGatewayService,
-			uninstalledNodeOptions,
+			{
+				...uninstalledNodeOptions,
+				maxWorkflowCodeLength,
+			},
 			this.logger,
 			this.postSaveMetrics,
 			ctx,

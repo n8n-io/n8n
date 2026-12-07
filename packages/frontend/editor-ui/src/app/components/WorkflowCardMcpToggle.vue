@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { N8nIcon, N8nSwitch2, N8nTooltip } from '@n8n/design-system';
+import { N8nIcon, N8nSwitch, N8nTooltip } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import { useUIStore } from '@/app/stores/ui.store';
@@ -88,7 +88,7 @@ async function onSwitchChange(nextValue: boolean) {
 	<N8nTooltip v-if="showToggle" placement="top" :content="tooltipContent">
 		<span :class="$style.container">
 			<N8nIcon :class="$style.icon" icon="mcp" size="medium" />
-			<N8nSwitch2
+			<N8nSwitch
 				:model-value="switchModelValue"
 				:disabled="switchDisabled"
 				size="small"
