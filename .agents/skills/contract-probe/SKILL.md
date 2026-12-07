@@ -98,26 +98,9 @@ Check the instance version before publishing: the About dialog, or the
     `Alerts:`. Never rename a published probe while its ticket is open: the
     handler finds the ticket by the workflow name.
 
-## Probe kinds that earned their place
+## Probe kinds
 
-- **Read probe**: seed data, one list or get, shape assert. The default.
-- **Chain probe**: create, get, get many, update, delete in one run for a
-  write surface, teardown on both outputs. The one exception to rule 1: the
-  unit is one write surface, since a created entity is needed to test the
-  rest. Vendor lists lag after a write
-  (Graph needs 15 s or more), so wait before the list step and treat a
-  one-off miss as flaky, not drift: raise the wait, rerun, republish.
-- **Unhappy probe**: the wrong secret, an unknown id, a missing app, pinned
-  so the error text the user sees stays stable. Daily is enough. A credential
-  that is wrong on purpose says so in its name.
-- **Trigger probe plus check**: the trigger records each delivery in a Data
-  Table; a check probe asserts the vendor-side subscription every 6 h; a poke
-  creates the event. Batched deliveries are tested by replaying a saved
-  payload with the real shared secret, vendors rarely batch at low volume.
-- **Token refresh**: for OAuth2 tokens that live an hour, a 2 h schedule
-  exercises the refresh path on every run.
-- **API without a node**: HTTP Request nodes on the same credential type
-  (registry rows, raw MCP handshakes).
+Read, chain (the write-surface exception to rule 1), unhappy, trigger plus check plus poke, token refresh, API without a node. What each one is and when it applies: [reference.md](reference.md), section "Probe kinds".
 
 ## Steps
 
@@ -184,29 +167,4 @@ per probe (dedupe is per probe), cancel them together afterwards.
 
 ## Gotchas
 
-- Check which node version the instance runs before you pick the credential:
-  a node's v2 may use a different credential type than its v1 (SharePoint v2
-  talks to Graph through the generic Microsoft OAuth2 credential).
-- The instance schedules in its own timezone, not UTC. Check the instance
-  settings before you read a cron minute as UTC.
-- A Cloud instance upgrades itself. A restart can drop a trigger's
-  vendor-side subscription silently; the check probe is what catches it.
-- Credit-metered vendors: read the usage after a day of scheduled runs
-  before you trust the schedule.
-- Throwaway work cleans up after itself: cancel the ticket it opened,
-  unpublish, delete the workflow.
-- `POST /credentials` accepts only a credential type's visible fields. Read
-  `GET /credentials/schema/{type}` first; hidden fields like `scope` are
-  rejected. OAuth2 credentials still need one Connect in the UI by the person
-  who owns the grant.
-- `PUT /workflows/{id}` merges `settings` and republishes a published
-  workflow. `DELETE` needs the workflow unpublished first.
-- The instance keeps executions for about a week. Older failures live only in
-  their tickets.
-- HTTP Request probes: `responseFormat: text` plus `fullResponse: true` puts
-  the body under `data` and the headers under `headers`.
-- On n8n Cloud an own-app OAuth2 credential needs the central callback URL
-  (shown in the credential modal) registered on the vendor app, not the
-  instance URL.
-- Graph list endpoints refuse `$top` above 50; the To Do lists endpoint
-  refuses `$top` and `$select` entirely.
+The ones that cost a day each are listed in [reference.md](reference.md), section "Gotchas": credential type per node version, instance timezone, auto-upgrade dropping subscriptions, public API field rules, execution retention, Graph limits.
