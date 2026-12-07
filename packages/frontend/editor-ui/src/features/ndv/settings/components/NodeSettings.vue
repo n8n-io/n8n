@@ -843,6 +843,15 @@ const setNodeVersion = (targetVersion: number): boolean => {
 			toVersion: currentNode.typeVersion,
 		});
 	}
+
+	// The node object keeps its identity, so the node watcher does not run.
+	setNodeValues();
+	hiddenIssuesInputs.value = [];
+	nodeHelpers.updateNodeParameterIssuesByName(currentNode.name);
+	nodeHelpers.updateNodeCredentialIssuesByName(currentNode.name);
+	nodeHelpers.updateNodeInputIssuesByName(currentNode.name);
+	openPanel.value = 'params';
+
 	telemetry.track(TELEMETRY_EVENT.WORKFLOW.USER_CHANGED_NODE_VERSION, {
 		workflow_id: workflowDocumentStore.value.workflowId,
 		push_ref: props.pushRef,
@@ -856,14 +865,6 @@ const setNodeVersion = (targetVersion: number): boolean => {
 		credential_dropped:
 			getUnusedDroppedCredentials(updatedNode, targetType, droppedCredentials).length > 0,
 	});
-
-	// The node object keeps its identity, so the node watcher does not run.
-	setNodeValues();
-	hiddenIssuesInputs.value = [];
-	nodeHelpers.updateNodeParameterIssuesByName(currentNode.name);
-	nodeHelpers.updateNodeCredentialIssuesByName(currentNode.name);
-	nodeHelpers.updateNodeInputIssuesByName(currentNode.name);
-	openPanel.value = 'params';
 	return true;
 };
 
@@ -889,6 +890,7 @@ const undoNodeVersion = async () => {
 	const currentNode = node.value;
 	// `readOnly` covers a click that races the prop.
 	if (!command || !currentNode || props.readOnly) return;
+	// The revert takes a new snapshot of the node, so read the version first.
 	const toVersion = command.toVersion;
 
 	historyStore.popUndoableToUndo();
@@ -900,7 +902,7 @@ const undoNodeVersion = async () => {
 	telemetry.track(TELEMETRY_EVENT.WORKFLOW.USER_UNDID_NODE_VERSION_CHANGE, {
 		workflow_id: workflowDocumentStore.value.workflowId,
 		push_ref: props.pushRef,
-		node_id: command.nodeId,
+		node_id: currentNode.id,
 		node_type: currentNode.type,
 		from_version: currentNode.typeVersion,
 		to_version: toVersion,

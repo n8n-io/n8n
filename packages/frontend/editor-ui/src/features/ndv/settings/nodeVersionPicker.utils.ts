@@ -130,6 +130,7 @@ export function isNewParameterPath(newPaths: ReadonlySet<string>, path: string):
 }
 
 // An empty value gives the user nothing to set again, so the banner leaves it out.
+// Telemetry does not count such a value either.
 const isBlank = (value: NodeParameterValueType) =>
 	value === '' ||
 	value === null ||
@@ -138,7 +139,7 @@ const isBlank = (value: NodeParameterValueType) =>
 
 /** Returns the set-aside values that the version change banner lists. */
 export function getVisibleSetAside<T extends { value: NodeParameterValueType }>(
-	setAside: T[],
+	setAside: readonly T[],
 ): T[] {
 	return setAside.filter(({ value }) => !isBlank(value));
 }
@@ -147,7 +148,7 @@ export function getVisibleSetAside<T extends { value: NodeParameterValueType }>(
 export function getUnusedDroppedCredentials(
 	node: INodeUi,
 	nodeType: INodeTypeDescription,
-	droppedCredentials: string[],
+	droppedCredentials: readonly string[],
 ): string[] {
 	const inactive = getInactiveCredentials(node, nodeType);
 

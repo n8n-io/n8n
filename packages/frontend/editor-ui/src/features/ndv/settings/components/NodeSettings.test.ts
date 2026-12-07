@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, type MockInstance } from 'vitest';
 import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
 import { computed, defineComponent, h, inject, nextTick, ref, shallowRef } from 'vue';
@@ -1234,6 +1234,8 @@ describe('NodeSettings', () => {
 				if (!(command instanceof ChangeNodeVersionCommand)) throw new Error('No version command');
 				return command;
 			};
+			const callsOf = (track: MockInstance, event: unknown) =>
+				track.mock.calls.filter(([tracked]) => tracked === event);
 
 			afterEach(() => {
 				revertHandlers
@@ -1264,9 +1266,6 @@ describe('NodeSettings', () => {
 				});
 			});
 
-			const callsOf = (track: { mock: { calls: unknown[][] } }, event: unknown) =>
-				track.mock.calls.filter(([tracked]) => tracked === event);
-
 			it('tracks the version change with what did not carry over', async () => {
 				const track = vi.spyOn(useTelemetry(), 'track');
 				const { workflowDocumentStore } = await renderAndUpdate(withRemovedConnection());
@@ -1283,6 +1282,7 @@ describe('NodeSettings', () => {
 					removed_connection_count: 1,
 					credential_dropped: false,
 				});
+				expect(callsOf(track, TELEMETRY_EVENT.WORKFLOW.USER_CHANGED_NODE_VERSION)).toHaveLength(1);
 			});
 
 			it('tracks only the set-aside values that are not blank', async () => {
@@ -1333,9 +1333,13 @@ describe('NodeSettings', () => {
 				await fireEvent.click(getByTestId('node-version-change-undo'));
 
 				await waitFor(() => expect(useHistoryStore().undoStack).toEqual([command]));
+				// The store puts the command back before the click handler continues.
+				await new Promise((resolve) => setTimeout(resolve, 0));
 				expect(
 					callsOf(track, TELEMETRY_EVENT.WORKFLOW.USER_UNDID_NODE_VERSION_CHANGE),
 				).toHaveLength(0);
+				expect(callsOf(track, 'User hit undo')).toHaveLength(0);
+				expect(useHistoryStore().redoStack).toHaveLength(0);
 			});
 
 			describe('Undo in the banner', () => {

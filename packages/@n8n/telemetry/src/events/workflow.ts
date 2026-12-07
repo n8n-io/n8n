@@ -235,7 +235,7 @@ export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 	USER_UNDID_NODE_VERSION_CHANGE: {
 		name: 'User undid node version change',
 		description:
-			'The user clicked Undo in the version change banner and the node went back to its previous version. Does not fire for Ctrl+Z (which reports `User hit undo`) or when the revert is skipped. Fires once per banner Undo, including after a redo, so it is not bounded by `User changed node version`.',
+			'The user clicked Undo in the version change banner and the node went back to its previous version. Does not fire for Ctrl+Z (which reports `User hit undo`) or when the revert is skipped. The banner Undo also reports `User hit undo`. Fires once per banner Undo, including after a redo, so it is not bounded by `User changed node version`.',
 		properties: z.object({
 			workflow_id: z.string(),
 			push_ref: z.string().describe('Editor session ref, to join with other canvas events'),
