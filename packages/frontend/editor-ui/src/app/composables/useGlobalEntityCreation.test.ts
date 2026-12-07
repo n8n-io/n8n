@@ -33,6 +33,15 @@ import { COMMUNITY_PLUS_ENROLLMENT_MODAL } from '@/features/settings/usage/usage
 import { useGlobalEntityCreation } from './useGlobalEntityCreation';
 
 const createAppMock = vi.hoisted(() => vi.fn());
+const mcpServers = vi.hoisted(() => ({ enabled: false, openCreateDialog: vi.fn() }));
+
+vi.mock('@/experiments/customMcpServers/customMcpServersEnabled', () => ({
+	customMcpServersEnabled: () => mcpServers.enabled,
+}));
+vi.mock('@n8n/frontend-module-mcp-servers', async (importOriginal) => ({
+	...(await importOriginal<object>()),
+	useOpenCreateMcpServerDialog: () => mcpServers.openCreateDialog,
+}));
 
 vi.mock('@/app/utils/rbac/permissions', () => ({
 	hasPermission: vi.fn().mockReturnValue(false),
@@ -109,6 +118,8 @@ vi.mock('@n8n/composables/useTelemetry', () => ({
 beforeEach(() => {
 	setActivePinia(createTestingPinia());
 	routerPushMock.mockReset();
+	mcpServers.enabled = false;
+	mcpServers.openCreateDialog.mockReset();
 	routerResolveMock.mockReturnValue({ href: '/folder' });
 	trackMock.mockReset();
 	vi.mocked(hasPermission).mockReturnValue(false);
@@ -697,6 +708,76 @@ describe('useGlobalEntityCreation', () => {
 					expect.objectContaining({ id: 'app-team-1', disabled: false }),
 				]),
 			);
+		});
+	});
+
+	describe('MCP servers', () => {
+		const setPersonalProject = (scopes: Project['scopes']) => {
+			const projectsStore = mockedStore(useProjectsStore);
+			projectsStore.isTeamProjectFeatureEnabled = false;
+			projectsStore.personalProject = { id: 'personal-project', scopes } as Project;
+		};
+
+		it('omits the MCP server entry when custom MCP servers are off', () => {
+			setPersonalProject(['mcpServer:create']);
+
+			const { menu } = useGlobalEntityCreation();
+
+			expect(menu.value.find((item) => item.id === 'mcp-server')).toBeUndefined();
+		});
+
+		it('opens the create dialog in the personal project from the flat entry', () => {
+			mcpServers.enabled = true;
+			setPersonalProject(['mcpServer:create']);
+			const { menu, handleSelect } = useGlobalEntityCreation();
+
+			expect(menu.value).toContainEqual(
+				expect.objectContaining({ id: 'mcp-server', title: 'New MCP server', disabled: false }),
+			);
+			handleSelect('mcp-server');
+
+			expect(mcpServers.openCreateDialog).toHaveBeenCalledWith('personal-project');
+		});
+
+		it('disables the entry without the mcpServer:create scope', () => {
+			mcpServers.enabled = true;
+			setPersonalProject(['workflow:create']);
+
+			const { menu } = useGlobalEntityCreation();
+
+			expect(menu.value.find((item) => item.id === 'mcp-server')?.disabled).toBe(true);
+		});
+
+		it('disables the entry on a read-only branch', () => {
+			mcpServers.enabled = true;
+			setPersonalProject(['mcpServer:create']);
+			mockedStore(useSourceControlStore).preferences.branchReadOnly = true;
+
+			const { menu } = useGlobalEntityCreation();
+
+			expect(menu.value.find((item) => item.id === 'mcp-server')?.disabled).toBe(true);
+		});
+
+		it('offers personal and team projects in the submenu and opens the dialog in the picked one', () => {
+			mcpServers.enabled = true;
+			const projectsStore = mockedStore(useProjectsStore);
+			projectsStore.teamProjectsLimit = -1;
+			projectsStore.isTeamProjectFeatureEnabled = true;
+			projectsStore.personalProject = { id: 'personal-project', scopes: [] } as Project;
+			projectsStore.myProjects = [
+				{ id: 'team-1', name: 'Team', type: 'team', scopes: ['mcpServer:create'] },
+			] as ProjectListItem[];
+			const { menu, handleSelect } = useGlobalEntityCreation();
+
+			expect(menu.value.find((item) => item.id === 'mcp-server')?.submenu).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({ id: 'mcp-server-personal', disabled: true }),
+					expect.objectContaining({ id: 'mcp-server-team-1', disabled: false }),
+				]),
+			);
+			handleSelect('mcp-server-team-1');
+
+			expect(mcpServers.openCreateDialog).toHaveBeenCalledWith('team-1');
 		});
 	});
 

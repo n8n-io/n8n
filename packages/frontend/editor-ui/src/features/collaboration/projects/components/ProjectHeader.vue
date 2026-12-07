@@ -38,7 +38,7 @@ import { PROJECT_AGENTS } from '@/features/agents/constants';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { useFavoritesStore } from '@/app/stores/favorites.store';
 import { useCreateApp } from '@n8n/frontend-module-apps';
-import { openCreateMcpServerDialog } from '@n8n/frontend-module-mcp-servers';
+import { useOpenCreateMcpServerDialog } from '@n8n/frontend-module-mcp-servers';
 import { customMcpServersEnabled } from '@/experiments/customMcpServers/customMcpServersEnabled';
 
 // Lazy, so the badges and their preview code stay out of the boot chunk.
@@ -54,6 +54,7 @@ const uiStore = useUIStore();
 const telemetry = useTelemetry();
 const { createAgent } = useCreateAgent();
 const { createApp } = useCreateApp();
+const openCreateMcpServerDialog = useOpenCreateMcpServerDialog();
 const usersStore = useUsersStore();
 const favoritesStore = useFavoritesStore();
 
@@ -397,6 +398,14 @@ const menu = computed(() => {
 		});
 	}
 
+	if (isCustomMcpServersEnabled.value && selectedMainButtonType.value !== ACTION_TYPES.MCP_SERVER) {
+		items.push({
+			value: ACTION_TYPES.MCP_SERVER,
+			label: i18n.baseText('mcpServers.create.button'),
+			disabled: createMcpServerButton.value.disabled,
+		});
+	}
+
 	return items;
 });
 
@@ -488,7 +497,7 @@ const actions: Record<ActionTypes, (projectId: string, source: CreateSource) => 
 		createApp(projectId);
 	},
 	[ACTION_TYPES.MCP_SERVER]: (projectId) => {
-		openCreateMcpServerDialog(projectPages.isOverviewSubPage ? undefined : projectId);
+		void openCreateMcpServerDialog(projectPages.isOverviewSubPage ? undefined : projectId);
 	},
 } as const;
 
