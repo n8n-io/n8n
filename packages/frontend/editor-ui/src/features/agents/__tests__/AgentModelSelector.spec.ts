@@ -723,7 +723,11 @@ describe('AgentModelSelector', () => {
 	});
 
 	it.each([
-		{ label: 'main model, unbound', props: { requireBoundManagedCredential: true }, checked: false },
+		{
+			label: 'main model, unbound',
+			props: { requireBoundManagedCredential: true },
+			checked: false,
+		},
 		{
 			label: 'main model, bound',
 			props: { requireBoundManagedCredential: true, boundCredentialId: AI_GATEWAY_MANAGED_TAG },
