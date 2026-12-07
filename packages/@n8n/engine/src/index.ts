@@ -98,13 +98,10 @@ export {
 	deriveLoops,
 	GraphValidationError,
 	isBatchStepConfig,
-	resolveActionTargetPath,
 	validateExecutableGraph,
 } from './graph';
 export type {
-	ActionTargetPath,
 	BatchStepConfig,
-	GraphAttachment,
 	GraphEdge,
 	GraphNode,
 	StepConfig,
