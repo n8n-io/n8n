@@ -143,7 +143,7 @@ export class SourceControlGitService {
 					// ensures that the credentials are only used for the configured repositoryUrl of the environment
 					'credential.useHttpPath=true',
 				],
-				unsafe: { allowUnsafeCredentialHelper: true },
+				allowConfig: ['credential.helper'],
 				allowEnvironment: ['GIT_TERMINAL_PROMPT'],
 			};
 
@@ -168,7 +168,6 @@ export class SourceControlGitService {
 			// This is safe because the command is constructed internally above, not from user input.
 			this.git = simpleGit({
 				...this.gitOptions,
-				unsafe: { allowUnsafeSshCommand: true },
 				allowEnvironment: ['GIT_SSH_COMMAND', 'GIT_TERMINAL_PROMPT'],
 			})
 				.env('GIT_SSH_COMMAND', sshCommand)
