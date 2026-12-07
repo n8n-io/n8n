@@ -52,8 +52,10 @@ type SelectModelValue<M extends boolean = false> = M extends true
 	? SelectValue[]
 	: SelectValue;
 
-type SelectItemUi = { class: string; strokeWidth?: number };
+type SelectItemUi = { class: string; strokeWidth?: number; size?: IconSize };
 ```
+
+`SelectItemUi.size` is an `IconSize` (`xsmall`, `small`, `medium`, `large`, `xlarge`, or `xxlarge`). The select sets it from the field `size` on leading glyphs. `mini` and `small` use `small`. `medium`, `large`, and `xlarge` use the same name. Trailing content omits `size`.
 
 Item `icon` is rendered in the menu automatically. In single select, the same leading content (`#item-leading` when provided, otherwise the item `icon`) is shown on the trigger for the selected value — including when `#item-leading` is used without `icon`.
 
@@ -114,11 +116,11 @@ Set a token on the dropdown content, or on an ancestor of the portaled menu, to 
 **Slots**
 
 - `default?`: `{ modelValue?: SelectModelValue; open: boolean }` — trigger display. Default is the selected label(s), comma-separated in multiple mode. Unmatched values render as the raw string/number. In `multiple` mode, per-value leading visuals belong here (not `#item-leading`).
-- `item?`: `{ item: SelectOptionBase }` — replace the whole menu row (use `N8nSelect2Item` to keep selection behaviour; `v-bind` the item). `N8nSelect2Item` also accepts `class` and `strokeWidth` (passed through to `#item-leading` / `#item-trailing` `ui`) and the same `item-*` slots.
+- `item?`: `{ item: SelectOptionBase }` — replace the whole menu row (use `N8nSelect2Item` to keep selection behaviour; `v-bind` the item). `N8nSelect2Item` also accepts `class`, `strokeWidth`, and `iconSize`, and the same `item-*` slots. `class` and `strokeWidth` are passed through to `#item-leading` and `#item-trailing` `ui`. `iconSize` is passed through to `#item-leading` `ui.size`. The default row sets `iconSize` from the field size.
 - `label?`: `{ item: SelectGroupItem }` — section heading for `type: 'group'` entries that have a `label`
-- `item-leading?`: `{ item: SelectOptionBase; ui: SelectItemUi }` — bind `ui` onto custom leading content (`{ class, strokeWidth? }`). In single select, the same slot is reused on the trigger for the selected value, even when the item has no `icon`. Not used on the trigger in `multiple` mode.
+- `item-leading?`: `{ item: SelectOptionBase; ui: SelectItemUi }` — bind `ui` onto custom leading content (`{ class, strokeWidth?, size? }`). `size` is the glyph size for the field. In single select, the same slot is reused on the trigger for the selected value, even when the item has no `icon`. Not used on the trigger in `multiple` mode.
 - `item-label?`: `{ item: SelectOptionBase }` — replace the menu row label (does not change the trigger unless you also use `#default`)
-- `item-trailing?`: `{ item: SelectOptionBase; ui: SelectItemUi }` — bind `ui` onto custom trailing content
+- `item-trailing?`: `{ item: SelectOptionBase; ui: SelectItemUi }` — bind `ui` onto custom trailing content (`{ class, strokeWidth? }`). This slot does not receive `size`.
 - `header?: ()` — rendered above the list
 - `footer?: ()`
 - `empty?: ()` — shown when there are no selectable items. Defaults to `t('nds.select.noResults')` (`No results found`)

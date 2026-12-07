@@ -9,15 +9,17 @@ import { computed, useCssModule } from 'vue';
 import type { SelectItemOverflow, SelectItemSlots, SelectOptionBase } from './Select.types';
 import Icon from '../../../components/N8nIcon/Icon.vue';
 import IconOrEmojiGlyph from '../../../components/N8nIcon/IconOrEmojiGlyph.vue';
-import type { IconSize } from '../../../types/icon';
+import type { IconOrEmojiGlyphProps } from '../../../components/N8nIconPicker/types';
+import { defaultLeadingIconSize, defaultLeadingIconStrokeWidth } from '../../utils/fieldIconSize';
 
 defineOptions({ inheritAttrs: false });
 
 type SelectItemComponentProps = SelectOptionBase & {
 	class?: string | Record<string, boolean> | Array<string | Record<string, boolean>>;
-	strokeWidth?: number;
+	/** Leading glyph stroke width. The select sets this from the field size. */
+	strokeWidth?: IconOrEmojiGlyphProps['strokeWidth'];
 	/** Leading glyph size. The select sets this from the field size. */
-	iconSize?: IconSize;
+	iconSize?: IconOrEmojiGlyphProps['size'];
 	/**
 	 * How the label fits when it is wider than the row.
 	 * @default 'truncate'
@@ -26,6 +28,9 @@ type SelectItemComponentProps = SelectOptionBase & {
 };
 
 const props = withDefaults(defineProps<SelectItemComponentProps>(), {
+	disabled: false,
+	iconSize: defaultLeadingIconSize,
+	strokeWidth: defaultLeadingIconStrokeWidth,
 	itemOverflow: 'truncate',
 });
 defineSlots<SelectItemSlots>();

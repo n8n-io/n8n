@@ -3,9 +3,9 @@ import { computed, useCssModule } from 'vue';
 
 import Icon from '@n8n/design-system/components/N8nIcon/Icon.vue';
 import IconOrEmojiGlyph from '@n8n/design-system/components/N8nIcon/IconOrEmojiGlyph.vue';
+import type { IconOrEmojiGlyphProps } from '@n8n/design-system/components/N8nIconPicker/types';
 
-import type { IconSize } from '@n8n/design-system/types/icon';
-
+import { defaultLeadingIconSize, defaultLeadingIconStrokeWidth } from '../../utils/fieldIconSize';
 import type { ComboboxItemSlots, ComboboxOptionBase } from './Combobox.types';
 import { ComboboxItem, ComboboxItemIndicator } from './reka-ui';
 
@@ -13,13 +13,21 @@ defineOptions({ inheritAttrs: false });
 
 defineSlots<ComboboxItemSlots>();
 
-const props = defineProps<
-	ComboboxOptionBase & {
-		/** Leading glyph size. The combobox sets this from the field size. */
-		iconSize?: IconSize;
-		strokeWidth?: number;
-	}
->();
+const props = withDefaults(
+	defineProps<
+		ComboboxOptionBase & {
+			/** Leading glyph size. The combobox sets this from the field size. */
+			iconSize?: IconOrEmojiGlyphProps['size'];
+			/** Leading glyph stroke width. The combobox sets this from the field size. */
+			strokeWidth?: IconOrEmojiGlyphProps['strokeWidth'];
+		}
+	>(),
+	{
+		disabled: false,
+		iconSize: defaultLeadingIconSize,
+		strokeWidth: defaultLeadingIconStrokeWidth,
+	},
+);
 const $style = useCssModule();
 
 /** Reka filters against a single string — join base text with optional keywords. */

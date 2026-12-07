@@ -1,9 +1,10 @@
 import userEvent from '@testing-library/user-event';
 import { render, waitFor, within } from '@testing-library/vue';
-import { nextTick, ref } from 'vue';
+import { h, nextTick, ref } from 'vue';
 
-import type { ComboboxItem, ComboboxSizes } from './Combobox.types';
+import type { ComboboxItem, ComboboxOptionBase, ComboboxSizes } from './Combobox.types';
 import Combobox from './Combobox.vue';
+import N8nComboboxItem from './ComboboxItem.vue';
 
 function options(...labels: string[]) {
 	return labels.map((label) => ({ label, value: label }));
@@ -308,6 +309,47 @@ describe('v2/components/Combobox', () => {
 				height: width,
 				fontSize: width,
 			});
+		});
+
+		it('uses a large leading icon when an item omits iconSize', async () => {
+			render(Combobox, {
+				props: {
+					items: [
+						{ value: '1', label: 'Personal', icon: { type: 'icon' as const, value: 'user' } },
+					],
+					defaultOpen: true,
+					size: 'mini',
+				},
+				slots: {
+					item: ({ item }: { item: ComboboxOptionBase }) => h(N8nComboboxItem, item),
+				},
+			});
+
+			const { popover } = await getPopoverContainer();
+			const icon = popover.querySelector('[data-icon="user"]');
+			expect(icon).toHaveAttribute('width', '16px');
+			expect(icon).toHaveAttribute('height', '16px');
+		});
+
+		it('lets an item override the large icon size', async () => {
+			render(Combobox, {
+				props: {
+					items: [
+						{ value: '1', label: 'Personal', icon: { type: 'icon' as const, value: 'user' } },
+					],
+					defaultOpen: true,
+					size: 'large',
+				},
+				slots: {
+					item: ({ item }: { item: ComboboxOptionBase }) =>
+						h(N8nComboboxItem, { ...item, iconSize: 'small' }),
+				},
+			});
+
+			const { popover } = await getPopoverContainer();
+			const icon = popover.querySelector('[data-icon="user"]');
+			expect(icon).toHaveAttribute('width', '12px');
+			expect(icon).toHaveAttribute('height', '12px');
 		});
 	});
 

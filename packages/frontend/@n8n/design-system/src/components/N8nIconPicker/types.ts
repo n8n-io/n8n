@@ -1,3 +1,4 @@
+import type { IconColor, IconSize } from '../../types/icon';
 import { type IconName } from '../N8nIcon/icons';
 
 export type IconOrEmoji =
@@ -13,6 +14,37 @@ export type IconOrEmoji =
 			/** Emoji unicode character (may include skin tone modifier) */
 			value: string;
 	  };
+
+/**
+ * Props for drawing an `IconOrEmoji`.
+ * Size and stroke stay here. They describe the field that shows the glyph, not the glyph itself.
+ */
+export type IconOrEmojiGlyphProps = {
+	/** An icon or an emoji. */
+	icon: IconOrEmoji;
+	/**
+	 * Color used when the icon object does not set one.
+	 * Omitted keeps the current text color.
+	 */
+	color?: IconColor | (string & {});
+	/**
+	 * Glyph box.
+	 * Omitted follows the parent font size.
+	 * A select or combobox row defaults this to `large`.
+	 */
+	size?: IconSize | number;
+	/**
+	 * Icon stroke width, in pixels.
+	 * Omitted keeps the icon stroke.
+	 * A select or combobox row defaults this to `1.5`.
+	 */
+	strokeWidth?: number;
+	/**
+	 * Lowers the emoji opacity. An emoji ignores the disabled text color.
+	 * @default false
+	 */
+	disabled?: boolean;
+};
 
 export function isIconOrEmoji(icon: unknown): icon is IconOrEmoji {
 	return (

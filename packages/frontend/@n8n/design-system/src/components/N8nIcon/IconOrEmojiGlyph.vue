@@ -1,31 +1,18 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 
-import type { IconColor, IconSize } from '../../types/icon';
-import { isIconOrEmoji, type IconOrEmoji } from '../N8nIconPicker/types';
+import { isIconOrEmoji, type IconOrEmojiGlyphProps } from '../N8nIconPicker/types';
 import Icon from './Icon.vue';
 import { resolveIconSize } from './iconSize';
 
 defineOptions({ name: 'IconOrEmojiGlyph' });
 
-const props = withDefaults(
-	defineProps<{
-		/** An icon or an emoji. */
-		icon: IconOrEmoji;
-		/** Color used when the icon object does not set one. */
-		color?: IconColor | (string & {});
-		strokeWidth?: number;
-		size?: IconSize | number;
-		/**
-		 * Lowers the emoji opacity. An emoji ignores the disabled text color.
-		 * @default false
-		 */
-		disabled?: boolean;
-	}>(),
-	{
-		disabled: false,
-	},
-);
+const props = withDefaults(defineProps<IconOrEmojiGlyphProps>(), {
+	color: undefined,
+	size: undefined,
+	strokeWidth: undefined,
+	disabled: false,
+});
 
 const emoji = computed(() =>
 	isIconOrEmoji(props.icon) && props.icon.type === 'emoji' ? props.icon.value : undefined,

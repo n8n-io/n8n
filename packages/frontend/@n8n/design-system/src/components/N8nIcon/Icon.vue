@@ -29,6 +29,7 @@ const props = withDefaults(defineProps<IconProps>(), {
 	spin: false,
 	size: undefined,
 	color: undefined,
+	strokeWidth: undefined,
 	fallbackIcon: undefined,
 });
 
