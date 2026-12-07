@@ -85,9 +85,14 @@ describe('promotion preview tree', () => {
 		expect(group?.children?.[0].locked).toBeUndefined();
 	});
 
-	it('should not lock a credential that the project owns', () => {
-		const group = tree.find((item) => item.id === 'group:credential');
+	it('should not lock a credential that the project owns, also when the check lists it', () => {
+		// The check lists "c1", which the preview already has as a resource of the project.
+		const withOwned = buildPreviewTree(billingPreview(), labels, [
+			{ ...otherProjectCredential, id: 'c1' },
+		]);
+		const group = withOwned.find((item) => item.id === 'group:credential');
 
+		expect(group?.children?.map((item) => item.id)).toEqual(['credential:c2', 'credential:c1']);
 		expect(group?.children?.every((item) => !item.locked)).toBe(true);
 	});
 
