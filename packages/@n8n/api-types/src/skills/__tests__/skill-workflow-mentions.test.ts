@@ -58,6 +58,22 @@ describe('parseSkillWorkflowMentions', () => {
 		]);
 	});
 
+	it('reads nested balanced brackets in the link text', () => {
+		expect(parseSkillWorkflowMentions('[[a [b] c] d](n8n://workflow/abc)')).toEqual([
+			{ workflowId: 'abc', name: '[a [b] c] d' },
+		]);
+	});
+
+	it('starts the link text after an opening bracket that is not closed', () => {
+		expect(parseSkillWorkflowMentions('[[Test Send report](n8n://workflow/abc)')).toEqual([
+			{ workflowId: 'abc', name: 'Test Send report' },
+		]);
+	});
+
+	it('ignores a link text with a closing bracket that is not opened', () => {
+		expect(parseSkillWorkflowMentions('[Test]] Send](n8n://workflow/abc)')).toEqual([]);
+	});
+
 	it('keeps a backslash that does not escape a bracket or a backslash', () => {
 		expect(parseSkillWorkflowMentions('[Path\\folder](n8n://workflow/abc)')).toEqual([
 			{ workflowId: 'abc', name: 'Path\\folder' },
