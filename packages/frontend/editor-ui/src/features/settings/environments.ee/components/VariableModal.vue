@@ -10,11 +10,11 @@ import {
 	N8nCallout,
 	N8nText,
 	N8nIcon,
+	N8nCombobox2,
 	N8nDialog,
 	N8nDialogBody,
 	N8nDialogFooter,
 } from '@n8n/design-system';
-import { N8nSelect, N8nOption } from '@n8n/design-system/legacy';
 import type { Rule, RuleGroup } from '@/Interface';
 import type { EnvironmentVariable, VariableModalOptions } from '../environments.types';
 import { useEnvironmentsStore } from '../environments.store';
@@ -168,10 +168,33 @@ const projectOptions = computed<ScopeOption[]>(() => {
 	return options;
 });
 
-const selectedProjectIcon = computed<IconOrEmoji>(() => {
-	const selectedOption = projectOptions.value.find((option) => option.value === form.projectId);
-	return selectedOption?.icon ?? { type: 'icon' as const, value: 'database' };
-});
+/** The new select rejects an empty string. This value means the global scope. */
+const GLOBAL_SCOPE = 'global';
+
+const scopeItems = computed(() =>
+	projectOptions.value.map((option) => ({
+		value: option.value || GLOBAL_SCOPE,
+		label: option.label,
+		disabled: option.disabled,
+	})),
+);
+
+const scopeValue = computed(() => form.projectId || GLOBAL_SCOPE);
+
+function scopeIcon(value: string): IconOrEmoji {
+	const projectId = value === GLOBAL_SCOPE ? '' : value;
+	return (
+		projectOptions.value.find((option) => option.value === projectId)?.icon ?? {
+			type: 'icon',
+			value: 'database',
+		}
+	);
+}
+
+function onScopeSelect(value: string | string[] | undefined) {
+	if (typeof value !== 'string') return;
+	form.projectId = value === GLOBAL_SCOPE ? '' : value;
+}
 
 const showScopeField = computed(() => {
 	// Hidden when the caller already chose a scope (projectId prop) or we're in a project
@@ -339,38 +362,25 @@ onMounted(async () => {
 
 				<div v-if="showScopeField">
 					<N8nInputLabel :label="i18n.baseText('variables.modal.scope.label')" color="text-dark">
-						<N8nSelect
-							v-model="form.projectId"
+						<N8nCombobox2
+							:model-value="scopeValue"
+							:items="scopeItems"
 							size="large"
-							filterable
-							:teleported="false"
 							data-test-id="variable-modal-scope-select"
+							@update:model-value="onScopeSelect"
 						>
-							<template #prefix>
-								<N8nText
-									v-if="selectedProjectIcon?.type === 'emoji'"
-									:class="$style.menuItemEmoji"
-									>{{ selectedProjectIcon.value }}</N8nText
-								>
-								<N8nIcon v-else-if="selectedProjectIcon?.value" :icon="selectedProjectIcon.value" />
+							<template #item-leading="{ item, ui }">
+								<span :class="ui.class">
+									<N8nText
+										v-if="scopeIcon(item.value).type === 'emoji'"
+										:class="$style.menuItemEmoji"
+									>
+										{{ scopeIcon(item.value).value }}
+									</N8nText>
+									<N8nIcon v-else :icon="scopeIcon(item.value).value" />
+								</span>
 							</template>
-							<N8nOption
-								v-for="option in projectOptions"
-								:key="option.value || 'global'"
-								:value="option.value"
-								:label="option.label"
-								:disabled="option.disabled"
-								:class="{ [$style.globalOption]: option.value === '' }"
-							>
-								<div :class="$style.optionContent">
-									<N8nText v-if="option.icon?.type === 'emoji'" :class="$style.menuItemEmoji">{{
-										option.icon.value
-									}}</N8nText>
-									<N8nIcon v-else-if="option.icon?.value" :icon="option.icon.value" />
-									<span>{{ option.label }}</span>
-								</div>
-							</N8nOption>
-						</N8nSelect>
+						</N8nCombobox2>
 					</N8nInputLabel>
 				</div>
 			</div>
