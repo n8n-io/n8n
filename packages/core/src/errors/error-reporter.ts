@@ -7,6 +7,7 @@ import type { DataCollection, ErrorEvent, EventHint, Integration } from '@sentry
 import type Sentry from '@sentry/node';
 import { ApplicationError, ExecutionCancelledError } from 'n8n-workflow';
 import { BaseError, UnexpectedError } from '@n8n/errors';
+import { LruCache } from '@n8n/utils/lru-cache';
 import { createHash } from 'node:crypto';
 
 import {
@@ -75,6 +76,8 @@ const RELEASE_EXPIRATION_WARNING =
 	'Error tracking disabled because this release is older than 6 weeks.';
 
 const SENTRY_MAX_VALUE_LENGTH = 500;
+
+export const MAX_SEEN_ERRORS = 1000;
 
 const TRACING_INTEGRATIONS: Array<{
 	name: SentryIntegration;
@@ -180,12 +183,24 @@ export function shouldReportError(error: unknown): boolean {
 	return true;
 }
 
+function extractStackFrames(stack: string): string {
+	const framesStart = stack.indexOf('\n    at ');
+	if (framesStart !== -1) {
+		return stack.slice(framesStart + 1);
+	}
+	const firstNewline = stack.indexOf('\n');
+	return firstNewline !== -1 ? stack.slice(firstNewline + 1) : stack;
+}
+
 @Service()
 export class ErrorReporter {
 	private expirationTimer?: NodeJS.Timeout;
 
-	/** Hashes of error stack traces, to deduplicate error reports. */
-	private seenErrors = new Set<string>();
+	/** Bounded cache of error stack-frame hashes, to deduplicate error reports. */
+	private seenErrors = new LruCache<string, true>(MAX_SEEN_ERRORS);
+
+	/** Errors already deduplicated before `captureException`, so `beforeSend` does not drop them again. */
+	private capturedByReporter = new WeakSet<Error>();
 
 	private report: (error: Error | string, options?: ErrorReportingOptions) => void;
 
@@ -400,6 +415,12 @@ export class ErrorReporter {
 		}
 
 		this.report = (error, options) => {
+			if (!shouldReportError(error)) return;
+			if (error instanceof Error) {
+				if (this.isDuplicateError(error)) return;
+				this.capturedByReporter.add(error);
+			}
+
 			if (options?.shouldIsolate) {
 				// The fork is a clone of the ambient isolation scope, so instance-level
 				// tags and user identity survive while request metadata is dropped.
@@ -447,10 +468,9 @@ export class ErrorReporter {
 			this.extractEventDetailsFromN8nError(event, originalException);
 		}
 
-		if (originalException instanceof Error && originalException.stack) {
-			const eventHash = createHash('sha1').update(originalException.stack).digest('base64');
-			if (this.seenErrors.has(eventHash)) return null;
-			this.seenErrors.add(eventHash);
+		if (originalException instanceof Error) {
+			const alreadyDeduplicated = this.capturedByReporter.delete(originalException);
+			if (!alreadyDeduplicated && this.isDuplicateError(originalException)) return null;
 		}
 
 		return event;
@@ -474,6 +494,20 @@ export class ErrorReporter {
 		if (e instanceof Error) return e;
 		if (typeof e === 'string') return new UnexpectedError(e);
 		return;
+	}
+
+	private getStackHash(error: Error): string | undefined {
+		if (!error.stack) return undefined;
+		const frames = extractStackFrames(error.stack);
+		return createHash('sha1').update(`${error.name}\n${frames}`).digest('base64');
+	}
+
+	private isDuplicateError(error: Error): boolean {
+		const eventHash = this.getStackHash(error);
+		if (!eventHash) return false;
+		if (this.seenErrors.get(eventHash)) return true;
+		this.seenErrors.set(eventHash, true);
+		return false;
 	}
 
 	private extractEventDetailsFromN8nError(

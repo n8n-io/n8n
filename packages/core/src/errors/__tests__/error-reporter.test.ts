@@ -10,12 +10,30 @@ import {
 	ManualExecutionCancelledError,
 	NodeOperationError,
 } from 'n8n-workflow';
-import { BaseError } from '@n8n/errors';
+import {
+	BaseError,
+	ConflictError,
+	ContentTooLargeError,
+	InternalServerError,
+	LockedError,
+	OperationalError,
+	ServiceUnavailableError,
+	TooManyRequestsError,
+	UnexpectedError,
+	UnprocessableRequestError,
+	UnsupportedMediaTypeError,
+	UserError,
+} from '@n8n/errors';
 import type { INode } from 'n8n-workflow';
 import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
-import { ErrorReporter, normalizeFrameFilename, shouldReportError } from '../error-reporter';
+import {
+	ErrorReporter,
+	MAX_SEEN_ERRORS,
+	normalizeFrameFilename,
+	shouldReportError,
+} from '../error-reporter';
 
 const { isolationScopeMock } = vi.hoisted(() => ({
 	isolationScopeMock: {
@@ -221,6 +239,22 @@ describe('ErrorReporter', () => {
 			expect(firstResult).toEqual(event);
 
 			const secondResult = await errorReporter.beforeSend(event, { originalException });
+			expect(secondResult).toBeNull();
+		});
+
+		it('should deduplicate SDK-captured errors with differing dynamic message IDs on the same stack', async () => {
+			const reporter = new ErrorReporter(mock(), mock());
+			const createErrorWithId = (id: string) => new Error(`Failed to process workflow ${id}`);
+			const [firstError, secondError] = ['wf-1001', 'wf-2002'].map((id) => createErrorWithId(id));
+
+			const firstResult = await reporter.beforeSend(event, {
+				originalException: firstError,
+			});
+			expect(firstResult).toEqual(event);
+
+			const secondResult = await reporter.beforeSend(event, {
+				originalException: secondError,
+			});
 			expect(secondResult).toBeNull();
 		});
 
@@ -672,6 +706,159 @@ describe('ErrorReporter', () => {
 				fingerprint: ['group', 'key'],
 				level: 'info',
 			});
+		});
+
+		describe('pre-capture filtering', () => {
+			const node = mock<INode>();
+			let reporter: ErrorReporter;
+			const addedUncaughtListeners: NodeJS.UncaughtExceptionListener[] = [];
+
+			const createInitializedReporter = async () => {
+				const beforeListeners = new Set(process.listeners('uncaughtException'));
+				const instance = new ErrorReporter(mock(), mock());
+				await instance.init({
+					serverType: 'main',
+					dsn: 'https://fake@sentry.example.com/1',
+					release: '1.0.0',
+					environment: 'test',
+					serverName: 'test-server',
+					withEventLoopBlockDetection: false,
+					tracesSampleRate: 0,
+					profilingEnabled: false,
+				});
+				for (const listener of process.listeners('uncaughtException')) {
+					if (!beforeListeners.has(listener)) {
+						addedUncaughtListeners.push(listener);
+					}
+				}
+				return instance;
+			};
+
+			beforeAll(async () => {
+				reporter = await createInitializedReporter();
+			});
+
+			afterAll(() => {
+				for (const listener of addedUncaughtListeners) {
+					process.off('uncaughtException', listener);
+				}
+				addedUncaughtListeners.length = 0;
+			});
+
+			beforeEach(() => {
+				vi.mocked(captureException).mockClear();
+				vi.mocked(withIsolationScope).mockClear();
+			});
+
+			it.each([
+				['UserError', () => new UserError('Invalid input')],
+				['OperationalError', () => new OperationalError('Transient failure')],
+				['NodeOperationError', () => new NodeOperationError(node, 'Node failed')],
+				['AxiosError', () => new AxiosError('Request failed')],
+				[
+					'SQLITE_FULL QueryFailedError',
+					() => new QueryFailedError('', [], new Error('SQLITE_FULL')),
+				],
+				[
+					'SQLITE_IOERR QueryFailedError',
+					() => new QueryFailedError('', [], new Error('SQLITE_IOERR')),
+				],
+				[
+					'BaseError with shouldReport false',
+					() => new UnexpectedError('suppressed', { shouldReport: false }),
+				],
+				[
+					'ApplicationError with warning level',
+					() => new ApplicationError('warn', { level: 'warning' }),
+				],
+				['ApplicationError with info level', () => new ApplicationError('info', { level: 'info' })],
+				[
+					'Error with warning-level cause',
+					() => new Error('wrapper', { cause: new OperationalError('inner') }),
+				],
+				[
+					'Error with info-level cause',
+					() => new Error('wrapper', { cause: new UserError('inner') }),
+				],
+				['409 ConflictError', () => new ConflictError('Conflict')],
+				['413 ContentTooLargeError', () => new ContentTooLargeError('Too large')],
+				['415 UnsupportedMediaTypeError', () => new UnsupportedMediaTypeError('Unsupported')],
+				['422 UnprocessableRequestError', () => new UnprocessableRequestError('Unprocessable')],
+				['423 LockedError', () => new LockedError('Locked')],
+				['429 TooManyRequestsError', () => new TooManyRequestsError('Rate limited')],
+				['503 ServiceUnavailableError', () => new ServiceUnavailableError('Unavailable')],
+			])('never calls captureException for %s', (_label, createError) => {
+				reporter.error(createError());
+
+				expect(captureException).not.toHaveBeenCalled();
+				expect(withIsolationScope).not.toHaveBeenCalled();
+			});
+
+			it('deduplicates errors with differing dynamic message IDs before calling captureException', () => {
+				const buildError = (id: string) => new Error(`Execution ${id} failed`);
+
+				for (const id of ['exec-1', 'exec-2']) {
+					reporter.error(buildError(id));
+				}
+
+				expect(captureException).toHaveBeenCalledTimes(1);
+			});
+
+			it('deduplicates errors with differing multiline dynamic messages before calling captureException', () => {
+				const buildError = (id: string) => new Error(`Workflow ${id} failed\ndetail: ${id}`);
+
+				for (const id of ['wf-1', 'wf-2']) {
+					reporter.error(buildError(id));
+				}
+
+				expect(captureException).toHaveBeenCalledTimes(1);
+			});
+
+			it('bounds seenErrors and evicts the least-recently-used stack hash', async () => {
+				const boundedReporter = await createInitializedReporter();
+				const makeErrorWithFrame = (index: number) => {
+					const err = new Error(`Error #${index}`);
+					err.stack = `Error: Error #${index}\n    at handler (/app/src/handler.ts:${index}:1)`;
+					return err;
+				};
+
+				boundedReporter.error(makeErrorWithFrame(0));
+				expect(captureException).toHaveBeenCalledTimes(1);
+
+				// Duplicate of entry 0 is suppressed before captureException
+				boundedReporter.error(makeErrorWithFrame(0));
+				expect(captureException).toHaveBeenCalledTimes(1);
+
+				// Fill cache past MAX_SEEN_ERRORS to evict entry 0
+				for (let i = 1; i <= MAX_SEEN_ERRORS; i++) {
+					boundedReporter.error(makeErrorWithFrame(i));
+				}
+				expect(captureException).toHaveBeenCalledTimes(1 + MAX_SEEN_ERRORS);
+
+				// Entry 0 was evicted, so reporting it again calls captureException once more
+				boundedReporter.error(makeErrorWithFrame(0));
+				expect(captureException).toHaveBeenCalledTimes(2 + MAX_SEEN_ERRORS);
+			});
+
+			it.each([
+				['500 InternalServerError', () => new InternalServerError('Database failed')],
+				['UnexpectedError', () => new UnexpectedError('Invariant violated')],
+				['uncaught Error', () => new Error('Unexpected failure')],
+			])(
+				'control case: calls captureException and returns non-null from beforeSend for %s',
+				async (_label, createError) => {
+					const error = createError();
+					const testEvent = {} as ErrorEvent;
+
+					reporter.error(error);
+
+					expect(captureException).toHaveBeenCalledTimes(1);
+					expect(captureException).toHaveBeenCalledWith(error, undefined);
+
+					const result = await reporter.beforeSend(testEvent, { originalException: error });
+					expect(result).not.toBeNull();
+				},
+			);
 		});
 	});
 });
