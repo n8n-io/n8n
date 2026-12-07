@@ -823,31 +823,35 @@ type ErrorWorkflowChoice = {
 	active?: boolean;
 };
 
+async function fetchErrorWorkflows(query: string): Promise<ErrorWorkflowChoice[]> {
+	const matches = await workflowsListStore.searchWorkflows({
+		query: query || undefined,
+		isArchived: false,
+		triggerNodeTypes: ['n8n-nodes-base.errorTrigger'],
+	});
+	const choices: ErrorWorkflowChoice[] = matches.map((workflow) => ({
+		id: workflow.id,
+		name: workflow.name,
+		active: workflow.active,
+	}));
+	choices.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+	return choices;
+}
+
+function showErrorWorkflowsLoadError(error: unknown) {
+	toast.showError(error, i18n.baseText('workflowSettings.showError.loadSettings.title'), {
+		message: i18n.baseText('workflowSettings.showError.loadSettings.message'),
+	});
+}
+
 const {
 	results: errorWorkflows,
 	loading: errorWorkflowsLoading,
 	load: loadErrorWorkflows,
 	search: searchErrorWorkflows,
 } = useRemoteSearch<ErrorWorkflowChoice>({
-	async fetch(query) {
-		const matches = await workflowsListStore.searchWorkflows({
-			query: query || undefined,
-			isArchived: false,
-			triggerNodeTypes: ['n8n-nodes-base.errorTrigger'],
-		});
-		const choices: ErrorWorkflowChoice[] = matches.map((workflow) => ({
-			id: workflow.id,
-			name: workflow.name,
-			active: workflow.active,
-		}));
-		choices.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
-		return choices;
-	},
-	onError(error) {
-		toast.showError(error, i18n.baseText('workflowSettings.showError.loadSettings.title'), {
-			message: i18n.baseText('workflowSettings.showError.loadSettings.message'),
-		});
-	},
+	fetch: fetchErrorWorkflows,
+	onError: showErrorWorkflowsLoadError,
 });
 
 // The combobox also emits the text that it writes itself (the selected label, or the raw id),
