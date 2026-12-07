@@ -203,12 +203,21 @@ export class AssistantUsageRepository {
 	}
 
 	async summarize(range: AssistantUsageRange, ctx: OperationContext) {
-		const query = this.eventsIn(range, ctx).select(
-			"COUNT(DISTINCT CASE WHEN event.type = 'message-sent' THEN event.userId END)",
-			'activeUsers',
-		);
+		// Deleted users share the `null` group, so they add one user, as in `countByUser`.
+		const query = this.eventsIn(range, ctx)
+			.select(
+				"COUNT(DISTINCT CASE WHEN event.type = 'message-sent' THEN event.userId END)",
+				'activeUsers',
+			)
+			.addSelect(
+				"MAX(CASE WHEN event.type = 'message-sent' AND event.userId IS NULL THEN 1 ELSE 0 END)",
+				'deletedUsers',
+			);
 		const row = await selectCounts(query).getRawOne<Record<string, unknown>>();
-		return { ...toCounts(row), activeUsers: toCount(row?.activeUsers) };
+		return {
+			...toCounts(row),
+			activeUsers: toCount(row?.activeUsers) + toCount(row?.deletedUsers),
+		};
 	}
 
 	/** The days with usage, as ISO dates in the time zone, oldest first. */

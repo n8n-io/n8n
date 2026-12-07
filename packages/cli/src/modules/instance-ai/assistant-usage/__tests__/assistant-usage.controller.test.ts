@@ -1,7 +1,8 @@
+import type { LicenseState } from '@n8n/backend-common';
 import type { AuthenticatedRequest } from '@n8n/db';
 import { ControllerRegistryMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
-import { BadRequestError } from '@n8n/errors';
+import { BadRequestError, ForbiddenError } from '@n8n/errors';
 import type { Response } from 'express';
 import { mock } from 'vitest-mock-extended';
 
@@ -10,7 +11,8 @@ import type { AssistantUsageService } from '../assistant-usage.service';
 
 describe('AssistantUsageController', () => {
 	const usageService = mock<AssistantUsageService>();
-	const controller = new AssistantUsageController(usageService);
+	const licenseState = mock<LicenseState>();
+	const controller = new AssistantUsageController(usageService, licenseState);
 	const req = mock<AuthenticatedRequest>();
 	const res = mock<Response>();
 
@@ -21,9 +23,15 @@ describe('AssistantUsageController', () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
+		vi.useFakeTimers({ now: new Date('2026-11-30T12:00:00.000Z') });
+		licenseState.getInsightsMaxHistory.mockReturnValue(-1);
 	});
 
-	it('serves the routes under /assistant/usage with the instanceAi:viewUsage scope', () => {
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	it('serves the routes under /assistant/usage with the instanceAi:viewUsage scope and the Insights dashboard license', () => {
 		const registry = Container.get(ControllerRegistryMetadata);
 		const metadata = registry.getControllerMetadata(
 			AssistantUsageController as unknown as Parameters<typeof registry.getControllerMetadata>[0],
@@ -36,6 +44,7 @@ describe('AssistantUsageController', () => {
 				scope: 'instanceAi:viewUsage',
 				globalOnly: true,
 			});
+			expect(metadata.routes.get(handler)?.licenseFeature).toBe('feat:insights:viewDashboard');
 		}
 	});
 
@@ -83,6 +92,28 @@ describe('AssistantUsageController', () => {
 		await expect(controller.getUsage(req, res, query)).rejects.toThrow(message);
 		await expect(controller.getUsers(req, res, { ...query, skip: 0, take: 10 })).rejects.toThrow(
 			BadRequestError,
+		);
+		expect(usageService.getUsage).not.toHaveBeenCalled();
+		expect(usageService.getUsers).not.toHaveBeenCalled();
+	});
+
+	it('accepts the longest period that the Insights history limit allows', async () => {
+		licenseState.getInsightsMaxHistory.mockReturnValue(30);
+		// The page asks for 30 days: today and the 29 days before it, from midnight.
+		const query = { startDate: new Date('2026-11-01T00:00:00.000Z'), endDate: new Date() };
+
+		await controller.getUsage(req, res, query);
+
+		expect(usageService.getUsage).toHaveBeenCalledWith(query);
+	});
+
+	it('refuses a range that starts before the Insights history limit', async () => {
+		licenseState.getInsightsMaxHistory.mockReturnValue(30);
+		const query = { startDate: new Date('2026-10-01T00:00:00.000Z'), endDate: new Date() };
+
+		await expect(controller.getUsage(req, res, query)).rejects.toThrow(ForbiddenError);
+		await expect(controller.getUsers(req, res, { ...query, skip: 0, take: 10 })).rejects.toThrow(
+			'Your license shows the usage of the last 30 days only',
 		);
 		expect(usageService.getUsage).not.toHaveBeenCalled();
 		expect(usageService.getUsers).not.toHaveBeenCalled();
