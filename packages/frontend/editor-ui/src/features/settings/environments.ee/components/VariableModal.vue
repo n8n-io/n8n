@@ -389,15 +389,13 @@ onMounted(async () => {
 							@update:model-value="onScopeSelect"
 						>
 							<template #item-leading="{ item, ui }">
-								<span :class="ui.class">
-									<N8nText
-										v-if="scopeIcon(item.value).type === 'emoji'"
-										:class="$style.menuItemEmoji"
-									>
-										{{ scopeIcon(item.value).value }}
-									</N8nText>
-									<N8nIcon v-else :icon="scopeIcon(item.value).value" />
+								<span
+									v-if="scopeIcon(item.value).type === 'emoji'"
+									:class="[ui.class, $style.menuItemEmoji]"
+								>
+									{{ scopeIcon(item.value).value }}
 								</span>
+								<N8nIcon v-else :icon="scopeIcon(item.value).value" size="large" v-bind="ui" />
 							</template>
 						</N8nCombobox2>
 					</N8nInputLabel>
@@ -442,6 +440,7 @@ onMounted(async () => {
 
 .menuItemEmoji {
 	font-size: var(--font-size--sm);
+	/* The trigger sets line-height: 0. The emoji needs its own line box. */
 	line-height: 1;
 }
 </style>
