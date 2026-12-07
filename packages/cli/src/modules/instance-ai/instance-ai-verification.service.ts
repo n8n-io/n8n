@@ -12,7 +12,9 @@ import { TelemetryProxy } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { ForbiddenError } from '@n8n/errors';
 import type { ModelConfig, SandboxConfig } from '@n8n/instance-ai';
+import { hasGlobalScope } from '@n8n/permissions';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { sanitizeErrorDetail } from '@n8n/utils/redaction/sanitize-error-detail';
@@ -33,6 +35,13 @@ const MAX_ERROR_MESSAGE_LENGTH = 512;
  */
 function sanitizeVerificationError(error: unknown): string {
 	return sanitizeErrorDetail(ensureError(error).message, MAX_ERROR_MESSAGE_LENGTH);
+}
+
+/** A draft is a connection before it is saved, so its check needs the permission that the save needs. */
+function assertCanCheckDraft(user: User, connection: InstanceAiConnectionUpdate | undefined): void {
+	if (connection && !hasGlobalScope(user, 'credential:manageInstance')) {
+		throw new ForbiddenError('You do not have permission to manage provider connections');
+	}
 }
 
 function modelProviderOf(config: ModelConfig): string | null {
@@ -110,6 +119,7 @@ export class InstanceAiVerificationService {
 		user: User,
 		request: InstanceAiVerifyModelRequest,
 	): Promise<InstanceAiVerificationResponse> {
+		assertCanCheckDraft(user, request.connection);
 		let provider: string | null = null;
 		try {
 			const connection = request.connection
@@ -154,6 +164,7 @@ export class InstanceAiVerificationService {
 		user: User,
 		request: InstanceAiVerifySandboxRequest,
 	): Promise<InstanceAiVerificationResponse> {
+		assertCanCheckDraft(user, request.connection);
 		const provider = request.provider ?? this.globalConfig.instanceAi.sandboxProvider;
 		let abortSignal: AbortSignal | undefined;
 		let raceWithAbort: typeof import('@n8n/agents').raceWithAbort | undefined;
@@ -214,8 +225,10 @@ export class InstanceAiVerificationService {
 	}
 
 	async verifySearch(
+		user: User,
 		request: InstanceAiVerifySearchRequest,
 	): Promise<InstanceAiVerificationResponse> {
+		assertCanCheckDraft(user, request.connection);
 		let provider: string | null = null;
 		try {
 			const connection = request.connection

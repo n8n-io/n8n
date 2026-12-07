@@ -17,7 +17,9 @@ describe('CustomModelEndpointConnection', () => {
 			async () => new Response(JSON.stringify({ access_token: 'token-1', expires_in: 3600 })),
 		);
 		const outboundHttp = mock<OutboundHttp>();
-		outboundHttp.transport.mockReturnValue(mock({ asCustomFetch: () => tokenFetch }));
+		outboundHttp.transport.mockReturnValue(
+			mock<ReturnType<OutboundHttp['transport']>>({ asCustomFetch: () => tokenFetch }),
+		);
 		const connection = new CustomModelEndpointConnection(outboundHttp);
 		const baseFetch = vi.fn<typeof fetch>(async () => new Response('{}'));
 

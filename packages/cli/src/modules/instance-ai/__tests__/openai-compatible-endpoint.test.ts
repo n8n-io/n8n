@@ -23,6 +23,7 @@ import type { AiService } from '@/services/ai.service';
 import type { SandboxSettingsService } from '@/services/sandbox-settings.service';
 
 import type { InstanceAiCloudBrowserService } from '../browser/instance-ai-cloud-browser.service';
+import type { CustomModelEndpointConnection } from '../custom-model-endpoint-connection';
 import type { InstanceAiModelService } from '../instance-ai-model.service';
 import { InstanceAiSettingsService } from '../instance-ai-settings.service';
 import { InstanceAiVerificationService } from '../instance-ai-verification.service';
@@ -180,6 +181,7 @@ describe('Assistant on an OpenAI-compatible endpoint saved in settings', () => {
 			mock<License>(),
 			mock<InstanceAiThreadRepository>(),
 			mock<InstanceAiCloudBrowserService>(),
+			mock<CustomModelEndpointConnection>(),
 		);
 	});
 
@@ -285,7 +287,8 @@ describe('Assistant on an OpenAI-compatible endpoint saved in settings', () => {
 			mock<TelemetryProxy>(),
 		);
 
-		const result = await verification.verifyModel(mock<User>(), {
+		const user = mock<User>({ role: { scopes: [{ slug: 'credential:manageInstance' }] } });
+		const result = await verification.verifyModel(user, {
 			connection: {
 				type: 'openAiApi',
 				data: { apiKey: 'test-key', url: 'https://bedrock-mantle.us-east-1.api.aws/v1' },
