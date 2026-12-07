@@ -147,6 +147,14 @@ export const PROVIDER_CREDENTIAL_SCHEMAS = {
 					message: 'clientId is required for Entra OAuth2',
 				});
 			}
+			// Without a stored token the credential must be able to mint one itself.
+			if (hasEntra && !hasAzureEntraToken(data) && !data.oauthClientSecret?.trim()) {
+				ctx.addIssue({
+					code: 'custom',
+					path: ['oauthClientSecret'],
+					message: 'clientSecret is required for Entra OAuth2',
+				});
+			}
 			if (hasEntra && !data.oauthAccessTokenUrl?.trim()) {
 				ctx.addIssue({
 					code: 'custom',

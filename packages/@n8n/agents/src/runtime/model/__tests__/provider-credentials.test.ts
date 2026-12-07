@@ -83,6 +83,32 @@ describe('azure-openai auth predicates', () => {
 			expect(result.success).toBe(true);
 		});
 
+		it('schema rejects a tokenless Entra credential missing the client secret', () => {
+			const result = PROVIDER_CREDENTIAL_SCHEMAS['azure-openai'].safeParse({
+				endpointType: 'foundry',
+				baseURL: 'https://x.services.ai.azure.com/openai/v1',
+				oauthClientId: 'client',
+				oauthAccessTokenUrl: 'https://login.microsoftonline.com/t/oauth2/token',
+			});
+			expect(result.success).toBe(false);
+			expect(JSON.stringify(result.error?.issues)).toContain(
+				'clientSecret is required for Entra OAuth2',
+			);
+		});
+
+		it('schema rejects a tokenless Entra credential missing the token URL', () => {
+			const result = PROVIDER_CREDENTIAL_SCHEMAS['azure-openai'].safeParse({
+				endpointType: 'foundry',
+				baseURL: 'https://x.services.ai.azure.com/openai/v1',
+				oauthClientId: 'client',
+				oauthClientSecret: 'secret',
+			});
+			expect(result.success).toBe(false);
+			expect(JSON.stringify(result.error?.issues)).toContain(
+				'accessTokenUrl is required for Entra OAuth2',
+			);
+		});
+
 		it('is not Entra when apiKey is whitespace-only and no token is stored', () => {
 			expect(isAzureEntraCredential({ apiKey: '   ' })).toBe(false);
 		});
