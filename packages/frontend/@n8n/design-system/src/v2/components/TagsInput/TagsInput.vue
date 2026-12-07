@@ -278,7 +278,12 @@ function getInputClass(isEmpty: boolean): string {
 
 .embedded {
 	display: flex;
+	flex: 1;
 	width: 100%;
+	min-width: 0;
+	min-height: 0;
+	align-self: stretch;
+	overflow: hidden;
 }
 
 .mini {

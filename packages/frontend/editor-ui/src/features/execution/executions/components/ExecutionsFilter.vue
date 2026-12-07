@@ -316,7 +316,7 @@ onBeforeMount(() => {
 					<label for="execution-filter-workflows">{{ locale.baseText('workflows.heading') }}</label>
 					<N8nCombobox2
 						id="execution-filter-workflows"
-						:model-value="filter.workflowId === 'all' ? undefined : filter.workflowId"
+						:model-value="filter.workflowId"
 						:items="workflowItems"
 						:placeholder="locale.baseText('executionsFilter.selectWorkflow')"
 						data-test-id="executions-filter-workflows-select"

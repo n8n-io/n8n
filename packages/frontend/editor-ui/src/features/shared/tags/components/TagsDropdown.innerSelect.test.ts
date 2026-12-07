@@ -90,4 +90,105 @@ describe('TagsDropdown - combobox input', () => {
 		});
 		expect(emitted()['manage-tags']).toBeUndefined();
 	});
+
+	it('emits the selected tag id', async () => {
+		const { container, emitted } = renderDropdown();
+		await flush();
+
+		const input = container.querySelector('input');
+		expect(input).toBeInstanceOf(HTMLInputElement);
+		if (!(input instanceof HTMLInputElement)) return;
+
+		await userEvent.click(input);
+		const option = await waitFor(() => {
+			const node = [...document.querySelectorAll('[role="option"]')].find((item) =>
+				item.textContent?.includes('alpha'),
+			);
+			expect(node).toBeInstanceOf(HTMLElement);
+			return node;
+		});
+		if (!(option instanceof HTMLElement)) return;
+		await userEvent.click(option);
+
+		await waitFor(() => {
+			expect(emitted()['update:modelValue']).toEqual([[['1']]]);
+		});
+	});
+
+	it('emits the remaining ids when a tag is removed', async () => {
+		const { container, emitted } = renderComponent(TagsDropdown, {
+			pinia: createTestingPinia(),
+			props: {
+				placeholder: 'pick tags',
+				modelValue: ['1', '2'],
+				eventBus: null,
+				allTags: ALL_TAGS,
+				isLoading: false,
+				tagsById: { '1': ALL_TAGS[0], '2': ALL_TAGS[1] },
+			},
+		});
+		await flush();
+
+		const removeButton = container.querySelector('[data-test-id="tags-input-tag"] button');
+		expect(removeButton).toBeInstanceOf(HTMLButtonElement);
+		if (!(removeButton instanceof HTMLButtonElement)) return;
+		await userEvent.click(removeButton);
+
+		await waitFor(() => {
+			expect(emitted()['update:modelValue']?.[0]).toEqual([['2']]);
+		});
+	});
+
+	it('keeps the applied tag name on the chip while searching', async () => {
+		const { container, getByTestId } = renderComponent(TagsDropdown, {
+			pinia: createTestingPinia(),
+			props: {
+				placeholder: 'pick tags',
+				modelValue: ['1'],
+				eventBus: null,
+				allTags: ALL_TAGS,
+				isLoading: false,
+				tagsById: { '1': ALL_TAGS[0], '2': ALL_TAGS[1] },
+			},
+		});
+		await flush();
+
+		const input = container.querySelector('input');
+		expect(input).toBeInstanceOf(HTMLInputElement);
+		if (!(input instanceof HTMLInputElement)) return;
+		await userEvent.type(input, 'be');
+
+		expect(getByTestId('tags-input-tag')).toHaveTextContent('alpha');
+	});
+
+	it('shows chosen tags only and no create action while tags are loading', async () => {
+		const { container, getByTestId } = renderComponent(TagsDropdown, {
+			pinia: createTestingPinia(),
+			props: {
+				placeholder: 'pick tags',
+				modelValue: ['1'],
+				eventBus: null,
+				allTags: [],
+				isLoading: true,
+				tagsById: { '1': ALL_TAGS[0] },
+				createEnabled: true,
+				manageEnabled: true,
+			},
+		});
+		await flush();
+
+		expect(getByTestId('tags-input-tag')).toHaveTextContent('alpha');
+
+		const input = container.querySelector('input');
+		expect(input).toBeInstanceOf(HTMLInputElement);
+		if (!(input instanceof HTMLInputElement)) return;
+		await userEvent.click(input);
+
+		await waitFor(() => {
+			expect(document.querySelector('[role="listbox"]')).toBeInTheDocument();
+		});
+		expect(document.querySelector('[data-icon="circle-plus"]')).toBeNull();
+		expect(document.querySelector('[data-icon="cog"]')).toBeNull();
+		expect(document.querySelector('[data-test-id="tags-dropdown-message"]')).toBeNull();
+	});
 });

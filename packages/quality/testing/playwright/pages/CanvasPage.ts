@@ -357,7 +357,7 @@ export class CanvasPage extends BasePage {
 	}
 
 	getTagPills(): Locator {
-		return this.page.getByTestId('workflow-tags-dropdown').locator('.el-tag:not(.count-container)');
+		return this.getWorkflowTagsDropdown().getByTestId('tags-input-tag');
 	}
 
 	getWorkflowTagsDropdown(): Locator {
@@ -365,7 +365,7 @@ export class CanvasPage extends BasePage {
 	}
 
 	getTagCloseButton(): Locator {
-		return this.getWorkflowTagsDropdown().locator('.el-tag__close');
+		return this.getTagPills().getByRole('button');
 	}
 
 	async typeInTagInput(text: string): Promise<void> {
@@ -384,25 +384,29 @@ export class CanvasPage extends BasePage {
 		await responsePromise;
 	}
 
-	// Tag dropdown getters
+	// Tag dropdown getters. The menu is portaled, so it is not inside the field.
 	getVisibleDropdown(): Locator {
-		return this.page.locator('.el-select-dropdown:visible');
+		return this.page.locator('.tags-dropdown[role="listbox"][data-state="open"]');
 	}
 
 	getTagDropdownItems(): Locator {
-		return this.getVisibleDropdown().locator('li');
+		return this.getVisibleDropdown().getByRole('option');
 	}
 
 	getTagItemsInDropdown(): Locator {
-		return this.getVisibleDropdown().locator('[data-test-id="tag"].tag');
+		return this.getTagDropdownItems().filter({
+			hasNot: this.page.locator(
+				'[data-icon="circle-plus"], [data-icon="cog"], [data-test-id="tags-dropdown-message"]',
+			),
+		});
 	}
 
 	getTagItemInDropdownByName(name: string): Locator {
-		return this.getVisibleDropdown().locator(`[data-test-id="tag"].tag:has-text("${name}")`);
+		return this.getTagItemsInDropdown().filter({ hasText: name });
 	}
 
 	getSelectedTagItems(): Locator {
-		return this.getVisibleDropdown().locator('[data-test-id="tag"].tag.selected');
+		return this.getTagItemsInDropdown().and(this.page.locator('[data-state="checked"]'));
 	}
 
 	getOpenPublishModalButton(): Locator {

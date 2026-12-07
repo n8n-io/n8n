@@ -44,12 +44,13 @@ Use `type: 'group'` for sections. The `label` is optional. Each group maps to it
 - `items?: ComboboxItem[]` — Array of options to render (see [Item shapes](#item-shapes) below). If `modelValue` is set before items resolve, the input shows the raw value until a matching item is available, then updates to that item's `label`. There is no skeleton list. Set `loading` to show a spinner in the field while a parent replaces `items`.
 - `defaultValue?: ComboboxValue | ComboboxValue[]` — Initial value when uncontrolled. Seeds the selection used for tags, the clear button, leading icon, and `data-empty` (same as a controlled `modelValue`).
 - `modelValue?: ComboboxValue | ComboboxValue[]` — Controlled value. Bind with `v-model`
-- `multiple?: boolean` — Allow selecting multiple options. Selected values render as removable tags via embedded `N8nTagsInput2` (search input stays empty; filtering still works while typing)
+- `multiple?: boolean` — Allow selecting multiple options. Selected values render as removable tags via embedded `N8nTagsInput2` (search input stays empty; filtering still works while typing). Set `--tags-input--max-height` on a parent to cap the field. The tags scroll inside that height.
 - `open?: boolean` — Controlled open state. Bind with `v-model:open`
 - `defaultOpen?: boolean` — Initial open state when uncontrolled
 - `disabled?: boolean` — Disable interaction
 - `required?: boolean` — Mark the field as required (reka-ui root)
 - `icon?: IconName` — Leading icon in the trigger when no selected item icon is available
+- `itemOverflow?: 'wrap' | 'truncate'` — How a menu item label fits when it is wider than the row. `truncate` keeps one line and ends it with an ellipsis. `wrap` lets the label use more than one line. Default: `truncate`. The closed field stays on one line.
 - `resetSearchTermOnBlur?: boolean` — Reset search text on blur | reka default: `true`
 - `resetSearchTermOnSelect?: boolean` — Reset search text on select | reka default: `true`
 - `openOnClick?: boolean` — Open dropdown when input is clicked | reka default: `false`

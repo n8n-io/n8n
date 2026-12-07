@@ -56,6 +56,7 @@ const props = withDefaults(defineProps<ComboboxProps>(), {
 	sideOffset: 4,
 	align: 'start',
 	clearable: false,
+	itemOverflow: 'truncate',
 	loading: false,
 	teleported: true,
 	resetSearchTermOnBlur: true,
@@ -575,7 +576,7 @@ function onInputBlur() {
 							:key="`section-${sectionIndex}-item-${String(item.value)}`"
 						>
 							<slot name="item" :item="item">
-								<N8nComboboxItem v-bind="item">
+								<N8nComboboxItem v-bind="item" :item-overflow="itemOverflow">
 									<template v-if="$slots['item-leading']" #item-leading="{ ui }">
 										<slot name="item-leading" :item="item" :ui="ui" />
 									</template>
@@ -659,6 +660,9 @@ function onInputBlur() {
 	&.multiple {
 		--tags-input--padding: var(--spacing--4xs);
 		--tag--height: calc(var(--input--height) - 2 * var(--tags-input--padding));
+		align-items: stretch;
+		max-height: var(--tags-input--max-height, none);
+		overflow: hidden;
 		padding: var(--tags-input--padding);
 		padding-inline-end: var(--input--padding);
 

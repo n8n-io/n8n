@@ -43,6 +43,7 @@ export type {
 	ComboboxEmits,
 	ComboboxGroupItem,
 	ComboboxItem,
+	ComboboxItemOverflow,
 	ComboboxItemSlots,
 	ComboboxOptionBase,
 	ComboboxProps,

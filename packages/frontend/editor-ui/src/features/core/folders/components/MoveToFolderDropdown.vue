@@ -3,7 +3,10 @@ import { useI18n } from '@n8n/i18n';
 import type { ChangeLocationSearchResult } from '../folders.types';
 import { useFoldersStore } from '../folders.store';
 import { computed, ref, useTemplateRef, watch } from 'vue';
+import { useDebounceFn } from '@vueuse/core';
 import type { FolderResourceType } from '@n8n/api-types';
+import { getDebounceTime } from '@n8n/composables/useDebounce';
+import { DEBOUNCE_TIME } from '@/app/constants';
 
 import { N8nCombobox2, N8nText } from '@n8n/design-system';
 import { N8nLoading } from '@n8n/design-system/legacy';
@@ -58,20 +61,29 @@ watch(
 const availableLocations = ref<ChangeLocationSearchResult[]>([]);
 const loading = ref(false);
 const initialLoading = ref(true);
+const activeQuery = ref('');
 let generation = 0;
 // The field clears its search after a choice. That refetch must not replace the choice
 // with the project root before the parent stores it.
 let chosenLocationId: string | undefined;
 
-const locationItems = computed(() =>
-	availableLocations.value.map((location) => ({
+const locationItems = computed(() => {
+	const locations = [...availableLocations.value];
+	const selected = props.selectedLocation;
+	if (selected && !locations.some((location) => location.id === selected.id)) {
+		locations.unshift(selected);
+	}
+	return locations.map((location) => ({
 		value: location.id,
 		label: location.name,
-	})),
-);
+	}));
+});
 
 function locationById(id: string) {
-	return availableLocations.value.find((location) => location.id === id);
+	return (
+		availableLocations.value.find((location) => location.id === id) ??
+		(props.selectedLocation?.id === id ? props.selectedLocation : undefined)
+	);
 }
 
 function onLocationSelect(id: unknown) {
@@ -141,11 +153,31 @@ watch(
 	() => {
 		availableLocations.value = [];
 		initialLoading.value = true;
+		activeQuery.value = '';
 		chosenLocationId = props.selectedLocation?.id;
 		void fetchAvailableLocations();
 	},
 	{ immediate: true },
 );
+
+const debouncedFetch = useDebounceFn((query?: string) => {
+	void fetchAvailableLocations(query);
+}, getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH));
+
+function onSearchTerm(query: string) {
+	const selectedName = props.selectedLocation?.name ?? '';
+	// The closed field writes the chosen name into the input. That is not a search.
+	if (selectedName && query === selectedName) {
+		if (activeQuery.value !== '') {
+			activeQuery.value = '';
+			void debouncedFetch(undefined);
+		}
+		return;
+	}
+
+	activeQuery.value = query;
+	void debouncedFetch(query);
+}
 
 const maxPathLength = 4;
 const separator = '/';
@@ -172,7 +204,7 @@ const isTopLevelFolder = (location: ChangeLocationSearchResult, index: number) =
 			:placeholder="i18n.baseText('folders.move.modal.folder.placeholder')"
 			:empty-text="i18n.baseText('folders.move.modal.folder.noData.label')"
 			@update:model-value="onLocationSelect"
-			@update:search-term="fetchAvailableLocations"
+			@update:search-term="onSearchTerm"
 		>
 			<template #item-label="{ item }">
 				<template v-for="location in [locationById(item.value)]" :key="location?.id ?? 'missing'">

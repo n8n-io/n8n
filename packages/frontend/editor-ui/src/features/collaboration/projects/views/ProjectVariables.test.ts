@@ -7,7 +7,12 @@ import { EnterpriseEditionFeature } from '@/app/constants';
 import { VARIABLE_MODAL_KEY } from '@/features/settings/environments.ee/environments.constants';
 import { STORES } from '@n8n/stores';
 import { createTestingPinia } from '@pinia/testing';
-import { clickDropdownItem, mockedStore, SETTINGS_STORE_DEFAULT_STATE } from '@/__tests__/utils';
+import {
+	clickDropdownItem,
+	getDropdownItems,
+	mockedStore,
+	SETTINGS_STORE_DEFAULT_STATE,
+} from '@/__tests__/utils';
 import { createRouter, createWebHistory } from 'vue-router';
 import userEvent from '@testing-library/user-event';
 import { waitFor } from '@testing-library/vue';
@@ -18,6 +23,7 @@ import useEnvironmentsStore from '@/features/settings/environments.ee/environmen
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import type { Project } from '@/features/collaboration/projects/projects.types';
+import { createProjectListItem } from '@/features/collaboration/projects/__tests__/utils';
 import type { SourceControlPreferences } from '@/features/integrations/sourceControl.ee/sourceControl.types';
 
 const router = createRouter({
@@ -359,6 +365,56 @@ describe('ProjectVariables', () => {
 			await userEvent.click(getByTestId('variable-filter-incomplete'));
 
 			expect(queryAllByTestId('variables-row')).toHaveLength(1);
+		});
+
+		it('filters the list when a project scope is selected', async () => {
+			const { projectsStore } = userWithPrivileges([
+				{
+					id: '1',
+					key: 'GLOBAL_VAR',
+					value: 'global',
+				},
+				{
+					id: '2',
+					key: 'PROJECT_VAR',
+					value: 'project',
+					project: {
+						id: 'project-1',
+						name: 'Test Project',
+					},
+				},
+				{
+					id: '3',
+					key: 'OTHER_PROJECT_VAR',
+					value: 'other',
+					project: {
+						id: 'project-2',
+						name: 'Other Project',
+					},
+				},
+			]);
+			const project = {
+				...createProjectListItem('team'),
+				id: 'project-1',
+				name: 'Test Project',
+			};
+			projectsStore.myProjects = [project];
+			projectsStore.projects = [project];
+
+			const { getByTestId, queryAllByTestId } = renderComponent();
+			await waitFor(() => expect(queryAllByTestId('variables-row')).toHaveLength(3));
+
+			await userEvent.click(getByTestId('resources-list-filters-trigger'));
+			const options = await getDropdownItems(getByTestId('variable-modal-scope-select'));
+			const projectOption = [...options].find((option) =>
+				option.textContent?.includes('Test Project'),
+			);
+			expect(projectOption).toBeInstanceOf(HTMLElement);
+			if (!(projectOption instanceof HTMLElement)) return;
+			await clickDropdownItem(projectOption);
+
+			await waitFor(() => expect(queryAllByTestId('variables-row')).toHaveLength(1));
+			expect(queryAllByTestId('variables-row')[0]).toHaveTextContent('PROJECT_VAR');
 		});
 	});
 

@@ -60,6 +60,28 @@ const typeFilter = async (container: Element, text: string) => {
 };
 
 describe('TagsDropdown - empty state', () => {
+	it('shows a loading mark instead of the empty state while tags load', async () => {
+		const { container } = renderComponent(TagsDropdown, {
+			pinia: createTestingPinia(),
+			props: {
+				placeholder: 'pick tags',
+				modelValue: [],
+				eventBus: null,
+				allTags: [],
+				isLoading: true,
+				tagsById: {},
+				manageEnabled: false,
+				createEnabled: false,
+				createBlockedI18nKey: 'tagsDropdown.noPermissionToCreate',
+			},
+		});
+		await openDropdown(container);
+
+		await waitFor(() => expect(dropdownText()).toContain('...'));
+		expect(dropdownText()).not.toContain('No tags exist');
+		expect(dropdownText()).not.toContain(NO_PERMISSION_NOTE);
+	});
+
 	it('shows "No tags exist" and the note when the instance has no listable tags', async () => {
 		const { container } = renderDropdown({
 			createBlockedI18nKey: 'tagsDropdown.noPermissionToCreate',

@@ -1,7 +1,13 @@
 import { reactive } from 'vue';
 import { createTestingPinia } from '@pinia/testing';
 import { waitFor, within } from '@testing-library/vue';
-import { clickDropdownItem, mockedStore, getTooltip, hoverTooltipTrigger } from '@/__tests__/utils';
+import {
+	clickDropdownItem,
+	getDropdownItems,
+	mockedStore,
+	getTooltip,
+	hoverTooltipTrigger,
+} from '@/__tests__/utils';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import type { FrontendSettings } from '@n8n/api-types';
 import userEvent from '@testing-library/user-event';
@@ -64,16 +70,7 @@ const workflowsData = Array.from({ length: 10 }, workflowDataFactory);
 
 /** Menu rows for a Select2 trigger or a Combobox2 field. The menu may be portaled. */
 async function openFilterOptions(root: HTMLElement) {
-	const trigger =
-		root.getAttribute('role') === 'combobox' ? root : within(root).getByRole('combobox');
-	await userEvent.click(trigger);
-	const contentId = trigger.getAttribute('aria-controls');
-	const content = await waitFor(() => {
-		const node = contentId ? document.getElementById(contentId) : null;
-		if (!node) throw new Error('filter menu missing');
-		return node;
-	});
-	return Array.from(content.querySelectorAll('[role="option"]'));
+	return [...(await getDropdownItems(root))];
 }
 
 let renderComponent: ReturnType<typeof createComponentRenderer>;
@@ -157,6 +154,20 @@ describe('ExecutionsFilter', () => {
 			}
 		},
 	);
+
+	test('shows All Workflows as the selected workflow', async () => {
+		const workflows = [
+			{ ...workflowDataFactory(), id: 'all', name: 'All Workflows' },
+			workflowDataFactory(),
+		];
+		const { getByTestId } = renderComponent({ props: { workflows } });
+
+		await userEvent.click(getByTestId('executions-filter-button'));
+
+		expect(
+			within(getByTestId('executions-filter-workflows-select')).getByRole('combobox'),
+		).toHaveValue('All Workflows');
+	});
 
 	test('state change', async () => {
 		const { getByTestId, queryByTestId, emitted } = renderComponent();
