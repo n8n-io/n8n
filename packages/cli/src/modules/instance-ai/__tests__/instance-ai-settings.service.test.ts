@@ -1337,6 +1337,19 @@ describe('InstanceAiSettingsService', () => {
 			});
 		});
 
+		it('keeps the plan default when the keep-on transaction fails to commit', async () => {
+			license.isEnterprisePlan.mockReturnValue(true);
+			threadRepository.exists.mockResolvedValue(true);
+			dbLockService.withLockContext.mockImplementation(async (_lockId, fn) => {
+				await fn({});
+				throw new Error('commit failed');
+			});
+
+			await service.loadFromDb();
+
+			expect(service.isInstanceAiEnabled()).toBe(false);
+		});
+
 		it('does not overwrite a choice saved before it got the lock', async () => {
 			license.isEnterprisePlan.mockReturnValue(true);
 			threadRepository.exists.mockResolvedValue(true);

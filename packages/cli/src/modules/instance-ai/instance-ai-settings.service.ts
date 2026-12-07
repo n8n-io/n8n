@@ -442,7 +442,7 @@ export class InstanceAiSettingsService {
 	private async keepEnabledIfInUse(): Promise<void> {
 		if (this.enabled !== undefined || this.config.enabled !== undefined) return;
 		if (!this.license.isEnterprisePlan() || !(await this.threadRepository.exists())) return;
-		await this.withPersistedAdminSettings(async (ctx, persisted) => {
+		this.enabled = await this.withPersistedAdminSettings(async (ctx, persisted) => {
 			if (persisted.enabled === undefined) {
 				persisted.enabled = true;
 				await this.settingsRepository.upsertByKey(
@@ -452,7 +452,7 @@ export class InstanceAiSettingsService {
 					ctx,
 				);
 			}
-			this.enabled = persisted.enabled;
+			return persisted.enabled;
 		});
 	}
 
