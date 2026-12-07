@@ -1276,7 +1276,7 @@ describe('ExecutionLimitsService', () => {
 				});
 			});
 
-			it('returns null usage and null limits for a project with no policy, even when it has executions', async () => {
+			it('returns null usage and null limits for a project with no policy, even when it has executions and the instance has a period', async () => {
 				await service.updateSettings({ periodUnit: 'day', instanceMaxExecutions: 100 }, USER_ID);
 				const project = await createTeamProject();
 				await countToday(project.id, 4);

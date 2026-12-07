@@ -13,7 +13,7 @@ const usageShape = ExecutionUsageDto.schema.shape;
 
 /**
  * Read-only execution usage of one team project. Shared by the internal and the public API.
- * A project with no policy has no period to count over, so every field but `projectId` is null.
+ * A project with no policy has no period to count over, so every field except `projectId` is null.
  */
 export class ProjectExecutionUsageDto extends Z.class({
 	...usageShape,
@@ -61,24 +61,21 @@ export class ProjectExecutionUsageDto extends Z.class({
 	}),
 }) {}
 
-/** The limit of a project, with the policy that sets it. `null` when the project has no policy. */
-export type ProjectLimitsSource = {
+/** The limit of a project, with the policy that sets it. */
+type ProjectLimitsSource = {
 	maxExecutions: number | null;
 	policy: { id: string; name: string | null };
-} | null;
+};
 
-/** Keeps the public fields only. `null` usage means that the project has no policy. */
-export function toProjectExecutionUsage(
-	projectId: string,
-	usage: ExecutionUsageSource | null,
-	limits: ProjectLimitsSource,
-): ProjectExecutionUsageDto {
-	const policy = {
-		projectId,
-		policyId: limits?.policy.id ?? null,
-		policyName: limits?.policy.name ?? null,
-	};
-	if (!usage) {
+/** The usage and the limits of one project. Both are `null` when the project has no policy. */
+export type ProjectUsageSource =
+	| { projectId: string; usage: ExecutionUsageSource; limits: ProjectLimitsSource }
+	| { projectId: string; usage: null; limits: null };
+
+/** Keeps the public fields only. */
+export function toProjectExecutionUsage(source: ProjectUsageSource): ProjectExecutionUsageDto {
+	const { projectId } = source;
+	if (source.usage === null) {
 		return {
 			periodUnit: null,
 			periodStart: null,
@@ -86,9 +83,16 @@ export function toProjectExecutionUsage(
 			maxExecutions: null,
 			workflowExecutions: null,
 			remaining: null,
-			...policy,
+			projectId,
+			policyId: null,
+			policyName: null,
 		};
 	}
 
-	return { ...toExecutionUsage(usage, limits?.maxExecutions ?? null), ...policy };
+	return {
+		...toExecutionUsage(source.usage, source.limits.maxExecutions),
+		projectId,
+		policyId: source.limits.policy.id,
+		policyName: source.limits.policy.name,
+	};
 }

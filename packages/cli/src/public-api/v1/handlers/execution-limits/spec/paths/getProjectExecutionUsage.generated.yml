@@ -14,7 +14,7 @@ description: |-
   - `workflowExecutions` can be above `maxExecutions`, for example after the limit was lowered. `remaining` is then 0.
   - A project with no executions in the period has `workflowExecutions: 0`.
   - The count can be a few seconds behind the latest executions.
-  - When the project has no policy, it has no period to count over. Returns 200, and every field but `projectId` is `null`.
+  - When the project has no policy, it has no period to count over. Returns 200, and every field except `projectId` is `null`.
   - Returns 404 when no team project has this ID. A personal project also returns 404.
 
   Requires the `executionLimit:read` API key scope.

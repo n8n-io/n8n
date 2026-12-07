@@ -51,9 +51,7 @@ export class ExecutionLimitsController {
 		_res: unknown,
 		@Param('projectId') projectId: string,
 	): Promise<ProjectExecutionUsageDto> {
-		const { usage, limits } = await this.executionLimitsService.getProjectUsage(projectId);
-
-		return toProjectExecutionUsage(projectId, usage, limits);
+		return toProjectExecutionUsage(await this.executionLimitsService.getProjectUsage(projectId));
 	}
 
 	@Put('/instance')

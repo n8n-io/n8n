@@ -103,7 +103,7 @@ export class ExecutionLimitsPublicController {
 	@GlobalScope('executionLimit:read')
 	@ApiSummary('Preview: Retrieve the execution usage of a project')
 	@ApiDescription(
-		`${PREVIEW}\n\nReturns the execution usage of one team project for the current period of its policy: the period unit, the start date of the period, the time of the next reset, the execution limit, the workflow executions counted, the executions that remain, and the policy that sets the limit.\n\n${PROJECT_USAGE_RULES}\n- When the project has no policy, it has no period to count over. Returns 200, and every field but \`projectId\` is \`null\`.\n- Returns 404 when no team project has this ID. A personal project also returns 404.`,
+		`${PREVIEW}\n\nReturns the execution usage of one team project for the current period of its policy: the period unit, the start date of the period, the time of the next reset, the execution limit, the workflow executions counted, the executions that remain, and the policy that sets the limit.\n\n${PROJECT_USAGE_RULES}\n- When the project has no policy, it has no period to count over. Returns 200, and every field except \`projectId\` is \`null\`.\n- Returns 404 when no team project has this ID. A personal project also returns 404.`,
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, ProjectExecutionUsageDto)
@@ -114,9 +114,7 @@ export class ExecutionLimitsPublicController {
 		_res: Response,
 		@Param('projectId', projectIdParamSchema) projectId: string,
 	): Promise<ProjectExecutionUsageDto> {
-		const { usage, limits } = await (await this.service()).getProjectUsage(projectId);
-
-		return toProjectExecutionUsage(projectId, usage, limits);
+		return toProjectExecutionUsage(await (await this.service()).getProjectUsage(projectId));
 	}
 
 	@Put('/instance')

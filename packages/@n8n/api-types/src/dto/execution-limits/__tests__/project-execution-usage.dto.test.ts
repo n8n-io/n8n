@@ -22,9 +22,13 @@ const valid = {
 
 describe('toProjectExecutionUsage', () => {
 	test('maps the usage, the limit and the name and ID of a named policy', () => {
-		const result = toProjectExecutionUsage('project-1', usage, {
-			maxExecutions: 100,
-			policy: { id: POLICY_ID, name: 'Standard team' },
+		const result = toProjectExecutionUsage({
+			projectId: 'project-1',
+			usage,
+			limits: {
+				maxExecutions: 100,
+				policy: { id: POLICY_ID, name: 'Standard team' },
+			},
 		});
 
 		expect(result).toEqual(valid);
@@ -32,9 +36,13 @@ describe('toProjectExecutionUsage', () => {
 	});
 
 	test('returns the policy ID and a null policy name for the own limits of a project', () => {
-		const result = toProjectExecutionUsage('project-1', usage, {
-			maxExecutions: 100,
-			policy: { id: POLICY_ID, name: null },
+		const result = toProjectExecutionUsage({
+			projectId: 'project-1',
+			usage,
+			limits: {
+				maxExecutions: 100,
+				policy: { id: POLICY_ID, name: null },
+			},
 		});
 
 		expect(result).toMatchObject({ policyId: POLICY_ID, policyName: null, maxExecutions: 100 });
@@ -42,9 +50,13 @@ describe('toProjectExecutionUsage', () => {
 	});
 
 	test('returns null for maxExecutions and remaining when the policy has no maximum', () => {
-		const result = toProjectExecutionUsage('project-1', usage, {
-			maxExecutions: null,
-			policy: { id: POLICY_ID, name: 'Unlimited' },
+		const result = toProjectExecutionUsage({
+			projectId: 'project-1',
+			usage,
+			limits: {
+				maxExecutions: null,
+				policy: { id: POLICY_ID, name: 'Unlimited' },
+			},
 		});
 
 		expect(result).toMatchObject({
@@ -57,7 +69,7 @@ describe('toProjectExecutionUsage', () => {
 	});
 
 	test('returns the project ID and null for every other field when the project has no policy', () => {
-		const result = toProjectExecutionUsage('project-1', null, null);
+		const result = toProjectExecutionUsage({ projectId: 'project-1', usage: null, limits: null });
 
 		expect(result).toEqual({
 			periodUnit: null,
@@ -80,9 +92,9 @@ describe('toProjectExecutionUsage', () => {
 			policy: { id: POLICY_ID, name: 'Standard team', internal: true },
 		};
 
-		expect(Object.keys(toProjectExecutionUsage('project-1', usage, limits)).sort()).toEqual(
-			Object.keys(valid).sort(),
-		);
+		expect(
+			Object.keys(toProjectExecutionUsage({ projectId: 'project-1', usage, limits })).sort(),
+		).toEqual(Object.keys(valid).sort());
 	});
 });
 
