@@ -185,7 +185,7 @@ Then follow one role path.
 - Go to `/settings/log-streaming`.
 - Add a destination and choose the type. Options are Webhook, Sentry, and Syslog.
 - The Events tab uses checkboxes, not selects.
-- `packages/frontend/editor-ui/src/features/integrations/logStreaming.ee/components/EventDestinationSettingsModal.vue`
+- `packages/modules/log-streaming.ee/frontend/src/components/EventDestinationSettingsModal.vue`
 
 ### Webhook
 
@@ -200,7 +200,7 @@ Shown when the type is Webhook.
 - Add Socket. Its add control lists Keep Alive, Max Sockets, and Max Free Sockets. Those fields are not selects.
 - Open Circuit Breaker Options. The add control lists Max Failures and Failure Window. Those fields are not selects.
 - Generic Auth Type stays hidden. The form does not offer an authentication select.
-- `packages/frontend/editor-ui/src/features/integrations/logStreaming.ee/logStreaming.constants.ts`
+- `packages/modules/log-streaming.ee/frontend/src/logStreaming.constants.ts`
 
 ### Syslog
 
@@ -224,10 +224,10 @@ When Add Option is a plus menu, that is the collection overhaul. The field selec
 
 - Go to `/settings/mcp`, then Clients.
 - Change the client type and the connected period. **All** must clear that filter.
-- `packages/frontend/editor-ui/src/features/ai/mcpAccess/components/tabs/OAuthClientsFilters.vue`
+- `packages/modules/mcp/frontend/src/components/tabs/OAuthClientsFilters.vue`
 - Workflow search and agent search stay on the legacy select. They load results from the server.
-- `packages/frontend/editor-ui/src/features/ai/mcpAccess/components/MCPWorkflowsSelect.vue`
-- `packages/frontend/editor-ui/src/features/ai/mcpAccess/components/MCPAgentsSelect.vue`
+- `packages/modules/mcp/frontend/src/components/MCPWorkflowsSelect.vue`
+- `packages/modules/mcp/frontend/src/components/MCPAgentsSelect.vue`
 
 ## Context
 
@@ -243,5 +243,5 @@ When Add Option is a plus menu, that is the collection overhaul. The field selec
 - Go to `/settings/promotions` when the feature is enabled.
 - Change the connection provider.
 - Add a provider. Change the auth type and, for an SSH key, the key type.
-- `packages/frontend/editor-ui/src/features/integrations/promotions.ee/components/PromotionConnectionForm.vue`
-- `packages/frontend/editor-ui/src/features/integrations/promotions.ee/components/PromotionProviderDialog.vue`
+- `packages/modules/promotions/frontend/src/components/PromotionGitHostSelect.vue`
+- `packages/modules/promotions/frontend/src/components/PromotionProviderDialog.vue`
