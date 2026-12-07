@@ -84,6 +84,10 @@ export class OtelService {
 		private readonly configureHook: OtelConfigureHook,
 	) {}
 
+	get samplerUsesSampleRate(): boolean {
+		return this.tracesSampler.usesSampleRate;
+	}
+
 	async init(): Promise<void> {
 		this.warnUnknownPropagators();
 		this.logTracesSampler();

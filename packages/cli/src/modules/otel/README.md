@@ -131,6 +131,7 @@ rate: `N8N_OTEL_TRACES_SAMPLE_RATE` or the saved setting.
     `xray` or `ALWAYS_ON`: a warning. n8n then uses the default sampler.
   - A sampler that does not use a rate, such as `always_on`: an info line that says the sample
     rate has no effect.
+    The settings page then disables the trace sample rate field.
   - `OTEL_TRACES_SAMPLER_ARG` is set: a warning that the n8n OTel export ignores it.
 - n8n does not log the messages of the OTel SDK about `OTEL_TRACES_SAMPLER` and
   `OTEL_TRACES_SAMPLER_ARG`. These messages name a fallback that the n8n OTel export does not

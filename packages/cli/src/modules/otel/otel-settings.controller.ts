@@ -15,7 +15,7 @@ export class OtelSettingsController {
 	@Get('/settings')
 	@GlobalScope('otel:manage')
 	getSettings(_req: AuthenticatedRequest) {
-		return this.otelSettingsService.getSettings();
+		return this.settingsResponse();
 	}
 
 	@Put('/settings')
@@ -27,7 +27,7 @@ export class OtelSettingsController {
 	) {
 		await this.otelSettingsService.saveSettings(dto);
 		await this.otelService.applyAfterSave();
-		return this.otelSettingsService.getSettings();
+		return this.settingsResponse();
 	}
 
 	@Post('/test-trace')
@@ -35,5 +35,12 @@ export class OtelSettingsController {
 	async testTrace(_req: AuthenticatedRequest, _res: Response, @Body dto: TestOtelTraceDto) {
 		const connection = this.otelSettingsService.resolveTestConnection(dto);
 		return await this.otelService.sendTestTrace(connection);
+	}
+
+	private settingsResponse() {
+		return {
+			...this.otelSettingsService.getSettings(),
+			samplerUsesSampleRate: this.otelService.samplerUsesSampleRate,
+		};
 	}
 }

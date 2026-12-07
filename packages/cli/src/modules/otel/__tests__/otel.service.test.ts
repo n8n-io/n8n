@@ -726,6 +726,20 @@ describe('OtelService', () => {
 				},
 			);
 
+			it.each([
+				{ sampler: undefined, usesSampleRate: true },
+				{ sampler: 'traceidratio', usesSampleRate: true },
+				{ sampler: 'always_on', usesSampleRate: false },
+				{ sampler: 'parentbased_always_off', usesSampleRate: false },
+			])(
+				'reports samplerUsesSampleRate $usesSampleRate for the sampler $sampler',
+				({ sampler, usesSampleRate }) => {
+					if (sampler !== undefined) process.env.OTEL_TRACES_SAMPLER = sampler;
+
+					expect(createService(otelSdk).samplerUsesSampleRate).toBe(usesSampleRate);
+				},
+			);
+
 			it('warns once that the export ignores OTEL_TRACES_SAMPLER_ARG', async () => {
 				process.env.OTEL_TRACES_SAMPLER_ARG = '0.1';
 
