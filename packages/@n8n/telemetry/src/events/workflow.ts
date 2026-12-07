@@ -72,6 +72,17 @@ export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 				.optional(),
 		}),
 	},
+	USER_OPENED_WORKFLOW_EXECUTIONS_MENU: {
+		name: 'User opened workflow executions menu',
+		description:
+			'The user opened the executions menu in the header of a workflow that n8n Assistant shows as an artifact.',
+		properties: z.object({
+			workflow_id: z.string(),
+			execution_count: z
+				.number()
+				.describe('Number of executions loaded in the menu when the user opened it'),
+		}),
+	},
 	// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
 	USER_FILLED_EMPTY_GROUP: {
 		name: 'User filled empty group',

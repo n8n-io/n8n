@@ -1,0 +1,215 @@
+import type { SerializedCursor } from '@n8n/api-types';
+import { compareExecutionListItems } from '@n8n/api-types';
+import { tryOnScopeDispose, useEventListener } from '@vueuse/core';
+import type { ExecutionStatus } from 'n8n-workflow';
+import { computed, readonly, ref, shallowRef, toValue, watch, type MaybeRefOrGetter } from 'vue';
+
+import { useExecutionsStore } from '@/features/execution/executions/executions.store';
+import type {
+	ExecutionSummaryWithScopes,
+	ExecutionsQueryFilter,
+} from '@/features/execution/executions/executions.types';
+
+const CURRENT_EXECUTION_STATUSES: readonly ExecutionStatus[] = ['new', 'running'];
+
+type PageToLoad = 'first' | 'more' | 'refresh';
+
+export type WorkflowExecutionsListFilter = Pick<
+	ExecutionsQueryFilter,
+	'status' | 'startedAfter' | 'startedBefore'
+>;
+
+function normalizeFilter(filter: WorkflowExecutionsListFilter): WorkflowExecutionsListFilter {
+	return {
+		...(filter.status?.length ? { status: [...filter.status] } : {}),
+		...(filter.startedAfter ? { startedAfter: filter.startedAfter } : {}),
+		...(filter.startedBefore ? { startedBefore: filter.startedBefore } : {}),
+	};
+}
+
+type ExecutionsById = Record<string, ExecutionSummaryWithScopes>;
+
+function isCurrentExecution(execution: ExecutionSummaryWithScopes) {
+	return CURRENT_EXECUTION_STATUSES.includes(execution.status);
+}
+
+function withoutKey(record: ExecutionsById, key: string): ExecutionsById {
+	const { [key]: _, ...rest } = record;
+	return rest;
+}
+
+export function useWorkflowExecutionsList(workflowId: MaybeRefOrGetter<string>) {
+	const executionsStore = useExecutionsStore();
+
+	const currentExecutionsById = shallowRef<ExecutionsById>({});
+	const completedExecutionsById = shallowRef<ExecutionsById>({});
+	const nextCursor = ref<SerializedCursor | null>(null);
+	const hasMore = computed(() => nextCursor.value !== null);
+	const isLoading = ref(false);
+	const isLoadingMore = ref(false);
+	const error = shallowRef<unknown>(null);
+	const searchFilter = ref<WorkflowExecutionsListFilter>({});
+
+	let loadedPages = 0;
+	let filterGeneration = 0;
+	let pollingIntervalMs: number | null = null;
+	let pollingTimer: ReturnType<typeof setTimeout> | undefined;
+
+	const filter = computed<ExecutionsQueryFilter>(() => ({
+		workflowId: toValue(workflowId),
+		...searchFilter.value,
+	}));
+
+	const currentExecutions = computed(() =>
+		Object.values(currentExecutionsById.value).sort(compareExecutionListItems),
+	);
+	const completedExecutions = computed(() =>
+		Object.values(completedExecutionsById.value).sort(compareExecutionListItems),
+	);
+
+	function clearRows() {
+		currentExecutionsById.value = {};
+		completedExecutionsById.value = {};
+	}
+
+	function resetPagination() {
+		filterGeneration += 1;
+		isLoading.value = false;
+		isLoadingMore.value = false;
+		nextCursor.value = null;
+		error.value = null;
+		loadedPages = 0;
+	}
+
+	function mergePage(results: ExecutionSummaryWithScopes[], page: PageToLoad) {
+		let current = page === 'more' ? currentExecutionsById.value : {};
+		let completed = page === 'first' ? {} : completedExecutionsById.value;
+
+		for (const execution of results) {
+			if (isCurrentExecution(execution)) {
+				completed = withoutKey(completed, execution.id);
+				current = { ...current, [execution.id]: execution };
+			} else {
+				current = withoutKey(current, execution.id);
+				completed = { ...completed, [execution.id]: execution };
+			}
+		}
+
+		currentExecutionsById.value = current;
+		completedExecutionsById.value = completed;
+	}
+
+	async function loadPage(requestedPage: PageToLoad) {
+		const page = requestedPage === 'refresh' && loadedPages === 0 ? 'first' : requestedPage;
+		const cursor = page === 'more' ? nextCursor.value : null;
+		if (page === 'more' && (!cursor || isLoadingMore.value)) return;
+
+		const requestGeneration = filterGeneration;
+		const isStale = () => requestGeneration !== filterGeneration;
+		const loadingFlag = page === 'more' ? isLoadingMore : isLoading;
+		loadingFlag.value = true;
+
+		try {
+			const data = await executionsStore.fetchExecutionsPage(filter.value, cursor ?? undefined);
+			if (isStale()) return;
+
+			mergePage(data.results, page);
+
+			if (page !== 'refresh' || loadedPages <= 1) nextCursor.value = data.nextCursor;
+			if (page === 'first') loadedPages = 1;
+			if (page === 'more') loadedPages += 1;
+			error.value = null;
+		} catch (e) {
+			if (isStale()) return;
+			if (page === 'first') clearRows();
+			error.value = e;
+		} finally {
+			if (!isStale()) loadingFlag.value = false;
+		}
+	}
+
+	async function load() {
+		await loadPage('first');
+	}
+
+	async function loadMore() {
+		await loadPage('more');
+	}
+
+	async function refresh() {
+		await loadPage('refresh');
+	}
+
+	async function setFilter(nextFilter: WorkflowExecutionsListFilter = {}) {
+		const normalized = normalizeFilter(nextFilter);
+		if (JSON.stringify(normalized) === JSON.stringify(searchFilter.value)) return;
+
+		searchFilter.value = normalized;
+		resetPagination();
+		await load();
+	}
+
+	watch(
+		() => toValue(workflowId),
+		async () => {
+			resetPagination();
+			clearRows();
+			await load();
+		},
+	);
+
+	function clearPollingTimer() {
+		if (pollingTimer === undefined) return;
+		clearTimeout(pollingTimer);
+		pollingTimer = undefined;
+	}
+
+	function schedulePoll() {
+		clearPollingTimer();
+		if (pollingIntervalMs === null || document.visibilityState === 'hidden') return;
+
+		pollingTimer = setTimeout(async () => {
+			pollingTimer = undefined;
+			await refresh();
+			schedulePoll();
+		}, pollingIntervalMs);
+	}
+
+	function startPolling(intervalMs: number) {
+		pollingIntervalMs = intervalMs;
+		schedulePoll();
+	}
+
+	function stopPolling() {
+		pollingIntervalMs = null;
+		clearPollingTimer();
+	}
+
+	useEventListener(document, 'visibilitychange', () => {
+		if (document.visibilityState === 'hidden') {
+			clearPollingTimer();
+		} else if (pollingIntervalMs !== null) {
+			void refresh();
+			schedulePoll();
+		}
+	});
+
+	tryOnScopeDispose(stopPolling);
+
+	return {
+		currentExecutions,
+		completedExecutions,
+		nextCursor: readonly(nextCursor),
+		hasMore,
+		isLoading: readonly(isLoading),
+		isLoadingMore: readonly(isLoadingMore),
+		error: readonly(error),
+		filter: readonly(searchFilter),
+		load,
+		loadMore,
+		refresh,
+		setFilter,
+		startPolling,
+		stopPolling,
+	};
+}
