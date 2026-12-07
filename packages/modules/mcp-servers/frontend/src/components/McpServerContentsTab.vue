@@ -873,6 +873,7 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 				<McpServerChipRow
 					v-if="skillTools.length > 0 || canUpdate"
 					:label="i18n.baseText('mcpServers.skills.title')"
+					:show-label="false"
 					:item-count="skillTools.length"
 					:add-label="i18n.baseText('mcpServers.skills.add')"
 					add-button-test-id="mcp-server-add-skill"
