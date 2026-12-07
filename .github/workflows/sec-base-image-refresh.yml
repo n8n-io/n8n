@@ -25,9 +25,12 @@ permissions:
   contents: read
 
 env:
-  # Labels for the pin PRs, comma-separated. For example, add `Backport to Beta`
-  # to send a fix to the release branches. The PRs merge only on master today.
-  PR_LABELS: ''
+  # Labels for the pin PRs, comma-separated. backport.yml copies a merged PR to
+  # the beta and stable release branches, and auto-merges a copy without
+  # conflicts. The rebuild and chain PRs pin images that master built, so they
+  # keep a backport label only when the release branch has the same Dockerfiles
+  # (see base-image-backport.mjs).
+  PR_LABELS: 'Backport to Beta,Backport to Stable'
 
 concurrency:
   group: sec-base-image-refresh
@@ -406,6 +409,12 @@ jobs:
           if [ "$EVENT" = workflow_dispatch ]; then args+=(--skip-gate); fi
           node .github/scripts/docker/base-image-rebuild.mjs "${args[@]}"
 
+      - name: Decide the backport labels of the rebuild PR
+        id: rebuild-labels
+        if: steps.rebuild.outputs.changed == 'true'
+        run: |
+          node .github/scripts/docker/base-image-backport.mjs --labels "$PR_LABELS" --body rebuild-pr.md
+
       - name: Generate GitHub App token
         id: app-token
         if: steps.rebuild.outputs.changed == 'true' && needs.refresh.outputs.preview == 'false'
@@ -417,6 +426,7 @@ jobs:
           permission-pull-requests: write
 
       - name: Open the rebuild PR
+        id: rebuild-pr
         if: steps.rebuild.outputs.changed == 'true' && needs.refresh.outputs.preview == 'false'
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
@@ -427,10 +437,21 @@ jobs:
           body-path: rebuild-pr.md
           branch: base-image-refresh/rebuild
           base: master
-          labels: ${{ env.PR_LABELS }}
+          labels: ${{ steps.rebuild-labels.outputs.labels }}
           delete-branch: true
           author: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
           committer: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
+
+      - name: Alert on a dropped backport label
+        if: steps.rebuild-pr.outputs.pull-request-url != '' && steps.rebuild-labels.outputs.dropped != ''
+        env:
+          SLACK_TOKEN: ${{ secrets.QBOT_SLACK_TOKEN }}
+          PR_URL: ${{ steps.rebuild-pr.outputs.pull-request-url }}
+          PR_NUMBER: ${{ steps.rebuild-pr.outputs.pull-request-number }}
+          DROPPED: ${{ steps.rebuild-labels.outputs.dropped }}
+        run: |
+          node .github/scripts/slack/notify.mjs --channel '#updates-security' \
+            --text "<${PR_URL}|#${PR_NUMBER}>: ${DROPPED} A person decides how the branch gets the fix."
 
       - name: Send the alerts
         if: steps.rebuild.outputs.alert == 'true' && needs.refresh.outputs.preview == 'false'
@@ -487,6 +508,12 @@ jobs:
           node .github/scripts/docker/base-image-chain-pr.mjs --workflow "$(basename "$RUN_PATH")" \
             --sha "$RUN_SHA" --subject="${RUN_MESSAGE%%$'\n'*}" --run-url "$RUN_URL" --body chain-pr.md
 
+      - name: Decide the backport labels of the chain PR
+        id: chain-labels
+        if: steps.chain.outputs.changed == 'true'
+        run: |
+          node .github/scripts/docker/base-image-backport.mjs --labels "$PR_LABELS" --body chain-pr.md
+
       # A preview shows the chain PR for the last publish of the base, and opens none.
       - name: Preview the chain PR
         if: github.event_name != 'workflow_run'
@@ -512,6 +539,7 @@ jobs:
           permission-pull-requests: write
 
       - name: Open the chain PR
+        id: chain-pr
         if: steps.chain.outputs.changed == 'true'
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
@@ -522,7 +550,18 @@ jobs:
           body-path: chain-pr.md
           branch: ${{ steps.chain.outputs.branch }}
           base: master
-          labels: ${{ env.PR_LABELS }}
+          labels: ${{ steps.chain-labels.outputs.labels }}
           delete-branch: true
           author: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
           committer: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
+
+      - name: Alert on a dropped backport label
+        if: steps.chain-pr.outputs.pull-request-url != '' && steps.chain-labels.outputs.dropped != ''
+        env:
+          SLACK_TOKEN: ${{ secrets.QBOT_SLACK_TOKEN }}
+          PR_URL: ${{ steps.chain-pr.outputs.pull-request-url }}
+          PR_NUMBER: ${{ steps.chain-pr.outputs.pull-request-number }}
+          DROPPED: ${{ steps.chain-labels.outputs.dropped }}
+        run: |
+          node .github/scripts/slack/notify.mjs --channel '#updates-security' \
+            --text "<${PR_URL}|#${PR_NUMBER}>: ${DROPPED} A person decides how the branch gets the fix."

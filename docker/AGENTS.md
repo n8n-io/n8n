@@ -58,6 +58,10 @@ update the runtime pins without recompiling Node.
   not trigger `build-node-pc-image.yml`.
 - Only master publishes. The workflows stop a dispatch with `push` on another
   branch.
+- The pin PRs of `sec-base-image-refresh.yml` carry `Backport to Beta` and
+  `Backport to Stable`. A pin of an image that master built is correct on a
+  release branch only when the branch has the same Dockerfiles for that image.
+  So the rebuild and chain PRs keep a backport label only then.
 - A dispatch on master with `push` always publishes. Use it when a publish run
   failed, when only the workflow changed, or to get patched OS packages. Then
   pin the new digest. Set `targets` to build only some bases, so the tags of
