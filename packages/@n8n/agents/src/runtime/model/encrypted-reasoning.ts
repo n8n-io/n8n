@@ -47,18 +47,21 @@ export function stripEncryptedReasoning(messages: readonly AgentDbMessage[]): Ag
 	return messages.filter((message) => {
 		if (!isLlmMessage(message) || message.role !== 'assistant') return false;
 		let changed = false;
-		for (const block of message.content) {
-			if (block.type !== 'reasoning') continue;
+		const content = message.content.map((block) => {
 			if (
-				!hasEncryptedReasoning(block.providerMetadata) &&
-				!hasEncryptedReasoning(block.providerOptions)
-			) {
-				continue;
-			}
-			block.providerMetadata = withoutReplayKeys(block.providerMetadata);
-			block.providerOptions = withoutReplayKeys(block.providerOptions);
+				block.type !== 'reasoning' ||
+				(!hasEncryptedReasoning(block.providerMetadata) &&
+					!hasEncryptedReasoning(block.providerOptions))
+			)
+				return block;
 			changed = true;
-		}
+			return {
+				...block,
+				providerMetadata: withoutReplayKeys(block.providerMetadata),
+				providerOptions: withoutReplayKeys(block.providerOptions),
+			};
+		});
+		if (changed) message.content = content;
 		return changed;
 	});
 }

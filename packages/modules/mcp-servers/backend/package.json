@@ -1,6 +1,6 @@
 {
   "name": "@n8n/backend-module-mcp-servers",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "main": "dist/index.js",
   "module": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -67,7 +67,11 @@
     "typescript": "catalog:typescript",
     "vite": "catalog:",
     "vitest": "catalog:",
-    "vitest-mock-extended": "catalog:"
+    "vitest-mock-extended": "catalog:",
+    "zod": "catalog:"
+  },
+  "peerDependencies": {
+    "zod": "catalog:"
   },
   "license": "LicenseRef-n8n-sustainable-use"
 }

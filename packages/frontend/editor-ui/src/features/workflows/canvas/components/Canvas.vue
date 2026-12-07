@@ -10,6 +10,7 @@ import { type KeyMap, useKeybindings } from '@/app/composables/useKeybindings';
 import type { PinDataSource } from '@/app/composables/usePinnedData';
 import {
 	CANVAS_GROUP_HEADER_TOGGLE_SUPPRESS_DURATION,
+	CANVAS_PAN_INTO_VIEW_DURATION,
 	CanvasKey,
 	MODAL_CONFIRM,
 	STICKY_NODE_TYPE,
@@ -1284,7 +1285,19 @@ function onSelectNode() {
 	emit('update:node:selected', lastSelectedNode.value?.id);
 }
 
+// A pan request for nodes that Vue Flow does not have yet, for example a node that was just added
+const pendingPanIntoView = ref<CanvasEventBusEvents['nodes:select']>();
+
+function isInWorkflow(id: string) {
+	const groupId = parseCanvasGroupNodeId(id);
+	return groupId
+		? workflowDocumentStore.value.getGroupById(groupId) !== undefined
+		: workflowDocumentStore.value.getNodeById(id) !== undefined;
+}
+
 function onSelectNodes({ ids, panIntoView }: CanvasEventBusEvents['nodes:select']) {
+	pendingPanIntoView.value = undefined;
+
 	// A collapsed group hides its members, so selecting one would leave a lingering
 	// selection box. Map members of collapsed groups to the group node instead.
 	const resolvedIds = [
@@ -1305,14 +1318,37 @@ function onSelectNodes({ ids, panIntoView }: CanvasEventBusEvents['nodes:select'
 		const nodes = resolvedIds.map(findNode).filter(isPresent);
 
 		if (nodes.length === 0) {
+			// Select and pan when the nodes mount, if they are in the workflow and so on their way
+			if (resolvedIds.some(isInWorkflow)) {
+				pendingPanIntoView.value = { ids: resolvedIds, panIntoView };
+			}
 			return;
 		}
 
 		const newViewport = updateViewportToContainNodes(viewport.value, dimensions.value, nodes, 100);
 
-		void setViewport(newViewport, { duration: 200, interpolate: 'linear' });
+		// E2E tests click nodes right after they are added, so the pan must not animate there
+		const duration = settingsStore.isE2ETestMode ? 0 : CANVAS_PAN_INTO_VIEW_DURATION;
+		void setViewport(newViewport, { duration, interpolate: 'linear' });
 	}
 }
+
+watch(graphNodes, () => {
+	const request = pendingPanIntoView.value;
+	if (request?.ids.some((id) => findNode(id))) {
+		onSelectNodes(request);
+	}
+});
+
+// An undo can remove the nodes before they mount. A later add of the same IDs must not replay the request.
+watch(
+	() => pendingPanIntoView.value?.ids.some(isInWorkflow),
+	(inWorkflow) => {
+		if (inWorkflow === false) {
+			pendingPanIntoView.value = undefined;
+		}
+	},
+);
 
 function onToggleNodeEnabled(id: string) {
 	emit('update:node:enabled', id);
@@ -1628,6 +1664,9 @@ function onPaneMoveEnd() {
 function onViewportChange() {
 	emit('viewport:change', viewport.value, dimensions.value);
 }
+
+// The viewport boundaries change when the pane resizes, also when the transform stays the same
+watch(dimensions, onViewportChange);
 
 // #AI-716: Due to a bug in vue-flow reactivity, the node data is not updated when the node is added
 // resulting in outdated data. We use this computed property as a workaround to get the latest node data.

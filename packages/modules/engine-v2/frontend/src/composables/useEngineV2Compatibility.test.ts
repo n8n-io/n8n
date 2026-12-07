@@ -16,10 +16,10 @@ const blockingReason: EngineCompatibilityReason = {
 };
 
 const warningReason: EngineCompatibilityReason = {
-	code: 'ERROR_WORKFLOW',
+	code: 'END_USER_CREDENTIALS',
 	kind: 'temporary',
 	severity: 'warning',
-	message: 'Engine v2 does not run an error workflow yet.',
+	message: 'Engine v2 does not support end-user credentials yet.',
 };
 
 function setup({

@@ -1,8 +1,10 @@
 import type { AgentHistoryRepository } from '../repositories/agent-history.repository';
 import type { CredentialProvider } from '@n8n/agents';
 import { AI_GATEWAY_MANAGED_TAG, type AgentJsonConfig } from '@n8n/api-types';
+import { AgentsConfig } from '@n8n/config';
 import type { TransactionRunner, User, WorkflowRepository, WorkflowEntity } from '@n8n/db';
 import type { PolicyViolation } from '@n8n/decorators';
+import { Container } from '@n8n/di';
 import { mock, mockDeep } from 'vitest-mock-extended';
 
 import type { NodeTypesProxy } from '@n8n/backend-services';
@@ -68,6 +70,14 @@ function makeCredentialProvider(
 		list: vi.fn().mockResolvedValue(credentials),
 		resolve: vi.fn().mockImplementation(async (id: string) => resolveImpl?.(id) ?? {}),
 	} as unknown as CredentialProvider;
+}
+
+/**
+ * Tool guardrail validation runs only with the approvals module active. Set it
+ * explicitly, because other suites in this file may have left the flag on.
+ */
+function setToolGuardrailsEnabled(enabled: boolean) {
+	vi.spyOn(Container.get(AgentsConfig), 'humanReviewEnabled', 'get').mockReturnValue(enabled);
 }
 
 function makeService() {
@@ -1277,6 +1287,7 @@ describe('AgentValidationService — structured issues', () => {
 	it.each(['publish', 'runtime'] as const)(
 		'flags a tool guardrail ref that points at no configured tool (%s scope)',
 		async (scope) => {
+			setToolGuardrailsEnabled(true);
 			const { service, agentRepository } = makeService();
 			agentRepository.findByIdAndProjectId.mockResolvedValue(
 				makeAgent({
@@ -1318,6 +1329,7 @@ describe('AgentValidationService — structured issues', () => {
 	);
 
 	it('reports no guardrail issue when every guardrail ref resolves', async () => {
+		setToolGuardrailsEnabled(true);
 		const { service, agentRepository } = makeService();
 		agentRepository.findByIdAndProjectId.mockResolvedValue(
 			makeAgent({
@@ -1350,6 +1362,7 @@ describe('AgentValidationService — structured issues', () => {
 	it.each(['publish', 'runtime'] as const)(
 		'flags a workflow guardrail whose check workflow is missing (%s scope)',
 		async (scope) => {
+			setToolGuardrailsEnabled(true);
 			const { service, agentRepository } = makeService();
 			agentRepository.findByIdAndProjectId.mockResolvedValue(
 				makeAgent({
@@ -1383,6 +1396,7 @@ describe('AgentValidationService — structured issues', () => {
 	);
 
 	it('flags an incompatible check workflow at every scope and an unpublished one at publish scope only', async () => {
+		setToolGuardrailsEnabled(true);
 		const { service, agentRepository, workflowRepository } = makeService();
 		agentRepository.findByIdAndProjectId.mockResolvedValue(
 			makeAgent({
@@ -1459,7 +1473,54 @@ describe('AgentValidationService — structured issues', () => {
 		).toEqual([]);
 	});
 
+	it('accepts a decision-trigger workflow as a check at every scope', async () => {
+		setToolGuardrailsEnabled(true);
+		const { service, agentRepository, workflowRepository } = makeService();
+		agentRepository.findByIdAndProjectId.mockResolvedValue(
+			makeAgent({
+				...runnableConfig,
+				config: {
+					guardrails: {
+						tools: [{ kind: 'workflow', id: 'guard_decision', workflowId: 'wf-decision' }],
+					},
+				},
+			}),
+		);
+		workflowRepository.findManyByAgentToolReferences.mockResolvedValue([
+			{
+				id: 'wf-decision',
+				name: 'Decision Check',
+				activeVersionId: 'v1',
+				nodes: [
+					{
+						id: 'dt1',
+						name: 'Request from agent',
+						type: 'n8n-nodes-base.agentDecisionTrigger',
+						typeVersion: 1,
+						position: [0, 0],
+						parameters: {},
+					},
+				],
+			},
+		] as never);
+		const credentials = makeCredentialProvider([{ id: 'openai-main', type: 'openAiApi' }]);
+
+		for (const scope of ['publish', 'runtime'] as const) {
+			const result = await service.validateAgentConfiguration(
+				agentId,
+				projectId,
+				credentials,
+				scope,
+			);
+			expect(
+				result.issues.filter((issue) => issue.path === 'config.guardrails.tools.0.workflowId'),
+				`scope ${scope}`,
+			).toEqual([]);
+		}
+	});
+
 	it('does not treat a workflow tool name as a guardrail workflow id', async () => {
+		setToolGuardrailsEnabled(true);
 		const { service, agentRepository, workflowRepository } = makeService();
 		agentRepository.findByIdAndProjectId.mockResolvedValue(
 			makeAgent({
@@ -1497,6 +1558,39 @@ describe('AgentValidationService — structured issues', () => {
 				},
 			]),
 		);
+	});
+
+	it('reports no guardrail issues while the approvals module is off', async () => {
+		setToolGuardrailsEnabled(false);
+		const { service, agentRepository } = makeService();
+		// Stale guardrails stay inert at run time and must not block the agent.
+		agentRepository.findByIdAndProjectId.mockResolvedValue(
+			makeAgent({
+				...runnableConfig,
+				config: {
+					guardrails: {
+						tools: [
+							{
+								kind: 'keywords',
+								id: 'guard_1',
+								stage: 'before',
+								keywords: ['secret'],
+								tools: [{ type: 'workflow', workflowId: 'wf-missing' }],
+							},
+							{ kind: 'workflow', id: 'guard_2', workflowId: 'wf-also-missing' },
+						],
+					},
+				},
+			}),
+		);
+
+		const result = await service.validateAgentConfiguration(
+			agentId,
+			projectId,
+			makeCredentialProvider([{ id: 'openai-main', type: 'openAiApi' }]),
+		);
+
+		expect(result.issues.filter((issue) => issue.capability.kind === 'guardrail')).toEqual([]);
 	});
 
 	it('flags an enabled task with an invalid schedule while keeping its body available, but ignores the same invalid body on a disabled task', async () => {

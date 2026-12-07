@@ -44,7 +44,8 @@ import {
 	type CredentialTypeUsabilityReason,
 } from '../composables/useCredentialTypeUsability';
 
-import { N8nCheckbox, N8nInputLabel, N8nOption, N8nSelect } from '@n8n/design-system';
+import { N8nCheckbox, N8nInputLabel } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 const props = defineProps<{
 	credentialId?: string;
 }>();

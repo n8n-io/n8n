@@ -2,6 +2,7 @@ import type { StoredWorkflowGraph } from '../graph';
 import type {
 	ExecutionMode,
 	ExecutionStatus,
+	LiveExecutionStatus,
 	ErrorSourceLink,
 	ParentLink,
 	StepError,
@@ -134,6 +135,8 @@ export interface ExecutionWithStepsView extends ExecutionView {
 export interface ExecutionViewStore {
 	listExecutionViews(query: ExecutionListQuery): Promise<ExecutionListItemView[]>;
 	countExecutionViews(query: ExecutionListQuery): Promise<number>;
+	/** How many executions are in each live status. A plain read: it locks no row. */
+	countLiveExecutions(): Promise<Record<LiveExecutionStatus, number>>;
 	/** Read view of one execution. Throws `ExecutionNotFoundError` if absent. */
 	loadExecutionView(id: string): Promise<ExecutionView>;
 

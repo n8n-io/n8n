@@ -19,7 +19,6 @@ import {
 	type TimelineBlock,
 } from '../agentTimeline.utils';
 import { isContextPreferencesEnabled } from '@/features/settings/context/context.utils';
-import { formatArtifactMetadata } from '@/features/ai/instanceAi/artifactCardMetadata';
 import { INSTANCE_AI_EMBED_SUBJECT_KEY, isEmbedSubject } from '../embed/instanceAiEmbed.types';
 import { useThread } from '../instanceAi.store';
 import AgentSection from './AgentSection.vue';
@@ -271,7 +270,7 @@ function resolveAppBlueprint(tc: InstanceAiToolCallState): AppBlueprint | undefi
 						:resource-id="item.artifact.resourceId"
 						:project-id="item.artifact.projectId"
 						:archived="thread.producedArtifacts.get(item.artifact.resourceId)?.archived"
-						:metadata="formatArtifactMetadata(item.artifact.completedAt)"
+						:completed-at="item.artifact.completedAt"
 					/>
 					<TimelineTextSegment
 						v-else

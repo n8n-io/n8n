@@ -73,6 +73,7 @@ import {
 } from '../instanceAi.handoffContext';
 import { useInstanceAiSettingsStore } from '../instanceAiSettings.store';
 import { resolveAuthorship } from '../prefills';
+import { useBuiltWorkflowViewedTelemetry } from '@/features/ai/instanceAi/useBuiltWorkflowViewedTelemetry';
 
 const props = withDefaults(
 	defineProps<{
@@ -99,7 +100,7 @@ const emit = defineEmits<{
 
 const slots = defineSlots<{
 	empty?: () => unknown;
-	'composer-start'?: () => unknown;
+	'composer-header'?: () => unknown;
 	'composer-footer'?: () => unknown;
 }>();
 
@@ -243,6 +244,12 @@ const thread = useAssistantArtifactThread({
 	},
 });
 provideArtifactThread(thread);
+useBuiltWorkflowViewedTelemetry({
+	threadId: props.threadId,
+	artifactTurns: () => thread.artifactTurns,
+	isHydratingThread: () => thread.isHydratingThread,
+	runtime: 'agents',
+});
 useAgentMutationRefresh(thread);
 const buildingArtifactIds = useBuildingArtifactIds(thread);
 watch(
@@ -316,6 +323,7 @@ defineExpose({
 		channel="system"
 		:client-context="clientContext"
 		:interaction-extensions="interactionExtensions"
+		:steer-open-cards="false"
 		:before-send="props.beforeSend"
 		:placeholder="props.placeholder"
 		:placeholder-preview="props.placeholderPreview"
@@ -355,8 +363,8 @@ defineExpose({
 				@remove="dismissHandoff"
 			/>
 		</template>
-		<template v-if="slots['composer-start']" #composer-start>
-			<slot name="composer-start" />
+		<template v-if="slots['composer-header']" #composer-header>
+			<slot name="composer-header" />
 		</template>
 		<template #footer-start>
 			<ApprovalModeSelector :thread-id="props.threadId" />

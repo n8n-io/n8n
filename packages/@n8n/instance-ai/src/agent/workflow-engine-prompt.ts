@@ -24,11 +24,12 @@ export function getWorkflowEngineSection(engineSetup?: InstanceAiEngineSetup): s
 
 	const defaultEngine = newWorkflowEngine(engineSetup);
 	// On a v1 default, a new workflow already gets v1, so only a v2 default needs the opt-out.
+	// A new error workflow for a v2 workflow is the exception: it must opt in to v2.
 	const newWorkflowRules =
 		defaultEngine === 'v2'
 			? `- Do not set \`engineType\` on a new workflow, unless the user asks for an engine or the workflow needs engine v1.
 - Use engine v1 only when the workflow must have a behaviour that engine v2 cannot give. For a new workflow, set \`engineType: 'v1'\` in the \`workflow()\` settings, for example \`workflow('id', 'Name', { engineType: 'v1' })\`, and tell the user why. For an existing v2 workflow, ask the user before you move it to engine v1.`
-			: `- Do not set \`engineType\` on a new workflow, unless the user asks for an engine.
+			: `- Do not set \`engineType\` on a new workflow, unless the user asks for an engine or the workflow is the error workflow of a v2 workflow. For that error workflow, set \`engineType: 'v2'\` in its \`workflow()\` settings.
 - For an existing v2 workflow that must have a behaviour that engine v2 cannot give, ask the user before you move it to engine v1.`;
 	return `
 ## Workflow Engine
@@ -40,10 +41,11 @@ This instance has two workflow engines, v1 and v2. New workflows run on engine $
 - The \`targetEngine\` field of the build result names the engine and where it comes from, for example \`{ engine: 'v2', source: 'instance-default' }\`.
 - When you build for engine v2, use the v2-safe patterns below. ${v2PatternsWinOver('skill, cue and reference text')}
 ${newWorkflowRules}
+- A workflow on engine v2 can only use an error workflow that runs on engine v2. n8n refuses to save a v2 workflow whose error workflow runs on engine v1. A workflow on engine v1 can use an error workflow on either engine.
 
 ${engineV2Limits()}
 
-For a v2 workflow, do not offer a skill step that needs an item of this list, for example an error workflow while engine v2 does not support error workflows.
+For a v2 workflow, do not offer a skill step that needs an item of this list.
 `;
 }
 

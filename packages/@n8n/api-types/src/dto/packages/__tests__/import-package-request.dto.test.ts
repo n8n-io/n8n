@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
 	ImportPackageRequestDto,
 	IMPORT_PACKAGE_REQUEST_FORM_FIELDS,
@@ -132,6 +133,24 @@ describe('ImportPackageRequestDto', () => {
 				}),
 			).success,
 		).toBe(false);
+	});
+
+	it('rejects the promotion-only allowUnresolvedCredentialIds field', () => {
+		const result = ImportPackageRequestDto.safeParse(
+			withPackageFile({
+				conflictPolicy: 'skip',
+				allowUnresolvedCredentialIds: '["credential-1"]',
+			}),
+		);
+
+		expect(result.success).toBe(false);
+		expect(result.error?.issues).toEqual([
+			expect.objectContaining({
+				code: 'unrecognized_keys',
+				keys: ['allowUnresolvedCredentialIds'],
+			}),
+		]);
+		expect(IMPORT_PACKAGE_REQUEST_FORM_FIELDS).not.toContain('allowUnresolvedCredentialIds');
 	});
 
 	it('requires conflictPolicy (no default)', () => {
@@ -795,5 +814,49 @@ describe('ImportPackageRequestDto', () => {
 				).success,
 			).toBe(false);
 		});
+	});
+});
+
+it('accepts a removal selection across more than six full Preference scopes', () => {
+	const ids = Array.from({ length: 350 }, () => randomUUID());
+	const parsed = ImportPackageRequestDto.parse(
+		withPackageFile({
+			conflictPolicy: 'fail',
+			deletedPreferenceIds: JSON.stringify(ids),
+		}),
+	);
+	expect(parsed.deletedPreferenceIds).toEqual(ids);
+});
+
+it('still requires UUIDs in a large Preference removal selection', () => {
+	const ids = [...Array.from({ length: 350 }, () => randomUUID()), 'invalid'];
+	expect(
+		ImportPackageRequestDto.safeParse(
+			withPackageFile({
+				conflictPolicy: 'fail',
+				deletedPreferenceIds: JSON.stringify(ids),
+			}),
+		).success,
+	).toBe(false);
+});
+
+describe('Skill selection', () => {
+	it('parses explicit IDs and preserves empty selection', () => {
+		expect(
+			ImportPackageRequestDto.parse(
+				withPackageFile({
+					conflictPolicy: 'new-version',
+					skillIds: '[]',
+					deletedSkillIds: '["one"]',
+				}),
+			),
+		).toMatchObject({ skillIds: [], deletedSkillIds: ['one'] });
+	});
+	it.each(['one', '{}', '[42]'])('rejects malformed IDs: %s', (skillIds) => {
+		expect(
+			ImportPackageRequestDto.safeParse(
+				withPackageFile({ conflictPolicy: 'new-version', skillIds }),
+			).success,
+		).toBe(false);
 	});
 });
