@@ -21,6 +21,7 @@ import {
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, sep } from 'node:path';
+import { GitPluginError, simpleGit } from 'simple-git';
 import type { Mocked } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
@@ -1602,6 +1603,128 @@ describe('Git Node repository reference validation', () => {
 		await expect(gitNode.execute.call(ctx)).rejects.toMatchObject({
 			message: 'Could not determine the git repository for this path',
 			description: expect.stringContaining('fatal:'),
+		});
+	});
+});
+
+/*
+ * Regression test — simple-git rejects --exec across remote pack commands unless explicitly allowed
+ * Ref: NODE-6848
+ */
+describe('simple-git --exec option handling', () => {
+	let tmpRoot: string;
+	let remoteDir: string;
+	let localDir: string;
+	let marker: string;
+
+	const markerCommand = () =>
+		`node -e "require('node:fs').writeFileSync(process.argv[1], '')" ${JSON.stringify(marker)}`;
+
+	const expectExecRejected = async (operation: () => Promise<unknown>) => {
+		let caught: unknown;
+		try {
+			await operation();
+		} catch (error) {
+			caught = error;
+		}
+
+		expect({
+			commandRan: existsSync(marker),
+			isPluginError: caught instanceof GitPluginError,
+			plugin: caught instanceof GitPluginError ? caught.plugin : undefined,
+		}).toEqual({
+			commandRan: false,
+			isPluginError: true,
+			plugin: 'unsafe',
+		});
+	};
+
+	beforeEach(async () => {
+		tmpRoot = await realpath(await mkdtemp(join(tmpdir(), 'n8n-git-exec-')));
+		remoteDir = join(tmpRoot, 'remote');
+		localDir = join(tmpRoot, 'local');
+		marker = join(tmpRoot, 'exec-ran');
+		initRepository(remoteDir);
+		writeFileSync(join(remoteDir, 'README.md'), 'fixture\n');
+		runGit(['-C', remoteDir, 'add', '.']);
+		runGit(['-C', remoteDir, 'commit', '-q', '-m', 'init']);
+		runGit(['clone', '-q', remoteDir, localDir]);
+	});
+
+	afterEach(async () => {
+		await removeFixture(tmpRoot);
+	});
+
+	it('lists refs from a local remote when --exec is not passed', async () => {
+		const output = await simpleGit({ baseDir: localDir }).listRemote([remoteDir]);
+
+		expect(output).toContain('refs/heads/main');
+		expect(existsSync(marker)).toBe(false);
+	});
+
+	// Regression control: push already rejects --exec and must keep doing so.
+	it('rejects --exec in raw push', async () => {
+		await expectExecRejected(async () => {
+			await simpleGit({ baseDir: localDir }).raw([
+				'push',
+				`--exec=${markerCommand()}`,
+				remoteDir,
+				'HEAD',
+			]);
+		});
+	});
+
+	it('rejects --exec=<command> in listRemote', async () => {
+		await expectExecRejected(async () => {
+			await simpleGit({ baseDir: localDir }).listRemote([`--exec=${markerCommand()}`, remoteDir]);
+		});
+	});
+
+	it('rejects separate --exec <command> arguments in listRemote', async () => {
+		await expectExecRejected(async () => {
+			await simpleGit({ baseDir: localDir }).listRemote(['--exec', markerCommand(), remoteDir]);
+		});
+	});
+
+	it('rejects --exec in raw ls-remote', async () => {
+		await expectExecRejected(async () => {
+			await simpleGit({ baseDir: localDir }).raw([
+				'ls-remote',
+				`--exec=${markerCommand()}`,
+				remoteDir,
+			]);
+		});
+	});
+
+	it('rejects --exec in raw fetch-pack', async () => {
+		await expectExecRejected(async () => {
+			await simpleGit({ baseDir: localDir }).raw([
+				'fetch-pack',
+				`--exec=${markerCommand()}`,
+				remoteDir,
+			]);
+		});
+	});
+
+	it('rejects --exec in raw send-pack', async () => {
+		await expectExecRejected(async () => {
+			await simpleGit({ baseDir: localDir }).raw([
+				'send-pack',
+				`--exec=${markerCommand()}`,
+				remoteDir,
+				'HEAD',
+			]);
+		});
+	});
+
+	it('rejects --exec in raw archive with --remote', async () => {
+		await expectExecRejected(async () => {
+			await simpleGit({ baseDir: localDir }).raw([
+				'archive',
+				`--remote=${remoteDir}`,
+				`--exec=${markerCommand()}`,
+				'HEAD',
+			]);
 		});
 	});
 });
