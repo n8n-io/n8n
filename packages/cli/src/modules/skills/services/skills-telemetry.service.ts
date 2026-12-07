@@ -101,11 +101,12 @@ export class SkillsTelemetry {
 	async experimentContext(user: User, context?: SkillTelemetryContext) {
 		if (!context) return undefined;
 		try {
-			if (await this.recommendedSkillsGate.isEnabled(user)) {
+			const variant = await this.recommendedSkillsGate.getTreatment(user);
+			if (variant) {
 				return {
 					...context,
-					variant: 'variant' as const,
-					'$feature/143_recommended_skills': 'variant' as const,
+					variant,
+					'$feature/143_recommended_skills': variant,
 				};
 			}
 		} catch (error) {

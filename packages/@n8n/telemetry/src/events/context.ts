@@ -1,4 +1,5 @@
 import {
+	RECOMMENDED_SKILLS_VARIANTS,
 	SKILL_LINK_REVIEW_REASONS,
 	SKILL_SCAN_RULES,
 	SKILL_SOURCE_REASONS,
@@ -59,9 +60,9 @@ const workflowMentionCount = z
 	);
 
 const recommendedSkillsVariant = z
-	.enum(['variant'])
+	.enum([RECOMMENDED_SKILLS_VARIANTS.variant, RECOMMENDED_SKILLS_VARIANTS.discovery])
 	.describe(
-		'Variant of the 143_recommended_skills feature flag. Only the treatment shows recommendations and the catalog',
+		'Assigned treatment for recommended skills. Only recommended_skills_and_discovery includes Discover.',
 	);
 
 const skillAttribution = {

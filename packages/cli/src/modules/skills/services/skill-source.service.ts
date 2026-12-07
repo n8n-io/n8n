@@ -192,7 +192,8 @@ export class SkillSourceService {
 		projectId: string | null,
 	): Promise<string> {
 		await this.flagGate.assertEnabled(user);
-		if (!(await this.recommendedSkillsGate.isEnabled(user))) throw new NotFoundError('Not found');
+		if (!(await this.recommendedSkillsGate.isDiscoveryEnabled(user)))
+			throw new NotFoundError('Not found');
 		await this.skillAccess.assertCanCreate(user, { projectId });
 		const entry = SKILL_CATALOG.find((item) => item.id === id);
 		if (!entry || (path !== SKILL_MD && !entry.referenceFiles.includes(path))) {
@@ -443,7 +444,8 @@ export class SkillSourceService {
 		{ includeCatalogSkills }: ListSkillSourcesQueryDto = {},
 	): Promise<SkillSourceListItem[]> {
 		await this.flagGate.assertEnabled(user);
-		const showCatalog = includeCatalogSkills && (await this.recommendedSkillsGate.isEnabled(user));
+		const showCatalog =
+			includeCatalogSkills && (await this.recommendedSkillsGate.isDiscoveryEnabled(user));
 		const writable = !this.instanceWriteAccess.isReadOnly();
 		const projectIds = await this.skillAccess.visibleSourceProjects(user);
 		const sources = await this.sourceRepository.findVisibleSources(projectIds);

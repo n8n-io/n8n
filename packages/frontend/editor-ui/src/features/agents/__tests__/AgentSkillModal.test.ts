@@ -131,6 +131,7 @@ vi.mock('../composables/useAgentTelemetry', () => ({
 
 const recommendedSkills = vi.hoisted(() => ({
 	show: { value: false },
+	discovery: { value: false },
 	trackExposure: vi.fn(),
 	trackCardsShown: vi.fn(),
 	trackSkillAdded: vi.fn(),
@@ -138,6 +139,7 @@ const recommendedSkills = vi.hoisted(() => ({
 vi.mock('@/experiments/recommendedSkills/useRecommendedSkillsExperiment', () => ({
 	useRecommendedSkillsExperiment: () => ({
 		showRecommendedSkills: recommendedSkills.show,
+		showDiscovery: recommendedSkills.discovery,
 		trackExposure: recommendedSkills.trackExposure,
 		trackCardsShown: recommendedSkills.trackCardsShown,
 		trackSkillAdded: recommendedSkills.trackSkillAdded,
@@ -284,6 +286,7 @@ function renderModal({
 // Every suite renders an open modal with fresh stores.
 beforeEach(() => {
 	recommendedSkills.show.value = false;
+	recommendedSkills.discovery.value = false;
 	vi.clearAllMocks();
 	createTestingPinia({ stubActions: false });
 	const uiStore = mockedStore(useUIStore);
@@ -625,7 +628,7 @@ describe('AgentSkillModal', () => {
 	});
 
 	it('opens the editor after import and saves only when confirmed', async () => {
-		mockedStore(usePostHog).isVariantEnabled.mockReturnValue(true);
+		mockedStore(usePostHog).getVariant.mockReturnValue('variant');
 		const onConfirm = vi.fn();
 		const { getByTestId, queryByTestId } = renderModal({ onConfirm });
 		const file = new File(
@@ -667,7 +670,7 @@ describe('AgentSkillModal', () => {
 	});
 
 	it('validates a manual skill and saves its edited reference', async () => {
-		mockedStore(usePostHog).isVariantEnabled.mockReturnValue(true);
+		mockedStore(usePostHog).getVariant.mockReturnValue('variant');
 		const onConfirm = vi.fn();
 		const { getByTestId } = renderModal({ onConfirm });
 		await fireEvent.click(getByTestId('agent-skill-add-manually'));
@@ -1345,6 +1348,7 @@ describe('AgentSkillModal', () => {
 				{ id: 'team-1', type: 'team', scopes: ['projectSkill:read', 'projectSkill:create'] },
 			] as ProjectListItem[];
 			recommendedSkills.show.value = true;
+			recommendedSkills.discovery.value = true;
 			mockedStore(usePostHog).isFeatureEnabled.mockImplementation(
 				(flag) => flag === SKILL_SYNC_FLAG,
 			);
@@ -1380,12 +1384,12 @@ describe('AgentSkillModal', () => {
 		});
 
 		it.each([
-			{ sync: false, recommended: true, writable: true },
-			{ sync: true, recommended: false, writable: true },
-			{ sync: true, recommended: true, writable: false },
-		])('hides discovery when access is missing (%o)', ({ sync, recommended, writable }) => {
+			{ sync: false, discovery: true, writable: true },
+			{ sync: true, discovery: false, writable: true },
+			{ sync: true, discovery: true, writable: false },
+		])('hides discovery when access is missing (%o)', ({ sync, discovery, writable }) => {
 			enableCatalog();
-			recommendedSkills.show.value = recommended;
+			recommendedSkills.discovery.value = discovery;
 			if (!writable) mockedStore(useProjectsStore).myProjects[0].scopes = ['projectSkill:read'];
 			mockedStore(useSettingsStore).moduleSettings.skills = {
 				skillSyncEnabled: sync,

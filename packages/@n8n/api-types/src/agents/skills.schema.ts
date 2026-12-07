@@ -21,6 +21,18 @@ export const WORKFLOWS_IN_SKILLS_ENABLED_VARIANT = 'variant';
 /** Per-user PostHog flag for Skill Sync. Force it on with `N8N_FEATURE_FLAG_OVERRIDES`. */
 export const SKILL_SYNC_FLAG = '136_skill_sync';
 export const RECOMMENDED_SKILLS_FLAG = '143_recommended_skills';
+export const RECOMMENDED_SKILLS_VARIANTS = {
+	control: 'control',
+	variant: 'variant',
+	discovery: 'recommended_skills_and_discovery',
+} as const;
+
+export function getRecommendedSkillsTreatment(variant: unknown) {
+	return variant === RECOMMENDED_SKILLS_VARIANTS.variant ||
+		variant === RECOMMENDED_SKILLS_VARIANTS.discovery
+		? variant
+		: undefined;
+}
 
 /** Optional on purpose: without `take` the caller gets every visible skill. */
 const optionalTake = z

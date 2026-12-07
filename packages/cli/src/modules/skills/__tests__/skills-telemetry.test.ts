@@ -1,4 +1,4 @@
-import { RECOMMENDED_SKILLS_FLAG } from '@n8n/api-types';
+import { RECOMMENDED_SKILLS_FLAG, RECOMMENDED_SKILLS_VARIANTS } from '@n8n/api-types';
 import type { User } from '@n8n/db';
 import type { PostHogClient, TelemetryProxy } from '@n8n/backend-services';
 import { mockLogger } from '@n8n/backend-test-utils';
@@ -58,7 +58,8 @@ describe('SkillsTelemetry', () => {
 		);
 	});
 
-	it.each(['variant', 'control', true, false, undefined, new Error('unavailable')])(
+	const combined = RECOMMENDED_SKILLS_VARIANTS.discovery;
+	it.each([combined, 'variant', 'control', true, false, undefined, new Error('unavailable')])(
 		'keeps existing events and gates experiment attribution for %s',
 		async (flag) => {
 			if (flag instanceof Error) postHog.getFeatureFlags.mockRejectedValue(flag);
@@ -71,11 +72,11 @@ describe('SkillsTelemetry', () => {
 				flow_id: 'b23b6134-b7a7-4912-a635-6d38cbbe0ae8',
 			};
 			const context = await service.experimentContext(mock<User>(), attribution);
-			if (flag === 'variant') {
+			if (flag === 'variant' || flag === combined) {
 				expect(context).toEqual({
 					...attribution,
-					variant: 'variant',
-					'$feature/143_recommended_skills': 'variant',
+					variant: flag,
+					'$feature/143_recommended_skills': flag,
 				});
 			} else expect(context).toBeUndefined();
 			await service.created('user-1', [skills[0]], 'ui', 'manual', context);

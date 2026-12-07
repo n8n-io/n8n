@@ -7,10 +7,14 @@ reviewed commit on GitHub's raw file host. These reads do not use the GitHub RES
 Adding a skill reads the current source and runs the content checks in the
 existing GitHub import flow. Catalog changes ship with n8n releases.
 
-Discover and its installed-skill metadata require the `variant`
-treatment of `143_recommended_skills`. Skill Sync must also be enabled. New
-navigation and add-flow telemetry uses the same experiment gate. Existing skill
-and source events still fire without experiment attribution in control.
+The `143_recommended_skills` flag has three treatments:
+
+- `control` shows the default Skills page.
+- `variant` adds the three recommended skills.
+- `recommended_skills_and_discovery` adds Discover alongside those recommendations.
+
+Discover and its installed-skill metadata also require Skill Sync. Both treatments
+with recommendations report their assigned variant on skill views and adds.
 Users see Discover when they can read and create skills in the same project or globally.
 
 The “Added to” label shows each visible scope where the skill was saved. Users can

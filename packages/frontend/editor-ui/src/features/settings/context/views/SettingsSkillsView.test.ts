@@ -112,6 +112,12 @@ function detail(overrides: Partial<SkillDetail> = {}): SkillDetail {
 	};
 }
 
+function assignVariant(variant: string | undefined) {
+	mockedStore(usePostHog).getVariant.mockImplementation((flag) =>
+		String(flag) === RECOMMENDED_SKILLS_EXPERIMENT.name ? variant : undefined,
+	);
+}
+
 const renderView = createComponentRenderer(SettingsSkillsView);
 
 let skillsStore: MockedStore<typeof useSkillsStore>;
@@ -975,7 +981,7 @@ describe('SettingsSkillsView', () => {
 		});
 
 		it('creates the skill in the chosen scope', async () => {
-			mockedStore(usePostHog).isVariantEnabled.mockReturnValue(true);
+			assignVariant(RECOMMENDED_SKILLS_EXPERIMENT.discovery);
 			skillsStore.createSkill.mockResolvedValue(detail({ id: 's-new' }));
 			// The reloaded list holds the new skill.
 			skillsStore.fetchSkills.mockImplementation(async () => {
@@ -1092,15 +1098,6 @@ describe('SettingsSkillsView', () => {
 			'$feature/143_recommended_skills': 'variant',
 		};
 
-		function assignVariant(variant: string | undefined) {
-			mockedStore(usePostHog).getVariant.mockImplementation((flag) =>
-				String(flag) === RECOMMENDED_SKILLS_EXPERIMENT.name ? variant : undefined,
-			);
-			mockedStore(usePostHog).isVariantEnabled.mockImplementation(
-				(flag, expected) => flag === RECOMMENDED_SKILLS_EXPERIMENT.name && expected === variant,
-			);
-		}
-
 		function addedEvents() {
 			return trackMock.mock.calls.filter(
 				([event]) => event === TELEMETRY_EVENT.CONTEXT.USER_ADDED_RECOMMENDED_SKILL,
@@ -1155,9 +1152,14 @@ describe('SettingsSkillsView', () => {
 			expect(createMenuLabels()).toEqual(['Upload folder', 'Upload SKILL.md', 'Create manually']);
 		});
 
-		it.each(['variant', 'control', undefined])(
-			'preserves the recommended empty state experiment when Skill Sync is enabled (%s)',
-			async (variant) => {
+		it.each([
+			{ variant: undefined, recommendations: false, discovery: false },
+			{ variant: 'control', recommendations: false, discovery: false },
+			{ variant: 'variant', recommendations: true, discovery: false },
+			{ variant: RECOMMENDED_SKILLS_EXPERIMENT.discovery, recommendations: true, discovery: true },
+		])(
+			'shows the assigned skills experience with Skill Sync enabled ($variant)',
+			async ({ variant, recommendations, discovery }) => {
 				assignVariant(variant);
 				mockedStore(useSettingsStore).moduleSettings.skills = {
 					skillSyncEnabled: true,
@@ -1168,7 +1170,7 @@ describe('SettingsSkillsView', () => {
 				);
 				const view = renderView();
 				const emptyState = await view.findByTestId(
-					variant === 'variant' ? 'skills-recommended-empty-state' : 'skills-empty-state',
+					recommendations ? 'skills-recommended-empty-state' : 'skills-empty-state',
 				);
 				expect(emptyState).toBeVisible();
 
@@ -1179,12 +1181,13 @@ describe('SettingsSkillsView', () => {
 				} else {
 					expect(mockedStore(usePostHog).trackExposure).not.toHaveBeenCalled();
 				}
-				if (variant === 'variant') {
+				if (discovery) {
 					await userEvent.click(view.getByRole('tab', { name: 'Discover' }));
 					expect(await view.findByTestId('skill-catalog')).toBeVisible();
 					expect(view.queryByTestId('recommended-skill-cards')).not.toBeInTheDocument();
 				} else {
 					expect(view.queryByRole('tab', { name: 'Discover' })).not.toBeInTheDocument();
+					expect(skillsStore.fetchSources).not.toHaveBeenCalledWith({ includeCatalogSkills: true });
 				}
 			},
 		);
@@ -1893,7 +1896,7 @@ describe('SettingsSkillsView', () => {
 		}
 
 		it('opens the detail page before the GitHub import dialog', async () => {
-			mockedStore(usePostHog).isVariantEnabled.mockReturnValue(true);
+			assignVariant(RECOMMENDED_SKILLS_EXPERIMENT.discovery);
 			enableSkillSync();
 			mockedStore(useProjectsStore).myProjects = [];
 			routeQuery.skillsFrom = 'assistant_menu';
@@ -1951,7 +1954,7 @@ describe('SettingsSkillsView', () => {
 		])(
 			'requires read and create in the same destination for deep links (%o)',
 			async ({ read, create }) => {
-				mockedStore(usePostHog).isVariantEnabled.mockReturnValue(true);
+				assignVariant(RECOMMENDED_SKILLS_EXPERIMENT.discovery);
 				enableSkillSync();
 				mockedStore(useProjectsStore).personalProject = null;
 				mockedStore(useProjectsStore).myProjects = [
@@ -1968,7 +1971,7 @@ describe('SettingsSkillsView', () => {
 		);
 
 		it('opens Discover from the agent picker link on an instance with skills', async () => {
-			mockedStore(usePostHog).isVariantEnabled.mockReturnValue(true);
+			assignVariant(RECOMMENDED_SKILLS_EXPERIMENT.discovery);
 			enableSkillSync();
 			skillsStore.count = 1;
 			routeQuery.view = 'discover';
@@ -1999,31 +2002,41 @@ describe('SettingsSkillsView', () => {
 			expect(skillsStore.fetchCreators).toHaveBeenCalledTimes(1);
 		});
 
-		it.each(['control', undefined])(
-			'ignores catalog deep links without treatment (%s)',
+		it.each(['control', 'variant', undefined])(
+			'ignores catalog deep links without the Discover treatment (%s)',
 			async (variant) => {
 				enableSkillSync();
-				mockedStore(usePostHog).getVariant.mockReturnValue(variant);
-				mockedStore(usePostHog).isVariantEnabled.mockReturnValue(false);
+				assignVariant(variant);
 				routeQuery.catalogSkill = SKILL_CATALOG[0].id;
 				routeQuery.view = 'discover';
 				const view = renderWithDialogStub();
-				await view.findByTestId('skills-empty-state');
+				const hasRecommendations = variant === 'variant';
+				await view.findByTestId(
+					hasRecommendations ? 'skills-recommended-empty-state' : 'skills-empty-state',
+				);
 				expect(view.queryByTestId('skill-catalog')).not.toBeInTheDocument();
 				expect(view.queryByRole('tab', { name: 'Discover' })).not.toBeInTheDocument();
 				expect(skillsApi.getCatalogSkillFile).not.toHaveBeenCalled();
-				expect(trackMock).toHaveBeenCalledExactlyOnceWith(
+				expect(trackMock).toHaveBeenCalledWith(
 					TELEMETRY_EVENT.CONTEXT.USER_VIEWED_SKILLS,
-					{ count: 0 },
+					hasRecommendations
+						? expect.objectContaining({ count: 0, view: 'installed', variant })
+						: { count: 0 },
 				);
-				await userEvent.click(view.getByTestId('skills-create-menu-button'));
+				await userEvent.click(
+					view.getByTestId(
+						hasRecommendations ? 'skills-empty-create-button' : 'skills-create-menu-button',
+					),
+				);
 				await userEvent.click(await view.findByTestId('skills-create-github'));
 				expect(await view.findByTestId('connect-dialog-stub')).toBeInTheDocument();
 			},
 		);
 
-		it('hides Discover when Skill Sync is disabled', () => {
+		it('hides Discover when Skill Sync is disabled', async () => {
+			assignVariant(RECOMMENDED_SKILLS_EXPERIMENT.discovery);
 			const view = renderWithDialogStub();
+			await view.findByTestId('skills-recommended-empty-state');
 			expect(view.queryByRole('tab', { name: 'Discover' })).not.toBeInTheDocument();
 		});
 
@@ -2041,12 +2054,7 @@ describe('SettingsSkillsView', () => {
 		it('shows only the settings button above the recommended-skills empty state', async () => {
 			enableSkillSync({ switchOn: false });
 			allowSkillSyncManage();
-			mockedStore(usePostHog).getVariant.mockImplementation((flag) =>
-				String(flag) === RECOMMENDED_SKILLS_EXPERIMENT.name ? 'variant' : undefined,
-			);
-			mockedStore(usePostHog).isVariantEnabled.mockImplementation(
-				(flag, expected) => flag === RECOMMENDED_SKILLS_EXPERIMENT.name && expected === 'variant',
-			);
+			assignVariant('variant');
 			const view = renderWithDialogStub();
 
 			await view.findByTestId('skills-recommended-empty-state');
@@ -2277,7 +2285,7 @@ describe('SettingsSkillsView', () => {
 
 			it('retries saved scopes and offers only destinations where the skill can still be added', async () => {
 				enableSkillSync();
-				mockedStore(usePostHog).isVariantEnabled.mockReturnValue(true);
+				assignVariant(RECOMMENDED_SKILLS_EXPERIMENT.discovery);
 				setPermissions({
 					instance: true,
 					projects: [
@@ -2323,7 +2331,7 @@ describe('SettingsSkillsView', () => {
 				'omits Add when the installation in %s covers all eligible destinations',
 				async (projectId) => {
 					enableSkillSync();
-					mockedStore(usePostHog).isVariantEnabled.mockReturnValue(true);
+					assignVariant(RECOMMENDED_SKILLS_EXPERIMENT.discovery);
 					routeQuery.catalogSkill = SKILL_CATALOG[0].id;
 					const installed = {
 						...source,
@@ -2340,7 +2348,7 @@ describe('SettingsSkillsView', () => {
 
 			it('opens the connected repository review for a skill from Discover', async () => {
 				enableSkillSync();
-				mockedStore(usePostHog).isVariantEnabled.mockReturnValue(true);
+				assignVariant(RECOMMENDED_SKILLS_EXPERIMENT.discovery);
 				const entry = SKILL_CATALOG[0];
 				routeQuery.catalogSkill = entry.id;
 				const existing = { ...source, label: entry.repository };

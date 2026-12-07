@@ -194,6 +194,7 @@ async function onSkillSyncEnabledChange(enabled: boolean) {
 }
 const {
 	showRecommendedSkills,
+	showDiscovery,
 	hasVariant: hasRecommendedSkillsVariant,
 	trackExposure: trackRecommendedSkillsExposure,
 	trackSkillAdded: trackRecommendedSkillAdded,
@@ -201,7 +202,7 @@ const {
 } = useRecommendedSkillsExperiment();
 const catalogTargets = computed(getSkillCatalogTargets);
 const catalogEnabled = computed(
-	() => skillSyncEnabled.value && showRecommendedSkills.value && catalogTargets.value.length > 0,
+	() => skillSyncEnabled.value && showDiscovery.value && catalogTargets.value.length > 0,
 );
 const connectOpen = ref(false);
 const catalogPreset = ref<SkillSourcePreset>();

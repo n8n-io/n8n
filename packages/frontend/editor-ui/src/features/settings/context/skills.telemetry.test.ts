@@ -1,5 +1,6 @@
 import { createTestingPinia } from '@pinia/testing';
 import { mockedStore } from '@/__tests__/utils';
+import { RECOMMENDED_SKILLS_EXPERIMENT } from '@/app/constants/experiments';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { validate } from 'uuid';
@@ -11,7 +12,7 @@ vi.mock('@n8n/composables/useTelemetry', () => ({ useTelemetry: () => ({ track }
 beforeEach(() => {
 	track.mockReset();
 	createTestingPinia();
-	mockedStore(usePostHog).isVariantEnabled.mockReturnValue(true);
+	mockedStore(usePostHog).getVariant.mockReturnValue(RECOMMENDED_SKILLS_EXPERIMENT.discovery);
 });
 
 it('keeps the navigation origin and visit ID through each add flow', () => {
@@ -29,8 +30,8 @@ it('keeps the navigation origin and visit ID through each add flow', () => {
 	});
 	expect(track).toHaveBeenCalledExactlyOnceWith(TELEMETRY_EVENT.CONTEXT.USER_STARTED_ADDING_SKILL, {
 		...attribution,
-		variant: 'variant',
-		'$feature/143_recommended_skills': 'variant',
+		variant: 'recommended_skills_and_discovery',
+		'$feature/143_recommended_skills': 'recommended_skills_and_discovery',
 	});
 	expect(visit.startAdding('skills_create_menu')?.flow_id).toBe(attribution!.flow_id);
 	expect(useSkillTelemetry(query.skillsFrom).context.flow_id).not.toBe(attribution!.flow_id);
@@ -53,8 +54,23 @@ it('continues the add flow when telemetry throws', () => {
 	});
 });
 
-it('omits attribution when the experiment is disabled', () => {
-	mockedStore(usePostHog).isVariantEnabled.mockReturnValue(false);
+it('attributes a recommended skill to the recommendations-only treatment', () => {
+	mockedStore(usePostHog).getVariant.mockReturnValue('variant');
+	useSkillTelemetry('context_settings').startAdding('recommended_empty_state', {
+		recommended_skill_id: 'research',
+	});
+	expect(track).toHaveBeenCalledWith(
+		TELEMETRY_EVENT.CONTEXT.USER_STARTED_ADDING_SKILL,
+		expect.objectContaining({
+			variant: 'variant',
+			'$feature/143_recommended_skills': 'variant',
+			recommended_skill_id: 'research',
+		}),
+	);
+});
+
+it.each(['control', undefined])('omits attribution without a treatment (%s)', (assignment) => {
+	mockedStore(usePostHog).getVariant.mockReturnValue(assignment);
 	const visit = useSkillTelemetry('agent_picker');
 	visit.track(TELEMETRY_EVENT.CONTEXT.USER_VIEWED_SKILL_CATALOG, {
 		...visit.context,

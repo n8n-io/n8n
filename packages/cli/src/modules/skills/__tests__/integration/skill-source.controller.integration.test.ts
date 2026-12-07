@@ -3,6 +3,7 @@ import {
 	SKILL_CATALOG,
 	SKILL_SYNC_FLAG,
 	RECOMMENDED_SKILLS_FLAG,
+	RECOMMENDED_SKILLS_VARIANTS,
 	type SkillSourceConnectResponse,
 	type SkillSourceDiscovery,
 	type SkillSourceListItem,
@@ -107,7 +108,7 @@ describe('SkillSourceController', () => {
 		await Container.get(DataSource).manager.delete(SkillSourceConnection, {});
 		postHog.getFeatureFlags.mockResolvedValue({
 			[SKILL_SYNC_FLAG]: true,
-			[RECOMMENDED_SKILLS_FLAG]: 'variant',
+			[RECOMMENDED_SKILLS_FLAG]: RECOMMENDED_SKILLS_VARIANTS.discovery,
 		});
 		// The budget counts in memory for the whole file, so only its own tests let it count.
 		toolBudget = vi.spyOn(Container.get(SkillSourceToolBudget), 'take').mockReturnValue();
@@ -191,21 +192,24 @@ describe('SkillSourceController', () => {
 			expect(github.requests.files).toBe(0);
 		});
 
-		it.each([{}, { [SKILL_SYNC_FLAG]: true }, { [RECOMMENDED_SKILLS_FLAG]: 'variant' }])(
-			'requires both experiment flags before serving a file',
-			async (flags) => {
-				postHog.getFeatureFlags.mockResolvedValue(flags);
-				await read(entry.id, 'SKILL.md').expect(404);
-				await expect(
-					Container.get(SkillSourceService).readCatalogFile(
-						ownerUser,
-						{ id: entry.id, path: 'SKILL.md' },
-						null,
-					),
-				).rejects.toBeInstanceOf(NotFoundError);
-				expect(github.requests.files).toBe(0);
-			},
-		);
+		it.each([
+			{},
+			{ [SKILL_SYNC_FLAG]: true },
+			{ [RECOMMENDED_SKILLS_FLAG]: RECOMMENDED_SKILLS_VARIANTS.discovery },
+			{ [SKILL_SYNC_FLAG]: true, [RECOMMENDED_SKILLS_FLAG]: 'control' },
+			{ [SKILL_SYNC_FLAG]: true, [RECOMMENDED_SKILLS_FLAG]: 'variant' },
+		])('requires both experiment flags before serving a file', async (flags) => {
+			postHog.getFeatureFlags.mockResolvedValue(flags);
+			await read(entry.id, 'SKILL.md').expect(404);
+			await expect(
+				Container.get(SkillSourceService).readCatalogFile(
+					ownerUser,
+					{ id: entry.id, path: 'SKILL.md' },
+					null,
+				),
+			).rejects.toBeInstanceOf(NotFoundError);
+			expect(github.requests.files).toBe(0);
+		});
 	});
 
 	const catalogSourcePaths = ['', `/tree/main/${SKILL_CATALOG[0].location}`];
@@ -254,7 +258,7 @@ describe('SkillSourceController', () => {
 
 			postHog.getFeatureFlags.mockResolvedValue({
 				[SKILL_SYNC_FLAG]: true,
-				[RECOMMENDED_SKILLS_FLAG]: 'control',
+				[RECOMMENDED_SKILLS_FLAG]: 'variant',
 			});
 			expect((await list(true)).every((source) => !source.catalogSkills)).toBe(true);
 			expect(lookup).toHaveBeenCalledTimes(1);
@@ -1492,8 +1496,8 @@ describe('SkillSourceController', () => {
 		};
 		const attributed = {
 			...attribution,
-			variant: 'variant',
-			'$feature/143_recommended_skills': 'variant',
+			variant: RECOMMENDED_SKILLS_VARIANTS.discovery,
+			'$feature/143_recommended_skills': RECOMMENDED_SKILLS_VARIANTS.discovery,
 		};
 		let connectedSource: MockInstance<SkillsTelemetry['connectedSource']>;
 		let created: MockInstance<SkillsTelemetry['created']>;

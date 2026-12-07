@@ -6,7 +6,11 @@ import { within, waitFor } from '@testing-library/vue';
 import { reactive } from 'vue';
 import { mock } from 'vitest-mock-extended';
 import { createTestingPinia } from '@pinia/testing';
-import { SKILL_CATALOG, type SkillSourceListItem } from '@n8n/api-types';
+import {
+	RECOMMENDED_SKILLS_VARIANTS,
+	SKILL_CATALOG,
+	type SkillSourceListItem,
+} from '@n8n/api-types';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 
 const track = vi.fn();
@@ -32,7 +36,7 @@ vi.mock('./SkillCatalogDetail.vue', () => ({
 beforeEach(() => {
 	track.mockReset();
 	createTestingPinia();
-	mockedStore(usePostHog).isVariantEnabled.mockReturnValue(true);
+	mockedStore(usePostHog).getVariant.mockReturnValue(RECOMMENDED_SKILLS_VARIANTS.discovery);
 	for (const key of Object.keys(query)) delete query[key];
 });
 

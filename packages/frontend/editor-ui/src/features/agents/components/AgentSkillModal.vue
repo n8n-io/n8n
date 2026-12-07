@@ -404,13 +404,13 @@ const pickerItems = computed<SkillConnectionItem[]>(() =>
 
 const {
 	showRecommendedSkills,
+	showDiscovery,
 	trackCardsShown: trackRecommendedSkillsShown,
 	trackSkillAdded: trackRecommendedSkillAdded,
 } = useRecommendedSkillsExperiment();
 const skillSyncEnabled = useSkillSyncEnabled();
 const catalogEnabled = computed(
-	() =>
-		skillSyncEnabled.value && showRecommendedSkills.value && getSkillCatalogTargets().length > 0,
+	() => skillSyncEnabled.value && showDiscovery.value && getSkillCatalogTargets().length > 0,
 );
 const recommendedSkillId = ref<RecommendedSkillId>();
 const { loadRecommendedSkill } = useRecommendedSkillLoader();
