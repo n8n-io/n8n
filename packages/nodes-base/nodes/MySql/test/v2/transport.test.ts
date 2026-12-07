@@ -66,18 +66,10 @@ describe('MySQL v2 / transport / createPool', () => {
 	describe('allowPublicKeyRetrieval', () => {
 		const sentOptions = () => createPoolMock.mock.calls[0][0] as Record<string, unknown>;
 
-		it.each([
-			['enables it when the credential has no value', undefined, true],
-			['enables it when the credential enables it', true, true],
-			['disables it when the credential disables it', false, false],
-		])('%s and SSL is off', async (_name, value, expected) => {
-			await createPool.call(ctx, {
-				...credentials(),
-				ssl: false,
-				allowPublicKeyRetrieval: value,
-			} as MysqlNodeCredentials);
+		it('enables it when SSL is off', async () => {
+			await createPool.call(ctx, { ...credentials(), ssl: false } as MysqlNodeCredentials);
 
-			expect(sentOptions().allowPublicKeyRetrieval).toBe(expected);
+			expect(sentOptions().allowPublicKeyRetrieval).toBe(true);
 		});
 
 		it('does not set it when SSL is on', async () => {

@@ -58,19 +58,6 @@ export class MySql implements ICredentialType {
 			default: false,
 		},
 		{
-			displayName: 'Allow Public Key Retrieval',
-			name: 'allowPublicKeyRetrieval',
-			type: 'boolean',
-			default: true,
-			displayOptions: {
-				show: {
-					ssl: [false],
-				},
-			},
-			description:
-				"Whether to get the server's RSA public key over the connection without SSL. MySQL 8 needs this key to sign in users with the caching_sha2_password or sha256_password plugin. A party on the network path can replace the key and read the password, so turn this off if you do not trust the network.",
-		},
-		{
 			displayName: 'CA Certificate',
 			name: 'caCertificate',
 			typeOptions: {
