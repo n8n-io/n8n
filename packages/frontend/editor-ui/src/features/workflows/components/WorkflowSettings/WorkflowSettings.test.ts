@@ -10,7 +10,10 @@ import { createComponentRenderer } from '@/__tests__/render';
 import { createTestWorkflow } from '@/__tests__/mocks';
 import { getDropdownItems, mockedStore, type MockedStore } from '@/__tests__/utils';
 import { EnterpriseEditionFeature, EXECUTE_WORKFLOW_NODE_TYPE } from '@/app/constants';
-import { WORKFLOW_SETTINGS_MODAL_KEY } from '@/app/constants/modals';
+import {
+	CREDENTIAL_RESOLVER_EDIT_MODAL_KEY,
+	WORKFLOW_SETTINGS_MODAL_KEY,
+} from '@/app/constants/modals';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useRBACStore } from '@n8n/stores/rbac.store';
@@ -1396,6 +1399,52 @@ describe('WorkflowSettingsVue', () => {
 
 			await getDropdownItems(getByTestId('workflow-settings-credential-resolver'));
 			expect(getByTestId('workflow-settings-credential-resolver-create-new')).toBeInTheDocument();
+		});
+
+		it('should show the new resolver after the user creates it', async () => {
+			workflowDocumentStore.setSettings({ credentialResolverId: 'resolver-1' });
+			const openModalWithData = vi.spyOn(useUIStore(), 'openModalWithData');
+
+			const { getByTestId } = createComponent({ pinia });
+			await flushPromises();
+
+			const field = getByTestId('workflow-settings-credential-resolver');
+			const input = within(field).getByRole('combobox');
+			await waitFor(() => expect(input).toHaveValue('Test Resolver 1'));
+
+			await getDropdownItems(field);
+			await userEvent.click(getByTestId('workflow-settings-credential-resolver-create-new'));
+			await flushPromises();
+
+			expect(openModalWithData).toHaveBeenCalledWith(
+				expect.objectContaining({ name: CREDENTIAL_RESOLVER_EDIT_MODAL_KEY }),
+			);
+			const { onSave } = openModalWithData.mock.calls[0][0].data as {
+				onSave: (id: string) => Promise<void>;
+			};
+			vi.mocked(restApiClient.getCredentialResolvers).mockResolvedValue([
+				...mockResolvers,
+				{ ...mockResolvers[0], id: 'resolver-3', name: 'New Resolver' },
+			]);
+			await onSave('resolver-3');
+			await flushPromises();
+
+			await waitFor(() => expect(input).toHaveValue('New Resolver'));
+		});
+
+		it('should close the resolver list on Escape and keep the dialog open', async () => {
+			const { getByTestId } = createComponent({ pinia });
+			await flushPromises();
+
+			const field = getByTestId('workflow-settings-credential-resolver');
+			const input = within(field).getByRole('combobox');
+			await getDropdownItems(field);
+			await waitFor(() => expect(input).toHaveAttribute('aria-expanded', 'true'));
+
+			await userEvent.keyboard('{Escape}');
+
+			await waitFor(() => expect(input).toHaveAttribute('aria-expanded', 'false'));
+			expect(getByTestId('workflow-settings-dialog')).toBeVisible();
 		});
 
 		it('should not show "Edit" button when the default n8n system resolver is selected', async () => {
