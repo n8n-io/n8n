@@ -1,10 +1,20 @@
-import { In, LessThanOrEqual, type EntityManager, type Repository } from '@n8n/typeorm';
+import {
+	In,
+	IsNull,
+	LessThanOrEqual,
+	Not,
+	type EntityManager,
+	type Repository,
+} from '@n8n/typeorm';
 
 import { WorkflowStepExecution } from './entities';
 import { generateId } from './generate-id';
+import { KEEP_UPDATED_AT } from './keep-updated-at';
 import { UnexpectedError } from '../common';
 import {
+	ANNOUNCED_STEP_STATUSES,
 	SETTLED_STEP_STATUSES,
+	isAnnouncedStatus,
 	isLiveExecutionStatus,
 	stepKeyId,
 	type ExecutionStatus,
@@ -28,6 +38,7 @@ import {
 	type NewStepRecord,
 	type StaleQueuedStep,
 	type StaleRunningStep,
+	type StaleSettledStep,
 	type StepRecord,
 	type StepStore,
 	type StepSummary,
@@ -59,6 +70,7 @@ type ClaimedStepRow = {
 	iteration: number;
 	wait_declaration: WaitDeclaration | null;
 	resume_cause: ResumeCause | null;
+	attempt: number;
 };
 type DueStepRow = { id: string; execution_id: string };
 
@@ -87,10 +99,18 @@ export class TypeOrmStepStore implements StepStore {
 		private readonly staleness: StalenessThresholds = DEFAULT_STALENESS_THRESHOLDS,
 	) {}
 
+	/** The `stale_after` value of a step whose message waits on a queue from now. */
+	private staleAfterForMessage(): Date {
+		return new Date(Date.now() + this.staleness.queuedMs);
+	}
+
 	/** The `stale_after` value of a step that enters `status` now. */
 	private staleAfterFor(status: StepStatus): Date | null {
-		if (status === 'queued') return new Date(Date.now() + this.staleness.queuedMs);
 		if (status === 'running') return new Date(Date.now() + this.staleness.runningStepMs);
+		// A `queued` step waits for its `step:ready` message on the step queue. An
+		// announced step waits for its `step:settled` message on the orchestration
+		// queue.
+		if (status === 'queued' || isAnnouncedStatus(status)) return this.staleAfterForMessage();
 		return null;
 	}
 
@@ -190,7 +210,15 @@ export class TypeOrmStepStore implements StepStore {
 					)`,
 					{ executionId: execution.id },
 				)
-				.returning(['id', 'executionId', 'nodeId', 'iteration', 'waitDeclaration', 'resumeCause'])
+				.returning([
+					'id',
+					'executionId',
+					'nodeId',
+					'iteration',
+					'waitDeclaration',
+					'resumeCause',
+					'attempt',
+				])
 				.execute();
 
 			const [row] = result.raw as ClaimedStepRow[];
@@ -206,19 +234,31 @@ export class TypeOrmStepStore implements StepStore {
 				outputSources: null,
 				waitDeclaration: row.wait_declaration,
 				resumeCause: row.resume_cause,
+				attempt: row.attempt,
 			};
 		});
 	}
 
 	async completeStep(
 		id: string,
+		attempt: number,
 		outputs: StepSlots,
 		outputSources: StepOutputSources | null,
 	): Promise<boolean> {
-		return await this.transition(id, 'running', 'completed', { outputs, outputSources });
+		return await this.transition(
+			id,
+			'running',
+			'completed',
+			{ outputs, outputSources },
+			{ attempt },
+		);
 	}
 
-	async suspendStep(id: string, waitDeclaration: WaitDeclaration): Promise<boolean> {
+	async suspendStep(
+		id: string,
+		attempt: number,
+		waitDeclaration: WaitDeclaration,
+	): Promise<boolean> {
 		// `wait_till` is derived from the declaration in the same statement that
 		// writes it, so the column the sweep reads can never disagree with the
 		// declaration it fires.
@@ -238,7 +278,7 @@ export class TypeOrmStepStore implements StepStore {
 			if (!execution) return false;
 
 			if (!isLiveExecutionStatus(execution.status)) {
-				await this.transition(id, 'running', 'cancelled', {}, manager);
+				await this.transition(id, 'running', 'cancelled', {}, { attempt, manager });
 				return false;
 			}
 
@@ -251,7 +291,7 @@ export class TypeOrmStepStore implements StepStore {
 					waitTill:
 						waitDeclaration.resumeAt === undefined ? null : new Date(waitDeclaration.resumeAt),
 				},
-				manager,
+				{ attempt, manager },
 			);
 		});
 	}
@@ -345,7 +385,65 @@ export class TypeOrmStepStore implements StepStore {
 	}
 
 	async failStaleRunningStep(id: string, staleAfter: Date, error: StepError): Promise<boolean> {
-		return await this.failStepFrom('running', id, error, staleAfter);
+		return await this.failStepFrom('running', id, error, { staleAfter });
+	}
+
+	async requeueStaleRunningStep(id: string, staleAfter: Date): Promise<boolean> {
+		// The execution-row lock orders the requeue with the write that ends the
+		// execution, as in `suspendStep`. A requeue that is first is cancelled by
+		// `cancelPendingSteps`, which runs after the end. A requeue after the end
+		// would leave a `queued` step that nothing cancels, so it is refused.
+		return await this.repo.manager.transaction(async (manager) => {
+			const [execution] = await manager.query<Array<{ status: ExecutionStatus }>>(
+				`SELECT status FROM workflow_execution
+				 WHERE id = (SELECT execution_id FROM workflow_step_execution WHERE id = $1)
+				 FOR SHARE`,
+				[id],
+			);
+			if (!execution || !isLiveExecutionStatus(execution.status)) return false;
+
+			const result = await manager
+				.createQueryBuilder()
+				.update(WorkflowStepExecution)
+				.set({
+					status: 'queued',
+					attempt: () => 'attempt + 1',
+					staleAfter: this.staleAfterFor('queued'),
+				})
+				.where({ id, status: 'running', staleAfter })
+				.execute();
+			return result.affected === 1;
+		});
+	}
+
+	async findStaleSettledSteps(at: Date, limit: number): Promise<StaleSettledStep[]> {
+		// Served by the partial index on `status` and `stale_after`. A settled step
+		// is in that index only until `acknowledgeSettledStep` clears its time.
+		const rows = await this.repo.find({
+			select: { id: true, executionId: true, staleAfter: true },
+			where: { status: In([...ANNOUNCED_STEP_STATUSES]), staleAfter: LessThanOrEqual(at) },
+			order: { staleAfter: 'ASC' },
+			take: limit,
+		});
+		return rows.flatMap(({ id, executionId, staleAfter }) =>
+			staleAfter ? [{ id, executionId, staleAfter }] : [],
+		);
+	}
+
+	async renewSettledStep(id: string, staleAfter: Date): Promise<boolean> {
+		const result = await this.repo.update(
+			{ id, status: In([...ANNOUNCED_STEP_STATUSES]), staleAfter },
+			{ staleAfter: this.staleAfterForMessage(), ...KEEP_UPDATED_AT },
+		);
+		return result.affected === 1;
+	}
+
+	async acknowledgeSettledStep(id: string): Promise<void> {
+		// The test on `stale_after` makes a second call write no row version.
+		await this.repo.update(
+			{ id, status: In([...ANNOUNCED_STEP_STATUSES]), staleAfter: Not(IsNull()) },
+			{ staleAfter: null, ...KEEP_UPDATED_AT },
+		);
 	}
 
 	async cancelPendingSteps(executionId: string): Promise<void> {
@@ -355,24 +453,24 @@ export class TypeOrmStepStore implements StepStore {
 		);
 	}
 
-	async cancelStep(id: string): Promise<boolean> {
-		return await this.transition(id, 'running', 'cancelled');
+	async cancelStep(id: string, attempt: number): Promise<boolean> {
+		return await this.transition(id, 'running', 'cancelled', {}, { attempt });
 	}
 
-	async failStep(id: string, error: StepError): Promise<boolean> {
-		return await this.failStepFrom('running', id, error);
+	async failStep(id: string, attempt: number, error: StepError): Promise<boolean> {
+		return await this.failStepFrom('running', id, error, { attempt });
 	}
 
 	async failWaitingStep(id: string, error: StepError): Promise<boolean> {
 		return await this.failStepFrom('waiting', id, error);
 	}
 
-	/** `observedStaleAfter` adds a test on the `stale_after` value that the caller read. */
+	/** `observed` adds a test on the values that the caller read or holds. */
 	private async failStepFrom(
 		from: StepStatus,
 		id: string,
 		error: StepError,
-		observedStaleAfter?: Date,
+		observed: { staleAfter?: Date; attempt?: number } = {},
 	): Promise<boolean> {
 		// Locking the execution row makes concurrent claims and planning inserts
 		// wait for this failure to commit (see `claimStep` and `createSteps`).
@@ -386,8 +484,8 @@ export class TypeOrmStepStore implements StepStore {
 			);
 			const result = await manager.update(
 				WorkflowStepExecution,
-				{ id, status: from, ...(observedStaleAfter ? { staleAfter: observedStaleAfter } : {}) },
-				{ error, status: 'failed', staleAfter: null },
+				{ id, status: from, ...observed },
+				{ error, status: 'failed', staleAfter: this.staleAfterFor('failed') },
 			);
 			return result.affected === 1;
 		});
@@ -396,7 +494,8 @@ export class TypeOrmStepStore implements StepStore {
 	/**
 	 * Compare-and-set on `status`, writing any result columns in the same
 	 * statement so a step's status and its outcome can't be observed apart.
-	 * The same statement writes `stale_after` for the new status.
+	 * The same statement writes `stale_after` for the new status. `attempt` adds
+	 * a test on the attempt that the caller holds.
 	 */
 	private async transition(
 		id: string,
@@ -410,11 +509,11 @@ export class TypeOrmStepStore implements StepStore {
 			waitTill?: Date | null;
 			resumeCause?: ResumeCause;
 		} = {},
-		manager: EntityManager = this.repo.manager,
+		{ attempt, manager = this.repo.manager }: { attempt?: number; manager?: EntityManager } = {},
 	): Promise<boolean> {
 		const result = await manager.update(
 			WorkflowStepExecution,
-			{ id, status: from },
+			{ id, status: from, ...(attempt === undefined ? {} : { attempt }) },
 			{ ...fields, status: to, staleAfter: this.staleAfterFor(to) },
 		);
 		return result.affected === 1;
@@ -509,9 +608,13 @@ export class TypeOrmStepStore implements StepStore {
 	}
 
 	async loadFailedSteps(executionId: string): Promise<StepRecord[]> {
+		// `updated_at` stops changing when a step settles (later writes keep it, see
+		// `KEEP_UPDATED_AT`). Keep this order in sync with `toV1RunExecutionData` in
+		// @n8n/node-engine-compatibility: steps by creation, then a stable sort by
+		// `updatedAt`, so a tie keeps the creation order.
 		return await this.repo.find({
 			where: { executionId, status: 'failed' },
-			order: { nodeId: 'ASC', iteration: 'ASC' },
+			order: { updatedAt: 'ASC', createdAt: 'ASC', nodeId: 'ASC', iteration: 'ASC' },
 		});
 	}
 }

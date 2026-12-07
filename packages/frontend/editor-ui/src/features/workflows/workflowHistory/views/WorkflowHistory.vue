@@ -24,7 +24,6 @@ import WorkflowHistoryList from '../components/WorkflowHistoryList.vue';
 import WorkflowHistoryContent from '../components/WorkflowHistoryContent.vue';
 import WorkflowHistoryDiff from './WorkflowHistoryDiff.vue';
 import WorkflowPublishTimelineContent from '../components/WorkflowPublishTimelineContent.vue';
-import Modal from '@/app/components/Modal.vue';
 import { useWorkflowHistoryStore } from '../workflowHistory.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
@@ -36,7 +35,7 @@ import { getResourcePermissions } from '@n8n/permissions';
 import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHelper';
 import type { IUser } from 'n8n-workflow';
 
-import { N8nBadge, N8nHeading, N8nIcon, N8nTabs } from '@n8n/design-system';
+import { N8nBadge, N8nDialog, N8nDialogBody, N8nText, N8nIcon, N8nTabs } from '@n8n/design-system';
 import type { TabOptions } from '@n8n/design-system';
 import { createEventBus } from '@n8n/utils/event-bus';
 import type { WorkflowHistoryVersionUnpublishModalEventBusEvents } from '../components/WorkflowHistoryVersionUnpublishModal.vue';
@@ -367,7 +366,7 @@ const publishWorkflowVersion = (id: WorkflowVersionId, data: WorkflowHistoryActi
 	});
 };
 
-const unpublishWorkflowVersion = (id: WorkflowVersionId, data: WorkflowHistoryAction['data']) => {
+const unpublishWorkflowVersion = (id: WorkflowVersionId) => {
 	if (publishedWorkflowVersionId.value !== id) {
 		return;
 	}
@@ -396,7 +395,7 @@ const unpublishWorkflowVersion = (id: WorkflowVersionId, data: WorkflowHistoryAc
 		name: WORKFLOW_HISTORY_VERSION_UNPUBLISH,
 		data: {
 			workflowId: workflowId.value,
-			versionName: data.versionName,
+			workflowName: publishedWorkflow.value?.name ?? '',
 			eventBus: unpublishEventBus,
 		},
 	});
@@ -505,7 +504,7 @@ const onAction = async ({ action, id, data }: WorkflowHistoryAction) => {
 				publishWorkflowVersion(id, data);
 				break;
 			case WORKFLOW_HISTORY_ACTIONS.UNPUBLISH:
-				unpublishWorkflowVersion(id, data);
+				unpublishWorkflowVersion(id);
 				break;
 			case WORKFLOW_HISTORY_ACTIONS.NAME:
 				await nameWorkflowVersion(id, data);
@@ -577,7 +576,11 @@ const onDiffVersionsChange = async ({
 	await router.push(createCompareRoute(sourceVersionId, targetVersionId));
 };
 
-const closeCompareView = async () => {
+const historyDiffModalOpen = computed(
+	() => uiStore.modalsById[WORKFLOW_HISTORY_DIFF_MODAL_KEY]?.open === true,
+);
+
+const closeCompareView = async (): Promise<void> => {
 	if (uiStore.modalsById[WORKFLOW_HISTORY_DIFF_MODAL_KEY]?.open) {
 		uiStore.closeModal(WORKFLOW_HISTORY_DIFF_MODAL_KEY);
 	}
@@ -593,6 +596,10 @@ const closeCompareView = async () => {
 		query,
 	});
 };
+
+function onHistoryDiffOpenUpdate(open: boolean) {
+	if (!open) void closeCompareView();
+}
 
 watchEffect(() => {
 	const shouldOpenDiffModal = Boolean(
@@ -645,9 +652,9 @@ watchEffect(async () => {
 <template>
 	<div :class="$style.view">
 		<div :class="$style.header">
-			<N8nHeading tag="h2" size="medium">
+			<N8nText tag="h2" step="md">
 				{{ publishedWorkflow?.name }}
-			</N8nHeading>
+			</N8nText>
 			<span v-if="publishedWorkflow?.isArchived">
 				<N8nBadge class="ml-s" variant="outline" data-test-id="workflow-archived-tag">
 					{{ i18n.baseText('workflows.item.archived') }}
@@ -711,19 +718,20 @@ watchEffect(async () => {
 				@action="onAction"
 			/>
 		</div>
-		<Modal
+		<N8nDialog
 			v-if="isWorkflowDiffsEnabled && diffWithVersionId && versionId"
-			:name="WORKFLOW_HISTORY_DIFF_MODAL_KEY"
-			:custom-class="$style.workflowHistoryDiffModal"
-			height="100%"
-			width="100%"
-			max-width="100%"
-			max-height="100%"
-			:close-on-press-escape="false"
-			:show-close="false"
-			:before-close="closeCompareView"
+			:open="historyDiffModalOpen"
+			size="cover"
+			:show-close-button="false"
+			:close-on-escape="false"
+			:aria-label="i18n.baseText('workflowDiff.compare')"
+			:container-class="$style.workflowHistoryDiffModal"
+			@update:open="onHistoryDiffOpenUpdate"
 		>
-			<template #content>
+			<N8nDialogBody
+				:class="$style.workflowHistoryDiffBody"
+				data-test-id="workflowHistoryDiff-modal"
+			>
 				<WorkflowHistoryDiff
 					:key="`${versionId}:${diffWithVersionId}`"
 					:workflow-id="workflowId"
@@ -733,8 +741,8 @@ watchEffect(async () => {
 					@versions-change="onDiffVersionsChange"
 					@close="closeCompareView"
 				/>
-			</template>
-		</Modal>
+			</N8nDialogBody>
+		</N8nDialog>
 	</div>
 </template>
 <style module lang="scss">
@@ -799,21 +807,11 @@ watchEffect(async () => {
 }
 
 .workflowHistoryDiffModal {
-	margin-bottom: 0;
-	border-radius: 0;
+	--n8n-dialog-content--padding: 0;
+	overflow: hidden;
+}
 
-	:global(.el-dialog__header) {
-		display: none;
-		padding: 0;
-		margin: 0;
-	}
-
-	:global(.el-dialog__body) {
-		padding: 0;
-	}
-
-	:global(.el-dialog__headerbtn) {
-		display: none;
-	}
+.workflowHistoryDiffBody {
+	overflow: hidden;
 }
 </style>

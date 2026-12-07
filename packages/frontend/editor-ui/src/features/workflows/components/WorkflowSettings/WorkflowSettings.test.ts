@@ -10,9 +10,12 @@ import { createComponentRenderer } from '@/__tests__/render';
 import { createTestWorkflow } from '@/__tests__/mocks';
 import { getDropdownItems, mockedStore, type MockedStore } from '@/__tests__/utils';
 import { EnterpriseEditionFeature, EXECUTE_WORKFLOW_NODE_TYPE } from '@/app/constants';
+import { WORKFLOW_SETTINGS_MODAL_KEY } from '@/app/constants/modals';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import { useUIStore } from '@/app/stores/ui.store';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import WorkflowSettingsVue from '@/features/workflows/components/WorkflowSettings/WorkflowSettings.vue';
+
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -20,6 +23,7 @@ import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import type { Project } from '@/features/collaboration/projects/projects.types';
 import * as restApiClient from '@n8n/rest-api-client';
+import type { WorkflowHistory } from '@n8n/rest-api-client';
 import { mock } from 'vitest-mock-extended';
 import type { Scope } from '@n8n/permissions';
 import { BINARY_MODE_COMBINED } from 'n8n-workflow';
@@ -27,6 +31,16 @@ import {
 	useWorkflowDocumentStore,
 	createWorkflowDocumentId,
 } from '@/app/stores/workflowDocument.store';
+import {
+	confirmEngineV2Switch,
+	type EngineCompatibilityReason,
+} from '@n8n/frontend-module-engine-v2';
+import { mockEngineV2Compatibility } from '@n8n/frontend-module-engine-v2/__tests__/mocks';
+
+function expectFieldDisabled(field: HTMLElement, disabled = true) {
+	if (disabled) expect(field).toHaveAttribute('data-disabled');
+	else expect(field).not.toHaveAttribute('data-disabled');
+}
 
 const toast = {
 	showMessage: vi.fn(),
@@ -61,6 +75,16 @@ vi.mock('@n8n/rest-api-client', async (importOriginal) => {
 	};
 });
 
+vi.mock('@n8n/frontend-module-engine-v2', async (importOriginal) => ({
+	...(await importOriginal<object>()),
+	confirmEngineV2Switch: vi.fn(),
+}));
+
+const openEngineV2Findings = vi.fn();
+vi.mock('@/app/composables/useOpenEngineV2Findings', () => ({
+	useOpenEngineV2Findings: () => openEngineV2Findings,
+}));
+
 const getSecuritySettings = vi.fn();
 vi.mock('@n8n/rest-api-client/api/security-settings', () => ({
 	getSecuritySettings: (...args: unknown[]) => getSecuritySettings(...args),
@@ -87,10 +111,6 @@ let searchWorkflowsSpy: MockInstance<(typeof workflowsListStore)['searchWorkflow
 let workflowDocumentStore: ReturnType<typeof useWorkflowDocumentStore>;
 
 const workflowSettingsStubs = {
-	Modal: {
-		template:
-			'<div role="dialog"><slot name="header" /><slot name="content" /><slot name="footer" /></div>',
-	},
 	// Stub N8nSwitch to prevent spurious update:model-value emissions in jsdom.
 	// userEvent.click simulates pointer movement that can trigger the switch
 	// during mouse path traversal, toggling executionTimeout and breaking save.
@@ -169,6 +189,7 @@ describe('WorkflowSettingsVue', () => {
 			redactionEnforcement: { floor: 'off' },
 		});
 		pinia = createTestingPinia({ stubActions: false });
+		useUIStore().openModal(WORKFLOW_SETTINGS_MODAL_KEY);
 		workflowsStore = mockedStore(useWorkflowsStore);
 		workflowsListStore = mockedStore(useWorkflowsListStore);
 		settingsStore = mockedStore(useSettingsStore);
@@ -221,7 +242,6 @@ describe('WorkflowSettingsVue', () => {
 	});
 
 	it.each([
-		['workflow-settings-execution-order', 'workflowSettings.executionLogic.placeholder'],
 		['workflow-settings-error-workflow', 'workflowSettings.errorWorkflow.placeholder'],
 		['workflow-settings-timezone', 'workflowSettings.timezone.placeholder'],
 	])('should localize the placeholder of %s', async (testId, key) => {
@@ -236,6 +256,28 @@ describe('WorkflowSettingsVue', () => {
 			await flushPromises();
 
 			expect(getByTestId(testId).outerHTML).toContain('Translated placeholder');
+		} finally {
+			i18nInstance.global.locale.value = originalLocale;
+			i18n.clearCache();
+		}
+	});
+
+	it('should localize the selected execution logic label', async () => {
+		const originalLocale = i18nInstance.global.locale.value;
+		i18nInstance.global.setLocaleMessage('test-locale', {
+			'workflowSettings.executionLogic.v1.title': 'Translated logic',
+		});
+		i18nInstance.global.locale.value = 'test-locale';
+		i18n.clearCache();
+
+		try {
+			settingsStore.settings.enterprise[EnterpriseEditionFeature.Sharing] = false;
+			const { getByTestId } = createComponent({ pinia });
+			await flushPromises();
+
+			expect(getByTestId('workflow-settings-execution-order').textContent).toContain(
+				'Translated logic',
+			);
 		} finally {
 			i18nInstance.global.locale.value = originalLocale;
 			i18n.clearCache();
@@ -300,9 +342,7 @@ describe('WorkflowSettingsVue', () => {
 		const { getByTestId, queryByTestId } = createComponent({ pinia });
 		await flushPromises();
 
-		expect(
-			within(getByTestId('workflow-caller-policy-select')).getByRole('combobox'),
-		).toBeDisabled();
+		expectFieldDisabled(getByTestId('workflow-caller-policy-select'));
 		expect(queryByTestId('workflow-caller-policy-workflow-ids')).not.toBeInTheDocument();
 	});
 
@@ -585,6 +625,35 @@ describe('WorkflowSettingsVue', () => {
 		},
 	);
 
+	it.each([
+		['saveManualExecutions', 'Save', true, 'workflow-settings-save-manual-executions'],
+		['saveManualExecutions', 'Do not save', false, 'workflow-settings-save-manual-executions'],
+		['saveExecutionProgress', 'Save', true, 'workflow-settings-save-execution-progress'],
+		['saveExecutionProgress', 'Do not save', false, 'workflow-settings-save-execution-progress'],
+	] as const)(
+		'should save %s "%s" as the boolean %s',
+		async (setting, optionLabel, expected, testId) => {
+			const { getByTestId, getByRole } = createComponent({ pinia });
+			await flushPromises();
+
+			const dropdownItems = await getDropdownItems(getByTestId(testId));
+			const option = Array.from(dropdownItems).find(
+				(item) => item.textContent?.trim() === optionLabel,
+			);
+			if (!option) {
+				throw new Error(`Missing option ${optionLabel}`);
+			}
+			await userEvent.click(option);
+			await userEvent.click(getByRole('button', { name: 'Save' }));
+			await flushPromises();
+
+			// The select emits the option key as a string. The saved value must stay a boolean.
+			const [, data] = workflowsStore.updateWorkflow.mock.calls[0];
+			expect(data.settings?.[setting]).toBe(expected);
+			expect(workflowDocumentStore.getSettingsSnapshot()[setting]).toBe(expected);
+		},
+	);
+
 	it('should save time saved per execution correctly', async () => {
 		workflowDocumentStore.setSettings({ timeSavedMode: 'fixed' });
 		const { getByTestId, getByRole } = createComponent({ pinia });
@@ -729,8 +798,8 @@ describe('WorkflowSettingsVue', () => {
 			const dropdownItems = await getDropdownItems(
 				getByTestId('workflow-settings-engine-type-select'),
 			);
-			const selectedItem = Array.from(dropdownItems).find((item) =>
-				item.classList.contains('selected'),
+			const selectedItem = Array.from(dropdownItems).find(
+				(item) => item.getAttribute('data-state') === 'checked',
 			);
 			expect(selectedItem).toHaveTextContent(label);
 		});
@@ -814,15 +883,252 @@ describe('WorkflowSettingsVue', () => {
 			);
 		});
 
+		describe('Engine v2 compatibility', () => {
+			const nodeReason = (code: EngineCompatibilityReason['code']): EngineCompatibilityReason => ({
+				code,
+				kind: 'temporary',
+				severity: 'blocking',
+				nodeId: 'node-1',
+				nodeName: 'HTTP Request',
+				message: `${code}.`,
+			});
+			const workflowReason: EngineCompatibilityReason = {
+				code: 'REDACTION_POLICY',
+				kind: 'temporary',
+				severity: 'warning',
+				message: 'Redaction.',
+			};
+			// Two reasons on one node and one on the workflow: two issues.
+			const reasons = [nodeReason('RETRY_ON_FAIL'), nodeReason('EXECUTE_ONCE'), workflowReason];
+
+			async function selectEngine(getByTestId: (id: string) => HTMLElement, engine: 'v1' | 'v2') {
+				const dropdownItems = await getDropdownItems(
+					getByTestId('workflow-settings-engine-type-select'),
+				);
+				await userEvent.click(dropdownItems[engine === 'v2' ? 1 : 0]);
+				await flushPromises();
+			}
+
+			const selectedEngine = (getByTestId: (id: string) => HTMLElement) =>
+				getByTestId('workflow-settings-engine-type-select').textContent?.trim();
+
+			beforeEach(() => {
+				vi.mocked(confirmEngineV2Switch).mockResolvedValue(false);
+			});
+
+			it('describes both engines in the dropdown', async () => {
+				const { getByTestId } = createComponent({ pinia });
+				await flushPromises();
+
+				const dropdownItems = await getDropdownItems(
+					getByTestId('workflow-settings-engine-type-select'),
+				);
+				expect(dropdownItems[0]).toHaveTextContent(
+					'The current execution engine. It supports every node and setting.',
+				);
+				expect(dropdownItems[1]).toHaveTextContent(
+					"The next generation of the n8n execution engine. More scalable, performant, and reliable. Try it early, while it's in beta.",
+				);
+			});
+
+			it('shows no compatibility warning and runs no check when Settings opens', async () => {
+				const { checkWorkflow } = mockEngineV2Compatibility({ reasons });
+				workflowDocumentStore.setSettings({ engineType: 'v2' });
+
+				const { queryByText } = createComponent({ pinia });
+				await flushPromises();
+
+				expect(queryByText(/compatibility issues? with Engine v2/)).not.toBeInTheDocument();
+				expect(checkWorkflow).not.toHaveBeenCalled();
+				expect(confirmEngineV2Switch).not.toHaveBeenCalled();
+			});
+
+			it('asks for confirmation when the user selects v2 and the workflow has issues', async () => {
+				mockEngineV2Compatibility({ reasons });
+
+				const { getByTestId } = createComponent({ pinia });
+				await flushPromises();
+				await selectEngine(getByTestId, 'v2');
+
+				expect(confirmEngineV2Switch).toHaveBeenCalledWith({
+					count: 2,
+					hasBlocking: true,
+					hasPublishedVersion: false,
+				});
+			});
+
+			it('tells the confirmation that the workflow has a published version', async () => {
+				mockEngineV2Compatibility({ reasons });
+				workflowDocumentStore.setActiveState({
+					activeVersionId: 'version-1',
+					activeVersion: mock<WorkflowHistory>({ versionId: 'version-1', settings: {} }),
+				});
+
+				const { getByTestId } = createComponent({ pinia });
+				await flushPromises();
+				await selectEngine(getByTestId, 'v2');
+
+				expect(confirmEngineV2Switch).toHaveBeenCalledWith(
+					expect.objectContaining({ hasPublishedVersion: true }),
+				);
+			});
+
+			it('restores the earlier value on "Keep Engine v1", so Save sends no engineType', async () => {
+				mockEngineV2Compatibility({ reasons });
+				vi.mocked(confirmEngineV2Switch).mockResolvedValue(false);
+
+				const { getByTestId, getByRole } = createComponent({ pinia });
+				await flushPromises();
+				await selectEngine(getByTestId, 'v2');
+
+				expect(selectedEngine(getByTestId)).toBe('v1');
+				expect(workflowsStore.updateWorkflow).not.toHaveBeenCalled();
+
+				await userEvent.click(getByRole('button', { name: 'Save' }));
+				const [, data] = workflowsStore.updateWorkflow.mock.calls[0];
+				expect(data.settings).not.toHaveProperty('engineType');
+				expect(openEngineV2Findings).not.toHaveBeenCalled();
+			});
+
+			it('restores v1 on "Keep Engine v1" when v1 was stored', async () => {
+				mockEngineV2Compatibility({ reasons });
+				workflowDocumentStore.setSettings({ engineType: 'v1' });
+
+				const { getByTestId } = createComponent({ pinia });
+				await flushPromises();
+				await selectEngine(getByTestId, 'v2');
+
+				expect(selectedEngine(getByTestId)).toBe('v1');
+			});
+
+			it('saves v2 and opens the findings on "Switch and fix issues"', async () => {
+				mockEngineV2Compatibility({ reasons });
+				vi.mocked(confirmEngineV2Switch).mockResolvedValue(true);
+				workflowsStore.updateWorkflow.mockResolvedValue(createTestWorkflow({ id: '1' }));
+
+				const { getByTestId } = createComponent({ pinia });
+				await flushPromises();
+				await selectEngine(getByTestId, 'v2');
+
+				expect(workflowsStore.updateWorkflow).toHaveBeenCalledWith(
+					'1',
+					expect.objectContaining({
+						settings: expect.objectContaining({ engineType: 'v2' }),
+					}),
+				);
+				expect(openEngineV2Findings).toHaveBeenCalledWith('1');
+			});
+
+			it('stays on v2 and opens no findings when the save fails', async () => {
+				mockEngineV2Compatibility({ reasons });
+				vi.mocked(confirmEngineV2Switch).mockResolvedValue(true);
+				workflowsStore.updateWorkflow.mockRejectedValue(new Error('Conflict'));
+
+				const { getByTestId } = createComponent({ pinia });
+				await flushPromises();
+				await selectEngine(getByTestId, 'v2');
+
+				expect(toast.showError).toHaveBeenCalled();
+				expect(openEngineV2Findings).not.toHaveBeenCalled();
+				expect(selectedEngine(getByTestId)).toBe('v2 (Beta)');
+			});
+
+			it('asks nothing when the user selects v2 and the workflow has no issues', async () => {
+				mockEngineV2Compatibility({ reasons: [] });
+
+				const { getByTestId, getByRole } = createComponent({ pinia });
+				await flushPromises();
+				await selectEngine(getByTestId, 'v2');
+				await userEvent.click(getByRole('button', { name: 'Save' }));
+
+				expect(confirmEngineV2Switch).not.toHaveBeenCalled();
+				expect(workflowsStore.updateWorkflow).toHaveBeenCalledWith(
+					expect.any(String),
+					expect.objectContaining({
+						settings: expect.objectContaining({ engineType: 'v2' }),
+					}),
+				);
+			});
+
+			it('asks nothing when the user selects v1', async () => {
+				mockEngineV2Compatibility({ reasons });
+				workflowDocumentStore.setSettings({ engineType: 'v2' });
+
+				const { getByTestId } = createComponent({ pinia });
+				await flushPromises();
+				await selectEngine(getByTestId, 'v1');
+
+				expect(confirmEngineV2Switch).not.toHaveBeenCalled();
+			});
+
+			it('checks the settings as Save sends them, so a redaction floor adds no issue', async () => {
+				vi.spyOn(settingsStore, 'isModuleActive').mockReturnValue(true);
+				settingsStore.settings.enterprise[EnterpriseEditionFeature.DataRedaction] = true;
+				getSecuritySettings.mockResolvedValue({
+					...DEFAULT_SECURITY_SETTINGS,
+					redactionEnforcement: { floor: 'production' },
+				});
+				workflowDocumentStore.setSettings({ redactionPolicy: 'none' });
+				// The real rule: any redaction policy other than "none" is a warning.
+				const { checkWorkflow } = mockEngineV2Compatibility({
+					reasons: (workflow) =>
+						(workflow.settings?.redactionPolicy ?? 'none') === 'none' ? [] : [workflowReason],
+				});
+
+				const { getByTestId, getByRole } = createComponent({ pinia });
+				await flushPromises();
+
+				// The floor shows production as redacted, but Save keeps the stored policy.
+				expect(getByTestId('workflow-settings-redact-production-select')).toHaveTextContent(
+					'Redact',
+				);
+				await selectEngine(getByTestId, 'v2');
+				expect(confirmEngineV2Switch).not.toHaveBeenCalled();
+
+				await userEvent.click(getByRole('button', { name: 'Save' }));
+				const [, data] = workflowsStore.updateWorkflow.mock.calls[0];
+				expect(checkWorkflow).toHaveBeenLastCalledWith(
+					expect.objectContaining({
+						settings: expect.objectContaining({ redactionPolicy: data.settings?.redactionPolicy }),
+					}),
+				);
+			});
+
+			it('follows a change to another setting in the same form', async () => {
+				mockEngineV2Compatibility({
+					reasons: (workflow) =>
+						(workflow.settings?.redactionPolicy ?? 'none') === 'none' ? [] : [workflowReason],
+				});
+				settingsStore.settings.enterprise[EnterpriseEditionFeature.DataRedaction] = true;
+				projectsStore.personalProject = mock<Project>({
+					scopes: ['workflow:enableRedaction', 'workflow:disableRedaction'],
+				});
+
+				const { getByTestId } = createComponent({ pinia });
+				await flushPromises();
+
+				const dropdownItems = await getDropdownItems(
+					getByTestId('workflow-settings-redact-production-select'),
+				);
+				await userEvent.click(dropdownItems[1]);
+				await flushPromises();
+				await selectEngine(getByTestId, 'v2');
+
+				expect(confirmEngineV2Switch).toHaveBeenCalledWith({
+					count: 1,
+					hasBlocking: false,
+					hasPublishedVersion: false,
+				});
+			});
+		});
+
 		it('should disable the select if env is read-only', async () => {
 			sourceControlStore.preferences.branchReadOnly = true;
 
 			const { getByTestId } = createComponent({ pinia });
 			await flushPromises();
 
-			expect(
-				within(getByTestId('workflow-settings-engine-type-select')).getByRole('combobox'),
-			).toBeDisabled();
+			expectFieldDisabled(getByTestId('workflow-settings-engine-type-select'));
 		});
 
 		it('should disable the select if user has no permission to update workflow', async () => {
@@ -838,9 +1144,7 @@ describe('WorkflowSettingsVue', () => {
 			const { getByTestId } = createComponent({ pinia });
 			await flushPromises();
 
-			expect(
-				within(getByTestId('workflow-settings-engine-type-select')).getByRole('combobox'),
-			).toBeDisabled();
+			expectFieldDisabled(getByTestId('workflow-settings-engine-type-select'));
 		});
 	});
 
@@ -947,7 +1251,7 @@ describe('WorkflowSettingsVue', () => {
 			await waitFor(() => {
 				expect(toast.showMessage).toHaveBeenCalledWith(
 					expect.objectContaining({
-						title: 'Execution Logic changed',
+						title: 'Execution logic changed',
 						type: 'warning',
 						duration: 0,
 					}),
@@ -958,7 +1262,7 @@ describe('WorkflowSettingsVue', () => {
 		it('should not show warning when binary mode does not change', async () => {
 			workflowDocumentStore.setSettings({ executionOrder: 'v0', binaryMode: 'separate' });
 
-			const { getByTestId } = createComponent({ pinia });
+			const { getByTestId, getByRole } = createComponent({ pinia });
 			await flushPromises();
 
 			toast.showMessage.mockClear();
@@ -967,25 +1271,14 @@ describe('WorkflowSettingsVue', () => {
 				getByTestId('workflow-settings-execution-order'),
 			);
 			await userEvent.click(dropdownItems[1]);
-
-			await new Promise((resolve) => setTimeout(resolve, 100));
-
-			expect(toast.showMessage).not.toHaveBeenCalled();
-		});
-
-		it('should default to v1 execution order when not set', async () => {
-			workflowDocumentStore.setSettings({
-				executionOrder: 'v1',
-			});
-
-			const { getByTestId } = createComponent({ pinia });
+			await userEvent.click(getByRole('button', { name: 'Save' }));
 			await flushPromises();
 
-			const dropdownItems = await getDropdownItems(
-				getByTestId('workflow-settings-execution-order'),
-			);
-
-			expect(dropdownItems[1]).toHaveTextContent('v1');
+			expect(toast.showMessage).toHaveBeenCalledTimes(1);
+			expect(toast.showMessage).toHaveBeenCalledWith({
+				title: 'Workflow settings saved',
+				type: 'success',
+			});
 		});
 
 		it('should disable execution order dropdown when environment is read-only', async () => {
@@ -994,11 +1287,9 @@ describe('WorkflowSettingsVue', () => {
 			const { getByTestId } = createComponent({ pinia });
 			await flushPromises();
 
-			const executionOrderDropdown = within(
-				getByTestId('workflow-settings-execution-order'),
-			).getByRole('combobox');
+			const executionOrderDropdown = getByTestId('workflow-settings-execution-order');
 
-			expect(executionOrderDropdown).toBeDisabled();
+			expectFieldDisabled(executionOrderDropdown);
 		});
 
 		it('should disable execution order dropdown when user has no update permission', async () => {
@@ -1019,11 +1310,9 @@ describe('WorkflowSettingsVue', () => {
 			const { getByTestId } = createComponent({ pinia });
 			await flushPromises();
 
-			const executionOrderDropdown = within(
-				getByTestId('workflow-settings-execution-order'),
-			).getByRole('combobox');
+			const executionOrderDropdown = getByTestId('workflow-settings-execution-order');
 
-			expect(executionOrderDropdown).toBeDisabled();
+			expectFieldDisabled(executionOrderDropdown);
 		});
 	});
 
@@ -1463,14 +1752,10 @@ describe('WorkflowSettingsVue', () => {
 			const { getByTestId } = createComponent({ pinia });
 			await flushPromises();
 
-			const productionCombobox = within(
-				getByTestId('workflow-settings-redact-production-select'),
-			).getByRole('combobox');
-			const manualCombobox = within(
-				getByTestId('workflow-settings-redact-manual-select'),
-			).getByRole('combobox');
-			expect(productionCombobox).toBeDisabled();
-			expect(manualCombobox).toBeDisabled();
+			const productionCombobox = getByTestId('workflow-settings-redact-production-select');
+			const manualCombobox = getByTestId('workflow-settings-redact-manual-select');
+			expectFieldDisabled(productionCombobox);
+			expectFieldDisabled(manualCombobox);
 		});
 
 		it('should render redaction policy when module is active and user has scope', async () => {
@@ -1629,16 +1914,12 @@ describe('WorkflowSettingsVue', () => {
 			await flushPromises();
 
 			// Current policy is 'none' (default), so enabling = requires enableRedaction → unlocked
-			const productionCombobox = within(
-				getByTestId('workflow-settings-redact-production-select'),
-			).getByRole('combobox');
-			expect(productionCombobox).not.toBeDisabled();
+			const productionCombobox = getByTestId('workflow-settings-redact-production-select');
+			expectFieldDisabled(productionCombobox, false);
 
 			// Manual select stays disabled until production is set to redact (workflow-level invariant).
-			const manualCombobox = within(
-				getByTestId('workflow-settings-redact-manual-select'),
-			).getByRole('combobox');
-			expect(manualCombobox).toBeDisabled();
+			const manualCombobox = getByTestId('workflow-settings-redact-manual-select');
+			expectFieldDisabled(manualCombobox);
 		});
 
 		it('should disable dropdowns when policy is active and user has only enableRedaction scope', async () => {
@@ -1662,16 +1943,12 @@ describe('WorkflowSettingsVue', () => {
 			await flushPromises();
 
 			await waitFor(() => {
-				const productionCombobox = within(
-					getByTestId('workflow-settings-redact-production-select'),
-				).getByRole('combobox');
-				expect(productionCombobox).toBeDisabled();
+				const productionCombobox = getByTestId('workflow-settings-redact-production-select');
+				expectFieldDisabled(productionCombobox);
 			});
 
-			const manualCombobox = within(
-				getByTestId('workflow-settings-redact-manual-select'),
-			).getByRole('combobox');
-			expect(manualCombobox).toBeDisabled();
+			const manualCombobox = getByTestId('workflow-settings-redact-manual-select');
+			expectFieldDisabled(manualCombobox);
 		});
 
 		it('should disable production redaction select and force "Redact" when dynamic credentials are configured', async () => {
@@ -1714,8 +1991,7 @@ describe('WorkflowSettingsVue', () => {
 			});
 
 			const productionSelect = getByTestId('workflow-settings-redact-production-select');
-			const input = productionSelect.querySelector('input');
-			expect(input).toBeDisabled();
+			expectFieldDisabled(productionSelect);
 		});
 
 		describe('manual requires production', () => {
@@ -1744,10 +2020,8 @@ describe('WorkflowSettingsVue', () => {
 				const { getByTestId } = createComponent({ pinia });
 				await flushPromises();
 
-				const manualCombobox = within(
-					getByTestId('workflow-settings-redact-manual-select'),
-				).getByRole('combobox');
-				expect(manualCombobox).toBeDisabled();
+				const manualCombobox = getByTestId('workflow-settings-redact-manual-select');
+				expectFieldDisabled(manualCombobox);
 			});
 
 			it('keeps manual select enabled when production is set to redact', async () => {
@@ -1756,10 +2030,8 @@ describe('WorkflowSettingsVue', () => {
 				const { getByTestId } = createComponent({ pinia });
 				await flushPromises();
 
-				const manualCombobox = within(
-					getByTestId('workflow-settings-redact-manual-select'),
-				).getByRole('combobox');
-				expect(manualCombobox).not.toBeDisabled();
+				const manualCombobox = getByTestId('workflow-settings-redact-manual-select');
+				expectFieldDisabled(manualCombobox, false);
 			});
 
 			it('coerces manual back to default when production drops to default and persists redactionPolicy: none on save', async () => {
@@ -1769,10 +2041,8 @@ describe('WorkflowSettingsVue', () => {
 				await flushPromises();
 
 				// Sanity check: both selects start as "Redact"
-				const manualInput = getByTestId('workflow-settings-redact-manual-select').querySelector(
-					'input',
-				) as HTMLInputElement;
-				expect(manualInput.value).toBe('Redact');
+				const manualSelect = getByTestId('workflow-settings-redact-manual-select');
+				expect(manualSelect).toHaveTextContent('Redact');
 
 				const productionItems = await getDropdownItems(
 					getByTestId('workflow-settings-redact-production-select'),
@@ -1782,7 +2052,7 @@ describe('WorkflowSettingsVue', () => {
 				await flushPromises();
 
 				// Manual select should have visibly reset to "Default - Do not redact"
-				expect(manualInput.value).toBe('Default - Do not redact');
+				expect(manualSelect).toHaveTextContent('Default - Do not redact');
 
 				toast.showError.mockClear();
 				await userEvent.click(getByRole('button', { name: 'Save' }));
@@ -1805,10 +2075,120 @@ describe('WorkflowSettingsVue', () => {
 				// No other lock is in play.
 				expect(queryByTestId('workflow-settings-redaction-floor-lock')).not.toBeInTheDocument();
 
-				const manualCombobox = within(
+				const manualCombobox = getByTestId('workflow-settings-redact-manual-select');
+				expectFieldDisabled(manualCombobox);
+			});
+
+			// IAM-1852: RedactionContextHook upgrades stored manual-only policies to redact both channels.
+			it('shows production as redacted and keeps manual editable for a stored manual-only policy', async () => {
+				setUpManualRequiresProduction({ redactionPolicy: 'manual-only' });
+
+				const { getByTestId } = createComponent({ pinia });
+				await flushPromises();
+
+				const productionSelect = getByTestId('workflow-settings-redact-production-select');
+				const manualSelect = getByTestId('workflow-settings-redact-manual-select');
+
+				expect(productionSelect).toHaveTextContent('Redact');
+				expect(manualSelect).toHaveTextContent('Redact');
+				expectFieldDisabled(productionSelect, false);
+				expectFieldDisabled(manualSelect, false);
+			});
+
+			// IAM-1852: Authorized users must be able to clear a stored manual-only policy to none in one save.
+			it('clears a stored manual-only policy to none in one save when production is set to default', async () => {
+				setUpManualRequiresProduction({ redactionPolicy: 'manual-only' });
+
+				const { getByTestId, getByRole } = createComponent({ pinia });
+				await flushPromises();
+
+				const manualSelect = getByTestId('workflow-settings-redact-manual-select');
+
+				const productionItems = await getDropdownItems(
+					getByTestId('workflow-settings-redact-production-select'),
+				);
+				expect(productionItems[0]).toHaveTextContent('Default - Do not redact');
+				await userEvent.click(productionItems[0]);
+				await flushPromises();
+
+				// Query the manual select before Save, because Save closes the modal.
+				expect(manualSelect).toHaveTextContent('Default - Do not redact');
+
+				toast.showError.mockClear();
+				await userEvent.click(getByRole('button', { name: 'Save' }));
+				expect(toast.showError).not.toHaveBeenCalled();
+
+				expect(workflowsStore.updateWorkflow).toHaveBeenCalledWith(
+					expect.any(String),
+					expect.objectContaining({
+						settings: expect.objectContaining({ redactionPolicy: 'none' }),
+					}),
+				);
+			});
+
+			it('preserves a stored manual-only policy when saved without redaction changes', async () => {
+				setUpManualRequiresProduction({ redactionPolicy: 'manual-only' });
+
+				const { getByRole } = createComponent({ pinia });
+				await flushPromises();
+
+				toast.showError.mockClear();
+				await userEvent.click(getByRole('button', { name: 'Save' }));
+				expect(toast.showError).not.toHaveBeenCalled();
+
+				expect(workflowsStore.updateWorkflow).toHaveBeenCalledWith(
+					expect.any(String),
+					expect.objectContaining({
+						settings: expect.objectContaining({ redactionPolicy: 'manual-only' }),
+					}),
+				);
+			});
+
+			it('saves non-manual when only manual is set to default for a stored manual-only policy', async () => {
+				setUpManualRequiresProduction({ redactionPolicy: 'manual-only' });
+
+				const { getByTestId, getByRole } = createComponent({ pinia });
+				await flushPromises();
+
+				const manualItems = await getDropdownItems(
 					getByTestId('workflow-settings-redact-manual-select'),
-				).getByRole('combobox');
-				expect(manualCombobox).toBeDisabled();
+				);
+				expect(manualItems[0]).toHaveTextContent('Default - Do not redact');
+				await userEvent.click(manualItems[0]);
+				await flushPromises();
+
+				toast.showError.mockClear();
+				await userEvent.click(getByRole('button', { name: 'Save' }));
+				expect(toast.showError).not.toHaveBeenCalled();
+
+				expect(workflowsStore.updateWorkflow).toHaveBeenCalledWith(
+					expect.any(String),
+					expect.objectContaining({
+						settings: expect.objectContaining({ redactionPolicy: 'non-manual' }),
+					}),
+				);
+			});
+
+			it('disables both selects for a stored manual-only policy when user lacks disableRedaction scope', async () => {
+				setUpManualRequiresProduction({ redactionPolicy: 'manual-only' });
+				projectsStore.personalProject = mock<Project>({ scopes: ['workflow:enableRedaction'] });
+
+				const { getByTestId, getByRole } = createComponent({ pinia });
+				await flushPromises();
+
+				expectFieldDisabled(getByTestId('workflow-settings-redact-production-select'));
+				expectFieldDisabled(getByTestId('workflow-settings-redact-manual-select'));
+
+				toast.showError.mockClear();
+				await userEvent.click(getByRole('button', { name: 'Save' }));
+				expect(toast.showError).not.toHaveBeenCalled();
+
+				expect(workflowsStore.updateWorkflow).toHaveBeenCalledWith(
+					expect.any(String),
+					expect.objectContaining({
+						settings: expect.objectContaining({ redactionPolicy: 'manual-only' }),
+					}),
+				);
 			});
 		});
 
@@ -1958,22 +2338,16 @@ describe('WorkflowSettingsVue', () => {
 				const { getByTestId, getAllByTestId } = createComponent({ pinia });
 				await flushPromises();
 
-				const productionInput = within(
-					getByTestId('workflow-settings-redact-production-select'),
-				).getByRole('combobox');
-				expect(productionInput).toBeDisabled();
-				expect(
-					getByTestId('workflow-settings-redact-production-select').querySelector('input')?.value,
-				).toBe('Redact');
+				const productionInput = getByTestId('workflow-settings-redact-production-select');
+				expectFieldDisabled(productionInput);
+				expect(productionInput).toHaveTextContent('Redact');
 
 				const floorIcons = getAllByTestId('workflow-settings-redaction-floor-lock');
 				expect(floorIcons).toHaveLength(1);
 
 				// Production was coerced to 'redact', so the IAM-697 rule no longer blocks the manual select.
-				const manualInput = within(getByTestId('workflow-settings-redact-manual-select')).getByRole(
-					'combobox',
-				);
-				expect(manualInput).not.toBeDisabled();
+				const manualInput = getByTestId('workflow-settings-redact-manual-select');
+				expectFieldDisabled(manualInput, false);
 			});
 
 			it('locks both selects with floor copy under floor "all"', async () => {
@@ -1982,21 +2356,12 @@ describe('WorkflowSettingsVue', () => {
 				const { getByTestId, getAllByTestId } = createComponent({ pinia });
 				await flushPromises();
 
-				const productionInput = within(
-					getByTestId('workflow-settings-redact-production-select'),
-				).getByRole('combobox');
-				const manualInput = within(getByTestId('workflow-settings-redact-manual-select')).getByRole(
-					'combobox',
-				);
-				expect(productionInput).toBeDisabled();
-				expect(manualInput).toBeDisabled();
-
-				expect(
-					getByTestId('workflow-settings-redact-production-select').querySelector('input')?.value,
-				).toBe('Redact');
-				expect(
-					getByTestId('workflow-settings-redact-manual-select').querySelector('input')?.value,
-				).toBe('Redact');
+				const productionInput = getByTestId('workflow-settings-redact-production-select');
+				const manualInput = getByTestId('workflow-settings-redact-manual-select');
+				expectFieldDisabled(productionInput);
+				expectFieldDisabled(manualInput);
+				expect(productionInput).toHaveTextContent('Redact');
+				expect(manualInput).toHaveTextContent('Redact');
 
 				expect(getAllByTestId('workflow-settings-redaction-floor-lock')).toHaveLength(2);
 			});
@@ -2007,14 +2372,10 @@ describe('WorkflowSettingsVue', () => {
 				const { getByTestId, queryByTestId } = createComponent({ pinia });
 				await flushPromises();
 
-				const productionInput = within(
-					getByTestId('workflow-settings-redact-production-select'),
-				).getByRole('combobox');
-				const manualInput = within(getByTestId('workflow-settings-redact-manual-select')).getByRole(
-					'combobox',
-				);
-				expect(productionInput).not.toBeDisabled();
-				expect(manualInput).not.toBeDisabled();
+				const productionInput = getByTestId('workflow-settings-redact-production-select');
+				const manualInput = getByTestId('workflow-settings-redact-manual-select');
+				expectFieldDisabled(productionInput, false);
+				expectFieldDisabled(manualInput, false);
 				expect(queryByTestId('workflow-settings-redaction-floor-lock')).not.toBeInTheDocument();
 				expect(getSecuritySettings).toHaveBeenCalled();
 			});
@@ -2037,10 +2398,8 @@ describe('WorkflowSettingsVue', () => {
 				const { getByTestId, queryByText } = createComponent({ pinia });
 				await flushPromises();
 
-				const manualInput = within(getByTestId('workflow-settings-redact-manual-select')).getByRole(
-					'combobox',
-				);
-				expect(manualInput).not.toBeDisabled();
+				const manualInput = getByTestId('workflow-settings-redact-manual-select');
+				expectFieldDisabled(manualInput, false);
 				// IAM-697 hint must not be shown — production is forced to redact.
 				expect(
 					queryByText(
@@ -2110,10 +2469,11 @@ describe('WorkflowSettingsVue', () => {
 				// Production is floor-locked to "Redact"; manual stays editable. Turning manual on
 				// implies production (IAM-697), so the genuine, intended save is "all".
 				const manualSelect = getByTestId('workflow-settings-redact-manual-select');
-				await userEvent.click(within(manualSelect).getByRole('combobox'));
-				const redactOption = await within(document.body as HTMLElement).findByRole('option', {
-					name: 'Redact',
-				});
+				const manualItems = await getDropdownItems(manualSelect);
+				const redactOption = Array.from(manualItems).find((item) =>
+					item.textContent?.includes('Redact'),
+				);
+				if (!redactOption) throw new Error('Redact option is not in the list');
 				await userEvent.click(redactOption);
 				await flushPromises();
 
@@ -2156,14 +2516,10 @@ describe('WorkflowSettingsVue', () => {
 				const { getByTestId, queryByTestId } = createComponent({ pinia });
 				await flushPromises();
 
-				const productionInput = within(
-					getByTestId('workflow-settings-redact-production-select'),
-				).getByRole('combobox');
-				const manualInput = within(getByTestId('workflow-settings-redact-manual-select')).getByRole(
-					'combobox',
-				);
-				expect(productionInput).not.toBeDisabled();
-				expect(manualInput).not.toBeDisabled();
+				const productionInput = getByTestId('workflow-settings-redact-production-select');
+				const manualInput = getByTestId('workflow-settings-redact-manual-select');
+				expectFieldDisabled(productionInput, false);
+				expectFieldDisabled(manualInput, false);
 				expect(queryByTestId('workflow-settings-redaction-floor-lock')).not.toBeInTheDocument();
 			});
 
@@ -2177,17 +2533,92 @@ describe('WorkflowSettingsVue', () => {
 				const { getByTestId, queryByTestId } = createComponent({ pinia });
 				await flushPromises();
 
-				const productionInput = within(
-					getByTestId('workflow-settings-redact-production-select'),
-				).getByRole('combobox');
-				const manualInput = within(getByTestId('workflow-settings-redact-manual-select')).getByRole(
-					'combobox',
-				);
-				expect(productionInput).toBeDisabled();
-				expect(manualInput).toBeDisabled();
+				const productionInput = getByTestId('workflow-settings-redact-production-select');
+				const manualInput = getByTestId('workflow-settings-redact-manual-select');
+				expectFieldDisabled(productionInput);
+				expectFieldDisabled(manualInput);
 
 				// No floor-lock indicator under floor "off" (the lock comes from missing permission).
 				expect(queryByTestId('workflow-settings-redaction-floor-lock')).not.toBeInTheDocument();
+			});
+
+			it('preserves a stored manual-only policy and locks production under floor "production"', async () => {
+				setUpFloor({ floor: 'production', redactionPolicy: 'manual-only' });
+
+				const { getByTestId, getAllByTestId, getByRole } = createComponent({ pinia });
+				await flushPromises();
+
+				const productionSelect = getByTestId('workflow-settings-redact-production-select');
+				const manualSelect = getByTestId('workflow-settings-redact-manual-select');
+
+				expect(productionSelect).toHaveTextContent('Redact');
+				expect(manualSelect).toHaveTextContent('Redact');
+				expectFieldDisabled(productionSelect);
+				expectFieldDisabled(manualSelect, false);
+				expect(getAllByTestId('workflow-settings-redaction-floor-lock')).toHaveLength(1);
+
+				toast.showError.mockClear();
+				await userEvent.click(getByRole('button', { name: 'Save' }));
+				expect(toast.showError).not.toHaveBeenCalled();
+
+				expect(workflowsStore.updateWorkflow).toHaveBeenCalledWith(
+					expect.any(String),
+					expect.objectContaining({
+						settings: expect.objectContaining({ redactionPolicy: 'manual-only' }),
+					}),
+				);
+			});
+
+			it('persists "non-manual" when manual is set to default for a stored manual-only policy under floor "production"', async () => {
+				setUpFloor({ floor: 'production', redactionPolicy: 'manual-only' });
+
+				const { getByTestId, getByRole } = createComponent({ pinia });
+				await flushPromises();
+
+				const manualItems = await getDropdownItems(
+					getByTestId('workflow-settings-redact-manual-select'),
+				);
+				expect(manualItems[0]).toHaveTextContent('Default - Do not redact');
+				await userEvent.click(manualItems[0]);
+				await flushPromises();
+
+				toast.showError.mockClear();
+				await userEvent.click(getByRole('button', { name: 'Save' }));
+				expect(toast.showError).not.toHaveBeenCalled();
+
+				expect(workflowsStore.updateWorkflow).toHaveBeenCalledWith(
+					expect.any(String),
+					expect.objectContaining({
+						settings: expect.objectContaining({ redactionPolicy: 'non-manual' }),
+					}),
+				);
+			});
+
+			it('preserves a stored manual-only policy and locks both selects under floor "all"', async () => {
+				setUpFloor({ floor: 'all', redactionPolicy: 'manual-only' });
+
+				const { getByTestId, getAllByTestId, getByRole } = createComponent({ pinia });
+				await flushPromises();
+
+				const productionSelect = getByTestId('workflow-settings-redact-production-select');
+				const manualSelect = getByTestId('workflow-settings-redact-manual-select');
+
+				expect(productionSelect).toHaveTextContent('Redact');
+				expect(manualSelect).toHaveTextContent('Redact');
+				expectFieldDisabled(productionSelect);
+				expectFieldDisabled(manualSelect);
+				expect(getAllByTestId('workflow-settings-redaction-floor-lock')).toHaveLength(2);
+
+				toast.showError.mockClear();
+				await userEvent.click(getByRole('button', { name: 'Save' }));
+				expect(toast.showError).not.toHaveBeenCalled();
+
+				expect(workflowsStore.updateWorkflow).toHaveBeenCalledWith(
+					expect.any(String),
+					expect.objectContaining({
+						settings: expect.objectContaining({ redactionPolicy: 'manual-only' }),
+					}),
+				);
 			});
 		});
 	});

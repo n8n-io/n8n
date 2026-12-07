@@ -256,13 +256,11 @@ export class SelfHealingConfigurationRepository extends BaseRepository<SelfHeali
 
 	/** Current adoption counts for the daily telemetry snapshot. */
 	async getAdoptionCounts() {
-		const [configurations, watchedWorkflowCount] = await Promise.all([
-			this.find({
-				select: { projectId: true, scope: true, enabled: true, includeSubWorkflows: true },
-			}),
-			this.countWatchedWorkflows(),
-		]);
+		const configurations = await this.find({
+			select: { projectId: true, scope: true, enabled: true, includeSubWorkflows: true },
+		});
 		const enabled = configurations.filter((configuration) => configuration.enabled);
+		const watchedWorkflowCount = enabled.length > 0 ? await this.countWatchedWorkflows() : 0;
 		return {
 			configurationCount: configurations.length,
 			enabledProjectCount: new Set(enabled.map(({ projectId }) => projectId)).size,

@@ -48,6 +48,9 @@ export const tableRLC: INodeProperties = {
 	default: { mode: 'list', value: '' },
 	required: true,
 	description: 'The table you want to work on',
+	typeOptions: {
+		loadOptionsDependsOn: ['database.value'],
+	},
 	modes: [
 		{
 			displayName: 'From List',
@@ -64,6 +67,33 @@ export const tableRLC: INodeProperties = {
 			name: 'name',
 			type: 'string',
 			placeholder: 'table_name',
+		},
+	],
+};
+
+export const databaseRLC: INodeProperties = {
+	displayName: 'Database',
+	name: 'database',
+	type: 'resourceLocator',
+	default: { mode: 'list', value: '' },
+	description:
+		'The database that contains the table. Leave empty to use the database of the credential.',
+	modes: [
+		{
+			displayName: 'From List',
+			name: 'list',
+			type: 'list',
+			placeholder: 'Leave empty to use the credential database',
+			typeOptions: {
+				searchListMethod: 'searchDatabases',
+				searchable: true,
+			},
+		},
+		{
+			displayName: 'Name',
+			name: 'name',
+			type: 'string',
+			placeholder: 'database_name',
 		},
 	],
 };
@@ -98,11 +128,30 @@ export const optionsCollection: INodeProperties = {
 				'Maximum amount of connections to the database, setting high value can lead to performance issues and potential database crashes',
 		},
 		{
+			displayName: 'Load Rows With LOAD DATA',
+			name: 'useLoadData',
+			type: 'boolean',
+			default: false,
+			description:
+				'Whether to send all rows in one LOAD DATA LOCAL statement, which is faster for many rows. The server must have local_infile set to ON. With Skip on Conflict off, a skipped row or a server warning stops the load, and InnoDB tables then keep none of the rows. The output is one item with the number of inserted rows and the server warnings, without notes.',
+			displayOptions: {
+				show: {
+					'@version': [{ _cnd: { gte: 2.5 } }],
+					'/operation': ['insert'],
+				},
+			},
+		},
+		{
 			displayName: 'Query Batching',
 			name: 'queryBatching',
 			type: 'options',
 			noDataExpression: true,
 			description: 'The way queries should be sent to the database',
+			displayOptions: {
+				hide: {
+					useLoadData: [true],
+				},
+			},
 			options: [
 				{
 					name: 'Single Query',
@@ -146,7 +195,7 @@ export const optionsCollection: INodeProperties = {
 				'Choose from the list, or specify IDs using an <a href="https://docs.n8n.io/code/expressions/" target="_blank">expression</a>',
 			typeOptions: {
 				loadOptionsMethod: 'getColumnsMultiOptions',
-				loadOptionsDependsOn: ['table.value'],
+				loadOptionsDependsOn: ['database.value', 'table.value'],
 			},
 			default: [],
 			displayOptions: {
@@ -191,7 +240,7 @@ export const optionsCollection: INodeProperties = {
 			type: 'options',
 			options: [
 				{
-					name: 'Low Prioirity',
+					name: 'Low Priority',
 					value: 'LOW_PRIORITY',
 					description:
 						'Delays execution of the INSERT until no other clients are reading from the table',
@@ -204,10 +253,14 @@ export const optionsCollection: INodeProperties = {
 				},
 			],
 			default: 'LOW_PRIORITY',
-			description: 'Ignore any ignorable errors that occur while executing the INSERT statement',
+			description:
+				'The priority to give the INSERT statement. MySQL applies it only to storage engines with table-level locking, such as MyISAM, and not to InnoDB.',
 			displayOptions: {
 				show: {
 					'/operation': ['insert'],
+				},
+				hide: {
+					useLoadData: [true],
 				},
 			},
 		},
@@ -243,6 +296,11 @@ export const optionsCollection: INodeProperties = {
 			default: false,
 			description:
 				'Whether to show in output details of the ofexecuted query for each statement, or just confirmation of success',
+			displayOptions: {
+				hide: {
+					useLoadData: [true],
+				},
+			},
 		},
 		{
 			displayName: 'Skip on Conflict',
@@ -287,7 +345,7 @@ export const selectRowsFixedCollection: INodeProperties = {
 					placeholder: 'e.g. ID',
 					typeOptions: {
 						loadOptionsMethod: 'getColumns',
-						loadOptionsDependsOn: ['schema.value', 'table.value'],
+						loadOptionsDependsOn: ['database.value', 'table.value'],
 					},
 				},
 				{
@@ -341,7 +399,7 @@ export const sortFixedCollection: INodeProperties = {
 					default: '',
 					typeOptions: {
 						loadOptionsMethod: 'getColumns',
-						loadOptionsDependsOn: ['schema.value', 'table.value'],
+						loadOptionsDependsOn: ['database.value', 'table.value'],
 					},
 				},
 				{
@@ -394,7 +452,7 @@ export const startAfterFixedCollection: INodeProperties = {
 					default: '',
 					typeOptions: {
 						loadOptionsMethod: 'getColumns',
-						loadOptionsDependsOn: ['schema.value', 'table.value'],
+						loadOptionsDependsOn: ['database.value', 'table.value'],
 					},
 				},
 				{

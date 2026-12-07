@@ -161,6 +161,26 @@ describe('Agent service accounts', () => {
 		await expectServiceAccountWithPersonalProject(agent.id, 'Imported Agent');
 	});
 
+	it('does not collect the traces of an agent created from a complete definition', async () => {
+		agentsConfig.allowReportingTraces = true;
+		try {
+			const project = await createTeamProject();
+			const owner = await createOwner();
+
+			const agent = await agentsService.create(project.id, 'Imported Agent', {
+				id: nanoid(),
+				definition: { name: 'Imported Agent', tools: {}, config: null, tasks: new Map() },
+				user: owner,
+				actor: { kind: 'user', user: owner },
+			});
+
+			// The owner of the target instance decides, not the package.
+			expect(await agentRepo.findCollectTraces(agent.id)).toBe(false);
+		} finally {
+			agentsConfig.allowReportingTraces = false;
+		}
+	});
+
 	it('rejects an imported agent with a blank name', async () => {
 		const project = await createTeamProject();
 		const owner = await createOwner();
@@ -289,6 +309,7 @@ describe('Agent service accounts', () => {
 			await Container.get(SystemAgentRegistrationService).register({
 				agentId,
 				name: 'Assistant',
+				authorizeUser: async () => true,
 				authorize: async () => true,
 				prepareTurn: vi.fn(),
 			});

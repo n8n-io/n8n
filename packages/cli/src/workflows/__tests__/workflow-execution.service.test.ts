@@ -14,11 +14,14 @@ import type {
 	WorkflowHistory,
 	WorkflowRepository,
 } from '@n8n/db';
+import type { PolicyCleared } from '@n8n/decorators';
+import { Container } from '@n8n/di';
 import type { IDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { toITaskData } from '@test/helpers';
 import type { ErrorReporter } from 'n8n-core';
 import {
 	NodeConnectionTypes,
+	BINARY_MODE_COMBINED,
 	type IConnections,
 	type INode,
 	type INodeExecutionData,
@@ -35,6 +38,7 @@ import { mock } from 'vitest-mock-extended';
 
 import type { WorkflowRequest } from '../workflow.request';
 
+import { BinaryDataAccessService } from '@/binary-data/binary-data-access.service';
 import { DuplicateExecutionError } from '@/errors/duplicate-execution.error';
 import { ExecutionAlreadyResumingError } from '@/errors/execution-already-resuming.error';
 import { PreExecuteBlockedError } from '@/errors/pre-execute-blocked.error';
@@ -110,7 +114,7 @@ const secondHackerNewsNode: INode = {
 const mockOwnershipService = () => {
 	const ownershipService = mock<OwnershipService>();
 	ownershipService.getWorkflowProjectCached.mockResolvedValue(
-		mock<Project>({ id: 'test-project-id', name: 'Test Project' }),
+		mock<Project>({ id: 'test-project-id', name: 'Test Project', type: 'team' }),
 	);
 	return ownershipService;
 };
@@ -241,6 +245,37 @@ describe('WorkflowExecutionService', () => {
 				undefined,
 			);
 		});
+
+		test('grants only binary data that the trigger is allowed to read', async () => {
+			const node = mock<INode>();
+			const workflow = mock<IWorkflowBase>({ id: 'workflow-id', nodes: [node] });
+			const triggerData: INodeExecutionData[][] = [
+				[
+					{
+						json: {},
+						binary: {
+							created: { data: '', mimeType: 'text/plain', id: 'created-id' },
+							unavailable: { data: '', mimeType: 'text/plain', id: 'unavailable-id' },
+						},
+					},
+				],
+			];
+			const binaryDataAccess =
+				mock<NonNullable<IWorkflowExecuteAdditionalData['binaryDataAccess']>>();
+			binaryDataAccess.isAllowed.mockImplementation(async (id) => id === 'created-id');
+
+			await workflowExecutionService.runWorkflow(
+				workflow,
+				node,
+				triggerData,
+				mock<IWorkflowExecuteAdditionalData>({ binaryDataAccess }),
+				'trigger',
+			);
+
+			const runData = workflowRunner.run.mock.calls.at(-1)?.[0];
+			expect(runData?.binaryDataAccess).toEqual(['created-id']);
+			expect(runData?.executionData?.binaryDataAccess).toEqual(['created-id']);
+		});
 	});
 
 	describe('runPolledWorkflow()', () => {
@@ -253,6 +288,7 @@ describe('WorkflowExecutionService', () => {
 		});
 		const cursor = { lastItemId: 'a' };
 		const pollItems = [[{ json: { id: 1 } }]];
+		const admission = mock<PolicyCleared<'executionAdmission'>>();
 		let responsePromise: MockProxy<IDeferredPromise<IExecuteResponsePromiseData>>;
 
 		const runPolledWorkflow = async (items: INodeExecutionData[][] = pollItems) =>
@@ -295,7 +331,15 @@ describe('WorkflowExecutionService', () => {
 			});
 			workflowRunner.run.mockResolvedValue('exec-9');
 			workflowRunner.establishContextForPersistence.mockResolvedValue(undefined);
-			workflowRunner.prepareNewExecution.mockResolvedValue(undefined);
+			workflowRunner.prepareNewExecution.mockResolvedValue({ admission });
+		});
+
+		test('passes the admission token of the poll to the cursor commit', async () => {
+			await runPolledWorkflow();
+
+			expect(pollCursorService.commitWithExecution).toHaveBeenCalledWith(
+				expect.objectContaining({ admission }),
+			);
 		});
 
 		test('commits the poll items as the trigger data of a new execution for the polled node', async () => {
@@ -313,6 +357,35 @@ describe('WorkflowExecutionService', () => {
 			expect(committedPayload().data.executionData?.nodeExecutionStack).toEqual([
 				{ node, data: { main: pollItems }, source: null },
 			]);
+		});
+
+		test('commits only binary data that the poll is allowed to read', async () => {
+			const binaryDataAccess =
+				mock<NonNullable<IWorkflowExecuteAdditionalData['binaryDataAccess']>>();
+			binaryDataAccess.isAllowed.mockImplementation(async (id) => id === 'created-id');
+			const items: INodeExecutionData[][] = [
+				[
+					{
+						json: {},
+						binary: {
+							created: { data: '', mimeType: 'text/plain', id: 'created-id' },
+							unavailable: { data: '', mimeType: 'text/plain', id: 'unavailable-id' },
+						},
+					},
+				],
+			];
+
+			await workflowExecutionService.runPolledWorkflow(
+				workflow,
+				node,
+				items,
+				mock<IWorkflowExecuteAdditionalData>({ binaryDataAccess }),
+				'trigger',
+				cursor,
+				responsePromise,
+			);
+
+			expect(committedPayload().data.binaryDataAccess).toEqual(['created-id']);
 		});
 
 		test('masks the trigger items before the payload is committed', async () => {
@@ -389,7 +462,7 @@ describe('WorkflowExecutionService', () => {
 			const callOrder: string[] = [];
 			workflowRunner.prepareNewExecution.mockImplementation(async () => {
 				callOrder.push('prepare');
-				return undefined;
+				return { admission };
 			});
 			pollCursorService.commitWithExecution.mockImplementation(async ({ payload }) => {
 				callOrder.push('commit');
@@ -686,6 +759,101 @@ describe('WorkflowExecutionService', () => {
 			vi.mocked(nodeTypes.getByNameAndVersion).mockReset();
 		});
 
+		test('grants only readable binary data, including nested combined-mode data', async () => {
+			const binaryDataAccessService = mock<BinaryDataAccessService>();
+			binaryDataAccessService.hasReadAccess.mockImplementation(
+				async (_user, id) => id !== 'unreadable-id',
+			);
+			Container.set(BinaryDataAccessService, binaryDataAccessService);
+			const user = mock<User>({ id: 'user-id' });
+			const workflowData = mock<IWorkflowBase>({
+				nodes: [webhookNode, hackerNewsNode],
+				connections: createMainConnection(hackerNewsNode.name, webhookNode.name),
+				settings: { binaryMode: BINARY_MODE_COMBINED },
+			});
+			const binary = (id: string) => ({ data: '', mimeType: 'text/plain', id });
+			const runPayload: WorkflowRequest.PartialManualExecutionToDestinationPayload = {
+				runData: {
+					[webhookNode.name]: [
+						{
+							startTime: 0,
+							executionTime: 0,
+							executionIndex: 0,
+							source: [],
+							data: {
+								main: [
+									[
+										{
+											json: { nested: { attachment: binary('nested-id') } },
+											binary: {
+												readable: binary('readable-id'),
+												unreadable: binary('unreadable-id'),
+											},
+										},
+									],
+								],
+							},
+						},
+					],
+				},
+				destinationNode: { nodeName: hackerNewsNode.name, mode: 'inclusive' },
+			};
+			nodeTypes.getByNameAndVersion.mockReturnValueOnce(
+				mock<INodeType>({ description: { group: [] } }),
+			);
+			workflowRunner.run.mockResolvedValue('execution-id');
+
+			await workflowExecutionService.executeManually({ workflowData, payload: runPayload, user });
+
+			expect(workflowRunner.run.mock.calls[0][0].binaryDataAccess).toEqual([
+				'readable-id',
+				'nested-id',
+			]);
+		});
+
+		test('does not grant binary data embedded in JSON in default mode', async () => {
+			const binaryDataAccessService = mock<BinaryDataAccessService>();
+			binaryDataAccessService.hasReadAccess.mockResolvedValue(true);
+			Container.set(BinaryDataAccessService, binaryDataAccessService);
+			const user = mock<User>({ id: 'user-id' });
+			const workflowData = mock<IWorkflowBase>({
+				nodes: [webhookNode, hackerNewsNode],
+				connections: createMainConnection(hackerNewsNode.name, webhookNode.name),
+			});
+			const binary = (id: string) => ({ data: '', mimeType: 'text/plain', id });
+			const runPayload: WorkflowRequest.PartialManualExecutionToDestinationPayload = {
+				runData: {
+					[webhookNode.name]: [
+						{
+							startTime: 0,
+							executionTime: 0,
+							executionIndex: 0,
+							source: [],
+							data: {
+								main: [
+									[
+										{
+											json: { attachment: binary('json-id') },
+											binary: { file: binary('binary-id') },
+										},
+									],
+								],
+							},
+						},
+					],
+				},
+				destinationNode: { nodeName: hackerNewsNode.name, mode: 'inclusive' },
+			};
+			nodeTypes.getByNameAndVersion.mockReturnValueOnce(
+				mock<INodeType>({ description: { group: [] } }),
+			);
+			workflowRunner.run.mockResolvedValue('execution-id');
+
+			await workflowExecutionService.executeManually({ workflowData, payload: runPayload, user });
+
+			expect(workflowRunner.run.mock.calls[0][0].binaryDataAccess).toEqual(['binary-id']);
+		});
+
 		test('should call `WorkflowRunner.run()` with correct parameters with default partial execution logic', async () => {
 			const executionId = 'fake-execution-id';
 			const userId = 'user-id';
@@ -728,6 +896,7 @@ describe('WorkflowExecutionService', () => {
 				dirtyNodeNames: runPayload.dirtyNodeNames,
 				projectId: 'test-project-id',
 				projectName: 'Test Project',
+				projectType: 'team',
 			});
 			expect(result).toEqual({ executionId });
 		});
@@ -833,6 +1002,7 @@ describe('WorkflowExecutionService', () => {
 				userId,
 				projectId: 'test-project-id',
 				projectName: 'Test Project',
+				projectType: 'team',
 			});
 			expect(result).toEqual({ executionId });
 		});
@@ -899,6 +1069,7 @@ describe('WorkflowExecutionService', () => {
 				triggerToStartFrom: { name: pinnedTrigger.name },
 				projectId: 'test-project-id',
 				projectName: 'Test Project',
+				projectType: 'team',
 			});
 			expect(result).toEqual({ executionId });
 		});
@@ -961,6 +1132,7 @@ describe('WorkflowExecutionService', () => {
 				triggerToStartFrom: runPayload.triggerToStartFrom,
 				projectId: 'test-project-id',
 				projectName: 'Test Project',
+				projectType: 'team',
 			});
 			expect(result).toEqual({ executionId });
 		});
@@ -1291,6 +1463,27 @@ describe('WorkflowExecutionService', () => {
 					expect(result).toEqual({ executionId: 'fake-execution-id' });
 				});
 
+				test('passes the telemetry metadata to the run', async () => {
+					const workflowData = toWorkflowData([formTriggerNode]);
+					const runPayload: WorkflowRequest.FullManualExecutionFromUnknownTriggerPayload = {
+						destinationNode: { nodeName: hackerNewsNode.name, mode: 'inclusive' },
+					};
+					defaultTestWebhooks.needsTriggerEvent.mockResolvedValue(false);
+					workflowRunner.run.mockResolvedValue('fake-execution-id');
+
+					await workflowExecutionService.executeManually({
+						workflowData,
+						payload: runPayload,
+						user,
+						waitForWebhook: false,
+						telemetryMetadata: { origin: { caller: 'public_api' } },
+					});
+
+					expect(workflowRunner.run).toHaveBeenCalledWith(
+						expect.objectContaining({ telemetryMetadata: { origin: { caller: 'public_api' } } }),
+					);
+				});
+
 				test('throws a 409 conflict for a run from a known trigger and registers no webhook', async () => {
 					const workflowData = toWorkflowData([formTriggerNode]);
 					const runPayload: WorkflowRequest.FullManualExecutionFromKnownTriggerPayload = {
@@ -1599,15 +1792,12 @@ describe('WorkflowExecutionService', () => {
 		});
 	});
 
-	describe('offloading manual executions to workers', () => {
-		let originalOffloadManualExecutionsToWorkers: string | undefined;
+	describe('manual executions in queue mode', () => {
 		let globalConfigMock: GlobalConfig;
 		let workflowRunnerMock: MockProxy<WorkflowRunner>;
 		let service: WorkflowExecutionService;
 
 		beforeEach(() => {
-			originalOffloadManualExecutionsToWorkers = process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS;
-			process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS = 'true';
 			globalConfigMock = mock<GlobalConfig>({ executions: { mode: 'queue' } });
 			workflowRunnerMock = mock<WorkflowRunner>();
 			workflowRunnerMock.run.mockResolvedValue('fake-execution-id');
@@ -1636,11 +1826,6 @@ describe('WorkflowExecutionService', () => {
 		});
 
 		afterEach(() => {
-			if (originalOffloadManualExecutionsToWorkers === undefined) {
-				delete process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS;
-			} else {
-				process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS = originalOffloadManualExecutionsToWorkers;
-			}
 			vi.clearAllMocks();
 		});
 
@@ -2135,7 +2320,7 @@ describe('WorkflowExecutionService', () => {
 			);
 
 			expect(workflowRunnerMock.run).not.toHaveBeenCalled();
-			const [payload] = executionPersistence.create.mock.calls[0];
+			const [payload] = executionPersistence.createRecordWithoutRun.mock.calls[0];
 			expect(payload.data.resultData.failedBeforeStart).toBe('policy');
 		});
 

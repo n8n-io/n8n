@@ -15,7 +15,7 @@ jobs:
   # ~30s cache hits rather than racing to build in parallel from cold.
   build:
     name: Install & Build
-    runs-on: blacksmith-4vcpu-ubuntu-2204
+    runs-on: ${{ github.event_name == 'schedule' && 'blacksmith-4vcpu-ubuntu-2204;scheduling=flex' || 'blacksmith-4vcpu-ubuntu-2204' }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -28,7 +28,7 @@ jobs:
     uses: ./.github/workflows/prepare-docker-reusable.yml
     with:
       build-variant: coverage
-      runner: blacksmith-8vcpu-ubuntu-2204
+      runner: ${{ github.event_name == 'schedule' && 'blacksmith-8vcpu-ubuntu-2204;scheduling=flex' || 'blacksmith-8vcpu-ubuntu-2204' }}
     secrets: inherit
 
   # Distribute the full e2e suite across shards by historical duration
@@ -38,7 +38,7 @@ jobs:
   generate-matrix:
     name: Generate shard matrix
     needs: build
-    runs-on: blacksmith-2vcpu-ubuntu-2204
+    runs-on: ${{ github.event_name == 'schedule' && 'blacksmith-2vcpu-ubuntu-2204;scheduling=flex' || 'blacksmith-2vcpu-ubuntu-2204' }}
     outputs:
       matrix: ${{ steps.gen.outputs.matrix }}
     steps:
@@ -59,6 +59,9 @@ jobs:
   e2e:
     name: E2E (coverage)
     needs: [prepare-docker, generate-matrix]
+    permissions:
+      contents: read
+      id-token: write
     uses: ./.github/workflows/test-e2e-reusable.yml
     with:
       test-mode: docker-artifact
@@ -66,7 +69,7 @@ jobs:
       # (keeps test-e2e-reusable coverage-agnostic). See run-coverage-shard.mjs.
       test-command: pnpm --filter=n8n-playwright coverage:shard
       workers: '1'
-      runner: blacksmith-4vcpu-ubuntu-2204
+      runner: ${{ github.event_name == 'schedule' && 'blacksmith-4vcpu-ubuntu-2204;scheduling=flex' || 'blacksmith-4vcpu-ubuntu-2204' }}
       timeout-minutes: 55
       pre-generated-matrix: ${{ needs.generate-matrix.outputs.matrix }}
       artifact-prefix: coverage
@@ -81,7 +84,7 @@ jobs:
   unit-coverage:
     name: ${{ matrix.name }}
     needs: build
-    runs-on: blacksmith-4vcpu-ubuntu-2204
+    runs-on: ${{ github.event_name == 'schedule' && 'blacksmith-4vcpu-ubuntu-2204;scheduling=flex' || 'blacksmith-4vcpu-ubuntu-2204' }}
     strategy:
       fail-fast: false
       matrix:
@@ -194,7 +197,7 @@ jobs:
     name: Aggregate Coverage
     needs: [e2e, unit-coverage, python-coverage]
     if: always() && needs.e2e.result != 'skipped' && needs.e2e.result != 'cancelled'
-    runs-on: blacksmith-4vcpu-ubuntu-2204
+    runs-on: ${{ github.event_name == 'schedule' && 'blacksmith-4vcpu-ubuntu-2204;scheduling=flex' || 'blacksmith-4vcpu-ubuntu-2204' }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -1,9 +1,10 @@
+import { AIMessage } from '@langchain/core/messages';
 import fc from 'fast-check';
 import type { EngineResponse, IDataObject } from 'n8n-workflow';
 import { NodeConnectionTypes } from 'n8n-workflow';
 
 import { buildSteps } from '../buildSteps';
-import type { RequestResponseMetadata } from '../types';
+import type { RequestResponseMetadata, ToolCallData } from '../types';
 
 describe('buildSteps', () => {
 	const itemIndex = 0;
@@ -2312,6 +2313,247 @@ describe('buildSteps', () => {
 				name: 'list_tickets',
 				input: { query: 'open tickets' },
 			});
+		});
+	});
+
+	describe('Previous requests stored as JSON between rounds', () => {
+		type ActionResponse = NonNullable<
+			EngineResponse<RequestResponseMetadata>['actionResponses']
+		>[number];
+
+		const buildToolResponse = (
+			nodeName: string,
+			id: string,
+			input: IDataObject,
+			metadata: Partial<RequestResponseMetadata> = {},
+		): ActionResponse => ({
+			action: {
+				actionType: 'ExecutionNodeAction',
+				nodeName,
+				input,
+				type: NodeConnectionTypes.AiTool,
+				id,
+				metadata: { itemIndex: 0, ...metadata },
+			},
+			data: {
+				data: { ai_tool: [[{ json: { result: 'ok' } }]] },
+				executionTime: 0,
+				startTime: 0,
+				executionIndex: 0,
+				source: [],
+			},
+		});
+
+		/** Runs one round, then stores its steps as JSON the way engine v2 does. */
+		const runRoundTrip = (firstRound: ActionResponse[]) => {
+			const firstSteps = buildSteps({ actionResponses: firstRound, metadata: {} }, itemIndex);
+			// eslint-disable-next-line n8n-local-rules/no-json-parse-json-stringify -- the test needs the exact JSON form that the round row stores
+			const storedSteps = JSON.parse(JSON.stringify(firstSteps)) as ToolCallData[];
+			const nextSteps = buildSteps(
+				{
+					actionResponses: [buildToolResponse('Next Tool', 'call_next', { query: 'next' })],
+					metadata: { previousRequests: storedSteps },
+				},
+				itemIndex,
+			);
+			return { firstSteps, storedSteps, nextSteps };
+		};
+
+		it('should revive serialized AIMessages with their tool calls', () => {
+			const { firstSteps, storedSteps, nextSteps } = runRoundTrip([
+				buildToolResponse(
+					'Calculator',
+					'call_1',
+					{ expression: '2+2' },
+					{ modelText: 'Let me add.' },
+				),
+				buildToolResponse('Weather', 'call_2', { location: 'NYC' }),
+			]);
+
+			// JSON leaves plain objects in the stored payload
+			expect(storedSteps[0].action.messageLog![0]).not.toBeInstanceOf(AIMessage);
+
+			expect(nextSteps).toHaveLength(3);
+			for (const index of [0, 1]) {
+				const revived = nextSteps[index].action.messageLog![0];
+				const original = firstSteps[index].action.messageLog![0];
+				expect(revived).toBeInstanceOf(AIMessage);
+				expect(revived.content).toEqual(original.content);
+				expect(revived.tool_calls).toEqual(original.tool_calls);
+				expect(revived.toDict()).toEqual(original.toDict());
+			}
+			expect(nextSteps[0].action.messageLog![0].content).toBe('Let me add.');
+			expect(nextSteps[1].action.messageLog![0].tool_calls).toEqual([
+				{ id: 'call_2', name: 'Weather', args: { location: 'NYC' }, type: 'tool_call' },
+			]);
+			expect(nextSteps[2].action.toolCallId).toBe('call_next');
+		});
+
+		it('should revive Anthropic thinking and redacted_thinking content blocks', () => {
+			const { firstSteps, nextSteps } = runRoundTrip([
+				buildToolResponse(
+					'Calculator',
+					'call_1',
+					{ expression: '2+2' },
+					{
+						anthropic: {
+							thinkingContent: 'I should add.',
+							thinkingType: 'thinking',
+							thinkingSignature: 'sig_1',
+						},
+					},
+				),
+				buildToolResponse(
+					'Weather',
+					'call_2',
+					{ location: 'NYC' },
+					{ anthropic: { thinkingContent: 'redacted_payload', thinkingType: 'redacted_thinking' } },
+				),
+			]);
+
+			const thinkingMessage = nextSteps[0].action.messageLog![0];
+			expect(thinkingMessage).toBeInstanceOf(AIMessage);
+			expect(thinkingMessage.content).toEqual([
+				{ type: 'thinking', thinking: 'I should add.', signature: 'sig_1' },
+				{ type: 'tool_use', id: 'call_1', name: 'Calculator', input: { expression: '2+2' } },
+			]);
+
+			const redactedMessage = nextSteps[1].action.messageLog![0];
+			expect(redactedMessage).toBeInstanceOf(AIMessage);
+			expect(redactedMessage.content).toEqual([
+				{ type: 'redacted_thinking', data: 'redacted_payload' },
+				{ type: 'tool_use', id: 'call_2', name: 'Weather', input: { location: 'NYC' } },
+			]);
+			expect(redactedMessage.toDict()).toEqual(firstSteps[1].action.messageLog![0].toDict());
+		});
+
+		it('should revive a shared Anthropic message for parallel tool calls', () => {
+			const anthropic = {
+				thinkingContent: '',
+				thinkingType: 'thinking' as const,
+				thinkingSignature: 'turn_signature',
+			};
+			const { firstSteps, nextSteps } = runRoundTrip([
+				buildToolResponse('Calculator', 'call_1', { expression: '2+2' }, { anthropic }),
+				buildToolResponse('Weather', 'call_2', { location: 'NYC' }, { anthropic }),
+			]);
+
+			expect(nextSteps[0].action.messageLog![0]).toBeInstanceOf(AIMessage);
+			expect(nextSteps[0].action.messageLog![0].toDict()).toEqual(
+				firstSteps[0].action.messageLog![0].toDict(),
+			);
+			expect(nextSteps[1].action.messageLog).toEqual([]);
+		});
+
+		it('should keep Gemini thought signatures in additional_kwargs', () => {
+			const google = { thoughtSignature: 'gemini_sig' };
+			const { firstSteps, nextSteps } = runRoundTrip([
+				buildToolResponse('Calculator', 'call_1', { expression: '2+2' }, { google }),
+				buildToolResponse('Weather', 'call_2', { location: 'NYC' }, { google }),
+			]);
+
+			const revived = nextSteps[0].action.messageLog![0];
+			expect(revived).toBeInstanceOf(AIMessage);
+			expect(revived.additional_kwargs).toEqual(
+				firstSteps[0].action.messageLog![0].additional_kwargs,
+			);
+			expect(revived.additional_kwargs.__gemini_function_call_thought_signatures__).toEqual({
+				call_1: 'gemini_sig',
+			});
+			expect(revived.additional_kwargs.signatures).toEqual(['gemini_sig', '']);
+			expect(revived.tool_calls).toHaveLength(2);
+		});
+
+		it('should keep DeepSeek reasoning_content in additional_kwargs', () => {
+			const { nextSteps } = runRoundTrip([
+				buildToolResponse(
+					'Calculator',
+					'call_1',
+					{ expression: '2+2' },
+					{ deepseek: { reasoningContent: 'Add the numbers.' } },
+				),
+			]);
+
+			const revived = nextSteps[0].action.messageLog![0];
+			expect(revived).toBeInstanceOf(AIMessage);
+			expect(revived.additional_kwargs.reasoning_content).toBe('Add the numbers.');
+			expect(revived.tool_calls).toHaveLength(1);
+		});
+
+		it('should return live AIMessages unchanged', () => {
+			const firstSteps = buildSteps(
+				{
+					actionResponses: [buildToolResponse('Calculator', 'call_1', { expression: '2+2' })],
+					metadata: {},
+				},
+				itemIndex,
+			);
+
+			const nextSteps = buildSteps(
+				{ actionResponses: [], metadata: { previousRequests: firstSteps } },
+				itemIndex,
+			);
+
+			expect(nextSteps[0].action.messageLog![0]).toBe(firstSteps[0].action.messageLog![0]);
+		});
+
+		it('should pass unrecognized messageLog entries through unchanged', () => {
+			const mockMessage = { content: 'mock', tool_calls: [] };
+			const serializedHumanMessage = {
+				lc: 1,
+				type: 'constructor',
+				id: ['langchain_core', 'messages', 'HumanMessage'],
+				kwargs: { content: 'hello' },
+			};
+			const serializedAIMessage = {
+				lc: 1,
+				type: 'constructor',
+				id: ['langchain_core', 'messages', 'AIMessage'],
+				kwargs: { content: 'hi', tool_calls: [] },
+			};
+			// Each entry breaks exactly one part of the serialized AIMessage shape
+			const nearMisses = [
+				{ ...serializedAIMessage, lc: 2 },
+				{ ...serializedAIMessage, type: 'not_implemented' },
+				{ ...serializedAIMessage, id: ['langchain_core', 'messages', 'AIMessage', 'extra'] },
+				{ ...serializedAIMessage, id: ['other_lib', 'messages', 'AIMessage'] },
+			];
+			const previousRequests = [
+				{
+					action: {
+						tool: 'previous_tool',
+						toolInput: {},
+						log: 'Previous log',
+						messageLog: [
+							mockMessage,
+							serializedHumanMessage,
+							null,
+							...nearMisses,
+						] as unknown as AIMessage[],
+						toolCallId: 'call_prev',
+						type: 'tool_call',
+					},
+					observation: 'previous result',
+				},
+			];
+
+			const result = buildSteps({ actionResponses: [], metadata: { previousRequests } }, itemIndex);
+
+			expect(result[0].action.messageLog![0]).toBe(mockMessage);
+			expect(result[0].action.messageLog![1]).toBe(serializedHumanMessage);
+			expect(result[0].action.messageLog![2]).toBeNull();
+			nearMisses.forEach((nearMiss, index) => {
+				expect(result[0].action.messageLog![3 + index]).toBe(nearMiss);
+			});
+		});
+
+		it('should not mutate the stored payload', () => {
+			const { storedSteps } = runRoundTrip([
+				buildToolResponse('Calculator', 'call_1', { expression: '2+2' }),
+			]);
+
+			expect(storedSteps[0].action.messageLog![0]).not.toBeInstanceOf(AIMessage);
+			expect(storedSteps[0].action.messageLog![0]).toMatchObject({ lc: 1, type: 'constructor' });
 		});
 	});
 });

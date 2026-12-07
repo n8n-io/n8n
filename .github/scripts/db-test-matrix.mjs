@@ -10,8 +10,25 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 export const POSTGRES_VERSIONS_PATH =
 	'packages/quality/environments/containers/postgres-versions.json';
 
-/** The matrix wall is bounded by its slowest leg, so a larger runner buys nothing. */
-const RUNNER = 'blacksmith-4vcpu-ubuntu-2204';
+/** Integration shards are I/O-bound, so 4vcpu runners balance wall clock and cost. */
+const INTEGRATION_RUNNER = 'blacksmith-4vcpu-bmi-n8n';
+/** Postgres migration suites are CPU-bound, so run them on 8vcpu runners. */
+const POSTGRES_MIGRATION_RUNNER = 'blacksmith-8vcpu-bmi-n8n';
+/** SQLite migration files run serially per process, so shard across 2vcpu runners. */
+const SQLITE_MIGRATION_RUNNER = 'blacksmith-2vcpu-bmi-n8n';
+
+/**
+ * Every leg splits its integration suite across this many runners. One runner per
+ * leg takes more than 10 minutes. Vitest splits files by path hash, not by duration,
+ * so the shards are not equal.
+ */
+export const INTEGRATION_SHARDS = 3;
+
+/**
+ * SQLite migration tests run serially inside one process, so split them across
+ * smaller runners to cut wall clock and spend.
+ */
+export const SQLITE_MIGRATION_SHARDS = 2;
 
 // Each shard of a leg runs one suite on its own runner, so use every CPU. The CI
 // default (half the CPUs) is for jobs that run many suites at once. Every test file
@@ -97,7 +114,9 @@ export function buildMatrix(versions, scope = 'full') {
 	return [
 		{
 			name: 'SQLite Pooled',
-			runner: RUNNER,
+			runner: INTEGRATION_RUNNER,
+			migrationRunner: SQLITE_MIGRATION_RUNNER,
+			migrationShards: SQLITE_MIGRATION_SHARDS,
 			'test-cmd': `pnpm --filter=n8n test:sqlite ${MAX_WORKERS}`,
 			'migration-cmd': 'pnpm test:sqlite:migrations',
 			'schema-check-cmd': 'pnpm --filter=@n8n/db schema:check:sqlite',
@@ -106,7 +125,9 @@ export function buildMatrix(versions, scope = 'full') {
 		},
 		...postgresLegs.map(({ major, image }) => ({
 			name: `Postgres ${major}`,
-			runner: RUNNER,
+			runner: INTEGRATION_RUNNER,
+			migrationRunner: POSTGRES_MIGRATION_RUNNER,
+			migrationShards: 1,
 			'test-cmd': `${TEST_RUN} --full-task=test:postgres:integration:tc --filter=n8n --only -- ${MAX_WORKERS}`,
 			'migration-cmd': `pnpm test:postgres:migrations:tc ${MAX_WORKERS}`,
 			'schema-check-cmd': image === primary ? 'pnpm --filter=@n8n/db schema:check:postgres' : '',
@@ -116,13 +137,6 @@ export function buildMatrix(versions, scope = 'full') {
 	];
 }
 
-/**
- * Every leg splits its integration suite across this many runners. One runner per
- * leg takes more than 10 minutes. Vitest splits files by path hash, not by duration,
- * so the shards are not equal.
- */
-export const INTEGRATION_SHARDS = 2;
-
 const PACKAGED_MODULES_CMD = `${TEST_RUN} --full-task=test:postgres --filter='./packages/modules/*/backend' --only -- ${MAX_WORKERS}`;
 
 /**
@@ -131,7 +145,8 @@ const PACKAGED_MODULES_CMD = `${TEST_RUN} --full-task=test:postgres --filter='./
  *
  * Integration: one job per leg and shard. The packaged backend module tests and the
  * schema-docs check do not shard, so only the first shard runs them.
- * Migration: one job per leg, not sharded.
+ * Migration: SQLite shards across 2vcpu runners; each Postgres leg runs one job on
+ * an 8vcpu runner.
  *
  * @param {PostgresVersions} versions
  * @param {'pr' | 'queue' | 'full'} scope
@@ -168,12 +183,28 @@ export function buildJobMatrices(versions, scope = 'full', { cliIntegrationRuns 
 		}),
 	);
 
-	const migration = legs.map((leg) => ({
-		name: `${leg.name} Migrations`,
-		runner: leg.runner,
-		'migration-cmd': leg['migration-cmd'],
-		TEST_IMAGE_POSTGRES: leg.TEST_IMAGE_POSTGRES,
-	}));
+	const migration = legs.flatMap((leg) => {
+		if (leg.migrationShards <= 1) {
+			return [
+				{
+					name: `${leg.name} Migrations`,
+					runner: leg.migrationRunner,
+					'migration-cmd': leg['migration-cmd'],
+					TEST_IMAGE_POSTGRES: leg.TEST_IMAGE_POSTGRES,
+				},
+			];
+		}
+
+		return Array.from({ length: leg.migrationShards }, (_, i) => {
+			const shard = `${i + 1}/${leg.migrationShards}`;
+			return {
+				name: `${leg.name} Migrations (${shard})`,
+				runner: leg.migrationRunner,
+				'migration-cmd': `${leg['migration-cmd']} --shard=${shard}`,
+				TEST_IMAGE_POSTGRES: leg.TEST_IMAGE_POSTGRES,
+			};
+		});
+	});
 
 	return { integration, migration };
 }

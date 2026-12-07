@@ -8,6 +8,7 @@ import {
 	type PageChangeDetails,
 	type ToolDefinition,
 } from '@n8n/mcp-browser';
+import { OperationalError } from '@n8n/errors';
 import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { z } from 'zod';
@@ -21,6 +22,7 @@ import {
 } from '../browser/cloud-browser-local-mcp-server';
 import type { BrowserDomainGate } from '../browser/browser.helpers';
 import type { CloudBrowserSessionProvider } from '../browser/cloud-browser-session-provider';
+import type { SavedLoginPolicy } from '../browser/cloud-browser-saved-login-policy';
 
 describe('CloudBrowserLocalMcpServer', () => {
 	const scope = { userId: 'user-1', threadId: 'thread-1', taskId: 'task-1' };
@@ -59,6 +61,13 @@ describe('CloudBrowserLocalMcpServer', () => {
 		description: `Browser: ${host}`,
 	});
 
+	/** The payload of a confirmation request, or `undefined` for any other result. */
+	const confirmationRequest = (result: McpToolCallResult): unknown => {
+		const text = result.content[0]?.type === 'text' ? result.content[0].text : '';
+		if (!result.isError || !text.startsWith(GATEWAY_CONFIRMATION_REQUIRED_PREFIX)) return;
+		return JSON.parse(text.slice(GATEWAY_CONFIRMATION_REQUIRED_PREFIX.length));
+	};
+
 	function fakeToolkit() {
 		const navigate = {
 			name: 'browser_navigate',
@@ -86,10 +95,15 @@ describe('CloudBrowserLocalMcpServer', () => {
 			onDisconnect?: (reason: string, details?: { blockingExtensionIds: string[] }) => void;
 			getPageUrl: Mock<(pageId: string) => string | undefined>;
 			getTargetId: Mock<(pageId: string) => Promise<string | undefined>>;
+			clearSiteDataExcept: Mock<(domain: string) => Promise<void>>;
+			hasVisitedOnlySite: Mock<(domain: string) => boolean>;
 		} = {
 			onDisconnect: connectionOnDisconnect,
 			getPageUrl: vi.fn(),
 			getTargetId: vi.fn(async (pageId: string) => `target-${pageId}`),
+			clearSiteDataExcept: vi.fn().mockResolvedValue(undefined),
+			// Most tests visit other sites, or do not care.
+			hasVisitedOnlySite: vi.fn().mockReturnValue(false),
 		};
 		const state = { activePageId: 'page-1', adapter };
 		const click = {
@@ -134,14 +148,8 @@ describe('CloudBrowserLocalMcpServer', () => {
 			execute: vi.fn(),
 			getAffectedResources: () => [],
 		};
-		const cookies = {
-			name: 'browser_cookies',
-			inputSchema: z.object({}),
-			execute: vi.fn(),
-			getAffectedResources: () => [],
-		};
 		return {
-			tools: [navigate, click, createCredential, tabList, tabClose, connect, cookies],
+			tools: [navigate, click, createCredential, tabList, tabClose, connect],
 			connection,
 			adapter,
 			connectionOnDisconnect,
@@ -152,7 +160,14 @@ describe('CloudBrowserLocalMcpServer', () => {
 		};
 	}
 
-	function setup() {
+	function setup(options: { savedLoginPolicy?: SavedLoginPolicy } = {}) {
+		// A test can pass `savedLoginPolicy: undefined` to open the server without a policy.
+		let savedLoginPolicy: SavedLoginPolicy | undefined =
+			'savedLoginPolicy' in options ? options.savedLoginPolicy : { mode: 'all', sites: [] };
+		/** Changes the admin's rules while the server runs. */
+		const setSavedLoginPolicy = (policy: SavedLoginPolicy) => {
+			savedLoginPolicy = policy;
+		};
 		const sessionProvider = mock<CloudBrowserSessionProvider>();
 		// Sessions created and not yet released, so a test can check what is left open.
 		const openSessions = new Set<string>();
@@ -161,11 +176,13 @@ describe('CloudBrowserLocalMcpServer', () => {
 			sessionCount++;
 			const id = `sess-${sessionCount}`;
 			openSessions.add(id);
-			return { id, connectUrl: `wss://connect/${sessionCount}` };
+			return { id, connectUrl: `wss://connect/${sessionCount}`, regionId: 'eu-central-1' };
 		});
 		sessionProvider.releaseSession.mockImplementation(async (_scope, id) => {
 			openSessions.delete(id);
 		});
+		sessionProvider.createLoginProfile.mockResolvedValue('login-profile-1');
+		sessionProvider.listSavedLoginProfiles.mockResolvedValue([]);
 		const toolkits: Array<ReturnType<typeof fakeToolkit>> = [];
 		const createToolkit = vi.fn((connectUrl?: string) => {
 			const toolkit = fakeToolkit();
@@ -181,6 +198,7 @@ describe('CloudBrowserLocalMcpServer', () => {
 		const server = new CloudBrowserLocalMcpServer({
 			scope,
 			sessionProvider,
+			getSavedLoginPolicy: savedLoginPolicy && (() => savedLoginPolicy!),
 			createToolkit,
 			toolContext: { dir: '/tmp' },
 			domainGate,
@@ -198,6 +216,7 @@ describe('CloudBrowserLocalMcpServer', () => {
 			logger,
 			tracker,
 			domainGate,
+			setSavedLoginPolicy,
 		};
 	}
 
@@ -238,12 +257,6 @@ describe('CloudBrowserLocalMcpServer', () => {
 		};
 		const toolOn = (toolkit: ReturnType<typeof fakeToolkit>, name: string) =>
 			toolkit.tools.find((tool) => tool.name === name)!;
-		/** The payload of a confirmation request, or `undefined` for any other result. */
-		const confirmationRequest = (result: McpToolCallResult): unknown => {
-			const text = result.content[0]?.type === 'text' ? result.content[0].text : '';
-			if (!result.isError || !text.startsWith(GATEWAY_CONFIRMATION_REQUIRED_PREFIX)) return;
-			return JSON.parse(text.slice(GATEWAY_CONFIRMATION_REQUIRED_PREFIX.length));
-		};
 		const noHostResult = {
 			content: [
 				{
@@ -489,7 +502,7 @@ describe('CloudBrowserLocalMcpServer', () => {
 				let openSession!: () => void;
 				sessionProvider.createSession.mockImplementationOnce(async () => {
 					await new Promise<void>((resolve) => (openSession = resolve));
-					return { id: 'sess-1', connectUrl: 'wss://connect/1' };
+					return { id: 'sess-1', connectUrl: 'wss://connect/1', regionId: 'eu-central-1' };
 				});
 
 				const started = start({ url: 'https://example.com' });
@@ -538,6 +551,7 @@ describe('CloudBrowserLocalMcpServer', () => {
 
 			expect(sessionProvider.createSession).toHaveBeenCalledWith(scope, {
 				proxyCountry: undefined,
+				loginProfileId: 'login-profile-1',
 			});
 			expect(createToolkit).toHaveBeenCalledWith('wss://connect/1');
 			expect(toolkits[0].connection.connect).toHaveBeenCalled();
@@ -549,7 +563,10 @@ describe('CloudBrowserLocalMcpServer', () => {
 
 			await start({ url: 'https://example.com', proxyCountry: 'de' });
 
-			expect(sessionProvider.createSession).toHaveBeenCalledWith(scope, { proxyCountry: 'DE' });
+			expect(sessionProvider.createSession).toHaveBeenCalledWith(scope, {
+				proxyCountry: 'DE',
+				loginProfileId: 'login-profile-1',
+			});
 		});
 
 		describe('browser region country', () => {
@@ -563,6 +580,7 @@ describe('CloudBrowserLocalMcpServer', () => {
 				context.sessionProvider.createSession.mockResolvedValueOnce({
 					id: 'sess-1',
 					connectUrl: 'wss://connect/1',
+					regionId: 'eu-central-1',
 					...(regionCountry ? { regionCountry } : {}),
 				});
 				context.createToolkit.mockImplementationOnce(() => {
@@ -611,6 +629,7 @@ describe('CloudBrowserLocalMcpServer', () => {
 				sessionProvider.createSession.mockResolvedValueOnce({
 					id: 'sess-1',
 					connectUrl: 'wss://connect/1',
+					regionId: 'eu-central-1',
 					regionCountry: 'DE',
 				});
 				createToolkit.mockImplementationOnce(() => {
@@ -752,7 +771,7 @@ describe('CloudBrowserLocalMcpServer', () => {
 
 			expect(logger.warn).toHaveBeenCalledWith(
 				'Failed to release cloud browser session',
-				expect.objectContaining({ sessionId: 'sess-1', error: 'HTTP 502' }),
+				expect.objectContaining({ sessionId: 'sess-1', errorName: 'Error' }),
 			);
 		});
 
@@ -792,6 +811,91 @@ describe('CloudBrowserLocalMcpServer', () => {
 				isError: true,
 			});
 			expect(toolkits).toHaveLength(0);
+		});
+	});
+
+	describe('logging a session that does not open', () => {
+		it("logs the status code and the gateway's own error, and nothing else from it", async () => {
+			const { sessionProvider, logger, start } = setup();
+			sessionProvider.createSession.mockRejectedValue(
+				new OperationalError('Something went wrong while processing your request.', {
+					extra: {
+						statusCode: 500,
+						gatewayErrorType: 'ai_gateway_internal_error',
+						gatewayErrorMessage: 'Something went wrong while processing your request.',
+						body: 'proj_123',
+					},
+				}),
+			);
+
+			await start({ url: 'https://example.com', proxyCountry: 'US' });
+
+			expect(logger.warn).toHaveBeenCalledWith('Failed to create a cloud browser session', {
+				taskId: scope.taskId,
+				usesSavedLogin: false,
+				regionId: undefined,
+				proxyCountry: 'US',
+				errorName: 'OperationalError',
+				statusCode: 500,
+				gatewayErrorType: 'ai_gateway_internal_error',
+				gatewayErrorMessage: 'Something went wrong while processing your request.',
+			});
+		});
+
+		it('does not log the message of an error that did not come from the gateway', async () => {
+			const { sessionProvider, logger, start } = setup();
+			sessionProvider.createSession.mockRejectedValue(
+				new OperationalError('Invalid project id proj_123', { extra: { statusCode: 400 } }),
+			);
+
+			await start({ url: 'https://example.com' });
+
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Failed to create a cloud browser session',
+				expect.objectContaining({ statusCode: 400 }),
+			);
+			expect(JSON.stringify(vi.mocked(logger.warn).mock.calls)).not.toContain('proj_123');
+		});
+
+		it('logs that the session used a saved login, and the region it was saved in', async () => {
+			const { sessionProvider, logger, start } = setup();
+			sessionProvider.listSavedLoginProfiles.mockResolvedValue([
+				{
+					id: 'saved-login-1',
+					domain: 'example.com',
+					savedAt: new Date('2026-11-01T10:00:00Z'),
+					savedLocation: { regionId: 'eu-central-1' },
+				},
+			]);
+			sessionProvider.createSession.mockRejectedValue(new Error('HTTP 500'));
+
+			await start({ url: 'https://example.com', _confirmation: 'allowWithSavedLogin' });
+
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Failed to create a cloud browser session',
+				expect.objectContaining({ usesSavedLogin: true, regionId: 'eu-central-1' }),
+			);
+		});
+
+		it('does not log the connect error, which can contain the signing key', async () => {
+			const { createToolkit, logger, start } = setup();
+			createToolkit.mockImplementationOnce(() => {
+				const toolkit = fakeToolkit();
+				toolkit.connection.connect.mockRejectedValue(
+					new Error('connect failed: wss://connect.example.com/?signingKey=secret-key'),
+				);
+				return toolkit;
+			});
+
+			await start({ url: 'https://example.com' });
+
+			expect(logger.warn).toHaveBeenCalledWith('Failed to connect to a cloud browser session', {
+				taskId: scope.taskId,
+				sessionId: 'sess-1',
+				usesSavedLogin: false,
+				errorName: 'Error',
+			});
+			expect(JSON.stringify(vi.mocked(logger.warn).mock.calls)).not.toContain('secret-key');
 		});
 	});
 
@@ -934,7 +1038,7 @@ describe('CloudBrowserLocalMcpServer', () => {
 			expect(click?.execute).toHaveBeenCalledWith({ ref: 'e1' }, { dir: '/tmp' });
 		});
 
-		it.each(['browser_connect', 'browser_cookies', 'browser_does_not_exist'])(
+		it.each(['browser_connect', 'browser_does_not_exist'])(
 			'refuses %s, which is not a tool the model can call',
 			async (name) => {
 				const { server, toolkits, start } = setup();
@@ -946,12 +1050,8 @@ describe('CloudBrowserLocalMcpServer', () => {
 					content: [{ type: 'text', text: `Unknown browser tool: ${name}` }],
 					isError: true,
 				});
-				const hiddenTools = toolkits[0].tools.filter((tool) =>
-					['browser_connect', 'browser_cookies'].includes(tool.name),
-				);
-				for (const tool of hiddenTools) {
-					expect(tool.execute).not.toHaveBeenCalled();
-				}
+				const connect = toolkits[0].tools.find((tool) => tool.name === 'browser_connect');
+				expect(connect?.execute).not.toHaveBeenCalled();
 			},
 		);
 	});
@@ -1129,7 +1229,10 @@ describe('CloudBrowserLocalMcpServer', () => {
 			expect(server.isUserInControl()).toBe(false);
 			expect(server.giveControlToUser()).toBeUndefined();
 			expect(server.isUserInControl()).toBe(true);
-			expect(server.returnControlToAgent()).toBeUndefined();
+			expect(await server.returnControlToAgent()).toEqual({
+				returned: true,
+				loginWillBeSaved: false,
+			});
 			expect(server.isUserInControl()).toBe(false);
 		});
 
@@ -1139,7 +1242,7 @@ describe('CloudBrowserLocalMcpServer', () => {
 			server.giveControlToUser();
 
 			const call = server.callTool({ name: 'browser_click', arguments: { ref: 'e1' } });
-			server.returnControlToAgent();
+			await server.returnControlToAgent();
 
 			expect(await call).toEqual(skippedResult);
 			expect(clickOn(toolkits[0])).not.toHaveBeenCalled();
@@ -1152,7 +1255,7 @@ describe('CloudBrowserLocalMcpServer', () => {
 				server.giveControlToUser();
 
 				const call = server.callTool({ name: 'browser_click', arguments: { ref: 'e1' } });
-				server.returnControlToAgent('I accepted the cookie banner');
+				await server.returnControlToAgent('I accepted the cookie banner');
 
 				expect(await call).toEqual(skippedResult);
 				expect(server.drainUserControlNotes()).toEqual(['I accepted the cookie banner']);
@@ -1163,7 +1266,7 @@ describe('CloudBrowserLocalMcpServer', () => {
 				await start({ url: 'https://example.com' });
 				server.giveControlToUser();
 
-				server.returnControlToAgent('I signed in');
+				await server.returnControlToAgent('I signed in');
 
 				expect(server.drainUserControlNotes()).toEqual(['I signed in']);
 			});
@@ -1172,9 +1275,9 @@ describe('CloudBrowserLocalMcpServer', () => {
 				const { server, start } = setup();
 				await start({ url: 'https://example.com' });
 				server.giveControlToUser();
-				server.returnControlToAgent('first');
+				await server.returnControlToAgent('first');
 				server.giveControlToUser();
-				server.returnControlToAgent('second');
+				await server.returnControlToAgent('second');
 
 				expect(server.drainUserControlNotes()).toEqual(['first', 'second']);
 				expect(server.drainUserControlNotes()).toEqual([]);
@@ -1185,7 +1288,7 @@ describe('CloudBrowserLocalMcpServer', () => {
 				await start({ url: 'https://example.com' });
 				server.giveControlToUser();
 
-				server.returnControlToAgent();
+				await server.returnControlToAgent();
 
 				expect(server.drainUserControlNotes()).toEqual([]);
 			});
@@ -1194,7 +1297,7 @@ describe('CloudBrowserLocalMcpServer', () => {
 				const { server, start } = setup();
 				await start({ url: 'https://example.com' });
 
-				server.returnControlToAgent('x');
+				await server.returnControlToAgent('x');
 
 				expect(server.drainUserControlNotes()).toEqual([]);
 			});
@@ -1219,7 +1322,7 @@ describe('CloudBrowserLocalMcpServer', () => {
 			const { server, toolkits, start } = setup();
 			await start({ url: 'https://example.com' });
 			server.giveControlToUser();
-			server.returnControlToAgent();
+			await server.returnControlToAgent();
 
 			const result = await server.callTool({ name: 'browser_click', arguments: { ref: 'e1' } });
 
@@ -1249,9 +1352,10 @@ describe('CloudBrowserLocalMcpServer', () => {
 			const listener = vi.fn();
 			server.setControlReturnedListener(listener);
 
-			expect(server.returnControlToAgent('x')).toBe(
-				'The user does not have control of the browser.',
-			);
+			expect(await server.returnControlToAgent('x')).toEqual({
+				returned: false,
+				error: 'The user does not have control of the browser.',
+			});
 			expect(listener).not.toHaveBeenCalled();
 		});
 
@@ -1262,7 +1366,7 @@ describe('CloudBrowserLocalMcpServer', () => {
 			server.setControlReturnedListener(listener);
 			server.giveControlToUser();
 
-			server.returnControlToAgent();
+			await server.returnControlToAgent();
 
 			expect(listener).toHaveBeenCalledTimes(1);
 		});
@@ -1275,7 +1379,7 @@ describe('CloudBrowserLocalMcpServer', () => {
 			const first = server.callTool({ name: 'browser_click', arguments: { ref: 'e1' } });
 			expect(server.giveControlToUser()).toBeUndefined();
 			const second = server.callTool({ name: 'browser_click', arguments: { ref: 'e2' } });
-			server.returnControlToAgent('done');
+			await server.returnControlToAgent('done');
 
 			expect(await first).toEqual(skippedResult);
 			expect(await second).toEqual(skippedResult);
@@ -1287,9 +1391,9 @@ describe('CloudBrowserLocalMcpServer', () => {
 				const { server, start } = setup();
 				await start({ url: 'https://example.com' });
 
-				const request = server.requestUserAction();
+				const request = server.requestUserAction({ isLoginRequest: false });
 				expect(server.isUserInControl()).toBe(true);
-				server.returnControlToAgent('Signed in');
+				await server.returnControlToAgent('Signed in');
 
 				expect(await request).toEqual({ returned: true });
 				expect(server.drainUserControlNotes()).toEqual(['Signed in']);
@@ -1298,7 +1402,7 @@ describe('CloudBrowserLocalMcpServer', () => {
 			it('does not give control when no session is open', async () => {
 				const { server } = setup();
 
-				expect(await server.requestUserAction()).toEqual({
+				expect(await server.requestUserAction({ isLoginRequest: false })).toEqual({
 					returned: false,
 					error:
 						'No browser session is open. Call browser_start_session with a URL to open a session.',
@@ -1310,7 +1414,7 @@ describe('CloudBrowserLocalMcpServer', () => {
 				const { server, start } = setup();
 				await start({ url: 'https://example.com' });
 
-				const request = server.requestUserAction();
+				const request = server.requestUserAction({ isLoginRequest: false });
 				await server.release();
 
 				expect(await request).toEqual({ returned: false, error: releasedMessage });
@@ -1339,7 +1443,7 @@ describe('CloudBrowserLocalMcpServer', () => {
 				const { server, start } = setup();
 				await start({ url: 'https://example.com' });
 
-				const request = server.requestUserAction();
+				const request = server.requestUserAction({ isLoginRequest: false });
 				const call = server.callTool({ name: 'browser_click', arguments: { ref: 'e1' } });
 				await vi.advanceTimersByTimeAsync(USER_CONTROL_TIMEOUT_MS);
 
@@ -1381,7 +1485,7 @@ describe('CloudBrowserLocalMcpServer', () => {
 				server.giveControlToUser();
 				await vi.advanceTimersByTimeAsync(SESSION_IDLE_TIMEOUT_MS + 1000);
 
-				server.returnControlToAgent();
+				await server.returnControlToAgent();
 				await vi.advanceTimersByTimeAsync(SESSION_IDLE_TIMEOUT_MS - 1000);
 
 				expect([...openSessions]).toEqual(['sess-1']);
@@ -1407,7 +1511,7 @@ describe('CloudBrowserLocalMcpServer', () => {
 			let openSession!: () => void;
 			sessionProvider.createSession.mockImplementationOnce(async () => {
 				await new Promise<void>((resolve) => (openSession = resolve));
-				return { id: 'sess-1', connectUrl: 'wss://connect/1' };
+				return { id: 'sess-1', connectUrl: 'wss://connect/1', regionId: 'eu-central-1' };
 			});
 
 			const started = start({ url: 'https://example.com' });
@@ -1445,6 +1549,7 @@ describe('CloudBrowserLocalMcpServer', () => {
 				status: 'live',
 				liveViewUrl: 'https://live.example.com/1',
 				windowId: 'page-1',
+				loginProfile: { domain: 'example.com' },
 			});
 			expect(sessionProvider.getSessionLiveViewUrl).toHaveBeenCalledWith(
 				scope,
@@ -1463,15 +1568,17 @@ describe('CloudBrowserLocalMcpServer', () => {
 				status: 'live',
 				liveViewUrl: 'https://live.example.com/1',
 				windowId: 'page-1',
+				loginProfile: { domain: 'example.com' },
 				userHasTakenOver: true,
 			});
 
-			server.returnControlToAgent();
+			await server.returnControlToAgent();
 
 			expect(await server.getLiveView()).toEqual({
 				status: 'live',
 				liveViewUrl: 'https://live.example.com/1',
 				windowId: 'page-1',
+				loginProfile: { domain: 'example.com' },
 			});
 		});
 
@@ -1483,16 +1590,17 @@ describe('CloudBrowserLocalMcpServer', () => {
 				status: 'live',
 				liveViewUrl: 'https://live.example.com/1',
 				windowId: 'page-1',
+				loginProfile: { domain: 'example.com' },
 			};
 
-			const request = server.requestUserAction();
+			const request = server.requestUserAction({ isLoginRequest: false });
 			expect(server.isUserInControl()).toBe(true);
 			expect(await server.getLiveView()).toEqual(live);
 
 			expect(server.giveControlToUser()).toBeUndefined();
 			expect(await server.getLiveView()).toEqual({ ...live, userHasTakenOver: true });
 
-			server.returnControlToAgent();
+			await server.returnControlToAgent();
 			expect(await request).toEqual({ returned: true });
 			expect(await server.getLiveView()).toEqual(live);
 		});
@@ -1503,6 +1611,7 @@ describe('CloudBrowserLocalMcpServer', () => {
 			sessionProvider.createSession.mockResolvedValueOnce({
 				id: 'sess-2',
 				connectUrl: 'wss://connect/2',
+				regionId: 'eu-central-1',
 			});
 			sessionProvider.getSessionLiveViewUrl.mockImplementation(async (_scope, sessionId) => {
 				// The agent opens a new session while the gateway answers for the first one.
@@ -1803,7 +1912,7 @@ describe('CloudBrowserLocalMcpServer', () => {
 				const { server, openWindow, click } = await setupWithSession();
 				server.giveControlToUser();
 				openWindow('page-2');
-				server.returnControlToAgent();
+				await server.returnControlToAgent();
 
 				const result = await click();
 
@@ -1928,6 +2037,7 @@ describe('CloudBrowserLocalMcpServer', () => {
 					status: 'live',
 					liveViewUrl: 'https://live.example.com/1',
 					windowId: 'page-1',
+					loginProfile: { domain: 'example.com' },
 				});
 				expect(toolkit.adapter.getTargetId).not.toHaveBeenCalled();
 				expect(sessionProvider.getSessionLiveViewUrl).toHaveBeenCalledWith(
@@ -1946,6 +2056,7 @@ describe('CloudBrowserLocalMcpServer', () => {
 					status: 'live',
 					liveViewUrl: 'https://live.example.com/2',
 					windowId: 'page-2',
+					loginProfile: { domain: 'example.com' },
 				});
 				expect(toolkit.adapter.getTargetId).toHaveBeenCalledWith('page-2');
 				expect(sessionProvider.getSessionLiveViewUrl).toHaveBeenCalledWith(
@@ -2010,7 +2121,7 @@ describe('CloudBrowserLocalMcpServer', () => {
 		it('ends a wait for the user with the closed unexpectedly error', async () => {
 			const { server, toolkits, start } = setup();
 			await start({ url: 'https://example.com' });
-			const request = server.requestUserAction();
+			const request = server.requestUserAction({ isLoginRequest: false });
 			const heldCall = server.callTool({ name: 'browser_click', arguments: { ref: 'e1' } });
 
 			dropConnection(toolkits[0]);
@@ -2082,6 +2193,1150 @@ describe('CloudBrowserLocalMcpServer', () => {
 				expect(logger.warn).not.toHaveBeenCalledWith(
 					'Cloud browser session lost',
 					expect.anything(),
+				);
+			});
+		});
+	});
+
+	describe('saved logins', () => {
+		/** The login profile of the session, as the gateway returns it once saved. */
+		const savedResult = {
+			id: 'login-profile-1',
+			domain: 'example.com',
+			savedAt: new Date('2026-10-01T00:00:00Z'),
+		};
+		/** Lets `requestUserAction` note the site of the page before the test goes on. */
+		const settle = async () => await new Promise((resolve) => setTimeout(resolve, 0));
+
+		async function setupSignIn({
+			regionId = 'eu-central-1',
+			url = 'https://example.com',
+			proxyCountry,
+		}: { regionId?: string; url?: string; proxyCountry?: string } = {}) {
+			const context = setup();
+			const { sessionProvider, start, toolkits } = context;
+			sessionProvider.createSession.mockResolvedValueOnce({
+				id: 'sess-1',
+				connectUrl: 'wss://connect/1',
+				regionId,
+			});
+			sessionProvider.saveLoginProfile.mockResolvedValue(savedResult);
+			await start({ url, ...(proxyCountry ? { proxyCountry } : {}) });
+			const pageUrl = toolkits[0].adapter.getPageUrl;
+			pageUrl.mockReturnValue('https://login.example.com/sign-in');
+			return { ...context, pageUrl };
+		}
+
+		async function askToSignIn(server: CloudBrowserLocalMcpServer) {
+			const request = server.requestUserAction({ isLoginRequest: true });
+			await settle();
+			return { request };
+		}
+
+		/** Signs in on example.com and asks to save the login, so it is saved when the session ends. */
+		async function setupSavedLogin() {
+			const context = await setupSignIn();
+			await askToSignIn(context.server);
+			await context.server.returnControlToAgent(undefined, true);
+			return context;
+		}
+
+		describe('opening a session', () => {
+			it('creates a login profile for the registrable domain of the URL', async () => {
+				const { server, sessionProvider, start } = setup();
+
+				await start({ url: 'https://accounts.example.co.uk/login' });
+
+				expect(sessionProvider.createLoginProfile).toHaveBeenCalledWith(scope);
+				expect(sessionProvider.createSession).toHaveBeenCalledWith(scope, {
+					proxyCountry: undefined,
+					loginProfileId: 'login-profile-1',
+				});
+				expect(await server.getLiveView()).toMatchObject({
+					loginProfile: { domain: 'example.co.uk' },
+				});
+			});
+
+			it.each(['http://127.0.0.1:5678', 'http://[::1]:5678', 'http://localhost:5678'])(
+				'opens a session without a login profile on %s',
+				async (url) => {
+					const { server, sessionProvider, start } = setup();
+					sessionProvider.getSessionLiveViewUrl.mockResolvedValue('https://live.example.com/1');
+
+					const result = await start({ url });
+
+					expect(result.isError).toBeUndefined();
+					expect(sessionProvider.createLoginProfile).not.toHaveBeenCalled();
+					expect(sessionProvider.createSession).toHaveBeenCalledWith(scope, {
+						proxyCountry: undefined,
+						loginProfileId: undefined,
+					});
+					expect(await server.getLiveView()).not.toHaveProperty('loginProfile');
+				},
+			);
+
+			it('opens a session without a login profile when saved logins are turned off', async () => {
+				const { server, sessionProvider, start } = setup({
+					savedLoginPolicy: { mode: 'off', sites: [] },
+				});
+				sessionProvider.getSessionLiveViewUrl.mockResolvedValue('https://live.example.com/1');
+
+				const result = await start({ url: 'https://example.com' });
+
+				expect(result.isError).toBeUndefined();
+				expect(sessionProvider.createLoginProfile).not.toHaveBeenCalled();
+				expect(sessionProvider.createSession).toHaveBeenCalledWith(
+					scope,
+					expect.objectContaining({ loginProfileId: undefined }),
+				);
+				expect(await server.getLiveView()).not.toHaveProperty('loginProfile');
+
+				await server.release();
+				expect(sessionProvider.deleteLoginProfile).not.toHaveBeenCalled();
+			});
+
+			it('does not save a login when saved logins are turned off', async () => {
+				const { server, sessionProvider, toolkits, start } = setup({
+					savedLoginPolicy: { mode: 'off', sites: [] },
+				});
+				await start({ url: 'https://example.com' });
+				toolkits[0].adapter.getPageUrl.mockReturnValue('https://example.com/home');
+				await askToSignIn(server);
+
+				expect(await server.returnControlToAgent(undefined, true)).toEqual({
+					returned: true,
+					loginWillBeSaved: false,
+				});
+				await server.release();
+
+				expect(toolkits[0].adapter.clearSiteDataExcept).not.toHaveBeenCalled();
+				expect(sessionProvider.saveLoginProfile).not.toHaveBeenCalled();
+			});
+
+			it('opens a session without a login profile when there is no saved login policy', async () => {
+				const { sessionProvider, start } = setup({ savedLoginPolicy: undefined });
+
+				await start({ url: 'https://example.com' });
+
+				expect(sessionProvider.listSavedLoginProfiles).not.toHaveBeenCalled();
+				expect(sessionProvider.createLoginProfile).not.toHaveBeenCalled();
+				expect(sessionProvider.createSession).toHaveBeenCalledWith(
+					scope,
+					expect.objectContaining({ loginProfileId: undefined }),
+				);
+			});
+
+			it.each([
+				{ mode: 'only' as const, sites: ['github.com'], url: 'https://example.com' },
+				{ mode: 'except' as const, sites: ['example.com'], url: 'https://accounts.example.com' },
+			])(
+				'opens a session without a login profile on a site the admin blocks ($mode)',
+				async ({ mode, sites, url }) => {
+					const { server, sessionProvider, start } = setup({ savedLoginPolicy: { mode, sites } });
+					sessionProvider.getSessionLiveViewUrl.mockResolvedValue('https://live.example.com/1');
+
+					const result = await start({ url });
+
+					expect(result.isError).toBeUndefined();
+					expect(sessionProvider.listSavedLoginProfiles).not.toHaveBeenCalled();
+					expect(sessionProvider.createLoginProfile).not.toHaveBeenCalled();
+					expect(sessionProvider.createSession).toHaveBeenCalledWith(
+						scope,
+						expect.objectContaining({ loginProfileId: undefined }),
+					);
+					expect(await server.getLiveView()).not.toHaveProperty('loginProfile');
+				},
+			);
+
+			it.each([
+				{ mode: 'only' as const, sites: ['example.com'], url: 'https://accounts.example.com' },
+				{ mode: 'except' as const, sites: ['github.com'], url: 'https://example.com' },
+			])(
+				'opens a session with a login profile on a site the admin allows ($mode)',
+				async ({ mode, sites, url }) => {
+					const { sessionProvider, start } = setup({ savedLoginPolicy: { mode, sites } });
+
+					await start({ url });
+
+					expect(sessionProvider.listSavedLoginProfiles).toHaveBeenCalledWith(scope, 'example.com');
+					expect(sessionProvider.createSession).toHaveBeenCalledWith(
+						scope,
+						expect.objectContaining({ loginProfileId: 'login-profile-1' }),
+					);
+				},
+			);
+
+			it('opens a session without a login profile when creating one fails', async () => {
+				const { sessionProvider, logger, start } = setup();
+				sessionProvider.createLoginProfile.mockRejectedValue(new Error('HTTP 502'));
+
+				const result = await start({ url: 'https://example.com' });
+
+				expect(result).toEqual({ content: [{ type: 'text', text: 'opened https://example.com' }] });
+				expect(sessionProvider.createSession).toHaveBeenCalledWith(scope, {
+					proxyCountry: undefined,
+					loginProfileId: undefined,
+				});
+				expect(logger.warn).toHaveBeenCalledWith(
+					'Failed to create a login profile, opening the cloud browser session without one',
+					expect.objectContaining({ errorName: 'Error' }),
+				);
+			});
+
+			it('deletes the new login profile when the session cannot be created', async () => {
+				const { sessionProvider, start } = setup();
+				sessionProvider.createSession.mockRejectedValue(new Error('HTTP 402'));
+
+				const result = await start({ url: 'https://example.com' });
+
+				expect(result.isError).toBe(true);
+				expect(sessionProvider.deleteLoginProfile).toHaveBeenCalledWith(scope, 'login-profile-1');
+			});
+		});
+
+		describe('session context', () => {
+			const navigateResult = {
+				content: [{ type: 'text' as const, text: 'opened https://example.com' }],
+				structuredContent: { url: 'https://example.com' },
+			};
+
+			function setupWithStructuredResult() {
+				const context = setup();
+				context.createToolkit.mockImplementationOnce(() => {
+					const toolkit = fakeToolkit();
+					vi.mocked(toolkit.tools[0].execute).mockResolvedValue(navigateResult);
+					return toolkit;
+				});
+				return context;
+			}
+
+			it('does not tell the agent about the login profile', async () => {
+				const { start } = setupWithStructuredResult();
+
+				const result = await start({ url: 'https://example.com' });
+
+				expect(result).toEqual(navigateResult);
+			});
+		});
+
+		describe('saving a login', () => {
+			it('saves the login on the site the agent asked about after the session ends', async () => {
+				const { server, sessionProvider } = await setupSignIn();
+				const { request } = await askToSignIn(server);
+
+				expect(await server.returnControlToAgent(undefined, true)).toEqual({
+					returned: true,
+					loginWillBeSaved: true,
+				});
+				expect(await request).toEqual({ returned: true });
+				expect(server.isUserInControl()).toBe(false);
+				expect(sessionProvider.saveLoginProfile).not.toHaveBeenCalled();
+
+				await server.release();
+
+				expect(sessionProvider.saveLoginProfile).toHaveBeenCalledWith(scope, {
+					id: 'login-profile-1',
+					domain: 'example.com',
+					location: { regionId: 'eu-central-1', proxyCountry: undefined, proxyCity: undefined },
+				});
+				expect(sessionProvider.releaseSession.mock.invocationCallOrder[0]).toBeLessThan(
+					sessionProvider.saveLoginProfile.mock.invocationCallOrder[0],
+				);
+			});
+
+			it('saves the login with the proxy country of the session', async () => {
+				const { server, sessionProvider } = await setupSignIn({ proxyCountry: 'de' });
+				await askToSignIn(server);
+				await server.returnControlToAgent(undefined, true);
+
+				await server.release();
+
+				expect(sessionProvider.saveLoginProfile).toHaveBeenCalledWith(
+					scope,
+					expect.objectContaining({
+						location: { regionId: 'eu-central-1', proxyCountry: 'DE', proxyCity: undefined },
+					}),
+				);
+			});
+
+			it('shows in the live view that the login will be saved', async () => {
+				const { server } = await setupSignIn();
+				await askToSignIn(server);
+
+				await server.returnControlToAgent(undefined, true);
+
+				expect(await server.getLiveView()).toMatchObject({
+					loginProfile: { domain: 'example.com', willBeSavedOnSessionEnd: true },
+				});
+			});
+
+			it('does not save without shouldSaveLogin', async () => {
+				const { server, sessionProvider } = await setupSignIn();
+				await askToSignIn(server);
+
+				expect(await server.returnControlToAgent()).toEqual({
+					returned: true,
+					loginWillBeSaved: false,
+				});
+				expect(sessionProvider.saveLoginProfile).not.toHaveBeenCalled();
+			});
+
+			it('does not save when the user took over without a login request', async () => {
+				const { server, sessionProvider } = await setupSignIn();
+				server.giveControlToUser();
+
+				expect(await server.returnControlToAgent(undefined, true)).toEqual({
+					returned: true,
+					loginWillBeSaved: false,
+				});
+				expect(sessionProvider.saveLoginProfile).not.toHaveBeenCalled();
+				expect(server.isUserInControl()).toBe(false);
+			});
+
+			it('does not save when the agent asked for an action that is not a sign-in', async () => {
+				const { server, sessionProvider } = await setupSignIn();
+				void server.requestUserAction({ isLoginRequest: false });
+				await settle();
+
+				expect(await server.returnControlToAgent(undefined, true)).toEqual({
+					returned: true,
+					loginWillBeSaved: false,
+				});
+				expect(sessionProvider.saveLoginProfile).not.toHaveBeenCalled();
+			});
+
+			it('does not save when the user is on another site than the session is for', async () => {
+				const { server, sessionProvider, pageUrl } = await setupSignIn();
+				await askToSignIn(server);
+				pageUrl.mockReturnValue('https://other.example.org/');
+
+				expect(await server.returnControlToAgent(undefined, true)).toEqual({
+					returned: true,
+					loginWillBeSaved: false,
+				});
+				expect(sessionProvider.saveLoginProfile).not.toHaveBeenCalled();
+				expect(server.isUserInControl()).toBe(false);
+			});
+
+			it('saves a login that the user made through another site, such as Google', async () => {
+				const { server, pageUrl } = await setupSignIn();
+				pageUrl.mockReturnValue('https://accounts.example.org/sign-in');
+				await askToSignIn(server);
+				pageUrl.mockReturnValue('https://login.example.com/welcome');
+
+				expect(await server.returnControlToAgent(undefined, true)).toEqual({
+					returned: true,
+					loginWillBeSaved: true,
+				});
+			});
+
+			it('does not mark a login to save twice', async () => {
+				const { server, sessionProvider } = await setupSavedLogin();
+				await askToSignIn(server);
+
+				expect(await server.returnControlToAgent(undefined, true)).toEqual({
+					returned: true,
+					loginWillBeSaved: false,
+				});
+
+				await server.release();
+
+				expect(sessionProvider.saveLoginProfile).toHaveBeenCalledTimes(1);
+			});
+
+			it('does not save when the session has no login profile', async () => {
+				const { server, sessionProvider, toolkits, start } = setup();
+				sessionProvider.createLoginProfile.mockRejectedValue(new Error('HTTP 502'));
+				sessionProvider.createSession.mockResolvedValueOnce({
+					id: 'sess-1',
+					connectUrl: 'wss://connect/1',
+					regionId: 'eu-central-1',
+				});
+				await start({ url: 'https://example.com' });
+				toolkits[0].adapter.getPageUrl.mockReturnValue('https://example.com/');
+				await askToSignIn(server);
+
+				expect(await server.returnControlToAgent(undefined, true)).toEqual({
+					returned: true,
+					loginWillBeSaved: false,
+				});
+				expect(sessionProvider.saveLoginProfile).not.toHaveBeenCalled();
+			});
+
+			it('deletes the login profile when the save fails after the session ends', async () => {
+				const { server, sessionProvider, logger } = await setupSavedLogin();
+				sessionProvider.saveLoginProfile.mockRejectedValue(new Error('HTTP 502'));
+
+				await server.release();
+
+				expect(logger.warn).toHaveBeenCalledWith(
+					'Failed to save a cloud browser login',
+					expect.objectContaining({ errorName: 'Error' }),
+				);
+				expect(sessionProvider.deleteLoginProfile).toHaveBeenCalledWith(scope, 'login-profile-1');
+			});
+
+			describe('one saved login for each site', () => {
+				/** The saved logins for the site, with the new one, as the gateway lists them. */
+				const savedLoginProfiles = [
+					{ ...savedResult, id: 'login-profile-1' },
+					{ ...savedResult, id: 'old-login-1' },
+					{ ...savedResult, id: 'old-login-2' },
+				];
+
+				it('deletes the other saved logins for the site after the save', async () => {
+					const { server, sessionProvider } = await setupSavedLogin();
+					sessionProvider.listSavedLoginProfiles.mockResolvedValue(savedLoginProfiles);
+
+					await server.release();
+
+					expect(sessionProvider.listSavedLoginProfiles).toHaveBeenCalledWith(scope, 'example.com');
+					expect(sessionProvider.deleteLoginProfile.mock.calls).toEqual([
+						[scope, 'old-login-1'],
+						[scope, 'old-login-2'],
+					]);
+					// Listed after the save, not only when the session opened.
+					expect(sessionProvider.saveLoginProfile.mock.invocationCallOrder[0]).toBeLessThan(
+						sessionProvider.listSavedLoginProfiles.mock.invocationCallOrder.at(-1)!,
+					);
+				});
+
+				it('reports the login as saved when the other saved logins cannot be listed', async () => {
+					const { server, sessionProvider, logger } = await setupSavedLogin();
+					sessionProvider.listSavedLoginProfiles.mockRejectedValue(new Error('HTTP 502'));
+
+					await server.release();
+
+					expect(logger.warn).toHaveBeenCalledWith(
+						'Failed to list the other saved cloud browser logins for a site',
+						expect.objectContaining({ errorName: 'Error' }),
+					);
+					expect(server.getLoginSaveResults()).toEqual([
+						{ domain: 'example.com', status: 'saved' },
+					]);
+				});
+
+				it('deletes no other saved login when the save fails', async () => {
+					const { server, sessionProvider } = await setupSavedLogin();
+					sessionProvider.listSavedLoginProfiles.mockResolvedValue(savedLoginProfiles);
+					sessionProvider.saveLoginProfile.mockRejectedValue(new Error('HTTP 502'));
+
+					await server.release();
+
+					expect(sessionProvider.deleteLoginProfile.mock.calls).toEqual([
+						[scope, 'login-profile-1'],
+					]);
+				});
+
+				it('tries every old one and reports the login as saved when one cannot be deleted', async () => {
+					const { server, sessionProvider, logger } = await setupSavedLogin();
+					sessionProvider.listSavedLoginProfiles.mockResolvedValue(savedLoginProfiles);
+					sessionProvider.deleteLoginProfile.mockRejectedValueOnce(new Error('HTTP 502'));
+
+					await server.release();
+
+					expect(sessionProvider.deleteLoginProfile).toHaveBeenCalledTimes(2);
+					expect(logger.warn).toHaveBeenCalledWith(
+						'Failed to delete a cloud browser login profile',
+						expect.objectContaining({ isSaved: true, errorName: 'Error' }),
+					);
+					expect(server.getLoginSaveResults()).toEqual([
+						{ domain: 'example.com', status: 'saved' },
+					]);
+				});
+			});
+		});
+
+		describe('when the admin changes the rules while the task runs', () => {
+			it('opens the next session without a saved login or a login profile', async () => {
+				const { sessionProvider, start, setSavedLoginPolicy } = setup();
+				await start({ url: 'https://example.com' });
+				sessionProvider.listSavedLoginProfiles.mockResolvedValue([savedResult]);
+				setSavedLoginPolicy({ mode: 'off', sites: [] });
+
+				const result = await start({ url: 'https://example.com' });
+
+				expect(result.isError).toBeUndefined();
+				expect(sessionProvider.createSession).toHaveBeenLastCalledWith(
+					scope,
+					expect.objectContaining({ loginProfileId: undefined }),
+				);
+			});
+
+			it('does not offer to save a login on a site that is no longer allowed', async () => {
+				const { server, setSavedLoginPolicy } = await setupSignIn();
+				await askToSignIn(server);
+				setSavedLoginPolicy({ mode: 'except', sites: ['example.com'] });
+
+				expect(await server.getLoginToSave()).toBeUndefined();
+			});
+
+			it('does not save a login that the user chose to save before the change', async () => {
+				const { server, sessionProvider, setSavedLoginPolicy } = await setupSavedLogin();
+				setSavedLoginPolicy({ mode: 'off', sites: [] });
+
+				await server.release();
+
+				expect(sessionProvider.saveLoginProfile).not.toHaveBeenCalled();
+				expect(sessionProvider.deleteLoginProfile).toHaveBeenCalledWith(scope, 'login-profile-1');
+				expect(server.getLoginSaveResults()).toEqual([
+					{ domain: 'example.com', status: 'notSaved' },
+				]);
+			});
+		});
+
+		describe('getLoginSaveResults', () => {
+			it('returns a login that was saved when its session ended', async () => {
+				const { server } = await setupSavedLogin();
+
+				await server.release();
+
+				expect(server.getLoginSaveResults()).toEqual([{ domain: 'example.com', status: 'saved' }]);
+			});
+
+			it('returns a login that was not saved when the save failed', async () => {
+				const { server, sessionProvider } = await setupSavedLogin();
+				sessionProvider.saveLoginProfile.mockRejectedValue(new Error('HTTP 502'));
+
+				await server.release();
+
+				expect(server.getLoginSaveResults()).toEqual([
+					{ domain: 'example.com', status: 'notSaved' },
+				]);
+			});
+
+			it('returns a login that was not saved because the connection dropped', async () => {
+				const { server, toolkits } = await setupSavedLogin();
+				toolkits[0].connection.isConnected = false;
+				toolkits[0].adapter.onDisconnect?.('browser_closed');
+
+				await server.release();
+
+				expect(server.getLoginSaveResults()).toEqual([
+					{ domain: 'example.com', status: 'notSaved' },
+				]);
+			});
+
+			it('returns a site once when the user saved its login in two sessions', async () => {
+				const { server, sessionProvider, toolkits, start } = await setupSavedLogin();
+				sessionProvider.createSession.mockResolvedValueOnce({
+					id: 'sess-2',
+					connectUrl: 'wss://connect/2',
+					regionId: 'eu-central-1',
+				});
+				sessionProvider.createLoginProfile.mockResolvedValueOnce('login-profile-2');
+				await start({ url: 'https://example.com' });
+				toolkits[1].adapter.getPageUrl.mockReturnValue('https://example.com/');
+				sessionProvider.saveLoginProfile.mockRejectedValue(new Error('HTTP 502'));
+				await askToSignIn(server);
+				await server.returnControlToAgent(undefined, true);
+
+				await server.release();
+
+				expect(sessionProvider.saveLoginProfile).toHaveBeenCalledTimes(2);
+				expect(server.getLoginSaveResults()).toEqual([{ domain: 'example.com', status: 'saved' }]);
+			});
+
+			it('returns nothing when the user did not choose to save a login', async () => {
+				const { server } = await setupSignIn();
+				await askToSignIn(server);
+				await server.returnControlToAgent();
+
+				await server.release();
+
+				expect(server.getLoginSaveResults()).toEqual([]);
+			});
+		});
+
+		describe('getLoginToSave', () => {
+			it('returns the site of the login after a sign-in request on that site', async () => {
+				const { server } = await setupSignIn();
+				await askToSignIn(server);
+
+				expect(await server.getLoginToSave()).toEqual({ domain: 'example.com' });
+			});
+
+			it('returns when the user saved the login that a save replaces', async () => {
+				const { server, sessionProvider } = await setupSignIn();
+				await askToSignIn(server);
+				sessionProvider.listSavedLoginProfiles.mockResolvedValue([savedResult]);
+
+				expect(await server.getLoginToSave()).toEqual({
+					domain: 'example.com',
+					replacesSavedLoginFrom: savedResult.savedAt,
+				});
+				expect(sessionProvider.listSavedLoginProfiles).toHaveBeenLastCalledWith(
+					scope,
+					'example.com',
+				);
+			});
+
+			it('returns nothing when the current page is on another site', async () => {
+				const { server, pageUrl } = await setupSignIn();
+				await askToSignIn(server);
+				pageUrl.mockReturnValue('https://other.example.org/');
+
+				expect(await server.getLoginToSave()).toBeUndefined();
+			});
+
+			it('returns nothing when the agent did not ask the user to sign in', async () => {
+				const { server } = await setupSignIn();
+				server.giveControlToUser();
+
+				expect(await server.getLoginToSave()).toBeUndefined();
+			});
+
+			it('returns nothing when the login is already marked to be saved', async () => {
+				const { server } = await setupSavedLogin();
+				await askToSignIn(server);
+
+				expect(await server.getLoginToSave()).toBeUndefined();
+			});
+
+			it('returns nothing when no session is open', async () => {
+				const { server } = setup();
+
+				expect(await server.getLoginToSave()).toBeUndefined();
+			});
+
+			it('does not mark the login to be saved', async () => {
+				const { server } = await setupSignIn();
+				await askToSignIn(server);
+
+				await server.getLoginToSave();
+
+				expect(await server.getLiveView()).not.toMatchObject({
+					loginProfile: { willBeSavedOnSessionEnd: true },
+				});
+			});
+		});
+
+		describe('ending a session', () => {
+			const dropConnection = (toolkit: ReturnType<typeof fakeToolkit>) =>
+				toolkit.adapter.onDisconnect?.('browser_closed');
+
+			it('deletes an unsaved login profile after its session is released', async () => {
+				const { server, sessionProvider, toolkits, start } = setup();
+				await start({ url: 'https://example.com' });
+
+				await server.release();
+
+				expect(sessionProvider.deleteLoginProfile).toHaveBeenCalledWith(scope, 'login-profile-1');
+				expect(sessionProvider.releaseSession.mock.invocationCallOrder[0]).toBeLessThan(
+					sessionProvider.deleteLoginProfile.mock.invocationCallOrder[0],
+				);
+				expect(toolkits[0].adapter.clearSiteDataExcept).not.toHaveBeenCalled();
+			});
+
+			it('deletes the login profile of a session that a new session replaces', async () => {
+				const { sessionProvider, start } = setup();
+				sessionProvider.createLoginProfile
+					.mockResolvedValueOnce('login-profile-1')
+					.mockResolvedValueOnce('login-profile-2');
+				await start({ url: 'https://example.com' });
+
+				await start({ url: 'https://example.org' });
+
+				expect(sessionProvider.deleteLoginProfile).toHaveBeenCalledTimes(1);
+				expect(sessionProvider.deleteLoginProfile).toHaveBeenCalledWith(scope, 'login-profile-1');
+			});
+
+			it('deletes the login profile when connecting to the session fails', async () => {
+				const { sessionProvider, createToolkit, start } = setup();
+				createToolkit.mockImplementationOnce(() => {
+					const toolkit = fakeToolkit();
+					toolkit.connection.connect.mockRejectedValue(new Error('CDP refused'));
+					return toolkit;
+				});
+
+				await start({ url: 'https://example.com' });
+
+				expect(sessionProvider.deleteLoginProfile).toHaveBeenCalledWith(scope, 'login-profile-1');
+			});
+
+			it('deletes the login profile when the connection drops', async () => {
+				const { sessionProvider, toolkits, start } = setup();
+				await start({ url: 'https://example.com' });
+
+				dropConnection(toolkits[0]);
+
+				await vi.waitFor(() =>
+					expect(sessionProvider.deleteLoginProfile).toHaveBeenCalledWith(scope, 'login-profile-1'),
+				);
+			});
+
+			it('deletes the login profile when a tool call finds the connection dropped', async () => {
+				const { server, sessionProvider, toolkits, start } = setup();
+				await start({ url: 'https://example.com' });
+				toolkits[0].connection.isConnected = false;
+
+				await server.callTool({ name: 'browser_click', arguments: { ref: 'e1' } });
+
+				expect(sessionProvider.deleteLoginProfile).toHaveBeenCalledWith(scope, 'login-profile-1');
+			});
+
+			it('deletes the login profile after an idle timeout', async () => {
+				vi.useFakeTimers();
+				try {
+					const { sessionProvider, start } = setup();
+					await start({ url: 'https://example.com' });
+
+					await vi.advanceTimersByTimeAsync(SESSION_IDLE_TIMEOUT_MS);
+
+					expect(sessionProvider.deleteLoginProfile).toHaveBeenCalledWith(scope, 'login-profile-1');
+				} finally {
+					vi.useRealTimers();
+				}
+			});
+
+			it('logs a failed delete instead of throwing', async () => {
+				const { server, sessionProvider, logger, start } = setup();
+				await start({ url: 'https://example.com' });
+				sessionProvider.deleteLoginProfile.mockRejectedValue(new Error('HTTP 502'));
+
+				await expect(server.release()).resolves.toBeUndefined();
+
+				expect(logger.warn).toHaveBeenCalledWith(
+					'Failed to delete a cloud browser login profile',
+					expect.objectContaining({ errorName: 'Error' }),
+				);
+			});
+
+			it('clears the other sites, releases the session, then saves the login', async () => {
+				const { server, sessionProvider, toolkits } = await setupSavedLogin();
+
+				await server.release();
+
+				const { adapter, connection } = toolkits[0];
+				expect(adapter.clearSiteDataExcept).toHaveBeenCalledWith('example.com');
+				const order = (mock: { mock: { invocationCallOrder: number[] } }) =>
+					mock.mock.invocationCallOrder[0];
+				expect(order(adapter.clearSiteDataExcept)).toBeLessThan(order(connection.disconnect));
+				expect(order(connection.disconnect)).toBeLessThan(order(sessionProvider.releaseSession));
+				expect(order(sessionProvider.releaseSession)).toBeLessThan(
+					order(sessionProvider.saveLoginProfile),
+				);
+				expect(sessionProvider.deleteLoginProfile).not.toHaveBeenCalled();
+			});
+
+			it('does not save the login when clearing the other sites fails', async () => {
+				const { server, sessionProvider, toolkits, logger } = await setupSavedLogin();
+				toolkits[0].adapter.clearSiteDataExcept.mockRejectedValue(new Error('CDP error'));
+
+				await server.release();
+
+				expect(logger.warn).toHaveBeenCalledWith(
+					'Failed to clear other sites from a cloud browser login',
+					expect.objectContaining({ errorName: 'Error' }),
+				);
+				expect(sessionProvider.releaseSession).toHaveBeenCalledWith(scope, 'sess-1');
+				expect(sessionProvider.saveLoginProfile).not.toHaveBeenCalled();
+				expect(sessionProvider.deleteLoginProfile).toHaveBeenCalledWith(scope, 'login-profile-1');
+			});
+
+			it('does not save the login when the browser cannot clear site data', async () => {
+				const { server, sessionProvider, toolkits } = await setupSavedLogin();
+				Object.assign(toolkits[0].adapter, { clearSiteDataExcept: undefined });
+
+				await server.release();
+
+				expect(sessionProvider.saveLoginProfile).not.toHaveBeenCalled();
+				expect(sessionProvider.deleteLoginProfile).toHaveBeenCalledWith(scope, 'login-profile-1');
+			});
+
+			it('does not save the login when the connection drops', async () => {
+				const { sessionProvider, toolkits } = await setupSavedLogin();
+
+				dropConnection(toolkits[0]);
+
+				await vi.waitFor(() =>
+					expect(sessionProvider.deleteLoginProfile).toHaveBeenCalledWith(scope, 'login-profile-1'),
+				);
+				expect(toolkits[0].adapter.clearSiteDataExcept).not.toHaveBeenCalled();
+				expect(sessionProvider.saveLoginProfile).not.toHaveBeenCalled();
+			});
+
+			it('does not save the login when a tool call finds the connection dropped', async () => {
+				const { server, sessionProvider, toolkits } = await setupSavedLogin();
+				toolkits[0].connection.isConnected = false;
+
+				await server.callTool({ name: 'browser_click', arguments: { ref: 'e1' } });
+
+				expect(sessionProvider.saveLoginProfile).not.toHaveBeenCalled();
+				expect(sessionProvider.deleteLoginProfile).toHaveBeenCalledWith(scope, 'login-profile-1');
+			});
+		});
+
+		describe('asking before a saved login is used', () => {
+			const savedLogin = {
+				id: 'saved-login-1',
+				domain: 'example.com',
+				savedAt: new Date('2026-11-01T10:00:00Z'),
+				savedLocation: { regionId: 'us-west-2', proxyCountry: 'US' },
+			};
+			const savedLoginRequest = (host: string) => ({
+				toolGroup: 'browser',
+				kind: 'host-with-saved-login',
+				resource: host,
+				description: `Browser: ${host}`,
+				options: ['allowWithSavedLogin', 'allowWithoutSavedLogin', 'denyOnce'],
+				savedLogin: { domain: 'example.com', savedAt: '2026-11-01T10:00:00.000Z' },
+			});
+
+			function setupWithSavedLogin() {
+				const context = setup();
+				context.sessionProvider.listSavedLoginProfiles.mockResolvedValue([savedLogin]);
+				return context;
+			}
+
+			it('asks the user and opens no session, also when the site is approved', async () => {
+				const { sessionProvider, start } = setupWithSavedLogin();
+
+				const result = await start({ url: 'https://mail.example.com/inbox' });
+
+				expect(confirmationRequest(result)).toEqual(savedLoginRequest('mail.example.com'));
+				expect(sessionProvider.listSavedLoginProfiles).toHaveBeenCalledWith(scope, 'example.com');
+				expect(sessionProvider.createSession).not.toHaveBeenCalled();
+			});
+
+			it('asks the user when the admin allows every site', async () => {
+				const { domainGate, start } = setupWithSavedLogin();
+				domainGate.permissionMode = 'always_allow';
+
+				const result = await start({ url: 'https://example.com' });
+
+				expect(confirmationRequest(result)).toEqual(savedLoginRequest('example.com'));
+			});
+
+			it('refuses without asking when the admin blocks browser access', async () => {
+				const { sessionProvider, domainGate, start } = setupWithSavedLogin();
+				domainGate.permissionMode = 'blocked';
+
+				const result = await start({
+					url: 'https://example.com',
+					_confirmation: 'allowWithSavedLogin',
+				});
+
+				expect(result).toEqual({
+					content: [{ type: 'text', text: 'Browser access blocked by admin' }],
+					isError: true,
+				});
+				expect(sessionProvider.createSession).not.toHaveBeenCalled();
+			});
+
+			it('opens the session with the saved login where it was saved', async () => {
+				const { sessionProvider, tracker, start } = setupWithSavedLogin();
+
+				const result = await start({
+					url: 'https://example.com',
+					proxyCountry: 'DE',
+					_confirmation: 'allowWithSavedLogin',
+				});
+
+				expect(result.isError).toBeUndefined();
+				expect(tracker.approveOnce).toHaveBeenCalledWith('run-1', 'example.com');
+				expect(sessionProvider.createLoginProfile).not.toHaveBeenCalled();
+				expect(sessionProvider.createSession).toHaveBeenCalledWith(scope, {
+					regionId: 'us-west-2',
+					proxyCountry: 'US',
+					loginProfileId: 'saved-login-1',
+				});
+			});
+
+			it('opens the session with a new login profile without the saved login', async () => {
+				const { server, sessionProvider, tracker, start } = setupWithSavedLogin();
+
+				const result = await start({
+					url: 'https://example.com',
+					proxyCountry: 'DE',
+					_confirmation: 'allowWithoutSavedLogin',
+				});
+
+				expect(result.isError).toBeUndefined();
+				expect(tracker.approveOnce).toHaveBeenCalledWith('run-1', 'example.com');
+				expect(sessionProvider.createSession).toHaveBeenCalledWith(scope, {
+					proxyCountry: 'DE',
+					loginProfileId: 'login-profile-1',
+				});
+				expect(await server.getLiveView()).toMatchObject({
+					loginProfile: { domain: 'example.com' },
+				});
+			});
+
+			it('opens no session when the user denies, and asks again on the next start', async () => {
+				const { sessionProvider, start } = setupWithSavedLogin();
+
+				const denied = await start({ url: 'https://example.com', _confirmation: 'denyOnce' });
+				const next = await start({ url: 'https://example.com' });
+
+				expect(denied).toEqual({
+					content: [{ type: 'text', text: 'Access denied by user' }],
+					isError: true,
+				});
+				expect(confirmationRequest(next)).toEqual(savedLoginRequest('example.com'));
+				expect(sessionProvider.createSession).not.toHaveBeenCalled();
+			});
+
+			it('keeps the answer for the host for the rest of the task', async () => {
+				const { sessionProvider, start } = setupWithSavedLogin();
+				await start({ url: 'https://example.com', _confirmation: 'allowWithoutSavedLogin' });
+
+				const result = await start({ url: 'https://example.com/invoices' });
+
+				expect(result.isError).toBeUndefined();
+				expect(sessionProvider.createSession).toHaveBeenCalledTimes(2);
+				expect(sessionProvider.createSession).toHaveBeenLastCalledWith(
+					scope,
+					expect.objectContaining({ loginProfileId: 'login-profile-1' }),
+				);
+			});
+
+			it('asks again on another host of the same site', async () => {
+				const { start } = setupWithSavedLogin();
+				await start({ url: 'https://example.com', _confirmation: 'allowWithSavedLogin' });
+
+				const result = await start({ url: 'https://mail.example.com' });
+
+				expect(confirmationRequest(result)).toEqual(savedLoginRequest('mail.example.com'));
+			});
+
+			it('asks again on another site', async () => {
+				const { sessionProvider, start } = setupWithSavedLogin();
+				await start({ url: 'https://example.com', _confirmation: 'allowWithSavedLogin' });
+				sessionProvider.listSavedLoginProfiles.mockResolvedValue([
+					{
+						...savedLogin,
+						id: 'saved-login-2',
+						domain: 'other.com',
+					},
+				]);
+
+				const result = await start({ url: 'https://other.com' });
+
+				expect(confirmationRequest(result)).toMatchObject({
+					kind: 'host-with-saved-login',
+					resource: 'other.com',
+				});
+			});
+
+			it('opens with a new login profile when the saved login is gone after the answer', async () => {
+				const { sessionProvider, tracker, start } = setup();
+				tracker.isHostAllowed.mockReturnValue(false);
+
+				const result = await start({
+					url: 'https://example.com',
+					_confirmation: 'allowWithSavedLogin',
+				});
+
+				expect(result.isError).toBeUndefined();
+				expect(tracker.approveOnce).toHaveBeenCalledWith('run-1', 'example.com');
+				expect(sessionProvider.createSession).toHaveBeenCalledWith(
+					scope,
+					expect.objectContaining({ loginProfileId: 'login-profile-1' }),
+				);
+			});
+
+			describe('browser tools after the answer', () => {
+				/** Answers the card, then drops the run's grants, as the end of the chat run does. */
+				async function setupAnswered() {
+					const context = setupWithSavedLogin();
+					await context.start({
+						url: 'https://example.com',
+						_confirmation: 'allowWithSavedLogin',
+					});
+					context.tracker.isHostAllowed.mockReturnValue(false);
+					return context;
+				}
+				const navigate = { name: 'browser_navigate', arguments: { url: 'https://example.com/a' } };
+
+				it('runs them on the host without asking again', async () => {
+					const { server } = await setupAnswered();
+
+					const result = await server.callTool(navigate);
+
+					expect(result).toEqual({
+						content: [{ type: 'text', text: 'opened https://example.com/a' }],
+					});
+				});
+
+				it('runs them in a later run of the task', async () => {
+					const { server, tracker } = await setupAnswered();
+					server.setDomainGate({ tracker, runId: 'run-2' });
+
+					const result = await server.callTool(navigate);
+
+					expect(result.isError).toBeUndefined();
+				});
+
+				it('still asks about another host of the same site', async () => {
+					const { server } = await setupAnswered();
+
+					// browser_click acts on current.example.com.
+					const result = await server.callTool({ name: 'browser_click', arguments: { ref: 'e1' } });
+
+					expect(confirmationRequest(result)).toMatchObject({
+						kind: 'host',
+						resource: 'current.example.com',
+					});
+				});
+
+				it('still asks about another site', async () => {
+					const { server } = await setupAnswered();
+
+					const result = await server.callTool({
+						name: 'browser_navigate',
+						arguments: { url: 'https://other.org' },
+					});
+
+					expect(confirmationRequest(result)).toMatchObject({
+						kind: 'host',
+						resource: 'other.org',
+					});
+				});
+
+				it('refuses them when the admin blocks browser access later', async () => {
+					const { server, tracker } = await setupAnswered();
+					server.setDomainGate({ tracker, runId: 'run-2', permissionMode: 'blocked' });
+
+					const result = await server.callTool(navigate);
+
+					expect(result).toEqual({
+						content: [{ type: 'text', text: 'Browser access blocked by admin' }],
+						isError: true,
+					});
+				});
+			});
+
+			it.each([
+				['there are no saved login rules', undefined],
+				[
+					"the admin's rules do not allow the site",
+					{ mode: 'except' as const, sites: ['example.com'] },
+				],
+			])('does not ask when %s', async (_, savedLoginPolicy) => {
+				const { sessionProvider, start } = setup({ savedLoginPolicy });
+				sessionProvider.listSavedLoginProfiles.mockResolvedValue([savedLogin]);
+
+				const result = await start({ url: 'https://example.com' });
+
+				expect(result.isError).toBeUndefined();
+				expect(sessionProvider.listSavedLoginProfiles).not.toHaveBeenCalled();
+				expect(sessionProvider.createSession).toHaveBeenCalledWith(
+					scope,
+					expect.objectContaining({ loginProfileId: undefined }),
+				);
+			});
+		});
+
+		describe('a saved login that the session uses', () => {
+			const savedLogin = {
+				id: 'saved-login-1',
+				domain: 'example.com',
+				savedAt: new Date('2026-11-01T10:00:00Z'),
+				savedLocation: { regionId: 'eu-central-1' },
+			};
+
+			async function setupReusedLogin() {
+				const context = setup();
+				context.sessionProvider.listSavedLoginProfiles.mockResolvedValue([savedLogin]);
+				await context.start({ url: 'https://example.com', _confirmation: 'allowWithSavedLogin' });
+				return context;
+			}
+
+			function dropConnection(toolkit: ReturnType<typeof fakeToolkit>) {
+				toolkit.connection.isConnected = false;
+				toolkit.adapter.onDisconnect?.('browser_closed');
+			}
+
+			it('keeps the saved login and reports nothing after a clean release', async () => {
+				const { server, sessionProvider } = await setupReusedLogin();
+
+				await server.release();
+
+				expect(sessionProvider.deleteLoginProfile).not.toHaveBeenCalled();
+				expect(server.getLoginSaveResults()).toEqual([]);
+			});
+
+			it('deletes the saved login after a drop and reports it as removed', async () => {
+				const { server, sessionProvider, toolkits } = await setupReusedLogin();
+
+				dropConnection(toolkits[0]);
+				await server.release();
+
+				expect(sessionProvider.deleteLoginProfile).toHaveBeenCalledWith(scope, 'saved-login-1');
+				expect(server.getLoginSaveResults()).toEqual([
+					{ domain: 'example.com', status: 'removed' },
+				]);
+			});
+
+			it('does not report a saved login as removed when its delete fails', async () => {
+				const { server, sessionProvider, toolkits } = await setupReusedLogin();
+				sessionProvider.deleteLoginProfile.mockRejectedValue(new Error('HTTP 502'));
+
+				dropConnection(toolkits[0]);
+				await server.release();
+
+				expect(sessionProvider.deleteLoginProfile).toHaveBeenCalledWith(scope, 'saved-login-1');
+				expect(server.getLoginSaveResults()).toEqual([]);
+			});
+
+			it('keeps the saved login after a drop when the session stayed on its site', async () => {
+				const { server, sessionProvider, toolkits } = await setupReusedLogin();
+				toolkits[0].adapter.hasVisitedOnlySite.mockReturnValue(true);
+
+				dropConnection(toolkits[0]);
+				await server.release();
+
+				expect(toolkits[0].adapter.hasVisitedOnlySite).toHaveBeenCalledWith('example.com');
+				expect(sessionProvider.deleteLoginProfile).not.toHaveBeenCalled();
+				expect(server.getLoginSaveResults()).toEqual([]);
+			});
+
+			it('saves a new login after a drop when the session stayed on its site', async () => {
+				const { server, sessionProvider, toolkits } = await setupSavedLogin();
+				toolkits[0].adapter.hasVisitedOnlySite.mockReturnValue(true);
+				toolkits[0].connection.isConnected = false;
+				toolkits[0].adapter.onDisconnect?.('browser_closed');
+
+				await server.release();
+
+				expect(toolkits[0].adapter.clearSiteDataExcept).not.toHaveBeenCalled();
+				expect(sessionProvider.saveLoginProfile).toHaveBeenCalledTimes(1);
+				expect(server.getLoginSaveResults()).toEqual([{ domain: 'example.com', status: 'saved' }]);
+			});
+
+			it('reports a login as removed when it was saved earlier in the task', async () => {
+				const { server, sessionProvider, toolkits, start } = await setupSavedLogin();
+				sessionProvider.listSavedLoginProfiles.mockResolvedValue([savedLogin]);
+				// The new session replaces the first one, which saves its login.
+				await start({ url: 'https://example.com', _confirmation: 'allowWithSavedLogin' });
+
+				dropConnection(toolkits[1]);
+				await server.release();
+
+				expect(sessionProvider.saveLoginProfile).toHaveBeenCalledTimes(1);
+				expect(server.getLoginSaveResults()).toEqual([
+					{ domain: 'example.com', status: 'removed' },
+				]);
+			});
+
+			it('opens the next session only after the dropped saved login is deleted', async () => {
+				const { sessionProvider, toolkits, start } = await setupReusedLogin();
+				let isDeleted = false;
+				sessionProvider.deleteLoginProfile.mockImplementation(async () => {
+					await new Promise((resolve) => setTimeout(resolve, 10));
+					isDeleted = true;
+				});
+				sessionProvider.listSavedLoginProfiles.mockImplementation(async () =>
+					isDeleted ? [] : [savedLogin],
+				);
+
+				dropConnection(toolkits[0]);
+				await start({ url: 'https://example.com' });
+
+				expect(sessionProvider.createSession).toHaveBeenLastCalledWith(
+					scope,
+					expect.objectContaining({ loginProfileId: 'login-profile-1' }),
 				);
 			});
 		});

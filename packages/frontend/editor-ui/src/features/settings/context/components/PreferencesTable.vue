@@ -3,13 +3,13 @@ import { computed, useCssModule } from 'vue';
 import { useI18n } from '@n8n/i18n';
 import {
 	N8nActionToggle,
-	N8nDataTableServer,
 	N8nIconButton,
 	N8nText,
 	N8nTooltip,
 	N8nUserInfo,
 } from '@n8n/design-system';
-import type { TableHeader, TableOptions } from '@n8n/design-system';
+import { N8nDataTableServer } from '@n8n/design-system/legacy';
+import type { TableHeader, TableOptions } from '@n8n/design-system/legacy';
 
 import { useUsersStore } from '@n8n/stores/users.store';
 
@@ -46,7 +46,9 @@ const emit = defineEmits<{
 	'update:options': [payload: TableOptions];
 }>();
 
-const tableOptions = defineModel<TableOptions>('tableOptions', { default: () => ({}) });
+const tableOptions = defineModel<TableOptions>('tableOptions', {
+	default: () => ({ page: 0, itemsPerPage: 10, sortBy: [] }),
+});
 const selection = defineModel<string[]>('selection', { default: () => [] });
 
 const i18n = useI18n();

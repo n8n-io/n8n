@@ -28,12 +28,13 @@ export const ASSISTANT_ARTIFACT_CARDS: InjectionKey<
 
 /**
  * The artifact cards of an Assistant agent thread, by the tool call that shows
- * each card. The rules are the same as in `AgentTimeline` on the current runtime:
+ * each card:
  * - A workflow card shows only in an embedded panel, because the full view
  *   opens the built workflow in its preview panel. It shows at the first
  *   successful build of the workflow in a turn.
- * - An Agent card shows at the last call of a turn that changed the Agent,
- *   after the turn ends.
+ * - An Agent card shows at the latest finished call of a turn that changed the
+ *   Agent. It does not wait for the turn to end, so it moves when a later call
+ *   changes the Agent again.
  * - The subject of the embedded panel gets no card: the user already sees it.
  */
 export function findAssistantArtifactCards(
@@ -54,7 +55,7 @@ export function findAssistantArtifactCards(
 				cards.set(toolCall.toolCallId, workflow);
 			}
 
-			const [agent] = turn.isLive ? [] : extractBuiltAgentArtifacts([toolCall]);
+			const [agent] = extractBuiltAgentArtifacts([toolCall]);
 			if (!agent || !isVisible(agent)) continue;
 			const previous = latestAgents.get(agent.resourceId)?.artifact;
 			latestAgents.set(agent.resourceId, {
