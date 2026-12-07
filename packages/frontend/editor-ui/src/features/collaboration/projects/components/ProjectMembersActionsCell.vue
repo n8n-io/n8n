@@ -35,6 +35,7 @@ const onAction = (action: string) => {
 		placement="bottom"
 		:items="dropdownItems"
 		activator-theme="dark"
+		:modal="false"
 		@select="onAction"
 	/>
 </template>

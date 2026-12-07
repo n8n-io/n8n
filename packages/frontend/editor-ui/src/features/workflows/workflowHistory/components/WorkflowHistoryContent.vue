@@ -185,7 +185,12 @@ watch(
 					</N8nText>
 				</div>
 				<div :class="$style.actions" data-test-id="workflow-history-content-actions">
-					<N8nActionDropdown :items="actions" placement="bottom-end" @select="onAction">
+					<N8nActionDropdown
+						:items="actions"
+						placement="bottom-end"
+						:modal="false"
+						@select="onAction"
+					>
 						<template #activator>
 							<N8nButton
 								variant="outline"

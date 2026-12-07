@@ -146,6 +146,7 @@ async function onActionDropdownClick(id: string) {
 					placement="bottom-end"
 					activator-theme="dark"
 					:items="actionDropdownOptions"
+					:modal="false"
 					@select="onActionDropdownClick"
 				/>
 			</div>

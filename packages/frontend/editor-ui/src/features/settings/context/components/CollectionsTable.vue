@@ -225,6 +225,7 @@ const headers = computed<Array<TableHeader<KnowledgeCollectionDto>>>(() => [
 						:items="rowActions"
 						:aria-label="i18n.baseText('node.moreActions')"
 						placement="bottom-end"
+						:modal="false"
 						@select="(action: CollectionAction) => onAction(item, action)"
 					/>
 				</div>

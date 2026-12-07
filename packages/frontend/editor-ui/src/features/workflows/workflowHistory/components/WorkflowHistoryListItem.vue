@@ -272,6 +272,7 @@ onMounted(() => {
 						activator-size="small"
 						activator-icon-size="small"
 						placement="bottom-end"
+						:modal="false"
 						@select="onAction"
 						@visible-change="onVisibleChange"
 					/>

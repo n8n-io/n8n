@@ -239,6 +239,7 @@ function onAction(action: string) {
 				<N8nActionDropdown
 					:items="actionDropdownOptions"
 					placement="bottom-end"
+					:modal="false"
 					@select="onAction"
 				/>
 			</span>

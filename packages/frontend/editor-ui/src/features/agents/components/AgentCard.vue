@@ -361,6 +361,7 @@ async function toggleMCPAccess(enabled: boolean) {
 						:items="actions"
 						placement="bottom-end"
 						activator-theme="dark"
+						:modal="false"
 						@select="onAction"
 					/>
 				</span>
