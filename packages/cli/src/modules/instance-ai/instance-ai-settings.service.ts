@@ -70,7 +70,7 @@ import {
 
 export { INSTANCE_AI_DAYTONA_CREDENTIAL_POLICY, INSTANCE_AI_N8N_SANDBOX_CREDENTIAL_POLICY };
 
-import { diffSettings } from './assistant-audit';
+import { diffSettings, urlWithoutSecrets } from './assistant-audit';
 import { InstanceAiCloudBrowserService } from './browser/instance-ai-cloud-browser.service';
 import {
 	CustomModelEndpointConnection,
@@ -719,7 +719,7 @@ export class InstanceAiSettingsService {
 		);
 		await this.runConnectionHooks([modelPrepared, searchPrepared, sandboxPrepared]);
 		const createdConnections: CreatedConnection[] = [];
-		const { previous, next, credentialSelection, previousSelection } =
+		const { previous, stored, next, credentialSelection, previousSelection } =
 			await this.dbLockService.withLockContext(DbLock.INSTANCE_AI_SETTINGS, async (ctx) => {
 				if (user && modelConnection !== undefined) {
 					modelCredentialId = await this.upsertConnection(
@@ -884,6 +884,7 @@ export class InstanceAiSettingsService {
 				);
 				return {
 					previous,
+					stored: current,
 					next,
 					credentialSelection: {
 						modelCredentialId: nextModelCredentialId ?? null,
@@ -916,9 +917,15 @@ export class InstanceAiSettingsService {
 			connectionsUpdated,
 		});
 		if (user) {
+			// Read under the lock: this main's own snapshot can lag a save made on another main.
+			// Only the keys of the snapshot: the stored row can hold keys that older versions saved.
+			const keys = new Set([...Object.keys(previous), ...Object.keys(applied)]);
+			const storedPrevious = Object.fromEntries(
+				Object.entries(stored).filter(([key]) => keys.has(key)),
+			);
 			this.emitAdminSettingsSaved(
 				user,
-				{ ...previous, ...previousSelection },
+				{ ...storedPrevious, ...previousSelection },
 				{ ...applied, ...credentialSelection },
 				connectionsUpdated,
 			);
@@ -2161,7 +2168,13 @@ export class InstanceAiSettingsService {
 		next: PersistedAdminSettings & AdminCredentialSelection,
 		connections: { model: boolean; sandbox: boolean; search: boolean },
 	): void {
-		const settingsChanged = diffSettings({ ...previous }, { ...next });
+		const settingsChanged = diffSettings(
+			{
+				...previous,
+				n8nSandboxServiceUrl: urlWithoutSecrets(previous.n8nSandboxServiceUrl),
+			},
+			{ ...next, n8nSandboxServiceUrl: urlWithoutSecrets(next.n8nSandboxServiceUrl) },
+		);
 		const connectionsUpdated = (['model', 'sandbox', 'search'] as const).filter(
 			(name) => connections[name],
 		);

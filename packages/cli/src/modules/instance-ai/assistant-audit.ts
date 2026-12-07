@@ -55,7 +55,25 @@ export function approvalDecisionOf(answer: unknown): AssistantApprovalDecision |
 			decision,
 		};
 	}
+	if (isRecord(answer.credentialDestination)) {
+		// An approved destination is saved as a grant of the thread.
+		return { approved: answer.approved, scope: answer.approved ? 'session' : 'once' };
+	}
 	return { approved: answer.approved, scope: answer.scope === 'session' ? 'session' : 'once' };
+}
+
+/**
+ * The URL without its user name, password, query and fragment, which can hold
+ * secrets. A value that is not a URL is returned unchanged.
+ */
+export function urlWithoutSecrets<T extends string | null | undefined>(url: T): T | string {
+	if (!url) return url;
+	try {
+		const parsed = new URL(url);
+		return `${parsed.origin}${parsed.pathname}`;
+	} catch {
+		return url;
+	}
 }
 
 /** The values that differ between two settings objects, as `{ from, to }`. A missing value is `null`. */

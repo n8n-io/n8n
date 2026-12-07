@@ -2423,10 +2423,16 @@ export class LogStreamingEventRelay extends EventRelay {
 	}
 
 	@Redactable()
-	private assistantMessageSent({ user, ...rest }: RelayEventMap['assistant-message-sent']) {
+	private assistantMessageSent({
+		user,
+		threadId,
+		runId,
+		projectId,
+	}: RelayEventMap['assistant-message-sent']) {
+		// Named fields only, so the message text can never reach the audit log.
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.assistant.message.sent',
-			payload: { ...user, ...rest },
+			payload: { ...user, threadId, runId, projectId },
 		});
 	}
 

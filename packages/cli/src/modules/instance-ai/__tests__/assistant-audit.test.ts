@@ -1,4 +1,4 @@
-import { approvalDecisionOf, diffSettings } from '../assistant-audit';
+import { approvalDecisionOf, diffSettings, urlWithoutSecrets } from '../assistant-audit';
 
 describe('approvalDecisionOf', () => {
 	it.each([
@@ -26,6 +26,14 @@ describe('approvalDecisionOf', () => {
 		[
 			{ approved: true, resourceDecision: 'denyOnce' },
 			{ approved: false, scope: 'once', decision: 'denyOnce' },
+		],
+		[
+			{ approved: true, credentialDestination: { origin: 'https://api.example.com' } },
+			{ approved: true, scope: 'session' },
+		],
+		[
+			{ approved: false, credentialDestination: { origin: 'https://api.example.com' } },
+			{ approved: false, scope: 'once' },
 		],
 	])('reads %j as %j', (answer, expected) => {
 		expect(approvalDecisionOf(answer)).toEqual(expected);
@@ -62,5 +70,17 @@ describe('diffSettings', () => {
 
 	it('gives nothing for equal settings', () => {
 		expect(diffSettings({ sites: ['a.com'] }, { sites: ['a.com'] })).toEqual({});
+	});
+});
+
+describe('urlWithoutSecrets', () => {
+	it.each([
+		['https://user:pass@host.com/api?token=abc#x', 'https://host.com/api'],
+		['https://host.com:8443/', 'https://host.com:8443/'],
+		['not a url', 'not a url'],
+		[null, null],
+		[undefined, undefined],
+	])('turns %j into %j', (url, expected) => {
+		expect(urlWithoutSecrets(url)).toBe(expected);
 	});
 });

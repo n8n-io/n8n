@@ -4668,17 +4668,22 @@ describe('LogStreamingEventRelay', () => {
 		});
 
 		it('should log a message without its text', () => {
-			eventService.emit('assistant-message-sent', {
+			const event = {
 				user,
 				threadId: 'thread-1',
 				runId: 'run-1',
 				projectId: 'project-1',
-			});
+				message: 'secret prompt text',
+			};
+			eventService.emit('assistant-message-sent', event);
 
 			expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
 				eventName: 'n8n.audit.assistant.message.sent',
 				payload: { ...redactedUser, threadId: 'thread-1', runId: 'run-1', projectId: 'project-1' },
 			});
+			expect(JSON.stringify(eventBus.sendAuditEvent.mock.calls)).not.toContain(
+				'secret prompt text',
+			);
 		});
 
 		it.each([
