@@ -378,6 +378,34 @@ describe('extractBranchProtectionIssues', () => {
 				prState: {
 					mergeStateStatus: 'BLOCKED',
 					reviewDecision: 'APPROVED',
+					unresolvedReviewThreads: 2,
+					reviewThreadsTruncated: true,
+				},
+				checkRuns: [],
+			}),
+			['At least 2 unresolved review conversations (not all review threads were checked).'],
+		);
+
+		assert.deepEqual(
+			extractBranchProtectionIssues({
+				prState: {
+					mergeStateStatus: 'BLOCKED',
+					reviewDecision: 'APPROVED',
+					unresolvedReviewThreads: 0,
+					reviewThreadsTruncated: true,
+				},
+				checkRuns: [],
+			}),
+			[
+				'Blocked by a branch protection rule or ruleset (`mergeStateStatus: BLOCKED`; not all review threads were checked for unresolved conversations).',
+			],
+		);
+
+		assert.deepEqual(
+			extractBranchProtectionIssues({
+				prState: {
+					mergeStateStatus: 'BLOCKED',
+					reviewDecision: 'APPROVED',
 					unresolvedReviewThreads: 0,
 				},
 				checkRuns: [],
@@ -502,6 +530,29 @@ describe('override parsing & check/notify/override end-to-end', () => {
 			prNumber: 1,
 			headSha: SHA_A,
 		});
+
+		// When an older marker comment remains after a failed delete, runCheck reads the latest marker
+		const olderStrike1 = {
+			id: 10,
+			user: { login: 'github-actions[bot]' },
+			body: `${formatRemovalMarker({ sha: SHA_A, strikes: 1, strikeAt: T1 })}\nstrike 1`,
+		};
+		const newerStrike2 = {
+			id: 11,
+			user: { login: 'github-actions[bot]' },
+			body: `${formatRemovalMarker({ sha: SHA_A, strikes: 2, strikeAt: T2 })}\nstrike 2`,
+		};
+		await assert.rejects(
+			() =>
+				runCheck({
+					octokit: makeOctokit([olderStrike1, newerStrike2]),
+					owner: 'n8n-io',
+					repo: 'n8n',
+					prNumber: 1,
+					headSha: SHA_A,
+				}),
+			/failed at the head of the merge queue 2 times/,
+		);
 	});
 
 	it('runNotify deletes old comment and posts fresh comment at bottom, re-requests Merge Queue Guard at strike 2, and preserves strikes on non-CI removals', async () => {
@@ -635,7 +686,7 @@ describe('override parsing & check/notify/override end-to-end', () => {
 		}
 	});
 
-	it('runNotify falls back to updateComment when deleteComment fails and creates fresh comment on 404', async () => {
+	it('runNotify creates fresh comment before deleting old ones, falls back to updateComment if createComment fails, and ignores deleteComment errors', async () => {
 		const pr = {
 			number: 42,
 			html_url: 'https://github.com/n8n-io/n8n/pull/42',
@@ -643,28 +694,34 @@ describe('override parsing & check/notify/override end-to-end', () => {
 			user: { login: 'alice' },
 			head: { sha: SHA_A },
 		};
+		const olderSticky = {
+			id: 98,
+			user: { login: 'github-actions[bot]' },
+			body: `${formatRemovalMarker({ sha: SHA_A, strikes: 0, strikeAt: null })}\nolder`,
+		};
 		const existingSticky = {
 			id: 99,
 			user: { login: 'github-actions[bot]' },
 			body: `${formatRemovalMarker({ sha: SHA_A, strikes: 1, strikeAt: T1 })}\nold`,
 		};
 
-		// Non-404 delete failure falls back to updateComment
-		const createdOnPermErr = [];
-		const updatedOnPermErr = [];
+		// Creates replacement BEFORE deleting old marker comments, reads latest marker, and cleans up all stale markers
+		const callOrder = [];
 		await runNotify({
 			octokit: {
-				paginate: async () => [existingSticky],
+				paginate: async () => [olderSticky, existingSticky],
 				rest: {
 					issues: {
 						listComments: {},
-						deleteComment: async () => {
-							const err = new Error('forbidden');
-							err.status = 403;
-							throw err;
+						createComment: async (args) => {
+							callOrder.push({ op: 'create', body: args.body });
 						},
-						createComment: async (args) => createdOnPermErr.push(args),
-						updateComment: async (args) => updatedOnPermErr.push(args),
+						deleteComment: async (args) => {
+							callOrder.push({ op: 'delete', id: args.comment_id });
+						},
+						updateComment: async () => {
+							callOrder.push({ op: 'update' });
+						},
 					},
 				},
 			},
@@ -674,26 +731,26 @@ describe('override parsing & check/notify/override end-to-end', () => {
 			reason: 'CI_TIMEOUT',
 			now: T2,
 		});
-		assert.equal(createdOnPermErr.length, 0);
-		assert.equal(updatedOnPermErr.length, 1);
-		assert.equal(updatedOnPermErr[0].comment_id, 99);
+		assert.deepEqual(
+			callOrder.map((c) => (c.op === 'delete' ? `${c.op}:${c.id}` : c.op)),
+			['create', 'delete:98', 'delete:99'],
+		);
+		assert.match(callOrder[0].body, new RegExp(`sha=${SHA_A} strikes=1 strike_at=${T1}`));
 
-		// 404 on deleteComment means old comment is already gone -> post fresh comment
-		const createdOn404 = [];
-		const updatedOn404 = [];
+		// createComment fails -> never deletes existing marker, falls back to updateComment
+		const deletedOnCreateErr = [];
+		const updatedOnCreateErr = [];
 		await runNotify({
 			octokit: {
 				paginate: async () => [existingSticky],
 				rest: {
 					issues: {
 						listComments: {},
-						deleteComment: async () => {
-							const err = new Error('not found');
-							err.status = 404;
-							throw err;
+						createComment: async () => {
+							throw new Error('rate limit');
 						},
-						createComment: async (args) => createdOn404.push(args),
-						updateComment: async (args) => updatedOn404.push(args),
+						deleteComment: async (args) => deletedOnCreateErr.push(args),
+						updateComment: async (args) => updatedOnCreateErr.push(args),
 					},
 				},
 			},
@@ -703,8 +760,40 @@ describe('override parsing & check/notify/override end-to-end', () => {
 			reason: 'CI_TIMEOUT',
 			now: T2,
 		});
-		assert.equal(updatedOn404.length, 0);
-		assert.equal(createdOn404.length, 1);
+		assert.equal(deletedOnCreateErr.length, 0);
+		assert.equal(updatedOnCreateErr.length, 1);
+		assert.equal(updatedOnCreateErr[0].comment_id, 99);
+		assert.match(updatedOnCreateErr[0].body, new RegExp(`sha=${SHA_A} strikes=1 strike_at=${T1}`));
+
+		// deleteComment fails (403 or 404) after createComment succeeds -> non-fatal, fresh comment remains
+		for (const status of [403, 404]) {
+			const created = [];
+			const updated = [];
+			await runNotify({
+				octokit: {
+					paginate: async () => [existingSticky],
+					rest: {
+						issues: {
+							listComments: {},
+							createComment: async (args) => created.push(args),
+							deleteComment: async () => {
+								const err = new Error(`http ${status}`);
+								err.status = status;
+								throw err;
+							},
+							updateComment: async (args) => updated.push(args),
+						},
+					},
+				},
+				owner: 'n8n-io',
+				repo: 'n8n',
+				pr,
+				reason: 'CI_TIMEOUT',
+				now: T2,
+			});
+			assert.equal(created.length, 1);
+			assert.equal(updated.length, 0);
+		}
 	});
 
 	it('runNotify diagnoses BRANCH_PROTECTIONS via GraphQL + check runs, falls back to REST, and stays non-fatal on API errors', async () => {
@@ -855,6 +944,107 @@ describe('override parsing & check/notify/override end-to-end', () => {
 		assert.equal(createdApiFail.length, 1);
 		assert.match(createdApiFail[0].body, /> \[!WARNING\]/);
 		assert.match(createdApiFail[0].body, /Could not identify the specific unmet rule/);
+
+		// Paginates reviewThreads across pages so unresolved threads beyond the first 100 are found
+		const graphqlCursors = [];
+		const createdPaginated = [];
+		await runNotify({
+			octokit: {
+				paginate: async () => [],
+				graphql: async (_query, vars) => {
+					graphqlCursors.push(vars.after ?? null);
+					if (!vars.after) {
+						return {
+							repository: {
+								pullRequest: {
+									isDraft: false,
+									mergeable: 'MERGEABLE',
+									mergeStateStatus: 'BLOCKED',
+									reviewDecision: 'APPROVED',
+									reviewThreads: {
+										pageInfo: { hasNextPage: true, endCursor: 'cursor-1' },
+										nodes: [{ isResolved: true }, { isResolved: true }],
+									},
+								},
+							},
+						};
+					}
+					return {
+						repository: {
+							pullRequest: {
+								reviewThreads: {
+									pageInfo: { hasNextPage: false, endCursor: 'cursor-2' },
+									nodes: [{ isResolved: false }, { isResolved: true }],
+								},
+							},
+						},
+					};
+				},
+				rest: {
+					checks: {
+						listForRef: async () => ({ data: { check_runs: [] } }),
+					},
+					issues: {
+						listComments: {},
+						createComment: async (args) => createdPaginated.push(args),
+					},
+				},
+			},
+			owner: 'n8n-io',
+			repo: 'n8n',
+			pr,
+			reason: 'BRANCH_PROTECTIONS',
+			now: T2,
+		});
+		assert.deepEqual(graphqlCursors, [null, 'cursor-1']);
+		assert.equal(createdPaginated.length, 1);
+		assert.match(createdPaginated[0].body, /1 unresolved review conversation\./);
+
+		// When a later reviewThreads page fails, preserves page-1 PR state and notes incomplete thread check
+		const createdPartialPage = [];
+		await runNotify({
+			octokit: {
+				paginate: async () => [],
+				graphql: async (_query, vars) => {
+					if (!vars.after) {
+						return {
+							repository: {
+								pullRequest: {
+									isDraft: false,
+									mergeable: 'MERGEABLE',
+									mergeStateStatus: 'BLOCKED',
+									reviewDecision: 'APPROVED',
+									reviewThreads: {
+										pageInfo: { hasNextPage: true, endCursor: 'cursor-1' },
+										nodes: [{ isResolved: true }],
+									},
+								},
+							},
+						};
+					}
+					throw new Error('page 2 failed');
+				},
+				rest: {
+					checks: {
+						listForRef: async () => ({ data: { check_runs: [] } }),
+					},
+					issues: {
+						listComments: {},
+						createComment: async (args) => createdPartialPage.push(args),
+					},
+				},
+			},
+			owner: 'n8n-io',
+			repo: 'n8n',
+			pr,
+			reason: 'BRANCH_PROTECTIONS',
+			now: T2,
+		});
+		assert.equal(createdPartialPage.length, 1);
+		assert.match(
+			createdPartialPage[0].body,
+			/not all review threads were checked for unresolved conversations/,
+		);
 	});
 
 	it('runOverride rejects non-write users/missing reasons and re-requests guard + reacts +1 on valid override', async () => {

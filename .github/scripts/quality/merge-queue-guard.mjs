@@ -26,6 +26,7 @@ export const CHECK_NAME = 'Merge Queue Guard';
 const WRITE_PERMISSIONS = new Set(['admin', 'write', 'maintain']);
 const PASSING_CHECK_CONCLUSIONS = new Set(['success', 'neutral', 'skipped']);
 const MAX_LISTED_CHECKS = 10;
+const MAX_REVIEW_THREAD_PAGES = 10;
 const ROLLUP_JOB_RE = /^(?:Required Checks|Required PR Quality Checks|Unit tests \/ Unit tests)$/i;
 const MQ_BRANCH_RE = /^gh-readonly-queue\/.+\/pr-(\d+)-([0-9a-f]{40})$/;
 const MARKER_RE =
@@ -245,6 +246,7 @@ function isNewerCheckRun(candidate, current) {
  *     mergeStateStatus?: string | null,
  *     reviewDecision?: string | null,
  *     unresolvedReviewThreads?: number,
+ *     reviewThreadsTruncated?: boolean,
  *   } | null,
  *   checkRuns?: Array<{
  *     id?: number,
@@ -334,13 +336,18 @@ export function extractBranchProtectionIssues({
 	if (issues.length === 0 && prState) {
 		if ((prState.unresolvedReviewThreads ?? 0) > 0) {
 			const count = prState.unresolvedReviewThreads;
+			const noun = count === 1 ? 'conversation' : 'conversations';
 			issues.push(
-				count === 1
-					? '1 unresolved review conversation.'
-					: `${count} unresolved review conversations.`,
+				prState.reviewThreadsTruncated
+					? `At least ${count} unresolved review ${noun} (not all review threads were checked).`
+					: `${count} unresolved review ${noun}.`,
 			);
 		} else if (prState.mergeStateStatus === 'BLOCKED') {
-			issues.push('Blocked by a branch protection rule or ruleset (`mergeStateStatus: BLOCKED`).');
+			issues.push(
+				prState.reviewThreadsTruncated
+					? 'Blocked by a branch protection rule or ruleset (`mergeStateStatus: BLOCKED`; not all review threads were checked for unresolved conversations).'
+					: 'Blocked by a branch protection rule or ruleset (`mergeStateStatus: BLOCKED`).',
+			);
 		} else if (prState.mergeStateStatus === 'UNSTABLE') {
 			issues.push(
 				'One or more status checks failed or are pending (`mergeStateStatus: UNSTABLE`).',
@@ -522,14 +529,18 @@ async function sendStrikeWebhook(payload, { url, token }) {
 }
 
 const PR_PROTECTION_STATE_QUERY = `
-	query ($owner: String!, $repo: String!, $prNumber: Int!) {
+	query ($owner: String!, $repo: String!, $prNumber: Int!, $after: String) {
 		repository(owner: $owner, name: $repo) {
 			pullRequest(number: $prNumber) {
 				isDraft
 				mergeable
 				mergeStateStatus
 				reviewDecision
-				reviewThreads(last: 100) {
+				reviewThreads(first: 100, after: $after) {
+					pageInfo {
+						hasNextPage
+						endCursor
+					}
 					nodes {
 						isResolved
 					}
@@ -539,23 +550,86 @@ const PR_PROTECTION_STATE_QUERY = `
 	}
 `;
 
+const PR_REVIEW_THREADS_PAGE_QUERY = `
+	query ($owner: String!, $repo: String!, $prNumber: Int!, $after: String!) {
+		repository(owner: $owner, name: $repo) {
+			pullRequest(number: $prNumber) {
+				reviewThreads(first: 100, after: $after) {
+					pageInfo {
+						hasNextPage
+						endCursor
+					}
+					nodes {
+						isResolved
+					}
+				}
+			}
+		}
+	}
+`;
+
+function findMarkerComments(comments) {
+	return comments.filter(
+		(c) => c.user?.login === 'github-actions[bot]' && c.body?.includes(MARKER_PREFIX),
+	);
+}
+
 async function fetchPrProtectionState(octokit, owner, repo, prNumber) {
 	if (typeof octokit.graphql === 'function') {
 		try {
-			const result = await octokit.graphql(PR_PROTECTION_STATE_QUERY, {
+			const firstResult = await octokit.graphql(PR_PROTECTION_STATE_QUERY, {
 				owner,
 				repo,
 				prNumber,
+				after: null,
 			});
-			const prNode = result?.repository?.pullRequest;
+			const prNode = firstResult?.repository?.pullRequest;
 			if (prNode) {
-				const threads = prNode.reviewThreads?.nodes ?? [];
+				let connection = prNode.reviewThreads;
+				let unresolvedReviewThreads = (connection?.nodes ?? []).filter(
+					(t) => t && !t.isResolved,
+				).length;
+				let reviewThreadsTruncated = false;
+
+				let page = 1;
+				while (connection?.pageInfo?.hasNextPage) {
+					const endCursor = connection.pageInfo.endCursor;
+					if (!endCursor || page >= MAX_REVIEW_THREAD_PAGES) {
+						reviewThreadsTruncated = true;
+						break;
+					}
+					page += 1;
+					try {
+						const nextResult = await octokit.graphql(PR_REVIEW_THREADS_PAGE_QUERY, {
+							owner,
+							repo,
+							prNumber,
+							after: endCursor,
+						});
+						connection = nextResult?.repository?.pullRequest?.reviewThreads;
+						if (!connection) {
+							reviewThreadsTruncated = true;
+							break;
+						}
+						unresolvedReviewThreads += (connection.nodes ?? []).filter(
+							(t) => t && !t.isResolved,
+						).length;
+					} catch (error) {
+						console.warn(
+							`Failed to paginate PR review threads via GraphQL (non-fatal): ${error.message}`,
+						);
+						reviewThreadsTruncated = true;
+						break;
+					}
+				}
+
 				return {
 					isDraft: Boolean(prNode.isDraft),
 					mergeable: prNode.mergeable ?? null,
 					mergeStateStatus: prNode.mergeStateStatus ?? null,
 					reviewDecision: prNode.reviewDecision ?? null,
-					unresolvedReviewThreads: threads.filter((t) => t && !t.isResolved).length,
+					unresolvedReviewThreads,
+					reviewThreadsTruncated,
 				};
 			}
 		} catch (error) {
@@ -579,6 +653,7 @@ async function fetchPrProtectionState(octokit, owner, repo, prNumber) {
 				mergeStateStatus: data.mergeable_state ? data.mergeable_state.toUpperCase() : null,
 				reviewDecision: null,
 				unresolvedReviewThreads: 0,
+				reviewThreadsTruncated: false,
 			};
 		} catch (error) {
 			console.warn(`Failed to fetch PR state via REST (non-fatal): ${error.message}`);
@@ -680,9 +755,8 @@ export async function runNotify({
 		issue_number: pr.number,
 		per_page: 100,
 	});
-	const existing = comments.find(
-		(c) => c.user?.login === 'github-actions[bot]' && c.body?.includes(MARKER_PREFIX),
-	);
+	const existingComments = findMarkerComments(comments);
+	const existing = existingComments.at(-1);
 
 	const effectiveKind = reason === 'CI_FAILURE' ? diagnosis.kind : 'unknown';
 	const { strikes, strikeAt } = nextStrikeState(existing?.body, headSha, effectiveKind, now);
@@ -697,25 +771,32 @@ export async function runNotify({
 		timestamp: now,
 	});
 
+	// Create the fresh comment before deleting older marker comments so a failed
+	// createComment can never erase the strike state.
 	if (existing) {
-		let deleted = false;
+		let created = false;
 		try {
-			await octokit.rest.issues.deleteComment({ owner, repo, comment_id: existing.id });
-			deleted = true;
+			await octokit.rest.issues.createComment({ owner, repo, issue_number: pr.number, body });
+			created = true;
 		} catch (error) {
-			if (error?.status === 404) {
-				deleted = true;
-			} else {
-				console.warn(
-					`Failed to delete previous merge-queue comment ${existing.id}; falling back to updateComment: ${error.message}`,
-				);
-			}
+			console.warn(
+				`Failed to post fresh merge-queue comment; falling back to updateComment on ${existing.id}: ${error.message}`,
+			);
+			await octokit.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
 		}
 
-		if (deleted) {
-			await octokit.rest.issues.createComment({ owner, repo, issue_number: pr.number, body });
-		} else {
-			await octokit.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+		if (created) {
+			for (const prev of existingComments) {
+				try {
+					await octokit.rest.issues.deleteComment({ owner, repo, comment_id: prev.id });
+				} catch (error) {
+					if (error?.status !== 404) {
+						console.warn(
+							`Failed to delete previous merge-queue comment ${prev.id} (non-fatal): ${error.message}`,
+						);
+					}
+				}
+			}
 		}
 	} else {
 		await octokit.rest.issues.createComment({ owner, repo, issue_number: pr.number, body });
@@ -752,9 +833,7 @@ export async function runCheck({ octokit, owner, repo, prNumber, headSha }) {
 		issue_number: prNumber,
 		per_page: 100,
 	});
-	const sticky = comments.find(
-		(c) => c.user?.login === 'github-actions[bot]' && c.body?.includes(MARKER_PREFIX),
-	);
+	const sticky = findMarkerComments(comments).at(-1);
 	const marker = parseRemovalMarker(sticky?.body);
 
 	if (!marker || marker.sha !== headSha || marker.strikes < STRIKE_LIMIT) {
