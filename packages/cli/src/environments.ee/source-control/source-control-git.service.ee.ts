@@ -124,6 +124,7 @@ export class SourceControlGitService {
 			baseDir: gitFolder,
 			binary: 'git',
 			config: ['core.symlinks=false'],
+			allowConfig: ['core.symlinks'],
 			maxConcurrentProcesses: 6,
 			trimmed: false,
 		};
@@ -143,7 +144,11 @@ export class SourceControlGitService {
 					// ensures that the credentials are only used for the configured repositoryUrl of the environment
 					'credential.useHttpPath=true',
 				],
-				allowConfig: ['credential.helper'],
+				allowConfig: [
+					...(this.gitOptions.allowConfig ?? []),
+					'credential.helper',
+					'credential.useHttpPath',
+				],
 				allowEnvironment: ['GIT_TERMINAL_PROMPT'],
 			};
 

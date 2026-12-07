@@ -482,7 +482,7 @@ describe('SourceControlGitService', () => {
 						`credential.helper=${expectedCredentialScript}`,
 						'credential.useHttpPath=true',
 					],
-					allowConfig: ['credential.helper'],
+					allowConfig: ['core.symlinks', 'credential.helper', 'credential.useHttpPath'],
 					allowEnvironment: ['GIT_TERMINAL_PROMPT'],
 				}),
 			);
@@ -532,6 +532,7 @@ describe('SourceControlGitService', () => {
 			expect(simpleGit).toHaveBeenCalledWith(
 				expect.objectContaining({
 					config: ['core.symlinks=false'],
+					allowConfig: ['core.symlinks'],
 					allowEnvironment: ['GIT_SSH_COMMAND', 'GIT_TERMINAL_PROMPT'],
 				}),
 			);
