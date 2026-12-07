@@ -3,12 +3,11 @@ import {
 	N8nBadge,
 	N8nButton,
 	N8nCheckbox,
+	N8nCombobox2,
 	N8nPopover,
 	N8nSegmentControl,
-	N8nSelect2,
 	N8nText,
 	N8nTooltip,
-	type SelectValue,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed, ref } from 'vue';
@@ -76,12 +75,12 @@ const projectItems = computed(() => [
 	...props.projects.map((project) => ({ value: project.id, label: project.label })),
 ]);
 
-function onOwnerChange(value: SelectValue | undefined) {
+function onOwnerChange(value: string | string[] | undefined) {
 	if (typeof value !== 'string') return;
 	setFilter('owner', value);
 }
 
-function onProjectChange(value: SelectValue | undefined) {
+function onProjectChange(value: string | string[] | undefined) {
 	if (typeof value !== 'string') return;
 	setFilter('project', value);
 }
@@ -293,8 +292,8 @@ const publishedOptions = computed<Array<{ value: PublishedFilter; label: string 
 					<N8nText size="small" color="text-dark" bold>
 						{{ i18n.baseText('settings.migrationReport.detail.filters.owner') }}
 					</N8nText>
-					<!-- A select and not a segment control: a rule can list many owners. -->
-					<N8nSelect2
+					<!-- A combobox: a rule can list many owners, and the user can search them. -->
+					<N8nCombobox2
 						size="small"
 						:class="$style.select"
 						:items="ownerItems"
@@ -307,7 +306,7 @@ const publishedOptions = computed<Array<{ value: PublishedFilter; label: string 
 					<N8nText size="small" color="text-dark" bold>
 						{{ i18n.baseText('settings.migrationReport.detail.filters.project') }}
 					</N8nText>
-					<N8nSelect2
+					<N8nCombobox2
 						size="small"
 						:class="$style.select"
 						:items="projectItems"
