@@ -233,7 +233,12 @@ export class ExecutionLevelTracer {
 				...tracked.customAttributes,
 			};
 
-			const span = this.tracer.startSpan('node.execute', { attributes }, tracked.context);
+			// A sub-node starts while its caller still runs, so the caller's open span is its parent.
+			const parentContext = trace.setSpan(
+				tracked.context,
+				this.findMostSpecificSpan(params.executionId, params.callerNodeName) ?? tracked.span,
+			);
+			const span = this.tracer.startSpan('node.execute', { attributes }, parentContext);
 
 			if (params.emitStartSpan) {
 				this.emitStartMarker(
@@ -251,8 +256,16 @@ export class ExecutionLevelTracer {
 				this.activeNodeSpansByExecutionId.set(params.executionId, executionNodes);
 			}
 
-			// Keyed by node name — names are unique within a workflow and this is what
-			// the outbound header injection path passes (see `findMostSpecificSpan`).
+			// A run of the same name replaces this entry. End the old span so its children keep an exported parent.
+			const replaced = executionNodes.get(params.node.name);
+			if (replaced) {
+				replaced.span.setAttribute(ATTR.NODE_TERMINATION_REASON, 'replaced_by_concurrent_run');
+				replaced.span.end();
+			}
+
+			// Keyed by node name — names are unique within a workflow, and this is what
+			// the outbound header injection path and the parent lookup above pass
+			// (see `findMostSpecificSpan`).
 			executionNodes.set(params.node.name, { span });
 		} catch (error) {
 			this.logger.warn('Failed to start node span', {

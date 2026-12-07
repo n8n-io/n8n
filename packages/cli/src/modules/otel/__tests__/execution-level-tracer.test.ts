@@ -90,6 +90,22 @@ describe('ExecutionLevelTracer', () => {
 		};
 	};
 
+	const testNode = (name: string) => ({ id: name, name, type: 'test', typeVersion: 1 });
+
+	const endTestNode = (executionId: string, name: string) =>
+		tracer.endNode({ executionId, node: testNode(name), inputItemCount: 0, outputItemCount: 0 });
+
+	const endTestWorkflow = (executionId: string) =>
+		tracer.endWorkflow({ executionId, status: 'success', mode: 'manual', isRetry: false });
+
+	const finishedNodeSpan = (name: string) =>
+		otel
+			.getFinishedSpans()
+			.find((s) => s.name === 'node.execute' && s.attributes['n8n.node.name'] === name)!;
+
+	const finishedWorkflowSpan = () =>
+		otel.getFinishedSpans().find((s) => s.name === 'workflow.execute')!;
+
 	describe('startWorkflow / endWorkflow', () => {
 		it('should create a workflow span with correct attributes', () => {
 			tracer.startWorkflow({
@@ -651,6 +667,105 @@ describe('ExecutionLevelTracer', () => {
 			expect(otel.getFinishedSpans()).toHaveLength(0);
 		});
 
+		it('should nest a node span under the open span of its caller', () => {
+			tracer.startWorkflow({ executionId: 'exec-nest', workflow: defaultWorkflow });
+			tracer.startNode({ executionId: 'exec-nest', node: testNode('AI Agent') });
+			tracer.startNode({
+				executionId: 'exec-nest',
+				node: testNode('Chat Model'),
+				callerNodeName: 'AI Agent',
+			});
+			endTestNode('exec-nest', 'Chat Model');
+			endTestNode('exec-nest', 'AI Agent');
+			endTestWorkflow('exec-nest');
+
+			const agentSpan = finishedNodeSpan('AI Agent');
+			expect(finishedNodeSpan('Chat Model').parentSpanContext?.spanId).toBe(
+				agentSpan.spanContext().spanId,
+			);
+			expect(agentSpan.parentSpanContext?.spanId).toBe(finishedWorkflowSpan().spanContext().spanId);
+		});
+
+		it('should nest a sub-node of a sub-node under its caller', () => {
+			tracer.startWorkflow({ executionId: 'exec-chain', workflow: defaultWorkflow });
+			tracer.startNode({ executionId: 'exec-chain', node: testNode('AI Agent') });
+			tracer.startNode({
+				executionId: 'exec-chain',
+				node: testNode('Vector Store Tool'),
+				callerNodeName: 'AI Agent',
+			});
+			tracer.startNode({
+				executionId: 'exec-chain',
+				node: testNode('Embeddings'),
+				callerNodeName: 'Vector Store Tool',
+			});
+			endTestNode('exec-chain', 'Embeddings');
+			endTestNode('exec-chain', 'Vector Store Tool');
+			endTestNode('exec-chain', 'AI Agent');
+			endTestWorkflow('exec-chain');
+
+			const toolSpan = finishedNodeSpan('Vector Store Tool');
+			expect(finishedNodeSpan('Embeddings').parentSpanContext?.spanId).toBe(
+				toolSpan.spanContext().spanId,
+			);
+			expect(toolSpan.parentSpanContext?.spanId).toBe(
+				finishedNodeSpan('AI Agent').spanContext().spanId,
+			);
+		});
+
+		it('should parent on the workflow span when the caller span has ended', () => {
+			tracer.startWorkflow({ executionId: 'exec-ended', workflow: defaultWorkflow });
+			tracer.startNode({ executionId: 'exec-ended', node: testNode('A') });
+			endTestNode('exec-ended', 'A');
+			tracer.startNode({ executionId: 'exec-ended', node: testNode('B'), callerNodeName: 'A' });
+			endTestNode('exec-ended', 'B');
+			endTestWorkflow('exec-ended');
+
+			expect(finishedNodeSpan('B').parentSpanContext?.spanId).toBe(
+				finishedWorkflowSpan().spanContext().spanId,
+			);
+		});
+
+		it('should end a replaced span of the same node name so its children keep an exported parent', () => {
+			tracer.startWorkflow({ executionId: 'exec-replace', workflow: defaultWorkflow });
+			tracer.startNode({ executionId: 'exec-replace', node: testNode('AI Agent') });
+			tracer.startNode({
+				executionId: 'exec-replace',
+				node: testNode('Chat Model'),
+				callerNodeName: 'AI Agent',
+			});
+			endTestNode('exec-replace', 'Chat Model');
+			tracer.startNode({ executionId: 'exec-replace', node: testNode('AI Agent') });
+			endTestNode('exec-replace', 'AI Agent');
+			endTestWorkflow('exec-replace');
+
+			const [replacedSpan, secondRunSpan] = otel
+				.getFinishedSpans()
+				.filter((s) => s.name === 'node.execute' && s.attributes['n8n.node.name'] === 'AI Agent');
+			expect(replacedSpan.attributes['n8n.node.termination_reason']).toBe(
+				'replaced_by_concurrent_run',
+			);
+			expect(replacedSpan.status.code).toBe(SpanStatusCode.UNSET);
+			expect(secondRunSpan.attributes['n8n.node.termination_reason']).toBeUndefined();
+			expect(finishedNodeSpan('Chat Model').parentSpanContext?.spanId).toBe(
+				replacedSpan.spanContext().spanId,
+			);
+		});
+
+		it.each([['Unknown Node'], [undefined]])(
+			'should parent on the workflow span when the caller has no span (%s)',
+			(callerNodeName) => {
+				tracer.startWorkflow({ executionId: 'exec-no-caller', workflow: defaultWorkflow });
+				tracer.startNode({ executionId: 'exec-no-caller', node: testNode('B'), callerNodeName });
+				endTestNode('exec-no-caller', 'B');
+				endTestWorkflow('exec-no-caller');
+
+				expect(finishedNodeSpan('B').parentSpanContext?.spanId).toBe(
+					finishedWorkflowSpan().spanContext().spanId,
+				);
+			},
+		);
+
 		it('should no-op when endNode is called for a node that was never started', () => {
 			tracer.startWorkflow({
 				executionId: 'exec-no-start',
@@ -963,6 +1078,29 @@ describe('ExecutionLevelTracer', () => {
 				mode: 'manual',
 				isRetry: false,
 			});
+		});
+
+		it('should write the tool span to outbound headers of a nested tool', () => {
+			tracer.startWorkflow({ executionId: 'exec-mcp', workflow: defaultWorkflow });
+			tracer.startNode({ executionId: 'exec-mcp', node: testNode('AI Agent') });
+			tracer.startNode({
+				executionId: 'exec-mcp',
+				node: testNode('MCP Client Tool'),
+				callerNodeName: 'AI Agent',
+			});
+
+			const headers: Record<string, string> = {};
+			tracer.injectTraceHeaders('exec-mcp', 'MCP Client Tool', headers);
+
+			endTestNode('exec-mcp', 'MCP Client Tool');
+			endTestNode('exec-mcp', 'AI Agent');
+			endTestWorkflow('exec-mcp');
+
+			const toolSpan = finishedNodeSpan('MCP Client Tool');
+			expect(parseTraceparent(headers.traceparent).spanId).toBe(toolSpan.spanContext().spanId);
+			expect(toolSpan.parentSpanContext?.spanId).toBe(
+				finishedNodeSpan('AI Agent').spanContext().spanId,
+			);
 		});
 
 		it('should fall back to workflow span when no node span exists', () => {
@@ -1394,6 +1532,31 @@ describe('ExecutionLevelTracer', () => {
 			};
 			expect(identityOf(workflowSpan.attributes)).toEqual(expected);
 			expect(identityOf(nodeSpan.attributes)).toEqual(expected);
+		});
+
+		it('should keep the execution identity on a nested node span', () => {
+			tracer.startWorkflow({
+				executionId: 'exec-nested-id',
+				workflow: defaultWorkflow,
+				project: { id: 'proj-1', name: 'Finance' },
+			});
+			tracer.startNode({ executionId: 'exec-nested-id', node: testNode('AI Agent') });
+			tracer.startNode({
+				executionId: 'exec-nested-id',
+				node: testNode('Chat Model'),
+				callerNodeName: 'AI Agent',
+			});
+			endTestNode('exec-nested-id', 'Chat Model');
+			endTestNode('exec-nested-id', 'AI Agent');
+			endTestWorkflow('exec-nested-id');
+
+			expect(identityOf(finishedNodeSpan('Chat Model').attributes)).toEqual({
+				'n8n.execution.id': 'exec-nested-id',
+				'n8n.workflow.id': 'wf-1',
+				'n8n.workflow.name': 'Test',
+				'n8n.project.id': 'proj-1',
+				'n8n.project.name': 'Finance',
+			});
 		});
 
 		it('should not add a project name when the project has none', () => {
