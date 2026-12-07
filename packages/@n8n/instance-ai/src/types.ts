@@ -28,10 +28,13 @@ import type {
 	AppBindingsResponse,
 	AppBuildResponse,
 	AppResponse,
+	McpServerAgentToolCandidate,
 	McpServerDetailResponse,
+	McpServerNodeTool,
 	McpServerResponse,
 	McpServerToolCandidate,
 	McpServerToolDraftField,
+	McpServerToolDetailResponse,
 	McpServerToolDraftResponse,
 	McpServerSkillCandidatesResponse,
 	McpServerToolResponse,
@@ -1541,6 +1544,17 @@ export interface InstanceAiCustomMcpServerService {
 		options: CustomMcpServerCandidateQuery,
 	): Promise<CustomMcpServerCandidatePage>;
 	addTools(ref: CustomMcpServerRef, workflowIds: string[]): Promise<McpServerToolResponse[]>;
+	listAgentCandidates(ref: CustomMcpServerRef): Promise<McpServerAgentToolCandidate[]>;
+	addAgentTool(ref: CustomMcpServerRef, agentId: string): Promise<McpServerToolResponse>;
+	checkNodeTool(ref: CustomMcpServerRef, node: McpServerNodeTool): Promise<void>;
+	addNodeTool(ref: CustomMcpServerRef, node: McpServerNodeTool): Promise<McpServerToolResponse>;
+	/** One tool with its stored node when it is a node tool. */
+	getToolDetail(ref: CustomMcpServerRef, toolId: string): Promise<McpServerToolDetailResponse>;
+	updateNodeTool(
+		ref: CustomMcpServerRef,
+		toolId: string,
+		node: McpServerNodeTool,
+	): Promise<McpServerToolResponse>;
 	updateTool(
 		ref: CustomMcpServerRef,
 		toolId: string,
@@ -1826,6 +1840,14 @@ export interface InstanceAiBuilderDelegate {
 	/** Credentials the agent can use without asking the user. Optional for the
 	 *  same reason as `readAgentArtifact`: without it, every request shows the card. */
 	getCredentialDefaults?(agentId: string): Promise<AgentCredentialDefaults>;
+	/** The credentials that the agent can use, of `credentialType` when it is set.
+	 *  Agents do not accept every credential that a workflow in the same project
+	 *  accepts, for example the user's personal credentials. Optional for the same
+	 *  reason as `readAgentArtifact`: without it, setup uses `credentialService.list`. */
+	listAgentCredentials?(
+		agentId: string,
+		credentialType?: string,
+	): Promise<Array<{ id: string; name: string; type: string }>>;
 	/** Records a credential card for the agent build telemetry. */
 	trackCredentialRequest?(
 		agentId: string,

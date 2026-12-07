@@ -3821,7 +3821,7 @@ useKeybindings({
 						<template v-if="inlineTestChat" #composer-footer>
 							<AgentBuilderChatDisclaimer />
 						</template>
-						<template v-if="inlineTestChat" #composer-start>
+						<template v-if="inlineTestChat" #composer-header>
 							<AgentBuilderChatMode
 								:model-value="chatMode"
 								:disabled="chatModeBusy"
@@ -4096,7 +4096,7 @@ useKeybindings({
 							<template v-if="inlineTestChat" #composer-footer>
 								<AgentBuilderChatDisclaimer />
 							</template>
-							<template v-if="inlineTestChat" #composer-start>
+							<template v-if="inlineTestChat" #composer-header>
 								<AgentBuilderChatMode
 									:model-value="chatMode"
 									:disabled="chatModeBusy"

@@ -36,6 +36,8 @@ export function useTypeProjectAccess() {
 			return;
 		}
 		const isLatest = reads.next();
+		// A read in progress shows as loading, not as the failure before it, so a retry cannot repeat.
+		failed.value = false;
 		try {
 			const response = await fetchTypeProjectAccess(rootStore.restApiContext, type.kind, type.name);
 			if (!isLatest()) return;

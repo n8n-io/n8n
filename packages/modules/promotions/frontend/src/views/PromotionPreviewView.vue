@@ -5,7 +5,6 @@ import {
 	N8nButton,
 	N8nCallout,
 	N8nEmptyState,
-	N8nHeading,
 	N8nIcon,
 	N8nLink,
 	N8nResizeWrapper,
@@ -495,7 +494,7 @@ const treeResizer = useResizablePanel({
 				<span :class="$style.back"><N8nIcon icon="arrow-left" size="small" />{{ backLabel }}</span>
 			</N8nLink>
 			<div :class="$style.titleRow" data-test-id="promotion-preview-title-row">
-				<N8nHeading tag="h1" size="xlarge" :class="$style.title">{{ title }}</N8nHeading>
+				<N8nText tag="h1" step="xl" :class="$style.title">{{ title }}</N8nText>
 				<div :class="$style.actions">
 					<N8nButton
 						variant="outline"

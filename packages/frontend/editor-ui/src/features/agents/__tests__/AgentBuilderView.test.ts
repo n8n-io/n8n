@@ -744,7 +744,7 @@ const commonStubs = {
 	AgentTestDock: {
 		name: 'AgentTestDock',
 		template:
-			'<aside data-testid="stub-agent-preview-dock"><slot name="empty-state" /><slot name="composer-start" /><slot name="composer-footer" /></aside>',
+			'<aside data-testid="stub-agent-preview-dock"><slot name="empty-state" /><slot name="composer-header" /><slot name="composer-footer" /></aside>',
 		props: [
 			'isOpen',
 			'overlay',
@@ -804,7 +804,7 @@ const commonStubs = {
 			'<button data-testid="ai-panel-stop-building" @click="$emit(\'update:building\', false)" />' +
 			'<button data-testid="ai-panel-emit-close" @click="$emit(\'close\')" />' +
 			'<textarea data-testid="ai-panel-prompt" :placeholder="placeholderPreview?.value ?? placeholder" />' +
-			'<slot name="empty" /><slot name="composer-start" /><slot name="composer-footer" />' +
+			'<slot name="empty" /><slot name="composer-header" /><slot name="composer-footer" />' +
 			'</div>',
 		props: [
 			'subject',
@@ -906,10 +906,6 @@ const commonStubs = {
 		props: ['icon', 'size', 'spin'],
 	},
 	N8nText: { template: '<span v-bind="$attrs"><slot/></span>' },
-	N8nHeading: {
-		template: '<component :is="tag"><slot/></component>',
-		props: ['tag', 'size', 'bold'],
-	},
 	N8nActionDropdown: { template: '<div />' },
 	Transition: { template: '<div><slot/></div>' },
 };
@@ -8340,7 +8336,7 @@ describe('chat-first builder', () => {
 				InstanceAiChatPanel: {
 					...commonStubs.InstanceAiChatPanel,
 					components: { AgentMarkdownChunk },
-					template: `<div><AgentMarkdownChunk source="[Preview](${href})" /><slot name="composer-start" /></div>`,
+					template: `<div><AgentMarkdownChunk source="[Preview](${href})" /><slot name="composer-header" /></div>`,
 				},
 			},
 		});

@@ -30,7 +30,7 @@ jobs:
     name: Install & Build
     needs: pr-policy
     if: needs.pr-policy.result == 'success' && needs.pr-policy.outputs.skip-ci != 'true'
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-8vcpu-bmi-n8n' }}
+    runs-on: blacksmith-8vcpu-bmi-n8n
     # find-last-green-commit.mjs reads the workflow runs, PR commits, and ready_for_review events.
     permissions:
       contents: read
@@ -46,6 +46,7 @@ jobs:
     outputs:
       ci: ${{ fromJSON(steps.ci-filter.outputs.results).ci == true }}
       unit: ${{ fromJSON(steps.ci-filter.outputs.results).unit == true }}
+      packaging: ${{ fromJSON(steps.ci-filter.outputs.results).packaging == true }}
       e2e: ${{ fromJSON(steps.ci-filter.outputs.results).e2e == true }}
       prepare_docker: ${{ fromJSON(steps.ci-filter.outputs.results)['prepare-docker'] == true }}
       dev_server_smoke: ${{ fromJSON(steps.ci-filter.outputs.results)['dev-server-smoke'] == true }}
@@ -172,7 +173,7 @@ jobs:
     name: Format check
     needs: pr-policy
     if: needs.pr-policy.result == 'success' && needs.pr-policy.outputs.skip-ci != 'true'
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-2vcpu-bmi-n8n' }}
+    runs-on: blacksmith-2vcpu-bmi-n8n
     permissions:
       contents: read
     steps:
@@ -215,7 +216,7 @@ jobs:
   typecheck:
     name: Typecheck
     if: needs.install-and-build.outputs.ci == 'true'
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-4vcpu-bmi-n8n' }}
+    runs-on: blacksmith-4vcpu-bmi-n8n
     needs: [install-and-build, format-check]
     env:
       # Inherited by every worker turbo spawns. Two workers at this cap fit in
@@ -263,8 +264,8 @@ jobs:
 
   check-packaging:
     name: Check packaging
-    if: needs.install-and-build.outputs.ci == 'true'
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-4vcpu-bmi-n8n' }}
+    if: needs.install-and-build.outputs.packaging == 'true'
+    runs-on: blacksmith-4vcpu-bmi-n8n
     needs: [install-and-build, format-check]
     steps:
       - uses: useblacksmith/checkout@bcec731f1eb1367240608d1c889a75b96db6ec53 # v1.5.0
@@ -297,7 +298,7 @@ jobs:
     name: Prepare E2E / Shard matrix
     needs: install-and-build
     if: needs.install-and-build.outputs.e2e == 'true'
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-2vcpu-bmi-n8n' }}
+    runs-on: blacksmith-2vcpu-bmi-n8n
     outputs:
       matrix: ${{ steps.generate-matrix.outputs.matrix }}
       skip_tests: ${{ steps.generate-matrix.outputs.skip-tests }}
@@ -559,16 +560,11 @@ jobs:
   # the entries that are reused across runs (DEVP-912). Gated on the whole run
   # being green, not just the image consumers: a re-run of a red workflow should
   # restore the image rather than rebuild it.
-  #
-  # Blacksmith-only rather than following the usual `runs-on` provider switch: off
-  # Blacksmith the tarball lands in GitHub's own cache, which this action does not
-  # address, so there is nothing here to delete.
   cleanup-docker-image:
     name: Cleanup Docker image
     needs: [prepare-docker, e2e-performance, required-checks]
     if: |
       always() &&
-      vars.RUNNER_PROVIDER != 'github' &&
       needs.prepare-docker.result == 'success' &&
       needs.required-checks.result == 'success' &&
       (needs.e2e-performance.result == 'success' || needs.e2e-performance.result == 'skipped')

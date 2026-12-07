@@ -3665,7 +3665,7 @@ describe('InstanceAiService — terminal response guard wiring', () => {
 		expect(service.telemetry.track).toHaveBeenCalledWith(
 			'Builder generation errored',
 			expect.objectContaining({
-				error_message: 'provider rejected key [REDACTED]',
+				error_message: 'provider rejected key [REDACTED:secret]',
 			}),
 		);
 	});
