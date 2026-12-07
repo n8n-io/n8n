@@ -1603,7 +1603,10 @@ describe('ExecutionLimitsService', () => {
 		});
 
 		it('reports nothing when the scope has no policy to remove', async () => {
-			await assignmentService.unassignPolicyFromScope('personalProjects', ACTOR);
+			await assignmentService.unassignPolicyFromScope('newProjects', ACTOR);
+			clearReports();
+
+			await assignmentService.unassignPolicyFromScope('newProjects', ACTOR);
 
 			expect(assignmentsUpdated).toEqual([]);
 		});
