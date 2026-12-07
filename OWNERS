@@ -377,6 +377,7 @@ packages/frontend/editor-ui/src/features/credentials/components/AiGatewayCredits
 # Enterprise Nodes & Partnerships
 
 packages/nodes-base/nodes/Databricks/                                    @n8n-io/enterprise-nodes
+packages/nodes-base/nodes/SAP/                                           @n8n-io/enterprise-nodes
 packages/nodes-base/nodes/Kafka/                                         @n8n-io/enterprise-nodes
 packages/nodes-base/nodes/Confluence/                                    @n8n-io/enterprise-nodes
 packages/nodes-base/nodes/Jira/                                          @n8n-io/enterprise-nodes
