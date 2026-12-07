@@ -31,8 +31,9 @@ export function useRemoteSearch<T>(options: RemoteSearchOptions<T>): {
 	const loading = ref(false);
 	const { next, invalidate } = useLatestFetch();
 	const { debounce } = useDebounce();
+	let disposed = false;
 
-	async function load(query = ''): Promise<void> {
+	async function fetchLatest(query: string): Promise<void> {
 		const isLatest = next();
 		loading.value = true;
 		try {
@@ -47,12 +48,20 @@ export function useRemoteSearch<T>(options: RemoteSearchOptions<T>): {
 		}
 	}
 
-	const debouncedLoad = debounce(load, {
+	const debouncedLoad = debounce(fetchLatest, {
 		debounceTime: options.debounceTime ?? DEBOUNCE_TIME.INPUT.SEARCH,
 		trailing: true,
 	});
 
+	async function load(query = ''): Promise<void> {
+		if (disposed) return;
+		// A pending search must not fire later and replace the result of this call.
+		debouncedLoad.cancel();
+		await fetchLatest(query);
+	}
+
 	function search(term: string): void {
+		if (disposed) return;
 		// Drop older responses now, so they cannot replace the list during the wait.
 		invalidate();
 		loading.value = true;
@@ -66,7 +75,10 @@ export function useRemoteSearch<T>(options: RemoteSearchOptions<T>): {
 	}
 
 	// An unmounted component must get no late result, no late onError and no timer.
-	onScopeDispose(cancel, true);
+	onScopeDispose(() => {
+		disposed = true;
+		cancel();
+	}, true);
 
 	return { results, loading, load, search, cancel };
 }

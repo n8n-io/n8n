@@ -92,6 +92,19 @@ describe('useRemoteSearch', () => {
 		expect(results.value).toEqual(['x']);
 	});
 
+	it('load cancels a pending search so the search cannot replace its result', async () => {
+		const fetch = vi.fn().mockImplementation(async (query: string) => [`${query}-item`]);
+		const { results, load, search } = setup({ fetch });
+
+		search('abc');
+		await load('');
+		await vi.advanceTimersByTimeAsync(300);
+
+		expect(fetch).toHaveBeenCalledTimes(1);
+		expect(fetch).toHaveBeenCalledWith('');
+		expect(results.value).toEqual(['-item']);
+	});
+
 	it('keeps the newer result when the older request resolves last', async () => {
 		const older = deferred<string[]>();
 		const newer = deferred<string[]>();
@@ -235,6 +248,29 @@ describe('useRemoteSearch', () => {
 
 		expect(first.results.value).toEqual([]);
 		expect(onError).not.toHaveBeenCalled();
+	});
+
+	it('load does not fetch after the scope stops and resolves', async () => {
+		const fetch = vi.fn().mockResolvedValue(['a']);
+		const { scope, load } = setup({ fetch });
+
+		scope.stop();
+
+		await expect(load()).resolves.toBeUndefined();
+		expect(fetch).not.toHaveBeenCalled();
+	});
+
+	it('search does not fetch after the scope stops and does not set loading', async () => {
+		const fetch = vi.fn().mockResolvedValue(['a']);
+		const { scope, loading, search } = setup({ fetch });
+
+		scope.stop();
+		search('a');
+
+		expect(loading.value).toBe(false);
+		await vi.advanceTimersByTimeAsync(300);
+		expect(fetch).not.toHaveBeenCalled();
+		expect(loading.value).toBe(false);
 	});
 
 	it('uses a custom debounce time', async () => {
