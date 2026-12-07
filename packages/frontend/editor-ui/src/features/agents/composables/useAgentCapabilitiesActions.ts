@@ -14,7 +14,6 @@ import {
 	type SkillTelemetryContext,
 	type SkillDetail,
 	type SkillVersionDetail,
-	type SkillListItem,
 	type SkillNewNameQueryDto,
 } from '@n8n/api-types';
 import { useUIStore } from '@/app/stores/ui.store';
@@ -34,7 +33,7 @@ import { hitlConfigurationUpdates } from '../utils/hitlConfiguration';
 import { withToolGuardrails } from '../utils/guardrails';
 import { useAgentApprovalDestinationsEnabled } from './useAgentApprovalDestinationsEnabled';
 import type { ToolOpenTarget, ToolPickerMode } from '../components/AgentCapabilitiesSection.types';
-import type { AgentSkillConfirmResult } from '../components/AgentSkillModal.vue';
+import type { AgentSkillConfirmResult, AttachableSkill } from '../components/AgentSkillModal.vue';
 import type { ToolGuardrailsWiring } from '../components/AgentToolGuardrailsSection.vue';
 import type {
 	AgentResource,
@@ -679,7 +678,7 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 					if (!isCurrentTarget()) return;
 					onRemoveSkill(skillId);
 				},
-				onAttach: async (librarySkill: SkillListItem) =>
+				onAttach: async (librarySkill: AttachableSkill) =>
 					await attachSkillRef(
 						isCurrentTarget,
 						async () => await getSkillDetail(rootStore.restApiContext, librarySkill.id),

@@ -268,6 +268,36 @@ export type CreateSampleSubworkflow = (
 	input: CreateSampleSubworkflowInput,
 ) => Promise<CreatedSampleSubworkflow>;
 
+/** A skill that the skill picker can add to a target. */
+export interface SkillPickerSkill {
+	id: string;
+	name: string;
+	description: string;
+	/** `instance`: the instance shares the skill with every project. */
+	scope: 'project' | 'instance';
+}
+
+export interface SkillPickerOptions {
+	/** What gets the skills. It sets the text of the modal and the telemetry source. */
+	target: 'mcp_server';
+	/** The project of the target. A new skill goes to this project or to the instance. */
+	projectId: string;
+	/** The skills that the target accepts. The modal calls it each time it opens. */
+	listSkills(): Promise<SkillPickerSkill[]>;
+	/** The skills of the target. Reads reactive state, so the modal marks them as added. */
+	getAttachedSkills(): Array<{ id: string; name: string }>;
+	/** Adds a skill to the target. Shows its own error and does not reject. */
+	onAttach(skillId: string): Promise<void>;
+}
+
+/**
+ * Opens the "Add skill" modal of the agent builder. The user adds a listed skill, or creates
+ * one, and the new skill goes to the target in the same flow.
+ */
+export interface SkillPicker {
+	open(options: SkillPickerOptions): Promise<void>;
+}
+
 /**
  * A narrow view of the workflow document of the shell, and of the active node of its node
  * details view (NDV). The `parameter-input-list` slot reads its node from both. A module that

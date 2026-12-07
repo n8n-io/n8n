@@ -121,6 +121,9 @@ export type AgentSkillConfirmResult =
 	| AgentSkillConfirmSuccess
 	| undefined;
 
+/** A skill as the picker lists it. */
+export type AttachableSkill = Pick<SkillListItem, 'id' | 'name' | 'description' | 'scope'>;
+
 export type AgentSkillModalData = {
 	/** Set when opened from an agent. Absent when opened from Settings > Context > Skills. */
 	projectId?: string;
@@ -210,8 +213,15 @@ export type AgentSkillModalData = {
 	}) => AgentSkillConfirmResult | Promise<AgentSkillConfirmResult>;
 	outdated?: boolean;
 	onUseLatestVersion?: (id: string) => void;
-	onAttach?: (skill: SkillListItem) => Promise<void>;
+	onAttach?: (skill: AttachableSkill) => Promise<void>;
 	onRemove?: (id: string) => void;
+	/**
+	 * Set when the picker adds skills to a custom MCP server and not to an agent. It sets the
+	 * text of the picker and the source in telemetry.
+	 */
+	pickerTarget?: 'mcp_server';
+	/** The skills that the picker lists. Without it, the picker lists what the agent can attach. */
+	listSkills?: () => Promise<AttachableSkill[]>;
 };
 
 const props = withDefaults(
@@ -281,7 +291,14 @@ const selectedPath = ref(SKILL_FILE);
 const isEditing = computed(() => !!props.data.skillId);
 // An upload lands on the edit step like a saved skill does, so the step alone cannot tell.
 const createMethod = ref<SkillCreateMethod>(props.data.initialMethod ?? 'manual');
-const skillTelemetry = useSkillTelemetry('agent_picker');
+const forMcpServer = props.data.pickerTarget === 'mcp_server';
+// Server use must not count as agent use in telemetry.
+const pickerSource = forMcpServer ? 'mcp_server_picker' : 'agent_picker';
+const recommendedEntryPoint = forMcpServer ? 'mcp_server_skill_modal' : 'agent_skill_modal';
+const skillTelemetry = useSkillTelemetry(pickerSource);
+const manageSources = forMcpServer
+	? ({ discover: 'mcp_server_picker_discover', manage: 'mcp_server_picker_manage' } as const)
+	: ({ discover: 'agent_picker_discover', manage: 'agent_picker_manage' } as const);
 const createTelemetry = ref<SkillTelemetryContext>();
 const hasPicker = !props.data.skillId && !!props.data.skillRefsEnabled && !!props.data.onAttach;
 // The caller chose "Create manually", so there is no upload step to go back to.
@@ -375,7 +392,7 @@ watch(nameScope, () => {
 	if (step.value === 'manual') void refreshDefaultName();
 });
 
-const librarySkills = ref<SkillListItem[]>([]);
+const librarySkills = ref<AttachableSkill[]>([]);
 const libraryLoading = ref(false);
 const attachedSkills = computed(() => props.data.getAttachedSkills?.() ?? []);
 const attachedSkillIds = computed(() => new Set(attachedSkills.value.map(({ id }) => id)));
@@ -920,7 +937,8 @@ const footerHint = computed(() => {
 			? i18n.baseText('agents.builder.skills.hint.readOnly.instance')
 			: i18n.baseText('agents.builder.skills.hint.readOnly.project');
 	}
-	if (step.value !== 'preview' || previewIsAdded.value) return '';
+	// Adding a skill to a server does not make it editable there, so only an agent says it.
+	if (step.value !== 'preview' || previewIsAdded.value || forMcpServer) return '';
 	return i18n.baseText('agents.builder.skills.hint.addToEdit');
 });
 
@@ -1031,16 +1049,20 @@ function getSimilarNameReason(name: string): string | undefined {
 	});
 }
 
-function getPickerCategory(librarySkill: SkillListItem): 'project' | 'global' {
+function getPickerCategory(librarySkill: AttachableSkill): 'project' | 'global' {
 	return librarySkill.scope === 'instance' ? 'global' : 'project';
 }
 
 async function loadLibrarySkills() {
-	// The picker lists what one agent may attach. Settings opens the modal without an agent.
-	if (!props.data.agentId) return;
+	const { listSkills, agentId } = props.data;
+	// The picker lists what one agent or server may attach. Settings opens the modal without either.
+	if (!listSkills && !agentId) return;
 	libraryLoading.value = true;
 	try {
-		librarySkills.value = await listAttachableSkills(rootStore.restApiContext, props.data.agentId);
+		if (listSkills) librarySkills.value = await listSkills();
+		else if (agentId) {
+			librarySkills.value = await listAttachableSkills(rootStore.restApiContext, agentId);
+		}
 	} catch (error) {
 		showError(error, i18n.baseText('agents.builder.skills.picker.loadError'));
 	} finally {
@@ -1066,7 +1088,7 @@ function targetForPickerCategory(category: ToolCategoryKey): AgentSkillAvailabil
 }
 
 function onPickerCreate(category: ToolCategoryKey) {
-	createTelemetry.value = skillTelemetry.startAdding('agent_picker');
+	createTelemetry.value = skillTelemetry.startAdding(pickerSource);
 	availableTo.value = targetForPickerCategory(category);
 	step.value = 'upload';
 }
@@ -1090,7 +1112,7 @@ async function selectRecommendedSkill(id: string) {
 	if (!recommended) return;
 	const loadedSkill = await loadRecommendedSkill(recommended);
 	if (!loadedSkill || step.value !== 'select') return;
-	createTelemetry.value = skillTelemetry.startAdding('agent_picker', {
+	createTelemetry.value = skillTelemetry.startAdding(pickerSource, {
 		recommended_skill_id: recommended.id,
 	});
 	onSkillUploaded(loadedSkill);
@@ -1177,7 +1199,7 @@ function onManageSkills(discover = false) {
 		router.resolve({
 			name: VIEWS.SETTINGS_CONTEXT_SKILLS,
 			query: {
-				...skillNavigationQuery(discover ? 'agent_picker_discover' : 'agent_picker_manage'),
+				...skillNavigationQuery(discover ? manageSources.discover : manageSources.manage),
 				...(discover ? { view: 'discover' } : {}),
 			},
 		}).href,
@@ -1199,7 +1221,7 @@ onMounted(() => {
 	if (startsManual) void refreshDefaultName();
 	if (hasPicker) {
 		void loadLibrarySkills();
-		if (showRecommendedSkills.value) trackRecommendedSkillsShown('agent_skill_modal');
+		if (showRecommendedSkills.value) trackRecommendedSkillsShown(recommendedEntryPoint);
 	}
 	if (props.data.skillId && props.data.skillRefsEnabled) void loadSkillAccess(props.data.skillId);
 	void loadSkillOutsideProjectWorkflowIds();
@@ -1539,7 +1561,7 @@ async function onSave() {
 	});
 	if (saved) {
 		if (recommendedSkillId.value) {
-			trackRecommendedSkillAdded(recommendedSkillId.value, saved.skillId, 'agent_skill_modal');
+			trackRecommendedSkillAdded(recommendedSkillId.value, saved.skillId, recommendedEntryPoint);
 		}
 		if (props.inline) showSavedSkill(payload);
 		else closeModal();
@@ -1763,7 +1785,11 @@ function onRemove() {
 				:no-results-message="i18n.baseText('agents.builder.skills.picker.noResults')"
 				:create-action="{
 					label: i18n.baseText('agents.builder.skills.picker.create'),
-					description: i18n.baseText('agents.builder.skills.picker.create.description'),
+					description: i18n.baseText(
+						forMcpServer
+							? 'agents.builder.skills.picker.create.description.mcpServer'
+							: 'agents.builder.skills.picker.create.description',
+					),
 					testId: 'agent-skill-picker-create',
 				}"
 				:connect-label="
@@ -1779,7 +1805,9 @@ function onRemove() {
 						i18n.baseText(
 							item.category === 'recommended'
 								? 'experiments.recommendedSkills.useAriaLabel'
-								: 'agents.builder.skills.picker.addAriaLabel',
+								: forMcpServer
+									? 'agents.builder.skills.picker.addAriaLabel.mcpServer'
+									: 'agents.builder.skills.picker.addAriaLabel',
 							{ interpolate: { name: item.title } },
 						)
 				"
