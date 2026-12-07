@@ -4036,6 +4036,7 @@ export interface IWorkflowExecutionDataProcess {
 	userId?: string;
 	projectId?: string;
 	projectName?: string;
+	projectType?: 'personal' | 'team';
 	/**
 	 * Who initiated this run. Unset means a regular user-initiated run;
 	 * `'instance_ai'` when the AI assistant ran the workflow on the user's
@@ -4819,6 +4820,13 @@ export interface IUserSettings {
 	assistantPreferencesNote?: {
 		impressions: number;
 		lastShownAt: number;
+	};
+	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	unpublishedWorkflowsReminder?: {
+		/** Server time (ms) when the unpublished workflows reminder modal last opened. */
+		lastShownAt: number;
+		/** The workflows that the modal showed then, in its order. The workflow cards highlight them. */
+		shownWorkflowIds: string[];
 	};
 }
 

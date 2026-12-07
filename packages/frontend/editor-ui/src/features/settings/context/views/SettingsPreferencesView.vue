@@ -11,7 +11,6 @@ import {
 	N8nButton,
 	N8nEmptyState,
 	N8nEnterpriseReadinessBadge,
-	N8nHeading,
 	N8nIcon,
 	N8nInput,
 	N8nSettingsLayout,
@@ -399,9 +398,9 @@ onMounted(async () => {
 			>
 				<template #empty>
 					<div :class="$style.empty" data-test-id="preferences-empty-state">
-						<N8nHeading tag="h2" size="medium" bold>
+						<N8nText tag="h2" step="md" bold>
 							{{ i18n.baseText('settings.context.preferences.empty.title') }}
-						</N8nHeading>
+						</N8nText>
 						<N8nText color="text-light">
 							{{ i18n.baseText('settings.context.preferences.empty.description') }}
 						</N8nText>

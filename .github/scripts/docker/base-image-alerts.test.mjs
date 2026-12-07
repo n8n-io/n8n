@@ -249,6 +249,7 @@ describe('nodeMismatch', () => {
 		RUNTIME_IMAGE: `26.13.1-${'a'.repeat(40)}`,
 		DEBIAN_RUNTIME_IMAGE: `26.13.1-debian-${'a'.repeat(40)}`,
 		N8N_BUILDER_IMAGE: `26.13.1-${'a'.repeat(40)}-dev`,
+		N8N_DEBIAN_BUILDER_IMAGE: `26.13.1-debian-${'a'.repeat(40)}-dev`,
 		PC_BUILDER_IMAGE: `26.13.1-${'a'.repeat(40)}-dev`,
 	};
 
@@ -260,10 +261,12 @@ describe('nodeMismatch', () => {
 		const stopped = {
 			...aligned,
 			N8N_BUILDER_IMAGE: `26.13.0-${'b'.repeat(40)}-dev`,
+			N8N_DEBIAN_BUILDER_IMAGE: `26.13.0-debian-${'b'.repeat(40)}-dev`,
 			PC_BUILDER_IMAGE: `26.13.0-${'b'.repeat(40)}-dev`,
 		};
 		assert.deepEqual(nodeMismatch(bake(stopped)).lagging, [
 			'N8N_BUILDER_IMAGE',
+			'N8N_DEBIAN_BUILDER_IMAGE',
 			'PC_BUILDER_IMAGE',
 		]);
 	});

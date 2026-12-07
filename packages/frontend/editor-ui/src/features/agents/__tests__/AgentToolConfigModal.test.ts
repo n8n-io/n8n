@@ -209,7 +209,7 @@ function renderModal({
 				},
 				AgentToolConfigNodeContent: createToolSettingsStub(valid),
 				AgentToolConfigWorkflowContent: createWorkflowToolConfigStub(valid),
-				N8nSwitch2: {
+				N8nSwitch: {
 					props: ['modelValue', 'disabled'],
 					emits: ['update:modelValue'],
 					template:
