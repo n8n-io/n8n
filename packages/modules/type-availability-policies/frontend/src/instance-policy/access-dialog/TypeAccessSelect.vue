@@ -43,8 +43,6 @@ const options = computed<PolicyAction[]>(() =>
 	modelValue === 'delegate' ? ['allow', 'deny', 'delegate'] : ['allow', 'deny'],
 );
 
-const valueIcon = computed(() => (modelValue ? ACCESS_ICON[modelValue] : undefined));
-
 const selectedLabel = computed(() =>
 	modelValue ? i18n.baseText(ACCESS_LABEL_KEY[modelValue]) : '',
 );
@@ -68,7 +66,9 @@ function onChange(value: string | number | undefined) {
 </script>
 
 <template>
+	<!-- Remount when the value arrives. A select that mounted empty keeps a refused pick. -->
 	<N8nSelect2
+		:key="modelValue === undefined ? 'empty' : 'loaded'"
 		:model-value="modelValue"
 		:items="items"
 		:disabled="disabled || modelValue === undefined"
@@ -89,22 +89,16 @@ function onChange(value: string | number | undefined) {
 					spin
 					data-test-id="type-access-select-loading"
 				/>
-				<N8nIcon
-					v-else-if="valueIcon"
-					:icon="valueIcon.icon"
-					:color="valueIcon.color"
-					size="small"
-					data-test-id="type-access-select-icon"
-				/>
 				{{ selectedLabel }}
 			</span>
 		</template>
 		<template #item-leading="{ item, ui }">
 			<N8nIcon
-				v-if="iconFor(item.value)"
+				v-if="!loading && iconFor(item.value)"
 				:icon="iconFor(item.value)?.icon ?? 'check'"
 				:color="iconFor(item.value)?.color"
 				size="small"
+				data-test-id="type-access-select-icon"
 				v-bind="ui"
 			/>
 		</template>
@@ -115,6 +109,11 @@ function onChange(value: string | number | undefined) {
 .select {
 	width: 9.5rem;
 	flex-shrink: 0;
+
+	// A disabled trigger is dimmed. A row that is still loading keeps the enabled look.
+	&:not(.disabled)[data-disabled] {
+		opacity: 1;
+	}
 }
 
 // A locked access uses a filled disabled field. An access that is still loading stays on the
@@ -123,11 +122,6 @@ function onChange(value: string | number | undefined) {
 	background-color: var(--background--disabled);
 	color: var(--text-color--disabled);
 	-webkit-text-fill-color: var(--text-color--disabled);
-}
-
-// The select repeats #item-leading on the trigger. This trigger draws its own icon.
-.select :global([class*='selectedIcon']) {
-	display: none;
 }
 
 .value {
