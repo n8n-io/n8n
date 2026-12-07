@@ -1,4 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils';
+import { DEBOUNCE_TIME } from '@/app/constants';
+import { getDebounceTime } from '@n8n/composables/useDebounce';
 import type { ChangeLocationSearchResult } from '../folders.types';
 import MoveToFolderDropdown from './MoveToFolderDropdown.vue';
 
@@ -123,27 +125,95 @@ describe('MoveToFolderDropdown', () => {
 	});
 
 	it('searches the same Agent tree and filters the root choice by its workflow label', async () => {
-		const wrapper = mount(MoveToFolderDropdown, {
-			props: { selectedProjectId: 'project', selectedLocation: null, resourceType: 'agent' },
-		});
-		await flushPromises();
-		const select = wrapper.findComponent({ name: 'N8nCombobox2' });
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		try {
+			const wrapper = mount(MoveToFolderDropdown, {
+				props: { selectedProjectId: 'project', selectedLocation: null, resourceType: 'agent' },
+			});
+			await flushPromises();
+			const select = wrapper.findComponent({ name: 'N8nCombobox2' });
 
-		await select.vm.$emit('update:searchTerm', 'Triage');
-		await flushPromises();
+			await select.vm.$emit('update:searchTerm', 'Triage');
+			await vi.advanceTimersByTimeAsync(getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH));
+			await flushPromises();
 
-		expect(fetchFolders).toHaveBeenLastCalledWith(
-			'project',
-			undefined,
-			{ name: 'Triage' },
-			'agent',
-		);
-		expect(wrapper.text()).not.toContain('No folder (project root)');
+			expect(fetchFolders).toHaveBeenLastCalledWith(
+				'project',
+				undefined,
+				{ name: 'Triage' },
+				'agent',
+			);
+			expect(wrapper.text()).not.toContain('No folder (project root)');
 
-		await select.vm.$emit('update:searchTerm', 'project root');
-		await flushPromises();
+			await select.vm.$emit('update:searchTerm', 'project root');
+			await vi.advanceTimersByTimeAsync(getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH));
+			await flushPromises();
 
-		expect(wrapper.text()).toContain('No folder (project root)');
+			expect(wrapper.text()).toContain('No folder (project root)');
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('keeps the selected folder when the search does not return it', async () => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		try {
+			const selected = folder('archive', 'Archive');
+			const wrapper = mount(MoveToFolderDropdown, {
+				props: { selectedProjectId: 'project', selectedLocation: selected },
+			});
+			await flushPromises();
+			const select = wrapper.findComponent({ name: 'N8nCombobox2' });
+
+			expect(select.props('items')).toEqual(
+				expect.arrayContaining([expect.objectContaining({ value: 'archive', label: 'Archive' })]),
+			);
+
+			const callsBefore = fetchFolders.mock.calls.length;
+			await select.vm.$emit('update:searchTerm', 'Archive');
+			await vi.advanceTimersByTimeAsync(getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH));
+			await flushPromises();
+
+			expect(fetchFolders.mock.calls.length).toBe(callsBefore);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('does not select the project root again after a folder choice and an empty search', async () => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		try {
+			fetchFolders.mockResolvedValue([folder('archive', 'Archive')]);
+			const wrapper = mount(MoveToFolderDropdown, {
+				props: { selectedProjectId: 'project', selectedLocation: null },
+			});
+			await flushPromises();
+			const select = wrapper.findComponent({ name: 'N8nCombobox2' });
+
+			await select.vm.$emit('update:modelValue', 'archive');
+			expect(wrapper.emitted('location:selected')?.at(-1)).toEqual([
+				expect.objectContaining({ id: 'archive', resource: 'folder' }),
+			]);
+
+			await select.vm.$emit('update:searchTerm', '');
+			await vi.advanceTimersByTimeAsync(getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH));
+			await flushPromises();
+
+			const selected = wrapper.emitted('location:selected') ?? [];
+			expect(selected.at(-1)).toEqual([expect.objectContaining({ id: 'archive' })]);
+			const roots = selected.filter((event) => {
+				const location = event[0];
+				return (
+					typeof location === 'object' &&
+					location !== null &&
+					'resource' in location &&
+					location.resource === 'project'
+				);
+			});
+			expect(roots).toHaveLength(1);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('discards responses from a previous project', async () => {

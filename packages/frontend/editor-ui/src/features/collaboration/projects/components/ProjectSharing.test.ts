@@ -76,14 +76,20 @@ const selectedOptionName = (items: NodeListOf<Element>) => {
  * the first option in jsdom and close the menu.
  */
 const openProjectMenu = async (root: HTMLElement) => {
-	const trigger = root.querySelector('button');
-	expect(trigger).toBeInstanceOf(HTMLElement);
-	await clickDropdownItem(trigger as HTMLElement);
-	const listbox = await waitFor(() => {
-		const node = document.querySelector('[role="listbox"][data-state="open"]');
-		expect(node).toBeInTheDocument();
-		return node as HTMLElement;
-	});
+	// Focus after an add opens the menu. A second click on the chevron closes it.
+	let listbox = document.querySelector('[role="listbox"][data-state="open"]');
+	if (!(listbox instanceof HTMLElement)) {
+		const trigger = root.querySelector('button[tabindex="-1"]');
+		expect(trigger).toBeInstanceOf(HTMLElement);
+		if (!(trigger instanceof HTMLElement)) return document.querySelectorAll('[role="option"]');
+		await clickDropdownItem(trigger);
+		listbox = await waitFor(() => {
+			const node = document.querySelector('[role="listbox"][data-state="open"]');
+			expect(node).toBeInstanceOf(HTMLElement);
+			return node;
+		});
+	}
+	if (!(listbox instanceof HTMLElement)) return document.querySelectorAll('[role="option"]');
 	listbox.style.pointerEvents = 'auto';
 	return listbox.querySelectorAll('[role="option"]');
 };
@@ -149,6 +155,7 @@ describe('ProjectSharing', () => {
 
 		// Check the initial state (one selected project comes from the modelValue prop)
 		expect(getAllByTestId('project-sharing-list-item')).toHaveLength(1);
+		expect(getByTestId('project-sharing-role-select')).toHaveTextContent('Admin');
 
 		const projectLookup = () => getByTestId('project-sharing-select');
 
@@ -163,6 +170,7 @@ describe('ProjectSharing', () => {
 		expect(getAllByTestId('project-sharing-list-item')).toHaveLength(2);
 		await waitFor(() => {
 			expect(projectLookup().querySelector('input')).toHaveValue('');
+			expect(projectLookup().querySelector('input')).toHaveFocus();
 		});
 		projectSelectDropdownItems = await openProjectMenu(projectLookup());
 		expect(projectSelectDropdownItems).toHaveLength(1);
@@ -286,6 +294,31 @@ describe('ProjectSharing', () => {
 		const items = await getDropdownItems(projectSelect);
 		expect(items).toHaveLength(teamProjects.length + 1);
 		expect(selectedOptionName(items)).toBe(selected.name);
+	});
+
+	it('keeps the selected project name when the search excludes it', async () => {
+		const selected = { ...createProjectListItem('team'), name: 'Archive' };
+		const searchFn = vi.fn(async (query: string) => {
+			if (query && query !== selected.name) return { count: 0, data: [] };
+			return { count: 1, data: [selected] };
+		});
+		const { getByTestId } = renderComponent({
+			props: {
+				searchFn,
+				modelValue: selected,
+			},
+		});
+
+		const projectSelect = getByTestId('project-sharing-select');
+		const input = within(projectSelect).getByRole('combobox');
+		await waitFor(() => expect(input).toHaveValue(selected.name));
+
+		await userEvent.type(input, 'zzz');
+		await waitFor(() => expect(searchFn).toHaveBeenCalledWith('zzz'));
+		await userEvent.keyboard('{Escape}');
+
+		await waitFor(() => expect(input).toHaveValue(selected.name));
+		expect(searchFn.mock.calls.map((call) => call[0])).not.toContain(selected.id);
 	});
 
 	it('should render home project as owner when defined', async () => {

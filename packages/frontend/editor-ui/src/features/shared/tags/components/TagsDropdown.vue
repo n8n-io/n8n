@@ -99,18 +99,34 @@ const emptyMessage = computed(() => {
 	return i18n.baseText('tagsDropdown.noTagsExist');
 });
 
+type TagOption = {
+	value: string;
+	label: string;
+	disabled?: boolean;
+	icon?: 'circle-plus' | 'cog';
+	onSelect?: (event: Event) => void;
+};
+
+// Chip labels come from items. Keep applied tags even when the search hides them.
+function appliedTagOptions(): TagOption[] {
+	const selected: TagOption[] = [];
+	const seen = new Set<string>();
+	for (const id of props.modelValue) {
+		const tag = props.tagsById[id];
+		if (!tag || seen.has(tag.id)) continue;
+		seen.add(tag.id);
+		selected.push({ value: tag.id, label: tag.name });
+	}
+	return selected;
+}
+
 const tagItems = computed(() => {
-	const items: Array<
-		| { type: 'separator' }
-		| {
-				value: string;
-				label: string;
-				disabled?: boolean;
-				icon?: 'circle-plus' | 'cog';
-				onSelect?: (event: Event) => void;
-		  }
-	> = [];
+	// The list is incomplete while the first fetch runs. Show chosen tags only.
+	if (props.isLoading) return appliedTagOptions();
+
+	const items: Array<TagOption | { type: 'separator' }> = [];
 	const filtered = options.value;
+	const filteredIds = new Set(filtered.map((tag) => tag.id));
 
 	if (props.createEnabled && filtered.length === 0 && filter.value) {
 		items.push({
@@ -132,6 +148,10 @@ const tagItems = computed(() => {
 
 	for (const tag of filtered) {
 		items.push({ value: tag.id, label: tag.name });
+	}
+
+	for (const selected of appliedTagOptions()) {
+		if (!filteredIds.has(selected.value)) items.push(selected);
 	}
 
 	if (props.manageEnabled) {
@@ -178,7 +198,7 @@ function onInputKeydown(event: KeyboardEvent) {
 		return;
 	}
 
-	if (props.createEnabled && options.value.length === 0) {
+	if (props.createEnabled && !props.isLoading && options.value.length === 0) {
 		event.preventDefault();
 		event.stopPropagation();
 		void onCreate();
@@ -214,7 +234,7 @@ function onSearchTerm(value: string) {
 }
 
 async function onCreate() {
-	if (!props.createTag) return;
+	if (props.isLoading || !props.createTag) return;
 
 	const name = filter.value;
 	try {
@@ -297,6 +317,7 @@ onClickOutside(
 			ignore-filter
 			:loading="isLoading"
 			:placeholder="placeholder"
+			item-overflow="wrap"
 			:empty-text="isLoading ? '...' : emptyMessage"
 			:content-class="dropdownClasses"
 			data-test-id="tags-dropdown"
@@ -318,14 +339,14 @@ onClickOutside(
 </template>
 
 <style lang="scss">
+.tags-container {
+	// The previous tag field stopped at this height and scrolled.
+	--tags-input--max-height: 60px;
+}
+
 .tags-dropdown {
 	min-width: 224px;
 	max-width: 224px;
-}
-
-.tags-dropdown [role='option'] {
-	height: auto;
-	white-space: normal;
 }
 
 .create-blocked-note {
@@ -333,5 +354,8 @@ onClickOutside(
 	margin-top: var(--spacing--5xs);
 	color: var(--color--text--tint-1);
 	font-size: var(--font-size--2xs);
+	overflow: visible;
+	text-overflow: clip;
+	white-space: normal;
 }
 </style>
