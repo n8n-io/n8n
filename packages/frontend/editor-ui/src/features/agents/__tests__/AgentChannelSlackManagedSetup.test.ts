@@ -43,10 +43,12 @@ function mountSetup(workspaceCount: number, managerCredentialCount = 1, installE
 					template:
 						'<div><slot :step="{ id: \'connect\' }" /><slot :step="{ id: \'install\' }" /></div>',
 				},
-				N8nSelect2: {
+				// The select file name is Select, which is the name Vue Test Utils stubs.
+				Select: {
 					props: ['modelValue', 'items'],
 					emits: ['update:modelValue'],
-					template: '<select v-bind="$attrs" />',
+					template:
+						'<select v-bind="$attrs" :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value)"><option v-for="item in items" :key="item.value" :value="item.value">{{ item.label }}</option></select>',
 				},
 				CredentialsDropdown: {
 					emits: ['credentialSelected', 'newCredential'],
@@ -84,6 +86,15 @@ describe('AgentChannelSlackManagedSetup', () => {
 		const { wrapper } = mountSetup(2);
 
 		expect(wrapper.find('[data-testid="slack-managed-workspace-select"]').exists()).toBe(true);
+	});
+
+	it('installs the workspace the user selects', async () => {
+		const { wrapper, installApp } = mountSetup(2);
+
+		await wrapper.get('[data-testid="slack-managed-workspace-select"]').setValue('T2');
+		await wrapper.get('[data-testid="slack-managed-install"]').trigger('click');
+
+		expect(installApp).toHaveBeenCalledWith('manager', 'T2');
 	});
 
 	it('shows the Slack app limit message when installation exceeds service limits', async () => {
