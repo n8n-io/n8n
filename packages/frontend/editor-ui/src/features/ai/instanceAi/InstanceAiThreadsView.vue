@@ -4,7 +4,6 @@ import { useRouter } from 'vue-router';
 import {
 	N8nActionDropdown,
 	N8nButton,
-	N8nHeading,
 	N8nIcon,
 	N8nIconButton,
 	N8nInput,
@@ -140,9 +139,9 @@ async function handleAgentThreadAction(
 					:aria-label="i18n.baseText('instanceAi.threads.backToAssistant')"
 					@click="router.push({ name: INSTANCE_AI_VIEW })"
 				/>
-				<N8nHeading :class="$style.heading" tag="h1" size="xlarge" bold>
+				<N8nText :class="$style.heading" tag="h1" step="xl" bold>
 					{{ i18n.baseText('instanceAi.sidebar.chatHistory') }}
-				</N8nHeading>
+				</N8nText>
 				<N8nInput
 					v-model="search"
 					:class="$style.search"

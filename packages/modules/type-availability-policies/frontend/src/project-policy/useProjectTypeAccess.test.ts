@@ -70,6 +70,14 @@ const access = (projectVersion: number, types: ProjectTypeAccess[]) => ({
 	types,
 });
 
+/** A saved write at `version`, with the access of the types under it. */
+const written = (version: number, types: ProjectTypeAccess[]) => ({
+	...policy(version),
+	access: access(version, types),
+});
+
+const SLACK_RESTRICTED = [type(SLACK, 'deny', 'project'), type(TELEGRAM, 'deny', 'instance')];
+
 const setup = async (kind: 'node' | 'credential' = 'node') => {
 	vi.spyOn(useTypeAvailabilityPoliciesStore(), 'reload').mockResolvedValue();
 	const store = useProjectPolicyStore();
@@ -178,7 +186,7 @@ describe('useProjectTypeAccess', () => {
 
 	describe('changeAccess', () => {
 		it('restricts a type with a deny change', async () => {
-			mocks.setProjectTypeAccess.mockResolvedValue({ ...policy(2), warnings: [] });
+			mocks.setProjectTypeAccess.mockResolvedValue(written(2, SLACK_RESTRICTED));
 			const { changeAccess } = await setup();
 
 			await changeAccess(SLACK, 'deny', 'Slack');
@@ -196,7 +204,7 @@ describe('useProjectTypeAccess', () => {
 
 		it('allows a type again with an inherit change, and not with an allow rule', async () => {
 			mocks.fetchProjectAccess.mockResolvedValue(access(1, [type(SLACK, 'deny', 'project')]));
-			mocks.setProjectTypeAccess.mockResolvedValue({ ...policy(2), warnings: [] });
+			mocks.setProjectTypeAccess.mockResolvedValue(written(2, [type(SLACK, 'allow', 'instance')]));
 			const { changeAccess } = await setup();
 
 			await changeAccess(SLACK, 'allow', 'Slack');
@@ -213,7 +221,7 @@ describe('useProjectTypeAccess', () => {
 		});
 
 		it('changes the selected types in one save, and leaves out a locked type', async () => {
-			mocks.setProjectTypeAccess.mockResolvedValue({ ...policy(2), warnings: [] });
+			mocks.setProjectTypeAccess.mockResolvedValue(written(2, SLACK_RESTRICTED));
 			const { changeAccessMany, selection, bulkChange } = await setup();
 			selection.value = [SLACK];
 
@@ -262,20 +270,14 @@ describe('useProjectTypeAccess', () => {
 			expect(mocks.setProjectTypeAccess).not.toHaveBeenCalled();
 		});
 
-		it('shows a restriction as set by this project until the access of the saved version arrives', async () => {
-			mocks.setProjectTypeAccess.mockResolvedValue({ ...policy(2), warnings: [] });
+		it('shows a restriction as set by this project with the access that the save returns', async () => {
+			mocks.setProjectTypeAccess.mockResolvedValue(written(2, SLACK_RESTRICTED));
 			const { types, changeAccess } = await setup();
 
-			const change = changeAccess(SLACK, 'deny', 'Slack');
-			await waitFor(() =>
-				expect(types.value[0]).toEqual(
-					expect.objectContaining({ access: 'deny', setBy: 'project' }),
-				),
-			);
-			await change;
+			await changeAccess(SLACK, 'deny', 'Slack');
 
-			// The read after the save still answers with version 1, so the pick must stay.
 			expect(types.value[0]).toEqual(expect.objectContaining({ access: 'deny', setBy: 'project' }));
+			expect(mocks.fetchProjectAccess).toHaveBeenCalledTimes(1);
 		});
 
 		it('shows the server values again when the save fails', async () => {
@@ -291,26 +293,11 @@ describe('useProjectTypeAccess', () => {
 			);
 			expect(mocks.showError).toHaveBeenCalled();
 		});
-
-		it('is loading while the access is read after a save', async () => {
-			mocks.setProjectTypeAccess.mockResolvedValue({ ...policy(2), warnings: [] });
-			const { loading, changeAccess } = await setup();
-			expect(loading.value).toBe(false);
-			const read = createDeferredPromise<ReturnType<typeof access>>();
-			mocks.fetchProjectAccess.mockReturnValue(read.promise);
-
-			const change = changeAccess(SLACK, 'deny', 'Slack');
-			await waitFor(() => expect(loading.value).toBe(true));
-
-			read.resolve(access(2, [type(SLACK, 'deny', 'project')]));
-			await change;
-			expect(loading.value).toBe(false);
-		});
 	});
 
 	describe('impact review', () => {
 		beforeEach(() => {
-			mocks.setProjectTypeAccess.mockResolvedValue({ ...policy(2), warnings: [] });
+			mocks.setProjectTypeAccess.mockResolvedValue(written(2, SLACK_RESTRICTED));
 			mocks.fetchProjectTypeUsage.mockResolvedValue({ [SLACK]: IN_USE });
 		});
 
@@ -461,7 +448,8 @@ describe('useProjectTypeAccess', () => {
 
 	describe('bulk success toast', () => {
 		beforeEach(() => {
-			mocks.setProjectTypeAccess.mockResolvedValue({ ...policy(2), warnings: [] });
+			// The toast counts the sent changes, so the returned rows do not matter here.
+			mocks.setProjectTypeAccess.mockResolvedValue(written(2, []));
 			mocks.fetchProjectAccess.mockResolvedValue(
 				access(1, [
 					type(SLACK, 'allow', 'instance'),

@@ -57,6 +57,10 @@ export const useInstancePolicyStore = defineStore(INSTANCE_POLICY_STORE_ID, () =
 	const rootStore = useRootStore();
 	const typeAvailabilityStore = useTypeAvailabilityPoliciesStore();
 
+	// Only this table lists the catalog, so the landing page reads without it.
+	const accessQuery = (kind: RestrictedTypeKind) =>
+		kind === 'node' ? { includeUninstalledCommunityTypes: true } : undefined;
+
 	// Held here, because the Projects dialog of a tab reads the project names.
 	const projectPolicies = {
 		node: useTypeProjectPolicies(
@@ -72,25 +76,22 @@ export const useInstancePolicyStore = defineStore(INSTANCE_POLICY_STORE_ID, () =
 		readPolicy: async (kind): Promise<InstancePolicy<RestrictedTypeKind>> =>
 			await fetchInstancePolicy(rootStore.restApiContext, kind),
 		readAccess: async (kind) =>
-			toTypeAccess(
-				await fetchInstanceAccess(
-					rootStore.restApiContext,
-					kind,
-					// Only this table lists the catalog, so the landing page reads without it.
-					kind === 'node' ? { includeUninstalledCommunityTypes: true } : undefined,
-				),
-			),
+			toTypeAccess(await fetchInstanceAccess(rootStore.restApiContext, kind, accessQuery(kind))),
 		// The availability store holds the instance answer too, so a new instance policy refreshes it.
 		// The project lists depend on it too: a project opts in only to a type that projects decide.
 		onPolicyChanged: (kind) => {
 			void typeAvailabilityStore.reload();
 			void projectPolicies[kind].reload();
 		},
-		writeAccess: async (kind, changes, version) =>
-			await setInstanceTypeAccess(rootStore.restApiContext, kind, {
-				changes: [...changes],
-				version,
-			}),
+		writeAccess: async (kind, changes, version) => {
+			const { access, ...policy } = await setInstanceTypeAccess(
+				rootStore.restApiContext,
+				kind,
+				{ changes: [...changes], version },
+				accessQuery(kind),
+			);
+			return { policy, access: toTypeAccess(access) };
+		},
 	});
 
 	// Held here and not in each tab, because an access dialog shows the usage of both kinds.

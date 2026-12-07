@@ -15,7 +15,7 @@ import {
 } from '@n8n/api-types';
 import {
 	N8nEnterpriseReadinessBadge,
-	N8nHeading,
+	N8nText,
 	N8nPreviewBadge,
 	N8nSettingsEnableRow,
 	N8nSettingsRowGroup,
@@ -129,9 +129,9 @@ onMounted(async () => {
 <template>
 	<div :class="$style.container">
 		<div :class="$style.titleWithTag">
-			<N8nHeading size="2xlarge">
+			<N8nText step="2xl">
 				{{ i18n.baseText('settings.chatHub') }}
-			</N8nHeading>
+			</N8nText>
 			<N8nPreviewBadge size="xsmall" data-test-id="chat-hub-preview-badge" />
 			<N8nEnterpriseReadinessBadge
 				v-if="settingsStore.isEnterprisePlan"

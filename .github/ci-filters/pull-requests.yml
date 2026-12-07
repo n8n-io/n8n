@@ -153,6 +153,24 @@ filters:
       - .github/workflows/test-frontend-declarations-reusable.yml
       - .github/actions/setup-nodejs/**
 
+  packaging:
+    on: [pull_request, merge_group]
+    forks: true
+    paths:
+      - '**/package.json'
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - turbo.json
+      - '**/tsconfig*.json'
+      - '**/tsup.config.*'
+      - '**/vite.config.*'
+      - '**/rolldown.config.*'
+      - '**/esbuild.config.*'
+      - '**/.npmignore'
+      - scripts/build-n8n.mjs
+      - .github/workflows/ci-pull-requests.yml
+      - .github/actions/setup-nodejs/**
+
   workflows:
     # Poutine scan still gates workflow edits on merge_group; SARIF upload is PR-only (DEVP-1915).
     on: [pull_request, merge_group]

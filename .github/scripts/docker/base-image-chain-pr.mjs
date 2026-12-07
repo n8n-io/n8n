@@ -50,6 +50,10 @@ export const CHAIN = {
 		title: 'build: Pin the Node builder images that master published',
 		pins: (hcl, sha) => [
 			{ name: 'N8N_BUILDER_IMAGE', tag: `n8nio/node-patched:${readNodeVersion(hcl)}-${sha}-dev` },
+			{
+				name: 'N8N_DEBIAN_BUILDER_IMAGE',
+				tag: `n8nio/node-patched:${readNodeVersion(hcl)}-debian-${sha}-dev`,
+			},
 			{ name: 'PC_BUILDER_IMAGE', tag: `n8nio/node-pc:${readNodeVersion(hcl)}-${sha}-dev` },
 		],
 	},

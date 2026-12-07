@@ -123,7 +123,7 @@ const globalStubs = {
 		props: ['value', 'label'],
 		template: '<option :value="value">{{ label }}</option>',
 	},
-	N8nSwitch2: {
+	N8nSwitch: {
 		props: ['modelValue', 'disabled'],
 		emits: ['update:modelValue'],
 		template:

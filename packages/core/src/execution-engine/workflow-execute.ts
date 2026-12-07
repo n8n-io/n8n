@@ -961,12 +961,23 @@ export class WorkflowExecute {
 					typeUnknown: true,
 				};
 			} else {
-				nodeIssues = NodeHelpers.getNodeParametersIssues(
-					nodeType.description.properties,
-					node,
-					nodeType.description,
-					inputData.pinDataNodeNames,
-				);
+				try {
+					nodeIssues = NodeHelpers.getNodeParametersIssues(
+						nodeType.description.properties,
+						node,
+						nodeType.description,
+						inputData.pinDataNodeNames,
+					);
+				} catch (error) {
+					// This error is not attached to a node, so the message names the node
+					const reason = error instanceof Error ? error.message : String(error);
+					const level =
+						error instanceof BaseError && error.level !== 'fatal' ? error.level : 'error';
+					throw new OperationalError(
+						`Could not check the parameters of node "${node.name}": ${reason}`,
+						{ cause: error, level },
+					);
+				}
 			}
 
 			if (nodeIssues !== null) {

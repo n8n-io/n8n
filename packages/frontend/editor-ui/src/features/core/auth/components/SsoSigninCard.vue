@@ -8,7 +8,6 @@ import {
 	N8nButton,
 	N8nCallout,
 	N8nFormInputs,
-	N8nHeading,
 	N8nIcon,
 	N8nLink,
 	N8nText,
@@ -111,7 +110,7 @@ const onSubmit = (values: unknown) => {
 <template>
 	<div :class="['n8n-form-box', $style.container]" data-test-id="sso-signin-card">
 		<div :class="$style.heading">
-			<N8nHeading size="xlarge">{{ form.title }}</N8nHeading>
+			<N8nText step="xl">{{ form.title }}</N8nText>
 			<N8nText tag="p" size="medium" color="text-base" align="center">
 				{{ i18n.baseText('sso.login.subtitle') }}
 			</N8nText>

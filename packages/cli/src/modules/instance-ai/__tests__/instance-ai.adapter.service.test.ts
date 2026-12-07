@@ -50,7 +50,6 @@ vi.mock('@/utils/ai-proxy-fetch', () => ({
 	createWebSearchFetch: vi.fn(() => vi.fn()),
 }));
 
-import type { PolicyCleared } from '@n8n/decorators';
 import { TOOL_EXECUTOR_NODE_NAME } from '@n8n/constants';
 import { Container } from '@n8n/di';
 import { generateWorkflowCode, parseWorkflowCode } from '@n8n/workflow-sdk';
@@ -158,9 +157,8 @@ function globalConfigStub(
 	} as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[1];
 }
 
-/** Clears every save: the adapter's own tests are not exercising policy decisions. */
-function createMockPolicyEnforcementService() {
-	return { enforceWorkflowSave: vi.fn().mockResolvedValue(mock()) };
+function createMockWorkflowCreationService() {
+	return { createWorkflow: vi.fn() };
 }
 
 function createMockCollaborationService() {
@@ -2162,7 +2160,7 @@ function createNodeAdapterServiceForTests(
 		createMockCollaborationService() as unknown as ConstructorParameters<
 			typeof InstanceAiAdapterService
 		>[34],
-		createMockPolicyEnforcementService() as unknown as ConstructorParameters<
+		createMockWorkflowCreationService() as unknown as ConstructorParameters<
 			typeof InstanceAiAdapterService
 		>[35],
 		nodeCatalogService,
@@ -2266,6 +2264,33 @@ describe('executeNodeService adapter', () => {
 			mockUser,
 			expect.objectContaining({ projectId: 'team-project-1' }),
 		);
+	});
+
+	it('runs the node inside the request scope of the turn', async () => {
+		mockedUserHasScopes.mockResolvedValue(true);
+		let inScope = false;
+		const executeNodeService = {
+			run: vi.fn().mockImplementation(async () => {
+				expect(inScope).toBe(true);
+				return { status: 'success', output: [] };
+			}),
+		};
+		const { service, mockUser } = createNodeAdapterServiceForTests([], { executeNodeService });
+
+		const context = service.createContext(mockUser, {
+			projectId: 'team-project-1',
+			runNodeRequests: async (work) => {
+				inScope = true;
+				try {
+					return await work();
+				} finally {
+					inScope = false;
+				}
+			},
+		});
+		await context.executeNodeService?.execute(executeRequest);
+
+		expect(executeNodeService.run).toHaveBeenCalledTimes(1);
 	});
 
 	it('does not run when the user lacks the required scopes in the bound project', async () => {
@@ -2864,7 +2889,7 @@ function createDataTableAdapterForTests(overrides?: {
 		createMockCollaborationService() as unknown as ConstructorParameters<
 			typeof InstanceAiAdapterService
 		>[34],
-		createMockPolicyEnforcementService() as unknown as ConstructorParameters<
+		createMockWorkflowCreationService() as unknown as ConstructorParameters<
 			typeof InstanceAiAdapterService
 		>[35],
 	);
@@ -3163,13 +3188,6 @@ function createWorkflowAdapterForTests(overrides?: {
 		save: vi.fn().mockResolvedValue(savedWorkflow),
 		update: vi.fn().mockResolvedValue(undefined),
 		findOne: vi.fn().mockResolvedValue(savedWorkflow),
-		createContent: vi.fn().mockResolvedValue(savedWorkflow),
-		runInTransaction: vi.fn(
-			async (
-				ctx: unknown,
-				fn: (transactionManager: { save: Mock }, ctx: unknown) => Promise<unknown>,
-			): Promise<unknown> => await fn({ save: vi.fn().mockResolvedValue(savedWorkflow) }, ctx),
-		),
 	};
 
 	const mockWorkflowFinderService = {
@@ -3179,7 +3197,6 @@ function createWorkflowAdapterForTests(overrides?: {
 	const mockSharedWorkflowRepository = {
 		create: vi.fn().mockImplementation((data: Record<string, unknown>) => data),
 		save: vi.fn().mockResolvedValue(undefined),
-		makeOwner: vi.fn().mockResolvedValue(undefined),
 		findProjectIds: vi.fn().mockResolvedValue(['team-project-id']),
 	};
 
@@ -3227,7 +3244,8 @@ function createWorkflowAdapterForTests(overrides?: {
 	};
 	mockLogger.scoped.mockReturnValue(mockLogger);
 	const mockCollaborationService = createMockCollaborationService();
-	const mockPolicyEnforcementService = createMockPolicyEnforcementService();
+	const mockWorkflowCreationService = createMockWorkflowCreationService();
+	mockWorkflowCreationService.createWorkflow.mockResolvedValue(savedWorkflow);
 
 	const mockUser = { id: 'user-1', role: { slug: 'global:member' } } as unknown as User;
 
@@ -3295,7 +3313,7 @@ function createWorkflowAdapterForTests(overrides?: {
 		mockCollaborationService as unknown as ConstructorParameters<
 			typeof InstanceAiAdapterService
 		>[34],
-		mockPolicyEnforcementService as unknown as ConstructorParameters<
+		mockWorkflowCreationService as unknown as ConstructorParameters<
 			typeof InstanceAiAdapterService
 		>[35],
 		undefined,
@@ -3345,7 +3363,7 @@ function createWorkflowAdapterForTests(overrides?: {
 		mockWorkflowHistoryService,
 		mockEnterpriseWorkflowService,
 		mockCollaborationService,
-		mockPolicyEnforcementService,
+		mockWorkflowCreationService,
 		mockTelemetry,
 		mockFolderRepository,
 		mockFolderFinderService,
@@ -4117,20 +4135,19 @@ describe('createWorkflowAdapter', () => {
 			const minimalJson = { name: 'Placed workflow', nodes: [], connections: {} } as never;
 
 			it('creates the workflow inside the resolved folder', async () => {
-				const { adapter, mockWorkflowService, mockUser } = withFolders();
+				const { adapter, mockWorkflowCreationService, mockUser } = withFolders();
 
 				await adapter.createFromWorkflowJSON(minimalJson, { folderPath: 'Clients/Acme' });
 
-				expect(mockWorkflowService.update).toHaveBeenCalledWith(
+				expect(mockWorkflowCreationService.createWorkflow).toHaveBeenCalledWith(
 					mockUser,
 					expect.anything(),
-					'wf-new',
-					{ source: 'n8n-ai', parentFolderId: 'acme' },
+					expect.objectContaining({ parentFolderId: 'acme' }),
 				);
 			});
 
 			it('refuses to create the workflow when the folder does not resolve', async () => {
-				const { adapter, mockWorkflowRepository, mockWorkflowService } = withFolders();
+				const { adapter, mockWorkflowCreationService, mockWorkflowService } = withFolders();
 
 				await expect(
 					adapter.createFromWorkflowJSON(minimalJson, { folderPath: 'Globex' }),
@@ -4143,7 +4160,7 @@ describe('createWorkflowAdapter', () => {
 				});
 				// Nothing was written: an unplaced workflow at the root is the silent
 				// degradation this option exists to remove.
-				expect(mockWorkflowRepository.runInTransaction).not.toHaveBeenCalled();
+				expect(mockWorkflowCreationService.createWorkflow).not.toHaveBeenCalled();
 				expect(mockWorkflowService.update).not.toHaveBeenCalled();
 			});
 
@@ -4586,56 +4603,30 @@ describe('createWorkflowAdapter', () => {
 		});
 	});
 
-	it('creates the workflow in the bound project', async () => {
-		const { adapter, mockProjectRepository, mockSharedWorkflowRepository } =
+	// The shell carries no nodes; the `update()` adds the generated content.
+	it('creates the shell through the creation service in the bound project', async () => {
+		const { adapter, mockProjectRepository, mockWorkflowCreationService, mockUser } =
 			createWorkflowAdapterForTests();
 
 		await adapter.createFromWorkflowJSON(minimalWorkflowJSON);
 
 		expect(mockProjectRepository.getPersonalProjectForUserOrFail).not.toHaveBeenCalled();
-		expect(mockSharedWorkflowRepository.makeOwner).toHaveBeenCalledWith(
-			['wf-new'],
-			'team-project-id',
-			expect.any(Object),
+		expect(mockWorkflowCreationService.createWorkflow).toHaveBeenCalledWith(
+			mockUser,
+			expect.objectContaining({ name: minimalWorkflowJSON.name, nodes: [] }),
+			{ projectId: 'team-project-id', source: 'n8n-ai', skipHistoryVersion: true },
 		);
 	});
 
-	// The shell carries no nodes; the generated content is policed by the sealed `update()`
-	// below. Enforced here anyway, because no `WorkflowEntity` write may skip the funnel.
-	it('enforces the save for the shell and threads the clearance to the write', async () => {
-		const { adapter, mockWorkflowRepository, mockPolicyEnforcementService } =
+	it('does not update or archive when the creation service rejects the shell', async () => {
+		const { adapter, mockWorkflowCreationService, mockWorkflowService } =
 			createWorkflowAdapterForTests();
-		const cleared = mock<PolicyCleared<'workflowSave'>>();
-		mockPolicyEnforcementService.enforceWorkflowSave.mockResolvedValue(cleared);
-
-		await adapter.createFromWorkflowJSON(minimalWorkflowJSON);
-
-		expect(mockPolicyEnforcementService.enforceWorkflowSave).toHaveBeenCalledWith(
-			{
-				workflow: { id: null, name: minimalWorkflowJSON.name, nodes: [] },
-				storedWorkflow: null,
-				projectId: 'team-project-id',
-			},
-			{ kind: 'user', user: expect.objectContaining({ id: 'user-1' }) },
-		);
-		expect(mockWorkflowRepository.runInTransaction).toHaveBeenCalledWith(
-			{ policyCleared: cleared },
-			expect.any(Function),
-		);
-		expect(mockWorkflowRepository.createContent).toHaveBeenCalledWith(
-			expect.objectContaining({ nodes: [] }),
-			expect.objectContaining({ policyCleared: cleared }),
-		);
-	});
-
-	it('does not write the shell when the policy blocks the save', async () => {
-		const { adapter, mockWorkflowRepository, mockPolicyEnforcementService } =
-			createWorkflowAdapterForTests();
-		mockPolicyEnforcementService.enforceWorkflowSave.mockRejectedValue(new Error('blocked'));
+		mockWorkflowCreationService.createWorkflow.mockRejectedValue(new Error('blocked'));
 
 		await expect(adapter.createFromWorkflowJSON(minimalWorkflowJSON)).rejects.toThrow('blocked');
 
-		expect(mockWorkflowRepository.createContent).not.toHaveBeenCalled();
+		expect(mockWorkflowService.update).not.toHaveBeenCalled();
+		expect(mockWorkflowService.archive).not.toHaveBeenCalled();
 	});
 
 	it('throws when the run has no bound project', async () => {
@@ -4701,12 +4692,8 @@ describe('createWorkflowAdapter', () => {
 	);
 
 	it('marks the workflow as AI-builder temporary when markAsAiTemporary is true', async () => {
-		const {
-			adapter,
-			mockWorkflowRepository,
-			mockSharedWorkflowRepository,
-			mockAiBuilderTemporaryWorkflowRepository,
-		} = createWorkflowAdapterForTests();
+		const { adapter, mockWorkflowRepository, mockAiBuilderTemporaryWorkflowRepository } =
+			createWorkflowAdapterForTests();
 
 		await adapter.createFromWorkflowJSON(minimalWorkflowJSON, {
 			markAsAiTemporary: true,
@@ -4715,17 +4702,38 @@ describe('createWorkflowAdapter', () => {
 		expect(mockWorkflowRepository.create).toHaveBeenCalledWith(
 			expect.not.objectContaining({ meta: expect.anything() }),
 		);
-		expect(mockWorkflowRepository.runInTransaction).toHaveBeenCalled();
-		expect(mockSharedWorkflowRepository.makeOwner).toHaveBeenCalledWith(
-			['wf-new'],
-			'team-project-id',
-			expect.any(Object),
-		);
 		expect(mockAiBuilderTemporaryWorkflowRepository.mark).toHaveBeenCalledWith(
 			'wf-new',
 			'thread-1',
-			expect.any(Object),
 		);
+	});
+
+	it('archives the shell when the temporary marker cannot be written', async () => {
+		const { adapter, mockAiBuilderTemporaryWorkflowRepository, mockWorkflowService, mockUser } =
+			createWorkflowAdapterForTests();
+		const markError = new Error('marker write failed');
+		mockAiBuilderTemporaryWorkflowRepository.mark.mockRejectedValueOnce(markError);
+
+		await expect(
+			adapter.createFromWorkflowJSON(minimalWorkflowJSON, { markAsAiTemporary: true }),
+		).rejects.toBe(markError);
+
+		expect(mockWorkflowService.update).not.toHaveBeenCalled();
+		expect(mockWorkflowService.archive).toHaveBeenCalledWith(mockUser, 'wf-new', {
+			skipArchived: true,
+		});
+	});
+
+	it('does not create a temporary workflow that has no thread to mark it', async () => {
+		const { adapter, mockWorkflowCreationService } = createWorkflowAdapterForTests({
+			threadId: null,
+		});
+
+		await expect(
+			adapter.createFromWorkflowJSON(minimalWorkflowJSON, { markAsAiTemporary: true }),
+		).rejects.toThrow('Cannot mark AI-builder temporary workflow without a thread ID');
+
+		expect(mockWorkflowCreationService.createWorkflow).not.toHaveBeenCalled();
 	});
 
 	it('archives and unmarks the temporary shell when create update fails', async () => {
@@ -4923,13 +4931,13 @@ describe('createWorkflowAdapter', () => {
 			({ ...minimalWorkflowJSON, settings: { executionTimeout } }) as unknown as WorkflowJSON;
 
 		it('rejects a create when executionTimeout is above the configured maximum', async () => {
-			const { adapter, mockWorkflowRepository, mockWorkflowService } =
+			const { adapter, mockWorkflowCreationService, mockWorkflowService } =
 				createWorkflowAdapterForTests({ maxExecutionTimeout: 2400 });
 
 			await expect(adapter.createFromWorkflowJSON(withTimeout(3000))).rejects.toThrow(
 				"executionTimeout (3000s) exceeds this instance's maximum of 2400s. Set executionTimeout to 2400 or less.",
 			);
-			expect(mockWorkflowRepository.createContent).not.toHaveBeenCalled();
+			expect(mockWorkflowCreationService.createWorkflow).not.toHaveBeenCalled();
 			expect(mockWorkflowService.update).not.toHaveBeenCalled();
 		});
 
@@ -5482,8 +5490,13 @@ describe('createWorkflowAdapter', () => {
 		});
 
 		it('blocks workflow writes without writing when the run hides parameters', async () => {
-			const { adapter, mockWorkflowRepository, mockWorkflowService, mockWorkflowHistoryService } =
-				createWorkflowAdapterForTests({ runAllowSendingParameterValues: false });
+			const {
+				adapter,
+				mockWorkflowRepository,
+				mockWorkflowCreationService,
+				mockWorkflowService,
+				mockWorkflowHistoryService,
+			} = createWorkflowAdapterForTests({ runAllowSendingParameterValues: false });
 
 			await expect(adapter.createFromWorkflowJSON(minimalWorkflowJSON)).rejects.toThrow(UserError);
 			await expect(adapter.updateFromWorkflowJSON('wf-1', minimalWorkflowJSON)).rejects.toThrow(
@@ -5492,8 +5505,7 @@ describe('createWorkflowAdapter', () => {
 			await expect(adapter.restoreVersion?.('wf-1', 'v-1')).rejects.toThrow(UserError);
 
 			expect(mockWorkflowRepository.save).not.toHaveBeenCalled();
-			expect(mockWorkflowRepository.createContent).not.toHaveBeenCalled();
-			expect(mockWorkflowRepository.runInTransaction).not.toHaveBeenCalled();
+			expect(mockWorkflowCreationService.createWorkflow).not.toHaveBeenCalled();
 			expect(mockWorkflowService.update).not.toHaveBeenCalled();
 			expect(mockWorkflowHistoryService.getVersion).not.toHaveBeenCalled();
 		});
@@ -5930,7 +5942,7 @@ function createExecutionAdapterForTests(overrides?: { sharingEnabled?: boolean }
 		createMockCollaborationService() as unknown as ConstructorParameters<
 			typeof InstanceAiAdapterService
 		>[34],
-		createMockPolicyEnforcementService() as unknown as ConstructorParameters<
+		createMockWorkflowCreationService() as unknown as ConstructorParameters<
 			typeof InstanceAiAdapterService
 		>[35],
 	);
@@ -6243,7 +6255,7 @@ function createRunAdapterForTests(
 		createMockCollaborationService() as unknown as ConstructorParameters<
 			typeof InstanceAiAdapterService
 		>[34],
-		createMockPolicyEnforcementService() as unknown as ConstructorParameters<
+		createMockWorkflowCreationService() as unknown as ConstructorParameters<
 			typeof InstanceAiAdapterService
 		>[35],
 	);
@@ -7456,7 +7468,10 @@ describe('createExecutionAdapter runStep()', () => {
 
 	type StepOptions = {
 		reuseExecutionId?: string;
-		mockInput?: Array<Record<string, unknown>>;
+		mockInput?: Array<{
+			json: Record<string, unknown>;
+			binary?: Record<string, { id?: string; data: string; mimeType: string }>;
+		}>;
 		toolArguments?: Record<string, unknown> | string;
 		versionId?: string;
 		timeout?: number;
@@ -7507,7 +7522,7 @@ describe('createExecutionAdapter runStep()', () => {
 
 	it('mocks the path above the target when given mock input', async () => {
 		const { runData, result } = await runStepOn(chainWorkflow, 'Send', {
-			mockInput: [{ text: 'hello' }],
+			mockInput: [{ json: { text: 'hello' } }],
 		});
 
 		expect(runData.runData.Fetch[0].data.main[0]).toEqual([{ json: { text: 'hello' } }]);
@@ -7691,7 +7706,7 @@ describe('createExecutionAdapter runStep()', () => {
 		const { runData } = await runStepOn(
 			chainWorkflow,
 			'Send',
-			{ mockInput: [{ a: 1 }] },
+			{ mockInput: [{ json: { a: 1 } }] },
 			{ queueMode: true },
 		);
 
@@ -7706,6 +7721,43 @@ describe('createExecutionAdapter runStep()', () => {
 		expect(runData.executionData.manualData.source).toBe('instance_ai');
 	});
 
+	it('grants the run read access to the files of the mock input only', async () => {
+		const png = { id: 'filesystem-v2:a', data: 'filesystem-v2', mimeType: 'image/png' };
+		const mockInput = [{ json: {}, binary: { data: png } }];
+
+		const { runData } = await runStepOn(chainWorkflow, 'Send', { mockInput });
+		const { runData: queued } = await runStepOn(
+			chainWorkflow,
+			'Send',
+			{ mockInput },
+			{ queueMode: true },
+		);
+		const { runData: withoutFiles } = await runStepOn(chainWorkflow, 'Send', {
+			mockInput: [{ json: {} }],
+		});
+
+		// The workflow does not own the conversation files, so the node reads them through the grant.
+		expect(runData.binaryDataAccess).toEqual([png.id]);
+		expect(queued.executionData.binaryDataAccess).toEqual([png.id]);
+		expect(withoutFiles.binaryDataAccess).toBeUndefined();
+	});
+
+	it('puts the mock input files where nodes look for them in combined binary mode', async () => {
+		const png = { id: 'filesystem-v2:a', data: 'filesystem-v2', mimeType: 'image/png' };
+		const other = { id: 'filesystem-v2:other', data: 'filesystem-v2', mimeType: 'image/png' };
+		const combinedWorkflow = { ...chainWorkflow, settings: { binaryMode: 'combined' } };
+
+		const { runData } = await runStepOn(combinedWorkflow, 'Send', {
+			mockInput: [{ json: { _files: { forged: other } }, binary: { data: png } }],
+		});
+
+		expect(runData.runData.Fetch[0].data.main[0]).toEqual([
+			{ json: { _files: { forged: other, data: png } } },
+		]);
+		// Only a file that the tool resolved gets a grant, not a binary that the model wrote into the JSON.
+		expect(runData.binaryDataAccess).toEqual([png.id]);
+	});
+
 	it('leaves run data unset in queue mode for a chain run, so the worker runs the chain', async () => {
 		const { runData } = await runStepOn(chainWorkflow, 'Send', undefined, { queueMode: true });
 
@@ -7718,7 +7770,7 @@ describe('createExecutionAdapter runStep()', () => {
 	});
 
 	it('leaves execution data unset outside queue mode, so the main runs the step', async () => {
-		const { runData } = await runStepOn(chainWorkflow, 'Send', { mockInput: [{ a: 1 }] });
+		const { runData } = await runStepOn(chainWorkflow, 'Send', { mockInput: [{ json: { a: 1 } }] });
 
 		expect(runData.executionData).toBeUndefined();
 	});
@@ -7739,7 +7791,7 @@ describe('createExecutionAdapter runStep()', () => {
 		const { runData } = await runStepOn(
 			{ ...chainWorkflow, pinData: { Fetch: [{ json: { pinned: true } }] } },
 			'Send',
-			{ mockInput: [{ text: 'hi' }] },
+			{ mockInput: [{ json: { text: 'hi' } }] },
 		);
 
 		expect(runData.pinData).toEqual({});
@@ -7762,7 +7814,7 @@ describe('createExecutionAdapter runStep()', () => {
 		});
 		const runStep = harness.adapter.runStep as NonNullable<typeof harness.adapter.runStep>;
 
-		const result = await runStep('wf-1', 'Send', { mockInput: [{ a: 1 }] });
+		const result = await runStep('wf-1', 'Send', { mockInput: [{ json: { a: 1 } }] });
 
 		expect(result.mockedNodeNames.sort()).toEqual(['Fetch', 'Trigger']);
 		expect(result.executedNodeNames).toEqual(['Send']);
@@ -7852,7 +7904,7 @@ describe('createExecutionAdapter runStep()', () => {
 		const { mockTelemetry } = await runStepOn(
 			chainWorkflow,
 			'Send',
-			{ mockInput: [{ a: 1 }] },
+			{ mockInput: [{ json: { a: 1 } }] },
 			{
 				threadId: 'thread-1',
 			},
@@ -7899,7 +7951,7 @@ describe('createExecutionAdapter runStep()', () => {
 		});
 		const runStep = harness.adapter.runStep as NonNullable<typeof harness.adapter.runStep>;
 
-		await expect(runStep('wf-1', 'Send', { mockInput: [{}] })).rejects.toThrow(
+		await expect(runStep('wf-1', 'Send', { mockInput: [{ json: {} }] })).rejects.toThrow(
 			'the mock leaves a Loop Over Items node unfinished, and n8n would restart it and execute these nodes for real (Loop)',
 		);
 		expect(harness.mockWorkflowRunner.run).not.toHaveBeenCalled();
@@ -7995,7 +8047,7 @@ describe('createExecutionAdapter runStep()', () => {
 
 		it('mocks the path above the Agent instead of running it', async () => {
 			const { runData, result } = await runStepOn(agentWorkflow, 'Calculator', {
-				mockInput: [{ text: 'hello' }],
+				mockInput: [{ json: { text: 'hello' } }],
 			});
 
 			// The tool has no main input of its own, so the nodes to keep from
@@ -8051,14 +8103,16 @@ describe('createExecutionAdapter runStep()', () => {
 		});
 
 		it('omits the root node list for a node that is its own root', async () => {
-			const { result } = await runStepOn(agentWorkflow, 'Agent', { mockInput: [{ a: 1 }] });
+			const { result } = await runStepOn(agentWorkflow, 'Agent', {
+				mockInput: [{ json: { a: 1 } }],
+			});
 
 			expect(result).not.toHaveProperty('ranThroughNodeNames');
 		});
 
 		it('passes the tool its arguments through the agent request', async () => {
 			const { runData } = await runStepOn(agentWorkflow, 'Calculator', {
-				mockInput: [{}],
+				mockInput: [{ json: {} }],
 				toolArguments: { input: '2 + 2' },
 			});
 
@@ -8072,7 +8126,9 @@ describe('createExecutionAdapter runStep()', () => {
 		});
 
 		it('sends an empty argument set for a tool that declares none', async () => {
-			const { runData } = await runStepOn(agentWorkflow, 'Calculator', { mockInput: [{}] });
+			const { runData } = await runStepOn(agentWorkflow, 'Calculator', {
+				mockInput: [{ json: {} }],
+			});
 
 			expect(runData.agentRequest).toEqual({
 				query: { Calculator: {} },
@@ -8106,9 +8162,9 @@ describe('createExecutionAdapter runStep()', () => {
 
 			// Running it with empty arguments fails for a reason that has nothing to
 			// do with the user's problem, and the model would report that failure.
-			await expect(runStep('wf-1', 'Create Ticket Tool', { mockInput: [{}] })).rejects.toThrow(
-				'Pass toolArguments with: url, title',
-			);
+			await expect(
+				runStep('wf-1', 'Create Ticket Tool', { mockInput: [{ json: {} }] }),
+			).rejects.toThrow('Pass toolArguments with: url, title');
 			expect(harness.mockWorkflowRunner.run).not.toHaveBeenCalled();
 		});
 
@@ -8121,7 +8177,7 @@ describe('createExecutionAdapter runStep()', () => {
 			});
 			const runStep = harness.adapter.runStep as NonNullable<typeof harness.adapter.runStep>;
 
-			await expect(runStep('wf-1', 'MCP Client', { mockInput: [{}] })).rejects.toThrow(
+			await expect(runStep('wf-1', 'MCP Client', { mockInput: [{ json: {} }] })).rejects.toThrow(
 				'holds several tools, and a step run cannot pick one of them',
 			);
 			expect(harness.mockWorkflowRunner.run).not.toHaveBeenCalled();
@@ -8180,7 +8236,7 @@ describe('createExecutionAdapter runStep()', () => {
 				);
 				const runStep = harness.adapter.runStep as NonNullable<typeof harness.adapter.runStep>;
 
-				await expect(runStep('wf-1', 'Calculator', { mockInput: [{}] })).rejects.toThrow(
+				await expect(runStep('wf-1', 'Calculator', { mockInput: [{ json: {} }] })).rejects.toThrow(
 					'"Agent A" runs above another of them, so a step run would run "Agent A" and the nodes after it again',
 				);
 				expect(harness.mockWorkflowRunner.run).not.toHaveBeenCalled();
@@ -8200,7 +8256,7 @@ describe('createExecutionAdapter runStep()', () => {
 						POST: { main: [[{ node: 'Agent B', type: 'main', index: 0 }]] },
 					}),
 					'Calculator',
-					{ mockInput: [{}] },
+					{ mockInput: [{ json: {} }] },
 				);
 
 				expect(result.inputMode).toBe('mocked');
@@ -8240,7 +8296,7 @@ describe('createExecutionAdapter runStep()', () => {
 				const { result } = await runStepOn(
 					agentWorkflow,
 					'Calculator',
-					{ mockInput: [{}] },
+					{ mockInput: [{ json: {} }] },
 					{ execution: toolRunExecution(), allowSendingParameterValues: true },
 				);
 
@@ -8252,7 +8308,7 @@ describe('createExecutionAdapter runStep()', () => {
 				const { result } = await runStepOn(
 					agentWorkflow,
 					'Calculator',
-					{ mockInput: [{}] },
+					{ mockInput: [{ json: {} }] },
 					{ execution: toolRunExecution(), allowSendingParameterValues: true },
 				);
 
@@ -8282,7 +8338,7 @@ describe('createExecutionAdapter runStep()', () => {
 				const { result } = await runStepOn(
 					agentWorkflow,
 					'Calculator',
-					{ mockInput: [{}] },
+					{ mockInput: [{ json: {} }] },
 					{ execution: failed },
 				);
 
@@ -8323,7 +8379,7 @@ describe('createExecutionAdapter runStep()', () => {
 				});
 				const runStep = harness.adapter.runStep as NonNullable<typeof harness.adapter.runStep>;
 
-				await expect(runStep('wf-1', 'Calculator', { mockInput: [{}] })).rejects.toThrow(
+				await expect(runStep('wf-1', 'Calculator', { mockInput: [{ json: {} }] })).rejects.toThrow(
 					'no node is connected to run it',
 				);
 				expect(harness.mockWorkflowRunner.run).not.toHaveBeenCalled();
@@ -8371,7 +8427,7 @@ describe('createExecutionAdapter runStep()', () => {
 			});
 			const runStep = harness.adapter.runStep as NonNullable<typeof harness.adapter.runStep>;
 
-			await expect(runStep('wf-1', 'Linear', { mockInput: [{}] })).rejects.toThrow(
+			await expect(runStep('wf-1', 'Linear', { mockInput: [{ json: {} }] })).rejects.toThrow(
 				'holds several tools, and a step run cannot pick one of them',
 			);
 			expect(harness.mockWorkflowRunner.run).not.toHaveBeenCalled();
@@ -8414,7 +8470,7 @@ describe('createExecutionAdapter runStep()', () => {
 			const { runData } = await runStepOn(
 				agentWorkflow,
 				'Calculator',
-				{ mockInput: [{}], toolArguments: { input: '2 + 2' } },
+				{ mockInput: [{ json: {} }], toolArguments: { input: '2 + 2' } },
 				{ queueMode: true },
 			);
 
@@ -8781,7 +8837,7 @@ describe('createExecutionAdapter on engine v2', () => {
 		it('waits for the end of a step run without polling', async () => {
 			const { runStep, reader, engineV2Runs, mockActiveExecutions } = createV2Harness();
 
-			const result = await runStep('wf-1', 'Send', { mockInput: [{ text: 'hello' }] });
+			const result = await runStep('wf-1', 'Send', { mockInput: [{ json: { text: 'hello' } }] });
 
 			expect(result).toMatchObject({ executionId: V2_ID, status: 'success', inputMode: 'mocked' });
 			expect(engineV2Runs.runAndWait).toHaveBeenCalledTimes(1);
@@ -8795,7 +8851,7 @@ describe('createExecutionAdapter on engine v2', () => {
 				execution: makeExecution({ status: 'waiting' }),
 			});
 
-			const result = await runStep('wf-1', 'Send', { mockInput: [{ text: 'hello' }] });
+			const result = await runStep('wf-1', 'Send', { mockInput: [{ json: { text: 'hello' } }] });
 
 			expect(result).toMatchObject({ executionId: V2_ID, status: 'waiting' });
 			expect(dataPlane.cancelExecution).not.toHaveBeenCalled();
@@ -8808,7 +8864,7 @@ describe('createExecutionAdapter on engine v2', () => {
 			});
 
 			const result = await runStep('wf-1', 'Send', {
-				mockInput: [{ text: 'hello' }],
+				mockInput: [{ json: { text: 'hello' } }],
 				timeout: 300,
 			});
 
@@ -8829,7 +8885,7 @@ describe('createExecutionAdapter on engine v2', () => {
 			controller.abort();
 
 			const result = await runStep('wf-1', 'Send', {
-				mockInput: [{ text: 'hello' }],
+				mockInput: [{ json: { text: 'hello' } }],
 				abortSignal: controller.signal,
 			});
 
@@ -8850,9 +8906,9 @@ describe('createExecutionAdapter on engine v2', () => {
 			const failure = new OperationalError('Engine v2 could not subscribe to the lifecycle events');
 			engineV2Runs.runAndWait.mockRejectedValue(failure);
 
-			await expect(runStep('wf-1', 'Send', { mockInput: [{ text: 'hello' }] })).rejects.toBe(
-				failure,
-			);
+			await expect(
+				runStep('wf-1', 'Send', { mockInput: [{ json: { text: 'hello' } }] }),
+			).rejects.toBe(failure);
 			expect(mockTelemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
 				expect.objectContaining({ run_kind: 'step', status: 'error', error: failure.message }),

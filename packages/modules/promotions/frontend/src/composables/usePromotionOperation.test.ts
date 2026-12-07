@@ -64,6 +64,7 @@ const request = (fields: Partial<OperationRequest> = {}): OperationRequest => ({
 const expected = {
 	workflowIds: ['wf-1'],
 	folderIds: [],
+	credentialIds: [],
 	expectedSource: { environmentId: 'env-1', ...check.git },
 	expectedPreviewRevision: undefined,
 };

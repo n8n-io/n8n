@@ -135,12 +135,17 @@ export function filterWorkflows(
 	);
 }
 
-/** The counts on the quick filters. Won't fix counts as resolved, so `open` leaves it out. */
+/**
+ * The counts on the quick filters. Won't fix counts as resolved, so `open` leaves it out.
+ * Archived rows count only when the table shows them.
+ */
 export function countQuickFilters(
-	rows: BreakingChangeRuleDetailWorkflow[],
+	allRows: BreakingChangeRuleDetailWorkflow[],
 	context: MigrationContext,
 	currentUserId: string | undefined,
+	showArchived: boolean,
 ) {
+	const rows = showArchived ? allRows : allRows.filter((row) => !row.isArchived);
 	return {
 		assignedToMe: rows.filter((row) => row.owner?.id === currentUserId).length,
 		open: rows.filter((row) => isUnresolved(row, context)).length,
