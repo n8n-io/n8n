@@ -1,11 +1,23 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef, watch } from 'vue';
-import type { AssistantUsageResponse, AssistantUsageSummary } from '@n8n/api-types';
-import { N8nEmptyState, N8nText } from '@n8n/design-system';
-import { N8nLoading, N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import type {
+	AssistantUsageResponse,
+	AssistantUsageSummary,
+	InsightsDateRange,
+} from '@n8n/api-types';
+import {
+	N8nCard,
+	N8nEmptyState,
+	N8nLoading2,
+	N8nSelect2,
+	N8nText,
+	type SelectOptionBase,
+	type SelectValue,
+} from '@n8n/design-system';
 import type { SlotProjectSelection } from '@n8n/frontend-module-sdk';
 import { type BaseTextKey, useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import ProjectFilter from '@/features/collaboration/projects/components/ProjectFilter.vue';
 import {
 	fetchAssistantUsage,
@@ -24,18 +36,45 @@ const KPIS: Array<{ key: keyof AssistantUsageSummary; labelKey: BaseTextKey }> =
 	{ key: 'dataTablesCreated', labelKey: 'instanceAi.usage.metric.dataTablesCreated' },
 ];
 
-/** The periods to choose from. Each one ends now and starts at midnight, so today counts as a day. */
-const PERIODS: Array<{ days: number; labelKey: BaseTextKey }> = [
-	{ days: 7, labelKey: 'instanceAi.usage.period.last7Days' },
-	{ days: 30, labelKey: 'instanceAi.usage.period.last30Days' },
-	{ days: 90, labelKey: 'instanceAi.usage.period.last90Days' },
-	{ days: 365, labelKey: 'instanceAi.usage.period.last12Months' },
-];
+/**
+ * The periods to choose from. Each one ends now and starts at midnight, so today counts as a day.
+ * `rangeKey` is the Insights date range of the same length: the license allows the same history.
+ */
+const PERIODS: Array<{ days: number; labelKey: BaseTextKey; rangeKey: InsightsDateRange['key'] }> =
+	[
+		{ days: 7, labelKey: 'instanceAi.usage.period.last7Days', rangeKey: 'week' },
+		{ days: 30, labelKey: 'instanceAi.usage.period.last30Days', rangeKey: 'month' },
+		{ days: 90, labelKey: 'instanceAi.usage.period.last90Days', rangeKey: 'quarter' },
+		{ days: 365, labelKey: 'instanceAi.usage.period.last12Months', rangeKey: 'year' },
+	];
+const DEFAULT_PERIOD_DAYS = 30;
 
 const i18n = useI18n();
 const rootStore = useRootStore();
+const settingsStore = useSettingsStore();
 
-const periodDays = ref(30);
+const licensedRanges = new Set(
+	(settingsStore.moduleSettings.insights?.dateRanges ?? [])
+		.filter((range) => range.licensed)
+		.map((range) => range.key),
+);
+const periodItems: Array<SelectOptionBase<number>> = PERIODS.map((period) => ({
+	value: period.days,
+	label: i18n.baseText(period.labelKey),
+	disabled: !licensedRanges.has(period.rangeKey),
+}));
+const licensedDays = periodItems.filter((item) => !item.disabled).map((item) => item.value);
+
+// The default period, or the longest one that the license allows when it is shorter.
+const periodDays = ref(
+	licensedDays.includes(DEFAULT_PERIOD_DAYS)
+		? DEFAULT_PERIOD_DAYS
+		: (licensedDays.findLast((days) => days < DEFAULT_PERIOD_DAYS) ?? PERIODS[0].days),
+);
+
+function onPeriodChange(value: SelectValue | undefined): void {
+	if (typeof value === 'number') periodDays.value = value;
+}
 const selectedProject = ref<SlotProjectSelection>(null);
 
 function currentFilter(): AssistantUsageFilter {
@@ -104,24 +143,20 @@ onMounted(loadUsage);
 				size="small"
 				:class="$style.projectFilter"
 			/>
-			<N8nSelect
-				v-model="periodDays"
+			<N8nSelect2
+				:model-value="periodDays"
+				:items="periodItems"
 				size="small"
+				:aria-label="i18n.baseText('instanceAi.usage.period.label')"
 				:class="$style.period"
 				data-test-id="assistant-usage-period"
-			>
-				<N8nOption
-					v-for="period in PERIODS"
-					:key="period.days"
-					:value="period.days"
-					:label="i18n.baseText(period.labelKey)"
-				/>
-			</N8nSelect>
+				@update:model-value="onPeriodChange"
+			/>
 		</div>
 
 		<div v-if="isLoading && !usage">
-			<N8nLoading :loading="true" variant="h1" />
-			<N8nLoading :loading="true" variant="p" :rows="6" :shrink-last="false" />
+			<N8nLoading2 variant="h1" />
+			<N8nLoading2 variant="p" :rows="6" :shrink-last="false" />
 		</div>
 
 		<N8nEmptyState
@@ -137,8 +172,8 @@ onMounted(loadUsage);
 				:class="[$style.kpis, { [$style.refreshing]: isLoading }]"
 				data-test-id="assistant-usage-kpis"
 			>
-				<div v-for="kpi in KPIS" :key="kpi.key" :class="$style.kpi">
-					<N8nText size="small" color="text-light">{{ i18n.baseText(kpi.labelKey) }}</N8nText>
+				<N8nCard v-for="kpi in KPIS" :key="kpi.key" :class="$style.kpi">
+					<N8nText step="sm" color="text-light">{{ i18n.baseText(kpi.labelKey) }}</N8nText>
 					<N8nText
 						tag="span"
 						step="2xl"
@@ -148,7 +183,7 @@ onMounted(loadUsage);
 					>
 						{{ formatNumber(usage.summary[kpi.key]) }}
 					</N8nText>
-				</div>
+				</N8nCard>
 			</section>
 
 			<N8nEmptyState
@@ -187,27 +222,24 @@ onMounted(loadUsage);
 }
 
 .projectFilter {
-	min-width: 200px;
+	min-width: var(--spacing--5xl);
 }
 
 .period {
-	width: 160px;
+	width: calc(var(--spacing--4xl) + var(--spacing--xl));
 }
 
 .kpis {
 	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+	grid-template-columns: repeat(
+		auto-fit,
+		minmax(calc(var(--spacing--4xl) + var(--spacing--xl)), 1fr)
+	);
 	gap: var(--spacing--sm);
 }
 
 .kpi {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--2xs);
-	padding: var(--spacing--sm) var(--spacing--md);
-	border: var(--border-width, 1px) solid var(--border-color--subtle);
-	border-radius: var(--radius--xs);
-	background: var(--background--surface);
+	--n8n--card-body--gap: var(--spacing--2xs);
 }
 
 /* Each digit keeps one width, so the numbers do not shift when they change. */

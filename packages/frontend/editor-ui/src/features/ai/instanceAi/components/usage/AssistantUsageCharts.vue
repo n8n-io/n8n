@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import type { ChartData, ChartOptions, TooltipItem } from 'chart.js';
 import { useCssVar } from '@vueuse/core';
 import type { AssistantUsageDay } from '@n8n/api-types';
-import { N8nText } from '@n8n/design-system';
+import { N8nCard, N8nText } from '@n8n/design-system';
 import { Bar } from '@n8n/design-system/charts';
 import { type BaseTextKey, useI18n } from '@n8n/i18n';
 
@@ -235,25 +235,25 @@ const createdOptions = computed<ChartOptions<'bar'>>(() => ({
 
 <template>
 	<div :class="[$style.charts, { [$style.refreshing]: refreshing }]">
-		<section :class="$style.card" data-test-id="assistant-usage-conversations">
+		<N8nCard :class="$style.card" data-test-id="assistant-usage-conversations">
 			<N8nText step="md" :bold="true">
 				{{ i18n.baseText('instanceAi.usage.conversations.title') }}
 			</N8nText>
 			<div :class="$style.chart">
 				<Bar :data="conversationsData" :options="conversationsOptions" />
 			</div>
-		</section>
+		</N8nCard>
 
-		<section :class="$style.card" data-test-id="assistant-usage-tokens">
+		<N8nCard :class="$style.card" data-test-id="assistant-usage-tokens">
 			<N8nText step="md" :bold="true">
 				{{ i18n.baseText('instanceAi.usage.tokens.title') }}
 			</N8nText>
 			<div :class="$style.chart">
 				<Bar :data="tokensData" :options="tokensOptions" />
 			</div>
-		</section>
+		</N8nCard>
 
-		<section :class="$style.card" data-test-id="assistant-usage-created">
+		<N8nCard :class="$style.card" data-test-id="assistant-usage-created">
 			<N8nText step="md" :bold="true">
 				{{ i18n.baseText('instanceAi.usage.created.title') }}
 			</N8nText>
@@ -268,13 +268,13 @@ const createdOptions = computed<ChartOptions<'bar'>>(() => ({
 						:style="{ backgroundColor: seriesColors[seriesIndex].value }"
 						aria-hidden="true"
 					/>
-					<N8nText size="small">{{ i18n.baseText(series.labelKey) }}</N8nText>
+					<N8nText step="sm">{{ i18n.baseText(series.labelKey) }}</N8nText>
 				</li>
 			</ul>
 			<div :class="$style.chart">
 				<Bar :data="createdData" :options="createdOptions" />
 			</div>
-		</section>
+		</N8nCard>
 	</div>
 </template>
 
@@ -286,17 +286,12 @@ const createdOptions = computed<ChartOptions<'bar'>>(() => ({
 }
 
 .card {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--sm);
-	padding: var(--spacing--sm) var(--spacing--md);
-	border: var(--border-width, 1px) solid var(--border-color--subtle);
-	border-radius: var(--radius--xs);
-	background: var(--background--surface);
+	--n8n--card-body--gap: var(--spacing--sm);
 }
 
+/* Chart.js fills its box, so the box needs a fixed height. */
 .chart {
-	height: 240px;
+	height: var(--spacing--5xl);
 }
 
 .legend {

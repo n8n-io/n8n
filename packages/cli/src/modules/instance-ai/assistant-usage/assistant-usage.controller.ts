@@ -4,10 +4,11 @@ import {
 	type AssistantUsageResponse,
 	type AssistantUsageUsersResponse,
 } from '@n8n/api-types';
+import { LicenseState } from '@n8n/backend-common';
 import { Time } from '@n8n/constants';
 import { AuthenticatedRequest } from '@n8n/db';
-import { Get, GlobalScope, Query, RestController } from '@n8n/decorators';
-import { BadRequestError } from '@n8n/errors';
+import { Get, GlobalScope, Licensed, Query, RestController } from '@n8n/decorators';
+import { BadRequestError, ForbiddenError } from '@n8n/errors';
 import type { Response } from 'express';
 
 import { AssistantUsageService } from './assistant-usage.service';
@@ -24,30 +25,50 @@ function assertValidRange({ startDate, endDate }: { startDate: Date; endDate: Da
 	}
 }
 
-/** Usage of the n8n Assistant by the users of this instance, for admins. */
+/**
+ * Usage of the n8n Assistant by the users of this instance, for admins. The usage
+ * is a page of Insights, so it has the same license and history limit as the Insights dashboard.
+ */
 @RestController('/assistant/usage')
 export class AssistantUsageController {
-	constructor(private readonly usageService: AssistantUsageService) {}
+	constructor(
+		private readonly usageService: AssistantUsageService,
+		private readonly licenseState: LicenseState,
+	) {}
 
 	@Get('/')
 	@GlobalScope('instanceAi:viewUsage')
+	@Licensed('feat:insights:viewDashboard')
 	async getUsage(
 		_req: AuthenticatedRequest,
 		_res: Response,
 		@Query query: AssistantUsageQueryDto,
 	): Promise<AssistantUsageResponse> {
-		assertValidRange(query);
+		this.assertAllowedRange(query);
 		return await this.usageService.getUsage(query);
 	}
 
 	@Get('/users')
 	@GlobalScope('instanceAi:viewUsage')
+	@Licensed('feat:insights:viewDashboard')
 	async getUsers(
 		_req: AuthenticatedRequest,
 		_res: Response,
 		@Query query: AssistantUsageUsersQueryDto,
 	): Promise<AssistantUsageUsersResponse> {
-		assertValidRange(query);
+		this.assertAllowedRange(query);
 		return await this.usageService.getUsers(query);
+	}
+
+	private assertAllowedRange(range: { startDate: Date; endDate: Date }) {
+		assertValidRange(range);
+		// `-1` means no limit.
+		const maxHistoryDays = this.licenseState.getInsightsMaxHistory();
+		const historyStart = Date.now() - maxHistoryDays * Time.days.toMilliseconds;
+		if (maxHistoryDays !== -1 && range.startDate.getTime() < historyStart) {
+			throw new ForbiddenError(
+				`Your license shows the usage of the last ${maxHistoryDays} days only`,
+			);
+		}
 	}
 }

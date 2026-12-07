@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { defineComponent, type PropType } from 'vue';
 import { fireEvent, waitFor } from '@testing-library/vue';
 import { createTestingPinia } from '@pinia/testing';
-import type { AssistantUsageDay, AssistantUsageResponse } from '@n8n/api-types';
+import type { AssistantUsageDay, AssistantUsageResponse, InsightsDateRange } from '@n8n/api-types';
+import { STORES } from '@n8n/stores';
 import { createComponentRenderer } from '@/__tests__/render';
 import { fetchAssistantUsage, fetchAssistantUsageUsers } from '../assistantUsage.api';
 import AssistantUsage from '../components/usage/AssistantUsage.vue';
@@ -21,6 +22,27 @@ vi.mock('@n8n/i18n', async (importOriginal) => ({
 vi.mock('../assistantUsage.api', () => ({
 	fetchAssistantUsage: vi.fn(),
 	fetchAssistantUsageUsers: vi.fn(),
+}));
+
+// A native select, with the numeric values and the disabled periods of the real one.
+vi.mock('@n8n/design-system', async (importOriginal) => ({
+	...(await importOriginal()),
+	N8nSelect2: defineComponent({
+		props: {
+			modelValue: { type: Number, required: true },
+			items: {
+				type: Array as PropType<Array<{ value: number; label: string; disabled?: boolean }>>,
+				required: true,
+			},
+		},
+		emits: ['update:modelValue'],
+		template: `
+			<select :value="modelValue" @change="$emit('update:modelValue', Number($event.target.value))">
+				<option v-for="item in items" :key="item.value" :value="item.value" :disabled="item.disabled">
+					{{ item.label }}
+				</option>
+			</select>`,
+	}),
 }));
 
 // Chart.js needs a canvas. The stub keeps the data that each chart gets.
@@ -77,12 +99,33 @@ const renderComponent = createComponentRenderer(AssistantUsage, {
 });
 
 async function selectPeriod(select: HTMLElement, label: string): Promise<void> {
-	await fireEvent.click(select.querySelector('input')!);
-	const listboxId = select.querySelector('input')?.getAttribute('aria-controls');
-	const option = Array.from(
-		document.getElementById(listboxId!)?.querySelectorAll('[role="option"]') ?? [],
-	).find((element) => element.textContent === label);
-	await fireEvent.click(option!);
+	const option = Array.from(select.querySelectorAll('option')).find(
+		(element) => element.textContent?.trim() === label,
+	);
+	await fireEvent.update(select, option!.value);
+}
+
+/** The Insights date ranges that the license allows, as the backend sends them. */
+function insightsSettings(licensedKeys: Array<InsightsDateRange['key']>) {
+	const keys: Array<InsightsDateRange['key']> = ['week', 'month', 'quarter', 'year'];
+	return {
+		summary: true,
+		dashboard: true,
+		dateRanges: keys.map((key) => ({
+			key,
+			licensed: licensedKeys.includes(key),
+			granularity: 'day' as const,
+		})),
+		earliestDataDate: null,
+	};
+}
+
+function useInsightsLicense(licensedKeys: Array<InsightsDateRange['key']>): void {
+	createTestingPinia({
+		initialState: {
+			[STORES.SETTINGS]: { moduleSettings: { insights: insightsSettings(licensedKeys) } },
+		},
+	});
 }
 
 describe('AssistantUsage', () => {
@@ -110,7 +153,7 @@ describe('AssistantUsage', () => {
 				},
 			],
 		});
-		createTestingPinia();
+		useInsightsLicense(['week', 'month', 'quarter', 'year']);
 	});
 
 	afterEach(() => {
@@ -224,5 +267,31 @@ describe('AssistantUsage', () => {
 
 		expect(await findByTestId('assistant-usage-kpis')).toBeVisible();
 		expect(fetchAssistantUsage).toHaveBeenCalledTimes(2);
+	});
+
+	it('disables the periods that are longer than the Insights history of the license', async () => {
+		useInsightsLicense(['week', 'month']);
+		const { findByTestId, getByTestId } = renderComponent();
+		await findByTestId('assistant-usage-kpis');
+
+		const options = Array.from(getByTestId('assistant-usage-period').querySelectorAll('option'));
+
+		expect(options.map((option) => [option.textContent?.trim(), option.disabled])).toEqual([
+			['instanceAi.usage.period.last7Days', false],
+			['instanceAi.usage.period.last30Days', false],
+			['instanceAi.usage.period.last90Days', true],
+			['instanceAi.usage.period.last12Months', true],
+		]);
+	});
+
+	it('starts with the longest period of the license when 30 days are not allowed', async () => {
+		useInsightsLicense(['week']);
+		const { findByTestId } = renderComponent();
+		await findByTestId('assistant-usage-kpis');
+
+		expect(fetchAssistantUsage).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({ startDate: new Date(2026, 10, 22) }),
+		);
 	});
 });
