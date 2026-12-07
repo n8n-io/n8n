@@ -339,11 +339,11 @@ describe('LmChatGoogleVertex - Thinking Budget', () => {
 			);
 
 			mockContext.getNodeParameter = vi.fn().mockImplementation((paramName: string) => {
-					if (paramName === 'modelName') return resolvedParameters?.modelName;
-					if (paramName === 'projectId') return 'test-project';
-					if (paramName === 'options') return {};
-					return undefined;
-				});
+				if (paramName === 'modelName') return resolvedParameters?.modelName;
+				if (paramName === 'projectId') return 'test-project';
+				if (paramName === 'options') return {};
+				return undefined;
+			});
 
 			await lmChatGoogleVertex.supplyData.call(mockContext, 0);
 
