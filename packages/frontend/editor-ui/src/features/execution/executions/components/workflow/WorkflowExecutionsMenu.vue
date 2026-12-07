@@ -275,7 +275,7 @@ async function onPreviewVote(vote: AnnotationVote | null) {
 			:search-placeholder="i18n.baseText('workflowExecutionsMenu.searchPlaceholder')"
 			:search-debounce="getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH)"
 			placement="bottom-end"
-			max-height="320px"
+			max-height="400px"
 			width="320px"
 			:extra-popper-class="$style.menu"
 			searchable
