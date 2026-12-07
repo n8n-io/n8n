@@ -6,17 +6,18 @@ import type { EventBus } from '@n8n/utils/event-bus';
 import type { CanvasEventBusEvents } from '@/features/workflows/canvas/canvas.types';
 import { createEmptyCanvasRenderData } from '@/features/workflows/canvas/canvas.utils';
 
-// Mock useVueFlow - capture onNodesInitialized callback and updateNode spy
+// Mock setupVueFlow - capture onNodesInitialized callback and updateNode spy
 let nodesInitializedCallback: (() => void) | null = null;
 const updateNodeSpy = vi.fn();
 
-vi.mock('@vue-flow/core', () => ({
-	useVueFlow: vi.fn(() => ({
+vi.mock('@xyflow/vue', () => ({
+	setupVueFlow: vi.fn(() => ({
 		setViewport: vi.fn(),
 		onViewportChange: vi.fn(),
 		onNodeClick: vi.fn(),
 		fitView: vi.fn(),
-		findNode: vi.fn(),
+		getNode: vi.fn(),
+		getInternalNode: vi.fn(),
 		addSelectedNodes: vi.fn(),
 		onPaneClick: vi.fn(),
 		onNodesInitialized: (cb: () => void) => {

@@ -9,7 +9,7 @@ import {
 	type CanvasConnectionPort,
 	type CanvasElementPortWithRenderData,
 } from '../../../canvas.types';
-import { Position } from '@vue-flow/core';
+import { Position } from '@xyflow/vue';
 import {
 	createCanvasNodeProvide,
 	createCanvasProvide,

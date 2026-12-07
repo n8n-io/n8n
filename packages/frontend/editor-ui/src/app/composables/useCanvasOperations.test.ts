@@ -107,7 +107,7 @@ import {
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { STORES } from '@n8n/stores';
 import { useSettingsStore } from '@n8n/stores/settings.store';
-import type { Connection } from '@vue-flow/core';
+import type { Connection } from '@xyflow/vue';
 import { useClipboard } from '@vueuse/core';
 import { createCanvasConnectionHandleString } from '@/features/workflows/canvas/canvas.utils';
 import { isVNode, nextTick, reactive, ref, shallowRef } from 'vue';

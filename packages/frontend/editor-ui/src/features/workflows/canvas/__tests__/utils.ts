@@ -25,13 +25,14 @@ import {
 } from '@/features/workflows/canvas/stores/canvasNodeGroups.constants';
 import type { NodeConnectionType } from 'n8n-workflow';
 import { NodeConnectionTypes } from 'n8n-workflow';
-import type { GraphEdge, GraphNode, ViewportTransform } from '@vue-flow/core';
+import type { Edge, InternalNode, Viewport, XYPosition } from '@xyflow/vue';
 import type { EventBus } from '@n8n/utils/event-bus';
 import { createEventBus } from '@n8n/utils/event-bus';
 
 export function createCanvasNodeData({
 	id = 'node',
 	name = 'Test Node',
+	label = name,
 	subtitle = 'Test Node Subtitle',
 	type = 'test',
 	typeVersion = 1,
@@ -48,6 +49,7 @@ export function createCanvasNodeData({
 	return {
 		id,
 		name,
+		label,
 		subtitle,
 		type,
 		typeVersion,
@@ -66,13 +68,14 @@ export function createCanvasNodeElement({
 	label = 'Node',
 	position = { x: 100, y: 100 },
 	data,
-}: Partial<Omit<CanvasNode, 'data'> & { data: Partial<CanvasNodeData> }> = {}): CanvasNode {
+}: Partial<
+	Omit<CanvasNode, 'data'> & { label: string; data: Partial<CanvasNodeData> }
+> = {}): CanvasNode {
 	return {
 		id,
 		type,
-		label,
 		position,
-		data: createCanvasNodeData({ id, type, ...data }),
+		data: createCanvasNodeData({ id, type, label, ...data }),
 	};
 }
 
@@ -104,28 +107,24 @@ export function createCanvasGroupElement({
 }
 
 /**
- * Graph-node form of a group chip (the runtime VueFlow node), as opposed to the
+ * Internal-node form of a group chip (the measured VueFlow node), as opposed to the
  * plain input element from {@link createCanvasGroupElement}.
  */
 export function createCanvasGraphGroupNode(
 	options: Parameters<typeof createCanvasGroupElement>[0] = {},
-): GraphNode<CanvasGroupNodeData> {
+): InternalNode<CanvasGroupNode> {
 	const element = createCanvasGroupElement(options);
-	const data = element.data!; // createCanvasGroupElement always populates data
+	const node = { ...element, dragging: false, selected: false, resizing: false };
 	return {
-		id: element.id,
-		type: CANVAS_NODE_GROUP_TYPE,
-		label: data.group.name,
-		position: element.position,
-		computedPosition: { ...element.position, z: 0 },
-		dimensions: { width: GROUP_HEADER_WIDTH_COLLAPSED, height: GROUP_HEADER_HEIGHT },
-		dragging: false,
-		isParent: false,
-		selected: false,
-		resizing: false,
-		handleBounds: { source: null, target: null },
-		events: {},
-		data,
+		...node,
+		measured: { width: GROUP_HEADER_WIDTH_COLLAPSED, height: GROUP_HEADER_HEIGHT },
+		internals: {
+			positionAbsolute: { ...element.position },
+			z: 0,
+			userNode: node,
+			handleBounds: { source: null, target: null },
+			isParent: false,
+		},
 	};
 }
 
@@ -155,26 +154,32 @@ export function createCanvasGraphNode({
 	data,
 	...rest
 }: Partial<
-	Omit<GraphNode<CanvasNodeData>, 'data'> & { data: Partial<CanvasNodeData> }
-> = {}): GraphNode<CanvasNodeData> {
-	return {
+	Omit<CanvasNode, 'data' | 'measured'> & {
+		label: string;
+		dimensions: { width: number; height: number };
+		data: Partial<CanvasNodeData>;
+	}
+> = {}): InternalNode<CanvasNode> {
+	const node: CanvasNode = {
 		id,
 		type,
-		label,
 		position,
-		computedPosition: { ...position, z: 0 },
-		dimensions,
 		dragging: false,
-		isParent: false,
 		selected: false,
 		resizing: false,
-		handleBounds: {
-			source: null,
-			target: null,
-		},
-		events: {},
-		data: createCanvasNodeData({ id, type, ...data }),
+		data: createCanvasNodeData({ id, type, label, ...data }),
 		...rest,
+	};
+	return {
+		...node,
+		measured: dimensions,
+		internals: {
+			positionAbsolute: { ...position },
+			z: 0,
+			userNode: node,
+			handleBounds: { source: null, target: null },
+			isParent: false,
+		},
 	};
 }
 
@@ -193,10 +198,9 @@ export function createCanvasNodeProps({
 } = {}) {
 	return {
 		id,
-		label,
 		selected,
 		readOnly,
-		data: createCanvasNodeData(data),
+		data: createCanvasNodeData({ label, ...data }),
 	};
 }
 
@@ -209,7 +213,7 @@ export function createCanvasProvide({
 	initialized?: boolean;
 	isExecuting?: boolean;
 	connectingHandle?: ConnectStartEvent;
-	viewport?: ViewportTransform;
+	viewport?: Viewport;
 } = {}) {
 	return {
 		[String(CanvasKey)]: {
@@ -242,7 +246,7 @@ export function createCanvasNodeProvide({
 	return {
 		[String(CanvasNodeKey)]: {
 			id: ref(props.id),
-			label: ref(props.label),
+			label: ref(props.data.label),
 			selected: ref(props.selected),
 			readOnly: ref(props.readOnly),
 			data: ref(props.data),
@@ -313,29 +317,22 @@ export function createCanvasConnection(
 }
 
 export function createCanvasGraphEdge(
-	nodeA: GraphNode,
-	nodeB: GraphNode,
+	nodeA: { id: string; position: XYPosition },
+	nodeB: { id: string; position: XYPosition },
 	{
 		sourceIndex = 0,
 		targetIndex = 0,
 		sourceType = NodeConnectionTypes.Main as NodeConnectionType,
 		targetType = NodeConnectionTypes.Main as NodeConnectionType,
 	} = {},
-): GraphEdge {
+): Edge {
 	return {
 		id: `${nodeA.id}-${nodeB.id}`,
 		source: nodeA.id,
 		target: nodeB.id,
-		sourceX: nodeA.position.x,
-		sourceY: nodeA.position.y,
-		targetX: nodeB.position.x,
-		targetY: nodeB.position.y,
 		type: 'default',
 		selected: false,
-		sourceNode: nodeA,
-		targetNode: nodeB,
 		data: {},
-		events: {},
 		sourceHandle: `outputs/${sourceType}/${sourceIndex}`,
 		targetHandle: `inputs/${targetType}/${targetIndex}`,
 	};

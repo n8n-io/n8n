@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { createEvent, fireEvent, waitFor, within } from '@testing-library/vue';
-import { computed, nextTick } from 'vue';
+import { camelize, computed, defineComponent, h, nextTick, ref, toHandlerKey } from 'vue';
+import type { MockInstance } from 'vitest';
 import { createComponentRenderer } from '@/__tests__/render';
 import Canvas from './Canvas.vue';
 import { createPinia, setActivePinia } from 'pinia';
@@ -18,14 +19,21 @@ import {
 	createCanvasGroupElement,
 	createCanvasNodeElement,
 } from '@/features/workflows/canvas/__tests__/utils';
-import { createEmptyCanvasRenderData } from '../canvas.utils';
+import { createEmptyCanvasRenderData, injectCanvasRenderData } from '../canvas.utils';
 import {
 	createWorkflowDocumentId,
 	useWorkflowDocumentStore,
 } from '@/app/stores/workflowDocument.store';
 
 import type { useDeviceSupport } from '@n8n/composables/useDeviceSupport';
-import { useVueFlow } from '@vue-flow/core';
+import {
+	NodeChangeset,
+	setupVueFlow,
+	storeToRefs,
+	useVueFlowStore,
+	type VueFlowInstance,
+	type VueFlowState,
+} from '@xyflow/vue';
 import { EXECUTE_WORKFLOW_NODE_TYPE, NO_OP_NODE_TYPE, SIMULATE_NODE_TYPE } from '@/app/constants';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { canvasEventBus } from '@/features/workflows/canvas/canvas.eventBus';
@@ -41,6 +49,7 @@ import {
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useContextMenu } from '@/features/shared/contextMenu/composables/useContextMenu';
 import { useUIStore } from '@/app/stores/ui.store';
+import { useCanvasStore } from '@/app/stores/canvas.store';
 import { createTestNode } from '@/__tests__/mocks';
 import { MESSAGE_AN_AGENT_NODE_TYPE } from '@/app/constants/nodeTypes';
 import { useAgentNodeCanvasGeometryStore } from '@/features/agents/agentNodeCanvasGeometry.store';
@@ -103,9 +112,11 @@ vi.mock('@/app/stores/workflowDocument.store', async (importOriginal) => {
 });
 
 const matchMedia = global.window.matchMedia;
+const DOMMatrixReadOnly = global.window.DOMMatrixReadOnly;
 // @ts-expect-error Initialize window object
 global.window = jsdom.window as unknown as Window & typeof globalThis;
 global.window.matchMedia = matchMedia;
+global.window.DOMMatrixReadOnly = DOMMatrixReadOnly;
 
 vi.mock('@n8n/design-system', async (importOriginal) => {
 	const actual = await importOriginal<typeof useDeviceSupport>();
@@ -121,6 +132,52 @@ vi.mock('@/features/workflows/canvas/canvas.utils', async (importOriginal) => {
 });
 
 const canvasId = 'canvas';
+const LEFT_MOUSE_BUTTON = 0;
+const MIDDLE_MOUSE_BUTTON = 1;
+
+type CanvasVueFlowInstance = VueFlowInstance<CanvasNodeOrGroup, CanvasConnection>;
+
+let vueFlowInstance: CanvasVueFlowInstance | undefined;
+let vueFlowState: VueFlowState<CanvasNodeOrGroup, CanvasConnection> | undefined;
+// Runs after the host creates the store and before the canvas reads it, for example to add a spy
+let onCanvasStoreSetup: ((instance: CanvasVueFlowInstance) => void) | undefined;
+
+const VueFlowStateProbe = defineComponent({
+	setup() {
+		vueFlowState = useVueFlowStore<CanvasNodeOrGroup, CanvasConnection>();
+		return () => null;
+	},
+});
+
+const canvasEventNames = (Canvas as { emits?: string[] }).emits ?? [];
+
+/**
+ * Owns the Vue Flow store of the canvas, like WorkflowCanvas.vue, and emits the events of the
+ * canvas again, so that the tests can read them with `emitted()`.
+ */
+const CanvasHost = defineComponent({
+	inheritAttrs: false,
+	emits: canvasEventNames,
+	setup(_, { attrs, emit }) {
+		vueFlowInstance = setupVueFlow<CanvasNodeOrGroup, CanvasConnection>({
+			id: typeof attrs.id === 'string' ? attrs.id : canvasId,
+		});
+		onCanvasStoreSetup?.(vueFlowInstance);
+		const listeners = Object.fromEntries(
+			canvasEventNames.map((name) => [
+				toHandlerKey(camelize(name)),
+				(...args: unknown[]) => emit(name, ...args),
+			]),
+		);
+		return () => [h(Canvas, { ...attrs, ...listeners }), h(VueFlowStateProbe)];
+	},
+});
+
+/** The Vue Flow store of the canvas that the test rendered last. */
+function getTestVueFlow() {
+	if (!vueFlowInstance || !vueFlowState) throw new Error('Render the canvas first');
+	return { ...storeToRefs(vueFlowState), ...vueFlowInstance };
+}
 
 function createCanvasGroupNode({
 	id = 'g1',
@@ -175,14 +232,29 @@ function createNodeGroupViewMock(
 	} as unknown as CanvasNodeGroupView;
 }
 
+// jsdom measures every element as 0 x 0. Vue Flow 2 draws the edges of a node only after it
+// has measured the node, so give the nodes a size.
+const MEASURED_NODE_SIZE = 100;
+
+function mockMeasuredNodeSize() {
+	for (const property of ['offsetWidth', 'offsetHeight'] as const) {
+		vi.spyOn(HTMLElement.prototype, property, 'get').mockImplementation(function (
+			this: HTMLElement,
+		) {
+			return this.classList.contains('vue-flow__node') ? MEASURED_NODE_SIZE : 0;
+		});
+	}
+}
+
 let renderComponent: ReturnType<typeof createComponentRenderer>;
 beforeEach(() => {
+	mockMeasuredNodeSize();
 	const pinia = createPinia();
 	setActivePinia(pinia);
 	vi.spyOn(useNodeTypesStore(), 'isNodeTypeUnavailable').mockReturnValue(false);
 	workflowDocumentStore = useWorkflowDocumentStore(createWorkflowDocumentId('wf-test'));
 
-	renderComponent = createComponentRenderer(Canvas, {
+	renderComponent = createComponentRenderer(CanvasHost, {
 		pinia,
 		props: {
 			id: canvasId,
@@ -193,6 +265,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+	onCanvasStoreSetup = undefined;
 	vi.clearAllMocks();
 	vi.useRealTimers();
 });
@@ -221,11 +294,24 @@ describe('Canvas', () => {
 		];
 
 		const connections: CanvasConnection[] = [createCanvasConnection(nodes[0], nodes[1])];
+		// Vue Flow 2 draws an edge only between handles that the nodes render
+		const renderData = createEmptyCanvasRenderData();
+		const mainPort = { type: NodeConnectionTypes.Main, index: 0 };
+		renderData.nodeOutputsByNodeId.set(
+			nodes[0].id,
+			computed(() => [mainPort]),
+		);
+		renderData.nodeInputsByNodeId.set(
+			nodes[1].id,
+			computed(() => [mainPort]),
+		);
+		vi.mocked(injectCanvasRenderData).mockReturnValue(ref(renderData));
 
 		const { container } = renderComponent({
 			props: {
 				nodes,
 				connections,
+				renderData,
 			},
 		});
 
@@ -259,7 +345,7 @@ describe('Canvas', () => {
 		const { container, emitted, getByTestId } = renderComponent({
 			props: { nodes: [], connections: [] },
 		});
-		const { setViewport } = useVueFlow(canvasId);
+		const { setViewport } = getTestVueFlow();
 		await setViewport({ x: 400, y: 0, zoom: 1 });
 
 		const pane = container.querySelector('.vue-flow__pane');
@@ -292,8 +378,8 @@ describe('Canvas', () => {
 			expect(container.querySelector(`[data-id="${note.id}"]`)).toBeInTheDocument(),
 		);
 
-		const vueFlow = useVueFlow(canvasId);
-		vueFlow.addSelectedNodes([vueFlow.findNode(note.id)!]);
+		const vueFlow = getTestVueFlow();
+		vueFlow.addSelectedNodes([vueFlow.getNode(note.id)!]);
 		await waitFor(() => expect(vueFlow.getSelectedNodes.value).toHaveLength(1));
 
 		const pane = container.querySelector('.vue-flow__pane');
@@ -376,7 +462,7 @@ describe('Canvas', () => {
 		await fireEvent.click(getByTestId('context-menu-item-tidy_up'));
 
 		await waitFor(() => expect(emitted()['tidy-up']).toHaveLength(1));
-		const { getSelectedNodes } = useVueFlow(canvasId);
+		const { getSelectedNodes } = getTestVueFlow();
 		expect(getSelectedNodes.value.map(({ id }) => id)).toEqual([groupNode.id]);
 		const tidyUpEvent = (emitted()['tidy-up'] as Array<[CanvasLayoutEvent]>)[0][0];
 		expect(tidyUpEvent.source).toBe('context-menu');
@@ -473,8 +559,8 @@ describe('Canvas', () => {
 		await waitFor(() =>
 			expect(container.querySelector(`[data-id="${menuNode.id}"]`)).toBeInTheDocument(),
 		);
-		const vueFlow = useVueFlow(canvasId);
-		vueFlow.addSelectedNodes([vueFlow.findNode('node-1')!, vueFlow.findNode('node-2')!]);
+		const vueFlow = getTestVueFlow();
+		vueFlow.addSelectedNodes([vueFlow.getNode('node-1')!, vueFlow.getNode('node-2')!]);
 		await waitFor(() =>
 			expect(vueFlow.getSelectedNodes.value.map(({ id }) => id)).toEqual(['node-1', 'node-2']),
 		);
@@ -552,7 +638,7 @@ describe('Canvas', () => {
 
 		await waitFor(() => expect(getByTestId('canvas-node-group-frame')).toBeInTheDocument());
 
-		const { updateNode } = useVueFlow(canvasId);
+		const { updateNode } = getTestVueFlow();
 		updateNode(groupNode.id, {
 			data: {
 				...groupNode.data,
@@ -581,7 +667,7 @@ describe('Canvas', () => {
 
 		await waitFor(() => expect(container.querySelectorAll('.vue-flow__node')).toHaveLength(2));
 
-		const { getSelectedNodes } = useVueFlow(canvasId);
+		const { getSelectedNodes } = getTestVueFlow();
 		eventBus.emit('nodes:selectAll');
 
 		await waitFor(() =>
@@ -605,7 +691,7 @@ describe('Canvas', () => {
 
 		await waitFor(() => expect(container.querySelectorAll('.vue-flow__node')).toHaveLength(2));
 
-		const { getSelectedNodes } = useVueFlow(canvasId);
+		const { getSelectedNodes } = getTestVueFlow();
 		eventBus.emit('nodes:selectAll');
 		await waitFor(() => expect(getSelectedNodes.value.map(({ id }) => id)).toContain('node-1'));
 
@@ -631,7 +717,7 @@ describe('Canvas', () => {
 
 		await waitFor(() => expect(container.querySelectorAll('.vue-flow__node')).toHaveLength(2));
 
-		const { getSelectedNodes } = useVueFlow(canvasId);
+		const { getSelectedNodes } = getTestVueFlow();
 		eventBus.emit('nodes:select', { ids: ['node-1'] });
 
 		await waitFor(() => expect(getSelectedNodes.value.map(({ id }) => id)).toEqual(['group:g1']));
@@ -655,7 +741,7 @@ describe('Canvas', () => {
 				expect(rendered.container.querySelectorAll('.vue-flow__node')).toHaveLength(2),
 			);
 
-			return { ...rendered, nodeGroupView, vueFlow: useVueFlow(canvasId) };
+			return { ...rendered, nodeGroupView, vueFlow: getTestVueFlow() };
 		};
 
 		it('selects the title bar and toggles collapse on a plain header click', async () => {
@@ -718,7 +804,8 @@ describe('Canvas', () => {
 			// separate click sequence (detail resets to 1) and both toggle.
 			await clickHeaderAt(header, 1000);
 			await waitFor(() => expect(nodeGroupView.isGroupCollapsed('g1')).toBe(true));
-			await clickHeaderAt(header, 1400);
+			// The collapsed title bar renders a new header element
+			await clickHeaderAt(getByTestId('canvas-node-group-header'), 1400);
 
 			await waitFor(() => expect(nodeGroupView.isGroupCollapsed('g1')).toBe(false));
 			expect(useTelemetry().track).toHaveBeenCalledWith(
@@ -779,8 +866,8 @@ describe('Canvas', () => {
 			await waitFor(() => expect(container.querySelectorAll('.vue-flow__node')).toHaveLength(4));
 
 			// Both title bars selected, as with cmd+click.
-			const vueFlow = useVueFlow(canvasId);
-			vueFlow.addSelectedNodes([vueFlow.findNode('group:g1')!, vueFlow.findNode('group:g2')!]);
+			const vueFlow = getTestVueFlow();
+			vueFlow.addSelectedNodes([vueFlow.getNode('group:g1')!, vueFlow.getNode('group:g2')!]);
 			await waitFor(() =>
 				expect(vueFlow.getSelectedNodes.value.map(({ id }) => id)).toEqual(
 					expect.arrayContaining(['group:g1', 'group:g2']),
@@ -828,13 +915,10 @@ describe('Canvas', () => {
 			});
 			await waitFor(() => expect(rendered.getByTestId('canvas-node-group')).toBeInTheDocument());
 
-			const vueFlow = useVueFlow(canvasId);
-			const graphNode = vueFlow.findNode(groupNode.id)!;
-			// jsdom never measures the node, but the title bar waits for VueFlow
-			// dimensions before autofocusing the inline editor.
-			Object.assign(graphNode.dimensions, { width: 300, height: 40 });
+			const vueFlow = getTestVueFlow();
+			const graphNode = vueFlow.getNode(groupNode.id)!;
 			vueFlow.addSelectedNodes([graphNode]);
-			await waitFor(() => expect(vueFlow.findNode(groupNode.id)?.selected).toBe(true));
+			await waitFor(() => expect(vueFlow.getNode(groupNode.id)?.selected).toBe(true));
 
 			return { group, groupNode, ...rendered };
 		};
@@ -905,10 +989,9 @@ describe('Canvas', () => {
 			});
 			await waitFor(() => expect(rendered.getByTestId('canvas-node-group')).toBeInTheDocument());
 
-			const vueFlow = useVueFlow(canvasId);
-			const graphNode = vueFlow.findNode(groupNode.id)!;
-			Object.assign(graphNode.dimensions, { width: 300, height: 40 });
-			vueFlow.addSelectedNodes([graphNode, vueFlow.findNode('a')!, vueFlow.findNode('b')!]);
+			const vueFlow = getTestVueFlow();
+			const graphNode = vueFlow.getNode(groupNode.id)!;
+			vueFlow.addSelectedNodes([graphNode, vueFlow.getNode('a')!, vueFlow.getNode('b')!]);
 			await waitFor(() => expect(vueFlow.getSelectedNodes.value).toHaveLength(3));
 
 			await pressSpace();
@@ -981,8 +1064,8 @@ describe('Canvas', () => {
 			// jsdom never measures the node, but the title bar waits for VueFlow
 			// dimensions before autofocusing the inline editor. Replace (not
 			// mutate) the object so the reactive dimensions prop updates.
-			const vueFlow = useVueFlow(canvasId);
-			const graphNode = vueFlow.findNode(groupNode.id)!;
+			const vueFlow = getTestVueFlow();
+			const graphNode = vueFlow.getNode(groupNode.id)!;
 			graphNode.dimensions = { width: 300, height: 40 };
 
 			return { group, ...rendered };
@@ -1110,30 +1193,30 @@ describe('Canvas', () => {
 					provide: { [NodeGroupViewKey as symbol]: createNodeGroupViewMock(false) },
 				},
 			});
-			const vueFlow = useVueFlow(canvasId);
+			const vueFlow = getTestVueFlow();
 
-			await waitFor(() => expect(vueFlow.findNode('anchor')).toBeDefined());
-			vueFlow.addSelectedNodes([vueFlow.findNode('anchor')!]);
+			await waitFor(() => expect(vueFlow.getNode('anchor')).toBeDefined());
+			vueFlow.addSelectedNodes([vueFlow.getNode('anchor')!]);
 
 			await waitFor(() => expect(getSelectionRing(rendered.container)).toBeInTheDocument());
 		});
 
 		it('hides the selection toolbar when the selection is exactly one group', async () => {
 			const { groupNode, queryByTestId } = await setupExpandedGroupWithLooseNodes();
-			const vueFlow = useVueFlow(canvasId);
+			const vueFlow = getTestVueFlow();
 
 			// Control: an extractable multi-node selection outside the group
 			// shows the selection toolbar.
-			vueFlow.addSelectedNodes([vueFlow.findNode('c')!, vueFlow.findNode('d')!]);
+			vueFlow.addSelectedNodes([vueFlow.getNode('c')!, vueFlow.getNode('d')!]);
 			await waitFor(() => expect(queryByTestId('canvas-selection-toolbar')).toBeInTheDocument());
 
 			// The group as a unit (title bar plus only its members) acts through
 			// the group's own toolbar instead.
 			vueFlow.removeSelectedNodes(vueFlow.getSelectedNodes.value);
 			vueFlow.addSelectedNodes([
-				vueFlow.findNode(groupNode.id)!,
-				vueFlow.findNode('a')!,
-				vueFlow.findNode('b')!,
+				vueFlow.getNode(groupNode.id)!,
+				vueFlow.getNode('a')!,
+				vueFlow.getNode('b')!,
 			]);
 			await waitFor(() => expect(queryByTestId('canvas-selection-toolbar')).toBeNull());
 		});
@@ -1189,15 +1272,15 @@ describe('Canvas', () => {
 				expect(rendered.container.querySelectorAll('.vue-flow__node')).toHaveLength(3),
 			);
 
-			return { ...rendered, vueFlow: useVueFlow(canvasId) };
+			return { ...rendered, vueFlow: getTestVueFlow() };
 		};
 
-		const selectedIds = (vueFlow: ReturnType<typeof useVueFlow>) =>
+		const selectedIds = (vueFlow: ReturnType<typeof getTestVueFlow>) =>
 			vueFlow.getSelectedNodes.value.map(({ id }) => id).sort();
 
 		it('selects all members when the title bar is selected', async () => {
 			const { vueFlow } = await setupExpandedGroup();
-			const groupNode = vueFlow.findNode('group:g1');
+			const groupNode = vueFlow.getNode('group:g1');
 
 			vueFlow.addSelectedNodes([groupNode!]);
 
@@ -1207,7 +1290,7 @@ describe('Canvas', () => {
 		it('selects the title bar when all members are selected', async () => {
 			const { vueFlow } = await setupExpandedGroup();
 
-			vueFlow.addSelectedNodes([vueFlow.findNode('node-1')!, vueFlow.findNode('node-2')!]);
+			vueFlow.addSelectedNodes([vueFlow.getNode('node-1')!, vueFlow.getNode('node-2')!]);
 
 			await waitFor(() => expect(selectedIds(vueFlow)).toEqual(['group:g1', 'node-1', 'node-2']));
 		});
@@ -1215,10 +1298,10 @@ describe('Canvas', () => {
 		it('deselects the title bar when a member leaves a full selection', async () => {
 			const { vueFlow } = await setupExpandedGroup();
 
-			vueFlow.addSelectedNodes([vueFlow.findNode('group:g1')!]);
+			vueFlow.addSelectedNodes([vueFlow.getNode('group:g1')!]);
 			await waitFor(() => expect(selectedIds(vueFlow)).toEqual(['group:g1', 'node-1', 'node-2']));
 
-			vueFlow.removeSelectedNodes([vueFlow.findNode('node-1')!]);
+			vueFlow.removeSelectedNodes([vueFlow.getNode('node-1')!]);
 
 			await waitFor(() => expect(selectedIds(vueFlow)).toEqual(['node-2']));
 		});
@@ -1226,10 +1309,10 @@ describe('Canvas', () => {
 		it('deselects the members when the title bar leaves a full selection', async () => {
 			const { vueFlow } = await setupExpandedGroup();
 
-			vueFlow.addSelectedNodes([vueFlow.findNode('group:g1')!]);
+			vueFlow.addSelectedNodes([vueFlow.getNode('group:g1')!]);
 			await waitFor(() => expect(selectedIds(vueFlow)).toEqual(['group:g1', 'node-1', 'node-2']));
 
-			vueFlow.removeSelectedNodes([vueFlow.findNode('group:g1')!]);
+			vueFlow.removeSelectedNodes([vueFlow.getNode('group:g1')!]);
 
 			await waitFor(() => expect(selectedIds(vueFlow)).toEqual([]));
 		});
@@ -1237,7 +1320,7 @@ describe('Canvas', () => {
 		it('keeps partial member selections without selecting the title bar', async () => {
 			const { vueFlow } = await setupExpandedGroup();
 
-			vueFlow.addSelectedNodes([vueFlow.findNode('node-1')!]);
+			vueFlow.addSelectedNodes([vueFlow.getNode('node-1')!]);
 
 			await waitFor(() => expect(selectedIds(vueFlow)).toEqual(['node-1']));
 		});
@@ -1260,8 +1343,8 @@ describe('Canvas', () => {
 				expect(rendered.container.querySelectorAll('.vue-flow__node')).toHaveLength(2),
 			);
 
-			const vueFlow = useVueFlow(canvasId);
-			vueFlow.addSelectedNodes([vueFlow.findNode('node-1')!]);
+			const vueFlow = getTestVueFlow();
+			vueFlow.addSelectedNodes([vueFlow.getNode('node-1')!]);
 
 			await waitFor(() =>
 				expect(vueFlow.getSelectedNodes.value.map(({ id }) => id)).toEqual(['node-1']),
@@ -1271,7 +1354,7 @@ describe('Canvas', () => {
 		it('extends the selection to members when a selected group is expanded', async () => {
 			const { vueFlow, getByTestId } = await setupExpandedGroup(true);
 
-			vueFlow.addSelectedNodes([vueFlow.findNode('group:g1')!]);
+			vueFlow.addSelectedNodes([vueFlow.getNode('group:g1')!]);
 			await waitFor(() => expect(selectedIds(vueFlow)).toEqual(['group:g1']));
 
 			await fireEvent.click(getByTestId('canvas-node-group-toggle'));
@@ -1282,7 +1365,7 @@ describe('Canvas', () => {
 		it('hides member selection rings while the whole group is selected', async () => {
 			const { vueFlow, container } = await setupExpandedGroup();
 
-			vueFlow.addSelectedNodes([vueFlow.findNode('group:g1')!]);
+			vueFlow.addSelectedNodes([vueFlow.getNode('group:g1')!]);
 			await waitFor(() => expect(selectedIds(vueFlow)).toEqual(['group:g1', 'node-1', 'node-2']));
 
 			// Members carry no individual selection ring; the group surfaces it.
@@ -1294,7 +1377,7 @@ describe('Canvas', () => {
 			});
 
 			// A partial selection shows individual rings again.
-			vueFlow.removeSelectedNodes([vueFlow.findNode('node-1')!]);
+			vueFlow.removeSelectedNodes([vueFlow.getNode('node-1')!]);
 			await waitFor(() => {
 				expect(
 					container.querySelector('[data-id="node-2"] [data-test-id="canvas-node"]'),
@@ -1328,14 +1411,14 @@ describe('Canvas', () => {
 				expect(rendered.container.querySelectorAll('.vue-flow__node')).toHaveLength(4),
 			);
 
-			return { ...rendered, vueFlow: useVueFlow(canvasId) };
+			return { ...rendered, vueFlow: getTestVueFlow() };
 		};
 
 		it('keeps the selection box when a collapsed group is selected alongside a node', async () => {
 			const { vueFlow } = await setupGroupAndLooseNode(true);
 
 			vueFlow.nodesSelectionActive.value = true;
-			vueFlow.addSelectedNodes([vueFlow.findNode('group:g1')!, vueFlow.findNode('node-3')!]);
+			vueFlow.addSelectedNodes([vueFlow.getNode('group:g1')!, vueFlow.getNode('node-3')!]);
 
 			await waitFor(() =>
 				expect(vueFlow.getSelectedNodes.value.map(({ id }) => id).sort()).toEqual([
@@ -1350,7 +1433,7 @@ describe('Canvas', () => {
 			const { vueFlow } = await setupGroupAndLooseNode(false);
 
 			vueFlow.nodesSelectionActive.value = true;
-			vueFlow.addSelectedNodes([vueFlow.findNode('group:g1')!]);
+			vueFlow.addSelectedNodes([vueFlow.getNode('group:g1')!]);
 
 			await waitFor(() => expect(vueFlow.nodesSelectionActive.value).toBe(false));
 		});
@@ -1358,7 +1441,7 @@ describe('Canvas', () => {
 		it('sizes the selection box to include expanded group frames', async () => {
 			const { vueFlow, getByTestId } = await setupGroupAndLooseNode(false);
 
-			vueFlow.addSelectedNodes([vueFlow.findNode('group:g1')!, vueFlow.findNode('node-3')!]);
+			vueFlow.addSelectedNodes([vueFlow.getNode('group:g1')!, vueFlow.getNode('node-3')!]);
 			await waitFor(() =>
 				expect(vueFlow.getSelectedNodes.value.map(({ id }) => id)).toHaveLength(4),
 			);
@@ -1388,7 +1471,7 @@ describe('Canvas', () => {
 
 		await waitFor(() => expect(container.querySelectorAll('.vue-flow__node')).toHaveLength(1));
 
-		const { addSelectedNodes, nodes: graphNodes } = useVueFlow({ id: canvasId });
+		const { addSelectedNodes, nodes: graphNodes } = getTestVueFlow();
 		addSelectedNodes(graphNodes.value);
 
 		await fireEvent.keyDown(document, { key: 'c', ctrlKey: true, metaKey: true });
@@ -1461,12 +1544,15 @@ describe('Canvas', () => {
 		});
 		await fireEvent.mouseUp(node, { view: window });
 
+		// The position that Vue Flow dragged and snapped the node to
+		const draggedPosition = getTestVueFlow().getNode('1')?.position;
+		expect(draggedPosition).not.toEqual({ x: 100, y: 100 });
 		expect(emitted()['update:nodes:position']).toEqual([
 			[
 				[
 					{
 						id: '1',
-						position: { x: 112, y: 112 },
+						position: draggedPosition,
 					},
 				],
 			],
@@ -1506,10 +1592,12 @@ describe('Canvas', () => {
 			expect(container.querySelector(`[data-id="${agent.id}"]`)).toBeInTheDocument(),
 		);
 
-		const vueFlow = useVueFlow({ id: canvasId });
-		await vueFlow.emits.nodesChange([
-			{ id: agent.id, type: 'dimensions', dimensions: { width: 320, height: 224 } },
-		]);
+		const vueFlow = getTestVueFlow();
+		await vueFlow.emits.nodesChange(
+			new NodeChangeset([
+				{ id: agent.id, type: 'dimensions', dimensions: { width: 320, height: 224 } },
+			]),
+		);
 
 		expect(workflowDocumentStore.getNodeById(agent.id)?.position).toEqual([112, 64]);
 	});
@@ -1526,7 +1614,7 @@ describe('Canvas', () => {
 
 		const node = container.querySelector(`[data-id="${nodes[0].id}"]`) as Element;
 
-		const { addSelectedNodes, nodes: graphNodes } = useVueFlow({ id: canvasId });
+		const { addSelectedNodes, nodes: graphNodes } = getTestVueFlow();
 		addSelectedNodes(graphNodes.value);
 
 		await waitFor(() => expect(container.querySelector('.selected')).toBeInTheDocument());
@@ -1548,7 +1636,7 @@ describe('Canvas', () => {
 			},
 		});
 
-		const { getViewport } = useVueFlow('c0');
+		const { getViewport } = getTestVueFlow();
 
 		expect(getViewport()).toEqual({ x: 0, y: 0, zoom: 1 });
 		canvasEventBus.emit('nodes:select', { ids: [node.id], panIntoView: true });
@@ -1569,7 +1657,7 @@ describe('Canvas', () => {
 
 		const node = container.querySelector(`[data-id="${nodes[0].id}"]`) as Element;
 
-		const { addSelectedNodes, nodes: graphNodes } = useVueFlow({ id: canvasId });
+		const { addSelectedNodes, nodes: graphNodes } = getTestVueFlow();
 		addSelectedNodes(graphNodes.value);
 
 		await waitFor(() => expect(container.querySelector('.selected')).toBeInTheDocument());
@@ -1737,7 +1825,7 @@ describe('Canvas', () => {
 
 			await waitFor(() => expect(container.querySelectorAll('.vue-flow__node')).toHaveLength(1));
 
-			const { addSelectedNodes, nodes: graphNodes } = useVueFlow({ id: canvasId });
+			const { addSelectedNodes, nodes: graphNodes } = getTestVueFlow();
 			addSelectedNodes(graphNodes.value);
 
 			await fireEvent.keyDown(document, { key: 'Backspace' });
@@ -1779,8 +1867,8 @@ describe('Canvas', () => {
 				expect(rendered.container.querySelectorAll('.vue-flow__node')).toHaveLength(5),
 			);
 
-			const vueFlow = useVueFlow(canvasId);
-			vueFlow.addSelectedNodes([vueFlow.findNode('group:g1')!, vueFlow.findNode('b1')!]);
+			const vueFlow = getTestVueFlow();
+			vueFlow.addSelectedNodes([vueFlow.getNode('group:g1')!, vueFlow.getNode('b1')!]);
 			await waitFor(() =>
 				expect(vueFlow.getSelectedNodes.value.map(({ id }) => id)).toEqual(
 					expect.arrayContaining(['group:g1', 'a1', 'a2', 'b1']),
@@ -1829,11 +1917,11 @@ describe('Canvas', () => {
 				expect(rendered.container.querySelectorAll('.vue-flow__node')).toHaveLength(3),
 			);
 
-			const vueFlow = useVueFlow(canvasId);
+			const vueFlow = getTestVueFlow();
 			vueFlow.addSelectedNodes([
-				vueFlow.findNode(`group:${group.id}`)!,
-				vueFlow.findNode('a')!,
-				vueFlow.findNode('b')!,
+				vueFlow.getNode(`group:${group.id}`)!,
+				vueFlow.getNode('a')!,
+				vueFlow.getNode('b')!,
 			]);
 			await waitFor(() => expect(vueFlow.getSelectedNodes.value).toHaveLength(3));
 
@@ -1869,9 +1957,9 @@ describe('Canvas', () => {
 				expect(rendered.container.querySelectorAll('.vue-flow__node')).toHaveLength(2),
 			);
 
-			const { addSelectedNodes, findNode, getSelectedNodes, nodesSelectionActive } =
-				useVueFlow(canvasId);
-			addSelectedNodes([findNode('a')!, findNode('b')!]);
+			const { addSelectedNodes, getNode, getSelectedNodes, nodesSelectionActive } =
+				getTestVueFlow();
+			addSelectedNodes([getNode('a')!, getNode('b')!]);
 			nodesSelectionActive.value = true;
 			await waitFor(() => expect(getSelectedNodes.value).toHaveLength(2));
 
@@ -1911,8 +1999,8 @@ describe('Canvas', () => {
 				expect(rendered.container.querySelectorAll('.vue-flow__node')).toHaveLength(1),
 			);
 
-			const { addSelectedNodes, findNode, getSelectedNodes } = useVueFlow(canvasId);
-			addSelectedNodes([findNode('a')!]);
+			const { addSelectedNodes, getNode, getSelectedNodes } = getTestVueFlow();
+			addSelectedNodes([getNode('a')!]);
 			await waitFor(() => expect(getSelectedNodes.value.map(({ id }) => id)).toEqual(['a']));
 
 			const group = workflowDocumentStore.createGroup(['a'], 'My Group');
@@ -2011,7 +2099,7 @@ describe('Canvas', () => {
 
 			await fireEvent.contextMenu(getByTestId('canvas-node-group'));
 
-			const { getSelectedNodes } = useVueFlow(canvasId);
+			const { getSelectedNodes } = getTestVueFlow();
 			await waitFor(() =>
 				expect(getSelectedNodes.value.map(({ id }) => id)).toEqual([`group:${group.id}`]),
 			);
@@ -2024,8 +2112,8 @@ describe('Canvas', () => {
 			);
 
 			// A fully selected expanded group: title bar plus every member
-			const { addSelectedNodes, findNode, getSelectedNodes } = useVueFlow(canvasId);
-			addSelectedNodes([findNode(`group:${group.id}`)!, findNode('a')!, findNode('b')!]);
+			const { addSelectedNodes, getNode, getSelectedNodes } = getTestVueFlow();
+			addSelectedNodes([getNode(`group:${group.id}`)!, getNode('a')!, getNode('b')!]);
 			await waitFor(() => expect(getSelectedNodes.value).toHaveLength(3));
 
 			await fireEvent.contextMenu(getByTestId('canvas-node-group'));
@@ -2044,9 +2132,9 @@ describe('Canvas', () => {
 		it('opens the selection menu instead when the group is part of a wider selection', async () => {
 			const { groupNode, looseNode, getByTestId } = await renderWithGroup();
 
-			const { addSelectedNodes, findNode } = useVueFlow(canvasId);
-			addSelectedNodes([findNode(groupNode.id)!, findNode(looseNode.id)!]);
-			await waitFor(() => expect(findNode(groupNode.id)?.selected).toBe(true));
+			const { addSelectedNodes, getNode } = getTestVueFlow();
+			addSelectedNodes([getNode(groupNode.id)!, getNode(looseNode.id)!]);
+			await waitFor(() => expect(getNode(groupNode.id)?.selected).toBe(true));
 
 			await fireEvent.contextMenu(getByTestId('canvas-node-group'));
 
@@ -2059,9 +2147,9 @@ describe('Canvas', () => {
 		it('only deletes explicitly selected groups from a mixed context-menu selection', async () => {
 			const { group, groupNode, looseNode, getByTestId, emitted } = await renderWithGroup();
 
-			const { addSelectedNodes, findNode } = useVueFlow(canvasId);
-			addSelectedNodes([findNode(groupNode.id)!, findNode(looseNode.id)!]);
-			await waitFor(() => expect(findNode(groupNode.id)?.selected).toBe(true));
+			const { addSelectedNodes, getNode } = getTestVueFlow();
+			addSelectedNodes([getNode(groupNode.id)!, getNode(looseNode.id)!]);
+			await waitFor(() => expect(getNode(groupNode.id)?.selected).toBe(true));
 
 			await fireEvent.contextMenu(getByTestId('canvas-node-group'));
 			await waitFor(() => expect(useContextMenu().isOpen.value).toBe(true));
@@ -2087,9 +2175,9 @@ describe('Canvas', () => {
 
 		it('passes explicitly selected groups through the cut action', async () => {
 			const { group, groupNode, emitted } = await renderWithGroup();
-			const { addSelectedNodes, findNode } = useVueFlow(canvasId);
-			addSelectedNodes([findNode(groupNode.id)!]);
-			await waitFor(() => expect(findNode(groupNode.id)?.selected).toBe(true));
+			const { addSelectedNodes, getNode } = getTestVueFlow();
+			addSelectedNodes([getNode(groupNode.id)!]);
+			await waitFor(() => expect(getNode(groupNode.id)?.selected).toBe(true));
 
 			await fireEvent.keyDown(document, { key: 'x', ctrlKey: true, metaKey: true });
 			await fireEvent.keyUp(document, { key: 'x', ctrlKey: true, metaKey: true });
@@ -2189,9 +2277,9 @@ describe('Canvas', () => {
 
 			// Group + loose node selected → right-click on the group opens the
 			// selection menu; the groups-only rule hides the collapse actions.
-			const { addSelectedNodes, findNode } = useVueFlow(canvasId);
-			addSelectedNodes([findNode(groupNode.id)!, findNode(looseNode.id)!]);
-			await waitFor(() => expect(findNode(groupNode.id)?.selected).toBe(true));
+			const { addSelectedNodes, getNode } = getTestVueFlow();
+			addSelectedNodes([getNode(groupNode.id)!, getNode(looseNode.id)!]);
+			await waitFor(() => expect(getNode(groupNode.id)?.selected).toBe(true));
 
 			await fireEvent.contextMenu(getByTestId('canvas-node-group'));
 			await waitFor(() => expect(getByTestId('context-menu-item-copy')).toBeInTheDocument());
@@ -2246,9 +2334,9 @@ describe('Canvas', () => {
 			});
 			await waitFor(() => expect(container.querySelectorAll('.vue-flow__node')).toHaveLength(2));
 
-			const { addSelectedNodes, findNode } = useVueFlow(canvasId);
-			addSelectedNodes([findNode(`group:${group1.id}`)!]);
-			await waitFor(() => expect(findNode(`group:${group1.id}`)?.selected).toBe(true));
+			const { addSelectedNodes, getNode } = getTestVueFlow();
+			addSelectedNodes([getNode(`group:${group1.id}`)!]);
+			await waitFor(() => expect(getNode(`group:${group1.id}`)?.selected).toBe(true));
 
 			await fireEvent.keyDown(document, { key: 'g', altKey: true });
 
@@ -2265,9 +2353,9 @@ describe('Canvas', () => {
 		it('does nothing on Alt+G when the selection contains no groups', async () => {
 			const { looseNode } = await renderWithGroup({}, { initialCollapsed: true });
 
-			const { addSelectedNodes, findNode } = useVueFlow(canvasId);
-			addSelectedNodes([findNode(looseNode.id)!]);
-			await waitFor(() => expect(findNode(looseNode.id)?.selected).toBe(true));
+			const { addSelectedNodes, getNode } = getTestVueFlow();
+			addSelectedNodes([getNode(looseNode.id)!]);
+			await waitFor(() => expect(getNode(looseNode.id)?.selected).toBe(true));
 
 			await fireEvent.keyDown(document, { key: 'g', altKey: true });
 
@@ -2282,9 +2370,9 @@ describe('Canvas', () => {
 			// shortcut must not act on the selection's groups either.
 			const { groupNode, looseNode } = await renderWithGroup({}, { initialCollapsed: true });
 
-			const { addSelectedNodes, findNode } = useVueFlow(canvasId);
-			addSelectedNodes([findNode(groupNode.id)!, findNode(looseNode.id)!]);
-			await waitFor(() => expect(findNode(groupNode.id)?.selected).toBe(true));
+			const { addSelectedNodes, getNode } = getTestVueFlow();
+			addSelectedNodes([getNode(groupNode.id)!, getNode(looseNode.id)!]);
+			await waitFor(() => expect(getNode(groupNode.id)?.selected).toBe(true));
 
 			await fireEvent.keyDown(document, { key: 'g', altKey: true });
 
@@ -2454,7 +2542,7 @@ describe('Canvas', () => {
 				expect(container.querySelectorAll('.vue-flow__node')).toHaveLength(nodes.length),
 			);
 
-			const { addSelectedNodes, nodes: graphNodes } = useVueFlow({ id: canvasId });
+			const { addSelectedNodes, nodes: graphNodes } = getTestVueFlow();
 			addSelectedNodes(graphNodes.value);
 
 			await vi.advanceTimersByTimeAsync(MULTI_SELECT_DEBOUNCE);
@@ -2483,7 +2571,7 @@ describe('Canvas', () => {
 				expect(container.querySelectorAll('.vue-flow__node')).toHaveLength(nodes.length),
 			);
 
-			const { addSelectedNodes, nodes: graphNodes } = useVueFlow({ id: canvasId });
+			const { addSelectedNodes, nodes: graphNodes } = getTestVueFlow();
 			addSelectedNodes(graphNodes.value);
 
 			await vi.advanceTimersByTimeAsync(MULTI_SELECT_DEBOUNCE);
@@ -2509,16 +2597,16 @@ describe('Canvas', () => {
 				expect(container.querySelectorAll('.vue-flow__node')).toHaveLength(nodes.length),
 			);
 
-			const { addSelectedNodes, removeSelectedElements, findNode } = useVueFlow({ id: canvasId });
+			const { addSelectedNodes, removeSelectedNodes, getNode } = getTestVueFlow();
 
-			addSelectedNodes([findNode('node-1')!, findNode('node-2')!]);
+			addSelectedNodes([getNode('node-1')!, getNode('node-2')!]);
 			await vi.advanceTimersByTimeAsync(MULTI_SELECT_DEBOUNCE);
 
 			trackSpy.mockClear();
 
 			// Swap to a different two-node selection — same count, different ids.
-			removeSelectedElements();
-			addSelectedNodes([findNode('node-2')!, findNode('node-3')!]);
+			removeSelectedNodes();
+			addSelectedNodes([getNode('node-2')!, getNode('node-3')!]);
 			await vi.advanceTimersByTimeAsync(MULTI_SELECT_DEBOUNCE);
 
 			expect(trackSpy).toHaveBeenCalledWith(
@@ -2636,7 +2724,7 @@ describe('Canvas', () => {
 			const pane = container.querySelector('.vue-flow__pane');
 			if (!pane) throw new Error('VueFlow pane not found');
 
-			const { getViewport } = useVueFlow(canvasId);
+			const { getViewport } = getTestVueFlow();
 			await waitFor(() => expect(getViewport()).toEqual({ x: 0, y: 0, zoom: 1 }));
 
 			const firstDragMove = performTouchDrag(pane, { x: 100, y: 100 }, { x: 200, y: 150 });
@@ -2667,7 +2755,7 @@ describe('Canvas', () => {
 			const pane = container.querySelector('.vue-flow__pane');
 			if (!pane) throw new Error('VueFlow pane not found');
 
-			const { getViewport } = useVueFlow(canvasId);
+			const { getViewport } = getTestVueFlow();
 			await waitFor(() => expect(getViewport()).toEqual({ x: 0, y: 0, zoom: 1 }));
 
 			// Touch dragging pans the canvas on initial load.
@@ -2698,7 +2786,7 @@ describe('Canvas', () => {
 				const pane = container.querySelector('.vue-flow__pane');
 				if (!pane) throw new Error('VueFlow pane not found');
 
-				const { getViewport } = useVueFlow(canvasId);
+				const { getViewport } = getTestVueFlow();
 				await waitFor(() => expect(getViewport()).toEqual({ x: 0, y: 0, zoom: 1 }));
 
 				// Two-finger pinch zooms the canvas on initial load.
@@ -2729,7 +2817,7 @@ describe('Canvas', () => {
 			const pane = container.querySelector('.vue-flow__pane');
 			if (!pane) throw new Error('VueFlow pane not found');
 
-			const { getViewport } = useVueFlow(canvasId);
+			const { getViewport } = getTestVueFlow();
 			await waitFor(() => expect(getViewport()).toEqual({ x: 0, y: 0, zoom: 1 }));
 
 			expect(pane.classList.contains('draggable')).toBe(true);
@@ -2768,7 +2856,7 @@ describe('Canvas', () => {
 			const pane = container.querySelector('.vue-flow__pane');
 			if (!pane) throw new Error('VueFlow pane not found');
 
-			const { getViewport } = useVueFlow(canvasId);
+			const { getViewport } = getTestVueFlow();
 			await waitFor(() => expect(getViewport()).toEqual({ x: 0, y: 0, zoom: 1 }));
 
 			// Holding Shift on an attached keyboard activates selection mode temporarily.
@@ -2820,7 +2908,7 @@ describe('Canvas', () => {
 			const pane = container.querySelector('.vue-flow__pane');
 			if (!pane) throw new Error('VueFlow pane not found');
 
-			const { getViewport } = useVueFlow(canvasId);
+			const { getViewport } = getTestVueFlow();
 			await waitFor(() => expect(getViewport()).toEqual({ x: 0, y: 0, zoom: 1 }));
 
 			const initialDrag = performTouchDrag(pane, { x: 100, y: 100 }, { x: 200, y: 150 });
@@ -2878,7 +2966,7 @@ describe('Canvas', () => {
 			const pane = container.querySelector('.vue-flow__pane');
 			if (!pane) throw new Error('VueFlow pane not found');
 
-			const { getViewport } = useVueFlow(canvasId);
+			const { getViewport } = getTestVueFlow();
 			await waitFor(() => expect(getViewport()).toEqual({ x: 0, y: 0, zoom: 1 }));
 
 			// Plain wheel scroll pans the canvas while keeping zoom at 1.
@@ -2954,7 +3042,7 @@ describe('Canvas', () => {
 			const pane = container.querySelector('.vue-flow__pane');
 			if (!pane) throw new Error('VueFlow pane not found');
 
-			const { getViewport } = useVueFlow(canvasId);
+			const { getViewport } = getTestVueFlow();
 			await waitFor(() => expect(getViewport()).toEqual({ x: 0, y: 0, zoom: 1 }));
 
 			await fireEvent.keyDown(document, { key: 'a' });
@@ -3001,13 +3089,13 @@ describe('Canvas', () => {
 
 			await waitFor(() => {
 				expect(pane.classList.contains('selection')).toBe(true);
-				expect(pane.classList.contains('draggable')).toBe(false);
+				expect(getTestVueFlow().panOnDrag.value).toEqual([MIDDLE_MOUSE_BUTTON]);
 			});
 
 			// Holding Space switches desktop canvas to panning mode.
 			await fireEvent.keyDown(document, { key: ' ' });
 			await waitFor(() => {
-				expect(pane.classList.contains('draggable')).toBe(true);
+				expect(getTestVueFlow().panOnDrag.value).toEqual([LEFT_MOUSE_BUTTON, MIDDLE_MOUSE_BUTTON]);
 				expect(pane.classList.contains('selection')).toBe(false);
 			});
 
@@ -3015,17 +3103,19 @@ describe('Canvas', () => {
 			await fireEvent.keyUp(document, { key: ' ' });
 			await waitFor(() => {
 				expect(pane.classList.contains('selection')).toBe(true);
-				expect(pane.classList.contains('draggable')).toBe(false);
+				expect(getTestVueFlow().panOnDrag.value).toEqual([MIDDLE_MOUSE_BUTTON]);
 			});
 
 			// Blurring the window while holding Space also resets back to selection mode.
 			await fireEvent.keyDown(document, { key: ' ' });
-			await waitFor(() => expect(pane.classList.contains('draggable')).toBe(true));
+			await waitFor(() =>
+				expect(getTestVueFlow().panOnDrag.value).toEqual([LEFT_MOUSE_BUTTON, MIDDLE_MOUSE_BUTTON]),
+			);
 
 			window.dispatchEvent(new Event('blur'));
 			await waitFor(() => {
 				expect(pane.classList.contains('selection')).toBe(true);
-				expect(pane.classList.contains('draggable')).toBe(false);
+				expect(getTestVueFlow().panOnDrag.value).toEqual([MIDDLE_MOUSE_BUTTON]);
 			});
 		});
 	});
@@ -3037,10 +3127,13 @@ describe('Canvas', () => {
 
 		function renderWithSetViewportSpy(nodes: CanvasNode[], global = {}) {
 			// Canvas reads `setViewport` from the Vue Flow store when it is set up
-			const setViewport = vi.spyOn(useVueFlow(canvasId), 'setViewport');
-			onTestFinished(() => setViewport.mockRestore());
+			let setViewport: MockInstance<CanvasVueFlowInstance['setViewport']> | undefined;
+			onCanvasStoreSetup = (instance) => {
+				setViewport = vi.spyOn(instance, 'setViewport');
+			};
 			const eventBus = createEventBus<CanvasEventBusEvents>();
 			const rendered = renderComponent({ props: { nodes, eventBus }, global });
+			if (!setViewport) throw new Error('The canvas host did not set up the store');
 			return { ...rendered, eventBus, setViewport };
 		}
 
@@ -3081,7 +3174,7 @@ describe('Canvas', () => {
 					expect.anything(),
 				),
 			);
-			const { getSelectedNodes } = useVueFlow(canvasId);
+			const { getSelectedNodes } = getTestVueFlow();
 			expect(getSelectedNodes.value.map(({ id }) => id)).toEqual(['new']);
 		});
 
@@ -3098,7 +3191,7 @@ describe('Canvas', () => {
 			await waitFor(() => expect(container.querySelectorAll('.vue-flow__node')).toHaveLength(1));
 
 			expect(setViewport).not.toHaveBeenCalled();
-			const { getSelectedNodes } = useVueFlow(canvasId);
+			const { getSelectedNodes } = getTestVueFlow();
 			expect(getSelectedNodes.value).toEqual([]);
 		});
 
@@ -3118,7 +3211,7 @@ describe('Canvas', () => {
 			await waitFor(() => expect(container.querySelectorAll('.vue-flow__node')).toHaveLength(1));
 
 			expect(setViewport).not.toHaveBeenCalled();
-			const { getSelectedNodes } = useVueFlow(canvasId);
+			const { getSelectedNodes } = getTestVueFlow();
 			expect(getSelectedNodes.value).toEqual([]);
 		});
 
@@ -3160,7 +3253,7 @@ describe('Canvas', () => {
 				const { setViewport } = await requestPanThenUpdateGraphWithoutNode();
 
 				expect(setViewport).not.toHaveBeenCalled();
-				const { getSelectedNodes } = useVueFlow(canvasId);
+				const { getSelectedNodes } = getTestVueFlow();
 				expect(getSelectedNodes.value).toEqual([]);
 			});
 
@@ -3170,7 +3263,7 @@ describe('Canvas', () => {
 				const { setViewport } = await requestPanThenUpdateGraphWithoutNode();
 
 				await waitFor(() => expect(setViewport).toHaveBeenCalled());
-				const { getSelectedNodes } = useVueFlow(canvasId);
+				const { getSelectedNodes } = getTestVueFlow();
 				expect(getSelectedNodes.value.map(({ id }) => id)).toEqual(['new']);
 			});
 
@@ -3184,7 +3277,7 @@ describe('Canvas', () => {
 				});
 
 				await waitFor(() => expect(setViewport).toHaveBeenCalled());
-				const { getSelectedNodes } = useVueFlow(canvasId);
+				const { getSelectedNodes } = getTestVueFlow();
 				expect(getSelectedNodes.value.map(({ id }) => id)).toEqual(['group:g1']);
 			});
 		});
@@ -3193,7 +3286,7 @@ describe('Canvas', () => {
 			const { container, emitted } = renderComponent();
 			await waitFor(() => expect(container.querySelector('.vue-flow')).toBeInTheDocument());
 
-			const { dimensions } = useVueFlow(canvasId);
+			const { dimensions } = getTestVueFlow();
 			(dimensions as { value: { width: number; height: number } }).value = {
 				width: 1200,
 				height: 900,
@@ -3205,6 +3298,157 @@ describe('Canvas', () => {
 					{ width: 1200, height: 900 },
 				]),
 			);
+		});
+	});
+
+	describe('canvas element objects', () => {
+		/** Freezes the node and edge objects that Vue Flow holds, so that a write to them throws. */
+		function freezeElements(vueFlow: ReturnType<typeof getTestVueFlow>) {
+			for (const node of vueFlow.getNodes.value) {
+				Object.freeze(node.position);
+				Object.freeze(node.data);
+				Object.freeze(node);
+			}
+			for (const edge of vueFlow.getEdges.value) {
+				Object.freeze(edge.data);
+				Object.freeze(edge);
+			}
+		}
+
+		function moved<T extends CanvasNodeOrGroup>(node: T, deltaX: number): T {
+			return { ...node, position: { x: node.position.x + deltaX, y: node.position.y } };
+		}
+
+		it('does not change a node or an edge object in place', async () => {
+			const errors: unknown[] = [];
+			workflowDocumentStore.setNodeGroups([
+				{ id: 'g1', name: 'Group 1', nodeIds: ['node-1', 'node-2'] },
+			]);
+			const node1 = createCanvasNodeElement({ id: 'node-1', label: 'Node 1' });
+			const node2 = createCanvasNodeElement({
+				id: 'node-2',
+				label: 'Node 2',
+				position: { x: 200, y: 0 },
+			});
+			const node3 = createCanvasNodeElement({
+				id: 'node-3',
+				label: 'Node 3',
+				position: { x: 400, y: 0 },
+			});
+			const group = createCanvasGroupNode({ nodeIds: ['node-1', 'node-2'] });
+			const connections = [
+				createCanvasConnection(node1, node2),
+				createCanvasConnection(node2, node3),
+			];
+
+			const { container, rerender } = renderComponent({
+				props: { nodes: [node1, node2, node3, group], connections },
+				global: {
+					provide: { [NodeGroupViewKey as symbol]: createNodeGroupViewMock(false) },
+					config: { errorHandler: (error: unknown) => errors.push(error) },
+				},
+			});
+			await waitFor(() => expect(container.querySelectorAll('.vue-flow__node')).toHaveLength(4));
+			const vueFlow = getTestVueFlow();
+			freezeElements(vueFlow);
+
+			// Select and deselect a node, as a click on it and on the pane does
+			await fireEvent.click(container.querySelector('[data-id="node-3"]')!);
+			await waitFor(() => expect(vueFlow.getNode('node-3')?.selected).toBe(true));
+			freezeElements(vueFlow);
+			// A right-click on the pane clears the selection
+			await fireEvent.contextMenu(container.querySelector('.vue-flow__pane')!);
+			await waitFor(() => expect(vueFlow.getSelectedNodes.value).toHaveLength(0));
+			useContextMenu().close();
+			freezeElements(vueFlow);
+
+			// Select the group by its title bar, which also selects its members
+			vueFlow.addSelectedNodes([vueFlow.getNode(group.id)!]);
+			await waitFor(() => expect(vueFlow.getSelectedNodes.value).toHaveLength(3));
+			freezeElements(vueFlow);
+			vueFlow.removeSelectedNodes();
+			await waitFor(() => expect(vueFlow.getSelectedNodes.value).toHaveLength(0));
+			freezeElements(vueFlow);
+
+			// Drag a node of the group
+			const dragged = vueFlow.getNode('node-1')!;
+			const event = new MouseEvent('mousemove');
+			await vueFlow.emits.nodeDragStart({ event, node: dragged, nodes: [dragged] });
+			await vueFlow.emits.nodeDrag({
+				event,
+				node: moved(dragged, 40),
+				nodes: [moved(dragged, 40)],
+			});
+			await vueFlow.emits.nodeDragStop({
+				event,
+				node: moved(dragged, 40),
+				nodes: [moved(dragged, 40)],
+			});
+			freezeElements(vueFlow);
+
+			// Drag the group by its title bar
+			const titleBar = vueFlow.getNode(group.id)!;
+			await vueFlow.emits.nodeDragStart({ event, node: titleBar, nodes: [titleBar] });
+			await vueFlow.emits.nodeDrag({
+				event,
+				node: moved(titleBar, 80),
+				nodes: [moved(titleBar, 80)],
+			});
+			freezeElements(vueFlow);
+			await vueFlow.emits.nodeDragStop({
+				event,
+				node: moved(titleBar, 80),
+				nodes: [moved(titleBar, 80)],
+			});
+			freezeElements(vueFlow);
+
+			// Update the props with new objects, as the mapping does after a workflow change
+			await rerender({
+				nodes: [moved(node1, 10), node2, node3, group],
+				connections: [...connections],
+			});
+			await waitFor(() =>
+				expect(vueFlow.getNode('node-1')?.position.x).toBe(node1.position.x + 10),
+			);
+
+			expect(errors).toEqual([]);
+		});
+
+		it('keeps the selection of a node when the props change', async () => {
+			const node = createCanvasNodeElement({ id: 'node-1', label: 'Node 1' });
+			const { container, rerender } = renderComponent({ props: { nodes: [node] } });
+			await waitFor(() =>
+				expect(container.querySelector('[data-id="node-1"]')).toBeInTheDocument(),
+			);
+			const vueFlow = getTestVueFlow();
+			vueFlow.addSelectedNodes([vueFlow.getNode('node-1')!]);
+			await waitFor(() => expect(vueFlow.getNode('node-1')?.selected).toBe(true));
+
+			await rerender({
+				nodes: [createCanvasNodeElement({ id: 'node-1', label: 'Renamed' })],
+			});
+
+			await waitFor(() => expect(vueFlow.getNode('node-1')?.data?.label).toBe('Renamed'));
+			expect(vueFlow.getNode('node-1')?.selected).toBe(true);
+		});
+
+		it('emits its selection and does not write it to the canvas store', async () => {
+			const node = createCanvasNodeElement({ id: 'node-1' });
+			const { container, emitted } = renderComponent({ props: { nodes: [node] } });
+			await waitFor(() =>
+				expect(container.querySelector('[data-id="node-1"]')).toBeInTheDocument(),
+			);
+			const vueFlow = getTestVueFlow();
+
+			vueFlow.addSelectedNodes([vueFlow.getNode('node-1')!]);
+
+			await waitFor(() =>
+				expect(emitted<[CanvasNodeOrGroup[]]>()['update:selected-nodes']?.at(-1)?.[0]).toEqual([
+					expect.objectContaining({ id: 'node-1' }),
+				]),
+			);
+			// Only NodeView passes the selection of the main canvas to the store, for the focus panel
+			expect(useCanvasStore().selectedNodes).toEqual([]);
 		});
 	});
 });
