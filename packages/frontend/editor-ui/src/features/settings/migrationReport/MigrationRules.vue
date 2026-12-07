@@ -11,8 +11,8 @@ import {
 	N8nTabs,
 	N8nText,
 	N8nTooltip,
-	N8nLoading,
 } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import { VIEWS } from '@/app/constants';
 import * as breakingChangesApi from '@n8n/rest-api-client/api/breaking-changes';
 import { useRootStore } from '@n8n/stores/useRootStore';

@@ -90,6 +90,7 @@ import { mock, type MockProxy } from 'vitest-mock-extended';
 
 import { ActiveExecutions } from '@/active-executions';
 import { AuthService } from '@/auth/auth.service';
+import { BinaryDataAccessService } from '@/binary-data/binary-data-access.service';
 import * as ExecutionLifecycleHooks from '@/execution-lifecycle/execution-lifecycle-hooks';
 import type { ExecutionPersistence } from '@/executions/execution-persistence';
 import type { CredentialsPermissionChecker } from '@/executions/pre-execution-checks';
@@ -98,6 +99,8 @@ import type { EngineV2ResumeRequest } from '@/interfaces';
 import { rawBodyReader } from '@/middlewares';
 import type { NodeTypes } from '@/node-types';
 import { type ResponseError, OperationalError, UnexpectedError, UserError } from '@n8n/errors';
+import { PolicyCheckFailedError } from '@/policy/policy-check-failed.error';
+import { PolicyViolationError } from '@/policy/policy-violation.error';
 import { PoolConfigService } from '@/scaling/pool-config.service.ee';
 import { ScalingService } from '@/scaling/scaling.service';
 import type { Job } from '@/scaling/scaling.types';
@@ -372,6 +375,7 @@ describe('setupResponseNodePromise', () => {
 	const workflowStartNode = mock<INode>();
 	const workflow = mock<Workflow>({ id: workflowId });
 	const binaryDataService = mockInstance(BinaryDataService);
+	const binaryDataAccessService = mockInstance(BinaryDataAccessService);
 	const webhookResponseRelay = mockInstance(WebhookResponseRelay);
 	const errorReporter = mockInstance(ErrorReporter);
 	const logger = mockInstance(Logger);
@@ -389,6 +393,7 @@ describe('setupResponseNodePromise', () => {
 		res.header.mockReturnValue(res);
 		res.end.mockReturnValue(res);
 		res.destroyed = false;
+		binaryDataAccessService.assertIsAllowed.mockResolvedValue();
 	});
 
 	test('should handle regular response object', async () => {
@@ -440,6 +445,34 @@ describe('setupResponseNodePromise', () => {
 			workflowId,
 			executionId,
 		});
+	});
+
+	test('should reclaim inaccessible binary data without streaming it', async () => {
+		binaryDataAccessService.assertIsAllowed.mockRejectedValue(new Error('denied'));
+		const response = {
+			body: { binaryData: { id: 'binary-123' } },
+			headers: {},
+			statusCode: 200,
+		} as unknown as IN8nHttpFullResponse;
+
+		setupResponseNodePromise(
+			responsePromise,
+			res,
+			new WebhookResponder(responseCallback),
+			workflowStartNode,
+			executionId,
+			workflow,
+		);
+
+		responsePromise.resolve(response);
+		await new Promise(process.nextTick);
+
+		expect(binaryDataService.getAsStream).not.toHaveBeenCalled();
+		expect(webhookResponseRelay.deleteOffloadedBody).toHaveBeenCalledWith(response, {
+			workflowId,
+			executionId,
+		});
+		expect(responseCallback).toHaveBeenCalledWith(expect.any(Error), {});
 	});
 
 	test('should reclaim an offloaded body even when streaming fails', async () => {
@@ -920,6 +953,59 @@ describe('prepareExecutionData', () => {
 		expect(nodeExecuteData?.node).toBe(workflowStartNode);
 		expect(nodeExecuteData?.data.main).toBe(webhookResultData.workflowData);
 		expect(pinData).toBeUndefined();
+	});
+
+	test('preserves existing binary grants without collecting IDs from webhook output', () => {
+		const existingRunExecutionData = createRunExecutionData({
+			binaryDataAccess: ['existing-id', 'shared-id'],
+			executionData: { nodeExecutionStack: [] },
+		});
+		const webhookData: IWebhookResponseData = {
+			workflowData: [
+				[
+					{
+						json: {},
+						binary: {
+							shared: { data: '', mimeType: 'text/plain', id: 'shared-id' },
+							added: { data: '', mimeType: 'text/plain', id: 'new-id' },
+						},
+					},
+				],
+			],
+		};
+
+		const { runExecutionData } = prepareExecutionData(
+			'webhook',
+			workflowStartNode,
+			webhookData,
+			existingRunExecutionData,
+		);
+
+		expect(runExecutionData.binaryDataAccess).toEqual(['existing-id', 'shared-id']);
+	});
+
+	test('does not grant binary IDs from webhook output', () => {
+		const webhookData: IWebhookResponseData = {
+			workflowData: [
+				[
+					{
+						json: {},
+						binary: {
+							unavailable: { data: '', mimeType: 'text/plain', id: 'unavailable-id' },
+						},
+					},
+				],
+			],
+		};
+
+		const { runExecutionData } = prepareExecutionData(
+			'webhook',
+			workflowStartNode,
+			webhookData,
+			undefined,
+		);
+
+		expect(runExecutionData.binaryDataAccess).toBeUndefined();
 	});
 
 	test('should update existing runExecutionData when executionId is defined', () => {
@@ -1522,16 +1608,25 @@ describe('invokeWebhook', () => {
 
 	it.each([
 		{
-			name: 'masks an internal error',
+			name: 'masks and reports an internal error',
 			error: new Error('private details'),
 			expectedMessage: 'Workflow Webhook Error: Workflow could not be started!',
+			shouldReport: true,
 		},
 		{
-			name: 'exposes a workflow configuration error',
-			error: new WorkflowConfigurationError(workflowStartNode, new Error('bad setup')),
-			expectedMessage: 'bad setup',
+			name: 'exposes a workflow configuration error without reporting it',
+			error: new WorkflowConfigurationError(
+				workflowStartNode,
+				new Error('Unused Respond to Webhook node found in the workflow'),
+				{
+					description:
+						'Set the “Respond” parameter to “Using Respond to Webhook Node” or remove the Respond to Webhook node',
+				},
+			),
+			expectedMessage: 'Unused Respond to Webhook node found in the workflow',
+			shouldReport: false,
 		},
-	])('$name', async ({ error, expectedMessage }) => {
+	])('$name', async ({ error, expectedMessage, shouldReport }) => {
 		webhookService.runWebhook.mockRejectedValue(error);
 		const responseCallback = vi.fn();
 		const responder = new WebhookResponder(responseCallback);
@@ -1548,7 +1643,7 @@ describe('invokeWebhook', () => {
 		});
 
 		expect(responseCallback).toHaveBeenCalledWith(
-			expect.objectContaining({ message: expect.stringContaining(expectedMessage) }),
+			expect.objectContaining({ message: expectedMessage }),
 			{},
 		);
 		expect(responder.hasResponded).toBe(true);
@@ -1560,6 +1655,26 @@ describe('invokeWebhook', () => {
 		expect(result.runExecutionDataChanges.resultData).toEqual(
 			expect.objectContaining({ lastNodeExecuted: 'Webhook', error: expect.any(Object) }),
 		);
+		if (shouldReport) {
+			expect(Container.get(ErrorReporter).error).toHaveBeenCalledWith(error, {
+				extra: {
+					nodeName: workflowStartNode.name,
+					nodeType: workflowStartNode.type,
+					nodeVersion: workflowStartNode.typeVersion,
+					workflowId: WORKFLOW_ID,
+				},
+			});
+		} else {
+			expect(Container.get(ErrorReporter).error).not.toHaveBeenCalled();
+			expect(result.runExecutionDataChanges.resultData?.error).toEqual(
+				expect.objectContaining({
+					name: 'WorkflowConfigurationError',
+					message: 'Unused Respond to Webhook node found in the workflow',
+					description:
+						'Set the “Respond” parameter to “Using Respond to Webhook Node” or remove the Respond to Webhook node',
+				}),
+			);
+		}
 		expect(workflowStatisticsService.emit).not.toHaveBeenCalledWith(
 			'nodeFetchedData',
 			expect.any(Object),
@@ -2998,10 +3113,10 @@ describe('executeWebhook manual chat history', () => {
 				mock(),
 			);
 			vi.spyOn(runner, 'establishContextForPersistence').mockResolvedValueOnce(undefined);
-			vi.spyOn(runner, 'prepareNewExecution').mockResolvedValueOnce(undefined);
+			vi.spyOn(runner, 'prepareNewExecution').mockResolvedValueOnce({ admission: mock() });
 			workflowRunner.run.mockImplementationOnce(runner.run.bind(runner));
 
-			activeExecutions.add.mockResolvedValueOnce(EXECUTION_ID);
+			activeExecutions.addNewRun.mockResolvedValueOnce(EXECUTION_ID);
 			activeExecutions.finalizeExecution.mockImplementationOnce((_, run) =>
 				postExecute.resolve(run),
 			);
@@ -3235,6 +3350,140 @@ describe('executeWebhook response-mode callback contract', () => {
 		expect(responseCallback).toHaveBeenCalledTimes(1);
 		expect(responseCallback).toHaveBeenCalledWith(null, { noWebhookResponse: true });
 	});
+});
+
+describe('executeWebhook policy refusals', () => {
+	const NOW = new Date('2026-12-01T00:00:00.000Z');
+	const startNode = mock<INode>({
+		id: 'node-1',
+		name: 'Webhook',
+		type: WEBHOOK_NODE_TYPE,
+		typeVersion: 2,
+		parameters: {},
+	});
+
+	const refusal = (resetsAt?: string) =>
+		new PolicyViolationError([
+			{
+				kind: 'execution-limit',
+				checkId: 'execution-limit',
+				message: 'The execution limit is reached',
+				projectId: 'project-secret',
+				matchedRuleId: 'rule-secret',
+				...(resetsAt ? { resetsAt } : {}),
+			},
+			{ kind: 'other-policy', checkId: 'other', message: 'Another policy blocked it' },
+		]);
+
+	const startStreamingWebhook = async (error: Error) => {
+		vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue(
+			mock<IWorkflowExecuteAdditionalData>({ otel: undefined }),
+		);
+		ownershipService.getWorkflowProjectCached.mockResolvedValue(
+			mock<Project>({ id: 'project-1', name: 'Project 1' }),
+		);
+		webhookService.runWebhook.mockResolvedValue({
+			workflowData: [[{ json: {} }]],
+			noWebhookResponse: true,
+		});
+		workflowRunner.run.mockRejectedValue(error);
+
+		const workflow = mock<Workflow>({
+			id: WORKFLOW_ID,
+			name: 'Test Workflow',
+			nodeTypes: {
+				getByNameAndVersion: vi
+					.fn()
+					.mockReturnValue(mock<INodeType>({ description: { name: 'webhook' } })),
+			},
+			expression: {
+				getSimpleParameterValue: vi.fn(
+					(...args: Parameters<Workflow['expression']['getSimpleParameterValue']>) =>
+						args[1] ?? args[5],
+				),
+				getComplexParameterValue: vi.fn(
+					(...args: Parameters<Workflow['expression']['getComplexParameterValue']>) => args[1],
+				),
+			},
+		});
+
+		const res = mock<express.Response>({ headersSent: true, writableEnded: false });
+
+		const thrown = await executeWebhook(
+			workflow,
+			{
+				webhookDescription: { name: 'default', responseMode: 'streaming' },
+				workflowId: WORKFLOW_ID,
+			} as unknown as IWebhookData,
+			mock<IWorkflowBase>({ id: WORKFLOW_ID, name: 'Test Workflow' }),
+			startNode,
+			'webhook',
+			undefined,
+			undefined,
+			undefined,
+			mock<WebhookRequest>({ method: 'POST', contentType: undefined, headers: {} }),
+			res,
+			vi.fn(),
+		).then(
+			() => undefined,
+			(e: unknown) => e,
+		);
+
+		return { res, thrown };
+	};
+
+	beforeEach(() => {
+		vi.restoreAllMocks();
+		vi.clearAllMocks();
+		vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	it.each([
+		[
+			'a policy violation',
+			refusal('2026-12-01T00:05:00.000Z'),
+			'The execution limit is reached',
+			false,
+		],
+		[
+			'a failed policy check',
+			new PolicyCheckFailedError('executionAdmission', ['correlation-1']),
+			'Could not verify policy',
+			true,
+		],
+	])(
+		'writes an error chunk and ends an open stream on %s',
+		async (_label, error, content, reported) => {
+			const { res, thrown } = await startStreamingWebhook(error);
+
+			expect(thrown).toBeInstanceOf(Error);
+			expect(Container.get(ErrorReporter).error).toHaveBeenCalledTimes(reported ? 1 : 0);
+
+			expect(res.write).toHaveBeenCalledTimes(1);
+			const written = String(vi.mocked(res.write).mock.calls[0][0]);
+			expect(written.endsWith('\n')).toBe(true);
+			const chunk = JSON.parse(written) as Record<string, unknown>;
+			expect(chunk).toEqual({
+				type: 'error',
+				content: expect.stringContaining(content),
+				metadata: {
+					nodeId: 'node-1',
+					nodeName: 'Webhook',
+					runIndex: 0,
+					itemIndex: 0,
+					timestamp: NOW.getTime(),
+				},
+			});
+			expect(written).not.toContain('executionAdmission');
+			expect(res.flush).toHaveBeenCalled();
+			expect(res.end).toHaveBeenCalled();
+			expect(res.setHeader).not.toHaveBeenCalledWith('Retry-After', expect.anything());
+		},
+	);
 });
 
 describe('executeWebhook on engine v2', () => {

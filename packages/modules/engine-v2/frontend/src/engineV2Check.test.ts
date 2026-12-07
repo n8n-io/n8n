@@ -26,12 +26,12 @@ describe('engineV2Check.checkWorkflow', () => {
 		const result = engineV2Check.checkWorkflow({
 			nodes: [],
 			connections: {},
-			settings: { errorWorkflow: 'wf-1' },
+			settings: { credentialResolverId: 'resolver-1' },
 		});
 
 		expect(result.eligible).toBe(false);
 		expect(result.reasons).toEqual([
-			expect.objectContaining({ code: 'ERROR_WORKFLOW', severity: 'blocking' }),
+			expect.objectContaining({ code: 'END_USER_CREDENTIALS', severity: 'blocking' }),
 		]);
 	});
 

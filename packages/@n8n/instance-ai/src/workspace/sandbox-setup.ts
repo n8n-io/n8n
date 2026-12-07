@@ -34,6 +34,7 @@ import { createRequire } from 'node:module';
 
 import type { Logger } from '../logger';
 import type { InstanceAiContext, SearchableNodeDescription } from '../types';
+import { computeWorkspaceContentHash } from './compute-workspace-content-hash';
 import {
 	isLinkWorkspaceSdkEnabled,
 	packSandboxLinkedWorkspacePackages,
@@ -54,7 +55,11 @@ import {
 	WORKFLOW_DIAGNOSTICS_FILENAME,
 } from './sandbox-typescript';
 import { joinWorkspacePath } from './workspace-paths';
-import { materializeKnowledgeBaseIntoWorkspace } from '../knowledge-base/materialize-knowledge-base';
+import { parseVersionedWorkspaceManifest } from './workspace-manifest';
+import {
+	materializeKnowledgeBaseIntoWorkspace,
+	SANDBOX_KNOWLEDGE_BASE_DIR,
+} from '../knowledge-base/materialize-knowledge-base';
 import { traceSandboxOperation, sandboxFileBytes } from '../tracing/sandbox-tracing';
 
 export { TSCONFIG_JSON } from './sandbox-typescript';
@@ -66,6 +71,7 @@ type SandboxWorkspaceSetupStep =
 	| 'read-initialization-marker'
 	| 'list-node-types'
 	| 'write-workspace-files'
+	| 'copy-assistant-volume'
 	| 'materialize-knowledge-base'
 	| 'install-dependencies'
 	| 'link-workspace-sdk'
@@ -336,6 +342,23 @@ try {
     ? wf.generatePinData().toJSON({ tidyUp: true })
     : undefined;
   const declaredOutputFixtures = declaredOutputJson?.pinData;
+  // newCredential('name') without an id serializes to undefined. Report the names
+  // apart, so the host can tell when the source asks for a different account.
+  const newCredentialNames = Object.create(null);
+  try {
+    for (const node of json.nodes ?? []) {
+      const configured = wf.getNode?.(node.name)?.config?.credentials;
+      if (!configured || typeof configured !== 'object') continue;
+      for (const [type, value] of Object.entries(configured)) {
+        if (!value || typeof value !== 'object' || value.__newCredential !== true) continue;
+        if (value.id !== undefined || typeof value.name !== 'string') continue;
+        if (!Object.hasOwn(newCredentialNames, node.name)) newCredentialNames[node.name] = Object.create(null);
+        newCredentialNames[node.name][type] = value.name;
+      }
+    }
+  } catch {
+    // The names only refine credential reuse, so a failure must not fail the build.
+  }
   // The host runs the Python rules again with the real runner import policy.
   let lintWarnings = [];
   try {
@@ -358,7 +381,7 @@ try {
   // NewCredentialImpl which serializes to undefined in toJSON(). Without this,
   // JSON.stringify drops the credential keys entirely and the server can't resolve them.
   const replacer = (k, v) => v === undefined ? null : v;
-  console.log(JSON.stringify({ success: true, workflow: json, declaredOutputFixtures, warnings }, replacer));
+  console.log(JSON.stringify({ success: true, workflow: json, declaredOutputFixtures, newCredentialNames, warnings }, replacer));
 } catch (e) {
   console.log(JSON.stringify({ success: false, errors: [e instanceof Error ? e.message : String(e)] }));
   process.exit(1);
@@ -542,10 +565,65 @@ async function materializeKnowledgeBaseStep(
 }
 
 const INITIALIZATION_MARKER = '.sandbox-initialized';
+const ASSISTANT_VOLUME_MOUNT_PATH = '/mnt/assistant';
+const ASSISTANT_VOLUME_MANIFEST_PATH = `${ASSISTANT_VOLUME_MOUNT_PATH}/.assistant-bundle-manifest.json`;
+const ASSISTANT_VOLUME_MANIFEST_SCHEMA_VERSION = 1;
 
 /** Fresh sandboxes this process already set up. Their marker may now exist. */
 const initializedFreshSandboxes = new WeakSet<object>();
 const WRITE_MARKER_COMMAND = `date -u +%Y-%m-%dT%H:%M:%SZ > ${INITIALIZATION_MARKER}`;
+
+async function hasMatchingAssistantVolume(
+	workspace: SandboxWorkspace,
+	expectedWorkspaceFilesHash: string,
+	logger: Logger,
+): Promise<boolean> {
+	let rawManifest: string | null;
+	try {
+		rawManifest = await readWorkspaceFile(workspace, ASSISTANT_VOLUME_MANIFEST_PATH);
+	} catch {
+		return false;
+	}
+	if (rawManifest === null) return false;
+
+	const manifest = parseVersionedWorkspaceManifest(rawManifest, {
+		schemaVersion: ASSISTANT_VOLUME_MANIFEST_SCHEMA_VERSION,
+		hashField: 'workspaceFilesHash',
+	});
+	if (manifest?.hash === expectedWorkspaceFilesHash) return true;
+
+	logger.warn('Assistant shared volume manifest does not match; falling back to npm install', {
+		mountPath: ASSISTANT_VOLUME_MOUNT_PATH,
+		hashField: 'workspaceFilesHash',
+		expected: expectedWorkspaceFilesHash,
+		actual: manifest?.hash ?? null,
+	});
+	return false;
+}
+
+function buildCopyAssistantVolumeCommand(configFileNames: Iterable<string>): string {
+	const volumeConfigArgs = Array.from(
+		configFileNames,
+		(fileName) => `'${ASSISTANT_VOLUME_MOUNT_PATH}/${escapeSingleQuotes(fileName)}'`,
+	).join(' ');
+	const knowledgeBaseTempDir = `.${SANDBOX_KNOWLEDGE_BASE_DIR}.tmp`;
+	const layoutDirs = [...ALWAYS_PRESENT_DIRS, 'node-types'].join(' ');
+	return [
+		`test -d '${ASSISTANT_VOLUME_MOUNT_PATH}/node_modules'`,
+		`test -d '${ASSISTANT_VOLUME_MOUNT_PATH}/${SANDBOX_KNOWLEDGE_BASE_DIR}'`,
+		`mkdir -p ${layoutDirs}`,
+		// Drop source mode bits so copied files stay writable on future upgrades.
+		`cp -f --no-preserve=mode ${volumeConfigArgs} .`,
+		// Stage knowledge-base before moving it into place so a failed copy leaves no manifest.
+		`rm -rf '${knowledgeBaseTempDir}'`,
+		`cp -rT --no-preserve=mode '${ASSISTANT_VOLUME_MOUNT_PATH}/${SANDBOX_KNOWLEDGE_BASE_DIR}' '${knowledgeBaseTempDir}'`,
+		`rm -rf '${SANDBOX_KNOWLEDGE_BASE_DIR}'`,
+		`mv -T '${knowledgeBaseTempDir}' '${SANDBOX_KNOWLEDGE_BASE_DIR}'`,
+		'rm -rf node_modules',
+		`ln -s '${ASSISTANT_VOLUME_MOUNT_PATH}/node_modules' node_modules`,
+		WRITE_MARKER_COMMAND,
+	].join(' && ');
+}
 
 async function installDependencies(
 	workspace: SandboxWorkspace,
@@ -647,6 +725,8 @@ export async function setupSandboxWorkspace(
 			files.set('tsconfig.json', TSCONFIG_JSON);
 			files.set('build.mjs', BUILD_MJS);
 			files.set(WORKFLOW_DIAGNOSTICS_FILENAME, await loadWorkflowDiagnosticsWorker());
+			const configFileNames = [...files.keys()];
+			const workspaceFilesHash = computeWorkspaceContentHash(files);
 
 			// Node types catalog
 			const nodeTypes = await setupStep(
@@ -655,6 +735,53 @@ export async function setupSandboxWorkspace(
 			);
 			const catalogLines = nodeTypes.map(formatNodeCatalogLine);
 			files.set('node-types/index.txt', catalogLines.join('\n'));
+
+			const linkSdk = isLinkWorkspaceSdkEnabled();
+			if (
+				!linkSdk &&
+				workspace.sandbox?.provider === 'n8n-sandbox' &&
+				(await hasMatchingAssistantVolume(workspace, workspaceFilesHash, context.logger))
+			) {
+				const catalogContent = files.get('node-types/index.txt') ?? '';
+				await setupStep('write-workspace-files', async () => {
+					if (workspace.filesystem) {
+						await writeWorkspaceFileBatch(
+							workspace,
+							workspace.filesystem,
+							root,
+							new Map([['node-types/index.txt', catalogContent]]),
+						);
+					} else {
+						await writeFileViaSandbox(
+							workspace,
+							joinWorkspacePath(root, 'node-types/index.txt'),
+							catalogContent,
+						);
+					}
+				});
+				await setupStep('copy-assistant-volume', async () => {
+					const copyResult = await runInSandbox(
+						workspace,
+						buildCopyAssistantVolumeCommand(configFileNames),
+						{ cwd: root },
+					);
+					if (copyResult.exitCode !== 0) {
+						const detail = (copyResult.stderr || copyResult.stdout).trim();
+						throw new Error(
+							detail
+								? `Failed to copy assistant shared volume: ${detail}`
+								: `Failed to copy assistant shared volume (exit code ${copyResult.exitCode})`,
+						);
+					}
+				});
+				await materializeKnowledgeBaseStep(workspace, root, context, options.verifiedBundles);
+				context.logger.info('Copied assistant shared volume; skipped npm install', {
+					mountPath: ASSISTANT_VOLUME_MOUNT_PATH,
+					workspaceFilesHash,
+				});
+				if (sandbox) initializedFreshSandboxes.add(sandbox);
+				return true;
+			}
 
 			// ── Write workspace files ──────────────────────────────────────────────
 
@@ -666,7 +793,6 @@ export async function setupSandboxWorkspace(
 
 			// npm install (must run after package.json is in place). The marker must come
 			// after the SDK link when that runs; otherwise it rides on the install command.
-			const linkSdk = isLinkWorkspaceSdkEnabled();
 			await installDependencies(workspace, root, context.logger, {
 				writeMarker: !linkSdk,
 			});

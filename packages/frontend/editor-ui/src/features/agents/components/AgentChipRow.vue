@@ -9,17 +9,23 @@ const props = withDefaults(
 		addButtonTestId?: string;
 		disabled?: boolean;
 		showLabel?: boolean;
+		/** Hides the add button, for when the parent supplies its own. */
+		hideAdd?: boolean;
 	}>(),
 	{
 		addButtonTestId: undefined,
 		disabled: false,
 		showLabel: true,
+		hideAdd: false,
 	},
 );
 
 defineSlots<{
 	default?: () => unknown;
 	extra?: () => unknown;
+	add?: () => unknown;
+	/** Renders after the add button, for empty-state suggestions. */
+	suggestions?: () => unknown;
 }>();
 
 const emit = defineEmits<{
@@ -39,7 +45,14 @@ const emit = defineEmits<{
 					<slot />
 				</div>
 
-				<N8nTooltip v-if="props.itemCount > 0" as-child :content="props.addLabel" placement="top">
+				<slot v-if="$slots.add" name="add" />
+				<template v-else-if="props.hideAdd" />
+				<N8nTooltip
+					v-else-if="props.itemCount > 0"
+					as-child
+					:content="props.addLabel"
+					placement="top"
+				>
 					<N8nButton
 						variant="ghost"
 						size="medium"
@@ -70,6 +83,8 @@ const emit = defineEmits<{
 					</template>
 					{{ props.addLabel }}
 				</N8nButton>
+
+				<slot v-if="$slots.suggestions" name="suggestions" />
 			</div>
 
 			<div v-if="$slots.extra" :class="$style.extra" :inert="props.disabled || undefined">

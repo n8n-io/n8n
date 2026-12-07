@@ -56,6 +56,12 @@ export class LicenseState {
 		return this.licenseProvider.isEnterprisePlan();
 	}
 
+	onCertRefresh(refreshCallback: (cert: string) => void): () => void {
+		this.assertProvider();
+
+		return this.licenseProvider.onCertRefresh?.(refreshCallback) ?? (() => {});
+	}
+
 	// --------------------
 	//      booleans
 	// --------------------
@@ -110,10 +116,6 @@ export class LicenseState {
 
 	isAiAssistantLicensed() {
 		return this.isLicensed('feat:aiAssistant');
-	}
-
-	isAskAiLicensed() {
-		return this.isLicensed('feat:askAi');
 	}
 
 	isAiCreditsLicensed() {

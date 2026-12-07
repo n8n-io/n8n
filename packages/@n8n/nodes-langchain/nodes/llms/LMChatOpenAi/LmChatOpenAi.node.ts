@@ -52,7 +52,7 @@ const INCLUDE_JSON_WARNING: INodeProperties = {
 // high effort are offered. Model IDs that also accept `none` are matched by
 // NONE_REASONING_CONDITION in common.ts.
 const OPENAI_REASONING_MODEL: DisplayCondition = {
-	_cnd: { regex: '(^o1([-\\d]+)?$)|(^o[3-9].*)|(^gpt-5.*)' },
+	_cnd: { regex: '(^o1([-\\d]+)?$)|(^o[3-9].*)|(^gpt-[56].*)' },
 };
 
 const reasoningEffort: INodeProperties = {
@@ -258,7 +258,7 @@ export class LmChatOpenAi implements INodeType {
 						property: 'model',
 					},
 				},
-				default: 'gpt-5-mini',
+				default: 'gpt-6.1-terra',
 				builderHint: OPENAI_MODEL_BUILDER_HINT,
 				displayOptions: {
 					hide: {
@@ -270,7 +270,7 @@ export class LmChatOpenAi implements INodeType {
 				displayName: 'Model',
 				name: 'model',
 				type: 'resourceLocator',
-				default: { mode: 'list', value: 'gpt-5-mini' },
+				default: { mode: 'list', value: 'gpt-6.1-terra' },
 				builderHint: OPENAI_MODEL_BUILDER_HINT,
 				required: true,
 				modes: [
@@ -288,7 +288,7 @@ export class LmChatOpenAi implements INodeType {
 						displayName: 'ID',
 						name: 'id',
 						type: 'string',
-						placeholder: 'gpt-5-mini',
+						placeholder: 'gpt-6.1-terra',
 					},
 				],
 				description: 'The model. Choose from the list, or specify an ID.',

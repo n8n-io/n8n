@@ -2,6 +2,7 @@ import type { AnyRuleModule } from '@typescript-eslint/utils/ts-eslint';
 
 import { AiNodePackageJsonRule } from './ai-node-package-json.js';
 import { ClassNameMatchesFilenameRule } from './class-name-matches-filename.js';
+import { CodexNodeNameRule } from './codex-node-name.js';
 import { CredClassFieldIconMissingRule } from './cred-class-field-icon-missing.js';
 import { CredClassOAuth2NamingRule } from './cred-class-oauth2-naming.js';
 import { CredentialDocumentationUrlRule } from './credential-documentation-url.js';
@@ -35,6 +36,7 @@ import { NodeClassDescriptionIconMissingRule } from './node-class-description-ic
 import { NodeConnectionTypeLiteralRule } from './node-connection-type-literal.js';
 import { NodeRegistrationCompleteRule } from './node-registration-complete.js';
 import { NodeUsableAsToolRule } from './node-usable-as-tool.js';
+import { NonRequiredFieldsInCollectionRule } from './non-required-fields-in-collection.js';
 import { OpenEndedNodeFieldsRule } from './open-ended-node-fields.js';
 import { OperationNameRepeatsResourceRule } from './operation-name-repeats-resource.js';
 import { OperationStandardActionRule } from './operation-standard-action.js';
@@ -57,6 +59,7 @@ import { WebhookLifecycleCompleteRule } from './webhook-lifecycle-complete.js';
 export const rules = {
 	'ai-node-package-json': AiNodePackageJsonRule,
 	'class-name-matches-filename': ClassNameMatchesFilenameRule,
+	'codex-node-name': CodexNodeNameRule,
 	'no-restricted-globals': NoRestrictedGlobalsRule,
 	'no-restricted-imports': NoRestrictedImportsRule,
 	'credential-password-field': CredentialPasswordFieldRule,
@@ -84,6 +87,7 @@ export const rules = {
 	'icon-prefer-themed-variants': IconPreferThemedVariantsRule,
 	'icon-contrast': IconContrastRule,
 	'resource-operation-pattern': ResourceOperationPatternRule,
+	'non-required-fields-in-collection': NonRequiredFieldsInCollectionRule,
 	'single-credential-per-node': SingleCredentialPerNodeRule,
 	'trigger-node-conventions': TriggerNodeConventionsRule,
 	'credential-documentation-url': CredentialDocumentationUrlRule,

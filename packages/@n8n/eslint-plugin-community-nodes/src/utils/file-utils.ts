@@ -1,3 +1,4 @@
+import { isRecord } from '@n8n/utils/is-record';
 import type { TSESTree } from '@typescript-eslint/typescript-estree';
 import { parse, simpleTraverse, AST_NODE_TYPES } from '@typescript-eslint/typescript-estree';
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
@@ -63,33 +64,31 @@ export function findPackageJson(startPath: string): string | null {
 	return null;
 }
 
-interface PackageJsonN8n {
-	credentials?: string[];
-	nodes?: string[];
-	[key: string]: unknown;
-}
+type PackageJsonN8n = {
+	readonly credentials: readonly string[];
+	readonly nodes: readonly string[];
+};
 
-function isValidPackageJson(obj: unknown): obj is { n8n?: PackageJsonN8n } {
-	return typeof obj === 'object' && obj !== null;
-}
-
-function readPackageJsonRaw(packageJsonPath: string): Record<string, unknown> | null {
+export function readJsonObject(filePath: string): Record<string, unknown> | null {
 	try {
-		const content = readFileSync(packageJsonPath, 'utf8');
-		const parsed: unknown = JSON.parse(content);
-		return isValidPackageJson(parsed) ? parsed : null;
+		const parsed: unknown = JSON.parse(readFileSync(filePath, 'utf8'));
+		return isRecord(parsed) ? parsed : null;
 	} catch {
 		return null;
 	}
 }
 
-function readPackageJsonN8n(packageJsonPath: string): PackageJsonN8n {
-	const parsed = readPackageJsonRaw(packageJsonPath);
-	if (parsed) {
-		const n8n = parsed.n8n;
-		return typeof n8n === 'object' && n8n !== null ? (n8n as PackageJsonN8n) : {};
+/** Keeps only the string entries, so a malformed list cannot crash a rule */
+function readStringList(value: unknown): string[] {
+	return Array.isArray(value) ? value.filter((entry) => typeof entry === 'string') : [];
+}
+
+export function readPackageJsonN8n(packageJsonPath: string): PackageJsonN8n {
+	const n8n = readJsonObject(packageJsonPath)?.n8n;
+	if (!isRecord(n8n)) {
+		return { nodes: [], credentials: [] };
 	}
-	return {};
+	return { nodes: readStringList(n8n.nodes), credentials: readStringList(n8n.credentials) };
 }
 
 /**
@@ -100,14 +99,14 @@ function readPackageJsonN8n(packageJsonPath: string): PackageJsonN8n {
  */
 export function readPackageJsonDevDependencies(packageJsonPath: string | null): Set<string> {
 	if (!packageJsonPath) return new Set();
-	const parsed = readPackageJsonRaw(packageJsonPath);
+	const parsed = readJsonObject(packageJsonPath);
 	if (!parsed) return new Set();
 	const devDeps = parsed.devDependencies;
 	if (typeof devDeps !== 'object' || devDeps === null) return new Set();
 	return new Set(Object.keys(devDeps));
 }
 
-function resolveN8nFilePaths(packageJsonPath: string, filePaths: string[]): string[] {
+function resolveN8nFilePaths(packageJsonPath: string, filePaths: readonly string[]): string[] {
 	const packageDir = dirname(packageJsonPath);
 	const resolvedFiles: string[] = [];
 
@@ -139,7 +138,7 @@ export interface RegisteredFile {
 export function readPackageJsonRegisteredFiles(packageJsonPath: string): RegisteredFile[] {
 	const n8nConfig = readPackageJsonN8n(packageJsonPath);
 	const packageDir = dirname(packageJsonPath);
-	const registeredPaths = [...(n8nConfig.nodes ?? []), ...(n8nConfig.credentials ?? [])];
+	const registeredPaths = [...n8nConfig.nodes, ...n8nConfig.credentials];
 	const registeredFiles: RegisteredFile[] = [];
 
 	for (const registeredPath of registeredPaths) {
@@ -157,9 +156,10 @@ export function readPackageJsonRegisteredFiles(packageJsonPath: string): Registe
 }
 
 export function readPackageJsonCredentials(packageJsonPath: string): Set<string> {
-	const n8nConfig = readPackageJsonN8n(packageJsonPath);
-	const credentialPaths = n8nConfig.credentials ?? [];
-	const credentialFiles = resolveN8nFilePaths(packageJsonPath, credentialPaths);
+	const credentialFiles = resolveN8nFilePaths(
+		packageJsonPath,
+		readPackageJsonN8n(packageJsonPath).credentials,
+	);
 	const credentialNames: string[] = [];
 
 	for (const credentialFile of credentialFiles) {
@@ -228,9 +228,7 @@ export function validateIconPath(
 }
 
 export function readPackageJsonNodes(packageJsonPath: string): string[] {
-	const n8nConfig = readPackageJsonN8n(packageJsonPath);
-	const nodePaths = n8nConfig.nodes ?? [];
-	return resolveN8nFilePaths(packageJsonPath, nodePaths);
+	return resolveN8nFilePaths(packageJsonPath, readPackageJsonN8n(packageJsonPath).nodes);
 }
 
 function findFilesRecursively(dir: string, matches: (fileName: string) => boolean): string[] {

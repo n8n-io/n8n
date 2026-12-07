@@ -108,8 +108,8 @@ export const createPrepareTestPinDataTool = (
 			telemetry.track(USER_CALLED_MCP_TOOL_EVENT, telemetryPayload);
 
 			return {
-				content: [{ type: 'text', text: jsonStringify({ error: errorMessage }) }],
-				structuredContent: { error: errorMessage },
+				// Text only: the output schema has no error shape, and clients check structuredContent on errors too.
+				content: [{ type: 'text', text: errorMessage }],
 				isError: true,
 			};
 		}

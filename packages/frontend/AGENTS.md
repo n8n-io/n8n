@@ -16,11 +16,13 @@ Read the root `AGENTS.md` first. This file does not repeat its rules.
 
 Skills are in `.agents/skills/<name>`. Load a skill when the task matches:
 
-- `ui-design`: you build, change or style UI in `editor-ui`, `@n8n/design-system` or a module frontend.
+- `ui-review`: you build, change or style UI in `editor-ui`, `@n8n/design-system` or a module frontend.
 - `content-design`: you write or change UI text.
 - `experiments`: you add, change or remove an experiment or a PostHog feature flag in `editor-ui`.
 - `agent-design-language`: you change the Agent Builder UI.
 - `telemetry`: you add or change a telemetry event.
+- `unit-testing`: you fix a bug, or you add or change logic in a composable, store, component or API file.
+  Load it before you change the code, also when the request does not mention tests.
 
 `.agents/review-rules/frontend/*.md` lists the problems that code review flags.
 Read these files before you hand back the work.
@@ -59,6 +61,20 @@ If an existing component is almost correct, extend it. Do not make a copy.
 The lint rule `@n8n/design-system/no-direct-component-imports` stops most direct `element-plus` and `reka-ui` imports.
 Its message names the design-system component to use, or tells you to add one to `@n8n/design-system`.
 
+## Legacy components
+
+`@n8n/design-system/legacy` exports the components and composables that use Element Plus.
+Do not use them in new code. Use the alternative instead.
+When you change code that uses a legacy export, migrate it if the alternative supports the use case.
+
+- `N8nSelect`: use `N8nSelect2`. Use `N8nCombobox2` when the user must search the options.
+- `N8nOption`: use `N8nSelect2Item` or `N8nCombobox2Item`.
+- `N8nLoading`: use `N8nLoading2`.
+- `N8nDataTableServer`: no other component yet. It uses Element Plus only for its loading rows. It will move back to the root entry.
+- `N8nNodeCreatorNode`: no other component yet. It uses Element Plus only for its tags. It will move back to the root entry.
+- `useMessage`: use `N8nAlertDialog` for a confirmation.
+- `N8nColorPicker`: no alternative yet.
+
 ## Vue and Pinia
 
 - Write components with `<script setup lang="ts">`.
@@ -68,7 +84,7 @@ Its message names the design-system component to use, or tells you to add one to
 ## Design system
 
 - To select a CSS token, use the narrowest token layer that fits.
-  `.agents/review-rules/frontend/design-system.md` lists the layers. `ui-design` tells how to find a token.
+  `.agents/review-rules/frontend/design-system.md` lists the layers. `ui-review` tells how to find a token.
 - Available icon names are in `packages/frontend/@n8n/design-system/src/components/N8nIcon/icons.ts`.
   Use keys from `updatedIconSet` only — `deprecatedIconSet` entries must not be used in new code.
 - When rendering `el-plus` popovers/dropdowns/selects inside `N8nDialog`, prefer to keep them in the dialog stacking context with `:teleported="false"` unless they intentionally need to escape.
@@ -93,6 +109,18 @@ useDebounceFn(() => { ... }, getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH));
 
 Categories: `UI`, `INPUT`, `API`, `TELEMETRY`, `COLLABORATION`, `CONNECTION`.
 Other `editor-ui` timing constants are in `@/app/constants/durations`.
+
+## Node types and credential types
+
+Startup does not wait for the node types or the credential types, so their stores can be empty on the first render.
+A component that reads them must wait with the composable for the types that the getter reads:
+
+- Node types: `useNodeTypesLoad()` from `@/app/composables/useNodeTypesLoad`.
+- Credential types: `useCredentialTypesLoad()` from `@/features/credentials/composables/useCredentialTypesLoad`.
+- Some getters read both, for example `isCredentialTypeTestable` and `getNodeType()` for a credential-only node. Use both composables.
+
+Both return `isLoading`, `isLoaded`, `error`, `whenLoaded()` and `whenSettled()`, and share one request between callers.
+Do not wait with `getNodeTypes()` or `fetchCredentialTypes(true)`. They load the types again on each call.
 
 ## Tests and analytics attributes
 

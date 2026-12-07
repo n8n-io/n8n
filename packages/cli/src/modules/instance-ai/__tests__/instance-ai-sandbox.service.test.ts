@@ -1,4 +1,5 @@
 import type { Mock } from 'vitest';
+import { getN8nVersion } from '@n8n/backend-common';
 import {
 	SandboxAcquisitionError,
 	SandboxNameConflictError,
@@ -109,6 +110,35 @@ describe('InstanceAiSandboxService', () => {
 	});
 
 	describe('config resolution', () => {
+		afterEach(() => {
+			vi.unstubAllEnvs();
+		});
+
+		it.each(['daytona', 'n8n-sandbox'] as const)(
+			'keeps %s network access independent of the Agent egress setting',
+			async (sandboxProvider) => {
+				const { service } = createSandboxService({
+					config: {
+						sandboxEnabled: true,
+						sandboxProvider,
+						n8nSandboxServiceUrl: 'https://sandbox.test',
+					},
+					settingsService: {
+						resolveN8nSandboxConfig: vi.fn(async () => ({ serviceUrl: 'https://sandbox.test' })),
+					},
+				});
+
+				for (const value of ['disabled', 'opt-in', 'opt-out']) {
+					vi.stubEnv('N8N_AGENTS_AI_SANDBOX_EGRESS_POLICY', value);
+
+					const config = await service.resolveSandboxConfig(fakeUser);
+
+					expect(config).toMatchObject({ enabled: true, provider: sandboxProvider });
+					expect(config).not.toHaveProperty('egress', 'none');
+				}
+			},
+		);
+
 		it('returns a disabled config when sandboxes are not enabled', async () => {
 			const { service } = createSandboxService({
 				config: { sandboxEnabled: false, sandboxProvider: 'daytona', sandboxTimeout: 42 },
@@ -448,6 +478,42 @@ describe('InstanceAiSandboxService', () => {
 				enabled: true,
 				provider: 'n8n-sandbox',
 				ephemeral: true,
+			});
+		});
+
+		it('omits the assistant shared volume when the flag is off', () => {
+			const { service } = createSandboxService({
+				config: {
+					sandboxEnabled: true,
+					sandboxProvider: 'n8n-sandbox',
+					n8nSandboxServiceUrl: 'https://env.sandbox',
+					sandboxSharedVolumeEnabled: false,
+				},
+			});
+
+			expect(service.getSandboxConfigFromEnv()).not.toHaveProperty('volumes');
+		});
+
+		it('attaches the versioned assistant shared volume when the flag is on', () => {
+			const { service } = createSandboxService({
+				config: {
+					sandboxEnabled: true,
+					sandboxProvider: 'n8n-sandbox',
+					n8nSandboxServiceUrl: 'https://env.sandbox',
+					sandboxSharedVolumeEnabled: true,
+				},
+			});
+
+			expect(service.getSandboxConfigFromEnv()).toMatchObject({
+				enabled: true,
+				provider: 'n8n-sandbox',
+				volumes: [
+					{
+						name: `n8n-assistant-${getN8nVersion()}`,
+						mountPath: '/mnt/assistant',
+						optional: true,
+					},
+				],
 			});
 		});
 	});

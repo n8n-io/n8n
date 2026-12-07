@@ -1,5 +1,6 @@
 import {
 	buildPromotionBranchName,
+	buildPromotionCaPathConfig,
 	buildHttpsGitConfig,
 	buildSshCommand,
 	checkoutBranchName,
@@ -31,6 +32,7 @@ describe('promotions-git.utils', () => {
 				'all_proxy',
 				'GIT_SSL_CAINFO',
 				'GIT_SSL_CAPATH',
+				'SSL_CERT_DIR',
 			]) {
 				delete process.env[key];
 			}
@@ -73,6 +75,46 @@ describe('promotions-git.utils', () => {
 
 			expect(config).toContain('http.sslCAInfo=/certs/bundle.crt');
 			expect(config).toContain('http.sslCAPath=/certs');
+		});
+
+		// Source Control uses this helper too, and must keep its behavior.
+		it('ignores SSL_CERT_DIR', () => {
+			process.env.SSL_CERT_DIR = '/opt/custom-certificates';
+
+			const config = buildHttpsGitConfig({ repositoryUrl: 'https://github.com/user/repo.git' });
+
+			expect(config.some((entry) => entry.startsWith('http.sslCAPath='))).toBe(false);
+		});
+	});
+
+	describe('buildPromotionCaPathConfig', () => {
+		const originalEnv = process.env;
+
+		beforeEach(() => {
+			process.env = { ...originalEnv };
+			delete process.env.GIT_SSL_CAPATH;
+			delete process.env.SSL_CERT_DIR;
+		});
+
+		afterEach(() => {
+			process.env = originalEnv;
+		});
+
+		it('trusts the custom certificates of the n8n process through SSL_CERT_DIR', () => {
+			process.env.SSL_CERT_DIR = '/opt/custom-certificates';
+
+			expect(buildPromotionCaPathConfig()).toEqual(['http.sslCAPath=/opt/custom-certificates']);
+		});
+
+		it('leaves the CA path to GIT_SSL_CAPATH when it is set', () => {
+			process.env.GIT_SSL_CAPATH = '/certs';
+			process.env.SSL_CERT_DIR = '/opt/custom-certificates';
+
+			expect(buildPromotionCaPathConfig()).toEqual([]);
+		});
+
+		it('adds nothing without SSL_CERT_DIR', () => {
+			expect(buildPromotionCaPathConfig()).toEqual([]);
 		});
 	});
 

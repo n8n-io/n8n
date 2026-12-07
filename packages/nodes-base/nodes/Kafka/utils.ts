@@ -17,13 +17,17 @@ import type {
 	INode,
 	INodeExecutionData,
 	FunctionsBase,
+	NodeEgressFilter,
 	RequestHelperFunctions,
 } from 'n8n-workflow';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
 import { raceAbort } from '@n8n/utils/race-abort';
 import { sleep } from '@n8n/utils/sleep';
-import { jsonParse, NodeOperationError } from 'n8n-workflow';
+
+import type { ClientCredentialsConfig } from '../../credentials/common/client-credentials';
+import { createClientCredentialsTokenSource } from '../../credentials/common/client-credentials';
+import { getCredentialOwnRequestAllowedDomains, jsonParse, NodeOperationError } from 'n8n-workflow';
 import { OperationalError, UserError } from '@n8n/errors';
 import http from 'node:http';
 import https from 'node:https';
@@ -108,15 +112,31 @@ export interface KafkaCredentials {
 
 interface SchemaRegistryCredentials {
 	url: string;
-	authentication: 'none' | 'basicAuth';
+	authentication: 'none' | 'basicAuth' | 'oAuth2ClientCredentials';
 	username?: string;
 	password?: string;
+	tokenUrl?: string;
+	clientId?: string;
+	clientSecret?: string;
+	scope?: string;
+	sendCredentialsIn?: string;
+	allowedDomains?: string;
+	ca?: string;
+	cert?: string;
+	key?: string;
 }
 
-interface SchemaRegistryOptions {
-	host: string;
-	auth?: { username: string; password: string };
+/**
+ * What the registry connection needs: `client` goes to the constructor, `tls` to the agent,
+ * and `oauth` to the token source that signs each request.
+ */
+interface ResolvedRegistryConnection {
+	client: { host: string; auth?: { username: string; password: string } };
+	tls?: TlsMaterial;
+	oauth?: ClientCredentialsConfig;
 }
+
+type TlsMaterial = { ca?: string; cert?: string; key?: string };
 
 type ResolveOffsetMode = 'immediately' | 'onCompletion' | 'onSuccess' | 'onStatus';
 
@@ -147,6 +167,33 @@ export function formatAndValidatePem(value: string, fieldName: string): string {
 	return formatted;
 }
 
+/**
+ * Reads the three PEM credential fields, rejecting a client certificate that
+ * arrives without its private key. Shared by the broker and the Schema Registry
+ * so both refuse the same half-configured mTLS setup.
+ * @param credentials - The decrypted credential holding the PEM fields
+ * @param subject - What the fields belong to, used in the error message
+ */
+export function readTlsMaterial(credentials: TlsMaterial, subject: string): TlsMaterial {
+	const cert = credentials.cert?.trim() ? credentials.cert : undefined;
+	const key = credentials.key?.trim() ? credentials.key : undefined;
+	const ca = credentials.ca?.trim() ? credentials.ca : undefined;
+
+	// A client certificate and its private key are only meaningful together.
+	if (Boolean(cert) !== Boolean(key)) {
+		throw new UserError(
+			`${subject} mTLS needs both a client certificate and a client private key`,
+			{
+				level: 'warning',
+				description:
+					'Set both the "Client Certificate" and "Client Private Key" credential fields, or clear both.',
+			},
+		);
+	}
+
+	return { ca, cert, key };
+}
+
 /** kafkajs's `tls.ConnectionOptions` fields take Buffers, the v2 library takes strings. */
 function toPemBuffer(value: string, fieldName: string): Buffer {
 	return Buffer.from(formatAndValidatePem(value, fieldName));
@@ -164,19 +211,8 @@ function toPemBuffer(value: string, fieldName: string): Buffer {
 export function resolveKafkaSsl(credentials: KafkaCredentials): ConnectionOptions | boolean {
 	if (!credentials.ssl) return false;
 
-	const cert = credentials.cert?.trim() ? credentials.cert : undefined;
-	const key = credentials.key?.trim() ? credentials.key : undefined;
-	const ca = credentials.ca?.trim() ? credentials.ca : undefined;
+	const { ca, cert, key } = readTlsMaterial(credentials, 'Kafka');
 	const allowUnauthorized = credentials.allowUnauthorizedCerts === true;
-
-	// A client certificate and its private key are only meaningful together.
-	if (Boolean(cert) !== Boolean(key)) {
-		throw new UserError('Kafka mTLS needs both a client certificate and a client private key', {
-			level: 'warning',
-			description:
-				'Set both the "Client Certificate" and "Client Private Key" credential fields, or clear both.',
-		});
-	}
 
 	// Nothing beyond plain server-side TLS configured: keep the boolean form so
 	// existing SSL-only and SASL credentials are completely unaffected.
@@ -489,16 +525,31 @@ export function sanitizeRegistryError(error: unknown) {
 }
 
 /**
+ * The TLS helpers are shared with the broker path and raise a plain `UserError`. Here it
+ * becomes a node error, like every other configuration problem in this file, so the
+ * trigger can name one class instead of catching every `UserError` a helper can throw.
+ */
+function asNodeError<T>(ctx: Pick<FunctionsBase, 'getNode'>, read: () => T): T {
+	try {
+		return read();
+	} catch (error) {
+		if (!(error instanceof UserError)) throw error;
+		// Given the error itself, so the message, the description and the cause all carry over
+		throw new NodeOperationError(ctx.getNode(), error);
+	}
+}
+
+/**
  * Resolves the Confluent Schema Registry connection options, preferring a
  * selected `schemaRegistryApi` credential over the legacy URL node parameter
  * @param ctx - The execution context (node or trigger)
  * @param fallbackUrl - The `schemaRegistryUrl` node parameter, used when no credential is selected
- * @returns Options for the `SchemaRegistry` constructor
+ * @returns The constructor options and, separately, any TLS material for the agent
  */
 export async function getSchemaRegistryOptions(
 	ctx: Pick<FunctionsBase, 'getNode' | 'getCredentials'>,
 	fallbackUrl: string,
-): Promise<SchemaRegistryOptions> {
+): Promise<ResolvedRegistryConnection> {
 	const emptyConfigError = () =>
 		new NodeOperationError(
 			ctx.getNode(),
@@ -510,7 +561,7 @@ export async function getSchemaRegistryOptions(
 		if (!host) {
 			throw emptyConfigError();
 		}
-		return { host };
+		return { client: { host } };
 	}
 
 	const credentials = await ctx.getCredentials<SchemaRegistryCredentials>('schemaRegistryApi');
@@ -520,7 +571,18 @@ export async function getSchemaRegistryOptions(
 		throw emptyConfigError();
 	}
 
-	const options: SchemaRegistryOptions = { host };
+	const connection: ResolvedRegistryConnection = { client: { host } };
+
+	const tls = asNodeError(ctx, () => {
+		const { ca, cert, key } = readTlsMaterial(credentials, 'Schema Registry');
+		if (!(ca ?? cert)) return undefined;
+		return {
+			...(ca ? { ca: formatAndValidatePem(ca, 'Schema Registry CA certificate') } : {}),
+			...(cert ? { cert: formatAndValidatePem(cert, 'Schema Registry client certificate') } : {}),
+			...(key ? { key: formatAndValidatePem(key, 'Schema Registry client private key') } : {}),
+		};
+	});
+	if (tls) connection.tls = tls;
 
 	if (credentials.authentication === 'basicAuth') {
 		if (!(credentials.username && credentials.password)) {
@@ -529,10 +591,63 @@ export async function getSchemaRegistryOptions(
 				'Username and password are required for Schema Registry Basic Auth',
 			);
 		}
-		options.auth = { username: credentials.username, password: credentials.password };
+		connection.client.auth = { username: credentials.username, password: credentials.password };
 	}
 
-	return options;
+	if (credentials.authentication === 'oAuth2ClientCredentials') {
+		if (!(credentials.tokenUrl && credentials.clientId && credentials.clientSecret)) {
+			throw new NodeOperationError(
+				ctx.getNode(),
+				'Token URL, client ID and client secret are required for Schema Registry OAuth2',
+			);
+		}
+		connection.oauth = {
+			tokenUrl: credentials.tokenUrl,
+			clientId: credentials.clientId,
+			clientSecret: credentials.clientSecret,
+			scope: credentials.scope,
+			sendCredentialsIn: credentials.sendCredentialsIn,
+			allowedDomains: getCredentialOwnRequestAllowedDomains({ ...credentials }),
+		};
+	}
+
+	return connection;
+}
+
+const rejectTarget = (ctx: Pick<FunctionsBase, 'getNode'>, description: string) =>
+	new NodeOperationError(ctx.getNode(), 'Verify your Schema Registry configuration', {
+		description,
+	});
+
+/** Parses one absolute http(s) target, so a scheme the client cannot use is named as such. */
+function parseTarget(ctx: Pick<FunctionsBase, 'getNode'>, rawUrl: string, label: string): URL {
+	let parsed: URL;
+	try {
+		parsed = new URL(rawUrl);
+	} catch {
+		throw rejectTarget(ctx, `The ${label} is not a valid URL`);
+	}
+	if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+		throw rejectTarget(ctx, `The ${label} must use http or https`);
+	}
+	return parsed;
+}
+
+/**
+ * Allows one parsed target, so the address the client connects to is the address
+ * the egress rules were checked against. Parsing is separate because a
+ * misconfiguration the user can see, such as http with TLS material, is worth
+ * naming before the egress rules speak.
+ */
+async function assertAllowedTarget(
+	ctx: Pick<FunctionsBase, 'getNode'>,
+	parsed: URL,
+	filter: NodeEgressFilter,
+): Promise<void> {
+	const result = await filter.validateUrl(parsed);
+	if (!result.ok) {
+		throw rejectTarget(ctx, result.error.message);
+	}
 }
 
 /**
@@ -549,44 +664,52 @@ export async function createSchemaRegistry(
 	},
 	fallbackUrl: string,
 ): Promise<SchemaRegistry> {
-	const options = await getSchemaRegistryOptions(ctx, fallbackUrl);
+	const { client, tls, oauth } = await getSchemaRegistryOptions(ctx, fallbackUrl);
 
 	const filter = ctx.helpers.getSecureEgressFilter();
+	const parsed = parseTarget(ctx, client.host, 'Schema Registry URL');
 
-	// Parse the configured host once. A valid registry host is an absolute
-	// http(s) URL; if it does not parse or uses an unexpected scheme, reject so
-	// the validated target always matches the target the client connects to.
-	let parsed: URL;
-	try {
-		parsed = new URL(options.host);
-	} catch {
-		throw new NodeOperationError(ctx.getNode(), 'Verify your Schema Registry configuration', {
-			description: 'The Schema Registry URL is not a valid URL',
-		});
-	}
-	if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-		throw new NodeOperationError(ctx.getNode(), 'Verify your Schema Registry configuration', {
-			description: 'The Schema Registry URL must use http or https',
-		});
+	if (tls && parsed.protocol !== 'https:') {
+		throw rejectTarget(
+			ctx,
+			'The credential carries TLS material, so the Schema Registry URL must use https',
+		);
 	}
 
-	// Validate the target host against the configured egress rules before any
-	// request, covering direct/resolved IPs without DNS.
-	const result = await filter.validateUrl(parsed);
-	if (!result.ok) {
-		throw new NodeOperationError(ctx.getNode(), 'Verify your Schema Registry configuration', {
-			description: result.error.message,
-		});
-	}
+	await assertAllowedTarget(ctx, parsed, filter);
 
 	// Connect using the canonical href so the client re-parses the exact
 	// authority we validated, and validate the resolved addresses at connect
 	// time via the secure lookup.
 	const agent =
 		parsed.protocol === 'https:'
-			? new https.Agent({ lookup: filter.createSecureLookup() })
+			? new https.Agent({ lookup: filter.createSecureLookup(), ...tls })
 			: new http.Agent({ lookup: filter.createSecureLookup() });
-	return new SchemaRegistry({ ...options, host: parsed.href, agent });
+
+	if (!oauth) {
+		return new SchemaRegistry({ ...client, host: parsed.href, agent });
+	}
+
+	// The token endpoint is a host of its own, so the user has to allow it too.
+	const tokenUrl = parseTarget(ctx, String(oauth.tokenUrl), 'token URL');
+	await assertAllowedTarget(ctx, tokenUrl, filter);
+	const tokenSource = createClientCredentialsTokenSource({ ...oauth, tokenUrl: tokenUrl.href });
+
+	return new SchemaRegistry({
+		...client,
+		host: parsed.href,
+		agent,
+		middlewares: [
+			() => ({
+				async prepareRequest(next) {
+					const request = await next();
+					return request.enhance({
+						headers: { Authorization: `Bearer ${await tokenSource.getToken()}` },
+					});
+				},
+			}),
+		],
+	});
 }
 
 /**
@@ -602,7 +725,9 @@ export async function setSchemaRegistry(ctx: ITriggerFunctions) {
 			const schemaRegistryUrl = ctx.getNodeParameter('schemaRegistryUrl', 0) as string;
 			return await createSchemaRegistry(ctx, schemaRegistryUrl);
 		} catch (error) {
-			// Credential/config misconfiguration must fail loudly at activation
+			// Credential and configuration mistakes must fail loudly at activation, or a
+			// malformed PEM or a half-configured mTLS pair would warn and leave the trigger
+			// running with no registry. Everything this file raises for one is a node error.
 			if (error instanceof NodeOperationError) {
 				throw error;
 			}

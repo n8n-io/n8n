@@ -1,6 +1,7 @@
 import type { ProviderOptions } from '@ai-sdk/provider-utils';
 import type { TelemetryOptions, ToolCallRepairFunction, ToolSet } from 'ai';
 import { createAbortError } from '../../sdk/abort';
+import { isCancellation } from '../../sdk/cancellation';
 
 import {
 	buildCheckpointOptions,
@@ -74,8 +75,10 @@ import { AgentMessageList, type SerializedMessageList } from '../model/message-l
 import { createModelTokenCounter } from '../model/model-token-counter';
 import { getEffectiveAnthropicCacheTtl } from '../model/prompt-cache';
 import { activateSkillDependencyTools } from '../skills/skill-dependency-tools';
+import type { MemoryTaskInfo } from '../memory/scoped-memory-task-runner';
 import { BackgroundTaskTracker } from '../state/background-task-tracker';
 import { AgentEventBus, type AgentAbortScope } from '../state/event-bus';
+import { OutputLimitReachedError } from '../model/output-limit-reached-error';
 import { generateRunId, RunStateManager, StaleResumeError } from '../state/run-state';
 import { startStreamSession } from '../streaming/stream-session';
 import type { StreamWriterGuard } from '../streaming/stream-writer-guard';
@@ -224,6 +227,9 @@ export class AgentRuntime {
 
 	private backgroundTasks = new BackgroundTaskTracker();
 
+	/** The title call that this run started. Never rejects. */
+	private titleTask?: Promise<void>;
+
 	private toolCatalog: ToolCatalog | undefined;
 
 	private runId: string;
@@ -310,6 +316,25 @@ export class AgentRuntime {
 	async dispose(): Promise<void> {
 		this.eventBus.dispose();
 		await this.backgroundTasks.flush();
+	}
+
+	/**
+	 * Wait until no background task (title, observer, reflector, episodic
+	 * memory, side-call usage reports) is in flight, including tasks scheduled
+	 * while waiting, for a bounded number of rounds. Unlike `dispose()`,
+	 * nothing is torn down. True when nothing is left in flight.
+	 */
+	async waitForBackgroundTasks(): Promise<boolean> {
+		return await this.backgroundTasks.drain();
+	}
+
+	get pendingBackgroundTaskCount(): number {
+		return this.backgroundTasks.pendingCount;
+	}
+
+	/** Memory tasks (observer, reflector, episodic) that are queued or running. */
+	getInFlightMemoryTasks(): MemoryTaskInfo[] {
+		return this.memory.getInFlightMemoryTasks();
 	}
 
 	/** Return the latest state snapshot. */
@@ -435,6 +460,7 @@ export class AgentRuntime {
 				runId: _rid,
 				toolCallId: _tcid,
 				onResumeClaimed: _onResumeClaimed,
+				continuationInstruction,
 				hostMetadata,
 				...callerExecOptions
 			} = options;
@@ -463,6 +489,10 @@ export class AgentRuntime {
 			};
 
 			await this.prepareResumeMemory(list, state.persistence);
+			if (continuationInstruction) {
+				list.setToolContinuation(options.toolCallId, continuationInstruction);
+			}
+			if (isCancellation(resumeData)) list.clearToolContinuationInstruction();
 
 			const ctx: LoopContext = {
 				list,
@@ -583,6 +613,9 @@ export class AgentRuntime {
 			throw new StaleResumeError(`No suspended run found for runId: ${this.runId}`);
 		}
 
+		if (options.continuationInstruction && Object.keys(state.pendingToolCalls).length !== 1) {
+			throw new Error('Refreshing history on resume requires one pending tool call');
+		}
 		const toolCall = state.pendingToolCalls[options.toolCallId];
 		if (!toolCall) {
 			throw new StaleResumeError(`No tool call found for toolCallId: ${options.toolCallId}`);
@@ -660,6 +693,7 @@ export class AgentRuntime {
 
 	private async generateResumedRun(ctx: LoopContext): Promise<GenerateResult> {
 		const sink = new GenerateSink(this.createRunServices());
+		this.startTitleGeneration(ctx.list, ctx.options);
 		const rawResult = await this.telemetry.withRootSpan(
 			'generate',
 			ctx.options,
@@ -749,7 +783,9 @@ export class AgentRuntime {
 		await this.ensureModelCost();
 		const normalizedInput = normalizeInput(input);
 		incrementMessageCount(options?.executionCounter);
-		return await this.buildMessageList(normalizedInput, options);
+		const list = await this.buildMessageList(normalizedInput, options);
+		this.startTitleGeneration(list, options);
+		return list;
 	}
 
 	/**
@@ -811,7 +847,6 @@ export class AgentRuntime {
 			modelId: this.modelIdString,
 			applyCost: (usage) => this.applyCost(usage),
 			saveToMemory: async (list, options) => await this.memory.saveToMemory(list, options),
-			maybeGenerateTitle: async (list, options) => await this.maybeGenerateTitle(list, options),
 			flushTelemetry: async (options) => await this.telemetry.flush(options),
 			cleanupRun: async () => await this.cleanupRun(),
 			updateState: (patch) => this.updateState(patch),
@@ -820,11 +855,16 @@ export class AgentRuntime {
 		};
 	}
 
-	/** Fire-and-forget (or sync, if configured) thread-title generation at end of turn. */
-	private async maybeGenerateTitle(
+	/**
+	 * Starts the thread-title call when the run starts, beside the agent loop. The
+	 * title then does not depend on how the turn ends, and a long turn shows its
+	 * title while it runs. The input is already stored, so the thread exists.
+	 * Resumed runs call it too: the call does nothing when the thread has a title.
+	 */
+	private startTitleGeneration(
 		list: AgentMessageList,
 		options: (RunOptions & ExecutionOptions) | undefined,
-	): Promise<void> {
+	): void {
 		if (!this.config.titleGeneration || !options?.persistence?.threadId || !this.config.memory) {
 			return;
 		}
@@ -841,12 +881,16 @@ export class AgentRuntime {
 			...(options.titleText !== undefined ? { titleText: options.titleText } : {}),
 			executionCounter: options.executionCounter,
 			onSideCallUsage: options.onSideCallUsage,
+			onThreadTitle: options.onThreadTitle,
 			promptCaching: this.config.promptCaching,
 		});
 		this.backgroundTasks.track(titlePromise);
-		if (this.config.titleGeneration.sync) {
-			await titlePromise;
-		}
+		this.titleTask = titlePromise;
+	}
+
+	/** With `titleGeneration.sync`, waits for the title call of this run to settle. */
+	private async settleTitle(): Promise<void> {
+		if (this.config.titleGeneration?.sync && this.titleTask) await this.titleTask;
 	}
 
 	/**
@@ -1030,6 +1074,7 @@ export class AgentRuntime {
 			executionCounter: ctx.options?.executionCounter,
 			guardrails: ctx.options?.guardrails,
 			approvalContext: ctx.options?.approvalContext,
+			hostContext: ctx.options?.hostContext,
 			abortSignal: ctx.abortScope.signal,
 			isAborted: () => ctx.abortScope.isAborted,
 		};
@@ -1063,6 +1108,11 @@ export class AgentRuntime {
 		// Save the resumed results before the next model call, so a reader of memory during
 		// the rest of the turn sees them settled, such as the user's answers in a question card.
 		await this.memory.persistTurnDelta(ctx.list, ctx.options);
+		if (ctx.list.hasToolContinuation(pendingResume.resumeToolCallId)) {
+			await this.memory.refreshHistoryForContinuation(ctx.list, ctx.options, ctx.abortScope.signal);
+			this.assertNotAborted(ctx.abortScope);
+			ctx.list.completeToolContinuation(pendingResume.resumeToolCallId);
+		}
 		// Resumed tool results form a new observation boundary before the next model call.
 		await this.memory.maybeObserveMidRun(ctx.list, ctx.options);
 		if (resumedTurnEnds(ctx.list.messages(), pendingResume.resumeToolCallId, toolMap)) {
@@ -1096,6 +1146,7 @@ export class AgentRuntime {
 			return { suspended: false };
 		}
 		this.assertNotAborted(ctx.abortScope);
+		ctx.list.clearToolContinuationInstruction();
 		// Before the response joins the list, so the measurement matches the request.
 		await this.memory.recordModelCallUsage(ctx.list, turn.usage);
 		for (const message of ctx.list.inputDelta()) ctx.acceptedInputIds.add(message.id);
@@ -1106,7 +1157,12 @@ export class AgentRuntime {
 		sink.onTurnFolded?.();
 
 		if (turn.aiFinishReason !== 'tool-calls') {
-			if (turn.errorReason) throw new Error(turn.errorReason.message);
+			if (turn.errorReason) {
+				const { message } = turn.errorReason;
+				throw turn.aiFinishReason === 'length'
+					? new OutputLimitReachedError(message, modelCallContext.outputLimit)
+					: new Error(message);
+			}
 			state.structuredOutput = turn.structuredOutput;
 			this.emitTurnEnd(turn.newMessages, extractSettledToolCalls(turn.newMessages));
 			state.reachedStopCondition = true;
@@ -1165,6 +1221,7 @@ export class AgentRuntime {
 			providerOptions: prompt.providerOptions,
 			outputSpec: staticContext.outputSpec,
 			maxOutputTokens: staticContext.maxOutputTokens,
+			outputLimit: staticContext.outputLimit,
 			aiSdkOptions: this.buildAiSdkOptions(tools.toolMap, options),
 			onInputRejected: this.createInputRejectionHandler(ctx),
 			onToolInputStart: this.createWorkspacePrewarmHandler(tools.toolMap),
@@ -1497,6 +1554,8 @@ export class AgentRuntime {
 				await this.telemetry.withRootSpan(operation, options, runId, fn),
 			runLoop: async (guard) => {
 				this.writeMcpConnectionWarnings(guard);
+				// A resumed run tries the title again when the first attempt did not store one.
+				if (ctx.list) this.startTitleGeneration(ctx.list, ctx.options);
 				const resolvedList = ctx.list ?? (await this.initRun(ctx.input, ctx.options));
 				list = resolvedList;
 				sink = new StreamSink(guard, this.createRunServices(), ctx.options);
@@ -1581,6 +1640,8 @@ export class AgentRuntime {
 			finishReason,
 		});
 		await this.memory.persistTurnDelta(list, options);
+		// A suspended turn ends the run for the host, so a sync title must be stored by then too.
+		await this.settleTitle();
 	}
 
 	/**
@@ -1613,6 +1674,8 @@ export class AgentRuntime {
 
 	/** Clean up stored state for a run when it finishes without re-suspending. */
 	private async cleanupRun(): Promise<void> {
+		// Failed and cancelled runs end here too. A sync title must be stored before the run returns.
+		await this.settleTitle();
 		try {
 			await this.runState.complete(this.runId, this.getState());
 		} catch (error) {

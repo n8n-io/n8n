@@ -28,9 +28,11 @@ import type { TimelineItem } from '../../session-timeline.types';
 import {
 	isErroredToolCallTimelineItem,
 	timelineItemErrorMessage,
+	timelineItemGuardrailStop,
 } from '../../session-timeline.utils';
 import { getToolOutputAttachments } from '../../utils/tool-output-files';
 import { formatToolNameForDisplay, resolveToolNameForDisplay } from '../../utils/toolDisplayName';
+import AgentChatGuardrailStopCallout from '../AgentChatGuardrailStopCallout.vue';
 import AgentChatMessageAttachments from '../AgentChatMessageAttachments.vue';
 import SessionTimelinePill from '../SessionTimelinePill.vue';
 
@@ -87,8 +89,15 @@ const isInterrupted = computed(() => props.item.activityStatus === 'interrupted'
 
 const canExpand = computed(() => !isRunning.value && !isInterrupted.value);
 
+const guardrailStop = computed(() => timelineItemGuardrailStop(props.item));
+
 const error = computed((): string | undefined => {
-	if (props.item.activityStatus === 'waiting' || isRunning.value || isInterrupted.value) {
+	if (
+		props.item.activityStatus === 'waiting' ||
+		isRunning.value ||
+		isInterrupted.value ||
+		guardrailStop.value
+	) {
 		return undefined;
 	}
 	if (props.item.activityStatus !== 'failed' && !isErroredToolCallTimelineItem(props.item)) {
@@ -154,6 +163,13 @@ const { isOpen } = useTimelineItemExpansion({
 									size="medium"
 									:class="$style.interruptedIcon"
 								/>
+								<N8nIcon
+									v-else-if="guardrailStop"
+									icon="crosshair"
+									size="medium"
+									:class="$style.guardrailIcon"
+									data-test-id="timeline-guardrail-icon"
+								/>
 								<N8nTooltip v-else-if="error" placement="top">
 									<template #content>{{ errorTooltip }}</template>
 									<N8nIcon icon="circle-alert" color="danger" size="medium" />
@@ -185,6 +201,9 @@ const { isOpen } = useTimelineItemExpansion({
 							{{ i18n.baseText('agentSessions.timeline.input') }}
 						</N8nText>
 						<ToolDataBlock data-test-id="timeline-tool-input" :value="item.toolInput" />
+					</N8nAiActivityStepResultSection>
+					<N8nAiActivityStepResultSection v-if="guardrailStop" :class="$style.toolSection">
+						<AgentChatGuardrailStopCallout :stop="guardrailStop" :class="$style.errorCallout" />
 					</N8nAiActivityStepResultSection>
 					<N8nAiActivityStepResultSection v-if="error" :class="$style.toolSection">
 						<N8nCallout theme="danger" :class="$style.errorCallout">
@@ -230,7 +249,7 @@ const { isOpen } = useTimelineItemExpansion({
 
 <style module lang="scss">
 .step .activityButton {
-	--ai-activity-step--padding: var(--spacing--2xs);
+	--n8n-ai-activity-step--padding: var(--spacing--2xs);
 	--button--color--background-hover: var(--background--hover);
 	--button--color--background-active: var(--background--active);
 }
@@ -238,19 +257,23 @@ const { isOpen } = useTimelineItemExpansion({
 .step {
 	margin-inline: var(--spacing--2xs);
 
-	--ai-activity-step--color: var(--text-color--subtle);
+	--n8n-ai-activity-step--color: var(--text-color--subtle);
 }
 
 .failed {
-	--ai-activity-step--color: var(--color--text--danger);
+	--n8n-ai-activity-step--color: var(--color--text--danger);
 }
 
 .interrupted {
-	--ai-activity-step--color: var(--text-color--disabled);
+	--n8n-ai-activity-step--color: var(--text-color--disabled);
 
 	button:hover {
 		color: var(--text-color--disabled);
 	}
+}
+
+.guardrailIcon {
+	color: var(--icon-color--info);
 }
 
 .interruptedIcon {

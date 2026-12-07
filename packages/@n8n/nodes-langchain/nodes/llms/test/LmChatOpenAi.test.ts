@@ -139,6 +139,34 @@ describe('LmChatOpenAi', () => {
 			});
 		});
 
+		describe('default model', () => {
+			const modelProperties = () =>
+				lmChatOpenAi.description.properties.filter((property) => property?.name === 'model');
+
+			it('defaults every node version to gpt-6.1-terra', () => {
+				const defaults = modelProperties().map((property) => property.default);
+				expect(defaults).toEqual(['gpt-6.1-terra', { mode: 'list', value: 'gpt-6.1-terra' }]);
+			});
+
+			it('sends the default model to the client for a new node', async () => {
+				const mockContext = setupMockContext({ typeVersion: 1.3 });
+				const defaultModel = modelProperties().find(
+					(property) => typeof property.default === 'object',
+				)?.default as { value: string };
+				mockContext.getNodeParameter = vi.fn().mockImplementation((paramName: string) => {
+					if (paramName === 'model.value') return defaultModel.value;
+					if (paramName === 'options') return {};
+					return undefined;
+				});
+
+				await lmChatOpenAi.supplyData.call(mockContext, 0);
+
+				expect(MockedChatOpenAI).toHaveBeenCalledWith(
+					expect.objectContaining({ model: 'gpt-6.1-terra' }),
+				);
+			});
+		});
+
 		describe('reasoning effort visibility', () => {
 			const visibleOptions = (model: string, optionValues: INodeParameters = {}) => {
 				const { description } = new LmChatOpenAi();
@@ -189,7 +217,7 @@ describe('LmChatOpenAi', () => {
 				return (optionList ?? []).map((option) => option.value);
 			};
 
-			it.each(['o1', 'o3-mini', 'gpt-5-mini'])(
+			it.each(['o1', 'o3-mini', 'gpt-5-mini', 'gpt-6.1-terra'])(
 				'shows it for the OpenAI reasoning model %s',
 				(model) => {
 					const visible = visibleOptions(model);
