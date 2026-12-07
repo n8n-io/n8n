@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
 import { nextTick, ref, computed, reactive, type Component } from 'vue';
+import { createWebHistory, type RouterHistory } from 'vue-router';
 import { createPinia, setActivePinia } from 'pinia';
 import {
 	AGENT_SAFE_TESTING_FLAG,
@@ -74,6 +75,7 @@ vi.mock('@/experiments/agentBuilder/stores/agentBuilder.store', () => ({
 }));
 const routerPush = vi.fn();
 const routerReplace = vi.fn();
+let routerHistory: RouterHistory | undefined;
 const routeQuery = reactive<Record<string, string | undefined>>({});
 const routeParams = reactive({ projectId: 'p1', agentId: 'a1' });
 // A single reactive `route` (rather than a fresh plain object per `useRoute()`
@@ -124,11 +126,13 @@ const {
 		canUnpublish: { value: true },
 	},
 }));
-vi.mock('vue-router', () => ({
+vi.mock('vue-router', async (importOriginal) => ({
+	createWebHistory: (await importOriginal<typeof import('vue-router')>()).createWebHistory,
 	useRouter: () => ({
 		push: routerPush,
 		replace: routerReplace,
 		resolve: () => ({ href: '#' }),
+		options: { history: routerHistory },
 	}),
 	useRoute: () => routeState,
 	onBeforeRouteLeave: (guard: RouteGuard) => {
@@ -2073,12 +2077,35 @@ describe('AgentBuilderView — preview routing', () => {
 		expect(localStorage.getItem('N8N_AGENT_PREVIEW_OPEN:p1:a1')).toBe(expectedStored);
 	});
 
-	it('hands the pending session fix from history state to the Assistant once and clears it', async () => {
-		handoffMock.mockReturnValueOnce(true);
+	it('clears the pending session fix before handing it to the Assistant and closing preview', async ({
+		onTestFinished,
+	}) => {
 		getAgentMock.mockResolvedValue(makeAgentResponse({ activeVersionId: 'v1' }));
 		localStorage.setItem('N8N_AGENT_AI_PANEL_OPEN:p1:a1', 'false');
+		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+		routeQuery.continueSessionId = 'thread-1';
+		fetchedSessionThreads.push({ id: 'thread-1', updatedAt: '2026-01-01T00:00:00Z' });
 		const text = 'Find and fix the errors in session thread-1';
-		history.replaceState({ [PENDING_ASSISTANT_HANDOFF_STATE]: { threadId: 'thread-1', text } }, '');
+		const webHistory = createWebHistory();
+		routerHistory = webHistory;
+		onTestFinished(() => {
+			webHistory.destroy();
+			routerHistory = undefined;
+		});
+		webHistory.replace(webHistory.location, {
+			[PENDING_ASSISTANT_HANDOFF_STATE]: { threadId: 'thread-1', text },
+			existingState: 'keep',
+		});
+		const location = window.location.href;
+		handoffMock.mockImplementationOnce(() => {
+			expect(window.location.href).toBe(location);
+			expect(history.state).toMatchObject({
+				[PENDING_ASSISTANT_HANDOFF_STATE]: null,
+				existingState: 'keep',
+			});
+			expect(webHistory.state[PENDING_ASSISTANT_HANDOFF_STATE]).toBeNull();
+			return true;
+		});
 
 		const wrapper = await renderView();
 		await flushPromises();
@@ -2094,10 +2121,9 @@ describe('AgentBuilderView — preview routing', () => {
 			{ text, prefillType: 'handoff_agent_change_request' },
 		);
 		expect(setPrefillMock).not.toHaveBeenCalled();
-		expect(routerReplace).toHaveBeenCalledWith(
+		expect(routerPush).toHaveBeenCalledWith(
 			expect.objectContaining({
-				state: { [PENDING_ASSISTANT_HANDOFF_STATE]: null },
-				force: true,
+				name: AGENT_BUILDER_VIEW,
 			}),
 		);
 	});

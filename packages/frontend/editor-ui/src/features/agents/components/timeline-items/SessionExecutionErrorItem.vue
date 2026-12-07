@@ -1,8 +1,7 @@
 <script lang="ts" setup>
-import { computed, inject } from 'vue';
+import { computed } from 'vue';
 import { useI18n } from '@n8n/i18n';
-import { N8nButton, N8nIcon, N8nText } from '@n8n/design-system';
-import { SESSION_TIMELINE_FIX_ERRORS_KEY } from '@/features/agents/components/agentChatInjectionKeys';
+import { N8nIcon, N8nText } from '@n8n/design-system';
 import { formatTimelineTime } from '@/features/agents/utils/timeline-time';
 import {
 	executionErrorLabel,
@@ -10,6 +9,7 @@ import {
 } from '@/features/agents/session-timeline.utils';
 
 import type { TimelineItem } from '@/features/agents/session-timeline.types';
+import SessionFixWithAssistantButton from './SessionFixWithAssistantButton.vue';
 
 const props = defineProps<{
 	item: TimelineItem;
@@ -18,18 +18,10 @@ const props = defineProps<{
 
 const i18n = useI18n();
 const time = computed(() => formatTimelineTime(props.item.timestamp));
-
-const fixErrors = inject(SESSION_TIMELINE_FIX_ERRORS_KEY, undefined);
-const showFixButton = computed(
-	() =>
-		(fixErrors?.isAvailable.value ?? false) &&
-		props.item.executionStatus !== 'interrupted' &&
-		!props.item.guardrailCode,
-);
 </script>
 
 <template>
-	<div :class="[$style.row, showFixButton && $style.withAction]">
+	<div :class="$style.row">
 		<span :class="$style.iconContainer">
 			<N8nIcon icon="circle-alert" color="danger" size="medium" />
 		</span>
@@ -37,15 +29,11 @@ const showFixButton = computed(
 			<N8nText step="xs" bold color="danger">
 				{{ executionErrorLabel(item, i18n) }}: {{ executionErrorMessage(item, i18n) }}
 			</N8nText>
-			<N8nButton
-				v-if="showFixButton"
-				variant="outline"
-				size="small"
-				icon="sparkles"
-				:label="i18n.baseText('agents.builder.preview.fixWithAssistant')"
+			<SessionFixWithAssistantButton
+				v-if="item.executionStatus !== 'interrupted' && !item.guardrailCode"
+				:class="$style.fixButton"
 				data-test-id="timeline-execution-error-fix"
 				data-attr="timeline-execution-error-fix"
-				@click="fixErrors?.fixErrors()"
 			/>
 		</div>
 		<N8nText step="xs" color="text-light" bold :class="$style.timestamp">{{ time }}</N8nText>
@@ -69,7 +57,7 @@ const showFixButton = computed(
 	gap: var(--spacing--2xs);
 	min-width: 0;
 }
-.withAction {
+.row:has(.fixButton) {
 	align-items: flex-start;
 }
 .iconContainer {

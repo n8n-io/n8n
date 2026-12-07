@@ -168,7 +168,6 @@ describe('SessionTimelineRow', () => {
 			row: { kind: 'execution-error', executionStatus: 'error' },
 			shown: true,
 		},
-		{ label: 'a failed tool call', row: { kind: 'tool', toolSuccess: false }, shown: false },
 		{ label: 'a successful tool call', row: { kind: 'tool', toolSuccess: true }, shown: false },
 		{ label: 'a skill', row: { kind: 'skill', skillName: 'Triage' }, shown: false },
 		{ label: 'a user message', row: { kind: 'user', content: 'hello' }, shown: false },
@@ -188,6 +187,39 @@ describe('SessionTimelineRow', () => {
 
 		expect(wrapper.find('[data-test-id="timeline-execution-error-fix"]').exists()).toBe(shown);
 	});
+
+	it.each([
+		{ toolSuccess: false, available: true, shown: true },
+		{ toolSuccess: false, available: false, shown: false },
+		{ toolSuccess: true, available: true, shown: false },
+	])(
+		'shows the expanded capability action with toolSuccess=$toolSuccess and Assistant availability=$available: $shown',
+		async ({ toolSuccess, available, shown }) => {
+			const fixErrors = vi.fn();
+			const wrapper = mount(SessionTimelineRow, {
+				props: { item: item({ toolSuccess }), selected: false },
+				global: {
+					stubs: STUBS,
+					provide: {
+						[SESSION_TIMELINE_FIX_ERRORS_KEY as symbol]: {
+							isAvailable: computed(() => available),
+							fixErrors,
+						},
+					},
+				},
+			});
+			const selector = '[data-test-id="timeline-capability-error-fix"]';
+
+			expect(wrapper.find(selector).exists()).toBe(false);
+			await wrapper.get('button[aria-expanded]').trigger('click');
+			const button = wrapper.find(selector);
+			expect(button.exists()).toBe(shown);
+			if (shown) {
+				await button.trigger('click');
+				expect(fixErrors).toHaveBeenCalledOnce();
+			}
+		},
+	);
 
 	it('does not render the failure icon for non-tool kinds', async () => {
 		const wrapper = await renderComponent(item({ kind: 'user', toolSuccess: false }));

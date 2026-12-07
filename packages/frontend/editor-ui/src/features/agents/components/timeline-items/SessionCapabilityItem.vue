@@ -33,6 +33,7 @@ import { getToolOutputAttachments } from '../../utils/tool-output-files';
 import { formatToolNameForDisplay, resolveToolNameForDisplay } from '../../utils/toolDisplayName';
 import AgentChatMessageAttachments from '../AgentChatMessageAttachments.vue';
 import SessionTimelinePill from '../SessionTimelinePill.vue';
+import SessionFixWithAssistantButton from './SessionFixWithAssistantButton.vue';
 
 const props = defineProps<{
 	item: TimelineItem;
@@ -190,6 +191,11 @@ const { isOpen } = useTimelineItemExpansion({
 						<N8nCallout theme="danger" :class="$style.errorCallout">
 							{{ error }}
 						</N8nCallout>
+						<SessionFixWithAssistantButton
+							:class="$style.fixButton"
+							data-test-id="timeline-capability-error-fix"
+							data-attr="timeline-capability-error-fix"
+						/>
 					</N8nAiActivityStepResultSection>
 					<N8nAiActivityStepResultSection
 						v-if="item.toolOutput !== undefined && !error"
@@ -317,5 +323,9 @@ const { isOpen } = useTimelineItemExpansion({
 	margin-top: var(--spacing--xs);
 	overflow-wrap: anywhere;
 	word-break: break-word;
+}
+
+.fixButton {
+	align-self: flex-start;
 }
 </style>

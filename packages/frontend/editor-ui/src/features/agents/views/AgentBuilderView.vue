@@ -347,13 +347,10 @@ function readPendingAssistantHandoffFromHistory() {
 }
 const pendingAssistantHandoff = ref(readPendingAssistantHandoffFromHistory());
 function clearPendingAssistantHandoff() {
+	const routerHistory = router.options.history;
+	// Clear the entry before the handoff can start another navigation.
+	routerHistory.replace(routerHistory.location, { [PENDING_ASSISTANT_HANDOFF_STATE]: null });
 	pendingAssistantHandoff.value = null;
-	void router.replace({
-		query: route.query,
-		hash: route.hash,
-		state: { [PENDING_ASSISTANT_HANDOFF_STATE]: null },
-		force: true,
-	});
 }
 const routePendingAgentId = ref(readPendingAgentIdFromHistory());
 const routePendingStarter = ref<AgentStarter | null>(readPendingStarterFromHistory());
