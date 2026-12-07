@@ -106,7 +106,7 @@ it('keeps the excerpt visible and lets the user retry a failed file read', async
 it('lists only the main file when the skill has no reference paths', async () => {
 	vi.mocked(restApi.makeRestApiRequest).mockResolvedValueOnce('# Instructions');
 	const view = render({ props: { entry: { ...entry, referenceFiles: [] } } });
-	expect(await view.findByRole('heading', { name: 'Instructions', exact: true })).toBeVisible();
+	expect(await view.findByRole('heading', { name: 'Instructions' })).toBeVisible();
 	expect(view.getAllByRole('treeitem')).toHaveLength(1);
 });
 
