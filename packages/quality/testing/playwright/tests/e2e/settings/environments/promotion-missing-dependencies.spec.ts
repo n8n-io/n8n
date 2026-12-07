@@ -178,10 +178,11 @@ test.describe(
 				await expect(preview.getSubmitButton()).toHaveText(promoteLabel);
 			});
 
-			await test.step('show no issues for a workflow without such dependencies', async () => {
+			await test.step('count no issues for a workflow without such dependencies', async () => {
 				await preview.getWorkflowCheckbox(caller.id).uncheck();
 				await expect(preview.getWorkflowCheckbox(independent.id)).toBeChecked();
-				await expect(preview.getIssuesTab()).toBeHidden();
+				// The tab stays, with a count of 0, so it does not disappear when the selection changes.
+				await expect(preview.getIssuesTab()).toHaveText(/Issues\s*0$/);
 				// The project and the workflow that stays selected.
 				await expect(preview.getSubmitButton()).toHaveText('Promote 2 changes');
 				await preview.getWorkflowCheckbox(caller.id).check();
