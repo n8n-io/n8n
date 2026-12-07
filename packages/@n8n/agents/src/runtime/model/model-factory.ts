@@ -51,6 +51,16 @@ type CreateEmbeddingProviderFn = (opts?: EmbeddingProviderOptions) => {
 	embeddingModel(model: string): EmbeddingModel;
 };
 
+/**
+ * A model config can carry one as `wrapFetch`. The host uses it to sign each request in the
+ * transport, for a login that a fixed key or header cannot express, such as a token that expires.
+ */
+type FetchWrapper = (fetch: FetchFn) => FetchFn;
+
+function isFetchWrapper(value: unknown): value is FetchWrapper {
+	return typeof value === 'function';
+}
+
 function isLanguageModel(config: unknown): config is LanguageModel {
 	return typeof config === 'object' && config !== null && 'doGenerate' in config;
 }
@@ -804,7 +814,11 @@ export function createModel(
 	}
 
 	// Caller-injected transport wins; fall back to the ambient env-proxy resolver.
-	const transport = fetch ?? getProxyFetch();
+	const baseTransport = fetch ?? getProxyFetch();
+	// The tracing below wraps this, so a trace never holds what the wrapper adds.
+	const transport = isFetchWrapper(credFields.wrapFetch)
+		? credFields.wrapFetch(baseTransport ?? globalFetch)
+		: baseTransport;
 	const resolvedFetch = telemetry?.traceModelRequests
 		? traceModelRequests(transport ?? globalFetch, telemetry, provider, modelName)
 		: transport;

@@ -11,6 +11,7 @@ import { ExecutionLimitAudit } from '../execution-limit-audit.entity';
 import { ExecutionLimitAuditRepository } from '../execution-limit-audit.repository';
 import { ExecutionLimitInstanceUsage } from '../execution-limit-instance-usage.entity';
 import { ExecutionLimitPolicy } from '../execution-limit-policy.entity';
+import { ExecutionLimitUsage } from '../execution-limit-usage.entity';
 import { ExecutionLimitAssignmentRepository } from '../execution-limit-assignment.repository';
 import { ExecutionLimitAssignmentService } from '../execution-limit-assignment.service';
 import { ExecutionLimitPolicyRepository } from '../execution-limit-policy.repository';
@@ -1976,6 +1977,118 @@ describe('ExecutionLimitsService', () => {
 
 			expect(saved).toEqual([]);
 			expect(assignmentsUpdated).toEqual([]);
+		});
+	});
+
+	describe('project usage', () => {
+		// A fixed clock keeps the inserted day and the queried period in the same period.
+		const NOW = new Date('2026-11-18T12:00:00.000Z');
+
+		const countToday = async (projectId: string, startedCount: number, blockedCount = 0) => {
+			await Container.get(DataSource)
+				.getRepository(ExecutionLimitUsage)
+				.insert({
+					projectId,
+					day: toUtcDay(NOW),
+					entityType: 'workflow',
+					startedCount,
+					blockedCount,
+				});
+		};
+
+		const projectWithPolicy = async (
+			policy: Partial<Pick<ExecutionLimitPolicy, 'name' | 'periodUnit' | 'maxExecutions'>>,
+		) => {
+			const project = await createTeamProject();
+			const policyId = await insertPolicy(policy);
+			await assignPolicyToProject(policyId, project.id);
+			return { projectId: project.id, policyId };
+		};
+
+		beforeEach(async () => {
+			vi.useFakeTimers({ toFake: ['Date'] });
+			vi.setSystemTime(NOW);
+			await Container.get(DataSource).getRepository(ExecutionLimitUsage).clear();
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		describe('getProjectUsage', () => {
+			it('reads the usage of a project over the period of its named policy', async () => {
+				const { projectId, policyId } = await projectWithPolicy({
+					name: 'Team',
+					periodUnit: 'week',
+					maxExecutions: 50,
+				});
+				await countToday(projectId, 12, 2);
+
+				expect(await service.getProjectUsage(projectId)).toEqual({
+					projectId,
+					usage: {
+						scope: { type: 'project', projectId },
+						period: periodRange('week', NOW),
+						executions: 10,
+						lastCountedAt: expect.any(Date),
+					},
+					limits: {
+						periodUnit: 'week',
+						maxExecutions: 50,
+						policy: { id: policyId, name: 'Team' },
+					},
+				});
+			});
+
+			it('names the policy with no name of a project with its own limits', async () => {
+				const project = await createTeamProject();
+				const policyId = await setProjectSpecific(project.id, {
+					periodUnit: 'day',
+					maxExecutions: 5,
+				});
+
+				expect((await service.getProjectUsage(project.id)).limits).toEqual({
+					periodUnit: 'day',
+					maxExecutions: 5,
+					policy: { id: policyId, name: null },
+				});
+			});
+
+			it('returns null usage and null limits for a project with no policy, even when it has executions and the instance has a period', async () => {
+				await service.updateSettings({ periodUnit: 'day', instanceMaxExecutions: 100 }, ACTOR);
+				const project = await createTeamProject();
+				await countToday(project.id, 4);
+
+				expect(await service.getProjectUsage(project.id)).toEqual({
+					projectId: project.id,
+					usage: null,
+					limits: null,
+				});
+			});
+
+			it('returns 0 executions for a project with no usage in the period', async () => {
+				const { projectId } = await projectWithPolicy({});
+
+				expect((await service.getProjectUsage(projectId)).usage?.executions).toBe(0);
+			});
+
+			it('uses the same policy as the limit check for a project with two policies', async () => {
+				const { projectId } = await projectWithPolicy({ periodUnit: 'month', maxExecutions: 300 });
+				await assignPolicyToProject(
+					await insertPolicy({ periodUnit: 'day', maxExecutions: 5 }),
+					projectId,
+				);
+				await reloadSnapshot();
+
+				const { limits } = await service.getProjectUsage(projectId);
+
+				expect(limits).toEqual(service.getApplicableLimits(projectId)?.project);
+				expect(limits).toMatchObject({ periodUnit: 'day', maxExecutions: 5 });
+			});
+
+			it('rejects an unknown project with NotFoundError', async () => {
+				await expect(service.getProjectUsage('unknown-project')).rejects.toThrow(NotFoundError);
+			});
 		});
 	});
 });
