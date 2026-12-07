@@ -3,9 +3,9 @@ import type { Document } from '@langchain/core/documents';
 import type { TextSplitter } from '@langchain/textsplitters';
 import type { IBinaryData, IExecuteFunctions, INode, INodeExecutionData } from 'n8n-workflow';
 import { BINARY_ENCODING, NodeOperationError } from 'n8n-workflow';
-import { existsSync, readdirSync } from 'fs';
+import { createWriteStream, existsSync, readdirSync } from 'fs';
 import { tmpdir } from 'os';
-import { Readable } from 'stream';
+import { Readable, Writable } from 'stream';
 import type { Mock } from 'vitest';
 import type { DeepMockProxy } from 'vitest-mock-extended';
 
@@ -65,6 +65,12 @@ vi.mock('src/utils/loaders/n8n-pdf-loader', () => ({
 		};
 	}),
 }));
+
+// Pass through to the real fs, so a test can make one temporary file write fail
+vi.mock('fs', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('fs')>();
+	return { ...actual, createWriteStream: vi.fn(actual.createWriteStream) };
+});
 
 const getMetadataFiltersValues = helpers.getMetadataFiltersValues as unknown as Mock;
 
@@ -367,10 +373,17 @@ describe('N8nBinaryLoader', () => {
 		it('should remove the temporary file when the EPUB cannot be written to it', async () => {
 			const epubTmpFiles = () => readdirSync(tmpdir()).filter((f) => f.startsWith('epub-loader-'));
 			const before = epubTmpFiles();
-			vi.spyOn(Blob.prototype, 'arrayBuffer').mockRejectedValueOnce(new Error('Read failed'));
+			vi.mocked(createWriteStream).mockImplementationOnce(
+				() =>
+					new Writable({
+						write: (_chunk, _encoding, callback) => callback(new Error('Disk full')),
+					}) as ReturnType<typeof createWriteStream>,
+			);
 
 			const loader = new N8nBinaryLoader(mockContext, '', 'data');
-			await expect(loader.processItem(epubItem, 0)).rejects.toThrow('Read failed');
+			await expect(loader.processItem(epubItem, 0)).rejects.toThrow('Disk full');
+
+			expect(createWriteStream).toHaveBeenCalledWith(expect.stringContaining('epub-loader-'));
 
 			expect(EPubLoader).not.toHaveBeenCalled();
 			expect(epubTmpFiles()).toEqual(before);
