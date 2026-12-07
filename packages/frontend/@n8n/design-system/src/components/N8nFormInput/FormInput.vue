@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { computed, reactive, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 
 import { getValidationError, VALIDATORS } from './validators';
 import { t } from '../../locale';
@@ -41,6 +41,8 @@ export interface Props {
 	options?: Array<{ value: string | number; label: string; disabled?: boolean }>;
 	autocomplete?: InputAutocompletePropType;
 	name?: string;
+	/** Id of the control. An external label uses this with `for`. */
+	id?: string;
 	focusInitially?: boolean;
 	labelSize?: 'small' | 'medium' | 'large';
 	disabled?: boolean;
@@ -76,6 +78,38 @@ const state = reactive({
 });
 
 const inputRef = ref<HTMLTextAreaElement | null>(null);
+const fieldRef = ref<HTMLElement | null>(null);
+let selectBlurTimer: ReturnType<typeof setTimeout> | undefined;
+
+const controlId = computed(() => props.id || props.name);
+
+function selectTrigger(): HTMLElement | undefined {
+	const trigger = fieldRef.value?.querySelector('[role="combobox"]');
+	return trigger instanceof HTMLElement ? trigger : undefined;
+}
+
+function selectMenu(): HTMLElement | undefined {
+	const controls = selectTrigger()?.getAttribute('aria-controls');
+	if (!controls) return undefined;
+	const menu = document.getElementById(controls);
+	return menu instanceof HTMLElement ? menu : undefined;
+}
+
+function nodeIn(target: EventTarget | null, root: HTMLElement | undefined): boolean {
+	return Boolean(root && target instanceof Node && (root === target || root.contains(target)));
+}
+
+function isSelectMenuTarget(target: EventTarget | null): boolean {
+	return nodeIn(target, selectMenu());
+}
+
+function isSelectFieldTarget(target: EventTarget | null): boolean {
+	return nodeIn(target, selectTrigger());
+}
+
+function isInThisSelect(target: EventTarget | null): boolean {
+	return isSelectFieldTarget(target) || isSelectMenuTarget(target);
+}
 
 function getInputValidationError(): ReturnType<IValidator['validate']> {
 	const rules = props.validationRules || [];
@@ -167,11 +201,38 @@ function onFocus() {
 	emit('focus');
 }
 
+function onFieldKeydown(event: KeyboardEvent) {
+	// The open menu handles Escape and option keys. Stopping them keeps the menu open.
+	if (isSelectMenuTarget(event.target)) return;
+	event.stopPropagation();
+}
+
 function onEnter(event: KeyboardEvent) {
 	if (event.isComposing || event.keyCode === 229) return;
-	event.stopPropagation();
+	// Enter opens the menu or picks an option. It does not submit the form.
+	if (isSelectFieldTarget(event.target) || isSelectMenuTarget(event.target)) return;
 	event.preventDefault();
 	emit('enter');
+}
+
+function scheduleSelectBlur() {
+	if (selectBlurTimer !== undefined) clearTimeout(selectBlurTimer);
+	selectBlurTimer = setTimeout(() => {
+		selectBlurTimer = undefined;
+		if (isInThisSelect(document.activeElement)) return;
+		onBlur();
+	}, 0);
+}
+
+function onSelectBlur(event: FocusEvent) {
+	// Opening the menu moves focus into it. That is not a field blur.
+	if (isInThisSelect(event.relatedTarget)) return;
+	scheduleSelectBlur();
+}
+
+function onSelectOpen(open: boolean) {
+	if (open) return;
+	scheduleSelectBlur();
 }
 
 const validationError = computed<{ message: string } | null>(() => {
@@ -204,6 +265,10 @@ onMounted(() => {
 	if (props.focusInitially && inputRef.value) inputRef.value.focus();
 });
 
+onBeforeUnmount(() => {
+	if (selectBlurTimer !== undefined) clearTimeout(selectBlurTimer);
+});
+
 watch(validationError, (error) => emit('validate', !error));
 
 defineExpose({ inputRef });
@@ -221,7 +286,7 @@ defineExpose({ inputRef });
 	/>
 	<N8nInputLabel
 		v-else-if="type === 'toggle'"
-		:input-name="name"
+		:input-name="controlId"
 		:label="label"
 		:tooltip-text="tooltipText"
 		:required="required && showRequiredAsterisk"
@@ -231,7 +296,7 @@ defineExpose({ inputRef });
 			{{ tooltipText }}
 		</template>
 		<N8nSwitch
-			:id="name"
+			:id="controlId"
 			size="large"
 			:aria-label="label"
 			:disabled="disabled"
@@ -241,34 +306,40 @@ defineExpose({ inputRef });
 	</N8nInputLabel>
 	<N8nInputLabel
 		v-else
-		:input-name="name"
+		:input-name="controlId"
 		:label="label"
 		:tooltip-text="tooltipText"
 		:required="required && showRequiredAsterisk"
 		:size="labelSize"
 	>
-		<div :class="showErrors ? $style.errorInput : ''" @keydown.stop @keydown.enter.exact="onEnter">
+		<div
+			ref="fieldRef"
+			:class="showErrors ? $style.errorInput : ''"
+			@keydown="onFieldKeydown"
+			@keydown.enter.exact="onEnter"
+		>
 			<slot v-if="$slots.default" />
 			<N8nSelect2
 				v-else-if="type === 'select' || type === 'multi-select'"
-				:id="name"
+				:id="controlId"
 				ref="inputRef"
 				:model-value="selectModel"
 				:items="selectItems"
 				:placeholder="placeholder"
-				:aria-label="label"
+				:aria-label="label || undefined"
 				:multiple="type === 'multi-select'"
 				:disabled="disabled"
 				:name="name"
 				:teleported="teleported"
 				:size="tagSize"
 				@update:model-value="onSelectValue"
+				@update:open="onSelectOpen"
 				@focus="onFocus"
-				@blur="onBlur"
+				@blur="onSelectBlur"
 			/>
 			<N8nInput
 				v-else
-				:id="name"
+				:id="controlId"
 				ref="inputRef"
 				:name="name"
 				:type="type as InputTypePropType"

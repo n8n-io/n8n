@@ -146,6 +146,60 @@ describe('v2/components/Select', () => {
 			expect(wrapper.getByTestId('select-trigger')).toHaveAttribute('aria-label', 'Status');
 		});
 
+		it('does not set an empty aria-label', () => {
+			const wrapper = render(Select, {
+				props: {
+					items: [{ value: 'Option 1', label: 'Option 1' }],
+				},
+				attrs: {
+					'aria-label': '',
+				},
+			});
+
+			expect(wrapper.getByTestId('select-trigger')).not.toHaveAttribute('aria-label');
+		});
+
+		it('names the trigger from an external label', async () => {
+			const wrapper = render({
+				components: { Select },
+				setup() {
+					return {
+						items: [{ value: 'ssh', label: 'SSH' }],
+					};
+				},
+				template: `
+					<div>
+						<label for="connectionType">Connection type</label>
+						<Select id="connectionType" aria-label="" :items="items" />
+					</div>
+				`,
+			});
+
+			const trigger = await wrapper.findByRole('combobox', { name: 'Connection type' });
+			expect(trigger).not.toHaveAttribute('aria-label', '');
+		});
+
+		it('uses the external label id when that label has one', async () => {
+			const wrapper = render({
+				components: { Select },
+				setup() {
+					return {
+						items: [{ value: 'ssh', label: 'SSH' }],
+					};
+				},
+				template: `
+					<div>
+						<label id="connection-type-label" for="connectionType">Connection type</label>
+						<Select id="connectionType" :items="items" />
+					</div>
+				`,
+			});
+
+			const trigger = await wrapper.findByTestId('select-trigger');
+			expect(trigger).toHaveAttribute('aria-labelledby', 'connection-type-label');
+			expect(trigger).not.toHaveAttribute('aria-label');
+		});
+
 		it('should keep trigger attrs in sync after the first render', async () => {
 			const describedBy = ref<string | undefined>();
 			const invalid = ref<boolean | undefined>();

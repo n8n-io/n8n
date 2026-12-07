@@ -58,6 +58,7 @@ const emit = defineEmits<{
 const attrs = useAttrs();
 const { t } = useI18n();
 
+// The field spinner follows this flag, so one shared loading prop spins only the open row.
 const open = ref(false);
 const query = ref('');
 const combobox = ref<{ focusOnInput: () => void } | null>(null);
@@ -110,7 +111,11 @@ function matchesQuery(user: IUser, term: string): boolean {
 const visibleUsers = computed(() => {
 	const available = props.users.filter((user) => !props.ignoreIds.includes(user.id));
 	if (props.remote) return available;
-	return available.filter((user) => matchesQuery(user, query.value));
+	const matching = available.filter((user) => matchesQuery(user, query.value));
+	// The closed field reads the label from items. Keep the selected user in that list.
+	const selected = available.find((user) => user.id === props.modelValue);
+	if (!selected || matching.some((user) => user.id === selected.id)) return matching;
+	return [...matching, selected];
 });
 
 const sortedUsers = computed(() =>
@@ -182,7 +187,7 @@ const showSelectedAvatar = computed(() => props.showAvatar && !!selectedUser.val
 		:placeholder="placeholder || t('nds.userSelect.selectUser')"
 		:empty-text="t('nds.userSelect.noMatchingUsers')"
 		:size="size"
-		:loading="loading"
+		:loading="loading && open"
 		:teleported="teleported"
 		:disabled="disabled"
 		:clearable="clearable"

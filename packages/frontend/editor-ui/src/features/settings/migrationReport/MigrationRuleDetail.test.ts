@@ -1206,15 +1206,8 @@ describe('MigrationRuleDetail', () => {
 				expect(screen.getByDisplayValue('Ada Lovelace')).toBeInTheDocument();
 			});
 
-			// The clear icon replaces the caret while the trigger is hovered and has a value.
 			const picker = screen.getByTestId('migration-owner-select');
-			await userEvent.hover(picker.querySelector('.select-trigger') as HTMLElement);
-			const clearButton = await waitFor(() => {
-				const found = picker.querySelector('.el-select__caret');
-				expect(found).not.toBeNull();
-				return found as HTMLElement;
-			});
-			await userEvent.click(clearButton);
+			await userEvent.click(within(picker).getByRole('button', { name: 'Clear selection' }));
 
 			await waitFor(() => {
 				expect(breakingChangesApi.unassignWorkflowOwner).toHaveBeenCalledWith(

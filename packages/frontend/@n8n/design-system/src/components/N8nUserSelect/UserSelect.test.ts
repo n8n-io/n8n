@@ -1,5 +1,5 @@
 import userEvent from '@testing-library/user-event';
-import { fireEvent, screen, waitFor } from '@testing-library/vue';
+import { fireEvent, screen, waitFor, within } from '@testing-library/vue';
 import { defineComponent, ref } from 'vue';
 
 import N8nUserSelect from '.';
@@ -588,5 +588,56 @@ describe('UserSelect', () => {
 		});
 
 		expect(getByTestId('user-select-trigger')).toHaveClass('borderless');
+	});
+
+	it('keeps the selected user name after a search with no match', async () => {
+		const { getByRole } = renderComponent({
+			props: { users: sampleUsers, modelValue: 'u1' },
+		});
+		const input = getByRole('combobox');
+		await waitFor(() => expect(input).toHaveValue('Alice Smith (alice@example.com)'));
+
+		await userEvent.click(input);
+		await fireEvent.update(input, 'zzz');
+		await userEvent.click(document.body);
+
+		await waitFor(() => expect(input).toHaveValue('Alice Smith (alice@example.com)'));
+	});
+
+	it('shows the loading spinner only while that picker is open', async () => {
+		const pickers = defineComponent({
+			components: { N8nUserSelect },
+			setup() {
+				return { users: sampleUsers };
+			},
+			template: `
+				<div>
+					<N8nUserSelect data-test-id="first-picker" :users="users" loading />
+					<N8nUserSelect data-test-id="second-picker" :users="users" loading />
+				</div>
+			`,
+		});
+		const { getByTestId } = createComponentRenderer(pickers)({});
+		const first = getByTestId('first-picker');
+		const second = getByTestId('second-picker');
+
+		expect(within(first).queryByRole('status', { name: 'Searching' })).not.toBeInTheDocument();
+		expect(within(second).queryByRole('status', { name: 'Searching' })).not.toBeInTheDocument();
+
+		await userEvent.click(within(first).getByRole('combobox'));
+
+		expect(within(first).getByRole('status', { name: 'Searching' })).toBeVisible();
+		expect(within(second).queryByRole('status', { name: 'Searching' })).not.toBeInTheDocument();
+	});
+
+	it('puts a caller class on the picker root', () => {
+		const { container, getByTestId } = renderComponent({
+			props: { users: sampleUsers },
+			attrs: { class: 'userSelect' },
+		});
+
+		const root = container.firstElementChild;
+		expect(root).toHaveClass('userSelect');
+		expect(root).toContainElement(getByTestId('user-select-trigger'));
 	});
 });
