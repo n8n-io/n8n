@@ -1,4 +1,5 @@
-import { VIEWS, LOCAL_STORAGE_THEME, LOCAL_STORAGE_SIDEBAR_WIDTH } from '@/app/constants';
+import { LOCAL_STORAGE_THEME, LOCAL_STORAGE_SIDEBAR_WIDTH } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { CREDENTIAL_EDIT_MODAL_KEY } from '@/features/credentials/credentials.constants';
 import { DELETE_USER_MODAL_KEY } from '@/features/settings/users/users.constants';
 import {

@@ -24,7 +24,7 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { withTimeout } from '@n8n/utils/promise/with-timeout';
 import { computed, inject, ref, watch } from 'vue';
 
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { CLOUD_BROWSER_LOGIN_TO_SAVE_TIMEOUT } from '@/app/constants/durations';
 import { useCalloutHelpers } from '@/app/composables/useCalloutHelpers';
 import {

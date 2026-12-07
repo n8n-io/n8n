@@ -1,6 +1,6 @@
 import { ref } from 'vue';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { rankItems } from '../commandBar.utils';
 import { useContextCommands } from './useContextCommands';
 
