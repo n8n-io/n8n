@@ -370,7 +370,7 @@ export function clearSelection(): SelectionState {
 }
 
 /**
- * Applies a newly loaded preview. A default selection follows the preview: it holds every
+ * Applies a newly loaded preview. A default selection follows the preview: it holds every changed
  * resource that users can add, and keeps a selected resource that became disabled, so the page
  * never removes a selected workflow on its own. A custom selection keeps the keys that are still
  * selectable and reports the others.
@@ -381,8 +381,20 @@ export function applyPreview(
 	disabled: DisabledKeys = noKeys,
 ): { state: SelectionState; dropped: ResourceKey[] } {
 	if (state.mode === 'default') {
+		// An unchanged workflow is context, unless a changed dependency can travel only with it,
+		// such as a data table. A selectable credential travels by itself, so it does not count.
+		const carriesChange = (key: ResourceKey) =>
+			(graph.requires.get(key) ?? []).some((dependencyKey) => {
+				const dependency = graph.resources.get(dependencyKey);
+				return (
+					dependency !== undefined && dependency.change !== 'unchanged' && !dependency.selectable
+				);
+			});
 		const selected = selectableKeys(graph).filter(
-			(key) => !disabled.has(key) || state.selected.has(key),
+			(key) =>
+				state.selected.has(key) ||
+				(!disabled.has(key) &&
+					(graph.resources.get(key)?.change !== 'unchanged' || carriesChange(key))),
 		);
 		return { state: { mode: 'default', selected: new Set(selected) }, dropped: [] };
 	}

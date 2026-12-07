@@ -162,12 +162,12 @@ describe('promotion preview selection', () => {
 		}
 	});
 
-	it('should select every workflow on load until the user changes the selection', () => {
+	it('should select every changed workflow on load until the user changes the selection', () => {
 		const { state } = applyPreview(initialSelectionState, graph);
 
-		expect(state.selected).toEqual(
-			new Set([reconciliation.key, reminders.key, kpiReport.key, formatCurrency.key]),
-		);
+		// "Format currency" is unchanged, so it is only context. "Payment reminders" is unchanged
+		// too, but the changed "Invoices" table travels only with it.
+		expect(state.selected).toEqual(new Set([reconciliation.key, reminders.key, kpiReport.key]));
 
 		const smallerGraph = buildSelectionGraph(
 			billingPreview({
@@ -176,8 +176,63 @@ describe('promotion preview selection', () => {
 			'promote',
 		);
 		expect(applyPreview(state, smallerGraph).state.selected).toEqual(
-			new Set([reconciliation.key, reminders.key, formatCurrency.key]),
+			new Set([reconciliation.key, reminders.key]),
 		);
+	});
+
+	it('should select the unchanged workflows that carry a changed data table on load', () => {
+		const preview = billingPreview();
+		// Only the "Invoices" table changed. It travels with the workflows that use it.
+		const resources = preview.resources
+			.filter(({ type }) => type !== 'variable')
+			.map((entry) =>
+				entry.type === 'workflow' || entry.type === 'folder'
+					? { ...entry, change: 'unchanged' as const }
+					: entry,
+			);
+		for (const direction of ['promote', 'apply'] as const) {
+			const tableOnly = buildSelectionGraph({ ...preview, resources }, direction);
+			const { selected } = applyPreview(initialSelectionState, tableOnly).state;
+
+			expect(selected).toEqual(new Set([reconciliation.key, reminders.key]));
+		}
+	});
+
+	it('should leave a changed credential selectable when only unchanged workflows use it', () => {
+		const preview = billingPreview();
+		const renamed = resource({
+			key: 'credential:c9',
+			name: 'CRM key',
+			previousName: 'CRM key 2',
+			parentKey: 'project:p1',
+			change: 'modified',
+			selectable: true,
+		});
+		for (const direction of ['promote', 'apply'] as const) {
+			const withCredential = buildSelectionGraph(
+				{
+					...preview,
+					resources: [...preview.resources, renamed],
+					dependencies: [
+						...preview.dependencies,
+						{ workflowKey: formatCurrency.key, resourceKey: renamed.key, included: true },
+					],
+				},
+				direction,
+			);
+			const { selected } = applyPreview(initialSelectionState, withCredential).state;
+
+			expect(selected.has(formatCurrency.key)).toBe(false);
+			expect(selected.has(renamed.key)).toBe(true);
+			expect(
+				selectionCheck(withCredential, renamed, {
+					selected,
+					inclusion: resolveInclusion(withCredential, selected),
+					disabled: new Set(),
+					locked: false,
+				}),
+			).toMatchObject({ checked: true, disabled: false });
+		}
 	});
 
 	it('should keep the user selection on refresh and report workflows that are no longer listed', () => {
@@ -237,8 +292,10 @@ describe('promotion preview selection', () => {
 		let { state } = applyPreview(initialSelectionState, graph, blocked);
 		expect(state.selected.has(kpiReport.key)).toBe(false);
 		expect(toggleSelection(state, graph, kpiReport.key, blocked)).toBe(state);
-		// The project counts only the workflows that users can add, so they are all selected and a click clears them.
-		expect(toggleContainer(state, graph, 'project:p1', blocked).selected).toEqual(new Set());
+		// The project counts only the workflows that users can add. A click adds the unchanged ones.
+		expect(toggleContainer(state, graph, 'project:p1', blocked).selected).toEqual(
+			new Set([reconciliation.key, reminders.key, formatCurrency.key]),
+		);
 
 		// The user created the missing credential, and the refreshed check has no blockers.
 		state = applyPreview(state, graph).state;
