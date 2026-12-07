@@ -18,11 +18,26 @@ node, one operation per probe. The guidance page in Notion ("Node contract
 testing: how to add probes for your nodes", EN&P Documents) names the
 instance, the Slack channel and the Linear ids; this skill holds the pattern.
 
+## Targets and access
+
+Three instances exist and the user names the one they mean; if they name
+none, ask. Before any build, say what access the target needs and stop if it
+is missing, with the exact place to get it:
+
+| Target | When | Access |
+| --- | --- | --- |
+| Local stack (`http://localhost:5678`) | the change is still on a branch | the local instance's API key (Settings, n8n API) or the UI |
+| Beta twin | the change is in a beta release; the authoring instance once Environments sync exists | its public API key (`X-N8N-API-KEY`) or its MCP server (Settings, MCP access on, a server entry in the agent's MCP config, OAuth on first use) |
+| Production | receives probes through the Environments pull when a beta becomes stable; authored by hand only until the sync exists | same as the twin |
+
+Both hosted instances alert into the same channel and the same tickets; the
+execution link in a ticket says which one fired. The guidance page names the
+instances and their project and credential ids.
+
 ## Prerequisites
 
-- Access to the instance: a public API key (`X-N8N-API-KEY`) or its MCP
-  server. Without either, do every step in the UI. For a local-stack run,
-  the local instance's API key or UI is enough.
+- Access to the target as in the table above. Without an API key or MCP,
+  do every step in the UI.
 - A provider project on the instance that holds the credential for the node
   (`Microsoft`, `Google`, `Relational engines`, ...). Credentials never live
   in a personal project. No credential, no probe: ask the project owner.
@@ -49,10 +64,11 @@ in two places, in this order:
    when done so n8n deletes the vendor-side subscription. An own-app OAuth2
    credential on the local stack uses the local or tunnel callback, not the
    Cloud one.
-2. **On the instance, after the change shipped.** The instance runs the
-   latest stable release, so a probe for unreleased behaviour goes red there.
-   Create and publish it once the release that carries the change is on the
-   instance (a beta twin for earlier coverage is planned, not there yet).
+2. **On a hosted instance, after the change shipped.** A probe for behaviour
+   the instance's release does not have yet goes red there. Author on the
+   beta twin once the change is in a beta; production gets it through the
+   Environments pull at the stable release. Until that sync exists, author on
+   production once the stable release that carries the change is on it.
 
 Check the instance version before publishing: the About dialog, or the
 `versionCli` field of `/rest/settings` while logged in.
