@@ -102,6 +102,34 @@ describe('buildAgentVerificationArtifact', () => {
 		expect(ctx).toContain('(no final text)');
 	});
 
+	it('tells the judge the date the run pinned', () => {
+		const pinnedRun: InstanceAiEvalAgentExecutionResult = {
+			...agentRun,
+			pinnedClock: { now: '2027-09-13T09:00:00+02:00', timezone: 'Europe/Berlin' },
+		};
+
+		const ctx = buildAgentVerificationArtifact(scenario, '(config)', pinnedRun).scenarioContext;
+		expect(ctx).toContain('2027-09-13T09:00:00+02:00');
+		expect(ctx).toContain('Europe/Berlin');
+	});
+
+	it('names the generated opening message when the seed opened the run', () => {
+		const ctx = buildAgentVerificationArtifact(scenario, '(config)', agentRun).scenarioContext;
+
+		expect(ctx).toContain(agentRun.seed.openingMessage);
+	});
+
+	it('leaves out the generated opening message when a session wrote its own', () => {
+		const withSessions = {
+			...scenario,
+			sessions: [{ goal: 'Announce it', maxTurns: 2, firstMessage: 'Announce v2.31 in #alerts' }],
+		};
+
+		const ctx = buildAgentVerificationArtifact(withSessions, '(config)', agentRun).scenarioContext;
+
+		expect(ctx).not.toContain(agentRun.seed.openingMessage);
+	});
+
 	it('shows the full input the agent wrote to a tool, such as a long email body', () => {
 		const closing = 'Please discuss your results with your doctor.';
 		const longBody = `<p>${'Your results are stable. '.repeat(300)}</p><p>${closing}</p>`;

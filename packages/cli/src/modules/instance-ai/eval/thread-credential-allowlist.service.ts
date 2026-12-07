@@ -1,6 +1,15 @@
 import { Service } from '@n8n/di';
 
 import type { AssistantCredentialTestTarget } from '../turn-setup/assistant-turn-overrides';
+import { refuseNodeRequestsOutsideScope } from './sim-request-scope';
+
+/** The simulated services that answer the node requests of a thread. */
+export interface EvalThreadSim {
+	/** The AI Gym tenant that holds the accounts of the thread's user. */
+	tenant: string;
+	/** The simulated services the user has an account on. A request to any other host goes out as usual. */
+	services: string[];
+}
 
 /**
  * Per-thread credential settings for evaluation runs. The eval harness
@@ -21,6 +30,18 @@ export class EvalThreadCredentialAllowlistService {
 		string,
 		Map<string, AssistantCredentialTestTarget>
 	>();
+
+	private readonly simByThread = new Map<string, EvalThreadSim>();
+
+	/** Send the node requests of the thread to simulated services. */
+	setSim(threadId: string, sim: EvalThreadSim): void {
+		this.simByThread.set(threadId, { tenant: sim.tenant, services: [...sim.services] });
+		refuseNodeRequestsOutsideScope(true);
+	}
+
+	getSim(threadId: string): EvalThreadSim | undefined {
+		return this.simByThread.get(threadId);
+	}
 
 	set(threadId: string, credentialIds: string[], bypassCredentialTest?: string[]): void {
 		this.byThread.set(threadId, [...credentialIds]);
@@ -67,5 +88,7 @@ export class EvalThreadCredentialAllowlistService {
 		this.byThread.delete(threadId);
 		this.testBypassByThread.delete(threadId);
 		this.testTargetsByThread.delete(threadId);
+		this.simByThread.delete(threadId);
+		refuseNodeRequestsOutsideScope(this.simByThread.size > 0);
 	}
 }

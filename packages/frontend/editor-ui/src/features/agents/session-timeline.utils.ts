@@ -24,6 +24,7 @@ import type {
 import type { AgentExecution } from './composables/useAgentThreadsApi';
 import { backgroundTaskPresentation } from './utils/background-task-timeline';
 import { backgroundJobResultLabel } from './utils/background-job-labels';
+import { parseGuardrailStopOutput, type GuardrailStop } from './utils/guardrail-stop';
 import { isDelegateSubAgentTool } from './utils/delegate-tool';
 import {
 	formatToolNameForDisplay,
@@ -87,20 +88,36 @@ function mcpErrorMessage(output: Record<string, unknown>): string {
 	return '';
 }
 
+function isToolCallKind(item: TimelineItem): boolean {
+	return (
+		item.kind === 'tool' ||
+		item.kind === 'skill' ||
+		item.kind === 'workflow' ||
+		item.kind === 'node'
+	);
+}
+
+/** The tool guardrail that stopped a failed tool call, if one did. */
+export function timelineItemGuardrailStop(item: TimelineItem): GuardrailStop | undefined {
+	if (!isToolCallKind(item)) return undefined;
+	const failed =
+		item.toolOutcome === 'error' || (item.toolOutcome === undefined && item.toolSuccess === false);
+	if (!failed) return undefined;
+	const output = item.toolOutput;
+	if (typeof output === 'string') return parseGuardrailStopOutput(output);
+	if (!isRecord(output)) return undefined;
+	return parseGuardrailStopOutput(errorTextFromValue(output.error) || errorTextFromValue(output));
+}
+
 /**
  * A tool/workflow/node call is failed when the runtime recorded an error
  * outcome, or when a built-in tool returned a soft-failure payload instead
  * of throwing. In-flight calls without output are not failed.
  */
 export function isErroredToolCallTimelineItem(item: TimelineItem): boolean {
-	if (
-		item.kind !== 'tool' &&
-		item.kind !== 'skill' &&
-		item.kind !== 'workflow' &&
-		item.kind !== 'node'
-	) {
-		return false;
-	}
+	if (!isToolCallKind(item)) return false;
+	// A guardrail stop is expected behavior, not an error.
+	if (timelineItemGuardrailStop(item)) return false;
 	if (item.toolOutcome === 'error') return true;
 	if (item.toolOutcome === undefined && item.toolSuccess === false) return true;
 	if (!isRecord(item.toolOutput)) return false;
@@ -222,9 +239,9 @@ export function hitlTimelineName(item: TimelineItem, i18n: TimelineI18n): string
 }
 
 export type TimelineItemStatus = {
-	kind: 'hitl-response' | 'tool-error' | 'background-task';
+	kind: 'hitl-response' | 'tool-error' | 'tool-guardrail' | 'background-task';
 	labelKey: BaseTextKey;
-	theme: Extract<BadgeVariant, 'outline' | 'success' | 'danger'>;
+	theme: Extract<BadgeVariant, 'outline' | 'success' | 'danger' | 'info'>;
 };
 
 export function timelineItemStatus(item: TimelineItem): TimelineItemStatus | undefined {
@@ -260,6 +277,13 @@ export function timelineItemStatus(item: TimelineItem): TimelineItemStatus | und
 	if (isErroredTimelineItem(item)) {
 		return { kind: 'tool-error', labelKey: 'agentSessions.timeline.error', theme: 'danger' };
 	}
+	if (timelineItemGuardrailStop(item)) {
+		return {
+			kind: 'tool-guardrail',
+			labelKey: 'agentSessions.timeline.guardrail',
+			theme: 'info',
+		};
+	}
 	return undefined;
 }
 
@@ -272,6 +296,7 @@ export function itemFilterKey(item: TimelineItem): string {
 
 export function itemStatusFilterKey(item: TimelineItem): TimelineStatusFilterKey | undefined {
 	if (isErroredTimelineItem(item)) return 'error';
+	if (timelineItemGuardrailStop(item)) return 'guardrail';
 	if (
 		item.kind === 'hitl-response' &&
 		(item.hitlResponseStatus === 'approved' || item.hitlResponseStatus === 'declined')
@@ -325,6 +350,9 @@ export function timelineItemSearchText(
 	}
 	if (isErroredTimelineItem(item)) {
 		parts.push(labelForKey('error'));
+	}
+	if (timelineItemGuardrailStop(item)) {
+		parts.push(labelForKey('guardrail'));
 	}
 
 	if (item.backgroundTask) {

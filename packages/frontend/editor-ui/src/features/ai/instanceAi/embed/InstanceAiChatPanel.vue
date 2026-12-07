@@ -113,7 +113,7 @@ const emit = defineEmits<{
 const slots = defineSlots<{
 	/** A host's welcome state, rendered by the conversation until the thread has its first message. */
 	empty?: () => unknown;
-	'composer-start'?: () => unknown;
+	'composer-header'?: () => unknown;
 	'composer-footer'?: () => unknown;
 }>();
 
@@ -784,7 +784,7 @@ const ThreadScope = defineComponent({
 				},
 				{
 					...(slots.empty ? { empty: slots.empty } : {}),
-					...(slots['composer-start'] ? { 'composer-start': slots['composer-start'] } : {}),
+					...(slots['composer-header'] ? { 'composer-header': slots['composer-header'] } : {}),
 					...(slots['composer-footer'] ? { 'composer-footer': slots['composer-footer'] } : {}),
 					'composer-controls': () => h(ApprovalModeSelector, { threadId: scopeProps.threadId }),
 				},
@@ -901,8 +901,8 @@ function handleCloseShortcut(event: KeyboardEvent) {
 				@session-created="onAgentSessionCreated"
 			>
 				<template v-if="slots.empty" #empty><slot name="empty" /></template>
-				<template v-if="slots['composer-start']" #composer-start>
-					<slot name="composer-start" />
+				<template v-if="slots['composer-header']" #composer-header>
+					<slot name="composer-header" />
 				</template>
 				<template v-if="slots['composer-footer']" #composer-footer>
 					<slot name="composer-footer" />

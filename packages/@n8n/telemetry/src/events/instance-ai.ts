@@ -141,6 +141,20 @@ const threadActionSource = z.enum([
 ]);
 const prefillType = z.enum([...INSTANCE_AI_PREFILL_TYPES, INSTANCE_AI_PREFILL_TYPE_FALLBACK]);
 
+// Experiment cleanup (162_onboarding_builds_prompt)
+const onboardingPromptVariant = z.literal('variant');
+const onboardingPromptProperties = {
+	variant: onboardingPromptVariant,
+	// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
+	'$feature/162_onboarding_builds_prompt': onboardingPromptVariant,
+	onboarding_action: z
+		.enum(['build', 'edit'])
+		.describe(
+			'The action the editor received from Cloud. A build can fall back to manual submission.',
+		),
+};
+// EOF Experiment cleanup
+
 const instanceContextTurnSchema = z.object({
 	hub_skill_snapshot_sequence: z
 		.number()
@@ -528,6 +542,16 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 			decision: z.enum(['approve', 'ask']).describe('approve ran the action without a card'),
 			decided_by: z.enum(instanceAiAutoApprovalDeciderSchema.options),
 			judge_failed: z.boolean().describe('The judge model failed or timed out, so the card showed'),
+			judge_failure_reason: z
+				.enum(['timeout', 'stopped', 'invalid_output', 'http_error', 'network_error', 'unknown'])
+				.optional()
+				.describe(
+					'Why the judge failed. timeout: the review deadline ended the call. stopped: the run stopped during the review. invalid_output: the model answered without a valid verdict. http_error: the provider answered with an error status (see judge_http_status). network_error: the provider did not answer. Absent when the judge did not fail',
+				),
+			judge_http_status: z
+				.number()
+				.optional()
+				.describe('The HTTP status of the provider answer when judge_failure_reason is http_error'),
 			judge_duration_ms: z.number().optional().describe('The judge model call alone'),
 			review_duration_ms: z
 				.number()
@@ -960,6 +984,29 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 			kind: assistantMentionKind,
 		}),
 	},
+	// Experiment cleanup (162_onboarding_builds_prompt)
+	USER_LOADED_ONBOARDING_PROMPT_IN_ASSISTANT: {
+		name: 'User loaded onboarding prompt in Assistant',
+		description: 'The editor filled the Assistant composer with the Cloud onboarding prompt.',
+		properties: z.object(onboardingPromptProperties),
+	},
+	ASSISTANT_ACCEPTED_ONBOARDING_PROMPT: {
+		name: 'Assistant accepted onboarding prompt',
+		description:
+			'The Assistant accepted the first message from a composer that Cloud onboarding filled.',
+		properties: z.object({
+			...onboardingPromptProperties,
+			submission_mode: z
+				.enum(['auto', 'manual'])
+				.describe('How the editor submitted this message.'),
+			prompt_change: z
+				.enum(['unchanged', 'edited', 'replaced'])
+				.describe(
+					'Compares the submitted text with the Cloud prompt. Replaced means the user cleared or replaced the whole prompt and submitted different text.',
+				),
+		}),
+	},
+	// EOF Experiment cleanup
 	USER_SENT_BUILDER_MESSAGE: {
 		name: 'User sent builder message',
 		description:
@@ -1057,9 +1104,8 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 			error: z
 				.string()
 				.optional()
-				.describe(
-					'The error message, with secrets and personal data removed. Only a Cloud instance below the Enterprise plan sends it',
-				),
+				.meta({ deprecated: true })
+				.describe('Deprecated: the error message of the run. No longer emitted.'),
 		}),
 	},
 	USER_STARTED_AI_ASSISTANT_ONBOARDING: {

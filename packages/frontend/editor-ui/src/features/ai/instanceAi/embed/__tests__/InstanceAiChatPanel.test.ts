@@ -124,7 +124,7 @@ const InstanceAiConversationStub = defineComponent({
 	template: `<div data-test-id="conversation-stub" :data-has-before-send="String(typeof beforeSend === 'function')">
 		<textarea data-test-id="conversation-input" class="ignore-key-press-canvas" />
 		<button data-test-id="conversation-thread-missing" type="button" @click="$emit('thread-missing')" />
-		<slot name="empty" /><slot name="composer-start" /><slot name="composer-controls" />
+		<slot name="empty" /><slot name="composer-header" /><slot name="composer-controls" />
 	</div>`,
 });
 

@@ -44,8 +44,9 @@ import type { SetupTask } from '../components/AgentSetupTasks/agentSetupTasks.re
 import { AGENT_TEMPLATES, AGENT_TEMPLATE_SUGGESTIONS_VERSION } from '../agentTemplates';
 import {
 	AGENT_CONFIG_WRITE_KEY,
+	OPEN_AGENT_PREVIEW_KEY,
 	type AgentConfigWrite,
-} from '../components/agentBuilderInjectionKeys';
+} from '@/features/agents/components/agentBuilderInjectionKeys';
 import {
 	AGENT_BUILDER_VIEW,
 	AGENT_CONFIRMATION_MODAL_KEY,
@@ -749,7 +750,7 @@ const commonStubs = {
 	AgentTestDock: {
 		name: 'AgentTestDock',
 		template:
-			'<aside data-testid="stub-agent-preview-dock"><slot name="empty-state" /><slot name="composer-start" /><slot name="composer-footer" /></aside>',
+			'<aside data-testid="stub-agent-preview-dock"><slot name="empty-state" /><slot name="composer-header" /><slot name="composer-footer" /></aside>',
 		props: [
 			'isOpen',
 			'overlay',
@@ -805,7 +806,7 @@ const commonStubs = {
 			'<button data-testid="ai-panel-stop-building" @click="$emit(\'update:building\', false)" />' +
 			'<button data-testid="ai-panel-emit-close" @click="$emit(\'close\')" />' +
 			'<textarea data-testid="ai-panel-prompt" :placeholder="placeholderPreview?.value ?? placeholder" />' +
-			'<slot name="empty" /><slot name="composer-start" /><slot name="composer-footer" />' +
+			'<slot name="empty" /><slot name="composer-header" /><slot name="composer-footer" />' +
 			'</div>',
 		props: [
 			'subject',
@@ -907,10 +908,6 @@ const commonStubs = {
 		props: ['icon', 'size', 'spin'],
 	},
 	N8nText: { template: '<span v-bind="$attrs"><slot/></span>' },
-	N8nHeading: {
-		template: '<component :is="tag"><slot/></component>',
-		props: ['tag', 'size', 'bold'],
-	},
 	N8nActionDropdown: { template: '<div />' },
 	Transition: { template: '<div><slot/></div>' },
 };
@@ -3144,6 +3141,42 @@ describe('AgentBuilderView — preview routing', () => {
 		);
 		expect(routerPush).not.toHaveBeenCalled();
 	});
+
+	it.each([false, true])(
+		'opens the selected list session with matching URL state (artifactMode: %s)',
+		async (artifactMode) => {
+			routeQuery.continueSessionId = 'thread-1';
+			routeQuery.section = 'sessions';
+			fetchedSessionThreads.push(
+				{ id: 'thread-1', updatedAt: '2026-01-01T00:00:00Z' },
+				{ id: 'thread-2', updatedAt: '2026-01-02T00:00:00Z' },
+			);
+			const wrapper = await renderView({ props: { artifactMode } });
+			const editor = wrapper.getComponent({ name: 'AgentBuilderEditorColumn' });
+			const { provides } = editor.vm.$ as typeof editor.vm.$ & {
+				provides: Record<symbol, unknown>;
+			};
+			const previewAction = provides[OPEN_AGENT_PREVIEW_KEY as symbol] as {
+				open: (sessionId?: string) => Promise<boolean>;
+			};
+			routerReplace.mockClear();
+
+			expect(await previewAction.open('thread-2')).toBe(true);
+			await flushPromises();
+
+			expect(wrapper.getComponent({ name: 'AgentTestDock' }).props()).toMatchObject({
+				isOpen: true,
+				effectiveSessionId: 'thread-2',
+			});
+			if (artifactMode) {
+				expect(routerReplace).not.toHaveBeenCalled();
+			} else {
+				expect(routerReplace).toHaveBeenCalledWith({
+					query: { continueSessionId: 'thread-2', section: 'sessions' },
+				});
+			}
+		},
+	);
 
 	it('opens and starts new artifact Preview sessions without route navigation', async () => {
 		const windowOpen = vi.spyOn(window, 'open').mockImplementation(() => null);
@@ -8108,7 +8141,7 @@ describe('chat-first builder', () => {
 				InstanceAiChatPanel: {
 					...commonStubs.InstanceAiChatPanel,
 					components: { AgentMarkdownChunk },
-					template: `<div><AgentMarkdownChunk source="[Preview](${href})" /><slot name="composer-start" /></div>`,
+					template: `<div><AgentMarkdownChunk source="[Preview](${href})" /><slot name="composer-header" /></div>`,
 				},
 			},
 		});
@@ -8192,6 +8225,56 @@ describe('chat-first builder', () => {
 		expect(await transition).toBe(false);
 		expect(wrapper.getComponent({ name: 'AgentTestDock' }).props('isOpen')).toBe(false);
 	});
+
+	it.each(['target', 'session', 'new session', 'close', 'newer request'] as const)(
+		'ignores a pending artifact preview after a change to %s',
+		async (change) => {
+			fetchedSessionThreads.push({ id: 'new-session', updatedAt: '2026-01-02T00:00:00Z' });
+			const wrapper = await renderView({
+				props: {
+					artifactMode: true,
+					artifactProjectId: 'p2',
+					artifactAgentId: 'a2',
+				},
+			});
+			const save = Promise.withResolvers<{
+				config: TestAgentConfig;
+				versionId: string;
+				stale: boolean;
+			}>();
+			updateConfigMock.mockImplementationOnce(() => save.promise);
+			wrapper.getComponent({ name: 'AgentBuilderEditorColumn' }).vm.$emit('update:config', {
+				instructions: 'Answer support questions.',
+			});
+			await nextTick();
+			const vm = wrapper.vm as unknown as {
+				onOpenPreview: (
+					source?: undefined,
+					target?: undefined,
+					sessionId?: string,
+				) => Promise<boolean>;
+			};
+			const opening = vm.onOpenPreview(undefined, undefined, 'old-session');
+			await flushPromises();
+			expect(updateConfigMock).toHaveBeenCalled();
+			const preview = wrapper.getComponent({ name: 'AgentTestDock' });
+			let newer: Promise<boolean> | undefined;
+			if (change === 'target') await wrapper.setProps({ artifactAgentId: 'a3' });
+			if (change === 'session') preview.vm.$emit('session-select', 'new-session');
+			if (change === 'new session') preview.vm.$emit('new-session');
+			if (change === 'close') preview.vm.$emit('close');
+			if (change === 'newer request') newer = vm.onOpenPreview(undefined, undefined, 'new-session');
+			await nextTick();
+			if (!mockConfig.value) throw new Error('Agent config is missing');
+			save.resolve({ config: mockConfig.value, versionId: 'v2', stale: false });
+			expect(await opening).toBe(false);
+			if (newer) expect(await newer).toBe(true);
+			await flushPromises();
+			if (change === 'session' || change === 'newer request')
+				expect(preview.props('effectiveSessionId')).toBe('new-session');
+			expect(preview.props('effectiveSessionId')).not.toBe('old-session');
+		},
+	);
 
 	it('keeps the standalone selector visible when the agent cannot run', async () => {
 		getAgentMock.mockResolvedValue(makeAgentResponse({ isRunnable: false }));

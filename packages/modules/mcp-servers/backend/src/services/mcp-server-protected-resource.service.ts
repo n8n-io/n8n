@@ -23,6 +23,9 @@ import { CustomMcpServersGate } from './custom-mcp-servers-gate';
 /** The path of the runtime endpoint, after the instance base URL. */
 export const MCP_SERVERS_PATH = '/mcp-servers';
 
+/** The surface of every protected resource of a custom server. */
+export const MCP_SERVERS_SURFACE = 'mcp-servers';
+
 const CONNECT_SCOPE: Scope = 'mcpServer:connect';
 
 /**
@@ -49,6 +52,11 @@ export class McpServerProtectedResource implements ProtectedResourceResolver {
 		return `${this.urls.getInstanceBaseUrl()}${MCP_SERVERS_PATH}/${server.slug}`;
 	}
 
+	/** True for a URL that `serverUrl` can return. The server itself can be gone. */
+	ownsResourceUrl(url: string): boolean {
+		return url.startsWith(`${this.urls.getInstanceBaseUrl()}${MCP_SERVERS_PATH}/`);
+	}
+
 	forServer(server: McpServer): ProtectedResource {
 		const url = this.serverUrl(server);
 		// The server row or the instance switch can change between sign-in and a later request.
@@ -58,7 +66,7 @@ export class McpServerProtectedResource implements ProtectedResourceResolver {
 		};
 		return {
 			id: `mcp-server:${server.id}`,
-			surface: 'mcp-servers',
+			surface: MCP_SERVERS_SURFACE,
 			displayName: server.name,
 			uiHints: { icon: 'mcp', consentType: MCP_SERVER_CONSENT_TYPE },
 			scopes: [],
@@ -98,10 +106,22 @@ export class McpServerProtectedResource implements ProtectedResourceResolver {
 
 	/** The server of a slug. A flag that is off hides every server, as if none exists. */
 	async findServer(slug: string): Promise<McpServer | null> {
-		if (!mcpServerSlugSchema.safeParse(slug).success) return null;
+		const lookup = await this.lookupServer(slug);
+		return lookup.status === 'found' ? lookup.server : null;
+	}
+
+	/**
+	 * Resolves a slug while telling apart an unknown server from one hidden because the flag or
+	 * admin switch is off (used by runtime request metrics).
+	 */
+	async lookupServer(
+		slug: string,
+	): Promise<{ status: 'found'; server: McpServer } | { status: 'disabled' | 'not_found' }> {
+		if (!mcpServerSlugSchema.safeParse(slug).success) return { status: 'not_found' };
 		const server = await this.servers.findBySlug(slug);
-		if (!server || !(await this.flag.isEnabled())) return null;
-		return server;
+		if (!server) return { status: 'not_found' };
+		if (!(await this.flag.isEnabled())) return { status: 'disabled' };
+		return { status: 'found', server };
 	}
 
 	private async resolveSlug(slug: string): Promise<ProtectedResource | undefined> {
