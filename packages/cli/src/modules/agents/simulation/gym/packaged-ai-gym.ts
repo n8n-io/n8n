@@ -1,4 +1,4 @@
-import type { CredentialResult, Gym, GymManifest, Tenant } from '@n8n/ai-gym';
+import type { CredentialResult, Gym, GymManifest, GymOptions, Tenant } from '@n8n/ai-gym';
 import { Logger } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
 import { OperationalError } from '@n8n/errors';
@@ -30,6 +30,22 @@ const VENDOR_ALIASES: Record<string, string> = {
 const SHARED_HOST_VENDORS = ['google'];
 
 const HEADER_NAME = /^[a-z0-9-]+$/i;
+
+/**
+ * A test chat sends nothing out of n8n, and the Gym is a part of the n8n process. Without these
+ * options the Gym sends requests on its own: the events of a webhook that a tool registered in a
+ * tenant go to the URL of that webhook, and a call to an LLM vendor can go to an LLM service.
+ *
+ * The types of the package do not declare `autoDeliverWebhooks`.
+ */
+const GYM_OPTIONS: GymOptions & { autoDeliverWebhooks: boolean } = {
+	// Nodes filter by the real time, for example the messages of the last day.
+	clock: 'wall',
+	autoDeliverWebhooks: false,
+	outboundFetch: async () => {
+		throw new OperationalError('The AI Gym does not send requests out of n8n.');
+	},
+};
 
 interface VendorIndex {
 	bySlug: Map<string, string>;
@@ -90,8 +106,7 @@ export class PackagedAiGym implements AgentSimulationGym {
 	private async start(): Promise<LoadedGym> {
 		try {
 			const { Gym } = await import('@n8n/ai-gym');
-			// Nodes filter by the real time, for example the messages of the last day.
-			const gym = await Gym.create({ clock: 'wall' });
+			const gym = await Gym.create(GYM_OPTIONS);
 			try {
 				return { gym, vendors: indexVendors(await gym.manifest()) };
 			} catch (error) {

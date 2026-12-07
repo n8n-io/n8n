@@ -39,6 +39,20 @@ function packagedGym() {
 const request = { method: 'POST', url: 'https://slack.com/api/chat.postMessage', body: {} };
 
 describe('PackagedAiGym', () => {
+	it('starts the Gym with no way to send a request out of n8n', async () => {
+		fakeSdk();
+
+		await packagedGym().ready();
+
+		const [options] = sdk.create.mock.calls[0] as [
+			{ autoDeliverWebhooks: boolean; outboundFetch: typeof fetch },
+		];
+		expect(options.autoDeliverWebhooks).toBe(false);
+		await expect(options.outboundFetch('http://example.invalid/hook')).rejects.toThrow(
+			'The AI Gym does not send requests out of n8n.',
+		);
+	});
+
 	describe('when the Gym starts but cannot give its manifest', () => {
 		it('closes the Gym and reports that it did not load', async () => {
 			const { gym } = fakeSdk();

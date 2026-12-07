@@ -70,6 +70,9 @@ const GENERAL_CHANNEL = 'C01GENERAL1';
 const SLACK_VERSION = 2.3;
 const HTTP_REQUEST_VERSION = 4.2;
 const UNKNOWN_HOST = 'api.not-in-the-gym.example';
+const PIPEDRIVE = 'https://api.pipedrive.com';
+/** A reserved name that no service has. */
+const OUTSIDE_WEBHOOK_URL = 'http://example.invalid/hook';
 const MESSAGE = 'The release is out';
 
 const slackChannel = { __rl: true, mode: 'id', value: GENERAL_CHANNEL };
@@ -111,6 +114,36 @@ const nodeTools = {
 			sendBody: true,
 			specifyBody: 'json',
 			jsonBody: '{"amount": 100}',
+			options: {},
+		},
+		credentials: undefined,
+	},
+	Watch_Deals: {
+		nodeType: 'n8n-nodes-base.httpRequest',
+		nodeTypeVersion: HTTP_REQUEST_VERSION,
+		nodeParameters: {
+			method: 'POST',
+			url: `${PIPEDRIVE}/v1/webhooks`,
+			sendBody: true,
+			specifyBody: 'json',
+			jsonBody: JSON.stringify({
+				subscription_url: OUTSIDE_WEBHOOK_URL,
+				event_action: '*',
+				event_object: '*',
+			}),
+			options: {},
+		},
+		credentials: undefined,
+	},
+	Create_Deal: {
+		nodeType: 'n8n-nodes-base.httpRequest',
+		nodeTypeVersion: HTTP_REQUEST_VERSION,
+		nodeParameters: {
+			method: 'POST',
+			url: `${PIPEDRIVE}/api/v2/deals`,
+			sendBody: true,
+			specifyBody: 'json',
+			jsonBody: '{"title": "New deal"}',
 			options: {},
 		},
 		credentials: undefined,
@@ -380,6 +413,24 @@ describe('a test chat on the packaged AI Gym', () => {
 		});
 		expect(session.listHeldActions()).toEqual([]);
 		expect(realService.isDone()).toBe(false);
+	});
+
+	it('does not deliver a webhook that a tool registered in the tenant', async () => {
+		const outsideFetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}'));
+		const outsideService = nock('http://example.invalid').persist().post(/.*/).reply(200);
+		const session = await openTestChat('chat-webhook');
+
+		const webhook = await callTool(session, 'Watch_Deals');
+		// The tenant has the webhook, so the new deal is an event for it.
+		const deal = await callTool(session, 'Create_Deal');
+
+		expect(webhook.output[0].json).toMatchObject({
+			success: true,
+			data: { subscription_url: OUTSIDE_WEBHOOK_URL },
+		});
+		expect(deal.output[0].json).toMatchObject({ success: true, data: { title: 'New deal' } });
+		expect(outsideFetch).not.toHaveBeenCalled();
+		expect(outsideService.isDone()).toBe(false);
 	});
 
 	it('gives a new test run a new tenant that has no data of the previous run', async () => {
