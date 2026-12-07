@@ -35,7 +35,8 @@ const telemetry = useTelemetry();
 const settingsStore = useSettingsStore();
 // The shell provides the Environments settings. No provider means that promotions are off.
 const isPromotionsEnabled = computed(
-	() => capabilityRegistry.tryUse(capabilities.environmentsSettings)?.isPromotionsEnabled() === true,
+	() =>
+		capabilityRegistry.tryUse(capabilities.environmentsSettings)?.isPromotionsEnabled() === true,
 );
 
 const props = defineProps<{ roleSlug?: string }>();
