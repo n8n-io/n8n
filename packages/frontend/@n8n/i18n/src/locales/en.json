@@ -12593,7 +12593,7 @@
 	"promotions.bindings.destructive.confirmDescription": "Changes to this data table remove or retype columns. The values in the changed columns can't be restored. Rows and other columns are kept. | Changes to these data tables remove or retype columns. The values in the changed columns can't be restored. Rows and other columns are kept.",
 	"promotions.bindings.applyDataTableChanges": "Apply data table changes",
 	"promotions.operation.incoming.confirmSelected.title": "Apply the selected changes?",
-	"promotions.operation.incoming.confirmSelected.message": "This applies the selected changes, with the project details and the folders they are in. Nothing else changes.",
+	"promotions.operation.incoming.confirmSelected.message": "Only the changes you selected are applied. Everything else is left out.",
 	"promotions.operation.incoming.confirmSelected.confirmButtonText": "Apply",
 	"promotions.operation.incoming.applied.title": "Changes applied",
 	"promotions.operation.incoming.applied.message": "Workflows: {created} created, {updated} updated, {archived} archived, {deleted} deleted.",
