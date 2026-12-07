@@ -352,7 +352,8 @@ defineExpose({ focusInstructions, focusModel });
 					:disabled="props.disabled"
 					:placeholder="i18n.baseText('agents.builder.agent.instructions.placeholder')"
 					show-toolbar="floating"
-					expandedViewToolbarMode="always"
+					expanded-view-toolbar-mode="always"
+					expanded-view-min-height="min(60dvh, calc(var(--height--5xl) * 5))"
 					variant="contained"
 					allowExpandedView
 					data-testid="agent-instructions-document"

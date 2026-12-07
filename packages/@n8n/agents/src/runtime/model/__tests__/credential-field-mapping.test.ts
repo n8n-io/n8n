@@ -171,6 +171,23 @@ describe('mapCredentialForProvider', () => {
 			});
 		});
 
+		it('maps an Entra credential that has no stored token yet', () => {
+			expect(
+				mapCredentialForProvider('azure-openai', {
+					apiVersion: '2024-02-01',
+					endpointType: 'foundry',
+					foundryEndpoint: 'https://my-resource.services.ai.azure.com/openai/v1',
+					clientId: 'client-id',
+					clientSecret: 'client-secret',
+					accessTokenUrl: 'https://login.microsoftonline.com/tenant/oauth2/v2.0/token',
+				}),
+			).toMatchObject({
+				oauthClientId: 'client-id',
+				oauthClientSecret: 'client-secret',
+				oauthAccessTokenUrl: 'https://login.microsoftonline.com/tenant/oauth2/v2.0/token',
+			});
+		});
+
 		// Guards the shared isEntra predicate: a whitespace-only apiKey must not
 		// count as "present", and an oauthTokenData object without an access_token
 		// must not count as Entra. Both edge cases previously diverged across the

@@ -86,6 +86,10 @@ export function plannedChanges(plan: PackageImportPlan): Map<string, PlannedChan
 		for (const sourceId of selected.missing) {
 			changes.set(resourceKey('credential', sourceId), { change: 'added' });
 		}
+		// Apply cannot update a credential that the user may not change, so it stays as it is.
+		for (const { sourceId } of scope.credentialPlan.forbidden) {
+			changes.set(resourceKey('credential', sourceId), { change: 'unchanged' });
+		}
 		for (const { reason, sourceId } of scope.credentialPlan.failures) {
 			if (reason === 'access-required' || reason === 'incompatible-usage-scope') {
 				changes.set(resourceKey('credential', sourceId), { change: 'unchanged' });

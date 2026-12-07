@@ -153,6 +153,24 @@ filters:
       - .github/workflows/test-frontend-declarations-reusable.yml
       - .github/actions/setup-nodejs/**
 
+  packaging:
+    on: [pull_request, merge_group]
+    forks: true
+    paths:
+      - '**/package.json'
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - turbo.json
+      - '**/tsconfig*.json'
+      - '**/tsup.config.*'
+      - '**/vite.config.*'
+      - '**/rolldown.config.*'
+      - '**/esbuild.config.*'
+      - '**/.npmignore'
+      - scripts/build-n8n.mjs
+      - .github/workflows/ci-pull-requests.yml
+      - .github/actions/setup-nodejs/**
+
   workflows:
     # Poutine scan still gates workflow edits on merge_group; SARIF upload is PR-only (DEVP-1915).
     on: [pull_request, merge_group]
@@ -168,9 +186,12 @@ filters:
       - .github/scripts/**
       - .github/actions/ci-filter/**
       - .github/ci-filters/**
+      - packages/packaging/**
       - .github/workflows/ci-pull-requests.yml
       - .github/workflows/ci-pr-policy-reusable.yml
+      - .github/workflows/release-*-volume-reusable.yml
       - .github/workflows/sbom-validation-callable.yml
+      - .github/workflows/test-workflow-scripts-reusable.yml
       - .devcontainer/codespaces/*.mjs
       - OWNERS
       - .gitignore
@@ -240,6 +261,19 @@ filters:
       - packages/cli/src/workflows/triggers/**
       - packages/cli/src/workflow-runner.ts
       - packages/quality/environments/containers/**
+
+  engine-parity:
+    # The code that the engine parity harness runs on both engines.
+    # Fork-safe: the job uses no secrets.
+    forks: true
+    force_label: force-engine-parity
+    paths:
+      - packages/@n8n/engine/**
+      - packages/@n8n/node-engine-compatibility/**
+      - packages/@n8n/workflow-engine-check/**
+      - packages/core/src/execution-engine/**
+      - packages/quality/testing/engine-parity/**
+      - .github/workflows/test-engine-parity-reusable.yml
 
   e2e-performance:
     # Internal-only (license secrets required).

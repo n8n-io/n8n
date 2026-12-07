@@ -218,6 +218,7 @@ export class InstanceAiCustomMcpServersAdapterService {
 					serverId,
 					toolId,
 					dto.node,
+					actor,
 				);
 			},
 			updateTool: async ({ serverId, projectId }, toolId, changes) => {
@@ -228,6 +229,7 @@ export class InstanceAiCustomMcpServersAdapterService {
 					serverId,
 					toolId,
 					dto,
+					actor,
 					// The Assistant wrote the text, so it counts as an AI draft, not as an edit by the builder.
 					'ai',
 				);
@@ -249,6 +251,7 @@ export class InstanceAiCustomMcpServersAdapterService {
 					await writeProject(MCP_SERVER_ACTION_SCOPES.removeTool, projectId),
 					serverId,
 					toolId,
+					actor,
 				);
 			},
 			listSkillCandidates: async ({ serverId, projectId }, options) => {

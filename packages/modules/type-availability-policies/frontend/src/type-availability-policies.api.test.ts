@@ -65,6 +65,19 @@ describe('instance policy requests', () => {
 			expect(makeRestApiRequest).toHaveBeenCalledWith(context, 'PATCH', endpoint, body);
 		},
 	);
+
+	it('asks a save for the uninstalled community nodes in the query', async () => {
+		const body = { changes: [{ type: 'a', access: 'deny' as const }], version: 3 };
+
+		await setInstanceTypeAccess(context, 'node', body, { includeUninstalledCommunityTypes: true });
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'PATCH',
+			'/node-type-policies/instance/access?includeUninstalledCommunityTypes=true',
+			body,
+		);
+	});
 });
 
 describe('project policy requests', () => {

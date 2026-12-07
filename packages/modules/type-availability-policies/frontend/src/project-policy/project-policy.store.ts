@@ -1,4 +1,9 @@
-import type { ProjectTypeAccess, SetProjectTypeAccessDto, TypeAccessChange } from '@n8n/api-types';
+import type {
+	ProjectTypeAccess,
+	ProjectTypeAccessResponse,
+	SetProjectTypeAccessDto,
+	TypeAccessChange,
+} from '@n8n/api-types';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { defineStore } from 'pinia';
 import { computed, ref, shallowRef } from 'vue';
@@ -29,6 +34,10 @@ function toProjectChanges(
 	});
 }
 
+// The write checks the version of the project policy, so that is the version of the access.
+const toProjectAccess = ({ projectVersion, types }: ProjectTypeAccessResponse) =>
+	toTypeAccessSnapshot(projectVersion, types);
+
 /** The policy and the access of the types of one team project, for the page that shows it. */
 export const useProjectPolicyStore = defineStore(PROJECT_POLICY_STORE_ID, () => {
 	const rootStore = useRootStore();
@@ -44,26 +53,23 @@ export const useProjectPolicyStore = defineStore(PROJECT_POLICY_STORE_ID, () => 
 	const state = usePolicyAccessState<ProjectPolicy<RestrictedTypeKind>, ProjectTypeAccess>({
 		readPolicy: async (kind) =>
 			await fetchProjectPolicy(rootStore.restApiContext, currentProjectId(), kind),
-		readAccess: async (kind) => {
-			const { projectVersion, types } = await fetchProjectAccess(
-				rootStore.restApiContext,
-				kind,
-				currentProjectId(),
-			);
-			// The write checks the version of the project policy, so that is the version of the access.
-			return toTypeAccessSnapshot(projectVersion, types);
-		},
+		readAccess: async (kind) =>
+			toProjectAccess(await fetchProjectAccess(rootStore.restApiContext, kind, currentProjectId())),
 		// The availability store holds one project. It reloads only when that project is the one saved.
 		onPolicyChanged: () => {
 			if (typeAvailabilityStore.requestedProjectId === projectId.value) {
 				void typeAvailabilityStore.reload();
 			}
 		},
-		writeAccess: async (kind, changes, version) =>
-			await setProjectTypeAccess(rootStore.restApiContext, kind, currentProjectId(), {
-				changes: toProjectChanges(changes),
-				version,
-			}),
+		writeAccess: async (kind, changes, version) => {
+			const { access, ...policy } = await setProjectTypeAccess(
+				rootStore.restApiContext,
+				kind,
+				currentProjectId(),
+				{ changes: toProjectChanges(changes), version },
+			);
+			return { policy, access: toProjectAccess(access) };
+		},
 	});
 
 	// The usage of one project. Another project gets new holders, so a late answer for the last

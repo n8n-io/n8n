@@ -638,6 +638,7 @@ describe('McpCustomServerToolsService', () => {
 						region: { mode: 'fixed', value: 'EMEA' },
 					},
 				}),
+				actor,
 				'edited',
 			);
 		});
@@ -665,6 +666,7 @@ describe('McpCustomServerToolsService', () => {
 				SERVER_ID,
 				TOOL_ID,
 				node,
+				actor,
 			);
 		});
 
@@ -706,7 +708,12 @@ describe('McpCustomServerToolsService', () => {
 			expect(projectScopeService.hasScopes).toHaveBeenCalledWith(user, TEAM_PROJECT_ID, [
 				'mcpServer:update',
 			]);
-			expect(serverTools.removeTool).toHaveBeenCalledWith(TEAM_PROJECT_ID, SERVER_ID, TOOL_ID);
+			expect(serverTools.removeTool).toHaveBeenCalledWith(
+				TEAM_PROJECT_ID,
+				SERVER_ID,
+				TOOL_ID,
+				actor,
+			);
 			expect(result.structuredContent).toEqual({
 				ok: true,
 				removed: true,

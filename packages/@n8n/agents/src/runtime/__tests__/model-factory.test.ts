@@ -1158,6 +1158,19 @@ describe('createModel', () => {
 			expect(mockClientOAuth2.credentials.getToken).toHaveBeenCalledTimes(1);
 		});
 
+		it('mints a bearer token when the credential has no stored token', async () => {
+			const { oauthTokenData: _omit, ...withoutToken } = entraCreds;
+			const model = createModel({
+				id: 'azure-openai/gpt-4o',
+				resourceName: 'my-resource',
+				apiVersion: '2024-02-01',
+				endpointType: 'classic',
+				...withoutToken,
+			}) as unknown as { tokenProvider: () => Promise<string> };
+
+			await expect(model.tokenProvider()).resolves.toBe('minted-bearer');
+		});
+
 		it('calls the Responses API with a minted bearer for Foundry Entra', async () => {
 			const foundryURL = 'https://my-resource.services.ai.azure.com/openai/v1';
 			let capturedHeaders: Headers | undefined;

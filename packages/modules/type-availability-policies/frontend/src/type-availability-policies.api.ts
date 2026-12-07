@@ -7,12 +7,14 @@ import type {
 	DeleteProjectPolicyQueryDto,
 	FolderTransferPreview,
 	InstanceTypeAccessResponse,
+	InstanceTypeAccessWriteResult,
 	NodeTypeUsageResponse,
 	PolicyEffectivePublicDto,
 	PolicyEffectiveWriteResultPublicDto,
 	ProjectPoliciesResponse,
 	ProjectPolicySummary,
 	ProjectTypeAccessResponse,
+	ProjectTypeAccessWriteResult,
 	SetInstanceTypeAccessDto,
 	SetProjectTypeAccessDto,
 	SubWorkflowPolicyCheckResponse,
@@ -57,18 +59,23 @@ export async function fetchInstancePolicy<K extends RestrictedTypeKind>(
 
 /**
  * Gives each type in `changes` its access in one write, so either all of them change or none
- * does. The server places the rules. Fails with 409 when `version` is not the current version of
- * the policy.
+ * does. The server places the rules. Returns the access of the types under the saved version, in
+ * the shape of `fetchInstanceAccess` with the same `query`. Fails with 409 when `version` is not
+ * the current version of the policy.
  */
 export async function setInstanceTypeAccess<K extends RestrictedTypeKind>(
 	context: IRestApiContext,
 	kind: K,
 	body: SetInstanceTypeAccessDto,
-): Promise<InstancePolicyWriteResult<K>> {
+	query?: { includeUninstalledCommunityTypes?: boolean },
+): Promise<InstancePolicyWriteResult<K> & InstanceTypeAccessWriteResult> {
+	const search = query?.includeUninstalledCommunityTypes
+		? '?includeUninstalledCommunityTypes=true'
+		: '';
 	return await makeRestApiRequest(
 		context,
 		'PATCH',
-		`${INSTANCE_POLICY_ENDPOINT[kind]}/access`,
+		`${INSTANCE_POLICY_ENDPOINT[kind]}/access${search}`,
 		body,
 	);
 }
@@ -121,15 +128,16 @@ export async function fetchProjectAccess(
 
 /**
  * Gives each type in `body.changes` its access in the project, in one write. `inherit` removes the
- * rule of the project. Fails with 409 when `body.version` is not the current version of the project
- * policy.
+ * rule of the project. Returns the access of the types under the saved version, in the shape of
+ * `fetchProjectAccess`. Fails with 409 when `body.version` is not the current version of the
+ * project policy.
  */
 export async function setProjectTypeAccess<K extends RestrictedTypeKind>(
 	context: IRestApiContext,
 	kind: K,
 	projectId: string,
 	body: SetProjectTypeAccessDto,
-): Promise<InstancePolicyWriteResult<K>> {
+): Promise<InstancePolicyWriteResult<K> & ProjectTypeAccessWriteResult> {
 	return await makeRestApiRequest(
 		context,
 		'PATCH',

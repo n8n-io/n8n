@@ -823,6 +823,7 @@ export class McpCustomServerToolsService {
 								input.serverId,
 								input.toolId,
 								dto.node,
+								actor,
 							);
 							return { ok: true, tool: formatTool(updated) };
 						}
@@ -837,6 +838,7 @@ export class McpCustomServerToolsService {
 							input.serverId,
 							input.toolId,
 							dto,
+							actor,
 							'edited',
 						);
 						return { ok: true, tool: formatTool(updated) };
@@ -874,7 +876,7 @@ export class McpCustomServerToolsService {
 							input.projectId,
 							MCP_SERVER_ACTION_SCOPES.removeTool,
 						);
-						await tools.removeTool(projectId, input.serverId, input.toolId);
+						await tools.removeTool(projectId, input.serverId, input.toolId, actor);
 						return {
 							ok: true,
 							removed: true,

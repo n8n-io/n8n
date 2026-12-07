@@ -110,6 +110,20 @@ function hierarchyItems(resources: PromotionResource[]): PreviewTreeItem[] {
 	return build(null);
 }
 
+function changedWithParents(resources: PromotionResource[]): PromotionResource[] {
+	const byKey = new Map(resources.map((resource) => [resource.key, resource]));
+	const kept = new Set<ResourceKey>();
+	for (const resource of resources) {
+		if (resource.change === 'unchanged') continue;
+		let current: PromotionResource | undefined = resource;
+		while (current && !kept.has(current.key)) {
+			kept.add(current.key);
+			current = current.parentKey === null ? undefined : byKey.get(current.parentKey);
+		}
+	}
+	return resources.filter(({ key }) => kept.has(key));
+}
+
 export function buildPreviewTree(
 	preview: Pick<PromotionPreview, 'resources'>,
 	labels: { workflows: string; group: (group: PreviewTreeGroup) => string },
@@ -127,19 +141,20 @@ export function buildPreviewTree(
 	}
 
 	const sections: PreviewTreeItem[] = [];
-	const roots = hierarchyItems(hierarchy);
 	if (hierarchy.some(({ type }) => type === 'workflow')) {
 		sections.push({
 			id: 'section:workflows',
 			label: labels.workflows,
 			kind: 'section',
-			children: roots,
+			children: hierarchyItems(hierarchy),
 			memberKeys: hierarchy.filter(({ type }) => type === 'workflow').map(({ key }) => key),
 		});
 	} else {
 		// Without a workflow the project is not a list of workflows. Its own row stands at the top,
 		// with the folders below it, so a project or a credential promote does not read "Workflows".
-		sections.push(...roots);
+		// An unchanged project or folder then holds nothing to show, so only changed ones and their
+		// parents stay.
+		sections.push(...hierarchyItems(changedWithParents(hierarchy)));
 	}
 
 	for (const group of GROUP_ORDER) {
