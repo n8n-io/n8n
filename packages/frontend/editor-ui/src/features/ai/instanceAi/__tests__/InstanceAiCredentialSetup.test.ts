@@ -105,7 +105,15 @@ vi.mock('@/features/credentials/components/CredentialIcon.vue', () => ({
 
 vi.mock('@/features/credentials/components/NodeCredentials.vue', () => ({
 	default: {
-		props: ['node', 'overrideCredType', 'projectId', 'standalone', 'hideIssues', 'credentials'],
+		props: [
+			'node',
+			'overrideCredType',
+			'projectId',
+			'standalone',
+			'hideIssues',
+			'credentials',
+			'forAgent',
+		],
 		emits: ['credentialSelected'],
 		setup(props: { overrideCredType: string }, { emit }: { emit: Function }) {
 			const onClick = () => {
@@ -118,7 +126,7 @@ vi.mock('@/features/credentials/components/NodeCredentials.vue', () => ({
 			return { onClick };
 		},
 		template:
-			'<div data-test-id="credential-picker" :data-cred-count="credentials ? credentials.length : 0" @click="onClick" />',
+			'<div data-test-id="credential-picker" :data-cred-count="credentials ? credentials.length : 0" :data-for-agent="forAgent ? \'true\' : \'false\'" @click="onClick" />',
 	},
 }));
 
@@ -288,6 +296,47 @@ describe('InstanceAiCredentialSetup', () => {
 				forAssistant: true,
 			});
 			expect(credentialsStore.fetchAllCredentials).not.toHaveBeenCalled();
+		});
+
+		it('offers only credentials that Agents can use when the request is for an Agent', async () => {
+			const credentialsStore = useCredentialsStore();
+			const requests = makeCredentialRequests(1).map((request) => ({
+				...request,
+				target: 'agent' as const,
+			}));
+			const { getByTestId } = renderComponent({
+				props: {
+					credentialRequests: requests,
+					message: 'Set up credentials',
+					projectId: 'project-team-1',
+				},
+			});
+			await nextTick();
+
+			expect(credentialsStore.fetchUsableCredentials).toHaveBeenCalledWith({
+				projectId: 'project-team-1',
+				forAssistant: true,
+				forAgent: true,
+			});
+			expect(getByTestId('credential-picker').getAttribute('data-for-agent')).toBe('true');
+		});
+
+		it('offers only fixed credentials when it creates a credential for an Agent', async () => {
+			const credentialsStore = useCredentialsStore();
+			stubUsableCredentials(credentialsStore, () => []);
+			const requests = makeCredentialRequests(1).map((request) => ({
+				...request,
+				existingCredentials: [],
+				target: 'agent' as const,
+			}));
+			const { getByTestId } = renderComponent({
+				props: { credentialRequests: requests, message: 'Set up credentials' },
+			});
+
+			await userEvent.click(getByTestId('instance-ai-credential-setup-button'));
+
+			const options = vi.mocked(useUIStore().openNewCredential).mock.calls[0][7];
+			expect(options).toMatchObject({ fixedCredentialsOnly: true });
 		});
 
 		it('renders the setup button (modal path) for a plain type with no usable credentials', () => {
