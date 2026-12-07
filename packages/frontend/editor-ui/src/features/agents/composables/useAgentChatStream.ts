@@ -451,6 +451,8 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			const wasLoadingHistory = isLoadingHistory.value;
 			isLoadingHistory.value = true;
 			messages.value = [...older, ...messages.value];
+			// The older page was settled alone. A retry on a newer page can make its rejected calls quiet.
+			settleRejectedToolInputs(messages.value);
 			isLoadingHistory.value = wasLoadingHistory;
 			olderMessagesCursor.value = envelope.nextCursor ?? null;
 			hasLoadedOlderPages = true;

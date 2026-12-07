@@ -3848,6 +3848,57 @@ describe('useAgentChatStream — older messages', () => {
 		expect(hook.hasOlderMessages.value).toBe(false);
 	});
 
+	it('settles rejected tool input of an older page against a retry on the newer page', async () => {
+		const searchTurn = (
+			executionId: string,
+			part: Record<string, unknown>,
+		): AgentPersistedMessageDto[] => [
+			{
+				id: `${executionId}:user`,
+				role: 'user',
+				executionId,
+				content: [{ type: 'text', text: 'Search' }],
+			},
+			{
+				id: `${executionId}:assistant`,
+				role: 'assistant',
+				executionId,
+				content: [
+					{
+						type: 'tool-call',
+						toolCallId: `${executionId}:call`,
+						toolName: 'search_text',
+						input: {},
+						...part,
+					},
+				] as AgentPersistedMessageDto['content'],
+			},
+		];
+		getChatMessagesMock
+			.mockResolvedValueOnce(
+				page(searchTurn('e2', { state: 'resolved', output: { matches: [] } }), 'cursor-1'),
+			)
+			.mockResolvedValueOnce(
+				page(
+					searchTurn('e1', {
+						state: 'rejected',
+						error: 'AI_InvalidToolInputError: Invalid input for tool search_text: bad',
+					}),
+					null,
+				),
+			);
+		const hook = buildHook('thread-1');
+		await hook.loadHistory();
+
+		await hook.loadOlderMessages();
+
+		const toolCalls = hook.messages.value.flatMap((message) => message.toolCalls ?? []);
+		expect(toolCalls.map(({ state, inputRejected }) => ({ state, inputRejected }))).toEqual([
+			{ state: 'done', inputRejected: true },
+			{ state: 'done', inputRejected: undefined },
+		]);
+	});
+
 	it('keeps the loaded older pages when the newest page refreshes', async () => {
 		getChatMessagesMock
 			.mockResolvedValueOnce(page(turn('e2', 'Second'), 'cursor-1'))
