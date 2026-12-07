@@ -42,6 +42,25 @@ export interface V1NodeStepConfig {
 	alwaysOutputData?: true;
 	/** The credential references of the v1 node, kept so a step can resolve them at run time. */
 	credentials?: INodeCredentials;
+	subNodes?: SubNode[];
+	/**
+	 * Set only on a sub-node, because v1 runs a tool without this setting
+	 * differently from a tool set to stop the workflow.
+	 */
+	onError?: INode['onError'];
+}
+
+/**
+ * A node connected to its parent over a connection other than `main`, such
+ * as a chat model or a tool of an AI Agent. The engine does not read it.
+ */
+export interface SubNode {
+	id: string;
+	name: string;
+	connectionType: string;
+	/** The input slot of that type on the parent node. */
+	connectionIndex: number;
+	config: V1NodeStepConfig;
 }
 
 export interface V1Execution extends Pick<IWorkflowBase, 'nodes' | 'connections'> {
