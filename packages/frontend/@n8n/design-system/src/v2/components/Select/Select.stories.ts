@@ -113,17 +113,17 @@ const iconItems = [
 	{
 		value: 'system',
 		label: 'System Default',
-		icon: 'settings',
+		icon: { type: 'icon', value: 'settings' },
 	},
 	{
 		value: 'light',
 		label: 'Light',
-		icon: 'wrench',
+		icon: { type: 'icon', value: 'wrench' },
 	},
 	{
 		value: 'dark',
 		label: 'Dark',
-		icon: 'filled-square',
+		icon: { type: 'icon', value: 'filled-square' },
 	},
 ] satisfies SelectItem[];
 
@@ -202,13 +202,13 @@ export const WithSlots = {
 		template: `
 			<Select v-bind="args" v-model="value">
 				<template #item-leading="{ item, ui }">
-					<N8nIcon :icon="item.icon" color="primary" v-bind="ui" />
+					<N8nIcon v-if="item.icon?.type === 'icon'" :icon="item.icon.value" color="primary" v-bind="ui" />
 				</template>
 				<template #item-label="{ item }">
 					Custom label: {{ item.label }}
 				</template>
 				<template #item-trailing="{ item, ui }">
-					<N8nIcon :icon="item.icon" color="secondary" v-bind="ui" />
+					<N8nIcon v-if="item.icon?.type === 'icon'" :icon="item.icon.value" color="secondary" v-bind="ui" />
 				</template>
 			</Select>
 		`,
@@ -218,23 +218,23 @@ export const WithSlots = {
 			{
 				value: 'system',
 				label: 'System Default',
-				icon: 'settings',
+				icon: { type: 'icon', value: 'settings' },
 				disabled: true,
 			},
 			{
 				value: 'light',
 				label: 'Light',
-				icon: 'wrench',
+				icon: { type: 'icon', value: 'wrench' },
 			},
 			{
 				value: 'dark',
 				label: 'Dark',
-				icon: 'filled-square',
+				icon: { type: 'icon', value: 'filled-square' },
 			},
 			{
 				value: 'dark2',
 				label: 'Dark2',
-				icon: 'filled-square',
+				icon: { type: 'icon', value: 'filled-square' },
 			},
 		] satisfies SelectItem[],
 		modelValue: undefined,
@@ -250,13 +250,13 @@ const modeItems: DescribedOption[] = [
 		value: 'build',
 		label: 'Build',
 		description: 'Generate a workflow from a prompt',
-		icon: 'box',
+		icon: { type: 'icon', value: 'box' },
 	},
 	{
 		value: 'plan',
 		label: 'Plan',
 		description: 'Draft steps before building',
-		icon: 'scroll-text',
+		icon: { type: 'icon', value: 'scroll-text' },
 	},
 ];
 
@@ -989,7 +989,7 @@ const SelectFooterDemo = defineComponent({
 			{
 				value: ADD_CUSTOM_ROLE_VALUE,
 				label: 'Add custom role',
-				icon: 'plus',
+				icon: { type: 'icon', value: 'plus' },
 				onSelect: (event: Event) => {
 					event.preventDefault();
 					open.value = false;

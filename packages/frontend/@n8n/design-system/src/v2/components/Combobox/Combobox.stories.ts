@@ -31,10 +31,10 @@ const objectItems: ComboboxItemType[] = [
 ];
 
 const controlledDemoItems: ComboboxItemType[] = [
-	{ label: 'Workflows', value: 'workflows', icon: 'bolt-filled' },
-	{ label: 'Credentials', value: 'credentials', icon: 'lock' },
-	{ label: 'Executions', value: 'executions', icon: 'list' },
-	{ label: 'Variables', value: 'variables', icon: 'variable' },
+	{ label: 'Workflows', value: 'workflows', icon: { type: 'icon', value: 'bolt-filled' } },
+	{ label: 'Credentials', value: 'credentials', icon: { type: 'icon', value: 'lock' } },
+	{ label: 'Executions', value: 'executions', icon: { type: 'icon', value: 'list' } },
+	{ label: 'Variables', value: 'variables', icon: { type: 'icon', value: 'variable' } },
 ];
 
 const fruitItems: ComboboxItemType[] = [
@@ -87,18 +87,18 @@ const iconItems: ComboboxItemType[] = [
 	{
 		value: 'system',
 		label: 'System Default',
-		icon: 'settings',
+		icon: { type: 'icon', value: 'settings' },
 		disabled: true,
 	},
 	{
 		value: 'light',
 		label: 'Light',
-		icon: 'wrench',
+		icon: { type: 'icon', value: 'wrench' },
 	},
 	{
 		value: 'dark',
 		label: 'Dark',
-		icon: 'filled-square',
+		icon: { type: 'icon', value: 'filled-square' },
 	},
 ];
 
@@ -106,23 +106,23 @@ const slotItems: ComboboxItemType[] = [
 	{
 		value: 'system',
 		label: 'System Default',
-		icon: 'settings',
+		icon: { type: 'icon', value: 'settings' },
 		disabled: true,
 	},
 	{
 		value: 'light',
 		label: 'Light',
-		icon: 'wrench',
+		icon: { type: 'icon', value: 'wrench' },
 	},
 	{
 		value: 'dark',
 		label: 'Dark',
-		icon: 'filled-square',
+		icon: { type: 'icon', value: 'filled-square' },
 	},
 	{
 		value: 'dark2',
 		label: 'Dark2',
-		icon: 'filled-square',
+		icon: { type: 'icon', value: 'filled-square' },
 	},
 ];
 
@@ -929,7 +929,7 @@ export const WithIcons = {
 		<div style="${storyContainerStyle}; display: flex; gap: 16px; align-items: center;">
 			<Combobox v-bind="args" v-model="value">
 				<template #item-leading="{ item, ui }">
-					<N8nIcon :icon="item.icon" color="primary" v-bind="ui" />
+					<N8nIcon v-if="item.icon?.type === 'icon'" :icon="item.icon.value" color="primary" v-bind="ui" />
 				</template>
 			</Combobox>
 		</div>
@@ -952,7 +952,7 @@ export const WithSlots = {
 		<div style="${storyContainerStyle}">
 			<Combobox v-bind="args" v-model="value">
 				<template #item-leading="{ item, ui }">
-					<N8nIcon :icon="item.icon" color="primary" v-bind="ui" />
+					<N8nIcon v-if="item.icon?.type === 'icon'" :icon="item.icon.value" color="primary" v-bind="ui" />
 				</template>
 
 				<template #item-label="{ item }">
@@ -960,7 +960,7 @@ export const WithSlots = {
 				</template>
 
 				<template #item-trailing="{ item, ui }">
-					<N8nIcon :icon="item.icon" color="secondary" v-bind="ui" />
+					<N8nIcon v-if="item.icon?.type === 'icon'" :icon="item.icon.value" color="secondary" v-bind="ui" />
 				</template>
 			</Combobox>
 		</div>
@@ -1007,7 +1007,7 @@ export const WithHeaderAndFooterActions = {
 				{
 					label: 'Create new fruit',
 					value: CREATE_FRUIT_VALUE,
-					icon: 'plus' as const,
+					icon: { type: 'icon', value: 'plus' },
 					onSelect: (event: Event) => {
 						event.preventDefault();
 						open.value = false;

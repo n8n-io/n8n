@@ -2,6 +2,7 @@
 import { computed, useCssModule } from 'vue';
 
 import Icon from '@n8n/design-system/components/N8nIcon/Icon.vue';
+import IconOrEmojiGlyph from '@n8n/design-system/components/N8nIconPicker/IconOrEmojiGlyph.vue';
 
 import type { ComboboxItemSlots, ComboboxOptionBase } from './Combobox.types';
 import { ComboboxItem, ComboboxItemIndicator } from './reka-ui';
@@ -31,7 +32,12 @@ const filterText = computed(() =>
 		@select="props.onSelect?.($event)"
 	>
 		<slot name="item-leading" :item="props" :ui="{ class: $style.itemLeading }">
-			<Icon v-if="props.icon" :icon="props.icon" :class="$style.itemLeading" size="large" />
+			<IconOrEmojiGlyph
+				v-if="props.icon"
+				:icon="props.icon"
+				:class="$style.itemLeading"
+				size="large"
+			/>
 		</slot>
 
 		<span :class="$style.itemText">

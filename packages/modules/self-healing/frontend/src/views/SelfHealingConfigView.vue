@@ -100,7 +100,7 @@ const workflowPickerItems = computed<ComboboxItem[]>(() =>
 		.map(({ id, name }) => ({
 			value: id,
 			label: name,
-			icon: 'workflow',
+			icon: { type: 'icon', value: 'workflow' },
 			disabled: reservedWorkflows.value.has(id),
 		})),
 );
@@ -471,7 +471,7 @@ onBeforeRouteUpdate(async (to, from) => {
 							<N8nCombobox2
 								id="self-healing-workflows"
 								model-value=""
-								icon="search"
+								:icon="{ type: 'icon', value: 'search' }"
 								:class="$style.searchPicker"
 								:items="workflowPickerItems"
 								:disabled="saving"

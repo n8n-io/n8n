@@ -61,7 +61,7 @@ describe('v2/components/Select', () => {
 						{ value: 'Option 2', label: 'Option 2' },
 						{ value: 'Option 3', label: 'Option 3' },
 					],
-					icon: 'search',
+					icon: { type: 'icon', value: 'search' },
 				},
 			});
 			expect(wrapper.container.querySelector('svg')).toBeInTheDocument();
@@ -347,8 +347,8 @@ describe('v2/components/Select', () => {
 
 		it('should render items with icons', async () => {
 			const items = [
-				{ value: '1', label: 'Option 1', icon: 'check' as const },
-				{ value: '2', label: 'Option 2', icon: 'users' as const },
+				{ value: '1', label: 'Option 1', icon: { type: 'icon', value: 'check' } },
+				{ value: '2', label: 'Option 2', icon: { type: 'icon', value: 'users' } },
 			];
 
 			const wrapper = render(Select, {
@@ -360,6 +360,23 @@ describe('v2/components/Select', () => {
 			const { popover } = await getPopoverContainer(trigger);
 			expect(popover.querySelector('[data-icon="users"]')).toBeVisible();
 			expect(popover.querySelector('[data-icon="check"]')).toBeVisible();
+		});
+
+		it('should render an emoji in the menu and the trigger', async () => {
+			const items = [
+				{ value: '1', label: 'Personal', icon: { type: 'icon' as const, value: 'user' } },
+				{ value: '2', label: 'Team', icon: { type: 'emoji' as const, value: '🚀' } },
+			];
+
+			const wrapper = render(Select, {
+				props: { items, modelValue: '2', defaultOpen: true },
+			});
+
+			const trigger = wrapper.getByTestId('select-trigger');
+			const { popover } = await getPopoverContainer(trigger);
+			expect(popover.querySelector('[data-icon="user"]')).toBeVisible();
+			expect(within(popover).getByRole('option', { name: /Team/ })).toHaveTextContent('🚀');
+			expect(trigger).toHaveTextContent('🚀');
 		});
 
 		it('should render items with disabled state', async () => {

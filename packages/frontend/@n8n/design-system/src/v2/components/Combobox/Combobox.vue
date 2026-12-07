@@ -13,6 +13,7 @@ import {
 } from 'vue';
 
 import Icon from '@n8n/design-system/components/N8nIcon/Icon.vue';
+import IconOrEmojiGlyph from '@n8n/design-system/components/N8nIconPicker/IconOrEmojiGlyph.vue';
 import N8nSpinner from '@n8n/design-system/components/N8nSpinner/Spinner.vue';
 import { useI18n } from '@n8n/design-system/composables/useI18n';
 import { useScrollEdges } from '@n8n/design-system/composables/useScrollEdges';
@@ -440,11 +441,15 @@ function onInputBlur() {
 			>
 				<span v-if="!props.multiple && selectedItem?.icon" :class="$style.leadingIcon">
 					<slot name="item-leading" :item="selectedItem" :ui="{ class: $style.leadingIconGlyph }">
-						<Icon :icon="selectedItem.icon" :class="$style.leadingIconGlyph" size="large" />
+						<IconOrEmojiGlyph
+							:icon="selectedItem.icon"
+							:class="$style.leadingIconGlyph"
+							size="large"
+						/>
 					</slot>
 				</span>
 				<span v-else-if="!props.multiple && props.icon" :class="$style.leadingIcon">
-					<Icon :icon="props.icon" :class="$style.leadingIconGlyph" size="large" />
+					<IconOrEmojiGlyph :icon="props.icon" :class="$style.leadingIconGlyph" size="large" />
 				</span>
 			</template>
 

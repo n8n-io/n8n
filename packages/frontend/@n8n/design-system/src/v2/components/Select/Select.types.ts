@@ -1,6 +1,6 @@
 import type { SelectContentProps, SelectRootEmits, SelectRootProps } from 'reka-ui';
 
-import type { IconName } from '../../../components/N8nIcon/icons';
+import type { IconOrEmoji } from '../../../components/N8nIconPicker/types';
 
 export type SelectValue = string | number;
 
@@ -8,7 +8,8 @@ export type SelectOptionBase<TValue extends SelectValue = SelectValue> = {
 	type?: 'item';
 	value: TValue;
 	label: string;
-	icon?: IconName;
+	/** Leading visual. `#item-leading` replaces it. */
+	icon?: IconOrEmoji;
 	disabled?: boolean;
 	/**
 	 * String used for typeahead. Defaults to `label`.
@@ -76,7 +77,8 @@ export type SelectProps<M extends boolean = false> = Omit<
 	modelValue?: SelectModelValue<M>;
 	multiple?: M & boolean;
 	variant?: SelectVariants;
-	icon?: IconName;
+	/** Leading visual when the selected item has no icon. */
+	icon?: IconOrEmoji;
 	clearable?: boolean;
 
 	/** The distance in pixels from the trigger. @defaultValue 4 */

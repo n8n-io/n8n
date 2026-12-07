@@ -1,5 +1,5 @@
 import type { ComboboxContentProps, ComboboxRootEmits, ComboboxRootProps } from './reka-ui';
-import type { IconName } from '../../../components/N8nIcon/icons';
+import type { IconOrEmoji } from '../../../components/N8nIconPicker/types';
 import type { InputSize } from '../../../components/N8nInput/Input.types';
 
 export type ComboboxValue = string;
@@ -8,7 +8,8 @@ export type ComboboxOptionBase<TValue extends ComboboxValue = ComboboxValue> = {
 	type?: 'item';
 	value: TValue;
 	label: string;
-	icon?: IconName;
+	/** Leading visual. `#item-leading` replaces it. */
+	icon?: IconOrEmoji;
 	disabled?: boolean;
 	/**
 	 * String used for typeahead filtering. Defaults to `label`.
@@ -50,7 +51,8 @@ export type ComboboxItem<TValue extends ComboboxValue = ComboboxValue> =
 export type ComboboxProps = Omit<ComboboxRootProps<ComboboxValue>, 'dir' | 'openOnFocus'> &
 	Pick<ComboboxContentProps, 'side' | 'sideOffset' | 'align'> & {
 		size?: ComboboxSizes;
-		icon?: IconName;
+		/** Leading visual when the selected item has no icon. */
+		icon?: IconOrEmoji;
 		placeholder?: string;
 		autoFocus?: boolean;
 		emptyText?: string;

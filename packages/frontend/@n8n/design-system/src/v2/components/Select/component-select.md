@@ -24,7 +24,7 @@ type SelectOptionBase<TValue extends SelectValue = SelectValue> = {
 	type?: 'item';
 	value: TValue;
 	label: string;
-	icon?: IconName;
+	icon?: IconOrEmoji;
 	disabled?: boolean;
 	textValue?: string; // typeahead text; defaults to label (use for slot-rendered labels)
 	onSelect?: (event: Event) => void; // preventDefault() keeps the value from updating
@@ -84,7 +84,7 @@ Primitives, object values, and `valueKey` / `labelKey` mapping are intentionally
 - `name?: string` The name of the native select field used in form submission.
 - `autocomplete?: string` Native HTML `autocomplete` attribute.
 - `dir?: 'ltr' | 'rtl'` Reading direction. When omitted, inherits from `ConfigProvider` or defaults to LTR.
-- `icon?: IconName` Fallback leading icon on the trigger when nothing is selected, or the selected item has no leading visual. In single select, a selected item's `#item-leading` (or its `icon`) is shown on the trigger instead.
+- `icon?: IconOrEmoji` Fallback leading visual on the trigger when nothing is selected, or the selected item has no leading visual. An object is an icon or an emoji. In single select, a selected item's `#item-leading` (or its `icon`) is shown on the trigger instead.
 - `clearable?: boolean` When `true`, shows a clear button when a value is selected. Hidden when `disabled` or the value is empty. Default: `false`. The button's accessible name is `t('nds.select.clear')` (`Clear selection`).
 - `sideOffset?: number` Distance in pixels from the trigger. Default: `4`. The dropdown always opens below the trigger (`side` is not exposed).
 - `align?: 'start' | 'center' | 'end'` Alignment of the dropdown against the trigger. Default: `start`. Use `end` to line the menu up with the trigger's end edge (the right edge in LTR).
@@ -163,18 +163,18 @@ const items = ref([
 	{
 		value: 'system',
 		label: 'System Default',
-		icon: 'settings',
+		icon: { type: 'icon', value: 'settings' },
 		disabled: true,
 	},
 	{
 		value: 'light',
 		label: 'Light',
-		icon: 'wrench',
+		icon: { type: 'icon', value: 'wrench' },
 	},
 	{
 		value: 'dark',
 		label: 'Dark',
-		icon: 'filled-square',
+		icon: { type: 'icon', value: 'filled-square' },
 	},
 ])
 const value = ref('light')
@@ -183,13 +183,13 @@ const value = ref('light')
 <template>
   <N8nSelect2 v-model="value" :items="items">
 	<template #item-leading="{ item, ui }">
-		<N8nIcon :icon="item.icon" color="primary" v-bind="ui" />
+		<N8nIcon v-if="item.icon?.type === 'icon'" :icon="item.icon.value" color="primary" v-bind="ui" />
 	</template>
 	<template #item-label="{ item }">
 		Custom label: {{ item.label }}
 	</template>
 	<template #item-trailing="{ item, ui }">
-		<N8nIcon :icon="item.icon" color="secondary" v-bind="ui" />
+		<N8nIcon v-if="item.icon?.type === 'icon'" :icon="item.icon.value" color="secondary" v-bind="ui" />
 	</template>
   </N8nSelect2>
 </template>
@@ -208,8 +208,8 @@ interface ModeOption extends SelectOptionBase<'build' | 'plan'> {
 }
 
 const items: ModeOption[] = [
-	{ value: 'build', label: 'Build', description: 'Generate a workflow from a prompt', icon: 'box' },
-	{ value: 'plan', label: 'Plan', description: 'Draft steps before building', icon: 'scroll-text' },
+	{ value: 'build', label: 'Build', description: 'Generate a workflow from a prompt', icon: { type: 'icon', value: 'box' } },
+	{ value: 'plan', label: 'Plan', description: 'Draft steps before building', icon: { type: 'icon', value: 'scroll-text' } },
 ]
 const value = ref<'build' | 'plan'>('build')
 const current = computed(() => items.find((item) => item.value === value.value) ?? items[0])
@@ -336,7 +336,7 @@ const items = computed(() => [
   {
     label: 'Add custom role',
     value: '__add_custom_role__',
-    icon: 'plus' as const,
+    icon: { type: 'icon', value: 'plus' },
     onSelect: (event: Event) => {
       event.preventDefault()
       open.value = false

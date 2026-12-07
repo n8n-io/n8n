@@ -79,12 +79,12 @@ const requireApprovalOptions = computed<Array<SelectOptionBase<RequireApprovalOp
 	{
 		value: 'whenConfigured',
 		label: i18n.baseText('settings.security.workflowReviews.requireApproval.option.whenConfigured'),
-		icon: 'lock-unlocked',
+		icon: { type: 'icon', value: 'lock-unlocked' },
 	},
 	{
 		value: 'always',
 		label: i18n.baseText('settings.security.workflowReviews.requireApproval.option.always'),
-		icon: 'lock',
+		icon: { type: 'icon', value: 'lock' },
 	},
 ]);
 

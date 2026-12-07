@@ -34,6 +34,7 @@ import type {
 } from './Select.types';
 import N8nSelectItem from './SelectItem.vue';
 import Icon from '../../../components/N8nIcon/Icon.vue';
+import IconOrEmojiGlyph from '../../../components/N8nIconPicker/IconOrEmojiGlyph.vue';
 
 defineOptions({ inheritAttrs: false });
 
@@ -378,7 +379,7 @@ function resolveDisplayValue(value: unknown): string | undefined {
 					:class="$style.selectedIcon"
 				>
 					<slot name="item-leading" :item="selectedItem" :ui="selectedIconUi()">
-						<Icon
+						<IconOrEmojiGlyph
 							v-if="selectedItem.icon"
 							:icon="selectedItem.icon"
 							color="text-base"
@@ -387,7 +388,7 @@ function resolveDisplayValue(value: unknown): string | undefined {
 					</slot>
 				</span>
 				<span v-else-if="icon" :class="$style.selectedIcon">
-					<Icon :icon="icon" color="text-base" v-bind="selectedIconUi()" />
+					<IconOrEmojiGlyph :icon="icon" color="text-base" v-bind="selectedIconUi()" />
 				</span>
 			</template>
 			<RSelectValue :placeholder="resolvedPlaceholder()" :class="$style.selectValue">

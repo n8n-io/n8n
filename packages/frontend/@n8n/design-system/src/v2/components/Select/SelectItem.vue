@@ -8,6 +8,7 @@ import { computed, useCssModule } from 'vue';
 
 import type { SelectItemOverflow, SelectItemSlots, SelectOptionBase } from './Select.types';
 import Icon from '../../../components/N8nIcon/Icon.vue';
+import IconOrEmojiGlyph from '../../../components/N8nIconPicker/IconOrEmojiGlyph.vue';
 
 defineOptions({ inheritAttrs: false });
 
@@ -50,7 +51,12 @@ const typeaheadText = computed(() => props.textValue ?? props.label);
 		@select="props.onSelect?.($event)"
 	>
 		<slot name="item-leading" :item="props" :ui="leadingProps">
-			<Icon v-if="props.icon" :icon="props.icon" color="text-base" v-bind="leadingProps" />
+			<IconOrEmojiGlyph
+				v-if="props.icon"
+				:icon="props.icon"
+				color="text-base"
+				v-bind="leadingProps"
+			/>
 		</slot>
 
 		<SelectItemText

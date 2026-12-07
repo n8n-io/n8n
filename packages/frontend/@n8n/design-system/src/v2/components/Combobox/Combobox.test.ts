@@ -78,7 +78,7 @@ describe('v2/components/Combobox', () => {
 			const wrapper = render(Combobox, {
 				props: {
 					items: options('Option 1', 'Option 2', 'Option 3'),
-					icon: 'search',
+					icon: { type: 'icon', value: 'search' },
 				},
 			});
 			expect(wrapper.container.querySelector('svg')).toBeInTheDocument();
@@ -237,8 +237,8 @@ describe('v2/components/Combobox', () => {
 	describe('item types', () => {
 		it('should render items with icons', async () => {
 			const items = [
-				{ value: '1', label: 'Option 1', icon: 'check' as const },
-				{ value: '2', label: 'Option 2', icon: 'users' as const },
+				{ value: '1', label: 'Option 1', icon: { type: 'icon', value: 'check' } },
+				{ value: '2', label: 'Option 2', icon: { type: 'icon', value: 'users' } },
 			];
 
 			render(Combobox, {
@@ -250,10 +250,26 @@ describe('v2/components/Combobox', () => {
 			expect(popover.querySelector('[data-icon="check"]')).toBeVisible();
 		});
 
+		it('should render an emoji in the menu and the trigger', async () => {
+			const items = [
+				{ value: '1', label: 'Personal', icon: { type: 'icon' as const, value: 'user' } },
+				{ value: '2', label: 'Team', icon: { type: 'emoji' as const, value: '🚀' } },
+			];
+
+			const wrapper = render(Combobox, {
+				props: { items, modelValue: '2', defaultOpen: true },
+			});
+
+			const { popover } = await getPopoverContainer();
+			expect(popover.querySelector('[data-icon="user"]')).toBeVisible();
+			expect(within(popover).getByRole('option', { name: /Team/ })).toHaveTextContent('🚀');
+			expect(wrapper.getByTestId('combobox')).toHaveTextContent('🚀');
+		});
+
 		it('should render the selected item icon in the trigger', async () => {
 			const items = [
-				{ value: '1', label: 'Option 1', icon: 'check' as const },
-				{ value: '2', label: 'Option 2', icon: 'users' as const },
+				{ value: '1', label: 'Option 1', icon: { type: 'icon', value: 'check' } },
+				{ value: '2', label: 'Option 2', icon: { type: 'icon', value: 'users' } },
 			];
 
 			const wrapper = render(Combobox, {

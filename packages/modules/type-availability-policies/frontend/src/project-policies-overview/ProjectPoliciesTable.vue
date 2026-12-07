@@ -281,7 +281,7 @@ function clearSearchAndFilter() {
 					:model-value="setByFilter"
 					:items="filterOptions"
 					size="large"
-					icon="funnel"
+					:icon="{ type: 'icon', value: 'funnel' }"
 					align="end"
 					:class="$style.filter"
 					:aria-label="i18n.baseText('typeAvailabilityPolicies.projectsOverview.filter.label')"
