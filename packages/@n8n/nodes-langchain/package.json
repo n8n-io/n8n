@@ -14,6 +14,11 @@
       "import": "./dist/nodes/mcp/McpTrigger/index.js",
       "require": "./dist/nodes/mcp/McpTrigger/index.js"
     },
+    "./custom-model-endpoint": {
+      "types": "./dist/utils/custom-model-endpoint/index.d.ts",
+      "import": "./dist/utils/custom-model-endpoint/index.js",
+      "require": "./dist/utils/custom-model-endpoint/index.js"
+    },
     "./package.json": "./package.json"
   },
   "typesVersions": {
