@@ -142,11 +142,13 @@ describe('search-executions MCP tool', () => {
 			startedAt: '2024-06-01T10:00:00.000Z',
 			stoppedAt: '2024-06-01T10:01:00.000Z',
 		};
-		expect(result.structuredContent?.data).toEqual([
-			expect.objectContaining({ id: uuid, ...dates, waitTill: '2024-06-02T10:00:00.000Z' }),
-			expect.objectContaining({ id: 'exec-2', ...dates, waitTill: null }),
-			expect.objectContaining({ id: 'exec-3', startedAt: null, stoppedAt: null, waitTill: null }),
-		]);
+		expect(result.structuredContent).toMatchObject({
+			data: [
+				{ id: uuid, ...dates, waitTill: '2024-06-02T10:00:00.000Z' },
+				{ id: 'exec-2', ...dates, waitTill: null },
+				{ id: 'exec-3', startedAt: null, stoppedAt: null, waitTill: null },
+			],
+		});
 		expect(z.object(tool.config.outputSchema!).safeParse(result.structuredContent).success).toBe(
 			true,
 		);

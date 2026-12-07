@@ -9126,9 +9126,18 @@ describe('createExecutionAdapter on engine v2', () => {
 						startedAt: new Date('2026-01-01T00:00:00Z'),
 						stoppedAt: new Date('2026-01-01T00:01:00Z'),
 					},
+					{
+						id: 'exec-running',
+						workflowId: 'wf-1',
+						status: 'running',
+						mode: 'manual',
+						createdAt: new Date('2026-01-01T00:00:00Z'),
+						startedAt: new Date('2026-01-01T00:00:00Z'),
+						stoppedAt: null as never,
+					},
 				],
 				nextCursor: null,
-				count: 1,
+				count: 2,
 				estimated: false,
 			});
 
@@ -9145,6 +9154,7 @@ describe('createExecutionAdapter on engine v2', () => {
 					startedAt: '2026-01-01T00:00:00.000Z',
 					finishedAt: '2026-01-01T00:01:00.000Z',
 				}),
+				expect.objectContaining({ id: 'exec-running', finishedAt: undefined }),
 			]);
 			expect(mockExecutionRepository.findManyByRangeQuery).not.toHaveBeenCalled();
 		});
