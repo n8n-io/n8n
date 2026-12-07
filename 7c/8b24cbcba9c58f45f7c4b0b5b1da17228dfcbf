@@ -1,0 +1,9 @@
+packages/cli/src/public-api/v1/controllers/promotions.public.controller.ts
+  ai_agent 662,695,785,811,845,876,908
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "7c8b24cbcba9c58f45f7c4b0b5b1da17228dfcbf",
+  "prompts": {}
+}
