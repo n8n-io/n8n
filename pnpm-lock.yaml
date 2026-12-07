@@ -9154,6 +9154,9 @@ importers:
       vitest-mock-extended:
         specifier: 'catalog:'
         version: 3.1.0(typescript@7.0.2)(vitest@5.0.1)
+      zod:
+        specifier: 3.25.76
+        version: 3.25.76
 
   packages/modules/mcp-servers/frontend:
     dependencies:
@@ -10837,6 +10840,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
+      tsx:
+        specifier: 'catalog:'
+        version: 4.19.3
       typescript:
         specifier: catalog:typescript
         version: 7.0.2

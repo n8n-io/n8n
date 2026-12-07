@@ -24,7 +24,7 @@ parameters:
       enum:
         - 'true'
         - 'false'
-      description: Filter by archived state. Leave this parameter unset to return archived and non-archived workflows.
+      description: Whether the workflows are archived. Leave this parameter unset to return archived and non-archived workflows.
     required: false
     name: isArchived
     in: query

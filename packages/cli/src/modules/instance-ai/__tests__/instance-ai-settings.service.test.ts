@@ -8,6 +8,9 @@ import { Person } from '@n8n/db';
 import type { CredentialsEntity, DbLockService, SettingsRepository, User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { jsonParse } from 'n8n-workflow';
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { mock } from 'vitest-mock-extended';
 
 import { UnprocessableRequestError } from '@n8n/errors';
@@ -1337,19 +1340,43 @@ describe('InstanceAiSettingsService', () => {
 			expect(service.isInstanceAiEnabled()).toBe(false);
 		});
 
-		it('prefers a saved choice over the env var and the plan', async () => {
+		it('prefers the env var over a saved choice', async () => {
 			globalConfig.instanceAi.enabled = true;
 			persistedSettingsValue = JSON.stringify({ enabled: false });
 			await service.loadFromDb();
 
-			expect(service.isInstanceAiEnabled()).toBe(false);
+			expect(service.isInstanceAiEnabled()).toBe(true);
+			expect((await service.getAdminSettings()).envManaged.enabled).toBe(true);
 
 			globalConfig.instanceAi.enabled = false;
-			license.isEnterprisePlan.mockReturnValue(true);
 			persistedSettingsValue = JSON.stringify({ enabled: true });
 			await service.reloadFromDb();
 
+			expect(service.isInstanceAiEnabled()).toBe(false);
+		});
+
+		it('prefers a saved choice over the plan when the env var is unset', async () => {
+			license.isEnterprisePlan.mockReturnValue(true);
+			persistedSettingsValue = JSON.stringify({ enabled: true });
+			await service.loadFromDb();
+
 			expect(service.isInstanceAiEnabled()).toBe(true);
+			expect((await service.getAdminSettings()).envManaged.enabled).toBe(false);
+		});
+
+		it('rejects a different value when the env var sets it and accepts the same one', async () => {
+			globalConfig.instanceAi.enabled = false;
+
+			await expect(service.updateAdminSettings({ enabled: true })).rejects.toThrow(
+				'Cannot update environment-managed fields: enabled',
+			);
+			await expect(
+				service.updateAdminSettings({ enabled: false, mcpAccessEnabled: false }),
+			).resolves.toMatchObject({ enabled: false, mcpAccessEnabled: false });
+			expect(jsonParse(persistedSettingsValue ?? '{}')).toEqual({
+				mcpAccessEnabled: false,
+				modelName: null,
+			});
 		});
 
 		it('prefers the env var over the plan and saves nothing', async () => {
@@ -1387,9 +1414,162 @@ describe('InstanceAiSettingsService', () => {
 		});
 	});
 
+	describe('switches set by env vars', () => {
+		beforeEach(() => {
+			aiService.isProxyEnabled.mockReturnValue(false);
+			Object.assign(globalConfig.instanceAi, {
+				sandboxEnabled: false,
+				browserUseEnabled: true,
+				cloudBrowserEnabled: true,
+			});
+		});
+
+		it('ignores saved values for switches that an env var sets', async () => {
+			vi.stubEnv('N8N_INSTANCE_AI_BROWSER_USE_ENABLED', 'true');
+			vi.stubEnv('N8N_INSTANCE_AI_SANDBOX_ENABLED', 'false');
+			persistedSettingsValue = JSON.stringify({
+				browserUseEnabled: false,
+				sandboxEnabled: true,
+				cloudBrowserEnabled: false,
+			});
+
+			await service.loadFromDb();
+			const settings = await service.getAdminSettings();
+
+			expect(settings.browserUseEnabled).toBe(true);
+			expect(settings.sandboxEnabled).toBe(false);
+			expect(settings.cloudBrowserEnabled).toBe(false);
+			expect(settings.envManaged).toMatchObject({
+				browserUseEnabled: true,
+				sandboxEnabled: true,
+				cloudBrowserEnabled: false,
+			});
+		});
+
+		it.each(['yes', ' false', '"false"'])(
+			'treats %j as unset, because config parsing ignores it',
+			async (value) => {
+				vi.stubEnv('N8N_INSTANCE_AI_BROWSER_USE_ENABLED', value);
+				persistedSettingsValue = JSON.stringify({ browserUseEnabled: false });
+
+				await service.loadFromDb();
+				const settings = await service.getAdminSettings();
+
+				expect(settings.browserUseEnabled).toBe(false);
+				expect(settings.envManaged.browserUseEnabled).toBe(false);
+			},
+		);
+
+		it('detects an env var set through its _FILE variant', async () => {
+			const file = join(await mkdtemp(join(tmpdir(), 'instance-ai-env-')), 'value');
+			await writeFile(file, 'false\n');
+			vi.stubEnv('N8N_INSTANCE_AI_CLOUD_BROWSER_ENABLED_FILE', file);
+
+			expect((await service.getAdminSettings()).envManaged.cloudBrowserEnabled).toBe(true);
+		});
+
+		it('treats a quoted _FILE value as unset, because config parsing ignores it', async () => {
+			const file = join(await mkdtemp(join(tmpdir(), 'instance-ai-env-')), 'value');
+			await writeFile(file, '"false"\n');
+			vi.stubEnv('N8N_INSTANCE_AI_CLOUD_BROWSER_ENABLED_FILE', file);
+
+			expect((await service.getAdminSettings()).envManaged.cloudBrowserEnabled).toBe(false);
+		});
+
+		it('rejects a different value for a switch that an env var sets', async () => {
+			vi.stubEnv('N8N_INSTANCE_AI_SANDBOX_ENABLED', 'false');
+
+			await expect(service.updateAdminSettings({ sandboxEnabled: true })).rejects.toThrow(
+				'Cannot update environment-managed fields: sandboxEnabled',
+			);
+			await expect(service.updateAdminSettings({ sandboxEnabled: false })).resolves.toMatchObject({
+				sandboxEnabled: false,
+			});
+			expect(jsonParse(persistedSettingsValue ?? '{}')).not.toHaveProperty('sandboxEnabled');
+		});
+
+		it('does not switch on a sandbox that an env var keeps off when a connection is assigned', async () => {
+			vi.stubEnv('N8N_INSTANCE_AI_SANDBOX_ENABLED', 'false');
+			await service.updateAdminSettings({ n8nSandboxServiceUrl: 'http://sandbox-api:8080' });
+
+			const result = await service.updateAdminSettings({
+				n8nSandboxCredentialId: 'sandbox-cred',
+			});
+
+			expect(result.sandboxEnabled).toBe(false);
+			expect(jsonParse(persistedSettingsValue ?? '{}')).not.toHaveProperty('sandboxEnabled');
+		});
+	});
+
+	describe('saved admin settings', () => {
+		beforeEach(() => {
+			aiService.isProxyEnabled.mockReturnValue(false);
+		});
+
+		it('saves only the values an admin changed', async () => {
+			await service.updateAdminSettings({ browserUseEnabled: false });
+
+			expect(jsonParse(persistedSettingsValue ?? '{}')).toEqual({
+				browserUseEnabled: false,
+				modelName: null,
+			});
+		});
+
+		it('saves the full permission set when one permission changes', async () => {
+			await service.updateAdminSettings({ permissions: { runWorkflow: 'blocked' } });
+			await service.loadFromDb();
+
+			expect(jsonParse(persistedSettingsValue ?? '{}')).toMatchObject({
+				permissions: { ...DEFAULT_INSTANCE_AI_PERMISSIONS, runWorkflow: 'blocked' },
+			});
+			expect((await service.getAdminSettings()).permissions.executeNode).toBe(
+				DEFAULT_INSTANCE_AI_PERMISSIONS.executeNode,
+			);
+		});
+
+		it('keeps values saved before and adds the new ones', async () => {
+			persistedSettingsValue = JSON.stringify({ browserUseEnabled: false });
+
+			await service.updateAdminSettings({ mcpAccessEnabled: false });
+
+			expect(jsonParse(persistedSettingsValue ?? '{}')).toEqual({
+				browserUseEnabled: false,
+				mcpAccessEnabled: false,
+				modelName: null,
+			});
+		});
+
+		it('lets env vars apply again over values that older versions saved for them', async () => {
+			Object.assign(globalConfig.instanceAi, {
+				mcpServers: 'github=https://mcp.example.com/sse',
+				sandboxImage: 'env-image',
+				sandboxTimeout: 120_000,
+			});
+			persistedSettingsValue = JSON.stringify({
+				mcpServers: '',
+				sandboxImage: 'saved-image',
+				sandboxTimeout: 60,
+				mcpAccessEnabled: false,
+			});
+
+			await service.loadFromDb();
+			await service.updateAdminSettings({ permissions: { createWorkflow: 'always_allow' } });
+
+			expect(globalConfig.instanceAi.mcpServers).toBe('github=https://mcp.example.com/sse');
+			expect(globalConfig.instanceAi.sandboxImage).toBe('env-image');
+			expect(globalConfig.instanceAi.sandboxTimeout).toBe(120_000);
+			expect(service.isMcpAccessEnabled()).toBe(false);
+			expect(jsonParse(persistedSettingsValue ?? '{}')).toEqual({
+				mcpAccessEnabled: false,
+				permissions: { ...DEFAULT_INSTANCE_AI_PERMISSIONS, createWorkflow: 'always_allow' },
+				modelName: null,
+			});
+		});
+	});
+
 	describe('telemetryContent', () => {
 		it.each([
-			{ deployment: 'cloud', enterprise: false, expected: { message: 'Mail [REDACTED]' } },
+			{ deployment: 'cloud', enterprise: false, expected: { message: 'Mail [REDACTED:email]' } },
 			{ deployment: 'cloud', enterprise: true, expected: {} },
 			{ deployment: 'default', enterprise: false, expected: {} },
 			{ deployment: 'default', enterprise: true, expected: {} },
@@ -1406,6 +1586,16 @@ describe('InstanceAiSettingsService', () => {
 				);
 			},
 		);
+
+		it('redacts dates from the text', () => {
+			globalConfig.deployment.type = 'cloud';
+			license.getValue.mockReturnValue('Pro');
+			license.isEnterprisePlan.mockReturnValue(false);
+
+			expect(service.telemetryContent('message', 'Born 12.04.1990')).toStrictEqual({
+				message: 'Born [REDACTED:date]',
+			});
+		});
 
 		it('returns no text on Cloud when the license has no plan loaded', () => {
 			globalConfig.deployment.type = 'cloud';

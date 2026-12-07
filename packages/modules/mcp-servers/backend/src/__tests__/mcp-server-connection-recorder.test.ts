@@ -61,6 +61,25 @@ describe('McpServerConnectionRecorder', () => {
 				serverId: 'server-1',
 				userId: 'user-1',
 				clientName: 'Claude Code',
+				isCreator: false,
+			});
+		});
+
+		it('sets isCreator to true when the connecting person created the server', async () => {
+			const { recorder, events } = setup({ name: 'Claude Code' });
+			const ownServer = mock<McpServer>({
+				id: 'server-1',
+				slug: 'sales-tools',
+				createdById: 'user-1',
+			});
+
+			await recorder.recordUse(ownServer, 'user-1', 'client-1');
+
+			expect(events.emit).toHaveBeenCalledWith('mcp-server-connected', {
+				serverId: 'server-1',
+				userId: 'user-1',
+				clientName: 'Claude Code',
+				isCreator: true,
 			});
 		});
 

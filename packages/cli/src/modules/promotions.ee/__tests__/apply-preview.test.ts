@@ -132,7 +132,10 @@ function checkPackage(
 		projectPlan: { items: [] },
 		scopes: [ALPHA, BETA].map(({ id }) => ({
 			project: { id },
-			plan: { blockingIssues: [], variablePlan: { matched: matched[id] ?? [] } },
+			plan: {
+				blockingIssues: [],
+				variablePlan: { matched: matched[id] ?? [] },
+			},
 		})),
 		issues,
 	} as unknown as PackageImportPlan;
@@ -157,7 +160,10 @@ describe('toPreviewCheck', () => {
 		const checkNotRun: BlockingIssue = { type: 'policy-check-failed', point: 'contentImport' };
 		const scope = (id: string, blockingIssues: BlockingIssue[]) => ({
 			project: { id },
-			plan: { blockingIssues, variablePlan: { matched: [] } },
+			plan: {
+				blockingIssues,
+				variablePlan: { matched: [] },
+			},
 		});
 		const plan = {
 			manifest: {},
@@ -194,6 +200,101 @@ describe('toPreviewCheck', () => {
 				project: { id: 'p2', name: 'Beta' },
 				reason: 'contentImport',
 			},
+		]);
+	});
+
+	it('lists a missing selected credential that no workflow uses as a binding to create', () => {
+		const missing: BlockingIssue = {
+			type: 'credential-unresolved',
+			kind: 'not_found',
+			reason: 'not-on-instance',
+			sourceId: 'cred-1',
+			usedBy: [],
+		};
+		const plan = {
+			manifest: {},
+			projectPlan: { items: [] },
+			scopes: [
+				{
+					project: { id: ALPHA.id },
+					plan: {
+						blockingIssues: [missing],
+						variablePlan: { matched: [] },
+					},
+				},
+			],
+			issues: [missing],
+		} as unknown as PackageImportPlan;
+		const inventory = {
+			projects: [{ ...ALPHA, path: `projects/${ALPHA.id}` }],
+			workflows: [],
+			folders: [],
+			credentials: [
+				{
+					path: `projects/${ALPHA.id}/credentials/cred-1/credential.json`,
+					projectId: ALPHA.id,
+					credential: {
+						id: 'cred-1',
+						name: 'Stripe',
+						type: 'stripeApi',
+						data: { apiKey: '={{ $vars.stripeKey }}' },
+					},
+				},
+			],
+			variables: [],
+			dataTables: [],
+		} as unknown as PackageDirectoryInventory;
+
+		const check = toPreviewCheck({
+			plan,
+			inventory,
+			credentials: [],
+			variables: [],
+			workflows: [],
+			moves: { workflows: [], folders: [] },
+			dependencies: { ...NO_ACCESS, credentialProjectIds: new Set([ALPHA.id]) },
+		});
+
+		expect(check.missingBindings).toEqual([
+			{
+				kind: 'credential',
+				sourceId: 'cred-1',
+				name: 'Stripe',
+				credentialType: 'stripeApi',
+				consumers: [],
+				ownerProject: ALPHA,
+				expressionData: { apiKey: '={{ $vars.stripeKey }}' },
+			},
+		]);
+		expect(check.missingDependencies).toMatchObject([
+			{
+				kind: 'credential',
+				id: 'cred-1',
+				name: 'Stripe',
+				reason: 'not-on-instance',
+				blocking: true,
+				consumers: [],
+			},
+		]);
+		expect(check.conflicts).toEqual([]);
+	});
+
+	it('lists no binding for a missing selected credential when the user cannot create it', () => {
+		const check = checkPackage({
+			workflows: [],
+			credentials: [credentialFile('cred-1', ALPHA.id, 'GitHub key')],
+			issues: [credentialIssue('cred-1', [])],
+		});
+
+		expect(check.missingBindings).toEqual([]);
+		expect(check.missingDependencies).toEqual([
+			expect.objectContaining({
+				kind: 'credential',
+				id: 'cred-1',
+				reason: 'not-on-instance',
+				accessible: false,
+				consumers: [],
+			}),
 		]);
 	});
 

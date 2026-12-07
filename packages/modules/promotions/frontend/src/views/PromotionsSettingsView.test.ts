@@ -1,6 +1,6 @@
 import { capabilities, capabilityRegistry, type ProjectContext } from '@n8n/frontend-module-sdk';
 import { createComponentRenderer, mockedStore } from '@n8n/frontend-test-utils';
-import type { IUser } from '@n8n/rest-api-client';
+import { ResponseError, type IUser } from '@n8n/rest-api-client';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
@@ -12,7 +12,10 @@ import { computed, reactive, ref } from 'vue';
 
 import type * as PromotionsApi from '../promotionsSettings.api';
 import type { PromotionEnvironment } from '../promotionsSettings.api';
-import { PROMOTIONS_SETTINGS_SCOPES } from '../promotions.constants';
+import {
+	PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW,
+	PROMOTIONS_SETTINGS_SCOPES,
+} from '../promotions.constants';
 import PromotionsSettingsView from './PromotionsSettingsView.vue';
 
 const api = vi.hoisted(() => ({
@@ -58,9 +61,10 @@ vi.mock('@n8n/composables/useToast', () => ({
 	useToast: () => ({ showError, showMessage }),
 }));
 
+const push = vi.hoisted(() => vi.fn());
 vi.mock('vue-router', async () => ({
 	...(await vi.importActual<object>('vue-router')),
-	useRouter: () => ({ push: vi.fn() }),
+	useRouter: () => ({ push }),
 }));
 
 const timestamps = {
@@ -83,6 +87,7 @@ const applyEnvironment: PromotionEnvironment = {
 	},
 	settings: { schemaVersion: 1, branchName: 'main' },
 	checkout: { hasCheckout: true, matchesEnvironment: true },
+	projects: [],
 	...timestamps,
 };
 
@@ -473,6 +478,51 @@ describe('PromotionsSettingsView', () => {
 				projectEnvironments: true,
 			});
 			await waitFor(() => expect(toggle).toBeChecked());
+		});
+
+		it('shows the Project environments row only while project environments are on, and opens the page from it', async () => {
+			useRBACStore().setGlobalScopes([
+				...PROMOTIONS_SETTINGS_SCOPES,
+				'promotions:manageEnvironments',
+			]);
+			updatePromotionSettings.mockImplementation(async (_context, changes) => {
+				stored = changes.projectEnvironments;
+				return await getPromotionSettings();
+			});
+			renderView();
+
+			const toggle = await screen.findByRole('switch', { name: 'Project environments' });
+			await waitFor(() => expect(toggle).toBeEnabled());
+			expect(screen.queryByTestId('promotion-project-environments-row')).not.toBeInTheDocument();
+			await userEvent.click(toggle);
+			await userEvent.click(await screen.findByTestId('promotion-project-environments-row'));
+
+			expect(push).toHaveBeenCalledWith({ name: PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW });
+		});
+
+		it('says to delete the project environments first when the server refuses to turn them off', async () => {
+			useRBACStore().setGlobalScopes([
+				...PROMOTIONS_SETTINGS_SCOPES,
+				'promotions:manageEnvironments',
+			]);
+			stored = true;
+			updatePromotionSettings.mockRejectedValue(
+				new ResponseError('Conflict', { httpStatusCode: 409 }),
+			);
+			renderView();
+
+			const toggle = await screen.findByRole('switch', { name: 'Project environments' });
+			await waitFor(() => expect(toggle).toBeEnabled());
+			await userEvent.click(toggle);
+
+			await waitFor(() => {
+				expect(showMessage).toHaveBeenCalledWith({
+					title: 'Delete the project environments first, then turn off project environments',
+					type: 'error',
+					duration: 0,
+				});
+				expect(toggle).toBeChecked();
+			});
 		});
 
 		it('shows what the server stored and an error when saving fails', async () => {
