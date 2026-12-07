@@ -128,7 +128,6 @@ describe('UserConsentRepository.recordLastUsed', () => {
 
 	test('does not stamp a recreated grant with a use of the revoked grant', async () => {
 		await revokeGrant();
-		// Created again before the old uses, so only the token check can reject them.
 		await saveGrantAt(at(-30 * 60_000));
 		await accessTokens.insertToken(
 			{ token: 'access-token-2', userId: user.id, clientId, resource },
@@ -168,7 +167,7 @@ describe('UserConsentRepository.recordLastUsed', () => {
 });
 
 describe('UserConsentRepository.saveGrant', () => {
-	test('clears the last use when the user authorizes the client again', async () => {
+	test('keeps the last use when the user authorizes the client again', async () => {
 		await recordLastUsed(USED_AT);
 		const before = await consents.findOneBy({ userId: user.id, clientId });
 
@@ -177,20 +176,23 @@ describe('UserConsentRepository.saveGrant', () => {
 		const after = await consents.findOneBy({ userId: user.id, clientId });
 		expect(after?.id).toBe(before?.id);
 		expect(after?.scope).toEqual(['workflow:read', 'workflow:list']);
-		expect(after?.lastUsedAt).toBeNull();
+		expect(Number(after?.grantedAt)).toBe(at(10 * 60_000).getTime());
+		expect(after?.lastUsedAt).toEqual(USED_AT);
 	});
 
-	test('keeps the renewed grant unused when a use from before the renewal is written late', async () => {
+	test('updates the last use of a renewed grant on its next use', async () => {
 		await recordLastUsed(USED_AT);
 		await saveGrantAt(at(10 * 60_000));
-
-		// The old token stays active after a renewal, so only `grantedAt` rejects this write.
-		await recordLastUsed(at(5 * 60_000));
-
-		expect(await lastUsedAt()).toBeNull();
 
 		await recordLastUsed(at(11 * 60_000));
 
 		expect(await lastUsedAt()).toEqual(at(11 * 60_000));
+	});
+
+	test('creates a new grant with no last use', async () => {
+		await revokeGrant();
+		await saveGrantAt(USED_AT);
+
+		expect(await lastUsedAt()).toBeNull();
 	});
 });

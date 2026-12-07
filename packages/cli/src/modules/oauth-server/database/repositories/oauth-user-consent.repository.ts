@@ -46,8 +46,8 @@ export class UserConsentRepository extends BaseRepository<UserConsent> {
 	}
 
 	/**
-	 * Creates or renews the grant. A renewal clears `lastUsedAt`, so Last used never shows a
-	 * time before the new "Connected on" time. The next use of the grant sets it again.
+	 * Creates or renews the grant. A renewal keeps `lastUsedAt`: one grant covers every
+	 * resource of the client, so consent for another resource must not hide a recent use.
 	 */
 	async saveGrant(
 		userId: string,
@@ -57,7 +57,7 @@ export class UserConsentRepository extends BaseRepository<UserConsent> {
 	): Promise<void> {
 		await this.managerFor(ctx).upsert(
 			UserConsent,
-			{ userId, clientId, scope, grantedAt: Date.now(), lastUsedAt: null },
+			{ userId, clientId, scope, grantedAt: Date.now() },
 			['userId', 'clientId'],
 		);
 	}
@@ -79,9 +79,6 @@ export class UserConsentRepository extends BaseRepository<UserConsent> {
 	 * The write also requires `accessToken` to still exist for this user and client.
 	 * Revocation deletes the grant's tokens, so a delayed use of an old grant cannot
 	 * stamp a grant that was created again after it.
-	 *
-	 * The write also requires `usedAt` to be at or after `grantedAt`. A renewal clears
-	 * `lastUsedAt`, so a delayed write of a use from before the renewal must not set it again.
 	 */
 	async recordLastUsed({
 		userId,
@@ -110,7 +107,6 @@ export class UserConsentRepository extends BaseRepository<UserConsent> {
 			.where({
 				userId,
 				clientId,
-				grantedAt: LessThanOrEqual(usedAt.getTime()),
 				lastUsedAt: Or(IsNull(), LessThanOrEqual(staleBefore)),
 			})
 			.andWhere(`EXISTS (${activeToken.getQuery()})`, activeToken.getParameters())
