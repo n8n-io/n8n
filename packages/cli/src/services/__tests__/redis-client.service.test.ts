@@ -26,6 +26,7 @@ describe('RedisClientService', () => {
 					db: 0,
 					timeoutThreshold: 10000,
 					clusterNodes: '',
+					dualStack: false,
 				},
 			},
 		},
