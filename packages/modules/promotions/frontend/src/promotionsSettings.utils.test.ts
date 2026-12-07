@@ -126,6 +126,8 @@ describe('isLikelyRepositoryUrl', () => {
 		'https://gitlab.com/acme/workflows',
 		'https://gitlab.example.com/acme/workflows.git',
 		'https://gitlab.example.com/acme/workflows/-/tree/main',
+		'https://gitlab.example.com/acme/workflows%2Egit',
+		'https://gitlab.example.com/acme/workflows.GIT',
 		'git@gitlab.com:acme/workflows.git',
 		'ssh://git@gitlab.example.com/acme/workflows.git',
 	])('flags %s', (value) => {
@@ -138,6 +140,7 @@ describe('isLikelyRepositoryUrl', () => {
 		'https://gitlab.com/',
 		'https://GITLAB.example.com:443/',
 		'https://gitlab.example.com/gitlab',
+		'https://gitlab.example.com/gitlab%E0',
 		'not a url',
 	])('accepts %s', (value) => {
 		expect(isLikelyRepositoryUrl(value)).toBe(false);

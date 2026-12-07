@@ -50,6 +50,15 @@ export const promotionRepositoryLabel = (remote: PromotionEnvironmentSummary['re
 	return path.replace(/^\/+/, '').replace(/\.git$/, '') || remote.remoteUrl;
 };
 
+// `URL.pathname` keeps percent-escapes, so `%2Egit` would hide a `.git` suffix.
+const decodedPath = (pathname: string): string => {
+	try {
+		return decodeURIComponent(pathname);
+	} catch {
+		return pathname;
+	}
+};
+
 /**
  * Flags values that are clearly a repository address, not a GitLab server address.
  * Self-managed GitLab can live under a path, so a path alone is not enough.
@@ -63,7 +72,7 @@ export const isLikelyRepositoryUrl = (value: string): boolean => {
 	} catch {
 		return false;
 	}
-	const path = url.pathname.replace(/\/+$/, '');
+	const path = decodedPath(url.pathname).replace(/\/+$/, '').toLowerCase();
 	if (path.endsWith('.git') || path.includes('/-/')) return true;
 	// GitLab.com never runs under a path, so any path there is a repository or group.
 	return url.hostname.toLowerCase() === 'gitlab.com' && path !== '';
