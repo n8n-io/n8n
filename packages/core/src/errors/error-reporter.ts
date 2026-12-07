@@ -7,6 +7,9 @@ import type { DataCollection, ErrorEvent, EventHint, Integration } from '@sentry
 import type Sentry from '@sentry/node';
 import { ApplicationError, ExecutionCancelledError } from 'n8n-workflow';
 import { BaseError, UnexpectedError } from '@n8n/errors';
+import { isRecord } from '@n8n/utils/is-record';
+import { redactDeep, redactText, type RedactionOptions } from '@n8n/utils/redaction/redact-text';
+import { ALWAYS_SENSITIVE_HEADERS } from '@n8n/utils/redaction/sensitive-headers';
 import { createHash } from 'node:crypto';
 
 import {
@@ -95,7 +98,36 @@ const TRACING_INTEGRATIONS: Array<{
 	{ name: 'Express', injectsChannels: true, create: (sentry) => sentry.expressIntegration() },
 ];
 
-const PII_KEY_SNIPPETS = ['forwarded', '-ip', 'remote-', 'via', '-user'];
+const SENSITIVE_QUERY_PARAM_SNIPPETS = [
+	'token',
+	'secret',
+	'key',
+	'code',
+	'password',
+	'email',
+	'auth',
+	'session',
+	'sig',
+];
+
+const PII_KEY_SNIPPETS = [
+	...new Set([
+		'forwarded',
+		'-ip',
+		'remote-',
+		'via',
+		'-user',
+		...ALWAYS_SENSITIVE_HEADERS,
+		...SENSITIVE_QUERY_PARAM_SNIPPETS,
+	]),
+];
+
+const EVENT_REDACTION_OPTIONS: RedactionOptions = {
+	secrets: true,
+	detect: ['email', 'url'],
+	preserveUrlStructure: true,
+	redactSensitiveKeys: true,
+};
 
 const DATA_COLLECTION_WITHOUT_PII: DataCollection = {
 	userInfo: false,
@@ -433,6 +465,8 @@ export class ErrorReporter {
 			this.seenErrors.add(eventHash);
 		}
 
+		this.scrubEvent(event);
+
 		return event;
 	}
 
@@ -480,6 +514,89 @@ export class ErrorReporter {
 		if (event.level === undefined || event.level === 'error') event.level = level;
 		if (extra) event.extra = { ...event.extra, ...extra };
 		if (tags) event.tags = { ...event.tags, ...tags };
+	}
+
+	private scrubStringRecord(record: Record<string, string>): Record<string, string> {
+		const { value } = redactDeep(record, EVENT_REDACTION_OPTIONS);
+		if (!isRecord(value)) return {};
+		const scrubbed: Record<string, string> = {};
+		for (const [key, item] of Object.entries(value)) {
+			if (typeof item === 'string') {
+				scrubbed[key] = item;
+			}
+		}
+		return scrubbed;
+	}
+
+	private scrubEvent(event: ErrorEvent) {
+		if (typeof event.message === 'string') {
+			event.message = redactText(event.message, EVENT_REDACTION_OPTIONS).text;
+		}
+
+		if (typeof event.logentry?.message === 'string') {
+			event.logentry.message = redactText(event.logentry.message, EVENT_REDACTION_OPTIONS).text;
+		}
+
+		if (event.exception?.values) {
+			for (const exception of event.exception.values) {
+				if (typeof exception.value === 'string') {
+					exception.value = redactText(exception.value, EVENT_REDACTION_OPTIONS).text;
+				}
+			}
+		}
+
+		if (isRecord(event.extra)) {
+			const { value } = redactDeep(event.extra, EVENT_REDACTION_OPTIONS);
+			if (isRecord(value)) {
+				event.extra = value;
+			}
+		}
+
+		if (event.request) {
+			if (typeof event.request.url === 'string') {
+				// Sentry's dataCollection uses `[Filtered]` for denied query values,
+				// whose brackets terminate `redactText`'s URL match before later params.
+				event.request.url = redactText(
+					event.request.url.replaceAll('[Filtered]', 'REDACTED'),
+					EVENT_REDACTION_OPTIONS,
+				).text;
+			}
+
+			if (isRecord(event.request.headers)) {
+				event.request.headers = this.scrubStringRecord(event.request.headers);
+			}
+
+			if (typeof event.request.query_string === 'string') {
+				event.request.query_string = redactText(
+					event.request.query_string,
+					EVENT_REDACTION_OPTIONS,
+				).text;
+			} else if (isRecord(event.request.query_string)) {
+				event.request.query_string = this.scrubStringRecord(event.request.query_string);
+			}
+		}
+
+		if (event.breadcrumbs) {
+			for (const breadcrumb of event.breadcrumbs) {
+				if (typeof breadcrumb.message === 'string') {
+					breadcrumb.message = redactText(breadcrumb.message, EVENT_REDACTION_OPTIONS).text;
+				}
+
+				if (isRecord(breadcrumb.data)) {
+					const data =
+						typeof breadcrumb.data.url === 'string' && breadcrumb.data.url.includes('[Filtered]')
+							? {
+									...breadcrumb.data,
+									url: breadcrumb.data.url.replaceAll('[Filtered]', 'REDACTED'),
+								}
+							: breadcrumb.data;
+					const { value } = redactDeep(data, EVENT_REDACTION_OPTIONS);
+					if (isRecord(value)) {
+						breadcrumb.data = value;
+					}
+				}
+			}
+		}
 	}
 
 	private async getEventLoopBlockIntegration(

@@ -1,7 +1,16 @@
+import { UnexpectedError } from '@n8n/errors';
 import type { ContextManager, TextMapPropagator, TracerProvider } from '@opentelemetry/api';
 import { context, propagation, trace } from '@opentelemetry/api';
-import type { Breadcrumb, TransactionEvent } from '@sentry/core';
-import { close, continueTrace, flush, getClient, startSpan } from '@sentry/node';
+import type { Breadcrumb, ErrorEvent, TransactionEvent } from '@sentry/core';
+import {
+	addBreadcrumb,
+	close,
+	continueTrace,
+	flush,
+	getClient,
+	getIsolationScope,
+	startSpan,
+} from '@sentry/node';
 import { createServer, get, type IncomingHttpHeaders } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { mock } from 'vitest-mock-extended';
@@ -17,7 +26,8 @@ async function initSentry(
 	tracesSampleRate: number,
 	options: Partial<Parameters<ErrorReporter['init']>[0]> = {},
 ) {
-	await new ErrorReporter(mock(), mock()).init({
+	const reporter = new ErrorReporter(mock(), mock());
+	await reporter.init({
 		serverType: 'main',
 		dsn: 'http://public@127.0.0.1:9/1',
 		release: 'n8n@test',
@@ -28,6 +38,7 @@ async function initSentry(
 		profilingEnabled: false,
 		...options,
 	});
+	return reporter;
 }
 
 function collectTransactions() {
@@ -40,20 +51,42 @@ function collectTransactions() {
 	return transactions;
 }
 
+function collectErrorEvents() {
+	const events: ErrorEvent[] = [];
+	getClient()?.on('beforeEnvelope', ([, items]) => {
+		for (const [header, item] of items) {
+			if (header.type === 'event') events.push(item as ErrorEvent);
+		}
+	});
+	return events;
+}
+
 async function sendRequest(): Promise<IncomingHttpHeaders> {
+	return await sendRequestWithOptions('/');
+}
+
+async function sendRequestWithOptions(
+	path: string,
+	requestHeaders?: Record<string, string>,
+	responseHeaders?: Record<string, string>,
+): Promise<IncomingHttpHeaders> {
 	let headers: IncomingHttpHeaders = {};
 	const server = createServer((req, res) => {
 		headers = req.headers;
+		if (responseHeaders) {
+			for (const [key, value] of Object.entries(responseHeaders)) {
+				res.setHeader(key, value);
+			}
+		}
 		res.end();
 	});
 	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
 	try {
 		const { port } = server.address() as AddressInfo;
 		await new Promise<void>((resolve, reject) => {
-			get(`http://127.0.0.1:${port}/`, (res) => res.resume().on('end', resolve)).on(
-				'error',
-				reject,
-			);
+			get(`http://127.0.0.1:${port}${path}`, { headers: requestHeaders }, (res) =>
+				res.resume().on('end', resolve),
+			).on('error', reject);
 		});
 	} finally {
 		server.closeAllConnections();
@@ -124,5 +157,184 @@ describe('ErrorReporter with the real Sentry SDK', () => {
 		expect(breadcrumbs.map(({ category }) => category)).toContain('http');
 		expect(headers['sentry-trace']).toBeUndefined();
 		expect(headers.baggage).toBeUndefined();
+	});
+
+	it('redacts PII, tokens, headers, and URL secrets in emitted error envelopes', async () => {
+		const reporter = await initSentry(0);
+		const events = collectErrorEvents();
+
+		getIsolationScope().clearBreadcrumbs();
+		getIsolationScope().setSDKProcessingMetadata({
+			normalizedRequest: {
+				url: 'https://app.example.com/rest/oauth2/callback?code=oauth_code_secret&token=req_tok_secret&email=alice@example.com',
+				method: 'GET',
+				headers: {
+					authorization: 'Bearer sdk_req_bearer_secret',
+					cookie: 'n8n-auth=sdk_req_cookie_secret',
+				},
+			},
+		});
+		addBreadcrumb({
+			category: 'http',
+			message: 'Request for bob@example.com with Bearer crumb_bearer_secret_1234',
+			data: {
+				url: 'https://hooks.example.com/webhook/a1b2c3d4e5f6g7h8i9j0?api_key=crumb_key_secret&sig=crumb_sig_secret',
+				headers: {
+					Authorization: 'Bearer crumb_header_secret_1234',
+					Cookie: 'session=crumb_cookie_secret',
+				},
+				method: 'POST',
+			},
+		});
+
+		reporter.error(
+			new UnexpectedError(
+				'Failed sync for carol@example.com using Bearer err_bearer_secret_1234 and sk-proj-abcdefghijklmnop12345',
+				{
+					extra: {
+						headers: {
+							Authorization: 'Bearer extra_bearer_secret_1234',
+							Cookie: 'n8n-auth=extra_cookie_secret',
+						},
+						contactEmail: 'dave@example.com',
+						workflowId: 'wf-7',
+					},
+				},
+			),
+		);
+		await flush(1000);
+
+		expect(events).toHaveLength(1);
+		const [event] = events;
+		// Exclude stacktrace source-context lines (which quote this test file's own source).
+		const serializedWithoutContextLines = JSON.stringify({
+			...event,
+			exception: {
+				values: event.exception?.values?.map(({ stacktrace: _stacktrace, ...rest }) => rest),
+			},
+		});
+
+		for (const secret of [
+			'alice@example.com',
+			'bob@example.com',
+			'carol@example.com',
+			'dave@example.com',
+			'oauth_code_secret',
+			'req_tok_secret',
+			'sdk_req_bearer_secret',
+			'sdk_req_cookie_secret',
+			'crumb_bearer_secret_1234',
+			'a1b2c3d4e5f6g7h8i9j0',
+			'crumb_key_secret',
+			'crumb_sig_secret',
+			'crumb_header_secret_1234',
+			'crumb_cookie_secret',
+			'err_bearer_secret_1234',
+			'sk-proj-abcdefghijklmnop12345',
+			'extra_bearer_secret_1234',
+			'extra_cookie_secret',
+		]) {
+			expect(serializedWithoutContextLines).not.toContain(secret);
+		}
+
+		expect(event.exception?.values?.[0]?.value).toBe(
+			'Failed sync for [REDACTED] using [REDACTED] and [REDACTED]',
+		);
+		expect(event.exception?.values?.[0]?.stacktrace?.frames?.length).toBeGreaterThan(0);
+		expect(event.request?.url).toBe(
+			'https://app.example.com/rest/oauth2/callback?code=REDACTED&token=REDACTED&email=REDACTED',
+		);
+		expect(event.request?.headers).toBeUndefined();
+		expect(event.extra).toEqual({
+			headers: {
+				Authorization: '[REDACTED]',
+				Cookie: '[REDACTED]',
+			},
+			contactEmail: '[REDACTED]',
+			workflowId: 'wf-7',
+		});
+		expect(event.breadcrumbs?.at(-1)).toMatchObject({
+			category: 'http',
+			message: 'Request for [REDACTED] with [REDACTED]',
+			data: {
+				url: 'https://hooks.example.com/webhook/REDACTED?api_key=REDACTED&sig=REDACTED',
+				headers: {
+					Authorization: '[REDACTED]',
+					Cookie: '[REDACTED]',
+				},
+				method: 'POST',
+			},
+		});
+	});
+
+	it('filters sensitive headers and query params in HTTP instrumentation via dataCollection', async () => {
+		await initSentry(1, { eligibleIntegrations: { Http: true }, slowSpanThresholdMs: 0 });
+		const transactions = collectTransactions();
+		const breadcrumbs: Breadcrumb[] = [];
+		getClient()?.on('beforeAddBreadcrumb', (breadcrumb) => breadcrumbs.push(breadcrumb));
+
+		await startSpan({ name: 'run workflow', forceTransaction: true }, async () => {
+			await sendRequestWithOptions(
+				'/rest/oauth2/callback?token=qs_tok_secret&code=qs_code_secret&email=alice@example.com&sig=qs_sig_secret&page=2',
+				{
+					Authorization: 'Bearer http_header_secret_1234',
+					Cookie: 'n8n-auth=http_cookie_secret',
+				},
+				{
+					'Set-Cookie': 'n8n-auth=resp_cookie_secret',
+				},
+			);
+		});
+		await flush(1000);
+
+		const serializedTransactions = JSON.stringify(transactions);
+		const serializedBreadcrumbs = JSON.stringify(breadcrumbs);
+
+		for (const secret of [
+			'qs_tok_secret',
+			'qs_code_secret',
+			'alice@example.com',
+			'qs_sig_secret',
+			'http_header_secret_1234',
+			'http_cookie_secret',
+			'resp_cookie_secret',
+		]) {
+			expect(serializedTransactions).not.toContain(secret);
+			expect(serializedBreadcrumbs).not.toContain(secret);
+		}
+
+		const httpBreadcrumb = breadcrumbs.find(({ category }) => category === 'http');
+		expect(httpBreadcrumb?.data?.['url.query']).toContain('page=2');
+		expect(httpBreadcrumb?.data?.['url.query']).toContain('token=[Filtered]');
+		expect(httpBreadcrumb?.data?.['url.query']).toContain('code=[Filtered]');
+		expect(httpBreadcrumb?.data?.['url.query']).toContain('email=[Filtered]');
+		expect(httpBreadcrumb?.data?.['url.query']).toContain('sig=[Filtered]');
+	});
+
+	it('preserves message, stack frames, and safe tags/extra for a clean 5xx UnexpectedError', async () => {
+		const reporter = await initSentry(0);
+		const events = collectErrorEvents();
+
+		getIsolationScope().clearBreadcrumbs();
+		getIsolationScope().setSDKProcessingMetadata({ normalizedRequest: undefined });
+
+		reporter.error(
+			new UnexpectedError('Failed to persist workflow execution', {
+				extra: { workflowId: 'wf-42', statusCode: 500 },
+				tags: { component: 'runner' },
+			}),
+		);
+		await flush(1000);
+
+		expect(events).toHaveLength(1);
+		const [event] = events;
+		expect(event.exception?.values?.[0]?.value).toBe('Failed to persist workflow execution');
+		expect(event.exception?.values?.[0]?.stacktrace?.frames?.length).toBeGreaterThan(0);
+		expect(event.tags).toMatchObject({
+			component: 'runner',
+			packageName: 'core',
+			server_type: 'main',
+		});
+		expect(event.extra).toEqual({ workflowId: 'wf-42', statusCode: 500 });
 	});
 });
