@@ -400,7 +400,7 @@ describe('OAuthConsentView', () => {
 				resourceName: 'Sales dashboard',
 				scopes: [],
 				isFirstParty: true,
-				uiHints: { icon: 'grid-2x2', consentType: 'app' },
+				uiHints: { icon: 'app-window', consentType: 'app' },
 			};
 			consentStore.fetchConsentDetails.mockResolvedValue(consentStore.consentDetails);
 
@@ -414,7 +414,7 @@ describe('OAuthConsentView', () => {
 				),
 			).toBeVisible();
 			expect(getByRole('button', { name: 'Continue to app' })).toBeEnabled();
-			expect(getByTestId('consent-client-icon')).toHaveAttribute('data-icon', 'grid-2x2');
+			expect(getByTestId('consent-client-icon')).toHaveAttribute('data-icon', 'app-window');
 			expect(queryByText(/executes its workflow/)).toBeNull();
 			expect(queryByText('Get a list of your workflows')).toBeNull();
 			expect(queryByTestId('consent-redirect-confirm')).toBeNull();

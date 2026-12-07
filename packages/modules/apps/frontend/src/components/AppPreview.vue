@@ -44,8 +44,8 @@ type PreviewTheme = (typeof THEMES)[number];
 
 const OPTION_ICONS: Record<ScreenSize | PreviewTheme, IconName> = {
 	desktop: 'monitor',
-	tablet: 'tablet',
-	mobile: 'smartphone',
+	tablet: 'device-tablet',
+	mobile: 'device-mobile',
 	light: 'sun',
 	dark: 'moon',
 };
@@ -411,7 +411,7 @@ onBeforeUnmount(() => {
 			/>
 			<N8nEmptyState
 				v-else
-				:icon="{ type: 'icon', value: 'layout-template' }"
+				:icon="{ type: 'icon', value: 'app-window' }"
 				:heading="i18n.baseText('apps.preview.empty.heading')"
 				:description="i18n.baseText('apps.preview.empty.description')"
 				data-test-id="app-preview-empty"

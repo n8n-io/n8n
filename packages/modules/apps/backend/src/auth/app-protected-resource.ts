@@ -44,7 +44,7 @@ export class AppProtectedResource implements ProtectedResourceResolver {
 			isFirstParty: true,
 			// The editor opens the preview for a user who is signed in to n8n already.
 			skipConsent: preview,
-			uiHints: { icon: 'grid-2x2', consentType: 'app' },
+			uiHints: { icon: 'app-window', consentType: 'app' },
 			scopes: [],
 			getResourceUrl: () => url,
 			getAudiences: () => [url],

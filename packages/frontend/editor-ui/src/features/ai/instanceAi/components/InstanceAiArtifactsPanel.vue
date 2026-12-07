@@ -149,7 +149,7 @@ const artifactIconMap: Record<string, IconName> = {
 	'data-table': 'table',
 	agent: 'robot',
 	skill: 'book-open',
-	app: 'layout-template',
+	app: 'app-window',
 	'mcp-server': 'mcp',
 };
 

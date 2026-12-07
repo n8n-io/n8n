@@ -182,7 +182,7 @@ async function onAppDeleted(appId: string) {
 		<template #empty>
 			<N8nEmptyState
 				:class="$style.emptyState"
-				:icon="{ type: 'icon', value: 'layout-template' }"
+				:icon="{ type: 'icon', value: 'app-window' }"
 				:heading="i18n.baseText('apps.empty.heading')"
 				:description="i18n.baseText('apps.empty.description')"
 				:button-text="i18n.baseText('apps.create')"
