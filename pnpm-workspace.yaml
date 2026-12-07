@@ -226,7 +226,7 @@ catalog:
   fastest-levenshtein: 1.0.16
   fflate: 0.8.3
   file-type: 21.3.3
-  flatted: 3.4.2
+  flatted: 3.6.1
   form-data: 4.0.6
   http-proxy-agent: 7.0.2
   https-proxy-agent: 7.0.6
@@ -469,7 +469,7 @@ overrides:
   follow-redirects: 1.16.2
   express-rate-limit: 8.2.2
   underscore: 1.13.8
-  flatted: 3.4.2
+  flatted: 3.6.1
   handlebars: 4.7.10
   path-to-regexp: 8.4.0
   path-to-regexp@<0.1.13: 0.1.13
