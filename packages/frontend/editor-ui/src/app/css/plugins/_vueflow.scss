@@ -107,6 +107,14 @@
  * Selection
  */
 
+// Vue Flow 2 puts its own styles in `@layer xyflow`, so the unlayered n8n reset styles win
+// over them. Set the selection colours of Vue Flow again here.
+.vue-flow__selection,
+.vue-flow__nodesselection-rect {
+	background: var(--xy-selection-background-color-default);
+	border: var(--xy-selection-border-default);
+}
+
 .vue-flow__nodesselection-rect {
 	box-sizing: content-box;
 	margin-top: calc(-1 * var(--spacing--2xs));
