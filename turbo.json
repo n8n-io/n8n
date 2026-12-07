@@ -120,7 +120,12 @@
 		// The n8n-nodes-base lint script also validates load-options methods
 		// against dist/methods/*.json, which only its own build emits.
 		"n8n-nodes-base#lint": {
-			"dependsOn": ["^build", "build", "@n8n/eslint-config#build:lint-config"]
+			"dependsOn": [
+				"^build",
+				"build",
+				"@n8n/eslint-config#build:lint-config",
+				"@n8n/oxlint-config#build:lint-config"
+			]
 		},
 		// The @n8n/db lint configs read this manifest from the cli package.
 		"@n8n/db#lint": {
@@ -151,6 +156,14 @@
 			"dependsOn": ["^build:lint-config", "build:lint-config"],
 			"outputs": ["coverage/**", "*.xml"]
 		},
+		"@n8n/eslint-config#test": {
+			"dependsOn": ["^build:lint-config", "@n8n/vitest-config#build:test-tooling"],
+			"outputs": ["coverage/**", "*.xml"]
+		},
+		"@n8n/playwright-janitor#test": {
+			"dependsOn": ["^build", "build:test-tooling", "@n8n/vitest-config#build:test-tooling"],
+			"outputs": ["coverage/**", "*.xml"]
+		},
 		"test:changed": {
 			"dependsOn": [
 				"^build",
@@ -170,6 +183,14 @@
 		},
 		"@n8n/oxlint-config#test:unit": {
 			"dependsOn": ["^build:lint-config", "build:lint-config"],
+			"outputs": ["coverage/**", "*.xml"]
+		},
+		"@n8n/eslint-config#test:unit": {
+			"dependsOn": ["^build:lint-config", "@n8n/vitest-config#build:test-tooling"],
+			"outputs": ["coverage/**", "*.xml"]
+		},
+		"@n8n/playwright-janitor#test:unit": {
+			"dependsOn": ["^build", "build:test-tooling", "@n8n/vitest-config#build:test-tooling"],
 			"outputs": ["coverage/**", "*.xml"]
 		},
 		"@n8n/n8n-node-codegen#test:unit": {

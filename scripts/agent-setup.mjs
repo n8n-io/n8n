@@ -31,7 +31,7 @@ const USAGE = `Usage: pnpm agent:setup [all|install|build|test] [flags]
 Steps:
   all       install → build → test (default; stops at first failure)
   install   pnpm install --frozen-lockfile
-  build     turbo run build
+  build     turbo run build build:lint-config build:test-tooling
   test      turbo run test (full suite)
 
 Flags:

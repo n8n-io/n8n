@@ -281,7 +281,7 @@ function prepareBuild(options) {
 				? ['--filter=./packages/frontend/**', '--filter=./packages/modules/*/frontend']
 				: [`--filter=${options.package}`];
 	const command = 'pnpm';
-	const args = ['exec', 'turbo', 'run', 'build', ...filters, '--summarize'];
+	const args = ['exec', 'turbo', 'run', 'build', 'build:test-tooling', ...filters, '--summarize'];
 	if (options.dryRun) {
 		if (!options.json) process.stdout.write(`[prepare] ${command} ${args.join(' ')}\n`);
 		return Promise.resolve({ skipped: false, dryRun: true });

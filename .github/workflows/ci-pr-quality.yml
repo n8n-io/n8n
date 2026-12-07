@@ -278,7 +278,7 @@ jobs:
         with:
           # knip loads every vite, vitest, eslint and stylelint config file. These
           # import the shared config packages from `dist`, so build those first.
-          build-command: pnpm turbo run build build:lint-config build:test-tooling --filter=@n8n/vitest-config --filter=@n8n/eslint-config --filter=@n8n/stylelint-config --filter=@n8n/frontend-vite-config --filter=@n8n/eslint-plugin-community-nodes --filter=@n8n/node-cli
+          build-command: pnpm turbo run build build:lint-config build:test-tooling --filter=@n8n/vitest-config --filter=@n8n/oxlint-config --filter=@n8n/eslint-config --filter=@n8n/stylelint-config --filter=@n8n/frontend-vite-config --filter=@n8n/eslint-plugin-community-nodes --filter=@n8n/node-cli
 
       - name: Run knip
         run: pnpm knip
