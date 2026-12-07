@@ -7,6 +7,7 @@ import type {
 	BreakingChangeLightReportResult,
 	BreakingChangeVersion,
 	EnvironmentsVersion,
+	InstanceAiApprovalMode,
 	ProjectRelation,
 	PromotionDirection,
 	PromotionEnvironmentScope,
@@ -49,6 +50,10 @@ import type {
 } from '@/modules/n8n-packages/n8n-packages.types';
 import type { ScimOperation, ScimRejectReason } from '@/modules/scim/scim-request.types';
 import type { TokenExchangeFailureReason } from '@/modules/token-exchange/token-exchange.types';
+import type {
+	AssistantApprovalDecider,
+	AssistantApprovalScope,
+} from '@/modules/instance-ai/assistant-audit';
 import type { AdminCredentialSelection as InstanceAiCredentialSelection } from '@/modules/instance-ai/instance-ai-settings.service';
 import type {
 	AuditedActor,
@@ -1973,14 +1978,71 @@ export type RelayEventMap = ModuleEventMap & {
 		};
 	};
 
+	/** An admin saved Assistant admin settings and a value changed. Emitted after the save commits. */
+	'instance-ai-admin-settings-saved': {
+		user: UserLike;
+		/** The settings that changed. Credential ids only, never credential data. */
+		settingsChanged: Record<string, { from: JsonValue; to: JsonValue }>;
+		/** Connections whose credential data the save replaced. A key rotation keeps the credential id, so `settingsChanged` cannot show it. */
+		connectionsUpdated: ('model' | 'sandbox' | 'search')[];
+	};
+
+	/** A user changed their own approval mode for the Assistant. */
+	'instance-ai-approval-mode-updated': {
+		user: UserLike;
+		from: InstanceAiApprovalMode;
+		to: InstanceAiApprovalMode;
+	};
+
+	/** A user answered an approval card, or Auto mode approved an action without a card. */
+	'instance-ai-approval-decided': {
+		/** The user who answered the card, or whose run Auto mode approved the action for. */
+		user: UserLike;
+		threadId: string;
+		runId?: string;
+		projectId?: string | null;
+		/** Absent when the card does not name its tool, as for some sub-agent cards. */
+		toolName?: string;
+		approved: boolean;
+		scope: AssistantApprovalScope;
+		/** The answer of a domain-access or resource-access card, e.g. `allow_domain`. */
+		decision?: string;
+		decidedBy: AssistantApprovalDecider;
+	};
+
+	'instance-ai-thread-created': {
+		user: UserLike;
+		threadId: string;
+		projectId: string;
+	};
+
+	/** A user deleted a thread. Account cleanup does not emit it. */
+	'instance-ai-thread-deleted': {
+		user: UserLike;
+		threadId: string;
+		projectId?: string | null;
+	};
+
+	/** A user sent a message to the Assistant. The event never carries the message text. */
+	'instance-ai-message-sent': {
+		user: UserLike;
+		threadId: string;
+		runId?: string;
+		projectId: string | null;
+	};
+
 	'instance-ai-mcp-registry-connection-created': {
-		userId: string;
+		user: UserLike;
+		connectionId: string;
 		serverSlug: string;
+		credentialId: string;
 	};
 
 	'instance-ai-mcp-registry-connection-deleted': {
-		userId: string;
+		user: UserLike;
+		connectionId: string;
 		serverSlug: string;
+		credentialId: string;
 	};
 
 	/** A self-healing result closed because one of its workflows changed. Emitted after commit. */

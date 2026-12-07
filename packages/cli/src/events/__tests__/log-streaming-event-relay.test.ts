@@ -4575,6 +4575,135 @@ describe('LogStreamingEventRelay', () => {
 		});
 	});
 
+	describe('Assistant events', () => {
+		const user = {
+			id: 'user-1',
+			email: 'owner@n8n.io',
+			firstName: 'Own',
+			lastName: 'Er',
+			role: { slug: 'global:owner' },
+		};
+		const redactedUser = {
+			userId: 'user-1',
+			_email: 'owner@n8n.io',
+			_firstName: 'Own',
+			_lastName: 'Er',
+			globalRole: 'global:owner',
+		};
+
+		it('should log a settings save with the changed values', () => {
+			eventService.emit('instance-ai-admin-settings-saved', {
+				user,
+				settingsChanged: {
+					sandboxEnabled: { from: false, to: true },
+					modelCredentialId: { from: 'cred-1', to: 'cred-2' },
+				},
+				connectionsUpdated: ['model'],
+			});
+
+			expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+				eventName: 'n8n.audit.assistant.settings.updated',
+				payload: {
+					...redactedUser,
+					settingsChanged: {
+						sandboxEnabled: { from: false, to: true },
+						modelCredentialId: { from: 'cred-1', to: 'cred-2' },
+					},
+					connectionsUpdated: ['model'],
+				},
+			});
+		});
+
+		it('should log an approval mode change as a preferences update', () => {
+			eventService.emit('instance-ai-approval-mode-updated', { user, from: 'manual', to: 'auto' });
+
+			expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+				eventName: 'n8n.audit.assistant.preferences.updated',
+				payload: {
+					...redactedUser,
+					settingsChanged: { approvalMode: { from: 'manual', to: 'auto' } },
+				},
+			});
+		});
+
+		it.each([
+			[true, 'n8n.audit.assistant.approval.granted'],
+			[false, 'n8n.audit.assistant.approval.denied'],
+		] as const)('should log an approval with approved %s as %s', (approved, eventName) => {
+			eventService.emit('instance-ai-approval-decided', {
+				user,
+				threadId: 'thread-1',
+				runId: 'run-1',
+				projectId: 'project-1',
+				toolName: 'workflows',
+				approved,
+				scope: 'session',
+				decidedBy: 'user',
+			});
+
+			expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+				eventName,
+				payload: {
+					...redactedUser,
+					threadId: 'thread-1',
+					runId: 'run-1',
+					projectId: 'project-1',
+					toolName: 'workflows',
+					scope: 'session',
+					decidedBy: 'user',
+				},
+			});
+		});
+
+		it.each([
+			['instance-ai-thread-created', 'n8n.audit.assistant.thread.created'],
+			['instance-ai-thread-deleted', 'n8n.audit.assistant.thread.deleted'],
+		] as const)('should log `%s` as %s', (relayEvent, eventName) => {
+			eventService.emit(relayEvent, { user, threadId: 'thread-1', projectId: 'project-1' });
+
+			expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+				eventName,
+				payload: { ...redactedUser, threadId: 'thread-1', projectId: 'project-1' },
+			});
+		});
+
+		it('should log a message without its text', () => {
+			eventService.emit('instance-ai-message-sent', {
+				user,
+				threadId: 'thread-1',
+				runId: 'run-1',
+				projectId: 'project-1',
+			});
+
+			expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+				eventName: 'n8n.audit.assistant.message.sent',
+				payload: { ...redactedUser, threadId: 'thread-1', runId: 'run-1', projectId: 'project-1' },
+			});
+		});
+
+		it.each([
+			['instance-ai-mcp-registry-connection-created', 'n8n.audit.assistant.mcp-connection.created'],
+			['instance-ai-mcp-registry-connection-deleted', 'n8n.audit.assistant.mcp-connection.deleted'],
+		] as const)('should log `%s` as %s', (relayEvent, eventName) => {
+			eventService.emit(relayEvent, {
+				user,
+				connectionId: 'conn-1',
+				serverSlug: 'linear',
+				credentialId: 'cred-1',
+			});
+
+			expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+				eventName,
+				payload: {
+					...redactedUser,
+					connectionId: 'conn-1',
+					serverSlug: 'linear',
+					credentialId: 'cred-1',
+				},
+			});
+		});
+	});
+
 	describe('instance reporting events', () => {
 		it('should log on instance-report-delivered event', () => {
 			eventService.emit('instance-report-delivered');

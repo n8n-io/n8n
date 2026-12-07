@@ -477,21 +477,21 @@ export class TelemetryEventRelay extends EventRelay {
 	// #region Instance AI MCP
 
 	private instanceAiMcpRegistryConnectionCreated({
-		userId,
+		user,
 		serverSlug,
 	}: RelayEventMap['instance-ai-mcp-registry-connection-created']) {
 		this.telemetry.track('Instance AI mcp connected', {
-			user_id: userId,
+			user_id: user.id,
 			server_slug: serverSlug,
 		});
 	}
 
 	private instanceAiMcpRegistryConnectionDeleted({
-		userId,
+		user,
 		serverSlug,
 	}: RelayEventMap['instance-ai-mcp-registry-connection-deleted']) {
 		this.telemetry.track('Instance AI mcp disconnected', {
-			user_id: userId,
+			user_id: user.id,
 			server_slug: serverSlug,
 		});
 	}

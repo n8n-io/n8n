@@ -1,3 +1,4 @@
+import type { EventService } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
 import { BadRequestError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
@@ -20,7 +21,8 @@ function userWith(approvalMode?: 'manual' | 'auto'): User {
 describe('InstanceAiApprovalModeService', () => {
 	const adapterService = mock<InstanceAiAdapterService>();
 	const userService = mock<UserService>();
-	const service = new InstanceAiApprovalModeService(adapterService, userService);
+	const eventService = mock<EventService>();
+	const service = new InstanceAiApprovalModeService(adapterService, userService, eventService);
 
 	function flagOn(approvalModesEnabled: boolean) {
 		adapterService.resolveExperimentGates.mockResolvedValue(
@@ -78,6 +80,20 @@ describe('InstanceAiApprovalModeService', () => {
 			expect(userService.updateSettings).toHaveBeenCalledWith('user-1', {
 				instanceAi: { credentialId: 'cred-1', approvalMode: 'manual' },
 			});
+			expect(eventService.emit).toHaveBeenCalledWith('instance-ai-approval-mode-updated', {
+				user: expect.objectContaining({ id: 'user-1' }),
+				from: 'auto',
+				to: 'manual',
+			});
+		});
+
+		it('emits no audit event when the mode stays the same', async () => {
+			flagOn(true);
+
+			await service.saveMode(userWith('manual'), 'manual');
+
+			expect(userService.updateSettings).toHaveBeenCalled();
+			expect(eventService.emit).not.toHaveBeenCalled();
 		});
 
 		it('refuses to save while approval modes are off', async () => {

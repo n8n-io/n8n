@@ -337,6 +337,12 @@ export interface SystemAgentWorkspaceDestroyScope {
 	userId?: string;
 }
 
+/** A thread of a system agent and the user who acted on it. */
+export interface SystemAgentThreadScope {
+	user: User;
+	thread: AgentExecutionThread;
+}
+
 /** The thread that a user deletes, with the Agents memory that still holds its state. */
 export interface SystemAgentThreadDeletionScope {
 	agentId: string;
@@ -439,6 +445,17 @@ export interface SystemAgentProvider<TLease = unknown> {
 	 * the `input` of the turn handle. Return an empty list when there are none.
 	 */
 	readMessageReferences?(modelInput: AgentMessage): unknown[];
+	/**
+	 * Called after a user starts a new thread of this agent, once the thread is
+	 * stored. A failure is logged and does not change the result.
+	 */
+	onThreadCreated?(scope: SystemAgentThreadScope): void | Promise<void>;
+	/**
+	 * Called after a user deletes a thread of this agent through a chat route.
+	 * Account cleanup does not call it. A failure is logged and does not change
+	 * the result.
+	 */
+	onThreadDeleted?(scope: SystemAgentThreadScope): void | Promise<void>;
 	/**
 	 * Called before a user deletes a thread of this agent, while the thread
 	 * state can still be read. Do not change data here: the deletion can still

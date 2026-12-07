@@ -6931,8 +6931,10 @@ describe('TelemetryEventRelay', () => {
 	describe('instance AI MCP events', () => {
 		it('tracks on `instance-ai-mcp-registry-connection-created`', () => {
 			eventService.emit('instance-ai-mcp-registry-connection-created', {
-				userId: 'user-1',
+				user: { id: 'user-1' },
+				connectionId: 'conn-1',
 				serverSlug: 'linear',
+				credentialId: 'cred-1',
 			});
 
 			expect(telemetry.track).toHaveBeenCalledWith('Instance AI mcp connected', {
@@ -6943,8 +6945,10 @@ describe('TelemetryEventRelay', () => {
 
 		it('tracks on `instance-ai-mcp-registry-connection-deleted`', () => {
 			eventService.emit('instance-ai-mcp-registry-connection-deleted', {
-				userId: 'user-1',
+				user: { id: 'user-1' },
+				connectionId: 'conn-1',
 				serverSlug: 'linear',
+				credentialId: 'cred-1',
 			});
 
 			expect(telemetry.track).toHaveBeenCalledWith('Instance AI mcp disconnected', {

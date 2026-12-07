@@ -61,6 +61,7 @@ import {
 } from '@n8n/errors';
 import { License } from '@/license';
 import { AiService } from '@/services/ai.service';
+import { toUserLike } from '@/utils/to-user-like';
 import {
 	INSTANCE_AI_DAYTONA_CREDENTIAL_POLICY,
 	INSTANCE_AI_N8N_SANDBOX_CREDENTIAL_POLICY,
@@ -69,6 +70,7 @@ import {
 
 export { INSTANCE_AI_DAYTONA_CREDENTIAL_POLICY, INSTANCE_AI_N8N_SANDBOX_CREDENTIAL_POLICY };
 
+import { diffSettings } from './assistant-audit';
 import { InstanceAiCloudBrowserService } from './browser/instance-ai-cloud-browser.service';
 import {
 	CustomModelEndpointConnection,
@@ -902,15 +904,25 @@ export class InstanceAiSettingsService {
 		this.applyAdminSettings(next);
 		// Emitted after the commit, so a rolled-back update records no credential.
 		if (user) this.emitConnectionsCreated(user, createdConnections);
-		this.emitSettingsUpdated(previous, this.snapshotAdminSettings(), {
+		const applied = this.snapshotAdminSettings();
+		const connectionsUpdated = {
+			model: modelConnection !== undefined && modelConnection !== null,
+			sandbox: sandboxConnection !== undefined && sandboxConnection !== null,
+			search: searchConnection !== undefined && searchConnection !== null,
+		};
+		this.emitSettingsUpdated(previous, applied, {
 			previous: previousSelection,
 			next: credentialSelection,
-			connectionsUpdated: {
-				model: modelConnection !== undefined && modelConnection !== null,
-				sandbox: sandboxConnection !== undefined && sandboxConnection !== null,
-				search: searchConnection !== undefined && searchConnection !== null,
-			},
+			connectionsUpdated,
 		});
+		if (user) {
+			this.emitAdminSettingsSaved(
+				user,
+				{ ...previous, ...previousSelection },
+				{ ...applied, ...credentialSelection },
+				connectionsUpdated,
+			);
+		}
 
 		return this.buildAdminSettingsResponse(credentialSelection);
 	}
@@ -2140,6 +2152,34 @@ export class InstanceAiSettingsService {
 		delete settings.sandboxImage;
 		delete settings.sandboxTimeout;
 		return settings;
+	}
+
+	/** The audit record of a save by an admin. A save that changes nothing records nothing. */
+	private emitAdminSettingsSaved(
+		user: User,
+		previous: PersistedAdminSettings & AdminCredentialSelection,
+		next: PersistedAdminSettings & AdminCredentialSelection,
+		connections: { model: boolean; sandbox: boolean; search: boolean },
+	): void {
+		const settingsChanged = diffSettings({ ...previous }, { ...next });
+		const connectionsUpdated = (['model', 'sandbox', 'search'] as const).filter(
+			(name) => connections[name],
+		);
+		if (Object.keys(settingsChanged).length === 0 && connectionsUpdated.length === 0) return;
+		try {
+			this.eventService.emit('instance-ai-admin-settings-saved', {
+				user: toUserLike(user),
+				settingsChanged,
+				connectionsUpdated,
+			});
+		} catch (error) {
+			// The save is committed, so a failing listener must not fail the request.
+			Container.get(Logger)
+				.scoped('instance-ai')
+				.warn('Failed to emit the Assistant settings audit event', {
+					error: ensureError(error).message,
+				});
+		}
 	}
 
 	private emitSettingsUpdated(

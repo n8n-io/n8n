@@ -32,6 +32,7 @@ import { McpRegistryService } from '@/modules/mcp-registry/registry/mcp-registry
 import type { McpRegistryServer } from '@/modules/mcp-registry/registry/mcp-registry.types';
 import { OauthService } from '@/oauth/oauth.service';
 import { createAiMcpFetch } from '@/utils/ai-proxy-fetch';
+import { toUserLike } from '@/utils/to-user-like';
 
 import type { InstanceAiMcpRegistryConnection } from '../entities/instance-ai-mcp-registry-connection.entity';
 import { InstanceAiSettingsService } from '../instance-ai-settings.service';
@@ -164,8 +165,10 @@ export class InstanceAiMcpRegistryService {
 		try {
 			const connection = await this.connectionRepository.createConnection(values, {});
 			this.eventService.emit('instance-ai-mcp-registry-connection-created', {
-				userId: user.id,
+				user: toUserLike(user),
+				connectionId: connection.id,
 				serverSlug: input.serverSlug,
+				credentialId: input.credentialId,
 			});
 			return { connection, credential, server };
 		} catch (error) {
@@ -186,8 +189,10 @@ export class InstanceAiMcpRegistryService {
 
 		await this.connectionRepository.deleteById(id, {});
 		this.eventService.emit('instance-ai-mcp-registry-connection-deleted', {
-			userId: user.id,
+			user: toUserLike(user),
+			connectionId: connection.id,
 			serverSlug: connection.serverSlug,
+			credentialId: connection.credentialId,
 		});
 	}
 

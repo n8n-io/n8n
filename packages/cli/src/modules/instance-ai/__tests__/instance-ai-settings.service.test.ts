@@ -3668,6 +3668,50 @@ describe('InstanceAiSettingsService', () => {
 		});
 	});
 
+	describe('instance-ai-admin-settings-saved event', () => {
+		const admin = mock<User>({ id: 'admin-1', role: { scopes: [] } });
+
+		beforeEach(() => {
+			aiService.isProxyEnabled.mockReturnValue(false);
+			settingsRepository.upsert.mockResolvedValue(undefined as never);
+		});
+
+		it('names the admin and the values that changed', async () => {
+			await service.updateAdminSettings(
+				{ mcpAccessEnabled: false, modelCredentialId: 'model-cred', modelName: 'gpt-4' },
+				admin,
+			);
+
+			expect(eventService.emit).toHaveBeenCalledWith('instance-ai-admin-settings-saved', {
+				user: expect.objectContaining({ id: 'admin-1' }),
+				settingsChanged: {
+					mcpAccessEnabled: { from: true, to: false },
+					modelCredentialId: { from: null, to: 'model-cred' },
+					modelName: { from: null, to: 'gpt-4' },
+				},
+				connectionsUpdated: [],
+			});
+		});
+
+		it('does not emit for a save that changes nothing', async () => {
+			await service.updateAdminSettings({ mcpAccessEnabled: true }, admin);
+
+			expect(eventService.emit).not.toHaveBeenCalledWith(
+				'instance-ai-admin-settings-saved',
+				expect.anything(),
+			);
+		});
+
+		it('does not emit without a user', async () => {
+			await service.updateAdminSettings({ mcpAccessEnabled: false });
+
+			expect(eventService.emit).not.toHaveBeenCalledWith(
+				'instance-ai-admin-settings-saved',
+				expect.anything(),
+			);
+		});
+	});
+
 	describe('cloud-managed fields', () => {
 		beforeEach(() => {
 			globalConfig.deployment.type = 'cloud';

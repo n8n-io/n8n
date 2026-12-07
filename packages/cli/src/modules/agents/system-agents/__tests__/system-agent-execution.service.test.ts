@@ -2939,6 +2939,79 @@ describe('SystemAgentExecutionService', () => {
 		});
 	});
 
+	describe('thread callbacks', () => {
+		function setupWithCallbacks() {
+			const context = setup();
+			const onThreadCreated = vi.fn();
+			const onThreadDeleted = vi.fn();
+			Object.assign(context.provider, { onThreadCreated, onThreadDeleted });
+			context.txRunner.run.mockImplementation(async (_ctx, fn) => await fn({}));
+			return { ...context, onThreadCreated, onThreadDeleted };
+		}
+
+		it('tells the provider about a new thread after it is stored', async () => {
+			const { service, threadRepository, onThreadCreated } = setupWithCallbacks();
+			threadRepository.findOwnedById.mockResolvedValue(null);
+			threadRepository.findOrCreate.mockResolvedValue({
+				thread: { ...thread, id: 'thread-new' },
+				created: true,
+			} as never);
+
+			await service.createThread({ agentId: AGENT_ID, user, projectId: 'project-1' });
+
+			expect(onThreadCreated).toHaveBeenCalledWith({
+				user,
+				thread: expect.objectContaining({ id: 'thread-new' }),
+			});
+		});
+
+		it('does not report a thread that already existed', async () => {
+			const { service, threadRepository, onThreadCreated } = setupWithCallbacks();
+			threadRepository.findOwnedById.mockResolvedValue(null);
+			threadRepository.findOrCreate.mockResolvedValue({ thread, created: false } as never);
+
+			await service.createThread({ agentId: AGENT_ID, user, projectId: 'project-1' });
+
+			expect(onThreadCreated).not.toHaveBeenCalled();
+		});
+
+		it('tells the provider about a deleted thread after the deletion', async () => {
+			const { service, executionService, onThreadDeleted } = setupWithCallbacks();
+			executionService.deleteThread.mockResolvedValue(true);
+
+			await service.deleteThread(AGENT_ID, user, 'thread-1');
+
+			expect(onThreadDeleted).toHaveBeenCalledWith({
+				user,
+				thread: expect.objectContaining({ id: 'thread-1' }),
+			});
+		});
+
+		it('does not report a deletion that failed', async () => {
+			const { service, executionService, onThreadDeleted } = setupWithCallbacks();
+			executionService.deleteThread.mockRejectedValue(
+				new ConflictError('The session has active work and cannot be deleted'),
+			);
+
+			await expect(service.deleteThread(AGENT_ID, user, 'thread-1')).rejects.toThrow(ConflictError);
+			expect(onThreadDeleted).not.toHaveBeenCalled();
+		});
+
+		it('keeps the deletion when the callback fails', async () => {
+			const { service, executionService, onThreadDeleted, logger } = setupWithCallbacks();
+			onThreadDeleted.mockImplementation(() => {
+				throw new Error('relay down');
+			});
+			executionService.deleteThread.mockResolvedValue(true);
+
+			await expect(service.deleteThread(AGENT_ID, user, 'thread-1')).resolves.toBeUndefined();
+			expect(logger.warn).toHaveBeenCalledWith(
+				'System agent thread callback failed',
+				expect.objectContaining({ threadId: 'thread-1', hook: 'onThreadDeleted' }),
+			);
+		});
+	});
+
 	describe('deleteThreadsOfUser', () => {
 		it('removes all private system chats without requiring a registered provider', async () => {
 			const destroy = vi.fn(async () => {});

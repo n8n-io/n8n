@@ -978,7 +978,12 @@ describe('InstanceAiMcpRegistryService', () => {
 			expect(result.server).toBe(linearServer);
 			expect(eventService.emit).toHaveBeenCalledWith(
 				'instance-ai-mcp-registry-connection-created',
-				{ userId: user.id, serverSlug: 'linear' },
+				{
+					user: expect.objectContaining({ id: user.id }),
+					connectionId: result.connection.id,
+					serverSlug: 'linear',
+					credentialId: 'cred-1',
+				},
 			);
 		});
 
@@ -1361,7 +1366,12 @@ describe('InstanceAiMcpRegistryService', () => {
 			expect(connectionRepository.deleteById).toHaveBeenCalledWith('conn-1', {});
 			expect(eventService.emit).toHaveBeenCalledWith(
 				'instance-ai-mcp-registry-connection-deleted',
-				{ userId: user.id, serverSlug: 'linear' },
+				{
+					user: expect.objectContaining({ id: user.id }),
+					connectionId: 'conn-1',
+					serverSlug: 'linear',
+					credentialId: 'cred-1',
+				},
 			);
 		});
 

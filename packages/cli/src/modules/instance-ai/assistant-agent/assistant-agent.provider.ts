@@ -49,6 +49,7 @@ import type {
 	SystemAgentProvider,
 	SystemAgentStartTurn,
 	SystemAgentThreadDeletionScope,
+	SystemAgentThreadScope,
 	SystemAgentTurn,
 	SystemAgentTurnHandle,
 	SystemAgentTurnOptions,
@@ -56,11 +57,13 @@ import type {
 	SystemAgentUserStopScope,
 } from '@/modules/agents/system-agents/system-agent.types';
 import { SystemAgentTurnEventsService } from '@/modules/agents/system-agents/system-agent-turn-events.service';
-import { TelemetryProxy } from '@n8n/backend-services';
+import { EventService, TelemetryProxy } from '@n8n/backend-services';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { modelStreamStallOptions } from '@/utils/model-stream-stall-options';
+import { toUserLike } from '@/utils/to-user-like';
 
 import { buildPreferencesAppliedTelemetry } from '../ai-preferences-telemetry';
+import { approvalDecisionOf } from '../assistant-audit';
 import {
 	readAssistantConfirmationPayload,
 	trackBuilderAskedForInput,
@@ -207,6 +210,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		private readonly runDebug: AssistantRunDebugService,
 		private readonly turnEvents: SystemAgentTurnEventsService,
 		private readonly usageService: AssistantUsageService,
+		private readonly eventService: EventService,
 	) {
 		this.logger = logger.scoped('instance-ai');
 		this.aiConfig = globalConfig.ai;
@@ -251,6 +255,22 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 	readMessageReferences(modelInput: AgentMessage): InstanceAiResourceAttachment[] {
 		const content = 'content' in modelInput ? modelInput.content : undefined;
 		return extractEditorContextResourceAttachments(extractTextFromContent(content));
+	}
+
+	onThreadCreated({ user, thread }: SystemAgentThreadScope): void {
+		this.eventService.emit('instance-ai-thread-created', {
+			user: toUserLike(user),
+			threadId: thread.id,
+			projectId: thread.projectId,
+		});
+	}
+
+	onThreadDeleted({ user, thread }: SystemAgentThreadScope): void {
+		this.eventService.emit('instance-ai-thread-deleted', {
+			user: toUserLike(user),
+			threadId: thread.id,
+			projectId: thread.projectId,
+		});
 	}
 
 	/**
@@ -352,6 +372,24 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		}
 	}
 
+	/** The audit event of what the user did to start the turn: a message, or an answer to an approval card. */
+	private emitUserActionAudit(turn: SystemAgentTurn<AssistantSandboxLease>, runId: string): void {
+		const scope = auditScopeOf(turn, runId);
+		if (turn.type === 'start' || isCancellation(turn.resumeData)) {
+			this.eventService.emit('instance-ai-message-sent', scope);
+			return;
+		}
+		const approval = approvalDecisionOf(turn.resumeData);
+		if (!approval) return;
+		const card = turn.openSuspensions.find(({ toolCallId }) => toolCallId === turn.toolCallId);
+		this.eventService.emit('instance-ai-approval-decided', {
+			...scope,
+			...(card ? { toolName: card.toolName } : {}),
+			...approval,
+			decidedBy: 'user',
+		});
+	}
+
 	private async prepareTracedTurn(
 		turn: SystemAgentTurn<AssistantSandboxLease>,
 		options: AssistantTurnOptions,
@@ -370,6 +408,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		// Recorded when the turn starts, so a long turn or a restart does not move or lose it.
 		// Not awaited: the record must not delay the turn.
 		if (userAction) void this.usageService.recordAction(usageScope, userAction);
+		this.emitUserActionAudit(turn, runId);
 		const { trace, errorReporting, experimentGates, contextAttachments, proxyRunConfig } = setup;
 		// The editor events of the turn carry the run id of the backend events.
 		turn.emitTransientHostEvent(ASSISTANT_RUN_EVENT, { runId });
@@ -554,6 +593,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 				// A message that the user sends while the turn runs joins the turn.
 				if (chunk.type === 'message-steered') {
 					void this.usageService.recordAction(usageScope, { type: 'message-sent' });
+					this.eventService.emit('instance-ai-message-sent', auditScopeOf(turn, runId));
 				}
 				if (chunk.type === 'tool-call-suspended') {
 					setupRoute.observeSuspension(chunk.toolName, chunk.suspendPayload);
@@ -862,6 +902,13 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 			},
 			recordAutoApproval: (approval) => {
 				void this.usageService.recordAutoApproval(usageScope, approval);
+				this.eventService.emit('instance-ai-approval-decided', {
+					...auditScopeOf(turn, options.runId),
+					toolName: approval.toolName,
+					approved: true,
+					scope: 'once',
+					decidedBy: approval.decidedBy,
+				});
 			},
 			recordWorkflowCodeSnapshot: this.runDebug.workflowCodeRecorderForTurn({
 				runId: options.runId,
@@ -1145,6 +1192,16 @@ function userActionOf(turn: SystemAgentTurn<AssistantSandboxLease>): AssistantUs
 	return {
 		type: 'card-answered',
 		data: { toolName: card.toolName, approved: resumeData.approved },
+	};
+}
+
+/** The user, thread, run and working project that the audit events of a turn name. */
+function auditScopeOf(turn: SystemAgentTurn<AssistantSandboxLease>, runId: string) {
+	return {
+		user: toUserLike(turn.user),
+		threadId: turn.thread.id,
+		runId,
+		projectId: turn.thread.projectId,
 	};
 }
 
