@@ -260,7 +260,8 @@ describe('combineBySql sandbox (isolated-vm)', () => {
 				'return function(){try{if(this&&this[0]&&this[0].value){Object.prototype.__marker=this[0].value;}}catch(e){} return this;}';
 			const mutatingQuery = `DECLARE @o OBJECT; SET @o={}; SET @o->constructor->prototype->toJSON={}.constructor->constructor->[call]('', ${JSON.stringify(mutatingFn)})->[call](); SELECT 1 AS ok`;
 
-			await runAlaSqlInSandbox([[{ value: 'first' }]], mutatingQuery);
+			// alasql 4.4.3 and later rejects this query. The calls below must be isolated in both cases.
+			await runAlaSqlInSandbox([[{ value: 'first' }]], mutatingQuery).catch(() => {});
 
 			const second = await runAlaSqlInSandbox([[{ value: 'second' }]], 'SELECT * FROM input1');
 			expect(second).toEqual([{ value: 'second' }]);
