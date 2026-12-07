@@ -32,8 +32,11 @@ export type PreviewTreeItem = {
 	 * project. The row is locked: unchecked, disabled and muted, with the reason on a lock.
 	 */
 	locked?: LockedDependency;
-	/** A label row that users cannot select or open, such as the project of an outside workflow. */
-	plain?: boolean;
+	/**
+	 * A label row that users cannot select or open: the project of outside workflows, or the one
+	 * row for the projects that users may not know.
+	 */
+	plain?: 'project' | 'otherProjects';
 };
 
 export type LockedDependency = Pick<
@@ -242,19 +245,24 @@ function outsideWorkflowRows(
 		byProject.set(project.id, entry);
 	}
 	const byLabel = (a: PreviewTreeItem, b: PreviewTreeItem) => a.label.localeCompare(b.label);
-	const row = (id: string, label: string, items: PreviewTreeItem[]): PreviewTreeItem => ({
+	const row = (
+		id: string,
+		label: string,
+		items: PreviewTreeItem[],
+		plain: NonNullable<PreviewTreeItem['plain']> = 'project',
+	): PreviewTreeItem => ({
 		id: `locked-project:${id}`,
 		label,
 		icon: resourceIcon('project'),
 		kind: 'resource',
-		plain: true,
+		plain,
 		children: items.sort(byLabel),
 	});
 	return [
 		...[...byProject]
 			.sort(([, a], [, b]) => a.name.localeCompare(b.name))
 			.map(([id, { name, items }]) => row(id, name, items)),
-		...(others.length > 0 ? [row('other', otherProjectsLabel, others)] : []),
+		...(others.length > 0 ? [row('other', otherProjectsLabel, others, 'otherProjects')] : []),
 	];
 }
 

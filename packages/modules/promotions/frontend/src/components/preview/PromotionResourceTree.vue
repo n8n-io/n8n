@@ -104,6 +104,15 @@ const allState = computed(() => {
 	return available.value.every((key) => props.selected.has(key)) ? 'checked' : 'indeterminate';
 });
 
+// The row of the projects that users may not know holds more than one project.
+function projectLockedReason(plain: PreviewTreeItem['plain']) {
+	return i18n.baseText(
+		plain === 'otherProjects'
+			? 'promotions.preview.tree.otherProjects.locked'
+			: 'promotions.preview.tree.project.locked',
+	);
+}
+
 function onToggle(resource: PromotionResource) {
 	if (isContainer(resource)) emit('toggleContainer', resource.key);
 	else emit('toggle', resource.key);
@@ -190,13 +199,11 @@ function onToggle(resource: PromotionResource) {
 						</span>
 					</span>
 					<N8nTooltip placement="right" as-child>
-						<template #content>{{
-							i18n.baseText('promotions.preview.tree.project.locked')
-						}}</template>
+						<template #content>{{ projectLockedReason(item.plain) }}</template>
 						<span
 							role="img"
 							tabindex="0"
-							:aria-label="i18n.baseText('promotions.preview.tree.project.locked')"
+							:aria-label="projectLockedReason(item.plain)"
 							:class="$style.lock"
 							data-test-id="promotion-preview-tree-lock"
 						>

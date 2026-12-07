@@ -66,7 +66,7 @@ describe('promotion preview tree', () => {
 				['locked-project:other', 'Other projects', ['locked:workflow:w21', 'workflow:w9']],
 			],
 		);
-		expect(rows?.every((row) => row.plain)).toBe(true);
+		expect(rows?.map((row) => row.plain)).toEqual(['project', 'otherProjects']);
 		expect(withProjects.find((item) => item.id === 'group:subWorkflow')).toBeUndefined();
 		expect(rows?.[0].children?.[0].locked).toMatchObject({
 			group: 'other-project',

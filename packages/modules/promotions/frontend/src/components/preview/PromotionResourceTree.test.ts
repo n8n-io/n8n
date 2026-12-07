@@ -357,6 +357,43 @@ describe('PromotionResourceTree', () => {
 			expect(within(label).getByRole('checkbox')).not.toBeChecked();
 			expect(within(label).getByText('Other projects').className).toContain('muted');
 			expect(within(label).getByTestId('promotion-preview-tree-lock')).toHaveAccessibleName(
+				"You don't have permission to promote dependencies from these projects.",
+			);
+		});
+
+		it('should say on a named project row that the user cannot promote from that project', () => {
+			const tree = buildPreviewTree(
+				billingPreview(),
+				{ workflows: 'workflows', otherProjects: 'Other projects', group: (id) => id },
+				[
+					{
+						...outsideAccessWorkflow,
+						id: 'w20',
+						name: 'Close ledger',
+						group: 'other-project',
+						accessible: true,
+						project: { id: 'p7', name: 'Finance' },
+					},
+				],
+			);
+			const selected = new Set<string>();
+			const { getAllByTestId } = renderComponent({
+				pinia: createTestingPinia(),
+				props: {
+					tree,
+					graph,
+					selected,
+					inclusion: resolveInclusion(graph, selected),
+					disabled: new Set(),
+					locked: false,
+					direction: 'promote',
+					blockers: indexBlockers([]),
+				},
+			});
+
+			const label = getAllByTestId('promotion-preview-tree-label-row')[0];
+			expect(within(label).getByText('Finance')).toBeInTheDocument();
+			expect(within(label).getByTestId('promotion-preview-tree-lock')).toHaveAccessibleName(
 				"You don't have permission to promote dependencies from this project.",
 			);
 		});
