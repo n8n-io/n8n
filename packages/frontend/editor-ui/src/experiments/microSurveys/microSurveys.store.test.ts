@@ -436,13 +436,44 @@ describe('useMicroSurveysStore', () => {
 		expect(store.activeSurvey?.id).toBe('publish-ease-2');
 	});
 
+	it('applies the cooldown per sender', () => {
+		const csSurvey = { ...survey, id: 'cs-webinar', sender: 'cs' };
+		posthogState.payload = {
+			cooldownDays: 7,
+			surveys: [survey, { ...survey, id: 'publish-ease-2' }, csSurvey],
+		};
+		store.trigger('workflow_published');
+		vi.advanceTimersByTime(1000);
+		expect(store.activeSurvey?.id).toBe('publish-ease-1');
+		store.dismiss();
+
+		// Research is cooling down, so the next research survey waits, but CS can still show.
+		store.trigger('workflow_published');
+		vi.advanceTimersByTime(1000);
+		expect(store.activeSurvey?.id).toBe('cs-webinar');
+		store.dismiss();
+
+		// Now both senders are cooling down.
+		store.trigger('workflow_published');
+		vi.advanceTimersByTime(1000);
+		expect(store.activeSurvey).toBeNull();
+	});
+
+	it('ignores the cooldown of the first version, which covered all senders', () => {
+		usersState.currentUser.settings = { microSurveys: { lastShownAt: 1_800_000_000_000 } };
+		store.trigger('workflow_published');
+		vi.advanceTimersByTime(1000);
+
+		expect(store.activeSurvey?.id).toBe('publish-ease-1');
+	});
+
 	it('saves the history in the user settings on the server', async () => {
 		store.trigger('workflow_published');
 		await vi.advanceTimersByTimeAsync(1000);
 
 		const expected = {
 			shown: { 'publish-ease-1': 1_800_000_001_000 },
-			lastShownAt: 1_800_000_001_000,
+			lastShownBy: { research: 1_800_000_001_000 },
 		};
 		expect(usersState.currentUser.settings).toEqual({ microSurveys: expected });
 		expect(updateUserSettings).toHaveBeenCalledWith({ microSurveys: expected });

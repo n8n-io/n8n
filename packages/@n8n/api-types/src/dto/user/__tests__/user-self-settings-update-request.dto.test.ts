@@ -50,6 +50,7 @@ describe('UserSelfSettingsUpdateRequestDto', () => {
 				microSurveys: {
 					shown: { 'publish-difficulty': 1_700_000_000_000 },
 					lastShownAt: 1_700_000_000_000,
+					lastShownBy: { research: 1_700_000_000_000 },
 					optedOutAt: 1_700_000_000_000,
 				},
 			};

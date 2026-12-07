@@ -4891,7 +4891,10 @@ export type NpsSurveyState = NpsSurveyRespondedState | NpsSurveyWaitingState;
 export type MicroSurveysState = {
 	/** When each survey showed, keyed by survey ID. */
 	shown?: Record<string, number>;
+	/** Set by the first version, which had one cooldown for all senders. Not read any more. */
 	lastShownAt?: number;
+	/** When each sender last showed a survey. The cooldown applies per sender. */
+	lastShownBy?: Record<string, number>;
 	/** Set by the first version, before surveys had a sender. Applies to all surveys. */
 	optedOutAt?: number;
 	/** When the user opted out of each sender, for example `research`. */

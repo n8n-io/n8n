@@ -168,16 +168,18 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 		// The first version had one opt-out for everything.
 		if (history.optedOutAt) return 'the user opted out of all micro surveys';
 
-		// One cooldown for all senders, so no team adds to another team's prompts.
-		const cooldownMs = config.cooldownDays * TIME.DAY;
-		if (history.lastShownAt && Date.now() - history.lastShownAt < cooldownMs) {
-			return `cooldown of ${config.cooldownDays} days is still running`;
-		}
-
 		const forTrigger = config.surveys.filter(
 			(survey) => survey.trigger === trigger && matchesTriggerProperties(survey, properties),
 		);
 		if (forTrigger.length === 0) return `the flag payload has no valid survey for "${trigger}"`;
+
+		// Each sender has its own cooldown: a research survey never delays a CS message,
+		// and a CS message never delays a research survey.
+		const cooldownMs = config.cooldownDays * TIME.DAY;
+		const isCoolingDown = (sender: string) => {
+			const lastShownAt = history.lastShownBy?.[sender];
+			return lastShownAt !== undefined && Date.now() - lastShownAt < cooldownMs;
+		};
 
 		const eligible = forTrigger.filter(
 			(survey) =>
@@ -187,11 +189,12 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 				// Test mode skips this rule, so a new local account can still demo a survey.
 				(!survey.experiencedUsersOnly || testMode || isExperiencedUser()) &&
 				history.optedOutBy?.[survey.sender] === undefined &&
+				!isCoolingDown(survey.sender) &&
 				isWithinDates(survey) &&
 				(!survey.audienceFlag || Boolean(posthog.getVariant(survey.audienceFlag))),
 		);
 		if (eligible.length === 0) {
-			return `no survey for "${trigger}" fits this user (Enterprise, experienced users, sender opt-out, dates or audience flag)`;
+			return `no survey for "${trigger}" fits this user (Enterprise, experienced users, sender opt-out, sender cooldown of ${config.cooldownDays} days, dates or audience flag)`;
 		}
 
 		return (
@@ -227,7 +230,11 @@ export const useMicroSurveysStore = defineStore('microSurveys', () => {
 		if (!isTestMode()) {
 			const history = readHistory();
 			const now = Date.now();
-			writeHistory({ ...history, shown: { ...history.shown, [survey.id]: now }, lastShownAt: now });
+			writeHistory({
+				...history,
+				shown: { ...history.shown, [survey.id]: now },
+				lastShownBy: { ...history.lastShownBy, [survey.sender]: now },
+			});
 		}
 
 		// The first question shows straight away: a closed prompt gets far fewer answers.
