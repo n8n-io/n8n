@@ -100,6 +100,32 @@ Teardown node to both the success and the error output of the node under
 test, so the probe fails after teardown, not instead of it. One `Sweep:`
 workflow per project deletes anything with the probe prefix older than 2 h.
 
+## Chain probe (write surface)
+
+Schedule Trigger, Create (`probe-{{ $workflow.id }}-{{ $execution.id }}`),
+Wait (15 s or more where the vendor lists lag), Get, Get Many (assert the new
+entity is listed), Update, Delete, Assert. Connect the Delete node to the
+error output of every step after Create as well, so a failed step still
+tears down. Record the entity id in the Config node output so the sweeper
+has a second chance.
+
+## Unhappy probe
+
+Same shape as a read probe, but the Config node holds the expected error:
+
+```js
+// Assert error: the node must fail, and fail the way users rely on.
+const expected = $('Config').first().json.expectedError; // substring of the error text
+const out = $input.first().json;
+const text = out.error ? JSON.stringify(out.error) : '';
+if (!out.error) throw new Error('PROBE FAIL: the call succeeded, expected an error containing ' + expected);
+if (!text.includes(expected)) throw new Error(`PROBE FAIL: error changed: ${text.slice(0, 200)}`);
+return [{ json: { probe: $workflow.name, ok: true, at: new Date().toISOString() } }];
+```
+
+The node under test runs with On Error set to continue (regular output) and
+no retries, so the error reaches the Assert node as `json.error`.
+
 ## Trigger probe and its check
 
 - `Probe: <Provider> <Trigger> <event>`: the trigger node, then a node that
@@ -111,6 +137,33 @@ workflow per project deletes anything with the probe prefix older than 2 h.
   than 60 minutes.
 - A poke workflow creates an event the trigger listens for, waits, reads the
   trigger's last execution, deletes the event.
+- Batch replay: a `Probe helper:` sub-workflow posts N events fast, a check
+  reads the Data Table and asserts N deliveries. If the vendor never batches
+  at that rate, replay a saved batched payload against the trigger's webhook
+  with the real shared secret instead.
+
+## Ticket text the handler writes
+
+```
+Contract probe failed on <instance>.
+
+* Probe: <name> (link)
+* Node: <lastNodeExecuted>
+* Error: <message>
+* Execution: <link>
+
+Triage, pick one:
+- [ ] Vendor drift, the contract changed under the node: move to Triage, fix the node
+- [ ] Our regression, a release broke the node: move to Triage, fix the node
+- [ ] Transient, a vendor hiccup that survived 3 retries: close, watch the next run
+- [ ] Broken probe, seed data, credential or assertion: fix the probe
+
+Repeat failures are added as comments (6 h cooldown). Opened by the Probe failure handler.
+```
+
+The handler looks up an open ticket whose title starts with
+`[probe] <workflow name>:` in the team, adds the `probe` label (create it once
+per team), creates in the configured state, comments after the cooldown.
 
 ## Alerts adapter (one per provider project)
 

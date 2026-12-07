@@ -47,7 +47,30 @@ instance, the Slack channel and the Linear ids; this skill holds the pattern.
    workflow. A published red probe opens a ticket on its first scheduled run.
 9. No secrets in workflows. Credentials only through credential objects.
 10. Name: `Probe: <Provider> <Node> <resource> <operation>`. Other prefixes:
-    `Sweep:`, `Fixture:`, `Capture:`, `Repro:`, `Alerts:`.
+    `Sweep:` (janitor), `Fixture:` (a listener a probe needs), `Capture:`
+    (records a real output once), `Repro:` (a known defect, unpublished, no
+    error workflow), `Setup:` and `Check:` (one-time, deleted after),
+    `Alerts:`. Never rename a published probe while its ticket is open: the
+    handler finds the ticket by the workflow name.
+
+## Probe kinds that earned their place
+
+- **Read probe**: seed data, one list or get, shape assert. The default.
+- **Chain probe**: create, get, get many, update, delete in one run for a
+  write surface, teardown on both outputs. Vendor lists lag after a write
+  (Graph needs 15 s or more), so wait before the list step and treat a
+  one-off miss as flaky, not drift: raise the wait, rerun, republish.
+- **Unhappy probe**: the wrong secret, an unknown id, a missing app, pinned
+  so the error text the user sees stays stable. Daily is enough. A credential
+  that is wrong on purpose says so in its name.
+- **Trigger probe plus check**: the trigger records each delivery in a Data
+  Table; a check probe asserts the vendor-side subscription every 6 h; a poke
+  creates the event. Batched deliveries are tested by replaying a saved
+  payload with the real shared secret, vendors rarely batch at low volume.
+- **Token refresh**: for OAuth2 tokens that live an hour, a 2 h schedule
+  exercises the refresh path on every run.
+- **API without a node**: HTTP Request nodes on the same credential type
+  (registry rows, raw MCP handshakes).
 
 ## Steps
 
@@ -86,8 +109,38 @@ days: fix the node, fix the probe, or unpublish the probe and cancel the
 ticket. Leave `linearTeamId` empty in the adapter for Slack-only alerts while
 a project is in bring-up.
 
+## Seed data and shared tenants
+
+Seed data is created once by a `Setup:` workflow (deleted after) or by hand,
+named with the project's prefix, documented in the project, never modified by
+a probe. On a shared tenant the project owns its containers (a team, a site, a
+list, a mailbox folder) and touches nothing else: other people's tests run
+there too. Entities a write probe creates carry the run id, so a sweeper can
+tell them from seed data; a key without a run id is a bug in the probe.
+
+## When a probe finds something
+
+A red probe on its first green-by-hand run is usually a probe bug. A red probe
+after weeks of green is one of four things, and the ticket carries that
+checklist: vendor drift, our regression, a transient that survived three
+retries, or a broken probe. Confirmed drift or regression becomes a bug ticket
+with the execution as evidence; the probe stays published and red until the
+fix ships, or gets unpublished with a note. A vendor outage opens one ticket
+per probe (dedupe is per probe), cancel them together afterwards.
+
 ## Gotchas
 
+- Check which node version the instance runs before you pick the credential:
+  a node's v2 may use a different credential type than its v1 (SharePoint v2
+  talks to Graph through the generic Microsoft OAuth2 credential).
+- The instance schedules in its own timezone, not UTC. Check the instance
+  settings before you read a cron minute as UTC.
+- A Cloud instance upgrades itself. A restart can drop a trigger's
+  vendor-side subscription silently; the check probe is what catches it.
+- Credit-metered vendors: read the usage after a day of scheduled runs
+  before you trust the schedule.
+- Throwaway work cleans up after itself: cancel the ticket it opened,
+  unpublish, delete the workflow.
 - `POST /credentials` accepts only a credential type's visible fields. Read
   `GET /credentials/schema/{type}` first; hidden fields like `scope` are
   rejected. OAuth2 credentials still need one Connect in the UI by the person
