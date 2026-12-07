@@ -839,8 +839,8 @@ async function fetchErrorWorkflows(query: string): Promise<ErrorWorkflowChoice[]
 }
 
 function showErrorWorkflowsLoadError(error: unknown) {
-	toast.showError(error, i18n.baseText('workflowSettings.showError.loadSettings.title'), {
-		message: i18n.baseText('workflowSettings.showError.loadSettings.message'),
+	toast.showError(error, i18n.baseText('workflowSettings.errorWorkflow.loadError.title'), {
+		message: i18n.baseText('workflowSettings.errorWorkflow.loadError.message'),
 	});
 }
 

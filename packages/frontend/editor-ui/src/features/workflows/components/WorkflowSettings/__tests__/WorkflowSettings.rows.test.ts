@@ -203,8 +203,8 @@ describe('WorkflowSettings rows', () => {
 			const rendered = await renderSettings();
 
 			expect(toast.showError).toHaveBeenCalledTimes(1);
-			expect(toast.showError).toHaveBeenCalledWith(error, 'Problem loading settings', {
-				message: 'The following error occurred loading the data:',
+			expect(toast.showError).toHaveBeenCalledWith(error, "Couldn't load error workflows", {
+				message: 'Type in the field to try again.',
 			});
 			// The rest of the dialog still loads.
 			expect(rendered.getByTestId('workflow-settings-timezone')).toBeInTheDocument();
