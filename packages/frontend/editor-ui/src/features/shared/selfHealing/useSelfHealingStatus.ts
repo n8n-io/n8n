@@ -131,6 +131,5 @@ export function useSelfHealingStatus() {
 		getOpenFixCount,
 		getExecutionStatus,
 		hasExecutionFix,
-		clearCache: clearSelfHealingStatusCache,
 	};
 }
