@@ -150,6 +150,10 @@ Up to 2.46, the sampler was `TraceIdRatioBased(rate)`. From 2.47.0, it is
 header decides. A webhook call with a `traceparent` that ends in `-00` exports no spans. Set
 `OTEL_TRACES_SAMPLER=always_on` to export a span for each execution.
 
+`always_on` and `traceidratio` ignore the sampled flag of the caller, so a backend can show the
+n8n span without its parent. With the default sampler, the sample rate applies only to calls
+without a `traceparent`.
+
 ### Execution identity
 
 Workflow and node spans carry `n8n.execution.id`, `n8n.workflow.id`, `n8n.workflow.name`,
