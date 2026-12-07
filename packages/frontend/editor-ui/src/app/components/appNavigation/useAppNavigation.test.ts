@@ -60,13 +60,11 @@ type SettingsSectionsMock = Array<{
 		label: string;
 		icon?: string;
 		route?: { to: { name: string } };
-		creditsTag?: string;
 	}>;
 }>;
 const settingsSections = ref<SettingsSectionsMock>([]);
-const handleSettingsItemSelect = vi.fn();
 vi.mock('@/app/composables/useSettingsItems', () => ({
-	useSettingsItems: () => ({ settingsSections, handleSettingsItemSelect }),
+	useSettingsItems: () => ({ settingsSections }),
 }));
 
 const recentChats = ref<RecentChatItem[]>([]);
@@ -544,21 +542,12 @@ describe('useAppNavigation', () => {
 			expect(favorites.emptyText).toBeTruthy();
 		});
 
-		it('lists the settings pages under their headings, and marks the current one', () => {
+		it('makes Settings and the Inbox standalone, because their pages list their own items', () => {
 			settingsSections.value = [
 				{
 					id: 'people',
 					title: 'People',
-					items: [
-						{
-							id: 'users',
-							label: 'Users',
-							icon: 'user-round',
-							route: { to: { name: VIEWS.USERS_SETTINGS } },
-						},
-						// A row without a route opens a flow, such as the credits top-up.
-						{ id: 'credits', label: 'Credits', icon: 'circles', creditsTag: '$5.00 left' },
-					],
+					items: [{ id: 'users', label: 'Users', route: { to: { name: VIEWS.USERS_SETTINGS } } }],
 				},
 			];
 			route.current = reactive({
@@ -571,33 +560,13 @@ describe('useAppNavigation', () => {
 			const { nav } = setup();
 
 			expect(nav.activeItemId.value).toBe(SETTINGS_ITEM_ID);
-			expect(nav.railItems.value.at(-1)).toMatchObject({ id: SETTINGS_ITEM_ID, group: 'footer' });
-			expect(nav.sectionsFor(SETTINGS_ITEM_ID)).toEqual([
-				{
-					id: 'settings-people',
-					title: 'People',
-					links: [
-						expect.objectContaining({
-							id: 'users',
-							to: { name: VIEWS.USERS_SETTINGS },
-							active: true,
-						}),
-						expect.objectContaining({
-							id: 'credits',
-							to: undefined,
-							active: false,
-							badge: '$5.00 left',
-						}),
-					],
-				},
-			]);
-
-			nav.sectionsFor(SETTINGS_ITEM_ID)[0].links[1].action?.();
-			expect(handleSettingsItemSelect).toHaveBeenCalledWith('credits');
-		});
-
-		it('gives the Inbox no links, because its panel shows the Inbox list', () => {
-			expect(setup().nav.sectionsFor(INBOX_ITEM_ID)).toEqual([]);
+			expect(nav.railItemById(SETTINGS_ITEM_ID)).toMatchObject({
+				group: 'footer',
+				standalone: true,
+			});
+			expect(nav.railItemById(INBOX_ITEM_ID)?.standalone).toBe(true);
+			expect(nav.sectionsFor(SETTINGS_ITEM_ID)).toEqual([]);
+			expect(nav.sectionsFor(INBOX_ITEM_ID)).toEqual([]);
 		});
 	});
 });

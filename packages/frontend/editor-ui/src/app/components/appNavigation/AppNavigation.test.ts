@@ -24,7 +24,6 @@ import { PEEK_CLOSE_DELAY, PEEK_OPEN_DELAY } from './useNavigationPeek';
 
 const activeItemId = ref<string | null>('overview');
 const isFullViewPage = ref(false);
-const topUp = vi.fn();
 
 // Reactive, so a test can take an item off the rail.
 const railItems = reactive<AppNavRailItem[]>([
@@ -66,13 +65,6 @@ const sectionsFor = (itemId: string | null | undefined): AppNavSection[] =>
 							to: '/workflows',
 							active: false,
 							favorite: { resourceId: 'wf-1', resourceType: 'workflow' },
-						},
-						{
-							id: `${itemId}-top-up`,
-							label: 'Top up',
-							icon: 'coins',
-							action: topUp,
-							active: false,
 						},
 					],
 				},
@@ -328,21 +320,6 @@ describe('AppNavigation', () => {
 		} finally {
 			railItems.pop();
 		}
-	});
-
-	it('runs the action of a row without a route, by click or keyboard', async () => {
-		topUp.mockClear();
-		const { getByText } = setup({ collapsed: false });
-		const row = getByText('Top up').closest<HTMLElement>('[data-test-id="app-nav-link"]')!;
-
-		await fireEvent.click(getByText('Top up'));
-		expect(topUp).toHaveBeenCalledTimes(1);
-
-		// The row is a button for keyboard users.
-		expect(row).toHaveAttribute('role', 'button');
-		expect(row).toHaveAttribute('tabindex', '0');
-		await fireEvent.keyDown(row, { key: 'Enter' });
-		expect(topUp).toHaveBeenCalledTimes(2);
 	});
 
 	it('unstars a favorite from its row in the panel', async () => {
@@ -905,6 +882,44 @@ describe('AppNavigation', () => {
 
 			await waitFor(() => expect(queryByTestId('app-nav-floating')).toBeInTheDocument());
 			expect(queryByTestId('app-nav-docked')).not.toBeInTheDocument();
+		});
+
+		describe('standalone items', () => {
+			// The Inbox page lists its own items, so its rail item opens no panel.
+			beforeEach(() => {
+				railItems.push({
+					id: 'inbox',
+					label: 'Inbox',
+					icon: { type: 'icon', value: 'inbox' },
+					to: '/workflows',
+					group: 'main',
+					testId: 'app-nav-inbox',
+					standalone: true,
+				});
+			});
+			afterEach(() => {
+				railItems.pop();
+			});
+
+			it('docks no panel on the page of a standalone item, which stays active', () => {
+				activeItemId.value = 'inbox';
+				const { getByTestId, queryByTestId } = setup({ collapsed: false });
+
+				expect(queryByTestId('app-nav-docked')).not.toBeInTheDocument();
+				expect(getByTestId('app-nav-inbox')).toHaveAttribute('aria-current', 'page');
+			});
+
+			it('floats no panel on hover over a standalone item', async () => {
+				vi.useFakeTimers();
+				activeItemId.value = null;
+				const { getByTestId, queryByTestId } = setup({ collapsed: false });
+
+				await fireEvent.mouseEnter(getByTestId('app-nav-inbox'));
+				vi.advanceTimersByTime(PEEK_OPEN_DELAY * 2);
+				await Promise.resolve();
+
+				expect(queryByTestId('app-nav-floating')).not.toBeInTheDocument();
+			});
 		});
 
 		it('docks the panel of the active item in the layout', () => {

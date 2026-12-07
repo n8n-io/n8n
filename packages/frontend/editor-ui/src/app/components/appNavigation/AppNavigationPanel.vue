@@ -48,7 +48,6 @@ const toMenuItem = (link: AppNavLink): IMenuItem => ({
 	icon: link.icon,
 	preview: link.preview,
 	route: link.to ? { to: link.to } : undefined,
-	creditsTag: link.badge,
 });
 
 /**
@@ -222,20 +221,13 @@ function restoreFocus(pane: Element) {
 								>
 									{{ section.emptyText }}
 								</N8nText>
-								<!-- A row without a route, such as the credits top-up, is a button for the keyboard. -->
 								<div
 									v-for="link in section.links"
 									:key="link.id"
-									:class="[
-										$style.link,
-										{ [$style.actionLink]: !link.to, [$style.drillIn]: link.drillIn },
-									]"
-									:role="link.to ? undefined : 'button'"
-									:tabindex="link.to ? undefined : 0"
+									:class="[$style.link, { [$style.drillIn]: link.drillIn }]"
 									data-test-id="app-nav-link"
 									:data-active="link.active"
 									@click="emit('navigate', link, $event)"
-									@keydown.enter.space.self.prevent="!link.to && emit('navigate', link, $event)"
 								>
 									<N8nMenuItem
 										:item="toMenuItem(link)"
@@ -550,12 +542,6 @@ $slide-easing: var(--easing--ease-out-quint);
 	transform: translateY(-50%);
 	color: var(--text-color--subtler);
 	pointer-events: none;
-}
-
-.actionLink {
-	border-radius: var(--radius);
-
-	@include focus.focus-visible-ring;
 }
 
 .unfavorite {

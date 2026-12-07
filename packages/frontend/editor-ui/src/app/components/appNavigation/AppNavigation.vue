@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import {
 	computed,
-	defineAsyncComponent,
 	nextTick,
 	onBeforeMount,
 	onBeforeUnmount,
@@ -53,7 +52,7 @@ import { AGENT_N8N_CHAT_RECENT_THREADS_LIMIT } from '@/features/agents/constants
 import { useAgentsInChat } from '@/features/agents/composables/useAgentsN8nChatVariantC';
 import { useAgentTelemetry } from '@/features/agents/composables/useAgentTelemetry';
 import { useAgentN8nChatThreadsStore } from '@/features/agents/n8nChatPage/n8nChatThreads.store';
-import { loadInboxNavList, useInboxStore } from '@n8n/frontend-module-inbox';
+import { useInboxStore } from '@n8n/frontend-module-inbox';
 import AppNavigationPanel from './AppNavigationPanel.vue';
 import ProjectsNavList from './ProjectsNavList.vue';
 import {
@@ -150,11 +149,13 @@ watch(
 	},
 );
 
-// A standalone page, such as Insights, docks no panel even when the panel is open. The rail
-// then works as if the panel were collapsed: hovering an item floats its panel.
-const dockedItemId = computed(() =>
-	isExpanded.value ? (pinnedItemId.value ?? activeItemId.value) : null,
-);
+// A standalone page, such as Insights or the Inbox, docks no panel even when the panel is open.
+// The rail then works as if the panel were collapsed: hovering an item floats its panel.
+const dockedItemId = computed(() => {
+	if (!isExpanded.value) return null;
+	if (pinnedItemId.value !== null) return pinnedItemId.value;
+	return railItemById(activeItemId.value)?.standalone ? null : activeItemId.value;
+});
 const isDocked = computed(() => dockedItemId.value !== null);
 // A pinned item can leave the rail without a navigation, such as an unstarred project.
 watch(railItems, (items) => {
@@ -234,6 +235,12 @@ function toggle() {
 	pinnedItemId.value = peek.peekItemId.value;
 	peek.close();
 	if (!isExpanded.value) uiStore.toggleSidebarMenuCollapse();
+}
+
+// A standalone item opens no panel, so hovering it closes a floating one, like Insights.
+function onRailItemEnter(item: AppNavRailItem) {
+	if (item.standalone) peek.onLeave();
+	else peek.onItemEnter(item.id);
 }
 
 function onRailItemClick(item: AppNavRailItem) {
@@ -365,7 +372,6 @@ async function onUnfavorite(link: AppNavLink) {
 }
 
 function onLinkNavigate(link: AppNavLink, event?: Event) {
-	link.action?.();
 	// Only a plain click on a link to another page navigates here, and the next route change
 	// clears the flag. A modifier click opens a new tab and leaves this route as it is.
 	const isPlainClick =
@@ -431,8 +437,7 @@ watch([isAgentsInChat, () => instanceAiSettingsStore.isAssistantAgentEnabled], (
 // Another tab can start a chat; refresh the list when the user comes back to this one.
 useDocumentVisibility().onDocumentVisible(() => loadChats());
 
-// The panel shows the Inbox list itself, and the rail marks the Inbox while items are open.
-const InboxNavList = defineAsyncComponent(loadInboxNavList);
+// The rail marks the Inbox while items are open.
 const inboxStore = useInboxStore();
 // The Inbox page resets the store on entry, so the count is unknown while it reloads. The dot
 // keeps the last known count instead of blinking out.
@@ -540,7 +545,9 @@ onBeforeUnmount(() => {
 						:key="item.id"
 						:content="item.label"
 						placement="right"
-						:disabled="!isDocked || (railLabelsShown && item.group !== 'project')"
+						:disabled="
+							(!isDocked && !item.standalone) || (railLabelsShown && item.group !== 'project')
+						"
 						:show-after="300"
 					>
 						<!-- An item without a page, such as Projects, is a button that opens its panel. -->
@@ -562,8 +569,8 @@ onBeforeUnmount(() => {
 							:aria-expanded="item.to ? undefined : isDocked && item.id === dockedItemId"
 							:data-test-id="item.testId"
 							:data-item-id="item.id"
-							@mouseenter="peek.onItemEnter(item.id)"
-							@focus="peek.onItemEnter(item.id)"
+							@mouseenter="onRailItemEnter(item)"
+							@focus="onRailItemEnter(item)"
 							@click="onRailItemClick(item)"
 						>
 							<span :class="$style.railIcon">
@@ -651,7 +658,7 @@ onBeforeUnmount(() => {
 					:key="item.id"
 					:content="item.label"
 					placement="right"
-					:disabled="!isDocked || railLabelsShown"
+					:disabled="(!isDocked && !item.standalone) || railLabelsShown"
 					:show-after="300"
 				>
 					<RouterLink
@@ -667,8 +674,8 @@ onBeforeUnmount(() => {
 						:aria-current="item.id === activeItemId ? 'page' : undefined"
 						:data-test-id="item.testId"
 						:data-item-id="item.id"
-						@mouseenter="peek.onItemEnter(item.id)"
-						@focus="peek.onItemEnter(item.id)"
+						@mouseenter="onRailItemEnter(item)"
+						@focus="onRailItemEnter(item)"
 						@click="onRailItemClick(item)"
 					>
 						<span :class="$style.railIcon">
@@ -727,10 +734,7 @@ onBeforeUnmount(() => {
 				@unfavorite="onUnfavorite"
 			>
 				<!-- A slot always counts as given, so the v-if sits on the template. -->
-				<template v-if="panelItem.id === INBOX_ITEM_ID" #default>
-					<InboxNavList />
-				</template>
-				<template v-else-if="panelItem.id === PROJECTS_ITEM_ID && !panelSettings" #default>
+				<template v-if="panelItem.id === PROJECTS_ITEM_ID && !panelSettings" #default>
 					<ProjectsNavList
 						:projects="projects"
 						:show-create="showCreateProject"
@@ -769,10 +773,7 @@ onBeforeUnmount(() => {
 					@unfavorite="onUnfavorite"
 				>
 					<!-- A slot always counts as given, so the v-if sits on the template. -->
-					<template v-if="panelItem.id === INBOX_ITEM_ID" #default>
-						<InboxNavList />
-					</template>
-					<template v-else-if="panelItem.id === PROJECTS_ITEM_ID && !panelSettings" #default>
+					<template v-if="panelItem.id === PROJECTS_ITEM_ID && !panelSettings" #default>
 						<ProjectsNavList
 							:projects="projects"
 							:show-create="showCreateProject"

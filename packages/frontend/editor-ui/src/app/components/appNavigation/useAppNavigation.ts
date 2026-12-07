@@ -70,23 +70,24 @@ export type AppNavRailItem = {
 	 */
 	group: 'main' | 'project' | 'footer';
 	testId: string;
+	/**
+	 * The item's page lists its own items, such as the Inbox, so the item opens no panel. The
+	 * page shows the list as a part of its content.
+	 */
+	standalone?: boolean;
 };
 
 export type AppNavLink = {
 	id: string;
 	label: string;
 	icon: IconName | (string & {});
-	/** Where the link goes. A link without a route runs `action` instead. */
+	/** Where the link goes */
 	to?: RouteLocationRaw;
-	/** Runs on click, for a row that opens a flow instead of a page. */
-	action?: () => void;
 	active: boolean;
 	/** Shows a Preview tag after the label */
 	preview?: boolean;
 	/** Marks a project page as a preview. Its page title shows the tag, so the link does not. */
 	pagePreview?: boolean;
-	/** A short status after the label, such as the Gateway credits balance. */
-	badge?: string;
 	/** Set on recent chats, so the panel can show the chat's own icon. */
 	chat?: RecentChatItem;
 	/** Set on favorites, so the panel can offer to unstar them. */
@@ -138,16 +139,6 @@ export const INBOX_ITEM_ID = 'inbox';
 export const SETTINGS_ITEM_ID = 'settings';
 export const PROJECTS_ITEM_ID = 'projects';
 export const PROJECT_ITEM_PREFIX = 'project:';
-
-type SettingsItemIcon = ReturnType<
-	typeof useSettingsItems
->['settingsItems']['value'][number]['icon'];
-
-/** The panel shows icons only, so an emoji or a missing icon falls back to the settings icon. */
-function settingsIcon(icon: SettingsItemIcon): string {
-	if (typeof icon === 'string') return icon;
-	return icon?.type === 'icon' ? icon.value : 'settings';
-}
 
 const ASSISTANT_ROUTES = new Set<string>([
 	INSTANCE_AI_VIEW,
@@ -241,7 +232,7 @@ export function useAppNavigation() {
 	const route = useRoute();
 	const uiStore = useUIStore();
 	const settingsStore = useSettingsStore();
-	const { settingsSections, handleSettingsItemSelect } = useSettingsItems();
+	const { settingsSections } = useSettingsItems();
 	const projectsStore = useProjectsStore();
 	const isAssistantAvailable = useInstanceAiAvailable();
 	const { recentChats } = useRecentChats();
@@ -313,6 +304,7 @@ export function useAppNavigation() {
 				to: { name: INBOX_VIEW },
 				group: 'main',
 				testId: 'app-nav-inbox',
+				standalone: true,
 			});
 		}
 		// Lists every project by name. Without team projects, Personal is the only project.
@@ -356,6 +348,7 @@ export function useAppNavigation() {
 				to: { name: VIEWS.PERSONAL_SETTINGS },
 				group: 'footer',
 				testId: 'app-nav-settings',
+				standalone: true,
 			});
 		}
 		return items;
@@ -656,7 +649,6 @@ export function useAppNavigation() {
 	function sectionsFor(itemId: string | null | undefined): AppNavSection[] {
 		if (!itemId) return [];
 		if (itemId === ASSISTANT_ITEM_ID) return assistantSections();
-		if (itemId === SETTINGS_ITEM_ID) return settingsPanelSections();
 		if (itemId === OVERVIEW_ITEM_ID) {
 			const pages = pageLinks('overview');
 			if (isSharedVisible.value) {
@@ -670,8 +662,8 @@ export function useAppNavigation() {
 			}
 			return [{ id: 'overview-pages', links: pages }, favoritesSection()];
 		}
-		// The Inbox and Projects panels show their own lists instead of links.
-		if (itemId === INBOX_ITEM_ID || itemId === PROJECTS_ITEM_ID) return [];
+		// The Projects panel shows its own list instead of links.
+		if (itemId === PROJECTS_ITEM_ID) return [];
 		if (itemId.startsWith(PROJECT_ITEM_PREFIX)) {
 			const project = findProject(itemId.slice(PROJECT_ITEM_PREFIX.length));
 			if (!project) return [];
@@ -679,34 +671,6 @@ export function useAppNavigation() {
 			return [{ id: `${itemId}-pages`, links: pageLinks('project', project) }];
 		}
 		return [];
-	}
-
-	/** The settings pages, under the headings of the settings sidebar */
-	function settingsPanelSections(): AppNavSection[] {
-		const matchedNames = new Set(route.matched.map((match) => match.name));
-		return settingsSections.value.map((section) => ({
-			id: `settings-${section.id}`,
-			title: section.title,
-			links: section.items.map((item) => {
-				const to = item.route?.to;
-				const name = to && typeof to === 'object' && 'name' in to ? to.name : undefined;
-				return {
-					id: item.id,
-					label: item.label,
-					icon: settingsIcon(item.icon),
-					to,
-					// A row without a route, such as the cloud credits top-up, opens its flow.
-					action: to
-						? undefined
-						: () => {
-								void handleSettingsItemSelect(item.id);
-							},
-					active: name !== undefined && matchedNames.has(name),
-					preview: item.preview,
-					badge: item.creditsTag,
-				};
-			}),
-		}));
 	}
 
 	const railItemById = (itemId: string | null | undefined) =>

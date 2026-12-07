@@ -82,8 +82,9 @@ onMounted(() => {
 .container {
 	min-width: $sidebar-expanded-width;
 	height: 100%;
-	background-color: var(--menu--color--background);
-	border-right: var(--border-width, 1px) solid var(--sidebar--border-color, var(--border-color));
+	// The list is a part of the settings page, so it takes the page's surface, not the navigation's.
+	background-color: var(--background--surface);
+	border-right: var(--border-width) solid var(--border-color);
 	position: relative;
 	/* Grid rows are definite once sized, so the scroll area can fill the rest and scroll. */
 	display: grid;

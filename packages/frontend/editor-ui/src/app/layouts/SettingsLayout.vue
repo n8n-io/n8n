@@ -2,37 +2,66 @@
 import BaseLayout from './BaseLayout.vue';
 import LayoutRouterView from '@/app/components/app/LayoutRouterView.vue';
 import AppSidebar from '@/app/components/app/AppSidebar.vue';
-import { useAiGateway } from '@/app/composables/useAiGateway';
-import { onMounted } from 'vue';
+import SettingsSidebar from '@/app/components/SettingsSidebar.vue';
+import { VIEWS } from '@/app/constants';
+import { isRouteLocationRaw } from '@/app/utils/typeGuards';
+import { onMounted, ref } from 'vue';
+import type { HistoryState } from 'vue-router';
+import { useRouter } from 'vue-router';
 
-// The settings panel shows the Gateway credits balance, so load the wallet on entry.
-const { fetchWallet, isEnabled } = useAiGateway();
+const router = useRouter();
+
+const previousRoute = ref<HistoryState[string] | undefined>();
+
+// The back link returns to the page before settings, or to the Overview.
+function onReturn() {
+	const resolvedSettingsRoute = router.resolve({ name: VIEWS.SETTINGS });
+	const resolvedPreviousRoute = isRouteLocationRaw(previousRoute.value)
+		? router.resolve(previousRoute.value)
+		: null;
+	const backRoute =
+		!resolvedPreviousRoute || resolvedPreviousRoute.path.startsWith(resolvedSettingsRoute.path)
+			? { name: VIEWS.HOMEPAGE }
+			: resolvedPreviousRoute;
+
+	void router.push(backRoute);
+}
+
 onMounted(() => {
-	if (isEnabled.value) void fetchWallet();
+	previousRoute.value = router.options.history.state.back;
 });
 </script>
 
 <template>
-	<!-- The navigation panel lists the settings pages, as it lists the pages of other rail items. -->
 	<BaseLayout inset>
 		<template #sidebar>
 			<AppSidebar />
 		</template>
 
-		<div :class="$style.contentContainer">
-			<div :class="$style.content">
-				<LayoutRouterView />
+		<!-- The settings pages list as a part of the page, not in the navigation panel. -->
+		<div :class="$style.page">
+			<SettingsSidebar @return="onReturn" />
+			<div :class="$style.contentContainer">
+				<div :class="$style.content">
+					<LayoutRouterView />
+				</div>
 			</div>
 		</div>
 	</BaseLayout>
 </template>
 
 <style lang="scss" module>
-.contentContainer {
+.page {
+	display: flex;
 	height: 100%;
 	width: 100%;
+}
+
+.contentContainer {
+	flex: 1;
+	min-width: 0;
+	height: 100%;
 	display: flex;
-	overflow: hidden;
 	justify-content: center;
 	padding-top: 70.5px;
 	overflow: auto;
