@@ -1,3 +1,4 @@
+import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, shallowRef } from 'vue';
 
@@ -8,6 +9,7 @@ import { useAppliedTheme } from '../composables/useAppliedTheme';
 import {
 	fetchCredentialTypeSummaries,
 	fetchNodeTypeSummaries,
+	summarizeNodeTypes,
 	type CredentialTypeSummary,
 	type NodeTypeSummary,
 } from '../type-availability-policies.api';
@@ -61,10 +63,20 @@ export function useTypeDecorations(kind: RestrictedTypeKind) {
 		return decorations.value.get(name) ?? { displayName: name, icon: fallbackIcon };
 	}
 
+	// With the data worker flag on, the shell's node types are the only source of node types.
+	async function readNodeSummaries(): Promise<ReadonlyMap<string, NodeTypeSummary>> {
+		if (capabilityRegistry.tryUse(capabilities.nodeTypesFromDataWorker)?.() !== true) {
+			return await fetchNodeTypeSummaries(rootStore.baseUrl);
+		}
+		const typeDescriptions = capabilityRegistry.use(capabilities.typeDescriptions);
+		await typeDescriptions.load();
+		return summarizeNodeTypes(typeDescriptions.nodeTypes());
+	}
+
 	async function load(): Promise<void> {
 		try {
 			if (kind === 'node') {
-				nodeSummaries.value = await fetchNodeTypeSummaries(rootStore.baseUrl);
+				nodeSummaries.value = await readNodeSummaries();
 			} else {
 				credentialSummaries.value = await fetchCredentialTypeSummaries(rootStore.baseUrl);
 			}

@@ -1,242 +1,261 @@
 /**
- * Load Node Types
+ * Node Types
  *
- * This module handles loading and syncing node types from the server
- * to the local SQLite database for caching.
- *
- * The functions accept the data worker state, allowing them to be
- * called from within web workers while keeping the code modular.
+ * Syncs the node types from the server into the local SQLite database, and reads them back.
+ * The functions take the data worker state, so tests can call them without a worker.
  */
 
-import {
-	getNodeTypes,
-	getNodeTypeVersions,
-	getNodeTypesByIdentifier,
-} from '@n8n/rest-api-client/api/nodeTypes';
-import type { INodeTypeDescription } from 'n8n-workflow';
+import { N8N_CLIENT_EDITOR_UI, N8N_CLIENT_HEADER } from '@n8n/constants';
+import { isRecord } from '@n8n/utils/is-record';
+import { sleep } from '@n8n/utils/sleep';
+import type { INodeTypeDescription, INodeTypeNameVersion } from 'n8n-workflow';
 import { jsonParse } from 'n8n-workflow';
-import type { DataWorkerState } from '../types';
+import type { DataWorkerContext, DataWorkerState, NodeTypesSnapshot } from '../types';
 import { exec, execWithParams, query, queryWithParams, withTrx } from './query';
-import { getStoredVersion, storeVersion } from './storeVersion';
 
-/**
- * Generate a unique ID for a node type version
- */
-function getNodeTypeId(name: string, version: number): string {
+/** Runs a database operation after the operations queued before it. */
+export type Enqueue = <T>(operation: () => Promise<T>) => Promise<T>;
+
+const NODE_TYPES_FILE = 'types/nodes.json';
+/** The server can still be writing the file right after it starts, so a body that doesn't parse is read again. */
+const FETCH_ATTEMPTS = 5;
+const FETCH_RETRY_DELAY = 500;
+/** The locale of the descriptions in `types/nodes.json`. */
+const SOURCE_LOCALE = 'en';
+
+const ETAG_KEY = 'nodeTypesEtag';
+const VERSION_KEY = 'version';
+const LOCALE_KEY = 'locale';
+
+function idOf(name: string, version: number): string {
 	return `${name}@${version}`;
 }
 
-/**
- * Convert a database row to a node type description
- */
-function rowToNodeType(data: string): INodeTypeDescription {
-	return jsonParse<INodeTypeDescription>(data);
+function versionsOf(nodeType: INodeTypeDescription): number[] {
+	return Array.isArray(nodeType.version) ? nodeType.version : [nodeType.version];
 }
 
-/**
- * Extract all version numbers from a node type description
- */
-function getNodeTypeVersionsFromDescription(nodeType: INodeTypeDescription): number[] {
-	const version = nodeType.version;
-	if (typeof version === 'number') {
-		return [version];
-	}
-	if (Array.isArray(version)) {
-		return version;
-	}
-	return [1];
-}
-
-/**
- * Create a REST API context for making authenticated requests
- */
-function createRestApiContext(baseUrl: string) {
-	return {
-		baseUrl: baseUrl.endsWith('/') ? baseUrl.slice(0, -1) : baseUrl,
-		pushRef: '',
-	};
-}
-
-/**
- * Upsert a node type into the database
- *
- * @param state - The data worker state
- * @param id - The unique identifier for the node type (name@version)
- * @param nodeType - The node type description to store
- */
-async function upsertNodeType(
-	state: DataWorkerState,
-	id: string,
-	nodeType: INodeTypeDescription,
-): Promise<void> {
-	await execWithParams(
-		state,
-		"INSERT OR REPLACE INTO nodeTypes (id, data, updated_at) VALUES (?, ?, datetime('now'))",
-		[id, JSON.stringify(nodeType)],
+function isNodeTypeDescription(value: unknown): value is INodeTypeDescription {
+	return (
+		isRecord(value) &&
+		typeof value.name === 'string' &&
+		(typeof value.version === 'number' || Array.isArray(value.version))
 	);
 }
 
-/**
- * Delete a node type from the database
- *
- * @param state - The data worker state
- * @param id - The unique identifier for the node type (name@version)
- */
-async function deleteNodeType(state: DataWorkerState, id: string): Promise<void> {
-	await execWithParams(state, 'DELETE FROM nodeTypes WHERE id = ?', [id]);
+function requireContext(state: DataWorkerState): DataWorkerContext {
+	if (!state.context) {
+		throw new Error('[DataWorker] No context. Call initialize(context) first');
+	}
+	return state.context;
+}
+
+async function readMetadata(state: DataWorkerState, key: string): Promise<string | null> {
+	const result = await queryWithParams(state, 'SELECT value FROM metadata WHERE key = ?', [key]);
+	return result.rows.length ? String(result.rows[0][0]) : null;
+}
+
+async function writeMetadata(state: DataWorkerState, key: string, value: string): Promise<void> {
+	await execWithParams(
+		state,
+		"INSERT OR REPLACE INTO metadata (key, value, updated_at) VALUES (?, ?, datetime('now'))",
+		[key, value],
+	);
+}
+
+/** Whether the database holds the node types of this `ETag`, for this version and locale. */
+async function holdsNodeTypesOf(
+	state: DataWorkerState,
+	etag: string,
+	context: DataWorkerContext,
+): Promise<boolean> {
+	return (
+		(await readMetadata(state, ETAG_KEY)) === etag &&
+		(await readMetadata(state, VERSION_KEY)) === context.version &&
+		(await readMetadata(state, LOCALE_KEY)) === context.locale
+	);
+}
+
+/** Replaces every stored node type, and the translations that came from them, in one transaction. */
+async function replaceNodeTypes(
+	state: DataWorkerState,
+	nodeTypes: INodeTypeDescription[],
+	etag: string | null,
+	context: DataWorkerContext,
+): Promise<void> {
+	await withTrx(state, async () => {
+		await exec(
+			state,
+			'DELETE FROM nodeTypes; DELETE FROM nodeTypeVersions; DELETE FROM nodeTypeTranslations;',
+		);
+		for (const nodeType of nodeTypes) {
+			const versions = versionsOf(nodeType);
+			const id = idOf(nodeType.name, versions[0]);
+			await execWithParams(state, 'INSERT OR REPLACE INTO nodeTypes (id, data) VALUES (?, ?)', [
+				id,
+				JSON.stringify(nodeType),
+			]);
+			for (const version of versions) {
+				await execWithParams(
+					state,
+					'INSERT OR REPLACE INTO nodeTypeVersions (id, nodeTypeId) VALUES (?, ?)',
+					[idOf(nodeType.name, version), id],
+				);
+			}
+		}
+		// An empty ETag never matches a response, so the next sync replaces the rows again.
+		await writeMetadata(state, ETAG_KEY, etag ?? '');
+		await writeMetadata(state, VERSION_KEY, context.version);
+		await writeMetadata(state, LOCALE_KEY, context.locale);
+	});
 }
 
 /**
- * Load node types from the server and sync with the local database
+ * Makes the database match `types/nodes.json` on the server.
  *
- * @param state - The data worker state
- * @param baseUrl - The base URL for API requests
+ * The browser revalidates its cached copy (`cache: 'no-cache'`), so an unchanged file can come
+ * back as a 304. When the `ETag` matches the stored one, nothing is written. Otherwise every row
+ * is replaced, so a description that changed at the same `name@version` is replaced too.
+ *
+ * @returns whether the stored node types changed, and the `ETag` they have now.
  */
-export async function loadNodeTypes(state: DataWorkerState, baseUrl: string): Promise<void> {
-	console.log('[DataWorker] loadNodeTypes');
+export async function syncNodeTypes(
+	state: DataWorkerState,
+	enqueue: Enqueue,
+): Promise<{ changed: boolean; etag: string | null }> {
+	const context = requireContext(state);
+	const url = `${context.baseUrl}${NODE_TYPES_FILE}`;
 
-	if (!state.initialized) {
-		throw new Error('[DataWorker] Database not initialized');
-	}
+	for (let attempt = 0; attempt < FETCH_ATTEMPTS; attempt++) {
+		const response = await fetch(url, { cache: 'no-cache', credentials: 'include' });
+		if (!response.ok) {
+			throw new Error(`[DataWorker] ${NODE_TYPES_FILE} answered with status ${response.status}`);
+		}
 
-	// Check stored version and handle version changes
-	const storedVersion = await getStoredVersion(state);
-	const currentVersion = state.version;
-	console.log('[DataWorker] Stored version:', storedVersion);
-	console.log('[DataWorker] Current version:', currentVersion);
+		const etag = response.headers.get('etag');
+		if (etag && (await enqueue(async () => await holdsNodeTypesOf(state, etag, context)))) {
+			await response.body?.cancel();
+			return { changed: false, etag };
+		}
 
-	if (storedVersion !== null && currentVersion !== null && storedVersion !== currentVersion) {
-		console.log(
-			`[DataWorker] Version changed: ${storedVersion} -> ${currentVersion}, clearing node types`,
-		);
-		await exec(state, 'DELETE FROM nodeTypes');
-		console.log('[DataWorker] Node types cleared');
-	}
-
-	// Update stored version if different
-	if (currentVersion !== null && storedVersion !== currentVersion) {
-		await storeVersion(state, currentVersion);
-	}
-
-	console.log('[DataWorker] Starting node types sync...');
-
-	// Check if the database has any node types
-	const countResult = await query(state, 'SELECT COUNT(*) as count FROM nodeTypes');
-	const count = countResult.rows[0]?.[0] as number;
-	const isEmpty = count === 0;
-
-	console.log(`[DataWorker] Database has ${count} node types, isEmpty: ${isEmpty}`);
-
-	if (isEmpty) {
-		// Initial load: fetch all node types and store them
-		console.log('[DataWorker] Performing initial load of all node types...');
-		const nodeTypes: INodeTypeDescription[] = await getNodeTypes(baseUrl);
-		console.log(`[DataWorker] Fetched ${nodeTypes.length} node types from server`);
-
-		// Use a transaction for better performance
-		await withTrx(state, async () => {
-			for (const nodeType of nodeTypes) {
-				const versions = getNodeTypeVersionsFromDescription(nodeType);
-				for (const version of versions) {
-					const id = getNodeTypeId(nodeType.name, version);
-					await upsertNodeType(state, id, nodeType);
-				}
+		const body: unknown = await response.json().catch(() => undefined);
+		if (Array.isArray(body)) {
+			const nodeTypes = body.filter(isNodeTypeDescription);
+			if (nodeTypes.length === 0) {
+				throw new Error(`[DataWorker] ${NODE_TYPES_FILE} lists no node types`);
 			}
-		});
-		console.log('[DataWorker] Initial load complete');
-	} else {
-		// Incremental sync: check for changes
-		console.log('[DataWorker] Performing incremental sync...');
+			await enqueue(async () => await replaceNodeTypes(state, nodeTypes, etag, context));
+			return { changed: true, etag };
+		}
 
-		const serverVersions: string[] = await getNodeTypeVersions(baseUrl);
-		const serverVersionSet = new Set(serverVersions);
-		console.log(`[DataWorker] Server has ${serverVersions.length} node type versions`);
+		await sleep(FETCH_RETRY_DELAY * attempt);
+	}
 
-		// Get existing node type IDs from the database
-		const existingResult = await query(state, 'SELECT id FROM nodeTypes');
-		const existingIds = new Set(existingResult.rows.map((row) => row[0] as string));
-		console.log(`[DataWorker] Database has ${existingIds.size} node type versions`);
+	throw new Error(`[DataWorker] Could not read ${NODE_TYPES_FILE}`);
+}
 
-		// Find added node types (in server but not in DB)
-		const addedVersions = serverVersions.filter((id) => !existingIds.has(id));
+/** Every stored node type, with the `ETag` of the file it came from. */
+export async function getAllNodeTypes(state: DataWorkerState): Promise<NodeTypesSnapshot> {
+	const result = await query(state, 'SELECT data FROM nodeTypes');
+	return {
+		etag: (await readMetadata(state, ETAG_KEY)) || null,
+		nodeTypes: result.rows.map((row) => jsonParse<INodeTypeDescription>(String(row[0]))),
+	};
+}
 
-		// Find removed node types (in DB but not on server)
-		const removedVersions = [...existingIds].filter((id) => !serverVersionSet.has(id));
-
-		console.log(
-			`[DataWorker] Changes: ${addedVersions.length} added, ${removedVersions.length} removed`,
-		);
-
-		// Apply changes in a transaction
-		if (addedVersions.length > 0 || removedVersions.length > 0) {
-			await withTrx(state, async () => {
-				// Remove deleted node types
-				for (const id of removedVersions) {
-					await deleteNodeType(state, id);
-				}
-
-				// Fetch only the missing node types using the new endpoint
-				if (addedVersions.length > 0) {
-					console.log(
-						`[DataWorker] Fetching ${addedVersions.length} missing node types by identifier...`,
-					);
-					const restApiContext = createRestApiContext(baseUrl);
-					const nodeTypes: INodeTypeDescription[] = await getNodeTypesByIdentifier(
-						restApiContext,
-						addedVersions,
-					);
-					console.log(`[DataWorker] Received ${nodeTypes.length} node types from server`);
-
-					for (const nodeType of nodeTypes) {
-						const versions = getNodeTypeVersionsFromDescription(nodeType);
-						for (const version of versions) {
-							const id = getNodeTypeId(nodeType.name, version);
-							// Only insert if this is one of the added versions we requested
-							if (addedVersions.includes(id)) {
-								await upsertNodeType(state, id, nodeType);
-							}
-						}
-					}
-				}
-			});
-			console.log('[DataWorker] Incremental sync complete');
-		} else {
-			console.log('[DataWorker] No changes detected');
+async function readDescriptions(
+	state: DataWorkerState,
+	sql: string,
+	nodeInfos: INodeTypeNameVersion[],
+	params: string[] = [],
+): Promise<Map<string, INodeTypeDescription>> {
+	const found = new Map<string, INodeTypeDescription>();
+	for (const { name, version } of nodeInfos) {
+		const id = idOf(name, version);
+		const result = await queryWithParams(state, sql, [id, ...params]);
+		if (result.rows.length) {
+			found.set(id, jsonParse<INodeTypeDescription>(String(result.rows[0][0])));
 		}
 	}
+	return found;
+}
+
+async function fetchTranslatedNodeTypes(
+	context: DataWorkerContext,
+	nodeInfos: INodeTypeNameVersion[],
+): Promise<INodeTypeDescription[]> {
+	const headers: Record<string, string> = { 'content-type': 'application/json' };
+	// The same headers as the editor's REST client, which sends them to same-origin URLs only.
+	if (context.restUrl.startsWith('/')) {
+		headers[N8N_CLIENT_HEADER] = N8N_CLIENT_EDITOR_UI;
+		headers['browser-id'] = context.browserId;
+	}
+	const response = await fetch(`${context.restUrl}/node-types`, {
+		method: 'POST',
+		credentials: 'include',
+		headers,
+		body: JSON.stringify({ nodeInfos }),
+	});
+	if (!response.ok) {
+		throw new Error(`[DataWorker] POST /node-types answered with status ${response.status}`);
+	}
+	const body: unknown = await response.json();
+	if (!isRecord(body) || !Array.isArray(body.data)) {
+		throw new Error('[DataWorker] POST /node-types returned no list of node types');
+	}
+	return body.data.filter(isNodeTypeDescription);
 }
 
 /**
- * Get a node type from the local database
- *
- * @param state - The data worker state
- * @param name - Node type name
- * @param version - Node type version
- * @returns The node type description or null if not found
+ * The descriptions of the given node type versions. For English they come from the stored node
+ * types. For other locales they come with their translations from the REST API, and are stored
+ * until the next replace. A type the server doesn't know is left out.
  */
-export async function getNodeType(
+export async function getNodesInformation(
 	state: DataWorkerState,
-	name: string,
-	version: number,
-): Promise<INodeTypeDescription | null> {
-	const id = getNodeTypeId(name, version);
-	const result = await queryWithParams(state, 'SELECT data FROM nodeTypes WHERE id = ?', [id]);
+	enqueue: Enqueue,
+	nodeInfos: INodeTypeNameVersion[],
+): Promise<INodeTypeDescription[]> {
+	const context = requireContext(state);
 
-	if (result.rows.length === 0) {
-		return null;
+	if (context.locale === SOURCE_LOCALE) {
+		const found = await enqueue(
+			async () =>
+				await readDescriptions(
+					state,
+					'SELECT n.data FROM nodeTypeVersions v JOIN nodeTypes n ON n.id = v.nodeTypeId WHERE v.id = ?',
+					nodeInfos,
+				),
+		);
+		return [...found.values()];
 	}
 
-	return rowToNodeType(result.rows[0][0] as string);
-}
+	const stored = await enqueue(
+		async () =>
+			await readDescriptions(
+				state,
+				'SELECT data FROM nodeTypeTranslations WHERE id = ? AND locale = ?',
+				nodeInfos,
+				[context.locale],
+			),
+	);
+	const missing = nodeInfos.filter(({ name, version }) => !stored.has(idOf(name, version)));
+	if (missing.length === 0) return [...stored.values()];
 
-/**
- * Get all node types from the local database
- *
- * @param state - The data worker state
- * @returns Array of all node type descriptions
- */
-export async function getAllNodeTypes(state: DataWorkerState): Promise<INodeTypeDescription[]> {
-	const result = await query(state, 'SELECT data FROM nodeTypes');
-
-	return result.rows.map((row) => rowToNodeType(row[0] as string));
+	const fetched = await fetchTranslatedNodeTypes(context, missing);
+	await enqueue(
+		async () =>
+			await withTrx(state, async () => {
+				for (const nodeType of fetched) {
+					for (const version of versionsOf(nodeType)) {
+						await execWithParams(
+							state,
+							'INSERT OR REPLACE INTO nodeTypeTranslations (id, locale, data) VALUES (?, ?, ?)',
+							[idOf(nodeType.name, version), context.locale, JSON.stringify(nodeType)],
+						);
+					}
+				}
+			}),
+	);
+	return [...stored.values(), ...fetched];
 }

@@ -10,6 +10,7 @@
 // wa-sqlite imports - see: https://github.com/rhashimoto/wa-sqlite#api
 import type * as SQLite from 'wa-sqlite';
 import type { AccessHandlePoolVFS } from 'wa-sqlite/src/examples/AccessHandlePoolVFS.js';
+import type { INodeTypeDescription } from 'n8n-workflow';
 
 /**
  * Prepared statement result from prepare_v2
@@ -37,18 +38,45 @@ export type SQLiteParam = number | string | Uint8Array | number[] | bigint | nul
 export type { AccessHandlePoolVFS };
 
 /**
+ * The values the data worker needs to call the n8n server. The main thread sends them,
+ * because a worker has no `localStorage` and no Pinia stores.
+ */
+export interface DataWorkerContext {
+	/** The n8n version (`rootStore.versionCli`). */
+	version: string;
+	/** The instance locale (`rootStore.defaultLocale`). */
+	locale: string;
+	/** The base URL of the instance, with a trailing slash (`rootStore.baseUrl`). */
+	baseUrl: string;
+	/** The URL of the REST API (`rootStore.restUrl`). */
+	restUrl: string;
+	/** The value of the `browser-id` header (`getBrowserId()`). */
+	browserId: string;
+}
+
+/**
  * Data Worker State
  *
  * Represents the internal state of the data worker including
  * SQLite connection and VFS references.
  */
 export interface DataWorkerState {
-	initialized: boolean;
 	sqlite3: SQLiteAPI | null;
 	db: number | null;
 	vfs: AccessHandlePoolVFS | null;
-	initPromise: Promise<void> | null;
-	version: string | null;
+	context: DataWorkerContext | null;
+}
+
+/** All node types in the database, and the `ETag` of the `types/nodes.json` they came from. */
+export interface NodeTypesSnapshot {
+	etag: string | null;
+	nodeTypes: INodeTypeDescription[];
+}
+
+/** The message the data worker posts on `DATA_WORKER_CHANNEL` after the node types change. */
+export interface NodeTypesChangedMessage {
+	type: 'nodeTypesChanged';
+	etag: string | null;
 }
 
 /**

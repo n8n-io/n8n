@@ -317,6 +317,14 @@ export const UNPUBLISHED_WORKFLOWS_REMINDER_EXPERIMENT = createExperiment(
 );
 // EOF Experiment cleanup
 
+/**
+ * With the flag on, the editor loads node types only through the local SQLite data worker
+ * (`@/app/workers`). For local development only. Turn it on with one of these, then reload:
+ * - Backend: start n8n with `N8N_FEATURE_FLAG_OVERRIDES='{"163_frontend_data_worker":true}'`.
+ * - Browser console: `window.featureFlags.override('163_frontend_data_worker', true)`.
+ */
+export const FRONTEND_DATA_WORKER_EXPERIMENT = createExperiment('163_frontend_data_worker');
+
 export const EXPERIMENTS_TO_TRACK = [
 	AGENT_SETUP_HEADER_EXPERIMENT.name,
 	AGENT_TRIGGER_REDESIGN_EXPERIMENT.name,
@@ -380,4 +388,5 @@ export const EXPERIMENTS_TO_TRACK = [
 	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 	UNPUBLISHED_WORKFLOWS_REMINDER_EXPERIMENT.name,
 	// EOF Experiment cleanup
+	FRONTEND_DATA_WORKER_EXPERIMENT.name,
 ];

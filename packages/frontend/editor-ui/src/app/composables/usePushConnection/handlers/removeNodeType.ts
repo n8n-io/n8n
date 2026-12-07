@@ -14,7 +14,7 @@ export async function removeNodeType({ data }: RemoveNodeType) {
 	const nodesToBeRemoved: INodeTypeNameVersion[] = [data];
 
 	// Force reload of all credential types
-	await credentialsStore.fetchCredentialTypes(false).then(() => {
-		nodeTypesStore.removeNodeTypes(nodesToBeRemoved as INodeTypeDescription[]);
+	await credentialsStore.fetchCredentialTypes(false).then(async () => {
+		await nodeTypesStore.removeNodeTypes(nodesToBeRemoved as INodeTypeDescription[]);
 	});
 }

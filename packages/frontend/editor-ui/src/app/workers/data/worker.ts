@@ -5,9 +5,9 @@
  * It uses wa-sqlite with AccessHandlePoolVFS which works without cross-origin isolation.
  *
  * Architecture (based on Notion's approach):
- * - Only ONE dedicated worker should access the database at a time
- * - The SharedWorker coordinates which tab is "active"
- * - All queries are routed through the SharedWorker to the active tab's dedicated worker
+ * - Each tab starts one data worker. Only the worker that holds the Web Lock `DATA_DB_LOCK`
+ *   opens the database, so two workers never hold the OPFS files at the same time
+ * - The SharedWorker coordinator routes the calls of every tab to that worker
  */
 
 import * as Comlink from 'comlink';
@@ -18,12 +18,17 @@ import * as Comlink from 'comlink';
 import SQLiteESMFactory from 'wa-sqlite/dist/wa-sqlite.mjs';
 import * as SQLite from 'wa-sqlite';
 import { AccessHandlePoolVFS } from 'wa-sqlite/src/examples/AccessHandlePoolVFS.js';
-import type { INodeTypeDescription } from 'n8n-workflow';
+import { latestWins } from '@n8n/utils/promise/latest-wins';
+import { runSerially } from '@n8n/utils/run-serially';
+import { sleep } from '@n8n/utils/sleep';
+import type { INodeTypeNameVersion } from 'n8n-workflow';
+import { DATA_DB_LOCK, DATA_WORKER_CHANNEL } from '../constants';
 import { getAllTableSchemas } from './db';
 import {
-	loadNodeTypes as loadNodeTypesOp,
 	getAllNodeTypes as getAllNodeTypesOp,
-	getNodeType as getNodeTypeOp,
+	getNodesInformation as getNodesInformationOp,
+	syncNodeTypes as syncNodeTypesOp,
+	type Enqueue,
 } from './operations/loadNodeTypes';
 import {
 	exec as execOp,
@@ -31,224 +36,174 @@ import {
 	queryWithParams as queryWithParamsOp,
 	close as closeOp,
 } from './operations/query';
-import {
-	storeVersion as storeVersionOp,
-	getStoredVersion as getStoredVersionOp,
-} from './operations/storeVersion';
-import type { DataWorkerState, QueryResult, SQLiteAPI, SQLiteParam } from './types';
+import type {
+	DataWorkerContext,
+	DataWorkerState,
+	NodeTypesChangedMessage,
+	QueryResult,
+	SQLiteAPI,
+	SQLiteParam,
+} from './types';
 
 export type { DataWorkerState, QueryResult, SQLiteAPI, SQLiteParam } from './types';
 
 const state: DataWorkerState = {
-	initialized: false,
 	sqlite3: null,
 	db: null,
 	vfs: null,
-	initPromise: null,
-	version: null,
+	context: null,
 };
 
 const DB_NAME = 'n8n';
 const VFS_NAME = 'n8n-opfs';
-const SQLITE_ACCESS_EXISTS =
-	(SQLite as { SQLITE_ACCESS_EXISTS?: number }).SQLITE_ACCESS_EXISTS ?? 0;
-
 /**
- * Check if OPFS is available in the current environment
+ * The browser frees the lock of a dead worker and its OPFS access handles separately, in no fixed
+ * order. So the next owner tries to take the handles again before it fails.
  */
-async function isOpfsAvailable(): Promise<boolean> {
-	try {
-		if (typeof navigator === 'undefined' || !navigator.storage?.getDirectory) {
-			return false;
+const OPEN_ATTEMPTS = 5;
+const OPEN_RETRY_DELAY = 200;
+
+// Every database operation runs alone, so a write never runs inside another transaction.
+const pendingOperations = new Map<string, Promise<unknown>>();
+const DB_QUEUE_KEY = 'db';
+const enqueue: Enqueue = async (operation) =>
+	await runSerially(pendingOperations, DB_QUEUE_KEY, operation);
+
+// A DOMException is not an Error in every realm, so only its name is checked.
+function isAccessHandleBusy(error: unknown): boolean {
+	return (
+		typeof error === 'object' &&
+		error !== null &&
+		'name' in error &&
+		error.name === 'NoModificationAllowedError'
+	);
+}
+
+async function createVfs(module: unknown): Promise<AccessHandlePoolVFS> {
+	for (let attempt = 1; ; attempt++) {
+		try {
+			return await AccessHandlePoolVFS.create(VFS_NAME, module);
+		} catch (error) {
+			if (attempt >= OPEN_ATTEMPTS || !isAccessHandleBusy(error)) throw error;
+			await sleep(OPEN_RETRY_DELAY);
 		}
-		const root = await navigator.storage.getDirectory();
-		return root !== null && root !== undefined;
-	} catch {
-		return false;
 	}
 }
 
+async function openDatabase(): Promise<void> {
+	const module = await SQLiteESMFactory();
+	const sqlite3 = SQLite.Factory(module) as SQLiteAPI;
+	const vfs = await createVfs(module);
+	sqlite3.vfs_register(vfs, true);
+
+	const openFlags = SQLite.SQLITE_OPEN_CREATE | SQLite.SQLITE_OPEN_READWRITE;
+	const db = await sqlite3.open_v2(DB_NAME, openFlags, VFS_NAME);
+	for (const schema of getAllTableSchemas()) {
+		await sqlite3.exec(db, schema);
+	}
+
+	Object.assign(state, { sqlite3, db, vfs });
+}
+
+let ownership: Promise<void> | undefined;
+let releaseDatabase: (() => void) | undefined;
+
 /**
- * Determine if the database file already exists within the AccessHandlePoolVFS directory
+ * Resolves when this worker holds `DATA_DB_LOCK` and has opened the database. The worker keeps
+ * the lock until `close()` or until it ends, and then the browser gives it to the next worker.
+ * Rejects when the database doesn't open, and then frees the lock.
  */
-function databaseAlreadyExists(): boolean {
-	const vfs = state.vfs;
-	if (!vfs) {
-		return false;
-	}
-
-	const resultView = new DataView(new ArrayBuffer(4));
-	const rc = vfs.jAccess(DB_NAME, SQLITE_ACCESS_EXISTS, resultView);
-
-	if (rc !== SQLite.SQLITE_OK) {
-		console.warn('[DataWorker] Unable to check database existence via VFS, assuming new database');
-		return false;
-	}
-
-	return resultView.getInt32(0, true) === 1;
+async function whenOwner(): Promise<void> {
+	ownership ??= new Promise<void>((resolve, reject) => {
+		navigator.locks
+			.request(DATA_DB_LOCK, async () => {
+				try {
+					await openDatabase();
+				} catch (error) {
+					reject(error);
+					return;
+				}
+				resolve();
+				await new Promise<void>((release) => {
+					releaseDatabase = release;
+				});
+			})
+			.catch(reject);
+	});
+	await ownership;
 }
 
 /**
- * Initialize the SQLite database with OPFS persistence
- *
- * @param options.version - The current n8n version from settings
+ * Stores the values the worker needs to call the server. The main thread sends them with every
+ * initialize, so a new `browser-id` replaces the old one.
  */
-async function initialize({ version }: { version: string }): Promise<void> {
-	// Return cached promise if initialization is already in progress
-	if (state.initPromise) {
-		return await state.initPromise;
-	}
+function initialize(context: DataWorkerContext): void {
+	state.context = context;
+}
 
-	if (state.initialized) {
-		console.log('[DataWorker] Already initialized');
-		return;
-	}
+/**
+ * Makes the stored node types match the server, and tells every tab when they change.
+ * A call while a sync runs starts one more sync after it, so a file that the server rewrites
+ * during a sync is always read.
+ */
+const syncNodeTypes = latestWins(async () => {
+	const { changed, etag } = await syncNodeTypesOp(state, enqueue);
+	if (!changed) return;
 
-	console.log('[DataWorker] Initializing...');
+	const message: NodeTypesChangedMessage = { type: 'nodeTypesChanged', etag };
+	const channel = new BroadcastChannel(DATA_WORKER_CHANNEL);
+	channel.postMessage(message);
+	channel.close();
+});
 
-	state.initPromise = (async () => {
-		const opfsAvailable = await isOpfsAvailable();
-		console.log('[DataWorker] OPFS available:', opfsAvailable);
-		console.log(
-			'[DataWorker] Storage API:',
-			typeof navigator !== 'undefined' && !!navigator.storage,
-		);
-		console.log(
-			'[DataWorker] getDirectory method:',
-			typeof navigator !== 'undefined' && !!navigator.storage?.getDirectory,
-		);
+async function getAllNodeTypes() {
+	return await enqueue(async () => await getAllNodeTypesOp(state));
+}
 
-		if (!opfsAvailable) {
-			console.warn(
-				'[DataWorker] OPFS is not available - database will not persist across sessions',
-			);
-		}
-
-		const module = await SQLiteESMFactory();
-		state.sqlite3 = SQLite.Factory(module) as SQLiteAPI;
-
-		console.log('[DataWorker] Creating AccessHandlePoolVFS...');
-		state.vfs = await AccessHandlePoolVFS.create(VFS_NAME, module);
-		console.log('[DataWorker] AccessHandlePoolVFS created successfully');
-
-		state.sqlite3.vfs_register(state.vfs, true);
-
-		const databaseExists = databaseAlreadyExists();
-		console.log('[DataWorker] Database exists:', databaseExists);
-
-		const openFlags = SQLite.SQLITE_OPEN_CREATE | SQLite.SQLITE_OPEN_READWRITE;
-		state.db = await state.sqlite3.open_v2(DB_NAME, openFlags, VFS_NAME);
-
-		console.log('[DataWorker] Database opened successfully');
-		console.log('[DataWorker] SQLite version:', state.sqlite3.libversion());
-		console.log('[DataWorker] VFS name:', VFS_NAME);
-		console.log('[DataWorker] Database name:', DB_NAME);
-
-		console.log('[DataWorker] Ensuring tables...');
-		const tableSchemas = getAllTableSchemas();
-		for (const schema of tableSchemas) {
-			await state.sqlite3.exec(state.db, schema);
-		}
-		console.log('[DataWorker] Tables ensured successfully');
-
-		state.initialized = true;
-		state.version = version;
-	})();
-
-	try {
-		await state.initPromise;
-	} catch (error) {
-		console.error('[DataWorker] Failed to initialize:', error);
-		throw error;
-	} finally {
-		state.initPromise = null;
-	}
+async function getNodesInformation(nodeInfos: INodeTypeNameVersion[]) {
+	return await getNodesInformationOp(state, enqueue, nodeInfos);
 }
 
 /**
  * Execute a SQL statement (for INSERT, UPDATE, DELETE, CREATE, etc.)
  */
 async function exec(sql: string): Promise<void> {
-	await execOp(state, sql);
+	await enqueue(async () => await execOp(state, sql));
 }
 
 /**
  * Execute a SQL query and return results (for SELECT)
  */
 async function query(sql: string): Promise<QueryResult> {
-	return await queryOp(state, sql);
+	return await enqueue(async () => await queryOp(state, sql));
 }
 
 /**
  * Execute a SQL query with bound parameters
  */
 async function queryWithParams(sql: string, params: SQLiteParam[] = []): Promise<QueryResult> {
-	return await queryWithParamsOp(state, sql, params);
+	return await enqueue(async () => await queryWithParamsOp(state, sql, params));
 }
 
 /**
- * Close the database connection
+ * Close the database connection, and free the lock for the next worker
  */
 async function close(): Promise<void> {
-	await closeOp(state);
-}
-
-/**
- * Check if the worker is initialized
- */
-function isInitialized(): boolean {
-	return state.initialized;
-}
-
-/**
- * Load node types from the server and sync with the local database
- * This runs entirely within the worker (fetch + SQL operations)
- */
-async function loadNodeTypes(baseUrl: string): Promise<void> {
-	await loadNodeTypesOp(state, baseUrl);
-}
-
-/**
- * Get all node types from the local database
- */
-async function getAllNodeTypes(): Promise<INodeTypeDescription[]> {
-	return await getAllNodeTypesOp(state);
-}
-
-/**
- * Get a single node type from the local database
- */
-async function getNodeType(name: string, version: number): Promise<INodeTypeDescription | null> {
-	return await getNodeTypeOp(state, name, version);
-}
-
-/**
- * Store the n8n version in the database
- */
-async function storeVersion(version: string): Promise<void> {
-	await storeVersionOp(state, version);
-}
-
-/**
- * Get the stored n8n version from the database
- */
-async function getStoredVersion(): Promise<string | null> {
-	return await getStoredVersionOp(state);
+	await enqueue(async () => await closeOp(state));
+	releaseDatabase?.();
 }
 
 // Export the worker API
 export const dataWorkerApi = {
+	whenOwner,
 	initialize,
+	syncNodeTypes,
+	getAllNodeTypes,
+	getNodesInformation,
 	exec,
 	query,
 	queryWithParams,
 	close,
-	isInitialized,
-	loadNodeTypes,
-	getAllNodeTypes,
-	getNodeType,
-	storeVersion,
-	getStoredVersion,
 };
 
 export type DataWorkerApi = typeof dataWorkerApi;
@@ -259,7 +214,6 @@ Comlink.expose(dataWorkerApi);
 // Also handle MessageChannel connections from the coordinator
 self.onmessage = (event: MessageEvent) => {
 	if (event.data?.type === 'connect' && event.data.port instanceof MessagePort) {
-		console.log('[DataWorker] Received connection from coordinator');
 		Comlink.expose(dataWorkerApi, event.data.port);
 	}
 };

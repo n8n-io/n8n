@@ -1,14 +1,13 @@
 /**
  * SharedWorker Coordinator
  *
- * This SharedWorker coordinates which tab is "active" and routes all queries
- * to the active tab's dedicated worker. Based on Notion's architecture.
+ * This SharedWorker routes the calls of every tab to the dedicated data worker that owns the
+ * database. Based on Notion's architecture.
  *
  * Architecture:
  * - Each tab creates both a connection to this SharedWorker AND its own dedicated data worker
- * - Only ONE tab's dedicated worker actually accesses the database at a time
- * - This SharedWorker manages which tab is "active" using Web Locks
- * - All queries from any tab are routed through here to the active tab's dedicated worker
+ * - Only ONE tab's dedicated worker opens the database: the one that holds the Web Lock `DATA_DB_LOCK`
+ * - All queries from any tab are routed through here to that worker
  */
 
 /// <reference lib="webworker" />
@@ -16,38 +15,20 @@
 declare const self: SharedWorkerGlobalScope;
 
 import * as Comlink from 'comlink';
-import type { CoordinatorState } from './types';
-import type { SQLiteParam } from '../data/types';
-import {
-	registerTab as registerTabOp,
-	unregisterTab as unregisterTabOp,
-	handleTabDisconnect,
-} from './tabs';
-import {
-	exec as execOp,
-	query as queryOp,
-	queryWithParams as queryWithParamsOp,
-	isInitialized as isInitializedOp,
-	getActiveTabId as getActiveTabIdOp,
-	getTabCount as getTabCountOp,
-} from './operations/query';
-import {
-	loadNodeTypes as loadNodeTypesOp,
-	getAllNodeTypes as getAllNodeTypesOp,
-	getNodeType as getNodeTypeOp,
-} from './operations/loadNodeTypes';
-import {
-	storeVersion as storeVersionOp,
-	getStoredVersion as getStoredVersionOp,
-} from './operations/storeVersion';
-import { initialize as initializeOp } from './initialize';
+import type { INodeTypeNameVersion } from 'n8n-workflow';
+import { DATA_COORDINATOR_LOCK } from '../constants';
+import type { DataWorkerContext, SQLiteParam } from '../data/types';
+import { createCoordinatorState, registerTab, routeToOwner, unregisterTab } from './tabs';
 
-const state: CoordinatorState = {
-	tabs: new Map(),
-	activeTabId: null,
-	initialized: false,
-	version: null,
-};
+const state = createCoordinatorState();
+
+// The coordinator holds this lock while it lives. A tab that gets it knows the coordinator died.
+const holdsCoordinatorLock = new Promise<void>((resolve) => {
+	void navigator.locks.request(DATA_COORDINATOR_LOCK, async () => {
+		resolve();
+		await new Promise<never>(() => {});
+	});
+});
 
 // ============================================================================
 // Public API exposed to tabs
@@ -57,101 +38,71 @@ const coordinatorApi = {
 	/**
 	 * Register a tab and its dedicated data worker with the coordinator
 	 */
-	async registerTab(dataWorkerPort: MessagePort): Promise<string> {
-		return registerTabOp(state, dataWorkerPort);
+	async registerTab(tabId: string, dataWorkerPort: MessagePort): Promise<void> {
+		await holdsCoordinatorLock;
+		registerTab(state, tabId, dataWorkerPort);
 	},
 
 	/**
 	 * Unregister a tab when it closes
 	 */
-	async unregisterTab(tabId: string): Promise<void> {
-		unregisterTabOp(state, tabId);
+	unregisterTab(tabId: string): void {
+		unregisterTab(state, tabId);
 	},
 
 	/**
-	 * Initialize the database (routes to active tab's worker)
-	 *
-	 * @param options.version - The current n8n version from settings
+	 * Send the context of the calling tab to the active data worker, and to every later one
 	 */
-	async initialize({ version }: { version: string }): Promise<void> {
-		await initializeOp(state, { version });
+	async initialize(context: DataWorkerContext): Promise<void> {
+		state.context = context;
+		await routeToOwner(state, async (worker) => await worker.initialize(context));
+	},
+
+	async syncNodeTypes(): Promise<void> {
+		await routeToOwner(state, async (worker) => await worker.syncNodeTypes());
+	},
+
+	async getAllNodeTypes() {
+		return await routeToOwner(state, async (worker) => await worker.getAllNodeTypes());
+	},
+
+	async getNodesInformation(nodeInfos: INodeTypeNameVersion[]) {
+		return await routeToOwner(state, async (worker) => await worker.getNodesInformation(nodeInfos));
 	},
 
 	/**
 	 * Execute a SQL statement (routes to active tab's worker)
 	 */
 	async exec(sql: string): Promise<void> {
-		await execOp(state, sql);
+		await routeToOwner(state, async (worker) => await worker.exec(sql));
 	},
 
 	/**
 	 * Execute a SQL query (routes to active tab's worker)
 	 */
 	async query(sql: string) {
-		return await queryOp(state, sql);
+		return await routeToOwner(state, async (worker) => await worker.query(sql));
 	},
 
 	/**
 	 * Execute a SQL query with parameters (routes to active tab's worker)
 	 */
 	async queryWithParams(sql: string, params: SQLiteParam[] = []) {
-		return await queryWithParamsOp(state, sql, params);
-	},
-
-	/**
-	 * Check if the coordinator is initialized
-	 */
-	isInitialized(): boolean {
-		return isInitializedOp(state);
+		return await routeToOwner(state, async (worker) => await worker.queryWithParams(sql, params));
 	},
 
 	/**
 	 * Get the current active tab ID
 	 */
 	getActiveTabId(): string | null {
-		return getActiveTabIdOp(state);
+		return state.activeTabId;
 	},
 
 	/**
 	 * Get the number of connected tabs
 	 */
 	getTabCount(): number {
-		return getTabCountOp(state);
-	},
-
-	/**
-	 * Load node types from the server (routes to active tab's worker)
-	 */
-	async loadNodeTypes(baseUrl: string): Promise<void> {
-		await loadNodeTypesOp(state, baseUrl);
-	},
-
-	/**
-	 * Get all node types from the local database (routes to active tab's worker)
-	 */
-	async getAllNodeTypes() {
-		return await getAllNodeTypesOp(state);
-	},
-
-	/**
-	 * Get a single node type from the local database (routes to active tab's worker)
-	 */
-	async getNodeType(name: string, version: number) {
-		return await getNodeTypeOp(state, name, version);
-	},
-
-	/**
-	 * Store the n8n version (routes to active tab's worker)
-	 */
-	async storeVersion(version: string): Promise<void> {
-		await storeVersionOp(state, version);
-	},
-
-	/**
-	 * Get the stored n8n version (routes to active tab's worker)
-	 */
-	async getStoredVersion(): Promise<string | null> {
-		return await getStoredVersionOp(state);
+		return state.tabs.size;
 	},
 };
 
@@ -161,31 +112,6 @@ export type CoordinatorApi = typeof coordinatorApi;
 // SharedWorker connection handling
 // ============================================================================
 
-const ports = new Set<MessagePort>();
-
 self.onconnect = (e: MessageEvent) => {
-	const port = e.ports[0];
-	ports.add(port);
-
-	// Track which tab this port belongs to
-	let connectedTabId: string | null = null;
-
-	// Create a wrapped API that tracks the tab ID on registration
-	const wrappedApi = {
-		...coordinatorApi,
-		async registerTab(dataWorkerPort: MessagePort): Promise<string> {
-			connectedTabId = await coordinatorApi.registerTab(dataWorkerPort);
-			return connectedTabId;
-		},
-	};
-
-	// Handle port close/disconnect
-	port.onmessageerror = () => {
-		ports.delete(port);
-		if (connectedTabId) {
-			handleTabDisconnect(state, connectedTabId);
-		}
-	};
-
-	Comlink.expose(wrappedApi, port);
+	Comlink.expose(coordinatorApi, e.ports[0]);
 };

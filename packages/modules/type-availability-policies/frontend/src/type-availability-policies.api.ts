@@ -330,9 +330,8 @@ export function latestVersion(version: unknown): number {
 	return Math.max(0, ...version.filter((value): value is number => typeof value === 'number'));
 }
 
-async function readNodeTypeSummaries(baseUrl: string): Promise<Map<string, NodeTypeSummary>> {
-	const types = await readTypesFile(baseUrl, 'types/nodes.json');
-
+/** The summary of the latest version of each node type in a list of node type descriptions. */
+export function summarizeNodeTypes(types: unknown[]): Map<string, NodeTypeSummary> {
 	const latest = new Map<string, { version: number; summary: NodeTypeSummary }>();
 	for (const type of types) {
 		if (!isRecord(type) || typeof type.name !== 'string' || typeof type.displayName !== 'string') {
@@ -355,6 +354,10 @@ async function readNodeTypeSummaries(baseUrl: string): Promise<Map<string, NodeT
 	}
 
 	return new Map([...latest].map(([name, { summary }]) => [name, summary]));
+}
+
+async function readNodeTypeSummaries(baseUrl: string): Promise<Map<string, NodeTypeSummary>> {
+	return summarizeNodeTypes(await readTypesFile(baseUrl, 'types/nodes.json'));
 }
 
 export const fetchNodeTypeSummaries = readOncePerBaseUrl(readNodeTypeSummaries);

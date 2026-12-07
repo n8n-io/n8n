@@ -6,105 +6,213 @@
  * Architecture (based on Notion's approach):
  * - Each tab creates a dedicated data worker (for actual DB operations)
  * - Each tab connects to the SharedWorker coordinator
- * - The coordinator routes all queries to the "active" tab's dedicated worker
+ * - The coordinator routes all queries to the data worker that holds the database lock
  * - Only one dedicated worker accesses OPFS at a time (prevents corruption)
+ *
+ * Import this module only when the data worker is enabled: it starts the workers on the first call.
  */
 
-import type { INodeTypeDescription } from 'n8n-workflow';
-import { coordinator, registerTab } from './coordinator';
-import type { SQLiteParam } from './data/types';
+import * as Comlink from 'comlink';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
+import { withTimeout } from '@n8n/utils/promise/with-timeout';
+import type { INodeTypeDescription, INodeTypeNameVersion } from 'n8n-workflow';
+import { TIME } from '@/app/constants/durations';
+import type { CoordinatorApi } from './coordinator/worker';
+import { DATA_COORDINATOR_LOCK, DATA_TAB_LOCK_PREFIX, DATA_WORKER_CHANNEL } from './constants';
+import type {
+	DataWorkerContext,
+	NodeTypesChangedMessage,
+	NodeTypesSnapshot,
+	QueryResult,
+	SQLiteParam,
+} from './data/types';
+
+export type { DataWorkerContext } from './data/types';
+
+/** A call fails when it gets no answer in this time, so a broken worker never leaves the editor waiting. */
+const CALL_TIMEOUT = TIME.MINUTE;
+/** A call that the coordinator could not answer because it died is tried once more. */
+const CALL_ATTEMPTS = 2;
+
+class CoordinatorGoneError extends Error {
+	constructor() {
+		super('[DataWorker] The coordinator stopped');
+	}
+}
+
+interface Connection {
+	coordinator: Comlink.Remote<CoordinatorApi>;
+	tabId: string;
+	/** Resolves when the coordinator knows this tab and has its context. */
+	registered: Promise<void>;
+	/** Rejects when a worker fails or the coordinator dies. */
+	failed: Promise<never>;
+	close: () => void;
+}
+
+// The dedicated data worker for this tab. It opens the database only when it gets the database lock.
+let dataWorker: Worker | null = null;
+let connection: Connection | null = null;
+let context: DataWorkerContext | null = null;
+
+function connect(): Connection {
+	dataWorker ??= new Worker(new URL('./data/worker.ts', import.meta.url), {
+		type: 'module',
+		name: 'n8n-data',
+	});
+	const worker = dataWorker;
+	const sharedWorker = new SharedWorker(new URL('./coordinator/worker.ts', import.meta.url), {
+		type: 'module',
+		name: 'n8n-coordinator',
+	});
+	const coordinator = Comlink.wrap<CoordinatorApi>(sharedWorker.port);
+	const tabId = crypto.randomUUID();
+	const tabLock = createDeferredPromise();
+
+	const failed = createDeferredPromise<never>();
+	failed.promise.catch(() => undefined);
+	const onError = (event: Event) => {
+		const cause = event instanceof ErrorEvent ? event.message : event.type;
+		failed.reject(new Error(`[DataWorker] A worker failed: ${cause}`));
+	};
+	worker.addEventListener('error', onError);
+	sharedWorker.addEventListener('error', onError);
+
+	const registered = (async () => {
+		// The coordinator drops this tab when the browser frees this lock, also when the tab crashes.
+		await new Promise<void>((granted) => {
+			void navigator.locks.request(`${DATA_TAB_LOCK_PREFIX}${tabId}`, async () => {
+				granted();
+				await tabLock.promise;
+			});
+		});
+
+		const channel = new MessageChannel();
+		worker.postMessage({ type: 'connect', port: channel.port1 }, [channel.port1]);
+		await coordinator.registerTab(tabId, Comlink.transfer(channel.port2, [channel.port2]));
+
+		// The coordinator holds this lock while it lives, so the tab gets it when the coordinator dies.
+		void navigator.locks.request(DATA_COORDINATOR_LOCK, () => {
+			if (connection === current) connection = null;
+			current.close();
+			failed.reject(new CoordinatorGoneError());
+		});
+
+		if (context) await coordinator.initialize(context);
+	})();
+
+	const current: Connection = {
+		coordinator,
+		tabId,
+		registered,
+		failed: failed.promise,
+		close: () => {
+			worker.removeEventListener('error', onError);
+			sharedWorker.removeEventListener('error', onError);
+			tabLock.resolve();
+		},
+	};
+	return current;
+}
+
+async function callOnce<T>(operation: (coordinator: Comlink.Remote<CoordinatorApi>) => Promise<T>) {
+	for (let attempt = 1; ; attempt++) {
+		connection ??= connect();
+		const { coordinator, registered, failed } = connection;
+		try {
+			await Promise.race([registered, failed]);
+			return await Promise.race([operation(coordinator), failed]);
+		} catch (error) {
+			if (attempt >= CALL_ATTEMPTS || !(error instanceof CoordinatorGoneError)) throw error;
+		}
+	}
+}
+
+async function call<T>(
+	operation: (coordinator: Comlink.Remote<CoordinatorApi>) => Promise<T>,
+): Promise<T> {
+	return await withTimeout(
+		callOnce(operation),
+		CALL_TIMEOUT,
+		() => new Error(`[DataWorker] No answer in ${CALL_TIMEOUT / TIME.SECOND} seconds`),
+	);
+}
+
+// Leave on `pagehide` only. A `beforeunload` can be cancelled by the "Leave site?" prompt, and then
+// the tab lives on. Terminating the data worker frees the database lock for the next tab at once.
+window.addEventListener('pagehide', () => {
+	if (!connection) return;
+	void connection.coordinator.unregisterTab(connection.tabId).catch(() => undefined);
+	connection.close();
+	connection = null;
+	dataWorker?.terminate();
+	dataWorker = null;
+});
+
+// A page restored from the back/forward cache starts a new data worker and registers again.
+window.addEventListener('pageshow', (event) => {
+	if (event.persisted && context) connection ??= connect();
+});
 
 /**
- * Ensure the tab is registered before performing operations
+ * Send the values the data worker needs to call the server. Call it before the other functions,
+ * and again when the values can have changed.
  */
-async function ensureRegistered(): Promise<void> {
-	await registerTab();
+export async function initialize(newContext: DataWorkerContext): Promise<void> {
+	context = newContext;
+	await call(async (coordinator) => await coordinator.initialize(newContext));
 }
 
 /**
- * Initialize the database
- * This will route to the active tab's data worker
- *
- * @param options.version - The current n8n version from settings
+ * Make the node types in the database match the server.
  */
-export async function initialize({ version }: { version: string }): Promise<void> {
-	await ensureRegistered();
-	await coordinator.initialize({ version });
+export async function syncNodeTypes(): Promise<void> {
+	await call(async (coordinator) => await coordinator.syncNodeTypes());
+}
+
+/**
+ * Get all node types from the local database
+ */
+export async function getAllNodeTypes(): Promise<NodeTypesSnapshot> {
+	return await call(async (coordinator) => await coordinator.getAllNodeTypes());
+}
+
+/**
+ * Get the descriptions of node type versions, translated to the instance locale
+ */
+export async function getNodesInformation(
+	nodeInfos: INodeTypeNameVersion[],
+): Promise<INodeTypeDescription[]> {
+	return await call(async (coordinator) => await coordinator.getNodesInformation(nodeInfos));
+}
+
+/**
+ * Call the listener with the new `ETag` each time the data worker changes the stored node types.
+ */
+export function onNodeTypesChanged(listener: (etag: string | null) => void): void {
+	const channel = new BroadcastChannel(DATA_WORKER_CHANNEL);
+	channel.onmessage = (event: MessageEvent<NodeTypesChangedMessage>) => {
+		if (event.data?.type === 'nodeTypesChanged') listener(event.data.etag);
+	};
 }
 
 /**
  * Execute a SQL statement (INSERT, UPDATE, DELETE, CREATE, etc.)
  */
 export async function exec(sql: string): Promise<void> {
-	await ensureRegistered();
-	await coordinator.exec(sql);
+	await call(async (coordinator) => await coordinator.exec(sql));
 }
 
 /**
  * Execute a SQL query and return results
  */
-export async function query(sql: string): Promise<{ columns: string[]; rows: unknown[][] }> {
-	await ensureRegistered();
-	return await coordinator.query(sql);
+export async function query(sql: string): Promise<QueryResult> {
+	return await call(async (coordinator) => await coordinator.query(sql));
 }
 
 /**
  * Execute a SQL query with bound parameters
  */
-export async function queryWithParams(
-	sql: string,
-	params: SQLiteParam[],
-): Promise<{ columns: string[]; rows: unknown[][] }> {
-	await ensureRegistered();
-	return await coordinator.queryWithParams(sql, params);
-}
-
-/**
- * Check if the database is initialized
- */
-export async function isInitialized(): Promise<boolean> {
-	return await coordinator.isInitialized();
-}
-
-/**
- * Load node types from the server
- */
-export async function loadNodeTypes(baseUrl: string): Promise<void> {
-	await ensureRegistered();
-	await coordinator.loadNodeTypes(baseUrl);
-}
-
-/**
- * Get all node types from the local database
- */
-export async function getAllNodeTypes(): Promise<INodeTypeDescription[]> {
-	await ensureRegistered();
-	return await coordinator.getAllNodeTypes();
-}
-
-/**
- * Get a single node type from the local database
- */
-export async function getNodeType(
-	name: string,
-	version: number,
-): Promise<INodeTypeDescription | null> {
-	await ensureRegistered();
-	return await coordinator.getNodeType(name, version);
-}
-
-/**
- * Store the n8n version in the database
- */
-export async function storeVersion(version: string): Promise<void> {
-	await ensureRegistered();
-	await coordinator.storeVersion(version);
-}
-
-/**
- * Get the stored n8n version from the database
- */
-export async function getStoredVersion(): Promise<string | null> {
-	await ensureRegistered();
-	return await coordinator.getStoredVersion();
+export async function queryWithParams(sql: string, params: SQLiteParam[]): Promise<QueryResult> {
+	return await call(async (coordinator) => await coordinator.queryWithParams(sql, params));
 }

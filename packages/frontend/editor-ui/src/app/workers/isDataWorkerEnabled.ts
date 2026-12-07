@@ -1,15 +1,13 @@
-import { LOCAL_STORAGE_DATA_WORKER } from '@/app/constants/localStorage';
+import { FRONTEND_DATA_WORKER_EXPERIMENT } from '@/app/constants/experiments';
+import { usePostHog } from '@/app/stores/posthog.store';
 
 /**
- * Whether the local SQLite data worker is enabled. Gates both populating the
- * local DB (init) and reading node types from it (nodeTypes store).
+ * Whether the editor loads node types only through the local SQLite data worker. Read once per
+ * page load: a change of the flag takes effect after a reload.
  *
  * Kept out of `./index` so callers can check the flag without importing that
- * module, which eagerly spawns the SharedWorker/Worker on load.
+ * module, which starts the SharedWorker and the Worker.
  */
 export function isDataWorkerEnabled(): boolean {
-	return (
-		typeof window !== 'undefined' &&
-		window.localStorage.getItem(LOCAL_STORAGE_DATA_WORKER) === 'true'
-	);
+	return usePostHog().isFeatureEnabled(FRONTEND_DATA_WORKER_EXPERIMENT.name);
 }
