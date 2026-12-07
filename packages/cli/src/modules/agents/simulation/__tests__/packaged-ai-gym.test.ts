@@ -1,4 +1,6 @@
 import type { Logger } from '@n8n/backend-common';
+import { LOWEST_SHUTDOWN_PRIORITY, ShutdownMetadata } from '@n8n/decorators';
+import { Container } from '@n8n/di';
 import { mock } from 'vitest-mock-extended';
 
 import { PackagedAiGym } from '../gym/packaged-ai-gym';
@@ -75,6 +77,39 @@ describe('PackagedAiGym', () => {
 			await expect(packagedGym().ready()).rejects.toThrow(
 				'The AI Gym did not load on this instance.',
 			);
+		});
+	});
+
+	describe('when n8n shuts down', () => {
+		it('closes the Gym after the test chats closed their tenants', async () => {
+			const { gym } = fakeSdk();
+			const packaged = packagedGym();
+			await packaged.ready();
+
+			await packaged.shutdown();
+
+			expect(gym.close).toHaveBeenCalledTimes(1);
+			// The test chats close their tenants at the default priority, which runs first.
+			const last =
+				Container.get(ShutdownMetadata).getHandlersByPriority()[LOWEST_SHUTDOWN_PRIORITY];
+			expect(last).toContainEqual({ serviceClass: PackagedAiGym, methodName: 'shutdown' });
+		});
+
+		it('does not load a Gym that no test chat used', async () => {
+			fakeSdk();
+			sdk.create.mockClear();
+
+			await packagedGym().shutdown();
+
+			expect(sdk.create).not.toHaveBeenCalled();
+		});
+
+		it('does not fail for a Gym that did not load', async () => {
+			sdk.create.mockRejectedValue(new Error('Unable to locate aigym.node'));
+			const packaged = packagedGym();
+			await expect(packaged.ready()).rejects.toThrow();
+
+			await expect(packaged.shutdown()).resolves.toBeUndefined();
 		});
 	});
 

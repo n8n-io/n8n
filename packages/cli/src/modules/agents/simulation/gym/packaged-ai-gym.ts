@@ -1,5 +1,6 @@
 import type { CredentialResult, Gym, GymManifest, GymOptions, Tenant } from '@n8n/ai-gym';
 import { Logger } from '@n8n/backend-common';
+import { LOWEST_SHUTDOWN_PRIORITY, OnShutdown } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { OperationalError } from '@n8n/errors';
 
@@ -111,6 +112,17 @@ export class PackagedAiGym implements AgentSimulationGym {
 	async openTenant(id: string): Promise<AgentSimulationGymTenant> {
 		const { gym } = await this.load();
 		return new PackagedAiGymTenant(await gym.createTenant({ id }));
+	}
+
+	/** Runs after the test chats closed their tenants. The Gym then frees its native memory. */
+	@OnShutdown(LOWEST_SHUTDOWN_PRIORITY)
+	async shutdown(): Promise<void> {
+		if (!this.loading) return;
+		try {
+			(await this.loading).gym.close();
+		} catch {
+			// A Gym that did not load has nothing to close.
+		}
 	}
 
 	/** A failed load is final: the package and the addon do not change while the process runs. */
