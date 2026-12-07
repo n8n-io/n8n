@@ -1,6 +1,7 @@
 import type { AgentToolPort } from './agent-tool.port';
 import type { NodeToolPort } from './node-tool.port';
 import type { OAuthClientNamePort } from './oauth-client-name.port';
+import type { OAuthFlowStepsPort } from './oauth-flow-steps.port';
 import type { RefreshTokenPort } from './refresh-token.port';
 import type { SkillPort } from './skill.port';
 import type { TextDraftPort } from './text-draft.port';
@@ -20,5 +21,6 @@ export abstract class McpServerAdapters {
 		clients: OAuthClientNamePort;
 		refreshTokens: RefreshTokenPort;
 		skills: SkillPort;
+		oauthFlowSteps: OAuthFlowStepsPort;
 	};
 }

@@ -158,6 +158,12 @@ function envTooltip(field: keyof typeof OTEL_FIELD_ENV_VARS): string {
 		: envVariable;
 }
 
+const sampleRateTooltip = computed(() =>
+	otelStore.samplerUsesSampleRate
+		? envTooltip('tracesSampleRate')
+		: i18n.baseText('settings.opentelemetry.tracesSampleRate.samplerTooltip'),
+);
+
 // The status save and the form save both send a full PUT. One must wait for the
 // other, or the request that finishes last overwrites the status.
 async function save(): Promise<boolean> {
@@ -683,13 +689,13 @@ watch(
 									interpolate: { max: sampleRateMax },
 								})
 							"
-							:env-tooltip="envTooltip('tracesSampleRate')"
+							:env-tooltip="sampleRateTooltip"
 						>
 							<template #action>
 								<div :class="$style.inputWithSlug">
 									<N8nInput
 										v-model="sampleRateInput"
-										:disabled="isEnvManaged('tracesSampleRate')"
+										:disabled="isEnvManaged('tracesSampleRate') || !otelStore.samplerUsesSampleRate"
 										:aria-label="i18n.baseText('settings.opentelemetry.tracesSampleRate.label')"
 										data-test-id="otel-sample-rate"
 										@blur="commitSampleRate"

@@ -16,6 +16,7 @@ import {
 	fetchProjectTypeUsage,
 	fetchProjectPolicy,
 	fetchTypeProjectAccess,
+	fetchTypeProjectPolicies,
 	setInstanceTypeAccess,
 	setProjectTypeAccess,
 } from './type-availability-policies.api';
@@ -64,6 +65,19 @@ describe('instance policy requests', () => {
 			expect(makeRestApiRequest).toHaveBeenCalledWith(context, 'PATCH', endpoint, body);
 		},
 	);
+
+	it('asks a save for the uninstalled community nodes in the query', async () => {
+		const body = { changes: [{ type: 'a', access: 'deny' as const }], version: 3 };
+
+		await setInstanceTypeAccess(context, 'node', body, { includeUninstalledCommunityTypes: true });
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'PATCH',
+			'/node-type-policies/instance/access?includeUninstalledCommunityTypes=true',
+			body,
+		);
+	});
 });
 
 describe('project policy requests', () => {
@@ -242,6 +256,24 @@ describe('instance access requests', () => {
 		await fetchNodeTypeUsage(context);
 
 		expect(makeRestApiRequest).toHaveBeenCalledWith(context, 'GET', '/node-type-policies/usage');
+	});
+
+	it('reads the project lists of each kind from the projects route', async () => {
+		await fetchTypeProjectPolicies(context, 'node');
+		await fetchTypeProjectPolicies(context, 'credential');
+
+		expect(makeRestApiRequest).toHaveBeenNthCalledWith(
+			1,
+			context,
+			'GET',
+			'/node-type-policies/projects',
+		);
+		expect(makeRestApiRequest).toHaveBeenNthCalledWith(
+			2,
+			context,
+			'GET',
+			'/credential-type-policies/projects',
+		);
 	});
 
 	it('reads the name, icon and parents of each credential type and skips malformed entries', async () => {

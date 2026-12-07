@@ -297,6 +297,7 @@ describe('InstanceAiCustomMcpServersAdapterService', () => {
 			SERVER_ID,
 			TOOL_ID,
 			{ toolName: 'campaign_stats' },
+			actor,
 			'ai',
 		);
 		expect(tools.draftTool).toHaveBeenCalledWith(
@@ -307,7 +308,7 @@ describe('InstanceAiCustomMcpServersAdapterService', () => {
 			actor,
 			'description',
 		);
-		expect(tools.removeTool).toHaveBeenCalledWith('project-1', SERVER_ID, TOOL_ID);
+		expect(tools.removeTool).toHaveBeenCalledWith('project-1', SERVER_ID, TOOL_ID, actor);
 		// Reading the candidates writes nothing, so it may look at another project.
 		expect(access.assertInBoundProject).toHaveBeenCalledTimes(4);
 	});
@@ -384,6 +385,7 @@ describe('InstanceAiCustomMcpServersAdapterService', () => {
 				SERVER_ID,
 				TOOL_ID,
 				node,
+				actor,
 			);
 		});
 

@@ -31,14 +31,11 @@ export function policyTableCells(defaultName: string) {
 	const accessCell = (getByTestId: GetByTestId, name = defaultName) =>
 		getByTestId(`instance-policy-access-${name}`);
 
-	/**
-	 * Projects, Uses, Workflows and Active workflows. The cells before them are the select checkbox,
-	 * Name and Access.
-	 */
+	/** Uses, Workflows and Active workflows: the last three cells of the row. */
 	const usageCells = (getByTestId: GetByTestId, name = defaultName) =>
 		within(accessCell(getByTestId, name).closest('tr') as HTMLElement)
 			.getAllByRole('cell')
-			.slice(3)
+			.slice(-3)
 			.map((cell) => cell.textContent?.trim());
 
 	/** The Set by cell. The cells before it are the select checkbox, Name and Access. */
@@ -51,5 +48,9 @@ export function policyTableCells(defaultName: string) {
 		await userEvent.click(await findPopupItem(MENU_ITEM, label));
 	};
 
-	return { accessCell, usageCells, setByCell, pickAccess };
+	/** The content of the Projects cell. */
+	const projectsCell = (getByTestId: GetByTestId, name = defaultName) =>
+		getByTestId(`instance-policy-projects-${name}`);
+
+	return { accessCell, usageCells, setByCell, pickAccess, projectsCell };
 }

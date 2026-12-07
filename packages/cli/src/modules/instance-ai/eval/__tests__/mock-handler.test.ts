@@ -308,6 +308,21 @@ describe('createLlmMockHandler', () => {
 		expect((result.body as Buffer).length).toBeGreaterThanOrEqual(64 * 1024);
 	});
 
+	it('should keep a binary response at the largest size the run allows', async () => {
+		llmSubmits({
+			type: 'binary',
+			contentType: 'image/png',
+			filename: 'big.png',
+			sizeHint: 'large',
+		});
+		const handler = createLlmMockHandler({ largestBinary: 'medium' });
+		const result = await callHandler(handler);
+
+		const size = (result.body as Buffer).length;
+		expect(size).toBeGreaterThanOrEqual(64 * 1024);
+		expect(size).toBeLessThan(96 * 1024);
+	});
+
 	it('should use default filename and content-type for binary when omitted', async () => {
 		llmSubmits({ type: 'binary' });
 		const handler = createLlmMockHandler();

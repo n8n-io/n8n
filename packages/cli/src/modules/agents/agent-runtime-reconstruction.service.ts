@@ -1114,6 +1114,7 @@ export class AgentRuntimeReconstructionService {
 						config.model,
 						config.credential,
 						credentialProvider,
+						{ responsesApiEnabled: config.config?.responsesApiEnabled },
 					)
 				: config.model;
 			return {

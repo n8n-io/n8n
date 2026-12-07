@@ -1,4 +1,6 @@
-import type { PolicyAction, ProjectTypeAccess } from '@n8n/api-types';
+import type { NonDelegatingPolicyAction, PolicyAction, ProjectTypeAccess } from '@n8n/api-types';
+import { useToast } from '@n8n/composables/useToast';
+import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { computed, onMounted } from 'vue';
 
 import { useProjectPolicyStore } from './project-policy.store';
@@ -13,13 +15,40 @@ type ProjectTypeAccessRow = TypeAccessRow & { setBy: TypeAccessSetBy; blockedAll
 // A project can only restrict more than the instance.
 const PROJECT_ACTIONS: readonly PolicyAction[] = ['allow', 'deny'];
 
+const BULK_SAVED_KEY: Record<NonDelegatingPolicyAction, Record<RestrictedTypeKind, BaseTextKey>> = {
+	allow: {
+		node: 'typeAvailabilityPolicies.projectPolicy.bulk.allowed.node',
+		credential: 'typeAvailabilityPolicies.projectPolicy.bulk.allowed.credential',
+	},
+	deny: {
+		node: 'typeAvailabilityPolicies.projectPolicy.bulk.restricted.node',
+		credential: 'typeAvailabilityPolicies.projectPolicy.bulk.restricted.credential',
+	},
+};
+
 /**
  * The access of every type of one kind in the open project, for a tab of the project page. A tab
  * adds its own bulk selection.
  */
-export function useProjectTypeAccess(kind: RestrictedTypeKind) {
+export function useProjectTypeAccess(kind: RestrictedTypeKind, projectName: () => string) {
+	const i18n = useI18n();
+	const toast = useToast();
 	const store = useProjectPolicyStore();
 	const { loadAccess, setAccessMany } = usePolicyAccess(store, [kind]);
+
+	function showBulkSaved(access: PolicyAction, count: number) {
+		if (access === 'delegate') return;
+		toast.showMessage({
+			type: 'success',
+			title: i18n.baseText(BULK_SAVED_KEY[access][kind], {
+				adjustToNumber: count,
+				interpolate: {
+					count: String(count),
+					project: projectName(),
+				},
+			}),
+		});
+	}
 
 	const { pending } = store.pendingAccess[kind];
 	const { isChecking, changeAccess, changeAccessMany } = useTypeAccessChanges(kind, {
@@ -31,6 +60,7 @@ export function useProjectTypeAccess(kind: RestrictedTypeKind) {
 		// the project.
 		save: async (names, access) =>
 			await setAccessMany(kind, names, access === 'allow' ? 'inherit' : 'deny'),
+		onBulkSaved: showBulkSaved,
 	});
 
 	const toRow = (type: ProjectTypeAccess): ProjectTypeAccessRow => {

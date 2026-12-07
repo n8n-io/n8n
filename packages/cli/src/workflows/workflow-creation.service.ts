@@ -201,6 +201,8 @@ export class WorkflowCreationService {
 			source?: WorkflowActionSource;
 			versionName?: string;
 			versionDescription?: string;
+			/** For a caller that fills the workflow in a following update, which writes the first real version. */
+			skipHistoryVersion?: boolean;
 			batchContext?: WorkflowCreateBatchContext;
 		} = {},
 		ctx: OperationContext = {},
@@ -216,6 +218,7 @@ export class WorkflowCreationService {
 			source = 'ui',
 			versionName,
 			versionDescription,
+			skipHistoryVersion = false,
 			batchContext,
 		} = options;
 
@@ -432,17 +435,19 @@ export class WorkflowCreationService {
 
 				await transactionManager.save<SharedWorkflow>(newSharedWorkflow);
 
-				await this.workflowHistoryService.saveVersion(
-					user,
-					workflow,
-					workflow.id,
-					autosaved,
-					source,
-					transactionManager,
-					versionName || versionDescription
-						? { name: versionName, description: versionDescription }
-						: undefined,
-				);
+				if (!skipHistoryVersion) {
+					await this.workflowHistoryService.saveVersion(
+						user,
+						workflow,
+						workflow.id,
+						autosaved,
+						source,
+						transactionManager,
+						versionName || versionDescription
+							? { name: versionName, description: versionDescription }
+							: undefined,
+					);
+				}
 
 				return await this.workflowFinderService.findWorkflowForUser(
 					workflow.id,
