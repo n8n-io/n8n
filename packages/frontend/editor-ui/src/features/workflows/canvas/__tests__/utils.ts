@@ -1,5 +1,5 @@
 import { CanvasKey, CanvasNodeHandleKey, CanvasNodeKey } from '@/app/constants';
-import { computed, ref } from 'vue';
+import { camelize, computed, defineComponent, h, ref, toHandlerKey, type Component } from 'vue';
 import type {
 	CanvasGroupNode,
 	CanvasGroupNodeData,
@@ -25,7 +25,8 @@ import {
 } from '@/features/workflows/canvas/stores/canvasNodeGroups.constants';
 import type { NodeConnectionType } from 'n8n-workflow';
 import { NodeConnectionTypes } from 'n8n-workflow';
-import type { Edge, InternalNode, Viewport, XYPosition } from '@xyflow/vue';
+import { setupVueFlow } from '@xyflow/vue';
+import type { Edge, InternalNode, Viewport, VueFlowProps, XYPosition } from '@xyflow/vue';
 import type { EventBus } from '@n8n/utils/event-bus';
 import { createEventBus } from '@n8n/utils/event-bus';
 
@@ -336,4 +337,48 @@ export function createCanvasGraphEdge(
 		sourceHandle: `outputs/${sourceType}/${sourceIndex}`,
 		targetHandle: `inputs/${targetType}/${targetIndex}`,
 	};
+}
+
+// The id of the Vue Flow store that `withVueFlowProvider` creates
+const TEST_VUE_FLOW_ID = 'canvas';
+
+/**
+ * Wraps a component in a host that owns a Vue Flow store, as WorkflowCanvas.vue does, so that the
+ * component can call `useVueFlow()`. The host passes its attributes and slots on, and emits the
+ * events of the component again, so that the tests can read them with `emitted()`. It has the
+ * props and events of the component, so it is typed as the component.
+ *
+ * `options` seed the store, for example with the nodes that the component looks up.
+ */
+export function withVueFlowProvider<T extends Component>(component: T, options: VueFlowProps = {}) {
+	const eventNames = (component as { emits?: string[] }).emits ?? [];
+	const host = defineComponent({
+		inheritAttrs: false,
+		emits: eventNames,
+		setup(_, { attrs, emit, slots }) {
+			setupVueFlow({ id: TEST_VUE_FLOW_ID, ...options });
+			const listeners = Object.fromEntries(
+				eventNames.map((name) => [
+					toHandlerKey(camelize(name)),
+					(...args: unknown[]) => emit(name, ...args),
+				]),
+			);
+			return () => h(component, { ...attrs, ...listeners }, slots);
+		},
+	});
+	return host as unknown as T;
+}
+
+// jsdom measures every element as 0 x 0. Vue Flow 2 draws the edges of a node only after it
+// has measured the node, so give the nodes a size.
+const MEASURED_NODE_SIZE = 100;
+
+export function mockMeasuredNodeSize() {
+	for (const property of ['offsetWidth', 'offsetHeight'] as const) {
+		vi.spyOn(HTMLElement.prototype, property, 'get').mockImplementation(function (
+			this: HTMLElement,
+		) {
+			return this.classList.contains('vue-flow__node') ? MEASURED_NODE_SIZE : 0;
+		});
+	}
 }

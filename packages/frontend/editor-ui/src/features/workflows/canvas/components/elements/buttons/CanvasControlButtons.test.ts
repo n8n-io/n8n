@@ -1,9 +1,10 @@
 import { createComponentRenderer } from '@/__tests__/render';
 import CanvasControlButtons from './CanvasControlButtons.vue';
+import { withVueFlowProvider } from '@/features/workflows/canvas/__tests__/utils';
 import { setActivePinia } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';
 
-const renderComponent = createComponentRenderer(CanvasControlButtons, {
+const renderComponent = createComponentRenderer(withVueFlowProvider(CanvasControlButtons), {
 	global: {
 		stubs: {
 			N8nIconButton: true,

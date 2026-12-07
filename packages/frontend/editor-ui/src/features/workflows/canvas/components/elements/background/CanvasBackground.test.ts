@@ -1,7 +1,8 @@
 import { createComponentRenderer } from '@/__tests__/render';
 import CanvasBackground from './CanvasBackground.vue';
+import { withVueFlowProvider } from '@/features/workflows/canvas/__tests__/utils';
 
-const renderComponent = createComponentRenderer(CanvasBackground);
+const renderComponent = createComponentRenderer(withVueFlowProvider(CanvasBackground));
 
 describe('CanvasBackground', () => {
 	it('should render the background with the correct gap', () => {

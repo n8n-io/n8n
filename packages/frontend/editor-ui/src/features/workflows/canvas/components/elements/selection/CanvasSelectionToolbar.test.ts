@@ -3,7 +3,7 @@ import { fireEvent } from '@testing-library/vue';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import { computed } from 'vue';
-import type { GraphNode } from '@vue-flow/core';
+import type { CanvasLayoutNode } from '@/features/workflows/canvas/canvas.types';
 
 import CanvasSelectionToolbar from './CanvasSelectionToolbar.vue';
 import {
@@ -43,22 +43,26 @@ vi.mock('@/app/composables/useSelectionValidation', () => ({
 	}),
 }));
 
-vi.mock('@vue-flow/core', () => ({
-	useVueFlow: () => ({ vueFlowRef: { value: null } }),
-	getRectOfNodes: (nodes: GraphNode[]) => {
-		const xs = nodes.map((n) => n.position.x);
-		const ys = nodes.map((n) => n.position.y);
-		return {
-			x: Math.min(...xs),
-			y: Math.min(...ys),
-			width: Math.max(...xs) - Math.min(...xs) + 100,
-			height: Math.max(...ys) - Math.min(...ys) + 100,
-		};
-	},
-}));
+vi.mock('@xyflow/vue', async (importOriginal) => {
+	const { reactive } = await import('vue');
+	return {
+		...(await importOriginal<typeof import('@xyflow/vue')>()),
+		useVueFlowStore: () => reactive({ vueFlowRef: null }),
+		getNodesBounds: (nodes: CanvasLayoutNode[]) => {
+			const xs = nodes.map((n) => n.position.x);
+			const ys = nodes.map((n) => n.position.y);
+			return {
+				x: Math.min(...xs),
+				y: Math.min(...ys),
+				width: Math.max(...xs) - Math.min(...xs) + 100,
+				height: Math.max(...ys) - Math.min(...ys) + 100,
+			};
+		},
+	};
+});
 
-function makeNode(id: string, x = 0, y = 0): GraphNode {
-	return { id, position: { x, y } } as unknown as GraphNode;
+function makeNode(id: string, x = 0, y = 0): CanvasLayoutNode {
+	return { id, position: { x, y } } as unknown as CanvasLayoutNode;
 }
 
 function getDefaultGroupableResult(nodeIds: string[]) {
@@ -91,7 +95,7 @@ describe('CanvasSelectionToolbar', () => {
 
 	function render(
 		props: Partial<{
-			selectedNodes: GraphNode[];
+			selectedNodes: CanvasLayoutNode[];
 			selectionBounds: { x: number; y: number; width: number; height: number };
 			readOnly: boolean;
 		}> = {},

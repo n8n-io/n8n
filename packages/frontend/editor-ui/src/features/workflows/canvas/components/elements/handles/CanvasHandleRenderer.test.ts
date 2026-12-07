@@ -42,9 +42,9 @@ const renderComponent = createComponentRenderer(CanvasHandleRenderer, {
 
 const Handle = defineComponent({
 	props: {
-		connectableEnd: Boolean,
+		isConnectableEnd: Boolean,
 	},
-	template: '<div :data-connectable-end="connectableEnd"><slot /></div>',
+	template: '<div :data-connectable-end="isConnectableEnd"><slot /></div>',
 });
 
 describe('CanvasHandleRenderer', () => {

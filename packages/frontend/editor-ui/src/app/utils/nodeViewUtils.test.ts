@@ -32,8 +32,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
 import { SET_NODE_TYPE, STICKY_NODE_TYPE } from '@/app/constants';
 import { createTestNode } from '@/__tests__/mocks';
-import type { GraphNode } from '@vue-flow/core';
-import { v4 as uuid } from 'uuid';
+import { createCanvasGraphNode } from '@/features/workflows/canvas/__tests__/utils';
 import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
 import { MAIN_HEADER_TABS, VIEWS } from '@/app/constants';
@@ -571,7 +570,7 @@ describe('updateViewportToContainNodes', () => {
 		const result = updateViewportToContainNodes(
 			{ x: 0, y: 0, zoom: 2 },
 			{ width: 1000, height: 800 },
-			[createTestGraphNode({ position: { x: 0, y: 0 }, dimensions: { width: 36, height: 36 } })],
+			[createCanvasGraphNode({ position: { x: 0, y: 0 }, dimensions: { width: 36, height: 36 } })],
 			0,
 		);
 
@@ -583,7 +582,7 @@ describe('updateViewportToContainNodes', () => {
 			{ x: 0, y: 0, zoom: 2 },
 			{ width: 1000, height: 800 },
 			[
-				createTestGraphNode({
+				createCanvasGraphNode({
 					position: { x: -10, y: -20 },
 					dimensions: { width: 36, height: 36 },
 				}),
@@ -599,7 +598,7 @@ describe('updateViewportToContainNodes', () => {
 			{ x: 0, y: 0, zoom: 2 },
 			{ width: 1000, height: 800 },
 			[
-				createTestGraphNode({
+				createCanvasGraphNode({
 					position: { x: 500, y: 400 },
 					dimensions: { width: 36, height: 36 },
 				}),
@@ -741,27 +740,6 @@ describe('getNodeSizeFromPorts', () => {
 		).toEqual({ width: 336, height: 80 });
 	});
 });
-
-function createTestGraphNode(data: Partial<GraphNode> = {}): GraphNode {
-	return {
-		computedPosition: { z: 0, ...(data.position ?? { x: 0, y: 0 }) },
-		handleBounds: {
-			source: null,
-			target: null,
-		},
-		dimensions: { width: 0, height: 0 },
-		isParent: true,
-		selected: false,
-		resizing: false,
-		dragging: false,
-		data: undefined,
-		events: {},
-		type: '',
-		id: uuid(),
-		position: { x: 0, y: 0 },
-		...data,
-	};
-}
 
 describe('doRectsOverlap', () => {
 	it('should return true when rectangles overlap', () => {

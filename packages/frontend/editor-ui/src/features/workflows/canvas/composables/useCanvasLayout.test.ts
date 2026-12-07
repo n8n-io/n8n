@@ -18,6 +18,7 @@ import {
 	createCanvasGroupNodeId,
 	type CanvasGroupNode,
 	type CanvasNode,
+	type CanvasNodeData,
 } from '../canvas.types';
 import { useCanvasLayout, type CanvasLayoutResult } from './useCanvasLayout';
 import { STICKY_NODE_TYPE } from '@/app/constants';

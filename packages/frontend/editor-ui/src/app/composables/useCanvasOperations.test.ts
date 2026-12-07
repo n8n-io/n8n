@@ -107,6 +107,7 @@ import {
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { STORES } from '@n8n/stores';
 import { useSettingsStore } from '@n8n/stores/settings.store';
+import type { CanvasConnectionEndpoints } from '@/features/workflows/canvas/canvas.types';
 import type { Connection } from '@xyflow/vue';
 import { useClipboard } from '@vueuse/core';
 import { createCanvasConnectionHandleString } from '@/features/workflows/canvas/canvas.utils';
@@ -3582,7 +3583,7 @@ describe('useCanvasOperations', () => {
 	describe('createConnection', () => {
 		it('should not create a connection if source node does not exist', () => {
 			const uiStore = mockedStore(useUIStore);
-			const connection: Connection = { source: 'nonexistent', target: 'targetNode' };
+			const connection: CanvasConnectionEndpoints = { source: 'nonexistent', target: 'targetNode' };
 
 			vi.spyOn(workflowDocumentStoreInstance, 'getNodeById').mockReturnValueOnce(undefined);
 
@@ -3595,7 +3596,7 @@ describe('useCanvasOperations', () => {
 
 		it('should not create a connection if target node does not exist', () => {
 			const uiStore = mockedStore(useUIStore);
-			const connection: Connection = { source: 'sourceNode', target: 'nonexistent' };
+			const connection: CanvasConnectionEndpoints = { source: 'sourceNode', target: 'nonexistent' };
 
 			const sourceTestNode = createTestNode();
 			vi.spyOn(workflowDocumentStoreInstance, 'getNodeById')
@@ -3631,7 +3632,7 @@ describe('useCanvasOperations', () => {
 				name: 'Node B',
 			});
 
-			const connection: Connection = {
+			const connection: CanvasConnectionEndpoints = {
 				source: nodeA.id,
 				sourceHandle: `outputs/${NodeConnectionTypes.Main}/0`,
 				target: nodeB.id,
@@ -3776,7 +3777,7 @@ describe('useCanvasOperations', () => {
 				name: 'Node B',
 			});
 
-			const connection: Connection = {
+			const connection: CanvasConnectionEndpoints = {
 				source: nodeA.id,
 				sourceHandle: `outputs/${NodeConnectionTypes.Main}/0`,
 				target: nodeB.id,
@@ -4844,7 +4845,7 @@ describe('useCanvasOperations', () => {
 
 	describe('deleteConnection', () => {
 		it('should not delete a connection if source node does not exist', () => {
-			const connection: Connection = { source: 'nonexistent', target: 'targetNode' };
+			const connection: CanvasConnectionEndpoints = { source: 'nonexistent', target: 'targetNode' };
 
 			const targetTestNode = createTestNode();
 			vi.spyOn(workflowDocumentStoreInstance, 'getNodeById')
@@ -4858,7 +4859,7 @@ describe('useCanvasOperations', () => {
 		});
 
 		it('should not delete a connection if target node does not exist', () => {
-			const connection: Connection = { source: 'sourceNode', target: 'nonexistent' };
+			const connection: CanvasConnectionEndpoints = { source: 'sourceNode', target: 'nonexistent' };
 
 			const sourceTestNode = createTestNode();
 			vi.spyOn(workflowDocumentStoreInstance, 'getNodeById')
@@ -4884,7 +4885,7 @@ describe('useCanvasOperations', () => {
 				name: 'Node B',
 			});
 
-			const connection: Connection = {
+			const connection: CanvasConnectionEndpoints = {
 				source: nodeA.id,
 				sourceHandle: `outputs/${NodeConnectionTypes.Main}/0`,
 				target: nodeB.id,
@@ -4979,7 +4980,7 @@ describe('useCanvasOperations', () => {
 				name: 'Node B',
 			});
 
-			const connection: Connection = {
+			const connection: CanvasConnectionEndpoints = {
 				source: nodeA.id,
 				sourceHandle: `outputs/${NodeConnectionTypes.Main}/0`,
 				target: nodeB.id,
@@ -11147,8 +11148,8 @@ describe('useCanvasOperations', () => {
 			await nextTick();
 
 			// Assert: Should create 2 connections:
-			// 1. Connection from HITL to Tool (original target)
-			// 2. Connection from Agent to HITL (new)
+			// 1. CanvasConnectionEndpoints from HITL to Tool (original target)
+			// 2. CanvasConnectionEndpoints from Agent to HITL (new)
 			// And delete the original connection from Agent to Tool
 			expect(addConnectionSpy).toHaveBeenCalledTimes(2);
 			expect(removeConnectionSpy).toHaveBeenCalledTimes(1);

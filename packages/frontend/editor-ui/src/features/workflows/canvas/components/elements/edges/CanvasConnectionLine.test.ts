@@ -2,19 +2,19 @@ import CanvasConnectionLine from './CanvasConnectionLine.vue';
 import { createComponentRenderer } from '@/__tests__/render';
 import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
-import type { ConnectionLineProps } from '@vue-flow/core';
-import { Position } from '@vue-flow/core';
+import type { ConnectionLineProps } from '@xyflow/vue';
+import { Position } from '@xyflow/vue';
 import { createCanvasProvide } from '@/features/workflows/canvas/__tests__/utils';
 import { CANVAS_NODE_GROUP_INPUT_HANDLE } from '../../../canvas.types';
 import { waitFor } from '@testing-library/vue';
 
 const DEFAULT_PROPS = {
-	sourceX: 0,
-	sourceY: 0,
-	sourcePosition: Position.Top,
-	targetX: 100,
-	targetY: 100,
-	targetPosition: Position.Bottom,
+	fromX: 0,
+	fromY: 0,
+	fromPosition: Position.Top,
+	toX: 100,
+	toY: 100,
+	toPosition: Position.Bottom,
 } satisfies Partial<ConnectionLineProps>;
 const renderComponent = createComponentRenderer(CanvasConnectionLine, {
 	props: DEFAULT_PROPS,
@@ -65,24 +65,22 @@ describe('CanvasConnectionLine', () => {
 		const { container } = renderComponent({
 			props: {
 				...DEFAULT_PROPS,
-				sourceX: 0,
-				sourceY: 0,
-				sourcePosition: Position.Right,
-				targetX: -100,
-				targetY: -100,
-				targetPosition: Position.Left,
+				fromX: 0,
+				fromY: 0,
+				fromPosition: Position.Right,
+				toX: -100,
+				toY: -100,
+				toPosition: Position.Left,
 			},
 		});
 
 		const edges = container.querySelectorAll('.vue-flow__edge-path');
 
-		expect(edges[0]).toHaveAttribute(
-			'd',
-			'M0 0L 24,0Q 40,0 40,16L 40,114Q 40,130 24,130L-10 130L-50 130',
-		);
+		// Vue Flow 2 leaves out the points that lie on a straight segment
+		expect(edges[0]).toHaveAttribute('d', 'M0 0L 24,0Q 40,0 40,16L 40,114Q 40,130 24,130L-50 130');
 		expect(edges[1]).toHaveAttribute(
 			'd',
-			'M-50 130L-90 130L -124,130Q -140,130 -140,114L -140,-84Q -140,-100 -124,-100L-100 -100',
+			'M-50 130L -124,130Q -140,130 -140,114L -140,-84Q -140,-100 -124,-100L-100 -100',
 		);
 	});
 
@@ -90,12 +88,12 @@ describe('CanvasConnectionLine', () => {
 		const { container } = renderComponentFromInputHandle({
 			props: {
 				...DEFAULT_PROPS,
-				sourceX: 100,
-				sourceY: 0,
-				sourcePosition: Position.Left,
-				targetX: -100,
-				targetY: -100,
-				targetPosition: Position.Left,
+				fromX: 100,
+				fromY: 0,
+				fromPosition: Position.Left,
+				toX: -100,
+				toY: -100,
+				toPosition: Position.Left,
 			},
 		});
 

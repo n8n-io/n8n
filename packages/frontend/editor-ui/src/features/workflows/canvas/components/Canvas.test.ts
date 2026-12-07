@@ -1,6 +1,16 @@
 // @vitest-environment jsdom
 import { createEvent, fireEvent, waitFor, within } from '@testing-library/vue';
-import { camelize, computed, defineComponent, h, nextTick, ref, toHandlerKey, watch } from 'vue';
+import {
+	camelize,
+	computed,
+	defineComponent,
+	h,
+	nextTick,
+	ref,
+	toHandlerKey,
+	watch,
+	type Component,
+} from 'vue';
 import type { MockInstance } from 'vitest';
 import { createComponentRenderer } from '@/__tests__/render';
 import Canvas from './Canvas.vue';
@@ -18,6 +28,7 @@ import {
 	createCanvasConnection,
 	createCanvasGroupElement,
 	createCanvasNodeElement,
+	mockMeasuredNodeSize,
 } from '@/features/workflows/canvas/__tests__/utils';
 import { createEmptyCanvasRenderData, injectCanvasRenderData } from '../canvas.utils';
 import {
@@ -169,9 +180,9 @@ const CanvasHost = defineComponent({
 				(...args: unknown[]) => emit(name, ...args),
 			]),
 		);
-		return () => [h(Canvas, { ...attrs, ...listeners }), h(VueFlowStateProbe)];
+		return () => [h(Canvas as Component, { ...attrs, ...listeners }), h(VueFlowStateProbe)];
 	},
-});
+}) as unknown as typeof Canvas;
 
 /** The Vue Flow store of the canvas that the test rendered last. */
 function getTestVueFlow() {
@@ -230,20 +241,6 @@ function createNodeGroupViewMock(
 		commitMovedPushSourceEffects: () => [],
 		...overrides,
 	} as unknown as CanvasNodeGroupView;
-}
-
-// jsdom measures every element as 0 x 0. Vue Flow 2 draws the edges of a node only after it
-// has measured the node, so give the nodes a size.
-const MEASURED_NODE_SIZE = 100;
-
-function mockMeasuredNodeSize() {
-	for (const property of ['offsetWidth', 'offsetHeight'] as const) {
-		vi.spyOn(HTMLElement.prototype, property, 'get').mockImplementation(function (
-			this: HTMLElement,
-		) {
-			return this.classList.contains('vue-flow__node') ? MEASURED_NODE_SIZE : 0;
-		});
-	}
 }
 
 let renderComponent: ReturnType<typeof createComponentRenderer>;
@@ -307,7 +304,9 @@ describe('Canvas', () => {
 		);
 		const injectRenderData = vi.mocked(injectCanvasRenderData);
 		const defaultInjectRenderData = injectRenderData.getMockImplementation();
-		injectRenderData.mockReturnValue(ref(renderData));
+		injectRenderData.mockReturnValue(
+			ref(renderData) as unknown as ReturnType<typeof injectCanvasRenderData>,
+		);
 		onTestFinished(() => {
 			if (defaultInjectRenderData) injectRenderData.mockImplementation(defaultInjectRenderData);
 		});
@@ -1069,13 +1068,6 @@ describe('Canvas', () => {
 			});
 			await waitFor(() => expect(rendered.getByTestId('canvas-node-group')).toBeInTheDocument());
 
-			// jsdom never measures the node, but the title bar waits for VueFlow
-			// dimensions before autofocusing the inline editor. Replace (not
-			// mutate) the object so the reactive dimensions prop updates.
-			const vueFlow = getTestVueFlow();
-			const graphNode = vueFlow.getNode(groupNode.id)!;
-			graphNode.dimensions = { width: 300, height: 40 };
-
 			return { group, ...rendered };
 		};
 
@@ -1220,7 +1212,7 @@ describe('Canvas', () => {
 
 			// The group as a unit (title bar plus only its members) acts through
 			// the group's own toolbar instead.
-			vueFlow.removeSelectedNodes(vueFlow.getSelectedNodes.value);
+			vueFlow.removeSelectedNodes([...vueFlow.getSelectedNodes.value]);
 			vueFlow.addSelectedNodes([
 				vueFlow.getNode(groupNode.id)!,
 				vueFlow.getNode('a')!,
@@ -3438,7 +3430,9 @@ describe('Canvas', () => {
 				nodes: [createCanvasNodeElement({ id: 'node-1', label: 'Renamed' })],
 			});
 
-			await waitFor(() => expect(vueFlow.getNode('node-1')?.data?.label).toBe('Renamed'));
+			await waitFor(() =>
+				expect((vueFlow.getNode('node-1') as CanvasNode | undefined)?.data?.label).toBe('Renamed'),
+			);
 			expect(vueFlow.getNode('node-1')?.selected).toBe(true);
 		});
 

@@ -1,15 +1,25 @@
 import { useCanvasTraversal } from '@/features/workflows/canvas/composables/useCanvasTraversal';
-import type { CanvasNode } from '../canvas.types';
-import type { VueFlowStore } from '@vue-flow/core';
+import type { CanvasConnection, CanvasNode, CanvasNodeOrGroup } from '../canvas.types';
+import type { VueFlowInstance } from '@xyflow/vue';
 import { mock } from 'vitest-mock-extended';
 
-describe('useCanvasTraversal', () => {
-	const mockGetIncomers = vi.fn();
-	const mockGetOutgoers = vi.fn();
+const { mockGetIncomers, mockGetOutgoers } = vi.hoisted(() => ({
+	mockGetIncomers: vi.fn(),
+	mockGetOutgoers: vi.fn(),
+}));
 
-	const vueFlow = mock<VueFlowStore>({
-		getIncomers: mockGetIncomers,
-		getOutgoers: mockGetOutgoers,
+// Vue Flow 2 has no `getIncomers`/`getOutgoers` on the instance: the composable passes the
+// nodes and edges of the instance to the utilities of the same name.
+vi.mock('@xyflow/vue', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@xyflow/vue')>()),
+	getIncomers: mockGetIncomers,
+	getOutgoers: mockGetOutgoers,
+}));
+
+describe('useCanvasTraversal', () => {
+	const vueFlow = mock<VueFlowInstance<CanvasNodeOrGroup, CanvasConnection>>({
+		getNodes: { value: [] },
+		getEdges: { value: [] },
 	});
 
 	const {
@@ -23,10 +33,11 @@ describe('useCanvasTraversal', () => {
 
 	describe('sortNodesByVerticalPosition', () => {
 		it('should sort nodes by their vertical position', () => {
-			const nodes: CanvasNode[] = [
+			// Vue Flow 2 types require node data, which the sort does not read
+			const nodes = [
 				{ id: '1', position: { x: 0, y: 200 } },
 				{ id: '2', position: { x: 0, y: 100 } },
-			];
+			] as CanvasNode[];
 			const result = sortNodesByVerticalPosition(nodes);
 			expect(result).toEqual([
 				{ id: '2', position: { x: 0, y: 100 } },
