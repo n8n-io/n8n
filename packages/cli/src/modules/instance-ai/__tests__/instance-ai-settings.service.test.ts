@@ -1348,6 +1348,9 @@ describe('InstanceAiSettingsService', () => {
 			await service.loadFromDb();
 
 			expect(service.isInstanceAiEnabled()).toBe(false);
+			expect(logger.warn).toHaveBeenCalledWith('Failed to keep n8n Assistant on at startup', {
+				error: 'commit failed',
+			});
 		});
 
 		it('does not overwrite a choice saved before it got the lock', async () => {
