@@ -44,6 +44,21 @@ several attached documents or shares one. The save returns `notEditable`, the pa
 and the store sets `notEditable` for that kind. Later saves of that kind are not sent until a load
 finds a newer version.
 
+The Projects column of the instance tables shows, for each type, the team projects whose own
+policy restricts it. Each tab reads `GET /node-type-policies/projects` or
+`GET /credential-type-policies/projects` when it opens, so a project policy that changed elsewhere
+shows on the next visit. The store reads the lists of a kind again when the instance policy of that
+kind changes, because the server lists an opt-in only for a type that projects decide. The server
+asks only for the manage scope of the kind. The column shows only with both manage scopes
+(`canManageProjectPolicies`), because the dialog links to the project policy pages, which need
+both. For a type that projects decide, each team project that
+does not opt in to it counts as restricting it. With no team project, such a type shows no value,
+because personal projects follow the instance, which restricts it. A type that the instance
+restricts shows no value, because no project policy changes it. A click opens `TypeProjectsDialog`, which reads the
+access of that one type in every team project from `…/project-access` and takes the project names
+from the lists the tab read. A project that follows the default of a type that projects decide is
+"Restricted by default" there.
+
 The landing page lists the team projects from `GET /project-policies` through
 `useProjectPolicies()`. Each entry covers both kinds, so a project policy is one card. "Add project
 policy" calls `POST /project-policies`, which gives the project both kinds in one write. The page
@@ -51,6 +66,21 @@ reads the list again after each add, also when the admin closed the dialog befor
 409 means another admin added the policy first: the dialog keeps its error and the page reads the
 list again. If the first list read fails, the page shows the Global section only. A later read that
 fails keeps the last list, and a read that ends after a newer one is ignored.
+
+The "All projects" row of the landing page opens the Project policies overview at
+`security/node-and-credential-policies/project-policies`. It lists the instance row and every team
+project from the same `GET /project-policies` response, with the effective counts of each. Each
+entry carries the version of its node and credential policies. A delete sends them to
+`DELETE /project-policies/:projectId`, so the server answers 409 when another admin changed the
+policy after the page loaded. A bulk delete sends one request for each project, because the server
+has no bulk route. The page reports the projects that failed and keeps them selected.
+
+"Check access to a node or credential" on the overview offers the types that
+`GET /{node,credential}-type-policies/instance/access` lists, so it skips the generated tool
+variants and the hidden types that no rule names, as the instance policy page does. A pick reads
+`GET /{node,credential}-type-policies/project-access?name=` and adds an access column after Set by.
+The search and the filter of the projects keep the column. Each reload of the list reads the
+access again, and a read that ends after a newer one is ignored.
 
 The tables of the admin page let the admin select rows and act on them with
 `PolicySelectionBar`. The bar does not know the scope of the policy, so the project page can use it

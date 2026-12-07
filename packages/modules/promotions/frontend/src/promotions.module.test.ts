@@ -9,6 +9,7 @@ import {
 import type { Project } from '@n8n/rest-api-client';
 import type { Scope } from '@n8n/permissions';
 import { useRBACStore } from '@n8n/stores/rbac.store';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { createTestingPinia } from '@pinia/testing';
 import { mock } from 'vitest-mock-extended';
 import { createMemoryHistory, createRouter, type RouteRecordRaw } from 'vue-router';
@@ -17,9 +18,15 @@ import { PromotionsModule } from './promotions.module';
 import {
 	PROMOTION_INSTANCE_APPLY_VIEW,
 	PROMOTION_PREVIEW_VIEWS,
+	PROMOTIONS_PROJECT_ENVIRONMENT_ADD_VIEW,
+	PROMOTIONS_PROJECT_ENVIRONMENT_EDIT_VIEW,
+	PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW,
 	PROMOTIONS_SETTINGS_SCOPES,
 	PROMOTIONS_SETTINGS_VIEW,
 } from './promotions.constants';
+
+const getPromotionSettings = vi.hoisted(() => vi.fn());
+vi.mock('./promotions.api', () => ({ getPromotionSettings }));
 
 const stub = { render: () => null };
 
@@ -131,6 +138,80 @@ describe('PromotionsModule settings route', () => {
 		await router.push('/settings/promotions');
 
 		expect(router.currentRoute.value.name).toBe(VIEWS.SOURCE_CONTROL);
+	});
+});
+
+describe('PromotionsModule project environments routes', () => {
+	const pages = [
+		['/settings/promotions/project-environments', PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW],
+		[
+			'/settings/promotions/project-environments/add/apply',
+			PROMOTIONS_PROJECT_ENVIRONMENT_ADD_VIEW,
+		],
+		['/settings/promotions/project-environments/edit/e1', PROMOTIONS_PROJECT_ENVIRONMENT_EDIT_VIEW],
+	] as const;
+
+	const setupAvailable = ({
+		releaseGate = true,
+		scopes = ['promotions:manageEnvironments'] as Scope[],
+		stored = true,
+		fails = false,
+	} = {}) => {
+		setup({ scopes });
+		useSettingsStore().moduleSettings = releaseGate
+			? { promotions: { projectEnvironmentsAvailable: true } }
+			: {};
+		if (fails) getPromotionSettings.mockRejectedValue(new Error('Network error'));
+		else getPromotionSettings.mockResolvedValue({ projectEnvironments: stored });
+	};
+
+	it.each(pages)('opens %s when project environments are on', async (path, name) => {
+		setupAvailable();
+		const router = createTestRouter();
+
+		await router.push(path);
+
+		expect(router.currentRoute.value.name).toBe(name);
+	});
+
+	const unavailable: Array<[string, Parameters<typeof setupAvailable>[0]]> = [
+		['N8N_PROMOTIONS_PROJECT_ENVIRONMENTS_ENABLED is not true', { releaseGate: false }],
+		['the user has no manage scope', { scopes: [] }],
+		['the setting is off', { stored: false }],
+		['the settings request fails', { fails: true }],
+	];
+
+	it.each(
+		unavailable.flatMap(([reason, options]) =>
+			pages.map(([path]) => [reason, path, options] as const),
+		),
+	)(
+		'leads to the Environments page when project environments are not available: %s, %s',
+		async (_, path, options) => {
+			setupAvailable(options);
+			const router = createTestRouter();
+
+			await router.push(path);
+
+			expect(router.currentRoute.value.name).toBe(PROMOTIONS_SETTINGS_VIEW);
+		},
+	);
+
+	it.each([
+		['add', '/settings/promotions/project-environments/add/promote', { direction: 'promote' }],
+		['edit', '/settings/promotions/project-environments/edit/e1', { environmentId: 'e1' }],
+	])('opens the %s page for a project environment', async (_, path, expected) => {
+		setupAvailable();
+		const router = createTestRouter();
+
+		await router.push(path);
+
+		const route = router.currentRoute.value;
+		const props = route.matched.at(-1)?.props.default;
+		expect(typeof props === 'function' ? props(route) : props).toEqual({
+			...expected,
+			scope: 'projects',
+		});
 	});
 });
 

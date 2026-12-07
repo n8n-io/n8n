@@ -81,9 +81,9 @@ vi.mock('../components/AgentApprovalDestinationMenu.vue', () => ({
 	},
 }));
 
-vi.mock('@n8n/design-system', async (importOriginal) => {
+vi.mock('@n8n/design-system/legacy', async (importOriginal) => {
 	const { defineComponent } = await import('vue');
-	const actual = await importOriginal<typeof import('@n8n/design-system')>();
+	const actual = await importOriginal<typeof import('@n8n/design-system/legacy')>();
 	return {
 		...actual,
 		N8nSelect: defineComponent({
@@ -134,6 +134,14 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 			props: ['value', 'label'],
 			template: '<option :value="value">{{ label }}</option>',
 		},
+	};
+});
+
+vi.mock('@n8n/design-system', async (importOriginal) => {
+	const { defineComponent } = await import('vue');
+	const actual = await importOriginal<typeof import('@n8n/design-system')>();
+	return {
+		...actual,
 		N8nInputNumber: defineComponent({
 			name: 'N8nInputNumber',
 			props: [
@@ -163,8 +171,8 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 			template:
 				'<textarea v-bind="$attrs" :value="modelValue" :rows="rows || 2" :placeholder="placeholder" :disabled="disabled" @input="$emit(\'update:modelValue\', $event.target.value)" />',
 		},
-		N8nSwitch2: {
-			name: 'N8nSwitch2',
+		N8nSwitch: {
+			name: 'N8nSwitch',
 			props: ['modelValue', 'disabled', 'size'],
 			emits: ['update:modelValue'],
 			template:

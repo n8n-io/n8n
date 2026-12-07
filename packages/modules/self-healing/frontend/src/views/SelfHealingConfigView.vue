@@ -7,7 +7,6 @@ import {
 	N8nCombobox2,
 	N8nIcon,
 	N8nIconButton,
-	N8nLoading,
 	N8nSegmentControl,
 	N8nText,
 	N8nSettingsLayout,
@@ -16,11 +15,11 @@ import {
 	N8nSettingsRowGroup,
 	N8nSettingsSection,
 	N8nSwitch,
-	useMessage,
 	type ComboboxItem,
 	type ComboboxValue,
 	type SegmentOption,
 } from '@n8n/design-system';
+import { N8nLoading, useMessage } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import {
 	PERSONAL_SELF_HEALING_CONFIGURATION_VIEW,

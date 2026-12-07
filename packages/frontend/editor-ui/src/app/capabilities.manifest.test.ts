@@ -5,7 +5,7 @@ import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { createTestingPinia } from '@pinia/testing';
 import { flushPromises } from '@vue/test-utils';
 import { setActivePinia } from 'pinia';
-import type { ICredentialType, INodeTypeDescription } from 'n8n-workflow';
+import { NodeConnectionTypes, type ICredentialType, type INodeTypeDescription } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import { registerShellCapabilities } from './capabilities.manifest';
@@ -19,6 +19,7 @@ import { useUIStore } from '@/app/stores/ui.store';
 import { useExistingWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { mockedStore } from '@/__tests__/utils';
+import { useAgentToolCatalog } from '@/features/agents/composables/useAgentToolCatalog';
 import { useExposeAllWorkflowsToMcpStore } from '@/experiments/exposeAllWorkflowsToMcp/stores/exposeAllWorkflowsToMcp.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import type { ProjectListItem } from '@/features/collaboration/projects/projects.types';
@@ -473,6 +474,38 @@ describe('registerShellCapabilities', () => {
 			await load;
 
 			expect(loaded).toBe(true);
+		});
+
+		it('gives the tool node types of the Agent Builder catalog', async () => {
+			registerShellCapabilities();
+			const nodeTypesStore = mockedStore(useNodeTypesStore);
+			const slack = {
+				name: 'n8n-nodes-base.slackTool',
+				inputs: [],
+			} as unknown as INodeTypeDescription;
+			const withInputs = {
+				name: 'n8n-nodes-base.mergeTool',
+				inputs: ['main'],
+			} as unknown as INodeTypeDescription;
+			const hidden = {
+				name: 'n8n-nodes-base.hiddenTool',
+				inputs: [],
+				hidden: true,
+			} as unknown as INodeTypeDescription;
+			const all = [slack, withInputs, hidden];
+			nodeTypesStore.visibleNodeTypesByOutputConnectionTypeNames = {
+				[NodeConnectionTypes.AiTool]: all.map(({ name }) => name),
+			};
+			nodeTypesStore.getNodeType = vi.fn(
+				(name: string) => all.find((nodeType) => nodeType.name === name) ?? null,
+			);
+
+			const toolNodeTypes = await capabilityRegistry
+				.use(capabilities.typeDescriptions)
+				.toolNodeTypes();
+
+			expect(toolNodeTypes).toEqual(useAgentToolCatalog().availableToolTypes.value);
+			expect(toolNodeTypes).toEqual([slack]);
 		});
 
 		it('shares a failed load with a retry until both stores answer', async () => {

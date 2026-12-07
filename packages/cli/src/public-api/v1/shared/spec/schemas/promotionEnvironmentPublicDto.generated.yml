@@ -61,6 +61,21 @@ oneOf:
           - authType
           - createdAt
           - updatedAt
+      projects:
+        type: array
+        items:
+          type: object
+          properties:
+            id:
+              type: string
+              minLength: 1
+              maxLength: 36
+            name:
+              type: string
+          required:
+            - id
+            - name
+        description: The linked team projects with their names, ordered by project ID. Always empty for scope instance.
       createdAt:
         type: string
         format: date-time
@@ -102,6 +117,7 @@ oneOf:
       - scope
       - remote
       - provider
+      - projects
       - createdAt
       - updatedAt
       - direction
@@ -169,6 +185,21 @@ oneOf:
           - authType
           - createdAt
           - updatedAt
+      projects:
+        type: array
+        items:
+          type: object
+          properties:
+            id:
+              type: string
+              minLength: 1
+              maxLength: 36
+            name:
+              type: string
+          required:
+            - id
+            - name
+        description: The linked team projects with their names, ordered by project ID. Always empty for scope instance.
       createdAt:
         type: string
         format: date-time
@@ -213,6 +244,7 @@ oneOf:
       - scope
       - remote
       - provider
+      - projects
       - createdAt
       - updatedAt
       - direction

@@ -74,6 +74,16 @@ const run = async (spec: string): Promise<{ report: JsonReport; exitCode: number
 			}
 		}
 
+		const warnings = result.warnings ?? [];
+		if (warnings.length > 0) {
+			console.log(
+				`\n⚠️ ${warnings.length} lint warning${warnings.length === 1 ? '' : 's'}. Warnings do not fail the scan:`,
+			);
+			for (const { file, line, column, rule, message } of warnings) {
+				console.log(`  ${file}:${line}:${column}  ${message}${rule ? `  (${rule})` : ''}`);
+			}
+		}
+
 		if (isPartialScan) {
 			console.log(
 				'\n⚠️ This was a local scan. The npm provenance and attested source checks run after you publish.',

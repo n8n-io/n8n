@@ -42,20 +42,19 @@ import {
 	N8nButton,
 	N8nCheckbox,
 	N8nEnterpriseReadinessBadge,
-	N8nHeading,
 	N8nIcon,
 	N8nInput,
 	N8nInputLabel,
-	N8nOption,
 	N8nPopover,
-	N8nSelect,
 	N8nSettingsLayout,
 	N8nSettingsPageHeader,
 	N8nSwitch,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
-import type { ActionDropdownItem, TableOptions } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import type { ActionDropdownItem } from '@n8n/design-system';
+import type { TableOptions } from '@n8n/design-system/legacy';
 
 import ResourceFiltersDropdown from '@/app/components/forms/ResourceFiltersDropdown.vue';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
@@ -1400,9 +1399,9 @@ onMounted(async () => {
 			:class="$style.empty"
 			data-test-id="skills-recommended-empty-state"
 		>
-			<N8nHeading tag="h2" size="medium" bold>
+			<N8nText tag="h2" step="md" bold>
 				{{ i18n.baseText('experiments.recommendedSkills.empty.title') }}
-			</N8nHeading>
+			</N8nText>
 			<N8nText color="text-light">
 				{{ i18n.baseText('experiments.recommendedSkills.description') }}
 			</N8nText>
@@ -1466,9 +1465,9 @@ onMounted(async () => {
 					</N8nText>
 				</div>
 				<div v-else :class="$style.empty" data-test-id="skills-empty-state">
-					<N8nHeading tag="h2" size="medium" bold>
+					<N8nText tag="h2" step="md" bold>
 						{{ i18n.baseText('settings.context.skills.empty.title') }}
-					</N8nHeading>
+					</N8nText>
 					<N8nText color="text-light">
 						{{ i18n.baseText('settings.context.skills.empty.description') }}
 					</N8nText>

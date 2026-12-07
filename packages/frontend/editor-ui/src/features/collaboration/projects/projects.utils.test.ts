@@ -27,6 +27,34 @@ describe('compareSharingEntries', () => {
 			'Sales',
 		]);
 	});
+
+	it('sorts unnamed personal projects by email rather than raw angle-bracket string', () => {
+		const entries = [
+			{ type: 'personal', name: '<z@example.com>' },
+			{ type: 'personal', name: 'Bob <b@example.com>' },
+			{ type: 'personal', name: '<a@example.com>' },
+			{ type: 'personal', name: 'Alice <alice@example.com>' },
+		];
+
+		expect([...entries].sort(compareSharingEntries).map(({ name }) => name)).toEqual([
+			'<a@example.com>',
+			'Alice <alice@example.com>',
+			'Bob <b@example.com>',
+			'<z@example.com>',
+		]);
+	});
+
+	it('breaks ties on identical display names by email', () => {
+		const entries = [
+			{ type: 'personal', name: 'Alice <z@example.com>' },
+			{ type: 'personal', name: 'Alice <a@example.com>' },
+		];
+
+		expect([...entries].sort(compareSharingEntries).map(({ name }) => name)).toEqual([
+			'Alice <a@example.com>',
+			'Alice <z@example.com>',
+		]);
+	});
 });
 
 describe('splitName', () => {

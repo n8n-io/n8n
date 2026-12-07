@@ -24,7 +24,8 @@ jobs:
   bench:
     name: Benchmarks
     if: github.repository == 'n8n-io/n8n'
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-2vcpu-ubuntu-2204' }}
+    runs-on: blacksmith-2vcpu-ubuntu-2204
+    timeout-minutes: 25
     steps:
       - uses: useblacksmith/checkout@bcec731f1eb1367240608d1c889a75b96db6ec53 # v1.5.0
         with:

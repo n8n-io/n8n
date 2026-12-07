@@ -3,24 +3,39 @@ import { useDocumentTitle } from '@n8n/composables/useDocumentTitle';
 import { useToast } from '@n8n/composables/useToast';
 import {
 	N8nActionToggle,
+	N8nBadge,
+	N8nCallout,
+	N8nSegmentControl,
 	N8nSettingsLayout,
 	N8nSettingsPageHeader,
-	useMessage,
 } from '@n8n/design-system';
+import { useMessage } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { computed, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
+import TypeAccessDialog from '../instance-policy/access-dialog/TypeAccessDialog.vue';
+import { useProjectTypeAccessScope } from './useProjectTypeAccessScope';
+import ProjectTypesTab from './ProjectTypesTab.vue';
+import { useProjectPolicyStore } from './project-policy.store';
 import { usePolicyAdminAccess } from '../composables/usePolicyAdminAccess';
 import { useProjectPolicies } from '../composables/useProjectPolicies';
+import RestrictReviewDialog from '../policy-access/restrict-review/RestrictReviewDialog.vue';
+import { useRestrictReviewStore } from '../policy-access/restrict-review/restrict-review.store';
+import { usePolicyAccess } from '../policy-access/usePolicyAccess';
+import { useTypeAccessDetails } from '../policy-access/useTypeAccessDetails';
 import {
 	deleteProjectPolicy,
 	fetchProjectPolicyByKind,
 	type ProjectPolicyByKind,
 } from '../type-availability-policies.api';
-import { POLICIES_LANDING_VIEW } from '../type-availability-policies.constants';
+import {
+	POLICIES_LANDING_VIEW,
+	POLICY_KINDS,
+	POLICY_TAB_LABEL_KEY,
+} from '../type-availability-policies.constants';
 
 const i18n = useI18n();
 const route = useRoute();
@@ -29,14 +44,26 @@ const documentTitle = useDocumentTitle();
 const toast = useToast();
 const message = useMessage();
 const rootStore = useRootStore();
-const { entryRouteName } = usePolicyAdminAccess();
+const { manageableKinds, entryRouteName } = usePolicyAdminAccess();
 const { projects, load } = useProjectPolicies();
+const store = useProjectPolicyStore();
+const { load: loadPolicy } = usePolicyAccess(store, POLICY_KINDS);
+const restrictReview = useRestrictReviewStore();
 
-const projectId = computed(() => String(route.params.teamProjectId));
+const projectId = computed(() => {
+	const { teamProjectId } = route.params;
+	return typeof teamProjectId === 'string' ? teamProjectId : '';
+});
 
 const project = computed(() =>
 	projects.value?.find((candidate) => candidate.projectId === projectId.value),
 );
+
+// The table and its review can open before the project list loads, so the texts need a name then.
+const projectName = computed(
+	() => project.value?.name ?? i18n.baseText('typeAvailabilityPolicies.projectPolicy.thisProject'),
+);
+const useAccessScope = () => useProjectTypeAccessScope(() => projectName.value);
 
 /** `null` until a read succeeds, which keeps the delete off. */
 const policies = shallowRef<ProjectPolicyByKind | null>(null);
@@ -69,6 +96,26 @@ watch(title, (value) => {
 	if (value) documentTitle.set(value);
 });
 
+// Counts both tabs, because a rule of the tab that is not open still does nothing.
+const blockedAllowRuleCount = computed(() =>
+	manageableKinds.value.reduce((count, kind) => count + store.blockedAllowRuleIds[kind].length, 0),
+);
+
+const tabOptions = computed(() =>
+	manageableKinds.value.map((kind) => ({
+		value: kind,
+		label: i18n.baseText(POLICY_TAB_LABEL_KEY[kind]),
+	})),
+);
+
+const tab = useTemplateRef<InstanceType<typeof ProjectTypesTab>>('tab');
+
+const { activeTab, details, openDetails, closeDetails, onDialogCloseAutoFocus } =
+	useTypeAccessDetails({
+		typeAccess: store.typeAccess,
+		returnFocus: (name) => tab.value?.returnFocus(name),
+	});
+
 async function loadPolicies() {
 	const readProjectId = projectId.value;
 	try {
@@ -81,15 +128,33 @@ async function loadPolicies() {
 	}
 }
 
+function openProject() {
+	store.open(projectId.value);
+	void loadPolicy();
+	void loadPolicies();
+	for (const kind of manageableKinds.value) void store.loadUsage(kind);
+}
+
 // The router reuses this view when only the project in the URL changes.
 watch(projectId, () => {
+	// A review of the last project, open or still loading its counts, applies nothing.
+	restrictReview.cancelAll();
 	policies.value = null;
-	void loadPolicies();
+	if (entryRouteName.value === POLICIES_LANDING_VIEW) openProject();
 });
 
 function openLandingPage() {
 	void router.push({ name: POLICIES_LANDING_VIEW });
 }
+
+// A link to a project that the list does not have goes back to the list. A watcher stops with the
+// page, so a list that arrives after the admin left does not navigate again.
+watch(
+	() => projects.value !== null && !project.value,
+	(unknown) => {
+		if (unknown) openLandingPage();
+	},
+);
 
 /**
  * A request that ends after the page moved to another project does not act on the page. An admin
@@ -155,6 +220,7 @@ function onDeleteError(error: unknown, deletedProjectId: string) {
 		if (!isStillOn(deletedProjectId)) return;
 		policies.value = null;
 		void load();
+		void loadPolicy();
 		void loadPolicies();
 		return;
 	}
@@ -172,20 +238,25 @@ function onDeleteError(error: unknown, deletedProjectId: string) {
 	toast.showError(error, i18n.baseText('typeAvailabilityPolicies.projectPolicy.delete.error'));
 }
 
+onBeforeUnmount(() => {
+	restrictReview.cancelAll();
+});
+
 onMounted(() => {
 	// The route opens for either policy scope. A project policy covers both kinds.
 	if (entryRouteName.value !== POLICIES_LANDING_VIEW) {
 		void router.replace({ name: entryRouteName.value });
 		return;
 	}
+	openProject();
 	void load();
-	void loadPolicies();
 });
 </script>
 
 <template>
 	<N8nSettingsLayout
 		show-back
+		full-width
 		:back-label="i18n.baseText('typeAvailabilityPolicies.instancePolicy.back')"
 		:class="$style.layout"
 		data-test-id="project-policy-view"
@@ -197,6 +268,13 @@ onMounted(() => {
 			:description="i18n.baseText('typeAvailabilityPolicies.projectPolicy.description')"
 		>
 			<template #titleTrailing>
+				<N8nBadge
+					v-if="store.followsInstance"
+					variant="subtle"
+					data-test-id="project-policy-follows-instance"
+				>
+					{{ i18n.baseText('typeAvailabilityPolicies.projectPolicy.followsInstance') }}
+				</N8nBadge>
 				<N8nActionToggle
 					:class="$style.pageMenu"
 					:actions="pageActions"
@@ -206,11 +284,57 @@ onMounted(() => {
 				/>
 			</template>
 		</N8nSettingsPageHeader>
+		<N8nCallout
+			v-if="blockedAllowRuleCount > 0"
+			theme="warning"
+			data-test-id="project-policy-blocked-allow-callout"
+		>
+			{{
+				i18n.baseText('typeAvailabilityPolicies.projectPolicy.blockedAllow', {
+					adjustToNumber: blockedAllowRuleCount,
+				})
+			}}
+		</N8nCallout>
+		<template v-if="activeTab">
+			<!-- Another kind or another project is another instance, so it starts with its own state. -->
+			<ProjectTypesTab
+				:key="`${projectId}:${activeTab}`"
+				ref="tab"
+				:kind="activeTab"
+				:project-name="projectName"
+				@open="openDetails"
+			>
+				<template #toolbar-start>
+					<N8nSegmentControl
+						v-model="activeTab"
+						:options="tabOptions"
+						size="xlarge"
+						data-test-id="project-policy-tabs"
+					/>
+				</template>
+			</ProjectTypesTab>
+		</template>
+		<!-- The project name comes with the project list, after the page opened the project. -->
+		<TypeAccessDialog
+			v-if="details && project"
+			open
+			:kind="details.kind"
+			:name="details.name"
+			:project-name="project.name"
+			:use-scope="useAccessScope"
+			@update:open="closeDetails"
+			@close-auto-focus="onDialogCloseAutoFocus"
+		/>
+		<RestrictReviewDialog scope="project" :project-name="projectName" :stacked="!!details" />
 	</N8nSettingsLayout>
 </template>
 
 <style lang="scss" module>
 @use '../settings-subpage';
+
+.layout.layout {
+	@include settings-subpage.full-width;
+}
 
 .layout {
 	@include settings-subpage.layout;

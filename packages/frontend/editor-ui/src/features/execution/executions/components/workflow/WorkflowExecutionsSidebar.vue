@@ -21,7 +21,8 @@ import ExecutionStopAllText from '../ExecutionStopAllText.vue';
 import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHelper';
 import { useIntersectionObserver } from '@/app/composables/useIntersectionObserver';
 
-import { N8nCheckbox, N8nHeading, N8nLoading, N8nText } from '@n8n/design-system';
+import { N8nCheckbox, N8nText } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 type AutoScrollDeps = { activeExecutionSet: boolean; cardsMounted: boolean; scroll: boolean };
 
 const props = defineProps<{
@@ -174,9 +175,9 @@ const goToUpgrade = () => {
 	<div :class="['executions-sidebar', $style.container]" data-test-id="executions-sidebar">
 		<div :class="$style.heading">
 			<div :class="$style.title">
-				<N8nHeading tag="h2" size="medium" color="text-dark">
+				<N8nText tag="h2" step="md" color="text-dark">
 					{{ i18n.baseText('generic.executions') }}
-				</N8nHeading>
+				</N8nText>
 				<WorkflowExecutionsLastRunInfo />
 			</div>
 

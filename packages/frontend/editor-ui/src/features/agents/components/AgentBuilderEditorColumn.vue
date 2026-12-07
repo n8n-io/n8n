@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
+import { useAgentsN8nChatVariantC } from '../composables/useAgentsN8nChatVariantC';
+import { missingRequiredFieldIssues } from '../utils/validationIssues';
 import { N8nCard, N8nIcon, N8nTabs, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import type { AgentConfigValidationIssue, AgentFileDto } from '@n8n/api-types';
@@ -8,6 +10,7 @@ import { useTestButtonPrimaryColorExperiment } from '@/experiments/testButtonPri
 import type { AgentBuilderMainTab } from '../composables/useAgentBuilderMainTabs';
 import { useAgentTelemetry } from '../composables/useAgentTelemetry';
 import { useAgentTriggerRedesignFlag } from '../composables/useAgentTriggerRedesignFlag';
+import { useAgentCapabilitiesSubSectionsFlag } from '../composables/useAgentCapabilitiesSubSectionsFlag';
 import type { SetupTask, SetupTaskId } from './AgentSetupTasks/agentSetupTasks.registry';
 import type {
 	AgentJsonConfig,
@@ -78,6 +81,8 @@ const props = defineProps<{
 	agentUnsaved?: boolean;
 	ensureAgentPersisted?: () => Promise<void>;
 	configValidationIssues?: AgentConfigValidationIssue[];
+	/** Whether the header's Publish button can run now; the Chat chip's "Publish agent" follows it. */
+	publishReady?: boolean;
 	previewDisabledReason?: string;
 	/** n8n Chat's saved description, forwarded to the channel modal. */
 	savedDescription?: string;
@@ -86,6 +91,15 @@ const props = defineProps<{
 }>();
 
 const childrenDisabled = computed(() => !props.canEditAgent);
+
+// Variant C: the validation result is dropped on unsaved edits and for new agents, so until the
+// server answers, name the missing required fields to explain the Chat chip's blocked Publish.
+const { isVariantC } = useAgentsN8nChatVariantC();
+const triggersValidationIssues = computed<AgentConfigValidationIssue[]>(() => {
+	const issues = props.configValidationIssues ?? [];
+	if (!isVariantC.value || issues.length > 0 || !props.localConfig) return issues;
+	return missingRequiredFieldIssues(props.localConfig);
+});
 provideAgentPersonalisation(
 	() => props.localConfig?.personalisation ?? props.agent?.config?.personalisation,
 );
@@ -192,6 +206,7 @@ const showPrimaryColorTestButton = computed(
 	() => !props.artifactMode && testButtonPrimaryColorExperiment.isEnabled.value,
 );
 const isTriggerRedesignEnabled = useAgentTriggerRedesignFlag();
+const isCapabilitiesSubSectionsEnabled = useAgentCapabilitiesSubSectionsFlag();
 
 const agentInfoPanel = ref<InstanceType<typeof AgentInfoPanel>>();
 const agentTriggersSection = ref<InstanceType<typeof AgentTriggersSection>>();
@@ -259,6 +274,7 @@ defineExpose({ onSetupTaskAction });
 					<div :class="$style.identityActions" data-testid="agent-identity-actions">
 						<AgentSetupTasks
 							v-if="tasks && tasks.length > 0"
+							:agent-id="agentId"
 							:tasks="tasks"
 							@action="emit('setup-task-action', $event)"
 						/>
@@ -301,6 +317,7 @@ defineExpose({ onSetupTaskAction });
 						/>
 
 						<AgentPanel
+							v-if="!isCapabilitiesSubSectionsEnabled"
 							:header="i18n.baseText('agents.builder.skills.title')"
 							:description="i18n.baseText('agents.builder.skills.description')"
 							data-testid="agent-skills-panel"
@@ -312,6 +329,7 @@ defineExpose({ onSetupTaskAction });
 								:validation-issues="configValidationIssues ?? []"
 								:outdated-skill-ids="agent?.outdatedSkillIds ?? []"
 								:tools="localConfig?.tools ?? []"
+								row-variant="chipRow"
 								@open-skill="emit('open-skill', $event)"
 								@add-skill="emit('add-skill')"
 								@remove-skill="emit('remove-skill', $event)"
@@ -346,8 +364,10 @@ defineExpose({ onSetupTaskAction });
 							:agent-name="localConfig?.name"
 							:project-id="projectId"
 							:is-published="Boolean(agent?.activeVersionId)"
+							:active-version-id="agent?.activeVersionId ?? null"
+							:publish-ready="props.publishReady"
 							:is-runnable="props.agent?.isRunnable === true"
-							:validation-issues="configValidationIssues ?? []"
+							:validation-issues="triggersValidationIssues"
 							:simple-channel-setup="artifactMode"
 							:agent-unsaved="agentUnsaved"
 							:ensure-agent-persisted="ensureAgentPersisted"
@@ -359,6 +379,7 @@ defineExpose({ onSetupTaskAction });
 							@trigger-added="emit('trigger-added', $event)"
 							@trigger-removed="emit('trigger-removed', $event)"
 							@agent-changed="emit('agent-changed')"
+							@publish-agent="emit('publish-agent')"
 							@toggle-task="emit('toggle-task', $event)"
 							@tasks-changed="emit('tasks-changed')"
 							@preview-task="emit('preview-task', $event)"
@@ -376,6 +397,7 @@ defineExpose({ onSetupTaskAction });
 						/>
 
 						<AgentPanel
+							v-if="!isCapabilitiesSubSectionsEnabled"
 							:header="i18n.baseText('agents.builder.skills.title')"
 							:description="i18n.baseText('agents.builder.skills.description')"
 							data-testid="agent-skills-panel"
@@ -387,6 +409,7 @@ defineExpose({ onSetupTaskAction });
 								:validation-issues="configValidationIssues ?? []"
 								:outdated-skill-ids="agent?.outdatedSkillIds ?? []"
 								:tools="localConfig?.tools ?? []"
+								row-variant="chipRow"
 								@open-skill="emit('open-skill', $event)"
 								@add-skill="emit('add-skill')"
 								@remove-skill="emit('remove-skill', $event)"
@@ -397,6 +420,7 @@ defineExpose({ onSetupTaskAction });
 					<AgentPanel
 						:header="i18n.baseText('agents.builder.capabilities.title')"
 						:description="i18n.baseText('agents.builder.capabilities.description')"
+						:header-visibility="isCapabilitiesSubSectionsEnabled ? 'visually-hidden' : 'visible'"
 						data-testid="agent-capabilities-panel"
 					>
 						<AgentCapabilitiesSection
@@ -405,15 +429,23 @@ defineExpose({ onSetupTaskAction });
 							:tools="localConfig?.tools ?? []"
 							:custom-tools="agent?.tools ?? {}"
 							:skills="appliedSkills"
+							:outdated-skill-ids="agent?.outdatedSkillIds ?? []"
 							:disabled="childrenDisabled"
 							:project-id="projectId"
 							:agent-id="agentId"
 							:is-published="Boolean(agent?.activeVersionId)"
 							:validation-issues="configValidationIssues ?? []"
 							:agent-unsaved="agentUnsaved"
-							:sections="['tools', 'subAgents', 'tasks']"
+							:sections="
+								isCapabilitiesSubSectionsEnabled
+									? ['tools', 'subAgents', 'skills', 'tasks']
+									: ['tools', 'subAgents', 'tasks']
+							"
+							:row-variant="isCapabilitiesSubSectionsEnabled ? 'subSection' : 'chipRow'"
 							@open-tool="emit('open-tool', $event)"
 							@open-skill="emit('open-skill', $event)"
+							@add-skill="emit('add-skill')"
+							@remove-skill="emit('remove-skill', $event)"
 							@add-tool="emit('add-tool', $event)"
 							@update:config="emit('update:config', $event)"
 							@remove-tool="emit('remove-tool', $event)"
@@ -432,6 +464,7 @@ defineExpose({ onSetupTaskAction });
 							:agent-id="agentId"
 							:disabled="childrenDisabled"
 							:validation-issues="configValidationIssues ?? []"
+							:tool-guardrails-enabled="approvalDestinationsEnabled"
 							:approval-context="approvalDestinationsEnabled ? guardrailApprovalContext : undefined"
 							@update:config="emit('update:config', $event)"
 							@update:budget-config="emit('update:budget-config', $event)"

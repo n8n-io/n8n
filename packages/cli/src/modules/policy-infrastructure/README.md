@@ -160,7 +160,7 @@ Each point hands its check a different context. The types are in
 | ------------------- | -------------------------- | ---------------------------------------------------------------------------------------- |
 | `workflowSave`      | `WorkflowSaveContext`      | `workflow`, `storedWorkflow` (`null` for a create), `projectId`                          |
 | `workflowPublish`   | `WorkflowPublishContext`   | `workflow`, `projectId`                                                                  |
-| `executionAdmission` | `ExecutionAdmissionContext` | `artifact` (`kind`, `id`, `name`), `projectId`, `mode`, `source` (`null` for a regular run), `engine` (`v1` or `v2`) |
+| `executionAdmission` | `ExecutionAdmissionContext` | `artifact` (`kind`, `id`, `name`), `projectId`, `projectType` (`personal`, `team`, or `null` when unknown), `mode`, `source` (`null` for a regular run), `engine` (`v1` or `v2`) |
 | `workflowStart`     | `WorkflowStartContext`     | `workflow`, `projectId`                                                                  |
 | `workflowTransfer`  | `WorkflowTransferContext`  | `workflow`, `targetProjectId` — the project it moves _into_, whose policy applies        |
 | `credentialSave`    | `CredentialSaveContext`    | `credential`, `storedCredential` (`null` for a create), `projectId`                      |
@@ -174,8 +174,8 @@ Each point hands its check a different context. The types are in
 `type`. The name and the data never reach a check.
 Every field is `readonly` — a check reads, it never writes.
 
-The `ExecutionAdmissionContext` fields map to an execution ledger row, but they
-are not a `LedgerFact`. To apply the shared counting rules in
+The `ExecutionAdmissionContext` fields, except `projectType`, map to an execution
+ledger row, but they are not a `LedgerFact`. To apply the shared counting rules in
 `@n8n/backend-services`, build the fact with `entityType: artifact.kind`,
 `mode: context.mode`, `source: context.source ?? 'none'`, `event: 'started'`,
 and `outcome: 'none'`. The context has no nodes.
@@ -364,8 +364,8 @@ registry is read on every decision, so load order cannot hide a check.
 | `policy-decision.service.ts`                 | Runs the checks with deadlines, combines their results, and emits the audit line and event   |
 | `policy-decision-audit.ts`                   | The audit line's shape and how it reads a target off each context                            |
 | `policy-lifecycle-handler.ts`                | The `workflowStart` host, one hook for every way an execution starts                         |
-| `policy-check-failed.error.ts`               | The 503 for a check that did not answer                                                      |
 | `../../policy/policy-enforcement.service.ts` | The enforcement point the hosts call, always loaded                                          |
 | `../../policy/policy-violation.error.ts`     | The 403 that carries `meta.violations`                                                       |
+| `../../policy/policy-check-failed.error.ts`  | The 503 for a check that did not answer                                                      |
 | `../../policy/policy-enforcement-backend.ts` | The interface `PolicyDecisionService` implements and the module registers                    |
 | `@n8n/decorators/src/policy-check/`          | `@PolicyCheck()`, the registry, the contexts, the `PolicyCleared` token                      |

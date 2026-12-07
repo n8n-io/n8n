@@ -28,6 +28,7 @@ import { CredentialTypes } from '@/credential-types';
 import { NodeTypes } from '@/node-types';
 
 import { CREDENTIAL_TYPES_KIND, NODE_TYPES_KIND } from './constants';
+import { UNCONFIGURED_VERSION } from './effective-policy';
 import { ListedNodeTypes } from './listed-node-types';
 import { TypeAvailabilityPolicyService } from './type-availability-policy.service';
 
@@ -47,7 +48,7 @@ export class ProjectPoliciesController {
 	async listProjectPolicies(req: AuthenticatedRequest): Promise<ProjectPoliciesResponse> {
 		assertCanManageBothKinds(req.user);
 
-		return { projects: await this.summarize() };
+		return await this.summarize();
 	}
 
 	/** Gives a team project its own policy of both kinds. Returns the same entry as the list. */
@@ -64,13 +65,20 @@ export class ProjectPoliciesController {
 		await this.service.createProjectPolicy(dto.projectId, req.user.id);
 
 		// Missing only when the project was deleted after the policy was created.
-		const [summary] = await this.summarize(dto.projectId);
+		const {
+			projects: [summary],
+		} = await this.summarize(dto.projectId);
 		ProjectNotFoundError.isDefinedAndNotNull(summary, dto.projectId);
 		return summary;
 	}
 
-	/** Every team project, or only the one with `projectId` when it is given. */
-	private async summarize(projectId?: string): Promise<ProjectPolicySummary[]> {
+	/**
+	 * Every team project, or only the one with `projectId` when it is given. `instance` holds the
+	 * counts of a project without a policy.
+	 */
+	private async summarize(
+		projectId?: string,
+	): Promise<{ projects: ProjectPolicySummary[]; instance: ProjectPoliciesResponse['instance'] }> {
 		const [projects, node, credential] = await Promise.all([
 			this.projectRepository.findTeamProjectsWithMemberCount(projectId),
 			this.summarizeNodeTypes(projectId),
@@ -82,7 +90,7 @@ export class ProjectPoliciesController {
 			),
 		]);
 
-		return projects.map((project) => {
+		const summaries = projects.map((project) => {
 			const nodeSummary = node.byProject.get(project.id);
 			const credentialSummary = credential.byProject.get(project.id);
 			const updatedAt = later(nodeSummary?.updatedAt, credentialSummary?.updatedAt);
@@ -98,6 +106,14 @@ export class ProjectPoliciesController {
 				credential: kindSummary(credentialSummary?.summary, credential.withoutProjectPolicy),
 			};
 		});
+
+		return {
+			projects: summaries,
+			instance: {
+				node: node.withoutProjectPolicy,
+				credential: credential.withoutProjectPolicy,
+			},
+		};
 	}
 
 	@Delete('/:projectId')
@@ -144,7 +160,14 @@ function kindSummary(
 	summary: ProjectPolicyKindSummary | undefined,
 	withoutProjectPolicy: ProjectPolicyEffectiveCounts,
 ): ProjectPolicyKindSummary {
-	return summary ?? { restricted: 0, optedIn: 0, effective: withoutProjectPolicy };
+	return (
+		summary ?? {
+			restricted: 0,
+			optedIn: 0,
+			effective: withoutProjectPolicy,
+			version: UNCONFIGURED_VERSION,
+		}
+	);
 }
 
 function later(a: Date | undefined, b: Date | undefined): Date | null {

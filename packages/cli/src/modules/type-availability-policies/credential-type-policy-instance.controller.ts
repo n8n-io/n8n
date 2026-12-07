@@ -7,7 +7,9 @@ import {
 	UpdateCredentialTypePolicyDocumentDto,
 	type CredentialTypeUsageResponse,
 	type InstanceTypeAccessResponse,
+	type InstanceTypeAccessWriteResult,
 	type TypeProjectAccessResponse,
+	type TypeProjectPoliciesResponse,
 } from '@n8n/api-types';
 import { LICENSE_FEATURES } from '@n8n/constants';
 import { AuthenticatedRequest } from '@n8n/db';
@@ -32,7 +34,10 @@ import { CredentialTypes } from '@/credential-types';
 
 import { CREDENTIAL_TYPES_KIND } from './constants';
 import { TypeUsageRepository } from './database/repositories/type-usage.repository';
-import { TypeAvailabilityPolicyService } from './type-availability-policy.service';
+import {
+	TypeAvailabilityPolicyService,
+	type AccessWritePolicy,
+} from './type-availability-policy.service';
 
 /**
  * Instance-scope REST surface for credential type availability policies. Same shape as
@@ -52,13 +57,17 @@ export class CredentialTypePolicyInstanceController {
 	@Licensed(LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES)
 	@GlobalScope('credentialTypePolicy:manage')
 	async getInstancePolicy() {
-		const effective = await this.service.getEffectivePolicy(CREDENTIAL_TYPES_KIND, null);
+		const effective = await this.service.getEffectivePolicyWithWarnings(
+			CREDENTIAL_TYPES_KIND,
+			null,
+		);
 
 		return {
 			scopeId: effective.scopeId,
 			rules: effective.rules,
 			defaultAction: effective.defaultAction,
 			version: effective.version,
+			warnings: effective.warnings,
 		};
 	}
 
@@ -90,6 +99,16 @@ export class CredentialTypePolicyInstanceController {
 		return await this.typeUsageRepository.countCredentialTypeUsage(null, {});
 	}
 
+	@Get('/projects')
+	@Licensed(LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES)
+	@GlobalScope('credentialTypePolicy:manage')
+	async getProjectPoliciesByType(): Promise<TypeProjectPoliciesResponse> {
+		return await this.service.getProjectPoliciesByType(
+			CREDENTIAL_TYPES_KIND,
+			Object.keys(this.credentialTypes.getKnownTypes()),
+		);
+	}
+
 	@Patch('/instance/access')
 	@Licensed(LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES)
 	@GlobalScope('credentialTypePolicy:manage')
@@ -97,13 +116,13 @@ export class CredentialTypePolicyInstanceController {
 		req: AuthenticatedRequest,
 		_res: Response,
 		@Body dto: SetInstanceTypeAccessDto,
-	) {
-		const result = await this.service.setTypeAccess(
+	): Promise<AccessWritePolicy & InstanceTypeAccessWriteResult> {
+		const result = await this.service.setInstanceTypeAccess(
 			CREDENTIAL_TYPES_KIND,
-			null,
 			dto.changes,
 			dto.version,
 			req.user.id,
+			Object.keys(this.credentialTypes.getKnownTypes()),
 		);
 
 		return {
@@ -112,6 +131,7 @@ export class CredentialTypePolicyInstanceController {
 			defaultAction: result.defaultAction,
 			version: result.version,
 			warnings: result.warnings,
+			access: result.access,
 		};
 	}
 
