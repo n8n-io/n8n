@@ -2498,6 +2498,35 @@ describe('InstanceAiThreadView', () => {
 		expect(getByTestId('instance-ai-preview-panel').style.width).toBe('400px');
 	});
 
+	describe('app preview width', () => {
+		async function renderAppArtifact() {
+			mockThreadAreaSizeState.width.value = 1200;
+			store.threads[0].metadata = {
+				instanceAiAppTargets: [{ appId: 'app-1', projectId: 'project-1' }],
+			};
+			thread.producedArtifacts = new Map([
+				['app-1', { type: 'app', id: 'app-1', projectId: 'project-1', name: 'First app' }],
+			]) as typeof thread.producedArtifacts;
+			mockRouteState.query.value = { appId: 'app-1' };
+			const rendered = renderView({ props: { threadId: 'thread-1' } });
+			await rendered.findByTestId('instance-ai-app-preview-stub');
+			return rendered;
+		}
+
+		it('gives the chat 400px by default', async () => {
+			const { getByTestId } = await renderAppArtifact();
+
+			expect(getByTestId('instance-ai-preview-panel').style.width).toBe('800px');
+		});
+
+		it('uses the stored chat panel width ratio', async () => {
+			localStorageState.store.set(LOCAL_STORAGE_INSTANCE_AI_CHAT_PANEL_WIDTH_RATIO, '0.6');
+			const { getByTestId } = await renderAppArtifact();
+
+			expect(getByTestId('instance-ai-preview-panel').style.width).toBe('480px');
+		});
+	});
+
 	it('reveals the Assistant column when the agent dock opens from an expanded artifact', async () => {
 		const { getByTestId, user } = await renderAgentArtifact();
 		const previewPanel = getByTestId('instance-ai-preview-panel');
