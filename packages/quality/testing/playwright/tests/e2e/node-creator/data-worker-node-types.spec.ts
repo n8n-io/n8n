@@ -11,6 +11,8 @@ const DATA_WORKER_STORAGE = {
 // The requests for node types data that the main thread must never send with the flag on.
 const NODE_TYPES_REQUEST = /types\/(nodes|node-versions)\.json|\/rest\/node-types/;
 const TYPES_LOAD_ERROR_TITLE = 'Init Problem';
+// The data worker's database lock, followed by the build scope.
+const DATABASE_LOCK_PREFIX = 'n8n-data-db@';
 
 declare global {
 	interface Window {
@@ -105,6 +107,8 @@ test.describe(
 				await expect(
 					newTab.notifications.getNotificationByTitle(TYPES_LOAD_ERROR_TITLE),
 				).toHaveCount(0);
+				// The waiting tab took over: one worker holds the database lock, and the new tab's waits.
+				expect(await databaseLocks(newTab.page)).toEqual({ held: 1, pending: 1 });
 			});
 		}
 
@@ -114,16 +118,31 @@ test.describe(
 			await countNodeTypesChanges(n8n.page);
 			await n8n.start.fromBlankCanvas();
 			await addCodeNodeAndOpenNdv(n8n);
+			// The first sync of this tab writes the node types, and its notice can arrive after the NDV opens.
+			await expect
+				.poll(async () => await n8n.page.evaluate(() => window.nodeTypesChangedCount ?? 0))
+				.toBeGreaterThanOrEqual(1);
 			const countBefore = await n8n.page.evaluate(() => window.nodeTypesChangedCount ?? 0);
 
 			const otherTab = await openEditorInNewTab(n8n);
 			await addCodeNodeAndOpenNdv(otherTab);
 
-			expect(countBefore).toBeGreaterThanOrEqual(1);
 			expect(await n8n.page.evaluate(() => window.nodeTypesChangedCount ?? 0)).toBe(countBefore);
 		});
 	},
 );
+
+/** How many data workers hold the database lock, and how many wait for it. */
+async function databaseLocks(page: Page) {
+	return await page.evaluate(async (prefix) => {
+		const { held = [], pending = [] } = await navigator.locks.query();
+		const isDatabaseLock = (lock: LockInfo) => lock.name?.startsWith(prefix) === true;
+		return {
+			held: held.filter(isDatabaseLock).length,
+			pending: pending.filter(isDatabaseLock).length,
+		};
+	}, DATABASE_LOCK_PREFIX);
+}
 
 /** Crashes the renderer of the page, as when a tab dies without unload events. */
 async function crashTab(page: Page) {

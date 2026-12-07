@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
 	coordinators: [] as Array<ReturnType<typeof createFakeCoordinator>>,
 	workers: [] as Array<{ terminate: ReturnType<typeof vi.fn>; dispatchEvent: (e: Event) => void }>,
 	workerNames: [] as string[],
+	ports: [] as Array<{ close: ReturnType<typeof vi.fn> }>,
 }));
 
 let locks: ReturnType<typeof createFakeLocks>;
@@ -66,10 +67,11 @@ class FakeWorker extends EventTarget {
 }
 
 class FakeSharedWorker extends EventTarget {
-	port = {};
+	port = { close: vi.fn() };
 	constructor(_url: URL, options: WorkerOptions) {
 		super();
 		mocks.workerNames.push(options.name ?? '');
+		mocks.ports.push(this.port);
 	}
 }
 
@@ -94,6 +96,7 @@ describe('Data worker main thread API', () => {
 		mocks.coordinators.length = 0;
 		mocks.workers.length = 0;
 		mocks.workerNames.length = 0;
+		mocks.ports.length = 0;
 		liveCoordinators.clear();
 		locks = createFakeLocks();
 		Object.defineProperty(navigator, 'locks', { value: locks, configurable: true });
@@ -179,6 +182,7 @@ describe('Data worker main thread API', () => {
 			coordinator.registerTab.mock.calls[0][0],
 		);
 		expect(worker.terminate).toHaveBeenCalledTimes(1);
+		expect(mocks.ports[0].close).toHaveBeenCalledTimes(1);
 	});
 
 	it('should start a new data worker and register again after a back/forward cache restore', async () => {
@@ -203,6 +207,9 @@ describe('Data worker main thread API', () => {
 
 		await expect(workers.getAllNodeTypes()).resolves.toEqual({ etag: 'e1', nodeTypes: [] });
 		expect(mocks.coordinators).toHaveLength(2);
+		// The old port is closed, so a late answer can't register a stale tab.
+		expect(mocks.ports[0].close).toHaveBeenCalled();
+		expect(mocks.ports[1].close).not.toHaveBeenCalled();
 	});
 
 	it('should send the SQL calls to the coordinator', async () => {

@@ -132,6 +132,7 @@ function connect(): Connection {
 		close: () => {
 			worker.removeEventListener('error', onError);
 			sharedWorker.removeEventListener('error', onError);
+			sharedWorker.port.close();
 			tabLock.resolve();
 		},
 	};
