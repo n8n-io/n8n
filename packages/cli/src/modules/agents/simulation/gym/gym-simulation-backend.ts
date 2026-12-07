@@ -134,14 +134,8 @@ export class GymSimulationBackend implements SimulationBackend {
 	): Promise<Record<string, string> | undefined> {
 		const signing = SIGNING_SECRET_FIELDS[credentialType];
 		if (!signing || !this.isOpen(tenant)) return undefined;
-		const deadline = new AbortController();
-		const timer = setTimeout(() => deadline.abort(), GYM_CALL_TIMEOUT_MS);
 		try {
-			const secret = await untilSettled(
-				tenant.signingSecret(signing.vendor),
-				undefined,
-				deadline.signal,
-			);
+			const secret = await beforeDeadline(tenant.signingSecret(signing.vendor));
 			// closeWorld can run while the tenant looks up the secret.
 			if (!secret || !this.isOpen(tenant)) return undefined;
 			return { [signing.field]: secret };
@@ -151,15 +145,14 @@ export class GymSimulationBackend implements SimulationBackend {
 				error: error instanceof Error ? error.message : String(error),
 			});
 			return undefined;
-		} finally {
-			clearTimeout(timer);
 		}
 	}
 
+	/** The world is closed at once. A tenant that never settles cannot hold the end of the run. */
 	async closeWorld(worldId: string): Promise<void> {
 		const tenant = this.tenants.get(worldId);
 		this.tenants.delete(worldId);
-		await tenant?.close();
+		if (tenant) await beforeDeadline(tenant.close());
 	}
 
 	private isOpen(tenant: AgentSimulationGymTenant): boolean {
@@ -304,6 +297,17 @@ function unsupportedTool(tool: SimulatedTool, detail: string): ToolTestCapabilit
 
 function stoppedError() {
 	return new OperationalError('The test run was stopped.');
+}
+
+/** Waits for the Gym for the time of one call at most. */
+async function beforeDeadline<T>(work: Promise<T>): Promise<T> {
+	const deadline = new AbortController();
+	const timer = setTimeout(() => deadline.abort(), GYM_CALL_TIMEOUT_MS);
+	try {
+		return await untilSettled(work, undefined, deadline.signal);
+	} finally {
+		clearTimeout(timer);
+	}
 }
 
 /**

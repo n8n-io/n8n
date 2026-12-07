@@ -440,6 +440,24 @@ describe('GymSimulationBackend', () => {
 			expect(handle).not.toHaveBeenCalled();
 		});
 
+		it('closes the world when the tenant never finishes its close', async () => {
+			const { backend, gym, tenants } = setup();
+			const world = await backend.openWorld(openInput);
+			vi.spyOn(tenants[0], 'close').mockReturnValue(new Promise(() => {}));
+
+			const closed = backend.closeWorld(world.worldId);
+			const settled = expect(closed).rejects.toThrow('The test world did not answer in time.');
+			await vi.advanceTimersByTimeAsync(GYM_CALL_TIMEOUT_MS);
+
+			await settled;
+			expect(vi.getTimerCount()).toBe(0);
+			await expect(world.handleRequest(post('after close'), call)).resolves.toEqual({
+				outcome: 'unavailable',
+				detail: 'The test world is closed.',
+			});
+			expect(gym.vendorForHost).not.toHaveBeenCalled();
+		});
+
 		it('waits for a slow reply that comes before the deadline', async () => {
 			const { backend, tenants } = setup();
 			const world = await backend.openWorld(openInput);
