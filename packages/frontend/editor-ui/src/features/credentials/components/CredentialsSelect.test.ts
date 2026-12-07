@@ -29,43 +29,26 @@ vi.mock('@n8n/design-system', async () => {
 		N8nText: defineComponent({
 			template: `<span><slot /></span>`,
 		}),
-	};
-});
-
-vi.mock('@n8n/design-system/legacy', async () => {
-	const { defineComponent } = await import('vue');
-
-	return {
-		N8nSelect: defineComponent({
-			name: 'N8nSelect',
+		N8nCombobox2: defineComponent({
+			name: 'N8nCombobox2',
 			props: {
 				modelValue: { type: String, default: '' },
-				filterable: { type: Boolean, default: false },
+				items: { type: Array, default: () => [] },
 				size: { type: String, default: '' },
 				placeholder: { type: String, default: '' },
 				disabled: { type: Boolean, default: false },
 				title: { type: String, default: '' },
 			},
-			emits: ['update:modelValue', 'visible-change'],
+			emits: ['update:modelValue', 'update:open', 'update:searchTerm'],
 			setup(_, { expose }) {
-				expose({ blur: selectBlur, focus: vi.fn() });
-			},
-			template: `<div><slot /></div>`,
-		}),
-		N8nOption: defineComponent({
-			props: {
-				value: { type: String, required: true },
-				label: { type: String, required: true },
-				disabled: { type: Boolean, default: false },
+				expose({ blur: selectBlur, focusOnInput: vi.fn() });
 			},
 			template: `
-				<div
-					class="el-select-dropdown__item"
-					data-test-id="credential-select-option"
-					:data-credential-name="value"
-					:data-label="label"
-					:data-disabled="disabled"
-				><slot /></div>
+				<div>
+					<template v-for="item in items" :key="item.value">
+						<slot name="item-label" :item="item" />
+					</template>
+				</div>
 			`,
 		}),
 	};
@@ -157,7 +140,7 @@ function fieldMarker(wrapper: ReturnType<typeof mountSelect>) {
 }
 
 async function setListVisible(wrapper: ReturnType<typeof mountSelect>, visible: boolean) {
-	wrapper.findComponent({ name: 'N8nSelect' }).vm.$emit('visible-change', visible);
+	wrapper.findComponent({ name: 'N8nCombobox2' }).vm.$emit('update:open', visible);
 	await nextTick();
 }
 
@@ -258,7 +241,7 @@ describe('CredentialsSelect — restricted credential types', () => {
 	it('passes on a usable type and drops a restricted one that the select still reports', async () => {
 		mockRestrictedCredentialTypes({ slackApi: 'instance' });
 		const wrapper = mountSelect('n8n-nodes-base.httpRequest', policyTypes);
-		const select = wrapper.findComponent({ name: 'N8nSelect' });
+		const select = wrapper.findComponent({ name: 'N8nCombobox2' });
 
 		select.vm.$emit('update:modelValue', 'slackApi');
 		select.vm.$emit('update:modelValue', 'asanaApi');
@@ -352,7 +335,7 @@ describe('CredentialsSelect — restricted credential types', () => {
 			side: 'right',
 		});
 		expect(marker.props('anchor')).toBe(fieldMarker(wrapper).element);
-		expect(wrapper.findComponent({ name: 'N8nSelect' }).props('modelValue')).toBe('Slack');
+		expect(wrapper.findComponent({ name: 'N8nCombobox2' }).props('modelValue')).toBe('Slack');
 		expect(wrapper.emitted('update:modelValue')).toBeUndefined();
 	});
 
@@ -523,7 +506,7 @@ describe('CredentialsSelect — restricted credential types', () => {
 					},
 				);
 
-				expect(wrapper.findComponent({ name: 'N8nSelect' }).props('modelValue')).toBe(
+				expect(wrapper.findComponent({ name: 'N8nCombobox2' }).props('modelValue')).toBe(
 					'Multiple Headers Auth',
 				);
 				expect(wrapper.emitted('update:modelValue')).toBeUndefined();

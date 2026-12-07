@@ -1,9 +1,15 @@
 <script setup lang="ts">
-import { N8nButton, N8nInputLabel, N8nSpinner, N8nText } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import {
+	N8nButton,
+	N8nCombobox2,
+	N8nCombobox2Item,
+	N8nInputLabel,
+	N8nText,
+	type ComboboxOptionBase,
+} from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import type { INodeProperties } from 'n8n-workflow';
-import { computed, useId } from 'vue';
+import { computed, nextTick, ref, useId } from 'vue';
 
 import {
 	useCredentialOptions,
@@ -38,6 +44,56 @@ const options = computed(() => {
 		...loadedOptions.value,
 	];
 });
+const LOAD_MORE_VALUE = '__load-more__';
+const menuOpen = ref(false);
+
+const placeholder = computed(() =>
+	typeof props.parameter.placeholder === 'string' ? props.parameter.placeholder : undefined,
+);
+
+const optionItems = computed(() => {
+	const items: ComboboxOptionBase[] = options.value.flatMap((option) => {
+		const value = String(option.value);
+		if (!value || !option.name) return [];
+		return [{ value, label: option.name }];
+	});
+	if (hasMore.value) {
+		items.push({
+			value: LOAD_MORE_VALUE,
+			label: i18n.baseText('credentialEdit.options.loadMore'),
+			disabled: loading.value,
+		});
+	}
+	return items;
+});
+
+function onOptionValue(value: string | string[] | undefined) {
+	if (typeof value !== 'string' || value === LOAD_MORE_VALUE) return;
+	emit('update:modelValue', value);
+}
+
+function onMenuOpen(open: boolean) {
+	menuOpen.value = open;
+	if (!open) return;
+	// A later click reopens the list without moving focus, so select the label
+	// here. The next key then replaces it and starts a search.
+	void nextTick(() => {
+		const input = document.getElementById(inputId);
+		if (input instanceof HTMLInputElement && input.value.length > 0) input.select();
+	});
+}
+
+function onSearchTerm(term: string) {
+	// The field writes a chosen label into the input on focus and on select.
+	// That is not a search, and it must not replace the loaded page.
+	if (!menuOpen.value) return;
+	const isCommittedLabel = options.value.some(
+		(option) => option.name === term || String(option.value) === term,
+	);
+	if (isCommittedLabel) return;
+	search(term);
+}
+
 const hasRequiredError = computed(
 	() => props.parameter.required && props.showValidationWarnings && !props.modelValue,
 );
@@ -63,43 +119,36 @@ const fieldError = computed(() => {
 		:size="compact ? 'small' : 'medium'"
 		show-tooltip
 	>
-		<N8nSelect
+		<N8nCombobox2
 			:id="inputId"
-			:model-value="modelValue"
+			:model-value="modelValue || undefined"
+			:items="optionItems"
 			:size="compact ? 'small' : 'large'"
-			:placeholder="parameter.placeholder"
+			:placeholder="placeholder"
 			:teleported="false"
-			:no-data-text="i18n.baseText('credentialEdit.options.empty')"
-			:aria-invalid="Boolean(hasRequiredError)"
-			:aria-busy="loading || undefined"
+			:empty-text="i18n.baseText('credentialEdit.options.empty')"
+			:loading="loading"
+			open-on-click
+			ignore-filter
+			:aria-invalid="hasRequiredError ? 'true' : undefined"
 			:aria-describedby="fieldError ? `${inputId}-error` : undefined"
-			filterable
-			remote
-			remote-show-suffix
-			:remote-method="search"
-			default-first-option
-			@update:model-value="emit('update:modelValue', $event)"
+			@update:model-value="onOptionValue"
+			@update:open="onMenuOpen"
+			@update:search-term="onSearchTerm"
 		>
-			<template v-if="loading" #prefix>
-				<N8nSpinner role="status" :aria-label="i18n.baseText('parameterInput.loadingOptions')" />
-			</template>
-			<N8nOption
-				v-for="option in options"
-				:key="String(option.value)"
-				:value="String(option.value)"
-				:label="option.name"
-			/>
-			<template v-if="hasMore" #footer>
+			<template #item="{ item }">
 				<N8nButton
+					v-if="item.value === LOAD_MORE_VALUE"
 					variant="ghost"
 					size="small"
-					:label="i18n.baseText('credentialEdit.options.loadMore')"
+					:label="item.label"
 					:disabled="loading"
 					@mousedown.prevent
 					@click.stop="loadMore"
 				/>
+				<N8nCombobox2Item v-else v-bind="item" />
 			</template>
-		</N8nSelect>
+		</N8nCombobox2>
 		<N8nText
 			v-if="fieldError"
 			:id="`${inputId}-error`"

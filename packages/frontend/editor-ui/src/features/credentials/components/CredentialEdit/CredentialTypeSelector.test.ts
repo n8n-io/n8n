@@ -44,7 +44,6 @@ describe('CredentialTypeSelector', () => {
 	it('disables the select when the disabled prop is set', () => {
 		renderComponent({ props: { modelValue: true, disabled: true } });
 
-		const input = screen.getByTestId('credential-type-select').querySelector('input');
-		expect(input).toBeDisabled();
+		expect(screen.getByTestId('credential-type-select')).toHaveAttribute('data-disabled');
 	});
 });

@@ -90,14 +90,19 @@ import { useAiGatewayTopUp } from '@/app/composables/useAiGatewayTopUp';
 
 import {
 	N8nBadge,
+	N8nCombobox2,
+	N8nCombobox2Item,
 	N8nIcon,
 	N8nInput,
 	N8nInputLabel,
 	N8nLink,
+	N8nSelect2,
 	N8nText,
 	N8nTooltip,
+	type ComboboxGroupItem,
+	type ComboboxItem,
+	type ComboboxOptionBase,
 } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 
 type Props = {
@@ -179,6 +184,7 @@ const emit = defineEmits<{
 const telemetry = useTelemetry();
 const i18n = useI18n();
 const NEW_CREDENTIALS_TEXT = i18n.baseText('nodeCredentials.createNew');
+const NEW_CREDENTIAL_ITEM_VALUE = '__new-credential__';
 const N8N_CREDITS_LABEL = i18n.baseText('aiGateway.credentialMode.n8nConnect.title');
 
 const instanceAiCapability = useInstanceAiEditorCapability();
@@ -273,7 +279,7 @@ const {
 	state: contactAdmin,
 	request: requestContactAdmin,
 } = useContactAdminDialog(() => {
-	for (const select of selectRefs.value) select?.blur();
+	for (const select of selectRefs.value) blurPicker(select);
 });
 // The select mounts every option while closed, so the row popovers mount on the first open only.
 // They stay mounted: the select closes on the release in a popover, before its click arrives.
@@ -306,7 +312,29 @@ const subscribedToCredentialType = ref('');
 const filter = ref('');
 const openCredentialSelectType = ref<string | null>(null);
 const listeningForAuthChange = ref(false);
-const selectRefs = ref<Array<InstanceType<typeof N8nSelect>>>([]);
+type PickerControl = {
+	blur?: () => void;
+	anchorRef?: { $el?: unknown };
+	triggerRef?: { $el?: unknown };
+};
+
+const selectRefs = ref<PickerControl[]>([]);
+
+function blurPicker(control: PickerControl | null | undefined) {
+	if (!control) return;
+	if (typeof control.blur === 'function') {
+		control.blur();
+		return;
+	}
+	const root = control.anchorRef?.$el ?? control.triggerRef?.$el;
+	if (!(root instanceof HTMLElement)) return;
+	const input = root.querySelector('input');
+	if (input instanceof HTMLElement) {
+		input.blur();
+		return;
+	}
+	if (document.activeElement === root) root.blur();
+}
 
 const node = computed(() => props.node);
 
@@ -1244,6 +1272,14 @@ function onSelectVisibleChange(credentialType: string, isVisible: boolean) {
 		setFilter();
 		return;
 	}
+	// The closed field shows the selected name. Clear it on open so the next
+	// key is the search, not that name with the query appended.
+	void nextTick(() => {
+		const input = document.activeElement;
+		if (!(input instanceof HTMLInputElement) || input.value.length === 0) return;
+		input.value = '';
+		input.dispatchEvent(new InputEvent('input', { bubbles: true }));
+	});
 	// The store only learns about credential changes made in this tab, so a rename
 	// from another tab stays stale until remount. Refetch when the user opens the list.
 	// Cost: one GET per open. A cross-tab push channel would remove it.
@@ -1478,6 +1514,180 @@ function isBalanceIndicatorMuted(credentialType: string): boolean {
 	return openCredentialSelectType.value === credentialType;
 }
 
+type CredentialMenuOption = ComboboxOptionBase & {
+	kind: 'credits' | 'current' | 'credential' | 'create';
+	testId: string;
+	secondary?: string;
+	pillText?: string;
+	pillDanger?: boolean;
+	showPrivateBadge?: boolean;
+	restriction?: CredentialTypeAvailability | null;
+	markerName?: string;
+	unusableTooltip?: string;
+	usable?: boolean;
+};
+
+type CredentialMenuGroup = ComboboxGroupItem & { testId: string };
+
+function asMenuOption(item: ComboboxOptionBase): CredentialMenuOption {
+	if ('kind' in item && 'testId' in item) return item as CredentialMenuOption;
+	return { ...item, kind: 'credential', testId: `node-credentials-select-item-${item.value}` };
+}
+
+function groupTestId(item: ComboboxGroupItem): string | undefined {
+	if ('testId' in item && typeof item.testId === 'string') return item.testId;
+	return undefined;
+}
+
+function credentialMenuItems(
+	type: INodeCredentialDescription,
+	options: CredentialDropdownOption[],
+): ComboboxItem[] {
+	const items: ComboboxItem[] = [];
+
+	if (showN8nCreditsOption(type.name) && balancePill.value) {
+		items.push({
+			value: AI_GATEWAY_MANAGED_TAG,
+			label: N8N_CREDITS_LABEL,
+			icon: 'wallet',
+			kind: 'credits',
+			testId: 'node-credentials-select-item-n8n-credits',
+			pillText: balancePill.value.text,
+			pillDanger: balancePill.value.type === 'danger',
+		} satisfies CredentialMenuOption);
+	} else if (showN8nCreditsOption(type.name)) {
+		items.push({
+			value: AI_GATEWAY_MANAGED_TAG,
+			label: N8N_CREDITS_LABEL,
+			icon: 'wallet',
+			kind: 'credits',
+			testId: 'node-credentials-select-item-n8n-credits',
+		} satisfies CredentialMenuOption);
+	}
+
+	let group: CredentialMenuGroup | undefined;
+	const pushOption = (option: CredentialMenuOption) => {
+		if (group) group.items.push(option);
+		else items.push(option);
+	};
+
+	for (const row of buildCredentialRows(type.name, options)) {
+		if (row.kind === 'header') {
+			if (group && group.items.length > 0) items.push(group);
+			group = {
+				type: 'group',
+				label: row.label,
+				testId: `node-credentials-select-group-${row.key}`,
+				items: [],
+			};
+			continue;
+		}
+
+		if (row.kind === 'current') {
+			pushOption({
+				value: row.id,
+				label: row.name,
+				icon: row.usable ? 'key-round' : 'user-lock',
+				disabled: !row.usable && !row.selectable,
+				kind: 'current',
+				testId: `node-credentials-select-item-${row.id}`,
+				secondary: row.meta,
+				usable: row.usable,
+				unusableTooltip: row.usable ? undefined : unusableTooltip(row.credential),
+			});
+			continue;
+		}
+
+		pushOption({
+			value: row.option.id,
+			label: row.option.name,
+			icon: row.option.isResolvable ? 'user-round' : 'key-round',
+			disabled: row.restriction !== null,
+			kind: 'credential',
+			testId: `node-credentials-select-item-${row.option.id}`,
+			secondary: row.option.isResolvable
+				? i18n.baseText('credentialEdit.credentialConfig.credentialType.endUser.title')
+				: row.option.typeDisplayName,
+			showPrivateBadge: Boolean(isPrivateCredentialsEnabled.value && row.option.isResolvable),
+			restriction: row.restriction,
+			markerName: row.option.typeDisplayName,
+		});
+	}
+
+	if (group && group.items.length > 0) items.push(group);
+
+	items.push({
+		value: NEW_CREDENTIAL_ITEM_VALUE,
+		label: NEW_CREDENTIALS_TEXT,
+		disabled: !canCreateCredentialType(type.name),
+		kind: 'create',
+		testId: 'node-credentials-select-item-new',
+	} satisfies CredentialMenuOption);
+
+	return items;
+}
+
+function selectedMenuValue(type: INodeCredentialDescription): string | undefined {
+	const id = getSelectedId(type);
+	return typeof id === 'string' && id.length > 0 ? id : undefined;
+}
+
+function onCredentialSearch(credentialType: string, term: string) {
+	if (openCredentialSelectType.value !== credentialType) {
+		setFilter('');
+		return;
+	}
+	const selectedName = getSelectedName(credentialType);
+	if (typeof selectedName === 'string' && term === selectedName) {
+		setFilter('');
+		return;
+	}
+	setFilter(term);
+}
+
+function onCredentialMenuValue(
+	type: INodeCredentialDescription,
+	value: string | string[] | undefined,
+) {
+	if (typeof value !== 'string' || value === NEW_CREDENTIAL_ITEM_VALUE) return;
+	onCredentialOptionSelected(type, value);
+}
+
+function onOptionRowClick(event: MouseEvent) {
+	// A click on the row wrapper is not a click on the option. Forward it.
+	if (event.target !== event.currentTarget) return;
+	if (!(event.currentTarget instanceof HTMLElement)) return;
+	event.currentTarget.querySelector<HTMLElement>('[role="option"]')?.click();
+}
+
+function onCredentialFieldClick(event: MouseEvent) {
+	// jsdom clicks the field wrapper, which is not the input. Focus opens the list.
+	if (event.target !== event.currentTarget) return;
+	if (!(event.currentTarget instanceof HTMLElement)) return;
+	const input = event.currentTarget.querySelector('input');
+	if (input instanceof HTMLInputElement) input.focus();
+}
+
+function onPickerFocusOut(credentialType: string, event: FocusEvent) {
+	if (openCredentialSelectType.value === credentialType) return;
+	const next = event.relatedTarget;
+	const current = event.currentTarget;
+	if (current instanceof HTMLElement && next instanceof Node && current.contains(next)) return;
+	emit('blur', 'credentials');
+}
+
+function onEmptyEntrySelect(type: INodeCredentialDescription, value: unknown) {
+	if (typeof value !== 'string') return;
+	onCredentialOptionSelected(type, value);
+}
+
+const emptyEntryItems = computed(() => [
+	{
+		value: AI_GATEWAY_MANAGED_TAG,
+		label: i18n.baseText('aiGateway.picker.useN8nCredits'),
+	},
+]);
+
 /** @param credentialIdOrTag a credential id, or `AI_GATEWAY_MANAGED_TAG` from the n8n credits option */
 function onCredentialOptionSelected(
 	type: INodeCredentialDescription,
@@ -1494,10 +1704,10 @@ function onCredentialOptionSelected(
 }
 
 async function onClickCreateCredential(type: ICredentialType | INodeCredentialDescription) {
-	selectRefs.value.forEach((select) => select.blur());
+	selectRefs.value.forEach((select) => blurPicker(select));
 	await nextTick();
 	// The closing dropdown refocuses the select, and the modal would restore focus there and reopen it.
-	selectRefs.value.forEach((select) => select.blur());
+	selectRefs.value.forEach((select) => blurPicker(select));
 	createNewCredential(type.name, true, showMixedCredentials(type));
 }
 
@@ -1737,27 +1947,30 @@ async function onQuickConnectSignIn(credentialTypeName: string) {
 						<CredentialIcon :credential-type-name="type.name" :size="16" />
 						<span>{{ entryPlaceholder(type.name) }}</span>
 					</button>
-					<N8nSelect
+					<N8nSelect2
 						v-else
 						ref="selectRefs"
 						:class="$style.emptySelect"
 						size="small"
+						:items="showN8nCreditsOption(type.name) ? emptyEntryItems : []"
 						:disabled="!canCreateCredentials && !showN8nCreditsOption(type.name)"
-						:placeholder="entryPlaceholder(type.name)"
-						:popper-class="`${$style.selectPopper} ${$style.entryPopper}`"
-						@update:model-value="(value: string) => onCredentialOptionSelected(type, value)"
+						:content-class="`${$style.selectPopper} ${$style.entryPopper}`"
+						item-overflow="wrap"
+						menu-width="content"
+						@update:model-value="onEmptyEntrySelect(type, $event)"
 					>
-						<template #prefix>
-							<CredentialIcon :credential-type-name="type.name" :size="16" />
+						<template #default>
+							<span :class="$style.emptyTrigger">
+								<CredentialIcon :credential-type-name="type.name" :size="16" />
+								<span>{{ entryPlaceholder(type.name) }}</span>
+							</span>
 						</template>
-						<N8nOption
-							v-if="showN8nCreditsOption(type.name)"
-							:key="AI_GATEWAY_MANAGED_TAG"
-							data-test-id="node-credentials-select-item-n8n-credits"
-							:label="N8N_CREDITS_LABEL"
-							:value="AI_GATEWAY_MANAGED_TAG"
-						>
-							<div :class="$style.credentialOption">
+						<template #item-label>
+							<div
+								data-test-id="node-credentials-select-item-n8n-credits"
+								data-credential-option
+								:class="$style.credentialOption"
+							>
 								<N8nIcon icon="wallet" size="large" :class="$style.optionIcon" />
 								<span :class="$style.entryText">
 									<N8nText :class="$style.optionName">
@@ -1776,14 +1989,14 @@ async function onQuickConnectSignIn(credentialTypeName: string) {
 									{{ balancePill.text }}
 								</N8nBadge>
 							</div>
-						</N8nOption>
-						<template #empty> </template>
+						</template>
 						<template #footer>
 							<button
 								type="button"
 								data-test-id="node-credentials-select-item-new"
 								:class="[$style.newCredential, $style.entryCreate]"
 								:disabled="!canCreateCredentialType(type.name)"
+								@mousedown.prevent
 								@click="onClickCreateCredential(type)"
 							>
 								<N8nIcon size="large" icon="key-round" :class="$style.optionIcon" />
@@ -1797,7 +2010,7 @@ async function onQuickConnectSignIn(credentialTypeName: string) {
 								</span>
 							</button>
 						</template>
-					</N8nSelect>
+					</N8nSelect2>
 					<!-- Invisible sizer: its width (label + icon/caret room) sizes the grid
 					     cell so the select stacked in the same cell hugs the label. -->
 					<span
@@ -1837,177 +2050,41 @@ async function onQuickConnectSignIn(credentialTypeName: string) {
 						},
 					]"
 					data-test-id="node-credentials-select"
+					@click="onCredentialFieldClick"
 				>
 					<div :class="$style.selectContainer">
-						<N8nSelect
+						<N8nCombobox2
 							ref="selectRefs"
-							:model-value="getSelectedId(type)"
+							:model-value="selectedMenuValue(type)"
+							:items="credentialMenuItems(type, options)"
 							:placeholder="getSelectPlaceholder(type.name, getIssues(type.name))"
+							:icon="selectedCredentialIcon(type.name)"
 							size="small"
-							filterable
-							:filter-method="setFilter"
-							:popper-class="$style.selectPopper"
+							open-on-click
+							ignore-filter
+							empty-text=" "
+							:content-class="$style.selectPopper"
 							:class="{
 								[$style.selectWithIcon]: !!selectedCredentialIcon(type.name),
 								[$style.selectWithDynamic]: isCredentialResolvable(type.name),
 								[$style.selectWithBalance]: showBalanceIndicator(type.name),
 							}"
-							@update:model-value="(value: string) => onCredentialOptionSelected(type, value)"
-							@visible-change="(isVisible: boolean) => onSelectVisibleChange(type.name, isVisible)"
-							@blur="emit('blur', 'credentials')"
+							@update:model-value="onCredentialMenuValue(type, $event)"
+							@update:open="(isVisible: boolean) => onSelectVisibleChange(type.name, isVisible)"
+							@update:search-term="(term: string) => onCredentialSearch(type.name, term)"
+							@focusout="onPickerFocusOut(type.name, $event)"
 						>
-							<template v-if="selectedCredentialIcon(type.name)" #prefix>
-								<N8nIcon
-									:icon="selectedCredentialIcon(type.name)!"
-									size="large"
-									:class="$style.optionIcon"
-								/>
+							<template #label="{ item }">
+								<span :data-test-id="groupTestId(item)">{{ item.label }}</span>
 							</template>
-							<N8nOption
-								v-if="showN8nCreditsOption(type.name)"
-								:key="AI_GATEWAY_MANAGED_TAG"
-								data-test-id="node-credentials-select-item-n8n-credits"
-								:label="N8N_CREDITS_LABEL"
-								:value="AI_GATEWAY_MANAGED_TAG"
-							>
-								<div :class="$style.credentialOption">
-									<N8nIcon icon="wallet" size="large" :class="$style.optionIcon" />
-									<N8nText :class="$style.optionName">
-										{{ N8N_CREDITS_LABEL }}
-									</N8nText>
-									<N8nBadge
-										v-if="balancePill"
-										size="xxsmall"
-										:variant="balancePill.type === 'danger' ? 'danger' : 'success'"
-									>
-										{{ balancePill.text }}
-									</N8nBadge>
-									<N8nIcon
-										v-if="isAiGatewayManagedCredentials(type.name)"
-										icon="check"
-										size="large"
-										:class="$style.checkIcon"
-									/>
-								</div>
-							</N8nOption>
-							<template v-for="row in buildCredentialRows(type.name, options)" :key="row.key">
-								<N8nOption
-									v-if="row.kind === 'header'"
-									:data-test-id="`node-credentials-select-group-${row.key}`"
-									:class="$style.credentialGroupHeader"
-									:label="row.label"
-									:value="row.key"
-									disabled
-								>
-									<N8nText size="small" color="text-light" bold>{{ row.label }}</N8nText>
-								</N8nOption>
-								<N8nOption
-									v-else-if="row.kind === 'current'"
-									:data-test-id="`node-credentials-select-item-${row.id}`"
-									:class="{ [$style.unusableOption]: !row.usable }"
-									:label="row.name"
-									:value="row.id"
-									:disabled="!row.usable && !row.selectable"
-								>
-									<N8nTooltip
-										as-child
-										:disabled="row.usable"
-										:content="unusableTooltip(row.credential)"
-										:offset="16"
-										placement="top"
-									>
-										<div :class="$style.credentialOption">
-											<N8nIcon
-												:icon="row.usable ? 'key-round' : 'user-lock'"
-												size="large"
-												:class="$style.optionIcon"
-											/>
-											<div :class="$style.credentialOptionName">
-												<N8nText :class="$style.optionName">{{ row.name }}</N8nText>
-											</div>
-											<N8nText
-												size="small"
-												color="text-light"
-												:class="$style.optionMeta"
-												data-test-id="node-credentials-select-item-owner-meta"
-											>
-												{{ row.meta }}
-											</N8nText>
-											<N8nIcon
-												v-if="getSelectedId(type) === row.id"
-												icon="check"
-												size="large"
-												:class="$style.checkIcon"
-											/>
-										</div>
-									</N8nTooltip>
-								</N8nOption>
-								<!-- A press on a disabled row would move the focus out of the search input, so typing would stop filtering. -->
-								<N8nOption
-									v-else
-									:data-test-id="`node-credentials-select-item-${row.option.id}`"
-									:class="{ [$style.restrictedOption]: row.restriction }"
-									:label="row.option.name"
-									:value="row.option.id"
-									:disabled="row.restriction !== null"
-									@mousedown="(event: MouseEvent) => row.restriction && event.preventDefault()"
-								>
-									<div :class="$style.credentialOption">
-										<N8nIcon
-											:icon="row.option.isResolvable ? 'user-round' : 'key-round'"
-											size="large"
-											:class="$style.optionIcon"
-										/>
-										<div :class="$style.credentialOptionName">
-											<N8nText :class="$style.optionName">{{ row.option.name }}</N8nText>
-											<N8nTooltip
-												v-if="isPrivateCredentialsEnabled && row.option.isResolvable"
-												placement="top"
-											>
-												<template #content>{{
-													i18n.baseText('credentials.private.tooltip')
-												}}</template>
-												<N8nIcon
-													icon="user-round-key"
-													size="small"
-													data-test-id="credential-option-private-badge"
-												/>
-											</N8nTooltip>
-										</div>
-										<N8nText size="small" color="text-light" :class="$style.optionMeta">
-											{{
-												row.option.isResolvable
-													? i18n.baseText(
-															'credentialEdit.credentialConfig.credentialType.endUser.title',
-														)
-													: row.option.typeDisplayName
-											}}
-										</N8nText>
-										<CredentialTypeRestrictedMarker
-											telemetry-source="node_credentials"
-											v-if="openedCredentialSelectTypes.has(type.name) && row.restriction"
-											:name="row.option.typeDisplayName"
-											:restriction="row.restriction"
-											@contact-admin="
-												(audience) => requestContactAdmin(row.option.typeDisplayName, audience)
-											"
-										/>
-										<N8nIcon
-											v-if="getSelectedId(type) === row.option.id"
-											icon="check"
-											size="large"
-											:class="$style.checkIcon"
-										/>
-									</div>
-								</N8nOption>
-							</template>
-							<template #empty> </template>
-							<template #footer>
+							<template #item="{ item }">
 								<button
+									v-if="item.value === NEW_CREDENTIAL_ITEM_VALUE"
 									type="button"
 									data-test-id="node-credentials-select-item-new"
-									:class="[$style.newCredential]"
+									:class="[$style.newCredential, $style.menuCreate]"
 									:disabled="!canCreateCredentialType(type.name)"
+									@mousedown.prevent
 									@click="onClickCreateCredential(type)"
 								>
 									<N8nIcon size="large" icon="plus" :class="$style.optionIcon" />
@@ -2020,8 +2097,98 @@ async function onQuickConnectSignIn(credentialTypeName: string) {
 										data-test-id="node-credentials-select-item-new-restricted"
 									/>
 								</button>
+								<!-- A press on a disabled row keeps the focus in the search input. -->
+								<div
+									v-else
+									:data-test-id="asMenuOption(item).testId"
+									data-credential-option
+									:class="[
+										$style.optionRow,
+										{
+											'is-disabled': item.disabled,
+											[$style.unusableOption]:
+												asMenuOption(item).kind === 'current' &&
+												asMenuOption(item).usable === false,
+											[$style.restrictedOption]: asMenuOption(item).restriction,
+										},
+									]"
+									@mousedown="
+										(event: MouseEvent) => asMenuOption(item).restriction && event.preventDefault()
+									"
+									@click="onOptionRowClick"
+								>
+									<N8nCombobox2Item v-bind="item">
+										<template #item-label>
+											<N8nTooltip
+												v-if="asMenuOption(item).kind === 'current'"
+												as-child
+												:disabled="asMenuOption(item).usable !== false"
+												:content="asMenuOption(item).unusableTooltip"
+												:offset="16"
+												placement="top"
+											>
+												<span :class="$style.menuLabel">
+													<N8nText :class="$style.optionName">{{ item.label }}</N8nText>
+													<N8nText
+														v-if="asMenuOption(item).secondary"
+														size="small"
+														color="text-light"
+														:class="$style.optionMeta"
+														data-test-id="node-credentials-select-item-owner-meta"
+													>
+														{{ asMenuOption(item).secondary }}
+													</N8nText>
+												</span>
+											</N8nTooltip>
+											<span v-else :class="$style.menuLabel">
+												<N8nText :class="$style.optionName">{{ item.label }}</N8nText>
+												<N8nTooltip v-if="asMenuOption(item).showPrivateBadge" placement="top">
+													<template #content>{{
+														i18n.baseText('credentials.private.tooltip')
+													}}</template>
+													<N8nIcon
+														icon="user-round-key"
+														size="small"
+														data-test-id="credential-option-private-badge"
+													/>
+												</N8nTooltip>
+												<N8nBadge
+													v-if="asMenuOption(item).pillText"
+													size="xxsmall"
+													:variant="asMenuOption(item).pillDanger ? 'danger' : 'success'"
+												>
+													{{ asMenuOption(item).pillText }}
+												</N8nBadge>
+												<N8nText
+													v-if="asMenuOption(item).secondary"
+													size="small"
+													color="text-light"
+													:class="$style.optionMeta"
+												>
+													{{ asMenuOption(item).secondary }}
+												</N8nText>
+												<CredentialTypeRestrictedMarker
+													v-if="
+														openedCredentialSelectTypes.has(type.name) &&
+														asMenuOption(item).restriction
+													"
+													telemetry-source="node_credentials"
+													:name="asMenuOption(item).markerName ?? item.label"
+													:restriction="asMenuOption(item).restriction!"
+													@contact-admin="
+														(audience) =>
+															requestContactAdmin(
+																asMenuOption(item).markerName ?? item.label,
+																audience,
+															)
+													"
+												/>
+											</span>
+										</template>
+									</N8nCombobox2Item>
+								</div>
 							</template>
-						</N8nSelect>
+						</N8nCombobox2>
 						<div
 							v-if="showBalanceIndicator(type.name)"
 							data-test-id="credential-balance-indicator"
@@ -2159,45 +2326,29 @@ async function onQuickConnectSignIn(credentialTypeName: string) {
 }
 
 .selectPopper {
-	:global(.el-select-dropdown__list) {
-		padding: var(--spacing--4xs) 0;
+	:global([role='status']) {
+		display: none;
 	}
+}
 
-	// Keep the footer divider full-width while the create row keeps the same
-	// inset hover shape as the options above it.
-	:global(.el-select-dropdown__footer) {
-		padding: var(--spacing--4xs) 0;
-		border-top: var(--border);
-	}
+.optionRow {
+	display: contents;
+}
 
-	:global(.el-select-dropdown__item) {
-		display: flex;
-		align-items: center;
-		height: auto;
-		margin: 0 var(--spacing--4xs);
-		padding: var(--spacing--4xs) var(--spacing--2xs);
-		line-height: var(--line-height--md);
-		border-radius: var(--radius);
-	}
+.menuLabel {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--2xs);
+	min-width: 0;
+	width: 100%;
+}
 
-	:global(.el-select-dropdown__item.selected) {
-		color: var(--color--text--shade-1);
-		font-weight: var(--font-weight--regular);
-	}
-
-	:has(.newCredential:hover) :global(.hover) {
-		background-color: transparent;
-	}
-
-	&:not(:has(li)) {
-		:global(.el-select-dropdown__footer) {
-			border-top: none;
-		}
-
-		.newCredential {
-			border-radius: var(--radius);
-		}
-	}
+.emptyTrigger {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--spacing--3xs);
+	min-width: 0;
+	font-weight: var(--font-weight--medium);
 }
 
 .warning {
@@ -2278,27 +2429,9 @@ async function onQuickConnectSignIn(credentialTypeName: string) {
 	display: grid;
 	grid-template-areas: 'control';
 
-	> :global(.n8n-select),
+	> :first-child,
 	.balanceIndicator {
 		grid-area: control;
-	}
-
-	:global(.el-input__prefix-inner > :last-child) {
-		margin-right: var(--spacing--3xs);
-	}
-
-	:global(.el-select .el-input__prefix) {
-		left: var(--credential-select-side-padding);
-	}
-
-	// Element Plus does not update `el-input--prefix` when the prefix slot
-	// appears or disappears after mount, so key the padding on our own class.
-	:global(.el-select .el-input .el-input__inner) {
-		padding-left: var(--credential-select-side-padding);
-	}
-
-	.selectWithIcon :global(.el-select .el-input .el-input__inner) {
-		padding-left: var(--credential-select-label-padding);
 	}
 }
 
@@ -2394,19 +2527,11 @@ async function onQuickConnectSignIn(credentialTypeName: string) {
 // grows past this if content is longer. el-select pins the popper min-width
 // inline, hence the important.
 .entryPopper {
-	min-width: calc(var(--spacing--5xl) + var(--spacing--2xl)) !important;
+	min-width: calc(var(--spacing--5xl) + var(--spacing--2xl));
 
-	// The entry menu is invitational, so it keeps the footer spacing but skips
-	// the divider used by the regular credential menu.
-	:global(.el-select-dropdown__footer) {
+	// The entry menu is invitational, so it skips the divider above the create row.
+	> :global(:last-child) {
 		border-top: none;
-	}
-
-	// The popper is wider than the compact trigger; keep the arrow centered on
-	// the popup instead of the trigger (popper.js positions it inline).
-	:global(.el-popper__arrow) {
-		left: 50% !important;
-		transform: translateX(-50%);
 	}
 }
 
@@ -2451,16 +2576,12 @@ async function onQuickConnectSignIn(credentialTypeName: string) {
 	gap: var(--spacing--3xs);
 }
 
-.selectWithDynamic {
-	:global(.el-input__inner) {
-		padding-right: 80px;
-	}
+.selectWithDynamic :global(input) {
+	padding-inline-end: 80px;
 }
 
-.selectWithBalance {
-	:global(.el-input__inner) {
-		padding-right: 35px;
-	}
+.selectWithBalance :global(input) {
+	padding-inline-end: 35px;
 }
 
 // Non-interactive status pill rendered over the select, like .dynamicIndicator.
@@ -2517,6 +2638,13 @@ async function onQuickConnectSignIn(credentialTypeName: string) {
 
 .dynamicIndicatorReadonly {
 	right: var(--spacing--xs);
+}
+
+.menuCreate {
+	width: 100%;
+	margin: var(--spacing--4xs) 0 0;
+	border-top: var(--border);
+	border-radius: 0;
 }
 
 .newCredential {
@@ -2657,40 +2785,11 @@ async function onQuickConnectSignIn(credentialTypeName: string) {
 	min-width: 0;
 	max-width: 100%;
 
-	:global(.el-select),
-	:global(.el-input) {
+	:global([data-test-id='select-trigger']) {
 		width: fit-content;
 		max-width: 100%;
-	}
-
-	:global(.el-select .el-input__prefix) {
-		left: var(--empty-select-side-padding);
-	}
-
-	:global(.el-select .el-input__suffix) {
-		right: var(--empty-select-side-padding);
-	}
-
-	:global(.el-input__prefix-inner > :last-child) {
-		margin-right: var(--empty-select-gap);
-	}
-
-	:global(.el-select .el-input.el-input--prefix .el-input__inner) {
-		field-sizing: content;
-		width: auto;
-		min-width: 0;
 		height: var(--empty-select-height);
 		min-height: var(--empty-select-height);
-		line-height: var(--empty-select-height);
-		padding-left: var(--empty-select-label-padding);
-		padding-right: var(--empty-select-label-padding);
-		caret-color: transparent;
-		font-weight: var(--font-weight--medium);
-
-		&::placeholder {
-			color: var(--color--text--shade-1);
-			opacity: 1;
-		}
 	}
 }
 </style>
