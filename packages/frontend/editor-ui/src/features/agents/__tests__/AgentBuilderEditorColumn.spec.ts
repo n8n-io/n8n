@@ -81,8 +81,10 @@ vi.mock('@n8n/design-system', () => ({
 	},
 	N8nSegmentControl: { template: '<div />', props: ['modelValue', 'options'] },
 	N8nScrollArea: { template: '<div><slot /></div>', props: ['maxHeight', 'type'] },
-	N8nSwitch: { template: '<button data-test-id="agent-memory-toggle"></button>' },
-	N8nSwitch2: { template: '<button />', props: ['modelValue', 'disabled'] },
+	N8nSwitch: {
+		template: '<button data-test-id="agent-memory-toggle"></button>',
+		props: ['modelValue', 'disabled'],
+	},
 	N8nText: { template: '<span><slot /></span>', props: ['tag', 'bold', 'size', 'color'] },
 	N8nTabs: {
 		name: 'N8nTabs',

@@ -1,19 +1,27 @@
+import type { PutProjectExecutionLimitDto } from '@n8n/api-types';
 import { isForeignKeyConstraintError, ProjectRepository, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError, NotFoundError } from '@n8n/errors';
 
-import { ExecutionLimitAssignmentRepository } from './execution-limit-assignment.repository';
+import {
+	ExecutionLimitAssignmentRepository,
+	type PolicyAssignmentRow,
+} from './execution-limit-assignment.repository';
 import { rejectAboveInstanceLimit, toValidLimits } from './execution-limit-policy-input';
 import { ExecutionLimitPolicyRepository } from './execution-limit-policy.repository';
+import { resolveProjectPolicies, toProjectLimits } from './execution-limit-rules';
 import { ExecutionLimitWriter, policySavedReport, unaudited } from './execution-limit.writer';
 import type {
 	AssignablePolicyScope,
 	ExecutionLimits,
 	LimitPolicySaved,
 	LimitWriteActor,
+	LimitWriteReport,
 	Page,
 	PageRequest,
+	ProjectLimits,
 	ProjectOfPolicy,
+	SharedPolicy,
 } from './execution-limits.types';
 
 /**
@@ -37,21 +45,21 @@ export class ExecutionLimitAssignmentService {
 		policyId: string,
 		requestedProjectIds: string[],
 		actor: LimitWriteActor,
-	): Promise<void> {
+	): Promise<SharedPolicy> {
 		const projectIds = [...new Set(requestedProjectIds)];
 		await this.rejectUnlessTeamProjects(projectIds);
 
-		await this.notFoundIfProjectWasDeleted(
+		return await this.notFoundIfProjectWasDeleted(
 			async () =>
 				await this.writer.commit(actor, async (ctx) => {
-					const storedId = await this.getPolicyIdOrFail(policyId, ctx);
-					await this.assignmentRepository.assignSharedPolicyToProjects(storedId, projectIds, ctx);
+					const policy = await this.getPolicyOrFail(policyId, ctx);
+					await this.assignmentRepository.assignSharedPolicyToProjects(policy.id, projectIds, ctx);
 
-					return unaudited(undefined, {
+					return unaudited(policy, {
 						kind: 'assignmentsUpdated',
 						action: 'assigned',
 						target: 'projects',
-						policyId: storedId,
+						policyId: policy.id,
 						projectCount: projectIds.length,
 					});
 				}),
@@ -59,7 +67,7 @@ export class ExecutionLimitAssignmentService {
 	}
 
 	async listProjectsOfPolicy(policyId: string, page: PageRequest): Promise<Page<ProjectOfPolicy>> {
-		const storedId = await this.getPolicyIdOrFail(policyId, {});
+		const { id: storedId } = await this.getPolicyOrFail(policyId, {});
 
 		return await this.assignmentRepository.findProjectsOfPolicy(storedId, page, {});
 	}
@@ -78,7 +86,7 @@ export class ExecutionLimitAssignmentService {
 		await this.rejectUnlessTeamProjects(projectIds);
 
 		await this.writer.commit(actor, async (ctx) => {
-			const storedId = await this.getPolicyIdOrFail(policyId, ctx);
+			const { id: storedId } = await this.getPolicyOrFail(policyId, ctx);
 			await this.assignmentRepository.unassignSharedPolicyFromProjects(storedId, projectIds, ctx);
 
 			return unaudited(undefined, {
@@ -91,6 +99,24 @@ export class ExecutionLimitAssignmentService {
 		});
 	}
 
+	/** Gives a team project a shared policy or project-specific limits, replacing what it had. */
+	async setProjectLimit(
+		projectId: string,
+		write: PutProjectExecutionLimitDto,
+		actor: LimitWriteActor,
+	): Promise<ProjectLimits> {
+		if (write.source === 'project') {
+			return await this.setProjectSpecificLimits(projectId, write, actor);
+		}
+
+		const { id, name, ...limits } = await this.assignPolicyToProjects(
+			write.policyId,
+			[projectId],
+			actor,
+		);
+		return { ...limits, policy: { id, name } };
+	}
+
 	/**
 	 * Sets the project-specific limits of a team project. They replace the shared policy that
 	 * the project has. Changed limits cannot be above the instance limit.
@@ -99,7 +125,7 @@ export class ExecutionLimitAssignmentService {
 		projectId: string,
 		limits: ExecutionLimits,
 		actor: LimitWriteActor,
-	): Promise<ExecutionLimits> {
+	): Promise<ProjectLimits> {
 		const validLimits = toValidLimits(limits);
 		await this.rejectUnlessTeamProjects([projectId]);
 
@@ -108,25 +134,46 @@ export class ExecutionLimitAssignmentService {
 				await this.writer.commit(actor, async (ctx, settings) => {
 					const current = await this.assignmentRepository.findProjectSpecificLimits(projectId, ctx);
 					rejectAboveInstanceLimit(validLimits, settings, current);
-					await this.assignmentRepository.setProjectSpecificLimits(projectId, validLimits, ctx);
+					const policyId = await this.assignmentRepository.setProjectSpecificLimits(
+						projectId,
+						validLimits,
+						ctx,
+					);
 
 					return unaudited(
-						validLimits,
+						{ ...validLimits, policy: { id: policyId, name: null } },
 						ownLimitsReport(current ? 'updated' : 'created', validLimits),
 					);
 				}),
 		);
 	}
 
-	/** Deletes the project-specific limits of a project. A shared policy of the project stays. */
-	async removeProjectSpecificLimits(projectId: string, actor: LimitWriteActor): Promise<void> {
+	/**
+	 * Returns the limit that applies to a team project, read from the database so it shows
+	 * the last write. Several policies resolve to the stricter one, as at an execution start.
+	 */
+	async getProjectLimits(projectId: string): Promise<ProjectLimits | null> {
+		await this.rejectUnlessTeamProjects([projectId]);
+
+		const rows = await this.assignmentRepository.findAssignmentsOfProjects([projectId], {});
+		const row = resolveProjectPolicies(rows).byProject.get(projectId);
+
+		return row ? toProjectLimits(row) : null;
+	}
+
+	/** Removes the shared policy or the project-specific limits of a team project. */
+	async removeProjectLimits(projectId: string, actor: LimitWriteActor): Promise<void> {
+		await this.rejectUnlessTeamProjects([projectId]);
+		// A project with no limit skips the settings lock and the reload of every process.
+		// A write that races this read is safe: the last write wins.
+		const rows = await this.assignmentRepository.findAssignmentsOfProjects([projectId], {});
+		if (rows.length === 0) return;
+
 		await this.writer.commit(actor, async (ctx) => {
-			const current = await this.assignmentRepository.findProjectSpecificLimits(projectId, ctx);
-			if (!current) return unaudited(undefined);
+			const current = await this.assignmentRepository.findAssignmentsOfProjects([projectId], ctx);
+			await this.assignmentRepository.removeAllAssignmentsOfProject(projectId, ctx);
 
-			await this.assignmentRepository.removeProjectSpecificLimits([projectId], ctx);
-
-			return unaudited(undefined, ownLimitsReport('deleted', current));
+			return unaudited(undefined, removedLimitsReport(current));
 		});
 	}
 
@@ -137,7 +184,7 @@ export class ExecutionLimitAssignmentService {
 		actor: LimitWriteActor,
 	): Promise<void> {
 		await this.writer.commit(actor, async (ctx) => {
-			const storedId = await this.getPolicyIdOrFail(policyId, ctx);
+			const { id: storedId } = await this.getPolicyOrFail(policyId, ctx);
 			await this.assignmentRepository.replaceScopeAssignment(storedId, scope, ctx);
 
 			return unaudited(undefined, {
@@ -214,11 +261,11 @@ export class ExecutionLimitAssignmentService {
 	}
 
 	// Use the returned id: Postgres accepts a uuid in any case and returns it in lower case.
-	private async getPolicyIdOrFail(policyId: string, ctx: OperationContext): Promise<string> {
+	private async getPolicyOrFail(policyId: string, ctx: OperationContext): Promise<SharedPolicy> {
 		const policy = await this.policyRepository.findSharedPolicy(policyId, ctx);
 		if (!policy) throw new NotFoundError(`The execution limit policy ${policyId} does not exist`);
 
-		return policy.id;
+		return policy;
 	}
 
 	private async rejectUnlessTeamProjects(projectIds: string[]): Promise<void> {
@@ -260,4 +307,21 @@ function ownLimitsReport(
 		maxExecutions,
 		projectCount: action === 'deleted' ? 0 : 1,
 	});
+}
+
+// Assigning one kind of limit replaces the other, so a project has one kind to report.
+function removedLimitsReport(rows: PolicyAssignmentRow[]): LimitWriteReport | undefined {
+	const own = rows.find(({ name }) => name === null);
+	if (own) return ownLimitsReport('deleted', own);
+
+	const shared = rows[0];
+	if (!shared) return undefined;
+
+	return {
+		kind: 'assignmentsUpdated',
+		action: 'unassigned',
+		target: 'projects',
+		policyId: shared.policyId,
+		projectCount: 1,
+	};
 }

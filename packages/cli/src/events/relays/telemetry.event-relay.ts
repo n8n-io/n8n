@@ -445,6 +445,7 @@ export class TelemetryEventRelay extends EventRelay {
 			'mcp-server-tool-added': (event) => this.mcpServerToolAdded(event),
 			'mcp-server-tool-updated': (event) => this.mcpServerToolUpdated(event),
 			'mcp-server-tool-removed': (event) => this.mcpServerToolRemoved(event),
+			'mcp-server-builder-action-failed': (event) => this.mcpServerBuilderActionFailed(event),
 			'mcp-server-tool-called': (event) => this.mcpServerToolCalled(event),
 			'mcp-server-skill-read': (event) => this.mcpServerSkillRead(event),
 			'mcp-server-agent-run-stopped': (event) => this.mcpServerAgentRunStopped(event),
@@ -816,6 +817,31 @@ export class TelemetryEventRelay extends EventRelay {
 				tool_id: toolId,
 				tool_kind: toolKind,
 				tool_age_seconds: toolAgeSeconds,
+				source,
+				thread_id: threadId,
+			},
+		);
+	}
+
+	private mcpServerBuilderActionFailed({
+		action,
+		errorReason,
+		errorName,
+		serverId,
+		toolKind,
+		userId,
+		source,
+		threadId,
+	}: RelayEventMap['mcp-server-builder-action-failed']) {
+		this.telemetry.track(
+			TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.CUSTOM_MCP_SERVER_BUILDER_ACTION_FAILED,
+			{
+				action,
+				error_reason: errorReason,
+				error_name: errorName,
+				server_id: serverId,
+				tool_kind: toolKind,
+				user_id: userId,
 				source,
 				thread_id: threadId,
 			},
@@ -2041,6 +2067,9 @@ export class TelemetryEventRelay extends EventRelay {
 		uiContext,
 		source = 'ui',
 	}: RelayEventMap['workflow-created']) {
+		// The Assistant reports its builds through its own events.
+		if (source === 'n8n-ai') return;
+
 		const { nodeGraph } = TelemetryHelpers.generateNodesGraph(workflow, this.nodeTypes);
 
 		this.telemetry.track('User created workflow', {

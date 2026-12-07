@@ -18,6 +18,7 @@ export const frontendConfig = defineConfig({
 		'@stylistic/member-delimiter-style': 'off',
 		'unicorn/filename-case': 'off',
 		'@n8n/design-system/no-direct-component-imports': 'error',
+		'@n8n/design-system/no-removed-components': 'error',
 		'typescript/no-deprecated': 'off',
 		// The base layer leaves this rule off, because its fixer can remove an
 		// import that `emitDecoratorMetadata` needs. No frontend package uses decorators.
