@@ -176,7 +176,7 @@ export class ExecutionLimitAssignmentService {
 			if (!policy) throw new NotFoundError(`The execution limit policy ${policyId} does not exist`);
 			if (policy.name === null) {
 				throw new BadRequestError(
-					`The execution limit policy ${policyId} holds the limits of one project. Give a scope a named policy.`,
+					`The execution limit policy ${policyId} holds the limits of one project. Give the scope a named policy.`,
 				);
 			}
 			await this.assignmentRepository.replaceScopeAssignment(policy.id, scope, ctx);
