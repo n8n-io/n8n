@@ -190,11 +190,12 @@ const hasRegisterFunction = (hookFile: unknown): hookFile is { register: Registe
 const isPlainError = (error: unknown): error is Error =>
 	error instanceof Error && Object.getPrototypeOf(error) === Error.prototype;
 
+// Matches `reportError` in `response-helper.ts`, which treats status codes up to 404 as client errors.
 const isClientResponseError = (error: unknown): boolean =>
 	error instanceof Error &&
 	isResponseError(error) &&
 	error.httpStatusCode >= 400 &&
-	error.httpStatusCode < 500;
+	error.httpStatusCode <= 404;
 
 @Service()
 export class ExternalHooks {
@@ -291,14 +292,17 @@ export class ExternalHooks {
 
 				// Cloud `workflow.preExecute` hooks throw a plain Error for expected business-gate
 				// refusals (such as trial-ended or execution-limit messages).
-				// `user.profile.beforeUpdate` hooks throw 4xx response errors for expected profile
-				// update rejections. Report all other hook failures as fatal.
+				// `user.profile.beforeUpdate` hooks throw 400-404 response errors for both expected
+				// profile update rejections and upstream dashboard failures, so report them at
+				// warning instead of fatal. Report all other hook failures as fatal.
 				const isExpectedPreExecuteGate = hookName === 'workflow.preExecute' && isPlainError(cause);
-				const isExpectedProfileUpdateRejection =
-					hookName === 'user.profile.beforeUpdate' && isClientResponseError(cause);
-				if (!isExpectedPreExecuteGate && !isExpectedProfileUpdateRejection) {
+				if (!isExpectedPreExecuteGate) {
 					const error = new UnexpectedError(`External hook "${hookName}" failed`, { cause });
-					this.errorReporter.error(error, { level: 'fatal' });
+					const isProfileUpdateClientError =
+						hookName === 'user.profile.beforeUpdate' && isClientResponseError(cause);
+					this.errorReporter.error(error, {
+						level: isProfileUpdateClientError ? 'warning' : 'fatal',
+					});
 				}
 
 				// Throw original error, so that hooks control the error returned to use

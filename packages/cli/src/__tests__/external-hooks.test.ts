@@ -12,7 +12,14 @@ import { Person, ServiceAccount, ServiceAccountDetails } from '@n8n/db';
 import type { Repository } from '@n8n/typeorm';
 import type { ErrorReporter } from 'n8n-core';
 import type { IWorkflowBase, Workflow } from 'n8n-workflow';
-import { BadRequestError, ForbiddenError, InternalServerError, UnexpectedError } from '@n8n/errors';
+import {
+	BadRequestError,
+	ConflictError,
+	ForbiddenError,
+	InternalServerError,
+	NotFoundError,
+	UnexpectedError,
+} from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
 import { ExternalHooks, toWorkflowLifecycleHookActor } from '@/external-hooks';
@@ -260,13 +267,25 @@ describe('ExternalHooks', () => {
 				expect(errorReporter.error).not.toHaveBeenCalled();
 			});
 
-			// IAM-1455: External hooks throw duck-typed 4xx response errors to reject
-			// profile updates. Do not report these expected client errors as fatal.
-			it('should not report to errorReporter when rejecting with a duck-typed 4xx response error', async () => {
-				const hookError = Object.assign(new Error('Profile update rejected'), {
-					httpStatusCode: 400,
-					errorCode: 400,
-				});
+			// IAM-1455: External hooks throw duck-typed 400-404 response errors both for expected
+			// profile update rejections and upstream dashboard failures. Report them at warning
+			// instead of fatal.
+			it.each([
+				[
+					'duck-typed 400 error',
+					Object.assign(new Error('Profile update rejected'), {
+						httpStatusCode: 400,
+						errorCode: 400,
+					}),
+				],
+				[
+					'duck-typed 404 error',
+					Object.assign(new Error('Profile not found'), {
+						httpStatusCode: 404,
+						errorCode: 404,
+					}),
+				],
+			])('should report %s at warning level instead of fatal', async (_errorName, hookError) => {
 				externalHooks.registerHook(
 					'user.profile.beforeUpdate',
 					vi.fn().mockRejectedValueOnce(hookError),
@@ -276,38 +295,52 @@ describe('ExternalHooks', () => {
 					externalHooks.run('user.profile.beforeUpdate', profileUpdateArgs),
 				).rejects.toBe(hookError);
 
-				expect(errorReporter.error).not.toHaveBeenCalled();
+				expect(errorReporter.error).toHaveBeenCalledTimes(1);
+				const [reportedError, options] = errorReporter.error.mock.calls[0];
+				expect(reportedError).toBeInstanceOf(UnexpectedError);
+				expect((reportedError as UnexpectedError).cause).toBe(hookError);
+				expect(options).toEqual({ level: 'warning' });
 				expect(logger.error).toHaveBeenCalledWith(
 					'There was a problem running hook "user.profile.beforeUpdate"',
 				);
 			});
 
-			// IAM-1455: Do not report expected 4xx ResponseError rejections as fatal.
+			// IAM-1455: Report 400-404 ResponseError rejections at warning level instead of fatal.
 			it.each([
 				['BadRequestError', new BadRequestError('Invalid profile update')],
 				['ForbiddenError', new ForbiddenError('Profile update is forbidden')],
-			])(
-				'should not report to errorReporter when rejecting with a %s',
-				async (_errorName, clientError) => {
-					externalHooks.registerHook(
-						'user.profile.beforeUpdate',
-						vi.fn().mockRejectedValueOnce(clientError),
-					);
+				['NotFoundError', new NotFoundError('Profile not found')],
+			])('should report %s at warning level instead of fatal', async (_errorName, clientError) => {
+				externalHooks.registerHook(
+					'user.profile.beforeUpdate',
+					vi.fn().mockRejectedValueOnce(clientError),
+				);
 
-					await expect(
-						externalHooks.run('user.profile.beforeUpdate', profileUpdateArgs),
-					).rejects.toBe(clientError);
+				await expect(
+					externalHooks.run('user.profile.beforeUpdate', profileUpdateArgs),
+				).rejects.toBe(clientError);
 
-					expect(errorReporter.error).not.toHaveBeenCalled();
-					expect(logger.error).toHaveBeenCalledWith(
-						'There was a problem running hook "user.profile.beforeUpdate"',
-					);
-				},
-			);
+				expect(errorReporter.error).toHaveBeenCalledTimes(1);
+				const [reportedError, options] = errorReporter.error.mock.calls[0];
+				expect(reportedError).toBeInstanceOf(UnexpectedError);
+				expect((reportedError as UnexpectedError).cause).toBe(clientError);
+				expect(options).toEqual({ level: 'warning' });
+				expect(logger.error).toHaveBeenCalledWith(
+					'There was a problem running hook "user.profile.beforeUpdate"',
+				);
+			});
 
 			it.each([
 				['plain Error', new Error('Unexpected failure')],
 				['TypeError', new TypeError('Cannot read properties of undefined')],
+				['ConflictError (409)', new ConflictError('Profile update conflict')],
+				[
+					'duck-typed 409 error',
+					Object.assign(new Error('Profile update conflict'), {
+						httpStatusCode: 409,
+						errorCode: 409,
+					}),
+				],
 				['InternalServerError', new InternalServerError('Upstream service error')],
 				[
 					'duck-typed 5xx error',

@@ -20,7 +20,7 @@ import {
 	UserRepository,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
-import { BadRequestError, ForbiddenError, NotFoundError } from '@n8n/errors';
+import { BadRequestError, ForbiddenError, NotFoundError, UnexpectedError } from '@n8n/errors';
 import type { Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { ErrorReporter } from 'n8n-core';
@@ -200,7 +200,7 @@ describe('MeController', () => {
 			await expect(execution).rejects.toThrow('Invalid name');
 		});
 
-		it('should return 4xx without reporting when user.profile.beforeUpdate rejects with a duck-typed 4xx error', async () => {
+		it('should return 400 and report at warning level when user.profile.beforeUpdate rejects with a duck-typed 400 error', async () => {
 			const errorReporter = mockInstance(ErrorReporter);
 			errorReporter.error.mockReset();
 			userService.update.mockClear();
@@ -260,7 +260,11 @@ describe('MeController', () => {
 			)(req, res);
 
 			expect(userService.update).not.toHaveBeenCalled();
-			expect(errorReporter.error).not.toHaveBeenCalled();
+			expect(errorReporter.error).toHaveBeenCalledTimes(1);
+			const [reportedError, options] = errorReporter.error.mock.calls[0];
+			expect(reportedError).toBeInstanceOf(UnexpectedError);
+			expect((reportedError as UnexpectedError).cause).toBe(hookError);
+			expect(options).toEqual({ level: 'warning' });
 			expect(res.status).toHaveBeenCalledWith(400);
 			expect(res.json).toHaveBeenCalledWith(
 				expect.objectContaining({
