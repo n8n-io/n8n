@@ -85,7 +85,8 @@ function isAccessHandleBusy(error: unknown): boolean {
 		typeof error === 'object' &&
 		error !== null &&
 		'name' in error &&
-		error.name === 'NoModificationAllowedError'
+		// Safari reports a held handle as `InvalidStateError`.
+		(error.name === 'NoModificationAllowedError' || error.name === 'InvalidStateError')
 	);
 }
 
@@ -155,7 +156,7 @@ let releaseDatabase: (() => void) | undefined;
 /**
  * Resolves when this worker holds the database lock of its build and has opened the database. The worker keeps
  * the lock until `close()` or until it ends, and then the browser gives it to the next worker.
- * Rejects when the database doesn't open, and then frees the lock.
+ * Rejects when the database doesn't open, and then frees the lock. The next call tries again.
  */
 async function whenOwner(): Promise<void> {
 	ownership ??= new Promise<void>((resolve, reject) => {
@@ -173,6 +174,10 @@ async function whenOwner(): Promise<void> {
 				});
 			})
 			.catch(reject);
+	}).catch((error: unknown) => {
+		// The next call tries again, for example after another worker freed the files.
+		ownership = undefined;
+		throw error;
 	});
 	await ownership;
 }
@@ -234,6 +239,7 @@ async function queryWithParams(sql: string, params: SQLiteParam[] = []): Promise
  */
 async function close(): Promise<void> {
 	await enqueue(async () => await closeOp(state));
+	ownership = undefined;
 	releaseDatabase?.();
 }
 
@@ -251,9 +257,6 @@ export const dataWorkerApi = {
 };
 
 export type DataWorkerApi = typeof dataWorkerApi;
-
-// Expose the API via Comlink for direct communication
-Comlink.expose(dataWorkerApi);
 
 // Also handle MessageChannel connections from the coordinator
 self.onmessage = (event: MessageEvent) => {

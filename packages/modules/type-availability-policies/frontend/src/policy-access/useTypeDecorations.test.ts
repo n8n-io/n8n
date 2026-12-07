@@ -31,6 +31,16 @@ describe('useTypeDecorations', () => {
 		vi.clearAllMocks();
 	});
 
+	it('should read types/nodes.json when the shell reports the data worker off', async () => {
+		capabilityRegistry.provide(capabilities.dataWorker, { isEnabled: () => false });
+		const decorations = useTypeDecorations('node');
+
+		await decorations.load();
+
+		expect(api.fetchNodeTypeSummaries).toHaveBeenCalled();
+		expect(decorations.decorationOf(SLACK).displayName).toBe('Slack from file');
+	});
+
 	it('should read the node type summaries from types/nodes.json without the data worker flag', async () => {
 		const decorations = useTypeDecorations('node');
 
@@ -42,7 +52,7 @@ describe('useTypeDecorations', () => {
 
 	it('should read the node types of the shell, and not types/nodes.json, with the data worker flag', async () => {
 		const load = vi.fn(async () => {});
-		capabilityRegistry.provide(capabilities.nodeTypesFromDataWorker, () => true);
+		capabilityRegistry.provide(capabilities.dataWorker, { isEnabled: () => true });
 		capabilityRegistry.provide(capabilities.typeDescriptions, {
 			load,
 			nodeTypes: () => [nodeType(1, 'Slack v1'), nodeType([2, 3], 'Slack v3')],
@@ -60,7 +70,7 @@ describe('useTypeDecorations', () => {
 	});
 
 	it('should show type names when the shell cannot load the node types', async () => {
-		capabilityRegistry.provide(capabilities.nodeTypesFromDataWorker, () => true);
+		capabilityRegistry.provide(capabilities.dataWorker, { isEnabled: () => true });
 		capabilityRegistry.provide(capabilities.typeDescriptions, {
 			load: async () => {
 				throw new Error('data worker failed');

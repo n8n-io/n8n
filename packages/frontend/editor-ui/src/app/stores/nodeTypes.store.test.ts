@@ -10,6 +10,7 @@ import type { CommunityNodeType } from '@n8n/api-types';
 const mocks = vi.hoisted(() => ({
 	rootStore: {
 		baseUrl: 'http://localhost:5678/',
+		restUrl: 'http://localhost:5678/rest',
 		restApiContext: { baseUrl: 'http://localhost:5678', pushRef: 'test' },
 		defaultLocale: 'en',
 		versionCli: '2.0.0',
@@ -20,8 +21,6 @@ const mocks = vi.hoisted(() => ({
 	getAllNodeTypes: vi.fn(),
 	getNodesInformation: vi.fn(),
 	onNodeTypesChanged: vi.fn(),
-	// Kept for the flag-off test, which checks that nothing reads one node type from the worker.
-	getNodeType: vi.fn(),
 }));
 
 vi.mock('@/app/workers/isDataWorkerEnabled', () => ({
@@ -397,6 +396,7 @@ describe('useNodeTypesStore', () => {
 					version: mocks.rootStore.versionCli,
 					locale: mocks.rootStore.defaultLocale,
 					baseUrl: mocks.rootStore.baseUrl,
+					restUrl: mocks.rootStore.restUrl,
 					browserId: expect.any(String),
 				}),
 			);
@@ -532,6 +532,17 @@ describe('useNodeTypesStore', () => {
 
 			expect(store.nodeTypes[dbNode.name]).toBeDefined();
 			expect(mocks.syncNodeTypes).toHaveBeenCalledTimes(2);
+		});
+
+		it('should reject with the cause, and not use REST, when the read from the data worker fails', async () => {
+			mocks.dataWorkerEnabled = true;
+			const error = new Error('read failed');
+			mocks.getAllNodeTypes.mockRejectedValue(error);
+			const store = useNodeTypesStore();
+
+			await expect(store.getNodeTypes()).rejects.toBe(error);
+
+			expect(nodeTypesApi.getNodeTypes).not.toHaveBeenCalled();
 		});
 
 		it('should listen for change notices once', async () => {
@@ -680,7 +691,7 @@ describe('useNodeTypesStore', () => {
 
 			await store.getNodesInformation([nodeInfo]);
 
-			expect(mocks.getNodeType).not.toHaveBeenCalled();
+			expect(mocks.initialize).not.toHaveBeenCalled();
 			expect(nodeTypesApi.getNodesInformation).toHaveBeenCalledWith(
 				mocks.rootStore.restApiContext,
 				[nodeInfo],

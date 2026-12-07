@@ -13,14 +13,6 @@ import type { AccessHandlePoolVFS } from 'wa-sqlite/src/examples/AccessHandlePoo
 import type { INodeTypeDescription } from 'n8n-workflow';
 
 /**
- * Prepared statement result from prepare_v2
- */
-export interface SQLitePreparedStatement {
-	stmt: number;
-	sql: string;
-}
-
-/**
  * SQLiteAPI type derived from wa-sqlite Factory function
  * @see https://github.com/rhashimoto/wa-sqlite#api
  */
@@ -89,13 +81,4 @@ export interface NodeTypesChangedMessage {
 export interface QueryResult {
 	columns: string[];
 	rows: unknown[][];
-}
-
-/**
- * Database table row types
- */
-export interface NodeTypeRow {
-	id: string;
-	data: string;
-	updated_at: string;
 }

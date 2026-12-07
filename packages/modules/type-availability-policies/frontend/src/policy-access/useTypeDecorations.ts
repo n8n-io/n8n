@@ -65,7 +65,7 @@ export function useTypeDecorations(kind: RestrictedTypeKind) {
 
 	// With the data worker flag on, the shell's node types are the only source of node types.
 	async function readNodeSummaries(): Promise<ReadonlyMap<string, NodeTypeSummary>> {
-		if (capabilityRegistry.tryUse(capabilities.nodeTypesFromDataWorker)?.() !== true) {
+		if (capabilityRegistry.tryUse(capabilities.dataWorker)?.isEnabled() !== true) {
 			return await fetchNodeTypeSummaries(rootStore.baseUrl);
 		}
 		const typeDescriptions = capabilityRegistry.use(capabilities.typeDescriptions);

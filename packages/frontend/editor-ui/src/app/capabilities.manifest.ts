@@ -174,6 +174,8 @@ const environmentsSettings = {
 	useVersionSwitch: useEnvironmentsVersionSwitch,
 };
 
+const dataWorker = { isEnabled: isDataWorkerEnabled };
+
 const tagNames = {
 	load: async () => {
 		await useTagsStore().fetchAll();
@@ -238,7 +240,7 @@ export const registerShellCapabilities = () => {
 	capabilityRegistry.provide(capabilities.environmentsSettings, environmentsSettings);
 	capabilityRegistry.provide(capabilities.tagNames, tagNames);
 	capabilityRegistry.provide(capabilities.typeDescriptions, typeDescriptions);
-	capabilityRegistry.provide(capabilities.nodeTypesFromDataWorker, isDataWorkerEnabled);
+	capabilityRegistry.provide(capabilities.dataWorker, dataWorker);
 	capabilityRegistry.provide(capabilities.createAppAssistantHandoff, useAppAssistantHandoff);
 	capabilityRegistry.provide(
 		capabilities.createMcpServerAssistantHandoff,

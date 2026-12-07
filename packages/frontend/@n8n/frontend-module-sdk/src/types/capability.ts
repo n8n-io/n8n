@@ -81,6 +81,16 @@ export interface McpPreferencesEntryPoints {
 	trackPromptCopied(client: string): void;
 }
 
+/** The shell's local data worker: a SQLite database in the browser that holds server data. */
+export interface DataWorker {
+	/**
+	 * Whether the data worker is on. The shell is then the only source of the data that the worker
+	 * holds, which is the node types today. Read that data through the shell (`typeDescriptions`),
+	 * and do not request it from the server.
+	 */
+	isEnabled(): boolean;
+}
+
 export interface McpExposeAllOffer {
 	/** Whether the experiment is on for this user. Reads reactive state, so call it in a `computed`. */
 	isEnabled(): boolean;

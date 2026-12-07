@@ -23,12 +23,14 @@ import { createCoordinatorState, registerTab, routeToOwner, unregisterTab } from
 const state = createCoordinatorState();
 
 // The coordinator holds this lock while it lives. A tab that gets it knows the coordinator died.
-const holdsCoordinatorLock = new Promise<void>((resolve) => {
+const holdsCoordinatorLock = new Promise<void>((resolve, reject) => {
 	const lock = withBuildScope(DATA_COORDINATOR_LOCK, buildScopeOfWorker(self.name));
-	void navigator.locks.request(lock, async () => {
-		resolve();
-		await new Promise<never>(() => {});
-	});
+	navigator.locks
+		.request(lock, async () => {
+			resolve();
+			await new Promise<never>(() => {});
+		})
+		.catch(reject);
 });
 
 // ============================================================================
@@ -90,20 +92,6 @@ const coordinatorApi = {
 	 */
 	async queryWithParams(sql: string, params: SQLiteParam[] = []) {
 		return await routeToOwner(state, async (worker) => await worker.queryWithParams(sql, params));
-	},
-
-	/**
-	 * Get the current active tab ID
-	 */
-	getActiveTabId(): string | null {
-		return state.activeTabId;
-	},
-
-	/**
-	 * Get the number of connected tabs
-	 */
-	getTabCount(): number {
-		return state.tabs.size;
 	},
 };
 

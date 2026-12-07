@@ -1,7 +1,8 @@
 import {
-	buildScopeOf,
+	buildScopeOfWorker,
 	DATA_COORDINATOR_LOCK,
 	DATA_TAB_LOCK_PREFIX,
+	DATA_WORKER_CHANNEL,
 	withBuildScope,
 } from '@/app/workers/constants';
 import { createFakeLocks, holdLock } from '@/app/workers/__tests__/fakeLocks';
@@ -13,19 +14,41 @@ const mocks = vi.hoisted(() => ({
 	workerNames: [] as string[],
 }));
 
-function createFakeCoordinator() {
+let locks: ReturnType<typeof createFakeLocks>;
+// A SharedWorker of the same name joins the coordinator that lives, so the fakes of one scope share
+// its lock. The real coordinator holds the lock before it answers a tab.
+const liveCoordinators = new Map<string, ReturnType<typeof holdLock>>();
+
+/** Stops the coordinator of every scope, as when its process dies. */
+async function stopCoordinators() {
+	const held = [...liveCoordinators.values()];
+	liveCoordinators.clear();
+	for (const lock of held) (await lock).release();
+}
+
+function createFakeCoordinator(scope: string) {
 	return {
-		registerTab: vi.fn(async (_tabId: string, _port: unknown) => {}),
+		registerTab: vi.fn(async (_tabId: string, _port: unknown) => {
+			const lock =
+				liveCoordinators.get(scope) ??
+				holdLock(locks, withBuildScope(DATA_COORDINATOR_LOCK, scope));
+			liveCoordinators.set(scope, lock);
+			await lock;
+		}),
 		unregisterTab: vi.fn(async (_tabId: string) => {}),
 		initialize: vi.fn(async (_context: DataWorkerContext) => {}),
 		getAllNodeTypes: vi.fn(async () => ({ etag: 'e1', nodeTypes: [] as unknown[] })),
+		exec: vi.fn(async (_sql: string) => {}),
+		query: vi.fn(async (_sql: string) => ({ columns: [], rows: [] })),
+		queryWithParams: vi.fn(async (_sql: string, _params: unknown[]) => ({ columns: [], rows: [] })),
 	};
 }
 
 // Each new SharedWorker connection gets the next fake coordinator.
 vi.mock('comlink', () => ({
+	// The SharedWorker was just created, so its name is the last one.
 	wrap: () => {
-		const coordinator = createFakeCoordinator();
+		const coordinator = createFakeCoordinator(buildScopeOfWorker(mocks.workerNames.at(-1) ?? ''));
 		mocks.coordinators.push(coordinator);
 		return coordinator;
 	},
@@ -50,10 +73,6 @@ class FakeSharedWorker extends EventTarget {
 	}
 }
 
-// The build scope of the module under test, which is the file name of its URL.
-const BUILD_SCOPE = buildScopeOf(new URL('./index.ts', import.meta.url).href);
-const COORDINATOR_LOCK = withBuildScope(DATA_COORDINATOR_LOCK, BUILD_SCOPE);
-
 const context: DataWorkerContext = {
 	version: '2.0.0',
 	locale: 'en',
@@ -68,9 +87,6 @@ async function loadModule() {
 }
 
 describe('Data worker main thread API', () => {
-	let locks: ReturnType<typeof createFakeLocks>;
-	// The test stands in for the live coordinator, which holds its lock while it lives.
-	let liveCoordinator: Awaited<ReturnType<typeof holdLock>>;
 	// The test setup defines `Worker` as writable but not configurable, so `vi.stubGlobal` can't replace it.
 	const { Worker: RealWorker, SharedWorker: RealSharedWorker } = globalThis;
 
@@ -78,9 +94,9 @@ describe('Data worker main thread API', () => {
 		mocks.coordinators.length = 0;
 		mocks.workers.length = 0;
 		mocks.workerNames.length = 0;
+		liveCoordinators.clear();
 		locks = createFakeLocks();
 		Object.defineProperty(navigator, 'locks', { value: locks, configurable: true });
-		liveCoordinator = await holdLock(locks, COORDINATOR_LOCK);
 		// Each test loads a new copy of the module, which adds its own page listeners.
 		vi.spyOn(window, 'addEventListener');
 		globalThis.Worker = FakeWorker as unknown as typeof Worker;
@@ -122,11 +138,11 @@ describe('Data worker main thread API', () => {
 
 		await workers.initialize(context);
 
-		expect(BUILD_SCOPE).toBe('index.ts');
-		expect(mocks.workerNames.sort()).toEqual([
-			withBuildScope('n8n-coordinator', BUILD_SCOPE),
-			withBuildScope('n8n-data', BUILD_SCOPE),
-		]);
+		const [dataWorkerName, coordinatorName] = mocks.workerNames;
+		const scope = buildScopeOfWorker(dataWorkerName);
+		expect(decodeURIComponent(scope)).toMatch(/\/workers\/index\.ts$/);
+		expect(dataWorkerName).toBe(withBuildScope('n8n-data', scope));
+		expect(coordinatorName).toBe(withBuildScope('n8n-coordinator', scope));
 	});
 
 	it('should connect again on the next call after a registration that never answers', async () => {
@@ -171,12 +187,50 @@ describe('Data worker main thread API', () => {
 		window.dispatchEvent(new Event('pagehide'));
 
 		window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
-		await workers.getAllNodeTypes();
 
+		// The tab registers again with no call of its own.
+		await vi.waitFor(() => expect(mocks.coordinators[1]?.initialize).toHaveBeenCalledWith(context));
 		expect(mocks.workers).toHaveLength(2);
-		expect(mocks.coordinators).toHaveLength(2);
 		expect(mocks.coordinators[1].registerTab).toHaveBeenCalled();
-		expect(mocks.coordinators[1].initialize).toHaveBeenCalledWith(context);
+	});
+
+	it('should reject with the cause, and connect again on the next call, after a failed registration', async () => {
+		const workers = await loadModule();
+		const first = workers.initialize(context);
+		mocks.coordinators[0].initialize.mockRejectedValue(new Error('database file is damaged'));
+
+		await expect(first).rejects.toThrow('database file is damaged');
+
+		await expect(workers.getAllNodeTypes()).resolves.toEqual({ etag: 'e1', nodeTypes: [] });
+		expect(mocks.coordinators).toHaveLength(2);
+	});
+
+	it('should send the SQL calls to the coordinator', async () => {
+		const workers = await loadModule();
+
+		await workers.exec('DELETE FROM metadata');
+		await workers.query('SELECT 1');
+		await workers.queryWithParams('SELECT ?', [1]);
+
+		const [coordinator] = mocks.coordinators;
+		expect(coordinator.exec).toHaveBeenCalledWith('DELETE FROM metadata');
+		expect(coordinator.query).toHaveBeenCalledWith('SELECT 1');
+		expect(coordinator.queryWithParams).toHaveBeenCalledWith('SELECT ?', [1]);
+	});
+
+	it('should call the listener with the ETag of each change notice', async () => {
+		const workers = await loadModule();
+		const listener = vi.fn();
+		workers.onNodeTypesChanged(listener);
+
+		const channel = new BroadcastChannel(DATA_WORKER_CHANNEL);
+		channel.postMessage({ type: 'nodeTypesChanged', etag: '"e2"' });
+		channel.postMessage({ type: 'somethingElse' });
+		channel.close();
+
+		await vi.waitFor(() => expect(listener).toHaveBeenCalledWith('"e2"'));
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		expect(listener).toHaveBeenCalledTimes(1);
 	});
 
 	it('should reject a call that gets no answer in time', async () => {
@@ -207,9 +261,7 @@ describe('Data worker main thread API', () => {
 		const workers = await loadModule();
 		await workers.initialize(context);
 
-		liveCoordinator.release();
-		// The next coordinator takes the lock before it answers a tab.
-		void holdLock(locks, COORDINATOR_LOCK);
+		await stopCoordinators();
 
 		await vi.waitFor(() => expect(mocks.coordinators[1]?.initialize).toHaveBeenCalledWith(context));
 		expect(mocks.coordinators[1].registerTab).toHaveBeenCalledTimes(1);
@@ -222,9 +274,7 @@ describe('Data worker main thread API', () => {
 
 		const call = workers.getAllNodeTypes();
 		await vi.waitFor(() => expect(mocks.coordinators[0].getAllNodeTypes).toHaveBeenCalled());
-		liveCoordinator.release();
-		// The next coordinator takes the lock when it starts.
-		void holdLock(locks, COORDINATOR_LOCK);
+		await stopCoordinators();
 
 		await expect(call).resolves.toEqual({ etag: 'e1', nodeTypes: [] });
 		const [, second] = mocks.coordinators;

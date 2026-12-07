@@ -20,6 +20,8 @@ export interface TabConnection {
 	/** Rejects when the tab leaves or dies, so a call routed to it does not wait forever. */
 	gone: Promise<never>;
 	leave: (error: Error) => void;
+	/** Why this tab's data worker could not open the database. */
+	openError?: Error;
 }
 
 /**
@@ -29,8 +31,9 @@ export interface CoordinatorState {
 	tabs: Map<string, TabConnection>;
 	/** The tab whose data worker holds the database lock. */
 	activeTabId: string | null;
-	/** Resolves with the active tab. Replaced when the active tab leaves. */
+	/** Resolves with the active tab. Rejects with `openError` when no tab can open the database. */
 	owner: IDeferredPromise<TabConnection>;
+	openError: Error | null;
 	/** The latest context a tab sent. Each new owner gets it. */
 	context: DataWorkerContext | null;
 }

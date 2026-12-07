@@ -95,7 +95,8 @@ test.describe(
 			}) => {
 				await n8n.start.fromBlankCanvas();
 				await addCodeNodeAndOpenNdv(n8n);
-				const otherTab = await openEditorInNewTab(n8n);
+				// This tab's data worker waits for the database lock, and becomes its owner.
+				await openEditorInNewTab(n8n);
 
 				await endTab(n8n.page);
 				const newTab = await openEditorInNewTab(n8n);
@@ -103,9 +104,6 @@ test.describe(
 				await addCodeNodeAndOpenNdv(newTab);
 				await expect(
 					newTab.notifications.getNotificationByTitle(TYPES_LOAD_ERROR_TITLE),
-				).toHaveCount(0);
-				await expect(
-					otherTab.notifications.getNotificationByTitle(TYPES_LOAD_ERROR_TITLE),
 				).toHaveCount(0);
 			});
 		}

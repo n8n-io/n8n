@@ -21,13 +21,32 @@ export class TabGoneError extends Error {
 	}
 }
 
+function waitForOwner(state: CoordinatorState): void {
+	state.owner = createDeferredPromise<TabConnection>();
+	state.owner.promise.catch(() => undefined);
+	state.openError = null;
+}
+
 export function createCoordinatorState(): CoordinatorState {
-	return {
+	const state: CoordinatorState = {
 		tabs: new Map(),
 		activeTabId: null,
 		owner: createDeferredPromise<TabConnection>(),
+		openError: null,
 		context: null,
 	};
+	waitForOwner(state);
+	return state;
+}
+
+// With no owner, and no tab whose worker can still open the database, calls fail with the cause.
+function failIfNoTabCanOpen(state: CoordinatorState): void {
+	const tabs = [...state.tabs.values()];
+	if (state.activeTabId !== null || tabs.length === 0) return;
+	if (!tabs.every((tab) => tab.openError)) return;
+
+	state.openError = tabs[0].openError ?? null;
+	if (state.openError) state.owner.reject(state.openError);
 }
 
 async function becomeActive(state: CoordinatorState, tab: TabConnection): Promise<void> {
@@ -38,10 +57,8 @@ async function becomeActive(state: CoordinatorState, tab: TabConnection): Promis
 
 	// The lock is exclusive, so a previous owner lost it: its data worker died while its tab lives.
 	const previous = state.activeTabId ? state.tabs.get(state.activeTabId) : undefined;
-	if (previous) {
-		previous.leave(new TabGoneError(previous.id));
-		state.owner = createDeferredPromise<TabConnection>();
-	}
+	if (previous) previous.leave(new TabGoneError(previous.id));
+	if (previous !== undefined || state.openError !== null) waitForOwner(state);
 	state.activeTabId = tab.id;
 	state.owner.resolve(tab);
 }
@@ -57,8 +74,9 @@ export function unregisterTab(state: CoordinatorState, tabId: string): void {
 	tab.leave(new TabGoneError(tabId));
 	if (state.activeTabId === tabId) {
 		state.activeTabId = null;
-		state.owner = createDeferredPromise<TabConnection>();
+		waitForOwner(state);
 	}
+	failIfNoTabCanOpen(state);
 }
 
 /**
@@ -82,6 +100,8 @@ export function registerTab(
 		leave: gone.reject,
 	};
 	state.tabs.set(tabId, tab);
+	// This tab's worker can still open the database, so calls wait for it again.
+	if (state.openError) waitForOwner(state);
 
 	// The tab holds this lock, so the browser grants it to the coordinator only when the tab is gone.
 	void navigator.locks.request(`${DATA_TAB_LOCK_PREFIX}${tabId}`, () => {
@@ -91,9 +111,9 @@ export function registerTab(
 	Promise.race([tab.dataWorker.whenOwner(), tab.gone])
 		.then(async () => await becomeActive(state, tab))
 		.catch((error: unknown) => {
-			if (!(error instanceof TabGoneError)) {
-				console.error(`[Coordinator] The data worker of tab ${tabId} failed`, error);
-			}
+			if (error instanceof TabGoneError) return;
+			tab.openError = error instanceof Error ? error : new Error(String(error));
+			failIfNoTabCanOpen(state);
 		});
 }
 

@@ -4,8 +4,8 @@
  * `createSyncAccessHandle` on the same file throws `NoModificationAllowedError`.
  */
 
-function busyError() {
-	return new DOMException('The file is in use', 'NoModificationAllowedError');
+function busyError(name: string) {
+	return new DOMException('The file is in use', name);
 }
 
 function bytesOf(view: ArrayBufferView) {
@@ -15,6 +15,8 @@ function bytesOf(view: ArrayBufferView) {
 export class FakeFile {
 	data = new Uint8Array(0);
 	locked = false;
+	/** The error a held file throws. Chromium throws `NoModificationAllowedError`, Safari `InvalidStateError`. */
+	busyErrorName = 'NoModificationAllowedError';
 }
 
 class FakeSyncAccessHandle {
@@ -60,7 +62,7 @@ export class FakeFileHandle {
 	constructor(readonly file: FakeFile) {}
 
 	async createSyncAccessHandle() {
-		if (this.file.locked) throw busyError();
+		if (this.file.locked) throw busyError(this.file.busyErrorName);
 		this.file.locked = true;
 		return new FakeSyncAccessHandle(this.file);
 	}
@@ -92,7 +94,7 @@ export class FakeDirectoryHandle {
 
 	async removeEntry(name: string) {
 		const child = this.children.get(name);
-		if (child && this.isLocked(child)) throw busyError();
+		if (child && this.isLocked(child)) throw busyError('NoModificationAllowedError');
 		this.children.delete(name);
 	}
 

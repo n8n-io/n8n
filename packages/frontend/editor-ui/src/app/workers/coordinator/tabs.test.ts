@@ -177,6 +177,44 @@ describe('Coordinator tabs', () => {
 		expect(after.activeTabId).toBe('tab-1b');
 	});
 
+	it('should reject calls at once with the cause when no tab can open the database, then serve a tab that can', async () => {
+		const state = createCoordinatorState();
+		const broken = createDataWorker(locks, 'broken');
+		broken.whenOwner.mockRejectedValue(new Error('database file is damaged'));
+		const waiting = routeToOwner(state, async (worker) => await worker.getAllNodeTypes());
+		await openTab(locks, state, 'tab-1', broken);
+
+		await expect(waiting).rejects.toThrow('database file is damaged');
+		await expect(
+			routeToOwner(state, async (worker) => await worker.getAllNodeTypes()),
+		).rejects.toThrow('database file is damaged');
+
+		await openTab(locks, state, 'tab-2', createDataWorker(locks, 'second'));
+
+		await expect(
+			routeToOwner(state, async (worker) => await worker.getAllNodeTypes()),
+		).resolves.toBe('second');
+	});
+
+	it('should keep calls waiting while another tab can still open the database', async () => {
+		const state = createCoordinatorState();
+		const owner = createDataWorker(locks, 'owner');
+		await openTab(locks, state, 'tab-1', owner);
+		await state.owner.promise;
+		const broken = createDataWorker(locks, 'broken');
+		broken.whenOwner.mockRejectedValue(new Error('database file is damaged'));
+		await openTab(locks, state, 'tab-2', broken);
+		const waiting = createDataWorker(locks, 'waiting');
+		await openTab(locks, state, 'tab-3', waiting);
+
+		unregisterTab(state, 'tab-1');
+		owner.die();
+
+		await expect(
+			routeToOwner(state, async (worker) => await worker.getAllNodeTypes()),
+		).resolves.toBe('waiting');
+	});
+
 	it('should wait for a tab before it routes a call', async () => {
 		const state = createCoordinatorState();
 		const call = routeToOwner(state, async (worker) => await worker.getAllNodeTypes());

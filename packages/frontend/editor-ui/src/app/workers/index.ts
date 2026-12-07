@@ -96,11 +96,13 @@ function connect(): Connection {
 
 	const registered = (async () => {
 		// The coordinator drops this tab when the browser frees this lock, also when the tab crashes.
-		await new Promise<void>((granted) => {
-			void navigator.locks.request(`${DATA_TAB_LOCK_PREFIX}${tabId}`, async () => {
-				granted();
-				await tabLock.promise;
-			});
+		await new Promise<void>((granted, reject) => {
+			navigator.locks
+				.request(`${DATA_TAB_LOCK_PREFIX}${tabId}`, async () => {
+					granted();
+					await tabLock.promise;
+				})
+				.catch(reject);
 		});
 
 		const channel = new MessageChannel();
@@ -110,11 +112,13 @@ function connect(): Connection {
 		// The coordinator holds this lock while it lives, so the tab gets it when the coordinator dies.
 		// The tab registers again at once: its data worker can own the database, and a new coordinator
 		// only routes calls to the tabs it knows.
-		void navigator.locks.request(withBuildScope(DATA_COORDINATOR_LOCK, BUILD_SCOPE), () => {
-			current.close();
-			failed.reject(new CoordinatorGoneError());
-			if (connection === current) connection = connect();
-		});
+		navigator.locks
+			.request(withBuildScope(DATA_COORDINATOR_LOCK, BUILD_SCOPE), () => {
+				current.close();
+				failed.reject(new CoordinatorGoneError());
+				if (connection === current) connection = connect();
+			})
+			.catch(failed.reject);
 
 		if (context) await coordinator.initialize(context);
 	})();
@@ -160,9 +164,9 @@ async function call<T>(
 	try {
 		return await withTimeout(callOnce(operation), CALL_TIMEOUT, () => new CallTimeoutError());
 	} catch (error) {
-		// A coordinator that stops before it answers the registration leaves the connection waiting
-		// forever, so the next call starts a new one.
-		if (error instanceof CallTimeoutError && connection && !connection.isRegistered) {
+		// A registration that failed, or that a stopped coordinator never answers, leaves the
+		// connection unusable, so the next call starts a new one.
+		if (connection && !connection.isRegistered) {
 			connection.close();
 			connection = null;
 		}

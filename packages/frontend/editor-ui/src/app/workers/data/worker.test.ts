@@ -125,10 +125,9 @@ describe('Data worker', () => {
 
 			await worker.syncNodeTypes();
 
-			expect(fetchMock).toHaveBeenCalledWith('/types/nodes.json', {
-				cache: 'no-cache',
-				credentials: 'include',
-			});
+			const [url, init] = fetchMock.mock.calls[0];
+			expect(url).toBe('/types/nodes.json');
+			expect(init).toEqual({ cache: 'no-cache', credentials: 'include' });
 		});
 
 		it('should store every node type with its ETag, and announce the change', async () => {
@@ -187,14 +186,16 @@ describe('Data worker', () => {
 
 		it('should read a body that does not parse again, and never store its ETag', async () => {
 			const worker = await startOwner();
+			fetchMock.mockResolvedValueOnce(nodesJson('"e1"', [nodeType('a', 1, 'old')]));
+			await worker.syncNodeTypes();
 			fetchMock
-				.mockResolvedValueOnce(nodesJson('"half-written"', '[{"name":'))
-				.mockResolvedValueOnce(nodesJson('"e2"', [nodeType('a', 1)]));
+				.mockResolvedValueOnce(nodesJson('"e2"', '[{"name":'))
+				.mockResolvedValueOnce(nodesJson('"e2"', [nodeType('a', 1, 'new')]));
 
 			await worker.syncNodeTypes();
 
-			expect(fetchMock).toHaveBeenCalledTimes(2);
-			expect((await worker.getAllNodeTypes()).etag).toBe('"e2"');
+			expect(fetchMock).toHaveBeenCalledTimes(3);
+			expect((await worker.getAllNodeTypes()).nodeTypes[0].description).toBe('new');
 		});
 
 		it('should reject an empty list and keep the stored node types', async () => {
@@ -231,6 +232,18 @@ describe('Data worker', () => {
 			expect(snapshot.nodeTypes.map(({ name }) => name)).toEqual(['a']);
 			// No transaction is left open.
 			await expect(worker.exec('BEGIN; COMMIT;')).resolves.toBeUndefined();
+		});
+
+		it('should replace the node types when the n8n version changes, also with the same ETag', async () => {
+			const worker = await startOwner();
+			fetchMock.mockResolvedValueOnce(nodesJson('"e1"', [nodeType('a', 1)]));
+			await worker.syncNodeTypes();
+			worker.initialize({ ...context, version: '2.0.1' });
+			fetchMock.mockResolvedValueOnce(nodesJson('"e1"', [nodeType('a', 1)]));
+
+			await worker.syncNodeTypes();
+
+			expect(mocks.broadcasts).toHaveLength(2);
 		});
 
 		it('should replace the node types when the locale changes, also with the same ETag', async () => {
@@ -450,6 +463,43 @@ describe('Data worker', () => {
 			await expect(worker.whenOwner()).rejects.toThrow();
 
 			expect(poolFiles().some((file) => file.locked)).toBe(false);
+		});
+
+		it('should take the OPFS handles again when Safari reports them as held', async () => {
+			await createDatabase();
+			const [, , heldFile] = poolFiles();
+			heldFile.locked = true;
+			heldFile.busyErrorName = 'InvalidStateError';
+			setTimeout(() => {
+				heldFile.locked = false;
+			}, 50);
+			const worker = await startWorker();
+
+			await worker.whenOwner();
+
+			expect(mocks.vfsCreated).toHaveBeenCalledTimes(2);
+		});
+
+		it('should try to open again on the next call after a failed open', async () => {
+			await createDatabase();
+			const [, , heldFile] = poolFiles();
+			heldFile.locked = true;
+			const worker = await startWorker();
+			await expect(worker.whenOwner()).rejects.toThrow('The file is in use');
+
+			heldFile.locked = false;
+
+			await expect(worker.whenOwner()).resolves.toBeUndefined();
+		});
+
+		it('should open the database again after close()', async () => {
+			const worker = await startOwner();
+			await worker.close();
+
+			await worker.whenOwner();
+			worker.initialize(context);
+
+			await expect(worker.getAllNodeTypes()).resolves.toEqual({ etag: null, nodeTypes: [] });
 		});
 
 		it('should not try again after another error', async () => {

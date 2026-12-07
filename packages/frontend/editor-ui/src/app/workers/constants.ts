@@ -16,13 +16,14 @@ export const DATA_VFS_PREFIX = 'n8n-opfs';
 const BUILD_SCOPE_SEPARATOR = '@';
 
 /**
- * The file name of the main-thread module that starts the workers. A build that changes a worker
- * changes the hashed worker URLs in that module, and so its file name too. The worker names, the
- * coordinator and database locks and the OPFS directory carry it, so two builds never share them:
- * a coordinator or a data worker of another build never answers the tabs of this one.
+ * The path of the main-thread module that starts the workers, encoded to be a valid directory
+ * name. A build that changes a worker changes the hashed worker URLs in that module, and so its
+ * file name too, and two instances under different base paths have different paths. The worker
+ * names, the coordinator and database locks and the OPFS directory carry it, so two builds never
+ * share them: a coordinator or a data worker of another build never answers the tabs of this one.
  */
 export function buildScopeOf(moduleUrl: string): string {
-	return new URL(moduleUrl).pathname.split('/').pop() ?? '';
+	return encodeURIComponent(new URL(moduleUrl).pathname);
 }
 
 export function withBuildScope(name: string, scope: string): string {
