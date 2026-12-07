@@ -34,7 +34,7 @@ export class UserConsent {
 	@JsonColumn()
 	scope: string[];
 
-	/** Last time the client used this grant on the instance MCP server or a trigger. `null` if never. */
+	/** Last time the client used this grant on an MCP server or a trigger. `null` if never. */
 	@DateTimeColumn({ nullable: true })
 	lastUsedAt: Date | null;
 }

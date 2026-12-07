@@ -23,7 +23,8 @@ export type OAuthClientUse = {
 
 /**
  * Records when an OAuth client last used a user's grant, on the instance MCP
- * server or on a workflow trigger that n8n's own authorization server protects.
+ * server, a custom MCP server, or a workflow trigger that n8n's own authorization
+ * server protects.
  * The connected clients list shows this time as "Last used".
  */
 @Service()

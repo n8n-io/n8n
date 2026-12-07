@@ -107,7 +107,7 @@ export type ConnectedOAuthClient = Omit<
 > & {
 	grantedAt: number;
 	scopes: string[];
-	/** Last time the client used this grant on the instance MCP server or a trigger. `null` if never. */
+	/** Last time the client used this grant on an MCP server or a trigger. `null` if never. */
 	lastUsedAt: Date | null;
 	/** Consent owner; present only when listing across users (ownership=all). */
 	owner?: ConnectedOAuthClientOwner;
