@@ -1,8 +1,39 @@
+const { mockState, sentryCaptureException } = vi.hoisted(() => ({
+	mockState: { inTest: true },
+	sentryCaptureException: vi.fn(),
+}));
+
+vi.mock('@n8n/backend-common', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@n8n/backend-common')>();
+	return {
+		...actual,
+		get inTest() {
+			return mockState.inTest;
+		},
+	};
+});
+
+vi.mock('@sentry/node', () => {
+	const createErrorHandler =
+		() => (error: unknown, _req: unknown, _res: unknown, next: (err?: unknown) => void) => {
+			sentryCaptureException(error);
+			next(error);
+		};
+	return {
+		expressErrorHandler: vi.fn(createErrorHandler),
+		setupExpressErrorHandler: vi.fn((app: { use: (fn: unknown) => void }) => {
+			app.use((_req: unknown, _res: unknown, next: () => void) => next());
+			app.use(createErrorHandler());
+		}),
+	};
+});
+
 import { ModuleRegistry } from '@n8n/backend-common';
 import { AppsHostingService } from '@n8n/backend-module-apps/hosting';
 import { GlobalConfig } from '@n8n/config';
 import { DbConnection } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { BadRequestError, InternalServerError, UnprocessableRequestError } from '@n8n/errors';
 import type express from 'express';
 import { IncomingMessage, type Server } from 'node:http';
 import { Socket } from 'node:net';
@@ -11,6 +42,7 @@ import { mock } from 'vitest-mock-extended';
 import { AbstractServer } from '@/abstract-server';
 import { ControllerRegistry } from '@/controller.registry';
 import { ExternalHooks } from '@/external-hooks';
+import { bodyParser } from '@/middlewares';
 import { LiveWebhooks } from '@/webhooks/live-webhooks';
 import { SlackInteractionWebhooks } from '@/webhooks/slack-interaction-webhooks';
 import { TelegramInteractionWebhooks } from '@/webhooks/telegram-interaction-webhooks';
@@ -52,6 +84,7 @@ describe('AbstractServer', () => {
 	beforeEach(() => {
 		vi.restoreAllMocks();
 		vi.clearAllMocks();
+		mockState.inTest = true;
 		moduleRegistry.eligibleModules.length = 0;
 		moduleRegistry.isActive.mockReturnValue(false);
 		Container.set(ModuleRegistry, moduleRegistry);
@@ -76,6 +109,7 @@ describe('AbstractServer', () => {
 			proxy_hops: 0,
 			ssl_key: '',
 			ssl_cert: '',
+			defaultLocale: 'en',
 			endpoints: {
 				rest: 'rest',
 				form: 'form',
@@ -288,6 +322,109 @@ describe('AbstractServer', () => {
 
 			expect(res.status).toHaveBeenCalledWith(503);
 			expect(res.send).toHaveBeenCalledWith({ status: 'error' });
+		});
+	});
+
+	describe('Sentry Express error handler', () => {
+		const isErrorRequestHandler = (fn: unknown): fn is express.ErrorRequestHandler =>
+			typeof fn === 'function' && fn.length === 4;
+
+		beforeEach(() => {
+			mockState.inTest = false;
+			Container.set(WaitingForms, mock<WaitingForms>());
+		});
+
+		afterEach(() => {
+			mockState.inTest = true;
+		});
+
+		it('registers the Express error handler after bodyParser and configure()', async () => {
+			const configureSpy = vi.spyOn(testServer, 'configure');
+
+			await testServer.init();
+			await testServer.start();
+
+			const useArgs = (mockApp.use.mock.calls as unknown[][]).map(([arg]) => arg);
+			const errorHandlerCallIndex = useArgs.findIndex(isErrorRequestHandler);
+			const bodyParserCallIndex = useArgs.findIndex((arg) => arg === bodyParser);
+
+			expect(errorHandlerCallIndex).toBeGreaterThan(-1);
+			expect(bodyParserCallIndex).toBeGreaterThan(-1);
+			expect(errorHandlerCallIndex).toBeGreaterThan(bodyParserCallIndex);
+			expect(mockApp.use.mock.invocationCallOrder[errorHandlerCallIndex]).toBeGreaterThan(
+				configureSpy.mock.invocationCallOrder[0],
+			);
+		});
+
+		it.each([
+			['UnprocessableRequestError (422)', new UnprocessableRequestError('Failed to parse body')],
+			['BadRequestError (400)', new BadRequestError('Invalid payload')],
+			['error with numeric status 400', Object.assign(new Error('Bad request'), { status: 400 })],
+			['error with statusCode 404', Object.assign(new Error('Not found'), { statusCode: 404 })],
+			[
+				'error with string status_code 422',
+				Object.assign(new Error('Unprocessable'), { status_code: '422' }),
+			],
+			[
+				'error with Boom output.statusCode 403',
+				Object.assign(new Error('Forbidden'), { output: { statusCode: 403 } }),
+			],
+			[
+				'error with numeric httpStatusCode 499',
+				Object.assign(new Error('Client closed request'), { httpStatusCode: 499 }),
+			],
+		])('does not report 4xx Express error (%s) to Sentry', async (_label, error) => {
+			await testServer.init();
+			await testServer.start();
+
+			const errorHandler = (mockApp.use.mock.calls as unknown[][])
+				.map(([arg]) => arg)
+				.find(isErrorRequestHandler);
+			if (!errorHandler) expect.fail('Expected Express error handler to be registered');
+
+			const next = vi.fn();
+			await errorHandler(error, mock<express.Request>(), mock<express.Response>(), next);
+
+			expect(sentryCaptureException).not.toHaveBeenCalled();
+			expect(next).toHaveBeenCalledExactlyOnceWith(error);
+		});
+
+		it.each([
+			['unhandled Error (defaults to 500)', new Error('Unexpected route failure')],
+			['InternalServerError (500)', new InternalServerError('Internal crash')],
+			['error with status 502', Object.assign(new Error('Bad gateway'), { status: 502 })],
+			[
+				'error with string statusCode 503',
+				Object.assign(new Error('Unavailable'), { statusCode: '503' }),
+			],
+			['non-object thrown error', 'unexpected string failure'],
+			['null thrown error', null],
+			[
+				'error with non-numeric status string',
+				Object.assign(new Error('Malformed status'), { status: 'not-a-number' }),
+			],
+			[
+				'error with NaN numeric status',
+				Object.assign(new Error('NaN status'), { status: Number.NaN }),
+			],
+			[
+				'error with object status',
+				Object.assign(new Error('Object status'), { status: { toString: () => '400' } }),
+			],
+		])('reports genuine 5xx Express error (%s) to Sentry', async (_label, error) => {
+			await testServer.init();
+			await testServer.start();
+
+			const errorHandler = (mockApp.use.mock.calls as unknown[][])
+				.map(([arg]) => arg)
+				.find(isErrorRequestHandler);
+			if (!errorHandler) expect.fail('Expected Express error handler to be registered');
+
+			const next = vi.fn();
+			await errorHandler(error, mock<express.Request>(), mock<express.Response>(), next);
+
+			expect(sentryCaptureException).toHaveBeenCalledExactlyOnceWith(error);
+			expect(next).toHaveBeenCalledExactlyOnceWith(error);
 		});
 	});
 });

@@ -19,6 +19,7 @@ import type { AddressInfo, Socket } from 'node:net';
 import { parse as parseUrl } from 'node:url';
 import { type WebSocket, Server as WSServer } from 'ws';
 
+import { setupSentryExpressErrorHandler } from '@/error-reporting/express-error-handler';
 import { bodyParser, rawBodyReader } from '@/middlewares';
 import { send } from '@/response-helper';
 import { TaskBrokerAuthController } from '@/task-runners/task-broker/auth/task-broker-auth.controller';
@@ -94,13 +95,13 @@ export class TaskBrokerServer {
 
 		this.setupWsServer();
 
-		if (!inTest) {
-			await this.setupErrorHandlers();
-		}
-
 		this.setupCommonMiddlewares();
 
 		this.configureRoutes();
+
+		if (!inTest) {
+			await this.setupErrorHandlers();
+		}
 	}
 
 	async stop(): Promise<void> {
@@ -162,12 +163,8 @@ export class TaskBrokerServer {
 	}
 
 	private async setupErrorHandlers() {
-		const { app } = this;
-
 		if (this.globalConfig.sentry.backendDsn) {
-			const { setupExpressErrorHandler } = await import('@sentry/node');
-			// oxlint-disable-next-line typescript/no-deprecated
-			setupExpressErrorHandler(app);
+			await setupSentryExpressErrorHandler(this.app);
 		}
 	}
 

@@ -1,3 +1,33 @@
+const { mockState, sentryCaptureException } = vi.hoisted(() => ({
+	mockState: { inTest: true },
+	sentryCaptureException: vi.fn(),
+}));
+
+vi.mock('@n8n/backend-common', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@n8n/backend-common')>();
+	return {
+		...actual,
+		get inTest() {
+			return mockState.inTest;
+		},
+	};
+});
+
+vi.mock('@sentry/node', () => {
+	const createErrorHandler =
+		() => (error: unknown, _req: unknown, _res: unknown, next: (err?: unknown) => void) => {
+			sentryCaptureException(error);
+			next(error);
+		};
+	return {
+		expressErrorHandler: vi.fn(createErrorHandler),
+		setupExpressErrorHandler: vi.fn((app: { use: (fn: unknown) => void }) => {
+			app.use((_req: unknown, _res: unknown, next: () => void) => next());
+			app.use(createErrorHandler());
+		}),
+	};
+});
+
 import type { Logger } from '@n8n/backend-common';
 import type { GlobalConfig } from '@n8n/config';
 import assert from 'node:assert/strict';
@@ -18,6 +48,7 @@ describe('TaskBrokerServer', () => {
 		authController?: TaskBrokerAuthController;
 		logger?: Logger;
 		port?: number;
+		sentryDsn?: string;
 	}) => {
 		const authController = overrides?.authController ?? mock<TaskBrokerAuthController>();
 		const taskBrokerWsServer = mock<TaskBrokerWsServer>();
@@ -32,7 +63,7 @@ describe('TaskBrokerServer', () => {
 					listenAddress: '127.0.0.1',
 				},
 				endpoints: { health: '/health' },
-				sentry: { backendDsn: '' },
+				sentry: { backendDsn: overrides?.sentryDsn ?? '' },
 			}),
 			authController,
 			taskBrokerWsServer,
@@ -306,6 +337,77 @@ describe('TaskBrokerServer', () => {
 				expect(taskBrokerWsServer.add).toHaveBeenCalledWith('external-1', mockWs);
 				expect(logger.warn).not.toHaveBeenCalled();
 			});
+		});
+	});
+
+	describe('Sentry Express error handler', () => {
+		let server: TaskBrokerServer | undefined;
+
+		beforeEach(() => {
+			vi.clearAllMocks();
+			mockState.inTest = false;
+		});
+
+		afterEach(async () => {
+			await server?.stop();
+			server = undefined;
+			mockState.inTest = true;
+		});
+
+		it('excludes 4xx bodyParser errors from Sentry reporting', async () => {
+			({ server } = createServer({ sentryDsn: 'https://key@sentry.io/1' }));
+			await server.start();
+
+			await request(`http://127.0.0.1:${server.port}`)
+				.post('/runners/auth')
+				.set('Content-Type', 'application/json')
+				.send('{not-valid-json');
+
+			expect(sentryCaptureException).not.toHaveBeenCalled();
+		});
+
+		it('captures genuine unhandled 5xx middleware errors after middlewares and routes', async () => {
+			({ server } = createServer({ sentryDsn: 'https://key@sentry.io/1' }));
+			await server.start();
+
+			const response = await request(`http://127.0.0.1:${server.port}`)
+				.post('/runners/auth')
+				.set('Content-Encoding', 'gzip')
+				.set('Content-Type', 'application/json')
+				.send('not-valid-gzip-bytes');
+
+			expect(response.status).toBe(500);
+			expect(sentryCaptureException).toHaveBeenCalledTimes(1);
+			expect(sentryCaptureException).toHaveBeenCalledWith(expect.any(Error));
+		});
+
+		it('does not attach the Sentry error handler when backendDsn is empty', async () => {
+			({ server } = createServer({ sentryDsn: '' }));
+			await server.start();
+
+			const response = await request(`http://127.0.0.1:${server.port}`)
+				.post('/runners/auth')
+				.set('Content-Encoding', 'gzip')
+				.set('Content-Type', 'application/json')
+				.send('not-valid-gzip-bytes');
+
+			expect(response.status).toBe(500);
+			expect(sentryCaptureException).not.toHaveBeenCalled();
+		});
+
+		it('does not attach the Sentry error handler while running in test mode', async () => {
+			mockState.inTest = true;
+			({ server } = createServer({ sentryDsn: 'https://key@sentry.io/1' }));
+			await server.start();
+
+			const response = await request(`http://127.0.0.1:${server.port}`)
+				.post('/runners/auth')
+				.set('Content-Encoding', 'gzip')
+				.set('Content-Type', 'application/json')
+				.send('not-valid-gzip-bytes');
+
+			expect(response.status).toBe(500);
+			expect(sentryCaptureException).not.toHaveBeenCalled();
 		});
 	});
 });
