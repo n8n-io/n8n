@@ -65,7 +65,7 @@ export class SidebarPage extends BasePage {
 	async clickProjectMenuItem(projectName: string) {
 		// Each project item is named after its project, also when the rail shows icons only.
 		await this.getProjectMenuItems()
-			.and(this.page.getByLabel(projectName, { exact: true }))
+			.and(this.container.getByLabel(projectName, { exact: true }))
 			.click();
 		await this.page.waitForURL(PROJECT_ROUTE);
 	}

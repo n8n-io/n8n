@@ -187,8 +187,11 @@ const openPage = (section: ProjectSettingsPageId) => {
 const getSaveBar = (container: HTMLElement = document.body) =>
 	within(within(container).getByTestId('project-settings-save-bar'));
 
-const querySaveButton = (container?: HTMLElement) =>
-	getSaveBar(container).queryByTestId('settings-save-bar-save');
+// A hidden save bar may render no element at all, so this query must not require it.
+const querySaveButton = (container: HTMLElement = document.body) => {
+	const bar = within(container).queryByTestId('project-settings-save-bar');
+	return bar ? within(bar).queryByTestId('settings-save-bar-save') : null;
+};
 
 const getSaveButton = (container?: HTMLElement) =>
 	getSaveBar(container).getByTestId('settings-save-bar-save');
