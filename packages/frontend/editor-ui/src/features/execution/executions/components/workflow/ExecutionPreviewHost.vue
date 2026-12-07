@@ -1,6 +1,5 @@
 <script lang="ts" setup>
 import { computed, nextTick, onMounted, onUnmounted, provide, watch } from 'vue';
-import { deepCopy } from 'n8n-workflow';
 import { useI18n } from '@n8n/i18n';
 import { N8nIcon, N8nSpinner, N8nText } from '@n8n/design-system';
 import NodeView from '@/app/views/NodeView.vue';
@@ -47,8 +46,8 @@ provide(WorkflowDocumentStoreKey, preview.documentStore);
 
 // The preview canvas can render next to another canvas (the editor kept alive
 // behind the executions tab, or the Assistant artifact behind a dialog). Its own
-// bus keeps preview-only events, such as the connection re-apply on a version
-// switch, from reaching that other canvas and its document.
+// bus keeps preview-only events, such as the fit on load, from reaching that
+// other canvas.
 const canvasEventBus = createEventBus<CanvasEventBusEvents>();
 provide(CanvasEventBusKey, canvasEventBus);
 
@@ -93,32 +92,14 @@ async function loadExecution() {
 
 	await preview.load();
 
-	const documentStore = preview.documentStore.value;
-	if (!documentStore) {
+	if (!preview.documentStore.value) {
 		return;
 	}
 
 	openDeepLinkedNode();
 
-	const isVersionSwitch =
-		previousDocumentId !== undefined && previousDocumentId !== documentStore.documentId;
-
-	if (isVersionSwitch) {
-		// Switching to an execution of a different workflow version recreates the
-		// node set under the persistent canvas. VueFlow drops edges applied before
-		// the new node handles exist and won't re-fit a viewport it already
-		// initialized, so defer both the connection re-apply and the fit to its
-		// next onNodesInitialized — the same recipe useWorkflowImport uses.
-		const connections = deepCopy(documentStore.connectionsBySourceNode);
-		documentStore.setConnections({});
-		canvasEventBus.emit('setConnections:onNodesInit', connections);
-		canvasEventBus.emit('fitView:onNodesInit');
-	} else {
-		// First load (the canvas mounts and self-fits) or a same-version switch
-		// (graph unchanged and already measured): an immediate fit is correct.
-		await nextTick();
-		canvasEventBus.emit('fitView');
-	}
+	await nextTick();
+	canvasEventBus.emit('fitView');
 }
 
 onMounted(loadExecution);
@@ -141,7 +122,7 @@ defineExpose({ isNodeDetailsViewOpen });
 	<div :class="$style.host" data-test-id="execution-preview-host">
 		<template v-if="isReady">
 			<div :class="$style.canvas">
-				<NodeView />
+				<NodeView :key="preview.documentStore.value?.documentId" />
 				<div v-if="preview.isLoading.value" :class="$style.loadingOverlay">
 					<N8nSpinner type="brand" size="xxlarge" />
 				</div>

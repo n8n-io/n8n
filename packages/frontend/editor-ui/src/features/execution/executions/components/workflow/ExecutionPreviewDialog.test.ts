@@ -18,6 +18,7 @@ const { hostState } = vi.hoisted(() => ({
 	hostState: {
 		props: undefined as Record<string, unknown> | undefined,
 		injected: {} as Record<string, unknown>,
+		mounts: 0,
 	},
 }));
 
@@ -28,6 +29,7 @@ vi.mock('./ExecutionPreviewHost.vue', () => ({
 		name: 'ExecutionPreviewHostStub',
 		props: ['workflowId', 'executionId', 'source'],
 		setup(props, { expose }) {
+			hostState.mounts += 1;
 			hostState.props = props;
 			hostState.injected = {
 				ndvLayer: inject(NdvLayerKey, undefined),
@@ -93,9 +95,13 @@ describe('ExecutionPreviewDialog', () => {
 
 		expect(hostState.injected.ndvLayer).toEqual({
 			teleportTo: 'body',
-			zIndex: APP_Z_INDEXES.DIALOG_NDV,
+			zIndex: APP_Z_INDEXES.NDV,
 		});
-		expect(APP_Z_INDEXES.DIALOG_NDV).toBeGreaterThan(APP_Z_INDEXES.DIALOGS);
+		expect(screen.getByTestId('execution-preview-dialog')).toHaveStyle({
+			zIndex: String(APP_Z_INDEXES.CANVAS_DIALOG),
+		});
+		expect(APP_Z_INDEXES.CANVAS_DIALOG).toBeLessThan(APP_Z_INDEXES.NDV);
+		expect(APP_Z_INDEXES.NDV).toBeLessThan(APP_Z_INDEXES.DIALOGS);
 		expect(hostState.injected.embeddedCanvas).toEqual(expect.objectContaining({ value: null }));
 		expect(hostState.injected.logsPanelHost).toMatchObject({
 			context: 'artifact_execution_preview',
@@ -178,12 +184,28 @@ describe('ExecutionPreviewDialog', () => {
 		});
 	});
 
-	it('closes on a click on the backdrop', async () => {
+	it('closes on a click on the overlay', async () => {
 		const { emitted } = renderComponent();
 		await screen.findByTestId('execution-preview-host');
+		const overlay = document.querySelector('[data-dialog-overlay]');
+		if (!overlay) throw new Error('Dialog overlay was not rendered');
 
-		await userEvent.click(screen.getByTestId('execution-preview-dialog-backdrop'));
+		await userEvent.click(overlay);
 
 		await waitFor(() => expect(emitted('update:open')).toEqual([[false]]));
+	});
+
+	it('reloads the preview when the status of the execution changes', async () => {
+		const { rerender } = renderComponent({
+			props: { execution: { ...execution, status: 'waiting', finished: false } },
+		});
+		await screen.findByTestId('execution-preview-host');
+		const mountsBeforeChange = hostState.mounts;
+
+		await rerender({ execution: { ...execution, status: 'waiting', finished: false } });
+		expect(hostState.mounts).toBe(mountsBeforeChange);
+
+		await rerender({ execution });
+		await waitFor(() => expect(hostState.mounts).toBe(mountsBeforeChange + 1));
 	});
 });

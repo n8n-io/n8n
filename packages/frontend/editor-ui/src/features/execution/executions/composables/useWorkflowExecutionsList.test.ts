@@ -146,6 +146,60 @@ describe('useWorkflowExecutionsList', () => {
 		expect(list.nextCursor.value).toBe('third');
 	});
 
+	it('keeps the current rows of later pages on refresh when a status filter is set', async () => {
+		vi.mocked(makeRestApiRequest)
+			.mockResolvedValueOnce(
+				page([execution('6', 'running'), execution('5', 'running')], cursor('second')),
+			)
+			.mockResolvedValueOnce(
+				page([execution('4', 'running'), execution('3', 'running')], cursor('third')),
+			)
+			.mockResolvedValueOnce(
+				page([execution('7', 'running'), execution('5', 'running')], cursor('new-second')),
+			);
+		const { list } = setup();
+
+		await list.setFilter({ status: ['running'] });
+		await list.loadMore();
+		await list.refresh();
+
+		expect(list.currentExecutions.value.map((e) => e.id)).toEqual(['7', '5', '4', '3']);
+		expect(list.nextCursor.value).toBe('third');
+	});
+
+	it('drops a current row that left the first page on refresh without a status filter', async () => {
+		vi.mocked(makeRestApiRequest)
+			.mockResolvedValueOnce(
+				page([execution('1', 'running'), execution('3', 'success')], cursor('second')),
+			)
+			.mockResolvedValueOnce(page([execution('3', 'success')], cursor('second')));
+		const { list } = setup();
+
+		await list.load();
+		await list.refresh();
+
+		expect(list.currentExecutions.value).toEqual([]);
+	});
+
+	it('ignores a refresh response when a newer refresh started after it', async () => {
+		const olderRefresh = deferred<IExecutionsListResponse>();
+		vi.mocked(makeRestApiRequest)
+			.mockResolvedValueOnce(page([execution('2', 'success'), execution('1', 'success')]))
+			.mockReturnValueOnce(olderRefresh.promise)
+			.mockResolvedValueOnce(undefined)
+			.mockResolvedValueOnce(page([execution('1', 'success')]));
+		const { list } = setup();
+		await list.load();
+
+		const pendingRefresh = list.refresh();
+		await list.remove('2');
+		olderRefresh.resolve(page([execution('2', 'success'), execution('1', 'success')]));
+		await pendingRefresh;
+
+		expect(list.completedExecutions.value.map((e) => e.id)).toEqual(['1']);
+		expect(list.isLoading.value).toBe(false);
+	});
+
 	it('drops a response when the filter changes while the request runs', async () => {
 		const stale = deferred<IExecutionsListResponse>();
 		vi.mocked(makeRestApiRequest)

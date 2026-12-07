@@ -17,9 +17,9 @@ export const APP_Z_INDEXES = {
 	WORKFLOW_DIFF_FULLSCREEN: 1000, // above app chrome, below dropdowns/modals/toasts
 	NODE_CREATOR: 1700,
 	ASK_ASSISTANT_CHAT: 1750,
+	CANVAS_DIALOG: 1790, // N8nDialog that shows a canvas, below the NDV and the dialogs that the canvas opens
 	NDV: 1800,
 	DIALOGS: 1950, // N8nDialog
-	DIALOG_NDV: 1960, // NDV opened from a canvas inside an N8nDialog, below modals and toasts
 	MODALS: 2000,
 	TOASTS: 2100,
 	ASK_ASSISTANT_FLOATING_BUTTON: 3000,
