@@ -2167,6 +2167,7 @@ describe('McpService', () => {
 				formWorkflow,
 			);
 			vi.mocked(executeWorkflow).mockResolvedValue({ executionId: 'exec-1', status: 'started' });
+			vi.mocked(activeExecutions.has).mockReturnValue(true);
 		});
 
 		it('registers one open tool and the submit tool without looking up workflows', async () => {
@@ -2240,6 +2241,26 @@ describe('McpService', () => {
 				content: [{ type: 'text', text: 'The workflow started and is still running.' }],
 			});
 			expect(activeExecutions.stopExecution).not.toHaveBeenCalled();
+		});
+
+		it('returns the error of a run that n8n refused to start, without waiting for it', async () => {
+			vi.mocked(activeExecutions.has).mockReturnValue(false);
+			const server = await mcpService.getServer(user(), mcpFeatureFlags());
+
+			expect(await submit(server)).toEqual({
+				isError: true,
+				content: [{ type: 'text', text: 'Node "Save" failed' }],
+			});
+			expect(activeExecutions.getPostExecutePromise).not.toHaveBeenCalled();
+		});
+
+		it('reports a started run as still running when its result cannot be read', async () => {
+			vi.mocked(activeExecutions.getPostExecutePromise).mockRejectedValue(new Error('gone'));
+			const server = await mcpService.getServer(user(), mcpFeatureFlags());
+
+			expect(await submit(server)).toEqual({
+				content: [{ type: 'text', text: 'The workflow started and is still running.' }],
+			});
 		});
 
 		it('returns the viewer-safe error of a failed run', async () => {

@@ -1366,6 +1366,9 @@ export class McpService {
 			form.triggerName,
 		);
 		if (!executionId) return { status: 'error', error: 'The workflow did not start.' };
+		if (!this.activeExecutions.has(executionId)) {
+			return { status: 'error', error: await getRunErrorForViewer(executionId, user, this.logger) };
+		}
 
 		// `waiting` means a Wait node paused the run; it goes on by itself later.
 		const run = await waitForExecutionResult(
@@ -1375,8 +1378,10 @@ export class McpService {
 			WORKFLOW_FORM_REPLY_TIMEOUT_MS,
 			{ stopOnTimeout: false },
 		).catch((error: unknown) => {
-			if (error instanceof McpExecutionTimeoutError) return undefined;
-			throw error;
+			if (!(error instanceof McpExecutionTimeoutError)) {
+				this.logger.warn('Could not get the result of a workflow form run', { executionId, error });
+			}
+			return undefined;
 		});
 		if (!run) return { status: 'running' };
 		const finished = run.status === 'success' || run.status === 'waiting';

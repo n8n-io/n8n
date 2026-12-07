@@ -180,6 +180,22 @@ describe('workflowFormFor', () => {
 		expect(formOf([old])?.fields[0].name).toBe('Price');
 	});
 
+	it('uses the field name when the field label is empty', () => {
+		const fields = {
+			formFields: {
+				values: [
+					{ fieldLabel: '', fieldName: 'price', fieldType: 'number' },
+					{ fieldLabel: '', fieldName: 'source', fieldType: 'hiddenField', fieldValue: 'chat' },
+				],
+			},
+		};
+		expect(formOf([formTrigger(fields)])?.fields[0]).toMatchObject({
+			name: 'price',
+			label: 'price',
+		});
+		expect(formOf([formTrigger(fields, 2.3)])?.fixedValues).toEqual({ source: 'chat' });
+	});
+
 	it('treats a legacy multiple-choice dropdown as a multi-select', () => {
 		const legacy = formTrigger(
 			{
@@ -259,6 +275,8 @@ describe('workflowFormFor', () => {
 		{ fieldType: 'hiddenField', fieldName: 'source', fieldValue: '={{ $now }}' },
 		{ fieldType: 'html', elementName: 'note', html: '=<p>{{ $now }}</p>' },
 		{ fieldType: 'html', elementName: 'note', html: '<p>{{ $now }}</p>' },
+		{ fieldType: 'text', fieldLabel: 'Item', defaultValue: '={{ "Monitor" }}' },
+		{ fieldType: 'dropdown', fieldLabel: 'Type', fieldOptions: options('={{ $now }}') },
 	])('is not offered when a $fieldType value is an expression', (field) => {
 		const trigger = formTrigger({ formFields: { values: [{ fieldLabel: 'Name' }, field] } });
 		expect(formOf([trigger])).toBeUndefined();
@@ -338,6 +356,19 @@ describe('toFormData', () => {
 		});
 		expect(toFormData(formOf([tags]) as WorkflowForm, { 'field-1': [] })).toEqual({
 			formData: { Notes: '', Tags: [], Count: 0, Day: '' },
+		});
+	});
+
+	it('sends an empty text field as text when it keeps a stale multi-select flag', () => {
+		const stale = formTrigger({
+			formFields: { values: [{ fieldLabel: 'Notes', multiselect: true }] },
+		});
+		expect(toFormData(formOf([stale]) as WorkflowForm, {})).toEqual({ formData: { Notes: '' } });
+	});
+
+	it('sends checkbox picks in the order of the options', () => {
+		expect(toFormData(equipmentForm, { ...allValues, 'field-7': ['Mouse', 'Bag'] })).toMatchObject({
+			formData: { Extras: ['Bag', 'Mouse'] },
 		});
 	});
 

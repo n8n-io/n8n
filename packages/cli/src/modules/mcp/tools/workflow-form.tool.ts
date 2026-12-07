@@ -16,7 +16,7 @@ export const SUBMIT_WORKFLOW_FORM_TOOL_NAME = 'submit_workflow_form';
 
 const NO_FORM_TEXT =
 	'This workflow has no form that works in a chat. A form needs a published Form Trigger with at least one field, ' +
-	'no required file or password fields, no expressions in hidden or HTML fields, and no further form pages ' +
+	'no required file or password fields, no expressions in form fields, and no further form pages ' +
 	'(n8n Form nodes or Wait nodes that resume on a form).';
 
 export type WorkflowFormFieldType =
@@ -89,21 +89,20 @@ type RawField = {
 /** Field types the form can't show. A form with one of them required is not offered. */
 const UNSHOWN_TYPES = new Set(['file', 'password']);
 
-const isFixedType = (raw: RawField) =>
-	(raw.fieldType === 'html' && !!raw.elementName) || raw.fieldType === 'hiddenField';
+const isExpression = (value: unknown) => typeof value === 'string' && value.startsWith('=');
 
 const hasExpression = (raw: RawField) =>
-	raw.fieldType === 'html'
-		? /^=|{{/.test(raw.html ?? '')
-		: (raw.fieldValue?.startsWith('=') ?? false);
+	(raw.fieldType === 'html' && /{{/.test(raw.html ?? '')) ||
+	Object.values(raw).some(isExpression) ||
+	(raw.fieldOptions?.values ?? []).some(({ option }) => isExpression(option));
 
 const isFormPage = (node: INode) =>
 	node.type === FORM_NODE_TYPE ||
 	(node.type === WAIT_NODE_TYPE && node.parameters?.resume === 'form');
 
-function emptyValue(raw: RawField): unknown {
-	if (raw.fieldType === 'number') return 0;
-	if (raw.fieldType === 'checkbox' || raw.multiselect) return [];
+function emptyValue(raw: RawField, type: WorkflowFormFieldType): unknown {
+	if (type === 'number') return 0;
+	if (type === 'multiselect') return [];
 	if (raw.fieldType === 'radio') return undefined;
 	return '';
 }
@@ -111,7 +110,7 @@ function emptyValue(raw: RawField): unknown {
 /** Same rule as the Form Trigger: from version 2.4 the field name wins, before that the label. */
 function outputName(field: RawField, nodeVersion: number): string {
 	if (nodeVersion >= 2.4 && field.fieldName) return field.fieldName;
-	return field.fieldLabel ?? field.fieldName ?? '';
+	return field.fieldLabel || field.fieldName || '';
 }
 
 function fieldType(raw: RawField): WorkflowFormFieldType | undefined {
@@ -155,7 +154,8 @@ function readFields(trigger: INode) {
 	const unshownValues: Record<string, null | ''> = {};
 
 	for (const [index, raw] of rawFields.entries()) {
-		if (isFixedType(raw) && hasExpression(raw)) return undefined;
+		const isShownOrSent = raw.fieldType !== 'html' || !!raw.elementName;
+		if (isShownOrSent && hasExpression(raw)) return undefined;
 
 		if (raw.fieldType === 'html') {
 			if (raw.elementName) fixedValues[raw.elementName] = raw.html ?? '';
@@ -176,7 +176,7 @@ function readFields(trigger: INode) {
 		}
 
 		const type = fieldType(raw);
-		const label = (raw.fieldLabel ?? raw.fieldName ?? '').trim();
+		const label = raw.fieldLabel?.trim() || raw.fieldName?.trim() || '';
 		if (!type || !label) continue;
 
 		const options = (raw.fieldOptions?.values ?? [])
@@ -195,7 +195,7 @@ function readFields(trigger: INode) {
 			...(hasOptions && { options }),
 			...(raw.placeholder && { placeholder: raw.placeholder }),
 			...(initial !== undefined && { defaultValue: initial }),
-			emptyValue: emptyValue(raw),
+			emptyValue: emptyValue(raw, type),
 			...selectionLimits(raw),
 		});
 	}
@@ -383,7 +383,8 @@ function toOutputValue(
 			const allowed = picked.every((option) => field.options?.includes(option));
 			if (!allowed || new Set(picked).size !== picked.length) return invalid;
 			const limitError = checkSelections(field, picked);
-			return limitError ? { error: limitError } : { value: picked };
+			if (limitError) return { error: limitError };
+			return { value: field.options?.filter((option) => picked.includes(option)) ?? picked };
 		}
 		case 'date':
 			return isCalendarDate(String(value)) ? { value: String(value) } : invalid;
