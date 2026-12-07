@@ -1,5 +1,11 @@
 import { DataTableFilter, ListDataTableContentQueryDto } from '@n8n/api-types';
-import { BaseRepository, type OperationContext, TransactionRunner, withTransaction } from '@n8n/db';
+import {
+	BaseRepository,
+	dbNowLiteral,
+	type OperationContext,
+	TransactionRunner,
+	withTransaction,
+} from '@n8n/db';
 import { Service } from '@n8n/di';
 import {
 	DataSource,
@@ -151,6 +157,8 @@ class DataTableRowsTable extends BaseRepository<DataTable> {
 		super(DataTable, dataSource.manager, transactionRunner);
 	}
 }
+
+export type CsvExportSnapshot = { maxId: number; startedAt: string };
 
 @Service()
 export class DataTableRowsRepository {
@@ -615,6 +623,60 @@ export class DataTableRowsRepository {
 		const count =
 			typeof countResult?.count === 'number' ? countResult.count : Number(countResult?.count) || 0;
 		return { count: count ?? -1, data };
+	}
+
+	async getDatabaseTime(ctx: OperationContext): Promise<string> {
+		const now = dbNowLiteral(this.dataSource.options.type === 'postgres');
+		const [row]: Array<{ startedAt: string }> = await this.table
+			.managerFor(ctx)
+			.query(`SELECT CAST(${now} AS TEXT) AS "startedAt"`);
+		return row.startedAt;
+	}
+
+	async getMaxId(dataTableId: string, ctx: OperationContext): Promise<number> {
+		const dbType = this.dataSource.options.type;
+		const id = `${quoteIdentifier('dataTable', dbType)}.${quoteIdentifier('id', dbType)}`;
+		const result = await this.table
+			.managerFor(ctx)
+			.createQueryBuilder()
+			.select(`MAX(${id})`, 'maxId')
+			.from(toTableName(dataTableId), 'dataTable')
+			.getRawOne<{ maxId: number | string | null }>();
+
+		return Number(result?.maxId) || 0;
+	}
+
+	async getRowsAfterId(
+		dataTableId: string,
+		afterId: number,
+		limit: number,
+		snapshot: CsvExportSnapshot,
+		columns: DataTableColumn[],
+		ctx: OperationContext,
+	): Promise<DataTableRowReturn[]> {
+		const em = this.table.managerFor(ctx);
+		const table = toTableName(dataTableId);
+		const dbType = this.dataSource.options.type;
+		const tableRef = quoteIdentifier('dataTable', dbType);
+		const columnRef = (column: string) => `${tableRef}.${quoteIdentifier(column, dbType)}`;
+		const id = columnRef('id');
+		const selectedColumns = [
+			...DATA_TABLE_SYSTEM_COLUMNS.map(columnRef),
+			...columns.map((column) => columnRef(column.name)),
+		];
+		const rows = await em
+			.createQueryBuilder()
+			.select(selectedColumns)
+			.from(table, 'dataTable')
+			.where(`${id} > :afterId`, { afterId })
+			.andWhere(`${id} <= :maxId`, { maxId: snapshot.maxId })
+			// SQLite can reuse the ID of a deleted top row, so the ID bound alone is not enough.
+			.andWhere(`${columnRef('createdAt')} <= :startedAt`, { startedAt: snapshot.startedAt })
+			.orderBy(id, 'ASC')
+			.limit(limit)
+			.getRawMany<DataTableRawRowReturn>();
+
+		return normalizeRows(rows, columns);
 	}
 
 	async getManyByIds(
