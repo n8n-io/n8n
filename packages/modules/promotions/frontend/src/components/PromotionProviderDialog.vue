@@ -376,6 +376,7 @@ async function submit() {
 							:items="authTypeItems"
 							size="medium"
 							:disabled="isLoading || isSubmitting || isEdit"
+							:aria-label="i18n.baseText('settings.promotions.provider.form.authType')"
 							data-test-id="promotion-provider-auth-type-select"
 						/>
 					</N8nInputLabel>
@@ -392,6 +393,7 @@ async function submit() {
 								:items="keyTypeItems"
 								size="medium"
 								:disabled="isLoading || isSubmitting"
+								:aria-label="i18n.baseText('settings.promotions.provider.form.keyType')"
 								data-test-id="promotion-provider-key-type-select"
 							/>
 						</N8nInputLabel>
