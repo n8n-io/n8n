@@ -41,7 +41,7 @@ onMounted(() => {
 		<!-- The settings pages list as a part of the page, not in the navigation panel. -->
 		<div :class="$style.page">
 			<SettingsSidebar @return="onReturn" />
-			<div :class="$style.contentContainer">
+			<div :class="$style.contentContainer" data-settings-scroll-container>
 				<div :class="$style.content">
 					<LayoutRouterView />
 				</div>
