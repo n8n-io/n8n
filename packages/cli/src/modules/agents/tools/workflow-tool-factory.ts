@@ -38,6 +38,7 @@ import {
 	WORKFLOW_TOOL_LANGCHAIN_NODE_TYPE,
 	TimeoutExecutionCancelledError,
 	isIndefiniteWait,
+	getChildNodes,
 	FORM_NODE_TYPE,
 	SEND_AND_WAIT_OPERATION,
 	WAIT_NODE_TYPE,
@@ -459,7 +460,7 @@ export async function executeWorkflow(
 		if (Container.get(EngineV2Dispatcher).routesToEngineV2(v2RunData)) {
 			// Refuse before the run starts: a run that sends its request (a review, an
 			// approval) and then pauses would leave the recipient with a dead request.
-			if (findEngineV2UnsupportedWait(workflow.nodes)) {
+			if (findEngineV2UnsupportedWait(workflow, triggerNode)) {
 				throw new UserError(ENGINE_V2_WAIT_NOT_STARTED_MESSAGE);
 			}
 			return await executeEngineV2Workflow(v2RunData, workflow.id, context, allOutputs);
@@ -566,9 +567,18 @@ export async function executeWorkflow(
  * listed, as a short one finishes inside the run. A paused run is still stopped
  * after the start (see `executeEngineV2Workflow`) for what this check cannot see.
  */
-function findEngineV2UnsupportedWait(nodes: INode[] | undefined): INode | undefined {
-	return nodes?.find((node) => {
-		if (node.disabled) return false;
+function findEngineV2UnsupportedWait(
+	workflow: Pick<IWorkflowBase, 'nodes' | 'connections'>,
+	triggerNode: INode,
+): INode | undefined {
+	// Only what the run can reach from its trigger: another path (a Form Trigger
+	// into a Form node, say) never runs here.
+	const reachable = new Set([
+		triggerNode.name,
+		...getChildNodes(workflow.connections, triggerNode.name),
+	]);
+	return workflow.nodes?.find((node) => {
+		if (node.disabled || !reachable.has(node.name)) return false;
 		const { operation, resume } = node.parameters ?? {};
 		if (operation === SEND_AND_WAIT_OPERATION || operation === 'dispatchAndWait') return true;
 		if (node.type === FORM_NODE_TYPE) return true;

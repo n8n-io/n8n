@@ -2013,8 +2013,15 @@ describe('executeWorkflow → engine v2 workflows', () => {
 			parameters: {},
 			...overrides,
 		});
+		/** The trigger runs into `node`, so the run reaches it. */
 		const withNode = (node: INode) =>
-			({ ...v2Workflow, nodes: [triggerNode, node] }) as unknown as WorkflowEntity;
+			({
+				...v2Workflow,
+				nodes: [triggerNode, node],
+				connections: {
+					[triggerNode.name]: { main: [[{ node: node.name, type: 'main', index: 0 }]] },
+				},
+			}) as unknown as WorkflowEntity;
 		const refusal = "Waiting workflows on engine v2 aren't supported as agent tools yet";
 
 		// The channel review of the human-review path sends a message and waits for a reply.
@@ -2056,6 +2063,47 @@ describe('executeWorkflow → engine v2 workflows', () => {
 					buildContext(vi.fn()),
 				),
 			).rejects.toThrow(refusal);
+			expect(runAndWait).not.toHaveBeenCalled();
+		});
+
+		it('runs a workflow whose waiting node is on a path the trigger does not reach', async () => {
+			const { runAndWait } = setup(
+				{ kind: 'finished', status: 'success' },
+				{ status: 'success', data: { resultData: { runData: {} } } },
+			);
+			const formTrigger = waitingNode({ name: 'Form Trigger', type: 'n8n-nodes-base.formTrigger' });
+			const form = waitingNode({ name: 'Form', type: 'n8n-nodes-base.form' });
+			const other = waitingNode({ name: 'Set', type: 'n8n-nodes-base.set' });
+			const target = {
+				...v2Workflow,
+				nodes: [triggerNode, other, formTrigger, form],
+				connections: {
+					[triggerNode.name]: { main: [[{ node: other.name, type: 'main', index: 0 }]] },
+					[formTrigger.name]: { main: [[{ node: form.name, type: 'main', index: 0 }]] },
+				},
+			} as unknown as WorkflowEntity;
+
+			await executeWorkflow(target, triggerNode, {}, buildContext(vi.fn()));
+
+			expect(runAndWait).toHaveBeenCalledOnce();
+		});
+
+		it('refuses a waiting node several steps downstream of the trigger', async () => {
+			const { runAndWait } = setup({ kind: 'finished', status: 'success' }, undefined);
+			const first = waitingNode({ name: 'Set', type: 'n8n-nodes-base.set' });
+			const form = waitingNode({ name: 'Form', type: 'n8n-nodes-base.form' });
+			const target = {
+				...v2Workflow,
+				nodes: [triggerNode, first, form],
+				connections: {
+					[triggerNode.name]: { main: [[{ node: first.name, type: 'main', index: 0 }]] },
+					[first.name]: { main: [[{ node: form.name, type: 'main', index: 0 }]] },
+				},
+			} as unknown as WorkflowEntity;
+
+			await expect(executeWorkflow(target, triggerNode, {}, buildContext(vi.fn()))).rejects.toThrow(
+				refusal,
+			);
 			expect(runAndWait).not.toHaveBeenCalled();
 		});
 
