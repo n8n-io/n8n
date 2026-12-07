@@ -21,12 +21,32 @@ instance, the Slack channel and the Linear ids; this skill holds the pattern.
 ## Prerequisites
 
 - Access to the instance: a public API key (`X-N8N-API-KEY`) or its MCP
-  server. Without either, do every step in the UI.
+  server. Without either, do every step in the UI. For a local-stack run,
+  the local instance's API key or UI is enough.
 - A provider project on the instance that holds the credential for the node
   (`Microsoft`, `Google`, `Relational engines`, ...). Credentials never live
   in a personal project. No credential, no probe: ask the project owner.
 - The project's `Alerts: <provider>` error workflow. If it is missing, build
   one from [reference.md](reference.md) before the first probe.
+
+## When a probe gets added
+
+There is no backlog of probe tickets. The agreement: whoever changes a node
+adds a probe for the operation they touched, if none exists. The probe runs
+in two places, in this order:
+
+1. **On the local stack, while the change is open.** The same workflow JSON on
+   the developer's own n8n (`http://localhost:5678`, public API or UI), with
+   the same provider credential, no error workflow, run by hand. It checks
+   the change against the real vendor before review. Keep the JSON with the
+   branch notes.
+2. **On the instance, after the change shipped.** The instance runs the
+   latest stable release, so a probe for unreleased behaviour goes red there.
+   Create and publish it once the release that carries the change is on the
+   instance (a beta twin for earlier coverage is planned, not there yet).
+
+Check the instance version before publishing: the About dialog, or the
+`versionCli` field of `/rest/settings` while logged in.
 
 ## The rules
 
