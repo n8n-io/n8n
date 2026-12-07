@@ -74,6 +74,7 @@ function onCancel() {
 
 function onConfirm() {
 	const slug = selectedRoleSlug.value;
+	if (typeof slug !== 'string' || !slug) return;
 	emit('confirm', slug);
 }
 </script>
