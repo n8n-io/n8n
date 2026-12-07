@@ -72,9 +72,7 @@ const unique = (findings) => [
 
 /**
  * The Node pins and the images that n8n builds from them. The tag of each
- * starts with its Node version. The Alpine images run the Node of
- * N8N_BUILDER_IMAGE and PC_BUILDER_IMAGE, the Debian images the Node of
- * DEBIAN_RUNTIME_IMAGE.
+ * starts with its Node version.
  */
 export const NODE_VERSION_PINS = [
 	'DHI_REF',
@@ -84,6 +82,7 @@ export const NODE_VERSION_PINS = [
 	'RUNTIME_IMAGE',
 	'DEBIAN_RUNTIME_IMAGE',
 	'N8N_BUILDER_IMAGE',
+	'N8N_DEBIAN_BUILDER_IMAGE',
 	'PC_BUILDER_IMAGE',
 ];
 
