@@ -131,9 +131,13 @@ function handleModeUpdate(value: string | number | undefined) {
 }
 
 function handleSelectedUpdate(value: string | string[] | undefined) {
-	// A typed tag is not a tool. Keep only names the caller offers.
+	// A typed tag is not a tool. Keep a name the caller offers, or one that is
+	// already selected while the option list is still empty.
 	const offered = new Set(props.options.map((option) => option.value));
-	selectedEntries.value = toStringArray(value).filter((entry) => offered.has(entry));
+	const kept = new Set(selectedEntries.value);
+	selectedEntries.value = toStringArray(value).filter(
+		(entry) => offered.has(entry) || kept.has(entry),
+	);
 	if (props.selectionOnly) approvalMode.value = 'selected';
 	emitApproval();
 }
