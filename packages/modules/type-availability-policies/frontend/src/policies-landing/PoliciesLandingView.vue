@@ -48,6 +48,15 @@ const countsText = computed(() => {
 		.join(' · ');
 });
 
+// With project policies off, the page has no project part, so the description names only the instance.
+const description = computed(() =>
+	i18n.baseText(
+		canManageProjectPolicies.value
+			? 'typeAvailabilityPolicies.landing.description'
+			: 'typeAvailabilityPolicies.landing.description.instanceOnly',
+	),
+);
+
 function onBack() {
 	void router.push({ name: VIEWS.SECURITY_SETTINGS });
 }
@@ -78,7 +87,7 @@ onMounted(() => {
 	>
 		<N8nSettingsPageHeader
 			:title="i18n.baseText('typeAvailabilityPolicies.landing.title')"
-			:description="i18n.baseText('typeAvailabilityPolicies.landing.description')"
+			:description="description"
 			:docs-url="INSTANCE_POLICY_DOCS_URL"
 		>
 			<template #titleTrailing>

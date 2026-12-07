@@ -133,6 +133,28 @@ describe('PoliciesLandingView', () => {
 		);
 	});
 
+	it('describes policies across the instance and per project when project policies are on', () => {
+		const { getByText } = renderForAdmin();
+
+		expect(
+			getByText(
+				'Choose which nodes and credentials people can use, across the instance and per project.',
+				{ exact: false },
+			),
+		).toBeInTheDocument();
+	});
+
+	it('describes only instance policies when project policies are off', () => {
+		const { getByText, queryByText } = renderForAdmin({ projectPoliciesEnabled: false });
+
+		expect(
+			getByText('Choose which nodes and credentials people can use across the instance.', {
+				exact: false,
+			}),
+		).toBeInTheDocument();
+		expect(queryByText(/per project/)).not.toBeInTheDocument();
+	});
+
 	it('marks the page as a preview', () => {
 		const { getByTestId } = renderDefault();
 
