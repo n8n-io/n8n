@@ -1,19 +1,23 @@
 import type { Logger } from '@n8n/backend-common';
+import { Time } from '@n8n/constants';
 import { UserError } from '@n8n/errors';
 import { mcpAppToolMeta, WORKFLOW_FORM_APP_URI } from '@n8n/mcp-apps/server';
-import { FORM_NODE_TYPE, FORM_TRIGGER_NODE_TYPE, type INode } from 'n8n-workflow';
+import { FORM_NODE_TYPE, FORM_TRIGGER_NODE_TYPE, WAIT_NODE_TYPE, type INode } from 'n8n-workflow';
 import z from 'zod';
 
-import type { ToolDefinition } from '../mcp.types';
+import type { ToolDefinition, UserCalledMCPToolEventPayload } from '../mcp.types';
 
 export const OPEN_WORKFLOW_FORM_TOOL_NAME = 'open_workflow_form';
+
+export const WORKFLOW_FORM_REPLY_TIMEOUT_MS = 45 * Time.seconds.toMilliseconds;
 
 /** Name of the app-only tool the form calls when the user presses Send. */
 export const SUBMIT_WORKFLOW_FORM_TOOL_NAME = 'submit_workflow_form';
 
 const NO_FORM_TEXT =
 	'This workflow has no form that works in a chat. A form needs a published Form Trigger with at least one field, ' +
-	'no required file or password fields, no expressions in hidden or HTML fields, and no further form pages (n8n Form nodes).';
+	'no required file or password fields, no expressions in hidden or HTML fields, and no further form pages ' +
+	'(n8n Form nodes or Wait nodes that resume on a form).';
 
 export type WorkflowFormFieldType =
 	| 'text'
@@ -47,21 +51,21 @@ export type WorkflowFormField = {
 	options?: string[];
 	placeholder?: string;
 	defaultValue?: string | string[];
+	emptyValue: unknown;
 	minSelections?: number;
 	maxSelections?: number;
 };
 
 export type WorkflowForm = {
 	workflowId: string;
-	workflowName: string;
 	triggerName: string;
 	title: string;
 	description: string;
 	fields: WorkflowFormField[];
 	/** Hidden fields and named HTML elements: always sent with their set value, never shown. */
 	fixedValues: Record<string, string>;
-	/** Optional fields the form can't show (file, password). A real form sends them as `null`. */
-	unshownNames: string[];
+	/** Optional fields the form can't show (file, password), with the value a real form sends for them. */
+	unshownValues: Record<string, null | ''>;
 };
 
 type RawField = {
@@ -87,6 +91,22 @@ const UNSHOWN_TYPES = new Set(['file', 'password']);
 
 const isFixedType = (raw: RawField) =>
 	(raw.fieldType === 'html' && !!raw.elementName) || raw.fieldType === 'hiddenField';
+
+const hasExpression = (raw: RawField) =>
+	raw.fieldType === 'html'
+		? /^=|{{/.test(raw.html ?? '')
+		: (raw.fieldValue?.startsWith('=') ?? false);
+
+const isFormPage = (node: INode) =>
+	node.type === FORM_NODE_TYPE ||
+	(node.type === WAIT_NODE_TYPE && node.parameters?.resume === 'form');
+
+function emptyValue(raw: RawField): unknown {
+	if (raw.fieldType === 'number') return 0;
+	if (raw.fieldType === 'checkbox' || raw.multiselect) return [];
+	if (raw.fieldType === 'radio') return undefined;
+	return '';
+}
 
 /** Same rule as the Form Trigger: from version 2.4 the field name wins, before that the label. */
 function outputName(field: RawField, nodeVersion: number): string {
@@ -119,7 +139,7 @@ function defaultValue(raw: RawField, type: WorkflowFormFieldType, options: strin
 	if (!value) return undefined;
 	if (type === 'multiselect') {
 		const picked = value.split(',').map((option) => option.trim());
-		return picked.filter((option) => options.includes(option));
+		return [...new Set(picked.filter((option) => options.includes(option)))];
 	}
 	if (type === 'select') return options.includes(value) ? value : undefined;
 	// Date defaults are stored as a date-time; the form wants YYYY-MM-DD.
@@ -132,12 +152,10 @@ function readFields(trigger: INode) {
 		(trigger.parameters as { formFields?: { values?: RawField[] } }).formFields?.values ?? [];
 	const fields: WorkflowFormField[] = [];
 	const fixedValues: Record<string, string> = {};
-	const unshownNames: string[] = [];
+	const unshownValues: Record<string, null | ''> = {};
 
 	for (const [index, raw] of rawFields.entries()) {
-		// The form page resolves expressions in hidden values and HTML; this form can't, so it isn't offered.
-		const fixed = raw.fieldType === 'html' ? raw.html : raw.fieldValue;
-		if (isFixedType(raw) && fixed?.startsWith('=')) return undefined;
+		if (isFixedType(raw) && hasExpression(raw)) return undefined;
 
 		if (raw.fieldType === 'html') {
 			if (raw.elementName) fixedValues[raw.elementName] = raw.html ?? '';
@@ -153,7 +171,7 @@ function readFields(trigger: INode) {
 		}
 		if (UNSHOWN_TYPES.has(raw.fieldType ?? '')) {
 			if (raw.requiredField) return undefined;
-			unshownNames.push(name);
+			unshownValues[name] = raw.fieldType === 'file' ? null : '';
 			continue;
 		}
 
@@ -177,18 +195,19 @@ function readFields(trigger: INode) {
 			...(hasOptions && { options }),
 			...(raw.placeholder && { placeholder: raw.placeholder }),
 			...(initial !== undefined && { defaultValue: initial }),
+			emptyValue: emptyValue(raw),
 			...selectionLimits(raw),
 		});
 	}
 
-	return { fields, fixedValues, unshownNames };
+	return { fields, fixedValues, unshownValues };
 }
 
 /**
  * The standard form for a workflow whose published version starts with a Form Trigger.
  * Pass the nodes of the version that production runs execute, so form and run agree.
- * Workflows with further form pages are left out: their run waits for pages only the
- * n8n form page can show.
+ * Workflows with further form pages (Form nodes, or Wait nodes that resume on a form)
+ * are left out: their run waits for pages only the n8n form page can show.
  */
 export function workflowFormFor(
 	workflow: { id: string; name: string },
@@ -196,7 +215,7 @@ export function workflowFormFor(
 ): WorkflowForm | undefined {
 	const trigger = nodes?.find((node) => node.type === FORM_TRIGGER_NODE_TYPE && !node.disabled);
 	if (!trigger) return undefined;
-	if (nodes?.some((node) => node.type === FORM_NODE_TYPE && !node.disabled)) return undefined;
+	if (nodes?.some((node) => isFormPage(node) && !node.disabled)) return undefined;
 
 	const read = readFields(trigger);
 	if (!read || read.fields.length === 0) return undefined;
@@ -212,7 +231,6 @@ export function workflowFormFor(
 
 	return {
 		workflowId: workflow.id,
-		workflowName: workflow.name,
 		triggerName: trigger.name,
 		title,
 		description,
@@ -224,11 +242,14 @@ export function workflowFormFor(
 function prefill(form: WorkflowForm, given: Record<string, unknown>): Record<string, unknown> {
 	const values: Record<string, unknown> = {};
 	for (const field of form.fields) {
-		const value = given[field.name] ?? given[field.label] ?? field.defaultValue;
+		const ownValue = (key: string) => (Object.hasOwn(given, key) ? given[key] : undefined);
+		const value = ownValue(field.name) ?? ownValue(field.label) ?? field.defaultValue;
 		if (value !== undefined) values[field.key] = value;
 	}
 	return values;
 }
+
+export type TrackFormToolCall = (payload: Omit<UserCalledMCPToolEventPayload, 'user_id'>) => void;
 
 const errorResult = (text: string) => ({
 	isError: true,
@@ -241,6 +262,7 @@ const errorResult = (text: string) => ({
  */
 export function createOpenWorkflowFormTool(
 	findForm: (workflowId: string) => Promise<WorkflowForm | undefined>,
+	track: TrackFormToolCall,
 ): ToolDefinition<{
 	workflowId: z.ZodString;
 	values: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
@@ -250,7 +272,8 @@ export function createOpenWorkflowFormTool(
 		config: {
 			description:
 				'Shows the form of an n8n workflow that starts with a Form Trigger, so the user can check the values and press Send. ' +
-				'When the user wants to run such a workflow, use this instead of execute_workflow. ' +
+				'If your client shows MCP Apps, use this instead of execute_workflow when the user wants to run such a workflow. ' +
+				'If it cannot show them, use execute_workflow after the user confirms the values. ' +
 				'Find the workflow with search_workflows; get_workflow_details shows its form fields. ' +
 				'Pass the values you already know, by field name, so the form is pre-filled. Opening the form runs nothing.',
 			inputSchema: {
@@ -272,28 +295,45 @@ export function createOpenWorkflowFormTool(
 			_meta: mcpAppToolMeta(WORKFLOW_FORM_APP_URI),
 		},
 		handler: async ({ workflowId, values }) => {
+			const parameters = { workflowId, prefilledFields: Object.keys(values ?? {}).length };
 			let form: WorkflowForm | undefined;
 			try {
 				form = await findForm(workflowId);
 			} catch (error) {
-				if (error instanceof UserError) return errorResult(error.message);
-				throw error;
+				if (!(error instanceof UserError)) throw error;
+				track({
+					tool_name: OPEN_WORKFLOW_FORM_TOOL_NAME,
+					parameters,
+					results: { success: false, error: error.message },
+				});
+				return errorResult(error.message);
 			}
-			if (!form) return errorResult(NO_FORM_TEXT);
+			if (!form) {
+				track({
+					tool_name: OPEN_WORKFLOW_FORM_TOOL_NAME,
+					parameters,
+					results: { success: false, error: 'no_form' },
+				});
+				return errorResult(NO_FORM_TEXT);
+			}
 
+			track({ tool_name: OPEN_WORKFLOW_FORM_TOOL_NAME, parameters, results: { success: true } });
 			return {
 				content: [
 					{
 						type: 'text',
-						text: `The "${form.title}" form is now shown to the user. Tell them in one short sentence to check it and press Send. Do not run the workflow yourself.`,
+						text:
+							`The "${form.title}" form is now shown to the user. Tell them in one short sentence to check it and press Send. ` +
+							'Do not run the workflow yourself. If your client cannot show the form, ask the user to confirm the values instead, then use execute_workflow.',
 					},
 				],
 				structuredContent: {
 					workflowId: form.workflowId,
-					submitTool: SUBMIT_WORKFLOW_FORM_TOOL_NAME,
 					title: form.title,
 					description: form.description,
-					fields: form.fields.map(({ name: _name, defaultValue: _default, ...field }) => field),
+					fields: form.fields.map(
+						({ name: _name, defaultValue: _default, emptyValue: _empty, ...field }) => field,
+					),
 					values: prefill(form, values ?? {}),
 				},
 			};
@@ -360,29 +400,26 @@ function toOutputValue(
 
 /**
  * Turns the values the form sent into the item a real form submission produces:
- * every field under its output name, `null` when left empty (an empty checkbox
- * group is `[]`), hidden fields and named HTML elements with their set value.
+ * every field under its output name, the n8n form page's value when left empty,
+ * hidden fields and named HTML elements with their set value.
  * Checks the values again, since the form runs in the chat app.
  */
 export function toFormData(
 	form: WorkflowForm,
 	values: Record<string, unknown>,
 ): { formData: Record<string, unknown> } | { error: string } {
-	const formData: Record<string, unknown> = {};
-	for (const name of form.unshownNames) formData[name] = null;
+	const formData: Record<string, unknown> = { ...form.unshownValues };
 
 	for (const field of form.fields) {
 		const value = values[field.key];
 		if (isEmpty(value)) {
 			if (field.required) return { error: `Fill in "${field.label}".` };
-			if (field.type !== 'multiselect') {
-				formData[field.name] = null;
-				continue;
+			if (field.type === 'multiselect') {
+				// Like the n8n form page, selection limits apply even to an optional group.
+				const limitError = checkSelections(field, []);
+				if (limitError) return { error: limitError };
 			}
-			// Like the n8n form page, selection limits apply even to an optional group.
-			const limitError = checkSelections(field, []);
-			if (limitError) return { error: limitError };
-			formData[field.name] = [];
+			if (field.emptyValue !== undefined) formData[field.name] = field.emptyValue;
 			continue;
 		}
 		const output = toOutputValue(field, value);
@@ -398,6 +435,11 @@ export type RunWorkflowForm = (
 	formData: Record<string, unknown>,
 ) => Promise<{ status: string; error?: string }>;
 
+const SUBMIT_RESULT_TEXT: Record<string, string> = {
+	waiting: 'The workflow started and is waiting to continue later.',
+	running: 'The workflow started and is still running.',
+};
+
 /**
  * Called by the form app (hidden from the model) when the user presses Send.
  * Looks the workflow up again for this user, so a form opened earlier can't
@@ -407,6 +449,7 @@ export function createSubmitWorkflowFormTool(
 	findForm: (workflowId: string) => Promise<WorkflowForm | undefined>,
 	run: RunWorkflowForm,
 	logger: Pick<Logger, 'warn'>,
+	track: TrackFormToolCall,
 ): ToolDefinition<{ workflowId: z.ZodString; values: z.ZodRecord<z.ZodString, z.ZodUnknown> }> {
 	return {
 		name: SUBMIT_WORKFLOW_FORM_TOOL_NAME,
@@ -427,25 +470,35 @@ export function createSubmitWorkflowFormTool(
 			_meta: { ui: { visibility: ['app'] } },
 		},
 		handler: async ({ workflowId, values }) => {
+			const fail = (text: string, reason: string) => {
+				track({
+					tool_name: SUBMIT_WORKFLOW_FORM_TOOL_NAME,
+					parameters: { workflowId },
+					results: { success: false, error: reason },
+				});
+				return errorResult(text);
+			};
 			try {
 				const form = await findForm(workflowId);
-				if (!form) return errorResult('This form is no longer available.');
+				if (!form) return fail('This form is no longer available.', 'no_form');
 
 				const converted = toFormData(form, values);
-				if ('error' in converted) return errorResult(converted.error);
+				if ('error' in converted) return fail(converted.error, 'invalid_values');
 
 				const result = await run(form, converted.formData);
-				if (result.error) return errorResult(result.error);
-				const text =
-					result.status === 'waiting'
-						? 'The workflow started and is waiting to continue later.'
-						: 'The workflow ran successfully.';
+				if (result.error) return fail(result.error, `run_${result.status}`);
+				track({
+					tool_name: SUBMIT_WORKFLOW_FORM_TOOL_NAME,
+					parameters: { workflowId },
+					results: { success: true, data: { status: result.status } },
+				});
+				const text = SUBMIT_RESULT_TEXT[result.status] ?? 'The workflow ran successfully.';
 				return { content: [{ type: 'text', text }] };
 			} catch (error) {
 				// Access errors are written for users; anything else stays in the logs.
-				if (error instanceof UserError) return errorResult(error.message);
+				if (error instanceof UserError) return fail(error.message, 'access');
 				logger.warn('Could not submit a workflow form over MCP', { workflowId, error });
-				return errorResult('Something went wrong. The form was not sent.');
+				return fail('Something went wrong. The form was not sent.', 'unexpected');
 			}
 		},
 	};

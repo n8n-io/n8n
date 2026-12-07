@@ -1,5 +1,7 @@
 import { isRecord } from '@n8n/utils/is-record';
 
+export const SUBMIT_WORKFLOW_FORM_TOOL_NAME = 'submit_workflow_form';
+
 /** One Form Trigger field, as the server sends it in the open tool's result. */
 export type WorkflowFormField = {
 	key: string;
@@ -15,7 +17,6 @@ export type WorkflowFormField = {
 /** Structured content of an `open_workflow_form` tool result. */
 export type WorkflowFormSpec = {
 	workflowId: string;
-	submitTool: string;
 	title: string;
 	description?: string;
 	fields: WorkflowFormField[];
@@ -29,7 +30,6 @@ export function isWorkflowFormSpec(value: unknown): value is WorkflowFormSpec {
 	return (
 		isRecord(value) &&
 		typeof value.workflowId === 'string' &&
-		typeof value.submitTool === 'string' &&
 		typeof value.title === 'string' &&
 		Array.isArray(value.fields)
 	);
@@ -42,7 +42,7 @@ export function initialValues(spec: WorkflowFormSpec): FormValues {
 		const given = spec.values?.[field.key];
 		if (field.type === 'multiselect') {
 			const picked = Array.isArray(given) ? given.map(String) : [];
-			values[field.key] = picked.filter((option) => field.options?.includes(option));
+			values[field.key] = [...new Set(picked.filter((option) => field.options?.includes(option)))];
 		} else if (typeof given === 'string' || typeof given === 'number') {
 			const text = String(given);
 			values[field.key] = field.type === 'select' && !field.options?.includes(text) ? '' : text;

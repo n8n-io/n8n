@@ -106,13 +106,16 @@ import {
 	createSearchDataTablesTool,
 } from './tools/data-table';
 import { createExecuteWorkflowTool, executeWorkflow } from './tools/execute-workflow.tool';
+import { McpExecutionTimeoutError } from './mcp.errors';
 import { getRunErrorForViewer, waitForExecutionResult } from './tools/execution-utils';
 import {
 	createOpenWorkflowFormTool,
 	createSubmitWorkflowFormTool,
 	OPEN_WORKFLOW_FORM_TOOL_NAME,
 	SUBMIT_WORKFLOW_FORM_TOOL_NAME,
+	WORKFLOW_FORM_REPLY_TIMEOUT_MS,
 	workflowFormFor,
+	type TrackFormToolCall,
 	type WorkflowForm,
 } from './tools/workflow-form.tool';
 import { getMcpWorkflow } from './tools/workflow-validation.utils';
@@ -1303,13 +1306,17 @@ export class McpService {
 			return workflowFormFor(workflow, await this.publishedNodes(workflow));
 		};
 
+		const track: TrackFormToolCall = (payload) =>
+			this.telemetry.track(USER_CALLED_MCP_TOOL_EVENT, { user_id: user.id, ...payload });
+
 		registerWorkflowFormApp(server);
-		registerTool(createOpenWorkflowFormTool(findForm));
+		registerTool(createOpenWorkflowFormTool(findForm, track));
 		registerTool(
 			createSubmitWorkflowFormTool(
 				findForm,
 				async (form, formData) => await this.runWorkflowForm(user, form, formData),
 				this.logger,
+				track,
 			),
 		);
 	}
@@ -1345,7 +1352,17 @@ export class McpService {
 		if (!executionId) return { status: 'error', error: 'The workflow did not start.' };
 
 		// `waiting` means a Wait node paused the run; it goes on by itself later.
-		const run = await waitForExecutionResult(executionId, this.activeExecutions, this);
+		const run = await waitForExecutionResult(
+			executionId,
+			this.activeExecutions,
+			this,
+			WORKFLOW_FORM_REPLY_TIMEOUT_MS,
+			{ stopOnTimeout: false },
+		).catch((error: unknown) => {
+			if (error instanceof McpExecutionTimeoutError) return undefined;
+			throw error;
+		});
+		if (!run) return { status: 'running' };
 		const finished = run.status === 'success' || run.status === 'waiting';
 		if (!finished || run.data.resultData?.error) {
 			const error = run.data.resultData?.error

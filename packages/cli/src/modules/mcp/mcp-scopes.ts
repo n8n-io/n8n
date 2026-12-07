@@ -288,6 +288,11 @@ export const CUSTOM_MCP_SERVER_TOOLS: ReadonlySet<string> = new Set([
 	...TOOLS_BY_SCOPE['mcpServer:write'],
 ]);
 
+export const WORKFLOW_FORM_TOOLS: ReadonlySet<string> = new Set([
+	'open_workflow_form',
+	'submit_workflow_form',
+]);
+
 /** Registered only while Skill Sync is on. */
 export const SKILL_SOURCE_TOOLS: ReadonlySet<string> = new Set([
 	'list_skill_sources',

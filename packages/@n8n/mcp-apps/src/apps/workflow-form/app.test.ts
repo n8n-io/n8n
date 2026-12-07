@@ -1,4 +1,4 @@
-import { createApp, nextTick, ref, shallowRef } from 'vue';
+import { createApp, nextTick, ref, shallowRef, type App as VueApp } from 'vue';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { i18n } from '@mcp-apps/i18n';
@@ -25,7 +25,6 @@ vi.mock('@mcp-apps/composables/use-mcp-host-app', () => ({
 
 const spec: WorkflowFormSpec = {
 	workflowId: 'wf-1',
-	submitTool: 'submit_workflow_form',
 	title: 'Order equipment',
 	fields: [
 		{ key: 'field-0', label: 'Item', type: 'text', required: true },
@@ -42,8 +41,10 @@ const spec: WorkflowFormSpec = {
 };
 
 let root: HTMLElement | undefined;
+let mounted: VueApp | undefined;
 
 afterEach(() => {
+	mounted?.unmount();
 	root?.remove();
 	toolResult.value = undefined;
 	vi.clearAllMocks();
@@ -52,7 +53,8 @@ afterEach(() => {
 async function mountForm() {
 	root = document.createElement('div');
 	document.body.appendChild(root);
-	createApp(App).use(i18n).mount(root);
+	mounted = createApp(App).use(i18n);
+	mounted.mount(root);
 	toolResult.value = { ...spec };
 	await nextTick();
 	return root;
@@ -81,8 +83,29 @@ describe('workflow form app', () => {
 				values: { 'field-0': 'Monitor', 'field-1': 450, 'field-2': ['Mouse', 'Bag'] },
 			},
 		});
-		expect(form.querySelector('[role="status"]')).not.toBeNull();
+		expect(form.querySelector('[role="status"]')?.textContent).toContain(
+			'The workflow ran successfully.',
+		);
 		expect(sendMessage).toHaveBeenCalled();
+	});
+
+	it('ignores the result of a form the host has replaced', async () => {
+		let finishSubmit: (value: Awaited<ReturnType<typeof callServerTool>>) => void = () => {};
+		callServerTool.mockImplementationOnce(
+			async () => await new Promise((resolve) => (finishSubmit = resolve)),
+		);
+		const form = await mountForm();
+
+		form.querySelector('form')!.dispatchEvent(new Event('submit'));
+		await flush();
+		toolResult.value = { ...spec, workflowId: 'wf-2', title: 'Other form' };
+		await nextTick();
+		finishSubmit({ content: [{ type: 'text', text: 'The workflow ran successfully.' }] });
+		await flush();
+
+		expect(form.querySelector('[role="status"]')).toBeNull();
+		expect(form.querySelector('form')).not.toBeNull();
+		expect(sendMessage).not.toHaveBeenCalled();
 	});
 
 	it('shows the server error and keeps the form open', async () => {

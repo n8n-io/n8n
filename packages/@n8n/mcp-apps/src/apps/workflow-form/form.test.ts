@@ -26,14 +26,13 @@ const fields: WorkflowFormField[] = [
 
 const spec: WorkflowFormSpec = {
 	workflowId: 'wf-1',
-	submitTool: 'submit_workflow_form',
 	title: 'Order equipment',
 	fields,
 	values: {
 		item: 'Monitor',
 		price: 300,
 		kind: 'Tablet',
-		extras: ['Mouse', 'Cable'],
+		extras: ['Mouse', 'Cable', 'Mouse'],
 		notes: { nested: true },
 	},
 };
@@ -43,7 +42,7 @@ describe('isWorkflowFormSpec', () => {
 		expect(isWorkflowFormSpec(spec)).toBe(true);
 	});
 
-	it.each([undefined, null, 'form', {}, { ...spec, fields: 'x' }, { ...spec, submitTool: 1 }])(
+	it.each([undefined, null, 'form', {}, { ...spec, fields: 'x' }, { ...spec, workflowId: 1 }])(
 		'rejects %p',
 		(value) => {
 			expect(isWorkflowFormSpec(value)).toBe(false);

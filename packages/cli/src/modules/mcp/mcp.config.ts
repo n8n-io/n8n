@@ -59,10 +59,10 @@ export class McpConfig {
 	communityNodeDiscoveryEnabled: boolean = true;
 
 	/**
-	 * Whether MCP clients that support MCP Apps (such as Claude and ChatGPT) can show
-	 * the form of a Form Trigger workflow in the chat, through `open_workflow_form`.
-	 * Sending the form runs the published workflow through `submit_workflow_form`,
-	 * which needs the same access as `execute_workflow`. Also needs `N8N_MCP_APPS_ENABLED`.
+	 * Whether AI chat apps that support MCP Apps, such as Claude and ChatGPT, can show the
+	 * form of a published Form Trigger workflow in the chat. When the user sends the form,
+	 * n8n runs the published workflow, so the user needs permission to run it. This setting
+	 * works only when `N8N_MCP_APPS_ENABLED` is also on.
 	 */
 	@Env('N8N_MCP_WORKFLOW_FORMS_ENABLED')
 	workflowFormsEnabled: boolean = true;

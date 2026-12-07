@@ -5,7 +5,13 @@ import { useMcpHostApp } from '@mcp-apps/composables/use-mcp-host-app';
 import { useMcpHostContextStyles } from '@mcp-apps/composables/use-mcp-host-context-styles';
 import { useI18n } from '@mcp-apps/i18n';
 
-import { initialValues, isWorkflowFormSpec, toSubmitValues, type FormValues } from './form';
+import {
+	initialValues,
+	isWorkflowFormSpec,
+	SUBMIT_WORKFLOW_FORM_TOOL_NAME,
+	toSubmitValues,
+	type FormValues,
+} from './form';
 
 const { t } = useI18n();
 const { app, connectionStatus, hostContext, toolResult } = useMcpHostApp({
@@ -18,6 +24,7 @@ const spec = computed(() => (isWorkflowFormSpec(toolResult.value) ? toolResult.v
 const values = ref<FormValues>({});
 const status = ref<'editing' | 'sending' | 'sent'>('editing');
 const errorText = ref('');
+const sentText = ref('');
 
 // A new form (the host can reuse the app) starts clean.
 watch(spec, (next) => {
@@ -25,6 +32,7 @@ watch(spec, (next) => {
 	values.value = initialValues(next);
 	status.value = 'editing';
 	errorText.value = '';
+	sentText.value = '';
 });
 
 function resultText(result: { content?: Array<{ type: string; text?: string }> }): string {
@@ -43,12 +51,13 @@ async function submit() {
 	errorText.value = '';
 	try {
 		const result = await app.value.callServerTool({
-			name: form.submitTool,
+			name: SUBMIT_WORKFLOW_FORM_TOOL_NAME,
 			arguments: {
 				workflowId: form.workflowId,
 				values: toSubmitValues(form.fields, values.value),
 			},
 		});
+		if (spec.value !== form) return;
 		const text = resultText(result);
 		if (result.isError) {
 			errorText.value = text || t('workflowForm.failed');
@@ -56,6 +65,7 @@ async function submit() {
 			return;
 		}
 		status.value = 'sent';
+		sentText.value = text;
 		// Tell the model what happened so the conversation can continue from here.
 		await app.value
 			.sendMessage({
@@ -66,6 +76,7 @@ async function submit() {
 			})
 			.catch(() => undefined);
 	} catch (error) {
+		if (spec.value !== form) return;
 		errorText.value = error instanceof Error ? error.message : String(error);
 		status.value = 'editing';
 	}
@@ -87,7 +98,7 @@ async function submit() {
 
 			<div v-if="status === 'sent'" role="status">
 				<p class="title">{{ t('workflowForm.sent') }}</p>
-				<p class="muted">{{ t('workflowForm.sentDetail') }}</p>
+				<p class="muted">{{ sentText || t('workflowForm.sentDetail') }}</p>
 			</div>
 
 			<form v-else class="fields" novalidate @submit.prevent="submit">

@@ -86,6 +86,7 @@ import { WorkflowPublicationStatusService } from '@/workflows/publication/workfl
 import { registerWorkflowPreviewApp, WORKFLOW_PREVIEW_APP_URI } from '@n8n/mcp-apps/server';
 
 import { McpConfig } from '../mcp.config';
+import { McpExecutionTimeoutError } from '../mcp.errors';
 import { trackAndReturnToolError } from '../tools/tool-error.utils';
 import {
 	MCP_DISCOVER_METHOD,
@@ -2076,6 +2077,18 @@ describe('McpService', () => {
 			expect(await submit(server)).toEqual({
 				content: [{ type: 'text', text: 'The workflow started and is waiting to continue later.' }],
 			});
+		});
+
+		it('reports a run that outlasts the reply wait as still running, without stopping it', async () => {
+			vi.mocked(activeExecutions.getPostExecutePromise).mockRejectedValue(
+				new McpExecutionTimeoutError('exec-1', 45_000),
+			);
+			const server = await mcpService.getServer(user(), mcpFeatureFlags());
+
+			expect(await submit(server)).toEqual({
+				content: [{ type: 'text', text: 'The workflow started and is still running.' }],
+			});
+			expect(activeExecutions.stopExecution).not.toHaveBeenCalled();
 		});
 
 		it('returns the viewer-safe error of a failed run', async () => {
