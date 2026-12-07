@@ -31,13 +31,17 @@ import {
 	N8nText,
 	N8nInfoTip,
 	N8nTooltip,
+	updatedIconSet,
+	type ComboboxItem,
+	type ComboboxSeparatorItem,
 	type IMenuItem,
+	type IconName,
+	type IconOrEmoji,
 	type SelectValue,
 } from '@n8n/design-system';
 import { N8nLoading } from '@n8n/design-system/legacy';
 import { ParameterSelectV2Key } from '@/app/constants/injectionKeys';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
-import type { IconOrEmoji } from '@n8n/design-system';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import Banner from '@/app/components/Banner.vue';
@@ -166,13 +170,26 @@ const scopeModelValue = computed(() =>
 	scopeSelectValue.value === '' ? GLOBAL_SCOPE_VALUE : scopeSelectValue.value,
 );
 
-const scopeItems = computed(() => {
-	const items = scopeOptions.value.map((option) => ({
+function isIconName(value: string): value is IconName {
+	return value in updatedIconSet;
+}
+
+/** The closed field draws the leading slot only when the item has an icon. */
+function closedFieldIcon(icon: IconOrEmoji): IconName {
+	if (icon.type === 'icon' && isIconName(icon.value)) return icon.value;
+	// An emoji has no icon name. Any real name keeps the leading slot.
+	return 'layers';
+}
+
+const scopeItems = computed((): ComboboxItem[] => {
+	const [global, ...projects] = scopeOptions.value.map((option) => ({
 		value: option.value === '' ? GLOBAL_SCOPE_VALUE : option.value,
 		label: option.label,
+		icon: closedFieldIcon(option.icon),
 	}));
-	if (items.length <= 1) return items;
-	return [items[0], { type: 'separator' as const }, ...items.slice(1)];
+	if (!global || projects.length === 0) return global ? [global] : [];
+	const separator: ComboboxSeparatorItem = { type: 'separator' };
+	return [global, separator, ...projects];
 });
 
 function scopeIcon(value: string | number | undefined) {
@@ -473,6 +490,7 @@ onMounted(async () => {
 											:items="modal.providerTypeOptions.value"
 											:model-value="modal.selectedProviderType.value?.type"
 											:disabled="modal.isEditMode.value"
+											size="large"
 											@update:model-value="handleProviderTypeChange"
 										/>
 									</div>
