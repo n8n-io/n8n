@@ -10,7 +10,6 @@ import type {
 import {
 	N8nButton,
 	N8nCallout,
-	N8nHeading,
 	N8nIcon,
 	N8nText,
 	N8nTooltip,
@@ -612,7 +611,7 @@ const isCreateDisabled = computed(() => props.busy || bindings.isBusy.value);
 				@click="open[section.id] = !open[section.id]"
 			>
 				<N8nIcon :icon="open[section.id] ? 'chevron-down' : 'chevron-right'" size="small" />
-				<N8nHeading tag="h2" size="medium">{{ section.title }}</N8nHeading>
+				<N8nText tag="h2" step="md">{{ section.title }}</N8nText>
 			</button>
 			<div v-show="open[section.id]">
 				<N8nText v-if="section.description" tag="p" color="text-base" :class="$style.description">
@@ -727,14 +726,14 @@ const isCreateDisabled = computed(() => props.busy || bindings.isBusy.value);
 				@click="open.warnings = !open.warnings"
 			>
 				<N8nIcon :icon="open.warnings ? 'chevron-down' : 'chevron-right'" size="small" />
-				<N8nHeading tag="h2" size="medium">
+				<N8nText tag="h2" step="md">
 					{{
 						i18n.baseText('promotions.preview.blockers.section.warnings', {
 							adjustToNumber: warningCount,
 							interpolate: { count: String(warningCount) },
 						})
 					}}
-				</N8nHeading>
+				</N8nText>
 			</button>
 			<div v-show="open.warnings" :class="$style.groups">
 				<div v-if="bindings.destructiveChanges.value.length > 0" :class="$style.group">

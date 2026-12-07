@@ -38,6 +38,7 @@ import {
 import { i18n } from '@n8n/i18n';
 import type { ToolConnectionStatus } from '@/features/shared/toolsConnection/types';
 import { isBrowserUseSupportedOnDevice } from './utils/browserUseSupport';
+import { isInstanceAiEnvManagedSwitch, type InstanceAiEnvManagedSwitch } from './constants';
 import { useInstanceAiSetupPanelExperiment } from '@/experiments/instanceAiSetupPanel/useInstanceAiSetupPanelExperiment';
 import {
 	INSTANCE_AI_ASSISTANT_AGENT_EXPERIMENT,
@@ -247,10 +248,18 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 		return hasObservedBrowserConnection.value ? 'disconnected' : 'none';
 	});
 
+	/** Whether an env var sets this switch, so admins can't change it. */
+	function isEnvManagedSwitch(key: InstanceAiEnvManagedSwitch): boolean {
+		return settings.value?.envManaged?.[key] ?? false;
+	}
+
 	function setField<K extends keyof InstanceAiAdminSettingsUpdateRequest>(
 		key: K,
 		value: InstanceAiAdminSettingsUpdateRequest[K],
 	): void {
+		// Setup flows switch the sandbox on as they go. When an env var sets it, the server
+		// refuses another value, so the draft leaves it out.
+		if (isInstanceAiEnvManagedSwitch(key) && isEnvManagedSwitch(key)) return;
 		if (value === undefined) delete draft[key];
 		else draft[key] = value;
 	}
@@ -519,6 +528,7 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 		save,
 		persistEnabled,
 		setField,
+		isEnvManagedSwitch,
 		setPermission,
 		getPermission,
 		isInstanceAiDisabled,

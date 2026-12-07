@@ -137,11 +137,11 @@ If you mount a volume at `~/.n8n/binaryData`, n8n does not start: mount it at `~
 
 ### What changed?
 
-n8n is no longer published to npm. The `n8n` package on npm stays at the last 2.x release and is marked as deprecated. The official Docker image is the only supported way to run n8n.
+n8n is no longer published to npm. The `n8n` package on npm stays at the last 2.x release and is marked as deprecated. Docker is the only supported way to run n8n. Use our one-line Docker install: https://docs.n8n.io/deploy/host-n8n
 
 ### When is action necessary?
 
-If you run n8n from the npm package, move to the Docker image before you update. Reuse your existing database and encryption key. See https://docs.n8n.io/deploy/host-n8n
+If you run n8n from the npm package, move to Docker before you update. Use our one-line Docker install: https://docs.n8n.io/deploy/host-n8n. Copy your existing `~/.n8n` data directory into the data volume of the install, which n8n mounts at `/home/node/.n8n`. Connect to the same external database if you use one, and set `N8N_ENCRYPTION_KEY` to your current encryption key.
 
 ### What changed?
 

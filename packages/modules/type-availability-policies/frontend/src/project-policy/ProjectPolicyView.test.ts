@@ -1,4 +1,9 @@
-import type { ProjectTypeAccess, ProjectTypeAccessResponse } from '@n8n/api-types';
+import type {
+	ProjectTypeAccess,
+	ProjectTypeAccessResponse,
+	SetProjectTypeAccessDto,
+} from '@n8n/api-types';
+import { capabilities, capabilityRegistry, componentRegistry } from '@n8n/frontend-module-sdk';
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import { ResponseError } from '@n8n/rest-api-client';
 import { useRBACStore } from '@n8n/stores/rbac.store';
@@ -7,11 +12,12 @@ import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
 import { fireEvent, screen, waitFor, within } from '@testing-library/vue';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { INodeTypeDescription } from 'n8n-workflow';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { reactive } from 'vue';
 
 import ProjectPolicyView from './ProjectPolicyView.vue';
-import { blockedByInstance, mockProjectPolicy } from '../__tests__/mocks';
+import { blockedByInstance, mockProjectPolicy, typeAccessSelectStub } from '../__tests__/mocks';
 import { findPopupItem, MENU_ITEM, popupLabels } from '../__tests__/popups';
 import {
 	accessFilter,
@@ -32,6 +38,7 @@ import {
 } from '../type-availability-policies.constants';
 import { useRestrictReviewStore } from '../policy-access/restrict-review/restrict-review.store';
 import { useTypeAvailabilityPoliciesStore } from '../type-availability-policies.store';
+import { setProjectPoliciesFlag } from '../__tests__/projectPoliciesFlag';
 
 const mocks = vi.hoisted(() => ({
 	push: vi.fn(),
@@ -75,6 +82,7 @@ vi.mock('@n8n/composables/useToast', () => ({
 const SLACK = 'n8n-nodes-base.slack';
 const SLACK_TRIGGER = 'n8n-nodes-base.slackTrigger';
 const TELEGRAM = 'n8n-nodes-base.telegram';
+const NOTION = 'n8n-nodes-base.notion';
 const SLACK_API = 'slackApi';
 const NOTION_API = 'notionApi';
 
@@ -131,6 +139,32 @@ const CREDENTIAL_TYPES = [
 	type(NOTION_API, 'deny', 'instance'),
 ];
 
+/** The access of `types` after `changes`: a restriction is the project's own, an inherit removes it. */
+const applied = (types: ProjectTypeAccess[], changes: SetProjectTypeAccessDto['changes']) =>
+	types.map((entry) => {
+		const change = changes.find(({ type: name }) => name === entry.name);
+		if (!change) return entry;
+		return change.access === 'deny'
+			? type(entry.name, 'deny', 'project')
+			: type(entry.name, 'allow', 'instance');
+	});
+
+const written = (saved: ProjectPolicy<'node'>, types: ProjectTypeAccess[]) => ({
+	...saved,
+	access: access(saved.version, types),
+});
+
+/** Each save returns `saved` and the access of the types after its changes. */
+const savesAs = (saved: ProjectPolicy<'node'>) =>
+	mocks.setProjectTypeAccess.mockImplementation(
+		async (
+			_context: unknown,
+			kind: RestrictedTypeKind,
+			_projectId: string,
+			{ changes }: SetProjectTypeAccessDto,
+		) => written(saved, applied(kind === 'node' ? NODE_TYPES : CREDENTIAL_TYPES, changes)),
+	);
+
 const renderView = createComponentRenderer(ProjectPolicyView);
 
 const VERSIONS = { nodeTypesVersion: 3, credentialTypesVersion: 0 };
@@ -161,9 +195,11 @@ function renderWithScopes(
 		'nodeTypePolicy:manage',
 		'credentialTypePolicy:manage',
 	],
+	{ projectPoliciesEnabled = true } = {},
 ) {
 	const pinia = createTestingPinia({ stubActions: false });
 	useSettingsStore().isModuleActive = vi.fn(() => true);
+	setProjectPoliciesFlag(projectPoliciesEnabled);
 	useRBACStore().setGlobalScopes(scopes);
 	vi.spyOn(useTypeAvailabilityPoliciesStore(), 'reload').mockResolvedValue();
 	return renderView({ pinia });
@@ -207,6 +243,14 @@ async function answerReview(button: string) {
 	await userEvent.click(within(review).getByRole('button', { name: button }));
 }
 
+/** Selects the rows with these names and clicks Restrict in the bulk bar. */
+async function restrictSelected(names: string[]) {
+	for (const name of names) await userEvent.click(rowCheckbox(screen.getByRole, name));
+	await userEvent.click(
+		within(screen.getByTestId('selected-items-info')).getByRole('button', { name: 'Restrict' }),
+	);
+}
+
 const setByOf = (getByTestId: (id: string) => HTMLElement, name: string) =>
 	setByCell(getByTestId, name).textContent?.trim();
 
@@ -236,6 +280,7 @@ describe('ProjectPolicyView', () => {
 			async (_context: unknown, kind: RestrictedTypeKind) =>
 				access(1, kind === 'node' ? NODE_TYPES : CREDENTIAL_TYPES),
 		);
+		savesAs(policy(2));
 		mocks.fetchNodeTypeSummaries.mockResolvedValue(
 			new Map([
 				[SLACK, nodeSummary('Slack')],
@@ -282,14 +327,24 @@ describe('ProjectPolicyView', () => {
 	it.each(['nodeTypePolicy:manage', 'credentialTypePolicy:manage'] as const)(
 		'redirects a user with only %s to the instance policy page',
 		(scope) => {
-			const { queryByRole } = renderWithScopes([scope]);
+			const { queryByRole, queryByTestId } = renderWithScopes([scope]);
 
 			expect(mocks.replace).toHaveBeenCalledWith({ name: INSTANCE_POLICY_VIEW });
 			expect(mocks.fetchProjectPolicies).not.toHaveBeenCalled();
 			expect(mocks.fetchProjectPolicyByKind).not.toHaveBeenCalled();
 			expect(queryByRole('button', { name: 'Policy actions' })).not.toBeInTheDocument();
+			expect(queryByTestId('project-policy-view')).not.toBeInTheDocument();
 		},
 	);
+
+	it('redirects the admin to the landing page when project policies are off', () => {
+		const { queryByTestId } = renderWithScopes(undefined, { projectPoliciesEnabled: false });
+
+		expect(mocks.replace).toHaveBeenCalledWith({ name: POLICIES_LANDING_VIEW });
+		expect(mocks.fetchProjectPolicies).not.toHaveBeenCalled();
+		expect(mocks.fetchProjectPolicyByKind).not.toHaveBeenCalled();
+		expect(queryByTestId('project-policy-view')).not.toBeInTheDocument();
+	});
 
 	describe('delete policy', () => {
 		it('turns the action off with a reason when the project has no policy', async () => {
@@ -581,11 +636,11 @@ describe('ProjectPolicyView', () => {
 			for (const name of ['Uses', 'Workflows', 'Active workflows']) {
 				expect(getByRole('columnheader', { name })).toBeInTheDocument();
 			}
-			// After the Set by cell: a type with no entry has no usage.
-			await waitFor(() =>
-				expect(usageCells(getByTestId, SLACK)).toEqual(['Instance', '3', '2', '1']),
-			);
-			expect(usageCells(getByTestId, TELEGRAM)).toEqual(['Locked by instance', '0', '0', '0']);
+			// A type with no entry has no usage.
+			await waitFor(() => expect(usageCells(getByTestId, SLACK)).toEqual(['3', '2', '1']));
+			expect(usageCells(getByTestId, TELEGRAM)).toEqual(['0', '0', '0']);
+			expect(setByCell(getByTestId, SLACK)).toHaveTextContent('Instance');
+			expect(setByCell(getByTestId, TELEGRAM)).toHaveTextContent('Locked by instance');
 			expect(mocks.fetchProjectTypeUsage).toHaveBeenCalledWith(
 				expect.anything(),
 				'node',
@@ -599,28 +654,11 @@ describe('ProjectPolicyView', () => {
 			await findByText('Slack');
 
 			await waitFor(() => expect(mocks.fetchProjectTypeUsage).toHaveBeenCalled());
-			expect(usageCells(getByTestId, SLACK)).toEqual(['Instance', '—', '—', '—']);
+			expect(usageCells(getByTestId, SLACK)).toEqual(['—', '—', '—']);
 		});
 
 		it('restricts a type, and shows it as set by this project', async () => {
-			// The read that follows the save returns the new state, and no read before it does.
-			let saved = false;
-			mocks.setProjectTypeAccess.mockImplementation(async () => {
-				saved = true;
-				return { ...policy(2, [DENY_SLACK]), warnings: [] };
-			});
-			mocks.fetchProjectAccess.mockImplementation(
-				async (_context: unknown, kind: RestrictedTypeKind) => {
-					if (kind === 'credential') return access(1, CREDENTIAL_TYPES);
-					return saved
-						? access(2, [
-								type(SLACK, 'deny', 'project'),
-								type(SLACK_TRIGGER, 'allow', 'instance'),
-								type(TELEGRAM, 'deny', 'instance'),
-							])
-						: access(1, NODE_TYPES);
-				},
-			);
+			savesAs(policy(2, [DENY_SLACK]));
 			const { findByText, getByTestId } = renderPage();
 			await findByText('Slack');
 
@@ -641,7 +679,7 @@ describe('ProjectPolicyView', () => {
 			expect(setByOf(getByTestId, SLACK_TRIGGER)).toBe('Instance');
 		});
 
-		it('does not show a pick of the last project on the next one', async () => {
+		it('does not show a change of the last project on the next one', async () => {
 			mocks.fetchProjectPolicies.mockResolvedValue({
 				projects: [
 					mockProjectPolicy({
@@ -652,22 +690,13 @@ describe('ProjectPolicyView', () => {
 					mockProjectPolicy({ projectId: 'other', name: 'Other', hasPolicy: true }),
 				],
 			});
-			mocks.setProjectTypeAccess.mockResolvedValue({ ...policy(2, [DENY_SLACK]), warnings: [] });
+			savesAs(policy(2, [DENY_SLACK]));
 			const { findByText, getByTestId } = renderPage();
 			await findByText('Slack');
-			// The access read stays at version 1, so the pick waits for the access of version 2.
 			await pickAccess(getByTestId, 'Restricted', SLACK);
 			await answerReview('Restrict');
-			// The save and the read that follows it end before the route changes, so the pick is kept
-			// and not dropped with a save that ends on the next project.
+			// The save ends before the route changes, so it does not end on the next project.
 			await waitFor(() => expect(mocks.setProjectTypeAccess).toHaveBeenCalledTimes(1));
-			await waitFor(() =>
-				expect(
-					mocks.fetchProjectAccess.mock.calls.filter(
-						([, kind, projectId]) => kind === 'node' && projectId === 'security',
-					),
-				).toHaveLength(2),
-			);
 			await waitFor(() => expect(accessCell(getByTestId, SLACK)).toHaveTextContent('Restricted'));
 
 			route.params.teamProjectId = 'other';
@@ -679,7 +708,7 @@ describe('ProjectPolicyView', () => {
 		});
 
 		it('shows the usage in this project before it restricts a type that the project uses', async () => {
-			mocks.setProjectTypeAccess.mockResolvedValue({ ...policy(2, [DENY_SLACK]), warnings: [] });
+			savesAs(policy(2, [DENY_SLACK]));
 			const { findByText, getByTestId } = renderPage();
 			await findByText('Slack');
 
@@ -687,7 +716,7 @@ describe('ProjectPolicyView', () => {
 
 			expect(
 				await screen.findByText(
-					"Users of this project won't be able to add or use this node. In this project it's currently used in:",
+					"Users in this project won't be able to add or use this node. It's currently used in:",
 				),
 			).toBeInTheDocument();
 			expect(screen.getByText('3 uses across 2 workflows')).toBeInTheDocument();
@@ -715,7 +744,6 @@ describe('ProjectPolicyView', () => {
 		});
 
 		it('restricts a type that the project does not use without a review', async () => {
-			mocks.setProjectTypeAccess.mockResolvedValue({ ...policy(2), warnings: [] });
 			const { findByText, getByTestId } = renderPage();
 			await findByText('Slack Trigger');
 
@@ -792,7 +820,7 @@ describe('ProjectPolicyView', () => {
 					),
 			);
 			mocks.fetchProjectPolicy.mockResolvedValue(policy(3, [DENY_SLACK]));
-			mocks.setProjectTypeAccess.mockResolvedValue({ ...policy(4), warnings: [] });
+			savesAs(policy(4));
 			const { findByText, getByTestId } = renderPage();
 			await findByText('Slack');
 			expect(setByOf(getByTestId, SLACK)).toBe('This project');
@@ -882,7 +910,7 @@ describe('ProjectPolicyView', () => {
 
 			it('hides the callout when a save returns no blocked rule', async () => {
 				projectPolicies(policy(2, [ALLOW_TELEGRAM], [blockedByInstance('allow-telegram')]));
-				mocks.setProjectTypeAccess.mockResolvedValue(policy(3, [DENY_SLACK]));
+				savesAs(policy(3, [DENY_SLACK]));
 				const { findByTestId, findByText, getByTestId, queryByTestId } = renderPage();
 				await findByText('Slack');
 				await findByTestId('project-policy-blocked-allow-callout');
@@ -907,20 +935,19 @@ describe('ProjectPolicyView', () => {
 		});
 
 		it('lets the admin select rows, except a locked one, and restrict them together', async () => {
-			mocks.setProjectTypeAccess.mockResolvedValue({ ...policy(2, [DENY_SLACK]), warnings: [] });
+			savesAs(policy(2, [DENY_SLACK]));
 			const { findByText, getByRole, getByTestId, queryByTestId } = renderPage();
 			await findByText('Slack');
 
 			expect(getByTestId('instance-policy-select-all')).toHaveTextContent('Select all 2 rows');
 			expect(rowCheckbox(getByRole, 'Telegram')).toBeDisabled();
 
-			await userEvent.click(rowCheckbox(getByRole, 'Slack'));
-			await userEvent.click(rowCheckbox(getByRole, 'Slack Trigger'));
-			await userEvent.click(
-				within(getByTestId('selected-items-info')).getByRole('button', { name: 'Restrict' }),
-			);
-			// Only Slack is in use, so the review names it, and it restricts both rows.
-			await answerReview('Restrict 2');
+			await restrictSelected(['Slack', 'Slack Trigger']);
+			// Only Slack is in use, so the review counts it, and it restricts both rows.
+			expect(
+				await screen.findByText('Restrict 2 nodes in Security Engineering?'),
+			).toBeInTheDocument();
+			await answerReview('Restrict');
 
 			await waitFor(() =>
 				expect(mocks.setProjectTypeAccess).toHaveBeenCalledWith(
@@ -936,8 +963,93 @@ describe('ProjectPolicyView', () => {
 					},
 				),
 			);
+			await waitFor(() =>
+				expect(mocks.showMessage).toHaveBeenCalledWith({
+					type: 'success',
+					title: '2 nodes restricted in Security Engineering',
+				}),
+			);
 			// The saved rows leave the selection, so the bar goes.
 			await waitFor(() => expect(queryByTestId('selected-items-info')).not.toBeInTheDocument());
+			await waitFor(() => expect(setByOf(getByTestId, SLACK)).toBe('This project'));
+			expect(setByOf(getByTestId, SLACK_TRIGGER)).toBe('This project');
+			expect(setByOf(getByTestId, TELEGRAM)).toBe('Locked by instance');
+		});
+
+		it('says "this project" in the review and the toast while the project list loads', async () => {
+			mocks.fetchProjectPolicies.mockReturnValue(new Promise(() => {}));
+			savesAs(policy(2, [DENY_SLACK]));
+			const { findByText } = renderPage();
+			await findByText('Slack');
+
+			await restrictSelected(['Slack', 'Slack Trigger']);
+
+			expect(await screen.findByText('Restrict 2 nodes in this project?')).toBeInTheDocument();
+			await answerReview('Restrict');
+
+			await waitFor(() =>
+				expect(mocks.showMessage).toHaveBeenCalledWith({
+					type: 'success',
+					title: '2 nodes restricted in this project',
+				}),
+			);
+		});
+
+		it('shows the usage in this project of the selected types, and changes nothing when the admin cancels', async () => {
+			mocks.fetchProjectAccess.mockImplementation(
+				async (_context: unknown, kind: RestrictedTypeKind) =>
+					access(
+						1,
+						kind === 'node' ? [...NODE_TYPES, type(NOTION, 'allow', 'instance')] : CREDENTIAL_TYPES,
+					),
+			);
+			mocks.fetchNodeTypeSummaries.mockResolvedValue(
+				new Map([
+					[SLACK, nodeSummary('Slack')],
+					[SLACK_TRIGGER, nodeSummary('Slack Trigger')],
+					[TELEGRAM, nodeSummary('Telegram')],
+					[NOTION, nodeSummary('Notion')],
+				]),
+			);
+			mocks.fetchProjectTypeUsage.mockResolvedValue({
+				[SLACK]: { uses: 3, workflows: 2, activeWorkflows: 1, projects: 1 },
+				[NOTION]: { uses: 5, workflows: 1, activeWorkflows: 0, projects: 1 },
+			});
+			const { findByText, getByRole, getByTestId } = renderPage();
+			await findByText('Notion');
+
+			await restrictSelected(['Slack', 'Slack Trigger', 'Notion']);
+
+			expect(
+				await screen.findByText('Restrict 3 nodes in Security Engineering?'),
+			).toBeInTheDocument();
+			expect(
+				screen.getByText(
+					"Users in this project won't be able to add or use them. 2 of them are currently used in:",
+				),
+			).toBeInTheDocument();
+			// The counts of this project, not of the instance.
+			expect(
+				screen.getByText('Slack: 3 uses across 2 workflows, 1 active workflow'),
+			).toBeInTheDocument();
+			expect(
+				screen.getByText('Notion: 5 uses across 1 workflow, 0 active workflows'),
+			).toBeInTheDocument();
+			expect(mocks.fetchNodeTypeUsage).not.toHaveBeenCalled();
+
+			await answerReview('Cancel');
+
+			await waitFor(() =>
+				expect(screen.queryByTestId('restrict-review-dialog')).not.toBeInTheDocument(),
+			);
+			expect(mocks.setProjectTypeAccess).not.toHaveBeenCalled();
+			for (const name of [SLACK, SLACK_TRIGGER, NOTION]) {
+				expect(accessCell(getByTestId, name)).toHaveTextContent('Allowed');
+			}
+			for (const name of ['Slack', 'Slack Trigger', 'Notion']) {
+				expect(rowCheckbox(getByRole, name)).toBeChecked();
+			}
+			expect(getByTestId('selected-items-info')).toBeInTheDocument();
 		});
 
 		it('lists the filters by who sets the access', async () => {
@@ -965,10 +1077,7 @@ describe('ProjectPolicyView', () => {
 		});
 
 		it('shows the badge until the first rule, and then hides it', async () => {
-			mocks.setProjectTypeAccess.mockResolvedValue({
-				...policy(2, [DENY_SLACK]),
-				warnings: [],
-			});
+			savesAs(policy(2, [DENY_SLACK]));
 			const { findByText, getByTestId, queryByTestId } = renderPage();
 			await findByText('Slack');
 			await waitFor(() =>
@@ -1023,6 +1132,43 @@ describe('ProjectPolicyView', () => {
 			expect(accessCell(getByTestId, SLACK)).toHaveTextContent('Allowed');
 			expect(mocks.setProjectTypeAccess).toHaveBeenCalledTimes(1);
 		});
+
+		it('says that the policy changed, and loads it again, when another admin changed it during a bulk restriction', async () => {
+			mocks.setProjectTypeAccess.mockRejectedValue(
+				new ResponseError('stale', { httpStatusCode: 409 }),
+			);
+			mocks.fetchProjectPolicy.mockResolvedValueOnce(policy(1)).mockResolvedValue(policy(5));
+			mocks.fetchProjectAccess
+				.mockResolvedValueOnce(access(1, NODE_TYPES))
+				.mockResolvedValueOnce(access(1, CREDENTIAL_TYPES))
+				.mockResolvedValue(
+					access(5, [
+						type(SLACK, 'allow', 'instance'),
+						type(SLACK_TRIGGER, 'allow', 'instance'),
+						type(TELEGRAM, 'allow', 'instance'),
+					]),
+				);
+			const { findByText, getByTestId } = renderPage();
+			await findByText('Slack');
+
+			await restrictSelected(['Slack', 'Slack Trigger']);
+			await answerReview('Restrict');
+
+			await waitFor(() =>
+				expect(mocks.showMessage).toHaveBeenCalledWith(
+					expect.objectContaining({ title: 'The policy changed' }),
+				),
+			);
+			// The read of the newer version shows that another admin allowed Telegram.
+			await waitFor(() => expect(accessCell(getByTestId, TELEGRAM)).toHaveTextContent('Allowed'));
+			// The change did not apply, so the selected rows keep their access.
+			expect(accessCell(getByTestId, SLACK)).toHaveTextContent('Allowed');
+			expect(accessCell(getByTestId, SLACK_TRIGGER)).toHaveTextContent('Allowed');
+			expect(mocks.setProjectTypeAccess).toHaveBeenCalledTimes(1);
+			expect(mocks.showMessage).not.toHaveBeenCalledWith(
+				expect.objectContaining({ type: 'success' }),
+			);
+		});
 	});
 
 	describe('Credentials tab', () => {
@@ -1052,10 +1198,6 @@ describe('ProjectPolicyView', () => {
 		});
 
 		it('restricts a credential type in the project', async () => {
-			mocks.setProjectTypeAccess.mockResolvedValue({
-				...policy(2),
-				warnings: [],
-			});
 			const { findByText, getByTestId } = renderPage();
 			await findByText('Slack API');
 
@@ -1069,6 +1211,309 @@ describe('ProjectPolicyView', () => {
 					{ changes: [{ type: SLACK_API, access: 'deny' }], version: 1 },
 				),
 			);
+		});
+	});
+
+	describe('type access dialog', () => {
+		const renderWithDialog = createComponentRenderer(ProjectPolicyView, {
+			global: { stubs: { TypeAccessSelect: typeAccessSelectStub } },
+		});
+
+		const nodeType = (name: string, displayName: string, properties: unknown[] = []) =>
+			({
+				name,
+				displayName,
+				version: 1,
+				credentials: [{ name: SLACK_API }],
+				properties,
+			}) as unknown as INodeTypeDescription;
+
+		const TELEGRAM_ACTIONS = [
+			{
+				name: 'operation',
+				options: [{ name: 'Send', value: 'send', action: 'Send a message' }],
+			},
+		];
+
+		function openDialog(query: Record<string, string>) {
+			route.query = query;
+			const pinia = createTestingPinia({ stubActions: false });
+			useSettingsStore().isModuleActive = vi.fn(() => true);
+			setProjectPoliciesFlag(true);
+			useRBACStore().setGlobalScopes(['nodeTypePolicy:manage', 'credentialTypePolicy:manage']);
+			vi.spyOn(useTypeAvailabilityPoliciesStore(), 'reload').mockResolvedValue();
+			return renderWithDialog({ pinia });
+		}
+
+		async function dialogItem(label: string) {
+			const dialog = await screen.findByRole('dialog');
+			const select = await within(dialog).findByRole('button', { name: label });
+			const item = select.closest('[data-test-id="type-access-item"]');
+			if (!(item instanceof HTMLElement)) throw new Error(`No dialog item for ${label}`);
+			return { item, select };
+		}
+
+		beforeEach(() => {
+			componentRegistry.register('node-type-icon', {
+				props: ['nodeType', 'size'],
+				template: '<span />',
+			});
+			componentRegistry.register('credential-type-icon', {
+				props: ['credentialTypeName', 'size'],
+				template: '<span />',
+			});
+			capabilityRegistry.provide(capabilities.typeDescriptions, {
+				load: vi.fn(async () => {}),
+				toolNodeTypes: async () => [],
+				nodeTypes: () => [
+					nodeType(SLACK, 'Slack'),
+					nodeType(SLACK_TRIGGER, 'Slack Trigger'),
+					nodeType(TELEGRAM, 'Telegram', TELEGRAM_ACTIONS),
+				],
+				credentialTypeDisplayName: (name: string) =>
+					({ [SLACK_API]: 'Slack API', [NOTION_API]: 'Notion API' })[name],
+			});
+		});
+
+		afterEach(() => {
+			capabilityRegistry.clear();
+			componentRegistry.clear();
+		});
+
+		it('opens the dialog of a node type from its row', async () => {
+			const { findByTestId } = renderWithScopes();
+
+			await userEvent.click(await findByTestId(`instance-policy-open-${SLACK}`));
+
+			expect(mocks.replace).toHaveBeenCalledWith({ query: { tab: 'node', details: SLACK } });
+		});
+
+		it('shows the project access and usage of the node type', async () => {
+			openDialog({ tab: 'node', details: SLACK });
+
+			const dialog = await screen.findByRole('dialog');
+			expect(
+				await within(dialog).findByText('Slack node access in Security Engineering'),
+			).toBeInTheDocument();
+			expect(
+				within(dialog).getByText(
+					"Applies to Security Engineering only. What the instance restricts can't be lifted here.",
+				),
+			).toBeInTheDocument();
+			const { item, select } = await dialogItem('Slack');
+			await waitFor(() => expect(select).toHaveAttribute('data-value', 'allow'));
+			await waitFor(() =>
+				expect(within(item).getByTestId('type-access-item-usage')).toHaveTextContent(
+					'Used 3 times across 2 workflows · 1 active',
+				),
+			);
+		});
+
+		it('shows who sets the access of the type and of its related types', async () => {
+			const view = openDialog({ tab: 'node', details: SLACK });
+			const setBy = (item: HTMLElement) =>
+				within(item).getByTestId('type-access-item-set-by').textContent?.trim();
+
+			const slack = await dialogItem('Slack');
+			await waitFor(() => expect(setBy(slack.item)).toBe('Instance'));
+			await view.findByRole('dialog');
+			await fireEvent.mouseDown(
+				await screen.findByRole('tab', { name: /^Related nodes and credentials/ }),
+			);
+
+			expect(setBy((await dialogItem('Telegram')).item)).toBe('Locked by instance');
+			const trigger = await dialogItem('Slack Trigger');
+			await userEvent.click(trigger.select);
+			await waitFor(async () =>
+				expect(setBy((await dialogItem('Slack Trigger')).item)).toBe('This project'),
+			);
+		});
+
+		it('locks a related type that the instance restricts', async () => {
+			const view = openDialog({ tab: 'node', details: SLACK });
+			await view.findByRole('dialog');
+			await fireEvent.mouseDown(
+				await screen.findByRole('tab', { name: /^Related nodes and credentials/ }),
+			);
+
+			const telegram = await dialogItem('Telegram');
+			expect(telegram.select).toBeDisabled();
+			expect((await dialogItem('Slack Trigger')).select).toBeEnabled();
+		});
+
+		it('restricts a related type in the project, and the table shows it', async () => {
+			const { getByTestId } = openDialog({ tab: 'node', details: SLACK });
+			await screen.findByRole('dialog');
+			await fireEvent.mouseDown(
+				await screen.findByRole('tab', { name: /^Related nodes and credentials/ }),
+			);
+
+			// The project does not use the trigger, so the change saves without a review.
+			await userEvent.click((await dialogItem('Slack Trigger')).select);
+
+			await waitFor(() =>
+				expect(mocks.setProjectTypeAccess).toHaveBeenCalledWith(
+					expect.anything(),
+					'node',
+					'security',
+					{ changes: [{ type: SLACK_TRIGGER, access: 'deny' }], version: 1 },
+				),
+			);
+			await waitFor(() =>
+				expect(accessCell(getByTestId, SLACK_TRIGGER)).toHaveTextContent('Restricted'),
+			);
+			const trigger = await dialogItem('Slack Trigger');
+			expect(trigger.select).toHaveAttribute('data-value', 'deny');
+		});
+
+		it('shows a pick from the dialog in the table while its save runs', async () => {
+			const save = createDeferredPromise<ReturnType<typeof written>>();
+			mocks.setProjectTypeAccess.mockReturnValue(save.promise);
+			const { getByTestId } = openDialog({ tab: 'node', details: SLACK });
+			await screen.findByRole('dialog');
+			await fireEvent.mouseDown(
+				await screen.findByRole('tab', { name: /^Related nodes and credentials/ }),
+			);
+
+			await userEvent.click((await dialogItem('Slack Trigger')).select);
+
+			await waitFor(() =>
+				expect(accessCell(getByTestId, SLACK_TRIGGER)).toHaveTextContent('Restricted'),
+			);
+			save.resolve(
+				written(policy(2), applied(NODE_TYPES, [{ type: SLACK_TRIGGER, access: 'deny' }])),
+			);
+		});
+
+		it('tells the admin when a save from the dialog fails', async () => {
+			const error = new Error('offline');
+			mocks.setProjectTypeAccess.mockRejectedValue(error);
+			openDialog({ tab: 'node', details: SLACK });
+			await screen.findByRole('dialog');
+			await fireEvent.mouseDown(
+				await screen.findByRole('tab', { name: /^Related nodes and credentials/ }),
+			);
+
+			await userEvent.click((await dialogItem('Slack Trigger')).select);
+
+			await waitFor(() =>
+				expect(mocks.showError).toHaveBeenCalledWith(error, 'Could not save the policy'),
+			);
+			expect((await dialogItem('Slack Trigger')).select).toHaveAttribute('data-value', 'allow');
+		});
+
+		it('shows the credential type with its related types and their access in the project', async () => {
+			openDialog({ tab: 'credential', details: SLACK_API });
+
+			const dialog = await screen.findByRole('dialog');
+			expect(
+				await within(dialog).findByText('Slack API credential access in Security Engineering'),
+			).toBeInTheDocument();
+			expect((await dialogItem('Slack API')).select).toHaveAttribute('data-value', 'allow');
+			expect((await dialogItem('Slack')).select).toHaveAttribute('data-value', 'allow');
+			expect((await dialogItem('Telegram')).select).toBeDisabled();
+		});
+
+		it('lists the actions read-only and says that the instance restricts the node', async () => {
+			openDialog({ tab: 'node', details: TELEGRAM });
+
+			const dialog = await screen.findByRole('dialog');
+			expect(
+				await within(dialog).findByText(
+					'The instance restricts Telegram, so all of its actions are restricted in every project. Only an instance admin can change that.',
+				),
+			).toBeInTheDocument();
+			const action = await within(dialog).findByRole('button', { name: 'Send a message' });
+			expect(action).toBeDisabled();
+			expect(action).toHaveAttribute('data-value', 'deny');
+		});
+
+		it('reads the access and the lock of a type only from the access of the current policy version', async () => {
+			mocks.fetchProjectPolicy.mockResolvedValue(policy(2));
+			openDialog({ tab: 'credential', details: SLACK_API });
+
+			const telegram = await dialogItem('Telegram');
+			expect(telegram.select).not.toHaveAttribute('data-value');
+			expect(telegram.select).toBeEnabled();
+			expect(
+				within(telegram.item).queryByTestId('type-access-item-set-by'),
+			).not.toBeInTheDocument();
+			expect((await dialogItem('Slack API')).select).not.toHaveAttribute('data-value');
+		});
+
+		it('allows a type again from the dialog by removing the rule of the project', async () => {
+			mocks.fetchProjectAccess.mockImplementation(
+				async (_context: unknown, kind: RestrictedTypeKind) =>
+					access(3, kind === 'node' ? [type(SLACK, 'deny', 'project')] : CREDENTIAL_TYPES),
+			);
+			mocks.fetchProjectPolicy.mockResolvedValue(policy(3, [DENY_SLACK]));
+			savesAs(policy(4));
+			openDialog({ tab: 'node', details: SLACK });
+
+			const slack = await dialogItem('Slack');
+			await waitFor(() => expect(slack.select).toHaveAttribute('data-value', 'deny'));
+			await userEvent.click(slack.select);
+
+			await waitFor(() =>
+				expect(mocks.setProjectTypeAccess).toHaveBeenCalledWith(
+					expect.anything(),
+					'node',
+					'security',
+					{ changes: [{ type: SLACK, access: 'inherit' }], version: 3 },
+				),
+			);
+		});
+
+		it('does not say that the instance restricts a node that only the project restricts', async () => {
+			mocks.fetchProjectAccess.mockImplementation(
+				async (_context: unknown, kind: RestrictedTypeKind) =>
+					access(1, kind === 'node' ? [type(TELEGRAM, 'deny', 'project')] : CREDENTIAL_TYPES),
+			);
+			openDialog({ tab: 'node', details: TELEGRAM });
+
+			const dialog = await screen.findByRole('dialog');
+			const action = await within(dialog).findByRole('button', { name: 'Send a message' });
+			await waitFor(() => expect(action).toHaveAttribute('data-value', 'deny'));
+			expect(action).toBeDisabled();
+			expect(within(dialog).queryByText(/^The instance restricts/)).not.toBeInTheDocument();
+		});
+
+		it('closes the dialog when the admin changes the tab', async () => {
+			const { getByRole } = openDialog({ tab: 'node', details: SLACK });
+			await screen.findByRole('dialog');
+
+			await fireEvent.click(getByRole('radio', { name: 'Credentials', hidden: true }));
+
+			expect(mocks.replace).toHaveBeenCalledWith({ query: { tab: 'credential' } });
+		});
+
+		it('returns the focus to the row of the type when the dialog closes', async () => {
+			const { findByTestId } = openDialog({ tab: 'node', details: SLACK });
+			const dialog = await screen.findByRole('dialog');
+			const row = await findByTestId(`instance-policy-open-${SLACK}`);
+
+			await userEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
+			expect(mocks.replace).toHaveBeenCalledWith({ query: { tab: 'node' } });
+			route.query = { tab: 'node' };
+
+			await waitFor(() => expect(row).toHaveFocus());
+		});
+
+		it('closes the dialog of a type that the project does not list', async () => {
+			openDialog({ tab: 'node', details: 'n8n-nodes-base.unknown' });
+
+			await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith({ query: { tab: 'node' } }));
+		});
+
+		it('stacks the review above the dialog', async () => {
+			openDialog({ tab: 'node', details: SLACK });
+			await screen.findByRole('dialog');
+
+			// Slack is in use, so restricting it opens the review.
+			await userEvent.click((await dialogItem('Slack')).select);
+
+			expect(await screen.findByTestId('restrict-review-dialog')).toBeInTheDocument();
+			expect(mocks.setProjectTypeAccess).not.toHaveBeenCalled();
 		});
 	});
 

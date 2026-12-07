@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { N8nButton, N8nInputNumber, N8nSwitch2, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nInputNumber, N8nSwitch, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 
 import type { AgentJsonConfig } from '../types';
@@ -108,7 +108,7 @@ function save() {
 						{{ i18n.baseText('agents.builder.budget.alert.hint') }}
 					</N8nText>
 				</div>
-				<N8nSwitch2
+				<N8nSwitch
 					:model-value="alertOn"
 					:disabled="disabled || !hasAmount()"
 					size="small"

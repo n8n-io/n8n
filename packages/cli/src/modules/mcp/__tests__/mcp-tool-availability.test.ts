@@ -1,11 +1,16 @@
 import type { ModuleRegistry } from '@n8n/backend-common';
+import { CustomMcpServersGate } from '@n8n/backend-module-mcp-servers';
 import { User } from '@n8n/db';
+import { Container } from '@n8n/di';
 import * as permissions from '@n8n/permissions';
 import { mock } from 'vitest-mock-extended';
 
 import type { CommunityPackagesConfig } from '@/modules/community-packages/community-packages.config';
 
-import { isCommunityNodeInstallAvailable } from '../mcp-tool-availability';
+import {
+	areCustomMcpServerToolsAvailable,
+	isCommunityNodeInstallAvailable,
+} from '../mcp-tool-availability';
 
 vi.mock('@n8n/permissions', async (importOriginal) => ({
 	...(await importOriginal<typeof permissions>()),
@@ -139,5 +144,42 @@ describe('isCommunityNodeInstallAvailable', () => {
 				user,
 			),
 		).toBe(false);
+	});
+});
+
+describe('areCustomMcpServerToolsAvailable', () => {
+	const registry = (active: boolean) =>
+		mock<ModuleRegistry>({ isActive: vi.fn().mockReturnValue(active) });
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+	});
+
+	test('available when the mcp-servers module is active and the feature flag is enabled', async () => {
+		const flagGate = mock<CustomMcpServersGate>({
+			isEnabled: vi.fn().mockResolvedValue(true),
+		});
+		Container.set(CustomMcpServersGate, flagGate);
+
+		await expect(areCustomMcpServerToolsAvailable(registry(true))).resolves.toBe(true);
+	});
+
+	test('unavailable when the mcp-servers module is inactive', async () => {
+		const flagGate = mock<CustomMcpServersGate>({
+			isEnabled: vi.fn().mockResolvedValue(true),
+		});
+		Container.set(CustomMcpServersGate, flagGate);
+
+		await expect(areCustomMcpServerToolsAvailable(registry(false))).resolves.toBe(false);
+		expect(flagGate.isEnabled).not.toHaveBeenCalled();
+	});
+
+	test('unavailable when the custom MCP servers feature flag is off', async () => {
+		const flagGate = mock<CustomMcpServersGate>({
+			isEnabled: vi.fn().mockResolvedValue(false),
+		});
+		Container.set(CustomMcpServersGate, flagGate);
+
+		await expect(areCustomMcpServerToolsAvailable(registry(true))).resolves.toBe(false);
 	});
 });

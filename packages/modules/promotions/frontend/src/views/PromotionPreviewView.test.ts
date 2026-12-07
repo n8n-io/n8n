@@ -1,3 +1,4 @@
+import type { PromotionResource } from '@n8n/api-types';
 import { INBOX_VIEW } from '@n8n/frontend-constants/inbox';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import {
@@ -8,7 +9,6 @@ import {
 } from '@n8n/frontend-module-sdk';
 import { createComponentRenderer, mockedStore, waitAllPromises } from '@n8n/frontend-test-utils';
 import { ResponseError } from '@n8n/rest-api-client';
-import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { createTestingPinia } from '@pinia/testing';
 import { mock } from 'vitest-mock-extended';
@@ -166,6 +166,17 @@ const check = (fields: Partial<ApplyCheckResult> = {}): ApplyCheckResult => ({
 const previewWithCheck = ({ environmentId, git, ...previewCheck } = check()) => ({
 	...billingPreview(),
 	check: previewCheck,
+});
+
+/** Marks resources as modified. The default selection holds only changed resources. */
+const withModified = <T extends { resources: PromotionResource[] }>(
+	preview: T,
+	...keys: string[]
+): T => ({
+	...preview,
+	resources: preview.resources.map((resource) =>
+		keys.includes(resource.key) ? { ...resource, change: 'modified' as const } : resource,
+	),
 });
 
 // Apply names the source of the preview it shows.
@@ -423,6 +434,7 @@ describe('PromotionPreviewView', () => {
 		await userEvent.click(treeRow(getAllByTestId, 'workflow:w1').getByRole('checkbox'));
 		await userEvent.click(treeRow(getAllByTestId, 'dataTable:t1').getByText('Invoices'));
 
+		// "Payment reminders" (w2) still holds the "Invoices" table.
 		expect(getByTestId('promotion-preview-submit')).toHaveTextContent(/\b4\b/);
 		// The tab shows the total, whatever the selection.
 		expect(getByTestId('promotion-preview-tabs')).toHaveTextContent(/Changes\s*5/);
@@ -454,6 +466,15 @@ describe('PromotionPreviewView', () => {
 		const { getAllByTestId, getByTestId } = await render();
 		const cardCheckbox = (key: string) =>
 			card(getAllByTestId, key).getByTestId('promotion-preview-card-checkbox');
+		expect(getByTestId('promotion-preview-submit')).toHaveTextContent(/\b3\b/);
+		// The default selection leaves out the unchanged "Payment reminders" (w2).
+		expect(cardCheckbox('workflow:w2')).not.toBeChecked();
+		expect(cardCheckbox('folder:f1')).toHaveAttribute('data-state', 'indeterminate');
+
+		// An unchanged workflow does not count as a change.
+		await userEvent.click(cardCheckbox('workflow:w2'));
+		expect(treeRow(getAllByTestId, 'workflow:w2').getByRole('checkbox')).toBeChecked();
+		expect(cardCheckbox('folder:f1')).toBeChecked();
 		expect(getByTestId('promotion-preview-submit')).toHaveTextContent(/\b3\b/);
 
 		// The folder card clears the workflows inside the folder, and the card stays open.
@@ -683,17 +704,17 @@ describe('PromotionPreviewView', () => {
 	});
 
 	describe('with an open review', () => {
-		const blocked = () =>
+		const blocked = (viewerCanRead: boolean) =>
 			billingPreview({
 				resources: [],
-				blocker: { code: 'reviewOpen', reviewId: 'review-1' },
+				blocker: { code: 'reviewOpen', reviewId: 'review-1', viewerCanRead },
 			});
 
-		async function renderBlocked(canReadReviews: boolean, inboxEnabled = true) {
-			vi.mocked(api.getPromotionPreview).mockResolvedValue(blocked());
+		/** The server says whether the user can read the review, from their role in its project. */
+		async function renderBlocked(canReadReview: boolean, inboxEnabled = true) {
+			vi.mocked(api.getPromotionPreview).mockResolvedValue(blocked(canReadReview));
 			await router.push('/projects/p1/promotions/promote');
 			const pinia = createTestingPinia();
-			mockedStore(useRBACStore).hasScope.mockReturnValue(canReadReviews);
 			const settingsStore = mockedStore(useSettingsStore);
 			settingsStore.settings = {
 				...settingsStore.settings,
@@ -716,7 +737,7 @@ describe('PromotionPreviewView', () => {
 			await waitFor(() => expect(router.currentRoute.value.name).toBe(INBOX_VIEW));
 		});
 
-		it('should ask for an admin when the user cannot read reviews', async () => {
+		it('should ask for an admin when the user cannot read the review', async () => {
 			const { getByTestId, queryByText } = await renderBlocked(false);
 
 			expect(getByTestId('promotion-review-blocker')).toHaveTextContent(
@@ -762,7 +783,7 @@ describe('PromotionPreviewView', () => {
 		await promote(getByTestId);
 
 		expect(api.promoteProjectSelection).toHaveBeenCalledWith(expect.anything(), 'p1', {
-			workflowIds: ['w1', 'w2', 'w3', 'w4'],
+			workflowIds: ['w1', 'w2', 'w3'],
 			folderIds: [],
 			credentialIds: [],
 			expectedPreviewRevision: REVISION,
@@ -802,7 +823,7 @@ describe('PromotionPreviewView', () => {
 		await promote(getByTestId);
 
 		expect(api.promoteProjectSelection).toHaveBeenCalledWith(expect.anything(), 'p1', {
-			workflowIds: ['w1', 'w3', 'w4'],
+			workflowIds: ['w1', 'w3'],
 			folderIds: [],
 			credentialIds: [],
 			expectedPreviewRevision: REVISION,
@@ -820,7 +841,7 @@ describe('PromotionPreviewView', () => {
 		await promote(getByTestId, '  Route leads by region  ');
 
 		expect(api.promoteProjectSelection).toHaveBeenCalledWith(expect.anything(), 'p1', {
-			workflowIds: ['w1', 'w2', 'w3', 'w4'],
+			workflowIds: ['w1', 'w2', 'w3'],
 			folderIds: [],
 			credentialIds: [],
 			commitMessage: 'Route leads by region',
@@ -962,8 +983,9 @@ describe('PromotionPreviewView', () => {
 		expect(confirm).toHaveBeenCalledTimes(1);
 		expect(api.applyProjectSelection).toHaveBeenCalledTimes(1);
 		expect(api.applyProjectSelection).toHaveBeenCalledWith(expect.anything(), 'p1', {
-			workflowIds: ['w1', 'w2', 'w4'],
+			workflowIds: ['w1', 'w2'],
 			folderIds: [],
+			credentialIds: [],
 			expectedSource,
 			expectedPreviewRevision: REVISION,
 		});
@@ -1024,8 +1046,9 @@ describe('PromotionPreviewView', () => {
 		await userEvent.click(submit);
 
 		expect(api.applyProjectSelection).toHaveBeenCalledWith(expect.anything(), 'p1', {
-			workflowIds: ['w3', 'w4'],
+			workflowIds: ['w3'],
 			folderIds: [],
+			credentialIds: [],
 			expectedSource,
 			expectedPreviewRevision: REVISION,
 		});
@@ -1039,8 +1062,9 @@ describe('PromotionPreviewView', () => {
 		await userEvent.click(submit);
 
 		expect(api.continueApplyProjectSelection).toHaveBeenCalledWith(expect.anything(), 'p1', {
-			workflowIds: ['w1', 'w3', 'w4'],
+			workflowIds: ['w1', 'w3'],
 			folderIds: [],
+			credentialIds: [],
 			expectedSource,
 			expectedPreviewRevision: REVISION,
 			confirmDestructiveChanges: true,
@@ -1093,7 +1117,7 @@ describe('PromotionPreviewView', () => {
 		await promote(getByTestId);
 
 		expect(api.promoteProjectSelection).toHaveBeenLastCalledWith(expect.anything(), 'p1', {
-			workflowIds: ['w1', 'w2', 'w3', 'w4'],
+			workflowIds: ['w1', 'w2', 'w3'],
 			folderIds: [],
 			credentialIds: [],
 			commitMessage: 'Route leads by region',
@@ -1282,6 +1306,59 @@ describe('PromotionPreviewView', () => {
 		await userEvent.click(getByRole('tab', { name: /Changes/ }));
 		expect(treeRow(getAllByTestId, 'workflow:w3').getByRole('checkbox')).toBeChecked();
 		expect(getByTestId('promotion-preview-submit')).toBeEnabled();
+	});
+
+	it('should say the Apply is done when the added binding was its last change', async () => {
+		const missing = { ...variable, name: 'API_URL', consumers: consumers('w3') };
+		vi.mocked(api.getPromotionPreview)
+			.mockResolvedValueOnce(previewWithCheck(check({ missingBindings: [missing] })))
+			.mockResolvedValue({ ...previewWithCheck(), resources: [], dependencies: [] });
+		createBinding.mockResolvedValue({
+			kind: 'variable',
+			id: 'v1',
+			name: 'API_URL',
+			scope: { kind: 'global' },
+		});
+
+		const { getByRole, getByTestId, queryByTestId } = await renderApply();
+		await userEvent.click(getByRole('tab', { name: /Issues/ }));
+		const row = within(getByTestId('promotion-preview-blockers-table')).getByRole('row', {
+			name: /API_URL/,
+		});
+		await userEvent.click(within(row).getByRole('button', { name: 'Add variable' }));
+		await waitAllPromises();
+
+		expect(getByTestId('promotion-preview-applied')).toHaveTextContent('You added 1 missing item.');
+		expect(queryByTestId('promotion-preview-empty')).not.toBeInTheDocument();
+	});
+
+	it('should not say the Apply is done when the branch commit changed after the added binding', async () => {
+		const missing = { ...variable, name: 'API_URL', consumers: consumers('w3') };
+		vi.mocked(api.getPromotionPreview)
+			.mockResolvedValueOnce(previewWithCheck(check({ missingBindings: [missing] })))
+			.mockResolvedValue({
+				...previewWithCheck(),
+				commitSha: 'newer',
+				resources: [],
+				dependencies: [],
+			});
+		createBinding.mockResolvedValue({
+			kind: 'variable',
+			id: 'v1',
+			name: 'API_URL',
+			scope: { kind: 'global' },
+		});
+
+		const { getByRole, getByTestId, queryByTestId } = await renderApply();
+		await userEvent.click(getByRole('tab', { name: /Issues/ }));
+		const row = within(getByTestId('promotion-preview-blockers-table')).getByRole('row', {
+			name: /API_URL/,
+		});
+		await userEvent.click(within(row).getByRole('button', { name: 'Add variable' }));
+		await waitAllPromises();
+
+		expect(getByTestId('promotion-preview-empty')).toBeInTheDocument();
+		expect(queryByTestId('promotion-preview-applied')).not.toBeInTheDocument();
 	});
 
 	describe('missing dependencies on Promote', () => {
@@ -1593,6 +1670,7 @@ describe('PromotionPreviewView', () => {
 		});
 
 		it('should warn in the Promote dialog only about the workflows that are selected now', async () => {
+			// "Payment reminders" (w2) misses no dependency. It stays selected at the end.
 			vi.mocked(api.getPromotionPreview).mockResolvedValue(
 				billingPreview({
 					missingDependencies: [otherProjectCredential, outsideAccessWorkflow, personalCredential],
@@ -1684,7 +1762,7 @@ describe('PromotionPreviewView', () => {
 			await userEvent.click(getByTestId('promote-confirm-button'));
 
 			expect(api.promoteProjectSelection).toHaveBeenCalledWith(expect.anything(), 'p1', {
-				workflowIds: ['w1', 'w2', 'w3', 'w4'],
+				workflowIds: ['w1', 'w2', 'w3'],
 				folderIds: [],
 				credentialIds: [],
 				expectedPreviewRevision: REVISION,
@@ -1735,7 +1813,7 @@ describe('PromotionPreviewView', () => {
 			await userEvent.click(getByTestId('promote-confirm-button'));
 
 			expect(api.promoteProjectSelection).toHaveBeenCalledWith(expect.anything(), 'p1', {
-				workflowIds: ['w1', 'w2', 'w3', 'w4'],
+				workflowIds: ['w1', 'w2', 'w3'],
 				folderIds: [],
 				credentialIds: [],
 				expectedPreviewRevision: REVISION,
@@ -1767,7 +1845,7 @@ describe('PromotionPreviewView', () => {
 			await promote(getByTestId);
 
 			expect(api.promoteProjectSelection).toHaveBeenLastCalledWith(expect.anything(), 'p1', {
-				workflowIds: ['w1', 'w2', 'w3', 'w4'],
+				workflowIds: ['w1', 'w2', 'w3'],
 				folderIds: [],
 				credentialIds: [],
 				expectedPreviewRevision: REVISION,
@@ -1793,7 +1871,7 @@ describe('PromotionPreviewView', () => {
 			await userEvent.click(getByTestId('promote-confirm-button'));
 
 			expect(api.promoteProjectSelection).toHaveBeenLastCalledWith(expect.anything(), 'p1', {
-				workflowIds: ['w1', 'w2', 'w3', 'w4'],
+				workflowIds: ['w1', 'w2', 'w3'],
 				folderIds: [],
 				credentialIds: [],
 				expectedPreviewRevision: newRevision,
@@ -1847,8 +1925,10 @@ describe('PromotionPreviewView', () => {
 		const headings = (getAllByRole: (role: string, options: object) => HTMLElement[]) =>
 			getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent?.trim());
 
-		const renderIssues = async (fields: Partial<ApplyCheckResult>) => {
-			vi.mocked(api.getPromotionPreview).mockResolvedValue(previewWithCheck(check(fields)));
+		const renderIssues = async (fields: Partial<ApplyCheckResult>, ...modifiedKeys: string[]) => {
+			vi.mocked(api.getPromotionPreview).mockResolvedValue(
+				withModified(previewWithCheck(check(fields)), ...modifiedKeys),
+			);
 			const result = await renderApply();
 			await userEvent.click(result.getByRole('tab', { name: /Issues/ }));
 			return result;
@@ -2252,8 +2332,9 @@ describe('PromotionPreviewView', () => {
 				await waitAllPromises();
 
 				expect(api.continueApplyProjectSelection).toHaveBeenCalledWith(expect.anything(), 'p1', {
-					workflowIds: ['w1', 'w2', 'w3', 'w4'],
+					workflowIds: ['w1', 'w2', 'w3'],
 					folderIds: [],
+					credentialIds: [],
 					expectedSource,
 					expectedPreviewRevision: REVISION,
 					confirmMissingDependencies: true,
@@ -2304,8 +2385,9 @@ describe('PromotionPreviewView', () => {
 				expect(queryByTestId('apply-unresolved-dialog')).not.toBeInTheDocument();
 				expect(confirm).toHaveBeenCalledTimes(1);
 				expect(api.applyProjectSelection).toHaveBeenCalledWith(expect.anything(), 'p1', {
-					workflowIds: ['w1', 'w2', 'w3', 'w4'],
+					workflowIds: ['w1', 'w2', 'w3'],
 					folderIds: [],
+					credentialIds: [],
 					expectedSource,
 					expectedPreviewRevision: REVISION,
 				});
@@ -2426,14 +2508,18 @@ describe('PromotionPreviewView', () => {
 
 		it('should list a dependency that does not stop the Apply only for the selected workflows that use it', async () => {
 			// "Weekly KPI report" (w3) uses the two sub-workflows, and "Format currency" (w4) uses one
-			// of them. "Invoice reconciliation" (w1) uses the credential, which stops it.
-			const { getAllByTestId, getByRole, queryByRole } = await renderIssues({
-				missingDependencies: [
-					unsharedCredential,
-					unreachableWorkflow,
-					{ ...archivedWorkflow, consumers: consumers('w3', 'w4') },
-				],
-			});
+			// of them. "Invoice reconciliation" (w1) uses the credential, which stops it. "Format
+			// currency" is changed here, so the default selection holds it.
+			const { getAllByTestId, getByRole, queryByRole } = await renderIssues(
+				{
+					missingDependencies: [
+						unsharedCredential,
+						unreachableWorkflow,
+						{ ...archivedWorkflow, consumers: consumers('w3', 'w4') },
+					],
+				},
+				'workflow:w4',
+			);
 			const issuesTab = getByRole('tab', { name: /Issues/ });
 			const usedBy = (name: RegExp) => cells(getByRole('row', { name }))[1];
 			const toggle = async (key: string) => {
@@ -2470,6 +2556,7 @@ describe('PromotionPreviewView', () => {
 		});
 
 		it('should keep the plain label on the Apply button, and warn in the dialog only about the workflows that are selected now', async () => {
+			// "Payment reminders" (w2) misses no dependency. It stays selected at the end.
 			vi.mocked(api.getPromotionPreview).mockResolvedValue(
 				previewWithCheck(
 					check({
@@ -2560,8 +2647,9 @@ describe('PromotionPreviewView', () => {
 			expect(api.applyProjectSelection).not.toHaveBeenCalled();
 			expect(api.continueApplyProjectSelection).toHaveBeenCalledTimes(1);
 			expect(api.continueApplyProjectSelection).toHaveBeenCalledWith(expect.anything(), 'p1', {
-				workflowIds: ['w1', 'w2', 'w3', 'w4'],
+				workflowIds: ['w1', 'w2', 'w3'],
 				folderIds: [],
+				credentialIds: [],
 				expectedSource,
 				expectedPreviewRevision: REVISION,
 				confirmMissingDependencies: true,
@@ -2626,8 +2714,9 @@ describe('PromotionPreviewView', () => {
 				expect.anything(),
 			);
 			expect(api.continueApplyProjectSelection).toHaveBeenCalledWith(expect.anything(), 'p1', {
-				workflowIds: ['w1', 'w2', 'w3', 'w4'],
+				workflowIds: ['w1', 'w2', 'w3'],
 				folderIds: [],
+				credentialIds: [],
 				expectedSource,
 				expectedPreviewRevision: REVISION,
 				confirmDestructiveChanges: true,
@@ -2684,7 +2773,7 @@ describe('PromotionPreviewView', () => {
 			expect(api.continueApplyProjectSelection).toHaveBeenCalledWith(
 				expect.anything(),
 				'p1',
-				expect.objectContaining({ workflowIds: ['w1', 'w2', 'w4'] }),
+				expect.objectContaining({ workflowIds: ['w1', 'w2'] }),
 			);
 		});
 
@@ -2739,8 +2828,9 @@ describe('PromotionPreviewView', () => {
 
 					expect(queryByTestId('apply-unresolved-dialog')).not.toBeInTheDocument();
 					expect(api.applyProjectSelection).toHaveBeenCalledWith(expect.anything(), 'p1', {
-						workflowIds: ['w2', 'w3', 'w4'],
+						workflowIds: ['w2', 'w3'],
 						folderIds: [],
+						credentialIds: [],
 						expectedSource,
 						expectedPreviewRevision: REVISION,
 					});
@@ -2783,7 +2873,8 @@ describe('PromotionPreviewView', () => {
 
 			it('should show the credential next to the same case for a user who can access the credential', async () => {
 				// The check details "Currency API" (c2), which the user can access. "Weekly KPI
-				// report" (w3) uses it. The user cannot access "Stripe" (c1).
+				// report" (w3) uses it. The user cannot access "Stripe" (c1). "Format currency" (w4) is
+				// changed here, so the default selection holds it.
 				const access = {
 					...credential,
 					code: 'access-required' as const,
@@ -2791,14 +2882,17 @@ describe('PromotionPreviewView', () => {
 					name: 'Currency API',
 					consumers: consumers('w3'),
 				};
-				const { getAllByRole, getAllByTestId, getByRole, getByTestId } = await renderIssues({
-					accessRequirements: [access],
-					missingDependencies: [
-						{ ...repeatedBinding(access), reason: 'not-shared' },
-						unsharedCredential,
-						{ ...unreachableWorkflow, consumers: consumers('w4') },
-					],
-				});
+				const { getAllByRole, getAllByTestId, getByRole, getByTestId } = await renderIssues(
+					{
+						accessRequirements: [access],
+						missingDependencies: [
+							{ ...repeatedBinding(access), reason: 'not-shared' },
+							unsharedCredential,
+							{ ...unreachableWorkflow, consumers: consumers('w4') },
+						],
+					},
+					'workflow:w4',
+				);
 
 				// Each row of "Needs your action" stops the Apply. No row of "Outside your access" does.
 				expect(getByRole('tab', { name: /Issues/ })).toHaveTextContent(/^Issues\s*3$/);
@@ -2904,8 +2998,9 @@ describe('PromotionPreviewView', () => {
 				await waitAllPromises();
 
 				expect(api.continueApplyProjectSelection).toHaveBeenCalledWith(expect.anything(), 'p1', {
-					workflowIds: ['w2', 'w3', 'w4'],
+					workflowIds: ['w2', 'w3'],
 					folderIds: [],
+					credentialIds: [],
 					expectedSource,
 					expectedPreviewRevision: REVISION,
 					confirmMissingDependencies: true,
@@ -3000,8 +3095,9 @@ describe('PromotionPreviewView', () => {
 				expect.anything(),
 			);
 			expect(api.applyProjectSelection).toHaveBeenCalledWith(expect.anything(), 'p1', {
-				workflowIds: ['w1', 'w2', 'w3', 'w4'],
+				workflowIds: ['w1', 'w2', 'w3'],
 				folderIds: [],
+				credentialIds: [],
 				expectedSource,
 				expectedPreviewRevision: REVISION,
 			});
