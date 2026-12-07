@@ -11,6 +11,7 @@ import { hasPermission } from '@/app/utils/rbac/permissions';
 
 // Expose the grouped instance-role dropdown's items as buttons. The project
 // select also uses N8nSelect2 and is covered by the same stub.
+// A multiple select emits an array. A single select emits the chosen value.
 vi.mock('@n8n/design-system', async (importOriginal) => {
 	const original = await importOriginal<object>();
 	return {
@@ -31,7 +32,7 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 								<li v-for="item in entry.items" :key="item.value">
 									<button
 										:data-test-id="'role-' + item.value"
-										@click="$emit('update:modelValue', item.value)"
+										@click="$emit('update:modelValue', multiple ? [item.value] : item.value)"
 									>
 										<slot name="item" :item="item" />
 									</button>
@@ -40,7 +41,7 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 							<li v-else-if="entry.value">
 								<button
 									:data-test-id="'role-' + entry.value"
-									@click="$emit('update:modelValue', entry.value)"
+									@click="$emit('update:modelValue', multiple ? [entry.value] : entry.value)"
 								>
 									<slot name="item" :item="entry" />
 								</button>

@@ -4,7 +4,13 @@ import { MODAL_CONFIRM } from '@/app/constants';
 import { SupportedProtocols, useSSOStore } from '../sso.store';
 import { useI18n } from '@n8n/i18n';
 
-import { N8nInput, N8nSelect2, N8nStatusDot, type SelectValue } from '@n8n/design-system';
+import {
+	N8nInput,
+	N8nSelect2,
+	N8nStatusDot,
+	type SelectOptionBase,
+	type SelectValue,
+} from '@n8n/design-system';
 import { computed, onMounted, ref } from 'vue';
 import { useToast } from '@n8n/composables/useToast';
 import { useMessage } from '@/app/composables/useMessage';
@@ -53,11 +59,9 @@ type PromptType = 'login' | 'none' | 'consent' | 'select_account' | 'create';
 const prompt = ref<PromptType>('select_account');
 
 const enabledDisabledItems = [
-	{ value: 'enabled', label: 'Enabled', 'data-test-id': 'sso-oidc-toggle-option' },
-	{ value: 'disabled', label: 'Disabled', 'data-test-id': 'sso-oidc-toggle-option' },
-] as const;
-
-type EnabledDisabledValue = (typeof enabledDisabledItems)[number]['value'];
+	{ value: 'enabled', label: 'Enabled' },
+	{ value: 'disabled', label: 'Disabled' },
+] satisfies SelectOptionBase<'enabled' | 'disabled'>[];
 
 const [enabledItem, disabledItem] = enabledDisabledItems;
 
@@ -80,11 +84,6 @@ const promptDescriptions: PromptDescription[] = [
 	},
 	{ label: i18n.baseText('settings.sso.settings.oidc.prompt.create'), value: 'create' },
 ];
-
-const promptItems = promptDescriptions.map((option) => ({
-	...option,
-	'data-test-id': 'oidc-prompt-filter-option',
-}));
 
 const authenticationContextClassReference = ref('');
 const additionalScopes = ref('');
@@ -353,7 +352,7 @@ onMounted(async () => {
 				<label>Prompt</label>
 				<N8nSelect2
 					v-model="prompt"
-					:items="promptItems"
+					:items="promptDescriptions"
 					size="large"
 					:disabled="isSsoManagedByEnv"
 					data-test-id="oidc-prompt"
@@ -442,10 +441,7 @@ onMounted(async () => {
 						"
 					>
 						<template #item-leading="{ item, ui }">
-							<N8nStatusDot
-								:class="ui.class"
-								:variant="item.value === enabledItem.value ? 'success' : 'danger'"
-							/>
+							<N8nStatusDot v-if="item.value === 'enabled'" :class="ui.class" variant="success" />
 						</template>
 					</N8nSelect2>
 				</div>
@@ -467,10 +463,7 @@ onMounted(async () => {
 						"
 					>
 						<template #item-leading="{ item, ui }">
-							<N8nStatusDot
-								:class="ui.class"
-								:variant="item.value === enabledItem.value ? 'success' : 'danger'"
-							/>
+							<N8nStatusDot v-if="item.value === 'enabled'" :class="ui.class" variant="success" />
 						</template>
 					</N8nSelect2>
 				</div>

@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { computed } from 'vue';
+import { computed, h, useCssModule, type FunctionalComponent } from 'vue';
 import { ROLE } from '@n8n/api-types';
 import { N8nCallout, N8nSelect2, type SelectValue } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
@@ -83,6 +83,17 @@ function mappingMethodDescription(value: SelectValue | undefined) {
 	const option = mappingMethodOptions.find((entry) => entry.value === value);
 	return option ? ssoKey(option.desc) : '';
 }
+
+const style = useCssModule();
+
+// Both selects show a title and a description. One renderer keeps that layout in one place.
+const OptionLabel: FunctionalComponent<{ label: string; description: string }> = (props) => {
+	const children = [h('span', { class: style.optionTitle }, props.label)];
+	if (props.description) {
+		children.push(h('span', { class: style.optionDescription }, props.description));
+	}
+	return h('div', { class: style.optionContent }, children);
+};
 </script>
 <template>
 	<div>
@@ -100,12 +111,7 @@ function mappingMethodDescription(value: SelectValue | undefined) {
 					data-test-id="role-assignment-select"
 				>
 					<template #item-label="{ item }">
-						<div :class="$style.optionContent">
-							<span :class="$style.optionTitle">{{ item.label }}</span>
-							<span v-if="roleAssignmentDescription(item.value)" :class="$style.optionDescription">
-								{{ roleAssignmentDescription(item.value) }}
-							</span>
-						</div>
+						<OptionLabel :label="item.label" :description="roleAssignmentDescription(item.value)" />
 					</template>
 				</N8nSelect2>
 			</div>
@@ -125,12 +131,7 @@ function mappingMethodDescription(value: SelectValue | undefined) {
 					data-test-id="role-mapping-method-select"
 				>
 					<template #item-label="{ item }">
-						<div :class="$style.optionContent">
-							<span :class="$style.optionTitle">{{ item.label }}</span>
-							<span v-if="mappingMethodDescription(item.value)" :class="$style.optionDescription">
-								{{ mappingMethodDescription(item.value) }}
-							</span>
-						</div>
+						<OptionLabel :label="item.label" :description="mappingMethodDescription(item.value)" />
 					</template>
 				</N8nSelect2>
 			</div>

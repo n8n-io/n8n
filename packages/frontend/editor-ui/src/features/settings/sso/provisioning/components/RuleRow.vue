@@ -51,14 +51,9 @@ const projectItems = computed<SelectOptionBase[]>(() =>
 	})),
 );
 
-function onProjectIdsChange(value: SelectValue[]) {
-	if (!Array.isArray(value)) {
-		emit('update', props.rule.id, { projectIds: [] });
-		return;
-	}
-	emit('update', props.rule.id, {
-		projectIds: value,
-	});
+function onProjectIdsChange(value: SelectValue[] | undefined) {
+	const projectIds = (value ?? []).filter((entry): entry is string => typeof entry === 'string');
+	emit('update', props.rule.id, { projectIds });
 }
 </script>
 <template>
@@ -105,16 +100,23 @@ function onProjectIdsChange(value: SelectValue[]) {
 		</div>
 		<div v-if="props.type === 'project'" :class="$style.cellProject">
 			<span :class="$style.label">in</span>
-			<N8nTooltip :content="selectedProjectNames" :disabled="!selectedProjectNames" placement="top">
-				<N8nSelect2
-					:items="projectItems"
-					:model-value="props.rule.projectIds"
-					multiple
-					:disabled="props.disabled"
-					placeholder="Select proj..."
-					data-test-id="rule-project-select"
-					@update:model-value="onProjectIdsChange"
-				/>
+			<N8nTooltip
+				as-child
+				:content="selectedProjectNames"
+				:disabled="!selectedProjectNames"
+				placement="top"
+			>
+				<div :class="$style.projectSelect">
+					<N8nSelect2
+						:items="projectItems"
+						:model-value="props.rule.projectIds"
+						multiple
+						:disabled="props.disabled"
+						placeholder="Select proj..."
+						data-test-id="rule-project-select"
+						@update:model-value="onProjectIdsChange"
+					/>
+				</div>
 			</N8nTooltip>
 		</div>
 		<div :class="$style.cellAction">
@@ -190,6 +192,16 @@ function onProjectIdsChange(value: SelectValue[]) {
 	gap: var(--spacing--2xs);
 	padding: 0 var(--spacing--2xs);
 	flex-shrink: 0;
+}
+
+.projectSelect {
+	// Cap the width so joined project names end in an ellipsis.
+	max-width: var(--spacing--5xl);
+	min-width: 0;
+
+	:deep([data-test-id='select-trigger']) {
+		max-width: var(--spacing--5xl);
+	}
 }
 
 .cellRole {

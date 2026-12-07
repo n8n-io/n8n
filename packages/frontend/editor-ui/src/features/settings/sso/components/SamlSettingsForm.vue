@@ -10,6 +10,7 @@ import {
 	N8nSegmentControl,
 	N8nSelect2,
 	N8nStatusDot,
+	type SelectOptionBase,
 } from '@n8n/design-system';
 import { useClipboard } from '@n8n/composables/useClipboard';
 import { useToast } from '@n8n/composables/useToast';
@@ -57,7 +58,7 @@ const samlLoginEnabled = ref<boolean>(false);
 const ssoToggleItems = [
 	{ value: 'enabled', label: i18n.baseText('settings.sso.settings.ssoToggle.enabled') },
 	{ value: 'disabled', label: i18n.baseText('settings.sso.settings.ssoToggle.disabled') },
-] as const;
+] satisfies SelectOptionBase<'enabled' | 'disabled'>[];
 
 type SsoToggleValue = (typeof ssoToggleItems)[number]['value'];
 
@@ -497,11 +498,8 @@ onMounted(async () => {
 						:disabled="isSsoManagedByEnv"
 						data-test-id="sso-toggle"
 					>
-						<template #item-leading="{ item }">
-							<N8nStatusDot
-								:class="$style.statusDot"
-								:variant="item.value === 'enabled' ? 'success' : 'danger'"
-							/>
+						<template #item-leading="{ item, ui }">
+							<N8nStatusDot v-if="item.value === 'enabled'" :class="ui.class" variant="success" />
 						</template>
 					</N8nSelect2>
 				</div>
