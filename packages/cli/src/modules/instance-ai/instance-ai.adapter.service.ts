@@ -262,6 +262,7 @@ import {
 	getParameterOptionsCredentialReferences,
 	NodeResourceExplorerService,
 } from '@/services/node-resource-explorer.service';
+import { OwnershipService } from '@/services/ownership.service';
 import { ProjectService } from '@/services/project.service.ee';
 
 import { TagService } from '@/services/tag.service';
@@ -272,7 +273,7 @@ import {
 	assertExecutionTimeoutWithinMax,
 	exceedsMaxExecutionTimeout,
 } from '@/workflows/execution-timeout-validation';
-import { getRequiredRedactionScopes } from '@/workflows/utils';
+import { getRequiredRedactionScopes, getWorkflowProjectDetailsSafe } from '@/workflows/utils';
 import { WorkflowCreationService } from '@/workflows/workflow-creation.service';
 import { WorkflowEngineDefaults } from '@/workflows/workflow-engine-defaults';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
@@ -2424,6 +2425,7 @@ export class InstanceAiAdapterService {
 			settingsService,
 			logger,
 			globalConfig,
+			eventService,
 		} = this;
 		const assertNotReadOnly = () => this.assertInstanceNotReadOnly('executions');
 		const { assertWorkflowInBoundProject } = this.createProjectScopeHelpers(user, boundProjectId);
@@ -2563,6 +2565,27 @@ export class InstanceAiAdapterService {
 			}
 		};
 
+		/** Records the run in the audit log under the user, as a manual run from the editor does. */
+		const emitWorkflowExecuted = async (
+			runData: IWorkflowExecutionDataProcess,
+			workflowId: string,
+			executionId: string,
+		) => {
+			const { projectId, projectName } = await getWorkflowProjectDetailsSafe(
+				Container.get(OwnershipService),
+				workflowId,
+			);
+			eventService.emit('workflow-executed', {
+				user: toUserLike(user),
+				workflowId,
+				workflowName: runData.workflowData.name,
+				executionId,
+				projectId,
+				projectName,
+				source: 'assistant',
+			});
+		};
+
 		const startAndWait = async (
 			runData: IWorkflowExecutionDataProcess,
 			args: { workflowId: string; timeoutMs: number; abortSignal?: AbortSignal },
@@ -2570,6 +2593,7 @@ export class InstanceAiAdapterService {
 			const { workflowId, timeoutMs, abortSignal } = args;
 			if (!Container.get(EngineV2Dispatcher).routesToEngineV2(runData)) {
 				const executionId = await runNodeRequests(async () => await workflowRunner.run(runData));
+				await emitWorkflowExecuted(runData, workflowId, executionId);
 				const waitOutcome = await waitForInstanceAiExecution({
 					activeExecutions,
 					executionId,
@@ -2587,6 +2611,8 @@ export class InstanceAiAdapterService {
 				async () =>
 					await Container.get(EngineV2RunAwaiter).runAndWait(runData, { timeoutMs, abortSignal }),
 			);
+			// The v2 engine returns the execution id only after the wait.
+			await emitWorkflowExecuted(runData, workflowId, executionId);
 			const waitOutcome = await settleEngineV2Wait(executionId, workflowId, outcome, timeoutMs);
 			return { executionId, waitOutcome };
 		};

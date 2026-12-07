@@ -92,6 +92,7 @@ import { ExecutionListService } from '@/executions/execution-list.service';
 import type { ExecutionPersistence } from '@/executions/execution-persistence';
 import { EngineDataPlaneProxyService } from '@/services/engine-data-plane-proxy.service';
 import { EngineV2Dispatcher } from '@/services/engine-v2-dispatcher.service';
+import { OwnershipService } from '@/services/ownership.service';
 import { CredentialsPermissionChecker } from '@/executions/pre-execution-checks';
 import type { NodeCatalogService } from '@/node-catalog';
 import {
@@ -2007,6 +2008,7 @@ import type {
 	CredentialsEntity,
 	ExecutionRepository,
 	IExecutionResponse,
+	Project,
 	ProjectRepository,
 	SharedWorkflowRepository,
 	WorkflowRepository,
@@ -6186,11 +6188,21 @@ function createRunAdapterForTests(
 	mockExecutionPersistence.findSingleExecution.mockResolvedValue(options?.execution as never);
 	const engineV2Dispatcher = mock<EngineV2Dispatcher>();
 	engineV2Dispatcher.routesToEngineV2.mockReturnValue(false);
-	const getFromContainer = (token: unknown) =>
-		token === EngineV2Dispatcher ? engineV2Dispatcher : mockExecutionPersistence;
+	const ownershipService = mock<OwnershipService>();
+	ownershipService.getWorkflowProjectCached.mockResolvedValue({
+		id: 'project-1',
+		name: 'Project One',
+		type: 'team',
+	} as Project);
+	const getFromContainer = (token: unknown) => {
+		if (token === EngineV2Dispatcher) return engineV2Dispatcher;
+		if (token === OwnershipService) return ownershipService;
+		return mockExecutionPersistence;
+	};
 	vi.spyOn(Container, 'get').mockImplementation(getFromContainer as typeof Container.get);
 	const mockWorkflowHistoryService = { getVersion: vi.fn() };
 	const mockTelemetry = { track: vi.fn() };
+	const mockEventService = mock<EventService>();
 
 	const mockUser = { id: 'user-1', role: { slug: 'global:member' } } as unknown as User;
 
@@ -6243,7 +6255,7 @@ function createRunAdapterForTests(
 		mockExecutionPersistence as unknown as ConstructorParameters<
 			typeof InstanceAiAdapterService
 		>[26],
-		{} as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[27],
+		mockEventService as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[27],
 		{} as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[28],
 		mockTelemetry as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[29],
 		{} as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[30],
@@ -6268,12 +6280,14 @@ function createRunAdapterForTests(
 	return {
 		adapter,
 		mockActiveExecutions,
+		mockEventService,
 		mockExecutionPersistence,
 		mockTelemetry,
 		mockWorkflowRunner,
 		mockWorkflowHistoryService,
 		getFromContainer,
 		engineV2Dispatcher,
+		ownershipService,
 	};
 }
 
@@ -6309,6 +6323,26 @@ describe('createExecutionAdapter run()', () => {
 		expect(injected.injectedTriggerNodeName).toBe('Webhook');
 		expect(pinned.injectedTriggerNodeName).toBe('Webhook');
 		expect(live).not.toHaveProperty('injectedTriggerNodeName');
+	});
+
+	it('records the run in the audit log under the user', async () => {
+		const { adapter, mockEventService, ownershipService } = createRunAdapterForTests(
+			{ id: 'wf-1', name: 'My workflow', nodes: [] },
+			{ execution: makeExecution({ status: 'success' }) },
+		);
+
+		await adapter.run('wf-1');
+
+		expect(ownershipService.getWorkflowProjectCached).toHaveBeenCalledWith('wf-1');
+		expect(mockEventService.emit).toHaveBeenCalledWith('workflow-executed', {
+			user: expect.objectContaining({ id: 'user-1' }),
+			workflowId: 'wf-1',
+			workflowName: 'My workflow',
+			executionId: 'exec-1',
+			projectId: 'project-1',
+			projectName: 'Project One',
+			source: 'assistant',
+		});
 	});
 
 	it('reports workflow-pinned nodes on the run result', async () => {
@@ -7500,6 +7534,21 @@ describe('createExecutionAdapter runStep()', () => {
 		expect(result.mockedNodeNames).toEqual([]);
 	});
 
+	it('records the step run in the audit log under the user', async () => {
+		const { mockEventService } = await runStepOn(chainWorkflow, 'Send');
+
+		expect(mockEventService.emit).toHaveBeenCalledWith(
+			'workflow-executed',
+			expect.objectContaining({
+				user: expect.objectContaining({ id: 'user-1' }),
+				workflowId: 'wf-1',
+				executionId: 'exec-1',
+				projectId: 'project-1',
+				source: 'assistant',
+			}),
+		);
+	});
+
 	it('always runs in manual mode, because pin data is dropped in any other mode', async () => {
 		const { runData } = await runStepOn(chainWorkflow, 'Send');
 
@@ -8547,6 +8596,22 @@ describe('createExecutionAdapter on engine v2', () => {
 			expect(runData.startNodes).toBeUndefined();
 			expect(runData.executionData).toBeUndefined();
 			expect(runData.pinData.Trigger).toBeDefined();
+		});
+
+		it('records the run in the audit log with the engine v2 execution id', async () => {
+			const { adapter, mockEventService } = createV2Harness();
+
+			await adapter.run('wf-1');
+
+			expect(mockEventService.emit).toHaveBeenCalledWith(
+				'workflow-executed',
+				expect.objectContaining({
+					user: expect.objectContaining({ id: 'user-1' }),
+					workflowId: 'wf-1',
+					executionId: V2_ID,
+					source: 'assistant',
+				}),
+			);
 		});
 
 		it('waits for the end of the run without polling, and reads the result from the data plane', async () => {
