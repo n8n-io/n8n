@@ -4,13 +4,7 @@ import { Service } from '@n8n/di';
 import { ExecutionLimitUsageRepository } from './execution-limit-usage.repository';
 import { ExecutionUsageCache } from './execution-usage-cache';
 import { periodRange } from './execution-usage-period';
-import {
-	NO_USAGE,
-	toUsage,
-	type ExecutionUsage,
-	type UsageScope,
-	type UsageTotals,
-} from './execution-usage';
+import { NO_USAGE, toUsage, type ExecutionUsage, type UsageScope } from './execution-usage';
 
 /** The one way to read execution usage, so the limit check and the reports show the same count. */
 @Service()
@@ -61,24 +55,24 @@ export class ExecutionUsageService {
 		projects: Array<{ projectId: string; period: ExecutionLimitPeriodUnit }>,
 		at = new Date(),
 	): Promise<ExecutionUsage[]> {
-		const totalsByUnit = new Map<ExecutionLimitPeriodUnit, Map<string, UsageTotals>>();
+		const usage: ExecutionUsage[] = [];
 		for (const unit of new Set(projects.map(({ period }) => period))) {
-			const { firstDay, lastDay } = periodRange(unit, at);
-			const projectIds = projects
-				.filter(({ period }) => period === unit)
-				.map(({ projectId }) => projectId);
-			totalsByUnit.set(
-				unit,
-				await this.repository.sumUsageOfProjects(projectIds, firstDay, lastDay, {}),
+			const range = periodRange(unit, at);
+			const projectsOfUnit = projects.flatMap(({ projectId, period }, index) =>
+				period === unit ? [{ projectId, index }] : [],
 			);
+			const totals = await this.repository.sumUsageOfProjects(
+				projectsOfUnit.map(({ projectId }) => projectId),
+				range.firstDay,
+				range.lastDay,
+				{},
+			);
+			for (const { projectId, index } of projectsOfUnit) {
+				const scope: UsageScope = { type: 'project', projectId };
+				usage[index] = toUsage(scope, range, totals.get(projectId) ?? NO_USAGE);
+			}
 		}
 
-		return projects.map(({ projectId, period }) =>
-			toUsage(
-				{ type: 'project', projectId },
-				periodRange(period, at),
-				totalsByUnit.get(period)?.get(projectId) ?? NO_USAGE,
-			),
-		);
+		return usage;
 	}
 }
