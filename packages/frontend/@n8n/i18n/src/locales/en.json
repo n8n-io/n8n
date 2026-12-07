@@ -5329,6 +5329,7 @@
 	"settings.opentelemetry.tracesSampleRate.label": "Trace sample rate",
 	"settings.opentelemetry.tracesSampleRate.description": "Fraction of traces exported. {max} = all traces.",
 	"settings.opentelemetry.tracesSampleRate.slug": "of {max}",
+	"settings.opentelemetry.tracesSampleRate.samplerTooltip": "The sampler set in OTEL_TRACES_SAMPLER doesn't use a sample rate",
 	"settings.opentelemetry.includeNodeSpans.label": "Include node spans",
 	"settings.opentelemetry.includeNodeSpans.description": "One span per node, or workflow-level spans only.",
 	"settings.opentelemetry.emitWorkflowStartSpan.label": "Send workflow start spans",

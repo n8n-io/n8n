@@ -1,6 +1,6 @@
 import { INSTANCE_AI_CLOUD_BROWSER_FLAG } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
-import type { PostHogClient } from '@n8n/backend-services';
+import type { EventService, PostHogClient } from '@n8n/backend-services';
 import type { User, UserRepository } from '@n8n/db';
 import type { DomainAccessTracker } from '@n8n/instance-ai';
 import type { InstanceSettings } from 'n8n-core';
@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { mock } from 'vitest-mock-extended';
 
 import type { CredentialsService } from '@/credentials/credentials.service';
+import type { CredentialsOverwrites } from '@/credentials-overwrites';
 import type { AiGatewayBrowserUseService } from '@/services/ai-gateway-browser-use.service';
 
 import type { BrowserDomainGate } from '../browser/browser.helpers';
@@ -31,6 +32,7 @@ describe('InstanceAiCloudBrowserService', () => {
 	const userRepository = mock<UserRepository>();
 	const credentialsService = mock<CredentialsService>();
 	const postHogClient = mock<PostHogClient>();
+	const eventService = mock<EventService>();
 	const domainGate: BrowserDomainGate = { tracker: mock<DomainAccessTracker>(), runId: 'run-1' };
 	const getSavedLoginPolicy = (): SavedLoginPolicy => ({ mode: 'all', sites: [] });
 	let release: ReturnType<typeof vi.spyOn>;
@@ -53,6 +55,8 @@ describe('InstanceAiCloudBrowserService', () => {
 			credentialsService,
 			postHogClient,
 			instanceSettings as InstanceSettings,
+			eventService,
+			mock<CredentialsOverwrites>(),
 		);
 		release = vi.spyOn(CloudBrowserLocalMcpServer.prototype, 'release').mockResolvedValue();
 	});
@@ -197,6 +201,7 @@ describe('InstanceAiCloudBrowserService', () => {
 		const user = mock<User>({ id: 'user-1' });
 		userRepository.findOne.mockResolvedValue(user);
 		credentialsService.createUnmanagedCredential.mockResolvedValue({ id: 'cred-1' } as never);
+		credentialsService.findCredentialOwningProject.mockResolvedValue(undefined);
 		const server = await service.createServer(
 			'user-1',
 			'thread-1',
@@ -213,6 +218,10 @@ describe('InstanceAiCloudBrowserService', () => {
 			expect.objectContaining({ where: { id: 'user-1' } }),
 		);
 		expect(credentialsService.createUnmanagedCredential).toHaveBeenCalledWith(payload, user);
+		expect(eventService.emit).toHaveBeenCalledWith(
+			'credentials-created',
+			expect.objectContaining({ user, credentialId: 'cred-1' }),
+		);
 	});
 
 	it('gives each task its own secrets buffer', async () => {
