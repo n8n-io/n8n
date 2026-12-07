@@ -12,3 +12,11 @@ export type ExecutionAgentRun =
 			canOpen: boolean;
 	  }
 	| { status: 'deleted' };
+
+/**
+ * Who started an execution, for the execution lists. Absent when n8n does not
+ * know, for example for a trigger or for an execution that predates the record.
+ */
+export type ExecutionRunBy =
+	| { kind: 'agent'; agent: ExecutionAgentRun }
+	| { kind: 'user'; firstName: string | null; lastName: string | null };

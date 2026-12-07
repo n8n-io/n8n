@@ -141,6 +141,22 @@ export class ExecutionEntity {
 	@Column({ default: false })
 	usedPrivateCredentials: boolean;
 
+	/**
+	 * The agent whose workflow tool started this execution. Kept after the agent
+	 * is deleted. No foreign key: see the migration that adds it.
+	 * Not selected by default, so the single-execution responses do not expose it.
+	 * The list query selects it by name and replaces it with `runBy`.
+	 */
+	@Column({ type: 'varchar', length: 36, nullable: true, select: false })
+	startedByAgentId: string | null;
+
+	/**
+	 * The user who started this manual execution. `null` for every other mode.
+	 * Not selected by default, for the same reason as `startedByAgentId`.
+	 */
+	@Column({ type: 'uuid', nullable: true, select: false })
+	startedByUserId: string | null;
+
 	@OneToMany('ExecutionMetadata', 'execution')
 	metadata: ExecutionMetadata[];
 

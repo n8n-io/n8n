@@ -149,6 +149,13 @@ export class ActiveExecutions {
 					retryOf: executionData.retryOf ?? undefined,
 					tracingContext: executionData.tracingContext ?? null,
 					deduplicationKey: executionData.deduplicationKey,
+					// A retry copies the run data of the original execution, but its caller starts it.
+					startedByAgentId:
+						mode === 'retry'
+							? null
+							: (executionData.executionData?.parentAgentRun?.agentId ?? null),
+					// Only a manual run acts as the user who started it.
+					startedByUserId: mode === 'manual' ? (executionData.userId ?? null) : null,
 				};
 
 				const workflowId = executionData.workflowData.id;

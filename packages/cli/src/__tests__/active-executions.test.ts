@@ -272,6 +272,56 @@ describe('ActiveExecutions', () => {
 		},
 	);
 
+	test('Should store the user who starts a manual execution', async () => {
+		await activeExecutions.add(executionData);
+
+		expect(executionPersistence.create.mock.calls[0][0]).toMatchObject({
+			startedByAgentId: null,
+			startedByUserId: executionData.userId,
+		});
+	});
+
+	test('Should store no user for an execution that is not manual', async () => {
+		await activeExecutions.add({ ...executionData, executionMode: 'trigger' });
+
+		expect(executionPersistence.create.mock.calls[0][0].startedByUserId).toBeNull();
+	});
+
+	const agentToolRunData = () => {
+		const runData = createEmptyRunExecutionData();
+		runData.parentAgentRun = {
+			agentId: 'agent-1',
+			projectId: 'project-1',
+			threadId: 'thread-1',
+			runId: 'run-1',
+			toolCallId: 'tool-call-1',
+		};
+		return runData;
+	};
+
+	test('Should store the agent whose workflow tool starts an execution', async () => {
+		await activeExecutions.add({
+			...executionData,
+			executionMode: 'integrated',
+			executionData: agentToolRunData(),
+		});
+
+		expect(executionPersistence.create.mock.calls[0][0]).toMatchObject({
+			startedByAgentId: 'agent-1',
+			startedByUserId: null,
+		});
+	});
+
+	test('Should store no agent for a retry, which copies the run data of the agent tool run', async () => {
+		await activeExecutions.add({
+			...executionData,
+			executionMode: 'retry',
+			executionData: agentToolRunData(),
+		});
+
+		expect(executionPersistence.create.mock.calls[0][0].startedByAgentId).toBeNull();
+	});
+
 	test('Should record the starter of a new execution', async () => {
 		await activeExecutions.addNewRun(executionData, admission);
 
