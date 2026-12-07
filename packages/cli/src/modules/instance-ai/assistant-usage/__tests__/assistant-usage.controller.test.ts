@@ -97,10 +97,11 @@ describe('AssistantUsageController', () => {
 		expect(usageService.getUsers).not.toHaveBeenCalled();
 	});
 
-	it('accepts the longest period that the Insights history limit allows', async () => {
+	// Local dates, because the limit counts whole days in the time zone of the server.
+	it('accepts a start at midnight as many days ago as the Insights history limit', async () => {
+		vi.setSystemTime(new Date(2026, 10, 30, 12));
 		licenseState.getInsightsMaxHistory.mockReturnValue(30);
-		// The page asks for 30 days: today and the 29 days before it, from midnight.
-		const query = { startDate: new Date('2026-11-01T00:00:00.000Z'), endDate: new Date() };
+		const query = { startDate: new Date(2026, 9, 31), endDate: new Date() };
 
 		await controller.getUsage(req, res, query);
 
@@ -108,8 +109,9 @@ describe('AssistantUsageController', () => {
 	});
 
 	it('refuses a range that starts before the Insights history limit', async () => {
+		vi.setSystemTime(new Date(2026, 10, 30, 12));
 		licenseState.getInsightsMaxHistory.mockReturnValue(30);
-		const query = { startDate: new Date('2026-10-01T00:00:00.000Z'), endDate: new Date() };
+		const query = { startDate: new Date(2026, 9, 30, 23, 59), endDate: new Date() };
 
 		await expect(controller.getUsage(req, res, query)).rejects.toThrow(ForbiddenError);
 		await expect(controller.getUsers(req, res, { ...query, skip: 0, take: 10 })).rejects.toThrow(

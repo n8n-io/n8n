@@ -10,6 +10,7 @@ import { AuthenticatedRequest } from '@n8n/db';
 import { Get, GlobalScope, Licensed, Query, RestController } from '@n8n/decorators';
 import { BadRequestError, ForbiddenError } from '@n8n/errors';
 import type { Response } from 'express';
+import { DateTime } from 'luxon';
 
 import { AssistantUsageService } from './assistant-usage.service';
 
@@ -64,8 +65,10 @@ export class AssistantUsageController {
 		assertValidRange(range);
 		// `-1` means no limit.
 		const maxHistoryDays = this.licenseState.getInsightsMaxHistory();
-		const historyStart = Date.now() - maxHistoryDays * Time.days.toMilliseconds;
-		if (maxHistoryDays !== -1 && range.startDate.getTime() < historyStart) {
+		if (maxHistoryDays === -1) return;
+		// Whole days back from the start of today, as the Insights dashboard counts them.
+		const oldestDay = DateTime.now().startOf('day').minus({ days: maxHistoryDays });
+		if (DateTime.fromJSDate(range.startDate).startOf('day') < oldestDay) {
 			throw new ForbiddenError(
 				`Your license shows the usage of the last ${maxHistoryDays} days only`,
 			);
