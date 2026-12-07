@@ -13,6 +13,7 @@ import {
 	CredentialsFinderService,
 	NodeTypesProxy,
 	PostHogClient,
+	ProjectScopeService,
 	TelemetryProxy,
 } from '@n8n/backend-services';
 import { mockInstance, mockLogger } from '@n8n/backend-test-utils';
@@ -29,12 +30,14 @@ import {
 import { registerWorkflowPreviewApp } from '@n8n/mcp-apps/server';
 import { InstanceSettings } from 'n8n-core';
 
+import { CustomMcpServersGate } from '@n8n/backend-module-mcp-servers';
 import { McpPostSaveMetricsService } from '../mcp-post-save-metrics.service';
 import {
 	ACTIVITY_LOG_TOOLS,
 	AGENT_TOOLS,
 	BUILDER_TOOLS,
 	COMMUNITY_PACKAGE_TOOLS,
+	CUSTOM_MCP_SERVER_TOOLS,
 	getAllowedToolNames,
 	INSTANCE_CONTEXT_TOOLS,
 	MIGRATION_REPORT_TOOLS,
@@ -103,7 +106,6 @@ const ALL_MAPPED_TOOLS = new Set(Object.values(TOOLS_BY_SCOPE).flat());
 
 const mcpFeatureFlags = (overrides: Partial<McpFeatureFlags> = {}): McpFeatureFlags => ({
 	instanceContextEnabled: false,
-	credentialDescriptionsEnabled: true,
 	...overrides,
 });
 
@@ -245,6 +247,7 @@ describe('McpService scope enforcement', () => {
 		instanceAiActive = false,
 		breakingChangesActive = false,
 		agentsActive = false,
+		mcpServersActive = false,
 		activityLogEnabled = true,
 		postHogClient = mockInstance(PostHogClient),
 	}: {
@@ -253,6 +256,7 @@ describe('McpService scope enforcement', () => {
 		instanceAiActive?: boolean;
 		breakingChangesActive?: boolean;
 		agentsActive?: boolean;
+		mcpServersActive?: boolean;
 		activityLogEnabled?: boolean;
 		postHogClient?: PostHogClient;
 	} = {}) =>
@@ -312,7 +316,8 @@ describe('McpService scope enforcement', () => {
 						(name: string) =>
 							(instanceAiActive && name === 'instance-ai') ||
 							(agentsActive && name === 'agents') ||
-							(breakingChangesActive && name === 'breaking-changes'),
+							(breakingChangesActive && name === 'breaking-changes') ||
+							(mcpServersActive && name === 'mcp-servers'),
 					),
 				settings: {
 					get: (name: string) => (name === 'mcp' ? { preferencesEnabled: true } : undefined),
@@ -401,23 +406,16 @@ describe('McpService scope enforcement', () => {
 	);
 
 	it.each([
-		{ enabled: true, scopes: ['credential:update'], expected: true },
-		{ enabled: true, scopes: ['credential:read'], expected: false },
-		{ enabled: true, scopes: ['credential:read', 'credential:update'], expected: true },
-		{ enabled: true, scopes: undefined, expected: true },
-		{ enabled: false, scopes: ['credential:update'], expected: false },
-	])(
-		'gates description updates for $scopes with flag $enabled',
-		async ({ enabled, scopes, expected }) => {
-			const server = await buildService().getServer(
-				user,
-				mcpFeatureFlags({ credentialDescriptionsEnabled: enabled }),
-				undefined,
-				{ grantedScopes: scopes },
-			);
-			expect(getRegisteredToolNames(server).has('update_credential_description')).toBe(expected);
-		},
-	);
+		{ scopes: ['credential:update'], expected: true },
+		{ scopes: ['credential:read'], expected: false },
+		{ scopes: ['credential:read', 'credential:update'], expected: true },
+		{ scopes: undefined, expected: true },
+	])('gates description updates for $scopes', async ({ scopes, expected }) => {
+		const server = await buildService().getServer(user, mcpFeatureFlags(), undefined, {
+			grantedScopes: scopes,
+		});
+		expect(getRegisteredToolNames(server).has('update_credential_description')).toBe(expected);
+	});
 
 	it('every tool registered by getServer is covered by the scope map (drift guard)', async () => {
 		const server = await buildService().getServer(user, mcpFeatureFlags());
@@ -445,6 +443,7 @@ describe('McpService scope enforcement', () => {
 				!registered.has(name) &&
 				!AGENT_TOOLS.has(name) &&
 				!SKILL_TOOLS.has(name) &&
+				!CUSTOM_MCP_SERVER_TOOLS.has(name) &&
 				!COMMUNITY_PACKAGE_TOOLS.has(name) &&
 				!INSTANCE_CONTEXT_TOOLS.has(name) &&
 				!MIGRATION_REPORT_TOOLS.has(name),
@@ -1047,5 +1046,128 @@ describe('McpService scope enforcement', () => {
 
 		expect(getRegisteredToolNames(server)).toContain('create_workflow_from_code');
 		expect(registerWorkflowPreviewApp).toHaveBeenCalledTimes(1);
+	});
+
+	describe('custom MCP server tools registration', () => {
+		const getInstructions = (server: unknown) =>
+			(server as { server: { _instructions?: string } }).server._instructions ?? '';
+
+		beforeEach(() => {
+			mockInstance(CustomMcpServersGate).isEnabled.mockResolvedValue(true);
+			mockInstance(ProjectScopeService);
+			mockInstance(ProjectRepository);
+			mockInstance(TelemetryProxy);
+			mockInstance(UrlService);
+		});
+
+		it('registers all custom MCP server tools when the module is active and flag is on', async () => {
+			const server = await buildService({ mcpServersActive: true }).getServer(
+				user,
+				mcpFeatureFlags(),
+			);
+			const registered = getRegisteredToolNames(server);
+
+			for (const name of CUSTOM_MCP_SERVER_TOOLS) expect(registered).toContain(name);
+			expect(getInstructions(server)).toContain('create_custom_mcp_server');
+		});
+
+		it('registers them even when the workflow builder is disabled', async () => {
+			const server = await buildService({
+				mcpServersActive: true,
+				builderEnabled: false,
+			}).getServer(user, mcpFeatureFlags());
+			const registered = getRegisteredToolNames(server);
+
+			for (const name of CUSTOM_MCP_SERVER_TOOLS) expect(registered).toContain(name);
+		});
+
+		it('registers none when the mcp-servers module is inactive', async () => {
+			const server = await buildService({ mcpServersActive: false }).getServer(
+				user,
+				mcpFeatureFlags(),
+			);
+			const registered = getRegisteredToolNames(server);
+
+			for (const name of CUSTOM_MCP_SERVER_TOOLS) expect(registered).not.toContain(name);
+			expect(getInstructions(server)).not.toContain('create_custom_mcp_server');
+		});
+
+		it('registers none when the custom MCP servers feature flag is off', async () => {
+			mockInstance(CustomMcpServersGate).isEnabled.mockResolvedValue(false);
+			const server = await buildService({ mcpServersActive: true }).getServer(
+				user,
+				mcpFeatureFlags(),
+			);
+			const registered = getRegisteredToolNames(server);
+
+			for (const name of CUSTOM_MCP_SERVER_TOOLS) expect(registered).not.toContain(name);
+			expect(getInstructions(server)).not.toContain('create_custom_mcp_server');
+		});
+
+		it('registers only read tools for mcpServer:read and omits builder instructions', async () => {
+			const server = await buildService({ mcpServersActive: true }).getServer(
+				user,
+				mcpFeatureFlags(),
+				undefined,
+				{ grantedScopes: ['mcpServer:read'] },
+			);
+
+			expect(getRegisteredToolNames(server)).toEqual(new Set(TOOLS_BY_SCOPE['mcpServer:read']));
+			expect(getInstructions(server)).not.toContain('create_custom_mcp_server');
+		});
+
+		it('registers all custom MCP server tools and instructions for mcpServer:write', async () => {
+			const server = await buildService({ mcpServersActive: true }).getServer(
+				user,
+				mcpFeatureFlags(),
+				undefined,
+				{ grantedScopes: ['mcpServer:write'] },
+			);
+
+			expect(getRegisteredToolNames(server)).toEqual(CUSTOM_MCP_SERVER_TOOLS);
+			expect(getInstructions(server)).toContain('create_custom_mcp_server');
+		});
+
+		it('blocks mutating custom MCP server tools on a read-only instance', async () => {
+			const service = buildService({ mcpServersActive: true });
+			vi.mocked(Container.get(InstanceWriteAccessService).isReadOnly).mockReturnValue(true);
+			const registeredTools = new Map<
+				string,
+				{ handler: Mock; invoke: (args: unknown, extra: unknown) => Promise<unknown> }
+			>();
+			const createRegistrar = service.createToolRegistrar.bind(service);
+			vi.spyOn(service, 'createToolRegistrar').mockImplementation((...args) => {
+				const register = createRegistrar(...args);
+				return (tool) => {
+					const handler = vi.fn().mockResolvedValue({ content: [] });
+					const registered = register({ ...tool, handler });
+					registeredTools.set(tool.name, {
+						handler,
+						invoke: registered.handler as (args: unknown, extra: unknown) => Promise<unknown>,
+					});
+					return registered;
+				};
+			});
+
+			await service.getServer(user, mcpFeatureFlags(), undefined, {
+				grantedScopes: ['mcpServer:write'],
+			});
+
+			const readOnlyTools = new Set([
+				'list_custom_mcp_servers',
+				'get_custom_mcp_server',
+				'list_custom_mcp_server_tool_candidates',
+			]);
+			for (const [name, { handler, invoke }] of registeredTools) {
+				const result = await invoke({}, {});
+				if (readOnlyTools.has(name)) {
+					expect(result, name).toEqual({ content: [] });
+					expect(handler, name).toHaveBeenCalledOnce();
+				} else {
+					expect(result, name).toMatchObject({ isError: true });
+					expect(handler, name).not.toHaveBeenCalled();
+				}
+			}
+		});
 	});
 });

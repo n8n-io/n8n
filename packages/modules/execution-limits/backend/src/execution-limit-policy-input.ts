@@ -5,7 +5,7 @@ import {
 } from '@n8n/api-types';
 import { BadRequestError } from '@n8n/errors';
 
-import { isAboveInstanceLimit } from './execution-limit-rules';
+import { instanceLimitsFrom, isAboveInstanceLimit } from './execution-limit-rules';
 import type { ExecutionLimits, SharedPolicyInput } from './execution-limits.types';
 
 const POLICY_NAME_MAX_LENGTH = 128;
@@ -41,9 +41,10 @@ export function rejectAboveInstanceLimit(
 	if (current?.periodUnit === next.periodUnit && current.maxExecutions === next.maxExecutions) {
 		return;
 	}
-	if (isAboveInstanceLimit(next, settings)) {
+	const instance = instanceLimitsFrom(settings);
+	if (isAboveInstanceLimit(next, instance)) {
 		throw new BadRequestError(
-			`The policy allows ${next.maxExecutions} executions each ${next.periodUnit}. This is above the instance limit of ${settings.instanceMaxExecutions} each ${settings.periodUnit}`,
+			`The policy allows ${next.maxExecutions} executions each ${next.periodUnit}. This is above the instance limit of ${instance.maxExecutions} each ${instance.periodUnit}`,
 		);
 	}
 }

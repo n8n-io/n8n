@@ -2,7 +2,7 @@ import { Time } from '@n8n/constants';
 import { z } from 'zod';
 
 import { Config, Env } from '../decorators';
-import { concurrencyLimitSchema } from '../schemas';
+import { concurrencyLimitSchema, nonnegativeIntSchema } from '../schemas';
 
 const observationLogPlacementSchema = z.enum(['system', 'message']);
 const observationFailurePolicySchema = z.enum(['disableForRun', 'retry']);
@@ -11,9 +11,9 @@ const observationReflectionModeSchema = z.enum(['background', 'afterObserve']);
 @Config
 export class InstanceAiConfig {
 	/**
-	 * Whether the n8n Assistant is on when no admin has turned it on or off in Settings > Assistant.
-	 * When unset, it's off on the Enterprise plan and on for all other plans. A choice saved in
-	 * Settings > Assistant overrides this variable.
+	 * Whether the n8n Assistant is on. When set, it overrides the choice in Settings > Assistant,
+	 * and admins can't change it there. When unset, the choice in Settings > Assistant applies,
+	 * and without one, it's off on the Enterprise plan and on for all other plans.
 	 */
 	@Env('N8N_INSTANCE_AI_ENABLED')
 	enabled?: boolean;
@@ -159,17 +159,25 @@ export class InstanceAiConfig {
 	@Env('N8N_INSTANCE_AI_HISTORY_RECALL')
 	historyRecall: boolean = true;
 
+	/**
+	 * Whether users can connect the n8n Assistant to their browser to view pages and automate
+	 * tasks. When set, it overrides the choice in Settings > Assistant, and admins can't change it
+	 * there.
+	 */
 	@Env('N8N_INSTANCE_AI_BROWSER_USE_ENABLED')
 	browserUseEnabled: boolean = true;
 
 	/**
-	 * Whether n8n Assistant can run browser tasks in a cloud browser. Admins can disable this in
-	 * the n8n Assistant settings.
+	 * Whether the n8n Assistant can run browser tasks in a cloud browser. When set, it overrides
+	 * the choice in Settings > Assistant, and admins can't change it there.
 	 */
 	@Env('N8N_INSTANCE_AI_CLOUD_BROWSER_ENABLED')
 	cloudBrowserEnabled: boolean = true;
 
-	/** Enable sandbox for code execution. When true, the agent can run shell commands and code. */
+	/**
+	 * Whether the n8n Assistant can run shell commands and code in a sandbox. When set, it
+	 * overrides the choice in Settings > Assistant, and admins can't change it there.
+	 */
 	@Env('N8N_INSTANCE_AI_SANDBOX_ENABLED')
 	sandboxEnabled: boolean = false;
 
@@ -220,6 +228,13 @@ export class InstanceAiConfig {
 	 */
 	@Env('N8N_INSTANCE_AI_SANDBOX_EPHEMERAL')
 	sandboxEphemeral: boolean = false;
+
+	/**
+	 * Whether n8n attaches a versioned shared volume to `n8n-sandbox` sandboxes to reuse preinstalled dependencies.
+	 * Turn this on only when your sandbox service supports shared volumes.
+	 */
+	@Env('N8N_INSTANCE_AI_SANDBOX_SHARED_VOLUME_ENABLED')
+	sandboxSharedVolumeEnabled: boolean = false;
 
 	/**
 	 * Set to true only on a throwaway instance that runs n8n Assistant evaluations. It turns on
@@ -307,6 +322,13 @@ export class InstanceAiConfig {
 	thinkingEnabled: boolean = true;
 
 	/**
+	 * Maximum number of output tokens, thinking tokens included, for each request the n8n Assistant sends to its main model. Set to 0 to let n8n choose the limit automatically.
+	 * When the value is above the model's limit, n8n lowers it for a Claude model that it recognizes by name, and other endpoints can reject the request.
+	 */
+	@Env('N8N_INSTANCE_AI_MAX_OUTPUT_TOKENS', nonnegativeIntSchema)
+	maxOutputTokens: number = 0;
+
+	/**
 	 * Pin every Instance AI run on this instance to one published prompt profile
 	 * (e.g. `concise@1`). Empty keeps the backend experiment assignment.
 	 *
@@ -374,4 +396,17 @@ export class InstanceAiConfig {
 	 */
 	@Env('N8N_INSTANCE_AI_MAX_CONCURRENT_SUB_AGENTS', concurrencyLimitSchema)
 	maxConcurrentSubAgents: number = -1;
+
+	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	/**
+	 * For testing only. Minutes before the unpublished workflows reminder can open again for
+	 * the same user. Set a few minutes on a test instance to see the reminder again without
+	 * waiting days.
+	 */
+	@Env(
+		'N8N_UNPUBLISHED_WORKFLOWS_REMINDER_INTERVAL_MINUTES',
+		z.number({ coerce: true }).int().min(1),
+	)
+	unpublishedWorkflowsReminderIntervalMinutes: number = 3 * 24 * 60;
+	// EOF Experiment cleanup
 }

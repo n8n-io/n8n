@@ -53,7 +53,7 @@ import {
 } from '@n8n/api-types';
 import { getN8nVersion, Logger } from '@n8n/backend-common';
 import { OutboundHttp } from '@n8n/backend-network';
-import { AgentsConfig } from '@n8n/config';
+import { AgentsConfig, isHumanReviewEnabled } from '@n8n/config';
 import type { OperationContext, User } from '@n8n/db';
 import { WorkflowRepository } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
@@ -951,7 +951,7 @@ export class AgentRuntimeReconstructionService {
 		}
 		// Tool guardrails ride the approvals module: without it, saved guardrail
 		// configs stay inert at run time and a stale entry must not run checks.
-		const toolGuardrailsEnabled = Container.get(AgentsConfig).humanReviewEnabled;
+		const toolGuardrailsEnabled = await isHumanReviewEnabled(Container.get(AgentsConfig));
 		const guardrailWorkflowContext =
 			toolGuardrailsEnabled && hasWorkflowGuardrail(options.config)
 				? await this.buildWorkflowToolContext(
@@ -1114,6 +1114,7 @@ export class AgentRuntimeReconstructionService {
 						config.model,
 						config.credential,
 						credentialProvider,
+						{ responsesApiEnabled: config.config?.responsesApiEnabled },
 					)
 				: config.model;
 			return {
@@ -1538,7 +1539,7 @@ export class AgentRuntimeReconstructionService {
 		throwIfAborted(abortSignal);
 		agent.nativeToolDeferral({ eagerToolNames: harnessEagerToolNames(params) });
 
-		agent.tool(createGetEnvironmentTool());
+		agent.tool(createGetEnvironmentTool(params.instrumentation?.pinnedClock));
 		const parentWorkspaceHandle = await this.attachWorkspaceAndKnowledge(params);
 		throwIfAborted(abortSignal);
 		if (runtimeProfile === 'top-level') {

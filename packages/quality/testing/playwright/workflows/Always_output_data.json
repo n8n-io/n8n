@@ -1,0 +1,171 @@
+{
+	"name": "Always output data",
+	"nodes": [
+		{
+			"parameters": {},
+			"id": "3c7e2a10-5b4d-4f8e-9a61-7d2c0e1b4a01",
+			"name": "When clicking ‘Execute workflow’",
+			"type": "n8n-nodes-base.manualTrigger",
+			"typeVersion": 1,
+			"position": [0, 300]
+		},
+		{
+			"parameters": {
+				"assignments": {
+					"assignments": [
+						{
+							"id": "9e1f4b20-6c3a-4d7e-8b52-1a0d3f6c2e01",
+							"name": "origin",
+							"value": 7,
+							"type": "number"
+						}
+					]
+				},
+				"options": {}
+			},
+			"id": "3c7e2a10-5b4d-4f8e-9a61-7d2c0e1b4a02",
+			"name": "Seed",
+			"type": "n8n-nodes-base.set",
+			"typeVersion": 3.3,
+			"position": [220, 300]
+		},
+		{
+			"parameters": {
+				"conditions": {
+					"options": {
+						"caseSensitive": true,
+						"leftValue": "",
+						"typeValidation": "strict"
+					},
+					"conditions": [
+						{
+							"id": "9e1f4b20-6c3a-4d7e-8b52-1a0d3f6c2e02",
+							"leftValue": "={{ $json.origin }}",
+							"rightValue": 0,
+							"operator": {
+								"type": "number",
+								"operation": "equals"
+							}
+						}
+					],
+					"combinator": "and"
+				},
+				"options": {}
+			},
+			"id": "3c7e2a10-5b4d-4f8e-9a61-7d2c0e1b4a03",
+			"name": "Drop All",
+			"type": "n8n-nodes-base.filter",
+			"typeVersion": 2,
+			"position": [440, 200],
+			"alwaysOutputData": true
+		},
+		{
+			"parameters": {
+				"conditions": {
+					"options": {
+						"caseSensitive": true,
+						"leftValue": "",
+						"typeValidation": "strict"
+					},
+					"conditions": [
+						{
+							"id": "9e1f4b20-6c3a-4d7e-8b52-1a0d3f6c2e03",
+							"leftValue": "={{ $json.origin }}",
+							"rightValue": 7,
+							"operator": {
+								"type": "number",
+								"operation": "equals"
+							}
+						}
+					],
+					"combinator": "and"
+				},
+				"options": {}
+			},
+			"id": "3c7e2a10-5b4d-4f8e-9a61-7d2c0e1b4a04",
+			"name": "Keep All",
+			"type": "n8n-nodes-base.filter",
+			"typeVersion": 2,
+			"position": [440, 400],
+			"alwaysOutputData": true
+		},
+		{
+			"parameters": {
+				"assignments": {
+					"assignments": [
+						{
+							"id": "9e1f4b20-6c3a-4d7e-8b52-1a0d3f6c2e04",
+							"name": "fields",
+							"value": "={{ Object.keys($json).length }}",
+							"type": "number"
+						},
+						{
+							"id": "9e1f4b20-6c3a-4d7e-8b52-1a0d3f6c2e05",
+							"name": "origin",
+							"value": "={{ $('Seed').item.json.origin }}",
+							"type": "number"
+						}
+					]
+				},
+				"options": {}
+			},
+			"id": "3c7e2a10-5b4d-4f8e-9a61-7d2c0e1b4a05",
+			"name": "After Drop",
+			"type": "n8n-nodes-base.set",
+			"typeVersion": 3.3,
+			"position": [660, 200]
+		},
+		{
+			"parameters": {
+				"assignments": {
+					"assignments": [
+						{
+							"id": "9e1f4b20-6c3a-4d7e-8b52-1a0d3f6c2e06",
+							"name": "fields",
+							"value": "={{ Object.keys($json).length }}",
+							"type": "number"
+						},
+						{
+							"id": "9e1f4b20-6c3a-4d7e-8b52-1a0d3f6c2e07",
+							"name": "origin",
+							"value": "={{ $('Seed').item.json.origin }}",
+							"type": "number"
+						}
+					]
+				},
+				"options": {}
+			},
+			"id": "3c7e2a10-5b4d-4f8e-9a61-7d2c0e1b4a06",
+			"name": "After Keep",
+			"type": "n8n-nodes-base.set",
+			"typeVersion": 3.3,
+			"position": [660, 400]
+		}
+	],
+	"pinData": {},
+	"connections": {
+		"When clicking ‘Execute workflow’": {
+			"main": [[{ "node": "Seed", "type": "main", "index": 0 }]]
+		},
+		"Seed": {
+			"main": [
+				[
+					{ "node": "Drop All", "type": "main", "index": 0 },
+					{ "node": "Keep All", "type": "main", "index": 0 }
+				]
+			]
+		},
+		"Drop All": {
+			"main": [[{ "node": "After Drop", "type": "main", "index": 0 }]]
+		},
+		"Keep All": {
+			"main": [[{ "node": "After Keep", "type": "main", "index": 0 }]]
+		}
+	},
+	"active": false,
+	"settings": {
+		"executionOrder": "v1"
+	},
+	"meta": {},
+	"tags": []
+}

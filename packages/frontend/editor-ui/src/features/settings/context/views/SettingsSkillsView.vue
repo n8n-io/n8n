@@ -42,7 +42,6 @@ import {
 	N8nButton,
 	N8nCheckbox,
 	N8nEnterpriseReadinessBadge,
-	N8nHeading,
 	N8nIcon,
 	N8nInput,
 	N8nInputLabel,
@@ -816,7 +815,8 @@ async function openEditModal(item: Pick<SkillListItem, 'id'>, show?: 'versions')
 			onConfirm: async ({ skill, scope, availableToAssistant, availableToMCP }) =>
 				await onSave(
 					detail.id,
-					skill,
+					// The source holds the content of a synced skill, so its save sends availability only.
+					detail.syncedFrom ? undefined : skill,
 					baseSkillHash,
 					scope !== currentValue ? scope : undefined,
 					availableToAssistant,
@@ -831,9 +831,10 @@ async function openEditModal(item: Pick<SkillListItem, 'id'>, show?: 'versions')
 
 /** Saves the next version. There are no drafts: what the modal shows is what gets saved. */
 /** `newScope` is set when the user picked another scope: the save also moves the skill. */
+/** Without `skill`, the save keeps the content and changes only the other fields. */
 async function onSave(
 	id: string,
-	skill: AgentSkill,
+	skill: AgentSkill | undefined,
 	baseSkillHash: string,
 	newScope?: string,
 	availableToAssistant?: boolean,
@@ -843,11 +844,15 @@ async function onSave(
 	let created: boolean;
 	try {
 		const saved = await skillsStore.saveSkill(id, {
-			name: skill.name,
-			description: skill.description,
-			instructions: skill.instructions,
-			// An empty list clears the references, where an absent one would keep them.
-			references: skill.references ?? [],
+			...(skill
+				? {
+						name: skill.name,
+						description: skill.description,
+						instructions: skill.instructions,
+						// An empty list clears the references, where an absent one would keep them.
+						references: skill.references ?? [],
+					}
+				: {}),
 			baseSkillHash,
 			...(newScope ? parseScope(newScope) : {}),
 			...(availableToAssistant !== undefined ? { availableToAssistant } : {}),
@@ -1400,9 +1405,9 @@ onMounted(async () => {
 			:class="$style.empty"
 			data-test-id="skills-recommended-empty-state"
 		>
-			<N8nHeading tag="h2" size="medium" bold>
+			<N8nText tag="h2" step="md" bold>
 				{{ i18n.baseText('experiments.recommendedSkills.empty.title') }}
-			</N8nHeading>
+			</N8nText>
 			<N8nText color="text-light">
 				{{ i18n.baseText('experiments.recommendedSkills.description') }}
 			</N8nText>
@@ -1466,9 +1471,9 @@ onMounted(async () => {
 					</N8nText>
 				</div>
 				<div v-else :class="$style.empty" data-test-id="skills-empty-state">
-					<N8nHeading tag="h2" size="medium" bold>
+					<N8nText tag="h2" step="md" bold>
 						{{ i18n.baseText('settings.context.skills.empty.title') }}
-					</N8nHeading>
+					</N8nText>
 					<N8nText color="text-light">
 						{{ i18n.baseText('settings.context.skills.empty.description') }}
 					</N8nText>

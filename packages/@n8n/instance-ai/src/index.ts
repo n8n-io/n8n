@@ -288,6 +288,7 @@ export {
 } from './utils/custom-model-defaults';
 export {
 	AppNamespaceTakenError,
+	ApprovalJudgeError,
 	WorkflowSaveConflictError,
 	WorkflowNotFoundError,
 	WorkflowEditorLockedError,
@@ -342,7 +343,11 @@ export const judgeApproval: typeof ApprovalJudgeMod.judgeApproval = lazyFunction
 );
 export const conversationForApprovalJudge: typeof ApprovalJudgeMod.conversationForApprovalJudge =
 	lazyFunction(() => loadApprovalJudge().conversationForApprovalJudge);
-export type { ApprovalJudgeMessage, ApprovalJudgeResult } from './approval-review/approval-judge';
+export type {
+	ApprovalJudgeFailure,
+	ApprovalJudgeMessage,
+	ApprovalJudgeResult,
+} from './approval-review/approval-judge';
 export type {
 	ApprovalReviewOutcome,
 	InstanceAiApprovalReviewer,
@@ -907,6 +912,7 @@ export type {
 	InstanceAiStoreWorkflowFile,
 	InstanceAiWorkflowFileSource,
 	InstanceAiStoredFile,
+	InstanceAiStoredWorkflowFile,
 	InstanceAiStoredFileReader,
 	InstanceAiSkillService,
 	BrowserUseState,

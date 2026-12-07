@@ -12,6 +12,7 @@ import {
 	NodeApiError,
 	NodeConnectionTypes,
 	NodeOperationError,
+	READ_ONLY_ANNOTATIONS,
 	requestPath,
 	requestUrl,
 	sanitizeXmlName,
@@ -29,6 +30,8 @@ import {
 } from './GenericFunctions';
 import { wrapData } from '../../utils/utilities';
 import * as createFromText from './actions/file/createFromText.operation';
+import * as update from './actions/file/update.operation';
+import * as search from './actions/folder/search.operation';
 
 export class NextCloud implements INodeType {
 	description: INodeTypeDescription = {
@@ -36,7 +39,7 @@ export class NextCloud implements INodeType {
 		name: 'nextCloud',
 		icon: 'file:nextcloud.svg',
 		group: ['input'],
-		version: [1, 1.1],
+		version: [1, 1.1, 1.2],
 		subtitle: '={{$parameter["operation"] + ": " + $parameter["resource"]}}',
 		description: 'Access data on Nextcloud',
 		defaults: {
@@ -141,6 +144,7 @@ export class NextCloud implements INodeType {
 						value: 'download',
 						description: 'Download a file',
 						action: 'Download a file',
+						annotations: READ_ONLY_ANNOTATIONS,
 					},
 					{
 						name: 'Move',
@@ -153,6 +157,12 @@ export class NextCloud implements INodeType {
 						value: 'share',
 						description: 'Share a file',
 						action: 'Share a file',
+					},
+					{
+						name: 'Update',
+						value: 'update',
+						description: "Replace a file's content or rename it",
+						action: 'Update a file',
 					},
 					{
 						name: 'Upload',
@@ -198,12 +208,20 @@ export class NextCloud implements INodeType {
 						value: 'list',
 						description: 'Return the contents of a given folder',
 						action: 'List a folder',
+						annotations: READ_ONLY_ANNOTATIONS,
 					},
 					{
 						name: 'Move',
 						value: 'move',
 						description: 'Move a folder',
 						action: 'Move a folder',
+					},
+					{
+						name: 'Search',
+						value: 'search',
+						description: 'Search for files and folders by name, type and date',
+						action: 'Search for files and folders',
+						annotations: READ_ONLY_ANNOTATIONS,
 					},
 					{
 						name: 'Share',
@@ -243,12 +261,14 @@ export class NextCloud implements INodeType {
 						value: 'get',
 						description: 'Retrieve information about a single user',
 						action: 'Get a user',
+						annotations: READ_ONLY_ANNOTATIONS,
 					},
 					{
 						name: 'Get Many',
 						value: 'getAll',
 						description: 'Retrieve a list of users',
 						action: 'Get many users',
+						annotations: READ_ONLY_ANNOTATIONS,
 					},
 					{
 						name: 'Update',
@@ -390,6 +410,11 @@ export class NextCloud implements INodeType {
 			//         file:createFromText
 			// ----------------------------------
 			...createFromText.description,
+
+			// ----------------------------------
+			//         file:update
+			// ----------------------------------
+			...update.description,
 
 			// ----------------------------------
 			//         file:upload
@@ -675,6 +700,11 @@ export class NextCloud implements INodeType {
 			},
 
 			// ----------------------------------
+			//         folder:search
+			// ----------------------------------
+			...search.description,
+
+			// ----------------------------------
 			//         user
 			// ----------------------------------
 
@@ -933,6 +963,26 @@ export class NextCloud implements INodeType {
 					continue;
 				}
 
+				if (resource === 'file' && operation === 'update') {
+					returnData.push(
+						...this.helpers.constructExecutionMetaData(
+							wrapData(await update.execute.call(this, i)),
+							{ itemData: { item: i } },
+						),
+					);
+					continue;
+				}
+
+				if (resource === 'folder' && operation === 'search') {
+					returnData.push(
+						...this.helpers.constructExecutionMetaData(
+							wrapData(await search.execute.call(this, i)),
+							{ itemData: { item: i } },
+						),
+					);
+					continue;
+				}
+
 				if (resource === 'file') {
 					if (operation === 'download') {
 						// ----------------------------------
@@ -964,15 +1014,14 @@ export class NextCloud implements INodeType {
 						//         create
 						// ----------------------------------
 
-						requestMethod = 'MKCOL' as IHttpRequestMethods;
+						requestMethod = 'MKCOL';
 						endpoint = webDavPath(this.getNodeParameter('path', i) as string);
 					} else if (operation === 'list') {
 						// ----------------------------------
 						//         list
 						// ----------------------------------
 
-						// PROPFIND is not in the IHttpRequestMethods enum but is required for WebDAV PROPFIND requests
-						requestMethod = 'PROPFIND' as IHttpRequestMethods;
+						requestMethod = 'PROPFIND';
 						endpoint = webDavPath(this.getNodeParameter('path', i) as string);
 					}
 				}
@@ -983,7 +1032,7 @@ export class NextCloud implements INodeType {
 						//         copy
 						// ----------------------------------
 
-						requestMethod = 'COPY' as IHttpRequestMethods;
+						requestMethod = 'COPY';
 						endpoint = webDavPath(this.getNodeParameter('path', i) as string);
 						const toPath = this.getNodeParameter('toPath', i) as string;
 						headers.Destination =
@@ -1000,7 +1049,7 @@ export class NextCloud implements INodeType {
 						//         move
 						// ----------------------------------
 
-						requestMethod = 'MOVE' as IHttpRequestMethods;
+						requestMethod = 'MOVE';
 						endpoint = webDavPath(this.getNodeParameter('path', i) as string);
 						const toPath = this.getNodeParameter('toPath', i) as string;
 						headers.Destination =
@@ -1015,8 +1064,7 @@ export class NextCloud implements INodeType {
 
 						if (shareType === 200) {
 							// Internal Link: not a real OCS share, derive the link from oc:fileid via PROPFIND.
-							// PROPFIND is not in the IHttpRequestMethods enum but is required for WebDAV PROPFIND requests
-							requestMethod = 'PROPFIND' as IHttpRequestMethods;
+							requestMethod = 'PROPFIND';
 							endpoint = webDavPath(sharePath);
 							headers['Content-Type'] = 'application/xml';
 							headers.Depth = '0';
@@ -1419,7 +1467,7 @@ export class NextCloud implements INodeType {
 						});
 					}
 				} else if (resource === 'folder' && operation === 'list' && nodeVersion >= 1.1) {
-					const folderItems = await parseFolderList(responseData);
+					const folderItems = await parseFolderList(responseData, nodeVersion);
 					returnData.push(...folderItems.map((json) => ({ json, pairedItem: { item: i } })));
 				} else if (resource === 'folder' && operation === 'list') {
 					const jsonResponseData: IDataObject = await new Promise((resolve, reject) => {

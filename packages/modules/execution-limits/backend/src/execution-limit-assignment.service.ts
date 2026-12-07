@@ -6,7 +6,13 @@ import { ExecutionLimitAssignmentRepository } from './execution-limit-assignment
 import { rejectAboveInstanceLimit, toValidLimits } from './execution-limit-policy-input';
 import { ExecutionLimitPolicyRepository } from './execution-limit-policy.repository';
 import { ExecutionLimitWriter, unaudited } from './execution-limit.writer';
-import type { AssignablePolicyScope, ExecutionLimits } from './execution-limits.types';
+import type {
+	AssignablePolicyScope,
+	ExecutionLimits,
+	Page,
+	PageRequest,
+	ProjectOfPolicy,
+} from './execution-limits.types';
 
 /**
  * Sets where the limits of a project or a scope come from: a shared policy, or the
@@ -45,14 +51,25 @@ export class ExecutionLimitAssignmentService {
 		);
 	}
 
-	/** Removes this shared policy only. Projects with a different policy keep it. */
+	async listProjectsOfPolicy(policyId: string, page: PageRequest): Promise<Page<ProjectOfPolicy>> {
+		const storedId = await this.getPolicyIdOrFail(policyId, {});
+
+		return await this.assignmentRepository.findProjectsOfPolicy(storedId, page, {});
+	}
+
+	/**
+	 * Removes this shared policy only. Projects with a different policy keep it.
+	 * Each id must be a team project, as for an assignment.
+	 */
 	async unassignPolicyFromProjects(
 		policyId: string,
-		projectIds: string[],
+		requestedProjectIds: string[],
 		updatedBy: string | null,
 		loginId?: string,
 	): Promise<void> {
+		const projectIds = [...new Set(requestedProjectIds)];
 		if (projectIds.length === 0) return;
+		await this.rejectUnlessTeamProjects(projectIds);
 
 		await this.writer.commit(updatedBy, loginId, async (ctx) => {
 			const storedId = await this.getPolicyIdOrFail(policyId, ctx);
@@ -122,6 +139,45 @@ export class ExecutionLimitAssignmentService {
 	): Promise<void> {
 		await this.writer.commit(updatedBy, loginId, async (ctx) => {
 			await this.assignmentRepository.deleteScopeAssignment(scope, ctx);
+
+			return unaudited(undefined);
+		});
+	}
+
+	/**
+	 * Deletes the project-specific limits of a deleted project in the transaction of the delete.
+	 * The database deletes its assignments with the project. Call the returned function after
+	 * that transaction commits.
+	 */
+	async removePolicyOfDeletedProject(
+		projectId: string,
+		updatedBy: string | null,
+		loginId: string | undefined,
+		ctx: OperationContext,
+	): Promise<() => Promise<void>> {
+		// Most projects have no policy, so their delete does not take the settings lock. A
+		// concurrent policy write can leave an unassigned project-specific policy, and the
+		// deleted project can stay in the snapshot until the next reload.
+		const rows = await this.assignmentRepository.findAssignmentsOfProjects([projectId], ctx);
+		if (rows.length === 0) return async () => {};
+
+		const { announce } = await this.writer.writeIn(ctx, updatedBy, loginId, async (ctx) => {
+			await this.assignmentRepository.removeProjectSpecificLimits([projectId], ctx);
+
+			return unaudited(undefined);
+		});
+
+		return announce;
+	}
+
+	async assignPolicyToNewProject(projectId: string): Promise<void> {
+		if ((await this.assignmentRepository.findScopePolicyId('newProjects', {})) === null) return;
+
+		await this.writer.commit(null, undefined, async (ctx) => {
+			const policyId = await this.assignmentRepository.findScopePolicyId('newProjects', ctx);
+			if (policyId === null) return unaudited(undefined);
+
+			await this.assignmentRepository.assignSharedPolicyToProjects(policyId, [projectId], ctx);
 
 			return unaudited(undefined);
 		});

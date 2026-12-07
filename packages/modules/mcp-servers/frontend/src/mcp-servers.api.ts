@@ -3,15 +3,22 @@ import type {
 	AddMcpServerNodeToolDto,
 	CreateMcpServerDto,
 	DraftMcpServerAgentToolDto,
+	McpServerAgentToolCandidate,
 	McpServerBlockResponse,
 	McpServerConnectionsResponse,
 	McpServerDetailResponse,
 	McpServerListItem,
 	McpServerResponse,
 	McpServerShare,
+	McpServerShareClickClient,
+	McpServerShareClickMethod,
 	McpServerSharePublic,
+	McpServerSkillCandidatesResponse,
 	McpServerSlugAvailability,
-	McpServerAgentToolCandidate,
+	McpServerToolCallSortBy,
+	McpServerToolCallSortDirection,
+	McpServerToolCallsResponse,
+	McpServerToolCallStatus,
 	McpServerToolCandidate,
 	McpServerToolDetailResponse,
 	McpServerToolDraftField,
@@ -19,6 +26,7 @@ import type {
 	McpServerToolDraftSource,
 	McpServerToolResponse,
 	McpServerWorkflowToolDraftResponse,
+	McpServersSettingsDto,
 	UpdateMcpServerDto,
 	UpdateMcpServerNodeToolDto,
 	UpdateMcpServerToolDto,
@@ -57,13 +65,12 @@ export async function checkMcpServerSlug(
 	context: IRestApiContext,
 	projectId: string,
 	slug: string,
+	serverId?: string,
 ): Promise<McpServerSlugAvailability> {
-	return await makeRestApiRequest(
-		context,
-		'GET',
-		`/projects/${projectId}/mcp-servers/slug-available`,
-		{ slug },
-	);
+	const endpoint = serverId
+		? `${serverPath(projectId, serverId)}/slug-available`
+		: `/projects/${projectId}/mcp-servers/slug-available`;
+	return await makeRestApiRequest(context, 'GET', endpoint, { slug });
 }
 
 export async function updateMcpServer(
@@ -239,6 +246,36 @@ export async function updateTool(
 	);
 }
 
+/**
+ * The skills of the project and the instance skills, in name order, at most 100. With `search`,
+ * only the skills whose name or description contains the text.
+ */
+export async function listSkillCandidates(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	search?: string,
+): Promise<McpServerSkillCandidatesResponse> {
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`${serverPath(projectId, serverId)}/skill-candidates`,
+		search ? { search } : undefined,
+	);
+}
+
+export async function addSkills(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	skillIds: string[],
+): Promise<McpServerToolResponse[]> {
+	return await makeRestApiRequest(context, 'POST', `${serverPath(projectId, serverId)}/skills`, {
+		skillIds,
+	});
+}
+
+/** Removes a tool or a skill. */
 export async function removeTool(
 	context: IRestApiContext,
 	projectId: string,
@@ -292,6 +329,20 @@ export async function getMcpServerPublicShare(
 	);
 }
 
+/** Records a client button click from a signed-out visitor on the share page. */
+export async function trackMcpServerPublicShareClick(
+	context: IRestApiContext,
+	slug: string,
+	body: { client: McpServerShareClickClient; method: McpServerShareClickMethod },
+): Promise<void> {
+	await makeRestApiRequest(
+		context,
+		'POST',
+		`/mcp-servers/share/${encodeURIComponent(slug)}/public/click`,
+		body,
+	);
+}
+
 /** Each person and client that connected, and the blocked people. */
 export async function listMcpServerConnections(
 	context: IRestApiContext,
@@ -337,5 +388,55 @@ export async function removeMcpServerUser(
 		context,
 		'DELETE',
 		`${serverPath(projectId, serverId)}/connections/${userId}`,
+	);
+}
+
+export async function getMcpServersSettings(
+	context: IRestApiContext,
+): Promise<McpServersSettingsDto> {
+	return await makeRestApiRequest(context, 'GET', '/mcp-servers/settings');
+}
+
+export async function updateMcpServersSettings(
+	context: IRestApiContext,
+	body: McpServersSettingsDto,
+): Promise<McpServersSettingsDto> {
+	return await makeRestApiRequest(context, 'PUT', '/mcp-servers/settings', body);
+}
+
+export interface ListMcpServerToolCallsParams {
+	toolName?: string;
+	userId?: string;
+	status?: McpServerToolCallStatus;
+	startedAfter?: string;
+	startedBefore?: string;
+	sortBy?: McpServerToolCallSortBy;
+	sortDirection?: McpServerToolCallSortDirection;
+	limit?: number;
+	offset?: number;
+}
+
+/** Logged tool calls of a server, with optional filtering, sorting, and pagination. */
+export async function listMcpServerToolCalls(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	params: ListMcpServerToolCallsParams = {},
+): Promise<McpServerToolCallsResponse> {
+	const query: Record<string, string | number> = {};
+	if (params.toolName) query.toolName = params.toolName;
+	if (params.userId) query.userId = params.userId;
+	if (params.status) query.status = params.status;
+	if (params.startedAfter) query.startedAfter = params.startedAfter;
+	if (params.startedBefore) query.startedBefore = params.startedBefore;
+	if (params.sortBy) query.sortBy = params.sortBy;
+	if (params.sortDirection) query.sortDirection = params.sortDirection;
+	if (params.limit !== undefined) query.limit = params.limit;
+	if (params.offset !== undefined) query.offset = params.offset;
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`${serverPath(projectId, serverId)}/tool-calls`,
+		query,
 	);
 }

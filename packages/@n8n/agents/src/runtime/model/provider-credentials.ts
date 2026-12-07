@@ -76,6 +76,12 @@ export const PROVIDER_CREDENTIAL_SCHEMAS = {
 			 */
 			endpointType: z.enum(['classic', 'foundry']).optional(),
 			/**
+			 * Set by the agent config flag, not by the credential. Only a Foundry
+			 * non-Claude build reads it. `responses` calls the Responses API.
+			 * Unset stays on Chat Completions. Classic ignores it.
+			 */
+			apiStyle: z.literal('responses').optional(),
+			/**
 			 * Catalog id of the model a Foundry deployment serves, for example
 			 * `azure-openai/claude-opus-4-5`. The SDK reads limits and thinking
 			 * support from the model id, and a deployment name does not reveal them.
@@ -101,7 +107,7 @@ export const PROVIDER_CREDENTIAL_SCHEMAS = {
 		})
 		.superRefine((data, ctx) => {
 			const hasApiKey = hasAzureApiKey(data);
-			const hasEntra = hasAzureEntraToken(data);
+			const hasEntra = hasAzureEntraClientFields(data) || hasAzureEntraToken(data);
 			if (data.endpointType === 'foundry') {
 				if (!data.baseURL?.trim()) {
 					ctx.addIssue({
@@ -141,6 +147,14 @@ export const PROVIDER_CREDENTIAL_SCHEMAS = {
 					message: 'clientId is required for Entra OAuth2',
 				});
 			}
+			// Without a stored token the credential must be able to mint one itself.
+			if (hasEntra && !hasAzureEntraToken(data) && !data.oauthClientSecret?.trim()) {
+				ctx.addIssue({
+					code: 'custom',
+					path: ['oauthClientSecret'],
+					message: 'clientSecret is required for Entra OAuth2',
+				});
+			}
 			if (hasEntra && !data.oauthAccessTokenUrl?.trim()) {
 				ctx.addIssue({
 					code: 'custom',
@@ -174,6 +188,10 @@ export type ProviderCredentials<P extends ProviderId> = z.infer<
 export type AzureOpenAiAuthFields = {
 	apiKey?: unknown;
 	oauthTokenData?: unknown;
+	clientId?: unknown;
+	accessTokenUrl?: unknown;
+	oauthClientId?: unknown;
+	oauthAccessTokenUrl?: unknown;
 };
 
 function isStringRecord(value: unknown): value is Record<string, unknown> {
@@ -194,7 +212,25 @@ export function hasAzureEntraToken(creds: AzureOpenAiAuthFields): boolean {
 	);
 }
 
-/** Entra is the active auth path: no usable `apiKey`, and a stored Entra token. */
+function isNonEmptyString(value: unknown): boolean {
+	return typeof value === 'string' && value.trim() !== '';
+}
+
+/**
+ * The credential carries client-credentials fields (raw credential names or the
+ * mapped `oauth*` names). The token is minted at run time, so no stored token
+ * is needed.
+ */
+export function hasAzureEntraClientFields(creds: AzureOpenAiAuthFields): boolean {
+	return (
+		isNonEmptyString(creds.clientId) ||
+		isNonEmptyString(creds.accessTokenUrl) ||
+		isNonEmptyString(creds.oauthClientId) ||
+		isNonEmptyString(creds.oauthAccessTokenUrl)
+	);
+}
+
+/** Entra is the active auth path: no usable `apiKey`, and Entra client fields or a stored token. */
 export function isAzureEntraCredential(creds: AzureOpenAiAuthFields): boolean {
-	return !hasAzureApiKey(creds) && hasAzureEntraToken(creds);
+	return !hasAzureApiKey(creds) && (hasAzureEntraClientFields(creds) || hasAzureEntraToken(creds));
 }

@@ -41,8 +41,11 @@ succeeds or the period ends, so it can be older.
 A policy is stored in `execution_limit_policy` and has a period and a maximum. A named policy
 is assigned to projects in `execution_limit_policy_assignment`, and to a scope such as
 `newProjects` in `execution_limit_policy_scope_assignment`. A policy with no name holds the
-project-specific limits of the one project that it is assigned to. The limit of a project
-still comes from `project_execution_limit`: the limit check does not read the policies.
+project-specific limits of the one project that it is assigned to.
+
+A project gets its limit from its policy, and counts its own executions over the period of
+that policy. If a project has several policies, the lowest daily rate applies. The instance
+limit and its period are in the `features.executionLimits` settings row.
 
 Write shared policies through `ExecutionLimitPolicyService`, and assignments and
 project-specific limits through `ExecutionLimitAssignmentService`. Each has its own
@@ -54,13 +57,18 @@ audit. Each policy write still reloads the limits in memory.
 - Unassigning a named policy from a project leaves a different policy or project-specific
   limits in place.
 - Project-specific limits and a named policy replace each other. When a project loses its
-  project-specific limits, the assignment repository deletes that policy, so no policy with no name stays
-  without its project.
+  project-specific limits, the assignment repository deletes that policy, so no policy with
+  no name stays without its project.
 - Only a team project can get a policy. A personal project is rejected.
 - A `null` maximum is no limit. A new or changed limit cannot be above the instance limit
   when its period fits in the instance period: the same period, or a day. A week does not
   fit in a month. A lower instance limit is accepted later, and the policy stays as it is.
+- A new team project gets the policy of the `newProjects` scope when the instance is licensed.
+  A later change to that scope keeps current projects as they are.
 - A deleted policy removes its assignments.
+- A project delete takes no lock when the project has no policy. Project-specific limits
+  that are set on the project at the same moment can stay as a policy with no project. It
+  has no effect.
 
 ## Limit check
 

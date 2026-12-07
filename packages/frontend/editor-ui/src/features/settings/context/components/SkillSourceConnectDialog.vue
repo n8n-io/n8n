@@ -860,6 +860,7 @@ function onInteractOutside(event: Event) {
 				v-model:selected="selected"
 				:discovery="discovery"
 				:scope-label="selectedScope?.label ?? ''"
+				:project-id="scopeSkill.projectId"
 			/>
 		</N8nDialogBody>
 

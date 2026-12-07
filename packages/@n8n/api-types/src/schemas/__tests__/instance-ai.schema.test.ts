@@ -56,6 +56,7 @@ import {
 	type InstanceAiConfirmationInputType,
 	type InstanceAiConfirmationRequestPayload,
 	type InstanceAiPermissions,
+	instanceAiEvalAgentRunOptionsSchema,
 } from '../instance-ai.schema';
 
 describe('app blueprint schema', () => {
@@ -1894,5 +1895,27 @@ describe('InstanceAiThreadHistoryQuery', () => {
 		{ cursor: '' },
 	])('rejects %o', (query) => {
 		expect(InstanceAiThreadHistoryQuery.safeParse(query).success).toBe(false);
+	});
+});
+
+describe('instanceAiEvalAgentRunOptionsSchema pinned clock', () => {
+	it('accepts a pinned time with an offset and an IANA timezone', () => {
+		const options = { now: '2027-09-13T09:00:00+02:00', timezone: 'Europe/Berlin' };
+		expect(instanceAiEvalAgentRunOptionsSchema.parse(options)).toEqual(options);
+	});
+
+	it('accepts a pinned time in UTC without a timezone', () => {
+		expect(
+			instanceAiEvalAgentRunOptionsSchema.safeParse({ now: '2027-09-13T07:00:00Z' }).success,
+		).toBe(true);
+	});
+
+	it.each([
+		{ now: '2027-09-13' },
+		{ now: 'next Monday' },
+		{ now: '2027-09-13T09:00:00Z', timezone: 'Mars/Olympus' },
+		{ now: '2027-09-13T09:00:00Z', timezone: '+05:00' },
+	])('rejects %o', (options) => {
+		expect(instanceAiEvalAgentRunOptionsSchema.safeParse(options).success).toBe(false);
 	});
 });

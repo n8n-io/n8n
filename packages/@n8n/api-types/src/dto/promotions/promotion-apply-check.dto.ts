@@ -92,6 +92,10 @@ const credentialSchema = z.object({
 });
 
 export const promotionMissingCredentialBindingSchema = credentialSchema.extend({
+	consumers: z.array(promotionBindingConsumerSchema).openapi({
+		description:
+			'Workflows that use the credential. Empty for a selected credential that no workflow uses.',
+	}),
 	ownerProject: promotionBindingProjectSchema,
 	expressionData: promotionCredentialExpressionDataSchema.optional(),
 });
@@ -339,7 +343,14 @@ export const promotionMissingDependencySchema = z
 			description:
 				'Only in the Apply preview of a project, for a workflow entry. The entry holds only when the selection includes (`target-selected`) or does not include (`target-not-selected`) the workflow with this `id`. Without it, the entry holds for every selection.',
 		}),
-		consumers: consumersSchema,
+		consumers: z.array(promotionBindingConsumerSchema).openapi({
+			description:
+				'Workflows that use the dependency. Empty only for a selected credential that no workflow uses.',
+		}),
+	})
+	.refine(({ kind, consumers }) => kind === 'credential' || consumers.length > 0, {
+		message: 'Only a credential can have no consumers',
+		path: ['consumers'],
 	})
 	.openapi('PromotionMissingDependency');
 

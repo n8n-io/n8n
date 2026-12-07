@@ -1050,6 +1050,53 @@ describe('createModel', () => {
 			).toThrow('Claude deployments need a Microsoft Foundry credential');
 		});
 
+		it('calls the Responses API for a Foundry deployment when apiStyle is responses', async () => {
+			const foundryURL = 'https://my-resource.services.ai.azure.com/openai/v1';
+			const { fetchFn, paths } = fakeEndpoint({ '/openai/v1/responses': 200 });
+			const model = createModel(
+				{
+					id: 'azure-openai/gpt-6-luna',
+					apiKey: 'az-key',
+					endpointType: 'foundry',
+					baseURL: foundryURL,
+					apiStyle: 'responses',
+				},
+				fetchFn,
+			) as unknown as EndpointModel;
+
+			await expect(model.doGenerate({ prompt: [] })).resolves.toMatchObject({
+				url: `${foundryURL}/responses`,
+			});
+			expect(paths).toEqual(['/openai/v1/responses']);
+		});
+
+		it('keeps the Anthropic endpoint when a Claude deployment sets apiStyle to responses', () => {
+			const model = createModel({
+				id: 'azure-openai/anthropic/my-claude',
+				apiKey: 'az-key',
+				endpointType: 'foundry',
+				baseURL: 'https://my-resource.services.ai.azure.com/openai/v1',
+				apiStyle: 'responses',
+			}) as unknown as Record<string, unknown>;
+
+			expect(model.provider).toBe('anthropic');
+			expect(model.baseURL).toBe('https://my-resource.services.ai.azure.com/anthropic/v1');
+		});
+
+		it('keeps classic chat completions when apiStyle is responses', () => {
+			const model = createModel({
+				id: 'azure-openai/gpt-4o',
+				apiKey: 'az-key',
+				resourceName: 'my-resource',
+				apiVersion: '2024-02-01',
+				endpointType: 'classic',
+				apiStyle: 'responses',
+			}) as unknown as Record<string, unknown>;
+
+			expect(model.builder).toBe('chat');
+			expect(model.useDeploymentBasedUrls).toBe(true);
+		});
+
 		it('should throw if a foundry endpoint is missing baseURL', () => {
 			expect(() =>
 				createModel({
@@ -1109,6 +1156,46 @@ describe('createModel', () => {
 			const token = await model.tokenProvider();
 			expect(token).toBe('minted-bearer');
 			expect(mockClientOAuth2.credentials.getToken).toHaveBeenCalledTimes(1);
+		});
+
+		it('mints a bearer token when the credential has no stored token', async () => {
+			const { oauthTokenData: _omit, ...withoutToken } = entraCreds;
+			const model = createModel({
+				id: 'azure-openai/gpt-4o',
+				resourceName: 'my-resource',
+				apiVersion: '2024-02-01',
+				endpointType: 'classic',
+				...withoutToken,
+			}) as unknown as { tokenProvider: () => Promise<string> };
+
+			await expect(model.tokenProvider()).resolves.toBe('minted-bearer');
+		});
+
+		it('calls the Responses API with a minted bearer for Foundry Entra', async () => {
+			const foundryURL = 'https://my-resource.services.ai.azure.com/openai/v1';
+			let capturedHeaders: Headers | undefined;
+			const baseFetch = vi.fn(async (input: unknown, init?: RequestInit) => {
+				capturedHeaders = new Headers(init?.headers);
+				const { pathname } = new URL(String(input));
+				return new Response('{}', { status: pathname.endsWith('/responses') ? 200 : 404 });
+			}) as unknown as typeof globalThis.fetch;
+
+			const model = createModel(
+				{
+					id: 'azure-openai/gpt-6-luna',
+					endpointType: 'foundry',
+					baseURL: foundryURL,
+					apiStyle: 'responses',
+					...entraCreds,
+				},
+				baseFetch,
+			) as unknown as EndpointModel;
+
+			await expect(model.doGenerate({ prompt: [] })).resolves.toMatchObject({
+				url: `${foundryURL}/responses`,
+			});
+			expect(capturedHeaders?.get('Authorization')).toBe('Bearer minted-bearer');
+			expect(capturedHeaders?.get('Authorization')).not.toBe('Bearer entra-id');
 		});
 
 		it('wraps fetch with a Bearer header for Foundry Entra', async () => {

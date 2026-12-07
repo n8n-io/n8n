@@ -66,7 +66,6 @@ const STUBS = {
 		template: '<div />',
 		props: ['projectId', 'agentId'],
 	},
-	N8nHeading: { template: '<div><slot /></div>' },
 	N8nIconButton: {
 		template: '<button @click="$emit(\'click\')" />',
 		props: ['icon', 'type', 'size', 'title'],

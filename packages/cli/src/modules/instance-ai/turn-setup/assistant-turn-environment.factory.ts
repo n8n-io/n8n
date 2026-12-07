@@ -104,6 +104,8 @@ export interface AssistantTurnEnvironment {
 	nodeUsageEnabled: boolean;
 	skillScope: InstanceAiSkillScope;
 	preferencesNoteVariant?: string;
+	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	unpublishedWorkflowsReminderEnabled?: boolean;
 }
 
 export interface AssistantTurnEnvironmentParams {
@@ -321,12 +323,12 @@ export class AssistantTurnEnvironmentFactory {
 			setupPanelEnabled,
 			setupPanelVariant,
 			folderExplorationEnabled,
-			credentialDescriptionsEnabled,
 			assistantSkillsEnabled,
 			skillSourcesEnabled,
 			workflowsInSkillsEnabled,
 			preferencesNoteVariant,
 			customMcpServersEnabled,
+			unpublishedWorkflowsReminderEnabled, // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 		} = gates;
 		runtime.turnState.setSetupPanelEnabled(setupPanelEnabled);
 		// Resumed segments use the gates bound to the original turn.
@@ -366,6 +368,7 @@ export class AssistantTurnEnvironmentFactory {
 				this.turnOverrides.shouldBypassCredentialTest(threadId, credentialId),
 			getCredentialTestTarget: (credentialType: string) =>
 				this.turnOverrides.getCredentialTestTarget(threadId, credentialType),
+			runNodeRequests: async (work) => await this.turnOverrides.runNodeRequests(threadId, work),
 			configEvalsEnabled,
 			setupPanelVariant,
 			mcpConnectionsAvailable,
@@ -374,7 +377,6 @@ export class AssistantTurnEnvironmentFactory {
 			conversationHistory,
 			folderExplorationEnabled,
 			onboardingThread,
-			credentialDescriptionsEnabled,
 			assistantSkillsEnabled,
 			skillSourcesEnabled,
 			customMcpServersEnabled,
@@ -586,7 +588,7 @@ export class AssistantTurnEnvironmentFactory {
 		// remediation reasons, node error strings) — scrub at the boundary so a
 		// new call site can't leak by omission.
 		context.trackTelemetry = (eventName, properties) => {
-			this.telemetry.track(eventName, redactTelemetryProperties(properties));
+			this.telemetry.track(eventName, redactTelemetryProperties(properties, { redactDates: true }));
 		};
 		const orchestrationContext: OrchestrationContext = {
 			threadId,
@@ -605,7 +607,10 @@ export class AssistantTurnEnvironmentFactory {
 			eventBus: runtime.eventBus,
 			logger: this.logger,
 			trackTelemetry: (eventName, properties) => {
-				this.telemetry.track(eventName, redactTelemetryProperties(properties));
+				this.telemetry.track(
+					eventName,
+					redactTelemetryProperties(properties, { redactDates: true }),
+				);
 			},
 			// Aggregate on the instance-AI thread (not the `ia-builder:` session
 			// thread) so the credit service's per-thread display total and FE push
@@ -700,6 +705,7 @@ export class AssistantTurnEnvironmentFactory {
 			nodeUsageEnabled,
 			skillScope,
 			preferencesNoteVariant,
+			unpublishedWorkflowsReminderEnabled, // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 		};
 	}
 

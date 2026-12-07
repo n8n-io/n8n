@@ -11,20 +11,29 @@ import { nextTick, reactive } from 'vue';
 
 import InstancePolicyView from './InstancePolicyView.vue';
 import { useInstancePolicyStore } from './instance-policy.store';
+import { FINANCE } from '../__tests__/projects';
 import { accessFilter } from '../__tests__/table';
 import { useRestrictReviewStore } from '../policy-access/restrict-review/restrict-review.store';
 import { POLICIES_LANDING_VIEW } from '../type-availability-policies.constants';
+import { setProjectPoliciesFlag } from '../__tests__/projectPoliciesFlag';
 
-const { route, push, replace, track, fetchInstancePolicy, fetchInstanceAccess } = vi.hoisted(
-	() => ({
-		route: { query: {} as Record<string, string> },
-		track: vi.fn(),
-		push: vi.fn(),
-		replace: vi.fn(),
-		fetchInstancePolicy: vi.fn(),
-		fetchInstanceAccess: vi.fn(),
-	}),
-);
+const {
+	route,
+	push,
+	replace,
+	track,
+	fetchInstancePolicy,
+	fetchInstanceAccess,
+	fetchTypeProjectPolicies,
+} = vi.hoisted(() => ({
+	route: { query: {} as Record<string, string> },
+	track: vi.fn(),
+	push: vi.fn(),
+	replace: vi.fn(),
+	fetchInstancePolicy: vi.fn(),
+	fetchInstanceAccess: vi.fn(),
+	fetchTypeProjectPolicies: vi.fn(),
+}));
 
 vi.mock('../type-availability-policies.api', () => ({
 	fetchInstancePolicy,
@@ -38,6 +47,7 @@ vi.mock('../type-availability-policies.api', () => ({
 	),
 	fetchCredentialTypeUsage: vi.fn(async () => ({})),
 	fetchNodeTypeUsage: vi.fn(async () => ({})),
+	fetchTypeProjectPolicies,
 }));
 
 vi.mock('@n8n/composables/useTelemetry', () => ({
@@ -76,11 +86,19 @@ const credentialTypeAccessDialogStub = {
 		'<button data-test-id="credential-type-access-dialog" :data-credential-type="credentialType" @click="close" />',
 };
 
+const typeProjectsDialogStub = {
+	props: ['open', 'kind', 'typeName', 'typeLabel'],
+	emits: ['update:open'],
+	template:
+		'<button data-test-id="type-projects-dialog" :data-kind="kind" :data-type-name="typeName" :data-type-label="typeLabel" @click="$emit(\'update:open\', false)" />',
+};
+
 const renderView = createComponentRenderer(InstancePolicyView, {
 	global: {
 		stubs: {
 			NodeTypeAccessDialog: nodeTypeAccessDialogStub,
 			CredentialTypeAccessDialog: credentialTypeAccessDialogStub,
+			TypeProjectsDialog: typeProjectsDialogStub,
 		},
 	},
 });
@@ -91,6 +109,7 @@ const setup = (scopes: Scope[] = BOTH_SCOPES, query: Record<string, string> = {}
 	route.query = query;
 	const pinia = createTestingPinia({ stubActions: false });
 	useSettingsStore().isModuleActive = vi.fn(() => true);
+	setProjectPoliciesFlag(true);
 	useRBACStore().setGlobalScopes(scopes);
 	return renderView({ pinia });
 };
@@ -107,6 +126,7 @@ const setupAfterEarlierVisit = async (query: Record<string, string>) => {
 	route.query = query;
 	const pinia = createTestingPinia({ stubActions: false });
 	useSettingsStore().isModuleActive = vi.fn(() => true);
+	setProjectPoliciesFlag(true);
 	useRBACStore().setGlobalScopes(BOTH_SCOPES);
 	fetchInstanceAccess.mockResolvedValueOnce(credentialAccess(['bitlyApi']));
 	await useInstancePolicyStore().load(['credential']);
@@ -116,6 +136,7 @@ const setupAfterEarlierVisit = async (query: Record<string, string>) => {
 describe('InstancePolicyView', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		fetchTypeProjectPolicies.mockResolvedValue({ projects: {}, types: {} });
 		fetchInstancePolicy.mockResolvedValue({
 			scopeId: null,
 			rules: [],
@@ -434,6 +455,53 @@ describe('InstancePolicyView', () => {
 		});
 	});
 
+	describe('projects dialog', () => {
+		beforeEach(() => {
+			fetchTypeProjectPolicies.mockResolvedValue({
+				projects: { finance: FINANCE },
+				types: { bitlyApi: { restrictedBy: ['finance'], optedInBy: [] } },
+			});
+		});
+
+		const openBitlyProjects = async () => {
+			const view = setup(BOTH_SCOPES, { tab: 'credential' });
+			await fireEvent.click(
+				await view.findByRole('button', {
+					name: 'Bitly API: Restricted in Finance Automation. Show projects',
+				}),
+			);
+			return view;
+		};
+
+		it('opens the projects of a type when the admin clicks its Projects cell', async () => {
+			const { getByTestId } = await openBitlyProjects();
+
+			const dialog = getByTestId('type-projects-dialog');
+			expect(dialog).toHaveAttribute('data-kind', 'credential');
+			expect(dialog).toHaveAttribute('data-type-name', 'bitlyApi');
+			expect(dialog).toHaveAttribute('data-type-label', 'Bitly API');
+			// The cell does not also open the access dialog of the row.
+			expect(replace).not.toHaveBeenCalled();
+		});
+
+		it('closes the projects dialog when it asks to close', async () => {
+			const { getByTestId, queryByTestId } = await openBitlyProjects();
+
+			await fireEvent.click(getByTestId('type-projects-dialog'));
+
+			expect(queryByTestId('type-projects-dialog')).not.toBeInTheDocument();
+		});
+
+		it('closes the projects dialog when the tab changes', async () => {
+			const { queryByTestId } = await openBitlyProjects();
+
+			reactiveRoute.query = { tab: 'node' };
+			await nextTick();
+
+			expect(queryByTestId('type-projects-dialog')).not.toBeInTheDocument();
+		});
+	});
+
 	it('closes the dialog when the admin changes the tab', async () => {
 		const { getByText } = setup(BOTH_SCOPES, { tab: 'credential', details: 'airtableApi' });
 
@@ -595,6 +663,36 @@ describe('InstancePolicyView', () => {
 				['bitlyApi', 'table'],
 				['airtableApi', 'link'],
 			]);
+		});
+
+		it('reports a link as a link after a table click whose dialog closed before the read', async () => {
+			let resolveRead: (access: ReturnType<typeof credentialAccess>) => void = () => {};
+			fetchInstanceAccess.mockReturnValue(
+				new Promise((resolve) => {
+					resolveRead = resolve;
+				}),
+			);
+			replace.mockImplementationOnce(({ query }: { query: Record<string, string> }) => {
+				reactiveRoute.query = query;
+			});
+			const { findByTestId } = await setupAfterEarlierVisit({ tab: 'credential' });
+
+			await fireEvent.click(await findByTestId('instance-policy-open-bitlyApi'));
+			reactiveRoute.query = { tab: 'credential' };
+			await nextTick();
+			resolveRead(credentialAccess(['bitlyApi']));
+			await waitFor(() => expect(useInstancePolicyStore().accessLoading.credential).toBe(false));
+			reactiveRoute.query = { tab: 'credential', details: 'bitlyApi' };
+
+			await waitFor(() =>
+				expect(track).toHaveBeenCalledWith(openedEvent, {
+					kind: 'credential-types',
+					type_name: 'bitlyApi',
+					source: 'link',
+					current_access: 'allow',
+				}),
+			);
+			expect(track).toHaveBeenCalledTimes(1);
 		});
 
 		it('does not report a link that only the access of an earlier visit lists', async () => {
