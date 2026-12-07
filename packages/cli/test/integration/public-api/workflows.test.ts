@@ -1014,6 +1014,47 @@ describe('GET /workflows', () => {
 		]);
 	});
 
+	test('should put workflows without a value last in both sort orders', async () => {
+		const withoutDescription = await createWorkflowWithHistory({ name: 'No notes' }, member);
+		const alphaNotes = await createWorkflowWithHistory({ name: 'Alpha' }, member);
+		const bravoNotes = await createWorkflowWithHistory({ name: 'Bravo' }, member);
+
+		await Container.get(WorkflowRepository).update(
+			{ id: withoutDescription.id },
+			{ description: null },
+		);
+		await Container.get(WorkflowRepository).update(
+			{ id: alphaNotes.id },
+			{ description: 'Alpha notes' },
+		);
+		await Container.get(WorkflowRepository).update(
+			{ id: bravoNotes.id },
+			{ description: 'Bravo notes' },
+		);
+
+		const expectedOrders = {
+			asc: [alphaNotes.id, bravoNotes.id, withoutDescription.id],
+			desc: [bravoNotes.id, alphaNotes.id, withoutDescription.id],
+		} as const;
+
+		for (const [sortOrder, expectedIds] of Object.entries(expectedOrders)) {
+			// Page one row at a time, so the query pages over the tags join.
+			const ids: string[] = [];
+			let cursor: string | undefined;
+			do {
+				const response = await authMemberAgent
+					.get('/workflows')
+					.query(cursor ? { cursor } : { sortBy: 'description', sortOrder, limit: 1 });
+
+				expect(response.statusCode).toBe(200);
+				ids.push(...response.body.data.map((workflow: { id: string }) => workflow.id));
+				cursor = response.body.nextCursor ?? undefined;
+			} while (cursor);
+
+			expect({ sortOrder, ids }).toEqual({ sortOrder, ids: expectedIds });
+		}
+	});
+
 	test('should reject an unknown workflow sort field', async () => {
 		const response = await authMemberAgent.get('/workflows').query({ sortBy: 'nodes' });
 
