@@ -13,6 +13,7 @@ describe('LeasedTriggerPolicy', () => {
 	const pollType = { description: { properties: [] }, poll: vi.fn() };
 	const webhookType = { description: { properties: [] }, webhook: vi.fn() };
 	const triggerAndPollType = { description: { properties: [] }, trigger: vi.fn(), poll: vi.fn() };
+	const actionType = { description: { properties: [] } };
 
 	let logger: ReturnType<typeof mock<Logger>>;
 	let moduleRegistry: ReturnType<typeof mock<ModuleRegistry>>;
@@ -61,6 +62,14 @@ describe('LeasedTriggerPolicy', () => {
 		);
 	});
 
+	it('should not lease a listed type without a type version', () => {
+		const policy = create(listed('custom.trigger'));
+
+		expect(
+			policy.isLeased(node('n1', 'custom.trigger', { typeVersion: undefined }), undefined),
+		).toBe(false);
+	});
+
 	it('should not lease an unlisted type', () => {
 		const policy = create(listed('custom.trigger'));
 
@@ -75,6 +84,14 @@ describe('LeasedTriggerPolicy', () => {
 		expect(policy.isLeased(node('n2', 'custom.trigger'), undefined)).toBe(false);
 		expect(policy.isLeased(node('n3', 'other.trigger'), undefined)).toBe(false);
 		expect(logger.warn).toHaveBeenCalledTimes(1);
+	});
+
+	it('should lease once the module becomes active after an earlier check', () => {
+		moduleRegistry.isActive.mockReturnValueOnce(false);
+		const policy = create(listed('custom.trigger'));
+
+		expect(policy.isLeased(node('n1', 'custom.trigger'), undefined)).toBe(false);
+		expect(policy.isLeased(node('n2', 'custom.trigger'), undefined)).toBe(true);
 	});
 
 	it('should not warn when the module is active', () => {
@@ -101,6 +118,7 @@ describe('LeasedTriggerPolicy', () => {
 		['poll', pollType],
 		['webhook', webhookType],
 		['trigger and poll', triggerAndPollType],
+		['action', actionType],
 	])('should refuse a listed %s node type', (_, nodeType) => {
 		nodeTypes.getByNameAndVersion.mockReturnValue(nodeType as never);
 		const policy = create(listed('custom.node'));
