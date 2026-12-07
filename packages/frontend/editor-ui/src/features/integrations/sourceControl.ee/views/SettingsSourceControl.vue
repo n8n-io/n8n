@@ -27,14 +27,13 @@ import {
 	N8nButton,
 	N8nCallout,
 	N8nCheckbox,
-	N8nColorPicker,
 	N8nExternalLink,
 	N8nFormInput,
-	N8nHeading,
 	N8nNotice,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
+import { N8nColorPicker } from '@n8n/design-system/legacy';
 const locale = useI18n();
 const sourceControlStore = useSourceControlStore();
 const pageRedirectionHelper = usePageRedirectionHelper();
@@ -290,7 +289,7 @@ watch(connectionType, () => {
 
 <template>
 	<div>
-		<N8nHeading size="2xlarge" tag="h1">{{ title }}</N8nHeading>
+		<N8nText step="2xl" tag="h1">{{ title }}</N8nText>
 		<div
 			v-if="sourceControlStore.isEnterpriseSourceControlEnabled"
 			data-test-id="source-control-content-licensed"
@@ -326,9 +325,9 @@ watch(connectionType, () => {
 					</template>
 				</I18nT>
 			</N8nText>
-			<N8nHeading size="xlarge" tag="h2" class="mb-s">{{
+			<N8nText step="xl" tag="h2" class="mb-s">{{
 				locale.baseText('settings.sourceControl.gitConfig')
-			}}</N8nHeading>
+			}}</N8nText>
 
 			<div v-if="!isConnected" :class="$style.group">
 				<label for="connectionType">{{
@@ -507,9 +506,9 @@ watch(connectionType, () => {
 			<div v-if="isConnected" data-test-id="source-control-connected-content">
 				<div :class="$style.group">
 					<hr />
-					<N8nHeading size="xlarge" tag="h2" class="mb-s">{{
+					<N8nText step="xl" tag="h2" class="mb-s">{{
 						locale.baseText('settings.sourceControl.instanceSettings')
-					}}</N8nHeading>
+					}}</N8nText>
 					<label>{{ locale.baseText('settings.sourceControl.branches') }}</label>
 					<div :class="$style.branchSelection">
 						<N8nFormInput

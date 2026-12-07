@@ -55,4 +55,11 @@ describe('MySQL v2 / transport / createPool', () => {
 
 		expect(connectTimeoutSentToMysql2()).toBe(expected);
 	});
+
+	// Only the LOAD DATA statement of Insert gets a file stream, so other queries cannot read files
+	it('gives the pool no file stream for LOAD DATA LOCAL', async () => {
+		await createPool.call(ctx, credentials(), { nodeVersion: 2.6 });
+
+		expect(createPoolMock.mock.calls[0][0]).not.toHaveProperty('infileStreamFactory');
+	});
 });

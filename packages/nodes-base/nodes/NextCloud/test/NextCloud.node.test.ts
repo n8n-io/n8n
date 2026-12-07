@@ -5,7 +5,12 @@ import type {
 	INodeExecutionData,
 	INodeType,
 } from 'n8n-workflow';
-import { NodeApiError, NodeOperationError } from 'n8n-workflow';
+import {
+	NodeApiError,
+	NodeOperationError,
+	READ_ONLY_ANNOTATIONS,
+	resolveNodeAnnotations,
+} from 'n8n-workflow';
 import type { Mock } from 'vitest';
 
 import { NextCloud } from '../NextCloud.node';
@@ -193,6 +198,34 @@ function webDavUri(path: string) {
 describe('NextCloud Node', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+	});
+
+	it('gives new nodes version 1.2', () => {
+		expect(nextCloudNode.description.version).toEqual([1, 1.1, 1.2]);
+	});
+
+	it.each([
+		['file', 'download'],
+		['folder', 'list'],
+		['folder', 'search'],
+		['user', 'get'],
+		['user', 'getAll'],
+	])('marks %s %s as read-only', (resource, operation) => {
+		expect(
+			resolveNodeAnnotations(nextCloudNode.description, {
+				parameters: { resource, operation },
+				typeVersion: 1.1,
+			}),
+		).toEqual(READ_ONLY_ANNOTATIONS);
+	});
+
+	it('keeps a write operation off the read-only list', () => {
+		expect(
+			resolveNodeAnnotations(nextCloudNode.description, {
+				parameters: { resource: 'folder', operation: 'create' },
+				typeVersion: 1.1,
+			}),
+		).not.toEqual(READ_ONLY_ANNOTATIONS);
 	});
 
 	describe.each(['accessToken', 'oAuth2'] as const)('authentication: %s', (authentication) => {
@@ -459,33 +492,39 @@ describe('NextCloud Node', () => {
 			expect(listedFile.json.path).toBe('My%20Folder/a%20b%23c%3f%25d%c3%a9.txt');
 		});
 
-		it('copies a listed file by the path that the folder list returns', async () => {
-			const list = buildExecuteFunctions({
-				parameters: { resource: 'folder', operation: 'list', path: '/My Folder' },
-				typeVersion: 1.1,
-			});
-			list.requestWithAuthentication.mockResolvedValue(webDavEncodedFolderListResponse);
+		it.each([
+			[1.1, 'My Folder/a b#c?%dé.txt', 'My%20Folder/a%20b%23c%3F%25d%C3%A9.txt'],
+			[1.2, '/My Folder/a b#c?%dé.txt', '/My%20Folder/a%20b%23c%3F%25d%C3%A9.txt'],
+		])(
+			'copies a listed file by the path that folder list %s returns',
+			async (typeVersion, listedPath, copiedPath) => {
+				const list = buildExecuteFunctions({
+					parameters: { resource: 'folder', operation: 'list', path: '/My Folder' },
+					typeVersion,
+				});
+				list.requestWithAuthentication.mockResolvedValue(webDavEncodedFolderListResponse);
 
-			const [[listedFile]] = await executeNode(list.executeFunctions);
+				const [[listedFile]] = await executeNode(list.executeFunctions);
 
-			expect(listedFile.json.path).toBe('My Folder/a b#c?%dé.txt');
+				expect(listedFile.json.path).toBe(listedPath);
 
-			const copy = buildExecuteFunctions({
-				parameters: {
-					resource: 'file',
-					operation: 'copy',
-					path: listedFile.json.path as string,
-					toPath: '/archive/a b.txt',
-				},
-			});
-			copy.requestWithAuthentication.mockResolvedValue({ status: 'copied' });
+				const copy = buildExecuteFunctions({
+					parameters: {
+						resource: 'file',
+						operation: 'copy',
+						path: listedFile.json.path as string,
+						toPath: '/archive/a b.txt',
+					},
+				});
+				copy.requestWithAuthentication.mockResolvedValue({ status: 'copied' });
 
-			await executeNode(copy.executeFunctions);
+				await executeNode(copy.executeFunctions);
 
-			const { uri } = requestOptions(copy.requestWithAuthentication);
-			expect(uri).toBe(webDavUri('My%20Folder/a%20b%23c%3F%25d%C3%A9.txt'));
-			expect(uri).not.toContain('%2520');
-		});
+				const { uri } = requestOptions(copy.requestWithAuthentication);
+				expect(uri).toBe(webDavUri(copiedPath));
+				expect(uri).not.toContain('%2520');
+			},
+		);
 
 		it('copies a folder', async () => {
 			const { executeFunctions, requestWithAuthentication } = buildExecuteFunctions({
@@ -806,6 +845,29 @@ describe('NextCloud Node', () => {
 				{ itemData: { item: 0 } },
 			);
 			expect(result).toEqual([[{ json: { link: `${baseUrl}/f/77777` }, pairedItem: { item: 0 } }]]);
+		});
+
+		it('returns an internal link for a dav/files WebDAV URL', async () => {
+			const { executeFunctions, getCredentials, requestWithAuthentication } = buildExecuteFunctions(
+				{
+					parameters: {
+						resource,
+						operation: 'share',
+						path,
+						shareType: 200,
+						options: {},
+					},
+				},
+			);
+			getCredentials.mockResolvedValue({ webDavUrl: `${baseUrl}/remote.php/dav/files/alice` });
+			requestWithAuthentication.mockResolvedValue(webDavFilePropfindResponse);
+
+			const result = await executeNode(executeFunctions);
+
+			expect(requestOptions(requestWithAuthentication).uri).toBe(
+				`${baseUrl}/remote.php/dav/files/alice/${encodeURI(path)}`,
+			);
+			expect(result).toEqual([[{ json: { link: `${baseUrl}/f/55555` }, pairedItem: { item: 0 } }]]);
 		});
 
 		it('throws when webDavUrl does not match the expected pattern for internal links', async () => {

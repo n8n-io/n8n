@@ -1,11 +1,5 @@
 import type { InputRequiredResult, McpServer } from '@modelcontextprotocol/server';
-import {
-	CREDENTIAL_DESCRIPTIONS_FLAG,
-	MCP_APPS_FLAG,
-	MCP_APPS_VARIANT_CONTROL,
-	MCP_APPS_VARIANT_ENABLED,
-	MIGRATION_REPORT_TARGET_VERSION,
-} from '@n8n/api-types';
+import { MIGRATION_REPORT_TARGET_VERSION } from '@n8n/api-types';
 import { getN8nVersion, LicenseState, Logger, ModuleRegistry } from '@n8n/backend-common';
 import {
 	EventService,
@@ -47,6 +41,7 @@ import { ExecutionService } from '@/executions/execution.service';
 import { DataTableProxyService } from '@n8n/backend-module-data-table';
 import { SkillsGate } from '@/modules/skills';
 import { NodeCatalogService } from '@/node-catalog';
+import { registerMcpServiceResponseHandler } from '@/scaling/mcp-service-response-handler';
 import { AiGatewayService } from '@/services/ai-gateway.service';
 import { FolderService } from '@/services/folder.service';
 import { NodeResourceExplorerService } from '@/services/node-resource-explorer.service';
@@ -68,6 +63,7 @@ import {
 	INSTALL_COMMUNITY_NODE_TOOL,
 	MCP_INSTANCE_READ_ONLY_ERROR_MESSAGE,
 	MCP_CREATE_AGENT_TOOL_NAME,
+	MCP_CREATE_CUSTOM_MCP_SERVER_TOOL_NAME,
 	MCP_EMPTY_PREFERENCES_NOTE_FLAG,
 	MCP_GET_MIGRATION_REPORT_TOOL_NAME,
 	MCP_GET_USER_PREFERENCES_TOOL_NAME,
@@ -78,12 +74,12 @@ import {
 import { FOLDER_FEATURE_TOOLS, getAllowedToolNames } from './mcp-scopes';
 import {
 	areAgentToolsAvailable,
+	areCustomMcpServerToolsAvailable,
 	areMcpPreferencesAvailable,
 	canReadMigrationReport,
 	isCommunityNodeInstallAvailable,
 } from './mcp-tool-availability';
 import type {
-	McpAppsTelemetryVariant,
 	McpAuthContext,
 	McpClientInfo,
 	RegisterResourceFn,
@@ -167,15 +163,9 @@ interface PendingMcpResponse {
 	createdAt: Date;
 }
 
-export type McpAppsResolution = {
-	enabled: boolean;
-	variant: McpAppsTelemetryVariant;
-};
-
 /** User experience gates and the instance context gate. */
 export type McpFeatureFlags = {
 	credentialDescriptionsEnabled?: boolean;
-	mcpApps: McpAppsResolution;
 	/** Enables context tools, the context resource, and the context instructions. */
 	instanceContextEnabled: boolean;
 	skillsExtensionEnabled?: boolean;
@@ -309,28 +299,16 @@ export class McpService {
 
 	/** Resolves user experience flags. */
 	async resolveFeatureFlags(user: User): Promise<McpFeatureFlags> {
-		const { mcpAppsEnabled } = this.globalConfig.endpoints;
-
 		const flags = await this.postHogClient.getFeatureFlags(user).catch((): FeatureFlags => ({}));
 		const preferencesNoteFlag = flags[MCP_EMPTY_PREFERENCES_NOTE_FLAG];
 
 		return {
-			credentialDescriptionsEnabled: flags[CREDENTIAL_DESCRIPTIONS_FLAG] === true,
-			mcpApps: this.resolveMcpApps(mcpAppsEnabled, flags),
+			credentialDescriptionsEnabled: true,
 			instanceContextEnabled: true,
 			skillsExtensionEnabled: flags[MCP_SKILLS_EXTENSION_FLAG] === true,
 			preferencesNoteVariant:
 				typeof preferencesNoteFlag === 'string' ? preferencesNoteFlag : 'unassigned',
 		};
-	}
-
-	private resolveMcpApps(envOverride: boolean, flags: FeatureFlags): McpAppsResolution {
-		if (envOverride) return { enabled: true, variant: 'env_override' };
-
-		const raw = flags[MCP_APPS_FLAG];
-		if (raw === MCP_APPS_VARIANT_ENABLED) return { enabled: true, variant: 'variant' };
-		if (raw === MCP_APPS_VARIANT_CONTROL) return { enabled: false, variant: 'control' };
-		return { enabled: false, variant: 'unassigned' };
 	}
 
 	/**
@@ -499,7 +477,9 @@ export class McpService {
 	 * is neither listed nor callable.
 	 *
 	 * `featureFlags` is the caller's per-request resolution (see
-	 * `resolveFeatureFlags`); this method trusts it and never queries PostHog.
+	 * `resolveFeatureFlags`). This method trusts it for per-user flags and
+	 * reads the instance-level custom MCP servers PostHog flag directly through
+	 * `areCustomMcpServerToolsAvailable`.
 	 *
 	 * The rest of `auth` labels tool-call events: how the request authenticated
 	 * and, for OAuth, which registered client it authenticated as, so usage can
@@ -549,6 +529,10 @@ export class McpService {
 		const migrationReportInstructionsEnabled =
 			migrationReportReadable &&
 			(allowedToolNames?.has(MCP_GET_MIGRATION_REPORT_TOOL_NAME) ?? true);
+		const customMcpServersEnabled = await areCustomMcpServerToolsAvailable(this.moduleRegistry);
+		const customMcpServersInstructionsEnabled =
+			customMcpServersEnabled &&
+			(allowedToolNames?.has(MCP_CREATE_CUSTOM_MCP_SERVER_TOOL_NAME) ?? true);
 		const server = new McpServer(
 			{
 				name: 'n8n MCP Server',
@@ -568,6 +552,7 @@ export class McpService {
 					migrationReportTargetVersion: migrationReportInstructionsEnabled
 						? (MIGRATION_REPORT_TARGET_VERSION ?? undefined)
 						: undefined,
+					isCustomMcpServersEnabled: customMcpServersInstructionsEnabled,
 					credentialDescriptionsEnabled: featureFlags.credentialDescriptionsEnabled === true,
 				}),
 			},
@@ -735,10 +720,8 @@ export class McpService {
 
 		registerIfAllowed(listN8nGatewayServicesTool);
 
-		if (!this.globalConfig.tags.disabled) {
-			const listTagsTool = createListTagsTool(user, this.tagService, this.telemetry);
-			registerIfAllowed(listTagsTool);
-		}
+		const listTagsTool = createListTagsTool(user, this.tagService, this.telemetry);
+		registerIfAllowed(listTagsTool);
 
 		if (featureFlags.instanceContextEnabled) {
 			// Whether the *token* carries `credential:read`. It narrows a token rather than proving a
@@ -942,7 +925,6 @@ export class McpService {
 				server,
 				user,
 				dataTableOps,
-				featureFlags,
 				registerIfAllowed,
 				registerResource,
 				allowedToolNames,
@@ -976,6 +958,13 @@ export class McpService {
 				);
 				Container.get(McpSkillExtensionService).register(server, user);
 			}
+		}
+
+		if (customMcpServersEnabled) {
+			const { McpCustomServerToolsService } = await import(
+				'./tools/mcp-servers/custom-mcp-server-tools.service.js'
+			);
+			Container.get(McpCustomServerToolsService).registerTools(registerIfAllowed, user);
 		}
 
 		return server;
@@ -1049,7 +1038,6 @@ export class McpService {
 		server: McpServer,
 		user: User,
 		dataTableOps: ReturnType<DataTableProxyService['makeDataTableOperationsForUser']>,
-		featureFlags: McpFeatureFlags,
 		registerIfAllowed: RegisterToolFn,
 		registerResource: RegisterResourceFn,
 		allowedToolNames: Set<string> | undefined,
@@ -1127,7 +1115,7 @@ export class McpService {
 		// registrar as every other tool (schema bridging + instrumentation);
 		// only its _meta marks it as backed by the preview app resource.
 		const createToolAllowed = !allowedToolNames || allowedToolNames.has(createTool.name);
-		if (featureFlags.mcpApps.enabled && createToolAllowed) {
+		if (this.globalConfig.endpoints.mcpAppsEnabled && createToolAllowed) {
 			const appTelemetry = this.buildMcpAppTelemetryConfig();
 			registerWorkflowPreviewApp(server, {
 				instanceOrigin: appTelemetry.instanceOrigin,
@@ -1285,6 +1273,10 @@ export class McpService {
 	 * Returns a promise that will be resolved when the worker sends the response.
 	 */
 	createPendingResponse(executionId: string): IDeferredPromise<IRun | undefined> {
+		registerMcpServiceResponseHandler((id, runData) => {
+			this.handleWorkerResponse(id, runData);
+		});
+
 		const deferred = createDeferredPromise<IRun | undefined>();
 		this.pendingResponses.set(executionId, {
 			executionId,

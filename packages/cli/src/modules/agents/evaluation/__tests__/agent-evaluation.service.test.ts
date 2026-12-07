@@ -1,6 +1,8 @@
 import type { Agent as RuntimeAgent } from '@n8n/agents';
 import type { AgentJsonConfig } from '@n8n/api-types';
+import { GlobalConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
+import { Container } from '@n8n/di';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { mock } from 'vitest-mock-extended';
 
@@ -43,6 +45,7 @@ function setup(config: AgentJsonConfig | null = baseConfig) {
 	const skillRefs = createAgentSkillRefsService();
 	const reconstruction = mock<Dependencies[4]>();
 	const credentials = mock<Dependencies[5]>();
+	const memoryReader = mock<Dependencies[6]>();
 	const saved = Object.assign(new Agent(), {
 		id: 'agent-1',
 		projectId: 'proj-1',
@@ -61,6 +64,7 @@ function setup(config: AgentJsonConfig | null = baseConfig) {
 			skillRefs,
 			reconstruction,
 			credentials,
+			memoryReader,
 		),
 		settings,
 		executions,
@@ -68,6 +72,7 @@ function setup(config: AgentJsonConfig | null = baseConfig) {
 		skillRefs,
 		reconstruction,
 		credentials,
+		memoryReader,
 		saved,
 	};
 }
@@ -177,6 +182,112 @@ describe('AgentEvaluationService', () => {
 		expect(saved.schema).toEqual(original);
 		expect(saved.integrations).toHaveLength(1);
 		expect(repository.save).not.toHaveBeenCalled();
+	});
+
+	describe('memory and config overrides', () => {
+		const memory = {
+			enabled: true,
+			storage: 'n8n',
+			observationalMemory: { enabled: true },
+			episodicMemory: { enabled: true, credential: 'cred-embed' },
+		} as AgentJsonConfig['memory'];
+
+		async function runtimeSchema(
+			service: AgentEvaluationService,
+			reconstruction: ReturnType<typeof setup>['reconstruction'],
+			options: Parameters<AgentEvaluationService['prepare']>[3],
+		) {
+			const result = await service.prepare(user, 'proj-1', 'agent-1', options);
+			if (!result.preparation) throw new Error(result.error);
+			reconstruction.reconstructFromAgentEntity.mockResolvedValue({
+				agent: mock(),
+				toolRegistry: new Map(),
+				mcpServerAttributions: new Map(),
+			});
+			await result.preparation.buildRuntime({});
+			const [source] = reconstruction.reconstructFromAgentEntity.mock.calls[0];
+			return { preparation: result.preparation, schema: source.agent.schema };
+		}
+
+		it('strips memory by default', async () => {
+			const { service, reconstruction } = setup({ ...baseConfig, memory });
+			const { preparation, schema } = await runtimeSchema(service, reconstruction, undefined);
+			expect(schema?.memory).toBeUndefined();
+			expect(preparation.config.memory).toBeUndefined();
+			expect(preparation.skippedFeatures.map(({ feature }) => feature)).toContain('memory');
+		});
+
+		it('keeps the seeded memory config with keepMemory', async () => {
+			const { service, reconstruction } = setup({ ...baseConfig, memory });
+			const { preparation, schema } = await runtimeSchema(service, reconstruction, {
+				keepMemory: true,
+			});
+			expect(schema?.memory).toEqual(memory);
+			expect(preparation.config.memory).toEqual(memory);
+			expect(preparation.skippedFeatures.map(({ feature }) => feature)).not.toContain('memory');
+		});
+
+		it('deep-merges configOverrides onto the seeded config', async () => {
+			const { service, reconstruction } = setup({ ...baseConfig, memory });
+			const { schema } = await runtimeSchema(service, reconstruction, {
+				keepMemory: true,
+				configOverrides: {
+					memory: { observationalMemory: { observerThresholdTokens: 2000 } },
+				},
+			});
+			expect(schema?.memory).toEqual({
+				...memory,
+				observationalMemory: { enabled: true, observerThresholdTokens: 2000 },
+			});
+			expect(schema?.instructions).toBe(baseConfig.instructions);
+		});
+
+		it('rejects configOverrides that set a credential', async () => {
+			const { service } = setup({ ...baseConfig, memory });
+			const result = await service.prepare(user, 'proj-1', 'agent-1', {
+				keepMemory: true,
+				configOverrides: { memory: { episodicMemory: { enabled: true, credential: 'cred-9' } } },
+			});
+			expect(result.error).toContain('memory.episodicMemory.credential');
+		});
+
+		it('rejects configOverrides that set a model', async () => {
+			const { service } = setup({ ...baseConfig, memory });
+			const result = await service.prepare(user, 'proj-1', 'agent-1', {
+				configOverrides: { model: 'openai/gpt-5' },
+			});
+			expect(result.error).toContain('credentials or models (model)');
+		});
+
+		it('rejects configOverrides that do not give a valid Agent config', async () => {
+			const { service, reconstruction } = setup({ ...baseConfig, memory });
+			const result = await service.prepare(user, 'proj-1', 'agent-1', {
+				keepMemory: true,
+				configOverrides: { memory: { storage: 'redis' } },
+			});
+			expect(result.error).toContain('configOverrides');
+			expect(reconstruction.reconstructFromAgentEntity).not.toHaveBeenCalled();
+		});
+	});
+
+	it.each([
+		[true, true],
+		[undefined, undefined],
+	])('forwards previewChat %s to the runtime reconstruction', async (previewChat, expected) => {
+		const { service, reconstruction } = setup(baseConfig);
+		const result = await service.prepare(user, 'proj-1', 'agent-1', { previewChat });
+		if (!result.preparation) throw new Error(result.error);
+		reconstruction.reconstructFromAgentEntity.mockResolvedValue({
+			agent: mock(),
+			toolRegistry: new Map(),
+			mcpServerAttributions: new Map(),
+		});
+
+		await result.preparation.buildRuntime({});
+
+		expect(reconstruction.reconstructFromAgentEntity.mock.calls[0][8]).toMatchObject({
+			previewChat: expected,
+		});
 	});
 
 	it('retains draft skill refs and resolves their bodies when building the runtime', async () => {
@@ -291,4 +402,46 @@ describe('AgentEvaluationService', () => {
 		},
 		1_000,
 	);
+
+	describe('stored memory reads', () => {
+		it('returns what the memory store holds for the resource', async () => {
+			const { service, memoryReader } = setup();
+			const stored = {
+				observations: [{ threadId: 'thread-1', marker: 'm', text: 'likes tea' }],
+				episodicEntries: [{ content: 'ordered tea', createdAt: '2026-11-30T00:00:00.000Z' }],
+			};
+			memoryReader.read.mockResolvedValue(stored);
+
+			await expect(service.readStoredMemory('agent-1', 'user-a', ['thread-1'])).resolves.toEqual(
+				stored,
+			);
+			expect(memoryReader.read).toHaveBeenCalledWith('agent-1', 'user-a', ['thread-1']);
+		});
+
+		it('counts the flagged memories still pending for the resource', async () => {
+			const { service, memoryReader } = setup();
+			memoryReader.pendingCandidateCount.mockResolvedValue(3);
+
+			await expect(service.pendingMemoryCandidateCount('agent-1', 'user-a')).resolves.toBe(3);
+			expect(memoryReader.pendingCandidateCount).toHaveBeenCalledWith('agent-1', 'user-a');
+		});
+	});
+
+	describe('environmentTimeZone', () => {
+		it("returns the pinned clock's zone", () => {
+			const { service } = setup();
+
+			expect(
+				service.environmentTimeZone({ now: '2026-11-25T09:00:00Z', timezone: 'Europe/Berlin' }),
+			).toBe('Europe/Berlin');
+		});
+
+		it('returns the instance zone when the pin sets no zone', () => {
+			const { service } = setup();
+
+			expect(service.environmentTimeZone({ now: '2026-11-25T09:00:00Z' })).toBe(
+				Container.get(GlobalConfig).generic.timezone,
+			);
+		});
+	});
 });

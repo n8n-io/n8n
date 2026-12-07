@@ -1,7 +1,14 @@
 <script setup lang="ts">
-import { computed } from 'vue';
-import { N8nButton, N8nSettingsRow, N8nSettingsRowConfigure, N8nText } from '@n8n/design-system';
+import { computed, useId } from 'vue';
+import {
+	N8nButton,
+	N8nSettingsRow,
+	N8nSettingsRowConfigure,
+	N8nText,
+	N8nTooltip,
+} from '@n8n/design-system';
 import { type BaseTextKey, useI18n } from '@n8n/i18n';
+import { useEnvManagedSwitches } from '../../composables/useEnvManagedSwitches';
 import { useInstanceAiConfiguration } from '../../composables/useInstanceAiConfiguration';
 import { SANDBOX_PROVIDER_LABELS } from '../../constants';
 import { useInstanceAiSettingsStore } from '../../instanceAiSettings.store';
@@ -12,6 +19,12 @@ const emit = defineEmits<{ configure: []; enable: [] }>();
 const i18n = useI18n();
 const store = useInstanceAiSettingsStore();
 const { sandboxCredentialId, sandboxConfigured } = useInstanceAiConfiguration();
+const { envManagedReason, isSandboxLockedOff: isLockedOff } = useEnvManagedSwitches();
+const lockedReasonId = useId();
+/** Shown in place of the description while an env var keeps the sandbox off. */
+const lockedReason = computed(() =>
+	isLockedOff.value && !props.disabled ? envManagedReason('sandboxEnabled') : undefined,
+);
 
 const isEnvironmentManaged = computed(
 	() =>
@@ -48,20 +61,37 @@ const sandboxDescription = computed<{ key: BaseTextKey; warning: boolean }>(() =
 			<N8nText bold size="medium" color="text-dark">
 				{{ i18n.baseText('settings.n8nAgent.sandbox.label') }}
 			</N8nText>
-			<N8nText size="small" :color="sandboxDescription.warning ? 'warning' : 'text-light'">
+			<N8nText
+				v-if="lockedReason"
+				:id="lockedReasonId"
+				size="small"
+				color="text-light"
+				data-test-id="n8n-agent-sandbox-env-reason"
+			>
+				{{ lockedReason }}
+			</N8nText>
+			<N8nText v-else size="small" :color="sandboxDescription.warning ? 'warning' : 'text-light'">
 				{{ i18n.baseText(sandboxDescription.key) }}
 			</N8nText>
 		</template>
 		<template v-if="!disabled" #action>
-			<N8nButton
+			<N8nTooltip
 				v-if="isEnvironmentManaged && !sandboxConfigured"
-				variant="solid"
-				size="medium"
-				:label="i18n.baseText('settings.n8nAgent.sandbox.enable')"
-				:disabled="store.isSaving"
-				data-test-id="n8n-agent-sandbox-enable"
-				@click="emit('enable')"
-			/>
+				as-child
+				:disabled="!lockedReason"
+				:content="lockedReason"
+			>
+				<N8nButton
+					variant="solid"
+					size="medium"
+					:label="i18n.baseText('settings.n8nAgent.sandbox.enable')"
+					:disabled="store.isSaving || isLockedOff"
+					:focusable-when-disabled="!!lockedReason"
+					:aria-describedby="lockedReason ? lockedReasonId : undefined"
+					data-test-id="n8n-agent-sandbox-enable"
+					@click="emit('enable')"
+				/>
+			</N8nTooltip>
 			<N8nText
 				v-else-if="isEnvironmentManaged"
 				size="small"
@@ -70,15 +100,23 @@ const sandboxDescription = computed<{ key: BaseTextKey; warning: boolean }>(() =
 			>
 				{{ sandboxValue }}
 			</N8nText>
-			<N8nButton
+			<N8nTooltip
 				v-else-if="!sandboxConfigured"
-				variant="solid"
-				size="medium"
-				:label="i18n.baseText('settings.n8nAgent.sandbox.add')"
-				:disabled="store.isSaving"
-				data-test-id="n8n-agent-sandbox-add"
-				@click="emit('configure')"
-			/>
+				as-child
+				:disabled="!lockedReason"
+				:content="lockedReason"
+			>
+				<N8nButton
+					variant="solid"
+					size="medium"
+					:label="i18n.baseText('settings.n8nAgent.sandbox.add')"
+					:disabled="store.isSaving || isLockedOff"
+					:focusable-when-disabled="!!lockedReason"
+					:aria-describedby="lockedReason ? lockedReasonId : undefined"
+					data-test-id="n8n-agent-sandbox-add"
+					@click="emit('configure')"
+				/>
+			</N8nTooltip>
 			<N8nSettingsRowConfigure v-else :value="sandboxValue" />
 		</template>
 	</N8nSettingsRow>

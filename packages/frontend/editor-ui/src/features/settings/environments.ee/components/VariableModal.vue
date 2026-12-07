@@ -7,8 +7,6 @@ import {
 	N8nFormInput,
 	N8nInputLabel,
 	N8nButton,
-	N8nSelect,
-	N8nOption,
 	N8nCallout,
 	N8nText,
 	N8nIcon,
@@ -16,6 +14,7 @@ import {
 	N8nDialogBody,
 	N8nDialogFooter,
 } from '@n8n/design-system';
+import { N8nSelect, N8nOption } from '@n8n/design-system/legacy';
 import type { Rule, RuleGroup } from '@/Interface';
 import type { EnvironmentVariable, VariableModalOptions } from '../environments.types';
 import { useEnvironmentsStore } from '../environments.store';

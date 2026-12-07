@@ -324,6 +324,9 @@ describe('AgentRuntimeReconstructionService — per-user tool filtering', () => 
 	});
 
 	it('resolves a guardrail model only when a model kind is configured', async () => {
+		// Tool guardrails ride the approvals module: the reconstruction only
+		// resolves the model while the module is active.
+		vi.spyOn(Container.get(AgentsConfig), 'humanReviewEnabled', 'get').mockReturnValue(true);
 		const { service } = makeService({});
 		const resolveAiGatewayCredential = vi.fn().mockResolvedValue({ apiKey: 'gw-key' });
 		const credentialProvider = {
@@ -377,6 +380,31 @@ describe('AgentRuntimeReconstructionService — per-user tool filtering', () => 
 		);
 		expect(resolveAiGatewayCredential).toHaveBeenCalledWith('anthropic');
 		expect(runtime.guardrailModel).toBeDefined();
+		expect(runtime.guardrailModelId).toBe('anthropic/claude-sonnet-5-5');
+	});
+
+	it('keeps configured tool guardrails inert while the approvals module is off', async () => {
+		const { service } = makeService({});
+		const credentialProvider = mock<CredentialProvider>();
+		const entity = makeAgentEntity([]);
+		(entity.agent as ProjectAgent).schema = storedAgentConfig({
+			name: 'Test Agent',
+			model: 'anthropic/claude-sonnet-5-5',
+			instructions: 'Be helpful',
+			config: {
+				guardrails: {
+					tools: [{ kind: 'jailbreak', id: 'g1', stage: 'before' }],
+				},
+			},
+		});
+
+		const runtime = await service.reconstructFromAgentEntity(entity, credentialProvider, 'test');
+
+		expect(runtime.toolGuardrails).toBeUndefined();
+		expect(runtime.guardrailModel).toBeUndefined();
+		expect(runtime.guardrailModelId).toBeUndefined();
+		expect(runtime.guardrailWorkflowContext).toBeUndefined();
+		expect(runtime.guardrailApproval).toBeUndefined();
 	});
 
 	it('forwards the production n8n Chat marker to workflow tools', async () => {

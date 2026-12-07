@@ -14,15 +14,18 @@ import {
 	RETRIEVER_WORKFLOW_LANGCHAIN_NODE_TYPE,
 	WORKFLOW_TOOL_LANGCHAIN_NODE_TYPE,
 } from './constants';
-import { UnexpectedError, UserError } from './errors';
+import { BaseError, OperationalError, UnexpectedError, UserError } from './errors';
 import { isExpression } from './expressions/expression-helpers';
 import { isFromAIOnlyExpression } from './from-ai-parse-utils';
 import { NodeConnectionTypes } from './interfaces';
 import { safeRegex } from './safe-regex';
 import type {
 	FieldType,
+	IConnection,
+	IConnections,
 	IContextObject,
 	ICredentialsDisplayOptions,
+	IDisplayOptions,
 	INode,
 	INodeCredentialDescription,
 	INodeIssueObjectProperty,
@@ -41,8 +44,10 @@ import type {
 	NodeParameterValue,
 	NodeParameterValueType,
 	NodeParametersCarryOver,
+	NodeVersionAddition,
 	ResourceMapperValue,
 	INodeTypeDescription,
+	NodePropertyTypes,
 	INodeOutputConfiguration,
 	INodeInputConfiguration,
 	GenericValue,
@@ -57,9 +62,12 @@ import { validateFilterParameter } from './node-parameters/filter-parameter';
 import type { IRunExecutionData } from './run-execution-data/run-execution-data';
 import {
 	isFilterValue,
+	isINodeProperties,
 	isINodePropertiesList,
+	isINodePropertyOptions,
 	isINodePropertyCollectionList,
 	isINodePropertyOptionsList,
+	isNodeConnectionType,
 	isResourceLocatorValue,
 	isResourceMapperValue,
 	isValidResourceLocatorParameterValue,
@@ -518,20 +526,103 @@ export function displayParameterPath(
 	);
 }
 
+const DISPLAY_METADATA_KEYS = new Set(['@version', '@tool', '@feature']);
+
+const DECLARED_VALUE_TYPES: Partial<Record<NodePropertyTypes, string>> = {
+	boolean: 'boolean',
+	number: 'number',
+	string: 'string',
+};
+
+function hasExpectedDisplayValueType(
+	value: unknown,
+	expectedTypes: Set<string>,
+	allowArray: boolean,
+	allowResourceLocator: boolean,
+): boolean {
+	if (value === undefined) return true;
+	if (Array.isArray(value)) {
+		return (
+			allowArray &&
+			value.every((item) => hasExpectedDisplayValueType(item, expectedTypes, false, false))
+		);
+	}
+	if (isResourceLocatorValue(value) && value.__rl) {
+		return (
+			allowResourceLocator && hasExpectedDisplayValueType(value.value, expectedTypes, false, false)
+		);
+	}
+	return value !== null && expectedTypes.has(typeof value);
+}
+
+/**
+ * Returns true when a value tested by the display options has a type that the
+ * strict match in `displayParameter` cannot compare reliably.
+ */
+function hasUnexpectedDisplayValueType(
+	parameters: INodeParameters,
+	parameter: INodeProperties | INodeCredentialDescription,
+	nodeTypeDescription: INodeTypeDescription,
+): boolean {
+	const { show, hide } = parameter.displayOptions ?? {};
+
+	for (const rules of [show, hide]) {
+		for (const [propertyName, conditions] of Object.entries(rules ?? {})) {
+			if (DISPLAY_METADATA_KEYS.has(propertyName) || !conditions) continue;
+
+			const conditionTypes = new Set<string>(conditions.map((condition) => typeof condition));
+			if (conditionTypes.has('object')) return true;
+
+			const propertyPath = propertyName.startsWith('/') ? propertyName.slice(1) : propertyName;
+			const declared = (nodeTypeDescription.properties ?? []).filter(
+				(property) => property.name === propertyPath,
+			);
+			const declaredTypes = declared.map((property) => DECLARED_VALUE_TYPES[property.type]);
+			const expectedTypes =
+				declared.length > 0 && declaredTypes.every((type) => type !== undefined)
+					? new Set([...conditionTypes].filter((type) => declaredTypes.includes(type)))
+					: conditionTypes;
+			const allowArray = declared.some((property) => property.type === 'multiOptions');
+			const allowResourceLocator = declared.some((property) => property.type === 'resourceLocator');
+
+			const value = get(parameters, propertyPath);
+
+			if (!hasExpectedDisplayValueType(value, expectedTypes, allowArray, allowResourceLocator)) {
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+function isCredentialSlotActive(
+	parameters: INodeParameters,
+	parameter: INodeProperties | INodeCredentialDescription,
+	node: INode,
+	nodeTypeDescription: INodeTypeDescription,
+): boolean {
+	return (
+		displayParameter(parameters, parameter, node, nodeTypeDescription) ||
+		hasUnexpectedDisplayValueType(parameters, parameter, nodeTypeDescription)
+	);
+}
+
 /**
  * Returns the credential types a node actively uses given its current configuration,
  * or `null` when the active set cannot be determined statically. A credential type is
  * active when:
- * - its description in the node type is currently displayed (its `displayOptions` match), or
+ * - its description in the node type is currently displayed (its `displayOptions` match),
+ * - a value its `displayOptions` test does not have the type of the condition values, or
  * - it is referenced by the `nodeCredentialType` / `genericAuthType` parameters — nodes like
  *   HTTP Request select credential types dynamically through these parameters instead of
  *   declaring them in the node type description.
  *
  * Returns `null` when the node type description is unavailable, a credential-type
- * parameter is an expression (it only resolves at runtime), or evaluating the
- * configuration throws. Callers must fall back conservatively for their use case:
- * treat all referenced credentials as active when validating, and clean nothing
- * when removing stale entries.
+ * parameter is an expression or non-string value, or evaluating the configuration
+ * throws. Callers must fall back conservatively for their use case: treat all
+ * referenced credentials as active when validating, and clean nothing when removing
+ * stale entries.
  */
 export function getActiveCredentialTypes(
 	node: INode,
@@ -566,7 +657,7 @@ export function getActiveCredentialTypes(
 		const activeTypes = new Set<string>();
 
 		for (const credentialDescription of nodeTypeDescription.credentials ?? []) {
-			if (displayParameter(parameters, credentialDescription, node, nodeTypeDescription)) {
+			if (isCredentialSlotActive(parameters, credentialDescription, node, nodeTypeDescription)) {
 				activeTypes.add(credentialDescription.name);
 			}
 		}
@@ -574,7 +665,7 @@ export function getActiveCredentialTypes(
 		const { nodeCredentialType, genericAuthType } = parameters;
 		for (const paramName of ['nodeCredentialType', 'genericAuthType'] as const) {
 			const paramValue = paramName === 'nodeCredentialType' ? nodeCredentialType : genericAuthType;
-			if (typeof paramValue !== 'string' || !paramValue) {
+			if (paramValue === undefined || paramValue === null || paramValue === '') {
 				continue;
 			}
 
@@ -589,15 +680,15 @@ export function getActiveCredentialTypes(
 			);
 			if (
 				paramDescription &&
-				!displayParameter(parameters, paramDescription, node, nodeTypeDescription)
+				!isCredentialSlotActive(parameters, paramDescription, node, nodeTypeDescription)
 			) {
 				continue;
 			}
 
 			// Checked after the hidden check: a hidden parameter holds no active value,
-			// expression or not, so a leftover expression must not make the whole node
-			// indeterminable and block cleanup.
-			if (isExpression(paramValue)) {
+			// expression or not, so a leftover expression or non-string value must not
+			// make the whole node indeterminable and block cleanup.
+			if (typeof paramValue !== 'string' || isExpression(paramValue)) {
 				return null;
 			}
 
@@ -1303,10 +1394,9 @@ export function getNodeInputs(
 		 * Swallowing suits rendering; a caller judging validity wants the error.
 		 *
 		 * Only a thrown error counts. An expression that evaluates but yields a
-		 * non-list is left alone: that is almost always an unconfigured node
-		 * (the LangChain Code node maps over an empty `Inputs` collection), and
-		 * the engine reads the same case as "no inputs" and runs. Failing here
-		 * would block publishing a workflow the runtime is happy with.
+		 * non-list is left alone. This result usually means that the node is not
+		 * configured. The engine reads the same case as "no inputs" and runs.
+		 * Failing here would block a workflow that the runtime can run.
 		 */
 		throwOnExpressionError?: boolean;
 	} = {},
@@ -1822,7 +1912,86 @@ export function carryOverNodeParameters(
 		targetNodeType,
 	);
 
-	return { parameters, setAside, changedDefaults, issues };
+	// A credential that the current version did not use is not a result of this change.
+	// When the types that the current version uses are not known, the type is reported.
+	const oldActive = getActiveCredentialTypes(node, currentNodeType);
+	const newActive = getActiveCredentialTypes({ ...targetNode, parameters }, targetNodeType);
+	const droppedCredentials = newActive
+		? Object.keys(node.credentials ?? {}).filter(
+				(type) => !newActive.has(type) && oldActive?.has(type) !== false,
+			)
+		: [];
+
+	return { parameters, setAside, changedDefaults, issues, droppedCredentials };
+}
+
+/**
+ * Returns the connections of a node that do not fit its ports.
+ * A connection does not fit when its port index is out of range, or when the port filter excludes the node on the other end.
+ * With `previousOutputs`, a connection also does not fit when its output changed between a normal output and the error output.
+ * Each entry is a `[source, target]` pair. The pair holds copies, not the objects in `connectionsBySourceNode`.
+ *
+ * @param inputs The resolved inputs of the node, from `getNodeInputs`.
+ * @param outputs The resolved outputs of the node, from `getNodeOutputs`.
+ * @param getNodeType Gives the type name of a node. Without it, port filters are not checked.
+ * @param previousOutputs The resolved outputs of the node before the change.
+ */
+export function getUnfitNodeConnections(
+	nodeName: string,
+	connectionsBySourceNode: IConnections,
+	inputs: Array<NodeConnectionType | INodeInputConfiguration>,
+	outputs: Array<NodeConnectionType | INodeOutputConfiguration>,
+	getNodeType?: (name: string) => string | undefined,
+	previousOutputs?: Array<NodeConnectionType | INodeOutputConfiguration>,
+): Array<[IConnection, IConnection]> {
+	const portsOfType = <
+		T extends NodeConnectionType | INodeInputConfiguration | INodeOutputConfiguration,
+	>(
+		ports: T[],
+		type: NodeConnectionType,
+	) => ports.filter((port) => (typeof port === 'string' ? port : port.type) === type);
+	const isExcluded = (
+		port: NodeConnectionType | INodeInputConfiguration | INodeOutputConfiguration | undefined,
+		otherNodeName: string,
+	) => {
+		const filter = typeof port === 'object' ? port.filter : undefined;
+		const otherType = getNodeType?.(otherNodeName);
+		if (!filter || otherType === undefined) return false;
+		return (
+			(!!filter.nodes?.length && !filter.nodes.includes(otherType)) ||
+			(!!filter.excludedNodes?.length && filter.excludedNodes.includes(otherType))
+		);
+	};
+
+	const category = (port: NodeConnectionType | INodeOutputConfiguration) =>
+		typeof port === 'object' ? port.category : undefined;
+
+	const unfit: Array<[IConnection, IConnection]> = [];
+	for (const [source, connectionsByType] of Object.entries(connectionsBySourceNode)) {
+		for (const [type, slots] of Object.entries(connectionsByType)) {
+			if (!isNodeConnectionType(type)) continue;
+			slots.forEach((slot, index) => {
+				for (const target of slot ?? []) {
+					const outputsOfType = portsOfType(outputs, type);
+					const inputsOfType = portsOfType(inputs, target.type);
+					const previousOutput = previousOutputs && portsOfType(previousOutputs, type)[index];
+					if (
+						(source === nodeName &&
+							(index >= outputsOfType.length ||
+								isExcluded(outputsOfType[index], target.node) ||
+								(previousOutput !== undefined &&
+									category(previousOutput) !== category(outputsOfType[index])))) ||
+						(target.node === nodeName &&
+							(target.index >= inputsOfType.length ||
+								isExcluded(inputsOfType[target.index], source)))
+					) {
+						unfit.push([{ node: source, type, index }, { ...target }]);
+					}
+				}
+			});
+		}
+	}
+	return unfit;
 }
 
 /**
@@ -2045,6 +2214,16 @@ function isINodeParameterResourceLocator(value: unknown): value is INodeParamete
 	return typeof value === 'object' && value !== null && 'value' in value && 'mode' in value;
 }
 
+function parameterCheckError(check: string, parameterPath: string, error: unknown) {
+	const reason = error instanceof Error ? error.message : String(error);
+	// Keep the level of the cause, so the reporter skips e.g. a regex timeout but reports a bug in a check
+	const level = error instanceof BaseError && error.level !== 'fatal' ? error.level : 'error';
+	return new OperationalError(
+		`Could not evaluate the ${check} of parameter "${parameterPath}" in the node description: ${reason}`,
+		{ cause: error, level },
+	);
+}
+
 /**
  * Returns all the issues with the given node-values
  *
@@ -2061,13 +2240,13 @@ export function getParameterIssues(
 	nodeTypeDescription: INodeTypeDescription | null,
 ): INodeIssues {
 	const foundIssues: INodeIssues = {};
-	const isDisplayed = displayParameterPath(
-		nodeValues,
-		nodeProperties,
-		path,
-		node,
-		nodeTypeDescription,
-	);
+	const parameterPath = path ? `${path}.${nodeProperties.name}` : nodeProperties.name;
+	let isDisplayed: boolean;
+	try {
+		isDisplayed = displayParameterPath(nodeValues, nodeProperties, path, node, nodeTypeDescription);
+	} catch (error) {
+		throw parameterCheckError('display conditions', parameterPath, error);
+	}
 	if (nodeProperties.required === true) {
 		if (isDisplayed) {
 			const value = getParameterValueByPath(nodeValues, nodeProperties.name, path);
@@ -2100,7 +2279,12 @@ export function getParameterIssues(
 		if (isINodeParameterResourceLocator(value)) {
 			const mode = nodeProperties.modes?.find((option) => option.name === value.mode);
 			if (mode) {
-				const errors = validateResourceLocatorParameter(value, mode);
+				let errors: string[];
+				try {
+					errors = validateResourceLocatorParameter(value, mode);
+				} catch (error) {
+					throw parameterCheckError('validation rules', parameterPath, error);
+				}
 				errors.forEach((error) => {
 					if (foundIssues.parameters === undefined) {
 						foundIssues.parameters = {};
@@ -2437,7 +2621,6 @@ export function makeDescription(
  */
 const TRIGGER_NODE_TYPES = new Set([
 	'n8n-nodes-base.webhook',
-	'n8n-nodes-base.cron', // Legacy schedule trigger
 	'n8n-nodes-base.emailReadImap', // Email polling trigger
 	'n8n-nodes-base.telegramBot', // Can act as webhook trigger
 	'n8n-nodes-base.start', // Legacy trigger
@@ -2759,4 +2942,99 @@ export function resolveSupportedCredentialActivation(
 		}
 	}
 	return undefined;
+}
+
+const pickVersionRules = (rules: IDisplayOptions['show']) =>
+	Object.fromEntries(Object.entries(rules ?? {}).filter(([key]) => key.startsWith('@')));
+
+/** Returns the entries that a version can show. Only the `@` rules count, not the node values. */
+function availableInVersion<T extends INodeProperties | INodePropertyOptions>(
+	entries: T[],
+	version: number,
+	type: INodeTypeDescription,
+): T[] {
+	return entries.filter(
+		(entry) =>
+			!('type' in entry && entry.type === 'hidden') &&
+			displayParameter(
+				{},
+				{
+					...entry,
+					displayOptions: {
+						show: pickVersionRules(entry.displayOptions?.show),
+						hide: pickVersionRules(entry.displayOptions?.hide),
+					},
+				},
+				{ typeVersion: version },
+				type,
+			),
+	);
+}
+
+const collectionOptionsOf = (property: INodeProperties): INodeProperties[] =>
+	property.type === 'collection' ? (property.options ?? []).filter(isINodeProperties) : [];
+
+function dropdownChoices(property: INodeProperties, version: number, type: INodeTypeDescription) {
+	if (property.type !== 'options' && property.type !== 'multiOptions') return [];
+	return availableInVersion((property.options ?? []).filter(isINodePropertyOptions), version, type);
+}
+
+/**
+ * Returns what the new version of a node offers and the old version does not: parameters, direct
+ * options of a top-level collection, and dropdown choices of a parameter that both versions have.
+ * A parameter that is new as a whole gives one entry, without its dropdown choices.
+ *
+ * Same-named parameters are compared together. A parameter or a choice that is new for one
+ * resource and exists for another resource is not returned.
+ */
+export function getNodeVersionAdditions(
+	oldType: INodeTypeDescription,
+	oldVersion: number,
+	newType: INodeTypeDescription,
+	newVersion: number,
+): NodeVersionAddition[] {
+	const oldProperties = availableInVersion(oldType.properties, oldVersion, oldType);
+	const additions = new Map<string, NodeVersionAddition>();
+
+	const compare = (path: string, property: INodeProperties, oldVariants: INodeProperties[]) => {
+		const { displayName } = property;
+		if (oldVariants.length === 0) {
+			additions.set(path, { kind: 'parameter', path, displayName });
+			return;
+		}
+		const oldChoices = oldVariants.flatMap((old) => dropdownChoices(old, oldVersion, oldType));
+		// No static choices to compare with (another type, or choices loaded at run time).
+		if (oldChoices.length === 0) return;
+		const oldValues = new Set(oldChoices.map((c) => c.value));
+		for (const choice of dropdownChoices(property, newVersion, newType)) {
+			if (oldValues.has(choice.value)) continue;
+			additions.set(`${path}=${choice.value}`, {
+				kind: 'value',
+				path,
+				displayName,
+				value: choice.value,
+				valueDisplayName: choice.name,
+			});
+		}
+	};
+
+	for (const property of availableInVersion(newType.properties, newVersion, newType)) {
+		const oldVariants = oldProperties.filter((old) => old.name === property.name);
+		compare(property.name, property, oldVariants);
+		// A new collection is one entry: its options are new with it.
+		if (oldVariants.length === 0) continue;
+
+		const oldOptions = oldVariants.flatMap((old) =>
+			availableInVersion(collectionOptionsOf(old), oldVersion, oldType),
+		);
+		for (const option of availableInVersion(collectionOptionsOf(property), newVersion, newType)) {
+			compare(
+				`${property.name}.${option.name}`,
+				option,
+				oldOptions.filter((old) => old.name === option.name),
+			);
+		}
+	}
+
+	return [...additions.values()];
 }

@@ -42,20 +42,19 @@ import {
 	N8nButton,
 	N8nCheckbox,
 	N8nEnterpriseReadinessBadge,
-	N8nHeading,
 	N8nIcon,
 	N8nInput,
 	N8nInputLabel,
-	N8nOption,
 	N8nPopover,
-	N8nSelect,
 	N8nSettingsLayout,
 	N8nSettingsPageHeader,
 	N8nSwitch,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
-import type { ActionDropdownItem, TableOptions } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import type { ActionDropdownItem } from '@n8n/design-system';
+import type { TableOptions } from '@n8n/design-system/legacy';
 
 import ResourceFiltersDropdown from '@/app/components/forms/ResourceFiltersDropdown.vue';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
@@ -72,6 +71,7 @@ import {
 	useRecommendedSkillsExperiment,
 } from '@/experiments/recommendedSkills/useRecommendedSkillsExperiment';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
+import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import {
 	AgentSkillImportError,
 	useAgentSkillImport,
@@ -141,6 +141,8 @@ const uiStore = useUIStore();
 const projectsStore = useProjectsStore();
 const skillsStore = useSkillsStore();
 const settingsStore = useSettingsStore();
+const sourceControlStore = useSourceControlStore();
+const isProtectedInstance = computed(() => sourceControlStore.preferences.branchReadOnly);
 const assistantSkillsEnabled = computed(
 	() => settingsStore.moduleSettings['instance-ai']?.enabled === true,
 );
@@ -181,6 +183,7 @@ const {
 	hasVariant: hasRecommendedSkillsVariant,
 	trackExposure: trackRecommendedSkillsExposure,
 	trackSkillAdded: trackRecommendedSkillAdded,
+	forgetDeletedSkill: forgetDeletedRecommendedSkill,
 } = useRecommendedSkillsExperiment();
 const connectOpen = ref(false);
 const movingSource = ref<SkillSourceListItem | null>(null);
@@ -316,6 +319,7 @@ function listQuery(page: number, itemsPerPage: number): SkillListQuery {
  * that the user may write to.
  */
 const scopeOptions = computed<AgentSkillModalScopeOption[]>(() => {
+	if (isProtectedInstance.value) return [];
 	const options: AgentSkillModalScopeOption[] = [];
 	if (canWriteInstanceSkillScope()) {
 		options.push({
@@ -455,6 +459,7 @@ async function loadCreators() {
 
 async function resetFilters() {
 	filters.value = { ...NO_FILTERS };
+	selectedAgent.value = null;
 	await resetPage();
 }
 
@@ -923,6 +928,7 @@ async function onDelete(skill: SkillListItem, onDeleted?: () => void) {
 		} else {
 			await skillsStore.deleteSkill(skill.id);
 		}
+		forgetDeletedRecommendedSkill(skill.id);
 		onDeleted?.();
 		showMessage({
 			title: i18n.baseText('settings.context.skills.delete.success'),
@@ -1011,6 +1017,8 @@ const collapsedSourceIds = useLocalStorage<string[]>(
 /** The sources with a check that runs, so their rows show progress. */
 const checkingSourceIds = ref<string[]>([]);
 const reviewSource = ref<SkillSourceListItem | null>(null);
+/** The source whose new skills the import dialog shows. */
+const importSource = ref<SkillSourceListItem | null>(null);
 
 async function onSourceUpdatesChanged() {
 	await Promise.all([load(), loadSources()]);
@@ -1391,9 +1399,9 @@ onMounted(async () => {
 			:class="$style.empty"
 			data-test-id="skills-recommended-empty-state"
 		>
-			<N8nHeading tag="h2" size="medium" bold>
+			<N8nText tag="h2" step="md" bold>
 				{{ i18n.baseText('experiments.recommendedSkills.empty.title') }}
-			</N8nHeading>
+			</N8nText>
 			<N8nText color="text-light">
 				{{ i18n.baseText('experiments.recommendedSkills.description') }}
 			</N8nText>
@@ -1439,6 +1447,7 @@ onMounted(async () => {
 			@check-source="onCheckSource"
 			@move-source="movingSource = $event"
 			@review-source="reviewSource = $event"
+			@import-new-skills="importSource = $event"
 			@delete-source="sourceToDelete = $event"
 			@replace-credential="sourceToReplaceCredential = $event"
 			@stop-syncing="onStopSyncing($event)"
@@ -1456,9 +1465,9 @@ onMounted(async () => {
 					</N8nText>
 				</div>
 				<div v-else :class="$style.empty" data-test-id="skills-empty-state">
-					<N8nHeading tag="h2" size="medium" bold>
+					<N8nText tag="h2" step="md" bold>
 						{{ i18n.baseText('settings.context.skills.empty.title') }}
-					</N8nHeading>
+					</N8nText>
 					<N8nText color="text-light">
 						{{ i18n.baseText('settings.context.skills.empty.description') }}
 					</N8nText>
@@ -1492,6 +1501,13 @@ onMounted(async () => {
 			v-if="skillSyncEnabled && reviewSource"
 			:source="reviewSource"
 			@close="reviewSource = null"
+			@changed="onSourceUpdatesChanged"
+		/>
+		<SkillSourceUpdatesDialog
+			v-if="skillSyncEnabled && importSource"
+			:source="importSource"
+			mode="new"
+			@close="importSource = null"
 			@changed="onSourceUpdatesChanged"
 		/>
 		<RecommendedSkillsDialog

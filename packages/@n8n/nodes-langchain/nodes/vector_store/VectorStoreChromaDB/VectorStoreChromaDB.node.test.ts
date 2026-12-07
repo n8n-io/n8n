@@ -129,6 +129,56 @@ describe('VectorStoreChromaDB.node', () => {
 			);
 		});
 
+		it.each([
+			['https://chroma.example.com', 'chroma.example.com', 443, true],
+			['https://chroma.example.com:443', 'chroma.example.com', 443, true],
+			['http://chroma.example.com', 'chroma.example.com', 80, false],
+			['http://chroma.example.com:80', 'chroma.example.com', 80, false],
+			['https://chroma.example.com:8443', 'chroma.example.com', 8443, true],
+		])(
+			'should resolve port for self-hosted URL %s',
+			async (baseUrl, expectedHost, expectedPort, expectedSsl) => {
+				const mockEmbeddings = {};
+				const mockVectorStore = {
+					similaritySearchVectorWithScore: vi.fn(),
+				};
+
+				MockChroma.fromExistingCollection = vi.fn().mockResolvedValue(mockVectorStore);
+
+				const context = {
+					getCredentials: vi.fn().mockResolvedValue({
+						authentication: 'none',
+						baseUrl,
+					}),
+					getNodeParameter: vi.fn((name: string) => {
+						if (name === 'chromaCollection') return 'test-collection';
+						if (name === 'authentication') return 'chromaSelfHostedApi';
+						return undefined;
+					}),
+					getNode: () => ({
+						name: 'VectorStoreChromaDB',
+						credentials: { chromaSelfHostedApi: {} },
+					}),
+					logger: dataFunctions.logger,
+				} as never;
+
+				const node = new ChromaNode.VectorStoreChromaDB();
+				await (node as any).getVectorStoreClient(context, undefined, mockEmbeddings, 0);
+
+				expect(MockChroma.fromExistingCollection).toHaveBeenCalledWith(
+					mockEmbeddings,
+					expect.objectContaining({
+						collectionName: 'test-collection',
+						clientParams: {
+							host: expectedHost,
+							port: expectedPort,
+							ssl: expectedSsl,
+						},
+					}),
+				);
+			},
+		);
+
 		it('should create cloud client correctly', async () => {
 			const mockEmbeddings = {};
 			const mockVectorStore = {};
@@ -228,6 +278,40 @@ describe('VectorStoreChromaDB.node', () => {
 				],
 			});
 		});
+
+		it.each([
+			['https://chroma.example.com', 'chroma.example.com', 443, true],
+			['http://chroma.example.com', 'chroma.example.com', 80, false],
+		])(
+			'should use protocol default port when listing collections for %s',
+			async (baseUrl, expectedHost, expectedPort, expectedSsl) => {
+				mockChromaClientInstance.listCollections.mockResolvedValue([]);
+
+				const context = {
+					getCredentials: vi.fn().mockResolvedValue({
+						authentication: 'none',
+						baseUrl,
+					}),
+					getNodeParameter: vi.fn((name: string) => {
+						if (name === 'authentication') return 'chromaSelfHostedApi';
+						return undefined;
+					}),
+					getNode: () => ({
+						name: 'VectorStoreChromaDB',
+						credentials: { chromaSelfHostedApi: {} },
+					}),
+				} as never;
+
+				const node = new ChromaNode.VectorStoreChromaDB();
+				await node.methods?.listSearch?.chromaCollectionsSearch.call(context);
+
+				expect(MockChromaClient).toHaveBeenCalledWith({
+					host: expectedHost,
+					port: expectedPort,
+					ssl: expectedSsl,
+				});
+			},
+		);
 
 		it('should handle authentication errors', async () => {
 			mockChromaClientInstance.listCollections.mockRejectedValue(new Error('401 Unauthorized'));

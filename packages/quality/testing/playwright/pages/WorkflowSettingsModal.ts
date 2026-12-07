@@ -30,8 +30,9 @@ export class WorkflowSettingsModal extends BasePage {
 	}
 
 	getErrorWorkflowList(): Locator {
-		// The select teleports the list outside the modal content.
-		return this.page.getByRole('listbox').filter({ visible: true });
+		// The select teleports the list outside the dialog. The dialog marks that
+		// list hidden from assistive tech, while it stays on screen.
+		return this.page.getByRole('listbox', { includeHidden: true }).filter({ visible: true });
 	}
 
 	getErrorWorkflowWarning(workflowName: string): Locator {
@@ -103,9 +104,17 @@ export class WorkflowSettingsModal extends BasePage {
 			.locator('input');
 	}
 
-	/** The input of a select field shows the label of the selected option. */
+	/** The input of an N8nSelect shows the label of the selected option. */
 	getSelectInput(field: Locator): Locator {
 		return field.locator('input');
+	}
+
+	/**
+	 * The label of a closed N8nSelect2. The test id is the trigger, and the
+	 * trigger has no input.
+	 */
+	getSelectLabel(field: Locator): Locator {
+		return field;
 	}
 
 	/** Opens a select field and selects the option with the given label. */
@@ -152,12 +161,12 @@ export class WorkflowSettingsModal extends BasePage {
 		return this.container.getByTestId('workflow-settings-redact-manual-select');
 	}
 
-	getRedactProductionInput(): Locator {
-		return this.getRedactProductionSelect().locator('input');
+	getRedactProductionCombobox(): Locator {
+		return this.getRedactProductionSelect();
 	}
 
-	getRedactManualInput(): Locator {
-		return this.getRedactManualSelect().locator('input');
+	getRedactManualCombobox(): Locator {
+		return this.getRedactManualSelect();
 	}
 
 	async hoverRedactProductionSelect(): Promise<void> {
@@ -178,7 +187,7 @@ export class WorkflowSettingsModal extends BasePage {
 		// modal's content slot, while the save button renders in the modal's
 		// footer slot — a sibling of the content, so a container-scoped lookup
 		// never matches.
-		return this.page.getByTestId('workflow-settings-save-button').getByRole('button');
+		return this.page.getByTestId('workflow-settings-save-button');
 	}
 
 	async open(): Promise<void> {

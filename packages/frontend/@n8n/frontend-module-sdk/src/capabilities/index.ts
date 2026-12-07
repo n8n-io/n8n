@@ -18,4 +18,5 @@ export { projectPermissions } from './projectPermissions';
 export { resourceEditors } from './resourceEditors';
 export { tagNames } from './tagNames';
 export { typeDescriptions } from './typeDescriptions';
+export { workflowDocument } from './workflowDocument';
 export { workflowMcpAccessSync } from './workflowMcpAccessSync';

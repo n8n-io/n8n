@@ -22,12 +22,14 @@ export * from './schemas/mcp-tool-permissions.schema';
 export * from './instance-registry-types';
 export type * from './instance-reporting';
 export type * from './worker-pools';
+export type * from './workflow-statistics';
 export * from './node-type-availability';
 export type * from './sub-workflow-policy-check';
 export type * from './credential-type-availability';
 export type * from './instance-type-access';
 export type * from './project-type-access';
 export type * from './project-policies';
+export type * from './team-project-type-access';
 export type * from './type-usage';
 export type * from './transfer-preview';
 export type * from './transfer-result';
@@ -171,6 +173,7 @@ export {
 	agentIdParamSchema,
 	agentVersionIdParamSchema,
 	aiPreferenceIdParamSchema,
+	skillIdParamSchema,
 	columnIdParamSchema,
 	communityPackageNameParamSchema,
 	credentialIdParamSchema,
@@ -179,6 +182,7 @@ export {
 	credentialTypePolicyScopeIdParamSchema,
 	dataTableIdParamSchema,
 	executionIdParamSchema,
+	executionLimitPolicyIdParamSchema,
 	nodeTypePolicyIdParamSchema,
 	nodeTypePolicyScopeIdParamSchema,
 	folderIdParamSchema,
@@ -228,7 +232,6 @@ export {
 	updateCredentialDescriptionSchema,
 	UPDATE_CREDENTIAL_DESCRIPTION_TOOL_DESCRIPTION,
 } from './schemas/credential-description.schema';
-export { CREDENTIAL_DESCRIPTIONS_FLAG } from './constants/credential-descriptions';
 export { EMPTY_CANVAS_GROUPS_FLAG } from './constants/empty-canvas-groups';
 export type {
 	DependencyType,
@@ -456,6 +459,7 @@ export {
 	statusPayloadSchema,
 	runStartPayloadSchema,
 	runFinishPayloadSchema,
+	ASSISTANT_RUN_EVENT,
 	ASSISTANT_WORKFLOWS_ARCHIVED_EVENT,
 	workflowsArchivedPayloadSchema,
 	ASSISTANT_TRACE_EVENT,
@@ -508,7 +512,6 @@ export {
 	EVAL_VENDOR_SDK_INTERCEPTION_FLAG,
 	CONFIG_EVALUATIONS_FLAG,
 	CONFIG_EVALUATIONS_ENABLED_VARIANT,
-	AI_ASSISTANT_AT_MENTIONS_FLAG,
 	INSTANCE_AI_CONVERSATION_HISTORY_FLAG,
 	INSTANCE_AI_CONVERSATION_HISTORY_ENABLED_VARIANT,
 	INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_FLAG,
@@ -525,6 +528,7 @@ export {
 	instanceContextSurfaceSchema,
 	instanceContextReachSchema,
 	instanceContextAbsenceReasonSchema,
+	assistantUsageTierSchema,
 	instanceContextInjectionSchema,
 	domainAccessActionSchema,
 	domainAccessMetaSchema,
@@ -535,6 +539,7 @@ export {
 	credentialDestinationDecisionSchema,
 	instanceAiCredentialHandoffContextSchema,
 	instanceAiAgentPreviewHandoffContextSchema,
+	AGENT_PREVIEW_HANDOFF_MAX_SESSIONS,
 	instanceAiHandoffContextSchema,
 	instanceAiThreadArtifactSchema,
 	instanceAiThreadArtifactsContextSchema,
@@ -550,8 +555,12 @@ export {
 	GATEWAY_CONFIRMATION_REQUIRED_PREFIX,
 	InstanceAiSendMessageRequest,
 	InstanceAiEvalExecutionRequest,
+	InstanceAiEvalSimAdminRequest,
+	InstanceAiEvalSimRequestRequest,
+	InstanceAiEvalSimPollRequest,
 	InstanceAiEvalAgentExecutionRequest,
 	InstanceAiEvalCredentialAllowlistRequest,
+	InstanceAiEvalThreadSimRequest,
 	InstanceAiEvalCredentialTestTargetRequest,
 	InstanceAiAssistantEvalCreateThreadRequest,
 	InstanceAiAssistantEvalThreadOverridesRequest,
@@ -567,6 +576,11 @@ export {
 	InstanceAiEventsQuery,
 	InstanceAiCorrectTaskRequest,
 	InstanceAiCloudBrowserReturnControlRequest,
+	type InstanceAiCloudBrowserReturnControlResponse,
+	type InstanceAiSavedLogin,
+	type InstanceAiSavedLoginsMode,
+	type InstanceAiSavedLoginsResponse,
+	type InstanceAiCloudBrowserLoginToSaveResponse,
 	InstanceAiEnsureThreadRequest,
 	InstanceAiPersistPendingAgentRequest,
 	instanceAiAgentAttachmentSchema,
@@ -605,7 +619,14 @@ export {
 	InstanceAiVerifySandboxRequest,
 	InstanceAiVerifySearchRequest,
 	instanceAiEvalSeedDataTableSchema,
+	instanceAiEvalAgentRunOptionsSchema,
+	instanceAiEvalAgentApprovalPolicySchema,
 	instanceAiEvalSeedAgentSchema,
+	instanceAiEvalSeedKnowledgeFileSchema,
+	INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_BYTES,
+	INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_COUNT,
+	INSTANCE_AI_EVAL_SEED_KNOWLEDGE_TOTAL_MAX_BYTES,
+	findSeedKnowledgeFileIssues,
 	instanceAiEvalSeedFolderSchema,
 	instanceAiEvalSeedArtifactIdSchema,
 	findUnbackedSeedWorkflowTools,
@@ -614,13 +635,18 @@ export {
 	resolveInstanceAiPermissions,
 	deriveInstanceAiSetupState,
 	INSTANCE_AI_THREAD_SOURCES,
+	UNPUBLISHED_WORKFLOWS_REMINDER_WORKFLOW_STATUSES, // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	UNPUBLISHED_WORKFLOWS_REMINDER_FLAG, // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 	INSTANCE_AI_THREAD_SOURCE_FALLBACK,
 	INSTANCE_AI_PREFILL_TYPES,
 	INSTANCE_AI_PREFILL_TYPE_FALLBACK,
 	instanceAiPromptConfigurationSchema,
 	INSTANCE_AI_RUN_LIMIT_REASONS,
+	instanceAiSavedLoginsModeSchema,
 	INSTANCE_AI_AGENT_FEEDBACK_CATEGORIES,
 	INSTANCE_AI_AGENT_FEEDBACK_SEVERITIES,
+	agentFeedbackToolInputSchema,
+	INSTANCE_AI_EVAL_SCENARIO_HINTS_MAX_LENGTH,
 } from './schemas/instance-ai.schema';
 
 export type {
@@ -723,6 +749,7 @@ export type {
 	InstanceContextReach,
 	InstanceContextLegs,
 	InstanceContextAbsenceReason,
+	AssistantUsageTier,
 	InstanceContextInjection,
 	InstanceAiMessage,
 	InstanceAiThreadSummary,
@@ -775,6 +802,13 @@ export type {
 	InstanceAiCredentialHandoffContext,
 	InstanceAiAgentPreviewHandoffContext,
 	InstanceAiMigrationReportHandoffContext,
+	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	InstanceAiUnpublishedWorkflowsReminderHandoffContext,
+	UnpublishedWorkflowsReminderWorkflowStatus,
+	UnpublishedWorkflowsReminderCandidate,
+	UnpublishedWorkflowsReminderCandidatesResponse,
+	UnpublishedWorkflowsReminderShownResponse,
+	// EOF Experiment cleanup
 	InstanceAiAutomatedMigrationOutcome,
 	InstanceAiHandoffContext,
 	InstanceAiThreadArtifact,
@@ -795,14 +829,26 @@ export type {
 	InstanceAiEvalRewrittenCredential,
 	InstanceAiEvalLlmUsage,
 	InstanceAiEvalExecutionResult,
+	InstanceAiEvalSimAdminResult,
+	InstanceAiEvalSimRequestResult,
+	InstanceAiEvalSimPollResult,
 	InstanceAiEvalAgentToolCallRecord,
 	InstanceAiEvalAgentModelTurnRecord,
 	InstanceAiEvalAgentScenarioSeed,
 	InstanceAiEvalAgentSkippedFeature,
 	InstanceAiEvalAgentExecutionResult,
+	InstanceAiEvalAgentThreadEcho,
+	InstanceAiEvalAgentThreadTurn,
+	InstanceAiEvalAgentRunOptions,
+	InstanceAiEvalAgentPinnedClock,
+	InstanceAiEvalAgentApprovalPolicy,
+	InstanceAiEvalAgentMemoryState,
+	InstanceAiEvalAgentMemoryTask,
+	InstanceAiEvalAgentSideCallUsage,
 	InstanceAiEvalSeedWorkflow,
 	InstanceAiEvalSeedDataTable,
 	InstanceAiEvalSeedAgent,
+	InstanceAiEvalSeedKnowledgeFile,
 	InstanceAiEvalSeedFolder,
 } from './schemas/instance-ai.schema';
 
@@ -850,7 +896,9 @@ export type {
 export {
 	instanceAiSetupCredentialSelectionKey,
 	instanceAiSetupCredentialAppliedKey,
+	isInstanceAiSetupCredentialMetadataKey,
 	readPendingInstanceAiSetupCredentialSelections,
+	type AssistantSetupCredentialMetadataResponse,
 	type InstanceAiSetupCredentialSelection,
 } from './schemas/instance-ai-setup-credential-selection';
 
@@ -914,11 +962,9 @@ export {
 } from './schemas/evaluations.schema';
 
 export {
-	MCP_APPS_FLAG,
-	MCP_APPS_VARIANT_CONTROL,
-	MCP_APPS_VARIANT_ENABLED,
 	MCP_AGENT_SCOPES,
 	MCP_SKILL_SCOPES,
+	MCP_CUSTOM_SERVER_SCOPES,
 	MCP_PREFERENCE_SCOPES,
 	MCP_INSTANCE_SCOPES,
 	MCP_CLIENT_BRAND_MATCHERS,
@@ -1093,6 +1139,7 @@ export {
 	autoApprovalPayloadSchema,
 	DATA_TABLE_CHANGE_SEVERITY,
 	isSessionGrantableDataTableAction,
+	MAX_APPROVAL_FILE_NAMES,
 	type InstanceAiApprovalAskReason,
 	type InstanceAiApprovalDetails,
 	type InstanceAiDataTableChangeDetails,
@@ -1175,6 +1222,11 @@ export {
 	type AgentChatMode,
 	toolTestKindSchema,
 	toolTestCapabilitySchema,
+	AGENT_TEST_RUN_MAX_HELD_ACTIONS,
+	agentTestRunCommitRequestSchema,
+	agentTestRunCommitActionStatusSchema,
+	agentTestRunCommitActionResultSchema,
+	agentTestRunCommitResponseSchema,
 } from './schemas/agent-safe-testing.schema';
 export type {
 	ToolCallRoute,
@@ -1184,5 +1236,10 @@ export type {
 	ToolTestability,
 	ToolTestKind,
 	ToolTestCapability,
+	AgentTestRunResetResponse,
 	AgentTestRunToolsResponse,
+	AgentTestRunCommitRequest,
+	AgentTestRunCommitActionStatus,
+	AgentTestRunCommitActionResult,
+	AgentTestRunCommitResponse,
 } from './schemas/agent-safe-testing.schema';

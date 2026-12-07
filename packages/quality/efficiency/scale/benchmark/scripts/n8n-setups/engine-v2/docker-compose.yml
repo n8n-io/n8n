@@ -37,37 +37,30 @@ services:
       timeout: 5s
       retries: 10
 
-  # The engine v2 data plane. It must not get the control plane DB config (DB_*)
-  # or the encryption key.
-  n8n_engine1:
+  # The engine v2 data plane, split into one container for each role. The engine
+  # containers must not get the control plane DB config (DB_*) or the encryption key.
+
+  # Serves the engine API that the main calls to start executions
+  n8n_engine_api:
     image: ghcr.io/n8n-io/n8n:${N8N_VERSION:-latest}
     user: root:root
     environment:
       - N8N_DIAGNOSTICS_ENABLED=false
-      - N8N_USER_FOLDER=/n8n/engine1
-      # For binary data test to work
-      - N8N_RESTRICT_FILE_ACCESS_TO=''
-      - N8N_BLOCK_FILE_ACCESS_TO_N8N_FILES=false
+      - N8N_USER_FOLDER=/n8n/engine-api
       # The main and the engines share one binary data store
       - N8N_STORAGE_PATH=/n8n-storage
       - QUEUE_BULL_REDIS_HOST=redis
       # Engine config
+      - N8N_ENGINE_ROLES=api
       - N8N_ENGINE_DATABASE_URL=postgres://postgres:password@postgres:5432/n8n_engine
       - N8N_ENGINE_AUTH_SECRET=benchmark-engine-v2-shared-auth-secret
       # Plain HTTP between the planes: this setup has no TLS certificates
       - N8N_ENGINE_TLS_INSECURE_ALLOW_PLAIN_HTTP=true
       - N8N_ENGINE_HOST=0.0.0.0
       - N8N_ENGINE_PORT=3000
-      - N8N_ENGINE_CONTROL_PLANE_BASE_URL=http://n8n:3001
-      - N8N_ENGINE_ORCHESTRATION_CONCURRENCY=8
-      - N8N_ENGINE_STEP_CONCURRENCY=4
-      # Task Runner config
-      - N8N_RUNNERS_MODE=external
-      - N8N_RUNNERS_BROKER_LISTEN_ADDRESS=0.0.0.0
-      - N8N_RUNNERS_AUTH_TOKEN=test
     command: engine
     volumes:
-      - ${RUN_DIR}/n8n-engine1:/n8n
+      - ${RUN_DIR}/n8n-engine-api:/n8n
       - ${RUN_DIR}/storage:/n8n-storage
     depends_on:
       postgres:
@@ -75,27 +68,54 @@ services:
       redis:
         condition: service_healthy
     healthcheck:
-      test: ['CMD-SHELL', 'wget --spider -q http://n8n_engine1:3000/healthz || exit 1']
+      test: ['CMD-SHELL', 'wget --spider -q http://n8n_engine_api:3000/healthz || exit 1']
       interval: 5s
       timeout: 5s
       retries: 10
 
-  n8n_engine1_runners:
-    image: ghcr.io/n8n-io/runners:${N8N_VERSION:-latest}
-    environment:
-      - N8N_RUNNERS_TASK_BROKER_URI=http://n8n_engine1:5679
-      - N8N_RUNNERS_AUTH_TOKEN=test
-      - NO_COLOR=1
-    depends_on:
-      n8n_engine1:
-        condition: service_healthy
-
-  n8n_engine2:
+  # Plans the executions. It also deletes old executions and their binary data
+  n8n_engine_orchestrator:
     image: ghcr.io/n8n-io/n8n:${N8N_VERSION:-latest}
     user: root:root
     environment:
       - N8N_DIAGNOSTICS_ENABLED=false
-      - N8N_USER_FOLDER=/n8n/engine2
+      - N8N_USER_FOLDER=/n8n/engine-orchestrator
+      # The main and the engines share one binary data store
+      - N8N_STORAGE_PATH=/n8n-storage
+      - QUEUE_BULL_REDIS_HOST=redis
+      # Engine config
+      - N8N_ENGINE_ROLES=orchestrator
+      - N8N_ENGINE_DATABASE_URL=postgres://postgres:password@postgres:5432/n8n_engine
+      # Plain HTTP between the planes: this setup has no TLS certificates
+      - N8N_ENGINE_TLS_INSECURE_ALLOW_PLAIN_HTTP=true
+      - N8N_ENGINE_HOST=0.0.0.0
+      - N8N_ENGINE_PORT=3000
+      - N8N_ENGINE_ORCHESTRATION_CONCURRENCY=16
+    command: engine
+    volumes:
+      - ${RUN_DIR}/n8n-engine-orchestrator:/n8n
+      - ${RUN_DIR}/storage:/n8n-storage
+    depends_on:
+      # We let the api container start first so it can run the engine DB migrations
+      n8n_engine_api:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD-SHELL', 'wget --spider -q http://n8n_engine_orchestrator:3000/healthz || exit 1']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Runs the nodes. Only the step workers run a task broker for the Code nodes
+  n8n_engine_step_worker1:
+    image: ghcr.io/n8n-io/n8n:${N8N_VERSION:-latest}
+    user: root:root
+    environment:
+      - N8N_DIAGNOSTICS_ENABLED=false
+      - N8N_USER_FOLDER=/n8n/engine-step-worker1
       # For binary data test to work
       - N8N_RESTRICT_FILE_ACCESS_TO=''
       - N8N_BLOCK_FILE_ACCESS_TO_N8N_FILES=false
@@ -103,6 +123,7 @@ services:
       - N8N_STORAGE_PATH=/n8n-storage
       - QUEUE_BULL_REDIS_HOST=redis
       # Engine config
+      - N8N_ENGINE_ROLES=step-worker
       - N8N_ENGINE_DATABASE_URL=postgres://postgres:password@postgres:5432/n8n_engine
       - N8N_ENGINE_AUTH_SECRET=benchmark-engine-v2-shared-auth-secret
       # Plain HTTP between the planes: this setup has no TLS certificates
@@ -110,7 +131,6 @@ services:
       - N8N_ENGINE_HOST=0.0.0.0
       - N8N_ENGINE_PORT=3000
       - N8N_ENGINE_CONTROL_PLANE_BASE_URL=http://n8n:3001
-      - N8N_ENGINE_ORCHESTRATION_CONCURRENCY=8
       - N8N_ENGINE_STEP_CONCURRENCY=4
       # Task Runner config
       - N8N_RUNNERS_MODE=external
@@ -118,41 +138,82 @@ services:
       - N8N_RUNNERS_AUTH_TOKEN=test
     command: engine
     volumes:
-      - ${RUN_DIR}/n8n-engine2:/n8n
+      - ${RUN_DIR}/n8n-engine-step-worker1:/n8n
       - ${RUN_DIR}/storage:/n8n-storage
     depends_on:
-      # We let the engine 1 start first so it can run the engine DB migrations
-      n8n_engine1:
+      n8n_engine_api:
         condition: service_healthy
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
     healthcheck:
-      test: ['CMD-SHELL', 'wget --spider -q http://n8n_engine2:3000/healthz || exit 1']
+      test: ['CMD-SHELL', 'wget --spider -q http://n8n_engine_step_worker1:3000/healthz || exit 1']
       interval: 5s
       timeout: 5s
       retries: 10
 
-  n8n_engine2_runners:
+  n8n_engine_step_worker1_runners:
     image: ghcr.io/n8n-io/runners:${N8N_VERSION:-latest}
     environment:
-      - N8N_RUNNERS_TASK_BROKER_URI=http://n8n_engine2:5679
+      - N8N_RUNNERS_TASK_BROKER_URI=http://n8n_engine_step_worker1:5679
       - N8N_RUNNERS_AUTH_TOKEN=test
       - NO_COLOR=1
     depends_on:
-      n8n_engine2:
+      n8n_engine_step_worker1:
         condition: service_healthy
 
-  # Spreads the executions of the main across both engines
-  n8n_engine_lb:
-    image: nginx:1.27.2
+  n8n_engine_step_worker2:
+    image: ghcr.io/n8n-io/n8n:${N8N_VERSION:-latest}
+    user: root:root
+    environment:
+      - N8N_DIAGNOSTICS_ENABLED=false
+      - N8N_USER_FOLDER=/n8n/engine-step-worker2
+      # For binary data test to work
+      - N8N_RESTRICT_FILE_ACCESS_TO=''
+      - N8N_BLOCK_FILE_ACCESS_TO_N8N_FILES=false
+      # The main and the engines share one binary data store
+      - N8N_STORAGE_PATH=/n8n-storage
+      - QUEUE_BULL_REDIS_HOST=redis
+      # Engine config
+      - N8N_ENGINE_ROLES=step-worker
+      - N8N_ENGINE_DATABASE_URL=postgres://postgres:password@postgres:5432/n8n_engine
+      - N8N_ENGINE_AUTH_SECRET=benchmark-engine-v2-shared-auth-secret
+      # Plain HTTP between the planes: this setup has no TLS certificates
+      - N8N_ENGINE_TLS_INSECURE_ALLOW_PLAIN_HTTP=true
+      - N8N_ENGINE_HOST=0.0.0.0
+      - N8N_ENGINE_PORT=3000
+      - N8N_ENGINE_CONTROL_PLANE_BASE_URL=http://n8n:3001
+      - N8N_ENGINE_STEP_CONCURRENCY=4
+      # Task Runner config
+      - N8N_RUNNERS_MODE=external
+      - N8N_RUNNERS_BROKER_LISTEN_ADDRESS=0.0.0.0
+      - N8N_RUNNERS_AUTH_TOKEN=test
+    command: engine
     volumes:
-      - ./nginx.conf:/etc/nginx/nginx.conf
+      - ${RUN_DIR}/n8n-engine-step-worker2:/n8n
+      - ${RUN_DIR}/storage:/n8n-storage
     depends_on:
-      n8n_engine1:
+      n8n_engine_api:
         condition: service_healthy
-      n8n_engine2:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD-SHELL', 'wget --spider -q http://n8n_engine_step_worker2:3000/healthz || exit 1']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  n8n_engine_step_worker2_runners:
+    image: ghcr.io/n8n-io/runners:${N8N_VERSION:-latest}
+    environment:
+      - N8N_RUNNERS_TASK_BROKER_URI=http://n8n_engine_step_worker2:5679
+      - N8N_RUNNERS_AUTH_TOKEN=test
+      - NO_COLOR=1
+    depends_on:
+      n8n_engine_step_worker2:
         condition: service_healthy
 
   # The control plane.
@@ -174,7 +235,7 @@ services:
       # Engine config
       - N8N_ENABLED_MODULES=engine-v2
       - N8N_ENGINE_MODE=remote
-      - N8N_ENGINE_BASE_URL=http://n8n_engine_lb:3000
+      - N8N_ENGINE_BASE_URL=http://n8n_engine_api:3000
       - N8N_ENGINE_AUTH_SECRET=benchmark-engine-v2-shared-auth-secret
       # Plain HTTP between the planes: this setup has no TLS certificates
       - N8N_ENGINE_TLS_INSECURE_ALLOW_PLAIN_HTTP=true
@@ -186,8 +247,15 @@ services:
       - ${RUN_DIR}/n8n-main:/n8n
       - ${RUN_DIR}/storage:/n8n-storage
     depends_on:
-      n8n_engine_lb:
-        condition: service_started
+      # All roles must be up before the benchmark starts, so no execution waits for a role
+      n8n_engine_api:
+        condition: service_healthy
+      n8n_engine_orchestrator:
+        condition: service_healthy
+      n8n_engine_step_worker1:
+        condition: service_healthy
+      n8n_engine_step_worker2:
+        condition: service_healthy
       postgres:
         condition: service_healthy
       redis:

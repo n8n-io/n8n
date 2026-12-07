@@ -53,6 +53,35 @@ describe('planAlerts', () => {
 		assert.equal(second.alerts.length, 1);
 	});
 
+	it('alerts when the newest digest fails the publisher check and an earlier digest is pinned', () => {
+		const pinned = result('DHI_REF', 'ready', {
+			notPinned: {
+				newest: `dhi.io/node:26.13.1-alpine3.24-dev@${digest('c')}`,
+				status: 'unverified',
+				publishedAt: null,
+				error: 'no signatures found',
+			},
+		});
+		const { alerts } = planAlerts([pinned], {}, { now });
+		assert.equal(alerts.length, 1);
+		assert.match(
+			alerts[0],
+			/`DHI_REF`: the publisher check failed for `sha256:cccccccccccc…`: no signatures found\. The refresh pins an earlier digest of the tag instead\.$/,
+		);
+	});
+
+	it('sends no alert when the newest digest only waits for the gate', () => {
+		const pinned = result('DHI_REF', 'ready', {
+			notPinned: {
+				newest: `dhi.io/node:26.13.1-alpine3.24-dev@${digest('c')}`,
+				status: 'in-24h-gate',
+				publishedAt: '2026-12-01T20:00:00.000Z',
+				error: null,
+			},
+		});
+		assert.deepEqual(planAlerts([pinned], {}, { now }).alerts, []);
+	});
+
 	it('sends no publisher alert for a Node pin that only waits for another Node pin', () => {
 		const held = result('DHI_REF', 'unverified', { heldBy: ['BUILDER_IMAGE'] });
 		const missing = result('DEBIAN_DHI_REF', 'no-publish-time', { heldBy: ['BUILDER_IMAGE'] });
@@ -220,6 +249,7 @@ describe('nodeMismatch', () => {
 		RUNTIME_IMAGE: `26.13.1-${'a'.repeat(40)}`,
 		DEBIAN_RUNTIME_IMAGE: `26.13.1-debian-${'a'.repeat(40)}`,
 		N8N_BUILDER_IMAGE: `26.13.1-${'a'.repeat(40)}-dev`,
+		N8N_DEBIAN_BUILDER_IMAGE: `26.13.1-debian-${'a'.repeat(40)}-dev`,
 		PC_BUILDER_IMAGE: `26.13.1-${'a'.repeat(40)}-dev`,
 	};
 
@@ -231,10 +261,12 @@ describe('nodeMismatch', () => {
 		const stopped = {
 			...aligned,
 			N8N_BUILDER_IMAGE: `26.13.0-${'b'.repeat(40)}-dev`,
+			N8N_DEBIAN_BUILDER_IMAGE: `26.13.0-debian-${'b'.repeat(40)}-dev`,
 			PC_BUILDER_IMAGE: `26.13.0-${'b'.repeat(40)}-dev`,
 		};
 		assert.deepEqual(nodeMismatch(bake(stopped)).lagging, [
 			'N8N_BUILDER_IMAGE',
+			'N8N_DEBIAN_BUILDER_IMAGE',
 			'PC_BUILDER_IMAGE',
 		]);
 	});

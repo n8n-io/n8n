@@ -9,6 +9,7 @@ type CallerPolicy = z.infer<typeof callerPolicySchema>;
 
 export type LeasedTriggerNodeEntry = { nodeType: string; minVersion: number };
 
+/** Parses the leased trigger selector syntax: comma-separated `<nodeType>@<minVersion>` entries. */
 const leasedTriggerNodeTypesSchema = z
 	.string()
 	.transform((value, ctx): LeasedTriggerNodeEntry[] => {
@@ -116,7 +117,7 @@ export class WorkflowsConfig {
 	groupsWithManyBoundariesEnabled: boolean = false;
 
 	/**
-	 * Comma-separated list of trigger node types, written as `<nodeType>@<minVersion>` (for example `n8n-nodes-base.rabbitmqTrigger@1.1`), that n8n arms under a lease instead of on the leader. The list has an effect only when the `durable-leases` module is enabled. This setting is experimental, so keep the list empty until lease holders are available.
+	 * Comma-separated list of trigger node types, written as `<nodeType>@<minVersion>` (for example `n8n-nodes-base.kafkaTrigger@2`), that n8n arms under a lease instead of on the leader. The list has an effect only when the `durable-leases` module is enabled. This setting is experimental, so keep the list empty until lease holders are available.
 	 */
 	@Env('N8N_WORKFLOW_LEASED_TRIGGER_NODE_TYPES', leasedTriggerNodeTypesSchema)
 	leasedTriggerNodeTypes: LeasedTriggerNodeEntry[] = [];

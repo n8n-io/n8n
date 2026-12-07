@@ -124,6 +124,9 @@ export const HANDLED_CORPUS: string[] = [
 	'={{ $json.item.name.toUpperCase($json.item.count) }}',
 	// Optional-call form (`?.()` marks the call, not the member).
 	'={{ $json.item.name.toUpperCase?.() }}',
+	"={{ $json.item.missing.toUpperCase?.() ?? 'fallback' }}",
+	"={{ $json.item.nothing.toUpperCase?.() ?? 'fallback' }}",
+	"={{ $json.item.missing?.toUpperCase?.() ?? 'fallback' }}",
 	// Optional computed members (`?.[...]`).
 	"={{ $json.item?.['name'] }}",
 	'={{ $json.item.names?.[0] }}',
@@ -217,6 +220,9 @@ export const HANDLED_CORPUS: string[] = [
 	"={{ $json.item.names.map(n => n.missing?.deep ?? 'd') }}",
 	'={{ $json.item.missing?.map(n => n) }}',
 	'={{ $json.item.names?.map(n => n) }}',
+	"={{ $json.item.missing.map?.(n => n) ?? 'fallback' }}",
+	"={{ $json.item.nothing.map?.(n => n) ?? 'fallback' }}",
+	"={{ $json.item.missing?.map?.(n => n) ?? 'fallback' }}",
 	"={{ [1, 'a'].map(x => x + 1) }}",
 	// Empty receivers. (Sparse ones are pinned per engine in the parity test.)
 	'={{ $json.item.empty.some(n => true) }}',

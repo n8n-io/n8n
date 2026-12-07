@@ -1,5 +1,8 @@
 import { componentRegistry } from '@n8n/frontend-module-sdk';
-import { loadPromotionReviewChanges } from '@n8n/frontend-module-promotions';
+import {
+	loadPromotionReviewChanges,
+	loadPromotionReviewIssues,
+} from '@n8n/frontend-module-promotions';
 import { defineAsyncComponent } from 'vue';
 
 /**
@@ -33,6 +36,7 @@ export const registerComponentSlots = () => {
 	);
 
 	componentRegistry.register('promotion-changes', defineAsyncComponent(loadPromotionReviewChanges));
+	componentRegistry.register('promotion-issues', defineAsyncComponent(loadPromotionReviewIssues));
 
 	componentRegistry.register(
 		'project-filter',
@@ -87,5 +91,24 @@ export const registerComponentSlots = () => {
 		defineAsyncComponent(
 			async () => await import('@/features/shared/toolsConnection/ToolsConnectionModal.vue'),
 		),
+	);
+
+	componentRegistry.register(
+		'node-tool-settings',
+		defineAsyncComponent(
+			async () => await import('@/features/shared/toolConfig/NodeToolSettingsSlot.vue'),
+		),
+	);
+
+	componentRegistry.register(
+		'parameter-input-list',
+		defineAsyncComponent(
+			async () => await import('@/features/ndv/parameters/components/ParameterInputList.vue'),
+		),
+	);
+
+	componentRegistry.register(
+		'save-button',
+		defineAsyncComponent(async () => await import('@/app/components/SaveButton.vue')),
 	);
 };

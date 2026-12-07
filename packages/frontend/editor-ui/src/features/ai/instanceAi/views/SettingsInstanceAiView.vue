@@ -7,9 +7,6 @@ import {
 	N8nEmptyState,
 	N8nEnterpriseReadinessBadge,
 	N8nExternalLink,
-	N8nLoading,
-	N8nOption,
-	N8nSelect,
 	N8nSettingsEnableRow,
 	N8nSettingsLayout,
 	N8nSettingsPageHeader,
@@ -21,6 +18,7 @@ import {
 	N8nText,
 	type EmptyStateIconCards,
 } from '@n8n/design-system';
+import { N8nLoading, N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import {
 	DEFAULT_INSTANCE_AI_PERMISSIONS,
 	type InstanceAiPermissions,
@@ -40,13 +38,16 @@ import DefaultEditorSetting from '@/experiments/openWorkflowInAssistant/componen
 import { useInstanceAiCloudBrowserExperiment } from '@/experiments/instanceAiCloudBrowser';
 import { isContextSkillsEnabled } from '@/features/settings/context/context.utils';
 import { customMcpServersEnabled } from '@/experiments/customMcpServers/customMcpServersEnabled';
+import { useEnvManagedSwitches } from '../composables/useEnvManagedSwitches';
 import { useInstanceAiConfiguration } from '../composables/useInstanceAiConfiguration';
 import { useInstanceCredentialTest } from '../composables/useInstanceCredentialTest';
 import { useInstanceAiSettingsStore } from '../instanceAiSettings.store';
 import { useSetupPageViewTelemetry } from '../instanceAiSetup.telemetry';
-import type { InstanceAiConnectionKind } from '../constants';
+import { INSTANCE_AI_SWITCH_ENV_VARS, type InstanceAiConnectionKind } from '../constants';
 import ConnectionDialog from '../components/settings/ConnectionDialog.vue';
+import LockableSwitchSettingsRow from '../components/settings/LockableSwitchSettingsRow.vue';
 import SandboxSettingsRow from '../components/settings/SandboxSettingsRow.vue';
+import SavedLoginsSettingsRows from '@/features/ai/instanceAi/components/settings/SavedLoginsSettingsRows.vue';
 
 const i18n = useI18n();
 const documentTitle = useDocumentTitle();
@@ -66,6 +67,8 @@ const {
 	searchState,
 } = useInstanceAiConfiguration();
 
+const { isEnvManaged, envManagedReason, isSandboxLockedOff } = useEnvManagedSwitches();
+
 const { isEnabled: isCloudBrowserExperimentEnabled } = useInstanceAiCloudBrowserExperiment();
 
 const DOCS_URL = 'https://docs.n8n.io/deploy/host-n8n/configure-n8n/set-up-n8n-assistant';
@@ -83,6 +86,9 @@ const showCloudBrowserRow = computed(
 		settingsStore.isAiGatewayEnabled &&
 		settingsStore.isAiGatewayCloudUbbEnabled &&
 		!settingsStore.isMultiMain,
+);
+const isCloudBrowserOn = computed(
+	() => !isOff.value && (store.settings?.cloudBrowserEnabled ?? true),
 );
 const isMcpAccessEnabled = computed(() => store.settings?.mcpAccessEnabled ?? true);
 const isSelfManaged = computed(() => !store.isProxyEnabled && !store.isCloudManaged);
@@ -136,7 +142,8 @@ const isSetupComplete = computed(
 		(isModelConfigured.value && isSandboxConfigured.value && searchState.value !== 'notset'),
 );
 const neverConfigured = computed(() => {
-	if (isEnabled.value) return false;
+	// The empty state offers to turn it on, which an env var that keeps it off would refuse.
+	if (isEnabled.value || isEnvManaged('enabled')) return false;
 	if (!isSelfManaged.value || !store.settings) return true;
 	return !isModelConfigured.value && !isSandboxConfigured.value && searchState.value === 'notset';
 });
@@ -338,6 +345,7 @@ async function nextSetupDialog(): Promise<InstanceAiConnectionKind | null> {
 	if (
 		showSandboxRow.value &&
 		!isSandboxEnvManaged.value &&
+		!isSandboxLockedOff.value &&
 		(!isSandboxConfigured.value || !(await savedCredentialWorks('sandbox')))
 	) {
 		return 'sandbox';
@@ -395,6 +403,17 @@ onMounted(() => {
 });
 
 async function enable() {
+	// Setup needs a sandbox, so it can't finish while an env var keeps the sandbox off.
+	if (showCredentialsRows.value && isSandboxLockedOff.value) {
+		toast.showMessage({
+			title: i18n.baseText('settings.n8nAgent.envManaged.sandboxOff.title'),
+			message: i18n.baseText('settings.n8nAgent.envManaged.sandboxOff.description', {
+				interpolate: { envVar: INSTANCE_AI_SWITCH_ENV_VARS.sandboxEnabled },
+			}),
+			type: 'warning',
+		});
+		return;
+	}
 	credentialsToTest = new Set(
 		showCredentialsRows.value && store.canManageInstanceCredentials ? ['model', 'sandbox'] : [],
 	);
@@ -533,7 +552,10 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 						:title="i18n.baseText('settings.n8nAgent.enable.label')"
 						:description="i18n.baseText('settings.n8nAgent.enable.description')"
 						:enabled="isSwitchOn"
-						:disabled="store.isSaving || isEnabling || isTestingCredential"
+						:disabled="
+							store.isSaving || isEnabling || isTestingCredential || isEnvManaged('enabled')
+						"
+						:disabled-reason="envManagedReason('enabled')"
 						switch-test-id="n8n-agent-enable-toggle"
 						@update:enabled="onEnabledChange"
 					/>
@@ -644,37 +666,31 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 						</template>
 					</N8nSettingsRow>
 
-					<N8nSettingsRow
+					<LockableSwitchSettingsRow
 						:title="i18n.baseText('settings.n8nAgent.browserUse.label')"
 						:description="i18n.baseText('settings.n8nAgent.browserUse.description')"
-					>
-						<template #action>
-							<N8nSwitch
-								:model-value="!isOff && (store.settings?.browserUseEnabled ?? true)"
-								:disabled="store.isSaving || isOff"
-								:aria-label="i18n.baseText('settings.n8nAgent.browserUse.label')"
-								data-test-id="n8n-agent-browser-use-toggle"
-								@update:model-value="handleBrowserUseToggle"
-							/>
-						</template>
-					</N8nSettingsRow>
+						:enabled="!isOff && (store.settings?.browserUseEnabled ?? true)"
+						:disabled="store.isSaving || isOff"
+						:lock-reason="isOff ? undefined : envManagedReason('browserUseEnabled')"
+						switch-test-id="n8n-agent-browser-use-toggle"
+						reason-test-id="n8n-agent-browser-use-env-reason"
+						@update:enabled="handleBrowserUseToggle"
+					/>
 
-					<N8nSettingsRow
+					<LockableSwitchSettingsRow
 						v-if="showCloudBrowserRow"
 						:class="{ [$style.dim]: isOff }"
 						:title="i18n.baseText('settings.n8nAgent.cloudBrowser.label')"
 						:description="i18n.baseText('settings.n8nAgent.cloudBrowser.description')"
-					>
-						<template #action>
-							<N8nSwitch
-								:model-value="!isOff && (store.settings?.cloudBrowserEnabled ?? true)"
-								:disabled="store.isSaving || isOff"
-								:aria-label="i18n.baseText('settings.n8nAgent.cloudBrowser.label')"
-								data-test-id="n8n-agent-cloud-browser-toggle"
-								@update:model-value="handleCloudBrowserToggle"
-							/>
-						</template>
-					</N8nSettingsRow>
+						:enabled="!isOff && (store.settings?.cloudBrowserEnabled ?? true)"
+						:disabled="store.isSaving || isOff"
+						:lock-reason="isOff ? undefined : envManagedReason('cloudBrowserEnabled')"
+						switch-test-id="n8n-agent-cloud-browser-toggle"
+						reason-test-id="n8n-agent-cloud-browser-env-reason"
+						@update:enabled="handleCloudBrowserToggle"
+					/>
+
+					<SavedLoginsSettingsRows v-if="showCloudBrowserRow" :disabled="!isCloudBrowserOn" />
 				</N8nSettingsRowGroup>
 			</N8nSettingsSection>
 

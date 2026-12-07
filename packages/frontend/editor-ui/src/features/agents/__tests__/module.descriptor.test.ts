@@ -15,6 +15,15 @@ vi.mock('../composables/useAgentsN8nChatFlag', () => ({
 	isAgentsN8nChatFlagEnabledOnceEvaluated: async () => flagEnabled,
 }));
 
+let variantC = false;
+let variantCChecks = 0;
+vi.mock('../composables/useAgentsN8nChatVariantC', () => ({
+	isAgentsN8nChatVariantCOnceEvaluated: async () => {
+		variantCChecks++;
+		return variantC;
+	},
+}));
+
 vi.mock('@/features/ai/instanceAi/composables/useInstanceAiAvailability', () => ({
 	useInstanceAiAvailable: () => ref(instanceAiAvailable),
 }));
@@ -57,6 +66,7 @@ beforeEach(() => {
 	setActivePinia(createTestingPinia());
 	flagEnabled = true;
 	instanceAiAvailable = true;
+	variantC = false;
 });
 
 describe('AgentsModule n8n Chat route', () => {
@@ -97,6 +107,39 @@ describe('AgentsModule n8n Chat route', () => {
 			expect(router.currentRoute.value.name).toBe(INSTANCE_AI_VIEW);
 		},
 	);
+
+	describe('in n8n Chat variant C', () => {
+		beforeEach(() => {
+			variantC = true;
+		});
+
+		it('redirects the agents library to the Assistant view', async () => {
+			const router = createTestRouter();
+
+			await router.push('/assistant/agents');
+
+			expect(router.currentRoute.value.name).toBe(INSTANCE_AI_VIEW);
+		});
+
+		it('goes home without waiting for the flags when the n8n Assistant is unavailable', async () => {
+			instanceAiAvailable = false;
+			variantCChecks = 0;
+			const router = createTestRouter();
+
+			await router.push('/assistant/agents');
+
+			expect(router.currentRoute.value.name).toBe(VIEWS.HOMEPAGE);
+			expect(variantCChecks).toBe(0);
+		});
+
+		it('still opens the agent chat page', async () => {
+			const router = createTestRouter();
+
+			await router.push('/assistant/agents/agent-1');
+
+			expect(router.currentRoute.value.name).toBe(AGENT_N8N_CHAT_VIEW);
+		});
+	});
 
 	it('requires the custom middleware (module availability check) on both routes', () => {
 		const agentN8nChatRoutes = (AgentsModule.routes ?? []).filter(

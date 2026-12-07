@@ -75,7 +75,7 @@ export const AiBuilderScrollToBottomKey: InjectionKey<() => void> = Symbol('Chat
  * it `false` to keep the legacy AI builder/assistant entry points for that
  * editor instead.
  */
-export type EditorFeature = 'aiAssistant' | 'aiBuilder' | 'askAi' | 'instanceAi';
+export type EditorFeature = 'aiAssistant' | 'aiBuilder' | 'instanceAi';
 /**
  * Per-editor host overrides. The AI features use enablement semantics
  * (`false` = superseded/off; omitted or `true` falls back to the editor's own
@@ -128,3 +128,10 @@ export const LogsPanelHostKey: InjectionKey<LogsPanelHost> = Symbol('LogsPanelHo
  */
 export const EmbeddedCanvasElementKey: InjectionKey<Readonly<Ref<HTMLElement | null>>> =
 	Symbol('EmbeddedCanvasElement');
+
+/**
+ * Tells if a parameter path, such as `parameters.options.timeout`, is new
+ * in the node version that the user selected.
+ */
+export const NodeVersionNewParameterKey: InjectionKey<(path: string) => boolean> =
+	Symbol('NodeVersionNewParameter');

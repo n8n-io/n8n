@@ -176,11 +176,17 @@ export function useAgentIntegrationStatus(projectId: string, agentId: string) {
 	const rootStore = useRootStore();
 	const state = getOrCreate(projectId, agentId);
 
-	async function fetchStatus(integrationTypes: string[]): Promise<void> {
+	async function fetchStatus(
+		integrationTypes: string[],
+		options: { force?: boolean } = {},
+	): Promise<void> {
 		// Dedupe concurrent fetches — mounting both consumers at once shouldn't
 		// fire two requests.
 		if (state.fetchInFlight) {
+			// A forced read follows a change the running request may predate (a publish):
+			// read again once it lands, instead of handing back the stale answer.
 			await state.fetchInFlight;
+			if (options.force) await fetchStatus(integrationTypes);
 			return;
 		}
 		state.fetchInFlight = (async () => {

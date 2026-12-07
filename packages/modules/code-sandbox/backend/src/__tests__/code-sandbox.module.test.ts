@@ -7,6 +7,7 @@ import { mock } from 'vitest-mock-extended';
 import { CodeSandboxBackend } from '../code-sandbox-backend';
 import { CodeSandboxModule } from '../code-sandbox.module';
 import { InvalidCodeSandboxConfigError } from '../errors/invalid-code-sandbox-config.error';
+import { ScopeClient } from '../scope-client';
 
 describe('CodeSandboxModule', () => {
 	beforeEach(() => {
@@ -19,6 +20,8 @@ describe('CodeSandboxModule', () => {
 			url: 'https://code-sandbox.example.com',
 			apiKey: 'secret',
 		});
+
+		Container.set(ScopeClient, mock<ScopeClient>());
 
 		new CodeSandboxModule(mockLogger(), config).start();
 

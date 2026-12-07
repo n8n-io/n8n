@@ -556,7 +556,7 @@ describe('SystemAgentChatController', () => {
 				agentId: AGENT_ID,
 				resourceId: 'system-chat:user-1',
 				// Uploads, and the files that the sandbox stored for the chat.
-				sources: ['system_chat', 'sandbox'],
+				sources: ['system_chat', 'sandbox', 'tool'],
 			});
 		});
 
@@ -617,7 +617,7 @@ describe('SystemAgentChatController', () => {
 			expect(attachments.listForSystemAgentThread).toHaveBeenCalledWith('thread-1', {
 				agentId: AGENT_ID,
 				resourceId: 'system-chat:user-1',
-				sources: ['system_chat', 'sandbox'],
+				sources: ['system_chat', 'sandbox', 'tool'],
 			});
 		});
 
@@ -851,6 +851,23 @@ describe('SystemAgentChatController', () => {
 			agentId: AGENT_ID,
 			threadId: 'thread-1',
 			userId: 'user-1',
+		});
+	});
+
+	it('reports the host metadata of the suspended run that a stop cancelled', async () => {
+		const { controller, systemAgents, orchestrator } = setup();
+		const suspendedHostMetadata = { assistantTurn: { runId: 'run-a' } };
+		systemAgents.findThreadIdOfRun.mockResolvedValue('thread-1');
+		systemAgents.findSuspendedHostMetadata.mockResolvedValue(suspendedHostMetadata);
+		orchestrator.cancelChatRun.mockResolvedValue(true);
+
+		await controller.cancelChatRun(request({}), mock<Response>(), AGENT_ID, 'run-1');
+
+		expect(systemAgents.reportUserStoppedTurn).toHaveBeenCalledWith({
+			agentId: AGENT_ID,
+			threadId: 'thread-1',
+			userId: 'user-1',
+			suspendedHostMetadata,
 		});
 	});
 
