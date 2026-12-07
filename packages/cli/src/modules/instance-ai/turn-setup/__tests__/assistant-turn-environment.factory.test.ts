@@ -59,7 +59,6 @@ function createSetupFactory() {
 				setupPanelEnabled: false,
 				setupPanelVariant: 'control',
 				folderExplorationEnabled: false,
-				credentialDescriptionsEnabled: false,
 				approvalModesEnabled: false,
 				instanceContextEnabled: false,
 				nodeUsageEnabled: false,
@@ -179,6 +178,23 @@ describe('AssistantTurnEnvironmentFactory', () => {
 			});
 		});
 
+		it('runs the node requests of the thread through the turn overrides', async () => {
+			const { factory, fields } = createSetupFactory();
+			const runNodeRequests = vi
+				.spyOn(fields.turnOverrides, 'runNodeRequests')
+				.mockImplementation(async (_threadId, work) => await work());
+
+			await factory.create(params, createRuntime());
+
+			const [, options] = fields.adapterService.createContext.mock
+				.calls[0] as unknown as Parameters<InstanceAiAdapterService['createContext']>;
+			expect(await options?.runNodeRequests?.(async () => 'looked up')).toBe('looked up');
+			expect(runNodeRequests).toHaveBeenCalledExactlyOnceWith(
+				params.threadId,
+				expect.any(Function),
+			);
+		});
+
 		it('reads the credential settings of the thread from the turn overrides on each call', async () => {
 			const { factory, fields } = createSetupFactory();
 			const { turnOverrides } = fields;
@@ -223,22 +239,36 @@ describe('AssistantTurnEnvironmentFactory', () => {
 			expect(runtime.onDomainAccessTracker).toHaveBeenCalledWith(context.domainAccessTracker);
 		});
 
-		it('wires helper usage billing into the context', async () => {
+		it('bills helper usage and gives its tokens to the runtime', async () => {
 			const { factory, fields } = createSetupFactory();
 			const claimer = vi.fn();
 			fields.creditService.helperUsageClaimer.mockReturnValue(claimer);
+			const recordModelUsage = vi.fn();
 
-			await factory.create(params, createRuntime());
+			await factory.create(params, createRuntime({ recordModelUsage }));
+			const [, options] = fields.adapterService.createContext.mock
+				.calls[0] as unknown as Parameters<InstanceAiAdapterService['createContext']>;
+			const report = {
+				helper: 'verification-simulation-fixtures',
+				model: 'anthropic/claude-haiku-4-5',
+				usage: { promptTokens: 30, completionTokens: 3, totalTokens: 33 },
+				reportId: 'report-1',
+			};
+			await options?.onHelperUsage?.(report);
 
 			expect(fields.creditService.helperUsageClaimer).toHaveBeenCalledWith(
 				params.user,
 				params.threadId,
 				params.runId,
 			);
-			expect(fields.adapterService.createContext).toHaveBeenCalledWith(
-				params.user,
-				expect.objectContaining({ onHelperUsage: claimer }),
-			);
+			expect(claimer).toHaveBeenCalledWith(report);
+			expect(recordModelUsage).toHaveBeenCalledWith([
+				expect.objectContaining({
+					model: 'anthropic/claude-haiku-4-5',
+					uncachedInput: 30,
+					output: 3,
+				}),
+			]);
 		});
 
 		it('gates the builder delegate on the user agent scopes in the thread project', async () => {
@@ -530,7 +560,7 @@ describe('AssistantTurnEnvironmentFactory', () => {
 				approvalModesEnabled: true,
 			});
 			fields.approvalModeService.resolveMode.mockReturnValue('auto');
-			const runtime = createRuntime();
+			const runtime = createRuntime({ recordModelUsage: vi.fn(), recordAutoApproval: vi.fn() });
 
 			const { context, orchestrationContext } = await factory.create(params, runtime);
 
@@ -552,6 +582,8 @@ describe('AssistantTurnEnvironmentFactory', () => {
 				resourceId: 'user-1',
 				memory: runtime.memory,
 				eventBus: runtime.eventBus,
+				recordModelUsage: runtime.recordModelUsage,
+				recordAutoApproval: runtime.recordAutoApproval,
 			});
 			// The judge model resolves on the first review, not at turn setup.
 			expect(fields.modelService.resolveApprovalJudgeModelConfig).not.toHaveBeenCalled();

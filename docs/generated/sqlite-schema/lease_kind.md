@@ -59,10 +59,14 @@ erDiagram
   datetime_3_ createdAt
   TEXT data
   varchar_64_ dataHash
+  INTEGER failedStartAttempts
   bigint fencingToken
   varchar_255_ key PK
+  VARCHAR_2048_ lastError
+  datetime_3_ lastErrorAt
   varchar_24_ leaseKind PK
   varchar leaseSessionId
+  datetime_3_ nextStartAttemptAt
   datetime_3_ readyAt
   datetime_3_ revokedAt
   datetime_3_ updatedAt

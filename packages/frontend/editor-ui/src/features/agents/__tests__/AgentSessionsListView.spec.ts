@@ -101,6 +101,7 @@ vi.mock('@n8n/i18n', () => ({
 					'agentSessions.origin.n8nChat': 'n8n Chat',
 					'agentSessions.origin.webhook': 'API',
 					'agentSessions.origin.publicApi': 'Public API',
+					'agentSessions.origin.mcpServer': 'MCP server',
 					'agentSessions.empty': 'No agent sessions',
 					'agentSessions.emptyDescription':
 						'Sessions will appear here after you preview your agent.',
@@ -134,15 +135,15 @@ vi.mock('@n8n/design-system', () => ({
 		template: '<span><span :data-icon="leadingIcon" /><slot /></span>',
 	},
 	N8nButton: { template: '<button><slot /><slot name="icon" /></button>' },
-	N8nCheckbox: {
-		props: ['modelValue', 'label'],
-		emits: ['update:modelValue'],
-		template:
-			'<label><input type="checkbox" :checked="modelValue" @change="$emit(\'update:modelValue\', $event.target.checked)" />{{ label }}</label>',
-	},
 	N8nIcon: { template: '<span :data-icon="icon" />', props: ['icon', 'size'] },
 	N8nIconButton: {
 		template: '<button v-bind="$attrs"><slot /></button>',
+	},
+	N8nSwitch: {
+		props: ['modelValue', 'label'],
+		emits: ['update:modelValue'],
+		template:
+			'<label><input type="checkbox" role="switch" :checked="modelValue" @change="$emit(\'update:modelValue\', $event.target.checked)" />{{ label }}</label>',
 	},
 	N8nTableBase: { template: '<table><slot /></table>' },
 	N8nText: {
@@ -738,6 +739,7 @@ describe('AgentSessionsListView', () => {
 		[{ source: 'workflow' }, 'Workflow', 'workflow'],
 		[{ source: 'webhook' }, 'API', 'plug'],
 		[{ source: 'public_api' }, 'Public API', 'plug'],
+		[{ source: 'mcp_server' }, 'MCP server', 'mcp'],
 		[{ source: 'subagent' }, 'Sub-agent', 'bot'],
 		[{ parentThreadId: 'parent-1', source: 'slack' }, 'Sub-agent', 'bot'],
 		[{ source: 'task' }, 'Schedule', 'clock'],

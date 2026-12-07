@@ -1291,6 +1291,7 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 				[...preferNewCredentialTypes, ...setupSelections.unavailableCredentialTypes],
 				setupSelections.resolvedCredentialsByNode,
 				compiled.newCredentialNames,
+				binding.managedAuthSwitches,
 			);
 			for (const [nodeName, selections] of Object.entries(
 				setupSelections.resolvedCredentialsByNode,
@@ -1590,6 +1591,7 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 						sourceHash,
 						setupPending: undefined,
 						setupScope: { workItemId: scopeWorkItemId, runId, nodeNames: changedNodeNames },
+						managedAuthSwitches: mockResult.managedAuthSwitches,
 						...(setupPreferences
 							? {
 									setupPreferences: {
@@ -1679,6 +1681,7 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 						type: 'workflow',
 						id: saved.id,
 						...(json.name ? { name: json.name } : {}),
+						change: operation === 'create' ? 'created' : 'modified',
 					});
 
 					trackWorkflowSourceBuild(context, {

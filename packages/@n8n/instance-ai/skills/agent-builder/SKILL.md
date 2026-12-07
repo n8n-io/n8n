@@ -9,6 +9,7 @@ description: >-
   requested artifact is no longer clear.
 shared_references:
   - credential-setup-with-browser-use
+  - data-source-schemas
 recommended_tool_groups:
   - agents
   - nodes
@@ -151,9 +152,34 @@ sub-agents:
 ## Supported channels and unsupported requests
 
 `agent-context({ type: "integrations" })` returns every chat channel that n8n
-Agents support, each with `capabilities`, `useIntegrationWhen`, and
-`useNodeToolWhen`. It is the authoritative source: a channel absent from its
-result is unsupported for Agents.
+Agents support, each with `capabilities`, `useIntegrationWhen`,
+`useNodeToolWhen`, and for most channels `setupSteps`. It is the authoritative
+source: a channel absent from its result is unsupported for Agents.
+
+## Channel setup
+
+- For a channel that needs a credential, the setup card always creates a new
+  one for this Agent. It cannot select an existing one. n8n Chat needs no
+  credential, and the API channel needs one only for Header Auth or JWT Auth.
+  Each Agent needs its own: a Slack
+  app, Telegram bot, Discord bot, Teams app, WhatsApp number, or Linear
+  application sends its events to one Agent only.
+- Never tell the user to pick, select, or reuse an existing credential, app, or
+  bot for a channel. This applies also when `agent_builder_list_credentials` or
+  an earlier message shows one with a matching type or name.
+- When you show a channel card, say in one sentence what the user needs for
+  this channel, from its `setupSteps`.
+- When the user asks how to finish the setup, or is stuck on a step, explain
+  the steps from that channel's `setupSteps` in plain words for a
+  non-technical user. Name the exact buttons and pages. Do not add steps that
+  `setupSteps` does not describe.
+- A channel without `setupSteps` has a card that explains itself. Tell the
+  user to follow the card, and do not invent steps.
+- A channel with `webhookUrlWarning` gets no messages on this instance, because
+  the platform cannot reach its webhook URL. Before you show its card, tell the
+  user this in plain words, with the fix from the warning. Then let the user
+  choose to set it up now or later. Do not hide the warning to finish the
+  setup.
 
 When the user asks for a channel that is not supported (for example Instagram
 or Facebook Messenger):
@@ -187,13 +213,19 @@ continue one, pass the exact `sessionId` from an earlier
 `agent_builder_call_agent` result. Never make one up.
 
 Do not call `agent_builder_call_agent` by default after a build. Run it through `call_tool` when
-the user reports a problem with the Agent: use it to reproduce the problem, and
-again to confirm your fix. It runs the configured tools and can have external side effects, so do
-not call it twice for the same check.
+the user asks to test the Agent or reports a problem with it: use it to reproduce the problem, and
+again to confirm your fix. When its result has `simulated: true`, external writes were simulated or
+blocked, so no real emails, messages, or writes were sent. When test runs are not available, it
+returns an error and nothing runs: tell the user to try the Agent in Preview chat instead.
+Describe simulated actions honestly as
+what the Agent would have done in the test run (for example, "in the test run it would have sent an
+email"), never as completed real actions.
 
 Run `agent_builder_call_agent` through `call_tool` to verify the Agent's behavior, not its channel
 integrations. After you configure a channel, tell the user to publish the
-Agent and message it from the connected platform to verify the channel.
+Agent and message it from the connected platform to verify the channel. For a
+channel with `webhookUrlWarning`, do not suggest this: the channel gets no
+messages until the webhook URL is public and the channel is set up again.
 
 Standard tool approvals pause `agent_builder_call_agent` until the user
 approves or rejects them in this chat. If it returns `approval_required` for an
@@ -298,7 +330,8 @@ During an initial build:
 - After `agent_builder_finish_setup`, end your reply with a short setup
   checklist for skipped or dismissed setup that is still unresolved. Write one
   line per item that names where to complete it in the Agent panel (channels:
-  the channel chip opens the setup modal), and offer to do it here in chat.
+  the channel chip opens the setup modal, where the user creates a new
+  credential for this Agent), and offer to do it here in chat.
 - Resolve checklist items in later turns as the user answers or completes them
   in the panel. Call `agent-context({ type: "config" })` first, because the user
   can fix an item there.
@@ -445,9 +478,10 @@ overall goal.
   chat-channel credential.
 - `agent_builder_configure_channel`: ALWAYS use this to configure a chat
   platform (Slack, Telegram, and so on) as an Agent channel, with a type from
-  `agent-context({ type: "integrations" })`. The setup UI creates and persists
-  the credential itself without publishing the Agent. During an initial build,
-  write the draft integration instead.
+  `agent-context({ type: "integrations" })`. The setup UI creates a new
+  credential and persists it without publishing the Agent. It cannot reuse an
+  existing credential (see Channel setup). During an initial build, write the
+  draft integration instead.
 - `ask_user`: the default way to ask the user anything else,
   including the target Agent's main provider, model, or LLM credential. Resolve
   a model answer by running `agent_builder_resolve_llm` through `call_tool`. Batch every question you
@@ -708,6 +742,9 @@ include the credential in the trailing `agent_builder_finish_setup` call.
    must publish first and stop. Do not retry.
 4. After a successful publish, confirm that the Agent is live. Do not send the
    user to the editor Publish button.
+5. If the result has `webhookUrlWarnings`, the Agent is published, but those
+   channels get no messages. Say this in the same reply, with the fix from the
+   warning. Do not tell the user to message the Agent in those channels.
 
 ## Agent UI labels
 

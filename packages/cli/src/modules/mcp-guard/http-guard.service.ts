@@ -20,6 +20,10 @@ import {
 const DEFAULT_ADMIN_URL = 'http://127.0.0.1:9093';
 const DEFAULT_GYM_URL = 'http://127.0.0.1:8083';
 
+// A real read is held in memory, as text, before it is copied. The largest Gmail message is about 34 MB
+// (a 25 MB attachment as base64). A larger answer, such as a file download, fails to read, and the gym answers.
+export const MAX_REAL_RESPONSE_BYTES = 50 * 1024 * 1024;
+
 const refusal = (status: number, text: string): Response => new Response(text, { status });
 
 /** Answers the network calls of a guarded node tool: a read from the gym, a write only from the gym. */
@@ -35,7 +39,11 @@ export class HttpGuardService {
 		// Real reads use the proxy and egress settings of the instance.
 		const fetchViaInstance = outboundHttp.transport({ proxy: 'env' }).asCustomFetch();
 		const send = async (req: CapturedRequest) =>
-			await sendToNetwork(req, { fetch: fetchViaInstance, timeoutMs: REQUEST_TIMEOUT_MS });
+			await sendToNetwork(req, {
+				fetch: fetchViaInstance,
+				timeoutMs: REQUEST_TIMEOUT_MS,
+				maxResponseBytes: MAX_REAL_RESPONSE_BYTES,
+			});
 		const admin = new SharedTenantAdmin(process.env.AI_GYM_NODES_URL ?? DEFAULT_ADMIN_URL);
 		const gymUrl = process.env.GYM_NODES_URL ?? DEFAULT_GYM_URL;
 		this.registries = new Map(

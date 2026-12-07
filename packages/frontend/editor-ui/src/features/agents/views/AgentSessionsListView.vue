@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import { n8nChatOriginLabelKey } from '../composables/useAgentsN8nChatVariantC';
 import { AGENT_SESSION_ASSISTANT_KEY } from '../components/agentBuilderInjectionKeys';
 import { useAgentConfirmationModal } from '../composables/useAgentConfirmationModal';
 import { useToast } from '@n8n/composables/useToast';
@@ -28,7 +29,7 @@ import { useRoute, useRouter } from 'vue-router';
 import {
 	N8nActionDropdown,
 	N8nButton,
-	N8nCheckbox,
+	N8nSwitch,
 	N8nBadge,
 	N8nTableBase,
 	N8nText,
@@ -275,10 +276,12 @@ function originPresentation(thread: AgentExecutionThread): OriginPresentation {
 			};
 		case 'mcp':
 			return { icon: 'flask-conical', label: i18n.baseText('agentSessions.origin.mcp') };
+		case 'mcp_server':
+			return { icon: 'mcp', label: i18n.baseText('agentSessions.origin.mcpServer') };
 		case 'workflow':
 			return { icon: 'workflow', label: i18n.baseText('agentSessions.origin.workflow') };
 		case 'n8n_chat_production':
-			return { icon: 'message-square', label: i18n.baseText('agentSessions.origin.n8nChat') };
+			return { icon: 'message-square', label: i18n.baseText(n8nChatOriginLabelKey()) };
 		case 'webhook':
 			return { icon: 'plug', label: i18n.baseText('agentSessions.origin.webhook') };
 		case 'public_api':
@@ -423,9 +426,9 @@ async function onFiltersChange(value: AgentSessionFilters) {
 <template>
 	<div :class="[$style.wrapper, { [$style.embedded]: props.embedded }]">
 		<div :class="$style.filters">
-			<N8nCheckbox
+			<N8nSwitch
 				v-model="sessionsStore.autoRefresh"
-				data-test-id="agent-sessions-auto-refresh-checkbox"
+				data-test-id="agent-sessions-auto-refresh-switch"
 				:label="i18n.baseText('executionsList.autoRefresh')"
 				@update:model-value="onAutoRefreshChange"
 			/>

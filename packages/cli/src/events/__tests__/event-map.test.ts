@@ -6,6 +6,9 @@ import type { ExecutionLimitsMetricsEventMap } from '@n8n/backend-module-executi
 import { EventService, type EventMap } from '@n8n/backend-services';
 import { expectTypeOf } from 'vitest';
 
+import type { KnowledgeEventMap } from '@/modules/knowledge/knowledge-events';
+import type { OAuthServerEventMap } from '@/modules/oauth-server/oauth-server.events';
+
 import type { AgentMetricsEventMap } from '../maps/agent-metrics.event-map';
 import type { AiEventMap } from '../maps/ai.event-map';
 import type { ExecutionDataEventMap } from '../maps/execution-data.event-map';
@@ -32,7 +35,9 @@ describe('CLI event map', () => {
 			PollTriggerMetricsEventMap &
 			SystemTaskMetricsEventMap &
 			ExecutionLedgerMetricsEventMap &
-			ExecutionLimitsMetricsEventMap;
+			ExecutionLimitsMetricsEventMap &
+			OAuthServerEventMap &
+			KnowledgeEventMap;
 
 		expectTypeOf<EventMap>().toMatchTypeOf<CliEventMap>();
 		expectTypeOf<CliEventMap>().toMatchTypeOf<EventMap>();

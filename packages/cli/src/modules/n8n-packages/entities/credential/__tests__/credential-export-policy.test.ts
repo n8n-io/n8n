@@ -4,10 +4,10 @@ import { selectCredentialDataForExport } from '../credential-export-policy';
 const dataThunk = (data: Record<string, unknown>) => vi.fn().mockResolvedValue(data);
 
 describe('selectCredentialDataForExport', () => {
-	describe('expression-values-only', () => {
+	describe('expressions-and-settings', () => {
 		it('keeps expression strings and drops literal siblings', async () => {
 			const result = await selectCredentialDataForExport(
-				'expression-values-only',
+				'expressions-and-settings',
 				dataThunk({
 					host: 'db.internal',
 					port: 5432,
@@ -27,7 +27,7 @@ describe('selectCredentialDataForExport', () => {
 
 		it('drops a literal that starts with = but is not an expression', async () => {
 			const result = await selectCredentialDataForExport(
-				'expression-values-only',
+				'expressions-and-settings',
 				dataThunk({ apiKey: '=foo', other: '={value}', broken: '={{}}' }),
 			);
 
@@ -36,7 +36,7 @@ describe('selectCredentialDataForExport', () => {
 
 		it('keeps a literal matching the expression pattern — the accepted boundary of the regex', async () => {
 			const result = await selectCredentialDataForExport(
-				'expression-values-only',
+				'expressions-and-settings',
 				dataThunk({ formula: '=SUM({{A1}})' }),
 			);
 
@@ -45,7 +45,7 @@ describe('selectCredentialDataForExport', () => {
 
 		it('recurses into objects and prunes literal keys, keeping surviving expressions', async () => {
 			const result = await selectCredentialDataForExport(
-				'expression-values-only',
+				'expressions-and-settings',
 				dataThunk({
 					nested: { deep: { token: '={{ $secrets.t }}', literal: 'x' } },
 					allExpressions: ['={{ $secrets.a }}', '={{ $secrets.b }}'],
@@ -61,7 +61,7 @@ describe('selectCredentialDataForExport', () => {
 
 		it('drops an array whose entry mixes a literal field with an expression', async () => {
 			const result = await selectCredentialDataForExport(
-				'expression-values-only',
+				'expressions-and-settings',
 				dataThunk({
 					headers: [{ name: 'Authorization', value: '={{ $secrets.h }}' }],
 					token: '={{ $secrets.t }}',
@@ -73,7 +73,7 @@ describe('selectCredentialDataForExport', () => {
 
 		it('omits an array when any entry filters out, so surviving entries never shift position', async () => {
 			const result = await selectCredentialDataForExport(
-				'expression-values-only',
+				'expressions-and-settings',
 				dataThunk({
 					keys: ['literal-key', '={{ $secrets.k }}'],
 					allExpressions: ['={{ $vars.a }}', '={{ $vars.b }}'],
@@ -85,7 +85,7 @@ describe('selectCredentialDataForExport', () => {
 
 		it('drops oauthTokenData at any depth', async () => {
 			const result = await selectCredentialDataForExport(
-				'expression-values-only',
+				'expressions-and-settings',
 				dataThunk({
 					oauthTokenData: { access_token: '={{ $secrets.fake }}' },
 					nested: {
@@ -100,7 +100,7 @@ describe('selectCredentialDataForExport', () => {
 
 		it('returns undefined for all-literal data, so the data key is omitted', async () => {
 			const result = await selectCredentialDataForExport(
-				'expression-values-only',
+				'expressions-and-settings',
 				dataThunk({ user: 'admin', password: 'hunter2' }),
 			);
 

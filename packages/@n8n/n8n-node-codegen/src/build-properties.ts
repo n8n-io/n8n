@@ -17,6 +17,10 @@ export const operationLabel = ({ summary, deprecated }: SpecOperation) =>
 
 const PARSED_JSON = '={{ typeof $value === "string" ? $value.parseJson() : $value }}';
 
+const DATE_TIME_WITH_OFFSET = '={{ $value ? DateTime.fromISO($value).toISO() : undefined }}';
+
+const DATE_TIME_HINT = 'Uses the workflow timezone';
+
 const LIMIT_DESCRIPTION = 'Max number of results to return';
 
 const ID_WORD = /\b[iI]d(s?)\b/g;
@@ -39,7 +43,7 @@ const displayNameOf = (text: string) =>
 
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'en');
 
-type Field = Pick<INodeProperties, 'type' | 'default' | 'options' | 'typeOptions'> & {
+type Field = Pick<INodeProperties, 'type' | 'default' | 'hint' | 'options' | 'typeOptions'> & {
 	value?: string;
 };
 
@@ -78,6 +82,14 @@ function fieldOf({ schema, location }: ApiParameter): Field {
 	}
 	switch (schema.type) {
 		case 'string':
+			if (schema.format === 'date-time') {
+				return {
+					type: 'dateTime',
+					default: '',
+					hint: DATE_TIME_HINT,
+					value: DATE_TIME_WITH_OFFSET,
+				};
+			}
 			return { type: 'string', default: typeof schema.default === 'string' ? schema.default : '' };
 		case 'integer':
 		case 'number':

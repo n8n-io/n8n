@@ -110,6 +110,7 @@ describe('SelfHealingAgentService', () => {
 		instanceAi: {
 			workflowSuggestionsEnabled: true,
 			thinkingEnabled: false,
+			maxOutputTokens: 20_000,
 			modelRequestLabels: true,
 		},
 		ai: {},
@@ -398,6 +399,7 @@ describe('SelfHealingAgentService', () => {
 			expect.objectContaining({
 				context: expect.objectContaining({ threadId: options.threadId, runId: options.runId }),
 				modelFetch,
+				maxOutputTokens: 20_000,
 				requestLabels: true,
 			}),
 		);

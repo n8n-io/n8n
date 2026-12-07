@@ -56,24 +56,24 @@ packages:
   - '!packages/quality/testing/playwright/fixtures/community-packages/packages/**'
 
 catalog:
-  '@ai-sdk/alibaba': ^2.0.75
-  '@ai-sdk/amazon-bedrock': ^5.0.123
-  '@ai-sdk/anthropic': ^4.0.87
-  '@ai-sdk/azure': ^4.0.109
-  '@ai-sdk/cohere': ^4.0.68
-  '@ai-sdk/deepseek': ^3.0.72
-  '@ai-sdk/gateway': ^4.0.123
-  '@ai-sdk/google': ^4.0.104
-  '@ai-sdk/google-vertex': ^5.0.121
-  '@ai-sdk/groq': ^4.0.69
-  '@ai-sdk/minimax': ^3.0.64
-  '@ai-sdk/mistral': ^4.0.71
-  '@ai-sdk/moonshotai': ^3.0.76
-  '@ai-sdk/openai': ^4.0.104
-  '@ai-sdk/openai-compatible': ^3.0.77
-  '@ai-sdk/otel': ^1.0.150
-  '@ai-sdk/provider': ^4.0.33
-  '@ai-sdk/provider-utils': ^5.0.67
+  '@ai-sdk/alibaba': ^2.0.96
+  '@ai-sdk/amazon-bedrock': ^5.0.151
+  '@ai-sdk/anthropic': ^4.0.112
+  '@ai-sdk/azure': ^4.0.134
+  '@ai-sdk/cohere': ^4.0.89
+  '@ai-sdk/deepseek': ^3.0.92
+  '@ai-sdk/gateway': ^4.0.158
+  '@ai-sdk/google': ^4.0.129
+  '@ai-sdk/google-vertex': ^5.0.150
+  '@ai-sdk/groq': ^4.0.89
+  '@ai-sdk/minimax': ^3.0.89
+  '@ai-sdk/mistral': ^4.0.92
+  '@ai-sdk/moonshotai': ^3.0.98
+  '@ai-sdk/openai': ^4.0.126
+  '@ai-sdk/openai-compatible': ^3.0.97
+  '@ai-sdk/otel': ^1.0.185
+  '@ai-sdk/provider': ^4.0.39
+  '@ai-sdk/provider-utils': ^5.0.86
   '@ai-sdk/xai': ^4.0.59
   '@asteasolutions/zod-to-openapi': 7.3.4
   '@astrojs/starlight': ^0.41.2
@@ -168,7 +168,7 @@ catalog:
   '@types/lodash': 4.17.17
   '@types/lodash-es': ^4.17.12
   '@types/luxon': 3.2.0
-  '@types/markdown-it': ^13.0.2
+  '@types/markdown-it': ^14.2.0
   '@types/markdown-it-link-attributes': '^3.0.5'
   '@types/mime-types': 3.0.1
   '@types/ms': 2.1.0
@@ -197,7 +197,7 @@ catalog:
   '@vitest/coverage-istanbul': 5.0.1
   '@vitest/coverage-v8': 5.0.1
   agent-browser: 0.26.0
-  ai: ^7.0.150
+  ai: ^7.0.185
   astro: ^7.2.0
   axios: 1.20.0
   basic-auth: 2.0.1
@@ -248,7 +248,7 @@ catalog:
   lodash-es: 4.18.1
   lru-cache: 11.5.1
   luxon: 3.7.2
-  markdown-it: ^13.0.2
+  markdown-it: ^14.3.3
   markdown-it-link-attributes: ^4.0.1
   mermaid: ^11.17.0
   mime-types: 3.0.2
@@ -311,7 +311,7 @@ catalog:
   zod-to-json-schema: 3.23.3
   knip: ^6.35.1
   openapi-types: 12.1.3
-  google-auth-library: 10.9.1
+  google-auth-library: 11.3.4
   rate-limit-redis: 4.3.1
   ioredis-mock: ^8.8.1
   '@types/ioredis-mock': 8.2.2
@@ -320,7 +320,7 @@ catalog:
   '@types/parseurl': 1.3.3
   pg-copy-streams: 7.0.0
   '@types/pg-copy-streams': 1.2.5
-  '@n8n/sandbox-client': 1.4.0
+  '@n8n/sandbox-client': 1.5.0
 
 catalogMode: strict
 
@@ -352,10 +352,10 @@ catalogs:
     pinia: ^2.2.4
     unplugin-icons: ^23.0.1
     vite-svg-loader: 5.1.0
-    vue: ^3.5.13
+    vue: ^3.5.27
     vue-chartjs: ^5.2.0
     vue-i18n: 11.4.14
-    vue-markdown-render: ^2.2.1
+    vue-markdown-render: ^2.3.1
     vue-router: ^4.5.0
     vue-tsc: ^2.2.8
   nanoid-v6:
@@ -402,6 +402,9 @@ overrides:
   '@browserbasehq/stagehand': npm:empty-npm-package@1.0.0
   sharp: npm:empty-npm-package@1.0.0
   ast-types: 0.16.1
+  'lib0@<0.2.119': 0.2.120
+  cross-spawn@6: 6.0.10
+  cross-spawn@7: 7.1.2
   baseline-browser-mapping: ^2.11.0
   '@azure/identity': 4.13.0
   '@azure/msal-node@5.0.0-beta.0 - 7.0': 7.1.0
@@ -497,8 +500,6 @@ overrides:
   socks@2: 2.8.9
   brace-expansion@5: 5.0.12
   '@tootallnate/once@2': 2.0.1
-  '@vue/server-renderer@3.5.26': 3.5.42
-  '@vue/shared@3.5.26': 3.5.42
   '@opentelemetry/exporter-prometheus@<=0.217.0': 0.217.0
   '@opentelemetry/sdk-node@<=0.217.0': 0.217.0
   '@daytona/sdk@0.205.1>@aws-sdk/client-s3': 3.808.0

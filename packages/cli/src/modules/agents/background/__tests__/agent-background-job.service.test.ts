@@ -851,6 +851,7 @@ describe('registerSubAgentJob', () => {
 				mock(),
 				service,
 				mock(),
+				mock(),
 			);
 			const context = {
 				projectId: 'project-1',

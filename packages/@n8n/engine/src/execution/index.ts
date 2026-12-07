@@ -40,6 +40,7 @@ export type {
 	ErrorWorkflowState,
 	ExecutionRecord,
 	ExecutionStore,
+	ExecutionWaitSummary,
 	NewExecutionRecord,
 	PrunableExecution,
 	PrunableExecutionQuery,

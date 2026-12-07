@@ -31,6 +31,38 @@ describe('toPackagesError', () => {
 		expect(error.hint).toBeUndefined();
 	});
 
+	it('explains Skill conflicts and preserves the original guidance and saved results', () => {
+		const details = {
+			issues: [{ type: 'skill-conflict', skillId: 'guide', message: 'The name is already used.' }],
+			skills: [{ localId: 'saved-skill', status: 'created' }],
+			counts: { skills: { created: 1 } },
+		};
+		const result = toPackagesError(
+			new ApiError(409, 'Import blocked', 'Review the selection.', details),
+		);
+		expect(result).toMatchObject({
+			details,
+			hint: expect.stringContaining('Skill guide: The name is already used.'),
+		});
+		expect(result).toMatchObject({ hint: expect.stringContaining('Review the selection.') });
+		expect(result).toMatchObject({ hint: expect.stringContaining('saved-skill') });
+	});
+
+	it('shows saved Skill IDs, statuses, and counts when no blocking issues exist', () => {
+		const details = {
+			issues: [],
+			skills: [{ localId: 'saved-skill', status: 'created' }],
+			counts: { skills: { created: 1 } },
+		};
+		const error = toPackagesError(new ApiError(500, 'Import failed', undefined, details));
+		expect(error).toMatchObject({
+			statusCode: 500,
+			message: 'Import failed',
+			details,
+			hint: expect.stringContaining('saved-skill'),
+		});
+		expect(error).toMatchObject({ hint: expect.stringContaining('"created": 1') });
+	});
 	it('explains Agent blockers and retains their structured details', () => {
 		const details = {
 			issues: [

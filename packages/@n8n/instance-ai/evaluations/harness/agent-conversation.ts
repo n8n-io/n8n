@@ -1,6 +1,6 @@
 // ---------------------------------------------------------------------------
-// Multi-turn Agent runs. A scenario with `userTurns` or
-// `sessions` talks to the Agent through a simulated user, one eval thread
+// Multi-turn Agent runs. A scenario with `sessions` (or the deprecated
+// `userTurns`) talks to the Agent through a simulated user, one eval thread
 // per session, all for the same simulated user (resource id). The server
 // keeps each thread (agent-execution.service.ts, `thread`).
 //
@@ -12,11 +12,13 @@
 
 import type {
 	InstanceAiEvalAgentExecutionResult,
+	InstanceAiEvalAgentMemoryState,
 	InstanceAiEvalAgentThreadTurn,
 } from '@n8n/api-types';
 import { isRecord } from '@n8n/utils/is-record';
 import { randomUUID } from 'node:crypto';
 
+import type { AgentApprovals } from './agent-run-schema';
 import type { ExecutionScenario, TranscriptStep, TranscriptTurn } from '../types';
 import type {
 	AgentUserContext,
@@ -27,12 +29,13 @@ import type {
 
 /** One thread the simulated user drives toward `goal`. `opening`: who writes the
  *  thread's first message — the seed (generated from the data setup, as a
- *  single-shot run does) or the simulated user, from the goal. */
-export interface AgentSessionPlan {
-	goal: string;
-	maxTurns: number;
-	opening: 'seed' | 'user';
-}
+ *  single-shot run does), the case (`firstMessage`, word for word), or the
+ *  simulated user, from the goal. `approvals` is sent on every turn of the
+ *  session; omitted, every approval is granted. */
+export type AgentSessionPlan = { goal: string; maxTurns: number; approvals?: AgentApprovals } & (
+	| { opening: 'seed' | 'user' }
+	| { opening: 'fixed'; firstMessage: string }
+);
 
 export interface AgentConversationTurn {
 	userMessage: string;
@@ -50,7 +53,7 @@ export interface AgentConversationSession {
 export interface AgentConversation {
 	resourceId: string;
 	sessions: AgentConversationSession[];
-	/** The scenario declares `sessions`, so the transcript marks each one, even a single one. */
+	/** The transcript marks each session (see `marksSessions`). */
 	usesSessions: boolean;
 }
 
@@ -74,20 +77,44 @@ export function withTurnCount(error: unknown, turnCount: number): AgentRunError 
 	return new AgentRunError(message, turnCount, { cause: error });
 }
 
+/** `awaitMemory`: wait for the turn's background memory work before the
+ *  response, because a later session of the same user follows. `approvals`:
+ *  the session's approval policy. */
 export type ExecuteAgentTurn = (
 	thread: InstanceAiEvalAgentThreadTurn,
+	options: { awaitMemory: boolean; approvals?: AgentApprovals },
 ) => Promise<InstanceAiEvalAgentExecutionResult>;
 
 /** The sessions a scenario runs, or undefined for a single-shot scenario. */
 export function agentSessionPlans(scenario: ExecutionScenario): AgentSessionPlan[] | undefined {
+	// A session's own policy replaces the scenario's.
+	const policy = (approvals: AgentApprovals | undefined) => {
+		const effective = approvals ?? scenario.approvals;
+		return effective === undefined ? {} : { approvals: effective };
+	};
 	if (scenario.sessions) {
-		return scenario.sessions.map(({ goal, maxTurns }) => ({ goal, maxTurns, opening: 'user' }));
+		return scenario.sessions.map(({ goal, maxTurns, firstMessage, approvals }) =>
+			firstMessage !== undefined
+				? { goal, maxTurns, opening: 'fixed', firstMessage, ...policy(approvals) }
+				: { goal, maxTurns, opening: 'user', ...policy(approvals) },
+		);
 	}
+	// Deprecated: one session that opens with the seed's message.
 	if (scenario.userTurns) {
 		const { goal, maxTurns } = scenario.userTurns;
-		return [{ goal, maxTurns, opening: 'seed' }];
+		return [{ goal, maxTurns, opening: 'seed', ...policy(undefined) }];
 	}
 	return undefined;
+}
+
+/**
+ * Whether the judge's transcript marks each session: when there are several,
+ * or when a session grades its own expectations ("In session 1: …"). A lone
+ * session graded by the scenario reads as one plain chat.
+ */
+export function marksSessions(scenario: ExecutionScenario): boolean {
+	const sessions = scenario.sessions ?? [];
+	return sessions.length > 1 || sessions.some((session) => (session.expectations ?? []).length > 0);
 }
 
 export function newEvalResourceId(): string {
@@ -96,6 +123,8 @@ export function newEvalResourceId(): string {
 
 interface ConversationContext {
 	resourceId: string;
+	awaitMemory?: boolean;
+	approvals?: AgentApprovals;
 	dataSetup: string;
 	user: AgentUserProxy;
 	executeTurn: ExecuteAgentTurn;
@@ -103,12 +132,14 @@ interface ConversationContext {
 
 /**
  * Run every session in order, each in a new thread for the same resource id.
- * A `userTurns` thread opens with the seed's message; every session of a
- * `sessions` scenario with the simulated user's own opening for its goal. A
- * failed turn ends the conversation.
+ * Each session opens as its plan says: with the seed's message, its fixed
+ * first message, or the simulated user's own opening for its goal. A failed
+ * turn ends the conversation.
  */
 export async function runAgentConversation(input: {
 	plans: AgentSessionPlan[];
+	/** Mark each session in the transcript (`marksSessions`). */
+	markSessions?: boolean;
 	dataSetup: string;
 	user: AgentUserProxy;
 	executeTurn: ExecuteAgentTurn;
@@ -124,16 +155,21 @@ export async function runAgentConversation(input: {
 				turns: [],
 			};
 			sessions.push(session);
-			await runSession(plan, index === input.plans.length - 1, session, earlier, context);
+			const last = index === input.plans.length - 1;
+			// Which turn ends a session is known only after the simulated user stops,
+			// so every turn of a session that another session follows waits for memory.
+			await runSession(plan, last, session, earlier, {
+				...context,
+				awaitMemory: !last,
+				approvals: plan.approvals,
+			});
 			if (session.turns.some((turn) => !turn.result.success)) break;
 		}
 	} catch (error) {
 		throw withTurnCount(error, countTurns(sessions));
 	}
 	await releaseWorld(sessions, context);
-	// Only `sessions` plans open with the simulated user's message (agentSessionPlans).
-	const usesSessions = input.plans.some((plan) => plan.opening === 'user');
-	return { resourceId: context.resourceId, sessions, usesSessions };
+	return { resourceId: context.resourceId, sessions, usesSessions: input.markSessions === true };
 }
 
 /**
@@ -149,12 +185,15 @@ async function releaseWorld(
 	const lastTurn = session?.turns.at(-1);
 	if (!session || !lastTurn || (lastTurn.final && lastTurn.result.success)) return;
 	try {
-		await context.executeTurn({
-			threadId: session.threadId,
-			resourceId: context.resourceId,
-			expectedTurn: session.turns.length + 1,
-			final: true,
-		});
+		await context.executeTurn(
+			{
+				threadId: session.threadId,
+				resourceId: context.resourceId,
+				expectedTurn: session.turns.length + 1,
+				final: true,
+			},
+			{ awaitMemory: false },
+		);
 	} catch {
 		// The server forgets the world after its idle TTL anyway.
 	}
@@ -196,9 +235,8 @@ async function runSession(
 			transcript: userTurnsOf(session.turns),
 			earlierSessions: earlier.map((done) => userTurnsOf(done.turns)),
 		});
-	const fromUser = plan.opening === 'user';
-	let message = fromUser ? await nextMessage() : undefined;
-	if (fromUser && message === undefined) return;
+	let message = await openingMessage(plan, nextMessage);
+	if (plan.opening !== 'seed' && message === undefined) return;
 	while (session.turns.length < plan.maxTurns) {
 		const expectedTurn = session.turns.length + 1;
 		const final = last && expectedTurn === plan.maxTurns;
@@ -213,18 +251,33 @@ async function runSession(
 	}
 }
 
+/** The session's first message; undefined lets the seed open it. */
+async function openingMessage(
+	plan: AgentSessionPlan,
+	fromUser: () => Promise<string | undefined>,
+): Promise<string | undefined> {
+	if (plan.opening === 'fixed') return plan.firstMessage;
+	return plan.opening === 'user' ? await fromUser() : undefined;
+}
+
 async function runTurn(
 	request: { threadId: string; expectedTurn: number; message?: string; final: boolean },
 	context: ConversationContext,
 ): Promise<AgentConversationTurn> {
 	const { threadId, expectedTurn, message, final } = request;
-	const result = await context.executeTurn({
-		threadId,
-		resourceId: context.resourceId,
-		expectedTurn,
-		...(message !== undefined ? { message } : {}),
-		...(final ? { final } : {}),
-	});
+	const result = await context.executeTurn(
+		{
+			threadId,
+			resourceId: context.resourceId,
+			expectedTurn,
+			...(message !== undefined ? { message } : {}),
+			...(final ? { final } : {}),
+		},
+		{
+			awaitMemory: context.awaitMemory === true,
+			...(context.approvals !== undefined ? { approvals: context.approvals } : {}),
+		},
+	);
 	throwIfTurnOutOfStep(result, expectedTurn);
 	const userMessage = result.thread?.userMessage ?? message ?? result.seed.openingMessage;
 	return { userMessage, result, ...(final ? { final } : {}) };
@@ -284,6 +337,8 @@ export function mergeConversationResult(
 			'FRAMEWORK ISSUE: the Agent conversation ran no turns — the simulated user wrote no opening message',
 		);
 	}
+	const memory = conversationMemory(results);
+	const sideCallUsage = results.flatMap((r) => r.sideCallUsage ?? []);
 	const inputTokens = sumOptional(results.map((r) => r.usage?.inputTokens));
 	const outputTokens = sumOptional(results.map((r) => r.usage?.outputTokens));
 	return {
@@ -299,19 +354,65 @@ export function mergeConversationResult(
 		...(inputTokens !== undefined || outputTokens !== undefined
 			? { usage: { inputTokens, outputTokens } }
 			: {}),
+		...(memory ? { memory } : {}),
+		...(sideCallUsage.length > 0 ? { sideCallUsage } : {}),
 	};
 }
 
+/** The memory stored after the last turn that reported it, with the memory
+ *  tasks of every turn; stale when the last memory turn could not read it,
+ *  unavailable when no memory turn could. Undefined when memory was off. */
+function conversationMemory(
+	results: InstanceAiEvalAgentExecutionResult[],
+): InstanceAiEvalAgentMemoryState | undefined {
+	const states = results.flatMap((r) => (r.memory ? [r.memory] : []));
+	const last = states[states.length - 1];
+	const lastMemoryTurn = results.filter((r) => r.memoryConfig !== undefined).at(-1);
+	if (!last) {
+		return lastMemoryTurn === undefined
+			? undefined
+			: {
+					observations: [],
+					episodicEntries: [],
+					pendingCandidates: 0,
+					tasks: [],
+					unavailable: true,
+				};
+	}
+	const stale = lastMemoryTurn !== undefined && lastMemoryTurn.memory === undefined;
+	return {
+		...last,
+		tasks: states.flatMap((state) => state.tasks),
+		...(stale ? { stale: true } : {}),
+	};
+}
+
+type ToolCallRecord = InstanceAiEvalAgentExecutionResult['toolCalls'][number];
+
+/** The user's answer to a call's approval request, when it asked for one. */
+function approvalStep(call: ToolCallRecord): TranscriptStep[] {
+	if (!call.autoApproved && !call.approvalDenied) return [];
+	return [
+		{
+			kind: 'confirmation',
+			toolName: call.tool,
+			resumeReason: 'the tool asked the user for approval',
+			approved: call.approvalDenied !== true,
+		},
+	];
+}
+
 function stepsOf(result: InstanceAiEvalAgentExecutionResult): TranscriptStep[] {
-	const toolSteps = result.toolCalls.map(
-		(call): TranscriptStep => ({
+	const toolSteps = result.toolCalls.flatMap((call): TranscriptStep[] => [
+		...approvalStep(call),
+		{
 			kind: 'tool-call',
 			toolName: call.tool,
 			...(isRecord(call.input) ? { args: call.input } : {}),
 			...(call.output !== undefined ? { result: call.output } : {}),
 			...(call.error ? { error: call.error } : {}),
-		}),
-	);
+		},
+	]);
 	return [...toolSteps, { kind: 'agent-text', text: result.finalText }];
 }
 

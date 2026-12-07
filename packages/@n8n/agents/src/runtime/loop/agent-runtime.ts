@@ -75,8 +75,10 @@ import { AgentMessageList, type SerializedMessageList } from '../model/message-l
 import { createModelTokenCounter } from '../model/model-token-counter';
 import { getEffectiveAnthropicCacheTtl } from '../model/prompt-cache';
 import { activateSkillDependencyTools } from '../skills/skill-dependency-tools';
+import type { MemoryTaskInfo } from '../memory/scoped-memory-task-runner';
 import { BackgroundTaskTracker } from '../state/background-task-tracker';
 import { AgentEventBus, type AgentAbortScope } from '../state/event-bus';
+import { OutputLimitReachedError } from '../model/output-limit-reached-error';
 import { generateRunId, RunStateManager, StaleResumeError } from '../state/run-state';
 import { startStreamSession } from '../streaming/stream-session';
 import type { StreamWriterGuard } from '../streaming/stream-writer-guard';
@@ -314,6 +316,25 @@ export class AgentRuntime {
 	async dispose(): Promise<void> {
 		this.eventBus.dispose();
 		await this.backgroundTasks.flush();
+	}
+
+	/**
+	 * Wait until no background task (title, observer, reflector, episodic
+	 * memory, side-call usage reports) is in flight, including tasks scheduled
+	 * while waiting, for a bounded number of rounds. Unlike `dispose()`,
+	 * nothing is torn down. True when nothing is left in flight.
+	 */
+	async waitForBackgroundTasks(): Promise<boolean> {
+		return await this.backgroundTasks.drain();
+	}
+
+	get pendingBackgroundTaskCount(): number {
+		return this.backgroundTasks.pendingCount;
+	}
+
+	/** Memory tasks (observer, reflector, episodic) that are queued or running. */
+	getInFlightMemoryTasks(): MemoryTaskInfo[] {
+		return this.memory.getInFlightMemoryTasks();
 	}
 
 	/** Return the latest state snapshot. */
@@ -1053,6 +1074,7 @@ export class AgentRuntime {
 			executionCounter: ctx.options?.executionCounter,
 			guardrails: ctx.options?.guardrails,
 			approvalContext: ctx.options?.approvalContext,
+			hostContext: ctx.options?.hostContext,
 			abortSignal: ctx.abortScope.signal,
 			isAborted: () => ctx.abortScope.isAborted,
 		};
@@ -1135,7 +1157,12 @@ export class AgentRuntime {
 		sink.onTurnFolded?.();
 
 		if (turn.aiFinishReason !== 'tool-calls') {
-			if (turn.errorReason) throw new Error(turn.errorReason.message);
+			if (turn.errorReason) {
+				const { message } = turn.errorReason;
+				throw turn.aiFinishReason === 'length'
+					? new OutputLimitReachedError(message, modelCallContext.outputLimit)
+					: new Error(message);
+			}
 			state.structuredOutput = turn.structuredOutput;
 			this.emitTurnEnd(turn.newMessages, extractSettledToolCalls(turn.newMessages));
 			state.reachedStopCondition = true;
@@ -1194,6 +1221,7 @@ export class AgentRuntime {
 			providerOptions: prompt.providerOptions,
 			outputSpec: staticContext.outputSpec,
 			maxOutputTokens: staticContext.maxOutputTokens,
+			outputLimit: staticContext.outputLimit,
 			aiSdkOptions: this.buildAiSdkOptions(tools.toolMap, options),
 			onInputRejected: this.createInputRejectionHandler(ctx),
 			onToolInputStart: this.createWorkspacePrewarmHandler(tools.toolMap),
