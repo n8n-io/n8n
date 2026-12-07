@@ -18,9 +18,11 @@ import { DEBOUNCE_TIME } from '@/app/constants';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { useSidebarLayout } from '@/app/composables/useSidebarLayout';
 import {
+	APP_NAV_LABELED_RAIL_WIDTH,
 	APP_NAV_PANEL_WIDTH,
 	APP_NAV_RAIL_WIDTH,
 } from '@/app/components/appNavigation/appNavigation.constants';
+import { useUIStore } from '@/app/stores/ui.store';
 import { getDebounceTime } from '@n8n/composables/useDebounce';
 import { useToast } from '@n8n/composables/useToast';
 import { provideThread, useInstanceAiStore } from './instanceAi.store';
@@ -483,9 +485,11 @@ function suppressPanelTransitionsUntilStableRender() {
 const threadAreaRef = useTemplateRef<HTMLElement>('threadArea');
 const { width: threadAreaWidth } = useElementSize(threadAreaRef);
 // On the Assistant pages the navigation docks its panel unless the user collapsed it.
-const mainSidebarOccupiedWidth = computed(() =>
-	isMainSidebarCollapsed.value ? APP_NAV_RAIL_WIDTH : APP_NAV_RAIL_WIDTH + APP_NAV_PANEL_WIDTH,
-);
+const uiStore = useUIStore();
+const mainSidebarOccupiedWidth = computed(() => {
+	const railWidth = uiStore.railLabelsShown ? APP_NAV_LABELED_RAIL_WIDTH : APP_NAV_RAIL_WIDTH;
+	return isMainSidebarCollapsed.value ? railWidth : railWidth + APP_NAV_PANEL_WIDTH;
+});
 const availableWidthForPinnedArtifactsPanel = computed(
 	() => windowWidth.value - mainSidebarOccupiedWidth.value,
 );

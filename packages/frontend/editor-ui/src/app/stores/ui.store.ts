@@ -133,6 +133,8 @@ export const useUIStore = defineStore(STORES.UI, () => {
 		},
 	});
 	const sidebarWidth = useLocalStorage(LOCAL_STORAGE_SIDEBAR_WIDTH, 200);
+	/** The navigation rail shows the name of each item under its icon. A choice for this browser. */
+	const railLabelsShown = useLocalStorage<boolean>('appNavigation.railLabels', false);
 	const currentView = ref<string>('');
 	const stateIsDirty = ref<boolean>(false);
 	// This tracks only structural changes without metadata (name or tags)
@@ -677,6 +679,7 @@ export const useUIStore = defineStore(STORES.UI, () => {
 		nodeViewInitialized,
 		addFirstStepOnLoad,
 		sidebarMenuCollapsed,
+		railLabelsShown,
 		sidebarWidth,
 		theme: computed(() => theme.value),
 		modalsById,

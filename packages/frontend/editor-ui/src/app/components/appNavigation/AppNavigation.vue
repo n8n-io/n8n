@@ -127,6 +127,7 @@ const {
 } = useAppNavigation();
 
 const isExpanded = computed(() => !(uiStore.sidebarMenuCollapsed ?? false));
+const railLabelsShown = computed(() => uiStore.railLabelsShown);
 
 // Pinning a floating panel keeps showing that item until the next navigation. A navigation
 // does not close the floating panel: it stays until the pointer leaves for the page, so a
@@ -509,7 +510,10 @@ onBeforeUnmount(() => {
 		ref="navigation"
 		data-app-navigation
 		:data-docked="isDocked"
-		:class="[$style.navigation, { [$style.expanded]: isExpanded }]"
+		:class="[
+			$style.navigation,
+			{ [$style.expanded]: isExpanded, [$style.railLabeled]: railLabelsShown },
+		]"
 		data-test-id="app-navigation"
 		@focusout="onFocusOut"
 		@keydown.esc="peek.close"
@@ -530,12 +534,13 @@ onBeforeUnmount(() => {
 					:class="[$style.railGroup, { [$style.railProjects]: group[0].group === 'project' }]"
 					v-bind="group[0].group === 'project' ? scrollMaskAttrs : {}"
 				>
+					<!-- With names shown, only a project name can be cut off, so only projects keep the tooltip. -->
 					<N8nTooltip
 						v-for="item in group"
 						:key="item.id"
 						:content="item.label"
 						placement="right"
-						:disabled="!isDocked"
+						:disabled="!isDocked || (railLabelsShown && item.group !== 'project')"
 						:show-after="300"
 					>
 						<!-- An item without a page, such as Projects, is a button that opens its panel. -->
@@ -561,17 +566,22 @@ onBeforeUnmount(() => {
 							@focus="peek.onItemEnter(item.id)"
 							@click="onRailItemClick(item)"
 						>
-							<ProjectIcon
-								:icon="railIcon(item.icon, item.id === selectedItemId)"
-								size="small"
-								border-less
-								color="text-dark"
-							/>
-							<span
-								v-if="item.id === INBOX_ITEM_ID && hasOpenInboxItems"
-								:class="$style.railDot"
-								data-test-id="app-nav-inbox-dot"
-							/>
+							<span :class="$style.railIcon">
+								<ProjectIcon
+									:icon="railIcon(item.icon, item.id === selectedItemId)"
+									size="small"
+									border-less
+									color="text-dark"
+								/>
+								<span
+									v-if="item.id === INBOX_ITEM_ID && hasOpenInboxItems"
+									:class="$style.railDot"
+									data-test-id="app-nav-inbox-dot"
+								/>
+							</span>
+							<span v-if="railLabelsShown" :class="$style.railLabel" aria-hidden="true">
+								{{ item.label }}
+							</span>
 						</component>
 					</N8nTooltip>
 					<!-- Shows where a project dragged from the Projects panel lands. -->
@@ -581,12 +591,17 @@ onBeforeUnmount(() => {
 						:aria-label="i18n.baseText('appNavigation.projects.dropHint')"
 						data-test-id="app-nav-drop-slot"
 					>
-						<ProjectIcon
-							:icon="pinDrag.draggedProject.value.icon"
-							size="small"
-							border-less
-							color="text-dark"
-						/>
+						<span :class="$style.railIcon">
+							<ProjectIcon
+								:icon="pinDrag.draggedProject.value.icon"
+								size="small"
+								border-less
+								color="text-dark"
+							/>
+						</span>
+						<span v-if="railLabelsShown" :class="$style.railLabel" aria-hidden="true">
+							{{ pinDrag.draggedProject.value.label }}
+						</span>
 					</div>
 				</div>
 				<div
@@ -603,6 +618,7 @@ onBeforeUnmount(() => {
 					v-if="isInsightsAvailable"
 					:content="i18n.baseText('mainSidebar.insights')"
 					placement="right"
+					:disabled="railLabelsShown"
 					:show-after="300"
 				>
 					<RouterLink
@@ -617,12 +633,17 @@ onBeforeUnmount(() => {
 						@mouseenter="peek.onLeave"
 						@click="onInsightsClick"
 					>
-						<ProjectIcon
-							:icon="{ type: 'icon', value: 'chart-column-decreasing' }"
-							size="small"
-							border-less
-							color="text-dark"
-						/>
+						<span :class="$style.railIcon">
+							<ProjectIcon
+								:icon="{ type: 'icon', value: 'chart-column-decreasing' }"
+								size="small"
+								border-less
+								color="text-dark"
+							/>
+						</span>
+						<span v-if="railLabelsShown" :class="$style.railLabel" aria-hidden="true">
+							{{ i18n.baseText('mainSidebar.insights') }}
+						</span>
 					</RouterLink>
 				</N8nTooltip>
 				<N8nTooltip
@@ -630,7 +651,7 @@ onBeforeUnmount(() => {
 					:key="item.id"
 					:content="item.label"
 					placement="right"
-					:disabled="!isDocked"
+					:disabled="!isDocked || railLabelsShown"
 					:show-after="300"
 				>
 					<RouterLink
@@ -650,12 +671,17 @@ onBeforeUnmount(() => {
 						@focus="peek.onItemEnter(item.id)"
 						@click="onRailItemClick(item)"
 					>
-						<ProjectIcon
-							:icon="railIcon(item.icon, item.id === selectedItemId)"
-							size="small"
-							border-less
-							color="text-dark"
-						/>
+						<span :class="$style.railIcon">
+							<ProjectIcon
+								:icon="railIcon(item.icon, item.id === selectedItemId)"
+								size="small"
+								border-less
+								color="text-dark"
+							/>
+						</span>
+						<span v-if="railLabelsShown" :class="$style.railLabel" aria-hidden="true">
+							{{ item.label }}
+						</span>
 					</RouterLink>
 				</N8nTooltip>
 				<!-- The lock links to the docs, so the tooltip holds only text. -->
@@ -768,9 +794,12 @@ onBeforeUnmount(() => {
 
 // Match the constants in `appNavigation.constants.ts`.
 $rail-width: 52px;
+$labeled-rail-width: 72px;
 $panel-width: 240px;
 
 .navigation {
+	--rail-width: #{$rail-width};
+
 	position: relative;
 	// The rail color shows behind the rounded corners of the docked panel, on every layout.
 	background-color: var(--app-shell--rail--color--background);
@@ -786,7 +815,7 @@ $panel-width: 240px;
 	display: flex;
 	flex-direction: column;
 	align-items: center;
-	width: $rail-width;
+	width: var(--rail-width);
 	flex: none;
 	padding-top: var(--spacing--2xs);
 }
@@ -848,6 +877,77 @@ $panel-width: 240px;
 	}
 
 	@include focus.focus-visible-ring-offset;
+}
+
+// Without names, the item is the icon box. With names, the box holds the icon only, and
+// the name sits under it.
+.railIcon {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.railLabel {
+	display: none;
+}
+
+// The names stack under the icons, so the rail grows wider. The state color moves from the
+// item to the icon box, and the name stays on the rail.
+.railLabeled {
+	--rail-width: #{$labeled-rail-width};
+
+	.railGroup,
+	.account {
+		gap: var(--spacing--3xs);
+	}
+
+	.railItem {
+		flex-direction: column;
+		gap: var(--spacing--5xs);
+		width: calc(var(--rail-width) - var(--spacing--3xs) * 2);
+		height: auto;
+		padding-bottom: var(--spacing--5xs);
+		background-color: transparent;
+	}
+
+	// Carries the Inbox dot, which then marks the icon box and not the whole item.
+	.railIcon {
+		position: relative;
+		width: var(--spacing--xl);
+		height: var(--spacing--xl);
+		flex: none;
+		border-radius: var(--radius);
+		background-color: var(--rail-item--state-color);
+	}
+
+	.railLabel {
+		display: block;
+		max-width: 100%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-size: var(--font-size--3xs);
+		line-height: var(--line-height--md);
+		color: var(--text-color--subtle);
+	}
+
+	.railItemActive .railLabel {
+		color: var(--text-color);
+		font-weight: var(--font-weight--medium);
+	}
+
+	// The dashed outline marks the icon box, like the state color.
+	.dropSlot {
+		border: none;
+
+		.railIcon {
+			border: var(--border-width, 1px) dashed var(--border-color);
+		}
+	}
+
+	.dropSlotOver .railIcon {
+		border-color: var(--border-color--strong);
+	}
 }
 
 // Marks the Inbox while it has open items. The ring cuts it out of the icon.
@@ -943,7 +1043,7 @@ $panel-width: 240px;
 	--floating-panel--gap: var(--spacing--3xs);
 	top: var(--floating-panel--gap);
 	bottom: var(--floating-panel--gap);
-	inset-inline-start: calc(#{$rail-width} + var(--floating-panel--gap));
+	inset-inline-start: calc(var(--rail-width) + var(--floating-panel--gap));
 	width: $panel-width;
 	border: 0.5px solid var(--app-shell--panel--border-color);
 	border-radius: var(--radius--sm);

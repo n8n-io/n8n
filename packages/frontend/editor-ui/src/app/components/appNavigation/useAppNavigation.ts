@@ -290,7 +290,7 @@ export function useAppNavigation() {
 		if (isAssistantAvailable.value) {
 			items.push({
 				id: ASSISTANT_ITEM_ID,
-				label: i18n.baseText('projects.menu.instanceAi'),
+				label: i18n.baseText('appNavigation.chat'),
 				icon: { type: 'icon', value: 'n8n-assistant' },
 				to: { name: INSTANCE_AI_VIEW },
 				group: 'main',
@@ -299,7 +299,7 @@ export function useAppNavigation() {
 		}
 		items.push({
 			id: OVERVIEW_ITEM_ID,
-			label: i18n.baseText('projects.menu.overview'),
+			label: i18n.baseText('appNavigation.home'),
 			icon: { type: 'icon', value: 'house' },
 			to: { name: VIEWS.HOMEPAGE },
 			group: 'main',

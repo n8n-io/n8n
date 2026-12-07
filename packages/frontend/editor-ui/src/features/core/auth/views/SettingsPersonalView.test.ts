@@ -488,6 +488,18 @@ describe('SettingsPersonalView', () => {
 		});
 	});
 
+	describe('when changing the navigation labels', () => {
+		it('should show the names in the rail at once', async () => {
+			uiStore.railLabelsShown = false;
+			const { getByTestId } = renderComponent({ pinia });
+			await waitAllPromises();
+
+			await userEvent.click(getByTestId('rail-labels-switch'));
+
+			expect(uiStore.railLabelsShown).toBe(true);
+		});
+	});
+
 	describe('when the account is managed via environment variables', () => {
 		beforeEach(() => {
 			usersStore.usersById[currentUser.id] = { ...currentUser, isManagedByEnv: true };

@@ -940,6 +940,18 @@ describe('AppNavigation', () => {
 			expect(queryByTestId('app-nav-back')).not.toBeInTheDocument();
 		});
 
+		it('shows the name under each rail icon when the user turned names on', async () => {
+			const { getByTestId, uiStore } = setup({ collapsed: false });
+			const overview = getByTestId('app-nav-overview');
+			expect(overview).not.toHaveTextContent('Overview');
+
+			uiStore.railLabelsShown = true;
+			await nextTick();
+
+			expect(overview).toHaveTextContent('Overview');
+			expect(getByTestId('app-nav-project')).toHaveTextContent('Marketing');
+		});
+
 		it('opens no floating panel on hover', async () => {
 			vi.useFakeTimers();
 			const { getByTestId, queryByTestId } = setup({ collapsed: false });
