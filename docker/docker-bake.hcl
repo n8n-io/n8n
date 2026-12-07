@@ -41,6 +41,9 @@ variable "DEBIAN_RUNTIME_IMAGE" {
 variable "N8N_BUILDER_IMAGE" {
   default = "n8nio/node-patched:26.13.0-6484e2d8092f46c7ce7a4fbd97847ba3cb539e72-dev@sha256:2bb25015cc92814809410aaab21ad5696a901a2f58c9bce6ed5faeafe4fd5f15"
 }
+variable "N8N_DEBIAN_BUILDER_IMAGE" {
+  default = "n8nio/node-patched:26.13.1-debian-5a77469a2f8a5de378cb0a4a361168208cfc6aee-dev@sha256:bf87d668cd7564035fc9759fd5dd406a7ca694ad62e5f0d24ee53b841522c50e"
+}
 variable "N8N_RUNTIME_IMAGE" {
   default = "n8nio/node-patched:26.13.0-6484e2d8092f46c7ce7a4fbd97847ba3cb539e72@sha256:c1ae64f56f1e54ef84bcd9e6205a8d167a929ae1e0f057bc6b8949ccdaa2212c"
 }
@@ -154,7 +157,7 @@ target "n8n-debian" {
   dockerfile = "docker/images/n8n/Dockerfile.debian"
   tags       = tags(N8N_DEBIAN_TAGS, "${IMAGE_BASE_NAME}:${IMAGE_TAG}-debian")
   args = {
-    BUILDER_IMAGE = DEBIAN_BUILDER_IMAGE
+    BUILDER_IMAGE = N8N_DEBIAN_BUILDER_IMAGE
     RUNTIME_IMAGE = DEBIAN_RUNTIME_IMAGE
   }
 }
