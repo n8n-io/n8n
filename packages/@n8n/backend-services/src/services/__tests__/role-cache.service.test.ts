@@ -1,5 +1,5 @@
 import { Logger } from '@n8n/backend-common';
-import { RoleRepository } from '@n8n/db';
+import { ProjectRelationRepository, RoleRepository } from '@n8n/db';
 import { staticRolesWithScope } from '@n8n/permissions';
 import type { MockedFunction } from 'vitest';
 import { mock } from 'vitest-mock-extended';
@@ -17,9 +17,15 @@ describe('RoleCacheService', () => {
 	const cacheService = mock<CacheService>();
 	const logger = mock<Logger>();
 	const roleRepository = mock<RoleRepository>();
+	const projectRelationRepository = mock<ProjectRelationRepository>();
 	const staticRolesMock = staticRolesWithScope as MockedFunction<typeof staticRolesWithScope>;
 
-	const roleCacheService = new RoleCacheService(cacheService, logger, roleRepository);
+	const roleCacheService = new RoleCacheService(
+		cacheService,
+		logger,
+		roleRepository,
+		projectRelationRepository,
+	);
 
 	const mockRoleScopeMap = {
 		project: {
@@ -245,6 +251,41 @@ describe('RoleCacheService', () => {
 			await roleCacheService.invalidateCache();
 
 			expect(cacheService.delete).toHaveBeenCalledWith('roles:scope-map');
+		});
+
+		it('should invalidate project-owner cache entries for each user personal project', async () => {
+			projectRelationRepository.getPersonalProjectsForUsers.mockResolvedValueOnce([
+				'project-1',
+				'project-2',
+			]);
+
+			await roleCacheService.invalidateProjectOwnerCacheForUsers(['user-1', 'user-2']);
+
+			expect(projectRelationRepository.getPersonalProjectsForUsers).toHaveBeenCalledWith([
+				'user-1',
+				'user-2',
+			]);
+			expect(cacheService.deleteFromHash).toHaveBeenCalledTimes(2);
+			expect(cacheService.deleteFromHash).toHaveBeenCalledWith('project-owner', 'project-1');
+			expect(cacheService.deleteFromHash).toHaveBeenCalledWith('project-owner', 'project-2');
+		});
+
+		it('should skip lookup and cache deletion when no user ids are provided', async () => {
+			await roleCacheService.invalidateProjectOwnerCacheForUsers([]);
+
+			expect(projectRelationRepository.getPersonalProjectsForUsers).not.toHaveBeenCalled();
+			expect(cacheService.deleteFromHash).not.toHaveBeenCalled();
+		});
+
+		it('should not delete from cache when users have no personal projects', async () => {
+			projectRelationRepository.getPersonalProjectsForUsers.mockResolvedValueOnce([]);
+
+			await roleCacheService.invalidateProjectOwnerCacheForUsers(['user-1']);
+
+			expect(projectRelationRepository.getPersonalProjectsForUsers).toHaveBeenCalledWith([
+				'user-1',
+			]);
+			expect(cacheService.deleteFromHash).not.toHaveBeenCalled();
 		});
 
 		it('should refresh cache with new data from database', async () => {

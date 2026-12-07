@@ -1583,6 +1583,58 @@ describe('RoleService', () => {
 					UserError,
 				);
 			});
+
+			it('should immediately reject unshared credentials for all assignees after removing a custom global role and reassigning them', async () => {
+				//
+				// ARRANGE
+				//
+				const createdRole = await roleService.createCustomRole({
+					displayName: 'Removable Global Credential Role',
+					roleType: 'global',
+					scopes: ['credential:list', 'credential:read', 'credential:use'],
+				});
+				const persistedRole = await roleRepository.findBySlug(createdRole.slug);
+				expect(persistedRole).not.toBeNull();
+
+				const credentialOwner = await createUser();
+				const credentialOwnerProject = await projectRepository.getPersonalProjectForUserOrFail(
+					credentialOwner.id,
+				);
+				const otherProjectCredential = await createCredentials(
+					{ name: 'Other Project Credential', type: 'httpHeaderAuth', data: '{}' },
+					credentialOwnerProject,
+				);
+
+				const assignee = await createUser({ role: persistedRole! });
+				const workflow = await createWorkflow(
+					{ nodes: [buildCredentialNode(otherProjectCredential)] },
+					assignee,
+				);
+
+				await expect(
+					permissionChecker.check(workflow.id, workflow.nodes, assignee.id),
+				).resolves.not.toThrow();
+				await flushAsyncCacheWrites();
+
+				//
+				// ACT
+				//
+				await roleService.removeCustomRole({
+					slug: createdRole.slug,
+					reassignRoleSlug: 'global:member',
+					userId: credentialOwner.id,
+				});
+
+				//
+				// ASSERT
+				//
+				await expect(
+					permissionChecker.check(workflow.id, workflow.nodes, assignee.id),
+				).rejects.toThrow(UserError);
+				await expect(permissionChecker.check(workflow.id, workflow.nodes)).rejects.toThrow(
+					UserError,
+				);
+			});
 		});
 	});
 

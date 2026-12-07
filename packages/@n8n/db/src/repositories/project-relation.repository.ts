@@ -74,14 +74,21 @@ export class ProjectRelationRepository extends BaseRepository<ProjectRelation> {
 	}
 
 	async getPersonalProjectsForUsers(userIds: string[]) {
-		const projectRelations = await this.find({
-			where: {
-				userId: In(userIds),
-				role: { slug: PROJECT_OWNER_ROLE_SLUG },
-			},
-		});
+		const projectIds: string[] = [];
+		for (const chunk of chunkIds([...new Set(userIds)])) {
+			const projectRelations = await this.find({
+				select: ['projectId'],
+				where: {
+					userId: In(chunk),
+					role: { slug: PROJECT_OWNER_ROLE_SLUG },
+				},
+			});
+			for (const { projectId } of projectRelations) {
+				projectIds.push(projectId);
+			}
+		}
 
-		return projectRelations.map((pr) => pr.projectId);
+		return projectIds;
 	}
 
 	async getAccessibleProjectsByRoles(userId: string, roles: string[], ctx: OperationContext = {}) {
