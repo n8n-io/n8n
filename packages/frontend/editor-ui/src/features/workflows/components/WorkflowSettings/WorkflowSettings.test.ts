@@ -1596,6 +1596,31 @@ describe('WorkflowSettingsVue', () => {
 			);
 		});
 
+		it('keeps keyboard focus in the credential resolver field after a clear', async () => {
+			workflowDocumentStore.setSettings({ credentialResolverId: 'resolver-1' });
+
+			const { getByTestId } = createComponent({ pinia });
+			await flushPromises();
+
+			const dropdown = getByTestId('workflow-settings-credential-resolver');
+			await waitFor(() => {
+				expect(within(dropdown).getByRole('combobox')).toHaveValue('Test Resolver 1');
+			});
+
+			within(dropdown).getByRole('button', { name: 'Clear selection' }).focus();
+			await userEvent.keyboard('{Enter}');
+			await flushPromises();
+
+			await waitFor(() => {
+				const combobox = within(getByTestId('workflow-settings-credential-resolver')).getByRole(
+					'combobox',
+				);
+				expect(combobox).toHaveValue('N8n Resolver');
+				expect(combobox).toHaveFocus();
+				expect(combobox).toHaveAttribute('aria-expanded', 'false');
+			});
+		});
+
 		it('should save with empty credentialResolverId when switching back to the system resolver', async () => {
 			workflowDocumentStore.setSettings({ credentialResolverId: 'resolver-1' });
 

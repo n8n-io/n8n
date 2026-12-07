@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, h } from 'vue';
+import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, h, useTemplateRef } from 'vue';
 import { useToast } from '@n8n/composables/useToast';
 import { usePostHog } from '@/app/stores/posthog.store';
 import type { ITimeoutHMS, IWorkflowSettings } from '@/Interface';
@@ -157,6 +157,7 @@ const workflowSettings = ref<IWorkflowSettings>({} as IWorkflowSettings);
 const credentialResolverOpen = ref(false);
 const credentialResolverFieldKey = ref(0);
 const credentialResolverSearchTerm = ref('');
+const credentialResolverField = useTemplateRef('credentialResolverField');
 const CREATE_CREDENTIAL_RESOLVER = '__create_credential_resolver__';
 const originalBinaryMode = ref<undefined | WorkflowSettingsBinaryMode>(undefined);
 
@@ -198,7 +199,7 @@ const selectedResolverId = computed({
 		if (value === CREATE_CREDENTIAL_RESOLVER) return;
 		// A clear empties the input, but the getter falls back to the system resolver.
 		// Remount the field so it shows the label of that fallback.
-		if (value === undefined) remountCredentialResolverField();
+		if (value === undefined) void remountCredentialResolverFieldAfterClear();
 		// Don't persist when the user (re)selects the system resolver — it's the
 		// implicit fallback already, and storing the id would tie the workflow to
 		// a specific seeded row.
@@ -899,6 +900,16 @@ function remountCredentialResolverField() {
 	credentialResolverSearchTerm.value = '';
 }
 
+// The remount drops the old input before the clear handler of the field can focus it.
+// Focus the new input, so keyboard users stay in the field.
+async function remountCredentialResolverFieldAfterClear() {
+	remountCredentialResolverField();
+	await nextTick();
+	credentialResolverField.value?.focusOnInput();
+	// The field opens its list on focus. A clear must leave the list closed.
+	credentialResolverOpen.value = false;
+}
+
 const handleCreateNewResolver = async () => {
 	credentialResolverOpen.value = false;
 	// Closing through `open` skips the close step of the field. Remount it, so it drops
@@ -1488,6 +1499,7 @@ onBeforeUnmount(() => {
 						<ElCol :span="14" class="ignore-key-press-canvas">
 							<div :class="$style['credential-resolver-container']">
 								<N8nCombobox2
+									ref="credentialResolverField"
 									:key="credentialResolverFieldKey"
 									v-model="selectedResolverId"
 									v-model:open="credentialResolverOpen"
