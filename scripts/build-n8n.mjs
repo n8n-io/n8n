@@ -256,23 +256,23 @@ try {
 		).map((doc) => doc.toJS()?.packages),
 	);
 	const virtualStoreDir = path.join(config.compiledAppDir, 'node_modules/.pnpm');
-	const scopeDir = path.join(config.compiledAppDir, 'node_modules/@napi-rs');
 	const bindingTarballDir = await fs.mkdtemp(path.join(os.tmpdir(), 'n8n-napi-bindings-'));
-	for (const name of ['canvas', 'image']) {
+	/** Adds the Linux bindings of `wrapper` for both image architectures. */
+	const addLinuxBindings = async (wrapper, bindingName) => {
 		const entries = (await fs.readdir(virtualStoreDir)).filter((e) =>
-			e.startsWith(`@napi-rs+${name}@`),
+			e.startsWith(`${wrapper.replace('/', '+')}@`),
 		);
 		// One top-level directory per binding holds one version only.
 		if (entries.length !== 1) {
-			throw new Error(`Expected one @napi-rs/${name} in the closure, found ${entries.length}`);
+			throw new Error(`Expected one ${wrapper} in the closure, found ${entries.length}`);
 		}
 		const { optionalDependencies } = await fs.readJson(
-			path.join(virtualStoreDir, entries[0], 'node_modules/@napi-rs', name, 'package.json'),
+			path.join(virtualStoreDir, entries[0], 'node_modules', wrapper, 'package.json'),
 		);
 		for (const arch of ['x64', 'arm64']) {
-			const binding = `@napi-rs/${name}-linux-${arch}-musl`;
+			const binding = bindingName(arch);
 			const version = optionalDependencies[binding];
-			if (!version) throw new Error(`@napi-rs/${name} does not list ${binding}`);
+			if (!version) throw new Error(`${wrapper} does not list ${binding}`);
 
 			const expected = lockfilePackages[`${binding}@${version}`]?.resolution?.integrity;
 			if (!expected) throw new Error(`pnpm-lock.yaml has no integrity for ${binding}@${version}`);
@@ -284,13 +284,23 @@ try {
 			if (integrity !== expected) {
 				throw new Error(`${binding}@${version} does not match the pnpm-lock.yaml integrity`);
 			}
-			const bindingDir = path.join(scopeDir, `${name}-linux-${arch}-musl`);
+			const bindingDir = path.join(config.compiledAppDir, 'node_modules', binding);
 			await fs.ensureDir(bindingDir);
 			await $`tar -xzf ${path.join(bindingTarballDir, filename)} -C ${bindingDir} --strip-components=1`;
 		}
+	};
+	for (const name of ['canvas', 'image']) {
+		await addLinuxBindings(`@napi-rs/${name}`, (arch) => `@napi-rs/${name}-linux-${arch}-musl`);
 	}
-	await fs.remove(bindingTarballDir);
 	echo(chalk.green('✅ musl bindings added'));
+
+	// The AI Gym has the same shape: its native addon is an optional dependency for each
+	// platform. One Linux addon runs on glibc and on musl. Without the addon, an instance
+	// with `N8N_AGENTS_SIMULATION_BACKEND=gym` cannot simulate tools in agent test chats.
+	echo(chalk.yellow('INFO: Adding Linux addons for @n8n/ai-gym...'));
+	await addLinuxBindings('@n8n/ai-gym', (arch) => `@n8n/ai-gym-linux-${arch}`);
+	await fs.remove(bindingTarballDir);
+	echo(chalk.green('✅ AI Gym addons added'));
 
 	// Strip test/example/benchmark dirs shipped inside production deps that lack a
 	// `files` field in their package.json. These are valid runtime deps but their
@@ -480,6 +490,9 @@ try {
 		'*/@napi-rs/canvas-linux-arm64-musl/*.node',
 		'*/@napi-rs/image-linux-x64-musl/*.node',
 		'*/@napi-rs/image-linux-arm64-musl/*.node',
+		// Agent test chats on the Gym backend cannot simulate tools without these.
+		'*/@n8n/ai-gym-linux-x64/aigym.node',
+		'*/@n8n/ai-gym-linux-arm64/aigym.node',
 	];
 
 	echo(chalk.yellow('INFO: Verifying Runtime assets'));
