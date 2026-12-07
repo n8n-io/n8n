@@ -8,7 +8,7 @@ import { computed, useCssModule } from 'vue';
 
 import type { SelectItemOverflow, SelectItemSlots, SelectOptionBase } from './Select.types';
 import Icon from '../../../components/N8nIcon/Icon.vue';
-import IconOrEmojiGlyph from '../../../components/N8nIconPicker/IconOrEmojiGlyph.vue';
+import IconOrEmojiGlyph from '../../../components/N8nIcon/IconOrEmojiGlyph.vue';
 
 defineOptions({ inheritAttrs: false });
 
@@ -17,7 +17,7 @@ type SelectItemComponentProps = SelectOptionBase & {
 	strokeWidth?: number;
 	/**
 	 * How the label fits when it is wider than the row.
-	 * @defaultValue 'truncate'
+	 * @default 'truncate'
 	 */
 	itemOverflow?: SelectItemOverflow;
 };

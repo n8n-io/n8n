@@ -69,25 +69,31 @@ export type SelectProps<M extends boolean = false> = Omit<
 	id?: string;
 	placeholder?: string;
 	/**
-	 * @defaultValue 'small'
+	 * @default 'small'
 	 */
 	size?: SelectSizes;
 	items?: SelectItem[];
 	defaultValue?: SelectModelValue<M>;
 	modelValue?: SelectModelValue<M>;
 	multiple?: M & boolean;
+	/**
+	 * @default 'default'
+	 */
 	variant?: SelectVariants;
 	/** Leading visual when the selected item has no icon. */
 	icon?: IconOrEmoji;
+	/**
+	 * @default false
+	 */
 	clearable?: boolean;
 
-	/** The distance in pixels from the trigger. @defaultValue 4 */
+	/** The distance in pixels from the trigger. @default 4 */
 	sideOffset?: number;
 
 	/**
 	 * Preferred alignment of the dropdown against the trigger.
 	 * Use `end` to line the menu up with the trigger's end edge (the right edge in LTR).
-	 * @defaultValue 'start'
+	 * @default 'start'
 	 */
 	align?: SelectContentProps['align'];
 
@@ -99,7 +105,7 @@ export type SelectProps<M extends boolean = false> = Omit<
 	 * `trigger` matches the trigger width.
 	 * `content` sizes the menu to its labels. The menu stays at least `--spacing--4xl` wide.
 	 * The content width tokens override either value.
-	 * @defaultValue 'trigger'
+	 * @default 'trigger'
 	 */
 	menuWidth?: SelectMenuWidth;
 
@@ -108,7 +114,7 @@ export type SelectProps<M extends boolean = false> = Omit<
 	 * `wrap` breaks the label onto more than one line.
 	 * `truncate` keeps the label on one line and ends it with an ellipsis.
 	 * The trigger label always stays on one line.
-	 * @defaultValue 'truncate'
+	 * @default 'truncate'
 	 */
 	itemOverflow?: SelectItemOverflow;
 };

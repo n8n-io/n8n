@@ -48,22 +48,54 @@ export type ComboboxItem<TValue extends ComboboxValue = ComboboxValue> =
 	| ComboboxOptionBase<TValue>
 	| ComboboxStructuralItem<TValue>;
 
-export type ComboboxProps = Omit<ComboboxRootProps<ComboboxValue>, 'dir' | 'openOnFocus'> &
-	Pick<ComboboxContentProps, 'side' | 'sideOffset' | 'align'> & {
-		size?: ComboboxSizes;
-		/** Leading visual when the selected item has no icon. */
-		icon?: IconOrEmoji;
-		placeholder?: string;
-		autoFocus?: boolean;
-		emptyText?: string;
-		items?: ComboboxItem[];
-		contentClass?: string;
-		id?: string;
-		clearable?: boolean;
-		loading?: boolean;
-		teleported?: boolean;
-		portalTarget?: string | HTMLElement;
-	};
+export type ComboboxProps = Omit<
+	ComboboxRootProps<ComboboxValue>,
+	'dir' | 'openOnFocus' | 'resetSearchTermOnBlur'
+> & {
+	/**
+	 * @default 'large'
+	 */
+	size?: ComboboxSizes;
+	/**
+	 * @default 'bottom'
+	 */
+	side?: ComboboxContentProps['side'];
+	/**
+	 * The distance in pixels from the trigger.
+	 * @default 4
+	 */
+	sideOffset?: ComboboxContentProps['sideOffset'];
+	/**
+	 * @default 'start'
+	 */
+	align?: ComboboxContentProps['align'];
+	/** Leading visual when the selected item has no icon. */
+	icon?: IconOrEmoji;
+	placeholder?: string;
+	autoFocus?: boolean;
+	emptyText?: string;
+	items?: ComboboxItem[];
+	contentClass?: string;
+	id?: string;
+	/**
+	 * @default false
+	 */
+	clearable?: boolean;
+	/**
+	 * @default false
+	 */
+	loading?: boolean;
+	/**
+	 * @default true
+	 */
+	teleported?: boolean;
+	portalTarget?: string | HTMLElement;
+	/**
+	 * Reset the search text when the field loses focus.
+	 * @default true
+	 */
+	resetSearchTermOnBlur?: boolean;
+};
 
 export type ComboboxEmits = ComboboxRootEmits<ComboboxValue | ComboboxValue[] | undefined> & {
 	/**

@@ -2,8 +2,8 @@
 import { computed } from 'vue';
 
 import type { IconColor, IconSize } from '../../types/icon';
-import Icon from '../N8nIcon/Icon.vue';
-import { isIconOrEmoji, type IconOrEmoji } from './types';
+import { isIconOrEmoji, type IconOrEmoji } from '../N8nIconPicker/types';
+import Icon from './Icon.vue';
 
 defineOptions({ name: 'IconOrEmojiGlyph' });
 

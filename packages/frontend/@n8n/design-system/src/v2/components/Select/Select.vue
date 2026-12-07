@@ -34,7 +34,7 @@ import type {
 } from './Select.types';
 import N8nSelectItem from './SelectItem.vue';
 import Icon from '../../../components/N8nIcon/Icon.vue';
-import IconOrEmojiGlyph from '../../../components/N8nIconPicker/IconOrEmojiGlyph.vue';
+import IconOrEmojiGlyph from '../../../components/N8nIcon/IconOrEmojiGlyph.vue';
 
 defineOptions({ inheritAttrs: false });
 
