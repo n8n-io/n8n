@@ -15,80 +15,97 @@ About a dozen algorithms read the edges on that basis: validation, loop rules, s
 gathering, completion and successor queries.
 
 In engine v1, sub-nodes such as a chat model, a memory or a tool connect to a root node, such as
-an AI Agent, over typed connections (`ai_languageModel`, `ai_tool` and others). The root node
-pulls them while it runs. The converter keeps only the nodes that the trigger reaches over `main`
-connections, so it drops all sub-nodes, and the agent step fails at run time.
+an AI Agent, over typed connections (`ai_languageModel`, `ai_tool` and others). There are
+**inline sub-nodes** that the root node runs directly inline (for example `ai_languageModel`) and
+**spawnable sub-nodes** for which the root node returns an `EngineRequest` to run them via the
+engine (for example `ai_tool`). Certain sub-nodes can have further sub-nodes.
 
-With ADR-20261123-steps-declare-actions-that-the-engine-runs-as-steps, a tool node runs as a
+The converter only keeps main edges and hence the engine v2 graph does not contain
+information about sub-nodes and their relationships. Nodes that rely on sub-nodes cannot run.
+
+With ADR-20261123-steps-declare-actions-that-the-engine-runs-as-steps, a sub-node can run as a
 spawned step, so it must be a node of the graph.
 
 ## Decision
 
-1. **The graph has a list of attachments next to its edges.** An attachment names a sub-node, the
-   node it attaches to, a kind and an input index. The kind is the v1 connection type, and the
-   engine treats it as an opaque string.
-2. **A sub-node is a graph node of the new type `attached`.** It has the same configuration as a
-   `v1-node`. The engine never plans it from edges, never uses it as a trigger and never creates
-   a step for it when the execution starts. It runs as a step only when an action targets it. Other
-   sub-nodes, such as a chat model or a memory, run inside the root node's step, as in engine v1
-   (decision 6).
-3. **No algorithm that follows the edges changes.** Attachments are not edges. Code that picks nodes
-   because no edge leaves them, such as the terminal nodes of a sub-execution, skips `attached`
-   nodes.
-4. **The engine validates attachments.** Both ends exist. An `attached` node has no edge. Each
-   `attached` node leads, through attachments, to a node that the trigger reaches. Attachments
-   have no cycles.
-5. **An action must target an `attached` node that leads, through attachments, to the declaring
-   step's node.** Each attachment on that path must have a kind that the node it attaches to allows
-   as a target. For example, a tool that a human approval gates attaches to the approval node, and
-   the approval node attaches to the agent. The converter stores the allowed kinds with the graph,
-   so the check does not depend on the run that declares the actions. The engine compares the
-   strings and does not read them. A node that allows target kinds can also declare actions. For
-   a v1 node, the converter infers both from its `ai_tool` attachments. An action can name the
-   node that its target attaches to, and that attachment must be on a valid path. Without that
-   name, the engine takes the direct attachment to the declaring step's node. If there is none, it
-   takes the first valid path in the order of the attachment list. The choice sets where the run
-   is shown. It never decides whether an approval runs: the declaring node does.
-6. **The converter adds the sub-nodes of every node it keeps, recursively.** It drops disabled
-   sub-nodes and every attachment whose node it drops. A node cannot be both a sub-node and a
-   node that the trigger reaches over `main`. The converter rejects such a workflow. The shim
-   turns attachments back into v1 connections, so a root node reads its sub-nodes as in engine v1.
-7. **A graph without attachments has none.** Graphs stored before this decision stay valid.
+1. **The engine knows only about spawnable sub-nodes.** Inline sub-nodes are not in the graph.
+   The sub-nodes keep their regular type, usually `v1-node`. The converter filters out connections 
+   to inline sub-nodes based on the connection type.
+2. **Spawnable sub-nodes are connected to their root node via an attachment.** Not via a regular
+   edge. An attachment links a spawnable sub-node to the nearest node above it that declares
+   actions. The converter flattens through nodes that do not declare actions, such as approvals.
+   An attachment simply names its sub-node and its root node.
+3. **The engine checks that a root node is allowed to spawn a given sub-node step.** It reads
+   the attachments for this. It does not need to walk the graph.
+4. **The converter adds the full sub-node graph information into the root node's config.** The
+   shim can then pass this on to the node in a v1 compatible format including the hierarchical
+   structure. Sub-nodes with sub-nodes get the respective sub-tree into their config, too.
+5. **Attachments are not regular edges.** Edge walking algorithms do not follow them. Nodes
+   that are only connected to via attachments are not considered as terminal nodes.
+6. **The converter validates the sub-node graph. NOT the engine.** The converter drops disabled
+   sub-nodes. The converter rejects the following cases:
+    - A node reached over a sub-node and a main connection.
+    - A sub-node relation that does not match the allowed kinds of connections of its parent and
+      child.
+    - A sub-node cannot be a trigger.
+    - Cyclic sub-node graphs.
+
+The converter turns this v1 workflow:
 
 ```mermaid
 flowchart LR
   T[Trigger] --> A[AI Agent]
   A --> R[Respond]
-  M[Chat model]:::att -. "ai_languageModel 0" .-> A
-  S[Search tool]:::att -. "ai_tool 0" .-> A
-  C[Calculator tool]:::att -. "ai_tool 0" .-> A
-  classDef att stroke-dasharray: 4 4
+  M[Chat model] -. ai_languageModel .-> A
+  S[Search tool] -. ai_tool .-> A
+  P[Approval] -. ai_tool .-> A
+  G[Gated tool] -. ai_tool .-> P
 ```
 
-Solid arrows are edges. Dashed arrows are attachments.
+into this engine v2 graph:
+
+```mermaid
+flowchart LR
+  T[Trigger] --> A["AI Agent<br/>(config holds the sub-node tree)"]
+  A --> R[Respond]
+  S[Search tool] -. attachment .-> A
+  P[Approval] -. attachment .-> A
+  G[Gated tool] -. attachment .-> A
+```
+
+Solid arrows are edges. Dashed arrows are v1 sub-node connections in the first diagram and
+attachments in the second. The chat model is an inline sub-node, so it is only in the agent's
+config. The approval does not declare actions, so the gated tool attaches to the agent.
 
 ## Alternatives Considered
 
+- **Store all sub-nodes and the full sub-node relations inside the graph.** Rejected, because
+  the engine would store and validate a hierarchy it never acts on, and the shim needs the
+  sub-node tree in a v1 shape anyway.
 - **Typed edges in the list of edges.** Rejected, because an attachment does not do what an edge
   does. An edge carries data and decides whether its target runs. An attachment does neither.
   With typed edges, every algorithm that reads edges would need a filter on the edge type. A
   missing filter would fail without an error, for example as settlement that waits forever for a
   sub-node. A separate list keeps that difference in the graph type.
-- **Keep the sub-nodes inside the root node's configuration.** Rejected, because the engine does
-  not read node configuration. A relation that the engine checks must be in the graph. Here, the
-  engine could not check action targets, and tool runs would have no graph node to name their
+- **Keep the sub-nodes only inside the root node's configuration.** Rejected, because the engine
+  does not read node configuration. A relation that the engine checks must be in the graph. Here,
+  the engine could not check action targets, and tool runs would have no graph node to name their
   steps.
 - **Sub-nodes as graph nodes without edges, with the connections in the root's configuration.**
   Rejected for the same reason. The relation between the nodes would be outside the graph, so the
-  engine could not check an action's target. This option would need fewer changes, and it could
-  migrate to attachments.
+  engine could not check an action's target.
 
 ## Consequences
 
+- The converter needs to be aware of which sub-node connection types lead to sub-nodes that
+  can run on the engine as spawned steps and which don't.
 - The stored graph and the graph type in the API between the control plane and the data plane
   change.
-- Chat model and memory nodes become graph nodes, but they are never action targets.
-- A sub-node that two roots share is one node with two attachments, for example one chat model
+- The configuration of a spawnable sub-node exists twice: in its graph node and in the root
+  node's config. The shim uses the root node's config. The engine uses the graph node's config.
+- The shim needs to resolve expressions inside inline sub-nodes.
+- Chat model and memory nodes are not in the graph and hence never action targets.
+- A sub-node that two roots share is one node with two attachments, for example one tool
   that two agents use.
 - In a manual run, a pinned sub-node that is an action target answers every action with its
   pinned output and does not run. The caller supplies the pinned output with the start request, as
@@ -101,8 +118,6 @@ Solid arrows are edges. Dashed arrows are attachments.
   Live updates and the read build this view with the same code.
 - A sub-node that runs inside its root's step, such as a chat model, records its runs and token
   usage in engine v1. ADR-20261123-record-sub-node-runs-as-settled-steps decides where they go.
-- The target check allows any node on a path of allowed kinds. A tool of a nested agent is on such
-  a path too, so the check alone cannot stop the outer agent from calling it.
 
 ## Links
 
