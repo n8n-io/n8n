@@ -2861,6 +2861,13 @@ describe('InstanceAiSettingsService', () => {
 					'gpt-5.4',
 				),
 			).toThrow('carries a user name or a password');
+			// A save applies the same check, so a connection that cannot run is not stored
+			expect(() =>
+				INSTANCE_AI_MODEL_CREDENTIAL_POLICY.validate?.({
+					type: 'customModelEndpointApi',
+					data: { url: 'https://gateway.example.com/v1', authentication: 'oauth2', tokenUrl: '' },
+				}),
+			).toThrow('no usable Token URL');
 		});
 
 		it('builds a model config from an instance credential that is not assigned', async () => {

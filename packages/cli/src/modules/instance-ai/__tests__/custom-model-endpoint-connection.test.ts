@@ -36,4 +36,18 @@ describe('CustomModelEndpointConnection', () => {
 		);
 		expect(sent).toEqual(['Bearer token-1', 'Bearer token-1']);
 	});
+
+	it('gives each credential its own placeholder key', () => {
+		const connection = new CustomModelEndpointConnection(mock<OutboundHttp>());
+		const config = (headerValue: string) =>
+			connection.fromCredential({
+				url: 'https://gateway.example.com/v1',
+				authentication: 'none',
+				gatewayHeaders: { headers: [{ name: 'x-team', value: headerValue }] },
+			});
+
+		// The model factory keeps the API route of an endpoint by URL and key
+		expect(config('a').apiKey).toBe(config('a').apiKey);
+		expect(config('a').apiKey).not.toBe(config('b').apiKey);
+	});
 });

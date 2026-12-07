@@ -457,7 +457,7 @@ export function useCredentialForm(options: UseCredentialFormOptions) {
 			if (!type.__overwrittenProperties?.includes(property.name)) {
 				credentialData.value = {
 					...credentialData.value,
-					[property.name]: property.default as CredentialInformation,
+					[property.name]: deepCopy(property.default) as CredentialInformation,
 				};
 			}
 		}

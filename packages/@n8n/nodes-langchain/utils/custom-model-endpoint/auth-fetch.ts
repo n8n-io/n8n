@@ -1,4 +1,5 @@
 import { createRefreshingAuthFetch, proxyFetch } from '@n8n/ai-utilities';
+import { UnexpectedError } from '@n8n/errors';
 import {
 	assertUrlAllowed,
 	getCredentialAllowedDomains,
@@ -117,16 +118,21 @@ export function createEndpointAuthFetch(options: {
 	requestHeaders?: Record<string, string>;
 	/** Values to filter out of the answer, besides those of the credential. */
 	secrets?: string[];
+	/** Required for an OAuth2 login. The caller owns the token and the checks of the token request. */
 	tokenSource?: AccessTokenSource;
 	assertAllowedUrl?: (url: string) => void | Promise<void>;
 }): typeof fetch {
-	const { endpoint, baseFetch, requestHeaders = {}, secrets = [], assertAllowedUrl } = options;
-	// The token request carries its own deadline and never redirects, so it takes the transport as is
-	const tokenSource =
-		options.tokenSource ??
-		(endpoint.login.type === 'oauth2'
-			? createClientCredentialsTokenSource(endpoint.login, baseFetch)
-			: undefined);
+	const {
+		endpoint,
+		baseFetch,
+		requestHeaders = {},
+		secrets = [],
+		tokenSource,
+		assertAllowedUrl,
+	} = options;
+	if (endpoint.login.type === 'oauth2' && !tokenSource) {
+		throw new UnexpectedError('An OAuth2 login needs a token source');
+	}
 
 	const resolveHeaders = async () =>
 		buildRequestHeaders({

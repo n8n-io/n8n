@@ -68,7 +68,10 @@ import {
 export { INSTANCE_AI_DAYTONA_CREDENTIAL_POLICY, INSTANCE_AI_N8N_SANDBOX_CREDENTIAL_POLICY };
 
 import { InstanceAiCloudBrowserService } from './browser/instance-ai-cloud-browser.service';
-import { CustomModelEndpointConnection } from './custom-model-endpoint-connection';
+import {
+	CustomModelEndpointConnection,
+	readCustomModelEndpoint,
+} from './custom-model-endpoint-connection';
 import {
 	type SavedLoginPolicy,
 	toSavedLoginSite,
@@ -181,7 +184,15 @@ function validateModelCredential({
 	data: Record<string, unknown>;
 }): void {
 	// This type signs in with more than a key, so the URL is the one field that every login needs
-	if (type === 'customModelEndpointApi') return requireHttpUrl(type, data, 'url');
+	if (type === 'customModelEndpointApi') {
+		requireHttpUrl(type, data, 'url');
+		try {
+			readCustomModelEndpoint(data);
+		} catch (error) {
+			throw new UnprocessableRequestError(ensureError(error).message);
+		}
+		return;
+	}
 	const apiKey = data.apiKey;
 	if (typeof apiKey === 'string' && apiKey.trim().length > 0) return;
 	const urlField = URL_FIELD_MAP[type];

@@ -7,6 +7,7 @@ import {
 	createEndpointAuthFetch,
 	readCustomModelEndpointCredential,
 	type AccessTokenSource,
+	type EndpointCredential,
 	type OAuth2Login,
 } from '@n8n/n8n-nodes-langchain/custom-model-endpoint';
 import { LruCache } from '@n8n/utils/lru-cache';
@@ -16,12 +17,24 @@ import { createAiProxyFetch } from '@/utils/ai-proxy-fetch';
 
 /**
  * The OpenAI client needs a key and reads `OPENAI_API_KEY` without one. The transport
- * wrapper removes the header that the client builds from this value.
+ * wrapper removes the header that the client builds from this value. Each credential gets
+ * its own value, because the model factory remembers the API route of an endpoint by URL and key.
  */
 const UNUSED_API_KEY = 'unused';
 
 /** A token source holds the client secret, so a changed or discarded login must not stay for good. */
 const MAX_TOKEN_SOURCES = 20;
+
+function digest(value: unknown): string {
+	return createHash('sha256').update(JSON.stringify(value)).digest('base64url');
+}
+
+/** Reads the credential, and refuses a URL that the transport cannot use. */
+export function readCustomModelEndpoint(data: Record<string, unknown>): EndpointCredential {
+	const endpoint = readCustomModelEndpointCredential(data);
+	assertEndpointUrls(endpoint);
+	return endpoint;
+}
 
 /** Turns a Custom Model Endpoint credential into the connection part of a model config. */
 @Service()
@@ -36,20 +49,19 @@ export class CustomModelEndpointConnection {
 	fromCredential(
 		data: Record<string, unknown>,
 	): Pick<EndpointModelConfig, 'url' | 'apiKey' | 'wrapFetch'> {
-		const endpoint = readCustomModelEndpointCredential(data);
-		assertEndpointUrls(endpoint);
+		const endpoint = readCustomModelEndpoint(data);
 		const tokenSource =
 			endpoint.login.type === 'oauth2' ? this.tokenSourceFor(endpoint.login) : undefined;
 
 		return {
 			url: endpoint.baseUrl,
-			apiKey: UNUSED_API_KEY,
+			apiKey: `${UNUSED_API_KEY}-${digest(endpoint)}`,
 			wrapFetch: (baseFetch) => createEndpointAuthFetch({ endpoint, baseFetch, tokenSource }),
 		};
 	}
 
 	private tokenSourceFor(login: OAuth2Login): AccessTokenSource {
-		const key = createHash('sha256').update(JSON.stringify(login)).digest('base64url');
+		const key = digest(login);
 		let source = this.tokenSources.get(key);
 		if (!source) {
 			this.tokenFetch ??= createAiProxyFetch(this.outboundHttp);

@@ -357,6 +357,12 @@ describe('InstanceAiOnboardingWizard', () => {
 				modelName: 'gateway-model',
 			}),
 		);
+		await waitFor(() => expect(store.save).toHaveBeenCalledWith(false));
+		expect(store.setField).toHaveBeenCalledWith(
+			'modelConnection',
+			expect.objectContaining({ type: 'customModelEndpointApi' }),
+		);
+		expect(store.setField).toHaveBeenCalledWith('modelName', 'gateway-model');
 	});
 
 	it('asks for the key again when a custom connection of an OpenAI credential changes', async () => {

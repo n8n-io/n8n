@@ -99,7 +99,7 @@ describe('ConnectionDialog', () => {
 		expect(getByTestId('n8n-agent-model-name-input')).toBeVisible();
 		expect(getByTestId('n8n-agent-model-api-key-input')).toBeVisible();
 
-		// The custom option shows the fields of its credential type in place of the API key
+		// The custom option has no API key field of its own. The wizard test covers its fields.
 		await fireEvent.click(inputFor(provider));
 		await fireEvent.click(await findByText('instanceAi.onboarding.model.customProvider'));
 		expect(queryByTestId('n8n-agent-model-api-key-input')).toBeNull();
