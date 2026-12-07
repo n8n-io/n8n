@@ -2607,12 +2607,23 @@ export class InstanceAiAdapterService {
 			const { EngineV2RunAwaiter } = await import(
 				'@/modules/engine-v2/engine-v2-run-awaiter.service.js'
 			);
+			const onStarted = (startedId: string) => {
+				emitWorkflowExecuted(runData, workflowId, startedId).catch((error: unknown) => {
+					logger.warn('Failed to record the Assistant run in the audit log', {
+						workflowId,
+						executionId: startedId,
+						error,
+					});
+				});
+			};
 			const { executionId, outcome } = await runNodeRequests(
 				async () =>
-					await Container.get(EngineV2RunAwaiter).runAndWait(runData, { timeoutMs, abortSignal }),
+					await Container.get(EngineV2RunAwaiter).runAndWait(runData, {
+						timeoutMs,
+						abortSignal,
+						onStarted,
+					}),
 			);
-			// The v2 engine returns the execution id only after the wait.
-			await emitWorkflowExecuted(runData, workflowId, executionId);
 			const waitOutcome = await settleEngineV2Wait(executionId, workflowId, outcome, timeoutMs);
 			return { executionId, waitOutcome };
 		};

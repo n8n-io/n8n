@@ -8564,8 +8564,9 @@ describe('createExecutionAdapter on engine v2', () => {
 		const executionList = mock<ExecutionListService>();
 		harness.engineV2Dispatcher.routesToEngineV2.mockReturnValue(true);
 		const engineV2Runs = mock<EngineV2RunAwaiter>();
-		engineV2Runs.runAndWait.mockImplementation(async (runData) => {
+		engineV2Runs.runAndWait.mockImplementation(async (runData, { onStarted }) => {
 			await harness.mockWorkflowRunner.run(runData);
+			onStarted?.(V2_ID as ExecutionIdV2);
 			return {
 				executionId: V2_ID as ExecutionIdV2,
 				outcome: options?.outcome ?? { kind: 'finished', status: 'success' },
@@ -8598,12 +8599,9 @@ describe('createExecutionAdapter on engine v2', () => {
 			expect(runData.pinData.Trigger).toBeDefined();
 		});
 
-		it('records the run in the audit log with the engine v2 execution id', async () => {
-			const { adapter, mockEventService } = createV2Harness();
-
-			await adapter.run('wf-1');
-
-			expect(mockEventService.emit).toHaveBeenCalledWith(
+		it('records the run in the audit log with the engine v2 execution id before the run ends', async () => {
+			const { adapter, engineV2Runs, mockEventService } = createV2Harness();
+			const auditEvent = [
 				'workflow-executed',
 				expect.objectContaining({
 					user: expect.objectContaining({ id: 'user-1' }),
@@ -8611,7 +8609,22 @@ describe('createExecutionAdapter on engine v2', () => {
 					executionId: V2_ID,
 					source: 'assistant',
 				}),
+			] as const;
+			engineV2Runs.runAndWait.mockImplementation(async (_runData, { onStarted }) => {
+				onStarted?.(V2_ID as ExecutionIdV2);
+				await vi.waitFor(() => expect(mockEventService.emit).toHaveBeenCalledWith(...auditEvent));
+				return {
+					executionId: V2_ID as ExecutionIdV2,
+					outcome: { kind: 'finished', status: 'success' },
+				};
+			});
+
+			await adapter.run('wf-1');
+
+			const auditCalls = mockEventService.emit.mock.calls.filter(
+				([name]) => name === 'workflow-executed',
 			);
+			expect(auditCalls).toHaveLength(1);
 		});
 
 		it('waits for the end of the run without polling, and reads the result from the data plane', async () => {
@@ -8632,6 +8645,7 @@ describe('createExecutionAdapter on engine v2', () => {
 			expect(engineV2Runs.runAndWait).toHaveBeenCalledWith(expect.anything(), {
 				timeoutMs: 300,
 				abortSignal: undefined,
+				onStarted: expect.any(Function),
 			});
 			expect(reader.findOne).toHaveBeenCalledTimes(1);
 			expect(reader.findOne).toHaveBeenCalledWith(V2_ID, expect.any(Function));
@@ -8815,18 +8829,24 @@ describe('createExecutionAdapter on engine v2', () => {
 
 			expect(engineV2Runs.runAndWait).toHaveBeenCalledWith(
 				expect.objectContaining({ pushRef: 'push-1' }),
-				{ timeoutMs: 300_000, abortSignal: undefined },
+				{ timeoutMs: 300_000, abortSignal: undefined, onStarted: expect.any(Function) },
 			);
 		});
 
 		it('tracks the failed run and passes on the error when the engine v2 wait cannot start', async () => {
-			const { adapter, dataPlane, engineV2Runs, mockTelemetry } = createV2Harness({
-				threadId: 'thread-1',
-			});
+			const { adapter, dataPlane, engineV2Runs, mockEventService, mockTelemetry } = createV2Harness(
+				{
+					threadId: 'thread-1',
+				},
+			);
 			const failure = new OperationalError('Engine v2 could not subscribe to the lifecycle events');
 			engineV2Runs.runAndWait.mockRejectedValue(failure);
 
 			await expect(adapter.run('wf-1', undefined)).rejects.toBe(failure);
+			expect(mockEventService.emit).not.toHaveBeenCalledWith(
+				'workflow-executed',
+				expect.anything(),
+			);
 			expect(mockTelemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
 				expect.objectContaining({ workflow_id: 'wf-1', status: 'error', error: failure.message }),
