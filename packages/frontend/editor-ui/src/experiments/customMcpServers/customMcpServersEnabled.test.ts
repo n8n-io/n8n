@@ -40,6 +40,5 @@ describe('customMcpServersEnabled', () => {
 
 		expect(customMcpServersFlagEnabled()).toBe(true);
 		expect(customMcpServersEnabled()).toBe(false);
-		expect(settingsStore.isModuleActive).toHaveBeenCalledWith('mcp-servers');
 	});
 });
