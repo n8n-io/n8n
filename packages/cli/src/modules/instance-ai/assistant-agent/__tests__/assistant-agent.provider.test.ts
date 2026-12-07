@@ -17,8 +17,8 @@ import type {
 	SystemAgentResumeTurn,
 	SystemAgentSandboxFiles,
 	SystemAgentStartTurn,
+	SystemAgentThreadScope,
 } from '@/modules/agents/system-agents/system-agent.types';
-import type { AgentExecutionThread } from '@/modules/agents/entities/agent-execution-thread.entity';
 import type { SystemAgentTurnEventsService } from '@/modules/agents/system-agents/system-agent-turn-events.service';
 import type { EventService, TelemetryProxy } from '@n8n/backend-services';
 
@@ -338,9 +338,9 @@ describe('AssistantAgentProvider', () => {
 	});
 
 	describe('thread audit events', () => {
-		const threadScope = () => ({
+		const threadScope = (): SystemAgentThreadScope => ({
 			user,
-			thread: mock<AgentExecutionThread>({ id: 'thread-1', projectId: 'project-1' }),
+			thread: mock<SystemAgentThreadScope['thread']>({ id: 'thread-1', projectId: 'project-1' }),
 		});
 
 		it('emits an audit event when the user creates a thread', () => {
