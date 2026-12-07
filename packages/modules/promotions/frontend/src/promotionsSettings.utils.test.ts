@@ -3,6 +3,8 @@ import {
 	buildProviderCreatePayload,
 	buildProviderUpdatePayload,
 	emptyProviderForm,
+	promotionHostLabel,
+	promotionProviderName,
 	promotionRepositoryLabel,
 	providerFormFrom,
 } from './promotionsSettings.utils';
@@ -32,27 +34,28 @@ const tokenProvider = (): PromotionProvider =>
 
 describe('buildProviderCreatePayload', () => {
 	it('uses the selected SSH key type', () => {
-		const payload = buildProviderCreatePayload({
-			...emptyProviderForm(),
-			name: '  Production key  ',
-			keyType: 'rsa',
-		});
+		const payload = buildProviderCreatePayload(
+			{ ...emptyProviderForm(), keyType: 'rsa' },
+			'Generic Git · SSH key',
+		);
 
 		expect(payload).toEqual({
-			name: 'Production key',
+			name: 'Generic Git · SSH key',
 			type: 'git',
 			auth: { authType: 'ssh-key', keyType: 'rsa' },
 		});
 	});
 
 	it('trims the username and preserves password spaces', () => {
-		const payload = buildProviderCreatePayload({
-			...emptyProviderForm(),
-			name: 'Mirror',
-			authType: 'token',
-			username: '  deploy  ',
-			password: ' secret ',
-		});
+		const payload = buildProviderCreatePayload(
+			{
+				...emptyProviderForm(),
+				authType: 'token',
+				username: '  deploy  ',
+				password: ' secret ',
+			},
+			'Generic Git · Username and password',
+		);
 
 		expect(payload.auth).toEqual({
 			authType: 'token',
@@ -63,14 +66,34 @@ describe('buildProviderCreatePayload', () => {
 });
 
 describe('buildProviderUpdatePayload', () => {
-	it('renames the provider without changing its credentials', () => {
-		const current = sshProvider();
+	it('stores the generated name when the host changes', () => {
+		const current = sshProvider({
+			name: 'GitLab · gitlab.example.com',
+			type: 'gitlab',
+			authType: 'token',
+			config: { schemaVersion: 1, baseUrl: 'https://gitlab.example.com' },
+		});
 		const payload = buildProviderUpdatePayload(
-			{ ...providerFormFrom(current), name: 'Renamed' },
+			{ ...providerFormFrom(current), baseUrl: 'https://git.acme.test' },
 			current,
+			'GitLab · git.acme.test',
 		);
 
-		expect(payload).toEqual({ name: 'Renamed' });
+		expect(payload).toEqual({
+			name: 'GitLab · git.acme.test',
+			config: { schemaVersion: 1, baseUrl: 'https://git.acme.test' },
+		});
+	});
+
+	it('keeps the stored name when the host does not change', () => {
+		const current = sshProvider();
+		const payload = buildProviderUpdatePayload(
+			providerFormFrom(current),
+			current,
+			'Generic Git · SSH key',
+		);
+
+		expect(payload).toEqual({});
 	});
 
 	it('keeps the SSH key type when regenerating the key', () => {
@@ -116,5 +139,21 @@ describe('promotionRepositoryLabel', () => {
 		['https://git.example.com', undefined, 'https://git.example.com'],
 	])('names %s by its repository path', (remoteUrl, repositoryPath, label) => {
 		expect(promotionRepositoryLabel({ schemaVersion: 1, remoteUrl, repositoryPath })).toBe(label);
+	});
+});
+
+describe('promotionHostLabel', () => {
+	it.each([
+		['https://gitlab.com', 'gitlab.com'],
+		['https://gitlab.example.com:8443/gitlab/', 'gitlab.example.com:8443/gitlab'],
+		['not a url', 'not a url'],
+	])('labels %s as %s', (baseUrl, label) => {
+		expect(promotionHostLabel(baseUrl)).toBe(label);
+	});
+});
+
+describe('promotionProviderName', () => {
+	it('fits the name into the API limit', () => {
+		expect(promotionProviderName('GitLab', 'a'.repeat(200))).toHaveLength(128);
 	});
 });

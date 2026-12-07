@@ -44,13 +44,17 @@ import {
 	deleteProviderIfUnused,
 	fetchPromotionEnvironment,
 	fetchPromotionEnvironments,
+	fetchPromotionProvider,
 	updatePromotionEnvironment,
 	type PromotionEnvironment,
+	type PromotionProvider,
 	type PromotionEnvironmentSummary,
 } from '../promotionsSettings.api';
 import {
 	promotionEnvironmentBranch,
+	promotionAuthTypeLabelKey,
 	promotionEnvironmentDirectionFields,
+	promotionHostLabel,
 	promotionProviderIcon,
 	type PromotionProviderChange,
 } from '../promotionsSettings.utils';
@@ -87,6 +91,8 @@ const loaded = ref<PromotionEnvironment>();
 const otherEnvironment = ref<PromotionEnvironmentSummary>();
 const pickedType = ref<PromotionProviderType>();
 const sharedProvider = ref<PromotionEnvironment['provider']>();
+// The environment carries a provider summary without the config, so load the host separately.
+const providerDetail = ref<PromotionProvider>();
 const createdProviderId = ref<string>();
 const dialogOpen = ref(false);
 const discoveryRevision = ref(0);
@@ -115,6 +121,30 @@ const pageTitle = computed(() =>
 		: i18n.baseText('settings.promotions.environments.add'),
 );
 watch(pageTitle, (title) => documentTitle.set(title), { immediate: true });
+watch(
+	() => sharedProvider.value?.id,
+	async (id) => {
+		if (!id || !sharedProvider.value || !isPromotionGitHostType(sharedProvider.value.type)) return;
+		if (providerDetail.value?.id === id) return;
+		try {
+			providerDetail.value = await fetchPromotionProvider(rootStore.publicApiContext, id);
+		} catch {
+			// The line falls back to the provider type alone.
+		}
+	},
+);
+
+const providerLabelDetail = computed(() => {
+	const provider = sharedProvider.value;
+	if (!provider) return undefined;
+	if (!isPromotionGitHostType(provider.type)) {
+		return i18n.baseText(promotionAuthTypeLabelKey[provider.authType]);
+	}
+	const detail = providerDetail.value;
+	if (detail?.id !== provider.id) return undefined;
+	return 'baseUrl' in detail.config ? promotionHostLabel(detail.config.baseUrl) : undefined;
+});
+
 const providerId = computed(() => sharedProvider.value?.id ?? createdProviderId.value);
 const providerType = computed(() => sharedProvider.value?.type ?? pickedType.value);
 const hasHostApi = computed(
@@ -198,6 +228,7 @@ function pickType(type: PromotionProviderType) {
 }
 
 function onProviderSaved(change: PromotionProviderChange) {
+	providerDetail.value = change.provider;
 	if (!loaded.value) {
 		createdProviderId.value = change.id;
 		return;
@@ -431,14 +462,18 @@ onBeforeRouteLeave(() => {
 										<N8nIcon :icon="promotionProviderIcon[sharedProvider.type]" color="text-dark" />
 										<N8nText color="text-dark">
 											{{
-												i18n.baseText('settings.promotions.environment.form.provider.value', {
-													interpolate: {
-														type: i18n.baseText(
+												providerLabelDetail
+													? i18n.baseText('settings.promotions.environment.form.provider.value', {
+															interpolate: {
+																type: i18n.baseText(
+																	`settings.promotions.providers.type.${sharedProvider.type}`,
+																),
+																detail: providerLabelDetail,
+															},
+														})
+													: i18n.baseText(
 															`settings.promotions.providers.type.${sharedProvider.type}`,
-														),
-														name: sharedProvider.name,
-													},
-												})
+														)
 											}}
 										</N8nText>
 									</div>

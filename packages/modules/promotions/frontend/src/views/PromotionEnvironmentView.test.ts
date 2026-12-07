@@ -29,6 +29,8 @@ const api = vi.hoisted(() => ({
 	updatePromotionEnvironment: vi.fn<typeof PromotionsApi.updatePromotionEnvironment>(),
 	connectPromotionCheckout: vi.fn<typeof PromotionsApi.connectPromotionCheckout>(),
 	createPromotionProvider: vi.fn<typeof PromotionsApi.createPromotionProvider>(),
+	fetchPromotionProvider: vi.fn<typeof PromotionsApi.fetchPromotionProvider>(),
+	updatePromotionProvider: vi.fn<typeof PromotionsApi.updatePromotionProvider>(),
 	deleteProviderIfUnused: vi.fn<typeof PromotionsApi.deleteProviderIfUnused>(),
 	fetchPromotionRepositories: vi.fn<typeof PromotionsApi.fetchPromotionRepositories>(),
 	fetchPromotionBranches: vi.fn<typeof PromotionsApi.fetchPromotionBranches>(),
@@ -198,7 +200,6 @@ describe('PromotionEnvironmentView', () => {
 		const router = await renderAt('/add/apply');
 
 		await userEvent.click(await screen.findByTestId('promotion-provider-type-git'));
-		await fillInput('promotion-provider-name-input', 'Company Git');
 		await userEvent.click(screen.getByTestId('promotion-provider-save-button'));
 		await userEvent.click(await screen.findByTestId('promotion-provider-done-button'));
 		await userEvent.click(await screen.findByTestId('promotion-environment-cancel'));
@@ -240,6 +241,63 @@ describe('PromotionEnvironmentView', () => {
 		await fillInput('promotion-environment-name-input', 'Production{Enter}');
 
 		await waitFor(() => expect(api.createPromotionEnvironment).toHaveBeenCalledTimes(1));
+	});
+
+	it('labels a Git provider by its auth type', async () => {
+		api.fetchPromotionEnvironment.mockResolvedValue(applyEnvironment());
+		await renderAt('/edit/environment-apply');
+
+		expect(await screen.findByTestId('promotion-environment-provider')).toHaveTextContent(
+			'Generic Git · SSH key',
+		);
+		expect(api.fetchPromotionProvider).not.toHaveBeenCalled();
+	});
+
+	it('labels a GitLab provider by its host and shows a new host after an edit', async () => {
+		const gitlabSummary = {
+			...gitProvider,
+			id: 'provider-gitlab',
+			name: 'Old name',
+			type: 'gitlab' as const,
+			authType: 'token' as const,
+		};
+		const gitlabProvider = {
+			...gitlabSummary,
+			config: { schemaVersion: 1 as const, baseUrl: 'https://gitlab.example.com' },
+		};
+		api.fetchPromotionEnvironment.mockResolvedValue(
+			applyEnvironment({
+				provider: gitlabSummary,
+				remote: {
+					schemaVersion: 1,
+					remoteUrl: 'https://gitlab.example.com/team/workflows.git',
+					repositoryPath: 'team/workflows',
+				},
+			}),
+		);
+		api.fetchPromotionProvider.mockResolvedValue(gitlabProvider);
+		api.fetchPromotionRepositories.mockResolvedValue({ data: [repository], nextCursor: null });
+		api.fetchPromotionBranches.mockResolvedValue({ data: [], nextCursor: null });
+		api.updatePromotionProvider.mockResolvedValue({
+			...gitlabProvider,
+			config: { schemaVersion: 1, baseUrl: 'https://git.acme.test' },
+		});
+		await renderAt('/edit/environment-apply');
+
+		const line = await screen.findByTestId('promotion-environment-provider');
+		await waitFor(() => expect(line).toHaveTextContent('GitLab · gitlab.example.com'));
+		expect(line).not.toHaveTextContent('Old name');
+
+		await userEvent.click(screen.getByTestId('promotion-environment-edit-credentials'));
+		await fillInput('promotion-provider-base-url-input', 'https://git.acme.test');
+		await fillInput('promotion-provider-password-input', 'new-token');
+		await userEvent.click(screen.getByTestId('promotion-provider-save-button'));
+
+		await waitFor(() =>
+			expect(screen.getByTestId('promotion-environment-provider')).toHaveTextContent(
+				'GitLab · git.acme.test',
+			),
+		);
 	});
 
 	it('keeps the branch when the user picks the same GitLab repository again', async () => {

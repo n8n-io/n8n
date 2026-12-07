@@ -33,6 +33,9 @@ import {
 	buildProviderUpdatePayload,
 	emptyProviderForm,
 	isSamePromotionHostUrl,
+	promotionAuthTypeLabelKey,
+	promotionHostLabel,
+	promotionProviderName,
 	providerFormFrom,
 	type PromotionProviderChange,
 	type ProviderFormState,
@@ -64,7 +67,7 @@ const generatedPublicKey = ref<string | null>(null);
 const isLoading = ref(false);
 const isSubmitting = ref(false);
 const saveError = ref<string>();
-const nameInput = useTemplateRef<InstanceType<typeof N8nInput>>('nameInput');
+const baseUrlInput = useTemplateRef<InstanceType<typeof N8nInput>>('baseUrlInput');
 const doneButton = useTemplateRef<{ $el?: HTMLElement }>('doneButton');
 
 const isEdit = computed(() => props.providerId !== undefined);
@@ -130,8 +133,16 @@ const hasChanges = computed(() => {
 	return Object.keys(buildProviderUpdatePayload(form, current.value)).length > 0;
 });
 
+const generatedName = computed(() =>
+	promotionProviderName(
+		i18n.baseText(`settings.promotions.providers.type.${form.type}`),
+		capabilities.value.hasHostApi
+			? promotionHostLabel(form.baseUrl)
+			: i18n.baseText(promotionAuthTypeLabelKey[form.authType]),
+	),
+);
+
 const saveDisabledReason = computed(() => {
-	if (!form.name.trim()) return i18n.baseText('settings.promotions.provider.form.incomplete');
 	if (capabilities.value.hasHostApi && !form.baseUrl.trim())
 		return i18n.baseText('settings.promotions.provider.form.incomplete');
 	if (areCredentialsIncomplete.value)
@@ -156,7 +167,7 @@ function onOpenChange(value: boolean) {
 function focusStep() {
 	void nextTick(() => {
 		if (step.value === 'key') doneButton.value?.$el?.focus();
-		else nameInput.value?.focus();
+		else baseUrlInput.value?.focus();
 	});
 }
 
@@ -198,7 +209,7 @@ async function submit() {
 	saveError.value = undefined;
 	try {
 		if (existing) {
-			const payload = buildProviderUpdatePayload(form, existing);
+			const payload = buildProviderUpdatePayload(form, existing, generatedName.value);
 			const updated = await updatePromotionProvider(
 				rootStore.publicApiContext,
 				existing.id,
@@ -215,6 +226,7 @@ async function submit() {
 			});
 			emit('saved', {
 				id: updated.id,
+				provider: updated,
 				hostChanged: payload.config !== undefined,
 				credentialsChanged: payload.auth !== undefined,
 			});
@@ -229,13 +241,18 @@ async function submit() {
 		} else {
 			const created = await createPromotionProvider(
 				rootStore.publicApiContext,
-				buildProviderCreatePayload(form),
+				buildProviderCreatePayload(form, generatedName.value),
 			);
 			toast.showMessage({
 				title: i18n.baseText('settings.promotions.provider.toast.created'),
 				type: 'success',
 			});
-			emit('saved', { id: created.provider.id, hostChanged: false, credentialsChanged: false });
+			emit('saved', {
+				id: created.provider.id,
+				provider: created.provider,
+				hostChanged: false,
+				credentialsChanged: false,
+			});
 
 			if (created.publicKey) {
 				generatedPublicKey.value = created.publicKey;
@@ -316,26 +333,13 @@ async function submit() {
 					</N8nText>
 
 					<N8nInputLabel
-						input-name="promotion-provider-name"
-						:label="i18n.baseText('settings.promotions.provider.form.name')"
-					>
-						<N8nInput
-							id="promotion-provider-name"
-							ref="nameInput"
-							v-model="form.name"
-							aria-required="true"
-							:disabled="isLoading || isSubmitting"
-							data-test-id="promotion-provider-name-input"
-						/>
-					</N8nInputLabel>
-
-					<N8nInputLabel
 						v-if="capabilities.hasHostApi"
 						input-name="promotion-provider-base-url"
 						:label="i18n.baseText('settings.promotions.provider.form.baseUrl')"
 					>
 						<N8nInput
 							id="promotion-provider-base-url"
+							ref="baseUrlInput"
 							v-model="form.baseUrl"
 							aria-required="true"
 							:placeholder="i18n.baseText('settings.promotions.provider.form.baseUrl.placeholder')"

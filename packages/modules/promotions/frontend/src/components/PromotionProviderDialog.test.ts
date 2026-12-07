@@ -58,7 +58,11 @@ const renderAddDialog = async (type: PromotionProvider['type']) => {
 const renderEditDialog = async (provider: PromotionProvider, environmentId?: string) => {
 	api.fetchPromotionProvider.mockResolvedValue(provider);
 	const rendered = renderDialog({ props: { open: true, providerId: provider.id, environmentId } });
-	await screen.findByDisplayValue(provider.name);
+	// The form shows a stored value once the provider loads.
+	const { config } = provider;
+	await screen.findByDisplayValue(
+		'baseUrl' in config ? config.baseUrl : 'publicKey' in config ? config.publicKey : '',
+	);
 	return rendered;
 };
 
@@ -94,7 +98,8 @@ describe('PromotionProviderDialog', () => {
 
 		expect(screen.queryByTestId('promotion-provider-auth-type-select')).not.toBeInTheDocument();
 		expect(screen.queryByTestId('promotion-provider-username-input')).not.toBeInTheDocument();
-		await fill({ name: 'GitLab', 'base-url': 'https://gitlab.example.com/gitlab' });
+		expect(screen.queryByTestId('promotion-provider-name-input')).not.toBeInTheDocument();
+		await fill({ 'base-url': 'https://gitlab.example.com/gitlab' });
 		expect(saveButton()).toBeDisabled();
 		await fill({ password: 'test-token' });
 		await userEvent.click(saveButton());
@@ -106,28 +111,19 @@ describe('PromotionProviderDialog', () => {
 
 		await waitFor(() => expect(emitted('update:open')).toEqual([[false]]));
 		expect(api.createPromotionProvider).toHaveBeenLastCalledWith(expect.anything(), {
-			name: 'GitLab',
+			name: 'GitLab · gitlab.example.com/gitlab',
 			type: 'gitlab',
 			config: { schemaVersion: 1, baseUrl: 'https://gitlab.example.com/gitlab' },
 			auth: { authType: 'token', password: 'test-token' },
 		});
 	});
 
-	it('renames a GitLab provider without changing its token or equivalent URL', async () => {
-		api.updatePromotionProvider.mockResolvedValue(gitlabProvider());
-		const { emitted } = await renderEditDialog(gitlabProvider());
+	it('treats an equivalent GitLab URL as no change', async () => {
+		await renderEditDialog(gitlabProvider());
 
-		await fill({ name: 'GitLab renamed', 'base-url': 'https://GITLAB.example.com:443/' });
-		await userEvent.click(saveButton());
+		await fill({ 'base-url': 'https://GITLAB.example.com:443/' });
 
-		await waitFor(() =>
-			expect(emitted('saved')).toEqual([
-				[{ id: 'provider-gitlab', hostChanged: false, credentialsChanged: false }],
-			]),
-		);
-		expect(api.updatePromotionProvider).toHaveBeenCalledWith(expect.anything(), 'provider-gitlab', {
-			name: 'GitLab renamed',
-		});
+		expect(saveButton()).toBeDisabled();
 	});
 
 	it('requires a new token for a host edit and clears failed validation after editing', async () => {
@@ -152,6 +148,7 @@ describe('PromotionProviderDialog', () => {
 				expect.anything(),
 				'provider-gitlab',
 				{
+					name: 'GitLab · gitlab.example.com/gitlab',
 					config: { schemaVersion: 1, baseUrl: 'https://gitlab.example.com/gitlab' },
 					auth: { authType: 'token', password: 'replacement-token' },
 				},
@@ -166,13 +163,12 @@ describe('PromotionProviderDialog', () => {
 		});
 		await renderAddDialog('git');
 
-		await userEvent.type(screen.getByTestId('promotion-provider-name-input'), 'Production key');
 		await userEvent.click(saveButton());
 
 		const keyStep = await screen.findByTestId('promotion-provider-key-step');
 		expect(within(keyStep).getByDisplayValue('ssh-ed25519 NEW-KEY')).toBeInTheDocument();
 		expect(api.createPromotionProvider).toHaveBeenCalledWith(expect.anything(), {
-			name: 'Production key',
+			name: 'Generic Git · SSH key',
 			type: 'git',
 			auth: { authType: 'ssh-key', keyType: 'ed25519' },
 		});
@@ -185,7 +181,6 @@ describe('PromotionProviderDialog', () => {
 		});
 		await renderAddDialog('git');
 
-		await userEvent.type(screen.getByTestId('promotion-provider-name-input'), 'Mirror');
 		await selectInDialog(
 			screen.getByTestId('promotion-provider-auth-type-select'),
 			'Username and password',
@@ -197,7 +192,7 @@ describe('PromotionProviderDialog', () => {
 
 		await waitFor(() =>
 			expect(api.createPromotionProvider).toHaveBeenCalledWith(expect.anything(), {
-				name: 'Mirror',
+				name: 'Generic Git · Username and password',
 				type: 'git',
 				auth: { authType: 'token', username: 'deploy', password: 'secret' },
 			}),

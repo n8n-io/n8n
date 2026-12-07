@@ -12,7 +12,6 @@ import type { IconName } from '@n8n/design-system';
 import type { PromotionEnvironmentSummary, PromotionProvider } from './promotionsSettings.api';
 
 export type ProviderFormState = {
-	name: string;
 	type: PromotionProviderType;
 	baseUrl: string;
 	/** Cannot change after creation. */
@@ -64,9 +63,31 @@ export const promotionEnvironmentDirectionFields = (
 
 export type PromotionProviderChange = {
 	id: string;
+	/** The saved provider, so the page can show its new host. */
+	provider: PromotionProvider;
 	hostChanged: boolean;
 	credentialsChanged: boolean;
 };
+
+export const promotionAuthTypeLabelKey = {
+	'ssh-key': 'settings.promotions.providers.authType.sshKey',
+	token: 'settings.promotions.providers.authType.token',
+} as const satisfies Record<PromotionProviderAuthType, string>;
+
+/** The host and path of a base URL, the part that tells two GitLab servers apart. */
+export const promotionHostLabel = (baseUrl: string): string => {
+	try {
+		const url = new URL(baseUrl.trim());
+		return `${url.host}${url.pathname.replace(/\/+$/, '')}`;
+	} catch {
+		return baseUrl.trim();
+	}
+};
+
+/** The API still requires a provider name, so the UI stores a label that it generates. */
+const PROMOTION_PROVIDER_NAME_MAX_LENGTH = 128;
+export const promotionProviderName = (typeLabel: string, detail: string): string =>
+	`${typeLabel} · ${detail}`.slice(0, PROMOTION_PROVIDER_NAME_MAX_LENGTH);
 
 export const isSamePromotionHostUrl = (current: string, next: string): boolean => {
 	try {
@@ -77,7 +98,6 @@ export const isSamePromotionHostUrl = (current: string, next: string): boolean =
 };
 
 export const emptyProviderForm = (type: PromotionProviderType = 'git'): ProviderFormState => ({
-	name: '',
 	type,
 	baseUrl: '',
 	authType: promotionProviderTypeCapabilities[type].authTypes[0],
@@ -89,7 +109,6 @@ export const emptyProviderForm = (type: PromotionProviderType = 'git'): Provider
 
 export const providerFormFrom = (provider: PromotionProvider): ProviderFormState => ({
 	...emptyProviderForm(),
-	name: provider.name,
 	type: provider.type,
 	baseUrl: 'baseUrl' in provider.config ? provider.config.baseUrl : '',
 	authType: provider.authType,
@@ -98,8 +117,9 @@ export const providerFormFrom = (provider: PromotionProvider): ProviderFormState
 
 export const buildProviderCreatePayload = (
 	form: ProviderFormState,
+	name: string,
 ): CreatePromotionProviderDto => ({
-	name: form.name.trim(),
+	name,
 	type: form.type,
 	...(promotionProviderTypeCapabilities[form.type].hasHostApi && {
 		config: { schemaVersion: 1, baseUrl: form.baseUrl.trim() },
@@ -114,20 +134,23 @@ export const buildProviderCreatePayload = (
 				},
 });
 
-/** If credentials are absent, the API keeps them. SSH rotation keeps the key type. */
+/**
+ * If credentials are absent, the API keeps them. SSH rotation keeps the key type.
+ * The generated name follows a host change, so the stored label names the new host.
+ */
 export const buildProviderUpdatePayload = (
 	form: ProviderFormState,
 	current: PromotionProvider,
+	name?: string,
 ): UpdatePromotionProviderDto => {
 	const payload: UpdatePromotionProviderDto = {};
 
-	const name = form.name.trim();
-	if (name !== current.name) payload.name = name;
 	if (
 		'baseUrl' in current.config &&
 		!isSamePromotionHostUrl(current.config.baseUrl, form.baseUrl)
 	) {
 		payload.config = { schemaVersion: 1, baseUrl: form.baseUrl.trim() };
+		if (name && name !== current.name) payload.name = name;
 	}
 	const username = form.username.trim();
 
