@@ -312,4 +312,36 @@ describe('LmChatGoogleVertex - Thinking Budget', () => {
 			}
 		});
 	});
+
+	describe('default model', () => {
+		it('declares a current Gemini model as the Model Name default', () => {
+			const modelName = lmChatGoogleVertex.description.properties.find(
+				// Helpers from the mocked '@n8n/ai-utilities' can contribute undefined entries.
+				(property) => property?.name === 'modelName',
+			);
+
+			expect(modelName?.default).toBe('gemini-3.8-flash');
+		});
+
+		it('passes the declared default to ChatVertexAI when the parameter is left unset', async () => {
+			const mockContext = setupMockContext();
+			const modelName = lmChatGoogleVertex.description.properties.find(
+				// Helpers from the mocked '@n8n/ai-utilities' can contribute undefined entries.
+				(property) => property?.name === 'modelName',
+			);
+
+			mockContext.getNodeParameter = vi
+				.fn()
+				.mockImplementation((paramName: string, _itemIndex: number, fallback?: unknown) => {
+					if (paramName === 'modelName') return modelName?.default ?? fallback;
+					if (paramName === 'projectId') return 'test-project';
+					if (paramName === 'options') return {};
+					return undefined;
+				});
+
+			await lmChatGoogleVertex.supplyData.call(mockContext, 0);
+
+			expect(MockedChatVertexAI.mock.calls[0][0]).toMatchObject({ model: 'gemini-3.8-flash' });
+		});
+	});
 });
