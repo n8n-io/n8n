@@ -118,7 +118,7 @@ describe('search-executions MCP tool', () => {
 		});
 	});
 
-	test('returns ISO strings for runs with Date values and runs with string values', async () => {
+	test('returns ISO strings for Date and string values, and null for missing values', async () => {
 		(executionListService.findPageWithCount as Mock).mockResolvedValue({
 			results: [
 				createExecution({
@@ -128,8 +128,9 @@ describe('search-executions MCP tool', () => {
 					waitTill: new Date('2024-06-02T10:00:00.000Z'),
 				}),
 				createExecution({ id: 'exec-2' }),
+				createExecution({ id: 'exec-3', startedAt: null, stoppedAt: undefined }),
 			],
-			count: 2,
+			count: 3,
 			estimated: false,
 			nextCursor: null,
 		});
@@ -144,6 +145,7 @@ describe('search-executions MCP tool', () => {
 		expect(result.structuredContent?.data).toEqual([
 			expect.objectContaining({ id: uuid, ...dates, waitTill: '2024-06-02T10:00:00.000Z' }),
 			expect.objectContaining({ id: 'exec-2', ...dates, waitTill: null }),
+			expect.objectContaining({ id: 'exec-3', startedAt: null, stoppedAt: null, waitTill: null }),
 		]);
 		expect(z.object(tool.config.outputSchema!).safeParse(result.structuredContent).success).toBe(
 			true,
