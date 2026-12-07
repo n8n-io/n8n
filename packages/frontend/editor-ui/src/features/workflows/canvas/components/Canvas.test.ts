@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { createEvent, fireEvent, waitFor, within } from '@testing-library/vue';
-import { camelize, computed, defineComponent, h, nextTick, ref, toHandlerKey } from 'vue';
+import { camelize, computed, defineComponent, h, nextTick, ref, toHandlerKey, watch } from 'vue';
 import type { MockInstance } from 'vitest';
 import { createComponentRenderer } from '@/__tests__/render';
 import Canvas from './Canvas.vue';
@@ -305,7 +305,12 @@ describe('Canvas', () => {
 			nodes[1].id,
 			computed(() => [mainPort]),
 		);
-		vi.mocked(injectCanvasRenderData).mockReturnValue(ref(renderData));
+		const injectRenderData = vi.mocked(injectCanvasRenderData);
+		const defaultInjectRenderData = injectRenderData.getMockImplementation();
+		injectRenderData.mockReturnValue(ref(renderData));
+		onTestFinished(() => {
+			if (defaultInjectRenderData) injectRenderData.mockImplementation(defaultInjectRenderData);
+		});
 
 		const { container } = renderComponent({
 			props: {
@@ -316,6 +321,9 @@ describe('Canvas', () => {
 		});
 
 		await waitFor(() => expect(container.querySelectorAll('.vue-flow__node')).toHaveLength(2));
+		// jsdom has no ResizeObserver to report the node sizes, so measure the nodes again
+		getTestVueFlow().updateNodeInternals(nodes.map(({ id }) => id));
+		await nextTick();
 
 		expect(container.querySelector(`[data-id="${nodes[0].id}"]`)).toBeInTheDocument();
 		expect(container.querySelector(`[data-id="${nodes[1].id}"]`)).toBeInTheDocument();
@@ -1626,6 +1634,9 @@ describe('Canvas', () => {
 	});
 
 	it('should update viewport if nodes:select event is received with panIntoView=true', async () => {
+		// Pan without animation: jsdom has no layout, and the animated zoom of Vue Flow 2 needs one.
+		// The tests in 'pan into view' check the animation duration.
+		mockedStore(useSettingsStore).settings = { ...defaultSettings, inE2ETests: true };
 		const node = createCanvasNodeElement({ position: { x: -1000, y: -500 } });
 
 		renderComponent({
@@ -3350,25 +3361,27 @@ describe('Canvas', () => {
 			});
 			await waitFor(() => expect(container.querySelectorAll('.vue-flow__node')).toHaveLength(4));
 			const vueFlow = getTestVueFlow();
-			freezeElements(vueFlow);
+			// Freeze each node and edge object as soon as Vue Flow stores it
+			const stopFreezing = watch(
+				[vueFlow.getNodes, vueFlow.getEdges],
+				() => freezeElements(vueFlow),
+				{ flush: 'sync', immediate: true },
+			);
+			onTestFinished(stopFreezing);
 
 			// Select and deselect a node, as a click on it and on the pane does
 			await fireEvent.click(container.querySelector('[data-id="node-3"]')!);
 			await waitFor(() => expect(vueFlow.getNode('node-3')?.selected).toBe(true));
-			freezeElements(vueFlow);
 			// A right-click on the pane clears the selection
 			await fireEvent.contextMenu(container.querySelector('.vue-flow__pane')!);
 			await waitFor(() => expect(vueFlow.getSelectedNodes.value).toHaveLength(0));
 			useContextMenu().close();
-			freezeElements(vueFlow);
 
 			// Select the group by its title bar, which also selects its members
 			vueFlow.addSelectedNodes([vueFlow.getNode(group.id)!]);
 			await waitFor(() => expect(vueFlow.getSelectedNodes.value).toHaveLength(3));
-			freezeElements(vueFlow);
 			vueFlow.removeSelectedNodes();
 			await waitFor(() => expect(vueFlow.getSelectedNodes.value).toHaveLength(0));
-			freezeElements(vueFlow);
 
 			// Drag a node of the group
 			const dragged = vueFlow.getNode('node-1')!;
@@ -3384,7 +3397,6 @@ describe('Canvas', () => {
 				node: moved(dragged, 40),
 				nodes: [moved(dragged, 40)],
 			});
-			freezeElements(vueFlow);
 
 			// Drag the group by its title bar
 			const titleBar = vueFlow.getNode(group.id)!;
@@ -3394,13 +3406,11 @@ describe('Canvas', () => {
 				node: moved(titleBar, 80),
 				nodes: [moved(titleBar, 80)],
 			});
-			freezeElements(vueFlow);
 			await vueFlow.emits.nodeDragStop({
 				event,
 				node: moved(titleBar, 80),
 				nodes: [moved(titleBar, 80)],
 			});
-			freezeElements(vueFlow);
 
 			// Update the props with new objects, as the mapping does after a workflow change
 			await rerender({
