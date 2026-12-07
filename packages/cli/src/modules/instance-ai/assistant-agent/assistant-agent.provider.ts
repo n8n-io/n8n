@@ -331,6 +331,10 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		const { request } = options;
 		// Reports one Sentry event for each error of the turn. `onSettled` ends it.
 		const errorReporting = this.errorReporter.beginRun(options.runId);
+		// The queue admitted the message and keeps it in the transcript even when setup fails.
+		if (turn.type === 'start') {
+			this.eventService.emit('assistant-message-sent', auditScopeOf(turn, options.runId));
+		}
 		let trace: AssistantTurnTrace | undefined;
 		try {
 			const experimentGates = await this.adapterService.resolveExperimentGates(user);
@@ -372,10 +376,11 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		}
 	}
 
-	/** The audit event of what the user did to start the turn: a message, or an answer to an approval card. */
-	private emitUserActionAudit(turn: SystemAgentTurn<AssistantSandboxLease>, runId: string): void {
+	/** The audit event of what the user did to resume the turn: a message, or an answer to an approval card. */
+	private emitResumeAudit(turn: SystemAgentTurn<AssistantSandboxLease>, runId: string): void {
+		if (turn.type === 'start') return;
 		const scope = auditScopeOf(turn, runId);
-		if (turn.type === 'start' || isCancellation(turn.resumeData)) {
+		if (isCancellation(turn.resumeData)) {
 			this.eventService.emit('assistant-message-sent', scope);
 			return;
 		}
@@ -584,9 +589,9 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 				if (instruction) trace?.recordHostInstruction(instruction);
 				return instruction;
 			},
-			// Only an admitted turn records what the user did: the runtime can still reject
-			// a turn after this point, for example a second answer to the same card.
-			onExecutionStarted: () => this.emitUserActionAudit(turn, runId),
+			// Only an admitted resume records what the user did: the runtime can still reject
+			// a resume after this point, for example a second answer to the same card.
+			onExecutionStarted: () => this.emitResumeAudit(turn, runId),
 			onChunk: (chunk) => {
 				trace?.observeChunk(chunk);
 				contextTurn.observeChunk(chunk);

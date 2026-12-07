@@ -535,18 +535,31 @@ describe('AssistantAgentProvider', () => {
 				{ userId: 'user-1', threadId: 'thread-1', projectId: 'project-1' },
 				{ type: 'message-sent' },
 			);
-			// The audit event waits until the runtime admits the turn.
-			expect(eventService.emit).not.toHaveBeenCalledWith(
-				'assistant-message-sent',
-				expect.anything(),
-			);
-			handle.onExecutionStarted?.('exec-1');
 			expect(eventService.emit).toHaveBeenCalledWith('assistant-message-sent', {
 				user: expect.objectContaining({ id: 'user-1' }),
 				threadId: 'thread-1',
 				runId: expect.any(String),
 				projectId: 'project-1',
 			});
+			// The runtime admission does not record the message a second time.
+			eventService.emit.mockClear();
+			handle.onExecutionStarted?.('exec-1');
+			expect(eventService.emit).not.toHaveBeenCalledWith(
+				'assistant-message-sent',
+				expect.anything(),
+			);
+		});
+
+		it('records the message of a start turn when the turn setup fails', async () => {
+			const { provider, turnEnvironment, eventService } = setup();
+			turnEnvironment.create.mockRejectedValue(new Error('No sandbox'));
+
+			await expect(provider.prepareTurn(startTurn())).rejects.toThrow('No sandbox');
+
+			expect(eventService.emit).toHaveBeenCalledWith(
+				'assistant-message-sent',
+				expect.objectContaining({ threadId: 'thread-1' }),
+			);
 		});
 
 		it('records a message that the user steers into the running turn', async () => {
