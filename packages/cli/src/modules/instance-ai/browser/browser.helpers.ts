@@ -12,6 +12,7 @@ import {
 	mcpToolCallResultSchema,
 	mcpToolSchema,
 } from '@n8n/api-types';
+import type { EventService } from '@n8n/backend-services';
 import type { UserRepository } from '@n8n/db';
 import type { DomainAccessTracker } from '@n8n/instance-ai';
 import type {
@@ -110,10 +111,14 @@ export function createInMemorySecretsBuffer(): SecretsBuffer {
 	};
 }
 
-/** Saves a credential that the browser tools assembled from captured secrets, as the given user. */
+/**
+ * Saves a credential that the browser tools assembled from captured secrets, as the given user.
+ * Emits `credentials-created`, as the credentials controller does, so the audit log records it.
+ */
 export async function createBrowserCredential(
 	userRepository: UserRepository,
 	credentialsService: CredentialsService,
+	eventService: EventService,
 	userId: string,
 	payload: CreateCredentialPayload,
 ): Promise<{ credentialId: string }> {
@@ -126,6 +131,18 @@ export async function createBrowserCredential(
 	}
 
 	const credential = await credentialsService.createUnmanagedCredential(payload, user);
+	const project = await credentialsService.findCredentialOwningProject(credential.id);
+	eventService.emit('credentials-created', {
+		user,
+		credentialType: credential.type,
+		credentialId: credential.id,
+		credentialName: credential.name,
+		credentialDescriptionLength: credential.description?.length ?? 0,
+		publicApi: false,
+		projectId: project?.id,
+		projectType: project?.type,
+		isDynamic: credential.isResolvable ?? false,
+	});
 	return { credentialId: credential.id };
 }
 

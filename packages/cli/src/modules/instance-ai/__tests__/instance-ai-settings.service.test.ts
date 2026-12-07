@@ -397,6 +397,82 @@ describe('InstanceAiSettingsService', () => {
 				);
 			});
 
+			it('should record a new connection in the audit log under the admin after the commit', async () => {
+				const order: string[] = [];
+				dbLockService.withLockContext.mockImplementation(async (_lockId, fn) => {
+					const result = await fn(operationContext);
+					order.push('commit');
+					return result;
+				});
+				eventService.emit.mockImplementation((eventName) => {
+					order.push(eventName);
+					return true;
+				});
+				instanceCredentialBroker.resolveForUse.mockResolvedValue(null);
+				credentialsService.createInstanceCredential.mockResolvedValue({
+					id: 'new-cred',
+					name: 'n8n Assistant model',
+					type: 'openAiApi',
+				} as never);
+
+				await service.updateAdminSettings(
+					{ modelConnection: { type: 'openAiApi', data: { apiKey: 'k' } }, modelName: 'gpt-5' },
+					adminUser,
+				);
+
+				expect(eventService.emit).toHaveBeenCalledWith('credentials-created', {
+					user: adminUser,
+					credentialType: 'openAiApi',
+					credentialId: 'new-cred',
+					credentialName: 'n8n Assistant model',
+					credentialDescriptionLength: 0,
+					publicApi: false,
+					isDynamic: false,
+				});
+				expect(order.indexOf('commit')).toBeLessThan(order.indexOf('credentials-created'));
+			});
+
+			it('should not record a new connection when the update rolls back', async () => {
+				instanceCredentialBroker.resolveForUse.mockResolvedValue(null);
+				credentialsService.createInstanceCredential.mockResolvedValue({
+					id: 'new-cred',
+					name: 'n8n Assistant model',
+					type: 'openAiApi',
+				} as never);
+				settingsRepository.upsertByKey.mockRejectedValueOnce(new Error('write failed'));
+
+				await expect(
+					service.updateAdminSettings(
+						{ modelConnection: { type: 'openAiApi', data: { apiKey: 'k' } }, modelName: 'gpt-5' },
+						adminUser,
+					),
+				).rejects.toThrow('write failed');
+
+				expect(eventService.emit).not.toHaveBeenCalledWith(
+					'credentials-created',
+					expect.anything(),
+				);
+			});
+
+			it('should not record a created credential when it updates the current one', async () => {
+				instanceCredentialBroker.resolveForUse.mockResolvedValue({
+					id: 'cred-1',
+					name: 'n8n Assistant model',
+					type: 'openAiApi',
+					data: { apiKey: 'k2' },
+				});
+
+				await service.updateAdminSettings(
+					{ modelConnection: { type: 'openAiApi', data: { apiKey: 'k2' } }, modelName: 'gpt-5' },
+					adminUser,
+				);
+
+				expect(eventService.emit).not.toHaveBeenCalledWith(
+					'credentials-created',
+					expect.anything(),
+				);
+			});
+
 			it('should run external credential hooks before the locked transaction starts', async () => {
 				const order: string[] = [];
 				credentialsService.runInstanceCredentialHooks.mockImplementation(async () => {

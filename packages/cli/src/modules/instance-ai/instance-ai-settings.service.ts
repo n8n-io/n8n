@@ -703,6 +703,7 @@ export class InstanceAiSettingsService {
 						: settingsUpdate.sandboxProvider,
 		);
 		await this.runConnectionHooks([modelPrepared, searchPrepared, sandboxPrepared]);
+		const createdConnections: CredentialsEntity[] = [];
 		const { previous, next, credentialSelection, previousSelection } =
 			await this.dbLockService.withLockContext(DbLock.INSTANCE_AI_SETTINGS, async (ctx) => {
 				if (user && modelConnection !== undefined) {
@@ -712,6 +713,7 @@ export class InstanceAiSettingsService {
 						'n8n Assistant model',
 						modelConnection,
 						ctx,
+						createdConnections,
 						modelPrepared,
 					);
 				}
@@ -722,6 +724,7 @@ export class InstanceAiSettingsService {
 						'n8n Assistant web search',
 						searchConnection,
 						ctx,
+						createdConnections,
 						searchPrepared,
 					);
 				}
@@ -730,6 +733,7 @@ export class InstanceAiSettingsService {
 						user,
 						sandboxConnection,
 						ctx,
+						createdConnections,
 						sandboxPrepared,
 					);
 					daytonaCredentialId = sandbox.daytonaCredentialId;
@@ -883,6 +887,8 @@ export class InstanceAiSettingsService {
 				};
 			});
 		this.applyAdminSettings(next);
+		// Emitted after the commit, so a rolled-back update records no credential.
+		if (user) this.emitConnectionsCreated(user, createdConnections);
 		this.emitSettingsUpdated(previous, this.snapshotAdminSettings(), {
 			previous: previousSelection,
 			next: credentialSelection,
@@ -914,10 +920,25 @@ export class InstanceAiSettingsService {
 		}
 	}
 
+	/** Records provider connections that an admin created, as the credentials controller does. */
+	private emitConnectionsCreated(user: User, credentials: CredentialsEntity[]): void {
+		for (const credential of credentials) {
+			this.eventService.emit('credentials-created', {
+				user,
+				credentialType: credential.type,
+				credentialId: credential.id,
+				credentialName: credential.name,
+				credentialDescriptionLength: credential.description?.length ?? 0,
+				publicApi: false,
+				isDynamic: credential.isResolvable ?? false,
+			});
+		}
+	}
+
 	/**
 	 * Creates or updates the credential behind a connection. Returns the credential
 	 * id to assign (null clears). Credential rows remain reusable when an assignment
-	 * is replaced or cleared.
+	 * is replaced or cleared. A new credential is added to `created`.
 	 */
 	private async upsertConnection(
 		user: User,
@@ -925,6 +946,7 @@ export class InstanceAiSettingsService {
 		name: string,
 		connection: InstanceAiConnectionUpdate | null,
 		ctx: OperationContext,
+		created: CredentialsEntity[],
 		prepared?: PreparedConnection,
 	): Promise<string | null> {
 		if (connection === null) return null;
@@ -970,11 +992,12 @@ export class InstanceAiSettingsService {
 			data: connection.data,
 			usageScope: 'instance',
 		};
-		const created = await this.credentialsService.createInstanceCredential(dto, user, ctx, {
+		const credential = await this.credentialsService.createInstanceCredential(dto, user, ctx, {
 			skipExternalHooks: true,
 			encryptedData: prepared.encryptedData,
 		});
-		return created.id;
+		created.push(credential);
+		return credential.id;
 	}
 
 	private async prepareConnection(
@@ -1059,6 +1082,7 @@ export class InstanceAiSettingsService {
 		user: User,
 		connection: InstanceAiConnectionUpdate | null,
 		ctx: OperationContext,
+		created: CredentialsEntity[],
 		prepared?: PreparedConnection,
 	): Promise<{
 		daytonaCredentialId: string | null;
@@ -1074,6 +1098,7 @@ export class InstanceAiSettingsService {
 					name,
 					null,
 					ctx,
+					created,
 				),
 				n8nSandboxCredentialId: await this.upsertConnection(
 					user,
@@ -1081,6 +1106,7 @@ export class InstanceAiSettingsService {
 					name,
 					null,
 					ctx,
+					created,
 				),
 			};
 		}
@@ -1092,6 +1118,7 @@ export class InstanceAiSettingsService {
 					name,
 					connection,
 					ctx,
+					created,
 					prepared,
 				),
 				n8nSandboxCredentialId: await this.upsertConnection(
@@ -1100,6 +1127,7 @@ export class InstanceAiSettingsService {
 					name,
 					null,
 					ctx,
+					created,
 				),
 				sandboxProvider: 'daytona',
 			};
@@ -1112,6 +1140,7 @@ export class InstanceAiSettingsService {
 					name,
 					connection,
 					ctx,
+					created,
 					prepared,
 				),
 				daytonaCredentialId: await this.upsertConnection(
@@ -1120,6 +1149,7 @@ export class InstanceAiSettingsService {
 					name,
 					null,
 					ctx,
+					created,
 				),
 				sandboxProvider: 'n8n-sandbox',
 			};

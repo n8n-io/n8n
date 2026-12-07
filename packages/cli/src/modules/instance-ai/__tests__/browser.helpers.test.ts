@@ -1,3 +1,4 @@
+import type { EventService } from '@n8n/backend-services';
 import type { User, UserRepository } from '@n8n/db';
 import { mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -50,6 +51,7 @@ describe('createBrowserCredential', () => {
 	const payload = { name: 'Acme API', type: 'httpHeaderAuth', data: { value: 'secret' } };
 	const userRepository = mock<UserRepository>();
 	const credentialsService = mock<CredentialsService>();
+	const eventService = mock<EventService>();
 
 	beforeEach(() => vi.clearAllMocks());
 
@@ -61,6 +63,7 @@ describe('createBrowserCredential', () => {
 		const result = await createBrowserCredential(
 			userRepository,
 			credentialsService,
+			eventService,
 			'user-1',
 			payload,
 		);
@@ -73,13 +76,49 @@ describe('createBrowserCredential', () => {
 		expect(credentialsService.createUnmanagedCredential).toHaveBeenCalledWith(payload, user);
 	});
 
+	it('records the credential in the audit log under the user', async () => {
+		const user = mock<User>({ id: 'user-1' });
+		userRepository.findOne.mockResolvedValue(user);
+		credentialsService.createUnmanagedCredential.mockResolvedValue({
+			id: 'cred-1',
+			name: 'Acme API',
+			type: 'httpHeaderAuth',
+		} as never);
+		credentialsService.findCredentialOwningProject.mockResolvedValue({
+			id: 'project-1',
+			type: 'personal',
+		} as never);
+
+		await createBrowserCredential(
+			userRepository,
+			credentialsService,
+			eventService,
+			'user-1',
+			payload,
+		);
+
+		expect(credentialsService.findCredentialOwningProject).toHaveBeenCalledWith('cred-1');
+		expect(eventService.emit).toHaveBeenCalledWith('credentials-created', {
+			user,
+			credentialType: 'httpHeaderAuth',
+			credentialId: 'cred-1',
+			credentialName: 'Acme API',
+			credentialDescriptionLength: 0,
+			publicApi: false,
+			projectId: 'project-1',
+			projectType: 'personal',
+			isDynamic: false,
+		});
+	});
+
 	it('creates nothing when the user does not exist', async () => {
 		userRepository.findOne.mockResolvedValue(null);
 
 		await expect(
-			createBrowserCredential(userRepository, credentialsService, 'user-1', payload),
+			createBrowserCredential(userRepository, credentialsService, eventService, 'user-1', payload),
 		).rejects.toThrow('User for browser session not found');
 		expect(credentialsService.createUnmanagedCredential).not.toHaveBeenCalled();
+		expect(eventService.emit).not.toHaveBeenCalled();
 	});
 });
 

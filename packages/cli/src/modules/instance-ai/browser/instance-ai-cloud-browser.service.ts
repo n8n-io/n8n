@@ -5,7 +5,7 @@ import {
 	type InstanceAiSavedLogin,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { PostHogClient } from '@n8n/backend-services';
+import { EventService, PostHogClient } from '@n8n/backend-services';
 import { UserRepository } from '@n8n/db';
 import { OnShutdown } from '@n8n/decorators';
 import { Service } from '@n8n/di';
@@ -63,6 +63,7 @@ export class InstanceAiCloudBrowserService {
 		private readonly credentialsService: CredentialsService,
 		private readonly postHogClient: PostHogClient,
 		private readonly instanceSettings: InstanceSettings,
+		private readonly eventService: EventService,
 	) {
 		this.logger = logger.scoped('instance-ai');
 	}
@@ -137,6 +138,7 @@ export class InstanceAiCloudBrowserService {
 					await createBrowserCredential(
 						this.userRepository,
 						this.credentialsService,
+						this.eventService,
 						userId,
 						payload,
 					),

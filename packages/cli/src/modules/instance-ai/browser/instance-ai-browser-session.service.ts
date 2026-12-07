@@ -18,7 +18,7 @@ import { nanoid } from 'nanoid';
 import { timingSafeEqual } from 'node:crypto';
 
 import { CredentialsService } from '@/credentials/credentials.service';
-import { PushProxy, UrlService, TelemetryProxy } from '@n8n/backend-services';
+import { EventService, PushProxy, UrlService, TelemetryProxy } from '@n8n/backend-services';
 
 import { BrowserLocalMcpServer } from './browser-local-mcp-server';
 import {
@@ -69,6 +69,7 @@ export class InstanceAiBrowserSessionService {
 		private readonly credentialsService: CredentialsService,
 		private readonly globalConfig: GlobalConfig,
 		private readonly telemetry: TelemetryProxy,
+		private readonly eventService: EventService,
 	) {
 		this.logger = logger.scoped('instance-ai');
 	}
@@ -188,6 +189,7 @@ export class InstanceAiBrowserSessionService {
 				await createBrowserCredential(
 					this.userRepository,
 					this.credentialsService,
+					this.eventService,
 					userId,
 					payload,
 				),
