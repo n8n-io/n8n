@@ -630,7 +630,8 @@ export function useAppNavigation() {
 				...favoriteNavItems.favoriteFolderItems.value,
 			].map((entry) => [`${entry.resourceType}:${entry.resourceId}`, entry]),
 		);
-		const links = favoritesStore.favorites.flatMap<AppNavLink>((favorite) => {
+		// The server lists the newest favorite first.
+		const links = [...favoritesStore.favorites].reverse().flatMap<AppNavLink>((favorite) => {
 			const entry = entries.get(`${favorite.resourceType}:${favorite.resourceId}`);
 			const to = entry?.menuItem.route?.to;
 			if (!entry || !to) return [];

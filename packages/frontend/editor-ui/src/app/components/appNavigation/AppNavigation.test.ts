@@ -513,7 +513,7 @@ describe('AppNavigation', () => {
 		});
 
 		it('leaves a project with its own rail item for the first project', async () => {
-			activeItemId.value = 'project-p1';
+			activeItemId.value = 'project:p1';
 			navProjects.value[1] = { ...navProjects.value[1], isCurrent: true };
 			const result = setupProjects();
 			await result.router.push('/projects/p1/workflows');

@@ -82,11 +82,14 @@ export class SidebarPage extends BasePage {
 	/** Open the Workflows page of a project from the Projects panel. */
 	async clickProjectMenuItem(projectName: string) {
 		await this.openProjectsPanel();
-		const project = this.getProjectsList()
-			.getByTestId('app-nav-projects-project')
-			.filter({ hasText: projectName });
+		// The exact label, so a project whose name contains this one does not match.
+		const label = this.getProjectsList()
+			.getByTestId('app-nav-projects-toggle')
+			.getByText(projectName, { exact: true });
+		// The label sits in the toggle, the toggle in the project's row, and the row in the project.
+		const toggle = label.locator('..');
+		const project = toggle.locator('..').locator('..');
 		// The project of the open page is already expanded, and a click would fold it.
-		const toggle = project.getByTestId('app-nav-projects-toggle');
 		if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
 		await project.getByTestId('app-nav-link').filter({ hasText: 'Workflows' }).click();
 		await this.page.waitForURL(PROJECT_ROUTE);

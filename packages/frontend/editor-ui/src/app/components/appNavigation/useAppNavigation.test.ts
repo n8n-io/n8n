@@ -518,10 +518,11 @@ describe('useAppNavigation', () => {
 		});
 
 		it('lists the starred items under Overview in starred order, without projects', () => {
+			// The server lists the newest favorite first.
 			mockedStore(useFavoritesStore).favorites = [
-				favorite('agent-1', 'agent', 'Support bot', 'team-a'),
-				favorite('team-a', 'project', 'alpha'),
 				favorite('wf-1', 'workflow', 'Sync orders'),
+				favorite('team-a', 'project', 'alpha'),
+				favorite('agent-1', 'agent', 'Support bot', 'team-a'),
 			];
 			route.current.name = VIEWS.WORKFLOW;
 			route.current.params = { workflowId: 'wf-1' };
