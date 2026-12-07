@@ -38,6 +38,9 @@ export async function createPool(
 			connectionOptions.ssl.cert = formatPemBlock(credentials.clientCertificate);
 			connectionOptions.ssl.key = formatPemBlock(credentials.clientPrivateKey);
 		}
+	} else {
+		// Credentials saved before this option existed do not have it, so treat a missing value as enabled
+		connectionOptions.allowPublicKeyRetrieval = credentials.allowPublicKeyRetrieval !== false;
 	}
 
 	if (options?.nodeVersion && (options.nodeVersion as number) >= 2.1) {
