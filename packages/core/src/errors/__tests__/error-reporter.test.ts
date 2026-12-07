@@ -511,7 +511,7 @@ describe('ErrorReporter', () => {
 					'x-request-id': 'req-456',
 				});
 				expect(stringResult?.request?.query_string).toBe(
-					'?key=REDACTED&code=REDACTED&sig=REDACTED&auth=REDACTED&session=REDACTED&email=REDACTED&password=REDACTED&token=REDACTED&secret=REDACTED&note=[REDACTED]&flag&bad=%E0%A4%A&page=2',
+					'?key=REDACTED&code=REDACTED&sig=REDACTED&auth=REDACTED&session=REDACTED&email=REDACTED&password=REDACTED&token=REDACTED&secret=REDACTED&note=REDACTED&flag&bad=%E0%A4%A&page=2',
 				);
 				expect(stringResult?.breadcrumbs?.[0]?.data).toEqual({
 					url: 'https://app.example.com/rest/oauth2/callback?code=REDACTED&sig=REDACTED',
@@ -592,6 +592,144 @@ describe('ErrorReporter', () => {
 				expect(filteredQueryResult?.breadcrumbs?.[0]?.data).toEqual({
 					'url.query': '?token=REDACTED&page=2',
 				});
+			});
+
+			it('re-encodes redacted query-string values and bare keys so delimiters do not split parameters', async () => {
+				const reporter = new ErrorReporter(mock(), mock());
+				const eventWithEncodedDelimiters = {
+					request: {
+						query_string:
+							'?note=alice%40example.com%26role%3Dadmin%23frag&alice%40example.com%3D1%26injected&bob@example.com=1&ghp_1234567890abcdefghij1234=val&token_carol%40example.com=secret_val&&page=2',
+					},
+					breadcrumbs: [
+						{
+							category: 'http',
+							data: {
+								'url.query': 'note=bob%40example.com%26next%3D1&dave%40example.com%26x=1&page=3',
+							},
+						},
+						{
+							category: 'http',
+							data: {
+								'url.query': '?',
+							},
+						},
+						{
+							category: 'http',
+							data: {
+								'url.query': '',
+							},
+						},
+					],
+				} as unknown as ErrorEvent;
+
+				const result = await reporter.beforeSend(eventWithEncodedDelimiters, {
+					originalException: new UnexpectedError('encoded query delimiter test'),
+				});
+
+				const expectedQuery =
+					'?note=REDACTED%26role%3Dadmin%23frag&REDACTED%3D1%26injected&REDACTED=1&REDACTED=val&REDACTED=REDACTED&&page=2';
+				expect(result?.request?.query_string).toBe(expectedQuery);
+				const parsedRequestQuery = new URLSearchParams(expectedQuery);
+				expect(parsedRequestQuery.get('note')).toBe('REDACTED&role=admin#frag');
+				expect(parsedRequestQuery.get('role')).toBeNull();
+				expect(parsedRequestQuery.get('injected')).toBeNull();
+				expect(parsedRequestQuery.get('page')).toBe('2');
+
+				expect(result?.breadcrumbs?.[0]?.data).toEqual({
+					'url.query': 'note=REDACTED%26next%3D1&REDACTED%26x=1&page=3',
+				});
+				expect(result?.breadcrumbs?.[1]?.data).toEqual({ 'url.query': '?' });
+				expect(result?.breadcrumbs?.[2]?.data).toEqual({ 'url.query': '' });
+			});
+
+			it('applies the query-key denylist to structured non-string breadcrumb url.query values', async () => {
+				const reporter = new ErrorReporter(mock(), mock());
+				let deepObject: Record<string, unknown> = { leaf: 'safe' };
+				for (let i = 0; i < 9; i++) {
+					deepObject = { next: deepObject };
+				}
+
+				const structuredQueryEvent = {
+					breadcrumbs: [
+						{
+							category: 'http',
+							data: {
+								'url.query': {
+									key: 'crumb_key_secret',
+									sig: 'crumb_sig_secret',
+									code: 'crumb_code_secret',
+									auth: 'crumb_auth_secret',
+									session: 'crumb_session_secret',
+									email: 'crumb_email_val',
+									'eve@example.com': '1',
+									note: 'alice@example.com',
+									page: 2,
+									tags: ['bob@example.com', 'safe'],
+									nested: {
+										sig: 'nested_sig_secret',
+										safe: 'ok',
+									},
+									deep: deepObject,
+								},
+							},
+						},
+						{
+							category: 'http',
+							data: {
+								'url.query': [
+									['key', 'tup_key_secret'],
+									['sig', 'tup_sig_secret'],
+									['frank@example.com', '1'],
+									['note', 'carol@example.com'],
+									['page', '2'],
+								],
+							},
+						},
+						{
+							category: 'http',
+							data: {
+								'url.query': new URLSearchParams({
+									key: 'usp_key_secret',
+									sig: 'usp_sig_secret',
+									page: '4',
+								}),
+							},
+						},
+					],
+				} as unknown as ErrorEvent;
+
+				const result = await reporter.beforeSend(structuredQueryEvent, {
+					originalException: new UnexpectedError('structured breadcrumb url.query test'),
+				});
+
+				expect(result?.breadcrumbs?.[0]?.data?.['url.query']).toMatchObject({
+					key: '[REDACTED]',
+					sig: '[REDACTED]',
+					code: '[REDACTED]',
+					auth: '[REDACTED]',
+					session: '[REDACTED]',
+					email: '[REDACTED]',
+					'[REDACTED]': '1',
+					note: '[REDACTED]',
+					page: 2,
+					tags: ['[REDACTED]', 'safe'],
+					nested: {
+						sig: '[REDACTED]',
+						safe: 'ok',
+					},
+				});
+				expect(JSON.stringify(result?.breadcrumbs?.[0]?.data?.['url.query'])).not.toContain('leaf');
+				expect(result?.breadcrumbs?.[1]?.data?.['url.query']).toEqual([
+					['key', '[REDACTED]'],
+					['sig', '[REDACTED]'],
+					['[REDACTED]', '1'],
+					['note', '[REDACTED]'],
+					['page', '2'],
+				]);
+				expect(result?.breadcrumbs?.[2]?.data?.['url.query']).toBe(
+					'key=REDACTED&sig=REDACTED&page=4',
+				);
 			});
 
 			it('preserves message, stack frames, and safe tags/extra for a clean 5xx UnexpectedError', async () => {

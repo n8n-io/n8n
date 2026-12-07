@@ -135,6 +135,13 @@ const EVENT_REDACTION_OPTIONS: RedactionOptions = {
 	redactSensitiveKeys: true,
 };
 
+const URL_QUERY_REDACTION_OPTIONS: RedactionOptions = {
+	...EVENT_REDACTION_OPTIONS,
+	placeholder: 'REDACTED',
+};
+
+const MAX_QUERY_SCRUB_DEPTH = 8;
+
 const DATA_COLLECTION_WITHOUT_PII: DataCollection = {
 	userInfo: false,
 	cookies: false,
@@ -549,29 +556,82 @@ export class ErrorReporter {
 				const separatorIndex = pair.indexOf('=');
 				if (separatorIndex === -1) {
 					const decoded = this.safeDecodeQueryComponent(pair);
-					const redacted = redactText(decoded, EVENT_REDACTION_OPTIONS).text;
-					return redacted !== decoded ? redacted : pair;
+					const redacted = redactText(decoded, URL_QUERY_REDACTION_OPTIONS).text;
+					return redacted !== decoded ? encodeURIComponent(redacted) : pair;
 				}
 				const rawKey = pair.slice(0, separatorIndex);
 				const rawValue = pair.slice(separatorIndex + 1);
 				const decodedKey = this.safeDecodeQueryComponent(rawKey);
+				const redactedKey = redactText(decodedKey, URL_QUERY_REDACTION_OPTIONS).text;
+				const nextKey = redactedKey !== decodedKey ? encodeURIComponent(redactedKey) : rawKey;
 				if (this.isDeniedKey(decodedKey)) {
-					return `${rawKey}=REDACTED`;
+					return `${nextKey}=REDACTED`;
 				}
 				const decodedValue = this.safeDecodeQueryComponent(rawValue);
-				const redactedValue = redactText(decodedValue, EVENT_REDACTION_OPTIONS).text;
-				return redactedValue !== decodedValue ? `${rawKey}=${redactedValue}` : pair;
+				const redactedValue = redactText(decodedValue, URL_QUERY_REDACTION_OPTIONS).text;
+				const nextValue =
+					redactedValue !== decodedValue ? encodeURIComponent(redactedValue) : rawValue;
+				return nextKey !== rawKey || nextValue !== rawValue ? `${nextKey}=${nextValue}` : pair;
 			})
 			.join('&');
 
 		return hasLeadingQuestionMark ? `?${scrubbed}` : scrubbed;
 	}
 
+	private scrubStructuredQuery(value: unknown, depth = 0): unknown {
+		if (depth >= MAX_QUERY_SCRUB_DEPTH) {
+			return value !== null && typeof value === 'object' ? DEFAULT_PLACEHOLDER : value;
+		}
+
+		if (value instanceof URLSearchParams) {
+			return this.scrubQueryString(value.toString());
+		}
+
+		if (typeof value === 'string') {
+			return redactText(value, EVENT_REDACTION_OPTIONS).text;
+		}
+
+		if (Array.isArray(value)) {
+			return value.map((entry) => {
+				if (
+					depth === 0 &&
+					Array.isArray(entry) &&
+					entry.length === 2 &&
+					typeof entry[0] === 'string'
+				) {
+					const [key, itemValue] = entry;
+					const nextKey = redactText(key, EVENT_REDACTION_OPTIONS).text;
+					return [
+						nextKey,
+						this.isDeniedKey(key)
+							? DEFAULT_PLACEHOLDER
+							: this.scrubStructuredQuery(itemValue, depth + 1),
+					];
+				}
+				return this.scrubStructuredQuery(entry, depth + 1);
+			});
+		}
+
+		if (isRecord(value)) {
+			const scrubbed: Record<string, unknown> = {};
+			for (const [key, item] of Object.entries(value)) {
+				const nextKey = redactText(key, EVENT_REDACTION_OPTIONS).text;
+				scrubbed[nextKey] = this.isDeniedKey(key)
+					? DEFAULT_PLACEHOLDER
+					: this.scrubStructuredQuery(item, depth + 1);
+			}
+			return scrubbed;
+		}
+
+		return value;
+	}
+
 	private scrubStringRecord(record: Record<string, string>): Record<string, string> {
 		const scrubbed: Record<string, string> = {};
 		for (const [key, item] of Object.entries(record)) {
 			if (typeof item !== 'string') continue;
-			scrubbed[key] = this.isDeniedKey(key)
+			const nextKey = redactText(key, EVENT_REDACTION_OPTIONS).text;
+			scrubbed[nextKey] = this.isDeniedKey(key)
 				? DEFAULT_PLACEHOLDER
 				: redactText(item, EVENT_REDACTION_OPTIONS).text;
 		}
@@ -620,7 +680,7 @@ export class ErrorReporter {
 				event.request.query_string = this.scrubQueryString(event.request.query_string);
 			} else if (Array.isArray(event.request.query_string)) {
 				event.request.query_string = event.request.query_string.map(([key, value]) => [
-					key,
+					redactText(key, EVENT_REDACTION_OPTIONS).text,
 					this.isDeniedKey(key)
 						? DEFAULT_PLACEHOLDER
 						: redactText(value, EVENT_REDACTION_OPTIONS).text,
@@ -647,7 +707,7 @@ export class ErrorReporter {
 						if (typeof urlQuery === 'string') {
 							value['url.query'] = this.scrubQueryString(urlQuery);
 						} else if (urlQuery !== undefined) {
-							value['url.query'] = redactDeep(urlQuery, EVENT_REDACTION_OPTIONS).value;
+							value['url.query'] = this.scrubStructuredQuery(urlQuery);
 						}
 						breadcrumb.data = value;
 					}
