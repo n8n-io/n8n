@@ -21,6 +21,7 @@ import {
 	type SandboxSettingsService,
 } from '@/services/sandbox-settings.service';
 import type { CredentialsService } from '@/credentials/credentials.service';
+import type { CredentialsOverwrites } from '@/credentials-overwrites';
 import type { InstanceCredentialBroker } from '@/credentials/instance-credential-broker';
 import type { License } from '@/license';
 
@@ -70,6 +71,7 @@ describe('InstanceAiSettingsService', () => {
 	const license = mock<License>();
 	const threadRepository = mock<InstanceAiThreadRepository>();
 	const cloudBrowserService = mock<InstanceAiCloudBrowserService>();
+	const credentialsOverwrites = mock<CredentialsOverwrites>();
 	const logger = mock<Logger>();
 
 	let service: InstanceAiSettingsService;
@@ -88,6 +90,7 @@ describe('InstanceAiSettingsService', () => {
 			license,
 			threadRepository,
 			cloudBrowserService,
+			credentialsOverwrites,
 		);
 
 	beforeEach(() => {
@@ -414,12 +417,17 @@ describe('InstanceAiSettingsService', () => {
 					name: 'n8n Assistant model',
 					type: 'openAiApi',
 				} as never);
+				credentialsOverwrites.supportsManagedAuth.mockReturnValue(false);
+				credentialsOverwrites.usesManagedAuth.mockReturnValue(false);
 
 				await service.updateAdminSettings(
 					{ modelConnection: { type: 'openAiApi', data: { apiKey: 'k' } }, modelName: 'gpt-5' },
 					adminUser,
 				);
 
+				expect(credentialsOverwrites.usesManagedAuth).toHaveBeenCalledWith('openAiApi', {
+					apiKey: 'k',
+				});
 				expect(eventService.emit).toHaveBeenCalledWith('credentials-created', {
 					user: adminUser,
 					credentialType: 'openAiApi',
@@ -428,6 +436,10 @@ describe('InstanceAiSettingsService', () => {
 					credentialDescriptionLength: 0,
 					publicApi: false,
 					isDynamic: false,
+					usesExternalSecrets: false,
+					jweEnabled: false,
+					supportsManagedAuth: false,
+					usesManagedAuth: false,
 				});
 				expect(order.indexOf('commit')).toBeLessThan(order.indexOf('credentials-created'));
 			});

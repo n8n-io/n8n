@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { mock } from 'vitest-mock-extended';
 
 import type { CredentialsService } from '@/credentials/credentials.service';
+import type { CredentialsOverwrites } from '@/credentials-overwrites';
 
 import type { ToolDefinition } from '@n8n/mcp-browser';
 import { z } from 'zod';
@@ -52,6 +53,8 @@ describe('createBrowserCredential', () => {
 	const userRepository = mock<UserRepository>();
 	const credentialsService = mock<CredentialsService>();
 	const eventService = mock<EventService>();
+	const credentialsOverwrites = mock<CredentialsOverwrites>();
+	const deps = { userRepository, credentialsService, credentialsOverwrites, eventService };
 
 	beforeEach(() => vi.clearAllMocks());
 
@@ -60,13 +63,7 @@ describe('createBrowserCredential', () => {
 		userRepository.findOne.mockResolvedValue(user);
 		credentialsService.createUnmanagedCredential.mockResolvedValue({ id: 'cred-1' } as never);
 
-		const result = await createBrowserCredential(
-			userRepository,
-			credentialsService,
-			eventService,
-			'user-1',
-			payload,
-		);
+		const result = await createBrowserCredential(deps, 'user-1', payload);
 
 		expect(result).toEqual({ credentialId: 'cred-1' });
 		expect(userRepository.findOne).toHaveBeenCalledWith({
@@ -88,14 +85,11 @@ describe('createBrowserCredential', () => {
 			id: 'project-1',
 			type: 'personal',
 		} as never);
+		credentialsOverwrites.supportsManagedAuth.mockReturnValue(true);
+		credentialsOverwrites.usesManagedAuth.mockReturnValue(false);
+		credentialsOverwrites.getManagedAppVersion.mockReturnValue(2);
 
-		await createBrowserCredential(
-			userRepository,
-			credentialsService,
-			eventService,
-			'user-1',
-			payload,
-		);
+		await createBrowserCredential(deps, 'user-1', payload);
 
 		expect(credentialsService.findCredentialOwningProject).toHaveBeenCalledWith('cred-1');
 		expect(eventService.emit).toHaveBeenCalledWith('credentials-created', {
@@ -108,15 +102,24 @@ describe('createBrowserCredential', () => {
 			projectId: 'project-1',
 			projectType: 'personal',
 			isDynamic: false,
+			usesExternalSecrets: false,
+			jweEnabled: false,
+			supportsManagedAuth: true,
+			usesManagedAuth: false,
+			managedAppVersion: 2,
 		});
+		expect(credentialsOverwrites.usesManagedAuth).toHaveBeenCalledWith(
+			'httpHeaderAuth',
+			payload.data,
+		);
 	});
 
 	it('creates nothing when the user does not exist', async () => {
 		userRepository.findOne.mockResolvedValue(null);
 
-		await expect(
-			createBrowserCredential(userRepository, credentialsService, eventService, 'user-1', payload),
-		).rejects.toThrow('User for browser session not found');
+		await expect(createBrowserCredential(deps, 'user-1', payload)).rejects.toThrow(
+			'User for browser session not found',
+		);
 		expect(credentialsService.createUnmanagedCredential).not.toHaveBeenCalled();
 		expect(eventService.emit).not.toHaveBeenCalled();
 	});

@@ -26,7 +26,9 @@ import { UnexpectedError } from '@n8n/errors';
 import { mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 
+import { getCredentialEventFlags } from '@/credentials/credential-event-flags';
 import type { CredentialsService } from '@/credentials/credentials.service';
+import type { CredentialsOverwrites } from '@/credentials-overwrites';
 
 const BROWSER_ACCESS_BLOCKED_MESSAGE = 'Browser access blocked by admin';
 
@@ -111,17 +113,23 @@ export function createInMemorySecretsBuffer(): SecretsBuffer {
 	};
 }
 
+export interface BrowserCredentialDeps {
+	userRepository: UserRepository;
+	credentialsService: CredentialsService;
+	credentialsOverwrites: CredentialsOverwrites;
+	eventService: EventService;
+}
+
 /**
  * Saves a credential that the browser tools assembled from captured secrets, as the given user.
  * Emits `credentials-created`, as the credentials controller does, so the audit log records it.
  */
 export async function createBrowserCredential(
-	userRepository: UserRepository,
-	credentialsService: CredentialsService,
-	eventService: EventService,
+	deps: BrowserCredentialDeps,
 	userId: string,
 	payload: CreateCredentialPayload,
 ): Promise<{ credentialId: string }> {
+	const { userRepository, credentialsService, credentialsOverwrites, eventService } = deps;
 	const user = await userRepository.findOne({
 		where: { id: userId },
 		relations: ['role'],
@@ -142,6 +150,7 @@ export async function createBrowserCredential(
 		projectId: project?.id,
 		projectType: project?.type,
 		isDynamic: credential.isResolvable ?? false,
+		...getCredentialEventFlags(credentialsOverwrites, credential.type, payload.data),
 	});
 	return { credentialId: credential.id };
 }

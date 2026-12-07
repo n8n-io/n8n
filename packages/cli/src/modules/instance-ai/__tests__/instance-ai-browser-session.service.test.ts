@@ -5,6 +5,7 @@ import type { UserRepository } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
 import type { CredentialsService } from '@/credentials/credentials.service';
+import type { CredentialsOverwrites } from '@/credentials-overwrites';
 import type { EventService, UrlService, PushProxy, TelemetryProxy } from '@n8n/backend-services';
 
 import {
@@ -128,6 +129,7 @@ describe('InstanceAiBrowserSessionService', () => {
 			globalConfig,
 			telemetry,
 			eventService,
+			mock<CredentialsOverwrites>(),
 		);
 	});
 

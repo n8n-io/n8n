@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { mock } from 'vitest-mock-extended';
 
 import type { CredentialsService } from '@/credentials/credentials.service';
+import type { CredentialsOverwrites } from '@/credentials-overwrites';
 import type { AiGatewayBrowserUseService } from '@/services/ai-gateway-browser-use.service';
 
 import type { BrowserDomainGate } from '../browser/browser.helpers';
@@ -55,6 +56,7 @@ describe('InstanceAiCloudBrowserService', () => {
 			postHogClient,
 			instanceSettings as InstanceSettings,
 			eventService,
+			mock<CredentialsOverwrites>(),
 		);
 		release = vi.spyOn(CloudBrowserLocalMcpServer.prototype, 'release').mockResolvedValue();
 	});

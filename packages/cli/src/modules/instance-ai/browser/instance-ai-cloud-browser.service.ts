@@ -14,6 +14,7 @@ import { InstanceSettings } from 'n8n-core';
 import { tmpdir } from 'node:os';
 
 import { CredentialsService } from '@/credentials/credentials.service';
+import { CredentialsOverwrites } from '@/credentials-overwrites';
 import {
 	AiGatewayBrowserUseService,
 	type AiGatewaySavedBrowserContext,
@@ -64,6 +65,7 @@ export class InstanceAiCloudBrowserService {
 		private readonly postHogClient: PostHogClient,
 		private readonly instanceSettings: InstanceSettings,
 		private readonly eventService: EventService,
+		private readonly credentialsOverwrites: CredentialsOverwrites,
 	) {
 		this.logger = logger.scoped('instance-ai');
 	}
@@ -136,9 +138,12 @@ export class InstanceAiCloudBrowserService {
 				secretsBuffer: createInMemorySecretsBuffer(),
 				createCredential: async (payload) =>
 					await createBrowserCredential(
-						this.userRepository,
-						this.credentialsService,
-						this.eventService,
+						{
+							userRepository: this.userRepository,
+							credentialsService: this.credentialsService,
+							credentialsOverwrites: this.credentialsOverwrites,
+							eventService: this.eventService,
+						},
 						userId,
 						payload,
 					),

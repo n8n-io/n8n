@@ -42,7 +42,9 @@ import { ensureError } from '@n8n/utils/errors/ensure-error';
 import type { ICredentialDataDecryptedObject, IUserSettings } from 'n8n-workflow';
 import { jsonParse } from 'n8n-workflow';
 
+import { getCredentialEventFlags } from '@/credentials/credential-event-flags';
 import { CredentialsService } from '@/credentials/credentials.service';
+import { CredentialsOverwrites } from '@/credentials-overwrites';
 import { CREDENTIAL_TO_MODEL_PROVIDER } from '@/utils/credential-model-provider';
 import {
 	InstanceCredentialBroker,
@@ -282,6 +284,12 @@ interface PersistedAdminSettings {
 	cloudBrowserSavedLoginSites?: string[];
 }
 
+/** A provider connection that an update created, kept until the update commits. */
+interface CreatedConnection {
+	credential: CredentialsEntity;
+	data: Record<string, unknown>;
+}
+
 interface PreparedConnection {
 	event: 'create' | 'update';
 	expectedCredentialId: string | null;
@@ -356,6 +364,7 @@ export class InstanceAiSettingsService {
 		private readonly license: License,
 		private readonly threadRepository: InstanceAiThreadRepository,
 		private readonly cloudBrowserService: InstanceAiCloudBrowserService,
+		private readonly credentialsOverwrites: CredentialsOverwrites,
 	) {
 		this.config = globalConfig.instanceAi;
 		this.deploymentConfig = globalConfig.deployment;
@@ -703,7 +712,7 @@ export class InstanceAiSettingsService {
 						: settingsUpdate.sandboxProvider,
 		);
 		await this.runConnectionHooks([modelPrepared, searchPrepared, sandboxPrepared]);
-		const createdConnections: CredentialsEntity[] = [];
+		const createdConnections: CreatedConnection[] = [];
 		const { previous, next, credentialSelection, previousSelection } =
 			await this.dbLockService.withLockContext(DbLock.INSTANCE_AI_SETTINGS, async (ctx) => {
 				if (user && modelConnection !== undefined) {
@@ -921,8 +930,8 @@ export class InstanceAiSettingsService {
 	}
 
 	/** Records provider connections that an admin created, as the credentials controller does. */
-	private emitConnectionsCreated(user: User, credentials: CredentialsEntity[]): void {
-		for (const credential of credentials) {
+	private emitConnectionsCreated(user: User, connections: CreatedConnection[]): void {
+		for (const { credential, data } of connections) {
 			this.eventService.emit('credentials-created', {
 				user,
 				credentialType: credential.type,
@@ -931,6 +940,7 @@ export class InstanceAiSettingsService {
 				credentialDescriptionLength: credential.description?.length ?? 0,
 				publicApi: false,
 				isDynamic: credential.isResolvable ?? false,
+				...getCredentialEventFlags(this.credentialsOverwrites, credential.type, data),
 			});
 		}
 	}
@@ -946,7 +956,7 @@ export class InstanceAiSettingsService {
 		name: string,
 		connection: InstanceAiConnectionUpdate | null,
 		ctx: OperationContext,
-		created: CredentialsEntity[],
+		created: CreatedConnection[],
 		prepared?: PreparedConnection,
 	): Promise<string | null> {
 		if (connection === null) return null;
@@ -996,7 +1006,7 @@ export class InstanceAiSettingsService {
 			skipExternalHooks: true,
 			encryptedData: prepared.encryptedData,
 		});
-		created.push(credential);
+		created.push({ credential, data: dto.data });
 		return credential.id;
 	}
 
@@ -1082,7 +1092,7 @@ export class InstanceAiSettingsService {
 		user: User,
 		connection: InstanceAiConnectionUpdate | null,
 		ctx: OperationContext,
-		created: CredentialsEntity[],
+		created: CreatedConnection[],
 		prepared?: PreparedConnection,
 	): Promise<{
 		daytonaCredentialId: string | null;
