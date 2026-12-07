@@ -68,6 +68,8 @@ export interface InstanceAiCloudBrowserTaskServiceOptions {
 	tracing: Pick<InstanceAiTracingService, 'finalizeBackgroundTaskTracing'>;
 	/** Where the task's trace is sent: through the AI service proxy, or nowhere when unset. */
 	resolveTracingProxyConfig: (user: Pick<User, 'id'>) => Promise<ServiceProxyConfig | undefined>;
+	/** Output token limit of each model call (`N8N_INSTANCE_AI_MAX_OUTPUT_TOKENS`). Zero is automatic. */
+	maxOutputTokens?: number;
 	/** Step hooks that show the task in the run debug panel. Unset while run debug is off. */
 	createRunDebugStepHooks?: (task: {
 		taskId: string;
@@ -366,6 +368,7 @@ export class InstanceAiCloudBrowserTaskService {
 					mcpServer,
 					userActionHost: mcpServer,
 					modelId: run.modelId,
+					maxOutputTokens: this.options.maxOutputTokens,
 					threadId,
 					runId,
 					eventBus,

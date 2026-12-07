@@ -215,6 +215,10 @@ export {
 	toExecutionUsage,
 	type ExecutionUsageSource,
 } from './execution-limits/execution-usage.dto';
+export {
+	ProjectExecutionUsageDto,
+	toProjectExecutionUsage,
+} from './execution-limits/project-execution-usage.dto';
 
 export { CommunityRegisteredRequestDto } from './license/community-registered-request.dto';
 
@@ -1004,5 +1008,11 @@ export {
 	PutInstanceExecutionLimitDto,
 	toInstanceExecutionLimit,
 } from './execution-limits/instance-execution-limit.dto';
+export {
+	ProjectExecutionLimitDto,
+	PutProjectExecutionLimitDto,
+	toProjectExecutionLimit,
+	type ResolvedProjectLimit,
+} from './execution-limits/project-execution-limit.dto';
 export { CreateTrustedSourceDto } from './trusted-source/create-trusted-source.dto';
 export { UpdateTrustedSourceDto } from './trusted-source/update-trusted-source.dto';

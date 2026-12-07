@@ -311,6 +311,27 @@ file a template drops is deleted on the next run while starter-only files
 survive. The run is skipped when `latest` already matches the lockfile; a
 `workflow_dispatch` with `force: true` regenerates anyway.
 
+### Release volumes
+
+After npm and Docker publication, `release-build-volume-reusable.yml` stages
+the Assistant inputs from the published image digest for each architecture. It
+builds and smoke tests AMD64 and ARM64 archives on native runners.
+`release-upload-volume-reusable.yml` waits for the versioned release, attests
+each tested archive, and attaches it. Retry failed volume jobs without
+republishing npm packages or images. A retried upload reuses the same archive
+and never replaces an asset.
+
+Volume failures turn the release workflow red and notify the release Slack
+channel, but they do not block release creation or promotion. The automatic
+starter scaffold refresh waits for a successful workflow run.
+
+Run `release-preview-assistant-volume.yml` manually to download a tested archive
+without changing a GitHub Release. A release-tag preview uses the published
+image. A checkout-only preview does not verify parity with a published image.
+
+See [release volume recipes](../packages/packaging/README.md) for local builds and
+tests.
+
 ### On Merge Queue Removal
 
 | Event                              | Workflow                               | Effect |

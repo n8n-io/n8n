@@ -24,6 +24,7 @@ import type { AiService } from '@/services/ai.service';
 import type { SandboxSettingsService } from '@/services/sandbox-settings.service';
 
 import type { InstanceAiCloudBrowserService } from '../browser/instance-ai-cloud-browser.service';
+import type { CustomModelEndpointConnection } from '../custom-model-endpoint-connection';
 import type { InstanceAiModelService } from '../instance-ai-model.service';
 import { InstanceAiSettingsService } from '../instance-ai-settings.service';
 import { InstanceAiVerificationService } from '../instance-ai-verification.service';
@@ -149,6 +150,10 @@ const rejectMaxTokens: Reject = ({ body }) =>
 		: undefined;
 
 describe('Assistant on an OpenAI-compatible endpoint saved in settings', () => {
+	// A check of a draft connection needs the permission that the save needs
+	const connectionManager = mock<User>({
+		role: { scopes: [{ slug: 'credential:manageInstance' }] },
+	});
 	const logger = mock<Logger>();
 	const globalConfig = {
 		instanceAi: {
@@ -182,11 +187,13 @@ describe('Assistant on an OpenAI-compatible endpoint saved in settings', () => {
 			mock<InstanceAiThreadRepository>(),
 			mock<InstanceAiCloudBrowserService>(),
 			mock<CredentialsOverwrites>(),
+			mock<CustomModelEndpointConnection>(),
 		);
 	});
 
 	afterEach(() => {
 		vi.unstubAllEnvs();
+		globalConfig.instanceAi.modelApiFormat = 'auto';
 	});
 
 	const modelConfigFor = (url: string, modelName: string): ModelConfig =>
@@ -273,6 +280,81 @@ describe('Assistant on an OpenAI-compatible endpoint saved in settings', () => {
 		expect(server.requests[0].body).toMatchObject({ reasoning_effort: 'low' });
 	});
 
+	it('sends full items on later turns of a pinned Responses format', async () => {
+		globalConfig.instanceAi.modelApiFormat = 'responses';
+		const server = fakeServer({ servesResponses: true });
+		const modelConfig = modelConfigFor('https://gateway.example/v1', 'gateway-model');
+
+		const result = await runToolTurn(modelConfig, server.fetch);
+
+		expect(modelConfig).toMatchObject({ apiStyle: 'responses' });
+		expect(result.error).toBeUndefined();
+		expect(server.paths()).toEqual(['/v1/responses', '/v1/responses']);
+		// A gateway stores no response items, so it cannot resolve an item reference.
+		expect(JSON.stringify(server.requests[1].body)).not.toContain('item_reference');
+	});
+
+	it('makes one call on a pinned Responses format when the endpoint has no /responses', async () => {
+		globalConfig.instanceAi.modelApiFormat = 'responses';
+		const server = fakeServer({ servesResponses: false });
+		const modelConfig = modelConfigFor('https://chat-only.example/v1', 'gateway-model');
+
+		const result = await runToolTurn(modelConfig, server.fetch);
+
+		expect(result.error).toBeDefined();
+		expect(server.paths()).toEqual(['/v1/responses']);
+	});
+
+	/** Verifies a draft connection in Settings against the fake server. */
+	async function verifyDraft(
+		server: ReturnType<typeof fakeServer>,
+		url: string,
+		modelApiFormat?: 'chat',
+	) {
+		const transport = mock<ReturnType<OutboundHttp['transport']>>();
+		transport.asCustomFetch.mockReturnValue(server.fetch);
+		outboundHttp.transport.mockReturnValue(transport);
+		const verification = new InstanceAiVerificationService(
+			logger,
+			globalConfig,
+			settingsService,
+			mock<InstanceAiModelService>(),
+			outboundHttp,
+			mock<TelemetryProxy>(),
+		);
+		return await verification.verifyModel(connectionManager, {
+			connection: { type: 'openAiApi', data: { apiKey: 'test-key', url } },
+			modelName: 'gateway-model',
+			...(modelApiFormat ? { modelApiFormat } : {}),
+		});
+	}
+
+	it('verifies a draft connection with the API format chosen in Settings', async () => {
+		const server = fakeServer({ servesResponses: true });
+
+		const verified = await verifyDraft(server, 'https://gateway.example/v1', 'chat');
+
+		expect(verified).toEqual({ ok: true, latencyMs: expect.any(Number) });
+		expect(server.paths()).toEqual(['/v1/chat/completions']);
+	});
+
+	it('verifies and runs a pinned Chat Completions format without a call to /responses', async () => {
+		globalConfig.instanceAi.modelApiFormat = 'chat';
+		const server = fakeServer({ servesResponses: true });
+		const url = 'https://gateway.example/v1';
+
+		const verified = await verifyDraft(server, url);
+		const result = await runToolTurn(modelConfigFor(url, 'gateway-model'), server.fetch);
+
+		expect(verified).toEqual({ ok: true, latencyMs: expect.any(Number) });
+		expect(result.error).toBeUndefined();
+		expect(server.paths()).toEqual([
+			'/v1/chat/completions',
+			'/v1/chat/completions',
+			'/v1/chat/completions',
+		]);
+	});
+
 	it('verifies a GPT-5 model on a chat-only endpoint that refuses max_tokens', async () => {
 		const server = fakeServer({ servesResponses: false, rejectChat: rejectMaxTokens });
 		const transport = mock<ReturnType<OutboundHttp['transport']>>();
@@ -287,7 +369,7 @@ describe('Assistant on an OpenAI-compatible endpoint saved in settings', () => {
 			mock<TelemetryProxy>(),
 		);
 
-		const result = await verification.verifyModel(mock<User>(), {
+		const result = await verification.verifyModel(connectionManager, {
 			connection: {
 				type: 'openAiApi',
 				data: { apiKey: 'test-key', url: 'https://bedrock-mantle.us-east-1.api.aws/v1' },

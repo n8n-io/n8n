@@ -1,4 +1,4 @@
-import { UnexpectedError } from '@n8n/errors';
+import { ConflictError, InternalServerError, UnexpectedError, UserError } from '@n8n/errors';
 import type { ContextManager, TextMapPropagator, TracerProvider } from '@opentelemetry/api';
 import { context, propagation, trace } from '@opentelemetry/api';
 import type { Breadcrumb, ErrorEvent, TransactionEvent } from '@sentry/core';
@@ -11,6 +11,7 @@ import {
 	getIsolationScope,
 	startSpan,
 } from '@sentry/node';
+import { AxiosError } from 'axios';
 import { createServer, get, type IncomingHttpHeaders } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { mock } from 'vitest-mock-extended';
@@ -344,5 +345,68 @@ describe('ErrorReporter with the real Sentry SDK', () => {
 			server_type: 'main',
 		});
 		expect(event.extra).toEqual({ workflowId, executionUrl, statusCode: 500 });
+	});
+
+	it('produces zero before_send drops for filtered and duplicate errors while still sending genuine 5xx errors', async () => {
+		const reporter = await initSentry(0);
+		const client = getClient();
+		expect(client).toBeDefined();
+
+		const droppedSpy = vi.spyOn(client!, 'recordDroppedEvent');
+		const capturedEvents: ErrorEvent[] = [];
+		client!.on('beforeEnvelope', ([, items]) => {
+			for (const [header, item] of items) {
+				if (header.type === 'event') capturedEvents.push(item as ErrorEvent);
+			}
+		});
+
+		// Filtered errors must never enter Sentry or trigger before_send drops
+		reporter.error(new UserError('Invalid input'));
+		reporter.error(new AxiosError('Network error'));
+		reporter.error(new ConflictError('Conflict'));
+
+		// Duplicate errors with differing dynamic IDs must only be sent once
+		const makeDuplicate = (id: string) => new UnexpectedError(`Failed workflow ${id}`);
+		for (const id of ['wf-1', 'wf-2']) {
+			reporter.error(makeDuplicate(id));
+		}
+
+		// Genuine 500 error must be sent and not dropped by beforeSend
+		reporter.error(new InternalServerError('Database crash'));
+
+		await flush(1000);
+
+		const beforeSendDrops = droppedSpy.mock.calls.filter(([reason]) => reason === 'before_send');
+		expect(beforeSendDrops).toHaveLength(0);
+		expect(capturedEvents).toHaveLength(2);
+	});
+
+	it('allows a subsequent error with the same stack when beforeSendFilter drops the first one', async () => {
+		const reporter = await initSentry(0, {
+			beforeSendFilter: (_event, { originalException }) =>
+				originalException instanceof Error && originalException.message.includes('ignore-me'),
+		});
+		const client = getClient();
+		expect(client).toBeDefined();
+
+		const capturedEvents: ErrorEvent[] = [];
+		client!.on('beforeEnvelope', ([, items]) => {
+			for (const [header, item] of items) {
+				if (header.type === 'event') capturedEvents.push(item as ErrorEvent);
+			}
+		});
+
+		const makeError = (msg: string) => new UnexpectedError(msg);
+		const [droppedError, keptError] = ['ignore-me: task 1', 'real-bug: task 2'].map((msg) =>
+			makeError(msg),
+		);
+
+		reporter.error(droppedError);
+		await flush(1000);
+		expect(capturedEvents).toHaveLength(0);
+
+		reporter.error(keptError);
+		await flush(1000);
+		expect(capturedEvents).toHaveLength(1);
 	});
 });

@@ -7,7 +7,7 @@ import { readRgbaPixels } from './png-pixels';
 import { TeamsManifestService } from '../teams-manifest.service';
 
 const schema: object = JSON.parse(
-	readFileSync(join(__dirname, 'fixtures', 'MicrosoftTeams.schema.v1.16.json'), 'utf8'),
+	readFileSync(join(__dirname, 'fixtures', 'MicrosoftTeams.schema.v1.25.json'), 'utf8'),
 );
 
 const BOT_ID = '11111111-2222-3333-4444-555555555555';
@@ -34,6 +34,13 @@ describe('TeamsManifestService', () => {
 
 			expect(validate.errors).toBeNull();
 			expect(valid).toBe(true);
+		});
+
+		it('opts in to channel features, which Teams requires on upload', () => {
+			const manifest = service.buildManifest(options());
+
+			expect(manifest.manifestVersion).toBe('1.25');
+			expect(manifest.supportsChannelFeatures).toBe('tier1');
 		});
 
 		it('uses the credential client ID as the bot ID', () => {
