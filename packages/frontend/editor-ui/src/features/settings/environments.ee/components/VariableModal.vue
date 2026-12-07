@@ -14,6 +14,11 @@ import {
 	N8nDialog,
 	N8nDialogBody,
 	N8nDialogFooter,
+	updatedIconSet,
+	type ComboboxItem,
+	type ComboboxSeparatorItem,
+	type IconName,
+	type IconOrEmoji,
 } from '@n8n/design-system';
 import type { Rule, RuleGroup } from '@/Interface';
 import type { EnvironmentVariable, VariableModalOptions } from '../environments.types';
@@ -23,7 +28,6 @@ import { useUsersStore } from '@n8n/stores/users.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { getResourcePermissions } from '@n8n/permissions';
 import { useI18n } from '@n8n/i18n';
-import type { IconOrEmoji } from '@n8n/design-system';
 
 defineOptions({ inheritAttrs: false });
 
@@ -171,13 +175,28 @@ const projectOptions = computed<ScopeOption[]>(() => {
 /** The new select rejects an empty string. This value means the global scope. */
 const GLOBAL_SCOPE = 'global';
 
-const scopeItems = computed(() =>
-	projectOptions.value.map((option) => ({
+function isIconName(value: string): value is IconName {
+	return value in updatedIconSet;
+}
+
+/** The closed field draws the leading slot only when the item has an icon. */
+function closedFieldIcon(icon: IconOrEmoji): IconName {
+	if (icon.type === 'icon' && isIconName(icon.value)) return icon.value;
+	// An emoji has no icon name. Any real name keeps the leading slot.
+	return 'layers';
+}
+
+const scopeItems = computed((): ComboboxItem[] => {
+	const [global, ...projects] = projectOptions.value.map((option) => ({
 		value: option.value || GLOBAL_SCOPE,
 		label: option.label,
 		disabled: option.disabled,
-	})),
-);
+		icon: closedFieldIcon(option.icon),
+	}));
+	if (!global || projects.length === 0) return global ? [global] : [];
+	const separator: ComboboxSeparatorItem = { type: 'separator' };
+	return [global, separator, ...projects];
+});
 
 const scopeValue = computed(() => form.projectId || GLOBAL_SCOPE);
 
@@ -421,30 +440,8 @@ onMounted(async () => {
 	gap: var(--spacing--xs);
 }
 
-.optionContent {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--2xs);
-}
-
-.iconEmoji {
+.menuItemEmoji {
 	font-size: var(--font-size--sm);
 	line-height: 1;
-}
-
-.globalOption {
-	position: relative;
-	margin-bottom: var(--spacing--sm);
-	overflow: visible;
-
-	&::after {
-		content: '';
-		position: absolute;
-		bottom: calc(var(--spacing--sm) / -2);
-		left: var(--spacing--xs);
-		right: var(--spacing--xs);
-		height: 1px;
-		background-color: var(--color--foreground);
-	}
 }
 </style>
