@@ -24,6 +24,7 @@ import {
 	createMultiNodeWorkflowFixture,
 	createFailingWorkflowFixture,
 	createWaitWorkflowFixture,
+	createSubNodeWorkflowFixture,
 } from './support/otel-workflow-fixtures';
 import { ExecutionLevelTracer } from '../execution-level-tracer';
 import { OtelSettingsService } from '../otel-settings.service';
@@ -221,6 +222,31 @@ describe('OTEL Workflow Tracing Integration', () => {
 		const workflowSpan = otel.getFinishedSpans().find((s) => s.name === 'workflow.execute')!;
 		expect(workflowSpan).toBeDefined();
 		expect(workflowSpan.spanContext().traceId).toBe(inboundTraceId);
+	});
+
+	it('should nest a sub-node span under the node that called it', async () => {
+		const project = await createTeamProject();
+		const workflow = await createWorkflow(createSubNodeWorkflowFixture(), project);
+		const executionId = await executeWorkflow(workflowRunner, workflow, project.id);
+		await waitForExecution(executionRepository, executionId);
+
+		const spans = otel.getFinishedSpans();
+		const workflowSpan = spans.find((s) => s.name === 'workflow.execute')!;
+		const nodeSpan = (name: string) =>
+			spans.find((s) => s.name === 'node.execute' && s.attributes['n8n.node.name'] === name)!;
+		const workflowSpanId = workflowSpan.spanContext().spanId;
+
+		expect(nodeSpan('Sub-node').parentSpanContext?.spanId).toBe(
+			nodeSpan('Caller').spanContext().spanId,
+		);
+		expect(nodeSpan('Caller').parentSpanContext?.spanId).toBe(workflowSpanId);
+		expect(nodeSpan('Trigger').parentSpanContext?.spanId).toBe(workflowSpanId);
+		expect(
+			new Set(
+				['Trigger', 'Caller', 'Sub-node'].map((name) => nodeSpan(name).spanContext().traceId),
+			),
+		).toEqual(new Set([workflowSpan.spanContext().traceId]));
+		expect(nodeSpan('Sub-node').attributes['n8n.execution.id']).toBe(executionId);
 	});
 });
 

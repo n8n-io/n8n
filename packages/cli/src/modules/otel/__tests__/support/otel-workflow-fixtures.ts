@@ -156,6 +156,62 @@ export function createTracingMetadataWorkflowFixture() {
 	};
 }
 
+export function createSubNodeWorkflowFixture() {
+	return {
+		nodes: [
+			{
+				parameters: {},
+				type: 'n8n-nodes-base.manualTrigger',
+				typeVersion: 1,
+				position: [0, 0] as [number, number],
+				id: uuid(),
+				name: 'Trigger',
+			},
+			{
+				parameters: {},
+				type: 'n8n-nodes-base.subNodeCallerTestNode',
+				typeVersion: 1,
+				position: [200, 0] as [number, number],
+				id: uuid(),
+				name: 'Caller',
+			},
+			{
+				parameters: {},
+				type: 'n8n-nodes-base.subNodeTestNode',
+				typeVersion: 1,
+				position: [200, 200] as [number, number],
+				id: uuid(),
+				name: 'Sub-node',
+			},
+		],
+		connections: {
+			Trigger: {
+				main: [
+					[
+						{
+							node: 'Caller',
+							type: NodeConnectionTypes.Main,
+							index: 0,
+						},
+					],
+				],
+			},
+			'Sub-node': {
+				ai_tool: [
+					[
+						{
+							node: 'Caller',
+							type: NodeConnectionTypes.AiTool,
+							index: 0,
+						},
+					],
+				],
+			},
+		},
+		pinData: {},
+	};
+}
+
 export function createSubWorkflowTriggerFixture() {
 	return {
 		nodes: [
