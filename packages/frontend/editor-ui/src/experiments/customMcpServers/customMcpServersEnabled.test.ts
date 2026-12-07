@@ -14,7 +14,8 @@ describe('customMcpServersEnabled', () => {
 
 	it('requires both the PostHog flag variant test and the admin switch', () => {
 		const posthog = mockedStore(usePostHog);
-		const settingsStore = useSettingsStore();
+		const settingsStore = mockedStore(useSettingsStore);
+		settingsStore.isModuleActive.mockReturnValue(true);
 
 		posthog.getVariant.mockReturnValue('test');
 		settingsStore.moduleSettings = { 'mcp-servers': { enabled: true } };
@@ -29,5 +30,16 @@ describe('customMcpServersEnabled', () => {
 		settingsStore.moduleSettings = { 'mcp-servers': { enabled: true } };
 		expect(customMcpServersFlagEnabled()).toBe(false);
 		expect(customMcpServersEnabled()).toBe(false);
+	});
+
+	it('is off when the mcp-servers module is inactive, also without module settings', () => {
+		mockedStore(usePostHog).getVariant.mockReturnValue('test');
+		const settingsStore = mockedStore(useSettingsStore);
+		settingsStore.isModuleActive.mockImplementation((name) => name !== 'mcp-servers');
+		settingsStore.moduleSettings = {};
+
+		expect(customMcpServersFlagEnabled()).toBe(true);
+		expect(customMcpServersEnabled()).toBe(false);
+		expect(settingsStore.isModuleActive).toHaveBeenCalledWith('mcp-servers');
 	});
 });
