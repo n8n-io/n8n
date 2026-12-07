@@ -1,4 +1,5 @@
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { sha256 } from '../../pack-volume.mjs';
@@ -22,17 +23,38 @@ export default {
 	name: (version, architecture) =>
 		`n8n-assistant-${version}${architecture === 'arm64' ? '-linux-arm64' : ''}`,
 
-	async stage({ directory, inputDirectory, architecture, run }) {
-		if (!inputDirectory) {
-			throw new Error('The Assistant recipe needs staged release inputs');
+	async stage({ directory, inputDirectory, sourceImage, architecture, run }) {
+		if (Boolean(inputDirectory) === Boolean(sourceImage)) {
+			throw new Error('The Assistant recipe needs either staged inputs or a release image');
+		}
+		if (sourceImage && !/^[^@\s]+@sha256:[a-f0-9]{64}$/.test(sourceImage)) {
+			throw new Error('The Assistant release image must be pinned by digest');
 		}
 
-		await build(run, architecture, 'volume', [
-			'--build-context',
-			`workspace=${inputDirectory}`,
-			'--output',
-			`type=local,dest=${directory}`,
-		]);
+		const imageInputs = sourceImage
+			? await mkdtemp(join(tmpdir(), 'n8n-volume-input-'))
+			: undefined;
+		try {
+			if (imageInputs) {
+				await build(run, architecture, 'volume-input', [
+					'--file',
+					join(recipeDirectory, 'runtime-input.Dockerfile'),
+					'--build-context',
+					`n8n-runtime=docker-image://${sourceImage}`,
+					'--output',
+					`type=local,dest=${imageInputs}`,
+				]);
+			}
+
+			await build(run, architecture, 'volume', [
+				'--build-context',
+				`workspace=${imageInputs ?? inputDirectory}`,
+				'--output',
+				`type=local,dest=${directory}`,
+			]);
+		} finally {
+			if (imageInputs) await rm(imageInputs, { recursive: true, force: true });
+		}
 	},
 
 	async smokeTest({ directory, version, architecture, run }) {

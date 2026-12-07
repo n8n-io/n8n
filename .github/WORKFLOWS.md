@@ -313,16 +313,21 @@ survive. The run is skipped when `latest` already matches the lockfile; a
 
 ### Release volumes
 
-`release-publish.yml` stages the Assistant volume inputs from the npm release
-build. `release-build-volume-reusable.yml` builds and smoke tests AMD64 and
-ARM64 archives in parallel on native runners without waiting for GitHub release
-creation. `release-upload-volume-reusable.yml` waits for the versioned release,
-attests each tested archive, and attaches it.
-Retry a failed upload job to reuse the same archive. It never replaces an asset.
+After npm and Docker publication, `release-build-volume-reusable.yml` stages
+the Assistant inputs from the published image digest for each architecture. It
+builds and smoke tests AMD64 and ARM64 archives on native runners.
+`release-upload-volume-reusable.yml` waits for the versioned release, attests
+each tested archive, and attaches it. Retry failed volume jobs without
+republishing npm packages or images. A retried upload reuses the same archive
+and never replaces an asset.
+
+Volume failures turn the release workflow red and notify the release Slack
+channel, but they do not block release creation or promotion. The automatic
+starter scaffold refresh waits for a successful workflow run.
 
 Run `release-preview-assistant-volume.yml` manually to download a tested archive
-without changing a GitHub Release. It can build from the selected ref or a
-version tag that has the required Instance AI build inputs.
+without changing a GitHub Release. A release-tag preview uses the published
+image. A checkout-only preview does not verify parity with a published image.
 
 See [release volume recipes](../packages/packaging/README.md) for local builds and
 tests.

@@ -9,8 +9,9 @@ Add a directory under `recipes/` for the recipe and its files. Its `index.mjs`
 must have a default export that provides:
 
 - `name(version, architecture)`: Return the volume name without `.tar.gz`.
-- `stage({ directory, inputDirectory, version, architecture, run })`: Populate the empty
-  directory. The optional input directory holds files from another build job.
+- `stage({ directory, inputDirectory, sourceImage, version, architecture, run })`:
+  Populate the empty directory. `inputDirectory` can hold files from another
+  build job. Recipes that support `sourceImage` can stage files from an image.
 - `smokeTest({ directory, version, architecture, run })`: Check the extracted archive. Throw
   an error if it cannot run as a volume.
 
@@ -35,7 +36,7 @@ pnpm --filter @n8n/packaging preview:assistant
 pnpm --filter @n8n/packaging preview:assistant --architecture arm64
 ```
 
-The command runs the same staging script and packer as the preview workflow.
+The command runs the same staging script and packer as the checkout-only preview.
 It reads the version from the built checkout and prints the tarball path,
 SHA-256, and output directory. Each run keeps its tarball in a new directory
 under the Git-ignored `packages/packaging/.output/` by default. Use
@@ -53,6 +54,16 @@ keyed by filename. The smoke test requires the manifest version to match the
 requested version. Consumers can verify the archive attestation and compare
 the manifest version with the GitHub release tag.
 
+For a preview from a published image, pass its immutable reference to the CLI:
+
+```sh
+node packages/packaging/cli.mjs --recipe assistant --version "$version" \
+  --source-image "$image_at_digest" --output "$work/output"
+```
+
+The recipe uses the image's installed Instance AI package to stage the files.
+Set `--architecture arm64` to use that platform's image from the image index.
+
 The packer produces the same digest for the same staged files. The Assistant
 recipe installs without a lockfile, so fresh installs can resolve different
 transitive versions. Reuse the retained CI archive when retrying an upload.
@@ -60,11 +71,10 @@ transitive versions. Reuse the retained CI archive when retrying an upload.
 ## Preview an Assistant volume in GitHub Actions
 
 Once this workflow is on the default branch, run **Release: Preview Assistant
-volume**. Leave `release-tag` blank to use the selected branch, or enter a
-version tag such as `n8n@3.5.1` to build from that release's sources. The
-workflow uses the packaging code from the selected branch, so the release tag
-does not need to contain the packager. Older tags must still provide the
-Instance AI build inputs used by the recipe.
+volume**. Enter a release tag such as `n8n@3.5.1` to use the published image.
+The workflow resolves the image tag to a digest before it builds the archive.
+Leave `release-tag` blank to build from the selected checkout without
+verifying parity with a published image.
 
 ```sh
 gh workflow run release-preview-assistant-volume.yml -f release-tag=n8n@3.5.1 -f architecture=arm64

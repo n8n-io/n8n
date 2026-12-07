@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       release-tag:
-        description: 'Existing version tag (e.g. n8n@3.5.1). Leave blank to build the selected ref.'
+        description: 'Release tag (e.g. n8n@3.5.1). Leave blank for a checkout-only preview.'
         required: false
         type: string
       architecture:
@@ -19,63 +19,55 @@ permissions:
 
 jobs:
   stage:
-    name: Stage Assistant volume inputs
+    name: Prepare Assistant volume preview
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
-      version: ${{ steps.version.outputs.version }}
+      version: ${{ steps.source.outputs.version }}
+      source-image: ${{ steps.source.outputs.source-image }}
       artifact: ${{ steps.artifact.outputs.artifact-id }}
     steps:
-      - name: Select source ref
+      - name: Checkout sources for a branch preview
+        if: inputs.release-tag == ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select preview source
         id: source
+        shell: bash
         env:
+          GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.release-tag }}
         run: |
           if [[ -z "$RELEASE_TAG" ]]; then
-            echo "ref=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+            version=$(node -p 'require("./packages/cli/package.json").version')
+            echo 'Checkout-only preview: this does not verify parity with a released image.' >> "$GITHUB_STEP_SUMMARY"
           elif [[ "$RELEASE_TAG" =~ ^n8n@[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9]+([.-][a-z0-9]+)*)?$ ]]; then
-            echo "ref=refs/tags/$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+            gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json tagName >/dev/null
+            version=${RELEASE_TAG#n8n@}
+            repository=ghcr.io/n8n-io/n8n
+            digest=$(docker buildx imagetools inspect "$repository:$version" --raw | sha256sum | cut -d ' ' -f 1)
+            echo "source-image=$repository@sha256:$digest" >> "$GITHUB_OUTPUT"
+            echo "Release image: \`$repository@sha256:$digest\`." >> "$GITHUB_STEP_SUMMARY"
           else
             echo 'Expected a version tag like n8n@3.5.1' >&2
             exit 1
           fi
-
-      - name: Checkout build sources
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ steps.source.outputs.ref }}
-          persist-credentials: false
-
-      - name: Read n8n version
-        id: version
-        env:
-          RELEASE_TAG: ${{ inputs.release-tag }}
-        run: |
-          version=$(node -p 'require("./packages/cli/package.json").version')
-          if [[ -n "$RELEASE_TAG" && "n8n@$version" != "$RELEASE_TAG" ]]; then
-            echo "Release tag $RELEASE_TAG does not match n8n@$version" >&2
-            exit 1
-          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
-      - name: Checkout staging script from the workflow ref
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          path: volume-tooling
-          sparse-checkout: packages/packaging/recipes/assistant/stage-input.mjs
-          sparse-checkout-cone-mode: false
-          persist-credentials: false
-
       - name: Build Instance AI and its dependencies
+        if: inputs.release-tag == ''
         uses: ./.github/actions/setup-nodejs
         with:
           build-command: pnpm exec turbo run build --filter=@n8n/instance-ai
 
       - name: Stage Assistant volume inputs
-        run: node volume-tooling/packages/packaging/recipes/assistant/stage-input.mjs "$RUNNER_TEMP/assistant-volume-input" "$GITHUB_WORKSPACE"
+        if: inputs.release-tag == ''
+        run: node packages/packaging/recipes/assistant/stage-input.mjs "$RUNNER_TEMP/assistant-volume-input"
 
       - name: Retain Assistant volume inputs
+        if: inputs.release-tag == ''
         id: artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -93,3 +85,4 @@ jobs:
       version: ${{ needs.stage.outputs.version }}
       architecture: ${{ inputs.architecture }}
       input-artifact: ${{ needs.stage.outputs.artifact }}
+      source-image: ${{ needs.stage.outputs.source-image }}

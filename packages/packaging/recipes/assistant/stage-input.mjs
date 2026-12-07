@@ -1,14 +1,27 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join, posix, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+
+const { values, positionals } = parseArgs({
+	allowPositionals: true,
+	options: { runtime: { type: 'boolean' } },
+});
 
 async function main(directory, sourceRoot = resolve(import.meta.dirname, '../../../..')) {
 	if (!directory) {
 		throw new Error('Pass an output directory');
 	}
 	const instanceAiRequire = createRequire(
-		resolve(sourceRoot, 'packages/@n8n/instance-ai/package.json'),
+		await realpath(
+			resolve(
+				sourceRoot,
+				values.runtime
+					? 'node_modules/@n8n/instance-ai/package.json'
+					: 'packages/@n8n/instance-ai/package.json',
+			),
+		),
 	);
 	const { PORTABLE_WORKSPACE_ROOT } = instanceAiRequire('@n8n/agents/sandbox');
 	const { buildKnowledgeBaseWorkspaceBundle } = instanceAiRequire(
@@ -22,7 +35,10 @@ async function main(directory, sourceRoot = resolve(import.meta.dirname, '../../
 		instanceAiRequire('./dist/workspace/sandbox-typescript');
 
 	const { version: n8nVersion } = JSON.parse(
-		await readFile(resolve(sourceRoot, 'packages/cli/package.json'), 'utf8'),
+		await readFile(
+			resolve(sourceRoot, values.runtime ? 'package.json' : 'packages/cli/package.json'),
+			'utf8',
+		),
 	);
 	const { files, contentHash } = await buildKnowledgeBaseWorkspaceBundle({
 		root: PORTABLE_WORKSPACE_ROOT,
@@ -60,4 +76,4 @@ async function main(directory, sourceRoot = resolve(import.meta.dirname, '../../
 	}
 }
 
-await main(process.argv[2], process.argv[3]);
+await main(positionals[0], positionals[1]);

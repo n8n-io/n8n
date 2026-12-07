@@ -82,7 +82,7 @@ async function archive(tarCommand, directory, destination) {
 
 export async function packVolume(
 	recipe,
-	{ version, architecture = 'amd64', inputDirectory, outputDirectory },
+	{ version, architecture = 'amd64', inputDirectory, sourceImage, outputDirectory },
 ) {
 	const name = recipe.name(version, architecture);
 	if (!/^[a-z0-9][a-z0-9._-]*$/.test(name)) throw new Error(`Invalid volume name: ${name}`);
@@ -99,7 +99,14 @@ export async function packVolume(
 		const temporaryArchive = join(pending, filename);
 		const path = join(output, filename);
 		await mkdir(staged);
-		await recipe.stage({ directory: staged, inputDirectory, version, architecture, run });
+		await recipe.stage({
+			directory: staged,
+			inputDirectory,
+			sourceImage,
+			version,
+			architecture,
+			run,
+		});
 		await validateVolume(staged);
 		await archive(tarCommand, staged, temporaryArchive);
 		await mkdir(extracted);

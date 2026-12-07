@@ -15,6 +15,10 @@ on:
       input-artifact:
         required: false
         type: string
+      source-image:
+        description: 'Optional runtime image pinned by digest.'
+        required: false
+        type: string
     outputs:
       artifact:
         value: ${{ jobs.build.outputs.artifact }}
@@ -46,9 +50,11 @@ jobs:
           VERSION: ${{ inputs.version }}
           ARCHITECTURE: ${{ inputs.architecture }}
           INPUT_ARTIFACT: ${{ inputs.input-artifact }}
+          SOURCE_IMAGE: ${{ inputs.source-image }}
         run: |
           args=()
           if [[ -n "$INPUT_ARTIFACT" ]]; then args+=(--input "$RUNNER_TEMP/volume-input"); fi
+          if [[ -n "$SOURCE_IMAGE" ]]; then args+=(--source-image "$SOURCE_IMAGE"); fi
           node packages/packaging/cli.mjs --recipe "$RECIPE" --version "$VERSION" --architecture "$ARCHITECTURE" "${args[@]}" --output "$RUNNER_TEMP/volumes"
 
       - name: Retain tested archive for upload retries
