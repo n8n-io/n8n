@@ -12,8 +12,16 @@ describe('PersonRepository', () => {
 	const entityManager = mockEntityManager(Person);
 	const repository = Container.get(PersonRepository);
 
+	const columnEscape = vi.fn<(name: string) => string>();
+	Object.assign(entityManager.connection, { driver: { escape: columnEscape } });
+
+	const quoteColumns = (quote: (name: string) => string) => {
+		columnEscape.mockImplementation(quote);
+	};
+
 	beforeEach(() => {
 		vi.resetAllMocks();
+		quoteColumns((column) => `"${column}"`);
 	});
 
 	describe('lookups', () => {
@@ -147,11 +155,12 @@ describe('PersonRepository', () => {
 			expect(entityManager.update).toHaveBeenCalledWith(
 				Person,
 				{ id: 'id-1' },
-				{ mfaEnabled: true, sessionGeneration: expect.any(Function) },
+				{ sessionGeneration: expect.any(Function), mfaEnabled: true },
 			);
 			const updatePayload = entityManager.update.mock.calls[0][2] as {
 				sessionGeneration: () => string;
 			};
+			expect(Object.keys(updatePayload)[0]).toBe('sessionGeneration');
 			expect(updatePayload.sessionGeneration()).toBe(
 				'CASE WHEN "mfaEnabled" THEN "sessionGeneration" ELSE "sessionGeneration" + 1 END',
 			);
@@ -177,17 +186,44 @@ describe('PersonRepository', () => {
 				Person,
 				{ id: 'id-1' },
 				{
+					sessionGeneration: expect.any(Function),
 					mfaEnabled: false,
 					mfaSecret: null,
 					mfaRecoveryCodes: [],
-					sessionGeneration: expect.any(Function),
 				},
 			);
 			const updatePayload = entityManager.update.mock.calls[0][2] as {
 				sessionGeneration: () => string;
 			};
+			expect(Object.keys(updatePayload)[0]).toBe('sessionGeneration');
 			expect(updatePayload.sessionGeneration()).toBe(
 				'CASE WHEN "mfaEnabled" THEN "sessionGeneration" + 1 ELSE "sessionGeneration" END',
+			);
+		});
+
+		it('quotes the session generation columns with the database identifier quotes', async () => {
+			quoteColumns((column) => `\`${column}\``);
+			entityManager.update.mockResolvedValue({ affected: 1, raw: [], generatedMaps: [] });
+			entityManager.findOne.mockResolvedValue(Object.assign(new Person(), { id: 'id-1' }));
+
+			await repository.enableMfa('id-1');
+			await repository.disableMfa('id-1');
+
+			const sqlAt = (call: number) => {
+				const updatePayload = entityManager.update.mock.calls[call][2] as {
+					sessionGeneration: () => string;
+				};
+				return updatePayload.sessionGeneration();
+			};
+
+			expect(Object.keys(entityManager.update.mock.calls[0][2] as object)[0]).toBe(
+				'sessionGeneration',
+			);
+			expect(sqlAt(0)).toBe(
+				'CASE WHEN `mfaEnabled` THEN `sessionGeneration` ELSE `sessionGeneration` + 1 END',
+			);
+			expect(sqlAt(1)).toBe(
+				'CASE WHEN `mfaEnabled` THEN `sessionGeneration` + 1 ELSE `sessionGeneration` END',
 			);
 		});
 	});

@@ -208,9 +208,9 @@ export class PersonRepository {
 		const result = await this.table.update(
 			{ id },
 			{
+				// Assigned before mfaEnabled. MySQL reads an earlier value in the same SET.
+				sessionGeneration: () => this.sessionGenerationSql(false),
 				mfaEnabled: true,
-				sessionGeneration: () =>
-					'CASE WHEN "mfaEnabled" THEN "sessionGeneration" ELSE "sessionGeneration" + 1 END',
 			},
 		);
 		if (result.affected === 0) return null;
@@ -221,13 +221,31 @@ export class PersonRepository {
 		await this.table.update(
 			{ id },
 			{
+				// Assigned before mfaEnabled. MySQL reads an earlier value in the same SET.
+				sessionGeneration: () => this.sessionGenerationSql(true),
 				mfaEnabled: false,
 				mfaSecret: null,
 				mfaRecoveryCodes: [],
-				sessionGeneration: () =>
-					'CASE WHEN "mfaEnabled" THEN "sessionGeneration" + 1 ELSE "sessionGeneration" END',
 			},
 		);
+	}
+
+	/**
+	 * `incrementWhenEnabled` is true when turning MFA off.
+	 * The driver quotes the names. MySQL reads a double-quoted name as text.
+	 */
+	private sessionGenerationSql(incrementWhenEnabled: boolean): string {
+		const enabled = this.quoteColumn('mfaEnabled');
+		const generation = this.quoteColumn('sessionGeneration');
+		const incremented = `${generation} + 1`;
+		const [whenEnabled, whenDisabled] = incrementWhenEnabled
+			? [incremented, generation]
+			: [generation, incremented];
+		return `CASE WHEN ${enabled} THEN ${whenEnabled} ELSE ${whenDisabled} END`;
+	}
+
+	private quoteColumn(name: string): string {
+		return this.table.manager.connection.driver.escape(name);
 	}
 
 	/**
