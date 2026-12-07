@@ -400,7 +400,7 @@ function onVoteClick(voteValue: AnnotationVote) {
 							variant="outline"
 							size="medium"
 							:title="locale.baseText('executionsList.retryExecution')"
-							:disabled="!workflowPermissions.update"
+							:disabled="!workflowPermissions.execute"
 							icon="redo-2"
 							data-test-id="execution-preview-retry-button"
 							@blur="onRetryButtonBlur"

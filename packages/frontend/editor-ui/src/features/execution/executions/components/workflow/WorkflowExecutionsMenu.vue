@@ -153,7 +153,13 @@ const statusSearchOptions = computed<StatusSearchOption[]>(() => [
 watch(
 	() => executions.value.length,
 	(count) => {
-		if (count > 0) hasExecutions.value = true;
+		if (count > 0) {
+			hasExecutions.value = true;
+			return;
+		}
+		if (Object.keys(list.filter.value).length > 0) return;
+		hasExecutions.value = false;
+		if (isOpen.value) onOpenChange(false);
 	},
 );
 
