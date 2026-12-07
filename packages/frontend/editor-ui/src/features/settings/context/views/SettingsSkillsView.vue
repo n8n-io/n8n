@@ -815,7 +815,8 @@ async function openEditModal(item: Pick<SkillListItem, 'id'>, show?: 'versions')
 			onConfirm: async ({ skill, scope, availableToAssistant, availableToMCP }) =>
 				await onSave(
 					detail.id,
-					skill,
+					// The source holds the content of a synced skill, so its save sends availability only.
+					detail.syncedFrom ? undefined : skill,
 					baseSkillHash,
 					scope !== currentValue ? scope : undefined,
 					availableToAssistant,
@@ -830,9 +831,10 @@ async function openEditModal(item: Pick<SkillListItem, 'id'>, show?: 'versions')
 
 /** Saves the next version. There are no drafts: what the modal shows is what gets saved. */
 /** `newScope` is set when the user picked another scope: the save also moves the skill. */
+/** Without `skill`, the save keeps the content and changes only the other fields. */
 async function onSave(
 	id: string,
-	skill: AgentSkill,
+	skill: AgentSkill | undefined,
 	baseSkillHash: string,
 	newScope?: string,
 	availableToAssistant?: boolean,
@@ -842,11 +844,15 @@ async function onSave(
 	let created: boolean;
 	try {
 		const saved = await skillsStore.saveSkill(id, {
-			name: skill.name,
-			description: skill.description,
-			instructions: skill.instructions,
-			// An empty list clears the references, where an absent one would keep them.
-			references: skill.references ?? [],
+			...(skill
+				? {
+						name: skill.name,
+						description: skill.description,
+						instructions: skill.instructions,
+						// An empty list clears the references, where an absent one would keep them.
+						references: skill.references ?? [],
+					}
+				: {}),
 			baseSkillHash,
 			...(newScope ? parseScope(newScope) : {}),
 			...(availableToAssistant !== undefined ? { availableToAssistant } : {}),

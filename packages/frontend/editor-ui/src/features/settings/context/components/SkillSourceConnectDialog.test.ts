@@ -672,6 +672,32 @@ describe('SkillSourceConnectDialog', () => {
 			expect(view.getByTestId('skill-source-select-all')).toBeDisabled();
 		});
 
+		it('names the personal project of the user as "your personal project" for a taken name', async () => {
+			skillsStore.discoverSource.mockResolvedValue(discovery({ skills: [passed, taken] }));
+			const view = render();
+			await selectScope(view, 'project:personal-1');
+			await review(view);
+
+			await userEvent.click(tab(view, 'Blocked'));
+
+			expect(view.getByTestId('skill-source-skill-reason')).toHaveTextContent(
+				'A skill named taken already exists in your personal project.',
+			);
+		});
+
+		it('names the team project for a taken name', async () => {
+			skillsStore.discoverSource.mockResolvedValue(discovery({ skills: [passed, taken] }));
+			const view = render();
+			await selectScope(view, 'project:team-1');
+			await review(view);
+
+			await userEvent.click(tab(view, 'Blocked'));
+
+			expect(view.getByTestId('skill-source-skill-reason')).toHaveTextContent(
+				'A skill named taken already exists in Marketing.',
+			);
+		});
+
 		it('selects and clears every skill of a tab with select all', async () => {
 			skillsStore.discoverSource.mockResolvedValue(discovery({ skills }));
 			const view = render();

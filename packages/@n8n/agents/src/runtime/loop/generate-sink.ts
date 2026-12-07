@@ -51,7 +51,11 @@ export class GenerateSink implements RunOutputSink<GenerateResult> {
 
 		const aiFinishReason = resolveAiFinishReason(result.finishReason, result.toolCalls);
 		const newMessages = fromAiMessages(result.responseMessages);
-		const errorReason = classifyModelTurnError({ aiFinishReason, newMessages });
+		const errorReason = classifyModelTurnError({
+			aiFinishReason,
+			newMessages,
+			outputLimit: ctx.outputLimit,
+		});
 		return {
 			aiFinishReason,
 			finishReason: fromAiFinishReason(aiFinishReason),

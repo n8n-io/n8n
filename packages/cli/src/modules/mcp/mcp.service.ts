@@ -168,7 +168,6 @@ interface PendingMcpResponse {
 
 /** User experience gates and the instance context gate. */
 export type McpFeatureFlags = {
-	credentialDescriptionsEnabled?: boolean;
 	/** Enables context tools, the context resource, and the context instructions. */
 	instanceContextEnabled: boolean;
 	skillsExtensionEnabled?: boolean;
@@ -306,7 +305,6 @@ export class McpService {
 		const preferencesNoteFlag = flags[MCP_EMPTY_PREFERENCES_NOTE_FLAG];
 
 		return {
-			credentialDescriptionsEnabled: true,
 			instanceContextEnabled: true,
 			skillsExtensionEnabled: flags[MCP_SKILLS_EXTENSION_FLAG] === true,
 			preferencesNoteVariant:
@@ -556,7 +554,6 @@ export class McpService {
 						? (MIGRATION_REPORT_TARGET_VERSION ?? undefined)
 						: undefined,
 					isCustomMcpServersEnabled: customMcpServersInstructionsEnabled,
-					credentialDescriptionsEnabled: featureFlags.credentialDescriptionsEnabled === true,
 				}),
 			},
 		);
@@ -706,7 +703,6 @@ export class McpService {
 			this.credentialsService,
 			this.telemetry,
 			this.aiGatewayService,
-			featureFlags.credentialDescriptionsEnabled === true,
 		);
 
 		const listN8nGatewayServicesTool = createListN8nGatewayServicesTool(
@@ -715,11 +711,9 @@ export class McpService {
 			this.telemetry,
 		);
 		registerIfAllowed(listCredentialsTool);
-		if (featureFlags.credentialDescriptionsEnabled === true) {
-			registerIfAllowed(
-				createUpdateCredentialDescriptionTool(user, this.credentialsService, this.telemetry, ctx),
-			);
-		}
+		registerIfAllowed(
+			createUpdateCredentialDescriptionTool(user, this.credentialsService, this.telemetry, ctx),
+		);
 
 		registerIfAllowed(listN8nGatewayServicesTool);
 
