@@ -197,6 +197,46 @@ describe('WorkflowSettings rows', () => {
 			});
 		});
 
+		it('shows an error when the list fails to load, and loads it again on the next search', async () => {
+			const error = new Error('Network error');
+			context.workflowsListStore.searchWorkflows.mockRejectedValueOnce(error);
+			const rendered = await renderSettings();
+
+			expect(toast.showError).toHaveBeenCalledTimes(1);
+			expect(toast.showError).toHaveBeenCalledWith(error, 'Problem loading settings', {
+				message: 'The following error occurred loading the data:',
+			});
+			// The rest of the dialog still loads.
+			expect(rendered.getByTestId('workflow-settings-timezone')).toBeInTheDocument();
+
+			const row = rendered.getByTestId('error-workflow');
+			const input = within(row).getByRole('combobox');
+			context.workflowsListStore.searchWorkflows.mockResolvedValue([
+				createTestWorkflow({ id: 'wf-a', name: 'alpha alerts' }),
+			]);
+
+			// The dialog locks the body. Restore pointer events so the field accepts typing.
+			const previousPointerEvents = document.body.style.pointerEvents;
+			document.body.style.pointerEvents = 'auto';
+			try {
+				await userEvent.type(input, 'alpha');
+			} finally {
+				document.body.style.pointerEvents = previousPointerEvents;
+			}
+
+			await waitFor(() => {
+				expect(context.workflowsListStore.searchWorkflows).toHaveBeenLastCalledWith({
+					query: 'alpha',
+					isArchived: false,
+					triggerNodeTypes: ['n8n-nodes-base.errorTrigger'],
+				});
+			});
+			await flushPromises();
+
+			expect(await getOptionLabels(row)).toEqual(['alpha alerts']);
+			expect(toast.showError).toHaveBeenCalledTimes(1);
+		});
+
 		it('lists the workflows by name without regard to case', async () => {
 			context.workflowsListStore.searchWorkflows.mockResolvedValue([
 				createTestWorkflow({ id: 'wf-z', name: 'Zebra alerts' }),
