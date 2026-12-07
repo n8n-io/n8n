@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { policyActionSchema, type PolicyAction } from '@n8n/api-types';
-import { N8nIcon, type IconColor, type IconName } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { N8nIcon, N8nSelect2, type IconColor, type IconName } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { computed } from 'vue';
 
@@ -46,19 +45,33 @@ const options = computed<PolicyAction[]>(() =>
 
 const valueIcon = computed(() => (modelValue ? ACCESS_ICON[modelValue] : undefined));
 
-function onChange(value: unknown) {
+const selectedLabel = computed(() =>
+	modelValue ? i18n.baseText(ACCESS_LABEL_KEY[modelValue]) : '',
+);
+
+const items = computed(() =>
+	options.value.map((action) => ({
+		value: action,
+		label: i18n.baseText(ACCESS_LABEL_KEY[action]),
+	})),
+);
+
+function iconFor(value: string | number) {
+	if (value !== 'allow' && value !== 'deny') return undefined;
+	return ACCESS_ICON[value];
+}
+
+function onChange(value: string | number | undefined) {
 	const action = policyActionSchema.safeParse(value);
 	if (action.success && action.data !== modelValue) emit('update:modelValue', action.data);
 }
 </script>
 
 <template>
-	<!-- ElInput reads the prefix slot only on mount, so the select remounts when the prefix appears. -->
-	<N8nSelect
-		:key="loading || valueIcon ? 'prefixed' : 'plain'"
+	<N8nSelect2
 		:model-value="modelValue"
+		:items="items"
 		:disabled="disabled || modelValue === undefined"
-		:teleported="false"
 		:aria-label="
 			i18n.baseText('typeAvailabilityPolicies.access.ariaLabel', { interpolate: { name: label } })
 		"
@@ -67,39 +80,35 @@ function onChange(value: unknown) {
 		data-test-id="type-access-select"
 		@update:model-value="onChange"
 	>
-		<template v-if="loading || valueIcon" #prefix>
+		<template #default>
+			<span :class="$style.value">
+				<N8nIcon
+					v-if="loading"
+					icon="loader-circle"
+					size="small"
+					spin
+					data-test-id="type-access-select-loading"
+				/>
+				<N8nIcon
+					v-else-if="valueIcon"
+					:icon="valueIcon.icon"
+					:color="valueIcon.color"
+					size="small"
+					data-test-id="type-access-select-icon"
+				/>
+				{{ selectedLabel }}
+			</span>
+		</template>
+		<template #item-leading="{ item, ui }">
 			<N8nIcon
-				v-if="loading"
-				icon="loader-circle"
+				v-if="iconFor(item.value)"
+				:icon="iconFor(item.value)?.icon ?? 'check'"
+				:color="iconFor(item.value)?.color"
 				size="small"
-				spin
-				data-test-id="type-access-select-loading"
-			/>
-			<N8nIcon
-				v-else-if="valueIcon"
-				:icon="valueIcon.icon"
-				:color="valueIcon.color"
-				size="small"
-				data-test-id="type-access-select-icon"
+				v-bind="ui"
 			/>
 		</template>
-		<N8nOption
-			v-for="action in options"
-			:key="action"
-			:value="action"
-			:label="i18n.baseText(ACCESS_LABEL_KEY[action])"
-		>
-			<span :class="$style.option">
-				<N8nIcon
-					v-if="ACCESS_ICON[action]"
-					:icon="ACCESS_ICON[action].icon"
-					:color="ACCESS_ICON[action].color"
-					size="small"
-				/>
-				{{ i18n.baseText(ACCESS_LABEL_KEY[action]) }}
-			</span>
-		</N8nOption>
-	</N8nSelect>
+	</N8nSelect2>
 </template>
 
 <style lang="scss" module>
@@ -108,17 +117,23 @@ function onChange(value: unknown) {
 	flex-shrink: 0;
 }
 
-// The default disabled select looks like an enabled one, so a locked access would look editable.
-// An access that is not loaded keeps the default look, so it does not flash grey while it loads.
-.disabled :global(.el-input__inner) {
+// A locked access uses a filled disabled field. An access that is still loading stays on the
+// default disabled treatment, so the row does not flash grey before the value arrives.
+.select.disabled {
 	background-color: var(--background--disabled);
 	color: var(--text-color--disabled);
 	-webkit-text-fill-color: var(--text-color--disabled);
 }
 
-.option {
-	display: flex;
+// The select repeats #item-leading on the trigger. This trigger draws its own icon.
+.select :global([class*='selectedIcon']) {
+	display: none;
+}
+
+.value {
+	display: inline-flex;
 	align-items: center;
 	gap: var(--spacing--3xs);
+	min-width: 0;
 }
 </style>

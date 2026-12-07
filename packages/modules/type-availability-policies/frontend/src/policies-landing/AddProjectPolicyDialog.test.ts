@@ -18,21 +18,16 @@ vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }));
 vi.mock('@n8n/composables/useToast', () => ({ useToast: () => ({ showMessage }) }));
 vi.mock('../type-availability-policies.api', () => ({ createProjectPolicy }));
 
-// Element Plus selects do not open in jsdom, so a native select stands in for it.
-vi.mock('@n8n/design-system/legacy', async (importOriginal) => ({
+// The menu does not open in jsdom, so a native select stands in for it.
+vi.mock('@n8n/design-system', async (importOriginal) => ({
 	...(await importOriginal<object>()),
-	N8nSelect: {
-		name: 'N8nSelect',
+	N8nSelect2: {
+		name: 'N8nSelect2',
 		inheritAttrs: false,
-		props: ['modelValue'],
+		props: ['modelValue', 'items', 'size', 'placeholder'],
 		emits: ['update:modelValue'],
 		template:
-			'<select v-bind="$attrs" :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value)"><option value="" /><slot /></select>',
-	},
-	N8nOption: {
-		name: 'N8nOption',
-		props: ['value', 'label'],
-		template: '<option :value="value">{{ label }}</option>',
+			'<select v-bind="$attrs" :value="modelValue ?? \'\'" @change="$emit(\'update:modelValue\', $event.target.value)"><option value="" /><option v-for="item in items" :key="item.value" :value="item.value">{{ item.label }}</option></select>',
 	},
 }));
 
