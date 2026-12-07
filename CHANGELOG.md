@@ -1,3 +1,18 @@
+## [2.50.8](https://github.com/n8n-io/n8n/compare/n8n@2.50.7...n8n@2.50.8) (2026-12-07)
+
+
+### Bug Fixes
+
+* **core:** Check move permissions when a project is deleted with a transfer target ([#46364](https://github.com/n8n-io/n8n/issues/46364)) ([0f655e8](https://github.com/n8n-io/n8n/commit/0f655e88630cd28df2164256279350cb2cea4373))
+* **core:** Point the Docker deployment notices to the one-line Docker install ([#46476](https://github.com/n8n-io/n8n/issues/46476)) ([e406fd1](https://github.com/n8n-io/n8n/commit/e406fd1498e2c6e28c0622424152e91b0ddfa7a6))
+
+
+### Features
+
+* **core:** Export a migration rule's affected workflows and owners as CSV ([#46442](https://github.com/n8n-io/n8n/issues/46442)) ([80ec4a8](https://github.com/n8n-io/n8n/commit/80ec4a883126a27c9cf874cb788c2898364e21f7))
+* **core:** Turn on lazy isolate acquisition, native expression evaluation, and the compile cache by default ([#46485](https://github.com/n8n-io/n8n/issues/46485)) ([e614477](https://github.com/n8n-io/n8n/commit/e614477f796f8afbdc1d279eede554bdf11b474d))
+
+
 ## [2.50.7](https://github.com/n8n-io/n8n/compare/n8n@2.50.6...n8n@2.50.7) (2026-12-04)
 
 
