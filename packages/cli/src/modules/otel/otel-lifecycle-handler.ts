@@ -11,6 +11,7 @@ import type {
 	NodeExecuteAfterContext,
 } from '@n8n/decorators';
 import { Service } from '@n8n/di';
+import { getChildNodes } from 'n8n-workflow';
 import type { ICustomTelemetryTag, IWorkflowBase, WorkflowExecuteMode } from 'n8n-workflow';
 
 import type { RelayEventMap } from '@/events/maps/relay.event-map';
@@ -42,6 +43,15 @@ const getCustomTelemetryTags = (value: unknown): ICustomTelemetryTag[] | undefin
 	const { tag } = value;
 	return Array.isArray(tag) ? tag.filter(isCustomTelemetryTag) : undefined;
 };
+
+// Only a sub-node has a non-main connection to the node that ran before it.
+function getCallerNodeName(ctx: NodeExecuteBeforeContext): string | undefined {
+	const previousNode = ctx.taskData.source[0]?.previousNode;
+	if (!previousNode) return undefined;
+
+	const connectedNodes = getChildNodes(ctx.workflow.connections, ctx.nodeName, 'ALL_NON_MAIN', 1);
+	return connectedNodes.includes(previousNode) ? previousNode : undefined;
+}
 
 @Service()
 export class OtelLifecycleHandler {
@@ -219,6 +229,7 @@ export class OtelLifecycleHandler {
 		this.tracer.startNode({
 			executionId: ctx.executionId,
 			node,
+			callerNodeName: getCallerNodeName(ctx),
 			emitStartSpan: this.otelSettingsService.getSettings().emitNodeStartSpan,
 		});
 	}
