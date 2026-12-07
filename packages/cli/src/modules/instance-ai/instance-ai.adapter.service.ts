@@ -2054,7 +2054,8 @@ export class InstanceAiAdapterService {
 					name: json.name,
 					nodes: nodes as unknown as INode[],
 					connections: json.connections as unknown as IConnections,
-					settings,
+					// The create can raise settings to instance defaults. Send the stored ones.
+					settings: saved.settings ?? settings,
 					pinData: sdkPinDataToRuntime(json.pinData),
 					nodeGroups: sdkNodeGroupsToRuntime(json.nodeGroups),
 				} as Partial<WorkflowEntity>);

@@ -21,6 +21,7 @@ import { mock } from 'vitest-mock-extended';
 import { ActiveWorkflowManager } from '@/active-workflow-manager';
 import { CollaborationService } from '@/collaboration/collaboration.service';
 import { License } from '@/license';
+import { InstanceRedactionEnforcementService } from '@/modules/redaction/instance-redaction-enforcement.service';
 import { Push } from '@/push';
 import { CacheService, EventService, TelemetryProxy } from '@n8n/backend-services';
 import { createMember, createOwner } from '@test-integration/db/users';
@@ -274,6 +275,42 @@ describe('Instance AI workflow writes (integration)', () => {
 			expect(versions).toMatchObject([
 				{ versionId: created.versionId, nodes: [expect.objectContaining({ name: 'Start' })] },
 			]);
+		});
+
+		it('raises a weaker redaction policy from the source to the instance floor', async () => {
+			const licensed = vi
+				.spyOn(Container.get(LicenseState), 'isDataRedactionLicensed')
+				.mockReturnValue(true);
+			const floor = Container.get(InstanceRedactionEnforcementService);
+			await floor.set('all');
+			const project = await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(
+				agentUser.id,
+			);
+
+			try {
+				const created = await adapterService
+					.createContext(agentUser, { threadId: 'thread-1', projectId: project.id })
+					.workflowService.createFromWorkflowJSON({
+						...workflowJson('Built by AI'),
+						settings: {
+							redactionPolicy: 'none',
+							timezone: 'Europe/Berlin',
+							saveManualExecutions: false,
+						},
+					} as WorkflowJSON);
+
+				// The other settings from the source stay as they are.
+				const stored = await workflowRepository.findOneByOrFail({ id: created.id });
+				expect(stored.settings).toMatchObject({
+					redactionPolicy: 'all',
+					timezone: 'Europe/Berlin',
+					saveManualExecutions: false,
+					executionOrder: 'v1',
+				});
+			} finally {
+				await floor.set('off');
+				licensed.mockRestore();
+			}
 		});
 
 		it('emits workflow-created for the new workflow', async () => {
