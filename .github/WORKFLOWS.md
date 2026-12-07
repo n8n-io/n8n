@@ -353,6 +353,7 @@ the comment does not send a new notification.
 | `codespace-preview`   | `util-codespace-preview.yml` | Runs the PR in a Codespace, comments the URL        |
 | `preview:enterprise`  | `util-codespace-preview.yml` | Re-serves the instance with an enterprise licence   |
 | `preview:debug`       | `util-codespace-preview.yml` | Re-serves the instance with `N8N_LOG_LEVEL=debug`   |
+| `visual:approved`     | `ci-pr-quality.yml`          | Approves the visual changes of the head commit, see [Visual tests](#visual-tests) |
 
 **Why:** A reviewer gets a running instance of the PR without a Docker build or a
 cloud deploy. The workflow calls `scripts/codespace-preview/preview.mjs`, which keeps one codespace
@@ -514,6 +515,60 @@ to one repository either way.
 The job checks out the base branch, never the PR head, so a PR cannot supply the
 script that reads that token. A manual run checks out the branch chosen in the
 Run-workflow dropdown, which only a user with write access can pick.
+
+### Visual tests
+
+`Visual tests` (`test-visual-reusable.yml`, called by `ci-pull-requests.yml`)
+compares the screenshots of the design-system stories with the base branch tip.
+The `visual` filter in `.github/ci-filters/pull-requests.yml` decides when it
+runs. It is not in `Required Checks` yet.
+
+1. The `Render screenshots` job renders the base in a Git worktree, with the
+   base's own install, then renders the head (`compare-visual.mjs`). A base
+   render failure never fails the job: what the base cannot render shows as
+   new.
+2. It sorts each screenshot into changed, new or error, and writes the list to
+   the job summary. The `visual-test-diffs` artifact has `base.png`,
+   `head.png` and `diff.png` for each screenshot (14 days). An error fails the
+   job.
+3. The `Visual tests` job reads those counts. With no changed or new
+   screenshot, it passes. Otherwise it passes only when the `visual:approved`
+   label approves the head commit (`check-visual-approval.mjs`). This job runs
+   no package or story code.
+
+The label approves the head commit when all of these are true:
+
+- The person who added it has write access or more.
+- That person is not the PR author.
+- That person added it after the head commit was pushed to the PR branch.
+
+`handle-visual-approval-label` in `ci-pr-quality.yml` runs on the label events
+(`handle-visual-approval-label.mjs`):
+
+- When a valid person adds the label, it re-runs only the `Visual tests` job.
+  That job keeps the render job's outputs, so the re-run takes seconds.
+  GitHub re-runs a job only after its whole CI run has ended, so the handler
+  waits for the run to end (up to 40 minutes). If the PR gets a newer commit
+  meanwhile, it does nothing.
+- When someone else adds the label, it removes the label and posts the reason
+  as one PR comment.
+- When someone removes the label, it re-runs `Visual tests`.
+- On a same-repo PR, a new push removes the label.
+
+**Fork PRs:** the `visual` filter has `forks: true`, so the check runs. On
+`pull_request` events, a fork PR's token is read-only, so the handler cannot
+re-run the job or remove the label. A maintainer re-runs the failed
+`Visual tests / Visual tests` job from the Checks tab after a valid person adds
+the label. A push does not remove the label either. The check rejects a label
+added before the last push, so after a push, a valid person removes the label
+and adds it again.
+
+**Merge queue:** the `visual` filter runs on `pull_request` only, so the check
+does not run in the merge queue.
+
+**Inputs:** the filter leaves out `i18n/src`, `stores/src` and `chat/src`,
+because no screenshot loads them. `visual/visual-imports.test.mjs` fails when a
+design-system file starts to import one of them.
 
 ### Other Manual Workflows
 
@@ -918,6 +973,7 @@ Workflows with `workflow_call` trigger:
 | `sbom-validation-callable.yml`     | `sha`                                         | Read-only SBOM validation |
 | `release-publish-new-package.yml`  | `package-path`                                | Set up npm trusted publishing for one package |
 | `test-single-instance-npm.yml`     | `scope`, `base-ref`, `base-branch`, `blocking`, `timeout-minutes` | Dependency duplication |
+| `test-visual-reusable.yml`         | `ref`, `base-ref`                             | Design-system visual tests |
 
 ---
 
@@ -978,6 +1034,9 @@ Scripts in `.github/scripts/`:
 | `quality/check-cubic-config.mjs` | Validate `cubic.yaml` against the vendored cubic schema; enforce its silent agent/character limits. `--refresh` re-pulls the schema | `test-workflow-scripts-reusable.yml`, `util-refresh-cubic-schema.yml` |
 | `glob.mjs`              | Builtin-only glob matcher for changed-file paths (`**`, `*`, dot segments) | `quality/check-pr-size.mjs` |
 | `probe-registry.mjs`    | Registry path throughput probe (temporary) | `util-probe-registry.yml` |
+| `visual/compare-visual.mjs` | Render base and head, sort the screenshots, build the diff artifact and summary | `test-visual-reusable.yml` |
+| `visual/check-visual-approval.mjs` | Check the `visual:approved` label of the head commit | `test-visual-reusable.yml`, `quality/handle-visual-approval-label.mjs` |
+| `quality/handle-visual-approval-label.mjs` | Re-run `Visual tests`, or remove an invalid or outdated `visual:approved` label | `ci-pr-quality.yml` |
 | `cancel-destroyed-merge-group.mjs` | Cancel active `merge_group` runs when GitHub invalidates or dequeues a merge group | `util-cancel-destroyed-merge-group.yml` |
 
 ### Preview Scripts

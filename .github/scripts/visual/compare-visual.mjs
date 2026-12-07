@@ -2,8 +2,8 @@
  * Compares the design-system screenshots of a PR with its base, for the
  * `Visual tests` job.
  *
- * 1. With no stored baseline, it renders the base commit in a Git worktree,
- *    with the base's own dependencies, into REFERENCE_DIR.
+ * 1. It renders the base commit in a Git worktree, with the base's own
+ *    dependencies, into REFERENCE_DIR.
  * 2. It renders the head against REFERENCE_DIR.
  * 3. It sorts each screenshot into changed, new or error, and copies the
  *    images of each one to DIFF_ARTIFACT_DIR.
@@ -11,8 +11,7 @@
  * The base render never fails the job: a screenshot that the base cannot
  * render has no reference, so it shows as new. Only the head causes errors.
  *
- * Env: BASE_REF, REFERENCE_DIR, DIFF_ARTIFACT_DIR, RUNNER_TEMP, and
- * BASELINE_RUN_ID when REFERENCE_DIR holds a stored baseline.
+ * Env: BASE_REF, REFERENCE_DIR, DIFF_ARTIFACT_DIR and RUNNER_TEMP.
  * Outputs: `changed`, `new` and `errors`, as counts.
  */
 import { spawnSync } from 'node:child_process';
@@ -30,7 +29,7 @@ export const TOOLING_FILES = [
 	`${STORYBOOK_DIR}/.storybook/visual-setup.ts`,
 	`${STORYBOOK_DIR}/scripts/run-visual-tests.ts`,
 ];
-/** The base render's JSON report, beside its references. `test-visual-baseline.yml` writes it too. */
+/** The base render's JSON report, beside its references. */
 export const BASE_REPORT = 'base-report.json';
 export const ARTIFACT_NAME = 'visual-test-diffs';
 
@@ -38,6 +37,8 @@ const MISMATCH = 'Screenshot does not match the stored reference';
 const MISSING = 'No existing reference screenshot found';
 /** `<name>-<kind>-<browser>-<platform>.png`, the names Vitest gives in the diff directory. */
 const DIFF_FILE = /^(.+)-(actual|diff|reference)(-[^-]+-[^-]+\.png)$/;
+// With no reference, Vitest writes the new screenshot as `-reference-` in the
+// diff directory, so that file is the head image of a new screenshot.
 const DIFF_KIND_FIELD = { actual: 'actual', diff: 'diff', reference: 'head' };
 
 /**
@@ -52,6 +53,9 @@ const DIFF_KIND_FIELD = { actual: 'actual', diff: 'diff', reference: 'head' };
 /** @param {string} message */
 const firstLine = (message) => message.trim().split('\n')[0];
 
+/** @param {string} message */
+const isScreenshotFailure = (message) => message.includes(MISMATCH) || message.includes(MISSING);
+
 /**
  * @param {VitestReport | null} report
  * @param {number} exitCode
@@ -64,9 +68,7 @@ function reportErrors(report, exitCode) {
 			errors.push(`${file.name}: ${firstLine(file.message)}`);
 		for (const test of file.assertionResults) {
 			if (test.status !== 'failed') continue;
-			const other = test.failureMessages.filter(
-				(message) => !message.includes(MISMATCH) && !message.includes(MISSING),
-			);
+			const other = test.failureMessages.filter((message) => !isScreenshotFailure(message));
 			if (other.length > 0 || test.failureMessages.length === 0) {
 				errors.push(`${test.fullName}: ${firstLine(other[0] ?? 'failed with no message')}`);
 			}
@@ -102,25 +104,33 @@ export function classify({ headReport, headExitCode, diffFiles }) {
 	const sorted = [...shots.entries()]
 		.sort(([a], [b]) => a.localeCompare(b))
 		.map(([, shot]) => shot);
-	return {
-		changed: sorted.filter((shot) => shot.actual),
-		new: sorted.filter((shot) => !shot.actual && shot.head),
-		errors: reportErrors(headReport, headExitCode),
-	};
+	const changed = sorted.filter((shot) => shot.actual);
+	const added = sorted.filter((shot) => !shot.actual && shot.head);
+	const errors = reportErrors(headReport, headExitCode);
+
+	// Each screenshot is a soft assertion, so each changed or new one gives one
+	// failure message and one image. Fewer images means the names or the folder
+	// changed, and a change could pass unseen.
+	const screenshotFailures = (headReport?.testResults ?? [])
+		.flatMap((file) => file.assertionResults)
+		.flatMap((test) => test.failureMessages)
+		.filter(isScreenshotFailure).length;
+	const images = changed.length + added.length;
+	if (screenshotFailures > images) {
+		errors.push(
+			`${screenshotFailures} screenshots failed, but ${DIFF_DIR} has ${images} images for them. Check that vitest.visual.config.ts still writes its diffs there with the expected names.`,
+		);
+	}
+	return { changed, new: added, errors };
 }
 
 /**
- * @param {{ result: Classification, baseline: { runId: string, url: string } | null, baseRef: string,
+ * @param {{ result: Classification, baseRef: string,
  *           baseReportFound: boolean, toolingChanges: string[] }} input
  */
-export function renderSummary({ result, baseline, baseRef, baseReportFound, toolingChanges }) {
+export function renderSummary({ result, baseRef, baseReportFound, toolingChanges }) {
 	const lines = ['## Visual tests', ''];
-	lines.push(
-		baseline
-			? `Baseline: \`master\` run [${baseline.runId}](${baseline.url}).`
-			: `Baseline: rendered in this run from \`${baseRef}\`.`,
-		'',
-	);
+	lines.push(`Baseline: rendered in this run from \`${baseRef}\`.`, '');
 	if (toolingChanges.length > 0) {
 		lines.push(
 			'> [!WARNING]',
@@ -232,7 +242,8 @@ function renderBase(baseRef, referenceDir, tempDir) {
 	const worktree = path.join(tempDir, 'visual-base');
 	sh('git', ['worktree', 'add', '--detach', worktree, baseRef]);
 	mkdirSync(referenceDir, { recursive: true });
-	const install = spawnSync('pnpm', ['install', '--frozen-lockfile'], {
+	// `setup-nodejs` trusts the lockfile too: SafeChain checks the packages it installs.
+	const install = spawnSync('pnpm', ['install', '--frozen-lockfile', '--trust-lockfile'], {
 		cwd: worktree,
 		stdio: 'inherit',
 	});
@@ -249,8 +260,21 @@ function renderBase(baseRef, referenceDir, tempDir) {
 }
 
 /** @param {string} file */
-function readJson(file) {
-	return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
+/**
+ * Reads a Vitest JSON report. A missing or cut-short report counts as no report.
+ *
+ * @param {string} file
+ * @returns {VitestReport | null}
+ */
+export function readReport(file) {
+	if (!existsSync(file)) return null;
+	try {
+		return JSON.parse(readFileSync(file, 'utf8'));
+	} catch (error) {
+		if (!(error instanceof SyntaxError)) throw error;
+		console.log(`::warning::${file} is not valid JSON (${error.message}). It counts as no report.`);
+		return null;
+	}
 }
 
 /** @param {string} dir */
@@ -266,16 +290,15 @@ export function main() {
 	const referenceDir = ensureEnvVar('REFERENCE_DIR');
 	const artifactDir = ensureEnvVar('DIFF_ARTIFACT_DIR');
 	const tempDir = ensureEnvVar('RUNNER_TEMP');
-	const baselineRunId = process.env.BASELINE_RUN_ID ?? '';
 
-	if (!baselineRunId) renderBase(baseRef, referenceDir, tempDir);
+	renderBase(baseRef, referenceDir, tempDir);
 
 	const headReportFile = path.join(tempDir, 'visual-head-report.json');
 	rmSync(DIFF_DIR, { recursive: true, force: true });
 	const headExitCode = runVisualTests(process.cwd(), referenceDir, headReportFile);
 
 	const result = classify({
-		headReport: readJson(headReportFile),
+		headReport: readReport(headReportFile),
 		headExitCode,
 		diffFiles: listFiles(DIFF_DIR),
 	});
@@ -290,16 +313,9 @@ export function main() {
 			copyFileSync(headReportFile, path.join(artifactDir, 'head-report.json'));
 	}
 
-	const { GITHUB_SERVER_URL, GITHUB_REPOSITORY } = process.env;
 	appendStepSummary(
 		renderSummary({
 			result,
-			baseline: baselineRunId
-				? {
-						runId: baselineRunId,
-						url: `${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${baselineRunId}`,
-					}
-				: null,
 			baseRef,
 			baseReportFound: existsSync(path.join(referenceDir, BASE_REPORT)),
 			toolingChanges,

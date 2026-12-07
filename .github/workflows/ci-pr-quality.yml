@@ -105,6 +105,44 @@ jobs:
           script: .github/scripts/quality/merge-queue-guard.mjs
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
+  handle-visual-approval-label:
+    name: Handle visual:approved
+    # Re-runs `Visual tests` when the label is added or removed, and removes a
+    # label that is invalid or that approved an older commit. Not a required
+    # check. The script writes only on same-repo PRs, because a fork PR's token
+    # is read-only here.
+    if: |
+      github.event_name == 'pull_request' &&
+      (((github.event.action == 'labeled' || github.event.action == 'unlabeled') &&
+        github.event.label.name == 'visual:approved') ||
+       (github.event.action == 'synchronize' &&
+        contains(github.event.pull_request.labels.*.name, 'visual:approved')))
+    runs-on: ubuntu-latest
+    # The script waits up to 40 minutes for the CI run to end before it re-runs
+    # `Visual tests`, because GitHub cannot re-run a job of a run in progress.
+    timeout-minutes: 45
+    # Changing the labels of a PR needs `pull-requests: write`. `issues: write`
+    # alone gets 403 from the labels endpoint.
+    permissions:
+      contents: read
+      pull-requests: write
+      checks: write
+      actions: write
+      issues: read
+    steps:
+      # The job runs the PR's `.github/` scripts, like this workflow file itself.
+      # It runs no package or story code.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github
+          persist-credentials: false
+
+      - name: Handle the visual:approved label
+        uses: ./.github/actions/run-workflow-script
+        with:
+          script: .github/scripts/quality/handle-visual-approval-label.mjs
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
   check-pr-size:
     name: PR Size Limit
     # Checks that the PR size doesn't exceed the limit (currently 1000 lines)

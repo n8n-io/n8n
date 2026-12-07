@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 
-import { buildDiffArtifact, classify, renderSummary } from './compare-visual.mjs';
+import { buildDiffArtifact, classify, readReport, renderSummary } from './compare-visual.mjs';
 
 const BUTTON = 'components/N8nButton/Button.stories.ts';
 const MISMATCH =
@@ -21,7 +21,6 @@ const failed = (fullName, ...failureMessages) => ({ status: 'failed', fullName, 
 const summaryOf = (result, overrides = {}) =>
 	renderSummary({
 		result,
-		baseline: null,
 		baseRef: 'abc1234',
 		baseReportFound: true,
 		toolingChanges: [],
@@ -109,9 +108,55 @@ describe('classify', () => {
 		assert.match(result.errors[0], /Button\.stories\.ts: SyntaxError: Unexpected token/);
 	});
 
+	it('gives an error when screenshots failed but no image was written', () => {
+		const result = classify({
+			headReport: report(failed('a', MISMATCH), failed('b', MISMATCH), failed('c', MISSING)),
+			headExitCode: 1,
+			diffFiles: [],
+		});
+		assert.deepEqual(result.changed, []);
+		assert.deepEqual(result.new, []);
+		assert.match(result.errors[0], /3 screenshots failed, but .* has 0 images/);
+	});
+
+	it('gives an error when the images have other names', () => {
+		const result = classify({
+			headReport: report(failed('a', MISMATCH)),
+			headExitCode: 1,
+			diffFiles: [`${BUTTON}/core-button-default-light.png`],
+		});
+		assert.match(result.errors[0], /1 screenshots failed, but .* has 0 images/);
+	});
+
+	it('gives an error when there are fewer images than screenshot failures', () => {
+		const result = classify({
+			headReport: report(failed('a', MISMATCH), failed('b', MISMATCH)),
+			headExitCode: 1,
+			diffFiles: [`${BUTTON}/a-light-actual-chromium-linux.png`],
+		});
+		assert.equal(result.changed.length, 1);
+		assert.match(result.errors[0], /2 screenshots failed, but .* has 1 images/);
+	});
+
 	it('passes a clean run', () => {
 		const result = classify({ headReport: report(), headExitCode: 0, diffFiles: [] });
 		assert.deepEqual(result, { changed: [], new: [], errors: [] });
+	});
+});
+
+describe('readReport', () => {
+	it('treats a missing or cut-short report as no report', () => {
+		const root = mkdtempSync(path.join(tmpdir(), 'visual-report-'));
+		try {
+			const file = path.join(root, 'report.json');
+			assert.equal(readReport(file), null);
+			writeFileSync(file, '{"numFailedTests": 0, "testRes');
+			assert.equal(readReport(file), null);
+			writeFileSync(file, '{"numFailedTests": 0, "testResults": []}');
+			assert.deepEqual(readReport(file), { numFailedTests: 0, testResults: [] });
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
 	});
 });
 
@@ -127,16 +172,6 @@ describe('renderSummary', () => {
 		assert.match(summary, /Baseline: rendered in this run from `abc1234`/);
 		assert.match(summary, /\| 0 \| 0 \| 0 \|/);
 		assert.doesNotMatch(summary, /artifact/);
-	});
-
-	it('links the stored baseline run', () => {
-		const summary = summaryOf(allNew, {
-			baseline: { runId: '42', url: 'https://github.com/n8n-io/n8n/actions/runs/42' },
-		});
-		assert.match(
-			summary,
-			/Baseline: `master` run \[42\]\(https:\/\/github\.com\/n8n-io\/n8n\/actions\/runs\/42\)/,
-		);
 	});
 
 	it('warns when there is no base report, so every screenshot is new', () => {

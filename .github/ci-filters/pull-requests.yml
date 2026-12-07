@@ -275,6 +275,29 @@ filters:
       - packages/quality/testing/engine-parity/**
       - .github/workflows/test-engine-parity-reusable.yml
 
+  visual:
+    # The design-system visual tests (test-visual-reusable.yml). Fork-safe: the
+    # job that runs PR code uses no secrets, and fork PRs need the check (D7).
+    # i18n/src, stores/src and chat/src are left out on purpose: no screenshot
+    # loads them. visual-imports.test.mjs fails if a design-system file starts
+    # to import one of them.
+    forks: true
+    repo: n8n-io/n8n
+    paths:
+      - packages/frontend/@n8n/design-system/**
+      - packages/frontend/@n8n/storybook/**
+      - packages/@n8n/utils/src/**
+      - packages/frontend/@n8n/composables/src/**
+      - packages/frontend/@n8n/frontend-utils/src/**
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - .github/workflows/test-visual-reusable.yml
+      - .github/scripts/visual/**
+      - .github/scripts/github-helpers.mjs
+      - .github/actions/setup-nodejs/**
+      - .github/actions/run-workflow-script/**
+      - .github/ci-filters/**
+
   e2e-performance:
     # Internal-only (license secrets required).
     drafts: false

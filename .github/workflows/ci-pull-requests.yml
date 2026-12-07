@@ -60,6 +60,7 @@ jobs:
       engine_e2e: ${{ fromJSON(steps.ci-filter.outputs.results)['engine-e2e'] == true }}
       engine_parity: ${{ fromJSON(steps.ci-filter.outputs.results)['engine-parity'] == true }}
       instance_ai_workflow_eval: ${{ fromJSON(steps.ci-filter.outputs.results)['instance-ai-workflow-eval'] == true }}
+      visual: ${{ fromJSON(steps.ci-filter.outputs.results).visual == true }}
       commit_sha: ${{ steps.commit-sha.outputs.sha }}
       affected_base: ${{ steps.affected-base.outputs.sha }}
       affected_head: ${{ steps.affected-base.outputs.head }}
@@ -406,6 +407,24 @@ jobs:
     uses: ./.github/workflows/test-engine-parity-reusable.yml
     with:
       ref: ${{ needs.install-and-build.outputs.commit_sha }}
+
+  # Design-system screenshots, compared with the base branch tip. `base-ref` is
+  # `lockfile_base`, because `affected_base` is an earlier PR commit on an
+  # incremental run. Not required yet: Part B3 (CAP-746) adds it to
+  # `required-checks` once the check has proved itself.
+  visual-tests:
+    name: Visual tests
+    needs: [install-and-build, format-check]
+    if: needs.install-and-build.outputs.visual == 'true'
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+      issues: read
+    uses: ./.github/workflows/test-visual-reusable.yml
+    with:
+      ref: ${{ needs.install-and-build.outputs.commit_sha }}
+      base-ref: ${{ needs.install-and-build.outputs.lockfile_base }}
 
   # Boots the editor-ui against the Vite dev server and fails on any console
   # or page error during load. Catches regressions in dev-mode module

@@ -214,8 +214,33 @@ the baseline of one component. Put the file filter before `-u`, because `-u` rea
 word as its value. To keep the baseline in another directory, set `N8N_VISUAL_REFERENCE_DIR`
 to an absolute path.
 
-No CI job runs the visual tests yet. A later change adds a job that renders the base branch
-and your branch, and compares them.
+#### Visual tests in CI
+
+The `Visual tests` check runs on a PR that changes the design system, the storybook package,
+the shared frontend sources they use, or the lockfile. It renders the base branch and your
+branch in the same job, and compares them. It is not a required check yet.
+
+To read the result:
+
+1. Open the `Visual tests / Render screenshots` job and read its summary. It counts the changed
+   and new screenshots and the errors, and lists each one by its story file and name.
+2. Download the `visual-test-diffs` artifact from the summary page of the run. Each changed
+   screenshot has a folder with `base.png` (the base branch), `head.png` (your PR) and
+   `diff.png` (the changed pixels). A new screenshot has only `head.png`.
+3. An error, for example a story that does not render or does not become stable, fails the
+   check. Fix it in your PR. The label does not approve errors.
+
+If the summary says "Base render failed", run the job again before you approve. If it warns
+that the PR changes the visual test tooling, review those files with care.
+
+To approve the changed and new screenshots, a person with write access who is not the PR
+author adds the `visual:approved` label. The `Visual tests / Visual tests` job then runs again
+in a few seconds and passes, and its summary names the approver. If the CI run is still going,
+the re-run starts when the run ends. If someone else adds the label, it is removed, and a PR
+comment gives the reason. The label approves only the current commit: a new push removes it,
+and the check fails again until someone adds it again. On a PR from a fork, a push does not
+remove the label. Remove it and add it again after each push. A maintainer must also run the
+failed `Visual tests / Visual tests` job again from the Checks tab.
 
 When you update `playwright` in the catalog, set `PLAYWRIGHT_IMAGE` in
 `@n8n/storybook/scripts/run-visual-tests.ts` to the same version and digest. Then make a new

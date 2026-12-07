@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { beforeEach, describe, it, mock } from 'node:test';
 
 const removeLabel = mock.fn(async () => {});
+const postOrUpdateComment = mock.fn(async () => 1);
 const appendStepSummary = mock.fn();
 
 mock.module('../github-helpers.mjs', {
@@ -10,6 +11,7 @@ mock.module('../github-helpers.mjs', {
 		ensureEnvVar: (name) => process.env[name],
 		getEventFromGithubEventPath: () => ({}),
 		initGithub: () => ({}),
+		postOrUpdateComment,
 		removeLabel,
 	},
 });
@@ -19,14 +21,19 @@ const { run } = await import('./handle-visual-approval-label.mjs');
 const OWNER = 'n8n-io';
 const REPO = 'n8n';
 const HEAD_SHA = 'abc123';
+const CHECK_RUN = { id: 7, name: 'Visual tests / Visual tests', status: 'completed' };
 
-const visualCheckRun = (status = 'completed') => ({
-	id: 7,
-	name: 'Visual tests / Visual tests',
-	status,
-});
-
-function fakeOctokit({ labeledBy = 'reviewer', checkRuns = [visualCheckRun()] } = {}) {
+/**
+ * @param {{ labeledBy?: string, checkRun?: object | null, runStatuses?: string[],
+ *           headShaAfterWait?: string }} [options]
+ *   `runStatuses` are the CI run's statuses, one for each poll.
+ */
+function fakeOctokit({
+	labeledBy = 'reviewer',
+	checkRun = CHECK_RUN,
+	runStatuses = ['completed'],
+	headShaAfterWait = HEAD_SHA,
+} = {}) {
 	const pages = {
 		listEvents: [
 			{
@@ -43,23 +50,25 @@ function fakeOctokit({ labeledBy = 'reviewer', checkRuns = [visualCheckRun()] } 
 				head_repository: { full_name: `${OWNER}/${REPO}` },
 			},
 		],
-		listForRef: [{ id: 3, name: 'Unit tests', status: 'completed' }, ...checkRuns],
 	};
+	let polls = 0;
+	const pullRequest = (sha) => ({
+		data: {
+			labels: [{ name: 'visual:approved' }],
+			user: { login: 'author' },
+			head: { sha, ref: 'feature', repo: { full_name: `${OWNER}/${REPO}` } },
+		},
+	});
 	return {
 		paginate: async (method) => pages[method],
 		rest: {
 			pulls: {
-				get: async () => ({
-					data: {
-						labels: [{ name: 'visual:approved' }],
-						user: { login: 'author' },
-						head: { ref: 'feature', repo: { full_name: `${OWNER}/${REPO}` } },
-					},
-				}),
+				// The approval check reads the PR first, and the wait reads it after the run ends.
+				get: mock.fn(async () => pullRequest(polls > 0 ? headShaAfterWait : HEAD_SHA)),
 			},
 			issues: { listEvents: 'listEvents' },
 			checks: {
-				listForRef: 'listForRef',
+				listForRef: mock.fn(async () => ({ data: { check_runs: checkRun ? [checkRun] : [] } })),
 				rerequestRun: mock.fn(async () => {}),
 			},
 			repos: {
@@ -69,6 +78,10 @@ function fakeOctokit({ labeledBy = 'reviewer', checkRuns = [visualCheckRun()] } 
 			},
 			actions: {
 				listWorkflowRuns: 'listWorkflowRuns',
+				getJobForWorkflowRun: async () => ({ data: { run_id: 99 } }),
+				getWorkflowRun: mock.fn(async () => ({
+					data: { status: runStatuses[Math.min(polls++, runStatuses.length - 1)] },
+				})),
 				reRunJobForWorkflowRun: mock.fn(async () => {}),
 			},
 		},
@@ -84,31 +97,103 @@ const pullRequestEvent = (action, { fork = false, label = 'visual:approved' } = 
 	},
 });
 
-const handle = (octokit, event) => run({ octokit, owner: OWNER, repo: REPO, event });
+const sleep = mock.fn(async () => {});
+const handle = (octokit, event) => run({ octokit, owner: OWNER, repo: REPO, event, sleep });
+const summaries = () => appendStepSummary.mock.calls.map((call) => call.arguments[0]).join('\n');
 
 describe('handle-visual-approval-label', () => {
 	beforeEach(() => {
 		removeLabel.mock.resetCalls();
+		postOrUpdateComment.mock.resetCalls();
 		appendStepSummary.mock.resetCalls();
+		sleep.mock.resetCalls();
 	});
 
 	it('re-requests Visual tests when a valid user adds the label', async () => {
 		const octokit = fakeOctokit();
 		await handle(octokit, pullRequestEvent('labeled'));
 
+		assert.deepEqual(octokit.rest.checks.listForRef.mock.calls[0].arguments, [
+			{
+				owner: OWNER,
+				repo: REPO,
+				ref: HEAD_SHA,
+				check_name: 'Visual tests / Visual tests',
+				per_page: 1,
+			},
+		]);
 		assert.deepEqual(octokit.rest.checks.rerequestRun.mock.calls[0].arguments, [
 			{ owner: OWNER, repo: REPO, check_run_id: 7 },
 		]);
+		assert.equal(sleep.mock.callCount(), 0);
 		assert.equal(removeLabel.mock.callCount(), 0);
 	});
 
-	it('removes an invalid label and fails with the reason', async () => {
+	it('waits for the CI run to end, then re-requests Visual tests', async () => {
+		const octokit = fakeOctokit({ runStatuses: ['in_progress', 'in_progress', 'completed'] });
+		await handle(octokit, pullRequestEvent('labeled'));
+
+		assert.equal(sleep.mock.callCount(), 2);
+		assert.equal(octokit.rest.checks.rerequestRun.mock.callCount(), 1);
+	});
+
+	it('does not re-request when the PR head moved during the wait', async () => {
+		const octokit = fakeOctokit({
+			runStatuses: ['in_progress', 'completed'],
+			headShaAfterWait: 'def456',
+		});
+		await handle(octokit, pullRequestEvent('labeled'));
+
+		assert.equal(octokit.rest.checks.rerequestRun.mock.callCount(), 0);
+		assert.equal(octokit.rest.actions.reRunJobForWorkflowRun.mock.callCount(), 0);
+		assert.match(summaries(), /newer commit/);
+	});
+
+	it('says what to do when the CI run does not end in time', async () => {
+		const octokit = fakeOctokit({ runStatuses: ['in_progress'] });
+		await assert.rejects(
+			handle(octokit, pullRequestEvent('labeled')),
+			/did not end in 40 minutes\. Re-run the failed `Visual tests \/ Visual tests` job from the Checks tab/,
+		);
+		assert.equal(octokit.rest.checks.rerequestRun.mock.callCount(), 0);
+	});
+
+	it('re-runs the job when the check run cannot be re-requested', async () => {
+		const octokit = fakeOctokit();
+		octokit.rest.checks.rerequestRun.mock.mockImplementation(async () => {
+			throw new Error('Resource not accessible');
+		});
+		await handle(octokit, pullRequestEvent('labeled'));
+
+		assert.deepEqual(octokit.rest.actions.reRunJobForWorkflowRun.mock.calls[0].arguments, [
+			{ owner: OWNER, repo: REPO, job_id: 7 },
+		]);
+	});
+
+	it('says what to do when both re-run calls fail', async () => {
+		const octokit = fakeOctokit();
+		octokit.rest.checks.rerequestRun.mock.mockImplementation(async () => {
+			throw new Error('Resource not accessible');
+		});
+		octokit.rest.actions.reRunJobForWorkflowRun.mock.mockImplementation(async () => {
+			throw new Error('This workflow is already running');
+		});
+		await assert.rejects(
+			handle(octokit, pullRequestEvent('labeled')),
+			/GitHub did not re-run `Visual tests \/ Visual tests` \(.*This workflow is already running\)\. Re-run the failed `Visual tests \/ Visual tests` job from the Checks tab/,
+		);
+	});
+
+	it('removes an invalid label, explains it in one PR comment, and ends green', async () => {
 		const octokit = fakeOctokit({ labeledBy: 'author' });
-		await assert.rejects(handle(octokit, pullRequestEvent('labeled')), /is the PR author/);
+		await handle(octokit, pullRequestEvent('labeled'));
 
 		assert.deepEqual(removeLabel.mock.calls[0].arguments, [42, 'visual:approved']);
+		const [prNumber, body, marker] = postOrUpdateComment.mock.calls[0].arguments;
+		assert.equal(prNumber, 42);
+		assert.ok(body.startsWith(marker));
+		assert.match(body, /is the PR author/);
 		assert.equal(octokit.rest.checks.rerequestRun.mock.callCount(), 0);
-		assert.match(appendStepSummary.mock.calls[0].arguments[0], /Removed `visual:approved`/);
 	});
 
 	it('removes the label on a new push', async () => {
@@ -127,6 +212,15 @@ describe('handle-visual-approval-label', () => {
 		assert.equal(removeLabel.mock.callCount(), 0);
 	});
 
+	it('does nothing while Visual tests is still running', async () => {
+		const octokit = fakeOctokit({ checkRun: { ...CHECK_RUN, status: 'in_progress' } });
+		await handle(octokit, pullRequestEvent('labeled'));
+
+		assert.equal(octokit.rest.checks.rerequestRun.mock.callCount(), 0);
+		assert.equal(octokit.rest.actions.getWorkflowRun.mock.callCount(), 0);
+		assert.match(summaries(), /still running/);
+	});
+
 	it('writes nothing on a fork PR', async () => {
 		const octokit = fakeOctokit();
 		for (const action of ['labeled', 'unlabeled', 'synchronize']) {
@@ -134,32 +228,10 @@ describe('handle-visual-approval-label', () => {
 		}
 
 		assert.equal(removeLabel.mock.callCount(), 0);
+		assert.equal(postOrUpdateComment.mock.callCount(), 0);
 		assert.equal(octokit.rest.checks.rerequestRun.mock.callCount(), 0);
 		assert.equal(octokit.rest.actions.reRunJobForWorkflowRun.mock.callCount(), 0);
-		assert.match(
-			appendStepSummary.mock.calls[0].arguments[0],
-			/re-runs the failed `Visual tests` job/,
-		);
-	});
-
-	it('does nothing while Visual tests is still running', async () => {
-		const octokit = fakeOctokit({ checkRuns: [visualCheckRun('in_progress')] });
-		await handle(octokit, pullRequestEvent('labeled'));
-
-		assert.equal(octokit.rest.checks.rerequestRun.mock.callCount(), 0);
-		assert.match(appendStepSummary.mock.calls[0].arguments[0], /still running/);
-	});
-
-	it('re-runs the job when the check run cannot be re-requested', async () => {
-		const octokit = fakeOctokit();
-		octokit.rest.checks.rerequestRun.mock.mockImplementation(async () => {
-			throw new Error('Resource not accessible');
-		});
-		await handle(octokit, pullRequestEvent('labeled'));
-
-		assert.deepEqual(octokit.rest.actions.reRunJobForWorkflowRun.mock.calls[0].arguments, [
-			{ owner: OWNER, repo: REPO, job_id: 7 },
-		]);
+		assert.match(summaries(), /re-runs the failed `Visual tests \/ Visual tests` job/);
 	});
 
 	it('ignores other labels', async () => {
