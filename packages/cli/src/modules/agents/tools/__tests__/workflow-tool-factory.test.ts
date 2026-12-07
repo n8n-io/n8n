@@ -2088,6 +2088,55 @@ describe('executeWorkflow → engine v2 workflows', () => {
 			expect(runAndWait).toHaveBeenCalledOnce();
 		});
 
+		it('refuses a send-and-wait tool attached to a reachable AI Agent', async () => {
+			const { runAndWait } = setup({ kind: 'finished', status: 'success' }, undefined);
+			const agent = waitingNode({ name: 'AI Agent', type: '@n8n/n8n-nodes-langchain.agent' });
+			const tool = waitingNode({
+				name: 'Slack Tool',
+				type: 'n8n-nodes-base.slackTool',
+				parameters: { operation: 'sendAndWait' },
+			});
+			const target = {
+				...v2Workflow,
+				nodes: [triggerNode, agent, tool],
+				connections: {
+					[triggerNode.name]: { main: [[{ node: agent.name, type: 'main', index: 0 }]] },
+					[tool.name]: { ai_tool: [[{ node: agent.name, type: 'ai_tool', index: 0 }]] },
+				},
+			} as unknown as WorkflowEntity;
+
+			await expect(executeWorkflow(target, triggerNode, {}, buildContext(vi.fn()))).rejects.toThrow(
+				refusal,
+			);
+			expect(runAndWait).not.toHaveBeenCalled();
+		});
+
+		it('runs a workflow whose AI Agent with a waiting tool is on an unreachable branch', async () => {
+			const { runAndWait } = setup(
+				{ kind: 'finished', status: 'success' },
+				{ status: 'success', data: { resultData: { runData: {} } } },
+			);
+			const set = waitingNode({ name: 'Set', type: 'n8n-nodes-base.set' });
+			const agent = waitingNode({ name: 'AI Agent', type: '@n8n/n8n-nodes-langchain.agent' });
+			const tool = waitingNode({
+				name: 'Slack Tool',
+				type: 'n8n-nodes-base.slackTool',
+				parameters: { operation: 'sendAndWait' },
+			});
+			const target = {
+				...v2Workflow,
+				nodes: [triggerNode, set, agent, tool],
+				connections: {
+					[triggerNode.name]: { main: [[{ node: set.name, type: 'main', index: 0 }]] },
+					[tool.name]: { ai_tool: [[{ node: agent.name, type: 'ai_tool', index: 0 }]] },
+				},
+			} as unknown as WorkflowEntity;
+
+			await executeWorkflow(target, triggerNode, {}, buildContext(vi.fn()));
+
+			expect(runAndWait).toHaveBeenCalledOnce();
+		});
+
 		it('refuses a waiting node several steps downstream of the trigger', async () => {
 			const { runAndWait } = setup({ kind: 'finished', status: 'success' }, undefined);
 			const first = waitingNode({ name: 'Set', type: 'n8n-nodes-base.set' });

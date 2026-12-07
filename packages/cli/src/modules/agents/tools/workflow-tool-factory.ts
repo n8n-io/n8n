@@ -38,7 +38,8 @@ import {
 	WORKFLOW_TOOL_LANGCHAIN_NODE_TYPE,
 	TimeoutExecutionCancelledError,
 	isIndefiniteWait,
-	getChildNodes,
+	getExecutableNodeNames,
+	mapConnectionsByDestination,
 	FORM_NODE_TYPE,
 	SEND_AND_WAIT_OPERATION,
 	WAIT_NODE_TYPE,
@@ -572,11 +573,13 @@ function findEngineV2UnsupportedWait(
 	triggerNode: INode,
 ): INode | undefined {
 	// Only what the run can reach from its trigger: another path (a Form Trigger
-	// into a Form node, say) never runs here.
-	const reachable = new Set([
+	// into a Form node, say) never runs here. This includes the sub-nodes (tools, models)
+	// attached to a reachable node, which are wired in over `ai_*` connections.
+	const reachable = getExecutableNodeNames(
+		workflow.connections,
+		mapConnectionsByDestination(workflow.connections),
 		triggerNode.name,
-		...getChildNodes(workflow.connections, triggerNode.name),
-	]);
+	);
 	return workflow.nodes?.find((node) => {
 		if (node.disabled || !reachable.has(node.name)) return false;
 		const { operation, resume } = node.parameters ?? {};
