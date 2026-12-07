@@ -3009,6 +3009,97 @@ describe('Assistant availability', () => {
 	});
 });
 
+// Settings opens a synced skill as it does any skill with `canEdit: false`: `readOnly` is set.
+// `syncedFrom.canStopSyncing` tells if the user has the edit permission on the skill.
+describe('availability of a synced skill', () => {
+	const syncedSkill: AgentSkill = {
+		name: 'Tone',
+		description: 'Writing style',
+		instructions: 'Be brief.',
+		references: [{ path: 'references/guide.md', content: 'Read this.' }],
+	};
+
+	function renderSynced(canStopSyncing: boolean, onConfirm = vi.fn()) {
+		return renderModal({
+			skill: syncedSkill,
+			skillId: 'skill-1',
+			onConfirm,
+			settings: {
+				readOnly: true,
+				scopeOptions: [{ value: 'instance', label: 'Global', icon: 'globe' as const }],
+				initialScope: 'instance',
+				availableToAssistant: false,
+				availableToMCP: false,
+				syncedFrom: {
+					sourceId: 'src-1',
+					type: 'github',
+					label: 'acme/skills',
+					ref: 'main',
+					webUrl: 'https://github.com/acme/skills',
+					canStopSyncing,
+				},
+				...(canStopSyncing ? { onStopSyncing: vi.fn() } : {}),
+			},
+		});
+	}
+
+	it('shows the Assistant and MCP toggles to a user who can edit the skill', () => {
+		const { getByTestId } = renderSynced(true);
+
+		expect(getByTestId('agent-skill-menu-assistant')).not.toBeDisabled();
+		expect(getByTestId('agent-skill-menu-mcp')).not.toBeDisabled();
+	});
+
+	it('saves the availability of a synced skill and keeps its content read-only', async () => {
+		const onConfirm = vi.fn();
+		const { getByTestId, queryByTestId } = renderSynced(true, onConfirm);
+
+		expect(queryByTestId('agent-skill-name-input')).not.toBeInTheDocument();
+		expect(queryByTestId('agent-skill-add-reference')).not.toBeInTheDocument();
+		expect(queryByTestId('agent-skill-menu-change-scope')).not.toBeInTheDocument();
+		expect(getByTestId('agent-skill-description-text')).toHaveTextContent('Writing style');
+		expect(getByTestId('agent-skill-instructions-text')).toBeInTheDocument();
+		expect(queryByTestId('agent-skill-description-input')).not.toBeInTheDocument();
+		expect(queryByTestId('agent-skill-instructions-editor')).not.toBeInTheDocument();
+
+		await userEvent.click(getByTestId('agent-skill-reference-nav-item-references-guide-md'));
+		expect(getByTestId('agent-skill-reference-text')).toHaveTextContent('Read this.');
+		expect(queryByTestId('agent-skill-reference-name-input')).not.toBeInTheDocument();
+		expect(queryByTestId('agent-skill-reference-editor')).not.toBeInTheDocument();
+		expect(
+			queryByTestId('agent-skill-reference-nav-item-references-guide-md-remove'),
+		).not.toBeInTheDocument();
+
+		await userEvent.click(getByTestId('agent-skill-menu-assistant'));
+		await userEvent.click(getByTestId('agent-skill-menu-mcp'));
+		await userEvent.click(getByTestId('agent-skill-create-save'));
+
+		await waitFor(() =>
+			expect(onConfirm).toHaveBeenCalledWith(
+				expect.objectContaining({
+					id: 'skill-1',
+					skill: syncedSkill,
+					availableToAssistant: true,
+					availableToMCP: true,
+				}),
+			),
+		);
+		expect(onConfirm.mock.calls[0][0]).not.toHaveProperty('scope');
+	});
+
+	it('does not let a user without the edit permission change the toggles', async () => {
+		const onConfirm = vi.fn();
+		const { queryByTestId } = renderSynced(false, onConfirm);
+
+		for (const testId of ['agent-skill-menu-assistant', 'agent-skill-menu-mcp']) {
+			const item = queryByTestId(testId);
+			expect(item === null || item.hasAttribute('disabled')).toBe(true);
+		}
+		expect(queryByTestId('agent-skill-create-save')).not.toBeInTheDocument();
+		expect(onConfirm).not.toHaveBeenCalled();
+	});
+});
+
 describe('header and footer', () => {
 	const savedSkill = { name: 'Tone', description: 'Writing style', instructions: 'Be brief.' };
 	const settings = {
