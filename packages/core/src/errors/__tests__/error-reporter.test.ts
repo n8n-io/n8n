@@ -4,13 +4,18 @@ import type { ErrorEvent } from '@sentry/core';
 import { captureException, init, withIsolationScope } from '@sentry/node';
 import type { NodeOptions } from '@sentry/node';
 import { AxiosError } from 'axios';
-import { ApplicationError, ExpressionError, NodeOperationError } from 'n8n-workflow';
+import {
+	ApplicationError,
+	ExpressionError,
+	ManualExecutionCancelledError,
+	NodeOperationError,
+} from 'n8n-workflow';
 import { BaseError } from '@n8n/errors';
 import type { INode } from 'n8n-workflow';
 import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
-import { ErrorReporter, normalizeFrameFilename } from '../error-reporter';
+import { ErrorReporter, normalizeFrameFilename, shouldReportError } from '../error-reporter';
 
 const { isolationScopeMock } = vi.hoisted(() => ({
 	isolationScopeMock: {
@@ -123,6 +128,44 @@ describe('normalizeFrameFilename', () => {
 			'/home/dev/n8n/node_modules/.pnpm/n8n-core@file+packages+core_abc/node_modules/n8n-core/src/x.ts';
 
 		expect(normalizeFrameFilename(input)).toBe('app:///n8n-core/src/x.ts');
+	});
+});
+
+describe('shouldReportError', () => {
+	class TestError extends BaseError {}
+
+	it('keeps a plain error', () => {
+		expect(shouldReportError(new Error('boom'))).toBe(true);
+	});
+
+	it('drops axios errors', () => {
+		expect(shouldReportError(new AxiosError('request failed'))).toBe(false);
+	});
+
+	it('drops cancelled executions whatever their level', () => {
+		const error = new ManualExecutionCancelledError('123');
+		Object.defineProperty(error, 'shouldReport', { value: true });
+		error.level = 'error';
+
+		expect(shouldReportError(error)).toBe(false);
+	});
+
+	it('drops errors with shouldReport false', () => {
+		expect(shouldReportError(new TestError('test', { shouldReport: false }))).toBe(false);
+	});
+
+	it.each(['warning', 'info'] as const)('drops %s level errors', (level) => {
+		expect(shouldReportError(new TestError('test', { level }))).toBe(false);
+	});
+
+	it('drops an error whose cause has a warning level', () => {
+		const error = new Error('outer', { cause: new TestError('inner', { level: 'warning' }) });
+
+		expect(shouldReportError(error)).toBe(false);
+	});
+
+	it('keeps error level errors', () => {
+		expect(shouldReportError(new TestError('test', { level: 'error' }))).toBe(true);
 	});
 });
 

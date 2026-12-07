@@ -1101,6 +1101,76 @@ describe('ExecutionLimitsService', () => {
 
 			await expect(policyService.getPolicy(id)).rejects.toThrow(NotFoundError);
 		});
+
+		it('lists the projects of a policy', async () => {
+			const project = await createTeamProject('Alpha');
+			const id = await insertPolicy();
+			await assignPolicyToProject(id, project.id);
+
+			const page = await assignmentService.listProjectsOfPolicy(id, { offset: 0, limit: 10 });
+
+			expect(page).toEqual({ items: [{ id: project.id, name: 'Alpha' }], count: 1 });
+		});
+
+		it('throws NotFoundError when it lists the projects of an unknown policy', async () => {
+			await expect(
+				assignmentService.listProjectsOfPolicy(UNKNOWN_POLICY_ID, { offset: 0, limit: 10 }),
+			).rejects.toThrow(NotFoundError);
+		});
+
+		it('throws NotFoundError when it lists the projects of a policy with no name', async () => {
+			const id = await insertPolicy({ name: null });
+
+			await expect(
+				assignmentService.listProjectsOfPolicy(id, { offset: 0, limit: 10 }),
+			).rejects.toThrow(NotFoundError);
+		});
+	});
+
+	describe('unassignPolicyFromProjects validation', () => {
+		it('rejects an unknown project and removes the policy from no project', async () => {
+			const project = await createTeamProject();
+			const policyId = await insertPolicy();
+			await assignPolicyToProject(policyId, project.id);
+
+			await expect(
+				assignmentService.unassignPolicyFromProjects(
+					policyId,
+					[project.id, 'unknown-project'],
+					USER_ID,
+				),
+			).rejects.toThrow(NotFoundError);
+
+			expect(await policyIdsOf(project.id)).toEqual([policyId]);
+		});
+
+		it('rejects a personal project and removes the policy from no project', async () => {
+			const team = await createTeamProject();
+			const projects = Container.get(ProjectRepository);
+			const personal = await projects.save(projects.create({ name: 'Personal', type: 'personal' }));
+			const policyId = await insertPolicy();
+			await assignPolicyToProject(policyId, team.id);
+
+			await expect(
+				assignmentService.unassignPolicyFromProjects(policyId, [team.id, personal.id], USER_ID),
+			).rejects.toThrow(BadRequestError);
+
+			expect(await policyIdsOf(team.id)).toEqual([policyId]);
+		});
+
+		it('accepts a project id that appears twice', async () => {
+			const project = await createTeamProject();
+			const policyId = await insertPolicy();
+			await assignPolicyToProject(policyId, project.id);
+
+			await assignmentService.unassignPolicyFromProjects(
+				policyId,
+				[project.id, project.id],
+				USER_ID,
+			);
+
+			expect(await policyIdsOf(project.id)).toEqual([]);
+		});
 	});
 
 	describe('scope assignments', () => {
@@ -1132,6 +1202,89 @@ describe('ExecutionLimitsService', () => {
 			await assignmentService.unassignPolicyFromScope('newProjects', USER_ID);
 
 			expect(await assignments().findAssignmentsOfProjects([project.id], {})).toHaveLength(1);
+		});
+	});
+
+	describe('new project policy', () => {
+		const settingsRow = async () =>
+			await Container.get(SettingsRepository).findByKey('features.executionLimits');
+
+		it('gives a new team project the newProjects policy and reloads the limits in memory', async () => {
+			const project = await createTeamProject();
+			const policyId = await insertPolicy({ maxExecutions: 10 });
+			await assignPolicyToScope(policyId, 'newProjects');
+
+			await assignmentService.assignPolicyToNewProject(project.id);
+
+			expect(await policyIdsOf(project.id)).toEqual([policyId]);
+			expect(service.getApplicableLimits(project.id)?.project?.maxExecutions).toBe(10);
+			expect(events).toEqual([]);
+			expect(await readAuditRows()).toEqual([]);
+		});
+
+		it('assigns no policy and takes no settings lock when newProjects has no policy', async () => {
+			const project = await createTeamProject();
+			await assignPolicyToScope(await insertPolicy(), 'personalProjects');
+
+			await assignmentService.assignPolicyToNewProject(project.id);
+
+			expect(await policyIdsOf(project.id)).toEqual([]);
+			expect(await settingsRow()).toBeNull();
+		});
+
+		it('keeps the policy of a project when newProjects changes later', async () => {
+			const [first, second] = [await insertPolicy(), await insertPolicy()];
+			await assignmentService.assignPolicyToScope(first, 'newProjects', USER_ID);
+			const early = await createTeamProject();
+			await assignmentService.assignPolicyToNewProject(early.id);
+
+			await assignmentService.assignPolicyToScope(second, 'newProjects', USER_ID);
+			const middle = await createTeamProject();
+			await assignmentService.assignPolicyToNewProject(middle.id);
+
+			await assignmentService.unassignPolicyFromScope('newProjects', USER_ID);
+			const late = await createTeamProject();
+			await assignmentService.assignPolicyToNewProject(late.id);
+
+			expect(await policyIdsOf(early.id)).toEqual([first]);
+			expect(await policyIdsOf(middle.id)).toEqual([second]);
+			expect(await policyIdsOf(late.id)).toEqual([]);
+		});
+
+		it('assigns no policy after the newProjects scope is cleared', async () => {
+			const project = await createTeamProject();
+			const policyId = await insertPolicy();
+			await assignPolicyToScope(policyId, 'newProjects');
+			await assignmentService.unassignPolicyFromScope('newProjects', USER_ID);
+
+			await assignmentService.assignPolicyToNewProject(project.id);
+
+			expect(await policyIdsOf(project.id)).toEqual([]);
+		});
+
+		it('assigns no policy when the newProjects policy is removed before the lock', async () => {
+			const project = await createTeamProject();
+			const policyId = await insertPolicy();
+			const findSpy = vi
+				.spyOn(assignments(), 'findScopePolicyId')
+				.mockResolvedValueOnce(policyId)
+				.mockResolvedValueOnce(null);
+
+			try {
+				await expect(
+					assignmentService.assignPolicyToNewProject(project.id),
+				).resolves.toBeUndefined();
+			} finally {
+				findSpy.mockRestore();
+			}
+
+			expect(await policyIdsOf(project.id)).toEqual([]);
+		});
+
+		it('rejects a project that does not exist', async () => {
+			await assignPolicyToScope(await insertPolicy(), 'newProjects');
+
+			await expect(assignmentService.assignPolicyToNewProject('unknown-project')).rejects.toThrow();
 		});
 	});
 

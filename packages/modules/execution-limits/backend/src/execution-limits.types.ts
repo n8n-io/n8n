@@ -22,6 +22,8 @@ export type SharedPolicy = SharedPolicyInput & { id: string };
 
 export type SharedPolicyWithProjectCount = SharedPolicy & { projectCount: number };
 
+export type ProjectOfPolicy = { id: string; name: string };
+
 export type PageRequest = { offset: number; limit: number };
 
 /** One page of items, and the number of items on all pages. */

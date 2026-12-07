@@ -25,7 +25,7 @@ concurrency:
 jobs:
   assert-published:
     name: Published -pc image health check
-    runs-on: blacksmith-2vcpu-ubuntu-2204
+    runs-on: ${{ github.event_name == 'schedule' && 'blacksmith-2vcpu-ubuntu-2204;scheduling=flex' || 'blacksmith-2vcpu-ubuntu-2204' }}
     timeout-minutes: 10
     steps:
       - name: Assert pointer compression and boot to healthz
@@ -56,12 +56,12 @@ jobs:
     uses: ./.github/workflows/prepare-docker-reusable.yml
     with:
       build-variant: pc
-      runner: blacksmith-8vcpu-ubuntu-2204
+      runner: ${{ github.event_name == 'schedule' && 'blacksmith-8vcpu-ubuntu-2204;scheduling=flex' || 'blacksmith-8vcpu-ubuntu-2204' }}
     secrets: inherit
 
   generate-matrix:
     name: Generate shard matrix
-    runs-on: blacksmith-2vcpu-ubuntu-2204
+    runs-on: ${{ github.event_name == 'schedule' && 'blacksmith-2vcpu-ubuntu-2204;scheduling=flex' || 'blacksmith-2vcpu-ubuntu-2204' }}
     outputs:
       matrix: ${{ steps.gen.outputs.matrix }}
     steps:
@@ -91,6 +91,7 @@ jobs:
       test-mode: docker-artifact
       test-command: pnpm --filter=n8n-playwright test:container:sqlite:e2e
       workers: '1'
+      runner: ${{ github.event_name == 'schedule' && 'blacksmith-2vcpu-bmi-n8n;scheduling=flex' || 'blacksmith-2vcpu-bmi-n8n' }}
       timeout-minutes: 55
       pre-generated-matrix: ${{ needs.generate-matrix.outputs.matrix }}
       artifact-prefix: pc

@@ -129,7 +129,7 @@ const stubs = {
 		template:
 			'<button v-bind="$attrs" :disabled="disabled" @click="$emit(\'click\')"><slot name="icon" /><slot /></button>',
 	},
-	N8nSwitch2: {
+	N8nSwitch: {
 		props: ['modelValue'],
 		emits: ['update:modelValue'],
 		template:
