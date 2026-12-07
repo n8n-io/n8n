@@ -396,6 +396,18 @@ describe('useInstanceAiSettingsStore', () => {
 
 			expect(settingsStore.moduleSettings['instance-ai']?.assistantAgentEnabled).toBe(true);
 		});
+
+		it('leaves a switch that an env var sets out of the draft', async () => {
+			store.$patch({
+				settings: { ...response, envManaged: { sandboxEnabled: true, browserUseEnabled: false } },
+			} as never);
+
+			store.setField('sandboxEnabled', true);
+			store.setField('browserUseEnabled', false);
+
+			expect(store.isEnvManagedSwitch('sandboxEnabled')).toBe(true);
+			expect(store.draft).toEqual({ browserUseEnabled: false });
+		});
 	});
 
 	describe('refreshModuleSettings', () => {

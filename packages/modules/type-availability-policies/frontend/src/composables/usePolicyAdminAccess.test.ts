@@ -71,6 +71,23 @@ describe('usePolicyAdminAccess', () => {
 		expect(canManagePolicies.value).toBe(false);
 	});
 
+	it('lets a user with both global scopes manage project policies', () => {
+		const { canManageProjectPolicies } = setup({
+			globalScopes: ['nodeTypePolicy:manage', 'credentialTypePolicy:manage'],
+		});
+
+		expect(canManageProjectPolicies.value).toBe(true);
+	});
+
+	it.each<Scope>(['nodeTypePolicy:manage', 'credentialTypePolicy:manage'])(
+		'does not let a user with only %s manage project policies',
+		(scope) => {
+			const { canManageProjectPolicies } = setup({ globalScopes: [scope] });
+
+			expect(canManageProjectPolicies.value).toBe(false);
+		},
+	);
+
 	it('enters through the landing page with both scopes', () => {
 		const { entryRouteName } = setup({
 			globalScopes: ['nodeTypePolicy:manage', 'credentialTypePolicy:manage'],

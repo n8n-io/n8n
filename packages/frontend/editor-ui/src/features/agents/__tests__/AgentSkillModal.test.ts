@@ -259,7 +259,6 @@ function renderModal({
 				},
 				N8nDropdownMenu: realMenu ? false : DropdownMenuStub,
 				DropdownMenu: realMenu ? false : DropdownMenuStub,
-				N8nHeading: { template: '<h2><slot /></h2>' },
 				N8nIcon: { props: ['icon'], template: '<i :data-icon="icon" />' },
 				N8nText: { template: '<span><slot /></span>' },
 			},

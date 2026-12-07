@@ -16,6 +16,13 @@ import {
 	type InstanceAiEvalAgentExecutionResult,
 	type InstanceAiEvalAgentThreadTurn,
 	type InstanceAiEvalExecutionResult,
+	type InstanceAiEvalExecutionRequest,
+	type InstanceAiEvalSimAdminRequest,
+	type InstanceAiEvalSimAdminResult,
+	type InstanceAiEvalSimRequestRequest,
+	type InstanceAiEvalSimRequestResult,
+	type InstanceAiEvalSimPollRequest,
+	type InstanceAiEvalSimPollResult,
 	type InstanceAiRunDebugResponse,
 	type InstanceAiEvalThreadMemoryResponse,
 	type InstanceAiThreadDebugRunsResponse,
@@ -31,6 +38,7 @@ import {
 	instanceAiEvalFailedExecutionEnvelopeSchema,
 	type InstanceAiEvalFailedExecutionEnvelope,
 	type ProjectIcon,
+	INSTANCE_AI_EVAL_SCENARIO_HINTS_MAX_LENGTH,
 } from '@n8n/api-types';
 import type { ExecutionStatus } from 'n8n-workflow';
 import { Agent, setGlobalDispatcher } from 'undici';
@@ -277,6 +285,19 @@ export class N8nApiError extends Error {
 	) {
 		super(message);
 	}
+}
+
+/**
+ * The eval endpoints refuse hints over their limit, so every run of the
+ * scenario would fail with a 400. Fail it here, before the request, with a
+ * message that says what to shorten. Not transient, so it is not retried.
+ */
+function throwIfHintsTooLong(scenarioHints: string | undefined): void {
+	const length = scenarioHints?.length ?? 0;
+	if (length <= INSTANCE_AI_EVAL_SCENARIO_HINTS_MAX_LENGTH) return;
+	throw new Error(
+		`FRAMEWORK ISSUE: the scenario's dataSetup is ${String(length)} characters, and the eval endpoint takes at most ${String(INSTANCE_AI_EVAL_SCENARIO_HINTS_MAX_LENGTH)}. Shorten the dataSetup.`,
+	);
 }
 
 export class N8nClient {
@@ -721,6 +742,14 @@ export class N8nClient {
 		return result.data;
 	}
 
+	/**
+	 * Every node type's description (credentials, parameters, groups), as the editor loads it.
+	 * GET /types/nodes.json
+	 */
+	async getNodeTypes(): Promise<unknown> {
+		return await this.fetch('/types/nodes.json', { timeoutMs: 120_000 });
+	}
+
 	async stopExecution(executionId: string): Promise<void> {
 		await this.fetch(`/rest/executions/${executionId}/stop`, { method: 'POST', timeoutMs: 5_000 });
 	}
@@ -1054,6 +1083,18 @@ export class N8nClient {
 				credentialIds,
 				...(bypassCredentialTest?.length ? { bypassCredentialTest } : {}),
 			},
+		});
+	}
+
+	/**
+	 * Send the node requests of a build thread to simulated services: the Assistant's lookups,
+	 * credential tests and workflow runs then meet the accounts of that AI Gym tenant.
+	 * POST /rest/instance-ai/eval/thread-sim
+	 */
+	async setThreadSim(threadId: string, simTenant: string, services: string[]): Promise<void> {
+		await this.fetch(`${this.threadEvalBase}/thread-sim`, {
+			method: 'POST',
+			body: { threadId, simTenant, services },
 		});
 	}
 
@@ -1454,14 +1495,13 @@ export class N8nClient {
 		pinNodes?: string[],
 		seededDataTableIds?: string[],
 		scenarioDescription?: string,
+		/** The caller's trigger, and the simulated services that answer in this run (`--mocking sim`). */
+		caller: Partial<
+			Pick<InstanceAiEvalExecutionRequest, 'startNodeName' | 'triggerItems' | 'sim'>
+		> = {},
 	): Promise<InstanceAiEvalExecutionResult> {
-		const body: {
-			scenarioHints?: string;
-			scenarioDescription?: string;
-			pinNodes?: string[];
-			timeoutMs?: number;
-			seededDataTableIds?: string[];
-		} = {};
+		const body: Partial<InstanceAiEvalExecutionRequest> = { ...caller };
+		throwIfHintsTooLong(scenarioHints);
 		if (scenarioHints) body.scenarioHints = scenarioHints;
 		if (scenarioDescription) body.scenarioDescription = scenarioDescription;
 		if (pinNodes && pinNodes.length > 0) body.pinNodes = pinNodes;
@@ -1481,6 +1521,38 @@ export class N8nClient {
 		return result.data;
 	}
 
+	/** One request to the admin API of the AI Gym that runs in the eval instance. */
+	async simAdmin(request: InstanceAiEvalSimAdminRequest): Promise<InstanceAiEvalSimAdminResult> {
+		const result = (await this.fetch('/rest/instance-ai/eval/sim-admin', {
+			method: 'POST',
+			body: request,
+		})) as { data: InstanceAiEvalSimAdminResult };
+		return result.data;
+	}
+
+	/** One request to a simulated service, inside a tenant of the eval instance's AI Gym. */
+	async simRequest(
+		request: InstanceAiEvalSimRequestRequest,
+	): Promise<InstanceAiEvalSimRequestResult> {
+		const result = (await this.fetch('/rest/instance-ai/eval/sim-request', {
+			method: 'POST',
+			body: request,
+		})) as { data: InstanceAiEvalSimRequestResult };
+		return result.data;
+	}
+
+	/** The first poll of a polling start node against simulated services; returns its state. */
+	async pollWithSim(
+		workflowId: string,
+		request: InstanceAiEvalSimPollRequest,
+	): Promise<InstanceAiEvalSimPollResult> {
+		const result = (await this.fetch(`/rest/instance-ai/eval/poll-with-sim/${workflowId}`, {
+			method: 'POST',
+			body: request,
+		})) as { data: InstanceAiEvalSimPollResult };
+		return result.data;
+	}
+
 	/**
 	 * Run one scenario turn against a built first-class Agent: the agent's own
 	 * model call is real, its tools' HTTP is served by the mock layer. Runs for
@@ -1493,17 +1565,28 @@ export class N8nClient {
 		timeoutMs: number = 120_000,
 		/** A turn of a multi-turn run. Omitted: single-shot, as before. */
 		thread?: InstanceAiEvalAgentThreadTurn,
-		/** Memory and config variants, and whether to wait for memory. */
-		options: Pick<InstanceAiEvalAgentExecutionRequest, 'agentRun' | 'awaitMemory'> = {},
+		/** Memory and config variants, whether to wait for memory, and the approval policy. */
+		options: Pick<
+			InstanceAiEvalAgentExecutionRequest,
+			'agentRun' | 'awaitMemory' | 'approvals'
+		> = {},
 	): Promise<InstanceAiEvalAgentExecutionResult> {
 		const body: Pick<
 			InstanceAiEvalAgentExecutionRequest,
-			'projectId' | 'scenarioHints' | 'timeoutMs' | 'thread' | 'agentRun' | 'awaitMemory'
+			| 'projectId'
+			| 'scenarioHints'
+			| 'timeoutMs'
+			| 'thread'
+			| 'agentRun'
+			| 'awaitMemory'
+			| 'approvals'
 		> = { projectId };
+		throwIfHintsTooLong(scenarioHints);
 		if (scenarioHints) body.scenarioHints = scenarioHints;
 		if (thread) body.thread = thread;
 		if (options.agentRun) body.agentRun = options.agentRun;
 		if (options.awaitMemory) body.awaitMemory = true;
+		if (options.approvals) body.approvals = options.approvals;
 		const serverBudgetMs = serverBudgetFor(timeoutMs);
 		body.timeoutMs = serverBudgetMs;
 

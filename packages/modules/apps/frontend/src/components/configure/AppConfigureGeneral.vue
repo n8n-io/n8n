@@ -6,13 +6,7 @@ import {
 	type UpdateAppDto,
 } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
-import {
-	N8nHeading,
-	N8nInput,
-	N8nSettingsRow,
-	N8nSettingsRowGroup,
-	N8nText,
-} from '@n8n/design-system';
+import { N8nInput, N8nSettingsRow, N8nSettingsRowGroup, N8nText } from '@n8n/design-system';
 import { useMessage } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
@@ -135,9 +129,9 @@ watch(
 	<div :class="$style.cards" data-test-id="app-configure-general">
 		<N8nSettingsRowGroup>
 			<div :class="$style.cardHeader">
-				<N8nHeading tag="h2" size="medium" color="text-dark">
+				<N8nText tag="h2" step="md" color="text-dark">
 					{{ i18n.baseText('apps.configure.general.title') }}
-				</N8nHeading>
+				</N8nText>
 				<N8nText size="small" color="text-light">
 					{{ i18n.baseText('apps.configure.general.description') }}
 				</N8nText>

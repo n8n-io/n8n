@@ -3,7 +3,6 @@ import { Service } from '@n8n/di';
 import { BadRequestError } from '@n8n/errors';
 
 import {
-	diffProjectLimits,
 	diffLimitSettings,
 	instanceLimitsFrom,
 	isDefaultProjectLimitAboveInstanceLimit,
@@ -14,13 +13,11 @@ import { ExecutionLimitsSnapshot } from './execution-limits-snapshot';
 import type { ExecutionUsage } from './execution-usage';
 import { ExecutionUsageService } from './execution-usage.service';
 import type { ApplicableLimits } from './execution-limits.types';
-import { ProjectExecutionLimitRepository } from './project-execution-limit.repository';
 
 @Service()
 export class ExecutionLimitsService {
 	constructor(
 		private readonly settingsStore: ExecutionLimitSettingsStore,
-		private readonly projectLimitRepository: ProjectExecutionLimitRepository,
 		private readonly snapshot: ExecutionLimitsSnapshot,
 		private readonly writer: ExecutionLimitWriter,
 		private readonly usageService: ExecutionUsageService,
@@ -78,20 +75,6 @@ export class ExecutionLimitsService {
 			await this.settingsStore.write(merged.data, ctx);
 
 			return { result: merged.data, changes: diffLimitSettings(current, merged.data) };
-		});
-	}
-
-	async applyDefaultLimitToNewProject(projectId: string): Promise<void> {
-		if ((await this.settingsStore.read({})).defaultProjectMaxExecutions === null) return;
-
-		await this.writer.commit(null, undefined, async (ctx, { defaultProjectMaxExecutions }) => {
-			if (defaultProjectMaxExecutions === null) return { result: undefined, changes: [] };
-
-			const limits = [{ projectId, maxExecutions: defaultProjectMaxExecutions }];
-			const before = await this.projectLimitRepository.findByProjectIds([projectId], ctx);
-			await this.projectLimitRepository.upsertMany(limits, ctx);
-
-			return { result: undefined, changes: diffProjectLimits(before, limits) };
 		});
 	}
 }
