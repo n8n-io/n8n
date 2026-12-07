@@ -183,18 +183,13 @@ describe('ExecutionLedgerParkedRepository', () => {
 				{},
 				async (ctx) => await parked.deleteOccurredBefore(cutoff, 2, ctx),
 			);
-			expect(firstBatch).toEqual(
-				new Map([
-					['beta', 1],
-					['alpha', 1],
-				]),
-			);
+			expect(firstBatch).toEqual({ beta: 1, alpha: 1 });
 
 			const secondBatch = await txRunner.run(
 				{},
 				async (ctx) => await parked.deleteOccurredBefore(cutoff, 10, ctx),
 			);
-			expect(secondBatch).toEqual(new Map([['alpha', 1]]));
+			expect(secondBatch).toEqual({ alpha: 1 });
 
 			const kept = await parkedRows();
 			expect(kept.map((r) => [r.step, r.ledgerId])).toEqual([

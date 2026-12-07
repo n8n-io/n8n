@@ -11,7 +11,7 @@ import { DataSource } from '@n8n/typeorm';
 
 import { indexColumnsInOrder } from './shared/index-columns';
 
-const MIGRATION_NAME = 'AddExecutionLedgerParkedOccurredAtIndex1796384802160';
+const MIGRATION_NAME = 'AddExecutionLedgerParkedOccurredAtIndex1796649787897';
 const INDEX_NAME = 'execution_ledger_parked_occurredAt_id';
 
 describe('AddExecutionLedgerParkedOccurredAtIndex migration', () => {

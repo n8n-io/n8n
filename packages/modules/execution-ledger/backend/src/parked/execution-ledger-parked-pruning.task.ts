@@ -53,7 +53,7 @@ export class ExecutionLedgerParkedPruningTask implements SystemTask {
 
 	async run(signal: AbortSignal): Promise<void> {
 		const cutoff = this.computeCutoff(new Date());
-		const deletedByStep = new Map<string, number>();
+		const deletedByStep: Record<string, number> = {};
 
 		try {
 			while (!signal.aborted) {
@@ -64,15 +64,15 @@ export class ExecutionLedgerParkedPruningTask implements SystemTask {
 				);
 
 				let batchTotal = 0;
-				for (const [step, count] of batch) {
+				for (const [step, count] of Object.entries(batch)) {
 					batchTotal += count;
-					deletedByStep.set(step, (deletedByStep.get(step) ?? 0) + count);
+					deletedByStep[step] = (deletedByStep[step] ?? 0) + count;
 				}
 
 				if (batchTotal < PRUNE_BATCH_SIZE) break;
 			}
 		} finally {
-			const sortedEntries = [...deletedByStep.entries()].sort(([a], [b]) => a.localeCompare(b));
+			const sortedEntries = Object.entries(deletedByStep).sort(([a], [b]) => a.localeCompare(b));
 			for (const [step, deleted] of sortedEntries) {
 				if (deleted > 0) {
 					this.logger.warn('Pruned parked execution ledger rows older than retention', {
