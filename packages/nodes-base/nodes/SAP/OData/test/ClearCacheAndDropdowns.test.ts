@@ -1,12 +1,307 @@
-import type { IExecuteFunctions } from 'n8n-workflow';
+import type { IExecuteFunctions, IHttpRequestOptions, ILoadOptionsFunctions } from 'n8n-workflow';
+import { SapOData } from '../SapOData.node';
+import { sapODataListSearch } from '../methods/listSearch';
+import { sapODataProperties } from '../resources';
 import { MetadataSchemaCache } from '../helpers/MetadataSchema';
 import { SapGatewaySessionManager } from '../helpers/SapGatewaySession';
 
+vi.mock('@n8n/utils/sleep', () => ({
+	sleep: vi.fn().mockResolvedValue(undefined),
+}));
+
+// One SAP host with two V2 services. Every $metadata fetch is counted so the
+// dropdowns can be checked for one fetch per connection.
 const HOST = 'https://sap.example.test';
 const A = '/sap/opu/odata/sap/ZA_SRV';
+const B = '/sap/opu/odata/sap/ZB_SRV';
+const metadataFor = (ns: string) =>
+	`<edmx:Edmx Version="1.0" xmlns:edmx="http://schemas.microsoft.com/ado/2007/06/edmx" xmlns:m="http://schemas.microsoft.com/ado/2007/08/dataservices/metadata"><edmx:DataServices><Schema Namespace="${ns}" xmlns="http://schemas.microsoft.com/ado/2008/09/edm"><EntityType Name="Customer"><Key><PropertyRef Name="ID"/></Key><Property Name="ID" Type="Edm.String"/></EntityType><EntityContainer Name="C" m:IsDefaultEntityContainer="true"><EntitySet Name="Customers" EntityType="${ns}.Customer"/><EntitySet Name="Orders" EntityType="${ns}.Customer"/><FunctionImport Name="Ping" ReturnType="Edm.String" m:HttpMethod="GET"/></EntityContainer></Schema></edmx:DataServices></edmx:Edmx>`;
+
+interface Recorded {
+	method: string;
+	path: string;
+	query: string;
+	headers: Record<string, string>;
+}
+interface Reply {
+	status: number;
+	headers?: Record<string, string | string[]>;
+	body?: unknown;
+}
+
+function gateway() {
+	const state = {
+		requests: [] as Recorded[],
+		metadataStatus: 200,
+		/** When set, $metadata replies report their arrival and wait to be opened (overlap tests) */
+		metadataGate: null as { arrived: () => void; wait: Promise<void> } | null,
+	};
+	const handle = async (
+		method: string,
+		path: string,
+		query: string,
+		headers: Record<string, string>,
+	): Promise<Reply> => {
+		state.requests.push({ method, path, query, headers });
+		const root = [A, B].find((r) => path.startsWith(r));
+		if (!root) return { status: 404 };
+		const rest = path.slice(root.length);
+		if (rest === '/$metadata') {
+			if (state.metadataGate) {
+				state.metadataGate.arrived();
+				await state.metadataGate.wait;
+			}
+			if (state.metadataStatus !== 200)
+				return {
+					status: state.metadataStatus,
+					body: { error: { message: { value: 'metadata down' } } },
+				};
+			return {
+				status: 200,
+				headers: { 'content-type': 'application/xml' },
+				body: metadataFor(root === A ? 'ZA' : 'ZB'),
+			};
+		}
+		if (method === 'GET' && /^\/Customers\('(\w+)'\)$/.test(rest)) {
+			const id = rest.match(/'(\w+)'/)![1];
+			return id === 'MISSING'
+				? { status: 404, body: { error: { message: { value: 'not found' } } } }
+				: { status: 200, body: { d: { ID: id } } };
+		}
+		return { status: 404, body: { error: { message: { value: 'no such resource' } } } };
+	};
+	return {
+		state,
+		handle,
+		metadataFetches: () => state.requests.filter((r) => r.path.endsWith('/$metadata')).length,
+	};
+}
+
+type Gateway = ReturnType<typeof gateway>;
+
+function httpRequestVia(sap: Gateway) {
+	return async (options: IHttpRequestOptions): Promise<unknown> => {
+		const target = new URL(options.url);
+		const headers = Object.fromEntries(
+			Object.entries(options.headers ?? {}).map(([k, v]) => [k.toLowerCase(), String(v)]),
+		);
+		const reply = await sap.handle(
+			options.method ?? 'GET',
+			target.pathname,
+			target.search,
+			headers,
+		);
+		if (reply.status >= 300) {
+			throw Object.assign(new Error(`Request failed with status code ${reply.status}`), {
+				httpCode: String(reply.status),
+				response: { status: reply.status, headers: reply.headers ?? {}, data: reply.body },
+			});
+		}
+		return options.returnFullResponse
+			? { statusCode: reply.status, headers: reply.headers ?? {}, body: reply.body }
+			: reply.body;
+	};
+}
+
+const basic = {
+	host: HOST,
+	authentication: 'basicAuth',
+	username: 'u',
+	password: 'p',
+	version: 'auto',
+};
 
 /** Static data of one workflow: shared across executions like in n8n */
 const store = () => ({}) as Record<string, any>;
+
+function context(
+	sap: Gateway,
+	items: Array<Record<string, unknown>>,
+	common: Record<string, unknown> = {},
+	data = store(),
+	creds: Record<string, unknown> = basic,
+): IExecuteFunctions {
+	const base: Record<string, unknown> = {
+		resource: 'entity',
+		operation: 'get',
+		entitySet: 'Customers',
+		options: {},
+		returnAll: false,
+		limit: 5,
+		advancedOptions: { convertDataTypes: false },
+		authentication: 'sapODataApi',
+		servicePath: `${A}/`,
+		...common,
+	};
+	return {
+		getInputData: () => items.map(() => ({ json: {} })),
+		getCredentials: vi.fn().mockResolvedValue(creds),
+		getNode: () => ({
+			id: 'clear-cache',
+			name: 'SAP OData',
+			type: 'sapOData',
+			typeVersion: 1,
+			position: [0, 0],
+			parameters: base,
+			onError: 'continueRegularOutput',
+		}),
+		getNodeParameter: (name: string, index: number, fallback: unknown) => {
+			if (name in items[index]) return items[index][name];
+			if (name in base) return base[name];
+			return sapODataProperties.find((p) => p.name === name)?.default ?? fallback;
+		},
+		getWorkflowStaticData: (scope: string) => (data[scope] ??= {}),
+		continueOnFail: () => common.continueOnFail === true,
+		helpers: {
+			httpRequestWithAuthentication: async (_type: string, options: IHttpRequestOptions) =>
+				await httpRequestVia(sap)(options),
+		},
+		logger: { warn: vi.fn(), debug: vi.fn() },
+	} as unknown as IExecuteFunctions;
+}
+
+/** A fresh editor context: n8n creates one per dropdown request */
+function editor(
+	sap: Gateway,
+	params: Record<string, unknown>,
+	creds: Record<string, unknown> = basic,
+): ILoadOptionsFunctions {
+	const data = store();
+	return {
+		getCurrentNodeParameter: (name: string) => params[name],
+		getNodeParameter: (_name: string, _index: number, fallback: unknown) => fallback,
+		getCredentials: vi.fn().mockResolvedValue(creds),
+		getNode: () => ({
+			id: 'editor',
+			name: 'SAP OData',
+			type: 'sapOData',
+			typeVersion: 1,
+			position: [0, 0],
+			parameters: {},
+		}),
+		getWorkflowStaticData: (scope: string) => (data[scope] ??= {}),
+		helpers: {
+			httpRequestWithAuthentication: async (_type: string, options: IHttpRequestOptions) =>
+				await httpRequestVia(sap)(options),
+		},
+		logger: { warn: vi.fn(), debug: vi.fn() },
+	} as unknown as ILoadOptionsFunctions;
+}
+
+const run = async (ctx: IExecuteFunctions) => await new SapOData().execute.call(ctx);
+const locator = (path: string) => ({ mode: 'path', value: `${path}/` });
+/** Hold the $metadata reply until the test opens the gate */
+function gate(sap: Gateway) {
+	let open!: () => void;
+	let arrived!: () => void;
+	const reached = new Promise<void>((resolve) => {
+		arrived = resolve;
+	});
+	sap.state.metadataGate = {
+		arrived,
+		wait: new Promise<void>((resolve) => {
+			open = resolve;
+		}),
+	};
+	return { open, reached };
+}
+
+beforeEach(() => {
+	MetadataSchemaCache.clear();
+});
+
+describe('process-wide dropdown metadata', () => {
+	const listNames = async (ctx: ILoadOptionsFunctions) =>
+		(await sapODataListSearch.entitySetSearch.call(ctx)).results.map((r) => r.name);
+
+	it('keeps services, users and OAuth2 clients apart', async () => {
+		const sap = gateway();
+		await listNames(editor(sap, { servicePath: locator(A), authentication: 'sapODataApi' }));
+		await listNames(editor(sap, { servicePath: locator(B), authentication: 'sapODataApi' }));
+		expect(sap.metadataFetches()).toBe(2);
+
+		await listNames(
+			editor(
+				sap,
+				{ servicePath: locator(A), authentication: 'sapODataApi' },
+				{ ...basic, username: 'other' },
+			),
+		);
+		expect(sap.metadataFetches()).toBe(3);
+
+		const oauth = (clientId: string) =>
+			editor(
+				sap,
+				{ servicePath: locator(A), authentication: 'sapODataOAuth2Api' },
+				{ host: HOST, clientId, accessTokenUrl: 'https://idp.example.test/token' },
+			);
+		await listNames(oauth('client-1'));
+		await listNames(oauth('client-1'));
+		await listNames(oauth('client-2'));
+		expect(sap.metadataFetches()).toBe(5);
+	});
+
+	it('does not turn a failed fetch into an empty list', async () => {
+		const sap = gateway();
+		sap.state.metadataStatus = 503;
+		await expect(
+			listNames(editor(sap, { servicePath: locator(A), authentication: 'sapODataApi' })),
+		).rejects.toThrow(/^The entity sets could not be read: .*metadata down/);
+
+		sap.state.metadataStatus = 200;
+		expect(
+			await listNames(editor(sap, { servicePath: locator(A), authentication: 'sapODataApi' })),
+		).toEqual(['Customers', 'Orders']);
+	});
+
+	it('merges overlapping dropdown requests into one fetch', async () => {
+		const sap = gateway();
+		const { open, reached } = gate(sap);
+		const params = { servicePath: locator(A), authentication: 'sapODataApi' };
+		const pending = Promise.all([listNames(editor(sap, params)), listNames(editor(sap, params))]);
+		await reached;
+		open();
+
+		expect(await pending).toEqual([
+			['Customers', 'Orders'],
+			['Customers', 'Orders'],
+		]);
+		expect(sap.metadataFetches()).toBe(1);
+	});
+
+	it('does not refill an entry invalidated while its fetch was in flight', async () => {
+		const sap = gateway();
+		const { open, reached } = gate(sap);
+		const pending = listNames(
+			editor(sap, { servicePath: locator(A), authentication: 'sapODataApi' }),
+		);
+		await reached;
+		MetadataSchemaCache.invalidate(HOST, A);
+		open();
+
+		expect(await pending).toEqual(['Customers', 'Orders']);
+		expect(MetadataSchemaCache.countFor(HOST, A)).toBe(0);
+	});
+});
+
+describe('404 handling of the metadata cache', () => {
+	it('keeps the metadata on a missing entity and drops it on a missing entity set', async () => {
+		const sap = gateway();
+		const data = store();
+		await run(context(sap, [{ entityKey: "'MISSING'" }], { continueOnFail: true }, data));
+		expect(MetadataSchemaCache.countFor(HOST, A)).toBe(1);
+
+		await run(
+			context(sap, [{ entitySet: 'Nope', entityKey: "'X'" }], { continueOnFail: true }, data),
+		);
+		expect(MetadataSchemaCache.countFor(HOST, A)).toBe(1);
+
+		await run(
+			context(sap, [{ entitySet: 'Nope', operation: 'getAll' }], { continueOnFail: true }, data),
+		);
+		expect(MetadataSchemaCache.countFor(HOST, A)).toBe(0);
+	});
+});
 
 describe('session identity', () => {
 	it('separates sessions of two OAuth2 clients on one service', async () => {
