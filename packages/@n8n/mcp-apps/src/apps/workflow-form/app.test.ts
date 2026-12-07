@@ -45,6 +45,7 @@ let root: HTMLElement | undefined;
 
 afterEach(() => {
 	root?.remove();
+	toolResult.value = undefined;
 	vi.clearAllMocks();
 });
 
@@ -52,7 +53,7 @@ async function mountForm() {
 	root = document.createElement('div');
 	document.body.appendChild(root);
 	createApp(App).use(i18n).mount(root);
-	toolResult.value = spec;
+	toolResult.value = { ...spec };
 	await nextTick();
 	return root;
 }
@@ -94,6 +95,13 @@ describe('workflow form app', () => {
 		form.querySelector('form')!.dispatchEvent(new Event('submit'));
 		await flush();
 
+		expect(callServerTool).toHaveBeenCalledWith(
+			expect.objectContaining({
+				arguments: expect.objectContaining({
+					values: expect.objectContaining({ 'field-0': 'Monitor' }),
+				}),
+			}),
+		);
 		expect(form.querySelector('[role="alert"]')?.textContent).toBe('Fill in "Item".');
 		expect(form.querySelector('form')).not.toBeNull();
 		expect(sendMessage).not.toHaveBeenCalled();

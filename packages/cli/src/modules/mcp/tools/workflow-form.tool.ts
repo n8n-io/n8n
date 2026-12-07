@@ -13,7 +13,7 @@ export const SUBMIT_WORKFLOW_FORM_TOOL_NAME = 'submit_workflow_form';
 
 const NO_FORM_TEXT =
 	'This workflow has no form that works in a chat. A form needs a published Form Trigger with at least one field, ' +
-	'no required file or password fields, and no further form pages (n8n Form nodes).';
+	'no required file or password fields, no expressions in hidden or HTML fields, and no further form pages (n8n Form nodes).';
 
 export type WorkflowFormFieldType =
 	| 'text'
@@ -85,6 +85,9 @@ type RawField = {
 /** Field types the form can't show. A form with one of them required is not offered. */
 const UNSHOWN_TYPES = new Set(['file', 'password']);
 
+const isFixedType = (raw: RawField) =>
+	(raw.fieldType === 'html' && !!raw.elementName) || raw.fieldType === 'hiddenField';
+
 /** Same rule as the Form Trigger: from version 2.4 the field name wins, before that the label. */
 function outputName(field: RawField, nodeVersion: number): string {
 	if (nodeVersion >= 2.4 && field.fieldName) return field.fieldName;
@@ -132,6 +135,10 @@ function readFields(trigger: INode) {
 	const unshownNames: string[] = [];
 
 	for (const [index, raw] of rawFields.entries()) {
+		// The form page resolves expressions in hidden values and HTML; this form can't, so it isn't offered.
+		const fixed = raw.fieldType === 'html' ? raw.html : raw.fieldValue;
+		if (isFixedType(raw) && fixed?.startsWith('=')) return undefined;
+
 		if (raw.fieldType === 'html') {
 			if (raw.elementName) fixedValues[raw.elementName] = raw.html ?? '';
 			continue;

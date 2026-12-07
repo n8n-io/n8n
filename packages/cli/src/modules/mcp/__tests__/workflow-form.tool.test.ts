@@ -212,6 +212,14 @@ describe('workflowFormFor', () => {
 		expect(formOf([equipmentTrigger, { ...nextPage, disabled: true }])).toBeDefined();
 	});
 
+	it.each([
+		{ fieldType: 'hiddenField', fieldName: 'source', fieldValue: '={{ $now }}' },
+		{ fieldType: 'html', elementName: 'note', html: '=<p>{{ $now }}</p>' },
+	])('is not offered when a $fieldType value is an expression', (field) => {
+		const trigger = formTrigger({ formFields: { values: [{ fieldLabel: 'Name' }, field] } });
+		expect(formOf([trigger])).toBeUndefined();
+	});
+
 	it('returns nothing without a published version', () => {
 		expect(formOf(undefined)).toBeUndefined();
 	});

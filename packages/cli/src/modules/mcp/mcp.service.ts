@@ -110,6 +110,7 @@ import { getRunErrorForViewer, waitForExecutionResult } from './tools/execution-
 import {
 	createOpenWorkflowFormTool,
 	createSubmitWorkflowFormTool,
+	OPEN_WORKFLOW_FORM_TOOL_NAME,
 	SUBMIT_WORKFLOW_FORM_TOOL_NAME,
 	workflowFormFor,
 	type WorkflowForm,
@@ -608,7 +609,13 @@ export class McpService {
 		);
 		registerIfAllowed(executeWorkflowTool);
 
-		if (this.mcpConfig.workflowFormsEnabled && this.globalConfig.endpoints.mcpAppsEnabled) {
+		// Like the preview app: the form page is only served to grants that can open a form.
+		const formsAllowed = !allowedToolNames || allowedToolNames.has(OPEN_WORKFLOW_FORM_TOOL_NAME);
+		if (
+			this.mcpConfig.workflowFormsEnabled &&
+			this.globalConfig.endpoints.mcpAppsEnabled &&
+			formsAllowed
+		) {
 			this.registerWorkflowForms(server, user, registerIfAllowed);
 		}
 
