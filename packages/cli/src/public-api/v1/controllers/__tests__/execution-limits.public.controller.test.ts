@@ -77,10 +77,11 @@ describe('ExecutionLimitsPublicController route metadata', () => {
 	);
 
 	it.each(['getProjectExecutionLimit', 'putProjectExecutionLimit', 'deleteProjectExecutionLimit'])(
-		'%s documents 404 for an unknown project',
+		'%s documents 400 for a personal project and 404 for an unknown project',
 		(handlerName) => {
 			const route = metadata.routes.get(handlerName);
 
+			expect(route?.errorResponses?.some((response) => response.status === 400)).toBe(true);
 			expect(route?.errorResponses?.some((response) => response.status === 404)).toBe(true);
 		},
 	);

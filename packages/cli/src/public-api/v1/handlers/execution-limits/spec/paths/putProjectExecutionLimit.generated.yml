@@ -5,7 +5,7 @@ summary: 'Preview: Set the execution limit of a project'
 description: |-
   **Preview** — breaking changes may still occur without major version bump.
 
-  Sets where the limit of a team project comes from. `source: project` sets limits for this project only. `source: policy` gives the project a named policy. Either one replaces what the project had, and the last write wins. Project limits cannot be above the instance limit when the project period fits in the instance period. A personal project is rejected with 400.
+  Sets where the limit of a team project comes from. `source: project` sets limits for this project only. `source: policy` gives the project a named policy. Either one replaces what the project had, and the last write wins. Limits set with `source: project` cannot be above the instance limit when the project period fits in the instance period. A `GET` response is not a valid `PUT` body. A personal project is rejected with 400.
 
   Requires the `executionLimit:update` API key scope.
 x-required-scope: executionLimit:update

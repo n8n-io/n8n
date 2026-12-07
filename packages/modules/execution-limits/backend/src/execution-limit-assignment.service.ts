@@ -153,6 +153,7 @@ export class ExecutionLimitAssignmentService {
 	): Promise<void> {
 		await this.rejectUnlessTeamProjects([projectId]);
 		// A project with no limit skips the settings lock and the reload of every process.
+		// A write that races this read is safe: the last write wins.
 		const rows = await this.assignmentRepository.findAssignmentsOfProjects([projectId], {});
 		if (rows.length === 0) return;
 
