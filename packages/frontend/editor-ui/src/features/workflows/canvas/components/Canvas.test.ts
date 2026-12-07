@@ -3436,6 +3436,21 @@ describe('Canvas', () => {
 			expect(vueFlow.getNode('node-1')?.selected).toBe(true);
 		});
 
+		it('measures a node again when it is shown', async () => {
+			let updateNodeInternals:
+				| MockInstance<CanvasVueFlowInstance['updateNodeInternals']>
+				| undefined;
+			onCanvasStoreSetup = (instance) => {
+				updateNodeInternals = vi.spyOn(instance, 'updateNodeInternals');
+			};
+			const hiddenNode = { ...createCanvasNodeElement({ id: 'node-1' }), hidden: true };
+			const { rerender } = renderComponent({ props: { nodes: [hiddenNode] } });
+
+			await rerender({ nodes: [{ ...hiddenNode, hidden: undefined }] });
+
+			await waitFor(() => expect(updateNodeInternals).toHaveBeenCalledWith(['node-1']));
+		});
+
 		it('emits the id of a node that is selected', async () => {
 			const node = createCanvasNodeElement({ id: 'node-1' });
 			const { container, emitted } = renderComponent({ props: { nodes: [node] } });

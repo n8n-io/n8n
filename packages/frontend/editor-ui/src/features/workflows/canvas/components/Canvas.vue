@@ -302,6 +302,21 @@ watch(
 	{ immediate: true },
 );
 
+// Vue Flow 2 can miss the size of a node that was hidden when it mounted, for example a member
+// of a collapsed group, and then never shows it. Measure the nodes again when they are shown.
+const hiddenNodeIds = computed(
+	() => new Set(vueFlowNodes.value.filter((node) => node.hidden).map(({ id }) => id)),
+);
+
+watch(hiddenNodeIds, (hiddenIds, previousHiddenIds) => {
+	const shownIds = [...previousHiddenIds].filter(
+		(id) => !hiddenIds.has(id) && vueFlowNodes.value.some((node) => node.id === id),
+	);
+	if (shownIds.length > 0) {
+		void nextTick(() => vueFlow.updateNodeInternals(shownIds));
+	}
+});
+
 // The host component creates the Vue Flow store, see `setupVueFlow` in WorkflowCanvas.vue
 const vueFlow = useVueFlow<CanvasNodeOrGroup, CanvasConnection>();
 const {
