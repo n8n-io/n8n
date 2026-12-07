@@ -1299,6 +1299,7 @@ onBeforeUnmount(() => {
 						<ElCol :span="14" class="ignore-key-press-canvas">
 							<N8nSelect2
 								size="medium"
+								item-overflow="wrap"
 								:model-value="engineType"
 								:items="engineTypeItems"
 								:disabled="isWorkflowSettingsReadOnly"
@@ -1321,6 +1322,7 @@ onBeforeUnmount(() => {
 						<ElCol :span="14" class="ignore-key-press-canvas">
 							<N8nSelect2
 								size="medium"
+								item-overflow="wrap"
 								:model-value="executionLogic"
 								:items="executionLogicItems"
 								:placeholder="i18n.baseText('workflowSettings.executionLogic.placeholder')"
