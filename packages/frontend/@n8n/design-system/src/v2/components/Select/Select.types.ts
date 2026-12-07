@@ -1,6 +1,7 @@
 import type { SelectContentProps, SelectRootEmits, SelectRootProps } from 'reka-ui';
 
 import type { IconOrEmoji } from '../../../components/N8nIconPicker/types';
+import type { IconSize } from '../../../types/icon';
 
 export type SelectValue = string | number;
 
@@ -124,7 +125,7 @@ export type SelectEmits<M extends boolean = false> = Omit<SelectRootEmits, 'upda
 	clear: [];
 };
 
-export type SelectItemUi = { class: string; strokeWidth?: number };
+export type SelectItemUi = { class: string; strokeWidth?: number; size?: IconSize };
 
 export type SelectItemSlotProps = (props: { item: SelectOptionBase; ui: SelectItemUi }) => unknown;
 

@@ -1,6 +1,7 @@
 import type { ComboboxContentProps, ComboboxRootEmits, ComboboxRootProps } from './reka-ui';
 import type { IconOrEmoji } from '../../../components/N8nIconPicker/types';
 import type { InputSize } from '../../../components/N8nInput/Input.types';
+import type { IconSize } from '../../../types/icon';
 
 export type ComboboxValue = string;
 
@@ -106,7 +107,7 @@ export type ComboboxEmits = ComboboxRootEmits<ComboboxValue | ComboboxValue[] | 
 
 export type ComboboxSizes = InputSize;
 
-type ComboboxItemUi = { class: string };
+type ComboboxItemUi = { class: string; size?: IconSize; strokeWidth?: number };
 
 type SlotProps = (props: { item: ComboboxOptionBase; ui: ComboboxItemUi }) => unknown;
 

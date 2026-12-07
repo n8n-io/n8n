@@ -9,12 +9,15 @@ import { computed, useCssModule } from 'vue';
 import type { SelectItemOverflow, SelectItemSlots, SelectOptionBase } from './Select.types';
 import Icon from '../../../components/N8nIcon/Icon.vue';
 import IconOrEmojiGlyph from '../../../components/N8nIcon/IconOrEmojiGlyph.vue';
+import type { IconSize } from '../../../types/icon';
 
 defineOptions({ inheritAttrs: false });
 
 type SelectItemComponentProps = SelectOptionBase & {
 	class?: string | Record<string, boolean> | Array<string | Record<string, boolean>>;
 	strokeWidth?: number;
+	/** Leading glyph size. The select sets this from the field size. */
+	iconSize?: IconSize;
 	/**
 	 * How the label fits when it is wider than the row.
 	 * @default 'truncate'
@@ -31,6 +34,7 @@ const $style = useCssModule();
 const leadingProps = computed(() => ({
 	class: $style.itemLeading,
 	strokeWidth: props.strokeWidth,
+	size: props.iconSize,
 }));
 
 const trailingProps = computed(() => ({

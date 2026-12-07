@@ -4,6 +4,7 @@ import { computed } from 'vue';
 import type { IconColor, IconSize } from '../../types/icon';
 import { isIconOrEmoji, type IconOrEmoji } from '../N8nIconPicker/types';
 import Icon from './Icon.vue';
+import { resolveIconSize } from './iconSize';
 
 defineOptions({ name: 'IconOrEmojiGlyph' });
 
@@ -40,10 +41,40 @@ const iconColor = computed(() => {
 	}
 	return props.color;
 });
+
+/**
+ * Same box as `Icon` for this `size`.
+ * An omitted size follows the parent font size.
+ * Min and max lock the box, so a wide emoji cannot push the label.
+ */
+const emojiBox = computed(() => resolveIconSize(props.size));
+
+// Inline `display` wins over a parent `display` class, so the emoji keeps this box.
+const emojiStyle = computed(() => {
+	const length = emojiBox.value;
+	return {
+		display: 'flex',
+		alignItems: 'center',
+		justifyContent: 'center',
+		width: length,
+		height: length,
+		minWidth: length,
+		maxWidth: length,
+		fontSize: length,
+		lineHeight: 'var(--line-height--xs)',
+	};
+});
 </script>
 
 <template>
-	<span v-if="emoji" :class="[$style.emoji, props.disabled && $style.disabled]">{{ emoji }}</span>
+	<span
+		v-if="emoji"
+		:class="[$style.emoji, props.disabled && $style.disabled]"
+		:style="emojiStyle"
+		aria-hidden="true"
+	>
+		{{ emoji }}
+	</span>
 	<Icon
 		v-else-if="iconName"
 		:icon="iconName"
@@ -55,8 +86,7 @@ const iconColor = computed(() => {
 
 <style module lang="scss">
 .emoji {
-	font-size: var(--font-size--sm);
-	line-height: var(--line-height--xs);
+	flex-shrink: 0;
 }
 
 .disabled {

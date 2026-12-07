@@ -2,6 +2,7 @@
 import { computed, ref, shallowRef, useCssModule, watch } from 'vue';
 
 import { resolveIconColor } from './iconColor';
+import { resolveIconSize } from './iconSize';
 import { deprecatedIconSet, updatedIconSet } from './icons';
 import type { IconName, NodeIconName } from './icons';
 import type { nodeIconSet as NodeIconSetType } from './node-icons';
@@ -45,20 +46,8 @@ const classes = computed(() => {
 	return ['n8n-icon', ...applied.map((c) => $style[c])];
 });
 
-const sizesInPixels: Record<IconSize, number> = {
-	xsmall: 10,
-	small: 12,
-	medium: 14,
-	large: 16,
-	xlarge: 20,
-	xxlarge: 40,
-};
-
 const size = computed((): { height: string; width: string } => {
-	let sizeToApply = '1em';
-	if (props.size) {
-		sizeToApply = `${typeof props.size === 'number' ? props.size : sizesInPixels[props.size]}px`;
-	}
+	const sizeToApply = resolveIconSize(props.size);
 
 	return {
 		height: sizeToApply,

@@ -18,6 +18,12 @@ import N8nSpinner from '@n8n/design-system/components/N8nSpinner/Spinner.vue';
 import { useI18n } from '@n8n/design-system/composables/useI18n';
 import { useScrollEdges } from '@n8n/design-system/composables/useScrollEdges';
 
+import {
+	fieldControlIconSize,
+	fieldIconStrokeWidth,
+	fieldLeadingIconSize,
+} from '../../utils/fieldIconSize';
+
 import { N8nTagsInput2, TagsInputInput, type TagsInputValue } from '../TagsInput';
 import type {
 	ComboboxEmits,
@@ -272,6 +278,9 @@ const sizes: Record<ComboboxSizes, string> = {
 };
 
 const sizeClass = computed(() => sizes[props.size]);
+const controlIconSize = computed(() => fieldControlIconSize[props.size]);
+const leadingIconSize = computed(() => fieldLeadingIconSize[props.size]);
+const iconStrokeWidth = computed(() => fieldIconStrokeWidth(props.size));
 
 function getDisplayValue(value: unknown): string {
 	if (value === undefined || value === null) {
@@ -440,16 +449,30 @@ function onInputBlur() {
 				:key="selectedItem?.value ?? 'none'"
 			>
 				<span v-if="!props.multiple && selectedItem?.icon" :class="$style.leadingIcon">
-					<slot name="item-leading" :item="selectedItem" :ui="{ class: $style.leadingIconGlyph }">
+					<slot
+						name="item-leading"
+						:item="selectedItem"
+						:ui="{
+							class: $style.leadingIconGlyph,
+							size: leadingIconSize,
+							strokeWidth: iconStrokeWidth,
+						}"
+					>
 						<IconOrEmojiGlyph
 							:icon="selectedItem.icon"
 							:class="$style.leadingIconGlyph"
-							size="large"
+							:size="leadingIconSize"
+							:stroke-width="iconStrokeWidth"
 						/>
 					</slot>
 				</span>
 				<span v-else-if="!props.multiple && props.icon" :class="$style.leadingIcon">
-					<IconOrEmojiGlyph :icon="props.icon" :class="$style.leadingIconGlyph" size="large" />
+					<IconOrEmojiGlyph
+						:icon="props.icon"
+						:class="$style.leadingIconGlyph"
+						:size="leadingIconSize"
+						:stroke-width="iconStrokeWidth"
+					/>
 				</span>
 			</template>
 
@@ -528,7 +551,7 @@ function onInputBlur() {
 					@mousedown.prevent
 					@click.stop="onClear"
 				>
-					<Icon icon="x" size="small" />
+					<Icon icon="x" :size="controlIconSize" />
 				</button>
 				<ComboboxTrigger as-child>
 					<button
@@ -538,7 +561,7 @@ function onInputBlur() {
 						:aria-label="t('combobox.showPopup')"
 						@mousedown.prevent
 					>
-						<Icon icon="chevron-down" :class="$style.trailingIcon" />
+						<Icon icon="chevron-down" :class="$style.trailingIcon" :size="controlIconSize" />
 					</button>
 				</ComboboxTrigger>
 			</template>
@@ -580,7 +603,11 @@ function onInputBlur() {
 							:key="`section-${sectionIndex}-item-${String(item.value)}`"
 						>
 							<slot name="item" :item="item">
-								<N8nComboboxItem v-bind="item">
+								<N8nComboboxItem
+									v-bind="item"
+									:icon-size="leadingIconSize"
+									:stroke-width="iconStrokeWidth"
+								>
 									<template v-if="$slots['item-leading']" #item-leading="{ ui }">
 										<slot name="item-leading" :item="item" :ui="ui" />
 									</template>

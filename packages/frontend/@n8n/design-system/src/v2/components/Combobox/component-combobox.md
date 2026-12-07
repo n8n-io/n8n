@@ -172,8 +172,8 @@ import { ref } from 'vue';
 import { N8nCombobox2, N8nIcon } from '@n8n/design-system';
 
 const items = ref([
-  { value: 'light', label: 'Light', icon: { type: 'icon', value: 'wrench' } },
-  { value: 'dark', label: 'Dark', icon: { type: 'icon', value: 'filled-square' } },
+  { value: 'light', label: 'Light', icon: { type: 'icon' as const, value: 'wrench' } },
+  { value: 'dark', label: 'Dark', icon: { type: 'icon' as const, value: 'filled-square' } },
 ]);
 const value = ref('light');
 </script>
@@ -276,7 +276,7 @@ const items = computed(() => [
   {
     label: 'Create new fruit',
     value: '__create__',
-    icon: { type: 'icon', value: 'plus' },
+    icon: { type: 'icon' as const, value: 'plus' },
     onSelect: (event: Event) => {
       event.preventDefault();
       open.value = false;

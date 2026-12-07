@@ -35,6 +35,11 @@ import type {
 import N8nSelectItem from './SelectItem.vue';
 import Icon from '../../../components/N8nIcon/Icon.vue';
 import IconOrEmojiGlyph from '../../../components/N8nIcon/IconOrEmojiGlyph.vue';
+import {
+	fieldControlIconSize,
+	fieldIconStrokeWidth,
+	fieldLeadingIconSize,
+} from '../../utils/fieldIconSize';
 
 defineOptions({ inheritAttrs: false });
 
@@ -105,6 +110,9 @@ const sizes: Record<SelectSizes, string> = {
 	xlarge: $style.xlarge,
 };
 const size = computed(() => sizes[props.size]);
+const controlIconSize = computed(() => fieldControlIconSize[props.size]);
+const leadingIconSize = computed(() => fieldLeadingIconSize[props.size]);
+const iconStrokeWidth = computed(() => fieldIconStrokeWidth(props.size));
 
 const variantClasses: Record<SelectVariants, string | undefined> = {
 	default: undefined,
@@ -260,12 +268,12 @@ function resolvedPlaceholder() {
 	return props.placeholder ?? t('nds.select.placeholder');
 }
 
-function iconStrokeWidth() {
-	return props.size === 'mini' || props.size === 'small' ? 1 : 1.5;
-}
-
 function selectedIconUi() {
-	return { class: $style.selectedIconGlyph, strokeWidth: iconStrokeWidth() };
+	return {
+		class: $style.selectedIconGlyph,
+		strokeWidth: iconStrokeWidth.value,
+		size: leadingIconSize.value,
+	};
 }
 
 function getSelectedItem(
@@ -406,12 +414,13 @@ function resolveDisplayValue(value: unknown): string | undefined {
 				@pointerdown.stop.prevent
 				@click.stop="onClear"
 			>
-				<Icon icon="x" size="small" />
+				<Icon icon="x" :size="controlIconSize" />
 			</button>
 			<Icon
 				icon="chevron-down"
 				:class="$style.trailingIcon"
 				color="text-light"
+				:size="controlIconSize"
 				aria-hidden="true"
 			/>
 		</SelectTrigger>
@@ -474,7 +483,8 @@ function resolveDisplayValue(value: unknown): string | undefined {
 											<N8nSelectItem
 												v-bind="item"
 												:class="$style.selectItem"
-												:stroke-width="iconStrokeWidth()"
+												:stroke-width="iconStrokeWidth"
+												:icon-size="leadingIconSize"
 												:item-overflow="itemOverflow"
 											>
 												<template #item-leading="{ ui }">

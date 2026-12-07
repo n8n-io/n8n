@@ -9,8 +9,9 @@ import N8nDialogDescription from '@n8n/design-system/components/N8nDialog/Dialog
 import N8nDialogFooter from '@n8n/design-system/components/N8nDialog/DialogFooter.vue';
 import N8nIcon from '@n8n/design-system/components/N8nIcon/Icon.vue';
 import N8nInput from '@n8n/design-system/components/N8nInput';
+import N8nInputLabel from '@n8n/design-system/components/N8nInputLabel';
 
-import type { ComboboxItem as ComboboxItemType } from './Combobox.types';
+import type { ComboboxItem as ComboboxItemType, ComboboxSizes } from './Combobox.types';
 import Combobox from './Combobox.vue';
 
 type GenericMeta<C> = Omit<Meta<C>, 'component'> & {
@@ -99,6 +100,24 @@ const iconItems: ComboboxItemType[] = [
 		value: 'dark',
 		label: 'Dark',
 		icon: { type: 'icon', value: 'filled-square' },
+	},
+];
+
+const emojiItems: ComboboxItemType[] = [
+	{
+		value: 'team',
+		label: 'Team',
+		icon: { type: 'emoji', value: '🚀' },
+	},
+	{
+		value: 'design',
+		label: 'Design',
+		icon: { type: 'emoji', value: '🎨' },
+	},
+	{
+		value: 'support',
+		label: 'Support',
+		icon: { type: 'emoji', value: '💬' },
 	},
 ];
 
@@ -918,27 +937,38 @@ export const WithKeywords = {
 	},
 } satisfies Story;
 
-export const WithIcons = {
+export const WithIconsAndEmojis = {
+	name: 'With Icons and Emojis',
 	render: (args) => ({
-		components: { Combobox, N8nIcon },
+		components: { Combobox, N8nInputLabel },
 		setup() {
-			const value = ref(args.modelValue);
-			return { args, value };
+			const sizes: ComboboxSizes[] = ['mini', 'small', 'medium', 'large', 'xlarge'];
+			const iconValues = Object.fromEntries(sizes.map((size) => [size, ref('light')]));
+			const emojiValues = Object.fromEntries(sizes.map((size) => [size, ref('team')]));
+			return { args, sizes, iconValues, emojiValues, iconItems, emojiItems };
 		},
 		template: `
-		<div style="${storyContainerStyle}; display: flex; gap: 16px; align-items: center;">
-			<Combobox v-bind="args" v-model="value">
-				<template #item-leading="{ item, ui }">
-					<N8nIcon v-if="item.icon?.type === 'icon'" :icon="item.icon.value" color="primary" v-bind="ui" />
-				</template>
-			</Combobox>
+		<div style="${storyContainerStyle}; display: flex; flex-direction: column; gap: var(--spacing--xl);">
+			<section style="display: flex; flex-direction: column; gap: var(--spacing--md);">
+				<h3 style="margin: 0; font-size: var(--font-size--sm); font-weight: var(--font-weight--bold);">
+					Icon
+				</h3>
+				<N8nInputLabel v-for="size in sizes" :key="size" :label="size">
+					<Combobox v-bind="args" v-model="iconValues[size].value" :items="iconItems" :size="size" />
+				</N8nInputLabel>
+			</section>
+			<section style="display: flex; flex-direction: column; gap: var(--spacing--md);">
+				<h3 style="margin: 0; font-size: var(--font-size--sm); font-weight: var(--font-weight--bold);">
+					Emoji
+				</h3>
+				<N8nInputLabel v-for="size in sizes" :key="size" :label="size">
+					<Combobox v-bind="args" v-model="emojiValues[size].value" :items="emojiItems" :size="size" />
+				</N8nInputLabel>
+			</section>
 		</div>
 		`,
 	}),
-	args: {
-		items: iconItems,
-		modelValue: 'light',
-	},
+	args: {},
 } satisfies Story;
 
 export const WithSlots = {
@@ -1007,7 +1037,7 @@ export const WithHeaderAndFooterActions = {
 				{
 					label: 'Create new fruit',
 					value: CREATE_FRUIT_VALUE,
-					icon: { type: 'icon', value: 'plus' },
+					icon: { type: 'icon' as const, value: 'plus' },
 					onSelect: (event: Event) => {
 						event.preventDefault();
 						open.value = false;

@@ -109,7 +109,7 @@ const plainItems: SelectItem[] = [
 	{ label: 'Option 3', value: 'Option 3' },
 ];
 
-const iconItems = [
+const iconItems: SelectOptionBase[] = [
 	{
 		value: 'system',
 		label: 'System Default',
@@ -125,7 +125,25 @@ const iconItems = [
 		label: 'Dark',
 		icon: { type: 'icon', value: 'filled-square' },
 	},
-] satisfies SelectItem[];
+];
+
+const emojiItems: SelectOptionBase[] = [
+	{
+		value: 'team',
+		label: 'Team',
+		icon: { type: 'emoji', value: '🚀' },
+	},
+	{
+		value: 'design',
+		label: 'Design',
+		icon: { type: 'emoji', value: '🎨' },
+	},
+	{
+		value: 'support',
+		label: 'Support',
+		icon: { type: 'emoji', value: '💬' },
+	},
+];
 
 export const Items = {
 	render: (args) => ({
@@ -176,20 +194,55 @@ export const ItemsTypes = {
 	},
 } satisfies Story;
 
-export const WithIcons = {
+export const WithIconsAndEmojis = {
+	name: 'With Icons and Emojis',
 	render: (args) => ({
-		components: { Select },
+		components: { Select, N8nInputLabel },
 		setup() {
-			const value = ref(args.modelValue);
-			const icon = computed(() => iconItems.find((item) => item.value === value.value)?.icon);
-			return { args, value, icon };
+			const sizes: SelectSizes[] = ['mini', 'small', 'medium', 'large', 'xlarge'];
+			const iconValues = Object.fromEntries(sizes.map((size) => [size, ref('light')]));
+			const emojiValues = Object.fromEntries(sizes.map((size) => [size, ref('team')]));
+
+			function iconFor(items: SelectOptionBase[], value: string | undefined) {
+				return items.find((item) => item.value === value)?.icon;
+			}
+
+			return { args, sizes, iconValues, emojiValues, iconItems, emojiItems, iconFor };
 		},
-		template: '<Select v-bind="args" v-model="value" :icon="icon" />',
+		template: `
+		<div style="display: flex; flex-direction: column; gap: var(--spacing--xl); width: 220px;">
+			<section style="display: flex; flex-direction: column; gap: var(--spacing--md);">
+				<h3 style="margin: 0; font-size: var(--font-size--sm); font-weight: var(--font-weight--bold);">
+					Icon
+				</h3>
+				<N8nInputLabel v-for="size in sizes" :key="size" :label="size">
+					<Select
+						v-bind="args"
+						v-model="iconValues[size].value"
+						:items="iconItems"
+						:icon="iconFor(iconItems, iconValues[size].value)"
+						:size="size"
+					/>
+				</N8nInputLabel>
+			</section>
+			<section style="display: flex; flex-direction: column; gap: var(--spacing--md);">
+				<h3 style="margin: 0; font-size: var(--font-size--sm); font-weight: var(--font-weight--bold);">
+					Emoji
+				</h3>
+				<N8nInputLabel v-for="size in sizes" :key="size" :label="size">
+					<Select
+						v-bind="args"
+						v-model="emojiValues[size].value"
+						:items="emojiItems"
+						:icon="iconFor(emojiItems, emojiValues[size].value)"
+						:size="size"
+					/>
+				</N8nInputLabel>
+			</section>
+		</div>
+		`,
 	}),
-	args: {
-		items: iconItems,
-		modelValue: undefined,
-	},
+	args: {},
 } satisfies Story;
 
 export const WithSlots = {

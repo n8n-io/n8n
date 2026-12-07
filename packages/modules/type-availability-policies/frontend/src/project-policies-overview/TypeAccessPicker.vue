@@ -75,7 +75,7 @@ const items = computed<ComboboxItem[]>(() => {
 		const groupItems = shown.map(({ value, displayName }) => ({
 			value,
 			label: displayName,
-			icon: { type: 'icon', value: 'shield' },
+			icon: { type: 'icon' as const, value: 'shield' },
 		}));
 		return groupItems.length > 0 ? [{ type: 'group', label, items: groupItems }] : [];
 	};

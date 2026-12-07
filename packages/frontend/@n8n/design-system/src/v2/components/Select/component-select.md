@@ -163,18 +163,18 @@ const items = ref([
 	{
 		value: 'system',
 		label: 'System Default',
-		icon: { type: 'icon', value: 'settings' },
+		icon: { type: 'icon' as const, value: 'settings' },
 		disabled: true,
 	},
 	{
 		value: 'light',
 		label: 'Light',
-		icon: { type: 'icon', value: 'wrench' },
+		icon: { type: 'icon' as const, value: 'wrench' },
 	},
 	{
 		value: 'dark',
 		label: 'Dark',
-		icon: { type: 'icon', value: 'filled-square' },
+		icon: { type: 'icon' as const, value: 'filled-square' },
 	},
 ])
 const value = ref('light')
@@ -336,7 +336,7 @@ const items = computed(() => [
   {
     label: 'Add custom role',
     value: '__add_custom_role__',
-    icon: { type: 'icon', value: 'plus' },
+    icon: { type: 'icon' as const, value: 'plus' },
     onSelect: (event: Event) => {
       event.preventDefault()
       open.value = false
