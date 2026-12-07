@@ -315,6 +315,55 @@ describe('ExecutionLimitAssignmentRepository', () => {
 			expect(await repository.findProjectSpecificLimits(withOwn.id, {})).toBeNull();
 			expect(await policyIdsOf(withShared.id)).toEqual([shared]);
 		});
+
+		it('setProjectSpecificLimits returns the id of the project-specific policy', async () => {
+			const project = await createTeamProject();
+
+			const id = await repository.setProjectSpecificLimits(project.id, limits, {});
+			const again = await repository.setProjectSpecificLimits(project.id, limits, {});
+
+			expect(await policyIdsOf(project.id)).toEqual([id]);
+			expect(again).toBe(id);
+		});
+
+		it('removeAllAssignmentsOfProject removes the project-specific policy and every named assignment', async () => {
+			const project = await createTeamProject();
+			await repository.setProjectSpecificLimits(project.id, limits, {});
+			const [own] = await policyIdsOf(project.id);
+			const [named, otherNamed] = [await insertPolicy(), await insertPolicy()];
+			await assignPolicyToProject(named, project.id);
+			await assignPolicyToProject(otherNamed, project.id);
+
+			await repository.removeAllAssignmentsOfProject(project.id, {});
+
+			expect(await rowExists(own)).toBe(false);
+			expect(await policyIdsOf(project.id)).toEqual([]);
+			expect(await rowExists(named)).toBe(true);
+			expect(await rowExists(otherNamed)).toBe(true);
+		});
+
+		it('removeAllAssignmentsOfProject leaves other projects as they are', async () => {
+			const [target, other] = [await createTeamProject(), await createTeamProject()];
+			await repository.setProjectSpecificLimits(other.id, limits, {});
+			const [otherOwn] = await policyIdsOf(other.id);
+			const shared = await insertPolicy();
+			await assignPolicyToProject(shared, target.id);
+			await assignPolicyToProject(shared, other.id);
+
+			await repository.removeAllAssignmentsOfProject(target.id, {});
+
+			expect(await projectsOf(shared)).toEqual([other.id]);
+			expect(await policyIdsOf(other.id)).toEqual(expect.arrayContaining([otherOwn, shared]));
+			expect(await rowExists(otherOwn)).toBe(true);
+		});
+
+		it('removeAllAssignmentsOfProject does nothing for a project with no assignment', async () => {
+			const project = await createTeamProject();
+
+			await expect(
+				repository.removeAllAssignmentsOfProject(project.id, {}),
+			).resolves.toBeUndefined();
+		});
 	});
 
 	describe('scope assignments', () => {

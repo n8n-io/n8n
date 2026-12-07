@@ -153,9 +153,14 @@ function toggleAll() {
 	else for (const { id } of selectable.value) selected.add(id);
 }
 
+// Picking an admin selects the project, so the picker never needs to be locked.
 function setAdmin(projectId: string, userId: string) {
-	if (userId) admins.set(projectId, userId);
-	else admins.delete(projectId);
+	if (userId) {
+		admins.set(projectId, userId);
+		selected.add(projectId);
+	} else {
+		admins.delete(projectId);
+	}
 }
 
 // Every user can be picked. Instance owners and admins already have access to every
@@ -363,7 +368,7 @@ async function submit() {
 									:placeholder="
 										i18n.baseText('settings.promotions.missingProjects.dialog.adminPlaceholder')
 									"
-									:disabled="isSubmitting || !selected.has(project.id)"
+									:disabled="isSubmitting || isDone(project.id)"
 									:loading="isLoadingUsers"
 									:remote-method="debouncedSearchUsers"
 									:teleported="false"

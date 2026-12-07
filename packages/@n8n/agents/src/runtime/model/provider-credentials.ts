@@ -18,6 +18,9 @@ export const PROVIDER_CREDENTIAL_SCHEMAS = {
 		// /responses. Leave unset to let `model-factory` read the choice off the
 		// endpoint itself.
 		apiStyle: z.enum(['responses', 'chat']).optional(),
+		// The endpoint keeps no response items, as a model gateway does. A pinned
+		// /responses route then gets full items, not references to stored ones.
+		statelessResponses: z.boolean().optional(),
 	}),
 	custom: apiKeyCreds.extend({
 		baseURL: z.string().min(1, 'baseURL is required'),

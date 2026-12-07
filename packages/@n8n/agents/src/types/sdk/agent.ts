@@ -86,7 +86,7 @@ export type TypedModelConfig = {
 
 type ModelFetchOptions = {
 	/** Host-supplied wrapper for this model's outbound requests. */
-	fetchWrapper?: (baseFetch: typeof fetch) => typeof fetch;
+	wrapFetch?: (baseFetch: typeof fetch) => typeof fetch;
 };
 
 export type ModelConfig =

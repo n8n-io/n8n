@@ -60,7 +60,7 @@ export async function resolveCredentialAwareModelConfig(
 		return {
 			id: model,
 			...mapped,
-			fetchWrapper: (baseFetch) => {
+			wrapFetch: (baseFetch) => {
 				const fetch = createAuthFetch({ baseFetch, initialHeaders: {}, allowedDomains });
 				return async (input, init) => limitAiResponseBody(await fetch(input, init));
 			},
