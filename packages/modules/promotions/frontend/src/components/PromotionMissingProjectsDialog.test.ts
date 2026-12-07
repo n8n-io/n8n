@@ -74,6 +74,53 @@ describe('PromotionMissingProjectsDialog', () => {
 		expect(projectsApi.createPublicProject).toHaveBeenLastCalledWith(expect.anything(), support);
 	});
 
+	it('keeps the project selected when the admin is cleared, and locks the picker once the project is added', async () => {
+		mockedStore(useRolesStore).processedProjectRoles = [
+			{
+				slug: 'project:admin',
+				displayName: 'Admin',
+				description: null,
+				systemRole: false,
+				roleType: 'project',
+				scopes: [],
+				licensed: true,
+			},
+		];
+		mockedStore(useUsersStore).fetchUsers.mockResolvedValue([
+			mock<IUser>({
+				id: 'u-alice',
+				firstName: 'Alice',
+				lastName: 'Smith',
+				fullName: 'Alice Smith',
+				email: 'alice@example.com',
+				role: 'global:member',
+			}),
+		]);
+		projectsApi.createPublicProject.mockResolvedValue(mock());
+		renderDialog({
+			props: { open: true, environmentName: 'Development', projects: [billing, marketing] },
+		});
+
+		await screen.findByTestId(`promotion-missing-project-${billing.id}`);
+		await userEvent.click(within(row(billing.id)).getByRole('combobox'));
+		await userEvent.click(await within(row(billing.id)).findByText('Alice Smith'));
+
+		// The clear icon shows only while the pointer is on the picker.
+		const trigger = row(billing.id).querySelector('.select-trigger');
+		if (!trigger) throw new Error('Expected the admin picker');
+		await userEvent.hover(trigger);
+		const clear = row(billing.id).querySelector('.el-select__caret');
+		if (!clear) throw new Error('Expected the clear icon');
+		await userEvent.click(clear);
+
+		expect(within(row(billing.id)).getByRole('checkbox', { name: 'Billing' })).toBeChecked();
+		await userEvent.click(screen.getByRole('button', { name: 'Add 1 missing project' }));
+
+		expect(await within(row(billing.id)).findByText('Created')).toBeInTheDocument();
+		expect(projectsApi.addProjectMembers).not.toHaveBeenCalled();
+		expect(within(row(billing.id)).getByRole('combobox')).toBeDisabled();
+	});
+
 	it('assigns only the admin on retry when the project was created but the admin was not', async () => {
 		mockedStore(useRolesStore).processedProjectRoles = [
 			{
