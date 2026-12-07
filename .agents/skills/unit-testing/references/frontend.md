@@ -14,8 +14,8 @@ Most logic is in `useX.ts`, so most tests go there.
 ## Mocking
 
 1. Real: utils, composables, Pinia stores.
-2. Mock the API file: `vi.mock('@/features/x/x.api')`. This is the default seam
-   for data.
+2. Mock the API file: `vi.mock('@/features/x/x.api')`. This is the default
+   place to mock data.
 3. Mock a store with `createTestingPinia` and `mockedStore` only when the real
    store needs heavy setup. Then assert what the user sees and the store
    actions that the unit calls.

@@ -1,6 +1,6 @@
 # Mocking
 
-If most dependencies of one test are mocks, the test is at the wrong seam. Test
+If most dependencies of one test are mocks, the test is at the wrong level. Test
 a larger unit with real parts, or split the code.
 
 ## Assert the effect, not the call

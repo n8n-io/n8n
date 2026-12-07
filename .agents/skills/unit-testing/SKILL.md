@@ -1,14 +1,15 @@
 ---
 name: n8n:unit-testing
 description: >-
-  Use before you add or change logic in n8n code, even when the request does
-  not mention tests: a bug fix (it starts with a test that fails first), a
-  feature, or a behavior change in a composable, store, component, service,
-  controller or node. Also use when adding tests to existing code or reviewing
-  tests that assert on mocks or restate the implementation. Decides whether
-  the change needs a Vitest unit test and how to write one that can fail for a
-  real reason. Not for a rename, a copy change, or a styling change. To
-  reproduce a bug from a Linear ticket without a fix, use n8n:reproduce-bug.
+  Use before fixing any bug and before you add or change logic, even when the
+  request does not mention tests. A bug fix starts with a test that fails
+  first. A feature or a behavior change in a composable, store, component,
+  service, controller or node needs the same check. Also use when adding tests
+  to existing code or reviewing tests that assert on mocks or restate the
+  implementation. Decides whether the change needs a Vitest unit test and how
+  to write one that can fail for a real reason. Not for a rename, a copy
+  change, or a styling change. To reproduce a bug from a Linear ticket without
+  a fix, use n8n:reproduce-bug.
 ---
 
 # Unit testing
@@ -20,12 +21,13 @@ bug. If you cannot name such a bug, do not write the test.
 Terms:
 
 - **Unit:** the code under test.
-- **Seam:** the public entry point of the unit, the one that other code calls:
+- **Entry point:** the public part of the unit, the one that other code calls:
   an exported function, a composable, a store action, a service method, a
   component, a node `execute`.
-- **Effect:** a result that a caller of the seam can observe: a return value,
-  a thrown error, rendered text, store state, an emitted event, or a call that
-  leaves the unit (an API request, telemetry, a call to another service).
+- **Effect:** a result that a caller of the entry point can observe: a return
+  value, a thrown error, rendered text, store state, an emitted event, or a
+  call that leaves the unit (an API request, telemetry, a call to another
+  service).
 
 Before you write a test, read the reference for the code under test:
 
@@ -41,7 +43,7 @@ Test:
 
 - Branching, parsing, transformation, validation.
 - State changes: stores, retries, caches.
-- A seam that other code calls.
+- An entry point that other code calls.
 - Every bug fix.
 
 Skip:
@@ -95,7 +97,7 @@ answer and in the PR description, with the file and the test name.
 
 ## A good test
 
-- It calls the seam and asserts effects.
+- It calls the entry point and asserts effects.
 - Its name states the behavior: `'rejects a workflow with a cycle'`, not
   `'calls validate()'`.
 - It compares with a literal. It does not compute the expected value.
@@ -114,8 +116,8 @@ answer and in the PR description, with the file and the test name.
   ref", a large snapshot.
 - **Implementation-coupled:** the test calls a private method, mocks a helper
   that is part of the unit, or needs a test-only flag in production code.
-- **Long setup:** the setup is longer than the test. The seam is wrong. Test a
-  larger unit with real parts, or split the code.
+- **Long setup:** the setup is longer than the test. The test is at the wrong
+  level. Test a larger unit with real parts, or split the code.
 
 ## Mocks
 
@@ -130,13 +132,13 @@ Always mock the network, the clock and randomness.
 
 ## Bug fix
 
-1. Write down the seam and the bug: "Seam: `useAgentPublish`. Bug: publish
-   shows no error when the request fails."
-2. If no seam reaches the logic, extract the logic first. Do not change
+1. Write down the entry point and the bug: "Entry point: `useAgentPublish`.
+   Bug: publish shows no error when the request fails."
+2. If no entry point reaches the logic, extract the logic first. Do not change
    behavior in that step.
-3. Write one test at the seam. Run it before you change the code. It must
-   fail, and the failure must show the bug from the report, not an import
-   error or a typo.
+3. Write one test at the entry point. Run it before you change the code. It
+   must fail, and the failure must show the bug from the report, not an
+   import error or a typo.
 4. Make the smallest fix. Run the test again. It must pass.
 5. If no unit test can show the bug, do not write one. Name the level that
    covers it (integration, Playwright) in the PR.
