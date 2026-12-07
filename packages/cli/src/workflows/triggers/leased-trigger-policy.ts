@@ -1,6 +1,7 @@
 import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import { WorkflowsConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
+import { CRON_NODE_TYPE, SCHEDULE_TRIGGER_NODE_TYPE } from 'n8n-workflow';
 import type { INode, IWorkflowSettings } from 'n8n-workflow';
 
 import { NodeTypes } from '@/node-types';
@@ -10,8 +11,8 @@ import { PSEUDO_TRIGGER_NODE_TYPES } from './workflow-trigger-activator';
 const REFUSED_NODE_TYPES = new Set<string>([
 	'n8n-nodes-base.n8nTrigger',
 	'n8n-nodes-base.workflowTrigger',
-	'n8n-nodes-base.scheduleTrigger',
-	'n8n-nodes-base.cron',
+	SCHEDULE_TRIGGER_NODE_TYPE,
+	CRON_NODE_TYPE,
 ]);
 
 export function isEngineV2Workflow(settings: IWorkflowSettings | undefined): boolean {
@@ -20,7 +21,7 @@ export function isEngineV2Workflow(settings: IWorkflowSettings | undefined): boo
 
 @Service()
 export class LeasedTriggerPolicy {
-	private moduleActive?: boolean;
+	private warnedModuleInactive = false;
 
 	constructor(
 		private readonly logger: Logger,
@@ -40,7 +41,8 @@ export class LeasedTriggerPolicy {
 		if (REFUSED_NODE_TYPES.has(node.type) || PSEUDO_TRIGGER_NODE_TYPES.has(node.type)) return false;
 
 		const entry = list.find((candidate) => candidate.nodeType === node.type);
-		if (!entry || node.typeVersion < entry.minVersion) return false;
+		// A node without a type version fails this check.
+		if (!entry || !(node.typeVersion >= entry.minVersion)) return false;
 
 		// Poll and webhook nodes are armed by their own paths.
 		try {
@@ -67,14 +69,13 @@ export class LeasedTriggerPolicy {
 	}
 
 	private isModuleActive(): boolean {
-		if (this.moduleActive === undefined) {
-			this.moduleActive = this.moduleRegistry.isActive('durable-leases');
-			if (!this.moduleActive) {
-				this.logger.warn(
-					'N8N_WORKFLOW_LEASED_TRIGGER_NODE_TYPES is set but the durable-leases module is inactive. The leader keeps all triggers.',
-				);
-			}
+		const active = this.moduleRegistry.isActive('durable-leases');
+		if (!active && !this.warnedModuleInactive) {
+			this.warnedModuleInactive = true;
+			this.logger.warn(
+				'N8N_WORKFLOW_LEASED_TRIGGER_NODE_TYPES is set but the durable-leases module is inactive. The leader keeps all triggers.',
+			);
 		}
-		return this.moduleActive;
+		return active;
 	}
 }
