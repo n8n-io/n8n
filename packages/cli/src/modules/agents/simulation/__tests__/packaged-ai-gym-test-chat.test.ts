@@ -198,7 +198,8 @@ const slackCredentialProperties: INodeProperties[] = [
  * addon. Nothing stands in for the Gym: the real Slack and HTTP Request nodes run through the
  * real node executor and request helpers, and the tenant of the test chat answers.
  *
- * The tests skip, and report the cause, only where the addon of the package does not load.
+ * On a local machine the tests skip, and report the cause, where the addon of the package does
+ * not load. In CI the tests fail there, so CI cannot pass without them.
  */
 describe('a test chat on the packaged AI Gym', () => {
 	const nodeTypes = mockInstance(NodeTypes);
@@ -281,7 +282,9 @@ describe('a test chat on the packaged AI Gym', () => {
 
 	beforeEach((context) => {
 		if (loadFailure !== undefined) {
-			context.skip(`The addon of @n8n/ai-gym did not load: ${loadFailure}`);
+			const reason = `The addon of @n8n/ai-gym did not load: ${loadFailure}`;
+			if (process.env.CI) throw new Error(reason);
+			context.skip(reason);
 		}
 		nock.cleanAll();
 		// The user's real Slack credential is attached, as in production.
