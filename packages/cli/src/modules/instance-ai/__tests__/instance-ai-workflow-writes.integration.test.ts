@@ -4,9 +4,15 @@ import {
 	mockInstance,
 	shareWorkflowWithUsers,
 	testDb,
+	testModules,
 } from '@n8n/backend-test-utils';
 import type { User } from '@n8n/db';
-import { WorkflowRepository } from '@n8n/db';
+import {
+	AiBuilderTemporaryWorkflowRepository,
+	ProjectRepository,
+	WorkflowHistoryRepository,
+	WorkflowRepository,
+} from '@n8n/db';
 import { Container } from '@n8n/di';
 import type { WorkflowJSON } from '@n8n/workflow-sdk';
 import type { IWorkflowBase } from 'n8n-workflow';
@@ -16,10 +22,11 @@ import { ActiveWorkflowManager } from '@/active-workflow-manager';
 import { CollaborationService } from '@/collaboration/collaboration.service';
 import { License } from '@/license';
 import { Push } from '@/push';
-import { CacheService, TelemetryProxy } from '@n8n/backend-services';
+import { CacheService, EventService, TelemetryProxy } from '@n8n/backend-services';
 import { createMember, createOwner } from '@test-integration/db/users';
 
 import { InstanceAiAdapterService } from '../instance-ai.adapter.service';
+import { InstanceAiThreadRepository } from '../repositories/instance-ai-thread.repository';
 
 /**
  * Instance AI writes bypass the REST controller, so the editor write lock and
@@ -71,6 +78,7 @@ describe('Instance AI workflow writes (integration)', () => {
 	const storedWorkflow = async () => await workflowRepository.findOneByOrFail({ id: workflow.id });
 
 	beforeAll(async () => {
+		await testModules.loadModules(['instance-ai']);
 		await testDb.init();
 		Container.get(LicenseState).setLicenseProvider(Container.get(License));
 
@@ -187,6 +195,105 @@ describe('Instance AI workflow writes (integration)', () => {
 			} as WorkflowJSON);
 
 			expect((await storedWorkflow()).settings?.engineType ?? 'v1').toBe('v1');
+		});
+	});
+
+	describe('create', () => {
+		const THREAD_ID = '6d5f3c1e-8f0a-4a57-9b0e-2f6f3b1c7a11';
+
+		/** A member who builds in their own personal project. The marker needs a stored thread. */
+		const memberWorkflows = async () => {
+			const project = await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(
+				editingUser.id,
+			);
+			const threadRepository = Container.get(InstanceAiThreadRepository);
+			await threadRepository.save(
+				threadRepository.create({
+					id: THREAD_ID,
+					resourceId: editingUser.id,
+					projectId: project.id,
+					title: '',
+					metadata: null,
+				}),
+			);
+			return adapterService.createContext(editingUser, {
+				threadId: THREAD_ID,
+				projectId: project.id,
+			}).workflowService;
+		};
+
+		it('marks a new temporary workflow', async () => {
+			const workflows = await memberWorkflows();
+
+			const created = await workflows.createFromWorkflowJSON(workflowJson('Built by AI'), {
+				markAsAiTemporary: true,
+			});
+
+			expect(
+				await Container.get(AiBuilderTemporaryWorkflowRepository).findByThread(THREAD_ID),
+			).toMatchObject([{ workflowId: created.id }]);
+		});
+
+		it('archives the shell when the content cannot be saved', async () => {
+			const workflows = await memberWorkflows();
+			// A node without a name fails the structure check of the update.
+			const invalidJson = {
+				...workflowJson('Broken build'),
+				nodes: [{ id: '1', name: '', type: 'n8n-nodes-base.manualTrigger', parameters: {} }],
+			} as unknown as WorkflowJSON;
+
+			await expect(
+				workflows.createFromWorkflowJSON(invalidJson, { markAsAiTemporary: true }),
+			).rejects.toThrow('Workflow structure is invalid');
+
+			const shell = await workflowRepository.findOneByOrFail({ name: 'Broken build' });
+			expect(shell).toMatchObject({ isArchived: true, nodes: [] });
+		});
+
+		it('stores only the filled version in the history', async () => {
+			const workflows = await memberWorkflows();
+			const filledJson = {
+				...workflowJson('Built by AI'),
+				nodes: [
+					{
+						id: '1',
+						name: 'Start',
+						type: 'n8n-nodes-base.manualTrigger',
+						typeVersion: 1,
+						position: [0, 0],
+						parameters: {},
+					},
+				],
+			} as unknown as WorkflowJSON;
+
+			const created = await workflows.createFromWorkflowJSON(filledJson);
+
+			const versions = await Container.get(WorkflowHistoryRepository).findBy({
+				workflowId: created.id,
+			});
+			expect(versions).toMatchObject([
+				{ versionId: created.versionId, nodes: [expect.objectContaining({ name: 'Start' })] },
+			]);
+		});
+
+		it('emits workflow-created for the new workflow', async () => {
+			const project = await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(
+				agentUser.id,
+			);
+			const onWorkflowCreated = vi.fn();
+			Container.get(EventService).once('workflow-created', onWorkflowCreated);
+
+			const created = await adapterService
+				.createContext(agentUser, { threadId: 'thread-1', projectId: project.id })
+				.workflowService.createFromWorkflowJSON(workflowJson('Built by AI'));
+
+			expect(onWorkflowCreated).toHaveBeenCalledWith(
+				expect.objectContaining({
+					workflow: expect.objectContaining({ id: created.id, name: 'Built by AI' }),
+					projectId: project.id,
+					source: 'n8n-ai',
+				}),
+			);
 		});
 	});
 });

@@ -1044,6 +1044,18 @@ describe('WorkflowCreationService', () => {
 			expect(workflowHistoryServiceMock.saveVersion.mock.calls[0][5]).toBe(transactionManager);
 		});
 
+		it('writes no history version when the caller skips it', async () => {
+			arrangeSuccessfulCreate();
+
+			await workflowCreationService.createWorkflow(mock<User>(), makeWorkflow(), {
+				projectId: 'project-1',
+				skipHistoryVersion: true,
+			});
+
+			expect(workflowRepositoryMock.createContent).toHaveBeenCalledTimes(1);
+			expect(workflowHistoryServiceMock.saveVersion).not.toHaveBeenCalled();
+		});
+
 		it('persists nothing when the check throws', async () => {
 			arrangeSuccessfulCreate();
 			const violation = new Error('blocked by policy');

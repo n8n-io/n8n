@@ -57,7 +57,6 @@ import type { NodeTypes } from '@/node-types';
 import { type DataTableRepository, type DataTableService } from '@n8n/backend-module-data-table';
 
 import type { WorkflowDependencyQueryService } from '@/modules/workflow-index/workflow-dependency-query.service';
-import type { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import type { AiGatewayService } from '@/services/ai-gateway.service';
 import type { DynamicNodeParametersService } from '@/services/dynamic-node-parameters.service';
 import type { FolderService } from '@/services/folder.service';
@@ -66,6 +65,7 @@ import type { ProjectService } from '@/services/project.service.ee';
 
 import type { TagService } from '@/services/tag.service';
 import type { WorkflowRunner } from '@/workflow-runner';
+import type { WorkflowCreationService } from '@/workflows/workflow-creation.service';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import type { WorkflowHistoryService } from '@/workflows/workflow-history/workflow-history.service';
 import type { WorkflowService } from '@/workflows/workflow.service';
@@ -125,7 +125,7 @@ function buildAdapter(options: { dependencyQueryService?: WorkflowDependencyQuer
 		mock<AiGatewayService>(),
 		mock<WorkflowTemplatesService>(),
 		mock<CollaborationService>(),
-		mock<PolicyEnforcementService>(),
+		mock<WorkflowCreationService>(),
 		undefined,
 		undefined,
 		undefined,

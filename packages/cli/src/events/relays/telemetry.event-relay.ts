@@ -1803,6 +1803,9 @@ export class TelemetryEventRelay extends EventRelay {
 		uiContext,
 		source = 'ui',
 	}: RelayEventMap['workflow-created']) {
+		// The Assistant reports its builds through its own events.
+		if (source === 'n8n-ai') return;
+
 		const { nodeGraph } = TelemetryHelpers.generateNodesGraph(workflow, this.nodeTypes);
 
 		this.telemetry.track('User created workflow', {
