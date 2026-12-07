@@ -18,10 +18,10 @@ import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import {
 	N8nButton,
 	N8nCard,
+	N8nExternalLink,
 	N8nHeading,
 	N8nIcon,
 	N8nInput,
-	N8nInputLabel,
 	N8nSelect2,
 	N8nText,
 } from '@n8n/design-system';
@@ -140,6 +140,7 @@ const groups = computed(() => {
 				entry.name.replaceAll('-', ' '),
 				i18n.baseText(entry.descriptionKey),
 				entry.publisher,
+				entry.repository,
 			].some((text) => text.toLocaleLowerCase().includes(term)),
 	);
 	matches.sort(
@@ -196,36 +197,25 @@ function installs(entry: SkillCatalogEntry) {
 	<section v-else ref="catalog" :class="$style.catalog" tabindex="-1" data-test-id="skill-catalog">
 		<N8nText v-if="loading" role="status">{{ i18n.baseText('generic.loading') }}</N8nText>
 		<div :class="$style.filters">
-			<N8nInputLabel
+			<N8nInput
 				:class="$style.searchFilter"
-				:label="i18n.baseText('settings.context.skills.catalog.search')"
-				input-name="skill-catalog-search"
+				v-model="search"
+				size="large"
+				:aria-label="i18n.baseText('settings.context.skills.catalog.search')"
+				:placeholder="i18n.baseText('settings.context.skills.catalog.searchPlaceholder')"
+				clearable
+				data-test-id="skill-catalog-search"
 			>
-				<N8nInput
-					id="skill-catalog-search"
-					v-model="search"
-					size="large"
-					:placeholder="i18n.baseText('settings.context.skills.catalog.searchPlaceholder')"
-					clearable
-					data-test-id="skill-catalog-search"
-				>
-					<template #prefix><N8nIcon icon="search" size="medium" /></template>
-				</N8nInput>
-			</N8nInputLabel>
-			<N8nInputLabel
+				<template #prefix><N8nIcon icon="search" size="medium" /></template>
+			</N8nInput>
+			<N8nSelect2
 				:class="$style.categoryFilter"
-				:label="i18n.baseText('settings.context.skills.catalog.category')"
-				input-name="skill-catalog-category"
-			>
-				<N8nSelect2
-					id="skill-catalog-category"
-					v-model="category"
-					:items="categories"
-					size="large"
-					:aria-label="i18n.baseText('settings.context.skills.catalog.category')"
-					data-test-id="skill-catalog-category"
-				/>
-			</N8nInputLabel>
+				v-model="category"
+				:items="categories"
+				size="large"
+				:aria-label="i18n.baseText('settings.context.skills.catalog.category')"
+				data-test-id="skill-catalog-category"
+			/>
 		</div>
 		<N8nText v-if="groups.length === 0" tag="p" data-test-id="skill-catalog-empty">
 			{{ i18n.baseText('settings.context.skills.catalog.noResults') }}
@@ -239,19 +229,37 @@ function installs(entry: SkillCatalogEntry) {
 			<N8nHeading tag="h2" size="large" bold>{{ group.label }}</N8nHeading>
 			<ul :class="$style.grid">
 				<li v-for="entry in group.skills" :key="entry.id">
-					<N8nCard :class="$style.card" :data-test-id="`skill-catalog-${entry.id}`">
+					<N8nCard hoverable :class="$style.card" :data-test-id="`skill-catalog-${entry.id}`">
 						<div :class="$style.identity">
-							<N8nHeading tag="h3" size="medium" bold>{{ entry.name }}</N8nHeading>
+							<N8nHeading tag="h3" size="medium" bold>
+								<a
+									:id="`catalog-details-${entry.id}`"
+									class="overlay-link"
+									:class="$style.detailsLink"
+									:href="router.resolve(catalogRoute(entry)).href"
+									:aria-label="
+										i18n.baseText('settings.context.skills.catalog.detailsFor', {
+											interpolate: { name: entry.name },
+										})
+									"
+									data-test-id="skill-catalog-details"
+									:data-attr="`skill-catalog-details-${entry.id}`"
+									@click.left.exact.prevent="openDetails(entry)"
+									>{{ entry.name }}</a
+								>
+							</N8nHeading>
 							<N8nText size="small" color="text-light">
-								{{
-									i18n.baseText('settings.context.skills.catalog.publisherCategory', {
-										interpolate: {
-											publisher: entry.publisher,
-											category: i18n.baseText(categoryKeys[entry.category]),
-										},
-									})
-								}}
+								<N8nExternalLink
+									:class="$style.repository"
+									:href="`https://github.com/${entry.repository}`"
+									inline
+									size="small"
+									>{{ entry.repository }}</N8nExternalLink
+								>
 							</N8nText>
+							<N8nText size="small" color="text-light">{{
+								i18n.baseText(categoryKeys[entry.category])
+							}}</N8nText>
 						</div>
 						<N8nText tag="p" color="text-base" :class="$style.description">{{
 							i18n.baseText(entry.descriptionKey)
@@ -267,24 +275,10 @@ function installs(entry: SkillCatalogEntry) {
 								<N8nIcon icon="download" size="medium" aria-hidden="true" />
 								{{ installs(entry) }}
 							</N8nText>
-							<N8nButton
-								:id="`catalog-details-${entry.id}`"
-								:class="$style.detailsButton"
-								variant="outline"
-								size="small"
-								:href="router.resolve(catalogRoute(entry)).href"
-								:aria-label="
-									i18n.baseText('settings.context.skills.catalog.detailsFor', {
-										interpolate: { name: entry.name },
-									})
-								"
-								data-test-id="skill-catalog-details"
-								:data-attr="`skill-catalog-details-${entry.id}`"
-								@click.left.exact.prevent="openDetails(entry)"
-							>
+							<N8nText :class="$style.detailsHint" size="small" aria-hidden="true">
 								{{ i18n.baseText('settings.context.skills.catalog.details') }}
-								<N8nIcon icon="arrow-right" size="medium" aria-hidden="true" />
-							</N8nButton>
+								<N8nIcon icon="arrow-right" size="medium" />
+							</N8nText>
 						</div>
 					</N8nCard>
 				</li>
@@ -294,6 +288,9 @@ function installs(entry: SkillCatalogEntry) {
 </template>
 
 <style module lang="scss">
+@use '@n8n/design-system/css/common/var';
+@use '@n8n/design-system/css/mixins/focus';
+
 .back {
 	align-self: start;
 	margin-inline-start: calc(-1 * var(--spacing--xs));
@@ -317,7 +314,7 @@ function installs(entry: SkillCatalogEntry) {
 .filters > * {
 	min-width: 0;
 }
-/* No field-width token exists. Wrap when the labels no longer fit side by side. */
+/* Wrap when the controls no longer fit side by side. */
 .searchFilter {
 	flex: 2 1 30ch;
 }
@@ -339,6 +336,22 @@ function installs(entry: SkillCatalogEntry) {
 
 	height: 100%;
 	align-items: stretch;
+	position: relative;
+	isolation: isolate;
+
+	&:has(.detailsLink:focus-visible) {
+		@include focus.focus-ring-with-border;
+	}
+}
+.detailsLink {
+	&,
+	&:active {
+		color: inherit;
+	}
+
+	&:focus-visible {
+		outline: none;
+	}
 }
 
 .identity {
@@ -362,14 +375,22 @@ function installs(entry: SkillCatalogEntry) {
 	border-top: var(--border);
 	border-color: var(--border-color--subtle);
 }
-.installs {
+.installs,
+.detailsHint {
 	display: inline-flex;
 	align-items: center;
 	gap: var(--spacing--4xs);
+}
+.installs {
 	font-variant-numeric: tabular-nums;
 }
-.detailsButton {
-	flex-shrink: 0;
+.detailsHint {
 	margin-inline-start: auto;
+}
+/* Keep the repository link above the card's details link. */
+.repository {
+	position: relative;
+	z-index: var.$index-normal + 1;
+	@include focus.focus-visible-ring-offset;
 }
 </style>

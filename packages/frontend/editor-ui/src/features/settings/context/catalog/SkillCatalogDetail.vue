@@ -14,17 +14,24 @@ import {
 	N8nExternalLink,
 	N8nHeading,
 	N8nIcon,
+	N8nLoading2,
 	N8nMarkdown,
 	N8nScrollArea,
 	N8nText,
 	N8nTree2,
+	N8nVisuallyHidden,
 } from '@n8n/design-system';
 
 import { ResponseError } from '@n8n/rest-api-client';
 import SkillAddedLabel from '@/features/shared/skills/SkillAddedLabel.vue';
 import { canReadSkillScope } from '@/features/settings/context/context.utils';
 import { getCatalogSkillFile } from '@/features/settings/context/skills.api';
-import { fileTree, getCatalogDescription } from './catalogSkillFiles';
+import {
+	readSkillFileLink,
+	resolveSkillFileLink,
+	skillFileLinkPlugin,
+} from '@/features/agents/utils/skillFileLinks';
+import { fileTree, parseCatalogSkill } from './catalogSkillFiles';
 
 const props = defineProps<{
 	entry: SkillCatalogEntry;
@@ -67,12 +74,22 @@ function formatDescription(markdown: MarkdownIt) {
 const descriptionPlugins = [formatDescription];
 
 const selectedPath = ref('SKILL.md');
+function disableFileEmbeds(markdown: MarkdownIt) {
+	// Opening a file must not fetch media referenced by the author.
+	markdown.disable(['image', 'youtube_embed']);
+}
+const filePlugins = [
+	disableFileEmbeds,
+	skillFileLinkPlugin((href) =>
+		resolveSkillFileLink(href, selectedPath.value, props.entry.referenceFiles),
+	),
+];
 const fileUrl = computed(() => {
 	const { repository, reviewedRevision, location } = props.entry;
 	const path = `${location}/${selectedPath.value}`.split('/').map(encodeURIComponent).join('/');
 	return `https://github.com/${repository}/blob/${reviewedRevision}/${path}`;
 });
-const description = ref<string>();
+const mainFile = ref<ReturnType<typeof parseCatalogSkill>>();
 const tree = computed(() => fileTree(['SKILL.md', ...props.entry.referenceFiles]));
 const files = new Map<string, Promise<string>>();
 const {
@@ -92,7 +109,7 @@ const {
 		files.set(path, request);
 		try {
 			const text = await request;
-			if (path === 'SKILL.md') description.value = getCatalogDescription(text);
+			if (path === 'SKILL.md') mainFile.value = parseCatalogSkill(text);
 			return text;
 		} catch (error) {
 			files.delete(path);
@@ -109,16 +126,23 @@ const {
 	},
 );
 
-function selectFile([path]: string[]) {
+function selectFile(path: string | undefined) {
 	if (!path || path === selectedPath.value) return;
 	if (path !== 'SKILL.md' && !props.entry.referenceFiles.includes(path)) return;
 	selectedPath.value = path;
 	void readFile(path);
 }
 
-const requirements = computed<BaseTextKey[]>(() => {
+function openFileLink(link: HTMLAnchorElement, event: MouseEvent) {
+	const { handled, path } = readSkillFileLink(link.getAttribute('href'));
+	if (!handled) return;
+	event.preventDefault();
+	selectFile(path);
+}
+
+const setupGuidance = computed<BaseTextKey[]>(() => {
 	if (props.entry.requirementsKey !== 'settings.context.skills.catalog.requirements.n8n') {
-		return [props.entry.requirementsKey];
+		return [];
 	}
 	return [
 		!settingsStore.isModuleActive('instance-ai')
@@ -172,7 +196,7 @@ const requirements = computed<BaseTextKey[]>(() => {
 			/>
 			<N8nMarkdown
 				:class="$style.description"
-				:content="description ?? i18n.baseText(entry.descriptionKey)"
+				:content="mainFile?.description ?? i18n.baseText(entry.descriptionKey)"
 				:plugins="descriptionPlugins"
 			/>
 			<div :class="$style.metadata">
@@ -190,13 +214,12 @@ const requirements = computed<BaseTextKey[]>(() => {
 			<N8nHeading tag="h2" size="small" bold>{{
 				i18n.baseText('settings.context.skills.catalog.requirements')
 			}}</N8nHeading>
-			<N8nText
-				v-for="requirement in requirements"
-				:key="requirement"
-				size="small"
-				color="text-light"
-			>
-				{{ i18n.baseText(requirement) }}
+			<N8nText size="small">{{ i18n.baseText(entry.requirementsKey) }}</N8nText>
+			<N8nText v-if="setupGuidance.length" tag="h3" size="small" bold>
+				{{ i18n.baseText('settings.context.skills.catalog.whereToUse') }}
+			</N8nText>
+			<N8nText v-for="hint in setupGuidance" :key="hint" size="small" color="text-light">
+				{{ i18n.baseText(hint) }}
 			</N8nText>
 		</section>
 		<section :class="$style.contents">
@@ -217,24 +240,28 @@ const requirements = computed<BaseTextKey[]>(() => {
 					:model-value="[selectedPath]"
 					:default-expanded="['references']"
 					:aria-label="i18n.baseText('agents.builder.skills.filesNav.label')"
-					@update:model-value="selectFile"
+					@update:model-value="([path]) => selectFile(path)"
 				/>
 				<div :class="$style.reader">
 					<N8nText tag="h3" size="small" bold :class="$style.path">{{ selectedPath }}</N8nText>
 					<N8nScrollArea :key="selectedPath" type="auto">
 						<div :class="$style.fileContent">
-							<N8nText
-								v-if="selectedPath === 'SKILL.md' && (readingFile || fileError)"
-								tag="blockquote"
-								:class="$style.excerpt"
-								>{{ i18n.baseText(entry.excerptKey) }}</N8nText
-							>
-							<N8nText v-if="readingFile" role="status" size="small">{{
-								i18n.baseText('settings.context.skills.catalog.loadingFile', {
-									interpolate: { file: selectedPath },
-								})
-							}}</N8nText>
+							<div v-if="readingFile" role="status">
+								<N8nVisuallyHidden>{{
+									i18n.baseText('settings.context.skills.catalog.loadingFile', {
+										interpolate: { file: selectedPath },
+									})
+								}}</N8nVisuallyHidden>
+								<N8nLoading2 variant="h1" :class="$style.skeletonHeading" />
+								<N8nLoading2 :rows="3" />
+							</div>
 							<template v-else-if="fileError">
+								<N8nText
+									v-if="selectedPath === 'SKILL.md'"
+									tag="blockquote"
+									:class="$style.excerpt"
+									>{{ i18n.baseText(entry.excerptKey) }}</N8nText
+								>
 								<N8nText role="status" size="small">{{
 									i18n.baseText('settings.context.skills.catalog.fileError', {
 										interpolate: { file: selectedPath },
@@ -251,6 +278,18 @@ const requirements = computed<BaseTextKey[]>(() => {
 									}}</N8nButton
 								>
 							</template>
+							<N8nMarkdown
+								v-else-if="selectedPath.toLowerCase().endsWith('.md')"
+								:class="$style.markdown"
+								:content="
+									selectedPath === 'SKILL.md' ? (mainFile?.instructions ?? fileText) : fileText
+								"
+								:options="{ tasklists: { enabled: false } }"
+								:plugins="filePlugins"
+								role="region"
+								:aria-label="selectedPath"
+								@markdown-click="openFileLink"
+							/>
 							<N8nCodeBlock
 								v-else
 								:code="fileText"
@@ -333,6 +372,7 @@ const requirements = computed<BaseTextKey[]>(() => {
 }
 .reader {
 	display: grid;
+	grid-template-columns: minmax(0, 1fr);
 	grid-template-rows: auto minmax(0, 1fr);
 	min-width: 0;
 	height: min(60dvh, calc(var(--height--5xl) * 5));
@@ -346,6 +386,25 @@ const requirements = computed<BaseTextKey[]>(() => {
 	pre code {
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;
+	}
+}
+.skeletonHeading {
+	width: min(50%, 24ch);
+	margin-block-end: var(--spacing--xs);
+}
+.markdown {
+	overflow-x: auto;
+
+	table {
+		overflow-wrap: anywhere;
+	}
+
+	table :is(th, td) {
+		padding-inline: var(--spacing--2xs);
+	}
+
+	table :is(th, td) :is(code, a) {
+		white-space: normal;
 	}
 }
 .path {

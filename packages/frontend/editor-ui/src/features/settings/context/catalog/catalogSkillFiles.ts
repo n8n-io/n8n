@@ -23,11 +23,11 @@ export function fileTree(paths: string[]) {
 	return root;
 }
 
-export function getCatalogDescription(source: string) {
+export function parseCatalogSkill(source: string) {
 	try {
-		return parseSkillMarkdown(source).description;
+		return parseSkillMarkdown(source);
 	} catch {
-		// Use the catalog description if the frontmatter is invalid.
+		// Keep the original file and catalog description when the frontmatter is invalid.
 		return undefined;
 	}
 }

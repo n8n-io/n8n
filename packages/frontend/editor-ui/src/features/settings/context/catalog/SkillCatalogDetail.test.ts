@@ -20,7 +20,8 @@ const source = [
 	'description: Plan with `node()` and **test** before publishing. ![example](https://example.com/preview.png)',
 	'---',
 	'# Reviewed instructions',
-	'See [another skill](references/other-skill.md) and `references/example.md`.',
+	'See [Guide](references/guide.md) and `references/example.md`.',
+	'![Preview](https://example.com/preview.png) @[youtube](abcdefghijk)',
 ].join('\n');
 const render = createComponentRenderer(SkillCatalogDetail, {
 	props: { entry, installed: [], projectId: null, canAdd: true },
@@ -36,10 +37,10 @@ afterEach(() => {
 
 it('shows the author description, file tree, and reviewed file with just the main file request', async () => {
 	const view = render();
-	expect(await view.findByLabelText('SKILL.md')).toHaveTextContent('# Reviewed instructions');
+	expect(await view.findByRole('heading', { name: 'Reviewed instructions' })).toBeVisible();
 	expect(view.getByText('node()', { selector: 'header code' })).toBeVisible();
 	expect(view.getByText('test', { selector: 'header strong' })).toBeVisible();
-	expect(view.queryByRole('img', { name: 'example' })).not.toBeInTheDocument();
+	expect(view.container.querySelector('img,iframe')).not.toBeInTheDocument();
 	expect(view.getByRole('link', { name: 'Open in GitHub' })).toHaveAttribute(
 		'href',
 		`${reviewedFolder}/SKILL.md`,
@@ -54,6 +55,9 @@ it('shows the author description, file tree, and reviewed file with just the mai
 		'/skill-sources/catalog/file',
 		{ id: entry.id, path: 'SKILL.md' },
 	);
+	vi.mocked(restApi.makeRestApiRequest).mockResolvedValueOnce('## Getting started');
+	await userEvent.click(view.getByRole('link', { name: 'Guide' }));
+	expect(await view.findByRole('heading', { name: 'Getting started' })).toBeVisible();
 	await userEvent.click(view.getByTestId('skill-catalog-add'));
 	expect(view.emitted('add')).toHaveLength(1);
 });
@@ -62,12 +66,12 @@ it('opens a reference while the main file loads and reuses its request when navi
 	const mainFile = Promise.withResolvers<string>();
 	vi.mocked(restApi.makeRestApiRequest).mockReturnValueOnce(mainFile.promise);
 	const view = render({ props: { projectId: 'team-1' } });
+	expect(view.getByRole('status')).toHaveTextContent('Loading SKILL.md');
+	expect(view.queryByText(/Gather requirements, ask clarifying questions/)).not.toBeInTheDocument();
 	await userEvent.click(view.getByRole('button', { name: 'Expand nested' }));
 	vi.mocked(restApi.makeRestApiRequest).mockResolvedValueOnce('# Nested notes');
 	await userEvent.click(view.getByRole('treeitem', { name: 'notes.md' }));
-	expect(await view.findByLabelText('references/nested/notes.md')).toHaveTextContent(
-		'# Nested notes',
-	);
+	expect(await view.findByRole('heading', { name: 'Nested notes' })).toBeVisible();
 	expect(view.getByRole('link', { name: 'Open in GitHub' })).toHaveAttribute(
 		'href',
 		`${reviewedFolder}/references/nested/notes.md`,
@@ -80,7 +84,7 @@ it('opens a reference while the main file loads and reuses its request when navi
 	);
 	await userEvent.click(view.getByRole('treeitem', { name: 'SKILL.md' }));
 	mainFile.resolve(source);
-	expect(await view.findByLabelText('SKILL.md')).toHaveTextContent('# Reviewed instructions');
+	expect(await view.findByRole('heading', { name: 'Reviewed instructions' })).toBeVisible();
 	expect(restApi.makeRestApiRequest).toHaveBeenCalledTimes(2);
 });
 
@@ -95,14 +99,14 @@ it('keeps the excerpt visible and lets the user retry a failed file read', async
 	expect(view.getByRole('treeitem', { name: 'guide.md' })).toBeVisible();
 	expect(view.getByText(/Gather requirements, ask clarifying questions/)).toBeVisible();
 	await userEvent.click(view.getByRole('button', { name: 'Retry loading SKILL.md' }));
-	expect(await view.findByLabelText('SKILL.md')).toHaveTextContent('# Reviewed instructions');
+	expect(await view.findByRole('heading', { name: 'Reviewed instructions' })).toBeVisible();
 	expect(report).not.toHaveBeenCalled();
 });
 
 it('lists only the main file when the skill has no reference paths', async () => {
 	vi.mocked(restApi.makeRestApiRequest).mockResolvedValueOnce('# Instructions');
 	const view = render({ props: { entry: { ...entry, referenceFiles: [] } } });
-	expect(await view.findByLabelText('SKILL.md')).toHaveTextContent('# Instructions');
+	expect(await view.findByRole('heading', { name: 'Instructions', exact: true })).toBeVisible();
 	expect(view.getAllByRole('treeitem')).toHaveLength(1);
 });
 
@@ -161,9 +165,10 @@ it.each([
 			mcp: mock<NonNullable<FrontendModuleSettings['mcp']>>({ mcpAccessEnabled: mcpEnabled }),
 		};
 		const view = render();
+		expect(view.getByText('Give your agent access to n8n workflow tools')).toBeVisible();
 		expect(
 			view.getByText(
-				assistantEnabled ? /n8n Assistant is enabled/ : /Enable it in Settings > Assistant/,
+				assistantEnabled ? /n8n Assistant is enabled/ : /enable it in Settings > Assistant/,
 			),
 		).toBeVisible();
 		expect(
@@ -195,6 +200,7 @@ it('keeps requirements for content skills independent of n8n tool settings', () 
 		},
 	});
 	expect(view.getByText(/Provide the relevant text, audience, and product context/)).toBeVisible();
+	expect(view.queryByRole('heading', { name: 'Where to use this skill' })).not.toBeInTheDocument();
 	expect(view.queryByText(/n8n Assistant isn't available/)).not.toBeInTheDocument();
 	expect(view.queryByText(/Instance-level MCP isn't available/)).not.toBeInTheDocument();
 });

@@ -51,20 +51,24 @@ describe('SkillCatalog', () => {
 		const view = renderCatalog();
 		const official = within(view.getByRole('region', { name: 'From n8n' }));
 		const community = within(view.getByRole('region', { name: 'Community skills' }));
-		expect(official.getAllByText('n8n · Troubleshoot and optimize').at(-1)).toAppearBefore(
-			official.getAllByText('n8n · Build agents')[0],
+		expect(official.getAllByText('Troubleshoot and optimize').at(-1)).toAppearBefore(
+			official.getAllByText('Build agents')[0],
 		);
-		expect(community.getByText('juliusbrussee · Write and plan content')).toAppearBefore(
-			community.getByText('anthropics · Design interfaces'),
-		);
-		await userEvent.click(view.getByTestId('skill-catalog-category'));
+		const repository = community.getByRole('link', { name: 'juliusbrussee/caveman' });
+		expect(repository).toHaveAttribute('href', 'https://github.com/juliusbrussee/caveman');
+		expect(repository).toHaveAttribute('target', '_blank');
+		expect(repository.parentElement?.closest('a')).toBeNull();
+		await userEvent.click(repository);
+		expect(query.catalogSkill).toBeUndefined();
+		expect(repository).toAppearBefore(community.getByRole('link', { name: 'anthropics/skills' }));
+		await userEvent.click(view.getByRole('combobox', { name: 'Category' }));
 		await userEvent.click(await view.findByRole('option', { name: 'Write and plan content' }));
 		expect(view.queryByRole('region', { name: 'From n8n' })).not.toBeInTheDocument();
 		expect(view.queryByTestId('skill-catalog-n8n-debugging-official')).not.toBeInTheDocument();
 		expect(
 			view.getByTestId('skill-catalog-coreyhaines31/marketingskills/copywriting'),
 		).toBeVisible();
-		await userEvent.type(view.getByTestId('skill-catalog-search'), 'copywriting');
+		await userEvent.type(view.getByRole('textbox', { name: 'Search skills' }), 'copywriting');
 		expect(view.getAllByTestId('skill-catalog-details')).toHaveLength(1);
 		await userEvent.type(view.getByTestId('skill-catalog-search'), ' no match');
 		expect(view.getByTestId('skill-catalog-empty')).toHaveTextContent(/search|category/i);
