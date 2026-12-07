@@ -11,7 +11,6 @@ export class ProjectComposer {
 	 * @returns The project name and ID.
 	 */
 	async createProject(projectName?: string) {
-		await this.n8n.sideBar.openProjectsPanel();
 		await this.n8n.sideBar.getCreateProjectButton().click();
 		// Creation POSTs the project and routes to its settings page before the toast
 		// fires, so this is slower than a plain save.

@@ -1,4 +1,4 @@
-import { computed, defineComponent, nextTick, reactive, ref } from 'vue';
+import { computed, defineComponent, reactive, ref } from 'vue';
 import { createRouter, createMemoryHistory } from 'vue-router';
 import { fireEvent, waitFor, within } from '@testing-library/vue';
 import { createTestingPinia } from '@pinia/testing';
@@ -25,12 +25,7 @@ import {
 	PEEK_EDGE_LINGER,
 	PEEK_OPEN_DELAY,
 } from './useNavigationPeek';
-import {
-	collapsedRailVariant,
-	isPanelStripEnabled,
-	isRailExpanded,
-	projectsNavVariant,
-} from './projectsNavVariant';
+import { isRailExpanded } from './railExpanded';
 
 const activeItemId = ref<string | null>('overview');
 const isFullViewPage = ref(false);
@@ -108,7 +103,7 @@ vi.mock('./useAppNavigation', async (importOriginal) => ({
 
 const navProjects = ref<AppNavProject[]>([]);
 const navFavorites = ref<AppNavFavorite[]>([]);
-const navProject = (id: string, label: string, isPinned: boolean): AppNavProject => {
+const navProject = (id: string, label: string): AppNavProject => {
 	const links = [
 		{
 			id: `${id}-workflows`,
@@ -123,10 +118,9 @@ const navProject = (id: string, label: string, isPinned: boolean): AppNavProject
 		label,
 		icon: { type: 'icon', value: 'layers' },
 		isPersonal: id === 'personal',
-		isPinned,
 		isCurrent: false,
+		to: `/projects/${id}/workflows`,
 		links,
-		sections: [{ id: `project:${id}-pages`, links }],
 	};
 };
 
@@ -206,10 +200,10 @@ const panelTitle = (el: HTMLElement) => el.querySelector('h2')?.textContent?.tri
 
 describe('AppNavigation', () => {
 	beforeEach(() => {
-		projectsNavVariant.value = 'panel';
 		activeItemId.value = 'overview';
 		isFullViewPage.value = false;
-		isPanelStripEnabled.value = false;
+		// Most tests look at the rail without names, which leaves the most room to the page.
+		isRailExpanded.value = false;
 	});
 
 	afterEach(() => {
@@ -356,28 +350,14 @@ describe('AppNavigation', () => {
 		expect(mockedStore(useFavoritesStore).toggleFavorite).toHaveBeenCalledWith('wf-1', 'workflow');
 	});
 
-	describe('favorites and projects', () => {
-		const projectsItem: AppNavRailItem = {
-			id: 'projects',
-			label: 'Favorites and projects',
-			icon: { type: 'icon', value: 'box' },
-			group: 'project',
-			testId: 'app-nav-projects',
-		};
-
+	describe('projects in the rail', () => {
 		beforeEach(() => {
-			railItems.splice(1, 0, projectsItem);
 			navProjects.value = [
-				navProject('personal', 'Personal', true),
-				navProject('p1', 'Marketing', true),
-				navProject('p2', 'Sales', false),
+				navProject('personal', 'Personal'),
+				navProject('p1', 'Marketing'),
+				navProject('p2', 'Sales'),
 			];
 			navFavorites.value = [];
-			localStorage.clear();
-		});
-
-		afterEach(() => {
-			railItems.splice(railItems.indexOf(projectsItem), 1);
 		});
 
 		function setupProjects(before?: () => void, { collapsed = false } = {}) {
@@ -388,272 +368,50 @@ describe('AppNavigation', () => {
 					projectsStore.isTeamProjectFeatureEnabled = true;
 					projectsStore.hasTeamProjectQuota = true;
 					projectsStore.hasPermissionToCreateProjects = true;
-					mockedStore(useFavoritesStore).toggleFavorite = vi.fn(async () => {});
 					before?.();
 				},
 			});
 		}
 
-		async function openProjects(result: ReturnType<typeof setupProjects>) {
-			await fireEvent.click(result.getByTestId('app-nav-projects'));
-			return result.getByTestId('app-nav-projects-list');
-		}
-
-		it('docks the Projects panel from the rail button, and a second click keeps it', async () => {
+		it('shows the names of the rail items after its toggle, and hides them again', async () => {
 			const result = setupProjects();
-			const button = result.getByTestId('app-nav-projects');
-			expect(button.tagName).toBe('BUTTON');
+			const toggle = result.getByTestId('app-nav-rail-toggle');
+			expect(toggle).toHaveAttribute('aria-expanded', 'false');
+			expect(result.queryByTestId('app-nav-rail-heading-project')).not.toBeInTheDocument();
 
-			await openProjects(result);
+			await fireEvent.click(toggle);
 
-			expect(panelTitle(result.getByTestId('app-nav-docked'))).toBe('Projects');
-			expect(button).toHaveAttribute('aria-expanded', 'true');
+			expect(toggle).toHaveAttribute('aria-expanded', 'true');
+			expect(isRailExpanded.value).toBe(true);
+			expect(result.getByTestId('app-nav-rail-heading-project')).toHaveTextContent('Projects');
 
-			await fireEvent.click(button);
-			expect(panelTitle(result.getByTestId('app-nav-docked'))).toBe('Projects');
+			await fireEvent.click(toggle);
+			expect(isRailExpanded.value).toBe(false);
 		});
 
-		it('floats the Projects panel from the rail button when the user collapsed the panel', async () => {
-			const result = setupProjects(undefined, { collapsed: true });
-
-			await openProjects(result);
-
-			expect(result.uiStore.toggleSidebarMenuCollapse).not.toHaveBeenCalled();
-			expect(result.queryByTestId('app-nav-docked')).not.toBeInTheDocument();
-			expect(result.getByTestId('app-nav-projects-list')).toBeInTheDocument();
-		});
-
-		it('opens the workflows of the first project in the list', async () => {
-			const result = setupProjects();
-
-			await openProjects(result);
-
-			await waitFor(() =>
-				expect(result.router.currentRoute.value.path).toBe('/projects/personal/workflows'),
-			);
-			expect(panelTitle(result.getByTestId('app-nav-docked'))).toBe('Projects');
-		});
-
-		it('opens the first project also when the user collapsed the panel', async () => {
-			const result = setupProjects(undefined, { collapsed: true });
-
-			await openProjects(result);
-
-			await waitFor(() =>
-				expect(result.router.currentRoute.value.path).toBe('/projects/personal/workflows'),
-			);
-			expect(result.queryByTestId('app-nav-docked')).not.toBeInTheDocument();
-		});
-
-		it('selects Projects in the rail after its click, also with the panel collapsed', async () => {
-			const result = setupProjects(undefined, { collapsed: true });
-			const icon = (item: HTMLElement) => within(item).getByTestId('rail-icon').dataset.icon;
-
-			await openProjects(result);
-			await waitFor(() =>
-				expect(result.router.currentRoute.value.path).toBe('/projects/personal/workflows'),
-			);
-
-			expect(icon(result.getByTestId('app-nav-projects'))).toBe('box-filled');
-			expect(icon(result.getByTestId('app-nav-overview'))).toBe('house');
-		});
-
-		it('keeps a full-view page, such as a shared workflow, open', async () => {
-			isFullViewPage.value = true;
-			const result = setupProjects();
-			await result.router.push('/workflows');
-
-			await openProjects(result);
-
-			expect(result.router.currentRoute.value.path).toBe('/workflows');
-		});
-
-		it('keeps the open page while Projects is already the selected item', async () => {
-			activeItemId.value = 'projects';
-			navProjects.value[2] = { ...navProjects.value[2], isCurrent: true };
-			const result = setupProjects();
-			await result.router.push('/projects/p2/workflows');
-
-			await openProjects(result);
-
-			expect(result.router.currentRoute.value.path).toBe('/projects/p2/workflows');
-			expect(panelTitle(result.getByTestId('app-nav-docked'))).toBe('Projects');
-		});
-
-		it('leaves a project with its own rail item for the first project', async () => {
-			activeItemId.value = 'project-p1';
-			navProjects.value[1] = { ...navProjects.value[1], isCurrent: true };
-			const result = setupProjects();
-			await result.router.push('/projects/p1/workflows');
-
-			await openProjects(result);
-
-			await waitFor(() =>
-				expect(result.router.currentRoute.value.path).toBe('/projects/personal/workflows'),
-			);
-		});
-
-		it('returns to the last page the user opened from Projects', async () => {
-			const result = setupProjects();
-			// The user opens a page of Sales, which has no rail item, so Projects is selected.
-			activeItemId.value = 'projects';
-			await result.router.push('/projects/p2/workflows?sort=nameAsc');
-			// The user then leaves for another page.
-			activeItemId.value = 'overview';
-			await result.router.push('/overview');
-
-			await openProjects(result);
-
-			await waitFor(() =>
-				expect(result.router.currentRoute.value.fullPath).toBe(
-					'/projects/p2/workflows?sort=nameAsc',
-				),
-			);
-		});
-
-		it('does not return to a page of a project with its own rail item', async () => {
-			localStorage.setItem(
-				'appNavigation.lastProjectsPage',
-				JSON.stringify({ projectId: 'p1', path: '/projects/p1/workflows?sort=nameAsc' }),
-			);
-			const result = setupProjects();
-			// The docked Projects panel stays selected while the user opens pinned P1 from it.
-			activeItemId.value = 'projects';
-			await result.router.push('/projects/p1/workflows');
-			activeItemId.value = 'overview';
-			await result.router.push('/overview');
-
-			await openProjects(result);
-
-			await waitFor(() =>
-				expect(result.router.currentRoute.value.path).toBe('/projects/personal/workflows'),
-			);
-		});
-
-		it('opens the first project when the last page belongs to a project that is gone', async () => {
-			localStorage.setItem(
-				'appNavigation.lastProjectsPage',
-				JSON.stringify({ projectId: 'gone', path: '/projects/gone/workflows' }),
-			);
-			const result = setupProjects();
-
-			await openProjects(result);
-
-			await waitFor(() =>
-				expect(result.router.currentRoute.value.path).toBe('/projects/personal/workflows'),
-			);
-		});
-
-		it('opens the first project when the last page no longer exists', async () => {
-			localStorage.setItem(
-				'appNavigation.lastProjectsPage',
-				JSON.stringify({ projectId: 'p2', path: '/projects/p2/removed-page' }),
-			);
-			const result = setupProjects();
-
-			await openProjects(result);
-
-			await waitFor(() =>
-				expect(result.router.currentRoute.value.path).toBe('/projects/personal/workflows'),
-			);
-			expect(localStorage.getItem('appNavigation.lastProjectsPage')).not.toContain('removed-page');
-		});
-
-		it('selects Projects in the rail, in place of the open page, while its panel shows', async () => {
-			const result = setupProjects();
-			const projects = result.getByTestId('app-nav-projects');
-			const overview = result.getByTestId('app-nav-overview');
-			const icon = (item: HTMLElement) => within(item).getByTestId('rail-icon').dataset.icon;
-
-			await openProjects(result);
-			expect(icon(projects)).toBe('box-filled');
-			expect(icon(overview)).toBe('house');
-			// The open page is still the current page.
-			expect(overview).toHaveAttribute('aria-current', 'page');
-
-			await fireEvent.click(projects);
-			expect(icon(projects)).toBe('box-filled');
-
-			// The item of the open page brings back its own panel.
-			await fireEvent.click(overview);
-			await waitFor(() => expect(icon(overview)).toBe('house-filled'));
-			expect(icon(projects)).toBe('box');
-			expect(panelTitle(result.getByTestId('app-nav-docked'))).toBe('Overview');
-		});
-
-		it('lists every project by name and opens one to show its pages', async () => {
-			const result = setupProjects();
-			const list = await openProjects(result);
-
-			const rows = within(list).getAllByTestId('app-nav-projects-toggle');
-			expect(rows.map((row) => row.textContent?.trim())).toEqual([
-				'Personal',
-				'Marketing',
-				'Sales',
-			]);
-			// The pages of a shut project stay in the page, out of reach, so they can slide open.
-			const salesPages = document.getElementById(rows[2].getAttribute('aria-controls') ?? '');
-			expect(rows[2]).toHaveAttribute('aria-expanded', 'false');
-			expect(salesPages).toHaveAttribute('inert');
-
-			await fireEvent.click(rows[2]);
-			expect(rows[2]).toHaveAttribute('aria-expanded', 'true');
-			expect(salesPages).not.toHaveAttribute('inert');
-			expect(within(salesPages!).getByText('Sales workflows')).toBeInTheDocument();
-		});
-
-		it('opens the project of the open page', async () => {
-			navProjects.value[2].isCurrent = true;
-			const result = setupProjects();
-			const list = await openProjects(result);
-
-			expect(within(list).getByText('Sales workflows')).toBeInTheDocument();
-			const entries = within(list).getAllByTestId('app-nav-projects-project');
-			expect(entries.map((entry) => entry.dataset.current)).toEqual(['false', 'false', 'true']);
-		});
-
-		it('keeps the Projects panel after a page opens from it', async () => {
-			navProjects.value[1].isCurrent = true;
-			const result = setupProjects();
-			const list = await openProjects(result);
-
-			// The open project has a rail item of its own, but the panel stays on Projects.
+		it("switches projects from the panel's title while the rail shows no names", async () => {
 			activeItemId.value = 'project:p1';
-			await fireEvent.click(within(list).getByText('Marketing workflows'));
-			await result.router.push('/workflows');
+			const result = setupProjects();
 
-			await waitFor(() =>
-				expect(panelTitle(result.getByTestId('app-nav-docked'))).toBe('Projects'),
-			);
+			expect(
+				within(result.getByTestId('app-nav-docked')).getByTestId('app-nav-project-switcher'),
+			).toHaveTextContent('Marketing');
 		});
 
-		it('keeps the Projects panel while the user moves inside project pages', async () => {
-			navProjects.value[1].isCurrent = true;
-			const result = setupProjects();
-			const list = await openProjects(result);
-
+		it('shows the plain project name as the panel title while the rail shows names', async () => {
 			activeItemId.value = 'project:p1';
-			await fireEvent.click(within(list).getByText('Marketing workflows'));
-			await result.router.push('/workflows');
-			// A folder in the page's list opens without the panel.
-			await result.router.push('/projects/p1/folders/f1/workflows');
+			isRailExpanded.value = true;
+			const result = setupProjects();
 
-			await waitFor(() =>
-				expect(panelTitle(result.getByTestId('app-nav-docked'))).toBe('Projects'),
-			);
-
-			// A page outside a project shows the panel of its own item.
-			activeItemId.value = 'overview';
-			await result.router.push('/overview');
-			await waitFor(() =>
-				expect(panelTitle(result.getByTestId('app-nav-docked'))).toBe('Overview'),
-			);
+			const docked = result.getByTestId('app-nav-docked');
+			expect(within(docked).queryByTestId('app-nav-project-switcher')).not.toBeInTheDocument();
+			expect(panelTitle(docked)).toBe('Marketing');
 		});
 
 		it('docks no panel when a workflow, Agent or data table opens in full view', async () => {
-			navProjects.value[1].isCurrent = true;
+			activeItemId.value = 'project:p1';
 			const result = setupProjects();
-			await openProjects(result);
+			expect(result.getByTestId('app-nav-docked')).toBeInTheDocument();
 
 			// An Agent page is inside its project, but it opens in full view.
 			activeItemId.value = null;
@@ -665,154 +423,10 @@ describe('AppNavigation', () => {
 			expect(rail.querySelector('[aria-current="page"]')).toBeNull();
 		});
 
-		it('does not keep the Projects panel for a later navigation after a link to the open page', async () => {
-			navProjects.value[1].isCurrent = true;
+		it('creates a project from the rail', async () => {
 			const result = setupProjects();
-			await result.router.push('/workflows');
-			const list = await openProjects(result);
 
-			// The link opens the page that is already open, so no navigation follows.
-			await fireEvent.click(within(list).getByText('Marketing workflows'));
-			activeItemId.value = 'overview';
-			await result.router.push('/overview');
-
-			await waitFor(() =>
-				expect(panelTitle(result.getByTestId('app-nav-docked'))).toBe('Overview'),
-			);
-		});
-
-		it('keeps the docked Projects panel when it pins the project of the open page', async () => {
-			// An unpinned project page selects Projects, which docks its panel.
-			activeItemId.value = 'projects';
-			const salesItem: AppNavRailItem = {
-				id: 'project:p2',
-				label: 'Sales',
-				icon: { type: 'icon', value: 'layers' },
-				to: '/projects/p2',
-				group: 'project',
-				testId: 'app-nav-project-sales',
-			};
-			const result = setupProjects(
-				() => {
-					const favoritesStore = mockedStore(useFavoritesStore);
-					favoritesStore.isFavorite = vi.fn(() => false);
-					// The pinned project gets its own rail item, and becomes the active item.
-					favoritesStore.toggleFavorite = vi.fn(async () => {
-						railItems.push(salesItem);
-						activeItemId.value = salesItem.id;
-					});
-				},
-				{ collapsed: false },
-			);
-			expect(panelTitle(result.getByTestId('app-nav-docked'))).toBe('Projects');
-
-			const list = result.getByTestId('app-nav-projects-list');
-			try {
-				await fireEvent.click(within(list).getAllByTestId('app-nav-projects-favorite')[1]);
-
-				await waitFor(() => expect(activeItemId.value).toBe(salesItem.id));
-				expect(panelTitle(result.getByTestId('app-nav-docked'))).toBe('Projects');
-			} finally {
-				const index = railItems.findIndex((item) => item.id === salesItem.id);
-				if (index !== -1) railItems.splice(index, 1);
-			}
-		});
-
-		it('starts no pin drag from a page link of a project', async () => {
-			const result = setupProjects();
-			const list = await openProjects(result);
-			const [, , salesToggle] = within(list).getAllByTestId('app-nav-projects-toggle');
-			await fireEvent.click(salesToggle);
-
-			const link = within(list).getByText('Sales workflows');
-			const setData = vi.fn();
-			const event = new Event('dragstart', { bubbles: true, cancelable: true });
-			Object.defineProperty(event, 'dataTransfer', { value: { setData } });
-			link.dispatchEvent(event);
-			await nextTick();
-
-			expect(setData).not.toHaveBeenCalled();
-			await fireEvent.dragOver(result.getByTestId('app-nav-rail'));
-			expect(result.queryByTestId('app-nav-drop-slot')).not.toBeInTheDocument();
-		});
-
-		it('stars and unstars a team project, but not Personal', async () => {
-			const result = setupProjects();
-			const list = await openProjects(result);
-
-			const stars = within(list).getAllByTestId('app-nav-projects-favorite');
-			// Personal is always listed, so only the team projects have a star.
-			expect(stars).toHaveLength(2);
-			expect(stars[0]).toHaveAttribute('aria-label', 'Unfavorite');
-			expect(stars[0]).toHaveAttribute('aria-pressed', 'true');
-			expect(stars[1]).toHaveAttribute('aria-label', 'Favorite');
-
-			const favoritesStore = mockedStore(useFavoritesStore);
-			favoritesStore.isFavorite = vi.fn((id: string) => id === 'p1');
-			await fireEvent.click(stars[1]);
-			expect(favoritesStore.toggleFavorite).toHaveBeenCalledWith('p2', 'project');
-			await fireEvent.click(stars[0]);
-			expect(favoritesStore.toggleFavorite).toHaveBeenCalledWith('p1', 'project');
-		});
-
-		it('lists the favorites first, with a starred project under Favorites only', async () => {
-			navFavorites.value = [
-				{
-					id: 'project:p1',
-					label: 'Marketing',
-					icon: navProjects.value[1].icon,
-					to: '/',
-					projectId: 'p1',
-				},
-				{
-					id: 'favorite:wf-1',
-					label: 'Daily report',
-					icon: { type: 'icon', value: 'workflow' },
-					to: '/workflows',
-					link: {
-						id: 'wf-1',
-						label: 'Daily report',
-						icon: 'workflow',
-						to: '/workflows',
-						active: false,
-						favorite: { resourceId: 'wf-1', resourceType: 'workflow' },
-					},
-				},
-			];
-			const result = setupProjects();
-			const list = await openProjects(result);
-
-			const favorites = result.getByTestId('app-nav-tree-favorites');
-			const projects = result.getByTestId('app-nav-tree-projects');
-			const names = (group: HTMLElement) =>
-				within(group)
-					.queryAllByTestId('app-nav-projects-toggle')
-					.map((row) => row.textContent?.trim());
-			expect(names(favorites)).toEqual(['Marketing']);
-			expect(within(favorites).getByText('Daily report')).toBeInTheDocument();
-			expect(names(projects)).toEqual(['Personal', 'Sales']);
-
-			await fireEvent.click(within(list).getByTestId('app-nav-unfavorite'));
-			expect(mockedStore(useFavoritesStore).toggleFavorite).toHaveBeenCalledWith(
-				'wf-1',
-				'workflow',
-			);
-		});
-
-		it('says how to add favorites while there are none', async () => {
-			const result = setupProjects();
-			await openProjects(result);
-
-			expect(
-				within(result.getByTestId('app-nav-tree-favorites')).getByTestId('app-nav-tree-empty'),
-			).toBeInTheDocument();
-		});
-
-		it('creates a project from the panel', async () => {
-			const result = setupProjects();
-			const list = await openProjects(result);
-
-			await fireEvent.click(within(list).getByTestId('app-nav-projects-create'));
+			await fireEvent.click(result.getByTestId('app-nav-create-project'));
 
 			expect(createProject).toHaveBeenCalledWith('navigation_rail');
 		});
@@ -821,9 +435,8 @@ describe('AppNavigation', () => {
 			const result = setupProjects(() => {
 				mockedStore(useProjectsStore).hasTeamProjectQuota = false;
 			});
-			const list = await openProjects(result);
 
-			await fireEvent.click(within(list).getByTestId('app-nav-projects-create'));
+			await fireEvent.click(result.getByTestId('app-nav-create-project'));
 
 			expect(createProject).not.toHaveBeenCalled();
 			expect(goToUpgrade).toHaveBeenCalledWith('rbac', 'upgrade-rbac');
@@ -847,9 +460,8 @@ describe('AppNavigation', () => {
 			],
 		])('disables the create button when %s', async (_, before) => {
 			const result = setupProjects(before);
-			const list = await openProjects(result);
 
-			const create = within(list).getByTestId('app-nav-projects-create');
+			const create = result.getByTestId('app-nav-create-project');
 			expect(create).toHaveAttribute('aria-disabled', 'true');
 			await fireEvent.click(create);
 
@@ -857,13 +469,12 @@ describe('AppNavigation', () => {
 			expect(goToUpgrade).not.toHaveBeenCalled();
 		});
 
-		it('hides the create button without team projects', async () => {
+		it('hides the create button without team projects', () => {
 			const result = setupProjects(() => {
 				mockedStore(useProjectsStore).isTeamProjectFeatureEnabled = false;
 			});
-			const list = await openProjects(result);
 
-			expect(within(list).queryByTestId('app-nav-projects-create')).not.toBeInTheDocument();
+			expect(result.queryByTestId('app-nav-create-project')).not.toBeInTheDocument();
 		});
 	});
 
@@ -1130,110 +741,6 @@ describe('AppNavigation', () => {
 			await fireEvent.mouseLeave(getByTestId('app-nav-rail'), { clientX: 800, clientY: 100 });
 
 			await waitFor(() => expect(queryByTestId('app-nav-floating')).not.toBeInTheDocument());
-		});
-	});
-
-	describe('collapsed panel strip', () => {
-		const projectsItem: AppNavRailItem = {
-			id: 'projects',
-			label: 'Favorites and projects',
-			icon: { type: 'icon', value: 'box' },
-			group: 'project',
-			testId: 'app-nav-projects',
-		};
-
-		beforeEach(() => {
-			projectsNavVariant.value = 'rail';
-			isPanelStripEnabled.value = true;
-			collapsedRailVariant.value = 'grouped';
-			isRailExpanded.value = false;
-			railItems.push(projectsItem);
-			activeItemId.value = 'projects';
-			const operations = navProject('ops', 'Operations', false);
-			operations.isCurrent = true;
-			operations.links = [
-				{ ...operations.links[0], active: true },
-				{
-					id: VIEWS.PROJECT_SETTINGS,
-					label: 'Project settings',
-					icon: 'settings',
-					to: '/projects/p1',
-					active: false,
-				},
-			];
-			navProjects.value = [navProject('personal', 'Personal', true), operations];
-		});
-
-		afterEach(() => {
-			railItems.splice(railItems.indexOf(projectsItem), 1);
-			collapsedRailVariant.value = 'icons';
-			isRailExpanded.value = true;
-			navProjects.value = [];
-		});
-
-		it("leaves the open project's pages as icons when the panel is unpinned", () => {
-			const { getByTestId, getAllByTestId } = setup({ collapsed: true });
-
-			expect(getByTestId('app-nav-strip')).toHaveAttribute('aria-label', 'Operations pages');
-			const links = getAllByTestId('app-nav-strip-link');
-			expect(links.map((link) => link.getAttribute('aria-label'))).toEqual([
-				'Operations workflows',
-				'Project settings',
-			]);
-			expect(links[0]).toHaveAttribute('aria-current', 'page');
-		});
-
-		it('shows no strip while the panel is pinned, or outside a project', async () => {
-			const pinned = setup({ collapsed: false });
-			expect(pinned.queryByTestId('app-nav-strip')).not.toBeInTheDocument();
-			pinned.unmount();
-
-			const { queryByTestId } = setup({ collapsed: true });
-			activeItemId.value = 'overview';
-			await waitFor(() => expect(queryByTestId('app-nav-strip')).not.toBeInTheDocument());
-		});
-
-		it('opens the projects panel over the strip on hover, and pins it back', async () => {
-			vi.useFakeTimers();
-			const { getByTestId, queryByTestId, uiStore } = setup({ collapsed: true });
-			await fireEvent.mouseEnter(getByTestId('app-nav-strip'));
-			vi.advanceTimersByTime(PEEK_OPEN_DELAY);
-			await waitFor(() => expect(queryByTestId('app-nav-floating')).toBeInTheDocument());
-			expect(panelTitle(getByTestId('app-nav-floating'))).toBe('Projects');
-
-			const toggle = getByTestId('app-nav-floating').querySelector(
-				'[data-test-id="app-nav-toggle"]',
-			);
-			await fireEvent.click(toggle!);
-
-			expect(uiStore.sidebarMenuCollapsed).toBe(false);
-			await waitFor(() => expect(queryByTestId('app-nav-strip')).not.toBeInTheDocument());
-			expect(getByTestId('app-nav-docked')).toBeInTheDocument();
-		});
-
-		it("opens the project's own panel from the strip when the project has a rail item", async () => {
-			vi.useFakeTimers();
-			collapsedRailVariant.value = 'icons';
-			activeItemId.value = 'project:ops';
-			railItems.push({ ...railItems[1], id: 'project:ops', label: 'Operations' });
-			try {
-				const { getByTestId, queryByTestId } = setup({ collapsed: true });
-				expect(getByTestId('app-nav-strip')).toHaveAttribute('aria-label', 'Operations pages');
-
-				await fireEvent.mouseEnter(getByTestId('app-nav-strip'));
-				vi.advanceTimersByTime(PEEK_OPEN_DELAY);
-				await waitFor(() => expect(queryByTestId('app-nav-floating')).toBeInTheDocument());
-				expect(getByTestId('app-nav-floating')).toHaveTextContent('project:ops workflows');
-			} finally {
-				railItems.pop();
-			}
-		});
-
-		it('shows no strip when the prototype turns it off', () => {
-			isPanelStripEnabled.value = false;
-			const { queryByTestId } = setup({ collapsed: true });
-
-			expect(queryByTestId('app-nav-strip')).not.toBeInTheDocument();
 		});
 	});
 });

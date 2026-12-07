@@ -16,7 +16,6 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import KeyboardShortcutTooltip from '@/app/components/KeyboardShortcutTooltip.vue';
 import RecentChatIcon from '@/features/agents/n8nChatPage/components/RecentChatIcon.vue';
 import { useAgentsN8nChatFlag } from '@/features/agents/composables/useAgentsN8nChatFlag';
-import AppNavigationDisclosure from './AppNavigationDisclosure.vue';
 import type { AppNavLink, AppNavSection } from './useAppNavigation';
 
 const props = defineProps<{
@@ -30,8 +29,6 @@ const props = defineProps<{
 	back?: { label: string; to: RouteLocationRaw };
 	/** The rail item the panel shows. Pages slide only while it stays the same. */
 	owner?: string;
-	/** The rail collapses on its own, so the toggle pins the panel instead of collapsing it. */
-	pinnable?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -45,20 +42,13 @@ const i18n = useI18n();
 const settingsStore = useSettingsStore();
 const isAgentsN8nChatFlag = useAgentsN8nChatFlag();
 
-const toggleLabel = computed(() => {
-	if (props.pinnable) {
-		return props.isExpanded
-			? i18n.baseText('appNavigation.panel.unpin')
-			: i18n.baseText('appNavigation.panel.pin');
-	}
-	return props.isExpanded
-		? i18n.baseText('mainSidebar.state.collapse')
-		: i18n.baseText('mainSidebar.state.expand');
-});
-const toggleIcon = computed(() => {
-	if (!props.pinnable) return 'panel-left';
-	return props.isExpanded ? 'pin-filled' : 'pin';
-});
+// The rail expands and collapses on its own, so the panel's toggle pins it instead.
+const toggleLabel = computed(() =>
+	props.isExpanded
+		? i18n.baseText('appNavigation.panel.unpin')
+		: i18n.baseText('appNavigation.panel.pin'),
+);
+const toggleIcon = computed(() => (props.isExpanded ? 'pin-filled' : 'pin'));
 
 const toMenuItem = (link: AppNavLink): IMenuItem => ({
 	id: link.id,
@@ -225,15 +215,6 @@ function restoreFocus(pane: Element) {
 										{{ section.viewAll.label }}
 									</RouterLink>
 								</div>
-								<N8nText
-									v-if="section.links.length === 0 && section.emptyText"
-									size="small"
-									color="text-light"
-									:class="$style.emptyText"
-									data-test-id="app-nav-section-empty"
-								>
-									{{ section.emptyText }}
-								</N8nText>
 								<!-- A row without a route, such as the credits top-up, is a button for the keyboard. -->
 								<div
 									v-for="link in section.links"
@@ -277,11 +258,6 @@ function restoreFocus(pane: Element) {
 										@click.stop.prevent="emit('unfavorite', link)"
 									/>
 								</div>
-								<AppNavigationDisclosure
-									v-if="section.disclosure"
-									:disclosure="section.disclosure"
-									@navigate="emit('navigate', $event)"
-								/>
 							</section>
 						</nav>
 					</N8nScrollArea>
@@ -584,10 +560,5 @@ $slide-easing: var(--easing--ease-out-quint);
 	.unfavorite {
 		opacity: 1;
 	}
-}
-
-.emptyText {
-	display: block;
-	padding: var(--spacing--4xs) var(--spacing--3xs);
 }
 </style>

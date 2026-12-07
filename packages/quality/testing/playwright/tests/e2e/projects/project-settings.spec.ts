@@ -24,12 +24,17 @@ test.describe(
 			await n8n.navigate.toProjectSettings(projectId);
 			await n8n.projectSettings.expectProjectNameValue(projectName);
 
-			// Verify basic project settings form elements are visible (inner controls)
+			// The General page edits the project itself, and holds the delete button
 			await expect(n8n.projectSettings.getNameInput()).toBeVisible();
 			await expect(n8n.projectSettings.getDescriptionTextarea()).toBeVisible();
-			await n8n.projectSettings.expectMembersSelectIsVisible();
+			await expect(n8n.projectSettings.getDeleteButton()).toBeVisible();
 
-			// Verify members table is visible when there are members
+			// Without changes there is nothing to save
+			await expect(n8n.projectSettings.getSaveBar()).toBeHidden();
+
+			// The Members page lists who has access
+			await n8n.navigate.toProjectSettings(projectId, 'members');
+			await n8n.projectSettings.expectMembersSelectIsVisible();
 			await n8n.projectSettings.expectTableIsVisible();
 
 			// The creator is the only real member. Instance owners and admins are
@@ -40,13 +45,6 @@ test.describe(
 			await expect(
 				n8n.projectSettings.getMemberRowByEmail(INSTANCE_ADMIN_CREDENTIALS.email),
 			).toHaveCount(1);
-
-			// Verify save/cancel buttons are disabled initially (no changes)
-			await expect(n8n.projectSettings.getSaveButton()).toBeDisabled();
-			await expect(n8n.projectSettings.getCancelButton()).toBeDisabled();
-
-			// Delete button should always be visible
-			await expect(n8n.projectSettings.getDeleteButton()).toBeVisible();
 		});
 
 		test('should allow editing project name and description @auth:owner', async ({ n8n }) => {
@@ -82,9 +80,7 @@ test.describe(
 			const projectName = `Table Structure ${nanoid(8)}`;
 			const { projectId } = await n8n.projectComposer.createProject(projectName);
 
-			// Navigate to project settings
-			await n8n.navigate.toProjectSettings(projectId);
-			await n8n.projectSettings.expectProjectNameValue(projectName);
+			await n8n.navigate.toProjectSettings(projectId, 'members');
 
 			// Verify table headers are present
 			await expect(n8n.projectSettings.getMembersTableHeader('User')).toBeVisible();
@@ -105,9 +101,7 @@ test.describe(
 			const projectName = `Role Dropdown ${nanoid(8)}`;
 			const { projectId } = await n8n.projectComposer.createProject(projectName);
 
-			// Navigate to project settings
-			await n8n.navigate.toProjectSettings(projectId);
-			await n8n.projectSettings.expectProjectNameValue(projectName);
+			await n8n.navigate.toProjectSettings(projectId, 'members');
 
 			// Current user (instance owner) should not have a role dropdown. Their row
 			// shows an access label, because that access cannot be changed here.
@@ -152,23 +146,22 @@ test.describe(
 			await n8n.navigate.toProjectSettings(projectId);
 			await n8n.projectSettings.expectProjectNameValue(projectName);
 
-			// Initially, save and cancel buttons should be disabled (no changes)
-			await expect(n8n.projectSettings.getSaveButton()).toBeDisabled();
-			await expect(n8n.projectSettings.getCancelButton()).toBeDisabled();
+			// Without changes, the save bar is hidden
+			await expect(n8n.projectSettings.getSaveBar()).toBeHidden();
 
 			// Make a change to the project name
 			await n8n.projectSettings.fillProjectName('Modified Name');
 
-			// Save and cancel buttons should now be enabled
+			// The save bar offers to save or discard the change
 			await expect(n8n.projectSettings.getSaveButton()).toBeEnabled();
 			await expect(n8n.projectSettings.getCancelButton()).toBeEnabled();
 
-			// Cancel changes
+			// Discard the change
 			await n8n.projectSettings.clickCancelButton();
 
-			// Buttons should be disabled again (no changes)
-			await expect(n8n.projectSettings.getSaveButton()).toBeDisabled();
-			await expect(n8n.projectSettings.getCancelButton()).toBeDisabled();
+			// The name is back, and there is nothing to save
+			await expect(n8n.projectSettings.getSaveBar()).toBeHidden();
+			await n8n.projectSettings.expectProjectNameValue(projectName);
 		});
 
 		test('should display delete project section with warning @auth:owner', async ({ n8n }) => {
@@ -203,7 +196,7 @@ test.describe(
 			const projectName = `Invite Test ${nanoid(8)}`;
 			const { projectId } = await n8n.projectComposer.createProject(projectName);
 
-			await n8n.navigate.toProjectSettings(projectId);
+			await n8n.navigate.toProjectSettings(projectId, 'members');
 			await expect(n8n.projectSettings.getMemberRowByEmail(member.email)).toHaveCount(0);
 
 			await n8n.projectSettings.searchForMember('Invited');
@@ -233,7 +226,7 @@ test.describe(
 			await api.projects.addUserToProject(project.id, projectAdmin.id, 'project:admin');
 
 			const adminN8n = await n8n.start.withUser(projectAdmin);
-			await adminN8n.navigate.toProjectSettings(project.id);
+			await adminN8n.navigate.toProjectSettings(project.id, 'members');
 
 			await adminN8n.projectSettings.searchForMember('Invitee');
 			await adminN8n.projectSettings.getVisiblePopoverOption(invitee.email).click();
@@ -256,7 +249,7 @@ test.describe(
 			await api.projects.addUserToProject(project.id, projectAdmin.id, 'project:admin');
 
 			const adminN8n = await n8n.start.withUser(projectAdmin);
-			await adminN8n.navigate.toProjectSettings(project.id);
+			await adminN8n.navigate.toProjectSettings(project.id, 'members');
 
 			// A project admin sees who really has access, and cannot change it.
 			await adminN8n.projectSettings.expectRowAlwaysHasAccess(
@@ -285,7 +278,7 @@ test.describe(
 
 			// The instance admin holds no relation to this project.
 			const adminN8n = await n8n.start.withUser(INSTANCE_ADMIN_CREDENTIALS);
-			await adminN8n.navigate.toProjectSettings(projectId);
+			await adminN8n.navigate.toProjectSettings(projectId, 'members');
 
 			await adminN8n.projectSettings.expectRowAlwaysHasAccess(
 				adminN8n.projectSettings.getMemberRowByEmail(INSTANCE_ADMIN_CREDENTIALS.email),
@@ -306,7 +299,7 @@ test.describe(
 			await api.projects.addUserToProject(project.id, projectAdmin.id, 'project:admin');
 
 			const adminN8n = await n8n.start.withUser(projectAdmin);
-			await adminN8n.navigate.toProjectSettings(project.id);
+			await adminN8n.navigate.toProjectSettings(project.id, 'members');
 
 			const rows = adminN8n.projectSettings.getMemberRows();
 			await expect(rows.nth(0)).toContainText(INSTANCE_OWNER_CREDENTIALS.email);
@@ -341,7 +334,8 @@ test.describe(
 			await n8n.projectSettings.expectProjectNameValue(newProjectName);
 			await n8n.projectSettings.expectProjectDescriptionValue(projectDescription);
 
-			// Verify table still shows the owner
+			// Verify the members page still shows the owner
+			await n8n.navigate.toProjectSettings(projectId, 'members');
 			await expect(
 				n8n.projectSettings.getMemberRowByEmail(INSTANCE_OWNER_CREDENTIALS.email),
 			).toHaveCount(1);

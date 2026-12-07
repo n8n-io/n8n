@@ -66,7 +66,7 @@ beforeEach(() => {
 				props: true,
 			},
 			{
-				path: '/projects/:projectId/settings',
+				path: '/projects/:projectId/settings/:section?',
 				name: VIEWS.PROJECT_SETTINGS,
 				component: { render: () => null },
 			},
@@ -215,7 +215,7 @@ it('creates an enabled configuration with the creator as reviewer', async () => 
 		),
 	);
 	await waitFor(() =>
-		expect(router.currentRoute.value.fullPath).toBe('/projects/project/settings#self-healing'),
+		expect(router.currentRoute.value.fullPath).toBe('/projects/project/settings/self-healing'),
 	);
 });
 
@@ -644,8 +644,7 @@ it('returns to project settings at the self-healing section', async () => {
 	await waitFor(() =>
 		expect(router.currentRoute.value).toMatchObject({
 			name: VIEWS.PROJECT_SETTINGS,
-			params: { projectId: 'project' },
-			hash: '#self-healing',
+			params: { projectId: 'project', section: 'self-healing' },
 		}),
 	);
 });

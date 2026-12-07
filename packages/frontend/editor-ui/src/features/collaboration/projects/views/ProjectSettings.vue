@@ -37,13 +37,9 @@ import {
 	useProjectSettingsPages,
 	type ProjectSettingsPageId,
 } from '../composables/useProjectSettingsPages';
-import ProjectPoliciesPrototype from '../components/settingsPrototype/ProjectPoliciesPrototype.vue';
-import ProjectSecretVaultsPrototype from '../components/settingsPrototype/ProjectSecretVaultsPrototype.vue';
-import ProjectSelfHealingPrototype from '../components/settingsPrototype/ProjectSelfHealingPrototype.vue';
 
 import {
 	N8nAlert,
-	N8nBadge,
 	N8nButton,
 	N8nFormInput,
 	N8nIcon,
@@ -102,10 +98,6 @@ const activePage = computed(() => {
 	return settingsPages.value.find((page) => page.id === section) ?? settingsPages.value[0] ?? null;
 });
 const isPage = (id: ProjectSettingsPageId) => activePage.value?.id === id;
-const isSamplePage = (id: ProjectSettingsPageId) => isPage(id) && !!activePage.value?.sample;
-
-/** Prototype: pools to pick from when worker pools are off on this instance. */
-const SAMPLE_WORKER_POOLS = ['eu-frankfurt', 'gpu-inference', 'long-running', 'large-payloads'];
 
 const OTEL_DOCS_URL = 'https://docs.n8n.io/hosting/logging-monitoring/opentelemetry/';
 
@@ -538,10 +530,10 @@ const DEFAULT_POOL = 'default-queue';
 
 const workerPoolItems = computed<Array<SelectOptionBase<string>>>(() => [
 	{ value: DEFAULT_POOL, label: i18n.baseText('projects.settings.workerPools.defaultQueue') },
-	...(isWorkerPoolsEnabled.value
-		? (projectsStore.currentProjectPoolSettings?.availablePools ?? [])
-		: SAMPLE_WORKER_POOLS
-	).map((pool) => ({ value: pool, label: pool })),
+	...(projectsStore.currentProjectPoolSettings?.availablePools ?? []).map((pool) => ({
+		value: pool,
+		label: pool,
+	})),
 ]);
 
 const onDefaultPoolUpdate = (value: SelectValue | undefined) => {
@@ -870,15 +862,7 @@ onMounted(async () => {
 			:show-docs-link="isPage('span-attributes')"
 			:docs-url="OTEL_DOCS_URL"
 			data-test-id="project-settings-page-header"
-		>
-			<template v-if="activePage.sample" #titleTrailing>
-				<N8nTooltip :content="i18n.baseText('projects.settings.page.sample.tooltip')">
-					<N8nBadge variant="warning" size="small" data-test-id="project-settings-sample-badge">
-						{{ i18n.baseText('projects.settings.page.sample') }}
-					</N8nBadge>
-				</N8nTooltip>
-			</template>
-		</N8nSettingsPageHeader>
+		/>
 
 		<form :class="$style.form" @submit.prevent="onSubmit">
 			<template v-if="canUpdateProject && isPage('general')">
@@ -1018,17 +1002,8 @@ onMounted(async () => {
 				</div>
 			</N8nSettingsSection>
 
-			<ProjectPoliciesPrototype
-				v-if="canUpdateProject && isPage('policies') && projectsStore.currentProject"
-				:project-id="projectsStore.currentProject.id"
-			/>
-
 			<N8nSettingsSection
-				v-if="
-					canUpdateProject &&
-					isPage('reviews') &&
-					(showWorkflowReviewSettings || isSamplePage('reviews'))
-				"
+				v-if="canUpdateProject && isPage('reviews') && showWorkflowReviewSettings"
 			>
 				<N8nSettingsRowGroup>
 					<N8nSettingsRow>
@@ -1070,15 +1045,12 @@ onMounted(async () => {
 				</N8nSettingsRowGroup>
 			</N8nSettingsSection>
 
-			<template v-if="isPage('external-secrets')">
-				<ProjectSecretVaultsPrototype v-if="isSamplePage('external-secrets')" />
-				<ProjectExternalSecrets v-else :class="$style.externalSecrets" />
-			</template>
+			<ProjectExternalSecrets v-if="isPage('external-secrets')" :class="$style.externalSecrets" />
 
-			<template v-if="canUpdateProject && isPage('self-healing') && projectsStore.currentProject">
-				<ProjectSelfHealingPrototype v-if="isSamplePage('self-healing')" />
-				<ProjectSelfHealingSection v-else :project-id="projectsStore.currentProject.id" />
-			</template>
+			<ProjectSelfHealingSection
+				v-if="canUpdateProject && isPage('self-healing') && projectsStore.currentProject"
+				:project-id="projectsStore.currentProject.id"
+			/>
 
 			<N8nSettingsSection v-if="canUpdateProject && isPage('worker-pool')">
 				<N8nSettingsRowGroup>

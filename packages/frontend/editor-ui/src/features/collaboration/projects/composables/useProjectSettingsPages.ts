@@ -1,5 +1,4 @@
 import type { RouteLocationRaw } from 'vue-router';
-import { useLocalStorage } from '@vueuse/core';
 import type { IconName } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { getResourcePermissions, type Scope } from '@n8n/permissions';
@@ -11,7 +10,6 @@ import { isSelfHealingEnabled } from '../projects.utils';
 export type ProjectSettingsPageId =
 	| 'general'
 	| 'members'
-	| 'policies'
 	| 'reviews'
 	| 'external-secrets'
 	| 'self-healing'
@@ -30,8 +28,6 @@ export type ProjectSettingsPage = {
 	to: RouteLocationRaw;
 	/** The page edits the project form, so changes wait for the save bar. */
 	usesForm: boolean;
-	/** Prototype: the feature is off on this instance, so the page shows sample data. */
-	sample: boolean;
 };
 
 export type ProjectSettingsGroup = {
@@ -39,20 +35,6 @@ export type ProjectSettingsGroup = {
 	title?: string;
 	pages: ProjectSettingsPage[];
 };
-
-/**
- * Prototype: how the panel reaches a project's settings pages. `expand` opens the
- * "Project settings" row in place; `slide` swaps the panel for the settings pages.
- */
-export type ProjectSettingsNavVariant = 'expand' | 'slide';
-
-export const projectSettingsNavVariant = useLocalStorage<ProjectSettingsNavVariant>(
-	'N8N_PROTOTYPE_PROJECT_SETTINGS_NAV',
-	'expand',
-);
-
-/** Prototype: list every settings page, also when its feature is off on this instance. */
-const SHOW_ALL_PAGES = true;
 
 const GROUP_TITLES: Record<ProjectSettingsGroupId, BaseTextKey | undefined> = {
 	general: undefined,
@@ -105,15 +87,6 @@ export function useProjectSettingsPages() {
 				available: true,
 			},
 			{
-				id: 'policies',
-				icon: 'shield-check',
-				group: 'security',
-				usesForm: false,
-				allowed: canUpdate,
-				// No project-level policies exist yet.
-				available: false,
-			},
-			{
 				id: 'reviews',
 				icon: 'badge-check',
 				group: 'security',
@@ -156,13 +129,12 @@ export function useProjectSettingsPages() {
 		];
 
 		return definitions
-			.filter((page) => page.allowed && (page.available || SHOW_ALL_PAGES))
+			.filter((page) => page.allowed && page.available)
 			.map((page) => ({
 				id: page.id,
 				icon: page.icon,
 				group: page.group,
 				usesForm: page.usesForm,
-				sample: !page.available,
 				label: i18n.baseText(`projects.settings.page.${page.id}.label` as BaseTextKey),
 				description: i18n.baseText(`projects.settings.page.${page.id}.description` as BaseTextKey),
 				to: { name: VIEWS.PROJECT_SETTINGS, params: { projectId: project.id, section: page.id } },

@@ -307,8 +307,7 @@ function back() {
 			? { name: PERSONAL_SELF_HEALING_VIEW, params: { projectId: props.projectId } }
 			: {
 					name: VIEWS.PROJECT_SETTINGS,
-					params: { projectId: props.projectId },
-					hash: '#self-healing',
+					params: { projectId: props.projectId, section: 'self-healing' },
 				},
 	);
 }

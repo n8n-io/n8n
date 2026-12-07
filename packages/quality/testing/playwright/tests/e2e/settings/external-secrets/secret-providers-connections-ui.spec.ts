@@ -165,7 +165,7 @@ test.describe(
 				n8n.secretsProviderSettings.getProviderCardProjectBadge(providerName),
 			).toBeVisible();
 
-			await n8n.navigate.toProjectSettings(projectId);
+			await n8n.navigate.toProjectSettings(projectId, 'external-secrets');
 			await expect(n8n.projectSettings.getExternalSecretsSection()).toBeVisible();
 			await expect(n8n.projectSettings.getExternalSecretsTable()).toBeVisible();
 			await expect(n8n.projectSettings.getExternalSecretsTableRow(providerName)).toBeVisible();

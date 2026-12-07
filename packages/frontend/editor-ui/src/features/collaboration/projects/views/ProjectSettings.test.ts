@@ -13,9 +13,16 @@ import {
 } from '@/__tests__/utils';
 import ProjectSettings from './ProjectSettings.vue';
 import { useProjectsStore } from '../projects.store';
-import { MODAL_CANCEL, MODAL_CLOSE, MODAL_CONFIRM, VIEWS } from '@/app/constants';
+import {
+	EnterpriseEditionFeature,
+	MODAL_CANCEL,
+	MODAL_CLOSE,
+	MODAL_CONFIRM,
+	VIEWS,
+} from '@/app/constants';
 import type { Project } from '../projects.types';
 import { ProjectTypes } from '../projects.types';
+import type { ProjectSettingsPageId } from '../composables/useProjectSettingsPages';
 import { createProjectListItem } from '../__tests__/utils';
 import { createUser } from '@/__tests__/data/users';
 import { useUsersStore } from '@n8n/stores/users.store';
@@ -23,7 +30,6 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRolesStore } from '@n8n/stores/roles.store';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import type { FrontendSettings } from '@n8n/api-types';
-import { EnterpriseEditionFeature } from '@/app/constants';
 
 // The project header reads the app navigation, which these tests do not cover.
 vi.mock('@/app/components/appNavigation/useAppNavigation', () => ({
@@ -39,6 +45,12 @@ const mockTrack = vi.fn();
 const mockShowMessage = vi.fn();
 const mockShowError = vi.fn();
 const mockRouterPush = vi.fn();
+// Shared by every useRoute() call, so a test picks the settings page before rendering
+// and can switch pages on a mounted component.
+const mockRoute = reactive({
+	params: {} as Record<string, string>,
+	query: {} as Record<string, string>,
+});
 type RouteLeaveGuard = (to: unknown, from: unknown, next: (arg?: unknown) => void) => unknown;
 let routeLeaveGuard: RouteLeaveGuard | undefined;
 const { emitters, addEmitter } = useEmitters<
@@ -75,11 +87,7 @@ vi.mock('vue-router', async () => {
 			},
 			push: mockRouterPush,
 		})),
-		useRoute: () =>
-			reactive({
-				params: {},
-				query: {},
-			}),
+		useRoute: () => mockRoute,
 		onBeforeRouteLeave: (guard: RouteLeaveGuard) => {
 			routeLeaveGuard = guard;
 		},
@@ -171,6 +179,23 @@ const getTextarea = (element: Element): HTMLTextAreaElement => {
 	return textarea;
 };
 
+const openPage = (section: ProjectSettingsPageId) => {
+	mockRoute.params.section = section;
+};
+
+/** The save bar renders its controls only while the form has unsaved changes. */
+const getSaveBar = (container: HTMLElement = document.body) =>
+	within(within(container).getByTestId('project-settings-save-bar'));
+
+const querySaveButton = (container?: HTMLElement) =>
+	getSaveBar(container).queryByTestId('settings-save-bar-save');
+
+const getSaveButton = (container?: HTMLElement) =>
+	getSaveBar(container).getByTestId('settings-save-bar-save');
+
+const getDiscardButton = (container?: HTMLElement) =>
+	getSaveBar(container).getByTestId('settings-save-bar-discard');
+
 const projects = [
 	ProjectTypes.Personal,
 	ProjectTypes.Personal,
@@ -190,6 +215,8 @@ describe('ProjectSettings', () => {
 		mockShowError.mockClear();
 		mockRouterPush.mockClear();
 		routeLeaveGuard = undefined;
+		mockRoute.params = {};
+		mockRoute.query = {};
 		mockConfirm.mockReset();
 
 		mockShowMessage.mockReturnValue({ id: 'test', close: vi.fn() });
@@ -345,20 +372,43 @@ describe('ProjectSettings', () => {
 		const { getByTestId } = renderComponent();
 		await nextTick();
 		expect(getByTestId('project-settings-container')).toBeInTheDocument();
+		// Without a section in the URL, the first page the user can open is shown
+		expect(getByTestId('project-settings-page-header')).toHaveTextContent('General');
 		const nameInput = getByTestId('project-settings-name-input');
 		const descriptionInput = getByTestId('project-settings-description-input');
 		expect(nameInput).toBeInTheDocument();
 		expect(descriptionInput).toBeInTheDocument();
-		// Save/Cancel are always rendered but disabled when clean
-		expect(getByTestId('project-settings-save-button')).toBeDisabled();
-		expect(getByTestId('project-settings-cancel-button')).toBeDisabled();
+		// The save bar only appears once there are unsaved changes
+		expect(querySaveButton()).not.toBeInTheDocument();
 		const actualName = getInput(nameInput);
 		const actualDesc = getTextarea(descriptionInput);
 		expect(actualName.value).toBe('Test Project');
 		expect(actualDesc.value).toBe('');
 	});
 
+	it('shows only the page named in the URL', async () => {
+		openPage('members');
+		const { getByTestId, queryByTestId } = renderComponent();
+		await nextTick();
+
+		expect(getByTestId('project-settings-page-header')).toHaveTextContent('Members');
+		expect(getByTestId('project-members-table')).toBeInTheDocument();
+		expect(queryByTestId('project-settings-name-input')).not.toBeInTheDocument();
+		expect(queryByTestId('project-settings-delete-button')).not.toBeInTheDocument();
+
+		openPage('general');
+		await nextTick();
+
+		expect(getByTestId('project-settings-page-header')).toHaveTextContent('General');
+		expect(getByTestId('project-settings-name-input')).toBeInTheDocument();
+		expect(queryByTestId('project-members-table')).not.toBeInTheDocument();
+	});
+
 	describe('Managed project roles', () => {
+		beforeEach(() => {
+			openPage('members');
+		});
+
 		it('disables member management and shows notice when roles are managed', async () => {
 			projectsStore.currentProject = {
 				...projectsStore.currentProject!,
@@ -428,16 +478,18 @@ describe('ProjectSettings', () => {
 				scopes: ['project:read', 'project:manageMembers'],
 				rolesManaged: false,
 			};
+			// The General page needs project:update, so asking for it falls back to Members
+			openPage('general');
 
 			const { getByTestId, queryByTestId } = renderComponent();
 			await nextTick();
 
+			expect(getByTestId('project-settings-page-header')).toHaveTextContent('Members');
 			expect(getByTestId('project-members-table')).toBeInTheDocument();
 			// Editing project details and deleting the project both need project:update
 			expect(queryByTestId('project-settings-name-input')).not.toBeInTheDocument();
 			expect(queryByTestId('project-settings-description-input')).not.toBeInTheDocument();
-			expect(queryByTestId('project-settings-save-button')).not.toBeInTheDocument();
-			expect(queryByTestId('project-settings-cancel-button')).not.toBeInTheDocument();
+			expect(querySaveButton()).not.toBeInTheDocument();
 			expect(queryByTestId('project-settings-delete-button')).not.toBeInTheDocument();
 		});
 	});
@@ -449,15 +501,15 @@ describe('ProjectSettings', () => {
 			const nameInput = getByTestId('project-settings-name-input');
 			const actualInput = getInput(nameInput);
 
-			// Dirty then cancel
+			// Dirty then discard
+			expect(querySaveButton()).not.toBeInTheDocument();
 			await userEvent.type(actualInput, ' Extra');
-			const cancelBtn1 = getByTestId('project-settings-cancel-button');
-			expect(cancelBtn1).toBeEnabled();
-			await userEvent.click(cancelBtn1);
+			const discardBtn = getDiscardButton();
+			expect(discardBtn).toBeEnabled();
+			await userEvent.click(discardBtn);
 			expect(actualInput.value).toBe('Test Project');
-			// Buttons are disabled when clean
-			expect(getByTestId('project-settings-cancel-button')).toBeDisabled();
-			expect(getByTestId('project-settings-save-button')).toBeDisabled();
+			// The save bar hides again when clean
+			expect(querySaveButton()).not.toBeInTheDocument();
 
 			// Save via Enter
 			await userEvent.type(actualInput, ' - Updated');
@@ -473,14 +525,18 @@ describe('ProjectSettings', () => {
 				expect.objectContaining({ project_id: '123', name: 'Test Project - Updated' }),
 			);
 
-			// Save via button
+			// Saving hides the save bar
+			expect(querySaveButton()).not.toBeInTheDocument();
+
+			// Save via the save bar
 			await userEvent.type(actualInput, ' Again');
-			const saveBtn = getByTestId('project-settings-save-button');
+			const saveBtn = getSaveButton();
 			expect(saveBtn).toBeEnabled();
 			await userEvent.click(saveBtn);
 			await nextTick();
 			expect(updateSpy).toHaveBeenCalledTimes(2);
 			expect(mockShowMessage).toHaveBeenCalledTimes(2);
+			expect(querySaveButton()).not.toBeInTheDocument();
 		});
 	});
 
@@ -499,9 +555,12 @@ describe('ProjectSettings', () => {
 			expect(mockShowError).toHaveBeenCalledWith(error, expect.any(String));
 			expect(mockShowMessage).not.toHaveBeenCalled();
 
+			// A failed save keeps the changes pending
+			expect(getSaveButton()).toBeEnabled();
+
 			projectsStore.updateProject.mockClear();
 			await userEvent.clear(actualInput);
-			const saveButton2 = getByTestId('project-settings-save-button');
+			const saveButton2 = getSaveButton();
 			expect(saveButton2).toBeDisabled();
 			await userEvent.click(saveButton2);
 			expect(projectsStore.updateProject).not.toHaveBeenCalled();
@@ -516,21 +575,24 @@ describe('ProjectSettings', () => {
 			const actualInput = getInput(nameInput);
 
 			await userEvent.clear(actualInput);
-			const saveButton = getByTestId('project-settings-save-button');
+			const saveButton = getSaveButton();
 			expect(saveButton).toBeDisabled();
 			await userEvent.type(actualInput, 'Valid Project Name');
 			expect(saveButton).toBeEnabled();
-			expect(getByTestId('project-settings-cancel-button')).toBeEnabled();
+			expect(getDiscardButton()).toBeEnabled();
 			await userEvent.click(saveButton);
 			await nextTick();
 			expect(updateSpy).toHaveBeenCalled();
-			// Buttons disabled when clean again
-			expect(getByTestId('project-settings-cancel-button')).toBeDisabled();
-			expect(getByTestId('project-settings-save-button')).toBeDisabled();
+			// The save bar hides when clean again
+			expect(querySaveButton()).not.toBeInTheDocument();
 		});
 	});
 
 	describe('Members table and role updates', () => {
+		beforeEach(() => {
+			openPage('members');
+		});
+
 		it('adds a member immediately and emits telemetry', async () => {
 			const addSpy = vi.spyOn(projectsStore, 'addMember').mockResolvedValue(undefined);
 			const { getByTestId } = renderComponent();
@@ -698,10 +760,12 @@ describe('ProjectSettings', () => {
 			await nextTick();
 			expect(mockShowError).toHaveBeenCalled();
 
-			// Next form save persists only name/description and succeeds
+			// Next form save, from the General page, persists only name/description and succeeds
+			openPage('general');
+			await nextTick();
 			const nameInput = wrapper.getByTestId('project-settings-name-input');
 			await userEvent.type(getInput(nameInput), ' touch');
-			await userEvent.click(wrapper.getByTestId('project-settings-save-button'));
+			await userEvent.click(getSaveButton());
 			await nextTick();
 			const lastCall = projectsStore.updateProject.mock.calls.pop();
 			const payload = lastCall?.[1];
@@ -730,12 +794,12 @@ describe('ProjectSettings', () => {
 				expect.objectContaining({ project_id: '123', target_user_id: '1' }),
 			);
 
-			// Buttons disabled when no form edits
-			expect(queryByTestId('project-settings-save-button')).toBeDisabled();
-			expect(queryByTestId('project-settings-cancel-button')).toBeDisabled();
+			// Removing a member saves immediately, so there is nothing left to save
+			expect(querySaveButton()).not.toBeInTheDocument();
 		});
 
 		it('saves only name and description with Save button', async () => {
+			openPage('general');
 			const wrapper = renderComponent();
 			await nextTick();
 
@@ -746,7 +810,7 @@ describe('ProjectSettings', () => {
 			await userEvent.type(descInput.querySelector('textarea')!, 'New description');
 
 			// Save
-			await userEvent.click(wrapper.getByTestId('project-settings-save-button'));
+			await userEvent.click(getSaveButton());
 			await nextTick();
 
 			expect(projectsStore.updateProject).toHaveBeenCalled();
@@ -802,6 +866,10 @@ describe('ProjectSettings', () => {
 	});
 
 	describe('User search for member invitation', () => {
+		beforeEach(() => {
+			openPage('members');
+		});
+
 		it.each(['keyboard', 'mouse'])(
 			'adds consecutive members after a %s selection without clicking the input again',
 			async (selectionMethod) => {
@@ -1001,7 +1069,7 @@ describe('ProjectSettings', () => {
 			expect(projectsStore.updateProject).toHaveBeenCalledWith('123', {
 				icon: { type: 'icon', value: 'zap' },
 			});
-			expect(getByTestId('project-settings-save-button')).toBeEnabled();
+			expect(getSaveButton()).toBeEnabled();
 		};
 
 		const leave = async (response?: string) => {
@@ -1064,7 +1132,7 @@ describe('ProjectSettings', () => {
 
 			expect(mockShowError).toHaveBeenCalledWith(error, expect.any(String));
 			expect(next).toHaveBeenCalledExactlyOnceWith(false);
-			expect(getByTestId('project-settings-save-button')).toBeEnabled();
+			expect(getSaveButton()).toBeEnabled();
 		});
 
 		it('does not ask when there are no unsaved changes', async () => {
@@ -1098,15 +1166,20 @@ describe('ProjectSettings', () => {
 			const actualDesc = descInput.querySelector('textarea')!;
 			expect(actualName.value).toBe('Test Project');
 			expect(actualDesc.value).toBe('');
-			const updatedProject = {
+			projectsStore.currentProject = {
 				...projectsStore.currentProject!,
 				name: 'Updated Project',
 				description: 'Updated description',
 			};
-			projectsStore.setCurrentProject(updatedProject);
 			await nextTick();
 			expect(nameInput).toBeInTheDocument();
 			expect(descInput).toBeInTheDocument();
+			expect(actualName.value).toBe('Updated Project');
+			expect(actualDesc.value).toBe('Updated description');
+
+			// The members page of the same project stays usable
+			openPage('members');
+			await nextTick();
 			expect(getByTestId('project-members-select')).toBeInTheDocument();
 		});
 	});
@@ -1115,16 +1188,22 @@ describe('ProjectSettings', () => {
 		beforeEach(() => {
 			settingsStore.isOtelCustomSpanAttributesEnabled = true;
 			projectsStore.updateProject.mockResolvedValue(undefined);
+			openPage('span-attributes');
 		});
 
 		it('should not render telemetry tags section when OTel is disabled', () => {
 			settingsStore.isOtelCustomSpanAttributesEnabled = false;
-			const { queryByTestId } = renderComponent();
+			const { getByTestId, queryByTestId } = renderComponent();
 			expect(queryByTestId('project-telemetry-tag-add')).not.toBeInTheDocument();
+			// The page is unavailable, so the first page is shown instead
+			expect(getByTestId('project-settings-page-header')).toHaveTextContent('General');
 		});
 
 		it('should render telemetry tags section when OTel is enabled', () => {
 			const { getByTestId } = renderComponent();
+			expect(getByTestId('project-settings-page-header')).toHaveTextContent(
+				'Custom span attributes',
+			);
 			expect(getByTestId('project-telemetry-tag-add')).toBeInTheDocument();
 		});
 
@@ -1179,7 +1258,7 @@ describe('ProjectSettings', () => {
 
 			expect(getByTestId('project-telemetry-tag-key-error')).toBeInTheDocument();
 
-			await userEvent.click(getByTestId('project-settings-cancel-button'));
+			await userEvent.click(getDiscardButton());
 			await nextTick();
 
 			expect(queryByTestId('project-telemetry-tag-key-error')).not.toBeInTheDocument();
@@ -1209,17 +1288,18 @@ describe('ProjectSettings', () => {
 			await userEvent.click(getByTestId('project-telemetry-tag-add'));
 			await nextTick();
 
-			expect(getByTestId('project-settings-save-button')).toBeDisabled();
+			expect(getSaveButton()).toBeDisabled();
 		});
 
 		it('should not include customTelemetryTags in payload when OTel is disabled', async () => {
 			settingsStore.isOtelCustomSpanAttributesEnabled = false;
+			openPage('general');
 			const updateSpy = vi.spyOn(projectsStore, 'updateProject').mockResolvedValue(undefined);
 			const { getByTestId } = renderComponent();
 
 			const nameInput = getByTestId('project-settings-name-input');
 			await userEvent.type(getInput(nameInput), ' Updated');
-			await userEvent.click(getByTestId('project-settings-save-button'));
+			await userEvent.click(getSaveButton());
 			await nextTick();
 
 			expect(updateSpy).toHaveBeenCalledWith(
@@ -1253,7 +1333,7 @@ describe('ProjectSettings', () => {
 			await userEvent.type(valueInput, 'production');
 			await nextTick();
 
-			await userEvent.click(getByTestId('project-settings-save-button'));
+			await userEvent.click(getSaveButton());
 			await nextTick();
 
 			expect(updateSpy).toHaveBeenCalledWith(
@@ -1286,18 +1366,21 @@ describe('ProjectSettings', () => {
 			projectsStore.fetchProjectWorkflowReviewSettings.mockResolvedValue(undefined);
 			projectsStore.updateProject.mockResolvedValue(undefined);
 			projectsStore.updateCurrentProjectWorkflowReviewSettings.mockResolvedValue(undefined);
+			openPage('reviews');
 		});
 
 		it('shows Require approval and saves a changed value', async () => {
 			const { getByTestId, findByRole } = renderComponent();
 			await nextTick();
 
+			expect(getByTestId('project-settings-page-header')).toHaveTextContent('Reviews');
 			const requireApproval = getByTestId('project-settings-require-approval-select');
 			expect(requireApproval).toHaveTextContent('Set per workflow');
+			expect(querySaveButton()).not.toBeInTheDocument();
 
 			await userEvent.click(requireApproval);
 			await userEvent.click(await findByRole('option', { name: 'Always required' }));
-			await userEvent.click(getByTestId('project-settings-save-button'));
+			await userEvent.click(getSaveButton());
 
 			expect(projectsStore.updateCurrentProjectWorkflowReviewSettings).toHaveBeenCalledWith('123', {
 				requiredByProject: true,
@@ -1312,11 +1395,12 @@ describe('ProjectSettings', () => {
 			],
 		])('sends no workflow review setting on a name-only save when %s', async (_case, settings) => {
 			projectsStore.currentProjectWorkflowReviewSettings = settings;
+			openPage('general');
 			const { getByTestId } = renderComponent();
 			await nextTick();
 
 			await userEvent.type(getInput(getByTestId('project-settings-name-input')), ' Renamed');
-			await userEvent.click(getByTestId('project-settings-save-button'));
+			await userEvent.click(getSaveButton());
 
 			expect(projectsStore.updateProject).toHaveBeenCalled();
 			expect(projectsStore.updateCurrentProjectWorkflowReviewSettings).not.toHaveBeenCalled();
@@ -1329,11 +1413,15 @@ describe('ProjectSettings', () => {
 			await vi.waitFor(() =>
 				expect(projectsStore.fetchProjectWorkflowReviewSettings).toHaveBeenCalledWith('123'),
 			);
-
-			await userEvent.type(getInput(getByTestId('project-settings-name-input')), ' Renamed');
-			await userEvent.click(getByTestId('project-settings-save-button'));
+			await nextTick();
 
 			expect(queryByTestId('project-settings-require-approval-select')).not.toBeInTheDocument();
+
+			openPage('general');
+			await nextTick();
+			await userEvent.type(getInput(getByTestId('project-settings-name-input')), ' Renamed');
+			await userEvent.click(getSaveButton());
+
 			expect(projectsStore.updateProject).toHaveBeenCalled();
 			expect(projectsStore.updateCurrentProjectWorkflowReviewSettings).not.toHaveBeenCalled();
 		});
@@ -1441,22 +1529,28 @@ describe('ProjectSettings', () => {
 			expect(queryByTestId('project-settings-delete-button')).not.toBeInTheDocument();
 		});
 
-		it('hides the save and cancel buttons', async () => {
-			const { queryByTestId } = renderComponent();
+		it('keeps the save bar hidden', async () => {
+			renderComponent();
 			await nextTick();
 
-			expect(queryByTestId('project-settings-save-button')).not.toBeInTheDocument();
-			expect(queryByTestId('project-settings-cancel-button')).not.toBeInTheDocument();
+			expect(querySaveButton()).not.toBeInTheDocument();
 		});
 
 		it('renders the external secrets section', async () => {
 			const { getByTestId } = renderComponent();
 			await nextTick();
 
+			expect(getByTestId('project-settings-page-header')).toHaveTextContent(
+				'External secret vaults',
+			);
 			expect(getByTestId('external-secrets-section')).toBeInTheDocument();
 		});
 	});
 	describe('member order and pagination', () => {
+		beforeEach(() => {
+			openPage('members');
+		});
+
 		const member = (id: string, firstName: string | null, lastName: string | null) => ({
 			id,
 			firstName,
@@ -1601,6 +1695,10 @@ describe('ProjectSettings', () => {
 		});
 	});
 	describe('members with access from a global role', () => {
+		beforeEach(() => {
+			openPage('members');
+		});
+
 		const ownerImplicitMember = {
 			id: 'owner-1',
 			email: 'olive@example.com',

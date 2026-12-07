@@ -675,7 +675,7 @@ const onSelect = (action: string, source: CreateSource) => {
 									<button
 										type="button"
 										:class="[$style.pagePathMenuButton, $style.pagePathRootButton]"
-										:title="projectName"
+										:title="projectName ?? undefined"
 										:aria-label="
 											i18n.baseText('appNavigation.projectSwitcher.label', {
 												interpolate: { project: pathProject.label },

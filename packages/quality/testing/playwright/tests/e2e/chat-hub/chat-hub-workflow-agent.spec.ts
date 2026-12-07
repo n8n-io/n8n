@@ -83,7 +83,7 @@ test.describe(
 			await expect(memberN8n.chatHubWorkflowAgents.getEmptyText()).toBeVisible();
 
 			// Add member user to the project with project chat user role
-			await n8n.navigate.toProjectSettings(project.id);
+			await n8n.navigate.toProjectSettings(project.id, 'members');
 			await n8n.projectSettings.getMembersSearchInput().click();
 			await n8n.projectSettings.getVisiblePopoverOption(memberEmail).click();
 			await expect(n8n.projectSettings.getMembersTable()).toContainText(memberEmail);

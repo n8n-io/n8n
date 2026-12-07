@@ -34,16 +34,10 @@ export class SidebarPage extends BasePage {
 		await this.page.waitForURL(PROJECT_ROUTE);
 	}
 
-	/**
-	 * The page links of the open project or Overview, in the docked panel. In the Projects
-	 * panel, other expanded projects list the same links, so only the open project counts.
-	 */
+	/** The page links of the open project or Overview, in the docked panel. */
 	getPageLink(label: string): Locator {
 		return this.getDockedPanel()
-			.locator(
-				'[data-test-id^="app-nav-section-"] [data-test-id="app-nav-link"], ' +
-					'[data-test-id="app-nav-projects-project"][data-current="true"] [data-test-id="app-nav-link"]',
-			)
+			.locator('[data-test-id^="app-nav-section-"] [data-test-id="app-nav-link"]')
 			.filter({ hasText: new RegExp(`^\\s*${label}\\s*$`) });
 	}
 
@@ -57,38 +51,22 @@ export class SidebarPage extends BasePage {
 		await this.getPageLink('Credentials').click();
 	}
 
-	getProjectsList(): Locator {
-		return this.container.getByTestId('app-nav-projects-list');
-	}
-
-	/** The Projects rail item docks a panel that lists every project. */
-	async openProjectsPanel(): Promise<void> {
-		await this.container.getByTestId('app-nav-projects').click();
-		await expect(this.getProjectsList()).toBeVisible();
-	}
-
-	/** The menu item inside the create row, which carries its disabled state */
+	/** The rail button that creates a team project; it carries its disabled state. */
 	getCreateProjectButton(): Locator {
-		return this.getProjectsList().getByTestId('app-nav-projects-create').getByRole('menuitem');
+		return this.container.getByTestId('app-nav-create-project');
 	}
 
-	/** The team projects of the Projects panel. Only they have a pin button; Personal does not. */
+	/** The team projects on the rail, starred or not. Personal has an item of its own. */
 	getProjectMenuItems(): Locator {
-		return this.getProjectsList().locator(
-			'[data-test-id="app-nav-projects-project"]:has([data-test-id="app-nav-projects-pin"])',
-		);
+		return this.container.getByTestId('app-nav-rail').getByTestId('app-nav-project');
 	}
 
-	/** Open the Workflows page of a project from the Projects panel. */
+	/** Open a team project from the rail. Its item goes to the project's Workflows page. */
 	async clickProjectMenuItem(projectName: string) {
-		await this.openProjectsPanel();
-		const project = this.getProjectsList()
-			.getByTestId('app-nav-projects-project')
-			.filter({ hasText: projectName });
-		// The project of the open page is already expanded, and a click would fold it.
-		const toggle = project.getByTestId('app-nav-projects-toggle');
-		if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
-		await project.getByTestId('app-nav-link').filter({ hasText: 'Workflows' }).click();
+		// Each project item is named after its project, also when the rail shows icons only.
+		await this.getProjectMenuItems()
+			.and(this.page.getByLabel(projectName, { exact: true }))
+			.click();
 		await this.page.waitForURL(PROJECT_ROUTE);
 	}
 

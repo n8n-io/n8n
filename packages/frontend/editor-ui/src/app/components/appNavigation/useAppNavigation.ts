@@ -51,18 +51,16 @@ import {
 	type RecentChatItem,
 } from '@/features/agents/n8nChatPage/mergeRecentChats';
 import {
-	projectSettingsNavVariant,
 	useProjectSettingsPages,
 	type ProjectSettingsPage,
 } from '@/features/collaboration/projects/composables/useProjectSettingsPages';
-import { isRailGrouped, projectsNavVariant } from './projectsNavVariant';
 
 export type AppNavRailItem = {
 	id: string;
 	label: string;
 	icon: IconOrEmoji;
-	/** Where the item goes. An item without a route opens its panel instead. */
-	to?: RouteLocationRaw;
+	/** Where the item goes */
+	to: RouteLocationRaw;
 	/**
 	 * `main` items sit above the divider, `favorite` and `project` items below it, and `footer`
 	 * items at the bottom of the rail, above the account menu.
@@ -73,7 +71,7 @@ export type AppNavRailItem = {
 	link?: { active: boolean };
 };
 
-/** A starred project or page, in the rail variant's Favorites */
+/** A starred project or page, in the rail's Favorites */
 export type AppNavFavorite = {
 	/** The rail item's id; a starred project keeps the id of its project item. */
 	id: string;
@@ -114,10 +112,6 @@ export type AppNavSection = {
 	title?: string;
 	viewAll?: { label: string; to: RouteLocationRaw };
 	links: AppNavLink[];
-	/** Shown in place of the links while the section has none. */
-	emptyText?: string;
-	/** A row under the links that opens in place to list more sections. */
-	disclosure?: { label: string; icon: IconName; open: boolean; sections: AppNavSection[] };
 };
 
 /** The panel of the active rail item shows another set of pages, behind a back row. */
@@ -128,28 +122,23 @@ export type AppNavPanelOverride = {
 
 type NavProject = { id: string; type?: string; scopes?: Scope[] };
 
-/** A project in the Projects panel, with its pages */
+/** A project of the user, with its pages */
 export type AppNavProject = {
 	id: string;
 	label: string;
 	icon: IconOrEmoji;
 	isPersonal: boolean;
-	/** The project has an item of its own in the rail. */
-	isPinned: boolean;
 	/** The current page belongs to the project. */
 	isCurrent: boolean;
 	/** The workflows of the project, the page that opens the project */
 	to: RouteLocationRaw;
 	links: AppNavLink[];
-	/** The pages as the project's panel groups them, with the settings pages under a disclosure */
-	sections: AppNavSection[];
 };
 
 export const ASSISTANT_ITEM_ID = 'assistant';
 export const OVERVIEW_ITEM_ID = 'overview';
 export const INBOX_ITEM_ID = 'inbox';
 export const SETTINGS_ITEM_ID = 'settings';
-export const PROJECTS_ITEM_ID = 'projects';
 export const PROJECT_ITEM_PREFIX = 'project:';
 export const FAVORITE_ITEM_PREFIX = 'favorite:';
 
@@ -281,16 +270,6 @@ export function useAppNavigation() {
 			.sort((a, b) => (a.name ?? '').localeCompare(b.name ?? ''));
 	});
 
-	// A starred project is pinned to the rail, in the order the user pinned it, so a new pin
-	// goes to the end. The server lists the newest favorite first.
-	const pinnedProjects = computed(() => {
-		const byId = new Map(teamProjects.value.map((project) => [project.id, project]));
-		return [...favoritesStore.projectFavoriteIds].reverse().flatMap((id) => {
-			const project = byId.get(id);
-			return project ? [project] : [];
-		});
-	});
-
 	const projectIcon = (icon: unknown): IconOrEmoji =>
 		isIconOrEmoji(icon) ? icon : DEFAULT_PROJECT_ICON;
 
@@ -323,11 +302,10 @@ export function useAppNavigation() {
 	});
 
 	/**
-	 * The rail variant's Favorites: starred projects and pages in the order the user starred
-	 * them, so a new star goes to the end. The server lists the newest favorite first.
+	 * The rail's Favorites: starred projects and pages in the order the user starred them, so
+	 * a new star goes to the end. The server lists the newest favorite first.
 	 */
 	const favorites = computed<AppNavFavorite[]>(() => {
-		if (projectsNavVariant.value !== 'rail') return [];
 		const teamById = new Map(teamProjects.value.map((project) => [project.id, project]));
 		return [...favoritesStore.favorites].reverse().flatMap<AppNavFavorite>((favorite) => {
 			if (favorite.resourceType === 'project') {
@@ -389,30 +367,7 @@ export function useAppNavigation() {
 				testId: 'app-nav-inbox',
 			});
 		}
-		// Lists every project by name. Without team projects, Personal is the only project. The
-		// rail variant lists every project in the rail instead.
-		if (projectsStore.isTeamProjectFeatureEnabled && projectsNavVariant.value === 'panel') {
-			items.push({
-				id: PROJECTS_ITEM_ID,
-				label: i18n.baseText('projects.menu.title'),
-				icon: { type: 'icon', value: 'box' },
-				group: 'main',
-				testId: 'app-nav-projects',
-			});
-		}
-
-		// Without names, one item under the divider stands for every favorite and project.
-		if (isRailGrouped.value) {
-			items.push({
-				id: PROJECTS_ITEM_ID,
-				label: i18n.baseText('appNavigation.favoritesAndProjects'),
-				icon: { type: 'icon', value: 'box' },
-				group: 'project',
-				testId: 'app-nav-projects',
-			});
-			return [...items, ...footerItems()];
-		}
-
+		// The favorites, then Personal and every team project, each with an item of its own.
 		for (const favorite of favorites.value) {
 			items.push({
 				id: favorite.id,
@@ -438,11 +393,7 @@ export function useAppNavigation() {
 		}
 		// A starred project moves up to Favorites.
 		const starred = new Set(favorites.value.flatMap((favorite) => favorite.projectId ?? []));
-		const railProjects =
-			projectsNavVariant.value === 'rail'
-				? teamProjects.value.filter((project) => !starred.has(project.id))
-				: pinnedProjects.value;
-		for (const project of railProjects) {
+		for (const project of teamProjects.value.filter((entry) => !starred.has(entry.id))) {
 			items.push({
 				id: projectItemId(project.id),
 				label: project.name ?? '',
@@ -495,13 +446,6 @@ export function useAppNavigation() {
 		if (projectId) {
 			const id = projectItemId(projectId);
 			if (railItems.value.some((item) => item.id === id)) return id;
-			// A project without a rail item of its own belongs to the Projects item.
-			const isOwnProject =
-				projectId === projectsStore.personalProject?.id ||
-				teamProjects.value.some((project) => project.id === projectId);
-			if (isOwnProject && railItems.value.some((item) => item.id === PROJECTS_ITEM_ID)) {
-				return PROJECTS_ITEM_ID;
-			}
 		}
 		return OVERVIEW_ITEM_ID;
 	});
@@ -509,13 +453,10 @@ export function useAppNavigation() {
 	const isInProjectSettings = (projectId: string) =>
 		routeName.value === VIEWS.PROJECT_SETTINGS && routeProjectId.value === projectId;
 
-	/** In the slide variant, the project's settings pages take over the panel. */
+	/** On a team project's settings page, the settings pages take over the project's panel. */
 	const panelOverride = computed<AppNavPanelOverride | null>(() => {
 		const projectId = routeProjectId.value;
-		if (projectSettingsNavVariant.value !== 'slide' || !projectId) return null;
-		if (!isInProjectSettings(projectId)) return null;
-		// The Projects panel shows its own list.
-		if (activeItemId.value === PROJECTS_ITEM_ID) return null;
+		if (!projectId || !isInProjectSettings(projectId)) return null;
 		const project = projectsStore.myProjects.find((p) => p.id === projectId);
 		if (project?.type !== ProjectTypes.Team) return null;
 		return {
@@ -699,25 +640,6 @@ export function useAppNavigation() {
 		);
 	}
 
-	/**
-	 * The starred workflows, agents, data tables and folders, in the order the user starred
-	 * them. Starred projects are not listed: they come first in the rail instead.
-	 */
-	function favoritesSection(): AppNavSection {
-		const links = favoritesStore.favorites.flatMap<AppNavLink>((favorite) => {
-			const link = favoriteResourceLinks.value.get(
-				`${favorite.resourceType}:${favorite.resourceId}`,
-			);
-			return link ? [link] : [];
-		});
-		return {
-			id: 'overview-favorites',
-			title: i18n.baseText('favorites.menu.title'),
-			links,
-			emptyText: i18n.baseText('appNavigation.favorites.empty'),
-		};
-	}
-
 	function sectionsFor(itemId: string | null | undefined): AppNavSection[] {
 		if (!itemId) return [];
 		if (itemId === ASSISTANT_ITEM_ID) return assistantSections();
@@ -733,12 +655,11 @@ export function useAppNavigation() {
 					active: SHARED_ROUTES.has(routeName.value),
 				});
 			}
-			const overview: AppNavSection = { id: 'overview-pages', links: pages };
-			// The rail variant lists the favorites in the rail, above the projects.
-			return projectsNavVariant.value === 'rail' ? [overview] : [overview, favoritesSection()];
+			// The rail lists the favorites, above the projects.
+			return [{ id: 'overview-pages', links: pages }];
 		}
-		// The Inbox and Projects panels show their own lists instead of links.
-		if (itemId === INBOX_ITEM_ID || itemId === PROJECTS_ITEM_ID) return [];
+		// The Inbox panel shows its own list instead of links.
+		if (itemId === INBOX_ITEM_ID) return [];
 		if (itemId.startsWith(PROJECT_ITEM_PREFIX)) {
 			const project = findProject(itemId.slice(PROJECT_ITEM_PREFIX.length));
 			if (!project) return [];
@@ -779,7 +700,7 @@ export function useAppNavigation() {
 		}));
 	}
 
-	/** A team project's pages, with "Project settings" shaped by the navigation variant. */
+	/** A team project's pages. "Project settings" opens its pages in place of the panel's. */
 	function teamProjectSections(
 		itemId: string,
 		project: NavProject,
@@ -790,20 +711,6 @@ export function useAppNavigation() {
 		if (!settingsLink || settingsLinks.length === 0) return [{ id: `${itemId}-pages`, links }];
 
 		const resources = links.filter((link) => link !== settingsLink);
-		if (projectSettingsNavVariant.value === 'expand') {
-			return [
-				{
-					id: `${itemId}-pages`,
-					links: resources,
-					disclosure: {
-						label: settingsLink.label,
-						icon: 'settings',
-						open: isInProjectSettings(project.id),
-						sections: [{ id: `${itemId}-settings`, links: settingsLinks }],
-					},
-				},
-			];
-		}
 		return [
 			{
 				id: `${itemId}-pages`,
@@ -850,7 +757,6 @@ export function useAppNavigation() {
 
 	/** Every project of the user, Personal first, each with its pages */
 	const projects = computed<AppNavProject[]>(() => {
-		const pinned = new Set(favoritesStore.projectFavoriteIds);
 		const entries: AppNavProject[] = [];
 		const personal = projectsStore.personalProject;
 		if (personal) {
@@ -859,11 +765,9 @@ export function useAppNavigation() {
 				label: i18n.baseText('projects.menu.personal'),
 				icon: { type: 'icon', value: 'user' },
 				isPersonal: true,
-				isPinned: true,
 				isCurrent: currentProjectId.value === personal.id,
 				to: projectRoute(personal.id),
 				links: pageLinks('project', personal),
-				sections: projectSections(projectItemId(personal.id), personal),
 			});
 		}
 		for (const project of teamProjects.value) {
@@ -872,38 +776,25 @@ export function useAppNavigation() {
 				label: project.name ?? '',
 				icon: projectIcon(project.icon),
 				isPersonal: false,
-				isPinned: pinned.has(project.id),
 				isCurrent: currentProjectId.value === project.id,
 				to: projectRoute(project.id),
 				links: pageLinks('project', project),
-				sections: projectSections(projectItemId(project.id), project),
 			});
 		}
 		return entries;
 	});
 
 	/**
-	 * The open page and the page its title path starts from: the rail item, or the project
-	 * for a project without a rail item of its own. `pages` are the pages the title can switch
-	 * to: a project's pages, or the pages listed with the open one.
+	 * The open page and the rail item its title path starts from. `pages` are the pages the
+	 * title can switch to: a project's pages, or the pages listed with the open one.
 	 */
 	const currentLocation = computed<
 		| { rootTo: RouteLocationRaw; page: AppNavLink; pages: AppNavLink[]; project?: AppNavProject }
 		| undefined
 	>(() => {
 		const itemId = activeItemId.value;
-		if (itemId === PROJECTS_ITEM_ID) {
-			const project = projects.value.find((entry) => entry.isCurrent);
-			const page = project?.links.find((link) => link.active);
-			return project && page
-				? { rootTo: projectRoute(project.id), page, pages: project.links, project }
-				: undefined;
-		}
 		const rootTo = railItemById(itemId)?.to;
-		const linkSets = sectionsFor(itemId).flatMap((section) => [
-			section.links,
-			...(section.disclosure?.sections.map((nested) => nested.links) ?? []),
-		]);
+		const linkSets = sectionsFor(itemId).map((section) => section.links);
 		const openSet = linkSets.find((links) => links.some((link) => link.active));
 		const page = openSet?.find((link) => link.active);
 		if (!rootTo || !openSet || !page) return undefined;
