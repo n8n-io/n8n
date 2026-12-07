@@ -13,7 +13,7 @@
 						"content": "Send welcome email to john@gmail.com"
 					}
 				],
-				"model": "gpt-5-mini",
+				"model": "gpt-6.1-terra",
 				"stream": false,
 				"tools": [
 					{
@@ -100,7 +100,7 @@
 				"instructions": null,
 				"max_output_tokens": null,
 				"max_tool_calls": null,
-				"model": "gpt-5-mini-2025-08-07",
+				"model": "gpt-6.1-terra",
 				"output": [
 					{
 						"id": "rs_0d23c6d00dcfbae200697357a7c430819085e20f2f1ec1bb05",

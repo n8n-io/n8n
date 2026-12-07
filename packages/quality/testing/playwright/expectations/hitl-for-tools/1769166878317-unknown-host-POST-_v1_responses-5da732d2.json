@@ -29,7 +29,7 @@
 						"output": "[{\"response\":\"Email sent\"}]"
 					}
 				],
-				"model": "gpt-5-mini",
+				"model": "gpt-6.1-terra",
 				"stream": false,
 				"tools": [
 					{
@@ -116,7 +116,7 @@
 				"instructions": null,
 				"max_output_tokens": null,
 				"max_tool_calls": null,
-				"model": "gpt-5-mini-2025-08-07",
+				"model": "gpt-6.1-terra",
 				"output": [
 					{
 						"id": "rs_0c767ce8a378ddc500697357b243a081938cba8184d50789df",
