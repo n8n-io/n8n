@@ -33,8 +33,8 @@ const processNullishValueFunction = (version: number) => {
 };
 
 // Keep literal own keys (such as flat dotted CSV headers), otherwise parse nested or bracket paths
-function getSkipFieldPath(entry: IDataObject, field: string): string[] {
-	if (Object.hasOwn(entry, field)) {
+function getSkipFieldPath(entry1: IDataObject, entry2: IDataObject, field: string): string[] {
+	if (Object.hasOwn(entry1, field) || Object.hasOwn(entry2, field)) {
 		return [field];
 	}
 
@@ -102,10 +102,10 @@ function compareItems(
 				const isWholeKeySkipped = skipFields.includes(key);
 
 				if (isDotNotationEnabled && !isWholeKeySkipped) {
-					// Parse dotted skipFields into path segments so lodash traverses nested keys instead of matching literal dotted keys
+					// Resolve dotted skipFields with the same own-key precedence as findMatches() so routing and reporting stay aligned
 					const skippedFieldPaths = skipFields
 						.filter((field) => field.includes('.'))
-						.map((field) => toPath(field))
+						.map((field) => getSkipFieldPath(item1.json, item2.json, field))
 						.filter((path) => path.length > 1 && path[0] === key)
 						.map((path) => path.slice(1));
 
@@ -343,8 +343,9 @@ export function findMatches(
 					entryFromInput2 = cloneDeep(entryFromInput2);
 
 					skipFields.forEach((field) => {
-						unset(entryFromInput1, getSkipFieldPath(entryFromInput1, field));
-						unset(entryFromInput2, getSkipFieldPath(entryFromInput2, field));
+						const fieldPath = getSkipFieldPath(entryMatches.entry.json, match.json, field);
+						unset(entryFromInput1, fieldPath);
+						unset(entryFromInput2, fieldPath);
 					});
 				}
 			}

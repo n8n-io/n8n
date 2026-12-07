@@ -376,5 +376,217 @@ describe('Test Compare Datasets Node utils', () => {
 				},
 			});
 		});
+
+		it('should keep nested differences in Different when both inputs have an own literal top-level key matching skipFields', () => {
+			const inputA: INodeExecutionData[] = [
+				{
+					json: {
+						id: 1,
+						meta: { stats: { at: 1 } },
+						'meta.stats.at': 'paid',
+					},
+				},
+			];
+			const inputB: INodeExecutionData[] = [
+				{
+					json: {
+						id: 1,
+						meta: { stats: { at: 2 } },
+						'meta.stats.at': 'paid',
+					},
+				},
+			];
+
+			const [inAOnly, same, different, inBOnly] = findMatches(
+				inputA,
+				inputB,
+				matchFields,
+				v23Options,
+			);
+
+			expect(inAOnly).toHaveLength(0);
+			expect(same).toHaveLength(0);
+			expect(different).toHaveLength(1);
+			expect(inBOnly).toHaveLength(0);
+			expect(different[0].json.same).toEqual({
+				id: 1,
+				'meta.stats.at': 'paid',
+			});
+			expect(different[0].json.different).toEqual({
+				meta: {
+					inputA: { stats: { at: 1 } },
+					inputB: { stats: { at: 2 } },
+				},
+			});
+			expect(different[0].json.skipped).toBeUndefined();
+		});
+
+		it('should skip only the own literal top-level key when both literal and nested paths differ', () => {
+			const inputA: INodeExecutionData[] = [
+				{
+					json: {
+						id: 1,
+						meta: { stats: { at: 1 } },
+						'meta.stats.at': 'paid',
+					},
+				},
+			];
+			const inputB: INodeExecutionData[] = [
+				{
+					json: {
+						id: 1,
+						meta: { stats: { at: 2 } },
+						'meta.stats.at': 'pending',
+					},
+				},
+			];
+
+			const [, same, different] = findMatches(inputA, inputB, matchFields, v23Options);
+
+			expect(same).toHaveLength(0);
+			expect(different).toHaveLength(1);
+			expect(different[0].json.different).toEqual({
+				meta: {
+					inputA: { stats: { at: 1 } },
+					inputB: { stats: { at: 2 } },
+				},
+			});
+			expect(different[0].json.skipped).toEqual({
+				'meta.stats.at': { inputA: 'paid', inputB: 'pending' },
+			});
+		});
+
+		it('should route to Same when only one input has the own literal dotted skipField and nested values match', () => {
+			const inputA: INodeExecutionData[] = [
+				{
+					json: {
+						id: 1,
+						'a.b': 'flat',
+						a: { b: 1 },
+					},
+				},
+			];
+			const inputB: INodeExecutionData[] = [
+				{
+					json: {
+						id: 1,
+						a: { b: 1 },
+					},
+				},
+			];
+
+			const [inAOnly, same, different, inBOnly] = findMatches(inputA, inputB, matchFields, {
+				...v23Options,
+				skipFields: 'a.b',
+			});
+
+			expect(inAOnly).toHaveLength(0);
+			expect(same).toHaveLength(1);
+			expect(different).toHaveLength(0);
+			expect(inBOnly).toHaveLength(0);
+		});
+
+		it('should keep nested differences on both sides when only one input has the own literal dotted skipField', () => {
+			const inputA: INodeExecutionData[] = [
+				{
+					json: {
+						id: 1,
+						'a.b': 'flat',
+						a: { b: 1 },
+					},
+				},
+			];
+			const inputB: INodeExecutionData[] = [
+				{
+					json: {
+						id: 1,
+						a: { b: 2 },
+					},
+				},
+			];
+
+			const [, same, different] = findMatches(inputA, inputB, matchFields, {
+				...v23Options,
+				skipFields: 'a.b',
+			});
+
+			expect(same).toHaveLength(0);
+			expect(different).toHaveLength(1);
+			expect(different[0].json.different).toEqual({
+				a: {
+					inputA: { b: 1 },
+					inputB: { b: 2 },
+				},
+			});
+			expect(different[0].json.skipped).toEqual({
+				'a.b': { inputA: 'flat', inputB: null },
+			});
+		});
+
+		it('should not create a nested skipped entry when only input A has the literal dotted skipField and input B lacks both keys', () => {
+			const inputA: INodeExecutionData[] = [
+				{
+					json: {
+						id: 1,
+						'a.b': 'flat',
+						a: { b: 1 },
+					},
+				},
+			];
+			const inputB: INodeExecutionData[] = [{ json: { id: 1 } }];
+
+			const [, same, different] = findMatches(inputA, inputB, matchFields, {
+				...v23Options,
+				skipFields: 'a.b',
+			});
+
+			expect(same).toHaveLength(0);
+			expect(different).toHaveLength(1);
+			expect(different[0].json.different).toEqual({
+				a: {
+					inputA: { b: 1 },
+					inputB: null,
+				},
+			});
+			expect(different[0].json.skipped).toEqual({
+				'a.b': { inputA: 'flat', inputB: null },
+			});
+		});
+
+		it('should not fall through to nested paths when a literal dotted skipField is listed twice', () => {
+			const inputA: INodeExecutionData[] = [
+				{
+					json: {
+						id: 1,
+						meta: { stats: { at: 1 } },
+						'meta.stats.at': 'paid',
+					},
+				},
+			];
+			const inputB: INodeExecutionData[] = [
+				{
+					json: {
+						id: 1,
+						meta: { stats: { at: 2 } },
+						'meta.stats.at': 'paid',
+					},
+				},
+			];
+
+			const [, same, different] = findMatches(inputA, inputB, matchFields, {
+				...v23Options,
+				skipFields: 'meta.stats.at, meta.stats.at',
+			});
+
+			expect(same).toHaveLength(0);
+			expect(different).toHaveLength(1);
+			expect(different[0].json.different).toEqual({
+				meta: {
+					inputA: { stats: { at: 1 } },
+					inputB: { stats: { at: 2 } },
+				},
+			});
+			expect(different[0].json.skipped).toBeUndefined();
+		});
 	});
 });
