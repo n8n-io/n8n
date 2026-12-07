@@ -95,7 +95,7 @@ import { getRunOperationContext } from '../utils/run-operation-context';
 const DEFAULT_TIMEOUT_MS = 120_000;
 
 const ENGINE_V2_WAIT_UNSUPPORTED_MESSAGE =
-	"Waiting workflows on engine v2 aren't supported as agent tools yet. The workflow was stopped.";
+	"This workflow paused at a Wait node. Workflows that wait aren't supported as agent tools on engine v2 yet. The run was stopped.";
 
 /** Only a bounded wait due within this window is blocked on; longer ones go to HITL. */
 const WAIT_POLL_ELIGIBLE_MS = 60_000;

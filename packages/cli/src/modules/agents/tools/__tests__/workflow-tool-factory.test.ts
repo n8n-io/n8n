@@ -1971,7 +1971,9 @@ describe('executeWorkflow → engine v2 workflows', () => {
 
 		await expect(
 			executeWorkflow(v2Workflow, triggerNode, {}, buildContext(vi.fn())),
-		).rejects.toThrow("Waiting workflows on engine v2 aren't supported as agent tools yet");
+		).rejects.toThrow(
+			"This workflow paused at a Wait node. Workflows that wait aren't supported as agent tools on engine v2 yet.",
+		);
 		expect(cancelExecution).toHaveBeenCalledWith(v2Id);
 	});
 
