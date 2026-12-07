@@ -196,6 +196,34 @@ describe('AgentApprovalSelector', () => {
 		expect(wrapper.emitted('update:modelValue')).toBeUndefined();
 	});
 
+	it('ignores a typed name that is not an offered tool', async () => {
+		const wrapper = renderComponent({
+			modelValue: { mode: 'selected', tools: ['send_dm'] },
+		});
+
+		wrapper
+			.findComponent({ name: 'N8nCombobox2' })
+			.vm.$emit('update:modelValue', ['send_dm', 'foo']);
+		await nextTick();
+
+		expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([
+			{ mode: 'selected', tools: ['send_dm'] },
+		]);
+	});
+
+	it('does not keep a typed name while the entries have not arrived', async () => {
+		const wrapper = renderComponent({
+			modelValue: { mode: 'selected', tools: ['send_dm'] },
+			options: [],
+		});
+
+		wrapper.findComponent({ name: 'N8nCombobox2' }).vm.$emit('update:modelValue', ['foo']);
+		await nextTick();
+
+		expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([{ mode: 'selected', tools: [] }]);
+		expect(wrapper.emitted('update:valid')?.at(-1)).toEqual([false]);
+	});
+
 	it('lets the entry picker narrow a saved global approval', async () => {
 		const wrapper = renderComponent({
 			modelValue: { mode: 'global' },
