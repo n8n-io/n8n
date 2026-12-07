@@ -214,9 +214,7 @@ describe('ExecutionLimitsPublicController handler bodies', () => {
 	it('getProjectExecutionUsage maps the usage and the policy to the project usage DTO', async () => {
 		service.getProjectUsage.mockResolvedValue(projectUsage('p1'));
 
-		expect(
-			await controller.getProjectExecutionUsage(mock<AuthenticatedRequest>(), res, 'p1'),
-		).toEqual({
+		expect(await controller.getProjectExecutionUsage(mock<PublicApiRequest>(), res, 'p1')).toEqual({
 			projectId: 'p1',
 			periodUnit: 'day',
 			periodStart: '2026-12-04',
