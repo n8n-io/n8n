@@ -34,7 +34,7 @@ env:
 jobs:
   lint:
     name: Lint (${{ matrix.name }})
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || matrix.runner }}
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:

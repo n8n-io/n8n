@@ -698,6 +698,8 @@ export const credentialRequestSchema = z.object({
 	suggestedName: z.string().optional(),
 	setupHint: credentialSetupHintSchema.optional(),
 	preferNew: z.boolean().optional(),
+	/** What the credential is for. For `agent`, the picker offers only credentials that Agents can use. */
+	target: z.enum(['workflow', 'agent']).optional(),
 });
 
 export type InstanceAiCredentialRequest = z.infer<typeof credentialRequestSchema>;
@@ -2910,6 +2912,11 @@ export interface InstanceAiEnvManagedFields {
 		apiKey: boolean;
 		url: boolean;
 	};
+	/** The switches below are set by env vars, which win over saved values. */
+	enabled: boolean;
+	sandboxEnabled: boolean;
+	browserUseEnabled: boolean;
+	cloudBrowserEnabled: boolean;
 }
 
 /**

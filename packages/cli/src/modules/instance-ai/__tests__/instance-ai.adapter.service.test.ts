@@ -50,7 +50,6 @@ vi.mock('@/utils/ai-proxy-fetch', () => ({
 	createWebSearchFetch: vi.fn(() => vi.fn()),
 }));
 
-import type { PolicyCleared } from '@n8n/decorators';
 import { TOOL_EXECUTOR_NODE_NAME } from '@n8n/constants';
 import { Container } from '@n8n/di';
 import { generateWorkflowCode, parseWorkflowCode } from '@n8n/workflow-sdk';
@@ -157,9 +156,8 @@ function globalConfigStub(
 	} as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[1];
 }
 
-/** Clears every save: the adapter's own tests are not exercising policy decisions. */
-function createMockPolicyEnforcementService() {
-	return { enforceWorkflowSave: vi.fn().mockResolvedValue(mock()) };
+function createMockWorkflowCreationService() {
+	return { createWorkflow: vi.fn() };
 }
 
 function createMockCollaborationService() {
@@ -2159,7 +2157,7 @@ function createNodeAdapterServiceForTests(
 		createMockCollaborationService() as unknown as ConstructorParameters<
 			typeof InstanceAiAdapterService
 		>[34],
-		createMockPolicyEnforcementService() as unknown as ConstructorParameters<
+		createMockWorkflowCreationService() as unknown as ConstructorParameters<
 			typeof InstanceAiAdapterService
 		>[35],
 		nodeCatalogService,
@@ -2888,7 +2886,7 @@ function createDataTableAdapterForTests(overrides?: {
 		createMockCollaborationService() as unknown as ConstructorParameters<
 			typeof InstanceAiAdapterService
 		>[34],
-		createMockPolicyEnforcementService() as unknown as ConstructorParameters<
+		createMockWorkflowCreationService() as unknown as ConstructorParameters<
 			typeof InstanceAiAdapterService
 		>[35],
 	);
@@ -3187,13 +3185,6 @@ function createWorkflowAdapterForTests(overrides?: {
 		save: vi.fn().mockResolvedValue(savedWorkflow),
 		update: vi.fn().mockResolvedValue(undefined),
 		findOne: vi.fn().mockResolvedValue(savedWorkflow),
-		createContent: vi.fn().mockResolvedValue(savedWorkflow),
-		runInTransaction: vi.fn(
-			async (
-				ctx: unknown,
-				fn: (transactionManager: { save: Mock }, ctx: unknown) => Promise<unknown>,
-			): Promise<unknown> => await fn({ save: vi.fn().mockResolvedValue(savedWorkflow) }, ctx),
-		),
 	};
 
 	const mockWorkflowFinderService = {
@@ -3203,7 +3194,6 @@ function createWorkflowAdapterForTests(overrides?: {
 	const mockSharedWorkflowRepository = {
 		create: vi.fn().mockImplementation((data: Record<string, unknown>) => data),
 		save: vi.fn().mockResolvedValue(undefined),
-		makeOwner: vi.fn().mockResolvedValue(undefined),
 		findProjectIds: vi.fn().mockResolvedValue(['team-project-id']),
 	};
 
@@ -3251,7 +3241,8 @@ function createWorkflowAdapterForTests(overrides?: {
 	};
 	mockLogger.scoped.mockReturnValue(mockLogger);
 	const mockCollaborationService = createMockCollaborationService();
-	const mockPolicyEnforcementService = createMockPolicyEnforcementService();
+	const mockWorkflowCreationService = createMockWorkflowCreationService();
+	mockWorkflowCreationService.createWorkflow.mockResolvedValue(savedWorkflow);
 
 	const mockUser = { id: 'user-1', role: { slug: 'global:member' } } as unknown as User;
 
@@ -3319,7 +3310,7 @@ function createWorkflowAdapterForTests(overrides?: {
 		mockCollaborationService as unknown as ConstructorParameters<
 			typeof InstanceAiAdapterService
 		>[34],
-		mockPolicyEnforcementService as unknown as ConstructorParameters<
+		mockWorkflowCreationService as unknown as ConstructorParameters<
 			typeof InstanceAiAdapterService
 		>[35],
 		undefined,
@@ -3369,7 +3360,7 @@ function createWorkflowAdapterForTests(overrides?: {
 		mockWorkflowHistoryService,
 		mockEnterpriseWorkflowService,
 		mockCollaborationService,
-		mockPolicyEnforcementService,
+		mockWorkflowCreationService,
 		mockTelemetry,
 		mockFolderRepository,
 		mockFolderFinderService,
@@ -4141,20 +4132,19 @@ describe('createWorkflowAdapter', () => {
 			const minimalJson = { name: 'Placed workflow', nodes: [], connections: {} } as never;
 
 			it('creates the workflow inside the resolved folder', async () => {
-				const { adapter, mockWorkflowService, mockUser } = withFolders();
+				const { adapter, mockWorkflowCreationService, mockUser } = withFolders();
 
 				await adapter.createFromWorkflowJSON(minimalJson, { folderPath: 'Clients/Acme' });
 
-				expect(mockWorkflowService.update).toHaveBeenCalledWith(
+				expect(mockWorkflowCreationService.createWorkflow).toHaveBeenCalledWith(
 					mockUser,
 					expect.anything(),
-					'wf-new',
-					{ source: 'n8n-ai', parentFolderId: 'acme' },
+					expect.objectContaining({ parentFolderId: 'acme' }),
 				);
 			});
 
 			it('refuses to create the workflow when the folder does not resolve', async () => {
-				const { adapter, mockWorkflowRepository, mockWorkflowService } = withFolders();
+				const { adapter, mockWorkflowCreationService, mockWorkflowService } = withFolders();
 
 				await expect(
 					adapter.createFromWorkflowJSON(minimalJson, { folderPath: 'Globex' }),
@@ -4167,7 +4157,7 @@ describe('createWorkflowAdapter', () => {
 				});
 				// Nothing was written: an unplaced workflow at the root is the silent
 				// degradation this option exists to remove.
-				expect(mockWorkflowRepository.runInTransaction).not.toHaveBeenCalled();
+				expect(mockWorkflowCreationService.createWorkflow).not.toHaveBeenCalled();
 				expect(mockWorkflowService.update).not.toHaveBeenCalled();
 			});
 
@@ -4610,56 +4600,30 @@ describe('createWorkflowAdapter', () => {
 		});
 	});
 
-	it('creates the workflow in the bound project', async () => {
-		const { adapter, mockProjectRepository, mockSharedWorkflowRepository } =
+	// The shell carries no nodes; the `update()` adds the generated content.
+	it('creates the shell through the creation service in the bound project', async () => {
+		const { adapter, mockProjectRepository, mockWorkflowCreationService, mockUser } =
 			createWorkflowAdapterForTests();
 
 		await adapter.createFromWorkflowJSON(minimalWorkflowJSON);
 
 		expect(mockProjectRepository.getPersonalProjectForUserOrFail).not.toHaveBeenCalled();
-		expect(mockSharedWorkflowRepository.makeOwner).toHaveBeenCalledWith(
-			['wf-new'],
-			'team-project-id',
-			expect.any(Object),
+		expect(mockWorkflowCreationService.createWorkflow).toHaveBeenCalledWith(
+			mockUser,
+			expect.objectContaining({ name: minimalWorkflowJSON.name, nodes: [] }),
+			{ projectId: 'team-project-id', source: 'n8n-ai', skipHistoryVersion: true },
 		);
 	});
 
-	// The shell carries no nodes; the generated content is policed by the sealed `update()`
-	// below. Enforced here anyway, because no `WorkflowEntity` write may skip the funnel.
-	it('enforces the save for the shell and threads the clearance to the write', async () => {
-		const { adapter, mockWorkflowRepository, mockPolicyEnforcementService } =
+	it('does not update or archive when the creation service rejects the shell', async () => {
+		const { adapter, mockWorkflowCreationService, mockWorkflowService } =
 			createWorkflowAdapterForTests();
-		const cleared = mock<PolicyCleared<'workflowSave'>>();
-		mockPolicyEnforcementService.enforceWorkflowSave.mockResolvedValue(cleared);
-
-		await adapter.createFromWorkflowJSON(minimalWorkflowJSON);
-
-		expect(mockPolicyEnforcementService.enforceWorkflowSave).toHaveBeenCalledWith(
-			{
-				workflow: { id: null, name: minimalWorkflowJSON.name, nodes: [] },
-				storedWorkflow: null,
-				projectId: 'team-project-id',
-			},
-			{ kind: 'user', user: expect.objectContaining({ id: 'user-1' }) },
-		);
-		expect(mockWorkflowRepository.runInTransaction).toHaveBeenCalledWith(
-			{ policyCleared: cleared },
-			expect.any(Function),
-		);
-		expect(mockWorkflowRepository.createContent).toHaveBeenCalledWith(
-			expect.objectContaining({ nodes: [] }),
-			expect.objectContaining({ policyCleared: cleared }),
-		);
-	});
-
-	it('does not write the shell when the policy blocks the save', async () => {
-		const { adapter, mockWorkflowRepository, mockPolicyEnforcementService } =
-			createWorkflowAdapterForTests();
-		mockPolicyEnforcementService.enforceWorkflowSave.mockRejectedValue(new Error('blocked'));
+		mockWorkflowCreationService.createWorkflow.mockRejectedValue(new Error('blocked'));
 
 		await expect(adapter.createFromWorkflowJSON(minimalWorkflowJSON)).rejects.toThrow('blocked');
 
-		expect(mockWorkflowRepository.createContent).not.toHaveBeenCalled();
+		expect(mockWorkflowService.update).not.toHaveBeenCalled();
+		expect(mockWorkflowService.archive).not.toHaveBeenCalled();
 	});
 
 	it('throws when the run has no bound project', async () => {
@@ -4725,12 +4689,8 @@ describe('createWorkflowAdapter', () => {
 	);
 
 	it('marks the workflow as AI-builder temporary when markAsAiTemporary is true', async () => {
-		const {
-			adapter,
-			mockWorkflowRepository,
-			mockSharedWorkflowRepository,
-			mockAiBuilderTemporaryWorkflowRepository,
-		} = createWorkflowAdapterForTests();
+		const { adapter, mockWorkflowRepository, mockAiBuilderTemporaryWorkflowRepository } =
+			createWorkflowAdapterForTests();
 
 		await adapter.createFromWorkflowJSON(minimalWorkflowJSON, {
 			markAsAiTemporary: true,
@@ -4739,17 +4699,38 @@ describe('createWorkflowAdapter', () => {
 		expect(mockWorkflowRepository.create).toHaveBeenCalledWith(
 			expect.not.objectContaining({ meta: expect.anything() }),
 		);
-		expect(mockWorkflowRepository.runInTransaction).toHaveBeenCalled();
-		expect(mockSharedWorkflowRepository.makeOwner).toHaveBeenCalledWith(
-			['wf-new'],
-			'team-project-id',
-			expect.any(Object),
-		);
 		expect(mockAiBuilderTemporaryWorkflowRepository.mark).toHaveBeenCalledWith(
 			'wf-new',
 			'thread-1',
-			expect.any(Object),
 		);
+	});
+
+	it('archives the shell when the temporary marker cannot be written', async () => {
+		const { adapter, mockAiBuilderTemporaryWorkflowRepository, mockWorkflowService, mockUser } =
+			createWorkflowAdapterForTests();
+		const markError = new Error('marker write failed');
+		mockAiBuilderTemporaryWorkflowRepository.mark.mockRejectedValueOnce(markError);
+
+		await expect(
+			adapter.createFromWorkflowJSON(minimalWorkflowJSON, { markAsAiTemporary: true }),
+		).rejects.toBe(markError);
+
+		expect(mockWorkflowService.update).not.toHaveBeenCalled();
+		expect(mockWorkflowService.archive).toHaveBeenCalledWith(mockUser, 'wf-new', {
+			skipArchived: true,
+		});
+	});
+
+	it('does not create a temporary workflow that has no thread to mark it', async () => {
+		const { adapter, mockWorkflowCreationService } = createWorkflowAdapterForTests({
+			threadId: null,
+		});
+
+		await expect(
+			adapter.createFromWorkflowJSON(minimalWorkflowJSON, { markAsAiTemporary: true }),
+		).rejects.toThrow('Cannot mark AI-builder temporary workflow without a thread ID');
+
+		expect(mockWorkflowCreationService.createWorkflow).not.toHaveBeenCalled();
 	});
 
 	it('archives and unmarks the temporary shell when create update fails', async () => {
@@ -4947,13 +4928,13 @@ describe('createWorkflowAdapter', () => {
 			({ ...minimalWorkflowJSON, settings: { executionTimeout } }) as unknown as WorkflowJSON;
 
 		it('rejects a create when executionTimeout is above the configured maximum', async () => {
-			const { adapter, mockWorkflowRepository, mockWorkflowService } =
+			const { adapter, mockWorkflowCreationService, mockWorkflowService } =
 				createWorkflowAdapterForTests({ maxExecutionTimeout: 2400 });
 
 			await expect(adapter.createFromWorkflowJSON(withTimeout(3000))).rejects.toThrow(
 				"executionTimeout (3000s) exceeds this instance's maximum of 2400s. Set executionTimeout to 2400 or less.",
 			);
-			expect(mockWorkflowRepository.createContent).not.toHaveBeenCalled();
+			expect(mockWorkflowCreationService.createWorkflow).not.toHaveBeenCalled();
 			expect(mockWorkflowService.update).not.toHaveBeenCalled();
 		});
 
@@ -5506,8 +5487,13 @@ describe('createWorkflowAdapter', () => {
 		});
 
 		it('blocks workflow writes without writing when the run hides parameters', async () => {
-			const { adapter, mockWorkflowRepository, mockWorkflowService, mockWorkflowHistoryService } =
-				createWorkflowAdapterForTests({ runAllowSendingParameterValues: false });
+			const {
+				adapter,
+				mockWorkflowRepository,
+				mockWorkflowCreationService,
+				mockWorkflowService,
+				mockWorkflowHistoryService,
+			} = createWorkflowAdapterForTests({ runAllowSendingParameterValues: false });
 
 			await expect(adapter.createFromWorkflowJSON(minimalWorkflowJSON)).rejects.toThrow(UserError);
 			await expect(adapter.updateFromWorkflowJSON('wf-1', minimalWorkflowJSON)).rejects.toThrow(
@@ -5516,8 +5502,7 @@ describe('createWorkflowAdapter', () => {
 			await expect(adapter.restoreVersion?.('wf-1', 'v-1')).rejects.toThrow(UserError);
 
 			expect(mockWorkflowRepository.save).not.toHaveBeenCalled();
-			expect(mockWorkflowRepository.createContent).not.toHaveBeenCalled();
-			expect(mockWorkflowRepository.runInTransaction).not.toHaveBeenCalled();
+			expect(mockWorkflowCreationService.createWorkflow).not.toHaveBeenCalled();
 			expect(mockWorkflowService.update).not.toHaveBeenCalled();
 			expect(mockWorkflowHistoryService.getVersion).not.toHaveBeenCalled();
 		});
@@ -5954,7 +5939,7 @@ function createExecutionAdapterForTests(overrides?: { sharingEnabled?: boolean }
 		createMockCollaborationService() as unknown as ConstructorParameters<
 			typeof InstanceAiAdapterService
 		>[34],
-		createMockPolicyEnforcementService() as unknown as ConstructorParameters<
+		createMockWorkflowCreationService() as unknown as ConstructorParameters<
 			typeof InstanceAiAdapterService
 		>[35],
 	);
@@ -6262,7 +6247,7 @@ function createRunAdapterForTests(
 		createMockCollaborationService() as unknown as ConstructorParameters<
 			typeof InstanceAiAdapterService
 		>[34],
-		createMockPolicyEnforcementService() as unknown as ConstructorParameters<
+		createMockWorkflowCreationService() as unknown as ConstructorParameters<
 			typeof InstanceAiAdapterService
 		>[35],
 	);
