@@ -33,6 +33,14 @@ function block(prompt: string, name: 'conversation' | 'action'): unknown {
 	return JSON.parse(match[1]);
 }
 
+describe('APPROVAL_JUDGE_INSTRUCTIONS', () => {
+	it('counts the supporting workflows of a requested publish as part of the request', () => {
+		expect(APPROVAL_JUDGE_INSTRUCTIONS).toContain(
+			'The supporting workflows of a publish that the user asked for are part of the request',
+		);
+	});
+});
+
 describe('renderApprovalJudgePrompt', () => {
 	const olderMessagesNote = { role: 'note', text: 'Older messages are left out.' };
 

@@ -33,9 +33,10 @@ Every action passes two checks in order:
    permissions stricter. Manual keeps a user's MCP permissions as they are.
 2. **Mode.** An action set to Ask first suspends for approval. Manual shows the
    card. Auto reviews the suspension first, in `src/approval-review/`:
-   - fixed rules in `pending-approval.ts` decide first: actions that remove,
-     stop or replace something always show the card, small additions run, and
-     an MCP call too long for the judge to read in full shows the card;
+   - fixed rules in `pending-approval.ts` decide first: the actions that
+     `routeApproval` names (for example, deleting a credential or a data
+     table) always show the card, small additions run, and an MCP call too
+     long for the judge to read in full shows the card;
    - every other plain approval, including web fetches, web searches and MCP
      tool calls, goes to the judge model, which approves or asks. An error or
      a timeout shows the card.
