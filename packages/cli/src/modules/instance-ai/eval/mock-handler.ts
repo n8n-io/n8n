@@ -8,21 +8,23 @@
  * CLI test suite.
  */
 
+import type { FetchFn, ModelConfig } from '@n8n/agents';
 import { Tool } from '@n8n/agents/tool';
 import { Logger } from '@n8n/backend-common';
 import { Container } from '@n8n/di';
+import { OperationalError } from '@n8n/errors';
 import { createEvalAgent, extractText } from '@n8n/instance-ai';
 import { isRecord } from '@n8n/utils/is-record';
 import { sleep } from '@n8n/utils/sleep';
-import type { EvalLlmMockHandler, EvalMockHttpResponse, FixtureSizeHint } from 'n8n-core';
+import type { EvalMockHttpResponse, FixtureSizeHint } from 'n8n-core';
+import type { IHttpRequestOptions, INode } from 'n8n-workflow';
 import { buildPdfWithText, synthesizeBinaryFixture } from 'n8n-core';
-import { HTTP_REQUEST_NODE_TYPE, HTTP_REQUEST_TOOL_LANGCHAIN_NODE_TYPE } from 'n8n-workflow';
-import { OperationalError } from '@n8n/errors';
+import { HTTP_REQUEST_AS_TOOL_NODE_TYPE, HTTP_REQUEST_NODE_TYPE } from 'n8n-workflow';
 import { z } from 'zod';
 
 import { buildDateAnchors } from './date-anchors';
 import { findMockQuirks } from './mock-quirks';
-import { extractNodeConfig } from './node-config';
+import { extractNodeConfig, extractRedactedNodeConfig } from './node-config';
 import {
 	applyProviderShapeNormalizers,
 	findProviderShapeViolation,
@@ -30,7 +32,14 @@ import {
 	type ProviderRequestInfo,
 } from './provider-shapes';
 import { redactBinaryBody } from './request-binary-redactor';
-import { redactSecretKeys, redactSecretSearchParams, truncateForLlm } from './request-sanitizer';
+import {
+	redactEndpoint,
+	redactSecretBodyStrings,
+	redactSecretKeys,
+	redactSecretSearchParams,
+	redactSecretValuePatterns,
+	truncateForLlm,
+} from './request-sanitizer';
 
 // Re-export: existing consumers/tests import buildDateAnchors from this module.
 export { buildDateAnchors } from './date-anchors';
@@ -94,6 +103,9 @@ For APIs that return empty responses on success (204/202), call submit_response 
 // observed as _evalMockError mock_issue rows and client-side scenario aborts
 // in run 29012884140 (trading-bot, weather-alert families).
 const DEFAULT_MAX_RETRIES = 2;
+// Limits of a chat handler. It lives for hours, so the cache and the ledger must not grow without end.
+const CHAT_MAX_CACHED_RESPONSES = 300;
+const CHAT_MAX_LEDGER_ENTRIES = 200;
 const ERROR_PREVIEW_MAX = 400;
 const ERROR_DETAIL_MAX = 300;
 
@@ -113,8 +125,7 @@ const PLACEHOLDER_API_NOTE =
  */
 const GENERIC_HTTP_CLIENT_NODE_TYPES = new Set([
 	HTTP_REQUEST_NODE_TYPE,
-	'n8n-nodes-base.httpRequestTool',
-	HTTP_REQUEST_TOOL_LANGCHAIN_NODE_TYPE,
+	HTTP_REQUEST_AS_TOOL_NODE_TYPE,
 	'n8n-nodes-base.graphql',
 ]);
 
@@ -149,7 +160,13 @@ const LLM_CALL_TIMEOUT_MS = 120_000;
 // timing out at 180s (3/10 attempts) in run 28699672651.
 const LLM_CALL_RETRY_TIMEOUT_MS = 300_000;
 
-interface MockHandlerOptions {
+/** The model that writes the mock responses. Without it, the eval settings of the environment choose one. */
+export interface MockModel {
+	resolve(): Promise<ModelConfig>;
+	fetch?: FetchFn;
+}
+
+export interface MockHandlerOptions {
 	/** Steers the LLM toward specific behavior (errors, edge cases). */
 	scenarioHints?: string;
 	/** Workflow-level data context from Phase 1 (generateMockHints). */
@@ -159,8 +176,28 @@ interface MockHandlerOptions {
 	/** Compact summary of Phase-1.5 pinned node outputs — fixed data the mock must stay consistent with. */
 	pinnedOutputs?: string;
 	maxRetries?: number;
+	/** A model chosen by the host, for example the model of an agent test chat. */
+	model?: MockModel;
+	/** Remove secrets from the URL, the node parameters and the whole prompt. Set it when the data is not synthetic. */
+	redactSecrets?: boolean;
+	/**
+	 * The handler serves one long chat, not one execution. An identical write then gets a new answer,
+	 * as the service would give it. The node config is read again for each call, and the response cache
+	 * and the write ledger have a size limit.
+	 */
+	chat?: boolean;
 	/** Aborted when the run ends: every later request fails, like a cancelled real request. */
 	signal?: AbortSignal;
+	/** The time the date anchors start from. Omitted: the real clock. An Agent eval
+	 *  that pins its date passes it, so the mock data agrees with the Agent's today. */
+	now?: Date;
+	/** The IANA zone whose calendar day is "today" in the date anchors. Omitted: UTC. */
+	timeZone?: string;
+	/**
+	 * The largest file the mock answers with. A run against simulated services sets `medium`:
+	 * a simulated service holds small files only, so a larger download could not be uploaded to it.
+	 */
+	largestBinary?: FixtureSizeHint;
 }
 
 // A real request never answers in zero time. Instant cache hits let a node that
@@ -255,8 +292,9 @@ function serializeForLedger(value: unknown): string {
 }
 
 /** Redacted, serialized and clipped: the form a ledger entry keeps and the prompt shows. */
-function ledgerSnapshot(value: unknown): string {
-	return clip(serializeForLedger(redactSecretKeys(value)), LEDGER_BODY_MAX);
+function ledgerSnapshot(value: unknown, redact = false): string {
+	const readable = redact ? redactSecretBodyStrings(value) : value;
+	return clip(serializeForLedger(redactSecretKeys(readable)), LEDGER_BODY_MAX);
 }
 
 /** A success status whose body reports a failure: `ok: false`, or GraphQL errors with no data. */
@@ -273,6 +311,7 @@ function recordWrite(
 	request: MockRequest,
 	nodeName: string,
 	response: EvalMockHttpResponse,
+	redact = false,
 ): void {
 	if (!request.url || !isWriteRequest(request)) return;
 	if (response.statusCode >= 400 || isMockErrorSentinel(response)) return;
@@ -288,14 +327,17 @@ function recordWrite(
 	ledger.push({
 		hostname,
 		method,
-		endpoint: redactSecretSearchParams(extractEndpoint(request.url)),
+		endpoint: redactSecretSearchParams(extractEndpoint(request.url, redact)),
 		nodeName,
 		// Snapshot now: the entry must not change when node code mutates the body later.
 		body:
 			request.body === undefined
 				? undefined
-				: ledgerSnapshot(redactBinaryBody(request.body, getContentType(request.headers))),
-		qs: request.qs && Object.keys(request.qs).length > 0 ? ledgerSnapshot(request.qs) : undefined,
+				: ledgerSnapshot(redactBinaryBody(request.body, getContentType(request.headers)), redact),
+		qs:
+			request.qs && Object.keys(request.qs).length > 0
+				? ledgerSnapshot(request.qs, redact)
+				: undefined,
 	});
 }
 
@@ -333,7 +375,72 @@ export function formatWriteLedger(
 // Handler factory
 // ---------------------------------------------------------------------------
 
-export function createLlmMockHandler(options?: MockHandlerOptions): EvalLlmMockHandler {
+/**
+ * A mock handler. A caller that stops waiting for one request passes the `signal` of that request:
+ * the handler then makes no more attempts, and it neither caches nor records the late answer.
+ */
+export type SignalAwareMockHandler = (
+	requestOptions: IHttpRequestOptions,
+	node: INode,
+	signal?: AbortSignal,
+) => Promise<EvalMockHttpResponse | undefined>;
+
+function buildCancelledResponse(): EvalMockHttpResponse {
+	return {
+		body: { _evalMockError: true, message: 'Mock generation was cancelled' },
+		headers: { 'content-type': 'application/json' },
+		statusCode: 200,
+	};
+}
+
+/**
+ * One generation that identical requests share. Each caller that waits for it counts. It stops only
+ * when the last waiting caller has given up, so one caller that times out does not fail the others.
+ */
+interface Generation {
+	promise: Promise<EvalMockHttpResponse>;
+	controller: AbortController;
+	waiters: number;
+}
+
+async function awaitGeneration(
+	generation: Generation,
+	signal?: AbortSignal,
+): Promise<EvalMockHttpResponse> {
+	generation.waiters++;
+	let released = false;
+	const release = () => {
+		if (released) return;
+		released = true;
+		generation.waiters--;
+		if (generation.waiters === 0) generation.controller.abort();
+	};
+	if (signal?.aborted) release();
+	signal?.addEventListener('abort', release, { once: true });
+	try {
+		return await generation.promise;
+	} finally {
+		signal?.removeEventListener('abort', release);
+		if (!released) {
+			released = true;
+			generation.waiters--;
+		}
+	}
+}
+
+// Drops the oldest entries of a map or an array when it holds more than `limit`.
+function trimOldest<T>(items: Map<string, T> | T[], limit: number): void {
+	if (Array.isArray(items)) {
+		if (items.length > limit) items.splice(0, items.length - limit);
+		return;
+	}
+	for (const key of items.keys()) {
+		if (items.size <= limit) return;
+		items.delete(key);
+	}
+}
+
+export function createLlmMockHandler(options?: MockHandlerOptions): SignalAwareMockHandler {
 	const nodeConfigCache = new Map<string, string>();
 	// Identical repeated requests (multi-item loops fanning out one HTTP call
 	// per item) are served from cache: one LLM round-trip per distinct request
@@ -344,12 +451,32 @@ export function createLlmMockHandler(options?: MockHandlerOptions): EvalLlmMockH
 	// gets a fresh attempt, and soft-fallback responses (served after a
 	// rejected-and-never-resubmitted `submit_response`, e.g. the date-filter
 	// soft rejection) so known-suspect data is served at most once.
-	const responseCache = new Map<string, Promise<EvalMockHttpResponse>>();
+	const responseCache = new Map<string, Generation>();
 	// Successful writes of this execution (one handler per execution), shown to
 	// later requests to the same service so a read returns what was written.
 	const writeLedger: WriteLedgerEntry[] = [];
+	// Writes of this handler for each service. It counts up for ever, also when the ledger drops old entries.
+	const writeVersions = new Map<string, number>();
 
-	return async (requestOptions, node) => {
+	// Drops a generation from the cache, unless a newer one has taken its key.
+	const dropGeneration = (key: string, generation: Generation) => {
+		if (responseCache.get(key) === generation) responseCache.delete(key);
+	};
+
+	const record = (
+		requestOptions: IHttpRequestOptions,
+		nodeName: string,
+		response: EvalMockHttpResponse,
+	) => {
+		const before = writeLedger.length;
+		recordWrite(writeLedger, requestOptions, nodeName, response, options?.redactSecrets);
+		if (writeLedger.length === before) return;
+		const host = requestOptions.url ? extractHostname(requestOptions.url) : undefined;
+		if (host) writeVersions.set(host, (writeVersions.get(host) ?? 0) + 1);
+		if (options?.chat) trimOldest(writeLedger, CHAT_MAX_LEDGER_ENTRIES);
+	};
+
+	return async (requestOptions, node, signal) => {
 		// Thrown past the catch-all below: a node that ignores HTTP errors must not keep looping.
 		if (options?.signal?.aborted) {
 			throw new OperationalError('The eval run has ended, so this mocked request was cancelled');
@@ -361,29 +488,45 @@ export function createLlmMockHandler(options?: MockHandlerOptions): EvalLlmMockH
 		// executing node. Observed in CI as deterministic node crashes with no
 		// recorded intercepted request and no stack to debug from.
 		try {
-			if (!nodeConfigCache.has(node.name)) {
-				nodeConfigCache.set(node.name, extractNodeConfig(node));
+			// A chat can edit its tools between two messages, so a chat reads the config again each time.
+			if (options?.chat || !nodeConfigCache.has(node.name)) {
+				nodeConfigCache.set(
+					node.name,
+					options?.redactSecrets ? extractRedactedNodeConfig(node) : extractNodeConfig(node),
+				);
 			}
 
 			const hostname = requestOptions.url ? extractHostname(requestOptions.url) : undefined;
 			// A cached read predates any later write to the same service, so the
 			// count of those writes is part of a read's identity.
-			const ledgerVersion = isWriteRequest(requestOptions)
-				? undefined
-				: writeLedger.filter((entry) => entry.hostname === hostname).length;
-			const cacheKey = buildMockCacheKey(requestOptions, node.name, ledgerVersion);
-			const cached = cacheKey ? responseCache.get(cacheKey) : undefined;
+			// In a chat a write has a version too: a second identical write makes a second object.
+			const ledgerVersion =
+				isWriteRequest(requestOptions) && !options?.chat
+					? undefined
+					: (writeVersions.get(hostname ?? '') ?? 0);
+			const cacheKey = buildMockCacheKey(
+				requestOptions,
+				node.name,
+				ledgerVersion,
+				options?.chat ? (nodeConfigCache.get(node.name) ?? '') : '',
+			);
+			const cachedEntry = cacheKey ? responseCache.get(cacheKey) : undefined;
+			// A generation that every caller gave up is dead until it settles. A new request starts its own.
+			const cached = cachedEntry?.controller.signal.aborted ? undefined : cachedEntry;
 			if (cached) {
 				Container.get(Logger).debug(
-					`[EvalMock] Serving cached mock for ${requestOptions.method ?? 'GET'} ${extractEndpoint(requestOptions.url)} ("${node.name}")`,
+					`[EvalMock] Serving cached mock for ${requestOptions.method ?? 'GET'} ${extractEndpoint(requestOptions.url, options?.redactSecrets)} ("${node.name}")`,
 				);
 				await sleep(CACHED_REPLY_DELAY_MS);
-				const response = cloneMockResponse(await cached);
-				recordWrite(writeLedger, requestOptions, node.name, response);
+				const response = cloneMockResponse(await awaitGeneration(cached, signal));
+				if (signal?.aborted) return buildCancelledResponse();
+				record(requestOptions, node.name, response);
 				return response;
 			}
 
+			const controller = new AbortController();
 			const pending = generateMockResponse(requestOptions, node, {
+				largestBinary: options?.largestBinary,
 				scenarioHints: options?.scenarioHints,
 				globalContext: options?.globalContext,
 				nodeHint: options?.nodeHints?.[node.name],
@@ -391,28 +534,39 @@ export function createLlmMockHandler(options?: MockHandlerOptions): EvalLlmMockH
 				priorWrites: formatWriteLedger(writeLedger, hostname),
 				nodeConfig: nodeConfigCache.get(node.name) ?? '',
 				maxRetries: options?.maxRetries ?? DEFAULT_MAX_RETRIES,
+				model: options?.model,
+				redactSecrets: options?.redactSecrets,
+				signal: controller.signal,
+				now: options?.now,
+				timeZone: options?.timeZone,
 			});
+			const generation: Generation = { promise: pending, controller, waiters: 0 };
 
 			if (cacheKey) {
-				responseCache.set(cacheKey, pending);
+				responseCache.set(cacheKey, generation);
+				if (options?.chat) trimOldest(responseCache, CHAT_MAX_CACHED_RESPONSES);
 				void pending.then(
 					(response) => {
 						if (isMockErrorSentinel(response) || softFallbackResponses.has(response)) {
-							responseCache.delete(cacheKey);
+							dropGeneration(cacheKey, generation);
 						}
 					},
-					() => responseCache.delete(cacheKey),
+					() => dropGeneration(cacheKey, generation),
 				);
 			}
 
 			// Clone on EVERY serve (not just cache hits): the first caller shares
 			// the object with the cached promise, so an in-place body mutation by
 			// node code would otherwise leak into every later hit.
-			const response = cloneMockResponse(await pending);
-			recordWrite(writeLedger, requestOptions, node.name, response);
+			const response = cloneMockResponse(await awaitGeneration(generation, signal));
+			// The caller gave up. A late answer must not show in the ledger. The cache drops the
+			// generation when no caller waits for it any more.
+			if (controller.signal.aborted && cacheKey) dropGeneration(cacheKey, generation);
+			if (signal?.aborted) return buildCancelledResponse();
+			record(requestOptions, node.name, response);
 			return response;
 		} catch (error) {
-			return buildPipelineErrorResponse(error, requestOptions, node.name);
+			return buildPipelineErrorResponse(error, requestOptions, node.name, options?.redactSecrets);
 		}
 	};
 }
@@ -430,13 +584,17 @@ const softFallbackResponses = new WeakSet<EvalMockHttpResponse>();
  * cached original by mutating the body (nodes routinely reshape response data
  * in place) or headers.
  */
-function cloneMockResponse(response: EvalMockHttpResponse): EvalMockHttpResponse {
+export function cloneMockResponse(response: EvalMockHttpResponse): EvalMockHttpResponse {
 	const body = Buffer.isBuffer(response.body)
 		? Buffer.from(response.body)
 		: response.body !== null && typeof response.body === 'object'
 			? structuredClone(response.body)
 			: response.body;
-	return { ...response, body, headers: { ...response.headers } };
+	const headers: EvalMockHttpResponse['headers'] = {};
+	for (const [name, value] of Object.entries(response.headers)) {
+		headers[name] = Array.isArray(value) ? [...value] : value;
+	}
+	return { ...response, body, headers };
 }
 
 /**
@@ -449,12 +607,13 @@ function buildPipelineErrorResponse(
 	error: unknown,
 	request: { url?: string; method?: string },
 	nodeName: string,
+	redact = false,
 ): EvalMockHttpResponse {
 	const message = error instanceof Error ? error.message : String(error);
 	const stack =
 		error instanceof Error && error.stack ? error.stack.replace(/\s*\n\s*/g, ' <- ') : '(no stack)';
 	Container.get(Logger).error(
-		`[EvalMock] Mock pipeline error for "${nodeName}" (${request.method ?? 'GET'} ${extractEndpoint(request.url ?? '')}): ${message} | stack: ${stack}`,
+		`[EvalMock] Mock pipeline error for "${nodeName}" (${request.method ?? 'GET'} ${extractEndpoint(request.url ?? '', redact)}): ${message} | stack: ${stack}`,
 	);
 	return {
 		body: { _evalMockError: true, message: `Mock pipeline error: ${message}` },
@@ -475,6 +634,8 @@ function buildMockCacheKey(
 	nodeName: string,
 	/** For reads: how many same-service writes came before, so a read after a write regenerates. */
 	ledgerVersion?: number,
+	/** For a chat: the node config, so an edited tool does not get an answer of its old config. */
+	configKey = '',
 ): string | undefined {
 	try {
 		const bodyKey =
@@ -483,9 +644,15 @@ function buildMockCacheKey(
 				: JSON.stringify(redactBinaryBody(request.body, getContentType(request.headers)));
 		const qsKey = request.qs ? JSON.stringify(request.qs) : '';
 		const ledgerKey = ledgerVersion === undefined ? '' : String(ledgerVersion);
-		return [nodeName, request.method ?? 'GET', request.url, qsKey, bodyKey, ledgerKey].join(
-			'\u0000',
-		);
+		return [
+			nodeName,
+			request.method ?? 'GET',
+			request.url,
+			qsKey,
+			bodyKey,
+			ledgerKey,
+			configKey,
+		].join('\u0000');
 	} catch {
 		return undefined;
 	}
@@ -504,6 +671,7 @@ export function isMockErrorSentinel(response: EvalMockHttpResponse): boolean {
 // ---------------------------------------------------------------------------
 
 interface MockResponseContext {
+	largestBinary?: FixtureSizeHint;
 	scenarioHints?: string;
 	globalContext?: string;
 	nodeHint?: string;
@@ -512,6 +680,11 @@ interface MockResponseContext {
 	priorWrites?: string;
 	nodeConfig: string;
 	maxRetries: number;
+	model?: MockModel;
+	redactSecrets?: boolean;
+	signal?: AbortSignal;
+	now?: Date;
+	timeZone?: string;
 }
 
 async function generateMockResponse(
@@ -528,7 +701,7 @@ async function generateMockResponse(
 	// A request without a URL is un-mockable and never comes from a correctly
 	// configured node. Declarative (routing) nodes emit one when the selected
 	// resource/operation doesn't exist on the node type — routing then
-	// contributes neither URL nor method (observed: n8n-nodes-base.openAi
+	// contributes neither URL nor method (observed: @n8n/n8n-nodes-langchain.openAi
 	// configured with audio/transcribe, which only the LangChain OpenAI node
 	// supports). Answer with a descriptive 400 so the node fails with a real
 	// API-shaped error the verifier can trace to the node's configuration.
@@ -537,16 +710,16 @@ async function generateMockResponse(
 	}
 
 	const serviceName = extractServiceName(request.url);
-	const endpoint = extractEndpoint(request.url);
+	const endpoint = extractEndpoint(request.url, context.redactSecrets);
 	const requestHostname = extractHostname(request.url);
 
-	const dateAnchors = buildDateAnchors(new Date());
+	const dateAnchors = buildDateAnchors(context.now ?? new Date(), context.timeZone);
 
 	const sections: string[] = [
 		'## Request',
 		`Service: ${serviceName}`,
 		`Node: "${node.name}" (${node.type})`,
-		(request.method ?? 'GET') + ' ' + endpoint,
+		`${request.method ?? 'GET'} ${endpoint}`,
 		'Generate the response for this EXACT endpoint and method.',
 	];
 
@@ -554,7 +727,10 @@ async function generateMockResponse(
 		// Strip raw binary bytes (Buffers, FormData) BEFORE secret redaction so the
 		// LLM prompt always sees a JSON-safe structure even for multipart uploads.
 		const binarySafe = redactBinaryBody(request.body, getContentType(request.headers));
-		const sanitized = redactSecretKeys(binarySafe);
+		// A text body has no key names for `redactSecretKeys`, so read it as JSON or as a form first.
+		const sanitized = redactSecretKeys(
+			context.redactSecrets ? redactSecretBodyStrings(binarySafe) : binarySafe,
+		);
 		const serialized = truncateForLlm(JSON.stringify(sanitized));
 		sections.push(`Body: ${serialized}`);
 	}
@@ -621,16 +797,19 @@ async function generateMockResponse(
 	// need to be the freshest context before generation.
 	sections.push('', '## Date anchors', dateAnchors);
 
-	const userPrompt = sections.join('\n');
+	// The last guard. It catches a secret that has no key name, such as a token inside a value.
+	const joined = sections.join('\n');
+	const userPrompt = context.redactSecrets ? redactSecretValuePatterns(joined) : joined;
 
-	const safeUrl = extractEndpoint(request.url);
+	const safeUrl = extractEndpoint(request.url, context.redactSecrets);
 	let lastError = '';
 
 	const requestPath = extractEndpointPath(request.url);
 	const requestMethod = request.method ?? 'GET';
-	const dateConstraints = extractDateFilterConstraints(request.body, request.qs);
+	const dateConstraints = extractDateFilterConstraints(request.body, request.qs, context.now);
 
 	for (let attempt = 0; attempt <= context.maxRetries; attempt++) {
+		if (context.signal?.aborted) return buildCancelledResponse();
 		try {
 			const { spec, softOnly } = await callLlm(
 				userPrompt,
@@ -642,13 +821,15 @@ async function generateMockResponse(
 				},
 				attempt === 0 ? LLM_CALL_TIMEOUT_MS : LLM_CALL_RETRY_TIMEOUT_MS,
 				dateConstraints,
+				context.model,
+				context.signal,
 			);
 			applyEndpointNormalizers(request, spec);
 			applyProviderShapeNormalizers(
 				{ method: requestMethod, pathname: requestPath, hostname: requestHostname },
 				spec,
 			);
-			const response = materializeSpec(spec);
+			const response = materializeSpec(spec, context.largestBinary);
 			// Mark soft-fallback responses so the handler's cache evicts them.
 			if (softOnly) softFallbackResponses.add(response);
 			return response;
@@ -723,13 +904,13 @@ const MAX_DATE_KEY = /^(lte|lt|before|until|to|end_?(date|time))$/i;
 const DATE_FILTER_TOLERANCE_MS = 24 * 3600 * 1000;
 
 /** Parse an ISO-looking date string into epoch ms if it lands in a plausible filter window. */
-function parseFilterDate(value: unknown): number | undefined {
+function parseFilterDate(value: unknown, now: number): number | undefined {
 	if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}/.test(value)) return undefined;
 	const ts = Date.parse(value);
 	if (Number.isNaN(ts)) return undefined;
 	// Filters far outside the present are not test windows — ignore them.
 	const twoYearsMs = 2 * 365 * 24 * 3600 * 1000;
-	if (Math.abs(ts - Date.now()) > twoYearsMs) return undefined;
+	if (Math.abs(ts - now) > twoYearsMs) return undefined;
 	return ts;
 }
 
@@ -741,8 +922,11 @@ function parseFilterDate(value: unknown): number | undefined {
 export function extractDateFilterConstraints(
 	body: unknown,
 	qs?: Record<string, unknown>,
+	/** The present the windows are near. Omitted: the real clock. */
+	now: Date = new Date(),
 ): DateFilterConstraint[] {
 	const constraints: DateFilterConstraint[] = [];
+	const present = now.getTime();
 
 	const visit = (value: unknown, depth: number): void => {
 		if (depth > 6 || value === null || typeof value !== 'object') return;
@@ -753,10 +937,10 @@ export function extractDateFilterConstraints(
 		}
 		for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
 			if (MIN_DATE_KEY.test(key)) {
-				const ts = parseFilterDate(child);
+				const ts = parseFilterDate(child, present);
 				if (ts !== undefined) constraints.push({ label: key, min: ts });
 			} else if (MAX_DATE_KEY.test(key)) {
-				const ts = parseFilterDate(child);
+				const ts = parseFilterDate(child, present);
 				if (ts !== undefined) constraints.push({ label: key, max: ts });
 			}
 			visit(child, depth + 1);
@@ -1006,13 +1190,18 @@ async function callLlm(
 	requestInfo: { serviceName: string; method: string; pathname: string; hostname?: string },
 	timeoutMs: number,
 	dateConstraints: DateFilterConstraint[] = [],
+	model?: MockModel,
+	signal?: AbortSignal,
 ): Promise<{ spec: MockResponseSpec; softOnly: boolean }> {
 	const capture: SubmitCapture = {};
+	const resolvedModel = await model?.resolve();
 
 	// Cached prefix = tools + instructions; keep MOCK_SYSTEM_PROMPT static, per-request data in the user prompt.
 	const agent = createEvalAgent('eval-mock-responder', {
 		instructions: MOCK_SYSTEM_PROMPT,
 		cache: true,
+		...(resolvedModel && { resolvedModel }),
+		...(model?.fetch && { modelFetch: model.fetch }),
 	})
 		.tool(
 			createQuirksLookupTool(
@@ -1034,8 +1223,10 @@ async function callLlm(
 			),
 		);
 
+	// The attempt timeout and the signal of the caller both stop the model call.
+	const timeout = AbortSignal.timeout(timeoutMs);
 	const result = await agent.generate(userPrompt, {
-		abortSignal: AbortSignal.timeout(timeoutMs),
+		abortSignal: signal ? AbortSignal.any([signal, timeout]) : timeout,
 	});
 
 	if (!capture.spec) {
@@ -1154,7 +1345,7 @@ const BASE64_BODY_RE = /^[A-Za-z0-9+/=\s]+$/;
  * CONTENT but cannot author valid binary: a PDF part's body (plaintext per the
  * quirk guidance, or a garbage base64 stub) becomes a real PDF carrying that
  * text; image parts get the standard decodable fixture. Downstream parsers
- * (Extract PDF Text via pdfjs, Edit Image via GraphicsMagick) then run on
+ * (Extract PDF Text via pdfjs and Edit Image) then run on
  * structurally valid bytes instead of crashing.
  */
 export function substituteBinaryMimeParts(rfc822: string): string {
@@ -1211,7 +1402,21 @@ function looksLikeRfc822(text: string): boolean {
 // Spec materialization
 // ---------------------------------------------------------------------------
 
-function materializeSpec(spec: MockResponseSpec): EvalMockHttpResponse {
+const BINARY_SIZES: FixtureSizeHint[] = ['small', 'medium', 'large'];
+
+/** The size hint of a binary answer, not above `largest`. */
+function binarySize(
+	hint: FixtureSizeHint | undefined,
+	largest: FixtureSizeHint | undefined,
+): FixtureSizeHint | undefined {
+	if (!hint || !largest) return hint;
+	return BINARY_SIZES.indexOf(hint) > BINARY_SIZES.indexOf(largest) ? largest : hint;
+}
+
+function materializeSpec(
+	spec: MockResponseSpec,
+	largestBinary?: FixtureSizeHint,
+): EvalMockHttpResponse {
 	switch (spec.type) {
 		case 'json':
 			// Distinguish "body omitted" (apply default) from "body: null" (intentional
@@ -1234,7 +1439,7 @@ function materializeSpec(spec: MockResponseSpec): EvalMockHttpResponse {
 			const filename = spec.filename ?? 'mock-file.dat';
 			const contentType = spec.contentType ?? 'application/octet-stream';
 			const body = synthesizeBinaryFixture(contentType, filename, {
-				sizeHint: spec.sizeHint,
+				sizeHint: binarySize(spec.sizeHint, largestBinary),
 				text: spec.textBody,
 			});
 			return {
@@ -1297,13 +1502,16 @@ function extractServiceName(url: string): string {
 	}
 }
 
-function extractEndpoint(url: string): string {
+/** The path and query of a URL. With `redact`, a token-like segment and a secret parameter are hidden. */
+function extractEndpoint(url: string, redact = false): string {
+	let endpoint = url;
 	try {
 		const parsed = new URL(url);
-		return parsed.pathname + (parsed.search ? parsed.search : '');
+		endpoint = parsed.pathname + (parsed.search ? parsed.search : '');
 	} catch {
-		return url;
+		// Keep the text as it is.
 	}
+	return redact ? redactEndpoint(endpoint) : endpoint;
 }
 
 function extractEndpointPath(url: string): string {

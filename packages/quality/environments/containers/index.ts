@@ -6,15 +6,40 @@
  */
 
 // Stack orchestration - primary public API
-export { createN8NStack } from './stack';
+export { assertCompatibleStackTlsOptions, createN8NStack } from './stack';
 export type { N8NConfig, N8NStack } from './stack';
 
 export { consumeStartupFailure } from './startup-diagnostics';
-export type { N8NStartupDiagnostics } from './services/n8n';
+export {
+	buildN8nUrl,
+	resolveN8nNativeHttps,
+	resolveN8nReadinessProbe,
+	type N8nInstanceRole,
+	type N8nProtocol,
+	type N8nReadinessProbeConfig,
+	type N8NStartupDiagnostics,
+	type ResolvedN8nNativeHttps,
+} from './services/n8n';
 
 // K3s + Helm chart stack - for Kubernetes deployment validation
-export { createHelmStack } from './helm-stack';
-export type { HelmStack, HelmStackConfig } from './helm-stack';
+export { createHelmStack, pollHealthEndpoint, upgradeHelmRelease } from './helm-stack';
+export {
+	DEFAULT_UPGRADE_FROM_IMAGE,
+	deriveRunnersImage,
+	evaluatePodReplacement,
+	parsePodStatuses,
+	type HelmPodReplacementState,
+	type HelmPodStatus,
+} from './helm-helpers';
+export type {
+	HelmMainPodEndpoint,
+	HelmProfileName,
+	HelmS3Config,
+	HelmStack,
+	HelmStackConfig,
+	HelmStackInfo,
+	UpgradeHelmReleaseOptions,
+} from './helm-stack';
 
 // Service-only stack (no n8n containers) - for integration tests
 export {
@@ -40,3 +65,97 @@ export {
 	type LocalStackS3Config,
 	type S3ObjectSummary,
 } from './services/localstack';
+export {
+	AzuriteHelper,
+	AzureBlobClient,
+	buildAzuriteConnectionString,
+	buildAzuriteEndpoint,
+	buildN8nAzureBlobEnv,
+	formatBlobContainerName,
+	isAzureNotFound,
+	validateBlobContainerName,
+	type AzuriteBlobConfig,
+	type AzuriteCredentials,
+	type AzuriteMeta,
+	type AzuriteProtocol,
+	type AzuriteResult,
+	type AzureBlobClientOptions,
+	type AzureBlobSummary,
+} from './services/azurite';
+export {
+	RedisClusterHelper,
+	isClusterInfoHealthy,
+	isClusterTopologyComplete,
+	type RedisClusterInfo,
+	type RedisClusterMeta,
+	type RedisClusterNode,
+	type RedisClusterResult,
+	type RedisClusterSlotRange,
+	type RedisClusterSlotRoutingResult,
+	type RedisMovedRedirect,
+} from './services/redis-cluster';
+export {
+	CUSTOM_CERTIFICATES_CONTAINER_DIR,
+	createPrivateCa,
+	createUntrustedCa,
+	extractPemCertificates,
+	formatSubjectAltName,
+	generateTlsCerts,
+	normalizeCustomCaCerts,
+	normalizeSubjectAltNames,
+	prepareCustomCaDir,
+	type CustomCaDirFixture,
+	type CustomCaDirOptions,
+	type PrivateCaFixture,
+	type PrivateCaOptions,
+	type TlsCertFiles,
+	type TlsLeafCert,
+} from './helpers/tls-certs';
+export {
+	DEFAULT_TLS_PROXY_HOSTNAME,
+	DEFAULT_TLS_PROXY_PORT,
+	DEFAULT_TLS_PROXY_SANS,
+	TLS_PROXY_CERT_PATH,
+	TLS_PROXY_KEY_PATH,
+	TLS_PROXY_READINESS_PATH,
+	TlsProxyHelper,
+	resolveTlsProxyOptions,
+	startTlsProxy,
+	type ResolvedTlsProxyOptions,
+	type TlsProxyMeta,
+	type TlsProxyOptions,
+	type TlsProxyResult,
+} from './services/tls-proxy';
+export {
+	DEFAULT_POSTGRES_TLS_SANS,
+	PostgresHelper,
+	buildPostgresHbaConf,
+	resolvePostgresTlsOptions,
+	type PostgresMeta,
+	type PostgresResult,
+	type PostgresTlsMeta,
+	type PostgresTlsOptions,
+	type ResolvedPostgresTlsOptions,
+} from './services/postgres';
+export {
+	DEFAULT_REDIS_ACL_PASSWORD,
+	DEFAULT_REDIS_ACL_USERNAME,
+	DEFAULT_REDIS_TLS_PORT,
+	DEFAULT_REDIS_TLS_SANS,
+	RedisHelper,
+	buildRedisAclFile,
+	buildRedisCliArgs,
+	buildRedisServerCommand,
+	parseRedisClientList,
+	resolveRedisAclOptions,
+	resolveRedisTlsOptions,
+	type RedisAclMeta,
+	type RedisAclOptions,
+	type RedisClientInfo,
+	type RedisMeta,
+	type RedisResult,
+	type RedisTlsMeta,
+	type RedisTlsOptions,
+	type ResolvedRedisAclOptions,
+	type ResolvedRedisTlsOptions,
+} from './services/redis';

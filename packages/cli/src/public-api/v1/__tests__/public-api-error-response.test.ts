@@ -12,6 +12,7 @@ import {
 	OperationalError,
 } from '@n8n/errors';
 import { WorkflowPublishBlockedError } from '@/errors/response-errors/workflow-publish-blocked.error';
+import { PolicyViolationError, type NonEmptyViolations } from '@/policy/policy-violation.error';
 
 import { sendPublicApiErrorResponse } from '../public-api-error-response';
 
@@ -20,6 +21,10 @@ describe('sendPublicApiErrorResponse', () => {
 
 	const defaultRequest = { method: 'GET', baseUrl: '/api/v1', path: '/tags' };
 
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
 	const createMockRes = (req: object = defaultRequest) => {
 		const payload: { statusCode?: number; body?: unknown } = {};
 		const res = {
@@ -27,6 +32,7 @@ describe('sendPublicApiErrorResponse', () => {
 			req,
 			status: vi.fn(),
 			json: vi.fn(),
+			setHeader: vi.fn(),
 		};
 		res.status.mockImplementation((code: number) => {
 			payload.statusCode = code;
@@ -104,6 +110,27 @@ describe('sendPublicApiErrorResponse', () => {
 		sendPublicApiErrorResponse(res, new Error('plain'));
 		expect(res._payload.statusCode).toBe(500);
 		expect(res._payload.body).toEqual({ message: 'Internal server error' });
+	});
+
+	it('sends 429 with Retry-After and the violations when a policy refusal resets', () => {
+		vi.useFakeTimers({ now: new Date('2026-12-01T00:00:00.000Z') });
+		const violations: NonEmptyViolations = [
+			{
+				kind: 'execution-limit',
+				checkId: 'execution-limit',
+				message: 'The execution limit is reached',
+				resetsAt: '2026-12-01T00:02:00.000Z',
+			},
+		];
+		const res = createMockRes();
+
+		sendPublicApiErrorResponse(res, new PolicyViolationError(violations));
+
+		expect(res._payload.statusCode).toBe(429);
+		expect(res.setHeader).toHaveBeenCalledWith('Retry-After', '120');
+		expect(res._payload.body).toEqual(
+			expect.objectContaining({ message: 'The execution limit is reached', violations }),
+		);
 	});
 
 	describe('logging', () => {

@@ -11,24 +11,32 @@ import { nextTick, reactive } from 'vue';
 
 import InstancePolicyView from './InstancePolicyView.vue';
 import { useInstancePolicyStore } from './instance-policy.store';
+import { FINANCE } from '../__tests__/projects';
 import { accessFilter } from '../__tests__/table';
-import { useRestrictReviewStore } from './restrict-review/restrict-review.store';
+import { useRestrictReviewStore } from '../policy-access/restrict-review/restrict-review.store';
 import { POLICIES_LANDING_VIEW } from '../type-availability-policies.constants';
 
-const { route, push, replace, track, fetchInstancePolicy, fetchInstanceAccess } = vi.hoisted(
-	() => ({
-		route: { query: {} as Record<string, string> },
-		track: vi.fn(),
-		push: vi.fn(),
-		replace: vi.fn(),
-		fetchInstancePolicy: vi.fn(),
-		fetchInstanceAccess: vi.fn(),
-	}),
-);
+const {
+	route,
+	push,
+	replace,
+	track,
+	fetchInstancePolicy,
+	fetchInstanceAccess,
+	fetchTypeProjectPolicies,
+} = vi.hoisted(() => ({
+	route: { query: {} as Record<string, string> },
+	track: vi.fn(),
+	push: vi.fn(),
+	replace: vi.fn(),
+	fetchInstancePolicy: vi.fn(),
+	fetchInstanceAccess: vi.fn(),
+	fetchTypeProjectPolicies: vi.fn(),
+}));
 
 vi.mock('../type-availability-policies.api', () => ({
 	fetchInstancePolicy,
-	saveInstancePolicy: vi.fn(),
+	setInstanceTypeAccess: vi.fn(),
 	fetchInstanceAccess,
 	fetchCredentialTypeSummaries: vi.fn(
 		async () => new Map([['bitlyApi', { displayName: 'Bitly API' }]]),
@@ -38,6 +46,7 @@ vi.mock('../type-availability-policies.api', () => ({
 	),
 	fetchCredentialTypeUsage: vi.fn(async () => ({})),
 	fetchNodeTypeUsage: vi.fn(async () => ({})),
+	fetchTypeProjectPolicies,
 }));
 
 vi.mock('@n8n/composables/useTelemetry', () => ({
@@ -76,11 +85,19 @@ const credentialTypeAccessDialogStub = {
 		'<button data-test-id="credential-type-access-dialog" :data-credential-type="credentialType" @click="close" />',
 };
 
+const typeProjectsDialogStub = {
+	props: ['open', 'kind', 'typeName', 'typeLabel'],
+	emits: ['update:open'],
+	template:
+		'<button data-test-id="type-projects-dialog" :data-kind="kind" :data-type-name="typeName" :data-type-label="typeLabel" @click="$emit(\'update:open\', false)" />',
+};
+
 const renderView = createComponentRenderer(InstancePolicyView, {
 	global: {
 		stubs: {
 			NodeTypeAccessDialog: nodeTypeAccessDialogStub,
 			CredentialTypeAccessDialog: credentialTypeAccessDialogStub,
+			TypeProjectsDialog: typeProjectsDialogStub,
 		},
 	},
 });
@@ -116,6 +133,7 @@ const setupAfterEarlierVisit = async (query: Record<string, string>) => {
 describe('InstancePolicyView', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		fetchTypeProjectPolicies.mockResolvedValue({ projects: {}, types: {} });
 		fetchInstancePolicy.mockResolvedValue({
 			scopeId: null,
 			rules: [],
@@ -222,25 +240,33 @@ describe('InstancePolicyView', () => {
 		const { findByText } = setup();
 
 		expect(await findByText('Notion')).toBeInTheDocument();
-		expect(fetchInstanceAccess).toHaveBeenCalledWith(expect.anything(), 'node');
+		expect(fetchInstanceAccess).toHaveBeenCalledWith(expect.anything(), 'node', {
+			includeUninstalledCommunityTypes: true,
+		});
 	});
 
 	it('shows the credential types on the Credentials tab', async () => {
 		const { findByText } = setup(BOTH_SCOPES, { tab: 'credential' });
 
 		expect(await findByText('Bitly API')).toBeInTheDocument();
-		expect(fetchInstanceAccess).toHaveBeenCalledWith(expect.anything(), 'credential');
+		expect(fetchInstanceAccess).toHaveBeenCalledWith(expect.anything(), 'credential', undefined);
 	});
 
 	it('does not load the credential types for a user with only the node scope', async () => {
 		const { queryByTestId } = setup(['nodeTypePolicy:manage'], { tab: 'credential' });
 
 		await waitFor(() =>
-			expect(fetchInstanceAccess).toHaveBeenCalledWith(expect.anything(), 'node'),
+			expect(fetchInstanceAccess).toHaveBeenCalledWith(expect.anything(), 'node', {
+				includeUninstalledCommunityTypes: true,
+			}),
 		);
 		expect(queryByTestId('credential-types-tab')).not.toBeInTheDocument();
 		expect(queryByTestId('node-types-tab')).toBeInTheDocument();
-		expect(fetchInstanceAccess).not.toHaveBeenCalledWith(expect.anything(), 'credential');
+		expect(fetchInstanceAccess).not.toHaveBeenCalledWith(
+			expect.anything(),
+			'credential',
+			undefined,
+		);
 	});
 
 	it('falls back to the first tab the user can manage when the query names another', () => {
@@ -317,7 +343,7 @@ describe('InstancePolicyView', () => {
 		const { getByTestId } = setup(BOTH_SCOPES, { tab: 'credential', details: 'airtableApi' });
 
 		await waitFor(() =>
-			expect(fetchInstanceAccess).toHaveBeenCalledWith(expect.anything(), 'credential'),
+			expect(fetchInstanceAccess).toHaveBeenCalledWith(expect.anything(), 'credential', undefined),
 		);
 		await new Promise((resolve) => setTimeout(resolve));
 
@@ -325,12 +351,33 @@ describe('InstancePolicyView', () => {
 		expect(getByTestId('credential-type-access-dialog')).toBeInTheDocument();
 	});
 
+	it('keeps the dialog of a community node that is not installed open after the access loads', async () => {
+		const BROWSERLESS = 'n8n-nodes-browserless.browserless';
+		fetchInstanceAccess.mockResolvedValue({
+			...credentialAccess(['n8n-nodes-base.notion']),
+			uninstalledCommunityTypes: [
+				{ name: BROWSERLESS, access: 'allow', matchedRuleId: null, displayName: 'Browserless' },
+			],
+		});
+		const { getByTestId } = setup(BOTH_SCOPES, { details: BROWSERLESS });
+
+		await waitFor(() =>
+			expect(fetchInstanceAccess).toHaveBeenCalledWith(expect.anything(), 'node', {
+				includeUninstalledCommunityTypes: true,
+			}),
+		);
+		await new Promise((resolve) => setTimeout(resolve));
+
+		expect(replace).not.toHaveBeenCalled();
+		expect(getByTestId('node-type-access-dialog')).toHaveAttribute('data-node-type', BROWSERLESS);
+	});
+
 	it('keeps the dialog open when the access does not load', async () => {
 		fetchInstanceAccess.mockRejectedValue(new Error('offline'));
 		setup(BOTH_SCOPES, { tab: 'credential', details: 'unknownApi' });
 
 		await waitFor(() =>
-			expect(fetchInstanceAccess).toHaveBeenCalledWith(expect.anything(), 'credential'),
+			expect(fetchInstanceAccess).toHaveBeenCalledWith(expect.anything(), 'credential', undefined),
 		);
 		await new Promise((resolve) => setTimeout(resolve));
 
@@ -402,6 +449,53 @@ describe('InstancePolicyView', () => {
 
 		expect(replace).toHaveBeenCalledWith({
 			query: { tab: 'node', details: 'n8n-nodes-base.notion' },
+		});
+	});
+
+	describe('projects dialog', () => {
+		beforeEach(() => {
+			fetchTypeProjectPolicies.mockResolvedValue({
+				projects: { finance: FINANCE },
+				types: { bitlyApi: { restrictedBy: ['finance'], optedInBy: [] } },
+			});
+		});
+
+		const openBitlyProjects = async () => {
+			const view = setup(BOTH_SCOPES, { tab: 'credential' });
+			await fireEvent.click(
+				await view.findByRole('button', {
+					name: 'Bitly API: Restricted in Finance Automation. Show projects',
+				}),
+			);
+			return view;
+		};
+
+		it('opens the projects of a type when the admin clicks its Projects cell', async () => {
+			const { getByTestId } = await openBitlyProjects();
+
+			const dialog = getByTestId('type-projects-dialog');
+			expect(dialog).toHaveAttribute('data-kind', 'credential');
+			expect(dialog).toHaveAttribute('data-type-name', 'bitlyApi');
+			expect(dialog).toHaveAttribute('data-type-label', 'Bitly API');
+			// The cell does not also open the access dialog of the row.
+			expect(replace).not.toHaveBeenCalled();
+		});
+
+		it('closes the projects dialog when it asks to close', async () => {
+			const { getByTestId, queryByTestId } = await openBitlyProjects();
+
+			await fireEvent.click(getByTestId('type-projects-dialog'));
+
+			expect(queryByTestId('type-projects-dialog')).not.toBeInTheDocument();
+		});
+
+		it('closes the projects dialog when the tab changes', async () => {
+			const { queryByTestId } = await openBitlyProjects();
+
+			reactiveRoute.query = { tab: 'node' };
+			await nextTick();
+
+			expect(queryByTestId('type-projects-dialog')).not.toBeInTheDocument();
 		});
 	});
 
@@ -566,6 +660,36 @@ describe('InstancePolicyView', () => {
 				['bitlyApi', 'table'],
 				['airtableApi', 'link'],
 			]);
+		});
+
+		it('reports a link as a link after a table click whose dialog closed before the read', async () => {
+			let resolveRead: (access: ReturnType<typeof credentialAccess>) => void = () => {};
+			fetchInstanceAccess.mockReturnValue(
+				new Promise((resolve) => {
+					resolveRead = resolve;
+				}),
+			);
+			replace.mockImplementationOnce(({ query }: { query: Record<string, string> }) => {
+				reactiveRoute.query = query;
+			});
+			const { findByTestId } = await setupAfterEarlierVisit({ tab: 'credential' });
+
+			await fireEvent.click(await findByTestId('instance-policy-open-bitlyApi'));
+			reactiveRoute.query = { tab: 'credential' };
+			await nextTick();
+			resolveRead(credentialAccess(['bitlyApi']));
+			await waitFor(() => expect(useInstancePolicyStore().accessLoading.credential).toBe(false));
+			reactiveRoute.query = { tab: 'credential', details: 'bitlyApi' };
+
+			await waitFor(() =>
+				expect(track).toHaveBeenCalledWith(openedEvent, {
+					kind: 'credential-types',
+					type_name: 'bitlyApi',
+					source: 'link',
+					current_access: 'allow',
+				}),
+			);
+			expect(track).toHaveBeenCalledTimes(1);
 		});
 
 		it('does not report a link that only the access of an earlier visit lists', async () => {

@@ -4,6 +4,7 @@ import { ExecutionsConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
 import type { CreateExecutionPayload, IExecutionDb } from '@n8n/db';
 import { ExecutionRepository } from '@n8n/db';
+import type { PolicyCleared } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { createDeferredPromise, type IDeferredPromise } from '@n8n/utils/promise/deferred-promise';
@@ -31,7 +32,10 @@ import { ExecutionAlreadyResumingError } from '@/errors/execution-already-resumi
 import { ExecutionNotFoundError } from '@/errors/execution-not-found-error';
 import { UnsavedManualExecutionService } from '@/execution-lifecycle/unsaved-manual-execution.service';
 import { ExecutionCancelService } from '@/executions/execution-cancel.service';
-import { ExecutionPersistence } from '@/executions/execution-persistence';
+import {
+	ExecutionPersistence,
+	type CreateExecutionOptions,
+} from '@/executions/execution-persistence';
 import type {
 	IExecutingWorkflowData,
 	IExecutionsCurrentSummary,
@@ -41,6 +45,10 @@ import { isWorkflowIdValid } from '@/utils';
 import { EXECUTION_ENDED_WITHOUT_RESPONSE } from '@/webhooks/constants';
 
 const DEFAULT_CANCEL_WRITE_TIMEOUT_MS = 3 * Time.seconds.toMilliseconds;
+
+type NewExecution = {
+	insert: (payload: CreateExecutionPayload, options: CreateExecutionOptions) => Promise<string>;
+};
 
 @Service()
 export class ActiveExecutions {
@@ -77,15 +85,51 @@ export class ActiveExecutions {
 	}
 
 	/**
-	 * Add a new active execution
+	 * Creates the row of a run that starts and registers it. The run must hold its admission token.
+	 * `onInserted` runs before other processes can see the row (see `CreateExecutionOptions`).
 	 */
-	// eslint-disable-next-line complexity
-	async add(
+	async addNewRun(
 		executionData: IWorkflowExecutionDataProcess,
-		existingExecution?: ResumableExecution,
+		admission: PolicyCleared<'executionAdmission'>,
+		onInserted?: CreateExecutionOptions['onInserted'],
 		responseMode?: WebhookResponseMode,
 	): Promise<string> {
-		let executionStatus: ExecutionStatus = existingExecution ? 'running' : 'new';
+		return await this.add(
+			executionData,
+			{
+				insert: async (payload, options) =>
+					await this.executionPersistence.createForAdmittedRun(
+						payload,
+						{ policyCleared: admission },
+						onInserted ? { ...options, onInserted } : options,
+					),
+			},
+			responseMode,
+		);
+	}
+
+	/** Claims and registers a run that was admitted when it first started. Inserts no row. */
+	async addExistingRun(
+		executionData: IWorkflowExecutionDataProcess,
+		existingExecution: ResumableExecution,
+	): Promise<string> {
+		return await this.add(executionData, { existingExecution });
+	}
+
+	/** Creates and registers the row of a run that failed before it started, so it needs no admission. */
+	async addFailedStart(executionData: IWorkflowExecutionDataProcess): Promise<string> {
+		return await this.add(executionData, {
+			insert: async (payload, options) =>
+				await this.executionPersistence.createRecordWithoutRun(payload, {}, options),
+		});
+	}
+
+	private async add(
+		executionData: IWorkflowExecutionDataProcess,
+		start: NewExecution | { existingExecution: ResumableExecution },
+		responseMode?: WebhookResponseMode,
+	): Promise<string> {
+		let executionStatus: ExecutionStatus = 'insert' in start ? 'new' : 'running';
 		const mode = executionData.executionMode;
 		const capacityReservation = new ConcurrencyCapacityReservation(this.concurrencyControl);
 
@@ -100,8 +144,7 @@ export class ActiveExecutions {
 		// reservation for evaluation mode; `release()` below is a no-op when
 		// nothing was reserved.
 		const shouldReserveCapacity = mode !== 'evaluation';
-		const shouldActivateInBackground =
-			responseMode === 'onReceived' && existingExecution === undefined;
+		const shouldActivateInBackground = responseMode === 'onReceived' && 'insert' in start;
 
 		let tempReservationId: string | undefined;
 
@@ -123,7 +166,7 @@ export class ActiveExecutions {
 				}
 			}
 
-			if (existingExecution === undefined) {
+			if ('insert' in start) {
 				const fullExecutionData: CreateExecutionPayload = {
 					data: executionData.executionData!,
 					mode,
@@ -142,15 +185,11 @@ export class ActiveExecutions {
 					fullExecutionData.workflowId = workflowId;
 				}
 
-				executionId = await this.executionPersistence.create(
-					fullExecutionData,
-					{},
-					{
-						source: executionData.source,
-						// On an error workflow run, this is the project of the workflow that failed, not the owner.
-						projectId: mode === 'error' ? undefined : executionData.projectId,
-					},
-				);
+				executionId = await start.insert(fullExecutionData, {
+					source: executionData.source,
+					// On an error workflow run, this is the project of the workflow that failed, not the owner.
+					projectId: mode === 'error' ? undefined : executionData.projectId,
+				});
 				assert(executionId);
 				await this.unsavedManualExecutionService.recordStarter(executionId, executionData);
 
@@ -166,7 +205,7 @@ export class ActiveExecutions {
 				}
 			} else {
 				// Is an existing execution we want to finish so update in DB
-				executionId = existingExecution.executionId;
+				executionId = start.existingExecution.executionId;
 
 				if (shouldReserveCapacity) {
 					await capacityReservation.reserve({ mode, executionId });
@@ -187,7 +226,7 @@ export class ActiveExecutions {
 					executionId,
 					execution,
 					// Only claim the execution if it is still in the status the caller expected
-					{ requireStatus: existingExecution.expectedStatus },
+					{ requireStatus: start.existingExecution.expectedStatus },
 				);
 
 				if (!updateSucceeded) {
@@ -195,7 +234,7 @@ export class ActiveExecutions {
 					throw new ExecutionAlreadyResumingError(executionId);
 				}
 
-				if (existingExecution.expectedStatus === 'new') {
+				if (start.existingExecution.expectedStatus === 'new') {
 					await this.executionRepository.setRunning(executionId);
 				}
 			}

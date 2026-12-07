@@ -1,5 +1,14 @@
+import type { InstanceAiConfirmation } from '@n8n/api-types';
+
 import { isCloudBrowserResourceDecision } from './cloudBrowserAgents';
 import type { PendingConfirmationItem } from './instanceAi.store';
+
+/** The card asks the user to set up nodes or credentials, whatever its `inputType`. */
+export function isSetupConfirmation(conf: InstanceAiConfirmation): boolean {
+	return Boolean(
+		conf.setupRequests?.length || conf.credentialRequests?.length || conf.credentialFlow,
+	);
+}
 
 /**
  * Decides whether a pending confirmation belongs in the floating slot (takes
@@ -18,9 +27,7 @@ import type { PendingConfirmationItem } from './instanceAi.store';
 export function isPendingItemFloating(item: PendingConfirmationItem): boolean {
 	const conf = item.toolCall.confirmation;
 
-	if (conf.setupRequests?.length) return false;
-	if (conf.credentialRequests?.length) return false;
-	if (conf.credentialFlow) return false;
+	if (isSetupConfirmation(conf)) return false;
 	if (conf.channelConfig) return false;
 	if (conf.testListener) return false;
 	if (conf.appBlueprint) return false;

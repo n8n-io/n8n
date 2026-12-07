@@ -938,7 +938,7 @@ describe('AgentEvalRunnerService', () => {
 			);
 			// Never granted a slot: on a 1-concurrency plan this is the run that would
 			// otherwise sit here until the process restarts.
-			let rejectThrottle = (_error: Error) => {
+			let rejectThrottle: (error: Error) => void = (_error: Error) => {
 				throw new Error('Throttle was not queued');
 			};
 			concurrencyControl.throttle.mockImplementation(

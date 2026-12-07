@@ -32,11 +32,10 @@ export interface ConfirmationData {
 	nodeCredentials?: Record<string, Record<string, string>>;
 	userInput?: string;
 	domainAccessAction?: string;
-	action?: 'apply' | 'test-trigger';
+	action?: 'apply';
 	nodeParameters?: Record<string, Record<string, unknown>>;
 	/** Workflow-setup cards the user actively skipped, by node name. */
 	skippedNodes?: string[];
-	testTriggerNode?: string;
 	answers?: Array<{
 		questionId: string;
 		selectedOptions: string[];
@@ -100,14 +99,6 @@ export function toConfirmationData(request: InstanceAiConfirmRequest): Confirmat
 				nodeParameters: request.nodeParameters,
 				skippedNodes: request.skippedNodes,
 			};
-		case 'setupWorkflowTestTrigger':
-			return {
-				approved: true,
-				action: 'test-trigger',
-				testTriggerNode: request.testTriggerNode,
-				nodeCredentials: request.nodeCredentials,
-				nodeParameters: request.nodeParameters,
-			};
 	}
 }
 
@@ -127,7 +118,6 @@ export function buildResumeData(data: ConfirmationData): Record<string, unknown>
 		...(data.action ? { action: data.action } : {}),
 		...(data.nodeParameters ? { nodeParameters: data.nodeParameters } : {}),
 		...(data.skippedNodes ? { skippedNodes: data.skippedNodes } : {}),
-		...(data.testTriggerNode ? { testTriggerNode: data.testTriggerNode } : {}),
 		...(data.answers ? { answers: data.answers } : {}),
 		...(data.resourceDecision ? { resourceDecision: data.resourceDecision } : {}),
 		...(data.scope ? { scope: data.scope } : {}),
