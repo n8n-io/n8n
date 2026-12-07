@@ -2476,6 +2476,8 @@ export type EndpointModelConfig = {
 	url: string;
 	apiKey?: string;
 	headers?: Record<string, string>;
+	/** Signs each request in the transport, for a login that `apiKey` and `headers` cannot express. */
+	wrapFetch?: (fetch: FetchFn) => FetchFn;
 	supportsStructuredOutputs?: boolean;
 };
 

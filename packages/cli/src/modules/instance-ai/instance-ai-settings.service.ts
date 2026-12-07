@@ -39,6 +39,7 @@ import {
 import { hasGlobalScope } from '@n8n/permissions';
 import { redactTelemetryText } from '@n8n/telemetry';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
+import { isRecord } from '@n8n/utils/is-record';
 import type { ICredentialDataDecryptedObject, IUserSettings } from 'n8n-workflow';
 import { jsonParse } from 'n8n-workflow';
 
@@ -66,6 +67,7 @@ import {
 export { INSTANCE_AI_DAYTONA_CREDENTIAL_POLICY, INSTANCE_AI_N8N_SANDBOX_CREDENTIAL_POLICY };
 
 import { InstanceAiCloudBrowserService } from './browser/instance-ai-cloud-browser.service';
+import { CustomModelEndpointConnection } from './custom-model-endpoint-connection';
 import {
 	type SavedLoginPolicy,
 	toSavedLoginSite,
@@ -142,11 +144,12 @@ const URL_FIELD_MAP: Record<string, string> = {
 	openAiApi: 'url',
 	anthropicApi: 'url',
 	googlePalmApi: 'host',
+	customModelEndpointApi: 'url',
 };
 
 function requireConnectionValue(
 	type: string,
-	data: ICredentialDataDecryptedObject,
+	data: Record<string, unknown>,
 	field: string,
 ): string {
 	const value = data[field];
@@ -158,7 +161,7 @@ function requireConnectionValue(
 	return value.trim();
 }
 
-function requireHttpUrl(type: string, data: ICredentialDataDecryptedObject, field: string): void {
+function requireHttpUrl(type: string, data: Record<string, unknown>, field: string): void {
 	const value = requireConnectionValue(type, data, field);
 	try {
 		const url = new URL(value);
@@ -176,6 +179,8 @@ function validateModelCredential({
 	type: string;
 	data: Record<string, unknown>;
 }): void {
+	// This type signs in with more than a key, so the URL is the one field that every login needs
+	if (type === 'customModelEndpointApi') return requireHttpUrl(type, data, 'url');
 	const apiKey = data.apiKey;
 	if (typeof apiKey === 'string' && apiKey.trim().length > 0) return;
 	const urlField = URL_FIELD_MAP[type];
@@ -207,6 +212,10 @@ function modelCredentialHeaders(
 		if (headerName) headers[headerName] = data.headerValue;
 	}
 	return Object.keys(headers).length ? headers : undefined;
+}
+
+function isHeaderRecord(value: unknown): value is Record<string, string> {
+	return isRecord(value) && Object.values(value).every((header) => typeof header === 'string');
 }
 
 function isVertexAnthropicModelId(
@@ -343,6 +352,8 @@ export class InstanceAiSettingsService {
 
 	private warnedInvalidVertexServiceAccount = false;
 
+	private warnedInvalidModelHeaders = false;
+
 	constructor(
 		globalConfig: GlobalConfig,
 		private readonly dbLockService: DbLockService,
@@ -356,6 +367,7 @@ export class InstanceAiSettingsService {
 		private readonly license: License,
 		private readonly threadRepository: InstanceAiThreadRepository,
 		private readonly cloudBrowserService: InstanceAiCloudBrowserService,
+		private readonly customModelEndpointConnection: CustomModelEndpointConnection,
 	) {
 		this.config = globalConfig.instanceAi;
 		this.deploymentConfig = globalConfig.deployment;
@@ -1490,6 +1502,20 @@ export class InstanceAiSettingsService {
 		return config;
 	}
 
+	/** The model config of an instance credential, for the check that runs before it is assigned. */
+	async buildModelConfigForCredential(
+		user: User,
+		credentialId: string,
+		modelName: string,
+	): Promise<ModelConfig> {
+		const { type, data } = await this.instanceCredentialBroker.resolveAvailableForUse(
+			INSTANCE_AI_MODEL_CREDENTIAL_POLICY,
+			credentialId,
+			user,
+		);
+		return this.buildModelConfigForConnection({ type, data }, modelName);
+	}
+
 	/** `modelName` replaces the saved admin model name. Without a saved name, no admin config applies. */
 	private async resolveAdminModelConfig(modelName?: string): Promise<ModelConfig | null> {
 		if (
@@ -1543,13 +1569,22 @@ export class InstanceAiSettingsService {
 			return null;
 		}
 
-		const apiKey = typeof data.apiKey === 'string' ? data.apiKey : '';
 		const urlField = URL_FIELD_MAP[credentialType];
 		const rawUrl = urlField ? data[urlField] : undefined;
 		const baseUrl = typeof rawUrl === 'string' ? rawUrl : '';
 		const provider =
 			this.customProviderFor(credentialType, baseUrl, modelName) ?? credentialProvider;
 		const id: `${string}/${string}` = `${provider}/${modelName}`;
+		if (credentialType === 'customModelEndpointApi') {
+			if (!baseUrl) return null;
+			return {
+				kind: 'endpoint',
+				id,
+				...this.customModelEndpointConnection.fromCredential(data),
+				...this.customModelOptionsFor(id),
+			};
+		}
+		const apiKey = typeof data.apiKey === 'string' ? data.apiKey : '';
 		if (!baseUrl && !apiKey) return null;
 		const headers = modelCredentialHeaders(credentialType, data);
 		return {
@@ -1576,7 +1611,11 @@ export class InstanceAiSettingsService {
 		baseUrl: string,
 		modelName: string,
 	): 'custom' | undefined {
-		if (credentialType !== 'openAiApi' || !baseUrl || !isOpenAiCustomEndpoint(baseUrl))
+		if (
+			CREDENTIAL_TO_MODEL_PROVIDER[credentialType] !== 'openai' ||
+			!baseUrl ||
+			!isOpenAiCustomEndpoint(baseUrl)
+		)
 			return undefined;
 		return hasCustomModelDefaults(modelName) ? 'custom' : undefined;
 	}
@@ -1774,27 +1813,33 @@ export class InstanceAiSettingsService {
 		const vertexConfig = this.vertexModelConfig(id);
 		if (vertexConfig) return vertexConfig;
 
-		if (modelUrl) {
+		const headers = this.environmentModelHeaders();
+		if (modelUrl || modelApiKey || headers) {
 			return {
 				kind: 'endpoint',
 				id,
 				url: modelUrl,
 				...(modelApiKey ? { apiKey: modelApiKey } : {}),
-				...customOptions,
-			};
-		}
-
-		if (modelApiKey) {
-			return {
-				kind: 'endpoint',
-				id,
-				url: '',
-				apiKey: modelApiKey,
+				...(headers ? { headers } : {}),
 				...customOptions,
 			};
 		}
 
 		return model;
+	}
+
+	private environmentModelHeaders(): Record<string, string> | undefined {
+		const raw = this.config.modelHeaders.trim();
+		if (!raw) return undefined;
+		const parsed = jsonParse<unknown>(raw, { fallbackValue: null });
+		const headers = isHeaderRecord(parsed) ? parsed : undefined;
+		if (!headers && !this.warnedInvalidModelHeaders) {
+			this.warnedInvalidModelHeaders = true;
+			Container.get(Logger)
+				.scoped('instance-ai')
+				.warn('N8N_INSTANCE_AI_MODEL_HEADERS is not a JSON object of strings; ignoring it');
+		}
+		return headers && Object.keys(headers).length > 0 ? headers : undefined;
 	}
 
 	private hasVertexEnvironmentConnection(provider: string): boolean {

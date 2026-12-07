@@ -7711,7 +7711,6 @@
 	"instanceAi.onboarding.model.lede": "The Assistant runs on a model you pay for directly. Your prompts, workflows, and the execution data it reads go to this provider.",
 	"instanceAi.onboarding.model.provider": "Provider",
 	"instanceAi.onboarding.model.customProvider": "Self-hosted or OpenAI-compatible endpoint",
-	"instanceAi.onboarding.model.baseUrl": "Base URL",
 	"instanceAi.onboarding.model.apiKey": "API key",
 	"instanceAi.onboarding.model.model": "Model",
 	"instanceAi.onboarding.model.anthropicHint": "Opus gives the best results for complex workflows. Sonnet is faster and costs less.",

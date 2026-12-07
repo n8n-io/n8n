@@ -25,11 +25,21 @@ import {
 } from '@n8n/design-system';
 import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { type BaseTextKey, useI18n } from '@n8n/i18n';
+import {
+	CREDENTIAL_EMPTY_VALUE,
+	DOMAIN_RESTRICTION_FIELDS,
+	type ICredentialDataDecryptedObject,
+} from 'n8n-workflow';
 import { TIME } from '@/app/constants/durations';
+import { provideWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
+import CredentialInputs from '@/features/credentials/components/CredentialEdit/CredentialInputs.vue';
+import { useCredentialForm } from '@/features/credentials/composables/useCredentialForm';
+import { useCredentialTypesLoad } from '@/features/credentials/composables/useCredentialTypesLoad';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { SANDBOX_PROVIDER_LABELS } from '../constants';
 import { useInstanceCredentialTest } from '../composables/useInstanceCredentialTest';
 import {
+	CUSTOM_MODEL_ENDPOINT_CREDENTIAL_TYPE,
 	INSTANCE_AI_MODEL_PROVIDERS,
 	INSTANCE_AI_CURATED_MODELS,
 	INSTANCE_AI_SANDBOX_PROVIDERS,
@@ -93,6 +103,14 @@ const emit = defineEmits<{
 const i18n = useI18n();
 const store = useInstanceAiSettingsStore();
 const credentialsStore = useCredentialsStore();
+const credentialTypesLoad = useCredentialTypesLoad();
+// The fields of a credential are node parameter inputs, which read a workflow document
+provideWorkflowDocumentStore();
+// The custom option is this credential type. The form holds its fields, and the wizard saves them.
+const customEndpoint = useCredentialForm({
+	mode: 'new',
+	activeId: CUSTOM_MODEL_ENDPOINT_CREDENTIAL_TYPE,
+});
 const { credentialTestError, testSavedCredential } = useInstanceCredentialTest();
 
 const busy = ref(false);
@@ -101,7 +119,6 @@ const failureDetail = ref<string | null>(null);
 const success = ref<VerificationSuccess | null>(null);
 const modelProvider = ref<InstanceAiModelProvider>('anthropic');
 const modelApiKey = ref('');
-const modelBaseUrl = ref('');
 const modelName = ref<string>(DEFAULT_MODEL_NAME);
 const sandboxProvider = ref<'n8n-sandbox' | 'daytona' | null>(null);
 const sandboxServiceUrl = ref('');
@@ -120,6 +137,18 @@ const modelConfig = computed(
 		DEFAULT_MODEL_PROVIDER,
 );
 const modelConnectionLocked = computed(() => store.settings?.envManaged?.model?.provider === true);
+// The domain restriction of a credential limits the HTTP Request node, which the Assistant does not use
+const customEndpointFields = computed(() =>
+	customEndpoint.credentialProperties.value.filter(
+		({ name }) => !DOMAIN_RESTRICTION_FIELDS.some((field) => field.name === name),
+	),
+);
+const customEndpointEditable = computed(
+	() =>
+		modelProvider.value === 'custom' &&
+		!modelConnectionLocked.value &&
+		!selectedExistingCredentialId.value,
+);
 const modelNameLocked = computed(() => store.settings?.envManaged?.model?.model === true);
 const modelOptions = computed(() =>
 	modelConnectionLocked.value
@@ -201,7 +230,7 @@ function formSnapshot(): string {
 	return JSON.stringify({
 		modelProvider: modelProvider.value,
 		modelApiKey: modelApiKey.value,
-		modelBaseUrl: modelBaseUrl.value,
+		customEndpoint: customEndpoint.credentialData.value,
 		modelName: modelName.value,
 		sandboxProvider: sandboxProvider.value,
 		sandboxServiceUrl: sandboxServiceUrl.value,
@@ -222,7 +251,9 @@ const stepReady = computed(() => {
 		if (selectedExistingCredentialId.value) return modelName.value.trim().length > 0;
 		return Boolean(
 			modelName.value.trim() &&
-				(modelProvider.value === 'custom' ? modelBaseUrl.value.trim() : modelApiKey.value.trim()),
+				(modelProvider.value === 'custom'
+					? customEndpointFields.value.length > 0 && customEndpoint.requiredPropertiesFilled.value
+					: modelApiKey.value.trim()),
 		);
 	}
 	if (props.step === 'sandbox') {
@@ -294,11 +325,13 @@ function readString(data: unknown, field: string): string {
 	return typeof value === 'string' ? value : '';
 }
 
-async function credentialData(id: string | null | undefined): Promise<unknown> {
+async function credentialData(
+	id: string | null | undefined,
+): Promise<ICredentialDataDecryptedObject | undefined> {
 	if (!id) return undefined;
 	try {
 		const credential = await credentialsStore.getCredentialData({ id });
-		if (!credential || !('data' in credential)) return undefined;
+		if (!credential || typeof credential.data !== 'object') return undefined;
 		return credential.data;
 	} catch {
 		return undefined;
@@ -308,6 +341,7 @@ async function credentialData(id: string | null | undefined): Promise<unknown> {
 function modelProviderForCredentialType(type: string): InstanceAiModelProvider {
 	if (type === 'anthropicApi') return 'anthropic';
 	if (type === 'openRouterApi') return 'openrouter';
+	if (type === CUSTOM_MODEL_ENDPOINT_CREDENTIAL_TYPE) return 'custom';
 	return 'openai';
 }
 
@@ -339,12 +373,28 @@ async function selectExistingCredential(value: unknown): Promise<void> {
 	if (props.step === 'search') await hydrateSearch(generation);
 }
 
+/** Fills the custom option with the saved fields, and each other field with its default. */
+function setCustomEndpoint(saved: ICredentialDataDecryptedObject = {}): void {
+	// A saved credential also carries values that are not fields, such as its owner
+	const fields = new Set(customEndpoint.mergedProperties.value.map(({ name }) => name));
+	customEndpoint.credentialData.value = Object.fromEntries(
+		// A saved empty secret comes back as a placeholder, which is not a value
+		Object.entries(saved).filter(
+			([name, value]) => fields.has(name) && value !== CREDENTIAL_EMPTY_VALUE,
+		),
+	);
+	customEndpoint.setCredentialPropertyDefaults();
+}
+
+// The credential types can load after the wizard opens. The fields take their defaults then.
+watch(customEndpoint.credentialType, () => customEndpoint.setCredentialPropertyDefaults());
+
 async function hydrateModel(generation: number, rememberProvider = true): Promise<void> {
 	if (rememberProvider) hydratedModelProvider.value = null;
 	selectedExistingCredentialId.value = '';
 	modelProvider.value = 'anthropic';
 	modelApiKey.value = '';
-	modelBaseUrl.value = '';
+	setCustomEndpoint();
 	modelName.value = store.settings?.modelName || DEFAULT_MODEL_NAME;
 	if (modelConnectionLocked.value) {
 		if (modelNameLocked.value) modelName.value = '';
@@ -359,14 +409,27 @@ async function hydrateModel(generation: number, rememberProvider = true): Promis
 		if (rememberProvider) hydratedModelProvider.value = modelProvider.value;
 		return;
 	}
-	const data = await credentialData(assigned.id);
+	// The custom option takes the names of its fields from the credential type
+	const [data] = await Promise.all([
+		credentialData(assigned.id),
+		credentialTypesLoad.whenSettled(),
+	]);
 	if (generation !== hydrationGeneration) return;
-	modelApiKey.value = readString(data, 'apiKey');
-	modelBaseUrl.value = readString(data, 'url');
-	modelProvider.value =
-		assigned.type === 'openAiApi' && modelBaseUrl.value
-			? 'custom'
-			: modelProviderForCredentialType(assigned.type);
+	const url = readString(data, 'url');
+	if (assigned.type === CUSTOM_MODEL_ENDPOINT_CREDENTIAL_TYPE) {
+		modelProvider.value = 'custom';
+		setCustomEndpoint(data);
+	} else if (assigned.type === 'openAiApi' && url) {
+		// Before the custom option had its own credential type, it saved an OpenAI credential with a URL.
+		// The server keeps a redacted key only within one credential type, so the key field starts empty.
+		const apiKey = readString(data, 'apiKey');
+		const hasKey = apiKey !== '' && apiKey !== CREDENTIAL_EMPTY_VALUE;
+		modelProvider.value = 'custom';
+		setCustomEndpoint({ url, authentication: hasKey ? 'bearer' : 'none' });
+	} else {
+		modelApiKey.value = readString(data, 'apiKey');
+		modelProvider.value = modelProviderForCredentialType(assigned.type);
+	}
 	if (rememberProvider) hydratedModelProvider.value = modelProvider.value;
 }
 
@@ -442,7 +505,7 @@ watch(
 	[
 		modelProvider,
 		modelApiKey,
-		modelBaseUrl,
+		() => JSON.stringify(customEndpoint.credentialData.value),
 		modelName,
 		sandboxProvider,
 		sandboxServiceUrl,
@@ -473,7 +536,7 @@ async function selectModelProvider(provider: unknown): Promise<void> {
 	selectedExistingCredentialId.value = '';
 	modelProvider.value = next.id;
 	modelApiKey.value = '';
-	modelBaseUrl.value = '';
+	setCustomEndpoint();
 	modelName.value = INSTANCE_AI_CURATED_MODELS[next.id][0] ?? '';
 	if (next.id !== 'custom') void store.loadModelCatalog();
 }
@@ -497,9 +560,11 @@ function selectSearchProvider(provider: unknown): void {
 }
 
 function modelConnection(): InstanceAiConnectionUpdate {
+	if (modelProvider.value === 'custom') {
+		return { type: modelConfig.value.credentialType, data: customEndpoint.credentialData.value };
+	}
 	const data: Record<string, unknown> = {};
 	if (modelApiKey.value.trim()) data.apiKey = modelApiKey.value.trim();
-	if (modelProvider.value === 'custom') data.url = modelBaseUrl.value.trim();
 	return { type: modelConfig.value.credentialType, data };
 }
 
@@ -610,6 +675,13 @@ async function verifyExistingCredential(): Promise<InstanceAiVerificationRespons
 }
 
 async function runVerification(): Promise<InstanceAiVerificationResponse | null> {
+	// The model check sends a real request, which the test of a credential does not always do
+	if (props.step === 'model' && selectedExistingCredentialId.value) {
+		return await store.verifyModel({
+			credentialId: selectedExistingCredentialId.value,
+			modelName: modelName.value.trim(),
+		});
+	}
 	if (selectedExistingCredentialId.value) return await verifyExistingCredential();
 	if (props.step === 'model') {
 		return await store.verifyModel({
@@ -835,29 +907,19 @@ const stepLede = computed(() => {
 							</N8nSelect>
 						</N8nInputLabel>
 
-						<N8nInputLabel
-							v-if="
-								modelProvider === 'custom' &&
-								!modelConnectionLocked &&
-								!selectedExistingCredentialId
-							"
-							:class="$style.compactLabel"
-							:label="i18n.baseText('instanceAi.onboarding.model.baseUrl')"
-							input-name="assistant-model-base-url"
-						>
-							<N8nInput
-								id="assistant-model-base-url"
-								v-model="modelBaseUrl"
-								class="ph-no-capture"
-								type="text"
-								autocomplete="off"
-								:spellcheck="false"
-								placeholder="http://ollama.internal:11434/v1"
-								data-test-id="assistant-model-base-url"
-							/>
-						</N8nInputLabel>
+						<CredentialInputs
+							v-if="customEndpointEditable"
+							:class="[$style.customEndpointFields, 'ph-no-capture']"
+							documentation-url=""
+							data-test-id="assistant-custom-endpoint-fields"
+							:credential-type="CUSTOM_MODEL_ENDPOINT_CREDENTIAL_TYPE"
+							:credential-properties="customEndpointFields"
+							:credential-data="customEndpoint.credentialData.value"
+							@update="customEndpoint.onDataChange"
+						/>
 
 						<N8nInputLabel
+							v-else
 							:class="$style.compactLabel"
 							:label="i18n.baseText('instanceAi.onboarding.model.apiKey')"
 							input-name="assistant-model-api-key"
@@ -936,13 +998,7 @@ const stepLede = computed(() => {
 						</N8nText>
 					</div>
 
-					<N8nCallout
-						v-if="
-							modelProvider === 'custom' && !modelConnectionLocked && !selectedExistingCredentialId
-						"
-						theme="warning"
-						icon="triangle-alert"
-					>
+					<N8nCallout v-if="customEndpointEditable" theme="warning" icon="triangle-alert">
 						{{ i18n.baseText('instanceAi.onboarding.model.weakModelWarning') }}
 					</N8nCallout>
 				</template>
@@ -1408,6 +1464,17 @@ const stepLede = computed(() => {
 	flex-direction: column;
 	gap: var(--spacing--xs);
 	min-width: 0;
+}
+
+// The credential fields keep the spacing of the fields around them
+.customEndpointFields {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--xs);
+
+	> form {
+		margin-bottom: 0;
+	}
 }
 
 .compactLabel :global(.n8n-input-label) {

@@ -116,6 +116,27 @@ describe('InstanceAiVerificationService', () => {
 			);
 		});
 
+		it('verifies an instance credential before it is assigned', async () => {
+			const modelConfig = {
+				kind: 'endpoint',
+				id: 'openai/gpt-5.4',
+				url: '',
+				apiKey: 'key',
+			} as const;
+			settingsService.buildModelConfigForCredential.mockResolvedValue(modelConfig);
+
+			await expect(
+				service.verifyModel(user, { credentialId: 'cred-1', modelName: 'gpt-5.4' }),
+			).resolves.toMatchObject({ ok: true });
+
+			expect(settingsService.buildModelConfigForCredential).toHaveBeenCalledWith(
+				user,
+				'cred-1',
+				'gpt-5.4',
+			);
+			expect(createModelMock).toHaveBeenCalledWith(modelConfig, expect.any(Function));
+		});
+
 		it('uses the saved model configuration when no draft connection is provided', async () => {
 			settingsService.resolveModelConfigForVerification.mockResolvedValue(
 				'anthropic/claude-opus-4-6',

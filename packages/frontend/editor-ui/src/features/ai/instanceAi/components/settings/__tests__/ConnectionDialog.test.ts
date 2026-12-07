@@ -97,11 +97,12 @@ describe('ConnectionDialog', () => {
 
 		const provider = await findByTestId('n8n-agent-model-provider-select');
 		expect(getByTestId('n8n-agent-model-name-input')).toBeVisible();
-		expect(queryByTestId('assistant-model-base-url')).toBeNull();
+		expect(getByTestId('n8n-agent-model-api-key-input')).toBeVisible();
 
+		// The custom option shows the fields of its credential type in place of the API key
 		await fireEvent.click(inputFor(provider));
 		await fireEvent.click(await findByText('instanceAi.onboarding.model.customProvider'));
-		expect(getByTestId('assistant-model-base-url')).toBeVisible();
+		expect(queryByTestId('n8n-agent-model-api-key-input')).toBeNull();
 	});
 
 	it('does not render an empty existing-credential selector for a fresh connection', async () => {
@@ -120,6 +121,7 @@ describe('ConnectionDialog', () => {
 				{ id: 'openai-id', name: 'Existing OpenAI', type: 'openAiApi' },
 			],
 		});
+		vi.spyOn(store, 'verifyModel').mockResolvedValue({ ok: true });
 		const { emitted, findByTestId, findByText, getByTestId } = renderDialog({
 			props: { kind: 'model', open: true },
 		});
@@ -130,6 +132,10 @@ describe('ConnectionDialog', () => {
 		await fireEvent.click(getByTestId('n8n-agent-model-dialog-save'));
 
 		await waitFor(() => expect(emitted().saved).toEqual([[]]));
+		expect(store.verifyModel).toHaveBeenCalledWith({
+			credentialId: 'anthropic-id',
+			modelName: 'claude-opus-5-5',
+		});
 		expect(store.setField).toHaveBeenCalledWith('modelCredentialId', 'anthropic-id');
 		expect(store.setField).toHaveBeenCalledWith('modelName', 'claude-opus-5-5');
 		expect(emitted()['update:open']).toContainEqual([false]);

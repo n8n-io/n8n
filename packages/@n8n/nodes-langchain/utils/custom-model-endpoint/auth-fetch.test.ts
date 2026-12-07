@@ -1,6 +1,6 @@
 import type { ICredentialDataDecryptedObject, INode, NodeEgressFilter } from 'n8n-workflow';
 
-import { createCustomModelEndpointAuthFetch } from './auth-fetch';
+import { createCustomModelEndpointAuthFetch, createEndpointAuthFetch } from './auth-fetch';
 import type { CustomModelEndpointFetchContext } from './auth-fetch';
 import type { EndpointCredential, LoginMethod } from './types';
 
@@ -60,6 +60,41 @@ const redirectTo = (location: string) => new Response(null, { status: 302, heade
 const restrictedTo = (domains: string): ICredentialDataDecryptedObject => ({
 	allowedHttpRequestDomains: 'domains',
 	allowedDomains: domains,
+});
+
+describe('createEndpointAuthFetch', () => {
+	it('signs in through the base fetch when it gets no token source', async () => {
+		const baseFetch = vi.fn<typeof fetch>(async (input) =>
+			String(input) === 'https://login.example.com/token'
+				? new Response(JSON.stringify({ access_token: 'token-1' }))
+				: new Response('{}'),
+		);
+		const authFetch = createEndpointAuthFetch({
+			endpoint: {
+				baseUrl: 'https://gateway.example.com/v1',
+				login: {
+					type: 'oauth2',
+					tokenUrl: 'https://login.example.com/token',
+					clientId: 'client',
+					clientSecret: 'secret',
+					scope: '',
+					sendCredentialsIn: 'header',
+				},
+				gatewayHeaders: { 'x-team': 'platform' },
+			},
+			baseFetch,
+		});
+
+		await authFetch('https://gateway.example.com/v1/chat/completions', {
+			headers: { authorization: 'Bearer client-key' },
+		});
+
+		const sent = new Headers(baseFetch.mock.calls[1][1]?.headers);
+		expect(Object.fromEntries(sent)).toEqual({
+			authorization: 'Bearer token-1',
+			'x-team': 'platform',
+		});
+	});
 });
 
 describe('createCustomModelEndpointAuthFetch', () => {

@@ -56,6 +56,12 @@ export class InstanceAiConfig {
 	modelApiKey: string = '';
 
 	/**
+	 * Extra HTTP headers that n8n sends with every request to the Assistant's model, as a JSON object of header names and values, for example `{"x-team":"platform","x-env":"prod"}`. Use it when a gateway in front of the model needs headers to accept or route a request. Google Vertex models don't use these headers, and n8n ignores a value that isn't a JSON object of strings.
+	 */
+	@Env('N8N_INSTANCE_AI_MODEL_HEADERS')
+	modelHeaders: string = '';
+
+	/**
 	 * Google Cloud project ID for `google-vertex/*` and `google-vertex-anthropic/*` models.
 	 * When unset, n8n uses `GOOGLE_VERTEX_PROJECT`, then `project_id` from `N8N_INSTANCE_AI_VERTEX_SERVICE_ACCOUNT_JSON`.
 	 */

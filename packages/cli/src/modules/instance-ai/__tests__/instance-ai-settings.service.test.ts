@@ -25,6 +25,7 @@ import type { InstanceCredentialBroker } from '@/credentials/instance-credential
 import type { License } from '@/license';
 
 import type { InstanceAiCloudBrowserService } from '../browser/instance-ai-cloud-browser.service';
+import { CustomModelEndpointConnection } from '../custom-model-endpoint-connection';
 import { InstanceAiModelService } from '../instance-ai-model.service';
 import {
 	INSTANCE_AI_MODEL_CREDENTIAL_POLICY,
@@ -46,6 +47,7 @@ describe('InstanceAiSettingsService', () => {
 			model: 'openai/gpt-4',
 			modelUrl: '',
 			modelApiKey: '',
+			modelHeaders: '',
 			observerMessageTokens: 30_000,
 			reflectorObservationTokens: 40_000,
 			mcpServers: '',
@@ -88,6 +90,7 @@ describe('InstanceAiSettingsService', () => {
 			license,
 			threadRepository,
 			cloudBrowserService,
+			new CustomModelEndpointConnection(mock<OutboundHttp>()),
 		);
 
 	beforeEach(() => {
@@ -2727,6 +2730,110 @@ describe('InstanceAiSettingsService', () => {
 			expect(() =>
 				service.buildModelConfigForConnection({ type: 'openAiApi', data: {} }, 'gpt-5.4'),
 			).toThrow('The field "apiKey" or "url" is required');
+		});
+
+		it('builds a model config that signs in as a Custom Model Endpoint credential does', async () => {
+			const config = service.buildModelConfigForConnection(
+				{
+					type: 'customModelEndpointApi',
+					data: {
+						url: 'https://gateway.example.com/v1/',
+						authentication: 'header',
+						apiKey: 'gateway-key',
+						authHeaderName: 'Ocp-Apim-Subscription-Key',
+						gatewayHeaders: { headers: [{ name: 'x-team', value: 'platform' }] },
+					},
+				},
+				'gpt-5.4',
+			);
+
+			expect(config).toMatchObject({
+				kind: 'endpoint',
+				id: 'openai/gpt-5.4',
+				url: 'https://gateway.example.com/v1',
+			});
+			const baseFetch = vi.fn<typeof fetch>().mockResolvedValue(new Response('{}'));
+			if (typeof config !== 'object' || !('wrapFetch' in config)) throw new Error('no wrapper');
+			// The client signs each request with its key before the transport sees it
+			await config.wrapFetch?.(baseFetch)('https://gateway.example.com/v1/responses', {
+				headers: { authorization: 'Bearer client-key' },
+			});
+
+			const sent = new Headers(baseFetch.mock.calls[0][1]?.headers);
+			expect(Object.fromEntries(sent)).toEqual({
+				'ocp-apim-subscription-key': 'gateway-key',
+				'x-team': 'platform',
+			});
+		});
+
+		it('requires a usable base URL on a Custom Model Endpoint connection', () => {
+			expect(() =>
+				service.buildModelConfigForConnection(
+					{ type: 'customModelEndpointApi', data: { apiKey: 'key' } },
+					'gpt-5.4',
+				),
+			).toThrow('The field "url" is required');
+			// The check that the nodes of this credential make applies here too
+			expect(() =>
+				service.buildModelConfigForConnection(
+					{
+						type: 'customModelEndpointApi',
+						data: { url: 'https://name:secret@gateway.example.com/v1', authentication: 'none' },
+					},
+					'gpt-5.4',
+				),
+			).toThrow('carries a user name or a password');
+		});
+
+		it('builds a model config from an instance credential that is not assigned', async () => {
+			instanceCredentialBroker.resolveAvailableForUse.mockResolvedValue({
+				id: 'cred-1',
+				name: 'Gateway',
+				type: 'openAiApi',
+				data: { apiKey: 'key' },
+			});
+
+			const user = mock<User>();
+			await expect(
+				service.buildModelConfigForCredential(user, 'cred-1', 'gpt-5.4'),
+			).resolves.toEqual({
+				kind: 'endpoint',
+				id: 'openai/gpt-5.4',
+				url: '',
+				apiKey: 'key',
+			});
+			expect(instanceCredentialBroker.resolveAvailableForUse).toHaveBeenCalledWith(
+				INSTANCE_AI_MODEL_CREDENTIAL_POLICY,
+				'cred-1',
+				user,
+			);
+		});
+
+		it('adds the headers of the environment to the environment model config', async () => {
+			aiService.isProxyEnabled.mockReturnValue(false);
+			Object.assign(globalConfig.instanceAi, {
+				model: 'openai/gpt-4',
+				modelUrl: 'https://model.example.com/v1',
+				modelApiKey: 'model-key',
+				modelHeaders: '{"x-team":"platform","x-env":"prod"}',
+			});
+
+			await expect(service.resolveModelConfig(mock<User>())).resolves.toEqual({
+				kind: 'endpoint',
+				id: 'openai/gpt-4',
+				url: 'https://model.example.com/v1',
+				apiKey: 'model-key',
+				headers: { 'x-team': 'platform', 'x-env': 'prod' },
+			});
+
+			globalConfig.instanceAi.modelHeaders = '["not","an","object"]';
+			await expect(service.resolveModelConfig(mock<User>())).resolves.toEqual({
+				kind: 'endpoint',
+				id: 'openai/gpt-4',
+				url: 'https://model.example.com/v1',
+				apiKey: 'model-key',
+			});
+			globalConfig.instanceAi.modelHeaders = '';
 		});
 
 		it('builds model configs from environment URL and API key combinations', async () => {

@@ -443,7 +443,8 @@ export function useCredentialForm(options: UseCredentialFormOptions) {
 			) {
 				credentialData.value = {
 					...credentialData.value,
-					[property.name]: property.default as CredentialInformation,
+					// A copy, because a field change writes into the value, and the default is shared
+					[property.name]: deepCopy(property.default) as CredentialInformation,
 				};
 			}
 		}
