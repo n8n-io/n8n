@@ -1744,8 +1744,61 @@ describe('ExecutionLimitsService', () => {
 				expect(limits).toMatchObject({ periodUnit: 'day', maxExecutions: 5 });
 			});
 
-			it('rejects an unknown project with NotFoundError', async () => {
+			it('rejects an unknown project with NotFoundError and a personal project with BadRequestError', async () => {
+				const projects = Container.get(ProjectRepository);
+				const personal = await projects.save(
+					projects.create({ name: 'Personal', type: 'personal' }),
+				);
+
 				await expect(service.getProjectUsage('unknown-project')).rejects.toThrow(NotFoundError);
+				await expect(service.getProjectUsage(personal.id)).rejects.toThrow(BadRequestError);
+			});
+		});
+
+		describe('listProjectUsage', () => {
+			it('lists only projects with a policy, each over its own period, with the count of all of them', async () => {
+				const weekly = await projectWithPolicy({ periodUnit: 'week', maxExecutions: 50 });
+				const unlimited = await projectWithPolicy({ periodUnit: 'month', maxExecutions: null });
+				await createTeamProject();
+				await countToday(weekly.projectId, 7);
+
+				const { items, count } = await service.listProjectUsage({ offset: 0, limit: 10 });
+
+				expect(count).toBe(2);
+				expect(items.map(({ projectId }) => projectId)).toEqual(
+					[weekly.projectId, unlimited.projectId].sort(),
+				);
+				const byId = new Map(items.map((item) => [item.projectId, item]));
+				expect(byId.get(weekly.projectId)).toMatchObject({
+					usage: { period: periodRange('week', NOW), executions: 7 },
+					limits: { periodUnit: 'week', maxExecutions: 50 },
+				});
+				expect(byId.get(unlimited.projectId)).toMatchObject({
+					usage: { period: periodRange('month', NOW), executions: 0 },
+					limits: { periodUnit: 'month', maxExecutions: null },
+				});
+			});
+
+			it('returns the page that offset and limit select', async () => {
+				const ids = [
+					(await projectWithPolicy({})).projectId,
+					(await projectWithPolicy({})).projectId,
+					(await projectWithPolicy({})).projectId,
+				].sort();
+
+				const page = await service.listProjectUsage({ offset: 1, limit: 1 });
+
+				expect(page.count).toBe(3);
+				expect(page.items.map(({ projectId }) => projectId)).toEqual([ids[1]]);
+			});
+
+			it('returns an empty page when no project has a policy', async () => {
+				await createTeamProject();
+
+				expect(await service.listProjectUsage({ offset: 0, limit: 10 })).toEqual({
+					items: [],
+					count: 0,
+				});
 			});
 		});
 	});
