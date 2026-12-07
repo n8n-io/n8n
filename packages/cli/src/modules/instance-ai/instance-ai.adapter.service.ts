@@ -262,6 +262,7 @@ import {
 	getParameterOptionsCredentialReferences,
 	NodeResourceExplorerService,
 } from '@/services/node-resource-explorer.service';
+import { OwnershipService } from '@/services/ownership.service';
 import { ProjectService } from '@/services/project.service.ee';
 
 import { TagService } from '@/services/tag.service';
@@ -272,7 +273,7 @@ import {
 	assertExecutionTimeoutWithinMax,
 	exceedsMaxExecutionTimeout,
 } from '@/workflows/execution-timeout-validation';
-import { getRequiredRedactionScopes } from '@/workflows/utils';
+import { getRequiredRedactionScopes, getWorkflowProjectDetailsSafe } from '@/workflows/utils';
 import { WorkflowCreationService } from '@/workflows/workflow-creation.service';
 import { WorkflowEngineDefaults } from '@/workflows/workflow-engine-defaults';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
@@ -2421,9 +2422,9 @@ export class InstanceAiAdapterService {
 			nodeTypes,
 			roleService,
 			telemetry,
-			settingsService,
 			logger,
 			globalConfig,
+			eventService,
 		} = this;
 		const assertNotReadOnly = () => this.assertInstanceNotReadOnly('executions');
 		const { assertWorkflowInBoundProject } = this.createProjectScopeHelpers(user, boundProjectId);
@@ -2487,21 +2488,20 @@ export class InstanceAiAdapterService {
 			subNodeTarget?: string,
 		): Promise<{
 			result: ExecutionResult;
-			telemetryError?: string;
 			execution?: IExecutionResponse;
 		}> => {
 			const execution = await loadExecutionForViewer(executionId, user);
 			if (!execution) {
 				return { result: { executionId, status: 'unknown' } satisfies ExecutionResult };
 			}
-			const outcome = await extractExecutionOutcome(
+			const result = await extractExecutionResult(
 				execution,
 				allowSendingParameterValues,
 				nodeTypes,
 				subNodeTarget,
 			);
 			// A caller can read more from the execution without a second load.
-			return { ...outcome, execution };
+			return { result, execution };
 		};
 
 		/**
@@ -2563,13 +2563,40 @@ export class InstanceAiAdapterService {
 			}
 		};
 
+		/**
+		 * Returns a function that records the run in the audit log under the user, as
+		 * a manual run from the editor does. It reads the project before the run
+		 * starts, so the record does not wait for a lookup after the start.
+		 */
+		const prepareWorkflowExecutedEvent = async (
+			runData: IWorkflowExecutionDataProcess,
+			workflowId: string,
+		) => {
+			const { projectId, projectName } = await getWorkflowProjectDetailsSafe(
+				Container.get(OwnershipService),
+				workflowId,
+			);
+			return (executionId: string) =>
+				eventService.emit('workflow-executed', {
+					user: toUserLike(user),
+					workflowId,
+					workflowName: runData.workflowData.name,
+					executionId,
+					projectId,
+					projectName,
+					source: 'assistant',
+				});
+		};
+
 		const startAndWait = async (
 			runData: IWorkflowExecutionDataProcess,
 			args: { workflowId: string; timeoutMs: number; abortSignal?: AbortSignal },
 		): Promise<{ executionId: string; waitOutcome: ExecutionWaitOutcome }> => {
 			const { workflowId, timeoutMs, abortSignal } = args;
+			const emitWorkflowExecuted = await prepareWorkflowExecutedEvent(runData, workflowId);
 			if (!Container.get(EngineV2Dispatcher).routesToEngineV2(runData)) {
 				const executionId = await runNodeRequests(async () => await workflowRunner.run(runData));
+				emitWorkflowExecuted(executionId);
 				const waitOutcome = await waitForInstanceAiExecution({
 					activeExecutions,
 					executionId,
@@ -2585,7 +2612,11 @@ export class InstanceAiAdapterService {
 			);
 			const { executionId, outcome } = await runNodeRequests(
 				async () =>
-					await Container.get(EngineV2RunAwaiter).runAndWait(runData, { timeoutMs, abortSignal }),
+					await Container.get(EngineV2RunAwaiter).runAndWait(runData, {
+						timeoutMs,
+						abortSignal,
+						onStarted: emitWorkflowExecuted,
+					}),
 			);
 			const waitOutcome = await settleEngineV2Wait(executionId, workflowId, outcome, timeoutMs);
 			return { executionId, waitOutcome };
@@ -2843,10 +2874,7 @@ export class InstanceAiAdapterService {
 					if (runData.executionData) runData.executionData.binaryDataAccess = binaryDataAccess;
 				}
 
-				const trackBuilderExecutedWorkflow = (
-					status: ExecutionResult['status'],
-					error?: string,
-				) => {
+				const trackBuilderExecutedWorkflow = (status: ExecutionResult['status']) => {
 					if (!threadId) return;
 
 					telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW, {
@@ -2860,13 +2888,12 @@ export class InstanceAiAdapterService {
 						// run that the user asked for, so send the reason for the run.
 						run_kind: options?.isVerificationRun ? 'verification' : 'execution',
 						status,
-						...(error ? settingsService.telemetryContent('error', error) : {}),
 					});
 				};
 
 				const refused = !credentialRefusal && (await refuseWithoutOwnAccess(nodes, user.id));
 				if (refused) {
-					trackBuilderExecutedWorkflow('error', refused.telemetryError);
+					trackBuilderExecutedWorkflow('error');
 					return refused.result;
 				}
 
@@ -2900,12 +2927,12 @@ export class InstanceAiAdapterService {
 							cancelled: true,
 						} satisfies ExecutionResult;
 						await pruneVerificationPins();
-						trackBuilderExecutedWorkflow(result.status, result.error);
+						trackBuilderExecutedWorkflow(result.status);
 						return result;
 					}
 
 					const outcome = await readOutcome(executionId);
-					const { result, telemetryError } = withCredentialRefusal(outcome, credentialRefusal);
+					const { result } = withCredentialRefusal(outcome, credentialRefusal);
 					await pruneVerificationPins(result.executedNodeNames);
 					// The privacy setting hides the output items, so it keeps their files out of the chat too.
 					const storeOutputFile = allowSendingParameterValues
@@ -2921,7 +2948,7 @@ export class InstanceAiAdapterService {
 							}),
 						);
 					}
-					trackBuilderExecutedWorkflow(result.status, telemetryError);
+					trackBuilderExecutedWorkflow(result.status);
 					// Saved workflow pins fed this run (they ride every instance-ai run) —
 					// report them so callers don't mistake pin-fed nodes for live ones.
 					const workflowPinnedNodeNames = Object.keys(workflow.pinData ?? {});
@@ -2947,7 +2974,7 @@ export class InstanceAiAdapterService {
 					// A failure to launch (or any other unsettled error) is still an
 					// errored builder run — track it before rethrowing so it isn't
 					// silently dropped from telemetry.
-					trackBuilderExecutedWorkflow('error', ensureError(error).message);
+					trackBuilderExecutedWorkflow('error');
 					throw error;
 				}
 			},
@@ -3196,7 +3223,7 @@ export class InstanceAiAdapterService {
 					});
 				}
 
-				const trackStepRun = (status: ExecutionResult['status'], error?: string) => {
+				const trackStepRun = (status: ExecutionResult['status']) => {
 					if (!threadId) return;
 
 					telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW, {
@@ -3209,7 +3236,6 @@ export class InstanceAiAdapterService {
 						run_kind: 'step',
 						input_mode: plan.inputMode,
 						status,
-						...(error ? settingsService.telemetryContent('error', error) : {}),
 					});
 				};
 
@@ -3227,7 +3253,7 @@ export class InstanceAiAdapterService {
 					const inRunData = new Set(result.executedNodeNames ?? []);
 					const replayedNodeNames = offeredForReplay.filter((name) => inRunData.has(name));
 
-					// `extractExecutionOutcome` derives `executedNodeNames` from the run
+					// `extractExecutionResult` derives `executedNodeNames` from the run
 					// data keys, and both a mocked stub and a replayed entry carry run
 					// data without having run in *this* execution. Leaving them in reports
 					// a whole chain as executed when one node was — the false-coverage
@@ -3265,7 +3291,7 @@ export class InstanceAiAdapterService {
 				const credentialRefusal = await findCredentialRefusal(workflowId, nodes, user.id);
 				const refused = !credentialRefusal && (await refuseWithoutOwnAccess(nodes, user.id));
 				if (refused) {
-					trackStepRun('error', refused.telemetryError);
+					trackStepRun('error');
 					return describe(refused.result);
 				}
 
@@ -3277,7 +3303,7 @@ export class InstanceAiAdapterService {
 					});
 
 					if (waitOutcome.kind === 'cancelled') {
-						trackStepRun('error', waitOutcome.message);
+						trackStepRun('error');
 						return describe({
 							executionId,
 							status: 'error',
@@ -3286,7 +3312,7 @@ export class InstanceAiAdapterService {
 						});
 					}
 
-					const { result, telemetryError } = withCredentialRefusal(
+					const { result } = withCredentialRefusal(
 						await readOutcome(
 							executionId,
 							// A tool ran through the virtual Tool Executor. Report the run
@@ -3295,10 +3321,10 @@ export class InstanceAiAdapterService {
 						),
 						credentialRefusal,
 					);
-					trackStepRun(result.status, telemetryError);
+					trackStepRun(result.status);
 					return describe(result);
 				} catch (error) {
-					trackStepRun('error', ensureError(error).message);
+					trackStepRun('error');
 					throw error;
 				}
 			},
@@ -5575,24 +5601,15 @@ function extractNodeErrors(
 	return nodeErrors;
 }
 
-export async function extractExecutionResult(
-	execution: IExecutionResponse,
-	includeOutputData = true,
-	nodeTypes?: INodeTypes,
-): Promise<ExecutionResult> {
-	return (await extractExecutionOutcome(execution, includeOutputData, nodeTypes)).result;
-}
-
 /**
  * Put the refusal reason on a refused run's result, since redaction can reduce
- * the saved error to its type. Telemetry gets the message without the
- * description, as for other errors. A run that failed for another reason keeps
+ * the saved error to its type. A run that failed for another reason keeps
  * its own error.
  */
 function withCredentialRefusal<T extends ExecutionResult>(
-	outcome: { result: T; telemetryError?: string },
+	outcome: { result: T },
 	refusal: CredentialRefusal | undefined,
-): { result: T; telemetryError?: string } {
+): { result: T } {
 	const { result } = outcome;
 	if (!refusal || result.status !== 'error') return outcome;
 	const message = refusalMessage(refusal);
@@ -5604,7 +5621,6 @@ function withCredentialRefusal<T extends ExecutionResult>(
 				nodeError.nodeName === refusal.nodeName ? { ...nodeError, message } : nodeError,
 			),
 		},
-		telemetryError: refusal.message,
 	};
 }
 
@@ -5616,18 +5632,16 @@ function refusalMessage(refusal: CredentialRefusal) {
  * The project check lets an Owner or Admin use any personal credential in their
  * personal project, but redaction would hide the result of such a run. So a run
  * that needs a credential the user cannot use through their own access never
- * starts, and has no execution. Telemetry gets the message only, because the
- * description can name a project.
+ * starts, and has no execution.
  */
 async function refuseWithoutOwnAccess(
 	nodes: INode[],
 	userId: string,
-): Promise<{ result: ExecutionResult; telemetryError: string } | undefined> {
+): Promise<{ result: ExecutionResult } | undefined> {
 	const refusal = await findOwnAccessCredentialRefusal(nodes, userId);
 	return (
 		refusal && {
 			result: { executionId: '', status: 'error', error: refusalMessage(refusal) },
-			telemetryError: refusal.message,
 		}
 	);
 }
@@ -5687,17 +5701,12 @@ const RESULT_STATUS: Record<ExecutionStatus, ExecutionResult['status']> = {
 };
 
 /**
- * The execution result the agent sees, plus the error string telemetry may use.
- * They differ when `N8N_AI_ALLOW_SENDING_PARAMETER_VALUES` is on: that setting
- * opts the operator into sending upstream response content (`error.description`
- * / `.messages`, which routinely echo API keys and record-level PII) *to the
- * model*, not into n8n's product analytics. So the telemetry copy is always
- * formatted with upstream details suppressed.
+ * The execution result the agent sees.
  *
  * Takes an execution that `loadExecutionForViewer` loaded, so the data is
  * already redacted for the user.
  */
-export async function extractExecutionOutcome(
+export async function extractExecutionResult(
 	execution: IExecutionResponse,
 	includeOutputData = true,
 	nodeTypes?: INodeTypes,
@@ -5706,7 +5715,7 @@ export async function extractExecutionOutcome(
 	 * the result has to be told which node the caller actually asked for.
 	 */
 	subNodeTarget?: string,
-): Promise<{ result: ExecutionResult; telemetryError?: string }> {
+): Promise<ExecutionResult> {
 	const executionId = execution.id;
 	const redaction = getExecutionRedaction(execution);
 	const status = RESULT_STATUS[execution.status];
@@ -5779,32 +5788,25 @@ export async function extractExecutionOutcome(
 	const nodeErrors = extractNodeErrors(runData, includeOutputData, execution.workflowData?.nodes);
 
 	return {
-		result: {
-			executionId,
-			status,
-			data:
-				Object.keys(resultData).length > 0
-					? wrapResultDataEntries(truncateResultData(resultData))
-					: undefined,
-			executedNodeNames: executedNodeNames.length > 0 ? executedNodeNames : undefined,
-			binaryOutputNodeNames: binaryOutputNodeNames.length > 0 ? binaryOutputNodeNames : undefined,
-			nodeErrors: nodeErrors.length > 0 ? nodeErrors : undefined,
-			lastNodeExecuted: renameToolExecutor(
-				execution.data?.resultData?.lastNodeExecuted,
-				subNodeTarget,
-			),
-			workflowVersionId: execution.workflowVersionId,
-			...(redaction ? { redaction } : {}),
-			error: errorMessage,
-			...(cancelled ? { cancelled } : {}),
-			startedAt: execution.startedAt?.toISOString(),
-			finishedAt: execution.stoppedAt?.toISOString(),
-		},
-		telemetryError: error
-			? formatExecutionError(error, false)
-			: redactedError
-				? formatRedactedError(redactedError)
-				: cancelMessage,
+		executionId,
+		status,
+		data:
+			Object.keys(resultData).length > 0
+				? wrapResultDataEntries(truncateResultData(resultData))
+				: undefined,
+		executedNodeNames: executedNodeNames.length > 0 ? executedNodeNames : undefined,
+		binaryOutputNodeNames: binaryOutputNodeNames.length > 0 ? binaryOutputNodeNames : undefined,
+		nodeErrors: nodeErrors.length > 0 ? nodeErrors : undefined,
+		lastNodeExecuted: renameToolExecutor(
+			execution.data?.resultData?.lastNodeExecuted,
+			subNodeTarget,
+		),
+		workflowVersionId: execution.workflowVersionId,
+		...(redaction ? { redaction } : {}),
+		error: errorMessage,
+		...(cancelled ? { cancelled } : {}),
+		startedAt: execution.startedAt?.toISOString(),
+		finishedAt: execution.stoppedAt?.toISOString(),
 	};
 }
 

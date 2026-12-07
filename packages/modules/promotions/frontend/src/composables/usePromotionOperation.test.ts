@@ -138,6 +138,13 @@ describe('the questions of an Apply', () => {
 
 		expect(confirmUnresolved).not.toHaveBeenCalled();
 		expect(confirm).toHaveBeenCalledTimes(1);
+		expect(confirm).toHaveBeenCalledWith(
+			'Only the changes you selected are applied. Everything else is left out.',
+			'Apply the selected changes?',
+			expect.objectContaining({
+				confirmButtonText: 'Apply',
+			}),
+		);
 		expect(applyProjectSelection).toHaveBeenCalledWith(expect.anything(), 'project-1', expected);
 		expect(continueApplyProjectSelection).not.toHaveBeenCalled();
 	});

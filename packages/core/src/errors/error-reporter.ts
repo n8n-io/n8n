@@ -184,6 +184,47 @@ export function normalizeFrameFilename(filename: string): string {
 		.replace(N8N_CLI_INSTALL_PREFIX, 'app:///');
 }
 
+function isIgnoredSqliteError(error: unknown) {
+	return (
+		error instanceof Error &&
+		error.name === 'QueryFailedError' &&
+		typeof error.message === 'string' &&
+		['SQLITE_FULL', 'SQLITE_IOERR'].some((errMsg) => error.message.includes(errMsg))
+	);
+}
+
+/**
+ * Whether Sentry should receive this error. `ErrorReporter.beforeSend` and
+ * callers that report a modified copy of an error share these drop rules.
+ */
+export function shouldReportError(error: unknown): boolean {
+	if (error instanceof ExecutionCancelledError) return false;
+	// oxlint-disable-next-line typescript/no-deprecated
+	if (isAxiosError(error)) return false;
+	if (error instanceof BaseError && !error.shouldReport) return false;
+	if (isIgnoredSqliteError(error)) return false;
+
+	if (
+		(error instanceof ApplicationError || error instanceof BaseError) &&
+		(error.level === 'warning' || error.level === 'info')
+	) {
+		return false;
+	}
+
+	// Underlying errors propagating from dependencies like ai-assistant-sdk
+	if (
+		error instanceof Error &&
+		'cause' in error &&
+		error.cause instanceof Error &&
+		'level' in error.cause &&
+		(error.cause.level === 'warning' || error.cause.level === 'info')
+	) {
+		return false;
+	}
+
+	return true;
+}
+
 @Service()
 export class ErrorReporter {
 	private expirationTimer?: NodeJS.Timeout;
@@ -445,31 +486,10 @@ export class ErrorReporter {
 			return null;
 		}
 
-		// oxlint-disable-next-line typescript/no-deprecated
-		if (isAxiosError(originalException)) return null;
+		if (!shouldReportError(originalException)) return null;
 
-		if (originalException instanceof BaseError) {
-			if (!originalException.shouldReport) return null;
-
-			this.extractEventDetailsFromN8nError(event, originalException);
-		}
-
-		if (this.isIgnoredSqliteError(originalException)) return null;
 		if (originalException instanceof ApplicationError || originalException instanceof BaseError) {
-			if (this.isIgnoredN8nError(originalException)) return null;
-
 			this.extractEventDetailsFromN8nError(event, originalException);
-		}
-
-		if (
-			originalException instanceof Error &&
-			'cause' in originalException &&
-			originalException.cause instanceof Error &&
-			'level' in originalException.cause &&
-			(originalException.cause.level === 'warning' || originalException.cause.level === 'info')
-		) {
-			// handle underlying errors propagating from dependencies like ai-assistant-sdk
-			return null;
 		}
 
 		if (originalException instanceof Error && originalException.stack) {
@@ -501,20 +521,6 @@ export class ErrorReporter {
 		if (e instanceof Error) return e;
 		if (typeof e === 'string') return new UnexpectedError(e);
 		return;
-	}
-
-	/** @returns true if the error should be filtered out */
-	private isIgnoredSqliteError(error: unknown) {
-		return (
-			error instanceof Error &&
-			error.name === 'QueryFailedError' &&
-			typeof error.message === 'string' &&
-			['SQLITE_FULL', 'SQLITE_IOERR'].some((errMsg) => error.message.includes(errMsg))
-		);
-	}
-
-	private isIgnoredN8nError(error: ApplicationError | BaseError) {
-		return error.level === 'warning' || error.level === 'info';
 	}
 
 	private extractEventDetailsFromN8nError(
