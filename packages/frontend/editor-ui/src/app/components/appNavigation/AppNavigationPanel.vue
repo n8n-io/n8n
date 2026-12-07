@@ -42,14 +42,6 @@ const i18n = useI18n();
 const settingsStore = useSettingsStore();
 const isAgentsN8nChatFlag = useAgentsN8nChatFlag();
 
-// The rail expands and collapses on its own, so the panel's toggle pins it instead.
-const toggleLabel = computed(() =>
-	props.isExpanded
-		? i18n.baseText('appNavigation.panel.unpin')
-		: i18n.baseText('appNavigation.panel.pin'),
-);
-const toggleIcon = computed(() => (props.isExpanded ? 'pin-filled' : 'pin'));
-
 const toMenuItem = (link: AppNavLink): IMenuItem => ({
 	id: link.id,
 	label: link.label,
@@ -128,8 +120,6 @@ function restoreFocus(pane: Element) {
 								<span :class="$style.visuallyHidden">{{ title }}</span>
 							</RouterLink>
 						</h2>
-						<!-- A panel can put a control in the title's place, such as the project switcher. -->
-						<slot v-else-if="$slots.title" name="title" />
 						<N8nText v-else tag="h2" size="large" bold color="text-dark" :class="$style.title">
 							{{ title }}
 						</N8nText>
@@ -157,15 +147,23 @@ function restoreFocus(pane: Element) {
 			<KeyboardShortcutTooltip
 				placement="bottom"
 				:show-after="500"
-				:label="toggleLabel"
+				:label="
+					isExpanded
+						? i18n.baseText('mainSidebar.state.collapse')
+						: i18n.baseText('mainSidebar.state.expand')
+				"
 				:shortcut="{ keys: ['['] }"
 			>
 				<N8nIconButton
 					variant="ghost"
 					size="small"
-					:icon="toggleIcon"
+					icon="panel-left"
 					icon-size="large"
-					:aria-label="toggleLabel"
+					:aria-label="
+						isExpanded
+							? i18n.baseText('mainSidebar.state.collapse')
+							: i18n.baseText('mainSidebar.state.expand')
+					"
 					:class="$style.headerAction"
 					data-test-id="app-nav-toggle"
 					@click="emit('toggle')"
@@ -215,6 +213,15 @@ function restoreFocus(pane: Element) {
 										{{ section.viewAll.label }}
 									</RouterLink>
 								</div>
+								<N8nText
+									v-if="section.links.length === 0 && section.emptyText"
+									size="small"
+									color="text-light"
+									:class="$style.emptyText"
+									data-test-id="app-nav-section-empty"
+								>
+									{{ section.emptyText }}
+								</N8nText>
 								<!-- A row without a route, such as the credits top-up, is a button for the keyboard. -->
 								<div
 									v-for="link in section.links"
@@ -344,6 +351,8 @@ function restoreFocus(pane: Element) {
 	&:hover {
 		background-color: var(--background--hover);
 	}
+
+	@include focus.focus-visible-ring;
 }
 
 .backIcon {
@@ -518,6 +527,7 @@ $slide-easing: var(--easing--ease-out-quint);
 	}
 }
 
+// A router link is marked active on any route below its path; only our own state counts.
 .link {
 	position: relative;
 
@@ -560,5 +570,10 @@ $slide-easing: var(--easing--ease-out-quint);
 	.unfavorite {
 		opacity: 1;
 	}
+}
+
+.emptyText {
+	display: block;
+	padding: var(--spacing--4xs) var(--spacing--3xs);
 }
 </style>

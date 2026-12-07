@@ -52,31 +52,16 @@ const navigationPage = vi.hoisted(() => ({
 	current: { id: 'credentials', label: 'Credentials', active: true } as
 		| { id: string; label: string; active: boolean; pagePreview?: boolean }
 		| undefined,
-	project: undefined as
-		| { id: string; label: string; icon: { type: 'icon'; value: string } }
-		| undefined,
 }));
 vi.mock('@/app/components/appNavigation/useAppNavigation', () => ({
 	useAppNavigation: () => ({
 		currentLocation: {
 			get value() {
 				return navigationPage.current
-					? {
-							rootTo: '/projects/p1',
-							page: navigationPage.current,
-							pages: [navigationPage.current],
-							project: navigationPage.project,
-						}
+					? { rootTo: '/projects/p1', page: navigationPage.current }
 					: undefined;
 			},
 		},
-		projects: {
-			get value() {
-				return navigationPage.project ? [navigationPage.project] : [];
-			},
-		},
-		favorites: { value: [] },
-		switchTarget: vi.fn(),
 	}),
 }));
 
@@ -284,23 +269,7 @@ describe('ProjectHeader', () => {
 	describe('page path', () => {
 		beforeEach(() => {
 			navigationPage.current = { id: 'credentials', label: 'Credentials', active: true };
-			navigationPage.project = undefined;
 			projectsStore.currentProject = { name: 'My Project' } as Project;
-		});
-
-		it('makes the project one button that switches the project', () => {
-			uiStore.sidebarMenuCollapsed = true;
-			navigationPage.project = {
-				id: 'p1',
-				label: 'My Project',
-				icon: { type: 'icon', value: 'layers' },
-			};
-			const { getByTestId } = renderComponent();
-
-			const button = getByTestId('project-page-path-project-switcher');
-			expect(button.tagName).toBe('BUTTON');
-			expect(button).toHaveAccessibleName('My Project, switch project');
-			expect(within(button).getByTestId('project-name')).toHaveTextContent('My Project');
 		});
 
 		it('shows the project and the page while the navigation panel is collapsed', () => {

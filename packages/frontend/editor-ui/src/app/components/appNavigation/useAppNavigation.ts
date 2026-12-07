@@ -14,7 +14,10 @@ import { processDynamicTabs } from '@/app/utils/modules/tabUtils';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useFavoritesStore } from '@/app/stores/favorites.store';
 import type { FavoriteResourceType } from '@/app/api/favorites';
-import { useFavoriteNavItems } from '@/features/collaboration/projects/composables/useFavoriteNavItems';
+import {
+	useFavoriteNavItems,
+	type FavoriteGroupItem,
+} from '@/features/collaboration/projects/composables/useFavoriteNavItems';
 import { ProjectTypes } from '@/features/collaboration/projects/projects.types';
 import {
 	canConfigureSelfHealing,
@@ -23,6 +26,10 @@ import {
 import { PERSONAL_SELF_HEALING_VIEW } from '@n8n/frontend-constants/self-healing';
 import type { Scope } from '@n8n/permissions';
 import { DEFAULT_PROJECT_ICON } from '@/features/collaboration/projects/projects.constants';
+import {
+	useProjectSettingsPages,
+	type ProjectSettingsPage,
+} from '@/features/collaboration/projects/composables/useProjectSettingsPages';
 import {
 	INSTANCE_AI_THREADS_VIEW,
 	INSTANCE_AI_THREAD_VIEW,
@@ -50,38 +57,19 @@ import {
 	chatItemTitle,
 	type RecentChatItem,
 } from '@/features/agents/n8nChatPage/mergeRecentChats';
-import {
-	useProjectSettingsPages,
-	type ProjectSettingsPage,
-} from '@/features/collaboration/projects/composables/useProjectSettingsPages';
 
 export type AppNavRailItem = {
 	id: string;
 	label: string;
 	icon: IconOrEmoji;
-	/** Where the item goes */
-	to: RouteLocationRaw;
+	/** Where the item goes. An item without a route opens its panel instead. */
+	to?: RouteLocationRaw;
 	/**
-	 * `main` items sit above the divider, `favorite` and `project` items below it, and `footer`
-	 * items at the bottom of the rail, above the account menu.
+	 * `main` items sit above the divider, `project` items below it, and `footer` items at the
+	 * bottom of the rail, above the account menu.
 	 */
-	group: 'main' | 'favorite' | 'project' | 'footer';
+	group: 'main' | 'project' | 'footer';
 	testId: string;
-	/** A starred page, such as a workflow: a plain link without a panel, active while open */
-	link?: { active: boolean };
-};
-
-/** A starred project or page, in the rail's Favorites */
-export type AppNavFavorite = {
-	/** The rail item's id; a starred project keeps the id of its project item. */
-	id: string;
-	label: string;
-	icon: IconOrEmoji;
-	to: RouteLocationRaw;
-	/** Set for a starred project, which opens with its pages */
-	projectId?: string;
-	/** Set for a starred page, such as a workflow */
-	link?: AppNavLink;
 };
 
 export type AppNavLink = {
@@ -103,7 +91,7 @@ export type AppNavLink = {
 	chat?: RecentChatItem;
 	/** Set on favorites, so the panel can offer to unstar them. */
 	favorite?: { resourceId: string; resourceType: FavoriteResourceType };
-	/** The link opens a set of pages that replaces the panel, so it shows a chevron. */
+	/** The link opens a set of pages that slides over the panel, so it shows a chevron. */
 	drillIn?: boolean;
 };
 
@@ -112,22 +100,31 @@ export type AppNavSection = {
 	title?: string;
 	viewAll?: { label: string; to: RouteLocationRaw };
 	links: AppNavLink[];
+	/** Shown in place of the links while the section has none. */
+	emptyText?: string;
 };
 
-/** The panel of the active rail item shows another set of pages, behind a back row. */
+/**
+ * While a team project's settings are open, the panel that shows the project shows the
+ * settings pages instead, behind a row that leads back to the project.
+ */
 export type AppNavPanelOverride = {
+	projectId: string;
 	back: { label: string; to: RouteLocationRaw };
 	title: string;
+	sections: AppNavSection[];
 };
 
 type NavProject = { id: string; type?: string; scopes?: Scope[] };
 
-/** A project of the user, with its pages */
+/** A project in the Projects panel, with its pages */
 export type AppNavProject = {
 	id: string;
 	label: string;
 	icon: IconOrEmoji;
 	isPersonal: boolean;
+	/** The project has an item of its own in the rail. */
+	isPinned: boolean;
 	/** The current page belongs to the project. */
 	isCurrent: boolean;
 	/** The workflows of the project, the page that opens the project */
@@ -139,8 +136,8 @@ export const ASSISTANT_ITEM_ID = 'assistant';
 export const OVERVIEW_ITEM_ID = 'overview';
 export const INBOX_ITEM_ID = 'inbox';
 export const SETTINGS_ITEM_ID = 'settings';
+export const PROJECTS_ITEM_ID = 'projects';
 export const PROJECT_ITEM_PREFIX = 'project:';
-export const FAVORITE_ITEM_PREFIX = 'favorite:';
 
 type SettingsItemIcon = ReturnType<
 	typeof useSettingsItems
@@ -270,71 +267,22 @@ export function useAppNavigation() {
 			.sort((a, b) => (a.name ?? '').localeCompare(b.name ?? ''));
 	});
 
+	// A starred project is pinned to the rail, in the order the user pinned it, so a new pin
+	// goes to the end. The server lists the newest favorite first.
+	const pinnedProjects = computed(() => {
+		const byId = new Map(teamProjects.value.map((project) => [project.id, project]));
+		return [...favoritesStore.projectFavoriteIds].reverse().flatMap((id) => {
+			const project = byId.get(id);
+			return project ? [project] : [];
+		});
+	});
+
 	const projectIcon = (icon: unknown): IconOrEmoji =>
 		isIconOrEmoji(icon) ? icon : DEFAULT_PROJECT_ICON;
 
 	const projectRoute = (projectId: string): RouteLocationRaw => ({
 		name: VIEWS.PROJECTS_WORKFLOWS,
 		params: { projectId },
-	});
-
-	/** The starred workflows, agents, data tables and folders, by `type:id` */
-	const favoriteResourceLinks = computed(() => {
-		const links = new Map<string, AppNavLink>();
-		for (const entry of [
-			...favoriteNavItems.favoriteWorkflowItems.value,
-			...favoriteNavItems.favoriteAgentItems.value,
-			...favoriteNavItems.favoriteDataTableItems.value,
-			...favoriteNavItems.favoriteFolderItems.value,
-		]) {
-			const to = entry.menuItem.route?.to;
-			if (!to) continue;
-			links.set(`${entry.resourceType}:${entry.resourceId}`, {
-				id: entry.menuItem.id,
-				label: entry.menuItem.label,
-				icon: FAVORITE_ICONS[entry.resourceType] ?? DEFAULT_PAGE_ICON,
-				to,
-				active: isFavoriteActive(to),
-				favorite: { resourceId: entry.resourceId, resourceType: entry.resourceType },
-			});
-		}
-		return links;
-	});
-
-	/**
-	 * The rail's Favorites: starred projects and pages in the order the user starred them, so
-	 * a new star goes to the end. The server lists the newest favorite first.
-	 */
-	const favorites = computed<AppNavFavorite[]>(() => {
-		const teamById = new Map(teamProjects.value.map((project) => [project.id, project]));
-		return [...favoritesStore.favorites].reverse().flatMap<AppNavFavorite>((favorite) => {
-			if (favorite.resourceType === 'project') {
-				const project = teamById.get(favorite.resourceId);
-				if (!project) return [];
-				return [
-					{
-						id: projectItemId(project.id),
-						label: project.name ?? '',
-						icon: projectIcon(project.icon),
-						to: projectRoute(project.id),
-						projectId: project.id,
-					},
-				];
-			}
-			const link = favoriteResourceLinks.value.get(
-				`${favorite.resourceType}:${favorite.resourceId}`,
-			);
-			if (!link?.to) return [];
-			return [
-				{
-					id: `${FAVORITE_ITEM_PREFIX}${link.id}`,
-					label: link.label,
-					icon: { type: 'icon', value: FAVORITE_ICONS[favorite.resourceType] ?? DEFAULT_PAGE_ICON },
-					to: link.to,
-					link,
-				},
-			];
-		});
 	});
 
 	const railItems = computed<AppNavRailItem[]>(() => {
@@ -367,16 +315,14 @@ export function useAppNavigation() {
 				testId: 'app-nav-inbox',
 			});
 		}
-		// The favorites, then Personal and every team project, each with an item of its own.
-		for (const favorite of favorites.value) {
+		// Lists every project by name. Without team projects, Personal is the only project.
+		if (projectsStore.isTeamProjectFeatureEnabled) {
 			items.push({
-				id: favorite.id,
-				label: favorite.label,
-				icon: favorite.icon,
-				to: favorite.to,
-				group: 'favorite',
-				testId: favorite.projectId ? 'app-nav-project' : 'app-nav-favorite',
-				link: favorite.link ? { active: favorite.link.active } : undefined,
+				id: PROJECTS_ITEM_ID,
+				label: i18n.baseText('projects.menu.title'),
+				icon: { type: 'icon', value: 'box' },
+				group: 'main',
+				testId: 'app-nav-projects',
 			});
 		}
 
@@ -391,9 +337,7 @@ export function useAppNavigation() {
 				testId: 'app-nav-personal',
 			});
 		}
-		// A starred project moves up to Favorites.
-		const starred = new Set(favorites.value.flatMap((favorite) => favorite.projectId ?? []));
-		for (const project of teamProjects.value.filter((entry) => !starred.has(entry.id))) {
+		for (const project of pinnedProjects.value) {
 			items.push({
 				id: projectItemId(project.id),
 				label: project.name ?? '',
@@ -403,13 +347,8 @@ export function useAppNavigation() {
 				testId: 'app-nav-project',
 			});
 		}
-		return [...items, ...footerItems()];
-	});
-
-	function footerItems(): AppNavRailItem[] {
-		if (settingsSections.value.length === 0) return [];
-		return [
-			{
+		if (settingsSections.value.length > 0) {
+			items.push({
 				id: SETTINGS_ITEM_ID,
 				label: i18n.baseText('mainSidebar.settings'),
 				icon: { type: 'icon', value: 'settings' },
@@ -417,9 +356,10 @@ export function useAppNavigation() {
 				to: { name: VIEWS.PERSONAL_SETTINGS },
 				group: 'footer',
 				testId: 'app-nav-settings',
-			},
-		];
-	}
+			});
+		}
+		return items;
+	});
 
 	const routeName = computed(() => (typeof route.name === 'string' ? route.name : ''));
 	const routeProjectId = computed(() =>
@@ -446,23 +386,15 @@ export function useAppNavigation() {
 		if (projectId) {
 			const id = projectItemId(projectId);
 			if (railItems.value.some((item) => item.id === id)) return id;
+			// A project without a rail item of its own belongs to the Projects item.
+			if (
+				teamProjects.value.some((project) => project.id === projectId) &&
+				railItems.value.some((item) => item.id === PROJECTS_ITEM_ID)
+			) {
+				return PROJECTS_ITEM_ID;
+			}
 		}
 		return OVERVIEW_ITEM_ID;
-	});
-
-	const isInProjectSettings = (projectId: string) =>
-		routeName.value === VIEWS.PROJECT_SETTINGS && routeProjectId.value === projectId;
-
-	/** On a team project's settings page, the settings pages take over the project's panel. */
-	const panelOverride = computed<AppNavPanelOverride | null>(() => {
-		const projectId = routeProjectId.value;
-		if (!projectId || !isInProjectSettings(projectId)) return null;
-		const project = projectsStore.myProjects.find((p) => p.id === projectId);
-		if (project?.type !== ProjectTypes.Team) return null;
-		return {
-			back: { label: i18n.baseText('appNavigation.back.project'), to: projectRoute(projectId) },
-			title: project.name ?? '',
-		};
 	});
 
 	const isLinkActive = (value: string, projectId?: string) =>
@@ -565,7 +497,7 @@ export function useAppNavigation() {
 			});
 		}
 
-		return pages.flatMap<AppNavLink>((page) =>
+		const links = pages.flatMap<AppNavLink>((page) =>
 			page.to && page.label
 				? [
 						{
@@ -579,7 +511,52 @@ export function useAppNavigation() {
 					]
 				: [],
 		);
+
+		// "Project settings" opens the first settings page, which slides over the project's pages.
+		const settingsLink = links.find((link) => link.id === VIEWS.PROJECT_SETTINGS);
+		const firstSettingsPage = project && settingsLink ? settingsPagesFor(project)[0] : undefined;
+		if (settingsLink && firstSettingsPage) {
+			settingsLink.to = firstSettingsPage.to;
+			settingsLink.drillIn = true;
+		}
+		return links;
 	}
+
+	/** The settings pages of a project, as panel links */
+	function settingsPageLinks(
+		project: NavProject,
+		pages: ProjectSettingsPage[],
+		openPageId: string | undefined,
+	): AppNavLink[] {
+		return pages.map((page) => ({
+			id: `project-settings-${page.id}`,
+			label: page.label,
+			icon: page.icon,
+			to: page.to,
+			active: page.id === openPageId,
+		}));
+	}
+
+	const panelOverride = computed<AppNavPanelOverride | null>(() => {
+		const projectId = routeProjectId.value;
+		if (routeName.value !== VIEWS.PROJECT_SETTINGS || !projectId) return null;
+		const project = projectsStore.myProjects.find((entry) => entry.id === projectId);
+		if (project?.type !== ProjectTypes.Team) return null;
+		const allPages = settingsPagesFor(project);
+		if (allPages.length === 0) return null;
+		const openPageId =
+			allPages.find((page) => page.id === route.params.section)?.id ?? allPages[0].id;
+		return {
+			projectId,
+			back: { label: i18n.baseText('appNavigation.back.project'), to: projectRoute(projectId) },
+			title: project.name ?? '',
+			sections: settingsGroupsFor(project).map((group) => ({
+				id: `project-settings-${group.id}`,
+				title: group.title,
+				links: settingsPageLinks(project, group.pages, openPageId),
+			})),
+		};
+	});
 
 	const openThreadId = computed(() => {
 		if (routeName.value === INSTANCE_AI_THREAD_VIEW) return route.params.threadId;
@@ -640,6 +617,42 @@ export function useAppNavigation() {
 		);
 	}
 
+	/**
+	 * The starred workflows, agents, data tables and folders, in the order the user starred
+	 * them. Starred projects are not listed: they come first in the rail instead.
+	 */
+	function favoritesSection(): AppNavSection {
+		const entries = new Map<string, FavoriteGroupItem>(
+			[
+				...favoriteNavItems.favoriteWorkflowItems.value,
+				...favoriteNavItems.favoriteAgentItems.value,
+				...favoriteNavItems.favoriteDataTableItems.value,
+				...favoriteNavItems.favoriteFolderItems.value,
+			].map((entry) => [`${entry.resourceType}:${entry.resourceId}`, entry]),
+		);
+		const links = favoritesStore.favorites.flatMap<AppNavLink>((favorite) => {
+			const entry = entries.get(`${favorite.resourceType}:${favorite.resourceId}`);
+			const to = entry?.menuItem.route?.to;
+			if (!entry || !to) return [];
+			return [
+				{
+					id: entry.menuItem.id,
+					label: entry.menuItem.label,
+					icon: FAVORITE_ICONS[entry.resourceType] ?? DEFAULT_PAGE_ICON,
+					to,
+					active: isFavoriteActive(to),
+					favorite: { resourceId: entry.resourceId, resourceType: entry.resourceType },
+				},
+			];
+		});
+		return {
+			id: 'overview-favorites',
+			title: i18n.baseText('favorites.menu.title'),
+			links,
+			emptyText: i18n.baseText('appNavigation.favorites.empty'),
+		};
+	}
+
 	function sectionsFor(itemId: string | null | undefined): AppNavSection[] {
 		if (!itemId) return [];
 		if (itemId === ASSISTANT_ITEM_ID) return assistantSections();
@@ -655,68 +668,17 @@ export function useAppNavigation() {
 					active: SHARED_ROUTES.has(routeName.value),
 				});
 			}
-			// The rail lists the favorites, above the projects.
-			return [{ id: 'overview-pages', links: pages }];
+			return [{ id: 'overview-pages', links: pages }, favoritesSection()];
 		}
-		// The Inbox panel shows its own list instead of links.
-		if (itemId === INBOX_ITEM_ID) return [];
+		// The Inbox and Projects panels show their own lists instead of links.
+		if (itemId === INBOX_ITEM_ID || itemId === PROJECTS_ITEM_ID) return [];
 		if (itemId.startsWith(PROJECT_ITEM_PREFIX)) {
 			const project = findProject(itemId.slice(PROJECT_ITEM_PREFIX.length));
 			if (!project) return [];
-			return projectSections(itemId, project);
+			if (panelOverride.value?.projectId === project.id) return panelOverride.value.sections;
+			return [{ id: `${itemId}-pages`, links: pageLinks('project', project) }];
 		}
 		return [];
-	}
-
-	/** One project's pages, or its settings pages while they take over the panel */
-	function projectSections(itemId: string, project: NavProject): AppNavSection[] {
-		if (panelOverride.value && routeProjectId.value === project.id) {
-			return settingsGroupsFor(project).map((group) => ({
-				id: `${itemId}-settings-${group.id}`,
-				title: group.title,
-				links: settingsPageLinks(project, group.pages),
-			}));
-		}
-		const links = pageLinks('project', project);
-		if (project.type === ProjectTypes.Team) return teamProjectSections(itemId, project, links);
-		return [{ id: `${itemId}-pages`, links }];
-	}
-
-	/** The settings pages of a project, or some of them, as panel links. */
-	function settingsPageLinks(
-		project: NavProject,
-		pages: ProjectSettingsPage[] = settingsPagesFor(project),
-	): AppNavLink[] {
-		const allPages = settingsPagesFor(project);
-		const inSettings = isInProjectSettings(project.id);
-		const openPageId =
-			allPages.find((page) => page.id === route.params.section)?.id ?? allPages[0]?.id;
-		return pages.map((page) => ({
-			id: `project-settings-${page.id}`,
-			label: page.label,
-			icon: page.icon,
-			to: page.to,
-			active: inSettings && page.id === openPageId,
-		}));
-	}
-
-	/** A team project's pages. "Project settings" opens its pages in place of the panel's. */
-	function teamProjectSections(
-		itemId: string,
-		project: NavProject,
-		links: AppNavLink[],
-	): AppNavSection[] {
-		const settingsLink = links.find((link) => link.id === VIEWS.PROJECT_SETTINGS);
-		const settingsLinks = settingsPageLinks(project);
-		if (!settingsLink || settingsLinks.length === 0) return [{ id: `${itemId}-pages`, links }];
-
-		const resources = links.filter((link) => link !== settingsLink);
-		return [
-			{
-				id: `${itemId}-pages`,
-				links: [...resources, { ...settingsLink, to: settingsLinks[0].to, drillIn: true }],
-			},
-		];
 	}
 
 	/** The settings pages, under the headings of the settings sidebar */
@@ -757,6 +719,7 @@ export function useAppNavigation() {
 
 	/** Every project of the user, Personal first, each with its pages */
 	const projects = computed<AppNavProject[]>(() => {
+		const pinned = new Set(favoritesStore.projectFavoriteIds);
 		const entries: AppNavProject[] = [];
 		const personal = projectsStore.personalProject;
 		if (personal) {
@@ -765,6 +728,7 @@ export function useAppNavigation() {
 				label: i18n.baseText('projects.menu.personal'),
 				icon: { type: 'icon', value: 'user' },
 				isPersonal: true,
+				isPinned: true,
 				isCurrent: currentProjectId.value === personal.id,
 				to: projectRoute(personal.id),
 				links: pageLinks('project', personal),
@@ -776,6 +740,7 @@ export function useAppNavigation() {
 				label: project.name ?? '',
 				icon: projectIcon(project.icon),
 				isPersonal: false,
+				isPinned: pinned.has(project.id),
 				isCurrent: currentProjectId.value === project.id,
 				to: projectRoute(project.id),
 				links: pageLinks('project', project),
@@ -785,42 +750,32 @@ export function useAppNavigation() {
 	});
 
 	/**
-	 * The open page and the rail item its title path starts from. `pages` are the pages the
-	 * title can switch to: a project's pages, or the pages listed with the open one.
+	 * The open page and the page its title path starts from: the rail item, or the project
+	 * for a project without a rail item of its own.
 	 */
-	const currentLocation = computed<
-		| { rootTo: RouteLocationRaw; page: AppNavLink; pages: AppNavLink[]; project?: AppNavProject }
-		| undefined
-	>(() => {
-		const itemId = activeItemId.value;
-		const rootTo = railItemById(itemId)?.to;
-		const linkSets = sectionsFor(itemId).map((section) => section.links);
-		const openSet = linkSets.find((links) => links.some((link) => link.active));
-		const page = openSet?.find((link) => link.active);
-		if (!rootTo || !openSet || !page) return undefined;
-		const project = panelProjectFor(itemId);
-		return { rootTo, page, pages: project?.links ?? openSet, project };
-	});
-
-	/** The one project a rail item's panel shows, which its title can switch */
-	function panelProjectFor(itemId: string | null | undefined): AppNavProject | undefined {
-		if (!itemId?.startsWith(PROJECT_ITEM_PREFIX)) return undefined;
-		const projectId = itemId.slice(PROJECT_ITEM_PREFIX.length);
-		return projects.value.find((project) => project.id === projectId);
-	}
-
-	/** Another project opens on the page the user is on, when it has that page too. */
-	function switchTarget(project: AppNavProject): RouteLocationRaw {
-		const target = findProject(project.id);
-		if (routeName.value === VIEWS.PROJECT_SETTINGS && target?.type === ProjectTypes.Team) {
-			const settings = settingsPagesFor(target);
-			const section = settings.find((page) => page.id === route.params.section);
-			if (section) return section.to;
-		}
-		const pageId = ROUTE_ALIASES[routeName.value] ?? routeName.value;
-		const samePage = project.links.find((link) => link.id === pageId);
-		return samePage?.to ?? project.links[0]?.to ?? projectRoute(project.id);
-	}
+	const currentLocation = computed<{ rootTo: RouteLocationRaw; page: AppNavLink } | undefined>(
+		() => {
+			// The settings pages replace the project's pages in either panel.
+			const override = panelOverride.value;
+			if (override) {
+				const page = override.sections
+					.flatMap((section) => section.links)
+					.find((link) => link.active);
+				return page ? { rootTo: projectRoute(override.projectId), page } : undefined;
+			}
+			const itemId = activeItemId.value;
+			if (itemId === PROJECTS_ITEM_ID) {
+				const project = projects.value.find((entry) => entry.isCurrent);
+				const page = project?.links.find((link) => link.active);
+				return project && page ? { rootTo: projectRoute(project.id), page } : undefined;
+			}
+			const rootTo = railItemById(itemId)?.to;
+			const page = sectionsFor(itemId)
+				.flatMap((section) => section.links)
+				.find((link) => link.active);
+			return rootTo && page ? { rootTo, page } : undefined;
+		},
+	);
 
 	return {
 		railItems,
@@ -829,10 +784,7 @@ export function useAppNavigation() {
 		sectionsFor,
 		railItemById,
 		projects,
-		favorites,
 		currentLocation,
 		panelOverride,
-		panelProjectFor,
-		switchTarget,
 	};
 }

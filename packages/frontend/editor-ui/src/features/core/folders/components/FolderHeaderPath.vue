@@ -4,6 +4,7 @@ import { RouterLink, useRouter, type RouteLocationRaw } from 'vue-router';
 import { useI18n } from '@n8n/i18n';
 import {
 	N8nDropdownMenu,
+	N8nIcon,
 	N8nIconButton,
 	N8nInlineTextEdit,
 	N8nText,
@@ -130,7 +131,7 @@ defineExpose({
 			{{ pageLabel }}
 		</RouterLink>
 		<template v-if="hiddenItems.length">
-			<span :class="$style.separator" aria-hidden="true">/</span>
+			<N8nIcon icon="chevron-right-12" :size="12" :class="$style.separator" />
 			<N8nDropdownMenu
 				:items="hiddenItems"
 				placement="bottom-start"
@@ -163,7 +164,7 @@ defineExpose({
 			</N8nDropdownMenu>
 		</template>
 		<template v-if="parent">
-			<span :class="$style.separator" aria-hidden="true">/</span>
+			<N8nIcon icon="chevron-right-12" :size="12" :class="$style.separator" />
 			<RouterLink
 				:to="folderTo(parent.id)"
 				:class="[$style.link, $style.dropTarget]"
@@ -176,7 +177,7 @@ defineExpose({
 				{{ parent.name }}
 			</RouterLink>
 		</template>
-		<span :class="$style.separator" aria-hidden="true">/</span>
+		<N8nIcon icon="chevron-right-12" :size="12" :class="$style.separator" />
 		<N8nInlineTextEdit
 			ref="renameInput"
 			:key="currentFolder.id"
@@ -221,12 +222,9 @@ defineExpose({
 	}
 }
 
-// The same slash as the rest of the page path in the project header.
 .separator {
 	flex-shrink: 0;
 	color: var(--text-color--subtler);
-	font-weight: var(--font-weight--regular);
-	user-select: none;
 }
 
 .current {

@@ -24,6 +24,7 @@ test.describe(
 			test('should not show project add button and projects to a member if not invited to any project @auth:member', async ({
 				n8n,
 			}) => {
+				await n8n.sideBar.openProjectsPanel();
 				await expect(n8n.sideBar.getCreateProjectButton()).toHaveAttribute('aria-disabled', 'true');
 				await expect(n8n.sideBar.getProjectMenuItems()).toHaveCount(0);
 			});
@@ -151,6 +152,7 @@ test.describe(
 
 				await expect(n8n.projectSettings.getIconPickerButton()).toContainText('😀');
 
+				await n8n.sideBar.openProjectsPanel();
 				await expect(
 					n8n.sideBar.getProjectMenuItems().filter({ hasText: NEW_PROJECT_NAME }),
 				).toContainText('😀');

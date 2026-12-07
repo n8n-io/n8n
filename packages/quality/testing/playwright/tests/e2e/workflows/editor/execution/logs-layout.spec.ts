@@ -105,8 +105,6 @@ test.describe(
 
 			try {
 				await n8n.start.fromExistingWorkflow(workflow.id);
-				// The rail's names would take width that this compact layout measures.
-				await n8n.sideBar.collapseRail();
 				const logs = n8n.canvas.logsPanel;
 				await logs.open();
 				await expect(logs.getManualChatInput()).toBeVisible();
