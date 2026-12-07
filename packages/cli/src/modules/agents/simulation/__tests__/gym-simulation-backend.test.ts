@@ -177,6 +177,18 @@ describe('GymSimulationBackend', () => {
 		},
 	);
 
+	it('tells the Gym which node sends the request, so the Gym can select the vendor', async () => {
+		const { backend, gym } = setup();
+		const world = await backend.openWorld(openInput);
+
+		await world.handleRequest(post('from the Slack node'), {
+			...call,
+			nodeType: 'n8n-nodes-base.slack',
+		});
+
+		expect(gym.vendorForHost).toHaveBeenCalledWith('slack.com', 'n8n-nodes-base.slack');
+	});
+
 	it('keeps each set-cookie value apart instead of joining them into one cookie', async () => {
 		const { backend } = setup();
 		const world = await backend.openWorld(openInput);

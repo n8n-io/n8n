@@ -88,14 +88,24 @@ export class PackagedAiGym implements AgentSimulationGym {
 		return vendors.bySlug.get(alias ? normalize(alias) : name);
 	}
 
-	async vendorForHost(host: string): Promise<string | undefined> {
+	async vendorForHost(host: string, nodeType?: string): Promise<string | undefined> {
 		const { vendors } = await this.load();
 		const name = host.toLowerCase().replace(/:\d+$/, '');
-		const exact = vendors.byHost.get(name);
-		if (exact) return SHARED_HOST_VENDORS.find((vendor) => exact.includes(vendor)) ?? exact[0];
-		return vendors.byHostSuffix.find(
+		const wildcard = vendors.byHostSuffix.find(
 			({ suffix }) => name.length > suffix.length && name.endsWith(suffix),
-		)?.vendor;
+		);
+		const candidates =
+			vendors.byHost.get(name) ??
+			vendors.byHostSuffix
+				.filter(({ suffix }) => suffix === wildcard?.suffix)
+				.map(({ vendor }) => vendor);
+		if (candidates.length < 2) return candidates[0];
+		const shared = SHARED_HOST_VENDORS.find((vendor) => candidates.includes(vendor));
+		if (shared) return shared;
+		// Each vendor has its own world, for example Jira and Confluence on `api.atlassian.com`.
+		// The world of a different vendor must not answer for the node.
+		const own = nodeType ? await this.vendorForNodeType(nodeType) : undefined;
+		return own && candidates.includes(own) ? own : undefined;
 	}
 
 	async openTenant(id: string): Promise<AgentSimulationGymTenant> {

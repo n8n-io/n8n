@@ -78,6 +78,52 @@ describe('PackagedAiGym', () => {
 		});
 	});
 
+	describe('a host that more than one vendor has', () => {
+		const vendors = [
+			{ slug: 'confluence', hosts: ['api.atlassian.com', '*.atlassian.net'] },
+			{ slug: 'jira', hosts: ['api.atlassian.com', '*.atlassian.net'] },
+			{ slug: 'facebook', hosts: ['graph.facebook.com'] },
+			{ slug: 'whatsapp', hosts: ['graph.facebook.com'] },
+			{ slug: 'gmail', hosts: ['www.googleapis.com'] },
+			{ slug: 'google', hosts: ['www.googleapis.com'] },
+			{ slug: 'slack', hosts: ['slack.com'] },
+		];
+
+		async function vendorFor(host: string, nodeType?: string) {
+			const { gym } = fakeSdk();
+			gym.manifest.mockResolvedValue({ vendors });
+			return await packagedGym().vendorForHost(host, nodeType);
+		}
+
+		it.each([
+			['api.atlassian.com', 'n8n-nodes-base.jira', 'jira'],
+			['acme.atlassian.net', 'n8n-nodes-base.jiraTool', 'jira'],
+			['graph.facebook.com', 'n8n-nodes-base.whatsApp', 'whatsapp'],
+			['graph.facebook.com', 'n8n-nodes-base.facebookGraphApi', 'facebook'],
+		])('serves %s for %s from the world of the node: %s', async (host, nodeType, vendor) => {
+			await expect(vendorFor(host, nodeType)).resolves.toBe(vendor);
+		});
+
+		it.each([
+			['api.atlassian.com', 'n8n-nodes-base.httpRequest'],
+			['acme.atlassian.net', 'n8n-nodes-base.trello'],
+			['acme.atlassian.net', 'n8n-nodes-base.slack'],
+			['graph.facebook.com', undefined],
+		])('does not simulate %s for %s, which has no world on the host', async (host, nodeType) => {
+			await expect(vendorFor(host, nodeType)).resolves.toBeUndefined();
+		});
+
+		it('serves a Google host from the Google world, whose token is valid for each API', async () => {
+			await expect(vendorFor('www.googleapis.com', 'n8n-nodes-base.gmail')).resolves.toBe('google');
+			await expect(vendorFor('www.googleapis.com')).resolves.toBe('google');
+		});
+
+		it('serves a host that one vendor has for each node', async () => {
+			await expect(vendorFor('slack.com', 'n8n-nodes-base.httpRequest')).resolves.toBe('slack');
+			await expect(vendorFor('slack.com')).resolves.toBe('slack');
+		});
+	});
+
 	describe('a request that is stopped', () => {
 		it('sends the request to the Gym when nothing stops it', async () => {
 			const { dispatch, mint } = fakeSdk();
