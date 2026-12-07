@@ -34,6 +34,7 @@ import { OauthService } from '@/oauth/oauth.service';
 import { createAiMcpFetch } from '@/utils/ai-proxy-fetch';
 import { toUserLike } from '@/utils/to-user-like';
 
+import { diffSettings } from '../assistant-audit';
 import type { InstanceAiMcpRegistryConnection } from '../entities/instance-ai-mcp-registry-connection.entity';
 import { InstanceAiSettingsService } from '../instance-ai-settings.service';
 import { InstanceAiMcpRegistryConnectionRepository } from '../repositories/instance-ai-mcp-registry-connection.repository';
@@ -206,6 +207,11 @@ export class InstanceAiMcpRegistryService {
 			throw new NotFoundError('MCP registry connection not found');
 		}
 
+		// Read before the changes below, which replace these values on the entity.
+		const previous = {
+			credentialId: connection.credentialId,
+			toolPermissions: connection.toolPermissions,
+		};
 		if (payload.credentialId) {
 			const server = await this.mcpRegistryService.get(connection.serverSlug);
 			if (!server) {
@@ -215,7 +221,21 @@ export class InstanceAiMcpRegistryService {
 		}
 
 		if (payload.toolPermissions) connection.toolPermissions = payload.toolPermissions;
-		return await this.connectionRepository.saveConnectionChanges(connection, {});
+		const saved = await this.connectionRepository.saveConnectionChanges(connection, {});
+		const settingsChanged = diffSettings(
+			{ ...previous },
+			{ credentialId: saved.credentialId, toolPermissions: saved.toolPermissions },
+		);
+		if (Object.keys(settingsChanged).length > 0) {
+			this.eventService.emit('assistant-mcp-connection-updated', {
+				user: toUserLike(user),
+				connectionId: saved.id,
+				serverSlug: saved.serverSlug,
+				credentialId: saved.credentialId,
+				settingsChanged,
+			});
+		}
+		return saved;
 	}
 
 	async listConnectionTools(user: User, id: string): Promise<InstanceAiMcpConnectionToolsResponse> {

@@ -4707,6 +4707,34 @@ describe('LogStreamingEventRelay', () => {
 				},
 			});
 		});
+
+		it('should log `assistant-mcp-connection-updated` with the changed values', () => {
+			const settingsChanged = {
+				credentialId: { from: 'cred-1', to: 'cred-2' },
+				toolPermissions: {
+					from: { categories: { read: 'always_allow', write: 'require_approval' } },
+					to: { categories: { read: 'always_allow', write: 'always_allow' } },
+				},
+			};
+			eventService.emit('assistant-mcp-connection-updated', {
+				user,
+				connectionId: 'conn-1',
+				serverSlug: 'linear',
+				credentialId: 'cred-2',
+				settingsChanged,
+			});
+
+			expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+				eventName: 'n8n.audit.assistant.mcp-connection.updated',
+				payload: {
+					...redactedUser,
+					connectionId: 'conn-1',
+					serverSlug: 'linear',
+					credentialId: 'cred-2',
+					settingsChanged,
+				},
+			});
+		});
 	});
 
 	describe('instance reporting events', () => {

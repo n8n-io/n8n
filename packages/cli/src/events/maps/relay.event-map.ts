@@ -2045,6 +2045,17 @@ export type RelayEventMap = ModuleEventMap & {
 		credentialId: string;
 	};
 
+	/** A user changed the credential or the tool permissions of an MCP connection. Not emitted when nothing changed. */
+	'assistant-mcp-connection-updated': {
+		user: UserLike;
+		connectionId: string;
+		serverSlug: string;
+		/** The credential of the connection after the update. */
+		credentialId: string;
+		/** `credentialId` and `toolPermissions`, when they changed. */
+		settingsChanged: Record<string, { from: JsonValue; to: JsonValue }>;
+	};
+
 	/** A self-healing result closed because one of its workflows changed. Emitted after commit. */
 	'self-healing-result-outdated': {
 		selfHealingResultId: string;

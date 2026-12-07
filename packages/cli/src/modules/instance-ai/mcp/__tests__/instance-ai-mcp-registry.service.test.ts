@@ -1122,6 +1122,56 @@ describe('InstanceAiMcpRegistryService', () => {
 			);
 		});
 
+		it('emits an audit event with the changed tool permissions', async () => {
+			const { service, connectionRepository, eventService } = createService();
+			const previousPermissions = {
+				categories: { read: 'always_allow' as const, write: 'require_approval' as const },
+			};
+			const row = {
+				id: 'conn-1',
+				userId: user.id,
+				serverSlug: 'linear',
+				credentialId: 'cred-1',
+				toolPermissions: previousPermissions,
+			} as InstanceAiMcpRegistryConnection;
+			connectionRepository.findByIdAndUserId.mockResolvedValue(row);
+			connectionRepository.saveConnectionChanges.mockImplementation(async (entity) => entity);
+
+			const toolPermissions = {
+				categories: { read: 'always_allow' as const, write: 'always_allow' as const },
+			};
+			await service.updateConnection(user, 'conn-1', { toolPermissions });
+
+			expect(eventService.emit).toHaveBeenCalledWith('assistant-mcp-connection-updated', {
+				user: expect.objectContaining({ id: user.id }),
+				connectionId: 'conn-1',
+				serverSlug: 'linear',
+				credentialId: 'cred-1',
+				settingsChanged: { toolPermissions: { from: previousPermissions, to: toolPermissions } },
+			});
+		});
+
+		it('emits no audit event when the update changes nothing', async () => {
+			const { service, connectionRepository, eventService } = createService();
+			const toolPermissions = {
+				categories: { read: 'always_allow' as const, write: 'require_approval' as const },
+			};
+			connectionRepository.findByIdAndUserId.mockResolvedValue({
+				id: 'conn-1',
+				userId: user.id,
+				serverSlug: 'linear',
+				credentialId: 'cred-1',
+				toolPermissions,
+			} as InstanceAiMcpRegistryConnection);
+			connectionRepository.saveConnectionChanges.mockImplementation(async (entity) => entity);
+
+			await service.updateConnection(user, 'conn-1', {
+				toolPermissions: structuredClone(toolPermissions),
+			});
+
+			expect(eventService.emit).not.toHaveBeenCalled();
+		});
+
 		it('keeps the existing permissions when an update omits them', async () => {
 			const { service, connectionRepository } = createService();
 			const toolPermissions = {
@@ -1157,8 +1207,13 @@ describe('InstanceAiMcpRegistryService', () => {
 		});
 
 		it('swaps credential when credentialId is provided', async () => {
-			const { service, connectionRepository, credentialsFinderService, mcpRegistryService } =
-				createService();
+			const {
+				service,
+				connectionRepository,
+				credentialsFinderService,
+				mcpRegistryService,
+				eventService,
+			} = createService();
 			mcpRegistryService.get.mockResolvedValue(makeRegistryServer('linear'));
 			connectionRepository.findByIdAndUserId.mockResolvedValue({
 				id: 'conn-1',
@@ -1179,6 +1234,13 @@ describe('InstanceAiMcpRegistryService', () => {
 			const result = await service.updateConnection(user, 'conn-1', { credentialId: 'cred-2' });
 
 			expect(result.credentialId).toBe('cred-2');
+			expect(eventService.emit).toHaveBeenCalledWith(
+				'assistant-mcp-connection-updated',
+				expect.objectContaining({
+					credentialId: 'cred-2',
+					settingsChanged: { credentialId: { from: 'cred-1', to: 'cred-2' } },
+				}),
+			);
 			expect(connectionRepository.saveConnectionChanges).toHaveBeenCalledWith(
 				expect.objectContaining({ credentialId: 'cred-2' }),
 				{},

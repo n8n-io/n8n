@@ -267,6 +267,7 @@ export class LogStreamingEventRelay extends EventRelay {
 			'assistant-message-sent': (event) => this.assistantMessageSent(event),
 			'assistant-mcp-connection-created': (event) => this.assistantMcpConnectionCreated(event),
 			'assistant-mcp-connection-deleted': (event) => this.assistantMcpConnectionDeleted(event),
+			'assistant-mcp-connection-updated': (event) => this.assistantMcpConnectionUpdated(event),
 			'instance-report-delivered': () => this.instanceReportDelivered(),
 			'instance-report-failed': () => this.instanceReportFailed(),
 		});
@@ -2454,6 +2455,17 @@ export class LogStreamingEventRelay extends EventRelay {
 	}: RelayEventMap['assistant-mcp-connection-deleted']) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.assistant.mcp-connection.deleted',
+			payload: { ...user, ...rest },
+		});
+	}
+
+	@Redactable()
+	private assistantMcpConnectionUpdated({
+		user,
+		...rest
+	}: RelayEventMap['assistant-mcp-connection-updated']) {
+		void this.eventBus.sendAuditEvent({
+			eventName: 'n8n.audit.assistant.mcp-connection.updated',
 			payload: { ...user, ...rest },
 		});
 	}
