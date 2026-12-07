@@ -662,6 +662,7 @@ function onInputBlur() {
 		--tag--height: calc(var(--input--height) - 2 * var(--tags-input--padding));
 		align-items: stretch;
 		max-height: var(--tags-input--max-height, none);
+		// The chips scroll inside the tags input. This clip keeps them in the field.
 		overflow: hidden;
 		padding: var(--tags-input--padding);
 		padding-inline-end: var(--input--padding);
