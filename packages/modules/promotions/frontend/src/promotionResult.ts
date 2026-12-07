@@ -19,9 +19,14 @@ export function httpUrl(value: string | undefined): string | undefined {
 	}
 }
 
-/** Splits a translated sentence on `%%url%%`, so the link sits inside the sentence. */
-export function linkSegments(sentence: string, url: string): WarningSegment[] {
-	const [before, after = ''] = sentence.split('%%url%%');
+/** Renders the translated sentence when the warning has a safe link. */
+export function warningSegments(
+	warning: PromoteWarning,
+	reviewNotRecorded: string,
+): WarningSegment[] {
+	const url = httpUrl(warning.linkUrl);
+	if (!url) return [{ kind: 'text', text: warning.message }];
+	const [before, after = ''] = reviewNotRecorded.split('%%url%%');
 	return [
 		...(before ? [{ kind: 'text' as const, text: before }] : []),
 		{ kind: 'link', url },
@@ -29,27 +34,12 @@ export function linkSegments(sentence: string, url: string): WarningSegment[] {
 	];
 }
 
-/** Renders the translated sentence when the warning has a safe link. */
-export function warningSegments(
-	warning: PromoteWarning,
-	reviewNotRecorded: string,
-): WarningSegment[] {
-	const url = httpUrl(warning.linkUrl);
-	return url ? linkSegments(reviewNotRecorded, url) : [{ kind: 'text', text: warning.message }];
-}
-
 // Toasts give links the text color, so the underline is the only cue that the text is a link.
-// N8nLink does not fit here: its colors and text size do not match the toast.
 const externalLink = (href: string, label: string) =>
 	h(
 		'a',
 		{ href, target: '_blank', rel: 'noopener noreferrer', style: { textDecoration: 'underline' } },
 		label,
-	);
-
-const segmentNodes = (segments: WarningSegment[], linkLabel: string) =>
-	segments.map((segment) =>
-		segment.kind === 'link' ? externalLink(segment.url, linkLabel) : segment.text,
 	);
 
 /** How many confirmed dependencies a Promote left out. Empty when it left out none. */
@@ -73,6 +63,7 @@ export function promoteSuccessToast(
 		pushed: string;
 		/** The link words, for example "merge request". */
 		mergeRequest: string;
+		/** The sentence around the link. `%%url%%` marks the link. */
 		mergeRequestOpened: string;
 		reviewNotRecorded: string;
 		/** Empty when the Promote left out no dependency. */
@@ -85,21 +76,24 @@ export function promoteSuccessToast(
 		return { message: [text.pushed, text.notIncluded].filter(Boolean).join(' ') };
 	}
 
-	// The merge request sentence or a warning tells the outcome, so the branch line is noise.
+	const [before, after = ''] = text.mergeRequestOpened.split('%%url%%');
 	const summary = mergeRequestUrl
-		? segmentNodes(linkSegments(text.mergeRequestOpened, mergeRequestUrl), text.mergeRequest)
-		: undefined;
+		? [before, externalLink(mergeRequestUrl, text.mergeRequest), after]
+		: [text.pushed];
 	return {
 		message: h('div', [
-			...(summary ? [h('div', summary)] : []),
-			...warnings.map((warning) =>
-				h('div', segmentNodes(warningSegments(warning, text.reviewNotRecorded), text.mergeRequest)),
-			),
+			h('div', summary),
 			...(text.notIncluded ? [h('div', text.notIncluded)] : []),
+			...warnings.map((warning) => h('div', warningNodes(warning, text.reviewNotRecorded))),
 		]),
 		duration: 0,
 	};
 }
+
+const warningNodes = (warning: PromoteWarning, reviewNotRecorded: string) =>
+	warningSegments(warning, reviewNotRecorded).map((segment) =>
+		segment.kind === 'link' ? externalLink(segment.url, segment.url) : segment.text,
+	);
 
 /**
  * Appends how many folders an Apply created, how many workflows and folders it moved within their

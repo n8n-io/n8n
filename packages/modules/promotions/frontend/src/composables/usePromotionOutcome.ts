@@ -34,7 +34,7 @@ export function usePromotionOutcome() {
 				}),
 				mergeRequest: i18n.baseText('promotions.result.toast.mergeRequest'),
 				mergeRequestOpened: i18n.baseText('promotions.result.toast.mergeRequestOpened'),
-				reviewNotRecorded: i18n.baseText('promotions.result.toast.reviewNotRecorded'),
+				reviewNotRecorded: i18n.baseText('promotions.result.reviewNotRecorded'),
 				notIncluded: notIncludedNote(i18n, result),
 			}),
 		});
