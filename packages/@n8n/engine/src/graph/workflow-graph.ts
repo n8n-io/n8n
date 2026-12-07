@@ -45,35 +45,6 @@ export interface GraphNode {
 	 * means false.
 	 */
 	idempotent?: boolean;
-	/**
-	 * The attachment kinds that this node accepts as action targets. A node
-	 * that has them can also declare actions. The engine reads them only in
-	 * `resolveActionTargetPath`. Absent means none.
-	 */
-	actionTargetKinds?: string[];
-}
-
-/**
- * Links an attached node to the node that uses it. It is not a regular edge: no data
- * flows through it, and no algorithm that follows regular edges reads it.
- *
- * An attached node is what v1 calls a sub-node (for example a chat model or a
- * tool).
- */
-export interface GraphAttachment {
-	/** The attached node. */
-	from: string;
-	/** The node that `from` attaches to. */
-	to: string;
-	/**
-	 * The v1 connection type of the attachment, for example `ai_tool`,
-	 * `ai_languageModel`, `ai_memory` or `ai_outputParser`. The engine only
-	 * compares it with `actionTargetKinds`; the shim uses it to rebuild the v1
-	 * connections, and the read path to key the output of the attached node.
-	 */
-	kind: string;
-	/** Which input of `to` of this kind the attachment feeds. */
-	inputIndex: number;
 }
 
 export interface GraphEdge {
@@ -96,8 +67,6 @@ export interface WorkflowGraph {
 	 */
 	nodes: GraphNode[];
 	edges: GraphEdge[];
-	/** Absent means none, so graphs stored before attachments stay valid. */
-	attachments?: GraphAttachment[];
 }
 
 /**
