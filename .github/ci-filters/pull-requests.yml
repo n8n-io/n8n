@@ -259,6 +259,19 @@ filters:
       - packages/cli/src/workflow-runner.ts
       - packages/quality/environments/containers/**
 
+  engine-parity:
+    # The code that the engine parity harness runs on both engines.
+    # Fork-safe: the job uses no secrets.
+    forks: true
+    force_label: force-engine-parity
+    paths:
+      - packages/@n8n/engine/**
+      - packages/@n8n/node-engine-compatibility/**
+      - packages/@n8n/workflow-engine-check/**
+      - packages/core/src/execution-engine/**
+      - packages/quality/testing/engine-parity/**
+      - .github/workflows/test-engine-parity-reusable.yml
+
   e2e-performance:
     # Internal-only (license secrets required).
     drafts: false
