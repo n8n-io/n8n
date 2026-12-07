@@ -389,9 +389,13 @@ export class ExecutionService {
 
 		const { lastNodeExecuted } = data.executionData!.resultData;
 
+		// The error belongs to the original run. A run that fails before a node
+		// starts (for example on node issues) records no last node, and a kept
+		// error would mark a successful retry as failed.
+		delete data.executionData!.resultData.error;
+
 		if (lastNodeExecuted) {
-			// Remove the old error and the data of the last run of the node that it can be replaced
-			delete data.executionData!.resultData.error;
+			// Remove the data of the last run of the node so that it can be replaced
 			const nodeRunData = data.executionData!.resultData.runData?.[lastNodeExecuted];
 			if (
 				nodeRunData &&
