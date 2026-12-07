@@ -490,6 +490,9 @@ describe('MigrationRules', () => {
 				expect(screen.getByText('No workflow issues detected')).toBeInTheDocument();
 			});
 			expect(screen.getByText('Resolved Rule')).toBeInTheDocument();
+			expect(screen.getByTestId('migration-resolved-rules-header')).toHaveTextContent(
+				'Resolved rules',
+			);
 			expect(screen.getByText('Workflow issues').parentElement).not.toHaveTextContent(/\d/);
 		});
 	});
