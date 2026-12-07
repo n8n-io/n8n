@@ -532,7 +532,7 @@ export class ErrorReporter {
 		const reservation = this.capturedByReporter.get(error);
 		if (!reservation) return;
 		this.capturedByReporter.delete(error);
-		if (this.seenErrors.get(reservation.hash) === reservation.token) {
+		if (this.seenErrors.peek(reservation.hash) === reservation.token) {
 			this.seenErrors.delete(reservation.hash);
 		}
 	}

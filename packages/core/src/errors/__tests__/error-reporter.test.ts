@@ -1014,6 +1014,63 @@ describe('ErrorReporter', () => {
 				expect(captureException).toHaveBeenCalledTimes(2 + MAX_SEEN_ERRORS);
 			});
 
+			it('does not refresh LRU recency when releasing a stale evicted reservation', async () => {
+				const beforeSendFilter = vi
+					.fn()
+					.mockReturnValueOnce(false) // secondError is kept
+					.mockReturnValueOnce(true); // stale firstError is dropped after eviction
+				const filteredReporter = await createInitializedReporter({ beforeSendFilter });
+				const makeTargetError = (id: string) => {
+					const err = new Error(`Target ${id}`);
+					err.stack = `Error: Target ${id}\n    at target (/app/src/target.ts:1:1)`;
+					return err;
+				};
+				const makeFillerError = (index: number) => {
+					const err = new Error(`Filler #${index}`);
+					err.stack = `Error: Filler #${index}\n    at filler (/app/src/filler.ts:${index}:1)`;
+					return err;
+				};
+
+				const firstError = makeTargetError('1');
+				const secondError = makeTargetError('2');
+
+				// Reserve firstError and evict its hash from seenErrors
+				filteredReporter.error(firstError);
+				for (let i = 0; i < MAX_SEEN_ERRORS; i++) {
+					filteredReporter.error(makeFillerError(i));
+				}
+
+				// Reserve and send secondError for the same stack hash
+				filteredReporter.error(secondError);
+				expect(
+					await filteredReporter.beforeSend({} as ErrorEvent, { originalException: secondError }),
+				).not.toBeNull();
+
+				// Add MAX_SEEN_ERRORS - 1 more distinct entries so secondError is now the LRU entry
+				// and filler `MAX_SEEN_ERRORS` is the next-oldest entry
+				for (let i = 0; i < MAX_SEEN_ERRORS - 1; i++) {
+					filteredReporter.error(makeFillerError(MAX_SEEN_ERRORS + i));
+				}
+				const callsBeforeStaleRelease = vi.mocked(captureException).mock.calls.length;
+
+				// Dropping stale firstError must not bump secondError's LRU recency
+				expect(
+					await filteredReporter.beforeSend({} as ErrorEvent, { originalException: firstError }),
+				).toBeNull();
+
+				// Inserting one more distinct error should evict secondError (LRU), not filler MAX_SEEN_ERRORS
+				filteredReporter.error(makeFillerError(2 * MAX_SEEN_ERRORS));
+				expect(captureException).toHaveBeenCalledTimes(callsBeforeStaleRelease + 1);
+
+				// Filler MAX_SEEN_ERRORS must still be cached (not evicted)
+				filteredReporter.error(makeFillerError(MAX_SEEN_ERRORS));
+				expect(captureException).toHaveBeenCalledTimes(callsBeforeStaleRelease + 1);
+
+				// Target stack (secondError) was evicted as expected, so reporting it again captures
+				filteredReporter.error(makeTargetError('3'));
+				expect(captureException).toHaveBeenCalledTimes(callsBeforeStaleRelease + 2);
+			});
+
 			it('handles errors without standard V8 stack frames or without a stack trace', async () => {
 				const customReporter = await createInitializedReporter();
 
