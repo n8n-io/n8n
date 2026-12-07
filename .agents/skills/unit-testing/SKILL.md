@@ -30,7 +30,8 @@ Skip:
 
 - Wiring and passthrough: a controller that only calls a service, a re-export.
 - Types, constants, i18n text, a component that only renders its props. A
-  prop that selects a CSS class or a text is rendering, not logic.
+  prop that is bound directly to a class or a text, such as `$style[theme]`,
+  is rendering. A computed value with a condition is logic: test it.
 - Behavior that needs a browser, a database and the network together. Use an
   integration test or Playwright.
 
@@ -57,8 +58,8 @@ guard, test both sides. Use `it.each` for one action over many inputs.
 ## Bad tests next to yours
 
 Fix the bad tests (see "Anti-patterns") in the `describe` block that holds
-your test and in each `describe` block around it. Do not put your test in a
-new `describe` block to keep away from bad tests.
+your test. If you add a new `describe` block, the block that holds it counts
+too.
 
 - Replace `toBeDefined` with a check of the value.
 - Give a mock-only test an assertion on an effect that a caller can see. If
@@ -123,8 +124,9 @@ test and see it fail. Restore the line. If the test stays green, fix it or
 delete it.
 
 Before you open the PR, run `pnpm mutate:diff`. It mutates only the lines that
-your branch changed. For each mutant that survives, add an assertion that
-catches it, or write in the PR why the mutant does not matter. See
+your branch changed. It passes only when no mutant survives. For each mutant
+that survives, add an assertion that catches it. If the mutant does not change
+behavior, mark it with `// Stryker disable next-line <Mutator>: <reason>`. See
 [scripts/mutation-health/README.md](../../../scripts/mutation-health/README.md).
 
 ## Run
