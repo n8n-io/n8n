@@ -41,7 +41,11 @@ vi.mock('@n8n/design-system', async () => {
 			},
 			emits: ['update:modelValue', 'update:open', 'update:searchTerm'],
 			setup(_, { expose }) {
-				expose({ blur: selectBlur, focusOnInput: vi.fn() });
+				const anchor = document.createElement('div');
+				const input = document.createElement('input');
+				vi.spyOn(input, 'blur').mockImplementation(selectBlur);
+				anchor.append(input);
+				expose({ anchorRef: { $el: anchor }, focusOnInput: vi.fn() });
 			},
 			template: `
 				<div>
@@ -250,6 +254,48 @@ describe('CredentialsSelect — restricted credential types', () => {
 		expect(wrapper.emitted('update:modelValue')).toEqual([['asanaApi']]);
 	});
 
+	it('filters the list by the typed label and ignores the selected label', async () => {
+		mockRestrictedCredentialTypes({});
+		const wrapper = mountSelect('n8n-nodes-base.httpRequest', policyTypes, {
+			displayValue: 'Slack',
+		});
+		const select = wrapper.findComponent({ name: 'N8nCombobox2' });
+
+		select.vm.$emit('update:searchTerm', 'sla');
+		await nextTick();
+		expect(renderedCredentialNames(wrapper)).toEqual(['slackApi']);
+
+		select.vm.$emit('update:searchTerm', 'Slack');
+		await nextTick();
+		expect(renderedCredentialNames(wrapper)).toEqual([
+			'airtableApi',
+			'asanaApi',
+			'slackApi',
+			'zoomApi',
+		]);
+
+		select.vm.$emit('update:searchTerm', 'air');
+		await nextTick();
+		select.vm.$emit('update:open', true);
+		await nextTick();
+		expect(renderedCredentialNames(wrapper)).toEqual([
+			'airtableApi',
+			'asanaApi',
+			'slackApi',
+			'zoomApi',
+		]);
+	});
+
+	it('keeps an unresolved display value when no credential type matches it', () => {
+		const wrapper = mountSelect('n8n-nodes-base.httpRequest', policyTypes, {
+			displayValue: 'Missing type',
+		});
+
+		expect(wrapper.findComponent({ name: 'N8nCombobox2' }).props('modelValue')).toBe(
+			'Missing type',
+		);
+	});
+
 	it('keeps the display name as the option label so search still finds a restricted type', () => {
 		mockRestrictedCredentialTypes({ slackApi: 'instance' });
 		const wrapper = mountSelect('n8n-nodes-base.httpRequest', policyTypes);
@@ -335,7 +381,7 @@ describe('CredentialsSelect — restricted credential types', () => {
 			side: 'right',
 		});
 		expect(marker.props('anchor')).toBe(fieldMarker(wrapper).element);
-		expect(wrapper.findComponent({ name: 'N8nCombobox2' }).props('modelValue')).toBe('Slack');
+		expect(wrapper.findComponent({ name: 'N8nCombobox2' }).props('modelValue')).toBe('slackApi');
 		expect(wrapper.emitted('update:modelValue')).toBeUndefined();
 	});
 
@@ -507,7 +553,7 @@ describe('CredentialsSelect — restricted credential types', () => {
 				);
 
 				expect(wrapper.findComponent({ name: 'N8nCombobox2' }).props('modelValue')).toBe(
-					'Multiple Headers Auth',
+					'httpMultipleHeadersAuth',
 				);
 				expect(wrapper.emitted('update:modelValue')).toBeUndefined();
 			},

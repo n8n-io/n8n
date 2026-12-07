@@ -191,6 +191,7 @@ const menuItems = computed<ComboboxOptionBase[]>(() => {
 				[$style.selectWithIcon]: !!selectedPrefixIcon,
 				[$style.selectWithBalance]: isManagedSelected && managedOption?.pill,
 			}"
+			hide-empty
 			:content-class="$style.selectPopper"
 			@update:model-value="onCredentialSelected"
 			@update:open="onOpenChange"
@@ -307,17 +308,13 @@ const menuItems = computed<ComboboxOptionBase[]>(() => {
 	}
 }
 
-.selectWithBalance :global(input) {
-	padding-inline-end: 44px;
+.selectWithBalance {
+	--combobox-input--padding-inline-end: 44px;
 }
 
 .selectPopper {
 	// Trigger width with a floor for narrow triggers.
 	min-width: calc(var(--spacing--5xl) + var(--spacing--2xl));
-
-	:global([role='status']) {
-		display: none;
-	}
 }
 
 .optionRow {
@@ -425,13 +422,13 @@ const menuItems = computed<ComboboxOptionBase[]>(() => {
 	gap: var(--spacing--3xs);
 	width: 100%;
 	margin-top: var(--spacing--4xs);
-	border-top: var(--border);
 	padding: var(--spacing--4xs) var(--spacing--2xs);
 	font-weight: var(--font-weight--medium);
 	font-size: var(--font-size--2xs);
 	background-color: transparent;
 	color: var(--color--text--shade-1);
 	border: 0;
+	border-top: var(--border);
 	border-radius: var(--radius);
 
 	&:not([disabled]) {

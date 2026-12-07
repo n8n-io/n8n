@@ -40,6 +40,7 @@ Use `type: 'group'` for sections. The `label` is optional. Each group maps to it
 - `name?: string` — Form field name passed to reka-ui root
 - `placeholder?: string` — Shown in the input when no value is selected | `default: t('combobox.placeholder')`
 - `emptyText?: string` — Shown when filtering returns no matches | `default: t('combobox.emptyText')`
+- `hideEmpty?: boolean` — Do not render the empty-state row. Default: `false`
 - `autoFocus?: boolean` — Focus the input on mount
 - `items?: ComboboxItem[]` — Array of options to render (see [Item shapes](#item-shapes) below). If `modelValue` is set before items resolve, the input shows the raw value until a matching item is available, then updates to that item's `label`. There is no skeleton list. Set `loading` to show a spinner in the field while a parent replaces `items`.
 - `defaultValue?: ComboboxValue | ComboboxValue[]` — Initial value when uncontrolled. Seeds the selection used for tags, the clear button, leading icon, and `data-empty` (same as a controlled `modelValue`).
@@ -74,6 +75,8 @@ The dropdown content defaults to a max height of **500px** with vertical scrolli
   --combobox-content--max-height: 300px;
 }
 ```
+
+Set `--combobox-input--padding-inline-end` on the combobox to keep text clear of a badge that sits over the field. The class on `N8nCombobox2` lands on the anchor, and the input reads the variable.
 
 **Events**
 

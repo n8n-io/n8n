@@ -279,7 +279,7 @@ const {
 	state: contactAdmin,
 	request: requestContactAdmin,
 } = useContactAdminDialog(() => {
-	for (const select of selectRefs.value) blurPicker(select);
+	for (const select of selectRefs.values()) blurPicker(select);
 });
 // The select mounts every option while closed, so the row popovers mount on the first open only.
 // They stay mounted: the select closes on the release in a popover, before its click arrives.
@@ -318,7 +318,51 @@ type PickerControl = {
 	triggerRef?: { $el?: unknown };
 };
 
-const selectRefs = ref<PickerControl[]>([]);
+const selectRefs = new Map<string, PickerControl>();
+const emptyEntryOpen = ref<Record<string, boolean>>({});
+
+function isPickerControl(value: unknown): value is PickerControl {
+	return (
+		typeof value === 'object' &&
+		value !== null &&
+		('anchorRef' in value || 'triggerRef' in value || 'blur' in value)
+	);
+}
+
+function setSelectRef(credentialType: string, value: unknown) {
+	if (isPickerControl(value)) {
+		selectRefs.set(credentialType, value);
+		return;
+	}
+	selectRefs.delete(credentialType);
+}
+
+const selectRefSetters = new Map<string, (value: unknown) => void>();
+
+function selectRefFor(credentialType: string) {
+	const existing = selectRefSetters.get(credentialType);
+	if (existing) return existing;
+	const setter = (value: unknown) => {
+		setSelectRef(credentialType, value);
+	};
+	selectRefSetters.set(credentialType, setter);
+	return setter;
+}
+
+function isEmptyEntryOpen(credentialType: string): boolean {
+	return emptyEntryOpen.value[credentialType] === true;
+}
+
+function onEmptyEntryOpenChange(credentialType: string, open: boolean) {
+	emptyEntryOpen.value = { ...emptyEntryOpen.value, [credentialType]: open };
+}
+
+function pickerRoot(credentialType: string): HTMLElement | undefined {
+	const control = selectRefs.get(credentialType);
+	const root = control?.anchorRef?.$el ?? control?.triggerRef?.$el;
+	if (root instanceof HTMLElement) return root;
+	return undefined;
+}
 
 function blurPicker(control: PickerControl | null | undefined) {
 	if (!control) return;
@@ -1265,20 +1309,39 @@ function setFilter(newFilter = '') {
 	filter.value = newFilter;
 }
 
+function clearPickerInput(credentialType: string) {
+	const root = pickerRoot(credentialType);
+	if (!root) return;
+	const input = root.querySelector('input');
+	if (!(input instanceof HTMLInputElement) || input.value.length === 0) return;
+	input.value = '';
+	input.dispatchEvent(new InputEvent('input', { bubbles: true }));
+}
+
+function focusIsInsidePicker(credentialType: string): boolean {
+	const active = document.activeElement;
+	if (!(active instanceof Node)) return false;
+	const root = pickerRoot(credentialType);
+	if (root?.contains(active)) return true;
+	// A selection can still sit on a portaled option when the menu closes.
+	return active instanceof Element && active.closest('[role="listbox"]') !== null;
+}
+
 function onSelectVisibleChange(credentialType: string, isVisible: boolean) {
 	openCredentialSelectType.value = isVisible ? credentialType : null;
 	if (isVisible) openedCredentialSelectTypes.value.add(credentialType);
 	if (!isVisible) {
 		setFilter();
+		// Tab can leave the field while the menu is still open. Emit blur on close.
+		void nextTick(() => {
+			if (!focusIsInsidePicker(credentialType)) emit('blur', 'credentials');
+		});
 		return;
 	}
-	// The closed field shows the selected name. Clear it on open so the next
-	// key is the search, not that name with the query appended.
+	// The closed field shows the selected name. Clear this picker's input on open
+	// so the next key is the search. Leave any other focused field alone.
 	void nextTick(() => {
-		const input = document.activeElement;
-		if (!(input instanceof HTMLInputElement) || input.value.length === 0) return;
-		input.value = '';
-		input.dispatchEvent(new InputEvent('input', { bubbles: true }));
+		clearPickerInput(credentialType);
 	});
 	// The store only learns about credential changes made in this tab, so a rename
 	// from another tab stays stale until remount. Refetch when the user opens the list.
@@ -1704,10 +1767,12 @@ function onCredentialOptionSelected(
 }
 
 async function onClickCreateCredential(type: ICredentialType | INodeCredentialDescription) {
-	selectRefs.value.forEach((select) => blurPicker(select));
+	emptyEntryOpen.value = { ...emptyEntryOpen.value, [type.name]: false };
+	for (const select of selectRefs.values()) blurPicker(select);
 	await nextTick();
 	// The closing dropdown refocuses the select, and the modal would restore focus there and reopen it.
-	selectRefs.value.forEach((select) => blurPicker(select));
+	emptyEntryOpen.value = { ...emptyEntryOpen.value, [type.name]: false };
+	for (const select of selectRefs.values()) blurPicker(select);
 	createNewCredential(type.name, true, showMixedCredentials(type));
 }
 
@@ -1949,14 +2014,16 @@ async function onQuickConnectSignIn(credentialTypeName: string) {
 					</button>
 					<N8nSelect2
 						v-else
-						ref="selectRefs"
+						:ref="selectRefFor(type.name)"
 						:class="$style.emptySelect"
 						size="small"
+						:open="isEmptyEntryOpen(type.name)"
 						:items="showN8nCreditsOption(type.name) ? emptyEntryItems : []"
 						:disabled="!canCreateCredentials && !showN8nCreditsOption(type.name)"
-						:content-class="`${$style.selectPopper} ${$style.entryPopper}`"
+						:content-class="$style.entryPopper"
 						item-overflow="wrap"
 						menu-width="content"
+						@update:open="onEmptyEntryOpenChange(type.name, $event)"
 						@update:model-value="onEmptyEntrySelect(type, $event)"
 					>
 						<template #default>
@@ -2054,7 +2121,7 @@ async function onQuickConnectSignIn(credentialTypeName: string) {
 				>
 					<div :class="$style.selectContainer">
 						<N8nCombobox2
-							ref="selectRefs"
+							:ref="selectRefFor(type.name)"
 							:model-value="selectedMenuValue(type)"
 							:items="credentialMenuItems(type, options)"
 							:placeholder="getSelectPlaceholder(type.name, getIssues(type.name))"
@@ -2062,8 +2129,7 @@ async function onQuickConnectSignIn(credentialTypeName: string) {
 							size="small"
 							open-on-click
 							ignore-filter
-							empty-text=" "
-							:content-class="$style.selectPopper"
+							hide-empty
 							:class="{
 								[$style.selectWithIcon]: !!selectedCredentialIcon(type.name),
 								[$style.selectWithDynamic]: isCredentialResolvable(type.name),
@@ -2325,12 +2391,6 @@ async function onQuickConnectSignIn(credentialTypeName: string) {
 	}
 }
 
-.selectPopper {
-	:global([role='status']) {
-		display: none;
-	}
-}
-
 .optionRow {
 	display: contents;
 }
@@ -2528,11 +2588,8 @@ async function onQuickConnectSignIn(credentialTypeName: string) {
 // inline, hence the important.
 .entryPopper {
 	min-width: calc(var(--spacing--5xl) + var(--spacing--2xl));
-
 	// The entry menu is invitational, so it skips the divider above the create row.
-	> :global(:last-child) {
-		border-top: none;
-	}
+	--select-footer--border-top: none;
 }
 
 .entryText {
@@ -2576,12 +2633,12 @@ async function onQuickConnectSignIn(credentialTypeName: string) {
 	gap: var(--spacing--3xs);
 }
 
-.selectWithDynamic :global(input) {
-	padding-inline-end: 80px;
+.selectWithDynamic {
+	--combobox-input--padding-inline-end: 80px;
 }
 
-.selectWithBalance :global(input) {
-	padding-inline-end: 35px;
+.selectWithBalance {
+	--combobox-input--padding-inline-end: 35px;
 }
 
 // Non-interactive status pill rendered over the select, like .dynamicIndicator.
@@ -2643,7 +2700,6 @@ async function onQuickConnectSignIn(credentialTypeName: string) {
 .menuCreate {
 	width: 100%;
 	margin: var(--spacing--4xs) 0 0;
-	border-top: var(--border);
 	border-radius: 0;
 }
 
@@ -2680,6 +2736,11 @@ async function onQuickConnectSignIn(credentialTypeName: string) {
 		opacity: 0.5;
 		cursor: not-allowed;
 	}
+}
+
+// The border shorthand above clears every side. Restore the divider after it.
+.menuCreate {
+	border-top: var(--border);
 }
 
 .quickConnectContainer {
@@ -2784,12 +2845,9 @@ async function onQuickConnectSignIn(credentialTypeName: string) {
 	width: fit-content;
 	min-width: 0;
 	max-width: 100%;
-
-	:global([data-test-id='select-trigger']) {
-		width: fit-content;
-		max-width: 100%;
-		height: var(--empty-select-height);
-		min-height: var(--empty-select-height);
-	}
+	--n8n-select--trigger-width: fit-content;
+	--n8n-select--trigger-max-width: 100%;
+	--n8n-select--trigger-height: var(--empty-select-height);
+	--n8n-select--trigger-min-height: var(--empty-select-height);
 }
 </style>

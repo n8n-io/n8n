@@ -148,15 +148,18 @@ const selectableCredentialTypes = computed(() =>
 );
 
 function filterCredentials(query: string) {
+	const selectedLabel = credentialsStore.getCredentialTypeByName(selected.value)?.displayName;
+	// The field writes the chosen label back into the input after close. Ignore it.
+	if (selectedLabel && query === selectedLabel) {
+		searchQuery.value = '';
+		return;
+	}
 	searchQuery.value = query;
 }
 
 function onVisibleChange(visible: boolean) {
-	if (visible) {
-		hasListOpened.value = true;
-	} else {
-		searchQuery.value = '';
-	}
+	if (visible) hasListOpened.value = true;
+	searchQuery.value = '';
 }
 
 const credentialTypeItems = computed(() =>
@@ -249,6 +252,7 @@ function openCredentialType() {
 						@update:model-value="onSelect"
 						@update:open="onVisibleChange"
 						@update:search-term="filterCredentials"
+						@keydown.stop
 					>
 						<!-- A press on a disabled row would move the focus out of the search input, so typing would stop filtering. -->
 						<template #item-label="{ item }">

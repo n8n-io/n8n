@@ -54,6 +54,11 @@ export type ComboboxProps = Omit<ComboboxRootProps<ComboboxValue>, 'dir' | 'open
 		placeholder?: string;
 		autoFocus?: boolean;
 		emptyText?: string;
+		/**
+		 * Do not render the empty-state row. Use this when the menu always has an
+		 * action row, so the empty message would only add noise.
+		 */
+		hideEmpty?: boolean;
 		items?: ComboboxItem[];
 		contentClass?: string;
 		id?: string;

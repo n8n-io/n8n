@@ -37,9 +37,9 @@ export class CredentialsPage extends BasePage {
 		return this.getTypeFilterSelect().locator('input[role="combobox"]:not([tabindex="-1"])');
 	}
 
-	/** The display input draws the focus outline of the select. */
+	/** The combobox anchor draws the focus outline. */
 	getTypeFilterInput() {
-		return this.getTypeFilterSelect().locator('.el-input__inner');
+		return this.getTypeFilterSelect().getByTestId('combobox');
 	}
 
 	/**

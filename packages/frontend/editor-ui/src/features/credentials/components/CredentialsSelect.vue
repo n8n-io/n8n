@@ -18,6 +18,7 @@ import {
 } from '@n8n/frontend-module-type-availability-policies';
 
 import { N8nCombobox2, N8nText } from '@n8n/design-system';
+import { filterByPrefix } from '@n8n/utils/search/prefix-search';
 type Props = {
 	activeCredentialType: string;
 	parameter: INodeProperties;
@@ -126,13 +127,42 @@ function restrictionFor(value: string) {
 	);
 }
 
-const credentialTypeItems = computed(() =>
-	credentialTypeOptions.value.map(({ type, restriction }) => ({
+const searchQuery = ref('');
+
+/** Bind the type name. Fall back to the display text when no type matches it. */
+const selectedTypeName = computed(() => {
+	const match = credentialTypeOptions.value.find(
+		({ type }) => type.displayName === props.displayValue,
+	);
+	return match?.type.name ?? (props.displayValue || undefined);
+});
+
+const credentialTypeItems = computed(() => {
+	const matched = filterByPrefix(
+		credentialTypeOptions.value,
+		searchQuery.value,
+		({ type }) => type.displayName,
+	);
+	// Keep usable types ahead of restricted types after the prefix sort.
+	const ordered = [
+		...matched.filter((option) => !option.restriction),
+		...matched.filter((option) => option.restriction),
+	];
+	return ordered.map(({ type, restriction }) => ({
 		value: type.name,
 		label: type.displayName,
 		disabled: restriction !== null,
-	})),
-);
+	}));
+});
+
+function onSearchTerm(query: string) {
+	// The field writes the chosen label back into the input. That is not a search.
+	if (props.displayValue && query === props.displayValue) {
+		searchQuery.value = '';
+		return;
+	}
+	searchQuery.value = query;
+}
 
 function onSelect(value: string | string[] | undefined) {
 	// Enter still selects a highlighted row that became restricted after the list opened.
@@ -142,6 +172,7 @@ function onSelect(value: string | string[] | undefined) {
 
 function onOpenChange(open: boolean) {
 	if (open) hasListOpened.value = true;
+	searchQuery.value = '';
 }
 
 function focus() {
@@ -171,7 +202,7 @@ defineExpose({ focus });
 				:size="inputSize"
 				open-on-click
 				ignore-filter
-				:model-value="displayValue || undefined"
+				:model-value="selectedTypeName"
 				:items="credentialTypeItems"
 				:placeholder="i18n.baseText('parameterInput.select')"
 				:title="displayTitle"
@@ -179,6 +210,7 @@ defineExpose({ focus });
 				data-test-id="credential-select"
 				@update:model-value="onSelect"
 				@update:open="onOpenChange"
+				@update:search-term="onSearchTerm"
 				@keydown.stop
 				@focusin="emit('setFocus')"
 				@focusout="emit('onBlur')"

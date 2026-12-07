@@ -402,6 +402,28 @@ describe('CredentialsSelectModal — search', () => {
 		]);
 	});
 
+	it('ignores the selected label and shows every type when the list opens again', async () => {
+		const wrapper = await mountLoaded(searchTypes);
+		const fullList = [
+			'lineNotifyOAuth2Api',
+			'nocoDb',
+			'notionApi',
+			'serviceNowOAuth2Api',
+			'slackApi',
+			'snowflake',
+		];
+
+		await select(wrapper, 'notionApi');
+		await search(wrapper, 'Notion API');
+		expect(names(wrapper)).toEqual(fullList);
+
+		await search(wrapper, 'Slack');
+		expect(names(wrapper)).toEqual(['slackApi']);
+
+		await openList(wrapper);
+		expect(names(wrapper)).toEqual(fullList);
+	});
+
 	it('clears the search query and restores the full list when the dropdown closes', async () => {
 		const wrapper = await mountLoaded(searchTypes);
 

@@ -121,6 +121,7 @@ function onSelect(value: 'fixed' | 'endUser'): void {
 				ignore-filter
 				open-on-click
 				size="large"
+				:aria-label="i18n.baseText('credentialEdit.credentialConfig.credentialType.title')"
 				data-test-id="credential-type-select"
 				@click="focusSelect"
 				@update:model-value="onTypeChange"

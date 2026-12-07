@@ -1,15 +1,12 @@
 <script setup lang="ts">
-import {
-	N8nButton,
-	N8nCombobox2,
-	N8nCombobox2Item,
-	N8nInputLabel,
-	N8nText,
-	type ComboboxOptionBase,
-} from '@n8n/design-system';
+import { getDebounceTime } from '@n8n/composables/useDebounce';
+import { N8nCombobox2, N8nInputLabel, N8nText, type ComboboxOptionBase } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
+import { useDebounceFn } from '@vueuse/core';
 import type { INodeProperties } from 'n8n-workflow';
 import { computed, nextTick, ref, useId } from 'vue';
+
+import { DEBOUNCE_TIME } from '@/app/constants';
 
 import {
 	useCredentialOptions,
@@ -62,10 +59,18 @@ const optionItems = computed(() => {
 			value: LOAD_MORE_VALUE,
 			label: i18n.baseText('credentialEdit.options.loadMore'),
 			disabled: loading.value,
+			onSelect: (event) => {
+				event.preventDefault();
+				loadMore();
+			},
 		});
 	}
 	return items;
 });
+
+const debouncedSearch = useDebounceFn((term: string) => {
+	search(term);
+}, getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH));
 
 function onOptionValue(value: string | string[] | undefined) {
 	if (typeof value !== 'string' || value === LOAD_MORE_VALUE) return;
@@ -74,7 +79,10 @@ function onOptionValue(value: string | string[] | undefined) {
 
 function onMenuOpen(open: boolean) {
 	menuOpen.value = open;
+	debouncedSearch.cancel();
 	if (!open) return;
+	// The closed field keeps the last query. Reset it so reopen shows every option.
+	search('');
 	// A later click reopens the list without moving focus, so select the label
 	// here. The next key then replaces it and starts a search.
 	void nextTick(() => {
@@ -83,15 +91,21 @@ function onMenuOpen(open: boolean) {
 	});
 }
 
+function isCommittedSelection(term: string): boolean {
+	const current = options.value.find((option) => String(option.value) === props.modelValue);
+	if (!current) return false;
+	return current.name === term || String(current.value) === term;
+}
+
 function onSearchTerm(term: string) {
-	// The field writes a chosen label into the input on focus and on select.
+	// The field writes the chosen label into the input on focus and on select.
 	// That is not a search, and it must not replace the loaded page.
 	if (!menuOpen.value) return;
-	const isCommittedLabel = options.value.some(
-		(option) => option.name === term || String(option.value) === term,
-	);
-	if (isCommittedLabel) return;
-	search(term);
+	if (isCommittedSelection(term)) {
+		debouncedSearch.cancel();
+		return;
+	}
+	void debouncedSearch(term);
 }
 
 const hasRequiredError = computed(
@@ -135,20 +149,7 @@ const fieldError = computed(() => {
 			@update:model-value="onOptionValue"
 			@update:open="onMenuOpen"
 			@update:search-term="onSearchTerm"
-		>
-			<template #item="{ item }">
-				<N8nButton
-					v-if="item.value === LOAD_MORE_VALUE"
-					variant="ghost"
-					size="small"
-					:label="item.label"
-					:disabled="loading"
-					@mousedown.prevent
-					@click.stop="loadMore"
-				/>
-				<N8nCombobox2Item v-else v-bind="item" />
-			</template>
-		</N8nCombobox2>
+		/>
 		<N8nText
 			v-if="fieldError"
 			:id="`${inputId}-error`"

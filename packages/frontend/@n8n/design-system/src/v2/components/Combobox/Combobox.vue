@@ -58,6 +58,7 @@ const props = withDefaults(defineProps<ComboboxProps>(), {
 	clearable: false,
 	loading: false,
 	teleported: true,
+	hideEmpty: false,
 	resetSearchTermOnBlur: true,
 });
 
@@ -555,7 +556,7 @@ function onInputBlur() {
 					:class="$style.comboboxViewport"
 					v-bind="scrollMaskAttrs"
 				>
-					<ComboboxEmpty :class="$style.comboboxEmpty" role="status">
+					<ComboboxEmpty v-if="!props.hideEmpty" :class="$style.comboboxEmpty" role="status">
 						{{ emptyText }}
 					</ComboboxEmpty>
 
@@ -710,6 +711,8 @@ function onInputBlur() {
 	width: 100%;
 	min-height: var(--input--height);
 	padding: 0;
+	// A wrapper can reserve room for a badge that sits over the field.
+	padding-inline-end: var(--combobox-input--padding-inline-end, 0);
 	border: none;
 	background: transparent;
 	outline: none;

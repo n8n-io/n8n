@@ -521,8 +521,10 @@ function resolveDisplayValue(value: unknown): string | undefined {
 	display: inline-flex;
 	align-items: center;
 	gap: var(--spacing--4xs);
-	width: 100%;
-	min-height: var(--input--height);
+	width: var(--n8n-select--trigger-width, 100%);
+	max-width: var(--n8n-select--trigger-max-width, none);
+	height: var(--n8n-select--trigger-height, auto);
+	min-height: var(--n8n-select--trigger-min-height, var(--input--height));
 	padding: 0 var(--input--padding);
 	border-radius: var(--input--radius);
 	font-size: var(--input--font-size);
@@ -721,7 +723,7 @@ function resolveDisplayValue(value: unknown): string | undefined {
 	min-height: var(--height--xl);
 	display: flex;
 	align-items: stretch;
-	border-top: var(--border);
+	border-top: var(--select-footer--border-top, var(--border));
 
 	> * {
 		flex: 1;
