@@ -225,6 +225,7 @@ overrides:
   date-fns: 2.30.0
   date-fns-tz: 2.0.0
   flatted: 3.4.2
+  ioredis: 6.0.0
   nodemailer: 10.1.4
   validator: 13.15.26
   lodash: 4.18.1
@@ -1768,8 +1769,8 @@ importers:
         specifier: 1.3.0
         version: 1.3.0
       ioredis:
-        specifier: 5.3.2
-        version: 5.3.2
+        specifier: 6.0.0
+        version: 6.0.0
       isbot:
         specifier: 3.6.13
         version: 3.6.13
@@ -2009,8 +2010,8 @@ importers:
         specifier: ^8.2.0
         version: 8.2.0
       ioredis-mock:
-        specifier: ^8.8.1
-        version: 8.8.1(@types/ioredis-mock@8.2.2)(ioredis@5.3.2)
+        specifier: ^9.0.0
+        version: 9.0.0(@types/ioredis-mock@8.2.2)(ioredis@6.0.0)
       mjml:
         specifier: ^4.15.3
         version: 4.15.3(encoding@0.1.13)
@@ -5622,8 +5623,11 @@ packages:
   '@ioredis/as-callback@3.0.0':
     resolution: {integrity: sha512-Kqv1rZ3WbgOrS+hgzJ5xG5WQuhvzzSTRYvNeyPMLOAM78MHSnuKI20JeJGbpuAt//LCuP0vsexZcorqW7kWhJg==}
 
-  '@ioredis/commands@1.2.0':
-    resolution: {integrity: sha512-Sx1pU8EM64o2BrqNpEO1CNLtKQwyhuXuqyfH7oGKCk+1a33d2r5saW8zNwm3j6BTExtjrv2BxTgzzkMwts6vGg==}
+  '@ioredis/commands@2.0.0':
+    resolution: {integrity: sha512-vrx0AE/T0h7cRZwfo1M39Cr+ZhZrkf0V8mQN75wucKCxCLD9l/VX6no3gFvrLqD1IlG/1LtzWovqEw3t0Vr9zg==}
+
+  '@ioredis/commands@2.4.0':
+    resolution: {integrity: sha512-fyu7ZM5RvtsYZ3pz4DFlPqSGB3aoVD9ir0vL6/TLtRo8EMuC7f0Z+qGBskDkUL/gJs5fzelxityZAfNNUCrVrQ==}
 
   '@isaacs/cliui@8.0.2':
     resolution: {integrity: sha512-O8jcjabXaleOG9DQ0+ARXWZBTfnP4WNAqzuiJK7ll44AmxGKv/J2M4TPjxjY3znBCfvBXFzucm1twdyFybFqEA==}
@@ -5977,7 +5981,7 @@ packages:
       ibm-cloud-sdk-core: '*'
       ignore: ^7.0.5
       interface-datastore: ^9.0.2
-      ioredis: ^5.3.2
+      ioredis: 6.0.0
       it-all: ^3.0.4
       jsdom: '*'
       jsonwebtoken: ^9.0.3
@@ -10366,6 +10370,10 @@ packages:
     resolution: {integrity: sha512-eYm0QWBtUrBWZWG0d386OGAw16Z995PiOVo2B7bjWSbHedGl5e0ZWaq65kOGgUSNesEIDkB9ISbTg/JK9dhCZA==}
     engines: {node: '>=6'}
 
+  cluster-key-slot@1.1.1:
+    resolution: {integrity: sha512-rwHwUfXL40Chm1r08yrhU3qpUvdVlgkKNeyeGPOxnW8/SyVDvgRaed/Uz54AqWNaTCAThlj6QAs3TZcKI0xDEw==}
+    engines: {node: '>=0.10.0'}
+
   cluster-key-slot@1.1.2:
     resolution: {integrity: sha512-RMr0FhtfXemyinomL4hrWcYJxmX6deFdCxpJzhDttxgO1+bcCnkk+9drydLVDmAMG7NE6aN/fl4F7ucU/90gAA==}
     engines: {node: '>=0.10.0'}
@@ -12689,16 +12697,16 @@ packages:
     resolution: {integrity: sha512-agE4QfB2Lkp9uICn7BAqoscw4SZP9kTE2hxiFI3jBPmXJfdqiahTbUuKGsMoN2GtqL9AxhYioAcVvgsb1HvRbA==}
     engines: {node: '>= 0.10'}
 
-  ioredis-mock@8.8.1:
-    resolution: {integrity: sha512-zXSaDf86EcDFVf8jMOirWU6Js4WcwLd/cxwJiCh9EbD1GoHfeE/fVqLhLz/l1MkyL85Fb6MwfF2Fr/9819Ul9Q==}
-    engines: {node: '>=12.22'}
+  ioredis-mock@9.0.0:
+    resolution: {integrity: sha512-EAc931gb4vwhj5wCpduCHLkswPRfFIWsEUEgeTyAdQ3ER7rfcR3Tq3KlrSzz4iafDPTgv3KU9F/jJyqjzza0fg==}
+    engines: {node: '>=20'}
     peerDependencies:
       '@types/ioredis-mock': ^8
-      ioredis: ^5
+      ioredis: 6.0.0
 
-  ioredis@5.3.2:
-    resolution: {integrity: sha512-1DKMMzlIHM02eBBVOFQ1+AolGjs6+xEcM4PDL7NqOS6szq7H9jSaEkIUH6/a5Hl241LzW6JLSiAbNvTQjUupUA==}
-    engines: {node: '>=12.22.0'}
+  ioredis@6.0.0:
+    resolution: {integrity: sha512-f+Dtubxfpf6KYFq7WVXJoOLn0bk4TJrMrN9SzeE+jrWrCWj7XX3fA6vkryafhADX+GMymRxgDJDOI33COkJc0w==}
+    engines: {node: '>=20.0.0'}
 
   ip-address@10.1.0:
     resolution: {integrity: sha512-XXADHxXmvT9+CRxhXg56LJovE+bmWnEWB78LB83VZTprKTmaC5QfruXocxzTZ2Kl0DNwKuBdlIhjL8LeY8Sf8Q==}
@@ -13860,9 +13868,6 @@ packages:
   lodash.debounce@4.0.8:
     resolution: {integrity: sha512-FT1yDzDYEoYWhnSGnpE/4Kj1fLZkDFyqRb7fNt6FdYOSxlUWAtp42Eh6Wb0rGIv/m9Bgo7x4GhQbm5Ys4SG5ow==}
 
-  lodash.defaults@4.2.0:
-    resolution: {integrity: sha512-qjxPLHd3r5DnsdGacqOMU6pb/avJzdh9tFX2ymgoZE27BmjXrNy/y4LoaiTeAb+O3gL8AfpJGtqfX/ae2leYYQ==}
-
   lodash.flattendeep@4.4.0:
     resolution: {integrity: sha512-uHaJFihxmJcEX3kT4I23ABqKKalJ/zDrDg0lsFtc1h+3uw49SIJ5beyhx5ExVRti3AvKoOJngIj7xz3oylPdWQ==}
 
@@ -13872,9 +13877,6 @@ packages:
 
   lodash.includes@4.3.0:
     resolution: {integrity: sha512-W3Bx6mdkRTGtlJISOvVD/lbqjTlPPUDTMnlXZFnVwi9NKJ6tiAk6LVdlhZMm17VZisqhKcgzpO5Wz91PCt5b0w==}
-
-  lodash.isarguments@3.1.0:
-    resolution: {integrity: sha512-chi4NHZlZqZD18a0imDHnZPrDeBbTtVN7GXMwuGdRH9qotxAjYs3aVLKc7zNOG9eddR5Ksd8rvFEBc9SsggPpg==}
 
   lodash.isboolean@3.0.3:
     resolution: {integrity: sha512-Bz5mupy2SVbPHURB98VAcw+aHh4vRV5IPNhILUCsOzRmsTmSQ17jIuqopAentWoehktxGd9e/hbIXq980/1QJg==}
@@ -15951,10 +15953,6 @@ packages:
 
   redis-errors@1.2.0:
     resolution: {integrity: sha512-1qny3OExCf0UvUV/5wpYKf2YwPcOqXzkwKKSmKHiE6ZMQs5heeE/c8eXK+PNllPvmjgAbfnsbpkGZWy8cBpn9w==}
-    engines: {node: '>=4'}
-
-  redis-parser@3.0.0:
-    resolution: {integrity: sha512-DJnGAeenTdpMEH6uAJRK/uiyEIH9WVsUmoLwzudwGJUwZPp80PDBWPHXSAGNPwNvIXAbe7MSUB1zQFugFml66A==}
     engines: {node: '>=4'}
 
   redis@4.6.14:
@@ -22070,7 +22068,9 @@ snapshots:
 
   '@ioredis/as-callback@3.0.0': {}
 
-  '@ioredis/commands@1.2.0': {}
+  '@ioredis/commands@2.0.0': {}
+
+  '@ioredis/commands@2.4.0': {}
 
   '@isaacs/cliui@8.0.2':
     dependencies:
@@ -22603,7 +22603,7 @@ snapshots:
       google-auth-library: 10.1.0
       html-to-text: 9.0.5
       ignore: 5.2.4
-      ioredis: 5.3.2
+      ioredis: 6.0.0
       jsdom: 23.0.1(bufferutil@4.0.9)(utf-8-validate@5.0.10)
       jsonwebtoken: 9.0.3
       lodash: 4.18.1(patch_hash=42e39291d27723b4da915343203386bf2d0a1595ca756db7e981e00e754af5b8)
@@ -25475,7 +25475,7 @@ snapshots:
 
   '@types/ioredis-mock@8.2.2':
     dependencies:
-      ioredis: 5.3.2
+      ioredis: 6.0.0
     transitivePeerDependencies:
       - supports-color
 
@@ -27250,7 +27250,7 @@ snapshots:
     dependencies:
       cron-parser: 4.9.0
       get-port: 5.1.1
-      ioredis: 5.3.2
+      ioredis: 6.0.0
       lodash: 4.18.1(patch_hash=42e39291d27723b4da915343203386bf2d0a1595ca756db7e981e00e754af5b8)
       msgpackr: 1.11.2
       semver: 7.7.2
@@ -27262,7 +27262,7 @@ snapshots:
     dependencies:
       cron-parser: 4.9.0
       get-port: 5.1.1
-      ioredis: 5.3.2
+      ioredis: 6.0.0
       lodash: 4.18.1(patch_hash=42e39291d27723b4da915343203386bf2d0a1595ca756db7e981e00e754af5b8)
       msgpackr: 1.11.2
       semver: 7.7.3
@@ -27609,6 +27609,8 @@ snapshots:
   clone@1.0.4: {}
 
   clsx@2.1.1: {}
+
+  cluster-key-slot@1.1.1: {}
 
   cluster-key-slot@1.1.2: {}
 
@@ -30507,26 +30509,23 @@ snapshots:
 
   interpret@1.4.0: {}
 
-  ioredis-mock@8.8.1(@types/ioredis-mock@8.2.2)(ioredis@5.3.2):
+  ioredis-mock@9.0.0(@types/ioredis-mock@8.2.2)(ioredis@6.0.0):
     dependencies:
       '@ioredis/as-callback': 3.0.0
-      '@ioredis/commands': 1.2.0
+      '@ioredis/commands': 2.4.0
       '@types/ioredis-mock': 8.2.2
       fengari: 0.1.5
       fengari-interop: 0.1.3(fengari@0.1.5)
-      ioredis: 5.3.2
-      semver: 7.7.2
+      ioredis: 6.0.0
+      semver: 7.7.3
 
-  ioredis@5.3.2:
+  ioredis@6.0.0:
     dependencies:
-      '@ioredis/commands': 1.2.0
-      cluster-key-slot: 1.1.2
-      debug: 4.3.5
+      '@ioredis/commands': 2.0.0
+      cluster-key-slot: 1.1.1
+      debug: 4.4.3
       denque: 2.1.0
-      lodash.defaults: 4.2.0
-      lodash.isarguments: 3.1.0
       redis-errors: 1.2.0
-      redis-parser: 3.0.0
       standard-as-callback: 2.1.0
     transitivePeerDependencies:
       - supports-color
@@ -32107,15 +32106,11 @@ snapshots:
 
   lodash.debounce@4.0.8: {}
 
-  lodash.defaults@4.2.0: {}
-
   lodash.flattendeep@4.4.0: {}
 
   lodash.get@4.4.2: {}
 
   lodash.includes@4.3.0: {}
-
-  lodash.isarguments@3.1.0: {}
 
   lodash.isboolean@3.0.3: {}
 
@@ -34551,10 +34546,6 @@ snapshots:
       strip-indent: 3.0.0
 
   redis-errors@1.2.0: {}
-
-  redis-parser@3.0.0:
-    dependencies:
-      redis-errors: 1.2.0
 
   redis@4.6.14:
     dependencies:

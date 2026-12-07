@@ -44,13 +44,13 @@ describe('RedisClientService', () => {
 				host: 'localhost',
 				port: 6379,
 				db: 0,
+				protocol: 2,
+				family: 4,
+				keepAlive: 0,
 				enableReadyCheck: false,
 				maxRetriesPerRequest: null,
 			}),
 		);
-
-		const callArgs = (Redis as unknown as jest.Mock).mock.calls[0][0];
-		expect(callArgs).not.toHaveProperty('keepAlive');
 	});
 
 	it('should set reconnectOnFailover when configured', () => {

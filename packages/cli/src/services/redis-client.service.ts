@@ -151,13 +151,15 @@ export class RedisClientService extends TypedEmitter<RedisEventMap> {
 			username,
 			password,
 			db,
+			protocol: 2,
 			enableReadyCheck: false,
 			maxRetriesPerRequest: null,
 			retryStrategy: this.retryStrategy(),
 			...extraOptions,
 		};
 
-		if (dualStack) options.family = 0;
+		options.family = dualStack ? 0 : 4;
+		options.keepAlive = 0;
 
 		if (tls) options.tls = {}; // enable TLS with default Node.js settings
 
