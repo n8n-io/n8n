@@ -59,13 +59,10 @@ export class McpConfig {
 	communityNodeDiscoveryEnabled: boolean = true;
 
 	/**
-	 * Whether published workflows that are available in MCP and start with a Form
-	 * Trigger show up as forms (MCP Apps) in MCP clients such as Claude and ChatGPT.
-	 * Each form gets an `Open_<title>_form` tool that shows a standard form,
-	 * pre-filled by the model. The workflow runs only when the user presses Send.
-	 * On by default: the user already opted in by turning on MCP access and making
-	 * the workflow available in MCP. Set to `false` to turn the forms off.
-	 * Also needs MCP Apps (`N8N_MCP_APPS_ENABLED`).
+	 * Whether MCP clients that support MCP Apps (such as Claude and ChatGPT) can show
+	 * the form of a Form Trigger workflow in the chat, through `open_workflow_form`.
+	 * Sending the form runs the published workflow through `submit_workflow_form`,
+	 * which needs the same access as `execute_workflow`. Also needs `N8N_MCP_APPS_ENABLED`.
 	 */
 	@Env('N8N_MCP_WORKFLOW_FORMS_ENABLED')
 	workflowFormsEnabled: boolean = true;

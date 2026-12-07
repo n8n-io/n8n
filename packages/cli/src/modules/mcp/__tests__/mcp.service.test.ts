@@ -1989,82 +1989,71 @@ describe('McpService', () => {
 			settings: { availableInMCP: true },
 			activeVersion: { versionId: 'v-1', nodes: formNodes('Order equipment') } as never,
 		});
-		const tools = (server: McpServer) =>
-			(server as unknown as { _registeredTools: Record<string, { handler: unknown }> })
-				._registeredTools;
-		const submit = async (server: McpServer) =>
+		const call = async (server: McpServer, name: string, args: unknown) =>
 			await (
-				tools(server).submit_workflow_form.handler as (a: unknown, e: unknown) => Promise<unknown>
-			)({ workflowId: 'wf-1', values: { item: 'Monitor' } }, {});
+				(server as unknown as { _registeredTools: Record<string, { handler: unknown }> })
+					._registeredTools[name].handler as (a: unknown, e: unknown) => Promise<unknown>
+			)(args, {});
+		const toolNames = (server: McpServer) =>
+			Object.keys((server as unknown as { _registeredTools: object })._registeredTools);
+		const submit = async (server: McpServer) =>
+			await call(server, 'submit_workflow_form', {
+				workflowId: 'wf-1',
+				values: { 'field-0': 'Monitor' },
+			});
+		const runEndsWith = (status: IRun['status'], error?: Error) => {
+			const data = createEmptyRunExecutionData();
+			if (error) data.resultData.error = error as never;
+			vi.mocked(activeExecutions.getPostExecutePromise).mockResolvedValue({ status, data } as IRun);
+		};
 
 		beforeEach(() => {
 			Container.get(McpConfig).workflowFormsEnabled = true;
 			Container.get(GlobalConfig).endpoints.mcpAppsEnabled = true;
 			Container.get(WorkflowsConfig).useWorkflowPublicationService = false;
-			vi.mocked(Container.get(WorkflowService).getMany).mockResolvedValue({
-				workflows: [{ id: 'wf-1' }],
-				count: 1,
-			} as never);
-			vi.mocked(Container.get(WorkflowFinderService).findWorkflowsByIdsForUser).mockResolvedValue([
-				formWorkflow,
-			]);
 			vi.mocked(Container.get(WorkflowFinderService).findWorkflowForUser).mockResolvedValue(
 				formWorkflow,
 			);
 			vi.mocked(executeWorkflow).mockResolvedValue({ executionId: 'exec-1', status: 'started' });
 		});
 
-		it('lists published, MCP-available Form Trigger workflows the user can run', async () => {
+		it('registers one open tool and the submit tool without looking up workflows', async () => {
 			const server = await mcpService.getServer(user(), mcpFeatureFlags());
 
-			expect(Object.keys(tools(server))).toEqual(
-				expect.arrayContaining(['Open_Order_equipment_form', 'submit_workflow_form']),
+			expect(toolNames(server)).toEqual(
+				expect.arrayContaining(['open_workflow_form', 'submit_workflow_form']),
 			);
-			expect(Container.get(WorkflowService).getMany).toHaveBeenCalledWith(
-				expect.anything(),
-				expect.objectContaining({
-					sortBy: 'updatedAt:desc',
-					filter: {
-						isArchived: false,
-						availableInMCP: true,
-						triggerNodeTypes: [FORM_TRIGGER_NODE_TYPE],
-						active: true,
-					},
-				}),
-				{ requiredScopes: ['workflow:execute'] },
-			);
+			expect(Container.get(WorkflowFinderService).findWorkflowForUser).not.toHaveBeenCalled();
 		});
 
 		it('registers nothing while the forms are turned off', async () => {
 			Container.get(McpConfig).workflowFormsEnabled = false;
 			const server = await mcpService.getServer(user(), mcpFeatureFlags());
 
-			expect(tools(server).submit_workflow_form).toBeUndefined();
+			expect(toolNames(server)).not.toContain('open_workflow_form');
+			expect(toolNames(server)).not.toContain('submit_workflow_form');
 		});
 
-		it('builds the form from the published version under the publication service', async () => {
+		it('opens the form of the published version under the publication service', async () => {
 			Container.get(WorkflowsConfig).useWorkflowPublicationService = true;
 			vi.mocked(
 				Container.get(WorkflowPublishedDataService).getPublishedWorkflowData,
 			).mockResolvedValue({ publishedVersion: { nodes: formNodes('Published title') } } as never);
-
 			const server = await mcpService.getServer(user(), mcpFeatureFlags());
 
-			expect(tools(server).Open_Published_title_form).toBeDefined();
 			expect(
-				vi.mocked(Container.get(WorkflowService).getMany).mock.calls[0][1]?.filter,
-			).not.toHaveProperty('active');
+				await call(server, 'open_workflow_form', { workflowId: 'wf-1', values: { Item: 'Desk' } }),
+			).toMatchObject({
+				structuredContent: { title: 'Published title', values: { 'field-0': 'Desk' } },
+			});
 		});
 
 		it('submits by running the published workflow and waiting for it', async () => {
-			vi.mocked(activeExecutions.getPostExecutePromise).mockResolvedValue({
-				status: 'success',
-				data: createEmptyRunExecutionData(),
-			} as IRun);
+			runEndsWith('success');
 			const server = await mcpService.getServer(user(), mcpFeatureFlags());
 
 			expect(await submit(server)).toEqual({
-				content: [{ type: 'text', text: 'The workflow ran (success).' }],
+				content: [{ type: 'text', text: 'The workflow ran successfully.' }],
 			});
 			expect(executeWorkflow).toHaveBeenCalledWith(
 				expect.anything(),
@@ -2080,11 +2069,17 @@ describe('McpService', () => {
 			);
 		});
 
+		it('says so when the run waits to continue later', async () => {
+			runEndsWith('waiting');
+			const server = await mcpService.getServer(user(), mcpFeatureFlags());
+
+			expect(await submit(server)).toEqual({
+				content: [{ type: 'text', text: 'The workflow started and is waiting to continue later.' }],
+			});
+		});
+
 		it('returns the viewer-safe error of a failed run', async () => {
-			vi.mocked(activeExecutions.getPostExecutePromise).mockResolvedValue({
-				status: 'error',
-				data: createEmptyRunExecutionData(),
-			} as IRun);
+			runEndsWith('error', new Error('secret details'));
 			const server = await mcpService.getServer(user(), mcpFeatureFlags());
 
 			expect(await submit(server)).toEqual({
@@ -2093,12 +2088,22 @@ describe('McpService', () => {
 			});
 		});
 
+		it.each(['crashed', 'canceled'] as const)(
+			'reports a %s run as not finished',
+			async (status) => {
+				runEndsWith(status);
+				const server = await mcpService.getServer(user(), mcpFeatureFlags());
+
+				expect(await submit(server)).toEqual({
+					isError: true,
+					content: [{ type: 'text', text: `The workflow did not finish (${status}).` }],
+				});
+			},
+		);
+
 		it('lets a form submit run on a read-only instance, like a production execution', async () => {
 			instanceWriteAccess.isReadOnly.mockReturnValue(true);
-			vi.mocked(activeExecutions.getPostExecutePromise).mockResolvedValue({
-				status: 'success',
-				data: createEmptyRunExecutionData(),
-			} as IRun);
+			runEndsWith('success');
 			const server = await mcpService.getServer(user(), mcpFeatureFlags());
 
 			expect(await submit(server)).not.toHaveProperty('isError');

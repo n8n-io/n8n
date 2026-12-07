@@ -1,5 +1,6 @@
 import { WORKFLOW_FORM_APP_URI } from '@n8n/mcp-apps/server';
 import {
+	FORM_NODE_TYPE,
 	FORM_TRIGGER_NODE_TYPE,
 	MANUAL_TRIGGER_NODE_TYPE,
 	type INode,
@@ -9,6 +10,7 @@ import {
 import {
 	createOpenWorkflowFormTool,
 	createSubmitWorkflowFormTool,
+	OPEN_WORKFLOW_FORM_TOOL_NAME,
 	SUBMIT_WORKFLOW_FORM_TOOL_NAME,
 	toFormData,
 	workflowFormFor,
@@ -79,15 +81,14 @@ describe('workflowFormFor', () => {
 		expect(equipmentForm).toMatchObject({
 			workflowId: 'wf-1',
 			triggerName: 'Form',
-			toolName: 'Open_Order_work_equipment_form',
 			title: 'Order work equipment',
 			description: 'Ask for a laptop or a screen.',
-			hiddenValues: { source: 'chat' },
+			fixedValues: { source: 'chat', note: '<p>Thanks</p>' },
 			unshownNames: ['Receipt', 'Code'],
 		});
 		expect(equipmentForm.fields).toEqual([
 			{
-				key: 'item',
+				key: 'field-0',
 				name: 'Item',
 				label: 'Item',
 				type: 'text',
@@ -95,11 +96,11 @@ describe('workflowFormFor', () => {
 				placeholder: 'e.g. monitor',
 				defaultValue: 'Monitor',
 			},
-			{ key: 'notes', name: 'Notes', label: 'Notes', type: 'textarea', required: false },
-			{ key: 'price_eur', name: 'price', label: 'Price (EUR)', type: 'number', required: true },
-			{ key: 'email', name: 'Email', label: 'Email', type: 'email', required: false },
+			{ key: 'field-1', name: 'Notes', label: 'Notes', type: 'textarea', required: false },
+			{ key: 'field-2', name: 'price', label: 'Price (EUR)', type: 'number', required: true },
+			{ key: 'field-3', name: 'Email', label: 'Email', type: 'email', required: false },
 			{
-				key: 'needed_by',
+				key: 'field-4',
 				name: 'Needed by',
 				label: 'Needed by',
 				type: 'date',
@@ -107,7 +108,7 @@ describe('workflowFormFor', () => {
 				defaultValue: '2026-12-04',
 			},
 			{
-				key: 'type',
+				key: 'field-5',
 				name: 'Type',
 				label: 'Type',
 				type: 'select',
@@ -116,7 +117,7 @@ describe('workflowFormFor', () => {
 				defaultValue: 'Monitor',
 			},
 			{
-				key: 'urgency',
+				key: 'field-6',
 				name: 'Urgency',
 				label: 'Urgency',
 				type: 'select',
@@ -124,7 +125,7 @@ describe('workflowFormFor', () => {
 				options: ['Low', 'High'],
 			},
 			{
-				key: 'extras',
+				key: 'field-7',
 				name: 'Extras',
 				label: 'Extras',
 				type: 'multiselect',
@@ -200,6 +201,17 @@ describe('workflowFormFor', () => {
 		expect(formOf([trigger])).toBeUndefined();
 	});
 
+	it('is not offered when the workflow has further form pages', () => {
+		const nextPage: INode = {
+			...equipmentTrigger,
+			id: 'page',
+			name: 'Page 2',
+			type: FORM_NODE_TYPE,
+		};
+		expect(formOf([equipmentTrigger, nextPage])).toBeUndefined();
+		expect(formOf([equipmentTrigger, { ...nextPage, disabled: true }])).toBeDefined();
+	});
+
 	it('returns nothing without a published version', () => {
 		expect(formOf(undefined)).toBeUndefined();
 	});
@@ -223,44 +235,22 @@ describe('workflowFormFor', () => {
 		expect(formOf([nothingToShow])).toBeUndefined();
 	});
 
-	it('falls back to the workflow name and keeps field keys unique', () => {
-		const trigger = formTrigger({
-			formFields: {
-				values: [
-					{ fieldLabel: 'Name', fieldType: 'text' },
-					{ fieldLabel: 'Name!', fieldType: 'text' },
-				],
-			},
-		});
-		const form = formOf([trigger], 'Sign up');
-
-		expect(form?.title).toBe('Sign up');
-		expect(form?.toolName).toBe('Open_Sign_up_form');
-		expect(form?.fields.map((field) => field.key)).toEqual(['name', 'name_2']);
-	});
-
-	it('keeps keys of long duplicate labels unique and within 64 characters', () => {
-		const label = 'A very long question that people answer in the form '.repeat(3);
-		const trigger = formTrigger({
-			formFields: { values: Array.from({ length: 12 }, () => ({ fieldLabel: label })) },
-		});
-		const keys = formOf([trigger])?.fields.map((field) => field.key) ?? [];
-
-		expect(new Set(keys).size).toBe(12);
-		expect(keys.every((key) => /^[a-zA-Z0-9_.-]{1,64}$/.test(key))).toBe(true);
+	it('falls back to the workflow name for the title', () => {
+		const trigger = formTrigger({ formFields: { values: [{ fieldLabel: 'Name' }] } });
+		expect(formOf([trigger], 'Sign up')?.title).toBe('Sign up');
 	});
 });
 
 describe('toFormData', () => {
 	const allValues = {
-		item: ' Monitor ',
-		notes: 'Old one broke',
-		price_eur: '300',
-		email: 'me@example.com',
-		needed_by: '2026-12-04',
-		type: 'Monitor',
-		urgency: 'High',
-		extras: ['Bag', 'Mouse'],
+		'field-0': ' Monitor ',
+		'field-1': 'Old one broke',
+		'field-2': '300',
+		'field-3': 'me@example.com',
+		'field-4': '2026-12-04',
+		'field-5': 'Monitor',
+		'field-6': 'High',
+		'field-7': ['Bag', 'Mouse'],
 	};
 
 	it('outputs every field the way a real form submission does', () => {
@@ -277,57 +267,69 @@ describe('toFormData', () => {
 				Receipt: null,
 				Code: null,
 				source: 'chat',
+				note: '<p>Thanks</p>',
 			},
 		});
 	});
 
-	it('sends empty optional fields as null', () => {
-		const result = toFormData(equipmentForm, { item: 'Monitor', price_eur: 300, extras: [] });
-		expect(result).toMatchObject({
-			formData: { Item: 'Monitor', price: 300, Notes: null, Type: null, Extras: null },
+	it('sends empty optional fields as null and an empty checkbox group as []', () => {
+		const tags = formTrigger({
+			formFields: {
+				values: [
+					{ fieldLabel: 'Notes' },
+					{ fieldLabel: 'Tags', fieldType: 'checkbox', fieldOptions: options('A', 'B') },
+				],
+			},
+		});
+		expect(toFormData(formOf([tags]) as WorkflowForm, { 'field-1': [] })).toEqual({
+			formData: { Notes: null, Tags: [] },
 		});
 	});
 
 	it.each([
-		[{ item: '' }, 'Fill in "Item".'],
-		[{ price_eur: 'lots' }, '"Price (EUR)" has an invalid value.'],
-		[{ type: 'Tablet' }, '"Type" has an invalid value.'],
-		[{ extras: ['Cable'] }, '"Extras" has an invalid value.'],
-		[{ extras: ['Bag', 'Mouse', 'Stand'] }, 'Pick between 1 and 2 for "Extras".'],
-		[{ needed_by: '4 December' }, '"Needed by" has an invalid value.'],
-		[{ needed_by: '2026-02-31' }, '"Needed by" has an invalid value.'],
-		[{ email: 'not-an-email' }, '"Email" has an invalid value.'],
+		[{ 'field-0': '' }, 'Fill in "Item".'],
+		[{ 'field-2': 'lots' }, '"Price (EUR)" has an invalid value.'],
+		[{ 'field-5': 'Tablet' }, '"Type" has an invalid value.'],
+		[{ 'field-7': ['Cable'] }, '"Extras" has an invalid value.'],
+		[{ 'field-7': ['Bag', 'Bag'] }, '"Extras" has an invalid value.'],
+		[{ 'field-7': ['Bag', 'Mouse', 'Stand'] }, 'Pick between 1 and 2 for "Extras".'],
+		[{ 'field-7': [] }, 'Pick between 1 and 2 for "Extras".'],
+		[{ 'field-4': '4 December' }, '"Needed by" has an invalid value.'],
+		[{ 'field-4': '2026-02-31' }, '"Needed by" has an invalid value.'],
+		[{ 'field-3': 'not-an-email' }, '"Email" has an invalid value.'],
 	])('rejects %p', (change, error) => {
 		expect(toFormData(equipmentForm, { ...allValues, ...change })).toEqual({ error });
 	});
 });
 
 describe('form tools', () => {
-	it('opens the form app read-only, pre-filled with defaults and the model values', async () => {
-		const tool = createOpenWorkflowFormTool(equipmentForm);
+	const values = { 'field-0': 'Monitor', 'field-2': 300, 'field-7': ['Bag'] };
 
-		expect(tool.name).toBe('Open_Order_work_equipment_form');
+	it('opens the form app read-only, pre-filled with defaults and the model values', async () => {
+		const findForm = vi.fn().mockResolvedValue(equipmentForm);
+		const tool = createOpenWorkflowFormTool(findForm);
+
+		expect(tool.name).toBe(OPEN_WORKFLOW_FORM_TOOL_NAME);
 		expect(tool.config.annotations?.readOnlyHint).toBe(true);
 		expect(tool.config._meta).toMatchObject({ ui: { resourceUri: WORKFLOW_FORM_APP_URI } });
-		expect(Object.keys(tool.config.inputSchema ?? {})).toEqual(
-			equipmentForm.fields.map((field) => field.key),
-		);
 
-		const result = (await (tool.handler as (args: unknown) => Promise<unknown>)({
-			item: 'Laptop',
-			price_eur: 300,
-		})) as { structuredContent: { values: unknown; fields: object[] } };
+		// The model may use the output name or the label.
+		const result = (await tool.handler(
+			{ workflowId: 'wf-1', values: { Item: 'Laptop', 'Price (EUR)': 300 } },
+			{} as never,
+		)) as { structuredContent: { values: unknown; fields: object[] } };
 
+		expect(findForm).toHaveBeenCalledWith('wf-1');
 		expect(result.structuredContent).toMatchObject({
 			workflowId: 'wf-1',
 			submitTool: SUBMIT_WORKFLOW_FORM_TOOL_NAME,
 			title: 'Order work equipment',
 			values: {
-				item: 'Laptop',
-				price_eur: 300,
-				needed_by: '2026-12-04',
-				type: 'Monitor',
-				extras: ['Mouse'],
+				'field-0': 'Laptop',
+				'field-2': 300,
+				'field-4': '2026-12-04',
+				'field-5': 'Monitor',
+				'field-7': ['Mouse'],
 			},
 		});
 		// The form app gets neither internal output names nor hidden values.
@@ -338,6 +340,26 @@ describe('form tools', () => {
 		expect(JSON.stringify(result)).not.toContain('chat');
 	});
 
+	it('tells the model when a workflow has no form or is not accessible', async () => {
+		const noForm = createOpenWorkflowFormTool(vi.fn().mockResolvedValue(undefined));
+		const denied = createOpenWorkflowFormTool(
+			vi
+				.fn()
+				.mockRejectedValue(
+					new WorkflowAccessError('Workflow is not available in MCP.', 'not_available_in_mcp'),
+				),
+		);
+
+		expect(await noForm.handler({ workflowId: 'wf-1' }, {} as never)).toMatchObject({
+			isError: true,
+			content: [{ text: expect.stringContaining('no form that works in a chat') }],
+		});
+		expect(await denied.handler({ workflowId: 'wf-1' }, {} as never)).toEqual({
+			isError: true,
+			content: [{ type: 'text', text: 'Workflow is not available in MCP.' }],
+		});
+	});
+
 	it('submit is hidden from the model and re-checks the form before running', async () => {
 		const findForm = vi.fn().mockResolvedValue(equipmentForm);
 		const run = vi.fn().mockResolvedValue({ status: 'success' });
@@ -345,17 +367,16 @@ describe('form tools', () => {
 
 		expect(tool.config._meta).toEqual({ ui: { visibility: ['app'] } });
 
-		const result = await tool.handler(
-			{ workflowId: 'wf-1', values: { item: 'Monitor', price_eur: 300 } },
-			{} as never,
-		);
+		const result = await tool.handler({ workflowId: 'wf-1', values }, {} as never);
 
 		expect(findForm).toHaveBeenCalledWith('wf-1');
 		expect(run).toHaveBeenCalledWith(
 			equipmentForm,
 			expect.objectContaining({ Item: 'Monitor', price: 300, source: 'chat' }),
 		);
-		expect(result).toEqual({ content: [{ type: 'text', text: 'The workflow ran (success).' }] });
+		expect(result).toEqual({
+			content: [{ type: 'text', text: 'The workflow ran successfully.' }],
+		});
 	});
 
 	it('does not run when the values are invalid or the form is gone', async () => {
@@ -371,14 +392,14 @@ describe('form tools', () => {
 			isError: true,
 			content: [{ type: 'text', text: 'Fill in "Item".' }],
 		});
-		expect(await gone.handler({ workflowId: 'wf-1', values: {} }, {} as never)).toMatchObject({
+		expect(await gone.handler({ workflowId: 'wf-1', values: {} }, {} as never)).toEqual({
 			isError: true,
+			content: [{ type: 'text', text: 'This form is no longer available.' }],
 		});
 		expect(run).not.toHaveBeenCalled();
 	});
 
 	it('shows access errors and run errors, and hides unexpected ones', async () => {
-		const values = { item: 'Monitor', price_eur: 300 };
 		const denied = createSubmitWorkflowFormTool(
 			vi
 				.fn()

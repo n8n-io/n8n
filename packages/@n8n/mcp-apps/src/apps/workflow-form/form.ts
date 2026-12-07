@@ -1,3 +1,5 @@
+import { isRecord } from '@n8n/utils/is-record';
+
 /** One Form Trigger field, as the server sends it in the open tool's result. */
 export type WorkflowFormField = {
 	key: string;
@@ -6,9 +8,11 @@ export type WorkflowFormField = {
 	required: boolean;
 	options?: string[];
 	placeholder?: string;
+	minSelections?: number;
+	maxSelections?: number;
 };
 
-/** Structured content of an `Open_..._form` tool result. */
+/** Structured content of an `open_workflow_form` tool result. */
 export type WorkflowFormSpec = {
 	workflowId: string;
 	submitTool: string;
@@ -18,16 +22,16 @@ export type WorkflowFormSpec = {
 	values?: Record<string, unknown>;
 };
 
-export type FormValues = Record<string, string | string[]>;
+/** A number input's `v-model` holds a number, so values can be numbers too. */
+export type FormValues = Record<string, string | number | string[]>;
 
 export function isWorkflowFormSpec(value: unknown): value is WorkflowFormSpec {
-	if (typeof value !== 'object' || value === null) return false;
-	const spec = value as Partial<WorkflowFormSpec>;
 	return (
-		typeof spec.workflowId === 'string' &&
-		typeof spec.submitTool === 'string' &&
-		typeof spec.title === 'string' &&
-		Array.isArray(spec.fields)
+		isRecord(value) &&
+		typeof value.workflowId === 'string' &&
+		typeof value.submitTool === 'string' &&
+		typeof value.title === 'string' &&
+		Array.isArray(value.fields)
 	);
 }
 
@@ -49,7 +53,10 @@ export function initialValues(spec: WorkflowFormSpec): FormValues {
 	return values;
 }
 
-/** Drops empty fields and turns number fields into numbers. */
+/**
+ * Drops empty fields and turns number fields into numbers. Returns plain values:
+ * the host gets them through `postMessage`, which can't copy Vue's reactive arrays.
+ */
 export function toSubmitValues(
 	fields: WorkflowFormField[],
 	values: FormValues,
@@ -58,7 +65,11 @@ export function toSubmitValues(
 	for (const field of fields) {
 		const value = values[field.key];
 		if (Array.isArray(value)) {
-			if (value.length > 0) out[field.key] = value;
+			if (value.length > 0) out[field.key] = [...value];
+			continue;
+		}
+		if (typeof value === 'number') {
+			if (Number.isFinite(value)) out[field.key] = value;
 			continue;
 		}
 		if (!value?.trim()) continue;

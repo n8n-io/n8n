@@ -72,7 +72,13 @@ export const TOOLS_BY_SCOPE: Record<McpScope, readonly string[]> = {
 		'validate_workflow',
 		'validate_node_config',
 	],
-	'workflow:execute': ['execute_workflow', 'test_workflow', 'prepare_workflow_pin_data'],
+	'workflow:execute': [
+		'execute_workflow',
+		'test_workflow',
+		'prepare_workflow_pin_data',
+		'open_workflow_form',
+		'submit_workflow_form',
+	],
 	'execution:read': ['get_workflow_execution', 'search_workflow_executions'],
 	'agent:read': [
 		'search_agents',

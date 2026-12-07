@@ -95,6 +95,13 @@ describe('toSubmitValues', () => {
 		});
 	});
 
+	it('keeps numbers from a number input and copies arrays out of reactive state', () => {
+		const extras = ['Bag'];
+		const out = toSubmitValues(fields, { price: 42, extras });
+		expect(out).toEqual({ price: 42, extras: ['Bag'] });
+		expect(out.extras).not.toBe(extras);
+	});
+
 	it('leaves out empty fields', () => {
 		expect(toSubmitValues(fields, { item: 'x', price: '', extras: [] })).toEqual({ item: 'x' });
 	});
