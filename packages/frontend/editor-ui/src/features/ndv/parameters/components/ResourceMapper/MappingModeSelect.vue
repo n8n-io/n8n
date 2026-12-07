@@ -132,6 +132,7 @@ defineExpose({
 					:size="props.inputSize"
 					:disabled="isReadOnly"
 					item-overflow="wrap"
+					content-class="ignore-key-press-canvas"
 					@update:model-value="onModeChanged"
 				>
 					<template #item-label="{ item }">

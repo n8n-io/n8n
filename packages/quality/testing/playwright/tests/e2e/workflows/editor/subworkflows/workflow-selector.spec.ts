@@ -76,10 +76,10 @@ test.describe(
 		test('should switch to ID mode on expression', async ({ n8n }) => {
 			await n8n.ndvComposer.selectWorkflowFromList('workflowId', 'Search_DB');
 			const modeSelector = n8n.ndv.getResourceLocatorModeSelectorInput('workflowId');
-			await expect(modeSelector).toHaveValue('From list');
+			await expect(modeSelector).toContainText('From list');
 
 			await n8n.ndvComposer.switchToExpressionMode('workflowId');
-			await expect(modeSelector).toHaveValue('By ID');
+			await expect(modeSelector).toContainText('By ID');
 		});
 
 		test('should render add resource option and redirect to the correct route when clicked', async ({

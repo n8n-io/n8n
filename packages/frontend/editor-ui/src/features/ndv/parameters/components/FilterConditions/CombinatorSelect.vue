@@ -45,6 +45,7 @@ function onCombinatorChange(value: unknown): void {
 			size="small"
 			:model-value="selected"
 			:items="combinatorItems"
+			content-class="ignore-key-press-canvas"
 			@update:model-value="onCombinatorChange"
 		/>
 	</div>

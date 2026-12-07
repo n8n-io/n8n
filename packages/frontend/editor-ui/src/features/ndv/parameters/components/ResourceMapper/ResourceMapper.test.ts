@@ -904,6 +904,57 @@ describe('ResourceMapper.vue', () => {
 		).toHaveTextContent('name');
 	});
 
+	it('keeps a saved matching column that left the schema so the user can clear it', async () => {
+		const user = userEvent.setup();
+		const { getByTestId } = renderComponent(
+			{
+				props: {
+					node: createTestNode({
+						parameters: {
+							columns: {
+								mappingMode: 'defineBelow',
+								matchingColumns: ['id', 'old_col'],
+								schema: [
+									{
+										id: 'id',
+										displayName: 'id',
+										required: true,
+										defaultMatch: true,
+										display: true,
+										type: 'string',
+										canBeUsedToMatch: true,
+										readOnly: false,
+										removed: false,
+									},
+								],
+							},
+						},
+					}),
+					parameter: createTestNodeProperties({
+						name: 'columns',
+						typeOptions: {
+							resourceMapper: {
+								resourceMapperMethod: 'getMappingColumns',
+								mode: 'upsert',
+								multiKeyMatch: true,
+							},
+						},
+					}),
+				},
+			},
+			{ merge: true },
+		);
+		await waitAllPromises();
+
+		const trigger = within(getByTestId('matching-column-select')).getByTestId('select-trigger');
+		expect(trigger).toHaveTextContent('id, old_col');
+		await user.click(trigger);
+		expect(await screen.findByTestId('matching-column-option-old_col')).toBeInTheDocument();
+		await user.click(screen.getByTestId('matching-column-option-old_col'));
+		expect(trigger).toHaveTextContent('id');
+		expect(trigger).not.toHaveTextContent('old_col');
+	});
+
 	it('ADO-5197: deletion must not mutate props.node.parameters in place', async () => {
 		// The store's change-detection (updateNodeAtIndex isEqual) compares the new
 		// parameters against the store's current parameters. If ResourceMapper shares

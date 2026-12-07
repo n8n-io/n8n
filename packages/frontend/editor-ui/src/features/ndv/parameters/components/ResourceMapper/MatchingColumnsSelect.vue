@@ -128,12 +128,30 @@ const parameterActions = computed<Array<{ label: string; value: string; disabled
 	},
 );
 
-const matchingColumnItems = computed(() =>
-	availableMatchingFields.value.map((field) => ({
+function selectedMatchingColumnIds(selected: unknown): string[] {
+	if (Array.isArray(selected)) {
+		return selected.filter((id): id is string => typeof id === 'string' && id !== '');
+	}
+	if (typeof selected === 'string' && selected !== '') {
+		return [selected];
+	}
+	return [];
+}
+
+const matchingColumnItems = computed(() => {
+	const items = availableMatchingFields.value.map((field) => ({
 		value: field.id,
 		label: field.displayName,
-	})),
-);
+	}));
+	const knownIds = new Set(items.map((item) => item.value));
+	// Keep a saved column that left the schema. The user can then clear it.
+	for (const id of selectedMatchingColumnIds(state.selected)) {
+		if (knownIds.has(id)) continue;
+		knownIds.add(id);
+		items.push({ value: id, label: id });
+	}
+	return items;
+});
 
 const fetchingFieldsLabel = computed<string>(() => {
 	return locale.baseText('resourceMapper.fetchingFields.message', {
@@ -210,6 +228,7 @@ defineExpose({
 				:items="matchingColumnItems"
 				:size="props.inputSize"
 				:disabled="loading || isReadOnly"
+				content-class="ignore-key-press-canvas"
 				@update:model-value="onSelectionChange"
 			>
 				<template #item-label="{ item }">

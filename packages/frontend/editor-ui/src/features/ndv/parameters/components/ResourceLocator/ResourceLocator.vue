@@ -1235,6 +1235,8 @@ function removeOverride() {
 						:size="inputSize"
 						:disabled="isReadOnly"
 						:placeholder="i18n.baseText('resourceLocator.modeSelector.placeholder')"
+						menu-width="content"
+						content-class="ignore-key-press-canvas"
 						data-test-id="rlc-mode-selector"
 						@update:model-value="onModeSelected"
 					>
