@@ -195,13 +195,9 @@ function onProjectIdsChange(value: SelectValue[] | undefined) {
 }
 
 .projectSelect {
-	// Cap the width so joined project names end in an ellipsis.
-	max-width: var(--spacing--5xl);
+	// A definite width lets the full-width trigger ellipsize joined project names.
+	width: var(--spacing--5xl);
 	min-width: 0;
-
-	:deep([data-test-id='select-trigger']) {
-		max-width: var(--spacing--5xl);
-	}
 }
 
 .cellRole {
