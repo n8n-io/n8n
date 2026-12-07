@@ -3,6 +3,7 @@ import { mockInstance } from '@n8n/backend-test-utils';
 import { User } from '@n8n/db';
 import type { ExecutionSummary } from 'n8n-workflow';
 import type { Mock } from 'vitest';
+import z from 'zod';
 
 import { encodeExecutionCursor } from '@/executions/execution-cursor';
 import { ExecutionListService } from '@/executions/execution-list.service';
@@ -115,6 +116,38 @@ describe('search-executions MCP tool', () => {
 			estimated: false,
 			nextCursor: 'next-page-cursor',
 		});
+	});
+
+	test('returns ISO strings for runs with Date values and runs with string values', async () => {
+		(executionListService.findPageWithCount as Mock).mockResolvedValue({
+			results: [
+				createExecution({
+					id: uuid,
+					startedAt: new Date('2024-06-01T10:00:00.000Z'),
+					stoppedAt: new Date('2024-06-01T10:01:00.000Z'),
+					waitTill: new Date('2024-06-02T10:00:00.000Z'),
+				}),
+				createExecution({ id: 'exec-2' }),
+			],
+			count: 2,
+			estimated: false,
+			nextCursor: null,
+		});
+		const tool = createTool();
+
+		const result = await tool.handler({} as never, {} as never);
+
+		const dates = {
+			startedAt: '2024-06-01T10:00:00.000Z',
+			stoppedAt: '2024-06-01T10:01:00.000Z',
+		};
+		expect(result.structuredContent?.data).toEqual([
+			expect.objectContaining({ id: uuid, ...dates, waitTill: '2024-06-02T10:00:00.000Z' }),
+			expect.objectContaining({ id: 'exec-2', ...dates, waitTill: null }),
+		]);
+		expect(z.object(tool.config.outputSchema!).safeParse(result.structuredContent).success).toBe(
+			true,
+		);
 	});
 
 	test('filters by workflowId and validates MCP access', async () => {

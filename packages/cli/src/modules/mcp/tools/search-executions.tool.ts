@@ -147,9 +147,9 @@ export const createSearchExecutionsTool = (
 				workflowId: execution.workflowId,
 				status: execution.status,
 				mode: execution.mode,
-				startedAt: execution.startedAt ?? null,
-				stoppedAt: execution.stoppedAt ?? null,
-				waitTill: execution.waitTill ?? null,
+				startedAt: execution.startedAt ? new Date(execution.startedAt).toISOString() : null,
+				stoppedAt: execution.stoppedAt ? new Date(execution.stoppedAt).toISOString() : null,
+				waitTill: execution.waitTill ? new Date(execution.waitTill).toISOString() : null,
 			}));
 
 			const payload = { data, count, estimated, nextCursor };
