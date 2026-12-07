@@ -450,7 +450,7 @@ const footerPrimaryAction = computed<'add' | 'save' | 'useLatest' | 'viewing' | 
 	// A pinned skill shows Save skill disabled, as the design does.
 	if (isPinned.value) return 'save';
 	if (isOutdated.value) return props.data.onUseLatestVersion ? 'useLatest' : undefined;
-	return isReadOnly.value ? undefined : 'save';
+	return isReadOnly.value && !savesAvailabilityOnly.value ? undefined : 'save';
 });
 const modalTitle = computed(() => {
 	if (step.value === 'select') return i18n.baseText('agents.builder.skills.title');
@@ -511,6 +511,21 @@ const cannotEdit = computed(
 );
 /** Save sends a snapshot, so the editor is locked until the answer comes back. */
 const editorLocked = computed(() => isReadOnly.value || isSaving.value);
+/**
+ * The source holds the content of a synced skill, but availability is not content. The
+ * server sends `canStopSyncing` only to a user with the edit permission on the skill.
+ */
+const canEditSyncedAvailability = computed(
+	() => !!syncedFrom.value?.canStopSyncing && !isOutdated.value && !isPinned.value,
+);
+const canEditAvailability = computed(() => !cannotEdit.value || canEditSyncedAvailability.value);
+const availabilityLocked = computed(
+	() =>
+		!canEditAvailability.value ||
+		skillAccessLoading.value ||
+		skillAccessFailed.value ||
+		isSaving.value,
+);
 const savedTarget = computed<AgentSkillAvailability | undefined>(() => skillAccess.value?.scope);
 const showAvailabilitySelect = computed(() => {
 	if (!props.data.skillRefsEnabled || step.value === 'preview' || syncedFrom.value) return false;
@@ -718,7 +733,7 @@ const headerMenuItems = computed<Array<DropdownMenuItemProps<string>>>(() => {
 			checkbox: true,
 			checked: availableToAssistant.value,
 			keepOpen: true,
-			disabled: editorLocked.value,
+			disabled: availabilityLocked.value,
 			class: $style.menuItem,
 			testId: 'agent-skill-menu-assistant',
 		});
@@ -731,7 +746,7 @@ const headerMenuItems = computed<Array<DropdownMenuItemProps<string>>>(() => {
 			checkbox: true,
 			checked: availableToMCP.value,
 			keepOpen: true,
-			disabled: editorLocked.value,
+			disabled: availabilityLocked.value,
 			class: $style.menuItem,
 			testId: 'agent-skill-menu-mcp',
 		});
@@ -800,11 +815,11 @@ function onHeaderMenuSelect(action: string) {
 		void onStopSyncing();
 		return;
 	}
-	if (action === 'assistant' && showAssistantToggle.value && !editorLocked.value) {
+	if (action === 'assistant' && showAssistantToggle.value && !availabilityLocked.value) {
 		availableToAssistant.value = !availableToAssistant.value;
 		return;
 	}
-	if (action === 'mcp' && showMcpToggle.value && !editorLocked.value) {
+	if (action === 'mcp' && showMcpToggle.value && !availabilityLocked.value) {
 		availableToMCP.value = !availableToMCP.value;
 		return;
 	}
@@ -973,7 +988,9 @@ const visibleNameError = computed(
 	() => (submitted.value ? validationErrors.value.name : undefined) ?? serverNameError.value,
 );
 const canSave = computed(
-	() => formIsValid.value && !validationErrors.value.name && !isReadOnly.value,
+	() =>
+		savesAvailabilityOnly.value ||
+		(formIsValid.value && !validationErrors.value.name && !isReadOnly.value),
 );
 const hasChanges = computed(
 	() =>
@@ -1150,10 +1167,19 @@ onMounted(() => {
 });
 
 const showAssistantToggle = computed(
-	() => showScope.value && showAssistantAvailability.value && !cannotEdit.value,
+	() => showScope.value && showAssistantAvailability.value && canEditAvailability.value,
 );
 const showMcpToggle = computed(
-	() => showScope.value && showAvailableToMCP.value && !cannotEdit.value,
+	() => showScope.value && showAvailableToMCP.value && canEditAvailability.value,
+);
+/** A synced skill saves only its availability, as its content stays read-only. */
+const savesAvailabilityOnly = computed(
+	() =>
+		isReadOnly.value &&
+		canEditSyncedAvailability.value &&
+		!skillAccessLoading.value &&
+		!skillAccessFailed.value &&
+		(showAssistantToggle.value || showMcpToggle.value),
 );
 
 const versionsOpen = ref(!props.inline && !!props.data.initialVersionsOpen);
