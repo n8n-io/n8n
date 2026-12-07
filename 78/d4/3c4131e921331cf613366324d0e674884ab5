@@ -1,0 +1,29 @@
+packages/modules/promotions/frontend/src/promotionPreview.selection.ts
+  s_dc4c56466ad3c1::t_a447ff3da371d1 384-388,392,396-397
+  s_dc4c56466ad3c1::t_4479f5d8554178 389-391
+  s_dc4c56466ad3c1::t_06575d9fc5217d 373,394-395
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.test.ts
+  s_dc4c56466ad3c1::t_c89205b3e0321d 1,171-181,470-478,826,1049,1065,1673,1928-1931,2508-2519,2556,2873-2874,2882-2892
+  s_dc4c56466ad3c1::t_5fbb0243e880ef 437
+  s_dc4c56466ad3c1::t_7b6b946f4dc1d9 786,844,986,1120,1765,1816,1848,1874,2332,2385,2647,2714,2773,2828,2998,3095
+packages/modules/promotions/frontend/src/promotionPreview.selection.test.ts
+  s_dc4c56466ad3c1::t_a2b290b051e1ab 201-217,219-224,226-237,295-298
+  s_dc4c56466ad3c1::t_e82e8506d67961 183-200
+  s_dc4c56466ad3c1::t_9529cc0281c9c5 168-170,179,218,225
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "78d43c4131e921331cf613366324d0e674884ab5",
+  "prompts": {},
+  "sessions": {
+    "s_dc4c56466ad3c1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c959c701-17f1-4f6f-b974-aee462f02492",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": null
+    }
+  }
+}
