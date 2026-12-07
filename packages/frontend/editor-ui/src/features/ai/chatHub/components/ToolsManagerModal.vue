@@ -11,7 +11,6 @@ import {
 	N8nDialogBody,
 	N8nDialogHeader,
 	N8nDialogTitle,
-	N8nHeading,
 	N8nIcon,
 	N8nIconButton,
 	N8nInlineTextEdit,
@@ -464,13 +463,13 @@ function onDialogOpenUpdate(open: boolean) {
 				</div>
 				<template v-else>
 					<div v-if="configuredToolItems.length > 0" :class="$style.section">
-						<N8nHeading size="small" color="text-light" tag="h3">
+						<N8nText step="sm" color="text-light" tag="h3">
 							{{
 								i18n.baseText('chatHub.toolsManager.configuredTools', {
 									interpolate: { count: tools.length },
 								})
 							}}
-						</N8nHeading>
+						</N8nText>
 						<div>
 							<ToolListItem
 								v-for="{ tool, nodeType } in configuredToolItems"
@@ -488,13 +487,13 @@ function onDialogOpenUpdate(open: boolean) {
 					</div>
 
 					<div v-if="filteredAvailableTools.length > 0" :class="$style.section">
-						<N8nHeading size="small" color="text-light" tag="h3">
+						<N8nText step="sm" color="text-light" tag="h3">
 							{{
 								i18n.baseText('chatHub.toolsManager.availableTools', {
 									interpolate: { count: availableToolTypes.length },
 								})
 							}}
-						</N8nHeading>
+						</N8nText>
 						<div>
 							<ToolListItem
 								v-for="nodeType in filteredAvailableTools"
@@ -523,6 +522,7 @@ function onDialogOpenUpdate(open: boolean) {
 			<!-- Settings view: doesn't scroll, lets NodeToolSettingsContent.tabContent scroll -->
 			<div v-if="currentView === 'settings' && settingsNode" :class="$style.settingsWrapper">
 				<RestrictedTypeCallout
+					telemetry-source="chat_hub_tools_manager"
 					v-if="settingsIsRestricted"
 					surface="chatTool"
 					:type-name="settingsTypeName"

@@ -1,6 +1,7 @@
 import { DEFAULT_INSTANCE_AI_PERMISSIONS } from '@n8n/api-types';
 import type { InstanceAiPermissions } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
+import type { OutboundHttp } from '@n8n/backend-network';
 import { type EventService, type CredentialsFinderService } from '@n8n/backend-services';
 import type { InstanceAiConfig } from '@n8n/config';
 import { Person } from '@n8n/db';
@@ -21,6 +22,7 @@ import type { InstanceCredentialBroker } from '@/credentials/instance-credential
 import type { License } from '@/license';
 
 import type { InstanceAiCloudBrowserService } from '../browser/instance-ai-cloud-browser.service';
+import { InstanceAiModelService } from '../instance-ai-model.service';
 import {
 	INSTANCE_AI_MODEL_CREDENTIAL_POLICY,
 	INSTANCE_AI_SEARCH_CREDENTIAL_POLICY,
@@ -114,6 +116,8 @@ describe('InstanceAiSettingsService', () => {
 			vertexServiceAccountJson: '',
 			enabled: undefined,
 			cloudBrowserEnabled: true,
+			utilityModel: '',
+			approvalJudgeModel: '',
 		});
 		globalConfig.deployment.type = 'default';
 		license.isEnterprisePlan.mockReturnValue(false);
@@ -1383,6 +1387,46 @@ describe('InstanceAiSettingsService', () => {
 		});
 	});
 
+	describe('telemetryContent', () => {
+		it.each([
+			{ deployment: 'cloud', enterprise: false, expected: { message: 'Mail [REDACTED:email]' } },
+			{ deployment: 'cloud', enterprise: true, expected: {} },
+			{ deployment: 'default', enterprise: false, expected: {} },
+			{ deployment: 'default', enterprise: true, expected: {} },
+		])(
+			'returns $expected on a $deployment deployment when Enterprise is $enterprise',
+			({ deployment, enterprise, expected }) => {
+				globalConfig.deployment.type = deployment;
+				license.getValue.mockReturnValue(enterprise ? 'Enterprise' : 'Pro');
+				license.isEnterprisePlan.mockReturnValue(enterprise);
+
+				expect(service.canSendContentInTelemetry()).toBe('message' in expected);
+				expect(service.telemetryContent('message', 'Mail jane.doe@example.com')).toStrictEqual(
+					expected,
+				);
+			},
+		);
+
+		it('redacts dates from the text', () => {
+			globalConfig.deployment.type = 'cloud';
+			license.getValue.mockReturnValue('Pro');
+			license.isEnterprisePlan.mockReturnValue(false);
+
+			expect(service.telemetryContent('message', 'Born 12.04.1990')).toStrictEqual({
+				message: 'Born [REDACTED:date]',
+			});
+		});
+
+		it('returns no text on Cloud when the license has no plan loaded', () => {
+			globalConfig.deployment.type = 'cloud';
+			// A license with no valid certificate has no plan name and is not Enterprise.
+			license.getValue.mockReturnValue(undefined);
+			license.isEnterprisePlan.mockReturnValue(false);
+
+			expect(service.telemetryContent('message', 'Done')).toStrictEqual({});
+		});
+	});
+
 	describe('instance model credential', () => {
 		beforeEach(() => {
 			aiService.isProxyEnabled.mockReturnValue(false);
@@ -1529,7 +1573,7 @@ describe('InstanceAiSettingsService', () => {
 		it.each([
 			['no URL', '', 'model-x', { id: 'openai/model-x' }],
 			['the official OpenAI URL', 'https://api.openai.com/v1', 'model-x', { id: 'openai/model-x' }],
-			['a self-hosted URL', 'https://kimi.example/v1', 'model-x', { id: 'custom/model-x' }],
+			['a self-hosted URL', 'https://kimi.example/v1', 'model-x', { id: 'openai/model-x' }],
 			[
 				'a self-hosted URL and a known model',
 				'https://kimi.example/v1',
@@ -1564,6 +1608,97 @@ describe('InstanceAiSettingsService', () => {
 				apiKey: 'admin-key',
 			});
 		});
+
+		it.each([
+			[
+				'an unmapped model after a mapped one',
+				'moonshotai/Kimi-K3',
+				'gpt-5.6-sol',
+				{ id: 'openai/gpt-5.6-sol' },
+			],
+			[
+				'a mapped model after an unmapped one',
+				'gpt-5.6-sol',
+				'moonshotai/Kimi-K3',
+				{ id: 'custom/moonshotai/Kimi-K3', supportsStructuredOutputs: true },
+			],
+		])(
+			'verifies %s on a saved self-hosted URL with the route of the selected model',
+			async (_, savedModelName, selectedModelName, expected) => {
+				const url = 'https://kimi.example/v1';
+				instanceCredentialBroker.resolveForUse.mockResolvedValue({
+					id: 'cred-1',
+					name: 'Admin model',
+					type: 'openAiApi',
+					data: { apiKey: 'admin-key', url },
+				});
+				instanceCredentialBroker.assignForUse.mockResolvedValue({
+					id: 'cred-1',
+					name: 'Admin model',
+					type: 'openAiApi',
+				});
+				await service.updateAdminSettings({
+					modelCredentialId: 'cred-1',
+					modelName: savedModelName,
+				});
+
+				await expect(
+					service.resolveModelConfigForVerification(mock<User>(), selectedModelName),
+				).resolves.toEqual({ kind: 'endpoint', ...expected, url, apiKey: 'admin-key' });
+			},
+		);
+
+		it.each([
+			[
+				'an unmapped utility model after a mapped main model',
+				'moonshotai/Kimi-K3',
+				'gpt-5.6-sol',
+				{ id: 'openai/gpt-5.6-sol' },
+			],
+			[
+				'a mapped utility model after an unmapped main model',
+				'gpt-5.6-sol',
+				'moonshotai/Kimi-K3',
+				{ id: 'custom/moonshotai/Kimi-K3', supportsStructuredOutputs: true },
+			],
+		])(
+			'runs %s on a saved self-hosted URL with the route of the utility model',
+			async (_, mainModelName, utilityModelName, expected) => {
+				const url = 'https://kimi.example/v1';
+				globalConfig.instanceAi.utilityModel = utilityModelName;
+				instanceCredentialBroker.resolveForUse.mockResolvedValue({
+					id: 'cred-1',
+					name: 'Admin model',
+					type: 'openAiApi',
+					data: { apiKey: 'admin-key', url },
+				});
+				instanceCredentialBroker.assignForUse.mockResolvedValue({
+					id: 'cred-1',
+					name: 'Admin model',
+					type: 'openAiApi',
+				});
+				await service.updateAdminSettings({
+					modelCredentialId: 'cred-1',
+					modelName: mainModelName,
+				});
+				const modelService = new InstanceAiModelService(
+					service,
+					aiService,
+					mock<OutboundHttp>(),
+					logger,
+					globalConfig.instanceAi,
+				);
+				const user = mock<User>();
+				const mainModel = await modelService.resolveAgentModelConfig(user);
+
+				await expect(modelService.resolveUtilityModelConfig(user, mainModel, {})).resolves.toEqual({
+					kind: 'endpoint',
+					...expected,
+					url,
+					apiKey: 'admin-key',
+				});
+			},
+		);
 
 		it('uses the environment model connection without resolving stored credentials', async () => {
 			Object.assign(globalConfig.instanceAi, {
@@ -2188,6 +2323,34 @@ describe('InstanceAiSettingsService', () => {
 			expect((await service.getAdminSettings()).modelEnvConfigured).toBe(true);
 		});
 
+		it('reports google-vertex as env-configured only when project id and service-account credentials are present', async () => {
+			globalConfig.instanceAi.model = 'google-vertex/gemini-3-flash-preview';
+			expect((await service.getAdminSettings()).modelEnvConfigured).toBe(false);
+
+			// Leftover generic API key or model URL must not mark incomplete Vertex credentials ready.
+			globalConfig.instanceAi.modelApiKey = 'stale-key';
+			globalConfig.instanceAi.modelUrl = 'https://stale.example.com/v1';
+			const incompleteWithLeftovers = await service.getAdminSettings();
+			expect(incompleteWithLeftovers.modelEnvConfigured).toBe(false);
+			expect(incompleteWithLeftovers.envManaged.model.provider).toBe(false);
+			globalConfig.instanceAi.modelApiKey = '';
+			globalConfig.instanceAi.modelUrl = '';
+
+			globalConfig.instanceAi.vertexProjectId = 'from-env';
+			expect((await service.getAdminSettings()).modelEnvConfigured).toBe(false);
+
+			globalConfig.instanceAi.vertexServiceAccountJson =
+				'{"client_email":"svc@example.com","private_key":"k"}';
+			expect((await service.getAdminSettings()).modelEnvConfigured).toBe(true);
+
+			globalConfig.instanceAi.vertexProjectId = '';
+			expect((await service.getAdminSettings()).modelEnvConfigured).toBe(false);
+
+			globalConfig.instanceAi.vertexServiceAccountJson =
+				'{"project_id":"from-json","client_email":"svc@example.com","private_key":"k"}';
+			expect((await service.getAdminSettings()).modelEnvConfigured).toBe(true);
+		});
+
 		it('reports environment configuration for the selected sandbox provider', async () => {
 			globalConfig.instanceAi.sandboxProvider = 'daytona';
 			globalConfig.instanceAi.daytonaApiKey = 'dtn-key';
@@ -2319,6 +2482,25 @@ describe('InstanceAiSettingsService', () => {
 					id: 'google-vertex-anthropic/replacement',
 					project: 'acme',
 					location: 'us-east5',
+				},
+			],
+			[
+				{
+					kind: 'google-vertex',
+					id: 'google-vertex/original',
+					project: 'acme',
+					location: 'global',
+					clientEmail: 'svc@acme.iam.gserviceaccount.com',
+					privateKey: 'private-key',
+				},
+				'replacement',
+				{
+					kind: 'google-vertex',
+					id: 'google-vertex/replacement',
+					project: 'acme',
+					location: 'global',
+					clientEmail: 'svc@acme.iam.gserviceaccount.com',
+					privateKey: 'private-key',
 				},
 			],
 		] as const)(
@@ -2454,6 +2636,89 @@ describe('InstanceAiSettingsService', () => {
 			await expect(service.resolveModelConfig(mock<User>())).resolves.toMatchObject({
 				location: 'us-east5',
 			});
+		});
+
+		it('builds google-vertex configs from Vertex environment variables', async () => {
+			aiService.isProxyEnabled.mockReturnValue(false);
+			vi.stubEnv('N8N_INSTANCE_AI_MODEL', 'google-vertex/gemini-3-flash-preview');
+			Object.assign(globalConfig.instanceAi, {
+				model: 'google-vertex/gemini-3-flash-preview',
+				modelUrl: '',
+				modelApiKey: '',
+				vertexProjectId: 'instance-ai-494613',
+				vertexLocation: 'global',
+				vertexServiceAccountJson: '{"client_email":"svc@example.com","private_key":"k"}',
+			});
+
+			await expect(service.resolveModelConfig(mock<User>())).resolves.toEqual({
+				kind: 'google-vertex',
+				id: 'google-vertex/gemini-3-flash-preview',
+				project: 'instance-ai-494613',
+				location: 'global',
+				clientEmail: 'svc@example.com',
+				privateKey: 'k',
+			});
+		});
+
+		it('derives the google-vertex project from service-account JSON when env project is unset', async () => {
+			aiService.isProxyEnabled.mockReturnValue(false);
+			vi.stubEnv('N8N_INSTANCE_AI_MODEL', 'google-vertex/claude-opus-5-5');
+			Object.assign(globalConfig.instanceAi, {
+				model: 'google-vertex/claude-opus-5-5',
+				modelUrl: '',
+				modelApiKey: '',
+				vertexProjectId: '',
+				vertexLocation: '',
+				vertexServiceAccountJson:
+					'{"project_id":"from-json","client_email":"svc@example.com","private_key":"k"}',
+			});
+
+			await expect(service.resolveModelConfig(mock<User>())).resolves.toEqual({
+				kind: 'google-vertex',
+				id: 'google-vertex/claude-opus-5-5',
+				project: 'from-json',
+				location: 'global',
+				clientEmail: 'svc@example.com',
+				privateKey: 'k',
+			});
+		});
+
+		it('logs a warning when google-vertex service-account JSON cannot be parsed', async () => {
+			aiService.isProxyEnabled.mockReturnValue(false);
+			vi.stubEnv('N8N_INSTANCE_AI_MODEL', 'google-vertex/gemini-3-flash-preview');
+			Object.assign(globalConfig.instanceAi, {
+				model: 'google-vertex/gemini-3-flash-preview',
+				modelUrl: '',
+				modelApiKey: '',
+				vertexProjectId: 'instance-ai-494613',
+				vertexLocation: 'global',
+				vertexServiceAccountJson: '{"client_email":"svc@example.com","private_key":"line1\nline2"}',
+			});
+
+			await service.resolveModelConfig(mock<User>());
+
+			expect(logger.warn).toHaveBeenCalledWith(
+				expect.stringContaining('N8N_INSTANCE_AI_VERTEX_SERVICE_ACCOUNT_JSON'),
+			);
+		});
+
+		it('logs a warning when google-vertex service-account JSON is missing required fields', async () => {
+			aiService.isProxyEnabled.mockReturnValue(false);
+			vi.stubEnv('N8N_INSTANCE_AI_MODEL', 'google-vertex/gemini-3-flash-preview');
+			Object.assign(globalConfig.instanceAi, {
+				model: 'google-vertex/gemini-3-flash-preview',
+				modelUrl: '',
+				modelApiKey: '',
+				vertexProjectId: 'instance-ai-494613',
+				vertexLocation: 'global',
+				vertexServiceAccountJson: '{"project_id":"instance-ai-494613"}',
+			});
+
+			await service.resolveModelConfig(mock<User>());
+
+			expect(logger.warn).toHaveBeenCalledWith(
+				expect.stringContaining('missing client_email or private_key'),
+			);
 		});
 	});
 

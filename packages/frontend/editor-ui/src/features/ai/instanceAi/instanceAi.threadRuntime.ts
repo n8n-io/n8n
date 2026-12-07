@@ -8,6 +8,7 @@ import {
 	type WorkflowDraftsByFilePath,
 } from './instanceAi.workflowDrafts';
 import { ResponseError } from '@n8n/rest-api-client';
+import { chatTokensToPlainText } from '@n8n/utils/chat-tokens';
 import {
 	INSTANCE_AI_EPHEMERAL_EVENT_TYPES,
 	INSTANCE_AI_THREAD_SOURCE_FALLBACK,
@@ -208,7 +209,8 @@ const FIRST_MESSAGE_TITLE_LENGTH = 60;
 
 /** A thread title made from its first user message, for a thread that has no title yet. */
 export function firstMessageTitle(text: string): string {
-	const trimmed = text.trim();
+	// An inline mention shows as its `@name`.
+	const trimmed = chatTokensToPlainText(text).trim();
 	return trimmed.length > FIRST_MESSAGE_TITLE_LENGTH
 		? trimmed.slice(0, FIRST_MESSAGE_TITLE_LENGTH) + '…'
 		: trimmed;
@@ -1021,22 +1023,25 @@ export function createThreadRuntime(
 					// quotes tool args and recipients — scrub before it leaves the browser.
 					telemetry.track(
 						'User finished providing input',
-						redactTelemetryProperties({
-							thread_id: threadId,
-							input_thread_id: conf.inputThreadId ?? '',
-							instance_id: rootStore.instanceId,
-							type: 'approval',
-							runtime: 'instance-ai',
-							provided_inputs: [
-								{
-									label: conf.message,
-									options: ['approve', 'deny', 'approve_always'],
-									option_chosen: 'approve_auto',
-								},
-							],
-							skipped_inputs: [],
-							auto_resolved: true,
-						}),
+						redactTelemetryProperties(
+							{
+								thread_id: threadId,
+								input_thread_id: conf.inputThreadId ?? '',
+								instance_id: rootStore.instanceId,
+								type: 'approval',
+								runtime: 'instance-ai',
+								provided_inputs: [
+									{
+										label: conf.message,
+										options: ['approve', 'deny', 'approve_always'],
+										option_chosen: 'approve_auto',
+									},
+								],
+								skipped_inputs: [],
+								auto_resolved: true,
+							},
+							{ redactDates: true },
+						),
 					);
 				} finally {
 					autoApproveInFlight.delete(conf.requestId);

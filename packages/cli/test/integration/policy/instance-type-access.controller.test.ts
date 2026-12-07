@@ -10,6 +10,7 @@ import type { User } from '@n8n/db';
 import { Container } from '@n8n/di';
 
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
+import { UninstalledCommunityNodes } from '@/modules/type-availability-policies/community-node-types';
 import { NODE_TYPES_KIND } from '@/modules/type-availability-policies/constants';
 import { HiddenNodeTypes } from '@/modules/type-availability-policies/hidden-node-types';
 import { TypeAvailabilityPolicyService } from '@/modules/type-availability-policies/type-availability-policy.service';
@@ -22,6 +23,7 @@ import { fakeResolveBaseName } from './shared/workflow-index';
 
 const nodeTypes = mockInstance(NodeTypes);
 const hiddenNodeTypes = mockInstance(HiddenNodeTypes);
+const uninstalledCommunityNodes = mockInstance(UninstalledCommunityNodes);
 
 const testServer = utils.setupTestServer({
 	endpointGroups: ['type-availability-policies'],
@@ -79,6 +81,7 @@ afterAll(() => {
 
 beforeEach(() => {
 	hiddenNodeTypes.get.mockResolvedValue(new Set());
+	uninstalledCommunityNodes.list.mockClear().mockResolvedValue([]);
 	nodeTypes.getKnownTypes.mockReturnValue(knownTypes([SLACK, NOTION, GMAIL]));
 	nodeTypes.resolveBaseName.mockImplementation((name) => ({
 		baseName: name,
@@ -197,6 +200,7 @@ describe('GET /node-type-policies/instance/access', () => {
 				access: 'allow',
 				matchedRuleId: null,
 			})),
+			uninstalledCommunityTypes: [],
 		});
 	});
 
@@ -220,12 +224,60 @@ describe('GET /node-type-policies/instance/access', () => {
 				{ name: NOTION, access: 'delegate', matchedRuleId: 'delegate-notion' },
 				{ name: GMAIL, access: 'allow', matchedRuleId: null },
 			],
+			uninstalledCommunityTypes: [],
 		});
 
 		const write = await agent
 			.put(`${NODE_ROUTE}/instance`)
 			.send({ rules: [], defaultAction: 'allow', version: response.body.data.version });
 		expect(write.statusCode).toBe(200);
+	});
+});
+
+describe('GET /node-type-policies/instance/access with community nodes that are not installed', () => {
+	const BROWSERLESS = 'n8n-nodes-browserless.browserless';
+
+	test('lists a catalog node apart from the installed types, with the access that a rule gives it', async () => {
+		uninstalledCommunityNodes.list.mockResolvedValue([
+			{ name: BROWSERLESS, displayName: 'Browserless', iconUrl: 'https://cdn.example.com/b.svg' },
+		]);
+		await putInstancePolicy(NODE_ROUTE, [
+			{ id: 'deny-browserless', action: 'deny', selector: { kind: 'name', value: BROWSERLESS } },
+		]);
+
+		const response = await testServer
+			.authAgentFor(owner)
+			.get(`${NODE_ROUTE}/instance/access`)
+			.query({ includeUninstalledCommunityTypes: 'true' });
+
+		expect(response.statusCode).toBe(200);
+		expect(uninstalledCommunityNodes.list).toHaveBeenCalledWith(new Set([SLACK, NOTION, GMAIL]));
+		expect(response.body.data.types.map(({ name }: { name: string }) => name)).toEqual([
+			SLACK,
+			NOTION,
+			GMAIL,
+		]);
+		expect(response.body.data.uninstalledCommunityTypes).toEqual([
+			{
+				name: BROWSERLESS,
+				access: 'deny',
+				matchedRuleId: 'deny-browserless',
+				displayName: 'Browserless',
+				iconUrl: 'https://cdn.example.com/b.svg',
+			},
+		]);
+	});
+
+	test('reads no catalog when the request does not ask for it', async () => {
+		uninstalledCommunityNodes.list.mockResolvedValue([
+			{ name: BROWSERLESS, displayName: 'Browserless' },
+		]);
+
+		const response = await testServer.authAgentFor(owner).get(`${NODE_ROUTE}/instance/access`);
+
+		expect(response.statusCode).toBe(200);
+		expect(uninstalledCommunityNodes.list).not.toHaveBeenCalled();
+		expect(response.body.data.uninstalledCommunityTypes).toEqual([]);
 	});
 });
 
@@ -527,6 +579,114 @@ describe('PATCH /instance/access', () => {
 			version: attached.body.data.version,
 			rules: [],
 		});
+	});
+});
+
+describe('PATCH /instance/access returns the access of the version that it wrote', () => {
+	const BROWSERLESS = 'n8n-nodes-browserless.browserless';
+
+	const readAccess = async (route: string, query: Record<string, string> = {}): Promise<unknown> =>
+		(await testServer.authAgentFor(owner).get(`${route}/instance/access`).query(query)).body.data;
+
+	test.each([
+		[NODE_ROUTE, SLACK],
+		[CREDENTIAL_ROUTE, 'slackApi'],
+	])('%s/instance/access returns what a read after the write returns', async (route, type) => {
+		const response = await testServer
+			.authAgentFor(owner)
+			.patch(`${route}/instance/access`)
+			.send({ changes: [{ type, access: 'deny' }], version: 0 });
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.data.access.version).toBe(response.body.data.version);
+		expect(response.body.data.access).toEqual(await readAccess(route));
+	});
+
+	test.each([
+		[NODE_ROUTE, SLACK],
+		[CREDENTIAL_ROUTE, 'slackApi'],
+	])(
+		'%s/instance/access returns what a read returns after a save that updates the policy',
+		async (route, type) => {
+			const first = await testServer
+				.authAgentFor(owner)
+				.patch(`${route}/instance/access`)
+				.send({ changes: [{ type, access: 'deny' }], version: 0 });
+			expect(first.statusCode).toBe(200);
+
+			const response = await testServer
+				.authAgentFor(owner)
+				.patch(`${route}/instance/access`)
+				.send({ changes: [{ type, access: 'allow' }], version: first.body.data.version });
+
+			expect(response.statusCode).toBe(200);
+			expect(response.body.data.version).toBe(first.body.data.version + 1);
+			expect(response.body.data.access.version).toBe(response.body.data.version);
+			expect(response.body.data.access).toEqual(await readAccess(route));
+		},
+	);
+
+	test.each([
+		[NODE_ROUTE, SLACK],
+		[CREDENTIAL_ROUTE, 'slackApi'],
+	])(
+		'%s/instance/access returns the access of the read version when nothing changes',
+		async (route, type) => {
+			const response = await testServer
+				.authAgentFor(owner)
+				.patch(`${route}/instance/access`)
+				.send({ changes: [{ type, access: 'inherit' }], version: 0 });
+
+			expect(response.statusCode).toBe(200);
+			expect(response.body.data.version).toBe(0);
+			expect(response.body.data.access).toEqual(await readAccess(route));
+		},
+	);
+
+	test('lists the community nodes that are not installed when the request asks for them', async () => {
+		uninstalledCommunityNodes.list.mockResolvedValue([
+			{ name: BROWSERLESS, displayName: 'Browserless' },
+		]);
+		const query = { includeUninstalledCommunityTypes: 'true' };
+
+		const response = await testServer
+			.authAgentFor(owner)
+			.patch(`${NODE_ROUTE}/instance/access`)
+			.query(query)
+			.send({ changes: [{ type: SLACK, access: 'deny' }], version: 0 });
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.data.access.uninstalledCommunityTypes).toEqual([
+			{ name: BROWSERLESS, access: 'allow', matchedRuleId: null, displayName: 'Browserless' },
+		]);
+		expect(response.body.data.access).toEqual(await readAccess(NODE_ROUTE, query));
+	});
+
+	test('reads no catalog when the request does not ask for it', async () => {
+		const response = await testServer
+			.authAgentFor(owner)
+			.patch(`${NODE_ROUTE}/instance/access`)
+			.send({ changes: [{ type: SLACK, access: 'deny' }], version: 0 });
+
+		expect(response.statusCode).toBe(200);
+		expect(uninstalledCommunityNodes.list).not.toHaveBeenCalled();
+		expect(response.body.data.access.uninstalledCommunityTypes).toEqual([]);
+	});
+
+	test('keeps a row for a hidden node type that the write names', async () => {
+		hiddenNodeTypes.get.mockResolvedValue(new Set([GMAIL]));
+
+		const response = await testServer
+			.authAgentFor(owner)
+			.patch(`${NODE_ROUTE}/instance/access`)
+			.send({ changes: [{ type: GMAIL, access: 'deny' }], version: 0 });
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.data.access.types.map(({ name }: { name: string }) => name)).toEqual([
+			SLACK,
+			NOTION,
+			GMAIL,
+		]);
 	});
 });
 

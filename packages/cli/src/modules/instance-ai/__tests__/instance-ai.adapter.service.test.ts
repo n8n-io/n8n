@@ -73,6 +73,7 @@ import {
 	INSTANCE_AI_CONVERSATION_HISTORY_FLAG,
 	INSTANCE_AI_APPROVAL_MODES_FLAG,
 	INSTANCE_AI_EMPTY_PREFERENCES_NOTE_FLAG,
+	UNPUBLISHED_WORKFLOWS_REMINDER_FLAG,
 	INSTANCE_AI_NODE_USAGE_FLAG,
 	INSTANCE_AI_CONVERSATION_HISTORY_ENABLED_VARIANT,
 	INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_FLAG,
@@ -87,11 +88,17 @@ import {
 
 import { WorkflowPublishBlockedError } from '@/errors/response-errors/workflow-publish-blocked.error';
 import { EngineV2ExecutionReader } from '@/executions/engine-v2-execution-reader.service';
+import type { ExecutionIdV2 } from '@/executions/execution-id';
 import { ExecutionListService } from '@/executions/execution-list.service';
 import type { ExecutionPersistence } from '@/executions/execution-persistence';
 import { EngineDataPlaneProxyService } from '@/services/engine-data-plane-proxy.service';
+import { EngineV2Dispatcher } from '@/services/engine-v2-dispatcher.service';
 import { CredentialsPermissionChecker } from '@/executions/pre-execution-checks';
 import type { NodeCatalogService } from '@/node-catalog';
+import {
+	EngineV2RunAwaiter,
+	type EngineV2RunOutcome,
+} from '@/modules/engine-v2/engine-v2-run-awaiter.service';
 import { pairAiGatewayServers } from '@/modules/mcp-registry/registry/mcp-registry-ai-gateway';
 import { McpRegistryService } from '@/modules/mcp-registry/registry/mcp-registry.service';
 import {
@@ -102,8 +109,10 @@ import {
 
 import { InstanceAiMcpRegistryService } from '../mcp';
 import type { InstanceContextService } from '../instance-context.service';
+import { ENGINE_V2_CALL_TIMEOUT_MS } from '../instance-ai-execution-wait';
 
 import {
+	extractExecutionOutcome,
 	extractExecutionResult,
 	extractExecutionDebugInfo,
 	extractNodeOutput,
@@ -324,6 +333,7 @@ describe('extractExecutionResult', () => {
 		const result = await extractExecutionResult(execution);
 
 		expect(result.status).toBe('error');
+		expect(result).not.toHaveProperty('cancelled');
 	});
 
 	it('maps "running" status to "running"', async () => {
@@ -362,12 +372,42 @@ describe('extractExecutionResult', () => {
 		expect(result.finishedAt).toBe(stoppedAt.toISOString());
 	});
 
-	it('maps any other status (e.g. "canceled") to "success"', async () => {
+	it('maps "canceled" status to "error", with a message when the run recorded no error', async () => {
 		const execution = asExecution(makeExecution({ status: 'canceled' }));
+
+		const { result, telemetryError } = await extractExecutionOutcome(execution);
+
+		expect(result).toMatchObject({
+			status: 'error',
+			error: 'Execution was cancelled',
+			cancelled: true,
+		});
+		expect(telemetryError).toBe('Execution was cancelled');
+	});
+
+	it('keeps the error that a canceled run recorded', async () => {
+		const execution = asExecution(
+			makeExecution({
+				status: 'canceled',
+				error: { message: 'The execution was cancelled manually' },
+			}),
+		);
 
 		const result = await extractExecutionResult(execution);
 
-		expect(result.status).toBe('success');
+		expect(result).toMatchObject({
+			status: 'error',
+			error: expect.stringContaining('The execution was cancelled manually'),
+			cancelled: true,
+		});
+	});
+
+	it('maps "unknown" status to "unknown"', async () => {
+		const execution = asExecution(makeExecution({ status: 'unknown' }));
+
+		const result = await extractExecutionResult(execution);
+
+		expect(result.status).toBe('unknown');
 	});
 
 	it('includes node output data when includeOutputData is true', async () => {
@@ -808,6 +848,18 @@ describe('redactExecuteNodeResult', () => {
 				description: 'Ask its owner to share this credential with you.',
 			},
 		});
+	});
+
+	it('keeps the stored output files', () => {
+		const files = [{ fileId: 'f-1', fileName: 'a.png', mimeType: 'image/png', sizeBytes: 3 }];
+		const skippedFiles = { total: 1, files: [{ fileName: 'b.png', reason: 'larger than 50 MB' }] };
+
+		const result = redactExecuteNodeResult(
+			{ status: 'success', output: [[{ json: {} }]], files, skippedFiles },
+			true,
+		);
+
+		expect(result).toMatchObject({ status: 'success', files, skippedFiles });
 	});
 
 	it('returns the items inside the untrusted-data boundary when sending values is allowed', () => {
@@ -1939,7 +1991,7 @@ vi.mock('@/permissions.ee/check-access', () => ({
 }));
 
 vi.mock('@n8n/backend-module-mcp-servers', () => ({
-	CustomMcpServersFlagGate: class {},
+	CustomMcpServersGate: class {},
 	McpServersService: class {},
 	McpServerToolsService: class {},
 }));
@@ -1990,6 +2042,7 @@ import {
 	LockedError,
 	NotFoundError,
 	NotImplementedError,
+	OperationalError,
 	UserError,
 	UnexpectedError,
 } from '@n8n/errors';
@@ -2005,6 +2058,7 @@ import type {
 } from '@n8n/instance-ai';
 
 import { InstanceAiAdapterService } from '../instance-ai.adapter.service';
+import { InstanceAiSettingsService } from '../instance-ai-settings.service';
 import { InstanceAiBuilderDelegateAdapterService } from '../instance-ai-builder-delegate.adapter';
 import { InstanceAiSkillsAdapterService } from '../instance-ai-skills.adapter';
 import { SkillsGate, SkillSyncFlagGate, WorkflowsInSkillsFlagGate } from '@/modules/skills';
@@ -2025,7 +2079,7 @@ import {
 } from '@n8n/backend-module-apps';
 
 import {
-	CustomMcpServersFlagGate,
+	CustomMcpServersGate,
 	McpServersService,
 	McpServerToolsService,
 } from '@n8n/backend-module-mcp-servers';
@@ -2214,6 +2268,33 @@ describe('executeNodeService adapter', () => {
 		);
 	});
 
+	it('runs the node inside the request scope of the turn', async () => {
+		mockedUserHasScopes.mockResolvedValue(true);
+		let inScope = false;
+		const executeNodeService = {
+			run: vi.fn().mockImplementation(async () => {
+				expect(inScope).toBe(true);
+				return { status: 'success', output: [] };
+			}),
+		};
+		const { service, mockUser } = createNodeAdapterServiceForTests([], { executeNodeService });
+
+		const context = service.createContext(mockUser, {
+			projectId: 'team-project-1',
+			runNodeRequests: async (work) => {
+				inScope = true;
+				try {
+					return await work();
+				} finally {
+					inScope = false;
+				}
+			},
+		});
+		await context.executeNodeService?.execute(executeRequest);
+
+		expect(executeNodeService.run).toHaveBeenCalledTimes(1);
+	});
+
 	it('does not run when the user lacks the required scopes in the bound project', async () => {
 		mockedUserHasScopes.mockResolvedValue(false);
 		const executeNodeService = { run: vi.fn() };
@@ -2225,6 +2306,84 @@ describe('executeNodeService adapter', () => {
 			'required permissions',
 		);
 		expect(executeNodeService.run).not.toHaveBeenCalled();
+	});
+
+	describe('files', () => {
+		const png = { id: 'filesystem-v2:a', data: 'filesystem-v2', mimeType: 'image/png' };
+		const stored = { fileId: 'f-1', fileName: 'a.png', mimeType: 'image/png', sizeBytes: 3 };
+
+		async function runWithFiles(allowSendingParameterValues: boolean, passedOn = false) {
+			mockedUserHasScopes.mockResolvedValue(true);
+			const executeNodeService = {
+				run: vi.fn().mockResolvedValue({ status: 'success', output: [] }),
+			};
+			const { service, mockUser } = createNodeAdapterServiceForTests([], { executeNodeService });
+			const context = service.createContext(mockUser, {
+				projectId: 'team-project-1',
+				allowSendingParameterValues,
+			});
+			// The host marks the conversation file of the input as passed on.
+			const storeOutputFile = vi
+				.fn()
+				.mockResolvedValue(passedOn ? { ...stored, passedOn: true } : stored);
+			await context.executeNodeService?.execute({
+				...executeRequest,
+				input: [{ json: {}, binary: { data: png } }],
+				storeOutputFile,
+			});
+			return { request: executeNodeService.run.mock.calls[0][1], storeOutputFile };
+		}
+
+		it('passes the input files and stores each output file one time', async () => {
+			const { request, storeOutputFile } = await runWithFiles(true);
+
+			expect(request.input).toEqual([{ json: {}, binary: { data: png } }]);
+			// The temporary workflow does not own the conversation files, so the run gets a grant.
+			expect(request.binaryDataAccess).toEqual([png.id]);
+			const result = await request.storeOutputFiles([
+				{ json: {}, binary: { data: png } },
+				{ json: {}, binary: { copy: png } },
+			]);
+			expect(storeOutputFile).toHaveBeenCalledTimes(1);
+			expect(result).toMatchObject({ files: [stored] });
+			expect(result.fileIdOf(png)).toBe('f-1');
+			expect(result.fileIdOf({ ...png, id: 'filesystem-v2:other' })).toBeUndefined();
+		});
+
+		it('does not list an input file that the node passes on, but names it on its item', async () => {
+			const { request } = await runWithFiles(true, true);
+
+			const result = await request.storeOutputFiles([{ json: {}, binary: { data: png } }]);
+			expect(result).not.toHaveProperty('files');
+			expect(result.fileIdOf(png)).toBe('f-1');
+		});
+
+		it('names an input file that the node passes on after the file cap is full', async () => {
+			const { request, storeOutputFile } = await runWithFiles(true);
+			storeOutputFile.mockImplementation(async (binary: { id: string }) =>
+				binary.id === png.id
+					? { ...stored, passedOn: true }
+					: { ...stored, fileId: `new-${binary.id}` },
+			);
+			const outputs = Array.from({ length: 10 }, (_, i) => ({
+				json: {},
+				binary: { data: { ...png, id: `filesystem-v2:out-${i}` } },
+			}));
+
+			const result = await request.storeOutputFiles([
+				...outputs,
+				{ json: {}, binary: { data: png } },
+			]);
+			expect(result.files).toHaveLength(10);
+			expect(result).not.toHaveProperty('skippedFiles');
+			expect(result.fileIdOf(png)).toBe('f-1');
+		});
+
+		it('stores no output files when the privacy setting hides the output', async () => {
+			const { request } = await runWithFiles(false);
+
+			expect(request).not.toHaveProperty('storeOutputFiles');
+		});
 	});
 });
 
@@ -2989,6 +3148,7 @@ function createWorkflowAdapterForTests(overrides?: {
 	namedVersionsLicensed?: boolean;
 	foldersLicensed?: boolean;
 	teamProjectsLicensed?: boolean;
+	apiDisabledByLicense?: boolean;
 	branchReadOnly?: boolean;
 	sharingEnabled?: boolean;
 	folderExploration?: boolean;
@@ -3179,6 +3339,7 @@ function createWorkflowAdapterForTests(overrides?: {
 		undefined,
 		{
 			isTeamProjectsLicensed: vi.fn().mockReturnValue(overrides?.teamProjectsLicensed ?? true),
+			isAPIDisabled: vi.fn().mockReturnValue(overrides?.apiDisabledByLicense ?? false),
 		} as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[44],
 	);
 
@@ -5703,6 +5864,25 @@ describe('license-gated features', () => {
 
 			expect(context.licenseHints).toEqual([expect.stringContaining('Team projects')]);
 		});
+
+		describe('n8n API', () => {
+			const allLicensed = { namedVersionsLicensed: true, foldersLicensed: true };
+
+			it('includes a hint when the license disables the n8n API', () => {
+				const { context } = createWorkflowAdapterForTests({
+					...allLicensed,
+					apiDisabledByLicense: true,
+				});
+
+				expect(context.licenseHints).toEqual([expect.stringContaining('n8n API')]);
+			});
+
+			it('omits the hint when the n8n API is available', () => {
+				const { context } = createWorkflowAdapterForTests(allLicensed);
+
+				expect(context.licenseHints).toEqual([]);
+			});
+		});
 	});
 });
 
@@ -5990,9 +6170,12 @@ function createRunAdapterForTests(
 		execution?: ReturnType<typeof makeExecution>;
 		postExecutePromise?: Promise<unknown>;
 		threadId?: string;
+		pushRef?: string;
 		queueMode?: boolean;
 		allowSendingParameterValues?: boolean;
 		nodeTypes?: NodeTypesProxy;
+		/** Off for an instance that must not send content. Defaults to a Cloud instance below Enterprise. */
+		canSendTelemetryContent?: boolean;
 	},
 ) {
 	const mockWorkflowFinderService = {
@@ -6016,7 +6199,11 @@ function createRunAdapterForTests(
 	};
 	const mockExecutionPersistence = mock<ExecutionPersistence>();
 	mockExecutionPersistence.findSingleExecution.mockResolvedValue(options?.execution as never);
-	vi.spyOn(Container, 'get').mockReturnValue(mockExecutionPersistence);
+	const engineV2Dispatcher = mock<EngineV2Dispatcher>();
+	engineV2Dispatcher.routesToEngineV2.mockReturnValue(false);
+	const getFromContainer = (token: unknown) =>
+		token === EngineV2Dispatcher ? engineV2Dispatcher : mockExecutionPersistence;
+	vi.spyOn(Container, 'get').mockImplementation(getFromContainer as typeof Container.get);
 	const mockWorkflowHistoryService = { getVersion: vi.fn() };
 	const mockTelemetry = { track: vi.fn() };
 
@@ -6057,7 +6244,10 @@ function createRunAdapterForTests(
 		{
 			isReadOnly: vi.fn().mockReturnValue(false),
 		} as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[21],
-		{} as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[22],
+		{
+			canSendContentInTelemetry: () => options?.canSendTelemetryContent ?? true,
+			telemetryContent: InstanceAiSettingsService.prototype.telemetryContent,
+		} as unknown as ConstructorParameters<typeof InstanceAiAdapterService>[22],
 		mockWorkflowHistoryService as unknown as ConstructorParameters<
 			typeof InstanceAiAdapterService
 		>[23],
@@ -6085,7 +6275,10 @@ function createRunAdapterForTests(
 		>[35],
 	);
 
-	const adapter = service.createContext(mockUser, { threadId: options?.threadId }).executionService;
+	const adapter = service.createContext(mockUser, {
+		threadId: options?.threadId,
+		pushRef: options?.pushRef,
+	}).executionService;
 
 	return {
 		adapter,
@@ -6094,6 +6287,8 @@ function createRunAdapterForTests(
 		mockTelemetry,
 		mockWorkflowRunner,
 		mockWorkflowHistoryService,
+		getFromContainer,
+		engineV2Dispatcher,
 	};
 }
 
@@ -6174,6 +6369,110 @@ describe('createExecutionAdapter run()', () => {
 		const result = await adapter.run('wf-1');
 
 		expect(result.binaryOutputNodeNames).toEqual(['Convert to File']);
+	});
+
+	describe('output files', () => {
+		const runFileOutput = async (allowSendingParameterValues: boolean) => {
+			const fileTask = makeTaskData([{}]);
+			fileTask.data!.main[0]![0].binary = { data: { data: 'aGk=', mimeType: 'text/plain' } };
+			const { adapter, mockExecutionPersistence } = createRunAdapterForTests(
+				{ id: 'wf-1', nodes: [] },
+				{
+					execution: makeExecution({
+						status: 'success',
+						runData: { 'Convert to File': [fileTask] },
+						lastNodeExecuted: 'Convert to File',
+					}),
+					allowSendingParameterValues,
+				},
+			);
+			const storeOutputFile = vi.fn(async () => ({
+				fileId: 'file-1',
+				fileName: 'out.txt',
+				mimeType: 'text/plain',
+				sizeBytes: 2,
+			}));
+			const result = await adapter.run('wf-1', undefined, { storeOutputFile });
+			return { result, storeOutputFile, mockExecutionPersistence };
+		};
+
+		it('stores the files of the last node', async () => {
+			const { result, storeOutputFile, mockExecutionPersistence } = await runFileOutput(true);
+
+			expect(storeOutputFile).toHaveBeenCalledTimes(1);
+			expect(result.files).toEqual([expect.objectContaining({ fileId: 'file-1' })]);
+			// The files come from the execution that the result read, without a second load.
+			expect(mockExecutionPersistence.findSingleExecution).toHaveBeenCalledTimes(1);
+		});
+
+		it('stores no files when parameter values must not reach the model', async () => {
+			const { result, storeOutputFile } = await runFileOutput(false);
+
+			expect(storeOutputFile).not.toHaveBeenCalled();
+			expect(result).not.toHaveProperty('files');
+		});
+	});
+
+	it('does not start a run with files when the workflow has no trigger', async () => {
+		const { adapter, mockWorkflowRunner } = createRunAdapterForTests(
+			{ id: 'wf-1', nodes: [] },
+			{ execution: makeExecution({ status: 'success' }) },
+		);
+
+		await expect(
+			adapter.run('wf-1', undefined, {
+				binary: { data: { data: 'filesystem-v2', id: 'filesystem-v2:a', mimeType: 'image/png' } },
+			}),
+		).rejects.toThrow('This workflow has no trigger node, so a run cannot take files');
+		expect(mockWorkflowRunner.run).not.toHaveBeenCalled();
+	});
+
+	describe('binary data access of a run', () => {
+		const conversationFileId = 'filesystem-v2:agents/assistant/attachments/file-1/binary_data/b1';
+		const foreignId = 'filesystem-v2:workflows/other-wf/executions/9/binary_data/b2';
+		const foreignBinary = { data: 'filesystem-v2', id: foreignId, mimeType: 'text/plain' };
+		const triggerWorkflow = {
+			id: 'wf-1',
+			nodes: [
+				{ name: 'Trigger', type: 'n8n-nodes-base.manualTrigger', typeVersion: 1, position: [0, 0] },
+			],
+			connections: {},
+			// Pin data can name any stored binary, so it must not get a grant.
+			pinData: { Other: [{ json: {}, binary: { data: foreignBinary } }] },
+		};
+
+		it('grants the run exactly the files that the caller resolved', async () => {
+			const { adapter, mockWorkflowRunner } = createRunAdapterForTests(triggerWorkflow, {
+				execution: makeExecution({ status: 'success' }),
+			});
+
+			await adapter.run(
+				'wf-1',
+				// A binary in the input JSON comes from the model, so it must not get a grant.
+				{ file: foreignBinary },
+				{
+					binary: {
+						data: { data: 'filesystem-v2', id: conversationFileId, mimeType: 'text/plain' },
+					},
+				},
+			);
+
+			const runData = mockWorkflowRunner.run.mock.calls[0][0];
+			expect(runData.binaryDataAccess).toEqual([conversationFileId]);
+			expect(runData.executionData.binaryDataAccess).toEqual([conversationFileId]);
+		});
+
+		it('grants nothing to a run without files', async () => {
+			const { adapter, mockWorkflowRunner } = createRunAdapterForTests(triggerWorkflow, {
+				execution: makeExecution({ status: 'success' }),
+			});
+
+			await adapter.run('wf-1', { file: foreignBinary });
+
+			const runData = mockWorkflowRunner.run.mock.calls[0][0];
+			expect(runData.binaryDataAccess).toBeUndefined();
+			expect(runData.executionData?.binaryDataAccess).toBeUndefined();
+		});
 	});
 
 	it('forces save settings so the agent can read the result back', async () => {
@@ -6472,6 +6771,35 @@ describe('createExecutionAdapter run()', () => {
 		);
 	});
 
+	it('tracks a failed builder execution without the error text when the instance must not send content', async () => {
+		const { adapter, mockTelemetry } = createRunAdapterForTests(
+			{ id: 'wf-1', nodes: [] },
+			{
+				execution: makeExecution({ status: 'error', error: { message: 'boom' } }),
+				threadId: 'thread-1',
+				canSendTelemetryContent: false,
+			},
+		);
+
+		await adapter.run('wf-1');
+
+		expect(mockTelemetry.track.mock.calls).toStrictEqual([
+			[
+				TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
+				{
+					user_id: 'user-1',
+					thread_id: 'thread-1',
+					workflow_id: 'wf-1',
+					executed_by: 'ai',
+					pinned_node_count: 0,
+					exec_type: 'manual',
+					run_kind: 'execution',
+					status: 'error',
+				},
+			],
+		]);
+	});
+
 	it('scrubs secrets and PII from the tracked execution error', async () => {
 		const { adapter, mockTelemetry } = createRunAdapterForTests(
 			{ id: 'wf-1', nodes: [], connections: {}, settings: {} },
@@ -6494,7 +6822,8 @@ describe('createExecutionAdapter run()', () => {
 		);
 		expect(tracked?.[1].error).not.toContain('jane.doe@example.com');
 		expect(tracked?.[1].error).not.toContain('sk-ant-api03');
-		expect(tracked?.[1].error).toContain('[REDACTED]');
+		expect(tracked?.[1].error).toContain('[REDACTED:email]');
+		expect(tracked?.[1].error).toContain('[REDACTED:secret]');
 	});
 
 	it('keeps upstream error details out of telemetry even when the privacy setting allows them', async () => {
@@ -6540,6 +6869,8 @@ describe('createExecutionAdapter run()', () => {
 
 		await expect(adapter.run('wf-1', undefined, { timeout: 1 })).resolves.toMatchObject({
 			status: 'error',
+			error: 'Execution timed out after 1ms and was cancelled',
+			cancelled: true,
 		});
 
 		expect(mockActiveExecutions.stopExecution).toHaveBeenCalledWith(
@@ -6579,6 +6910,7 @@ describe('createExecutionAdapter run()', () => {
 		await expect(runPromise).resolves.toMatchObject({
 			status: 'error',
 			error: 'Execution was cancelled',
+			cancelled: true,
 		});
 
 		expect(mockActiveExecutions.stopExecution).toHaveBeenCalledWith(
@@ -6929,7 +7261,7 @@ describe('createExecutionAdapter run()', () => {
 			parameters: {},
 			position: [0, 0],
 		};
-		const { adapter, mockWorkflowRunner, mockExecutionPersistence, mockTelemetry } =
+		const { adapter, mockWorkflowRunner, getFromContainer, mockTelemetry } =
 			createRunAdapterForTests(
 				{ id: 'wf-1', settings: { errorWorkflow: 'error-wf-1' }, nodes: [scheduleNode] },
 				{
@@ -6956,7 +7288,7 @@ describe('createExecutionAdapter run()', () => {
 		vi.mocked(Container.get).mockImplementation(((token: unknown) =>
 			token === CredentialsPermissionChecker
 				? checker
-				: mockExecutionPersistence) as typeof Container.get);
+				: getFromContainer(token)) as typeof Container.get);
 
 		const result = await adapter.run('wf-1');
 
@@ -6981,7 +7313,7 @@ describe('createExecutionAdapter run()', () => {
 
 	it('refuses a run the user cannot make through their own access, before it starts', async () => {
 		const node = { id: 'n1', name: 'Send', type: 'n8n-nodes-base.slack', typeVersion: 1 };
-		const { adapter, mockWorkflowRunner, mockExecutionPersistence, mockTelemetry } =
+		const { adapter, mockWorkflowRunner, getFromContainer, mockTelemetry } =
 			createRunAdapterForTests({ id: 'wf-1', nodes: [node] }, { threadId: 'thread-1' });
 		const checker = mock<CredentialsPermissionChecker>();
 		const message = 'Node "Send" uses the credential "Bot", which you cannot use';
@@ -6990,7 +7322,7 @@ describe('createExecutionAdapter run()', () => {
 		vi.mocked(Container.get).mockImplementation(((token: unknown) =>
 			token === CredentialsPermissionChecker
 				? checker
-				: mockExecutionPersistence) as typeof Container.get);
+				: getFromContainer(token)) as typeof Container.get);
 
 		await expect(adapter.run('wf-1')).resolves.toEqual({
 			executionId: '',
@@ -7262,7 +7594,7 @@ describe('createExecutionAdapter runStep()', () => {
 		vi.mocked(Container.get).mockImplementation(((token: unknown) =>
 			token === CredentialsPermissionChecker
 				? checker
-				: harness.mockExecutionPersistence) as typeof Container.get);
+				: harness.getFromContainer(token)) as typeof Container.get);
 		const runStep = harness.adapter.runStep as NonNullable<typeof harness.adapter.runStep>;
 
 		await expect(runStep('wf-1', 'Send', undefined)).resolves.toMatchObject({
@@ -7345,7 +7677,7 @@ describe('createExecutionAdapter runStep()', () => {
 		vi.mocked(Container.get).mockImplementation(((token: unknown) =>
 			token === WorkflowVersionedSettingsService
 				? versionedSettings
-				: harness.mockExecutionPersistence) as typeof Container.get);
+				: harness.getFromContainer(token)) as typeof Container.get);
 		const runStep = harness.adapter.runStep as NonNullable<typeof harness.adapter.runStep>;
 
 		await runStep('wf-1', 'Send', { versionId: 'v-old' });
@@ -8154,21 +8486,25 @@ describe('createExecutionAdapter on engine v2', () => {
 		},
 	};
 
+	const pausedOutcome: EngineV2RunOutcome = { kind: 'paused' };
+
 	beforeEach(() => {
 		vi.clearAllMocks();
 	});
 
-	/**
-	 * A harness whose runner starts a v2 run. `statuses` are what the data plane
-	 * reports on each status read, the last one repeating.
-	 */
+	/** `statuses` are what the data plane reports on each status read, the last one repeating. */
 	function createV2Harness(options?: {
 		statuses?: string[];
 		execution?: ReturnType<typeof makeExecution>;
 		readable?: boolean;
+		outcome?: EngineV2RunOutcome;
+		threadId?: string;
+		pushRef?: string;
 	}) {
 		const harness = createRunAdapterForTests(v2Workflow, {
 			execution: makeExecution({ status: 'success' }),
+			threadId: options?.threadId,
+			pushRef: options?.pushRef,
 		});
 		harness.mockWorkflowRunner.run.mockResolvedValue(V2_ID);
 
@@ -8180,7 +8516,7 @@ describe('createExecutionAdapter on engine v2', () => {
 			access: unknown,
 			readOptions?: { includeData?: boolean },
 		) => {
-			// The viewer reads check access with a function, the status polls with a list.
+			// The viewer reads check access with a function, the status reads with a list.
 			if (options?.readable === false && typeof access === 'function') return undefined;
 			if (readOptions?.includeData === false) {
 				return { id, workflowId: 'wf-1', status: nextStatus() };
@@ -8192,16 +8528,26 @@ describe('createExecutionAdapter on engine v2', () => {
 		dataPlane.isAvailable.mockReturnValue(true);
 		dataPlane.cancelExecution.mockResolvedValue({ cancelled: true, finishedAt: new Date() });
 		const executionList = mock<ExecutionListService>();
+		harness.engineV2Dispatcher.routesToEngineV2.mockReturnValue(true);
+		const engineV2Runs = mock<EngineV2RunAwaiter>();
+		engineV2Runs.runAndWait.mockImplementation(async (runData) => {
+			await harness.mockWorkflowRunner.run(runData);
+			return {
+				executionId: V2_ID as ExecutionIdV2,
+				outcome: options?.outcome ?? { kind: 'finished', status: 'success' },
+			};
+		});
 
 		vi.mocked(Container.get).mockImplementation(((token: unknown) => {
 			if (token === EngineV2ExecutionReader) return reader;
 			if (token === EngineDataPlaneProxyService) return dataPlane;
 			if (token === ExecutionListService) return executionList;
-			return harness.mockExecutionPersistence;
+			if (token === EngineV2RunAwaiter) return engineV2Runs;
+			return harness.getFromContainer(token);
 		}) as typeof Container.get);
 
 		const runStep = harness.adapter.runStep as NonNullable<typeof harness.adapter.runStep>;
-		return { ...harness, runStep, reader, dataPlane, executionList };
+		return { ...harness, runStep, reader, dataPlane, executionList, engineV2Runs };
 	}
 
 	describe('run()', () => {
@@ -8218,66 +8564,326 @@ describe('createExecutionAdapter on engine v2', () => {
 			expect(runData.pinData.Trigger).toBeDefined();
 		});
 
-		it('waits on the data plane and reads the result from it', async () => {
-			const { adapter, reader, mockActiveExecutions, mockExecutionPersistence } = createV2Harness({
-				statuses: ['running', 'success'],
-				execution: makeExecution({
-					status: 'success',
-					runData: { Trigger: [makeTaskData([{}])], Fetch: [makeTaskData([{ id: 1 }])] },
-				}),
-			});
+		it('waits for the end of the run without polling, and reads the result from the data plane', async () => {
+			const { adapter, reader, engineV2Runs, mockActiveExecutions, mockExecutionPersistence } =
+				createV2Harness({
+					execution: makeExecution({
+						status: 'success',
+						runData: { Trigger: [makeTaskData([{}])], Fetch: [makeTaskData([{ id: 1 }])] },
+					}),
+				});
 
 			const result = await adapter.run('wf-1', undefined, {
+				timeout: 300,
 				verificationPinData: { Fetch: [{ id: 1 }] },
 			});
 
 			expect(result).toMatchObject({ executionId: V2_ID, status: 'success' });
-			// Two status polls, then one read of the result.
-			expect(reader.findOne).toHaveBeenCalledTimes(3);
-			expect(reader.findOne).toHaveBeenCalledWith(V2_ID, ['wf-1'], { includeData: false });
-			expect(reader.findOne).toHaveBeenLastCalledWith(V2_ID, expect.any(Function));
+			expect(engineV2Runs.runAndWait).toHaveBeenCalledWith(expect.anything(), {
+				timeoutMs: 300,
+				abortSignal: undefined,
+			});
+			expect(reader.findOne).toHaveBeenCalledTimes(1);
+			expect(reader.findOne).toHaveBeenCalledWith(V2_ID, expect.any(Function));
 			expect(mockActiveExecutions.has).not.toHaveBeenCalled();
 			// No control-plane row exists, so no verification pins are pruned from one.
 			expect(mockExecutionPersistence.findSingleExecution).not.toHaveBeenCalled();
 			expect(mockExecutionPersistence.updateExistingExecution).not.toHaveBeenCalled();
 		});
 
-		it('stops the run on the data plane when the time runs out', async () => {
-			const { adapter, dataPlane } = createV2Harness({ statuses: ['running'] });
+		it('reads the result of a run that pauses, and does not stop the run', async () => {
+			const { adapter, dataPlane, reader } = createV2Harness({
+				outcome: pausedOutcome,
+				execution: makeExecution({ status: 'waiting' }),
+			});
 
 			const result = await adapter.run('wf-1', undefined, { timeout: 300 });
 
-			expect(result).toMatchObject({
-				executionId: V2_ID,
+			expect(result).toMatchObject({ executionId: V2_ID, status: 'waiting' });
+			expect(reader.findOne).not.toHaveBeenCalledWith(V2_ID, ['wf-1'], { includeData: false });
+			expect(dataPlane.cancelExecution).not.toHaveBeenCalled();
+		});
+
+		it.each(['error', 'canceled'] as const)(
+			'reads the result of a run that ends with the %s status, and does not stop the run',
+			async (status) => {
+				const { adapter, dataPlane } = createV2Harness({
+					outcome: { kind: 'finished', status },
+					execution: makeExecution({ status, error: { message: 'Node "Fetch" failed' } }),
+				});
+
+				const result = await adapter.run('wf-1', undefined, { timeout: 300 });
+
+				expect(result).toMatchObject({
+					executionId: V2_ID,
+					error: expect.stringContaining('Node "Fetch" failed'),
+				});
+				expect(dataPlane.cancelExecution).not.toHaveBeenCalled();
+			},
+		);
+
+		it.each(['success', 'waiting'])(
+			'reads the result of a run whose status is %s when the time runs out',
+			async (status) => {
+				const { adapter, dataPlane, reader } = createV2Harness({
+					outcome: { kind: 'timeout' },
+					statuses: [status],
+				});
+
+				const result = await adapter.run('wf-1', undefined, { timeout: 300 });
+
+				expect(result).toMatchObject({ executionId: V2_ID, status: 'success' });
+				expect(reader.findOne).toHaveBeenCalledWith(V2_ID, ['wf-1'], { includeData: false });
+				expect(dataPlane.cancelExecution).not.toHaveBeenCalled();
+			},
+		);
+
+		it.each(['new', 'running'])(
+			'stops the run on the data plane when the time runs out and its status is %s',
+			async (status) => {
+				const { adapter, dataPlane } = createV2Harness({
+					outcome: { kind: 'timeout' },
+					statuses: [status],
+				});
+
+				const result = await adapter.run('wf-1', undefined, { timeout: 300 });
+
+				expect(result).toMatchObject({
+					executionId: V2_ID,
+					status: 'error',
+					error: 'Execution timed out after 300ms and was cancelled',
+				});
+				expect(dataPlane.cancelExecution).toHaveBeenCalledWith(V2_ID);
+			},
+		);
+
+		it.each([
+			[
+				'fails',
+				(reader: ReturnType<typeof createV2Harness>['reader']) =>
+					reader.findOne.mockRejectedValueOnce(new Error('data plane down')),
+			],
+			[
+				'finds no execution',
+				(reader: ReturnType<typeof createV2Harness>['reader']) =>
+					reader.findOne.mockResolvedValueOnce(undefined),
+			],
+		])(
+			'stops the run when the time runs out and the status read %s',
+			async (_name, breakStatusRead) => {
+				const { adapter, dataPlane, reader } = createV2Harness({ outcome: { kind: 'timeout' } });
+				breakStatusRead(reader);
+
+				const result = await adapter.run('wf-1', undefined, { timeout: 300 });
+
+				expect(result).toMatchObject({
+					status: 'error',
+					error: expect.stringContaining('timed out'),
+				});
+				expect(dataPlane.cancelExecution).toHaveBeenCalledWith(V2_ID);
+			},
+		);
+
+		it('stops the run after the status read limit when the time runs out and the read does not answer', async () => {
+			vi.useFakeTimers();
+			onTestFinished(() => {
+				vi.useRealTimers();
+			});
+			const { adapter, dataPlane, reader } = createV2Harness({ outcome: { kind: 'timeout' } });
+			reader.findOne.mockReturnValueOnce(new Promise(() => {}) as never);
+
+			const result = adapter.run('wf-1', undefined, { timeout: 300 });
+			await vi.advanceTimersByTimeAsync(ENGINE_V2_CALL_TIMEOUT_MS - 1);
+			expect(dataPlane.cancelExecution).not.toHaveBeenCalled();
+			await vi.advanceTimersByTimeAsync(1);
+
+			await expect(result).resolves.toMatchObject({
 				status: 'error',
-				error: 'Execution timed out after 300ms and was cancelled',
+				error: expect.stringContaining('timed out'),
 			});
 			expect(dataPlane.cancelExecution).toHaveBeenCalledWith(V2_ID);
 		});
 
 		it('stops the run on the data plane when the caller aborts', async () => {
-			const { adapter, dataPlane } = createV2Harness({ statuses: ['running'] });
+			const { adapter, dataPlane, engineV2Runs } = createV2Harness({
+				outcome: { kind: 'aborted' },
+			});
 			const controller = new AbortController();
 			controller.abort();
 
 			const result = await adapter.run('wf-1', undefined, { abortSignal: controller.signal });
 
-			expect(result).toMatchObject({ status: 'error', error: 'Execution was cancelled' });
+			expect(result).toMatchObject({
+				status: 'error',
+				error: 'Execution was cancelled',
+				cancelled: true,
+			});
+			expect(engineV2Runs.runAndWait).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining({ abortSignal: controller.signal }),
+			);
 			expect(dataPlane.cancelExecution).toHaveBeenCalledWith(V2_ID);
+		});
+
+		it('reports the cancellation after the call limit when the stop does not answer', async () => {
+			vi.useFakeTimers();
+			onTestFinished(() => {
+				vi.useRealTimers();
+			});
+			const { adapter, dataPlane } = createV2Harness({ outcome: { kind: 'aborted' } });
+			dataPlane.cancelExecution.mockReturnValue(new Promise(() => {}));
+
+			let settled = false;
+			const result = adapter
+				.run('wf-1', undefined, { abortSignal: AbortSignal.abort() })
+				.finally(() => (settled = true));
+			await vi.advanceTimersByTimeAsync(ENGINE_V2_CALL_TIMEOUT_MS - 1);
+			expect(settled).toBe(false);
+			await vi.advanceTimersByTimeAsync(1);
+
+			await expect(result).resolves.toMatchObject({
+				status: 'error',
+				error: 'Execution was cancelled',
+			});
+		});
+
+		it('reports the cancellation when the stop fails', async () => {
+			const { adapter, dataPlane } = createV2Harness({ outcome: { kind: 'aborted' } });
+			dataPlane.cancelExecution.mockRejectedValue(new Error('already finished'));
+
+			const result = await adapter.run('wf-1', undefined, {
+				abortSignal: AbortSignal.abort(),
+			});
+
+			expect(result).toMatchObject({ status: 'error', error: 'Execution was cancelled' });
+		});
+
+		it('passes the default 5-minute timeout and the push ref to the engine v2 wait', async () => {
+			const { adapter, engineV2Runs } = createV2Harness({ pushRef: 'push-1' });
+
+			await adapter.run('wf-1', undefined);
+
+			expect(engineV2Runs.runAndWait).toHaveBeenCalledWith(
+				expect.objectContaining({ pushRef: 'push-1' }),
+				{ timeoutMs: 300_000, abortSignal: undefined },
+			);
+		});
+
+		it('tracks the failed run and passes on the error when the engine v2 wait cannot start', async () => {
+			const { adapter, dataPlane, engineV2Runs, mockTelemetry } = createV2Harness({
+				threadId: 'thread-1',
+			});
+			const failure = new OperationalError('Engine v2 could not subscribe to the lifecycle events');
+			engineV2Runs.runAndWait.mockRejectedValue(failure);
+
+			await expect(adapter.run('wf-1', undefined)).rejects.toBe(failure);
+			expect(mockTelemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
+				expect.objectContaining({ workflow_id: 'wf-1', status: 'error', error: failure.message }),
+			);
+			expect(dataPlane.cancelExecution).not.toHaveBeenCalled();
+		});
+
+		it('waits for a run that does not go to engine v2 as for any v1 run', async () => {
+			const {
+				adapter,
+				engineV2Runs,
+				engineV2Dispatcher,
+				mockWorkflowRunner,
+				mockActiveExecutions,
+			} = createV2Harness();
+			engineV2Dispatcher.routesToEngineV2.mockReturnValue(false);
+			mockWorkflowRunner.run.mockResolvedValue('exec-1');
+
+			const result = await adapter.run('wf-1', undefined);
+
+			expect(result).toMatchObject({ executionId: 'exec-1' });
+			expect(mockActiveExecutions.has).toHaveBeenCalledWith('exec-1');
+			expect(engineV2Runs.runAndWait).not.toHaveBeenCalled();
+			expect(Container.get).not.toHaveBeenCalledWith(EngineV2RunAwaiter);
 		});
 	});
 
 	describe('runStep()', () => {
-		it('waits on the data plane for a step run', async () => {
-			const { runStep, reader, mockActiveExecutions } = createV2Harness({
-				statuses: ['running', 'success'],
-			});
+		it('waits for the end of a step run without polling', async () => {
+			const { runStep, reader, engineV2Runs, mockActiveExecutions } = createV2Harness();
 
 			const result = await runStep('wf-1', 'Send', { mockInput: [{ text: 'hello' }] });
 
 			expect(result).toMatchObject({ executionId: V2_ID, status: 'success', inputMode: 'mocked' });
-			expect(reader.findOne).toHaveBeenCalledWith(V2_ID, ['wf-1'], { includeData: false });
+			expect(engineV2Runs.runAndWait).toHaveBeenCalledTimes(1);
+			expect(reader.findOne).not.toHaveBeenCalledWith(V2_ID, ['wf-1'], { includeData: false });
 			expect(mockActiveExecutions.has).not.toHaveBeenCalled();
+		});
+
+		it('reports a step run that pauses as waiting, and does not stop the run', async () => {
+			const { runStep, dataPlane } = createV2Harness({
+				outcome: pausedOutcome,
+				execution: makeExecution({ status: 'waiting' }),
+			});
+
+			const result = await runStep('wf-1', 'Send', { mockInput: [{ text: 'hello' }] });
+
+			expect(result).toMatchObject({ executionId: V2_ID, status: 'waiting' });
+			expect(dataPlane.cancelExecution).not.toHaveBeenCalled();
+		});
+
+		it('stops a step run that still runs when the time runs out', async () => {
+			const { runStep, dataPlane, reader } = createV2Harness({
+				outcome: { kind: 'timeout' },
+				statuses: ['running'],
+			});
+
+			const result = await runStep('wf-1', 'Send', {
+				mockInput: [{ text: 'hello' }],
+				timeout: 300,
+			});
+
+			expect(result).toMatchObject({
+				status: 'error',
+				error: 'Execution timed out after 300ms and was cancelled',
+				cancelled: true,
+			});
+			expect(reader.findOne).toHaveBeenCalledWith(V2_ID, ['wf-1'], { includeData: false });
+			expect(dataPlane.cancelExecution).toHaveBeenCalledWith(V2_ID);
+		});
+
+		it('stops a step run on the data plane when the caller aborts', async () => {
+			const { runStep, dataPlane, engineV2Runs } = createV2Harness({
+				outcome: { kind: 'aborted' },
+			});
+			const controller = new AbortController();
+			controller.abort();
+
+			const result = await runStep('wf-1', 'Send', {
+				mockInput: [{ text: 'hello' }],
+				abortSignal: controller.signal,
+			});
+
+			expect(result).toMatchObject({
+				status: 'error',
+				error: 'Execution was cancelled',
+				cancelled: true,
+			});
+			expect(engineV2Runs.runAndWait).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining({ abortSignal: controller.signal }),
+			);
+			expect(dataPlane.cancelExecution).toHaveBeenCalledWith(V2_ID);
+		});
+
+		it('tracks the failed step run and passes on the error when the engine v2 wait cannot start', async () => {
+			const { runStep, engineV2Runs, mockTelemetry } = createV2Harness({ threadId: 'thread-1' });
+			const failure = new OperationalError('Engine v2 could not subscribe to the lifecycle events');
+			engineV2Runs.runAndWait.mockRejectedValue(failure);
+
+			await expect(runStep('wf-1', 'Send', { mockInput: [{ text: 'hello' }] })).rejects.toBe(
+				failure,
+			);
+			expect(mockTelemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.BUILDER_EXECUTED_WORKFLOW,
+				expect.objectContaining({ run_kind: 'step', status: 'error', error: failure.message }),
+			);
 		});
 
 		it('replays the run data of a past engine v2 execution', async () => {
@@ -8765,7 +9371,6 @@ describe('resolveExperimentGates', () => {
 			setupPanelEnabled: true,
 			setupPanelVariant: 'variant',
 			nodeUsageEnabled: true,
-			nodeContextEnabled: true,
 			folderExplorationEnabled: true,
 			approvalModesEnabled: true,
 			instanceContextEnabled: true,
@@ -8820,7 +9425,6 @@ describe('resolveExperimentGates', () => {
 		await expect(createAdapter().resolveExperimentGates(user)).resolves.toMatchObject({
 			instanceContextEnabled: true,
 			nodeUsageEnabled: false,
-			nodeContextEnabled: true,
 			folderExplorationEnabled: true,
 			assistantSkillsEnabled: true,
 		});
@@ -8833,6 +9437,19 @@ describe('resolveExperimentGates', () => {
 			preferencesNoteVariant: variant,
 		});
 	});
+
+	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	it.each([
+		['variant', true],
+		['control', undefined],
+		[undefined, undefined],
+	])('enables the unpublished workflows reminder hand-off for %s: %s', async (variant, enabled) => {
+		stubContainer(variant ? { [UNPUBLISHED_WORKFLOWS_REMINDER_FLAG]: variant } : {});
+
+		const gates = await createAdapter().resolveExperimentGates(user);
+		expect(gates.unpublishedWorkflowsReminderEnabled).toBe(enabled);
+	});
+	// EOF Experiment cleanup
 
 	it('disables experiment gates for control variants', async () => {
 		stubContainer({
@@ -8853,7 +9470,6 @@ describe('resolveExperimentGates', () => {
 			setupPanelEnabled: false,
 			setupPanelVariant: 'control',
 			nodeUsageEnabled: false,
-			nodeContextEnabled: true,
 			folderExplorationEnabled: true,
 			approvalModesEnabled: false,
 			instanceContextEnabled: true,
@@ -8928,7 +9544,6 @@ describe('resolveExperimentGates', () => {
 			conciseStyleEnabled: false,
 			setupPanelEnabled: false,
 			nodeUsageEnabled: false,
-			nodeContextEnabled: true,
 			folderExplorationEnabled: true,
 			approvalModesEnabled: false,
 			instanceContextEnabled: true,
@@ -8949,7 +9564,6 @@ describe('resolveExperimentGates', () => {
 			conciseStyleEnabled: false,
 			setupPanelEnabled: false,
 			nodeUsageEnabled: false,
-			nodeContextEnabled: true,
 			folderExplorationEnabled: true,
 			approvalModesEnabled: false,
 			instanceContextEnabled: true,
@@ -10314,7 +10928,7 @@ describe('createContext: customMcpServerService', () => {
 			}
 			if (token === McpServersService) return servers;
 			if (token === McpServerToolsService) return tools;
-			if (token === CustomMcpServersFlagGate) return { assertEnabled: async () => {} };
+			if (token === CustomMcpServersGate) return { assertEnabled: async () => {} };
 			return get(token);
 		}) as typeof get);
 		return { servers, tools };

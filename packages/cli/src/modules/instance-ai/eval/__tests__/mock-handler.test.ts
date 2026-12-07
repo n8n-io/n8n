@@ -114,6 +114,7 @@ import type { IHttpRequestOptions, INode } from 'n8n-workflow';
 
 import {
 	buildDateAnchors,
+	cloneMockResponse,
 	createLlmMockHandler,
 	extractDateFilterConstraints,
 	findDateFilterViolations,
@@ -305,6 +306,21 @@ describe('createLlmMockHandler', () => {
 		const result = await callHandler(handler);
 
 		expect((result.body as Buffer).length).toBeGreaterThanOrEqual(64 * 1024);
+	});
+
+	it('should keep a binary response at the largest size the run allows', async () => {
+		llmSubmits({
+			type: 'binary',
+			contentType: 'image/png',
+			filename: 'big.png',
+			sizeHint: 'large',
+		});
+		const handler = createLlmMockHandler({ largestBinary: 'medium' });
+		const result = await callHandler(handler);
+
+		const size = (result.body as Buffer).length;
+		expect(size).toBeGreaterThanOrEqual(64 * 1024);
+		expect(size).toBeLessThan(96 * 1024);
 	});
 
 	it('should use default filename and content-type for binary when omitted', async () => {
@@ -534,6 +550,23 @@ describe('createLlmMockHandler', () => {
 		// … but the first caller's mutation must not leak into it.
 		expect(second.body).toEqual({ items: [{ id: 1 }] });
 		expect(second.body).not.toBe(first.body);
+	});
+
+	it('keeps a header list of the cached response when a caller changes its copy', () => {
+		const cached = {
+			body: { ok: true },
+			headers: { 'content-type': 'application/json', 'set-cookie': ['a=1', 'b=2'] },
+			statusCode: 200,
+		};
+
+		const copy = cloneMockResponse(cached);
+		const cookies = copy.headers['set-cookie'];
+		if (!Array.isArray(cookies)) throw new Error('set-cookie must stay a list');
+		cookies.push('c=3');
+
+		expect(copy.headers['set-cookie']).toEqual(['a=1', 'b=2', 'c=3']);
+		expect(cached.headers['set-cookie']).toEqual(['a=1', 'b=2']);
+		expect(cloneMockResponse(cached).headers['set-cookie']).toEqual(['a=1', 'b=2']);
 	});
 
 	it('lets timers run before it serves a cached repeat, like a real request', async () => {
@@ -1069,6 +1102,27 @@ describe('prompt construction', () => {
 		);
 	});
 
+	it('should anchor the dates to the clock the run pins', async () => {
+		llmSubmits({ type: 'json', body: {} });
+		const handler = createLlmMockHandler({ now: new Date('2027-09-13T07:00:00Z') });
+
+		await handler(baseRequest, baseNode);
+
+		expect(mockGenerate.mock.calls[0][0]).toContain('- today: 2027-09-13');
+	});
+
+	it('should take today in the time zone the run pins', async () => {
+		llmSubmits({ type: 'json', body: {} });
+		const handler = createLlmMockHandler({
+			now: new Date('2027-09-13T00:00:00Z'),
+			timeZone: 'America/New_York',
+		});
+
+		await handler(baseRequest, baseNode);
+
+		expect(mockGenerate.mock.calls[0][0]).toContain('- today: 2027-09-12');
+	});
+
 	it('should add GraphQL format guidance for /graphql endpoints', async () => {
 		llmSubmits({ type: 'json', body: { data: { viewer: { id: '1' } } } });
 		const handler = createLlmMockHandler();
@@ -1447,6 +1501,21 @@ describe('date-filter validation helpers', () => {
 		it('ignores dates far outside the present (not test windows)', () => {
 			const body = { since: '2019-01-01T00:00:00.000Z' };
 			expect(extractDateFilterConstraints(body)).toHaveLength(0);
+		});
+
+		it('reads the present from a pinned clock when one is given', () => {
+			const pinned = new Date('2019-01-15T00:00:00.000Z');
+			const body = { since: '2019-01-01T00:00:00.000Z' };
+
+			const constraints = extractDateFilterConstraints(body, undefined, pinned);
+
+			expect(constraints.map((c) => c.label)).toEqual(['since']);
+		});
+
+		it('ignores dates far from a pinned clock, even near the real one', () => {
+			const pinned = new Date('2019-01-15T00:00:00.000Z');
+
+			expect(extractDateFilterConstraints({ since: iso(-14) }, undefined, pinned)).toHaveLength(0);
 		});
 	});
 

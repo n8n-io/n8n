@@ -18,10 +18,15 @@ import { publicApiPaginationSchema } from '../pagination/pagination.dto';
  * A saved rule worth a second look: `shadowed` when an earlier rule in the same list already
  * covers it, so it never matches. `notLoaded` when it names a package or type this instance
  * has not loaded, so nothing here uses it yet. `NODES_EXCLUDE` and `NODES_INCLUDE` count too.
+ * `blockedByInstance` when a project `allow` rule is denied by the instance policy for every
+ * type it is the first match for, so it changes nothing. The instance policy is not readable
+ * by a project admin, so the warning carries no instance rule id. Only project-scope responses
+ * return it. A policy document write never does, but this schema is shared with it.
  */
 const ruleWarningSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('shadowed'), ruleId: z.string(), shadowedByRuleId: z.string() }),
 	z.object({ kind: z.literal('notLoaded'), ruleId: z.string() }),
+	z.object({ kind: z.literal('blockedByInstance'), ruleId: z.string() }),
 ]);
 
 /** Plain rule arrays on purpose: a response never re-runs the duplicate-id refinement. */

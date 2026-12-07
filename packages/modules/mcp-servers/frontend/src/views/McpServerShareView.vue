@@ -1,61 +1,35 @@
 <script setup lang="ts">
-import { mcpServerSlugSchema, type McpServerShare } from '@n8n/api-types';
+import {
+	mcpServerSlugSchema,
+	type McpServerShare,
+	type McpServerShareClickClient,
+	type McpServerShareClickMethod,
+} from '@n8n/api-types';
 import { useDocumentTitle } from '@n8n/composables/useDocumentTitle';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
-import { useTelemetry } from '@n8n/composables/useTelemetry';
-import {
-	N8nButton,
-	N8nCard,
-	N8nCopyInput,
-	N8nHeading,
-	N8nIcon,
-	N8nSpinner,
-	N8nText,
-} from '@n8n/design-system';
-import { VIEWS } from '@n8n/frontend-constants/views';
-import {
-	claudeAddConnectorUrl,
-	getMcpClientCatalog,
-	type McpClientId,
-	type McpClientSetup,
-} from '@n8n/frontend-utils/mcpClients';
+import { N8nCard, N8nIcon, N8nLogo, N8nSpinner, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useUsersStore } from '@n8n/stores/users.store';
-import { TELEMETRY_EVENT, type InferTelemetryProps } from '@n8n/telemetry';
-import { computed, markRaw, ref, watch, type Component } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { I18nT } from 'vue-i18n';
-import { useRoute, useRouter } from 'vue-router';
+import { useRoute } from 'vue-router';
 
 import ClaudeIcon from '../assets/client-icons/claude.svg?component';
-import CodexIcon from '../assets/client-icons/codex.svg?component';
 import CursorIcon from '../assets/client-icons/cursor.svg?component';
-import GeminiIcon from '../assets/client-icons/gemini.svg?component';
 import OpenAiIcon from '../assets/client-icons/openai.svg?component';
-import VsCodeIcon from '../assets/client-icons/vscode.svg?component';
-import { getMcpServerPublicShare, getMcpServerShare } from '../mcp-servers.api';
-
-const CLIENT_CLICKED =
-	TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CLICKED_CLIENT_ON_MCP_SERVER_SHARE_PAGE;
-type ClientMethod = InferTelemetryProps<typeof CLIENT_CLICKED>['method'];
-
-const ICONS: Partial<Record<McpClientId, Component>> = {
-	'claude-ai': markRaw(ClaudeIcon),
-	'claude-code': markRaw(ClaudeIcon),
-	codex: markRaw(CodexIcon),
-	cursor: markRaw(CursorIcon),
-	'gemini-cli': markRaw(GeminiIcon),
-	chatgpt: markRaw(OpenAiIcon),
-	vscode: markRaw(VsCodeIcon),
-};
+import McpServerClientSetup from '../components/McpServerClientSetup.vue';
+import {
+	getMcpServerPublicShare,
+	getMcpServerShare,
+	trackMcpServerPublicShareClick,
+} from '../mcp-servers.api';
 
 const i18n = useI18n();
 const route = useRoute();
-const router = useRouter();
 const rootStore = useRootStore();
 const usersStore = useUsersStore();
-const telemetry = useTelemetry();
 const documentTitle = useDocumentTitle();
 
 const share = ref<McpServerShare | null>(null);
@@ -101,29 +75,6 @@ async function load() {
 // The router reuses this page for another slug, so a slug change loads again.
 watch(slug, load, { immediate: true });
 
-const clients = computed(() => {
-	if (!share.value) return new Map<McpClientId, McpClientSetup>();
-	const catalog = getMcpClientCatalog(share.value.serverUrl, { serverName: share.value.slug });
-	return new Map(catalog.flatMap((group) => group.clients).map((client) => [client.id, client]));
-});
-
-const oneClickClients = computed(() => {
-	if (!share.value) return [];
-	const { name, serverUrl } = share.value;
-	return [
-		{ id: 'claude-ai', label: 'Claude', href: claudeAddConnectorUrl(name, serverUrl) },
-		{ id: 'cursor', label: 'Cursor', href: clients.value.get('cursor')?.deepLink },
-		{ id: 'vscode', label: 'VS Code', href: clients.value.get('vscode')?.deepLink },
-	] satisfies Array<{ id: McpClientId; label: string; href?: string }>;
-});
-
-const commandClients = computed(() =>
-	(['claude-code', 'codex', 'gemini-cli'] as const).flatMap((id) => {
-		const client = clients.value.get(id);
-		return client?.installCommand ? [{ ...client, installCommand: client.installCommand }] : [];
-	}),
-);
-
 const failureText = computed(() =>
 	state.value === 'notFound'
 		? {
@@ -136,22 +87,16 @@ const failureText = computed(() =>
 			},
 );
 
-const signInHref = computed(
-	() =>
-		router.resolve({
-			name: VIEWS.SIGNIN,
-			query: { redirect: encodeURIComponent(route.fullPath) },
-		}).href,
-);
+const serverUrl = computed(() => (share.value ? new URL(share.value.serverUrl) : null));
 
-/** `any`: the URL at the top of the page. `other`: the steps for any other client. */
-function trackClient(client: McpClientId | 'any' | 'other', method: ClientMethod) {
-	if (!share.value) return;
-	telemetry.track(CLIENT_CLICKED, {
-		server_id: share.value.id,
-		client,
-		method,
-	});
+function onPublicClick(payload: {
+	client: McpServerShareClickClient;
+	method: McpServerShareClickMethod;
+}) {
+	if (!share.value || signedIn.value) return;
+	void trackMcpServerPublicShareClick(rootStore.restApiContext, share.value.slug, payload).catch(
+		() => undefined,
+	);
 }
 </script>
 
@@ -164,7 +109,7 @@ function trackClient(client: McpClientId | 'any' | 'other', method: ClientMethod
 		<N8nCard v-else-if="state !== 'ready' || !share" :class="$style.card">
 			<div :class="$style.message" data-test-id="mcp-share-not-found">
 				<N8nIcon icon="circle-help" size="xlarge" />
-				<N8nHeading tag="h1" size="large" bold>{{ failureText.title }}</N8nHeading>
+				<N8nText tag="h1" step="lg" bold>{{ failureText.title }}</N8nText>
 				<N8nText color="text-light">{{ failureText.description }}</N8nText>
 			</div>
 		</N8nCard>
@@ -172,10 +117,33 @@ function trackClient(client: McpClientId | 'any' | 'other', method: ClientMethod
 		<N8nCard v-else :class="$style.card">
 			<div :class="$style.body">
 				<header :class="$style.header">
-					<N8nHeading tag="h1" size="xlarge" bold data-test-id="mcp-share-name">
-						{{ share.name }}
-					</N8nHeading>
+					<div :class="$style.pair" aria-hidden="true">
+						<div :class="$style.end">
+							<div :class="[$style.tile, $style.clients]">
+								<ClaudeIcon :class="$style.clientIcon" />
+								<OpenAiIcon :class="[$style.clientIcon, $style.monochrome]" />
+								<CursorIcon :class="[$style.clientIcon, $style.monochrome]" />
+								<N8nIcon icon="mcp" :class="$style.clientIcon" />
+							</div>
+							<N8nText size="xsmall" color="text-light">
+								{{ i18n.baseText('mcpServers.share.pair.client') }}
+							</N8nText>
+						</div>
+						<span :class="$style.connector" />
+						<div :class="$style.end">
+							<div :class="$style.tile">
+								<N8nLogo size="small" :collapsed="true" release-channel="stable" />
+							</div>
+							<N8nText size="xsmall" color="text-light">
+								{{ i18n.baseText('mcpServers.share.pair.n8n') }}
+							</N8nText>
+						</div>
+					</div>
+					<N8nText tag="h1" step="xl" bold data-test-id="mcp-share-name">
+						{{ i18n.baseText('mcpServers.share.heading', { interpolate: { name: share.name } }) }}
+					</N8nText>
 					<N8nText color="text-light" data-test-id="mcp-share-who">
+						{{ i18n.baseText('mcpServers.share.kind') }}
 						<I18nT
 							v-if="share.projectType === 'team' || share.projectName"
 							:keypath="
@@ -196,131 +164,34 @@ function trackClient(client: McpClientId | 'any' | 'other', method: ClientMethod
 							{{ i18n.baseText('mcpServers.share.who.personalUnnamed') }}
 						</template>
 					</N8nText>
+					<span :class="$style.host" data-test-id="mcp-share-host">
+						<N8nIcon
+							v-if="serverUrl?.protocol === 'https:'"
+							icon="lock"
+							size="small"
+							color="success"
+							data-test-id="mcp-share-host-lock"
+						/>
+						{{ serverUrl?.host }}
+					</span>
 					<N8nText v-if="share.canConnect && share.description" tag="p">
 						{{ share.description }}
 					</N8nText>
 				</header>
 
-				<N8nCopyInput
-					:value="share.serverUrl"
-					:label="i18n.baseText('mcpServers.share.serverUrl')"
-					size="medium"
-					@copy="trackClient('any', 'copy_url')"
-				/>
-
 				<section :class="$style.section">
-					<N8nHeading tag="h2" size="medium" bold>
-						{{ i18n.baseText('mcpServers.share.oneClick.title') }}
-					</N8nHeading>
-					<div :class="$style.buttons">
-						<N8nButton
-							v-for="(client, index) in oneClickClients"
-							:key="client.id"
-							:variant="index === 0 ? 'solid' : 'outline'"
-							:href="client.href"
-							:target="client.id === 'claude-ai' ? '_blank' : undefined"
-							:rel="client.id === 'claude-ai' ? 'noopener noreferrer' : undefined"
-							:data-test-id="`mcp-share-add-${client.id}`"
-							:data-attr="`mcp-share-add-${client.id}`"
-							@click="trackClient(client.id, 'deep_link')"
-						>
-							<component :is="ICONS[client.id]" :class="$style.brandIcon" />
-							{{
-								i18n.baseText('mcpServers.share.addTo', { interpolate: { client: client.label } })
-							}}
-						</N8nButton>
-					</div>
-					<N8nText size="small" color="text-light">
-						{{ i18n.baseText('mcpServers.share.oneClick.afterAdd') }}
-					</N8nText>
-					<N8nText size="small" color="text-light">
-						{{ i18n.baseText('mcpServers.share.claude.manual') }}
-					</N8nText>
-					<N8nText size="small" color="text-light">
-						{{ i18n.baseText('mcpServers.share.claude.plans') }}
-					</N8nText>
-				</section>
-
-				<section :class="$style.section">
-					<N8nHeading tag="h2" size="medium" bold>
-						{{ i18n.baseText('mcpServers.share.command.title') }}
-					</N8nHeading>
-					<div
-						v-for="client in commandClients"
-						:key="client.id"
-						:class="$style.client"
-						:data-test-id="`mcp-share-command-${client.id}`"
-					>
-						<div :class="$style.clientName">
-							<component :is="ICONS[client.id]" :class="$style.brandIcon" />
-							<N8nText bold>{{ client.name }}</N8nText>
-						</div>
-						<N8nCopyInput
-							:value="client.installCommand"
-							:label="client.name"
-							size="medium"
-							@copy="trackClient(client.id, 'copy_command')"
-						/>
-						<template v-if="client.id === 'codex' && client.authCommand">
-							<N8nText size="small" color="text-light">
-								{{ i18n.baseText('mcpServers.share.command.signIn.codex') }}
-							</N8nText>
-							<N8nCopyInput
-								:value="client.authCommand"
-								:label="client.name"
-								size="medium"
-								@copy="trackClient(client.id, 'copy_sign_in_command')"
-							/>
-						</template>
-						<N8nText v-else-if="client.id === 'claude-code'" size="small" color="text-light">
-							{{ i18n.baseText('mcpServers.share.command.signIn.claudeCode') }}
-						</N8nText>
-						<N8nText v-else-if="client.id === 'gemini-cli'" size="small" color="text-light">
-							{{
-								i18n.baseText('mcpServers.share.command.signIn.geminiCli', {
-									interpolate: { name: share.slug },
-								})
-							}}
-						</N8nText>
-					</div>
-				</section>
-
-				<section :class="$style.section">
-					<N8nHeading tag="h2" size="medium" bold>
-						{{ i18n.baseText('mcpServers.share.other.title') }}
-					</N8nHeading>
-					<div :class="$style.client" data-test-id="mcp-share-steps-chatgpt">
-						<div :class="$style.clientName">
-							<component :is="ICONS.chatgpt" :class="$style.brandIcon" />
-							<N8nText bold>ChatGPT</N8nText>
-						</div>
-						<N8nText size="small">{{ i18n.baseText('mcpServers.share.chatgpt.steps') }}</N8nText>
-						<N8nCopyInput
-							:value="share.serverUrl"
-							:label="i18n.baseText('mcpServers.share.serverUrl')"
-							size="medium"
-							@copy="trackClient('chatgpt', 'copy_url')"
-						/>
-						<N8nText size="small" color="text-light">
-							{{ i18n.baseText('mcpServers.share.chatgpt.plans') }}
-						</N8nText>
-					</div>
-					<div :class="$style.client" data-test-id="mcp-share-steps-other">
-						<N8nText bold>{{ i18n.baseText('mcpServers.share.other.name') }}</N8nText>
-						<N8nText size="small">{{ i18n.baseText('mcpServers.share.other.steps') }}</N8nText>
-						<N8nCopyInput
-							:value="share.serverUrl"
-							:label="i18n.baseText('mcpServers.share.serverUrl')"
-							size="medium"
-							@copy="trackClient('other', 'copy_url')"
-						/>
-					</div>
+					<McpServerClientSetup
+						:server="share"
+						surface="share_page"
+						:signed-in="signedIn"
+						@public-click="onPublicClick"
+					/>
 				</section>
 
 				<section v-if="share.canConnect" :class="$style.section" data-test-id="mcp-share-tools">
-					<N8nHeading tag="h2" size="medium" bold>
+					<N8nText tag="h2" step="md" bold>
 						{{ i18n.baseText('mcpServers.share.tools.title') }}
-					</N8nHeading>
+					</N8nText>
 					<N8nText v-if="share.tools.length === 0" size="small" color="text-light">
 						{{ i18n.baseText('mcpServers.share.tools.empty') }}
 					</N8nText>
@@ -329,17 +200,6 @@ function trackClient(client: McpClientId | 'any' | 'other', method: ClientMethod
 						<N8nText size="small" color="text-light">{{ tool.description }}</N8nText>
 					</div>
 				</section>
-				<div v-else-if="!signedIn" :class="$style.signIn">
-					<N8nButton
-						variant="outline"
-						icon="lock"
-						:href="signInHref"
-						data-test-id="mcp-share-sign-in"
-						data-attr="mcp-share-sign-in"
-					>
-						{{ i18n.baseText('mcpServers.share.signIn') }}
-					</N8nButton>
-				</div>
 			</div>
 		</N8nCard>
 	</div>
@@ -392,8 +252,7 @@ function trackClient(client: McpClientId | 'any' | 'other', method: ClientMethod
 }
 
 .header,
-.section,
-.client {
+.section {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--2xs);
@@ -405,27 +264,84 @@ function trackClient(client: McpClientId | 'any' | 'other', method: ClientMethod
 	border-top: var(--border);
 }
 
-.buttons {
-	display: flex;
-	flex-wrap: wrap;
-	gap: var(--spacing--2xs);
+.header {
+	align-items: center;
+	text-align: center;
 }
 
-.clientName {
+.pair {
+	--tile-size: calc(var(--spacing--2xl) + var(--spacing--2xs));
+
 	display: flex;
+	align-items: flex-start;
+	margin-bottom: var(--spacing--xs);
+}
+
+.end {
+	display: flex;
+	flex-direction: column;
 	align-items: center;
-	gap: var(--spacing--2xs);
+	gap: var(--spacing--3xs);
+	width: calc(var(--spacing--2xl) * 2);
+}
+
+.tile {
+	display: grid;
+	place-items: center;
+	width: var(--tile-size);
+	height: var(--tile-size);
+	border: var(--border);
+	border-radius: var(--radius--sm);
+	background: var(--background--subtle);
+}
+
+.clients {
+	grid-template-columns: 1fr 1fr;
+	gap: var(--spacing--3xs);
+	padding: var(--spacing--2xs);
+}
+
+.clientIcon {
+	width: var(--spacing--sm);
+	height: var(--spacing--sm);
+	color: var(--text-color);
+}
+
+.monochrome path {
+	fill: currentColor;
+}
+
+.connector {
+	position: relative;
+	width: var(--spacing--3xl);
+	margin-top: calc(var(--tile-size) / 2);
+	border-top: 2px dashed var(--border-color);
+
+	&::after {
+		content: '';
+		position: absolute;
+		top: calc(-1 * var(--spacing--3xs));
+		left: 50%;
+		width: var(--spacing--2xs);
+		height: var(--spacing--2xs);
+		margin-left: calc(-1 * var(--spacing--4xs));
+		border-radius: 50%;
+		background: var(--color--success);
+	}
+}
+
+.host {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--spacing--4xs);
+	font-family: var(--font-family--monospace);
+	font-size: var(--font-size--2xs);
+	color: var(--text-color--subtle);
 }
 
 // The base style of `strong` is the medium weight, too close to the regular text to show.
 .emphasis {
 	font-weight: var(--font-weight--bold);
-}
-
-.brandIcon {
-	width: var(--spacing--sm);
-	height: var(--spacing--sm);
-	flex-shrink: 0;
 }
 
 .tool {
@@ -439,12 +355,5 @@ function trackClient(client: McpClientId | 'any' | 'other', method: ClientMethod
 .toolName {
 	font-family: var(--font-family--monospace);
 	overflow-wrap: anywhere;
-}
-
-.signIn {
-	display: flex;
-	justify-content: center;
-	padding-top: var(--spacing--md);
-	border-top: var(--border);
 }
 </style>

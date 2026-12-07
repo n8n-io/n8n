@@ -30,6 +30,7 @@ import type { McpConfig } from '../mcp.config';
 import type { McpSettingsService } from '../mcp.settings.service';
 import type { UrlService } from '@n8n/backend-services';
 
+import { CustomMcpServersGate } from '@n8n/backend-module-mcp-servers';
 import { Container } from '@n8n/di';
 
 import { CommunityPackagesConfig } from '@/modules/community-packages/community-packages.config';
@@ -89,6 +90,10 @@ describe('McpProtectedResource', () => {
 		Container.set(
 			AiPreferenceSettingsService,
 			mock<AiPreferenceSettingsService>({ isEnabled: true }),
+		);
+		Container.set(
+			CustomMcpServersGate,
+			mock<CustomMcpServersGate>({ isEnabled: vi.fn().mockResolvedValue(true) }),
 		);
 	});
 
@@ -303,6 +308,58 @@ describe('McpProtectedResource', () => {
 			expect(resource.scopes).not.toContain('agent:write');
 			expect(await resource.getScopeTools()).not.toHaveProperty('agent:read');
 			expect(await resource.getScopeTools()).not.toHaveProperty('agent:write');
+		});
+
+		it('exposes custom MCP server scopes and tools when the module is active and flag is on', async () => {
+			const scopeTools = await resource.getScopeTools();
+
+			expect(resource.scopes).toContain('mcpServer:read');
+			expect(resource.scopes).toContain('mcpServer:write');
+			expect(scopeTools['mcpServer:read']).toEqual([
+				'list_custom_mcp_servers',
+				'get_custom_mcp_server',
+			]);
+			expect(scopeTools['mcpServer:write']).toEqual(
+				expect.arrayContaining([
+					'list_custom_mcp_servers',
+					'get_custom_mcp_server',
+					'create_custom_mcp_server',
+					'add_custom_mcp_server_workflow_tools',
+				]),
+			);
+		});
+
+		it('withholds custom MCP server scopes and tools when the flag is off', async () => {
+			Container.set(
+				CustomMcpServersGate,
+				mock<CustomMcpServersGate>({ isEnabled: vi.fn().mockResolvedValue(false) }),
+			);
+
+			const advertisedScopes = await resource.getAdvertisedScopes();
+			const scopeTools = await resource.getScopeTools();
+
+			expect(advertisedScopes).not.toContain('mcpServer:read');
+			expect(advertisedScopes).not.toContain('mcpServer:write');
+			expect(scopeTools).not.toHaveProperty('mcpServer:read');
+			expect(scopeTools).not.toHaveProperty('mcpServer:write');
+		});
+
+		it('advertises custom MCP server scopes when the module is active and flag is on', async () => {
+			const advertisedScopes = await resource.getAdvertisedScopes();
+
+			expect(advertisedScopes).toContain('mcpServer:read');
+			expect(advertisedScopes).toContain('mcpServer:write');
+		});
+
+		it('drops custom MCP server scopes when the mcp-servers module is inactive', async () => {
+			moduleRegistry.isActive.mockImplementation((name) => name !== 'mcp-servers');
+
+			expect(resource.scopes).not.toContain('mcpServer:read');
+			expect(resource.scopes).not.toContain('mcpServer:write');
+			expect(await resource.getAdvertisedScopes()).not.toContain('mcpServer:read');
+			expect(await resource.getAdvertisedScopes()).not.toContain('mcpServer:write');
+			expect(await resource.getScopeTools()).not.toHaveProperty('mcpServer:read');
+			expect(await resource.getScopeTools()).not.toHaveProperty('mcpServer:write');
 		});
 	});
 
@@ -571,6 +628,31 @@ describe('McpProtectedResource', () => {
 					'breakingChanges:list': READ_TOOLS,
 					'breakingChanges:migrate': ALL_TOOLS,
 				});
+			});
+		});
+
+		describe('custom MCP server scopes', () => {
+			beforeEach(() => {
+				hasGlobalScope.mockReturnValue(true);
+			});
+
+			it('offers both scopes when the module is active and the flag is on', async () => {
+				const scopes = await resource.getGrantableScopes(user);
+
+				expect(scopes).toContain('mcpServer:read');
+				expect(scopes).toContain('mcpServer:write');
+			});
+
+			it('withholds both scopes at consent when the feature flag is off', async () => {
+				Container.set(
+					CustomMcpServersGate,
+					mock<CustomMcpServersGate>({ isEnabled: vi.fn().mockResolvedValue(false) }),
+				);
+
+				const scopes = await resource.getGrantableScopes(user);
+
+				expect(scopes).not.toContain('mcpServer:read');
+				expect(scopes).not.toContain('mcpServer:write');
 			});
 		});
 	});

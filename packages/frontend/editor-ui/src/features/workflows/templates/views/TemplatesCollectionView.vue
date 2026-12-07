@@ -15,7 +15,8 @@ import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { useI18n } from '@n8n/i18n';
 
-import { N8nHeading, N8nLoading, N8nMarkdown, N8nText } from '@n8n/design-system';
+import { N8nMarkdown, N8nText } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 const externalHooks = useExternalHooks();
 const templatesStore = useTemplatesStore();
 const nodeTypesStore = useNodeTypesStore();
@@ -117,9 +118,9 @@ onMounted(async () => {
 		<template #header>
 			<div v-if="!notFoundError" :class="$style.wrapper">
 				<div :class="$style.title">
-					<N8nHeading v-if="collection && collection.name" tag="h1" size="2xlarge">
+					<N8nText v-if="collection && collection.name" tag="h1" step="2xl">
 						{{ collection.name }}
-					</N8nHeading>
+					</N8nText>
 					<N8nText v-if="collection && collection.name" color="text-base" size="small">
 						{{ i18n.baseText('templates.collection') }}
 					</N8nText>
