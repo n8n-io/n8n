@@ -1,14 +1,39 @@
 import type { Logger } from '@n8n/backend-common';
 import { QueryFailedError } from '@n8n/typeorm';
 import type { ErrorEvent } from '@sentry/core';
-import { captureException, withIsolationScope } from '@sentry/node';
+import { captureException, init, withIsolationScope } from '@sentry/node';
+import type { NodeOptions } from '@sentry/node';
 import { AxiosError } from 'axios';
-import { ApplicationError, BaseError, ExpressionError, NodeOperationError } from 'n8n-workflow';
+import {
+	ApplicationError,
+	ExpressionError,
+	ManualExecutionCancelledError,
+	NodeOperationError,
+} from 'n8n-workflow';
+import {
+	BaseError,
+	ConflictError,
+	ContentTooLargeError,
+	InternalServerError,
+	LockedError,
+	OperationalError,
+	ServiceUnavailableError,
+	TooManyRequestsError,
+	UnexpectedError,
+	UnprocessableRequestError,
+	UnsupportedMediaTypeError,
+	UserError,
+} from '@n8n/errors';
 import type { INode } from 'n8n-workflow';
 import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
-import { ErrorReporter, normalizeFrameFilename } from '../error-reporter';
+import {
+	ErrorReporter,
+	MAX_SEEN_ERRORS,
+	normalizeFrameFilename,
+	shouldReportError,
+} from '../error-reporter';
 
 const { isolationScopeMock } = vi.hoisted(() => ({
 	isolationScopeMock: {
@@ -23,9 +48,17 @@ vi.mock('@sentry/node', () => ({
 	setUser: vi.fn(),
 	captureException: vi.fn(),
 	withIsolationScope: vi.fn((fn: (scope: unknown) => unknown) => fn(isolationScopeMock)),
-	requestDataIntegration: vi.fn(),
-	rewriteFramesIntegration: vi.fn(),
-	httpIntegration: vi.fn(),
+	eventFiltersIntegration: () => ({ name: 'EventFilters' }),
+	functionToStringIntegration: () => ({ name: 'FunctionToString' }),
+	linkedErrorsIntegration: () => ({ name: 'LinkedErrors' }),
+	onUnhandledRejectionIntegration: () => ({ name: 'OnUnhandledRejection' }),
+	contextLinesIntegration: () => ({ name: 'ContextLines' }),
+	httpIntegration: () => ({ name: 'Http' }),
+	postgresIntegration: () => ({ name: 'Postgres' }),
+	redisIntegration: () => ({ name: 'Redis' }),
+	expressIntegration: () => ({ name: 'Express' }),
+	rewriteFramesIntegration: () => ({ name: 'RewriteFrames' }),
+	requestDataIntegration: () => ({ name: 'RequestData' }),
 	Integrations: {},
 }));
 
@@ -41,6 +74,10 @@ const eventLoopBlockIntegrationMock = vi.fn((opts: unknown) => ({
 }));
 vi.mock('@sentry/node-native', () => ({
 	eventLoopBlockIntegration: (opts: unknown) => eventLoopBlockIntegrationMock(opts),
+}));
+
+vi.mock('@sentry/profiling-node', () => ({
+	nodeProfilingIntegration: () => ({ name: 'ProfilingIntegration' }),
 }));
 
 vi.spyOn(process, 'on');
@@ -112,6 +149,44 @@ describe('normalizeFrameFilename', () => {
 	});
 });
 
+describe('shouldReportError', () => {
+	class TestError extends BaseError {}
+
+	it('keeps a plain error', () => {
+		expect(shouldReportError(new Error('boom'))).toBe(true);
+	});
+
+	it('drops axios errors', () => {
+		expect(shouldReportError(new AxiosError('request failed'))).toBe(false);
+	});
+
+	it('drops cancelled executions whatever their level', () => {
+		const error = new ManualExecutionCancelledError('123');
+		Object.defineProperty(error, 'shouldReport', { value: true });
+		error.level = 'error';
+
+		expect(shouldReportError(error)).toBe(false);
+	});
+
+	it('drops errors with shouldReport false', () => {
+		expect(shouldReportError(new TestError('test', { shouldReport: false }))).toBe(false);
+	});
+
+	it.each(['warning', 'info'] as const)('drops %s level errors', (level) => {
+		expect(shouldReportError(new TestError('test', { level }))).toBe(false);
+	});
+
+	it('drops an error whose cause has a warning level', () => {
+		const error = new Error('outer', { cause: new TestError('inner', { level: 'warning' }) });
+
+		expect(shouldReportError(error)).toBe(false);
+	});
+
+	it('keeps error level errors', () => {
+		expect(shouldReportError(new TestError('test', { level: 'error' }))).toBe(true);
+	});
+});
+
 describe('ErrorReporter', () => {
 	const errorReporter = new ErrorReporter(mock(), mock());
 	const event = {} as ErrorEvent;
@@ -164,6 +239,22 @@ describe('ErrorReporter', () => {
 			expect(firstResult).toEqual(event);
 
 			const secondResult = await errorReporter.beforeSend(event, { originalException });
+			expect(secondResult).toBeNull();
+		});
+
+		it('should deduplicate SDK-captured errors with differing dynamic message IDs on the same stack', async () => {
+			const reporter = new ErrorReporter(mock(), mock());
+			const createErrorWithId = (id: string) => new Error(`Failed to process workflow ${id}`);
+			const [firstError, secondError] = ['wf-1001', 'wf-2002'].map((id) => createErrorWithId(id));
+
+			const firstResult = await reporter.beforeSend(event, {
+				originalException: firstError,
+			});
+			expect(firstResult).toEqual(event);
+
+			const secondResult = await reporter.beforeSend(event, {
+				originalException: secondError,
+			});
 			expect(secondResult).toBeNull();
 		});
 
@@ -410,6 +501,143 @@ describe('ErrorReporter', () => {
 		});
 	});
 
+	describe('isSentryActive', () => {
+		it('is inactive without a DSN', async () => {
+			const reporter = new ErrorReporter(mock(), mock());
+			await reporter.init({ serverType: 'main', release: '1.0.0' } as never);
+
+			expect(reporter.isSentryActive()).toBe(false);
+		});
+
+		it('is inactive when the release is older than six weeks', async () => {
+			const reporter = new ErrorReporter(mock(), mock());
+			await reporter.init({
+				serverType: 'main',
+				dsn: 'https://fake@sentry.example.com/1',
+				release: '1.0.0',
+				releaseDate: new Date('2020-01-01'),
+			} as never);
+
+			expect(reporter.isSentryActive()).toBe(false);
+		});
+
+		it('turns inactive when the release expires while running', async () => {
+			vi.useFakeTimers();
+			try {
+				const reporter = new ErrorReporter(mock(), mock());
+				await reporter.init({
+					serverType: 'main',
+					dsn: 'https://fake@sentry.example.com/1',
+					release: '1.0.0',
+					releaseDate: new Date(Date.now() - 6 * 7 * 24 * 60 * 60 * 1000 + 60 * 60 * 1000),
+				} as never);
+				expect(reporter.isSentryActive()).toBe(true);
+
+				vi.advanceTimersByTime(24 * 60 * 60 * 1000);
+
+				expect(reporter.isSentryActive()).toBe(false);
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+	});
+
+	describe('init', () => {
+		const initSentry = async (
+			options: Partial<Parameters<ErrorReporter['init']>[0]> = {},
+		): Promise<NodeOptions> => {
+			await new ErrorReporter(mock(), mock()).init({
+				serverType: 'main',
+				dsn: 'https://fake@sentry.example.com/1',
+				release: '1.0.0',
+				environment: 'test',
+				serverName: 'test-server',
+				withEventLoopBlockDetection: false,
+				tracesSampleRate: 0,
+				profilingEnabled: false,
+				...options,
+			});
+			const [sentryOptions] = vi.mocked(init).mock.lastCall ?? [];
+			if (!sentryOptions) throw new Error('Expected Sentry init to be called');
+			return sentryOptions;
+		};
+
+		const allEligible = { Http: true, Postgres: true, Redis: true, Express: true };
+
+		it.each([
+			{
+				tracesSampleRate: 0,
+				eligibleIntegrations: allEligible,
+				expected: [],
+				injectsChannels: false,
+			},
+			{ tracesSampleRate: 0.5, eligibleIntegrations: {}, expected: [], injectsChannels: false },
+			{
+				tracesSampleRate: 0.5,
+				eligibleIntegrations: { Http: true },
+				expected: ['Http'],
+				injectsChannels: false,
+			},
+			{
+				tracesSampleRate: 0.5,
+				eligibleIntegrations: { Postgres: true, Redis: false },
+				expected: ['Postgres'],
+				injectsChannels: true,
+			},
+			{
+				tracesSampleRate: 0.5,
+				eligibleIntegrations: allEligible,
+				expected: ['Http', 'Postgres', 'Redis', 'Express'],
+				injectsChannels: true,
+			},
+		])(
+			'turns on tracing $expected and runtime channel injection $injectsChannels for traces $tracesSampleRate and $eligibleIntegrations',
+			async ({ expected, injectsChannels, ...options }) => {
+				const { defaultIntegrations, integrations, enableRuntimeChannelInjection } =
+					await initSentry(options);
+
+				expect(defaultIntegrations).toBe(false);
+				expect((integrations as Array<{ name: string }>).map(({ name }) => name)).toEqual([
+					'EventFilters',
+					'FunctionToString',
+					'LinkedErrors',
+					'OnUnhandledRejection',
+					'ContextLines',
+					...expected,
+					'RewriteFrames',
+					'RequestData',
+				]);
+				expect(enableRuntimeChannelInjection).toBe(injectsChannels);
+			},
+		);
+
+		it('collects no personal data', async () => {
+			const { dataCollection } = await initSentry();
+
+			expect(dataCollection?.userInfo).toBe(false);
+			expect(dataCollection?.httpBodies).toEqual([]);
+			expect(dataCollection?.httpHeaders).toMatchObject({
+				request: { deny: expect.arrayContaining(['forwarded']) },
+			});
+		});
+
+		it('does not keep the process alive for the release expiry check', async () => {
+			const setTimeoutSpy = vi.spyOn(global, 'setTimeout');
+
+			await initSentry({ releaseDate: new Date() });
+
+			const timer = setTimeoutSpy.mock.results.at(-1)?.value as unknown as NodeJS.Timeout;
+			clearTimeout(timer);
+			expect(timer.hasRef()).toBe(false);
+		});
+
+		it('profiles every traced request in every process when profiling is on', async () => {
+			const options = await initSentry({ tracesSampleRate: 0.5, profilingEnabled: true });
+
+			expect(options).toMatchObject({ profileSessionSampleRate: 1, profileLifecycle: 'trace' });
+		});
+	});
+
 	describe('error with Sentry initialized', () => {
 		const sentryErrorReporter = new ErrorReporter(mock(), mock());
 
@@ -422,7 +650,7 @@ describe('ErrorReporter', () => {
 				serverName: 'test-server',
 				withEventLoopBlockDetection: false,
 				tracesSampleRate: 0,
-				profilesSampleRate: 0,
+				profilingEnabled: false,
 			});
 		});
 
@@ -431,6 +659,10 @@ describe('ErrorReporter', () => {
 			vi.mocked(withIsolationScope).mockClear();
 			isolationScopeMock.clearBreadcrumbs.mockClear();
 			isolationScopeMock.setSDKProcessingMetadata.mockClear();
+		});
+
+		it('is active once Sentry is set up', () => {
+			expect(sentryErrorReporter.isSentryActive()).toBe(true);
 		});
 
 		it('captures on the ambient scope by default', () => {
@@ -454,6 +686,439 @@ describe('ErrorReporter', () => {
 				ipAddress: undefined,
 			});
 			expect(captureException).toHaveBeenCalledWith(error, { shouldIsolate: true });
+		});
+
+		it('captures an info message in a forked isolation scope when shouldIsolate is set', () => {
+			sentryErrorReporter.info('message', { shouldIsolate: true });
+
+			expect(withIsolationScope).toHaveBeenCalledTimes(1);
+			expect(isolationScopeMock.clearBreadcrumbs).toHaveBeenCalledTimes(1);
+			expect(captureException).toHaveBeenCalledWith('message', {
+				shouldIsolate: true,
+				level: 'info',
+			});
+		});
+
+		it('passes the fingerprint to Sentry', () => {
+			sentryErrorReporter.info('message', { fingerprint: ['group', 'key'] });
+
+			expect(captureException).toHaveBeenCalledWith('message', {
+				fingerprint: ['group', 'key'],
+				level: 'info',
+			});
+		});
+
+		describe('pre-capture filtering', () => {
+			const node = mock<INode>();
+			let reporter: ErrorReporter;
+			const suiteUncaughtListeners: NodeJS.UncaughtExceptionListener[] = [];
+			const testUncaughtListeners: NodeJS.UncaughtExceptionListener[] = [];
+
+			const createInitializedReporter = async (
+				options: Partial<Parameters<ErrorReporter['init']>[0]> = {},
+				bucket = testUncaughtListeners,
+			) => {
+				const beforeListeners = new Set(process.listeners('uncaughtException'));
+				const instance = new ErrorReporter(mock(), mock());
+				await instance.init({
+					serverType: 'main',
+					dsn: 'https://fake@sentry.example.com/1',
+					release: '1.0.0',
+					environment: 'test',
+					serverName: 'test-server',
+					withEventLoopBlockDetection: false,
+					tracesSampleRate: 0,
+					profilingEnabled: false,
+					...options,
+				});
+				for (const listener of process.listeners('uncaughtException')) {
+					if (!beforeListeners.has(listener)) {
+						bucket.push(listener);
+					}
+				}
+				return instance;
+			};
+
+			beforeAll(async () => {
+				reporter = await createInitializedReporter({}, suiteUncaughtListeners);
+			});
+
+			afterEach(() => {
+				for (const listener of testUncaughtListeners) {
+					process.off('uncaughtException', listener);
+				}
+				testUncaughtListeners.length = 0;
+			});
+
+			afterAll(() => {
+				for (const listener of suiteUncaughtListeners) {
+					process.off('uncaughtException', listener);
+				}
+				suiteUncaughtListeners.length = 0;
+			});
+
+			beforeEach(() => {
+				vi.mocked(captureException).mockClear();
+				vi.mocked(withIsolationScope).mockClear();
+			});
+
+			it.each([
+				['UserError', () => new UserError('Invalid input')],
+				['OperationalError', () => new OperationalError('Transient failure')],
+				['NodeOperationError', () => new NodeOperationError(node, 'Node failed')],
+				['AxiosError', () => new AxiosError('Request failed')],
+				[
+					'SQLITE_FULL QueryFailedError',
+					() => new QueryFailedError('', [], new Error('SQLITE_FULL')),
+				],
+				[
+					'SQLITE_IOERR QueryFailedError',
+					() => new QueryFailedError('', [], new Error('SQLITE_IOERR')),
+				],
+				[
+					'BaseError with shouldReport false',
+					() => new UnexpectedError('suppressed', { shouldReport: false }),
+				],
+				[
+					'ApplicationError with warning level',
+					() => new ApplicationError('warn', { level: 'warning' }),
+				],
+				['ApplicationError with info level', () => new ApplicationError('info', { level: 'info' })],
+				[
+					'Error with warning-level cause',
+					() => new Error('wrapper', { cause: new OperationalError('inner') }),
+				],
+				[
+					'Error with info-level cause',
+					() => new Error('wrapper', { cause: new UserError('inner') }),
+				],
+				['409 ConflictError', () => new ConflictError('Conflict')],
+				['413 ContentTooLargeError', () => new ContentTooLargeError('Too large')],
+				['415 UnsupportedMediaTypeError', () => new UnsupportedMediaTypeError('Unsupported')],
+				['422 UnprocessableRequestError', () => new UnprocessableRequestError('Unprocessable')],
+				['423 LockedError', () => new LockedError('Locked')],
+				['429 TooManyRequestsError', () => new TooManyRequestsError('Rate limited')],
+				['503 ServiceUnavailableError', () => new ServiceUnavailableError('Unavailable')],
+			])('never calls captureException for %s', (_label, createError) => {
+				reporter.error(createError());
+
+				expect(captureException).not.toHaveBeenCalled();
+				expect(withIsolationScope).not.toHaveBeenCalled();
+			});
+
+			it('deduplicates errors with differing dynamic message IDs before calling captureException', () => {
+				const buildError = (id: string) => new Error(`Execution ${id} failed`);
+
+				for (const id of ['exec-1', 'exec-2']) {
+					reporter.error(buildError(id));
+				}
+
+				expect(captureException).toHaveBeenCalledTimes(1);
+			});
+
+			it('deduplicates errors with differing multiline dynamic messages before calling captureException', () => {
+				const buildError = (id: string) => new Error(`Workflow ${id} failed\ndetail: ${id}`);
+
+				for (const id of ['wf-1', 'wf-2']) {
+					reporter.error(buildError(id));
+				}
+
+				expect(captureException).toHaveBeenCalledTimes(1);
+			});
+
+			it('bounds seenErrors and evicts the least-recently-used stack hash', async () => {
+				const boundedReporter = await createInitializedReporter();
+				const makeErrorWithFrame = (index: number) => {
+					const err = new Error(`Error #${index}`);
+					err.stack = `Error: Error #${index}\n    at handler (/app/src/handler.ts:${index}:1)`;
+					return err;
+				};
+
+				// Fill cache to capacity with entries 0..(MAX_SEEN_ERRORS - 1)
+				for (let i = 0; i < MAX_SEEN_ERRORS; i++) {
+					boundedReporter.error(makeErrorWithFrame(i));
+				}
+				expect(captureException).toHaveBeenCalledTimes(MAX_SEEN_ERRORS);
+
+				// Hit entry 0 after the fill so it becomes most-recently-used (entry 1 is now LRU)
+				boundedReporter.error(makeErrorWithFrame(0));
+				expect(captureException).toHaveBeenCalledTimes(MAX_SEEN_ERRORS);
+
+				// Adding one more distinct stack evicts entry 1 (LRU), not entry 0
+				boundedReporter.error(makeErrorWithFrame(MAX_SEEN_ERRORS));
+				expect(captureException).toHaveBeenCalledTimes(MAX_SEEN_ERRORS + 1);
+
+				// Entry 0 is still cached and suppressed before captureException
+				boundedReporter.error(makeErrorWithFrame(0));
+				expect(captureException).toHaveBeenCalledTimes(MAX_SEEN_ERRORS + 1);
+
+				// Entry 1 was evicted, so reporting it again calls captureException
+				boundedReporter.error(makeErrorWithFrame(1));
+				expect(captureException).toHaveBeenCalledTimes(MAX_SEEN_ERRORS + 2);
+			});
+
+			it('rolls back deduplication reservation when beforeSendFilter drops the event', async () => {
+				const beforeSendFilter = vi.fn().mockReturnValueOnce(true).mockReturnValueOnce(false);
+				const filteredReporter = await createInitializedReporter({ beforeSendFilter });
+				const buildError = (id: string) => new Error(`Execution ${id} failed`);
+				const [firstError, secondError, thirdError] = ['1', '2', '3'].map((id) => buildError(id));
+
+				filteredReporter.error(firstError);
+				expect(captureException).toHaveBeenCalledTimes(1);
+
+				const firstResult = await filteredReporter.beforeSend({} as ErrorEvent, {
+					originalException: firstError,
+				});
+				expect(firstResult).toBeNull();
+
+				// Because the first error was dropped, the second error with the same stack must still be captured
+				filteredReporter.error(secondError);
+				expect(captureException).toHaveBeenCalledTimes(2);
+
+				const secondResult = await filteredReporter.beforeSend({} as ErrorEvent, {
+					originalException: secondError,
+				});
+				expect(secondResult).not.toBeNull();
+
+				// Once sent, a third error with the same stack is deduplicated before captureException
+				filteredReporter.error(thirdError);
+				expect(captureException).toHaveBeenCalledTimes(2);
+			});
+
+			it('rolls back deduplication reservation when beforeSendFilter throws', async () => {
+				const beforeSendFilter = vi
+					.fn()
+					.mockImplementationOnce(() => {
+						throw new Error('filter failed');
+					})
+					.mockReturnValueOnce(false);
+				const filteredReporter = await createInitializedReporter({ beforeSendFilter });
+				const buildError = (id: string) => new Error(`Run ${id} failed`);
+				const [firstError, secondError] = ['1', '2'].map((id) => buildError(id));
+
+				filteredReporter.error(firstError);
+				expect(captureException).toHaveBeenCalledTimes(1);
+
+				await expect(
+					filteredReporter.beforeSend({} as ErrorEvent, { originalException: firstError }),
+				).rejects.toThrow('filter failed');
+
+				filteredReporter.error(secondError);
+				expect(captureException).toHaveBeenCalledTimes(2);
+			});
+
+			it('rolls back deduplication reservation when beforeSend drops an error via shouldReportError', async () => {
+				const filteredReporter = await createInitializedReporter();
+				const buildError = (id: string) => new ApplicationError(`Run ${id} failed`);
+				const [firstError, secondError] = ['1', '2'].map((id) => buildError(id));
+
+				filteredReporter.error(firstError);
+				expect(captureException).toHaveBeenCalledTimes(1);
+
+				firstError.level = 'warning';
+				const firstResult = await filteredReporter.beforeSend({} as ErrorEvent, {
+					originalException: firstError,
+				});
+				expect(firstResult).toBeNull();
+
+				filteredReporter.error(secondError);
+				expect(captureException).toHaveBeenCalledTimes(2);
+			});
+
+			it('rolls back deduplication reservation when captureException throws', async () => {
+				const throwingReporter = await createInitializedReporter();
+				const buildError = (id: string) => new Error(`Capture ${id} failed`);
+				const [firstError, secondError] = ['1', '2'].map((id) => buildError(id));
+
+				vi.mocked(captureException).mockImplementationOnce(() => {
+					throw new Error('sentry failed');
+				});
+
+				expect(() => throwingReporter.error(firstError)).toThrow('sentry failed');
+
+				throwingReporter.error(secondError);
+				expect(captureException).toHaveBeenCalledTimes(2);
+			});
+
+			it('does not clear an existing sent deduplication entry when beforeSendFilter drops an SDK-captured error', async () => {
+				const beforeSendFilter = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+				const filteredReporter = await createInitializedReporter({ beforeSendFilter });
+				const buildError = (id: string) => new Error(`Sent ${id} failed`);
+				const [sentError, sdkFilteredError, laterError] = ['1', '2', '3'].map((id) =>
+					buildError(id),
+				);
+
+				filteredReporter.error(sentError);
+				expect(captureException).toHaveBeenCalledTimes(1);
+				expect(
+					await filteredReporter.beforeSend({} as ErrorEvent, { originalException: sentError }),
+				).not.toBeNull();
+
+				// SDK-captured error (bypassing reporter.error) dropped by beforeSendFilter
+				expect(
+					await filteredReporter.beforeSend({} as ErrorEvent, {
+						originalException: sdkFilteredError,
+					}),
+				).toBeNull();
+
+				// Existing sent deduplication entry must remain intact
+				filteredReporter.error(laterError);
+				expect(captureException).toHaveBeenCalledTimes(1);
+			});
+
+			it('does not clear a newer reservation when an older evicted reservation is released', async () => {
+				const beforeSendFilter = vi
+					.fn()
+					.mockReturnValueOnce(false) // secondError is kept
+					.mockReturnValueOnce(true); // stale firstError is dropped after eviction
+				const filteredReporter = await createInitializedReporter({ beforeSendFilter });
+				const makeTargetError = (id: string) => {
+					const err = new Error(`Target ${id}`);
+					err.stack = `Error: Target ${id}\n    at target (/app/src/target.ts:1:1)`;
+					return err;
+				};
+				const makeFillerError = (index: number) => {
+					const err = new Error(`Filler #${index}`);
+					err.stack = `Error: Filler #${index}\n    at filler (/app/src/filler.ts:${index}:1)`;
+					return err;
+				};
+
+				const firstError = makeTargetError('1');
+				const secondError = makeTargetError('2');
+				const thirdError = makeTargetError('3');
+
+				// Reserve firstError in seenErrors
+				filteredReporter.error(firstError);
+				expect(captureException).toHaveBeenCalledTimes(1);
+
+				// Evict firstError's hash from seenErrors before its beforeSend completes
+				for (let i = 0; i < MAX_SEEN_ERRORS; i++) {
+					filteredReporter.error(makeFillerError(i));
+				}
+				expect(captureException).toHaveBeenCalledTimes(1 + MAX_SEEN_ERRORS);
+
+				// Reserve and send secondError for the same stack hash with a new token
+				filteredReporter.error(secondError);
+				expect(captureException).toHaveBeenCalledTimes(2 + MAX_SEEN_ERRORS);
+				expect(
+					await filteredReporter.beforeSend({} as ErrorEvent, { originalException: secondError }),
+				).not.toBeNull();
+
+				// Dropping the stale firstError must not clear secondError's deduplication entry
+				expect(
+					await filteredReporter.beforeSend({} as ErrorEvent, { originalException: firstError }),
+				).toBeNull();
+
+				// Existing deduplication entry from secondError must remain intact
+				filteredReporter.error(thirdError);
+				expect(captureException).toHaveBeenCalledTimes(2 + MAX_SEEN_ERRORS);
+			});
+
+			it('does not refresh LRU recency when releasing a stale evicted reservation', async () => {
+				const beforeSendFilter = vi
+					.fn()
+					.mockReturnValueOnce(false) // secondError is kept
+					.mockReturnValueOnce(true); // stale firstError is dropped after eviction
+				const filteredReporter = await createInitializedReporter({ beforeSendFilter });
+				const makeTargetError = (id: string) => {
+					const err = new Error(`Target ${id}`);
+					err.stack = `Error: Target ${id}\n    at target (/app/src/target.ts:1:1)`;
+					return err;
+				};
+				const makeFillerError = (index: number) => {
+					const err = new Error(`Filler #${index}`);
+					err.stack = `Error: Filler #${index}\n    at filler (/app/src/filler.ts:${index}:1)`;
+					return err;
+				};
+
+				const firstError = makeTargetError('1');
+				const secondError = makeTargetError('2');
+
+				// Reserve firstError and evict its hash from seenErrors
+				filteredReporter.error(firstError);
+				for (let i = 0; i < MAX_SEEN_ERRORS; i++) {
+					filteredReporter.error(makeFillerError(i));
+				}
+
+				// Reserve and send secondError for the same stack hash
+				filteredReporter.error(secondError);
+				expect(
+					await filteredReporter.beforeSend({} as ErrorEvent, { originalException: secondError }),
+				).not.toBeNull();
+
+				// Add MAX_SEEN_ERRORS - 1 more distinct entries so secondError is now the LRU entry
+				// and filler `MAX_SEEN_ERRORS` is the next-oldest entry
+				for (let i = 0; i < MAX_SEEN_ERRORS - 1; i++) {
+					filteredReporter.error(makeFillerError(MAX_SEEN_ERRORS + i));
+				}
+				const callsBeforeStaleRelease = vi.mocked(captureException).mock.calls.length;
+
+				// Dropping stale firstError must not bump secondError's LRU recency
+				expect(
+					await filteredReporter.beforeSend({} as ErrorEvent, { originalException: firstError }),
+				).toBeNull();
+
+				// Inserting one more distinct error should evict secondError (LRU), not filler MAX_SEEN_ERRORS
+				filteredReporter.error(makeFillerError(2 * MAX_SEEN_ERRORS));
+				expect(captureException).toHaveBeenCalledTimes(callsBeforeStaleRelease + 1);
+
+				// Filler MAX_SEEN_ERRORS must still be cached (not evicted)
+				filteredReporter.error(makeFillerError(MAX_SEEN_ERRORS));
+				expect(captureException).toHaveBeenCalledTimes(callsBeforeStaleRelease + 1);
+
+				// Target stack (secondError) was evicted as expected, so reporting it again captures
+				filteredReporter.error(makeTargetError('3'));
+				expect(captureException).toHaveBeenCalledTimes(callsBeforeStaleRelease + 2);
+			});
+
+			it('handles errors without standard V8 stack frames or without a stack trace', async () => {
+				const customReporter = await createInitializedReporter();
+
+				const customStackA = new Error('msg A');
+				customStackA.stack = 'Error: msg A\nframe1@app.js:10:5';
+				const customStackB = new Error('msg B');
+				customStackB.stack = 'Error: msg B\nframe1@app.js:10:5';
+
+				customReporter.error(customStackA);
+				customReporter.error(customStackB);
+				expect(captureException).toHaveBeenCalledTimes(1);
+
+				const singleLineStack = new Error('single');
+				singleLineStack.stack = 'Error: single';
+				customReporter.error(singleLineStack);
+				expect(captureException).toHaveBeenCalledTimes(2);
+
+				const noStack = new Error('no stack');
+				noStack.stack = undefined;
+				customReporter.error(noStack);
+				customReporter.error(noStack);
+				expect(captureException).toHaveBeenCalledTimes(4);
+
+				const stringResult = await customReporter.beforeSend({} as ErrorEvent, {
+					originalException: 'raw message',
+				});
+				expect(stringResult).not.toBeNull();
+			});
+
+			it.each([
+				['500 InternalServerError', () => new InternalServerError('Database failed')],
+				['UnexpectedError', () => new UnexpectedError('Invariant violated')],
+				['uncaught Error', () => new Error('Unexpected failure')],
+			])(
+				'control case: calls captureException and returns non-null from beforeSend for %s',
+				async (_label, createError) => {
+					const error = createError();
+					const testEvent = {} as ErrorEvent;
+
+					reporter.error(error);
+
+					expect(captureException).toHaveBeenCalledTimes(1);
+					expect(captureException).toHaveBeenCalledWith(error, undefined);
+
+					const result = await reporter.beforeSend(testEvent, { originalException: error });
+					expect(result).not.toBeNull();
+				},
+			);
 		});
 	});
 });

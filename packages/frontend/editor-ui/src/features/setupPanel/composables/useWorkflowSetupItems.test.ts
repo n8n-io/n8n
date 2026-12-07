@@ -6,11 +6,14 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { ICredentialType, INodeParameters } from 'n8n-workflow';
 import { createTestNode, createTestWorkflow, mockNodeTypeDescription } from '@/__tests__/mocks';
 import { mockedStore } from '@/__tests__/utils';
-import type { InstanceAiAgentNode, InstanceAiSetupItem } from '@n8n/api-types';
+import { WORKFLOW_BUILDER_TOOL_NAMES } from '@n8n/api-types';
+import type { InstanceAiAgentNode, InstanceAiMessage, InstanceAiSetupItem } from '@n8n/api-types';
+import { toArtifactTurns } from '@/features/ai/instanceAi/agentTreeArtifactTurns';
 import type { INodeUi, IWorkflowDb } from '@/Interface';
 import { useSetupPanelState } from '@/features/ai/instanceAi/composables/useSetupPanelState';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import type {
+	CredentialFetchScope,
 	ICredentialsDecryptedResponse,
 	ICredentialsResponse,
 } from '@/features/credentials/credentials.types';
@@ -79,6 +82,20 @@ describe('useWorkflowSetupItems', () => {
 	let credentialsStore: ReturnType<typeof mockedStore<typeof useCredentialsStore>>;
 	let workflowsListStore: ReturnType<typeof mockedStore<typeof useWorkflowsListStore>>;
 
+	/** Stubs the store's cached list for the Assistant scope of this workflow. */
+	function setUsableCredentials(
+		credentials: Array<Partial<ICredentialsResponse> & { id: string }>,
+	) {
+		const list = Object.fromEntries(
+			credentials.map((credential) => [credential.id, credential as ICredentialsResponse]),
+		);
+		credentialsStore.getUsableCredentialsForScope = vi.fn((scope: CredentialFetchScope) =>
+			'workflowId' in scope && scope.workflowId === WORKFLOW_ID && scope.forAssistant === true
+				? list
+				: undefined,
+		);
+	}
+
 	beforeEach(() => {
 		pinia = createTestingPinia({ stubActions: false });
 		setActivePinia(pinia);
@@ -86,9 +103,8 @@ describe('useWorkflowSetupItems', () => {
 		nodeTypesStore.loadNodeTypesIfNotLoaded = vi.fn().mockResolvedValue(undefined);
 		nodeTypesStore.allNodeTypes = [mockNodeTypeDescription()];
 		credentialsStore = mockedStore(useCredentialsStore);
-		credentialsStore.getUsableCredentialByType = vi.fn().mockReturnValue([]);
 		credentialsStore.getCredentialTypeByName = vi.fn().mockReturnValue(undefined);
-		credentialsStore.hasUsableCredentialsForScope = vi.fn().mockReturnValue(false);
+		credentialsStore.getUsableCredentialsForScope = vi.fn().mockReturnValue(undefined);
 		credentialsStore.fetchUsableCredentials = vi.fn().mockResolvedValue([]);
 		workflowsListStore = mockedStore(useWorkflowsListStore);
 		workflowsListStore.fetchWorkflow = vi
@@ -170,6 +186,7 @@ describe('useWorkflowSetupItems', () => {
 		).toBe(false);
 		expect(credentialsStore.fetchUsableCredentials).toHaveBeenCalledWith({
 			workflowId: WORKFLOW_ID,
+			forAssistant: true,
 		});
 	});
 
@@ -305,15 +322,19 @@ describe('useWorkflowSetupItems', () => {
 			children: [],
 			toolCalls: [
 				{
-					toolCallId: 'update',
-					toolName: 'workflows',
+					toolCallId: 'restore',
+					toolName: WORKFLOW_BUILDER_TOOL_NAMES.RESTORE_WORKFLOW_VERSION,
 					isLoading: true,
-					args: { action: 'update', workflowId: WORKFLOW_ID },
+					args: { workflowId: WORKFLOW_ID, versionId: 'v1' },
 				},
 			],
 		};
 		const thread = reactive({
 			messages: [{ agentTree }],
+			get artifactTurns() {
+				// The fixture fills only the agent tree of each message.
+				return toArtifactTurns(this.messages as InstanceAiMessage[]);
+			},
 			setupItemsByWorkflowId: { [WORKFLOW_ID]: [credentialItem({ nodeBindings: undefined })] },
 		});
 		const state = useSetupPanelState({ thread, workflowId: () => WORKFLOW_ID });
@@ -355,6 +376,7 @@ describe('useWorkflowSetupItems', () => {
 		});
 		expect(credentialsStore.fetchUsableCredentials).toHaveBeenLastCalledWith({
 			workflowId: WORKFLOW_ID,
+			forAssistant: true,
 		});
 	});
 
@@ -363,7 +385,7 @@ describe('useWorkflowSetupItems', () => {
 		const state = useWorkflowSetupItems(() => WORKFLOW_ID);
 		await flushPromises();
 		expect(state.credentialsAvailable.value).toBe(false);
-		credentialsStore.hasUsableCredentialsForScope = vi.fn().mockReturnValue(true);
+		setUsableCredentials([]);
 		await credentialsStore.deleteCredential({ id: 'cred-1' });
 		await flushPromises();
 		expect(state.credentialsAvailable.value).toBe(true);
@@ -424,6 +446,7 @@ describe('useWorkflowSetupItems', () => {
 
 		expect(credentialsStore.fetchUsableCredentials).toHaveBeenCalledWith({
 			workflowId: WORKFLOW_ID,
+			forAssistant: true,
 		});
 		expect(workflowsListStore.fetchWorkflow).not.toHaveBeenCalled();
 
@@ -431,6 +454,7 @@ describe('useWorkflowSetupItems', () => {
 		await vi.waitFor(() => {
 			expect(credentialsStore.fetchUsableCredentials).toHaveBeenCalledWith({
 				workflowId: WORKFLOW_ID,
+				forAssistant: true,
 			});
 			expect(workflowsListStore.fetchWorkflow).toHaveBeenCalledWith(WORKFLOW_ID);
 		});
@@ -485,7 +509,7 @@ describe('useWorkflowSetupItems', () => {
 	it('requires a fresh credential read before reporting readiness, even with a cached scope', async () => {
 		const read = Promise.withResolvers<[]>();
 		credentialsStore.fetchUsableCredentials.mockReturnValueOnce(read.promise);
-		credentialsStore.hasUsableCredentialsForScope = vi.fn().mockReturnValue(true);
+		setUsableCredentials([]);
 		const state = useWorkflowSetupItems(() => WORKFLOW_ID, { paused: true });
 		expect(state.credentialsAvailable.value).toBe(false);
 		read.resolve([]);
@@ -510,11 +534,10 @@ describe('useWorkflowSetupItems', () => {
 				credentials: { slackApi: { id: 'private', name: 'Private' } },
 			}),
 		]);
-		credentialsStore.getCredentialById = vi
-			.fn()
-			.mockReturnValue({ id: 'private', isResolvable: true, connectedByMe: false });
-		credentialsStore.hasUsableCredentialsForScope = vi.fn().mockReturnValue(true);
-		credentialsStore.getUsableCredentialByType = vi.fn().mockReturnValue([{ id: 'ordinary' }]);
+		setUsableCredentials([
+			{ id: 'ordinary' },
+			{ id: 'private', isResolvable: true, connectedByMe: false },
+		]);
 		expect(useWorkflowSetupItems(() => WORKFLOW_ID).isItemDone(credentialItem())).toBe(false);
 	});
 
@@ -525,12 +548,7 @@ describe('useWorkflowSetupItems', () => {
 				credentials: { slackApi: { id: 'private', name: 'Private' } },
 			}),
 		]);
-		credentialsStore.hasUsableCredentialsForScope = vi.fn().mockReturnValue(true);
-		credentialsStore.getUsableCredentialById.mockReturnValue({
-			id: 'private',
-			isResolvable: true,
-			connectedByMe: false,
-		} as ICredentialsResponse);
+		setUsableCredentials([{ id: 'private', isResolvable: true, connectedByMe: false }]);
 		credentialsStore.getCredentialById = vi.fn().mockReturnValue(undefined);
 		expect(useWorkflowSetupItems(() => WORKFLOW_ID).isItemDone(credentialItem())).toBe(false);
 	});
@@ -570,26 +588,20 @@ describe('useWorkflowSetupItems', () => {
 		]);
 		// A usable credential of a generic type says nothing about this service:
 		// only the node's own binding completes the item.
-		credentialsStore.hasUsableCredentialsForScope = vi.fn().mockReturnValue(true);
-		credentialsStore.getUsableCredentialByType = vi.fn().mockReturnValue([{ id: 'cred-9' }]);
+		setUsableCredentials([{ id: 'cred-1' }, { id: 'cred-9' }]);
 		expect(isItemDone(derivedItems.value[0])).toBe(false);
 		expect(isItemDone(derivedItems.value[1])).toBe(true);
 	});
 
 	it('keeps an available account pending until it is bound to the workflow', () => {
-		const getUsable = vi.fn().mockReturnValue([{ id: 'cred-1' }]);
-		credentialsStore.getUsableCredentialByType = getUsable;
-
 		const { isItemDone } = useWorkflowSetupItems(() => WORKFLOW_ID);
 
-		// The slice was last fetched for another workflow or project: not trusted.
 		expect(isItemDone(credentialItem())).toBe(false);
 
-		credentialsStore.hasUsableCredentialsForScope = vi.fn().mockReturnValue(true);
-		getUsable.mockReturnValue([]);
+		setUsableCredentials([]);
 		expect(isItemDone(credentialItem())).toBe(false);
 
-		getUsable.mockReturnValue([{ id: 'cred-1' }]);
+		setUsableCredentials([{ id: 'cred-1' }]);
 		expect(isItemDone(credentialItem())).toBe(false);
 		hydrateWorkflow([createTestNode({ name: 'Slack' })]);
 		expect(isItemDone(credentialItem())).toBe(false);
@@ -600,6 +612,20 @@ describe('useWorkflowSetupItems', () => {
 			}),
 		]);
 		expect(isItemDone(credentialItem())).toBe(true);
+	});
+
+	it('keeps a bound credential pending when the Assistant scope does not list it', () => {
+		hydrateWorkflow([
+			createTestNode({
+				name: 'Slack',
+				credentials: { slackApi: { id: 'admin-only', name: 'Colleague account' } },
+			}),
+		]);
+		const { isItemDone } = useWorkflowSetupItems(() => WORKFLOW_ID);
+
+		setUsableCredentials([{ id: 'cred-1' }]);
+
+		expect(isItemDone(credentialItem())).toBe(false);
 	});
 
 	it('completes a credential item when every bound node already carries one', () => {
@@ -619,16 +645,42 @@ describe('useWorkflowSetupItems', () => {
 		).toBe(false);
 	});
 
+	it.each([false, true])(
+		'checks an OAuth selection before its nodes exist: %s',
+		async (connected) => {
+			const credential = { id: 'gmail-early', name: 'Gmail', type: 'gmailOAuth2' };
+			credentialsStore.getCredentialById = vi.fn().mockReturnValue(credential);
+			credentialsStore.getCredentialTypeByName = vi
+				.fn()
+				.mockReturnValue({ extends: ['oAuth2Api'] });
+			credentialsStore.getCredentialData.mockResolvedValue({
+				...credential,
+				data: connected ? { oauthTokenData: { access_token: 'test-token' } } : {},
+			} as ICredentialsDecryptedResponse);
+			hydrateWorkflow([]);
+			const state = useWorkflowSetupItems(() => WORKFLOW_ID);
+			expect(state.isCredentialConfigured(credential)).toBe(false);
+			expect(state.isCheckingOAuthCredentials.value).toBe(true);
+			await flushPromises();
+			expect(state.isCredentialConfigured(credential)).toBe(connected);
+			expect(state.isCheckingOAuthCredentials.value).toBe(false);
+		},
+	);
+
 	it.each([
 		'connected',
 		'disconnected',
 		'read-only shared credential',
+		'read-only shared read-error',
+		'editable missing data',
+		'unknown access missing data',
 		'clientCredentials',
 		'read-error',
 	] as const)('derives saved OAuth completion after loading a workflow: %s', async (scenario) => {
-		const scopes: ICredentialsResponse['scopes'] =
-			scenario === 'read-only shared credential'
-				? ['credential:read']
+		const scopes: ICredentialsResponse['scopes'] = scenario.startsWith('read-only')
+			? ['credential:read']
+			: scenario === 'unknown access missing data'
+				? undefined
 				: ['credential:read', 'credential:update'];
 		const credential = {
 			id: 'gmail-1',
@@ -641,6 +693,7 @@ describe('useWorkflowSetupItems', () => {
 		};
 		credentialsStore.getCredentialById = vi.fn().mockReturnValue(credential);
 		credentialsStore.getCredentialTypeByName = vi.fn().mockReturnValue({ extends: ['oAuth2Api'] });
+		setUsableCredentials([credential]);
 		const read = Promise.withResolvers<ICredentialsDecryptedResponse | ICredentialsResponse>();
 		credentialsStore.getCredentialData.mockReturnValue(read.promise);
 		workflowsListStore.fetchWorkflow.mockResolvedValue(
@@ -661,12 +714,14 @@ describe('useWorkflowSetupItems', () => {
 			nodeBindings: [{ nodeName: 'Gmail' }],
 		});
 		expect(state.isItemDone(item)).toBe(false);
-		if (scenario === 'read-error') read.reject(new Error('Request failed'));
+		expect(state.credentialsAvailable.value).toBe(true);
+		expect(state.isCheckingOAuthCredentials.value).toBe(true);
+		if (scenario.endsWith('read-error')) read.reject(new Error('Request failed'));
 		else
 			read.resolve({
 				...credential,
 				data:
-					scenario === 'read-only shared credential'
+					scenario === 'read-only shared credential' || scenario.endsWith('missing data')
 						? undefined
 						: {
 								grantType:
@@ -675,7 +730,10 @@ describe('useWorkflowSetupItems', () => {
 							},
 			});
 		await flushPromises();
-		expect(state.isItemDone(item)).toBe(!['disconnected', 'read-error'].includes(scenario));
+		expect(state.isItemDone(item)).toBe(
+			scenario.startsWith('read-only') || ['connected', 'clientCredentials'].includes(scenario),
+		);
+		expect(state.isCheckingOAuthCredentials.value).toBe(false);
 	});
 
 	describe('OAuth connection refreshes', () => {
@@ -782,13 +840,16 @@ describe('useWorkflowSetupItems', () => {
 						? { updatedAt: '2026-09-23T00:00:00.000Z' as const }
 						: { scopes: ['credential:read'] }),
 				});
+				expect(state.isCheckingOAuthCredentials.value).toBe(true);
 				await flushPromises();
 				expect(credentialsStore.getCredentialData).toHaveBeenCalledTimes(3);
 				expect(credentialsStore.getCredentialData).toHaveBeenLastCalledWith({ id: first.id });
+				expect(state.isCheckingOAuthCredentials.value).toBe(true);
 				expect(state.isCredentialConfigured(first)).toBe(false);
 				expect(state.isCredentialConfigured(second)).toBe(true);
 				read.resolve({ ...first, data: change === 'permissions' ? undefined : {} });
 				await flushPromises();
+				expect(state.isCheckingOAuthCredentials.value).toBe(false);
 				expect(state.isCredentialConfigured(first)).toBe(change === 'permissions');
 			},
 		);
@@ -806,26 +867,38 @@ describe('useWorkflowSetupItems', () => {
 			expect(state.isCredentialConfigured(first)).toBe(true);
 		});
 
-		it('ignores an older read after a credential is removed and bound again', async () => {
-			const older = Promise.withResolvers<ICredentialsDecryptedResponse>();
-			credentialsStore.getCredentialData.mockReturnValueOnce(older.promise);
-			const state = useWorkflowSetupItems(() => WORKFLOW_ID);
-			await flushPromises();
-			const removed = workflow.nodes[0];
-			workflow.nodes = workflow.nodes.slice(1);
-			await state.refreshWorkflow({ force: true });
-			await flushPromises();
-			expect(state.isCredentialConfigured(second)).toBe(true);
-			credentialsStore.getCredentialData.mockResolvedValueOnce({ ...first, data: {} });
-			workflow.nodes.push(removed);
-			await state.refreshWorkflow({ force: true });
-			await flushPromises();
-			expect(credentialsStore.getCredentialData).toHaveBeenCalledTimes(3);
-			expect(state.isCredentialConfigured(first)).toBe(false);
-			older.resolve({ ...first, data: { oauthTokenData: true } });
-			await flushPromises();
-			expect(state.isCredentialConfigured(first)).toBe(false);
-		});
+		it.each([false, true])(
+			'ignores an older read after a credential is removed and bound again (early: %s)',
+			async (early) => {
+				const older = Promise.withResolvers<ICredentialsDecryptedResponse>();
+				credentialsStore.getCredentialData.mockReturnValueOnce(older.promise);
+				const savedNodes = workflow.nodes;
+				if (early) workflow.nodes = [];
+				const state = useWorkflowSetupItems(() => WORKFLOW_ID);
+				await flushPromises();
+				expect(state.isCredentialConfigured(first)).toBe(false);
+				if (early) {
+					await flushPromises();
+					workflow.nodes = savedNodes;
+					await state.refreshWorkflow({ force: true });
+					await flushPromises();
+				}
+				const removed = workflow.nodes[0];
+				workflow.nodes = workflow.nodes.slice(1);
+				await state.refreshWorkflow({ force: true });
+				await flushPromises();
+				expect(state.isCredentialConfigured(second)).toBe(true);
+				credentialsStore.getCredentialData.mockResolvedValueOnce({ ...first, data: {} });
+				workflow.nodes.push(removed);
+				await state.refreshWorkflow({ force: true });
+				await flushPromises();
+				expect(credentialsStore.getCredentialData).toHaveBeenCalledTimes(3);
+				expect(state.isCredentialConfigured(first)).toBe(false);
+				older.resolve({ ...first, data: { oauthTokenData: true } });
+				await flushPromises();
+				expect(state.isCredentialConfigured(first)).toBe(false);
+			},
+		);
 
 		it('refreshes credentials on a workflow switch and ignores the previous workflow read', async () => {
 			const older = Promise.withResolvers<ICredentialsDecryptedResponse>();

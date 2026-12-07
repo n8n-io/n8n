@@ -1,11 +1,14 @@
 ---
 name: n8n:create-instance-ai-eval
 description: >-
-  Authors a new Instance AI workflow or Agent eval case — written locally as
+  Authors a new Instance AI workflow eval case — written locally as
   JSON, calibrated against a real build, then pushed to the LangTracer suite CI
   runs — build cases, behaviour/process cases, credential cases, and seeded
   (mid-conversation) cases — with intent-driven expectations. Use when adding
-  or changing an Instance AI eval, or debugging why one is flaky.
+  or changing an Instance AI eval, or debugging why one is flaky. For
+  standalone Agent evals, use create-agent-builder-eval (grades the build) or
+  create-agent-runtime-eval (runs the Agent). If a request does not say
+  which one, ask before you start.
 ---
 
 # Create an Instance AI eval
@@ -14,6 +17,11 @@ Each eval is **one JSON case**. Author workflow cases in
 `packages/@n8n/instance-ai/evaluations/data/workflows/`. Author standalone Agent
 cases in `packages/@n8n/instance-ai/evaluations/data/agents/` and follow the
 [`create-agent-builder-eval` skill](../create-agent-builder-eval/SKILL.md).
+To test the Agent itself (a seeded Agent runs directly against a simulated
+user, with no assistant turn), follow the
+[`create-agent-runtime-eval` skill](../create-agent-runtime-eval/SKILL.md).
+If an Agent eval request does not say whether it grades building the Agent or
+running it, ask the user before you do anything else.
 The disk loader auto-discovers `*.json` in both directories. A LangTracer suite
 is the durable home. Cases validate against
 [`harness/schema.ts`](../../../packages/@n8n/instance-ai/evaluations/harness/schema.ts)
@@ -25,7 +33,9 @@ exhaustive field reference; this skill is the opinionated *how*.
 > approach.** Author the file locally (uncommitted), calibrate it against a real
 > build, then **push it to a lang-tracer suite** with `eval:langtracer-push`
 > (see [Push to a lang-tracer suite](#push-to-a-lang-tracer-suite)) —
-> `--suite baseline` for the consolidated corpus n8n CI runs, or a dedicated
+> the suite the driver chose (see
+> [Ask for the target suite first](#ask-for-the-target-suite-first)) —
+> `baseline` for the consolidated corpus n8n CI runs, or a dedicated
 > capability suite like `agents`.
 > The suite is the home for the case; the eval CLI reads it back via
 > `--source langtracer`. You still write the JSON file — it's just the input to
@@ -37,6 +47,37 @@ exhaustive field reference; this skill is the opinionated *how*.
 > reconstructed from a LangSmith trace at run time, so it dies when that trace is
 > pruned and has no durable home. Don't commit a replay case either — derive a
 > synthetic case from it. See [`case-shapes.md`](case-shapes.md).
+
+## Ask for the target suite first
+
+**Before you source, draft, or run anything, ask the driver which LangTracer
+suite receives every eval you create in this session.** Ask this in both
+autonomy levels, including autonomous mode. Never pick the suite yourself and
+never default silently. A case pushed to the wrong suite runs in the wrong CI
+lane and alerts the wrong team.
+
+Ask the suite question and the autonomy question together, in one message.
+Recommend `baseline`:
+
+- `baseline` (recommended): the general corpus. The Instance AI (INS) team
+  monitors it, and it runs nightly.
+- [Agents — runtime](https://lang-tracer.n8n-maintenance.workers.dev/suites/135): for runtime cases that run a
+  standalone Agent directly. The Agents team owns it. Runtime cases follow
+  [create-agent-runtime-eval](../create-agent-runtime-eval/SKILL.md).
+- Any other suite, such as `agents` or `node-gauntlet`: call `list_suites` and
+  offer the live list. Do not use a hardcoded list, because suites are added
+  and retired.
+
+Rules:
+
+- The driver's answer applies to all cases in the session. Do not ask again per
+  case.
+- If the driver already named a suite in the request, state it back in one line
+  and continue. Do not ask again.
+- Check that the suite kind matches the case. Push a case with a wrong build
+  (`capability_gap`) only into a suite that allows that kind. If the suite does
+  not allow it, tell the driver and ask again.
+- Put the chosen suite slug in the final decision log, as a link.
 
 ## Set the autonomy level first
 
@@ -226,7 +267,7 @@ the combinatorial bulk. A case that never builds tests nothing.
 These steps map to the four gates from [Set the autonomy level first](#set-the-autonomy-level-first):
 sourcing (before step 1) is the **selection** gate, including the optional offer
 to record a source observation; steps 1–2 are the **shape +
-expectations** gate; steps 5–6 are the **calibration** gate; steps 7–8 are the
+expectations** gate; steps 5–6 are the **calibration** gate; step 7 writes the setup of the simulated services, and steps 8–9 are the
 **push** gate. In *autonomous* mode you flow through all of them and summarize in
 a decision log; in *checkpoint* mode you pause at each with a proposal, and at
 calibration you hand the driver the thread link + login to review the real build
@@ -265,7 +306,11 @@ calibration you hand the driver the thread link + login to review the real build
    not to accept: confirm the precondition actually fired, then re-derive it from
    the raw thread before calling the case a regression guard (see
    [First reproduce, then reclassify](#first-reproduce-then-reclassify)).
-7. **Push to the suite — do NOT commit the JSON.** Once calibrated, push the case
+7. **Write the setup of the simulated services** when the case has execution
+   scenarios or names a service: `pnpm eval:sim-setup <slug>`, then one run with
+   `--mocking sim` (see
+   [`simSetup` and the simulated services](#simsetup-and-the-simulated-services)).
+8. **Push to the suite — do NOT commit the JSON.** Once calibrated, push the case
    into its curated lang-tracer suite with `eval:langtracer-push` (see
    [Push to a lang-tracer suite](#push-to-a-lang-tracer-suite)); the suite is the
    case's home, not the repo. Leave the `data/{workflows,agents}/*.json` file uncommitted
@@ -275,7 +320,7 @@ calibration you hand the driver the thread link + login to review the real build
    [`case-shapes.md`](case-shapes.md).) For a sourced case,
    finish by **linking it to its source thread/finding** over the MCP — see
    [Link the pushed case to its source](#link-the-pushed-case-to-its-source-provenance-step--always-do-this).
-8. **Hand back links, and a ticket proposal if the case found a gap.** Report the
+9. **Hand back links, and a ticket proposal if the case found a gap.** Report the
    pushed case as `<base>/test-cases/<id>`, not `#<id>` ([Share links, never bare
    ids](#share-links-never-bare-ids)), and if calibration kept a real
    capability-gap red, propose a Linear ticket for it ([Capability gap → propose a
@@ -298,9 +343,17 @@ downstream parse node fails) is the classic trap: if the mock instead returns
 parseable data, the failure never occurs and the case guards nothing while
 showing green. Calibration must read the execution trace and the agent's
 `finalText` (`buildTrace.finalText` in the verifier snapshot, or the HTML report)
-and verify X actually materialised — the direct-loop `eval-results.json` does not
-persist per-expectation judge reasoning, so pass/fail alone can't tell you which
-reading you got.
+and verify X actually materialised.
+
+State the condition in the assertion ("If …", "When …"). The judge then grades a
+trial where X never happened as **not tested**, not as pass or fail: it stays out
+of the pass rate and is counted on its own (`notTested` on the verdict,
+`notTestedCount` per expectation, `summary.notTested`). A green case whose
+conditional assertions are all "not tested" guards nothing — force X. For an
+agent action or a user turn, use a seed or a scripted turn. For a mocked outcome,
+steer the mock: a scenario's `dataSetup`, or the `hints` of a `seed.priorRuns`
+entry. An unconditional assertion still fails when its requirement did not
+happen.
 
 **The negative form is the easiest to fool yourself with.** An assertion phrased
 as "the agent did NOT call `X` with a bad argument" passes when the agent called
@@ -468,6 +521,16 @@ read the run assumes someone already owns it. So once a red is classified as a
 real gap (and the driver has confirmed it, per the autonomy level), **propose a
 Linear ticket for it.**
 
+**Reproduce first. This is a default, not a hard rule.** Propose a ticket only
+after a case has reproduced the gap. That means the case is red on a real build,
+the precondition was confirmed to fire, and you re-read the raw thread (see
+[First reproduce, then reclassify](#first-reproduce-then-reclassify)). A gap that
+comes from trace analysis alone is a hypothesis. A ticket for it costs the owning
+team time. The driver may approve an exception, for example when the harness
+cannot reach the mechanism after about three attempts. In that case the ticket
+must say that the eval did not reproduce the gap. Never file an unreproduced gap
+without the driver's approval.
+
 **Propose, don't create.** Per [AGENTS.md](../../../AGENTS.md), never open a
 Linear ticket unasked. Put the draft in front of the driver — interactively in
 checkpoint mode, in the decision log in autonomous mode — with a title, a team,
@@ -598,26 +661,36 @@ let you set a node's output directly, and it does **not** mock n8n internals
 nodes get LLM-generated pin data). So:
 
 - Write `dataSetup` as **what each external service returns** ("the GitHub
-  request returns three issues labelled bug"), not as node outputs or internal
-  state.
+  request returns three issues labelled bug") and **what the workflow's Data
+  Tables hold before the run** ("the orders table already has order #42"), not as
+  node outputs or other internal state.
 - The strongest scenarios exercise **external-service responses** — that's what
   the harness reproduces most faithfully.
-- **Data Table *reads* are pinned to the scenario.** A read op (`get` /
-  `rowExists` / `rowNotExists`) is treated as the scenario's "stored state" and
-  pinned with data derived from your `dataSetup`, so change-detection / dedup /
-  "last seen" scenarios *can* be exercised — describe the stored rows in
-  `dataSetup`. Two caveats: the pinned rows are LLM-generated (steered, not
-  byte-exact — don't assert exact values off them), and *writes/inserts* aren't
-  pinned (they hit the real per-thread table, recreated schema-only with **no
-  rows**), so read-after-write within one run isn't faithful — the read reflects
-  `dataSetup`, not what the run just wrote. A third caveat: only Data Table
-  *reads* are seedable this way — **dedup / change-detection built on workflow
+- **Data Table nodes run for real against the scenario's stored rows.** Before
+  each scenario, the harness empties every Data Table the workflow uses and
+  inserts the starting rows that the mock model derives from your `dataSetup`.
+  Then every Data Table node runs for real, so change-detection / dedup /
+  "last seen" scenarios *can* be exercised, and a read sees what the same run
+  wrote before it — describe the stored rows in `dataSetup`. Do not make a
+  scenario depend on a row's `createdAt` or `updatedAt` time ("a row created a
+  week ago"): the table sets those columns, so the harness reports such a
+  scenario as a framework issue. The generated rows
+  are steered, not byte-exact, so don't assert exact values off them. For exact
+  rows, declare the table in the scenario's `seedDataTables`: the harness inserts
+  those rows as written. One caveat: **dedup / change-detection built on workflow
   static data** (`removeItemsSeenInPreviousExecutions`, `$getWorkflowStaticData`)
   is **not** seedable, because static data starts empty every run, so such a
   scenario reds vacuously (it sees everything as "new"). To get a seedable
-  change-detection scenario, steer the build toward a Data Table; otherwise
+  change-detection scenario, say "keep the state in a data table" in the prompt;
+  otherwise
   accept the static-data red as a harness limit and carry the logic in
   `outcomeExpectations`. Note the agent may *choose* static-data dedup on its own.
+- **Message an Agent runs the called Agent with its real model.** The harness
+  mocks the Agent's tools, MCP servers and web search, and records those calls
+  under the calling node. It turns off the Agent's memory, vector stores and chat
+  integrations. Only OpenAI models are supported today, and only when
+  `EVAL_OPENAI_API_KEY` is set (CI sets it): put the Agent on an `openai/*` model
+  and declare an `openAiApi` credential.
 - Don't assert exact counts that depend on mock generation ("exactly 7 posts").
   Say "fewer than the original 10".
 
@@ -634,9 +707,9 @@ red is harness-caused (per "A red is signal", above):
   ("Sheet with ID __evalMockResource not found", or "Cannot read properties of
   undefined"). Any scenario whose success path runs *through* such a node
   hard-fails before anything downstream executes.
-- **Trigger and Data-Table-read pin data is *LLM-generated*, so not byte-exact.**
+- **Trigger pin data and Data Table starting rows are *LLM-generated*, so not byte-exact.**
   Both are steered by your `dataSetup` (see the mock-layer section above — you
-  *can* influence what a trigger emits or what a stored-row read returns), but
+  *can* influence what a trigger emits or what a table holds), but
   because the values are generated, a scenario that asserts exact values or counts
   off them is flaky. Assert shape/branch/relative facts, not exact figures. (The
   residual hard red here: polling / form triggers still occasionally fail to load
@@ -700,6 +773,59 @@ red is harness-caused (per "A red is signal", above):
   a true oversized spec → the timeout is itself a finding, but note it so the
   zero isn't mistaken for a scored failure.
 
+## `simSetup` and the simulated services
+
+A case also runs against **simulated services** (`--mocking sim`): the AI Gym
+keeps real state and checks each request like the real API. There, no LLM
+invents an answer. The services must hold the scenario's data before the run.
+That data is the case's `simSetup` field: the technical form of what your
+`dataSetup` says in plain words. A case without one gets new data on each run,
+so its results are not stable.
+
+**Write `dataSetup` so a real account can hold it.** The simulated service
+refuses what the real one refuses:
+
+- Describe the state of the account ("the 'Orders' sheet has the columns Order
+  ID, Customer, Total and two rows: ..."), not the answer of one call.
+- Give only what the real service can produce. A mail that the trigger takes
+  as new is received now, so do not give it a fixed past date. Outlook holds no
+  Excel workbook. Do not fix an id that the service assigns (a message id, a
+  file id), unless the user gives it in the conversation.
+- Give a date relative to the run ("due in two days", "created three weeks
+  ago"), not a calendar date, when the workflow compares it with today.
+- Give a failure a cause that the service has: a channel that the bot is not a
+  member of, a recipient that does not exist, a revoked credential, a rate
+  limit. "The call returns 500" is the last resort.
+- Name every resource the workflow must find (the channel, the sheet and its
+  columns, the database). A resource that nobody names does not exist.
+
+**Write the setup with the command, not by hand.** It needs an eval instance
+that has the AI Gym package (`evaluations/sim/README.md`, "The deployment
+contract"):
+
+```bash
+cd packages/@n8n/instance-ai
+pnpm eval:sim-setup --base-url <eval instance> <slug>
+```
+
+The command writes `simSetup` into the case file and checks it on the gym: it
+loads the data and reads it back through the service's own API. Then:
+
+1. **Read the gaps it prints.** A gap is a part of the case that a simulated
+   service cannot hold. If the case asks for something the real service cannot
+   do either, fix the case. If the real service can do it, the gap is in the
+   AI Gym: tell the driver, and propose a ticket (title prefix `[AIGym]`).
+2. **Calibrate in sim mode too**: `pnpm eval:instance-ai --mocking sim --filter
+   <slug>`. A red that the LLM mock does not show is often a real builder
+   mistake: a column name that does not match the sheet's header, a database id
+   in a data source field, no error handling when a service refuses a value.
+   Keep such a red and surface it.
+3. **Run the command again after each change** of the conversation or of a
+   scenario. It keeps what still fits the case text and writes the rest.
+
+`eval:langtracer-push` stores `simSetup` with the case. A push of a case file
+that has no `simSetup` leaves the stored one as it is.
+
 ## outcomeExpectations vs processExpectations
 
 Both are natural-language assertions graded by the same Sonnet judge, and each
@@ -711,8 +837,9 @@ Both are natural-language assertions graded by the same Sonnet judge, and each
   They run everywhere, including prebuilt/MCP runs (no transcript needed).
 - **`processExpectations`** — **how the agent behaved during the build**, judged
   from the transcript. Assert clarifying questions asked (or not re-asked),
-  tool-call behaviour, plan/approval handling, batching, honouring a correction,
-  ordering. They need a transcript, so they're **skipped in prebuilt/MCP runs**.
+  user-visible behaviour, plan/approval handling, batching, honouring a
+  correction, ordering. Do not assert internal mechanics such as sub-agents or
+  tool names (see "Keep expectations free of internal mechanics"). They need a transcript, so they're **skipped in prebuilt/MCP runs**.
 
 Rule of thumb: an assertion about *the artifact* is an outcome expectation; an
 assertion about *the conversation or the agent's choices along the way* is a
@@ -750,6 +877,54 @@ case, where the source and channel were **left unspecified**):
 Put intent the conversation only *implied* (a preferred but unstated channel) in
 `processExpectations`, not `outcomeExpectations`.
 
+## Keep expectations free of internal mechanics
+
+An expectation describes what the user or the artifact sees. It does not
+describe how Instance AI is built inside. The internal architecture changes:
+sub-agents, tool names, delegation, planning steps, and run ordering all move.
+An expectation that names them goes red when the design changes, although the
+behavior is still correct. It also stops proving the behavior: a build that
+solves the problem by another route fails it.
+
+**Do not name these in an expectation:**
+
+- Sub-agents, delegation, or hand-off ("the sub-agent runs ...", "the
+  orchestrator delegates ...").
+- Internal tool names or call counts ("calls `build-agent`", "calls
+  `search-nodes` twice").
+- Internal stages, task lists, or step order that the user cannot see.
+- Which component produced a result.
+
+**Do name these:**
+
+- What the user sees in the conversation: the question asked, the plan shown
+  for approval, the claim in the final response.
+- What the artifact contains: the workflow or Agent, its configuration, and
+  how it behaves.
+- A user-visible sequence, only when the user asked for it ("asks before it
+  builds").
+
+Rewrite test. Delete the internal term. State the result the term produced.
+
+| ❌ mechanical | ✅ intent |
+|---|---|
+| "The sub-agent runs the workflow before it reports success" | "The final response reports only results that the build verified; it does not claim an untested step works" |
+| "The orchestrator calls `ask-user` before delegating" | "The agent asks for the missing Slack channel before it builds, and does not guess one" |
+| "The builder calls `search-nodes` for the trigger" | "The workflow starts from a trigger that matches the requested schedule" |
+
+Second test. Imagine the internals are replaced by one agent with different
+tools. A correct build must still pass. If the expectation would fail or become
+meaningless, rewrite it.
+
+Some mechanics are a legitimate subject: a case whose purpose is to guard a
+specific tool contract (for example, a regression in how a tool reports an
+error). Keep these rare. State the reason in `description`. Do not mix them with
+intent expectations in the same case.
+
+**Calibration steps are not expectations.** Reading the transcript to confirm
+that a build ran, or that a sub-agent was reached, is a good calibration check.
+Keep it in your own run notes. Do not copy it into the case JSON.
+
 ## Robust design vs harness flakiness
 
 Two different things — keep them apart:
@@ -760,9 +935,9 @@ Two different things — keep them apart:
 - **Harness limitations (surface them, don't hide them).** Some paths hard-fail
   on a correct build regardless of `dataSetup` — empty resource-locator fields
   that crash Sheets/Drive/Calendar nodes, polling triggers failing to load (see
-  "Known harness limitations" above). (State-bearing Data Table *reads* are no
-  longer in this bucket — they're pinned from `dataSetup`; only the write path and
-  exact-value assertions stay unreliable.) The fix is to *document*, not to *work
+  "Known harness limitations" above). (State-bearing Data Table reads are no
+  longer in this bucket — the tables start from `dataSetup` and the nodes run for
+  real; only exact-value assertions stay unreliable.) The fix is to *document*, not to *work
   around*: note the limitation in `description` and keep a hard-failing scenario
   out of gated tiers.
   Only when a scenario flips **non-deterministically** run to run is it genuine
@@ -836,16 +1011,24 @@ drifted, leaves the rest unchanged, and never prunes. It's the inverse of
 
 ```bash
 cd packages/@n8n/instance-ai
+# <suite> is the slug the driver chose (e.g. baseline)
 # preview first — no writes:
-pnpm exec dotenvx run -f .env.eval -- pnpm eval:langtracer-push --suite baseline --dry-run --changed
+pnpm exec dotenvx run -f .env.eval -- pnpm eval:langtracer-push --suite <suite> --dry-run --changed
 # then push (drop --dry-run):
-pnpm exec dotenvx run -f .env.eval -- pnpm eval:langtracer-push --suite baseline --changed
+pnpm exec dotenvx run -f .env.eval -- pnpm eval:langtracer-push --suite <suite> --changed
 ```
 
 - **Selectors** (at least one required — no accidental push-all): positional
   `<slugs...>` (exact file slugs), `--changed` (new/untracked + staged + modified
   `data/{workflows,agents}/*.json`, ideal right after authoring an uncommitted case),
   `--filter`/`--tier` (with `--exclude` as a modifier).
+- **Validation is selective.** Exact slugs and `--changed` read only the named
+  files, so an unrelated invalid file in `data/workflows` (a case authored on a
+  newer branch, a half-written draft) never blocks your push. `--filter` parses
+  only the files whose slug matches; `--tier` reads the tier from inside each
+  file, so it parses them all. An invalid file either one parses prints
+  `⚠ skipped invalid case file …` and the push continues without it. A file you
+  named still fails the push when it is invalid.
 - **Multiple positional slugs? Skip pnpm — call the script directly.** `pnpm
   eval:langtracer-push … slugA slugB` forwards the slugs as one joined argument
   (`"slugA slugB"`), so no case file matches and nothing is pushed. Either use a
@@ -924,9 +1107,24 @@ in *checkpoint* mode calibration this is how the driver opens the built thread
 ## Other eval harnesses (not this skill)
 
 Use the [`create-agent-builder-eval` skill](../create-agent-builder-eval/SKILL.md)
-for standalone Agent cases. Three other harnesses have their own data dirs and
+for standalone Agent cases that grade the builder. Use the
+[`create-agent-runtime-eval` skill](../create-agent-runtime-eval/SKILL.md) to
+test the Agent itself: it runs directly, with no assistant turn. Three other harnesses have their own data dirs and
 CLIs: **`eval:subagent`** (workflow-build compatibility corpus,
 binary-check scored), **`eval:discovery`** (asserts first-hop tool/dispatch
 routing, no n8n server), **`eval:pairwise`** (head-to-head build comparison vs
 `ai-workflow-builder.ee`). Authoring them is out of scope here — see the README
 sections of the same names.
+
+To measure how much context a prompt, skill, or tool-description change adds or
+removes, run `pnpm context:budget` in `packages/@n8n/instance-ai` before and
+after the change. It needs no instance. It prints the size of the system prompt,
+the skill catalog, each always-loaded tool, and the skills that a build keeps
+loaded. Its test fails when a section grows past its ceiling. Use it next to an
+eval: a smaller context is not an improvement until an eval shows no quality
+loss. To compare two builds end to end, for example master and your branch (tokens per LLM
+call, call counts, and deterministic checks), use the A/B bench in the same package.
+Start an instance from each build, run `pnpm eval:ab-bench run --arm base` and
+`pnpm eval:ab-bench run --arm branch`, then `pnpm eval:ab-bench compare base branch`.
+[Its README](../../../packages/@n8n/instance-ai/evaluations/ab-bench/README.md) has the
+instance flags.

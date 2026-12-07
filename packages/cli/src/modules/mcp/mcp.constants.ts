@@ -1,10 +1,5 @@
-import {
-	CHAT_TRIGGER_NODE_TYPE,
-	FORM_TRIGGER_NODE_TYPE,
-	MANUAL_TRIGGER_NODE_TYPE,
-	SCHEDULE_TRIGGER_NODE_TYPE,
-	WEBHOOK_NODE_TYPE,
-} from 'n8n-workflow';
+import { SUPPORTED_PRODUCTION_MCP_TRIGGERS } from '@n8n/api-types';
+import { MANUAL_TRIGGER_NODE_TYPE } from 'n8n-workflow';
 
 /**
  * TELEMETRY EVENTS - backend
@@ -35,12 +30,20 @@ export const MCP_CLIENT_INFO_META_KEY = 'io.modelcontextprotocol/clientInfo';
  */
 export const MCP_DISCOVER_METHOD = 'server/discover';
 
+export { MCP_SKILLS_EXTENSION_FLAG } from '@n8n/api-types';
+
+export const MCP_EMPTY_PREFERENCES_NOTE_FLAG = '140_mcp_empty_preferences_note';
+export const MCP_EMPTY_PREFERENCES_NOTE_MAX_IMPRESSIONS = 3;
+export const MCP_EMPTY_PREFERENCES_NOTE_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+
 /**
  * Message constants
  */
 export const UNAUTHORIZED_ERROR_MESSAGE = 'Unauthorized';
 export const INTERNAL_SERVER_ERROR_MESSAGE = 'Internal server error';
 export const MCP_ACCESS_DISABLED_ERROR_MESSAGE = 'MCP access is disabled';
+export const MCP_INSTANCE_READ_ONLY_ERROR_MESSAGE =
+	'This instance is protected. Use read-only operations or production workflow executions.';
 /** Telemetry-only: the handshake reached the SDK but it answered with an error. */
 export const HANDSHAKE_FAILED_ERROR_MESSAGE = 'MCP handshake failed';
 /** Telemetry-only: a `server/discover` with no protocol version to negotiate on. */
@@ -52,6 +55,9 @@ export const MISSING_PROTOCOL_VERSION_ERROR_MESSAGE =
  */
 export const LIST_N8N_GATEWAY_SERVICES_TOOL_NAME = 'list_n8n_gateway_services';
 export const MCP_GET_USER_PREFERENCES_TOOL_NAME = 'get_user_preferences';
+export const MCP_SAVE_USER_PREFERENCE_TOOL_NAME = 'save_user_preference';
+export const MCP_UPDATE_USER_PREFERENCE_TOOL_NAME = 'update_user_preference';
+export const MCP_UNDO_USER_PREFERENCE_TOOL_NAME = 'undo_user_preference';
 
 /**
  * Installs a vetted community package so its nodes become usable. Not in
@@ -74,14 +80,33 @@ export const MCP_CALL_AGENT_TOOL_NAME = 'call_agent';
 export const MCP_CREATE_AGENT_TOOL_NAME = 'create_agent';
 
 /**
- * Triggers supported in production mode for MCP execution
+ * Migration report tools. Reading needs the `breakingChanges:list` scope; a fix or a status
+ * needs `breakingChanges:migrate`.
  */
-export const SUPPORTED_PRODUCTION_MCP_TRIGGERS = {
-	[SCHEDULE_TRIGGER_NODE_TYPE]: 'Schedule Trigger',
-	[WEBHOOK_NODE_TYPE]: 'Webhook Trigger',
-	[FORM_TRIGGER_NODE_TYPE]: 'Form Trigger',
-	[CHAT_TRIGGER_NODE_TYPE]: 'Chat Trigger',
-};
+export const MCP_GET_MIGRATION_REPORT_TOOL_NAME = 'get_migration_report';
+export const MCP_GET_MIGRATION_FINDINGS_TOOL_NAME = 'get_migration_findings';
+export const MCP_MIGRATE_WORKFLOW_TOOL_NAME = 'migrate_workflow';
+export const MCP_SET_MIGRATION_FINDING_STATUS_TOOL_NAME = 'set_migration_finding_status';
+
+/**
+ * Custom MCP server tools. Reading needs `mcpServer:read`; building and editing need
+ * `mcpServer:write`.
+ */
+export const MCP_LIST_CUSTOM_MCP_SERVERS_TOOL_NAME = 'list_custom_mcp_servers';
+export const MCP_GET_CUSTOM_MCP_SERVER_TOOL_NAME = 'get_custom_mcp_server';
+export const MCP_CREATE_CUSTOM_MCP_SERVER_TOOL_NAME = 'create_custom_mcp_server';
+export const MCP_UPDATE_CUSTOM_MCP_SERVER_TOOL_NAME = 'update_custom_mcp_server';
+export const MCP_DELETE_CUSTOM_MCP_SERVER_TOOL_NAME = 'delete_custom_mcp_server';
+export const MCP_LIST_CUSTOM_MCP_SERVER_TOOL_CANDIDATES_TOOL_NAME =
+	'list_custom_mcp_server_tool_candidates';
+export const MCP_ADD_CUSTOM_MCP_SERVER_WORKFLOW_TOOLS_TOOL_NAME =
+	'add_custom_mcp_server_workflow_tools';
+export const MCP_ADD_CUSTOM_MCP_SERVER_AGENT_TOOL_NAME = 'add_custom_mcp_server_agent_tool';
+export const MCP_ADD_CUSTOM_MCP_SERVER_NODE_TOOL_NAME = 'add_custom_mcp_server_node_tool';
+export const MCP_UPDATE_CUSTOM_MCP_SERVER_TOOL_ITEM_NAME = 'update_custom_mcp_server_tool';
+export const MCP_REMOVE_CUSTOM_MCP_SERVER_TOOL_NAME = 'remove_custom_mcp_server_tool';
+
+export { SUPPORTED_PRODUCTION_MCP_TRIGGERS };
 
 /**
  * All triggers supported for MCP (production + manual mode)

@@ -1,8 +1,15 @@
 import {
-	CreatePolicyDocumentDto,
-	PutInstancePolicyDto,
+	CreateCredentialTypePolicyDocumentDto,
+	PutCredentialTypeInstancePolicyDto,
 	ReplaceAttachmentsDto,
-	UpdatePolicyDocumentDto,
+	SetInstanceTypeAccessDto,
+	TypeProjectAccessQueryDto,
+	UpdateCredentialTypePolicyDocumentDto,
+	type CredentialTypeUsageResponse,
+	type InstanceTypeAccessResponse,
+	type InstanceTypeAccessWriteResult,
+	type TypeProjectAccessResponse,
+	type TypeProjectPoliciesResponse,
 } from '@n8n/api-types';
 import { LICENSE_FEATURES } from '@n8n/constants';
 import { AuthenticatedRequest } from '@n8n/db';
@@ -16,14 +23,21 @@ import {
 	Patch,
 	Post,
 	Put,
+	Query,
 	RestController,
 } from '@n8n/decorators';
 import type { Response } from 'express';
 
-import { NotFoundError } from '@/errors/response-errors/not-found.error';
+import { NotFoundError } from '@n8n/errors';
+
+import { CredentialTypes } from '@/credential-types';
 
 import { CREDENTIAL_TYPES_KIND } from './constants';
-import { TypeAvailabilityPolicyService } from './type-availability-policy.service';
+import { TypeUsageRepository } from './database/repositories/type-usage.repository';
+import {
+	TypeAvailabilityPolicyService,
+	type AccessWritePolicy,
+} from './type-availability-policy.service';
 
 /**
  * Instance-scope REST surface for credential type availability policies. Same shape as
@@ -33,19 +47,91 @@ import { TypeAvailabilityPolicyService } from './type-availability-policy.servic
  */
 @RestController('/credential-type-policies')
 export class CredentialTypePolicyInstanceController {
-	constructor(private readonly service: TypeAvailabilityPolicyService) {}
+	constructor(
+		private readonly service: TypeAvailabilityPolicyService,
+		private readonly credentialTypes: CredentialTypes,
+		private readonly typeUsageRepository: TypeUsageRepository,
+	) {}
 
 	@Get('/instance')
 	@Licensed(LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES)
 	@GlobalScope('credentialTypePolicy:manage')
 	async getInstancePolicy() {
-		const effective = await this.service.getEffectivePolicy(CREDENTIAL_TYPES_KIND, null);
+		const effective = await this.service.getEffectivePolicyWithWarnings(
+			CREDENTIAL_TYPES_KIND,
+			null,
+		);
 
 		return {
 			scopeId: effective.scopeId,
 			rules: effective.rules,
 			defaultAction: effective.defaultAction,
 			version: effective.version,
+			warnings: effective.warnings,
+		};
+	}
+
+	@Get('/instance/access')
+	@Licensed(LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES)
+	@GlobalScope('credentialTypePolicy:manage')
+	async getInstanceAccess(): Promise<InstanceTypeAccessResponse> {
+		return await this.service.getInstanceAccess(
+			CREDENTIAL_TYPES_KIND,
+			Object.keys(this.credentialTypes.getKnownTypes()),
+		);
+	}
+
+	@Get('/project-access')
+	@Licensed(LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES)
+	@GlobalScope('credentialTypePolicy:manage')
+	async getTypeProjectAccess(
+		_req: AuthenticatedRequest,
+		_res: Response,
+		@Query query: TypeProjectAccessQueryDto,
+	): Promise<TypeProjectAccessResponse> {
+		return await this.service.getTypeProjectAccess(CREDENTIAL_TYPES_KIND, query.name);
+	}
+
+	@Get('/usage')
+	@Licensed(LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES)
+	@GlobalScope('credentialTypePolicy:manage')
+	async getUsage(): Promise<CredentialTypeUsageResponse> {
+		return await this.typeUsageRepository.countCredentialTypeUsage(null, {});
+	}
+
+	@Get('/projects')
+	@Licensed(LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES)
+	@GlobalScope('credentialTypePolicy:manage')
+	async getProjectPoliciesByType(): Promise<TypeProjectPoliciesResponse> {
+		return await this.service.getProjectPoliciesByType(
+			CREDENTIAL_TYPES_KIND,
+			Object.keys(this.credentialTypes.getKnownTypes()),
+		);
+	}
+
+	@Patch('/instance/access')
+	@Licensed(LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES)
+	@GlobalScope('credentialTypePolicy:manage')
+	async setInstanceAccess(
+		req: AuthenticatedRequest,
+		_res: Response,
+		@Body dto: SetInstanceTypeAccessDto,
+	): Promise<AccessWritePolicy & InstanceTypeAccessWriteResult> {
+		const result = await this.service.setInstanceTypeAccess(
+			CREDENTIAL_TYPES_KIND,
+			dto.changes,
+			dto.version,
+			req.user.id,
+			Object.keys(this.credentialTypes.getKnownTypes()),
+		);
+
+		return {
+			scopeId: result.scopeId,
+			rules: result.rules,
+			defaultAction: result.defaultAction,
+			version: result.version,
+			warnings: result.warnings,
+			access: result.access,
 		};
 	}
 
@@ -55,7 +141,7 @@ export class CredentialTypePolicyInstanceController {
 	async putInstancePolicy(
 		req: AuthenticatedRequest,
 		_res: Response,
-		@Body dto: PutInstancePolicyDto,
+		@Body dto: PutCredentialTypeInstancePolicyDto,
 	) {
 		const result = await this.service.setEffectivePolicy(
 			CREDENTIAL_TYPES_KIND,
@@ -80,7 +166,7 @@ export class CredentialTypePolicyInstanceController {
 	async createPolicy(
 		req: AuthenticatedRequest,
 		_res: Response,
-		@Body dto: CreatePolicyDocumentDto,
+		@Body dto: CreateCredentialTypePolicyDocumentDto,
 	) {
 		const { policy, warnings } = await this.service.createPolicyDocument(
 			CREDENTIAL_TYPES_KIND,
@@ -117,7 +203,7 @@ export class CredentialTypePolicyInstanceController {
 		req: AuthenticatedRequest,
 		_res: Response,
 		@Param('policyId') policyId: string,
-		@Body dto: UpdatePolicyDocumentDto,
+		@Body dto: UpdateCredentialTypePolicyDocumentDto,
 	) {
 		const { policy, warnings } = await this.service.updatePolicyDocument(
 			CREDENTIAL_TYPES_KIND,
@@ -143,6 +229,17 @@ export class CredentialTypePolicyInstanceController {
 		return { success: true };
 	}
 
+	@Get('/scopes/:scopeId/attachments')
+	@Licensed(LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES)
+	@GlobalScope('credentialTypePolicy:manage')
+	async getAttachments(
+		_req: AuthenticatedRequest,
+		_res: Response,
+		@Param('scopeId') scopeId: string,
+	) {
+		return await this.service.getAttachments(CREDENTIAL_TYPES_KIND, scopeId);
+	}
+
 	@Put('/scopes/:scopeId/attachments')
 	@Licensed(LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES)
 	@GlobalScope('credentialTypePolicy:manage')
@@ -156,6 +253,7 @@ export class CredentialTypePolicyInstanceController {
 			CREDENTIAL_TYPES_KIND,
 			scopeId,
 			dto.attachments,
+			dto.version,
 			req.user.id,
 		);
 	}

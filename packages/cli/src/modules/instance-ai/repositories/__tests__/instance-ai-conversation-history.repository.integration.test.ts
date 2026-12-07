@@ -3,6 +3,14 @@ import { randomUUID } from 'node:crypto';
 import { createTeamProject, testDb, testModules } from '@n8n/backend-test-utils';
 import type { Project } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { jsonParse } from 'n8n-workflow';
+import {
+	createAgentSession,
+	createAgentSessionMessage,
+	deleteAgentSessions,
+	ensureInstanceAgent,
+} from '@test-integration/db/agents';
+import { createMember } from '@test-integration/db/users';
 
 import {
 	askUserContent,
@@ -11,13 +19,22 @@ import {
 	toolRowContent,
 	userContent,
 } from '../../__tests__/conversation-history-content.fixtures';
-import type { InstanceAiMessage } from '../../entities/instance-ai-message.entity';
-import { InstanceAiConversationHistoryRepository } from '../instance-ai-conversation-history.repository';
+import {
+	ASSISTANT_AGENT_ID,
+	ASSISTANT_AGENT_NAME,
+} from '../../assistant-agent/assistant-turn-options';
+import { InstanceAiConversationHistoryService } from '../../instance-ai-conversation-history.service';
+import {
+	InstanceAiConversationHistoryRepository,
+	type ConversationHistoryRow,
+	type ConversationThreadRef,
+} from '../instance-ai-conversation-history.repository';
 import { InstanceAiMessageRepository } from '../instance-ai-message.repository';
 import { InstanceAiThreadRepository } from '../instance-ai-thread.repository';
 
-const USER_ID = 'user-1';
-const OTHER_USER_ID = 'user-2';
+// User ids are UUIDs: the Agents session table types its owner column as one.
+const USER_ID = '00000000-0000-4000-8000-000000000001';
+const OTHER_USER_ID = '00000000-0000-4000-8000-000000000002';
 
 describe('InstanceAiConversationHistoryRepository', () => {
 	let repository: InstanceAiConversationHistoryRepository;
@@ -31,9 +48,17 @@ describe('InstanceAiConversationHistoryRepository', () => {
 
 	const base = new Date('2026-01-01T10:00:00.000Z');
 	const at = (offsetMs: number) => new Date(base.getTime() + offsetMs);
+	const legacy = (id: string): ConversationThreadRef => ({
+		id,
+		source: 'instance-ai',
+		userId: USER_ID,
+		projectId: project.id,
+	});
 
 	beforeAll(async () => {
-		await testModules.loadModules(['instance-ai']);
+		// Both runtimes' tables are mapped, so the legacy cases below also run
+		// through the merged reads.
+		await testModules.loadModules(['instance-ai', 'agents']);
 		await testDb.init();
 		repository = Container.get(InstanceAiConversationHistoryRepository);
 		messageRepository = Container.get(InstanceAiMessageRepository);
@@ -197,6 +222,22 @@ describe('InstanceAiConversationHistoryRepository', () => {
 			expect(rows.map((row) => row.id)).toEqual([answered]);
 		});
 
+		it('matches ask-user answers stored under the former tool name', async () => {
+			const answered = await createThread({ title: 'Timezone setup' });
+			await createMessage({
+				threadId: answered,
+				role: 'assistant',
+				content: askUserContent(
+					[{ question: 'Which timezone?', selectedOptions: ['Europe/Berlin'] }],
+					{ toolName: 'ask-user' },
+				),
+			});
+
+			const rows = await search('berlin');
+
+			expect(rows.map((row) => row.id)).toEqual([answered]);
+		});
+
 		it('treats wildcards in the query as literal characters', async () => {
 			const literal = await createThread({ title: 'Discount 50% off campaign' });
 			await createThread({ title: 'Discount 5012 off campaign' });
@@ -305,6 +346,25 @@ describe('InstanceAiConversationHistoryRepository', () => {
 
 	// The ownership check behind every `get-messages` read.
 	describe('findOwnedThread', () => {
+		it('keeps producer messages out of normal chat context, including for the actor', async () => {
+			const threadId = await createThread({
+				title: 'Slack investigation',
+				resourceId: `ia-self-healing:${USER_ID}`,
+			});
+			const scope = {
+				userId: USER_ID,
+				projectId: project.id,
+				excludeThreadId: currentThreadId,
+			};
+
+			expect(await search('Slack')).toEqual([]);
+			expect(await repository.listRecentProjectThreadsForUser({ ...scope, limit: 5 })).toEqual([]);
+			expect(await repository.countProjectThreadsForUser(scope)).toBe(0);
+			for (const userId of [USER_ID, OTHER_USER_ID]) {
+				expect(await repository.findOwnedThread(threadId, userId, project.id)).toBeNull();
+			}
+		});
+
 		it('returns the thread for its owner in its project', async () => {
 			const threadId = await createThread({ title: 'Mine' });
 
@@ -356,7 +416,7 @@ describe('InstanceAiConversationHistoryRepository', () => {
 				createdAt: at(3000),
 			});
 
-			const byThread = await repository.findSearchMatchRows([threadId], 'deploy', 2);
+			const byThread = await repository.findSearchMatchRows([legacy(threadId)], 'deploy', 2);
 
 			const rows = byThread.get(threadId) ?? [];
 			expect(rows).toHaveLength(2);
@@ -387,7 +447,11 @@ describe('InstanceAiConversationHistoryRepository', () => {
 				createdAt: at(0),
 			});
 
-			const byThread = await repository.findSearchMatchRows([busy, quiet], 'deploy', 2);
+			const byThread = await repository.findSearchMatchRows(
+				[legacy(busy), legacy(quiet)],
+				'deploy',
+				2,
+			);
 
 			expect(byThread.get(busy)?.map((row) => row.id)).toEqual([busyIds[8], busyIds[7]]);
 			expect(byThread.get(quiet)?.map((row) => row.id)).toEqual([onlyMatch]);
@@ -420,11 +484,48 @@ describe('InstanceAiConversationHistoryRepository', () => {
 				withOpeningMessage: false,
 			});
 
-			const byThread = await repository.findFirstUserMessages([threadId, emptyThreadId]);
+			const byThread = await repository.findFirstUserMessages([
+				legacy(threadId),
+				legacy(emptyThreadId),
+			]);
 
 			expect(byThread.get(threadId)?.id).toBe(first);
 			expect(byThread.has(emptyThreadId)).toBe(false);
 		});
+	});
+
+	it('uses the same id tie-break for search, opening messages, and windows', async () => {
+		const threadId = await createThread({ withOpeningMessage: false });
+		const createdAt = at(9000);
+		for (const id of ['msg-bbb', 'msg-ccc', 'msg-aaa']) {
+			await createMessage({
+				threadId,
+				id,
+				role: 'user',
+				content: userContent('deploy'),
+				createdAt,
+			});
+		}
+
+		const matches = await repository.findSearchMatchRows([legacy(threadId)], 'deploy', 2);
+		const first = await repository.findFirstUserMessages([legacy(threadId)]);
+		const tail = await repository.getConversationWindow({
+			thread: legacy(threadId),
+			before: 2,
+			after: 0,
+			project: (row) => row,
+		});
+		const head = await repository.getConversationWindow({
+			thread: legacy(threadId),
+			before: 0,
+			after: 2,
+			project: (row) => row,
+		});
+
+		expect(matches.get(threadId)?.map((row) => row.id)).toEqual(['msg-ccc', 'msg-bbb']);
+		expect(first.get(threadId)?.id).toBe('msg-aaa');
+		expect(tail.rows.map((row) => row.id)).toEqual(['msg-bbb', 'msg-ccc']);
+		expect(head.rows.map((row) => row.id)).toEqual(['msg-aaa', 'msg-bbb']);
 	});
 
 	describe('findMessageInThread', () => {
@@ -437,10 +538,12 @@ describe('InstanceAiConversationHistoryRepository', () => {
 				content: userContent('anchor me'),
 			});
 
-			await expect(repository.findMessageInThread(threadId, messageId)).resolves.toEqual(
+			await expect(repository.findMessageInThread(legacy(threadId), messageId)).resolves.toEqual(
 				expect.objectContaining({ id: messageId }),
 			);
-			await expect(repository.findMessageInThread(otherThreadId, messageId)).resolves.toBeNull();
+			await expect(
+				repository.findMessageInThread(legacy(otherThreadId), messageId),
+			).resolves.toBeNull();
 		});
 
 		it('ignores rows that can never appear in a window', async () => {
@@ -456,8 +559,12 @@ describe('InstanceAiConversationHistoryRepository', () => {
 				content: assistantWorkingContent('Building the workflow now.'),
 			});
 
-			await expect(repository.findMessageInThread(threadId, toolMessageId)).resolves.toBeNull();
-			await expect(repository.findMessageInThread(threadId, narrationId)).resolves.toBeNull();
+			await expect(
+				repository.findMessageInThread(legacy(threadId), toolMessageId),
+			).resolves.toBeNull();
+			await expect(
+				repository.findMessageInThread(legacy(threadId), narrationId),
+			).resolves.toBeNull();
 		});
 	});
 
@@ -509,7 +616,7 @@ describe('InstanceAiConversationHistoryRepository', () => {
 
 		it('reads the tail when no anchor is given', async () => {
 			const window = await repository.getConversationWindow({
-				threadId,
+				thread: legacy(threadId),
 				before: 2,
 				after: 0,
 				project: (row) => row,
@@ -522,7 +629,7 @@ describe('InstanceAiConversationHistoryRepository', () => {
 
 		it('reads the head when only `after` is given', async () => {
 			const window = await repository.getConversationWindow({
-				threadId,
+				thread: legacy(threadId),
 				before: 0,
 				after: 2,
 				project: (row) => row,
@@ -535,7 +642,7 @@ describe('InstanceAiConversationHistoryRepository', () => {
 
 		it('returns the whole conversation without more-flags when it fits', async () => {
 			const window = await repository.getConversationWindow({
-				threadId,
+				thread: legacy(threadId),
 				before: 5,
 				after: 0,
 				project: (row) => row,
@@ -554,7 +661,7 @@ describe('InstanceAiConversationHistoryRepository', () => {
 
 		it('reads around an anchor, including the anchor row', async () => {
 			const window = await repository.getConversationWindow({
-				threadId,
+				thread: legacy(threadId),
 				anchor: { createdAt: at(2000), id: messageIds.c },
 				before: 1,
 				after: 1,
@@ -568,7 +675,7 @@ describe('InstanceAiConversationHistoryRepository', () => {
 
 		it('reports no more rows past the ends of the conversation', async () => {
 			const fromStart = await repository.getConversationWindow({
-				threadId,
+				thread: legacy(threadId),
 				anchor: { createdAt: at(0), id: messageIds.a },
 				before: 2,
 				after: 1,
@@ -579,7 +686,7 @@ describe('InstanceAiConversationHistoryRepository', () => {
 			expect(fromStart.hasMoreAfter).toBe(true);
 
 			const fromEnd = await repository.getConversationWindow({
-				threadId,
+				thread: legacy(threadId),
 				anchor: { createdAt: at(4000), id: messageIds.e },
 				before: 1,
 				after: 2,
@@ -607,7 +714,7 @@ describe('InstanceAiConversationHistoryRepository', () => {
 			});
 
 			const window = await repository.getConversationWindow({
-				threadId,
+				thread: legacy(threadId),
 				before: 2,
 				after: 0,
 				project: (row) => row,
@@ -626,7 +733,27 @@ describe('InstanceAiConversationHistoryRepository', () => {
 			});
 
 			const window = await repository.getConversationWindow({
+				thread: legacy(threadId),
+				before: 2,
+				after: 0,
+				project: (row) => row,
+			});
+
+			expect(window.rows.map((row) => row.id)).toEqual([messageIds.e, askUserId]);
+		});
+
+		it('keeps ask-user rows stored under the former tool name visible in windows', async () => {
+			const askUserId = await createMessage({
 				threadId,
+				role: 'assistant',
+				content: askUserContent([{ question: 'Which channel?', selectedOptions: ['#alerts'] }], {
+					toolName: 'ask-user',
+				}),
+				createdAt: at(5000),
+			});
+
+			const window = await repository.getConversationWindow({
+				thread: legacy(threadId),
 				before: 2,
 				after: 0,
 				project: (row) => row,
@@ -654,7 +781,7 @@ describe('InstanceAiConversationHistoryRepository', () => {
 			});
 
 			const tail = await repository.getConversationWindow({
-				threadId: sameTimestampThread,
+				thread: legacy(sameTimestampThread),
 				before: 1,
 				after: 0,
 				project: (row) => row,
@@ -663,7 +790,7 @@ describe('InstanceAiConversationHistoryRepository', () => {
 			expect(tail.hasMoreBefore).toBe(true);
 
 			const around = await repository.getConversationWindow({
-				threadId: sameTimestampThread,
+				thread: legacy(sameTimestampThread),
 				anchor: { createdAt: sameMoment, id: 'msg-bbb' },
 				before: 1,
 				after: 1,
@@ -681,7 +808,7 @@ describe('InstanceAiConversationHistoryRepository', () => {
 				title: 'Auto follow-ups',
 				withOpeningMessage: false,
 			});
-			const project = (row: InstanceAiMessage) =>
+			const project = (row: ConversationHistoryRow) =>
 				row.content.includes('(continue)') ? undefined : row;
 
 			await createMessage({
@@ -728,7 +855,7 @@ describe('InstanceAiConversationHistoryRepository', () => {
 			});
 
 			const partial = await repository.getConversationWindow({
-				threadId: mixedThread,
+				thread: legacy(mixedThread),
 				before: 2,
 				after: 0,
 				project,
@@ -739,13 +866,385 @@ describe('InstanceAiConversationHistoryRepository', () => {
 			// Only internal rows are left older than these, and the fetch reached the
 			// thread's start: the flags count visible rows, not storage rows.
 			const whole = await repository.getConversationWindow({
-				threadId: mixedThread,
+				thread: legacy(mixedThread),
 				before: 3,
 				after: 0,
 				project,
 			});
 			expect(whole.rows.map((row) => row.id)).toEqual([realOne, realTwo, realThree]);
 			expect(whole.hasMoreBefore).toBe(false);
+		});
+	});
+
+	// Threads that ran on the Agents runtime: the session row in
+	// `agent_execution_threads` holds owner, project and title, and the
+	// messages are in `agents_messages`.
+	describe('Assistant agent threads', () => {
+		let ownerId: string;
+		let otherOwnerId: string;
+
+		const agent = (id: string): ConversationThreadRef => ({
+			id,
+			source: 'assistant-agent',
+			userId: ownerId,
+			projectId: project.id,
+		});
+
+		beforeAll(async () => {
+			await ensureInstanceAgent(ASSISTANT_AGENT_ID, ASSISTANT_AGENT_NAME);
+			await ensureInstanceAgent('other-instance-agent', 'Other agent');
+			ownerId = (await createMember()).id;
+			otherOwnerId = (await createMember()).id;
+		});
+
+		beforeEach(async () => {
+			await deleteAgentSessions();
+		});
+
+		/** A session with one opening message, as the Assistant agent writes it. */
+		async function createAgentThread(
+			options: {
+				ownerId?: string;
+				projectId?: string;
+				agentId?: string;
+				accessScope?: 'user' | 'project';
+				title?: string | null;
+				updatedAt?: Date;
+				parentThreadId?: string;
+				withOpeningMessage?: boolean;
+			} = {},
+		): Promise<string> {
+			const owner = options.ownerId ?? ownerId;
+			const id = await createAgentSession({
+				agentId: options.agentId ?? ASSISTANT_AGENT_ID,
+				agentName: ASSISTANT_AGENT_NAME,
+				ownerId: owner,
+				projectId: options.projectId ?? project.id,
+				accessScope: options.accessScope,
+				title: options.title,
+				parentThreadId: options.parentThreadId,
+				updatedAt: options.updatedAt ?? base,
+			});
+			if (options.withOpeningMessage !== false) {
+				await createAgentMessage({
+					threadId: id,
+					ownerId: owner,
+					role: 'user',
+					content: userContent('opening message'),
+				});
+			}
+			return id;
+		}
+
+		async function createAgentMessage(options: {
+			threadId: string;
+			/** The session owner. Defaults to the primary owner. */
+			ownerId?: string;
+			role: string;
+			/** Serialized `AgentMessage`, from the shared fixtures. */
+			content: string;
+			id?: string;
+			createdAt?: Date;
+			origin?: Parameters<typeof createAgentSessionMessage>[0]['origin'];
+			/** When the runtime consumed the row. Defaults to `createdAt`. */
+			modelContextAt?: Date | null;
+		}): Promise<string> {
+			return await createAgentSessionMessage({
+				...options,
+				ownerId: options.ownerId ?? ownerId,
+				content: jsonParse(options.content),
+				createdAt: options.createdAt ?? base,
+			});
+		}
+
+		async function searchAs(userId: string, query: string, limit = 10) {
+			return await repository.searchProjectThreadsForUser({
+				userId,
+				projectId: project.id,
+				excludeThreadId: currentThreadId,
+				query,
+				limit,
+			});
+		}
+
+		it('finds a session by a user message and by its title', async () => {
+			const byMessage = await createAgentThread({ title: 'Project setup' });
+			await createAgentMessage({
+				threadId: byMessage,
+				role: 'user',
+				content: userContent('My project codename is BLUE-HERON-4471.'),
+				createdAt: at(1000),
+			});
+			const byTitle = await createAgentThread({ title: 'Blue-Heron rollout', updatedAt: at(-1) });
+
+			const rows = await searchAs(ownerId, 'blue-heron');
+
+			const owner = { source: 'assistant-agent', userId: ownerId, projectId: project.id };
+			expect(rows).toEqual([
+				{ id: byMessage, title: 'Project setup', updatedAt: base, ...owner },
+				{ id: byTitle, title: 'Blue-Heron rollout', updatedAt: at(-1), ...owner },
+			]);
+		});
+
+		it('returns only the top-level private Assistant sessions of this user in this project', async () => {
+			const mine = await createAgentThread({ title: 'Slack digest' });
+			await createAgentThread({ title: 'Slack alerts', ownerId: otherOwnerId });
+			await createAgentThread({ title: 'Slack reports', projectId: otherProject.id });
+			await createAgentThread({ title: 'Slack shared', accessScope: 'project' });
+			await createAgentThread({ title: 'Slack child', parentThreadId: mine });
+			await createAgentThread({ title: 'Slack other agent', agentId: 'other-instance-agent' });
+			await createAgentThread({ title: 'Slack not sent', withOpeningMessage: false });
+
+			const rows = await searchAs(ownerId, 'slack');
+
+			expect(rows.map((row) => row.id)).toEqual([mine]);
+		});
+
+		it('excludes the session the user is currently in', async () => {
+			const current = await createAgentThread({ title: 'Slack current' });
+			const other = await createAgentThread({ title: 'Slack other' });
+
+			const rows = await repository.searchProjectThreadsForUser({
+				userId: ownerId,
+				projectId: project.id,
+				excludeThreadId: current,
+				query: 'slack',
+				limit: 10,
+			});
+
+			expect(rows.map((row) => row.id)).toEqual([other]);
+		});
+
+		it('does not match hidden machine turns', async () => {
+			const threadId = await createAgentThread();
+			await createAgentMessage({
+				threadId,
+				role: 'user',
+				content: userContent('Stop report: secret-marker'),
+				origin: { source: 'chat', hidden: true, stopReport: true },
+			});
+
+			expect(await searchAs(ownerId, 'secret-marker')).toEqual([]);
+			expect(await repository.findSearchMatchRows([agent(threadId)], 'secret-marker', 5)).toEqual(
+				new Map([[threadId, []]]),
+			);
+		});
+
+		it('matches ask-user answers', async () => {
+			const threadId = await createAgentThread({ title: 'Alerts' });
+			await createAgentMessage({
+				threadId,
+				role: 'assistant',
+				content: askUserContent([{ question: 'Which channel?', selectedOptions: ['#ops-pager'] }]),
+				createdAt: at(1000),
+			});
+
+			expect((await searchAs(ownerId, 'ops-pager')).map((row) => row.id)).toEqual([threadId]);
+		});
+
+		it('merges both runtimes, most recently updated first, within the limit', async () => {
+			const legacyOld = await createThread({
+				title: 'Slack legacy old',
+				resourceId: ownerId,
+				updatedAt: at(1000),
+			});
+			const agentNew = await createAgentThread({ title: 'Slack agent new', updatedAt: at(3000) });
+			const legacyNew = await createThread({
+				title: 'Slack legacy new',
+				resourceId: ownerId,
+				updatedAt: at(4000),
+			});
+			await createAgentThread({ title: 'Slack agent old', updatedAt: at(0) });
+			const scope = { userId: ownerId, projectId: project.id, excludeThreadId: currentThreadId };
+
+			const rows = await searchAs(ownerId, 'slack', 3);
+			const recent = await repository.listRecentProjectThreadsForUser({ ...scope, limit: 3 });
+
+			const expected = [
+				{ id: legacyNew, source: 'instance-ai' },
+				{ id: agentNew, source: 'assistant-agent' },
+				{ id: legacyOld, source: 'instance-ai' },
+			];
+			expect(rows.map(({ id, source }) => ({ id, source }))).toEqual(expected);
+			expect(recent.map(({ id, source }) => ({ id, source }))).toEqual(expected);
+			expect(await repository.countProjectThreadsForUser(scope)).toBe(4);
+		});
+
+		it('finds an owned session and reports its source', async () => {
+			const threadId = await createAgentThread({ title: null });
+
+			await expect(repository.findOwnedThread(threadId, ownerId, project.id)).resolves.toEqual({
+				id: threadId,
+				title: '',
+				source: 'assistant-agent',
+				userId: ownerId,
+				projectId: project.id,
+			});
+			await expect(
+				repository.findOwnedThread(threadId, otherOwnerId, project.id),
+			).resolves.toBeNull();
+			await expect(
+				repository.findOwnedThread(threadId, ownerId, otherProject.id),
+			).resolves.toBeNull();
+
+			const shared = await createAgentThread({ accessScope: 'project' });
+			await expect(repository.findOwnedThread(shared, ownerId, project.id)).resolves.toBeNull();
+		});
+
+		it('reads candidates, the opening message, anchors and windows from Agents rows', async () => {
+			const threadId = await createAgentThread({ withOpeningMessage: false });
+			await createAgentMessage({
+				threadId,
+				role: 'user',
+				content: userContent('hidden kick-off'),
+				createdAt: at(0),
+				origin: { source: 'chat', hidden: true },
+			});
+			const first = await createAgentMessage({
+				threadId,
+				role: 'user',
+				content: userContent('deploy the digest'),
+				createdAt: at(1000),
+			});
+			await createAgentMessage({
+				threadId,
+				role: 'assistant',
+				content: assistantWorkingContent('Building now'),
+				createdAt: at(2000),
+			});
+			await createAgentMessage({
+				threadId,
+				role: 'custom',
+				content: JSON.stringify({ type: 'custom', data: { note: 'deploy' } }),
+				createdAt: at(2500),
+			});
+			const reply = await createAgentMessage({
+				threadId,
+				role: 'assistant',
+				content: assistantTextContent('Deployed.'),
+				createdAt: at(3000),
+			});
+
+			const matches = await repository.findSearchMatchRows([agent(threadId)], 'deploy', 5);
+			const opening = await repository.findFirstUserMessages([agent(threadId)]);
+			const anchor = await repository.findMessageInThread(agent(threadId), first);
+			const window = await repository.getConversationWindow({
+				thread: agent(threadId),
+				before: 5,
+				after: 0,
+				project: (row) => row,
+			});
+
+			expect(matches.get(threadId)?.map((row) => row.id)).toEqual([first]);
+			expect(opening.get(threadId)).toEqual({
+				id: first,
+				role: 'user',
+				createdAt: at(1000),
+				content: userContent('deploy the digest'),
+			});
+			expect(anchor?.id).toBe(first);
+			expect(window.rows.map((row) => row.id)).toEqual([first, reply]);
+			expect(window.hasMoreBefore).toBe(false);
+		});
+
+		// The runtime orders its history by the time it consumed each row, and
+		// leaves out inputs it never consumed.
+		it('reads Agents rows in runtime order and skips unconsumed inputs', async () => {
+			const threadId = await createAgentThread({ withOpeningMessage: false });
+			const first = await createAgentMessage({
+				threadId,
+				role: 'user',
+				content: userContent('build the digest'),
+				createdAt: at(1000),
+			});
+			// Sent while the first turn ran, consumed after its reply.
+			const followUp = await createAgentMessage({
+				threadId,
+				role: 'user',
+				content: userContent('also post it to slack'),
+				createdAt: at(1500),
+				modelContextAt: at(3000),
+			});
+			const reply = await createAgentMessage({
+				threadId,
+				role: 'assistant',
+				content: assistantTextContent('Built.'),
+				createdAt: at(2000),
+				origin: null,
+			});
+			await createAgentMessage({
+				threadId,
+				role: 'user',
+				content: userContent('also post it to discord'),
+				createdAt: at(2500),
+				modelContextAt: null,
+			});
+
+			const window = await repository.getConversationWindow({
+				thread: agent(threadId),
+				before: 5,
+				after: 0,
+				project: (row) => row,
+			});
+			const aroundReply = await repository.getConversationWindow({
+				thread: agent(threadId),
+				anchor: { createdAt: at(2000), id: reply },
+				before: 0,
+				after: 1,
+				project: (row) => row,
+			});
+
+			expect(window.rows.map((row) => row.id)).toEqual([first, reply, followUp]);
+			expect(window.rows[2].createdAt).toEqual(at(3000));
+			expect(aroundReply.rows.map((row) => row.id)).toEqual([reply, followUp]);
+			expect(await searchAs(ownerId, 'discord')).toEqual([]);
+			expect(await repository.findSearchMatchRows([agent(threadId)], 'discord', 5)).toEqual(
+				new Map([[threadId, []]]),
+			);
+		});
+
+		// The scenario of the bug report, through the service the tool calls.
+		it('lets a new thread recall a fact from an earlier Assistant agent thread', async () => {
+			const earlier = await createAgentThread({ title: 'Project codename' });
+			await createAgentMessage({
+				threadId: earlier,
+				role: 'user',
+				content: userContent(
+					'Remember this for later: my project codename is BLUE-HERON-4471. Reply with exactly NOTED.',
+				),
+				createdAt: at(1000),
+			});
+			await createAgentMessage({
+				threadId: earlier,
+				role: 'assistant',
+				content: assistantTextContent('NOTED'),
+				createdAt: at(2000),
+			});
+			const current = await createAgentThread({ title: 'Codename question' });
+			const history = Container.get(InstanceAiConversationHistoryService).forContext(
+				ownerId,
+				project.id,
+				current,
+			);
+
+			const { hits } = await history.search({ query: 'codename' });
+			const transcript = await history.getMessages({ threadId: earlier });
+
+			expect(hits).toHaveLength(1);
+			expect(hits[0]).toMatchObject({
+				threadId: earlier,
+				matchedIn: ['title', 'messages'],
+				excerpts: [{ text: expect.stringContaining('BLUE-HERON-4471') }],
+			});
+			expect(transcript.messages.map(({ role, text }) => ({ role, text }))).toEqual([
+				{ role: 'user', text: 'opening message' },
+				{
+					role: 'user',
+					text: 'Remember this for later: my project codename is BLUE-HERON-4471. Reply with exactly NOTED.',
+				},
+				{ role: 'assistant', text: 'NOTED' },
+			]);
+			await expect(history.getPastConversationsSection()).resolves.toContain('1 past conversation');
 		});
 	});
 });

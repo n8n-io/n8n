@@ -1,11 +1,14 @@
 import { Logger } from '@n8n/backend-common';
+import { EventService } from '@n8n/backend-services';
 import { ExecutionsConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
 import type { CreateExecutionPayload, IExecutionDb } from '@n8n/db';
 import { ExecutionRepository } from '@n8n/db';
+import type { PolicyCleared } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { createDeferredPromise, type IDeferredPromise } from '@n8n/utils/promise/deferred-promise';
+import { InstanceSettings } from 'n8n-core';
 import type {
 	IExecuteResponsePromiseData,
 	IRun,
@@ -14,18 +17,20 @@ import type {
 	StructuredChunk,
 	WebhookResponseMode,
 } from 'n8n-workflow';
-import {
-	ExecutionCancelledError,
-	OperationalError,
-	SystemShutdownExecutionCancelledError,
-} from 'n8n-workflow';
+import { ExecutionCancelledError, SystemShutdownExecutionCancelledError } from 'n8n-workflow';
+import { OperationalError } from '@n8n/errors';
 import { sleep } from '@n8n/utils/sleep';
 import { strict as assert } from 'node:assert';
 import type PCancelable from 'p-cancelable';
 
 import { ExecutionAlreadyResumingError } from '@/errors/execution-already-resuming.error';
 import { ExecutionNotFoundError } from '@/errors/execution-not-found-error';
-import { ExecutionPersistence } from '@/executions/execution-persistence';
+import { UnsavedManualExecutionService } from '@/execution-lifecycle/unsaved-manual-execution.service';
+import { ExecutionCancelService } from '@/executions/execution-cancel.service';
+import {
+	ExecutionPersistence,
+	type CreateExecutionOptions,
+} from '@/executions/execution-persistence';
 import type {
 	IExecutingWorkflowData,
 	IExecutionsCurrentSummary,
@@ -36,9 +41,12 @@ import { EXECUTION_ENDED_WITHOUT_RESPONSE } from '@/webhooks/constants';
 
 import { ConcurrencyCapacityReservation } from './concurrency/concurrency-capacity-reservation';
 import { ConcurrencyControlService } from './concurrency/concurrency-control.service';
-import { EventService } from './events/event.service';
 
 const DEFAULT_CANCEL_WRITE_TIMEOUT_MS = 3 * Time.seconds.toMilliseconds;
+
+type NewExecution = {
+	insert: (payload: CreateExecutionPayload, options: CreateExecutionOptions) => Promise<string>;
+};
 
 @Service()
 export class ActiveExecutions {
@@ -52,6 +60,9 @@ export class ActiveExecutions {
 	/** Response mode by execution ID, if webhook-initiated. */
 	private responseModes = new Map<string, WebhookResponseMode>();
 
+	/** True once `shutdown()` has started. A parked execution is then removed instead of retained for resume. */
+	private isDraining = false;
+
 	constructor(
 		private readonly logger: Logger,
 		private readonly executionRepository: ExecutionRepository,
@@ -59,6 +70,9 @@ export class ActiveExecutions {
 		private readonly concurrencyControl: ConcurrencyControlService,
 		private readonly eventService: EventService,
 		private readonly executionsConfig: ExecutionsConfig,
+		private readonly instanceSettings: InstanceSettings,
+		private readonly unsavedManualExecutionService: UnsavedManualExecutionService,
+		private readonly executionCancelService: ExecutionCancelService,
 	) {}
 
 	has(executionId: string) {
@@ -66,13 +80,45 @@ export class ActiveExecutions {
 	}
 
 	/**
-	 * Add a new active execution
+	 * Creates the row of a run that starts and registers it. The run must hold its admission token.
+	 * `onInserted` runs before other processes can see the row (see `CreateExecutionOptions`).
 	 */
-	async add(
+	async addNewRun(
 		executionData: IWorkflowExecutionDataProcess,
-		existingExecution?: ResumableExecution,
+		admission: PolicyCleared<'executionAdmission'>,
+		onInserted?: CreateExecutionOptions['onInserted'],
 	): Promise<string> {
-		let executionStatus: ExecutionStatus = existingExecution ? 'running' : 'new';
+		return await this.add(executionData, {
+			insert: async (payload, options) =>
+				await this.executionPersistence.createForAdmittedRun(
+					payload,
+					{ policyCleared: admission },
+					onInserted ? { ...options, onInserted } : options,
+				),
+		});
+	}
+
+	/** Claims and registers a run that was admitted when it first started. Inserts no row. */
+	async addExistingRun(
+		executionData: IWorkflowExecutionDataProcess,
+		existingExecution: ResumableExecution,
+	): Promise<string> {
+		return await this.add(executionData, { existingExecution });
+	}
+
+	/** Creates and registers the row of a run that failed before it started, so it needs no admission. */
+	async addFailedStart(executionData: IWorkflowExecutionDataProcess): Promise<string> {
+		return await this.add(executionData, {
+			insert: async (payload, options) =>
+				await this.executionPersistence.createRecordWithoutRun(payload, {}, options),
+		});
+	}
+
+	private async add(
+		executionData: IWorkflowExecutionDataProcess,
+		start: NewExecution | { existingExecution: ResumableExecution },
+	): Promise<string> {
+		let executionStatus: ExecutionStatus = 'insert' in start ? 'new' : 'running';
 		const mode = executionData.executionMode;
 		const capacityReservation = new ConcurrencyCapacityReservation(this.concurrencyControl);
 
@@ -91,10 +137,11 @@ export class ActiveExecutions {
 		let executionId: string;
 
 		try {
-			if (existingExecution === undefined) {
+			if ('insert' in start) {
 				const fullExecutionData: CreateExecutionPayload = {
 					data: executionData.executionData!,
 					mode,
+					// oxlint-disable-next-line typescript/no-deprecated -- Keep the legacy execution field for existing consumers.
 					finished: false,
 					workflowData: executionData.workflowData,
 					status: executionStatus,
@@ -109,8 +156,13 @@ export class ActiveExecutions {
 					fullExecutionData.workflowId = workflowId;
 				}
 
-				executionId = await this.executionPersistence.create(fullExecutionData);
+				executionId = await start.insert(fullExecutionData, {
+					source: executionData.source,
+					// On an error workflow run, this is the project of the workflow that failed, not the owner.
+					projectId: mode === 'error' ? undefined : executionData.projectId,
+				});
 				assert(executionId);
+				await this.unsavedManualExecutionService.recordStarter(executionId, executionData);
 
 				if (shouldReserveCapacity) {
 					await capacityReservation.reserve({ mode, executionId });
@@ -122,24 +174,28 @@ export class ActiveExecutions {
 				executionStatus = 'running';
 			} else {
 				// Is an existing execution we want to finish so update in DB
-				executionId = existingExecution.executionId;
+				executionId = start.existingExecution.executionId;
 
 				if (shouldReserveCapacity) {
 					await capacityReservation.reserve({ mode, executionId });
 				}
 
-				const execution: Pick<IExecutionDb, 'id' | 'data' | 'waitTill' | 'status'> = {
+				const execution: Pick<
+					IExecutionDb,
+					'id' | 'data' | 'waitTill' | 'status' | 'resumeAttempts'
+				> = {
 					id: executionId,
 					data: executionData.executionData!,
 					waitTill: null,
 					status: executionStatus,
+					resumeAttempts: 0,
 				};
 
 				const updateSucceeded = await this.executionPersistence.updateExistingExecution(
 					executionId,
 					execution,
 					// Only claim the execution if it is still in the status the caller expected
-					{ requireStatus: existingExecution.expectedStatus },
+					{ requireStatus: start.existingExecution.expectedStatus },
 				);
 
 				if (!updateSucceeded) {
@@ -147,7 +203,7 @@ export class ActiveExecutions {
 					throw new ExecutionAlreadyResumingError(executionId);
 				}
 
-				if (existingExecution.expectedStatus === 'new') {
+				if (start.existingExecution.expectedStatus === 'new') {
 					await this.executionRepository.setRunning(executionId);
 				}
 			}
@@ -177,10 +233,13 @@ export class ActiveExecutions {
 			})
 			.finally(() => {
 				capacityReservation.release();
-				if (execution.status === 'waiting') {
+				execution.postExecuteSettled = true;
+				// A worker never resumes in-process: a main or webhook process resumes it as a new job.
+				const mayResumeHere = !this.isDraining && !this.instanceSettings.isWorker;
+				if (execution.status === 'waiting' && mayResumeHere) {
 					// Do not hold on a reference to the previous WorkflowExecute instance, since a resuming execution will use a new instance
 					delete execution.workflowExecution;
-				} else {
+				} else if (this.activeExecutions[executionId] === execution) {
 					delete this.activeExecutions[executionId];
 					this.responseModes.delete(executionId);
 					this.logger.debug('Execution removed', { executionId });
@@ -196,8 +255,14 @@ export class ActiveExecutions {
 	 * Attaches an execution
 	 */
 
-	attachWorkflowExecution(executionId: string, workflowExecution: PCancelable<IRun>) {
-		this.getExecutionOrFail(executionId).workflowExecution = workflowExecution;
+	attachWorkflowExecution(
+		executionId: string,
+		workflowExecution: PCancelable<IRun>,
+		options?: { isQueueJob?: boolean },
+	) {
+		const execution = this.getExecutionOrFail(executionId);
+		execution.workflowExecution = workflowExecution;
+		execution.isQueueJob = options?.isQueueJob;
 	}
 
 	attachResponsePromise(
@@ -320,9 +385,20 @@ export class ActiveExecutions {
 	}
 
 	getRunningExecutionIds(): string[] {
+		// An enqueued execution runs as a Bull job, which the queue drain tracks, so this only returns executions this process runs outside the queue.
 		return Object.keys(this.activeExecutions).filter(
-			(executionId) => this.activeExecutions[executionId].status === 'running',
+			(executionId) =>
+				this.activeExecutions[executionId].status === 'running' &&
+				!this.activeExecutions[executionId].isQueueJob,
 		);
+	}
+
+	/** Sizes of the in-memory collections, for diagnostics and tests. */
+	getDiagnosticCounts() {
+		return {
+			executions: Object.keys(this.activeExecutions).length,
+			responseModes: this.responseModes.size,
+		};
 	}
 
 	/**
@@ -357,7 +433,12 @@ export class ActiveExecutions {
 
 		try {
 			await Promise.race([
-				this.executionRepository.cancelManyRunning(executionIds),
+				(async () => {
+					const { recorded } = await this.executionCancelService.markAsCanceled(executionIds, [
+						'running',
+					]);
+					await recorded;
+				})(),
 				new Promise<never>((_, reject) => {
 					timeout = setTimeout(
 						() => reject(new OperationalError('Timed out writing the cancelled status')),
@@ -391,8 +472,16 @@ export class ActiveExecutions {
 		return this.responseModes.get(executionId);
 	}
 
-	/** Wait for all active executions to finish */
+	/**
+	 * Wait for all active executions to finish.
+	 *
+	 * A parked (waiting) execution keeps its entry so a resume can answer its original caller.
+	 * No resume happens during a drain, so a parked entry is dropped as soon as its run has
+	 * stopped writing: here for entries parked before the drain, and in the settle handler
+	 * for entries that park while the drain waits.
+	 */
 	async shutdown(cancelAll = false) {
+		this.isDraining = true;
 		const isRegularMode = this.executionsConfig.mode === 'regular';
 		if (isRegularMode) {
 			// removal of active executions will no longer release capacity back,
@@ -400,15 +489,17 @@ export class ActiveExecutions {
 			this.concurrencyControl.disable();
 		}
 
+		const isWorker = this.instanceSettings.instanceType === 'worker';
 		let executionIds = Object.keys(this.activeExecutions);
 		const toCancel: string[] = [];
 		for (const executionId of executionIds) {
-			const { status } = this.activeExecutions[executionId];
+			const { status, isQueueJob, postExecuteSettled } = this.activeExecutions[executionId];
+			const isParked = status === 'waiting' && postExecuteSettled === true;
 			if (isRegularMode && cancelAll) {
 				this.stopExecution(executionId, new SystemShutdownExecutionCancelledError(executionId));
 				toCancel.push(executionId);
-			} else if (status === 'waiting' || status === 'new') {
-				// Remove waiting and new executions to not block shutdown
+			} else if (isParked || status === 'new' || (isWorker && isQueueJob)) {
+				// Remove parked, new and, on a worker, enqueued executions: these run as Bull jobs that this draining worker never picks up
 				delete this.activeExecutions[executionId];
 			}
 		}
@@ -423,6 +514,11 @@ export class ActiveExecutions {
 			}
 
 			await sleep(500);
+			if (isWorker) {
+				for (const [executionId, { isQueueJob }] of Object.entries(this.activeExecutions)) {
+					if (isQueueJob) delete this.activeExecutions[executionId];
+				}
+			}
 			executionIds = Object.keys(this.activeExecutions);
 		}
 	}

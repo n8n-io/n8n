@@ -50,16 +50,25 @@ export type PackageResolver = (typeName: string) => string | null;
  */
 export const nodeTypePackageResolver: PackageResolver = (typeName) => typeName.split('.')[0];
 
+/** `ancestors` lists what a credential type is built on through `extends`; empty for node types. */
+export type PolicedType = {
+	readonly name: string;
+	readonly baseName: string;
+	readonly ancestors?: readonly string[];
+};
+
 function selectorMatches(
 	selector: PolicySelector,
-	typeName: string,
+	type: PolicedType,
 	resolvePackage: PackageResolver,
 ): boolean {
 	switch (selector.kind) {
 		case 'name':
-			return selector.value === typeName;
+			return selector.value === type.name || selector.value === type.baseName;
 		case 'package':
-			return resolvePackage(typeName) === selector.value;
+			return resolvePackage(type.name) === selector.value;
+		case 'extends':
+			return selector.value === type.name || (type.ancestors ?? []).includes(selector.value);
 	}
 }
 
@@ -92,30 +101,35 @@ export function orderedAttachments(attachments: readonly PolicyAttachment[]): Po
 export function evaluateType(
 	attachments: readonly PolicyAttachment[],
 	defaultAction: PolicyAction,
-	typeName: string,
+	type: PolicedType,
 	resolvePackage: PackageResolver = nodeTypePackageResolver,
 ): PolicyVerdict {
 	for (const attachment of orderedAttachments(attachments)) {
-		const matched = firstMatch(attachment.rules, typeName, resolvePackage);
+		const matched = firstMatch(attachment.rules, type, resolvePackage);
 		if (matched) return matched;
 	}
 
 	return { action: defaultAction, matchedRuleId: null };
 }
 
-/** The first rule matching `typeName`, or `null` when none does. */
+/** The index of the first rule matching `type`, or `-1` when none does. */
+export function firstMatchIndex(
+	rules: readonly PolicyRule[],
+	type: PolicedType,
+	resolvePackage: PackageResolver,
+): number {
+	return rules.findIndex((rule) => selectorMatches(rule.selector, type, resolvePackage));
+}
+
+/** The first rule matching `type`, or `null` when none does. */
 function firstMatch(
 	rules: readonly PolicyRule[],
-	typeName: string,
+	type: PolicedType,
 	resolvePackage: PackageResolver,
 ): PolicyVerdict | null {
-	for (const rule of rules) {
-		if (selectorMatches(rule.selector, typeName, resolvePackage)) {
-			return { action: rule.action, matchedRuleId: rule.id };
-		}
-	}
+	const rule = rules[firstMatchIndex(rules, type, resolvePackage)];
 
-	return null;
+	return rule ? { action: rule.action, matchedRuleId: rule.id } : null;
 }
 
 /**
@@ -125,12 +139,10 @@ function firstMatch(
 export function evaluateRules(
 	rules: readonly PolicyRule[],
 	defaultAction: PolicyAction,
-	typeName: string,
+	type: PolicedType,
 	resolvePackage: PackageResolver = nodeTypePackageResolver,
 ): PolicyVerdict {
-	return (
-		firstMatch(rules, typeName, resolvePackage) ?? { action: defaultAction, matchedRuleId: null }
-	);
+	return firstMatch(rules, type, resolvePackage) ?? { action: defaultAction, matchedRuleId: null };
 }
 
 /**
@@ -140,13 +152,13 @@ export function evaluateRules(
 export function partitionTypesByAction(
 	rules: readonly PolicyRule[],
 	defaultAction: PolicyAction,
-	typeNames: readonly string[],
+	types: readonly PolicedType[],
 	resolvePackage: PackageResolver = nodeTypePackageResolver,
 ): Record<PolicyAction, string[]> {
 	const partition: Record<PolicyAction, string[]> = { allow: [], deny: [], delegate: [] };
 
-	for (const typeName of typeNames) {
-		partition[evaluateRules(rules, defaultAction, typeName, resolvePackage).action].push(typeName);
+	for (const type of types) {
+		partition[evaluateRules(rules, defaultAction, type, resolvePackage).action].push(type.name);
 	}
 
 	return partition;
@@ -170,13 +182,13 @@ export function partitionTypesByAction(
 export function evaluateComposedType(
 	instance: ScopePolicy,
 	project: ScopePolicy,
-	typeName: string,
+	type: PolicedType,
 	resolvePackage: PackageResolver = nodeTypePackageResolver,
 ): ComposedVerdict {
 	const instanceVerdict = evaluateType(
 		instance.attachments,
 		instance.defaultAction,
-		typeName,
+		type,
 		resolvePackage,
 	);
 
@@ -192,7 +204,7 @@ export function evaluateComposedType(
 	const projectVerdict = evaluateType(
 		project.attachments,
 		project.defaultAction,
-		typeName,
+		type,
 		resolvePackage,
 	);
 
@@ -241,4 +253,31 @@ export function evaluateComposedType(
 		matchedRuleId: projectVerdict.matchedRuleId ?? instanceVerdict.matchedRuleId,
 		optInAvailable: false,
 	};
+}
+
+/**
+ * True when the instance denies the type and the first project rule that matches it is an
+ * `allow`: that rule cannot apply to this type. `evaluateComposedType` stops at the instance
+ * denial, so it never reports the project rule.
+ */
+export function isProjectAllowBlocked(
+	instance: ScopePolicy,
+	project: ScopePolicy,
+	type: PolicedType,
+	resolvePackage: PackageResolver = nodeTypePackageResolver,
+): boolean {
+	if (
+		evaluateType(instance.attachments, instance.defaultAction, type, resolvePackage).action !==
+		'deny'
+	) {
+		return false;
+	}
+
+	const projectVerdict = evaluateType(
+		project.attachments,
+		project.defaultAction,
+		type,
+		resolvePackage,
+	);
+	return projectVerdict.action === 'allow' && projectVerdict.matchedRuleId !== null;
 }

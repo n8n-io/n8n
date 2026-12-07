@@ -11,17 +11,20 @@ import {
 } from 'reka-ui';
 import { computed, inject, nextTick, onBeforeUnmount, ref, useCssModule, watch } from 'vue';
 
+import { useScrollEdges } from '../../composables/useScrollEdges';
 import Icon from '../N8nIcon/Icon.vue';
 import N8nLoading from '../N8nLoading';
 import {
 	DropdownMenuPortalTargetKey,
 	DropdownMenuSubMaxHeightKey,
 	DropdownMenuWidthKey,
+	DropdownMenuExtraPopperClassKey,
 	DropdownMenuExternalNavigationKey,
 	type DropdownMenuItemProps,
 	type DropdownMenuItemSlots,
 	type DropdownMenuSearchMode,
 } from './DropdownMenu.types';
+import DropdownMenuItemTooltip from './DropdownMenuItemTooltip.vue';
 import DropdownMenuSearchableContent from './DropdownMenuSearchableContent.vue';
 import N8nText from '../N8nText/Text.vue';
 
@@ -42,9 +45,10 @@ const props = withDefaults(
 		checkbox: false,
 		closeOnSelect: true,
 		searchMode: 'internal',
+		iconSize: 'large',
 	},
 );
-defineSlots<DropdownMenuItemSlots<T, D>>();
+const slots = defineSlots<DropdownMenuItemSlots<T, D>>();
 
 const emit = defineEmits<{
 	select: [value: T];
@@ -57,10 +61,16 @@ const $style = useCssModule();
 const portalTarget = inject(DropdownMenuPortalTargetKey, ref(undefined));
 const subMenuMaxHeight = inject(DropdownMenuSubMaxHeightKey, ref(undefined));
 const menuWidth = inject(DropdownMenuWidthKey, ref('24rem'));
+const extraPopperClass = inject(DropdownMenuExtraPopperClassKey, ref(undefined));
 const externalNavigation = inject(DropdownMenuExternalNavigationKey, null);
 
 const internalSubMenuOpen = ref(false);
+// True when the parent menu opened this sub-menu (keyboard: ArrowRight or Enter).
+// Pointer and chevron opens start inside this item and set internalSubMenuOpen first,
+// so the parent's prop never finds it closed.
+const subMenuOpenedByParent = ref(false);
 const childrenContainerRef = ref<HTMLElement | null>(null);
+const { scrollMaskAttrs } = useScrollEdges(childrenContainerRef, { axis: 'vertical' });
 const subContentMaxHeight = ref<string>();
 
 const SUB_MENU_ITEM_GLIMPSE_RATIO = 0.5;
@@ -79,13 +89,13 @@ const hasChildren = computed(() => props.children && props.children.length > 0);
 const hasSubMenu = computed(() => hasChildren.value || props.loading || props.searchable);
 
 const handleSubMenuOpenChange = (open: boolean) => {
+	if (internalSubMenuOpen.value === open) return;
 	internalSubMenuOpen.value = open;
 	emit('update:subMenuOpen', open);
 };
 
 const closeSubMenu = () => {
-	internalSubMenuOpen.value = false;
-	emit('update:subMenuOpen', false);
+	handleSubMenuOpenChange(false);
 };
 
 const leadingProps = computed(() => ({
@@ -223,9 +233,9 @@ const handleResize = () => {
 watch(
 	() => props.subMenuOpen,
 	(newValue) => {
-		if (newValue !== undefined) {
-			internalSubMenuOpen.value = newValue;
-		}
+		if (newValue === undefined) return;
+		subMenuOpenedByParent.value = newValue && !internalSubMenuOpen.value;
+		internalSubMenuOpen.value = newValue;
 	},
 	{ immediate: true },
 );
@@ -260,7 +270,7 @@ onBeforeUnmount(() => {
 		>
 			<DropdownMenuSubTrigger
 				:id="htmlId"
-				:aria-selected="highlighted || undefined"
+				:data-virtual-highlighted="highlighted ? '' : undefined"
 				:disabled="disabled"
 				:data-test-id="testId"
 				:class="[
@@ -279,7 +289,7 @@ onBeforeUnmount(() => {
 						:icon="icon.value"
 						:class="[$style['item-leading'], $style.icon]"
 						:color="disabled ? 'text-xlight' : 'text-light'"
-						size="large"
+						:size="iconSize"
 					/>
 					<span v-else-if="icon?.type === 'emoji'" :class="[$style['item-leading'], $style.emoji]">
 						{{ icon.value }}
@@ -318,25 +328,40 @@ onBeforeUnmount(() => {
 					data-sub-menu-action="open"
 					@click.stop="handleSubMenuIndicatorClick"
 				>
+					<slot
+						v-if="slots['item-trailing']"
+						name="item-trailing"
+						:item="props"
+						:ui="trailingProps"
+					/>
 					<Icon
-						icon="chevron-right"
+						icon="chevron-right-12"
 						:class="$style['sub-indicator']"
 						:color="disabled ? 'text-xlight' : 'text-light'"
-						size="large"
+						:size="12"
+					/>
+				</span>
+				<span v-else-if="slots['item-trailing']" :class="$style['sub-indicator-action']">
+					<slot name="item-trailing" :item="props" :ui="trailingProps" />
+					<Icon
+						icon="chevron-right-12"
+						:class="$style['sub-indicator']"
+						:color="disabled ? 'text-xlight' : 'text-light'"
+						:size="12"
 					/>
 				</span>
 				<Icon
 					v-else
-					icon="chevron-right"
+					icon="chevron-right-12"
 					:class="$style['sub-indicator']"
 					:color="disabled ? 'text-xlight' : 'text-light'"
-					size="large"
+					:size="12"
 				/>
 			</DropdownMenuSubTrigger>
 
 			<DropdownMenuPortal v-bind="portalTarget ? { to: portalTarget } : {}">
 				<DropdownMenuSubContent
-					:class="$style['sub-content']"
+					:class="[$style['sub-content'], extraPopperClass]"
 					:style="[
 						subContentMaxHeight ? { maxHeight: subContentMaxHeight } : {},
 						subMenuMaxHeight ? { '--n8n-dropdown-sub-max-height': subMenuMaxHeight } : {},
@@ -356,6 +381,7 @@ onBeforeUnmount(() => {
 						:search-placeholder="searchPlaceholder"
 						:search-mode="searchMode"
 						:is-sub-menu="true"
+						:highlight-first-item-on-open="searchMode === 'external' && subMenuOpenedByParent"
 						@select="handleSelect"
 						@search="(term: string, itemId?: T) => emit('search', term, itemId ?? props.id)"
 						@close="closeSubMenu"
@@ -376,6 +402,7 @@ onBeforeUnmount(() => {
 									ref="childrenContainerRef"
 									:class="$style['children-container']"
 									data-menu-items
+									v-bind="scrollMaskAttrs"
 								>
 									<template v-for="(child, childIndex) in props.children" :key="child.id">
 										<N8nDropdownMenuItem
@@ -421,7 +448,12 @@ onBeforeUnmount(() => {
 							/>
 						</div>
 						<template v-else-if="hasChildren">
-							<div ref="childrenContainerRef" :class="$style['children-container']" data-menu-items>
+							<div
+								ref="childrenContainerRef"
+								:class="$style['children-container']"
+								data-menu-items
+								v-bind="scrollMaskAttrs"
+							>
 								<template v-for="(child, childIndex) in props.children" :key="child.id">
 									<N8nDropdownMenuItem
 										v-bind="child"
@@ -453,7 +485,7 @@ onBeforeUnmount(() => {
 			v-else-if="checkbox"
 			:id="htmlId"
 			:model-value="checked"
-			:aria-selected="highlighted || undefined"
+			:data-virtual-highlighted="highlighted ? '' : undefined"
 			:disabled="disabled"
 			:data-test-id="testId"
 			:class="[
@@ -470,7 +502,7 @@ onBeforeUnmount(() => {
 					:icon="icon.value"
 					:class="[$style['item-leading'], $style.icon]"
 					:color="disabled ? 'text-xlight' : 'text-light'"
-					size="large"
+					:size="iconSize"
 				/>
 				<span v-else-if="icon?.type === 'emoji'" :class="[$style['item-leading'], $style.emoji]">
 					{{ icon.value }}
@@ -486,55 +518,66 @@ onBeforeUnmount(() => {
 					{{ label }}
 				</N8nText>
 			</slot>
-			<slot name="item-trailing" :item="props" :ui="trailingProps" />
+			<!-- A consumer's trailing content, such as a switch, replaces the check. -->
+			<slot name="item-trailing" :item="props" :ui="trailingProps">
+				<Icon
+					v-if="checked"
+					icon="check"
+					:class="$style['item-check']"
+					size="large"
+					:color="disabled ? 'text-xlight' : 'text-dark'"
+					data-test-id="dropdown-menu-item-check"
+				/>
+			</slot>
 		</DropdownMenuCheckboxItem>
 
 		<!-- Regular item without children -->
-		<DropdownMenuItem
-			v-else
-			:id="htmlId"
-			:aria-selected="highlighted || undefined"
-			:disabled="disabled"
-			:data-test-id="testId"
-			:class="[
-				$style.item,
-				props.class,
-				{ 'is-disabled': !!disabled, [$style.destructive]: destructive },
-			]"
-			@pointermove.capture="handlePointerMove"
-			@select="handleItemSelect"
-		>
-			<slot name="item-leading" :item="props" :ui="leadingProps">
+		<DropdownMenuItemTooltip v-else :content="hoverTooltip">
+			<DropdownMenuItem
+				:id="htmlId"
+				:data-virtual-highlighted="highlighted ? '' : undefined"
+				:disabled="disabled"
+				:data-test-id="testId"
+				:class="[
+					$style.item,
+					props.class,
+					{ 'is-disabled': !!disabled, [$style.destructive]: destructive },
+				]"
+				@pointermove.capture="handlePointerMove"
+				@select="handleItemSelect"
+			>
+				<slot name="item-leading" :item="props" :ui="leadingProps">
+					<Icon
+						v-if="icon?.type === 'icon'"
+						:icon="icon.value"
+						:class="[$style['item-leading'], $style.icon]"
+						:color="disabled ? 'text-xlight' : 'text-light'"
+						:size="iconSize"
+					/>
+					<span v-else-if="icon?.type === 'emoji'" :class="[$style['item-leading'], $style.emoji]">
+						{{ icon.value }}
+					</span>
+				</slot>
+				<slot name="item-label" :item="props" :ui="labelProps">
+					<N8nText
+						:class="$style['item-label']"
+						:title="titleAttr"
+						size="medium"
+						:color="disabled ? 'text-xlight' : 'text-dark'"
+					>
+						{{ label }}
+					</N8nText>
+				</slot>
+				<slot name="item-trailing" :item="props" :ui="trailingProps" />
 				<Icon
-					v-if="icon?.type === 'icon'"
-					:icon="icon.value"
-					:class="[$style['item-leading'], $style.icon]"
-					:color="disabled ? 'text-xlight' : 'text-light'"
+					v-if="checked"
+					icon="check"
+					:class="$style['item-check']"
 					size="large"
+					:color="disabled ? 'text-xlight' : 'text-light'"
 				/>
-				<span v-else-if="icon?.type === 'emoji'" :class="[$style['item-leading'], $style.emoji]">
-					{{ icon.value }}
-				</span>
-			</slot>
-			<slot name="item-label" :item="props" :ui="labelProps">
-				<N8nText
-					:class="$style['item-label']"
-					:title="titleAttr"
-					size="medium"
-					:color="disabled ? 'text-xlight' : 'text-dark'"
-				>
-					{{ label }}
-				</N8nText>
-			</slot>
-			<slot name="item-trailing" :item="props" :ui="trailingProps" />
-			<Icon
-				v-if="checked"
-				icon="check"
-				:class="$style['item-check']"
-				size="large"
-				:color="disabled ? 'text-xlight' : 'text-light'"
-			/>
-		</DropdownMenuItem>
+			</DropdownMenuItem>
+		</DropdownMenuItemTooltip>
 	</div>
 </template>
 
@@ -552,12 +595,7 @@ onBeforeUnmount(() => {
 	max-height: inherit;
 	overflow-y: auto;
 	@include scrollbar-mixins.hoverable-scroll-bar;
-	mask-image: linear-gradient(
-		to bottom,
-		black 0,
-		black calc(100% - var(--spacing--sm)),
-		transparent 100%
-	);
+	@include scrollbar-mixins.scroll-mask-when-y;
 }
 
 .section-header {
@@ -573,11 +611,11 @@ onBeforeUnmount(() => {
 	color: var(--text-color);
 
 	&:not([data-disabled]) {
-		&:hover,
+		cursor: pointer;
+
 		&[data-highlighted],
-		&[aria-selected='true'] {
+		&[data-virtual-highlighted] {
 			background-color: var(--background--hover);
-			cursor: pointer;
 		}
 	}
 
@@ -587,9 +625,8 @@ onBeforeUnmount(() => {
 	}
 
 	&.destructive.destructive:not([data-disabled]) {
-		&:hover,
 		&[data-highlighted],
-		&[aria-selected='true'] {
+		&[data-virtual-highlighted] {
 			.item-label.item-label {
 				color: var(--text-color--danger);
 			}
@@ -602,17 +639,30 @@ onBeforeUnmount(() => {
 		}
 	}
 
-	:global([data-menu-items]:has([aria-selected='true'])) &:not([aria-selected='true']) {
-		&:hover,
+	// Searchable menus keep Reka focus on the row under the pointer.
+	// Hide that highlight when keyboard focus is on a different row.
+	:global([data-menu-items]:has([data-virtual-highlighted])) &:not([data-virtual-highlighted]) {
 		&[data-highlighted] {
 			background-color: transparent;
+
+			&.destructive.destructive {
+				.item-label.item-label {
+					color: var(--text-color);
+				}
+
+				.icon.icon,
+				.item-check.item-check,
+				.sub-indicator.sub-indicator {
+					color: var(--color--text--tint-1) !important;
+				}
+			}
 		}
 	}
 }
 
 .sub-trigger {
 	&:not([data-disabled]) {
-		&[aria-selected='true'],
+		&[data-virtual-highlighted],
 		&[data-state='open'] {
 			background-color: var(--background--hover);
 			cursor: pointer;
@@ -634,10 +684,13 @@ onBeforeUnmount(() => {
 
 .sub-indicator-action {
 	display: flex;
+	align-items: center;
+	gap: var(--spacing--2xs);
 	flex-shrink: 0;
 	margin-left: auto;
 }
 
+.sub-indicator-action .item-trailing,
 .sub-indicator-action .sub-indicator {
 	margin-left: 0;
 }

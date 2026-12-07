@@ -2,6 +2,7 @@
 import { useDebounceFn } from '@vueuse/core';
 import { computed, inject, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue';
 
+import { useScrollEdges } from '../../composables/useScrollEdges';
 import {
 	DropdownMenuExternalNavigationKey,
 	type DropdownMenuExternalNavigationController,
@@ -30,12 +31,19 @@ const props = withDefaults(
 		searchDebounce?: number;
 		searchMode?: DropdownMenuSearchMode;
 		isSubMenu?: boolean;
+		/**
+		 * Highlights the first navigable item when the content opens, as a keyboard-opened
+		 * sub-menu must. The intent survives until an item can take it, so children that
+		 * arrive after opening (async loading) still get the highlight.
+		 */
+		highlightFirstItemOnOpen?: boolean;
 	}>(),
 	{
 		searchPlaceholder: 'Search...',
 		searchDebounce: 0,
 		searchMode: 'internal',
 		isSubMenu: false,
+		highlightFirstItemOnOpen: false,
 	},
 );
 
@@ -61,6 +69,7 @@ const slots = defineSlots<
 >();
 
 const itemsContainerRef = ref<HTMLElement | null>(null);
+const { scrollMaskAttrs } = useScrollEdges(itemsContainerRef, { axis: 'vertical' });
 const searchRef = ref<{ focus: (options?: FocusOptions) => void } | null>(null);
 const searchTerm = ref('');
 const openSubMenuIndex = ref(-1);
@@ -70,6 +79,8 @@ let searchSequence = 0;
 let unregisterExternalNavigation: (() => void) | undefined;
 
 const highlightedIndex = ref(-1);
+// A first-item highlight that found no navigable item yet; applied when items change.
+let firstItemHighlightPending = false;
 
 const refocusNavigationTarget = () => {
 	if (props.searchMode === 'external') {
@@ -91,6 +102,7 @@ const scrollHighlightedItem = () => {
 
 const navigate = async (direction: 'up' | 'down') => {
 	closeOpenSubMenu();
+	firstItemHighlightPending = false;
 
 	if (direction === 'down') {
 		highlightedIndex.value = getNextValidIndex(props.items, highlightedIndex.value, 1);
@@ -152,11 +164,17 @@ const resetSearch = () => {
 
 const resetNavigation = () => {
 	resetHighlightedItem();
+	firstItemHighlightPending = false;
 	openSubMenuIndex.value = -1;
 };
 
 const highlightFirstItem = () => {
 	highlightedIndex.value = getNextValidIndex(props.items, -1, 1);
+};
+
+const highlightFirstItemWhenAvailable = () => {
+	highlightFirstItem();
+	firstItemHighlightPending = highlightedIndex.value < 0;
 };
 
 const handleSubMenuOpenChange = (index: number, open: boolean) => {
@@ -203,6 +221,7 @@ const handleItemHover = (index: number) => {
 	const item = props.items[index];
 	if (!isNavigableItem(item)) return;
 
+	firstItemHighlightPending = false;
 	highlightedIndex.value = index;
 	externalNavigation?.activate(externalNavigationController);
 
@@ -321,6 +340,7 @@ watch(
 	() => props.open,
 	(open) => {
 		if (open) {
+			if (props.highlightFirstItemOnOpen) highlightFirstItemWhenAvailable();
 			void nextTick(() => {
 				refocusNavigationTarget();
 			});
@@ -354,6 +374,7 @@ watch(
 	() => props.items,
 	(newItems, oldItems) => {
 		updateHighlightedItem(newItems, oldItems);
+		if (firstItemHighlightPending && highlightedIndex.value < 0) highlightFirstItemWhenAvailable();
 	},
 );
 
@@ -380,7 +401,7 @@ defineExpose({ resetNavigation, highlightFirstItem });
 			</template>
 		</N8nDropdownMenuSearch>
 
-		<div ref="itemsContainerRef" :class="$style.items">
+		<div ref="itemsContainerRef" :class="$style.items" v-bind="scrollMaskAttrs">
 			<slot
 				:highlighted-index="highlightedIndex"
 				:open-sub-menu-index="openSubMenuIndex"
@@ -394,6 +415,8 @@ defineExpose({ resetNavigation, highlightFirstItem });
 </template>
 
 <style module lang="scss">
+@use '../../css/mixins/mixins' as scrollbar-mixins;
+
 .content {
 	display: flex;
 	flex-direction: column;
@@ -404,14 +427,8 @@ defineExpose({ resetNavigation, highlightFirstItem });
 .items {
 	min-height: 0;
 	overflow-y: auto;
-	scroll-padding-bottom: var(--spacing--sm);
 	scrollbar-width: none;
-	mask-image: linear-gradient(
-		to bottom,
-		black 0,
-		black calc(100% - var(--spacing--sm)),
-		transparent 100%
-	);
+	@include scrollbar-mixins.scroll-mask-when-y;
 
 	&::-webkit-scrollbar {
 		display: none;

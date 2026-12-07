@@ -18,7 +18,7 @@ import { useI18n } from '@n8n/i18n';
 import { useRoute, onBeforeRouteLeave, useRouter } from 'vue-router';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 
-import { N8nButton, N8nHeading, N8nIcon, N8nInput, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nIcon, N8nInput, N8nText } from '@n8n/design-system';
 interface ISearchEvent {
 	search_string: string;
 	workflow_results_count: number;
@@ -246,8 +246,8 @@ const onLoadMore = async () => {
 		});
 	} catch (e) {
 		toast.showMessage({
-			title: 'Error',
-			message: 'Could not load more workflows',
+			title: i18n.baseText('error'),
+			message: i18n.baseText('templates.loadMoreWorkflowsError'),
 			type: 'error',
 		});
 	} finally {
@@ -339,13 +339,13 @@ watch(workflows, (newWorkflows) => {
 		<template #header>
 			<div :class="$style.wrapper">
 				<div :class="$style.title">
-					<N8nHeading tag="h1" size="2xlarge">
+					<N8nText tag="h1" step="2xl">
 						{{ i18n.baseText('templates.heading') }}
-					</N8nHeading>
+					</N8nText>
 				</div>
 				<div :class="$style.button">
 					<N8nButton
-						variant="subtle"
+						variant="outline"
 						size="large"
 						:href="CREATOR_HUB_URL"
 						:label="i18n.baseText('templates.shareWorkflow')"
@@ -382,14 +382,14 @@ watch(workflows, (newWorkflows) => {
 					</N8nInput>
 					<div v-show="collections.length || loadingCollections" :class="$style.carouselContainer">
 						<div :class="$style.header">
-							<N8nHeading :bold="true" size="medium" color="text-light">
+							<N8nText :bold="true" step="md" color="text-light">
 								{{ i18n.baseText('templates.collections') }}
 								<span
 									v-if="!loadingCollections"
 									data-test-id="collection-count-label"
 									v-text="`(${collections.length})`"
 								/>
-							</N8nHeading>
+							</N8nText>
 						</div>
 						<TemplatesInfoCarousel
 							:collections="collections"

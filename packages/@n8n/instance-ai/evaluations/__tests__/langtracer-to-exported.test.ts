@@ -14,6 +14,16 @@ function diskCase(overrides: Partial<EvalTestCaseInput> = {}): EvalTestCaseInput
 }
 
 describe('diskCaseToLangTracerCreate', () => {
+	it('forwards the simSetup of a case as written, and sends no key without one', () => {
+		const opts = { suiteId: 7, setKind: 'regression' as const, synthetic: true };
+		const simSetup = { source: 'abc', services: ['slack'], worlds: { slack: {} } };
+
+		expect(diskCaseToLangTracerCreate(diskCase({ simSetup }), 's', opts).simSetup).toEqual(
+			simSetup,
+		);
+		expect('simSetup' in diskCaseToLangTracerCreate(diskCase({}), 's', opts)).toBe(false);
+	});
+
 	it('renames disk keys to the lang-tracer create-case keys', () => {
 		const body = diskCaseToLangTracerCreate(
 			diskCase({
@@ -55,6 +65,7 @@ describe('diskCaseToLangTracerCreate', () => {
 				datasets: ['pr', 'full'],
 				messageBudget: 4,
 				credentials: [{ type: 'slackApi', name: 'Slack' }],
+				requiresMemoryCompaction: true,
 			}),
 			'c',
 			{ suiteId: 1, setKind: 'regression', synthetic: true },
@@ -67,6 +78,7 @@ describe('diskCaseToLangTracerCreate', () => {
 		expect(body.datasets).toEqual(['pr', 'full']);
 		expect(body.messageBudget).toBe(4);
 		expect(body.credentials).toEqual([{ type: 'slackApi', name: 'Slack' }]);
+		expect(body.requiresMemoryCompaction).toBe(true);
 	});
 
 	it('omits optional keys that are absent on the disk case', () => {
@@ -83,6 +95,37 @@ describe('diskCaseToLangTracerCreate', () => {
 		expect('credentials' in body).toBe(false);
 		expect('evalTriggerType' in body).toBe(false);
 		expect('description' in body).toBe(false);
+		expect('requiresMemoryCompaction' in body).toBe(false);
+	});
+
+	it('forwards typed scenario seed tables so lang-tracer stores their rows', () => {
+		const seedDataTables = [
+			{
+				id: 'seed-table-1',
+				name: 'Customers',
+				columns: [{ name: 'email', type: 'string' as const }],
+				rows: [{ email: 'ada@example.com' }],
+			},
+		];
+		const body = diskCaseToLangTracerCreate(
+			diskCase({
+				executionScenarios: [
+					{
+						name: 'seeded',
+						description: 'd',
+						dataSetup: 's',
+						successCriteria: 'ok',
+						seedDataTables,
+					},
+					{ name: 'plain', description: 'd', dataSetup: 's', successCriteria: 'ok' },
+				],
+			}),
+			'c',
+			{ suiteId: 1, setKind: 'regression', synthetic: true },
+		);
+
+		expect(body.scenarios?.[0].seedDataTables).toEqual(seedDataTables);
+		expect('seedDataTables' in (body.scenarios?.[1] ?? {})).toBe(false);
 	});
 
 	it('preserves a scenario `requires` field when present', () => {
@@ -128,16 +171,10 @@ describe('unsupportedPushReason', () => {
 	});
 
 	it('refuses a case whose prompt version would be lost', () => {
-		expect(unsupportedPushReason(diskCase({ promptVersion: 'progressive@1' }))).toContain(
+		expect(unsupportedPushReason(diskCase({ promptVersion: 'concise@1' }))).toContain(
 			'promptVersion',
 		);
 	});
-	it.each(['default', 'progressive'] as const)(
-		'refuses a case whose %s mode would be lost',
-		(buildMode) => {
-			expect(unsupportedPushReason(diskCase({ buildMode }))).toContain('buildMode');
-		},
-	);
 
 	it('returns null for a plain conversation-driven case', () => {
 		expect(unsupportedPushReason(diskCase())).toBeNull();
@@ -368,7 +405,7 @@ describe('attach round-trip: write → export → reparse', () => {
 						id: agentId,
 						config: {
 							name: 'Notion research',
-							model: 'anthropic/claude-sonnet-4-5',
+							model: 'anthropic/claude-sonnet-5-5',
 							instructions: 'Research company notes.',
 						},
 					},
@@ -394,5 +431,102 @@ describe('attach round-trip: write → export → reparse', () => {
 		expect(() => EvalTestCaseSchema.parse(normalizeExportedCase(stripped))).toThrow(
 			/opening turn with empty text must carry/,
 		);
+	});
+});
+
+// lang-tracer's case-write contract carries the agent runtime fields: they are
+// pushed as authored.
+describe('the agent runtime contract on push', () => {
+	const scenario = { name: 's', description: 'd', dataSetup: 'x', successCriteria: 'y' };
+	const inlineSeed = (dataTables: unknown[] = []) =>
+		({
+			mode: 'inline',
+			messages: [],
+			workflows: [],
+			dataTables,
+			agents: [],
+			folders: [],
+			projects: [],
+		}) as unknown as EvalTestCaseInput['seed'];
+	const opts = { suiteId: 7, setKind: 'regression' as const, synthetic: true };
+	const rowsSeed = inlineSeed([
+		{ id: 'dt-price-list-0001', name: 'prices', columns: [], rows: [{ price: 1 }] },
+	]);
+
+	it.each([
+		['agentRun', diskCase({ agentRun: { keepMemory: true } })],
+		[
+			'userTurns',
+			diskCase({ executionScenarios: [{ ...scenario, userTurns: { goal: 'g', maxTurns: 6 } }] }),
+		],
+		[
+			'sessions with expectations',
+			diskCase({
+				executionScenarios: [
+					{ ...scenario, sessions: [{ goal: 'g', maxTurns: 6, expectations: ['e'] }] },
+				],
+			}),
+		],
+		['expectations', diskCase({ executionScenarios: [{ ...scenario, expectations: ['e'] }] })],
+		['seed rows', diskCase({ seed: rowsSeed })],
+	])('allows a case that uses %s', (_field, input) => {
+		expect(unsupportedPushReason(input, { synthetic: true })).toBeNull();
+	});
+
+	it("carries a scenario's approval policy into the create body", () => {
+		const body = diskCaseToLangTracerCreate(
+			diskCase({
+				executionScenarios: [
+					{ ...scenario, expectations: ['Asks first'], approvals: { deny: ['delete_card'] } },
+				],
+			}),
+			'agent-case',
+			opts,
+		);
+
+		expect(body.scenarios).toEqual([
+			expect.objectContaining({ approvals: { deny: ['delete_card'] } }),
+		]);
+	});
+
+	it('refuses seed rows unless the push is synthetic', () => {
+		expect(unsupportedPushReason(diskCase({ seed: rowsSeed }), { synthetic: false })).toContain(
+			'synthetic',
+		);
+	});
+
+	it('carries agentRun and the Agent scenario fields into the create body', () => {
+		const sessions = [{ goal: 'g', maxTurns: 3, expectations: ['Recalls it'] }];
+		const body = diskCaseToLangTracerCreate(
+			diskCase({
+				agentRun: { keepMemory: true },
+				executionScenarios: [
+					{
+						...scenario,
+						name: 'a',
+						expectations: ['Quotes it'],
+						userTurns: { goal: 'u', maxTurns: 2 },
+					},
+					{ ...scenario, name: 'b', sessions },
+				],
+			}),
+			'agent-case',
+			opts,
+		);
+
+		expect(body.agentRun).toEqual({ keepMemory: true });
+		expect(body.scenarios).toEqual([
+			expect.objectContaining({
+				expectations: ['Quotes it'],
+				userTurns: { goal: 'u', maxTurns: 2 },
+			}),
+			expect.objectContaining({ sessions }),
+		]);
+	});
+
+	it('carries seed table rows into the create body', () => {
+		const body = diskCaseToLangTracerCreate(diskCase({ seed: rowsSeed }), 'rows-case', opts);
+
+		expect(body.seed?.dataTables[0]).toMatchObject({ rows: [{ price: 1 }] });
 	});
 });

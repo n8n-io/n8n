@@ -2,7 +2,7 @@ import type { RedactionFloor } from '@n8n/api-types';
 import type { WorkflowSettings } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
-import { UnprocessableRequestError } from '@/errors/response-errors/unprocessable.error';
+import { UnprocessableRequestError } from '@n8n/errors';
 
 import type { InstanceRedactionEnforcementService } from '../instance-redaction-enforcement.service';
 import { RedactionEnforcementService } from '../redaction-enforcement.service';
@@ -128,6 +128,21 @@ describe('RedactionEnforcementService', () => {
 			await expect(service.assertNewPolicyAllowed('none')).rejects.toThrow(
 				'Workflow redaction policy cannot be weaker than the instance floor.',
 			);
+		});
+	});
+
+	describe('raiseImportedPolicyToFloor()', () => {
+		test.each<[RedactionFloor, WorkflowSettings.RedactionPolicy, WorkflowSettings.RedactionPolicy]>(
+			[
+				['off', 'none', 'none'],
+				['production', 'none', 'non-manual'],
+				['production', 'manual-only', 'all'],
+				['production', 'all', 'all'],
+				['all', 'non-manual', 'all'],
+			],
+		)('floor=%s raises %s to %s', async (floor, incoming, expected) => {
+			const service = createService(floor);
+			await expect(service.raiseImportedPolicyToFloor(incoming)).resolves.toBe(expected);
 		});
 	});
 });

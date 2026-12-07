@@ -1,6 +1,9 @@
+import { slackHitl } from './slack-hitl';
+import type { ResolvedEpisodicScope } from '@n8n/agents';
 import type {
 	AgentIntegrationConfig,
 	AgentIntegrationDisconnectWarning,
+	AgentMessageIntegrationOrigin,
 	RichCardComponentType,
 } from '@n8n/api-types';
 import { Container, Service } from '@n8n/di';
@@ -16,28 +19,35 @@ import {
 	type BridgeExecutionContext,
 	type BridgeMessageContextParams,
 	type BridgeResumeExecutionContext,
+	type EpisodicScopeContext,
 	type PlatformAgentContext,
 	type PlatformContextQueryParams,
+	type UnauthenticatedWebhookContext,
 	type UnauthenticatedWebhookResponse,
 } from '../../agent-chat-integration';
 import type { ChatInstance } from '../../chat-integration.service';
 import { assertCredentialNotClaimed } from '../../credential-claim';
-import { loadSlackAdapter } from '../../esm-loader';
 import { connectionUnavailable } from '../../integration-helpers';
 import {
 	resolveIntegrationActionDefinitions,
 	resolveIntegrationContextQueryDefinitions,
 } from '../../integration-tool-definitions';
 import type { ReplyExpectation } from '../../integration-tools';
+import { createSlackSourceAdapter } from './slack-adapter';
 import {
 	createSlackBridgeExecutionContext,
 	createSlackResumeExecutionContext,
 	getSlackPlatformAgentContext,
 	getSlackReplyExpectation,
+	isSlackDirectMessage,
 	prepareSlackInboundText,
+	type SlackThreadContext,
 } from './slack-bridge-behavior';
 import { SlackManagedSetupService } from './slack-managed-setup.service';
+import { SlackMethodsService } from './slack-methods.service';
 import { executeSlackContextQuery, subscribeSlackThread } from './slack-operations';
+import { buildSlackOriginDraft, fetchSlackOriginNames } from './slack-origin';
+import type { DecodedThread, OriginInput } from '../../integration-origin-support';
 
 /**
  * Slack platform integration.
@@ -46,7 +56,12 @@ import { executeSlackContextQuery, subscribeSlackThread } from './slack-operatio
  */
 @Service()
 export class SlackIntegration extends AgentChatIntegration {
-	constructor(private readonly agentRepository: AgentRepository) {
+	readonly hitl = slackHitl;
+
+	constructor(
+		private readonly agentRepository: AgentRepository,
+		private readonly slackMethodsService: SlackMethodsService,
+	) {
 		super();
 	}
 
@@ -57,6 +72,12 @@ export class SlackIntegration extends AgentChatIntegration {
 	readonly displayLabel = 'Slack';
 
 	readonly displayIcon = 'slack';
+
+	readonly needsPublicWebhookUrl = true;
+
+	// Slack rejects `markdown_text` over 12,000 characters. The margin covers
+	// mentions that the adapter expands to user IDs.
+	readonly maxMessageLength = 11_000;
 
 	readonly builderGuidance = {
 		capabilities: [
@@ -74,6 +95,14 @@ export class SlackIntegration extends AgentChatIntegration {
 		useNodeToolWhen: [
 			'Slack is only a backend API step in a broader task and the agent does not need Slack conversation context.',
 			'The Slack operation is performed by a non-Agent workflow, or the exact operation is not listed in the Agent integration capabilities.',
+		],
+		setupSteps: [
+			'Each Agent needs its own Slack app, so setup always creates a new one. A Slack app or credential made for a workflow, a Slack Trigger or another Agent does not work here, even when its name matches.',
+			'The user needs permission to install apps in the Slack workspace, or a Slack admin who approves the install.',
+			'Slack sends messages to this n8n instance, so the instance must be reachable from the internet over HTTPS. An instance on localhost or a private network gets no messages from Slack.',
+			'Recommended setup, when the card offers it: click Connect to Slack and sign in, choose the workspace, then click Install app. n8n creates the Slack app and installs it.',
+			'Manual setup: click Open Slack dashboard, which opens https://api.slack.com/apps, and sign in. Below the list of apps, under "Your App Configuration Tokens", click Generate Token, choose the workspace and click Generate. Copy the Access Token, which starts with xoxe.xoxp-, not the Refresh Token. Slack explains these tokens at https://docs.slack.dev/authentication/tokens/#config.',
+			'Then paste the token into the card and click Install app. In the Slack window that opens, click Allow. n8n creates the Slack app from the token and connects it to this Agent. The token expires 12 hours after Slack issues it: generate a new one if it is older.',
 		],
 	};
 
@@ -98,6 +127,11 @@ export class SlackIntegration extends AgentChatIntegration {
 		'search_channels',
 	]);
 
+	readonly contextToolGuidance = [
+		'Prefer get_channel_info when the channel ID is known.',
+		'For search_users and search_channels, CONTEXT_SEARCH_INCOMPLETE means that the bounded scan found no matches but more pages remain. Use the returned nextQuery to continue, or explain that the search is incomplete.',
+	];
+
 	readonly actionToolDefinitions = resolveIntegrationActionDefinitions([
 		'respond',
 		'send_dm',
@@ -105,6 +139,9 @@ export class SlackIntegration extends AgentChatIntegration {
 		'add_reaction',
 		'do_not_respond',
 	]);
+
+	// Slack accepts files up to 1 GB. The Slack UI shows up to 10 files on one message.
+	readonly fileUploadLimits = { maxFiles: 10, maxFileBytes: 1024 * 1024 * 1024 };
 
 	async assertStartupPreconditions(ctx: AgentChannelPreconditionContext): Promise<void> {
 		await assertCredentialNotClaimed(this.agentRepository, this.displayLabel, this.type, ctx);
@@ -160,6 +197,22 @@ export class SlackIntegration extends AgentChatIntegration {
 		return prepareSlackInboundText(text, context);
 	}
 
+	shouldHandleInboundMessage({
+		message,
+		integration,
+	}: {
+		message: BridgeMessageContextParams['message'];
+		integration: AgentIntegrationConfig;
+	}): boolean {
+		// The SDK can route DMs through the mention handler. Check the message itself.
+		return (
+			integration.type !== 'slack' ||
+			integration.settings?.onlyRespondWhenMentioned !== true ||
+			message.isMention === true ||
+			isSlackDirectMessage(message.raw)
+		);
+	}
+
 	getReplyExpectation(params: {
 		message: BridgeMessageContextParams['message'];
 		isNewMention: boolean;
@@ -179,6 +232,7 @@ export class SlackIntegration extends AgentChatIntegration {
 		thread: BridgeMessageContextParams['thread'];
 		logger: BridgeMessageContextParams['logger'];
 		agentId: string;
+		slackThreadContext?: SlackThreadContext;
 	}): Promise<BridgeResumeExecutionContext> {
 		return await createSlackResumeExecutionContext(params);
 	}
@@ -189,16 +243,68 @@ export class SlackIntegration extends AgentChatIntegration {
 			chat: params.chat,
 			query: params.query,
 			input: params.input,
+			abortSignal: params.abortSignal,
 		});
+	}
+
+	buildOriginDraft(input: OriginInput, decoded: DecodedThread) {
+		return buildSlackOriginDraft(input, decoded);
+	}
+
+	async fetchOriginNames(input: OriginInput, origin: AgentMessageIntegrationOrigin) {
+		return await fetchSlackOriginNames(input, origin);
+	}
+
+	/** One install belongs to one workspace, and `auth.test` names both. */
+	async describeAccount(credential: Record<string, unknown>) {
+		const response = await this.slackMethodsService.callSlackApi<{
+			user?: unknown;
+			team?: unknown;
+		}>('auth.test', {}, { authorization: `Bearer ${this.extractBotToken(credential)}` });
+		if (!response.ok) return undefined;
+		return {
+			botName: typeof response.user === 'string' ? response.user : undefined,
+			workspaceNames: typeof response.team === 'string' ? [response.team] : undefined,
+		};
+	}
+
+	resolveEpisodicScope({
+		agentId,
+		integrationType,
+		author,
+		origin,
+	}: EpisodicScopeContext): ResolvedEpisodicScope | null {
+		if (integrationType !== 'slack' || origin?.type !== 'slack') return null;
+		if (!agentId || !origin.workspaceId || !origin.channelId) return null;
+
+		let ownerId: string;
+		switch (origin.conversationKind) {
+			case 'channel':
+			case 'group':
+				ownerId = origin.channelId;
+				break;
+			case 'dm':
+				ownerId = author.id;
+				break;
+			default:
+				return null;
+		}
+		if (!ownerId || ownerId === 'unknown') return null;
+
+		const scopeId = ['slack', agentId, origin.workspaceId, origin.conversationKind, ownerId]
+			.map(encodeURIComponent)
+			.join(':');
+		return { writeScopeId: scopeId, readScopeIds: [scopeId] };
 	}
 
 	async createAdapter(ctx: AgentChatIntegrationContext): Promise<unknown> {
 		const botToken = this.extractBotToken(ctx.credential);
 		const signingSecret = this.extractSigningSecret(ctx.credential);
-		const { createSlackAdapter } = await loadSlackAdapter();
-		return createSlackAdapter({
+		return await createSlackSourceAdapter({
 			botToken,
 			signingSecret,
+			// Post-and-edit delivers short updates without a native stream buffer.
+			nativeStreaming: false,
 			agentView: this.usesAgentMessagingExperience(ctx.integration),
 		});
 	}
@@ -209,7 +315,10 @@ export class SlackIntegration extends AgentChatIntegration {
 	 * bot token + signing secret in n8n. Slack's docs:
 	 * https://api.slack.com/events/url_verification
 	 */
-	handleUnauthenticatedWebhook(body: unknown): UnauthenticatedWebhookResponse | undefined {
+	handleUnauthenticatedWebhook(
+		context: UnauthenticatedWebhookContext,
+	): UnauthenticatedWebhookResponse | undefined {
+		const { body } = context;
 		if (!body || typeof body !== 'object') return undefined;
 		const evt = body as { type?: unknown; challenge?: unknown };
 		if (evt.type === 'url_verification' && typeof evt.challenge === 'string') {

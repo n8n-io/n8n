@@ -5,8 +5,10 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import WorkflowCanvasHost from '@/app/components/WorkflowCanvasHost.vue';
 import {
 	EditorEnabledFeaturesKey,
+	LogsPanelHostKey,
 	type EditorEnabledFeatures,
 } from '@/app/constants/injectionKeys';
+import { LOCAL_STORAGE_INSTANCE_AI_ARTIFACT_LOGS_PANEL_HEIGHT } from '@/app/constants';
 import {
 	InstanceAiEditorCapabilityKey,
 	type InstanceAiEditorCapability,
@@ -17,15 +19,15 @@ import {
 } from '@/app/stores/workflowDocument.store';
 import { createExecutionDataId, useExecutionDataStore } from '@/app/stores/executionData.store';
 import { useNDVStore } from '@/features/ndv/shared/ndv.store';
-import { isAgentEditingWorkflow, type ExecutionResult } from '../canvasPreview.utils';
+import type { ExecutionResult } from '../canvasPreview.utils';
 import {
 	buildInstanceAiArtifactCredentialQuestion,
 	buildInstanceAiCredentialHandoffContext,
 } from '../composables/useInstanceAiHandoff';
-import { useIsAgentWorking } from '../composables/useIsAgentWorking';
+import { useIsWorkflowLockedByAgent } from '../composables/useIsAgentWorking';
 import { useInstanceAiWorkflowPreviewExecution } from '../composables/useInstanceAiWorkflowPreviewExecution';
 import type { FixWithAiError } from '../fixWithAi';
-import { useThread } from '../instanceAi.store';
+import { useArtifactThread } from '../artifactThread';
 import { useInstanceAiSettingsStore } from '../instanceAiSettings.store';
 
 export interface WorkflowFailuresReport {
@@ -50,9 +52,13 @@ const props = withDefaults(
 const emit = defineEmits<{
 	'initial-node-id-consumed': [];
 	'workflow-failures': [report: WorkflowFailuresReport];
+	/** A later run of the workflow succeeded, so an earlier failure is stale. */
+	'workflow-succeeded': [workflowId: string];
+	'workflow-loaded': [workflowId: string];
 }>();
 
 const hostRef = useTemplateRef<InstanceType<typeof WorkflowCanvasHost>>('host');
+const paneElement = useTemplateRef<HTMLElement>('pane');
 
 function requestFitView() {
 	hostRef.value?.requestFitView();
@@ -114,11 +120,14 @@ const { restoreExecutionResult } = useInstanceAiWorkflowPreviewExecution({
 	workflowId: () => props.workflowId,
 	executionResult: () => props.executionResult,
 	reportWorkflowFailures,
+	reportWorkflowSuccess: (workflowId) => emit('workflow-succeeded', workflowId),
+	paneElement: () => paneElement.value,
 });
 
 let pendingInitialNodeId = props.initialNodeId;
 
 function handleWorkflowLoaded(workflowId: string) {
+	emit('workflow-loaded', workflowId);
 	restoreExecutionResult();
 
 	const nodeId = pendingInitialNodeId;
@@ -135,11 +144,10 @@ function handleWorkflowLoaded(workflowId: string) {
 
 // === Editing lock ===
 // Lock the artifact's editor while the agent is working, so the user can't
-// drag nodes into a mid-stream conflict. Thread-wide, since the per-workflow
-// signals below only fire around tool calls that name a workflowId — leaving
-// the canvas editable through workspace file edits and failed builds.
-const thread = useThread();
-const isAgentWorking = useIsAgentWorking();
+// drag nodes into a mid-stream conflict. The building wave over the canvas
+// reads the same signal.
+const thread = useArtifactThread();
+const isLockedByAgent = useIsWorkflowLockedByAgent(() => props.workflowId);
 const settingsStore = useInstanceAiSettingsStore();
 
 // The workflow + execution the editor handed off, applied once when this
@@ -149,14 +157,6 @@ const settingsStore = useInstanceAiSettingsStore();
 const handoff = thread.consumePendingHandoff(props.workflowId);
 const initialWorkflow = handoff?.workflow;
 const initialExecution = handoff?.execution;
-
-const isAgentEditingThisWorkflow = computed(() => {
-	for (const message of thread.messages) {
-		if (!message.agentTree) continue;
-		if (isAgentEditingWorkflow(message.agentTree, props.workflowId)) return true;
-	}
-	return false;
-});
 
 // Per-editor host overrides for the embedded editor. Instance AI supersedes the
 // standalone AI helpers (`false`), forces the canvas read-only while the agent
@@ -170,14 +170,21 @@ const isAgentEditingThisWorkflow = computed(() => {
 const enabledFeatures = computed<EditorEnabledFeatures>(() => ({
 	aiAssistant: false,
 	aiBuilder: false,
-	askAi: false,
-	readOnly: isAgentWorking.value || isAgentEditingThisWorkflow.value,
+	readOnly: isLockedByAgent.value,
 	executionSuccessToasts: false,
 	executionErrorToasts: false,
 	executionButtonType: 'secondary',
 	credentialSetupWarnings: settingsStore.isInstanceAiSetupPanelEnabled,
 }));
 provide(EditorEnabledFeaturesKey, enabledFeatures);
+
+// The logs panel sizes itself against this pane, not the browser window, and
+// keeps its height apart from the editor (INS-1192).
+provide(LogsPanelHostKey, {
+	context: 'artifact',
+	heightStorageKey: LOCAL_STORAGE_INSTANCE_AI_ARTIFACT_LOGS_PANEL_HEIGHT,
+	heightContainer: () => paneElement.value,
+});
 
 const rootStore = useRootStore();
 
@@ -203,7 +210,7 @@ provide(InstanceAiEditorCapabilityKey, instanceAiCapability);
 </script>
 
 <template>
-	<div :class="$style.content">
+	<div ref="pane" :class="$style.content">
 		<WorkflowCanvasHost
 			ref="host"
 			:workflow-id="workflowId"

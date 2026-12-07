@@ -1,11 +1,21 @@
-import type { StepError, StepKey, StepKeyId, StepSlots, StepStatus } from './execution.types';
+import type {
+	StepError,
+	StepKey,
+	StepKeyId,
+	ResumeCause,
+	StepSlots,
+	StepStatus,
+	WaitDeclaration,
+	StepOutputSources,
+} from './execution.types';
 
 /**
  * A new step to persist. `id` and timestamps are assigned by the store.
  *
- * Creation statuses only: a row becomes `running`, `failed`, or `cancelled`
- * solely through `claimStep`, `failStep`, or `cancelQueuedSteps`, so it
- * cannot bypass the checks and locking those transitions enforce.
+ * Creation statuses only: a row becomes `running`, `waiting`, `failed`, or
+ * `cancelled` solely through `claimStep`, `suspendStep`, `failStep`,
+ * `cancelStep`, or `cancelPendingSteps`, so it cannot bypass the checks and
+ * locking those transitions enforce.
  *
  * A step created `completed` (the trigger) must carry its slot list, even
  * `[]`: a missing one persists as SQL NULL, which liveness reads as every
@@ -27,6 +37,18 @@ export interface StepRecord {
 	status: StepStatus;
 	/** Outputs of a completed step, indexed by output slot; `null` until it completes. */
 	outputs: StepSlots | null;
+	/** Where the outputs' items came from. Only a loop node that ran states it. Otherwise `null`. */
+	outputSources: StepOutputSources | null;
+	/** The wait this step declared; `null` unless it has suspended. */
+	waitDeclaration: WaitDeclaration | null;
+	/** What resumed this step's current dispatch; `null` on a first run. */
+	resumeCause: ResumeCause | null;
+	/**
+	 * How many times the engine queued the step to run it from the start. It is 1
+	 * until `requeueStaleRunningStep` adds 1. The worker that claimed the step
+	 * passes it to each outcome write.
+	 */
+	attempt: number;
 	/** Why the step failed; absent unless it did. */
 	error?: StepError | null;
 }
@@ -53,7 +75,51 @@ export class StepNotFoundError extends Error {
 	}
 }
 
-/** Persistence interface for step records. */
+/** A wait the sweep resumed: what `step:ready` needs, and nothing more. */
+export interface DueStep {
+	id: string;
+	executionId: string;
+}
+
+/** A step that is still `queued` after its `stale_after` time. */
+export interface StaleQueuedStep {
+	id: string;
+	executionId: string;
+	staleAfter: Date;
+}
+
+/** A step that is still `running` after its `stale_after` time. */
+export interface StaleRunningStep {
+	id: string;
+	staleAfter: Date;
+}
+
+/**
+ * A settled step that still has its `stale_after` time after that time: the
+ * orchestration worker did not handle its `step:settled` message.
+ */
+export interface StaleSettledStep {
+	id: string;
+	executionId: string;
+	staleAfter: Date;
+}
+
+/**
+ * Persistence interface for step records.
+ *
+ * Every transition into `queued` or `running` also records when the engine
+ * treats the step as stuck in that status (see `StalenessThresholds`).
+ *
+ * Every transition into `completed`, `failed` or `skipped` records when the
+ * engine treats the `step:settled` message of the step as lost. That time
+ * stays on the row until `acknowledgeSettledStep` clears it.
+ *
+ * Every other transition clears the time.
+ *
+ * Each outcome write of a step worker takes the `attempt` that `claimStep`
+ * returned, and changes the row only while the row has that attempt. A worker
+ * of an earlier attempt, which the engine treated as stopped, writes nothing.
+ */
 export interface StepStore {
 	/**
 	 * Persist new step records for one execution, batched so planning a fan-out
@@ -94,17 +160,166 @@ export interface StepStore {
 
 	/**
 	 * Record a successful run: persist `outputs` and mark the step completed.
-	 * A compare-and-set on `running`, so it returns `false` if the caller no
-	 * longer holds the claim — the outcome and the status are written together,
-	 * so they can't be observed apart.
+	 * A compare-and-set on `running` and on `attempt`, so it returns `false` if
+	 * the caller no longer holds the claim. The outcome and the status are
+	 * written together, so they can't be observed apart. `outputSources` is what
+	 * the step states about where its items came from; `null` when it states
+	 * nothing.
 	 */
-	completeStep(id: string, outputs: StepSlots): Promise<boolean>;
+	completeStep(
+		id: string,
+		attempt: number,
+		outputs: StepSlots,
+		outputSources: StepOutputSources | null,
+	): Promise<boolean>;
+
+	/**
+	 * Record a wait: persist `wait_declaration` and move the step to `waiting`. A
+	 * compare-and-set on `running` and on `attempt`, as `completeStep`. But
+	 * `waiting` is no outcome, so nothing plans behind the step and nothing
+	 * counts it settled. If the execution has ended, the step is cancelled
+	 * instead and the call returns `false`: nothing resumes a wait in an ended
+	 * execution.
+	 */
+	suspendStep(id: string, attempt: number, waitDeclaration: WaitDeclaration): Promise<boolean>;
+
+	/**
+	 * Resume a wait: persist `resume_cause` and return the step to `queued`, from
+	 * where the normal worker path re-dispatches it. A compare-and-set on
+	 * `waiting`, so a doubled resume — a webhook retry, a sweep racing a
+	 * request — resolves the wait once. The declaration stays on the row: a
+	 * deadline resume reads its captured outputs after the claim.
+	 *
+	 * Whether a given resume is allowed against a given wait is checked by
+	 * whoever accepts it, not here.
+	 */
+	resumeStep(id: string, resumeCause: ResumeCause): Promise<boolean>;
+
+	/**
+	 * Resume every waiting step whose deadline has passed, up to `limit`, and
+	 * return the rows resumed. The oldest deadlines are taken first. The order
+	 * of the returned rows is not defined.
+	 *
+	 * One statement, unlike `resumeStep`, and that is the point: a second
+	 * sweeper cannot take a step this one already claimed, and a step resolved
+	 * by request and re-suspended with a later deadline cannot be fired early.
+	 * Reading the rows and then transitioning them one by one leaves a window
+	 * for both.
+	 *
+	 * `limit` bounds the batch, so a backlog cannot turn one sweep into a single
+	 * long-running update.
+	 *
+	 * A due wait whose execution has ended is cancelled instead of resumed, and
+	 * is not returned. A step that suspends after the execution's cancellation
+	 * sweep ran is the one case that reaches here.
+	 */
+	resumeDueSteps(due: Date, limit: number): Promise<DueStep[]>;
+
+	/**
+	 * The earliest deadline any waiting step still holds, or `null` when no step
+	 * waits on one.
+	 *
+	 * The sweep reads this to decide when to look next, so that a wait fires at
+	 * its deadline rather than at the end of a fixed interval. The answer is a
+	 * hint and never an authority: `resumeDueSteps` still decides what may
+	 * resume, so a stale or lost answer costs precision and nothing else.
+	 */
+	nextWaitDeadline(): Promise<Date | null>;
+
+	/**
+	 * The steps that are `queued` and whose `stale_after` time is `at` or
+	 * earlier, oldest first, at most `limit`. A plain read: it locks no row.
+	 */
+	findStaleQueuedSteps(at: Date, limit: number): Promise<StaleQueuedStep[]>;
+
+	/**
+	 * Gives a `queued` step a new `stale_after` time. A compare-and-set on the
+	 * status and on the `staleAfter` value that the caller read, so only one of
+	 * several concurrent callers gets `true`.
+	 */
+	renewQueuedStep(id: string, staleAfter: Date): Promise<boolean>;
+
+	/**
+	 * The steps that are `running` and whose `stale_after` time is `at` or
+	 * earlier, oldest first, at most `limit`. A plain read: it locks no row.
+	 */
+	findStaleRunningSteps(at: Date, limit: number): Promise<StaleRunningStep[]>;
+
+	/**
+	 * Fail a step that no worker settled in time. As `failStep`, but the
+	 * compare-and-set also tests the `staleAfter` value that the caller read. A
+	 * step that settled, or that was claimed again, after that read is not
+	 * changed.
+	 */
+	failStaleRunningStep(id: string, staleAfter: Date, error: StepError): Promise<boolean>;
+
+	/**
+	 * Queue a step again that no worker settled in time (`running -> queued`),
+	 * and add 1 to its `attempt`. A compare-and-set on the `staleAfter` value
+	 * that the caller read, as `failStaleRunningStep`. Only for a step that is
+	 * safe to run a second time.
+	 *
+	 * Returns `false` and changes nothing when the execution has ended, because
+	 * no worker runs a step of an ended execution. The test and the write are
+	 * serialized with the write that ends the execution, so
+	 * `cancelPendingSteps` cancels a step that this call queued first.
+	 */
+	requeueStaleRunningStep(id: string, staleAfter: Date): Promise<boolean>;
+
+	/**
+	 * The steps that are `completed`, `failed` or `skipped`, and whose
+	 * `stale_after` time is `at` or earlier, oldest first, at most `limit`. A
+	 * plain read: it locks no row.
+	 */
+	findStaleSettledSteps(at: Date, limit: number): Promise<StaleSettledStep[]>;
+
+	/**
+	 * Gives a settled step a new `stale_after` time. As `renewQueuedStep`, a
+	 * compare-and-set on the `staleAfter` value that the caller read. A step that
+	 * `acknowledgeSettledStep` cleared after that read is not changed.
+	 */
+	renewSettledStep(id: string, staleAfter: Date): Promise<boolean>;
+
+	/**
+	 * Clears the `stale_after` time of a settled step. The orchestration worker
+	 * calls this after it handled the `step:settled` message of the step, so
+	 * `findStaleSettledSteps` does not return the step. A second call changes
+	 * nothing.
+	 */
+	acknowledgeSettledStep(id: string): Promise<void>;
 
 	/** Record a failed run: persist `error` and mark the step failed. As `completeStep`. */
-	failStep(id: string, error: StepError): Promise<boolean>;
+	failStep(id: string, attempt: number, error: StepError): Promise<boolean>;
 
-	/** Cancel every step of the execution still `queued` (`queued -> cancelled`). */
-	cancelQueuedSteps(executionId: string): Promise<void>;
+	/**
+	 * Fail a step that waits on a sub-execution the engine could not start. As
+	 * `failStep`, but a compare-and-set on `waiting`: the step suspended before
+	 * the start was attempted, so no worker owns it.
+	 */
+	failWaitingStep(id: string, error: StepError): Promise<boolean>;
+
+	/**
+	 * Settle a claimed step that will not run, because its execution ended
+	 * between the claim and the run. As `completeStep`, a compare-and-set on
+	 * `running` and on `attempt`, so a worker that lost the claim writes nothing.
+	 */
+	cancelStep(id: string, attempt: number): Promise<boolean>;
+
+	/**
+	 * Cancel every pending step of the execution (`-> cancelled`). A pending step
+	 * is `queued` or `waiting`. No worker runs either one, and nothing starts
+	 * either one again after the execution ends.
+	 *
+	 * A `waiting` step must be included. Nothing resumes a request-only wait
+	 * after the execution ends, so the step would stay `waiting` for ever. The
+	 * sweep would also resume a deadline wait inside an execution that already
+	 * failed. `resumeDueSteps` reads the status, so a cancelled row is invisible
+	 * to it.
+	 *
+	 * A `running` step keeps its status. Its worker still owns the outcome, and
+	 * `completeStep` and `failStep` compare-and-set on `running`.
+	 */
+	cancelPendingSteps(executionId: string): Promise<void>;
 
 	/**
 	 * Step rows of the given keys within an execution, keyed by `stepKeyId`. A
@@ -149,6 +364,16 @@ export interface StepStore {
 	 */
 	loadAllSteps(executionId: string): Promise<StepRecord[]>;
 
+	/** The steps of the given nodes, every pass of each, with their outputs. */
+	loadStepsByNodeIds(executionId: string, nodeIds: string[]): Promise<StepRecord[]>;
+
+	/**
+	 * Every step of the execution in the `waiting` status, with its wait
+	 * declaration, whatever that declaration says. The caller decides which
+	 * waits it can act on.
+	 */
+	loadWaitingSteps(executionId: string): Promise<StepRecord[]>;
+
 	/**
 	 * How many of the execution's steps have settled (completed, failed,
 	 * skipped, or cancelled). Rows are unique per `(node, iteration)`, only exist
@@ -161,4 +386,11 @@ export interface StepStore {
 
 	/** Whether any of the execution's steps failed. */
 	hasFailedSteps(executionId: string): Promise<boolean>;
+
+	/**
+	 * The execution's failed steps by settle time, the first to settle first.
+	 * The read path and the error workflow report the first one as the failure
+	 * of the execution.
+	 */
+	loadFailedSteps(executionId: string): Promise<StepRecord[]>;
 }

@@ -31,7 +31,7 @@ on:
 jobs:
   push-new-release-to-channel:
     name: Push new release to channel
-    if: inputs.release_type != 'rc'
+    if: inputs.release_type != 'rc' && (inputs.track == 'beta' || inputs.track == 'stable')
     uses: ./.github/workflows/release-push-to-channel.yml
     secrets: inherit
     with:
@@ -42,7 +42,7 @@ jobs:
     name: Promote previous beta to stable
     if: |
       inputs.release_type != 'rc' &&
-      inputs.bump == 'minor'
+      inputs.track == 'beta' && inputs.new_stable_version != ''
     uses: ./.github/workflows/release-push-to-channel.yml
     secrets: inherit
     with:
@@ -53,7 +53,7 @@ jobs:
     name: Promote backport labels
     if: |
       inputs.release_type != 'rc' &&
-      inputs.bump == 'minor'
+      inputs.track == 'beta' && inputs.new_stable_version != ''
     uses: ./.github/workflows/release-promote-backport-labels.yml
     secrets:
       N8N_ASSISTANT_APP_ID: ${{ secrets.N8N_ASSISTANT_APP_ID }}
@@ -65,7 +65,7 @@ jobs:
     name: Promote previous minor Github Release to latest
     if: |
       inputs.release_type != 'rc' &&
-      inputs.bump == 'minor'
+      inputs.track == 'beta' && inputs.new_stable_version != ''
     uses: ./.github/workflows/release-promote-github-release.yml
     secrets: inherit
     with:
@@ -74,7 +74,7 @@ jobs:
   ensure-release-candidate-branches:
     name: 'Ensure release candidate branches'
     if: |
-      inputs.release_type != 'rc'
+      inputs.release_type != 'rc' && (inputs.track == 'beta' || inputs.track == 'stable')
     uses: ./.github/workflows/util-ensure-release-candidate-branches.yml
     secrets: inherit
 
@@ -83,9 +83,8 @@ jobs:
     # Also runs on beta patches: standalone packages pin `latest` to the newest
     # beta, so every beta publish needs a re-pin, not just stable promotions.
     if: |
-      inputs.bump == 'minor' ||
-      (inputs.track == 'stable' && inputs.release_type != 'rc') ||
-      (inputs.track == 'beta' && inputs.release_type != 'rc')
+      inputs.release_type != 'rc' &&
+      (inputs.track == 'stable' || inputs.track == 'beta')
     uses: ./.github/workflows/release-set-stable-npm-packages-to-latest.yml
     secrets: inherit
 
@@ -107,3 +106,20 @@ jobs:
       previous-version: ${{ inputs.previous_version }}
       version: ${{ inputs.version }}
     secrets: inherit
+
+  publish-api-schema:
+    name: 'Publish Public API schema'
+    # Runs when the `stable` tag moves: on a stable patch release, or on a minor
+    # release that promotes the previous beta to stable.
+    if: |
+      inputs.release_type != 'rc' &&
+      (inputs.track == 'stable' || inputs.new_stable_version != '')
+    permissions:
+      contents: read
+      deployments: write
+    uses: ./.github/workflows/util-publish-api-schema.yml
+    with:
+      version: ${{ inputs.new_stable_version != '' && inputs.new_stable_version || inputs.version }}
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

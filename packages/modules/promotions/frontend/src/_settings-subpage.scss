@@ -1,0 +1,29 @@
+// Shared by the promotion settings sub-pages, which show a back link.
+
+@mixin layout {
+	/* The settings shell already pads the page top, so collapse the layout's own inset. */
+	padding-top: 0;
+
+	/* Pin the back link to the top-left of the settings area, so the heading lines up with the
+	   overview. */
+	> div:first-child {
+		position: absolute;
+		top: var(--spacing--lg);
+		inset-inline-start: var(--spacing--lg);
+		width: auto;
+	}
+}
+
+// For a sub-page with the `full-width` prop of the layout. Include this in a doubled class
+// selector (`.layout.layout`), to win over the layout's own rules.
+@mixin full-width {
+	/* Align the header with the table. Only the description keeps the reading width. */
+	:global(header) {
+		max-width: none;
+		margin-inline: 0;
+	}
+
+	:global(header) > p {
+		max-width: var(--settings-content--max-width);
+	}
+}

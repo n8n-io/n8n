@@ -1,5 +1,5 @@
 import { Logger } from '@n8n/backend-common';
-import { GlobalConfig } from '@n8n/config';
+import { EventService, WorkflowPublishedDataService } from '@n8n/backend-services';
 import { Time } from '@n8n/constants';
 import type { IWorkflowDb, PollerCursor, PollLeaseFence } from '@n8n/db';
 import { Service } from '@n8n/di';
@@ -17,6 +17,7 @@ import {
 } from 'n8n-core';
 import type {
 	ExecutionError,
+	IDataObject,
 	IExecuteResponsePromiseData,
 	INode,
 	INodeExecutionData,
@@ -24,16 +25,17 @@ import type {
 	IRun,
 	IWorkflowBase,
 	IWorkflowExecuteAdditionalData,
+	IWorkflowExecutionDataProcess,
 	PollCursor,
 	WorkflowActivateMode,
 	WorkflowExecuteMode,
 } from 'n8n-workflow';
-import { Workflow, UnexpectedError, createRunExecutionData } from 'n8n-workflow';
+import { Workflow, createRunExecutionData } from 'n8n-workflow';
+import { UnexpectedError } from '@n8n/errors';
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 import { ActiveExecutions } from '@/active-executions';
 import { DuplicateExecutionError } from '@/errors/duplicate-execution.error';
-import { EventService } from '@/events/event.service';
 import { executeErrorWorkflow } from '@/execution-lifecycle/execute-error-workflow';
 import { ExecutionService } from '@/executions/execution.service';
 import { NodeTypes } from '@/node-types';
@@ -41,13 +43,23 @@ import type { ScheduleTriggerCollectionSession } from '@/scheduling/schedule-tri
 import { ScheduleTriggerJobRegistrar } from '@/scheduling/schedule-trigger-node/schedule-trigger-job-registrar';
 import { OwnershipService } from '@/services/ownership.service';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
-import type { EngineV2ActiveTriggerEmit } from '@/workflows/triggers/engine-v2-active-triggers';
 import { EngineV2ActiveTriggers } from '@/workflows/triggers/engine-v2-active-triggers';
 import { PollCursorService } from '@/workflows/triggers/poll-cursor.service';
 import { getWorkflowProjectDetailsSafe } from '@/workflows/utils';
 import { WorkflowExecutionService } from '@/workflows/workflow-execution.service';
-import { WorkflowPublishedDataService } from '@/workflows/workflow-published-data.service';
+
+import { WorkflowPublisherService } from '@/workflows/workflow-publisher.service';
 import { WorkflowStaticDataService } from '@/workflows/workflow-static-data.service';
+
+/** What the trigger node waits on from the run it starts. A done promise outranks a response. */
+function awaitedByTrigger(
+	responsePromise: IDeferredPromise<IExecuteResponsePromiseData> | undefined,
+	donePromise: IDeferredPromise<IRun | undefined> | undefined,
+): NonNullable<IWorkflowExecutionDataProcess['callerAwaitsOutcome']> {
+	if (donePromise) return 'completion';
+	if (responsePromise) return 'response';
+	return 'none';
+}
 
 export type TriggerFailureHandler = (opts: {
 	error: Error;
@@ -55,7 +67,17 @@ export type TriggerFailureHandler = (opts: {
 	workflowData: IWorkflowDb;
 	mode: WorkflowExecuteMode;
 	activation: WorkflowActivateMode;
+	/** Whether the registration whose trigger failed is still the current one of the node. */
+	isCurrentRegistration: () => boolean;
 }) => void;
+
+/** A poll run by a claimed occurrence: the fence of its writes, and the timeout of the occurrence. */
+export interface LeasedPoll {
+	fence: PollLeaseFence;
+	timeoutSeconds: number;
+	/** Milliseconds until the occurrence times out. */
+	remainingMs(): number;
+}
 
 /**
  * Builds the execution-context functions (`IGetExecuteTriggerFunctions` /
@@ -83,8 +105,8 @@ export class TriggerExecutionContextFactory {
 		private readonly ownershipService: OwnershipService,
 		private readonly nodeTypes: NodeTypes,
 		private readonly pollCursorService: PollCursorService,
-		private readonly globalConfig: GlobalConfig,
 		private readonly engineV2ActiveTriggers: EngineV2ActiveTriggers,
+		private readonly workflowPublisherService: WorkflowPublisherService,
 	) {
 		this.logger = this.logger.scoped(['workflow-activation']);
 	}
@@ -107,29 +129,6 @@ export class TriggerExecutionContextFactory {
 					: await this.activeExecutions.getPostExecutePromise(executionId),
 			)
 			.then(donePromise.resolve, (error: unknown) => donePromise.reject(ensureError(error)));
-	}
-
-	/**
-	 * Refuses an emit the engine 2.0 path cannot carry, settling the response
-	 * promise on the way out. `runWorkflow` never receives that promise when the
-	 * emit is refused, and an unsettled deferred promise leaves the node waiting.
-	 * The done promise needs no help here: {@link settleDonePromise} rejects it
-	 * from the returned promise chain.
-	 */
-	private assertEngineV2Supported(
-		data: INodeExecutionData[][],
-		emit: EngineV2ActiveTriggerEmit,
-	): void {
-		try {
-			// Files first, because this check deletes what it refuses: a refusal for
-			// any other reason would otherwise leave the stored files behind, owned by
-			// no execution.
-			this.engineV2ActiveTriggers.assertPayloadSupported(data);
-			this.engineV2ActiveTriggers.assertSupported(emit);
-		} catch (error) {
-			emit.responsePromise?.reject(ensureError(error));
-			throw error;
-		}
 	}
 
 	/**
@@ -191,7 +190,14 @@ export class TriggerExecutionContextFactory {
 		// attempt collected, never a concurrent attempt's.
 		scheduleCollectionSession: ScheduleTriggerCollectionSession,
 	): IGetExecuteTriggerFunctions {
-		return (workflow: Workflow, node: INode) => {
+		return (
+			workflow: Workflow,
+			node: INode,
+			_additionalData,
+			_mode,
+			_activation,
+			isCurrentRegistration = () => true,
+		) => {
 			const emit = (
 				data: INodeExecutionData[][],
 				responsePromise?: IDeferredPromise<IExecuteResponsePromiseData>,
@@ -209,17 +215,19 @@ export class TriggerExecutionContextFactory {
 						// Checked against the fresh data, so this agrees with the dispatcher,
 						// which decides on the same copy.
 						if (this.engineV2ActiveTriggers.handles(freshWorkflowData, mode)) {
-							this.assertEngineV2Supported(data, { responsePromise, donePromise });
+							this.engineV2ActiveTriggers.assertSupported({ responsePromise, donePromise }, data);
 						}
 
 						return await this.workflowExecutionService.runWorkflow(
 							freshWorkflowData,
 							node,
 							data,
-							additionalData,
+							await this.attributeToPublisher(additionalData, freshWorkflowData),
 							mode,
 							responsePromise,
 							deduplicationKey,
+							// A node awaiting the run's end, or a response from it, must not get a paused segment instead.
+							awaitedByTrigger(responsePromise, donePromise),
 						);
 					})
 					.catch((error: unknown) => {
@@ -233,6 +241,8 @@ export class TriggerExecutionContextFactory {
 							this.errorReporter.warn(error, { extra: context, shouldBeLogged: false });
 							return undefined;
 						}
+						// A run that did not start cannot settle the promise.
+						responsePromise?.reject(ensureError(error));
 						throw error;
 					});
 
@@ -262,7 +272,7 @@ export class TriggerExecutionContextFactory {
 			};
 
 			const emitError = (error: Error): void => {
-				onTriggerFailure({ error, node, workflowData, mode, activation });
+				onTriggerFailure({ error, node, workflowData, mode, activation, isCurrentRegistration });
 			};
 
 			const saveFailedExecution = (error: ExecutionError) => {
@@ -309,40 +319,47 @@ export class TriggerExecutionContextFactory {
 		// service (flag on). Once the feature flag is removed, we'll call the
 		// service directly and this parameter will go away.
 		resolveWorkflowData: () => Promise<IWorkflowBase>,
-		fence?: PollLeaseFence,
+		leasedPoll?: LeasedPoll,
 		prefetchedCursor?: PollerCursor,
 	): IGetExecutePollFunctions {
+		const fence = leasedPoll?.fence;
 		return (workflow: Workflow, node: INode) => {
-			// A poll must finish inside both the handler's abandon deadline and the task
-			// lease; past either, its commits are fenced out or discarded. The margin —
-			// 20%, at least 5s, at most half the ceiling — leaves room for the trailing
-			// hand-off and cursor commit.
-			const ceilingMs =
-				Math.min(
-					this.globalConfig.scheduler.pollTimeoutSeconds,
-					this.globalConfig.scheduler.leaseDurationSeconds,
-				) * Time.seconds.toMilliseconds;
+			// A poll must finish inside the timeout of its occurrence; past it, the
+			// executor aborts the run and its commits are discarded. The lease is
+			// renewed while the poll runs, so it does not bound the poll. The margin
+			// — 20%, at least 5s, at most half the ceiling — leaves room for the
+			// trailing hand-off and cursor commit.
+			const ceilingMs = (leasedPoll?.timeoutSeconds ?? 0) * Time.seconds.toMilliseconds;
 			const marginMs = Math.min(Math.max(0.2 * ceilingMs, 5_000), ceilingMs / 2);
-			const pollBudgetMs = ceilingMs - marginMs;
+			// Setup before `poll()` uses part of the timeout, so the budget counts down with it.
+			const pollBudgetMs = () => Math.max(0, (leasedPoll?.remainingMs() ?? 0) - marginMs);
 			// A poll's staged snapshot lives in an async scope entered per poll, rather
 			// than in a variable per node: only the poll that staged it can commit it, and
 			// two overlapping polls of the same node never share a slot. An unmigrated
 			// node gets no snapshot: it reads and writes the real static-data bucket
-			// directly.
+			// directly, captured when the poll starts. A publication can replace the bucket
+			// while the poll runs, and a superseded poll must not change the new one.
 			const stagedCursorStore = new AsyncLocalStorage<
-				{ migrated: true; snapshot: PollCursor; seed: PollCursor } | { migrated: false }
+				| { migrated: true; snapshot: PollCursor; seed: PollCursor; bounded: boolean }
+				| { migrated: false; nodeStaticData: IDataObject }
 			>();
 
 			const __runPoll = async <T>(poll: () => Promise<T>): Promise<T> => {
+				const nodeStaticData = workflow.getStaticData('node', node);
 				const resolved = await this.pollCursorService.resolveCursor(
 					workflowData.id,
 					node.id,
-					workflow.getStaticData('node', node),
+					nodeStaticData,
 					prefetchedCursor,
 				);
 				const store = resolved.migrated
-					? { migrated: true as const, snapshot: cloneDeep(resolved.cursor), seed: resolved.cursor }
-					: { migrated: false as const };
+					? {
+							migrated: true as const,
+							snapshot: cloneDeep(resolved.cursor),
+							seed: resolved.cursor,
+							bounded: false,
+						}
+					: { migrated: false as const, nodeStaticData };
 				return await stagedCursorStore.run(store, poll);
 			};
 
@@ -368,14 +385,9 @@ export class TriggerExecutionContextFactory {
 			) => {
 				this.logger.debug(`Received event to trigger execution for workflow "${workflow.name}"`);
 
-				// Ahead of the cursor take, so a refused poll leaves its window to be
-				// retried. Reads the registration's copy of the workflow rather than the
-				// fresh one for the same reason: the fresh read comes too late.
-				if (this.engineV2ActiveTriggers.handles(workflowData, mode)) {
-					this.engineV2ActiveTriggers.assertPayloadSupported(data);
-				}
-
 				const cursor = takeStagedCursor();
+				const staged = stagedCursorStore.getStore();
+				const pollIsBounded = staged?.migrated === true && staged.bounded;
 
 				// A migrated node's cursor lives in `poller_state`, not static data, so
 				// saving here can't race the cursor commit; this persists global static
@@ -386,28 +398,24 @@ export class TriggerExecutionContextFactory {
 				// can feature-flag between in-memory data and the published data
 				// service. Once the flag is removed, we'll call the service directly.
 				const executePromise = resolveWorkflowData().then(async (freshWorkflowData) => {
-					// The registration snapshot above can be stale by the time this
-					// resolves (e.g. the workflow was just republished onto engine 2.0),
-					// so a payload that slipped past that check is guarded again here,
-					// against the copy that actually decides where this run goes.
+					// Decided on the fresh copy, which is the one the dispatcher decides on.
 					const routesToV2 = this.engineV2ActiveTriggers.handles(freshWorkflowData, mode);
-					if (routesToV2) {
-						try {
-							this.engineV2ActiveTriggers.assertPayloadSupported(data);
-						} catch (error) {
-							responsePromise?.reject(ensureError(error));
-							throw error;
-						}
-					}
+
+					const runAdditionalData = await this.attributeToPublisher(
+						additionalData,
+						freshWorkflowData,
+					);
 
 					if (cursor === null) {
 						return await this.workflowExecutionService.runWorkflow(
 							freshWorkflowData,
 							node,
 							data,
-							additionalData,
+							runAdditionalData,
 							mode,
 							responsePromise,
+							undefined,
+							awaitedByTrigger(responsePromise, donePromise),
 						);
 					}
 
@@ -416,7 +424,7 @@ export class TriggerExecutionContextFactory {
 								freshWorkflowData,
 								node,
 								data,
-								additionalData,
+								runAdditionalData,
 								mode,
 								cursor,
 								responsePromise,
@@ -426,19 +434,23 @@ export class TriggerExecutionContextFactory {
 								freshWorkflowData,
 								node,
 								data,
-								additionalData,
+								runAdditionalData,
 								mode,
 								cursor,
 								responsePromise,
 								fence,
+								awaitedByTrigger(responsePromise, donePromise),
+								pollIsBounded,
 							);
 				});
 
 				if (donePromise) this.settleDonePromise(executePromise, donePromise);
 
-				void executePromise.catch((error: unknown) =>
-					this.logTriggerExecutionFailure(error, workflowData, node),
-				);
+				void executePromise.catch((error: unknown) => {
+					// A run that did not start cannot settle the promise.
+					responsePromise?.reject(ensureError(error));
+					this.logTriggerExecutionFailure(error, workflowData, node);
+				});
 			};
 
 			const __emitError = (error: ExecutionError) => {
@@ -475,7 +487,12 @@ export class TriggerExecutionContextFactory {
 						{ extra: { workflowId: workflowData.id, nodeId: node.id, nodeName: node.name } },
 					);
 				}
-				return staged.migrated ? staged.snapshot : workflow.getStaticData('node', node);
+				return staged.migrated ? staged.snapshot : staged.nodeStaticData;
+			};
+
+			const declareBoundedPoll = () => {
+				const staged = stagedCursorStore.getStore();
+				if (staged?.migrated) staged.bounded = true;
 			};
 
 			return new PollContext(
@@ -489,9 +506,10 @@ export class TriggerExecutionContextFactory {
 				__commitCursor,
 				__runPoll,
 				resolveNodeStaticData,
-				// Only a leased (durable) poll is bounded by the timeout and lease; a
+				// Only a leased (durable) poll is bounded by the timeout; a
 				// legacy in-memory poll keeps PollContext's generous default.
-				fence ? () => pollBudgetMs : undefined,
+				fence ? pollBudgetMs : undefined,
+				declareBoundedPoll,
 			);
 		};
 	}
@@ -504,7 +522,7 @@ export class TriggerExecutionContextFactory {
 	async createPollExecutionContext(
 		workflowData: IWorkflowBase,
 		node: INode,
-		fence?: PollLeaseFence,
+		leasedPoll?: LeasedPoll,
 		prefetchedCursor?: PollerCursor,
 	): Promise<{ workflow: Workflow; pollFunctions: IPollFunctions }> {
 		const workflow = new Workflow({
@@ -518,6 +536,8 @@ export class TriggerExecutionContextFactory {
 			settings: workflowData.settings,
 		});
 
+		// Carries no user: the emit attributes the run to the publisher of the
+		// version it resolves, which may be newer than this one.
 		const additionalData = await WorkflowExecuteAdditionalData.getBase({
 			workflowId: workflowData.id,
 			workflowSettings: workflowData.settings,
@@ -532,13 +552,41 @@ export class TriggerExecutionContextFactory {
 			'trigger',
 			'update',
 			resolveWorkflowData,
-			fence,
+			leasedPoll,
 			prefetchedCursor,
 		);
 		// getPollFunctions already closed over these; its signature still requires them.
 		const pollFunctions = getPollFunctions(workflow, node, additionalData, 'trigger', 'update');
 
 		return { workflow, pollFunctions };
+	}
+
+	/**
+	 * A triggered run has nobody to be, so it is attributed to whoever published
+	 * the version it runs.
+	 *
+	 * Read here rather than when the trigger was registered: a registration
+	 * outlives republishes — `resolveWorkflowData` re-reads the published version
+	 * at every emit precisely so a republish needs no deactivate/reactivate — and
+	 * a publisher deleted since then must leave the run unattributed.
+	 *
+	 * Keyed on `versionId`, the version whose nodes are about to run, rather than
+	 * the workflow row's `activeVersionId`, which already names the next version
+	 * while publication is still applying. On the pre-publication-service path
+	 * `versionId` is the draft pointer instead; it matches no activation, so the
+	 * lookup falls back to the latest one, which is the live version's publisher.
+	 */
+	private async attributeToPublisher(
+		additionalData: IWorkflowExecuteAdditionalData,
+		workflowData: IWorkflowBase,
+	): Promise<IWorkflowExecuteAdditionalData> {
+		return {
+			...additionalData,
+			userId: await this.workflowPublisherService.findPublisherUserId(
+				workflowData.id,
+				workflowData.versionId,
+			),
+		};
 	}
 
 	executeErrorWorkflow(
@@ -553,6 +601,7 @@ export class TriggerExecutionContextFactory {
 					runData: {},
 				},
 			}),
+			// oxlint-disable-next-line typescript/no-deprecated -- Keep the legacy execution field for existing consumers.
 			finished: false,
 			mode,
 			startedAt: new Date(),

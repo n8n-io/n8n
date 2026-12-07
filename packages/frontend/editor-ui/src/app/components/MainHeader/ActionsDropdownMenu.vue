@@ -18,7 +18,6 @@ import {
 	WORKFLOW_MENU_ACTIONS,
 	VIEWS,
 	DUPLICATE_MODAL_KEY,
-	IMPORT_WORKFLOW_URL_MODAL_KEY,
 	WORKFLOW_SETTINGS_MODAL_KEY,
 	WORKFLOW_SHARE_MODAL_KEY,
 	EnterpriseEditionFeature,
@@ -28,6 +27,7 @@ import { hasPermission } from '@/app/utils/rbac/permissions';
 import { useRoute } from 'vue-router';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
+import { usePromotionsEnabled } from '@/features/shared/promotions/usePromotionsEnabled';
 import type { PermissionsRecord } from '@n8n/permissions';
 import { useUIStore } from '@/app/stores/ui.store';
 import type { IWorkflowToShare, IWorkflowDb } from '@/Interface';
@@ -52,6 +52,8 @@ import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store
 import { useMcpJsonNudgeTrigger } from '@/experiments/mcpJsonNudge/composables/useMcpJsonNudgeTrigger';
 import { useDependencies } from '@/app/composables/useDependencies';
 import { useDependencyMenu } from '@/app/composables/useDependencyMenu';
+import { useEmptyCanvasGroupsFlag } from '@/features/workflows/canvas/composables/useEmptyCanvasGroupsFlag';
+import { removeEmptyCanvasGroupsFromWorkflowData } from '@/features/workflows/canvas/emptyGroup.utils';
 
 // Dependency submenu ids (`<type>:<id>`) share the menu with the fixed actions.
 type WorkflowMenuItem = DropdownMenuItemProps<WORKFLOW_MENU_ACTIONS | string>;
@@ -74,6 +76,7 @@ const locale = useI18n();
 const route = useRoute();
 const projectsStore = useProjectsStore();
 const sourceControlStore = useSourceControlStore();
+const { isEnabled: isPromotionsEnabled } = usePromotionsEnabled();
 const collaborationStore = useCollaborationStore();
 const workflowsListStore = useWorkflowsListStore();
 const uiStore = useUIStore();
@@ -91,6 +94,7 @@ const mcpJsonNudgeTrigger = useMcpJsonNudgeTrigger();
 const { getDependencies, fetchDependencies, fetchDependencyCounts, hasDependencies } =
 	useDependencies();
 const { buildDependencyMenuItems, resolveDependencyMenuId, openDependency } = useDependencyMenu();
+const emptyCanvasGroupsEnabled = useEmptyCanvasGroupsFlag();
 
 // Prefetch the lightweight counts so the menu knows whether to show the entry.
 watch(
@@ -173,7 +177,10 @@ function handleFileImport() {
 			// Gate here, at the emitter: NodeView's 'importWorkflowData' handler is shared with
 			// the AI builder's version restore, which must not nudge.
 			void mcpJsonNudgeTrigger.gate('import_file', () =>
-				nodeViewEventBus.emit('importWorkflowData', { data: workflowData }),
+				nodeViewEventBus.emit('importWorkflowData', {
+					data: workflowData,
+					warnRestrictedNodes: true,
+				}),
 			);
 		};
 		reader.readAsText(inputRef.files[0]);
@@ -200,6 +207,8 @@ const workflowMenuItems = computed<WorkflowMenuItem[]>(() => {
 			label: locale.baseText('generic.rename'),
 			icon: { type: 'icon', value: 'pencil' },
 			disabled: props.workflowPermissions.update !== true,
+			// Focus moves to the name input; returning it to the trigger blurs and ends the edit.
+			suppressCloseAutoFocus: true,
 		});
 	}
 
@@ -225,7 +234,7 @@ const workflowMenuItems = computed<WorkflowMenuItem[]>(() => {
 		nameAndMetadata.push({
 			id: WORKFLOW_MENU_ACTIONS.DEPENDENCIES,
 			label: locale.baseText('menuActions.dependencies'),
-			icon: { type: 'icon', value: 'link' },
+			icon: { type: 'icon', value: 'graph' },
 			children: dependencyMenuChildren.value,
 		});
 	}
@@ -236,7 +245,7 @@ const workflowMenuItems = computed<WorkflowMenuItem[]>(() => {
 		organization.push({
 			id: WORKFLOW_MENU_ACTIONS.CHANGE_OWNER,
 			label: locale.baseText('workflows.item.changeOwner'),
-			icon: { type: 'icon', value: 'corner-up-right' },
+			icon: { type: 'icon', value: 'corner-down-right' },
 			disabled: props.isNewWorkflow,
 		});
 	}
@@ -262,34 +271,23 @@ const workflowMenuItems = computed<WorkflowMenuItem[]>(() => {
 		{
 			id: WORKFLOW_MENU_ACTIONS.DOWNLOAD,
 			label: locale.baseText('menuActions.exportJson'),
-			icon: { type: 'icon', value: 'download' },
+			icon: { type: 'icon', value: 'arrow-block-up' },
 		},
 	];
 
 	if (canEdit) {
 		importExport.push({
-			id: WORKFLOW_MENU_ACTIONS.IMPORT,
-			label: locale.baseText('menuActions.import'),
-			icon: { type: 'icon', value: 'upload' },
+			id: WORKFLOW_MENU_ACTIONS.IMPORT_FROM_FILE,
+			label: locale.baseText('menuActions.importJson'),
+			icon: { type: 'icon', value: 'arrow-block-down' },
 			disabled: onExecutionsTab.value,
-			children: [
-				{
-					id: WORKFLOW_MENU_ACTIONS.IMPORT_FROM_URL,
-					label: locale.baseText('menuActions.importFromUrl'),
-					icon: { type: 'icon', value: 'link' },
-					disabled: onExecutionsTab.value,
-				},
-				{
-					id: WORKFLOW_MENU_ACTIONS.IMPORT_FROM_FILE,
-					label: locale.baseText('menuActions.importFromFile'),
-					icon: { type: 'icon', value: 'file-input' },
-					disabled: onExecutionsTab.value,
-				},
-			],
 		});
 	}
 
-	if (hasPermission(['rbac'], { rbac: { scope: 'sourceControl:push' } })) {
+	if (
+		!isPromotionsEnabled.value &&
+		hasPermission(['rbac'], { rbac: { scope: 'sourceControl:push' } })
+	) {
 		importExport.push({
 			id: WORKFLOW_MENU_ACTIONS.PUSH,
 			label: locale.baseText('menuActions.push'),
@@ -321,6 +319,7 @@ const workflowMenuItems = computed<WorkflowMenuItem[]>(() => {
 			id: WORKFLOW_MENU_ACTIONS.PRODUCTION_CHECKLIST,
 			label: locale.baseText('menuActions.productionChecklist'),
 			icon: { type: 'icon', value: 'list-checks' },
+			suppressCloseAutoFocus: true,
 		});
 	}
 
@@ -344,7 +343,7 @@ const workflowMenuItems = computed<WorkflowMenuItem[]>(() => {
 				label: locale.baseText('menuActions.delete'),
 				icon: { type: 'icon', value: 'trash-2' },
 				disabled: props.isNewWorkflow,
-				class: $style.destructiveItem,
+				destructive: true,
 			});
 		} else {
 			lifecycle.push({
@@ -352,7 +351,7 @@ const workflowMenuItems = computed<WorkflowMenuItem[]>(() => {
 				label: locale.baseText('menuActions.archive'),
 				icon: { type: 'icon', value: 'archive' },
 				disabled: props.isNewWorkflow,
-				class: $style.destructiveItem,
+				destructive: true,
 			});
 		}
 	}
@@ -431,10 +430,8 @@ async function onWorkflowMenuSelect(action: WORKFLOW_MENU_ACTIONS | string): Pro
 			break;
 		}
 		case WORKFLOW_MENU_ACTIONS.PRODUCTION_CHECKLIST: {
-			// Defer until the dropdown has closed and restored focus to its trigger;
-			// opening in the same tick lets that focus restore land "outside" the
-			// popover, which would immediately dismiss it.
-			setTimeout(() => productionChecklistRef.value?.open(), 0);
+			// Open after the dropdown unmounts so the floating layers do not overlap.
+			requestAnimationFrame(() => productionChecklistRef.value?.open());
 			break;
 		}
 		case WORKFLOW_MENU_ACTIONS.VERSION_HISTORY: {
@@ -462,6 +459,9 @@ async function onWorkflowMenuSelect(action: WORKFLOW_MENU_ACTIONS | string): Pro
 					return tag;
 				}),
 			};
+			if (!emptyCanvasGroupsEnabled.value) {
+				removeEmptyCanvasGroupsFromWorkflowData(exportData);
+			}
 
 			const blob = new Blob([JSON.stringify(exportData, null, 2)], {
 				type: 'application/json;charset=utf-8',
@@ -475,10 +475,6 @@ async function onWorkflowMenuSelect(action: WORKFLOW_MENU_ACTIONS | string): Pro
 				telemetry.track('User exported workflow', { workflow_id: workflowData.id });
 				saveAs(blob, name + '.json');
 			});
-			break;
-		}
-		case WORKFLOW_MENU_ACTIONS.IMPORT_FROM_URL: {
-			uiStore.openModal(IMPORT_WORKFLOW_URL_MODAL_KEY);
 			break;
 		}
 		case WORKFLOW_MENU_ACTIONS.IMPORT_FROM_FILE: {
@@ -608,13 +604,19 @@ defineExpose({
 		<!-- The zero-size anchor pins the checklist popover (start-aligned, no offset)
 		 to the canvas top-left corner, 16px in from the header's bottom-left edge. -->
 		<span :class="$style.checklistAnchor">
-			<WorkflowProductionChecklist v-if="!isNewWorkflow" ref="productionChecklist" hide-trigger />
+			<WorkflowProductionChecklist
+				v-if="!isNewWorkflow"
+				ref="productionChecklist"
+				hide-trigger
+				:disable-auto-open="onExecutionsTab"
+			/>
 		</span>
 		<!-- sub-menu-max-height: ~12 rows of 32px; a longer submenu (e.g. dependencies) scrolls -->
 		<N8nDropdownMenu
 			:items="workflowMenuItems"
 			data-test-id="workflow-menu"
 			content-test-id="workflow-menu"
+			extra-popper-class="ignore-key-press-canvas"
 			placement="bottom-start"
 			max-height="var(--reka-dropdown-menu-content-available-height)"
 			:sub-menu-max-height="384"
@@ -634,10 +636,6 @@ defineExpose({
 	</div>
 </template>
 <style lang="scss" module>
-.destructiveItem,
-.destructiveItem * {
-	color: var(--text-color--danger) !important;
-}
 .group {
 	display: flex;
 }

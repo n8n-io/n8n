@@ -25,7 +25,7 @@ concurrency:
 jobs:
   assert-published:
     name: Published -pc image health check
-    runs-on: blacksmith-2vcpu-ubuntu-2204
+    runs-on: ${{ github.event_name == 'schedule' && 'blacksmith-2vcpu-ubuntu-2204;scheduling=flex' || 'blacksmith-2vcpu-ubuntu-2204' }}
     timeout-minutes: 10
     steps:
       - name: Assert pointer compression and boot to healthz
@@ -56,12 +56,12 @@ jobs:
     uses: ./.github/workflows/prepare-docker-reusable.yml
     with:
       build-variant: pc
-      runner: blacksmith-8vcpu-ubuntu-2204
+      runner: ${{ github.event_name == 'schedule' && 'blacksmith-8vcpu-ubuntu-2204;scheduling=flex' || 'blacksmith-8vcpu-ubuntu-2204' }}
     secrets: inherit
 
   generate-matrix:
     name: Generate shard matrix
-    runs-on: blacksmith-2vcpu-ubuntu-2204
+    runs-on: ${{ github.event_name == 'schedule' && 'blacksmith-2vcpu-ubuntu-2204;scheduling=flex' || 'blacksmith-2vcpu-ubuntu-2204' }}
     outputs:
       matrix: ${{ steps.gen.outputs.matrix }}
     steps:
@@ -77,17 +77,21 @@ jobs:
       - name: Generate matrix (up to 20 shards, duration-weighted)
         id: gen
         run: |
-          MATRIX=$(node packages/testing/playwright/scripts/distribute-tests.mjs --matrix 20 --orchestrate --project=sqlite:e2e)
+          MATRIX=$(node packages/quality/testing/playwright/scripts/distribute-tests.mjs --matrix 20 --orchestrate --project=sqlite:e2e)
           echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
 
   e2e:
     name: E2E on the pc twin
     needs: [prepare-docker, generate-matrix]
+    permissions:
+      contents: read
+      id-token: write
     uses: ./.github/workflows/test-e2e-reusable.yml
     with:
       test-mode: docker-artifact
       test-command: pnpm --filter=n8n-playwright test:container:sqlite:e2e
       workers: '1'
+      runner: ${{ github.event_name == 'schedule' && 'blacksmith-2vcpu-bmi-n8n;scheduling=flex' || 'blacksmith-2vcpu-bmi-n8n' }}
       timeout-minutes: 55
       pre-generated-matrix: ${{ needs.generate-matrix.outputs.matrix }}
       artifact-prefix: pc
@@ -101,7 +105,7 @@ jobs:
     needs: [assert-published, prepare-docker, generate-matrix, e2e]
     if: always() && contains(needs.*.result, 'failure') && github.event_name == 'schedule'
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           sparse-checkout: .github/scripts/slack

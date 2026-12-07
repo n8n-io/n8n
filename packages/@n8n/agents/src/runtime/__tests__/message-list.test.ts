@@ -173,8 +173,9 @@ describe('AgentMessageList — forLlm observation memory', () => {
 		);
 	});
 
-	it('injects the rendered observation log into the system prompt', () => {
+	it('injects the rendered observation log into the system prompt with system placement', () => {
 		const list = new AgentMessageList();
+		list.observationLogPlacement = 'system';
 		list.observationLogMemory = [
 			'<observations>',
 			'The following is your memory of this conversation.',
@@ -621,6 +622,73 @@ describe('AgentMessageList — observation masking', () => {
 		expect(list.turnDelta().map((m) => m.id)).toEqual(['m2', 'm3']);
 		expect(list.responseDelta().map((m) => m.id)).toEqual(['m3']);
 		expect(list.serialize().messages.map((m) => m.id)).toEqual(['m1', 'm2', 'm3']);
+	});
+
+	it('refreshes history and preserves the resumed tool context through an observation mask and checkpoint', () => {
+		const list = new AgentMessageList();
+		list.addHistory([dbMsgWithId('deleted', 'Deleted input', at(1))]);
+		list.addResponse([
+			{
+				id: 'call-host',
+				createdAt: at(2),
+				role: 'assistant',
+				content: [
+					{
+						type: 'tool-call',
+						toolCallId: 'call',
+						toolName: 'ledger',
+						input: {},
+						state: 'resolved',
+						output: 82,
+					},
+				],
+			},
+		]);
+		list.refreshHistory([dbMsgWithId('latest', 'Newer conversation', at(3))]);
+		list.setToolContinuation('call', 'Continue with the ledger result.');
+		list.completeToolContinuation('call');
+
+		const restored = AgentMessageList.deserialize(list.serialize());
+		restored.maskObservedMessages({ lastObservedAt: at(2), lastObservedMessageId: 'call-host' });
+		const prompt = JSON.stringify(restored.forLlm('base').messages);
+		expect(restored.messages().map(({ id }) => id)).toEqual(['call-host', 'latest']);
+		expect(prompt).toContain('82');
+		expect(prompt).toContain('Continue with the ledger result.');
+		expect(prompt).toContain('Newer conversation');
+		expect(JSON.stringify(restored.turnDelta())).not.toContain('Continue with the ledger result.');
+		restored.clearToolContinuationInstruction();
+		const followingPrompt = JSON.stringify(restored.forLlm('base').messages);
+		expect(followingPrompt).toContain('82');
+		expect(followingPrompt).not.toContain('Continue with the ledger result.');
+	});
+
+	it('reports loaded skills from masked messages and from earlier history it does not hold', () => {
+		const list = new AgentMessageList();
+		list.addHistory([
+			{
+				id: 'm1',
+				createdAt: at(1),
+				role: 'assistant',
+				content: [
+					{
+						type: 'tool-call',
+						toolCallId: 'load-1',
+						toolName: 'load_skill',
+						input: { skillId: 'workflow-builder' },
+						state: 'resolved',
+						output: { type: 'content', value: [{ type: 'text', text: 'Skill body' }] },
+					},
+				],
+			},
+			dbMsgWithId('m2', 'later', at(2)),
+		]);
+		list.addEarlierLoadedSkills(['post-build-flow']);
+		list.maskObservedMessages({ lastObservedAt: at(1), lastObservedMessageId: 'm1' });
+
+		expect(list.loadedSkillIds()).toEqual(new Set(['post-build-flow', 'workflow-builder']));
+		expect(AgentMessageList.deserialize(list.serialize()).loadedSkillIds()).toEqual(
+			new Set(['post-build-flow', 'workflow-builder']),
+		);
 	});
 
 	it('splits messages sharing the cursor createdAt by id, matching store keyset semantics', () => {

@@ -132,7 +132,7 @@ describe('N8nDropdownMenuItem', () => {
 				highlighted: true,
 			});
 
-			expect(await wrapper.findByRole('menuitem')).toHaveAttribute('aria-selected', 'true');
+			expect(await wrapper.findByRole('menuitem')).toHaveAttribute('data-virtual-highlighted');
 		});
 
 		it('should show title attribute when label is 20+ characters', async () => {
@@ -326,7 +326,9 @@ describe('N8nDropdownMenuItem', () => {
 
 			await wrapper.findByText('Child');
 			expect(wrapper.emitted('select')).toBeUndefined();
-			expect(wrapper.emitted('update:subMenuOpen')?.at(-1)).toEqual([true]);
+			// Exactly one open: Reka echoes the open back once its controlled prop
+			// catches up, and that echo must not reach the parent as a second toggle.
+			expect(wrapper.emitted('update:subMenuOpen')).toEqual([[true]]);
 		});
 
 		it('should select a selectable parent with Enter', async () => {
@@ -369,7 +371,7 @@ describe('N8nDropdownMenuItem', () => {
 			});
 
 			await waitFor(() => {
-				const chevron = document.querySelector('[data-icon="chevron-right"]');
+				const chevron = document.querySelector('[data-icon="chevron-right-12"]');
 				expect(chevron).toBeInTheDocument();
 			});
 		});
@@ -382,7 +384,7 @@ describe('N8nDropdownMenuItem', () => {
 			});
 
 			await waitFor(() => {
-				const chevron = document.querySelector('[data-icon="chevron-right"]');
+				const chevron = document.querySelector('[data-icon="chevron-right-12"]');
 				expect(chevron).toBeInTheDocument();
 			});
 		});
@@ -398,7 +400,7 @@ describe('N8nDropdownMenuItem', () => {
 			});
 
 			await waitFor(() => {
-				expect(document.querySelector('[data-icon="chevron-right"]')).toBeInTheDocument();
+				expect(document.querySelector('[data-icon="chevron-right-12"]')).toBeInTheDocument();
 			});
 
 			const trigger = document.querySelector('[role="menuitem"]')!;
@@ -419,7 +421,7 @@ describe('N8nDropdownMenuItem', () => {
 			});
 
 			await waitFor(() => {
-				expect(document.querySelector('[data-icon="chevron-right"]')).toBeInTheDocument();
+				expect(document.querySelector('[data-icon="chevron-right-12"]')).toBeInTheDocument();
 			});
 
 			const trigger = document.querySelector('[role="menuitem"]')!;
@@ -440,7 +442,7 @@ describe('N8nDropdownMenuItem', () => {
 			});
 
 			await waitFor(() => {
-				expect(document.querySelector('[data-icon="chevron-right"]')).toBeInTheDocument();
+				expect(document.querySelector('[data-icon="chevron-right-12"]')).toBeInTheDocument();
 			});
 
 			const trigger = document.querySelector('[role="menuitem"]')!;
@@ -470,7 +472,7 @@ describe('N8nDropdownMenuItem', () => {
 			});
 
 			await waitFor(() => {
-				expect(document.querySelector('[data-icon="chevron-right"]')).toBeInTheDocument();
+				expect(document.querySelector('[data-icon="chevron-right-12"]')).toBeInTheDocument();
 			});
 
 			const trigger = document.querySelector('[role="menuitem"]')!;
@@ -514,6 +516,58 @@ describe('N8nDropdownMenuItem', () => {
 				const customTrailing = document.querySelector('[data-test-id="custom-trailing"]');
 				expect(customTrailing).toBeInTheDocument();
 			});
+		});
+
+		it('should render custom item-trailing slot on a sub-menu parent', async () => {
+			renderMenuItem(
+				{ id: 'parent', label: 'Parent', children: [{ id: 'child', label: 'Child' }] },
+				{
+					slots: {
+						'item-trailing': '<span data-test-id="submenu-trailing">2</span>',
+					},
+				},
+			);
+
+			await waitFor(() => {
+				expect(document.querySelector('[data-test-id="submenu-trailing"]')).toHaveTextContent('2');
+			});
+		});
+	});
+
+	describe('checkbox item check', () => {
+		it('shows a check on a checked checkbox item', async () => {
+			renderMenuItem({ id: 'test', label: 'Checked', checkbox: true, checked: true });
+
+			await waitFor(() => {
+				expect(
+					document.querySelector('[data-test-id="dropdown-menu-item-check"]'),
+				).toBeInTheDocument();
+			});
+		});
+
+		it('shows no check on an unchecked checkbox item', async () => {
+			renderMenuItem({ id: 'test', label: 'Unchecked', checkbox: true, checked: false });
+
+			await waitFor(() => {
+				expect(document.querySelector('[role="menuitemcheckbox"]')).toBeInTheDocument();
+			});
+			expect(
+				document.querySelector('[data-test-id="dropdown-menu-item-check"]'),
+			).not.toBeInTheDocument();
+		});
+
+		it('shows custom item-trailing content instead of the check', async () => {
+			renderMenuItem(
+				{ id: 'test', label: 'Toggle', checkbox: true, checked: true },
+				{ slots: { 'item-trailing': '<span data-test-id="custom-switch">On</span>' } },
+			);
+
+			await waitFor(() => {
+				expect(document.querySelector('[data-test-id="custom-switch"]')).toBeInTheDocument();
+			});
+			expect(
+				document.querySelector('[data-test-id="dropdown-menu-item-check"]'),
+			).not.toBeInTheDocument();
 		});
 	});
 });

@@ -10,16 +10,21 @@ import {
 	type INodeType,
 	type INodeTypeDescription,
 	NodeConnectionTypes,
+	NodeOperationError,
 } from 'n8n-workflow';
 
-import { flatten, generatePairedItemData, getResolvables } from '@utils/utilities';
+import { flatten, generatePairedItemData } from '@utils/utilities';
+import { resolveSqlQueryParameters } from '@utils/sql-query-parameters';
 
 import {
+	bindQueryParameters,
 	configurePool,
 	createTableStruct,
 	deleteOperation,
+	describeConnectionError,
 	executeSqlQueryAndPrepareResults,
 	insertOperation,
+	resolveQuery,
 	updateOperation,
 } from './GenericFunctions';
 import type { ITables } from './interfaces';
@@ -30,7 +35,7 @@ export class MicrosoftSql implements INodeType {
 		name: 'microsoftSql',
 		icon: 'file:mssql.svg',
 		group: ['input'],
-		version: [1, 1.1, 1.2],
+		version: [1, 1.1, 1.2, 1.3],
 		description: 'Get, add and update data in Microsoft SQL',
 		defaults: {
 			name: 'Microsoft SQL',
@@ -256,9 +261,12 @@ export class MicrosoftSql implements INodeType {
 					const pool = configurePool(credentials);
 					await pool.connect();
 				} catch (error) {
+					const description = describeConnectionError(error);
 					return {
 						status: 'Error',
-						message: error.message,
+						message: description
+							? `${error.message.replace(/\.$/, '')}. ${description}`
+							: error.message,
 					};
 				}
 				return {
@@ -285,9 +293,10 @@ export class MicrosoftSql implements INodeType {
 
 			if (this.continueOnFail()) {
 				return [[{ json: { error: error.message }, pairedItem }]];
-			} else {
-				throw error;
 			}
+			throw new NodeOperationError(this.getNode(), error, {
+				description: describeConnectionError(error),
+			});
 		}
 
 		const operation = this.getNodeParameter('operation', 0);
@@ -296,31 +305,9 @@ export class MicrosoftSql implements INodeType {
 		if (operation === 'executeQuery' && nodeVersion >= 1.1) {
 			for (let i = 0; i < items.length; i++) {
 				try {
-					let rawQuery = this.getNodeParameter('query', i) as string;
+					const rawQuery = resolveQuery.call(this, i);
 
-					for (const resolvable of getResolvables(rawQuery)) {
-						rawQuery = rawQuery.replace(
-							resolvable,
-							() => this.evaluateExpression(resolvable, i) as string,
-						);
-					}
-
-					let queryValues: Array<string | number | IDataObject> = [];
-					let queryReplacement = this.getNodeParameter('options.queryReplacement', i, '') as
-						| string
-						| string[];
-
-					if (typeof queryReplacement === 'string' && queryReplacement) {
-						queryReplacement = queryReplacement.split(',').map((entry) => entry.trim());
-					}
-					if (queryReplacement !== '' && !Array.isArray(queryReplacement)) {
-						// convert non-string single expression values to arrays
-						queryReplacement = [queryReplacement];
-					}
-
-					if (Array.isArray(queryReplacement)) {
-						queryValues = queryReplacement;
-					}
+					const queryValues = resolveSqlQueryParameters.call(this, i);
 
 					const results = await executeSqlQueryAndPrepareResults.call(
 						this,
@@ -349,13 +336,13 @@ export class MicrosoftSql implements INodeType {
 		}
 		try {
 			if (operation === 'executeQuery') {
-				let rawQuery = this.getNodeParameter('query', 0) as string;
+				const rawQuery = resolveQuery.call(this, 0);
 
-				for (const resolvable of getResolvables(rawQuery)) {
-					rawQuery = rawQuery.replace(resolvable, this.evaluateExpression(resolvable, 0) as string);
-				}
+				const queryValues = resolveSqlQueryParameters.call(this, 0);
 
-				const { recordsets }: IResult<any[]> = await pool.request().query(rawQuery);
+				const request = pool.request();
+				const processedQuery = bindQueryParameters(this.getNode(), request, rawQuery, queryValues);
+				const { recordsets }: IResult<any[]> = await request.query(processedQuery);
 
 				const result = recordsets.length > 1 ? flatten(recordsets) : recordsets[0];
 

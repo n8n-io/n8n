@@ -7,13 +7,16 @@ import {
 	type FocusOutsideEvent,
 	type PointerDownOutsideEvent,
 } from 'reka-ui';
-import { computed, nextTick, onBeforeUnmount, provide, ref, useCssModule, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, provide, ref, useCssModule, useId, watch } from 'vue';
+
+import { useScrollEdges } from '../../composables/useScrollEdges';
 
 import { isAlign, isSide } from './DropdownMenu.typeguards';
 import {
 	DropdownMenuPortalTargetKey,
 	DropdownMenuSubMaxHeightKey,
 	DropdownMenuWidthKey,
+	DropdownMenuExtraPopperClassKey,
 	DropdownMenuExternalNavigationKey,
 	type DropdownMenuExternalNavigationController,
 	type DropdownMenuItemProps,
@@ -32,6 +35,7 @@ const props = withDefaults(defineProps<DropdownMenuProps<T, D>>(), {
 	trigger: 'click',
 	activatorIcon: () => ({ type: 'icon', value: 'ellipsis' }),
 	modal: true,
+	suppressCloseAutoFocus: false,
 	disabled: false,
 	teleported: true,
 	loading: false,
@@ -76,13 +80,24 @@ provide(
 	computed(() => props.width),
 );
 
+provide(
+	DropdownMenuExtraPopperClassKey,
+	computed(() => props.extraPopperClass),
+);
+
 // Handle controlled/uncontrolled state
 const internalOpen = ref(props.defaultOpen ?? false);
 
 const contentRef = ref<InstanceType<typeof DropdownMenuContent> | null>(null);
+const listRef = ref<HTMLElement | null>(null);
+const { scrollMaskAttrs } = useScrollEdges(listRef, { axis: 'vertical' });
+const triggerRef = ref<InstanceType<typeof DropdownMenuTrigger> | null>(null);
 const searchableContentRef = ref<{ highlightFirstItem: () => void } | null>(null);
+const generatedContentId = `n8n-dropdown-menu-${useId()}`;
+const contentId = computed(() => props.id ?? generatedContentId);
 const externalNavigationControllers: DropdownMenuExternalNavigationController[] = [];
 let hoverCloseTimer: ReturnType<typeof setTimeout> | undefined;
+let suppressNextCloseAutoFocus = false;
 
 const isExternalSearchMode = computed(() => props.searchable && props.searchMode === 'external');
 const effectiveModal = computed(() => (isExternalSearchMode.value ? false : props.modal));
@@ -124,6 +139,16 @@ const focusExternalTarget = (allowClosed = false) => {
 	if (!allowClosed && !internalOpen.value) return;
 	if (!isExternalSearchMode.value || !props.externalFocusTarget?.isConnected) return;
 	props.externalFocusTarget.focus({ preventScroll: true });
+};
+
+const focusTrigger = () => {
+	const root: unknown = triggerRef.value?.$el;
+	const trigger = root instanceof CharacterData ? root.nextElementSibling : root;
+	if (!(trigger instanceof HTMLElement)) return;
+	const focusTarget =
+		trigger.querySelector<HTMLElement>('button, [href], input, select, textarea, [tabindex]') ??
+		(trigger.matches('button, [href], input, select, textarea, [tabindex]') ? trigger : undefined);
+	focusTarget?.focus();
 };
 
 const syncExternalActiveDescendant = () => {
@@ -174,17 +199,16 @@ const handleContentOpenAutoFocus = (event: Event) => {
 };
 
 const handleContentCloseAutoFocus = (event: Event) => {
-	if (isExternalSearchMode.value) event.preventDefault();
+	if (isExternalSearchMode.value || props.suppressCloseAutoFocus || suppressNextCloseAutoFocus) {
+		event.preventDefault();
+	}
+	suppressNextCloseAutoFocus = false;
 };
 
-const externalContentEventHandlers = computed(() =>
-	isExternalSearchMode.value
-		? {
-				onOpenAutoFocus: handleContentOpenAutoFocus,
-				onCloseAutoFocus: handleContentCloseAutoFocus,
-			}
-		: {},
-);
+const contentFocusEventHandlers = computed(() => ({
+	...(isExternalSearchMode.value ? { onOpenAutoFocus: handleContentOpenAutoFocus } : {}),
+	onCloseAutoFocus: handleContentCloseAutoFocus,
+}));
 
 const handleContentInteractOutside = (event: FocusOutsideEvent | PointerDownOutsideEvent) => {
 	if (
@@ -241,9 +265,13 @@ function findItemById(
 }
 
 const handleItemSelect = (value: T) => {
+	const item = findItemById(props.items, value);
 	emit('select', value);
 	// Toggle-style rows (e.g. credential selection) keep the menu open.
-	if (!findItemById(props.items, value)?.keepOpen) close();
+	if (!item?.keepOpen) {
+		suppressNextCloseAutoFocus = item?.suppressCloseAutoFocus ?? false;
+		close();
+	}
 };
 
 const handleItemSearch = (term: string, itemId: T) => {
@@ -344,11 +372,17 @@ watch(
 );
 
 watch(
-	[internalOpen, isExternalSearchMode, () => props.externalFocusTarget],
+	[internalOpen, isExternalSearchMode, () => props.externalFocusTarget, contentId],
 	async ([isOpen, externalMode, target], _oldValues, onCleanup) => {
 		if (!isOpen || !externalMode || !target) return;
 
-		const attributes = ['aria-activedescendant', 'aria-controls', 'aria-expanded', 'aria-haspopup'];
+		const attributes = [
+			'aria-activedescendant',
+			'aria-controls',
+			'aria-expanded',
+			'aria-haspopup',
+			'role',
+		];
 		const previousAttributes = new Map(
 			attributes.map((attribute) => [attribute, target.getAttribute(attribute)]),
 		);
@@ -360,13 +394,13 @@ watch(
 			}
 		});
 
-		await nextTick();
-		if (!internalOpen.value || props.externalFocusTarget !== target) return;
-
+		target.setAttribute('role', 'combobox');
 		target.setAttribute('aria-expanded', 'true');
 		target.setAttribute('aria-haspopup', 'menu');
-		const contentId = (contentRef.value?.$el as HTMLElement | undefined)?.id;
-		if (contentId) target.setAttribute('aria-controls', contentId);
+		target.setAttribute('aria-controls', contentId.value);
+
+		await nextTick();
+		if (!internalOpen.value || props.externalFocusTarget !== target) return;
 		focusExternalTarget();
 		syncExternalActiveDescendant();
 	},
@@ -411,33 +445,28 @@ watch(internalOpen, (isOpen, _oldValue, onCleanup) => {
 	});
 });
 
-defineExpose({ open, close, highlightFirstItem, handleExternalKeydown });
+defineExpose({ open, close, highlightFirstItem, handleExternalKeydown, focusTrigger });
 </script>
 
-<!-- TODO DS-580: Let consumers bind trigger props/listeners directly in the slot so their
-	element can be the actual trigger. For now this wrapper owns hover events and test ids. -->
 <template>
 	<DropdownMenuRoot :modal="effectiveModal" :open="internalOpen" @update:open="handleOpenChange">
-		<DropdownMenuTrigger as-child :disabled="disabled">
-			<span
-				v-if="slots.trigger"
-				:class="$style.trigger"
-				:data-test-id="dataTestId"
-				@pointerenter="triggerHoverEnter"
-				@pointerleave="triggerHoverLeave"
-			>
-				<slot name="trigger" />
-			</span>
+		<DropdownMenuTrigger
+			ref="triggerRef"
+			as-child
+			:disabled="disabled"
+			:class="$style.trigger"
+			:data-test-id="dataTestId"
+			@pointerenter="triggerHoverEnter"
+			@pointerleave="triggerHoverLeave"
+		>
+			<slot v-if="slots.trigger" name="trigger" />
 			<N8nButton
 				v-else
 				:icon="activatorIcon?.type === 'icon' ? (activatorIcon.value as IconName) : undefined"
-				:data-test-id="dataTestId"
 				:disabled="disabled"
 				:icon-only="true"
 				variant="ghost"
 				size="xsmall"
-				@pointerenter="triggerHoverEnter"
-				@pointerleave="triggerHoverLeave"
 			>
 				<template v-if="activatorIcon?.type === 'emoji'" #icon>
 					{{ activatorIcon.value }}
@@ -453,12 +482,17 @@ defineExpose({ open, close, highlightFirstItem, handleExternalKeydown });
 				ref="contentRef"
 				v-bind="{
 					...fixedContentProps,
-					...(id ? { id } : {}),
-					...externalContentEventHandlers,
+					id: contentId,
+					...contentFocusEventHandlers,
 				}"
 				data-menu-content
 				:data-test-id="contentTestId"
-				:class="[$style.content, searchable && $style.searchable, extraPopperClass]"
+				:class="[
+					$style.content,
+					searchable && $style.searchable,
+					!searchable && !slots.content && $style.bounded,
+					extraPopperClass,
+				]"
 				:side="placementParts.side"
 				:align="placementParts.align"
 				:reference="reference"
@@ -528,38 +562,41 @@ defineExpose({ open, close, highlightFirstItem, handleExternalKeydown });
 						</template>
 					</DropdownMenuSearchableContent>
 
-					<DropdownMenuItems
-						v-else
-						:items="items"
-						:loading="loading"
-						:loading-item-count="loadingItemCount"
-						:empty-text="emptyText"
-						:open-sub-menu-index="openSubMenuIndex"
-						@select="handleItemSelect"
-						@search="handleItemSearch"
-						@submenu:toggle="handleSubMenuOpenChange"
-						@item-mouseup="handleItemMouseUp"
-					>
-						<template v-if="slots.loading" #loading>
-							<slot name="loading" />
-						</template>
-						<template v-if="slots.empty" #empty>
-							<slot name="empty" />
-						</template>
-						<template v-if="slots.item" #item="slotProps">
-							<slot name="item" v-bind="slotProps" />
-						</template>
-						<template v-if="slots['item-leading']" #item-leading="slotProps">
-							<slot name="item-leading" v-bind="slotProps" />
-						</template>
-						<template v-if="slots['item-label']" #item-label="slotProps">
-							<slot name="item-label" v-bind="slotProps" />
-						</template>
-						<template v-if="slots['item-trailing']" #item-trailing="slotProps">
-							<slot name="item-trailing" v-bind="slotProps" />
-						</template>
-					</DropdownMenuItems>
-					<slot v-if="slots.footer" name="footer" />
+					<div v-else ref="listRef" :class="$style.list" v-bind="scrollMaskAttrs">
+						<DropdownMenuItems
+							:items="items"
+							:loading="loading"
+							:loading-item-count="loadingItemCount"
+							:empty-text="emptyText"
+							:open-sub-menu-index="openSubMenuIndex"
+							@select="handleItemSelect"
+							@search="handleItemSearch"
+							@submenu:toggle="handleSubMenuOpenChange"
+							@item-mouseup="handleItemMouseUp"
+						>
+							<template v-if="slots.loading" #loading>
+								<slot name="loading" />
+							</template>
+							<template v-if="slots.empty" #empty>
+								<slot name="empty" />
+							</template>
+							<template v-if="slots.item" #item="slotProps">
+								<slot name="item" v-bind="slotProps" />
+							</template>
+							<template v-if="slots['item-leading']" #item-leading="slotProps">
+								<slot name="item-leading" v-bind="slotProps" />
+							</template>
+							<template v-if="slots['item-label']" #item-label="slotProps">
+								<slot name="item-label" v-bind="slotProps" />
+							</template>
+							<template v-if="slots['item-trailing']" #item-trailing="slotProps">
+								<slot name="item-trailing" v-bind="slotProps" />
+							</template>
+						</DropdownMenuItems>
+						<slot v-if="slots.footer" name="footer" />
+					</div>
+					<!-- A searchable list scrolls inside its own content, so the footer stays below it. -->
+					<slot v-if="searchable && slots.footer" name="footer" />
 				</template>
 			</DropdownMenuContent>
 		</DropdownMenuPortal>
@@ -588,14 +625,15 @@ defineExpose({ open, close, highlightFirstItem, handleExternalKeydown });
 	overflow-y: auto;
 	border-radius: var(--radius--xs);
 	background-color: var(--background--surface);
-	--shadow-color--outline: var(--border-color);
 	box-shadow: var(--shadow--md), var(--shadow--outline);
 	will-change: transform, opacity;
 	transform-origin: var(--n8n--dropdown--offset--origin-x) var(--n8n--dropdown--offset--origin-y);
 	z-index: var.$index-popper;
 	@include scrollbar-mixins.hoverable-scroll-bar;
 
-	&.searchable {
+	// The menu surface keeps its shadow. The list inside it scrolls and fades.
+	&.searchable,
+	&.bounded {
 		overflow-y: hidden;
 	}
 
@@ -606,6 +644,14 @@ defineExpose({ open, close, highlightFirstItem, handleExternalKeydown });
 	&[data-state='closed'] {
 		display: none;
 	}
+}
+
+.list {
+	min-height: 0;
+	max-height: inherit;
+	overflow-y: auto;
+	@include scrollbar-mixins.hoverable-scroll-bar;
+	@include scrollbar-mixins.scroll-mask-when-y;
 }
 
 .content[data-state='open'][data-side='top'] {

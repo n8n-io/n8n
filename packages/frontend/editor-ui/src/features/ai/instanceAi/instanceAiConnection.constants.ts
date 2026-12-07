@@ -10,17 +10,22 @@ export type InstanceAiModelProvider = 'anthropic' | 'openai' | 'openrouter' | 'c
 export type InstanceAiSearchProvider = 'searxng' | 'brave' | 'disabled';
 
 export const INSTANCE_AI_CURATED_MODELS = {
-	anthropic: ['claude-opus-5', 'claude-sonnet-5'],
-	openai: ['gpt-5.6-sol', 'gpt-5.6-terra'],
+	anthropic: ['claude-opus-5-5', 'claude-sonnet-5-5'],
+	openai: ['gpt-6.1-sol', 'gpt-6-astra'],
+	// OpenRouter uses dotted versions for Claude (`claude-opus-5.5`, not `claude-opus-5-5`).
 	openrouter: [
-		'anthropic/claude-opus-5',
-		'anthropic/claude-sonnet-5',
-		'openai/gpt-5.6-sol',
-		'openai/gpt-5.6-terra',
+		'anthropic/claude-opus-5.5',
+		'anthropic/claude-sonnet-5.5',
+		'openai/gpt-6.1-sol',
+		'openai/gpt-6-astra',
 		'moonshotai/kimi-k3',
 	],
 	custom: [],
 } as const satisfies Record<InstanceAiModelProvider, readonly string[]>;
+
+/** The custom option shows the fields of this credential type, so it has no fields of its own. */
+export const CUSTOM_MODEL_ENDPOINT_CREDENTIAL_TYPE =
+	'customModelEndpointApi' satisfies (typeof INSTANCE_AI_MODEL_CREDENTIAL_TYPES)[number];
 
 export const INSTANCE_AI_MODEL_PROVIDERS = [
 	{
@@ -43,15 +48,16 @@ export const INSTANCE_AI_MODEL_PROVIDERS = [
 	},
 	{
 		id: 'custom',
-		credentialType: 'openAiApi',
+		credentialType: CUSTOM_MODEL_ENDPOINT_CREDENTIAL_TYPE,
 		label: null,
-		placeholder: 'Leave empty for Ollama',
+		placeholder: undefined,
 	},
 ] as const satisfies ReadonlyArray<{
 	id: InstanceAiModelProvider;
 	credentialType: (typeof INSTANCE_AI_MODEL_CREDENTIAL_TYPES)[number];
 	label: string | null;
-	placeholder: string;
+	/** The placeholder of the API key field. The custom option has no such field. */
+	placeholder?: string;
 }>;
 
 export const INSTANCE_AI_SANDBOX_PROVIDERS = [

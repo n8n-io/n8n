@@ -1,9 +1,159 @@
 import { z } from 'zod/v4';
 
 import { defineTelemetryEvents } from '../define';
+import { assistantRuntimeSchema, publicApiClientSchema } from '../schemas';
 import { setupItemProperties, setupTelemetryProperties } from '../setup-properties';
 
+// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+const unpublishedWorkflowsReminderVariant = z
+	.enum(['control', 'variant'])
+	.describe('Variant of the 160_unpublished_workflows_reminder feature flag');
+const unpublishedWorkflowsReminderTreatmentVariant = z
+	.enum(['variant'])
+	.describe('Treatment variant of the 160_unpublished_workflows_reminder feature flag');
+const unpublishedWorkflowsReminderStatus = z
+	.enum(['ready', 'needsTest', 'manualOnly', 'failed'])
+	.describe(
+		"From the last test run (the last full run, else the last run of single steps): 'ready' = real trigger and a full run of the current version passed without pinned data; 'needsTest' = real trigger and a run passed, but it needs one more full test; 'manualOnly' = manual trigger only and the run passed; 'failed' = the run failed",
+	);
+const unpublishedWorkflowsReminderSurface = z
+	.enum(['workflows_list', 'assistant_home', 'assistant_thread', 'canvas', 'other'])
+	.describe('The page where the user landed when the reminder was evaluated');
+const unpublishedWorkflowsReminderTreatmentProperties = {
+	variant: unpublishedWorkflowsReminderTreatmentVariant,
+	// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
+	'$feature/160_unpublished_workflows_reminder': unpublishedWorkflowsReminderTreatmentVariant,
+};
+// EOF Experiment cleanup
+
 export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
+	USER_GROUPED_NODES: {
+		name: 'User grouped nodes',
+		// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
+		description:
+			'The user created a node group on the workflow canvas. Empty groups report no node ids because their internal anchor is excluded.',
+		properties: z.object({
+			workflow_id: z.string(),
+			group_id: z.string(),
+			node_ids: z.array(z.string()),
+			node_count: z.number(),
+			group_title: z.string(),
+			source: z.enum([
+				'group-toolbar',
+				'group-header',
+				'keyboard-shortcut',
+				'context-menu',
+				'update-blocked-toast',
+				'sub-workflow-extraction',
+				// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
+				'node-creator',
+			]),
+			push_ref: z.string(),
+			// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
+			is_empty: z.boolean().optional(),
+			// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
+			node_creator_open_source: z
+				.enum([
+					'context_menu',
+					'no_trigger_execution_tooltip',
+					'plus_endpoint',
+					'add_input_endpoint',
+					'trigger_placeholder_button',
+					'node_shortcut',
+					'replace_node_action',
+					'node_connection_action',
+					'node_connection_drop',
+					'notice_error_message',
+					'add_node_button',
+					'add_evaluation_node_button',
+					'templates_callout',
+					'instance_ai',
+				])
+				.optional(),
+		}),
+	},
+	// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
+	USER_FILLED_EMPTY_GROUP: {
+		name: 'User filled empty group',
+		description:
+			'The user added the first real node or node batch to a group that contained only its internal empty-group anchor.',
+		properties: z.object({
+			workflow_id: z.string(),
+			group_id: z.string(),
+			push_ref: z.string(),
+			node_count_after: z.number(),
+			connection_count_before_fill: z.number(),
+		}),
+	},
+	// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
+	USER_DELETED_LAST_NODE_FROM_GROUP: {
+		name: 'User deleted last node from group',
+		description:
+			'The user deleted the last real node from a group and the editor replaced it with an internal empty-group anchor.',
+		properties: z.object({
+			workflow_id: z.string(),
+			group_id: z.string(),
+			push_ref: z.string(),
+		}),
+	},
+	// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
+	USER_DELETED_GROUP: {
+		name: 'User deleted group',
+		description:
+			'The user deleted the final member of a group, which removed the group from the workflow.',
+		properties: z.object({
+			workflow_id: z.string(),
+			group_id: z.string(),
+			push_ref: z.string(),
+			was_empty: z.boolean(),
+		}),
+	},
+	// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
+	USER_CONNECTED_EMPTY_GROUP: {
+		name: 'User connected empty group',
+		description:
+			'The user added a connection whose source or target was a group that still contained only its internal empty-group anchor.',
+		properties: z.object({
+			workflow_id: z.string(),
+			group_id: z.string(),
+			push_ref: z.string(),
+			was_first_connection: z.boolean(),
+		}),
+	},
+	USER_ACTIVATED_WORKFLOW: {
+		name: 'User activated workflow',
+		// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
+		description:
+			'A workflow version became active. The empty-group count is calculated from that published version, not from the current draft. The engine properties are sent only when the engine v2 module is active.',
+		properties: z.object({
+			user_id: z.string(),
+			workflow_id: z.string(),
+			public_api: z.boolean(),
+			public_api_client: publicApiClientSchema.optional(),
+			source: z.enum(['ui', 'api', 'n8n-mcp', 'n8n-ai', 'import', 'review-approval', 'cli']),
+			private_credentials_count: z.number(),
+			private_credential_types: z.array(z.string()),
+			// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
+			empty_group_count: z.number().optional(),
+			engine_type: z.enum(['v1', 'v2']).optional().describe('The engine of the published version'),
+			previous_engine_type: z
+				.enum(['v1', 'v2'])
+				.optional()
+				.describe('The engine of the version that was live before. Absent on a first publish'),
+			engine_v2_incompatibilities: z
+				.array(
+					z.object({
+						code: z.string(),
+						kind: z.enum(['temporary', 'permanent', 'invalid']),
+						severity: z.enum(['blocking', 'warning']),
+					}),
+				)
+				.optional()
+				.describe(
+					'Sent only when the engine changes from v2 to v1. The engine v2 compatibility findings for the published version, one entry for each finding. Empty when the check finds nothing',
+				),
+		}),
+	},
 	USER_REQUESTED_WORKFLOW_TEST: {
 		name: 'User requested workflow test',
 		description:
@@ -43,6 +193,8 @@ export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 			request_id: z.string().optional(),
 			items: z.array(z.object({ ...setupItemProperties, completed: z.boolean() })),
 			setup_complete: z.boolean(),
+			// Optional: the setup panel sends this event outside an Assistant thread runtime.
+			runtime: assistantRuntimeSchema.optional(),
 		}),
 	},
 	MULTIPLE_NODES_SELECTED: {
@@ -73,4 +225,85 @@ export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 				.describe('Whether the corrected version lost the publish race and was discarded'),
 		}),
 	},
+	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	UNPUBLISHED_WORKFLOWS_REMINDER_EXPOSED: {
+		name: 'Unpublished workflows reminder exposed',
+		description:
+			'Fires once per user, in every variant including control, when the unpublished workflows reminder is evaluated in a later session than the signup session (the first activity after 30 idle minutes, or a new browser) and finds at least one unpublished workflow with a finished test run by the user or the Assistant. `statuses` holds the rows that the modal shows, or would show in control, so the arms compare by status.',
+		properties: z.object({
+			variant: unpublishedWorkflowsReminderVariant,
+			// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
+			'$feature/160_unpublished_workflows_reminder': unpublishedWorkflowsReminderVariant,
+			surface: unpublishedWorkflowsReminderSurface,
+			eligible_count: z
+				.number()
+				.describe(
+					'Eligible workflows: never published, at least 2 nodes, a real trigger, and a finished test run by the user or the Assistant. The server returns only the 5 most recently tested, so the count is capped at 5',
+				),
+			statuses: z
+				.array(unpublishedWorkflowsReminderStatus)
+				.describe(
+					'Status of each row that the modal shows (treatment) or would show (control), in row order: ready, needsTest, manualOnly, then failed last. At most 3',
+				),
+			trigger: z
+				.enum(['idle_return', 'new_browser', 'test_mode'])
+				.describe(
+					"What started the later session: 'idle_return' = first click or key press, or app load, after 30 idle minutes in this browser; 'new_browser' = a browser without stored activity, at least 30 minutes after signup and with no workflow saved in the last 30 minutes; 'test_mode' = local test override",
+				),
+			idle_minutes: z
+				.number()
+				.nullable()
+				.describe('Minutes since the last activity in this browser. Null for a new browser'),
+			user_activated: z
+				.boolean()
+				.describe(
+					'The user had a successful production run of a workflow before exposure (user setting `userActivated`). Lets the analysis keep only users who were not activated at exposure',
+				),
+		}),
+	},
+	USER_VIEWED_UNPUBLISHED_WORKFLOWS_REMINDER_MODAL: {
+		name: 'User viewed unpublished workflows reminder',
+		description:
+			'The unpublished workflows reminder opened with up to 3 unpublished workflows. It opens at most once every 3 days in a later session, while the trial runs. The first opening follows the exposure.',
+		properties: z.object({
+			...unpublishedWorkflowsReminderTreatmentProperties,
+			surface: unpublishedWorkflowsReminderSurface,
+			workflow_count: z.number(),
+			statuses: z
+				.array(unpublishedWorkflowsReminderStatus)
+				.describe('Status of each row, in row order'),
+		}),
+	},
+	USER_CLOSED_UNPUBLISHED_WORKFLOWS_REMINDER_MODAL: {
+		name: 'User closed unpublished workflows reminder',
+		description:
+			'The user closed the unpublished workflows reminder without picking a workflow (close button, Escape, or a click outside).',
+		properties: z.object({
+			...unpublishedWorkflowsReminderTreatmentProperties,
+			workflow_count: z.number(),
+		}),
+	},
+	USER_CLICKED_UNPUBLISHED_WORKFLOWS_REMINDER_WORKFLOW: {
+		name: 'User clicked workflow in unpublished workflows reminder',
+		description:
+			'The user clicked a workflow in the unpublished workflows reminder, in the modal or on the workflow card in the workflows list.',
+		properties: z.object({
+			...unpublishedWorkflowsReminderTreatmentProperties,
+			workflow_id: z.string(),
+			status: unpublishedWorkflowsReminderStatus,
+			source: z
+				.enum(['modal', 'workflows_list'])
+				.describe("'modal' = a modal row; 'workflows_list' = the button on the workflow card"),
+			position: z.number().describe('1-based position of the workflow in the modal'),
+			destination: z
+				.enum(['assistant', 'editor', 'publish'])
+				.describe(
+					"'publish' = the canvas with the publish modal (ready workflows); 'editor' when n8n Assistant is not available on the instance",
+				),
+			resumed: z
+				.boolean()
+				.describe('true when it reopened the Assistant thread that an earlier click started'),
+		}),
+	},
+	// EOF Experiment cleanup
 });

@@ -3,15 +3,10 @@ import type { AuthenticatedRequest } from '@n8n/db';
 import { Get, Query, RestController } from '@n8n/decorators';
 import { Request, Response } from 'express';
 import { JsonWebTokenError } from 'jsonwebtoken';
-import {
-	BinaryDataService,
-	FileNotFoundError,
-	getHtmlSandboxCSP,
-	isValidNonDefaultMode,
-} from 'n8n-core';
+import { BinaryDataService, FileNotFoundError, getHtmlSandboxCSP, isStoredMode } from 'n8n-core';
 
 import { BinaryDataAccessService } from '@/binary-data/binary-data-access.service';
-import { BadRequestError } from '@/errors/response-errors/bad-request.error';
+import { BadRequestError } from '@n8n/errors';
 
 @RestController('/binary-data')
 export class BinaryDataController {
@@ -43,8 +38,14 @@ export class BinaryDataController {
 	@Get('/signed', { skipAuth: true })
 	async getSigned(_: Request, res: Response, @Query { token }: BinaryDataSignedQueryDto) {
 		try {
-			const binaryDataId = this.binaryDataService.validateSignedToken(token);
+			const { id: binaryDataId, workflowId } = this.binaryDataService.validateSignedToken(token);
 			this.validateBinaryDataId(binaryDataId);
+			if (
+				workflowId &&
+				!(await this.binaryDataAccessService.isOwnedByWorkflow(workflowId, binaryDataId))
+			) {
+				return res.status(404).end();
+			}
 			await this.setContentHeaders(binaryDataId, 'download', res);
 			return await this.binaryDataService.getAsStream(binaryDataId);
 		} catch (error) {
@@ -68,7 +69,7 @@ export class BinaryDataController {
 
 		const mode = binaryDataId.substring(0, separatorIndex);
 
-		if (!isValidNonDefaultMode(mode)) {
+		if (!isStoredMode(mode)) {
 			throw new BadRequestError('Invalid binary data mode');
 		}
 

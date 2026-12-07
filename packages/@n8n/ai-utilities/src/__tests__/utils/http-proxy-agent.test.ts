@@ -1,5 +1,6 @@
 import { passthroughEgressFilter } from '@n8n/backend-network/egress';
 import { buildDispatcher, dispatchedFetch } from '@n8n/backend-network/transport';
+import { UserError } from '@n8n/errors';
 import { lookup as dnsLookup } from 'node:dns';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
@@ -7,11 +8,31 @@ import type { AddressInfo } from 'node:net';
 import type { MockedFunction } from 'vitest';
 
 import {
+	aiClientFetch,
 	getNodeProxyAgent,
 	getProxyAgent,
 	proxyFetch,
 	type EgressFilter,
 } from 'src/utils/http-proxy-agent';
+
+// The module reads `N8N_AI_MAX_RESPONSE_SIZE` at import time. Clear it before
+// the imports evaluate (vi.hoisted runs first) so the cap is the 100 MB
+// default here, whatever the runner shell has set. Capture the original value
+// and restore it after the file so the deletion does not leak to other test
+// files that share the worker.
+const originalMaxResponseSize = vi.hoisted(() => {
+	const value = process.env.N8N_AI_MAX_RESPONSE_SIZE;
+	delete process.env.N8N_AI_MAX_RESPONSE_SIZE;
+	return value;
+});
+
+afterAll(() => {
+	if (originalMaxResponseSize === undefined) {
+		delete process.env.N8N_AI_MAX_RESPONSE_SIZE;
+	} else {
+		process.env.N8N_AI_MAX_RESPONSE_SIZE = originalMaxResponseSize;
+	}
+});
 
 vi.mock('@n8n/backend-network/transport', () => ({
 	buildDispatcher: vi.fn((proxy: unknown, ssrf: unknown, options: unknown) => ({
@@ -38,6 +59,15 @@ const passthroughFilter: EgressFilter = passthroughEgressFilter;
 const DEFAULT_BUILD_OPTIONS = {
 	timeouts: { headersTimeout: 3600000, bodyTimeout: 3600000 },
 };
+
+// proxyFetch forwards the AI response-size limit to dispatchedFetch as the 4th
+// argument. The env var is cleared above, so the cap is the 100 MB default;
+// asserting the exact value also catches a regression that neutralizes the
+// limit (0 / negative / Infinity, which the transport treats as disabled).
+const EXPECTED_RESPONSE_SIZE_LIMIT = expect.objectContaining({
+	maxBytes: 100 * 1024 * 1024,
+	createError: expect.any(Function),
+});
 
 describe('getProxyAgent', () => {
 	// Store original environment variables
@@ -336,6 +366,7 @@ describe('proxyFetch', () => {
 				expect.objectContaining({ type: 'Dispatcher', proxy: false }),
 				url,
 				undefined,
+				EXPECTED_RESPONSE_SIZE_LIMIT,
 			);
 		});
 
@@ -356,6 +387,7 @@ describe('proxyFetch', () => {
 				expect.objectContaining({ ssrf: egressFilter }),
 				'https://api.openai.com/v1',
 				undefined,
+				EXPECTED_RESPONSE_SIZE_LIMIT,
 			);
 		});
 
@@ -374,6 +406,7 @@ describe('proxyFetch', () => {
 				expect.objectContaining({ type: 'Dispatcher' }),
 				url,
 				undefined,
+				EXPECTED_RESPONSE_SIZE_LIMIT,
 			);
 		});
 
@@ -387,14 +420,24 @@ describe('proxyFetch', () => {
 
 			await proxyFetch({ input: url, init, egressFilter: passthroughFilter });
 
-			expect(mockDispatchedFetch).toHaveBeenCalledWith(expect.anything(), url, init);
+			expect(mockDispatchedFetch).toHaveBeenCalledWith(
+				expect.anything(),
+				url,
+				init,
+				EXPECTED_RESPONSE_SIZE_LIMIT,
+			);
 		});
 
 		it('should handle URL objects', async () => {
 			const url = new URL('https://api.openai.com/v1');
 			await proxyFetch({ input: url, egressFilter: passthroughFilter });
 
-			expect(mockDispatchedFetch).toHaveBeenCalledWith(expect.anything(), url, undefined);
+			expect(mockDispatchedFetch).toHaveBeenCalledWith(
+				expect.anything(),
+				url,
+				undefined,
+				EXPECTED_RESPONSE_SIZE_LIMIT,
+			);
 		});
 
 		it('should handle Request objects', async () => {
@@ -414,6 +457,7 @@ describe('proxyFetch', () => {
 					method: 'POST',
 					headers: [['content-type', 'application/json']],
 				}),
+				EXPECTED_RESPONSE_SIZE_LIMIT,
 			);
 		});
 	});
@@ -429,6 +473,7 @@ describe('proxyFetch', () => {
 				expect.objectContaining({ type: 'Dispatcher', proxy: 'env' }),
 				url,
 				undefined,
+				EXPECTED_RESPONSE_SIZE_LIMIT,
 			);
 		});
 
@@ -447,6 +492,7 @@ describe('proxyFetch', () => {
 				expect.objectContaining({ type: 'Dispatcher', proxy: 'env' }),
 				url,
 				init,
+				EXPECTED_RESPONSE_SIZE_LIMIT,
 			);
 		});
 
@@ -461,6 +507,7 @@ describe('proxyFetch', () => {
 				expect.objectContaining({ type: 'Dispatcher', proxy: false }),
 				url,
 				undefined,
+				EXPECTED_RESPONSE_SIZE_LIMIT,
 			);
 		});
 
@@ -619,5 +666,52 @@ describe('proxyFetch with the real undici', () => {
 			server.closeAllConnections();
 			await new Promise((resolve) => server.close(resolve));
 		}
+	});
+
+	it('rejects a non-Latin-1 header before undici fetch', async () => {
+		const error = await proxyFetch({
+			input: 'https://api.openai.com/v1/models',
+			init: { headers: { Authorization: 'Bearer sk-test\u202f' } },
+			egressFilter: passthroughFilter,
+		}).catch((caught: unknown) => caught);
+
+		expect(mockDispatchedFetch).not.toHaveBeenCalled();
+		expect(error).toBeInstanceOf(UserError);
+		expect(error).toMatchObject({ shouldReport: false });
+	});
+
+	it('turns an undici ByteString TypeError into a non-reportable user error', async () => {
+		mockDispatchedFetch.mockRejectedValue(
+			new TypeError(
+				'Cannot convert argument to a ByteString because the character at index 174 has a value of 8239 which is greater than 255.',
+			),
+		);
+
+		const error = await proxyFetch({
+			input: 'https://api.openai.com/v1/models',
+			egressFilter: passthroughFilter,
+		}).catch((caught: unknown) => caught);
+
+		expect(error).toBeInstanceOf(UserError);
+		expect(error).toMatchObject({ shouldReport: false });
+	});
+});
+
+describe('aiClientFetch credential headers', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	it('rejects a non-Latin-1 header before fetch', async () => {
+		const fetchSpy = vi.fn();
+		vi.stubGlobal('fetch', fetchSpy);
+
+		const error = await aiClientFetch('https://api.openai.com/v1/models', {
+			headers: { Authorization: 'Bearer sk-test\u202f' },
+		}).catch((caught: unknown) => caught);
+
+		expect(fetchSpy).not.toHaveBeenCalled();
+		expect(error).toBeInstanceOf(UserError);
+		expect(error).toMatchObject({ shouldReport: false });
 	});
 });

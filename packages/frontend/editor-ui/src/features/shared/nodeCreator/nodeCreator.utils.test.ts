@@ -19,6 +19,7 @@ import {
 	getHumanInTheLoopCallout,
 	getRootSearchCallouts,
 	getSendAndWaitNodes,
+	getNodeCreatorSearchItems,
 	matchesAliasForConnectBoost,
 	nodeTypesToCreateElements,
 	mapToolSubcategoryIcon,
@@ -30,11 +31,16 @@ import {
 } from './nodeCreator.utils';
 import {
 	mockActionCreateElement,
+	mockCommandCreateElement,
 	mockNodeCreateElement,
 	mockSectionCreateElement,
 	mockSimplifiedNodeType,
+	mockViewCreateElement,
 } from './__tests__/utils';
-import { mockRestrictedNodeTypes } from '@/__tests__/mocks';
+import {
+	mockRestrictedCredentialTypes,
+	mockRestrictedNodeTypes,
+} from '@n8n/frontend-module-type-availability-policies/__tests__/mocks';
 import { setActivePinia } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';
 
@@ -51,9 +57,6 @@ import {
 	AI_CATEGORY_OTHER_TOOLS,
 	AI_CATEGORY_VECTOR_STORES,
 	AI_CATEGORY_HUMAN_IN_THE_LOOP,
-	AI_CATEGORY_MCP_NODES,
-	AI_CATEGORY_ROOT_NODES,
-	AI_SUBCATEGORY,
 	DEFAULT_SUBCATEGORY,
 	HITL_SUBCATEGORY,
 	HUMAN_IN_THE_LOOP_CATEGORY,
@@ -65,7 +68,7 @@ import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 
 vi.mock('@n8n/stores/settings.store', () => ({
-	useSettingsStore: vi.fn(() => ({ settings: {}, isAskAiEnabled: true })),
+	useSettingsStore: vi.fn(() => ({ settings: {} })),
 }));
 
 vi.mock('@/app/stores/aiGateway.store', async (importOriginal) => ({
@@ -92,6 +95,22 @@ vi.mock('@/app/stores/posthog.store', () => ({
 }));
 
 describe('NodeCreator - utils', () => {
+	describe('getNodeCreatorSearchItems', () => {
+		it('includes nodes and commands but excludes navigation views', () => {
+			const node = mockSimplifiedNodeType({ name: 'node' });
+			const navigationView = mockViewCreateElement({ key: 'navigation' });
+			const command = mockCommandCreateElement({ key: 'command' });
+
+			const result = getNodeCreatorSearchItems([node], [navigationView, command]);
+
+			expect(result.map((item) => item.key)).toEqual(['node', 'command']);
+			expect(result[0]).toMatchObject({
+				type: 'node',
+				properties: node,
+			});
+		});
+	});
+
 	describe('groupItemsInSections', () => {
 		it('should handle multiple sections (with "other" section)', () => {
 			const node1 = mockNodeCreateElement({ key: 'popularNode' });
@@ -757,35 +776,6 @@ describe('NodeCreator - utils', () => {
 		});
 	});
 
-	describe('finalizeItems - MCP registry tool isNew flag', () => {
-		const makeMcpNode = (subcategoriesAi: string[]) =>
-			mockNodeCreateElement(undefined, {
-				name: 'mcpRegistryNode',
-				codex: {
-					categories: ['AI'],
-					subcategories: { [AI_SUBCATEGORY]: subcategoriesAi },
-				},
-			});
-
-		it('should flag registry-generated MCP tools as new', () => {
-			const node = makeMcpNode([AI_CATEGORY_MCP_NODES]);
-			const [result] = finalizeItems([node]) as NodeCreateElement[];
-			expect(result.properties.isNew).toBe(true);
-		});
-
-		it('should not flag MCP nodes that are also Root Nodes (e.g. McpTrigger)', () => {
-			const node = makeMcpNode([AI_CATEGORY_ROOT_NODES, AI_CATEGORY_MCP_NODES]);
-			const [result] = finalizeItems([node]) as NodeCreateElement[];
-			expect(result.properties.isNew).toBeUndefined();
-		});
-
-		it('should not flag tools that are not in the MCP subcategory', () => {
-			const node = makeMcpNode(['Tools']);
-			const [result] = finalizeItems([node]) as NodeCreateElement[];
-			expect(result.properties.isNew).toBeUndefined();
-		});
-	});
-
 	describe('finalizeItems - Free credits badge (minNodeTypeVersion gate)', () => {
 		const makeGatewayNode = (name = 'gatewayNode') => mockNodeCreateElement(undefined, { name });
 
@@ -1144,6 +1134,25 @@ describe('NodeCreator - utils', () => {
 		});
 	});
 
+	describe('searchNodes', () => {
+		it('searches command descriptions without searching node descriptions', () => {
+			const node = mockNodeCreateElement(
+				{ key: 'node' },
+				{ name: 'node', displayName: 'Node', description: 'A container node' },
+			);
+			const command = mockCommandCreateElement({
+				key: 'group',
+				properties: {
+					title: 'Group',
+					description: 'Add an organisational container to your workflow',
+					icon: 'group',
+				},
+			});
+
+			expect(searchNodes('container', [node, command]).map((item) => item.key)).toEqual(['group']);
+		});
+	});
+
 	describe('searchNodes - n8n Connect boost', () => {
 		const makeNode = (name: string, displayName: string, alias: string[] = []) =>
 			mockNodeCreateElement(
@@ -1157,7 +1166,6 @@ describe('NodeCreator - utils', () => {
 			versionSupported = true,
 		} = {}) => {
 			vi.mocked(useSettingsStore).mockReturnValue({
-				isAskAiEnabled: true,
 				isAiGatewayEnabled: gatewayEnabled,
 			} as unknown as ReturnType<typeof useSettingsStore>);
 			vi.mocked(useAiGatewayStore).mockReturnValue({
@@ -1285,7 +1293,6 @@ describe('NodeCreator - utils', () => {
 
 		beforeEach(() => {
 			vi.mocked(useSettingsStore).mockReturnValue({
-				isAskAiEnabled: true,
 				isAiGatewayEnabled: false,
 			} as unknown as ReturnType<typeof useSettingsStore>);
 		});
@@ -1423,6 +1430,24 @@ describe('node item restriction lookups', () => {
 		mockRestrictedNodeTypes({ 'n8n-nodes-base.httpRequest': 'instance' });
 
 		expect(isNodeItemRestricted('n8n-creds-base.sysdigApi')).toBe(true);
+	});
+
+	it('hides a credential-only node whose credential type is restricted and keeps HTTP Request and its siblings', () => {
+		mockRestrictedNodeTypes();
+		mockRestrictedCredentialTypes({ virusTotalApi: 'instance' });
+		const items = [
+			'n8n-nodes-base.httpRequest',
+			'n8n-creds-base.virusTotalApi',
+			'n8n-creds-base.sysdigApi',
+		].map((key) => mockNodeCreateElement({ key }));
+
+		expect(withoutRestrictedNodes(items, isNodeItemRestricted).map((item) => item.key)).toEqual([
+			'n8n-nodes-base.httpRequest',
+			'n8n-creds-base.sysdigApi',
+		]);
+		expect(getNodeItemRestriction('n8n-creds-base.virusTotalApi')).toMatchObject({
+			scope: 'instance',
+		});
 	});
 });
 

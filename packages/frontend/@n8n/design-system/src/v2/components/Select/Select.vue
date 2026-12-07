@@ -56,7 +56,10 @@ const props = withDefaults(defineProps<SelectProps<M>>(), {
 	variant: 'default',
 	size: 'small',
 	sideOffset: 4,
+	align: 'start',
 	clearable: false,
+	itemOverflow: 'truncate',
+	menuWidth: 'trigger',
 });
 const emit = defineEmits<SelectEmits<M>>();
 defineSlots<SelectSlots<M>>();
@@ -82,8 +85,15 @@ function rootBind() {
 
 const triggerRef = useTemplateRef<InstanceType<typeof SelectTrigger>>('trigger');
 
+/** Puts the focus on the trigger, as a click or a Tab key press does. */
+function focus() {
+	const trigger: unknown = triggerRef.value?.$el;
+	if (trigger instanceof HTMLElement) trigger.focus();
+}
+
 defineExpose({
 	triggerRef,
+	focus,
 });
 
 const sizes: Record<SelectSizes, string> = {
@@ -408,9 +418,16 @@ function resolveDisplayValue(value: unknown): string | undefined {
 		<SelectPortal>
 			<SelectContent
 				data-test-id="select-content"
-				:class="[$style.selectContent, size, contentClass]"
+				:class="[
+					$style.selectContent,
+					menuWidth === 'content' && $style.menuWidthContent,
+					size,
+					contentClass,
+				]"
+				:data-menu-width="menuWidth"
 				position="popper"
 				side="bottom"
+				:align="align"
 				:side-offset="sideOffset"
 			>
 				<slot name="header" />
@@ -457,6 +474,7 @@ function resolveDisplayValue(value: unknown): string | undefined {
 												v-bind="item"
 												:class="$style.selectItem"
 												:stroke-width="iconStrokeWidth()"
+												:item-overflow="itemOverflow"
 											>
 												<template #item-leading="{ ui }">
 													<slot name="item-leading" :item="item" :ui="ui" />
@@ -652,8 +670,15 @@ function resolveDisplayValue(value: unknown): string | undefined {
 	display: flex;
 	flex-direction: column;
 	overflow: hidden;
-	width: max-content;
-	min-width: max(var(--reka-select-trigger-width, 0px), var(--spacing--4xl));
+	width: var(--n8n-select--content-width, var(--reka-select-trigger-width, max-content));
+	min-width: var(
+		--n8n-select--content-min-width,
+		var(--reka-select-trigger-width, var(--spacing--4xl))
+	);
+	max-width: var(
+		--n8n-select--content-max-width,
+		var(--n8n-select--content-width, var(--reka-select-trigger-width, none))
+	);
 	max-height: min(var(--reka-select-content-available-height, 50vh), calc(var(--height--5xl) * 3));
 	border-radius: var(--input--radius);
 	background-color: var(--background--surface);
@@ -661,6 +686,12 @@ function resolveDisplayValue(value: unknown): string | undefined {
 	box-shadow: var(--shadow--md), var(--shadow--outline);
 	z-index: var.$index-popper;
 	scrollbar-width: none;
+}
+
+.menuWidthContent {
+	width: var(--n8n-select--content-width, max-content);
+	min-width: var(--n8n-select--content-min-width, var(--spacing--4xl));
+	max-width: var(--n8n-select--content-max-width, none);
 }
 
 .viewportRegion {

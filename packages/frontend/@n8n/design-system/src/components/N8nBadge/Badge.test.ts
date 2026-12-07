@@ -17,6 +17,13 @@ describe('components', function describeComponents() {
 				expect(wrapper.html()).toMatchSnapshot();
 			});
 
+			it('should not render an empty label without a slot', function testNoLabel() {
+				const wrapper = render(N8nBadge, { props: { leadingIcon: 'arrow-up' } });
+
+				expect(wrapper.container.querySelector('.n8n-badge')).toBeInTheDocument();
+				expect(wrapper.container.querySelector('.n8n-text')).toBeNull();
+			});
+
 			it('should render the selected variant and size', function testVariantAndSize() {
 				const wrapper = render(N8nBadge, {
 					props: {
@@ -48,6 +55,54 @@ describe('components', function describeComponents() {
 				);
 				expect(screen.getByRole('button', { name: 'Clickable badge' })).toHaveClass('n8n-badge');
 				expect(wrapper.html()).toMatchSnapshot();
+			});
+
+			it('should apply the icon class when leading and trailing icons are present', function testIconClass() {
+				render(N8nBadge, {
+					props: {
+						leadingIcon: 'check',
+						trailingIcon: 'x',
+					},
+					slots: {
+						default: 'Badge with icons',
+					},
+				});
+
+				expect(screen.getByText('Badge with icons')).toHaveClass('hasIcon');
+			});
+
+			it.each([
+				{ size: 'xxsmall', pixels: '12px' },
+				{ size: 'xsmall', pixels: '12px' },
+				{ size: 'small', pixels: '14px' },
+				{ size: 'medium', pixels: '14px' },
+				{ size: 'large', pixels: '20px' },
+				{ size: 'xlarge', pixels: '20px' },
+			] as const)(
+				'should render $pixels icons for size $size',
+				function testIconSize({ size, pixels }) {
+					const { container } = render(N8nBadge, {
+						props: { size, leadingIcon: 'check', trailingIcon: 'x' },
+						slots: { default: 'Badge' },
+					});
+
+					for (const icon of ['check', 'x']) {
+						const element = container.querySelector(`[data-icon="${icon}"]`);
+						expect(element).toHaveAttribute('width', pixels);
+						expect(element).toHaveAttribute('height', pixels);
+					}
+				},
+			);
+
+			it('should render small icons at the default size', function testDefaultIconSize() {
+				const { container } = render(N8nBadge, {
+					props: { leadingIcon: 'check' },
+					slots: { default: 'Badge' },
+				});
+
+				const element = container.querySelector('[data-icon="check"]');
+				expect(element).toHaveAttribute('width', '12px');
+				expect(element).toHaveAttribute('height', '12px');
 			});
 		});
 	});

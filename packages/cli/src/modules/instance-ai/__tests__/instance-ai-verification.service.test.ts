@@ -1,6 +1,7 @@
 import type { InstanceAiVerificationFailure } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import type { OutboundHttp } from '@n8n/backend-network';
+import type { TelemetryProxy } from '@n8n/backend-services';
 import type { GlobalConfig, InstanceAiConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
@@ -11,7 +12,10 @@ vi.mock('@n8n/agents', () => ({ createModel: vi.fn(), raceWithAbort: raceWithAbo
 vi.mock('ai', () => ({ generateText: vi.fn() }));
 vi.mock('@n8n/instance-ai', () => ({ createSandbox: vi.fn(), createWorkspace: vi.fn() }));
 vi.mock('@n8n/ai-utilities', () => ({ braveSearch: vi.fn(), searxngSearch: vi.fn() }));
-vi.mock('@/utils/ai-proxy-fetch', () => ({ createAiProxyFetch: vi.fn(() => vi.fn()) }));
+vi.mock('@/utils/ai-proxy-fetch', () => ({
+	createAiProxyFetch: vi.fn(() => vi.fn()),
+	createWebSearchFetch: vi.fn(() => vi.fn()),
+}));
 
 import { braveSearch, searxngSearch } from '@n8n/ai-utilities';
 import { createModel } from '@n8n/agents';
@@ -22,8 +26,6 @@ import { generateText } from 'ai';
 import type { InstanceAiModelService } from '../instance-ai-model.service';
 import type { InstanceAiSettingsService } from '../instance-ai-settings.service';
 import { InstanceAiVerificationService } from '../instance-ai-verification.service';
-
-import type { Telemetry } from '@/telemetry';
 
 describe('InstanceAiVerificationService', () => {
 	const globalConfig = mock<GlobalConfig>({
@@ -38,11 +40,11 @@ describe('InstanceAiVerificationService', () => {
 		} as unknown as InstanceAiConfig,
 	});
 	const logger = mock<Logger>();
-	const telemetry = mock<Telemetry>();
+	const telemetry = mock<TelemetryProxy>();
 	const settingsService = mock<InstanceAiSettingsService>();
 	const modelService = mock<InstanceAiModelService>();
 	const outboundHttp = mock<OutboundHttp>();
-	const user = mock<User>();
+	const user = mock<User>({ role: { scopes: [{ slug: 'credential:manageInstance' }] } });
 	const createModelMock = vi.mocked(createModel);
 	const generateTextMock = vi.mocked(generateText);
 	const createSandboxMock = vi.mocked(createSandbox);
@@ -88,7 +90,12 @@ describe('InstanceAiVerificationService', () => {
 		it('verifies a draft connection with restored credential data', async () => {
 			const connection = { type: 'openAiApi', data: { apiKey: '__redacted__' } };
 			const restored = { type: 'openAiApi', data: { apiKey: 'saved-key' } };
-			const modelConfig = { id: 'openai/gpt-5.4', url: '', apiKey: 'saved-key' } as const;
+			const modelConfig = {
+				kind: 'endpoint',
+				id: 'openai/gpt-5.4',
+				url: '',
+				apiKey: 'saved-key',
+			} as const;
 			settingsService.resolveModelConnectionForVerification.mockResolvedValue(restored);
 			settingsService.buildModelConfigForConnection.mockReturnValue(modelConfig);
 
@@ -102,12 +109,34 @@ describe('InstanceAiVerificationService', () => {
 			expect(settingsService.buildModelConfigForConnection).toHaveBeenCalledWith(
 				restored,
 				'gpt-5.4',
+				undefined,
 			);
 			expect(createModelMock).toHaveBeenCalledWith(modelConfig, expect.any(Function));
 			expect(generateTextMock).toHaveBeenCalledWith(
-				// OpenAI's Responses API rejects max_output_tokens below 16.
-				expect.objectContaining({ prompt: 'Reply with OK.', maxOutputTokens: 16 }),
+				expect.objectContaining({ prompt: 'Reply with OK.' }),
 			);
+		});
+
+		it('verifies an instance credential before it is assigned', async () => {
+			const modelConfig = {
+				kind: 'endpoint',
+				id: 'openai/gpt-5.4',
+				url: '',
+				apiKey: 'key',
+			} as const;
+			settingsService.buildModelConfigForCredential.mockResolvedValue(modelConfig);
+
+			await expect(
+				service.verifyModel(user, { credentialId: 'cred-1', modelName: 'gpt-5.4' }),
+			).resolves.toMatchObject({ ok: true });
+
+			expect(settingsService.buildModelConfigForCredential).toHaveBeenCalledWith(
+				user,
+				'cred-1',
+				'gpt-5.4',
+				undefined,
+			);
+			expect(createModelMock).toHaveBeenCalledWith(modelConfig, expect.any(Function));
 		});
 
 		it('uses the saved model configuration when no draft connection is provided', async () => {
@@ -367,7 +396,7 @@ describe('InstanceAiVerificationService', () => {
 			});
 			braveSearchMock.mockResolvedValue({ results: [{}, {}] } as never);
 
-			await expect(service.verifySearch({ connection })).resolves.toEqual({
+			await expect(service.verifySearch(user, { connection })).resolves.toEqual({
 				ok: true,
 				resultCount: 2,
 			});
@@ -376,6 +405,7 @@ describe('InstanceAiVerificationService', () => {
 				'saved-key',
 				'n8n workflow automation',
 				expect.objectContaining({ maxResults: 10 }),
+				expect.any(Function),
 			);
 			expect(searxngSearchMock).not.toHaveBeenCalled();
 		});
@@ -386,19 +416,20 @@ describe('InstanceAiVerificationService', () => {
 			});
 			searxngSearchMock.mockResolvedValue({ results: [{}] } as never);
 
-			await expect(service.verifySearch({})).resolves.toEqual({ ok: true, resultCount: 1 });
+			await expect(service.verifySearch(user, {})).resolves.toEqual({ ok: true, resultCount: 1 });
 
 			expect(searxngSearchMock).toHaveBeenCalledWith(
 				'https://saved.searxng',
 				'n8n workflow automation',
 				expect.objectContaining({ maxResults: 10 }),
+				expect.any(Function),
 			);
 		});
 
 		it('reports an unconfigured provider without exposing connection details', async () => {
 			settingsService.resolveSearchConfig.mockResolvedValue({});
 
-			await expect(service.verifySearch({})).resolves.toEqual({
+			await expect(service.verifySearch(user, {})).resolves.toEqual({
 				ok: false,
 				failure: 'provider_error',
 				error: expect.any(String),
@@ -409,7 +440,7 @@ describe('InstanceAiVerificationService', () => {
 			settingsService.resolveSearchConfig.mockResolvedValue({ braveApiKey: 'saved-key' });
 			braveSearchMock.mockRejectedValue(new Error('network request failed'));
 
-			await expect(service.verifySearch({})).resolves.toEqual({
+			await expect(service.verifySearch(user, {})).resolves.toEqual({
 				ok: false,
 				failure: 'unreachable',
 				error: expect.any(String),
@@ -418,6 +449,29 @@ describe('InstanceAiVerificationService', () => {
 				'Instance AI search verification failed',
 				expect.objectContaining({ error: expect.any(String), failure: 'unreachable' }),
 			);
+		});
+	});
+
+	describe('draft connections', () => {
+		const connection = { type: 'openAiApi', data: { apiKey: 'key' } };
+		const viewer = mock<User>({ role: { scopes: [] } });
+
+		it.each([
+			['model', async () => await service.verifyModel(viewer, { connection })],
+			['sandbox', async () => await service.verifySandbox(viewer, { connection })],
+			['search', async () => await service.verifySearch(viewer, { connection })],
+			[
+				'sandbox service URL',
+				async () => await service.verifySandbox(viewer, { serviceUrl: 'https://sandbox.test' }),
+			],
+		])('needs the permission to manage connections for the %s check', async (_kind, check) => {
+			await expect(check()).rejects.toThrow(
+				'You do not have permission to manage provider connections',
+			);
+
+			expect(settingsService.resolveModelConnectionForVerification).not.toHaveBeenCalled();
+			expect(settingsService.resolveSandboxConnectionForVerification).not.toHaveBeenCalled();
+			expect(settingsService.resolveSearchConnectionForVerification).not.toHaveBeenCalled();
 		});
 	});
 
@@ -508,7 +562,7 @@ describe('InstanceAiVerificationService', () => {
 			settingsService.resolveSearchConfig.mockResolvedValue({ braveApiKey: 'saved-key' });
 			braveSearchMock.mockRejectedValue(new Error('network request failed'));
 
-			await service.verifySearch({});
+			await service.verifySearch(user, {});
 
 			expect(telemetry.track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.INSTANCE_AI.AI_ASSISTANT_CONNECTION_FAILED,

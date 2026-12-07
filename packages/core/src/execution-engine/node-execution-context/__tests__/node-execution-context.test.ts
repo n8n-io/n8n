@@ -87,8 +87,18 @@ describe('NodeExecutionContext', () => {
 
 	describe('getChildNodes', () => {
 		it('should return an array of NodeTypeAndVersion objects for the child nodes of the given node', () => {
-			const childNode1 = mock<INode>({ name: 'Child Node 1', type: 'testType1', typeVersion: 1 });
-			const childNode2 = mock<INode>({ name: 'Child Node 2', type: 'testType2', typeVersion: 2 });
+			const childNode1 = mock<INode>({
+				id: 'child-id-1',
+				name: 'Child Node 1',
+				type: 'testType1',
+				typeVersion: 1,
+			});
+			const childNode2 = mock<INode>({
+				id: 'child-id-2',
+				name: 'Child Node 2',
+				type: 'testType2',
+				typeVersion: 2,
+			});
 			workflow.getChildNodes.mockReturnValue(['Child Node 1', 'Child Node 2']);
 			workflow.nodes = {
 				'Child Node 1': childNode1,
@@ -98,16 +108,26 @@ describe('NodeExecutionContext', () => {
 			const result = testContext.getChildNodes('Test Node');
 
 			expect(result).toMatchObject([
-				{ name: 'Child Node 1', type: 'testType1', typeVersion: 1 },
-				{ name: 'Child Node 2', type: 'testType2', typeVersion: 2 },
+				{ id: 'child-id-1', name: 'Child Node 1', type: 'testType1', typeVersion: 1 },
+				{ id: 'child-id-2', name: 'Child Node 2', type: 'testType2', typeVersion: 2 },
 			]);
 		});
 	});
 
 	describe('getParentNodes', () => {
 		it('should return an array of NodeTypeAndVersion objects for the parent nodes of the given node', () => {
-			const parentNode1 = mock<INode>({ name: 'Parent Node 1', type: 'testType1', typeVersion: 1 });
-			const parentNode2 = mock<INode>({ name: 'Parent Node 2', type: 'testType2', typeVersion: 2 });
+			const parentNode1 = mock<INode>({
+				id: 'parent-id-1',
+				name: 'Parent Node 1',
+				type: 'testType1',
+				typeVersion: 1,
+			});
+			const parentNode2 = mock<INode>({
+				id: 'parent-id-2',
+				name: 'Parent Node 2',
+				type: 'testType2',
+				typeVersion: 2,
+			});
 			workflow.getParentNodes.mockReturnValue(['Parent Node 1', 'Parent Node 2']);
 			workflow.nodes = {
 				'Parent Node 1': parentNode1,
@@ -117,8 +137,8 @@ describe('NodeExecutionContext', () => {
 			const result = testContext.getParentNodes('Test Node');
 
 			expect(result).toMatchObject([
-				{ name: 'Parent Node 1', type: 'testType1', typeVersion: 1 },
-				{ name: 'Parent Node 2', type: 'testType2', typeVersion: 2 },
+				{ id: 'parent-id-1', name: 'Parent Node 1', type: 'testType1', typeVersion: 1 },
+				{ id: 'parent-id-2', name: 'Parent Node 2', type: 'testType2', typeVersion: 2 },
 			]);
 		});
 	});
@@ -595,6 +615,19 @@ describe('NodeExecutionContext', () => {
 			);
 			nodeTypes.getByNameAndVersion.mockReturnValue(nodeType);
 		});
+
+		it('rejects signed resume URLs in the engine process', () => {
+			const previousInstanceType = instanceSettings.instanceType;
+			Object.assign(instanceSettings, { instanceType: 'engine' });
+			try {
+				expect(() => testContext.getSignedResumeUrl()).toThrow(
+					'Engine v2 does not support signed resume URLs yet',
+				);
+			} finally {
+				Object.assign(instanceSettings, { instanceType: previousInstanceType });
+			}
+		});
+
 		it('should return a resume URL with HMAC signature', () => {
 			const result = testContext.getSignedResumeUrl();
 
@@ -916,6 +949,226 @@ describe('NodeExecutionContext', () => {
 					}
 				}
 			}
+		});
+	});
+
+	describe('getNodeParameter with single-value filter conditions', () => {
+		it('omits hidden rightValue for type: filter parameters before expression resolution', () => {
+			const filterValue = {
+				options: {
+					caseSensitive: true,
+					leftValue: '',
+					typeValidation: 'strict' as const,
+					version: 3 as const,
+				},
+				conditions: [
+					{
+						id: 'cond-1',
+						leftValue: '={{ $json.value }}',
+						rightValue: "={{ $('DeletedNode').item.json.x }}",
+						operator: {
+							type: 'string' as const,
+							operation: 'exists',
+							singleValue: true,
+						},
+					},
+				],
+				combinator: 'and' as const,
+			};
+			const filterNode: INode = {
+				id: 'if-1',
+				name: 'If',
+				type: 'n8n-nodes-base.if',
+				typeVersion: 2.3,
+				position: [0, 0],
+				parameters: { conditions: filterValue },
+			};
+			const filterNodeType: INodeType = {
+				description: {
+					displayName: 'If',
+					name: 'if',
+					group: ['transform'],
+					version: 2.3,
+					description: 'If',
+					defaults: { name: 'If' },
+					inputs: [NodeConnectionTypes.Main],
+					outputs: [NodeConnectionTypes.Main, NodeConnectionTypes.Main],
+					properties: [
+						{
+							displayName: 'Conditions',
+							name: 'conditions',
+							type: 'filter',
+							default: {},
+						},
+					],
+				},
+			};
+			nodeTypes.getByNameAndVersion.mockReturnValue(filterNodeType);
+			expression.getParameterValue.mockImplementation((value) => value);
+
+			const ctx = new TestContext(workflow, filterNode, additionalData, mode);
+			ctx.getNodeParameter('conditions');
+
+			expect(expression.getParameterValue).toHaveBeenCalledWith(
+				{
+					...filterValue,
+					conditions: [
+						{
+							id: 'cond-1',
+							leftValue: '={{ $json.value }}',
+							operator: {
+								type: 'string',
+								operation: 'exists',
+								singleValue: true,
+							},
+						},
+					],
+				},
+				null,
+				0,
+				0,
+				'If',
+				[],
+				mode,
+				expect.anything(),
+				undefined,
+				false,
+				{},
+				undefined,
+			);
+			expect(filterValue.conditions[0].rightValue).toBe("={{ $('DeletedNode').item.json.x }}");
+		});
+
+		it('retains rightValue for a two-value filter operation with a stale singleValue: true flag', () => {
+			const filterValue = {
+				options: {
+					caseSensitive: true,
+					leftValue: '',
+					typeValidation: 'strict' as const,
+					version: 3 as const,
+				},
+				conditions: [
+					{
+						id: 'cond-1',
+						leftValue: 'hello',
+						rightValue: 'hello',
+						operator: {
+							type: 'string' as const,
+							operation: 'notEquals',
+							singleValue: true,
+						},
+					},
+				],
+				combinator: 'and' as const,
+			};
+			const filterNode: INode = {
+				id: 'if-1',
+				name: 'If',
+				type: 'n8n-nodes-base.if',
+				typeVersion: 2.3,
+				position: [0, 0],
+				parameters: { conditions: filterValue },
+			};
+			const filterNodeType: INodeType = {
+				description: {
+					displayName: 'If',
+					name: 'if',
+					group: ['transform'],
+					version: 2.3,
+					description: 'If',
+					defaults: { name: 'If' },
+					inputs: [NodeConnectionTypes.Main],
+					outputs: [NodeConnectionTypes.Main, NodeConnectionTypes.Main],
+					properties: [
+						{
+							displayName: 'Conditions',
+							name: 'conditions',
+							type: 'filter',
+							default: {},
+						},
+					],
+				},
+			};
+			nodeTypes.getByNameAndVersion.mockReturnValue(filterNodeType);
+			expression.getParameterValue.mockImplementation((value) => value);
+
+			const ctx = new TestContext(workflow, filterNode, additionalData, mode);
+			ctx.getNodeParameter('conditions');
+
+			expect(expression.getParameterValue).toHaveBeenCalledWith(
+				filterValue,
+				null,
+				0,
+				0,
+				'If',
+				[],
+				mode,
+				expect.anything(),
+				undefined,
+				false,
+				{},
+				undefined,
+			);
+		});
+
+		it('does not omit rightValue for non-filter object parameters with matching keys', () => {
+			const customPayload = {
+				leftValue: '={{ $json.left }}',
+				rightValue: '={{ $json.right }}',
+				operator: {
+					type: 'string',
+					operation: 'exists',
+					singleValue: true,
+				},
+			};
+			const customNode: INode = {
+				id: 'custom-1',
+				name: 'Custom',
+				type: 'n8n-nodes-base.httpRequest',
+				typeVersion: 1,
+				position: [0, 0],
+				parameters: { payload: customPayload },
+			};
+			const customNodeType: INodeType = {
+				description: {
+					displayName: 'Custom',
+					name: 'custom',
+					group: ['transform'],
+					version: 1,
+					description: 'Custom',
+					defaults: { name: 'Custom' },
+					inputs: [NodeConnectionTypes.Main],
+					outputs: [NodeConnectionTypes.Main],
+					properties: [
+						{
+							displayName: 'Payload',
+							name: 'payload',
+							type: 'json',
+							default: '{}',
+						},
+					],
+				},
+			};
+			nodeTypes.getByNameAndVersion.mockReturnValue(customNodeType);
+			expression.getParameterValue.mockImplementation((value) => value);
+
+			const ctx = new TestContext(workflow, customNode, additionalData, mode);
+			ctx.getNodeParameter('payload');
+
+			expect(expression.getParameterValue).toHaveBeenCalledWith(
+				customPayload,
+				null,
+				0,
+				0,
+				'Custom',
+				[],
+				mode,
+				expect.anything(),
+				undefined,
+				false,
+				{},
+				undefined,
+			);
 		});
 	});
 });

@@ -9,7 +9,7 @@ jobs:
     name: Ensure release-candidate branches
     runs-on: ubuntu-slim
     permissions:
-      contents: write
+      contents: read
     steps:
       - name: Generate GitHub App Token
         id: generate_token
@@ -17,10 +17,13 @@ jobs:
         with:
           app-id: ${{ secrets.N8N_ASSISTANT_APP_ID }}
           private-key: ${{ secrets.N8N_ASSISTANT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-workflows: write
 
       - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          token: ${{ steps.generate_token.outputs.token }}
           fetch-depth: 1
           fetch-tags: true
 
@@ -32,6 +35,4 @@ jobs:
           cache-dependency-path: .github/scripts/pnpm-lock.yaml
 
       - name: Ensure release-candidate branches
-        env:
-          GITHUB_TOKEN: ${{ steps.generate_token.outputs.token }}
         run: node ./.github/scripts/ensure-release-candidate-branches.mjs

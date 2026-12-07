@@ -9,6 +9,7 @@ import {
 } from 'vue';
 
 import { GENERIC_AUTH_CREDENTIAL_TYPES, type InstanceAiSetupItem } from '@n8n/api-types';
+import { getResourcePermissions } from '@n8n/permissions';
 import { findPlaceholderDetails } from '@n8n/utils/placeholder';
 import type { INodeCredentialsDetails } from 'n8n-workflow';
 import type { INodeUi, IWorkflowDb } from '@/Interface';
@@ -18,9 +19,11 @@ import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import {
 	listenForCredentialChanges,
 	useCredentialsStore,
+	type CredentialFetchScope,
 } from '@/features/credentials/credentials.store';
 import { useCredentialOAuth } from '@/features/credentials/composables/useCredentialOAuth';
 import { hasOAuthTokenData } from '@/features/credentials/composables/oauthCallback';
+import type { ICredentialsResponse } from '@/features/credentials/credentials.types';
 import {
 	createWorkflowDocumentId,
 	deriveHomeProject,
@@ -32,6 +35,14 @@ import {
 } from '@/features/setupPanel/setupPanel.utils';
 
 type OAuthConnectionStatus = 'loading' | 'connected' | 'disconnected' | 'unknown' | 'error';
+
+// The Assistant offers only the credentials of this scope. Rows read it from the
+// store's per-scope cache, so a fetch of another scope (the canvas, a chat card)
+// does not change them.
+const usableCredentialsScope = (workflowId: string): CredentialFetchScope => ({
+	workflowId,
+	forAssistant: true,
+});
 
 /**
  * A legacy credential name must be replaced with a stored credential reference.
@@ -65,17 +76,40 @@ export function useWorkflowSetupItems(
 	const oauthConnections = shallowReactive(
 		new Map<string, { key: string; status: OAuthConnectionStatus }>(),
 	);
+	const checkedCredentialIds = shallowReactive(new Set<string>());
+	watch(
+		() => toValue(workflowId),
+		() => checkedCredentialIds.clear(),
+	);
 	const workflowsListStore = useWorkflowsListStore();
 	const workflowsStore = useWorkflowsStore();
 	const credentialsLoadedForWorkflow = ref<string>();
+	const usableCredentialsForWorkflow = computed(() => {
+		const id = toValue(workflowId);
+		return id
+			? credentialsStore.getUsableCredentialsForScope(usableCredentialsScope(id))
+			: undefined;
+	});
 	const credentialsAvailable = computed(() => {
 		const id = toValue(workflowId);
 		return (
 			id !== undefined &&
 			credentialsLoadedForWorkflow.value === id &&
-			credentialsStore.hasUsableCredentialsForScope({ workflowId: id })
+			usableCredentialsForWorkflow.value !== undefined
 		);
 	});
+
+	/** The credentials of a type that the Assistant can use in this workflow, by name. */
+	function getUsableCredentialsByType(credentialType: string): ICredentialsResponse[] {
+		return Object.values(usableCredentialsForWorkflow.value ?? {})
+			.filter((credential) => credential.type === credentialType)
+			.sort((a, b) => a.name.localeCompare(b.name));
+	}
+
+	/** A credential that the Assistant can use in this workflow. */
+	function getUsableCredential(credentialId: string): ICredentialsResponse | undefined {
+		return usableCredentialsForWorkflow.value?.[credentialId];
+	}
 
 	/**
 	 * The canvas host's live document store, if any. Resolved fresh so a host
@@ -163,7 +197,7 @@ export function useWorkflowSetupItems(
 		const id = toValue(workflowId);
 		if (id)
 			void credentialsStore
-				.fetchUsableCredentials({ workflowId: id })
+				.fetchUsableCredentials(usableCredentialsScope(id))
 				.then(() => {
 					if (toValue(workflowId) === id) credentialsLoadedForWorkflow.value = id;
 				})
@@ -197,12 +231,22 @@ export function useWorkflowSetupItems(
 		return id && fetchedWorkflow.value?.id === id ? fetchedWorkflow.value.nodes : undefined;
 	});
 
-	const boundOAuthCredentials = computed(() => {
-		const ids = new Set(
-			(workflowNodes.value ?? []).flatMap((node) =>
-				Object.values(node.credentials ?? {}).map((credential) => credential.id),
+	const boundCredentialIds = computed(
+		() =>
+			new Set(
+				(workflowNodes.value ?? []).flatMap((node) =>
+					Object.values(node.credentials ?? {}).map((credential) => credential.id),
+				),
 			),
-		);
+	);
+	// Workflow bindings take over tracking once an early selection is saved.
+	watch(boundCredentialIds, (ids) => {
+		for (const id of checkedCredentialIds) {
+			if (ids.has(id)) checkedCredentialIds.delete(id);
+		}
+	});
+	const boundOAuthCredentials = computed(() => {
+		const ids = new Set([...boundCredentialIds.value, ...checkedCredentialIds]);
 		return [...ids].flatMap((id) => {
 			const credential = getBoundCredential(id);
 			return credential && !credential.isResolvable && oauth.isOAuthCredentialType(credential.type)
@@ -220,6 +264,12 @@ export function useWorkflowSetupItems(
 				: [];
 		});
 	});
+	const isCheckingOAuthCredentials = computed(() =>
+		boundOAuthCredentials.value.some(({ id, key }) => {
+			const connection = oauthConnections.get(id);
+			return connection?.key !== key || connection.status === 'loading';
+		}),
+	);
 	watch(
 		boundOAuthCredentials,
 		async (credentials) => {
@@ -234,7 +284,9 @@ export function useWorkflowSetupItems(
 					if (cached?.key === key && cached.status !== 'error') return;
 					const connection = { key, status: 'loading' as const };
 					oauthConnections.set(id, connection);
-					let status: OAuthConnectionStatus = 'error';
+					const permissions = getResourcePermissions(getBoundCredential(id)?.scopes).credential;
+					let status: OAuthConnectionStatus =
+						permissions.read && !permissions.update ? 'unknown' : 'error';
 					try {
 						const loaded = await credentialsStore.getCredentialData({ id });
 						const data = loaded?.data;
@@ -246,13 +298,9 @@ export function useWorkflowSetupItems(
 								) || hasOAuthTokenData(loaded)
 									? 'connected'
 									: 'disconnected';
-						} else {
-							// Shared credentials without data keep the existing completion behavior.
-							// Add a scoped status API if setup must verify their authorization.
-							status = 'unknown';
 						}
 					} catch {
-						// A failed read cannot confirm completion. Retry on the next credential refresh.
+						// Read-only credentials can remain usable without access to their data.
 					}
 					// A removed or changed credential must not accept an older response.
 					if (oauthConnections.get(id) === connection) oauthConnections.set(id, { key, status });
@@ -398,18 +446,21 @@ export function useWorkflowSetupItems(
 	});
 
 	function getBoundCredential(credentialId: string | null | undefined) {
-		const id = toValue(workflowId);
 		return credentialId
-			? ((id && credentialsStore.hasUsableCredentialsForScope({ workflowId: id })
-					? credentialsStore.getUsableCredentialById(credentialId)
-					: undefined) ?? credentialsStore.getCredentialById(credentialId))
+			? (usableCredentialsForWorkflow.value?.[credentialId] ??
+					credentialsStore.getCredentialById(credentialId))
 			: undefined;
 	}
 
 	function isCredentialConfigured(assigned: INodeCredentialsDetails | string | undefined): boolean {
 		if (!isBoundCredential(assigned)) return false;
-		const credential = getBoundCredential(typeof assigned !== 'string' ? assigned?.id : undefined);
+		const credentialId = typeof assigned !== 'string' ? assigned?.id : undefined;
+		const usable = usableCredentialsForWorkflow.value;
+		// The Assistant cannot use a bound credential that its scope does not list.
+		if (credentialId && usable && !usable[credentialId]) return false;
+		const credential = getBoundCredential(credentialId);
 		if (credential && !credential.isResolvable && oauth.isOAuthCredentialType(credential.type)) {
+			if (!boundCredentialIds.value.has(credential.id)) checkedCredentialIds.add(credential.id);
 			// Wait for the redacted token flag. Missing data remains unknown for shared credentials.
 			const status = oauthConnections.get(credential.id)?.status;
 			return status === 'connected' || status === 'unknown';
@@ -448,12 +499,18 @@ export function useWorkflowSetupItems(
 
 	return {
 		credentialsAvailable,
+		workflowNodes,
+		savedWorkflowChecksum: computed(() => fetchedWorkflow.value?.checksum),
+		isCheckingOAuthCredentials,
 		isWorkflowAvailable,
+		hasWorkflowNodes: computed(() => (workflowNodes.value?.length ?? 0) > 0),
 		workflowProjectId,
 		derivedItems,
 		derivedCredentialItems,
 		isItemDone,
 		isCredentialConfigured,
+		getUsableCredentialsByType,
+		getUsableCredential,
 		isRefreshingWorkflow,
 		getNodeByName,
 		refreshWorkflow,

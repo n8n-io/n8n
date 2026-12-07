@@ -1,6 +1,8 @@
 import { createPinia, setActivePinia } from 'pinia';
 import { describe, it, vi, beforeEach, expect } from 'vitest';
 import type { INode } from 'n8n-workflow';
+import type { FrontendSettings } from '@n8n/api-types';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useAiGatewayStore, usesFreeCreditsLabel } from './aiGateway.store';
 
 const mockGetGatewayConfig = vi.fn();
@@ -425,6 +427,97 @@ describe('aiGateway.store', () => {
 		});
 	});
 
+	describe('isNodeEligible()', () => {
+		const nodeType = '@n8n/n8n-nodes-langchain.openAi';
+		const config = {
+			nodes: [nodeType],
+			credentialTypes: ['openAiApi'],
+			providerConfig: {},
+			minNodeTypeVersion: { [nodeType]: 2 },
+			supportedActions: { [nodeType]: { text: ['message'] } },
+			hiddenNodeProperties: { [nodeType]: ['baseURL'] },
+		};
+		const node = {
+			type: nodeType,
+			typeVersion: 2,
+			parameters: {},
+		};
+
+		it('should return true for a supported node using a defaulted action', async () => {
+			mockGetGatewayConfig.mockResolvedValue(config);
+			const store = useAiGatewayStore();
+			await store.fetchConfig();
+
+			expect(
+				store.isNodeEligible(node, 'openAiApi', { resource: 'text', operation: 'message' }),
+			).toBe(true);
+		});
+
+		it('should ignore hidden properties present only in resolved defaults', async () => {
+			mockGetGatewayConfig.mockResolvedValue(config);
+			const store = useAiGatewayStore();
+			await store.fetchConfig();
+
+			expect(
+				store.isNodeEligible(node, 'openAiApi', {
+					resource: 'text',
+					operation: 'message',
+					baseURL: 'https://api.openai.com/v1',
+				}),
+			).toBe(true);
+		});
+
+		it.each([
+			['unsupported node', { ...node, type: 'unknownNode' }, 'openAiApi'],
+			['unsupported credential type', node, 'anthropicApi'],
+			['unsupported node version', { ...node, typeVersion: 1 }, 'openAiApi'],
+		])('should return false for an %s', async (_name, inputNode, credentialType) => {
+			mockGetGatewayConfig.mockResolvedValue(config);
+			const store = useAiGatewayStore();
+			await store.fetchConfig();
+
+			expect(
+				store.isNodeEligible(inputNode, credentialType, {
+					resource: 'text',
+					operation: 'message',
+				}),
+			).toBe(false);
+		});
+
+		it('should return false for an unsupported action', async () => {
+			mockGetGatewayConfig.mockResolvedValue(config);
+			const store = useAiGatewayStore();
+			await store.fetchConfig();
+
+			expect(
+				store.isNodeEligible(node, 'openAiApi', {
+					resource: 'text',
+					operation: 'classify',
+				}),
+			).toBe(false);
+		});
+
+		it('should return false when a hidden property is set inside a collection', async () => {
+			mockGetGatewayConfig.mockResolvedValue(config);
+			const store = useAiGatewayStore();
+			await store.fetchConfig();
+
+			expect(
+				store.isNodeEligible(
+					{ ...node, parameters: { options: { baseURL: 'https://example.com' } } },
+					'openAiApi',
+					{ resource: 'text', operation: 'message' },
+				),
+			).toBe(false);
+		});
+
+		it('should return false when config has not been loaded', () => {
+			const store = useAiGatewayStore();
+
+			expect(store.isNodeEligible(node, 'openAiApi')).toBe(false);
+		});
+	});
+
 	describe('isCredentialTypeSupported()', () => {
 		it('should return true when the credential type is in the config', async () => {
 			mockGetGatewayConfig.mockResolvedValue(MOCK_CONFIG);
@@ -446,6 +539,15 @@ describe('aiGateway.store', () => {
 			const store = useAiGatewayStore();
 
 			expect(store.isCredentialTypeSupported('googlePalmApi')).toBe(false);
+		});
+
+		it('supports an MCP registry Gateway credits type without serving it as a model provider', async () => {
+			mockGetGatewayConfig.mockResolvedValue(MOCK_CONFIG);
+			const store = useAiGatewayStore();
+			await store.fetchConfig();
+
+			expect(store.isCredentialTypeSupported('n8nConnectFirecrawlMcpAiGatewayApi')).toBe(true);
+			expect(store.canServeCredentialType('n8nConnectFirecrawlMcpAiGatewayApi')).toBe(false);
 		});
 	});
 
@@ -857,6 +959,46 @@ describe('aiGateway.store', () => {
 			// "SomeNodeTool" has no entry, but the base "SomeNode" requires >= 1.1.
 			expect(store.isNodeTypeVersionSupported('some-package.SomeNodeTool', 1.1)).toBe(true);
 			expect(store.isNodeTypeVersionSupported('some-package.SomeNodeTool', 1.0)).toBe(false);
+		});
+	});
+
+	describe('hasHiddenPremiumModels()', () => {
+		const gatewayCredentials = { openAiApi: { id: null, name: '', __aiGatewayManaged: true } };
+		const ownCredentials = { openAiApi: { id: 'cred-1', name: 'My key' } };
+
+		function setPlanGroup(planGroup: string | undefined) {
+			useSettingsStore().settings.license = { planGroup } as FrontendSettings['license'];
+		}
+
+		it.each([
+			// gateway credential × plan group × node type
+			[true, 'trial', '@n8n/n8n-nodes-langchain.lmChatOpenAi', true],
+			[true, 'free', '@n8n/n8n-nodes-langchain.anthropic', true],
+			[true, 'trial', '@n8n/n8n-nodes-langchain.openAiTool', true],
+			[true, 'trial', '@n8n/n8n-nodes-langchain.lmChatGoogleGemini', true],
+			[false, 'trial', '@n8n/n8n-nodes-langchain.lmChatOpenAi', false],
+			[true, 'paid', '@n8n/n8n-nodes-langchain.lmChatOpenAi', false],
+			[true, undefined, '@n8n/n8n-nodes-langchain.lmChatOpenAi', false],
+			[true, 'trial', '@n8n/n8n-nodes-langchain.embeddingsOpenAi', false],
+			[true, 'trial', '@n8n/n8n-nodes-langchain.lmChatMoonshot', false],
+		])(
+			'gateway credential: %s, plan group: %s, node: %s → %s',
+			(isGateway, planGroup, type, expected) => {
+				setPlanGroup(planGroup);
+				const store = useAiGatewayStore();
+				const node = {
+					type,
+					credentials: isGateway ? gatewayCredentials : ownCredentials,
+				} as unknown as INode;
+
+				expect(store.hasHiddenPremiumModels(node)).toBe(expected);
+			},
+		);
+
+		it('returns false without a node', () => {
+			setPlanGroup('trial');
+
+			expect(useAiGatewayStore().hasHiddenPremiumModels(null)).toBe(false);
 		});
 	});
 });

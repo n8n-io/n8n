@@ -1,8 +1,8 @@
-import { UserError } from 'n8n-workflow';
+import { UserError } from '@n8n/errors';
 
 /**
- * Thrown when `workflow.preExecute` refuses the run. The original hook error
- * is kept as `cause` so HTTP and parent-workflow callers still see it.
+ * Thrown when execution admission or `workflow.preExecute` refuses the run.
+ * The original error is kept as `cause` so HTTP and parent-workflow callers still see it.
  */
 export class PreExecuteBlockedError extends UserError {
 	override readonly cause: Error;

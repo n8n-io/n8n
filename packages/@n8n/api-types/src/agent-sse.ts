@@ -9,9 +9,9 @@
  * - `start-step` / `finish-step` mark LLM iteration boundaries.
  *
  * The frontend groups deltas by these ids and uses `start-step` / `finish-step`
- * to decide when a new ChatMessage cursor should open. There is no
- * server-minted `messageId` — the FE generates its own UUID per ChatMessage
- * for v-for keys only.
+ * to decide when a new ChatMessage cursor should open. The frontend assigns
+ * display IDs to assistant messages. `execution-started` and `message-steered`
+ * carry canonical input IDs for reconciliation with history.
  *
  * `runId` is included on `ToolSuspendedPayload` and echoed back by the
  * frontend on resume. The SDK stores `runId` on each `PendingToolCall` and
@@ -25,7 +25,8 @@
  *
  */
 
-import type { AgentPersistedMessageContentPart } from './agents';
+import type { AgentPersistedMessageContentPart, AgentPersistedMessageDto } from './agents';
+import type { ToolCallSimulation } from './schemas/agent-safe-testing.schema';
 
 export interface ToolSuspendedPayload {
 	toolCallId: string;
@@ -72,10 +73,33 @@ export type ForwardedChildChunkWire =
 			endTime: number;
 	  };
 
+/** Cumulative usage from completed model calls in one execution. Cost is estimated USD. */
+export interface AgentTokenUsage {
+	promptTokens: number;
+	completionTokens: number;
+	totalTokens: number;
+	cost?: number;
+}
+
 export type AgentSseEvent =
-	| { type: 'execution-started'; executionId: string; sessionId: string }
+	| {
+			type: 'message-steered';
+			queueId: string;
+			executionId: string;
+			message: AgentPersistedMessageDto;
+	  }
+	| { type: 'message-queued'; queueId: string; sessionId: string }
+	| {
+			type: 'execution-started';
+			stopReport?: boolean;
+			executionId: string;
+			sessionId: string;
+			message?: string;
+			inputMessageIds?: string[];
+	  }
 	| { type: 'start-step' }
 	| { type: 'finish-step' }
+	| { type: 'usage'; usage: AgentTokenUsage }
 	| { type: 'text-start'; id: string }
 	| { type: 'text-delta'; id: string; delta: string }
 	| { type: 'text-end'; id: string }
@@ -84,7 +108,7 @@ export type AgentSseEvent =
 	| { type: 'reasoning-end'; id: string }
 	| { type: 'tool-input-start'; toolCallId: string; toolName: string }
 	| { type: 'tool-input-delta'; toolCallId: string; delta: string }
-	| { type: 'tool-call'; toolCallId: string; toolName: string; input: unknown }
+	| { type: 'tool-call'; toolCallId: string; toolName: string; input?: unknown }
 	| {
 			/**
 			 * Mid-flight indicator: the LLM has finished emitting the tool call and
@@ -115,9 +139,11 @@ export type AgentSseEvent =
 			type: 'tool-result';
 			toolCallId: string;
 			toolName: string;
-			output: unknown;
+			output?: unknown;
 			isError?: boolean;
 			canceled?: boolean;
+			/** How the call ran. Set only in a test run (safe testing). */
+			simulation?: ToolCallSimulation;
 	  }
 	| { type: 'tool-call-suspended'; payload: ToolSuspendedPayload }
 	| {
@@ -133,6 +159,34 @@ export type AgentSseEvent =
 	  }
 	| { type: 'message'; message: AgentSseMessage }
 	| {
+			/**
+			 * A custom event from a system-agent provider during a turn. The
+			 * client renders it through an extension keyed by `name`. A client
+			 * without an extension for the name ignores it. The runtime records
+			 * the event with the turn, so history returns it as a `host-event`
+			 * content part.
+			 */
+			type: 'host-event';
+			name: string;
+			/**
+			 * Set when the event can update. The client replaces the earlier
+			 * event of the same message with the same name and key, and keeps
+			 * its position.
+			 */
+			key?: string;
+			payload: unknown;
+	  }
+	| {
+			/**
+			 * A short-lived event from a system-agent provider during a turn, such
+			 * as a live preview. The runtime does not record it, so history does not
+			 * return it. A client that does not know the name ignores it.
+			 */
+			type: 'transient-host-event';
+			name: string;
+			payload: unknown;
+	  }
+	| {
 			/** A warning message from the MCP server when it fails to connect or initialize. */
 			type: 'warning';
 			message: string;
@@ -141,13 +195,103 @@ export type AgentSseEvent =
 			server?: string;
 	  }
 	| {
+			/**
+			 * The run ended. `finishReason` mirrors the runtime finish chunk. A
+			 * `guardrail` stop carries the code of the hook that ended the run.
+			 */
+			type: 'finish';
+			finishReason: string;
+			usage?: AgentTokenUsage;
+			guardrail?: { code: string };
+	  }
+	| {
+			/**
+			 * Preview chat only. Monthly spend crossed the alert line.
+			 * The run continues. Also emitted when a delegate subagent hits an alert or cap.
+			 */
+			type: 'budget-notice';
+			code: AgentBudgetNoticeCode;
+			agentId?: string;
+	  }
+	| {
+			/**
+			 * Preview chat only. A `Send to review` guardrail flagged a tool call, but
+			 * its review request did not reach a reviewer. The run continues.
+			 */
+			type: 'guardrail-notice';
+			/** The code of the guardrail that flagged the call: `guardrail.<kind>.<id>`. */
+			code: string;
+			outcome: 'approval-failed';
+			reason: GuardrailRouteFailureReason;
+	  }
+	| {
 			type: 'error';
 			message: string;
 			/**
-			 * Optional discriminator for distinct error classes.
+			 * Optional discriminator for distinct error classes. Either an
+			 * `AGENT_CHAT_ERROR_CODES` value or a code that a system agent host formats.
 			 */
 			errorCode?: string;
 			/** Backend-emitted ids of the missing config slots; only set when `errorCode` is `agent_misconfigured`. */
 			missing?: string[];
 	  }
 	| { type: 'done'; sessionId?: string; executionId?: string };
+
+/** Stable `errorCode` values of the agent chat `error` event. The client reacts to each one. */
+export const AGENT_CHAT_ERROR_CODES = {
+	/** Another turn runs in the session. The client waits and recovers the running turn. */
+	turnAlreadyRunning: 'turn_already_running',
+	/** The agent is not available in n8n Chat. */
+	agentUnavailable: 'agent_unavailable',
+	/** The agent misses required config. `missing` lists the config slots. */
+	agentMisconfigured: 'agent_misconfigured',
+} as const;
+
+export type AgentChatErrorCode =
+	(typeof AGENT_CHAT_ERROR_CODES)[keyof typeof AGENT_CHAT_ERROR_CODES];
+
+/** Why a `Send to review` guardrail could not route its flagged content to a reviewer. */
+export const GUARDRAIL_ROUTE_FAILURE_REASONS = [
+	'no_identity',
+	'review_disabled',
+	'configuration_unavailable',
+	'channel_unsupported',
+	'workflow_unavailable',
+	'no_trigger',
+	'error',
+] as const;
+
+export type GuardrailRouteFailureReason = (typeof GUARDRAIL_ROUTE_FAILURE_REASONS)[number];
+
+export function isGuardrailRouteFailureReason(
+	value: unknown,
+): value is GuardrailRouteFailureReason {
+	return (GUARDRAIL_ROUTE_FAILURE_REASONS as readonly unknown[]).includes(value);
+}
+
+/** A `Send to review` guardrail whose review request did not reach a reviewer. */
+export interface AgentGuardrailReviewNotice {
+	code: string;
+	reason: GuardrailRouteFailureReason;
+}
+
+export type AgentBudgetNoticeCode =
+	| 'budget.alert'
+	| 'budget.session'
+	| 'budget.monthly'
+	| 'budget.credits';
+
+/** A budget alert or stop. `agentId` is the budget owner; absent for the run's own agent. */
+export interface AgentBudgetNotice {
+	code: AgentBudgetNoticeCode;
+	agentId?: string; // Only populated for delegated sub-agents.
+}
+
+export function isAgentBudgetNoticeCode(code: string): code is AgentBudgetNoticeCode {
+	return (
+		code === 'budget.alert' ||
+		code === 'budget.session' ||
+		code === 'budget.monthly' ||
+		code === 'budget.credits'
+	);
+}

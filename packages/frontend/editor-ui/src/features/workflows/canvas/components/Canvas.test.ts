@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { createEvent, fireEvent, waitFor, within } from '@testing-library/vue';
-import { computed } from 'vue';
+import { computed, nextTick } from 'vue';
 import { createComponentRenderer } from '@/__tests__/render';
 import Canvas from './Canvas.vue';
 import { createPinia, setActivePinia } from 'pinia';
@@ -11,6 +11,7 @@ import {
 	type CanvasEventBusEvents,
 	type CanvasGroupNode,
 	type CanvasNode,
+	type CanvasNodeOrGroup,
 } from '../canvas.types';
 import {
 	createCanvasConnection,
@@ -25,7 +26,8 @@ import {
 
 import type { useDeviceSupport } from '@n8n/composables/useDeviceSupport';
 import { useVueFlow } from '@vue-flow/core';
-import { SIMULATE_NODE_TYPE } from '@/app/constants';
+import { EXECUTE_WORKFLOW_NODE_TYPE, NO_OP_NODE_TYPE, SIMULATE_NODE_TYPE } from '@/app/constants';
+import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { canvasEventBus } from '@/features/workflows/canvas/canvas.eventBus';
 import { createEventBus } from '@n8n/utils/event-bus';
 import { GROUP_PADDING_Y_BOTTOM, GROUP_PADDING_Y_TOP } from '../stores/canvasNodeGroups.constants';
@@ -177,6 +179,7 @@ let renderComponent: ReturnType<typeof createComponentRenderer>;
 beforeEach(() => {
 	const pinia = createPinia();
 	setActivePinia(pinia);
+	vi.spyOn(useNodeTypesStore(), 'isNodeTypeUnavailable').mockReturnValue(false);
 	workflowDocumentStore = useWorkflowDocumentStore(createWorkflowDocumentId('wf-test'));
 
 	renderComponent = createComponentRenderer(Canvas, {
@@ -231,6 +234,80 @@ describe('Canvas', () => {
 		expect(container.querySelector(`[data-id="${nodes[0].id}"]`)).toBeInTheDocument();
 		expect(container.querySelector(`[data-id="${nodes[1].id}"]`)).toBeInTheDocument();
 		expect(container.querySelector(`[data-id="${connections[0].id}"]`)).toBeInTheDocument();
+	});
+
+	it('emits a clipboard paste from the empty-canvas context menu', async () => {
+		workflowDocumentStore.setScopes(['workflow:update']);
+		vi.spyOn(useUIStore(), 'isReadOnlyView', 'get').mockReturnValue(false);
+
+		const { container, emitted, getByTestId } = renderComponent({
+			props: { nodes: [], connections: [] },
+		});
+
+		await fireEvent.contextMenu(container.querySelector('.vue-flow__pane')!);
+		await waitFor(() => expect(getByTestId('context-menu-item-paste')).toBeInTheDocument());
+		await fireEvent.click(getByTestId('context-menu-item-paste'));
+
+		expect(emitted()['paste:clipboard']).toHaveLength(1);
+		useContextMenu().close();
+	});
+
+	it('places an added sticky at the canvas right-click after the canvas is panned', async () => {
+		workflowDocumentStore.setScopes(['workflow:update']);
+		vi.spyOn(useUIStore(), 'isReadOnlyView', 'get').mockReturnValue(false);
+
+		const { container, emitted, getByTestId } = renderComponent({
+			props: { nodes: [], connections: [] },
+		});
+		const { setViewport } = useVueFlow(canvasId);
+		await setViewport({ x: 400, y: 0, zoom: 1 });
+
+		const pane = container.querySelector('.vue-flow__pane');
+		expect(pane).not.toBeNull();
+		await fireEvent.contextMenu(pane!, { clientX: 80, clientY: 64 });
+
+		const cursorPosition = emitted<[{ x: number; y: number }]>()['cursor:position']?.at(-1)?.[0];
+		expect(cursorPosition?.x).toBeLessThan(0);
+
+		await waitFor(() => expect(getByTestId('context-menu-item-add_sticky')).toBeInTheDocument());
+		await fireEvent.click(getByTestId('context-menu-item-add_sticky'));
+
+		expect(emitted()['create:sticky']?.at(-1)).toEqual([cursorPosition]);
+		useContextMenu().close();
+	});
+
+	it('clears the selection and opens the canvas menu on an empty-canvas right-click', async () => {
+		workflowDocumentStore.setScopes(['workflow:update']);
+		vi.spyOn(useUIStore(), 'isReadOnlyView', 'get').mockReturnValue(false);
+		workflowDocumentStore.setNodes([createTestNode({ id: 'sticky-1', name: 'Note' })]);
+		const note = createCanvasNodeElement({
+			id: 'sticky-1',
+			label: 'Note',
+			position: { x: 400, y: 200 },
+		});
+		const { container, emitted, getByTestId, queryByTestId } = renderComponent({
+			props: { nodes: [note], connections: [] },
+		});
+		await waitFor(() =>
+			expect(container.querySelector(`[data-id="${note.id}"]`)).toBeInTheDocument(),
+		);
+
+		const vueFlow = useVueFlow(canvasId);
+		vueFlow.addSelectedNodes([vueFlow.findNode(note.id)!]);
+		await waitFor(() => expect(vueFlow.getSelectedNodes.value).toHaveLength(1));
+
+		const pane = container.querySelector('.vue-flow__pane');
+		expect(pane).not.toBeNull();
+		await fireEvent.contextMenu(pane!);
+
+		await waitFor(() => expect(vueFlow.getSelectedNodes.value).toHaveLength(0));
+		expect(emitted()['update:node:selected']?.at(-1)).toEqual([undefined]);
+		await waitFor(() => expect(getByTestId('context-menu-item-add_sticky')).toBeInTheDocument());
+		expect(useContextMenu().target.value).toEqual(
+			expect.objectContaining({ source: 'canvas', nodeIds: [] }),
+		);
+		expect(queryByTestId('context-menu-item-open')).not.toBeInTheDocument();
+		useContextMenu().close();
 	});
 
 	it('tidies hidden members when using the context menu on a collapsed group', async () => {
@@ -1008,6 +1085,39 @@ describe('Canvas', () => {
 			return { group, groupNode, ...rendered };
 		};
 
+		it('selects an expanded empty group when its anchor is selected', async () => {
+			workflowDocumentStore.setScopes(['workflow:update']);
+			workflowDocumentStore.setNodes([
+				createTestNode({
+					id: 'anchor',
+					type: NO_OP_NODE_TYPE,
+					parameters: { emptyGroupAnchor: true },
+				}),
+			]);
+			const group = workflowDocumentStore.createGroup(['anchor'], 'Empty group');
+			const groupNode = createCanvasGroupElement({
+				id: group.id,
+				name: group.name,
+				nodeIds: ['anchor'],
+				isCollapsed: false,
+			});
+			groupNode.data!.isEmptyGroup = true;
+			const rendered = renderComponent({
+				props: {
+					nodes: [groupNode, createCanvasNodeElement({ id: 'anchor', position: { x: 40, y: 40 } })],
+				},
+				global: {
+					provide: { [NodeGroupViewKey as symbol]: createNodeGroupViewMock(false) },
+				},
+			});
+			const vueFlow = useVueFlow(canvasId);
+
+			await waitFor(() => expect(vueFlow.findNode('anchor')).toBeDefined());
+			vueFlow.addSelectedNodes([vueFlow.findNode('anchor')!]);
+
+			await waitFor(() => expect(getSelectionRing(rendered.container)).toBeInTheDocument());
+		});
+
 		it('hides the selection toolbar when the selection is exactly one group', async () => {
 			const { groupNode, queryByTestId } = await setupExpandedGroupWithLooseNodes();
 			const vueFlow = useVueFlow(canvasId);
@@ -1047,7 +1157,9 @@ describe('Canvas', () => {
 		});
 
 		it('hides the convert button when executeWorkflow is excluded', async () => {
-			vi.spyOn(useSettingsStore(), 'isSubworkflowConversionDisabled', 'get').mockReturnValue(true);
+			vi.spyOn(useNodeTypesStore(), 'isNodeTypeUnavailable').mockImplementation(
+				(type) => type === EXECUTE_WORKFLOW_NODE_TYPE,
+			);
 
 			const rendered = await setupExpandedGroupWithLooseNodes();
 
@@ -1128,6 +1240,32 @@ describe('Canvas', () => {
 			vueFlow.addSelectedNodes([vueFlow.findNode('node-1')!]);
 
 			await waitFor(() => expect(selectedIds(vueFlow)).toEqual(['node-1']));
+		});
+
+		it('keeps a sole expanded group member selectable without selecting the title bar', async () => {
+			workflowDocumentStore.setNodeGroups([{ id: 'g1', name: 'Group 1', nodeIds: ['node-1'] }]);
+			const rendered = renderComponent({
+				props: {
+					nodes: [
+						createCanvasNodeElement({ id: 'node-1', label: 'Node 1' }),
+						createCanvasGroupNode({ nodeIds: ['node-1'] }),
+					],
+				},
+				global: {
+					provide: { [NodeGroupViewKey as symbol]: createNodeGroupViewMock(false) },
+				},
+			});
+
+			await waitFor(() =>
+				expect(rendered.container.querySelectorAll('.vue-flow__node')).toHaveLength(2),
+			);
+
+			const vueFlow = useVueFlow(canvasId);
+			vueFlow.addSelectedNodes([vueFlow.findNode('node-1')!]);
+
+			await waitFor(() =>
+				expect(vueFlow.getSelectedNodes.value.map(({ id }) => id)).toEqual(['node-1']),
+			);
 		});
 
 		it('extends the selection to members when a selected group is expanded', async () => {
@@ -1605,11 +1743,110 @@ describe('Canvas', () => {
 			await fireEvent.keyDown(document, { key: 'Backspace' });
 			await fireEvent.keyUp(document, { key: 'Backspace' });
 
-			expect(emitted()['delete:nodes']?.[0]).toEqual([['a', 'b']]);
+			expect(emitted()['delete:nodes']?.[0]).toEqual([['a', 'b'], [group.id]]);
+		});
+
+		it('only suppresses anchor preservation for explicitly selected groups', async () => {
+			workflowDocumentStore.setScopes(['workflow:update']);
+			workflowDocumentStore.setNodes([
+				createTestNode({ id: 'a1', name: 'Node A1' }),
+				createTestNode({ id: 'a2', name: 'Node A2' }),
+				createTestNode({ id: 'b1', name: 'Node B1' }),
+			]);
+			workflowDocumentStore.setNodeGroups([
+				{ id: 'g1', name: 'Group 1', nodeIds: ['a1', 'a2'] },
+				{ id: 'g2', name: 'Group 2', nodeIds: ['b1'] },
+			]);
+
+			const rendered = renderComponent({
+				props: {
+					nodes: [
+						createCanvasGroupElement({ id: 'g1', nodeIds: ['a1', 'a2'] }),
+						createCanvasGroupElement({ id: 'g2', nodeIds: ['b1'], position: { x: 400, y: 0 } }),
+						createCanvasNodeElement({ id: 'a1', label: 'Node A1' }),
+						createCanvasNodeElement({ id: 'a2', label: 'Node A2' }),
+						createCanvasNodeElement({ id: 'b1', label: 'Node B1', position: { x: 400, y: 120 } }),
+					],
+				},
+				global: {
+					provide: {
+						[NodeGroupViewKey as symbol]: createNodeGroupViewMock(false),
+					},
+				},
+			});
+
+			await waitFor(() =>
+				expect(rendered.container.querySelectorAll('.vue-flow__node')).toHaveLength(5),
+			);
+
+			const vueFlow = useVueFlow(canvasId);
+			vueFlow.addSelectedNodes([vueFlow.findNode('group:g1')!, vueFlow.findNode('b1')!]);
+			await waitFor(() =>
+				expect(vueFlow.getSelectedNodes.value.map(({ id }) => id)).toEqual(
+					expect.arrayContaining(['group:g1', 'a1', 'a2', 'b1']),
+				),
+			);
+
+			await fireEvent.keyDown(document, { key: 'Backspace' });
+			await fireEvent.keyUp(document, { key: 'Backspace' });
+
+			const deleteEvent = rendered.emitted()['delete:nodes']?.at(-1) as
+				| [string[], string[]?]
+				| undefined;
+			const [ids, deleteWholeGroupIds] = deleteEvent ?? [];
+			expect(ids).toEqual(expect.arrayContaining(['a1', 'a2', 'b1']));
+			expect(deleteWholeGroupIds).toEqual(['g1']);
 		});
 	});
 
 	describe('group selection reconciliation', () => {
+		it('replaces the node clicked inside a fully selected regular group', async () => {
+			workflowDocumentStore.setScopes(['workflow:update']);
+			workflowDocumentStore.setNodes([
+				createTestNode({ id: 'a', name: 'Node A' }),
+				createTestNode({ id: 'b', name: 'Node B' }),
+			]);
+			const group = workflowDocumentStore.createGroup(['a', 'b'], 'My Group');
+			const memberA = createCanvasNodeElement({ id: 'a', label: 'Node A' });
+			const memberB = createCanvasNodeElement({
+				id: 'b',
+				label: 'Node B',
+				position: { x: 300, y: 100 },
+			});
+			const rendered = renderComponent({
+				props: {
+					nodes: [
+						createCanvasGroupElement({ id: group.id, name: group.name, nodeIds: ['a', 'b'] }),
+						memberA,
+						memberB,
+					],
+				},
+				global: {
+					provide: { [NodeGroupViewKey as symbol]: createNodeGroupViewMock(false) },
+				},
+			});
+			await waitFor(() =>
+				expect(rendered.container.querySelectorAll('.vue-flow__node')).toHaveLength(3),
+			);
+
+			const vueFlow = useVueFlow(canvasId);
+			vueFlow.addSelectedNodes([
+				vueFlow.findNode(`group:${group.id}`)!,
+				vueFlow.findNode('a')!,
+				vueFlow.findNode('b')!,
+			]);
+			await waitFor(() => expect(vueFlow.getSelectedNodes.value).toHaveLength(3));
+
+			await fireEvent.click(rendered.container.querySelector('[data-id="b"]')!);
+			await waitFor(() =>
+				expect(vueFlow.getSelectedNodes.value.map(({ id }) => id)).toEqual(['b']),
+			);
+			await fireEvent.keyDown(document, { key: 'r' });
+			await fireEvent.keyUp(document, { key: 'r' });
+
+			expect(rendered.emitted()['replace:node']).toEqual([['b']]);
+		});
+
 		it('folds the selection into the group when one is created around fully selected nodes', async () => {
 			workflowDocumentStore.setScopes(['workflow:update']);
 			workflowDocumentStore.setNodes([
@@ -1658,6 +1895,40 @@ describe('Canvas', () => {
 			);
 			// The selection now folds into a single element — the box goes away
 			expect(nodesSelectionActive.value).toBe(false);
+		});
+
+		it('folds an already-selected single node into a newly created group', async () => {
+			workflowDocumentStore.setScopes(['workflow:update']);
+			workflowDocumentStore.setNodes([createTestNode({ id: 'a', name: 'Node A' })]);
+			const member = createCanvasNodeElement({ id: 'a', label: 'Node A' });
+			const rendered = renderComponent({
+				props: { nodes: [member] },
+				global: {
+					provide: { [NodeGroupViewKey as symbol]: createNodeGroupViewMock(false) },
+				},
+			});
+			await waitFor(() =>
+				expect(rendered.container.querySelectorAll('.vue-flow__node')).toHaveLength(1),
+			);
+
+			const { addSelectedNodes, findNode, getSelectedNodes } = useVueFlow(canvasId);
+			addSelectedNodes([findNode('a')!]);
+			await waitFor(() => expect(getSelectedNodes.value.map(({ id }) => id)).toEqual(['a']));
+
+			const group = workflowDocumentStore.createGroup(['a'], 'My Group');
+			await rendered.rerender({
+				nodes: [
+					createCanvasGroupElement({ id: group.id, name: group.name, nodeIds: ['a'] }),
+					member,
+				],
+			});
+
+			await waitFor(() =>
+				expect([...getSelectedNodes.value.map(({ id }) => id)].sort()).toEqual([
+					'a',
+					`group:${group.id}`,
+				]),
+			);
 		});
 	});
 
@@ -1785,6 +2056,24 @@ describe('Canvas', () => {
 			expect([...useContextMenu().targetNodeIds.value].sort()).toEqual(['a', 'b', 'node-3']);
 		});
 
+		it('only deletes explicitly selected groups from a mixed context-menu selection', async () => {
+			const { group, groupNode, looseNode, getByTestId, emitted } = await renderWithGroup();
+
+			const { addSelectedNodes, findNode } = useVueFlow(canvasId);
+			addSelectedNodes([findNode(groupNode.id)!, findNode(looseNode.id)!]);
+			await waitFor(() => expect(findNode(groupNode.id)?.selected).toBe(true));
+
+			await fireEvent.contextMenu(getByTestId('canvas-node-group'));
+			await waitFor(() => expect(useContextMenu().isOpen.value).toBe(true));
+			await waitFor(() => expect(getByTestId('context-menu-item-delete')).toBeInTheDocument());
+			await fireEvent.click(getByTestId('context-menu-item-delete'));
+
+			const deleteEvent = emitted()['delete:nodes']?.at(-1) as [string[], string[]?] | undefined;
+			const [ids, deleteWholeGroupIds] = deleteEvent ?? [];
+			expect(ids).toEqual(expect.arrayContaining(['a', 'b', 'node-3']));
+			expect(deleteWholeGroupIds).toEqual([group.id]);
+		});
+
 		it('copies the group members through the copy action', async () => {
 			const { getByTestId, emitted } = await renderWithGroup();
 
@@ -1794,6 +2083,21 @@ describe('Canvas', () => {
 			await fireEvent.click(getByTestId('context-menu-item-copy'));
 
 			expect(emitted()['copy:nodes']).toEqual([[['a', 'b']]]);
+		});
+
+		it('passes explicitly selected groups through the cut action', async () => {
+			const { group, groupNode, emitted } = await renderWithGroup();
+			const { addSelectedNodes, findNode } = useVueFlow(canvasId);
+			addSelectedNodes([findNode(groupNode.id)!]);
+			await waitFor(() => expect(findNode(groupNode.id)?.selected).toBe(true));
+
+			await fireEvent.keyDown(document, { key: 'x', ctrlKey: true, metaKey: true });
+			await fireEvent.keyUp(document, { key: 'x', ctrlKey: true, metaKey: true });
+
+			const cutEvent = emitted()['cut:nodes']?.at(-1) as [string[], string[]?] | undefined;
+			const [ids, deleteWholeGroupIds] = cutEvent ?? [];
+			expect(ids).toEqual(['a', 'b']);
+			expect(deleteWholeGroupIds).toEqual([group.id]);
 		});
 
 		it('opens the group context menu on a read-only canvas, like node menus, with mutating items disabled', async () => {
@@ -2220,6 +2524,686 @@ describe('Canvas', () => {
 			expect(trackSpy).toHaveBeenCalledWith(
 				expect.objectContaining({ name: 'User selected multiple nodes' }),
 				expect.objectContaining({ node_count: 2 }),
+			);
+		});
+	});
+
+	// Regression tests for CAP-231: Touchscreen on canvas stops working after sending any keystroke
+	describe('touchscreen interaction on mobile devices (CAP-231)', () => {
+		const IPAD_USER_AGENT =
+			'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
+
+		type TouchPoint = { identifier: number; clientX: number; clientY: number };
+
+		let userAgentSpy: ReturnType<typeof vi.spyOn>;
+		let originalMaxTouchPoints: PropertyDescriptor | undefined;
+		let originalMatchMedia: typeof window.matchMedia;
+
+		function dispatchTouchEvent(
+			target: Element,
+			type: 'touchstart' | 'touchmove' | 'touchend',
+			touches: TouchPoint[],
+			changedTouches: TouchPoint[] = touches,
+		) {
+			const toTouchList = (points: TouchPoint[]) =>
+				points.map((point) => ({
+					...point,
+					pageX: point.clientX,
+					pageY: point.clientY,
+					target,
+				}));
+
+			const event = new Event(type, { bubbles: true, cancelable: true });
+			Object.defineProperties(event, {
+				touches: { value: toTouchList(touches) },
+				changedTouches: { value: toTouchList(changedTouches) },
+			});
+			target.dispatchEvent(event);
+			return event;
+		}
+
+		function performTouchDrag(
+			pane: Element,
+			from: { x: number; y: number },
+			to: { x: number; y: number },
+		) {
+			const startPoint = { identifier: 1, clientX: from.x, clientY: from.y };
+			const endPoint = { identifier: 1, clientX: to.x, clientY: to.y };
+
+			dispatchTouchEvent(pane, 'touchstart', [startPoint]);
+			const moveEvent = dispatchTouchEvent(pane, 'touchmove', [endPoint]);
+			dispatchTouchEvent(pane, 'touchend', [], [endPoint]);
+
+			return moveEvent;
+		}
+
+		function performPinchZoom(pane: Element) {
+			// Spread two touches from 100px apart to 150px apart (1.5x zoom).
+			const startTouches: TouchPoint[] = [
+				{ identifier: 1, clientX: 100, clientY: 100 },
+				{ identifier: 2, clientX: 200, clientY: 100 },
+			];
+			const spreadTouches: TouchPoint[] = [
+				{ identifier: 1, clientX: 75, clientY: 100 },
+				{ identifier: 2, clientX: 225, clientY: 100 },
+			];
+
+			dispatchTouchEvent(pane, 'touchstart', startTouches);
+			const moveEvent = dispatchTouchEvent(pane, 'touchmove', spreadTouches);
+			dispatchTouchEvent(pane, 'touchend', [], spreadTouches);
+
+			return moveEvent;
+		}
+
+		beforeEach(() => {
+			userAgentSpy = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(IPAD_USER_AGENT);
+			originalMaxTouchPoints = Object.getOwnPropertyDescriptor(navigator, 'maxTouchPoints');
+			Object.defineProperty(navigator, 'maxTouchPoints', {
+				value: 5,
+				configurable: true,
+			});
+			originalMatchMedia = window.matchMedia;
+			window.matchMedia = vi.fn((query: string) => ({
+				matches: query === '(any-pointer: coarse)',
+				media: query,
+				onchange: null,
+				addListener: vi.fn(),
+				removeListener: vi.fn(),
+				addEventListener: vi.fn(),
+				removeEventListener: vi.fn(),
+				dispatchEvent: vi.fn(),
+			})) as unknown as typeof window.matchMedia;
+		});
+
+		afterEach(() => {
+			userAgentSpy.mockRestore();
+			if (originalMaxTouchPoints) {
+				Object.defineProperty(navigator, 'maxTouchPoints', originalMaxTouchPoints);
+			} else {
+				Reflect.deleteProperty(navigator, 'maxTouchPoints');
+			}
+			window.matchMedia = originalMatchMedia;
+		});
+
+		it('pans and pinch-zooms the canvas repeatedly via touch before any keystroke', async () => {
+			const { container } = renderComponent({
+				props: {
+					nodes: [createCanvasNodeElement()],
+					initialViewport: { x: 0, y: 0, zoom: 1 },
+				},
+			});
+
+			const pane = container.querySelector('.vue-flow__pane');
+			if (!pane) throw new Error('VueFlow pane not found');
+
+			const { getViewport } = useVueFlow(canvasId);
+			await waitFor(() => expect(getViewport()).toEqual({ x: 0, y: 0, zoom: 1 }));
+
+			const firstDragMove = performTouchDrag(pane, { x: 100, y: 100 }, { x: 200, y: 150 });
+			expect(getViewport()).toEqual({ x: 100, y: 50, zoom: 1 });
+			expect(firstDragMove.defaultPrevented).toBe(true);
+
+			const secondDragMove = performTouchDrag(pane, { x: 100, y: 100 }, { x: 250, y: 200 });
+			expect(getViewport()).toEqual({ x: 250, y: 150, zoom: 1 });
+			expect(secondDragMove.defaultPrevented).toBe(true);
+
+			const firstPinchMove = performPinchZoom(pane);
+			expect(getViewport().zoom).toBeCloseTo(1.5, 5);
+			expect(firstPinchMove.defaultPrevented).toBe(true);
+
+			const secondPinchMove = performPinchZoom(pane);
+			expect(getViewport().zoom).toBeCloseTo(2.25, 5);
+			expect(secondPinchMove.defaultPrevented).toBe(true);
+		});
+
+		it.each(['a', ' '])('keeps touch drag panning working after pressing "%s"', async (key) => {
+			const { container } = renderComponent({
+				props: {
+					nodes: [createCanvasNodeElement()],
+					initialViewport: { x: 0, y: 0, zoom: 1 },
+				},
+			});
+
+			const pane = container.querySelector('.vue-flow__pane');
+			if (!pane) throw new Error('VueFlow pane not found');
+
+			const { getViewport } = useVueFlow(canvasId);
+			await waitFor(() => expect(getViewport()).toEqual({ x: 0, y: 0, zoom: 1 }));
+
+			// Touch dragging pans the canvas on initial load.
+			const initialMoveEvent = performTouchDrag(pane, { x: 100, y: 100 }, { x: 200, y: 150 });
+			expect(getViewport()).toEqual({ x: 100, y: 50, zoom: 1 });
+			expect(initialMoveEvent.defaultPrevented).toBe(true);
+
+			// Press a key on a physical or virtual keyboard.
+			await fireEvent.keyDown(document, { key });
+			await fireEvent.keyUp(document, { key });
+
+			// Touch dragging must continue to pan the canvas instead of scrolling the page.
+			const moveEventAfterKey = performTouchDrag(pane, { x: 100, y: 100 }, { x: 250, y: 200 });
+			expect(getViewport()).toEqual({ x: 250, y: 150, zoom: 1 });
+			expect(moveEventAfterKey.defaultPrevented).toBe(true);
+		});
+
+		it.each(['a', ' '])(
+			'keeps two-finger pinch-to-zoom working after pressing "%s"',
+			async (key) => {
+				const { container } = renderComponent({
+					props: {
+						nodes: [createCanvasNodeElement()],
+						initialViewport: { x: 0, y: 0, zoom: 1 },
+					},
+				});
+
+				const pane = container.querySelector('.vue-flow__pane');
+				if (!pane) throw new Error('VueFlow pane not found');
+
+				const { getViewport } = useVueFlow(canvasId);
+				await waitFor(() => expect(getViewport()).toEqual({ x: 0, y: 0, zoom: 1 }));
+
+				// Two-finger pinch zooms the canvas on initial load.
+				const initialPinchEvent = performPinchZoom(pane);
+				const zoomBeforeKey = getViewport().zoom;
+				expect(zoomBeforeKey).toBeCloseTo(1.5, 5);
+				expect(initialPinchEvent.defaultPrevented).toBe(true);
+
+				// Press a key on a physical or virtual keyboard.
+				await fireEvent.keyDown(document, { key });
+				await fireEvent.keyUp(document, { key });
+
+				// Two-finger pinch must continue to zoom the canvas instead of the whole page.
+				const pinchEventAfterKey = performPinchZoom(pane);
+				expect(getViewport().zoom).toBeCloseTo(zoomBeforeKey * 1.5, 5);
+				expect(pinchEventAfterKey.defaultPrevented).toBe(true);
+			},
+		);
+
+		it('keeps the pane draggable instead of switching to selection mode after keystrokes and window blur', async () => {
+			const { container } = renderComponent({
+				props: {
+					nodes: [createCanvasNodeElement()],
+					initialViewport: { x: 0, y: 0, zoom: 1 },
+				},
+			});
+
+			const pane = container.querySelector('.vue-flow__pane');
+			if (!pane) throw new Error('VueFlow pane not found');
+
+			const { getViewport } = useVueFlow(canvasId);
+			await waitFor(() => expect(getViewport()).toEqual({ x: 0, y: 0, zoom: 1 }));
+
+			expect(pane.classList.contains('draggable')).toBe(true);
+			expect(pane.classList.contains('selection')).toBe(false);
+
+			for (const key of ['a', ' ', 'Meta', 'Control']) {
+				await fireEvent.keyDown(document, { key });
+				await fireEvent.keyUp(document, { key });
+				expect(pane.classList.contains('draggable')).toBe(true);
+				expect(pane.classList.contains('selection')).toBe(false);
+			}
+
+			window.dispatchEvent(new Event('blur'));
+			await waitFor(() => {
+				expect(pane.classList.contains('draggable')).toBe(true);
+				expect(pane.classList.contains('selection')).toBe(false);
+			});
+
+			const moveAfterBlur = performTouchDrag(pane, { x: 100, y: 100 }, { x: 220, y: 160 });
+			expect(getViewport()).toEqual({ x: 120, y: 60, zoom: 1 });
+			expect(moveAfterBlur.defaultPrevented).toBe(true);
+
+			const pinchAfterBlur = performPinchZoom(pane);
+			expect(getViewport().zoom).toBeCloseTo(1.5, 5);
+			expect(pinchAfterBlur.defaultPrevented).toBe(true);
+		});
+
+		it('restores touch panning and pinch-to-zoom after releasing Shift or blurring while Shift is held', async () => {
+			const { container } = renderComponent({
+				props: {
+					nodes: [createCanvasNodeElement()],
+					initialViewport: { x: 0, y: 0, zoom: 1 },
+				},
+			});
+
+			const pane = container.querySelector('.vue-flow__pane');
+			if (!pane) throw new Error('VueFlow pane not found');
+
+			const { getViewport } = useVueFlow(canvasId);
+			await waitFor(() => expect(getViewport()).toEqual({ x: 0, y: 0, zoom: 1 }));
+
+			// Holding Shift on an attached keyboard activates selection mode temporarily.
+			await fireEvent.keyDown(document, { key: 'Shift', code: 'ShiftLeft', shiftKey: true });
+			await waitFor(() => expect(pane.classList.contains('selection')).toBe(true));
+
+			await fireEvent.keyUp(document, { key: 'Shift', code: 'ShiftLeft' });
+			await waitFor(() => expect(pane.classList.contains('selection')).toBe(false));
+
+			const moveAfterShift = performTouchDrag(pane, { x: 100, y: 100 }, { x: 180, y: 140 });
+			expect(getViewport()).toEqual({ x: 80, y: 40, zoom: 1 });
+			expect(moveAfterShift.defaultPrevented).toBe(true);
+
+			// Blurring the window while Shift is held must also return to touch panning.
+			await fireEvent.keyDown(document, { key: 'Shift', code: 'ShiftLeft', shiftKey: true });
+			await waitFor(() => expect(pane.classList.contains('selection')).toBe(true));
+
+			window.dispatchEvent(new Event('blur'));
+			await waitFor(() => expect(pane.classList.contains('selection')).toBe(false));
+
+			const pinchAfterShiftBlur = performPinchZoom(pane);
+			expect(getViewport().zoom).toBeCloseTo(1.5, 5);
+			expect(pinchAfterShiftBlur.defaultPrevented).toBe(true);
+		});
+
+		it('keeps touch panning and pinch-to-zoom working on iPad in desktop mode after keystrokes', async () => {
+			userAgentSpy.mockReturnValue(
+				'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15',
+			);
+			// Simulate an iPad with an attached trackpad (both coarse and fine pointers present).
+			window.matchMedia = vi.fn((query: string) => ({
+				matches: query === '(any-pointer: coarse)' || query === '(any-pointer: fine)',
+				media: query,
+				onchange: null,
+				addListener: vi.fn(),
+				removeListener: vi.fn(),
+				addEventListener: vi.fn(),
+				removeEventListener: vi.fn(),
+				dispatchEvent: vi.fn(),
+			})) as unknown as typeof window.matchMedia;
+
+			const { container } = renderComponent({
+				props: {
+					nodes: [createCanvasNodeElement()],
+					initialViewport: { x: 0, y: 0, zoom: 1 },
+				},
+			});
+
+			const pane = container.querySelector('.vue-flow__pane');
+			if (!pane) throw new Error('VueFlow pane not found');
+
+			const { getViewport } = useVueFlow(canvasId);
+			await waitFor(() => expect(getViewport()).toEqual({ x: 0, y: 0, zoom: 1 }));
+
+			const initialDrag = performTouchDrag(pane, { x: 100, y: 100 }, { x: 200, y: 150 });
+			expect(getViewport()).toEqual({ x: 100, y: 50, zoom: 1 });
+			expect(initialDrag.defaultPrevented).toBe(true);
+
+			await fireEvent.keyDown(document, { key: 'a' });
+			await fireEvent.keyUp(document, { key: 'a' });
+			window.dispatchEvent(new Event('blur'));
+
+			const dragAfterKey = performTouchDrag(pane, { x: 100, y: 100 }, { x: 250, y: 200 });
+			expect(getViewport()).toEqual({ x: 250, y: 150, zoom: 1 });
+			expect(dragAfterKey.defaultPrevented).toBe(true);
+
+			// Two-finger trackpad scroll / mouse wheel pans without zooming.
+			const wheelEvent = new WheelEvent('wheel', {
+				deltaX: 40,
+				deltaY: 60,
+				clientX: 100,
+				clientY: 100,
+				bubbles: true,
+				cancelable: true,
+			});
+			pane.dispatchEvent(wheelEvent);
+			expect(wheelEvent.defaultPrevented).toBe(true);
+			expect(getViewport()).toEqual({ x: 230, y: 120, zoom: 1 });
+
+			const pinchAfterKey = performPinchZoom(pane);
+			expect(getViewport().zoom).toBeCloseTo(1.5, 5);
+			expect(pinchAfterKey.defaultPrevented).toBe(true);
+		});
+
+		it('pans on wheel scroll and zooms on Meta+wheel or trackpad pinch on iPad in desktop mode', async () => {
+			userAgentSpy.mockReturnValue(
+				'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15',
+			);
+			window.matchMedia = vi.fn((query: string) => ({
+				matches: query === '(any-pointer: coarse)' || query === '(any-pointer: fine)',
+				media: query,
+				onchange: null,
+				addListener: vi.fn(),
+				removeListener: vi.fn(),
+				addEventListener: vi.fn(),
+				removeEventListener: vi.fn(),
+				dispatchEvent: vi.fn(),
+			})) as unknown as typeof window.matchMedia;
+
+			const { container } = renderComponent({
+				props: {
+					nodes: [createCanvasNodeElement()],
+					initialViewport: { x: 0, y: 0, zoom: 1 },
+				},
+			});
+
+			const pane = container.querySelector('.vue-flow__pane');
+			if (!pane) throw new Error('VueFlow pane not found');
+
+			const { getViewport } = useVueFlow(canvasId);
+			await waitFor(() => expect(getViewport()).toEqual({ x: 0, y: 0, zoom: 1 }));
+
+			// Plain wheel scroll pans the canvas while keeping zoom at 1.
+			const panWheel = new WheelEvent('wheel', {
+				deltaX: 40,
+				deltaY: 60,
+				clientX: 100,
+				clientY: 100,
+				bubbles: true,
+				cancelable: true,
+			});
+			pane.dispatchEvent(panWheel);
+			expect(panWheel.defaultPrevented).toBe(true);
+			expect(getViewport()).toEqual({ x: -20, y: -30, zoom: 1 });
+
+			// Holding Meta (controlKeyCode on iPadOS) switches wheel to zoom.
+			await fireEvent.keyDown(document, { key: 'Meta', code: 'MetaLeft', metaKey: true });
+			const metaWheel = new WheelEvent('wheel', {
+				deltaY: -100,
+				clientX: 100,
+				clientY: 100,
+				metaKey: true,
+				bubbles: true,
+				cancelable: true,
+			});
+			pane.dispatchEvent(metaWheel);
+			expect(metaWheel.defaultPrevented).toBe(true);
+			const zoomedAfterMeta = getViewport().zoom;
+			expect(zoomedAfterMeta).toBeGreaterThan(1);
+
+			// Releasing Meta returns wheel to panning without changing zoom.
+			await fireEvent.keyUp(document, { key: 'Meta', code: 'MetaLeft' });
+			const viewportBeforeSecondPan = { ...getViewport() };
+			const panAfterMeta = new WheelEvent('wheel', {
+				deltaX: 20,
+				deltaY: 40,
+				clientX: 100,
+				clientY: 100,
+				bubbles: true,
+				cancelable: true,
+			});
+			pane.dispatchEvent(panAfterMeta);
+			expect(getViewport().x).not.toBe(viewportBeforeSecondPan.x);
+			expect(getViewport().y).not.toBe(viewportBeforeSecondPan.y);
+			expect(getViewport().zoom).toBeCloseTo(zoomedAfterMeta, 5);
+
+			// Trackpad pinch (wheel with ctrlKey: true) zooms the canvas.
+			const trackpadPinch = new WheelEvent('wheel', {
+				deltaY: -20,
+				clientX: 100,
+				clientY: 100,
+				ctrlKey: true,
+				bubbles: true,
+				cancelable: true,
+			});
+			pane.dispatchEvent(trackpadPinch);
+			expect(trackpadPinch.defaultPrevented).toBe(true);
+			expect(getViewport().zoom).toBeGreaterThan(zoomedAfterMeta);
+		});
+
+		it('keeps touch panning and pinch-to-zoom working on touch-only devices in desktop mode after keystrokes', async () => {
+			userAgentSpy.mockReturnValue(
+				'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+			);
+
+			const { container } = renderComponent({
+				props: {
+					nodes: [createCanvasNodeElement()],
+					initialViewport: { x: 0, y: 0, zoom: 1 },
+				},
+			});
+
+			const pane = container.querySelector('.vue-flow__pane');
+			if (!pane) throw new Error('VueFlow pane not found');
+
+			const { getViewport } = useVueFlow(canvasId);
+			await waitFor(() => expect(getViewport()).toEqual({ x: 0, y: 0, zoom: 1 }));
+
+			await fireEvent.keyDown(document, { key: 'a' });
+			await fireEvent.keyUp(document, { key: 'a' });
+			window.dispatchEvent(new Event('blur'));
+
+			const dragAfterKey = performTouchDrag(pane, { x: 100, y: 100 }, { x: 200, y: 150 });
+			expect(getViewport()).toEqual({ x: 100, y: 50, zoom: 1 });
+			expect(dragAfterKey.defaultPrevented).toBe(true);
+
+			const pinchAfterKey = performPinchZoom(pane);
+			expect(getViewport().zoom).toBeCloseTo(1.5, 5);
+			expect(pinchAfterKey.defaultPrevented).toBe(true);
+		});
+
+		it('preserves Space-to-pan and blur-to-selection switching on desktop devices', async () => {
+			userAgentSpy.mockReturnValue(
+				'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36',
+			);
+			Object.defineProperty(navigator, 'maxTouchPoints', {
+				value: 0,
+				configurable: true,
+			});
+			window.matchMedia = vi.fn((query: string) => ({
+				matches: query === '(any-pointer: fine)',
+				media: query,
+				onchange: null,
+				addListener: vi.fn(),
+				removeListener: vi.fn(),
+				addEventListener: vi.fn(),
+				removeEventListener: vi.fn(),
+				dispatchEvent: vi.fn(),
+			})) as unknown as typeof window.matchMedia;
+
+			const { container } = renderComponent({
+				props: {
+					nodes: [createCanvasNodeElement()],
+					initialViewport: { x: 0, y: 0, zoom: 1 },
+				},
+			});
+
+			const pane = container.querySelector('.vue-flow__pane');
+			if (!pane) throw new Error('VueFlow pane not found');
+
+			await waitFor(() => {
+				expect(pane.classList.contains('selection')).toBe(true);
+				expect(pane.classList.contains('draggable')).toBe(false);
+			});
+
+			// Holding Space switches desktop canvas to panning mode.
+			await fireEvent.keyDown(document, { key: ' ' });
+			await waitFor(() => {
+				expect(pane.classList.contains('draggable')).toBe(true);
+				expect(pane.classList.contains('selection')).toBe(false);
+			});
+
+			// Releasing Space switches back to selection mode.
+			await fireEvent.keyUp(document, { key: ' ' });
+			await waitFor(() => {
+				expect(pane.classList.contains('selection')).toBe(true);
+				expect(pane.classList.contains('draggable')).toBe(false);
+			});
+
+			// Blurring the window while holding Space also resets back to selection mode.
+			await fireEvent.keyDown(document, { key: ' ' });
+			await waitFor(() => expect(pane.classList.contains('draggable')).toBe(true));
+
+			window.dispatchEvent(new Event('blur'));
+			await waitFor(() => {
+				expect(pane.classList.contains('selection')).toBe(true);
+				expect(pane.classList.contains('draggable')).toBe(false);
+			});
+		});
+	});
+
+	describe('pan into view', () => {
+		// Far outside the empty jsdom pane, so that selecting it pans the canvas
+		const offscreenNode = () =>
+			createCanvasNodeElement({ id: 'new', label: 'New', position: { x: 2000, y: 1000 } });
+
+		function renderWithSetViewportSpy(nodes: CanvasNode[], global = {}) {
+			// Canvas reads `setViewport` from the Vue Flow store when it is set up
+			const setViewport = vi.spyOn(useVueFlow(canvasId), 'setViewport');
+			onTestFinished(() => setViewport.mockRestore());
+			const eventBus = createEventBus<CanvasEventBusEvents>();
+			const rendered = renderComponent({ props: { nodes, eventBus }, global });
+			return { ...rendered, eventBus, setViewport };
+		}
+
+		it.each([
+			{ mode: 'on', inE2ETests: true, duration: 0 },
+			{ mode: 'off (guard)', inE2ETests: false, duration: 200 },
+		])(
+			'pans with a duration of $duration ms when the E2E test mode is $mode',
+			async ({ inE2ETests, duration }) => {
+				mockedStore(useSettingsStore).settings = { ...defaultSettings, inE2ETests };
+				const { container, eventBus, setViewport } = renderWithSetViewportSpy([offscreenNode()]);
+				await waitFor(() => expect(container.querySelectorAll('.vue-flow__node')).toHaveLength(1));
+
+				eventBus.emit('nodes:select', { ids: ['new'], panIntoView: true });
+
+				await waitFor(() =>
+					expect(setViewport).toHaveBeenCalledWith(expect.anything(), {
+						duration,
+						interpolate: 'linear',
+					}),
+				);
+			},
+		);
+
+		it('selects and pans to a node that mounts after the pan request', async () => {
+			workflowDocumentStore.setNodes([createTestNode({ id: 'new', name: 'New' })]);
+			const { container, eventBus, setViewport, rerender } = renderWithSetViewportSpy([]);
+			await waitFor(() => expect(container.querySelector('.vue-flow')).toBeInTheDocument());
+
+			eventBus.emit('nodes:select', { ids: ['new'], panIntoView: true });
+			expect(setViewport).not.toHaveBeenCalled();
+
+			await rerender({ nodes: [offscreenNode()] });
+
+			await waitFor(() =>
+				expect(setViewport).toHaveBeenCalledWith(
+					expect.objectContaining({ x: expect.any(Number), y: expect.any(Number) }),
+					expect.anything(),
+				),
+			);
+			const { getSelectedNodes } = useVueFlow(canvasId);
+			expect(getSelectedNodes.value.map(({ id }) => id)).toEqual(['new']);
+		});
+
+		it('does not pan to a node that was not in the workflow when the pan was requested', async () => {
+			const { container, eventBus, setViewport, rerender } = renderWithSetViewportSpy([]);
+			await waitFor(() => expect(container.querySelector('.vue-flow')).toBeInTheDocument());
+
+			// For example, a deleted node in the AI builder's list of changes
+			eventBus.emit('nodes:select', { ids: ['new'], panIntoView: true });
+
+			// A version restore keeps the node IDs
+			workflowDocumentStore.setNodes([createTestNode({ id: 'new', name: 'New' })]);
+			await rerender({ nodes: [offscreenNode()] });
+			await waitFor(() => expect(container.querySelectorAll('.vue-flow__node')).toHaveLength(1));
+
+			expect(setViewport).not.toHaveBeenCalled();
+			const { getSelectedNodes } = useVueFlow(canvasId);
+			expect(getSelectedNodes.value).toEqual([]);
+		});
+
+		it('drops the request when its node leaves the workflow before it mounts', async () => {
+			const newNode = createTestNode({ id: 'new', name: 'New' });
+			workflowDocumentStore.setNodes([newNode]);
+			const { container, eventBus, setViewport, rerender } = renderWithSetViewportSpy([]);
+			await waitFor(() => expect(container.querySelector('.vue-flow')).toBeInTheDocument());
+
+			eventBus.emit('nodes:select', { ids: ['new'], panIntoView: true });
+
+			// Undo, then redo, before the canvas maps the node
+			workflowDocumentStore.setNodes([]);
+			await nextTick();
+			workflowDocumentStore.setNodes([newNode]);
+			await rerender({ nodes: [offscreenNode()] });
+			await waitFor(() => expect(container.querySelectorAll('.vue-flow__node')).toHaveLength(1));
+
+			expect(setViewport).not.toHaveBeenCalled();
+			const { getSelectedNodes } = useVueFlow(canvasId);
+			expect(getSelectedNodes.value).toEqual([]);
+		});
+
+		describe('when the graph changes before the requested node mounts', () => {
+			const otherNode = () => createCanvasNodeElement({ id: 'other', label: 'Other' });
+
+			async function requestPanThenUpdateGraphWithoutNode({
+				id = 'new',
+				requestedNodes = [offscreenNode()],
+				global = {},
+			}: {
+				id?: string;
+				requestedNodes?: CanvasNodeOrGroup[];
+				global?: Parameters<typeof renderWithSetViewportSpy>[1];
+			} = {}) {
+				const rendered = renderWithSetViewportSpy([], global);
+				await waitFor(() =>
+					expect(rendered.container.querySelector('.vue-flow')).toBeInTheDocument(),
+				);
+
+				rendered.eventBus.emit('nodes:select', { ids: [id], panIntoView: true });
+
+				await rendered.rerender({ nodes: [otherNode()] });
+				await waitFor(() =>
+					expect(rendered.container.querySelectorAll('.vue-flow__node')).toHaveLength(1),
+				);
+
+				await rendered.rerender({ nodes: [otherNode(), ...requestedNodes] });
+				await waitFor(() =>
+					expect(rendered.container.querySelectorAll('.vue-flow__node')).toHaveLength(
+						1 + requestedNodes.length,
+					),
+				);
+
+				return rendered;
+			}
+
+			it('drops the request when the node is not in the workflow', async () => {
+				const { setViewport } = await requestPanThenUpdateGraphWithoutNode();
+
+				expect(setViewport).not.toHaveBeenCalled();
+				const { getSelectedNodes } = useVueFlow(canvasId);
+				expect(getSelectedNodes.value).toEqual([]);
+			});
+
+			it('keeps the request while the node is in the workflow (guard)', async () => {
+				workflowDocumentStore.setNodes([createTestNode({ id: 'new', name: 'New' })]);
+
+				const { setViewport } = await requestPanThenUpdateGraphWithoutNode();
+
+				await waitFor(() => expect(setViewport).toHaveBeenCalled());
+				const { getSelectedNodes } = useVueFlow(canvasId);
+				expect(getSelectedNodes.value.map(({ id }) => id)).toEqual(['new']);
+			});
+
+			it('keeps the request while the collapsed group of the node is in the workflow (guard)', async () => {
+				workflowDocumentStore.setNodeGroups([{ id: 'g1', name: 'Group 1', nodeIds: ['node-1'] }]);
+
+				const { setViewport } = await requestPanThenUpdateGraphWithoutNode({
+					id: 'node-1',
+					requestedNodes: [createCanvasNodeElement({ id: 'node-1' }), createCanvasGroupNode()],
+					global: { provide: { [NodeGroupViewKey as symbol]: createNodeGroupViewMock(true) } },
+				});
+
+				await waitFor(() => expect(setViewport).toHaveBeenCalled());
+				const { getSelectedNodes } = useVueFlow(canvasId);
+				expect(getSelectedNodes.value.map(({ id }) => id)).toEqual(['group:g1']);
+			});
+		});
+
+		it('emits `viewport:change` with the new dimensions when the pane resizes', async () => {
+			const { container, emitted } = renderComponent();
+			await waitFor(() => expect(container.querySelector('.vue-flow')).toBeInTheDocument());
+
+			const { dimensions } = useVueFlow(canvasId);
+			(dimensions as { value: { width: number; height: number } }).value = {
+				width: 1200,
+				height: 900,
+			};
+
+			await waitFor(() =>
+				expect(emitted()['viewport:change']?.at(-1)).toEqual([
+					expect.anything(),
+					{ width: 1200, height: 900 },
+				]),
 			);
 		});
 	});

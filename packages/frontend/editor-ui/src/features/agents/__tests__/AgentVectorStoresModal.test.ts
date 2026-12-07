@@ -8,6 +8,8 @@ import AgentVectorStoresModal from '../components/AgentVectorStoresModal.vue';
 const closeModalMock = vi.fn();
 const openNewCredentialMock = vi.fn();
 const fetchUsableCredentialsMock = vi.fn();
+const fetchCredentialTypesMock = vi.fn();
+const credentialTypes = new Map<string, { displayName: string }>();
 const testAgentVectorStoreMock = vi.fn();
 const showMessageMock = vi.fn();
 const showErrorMock = vi.fn();
@@ -27,7 +29,8 @@ vi.mock('@n8n/stores/useRootStore', () => ({
 	useRootStore: () => ({ restApiContext: {} }),
 }));
 
-vi.mock('@n8n/permissions', () => ({
+vi.mock('@n8n/permissions', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@n8n/permissions')>()),
 	getResourcePermissions: () => ({ credential: { create: true } }),
 }));
 
@@ -51,7 +54,8 @@ vi.mock('@/features/credentials/credentials.constants', () => ({
 vi.mock('@/features/credentials/credentials.store', () => ({
 	useCredentialsStore: () => ({
 		fetchUsableCredentials: fetchUsableCredentialsMock,
-		getCredentialTypeByName: () => undefined,
+		fetchCredentialTypes: fetchCredentialTypesMock,
+		getCredentialTypeByName: (name: string) => credentialTypes.get(name),
 	}),
 }));
 
@@ -66,6 +70,17 @@ vi.mock('../composables/useAgentApi', () => ({
 vi.mock('../components/modals/AgentModalMultiStep.vue', async () => ({
 	default: (await import('./utils/AgentModalTestStub')).AgentModalMultiStepTestStub,
 }));
+
+vi.mock('@n8n/design-system', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@n8n/design-system')>();
+	return {
+		...actual,
+		N8nDialogDescription: defineComponent({
+			name: 'N8nDialogDescription',
+			template: '<p data-slot="dialog-description"><slot /></p>',
+		}),
+	};
+});
 
 vi.mock('@/features/credentials/components/CredentialIcon.vue', () => ({
 	default: {
@@ -162,6 +177,30 @@ describe('AgentVectorStoresModal', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		fetchUsableCredentialsMock.mockResolvedValue([qdrantCredential, openAiCredential]);
+		credentialTypes.clear();
+		fetchCredentialTypesMock.mockResolvedValue(undefined);
+	});
+
+	it('sets the type label when the credential types arrive after the credentials', async () => {
+		const { promise, resolve } = Promise.withResolvers<void>();
+		fetchCredentialTypesMock.mockReturnValueOnce(promise);
+		const wrapper = mount(AgentVectorStoresModal, {
+			props: {
+				modalName: 'agentVectorStoresModal',
+				data: { projectId: 'p1', agentId: 'a1', existingNames: [], onConfirm: vi.fn() },
+			},
+		});
+		await flushPromises();
+		await selectQdrantProvider(wrapper);
+		credentialTypes.set('openAiApi', { displayName: 'OpenAI' });
+		resolve();
+		await flushPromises();
+
+		expect(fetchCredentialTypesMock).toHaveBeenCalledWith(false);
+		const selector = wrapper.findComponent({ name: 'EmbeddingModelSelector' });
+		expect(selector.props('credentialsByType').openAiApi).toEqual([
+			expect.objectContaining({ id: 'openai-cred-1', typeDisplayName: 'OpenAI' }),
+		]);
 	});
 
 	it('lists all four vector store providers with a Connect button each', async () => {

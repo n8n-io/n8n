@@ -1,4 +1,4 @@
-import type { PromotionConnectionTarget, PromotionSshKeyType } from '@n8n/api-types';
+import type { PromotionEnvironmentRemote, PromotionSshKeyType } from '@n8n/api-types';
 import { resolveProxyUrl } from '@n8n/backend-network';
 import { generateKeyPairSync } from 'node:crypto';
 
@@ -50,6 +50,16 @@ export function buildHttpsGitConfig({ repositoryUrl }: { repositoryUrl: string }
 	return config;
 }
 
+/**
+ * Promotions only: trust the certificates in SSL_CERT_DIR, which the Docker image sets for
+ * /opt/custom-certificates. Source Control uses `buildHttpsGitConfig` and does not get this.
+ */
+export function buildPromotionCaPathConfig(): string[] {
+	const { GIT_SSL_CAPATH, SSL_CERT_DIR } = process.env;
+	// A CA path adds to the default CA file of libcurl, so public hosts stay trusted.
+	return !GIT_SSL_CAPATH && SSL_CERT_DIR ? [`http.sslCAPath=${SSL_CERT_DIR}`] : [];
+}
+
 /** Build the shell-safe SSH command used for Git remotes. */
 export function buildSshCommand(paths: { privateKeyPath: string; knownHostsPath: string }): string {
 	const normalizeAndQuote = (value: string) => quoteShellArg(value.split(/[/\\]/).join('/'));
@@ -94,7 +104,7 @@ export function checkoutBranchName(config: ResolvedPromotionConfig): string {
 
 /** Keep the repository URL consistent across Git operations and cache identity. */
 export function repositoryUrl(input: PromotionOperationInput): string {
-	return input.target.remoteUrl;
+	return input.remote.remoteUrl;
 }
 
 /**
@@ -104,16 +114,16 @@ export function repositoryUrl(input: PromotionOperationInput): string {
  * enforcer, and the UI reader agree on the shape by construction.
  */
 export function buildCacheDescriptor(source: {
-	connectionId: string;
-	configId: string;
-	target: PromotionConnectionTarget;
+	environmentId: string;
+	providerId: string;
+	remote: PromotionEnvironmentRemote;
 	config: ResolvedPromotionConfig;
 }): PromotionCacheDescriptor {
 	return {
 		schemaVersion: 1,
-		connectionId: source.connectionId,
-		configId: source.configId,
-		remoteUrl: source.target.remoteUrl,
+		environmentId: source.environmentId,
+		providerId: source.providerId,
+		remoteUrl: source.remote.remoteUrl,
 		checkoutBranchName: checkoutBranchName(source.config),
 	};
 }

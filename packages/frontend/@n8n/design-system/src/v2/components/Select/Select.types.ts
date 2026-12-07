@@ -1,4 +1,4 @@
-import type { SelectRootEmits, SelectRootProps } from 'reka-ui';
+import type { SelectContentProps, SelectRootEmits, SelectRootProps } from 'reka-ui';
 
 import type { IconName } from '../../../components/N8nIcon/icons';
 
@@ -45,6 +45,18 @@ export type SelectVariants = 'default' | 'ghost' | 'flush';
 
 export type SelectSizes = 'mini' | 'small' | 'medium' | 'large' | 'xlarge';
 
+/**
+ * How a menu item label fits when it is wider than the menu.
+ * The trigger label always stays on one line.
+ */
+export type SelectItemOverflow = 'wrap' | 'truncate';
+
+/**
+ * How the menu width is chosen.
+ * The content width tokens override this.
+ */
+export type SelectMenuWidth = 'trigger' | 'content';
+
 export type SelectModelValue<M extends boolean = false> = M extends true
 	? SelectValue[]
 	: SelectValue;
@@ -70,8 +82,33 @@ export type SelectProps<M extends boolean = false> = Omit<
 	/** The distance in pixels from the trigger. @defaultValue 4 */
 	sideOffset?: number;
 
+	/**
+	 * Preferred alignment of the dropdown against the trigger.
+	 * Use `end` to line the menu up with the trigger's end edge (the right edge in LTR).
+	 * @defaultValue 'start'
+	 */
+	align?: SelectContentProps['align'];
+
 	/** Additional CSS class(es) applied to the dropdown content container (portaled). */
 	contentClass?: string;
+
+	/**
+	 * How the menu width is chosen.
+	 * `trigger` matches the trigger width.
+	 * `content` sizes the menu to its labels. The menu stays at least `--spacing--4xl` wide.
+	 * The content width tokens override either value.
+	 * @defaultValue 'trigger'
+	 */
+	menuWidth?: SelectMenuWidth;
+
+	/**
+	 * How a menu item label fits when it is wider than the menu.
+	 * `wrap` breaks the label onto more than one line.
+	 * `truncate` keeps the label on one line and ends it with an ellipsis.
+	 * The trigger label always stays on one line.
+	 * @defaultValue 'truncate'
+	 */
+	itemOverflow?: SelectItemOverflow;
 };
 
 export type SelectEmits<M extends boolean = false> = Omit<SelectRootEmits, 'update:modelValue'> & {
@@ -81,10 +118,7 @@ export type SelectEmits<M extends boolean = false> = Omit<SelectRootEmits, 'upda
 
 export type SelectItemUi = { class: string; strokeWidth?: number };
 
-export type SelectItemSlotProps = (props: {
-	item: SelectOptionBase;
-	ui: SelectItemUi;
-}) => unknown;
+export type SelectItemSlotProps = (props: { item: SelectOptionBase; ui: SelectItemUi }) => unknown;
 
 export type SelectItemSlots = {
 	'item-leading'?: SelectItemSlotProps;

@@ -2,33 +2,47 @@
 import { computed, nextTick, ref, watch } from 'vue';
 import type {
 	InstanceAiConnectionUpdate,
+	InstanceAiModelApiFormat,
 	InstanceAiProviderConnection,
 	InstanceAiVerificationFailure,
 	InstanceAiVerificationResponse,
 } from '@n8n/api-types';
+import { hasCustomModelDefaults } from '@n8n/api-types';
 import {
 	N8nBadge,
 	N8nButton,
 	N8nCallout,
 	N8nDialog,
+	N8nDialogBody,
 	N8nDialogFooter,
-	N8nHeading,
+	N8nDialogHeader,
+	N8nDialogTitle,
 	N8nIcon,
 	N8nInput,
 	N8nInputLabel,
 	N8nLink,
-	N8nOption,
 	N8nRadioGroup,
 	N8nRadioGroupItem,
-	N8nSelect,
+	N8nSelect2,
 	N8nText,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { type BaseTextKey, useI18n } from '@n8n/i18n';
+import {
+	CREDENTIAL_EMPTY_VALUE,
+	DOMAIN_RESTRICTION_FIELDS,
+	type ICredentialDataDecryptedObject,
+} from 'n8n-workflow';
 import { TIME } from '@/app/constants/durations';
+import { provideWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
+import CredentialInputs from '@/features/credentials/components/CredentialEdit/CredentialInputs.vue';
+import { useCredentialForm } from '@/features/credentials/composables/useCredentialForm';
+import { useCredentialTypesLoad } from '@/features/credentials/composables/useCredentialTypesLoad';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { SANDBOX_PROVIDER_LABELS } from '../constants';
 import { useInstanceCredentialTest } from '../composables/useInstanceCredentialTest';
 import {
+	CUSTOM_MODEL_ENDPOINT_CREDENTIAL_TYPE,
 	INSTANCE_AI_MODEL_PROVIDERS,
 	INSTANCE_AI_CURATED_MODELS,
 	INSTANCE_AI_SANDBOX_PROVIDERS,
@@ -45,11 +59,11 @@ const DAYTONA_API_URL = 'https://app.daytona.io/api';
 const N8N_SANDBOX_HEADER = 'x-api-key';
 const STATIC_SECRET_MASK = '••••••••••••';
 const SANDBOX_DOCS_URL =
-	'https://docs.n8n.io/deploy/host-n8n/configure-n8n/set-up-ai-assistant#configure-a-sandbox-provider';
+	'https://docs.n8n.io/deploy/host-n8n/configure-n8n/set-up-n8n-assistant#setup-2-self-host-the-sandbox-manually-advanced';
 const SEARCH_DOCS_URL =
-	'https://docs.n8n.io/deploy/host-n8n/configure-n8n/set-up-ai-assistant#enable-web-search';
+	'https://docs.n8n.io/deploy/host-n8n/configure-n8n/set-up-n8n-assistant#enable-web-search';
 const BRAVE_SEARCH_KEYS_URL = 'https://api-dashboard.search.brave.com/app/keys';
-const ENV_DOCS_URL = 'https://docs.n8n.io/deploy/host-n8n/configure-n8n/set-up-ai-assistant';
+const ENV_DOCS_URL = 'https://docs.n8n.io/deploy/host-n8n/configure-n8n/set-up-n8n-assistant';
 const SUCCESS_PAUSE_MS = TIME.SECOND * 1.5;
 const DEFAULT_MODEL_PROVIDER = INSTANCE_AI_MODEL_PROVIDERS[0]!;
 const DEFAULT_MODEL_NAME = INSTANCE_AI_CURATED_MODELS[DEFAULT_MODEL_PROVIDER.id][0] ?? '';
@@ -92,6 +106,14 @@ const emit = defineEmits<{
 const i18n = useI18n();
 const store = useInstanceAiSettingsStore();
 const credentialsStore = useCredentialsStore();
+const credentialTypesLoad = useCredentialTypesLoad();
+// The fields of a credential are node parameter inputs, which read a workflow document
+provideWorkflowDocumentStore();
+// The custom option is this credential type. The form holds its fields, and the wizard saves them.
+const customEndpoint = useCredentialForm({
+	mode: 'new',
+	activeId: CUSTOM_MODEL_ENDPOINT_CREDENTIAL_TYPE,
+});
 const { credentialTestError, testSavedCredential } = useInstanceCredentialTest();
 
 const busy = ref(false);
@@ -100,8 +122,8 @@ const failureDetail = ref<string | null>(null);
 const success = ref<VerificationSuccess | null>(null);
 const modelProvider = ref<InstanceAiModelProvider>('anthropic');
 const modelApiKey = ref('');
-const modelBaseUrl = ref('');
 const modelName = ref<string>(DEFAULT_MODEL_NAME);
+const modelApiFormat = ref<InstanceAiModelApiFormat>('auto');
 const sandboxProvider = ref<'n8n-sandbox' | 'daytona' | null>(null);
 const sandboxServiceUrl = ref('');
 const sandboxApiKey = ref('');
@@ -119,7 +141,43 @@ const modelConfig = computed(
 		DEFAULT_MODEL_PROVIDER,
 );
 const modelConnectionLocked = computed(() => store.settings?.envManaged?.model?.provider === true);
+// The domain restriction of a credential limits the HTTP Request node, which the Assistant does not use
+const customEndpointFields = computed(() =>
+	customEndpoint.credentialProperties.value.filter(
+		({ name }) => !DOMAIN_RESTRICTION_FIELDS.some((field) => field.name === name),
+	),
+);
+const customEndpointEditable = computed(
+	() =>
+		modelProvider.value === 'custom' &&
+		!modelConnectionLocked.value &&
+		!selectedExistingCredentialId.value,
+);
 const modelNameLocked = computed(() => store.settings?.envManaged?.model?.model === true);
+const modelApiFormatLocked = computed(() => store.settings?.envManaged?.model?.apiFormat === true);
+// Only an OpenAI-compatible endpoint with its own URL has a choice of API format.
+// A model with built-in defaults always uses Chat Completions, so it has none.
+const showModelApiFormat = computed(
+	() =>
+		modelProvider.value === 'custom' &&
+		!modelConnectionLocked.value &&
+		!selectedExistingCredentialId.value &&
+		!hasCustomModelDefaults(modelName.value),
+);
+// A hidden or environment-managed control leaves the choice out of the requests.
+const chosenModelApiFormat = computed<InstanceAiModelApiFormat>(() =>
+	showModelApiFormat.value && !modelApiFormatLocked.value ? modelApiFormat.value : 'auto',
+);
+const modelApiFormatItems = computed<Array<{ value: InstanceAiModelApiFormat; label: string }>>(
+	() => [
+		{ value: 'auto', label: i18n.baseText('instanceAi.onboarding.model.apiFormat.auto') },
+		{
+			value: 'responses',
+			label: i18n.baseText('instanceAi.onboarding.model.apiFormat.responses'),
+		},
+		{ value: 'chat', label: i18n.baseText('instanceAi.onboarding.model.apiFormat.chat') },
+	],
+);
 const modelOptions = computed(() =>
 	modelConnectionLocked.value
 		? getAllInstanceAiModelOptions(store.modelCatalog, modelName.value)
@@ -200,8 +258,9 @@ function formSnapshot(): string {
 	return JSON.stringify({
 		modelProvider: modelProvider.value,
 		modelApiKey: modelApiKey.value,
-		modelBaseUrl: modelBaseUrl.value,
+		customEndpoint: customEndpoint.credentialData.value,
 		modelName: modelName.value,
+		modelApiFormat: modelApiFormat.value,
 		sandboxProvider: sandboxProvider.value,
 		sandboxServiceUrl: sandboxServiceUrl.value,
 		sandboxApiKey: sandboxApiKey.value,
@@ -221,7 +280,9 @@ const stepReady = computed(() => {
 		if (selectedExistingCredentialId.value) return modelName.value.trim().length > 0;
 		return Boolean(
 			modelName.value.trim() &&
-				(modelProvider.value === 'custom' ? modelBaseUrl.value.trim() : modelApiKey.value.trim()),
+				(modelProvider.value === 'custom'
+					? customEndpointFields.value.length > 0 && customEndpoint.requiredPropertiesFilled.value
+					: modelApiKey.value.trim()),
 		);
 	}
 	if (props.step === 'sandbox') {
@@ -293,11 +354,13 @@ function readString(data: unknown, field: string): string {
 	return typeof value === 'string' ? value : '';
 }
 
-async function credentialData(id: string | null | undefined): Promise<unknown> {
+async function credentialData(
+	id: string | null | undefined,
+): Promise<ICredentialDataDecryptedObject | undefined> {
 	if (!id) return undefined;
 	try {
 		const credential = await credentialsStore.getCredentialData({ id });
-		if (!credential || !('data' in credential)) return undefined;
+		if (!credential || typeof credential.data !== 'object') return undefined;
 		return credential.data;
 	} catch {
 		return undefined;
@@ -307,6 +370,7 @@ async function credentialData(id: string | null | undefined): Promise<unknown> {
 function modelProviderForCredentialType(type: string): InstanceAiModelProvider {
 	if (type === 'anthropicApi') return 'anthropic';
 	if (type === 'openRouterApi') return 'openrouter';
+	if (type === CUSTOM_MODEL_ENDPOINT_CREDENTIAL_TYPE) return 'custom';
 	return 'openai';
 }
 
@@ -338,13 +402,30 @@ async function selectExistingCredential(value: unknown): Promise<void> {
 	if (props.step === 'search') await hydrateSearch(generation);
 }
 
+/** Fills the custom option with the saved fields, and each other field with its default. */
+function setCustomEndpoint(saved: ICredentialDataDecryptedObject = {}): void {
+	// A saved credential also carries values that are not fields, such as its owner
+	const fields = new Set(customEndpoint.mergedProperties.value.map(({ name }) => name));
+	customEndpoint.credentialData.value = Object.fromEntries(
+		// A saved empty secret comes back as a placeholder, which is not a value
+		Object.entries(saved).filter(
+			([name, value]) => fields.has(name) && value !== CREDENTIAL_EMPTY_VALUE,
+		),
+	);
+	customEndpoint.setCredentialPropertyDefaults();
+}
+
+// The credential types can load after the wizard opens. The fields take their defaults then.
+watch(customEndpoint.credentialType, () => customEndpoint.setCredentialPropertyDefaults());
+
 async function hydrateModel(generation: number, rememberProvider = true): Promise<void> {
 	if (rememberProvider) hydratedModelProvider.value = null;
 	selectedExistingCredentialId.value = '';
 	modelProvider.value = 'anthropic';
 	modelApiKey.value = '';
-	modelBaseUrl.value = '';
+	setCustomEndpoint();
 	modelName.value = store.settings?.modelName || DEFAULT_MODEL_NAME;
+	modelApiFormat.value = store.settings?.modelApiFormat ?? 'auto';
 	if (modelConnectionLocked.value) {
 		if (modelNameLocked.value) modelName.value = '';
 		return;
@@ -358,14 +439,27 @@ async function hydrateModel(generation: number, rememberProvider = true): Promis
 		if (rememberProvider) hydratedModelProvider.value = modelProvider.value;
 		return;
 	}
-	const data = await credentialData(assigned.id);
+	// The custom option takes the names of its fields from the credential type
+	const [data] = await Promise.all([
+		credentialData(assigned.id),
+		credentialTypesLoad.whenSettled(),
+	]);
 	if (generation !== hydrationGeneration) return;
-	modelApiKey.value = readString(data, 'apiKey');
-	modelBaseUrl.value = readString(data, 'url');
-	modelProvider.value =
-		assigned.type === 'openAiApi' && modelBaseUrl.value
-			? 'custom'
-			: modelProviderForCredentialType(assigned.type);
+	const url = readString(data, 'url');
+	if (assigned.type === CUSTOM_MODEL_ENDPOINT_CREDENTIAL_TYPE) {
+		modelProvider.value = 'custom';
+		setCustomEndpoint(data);
+	} else if (assigned.type === 'openAiApi' && url) {
+		// Before the custom option had its own credential type, it saved an OpenAI credential with a URL.
+		// The server keeps a redacted key only within one credential type, so the key field starts empty.
+		const apiKey = readString(data, 'apiKey');
+		const hasKey = apiKey !== '' && apiKey !== CREDENTIAL_EMPTY_VALUE;
+		modelProvider.value = 'custom';
+		setCustomEndpoint({ url, authentication: hasKey ? 'bearer' : 'none' });
+	} else {
+		modelApiKey.value = readString(data, 'apiKey');
+		modelProvider.value = modelProviderForCredentialType(assigned.type);
+	}
 	if (rememberProvider) hydratedModelProvider.value = modelProvider.value;
 }
 
@@ -441,8 +535,9 @@ watch(
 	[
 		modelProvider,
 		modelApiKey,
-		modelBaseUrl,
+		() => JSON.stringify(customEndpoint.credentialData.value),
 		modelName,
+		modelApiFormat,
 		sandboxProvider,
 		sandboxServiceUrl,
 		sandboxApiKey,
@@ -472,9 +567,28 @@ async function selectModelProvider(provider: unknown): Promise<void> {
 	selectedExistingCredentialId.value = '';
 	modelProvider.value = next.id;
 	modelApiKey.value = '';
-	modelBaseUrl.value = '';
+	setCustomEndpoint();
 	modelName.value = INSTANCE_AI_CURATED_MODELS[next.id][0] ?? '';
+	modelApiFormat.value = 'auto';
 	if (next.id !== 'custom') void store.loadModelCatalog();
+}
+
+function selectModelApiFormat(format: unknown): void {
+	const next = modelApiFormatItems.value.find(({ value }) => value === format);
+	if (next) modelApiFormat.value = next.value;
+}
+
+/**
+ * Stages the API format when it changed. Another credential or provider starts
+ * on automatic. The assigned credential keeps its format, and the control shows
+ * again when the dialog opens for it.
+ */
+function stageModelApiFormat(): void {
+	if (modelApiFormatLocked.value) return;
+	if (selectedExistingCredentialId.value === store.settings?.modelCredentialId) return;
+	if (chosenModelApiFormat.value !== (store.settings?.modelApiFormat ?? 'auto')) {
+		store.setField('modelApiFormat', chosenModelApiFormat.value);
+	}
 }
 
 function selectSandboxProvider(provider: unknown): void {
@@ -496,9 +610,11 @@ function selectSearchProvider(provider: unknown): void {
 }
 
 function modelConnection(): InstanceAiConnectionUpdate {
+	if (modelProvider.value === 'custom') {
+		return { type: modelConfig.value.credentialType, data: customEndpoint.credentialData.value };
+	}
 	const data: Record<string, unknown> = {};
 	if (modelApiKey.value.trim()) data.apiKey = modelApiKey.value.trim();
-	if (modelProvider.value === 'custom') data.url = modelBaseUrl.value.trim();
 	return { type: modelConfig.value.credentialType, data };
 }
 
@@ -535,6 +651,7 @@ async function saveVerifiedModel(): Promise<boolean> {
 	} else {
 		store.setField('modelConnection', modelConnection());
 		store.setField('modelName', modelName.value.trim());
+		stageModelApiFormat();
 	}
 	if (sandboxEnvManaged.value && store.settings?.sandboxEnabled !== true) {
 		store.setField('sandboxEnabled', true);
@@ -574,6 +691,7 @@ async function saveExistingCredential(): Promise<boolean> {
 	if (props.step === 'model') {
 		store.setField('modelCredentialId', credential.id);
 		store.setField('modelName', modelName.value.trim());
+		stageModelApiFormat();
 	} else if (props.step === 'sandbox') {
 		const provider = credential.type === 'daytonaApi' ? 'daytona' : 'n8n-sandbox';
 		store.setField('daytonaCredentialId', provider === 'daytona' ? credential.id : null);
@@ -609,11 +727,21 @@ async function verifyExistingCredential(): Promise<InstanceAiVerificationRespons
 }
 
 async function runVerification(): Promise<InstanceAiVerificationResponse | null> {
+	// The model check sends a real request, which the test of a credential does not always do
+	if (props.step === 'model' && selectedExistingCredentialId.value) {
+		return await store.verifyModel({
+			credentialId: selectedExistingCredentialId.value,
+			modelName: modelName.value.trim(),
+		});
+	}
 	if (selectedExistingCredentialId.value) return await verifyExistingCredential();
 	if (props.step === 'model') {
 		return await store.verifyModel({
 			...(modelConnectionLocked.value ? {} : { connection: modelConnection() }),
 			modelName: modelName.value.trim(),
+			...(chosenModelApiFormat.value !== 'auto'
+				? { modelApiFormat: chosenModelApiFormat.value }
+				: {}),
 		});
 	}
 	if (props.step === 'sandbox') {
@@ -696,10 +824,6 @@ function handleOpenChange(value: boolean): void {
 	emit('update:open', value);
 }
 
-function preventOutsideClose(event: Event): void {
-	event.preventDefault();
-}
-
 // Reka's focus trap otherwise focuses the first tabbable field, which makes a
 // filterable select open its dropdown as soon as the wizard appears. Focus the
 // dialog itself instead so keyboard navigation still starts inside it.
@@ -729,6 +853,20 @@ const modelProviderLabel = (provider: (typeof INSTANCE_AI_MODEL_PROVIDERS)[numbe
 	provider.label ?? i18n.baseText('instanceAi.onboarding.model.customProvider');
 const existingCredentialLabel = (credential: InstanceAiProviderConnection) =>
 	`${credential.name} · ${credentialProviderLabel(credential)}`;
+
+const stepTitle = computed(() => {
+	if (props.step === 'model') return i18n.baseText('instanceAi.onboarding.model.title');
+	if (props.step === 'sandbox') return i18n.baseText('instanceAi.onboarding.sandbox.title');
+	if (props.step === 'search') return i18n.baseText('instanceAi.onboarding.search.title');
+	return '';
+});
+
+const stepLede = computed(() => {
+	if (props.step === 'model') return i18n.baseText('instanceAi.onboarding.model.lede');
+	if (props.step === 'sandbox') return i18n.baseText('instanceAi.onboarding.sandbox.lede');
+	if (props.step === 'search') return i18n.baseText('instanceAi.onboarding.search.lede');
+	return '';
+});
 </script>
 
 <template>
@@ -738,589 +876,606 @@ const existingCredentialLabel = (credential: InstanceAiProviderConnection) =>
 		:show-close-button="!busy && step !== 'done'"
 		:aria-label="i18n.baseText('instanceAi.onboarding.wizard.ariaLabel')"
 		:data-test-id="dialogTestId"
+		:close-on-overlay-click="false"
 		@update:open="handleOpenChange"
-		@interact-outside="preventOutsideClose"
 		@open-auto-focus="focusDialogInsteadOfFirstField"
 	>
-		<div :class="$style.body">
-			<template v-if="step === 'model'">
-				<div>
-					<N8nHeading tag="h2" size="large" bold>
-						{{ i18n.baseText('instanceAi.onboarding.model.title') }}
-					</N8nHeading>
-					<N8nText tag="p" :class="$style.description">
-						{{ i18n.baseText('instanceAi.onboarding.model.lede') }}
-					</N8nText>
-				</div>
+		<N8nDialogHeader v-if="stepTitle">
+			<div :class="$style.heading">
+				<N8nDialogTitle>{{ stepTitle }}</N8nDialogTitle>
+				<N8nText v-if="stepLede" tag="p" :class="$style.description">
+					{{ stepLede }}
+				</N8nText>
+			</div>
+		</N8nDialogHeader>
+		<N8nDialogBody>
+			<div :class="$style.body">
+				<template v-if="step === 'model'">
+					<N8nCallout v-if="modelConnectionLocked" theme="warning">
+						<span>{{ i18n.baseText('instanceAi.onboarding.env.title') }}</span>
+						{{ i18n.baseText('instanceAi.onboarding.env.description') }}
+						<N8nLink :to="ENV_DOCS_URL" size="small" new-window>
+							{{ i18n.baseText('instanceAi.onboarding.env.docs') }}
+						</N8nLink>
+					</N8nCallout>
 
-				<N8nCallout v-if="modelConnectionLocked" theme="warning">
-					<span>{{ i18n.baseText('instanceAi.onboarding.env.title') }}</span>
-					{{ i18n.baseText('instanceAi.onboarding.env.description') }}
-					<N8nLink :to="ENV_DOCS_URL" size="small" new-window>
-						{{ i18n.baseText('instanceAi.onboarding.env.docs') }}
-					</N8nLink>
-				</N8nCallout>
-
-				<N8nInputLabel
-					v-if="showExistingCredentialSelect"
-					:class="$style.compactLabel"
-					:label="i18n.baseText('instanceAi.onboarding.existingConnection.label')"
-					input-name="assistant-existing-model-credential"
-				>
-					<N8nSelect
-						id="assistant-existing-model-credential"
-						:model-value="selectedExistingCredentialId"
-						:teleported="true"
-						:data-test-id="existingCredentialTestId"
-						@update:model-value="selectExistingCredential"
-					>
-						<N8nOption v-if="!readOnly" value="" :label="editableConnectionLabel" />
-						<N8nOption
-							v-for="credential in compatibleCredentials"
-							:key="credential.id"
-							:value="credential.id"
-							:label="existingCredentialLabel(credential)"
-						/>
-					</N8nSelect>
-				</N8nInputLabel>
-
-				<div :class="$style.fields">
 					<N8nInputLabel
+						v-if="showExistingCredentialSelect"
 						:class="$style.compactLabel"
-						:label="i18n.baseText('instanceAi.onboarding.model.provider')"
-						input-name="assistant-model-provider"
+						:label="i18n.baseText('instanceAi.onboarding.existingConnection.label')"
+						input-name="assistant-existing-model-credential"
 					>
-						<N8nInput
-							v-if="modelConnectionLocked || readOnly || selectedExistingCredentialId"
-							id="assistant-model-provider"
-							:model-value="
-								selectedExistingCredential
-									? credentialProviderLabel(selectedExistingCredential)
-									: STATIC_SECRET_MASK
-							"
-							disabled
-							:data-test-id="surface === 'settings' ? 'n8n-agent-model-provider-input' : undefined"
-						/>
 						<N8nSelect
-							v-else
-							id="assistant-model-provider"
-							:model-value="modelProvider"
+							id="assistant-existing-model-credential"
+							:model-value="selectedExistingCredentialId"
 							:teleported="true"
-							:data-test-id="
-								surface === 'settings'
-									? 'n8n-agent-model-provider-select'
-									: 'assistant-model-provider'
-							"
-							@update:model-value="selectModelProvider"
+							:data-test-id="existingCredentialTestId"
+							@update:model-value="selectExistingCredential"
 						>
+							<N8nOption v-if="!readOnly" value="" :label="editableConnectionLabel" />
 							<N8nOption
-								v-for="provider in INSTANCE_AI_MODEL_PROVIDERS"
-								:key="provider.id"
-								:value="provider.id"
-								:label="modelProviderLabel(provider)"
+								v-for="credential in compatibleCredentials"
+								:key="credential.id"
+								:value="credential.id"
+								:label="existingCredentialLabel(credential)"
 							/>
 						</N8nSelect>
 					</N8nInputLabel>
 
-					<N8nInputLabel
-						v-if="
-							modelProvider === 'custom' && !modelConnectionLocked && !selectedExistingCredentialId
-						"
-						:class="$style.compactLabel"
-						:label="i18n.baseText('instanceAi.onboarding.model.baseUrl')"
-						input-name="assistant-model-base-url"
-					>
-						<N8nInput
-							id="assistant-model-base-url"
-							v-model="modelBaseUrl"
-							class="ph-no-capture"
-							type="text"
-							autocomplete="off"
-							:spellcheck="false"
-							placeholder="http://ollama.internal:11434/v1"
-							data-test-id="assistant-model-base-url"
-						/>
-					</N8nInputLabel>
-
-					<N8nInputLabel
-						:class="$style.compactLabel"
-						:label="i18n.baseText('instanceAi.onboarding.model.apiKey')"
-						input-name="assistant-model-api-key"
-					>
-						<N8nInput
-							id="assistant-model-api-key"
-							v-model="modelApiKey"
-							class="ph-no-capture"
-							type="password"
-							autocomplete="off"
-							:spellcheck="false"
-							:disabled="modelConnectionLocked || readOnly || Boolean(selectedExistingCredentialId)"
-							:placeholder="
-								modelConnectionLocked || readOnly || selectedExistingCredentialId
-									? STATIC_SECRET_MASK
-									: modelConfig.placeholder
-							"
-							:data-test-id="
-								surface === 'settings' ? 'n8n-agent-model-api-key-input' : 'assistant-model-api-key'
-							"
-						/>
-					</N8nInputLabel>
-
-					<N8nInputLabel
-						:class="$style.compactLabel"
-						:label="i18n.baseText('instanceAi.onboarding.model.model')"
-						input-name="assistant-model-name"
-					>
-						<N8nSelect
-							v-if="modelOptions.length && !modelNameLocked"
-							id="assistant-model-name"
-							:model-value="modelName"
-							:teleported="true"
-							filterable
-							:disabled="readOnly"
-							:data-test-id="
-								surface === 'settings' ? 'n8n-agent-model-name-input' : 'assistant-model-name'
-							"
-							@update:model-value="modelName = String($event ?? '')"
+					<div :class="$style.fields">
+						<N8nInputLabel
+							:class="$style.compactLabel"
+							:label="i18n.baseText('instanceAi.onboarding.model.provider')"
+							input-name="assistant-model-provider"
 						>
-							<N8nOption
-								v-for="model in modelOptions"
-								:key="model.id"
-								:value="model.id"
-								:label="
-									model.recommended
-										? `${model.name} · ${i18n.baseText('instanceAi.onboarding.recommended')}`
-										: model.name
+							<N8nInput
+								v-if="modelConnectionLocked || readOnly || selectedExistingCredentialId"
+								id="assistant-model-provider"
+								:model-value="
+									selectedExistingCredential
+										? credentialProviderLabel(selectedExistingCredential)
+										: STATIC_SECRET_MASK
+								"
+								disabled
+								:data-test-id="
+									surface === 'settings' ? 'n8n-agent-model-provider-input' : undefined
 								"
 							/>
-						</N8nSelect>
-						<N8nInput
+							<N8nSelect
+								v-else
+								id="assistant-model-provider"
+								:model-value="modelProvider"
+								:teleported="true"
+								:data-test-id="
+									surface === 'settings'
+										? 'n8n-agent-model-provider-select'
+										: 'assistant-model-provider'
+								"
+								@update:model-value="selectModelProvider"
+							>
+								<N8nOption
+									v-for="provider in INSTANCE_AI_MODEL_PROVIDERS"
+									:key="provider.id"
+									:value="provider.id"
+									:label="modelProviderLabel(provider)"
+								/>
+							</N8nSelect>
+						</N8nInputLabel>
+
+						<CredentialInputs
+							v-if="customEndpointEditable"
+							:class="[$style.customEndpointFields, 'ph-no-capture']"
+							documentation-url=""
+							data-test-id="assistant-custom-endpoint-fields"
+							:credential-type="CUSTOM_MODEL_ENDPOINT_CREDENTIAL_TYPE"
+							:credential-properties="customEndpointFields"
+							:credential-data="customEndpoint.credentialData.value"
+							@update="customEndpoint.onDataChange"
+						/>
+
+						<N8nInputLabel
 							v-else
-							id="assistant-model-name"
-							v-model="modelName"
-							class="ph-no-capture"
-							:disabled="modelNameLocked || readOnly"
-							:placeholder="modelNameLocked ? STATIC_SECRET_MASK : 'qwen3-coder'"
-							:spellcheck="false"
-							:data-test-id="
-								surface === 'settings' ? 'n8n-agent-model-name-input' : 'assistant-model-name'
-							"
-						/>
+							:class="$style.compactLabel"
+							:label="i18n.baseText('instanceAi.onboarding.model.apiKey')"
+							input-name="assistant-model-api-key"
+						>
+							<N8nInput
+								id="assistant-model-api-key"
+								v-model="modelApiKey"
+								class="ph-no-capture"
+								type="password"
+								autocomplete="off"
+								:spellcheck="false"
+								:disabled="
+									modelConnectionLocked || readOnly || Boolean(selectedExistingCredentialId)
+								"
+								:placeholder="
+									modelConnectionLocked || readOnly || selectedExistingCredentialId
+										? STATIC_SECRET_MASK
+										: modelConfig.placeholder
+								"
+								:data-test-id="
+									surface === 'settings'
+										? 'n8n-agent-model-api-key-input'
+										: 'assistant-model-api-key'
+								"
+							/>
+						</N8nInputLabel>
+
+						<N8nInputLabel
+							:class="$style.compactLabel"
+							:label="i18n.baseText('instanceAi.onboarding.model.model')"
+							input-name="assistant-model-name"
+						>
+							<N8nSelect
+								v-if="modelOptions.length && !modelNameLocked"
+								id="assistant-model-name"
+								:model-value="modelName"
+								:teleported="true"
+								filterable
+								:disabled="readOnly"
+								:data-test-id="
+									surface === 'settings' ? 'n8n-agent-model-name-input' : 'assistant-model-name'
+								"
+								@update:model-value="modelName = String($event ?? '')"
+							>
+								<N8nOption
+									v-for="model in modelOptions"
+									:key="model.id"
+									:value="model.id"
+									:label="
+										model.recommended
+											? `${model.name} · ${i18n.baseText('instanceAi.onboarding.recommended')}`
+											: model.name
+									"
+								/>
+							</N8nSelect>
+							<N8nInput
+								v-else
+								id="assistant-model-name"
+								v-model="modelName"
+								class="ph-no-capture"
+								:disabled="modelNameLocked || readOnly"
+								:placeholder="modelNameLocked ? STATIC_SECRET_MASK : 'qwen3-coder'"
+								:spellcheck="false"
+								:data-test-id="
+									surface === 'settings' ? 'n8n-agent-model-name-input' : 'assistant-model-name'
+								"
+							/>
+						</N8nInputLabel>
+						<N8nText
+							v-if="modelProvider === 'anthropic' && !modelNameLocked"
+							step="xs"
+							color="text-light"
+							:class="$style.fieldHint"
+						>
+							{{ i18n.baseText('instanceAi.onboarding.model.anthropicHint') }}
+						</N8nText>
+
+						<N8nInputLabel
+							v-if="showModelApiFormat"
+							:class="$style.compactLabel"
+							:label="i18n.baseText('instanceAi.onboarding.model.apiFormat.label')"
+							input-name="assistant-model-api-format"
+						>
+							<N8nInput
+								v-if="modelApiFormatLocked"
+								id="assistant-model-api-format"
+								:model-value="STATIC_SECRET_MASK"
+								disabled
+								data-test-id="assistant-model-api-format"
+							/>
+							<N8nSelect2
+								v-else
+								id="assistant-model-api-format"
+								:model-value="modelApiFormat"
+								:items="modelApiFormatItems"
+								size="large"
+								:aria-label="i18n.baseText('instanceAi.onboarding.model.apiFormat.label')"
+								data-test-id="assistant-model-api-format"
+								@update:model-value="selectModelApiFormat"
+							/>
+						</N8nInputLabel>
+						<N8nText
+							v-if="showModelApiFormat && !modelApiFormatLocked"
+							step="xs"
+							color="text-light"
+							:class="$style.fieldHint"
+						>
+							{{ i18n.baseText('instanceAi.onboarding.model.apiFormat.hint') }}
+						</N8nText>
+					</div>
+
+					<N8nCallout v-if="customEndpointEditable" theme="warning" icon="triangle-alert">
+						{{ i18n.baseText('instanceAi.onboarding.model.weakModelWarning') }}
+					</N8nCallout>
+				</template>
+
+				<template v-else-if="step === 'sandbox'">
+					<N8nCallout v-if="sandboxEnvManaged" theme="warning">
+						<span>{{ i18n.baseText('instanceAi.onboarding.env.title') }}</span>
+						{{ i18n.baseText('instanceAi.onboarding.env.description') }}
+					</N8nCallout>
+					<N8nInputLabel
+						v-if="showExistingCredentialSelect"
+						:class="$style.compactLabel"
+						:label="i18n.baseText('instanceAi.onboarding.existingConnection.label')"
+						input-name="assistant-existing-sandbox-credential"
+					>
+						<N8nSelect
+							id="assistant-existing-sandbox-credential"
+							:model-value="selectedExistingCredentialId"
+							:teleported="true"
+							:data-test-id="existingCredentialTestId"
+							@update:model-value="selectExistingCredential"
+						>
+							<N8nOption v-if="!readOnly" value="" :label="editableConnectionLabel" />
+							<N8nOption
+								v-for="credential in compatibleCredentials"
+								:key="credential.id"
+								:value="credential.id"
+								:label="existingCredentialLabel(credential)"
+							/>
+						</N8nSelect>
 					</N8nInputLabel>
-					<N8nText
-						v-if="modelProvider === 'anthropic' && !modelNameLocked"
-						step="xs"
-						color="text-light"
-						:class="$style.fieldHint"
+					<N8nRadioGroup
+						v-if="!sandboxEnvManaged && !readOnly && !selectedExistingCredentialId"
+						:model-value="sandboxProvider ?? undefined"
+						orientation="vertical"
+						:class="$style.joinedCards"
+						:data-test-id="surface === 'settings' ? 'n8n-agent-sandbox-provider-select' : undefined"
+						@update:model-value="selectSandboxProvider"
 					>
-						{{ i18n.baseText('instanceAi.onboarding.model.anthropicHint') }}
-					</N8nText>
-				</div>
-
-				<N8nCallout
-					v-if="
-						modelProvider === 'custom' && !modelConnectionLocked && !selectedExistingCredentialId
-					"
-					theme="warning"
-					icon="triangle-alert"
-				>
-					{{ i18n.baseText('instanceAi.onboarding.model.weakModelWarning') }}
-				</N8nCallout>
-			</template>
-
-			<template v-else-if="step === 'sandbox'">
-				<div>
-					<N8nHeading tag="h2" size="large" bold>
-						{{ i18n.baseText('instanceAi.onboarding.sandbox.title') }}
-					</N8nHeading>
-					<N8nText tag="p" :class="$style.description">
-						{{ i18n.baseText('instanceAi.onboarding.sandbox.lede') }}
-					</N8nText>
-				</div>
-				<N8nCallout v-if="sandboxEnvManaged" theme="warning">
-					<span>{{ i18n.baseText('instanceAi.onboarding.env.title') }}</span>
-					{{ i18n.baseText('instanceAi.onboarding.env.description') }}
-				</N8nCallout>
-				<N8nInputLabel
-					v-if="showExistingCredentialSelect"
-					:class="$style.compactLabel"
-					:label="i18n.baseText('instanceAi.onboarding.existingConnection.label')"
-					input-name="assistant-existing-sandbox-credential"
-				>
-					<N8nSelect
-						id="assistant-existing-sandbox-credential"
-						:model-value="selectedExistingCredentialId"
-						:teleported="true"
-						:data-test-id="existingCredentialTestId"
-						@update:model-value="selectExistingCredential"
-					>
-						<N8nOption v-if="!readOnly" value="" :label="editableConnectionLabel" />
-						<N8nOption
-							v-for="credential in compatibleCredentials"
-							:key="credential.id"
-							:value="credential.id"
-							:label="existingCredentialLabel(credential)"
-						/>
-					</N8nSelect>
-				</N8nInputLabel>
-				<N8nRadioGroup
-					v-if="!sandboxEnvManaged && !readOnly && !selectedExistingCredentialId"
-					:model-value="sandboxProvider ?? undefined"
-					orientation="vertical"
-					:class="$style.joinedCards"
-					:data-test-id="surface === 'settings' ? 'n8n-agent-sandbox-provider-select' : undefined"
-					@update:model-value="selectSandboxProvider"
-				>
-					<div
-						v-for="provider in INSTANCE_AI_SANDBOX_PROVIDERS"
-						:key="provider.id"
-						:class="$style.optionCard"
-						:data-test-id="`assistant-sandbox-${provider.id}`"
-						@click="selectSandboxProvider(provider.id)"
-					>
-						<N8nRadioGroupItem
-							:id="`assistant-sandbox-radio-${provider.id}`"
-							:value="provider.id"
-							:aria-label="provider.onboardingLabel"
-							:class="$style.optionControl"
-						/>
-						<span :class="$style.optionCopy">
-							<span :class="$style.optionTitle">
-								<N8nText bold step="sm">{{ provider.onboardingLabel }}</N8nText>
-								<N8nBadge
-									:variant="provider.id === 'n8n-sandbox' ? 'secondary' : 'outline'"
-									:class="$style.optionBadge"
-								>
+						<div
+							v-for="provider in INSTANCE_AI_SANDBOX_PROVIDERS"
+							:key="provider.id"
+							:class="$style.optionCard"
+							:data-test-id="`assistant-sandbox-${provider.id}`"
+							@click="selectSandboxProvider(provider.id)"
+						>
+							<N8nRadioGroupItem
+								:id="`assistant-sandbox-radio-${provider.id}`"
+								:value="provider.id"
+								:aria-label="provider.onboardingLabel"
+								:class="$style.optionControl"
+							/>
+							<span :class="$style.optionCopy">
+								<span :class="$style.optionTitle">
+									<N8nText bold step="sm">{{ provider.onboardingLabel }}</N8nText>
+									<N8nBadge
+										:variant="provider.id === 'n8n-sandbox' ? 'secondary' : 'outline'"
+										:class="$style.optionBadge"
+									>
+										{{
+											provider.id === 'n8n-sandbox'
+												? i18n.baseText('instanceAi.onboarding.sandbox.freeRecommended')
+												: i18n.baseText('instanceAi.onboarding.sandbox.paid')
+										}}
+									</N8nBadge>
+								</span>
+								<N8nText color="text-base" step="sm" :class="$style.optionDescription">
 									{{
 										provider.id === 'n8n-sandbox'
-											? i18n.baseText('instanceAi.onboarding.sandbox.freeRecommended')
-											: i18n.baseText('instanceAi.onboarding.sandbox.paid')
+											? i18n.baseText('instanceAi.onboarding.sandbox.n8nDescription')
+											: i18n.baseText('instanceAi.onboarding.sandbox.daytonaDescription')
 									}}
-								</N8nBadge>
+								</N8nText>
 							</span>
-							<N8nText color="text-base" step="sm" :class="$style.optionDescription">
-								{{
-									provider.id === 'n8n-sandbox'
-										? i18n.baseText('instanceAi.onboarding.sandbox.n8nDescription')
-										: i18n.baseText('instanceAi.onboarding.sandbox.daytonaDescription')
-								}}
-							</N8nText>
-						</span>
-					</div>
-				</N8nRadioGroup>
+						</div>
+					</N8nRadioGroup>
 
-				<div
-					v-if="!sandboxEnvManaged && sandboxProvider === 'n8n-sandbox'"
-					:class="$style.fields"
-					:data-test-id="surface === 'settings' ? 'n8n-agent-sandbox-connection-fields' : undefined"
-				>
-					<N8nText step="xs">
-						{{ i18n.baseText('instanceAi.onboarding.sandbox.installDescription') }}
-						<N8nLink :to="SANDBOX_DOCS_URL" new-window>
-							{{ i18n.baseText('instanceAi.onboarding.sandbox.installLink') }}
-						</N8nLink>
-					</N8nText>
-					<N8nInputLabel
-						:class="$style.compactLabel"
-						:label="i18n.baseText('instanceAi.onboarding.sandbox.serviceUrl')"
-						input-name="assistant-sandbox-url"
-					>
-						<N8nInput
-							id="assistant-sandbox-url"
-							v-model="sandboxServiceUrl"
-							class="ph-no-capture"
-							type="text"
-							autocomplete="off"
-							:spellcheck="false"
-							placeholder="http://sandbox.internal:3200"
-							data-test-id="assistant-sandbox-url"
-						/>
-					</N8nInputLabel>
-					<N8nInputLabel
-						v-if="!selectedExistingCredentialId"
-						:class="$style.compactLabel"
-						:label="i18n.baseText('instanceAi.onboarding.sandbox.apiKey')"
-						input-name="assistant-sandbox-api-key"
-					>
-						<N8nInput
-							id="assistant-sandbox-api-key"
-							v-model="sandboxApiKey"
-							class="ph-no-capture"
-							type="password"
-							autocomplete="off"
-							:spellcheck="false"
-							:placeholder="i18n.baseText('instanceAi.onboarding.sandbox.apiKeyPlaceholder')"
-							:data-test-id="
-								surface === 'settings'
-									? 'n8n-agent-sandbox-api-key-input'
-									: 'assistant-sandbox-api-key'
-							"
-						/>
-					</N8nInputLabel>
-				</div>
-				<div
-					v-else-if="
-						!sandboxEnvManaged &&
-						sandboxProvider === 'daytona' &&
-						!selectedExistingCredentialId &&
-						!isProxyDaytonaSelection
-					"
-					:class="$style.fields"
-					:data-test-id="surface === 'settings' ? 'n8n-agent-sandbox-connection-fields' : undefined"
-				>
-					<N8nInputLabel
-						:class="$style.compactLabel"
-						:label="i18n.baseText('instanceAi.onboarding.sandbox.apiKey')"
-						input-name="assistant-daytona-api-key"
-					>
-						<N8nInput
-							id="assistant-daytona-api-key"
-							v-model="daytonaApiKey"
-							class="ph-no-capture"
-							type="password"
-							autocomplete="off"
-							:spellcheck="false"
-							placeholder="dtn_…"
-							data-test-id="assistant-daytona-api-key"
-						/>
-					</N8nInputLabel>
-					<N8nText step="xs" color="text-light">
-						{{ i18n.baseText('instanceAi.onboarding.sandbox.daytonaKey') }}
-						<N8nLink to="https://app.daytona.io" new-window>
-							{{ i18n.baseText('instanceAi.onboarding.sandbox.daytonaDashboard') }} </N8nLink
-						>.
-					</N8nText>
-				</div>
-			</template>
-
-			<template v-else-if="step === 'search'">
-				<div>
-					<N8nHeading tag="h2" size="large" bold>
-						{{ i18n.baseText('instanceAi.onboarding.search.title') }}
-					</N8nHeading>
-					<N8nText tag="p" :class="$style.description">
-						{{ i18n.baseText('instanceAi.onboarding.search.lede') }}
-					</N8nText>
-				</div>
-				<N8nCallout v-if="searchEnvManaged" theme="warning">
-					<span>{{ i18n.baseText('instanceAi.onboarding.env.title') }}</span>
-					{{ i18n.baseText('instanceAi.onboarding.env.description') }}
-				</N8nCallout>
-				<N8nInputLabel
-					v-if="showExistingCredentialSelect"
-					:class="$style.compactLabel"
-					:label="i18n.baseText('instanceAi.onboarding.existingConnection.label')"
-					input-name="assistant-existing-search-credential"
-				>
-					<N8nSelect
-						id="assistant-existing-search-credential"
-						:model-value="selectedExistingCredentialId"
-						:teleported="true"
-						:data-test-id="existingCredentialTestId"
-						@update:model-value="selectExistingCredential"
-					>
-						<N8nOption v-if="!readOnly" value="" :label="editableConnectionLabel" />
-						<N8nOption
-							v-for="credential in compatibleCredentials"
-							:key="credential.id"
-							:value="credential.id"
-							:label="existingCredentialLabel(credential)"
-						/>
-					</N8nSelect>
-				</N8nInputLabel>
-				<N8nRadioGroup
-					v-if="!searchEnvManaged && !readOnly && !selectedExistingCredentialId"
-					:model-value="searchProvider ?? undefined"
-					orientation="vertical"
-					:class="$style.joinedCards"
-					:data-test-id="surface === 'settings' ? 'n8n-agent-search-provider-select' : undefined"
-					@update:model-value="selectSearchProvider"
-				>
 					<div
-						v-for="provider in [
-							...INSTANCE_AI_SEARCH_PROVIDERS,
-							{
-								id: 'disabled' as const,
-								label: i18n.baseText('instanceAi.onboarding.search.disable'),
-							},
-						]"
-						:key="provider.id"
-						:class="$style.optionCard"
-						:data-test-id="`assistant-search-${provider.id}`"
-						@click="selectSearchProvider(provider.id)"
-					>
-						<N8nRadioGroupItem
-							:id="`assistant-search-radio-${provider.id}`"
-							:value="provider.id"
-							:aria-label="provider.label"
-							:class="$style.optionControl"
-						/>
-						<span :class="$style.optionCopy">
-							<span :class="$style.optionTitle">
-								<N8nText bold step="sm">{{ provider.label }}</N8nText>
-								<N8nBadge
-									v-if="provider.id === 'searxng'"
-									variant="secondary"
-									:class="$style.optionBadge"
-								>
-									{{ i18n.baseText('instanceAi.onboarding.search.free') }}
-								</N8nBadge>
-							</span>
-							<N8nText color="text-base" step="sm" :class="$style.optionDescription">
-								{{
-									provider.id === 'searxng'
-										? i18n.baseText('instanceAi.onboarding.search.searxngDescription')
-										: provider.id === 'brave'
-											? i18n.baseText('instanceAi.onboarding.search.braveDescription')
-											: i18n.baseText('instanceAi.onboarding.search.disabledDescription')
-								}}
-							</N8nText>
-						</span>
-					</div>
-				</N8nRadioGroup>
-				<div
-					v-if="
-						!searchEnvManaged &&
-						!selectedExistingCredentialId &&
-						searchProvider &&
-						searchProvider !== 'disabled'
-					"
-					:class="$style.fields"
-					:data-test-id="surface === 'settings' ? 'n8n-agent-search-connection-fields' : undefined"
-				>
-					<N8nText v-if="searchProvider === 'searxng'" step="xs">
-						{{ i18n.baseText('instanceAi.onboarding.search.installDescription') }}
-						<N8nLink :to="SEARCH_DOCS_URL" new-window>
-							{{ i18n.baseText('instanceAi.onboarding.search.installLink') }} </N8nLink
-						>,
-						{{ i18n.baseText('instanceAi.onboarding.search.searxngInstallSuffix') }}
-					</N8nText>
-					<N8nText v-else step="xs">
-						{{ i18n.baseText('instanceAi.onboarding.search.braveKeyDescription') }}
-						<N8nLink :to="BRAVE_SEARCH_KEYS_URL" new-window>
-							{{ i18n.baseText('instanceAi.onboarding.search.braveKeyLink') }} </N8nLink
-						>,
-						{{ i18n.baseText('instanceAi.onboarding.search.braveKeySuffix') }}
-					</N8nText>
-					<N8nInputLabel
-						:class="$style.compactLabel"
-						:label="
-							searchProvider === 'brave'
-								? i18n.baseText('instanceAi.onboarding.search.apiKey')
-								: i18n.baseText('instanceAi.onboarding.search.instanceUrl')
+						v-if="!sandboxEnvManaged && sandboxProvider === 'n8n-sandbox'"
+						:class="$style.fields"
+						:data-test-id="
+							surface === 'settings' ? 'n8n-agent-sandbox-connection-fields' : undefined
 						"
-						input-name="assistant-search-value"
 					>
-						<N8nInput
-							id="assistant-search-value"
-							v-model="searchInput"
-							class="ph-no-capture"
-							:type="searchProvider === 'brave' ? 'password' : 'text'"
-							autocomplete="off"
-							:spellcheck="false"
-							:placeholder="searchProvider === 'brave' ? 'BSA…' : 'http://searxng.internal:8080'"
-							data-test-id="assistant-search-value"
-						/>
-					</N8nInputLabel>
-				</div>
-			</template>
+						<N8nText step="xs">
+							{{ i18n.baseText('instanceAi.onboarding.sandbox.installDescription') }}
+							<N8nLink :to="SANDBOX_DOCS_URL" new-window>
+								{{ i18n.baseText('instanceAi.onboarding.sandbox.installLink') }}
+							</N8nLink>
+						</N8nText>
+						<N8nInputLabel
+							:class="$style.compactLabel"
+							:label="i18n.baseText('instanceAi.onboarding.sandbox.serviceUrl')"
+							input-name="assistant-sandbox-url"
+						>
+							<N8nInput
+								id="assistant-sandbox-url"
+								v-model="sandboxServiceUrl"
+								class="ph-no-capture"
+								type="text"
+								autocomplete="off"
+								:spellcheck="false"
+								:disabled="readOnly"
+								placeholder="http://sandbox.internal:3200"
+								data-test-id="assistant-sandbox-url"
+							/>
+						</N8nInputLabel>
+						<N8nInputLabel
+							v-if="!selectedExistingCredentialId"
+							:class="$style.compactLabel"
+							:label="i18n.baseText('instanceAi.onboarding.sandbox.apiKey')"
+							input-name="assistant-sandbox-api-key"
+						>
+							<N8nInput
+								id="assistant-sandbox-api-key"
+								v-model="sandboxApiKey"
+								class="ph-no-capture"
+								type="password"
+								autocomplete="off"
+								:spellcheck="false"
+								:placeholder="i18n.baseText('instanceAi.onboarding.sandbox.apiKeyPlaceholder')"
+								:data-test-id="
+									surface === 'settings'
+										? 'n8n-agent-sandbox-api-key-input'
+										: 'assistant-sandbox-api-key'
+								"
+							/>
+						</N8nInputLabel>
+					</div>
+					<div
+						v-else-if="
+							!sandboxEnvManaged &&
+							sandboxProvider === 'daytona' &&
+							!selectedExistingCredentialId &&
+							!isProxyDaytonaSelection
+						"
+						:class="$style.fields"
+						:data-test-id="
+							surface === 'settings' ? 'n8n-agent-sandbox-connection-fields' : undefined
+						"
+					>
+						<N8nInputLabel
+							:class="$style.compactLabel"
+							:label="i18n.baseText('instanceAi.onboarding.sandbox.apiKey')"
+							input-name="assistant-daytona-api-key"
+						>
+							<N8nInput
+								id="assistant-daytona-api-key"
+								v-model="daytonaApiKey"
+								class="ph-no-capture"
+								type="password"
+								autocomplete="off"
+								:spellcheck="false"
+								placeholder="dtn_…"
+								data-test-id="assistant-daytona-api-key"
+							/>
+						</N8nInputLabel>
+						<N8nText step="xs" color="text-light">
+							{{ i18n.baseText('instanceAi.onboarding.sandbox.daytonaKey') }}
+							<N8nLink to="https://app.daytona.io" new-window>
+								{{ i18n.baseText('instanceAi.onboarding.sandbox.daytonaDashboard') }} </N8nLink
+							>.
+						</N8nText>
+					</div>
+				</template>
 
-			<template v-else>
-				<div :class="$style.done">
-					<N8nIcon icon="circle-check" :size="32" :class="$style.successIcon" />
-					<N8nHeading tag="h2" size="large" align="center" bold>
-						{{ i18n.baseText('instanceAi.onboarding.done.title') }}
-					</N8nHeading>
-					<div v-if="!composeFastPath" :class="$style.summary">
-						<button
-							v-for="item in [
+				<template v-else-if="step === 'search'">
+					<N8nCallout v-if="searchEnvManaged" theme="warning">
+						<span>{{ i18n.baseText('instanceAi.onboarding.env.title') }}</span>
+						{{ i18n.baseText('instanceAi.onboarding.env.description') }}
+					</N8nCallout>
+					<N8nInputLabel
+						v-if="showExistingCredentialSelect"
+						:class="$style.compactLabel"
+						:label="i18n.baseText('instanceAi.onboarding.existingConnection.label')"
+						input-name="assistant-existing-search-credential"
+					>
+						<N8nSelect
+							id="assistant-existing-search-credential"
+							:model-value="selectedExistingCredentialId"
+							:teleported="true"
+							:data-test-id="existingCredentialTestId"
+							@update:model-value="selectExistingCredential"
+						>
+							<N8nOption v-if="!readOnly" value="" :label="editableConnectionLabel" />
+							<N8nOption
+								v-for="credential in compatibleCredentials"
+								:key="credential.id"
+								:value="credential.id"
+								:label="existingCredentialLabel(credential)"
+							/>
+						</N8nSelect>
+					</N8nInputLabel>
+					<N8nRadioGroup
+						v-if="!searchEnvManaged && !readOnly && !selectedExistingCredentialId"
+						:model-value="searchProvider ?? undefined"
+						orientation="vertical"
+						:class="$style.joinedCards"
+						:data-test-id="surface === 'settings' ? 'n8n-agent-search-provider-select' : undefined"
+						@update:model-value="selectSearchProvider"
+					>
+						<div
+							v-for="provider in [
+								...INSTANCE_AI_SEARCH_PROVIDERS,
 								{
-									id: 'model' as const,
-									label: i18n.baseText('instanceAi.onboarding.model.label'),
-									description: i18n.baseText('instanceAi.onboarding.model.description'),
-									value: modelValue,
-								},
-								{
-									id: 'sandbox' as const,
-									label: i18n.baseText('instanceAi.onboarding.sandbox.label'),
-									description: i18n.baseText('instanceAi.onboarding.sandbox.description'),
-									value: sandboxValue,
-								},
-								{
-									id: 'search' as const,
-									label: i18n.baseText('instanceAi.onboarding.search.label'),
-									description: i18n.baseText('instanceAi.onboarding.search.description'),
-									value: props.searchValue,
+									id: 'disabled' as const,
+									label: i18n.baseText('instanceAi.onboarding.search.disable'),
 								},
 							]"
-							:key="item.id"
-							type="button"
-							:class="$style.summaryRow"
-							@click="emit('edit', item.id)"
+							:key="provider.id"
+							:class="$style.optionCard"
+							:data-test-id="`assistant-search-${provider.id}`"
+							@click="selectSearchProvider(provider.id)"
 						>
-							<span :class="$style.summaryCopy">
-								<N8nText bold>{{ item.label }}</N8nText>
-								<N8nText step="xs" color="text-light">{{ item.description }}</N8nText>
+							<N8nRadioGroupItem
+								:id="`assistant-search-radio-${provider.id}`"
+								:value="provider.id"
+								:aria-label="provider.label"
+								:class="$style.optionControl"
+							/>
+							<span :class="$style.optionCopy">
+								<span :class="$style.optionTitle">
+									<N8nText bold step="sm">{{ provider.label }}</N8nText>
+									<N8nBadge
+										v-if="provider.id === 'searxng'"
+										variant="secondary"
+										:class="$style.optionBadge"
+									>
+										{{ i18n.baseText('instanceAi.onboarding.search.free') }}
+									</N8nBadge>
+								</span>
+								<N8nText color="text-base" step="sm" :class="$style.optionDescription">
+									{{
+										provider.id === 'searxng'
+											? i18n.baseText('instanceAi.onboarding.search.searxngDescription')
+											: provider.id === 'brave'
+												? i18n.baseText('instanceAi.onboarding.search.braveDescription')
+												: i18n.baseText('instanceAi.onboarding.search.disabledDescription')
+									}}
+								</N8nText>
 							</span>
-							<N8nText step="xs" color="text-light" :class="$style.mono">
-								{{ item.value }}
-							</N8nText>
-							<N8nIcon icon="chevron-right" size="small" color="text-light" />
-						</button>
-					</div>
-					<N8nText size="small" color="text-light" align="center">
-						{{ i18n.baseText('instanceAi.onboarding.done.footnote') }}
-					</N8nText>
-					<N8nButton
-						v-if="composeFastPath"
-						variant="solid"
-						:label="primaryLabel"
-						data-test-id="wizard-primary"
-						:class="$style.inlineDoneAction"
-						@click="handlePrimary"
-					/>
-				</div>
-			</template>
-
-			<Transition name="onboarding-callout">
-				<N8nCallout
-					v-if="success"
-					theme="success"
-					icon="circle-check"
-					data-test-id="assistant-verification-success"
-				>
-					{{ successMessage }}
-				</N8nCallout>
-			</Transition>
-
-			<Transition name="onboarding-callout">
-				<N8nCallout
-					v-if="failure"
-					theme="danger"
-					icon="circle-x"
-					:data-test-id="
-						surface === 'settings'
-							? `${settingsTestPrefix}-credential-test-error`
-							: 'assistant-verification-error'
-					"
-				>
-					<div>
-						{{ i18n.baseText(failureKey) }}
-						<div
-							v-if="failureDetail"
-							:class="$style.failureDetail"
-							data-test-id="assistant-verification-error-details"
-						>
-							{{
-								i18n.baseText('instanceAi.onboarding.verification.errorDetails', {
-									interpolate: { details: failureDetail },
-								})
-							}}
 						</div>
+					</N8nRadioGroup>
+					<div
+						v-if="
+							!searchEnvManaged &&
+							!selectedExistingCredentialId &&
+							searchProvider &&
+							searchProvider !== 'disabled'
+						"
+						:class="$style.fields"
+						:data-test-id="
+							surface === 'settings' ? 'n8n-agent-search-connection-fields' : undefined
+						"
+					>
+						<N8nText v-if="searchProvider === 'searxng'" step="xs">
+							{{ i18n.baseText('instanceAi.onboarding.search.installDescription') }}
+							<N8nLink :to="SEARCH_DOCS_URL" new-window>
+								{{ i18n.baseText('instanceAi.onboarding.search.installLink') }} </N8nLink
+							>,
+							{{ i18n.baseText('instanceAi.onboarding.search.searxngInstallSuffix') }}
+						</N8nText>
+						<N8nText v-else step="xs">
+							{{ i18n.baseText('instanceAi.onboarding.search.braveKeyDescription') }}
+							<N8nLink :to="BRAVE_SEARCH_KEYS_URL" new-window>
+								{{ i18n.baseText('instanceAi.onboarding.search.braveKeyLink') }} </N8nLink
+							>,
+							{{ i18n.baseText('instanceAi.onboarding.search.braveKeySuffix') }}
+						</N8nText>
+						<N8nInputLabel
+							:class="$style.compactLabel"
+							:label="
+								searchProvider === 'brave'
+									? i18n.baseText('instanceAi.onboarding.search.apiKey')
+									: i18n.baseText('instanceAi.onboarding.search.instanceUrl')
+							"
+							input-name="assistant-search-value"
+						>
+							<N8nInput
+								id="assistant-search-value"
+								v-model="searchInput"
+								class="ph-no-capture"
+								:type="searchProvider === 'brave' ? 'password' : 'text'"
+								autocomplete="off"
+								:spellcheck="false"
+								:placeholder="searchProvider === 'brave' ? 'BSA…' : 'http://searxng.internal:8080'"
+								data-test-id="assistant-search-value"
+							/>
+						</N8nInputLabel>
 					</div>
-				</N8nCallout>
-			</Transition>
-		</div>
+				</template>
+
+				<template v-else>
+					<div :class="$style.done">
+						<N8nIcon icon="circle-check" :size="32" :class="$style.successIcon" />
+						<N8nDialogTitle>
+							{{ i18n.baseText('instanceAi.onboarding.done.title') }}
+						</N8nDialogTitle>
+						<div v-if="!composeFastPath" :class="$style.summary">
+							<button
+								v-for="item in [
+									{
+										id: 'model' as const,
+										label: i18n.baseText('instanceAi.onboarding.model.label'),
+										description: i18n.baseText('instanceAi.onboarding.model.description'),
+										value: modelValue,
+									},
+									{
+										id: 'sandbox' as const,
+										label: i18n.baseText('instanceAi.onboarding.sandbox.label'),
+										description: i18n.baseText('instanceAi.onboarding.sandbox.description'),
+										value: sandboxValue,
+									},
+									{
+										id: 'search' as const,
+										label: i18n.baseText('instanceAi.onboarding.search.label'),
+										description: i18n.baseText('instanceAi.onboarding.search.description'),
+										value: props.searchValue,
+									},
+								]"
+								:key="item.id"
+								type="button"
+								:class="$style.summaryRow"
+								@click="emit('edit', item.id)"
+							>
+								<span :class="$style.summaryCopy">
+									<N8nText bold>{{ item.label }}</N8nText>
+									<N8nText step="xs" color="text-light">{{ item.description }}</N8nText>
+								</span>
+								<N8nText step="xs" color="text-light" :class="$style.mono">
+									{{ item.value }}
+								</N8nText>
+								<N8nIcon icon="chevron-right" size="small" color="text-light" />
+							</button>
+						</div>
+						<N8nText size="small" color="text-light" align="center">
+							{{ i18n.baseText('instanceAi.onboarding.done.footnote') }}
+						</N8nText>
+						<N8nButton
+							v-if="composeFastPath"
+							variant="solid"
+							:label="primaryLabel"
+							data-test-id="wizard-primary"
+							:class="$style.inlineDoneAction"
+							@click="handlePrimary"
+						/>
+					</div>
+				</template>
+
+				<Transition name="onboarding-callout">
+					<N8nCallout
+						v-if="success"
+						theme="success"
+						icon="circle-check"
+						data-test-id="assistant-verification-success"
+					>
+						{{ successMessage }}
+					</N8nCallout>
+				</Transition>
+
+				<Transition name="onboarding-callout">
+					<N8nCallout
+						v-if="failure"
+						theme="danger"
+						icon="circle-x"
+						:data-test-id="
+							surface === 'settings'
+								? `${settingsTestPrefix}-credential-test-error`
+								: 'assistant-verification-error'
+						"
+					>
+						<div>
+							{{ i18n.baseText(failureKey) }}
+							<div
+								v-if="failureDetail"
+								:class="$style.failureDetail"
+								data-test-id="assistant-verification-error-details"
+							>
+								{{
+									i18n.baseText('instanceAi.onboarding.verification.errorDetails', {
+										interpolate: { details: failureDetail },
+									})
+								}}
+							</div>
+						</div>
+					</N8nCallout>
+				</Transition>
+			</div>
+		</N8nDialogBody>
 
 		<N8nDialogFooter
 			v-if="!(step === 'done' && composeFastPath)"
@@ -1380,8 +1535,16 @@ const existingCredentialLabel = (credential: InstanceAiProviderConnection) =>
 	overflow-y: auto;
 }
 
+.heading {
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	gap: var(--spacing--2xs);
+	min-width: 0;
+}
+
 .description {
-	margin: var(--spacing--2xs) 0 0;
+	margin: 0;
 	line-height: var(--line-height--lg);
 }
 
@@ -1390,6 +1553,17 @@ const existingCredentialLabel = (credential: InstanceAiProviderConnection) =>
 	flex-direction: column;
 	gap: var(--spacing--xs);
 	min-width: 0;
+}
+
+// The credential fields keep the spacing of the fields around them
+.customEndpointFields {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--xs);
+
+	> form {
+		margin-bottom: 0;
+	}
 }
 
 .compactLabel :global(.n8n-input-label) {
@@ -1547,10 +1721,6 @@ const existingCredentialLabel = (credential: InstanceAiProviderConnection) =>
 	position: relative;
 	align-items: center;
 	justify-content: space-between;
-}
-
-.body + .footer {
-	margin: var(--spacing--sm) calc(var(--spacing--lg) * -1) calc(var(--spacing--lg) * -1);
 	padding: var(--spacing--sm) var(--spacing--md);
 	border-top: var(--border-width--base) var(--border-style--base) var(--border-color--subtle);
 }

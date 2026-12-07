@@ -8,11 +8,15 @@ import {
 	matchGlob,
 	parseFilters,
 	evaluateFilter,
+	parsePolicyConfig,
+	evaluatePolicy,
+	readPolicyContext,
 	formatChangedFilesOutput,
 	runValidate,
 	getChangedFiles,
 	getAddedFiles,
 	getMergeBase,
+	getIncrementalChanges,
 	resolveHeadRef,
 } from '../ci-filter.mjs';
 
@@ -55,6 +59,15 @@ describe('matchGlob', () => {
 	it('scoped package pattern does not match other packages', () => {
 		assert.ok(
 			!matchGlob('packages/@n8n/config/src/index.ts', 'packages/@n8n/task-runner-python/**'),
+		);
+	});
+
+	it('backend module pattern matches packaged module files', () => {
+		assert.ok(
+			matchGlob(
+				'packages/modules/insights/backend/src/insights.service.ts',
+				'packages/modules/*/backend/**',
+			),
 		);
 	});
 
@@ -242,7 +255,7 @@ describe('runtime filter', () => {
 		'!**/CHANGELOG.md',
 		'!**/*.test.ts',
 		'!**/*.spec.ts',
-		'!packages/testing/playwright/**',
+		'!packages/quality/testing/playwright/**',
 		'!packages/frontend/@n8n/storybook/**',
 		'!scripts/agent-setup.mjs',
 		'!scripts/backend-module/**',
@@ -265,7 +278,7 @@ describe('runtime filter', () => {
 
 	it('does not trigger on playwright tests', () => {
 		assert.equal(
-			evaluateFilter(['packages/testing/playwright/tests/x.spec.ts'], runtimePatterns),
+			evaluateFilter(['packages/quality/testing/playwright/tests/x.spec.ts'], runtimePatterns),
 			false,
 		);
 	});
@@ -407,7 +420,13 @@ describe('resolveHeadRef', () => {
 	it('diffs HEAD on every other event', () => {
 		assert.equal(resolveHeadRef('merge_group'), 'HEAD');
 		assert.equal(resolveHeadRef('workflow_dispatch'), 'HEAD');
-		assert.equal(resolveHeadRef(undefined), 'HEAD');
+		const saved = process.env.GITHUB_EVENT_NAME;
+		delete process.env.GITHUB_EVENT_NAME;
+		try {
+			assert.equal(resolveHeadRef(undefined), 'HEAD');
+		} finally {
+			if (saved !== undefined) process.env.GITHUB_EVENT_NAME = saved;
+		}
 	});
 });
 
@@ -672,6 +691,93 @@ describe('getChangedFiles (unrelated histories)', () => {
 
 // --- runValidate ---
 
+// --- getIncrementalChanges ---
+
+describe('getIncrementalChanges', () => {
+	const repoDir = mkdtempSync(join(tmpdir(), 'ci-filter-incremental-'));
+	const remoteDir = mkdtempSync(join(tmpdir(), 'ci-filter-remote-incremental-'));
+	const originalCwd = process.cwd();
+	const git = (args: string[]) =>
+		execFileSync('git', args, { cwd: repoDir, stdio: 'pipe' }).toString().trim();
+	const commitFile = (file: string, content: string, message: string) => {
+		writeFileSync(join(repoDir, file), content);
+		git(['add', '.']);
+		git(['commit', '-m', message]);
+		return git(['rev-parse', 'HEAD']);
+	};
+	let green: string;
+	let head: string;
+
+	before(() => {
+		execFileSync('git', ['init', '--bare', '-b', 'main', remoteDir], { stdio: 'pipe' });
+		git(['init', '-b', 'main']);
+		git(['config', 'user.email', 'test@test.local']);
+		git(['config', 'user.name', 'test']);
+		git(['remote', 'add', 'origin', remoteDir]);
+		commitFile('shared.ts', 'shared\n', 'root');
+		git(['push', 'origin', 'main']);
+
+		git(['checkout', '-b', 'pr-branch']);
+		commitFile('src.ts', 'src\n', 'PR source change');
+		green = commitFile('src.test.ts', 'test\n', 'PR test');
+		commitFile('src.test.ts', 'test\nfix\n', 'Fix the test');
+		head = commitFile('new.test.ts', 'new\n', 'Add a test');
+		process.chdir(repoDir);
+		getChangedFiles('main');
+	});
+
+	after(() => {
+		process.chdir(originalCwd);
+		rmSync(repoDir, { recursive: true, force: true });
+		rmSync(remoteDir, { recursive: true, force: true });
+	});
+
+	it('returns only the files changed after the green commit', () => {
+		const result = getIncrementalChanges(green);
+		assert.deepEqual(result.changedFiles?.sort(), ['new.test.ts', 'src.test.ts']);
+		assert.deepEqual(result.addedFiles, ['new.test.ts']);
+	});
+
+	it('returns no files when the head is the green commit', () => {
+		assert.deepEqual(getIncrementalChanges(head).changedFiles, []);
+	});
+
+	it('rejects a value that is not a full SHA', () => {
+		assert.match(getIncrementalChanges('HEAD~1; rm -rf /').reason ?? '', /not a full commit SHA/);
+	});
+
+	it('rejects a commit that is not in the checkout', () => {
+		assert.match(getIncrementalChanges('0'.repeat(40)).reason ?? '', /not in the checkout/);
+	});
+
+	it('rejects a commit that a force push removed', () => {
+		git(['checkout', '-b', 'rewritten', green + '~1']);
+		const orphan = commitFile('other.ts', 'other\n', 'Rewritten history');
+		git(['checkout', 'pr-branch']);
+		assert.match(getIncrementalChanges(orphan).reason ?? '', /not an ancestor/);
+	});
+
+	it('rejects new commits that include a merge', () => {
+		git(['checkout', '-b', 'with-merge', head]);
+		git(['checkout', '-b', 'side', green]);
+		commitFile('side.ts', 'side\n', 'Side change');
+		git(['checkout', 'with-merge']);
+		git(['merge', '--no-ff', '-m', 'Merge side', 'side']);
+		getChangedFiles('main');
+		assert.match(getIncrementalChanges(green).reason ?? '', /include a merge/);
+		git(['checkout', 'pr-branch']);
+	});
+
+	it('rejects a green commit when the merge base changed', () => {
+		// The base branch now holds a PR commit after the green commit.
+		git(['push', '--force', 'origin', `${head}~1:refs/heads/main`]);
+		getChangedFiles('main');
+		assert.match(getIncrementalChanges(green).reason ?? '', /merge base changed/);
+	});
+});
+
+// --- runValidate ---
+
 describe('runValidate', () => {
 	function runWithResults(jobResults: Record<string, { result: string }>): number | null {
 		const originalEnv = process.env.INPUT_JOB_RESULTS;
@@ -745,6 +851,213 @@ describe('runValidate', () => {
 				lint: { result: 'success' },
 			}),
 			1,
+		);
+	});
+});
+
+// --- Declarative policy config ---
+
+describe('parsePolicyConfig & evaluatePolicy', () => {
+	const sampleYaml = `
+defaults:
+  on: [pull_request]
+  forks: false
+  drafts: true
+
+groups:
+  docs_ignore:
+    - '!**/*.md'
+    - '!LICENSE'
+
+filters:
+  unit:
+    on: [pull_request, merge_group]
+    forks: true
+    paths:
+      - '**'
+      - '@docs_ignore'
+
+  e2e:
+    forks: true
+    drafts: false
+    repo: n8n-io/n8n
+    force_label: force-e2e
+    paths:
+      - packages/cli/**
+
+  engine-e2e:
+    drafts: false
+    repo: n8n-io/n8n
+    force_label: [force-engine-e2e, run-all-e2e]
+    paths:
+      - packages/@n8n/engine/**
+
+  prepare-docker:
+    forks: true
+    repo: n8n-io/n8n
+    any_of: [e2e, engine-e2e]
+`;
+
+	const baseContext = {
+		eventName: 'pull_request',
+		repository: 'n8n-io/n8n',
+		isFork: false,
+		isDraft: false,
+		labels: [],
+	};
+
+	it('supports zero-extra-indent block lists and quoted commas in inline lists', () => {
+		const yaml = `
+filters:
+  a:
+    force_label: ['a,b', 'c',]
+    paths:
+    - '**'
+`;
+		const config = parsePolicyConfig(yaml);
+		assert.deepEqual(config.filters.get('a')?.forceLabels, ['a,b', 'c']);
+		assert.deepEqual(config.filters.get('a')?.paths, ['**']);
+		// Omitting `defaults:` must still fail closed on merge_group and forks
+		assert.deepEqual(config.filters.get('a')?.on, ['pull_request']);
+		assert.equal(config.filters.get('a')?.forks, false);
+	});
+
+	it('expands @group references preserving gitignore order', () => {
+		const config = parsePolicyConfig(sampleYaml);
+		assert.deepEqual(config.filters.get('unit')?.paths, ['**', '!**/*.md', '!LICENSE']);
+	});
+
+	it('applies fail-closed defaults on merge_group and forks', () => {
+		const config = parsePolicyConfig(sampleYaml);
+		const files = ['packages/cli/src/a.ts', 'packages/@n8n/engine/src/b.ts'];
+
+		const mq = evaluatePolicy(config, files, { ...baseContext, eventName: 'merge_group' });
+		assert.deepEqual(mq.results, {
+			unit: true,
+			e2e: false,
+			'engine-e2e': false,
+			'prepare-docker': false,
+		});
+
+		const fork = evaluatePolicy(config, ['packages/@n8n/engine/src/b.ts'], {
+			...baseContext,
+			isFork: true,
+		});
+		assert.deepEqual(fork.results, {
+			unit: true,
+			e2e: false,
+			'engine-e2e': false,
+			'prepare-docker': false,
+		});
+	});
+
+	it('skips drafts when drafts=false unless force_label is present', () => {
+		const config = parsePolicyConfig(sampleYaml);
+		const files = ['packages/cli/src/a.ts'];
+
+		const draft = evaluatePolicy(config, files, { ...baseContext, isDraft: true });
+		assert.equal(draft.results.e2e, false);
+		assert.equal(draft.results['prepare-docker'], false);
+
+		const forced = evaluatePolicy(config, ['README.md'], {
+			...baseContext,
+			isDraft: true,
+			labels: ['force-e2e'],
+		});
+		assert.equal(forced.results.e2e, true);
+		assert.equal(forced.results['prepare-docker'], true);
+
+		// force_label must never bypass event, repo, or fork gates
+		const forcedOnMq = evaluatePolicy(config, ['README.md'], {
+			...baseContext,
+			eventName: 'merge_group',
+			labels: ['force-e2e'],
+		});
+		assert.equal(forcedOnMq.results.e2e, false);
+
+		const forcedEngineOnFork = evaluatePolicy(config, ['README.md'], {
+			...baseContext,
+			isFork: true,
+			labels: ['force-engine-e2e'],
+		});
+		assert.equal(forcedEngineOnFork.results['engine-e2e'], false);
+		assert.equal(forcedEngineOnFork.results['prepare-docker'], false);
+	});
+
+	it('enforces repo restriction and fails closed when context is empty', () => {
+		const config = parsePolicyConfig(sampleYaml);
+		const priv = evaluatePolicy(config, ['packages/cli/src/a.ts'], {
+			...baseContext,
+			repository: 'n8n-io/n8n-private',
+		});
+		assert.equal(priv.results.unit, true);
+		assert.equal(priv.results.e2e, false);
+
+		const emptyCtx = evaluatePolicy(config, ['packages/cli/src/a.ts'], {});
+		assert.equal(emptyCtx.results.unit, false);
+		assert.equal(emptyCtx.results.e2e, false);
+	});
+
+	it('rejects unknown keys, duplicate keys, unknown events, unknown groups, and cycles', () => {
+		assert.throws(
+			() =>
+				parsePolicyConfig('defaults:\n  event: [pull_request]\nfilters:\n  a:\n    paths: ["**"]'),
+			/unknown defaults key "event"/,
+		);
+		assert.throws(
+			() =>
+				parsePolicyConfig('filters:\n  a:\n    forks: true\n    forks: false\n    paths: ["**"]'),
+			/duplicate key "forks"/,
+		);
+		assert.throws(
+			() => parsePolicyConfig('filters:\n  a:\n    events: [pull_request]\n    paths: ["**"]'),
+			/unknown key "events"/,
+		);
+		assert.throws(
+			() => parsePolicyConfig('filters:\n  a:\n    on: [typo_event]\n    paths: ["**"]'),
+			/Unknown event "typo_event"/,
+		);
+		assert.throws(
+			() => parsePolicyConfig('filters:\n  a:\n    paths:\n      - "@missing"'),
+			/Unknown group "@missing"/,
+		);
+		assert.throws(
+			() => parsePolicyConfig('filters:\n  a:\n    any_of: [b]\n  b:\n    any_of: [a]'),
+			/Circular any_of dependency/,
+		);
+		assert.throws(
+			() => parsePolicyConfig('filters:\n  a:\n    forks: true'),
+			/must define "paths" or "any_of"/,
+		);
+	});
+
+	it('readPolicyContext parses GitHub Actions env vars safely', () => {
+		assert.deepEqual(
+			readPolicyContext({
+				INPUT_EVENT_NAME: 'pull_request',
+				INPUT_REPOSITORY: 'n8n-io/n8n',
+				INPUT_IS_FORK: 'true',
+				INPUT_IS_DRAFT: 'false',
+				INPUT_PR_LABELS: '["force-e2e","cla-signed"]',
+			}),
+			{
+				eventName: 'pull_request',
+				repository: 'n8n-io/n8n',
+				isFork: true,
+				isDraft: false,
+				labels: ['force-e2e', 'cla-signed'],
+			},
+		);
+		// merge_group has null PR labels
+		assert.deepEqual(
+			readPolicyContext({
+				INPUT_EVENT_NAME: 'merge_group',
+				INPUT_REPOSITORY: 'n8n-io/n8n',
+				INPUT_IS_FORK: 'false',
+				INPUT_IS_DRAFT: 'false',
+				INPUT_PR_LABELS: 'null',
+			}).labels,
+			[],
 		);
 	});
 });

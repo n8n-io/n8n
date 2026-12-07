@@ -1,13 +1,11 @@
+import { EventService } from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { Container } from '@n8n/di';
 import type { Response } from 'express';
 import { ErrorReporter } from 'n8n-core';
-import { UnexpectedError } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
-import { AuthError } from '@/errors/response-errors/auth.error';
-import { BadRequestError } from '@/errors/response-errors/bad-request.error';
-import { EventService } from '@/events/event.service';
+import { AuthError, BadRequestError, UnexpectedError } from '@n8n/errors';
 import type { AuthlessRequest } from '@/requests';
 
 import { TokenExchangeService } from '../../services/token-exchange.service';
@@ -133,6 +131,7 @@ describe('TokenExchangeController', () => {
 				expiresIn: 900,
 				subject: 'user-123',
 				subjectUserId: 'user-id-123',
+				subjectResolution: 'existing',
 				issuer: 'https://idp.example.com',
 				actor: undefined,
 			};
@@ -181,6 +180,47 @@ describe('TokenExchangeController', () => {
 						issuer: issuedResult.issuer,
 						grantType: TOKEN_EXCHANGE_GRANT_TYPE,
 						clientIp: '127.0.0.1',
+						userId: 'user-id-123',
+						jitProvisioned: false,
+						identityLinked: false,
+					}),
+				);
+			});
+
+			test('emits token-exchange-succeeded event with a subject linked by email', async () => {
+				req.body = validBody;
+				vi.mocked(tokenExchangeService.exchange).mockResolvedValue({
+					...issuedResult,
+					subjectResolution: 'linked',
+				});
+
+				await controller.exchangeToken(req, res);
+
+				expect(eventService.emit).toHaveBeenCalledWith(
+					'token-exchange-succeeded',
+					expect.objectContaining({
+						userId: 'user-id-123',
+						jitProvisioned: false,
+						identityLinked: true,
+					}),
+				);
+			});
+
+			test('emits token-exchange-succeeded event with a just-in-time provisioned subject', async () => {
+				req.body = validBody;
+				vi.mocked(tokenExchangeService.exchange).mockResolvedValue({
+					...issuedResult,
+					subjectResolution: 'provisioned',
+				});
+
+				await controller.exchangeToken(req, res);
+
+				expect(eventService.emit).toHaveBeenCalledWith(
+					'token-exchange-succeeded',
+					expect.objectContaining({
+						userId: 'user-id-123',
+						jitProvisioned: true,
+						identityLinked: false,
 					}),
 				);
 			});

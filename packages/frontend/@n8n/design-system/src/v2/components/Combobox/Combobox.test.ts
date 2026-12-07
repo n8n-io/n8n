@@ -22,6 +22,7 @@ vi.mock('@n8n/design-system/composables/useI18n', () => ({
 	useI18n: () => ({
 		t: (key: string, options?: Record<string, string>) => {
 			const translations = new Map([
+				['combobox.loading', 'Searching'],
 				['combobox.clearSelection', 'Clear selection'],
 				['combobox.showPopup', 'Show popup'],
 				['combobox.placeholder', 'Select an option'],
@@ -41,8 +42,12 @@ beforeAll(() => {
 	Element.prototype.scrollIntoView = vi.fn();
 });
 
-function getComboboxInput(wrapper: ReturnType<typeof render>) {
-	return wrapper.getByRole('combobox');
+function getComboboxInput(wrapper: ReturnType<typeof render>): HTMLInputElement {
+	const input = wrapper.getByRole('combobox');
+	if (!(input instanceof HTMLInputElement)) {
+		throw new Error('Combobox input not found');
+	}
+	return input;
 }
 
 async function getPopoverContainer() {
@@ -543,6 +548,18 @@ describe('v2/components/Combobox', () => {
 			expect(groupElements[1]).not.toHaveAttribute('hidden');
 		});
 
+		it('should emit update:searchTerm as the user types', async () => {
+			const wrapper = render(Combobox, {
+				props: { items: options('Apple', 'Banana'), defaultOpen: true },
+			});
+
+			await userEvent.type(getComboboxInput(wrapper), 'ap');
+
+			await waitFor(() => {
+				expect(wrapper.emitted('update:searchTerm')?.at(-1)).toEqual(['ap']);
+			});
+		});
+
 		it('should not filter items when ignoreFilter is true', async () => {
 			const items: ComboboxItem[] = [
 				{ value: 'apple', label: 'Apple' },
@@ -609,6 +626,45 @@ describe('v2/components/Combobox', () => {
 			}
 		});
 
+		it('should replace the clear button and popup button with a spinner while loading', () => {
+			const wrapper = render(Combobox, {
+				props: {
+					items: options('Option 1'),
+					modelValue: 'Option 1',
+					clearable: true,
+					loading: true,
+				},
+			});
+
+			expect(wrapper.getByRole('status', { name: 'Searching' })).toBeVisible();
+			expect(wrapper.getByTestId('combobox')).toHaveAttribute('aria-busy', 'true');
+			expect(wrapper.queryByRole('button', { name: 'Clear selection' })).not.toBeInTheDocument();
+			expect(wrapper.queryByRole('button', { name: 'Show popup' })).not.toBeInTheDocument();
+		});
+
+		it('should show the spinner inside the tags field while a multiple combobox is loading', () => {
+			const wrapper = render(Combobox, {
+				props: {
+					items: options('Option 1', 'Option 2'),
+					modelValue: ['Option 1'],
+					multiple: true,
+					clearable: true,
+					loading: true,
+				},
+			});
+
+			const status = wrapper.getByRole('status', { name: 'Searching' });
+			const tag = wrapper.getByTestId('tags-input-tag');
+			const tags = tag.parentElement;
+
+			expect(status).toBeVisible();
+			expect(tags?.parentElement).toContainElement(status);
+			expect(tags).not.toContainElement(status);
+			expect(wrapper.getByTestId('combobox')).toHaveAttribute('aria-busy', 'true');
+			expect(wrapper.queryByRole('button', { name: 'Clear selection' })).not.toBeInTheDocument();
+			expect(wrapper.queryByRole('button', { name: 'Show popup' })).not.toBeInTheDocument();
+		});
+
 		it('should emit undefined when clear button is clicked', async () => {
 			const wrapper = render(Combobox, {
 				props: {
@@ -667,12 +723,51 @@ describe('v2/components/Combobox', () => {
 			expect(popover).toBeVisible();
 			expect(input).toHaveValue('Option 1');
 
-			await userEvent.click(wrapper.getByRole('button', { name: 'Clear selection' }));
+			const onKeyDown = vi.fn();
+			window.addEventListener('keydown', onKeyDown);
+			try {
+				await userEvent.click(wrapper.getByRole('button', { name: 'Clear selection' }));
 
-			await waitFor(() => {
-				expect(input).toHaveValue('');
-				expect(document.querySelector('[role="listbox"][data-state="open"]')).toBeNull();
+				await waitFor(() => {
+					expect(input).toHaveValue('');
+					expect(document.querySelector('[role="listbox"][data-state="open"]')).toBeNull();
+				});
+				expect(onKeyDown.mock.calls.some(([event]) => event.key === 'Escape')).toBe(false);
+			} finally {
+				window.removeEventListener('keydown', onKeyDown);
+			}
+		});
+
+		it('should clear a closed combobox without an Escape keydown', async () => {
+			const items = options('Option 1', 'Option 2');
+			const wrapper = render({
+				components: { Combobox },
+				setup() {
+					const value = ref('Option 1');
+					return { value, items };
+				},
+				template: `
+					<Combobox
+						v-model="value"
+						:items="items"
+						clearable
+					/>
+				`,
 			});
+
+			const onKeyDown = vi.fn();
+			window.addEventListener('keydown', onKeyDown);
+			try {
+				await userEvent.click(wrapper.getByRole('button', { name: 'Clear selection' }));
+
+				await waitFor(() => {
+					expect(getComboboxInput(wrapper)).toHaveValue('');
+					expect(document.querySelector('[role="listbox"][data-state="open"]')).toBeNull();
+				});
+				expect(onKeyDown.mock.calls.some(([event]) => event.key === 'Escape')).toBe(false);
+			} finally {
+				window.removeEventListener('keydown', onKeyDown);
+			}
 		});
 
 		it('should refocus the input after clearing with the keyboard', async () => {
@@ -948,6 +1043,108 @@ describe('v2/components/Combobox', () => {
 	});
 
 	describe('events', () => {
+		it.each([
+			['single', false],
+			['multiple', true],
+		])('should focus the input when focusOnInput is called in %s mode', async (_mode, multiple) => {
+			const comboboxRef = ref<{ focusOnInput: () => void } | null>(null);
+			const items = options('Option 1', 'Option 2');
+			const wrapper = render({
+				components: { Combobox },
+				setup() {
+					return { items, comboboxRef, multiple };
+				},
+				template: '<Combobox ref="comboboxRef" :items="items" :multiple="multiple" />',
+			});
+
+			await nextTick();
+			comboboxRef.value?.focusOnInput();
+
+			expect(getComboboxInput(wrapper)).toHaveFocus();
+		});
+
+		it('should select the current label on focus so the next key starts a search', async () => {
+			const user = userEvent.setup();
+			const wrapper = render(Combobox, {
+				props: {
+					items: [
+						{ value: 'ny', label: 'America/New_York' },
+						{ value: 'london', label: 'Europe/London' },
+					],
+					modelValue: 'ny',
+				},
+			});
+
+			const input = getComboboxInput(wrapper);
+			expect(input).toHaveValue('America/New_York');
+
+			input.focus();
+
+			expect(input.selectionStart).toBe(0);
+			expect(input.selectionEnd).toBe('America/New_York'.length);
+
+			await user.keyboard('l');
+
+			expect(input).toHaveValue('l');
+		});
+
+		it('should select the label on the first click and place the caret on the second', async () => {
+			const user = userEvent.setup();
+			const wrapper = render(Combobox, {
+				props: {
+					items: [
+						{ value: 'ny', label: 'America/New_York' },
+						{ value: 'london', label: 'Europe/London' },
+					],
+					modelValue: 'ny',
+				},
+			});
+
+			const input = getComboboxInput(wrapper);
+			await user.click(input);
+
+			expect(input).toHaveFocus();
+			expect(input.selectionStart).toBe(0);
+			expect(input.selectionEnd).toBe('America/New_York'.length);
+
+			await user.click(input);
+
+			expect(input.selectionStart).toBe(input.selectionEnd);
+		});
+
+		it('should leave a preserved search query unselected on focus', async () => {
+			const user = userEvent.setup();
+			const wrapper = render(Combobox, {
+				props: {
+					items: [
+						{ value: 'ny', label: 'America/New_York' },
+						{ value: 'london', label: 'Europe/London' },
+					],
+					modelValue: 'ny',
+					resetSearchTermOnBlur: false,
+				},
+			});
+
+			const input = getComboboxInput(wrapper);
+			input.focus();
+			await user.keyboard('l');
+			expect(input).toHaveValue('l');
+
+			await user.keyboard('{Escape}');
+			input.blur();
+
+			await waitFor(() => {
+				expect(input).toHaveValue('l');
+			});
+
+			input.focus();
+
+			expect(input.selectionStart).toBe(input.selectionEnd);
+
+			await user.keyboard('o');
+			expect(input).toHaveValue('lo');
+		});
+
 		it('should open on focus, close after selection, and emit update:open', async () => {
 			const wrapper = render(Combobox, {
 				props: {

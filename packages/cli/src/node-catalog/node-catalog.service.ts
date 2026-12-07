@@ -3,7 +3,7 @@ import type {
 	NodeRequest,
 	NodeTypeParser,
 } from '@n8n/ai-utilities/node-catalog';
-import { Logger } from '@n8n/backend-common';
+import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import { BUILTIN_NODES_PACKAGES } from '@n8n/constants';
 import { Container, Service } from '@n8n/di';
 import * as fs from 'fs/promises';
@@ -14,9 +14,20 @@ import * as path from 'path';
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import { synthesizeNodeTypeDef } from '@/modules/mcp-registry/synthesize-type-def';
 
+import { getModuleDisabledNodeTypes } from './module-gated-node-types';
 import { findRegistryMatches, type RegistryCandidate } from './registry-lookup';
 
 export type NodeFilter = (nodeId: string) => boolean;
+
+/** Narrows `nodeFilter` so it also rejects `excluded`. Returns `nodeFilter` unchanged when nothing is excluded. */
+const withoutNodeTypes = (
+	nodeFilter: NodeFilter | undefined,
+	excluded: string[],
+): NodeFilter | undefined => {
+	if (excluded.length === 0) return nodeFilter;
+	const excludedSet = new Set(excluded);
+	return (nodeId) => !excludedSet.has(nodeId) && (nodeFilter?.(nodeId) ?? true);
+};
 
 const isBuiltinNodeId = (nodeId: string): boolean =>
 	BUILTIN_NODES_PACKAGES.some((pkg) => nodeId.startsWith(`${pkg}.`));
@@ -96,7 +107,7 @@ export interface NodeTypeDefinitionResult {
 }
 
 interface SearchState {
-	search?: (queries: string[]) => CodeBuilderSearchResult;
+	search?: (queries: string[], nodeFilter?: NodeFilter) => CodeBuilderSearchResult;
 	cache: Map<string, CodeBuilderSearchResult>;
 }
 
@@ -211,6 +222,7 @@ export class NodeCatalogService {
 	constructor(
 		private readonly loadNodesAndCredentials: LoadNodesAndCredentials,
 		private readonly logger: Logger,
+		private readonly moduleRegistry: ModuleRegistry,
 	) {
 		this.loadNodesAndCredentials.addPostProcessor(async () => await this.refreshNodeTypes());
 	}
@@ -264,20 +276,22 @@ export class NodeCatalogService {
 			this.searchStates.set(stateKey, state);
 		}
 
-		const cacheKey = JSON.stringify([...queries].sort());
+		// Agents can be turned on and off at runtime, so the gated-off set is part of the key.
+		const disabledNodeTypes = getModuleDisabledNodeTypes(this.moduleRegistry);
+		const cacheKey = JSON.stringify([disabledNodeTypes, [...queries].sort()]);
 		const cached = state.cache.get(cacheKey);
 		if (cached) return cached;
 
 		if (!state.search) {
 			const { searchCodeBuilderNodes } = await import('@n8n/ai-utilities/node-catalog');
 			const nodeTypeParser = this.getNodeTypeParser();
-			state.search = (searchQueries: string[]) =>
-				nodeFilter
-					? searchCodeBuilderNodes(nodeTypeParser, searchQueries, { nodeFilter })
+			state.search = (searchQueries: string[], filter?: NodeFilter) =>
+				filter
+					? searchCodeBuilderNodes(nodeTypeParser, searchQueries, { nodeFilter: filter })
 					: searchCodeBuilderNodes(nodeTypeParser, searchQueries);
 		}
 
-		const result = state.search(queries);
+		const result = state.search(queries, withoutNodeTypes(nodeFilter, disabledNodeTypes));
 		state.cache.set(cacheKey, result);
 		return result;
 	}
@@ -532,7 +546,10 @@ export class NodeCatalogService {
 
 		if (onDiskIds.length > 0) {
 			const { getNodeTypes } = await import('@n8n/ai-utilities/node-catalog');
-			parts.push(getNodeTypes(onDiskIds, { nodeDefinitionDirs: this.nodeDefinitionDirs }));
+			const pinnedIds = await Promise.all(
+				onDiskIds.map(async (id) => await this.pinDefaultVersion(id)),
+			);
+			parts.push(getNodeTypes(pinnedIds, { nodeDefinitionDirs: this.nodeDefinitionDirs }));
 		}
 
 		if (errors.length > 0) {
@@ -557,6 +574,7 @@ export class NodeCatalogService {
 		const includeUninstalled = Boolean(options.includeUninstalled);
 		if (includeUninstalled) this.expireStaleUninstalledTier();
 
+		request = await this.withDefaultVersion(request);
 		const cacheKey = JSON.stringify([includeUninstalled, request]);
 		const cached = this.getDefinitionCache.get(cacheKey);
 		if (cached) return cached;
@@ -714,12 +732,41 @@ export class NodeCatalogService {
 	}
 
 	/**
+	 * Pin a request without a version to the node's default version when that
+	 * is not its latest. A newer version can be opt-in, so do not offer it by
+	 * default.
+	 */
+	private async withDefaultVersion(
+		request: NodeTypeDefinitionRequest,
+	): Promise<NodeTypeDefinitionRequest> {
+		if (request.version !== undefined) return request;
+		const candidates = this.descriptionsById.get(request.nodeId);
+		if (!candidates?.length) return request;
+
+		const { getDefaultNodeVersion, selectDefaultNodeDescription } = await import(
+			'@n8n/ai-utilities/node-catalog'
+		);
+		const description = selectDefaultNodeDescription(candidates);
+		if (!description) return request;
+		const defaultVersion = getDefaultNodeVersion(description);
+		const latestVersion = Math.max(...candidates.map(maxNodeVersion));
+		return defaultVersion < latestVersion
+			? { ...request, version: String(defaultVersion) }
+			: request;
+	}
+
+	private async pinDefaultVersion(id: NodeRequest): Promise<NodeRequest> {
+		const request = this.toDefinitionRequest(id);
+		const pinned = await this.withDefaultVersion(request);
+		return pinned === request ? id : pinned;
+	}
+
+	/**
 	 * Built-in node IDs resolve through the richer, discriminator-aware on-disk
 	 * type defs; everything else (MCP registry, custom and community nodes) has
 	 * no on-disk artifact and is synthesized from its in-memory description.
-	 * Hidden built-ins (e.g. messageAnAgent, surfaced in search but skipped by
-	 * the build-time generator) are synthesized too — the on-disk lookup would
-	 * report them as not found.
+	 * Hidden (retired) built-ins are skipped by the build-time generator, so
+	 * they are synthesized too — the on-disk lookup would report them as not found.
 	 */
 	private resolvesFromDisk(request: NodeTypeDefinitionRequest): boolean {
 		if (!isBuiltinNodeId(request.nodeId)) return false;

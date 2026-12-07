@@ -2,7 +2,7 @@ import { NodeTestHarness } from '@nodes-testing/node-test-harness';
 import type { Request, Response } from 'express';
 import fs from 'fs/promises';
 import { mock } from 'vitest-mock-extended';
-import type { IWebhookFunctions } from 'n8n-workflow';
+import type { INodeProperties, IWebhookFunctions, NodeParameterValueType } from 'n8n-workflow';
 
 import { Webhook } from '../Webhook.node';
 
@@ -60,6 +60,19 @@ describe('Test Webhook Node', () => {
 				displayOptions: { show: { authentication: ['n8nOAuth2'] } },
 			});
 		});
+
+		it('scopes the oauthClient option to n8nOAuth2 and forbids expressions, as the resolvers read it raw', () => {
+			const options = new Webhook().description.properties.find((p) => p.name === 'options');
+			const oauthClient = (options?.options as INodeProperties[]).find(
+				(o) => o.name === 'oauthClient',
+			);
+
+			expect(oauthClient).toMatchObject({
+				default: 'auto',
+				displayOptions: { show: { '/authentication': ['n8nOAuth2'] } },
+				noDataExpression: true,
+			});
+		});
 	});
 
 	describe('handleFormData', () => {
@@ -68,6 +81,7 @@ describe('Test Webhook Node', () => {
 			nodeHelpers: mock(),
 		});
 		context.getNodeParameter.calledWith('options').mockReturnValue({});
+		context.getNodeParameter.calledWith('authentication', 'none').mockReturnValue('none');
 		context.getNode.calledWith().mockReturnValue({
 			type: 'n8n-nodes-base.webhook',
 			typeVersion: 1.1,
@@ -117,6 +131,7 @@ describe('Test Webhook Node', () => {
 			context.getNodeParameter.mockImplementation((paramName: string) => {
 				if (paramName === 'options') return {};
 				if (paramName === 'responseMode') return 'streaming';
+				if (paramName === 'authentication') return 'none';
 				return undefined;
 			});
 			req.headers = {};
@@ -152,6 +167,7 @@ describe('Test Webhook Node', () => {
 			context.getNodeParameter.mockImplementation((paramName: string) => {
 				if (paramName === 'options') return {};
 				if (paramName === 'responseMode') return 'onReceived';
+				if (paramName === 'authentication') return 'none';
 				return undefined;
 			});
 
@@ -220,10 +236,13 @@ describe('Test Webhook Node', () => {
 			req.query = {};
 			req.method = 'GET';
 			req.body = { hello: 'world' };
+			req.originalUrl = '/webhook/abc';
 			Object.defineProperty(req, 'ips', { value: [], configurable: true });
 			Object.defineProperty(req, 'ip', { value: '127.0.0.1', configurable: true });
 			res.writeHead.mockImplementation(() => res);
 			res.end.mockImplementation(() => res);
+			res.cookie.mockImplementation(() => res);
+			res.clearCookie.mockImplementation(() => res);
 		});
 
 		it('rejects a request with no bearer token and does not establish identity', async () => {
@@ -286,13 +305,59 @@ describe('Test Webhook Node', () => {
 				'good-token',
 				`${WEBHOOK_URL}?method=GET`,
 			);
+			// The resolved user is sealed, so the run never re-verifies the token.
 			expect(context.establishTriggerIdentity).toHaveBeenCalledWith(
 				'good-token',
 				`${WEBHOOK_URL}?method=GET`,
+				'user-1',
 			);
 			expect(result.workflowData).toBeDefined();
 			expect(result.workflowData?.[0][0].json.body).toEqual({ hello: 'world' });
 		});
+
+		// The node's only decision is the mode it hands to `n8nOAuth2Auth`: explicit
+		// `oauthClient` wins, an unset one defaults to auto from typeVersion 2.2 on and
+		// stays bearer-only below, so workflows saved before the option existed keep
+		// 401ing. The heuristics behind each mode are covered on the flow itself.
+		it.each([
+			[2.1, undefined, 401],
+			[2.2, undefined, 302],
+			[2.1, 'auto', 302],
+			[2.1, 'bearer', 401],
+			[2.1, 'browser', 302],
+		])(
+			'answers a tokenless browser GET on a %s node with oauthClient %s with a %s',
+			async (typeVersion, oauthClient, status) => {
+				req.headers.accept = 'text/html';
+				context.getNode.mockReturnValue({
+					type: 'n8n-nodes-base.webhook',
+					typeVersion,
+					name: 'Webhook',
+				} as any);
+				context.getNodeParameter.mockImplementation((paramName: string) => {
+					if (paramName === 'options') return oauthClient ? { oauthClient } : {};
+					if (paramName === 'responseMode') return 'onReceived';
+					if (paramName === 'authentication') return 'n8nOAuth2';
+					if (paramName === 'httpMethod') return 'GET';
+					return undefined;
+				});
+				context.beginN8nOAuth2Flow.mockResolvedValue('https://n8n.test/oauth/authorize?…');
+
+				const result = await node.webhook(context);
+
+				expect(res.writeHead).toHaveBeenCalledWith(status, expect.any(Object));
+				if (status === 302) {
+					expect(context.beginN8nOAuth2Flow).toHaveBeenCalledWith(
+						`${WEBHOOK_URL}?method=GET`,
+						expect.any(Object),
+					);
+				} else {
+					expect(context.beginN8nOAuth2Flow).not.toHaveBeenCalled();
+				}
+				expect(context.establishTriggerIdentity).not.toHaveBeenCalled();
+				expect(result).toEqual({ noWebhookResponse: true });
+			},
+		);
 	});
 
 	describe('sensitiveOutputFields', () => {
@@ -335,6 +400,7 @@ describe('Test Webhook Node', () => {
 				if (paramName === 'options') return runtimeOptions;
 				if (paramName === 'responseMode') return 'onReceived';
 				if (paramName === 'httpMethod') return 'POST';
+				if (paramName === 'authentication') return 'none';
 				return undefined;
 			});
 
@@ -424,5 +490,102 @@ describe('Test Webhook Node', () => {
 			expect(res.writeHead).toHaveBeenCalledWith(403);
 			expect(context.evaluateExpression).not.toHaveBeenCalled();
 		});
+	});
+
+	describe('authentication', () => {
+		const node = new Webhook();
+		let context: ReturnType<typeof mock<IWebhookFunctions>>;
+		let req: ReturnType<typeof mock<Request>>;
+		let res: ReturnType<typeof mock<Response>>;
+
+		const setup = (authentication?: string) => {
+			context = mock<IWebhookFunctions>({ nodeHelpers: mock(), logger: mock() });
+			req = mock<Request>();
+			res = mock<Response>();
+
+			context.getRequestObject.mockReturnValue(req);
+			context.getResponseObject.mockReturnValue(res);
+			context.getHeaderData.mockReturnValue({});
+			context.getChildNodes.mockReturnValue([]);
+			context.getNode.mockReturnValue({
+				id: 'webhook-1',
+				name: 'Webhook',
+				type: 'n8n-nodes-base.webhook',
+				typeVersion: 2,
+				position: [0, 0],
+				parameters: {
+					httpMethod: 'POST',
+					path: 'test-path',
+					...(authentication !== undefined ? { authentication } : {}),
+				},
+			});
+			context.getNodeWebhookUrl
+				.calledWith('default')
+				.mockReturnValue('https://n8n.test/webhook/test-path');
+			context.getMode.mockReturnValue('webhook');
+			context.getNodeParameter.mockImplementation(
+				(paramName: string, fallbackValue?: NodeParameterValueType | object) => {
+					if (paramName === 'options') return {};
+					if (paramName === 'responseMode') return 'onReceived';
+					if (paramName === 'httpMethod') return 'POST';
+					if (paramName === 'authentication') return authentication ?? fallbackValue;
+					return fallbackValue;
+				},
+			);
+
+			req.headers = {};
+			req.params = {};
+			req.query = {};
+			req.method = 'POST';
+			req.body = { message: 'hello' };
+			Object.defineProperty(req, 'ips', { value: [], configurable: true });
+			Object.defineProperty(req, 'ip', { value: '127.0.0.1', configurable: true });
+			res.writeHead.mockImplementation(() => res);
+			res.end.mockImplementation(() => res);
+		};
+
+		afterEach(() => vi.clearAllMocks());
+
+		it.each([
+			['explicit "none"', 'none'],
+			['omitted parameter defaulting to "none"', undefined],
+		])('should return workflowData when authentication is %s', async (_label, authentication) => {
+			setup(authentication);
+
+			const result = await node.webhook(context);
+
+			expect(res.writeHead).not.toHaveBeenCalled();
+			expect(res.end).not.toHaveBeenCalled();
+			expect(result.workflowData).toBeDefined();
+		});
+
+		it('should return 500 without workflowData when basicAuth has no credentials configured', async () => {
+			setup('basicAuth');
+			context.getCredentials.mockRejectedValue(new Error('No credentials'));
+
+			const result = await node.webhook(context);
+
+			expect(result).toEqual({ noWebhookResponse: true });
+			expect(res.writeHead).toHaveBeenCalledWith(500, expect.any(Object));
+			expect(res.end).toHaveBeenCalled();
+		});
+
+		// CAP-729
+		it.each(['unsupportedMode', 'BasicAuth'])(
+			'should return 500 without workflowData when authentication mode "%s" is unsupported',
+			async (authentication) => {
+				setup(authentication);
+				context.getCredentials.mockResolvedValue({
+					user: 'admin',
+					password: 'password',
+				});
+
+				const result = await node.webhook(context);
+
+				expect(result).toEqual({ noWebhookResponse: true });
+				expect(res.writeHead).toHaveBeenCalledWith(500, expect.any(Object));
+				expect(res.end).toHaveBeenCalled();
+			},
+		);
 	});
 });

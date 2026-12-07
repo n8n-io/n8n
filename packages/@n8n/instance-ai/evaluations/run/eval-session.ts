@@ -9,6 +9,8 @@
 // ---------------------------------------------------------------------------
 
 import type {
+	InstanceAiEvalLlmUsage,
+	InstanceAiEvalAgentRunOptions,
 	InstanceAiEvalThreadMemoryResponse,
 	InstanceAiRunDebugResponse,
 } from '@n8n/api-types';
@@ -24,7 +26,15 @@ import {
 } from './build-orchestrator';
 import { createCasePipeline, type CasePipeline } from './case-pipeline';
 import { LaneAllocator } from './lane-allocator';
+import { buildProjectProvider } from './lane-users';
+import type { EvalUsageMeter } from '../../src/utils/eval-usage';
 import type { CliArgs } from '../cli/args';
+import {
+	availableModelCredentialTypes,
+	describeModelResolution,
+	resolveDirectRunAgentModels,
+	type AgentModelResolution,
+} from '../credentials/model-resolver';
 import type { WorkflowTestCaseWithFile } from '../data/workflows';
 import { executeAgentScenario, type AgentScenarioContext } from '../harness/agent-execution';
 import {
@@ -39,6 +49,8 @@ import type { EvalLogger } from '../harness/logger';
 import type { PrebuiltManifest } from '../harness/prebuilt-workflows';
 import { executeScenario } from '../harness/scenario-execution';
 import type { ScenarioSeedContext } from '../harness/seed-tables';
+import { simCaseInfoOf } from '../sim/case-data';
+import { openSimBuildSpace, simOptionsFromArgs } from '../sim/sim-runner';
 import type {
 	BuildExpectationResult,
 	ExecutionScenario,
@@ -70,6 +82,8 @@ export interface EvalSessionConfig {
 	mcpBuildLogDir?: string;
 	mcpBuildSpend: McpBuildSpend[];
 	wrap: TraceWrap;
+	/** OpenRouter's model list (`openrouterModelsForRun`), when it could be read. */
+	openRouterModels?: ReadonlySet<string>;
 }
 
 export interface ResolvedSideBand {
@@ -78,6 +92,8 @@ export interface ResolvedSideBand {
 	 *  builds (no threadId) still attach their outcome-expectation verdicts. */
 	buildExpectations: Map<string, BuildExpectationResult[]>;
 	runDebug: Map<string, InstanceAiRunDebugResponse[]>;
+	/** Keyed by the build-cache key (`iteration:fileSlug`). */
+	harnessUsage: Map<string, InstanceAiEvalLlmUsage[]>;
 }
 
 export interface EvalSession {
@@ -125,16 +141,32 @@ export function createEvalSession(config: EvalSessionConfig): EvalSession {
 
 	// Rows carry only per-scenario fields. The build-side fields (conversation,
 	// expectations, declared credentials) are sourced locally, keyed by fileSlug.
+	// A case that runs its seeded Agents directly runs them on their own model
+	// (credentials/model-resolver.ts); the build and the rows see the resolved case.
 	const testCaseByFileSlug = new Map<string, WorkflowTestCase>();
 	const slugByTestCase = new Map<WorkflowTestCase, string>();
+	const agentModelResolutionsByFileSlug = new Map<string, AgentModelResolution[]>();
+	const availableModelKeys = availableModelCredentialTypes();
 	for (const { testCase, fileSlug } of testCasesWithFiles) {
-		testCaseByFileSlug.set(fileSlug, testCase);
+		const resolved = resolveForSession(fileSlug, () =>
+			resolveDirectRunAgentModels(testCase, availableModelKeys, {
+				openRouterModels: config.openRouterModels,
+			}),
+		);
+		testCaseByFileSlug.set(fileSlug, resolved.testCase);
 		slugByTestCase.set(testCase, fileSlug);
+		if (resolved.resolutions.length > 0) {
+			agentModelResolutionsByFileSlug.set(fileSlug, resolved.resolutions);
+			logModelResolutions(logger, fileSlug, resolved.resolutions);
+		}
 	}
+
+	const simOptions = simOptionsFromArgs(args);
 
 	const laneStates: LaneState[] = lanes.map((lane, idx) => {
 		const laneNum = idx + 1;
 		const laneTag = lanes.length > 1 ? ` [lane ${String(laneNum)}/${String(lanes.length)}]` : '';
+		const buildProject = buildProjectProvider(lane);
 		return {
 			runner: lane,
 			laneNum,
@@ -150,9 +182,26 @@ export function createEvalSession(config: EvalSessionConfig): EvalSession {
 					scrubLocalSecretsFromBuild(
 						await buildWorkflow({
 							client: lane.client,
+							// A replay case takes its request from its trace during the build: no accounts before it.
+							...(simOptions && buildArgs.conversation
+								? {
+										openSimBuildSpace: async () =>
+											await openSimBuildSpace(
+												simOptions,
+												lane.client,
+												simCaseInfoOf(
+													{
+														...buildArgs,
+														simSetup: testCaseByFileSlug.get(buildArgs.fileSlug)?.simSetup,
+													},
+													buildArgs.executionScenarios,
+												),
+												logger,
+											),
+									}
+								: {}),
 							conversation: buildArgs.conversation,
 							messageBudget: buildArgs.messageBudget,
-							buildMode: buildArgs.buildMode,
 							promptVersion: buildArgs.promptVersion,
 							requiresMemoryCompaction: buildArgs.requiresMemoryCompaction,
 							allowUserExecution: buildArgs.allowUserExecution,
@@ -160,6 +209,7 @@ export function createEvalSession(config: EvalSessionConfig): EvalSession {
 							seed: buildArgs.seed,
 							executionScenarios: buildArgs.executionScenarios,
 							createdCredentialIds: lane.createdCredentialIds,
+							buildProject,
 							timeoutMs: buildArgs.timeoutMs,
 							preRunWorkflowIds: lane.preRunWorkflowIds,
 							preRunDataTableIds: lane.preRunDataTableIds,
@@ -186,6 +236,9 @@ export function createEvalSession(config: EvalSessionConfig): EvalSession {
 					buildTrace?: BuildResult['buildTrace'];
 					timeoutMs: number;
 					seedContext?: ScenarioSeedContext;
+					fileSlug?: string;
+					simRefs?: Record<string, Record<string, string>>;
+					liveTurn?: string;
 				}) =>
 					await executeScenario(
 						lane.client,
@@ -199,6 +252,17 @@ export function createEvalSession(config: EvalSessionConfig): EvalSession {
 						args.pinAiRoots,
 						execArgs.seedContext,
 						args.outputDir,
+						simOptions
+							? {
+									options: simOptions,
+									caseInfo: simCaseInfoOf(
+										testCaseByFileSlug.get(execArgs.fileSlug ?? ''),
+										testCaseByFileSlug.get(execArgs.fileSlug ?? '')?.executionScenarios,
+										execArgs.liveTurn,
+									),
+									buildRefs: execArgs.simRefs,
+								}
+							: undefined,
 					),
 			),
 			tracedExecuteAgent: wrap(
@@ -211,6 +275,9 @@ export function createEvalSession(config: EvalSessionConfig): EvalSession {
 					buildTrace?: BuildResult['buildTrace'];
 					timeoutMs: number;
 					testCaseName?: string;
+					seedContext?: ScenarioSeedContext;
+					projectId?: string;
+					agentRun?: InstanceAiEvalAgentRunOptions;
 				}) =>
 					await executeAgentScenario(
 						lane.client,
@@ -222,6 +289,9 @@ export function createEvalSession(config: EvalSessionConfig): EvalSession {
 						execArgs.testCaseName,
 						execArgs.buildTrace,
 						args.outputDir,
+						execArgs.seedContext,
+						execArgs.projectId,
+						execArgs.agentRun,
 					),
 			),
 		};
@@ -245,6 +315,7 @@ export function createEvalSession(config: EvalSessionConfig): EvalSession {
 	// Agent config + skills, fetched once per build and shared by every
 	// scenario row of the case (the agent analog of the cached workflow JSON).
 	const agentContextByKey = new Map<string, Promise<AgentScenarioContext>>();
+	const harnessUsageByKey = new Map<string, EvalUsageMeter>();
 
 	const orchestrator = createBuildOrchestrator({
 		args,
@@ -271,6 +342,8 @@ export function createEvalSession(config: EvalSessionConfig): EvalSession {
 		buildExpectationsByKey,
 		agentContextByKey,
 		runDebugByThreadId,
+		harnessUsageByKey,
+		agentModelResolutionsByFileSlug,
 	});
 
 	const resolveSideBand = async (): Promise<ResolvedSideBand> => {
@@ -282,7 +355,10 @@ export function createEvalSession(config: EvalSessionConfig): EvalSession {
 		for (const [threadId, runDebugPromise] of runDebugByThreadId) {
 			runDebug.set(threadId, await runDebugPromise);
 		}
-		return { transcriptByThreadId, buildExpectations, runDebug };
+		const harnessUsage = new Map(
+			[...harnessUsageByKey].map(([key, meter]) => [key, meter.entries()]),
+		);
+		return { transcriptByThreadId, buildExpectations, runDebug, harnessUsage };
 	};
 
 	const drainBuilds = async (): Promise<void> => {
@@ -320,4 +396,26 @@ export function createEvalSession(config: EvalSessionConfig): EvalSession {
 		resolveSideBand,
 		drainBuilds,
 	};
+}
+
+function logModelResolutions(
+	logger: EvalLogger,
+	fileSlug: string,
+	resolutions: AgentModelResolution[],
+): void {
+	for (const resolution of resolutions) {
+		const line = `  [model] ${fileSlug}: ${describeModelResolution(resolution)}`;
+		if (resolution.modelResolution === 'direct') logger.verbose(line);
+		else logger.info(line);
+	}
+}
+
+/** A case the resolver refuses fails the run at load, naming the case. */
+function resolveForSession<T>(fileSlug: string, resolve: () => T): T {
+	try {
+		return resolve();
+	} catch (error) {
+		const message = error instanceof Error ? error.message : String(error);
+		throw new Error(`Case ${fileSlug}: ${message}`);
+	}
 }

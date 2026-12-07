@@ -86,9 +86,19 @@ Primitives, object values, and `valueKey` / `labelKey` mapping are intentionally
 - `dir?: 'ltr' | 'rtl'` Reading direction. When omitted, inherits from `ConfigProvider` or defaults to LTR.
 - `icon?: IconName` Fallback leading icon on the trigger when nothing is selected, or the selected item has no leading visual. In single select, a selected item's `#item-leading` (or its `icon`) is shown on the trigger instead.
 - `clearable?: boolean` When `true`, shows a clear button when a value is selected. Hidden when `disabled` or the value is empty. Default: `false`. The button's accessible name is `t('nds.select.clear')` (`Clear selection`).
-- `sideOffset?: number` Distance in pixels from the trigger. Default: `4`. The dropdown always opens below the trigger at trigger width (`side` / `align` are not exposed).
+- `sideOffset?: number` Distance in pixels from the trigger. Default: `4`. The dropdown always opens below the trigger (`side` is not exposed).
+- `align?: 'start' | 'center' | 'end'` Alignment of the dropdown against the trigger. Default: `start`. Use `end` to line the menu up with the trigger's end edge (the right edge in LTR).
 - `contentClass?: string` Additional CSS class(es) applied to the dropdown content container (portaled).
+- `menuWidth?: 'trigger' | 'content'` How the menu width is chosen. `trigger` matches the trigger width. `content` sizes the menu to its labels and keeps it at least `--spacing--4xl` wide. Default: `trigger`. The content width tokens override either value.
+- `itemOverflow?: 'wrap' | 'truncate'` How a menu item label fits when it is wider than the menu. `truncate` keeps the label on one line and ends it with an ellipsis. `wrap` breaks the label onto more than one line. Default: `truncate`. The trigger label always stays on one line. `N8nSelect2Item` accepts the same prop when the `item` slot replaces the default row.
 
+**Content tokens**
+
+Set a token on the dropdown content, or on an ancestor of the portaled menu, to override `menuWidth`. When a token is unset, the menu uses `menuWidth`.
+
+- `--n8n-select--content-width` Width of the menu. | `trigger`: the trigger width. `content`: `max-content`
+- `--n8n-select--content-min-width` Minimum width of the menu. | `trigger`: the trigger width. `content`: `--spacing--4xl`
+- `--n8n-select--content-max-width` Maximum width of the menu. | `trigger`: the trigger width. `content`: `none`
 
 **UI Props**
 
@@ -116,6 +126,7 @@ Primitives, object values, and `valueKey` / `labelKey` mapping are intentionally
 **Expose**
 
 - `triggerRef` — Reka `SelectTrigger` instance
+- `focus()` — puts the focus on the trigger
 
 
 ### Template usage example
