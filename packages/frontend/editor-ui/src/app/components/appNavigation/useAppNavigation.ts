@@ -524,7 +524,6 @@ export function useAppNavigation() {
 
 	/** The settings pages of a project, as panel links */
 	function settingsPageLinks(
-		project: NavProject,
 		pages: ProjectSettingsPage[],
 		openPageId: string | undefined,
 	): AppNavLink[] {
@@ -553,7 +552,7 @@ export function useAppNavigation() {
 			sections: settingsGroupsFor(project).map((group) => ({
 				id: `project-settings-${group.id}`,
 				title: group.title,
-				links: settingsPageLinks(project, group.pages, openPageId),
+				links: settingsPageLinks(group.pages, openPageId),
 			})),
 		};
 	});
