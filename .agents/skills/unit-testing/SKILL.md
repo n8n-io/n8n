@@ -42,6 +42,29 @@ end and asserts all of its effects: the state while the request is open, the
 state after it, the payload that is sent, the message that the user sees. For a
 guard, test both sides. Use `it.each` for one action over many inputs.
 
+## Before you add a test
+
+1. Find the test file of the unit. If it exists, add your test to it. Do not
+   make a second test file for the same unit.
+2. Read the tests in that file. If a test already covers the behavior that you
+   change, change that test. Do not add a second test for the same behavior.
+3. When you change code, test only the behavior that your diff changes. Do
+   not add tests for code that the diff does not touch.
+4. Each test must catch a bug that no other test catches. If two tests fail
+   for the same bug, keep one.
+
+## Bad tests next to yours
+
+In each `describe` block that you add to or change, fix the bad tests (see
+"Anti-patterns"):
+
+- Replace `toBeDefined` with a check of the value.
+- Give a mock-only test an assertion on an effect that a caller can see. If
+  there is no such effect, delete the test.
+
+Do not change bad tests outside those `describe` blocks. List them in the PR
+description, with the file and the test name.
+
 ## A good test
 
 - It calls a public seam and checks what a caller can observe: a return value,
@@ -96,6 +119,11 @@ Do not write a batch of tests before the code.
 When you write a test after the code, break the line that it guards. Run the
 test and see it fail. Restore the line. If the test stays green, fix it or
 delete it.
+
+Before you open the PR, run `pnpm mutate:diff`. It mutates only the lines that
+your branch changed. For each mutant that survives, add an assertion that
+catches it, or write in the PR why the mutant does not matter. See
+[scripts/mutation-health/README.md](../../../scripts/mutation-health/README.md).
 
 ## Run
 
