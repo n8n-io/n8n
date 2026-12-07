@@ -1,3 +1,4 @@
+import { isRecord } from '@n8n/utils/is-record';
 import type {
 	IDataObject,
 	IExecuteFunctions,
@@ -188,7 +189,15 @@ function parseJson(value: unknown): IDataObject {
 
 function getQuestions(this: IExecuteFunctions, i: number): IDataObject {
 	if (this.getNodeParameter('defineQuestions', i) === 'json') {
-		return parseJson(this.getNodeParameter('questionsJson', i));
+		const questions = parseJson(this.getNodeParameter('questionsJson', i));
+		if (!isRecord(questions)) {
+			throw new NodeOperationError(this.getNode(), 'Questions (JSON) must be an object', {
+				itemIndex: i,
+				description:
+					'Map each question name to a question, e.g. {"is_damaged": {"type": "noul", ...}}',
+			});
+		}
+		return questions;
 	}
 
 	const fields = this.getNodeParameter('questions.values', i, []) as QuestionFields[];

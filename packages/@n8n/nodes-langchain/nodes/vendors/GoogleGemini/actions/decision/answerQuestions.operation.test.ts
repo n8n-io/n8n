@@ -86,4 +86,22 @@ describe('Google Gemini Decision: Answer Questions', () => {
 		);
 		expect(executeFunctionsMock.helpers.httpRequestWithAuthentication).not.toHaveBeenCalled();
 	});
+
+	it('should reject Questions (JSON) that is not an object without sending a request', async () => {
+		executeFunctionsMock.getNodeParameter.mockImplementation((parameter, _itemIndex, fallback) => {
+			const parameters: Record<string, unknown> = {
+				modelId: 'models/gemini-decision-1',
+				inputType: 'text',
+				input,
+				defineQuestions: 'json',
+				questionsJson: 'null',
+			};
+			return parameters[parameter] ?? fallback;
+		});
+
+		await expect(execute.call(executeFunctionsMock, 0)).rejects.toThrow(
+			'Questions (JSON) must be an object',
+		);
+		expect(executeFunctionsMock.helpers.httpRequestWithAuthentication).not.toHaveBeenCalled();
+	});
 });
