@@ -579,16 +579,16 @@ export class ErrorReporter {
 	}
 
 	private scrubStructuredQuery(value: unknown, depth = 0): unknown {
+		if (typeof value === 'string') {
+			return redactText(value, EVENT_REDACTION_OPTIONS).text;
+		}
+
 		if (depth >= MAX_QUERY_SCRUB_DEPTH) {
 			return value !== null && typeof value === 'object' ? DEFAULT_PLACEHOLDER : value;
 		}
 
 		if (value instanceof URLSearchParams) {
 			return this.scrubQueryString(value.toString());
-		}
-
-		if (typeof value === 'string') {
-			return redactText(value, EVENT_REDACTION_OPTIONS).text;
 		}
 
 		if (Array.isArray(value)) {

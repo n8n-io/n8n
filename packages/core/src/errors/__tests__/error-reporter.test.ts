@@ -649,6 +649,14 @@ describe('ErrorReporter', () => {
 				for (let i = 0; i < 9; i++) {
 					deepObject = { next: deepObject };
 				}
+				let depthEightContainer: Record<string, unknown> = {
+					note: 'deep@example.com',
+					safeNum: 42,
+					nestedObj: { hidden: 'secret' },
+				};
+				for (let i = 0; i < 6; i++) {
+					depthEightContainer = { next: depthEightContainer };
+				}
 
 				const structuredQueryEvent = {
 					breadcrumbs: [
@@ -671,6 +679,7 @@ describe('ErrorReporter', () => {
 										safe: 'ok',
 									},
 									deep: deepObject,
+									deepAtLimit: depthEightContainer,
 								},
 							},
 						},
@@ -719,7 +728,31 @@ describe('ErrorReporter', () => {
 						safe: 'ok',
 					},
 				});
-				expect(JSON.stringify(result?.breadcrumbs?.[0]?.data?.['url.query'])).not.toContain('leaf');
+				const serializedStructuredQuery = JSON.stringify(
+					result?.breadcrumbs?.[0]?.data?.['url.query'],
+				);
+				expect(serializedStructuredQuery).not.toContain('leaf');
+				expect(serializedStructuredQuery).not.toContain('deep@example.com');
+				expect(serializedStructuredQuery).not.toContain('hidden');
+				expect(
+					(result?.breadcrumbs?.[0]?.data?.['url.query'] as Record<string, unknown>)?.deepAtLimit,
+				).toEqual({
+					next: {
+						next: {
+							next: {
+								next: {
+									next: {
+										next: {
+											note: '[REDACTED]',
+											safeNum: 42,
+											nestedObj: '[REDACTED]',
+										},
+									},
+								},
+							},
+						},
+					},
+				});
 				expect(result?.breadcrumbs?.[1]?.data?.['url.query']).toEqual([
 					['key', '[REDACTED]'],
 					['sig', '[REDACTED]'],
