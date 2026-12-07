@@ -2,6 +2,7 @@ import { effectScope, ref } from 'vue';
 import {
 	PEEK_CARRY_OVER_WINDOW,
 	PEEK_CLOSE_DELAY,
+	PEEK_EDGE_LINGER,
 	PEEK_OPEN_DELAY,
 	useNavigationPeek,
 } from './useNavigationPeek';
@@ -47,12 +48,12 @@ describe('useNavigationPeek', () => {
 		const { peek } = setup();
 
 		peek.onItemEnter('overview');
-		vi.advanceTimersByTime(PEEK_OPEN_DELAY - 50);
+		vi.advanceTimersByTime(PEEK_OPEN_DELAY / 2);
 		peek.onItemEnter('inbox');
-		vi.advanceTimersByTime(PEEK_OPEN_DELAY - 50);
+		vi.advanceTimersByTime(PEEK_OPEN_DELAY / 2);
 		expect(peek.peekItemId.value).toBeNull();
 
-		vi.advanceTimersByTime(50);
+		vi.advanceTimersByTime(PEEK_OPEN_DELAY / 2);
 		expect(peek.peekItemId.value).toBe('inbox');
 	});
 
@@ -73,6 +74,19 @@ describe('useNavigationPeek', () => {
 
 		peek.onLeave();
 		vi.advanceTimersByTime(PEEK_CLOSE_DELAY - 1);
+		expect(peek.peekItemId.value).toBe('overview');
+
+		vi.advanceTimersByTime(1);
+		expect(peek.peekItemId.value).toBeNull();
+	});
+
+	it('waits longer before it closes when the pointer lingers near the panel', () => {
+		const { peek } = setup();
+		peek.onItemEnter('overview');
+		vi.advanceTimersByTime(PEEK_OPEN_DELAY);
+
+		peek.onLeave({ linger: true });
+		vi.advanceTimersByTime(PEEK_EDGE_LINGER - 1);
 		expect(peek.peekItemId.value).toBe('overview');
 
 		vi.advanceTimersByTime(1);

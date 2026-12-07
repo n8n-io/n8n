@@ -14,6 +14,7 @@ import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from 'vue-rout
 import { StorageSerializers, useEventListener, useLocalStorage } from '@vueuse/core';
 import {
 	N8nIcon,
+	N8nText,
 	N8nTooltip,
 	isBrandIcon,
 	updatedIconSet,
@@ -28,12 +29,10 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { VIEWS } from '@/app/constants';
 import { hasPermission } from '@/app/utils/rbac/permissions';
-import { useGlobalEntityCreation } from '@/app/composables/useGlobalEntityCreation';
 import { promotionEventBus } from '@n8n/frontend-module-promotions';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useFavoritesStore } from '@/app/stores/favorites.store';
 import { useKeybindings } from '@/app/composables/useKeybindings';
-import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHelper';
 import { useDocumentVisibility } from '@/app/composables/useDocumentVisibility';
 import MainSidebarAccountMenu from '@/app/components/MainSidebarAccountMenu.vue';
 import MainSidebarSourceControl from '@/app/components/MainSidebarSourceControl.vue';
@@ -41,6 +40,7 @@ import MainSidebarSourceControl from '@/app/components/MainSidebarSourceControl.
 import McpDiscoveryEntry from '@/experiments/surfaceMcpToClaudeTrialUsers/McpDiscoveryEntry.vue';
 // EOF Experiment cleanup
 import ProjectIcon from '@/features/collaboration/projects/components/ProjectIcon.vue';
+import ProjectSettingsNavSwitch from '@/features/collaboration/projects/components/settingsPrototype/ProjectSettingsNavSwitch.vue';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { sourceControlEventBus } from '@/features/integrations/sourceControl.ee/sourceControl.eventBus';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
@@ -56,6 +56,14 @@ import { useAgentN8nChatThreadsStore } from '@/features/agents/n8nChatPage/n8nCh
 import { loadInboxNavList, useInboxStore } from '@n8n/frontend-module-inbox';
 import AppNavigationPanel from './AppNavigationPanel.vue';
 import ProjectsNavList from './ProjectsNavList.vue';
+import ProjectSwitcher from './ProjectSwitcher.vue';
+import {
+	isPanelStripEnabled,
+	isRailExpanded,
+	isRailGrouped,
+	projectsNavVariant,
+} from './projectsNavVariant';
+import { useCreateProjectAction } from './useCreateProjectAction';
 import {
 	ASSISTANT_ITEM_ID,
 	INBOX_ITEM_ID,
@@ -66,7 +74,7 @@ import {
 	type AppNavProject,
 	type AppNavRailItem,
 } from './useAppNavigation';
-import { useNavigationPeek } from './useNavigationPeek';
+import { PEEK_EDGE_BUFFER, useNavigationPeek } from './useNavigationPeek';
 import { useProjectPinDrag } from './useProjectPinDrag';
 
 const route = useRoute();
@@ -86,29 +94,11 @@ const isInsightsActive = computed(() => route.name === VIEWS.INSIGHTS);
 const projectsStore = useProjectsStore();
 const sourceControlStore = useSourceControlStore();
 
-// Creating a project opens its settings, as the create menu of the old sidebar did.
-const globalEntityCreation = useGlobalEntityCreation();
-const pageRedirectionHelper = usePageRedirectionHelper();
-const showCreateProject = computed(() => projectsStore.isTeamProjectFeatureEnabled);
-// Only the project quota sends the user to the upgrade page. Without permission, or on a
-// protected instance, the create row is disabled and says why.
-const createProjectDisabledReason = computed(() => {
-	if (!projectsStore.hasPermissionToCreateProjects) {
-		return i18n.baseText('projects.create.permissionDenied');
-	}
-	if (sourceControlStore.preferences.branchReadOnly) {
-		return i18n.baseText('readOnlyEnv.cantAdd.project');
-	}
-	return undefined;
-});
-function onCreateProject() {
-	if (createProjectDisabledReason.value) return;
-	if (!projectsStore.hasTeamProjectQuota) {
-		void pageRedirectionHelper.goToUpgrade('rbac', 'upgrade-rbac');
-		return;
-	}
-	void globalEntityCreation.createProject('navigation_rail');
-}
+const {
+	showCreateProject,
+	createProjectDisabledReason,
+	createProject: onCreateProject,
+} = useCreateProjectAction('navigation_rail');
 
 function onInsightsClick() {
 	telemetry.track('User clicked insights link from side menu');
@@ -116,8 +106,18 @@ function onInsightsClick() {
 const uiStore = useUIStore();
 const agentTelemetry = useAgentTelemetry();
 
-const { railItems, activeItemId, isFullViewPage, sectionsFor, railItemById, projects } =
-	useAppNavigation();
+const {
+	railItems,
+	activeItemId,
+	isFullViewPage,
+	sectionsFor,
+	railItemById,
+	projects,
+	favorites,
+	panelOverride,
+	panelProjectFor,
+	switchTarget,
+} = useAppNavigation();
 
 const isExpanded = computed(() => !(uiStore.sidebarMenuCollapsed ?? false));
 
@@ -156,10 +156,83 @@ watch(railItems, (items) => {
 });
 const peek = useNavigationPeek({ enabled: () => !isDocked.value, carryOver: true });
 
+// The project switcher's menu renders outside the navigation. While it is open, the floating
+// panel under it stays, whatever the pointer and focus do.
+const isSwitcherOpen = ref(false);
+function onSwitcherOpen(open: boolean) {
+	isSwitcherOpen.value = open;
+	if (open) {
+		peek.onPanelEnter();
+		return;
+	}
+	// The pointer may have left for the page while the menu was open.
+	void nextTick(() => {
+		if (!navigationRef.value?.matches(':hover')) onNavigationLeave();
+	});
+}
+
+// A pointer that slips just past the floating panel's edges keeps the panel for a while, and
+// one that moves further away closes it at once.
+const floatingRef = useTemplateRef<HTMLElement>('floating');
+const isPointerNearPanel = ref(false);
+
+function isNearPanel(event: MouseEvent) {
+	const rect = floatingRef.value?.getBoundingClientRect();
+	if (!rect) return false;
+	return (
+		event.clientX >= rect.left - PEEK_EDGE_BUFFER &&
+		event.clientX <= rect.right + PEEK_EDGE_BUFFER &&
+		event.clientY >= rect.top - PEEK_EDGE_BUFFER &&
+		event.clientY <= rect.bottom + PEEK_EDGE_BUFFER
+	);
+}
+
+function isOnNavigation(target: EventTarget | null) {
+	return target instanceof Element && target.closest('[data-app-navigation]') !== null;
+}
+
+function onNavigationEnter() {
+	isPointerNearPanel.value = false;
+	peek.onPanelEnter();
+}
+
+function onNavigationLeave(event?: MouseEvent) {
+	if (isSwitcherOpen.value) return;
+	// The part the pointer moves to opens or keeps the panel itself.
+	if (event && isOnNavigation(event.relatedTarget)) return;
+	if (event && !isDocked.value && peek.peekItemId.value !== null) {
+		if (!isNearPanel(event)) {
+			peek.close();
+			return;
+		}
+		isPointerNearPanel.value = true;
+		peek.onLeave({ linger: true });
+		return;
+	}
+	peek.onLeave();
+}
+
+useEventListener(
+	document,
+	'pointermove',
+	(event: PointerEvent) => {
+		if (!isPointerNearPanel.value) return;
+		if (isDocked.value || peek.peekItemId.value === null) {
+			isPointerNearPanel.value = false;
+			return;
+		}
+		if (isOnNavigation(event.target) || isNearPanel(event)) return;
+		isPointerNearPanel.value = false;
+		peek.close();
+	},
+	{ passive: true },
+);
+
 // A panel that keyboard focus opened closes when focus moves to an element outside the
 // navigation, or on Escape. A click on a part that takes no focus, such as the panel title,
 // moves focus to no element, so the panel stays.
 function onFocusOut(event: FocusEvent) {
+	if (isSwitcherOpen.value) return;
 	const next = event.relatedTarget;
 	if (!(next instanceof Node) || navigationRef.value?.contains(next)) return;
 	peek.close();
@@ -184,9 +257,108 @@ const pagelessItemId = computed(() => {
 const selectedItemId = computed(() => pagelessItemId.value ?? activeItemId.value);
 const panelItem = computed(() => railItemById(panelItemId.value));
 const panelSections = computed(() => sectionsFor(panelItem.value?.id));
+/** Only the active item's panel can show another set of pages. */
+const panelArea = computed(() =>
+	panelItem.value?.id === activeItemId.value ? panelOverride.value : null,
+);
+// The grouped item's name is too long for the panel title; its sections name the favorites.
+const panelTitle = computed(() => {
+	if (panelArea.value) return panelArea.value.title;
+	if (panelItem.value?.id === PROJECTS_ITEM_ID) return i18n.baseText('projects.menu.title');
+	return panelItem.value?.label ?? '';
+});
+/** The rail lists every project, and in the rail variant it can show their names too. */
+const isProjectsInRail = computed(() => projectsNavVariant.value === 'rail');
+const showRailLabels = computed(() => isProjectsInRail.value && isRailExpanded.value);
+/**
+ * The project whose pages the panel shows. While the rail shows icons only, the panel title
+ * names the project and switches to another one.
+ */
+const panelProject = computed(() =>
+	isProjectsInRail.value && !isRailExpanded.value
+		? panelProjectFor(panelItem.value?.id)
+		: undefined,
+);
+
+/**
+ * An unpinned panel on a project page can leave the project's pages beside the rail as icons.
+ * The strip shows where the panel went, and hovering it opens the panel of the project's rail
+ * item: its own item, or the grouped Projects item.
+ */
+const stripItemId = computed(() => {
+	if (!isPanelStripEnabled.value || isDocked.value) return null;
+	const itemId = activeItemId.value;
+	return itemId === PROJECTS_ITEM_ID || panelProjectFor(itemId) ? itemId : null;
+});
+const stripProject = computed(() =>
+	stripItemId.value === PROJECTS_ITEM_ID
+		? projects.value.find((project) => project.isCurrent)
+		: panelProjectFor(stripItemId.value),
+);
+const stripLinks = computed(() => {
+	const links = stripProject.value?.links ?? [];
+	return {
+		pages: links.filter((link) => link.id !== VIEWS.PROJECT_SETTINGS),
+		settings: links.find((link) => link.id === VIEWS.PROJECT_SETTINGS),
+	};
+});
+
+function toggleRailLabels() {
+	isRailExpanded.value = !isRailExpanded.value;
+}
+
+async function onSwitchProject(project: AppNavProject) {
+	await router.push(switchTarget(project));
+	// A floating panel follows the project to its rail item, so its pages stay in view.
+	if (!isDocked.value && peek.peekItemId.value !== null && activeItemId.value) {
+		peek.onItemEnter(activeItemId.value);
+	}
+}
+
+async function onOpenFavorite(link: AppNavLink) {
+	if (!link.to) return;
+	onLinkNavigate(link);
+	await router.push(link.to);
+	peek.close();
+}
 
 const mainItems = computed(() => railItems.value.filter((item) => item.group === 'main'));
+const favoriteItems = computed(() => railItems.value.filter((item) => item.group === 'favorite'));
 const projectItems = computed(() => railItems.value.filter((item) => item.group === 'project'));
+
+type RailSection = { id: 'main' | 'favorite' | 'project'; title?: string; items: AppNavRailItem[] };
+/** The main items, then the favorites and projects, which scroll together under a divider. */
+const railBlocks = computed(() => {
+	const lists: RailSection[] = [];
+	if (favoriteItems.value.length > 0) {
+		lists.push({
+			id: 'favorite',
+			title: i18n.baseText('favorites.menu.title'),
+			items: favoriteItems.value,
+		});
+	}
+	const hasCreateRow = isProjectsInRail.value && showCreateProject.value;
+	if (projectItems.value.length > 0 || hasCreateRow || canDropProject.value) {
+		lists.push({
+			id: 'project',
+			title: i18n.baseText('projects.menu.title'),
+			items: projectItems.value,
+		});
+	}
+	const blocks: Array<{ id: 'main' | 'lists'; sections: RailSection[] }> = [];
+	if (mainItems.value.length > 0) {
+		blocks.push({ id: 'main', sections: [{ id: 'main', items: mainItems.value }] });
+	}
+	if (lists.length > 0) blocks.push({ id: 'lists', sections: lists });
+	return blocks;
+});
+
+// An open starred page, such as a workflow, is the selected item, not the project it lives in.
+const hasActiveFavoriteLink = computed(() => favoriteItems.value.some((item) => item.link?.active));
+function isRailItemActive(item: AppNavRailItem) {
+	if (item.link) return item.link.active;
+	return item.id === selectedItemId.value && !hasActiveFavoriteLink.value;
+}
 // Footer items are pages, such as Settings.
 const footerItems = computed(() =>
 	railItems.value.filter(
@@ -220,6 +392,8 @@ function toggle() {
 
 function onRailItemClick(item: AppNavRailItem) {
 	keepProjectsPanel = false;
+	const favoriteLink = item.link && favorites.value.find((entry) => entry.id === item.id)?.link;
+	if (favoriteLink) onLinkNavigate(favoriteLink);
 	if (item.id === ASSISTANT_ITEM_ID) agentTelemetry.trackClickedSidebarItem({ item: 'new_chat' });
 	// An item with a page shows its own panel, even when its page is already open.
 	if (item.to) {
@@ -464,7 +638,7 @@ useEventListener(
 	document,
 	'pointerdown',
 	(event: PointerEvent) => {
-		if (isDocked.value || peek.peekItemId.value === null) return;
+		if (isDocked.value || peek.peekItemId.value === null || isSwitcherOpen.value) return;
 		const target = event.target;
 		if (target instanceof Element && target.closest('[data-app-navigation]')) return;
 		peek.close();
@@ -485,100 +659,183 @@ onBeforeUnmount(() => {
 		ref="navigation"
 		data-app-navigation
 		:data-docked="isDocked"
-		:class="[$style.navigation, { [$style.expanded]: isExpanded }]"
+		:class="[
+			$style.navigation,
+			{ [$style.expanded]: isExpanded, [$style.withRailLabels]: showRailLabels },
+		]"
 		data-test-id="app-navigation"
 		@focusout="onFocusOut"
 		@keydown.esc="peek.close"
 	>
+		<ProjectSettingsNavSwitch />
 		<div
-			:class="$style.rail"
+			:class="[$style.rail, { [$style.railLabeled]: showRailLabels }]"
 			data-test-id="app-nav-rail"
-			@mouseenter="peek.onPanelEnter"
-			@mouseleave="peek.onLeave"
+			@mouseenter="onNavigationEnter"
+			@mouseleave="onNavigationLeave"
 			@dragover="onRailDragOver"
 			@dragleave="onRailDragLeave"
 			@drop="onRailDrop"
 		>
-			<template v-for="group in [mainItems, projectItems]" :key="group[0]?.group">
-				<div
-					v-if="group.length > 0"
-					:ref="group[0].group === 'project' ? setRailProjects : undefined"
-					:class="[$style.railGroup, { [$style.railProjects]: group[0].group === 'project' }]"
-					v-bind="group[0].group === 'project' ? scrollMaskAttrs : {}"
+			<!-- Lines up with the panel's header, and keeps its place whether the rail has names or not. -->
+			<div v-if="isProjectsInRail" :class="$style.railHeader">
+				<N8nTooltip
+					:content="
+						showRailLabels
+							? i18n.baseText('mainSidebar.state.collapse')
+							: i18n.baseText('mainSidebar.state.expand')
+					"
+					placement="right"
+					:show-after="300"
 				>
-					<N8nTooltip
-						v-for="item in group"
-						:key="item.id"
-						:content="item.label"
-						placement="right"
-						:disabled="!isDocked"
-						:show-after="300"
+					<button
+						type="button"
+						:class="[$style.railItem, $style.railToggle]"
+						:aria-label="
+							showRailLabels
+								? i18n.baseText('mainSidebar.state.collapse')
+								: i18n.baseText('mainSidebar.state.expand')
+						"
+						:aria-expanded="showRailLabels"
+						data-test-id="app-nav-rail-toggle"
+						@mouseenter="peek.onLeave()"
+						@click="toggleRailLabels"
 					>
-						<!-- An item without a page, such as Projects, is a button that opens its panel. -->
-						<component
-							:is="item.to ? RouterLink : 'button'"
-							:to="item.to"
-							:type="item.to ? undefined : 'button'"
-							:class="[
-								$style.railItem,
-								{
-									[$style.railItemActive]: item.id === selectedItemId,
-									[$style.railItemPeeked]:
-										item.id !== selectedItemId &&
-										(isDocked ? item.id === dockedItemId : item.id === peek.peekItemId.value),
-								},
-							]"
-							:aria-label="item.label"
-							:aria-current="item.id === activeItemId ? 'page' : undefined"
-							:aria-expanded="item.to ? undefined : isDocked && item.id === dockedItemId"
-							:data-test-id="item.testId"
-							:data-item-id="item.id"
-							@mouseenter="peek.onItemEnter(item.id)"
-							@focus="peek.onItemEnter(item.id)"
-							@click="onRailItemClick(item)"
+						<N8nIcon icon="panel-left" size="large" />
+					</button>
+				</N8nTooltip>
+			</div>
+			<template v-for="block in railBlocks" :key="block.id">
+				<div v-if="block.id === 'lists'" :class="$style.divider" role="separator" />
+				<div
+					:ref="block.id === 'lists' ? setRailProjects : undefined"
+					:class="[$style.railGroup, { [$style.railProjects]: block.id === 'lists' }]"
+					v-bind="block.id === 'lists' ? scrollMaskAttrs : {}"
+				>
+					<template v-for="(section, index) in block.sections" :key="section.id">
+						<div v-if="index > 0 && !showRailLabels" :class="$style.divider" role="separator" />
+						<N8nText
+							v-if="showRailLabels && section.title"
+							tag="div"
+							size="small"
+							bold
+							color="text-light"
+							:class="[$style.railHeading, { [$style.railHeadingAfter]: index > 0 }]"
+							:data-test-id="`app-nav-rail-heading-${section.id}`"
+						>
+							{{ section.title }}
+						</N8nText>
+						<N8nTooltip
+							v-if="
+								section.id === 'project' && isProjectsInRail && showCreateProject && !isRailGrouped
+							"
+							:content="
+								createProjectDisabledReason ?? i18n.baseText('projects.menu.create.project')
+							"
+							placement="right"
+							:disabled="showRailLabels && !createProjectDisabledReason"
+							:show-after="300"
+						>
+							<button
+								type="button"
+								:class="[
+									$style.railItem,
+									{ [$style.railItemDisabled]: createProjectDisabledReason },
+								]"
+								:aria-label="i18n.baseText('projects.menu.create.project')"
+								:aria-disabled="createProjectDisabledReason ? 'true' : undefined"
+								data-test-id="app-nav-create-project"
+								@mouseenter="onNavigationLeave()"
+								@click="onCreateProject"
+							>
+								<ProjectIcon
+									:icon="{ type: 'icon', value: 'plus' }"
+									size="small"
+									border-less
+									color="text-dark"
+								/>
+								<span v-if="showRailLabels" :class="$style.railLabel">
+									{{ i18n.baseText('projects.menu.create.project') }}
+								</span>
+							</button>
+						</N8nTooltip>
+						<N8nTooltip
+							v-for="item in section.items"
+							:key="item.id"
+							:content="item.label"
+							placement="right"
+							:disabled="showRailLabels || (!isDocked && !item.link)"
+							:show-after="300"
+						>
+							<!-- An item without a page, such as Projects, is a button that opens its panel. -->
+							<component
+								:is="item.to ? RouterLink : 'button'"
+								:to="item.to"
+								:type="item.to ? undefined : 'button'"
+								:class="[
+									$style.railItem,
+									{
+										[$style.railItemActive]: isRailItemActive(item),
+										[$style.railItemPeeked]:
+											!isRailItemActive(item) &&
+											(isDocked ? item.id === dockedItemId : item.id === peek.peekItemId.value),
+									},
+								]"
+								:aria-label="item.label"
+								:aria-current="
+									(item.link ? item.link.active : item.id === activeItemId) ? 'page' : undefined
+								"
+								:aria-expanded="item.to ? undefined : isDocked && item.id === dockedItemId"
+								:data-test-id="item.testId"
+								:data-item-id="item.id"
+								@mouseenter="item.link ? peek.onLeave() : peek.onItemEnter(item.id)"
+								@focus="item.link ? peek.close() : peek.onItemEnter(item.id)"
+								@click="onRailItemClick(item)"
+							>
+								<ProjectIcon
+									:icon="railIcon(item.icon, isRailItemActive(item))"
+									size="small"
+									border-less
+									color="text-dark"
+								/>
+								<span v-if="showRailLabels" :class="$style.railLabel">{{ item.label }}</span>
+								<span
+									v-if="item.id === INBOX_ITEM_ID && hasOpenInboxItems"
+									:class="$style.railDot"
+									data-test-id="app-nav-inbox-dot"
+								/>
+							</component>
+						</N8nTooltip>
+						<!-- Shows where a project dragged from the Projects panel lands. -->
+						<div
+							v-if="section.id === 'project' && canDropProject && pinDrag.draggedProject.value"
+							:class="[$style.railItem, $style.dropSlot, { [$style.dropSlotOver]: isDropTarget }]"
+							:aria-label="i18n.baseText('appNavigation.projects.dropHint')"
+							data-test-id="app-nav-drop-slot"
 						>
 							<ProjectIcon
-								:icon="railIcon(item.icon, item.id === selectedItemId)"
+								:icon="pinDrag.draggedProject.value.icon"
 								size="small"
 								border-less
 								color="text-dark"
 							/>
-							<span
-								v-if="item.id === INBOX_ITEM_ID && hasOpenInboxItems"
-								:class="$style.railDot"
-								data-test-id="app-nav-inbox-dot"
-							/>
-						</component>
-					</N8nTooltip>
-					<!-- Shows where a project dragged from the Projects panel lands. -->
-					<div
-						v-if="group[0].group === 'project' && canDropProject && pinDrag.draggedProject.value"
-						:class="[$style.railItem, $style.dropSlot, { [$style.dropSlotOver]: isDropTarget }]"
-						:aria-label="i18n.baseText('appNavigation.projects.dropHint')"
-						data-test-id="app-nav-drop-slot"
-					>
-						<ProjectIcon
-							:icon="pinDrag.draggedProject.value.icon"
-							size="small"
-							border-less
-							color="text-dark"
-						/>
-					</div>
+						</div>
+					</template>
 				</div>
-				<div
-					v-if="group === mainItems && projectItems.length > 0"
-					:class="$style.divider"
-					role="separator"
-				/>
 			</template>
 			<div :class="$style.account">
 				<!-- Experiment cleanup (123_surface_mcp_to_claude_trial_users) -->
-				<McpDiscoveryEntry placement="sidebar" collapsed @mouseenter="peek.onLeave" />
+				<McpDiscoveryEntry
+					placement="sidebar"
+					:collapsed="!showRailLabels"
+					@mouseenter="peek.onLeave()"
+				/>
 				<!-- EOF Experiment cleanup -->
 				<N8nTooltip
 					v-if="isInsightsAvailable"
 					:content="i18n.baseText('mainSidebar.insights')"
 					placement="right"
+					:disabled="showRailLabels"
 					:show-after="300"
 				>
 					<RouterLink
@@ -590,7 +847,7 @@ onBeforeUnmount(() => {
 						:aria-label="i18n.baseText('mainSidebar.insights')"
 						:aria-current="isInsightsActive ? 'page' : undefined"
 						data-test-id="app-nav-insights"
-						@mouseenter="peek.onLeave"
+						@mouseenter="peek.onLeave()"
 						@click="onInsightsClick"
 					>
 						<ProjectIcon
@@ -599,6 +856,9 @@ onBeforeUnmount(() => {
 							border-less
 							color="text-dark"
 						/>
+						<span v-if="showRailLabels" :class="$style.railLabel">
+							{{ i18n.baseText('mainSidebar.insights') }}
+						</span>
 					</RouterLink>
 				</N8nTooltip>
 				<N8nTooltip
@@ -606,7 +866,7 @@ onBeforeUnmount(() => {
 					:key="item.id"
 					:content="item.label"
 					placement="right"
-					:disabled="!isDocked"
+					:disabled="!isDocked || showRailLabels"
 					:show-after="300"
 				>
 					<RouterLink
@@ -632,6 +892,7 @@ onBeforeUnmount(() => {
 							border-less
 							color="text-dark"
 						/>
+						<span v-if="showRailLabels" :class="$style.railLabel">{{ item.label }}</span>
 					</RouterLink>
 				</N8nTooltip>
 				<!-- The lock links to the docs, so the tooltip holds only text. -->
@@ -648,32 +909,106 @@ onBeforeUnmount(() => {
 						:class="$style.readOnly"
 						:aria-label="i18n.baseText('appNavigation.readOnly.tooltip')"
 						data-test-id="read-only-env-icon"
-						@mouseenter="peek.onLeave"
+						@mouseenter="peek.onLeave()"
 					>
 						<N8nIcon icon="lock" size="small" />
 					</a>
 				</N8nTooltip>
 				<MainSidebarSourceControl
 					:class="$style.sourceControl"
-					:is-collapsed="true"
-					@mouseenter="peek.onLeave"
+					:is-collapsed="!showRailLabels"
+					@mouseenter="peek.onLeave()"
 				/>
 				<div :class="$style.divider" role="separator" />
-				<MainSidebarAccountMenu :is-collapsed="true" :show-divider="false" />
+				<MainSidebarAccountMenu :is-collapsed="!showRailLabels" :show-divider="false" rail />
 			</div>
 		</div>
 
+		<!-- Keyboard focus stays on the strip's links, so only the pointer opens the panel from it. -->
+		<nav
+			v-if="stripProject"
+			:class="$style.strip"
+			:aria-label="
+				i18n.baseText('appNavigation.strip.label', { interpolate: { project: stripProject.label } })
+			"
+			data-test-id="app-nav-strip"
+			@mouseenter="stripItemId && peek.onItemEnter(stripItemId)"
+			@mouseleave="onNavigationLeave"
+		>
+			<div :class="$style.stripHeader">
+				<ProjectIcon :icon="stripProject.icon" size="small" />
+			</div>
+			<div :class="$style.railGroup">
+				<RouterLink
+					v-for="link in stripLinks.pages"
+					:key="link.id"
+					:to="link.to ?? ''"
+					:class="[$style.railItem, { [$style.railItemActive]: link.active }]"
+					:aria-label="link.label"
+					:aria-current="link.active ? 'page' : undefined"
+					data-test-id="app-nav-strip-link"
+					@click="onLinkNavigate(link)"
+				>
+					<ProjectIcon
+						:icon="railIcon({ type: 'icon', value: link.icon }, link.active)"
+						size="small"
+						border-less
+						color="text-dark"
+					/>
+				</RouterLink>
+			</div>
+			<template v-if="stripLinks.settings">
+				<div :class="$style.divider" role="separator" />
+				<RouterLink
+					:to="stripLinks.settings.to ?? ''"
+					:class="[$style.railItem, { [$style.railItemActive]: stripLinks.settings.active }]"
+					:aria-label="stripLinks.settings.label"
+					:aria-current="stripLinks.settings.active ? 'page' : undefined"
+					data-test-id="app-nav-strip-link"
+					@click="onLinkNavigate(stripLinks.settings)"
+				>
+					<ProjectIcon
+						:icon="
+							railIcon(
+								{ type: 'icon', value: stripLinks.settings.icon },
+								stripLinks.settings.active,
+							)
+						"
+						size="small"
+						border-less
+						color="text-dark"
+					/>
+				</RouterLink>
+			</template>
+		</nav>
+
 		<div v-if="isDocked && panelItem" :class="$style.docked" data-test-id="app-nav-docked">
 			<AppNavigationPanel
-				:title="panelItem.label"
+				:title="panelTitle"
+				:back="panelArea?.back"
+				:owner="panelItem.id"
 				:show-logo="panelItem.id === ASSISTANT_ITEM_ID"
 				:sections="panelSections"
 				:is-expanded="true"
+				:pinnable="isProjectsInRail"
 				@toggle="toggle"
 				@search="openCommandBar"
 				@navigate="onLinkNavigate"
 				@unfavorite="onUnfavorite"
 			>
+				<template v-if="panelProject" #title>
+					<ProjectSwitcher
+						:project="panelProject"
+						:projects="projects"
+						:favorites="favorites"
+						:show-create="showCreateProject"
+						:create-disabled-reason="createProjectDisabledReason"
+						@select="onSwitchProject"
+						@open="onOpenFavorite"
+						@create="onCreateProject"
+						@update:open="onSwitcherOpen"
+					/>
+				</template>
 				<!-- A slot always counts as given, so the v-if sits on the template. -->
 				<template v-if="panelItem.id === INBOX_ITEM_ID" #default>
 					<InboxNavList />
@@ -681,11 +1016,13 @@ onBeforeUnmount(() => {
 				<template v-else-if="panelItem.id === PROJECTS_ITEM_ID" #default>
 					<ProjectsNavList
 						:projects="projects"
+						:favorites="favorites"
 						:show-create="showCreateProject"
 						:create-disabled-reason="createProjectDisabledReason"
 						@navigate="onLinkNavigate"
 						@create="onCreateProject"
-						@toggle-pin="onTogglePin"
+						@toggle-favorite="onTogglePin"
+						@unfavorite="onUnfavorite"
 					/>
 				</template>
 			</AppNavigationPanel>
@@ -699,21 +1036,38 @@ onBeforeUnmount(() => {
 		>
 			<div
 				v-if="!isDocked && panelItem"
-				:class="$style.floating"
+				ref="floating"
+				:class="[$style.floating, { [$style.floatingFromStrip]: stripProject }]"
 				data-test-id="app-nav-floating"
-				@mouseenter="peek.onPanelEnter"
-				@mouseleave="peek.onLeave"
+				@mouseenter="onNavigationEnter"
+				@mouseleave="onNavigationLeave"
 			>
 				<AppNavigationPanel
-					:title="panelItem.label"
+					:title="panelTitle"
+					:back="panelArea?.back"
+					:owner="panelItem.id"
 					:show-logo="panelItem.id === ASSISTANT_ITEM_ID"
 					:sections="panelSections"
 					:is-expanded="false"
+					:pinnable="isProjectsInRail"
 					@toggle="toggle"
 					@search="openCommandBar"
 					@navigate="onLinkNavigate"
 					@unfavorite="onUnfavorite"
 				>
+					<template v-if="panelProject" #title>
+						<ProjectSwitcher
+							:project="panelProject"
+							:projects="projects"
+							:favorites="favorites"
+							:show-create="showCreateProject"
+							:create-disabled-reason="createProjectDisabledReason"
+							@select="onSwitchProject"
+							@open="onOpenFavorite"
+							@create="onCreateProject"
+							@update:open="onSwitcherOpen"
+						/>
+					</template>
 					<!-- A slot always counts as given, so the v-if sits on the template. -->
 					<template v-if="panelItem.id === INBOX_ITEM_ID" #default>
 						<InboxNavList />
@@ -721,11 +1075,13 @@ onBeforeUnmount(() => {
 					<template v-else-if="panelItem.id === PROJECTS_ITEM_ID" #default>
 						<ProjectsNavList
 							:projects="projects"
+							:favorites="favorites"
 							:show-create="showCreateProject"
 							:create-disabled-reason="createProjectDisabledReason"
 							@navigate="onLinkNavigate"
 							@create="onCreateProject"
-							@toggle-pin="onTogglePin"
+							@toggle-favorite="onTogglePin"
+							@unfavorite="onUnfavorite"
 						/>
 					</template>
 				</AppNavigationPanel>
@@ -740,9 +1096,17 @@ onBeforeUnmount(() => {
 
 // Match the constants in `appNavigation.constants.ts`.
 $rail-width: 52px;
+$rail-width-labeled: 200px;
 $panel-width: 240px;
+// The floating panel opens on hover many times a day, so it lands faster than `snappy`
+// and closes faster still: closing is the app's response, not something to watch.
+$peek-enter-duration: calc(var(--duration--snappy) * 0.75);
+$peek-exit-duration: calc(var(--duration--snappy) * 0.5);
+$peek-easing: var(--easing--ease-out-quint);
 
 .navigation {
+	--app-nav--rail-width: #{$rail-width};
+
 	position: relative;
 	// The rail color shows behind the rounded corners of the docked panel, on every layout.
 	background-color: var(--app-shell--rail--color--background);
@@ -761,6 +1125,101 @@ $panel-width: 240px;
 	width: $rail-width;
 	flex: none;
 	padding-top: var(--spacing--2xs);
+}
+
+// The floating panel opens next to the wider rail.
+.withRailLabels {
+	--app-nav--rail-width: #{$rail-width-labeled};
+}
+
+// The rail with names: each item keeps its icon where it was and gains its name after it.
+.railLabeled {
+	width: $rail-width-labeled;
+	align-items: stretch;
+	padding-inline: calc((#{$rail-width} - var(--spacing--xl)) / 2);
+
+	.railGroup,
+	.account {
+		align-items: stretch;
+	}
+
+	.railItem {
+		width: 100%;
+		justify-content: flex-start;
+		gap: var(--spacing--3xs);
+		padding-inline: var(--spacing--4xs);
+	}
+
+	.railDot {
+		inset-inline-start: calc(var(--spacing--xl) - var(--spacing--3xs) - var(--spacing--2xs));
+		inset-inline-end: auto;
+	}
+
+	.divider {
+		width: auto;
+		margin-inline: var(--spacing--4xs);
+	}
+
+	.readOnly {
+		align-self: center;
+	}
+}
+
+// Names the favorites and the projects while the rail shows names, as the panel names its sections.
+.railHeading {
+	padding: var(--spacing--4xs);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.railHeadingAfter {
+	margin-top: var(--spacing--xs);
+}
+
+// As tall as the panel's header, which the rail's padding would otherwise push down.
+.railHeader {
+	display: flex;
+	align-items: center;
+	flex: none;
+	height: var(--spacing--2xl);
+	margin-top: calc(var(--spacing--2xs) * -1);
+
+	> span {
+		display: flex;
+	}
+}
+
+.railToggle {
+	color: var(--text-color--subtler);
+
+	// A square button, not a full-width row like the items with names.
+	.railLabeled & {
+		width: var(--spacing--xl);
+		justify-content: center;
+		padding-inline: 0;
+	}
+
+	&:hover,
+	&:focus-visible {
+		color: var(--text-color);
+	}
+}
+
+.railLabel {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	text-align: start;
+	color: var(--text-color);
+	font-size: var(--font-size--sm);
+}
+
+.railItemDisabled {
+	opacity: 0.5;
+	cursor: not-allowed;
 }
 
 .railGroup {
@@ -890,8 +1349,8 @@ $panel-width: 240px;
 	gap: var(--spacing--4xs);
 	margin-top: auto;
 	padding-top: var(--spacing--2xs);
-	// Some room under the avatar, so it does not sit on the window's edge.
-	padding-bottom: var(--spacing--3xs);
+	// The same room under the avatar as above the first item.
+	padding-bottom: var(--spacing--2xs);
 }
 
 .docked {
@@ -907,6 +1366,36 @@ $panel-width: 240px;
 	border-inline-end: var(--border-width, 1px) solid var(--border-color--subtle);
 }
 
+// The unpinned panel folded to the rail's width. It forms one surface with the content, as the
+// docked panel does.
+.strip {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	width: $rail-width;
+	flex: none;
+	min-height: 0;
+	overflow-y: auto;
+	scrollbar-width: none;
+	// Balances the hairline on the trailing side, so the icons sit in the middle of the strip.
+	padding-inline-start: var(--border-width, 1px);
+	padding-bottom: var(--spacing--2xs);
+	background-color: var(--app-shell--nav-panel--color--background);
+	border-start-start-radius: var(--app-shell--surface--radius);
+	border-end-start-radius: var(--app-shell--surface--radius);
+	box-shadow: var(--app-shell--surface--shadow);
+	border-inline-end: var(--border-width, 1px) solid var(--border-color--subtle);
+}
+
+// As tall as the panel's header, so the page icons line up with the rail items beside them.
+.stripHeader {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	height: var(--spacing--2xl);
+}
+
 .floating {
 	position: absolute;
 	// Above the content, which sits above the rail to cast its shadow.
@@ -915,7 +1404,7 @@ $panel-width: 240px;
 	--floating-panel--gap: var(--spacing--3xs);
 	top: var(--floating-panel--gap);
 	bottom: var(--floating-panel--gap);
-	inset-inline-start: calc(#{$rail-width} + var(--floating-panel--gap));
+	inset-inline-start: calc(var(--app-nav--rail-width) + var(--floating-panel--gap));
 	width: $panel-width;
 	border: 0.5px solid var(--app-shell--panel--border-color);
 	border-radius: var(--radius--sm);
@@ -924,18 +1413,16 @@ $panel-width: 240px;
 	overflow: hidden;
 }
 
-// Opens on hover many times a day, so the motion stays short and small. It closes faster
-// than it opens: closing is the app's response, not something to watch.
 .floatingEntering {
 	transition:
-		opacity var(--duration--snappy) var(--easing--ease-out-quint),
-		transform var(--duration--snappy) var(--easing--ease-out-quint);
+		opacity $peek-enter-duration $peek-easing,
+		transform $peek-enter-duration $peek-easing;
 }
 
 .floatingLeaving {
 	transition:
-		opacity calc(var(--duration--snappy) * 0.6) var(--easing--ease-out-quint),
-		transform calc(var(--duration--snappy) * 0.6) var(--easing--ease-out-quint);
+		opacity $peek-exit-duration $peek-easing,
+		transform $peek-exit-duration $peek-easing;
 }
 
 .floatingHidden {
@@ -950,6 +1437,34 @@ $panel-width: 240px;
 	}
 }
 
+// Over the strip, the panel takes the strip's place and widens out of it.
+.floatingFromStrip {
+	top: 0;
+	bottom: 0;
+	inset-inline-start: var(--app-nav--rail-width);
+	border: none;
+	border-radius: 0;
+	border-start-start-radius: var(--app-shell--surface--radius);
+	border-end-start-radius: var(--app-shell--surface--radius);
+	border-inline-end: var(--border-width, 1px) solid var(--border-color--subtle);
+	// Leaves room on the trailing side for the shadow.
+	clip-path: inset(0 calc(var(--spacing--2xl) * -1) 0 0);
+
+	&.floatingEntering {
+		transition: clip-path $peek-enter-duration $peek-easing;
+	}
+
+	&.floatingLeaving {
+		transition: clip-path $peek-exit-duration $peek-easing;
+	}
+
+	&.floatingHidden {
+		opacity: 1;
+		transform: none;
+		clip-path: inset(0 calc(100% - #{$rail-width}) 0 0);
+	}
+}
+
 @media (prefers-reduced-motion: reduce) {
 	.railItem,
 	.railDot,
@@ -960,6 +1475,21 @@ $panel-width: 240px;
 	// Keeps the fade, which tells that the panel opens, and drops the movement.
 	.floatingHidden {
 		transform: none;
+	}
+
+	.floatingFromStrip {
+		&.floatingEntering {
+			transition: opacity $peek-enter-duration $peek-easing;
+		}
+
+		&.floatingLeaving {
+			transition: opacity $peek-exit-duration $peek-easing;
+		}
+
+		&.floatingHidden {
+			opacity: 0;
+			clip-path: inset(0 calc(var(--spacing--2xl) * -1) 0 0);
+		}
 	}
 }
 </style>

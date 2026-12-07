@@ -19,6 +19,7 @@ import { DATA_TABLE_DETAILS } from '@/features/core/dataTable/constants';
 import type { RecentChatItem } from '@/features/agents/n8nChatPage/mergeRecentChats';
 import {
 	ASSISTANT_ITEM_ID,
+	FAVORITE_ITEM_PREFIX,
 	INBOX_ITEM_ID,
 	OVERVIEW_ITEM_ID,
 	PROJECTS_ITEM_ID,
@@ -26,6 +27,7 @@ import {
 	projectItemId,
 	useAppNavigation,
 } from './useAppNavigation';
+import { collapsedRailVariant, isRailExpanded, projectsNavVariant } from './projectsNavVariant';
 
 const route = vi.hoisted(() => ({
 	current: { name: '', params: {}, query: {} } as {
@@ -103,6 +105,7 @@ describe('useAppNavigation', () => {
 	let settingsStore: ReturnType<typeof mockedStore<typeof useSettingsStore>>;
 
 	beforeEach(() => {
+		projectsNavVariant.value = 'panel';
 		createTestingPinia();
 		route.current = reactive({ name: VIEWS.WORKFLOWS, params: {}, query: {} });
 		assistantAvailable.value = true;
@@ -186,6 +189,96 @@ describe('useAppNavigation', () => {
 			expect(
 				nav.railItems.value.filter((item) => item.group === 'project').map((i) => i.id),
 			).toEqual([projectItemId('personal-1'), projectItemId('team-a'), projectItemId('team-b')]);
+		});
+
+		describe('with the projects in the rail', () => {
+			beforeEach(() => {
+				projectsNavVariant.value = 'rail';
+				// The server lists the newest favorite first.
+				mockedStore(useFavoritesStore).favorites = [
+					favorite('wf-1', 'workflow', 'Lead scoring'),
+					favorite('team-b', 'project', 'Beta'),
+				];
+			});
+
+			it('lists the favorites above the projects, in the order they were starred', () => {
+				const { nav } = setup();
+				const ids = (group: string) =>
+					nav.railItems.value.filter((item) => item.group === group).map((item) => item.id);
+
+				expect(ids('favorite')).toEqual([
+					projectItemId('team-b'),
+					`${FAVORITE_ITEM_PREFIX}favorite-workflow-wf-1`,
+				]);
+				// A starred project moves up, so it is listed once.
+				expect(ids('project')).toEqual([projectItemId('personal-1'), projectItemId('team-a')]);
+				expect(nav.favorites.value.map((entry) => entry.label)).toEqual(['Beta', 'Lead scoring']);
+			});
+
+			it('leaves the favorites out of the Overview panel', () => {
+				const { nav } = setup();
+
+				expect(nav.sectionsFor(OVERVIEW_ITEM_ID).map((section) => section.id)).toEqual([
+					'overview-pages',
+				]);
+			});
+
+			it('marks a starred page while it is open', () => {
+				route.current.name = VIEWS.WORKFLOW;
+				route.current.params = { workflowId: 'wf-1' };
+				const { nav } = setup();
+
+				expect(nav.railItemById(`${FAVORITE_ITEM_PREFIX}favorite-workflow-wf-1`)?.link).toEqual({
+					active: true,
+				});
+			});
+
+			describe('grouped while the rail shows no names', () => {
+				beforeEach(() => {
+					collapsedRailVariant.value = 'grouped';
+					isRailExpanded.value = false;
+				});
+
+				afterEach(() => {
+					collapsedRailVariant.value = 'icons';
+					isRailExpanded.value = true;
+				});
+
+				it('folds the favorites and projects into one item under the divider', () => {
+					const { nav } = setup();
+
+					expect(nav.railItems.value.map((item) => item.id)).toEqual([
+						ASSISTANT_ITEM_ID,
+						OVERVIEW_ITEM_ID,
+						INBOX_ITEM_ID,
+						PROJECTS_ITEM_ID,
+					]);
+					const grouped = nav.railItemById(PROJECTS_ITEM_ID);
+					expect(grouped?.group).toBe('project');
+					expect(grouped?.label).toBe('Favorites and projects');
+					expect(grouped?.icon).toEqual({ type: 'icon', value: 'box' });
+					// It opens its panel, which still lists the favorites.
+					expect(grouped?.to).toBeUndefined();
+					expect(nav.favorites.value.map((entry) => entry.label)).toEqual(['Beta', 'Lead scoring']);
+				});
+
+				it.each([
+					['a team project', 'team-b'],
+					['the personal project', 'personal-1'],
+				])('selects the grouped item on a page of %s', (_, projectId) => {
+					route.current.name = VIEWS.PROJECTS_WORKFLOWS;
+					route.current.params = { projectId };
+					expect(setup().nav.activeItemId.value).toBe(PROJECTS_ITEM_ID);
+				});
+
+				it('lists the rail with names as before', () => {
+					isRailExpanded.value = true;
+					const { nav } = setup();
+
+					expect(nav.railItemById(PROJECTS_ITEM_ID)).toBeUndefined();
+					expect(nav.railItemById(projectItemId('team-a'))).toBeDefined();
+				});
+			});
 		});
 
 		it('leaves out the Assistant and Inbox when they are not available', () => {
@@ -337,6 +430,8 @@ describe('useAppNavigation', () => {
 			expect(nav.currentLocation.value).toEqual({
 				rootTo: { name: VIEWS.PROJECTS_WORKFLOWS, params: { projectId: 'team-b' } },
 				page: expect.objectContaining({ id: VIEWS.PROJECTS_CREDENTIALS }),
+				pages: nav.projects.value.find((project) => project.id === 'team-b')?.links,
+				project: expect.objectContaining({ id: 'team-b' }),
 			});
 		});
 
@@ -347,7 +442,21 @@ describe('useAppNavigation', () => {
 			expect(nav.currentLocation.value).toEqual({
 				rootTo: { name: VIEWS.HOMEPAGE },
 				page: expect.objectContaining({ id: VIEWS.CREDENTIALS }),
+				pages: nav.sectionsFor(OVERVIEW_ITEM_ID)[0].links,
+				project: undefined,
 			});
+		});
+
+		it('lets the title path switch between the pages of the project in the rail', () => {
+			projectsNavVariant.value = 'rail';
+			route.current.name = VIEWS.PROJECTS_CREDENTIALS;
+			route.current.params = { projectId: 'team-b' };
+			const { nav } = setup();
+
+			const location = nav.currentLocation.value;
+			expect(location?.project?.id).toBe('team-b');
+			expect(location?.pages.map((link) => link.id)).toContain(VIEWS.PROJECTS_WORKFLOWS);
+			expect(location?.pages.find((link) => link.active)?.id).toBe(VIEWS.PROJECTS_CREDENTIALS);
 		});
 
 		it('gives the Projects panel no links, because it shows its own list', () => {
@@ -397,13 +506,18 @@ describe('useAppNavigation', () => {
 				VIEWS.PROJECTS_CREDENTIALS,
 				VIEWS.PROJECTS_EXECUTIONS,
 				VIEWS.PROJECTS_VARIABLES,
-				VIEWS.PROJECT_SETTINGS,
 			]);
 			expect(managed.links[1].to).toEqual({
 				name: PROJECT_AGENTS,
 				params: { projectId: 'team-a' },
 			});
+			// The settings pages open in place under one row.
+			expect(managed.disclosure?.sections[0].links[0].to).toEqual({
+				name: VIEWS.PROJECT_SETTINGS,
+				params: { projectId: 'team-a', section: 'general' },
+			});
 			expect(other.links.map((link) => link.id)).not.toContain(VIEWS.PROJECT_SETTINGS);
+			expect(other.disclosure).toBeUndefined();
 		});
 
 		it('marks a project page active only in its own project', () => {
