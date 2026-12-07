@@ -693,7 +693,7 @@ export class WorkflowTriggerActivator {
 
 		if (failure) {
 			const recording = this.activationErrorsService.register(workflowId, error.message);
-			await this.awaitActivationErrorWrite(recording, workflowId, failedNode.id);
+			await this.awaitActivationErrorWrite(recording, workflowId);
 			// A publication on another main can apply a new version between the read and the record.
 			const recheck = await this.findPublishedAsyncTrigger(workflowId, failedNode).catch(
 				() => failure,
@@ -702,7 +702,7 @@ export class WorkflowTriggerActivator {
 
 			if (!isCurrent) {
 				const clearing = this.activationErrorsService.deregister(workflowId);
-				await this.awaitActivationErrorWrite(clearing, workflowId, failedNode.id);
+				await this.awaitActivationErrorWrite(clearing, workflowId);
 			}
 		}
 
@@ -714,12 +714,7 @@ export class WorkflowTriggerActivator {
 		workflowId: string,
 		failedNode: INode,
 	): Promise<PublishedAsyncTrigger | null> {
-		const read = this.triggerExecutionContextFactory.findPublishedWorkflowData(workflowId);
-		const workflowData = await withTimeout(
-			read,
-			ACTIVATION_ERROR_LOCK_HOLD_MS,
-			() => new OperationalError('Reading the published workflow timed out'),
-		);
+		const workflowData = await this.readPublishedWorkflowUnderLock(workflowId);
 		const publishedNode = workflowData?.nodes.find((candidate) => candidate.id === failedNode.id);
 		const node =
 			publishedNode && !publishedNode.disabled && registrationEqual(publishedNode, failedNode)
@@ -729,12 +724,17 @@ export class WorkflowTriggerActivator {
 		return node && workflowData ? { node, workflowData } : null;
 	}
 
+	private async readPublishedWorkflowUnderLock(workflowId: string): Promise<IWorkflowBase | null> {
+		const read = this.triggerExecutionContextFactory.findPublishedWorkflowData(workflowId);
+		return await withTimeout(
+			read,
+			ACTIVATION_ERROR_LOCK_HOLD_MS,
+			() => new OperationalError('Reading the published workflow timed out'),
+		);
+	}
+
 	/** A stalled cache must not hold the lock, so a write that outlasts the hold ends after the lock is released. */
-	private async awaitActivationErrorWrite(
-		write: Promise<void>,
-		workflowId: string,
-		nodeId: INode['id'],
-	): Promise<void> {
+	private async awaitActivationErrorWrite(write: Promise<void>, workflowId: string): Promise<void> {
 		await withTimeout(
 			write,
 			ACTIVATION_ERROR_LOCK_HOLD_MS,
@@ -742,7 +742,6 @@ export class WorkflowTriggerActivator {
 		).catch((e: unknown) =>
 			this.logger.error('Failed to write the activation error of an async trigger node', {
 				workflowId,
-				nodeId,
 				error: ensureError(e),
 			}),
 		);
@@ -753,15 +752,23 @@ export class WorkflowTriggerActivator {
 	 * The registrar calls it only when none of its nodes of the workflow fail.
 	 */
 	async reportAsyncTriggerRecovered(workflowId: string): Promise<void> {
-		const workflowData =
-			await this.triggerExecutionContextFactory.findPublishedWorkflowData(workflowId);
-		const leaderTriggerNodeIds = this.getNonWebhookTriggerNodeIds(
-			this.getEnabledTriggerNodes(workflowData),
-		);
+		// Under the lock, so a failure report queued before this recovery records first.
+		await this.lifecycleLock.runExclusive({
+			workflowId,
+			fn: async () => {
+				const workflowData = await this.readPublishedWorkflowUnderLock(workflowId);
+				const leaderTriggerNodeIds = this.getNonWebhookTriggerNodeIds(
+					this.getEnabledTriggerNodes(workflowData),
+				);
 
-		if (workflowData && leaderTriggerNodeIds.length === 0) {
-			await this.activationErrorsService.deregister(workflowId);
-		}
+				if (workflowData && leaderTriggerNodeIds.length === 0) {
+					const clearing = this.activationErrorsService.deregister(workflowId);
+					await this.awaitActivationErrorWrite(clearing, workflowId);
+				}
+			},
+			// No abort context; it waits for the lock however long it takes.
+			signal: new AbortController().signal,
+		});
 	}
 
 	private emitTriggerOperation(

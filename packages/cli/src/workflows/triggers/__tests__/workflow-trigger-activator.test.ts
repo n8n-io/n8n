@@ -2671,6 +2671,29 @@ describe('WorkflowTriggerActivator', () => {
 			expect(activationErrorsService.deregister).toHaveBeenCalledExactlyOnceWith('wf-1');
 		});
 
+		test('clears the error of a failure queued on the workflow lock before a later recovery', async () => {
+			const { activator, activationErrorsService, lifecycleLock } = setup(publishedWorkflow());
+			const publication = createDeferredPromise();
+			const held = lifecycleLock.runExclusive({
+				workflowId: 'wf-1',
+				fn: async () => await publication.promise,
+				signal: new AbortController().signal,
+			});
+
+			const failure = activator.reportAsyncTriggerFailure(
+				'wf-1',
+				leasedNode,
+				new Error('lease lost'),
+			);
+			const recovery = activator.reportAsyncTriggerRecovered('wf-1');
+			publication.resolve();
+			await Promise.all([held, failure, recovery]);
+
+			expect(activationErrorsService.deregister.mock.invocationCallOrder[0]).toBeGreaterThan(
+				activationErrorsService.register.mock.invocationCallOrder[0],
+			);
+		});
+
 		test('keeps the activation error on recovery when the workflow also has a leader trigger', async () => {
 			const { activator, activationErrorsService } = setup(
 				publishedWorkflow([leasedNode, node('t', 'trigger')]),
