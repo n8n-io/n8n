@@ -194,5 +194,150 @@ describe('Test Compare Datasets Node utils', () => {
 				},
 			});
 		});
+
+		it('should not match keys that only share a string prefix with a dotted skipField', () => {
+			const inputA: INodeExecutionData[] = [
+				{
+					json: {
+						id: 1,
+						met: 'primitive-prefix',
+						metadata: { kept: true },
+						'meta.stats': { at: 'dotted-prefix' },
+						meta: {
+							stats: { at: 1 },
+							'stats.at': 'paid',
+						},
+					},
+				},
+			];
+			const inputB: INodeExecutionData[] = [{ json: { id: 1 } }];
+
+			const [inAOnly, same, different, inBOnly] = findMatches(
+				inputA,
+				inputB,
+				matchFields,
+				v23Options,
+			);
+
+			expect(inAOnly).toHaveLength(0);
+			expect(same).toHaveLength(0);
+			expect(different).toHaveLength(1);
+			expect(inBOnly).toHaveLength(0);
+
+			expect(different[0].json.different).toEqual({
+				met: { inputA: 'primitive-prefix', inputB: null },
+				metadata: { inputA: { kept: true }, inputB: null },
+				'meta.stats': { inputA: { at: 'dotted-prefix' }, inputB: null },
+				meta: {
+					inputA: {
+						stats: {},
+						'stats.at': 'paid',
+					},
+					inputB: null,
+				},
+			});
+			expect(different[0].json.skipped).toEqual(
+				expect.objectContaining({
+					meta: expect.objectContaining({
+						inputA: {
+							stats: { at: 1 },
+						},
+					}),
+				}),
+			);
+			expect(different[0].json.skipped).not.toHaveProperty('met');
+			expect(different[0].json.skipped).not.toHaveProperty('metadata');
+			expect(different[0].json.skipped).not.toHaveProperty(['meta.stats']);
+		});
+
+		it('should skip nested meta.stats.at rather than a literal top-level meta.stats.at key', () => {
+			const inputA: INodeExecutionData[] = [
+				{
+					json: {
+						id: 1,
+						meta: { stats: { at: 1 } },
+						'meta.stats.at': 'paid',
+					},
+				},
+			];
+			const inputBSame: INodeExecutionData[] = [
+				{
+					json: {
+						id: 1,
+						meta: { stats: { at: 2 } },
+						'meta.stats.at': 'paid',
+					},
+				},
+			];
+			const inputBDifferent: INodeExecutionData[] = [
+				{
+					json: {
+						id: 1,
+						meta: { stats: { at: 2 } },
+						'meta.stats.at': 'pending',
+					},
+				},
+			];
+
+			const [, sameWhenLiteralMatches, differentWhenLiteralMatches] = findMatches(
+				inputA,
+				inputBSame,
+				matchFields,
+				v23Options,
+			);
+			expect(sameWhenLiteralMatches).toHaveLength(1);
+			expect(differentWhenLiteralMatches).toHaveLength(0);
+
+			const [, sameWhenLiteralDiffers, differentWhenLiteralDiffers] = findMatches(
+				inputA,
+				inputBDifferent,
+				matchFields,
+				v23Options,
+			);
+			expect(sameWhenLiteralDiffers).toHaveLength(0);
+			expect(differentWhenLiteralDiffers).toHaveLength(1);
+			expect(differentWhenLiteralDiffers[0].json.different).toEqual({
+				meta: {
+					inputA: { stats: {} },
+					inputB: { stats: {} },
+				},
+				'meta.stats.at': {
+					inputA: 'paid',
+					inputB: 'pending',
+				},
+			});
+			expect(differentWhenLiteralDiffers[0].json.skipped).toEqual({
+				meta: {
+					inputA: { stats: { at: 1 } },
+					inputB: { stats: { at: 2 } },
+				},
+			});
+		});
+
+		it('should keep literal dotted sibling key when the skipped nested path does not exist', () => {
+			const inputA: INodeExecutionData[] = [
+				{
+					json: {
+						id: 1,
+						meta: {
+							'stats.at': 'paid',
+						},
+					},
+				},
+			];
+			const inputB: INodeExecutionData[] = [{ json: { id: 1 } }];
+
+			const [, , different] = findMatches(inputA, inputB, matchFields, v23Options);
+
+			expect(different).toHaveLength(1);
+			expect(different[0].json.different).toEqual({
+				meta: {
+					inputA: {
+						'stats.at': 'paid',
+					},
+					inputB: null,
+				},
+			});
+		});
 	});
 });

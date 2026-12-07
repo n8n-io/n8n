@@ -5,6 +5,7 @@ import intersection from 'lodash/intersection';
 import isEmpty from 'lodash/isEmpty';
 import omit from 'lodash/omit';
 import set from 'lodash/set';
+import toPath from 'lodash/toPath';
 import union from 'lodash/union';
 import unset from 'lodash/unset';
 import type { IDataObject, INodeExecutionData } from 'n8n-workflow';
@@ -87,20 +88,25 @@ function compareItems(
 					[firstInputName, secondInputName] = ['inputA', 'inputB'];
 				}
 
-				if (
-					(options.nodeVersion as number) >= 2.1 &&
-					!options.disableDotNotation &&
-					!skipFields.some((field) => field === key)
-				) {
-					const skippedFieldsWithDotNotation = skipFields.filter(
-						(field) => field.startsWith(key) && field.includes('.'),
-					);
+				const isDotNotationEnabled =
+					(options.nodeVersion as number) >= 2.1 && !options.disableDotNotation;
+				const isWholeKeySkipped = isDotNotationEnabled
+					? !key.includes('.') && skipFields.includes(key)
+					: skipFields.includes(key);
+
+				if (isDotNotationEnabled && !isWholeKeySkipped) {
+					// Parse dotted skipFields into path segments so lodash traverses nested keys instead of matching literal dotted keys
+					const skippedFieldPaths = skipFields
+						.filter((field) => field.includes('.'))
+						.map((field) => toPath(field))
+						.filter((path) => path.length > 1 && path[0] === key)
+						.map((path) => path.slice(1));
 
 					input1 = cloneDeep(input1);
 					input2 = cloneDeep(input2);
 
 					if (
-						skippedFieldsWithDotNotation.length &&
+						skippedFieldPaths.length &&
 						(typeof input1 !== 'object' || typeof input2 !== 'object')
 					) {
 						throw new UserError(
@@ -109,30 +115,29 @@ function compareItems(
 						);
 					}
 
-					if (skipped[key] === undefined && skippedFieldsWithDotNotation.length) {
+					if (skipped[key] === undefined && skippedFieldPaths.length) {
 						skipped[key] = { [firstInputName]: {}, [secondInputName]: {} };
 					}
 
-					for (const skippedField of skippedFieldsWithDotNotation) {
-						const nestedField = skippedField.replace(`${key}.`, '');
+					for (const nestedFieldPath of skippedFieldPaths) {
 						set(
 							(skipped[key] as IDataObject)[firstInputName] as IDataObject,
-							nestedField,
-							get(input1, nestedField),
+							nestedFieldPath,
+							get(input1, nestedFieldPath),
 						);
 						set(
 							(skipped[key] as IDataObject)[secondInputName] as IDataObject,
-							nestedField,
-							get(input2, nestedField),
+							nestedFieldPath,
+							get(input2, nestedFieldPath),
 						);
 
-						unset(input1, nestedField);
-						unset(input2, nestedField);
+						unset(input1, nestedFieldPath);
+						unset(input2, nestedFieldPath);
 					}
 
 					different[key] = { [firstInputName]: input1, [secondInputName]: input2 };
 				} else {
-					if (skipFields.includes(key)) {
+					if (isWholeKeySkipped) {
 						skipped[key] = { [firstInputName]: input1, [secondInputName]: input2 };
 					} else {
 						different[key] = { [firstInputName]: input1, [secondInputName]: input2 };
@@ -331,8 +336,9 @@ export function findMatches(
 					entryFromInput2 = cloneDeep(entryFromInput2);
 
 					skipFields.forEach((field) => {
-						unset(entryFromInput1, field);
-						unset(entryFromInput2, field);
+						const fieldPath = field.includes('.') ? toPath(field) : [field];
+						unset(entryFromInput1, fieldPath);
+						unset(entryFromInput2, fieldPath);
 					});
 				}
 			}
