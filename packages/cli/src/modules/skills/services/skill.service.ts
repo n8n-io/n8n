@@ -26,6 +26,7 @@ import { Logger } from '@n8n/backend-common';
 import { InstanceWriteAccessService, ProjectScopeService } from '@n8n/backend-services';
 import {
 	accountSummary,
+	SharedWorkflowRepository,
 	TransactionRunner,
 	UserRepository,
 	type OperationContext,
@@ -80,6 +81,7 @@ import {
 	addedWorkflowMentionIds,
 	hasWorkflowMentions,
 	INSTANCE_SKILL_WORKFLOWS_MESSAGE,
+	mentionedWorkflowIds,
 	skillWithWorkflowsMoveMessage,
 } from '../utils/skill-workflow-mentions';
 import { SkillAccessService } from './skill-access.service';
@@ -207,6 +209,7 @@ export class SkillService {
 		private readonly sourceClients: SkillSourceClientRegistry,
 		private readonly workflowsInSkillsFlagGate: WorkflowsInSkillsFlagGate,
 		private readonly instanceWriteAccess: InstanceWriteAccessService,
+		private readonly sharedWorkflowRepository: SharedWorkflowRepository,
 	) {}
 
 	assertWritable(): void {
@@ -1297,7 +1300,24 @@ export class SkillService {
 			references: contentAfterMove?.references ?? stored.references,
 		};
 		if (!hasWorkflowMentions(content)) return;
+		if (await this.areWorkflowsOwnedBy(mentionedWorkflowIds(content), target.projectId, ctx)) {
+			return;
+		}
 		throw new ConflictError(skillWithWorkflowsMoveMessage(target.projectId === null));
+	}
+
+	/** Whether the project owns every workflow. An instance target owns no workflow. */
+	private async areWorkflowsOwnedBy(
+		workflowIds: string[],
+		projectId: string | null,
+		ctx: OperationContext,
+	): Promise<boolean> {
+		if (projectId === null) return false;
+		for (const workflowId of new Set(workflowIds)) {
+			const owner = await this.sharedWorkflowRepository.getWorkflowOwningProjectId(workflowId, ctx);
+			if (owner !== projectId) return false;
+		}
+		return true;
 	}
 
 	/** Refuses a move that takes the skill away from one of `agentIds`. The rule is `findLosingAgents`. */

@@ -6,6 +6,7 @@ import {
 } from '@n8n/backend-services';
 import type {
 	OperationContext,
+	SharedWorkflowRepository,
 	WorkflowRepository,
 	TransactionRunner,
 	UserRepository,
@@ -108,6 +109,7 @@ export function createSkillServices() {
 	const workflowSharing = mock<WorkflowSharingService>();
 	const workflows = mock<WorkflowRepository>();
 	const workflowsInSkillsGate = mock<WorkflowsInSkillsFlagGate>();
+	const sharedWorkflows = mock<SharedWorkflowRepository>();
 	const access = new SkillAccessService(
 		skills,
 		projectScope,
@@ -132,6 +134,7 @@ export function createSkillServices() {
 		sourceClients,
 		workflowsInSkillsGate,
 		instanceWriteAccess,
+		sharedWorkflows,
 	);
 	return {
 		instanceWriteAccess,
@@ -148,6 +151,7 @@ export function createSkillServices() {
 		skillSyncGate,
 		workflowSharing,
 		workflows,
+		sharedWorkflows,
 		workflowsInSkillsGate,
 		access,
 		runtime,

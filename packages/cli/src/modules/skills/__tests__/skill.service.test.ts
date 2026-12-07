@@ -47,6 +47,7 @@ describe('SkillService', () => {
 		links,
 		skillSyncGate,
 		workflowsInSkillsGate,
+		sharedWorkflows,
 		service,
 	} = createSkillServices();
 	const user = mock<User>({ id: 'user-1' });
@@ -1224,6 +1225,38 @@ describe('SkillService', () => {
 				expect(skills.updateTarget).not.toHaveBeenCalled();
 			},
 		);
+
+		it('moveTrusted moves a skill when the target project owns every mentioned workflow', async () => {
+			givenStored('p1', withMention);
+			sharedWorkflows.getWorkflowOwningProjectId.mockResolvedValue('p2');
+
+			await service.moveTrusted('skill_a', { projectId: 'p2' }, undefined);
+
+			expect(sharedWorkflows.getWorkflowOwningProjectId).toHaveBeenCalledWith('wf1', TX_CTX);
+			expect(skills.updateTarget).toHaveBeenCalledWith('skill_a', { projectId: 'p2' }, TX_CTX);
+		});
+
+		it('moveTrusted refuses a move when the target project does not own every mentioned workflow', async () => {
+			givenStored('p1', 'Use short sentences.');
+			sharedWorkflows.getWorkflowOwningProjectId.mockImplementation(async (workflowId) =>
+				workflowId === 'wf1' ? 'p2' : 'p1',
+			);
+
+			await expectError(
+				service.moveTrusted(
+					'skill_a',
+					{ projectId: 'p2' },
+					undefined,
+					{},
+					{
+						contentAfterMove: { instructions: `${withMention} Then [Other](n8n://workflow/wf2).` },
+					},
+				),
+				ConflictError,
+				'Remove the workflows from this skill to move it to another project.',
+			);
+			expect(skills.updateTarget).not.toHaveBeenCalled();
+		});
 
 		it('moveTrusted checks the content that the same request saves', async () => {
 			givenStored('p1', withMention);
