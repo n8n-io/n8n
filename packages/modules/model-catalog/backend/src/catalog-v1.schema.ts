@@ -167,11 +167,19 @@ const modelSchema = z.object({
 	retirementDate: lifecycleDate.optional(),
 });
 
+/**
+ * An opaque ID of a published catalog. Do not read order or time from it. The strict format
+ * also keeps it safe to put in a URL path.
+ */
+const revision = z.string().regex(/^[0-9a-f]{16}$/);
+
+/** The small mutable pointer that names the current revision. */
+export const pointerV1Schema = z.object({ revision });
+
 /** The published catalog: hosts by ID, each with its models by ID. */
 export const catalogV1Schema = z.object({
 	schemaVersion: z.literal(1),
-	/** An opaque ID of the published catalog. Do not read order or time from it. */
-	revision: z.string().regex(/^[0-9a-f]{16}$/),
+	revision,
 	notice: z.string().min(1),
 	providers: z.record(
 		id,
