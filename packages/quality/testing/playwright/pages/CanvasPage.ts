@@ -636,6 +636,14 @@ export class CanvasPage extends BasePage {
 		return this.page.getByTestId('canvas');
 	}
 
+	getMinimap(): Locator {
+		return this.page.getByTestId('canvas-minimap');
+	}
+
+	getBackgroundPatternDots(): Locator {
+		return this.page.getByTestId('canvas-background').locator('pattern circle');
+	}
+
 	toggleFocusPanelButton(): Locator {
 		return this.page.getByTestId('toggle-focus-panel-button');
 	}
