@@ -18,9 +18,8 @@ import type { PermissionsRecord } from '@n8n/permissions';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { useEventListener, useIntersectionObserver } from '@vueuse/core';
 import type { ExecutionStatus, ExecutionSummary } from 'n8n-workflow';
-import { computed, onMounted, ref, useCssModule, useId, useTemplateRef, watch } from 'vue';
+import { computed, onMounted, ref, useCssModule, useTemplateRef, watch } from 'vue';
 
-import { useDropdownMenuItemControls } from '@/app/composables/useDropdownMenuItemControls';
 import ExecutionsTime from '@/features/execution/executions/components/ExecutionsTime.vue';
 import {
 	useExecutionHelpers,
@@ -62,8 +61,6 @@ const i18n = useI18n();
 const telemetry = useTelemetry();
 const executionHelpers = useExecutionHelpers();
 const list = useWorkflowExecutionsList(() => props.workflowId);
-const menuContentId = useId();
-useDropdownMenuItemControls(menuContentId);
 
 const isOpen = ref(false);
 const hasExecutions = ref(false);
@@ -198,7 +195,6 @@ function onSelect(itemId: string) {
 <template>
 	<N8nDropdownMenu
 		v-if="hasExecutions"
-		:id="menuContentId"
 		:model-value="isOpen"
 		:items="items"
 		:loading="list.isLoading.value && items.length === 0"
