@@ -100,9 +100,14 @@ Check the instance version before publishing: the About dialog, or the
 
 ## Steps
 
-1. Find the provider project, its credential and its `Alerts:` workflow
-   (public API `GET /projects`, `GET /workflows?projectId=`; MCP
-   `search_projects`, `list_credentials`).
+1. Work out the targets from the node, do not ask for what you can infer:
+   the provider project is the provider in the node's name (`Microsoft
+   Outlook` lives in `Microsoft`), the credential is the one in that project
+   whose type the node declares (`list_credentials` with the project id, or
+   `GET /credentials/schema/{type}` plus the project's credential list), the
+   `Alerts:` workflow is the project's error workflow, and the operations
+   are the ones the branch diff touches when the user names none. Ask only
+   when two credentials match or the project does not exist.
 2. Build the workflow JSON from the read, write or trigger template in
    [reference.md](reference.md). Keep the Assert shape code as it is; only the
    `required` map in the Config node changes.
