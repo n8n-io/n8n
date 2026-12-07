@@ -70,7 +70,7 @@ export class PrometheusExecutionLedgerMetricsService implements PrometheusMetric
 			async collect() {
 				const counts = await parkedQuery.get();
 				if (counts === undefined) {
-					// NaN keeps the series, so alerts neither act on old counts nor resolve.
+					// NaN marks the count as unknown, so alerts do not act on old counts.
 					for (const step of lastParkedSteps) this.set({ step }, NaN);
 					return;
 				}

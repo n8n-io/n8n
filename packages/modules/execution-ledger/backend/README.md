@@ -133,6 +133,9 @@ max(n8n_execution_ledger_parked_rows{step="workflow_statistics"}) > 0
 max(n8n_execution_ledger_parked_rows{step="_unreadable"}) > 0
 ```
 
+While the database is down, the parked rows gauge is `NaN`, so a `> 0` alert resolves. To keep
+the alert active during an outage, add `keep_firing_for` to the rule.
+
 When the module is on but no fold step is registered, the fold claims nothing and the lag
 alert fires. Treat this as a configuration error.
 
