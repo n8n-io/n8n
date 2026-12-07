@@ -25,6 +25,7 @@ import { findPopupItem, MENU_ITEM, popupLabels } from '../__tests__/popups';
 import { FINANCE } from '../__tests__/projects';
 import { accessFilter, policyTableCells, rowCheckbox } from '../__tests__/table';
 import { useTypeAvailabilityPoliciesStore } from '../type-availability-policies.store';
+import { setProjectPoliciesFlag } from '../__tests__/projectPoliciesFlag';
 
 const mocks = vi.hoisted(() => ({
 	fetchInstancePolicy: vi.fn(),
@@ -56,6 +57,17 @@ const access = (
 	],
 ): InstanceTypeAccessResponse => ({ scopeId: 'scope-1', version, defaultAction: 'allow', types });
 
+const written = (version: number, types: InstanceTypeAccessResponse['types']) => ({
+	...policy(version),
+	warnings: [],
+	access: access(version, types),
+});
+
+const BITLY_DENIED = [
+	{ name: 'bitlyApi', access: 'deny' as const, matchedRuleId: 'new' },
+	{ name: 'notionApi', access: 'deny' as const, matchedRuleId: 'rule-1' },
+];
+
 const renderTab = createComponentRenderer(CredentialTypesTab);
 
 const BOTH_SCOPES: Scope[] = ['nodeTypePolicy:manage', 'credentialTypePolicy:manage'];
@@ -63,9 +75,11 @@ const BOTH_SCOPES: Scope[] = ['nodeTypePolicy:manage', 'credentialTypePolicy:man
 const setup = async (
 	arrangeAccessReads?: () => void,
 	scopes: Scope[] = ['credentialTypePolicy:manage'],
+	{ projectPoliciesEnabled = true } = {},
 ) => {
 	const pinia = createTestingPinia({ stubActions: false });
 	useSettingsStore().isModuleActive = vi.fn(() => true);
+	setProjectPoliciesFlag(projectPoliciesEnabled);
 	useRBACStore().setGlobalScopes(scopes);
 	vi.spyOn(useTypeAvailabilityPoliciesStore(), 'reload').mockResolvedValue();
 	arrangeAccessReads?.();
@@ -120,6 +134,17 @@ describe('CredentialTypesTab', () => {
 
 		it('has no Projects column and reads no project lists without both scopes', async () => {
 			const { findByText, queryByRole, queryByTestId } = await setup();
+
+			await findByText('Bitly API');
+			expect(queryByRole('columnheader', { name: 'Projects' })).not.toBeInTheDocument();
+			expect(queryByTestId('instance-policy-projects-bitlyApi')).not.toBeInTheDocument();
+			expect(mocks.fetchTypeProjectPolicies).not.toHaveBeenCalled();
+		});
+
+		it('has no Projects column and reads no project lists when project policies are off', async () => {
+			const { findByText, queryByRole, queryByTestId } = await setup(undefined, BOTH_SCOPES, {
+				projectPoliciesEnabled: false,
+			});
 
 			await findByText('Bitly API');
 			expect(queryByRole('columnheader', { name: 'Projects' })).not.toBeInTheDocument();
@@ -262,36 +287,31 @@ describe('CredentialTypesTab', () => {
 		// No workflow uses the type, so the change applies with no review.
 		mocks.fetchCredentialTypeUsage.mockResolvedValue({});
 		mocks.fetchInstancePolicy.mockResolvedValue(policy(1));
-		mocks.setInstanceTypeAccess.mockResolvedValue({ ...policy(2), warnings: [] });
-		const { findByText, getByTestId } = await setup(() =>
-			mocks.fetchInstanceAccess.mockResolvedValueOnce(access(1)).mockResolvedValue(
-				access(2, [
-					{ name: 'bitlyApi', access: 'deny', matchedRuleId: 'new' },
-					{ name: 'notionApi', access: 'deny', matchedRuleId: 'rule-1' },
-				]),
-			),
-		);
+		mocks.setInstanceTypeAccess.mockResolvedValue(written(2, BITLY_DENIED));
+		const { findByText, getByTestId } = await setup();
 		await findByText('Bitly API');
 
 		await restrictBitly(getByTestId);
 
 		await waitFor(() =>
-			expect(mocks.setInstanceTypeAccess).toHaveBeenCalledWith(expect.anything(), 'credential', {
-				changes: [{ type: 'bitlyApi', access: 'deny' }],
-				version: 1,
-			}),
+			expect(mocks.setInstanceTypeAccess).toHaveBeenCalledWith(
+				expect.anything(),
+				'credential',
+				{ changes: [{ type: 'bitlyApi', access: 'deny' }], version: 1 },
+				undefined,
+			),
 		);
 		expect(mocks.setInstanceTypeAccess).toHaveBeenCalledTimes(1);
 		expect(mocks.fetchInstancePolicy).not.toHaveBeenCalledWith(expect.anything(), 'node');
 		// The change applies at once: no dialog asks the admin to confirm it.
 		expect(document.querySelector('[role="dialog"],[role="alertdialog"]')).toBeNull();
-		// After the save, the store reads the access list again.
-		await waitFor(() => expect(mocks.fetchInstanceAccess).toHaveBeenCalledTimes(2));
-		expect(accessCell(getByTestId)).toHaveTextContent('Restricted');
+		await waitFor(() => expect(accessCell(getByTestId)).toHaveTextContent('Restricted'));
+		// The save returns the access, so the store does not read it again.
+		expect(mocks.fetchInstanceAccess).toHaveBeenCalledTimes(1);
 	});
 
 	it('moves the focus to the access filter when a changed row leaves the filter', async () => {
-		mocks.setInstanceTypeAccess.mockResolvedValue({ ...policy(2), warnings: [] });
+		mocks.setInstanceTypeAccess.mockResolvedValue(written(2, BITLY_DENIED));
 		const { findByText, getByTestId, queryByTestId, getByRole } = await setup();
 		await findByText('Bitly API');
 		const filter = accessFilter(getByRole);
@@ -310,7 +330,7 @@ describe('CredentialTypesTab', () => {
 
 	it('keeps the focus in the row when a changed row stays in the table', async () => {
 		mocks.fetchCredentialTypeUsage.mockResolvedValue({});
-		mocks.setInstanceTypeAccess.mockResolvedValue({ ...policy(2), warnings: [] });
+		mocks.setInstanceTypeAccess.mockResolvedValue(written(2, BITLY_DENIED));
 		const { findByText, getByTestId } = await setup();
 		await findByText('Bitly API');
 
@@ -404,7 +424,9 @@ describe('CredentialTypesTab', () => {
 			access(1, [{ name: 'bitlyApi', access: 'delegate', matchedRuleId: null }]),
 		);
 
-		mocks.setInstanceTypeAccess.mockResolvedValue({ ...policy(2), warnings: [] });
+		mocks.setInstanceTypeAccess.mockResolvedValue(
+			written(2, [{ name: 'bitlyApi', access: 'deny', matchedRuleId: 'new' }]),
+		);
 		const { findByText, getByTestId } = await setup();
 		await findByText('Bitly API');
 
@@ -416,12 +438,18 @@ describe('CredentialTypesTab', () => {
 				expect.anything(),
 				'credential',
 				expect.objectContaining({ changes: [{ type: 'bitlyApi', access: 'deny' }] }),
+				undefined,
 			),
 		);
 	});
 
 	it('allows the selected credential types at once with no review, then clears the selection', async () => {
-		mocks.setInstanceTypeAccess.mockResolvedValue({ ...policy(2), warnings: [] });
+		mocks.setInstanceTypeAccess.mockResolvedValue(
+			written(2, [
+				{ name: 'bitlyApi', access: 'allow', matchedRuleId: null },
+				{ name: 'notionApi', access: 'allow', matchedRuleId: null },
+			]),
+		);
 		const { findByRole, getByRole, getByTestId, queryByTestId } = await setup();
 		// Waits for the rows to render.
 		await findByRole('checkbox', { name: 'Select Bitly API' });

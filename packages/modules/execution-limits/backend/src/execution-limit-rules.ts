@@ -74,6 +74,11 @@ const PERIOD_DAYS: Record<ExecutionLimitPeriodUnit, number> = {
 	month: 30,
 };
 
+export function toProjectLimits(row: PolicyAssignmentRow): ProjectLimits {
+	const { policyId, name, periodUnit, maxExecutions } = row;
+	return { periodUnit, maxExecutions, policy: { id: policyId, name } };
+}
+
 /**
  * The policy that applies to each project: the lowest daily rate when a project has several.
  * Between two policies with the same rate, the shorter period wins, then the lowest policy id.
@@ -92,15 +97,6 @@ export function resolveProjectPolicies(rows: PolicyAssignmentRow[]): {
 	}
 
 	return { byProject, projectsWithMultiplePolicies: [...projectsWithMultiple] };
-}
-
-export function toProjectLimits({
-	policyId,
-	name,
-	periodUnit,
-	maxExecutions,
-}: PolicyAssignmentRow): ProjectLimits {
-	return { periodUnit, maxExecutions, policy: { id: policyId, name } };
 }
 
 /**

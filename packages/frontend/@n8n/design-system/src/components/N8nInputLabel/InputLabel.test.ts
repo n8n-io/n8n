@@ -49,6 +49,26 @@ describe('component', () => {
 			expect(onButtonClick).not.toHaveBeenCalled();
 		});
 
+		it('does not activate the associated input when the info icon is clicked', async () => {
+			const { getByTestId } = render(InputLabel, {
+				props: {
+					label: 'a label',
+					inputName: 'my-input',
+					tooltipText: 'help text',
+				},
+				slots: {
+					default: '<input id="my-input" data-test-id="the-input" />',
+				},
+			});
+
+			const onInputClick = vi.fn();
+			getByTestId('the-input').addEventListener('click', onInputClick);
+
+			await fireEvent.click(getByTestId('input-label-info-icon'));
+
+			expect(onInputClick).not.toHaveBeenCalled();
+		});
+
 		it('activates a button in the options slot when the button itself is clicked', async () => {
 			const { getByTestId } = render(InputLabel, {
 				props: {

@@ -506,7 +506,6 @@ describe('McpService', () => {
 			const service = buildResolutionService({ postHogClient });
 
 			await expect(service.resolveFeatureFlags(user)).resolves.toEqual({
-				credentialDescriptionsEnabled: true,
 				instanceContextEnabled: true,
 				skillsExtensionEnabled: false,
 				preferencesNoteVariant: 'variant',
@@ -1505,13 +1504,7 @@ describe('McpService', () => {
 				const ctx = loginCtx();
 				const credentialsService = Container.get(CredentialsService);
 
-				await mcpService.getServer(
-					mcpUser(),
-					mcpFeatureFlags({ credentialDescriptionsEnabled: true }),
-					undefined,
-					undefined,
-					ctx,
-				);
+				await mcpService.getServer(mcpUser(), mcpFeatureFlags(), undefined, undefined, ctx);
 				await tools
 					.get('update_credential_description')
 					?.handler({ credentialId: 'cred-1', description: 'Reporting' });
@@ -1742,6 +1735,157 @@ describe('McpService', () => {
 			expect(server).toBeDefined();
 			// Builder tools service should have been initialized
 			expect(nodeCatalogService.initialize).toHaveBeenCalled();
+		});
+
+		it('propagates configured maxWorkflowCodeLength into builder tool schemas', async () => {
+			const user = Object.assign(new User(), { id: 'user-1', role: GLOBAL_MEMBER_ROLE });
+			const customLimit = 600_000;
+			const service = new McpService(
+				mockLogger(),
+				executionsConfig,
+				instanceSettings,
+				mockInstance(WorkflowFinderService),
+				mockInstance(WorkflowService),
+				mockInstance(UrlService),
+				mockInstance(CredentialsService),
+				mockInstance(CredentialsFinderService),
+				activeExecutions,
+				mockInstance(GlobalConfig, {
+					endpoints: {
+						webhook: '/webhook',
+						webhookTest: '/webhook-test',
+						mcpBuilderEnabled: true,
+					},
+				}),
+				mockInstance(TelemetryProxy),
+				mockInstance(WorkflowRunner),
+				mockInstance(RoleService),
+				mockInstance(ProjectService),
+				mockInstance(NodeCatalogService),
+				mockInstance(WorkflowCreationService),
+				mockInstance(NodeTypesProxy),
+				mockInstance(ProjectRepository),
+				mockInstance(FolderFinderService),
+				mockInstance(SharedWorkflowRepository),
+				mockInstance(ExecutionService),
+				mockInstance(ExecutionListService),
+				mockInstance(DataTableProxyService),
+				mockInstance(CollaborationService),
+				mockInstance(NodeResourceExplorerService),
+				mockInstance(TagService),
+				mockInstance(LicenseState),
+				mockInstance(PostHogClient),
+				mockInstance(WorkflowHistoryService),
+				mockInstance(WorkflowsConfig),
+				mockInstance(WorkflowPublishedDataService),
+				mockInstance(ErrorWorkflowValidationService),
+				mockAiGatewayService(),
+				mockInstance(McpPostSaveMetricsService),
+				mockModuleRegistry(),
+				mockInstance(EventService),
+				mockInstance(FolderService),
+				mockInstance(AiPreferenceService),
+				mockInstance(McpConfig, { maxWorkflowCodeLength: customLimit }),
+				mockInstance(ExecutionRedactionServiceProxy),
+				mockInstance(InstanceWriteAccessService),
+				mockInstance(McpPreferencesNoteService),
+				mockInstance(WorkflowPublicationStatusService),
+			);
+
+			const tools = new Map<string, ToolDefinition<z.ZodRawShape, ToolHandlerResult>>();
+			const createRegistrar = service.createToolRegistrar.bind(service);
+			vi.spyOn(service, 'createToolRegistrar').mockImplementation((...args) => {
+				const register = createRegistrar(...args);
+				return (tool) => {
+					tools.set(tool.name, tool);
+					return register(tool);
+				};
+			});
+
+			await service.getServer(user, mcpFeatureFlags());
+
+			for (const toolName of ['validate_workflow', 'create_workflow_from_code']) {
+				const codeSchema = tools.get(toolName)?.config.inputSchema?.code as z.ZodString | undefined;
+				expect(codeSchema).toBeDefined();
+				expect(codeSchema?.description).toContain(`Max ${customLimit} characters.`);
+				expect(codeSchema?.safeParse('a'.repeat(customLimit)).success).toBe(true);
+				expect(codeSchema?.safeParse('a'.repeat(customLimit + 1)).success).toBe(false);
+			}
+		});
+
+		it('falls back to the default maxWorkflowCodeLength when McpConfig leaves it unset', async () => {
+			const user = Object.assign(new User(), { id: 'user-1', role: GLOBAL_MEMBER_ROLE });
+			const service = new McpService(
+				mockLogger(),
+				executionsConfig,
+				instanceSettings,
+				mockInstance(WorkflowFinderService),
+				mockInstance(WorkflowService),
+				mockInstance(UrlService),
+				mockInstance(CredentialsService),
+				mockInstance(CredentialsFinderService),
+				activeExecutions,
+				mockInstance(GlobalConfig, {
+					endpoints: {
+						webhook: '/webhook',
+						webhookTest: '/webhook-test',
+						mcpBuilderEnabled: true,
+					},
+				}),
+				mockInstance(TelemetryProxy),
+				mockInstance(WorkflowRunner),
+				mockInstance(RoleService),
+				mockInstance(ProjectService),
+				mockInstance(NodeCatalogService),
+				mockInstance(WorkflowCreationService),
+				mockInstance(NodeTypesProxy),
+				mockInstance(ProjectRepository),
+				mockInstance(FolderFinderService),
+				mockInstance(SharedWorkflowRepository),
+				mockInstance(ExecutionService),
+				mockInstance(ExecutionListService),
+				mockInstance(DataTableProxyService),
+				mockInstance(CollaborationService),
+				mockInstance(NodeResourceExplorerService),
+				mockInstance(TagService),
+				mockInstance(LicenseState),
+				mockInstance(PostHogClient),
+				mockInstance(WorkflowHistoryService),
+				mockInstance(WorkflowsConfig),
+				mockInstance(WorkflowPublishedDataService),
+				mockInstance(ErrorWorkflowValidationService),
+				mockAiGatewayService(),
+				mockInstance(McpPostSaveMetricsService),
+				mockModuleRegistry(),
+				mockInstance(EventService),
+				mockInstance(FolderService),
+				mockInstance(AiPreferenceService),
+				mockInstance(McpConfig),
+				mockInstance(ExecutionRedactionServiceProxy),
+				mockInstance(InstanceWriteAccessService),
+				mockInstance(McpPreferencesNoteService),
+				mockInstance(WorkflowPublicationStatusService),
+			);
+
+			const tools = new Map<string, ToolDefinition<z.ZodRawShape, ToolHandlerResult>>();
+			const createRegistrar = service.createToolRegistrar.bind(service);
+			vi.spyOn(service, 'createToolRegistrar').mockImplementation((...args) => {
+				const register = createRegistrar(...args);
+				return (tool) => {
+					tools.set(tool.name, tool);
+					return register(tool);
+				};
+			});
+
+			await service.getServer(user, mcpFeatureFlags());
+
+			for (const toolName of ['validate_workflow', 'create_workflow_from_code']) {
+				const codeSchema = tools.get(toolName)?.config.inputSchema?.code as z.ZodString | undefined;
+				expect(codeSchema).toBeDefined();
+				expect(codeSchema?.description).toContain('Max 300000 characters.');
+				expect(codeSchema?.safeParse('a'.repeat(300_000)).success).toBe(true);
+				expect(codeSchema?.safeParse('a'.repeat(300_001)).success).toBe(false);
+			}
 		});
 
 		describe('MCP Apps integration', () => {

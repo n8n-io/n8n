@@ -71,7 +71,8 @@ audit. Each policy write still reloads the limits in memory.
 - A `null` maximum is no limit. A new or changed limit cannot be above the instance limit
   when its period fits in the instance period: the same period, or a day. A week does not
   fit in a month. A lower instance limit is accepted later, and the policy stays as it is.
-- A new team project gets no policy.
+- A new team project gets the policy of the `newProjects` scope when the instance is licensed.
+  A later change to that scope keeps current projects as they are.
 - A deleted policy removes its assignments.
 - A project delete takes no lock when the project has no policy. Project-specific limits
   that are set on the project at the same moment can stay as a policy with no project. It

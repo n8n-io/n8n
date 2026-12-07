@@ -8,9 +8,11 @@ ARG N8N_VERSION=snapshot
 ARG BUILDER_IMAGE
 ARG RUNTIME_IMAGE
 
+FROM ${BUILDER_IMAGE} AS node-source
+
 # The runtime base has no compiler, so this stage supplies one. Everything
 # after g++ is for the librdkafka build below.
-FROM ${BUILDER_IMAGE} AS toolchain
+FROM node-source AS toolchain
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
         python3 make g++ pkgconf which gzip \
@@ -56,7 +58,7 @@ RUN version="$(node -p "require('./package.json').version")" && \
 # n8n-nodes-base depends on the musl Edit Image bindings directly, and the
 # deploy omits the optional glibc ones. Get the glibc bindings of the same
 # versions. Each package loads a binding file from its own directory first.
-FROM ${BUILDER_IMAGE} AS napi-glibc
+FROM node-source AS napi-glibc
 COPY ./compiled/node_modules/.pnpm/@napi-rs+canvas@*/node_modules/@napi-rs/canvas/package.json /build/canvas/
 COPY ./compiled/node_modules/.pnpm/@napi-rs+image@*/node_modules/@napi-rs/image/package.json /build/image/
 RUN set -e; \
@@ -69,8 +71,17 @@ RUN set -e; \
 
 # A separate workflow builds the base image. A new base reaches this image only
 # when you change its pin in docker/docker-bake.hcl.
-FROM ${RUNTIME_IMAGE}
+FROM ${RUNTIME_IMAGE} AS runtime-node
 
+# Remove the base symlink before copying the replacement binary.
+RUN rm -f /usr/bin/node /usr/bin/nodejs /usr/bin/npm /usr/bin/npx /usr/local/bin/node
+COPY --from=node-source /usr/local/bin /usr/local/bin
+COPY --from=node-source /usr/local/lib /usr/local/lib
+RUN node --version \
+    && node -e 'if (process.execPath !== "/usr/local/bin/node") throw new Error("expected /usr/local/bin/node, got " + process.execPath); if (!/-n8n\.\d+$/.test(process.versions.v8)) throw new Error("V8 " + process.versions.v8 + " has no n8n build suffix"); if (process.config.variables.v8_enable_pointer_compression) throw new Error("pointer compression is on, expected off");' \
+    && ln -sf /usr/local/bin/node /usr/bin/node
+
+FROM runtime-node
 ARG N8N_VERSION
 ARG N8N_RELEASE_TYPE=dev
 ARG IMAGE_DESCRIPTION="Workflow Automation Tool (Debian glibc variant)"

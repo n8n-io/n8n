@@ -17,6 +17,8 @@ import {
 	type TabOptions,
 } from '@n8n/design-system';
 
+import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
+
 import SkillSourceFilesView from './SkillSourceFilesView.vue';
 import { groupByFolder, isSelectableSkill } from '../skillSourceReview.utils';
 import { useSkillSourceReasons } from '../skills.utils';
@@ -28,6 +30,8 @@ const props = defineProps<{
 	disabledSkillKeys?: string[];
 	/** The scope that the user picked, for the reason of a taken name. */
 	scopeLabel: string;
+	/** The project of the picked scope, or null for Global. */
+	projectId: string | null;
 }>();
 
 const emit = defineEmits<{ preview: [key: string | null] }>();
@@ -36,6 +40,7 @@ const emit = defineEmits<{ preview: [key: string | null] }>();
 const selected = defineModel<string[]>('selected', { required: true });
 
 const i18n = useI18n();
+const projectsStore = useProjectsStore();
 const { reasonText, findingsText, linkedDomainsText } = useSkillSourceReasons();
 
 type ReviewTab = 'warning' | 'passed' | 'blocked';
@@ -196,6 +201,13 @@ function titleOf(skill: DiscoveredSkill): string {
 	return skill.name ?? skill.location.split('/').filter(Boolean).pop() ?? skill.location;
 }
 
+/** The name of a personal project holds the email of its owner, so the reason does not show it. */
+const takenScopeLabel = computed(() =>
+	props.projectId && props.projectId === projectsStore.personalProject?.id
+		? i18n.baseText('settings.context.skills.connect.credential.created.personal')
+		: props.scopeLabel,
+);
+
 /**
  * Why a skill cannot be ticked, in translated text. The check names the cause of a SKILL.md
  * that n8n cannot read, so its findings come before the read error.
@@ -203,7 +215,7 @@ function titleOf(skill: DiscoveredSkill): string {
 function blockedReason(skill: DiscoveredSkill): string {
 	if (skill.nameTaken) {
 		return i18n.baseText('settings.context.skills.connect.nameTaken.reason', {
-			interpolate: { name: titleOf(skill), scope: props.scopeLabel },
+			interpolate: { name: titleOf(skill), scope: takenScopeLabel.value },
 		});
 	}
 	if (skill.error?.reason === 'name_clash') {

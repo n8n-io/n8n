@@ -993,11 +993,14 @@ export {
 	ScimUserCreateDto,
 } from './scim';
 export {
+	AssignExecutionLimitPolicyProjectsDto,
 	CreateExecutionLimitPolicyDto,
 	DuplicateExecutionLimitPolicyDto,
 	ExecutionLimitPolicyDto,
 	ExecutionLimitPolicyListDto,
 	ExecutionLimitPolicyPageQueryDto,
+	ExecutionLimitPolicyProjectListDto,
+	UnassignExecutionLimitPolicyProjectsQueryDto,
 	UpdateExecutionLimitPolicyDto,
 } from './execution-limits/execution-limit-policy.dto';
 export {
@@ -1005,5 +1008,11 @@ export {
 	PutInstanceExecutionLimitDto,
 	toInstanceExecutionLimit,
 } from './execution-limits/instance-execution-limit.dto';
+export {
+	ProjectExecutionLimitDto,
+	PutProjectExecutionLimitDto,
+	toProjectExecutionLimit,
+	type ResolvedProjectLimit,
+} from './execution-limits/project-execution-limit.dto';
 export { CreateTrustedSourceDto } from './trusted-source/create-trusted-source.dto';
 export { UpdateTrustedSourceDto } from './trusted-source/update-trusted-source.dto';

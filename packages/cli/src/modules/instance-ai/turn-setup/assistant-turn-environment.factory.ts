@@ -323,7 +323,6 @@ export class AssistantTurnEnvironmentFactory {
 			setupPanelEnabled,
 			setupPanelVariant,
 			folderExplorationEnabled,
-			credentialDescriptionsEnabled,
 			assistantSkillsEnabled,
 			skillSourcesEnabled,
 			workflowsInSkillsEnabled,
@@ -369,6 +368,7 @@ export class AssistantTurnEnvironmentFactory {
 				this.turnOverrides.shouldBypassCredentialTest(threadId, credentialId),
 			getCredentialTestTarget: (credentialType: string) =>
 				this.turnOverrides.getCredentialTestTarget(threadId, credentialType),
+			runNodeRequests: async (work) => await this.turnOverrides.runNodeRequests(threadId, work),
 			configEvalsEnabled,
 			setupPanelVariant,
 			mcpConnectionsAvailable,
@@ -377,7 +377,6 @@ export class AssistantTurnEnvironmentFactory {
 			conversationHistory,
 			folderExplorationEnabled,
 			onboardingThread,
-			credentialDescriptionsEnabled,
 			assistantSkillsEnabled,
 			skillSourcesEnabled,
 			customMcpServersEnabled,

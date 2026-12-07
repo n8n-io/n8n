@@ -59,7 +59,6 @@ function createSetupFactory() {
 				setupPanelEnabled: false,
 				setupPanelVariant: 'control',
 				folderExplorationEnabled: false,
-				credentialDescriptionsEnabled: false,
 				approvalModesEnabled: false,
 				instanceContextEnabled: false,
 				nodeUsageEnabled: false,
@@ -177,6 +176,23 @@ describe('AssistantTurnEnvironmentFactory', () => {
 			expect(environment.orchestrationContext.promptConfiguration).toMatchObject({
 				version: 'concise@1',
 			});
+		});
+
+		it('runs the node requests of the thread through the turn overrides', async () => {
+			const { factory, fields } = createSetupFactory();
+			const runNodeRequests = vi
+				.spyOn(fields.turnOverrides, 'runNodeRequests')
+				.mockImplementation(async (_threadId, work) => await work());
+
+			await factory.create(params, createRuntime());
+
+			const [, options] = fields.adapterService.createContext.mock
+				.calls[0] as unknown as Parameters<InstanceAiAdapterService['createContext']>;
+			expect(await options?.runNodeRequests?.(async () => 'looked up')).toBe('looked up');
+			expect(runNodeRequests).toHaveBeenCalledExactlyOnceWith(
+				params.threadId,
+				expect.any(Function),
+			);
 		});
 
 		it('reads the credential settings of the thread from the turn overrides on each call', async () => {
