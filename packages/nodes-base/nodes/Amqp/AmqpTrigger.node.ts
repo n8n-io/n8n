@@ -146,7 +146,7 @@ export class AmqpTrigger implements INodeType {
 		const parallelProcessing = this.getNodeParameter('options.parallelProcessing', true) as boolean;
 		const pullMessagesNumber = (options.pullMessagesNumber as number) || 100;
 		const containerId = options.containerId as string;
-		const containerReconnect = (options.reconnect as boolean) || true;
+		const containerReconnect = (options.reconnect as boolean) ?? true;
 		// Keep reconnecting (exponential backoff) forever unless user sets a limit
 		const containerReconnectLimit = (options.reconnectLimit as number) ?? undefined;
 
