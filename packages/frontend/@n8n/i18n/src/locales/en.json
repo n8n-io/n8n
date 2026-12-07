@@ -12555,6 +12555,7 @@
 	"promotions.result.viewMergeRequest": "View merge request",
 	"promotions.result.toast.mergeRequest": "merge request",
 	"promotions.result.toast.mergeRequestOpened": "A %%url%% was opened.",
+	"promotions.result.toast.reviewNotRecorded": "The %%url%% was opened, but n8n could not record the review. Review it on GitLab.",
 	"promotions.result.reviewNotRecorded": "The merge request %%url%% was opened, but n8n could not record the review. Review it on GitLab.",
 	"promotions.bindings.error.setup": "Couldn't open the editor",
 	"promotions.bindings.error.creationMismatch": "The saved item does not match the required binding. Check its identity and destination scope before you continue.",

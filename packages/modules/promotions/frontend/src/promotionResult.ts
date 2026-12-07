@@ -84,15 +84,17 @@ export function promoteSuccessToast(
 		message: h('div', [
 			h('div', summary),
 			...(text.notIncluded ? [h('div', text.notIncluded)] : []),
-			...warnings.map((warning) => h('div', warningNodes(warning, text.reviewNotRecorded))),
+			...warnings.map((warning) =>
+				h('div', warningNodes(warning, text.reviewNotRecorded, text.mergeRequest)),
+			),
 		]),
 		duration: 0,
 	};
 }
 
-const warningNodes = (warning: PromoteWarning, reviewNotRecorded: string) =>
+const warningNodes = (warning: PromoteWarning, reviewNotRecorded: string, linkLabel: string) =>
 	warningSegments(warning, reviewNotRecorded).map((segment) =>
-		segment.kind === 'link' ? externalLink(segment.url, segment.url) : segment.text,
+		segment.kind === 'link' ? externalLink(segment.url, linkLabel) : segment.text,
 	);
 
 /**

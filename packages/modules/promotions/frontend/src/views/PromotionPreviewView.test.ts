@@ -937,6 +937,29 @@ describe('PromotionPreviewView', () => {
 		expect(toast.getByText('No merge request was opened.')).toBeInTheDocument();
 	});
 
+	it('should link the merge request words when n8n could not record the review', async () => {
+		vi.mocked(api.promoteProjectSelection).mockResolvedValue(
+			promoted({
+				git: { branchName: 'promotion/p1', commitSha: COMMIT_SHA },
+				warnings: [{ message: 'ignored by the ui', linkUrl: 'https://gitlab.example/mr/9' }],
+			}),
+		);
+
+		const { getByTestId } = await render();
+		await promote(getByTestId);
+
+		const message = showMessage.mock.calls[0]?.[0].message;
+		const toast = renderToast(defineComponent({ render: () => message }));
+		expect(toast.getByText('Pushed to promotion/p1.')).toBeInTheDocument();
+		expect(toast.container).toHaveTextContent(
+			'The merge request was opened, but n8n could not record the review. Review it on GitLab.',
+		);
+		expect(toast.getByRole('link', { name: 'merge request' })).toHaveAttribute(
+			'href',
+			'https://gitlab.example/mr/9',
+		);
+	});
+
 	it('should apply only the workflows without blockers, once, at the commit of the check', async () => {
 		// "Weekly KPI report" needs a variable that this instance does not have.
 		vi.mocked(api.getPromotionPreview).mockResolvedValue(
