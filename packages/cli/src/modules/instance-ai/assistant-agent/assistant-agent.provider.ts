@@ -379,9 +379,9 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 			this.eventService.emit('assistant-message-sent', scope);
 			return;
 		}
-		const approval = approvalDecisionOf(turn.resumeData);
-		if (!approval) return;
 		const card = turn.openSuspensions.find(({ toolCallId }) => toolCallId === turn.toolCallId);
+		const approval = approvalDecisionOf(turn.resumeData, card);
+		if (!approval) return;
 		this.eventService.emit('assistant-approval-decided', {
 			...scope,
 			...(card ? { toolName: card.toolName } : {}),

@@ -921,7 +921,7 @@ export class InstanceAiSettingsService {
 			// Only the keys of the snapshot: the stored row can hold keys that older versions saved.
 			const keys = new Set([...Object.keys(previous), ...Object.keys(applied)]);
 			const storedPrevious = Object.fromEntries(
-				Object.entries(stored).filter(([key]) => keys.has(key)),
+				Object.entries(this.withEnvironmentOverrides(stored)).filter(([key]) => keys.has(key)),
 			);
 			this.emitAdminSettingsSaved(
 				user,
@@ -1877,6 +1877,27 @@ export class InstanceAiSettingsService {
 		return result;
 	}
 
+	/**
+	 * The saved settings as `applyAdminSettings` applies them: an env connection for web search
+	 * or the sandbox wins over the saved choice.
+	 */
+	private withEnvironmentOverrides(settings: PersistedAdminSettings): PersistedAdminSettings {
+		const result = { ...settings };
+		if (this.isDirectSelfManaged() && this.hasEnvironmentSearchConnection()) {
+			result.searchDisabled = false;
+		}
+		if (
+			this.isCloud ||
+			(this.isDirectSelfManaged() && this.hasEnvironmentSandboxConnection()) ||
+			!result.sandboxProvider
+		) {
+			delete result.sandboxProvider;
+		} else {
+			result.sandboxProvider = normalizeSandboxProvider(result.sandboxProvider);
+		}
+		return result;
+	}
+
 	private hasEnvironmentSandboxConnection(): boolean {
 		if (this.environmentSandboxProvider === 'daytona') {
 			return this.aiService.isProxyEnabled() || Boolean(this.config.daytonaApiKey.trim());
@@ -2168,13 +2189,15 @@ export class InstanceAiSettingsService {
 		next: PersistedAdminSettings & AdminCredentialSelection,
 		connections: { model: boolean; sandbox: boolean; search: boolean },
 	): void {
-		const settingsChanged = diffSettings(
-			{
-				...previous,
-				n8nSandboxServiceUrl: urlWithoutSecrets(previous.n8nSandboxServiceUrl),
-			},
-			{ ...next, n8nSandboxServiceUrl: urlWithoutSecrets(next.n8nSandboxServiceUrl) },
-		);
+		// Diff the raw values, so a changed token in the URL still records a change.
+		const settingsChanged = diffSettings({ ...previous }, { ...next });
+		const urlChange = settingsChanged.n8nSandboxServiceUrl;
+		if (urlChange) {
+			settingsChanged.n8nSandboxServiceUrl = {
+				from: typeof urlChange.from === 'string' ? urlWithoutSecrets(urlChange.from) : null,
+				to: typeof urlChange.to === 'string' ? urlWithoutSecrets(urlChange.to) : null,
+			};
+		}
 		const connectionsUpdated = (['model', 'sandbox', 'search'] as const).filter(
 			(name) => connections[name],
 		);

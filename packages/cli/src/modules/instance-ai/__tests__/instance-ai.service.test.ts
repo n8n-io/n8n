@@ -2869,6 +2869,11 @@ describe('InstanceAiService — suspended run user revalidation', () => {
 			eventService: { emit: vi.fn() },
 		});
 		service.revalidateActiveUser.mockResolvedValue(fakeUser);
+		const suspended = service.runState.findSuspendedByRequestId('req-1');
+		service.runState.findSuspendedByRequestId = vi.fn(() => ({
+			...suspended,
+			suspendPayload: { message: 'Delete the workflow?', severity: 'destructive' },
+		}));
 
 		await service.resumeSuspendedRun('user-1', 'req-1', { approved: false });
 
@@ -2888,6 +2893,20 @@ describe('InstanceAiService — suspended run user revalidation', () => {
 			scope: 'once',
 			decidedBy: 'user',
 		});
+	});
+
+	it('records no audit event when the user defers a workflow setup card', async () => {
+		const service = Object.assign(createSuspendedRunResumeService(), {
+			agentMemory: { getThreadProjectId: vi.fn(async () => 'project-1') },
+			usageService: { recordAction: vi.fn(async () => {}) },
+			eventService: { emit: vi.fn() },
+		});
+		service.revalidateActiveUser.mockResolvedValue(fakeUser);
+
+		await service.resumeSuspendedRun('user-1', 'req-1', { approved: false });
+
+		await vi.waitFor(() => expect(service.usageService.recordAction).toHaveBeenCalled());
+		expect(service.eventService.emit).not.toHaveBeenCalled();
 	});
 
 	it('records no audit event for the answers to a question card', async () => {

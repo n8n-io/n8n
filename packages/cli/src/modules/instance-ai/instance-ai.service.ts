@@ -2102,11 +2102,11 @@ export class InstanceAiService {
 	 */
 	private recordCardAnswer(
 		user: User,
-		card: { threadId: string; runId?: string; toolName?: string },
+		card: { threadId: string; runId?: string; toolName?: string; suspendPayload?: unknown },
 		data: ConfirmationData,
 	): void {
 		const { threadId, runId, toolName } = card;
-		const approval = approvalDecisionOf(data);
+		const approval = approvalDecisionOf(data, card);
 		if (!toolName && !approval) return;
 		this.recordUsage(user.id, threadId, async (scope) => {
 			if (approval) {
@@ -3859,7 +3859,7 @@ export class InstanceAiService {
 		if (!this.runState.activateSuspendedRun(threadId, resumeExecutionToken)) {
 			return { ok: true, runId };
 		}
-		this.recordCardAnswer(activeUser, { threadId, runId, toolName }, data);
+		this.recordCardAnswer(activeUser, { threadId, runId, toolName, suspendPayload }, data);
 
 		// The in-memory `suspendedRuns` map carries no resolver callback, so
 		// the suspended-kind DB row has to be dropped explicitly here. The

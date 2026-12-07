@@ -1486,6 +1486,20 @@ describe('AssistantAgentProvider', () => {
 				);
 			});
 
+			it('records no approval for the answer to a card that collects input', async () => {
+				const { provider, eventService } = setup();
+
+				await provider.prepareTurn({
+					...resumeTurn([open('tc-1', { requestId: 'req-1', inputType: 'text' })]),
+					resumeData: { approved: false },
+				});
+
+				expect(eventService.emit).not.toHaveBeenCalledWith(
+					'assistant-approval-decided',
+					expect.anything(),
+				);
+			});
+
 			it('records a message that the user types while a card waits', async () => {
 				const { provider, usageService } = setup();
 

@@ -21,13 +21,49 @@ export interface AssistantApprovalDecision {
 	decision?: string;
 }
 
+/** Input types of cards that collect input or wait for the user, not approve an action. */
+const INPUT_CARD_TYPES: ReadonlySet<unknown> = new Set([
+	'text',
+	'questions',
+	'continue',
+	'app-blueprint',
+]);
+
+/** Suspend payload fields of cards that collect input or set something up. */
+const INPUT_CARD_FIELDS = [
+	'questions',
+	'credentialRequests',
+	'setupRequests',
+	'credentialFlow',
+	'channelConfig',
+	'mcpConnectRequest',
+	'testListener',
+	'appBlueprint',
+] as const;
+
+/**
+ * Whether the card asks the user to approve an action, read from the payload
+ * that the tool passed to `suspend()`. Domain-access, resource-access and
+ * credential-destination cards are approvals.
+ */
+export function isApprovalCard(suspendPayload: unknown): boolean {
+	if (!isRecord(suspendPayload)) return false;
+	if (INPUT_CARD_TYPES.has(suspendPayload.inputType)) return false;
+	return INPUT_CARD_FIELDS.every((field) => suspendPayload[field] === undefined);
+}
+
 /**
  * The approval in the answer to a card, or `null` when the card does not ask
- * to approve an action. Question, credential and workflow setup cards collect
- * input, so they are not approvals. Takes the confirmation data or the resume
- * data of the answer: both use the same field names.
+ * to approve an action. Pass the suspend payload of the card when it is known:
+ * the answer alone cannot tell a skipped text card from a denied action.
+ * Takes the confirmation data or the resume data of the answer: both use the
+ * same field names.
  */
-export function approvalDecisionOf(answer: unknown): AssistantApprovalDecision | null {
+export function approvalDecisionOf(
+	answer: unknown,
+	card?: { suspendPayload?: unknown },
+): AssistantApprovalDecision | null {
+	if (card?.suspendPayload !== undefined && !isApprovalCard(card.suspendPayload)) return null;
 	if (!isRecord(answer) || typeof answer.approved !== 'boolean') return null;
 	if (
 		answer.answers !== undefined ||
