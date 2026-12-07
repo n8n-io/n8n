@@ -577,7 +577,6 @@ function onRemove() {
 								multiple
 								size="small"
 								:disabled="disabled"
-								:class="$style.tagSelect"
 								:aria-invalid="entitiesError"
 								:aria-describedby="entitiesError ? 'agent-guardrail-entities-error' : undefined"
 								data-testid="agent-guardrail-pii-entities"
@@ -987,15 +986,6 @@ function onRemove() {
 
 .toolSelect {
 	width: 100%;
-}
-
-/* Element Plus sizes the pills of a large multiple select as tall boxes with
-   equal padding on every side. Slim them so the horizontal padding outweighs
-   the vertical, matching the N8nTag pill shape. */
-.tagSelect :global(.el-select__tags .el-tag) {
-	height: var(--height--xs);
-	padding: 0 var(--spacing--2xs);
-	line-height: var(--line-height--xs);
 }
 
 .hint {
