@@ -1717,11 +1717,13 @@ describe('SourceControlImportService', () => {
 					{
 						id: 'wf-parent',
 						name: '/mock/parent.json',
+						timeSaved: NO_TIME_SAVED,
 						publishingError: 'Child workflow is not published',
 					},
 					{
 						id: 'wf-child',
 						name: '/mock/child.json',
+						timeSaved: NO_TIME_SAVED,
 						publishingError: expect.stringContaining('review is open'),
 						publishingErrorDetails: {
 							reason: 'review_pending',
