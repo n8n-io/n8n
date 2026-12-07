@@ -10,6 +10,7 @@ import { safeRegex } from 'n8n-workflow';
 import { nanoid } from 'nanoid';
 
 import { KnowledgeFileStore } from '../files/knowledge-file-store';
+import { KnowledgeOwnFileSourceService } from '../files/own-file-source.service';
 import {
 	assertKnowledgeMirrorPath,
 	getKnowledgeMirrorPathDir,
@@ -21,7 +22,6 @@ import type { KnowledgeConsumerScope } from '../knowledge-consumer-scope';
 import type { KnowledgePreparationWait, KnowledgeRetrievalObserver } from '../knowledge-retriever';
 import type { KnowledgeSandboxHandle } from '../knowledge-sandbox-provider';
 import { KnowledgeSandboxProviderProxy } from '../knowledge-sandbox-provider-proxy';
-import { KnowledgeFileRepository } from '../repositories/knowledge-file.repository';
 import { KnowledgeCollectionSourceService } from './collection-source.service';
 import {
 	buildMirrorFinalizeCommand,
@@ -135,7 +135,7 @@ export class KnowledgeMirrorService {
 		private readonly agentsConfig: AgentsConfig,
 		logger: Logger,
 		private readonly sandboxProviderProxy: KnowledgeSandboxProviderProxy,
-		private readonly fileRepository: KnowledgeFileRepository,
+		private readonly ownFileSource: KnowledgeOwnFileSourceService,
 		private readonly fileStore: KnowledgeFileStore,
 		private readonly collectionSourceService: KnowledgeCollectionSourceService,
 	) {
@@ -448,7 +448,8 @@ export class KnowledgeMirrorService {
 	}
 
 	private async loadKnowledgeFileReferences(agentId: string): Promise<KnowledgeFileReference[]> {
-		const files = await this.fileRepository.findByAgentId(agentId, {});
+		const own = await this.ownFileSource.forAgent(agentId);
+		const files = await own.list();
 		return files.flatMap((file) => {
 			const name = tryKnowledgeContentFileName(file.fileName);
 			if (name === undefined) {

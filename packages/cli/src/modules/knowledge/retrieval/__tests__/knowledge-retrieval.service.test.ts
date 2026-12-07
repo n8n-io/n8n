@@ -1,8 +1,11 @@
 import { mock } from 'vitest-mock-extended';
 
+import type {
+	AgentOwnFileSource,
+	KnowledgeOwnFileSourceService,
+} from '../../files/own-file-source.service';
 import type { KnowledgeConsumerScope } from '../../knowledge-consumer-scope';
 import type { KnowledgeSandboxProviderProxy } from '../../knowledge-sandbox-provider-proxy';
-import type { KnowledgeFileRepository } from '../../repositories/knowledge-file.repository';
 import type { KnowledgeCollectionSourceService } from '../collection-source.service';
 import { KnowledgeRetrievalService } from '../knowledge-retrieval.service';
 import type { KnowledgeMirrorService } from '../mirror.service';
@@ -15,12 +18,13 @@ import type {
 const scope: KnowledgeConsumerScope = { kind: 'agent', projectId: 'project-1', agentId: 'agent-1' };
 
 describe('KnowledgeRetrievalService', () => {
-	const fileRepository = mock<KnowledgeFileRepository>();
+	const ownFiles = mock<AgentOwnFileSource>();
+	const ownFileSource = mock<KnowledgeOwnFileSourceService>();
 	const mirrorService = mock<KnowledgeMirrorService>();
 	const sandboxProviderProxy = mock<KnowledgeSandboxProviderProxy>();
 	const collectionSourceService = mock<KnowledgeCollectionSourceService>();
 	const service = new KnowledgeRetrievalService(
-		fileRepository,
+		ownFileSource,
 		mirrorService,
 		sandboxProviderProxy,
 		collectionSourceService,
@@ -28,17 +32,18 @@ describe('KnowledgeRetrievalService', () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
-		fileRepository.hasFilesForAgent.mockResolvedValue(false);
+		ownFileSource.forAgent.mockResolvedValue(ownFiles);
+		ownFiles.hasFiles.mockResolvedValue(false);
 		collectionSourceService.hasSearchableCollection.mockResolvedValue(false);
 		collectionSourceService.hasSearchableCollectionFile.mockResolvedValue(false);
 	});
 
-	it('answers that the scope has files from the file repository, without a collection check', async () => {
-		fileRepository.hasFilesForAgent.mockResolvedValue(true);
+	it('answers that the scope has files from its own-files source, without a collection check', async () => {
+		ownFiles.hasFiles.mockResolvedValue(true);
 
 		await expect(service.hasFiles(scope)).resolves.toBe(true);
 
-		expect(fileRepository.hasFilesForAgent).toHaveBeenCalledWith('agent-1', {});
+		expect(ownFileSource.forAgent).toHaveBeenCalledWith('agent-1');
 		expect(collectionSourceService.hasSearchableCollection).not.toHaveBeenCalled();
 	});
 
@@ -55,7 +60,7 @@ describe('KnowledgeRetrievalService', () => {
 	});
 
 	it('warms the sandbox when the scope has files', async () => {
-		fileRepository.hasFilesForAgent.mockResolvedValue(true);
+		ownFiles.hasFiles.mockResolvedValue(true);
 
 		await service.warmSandbox(scope);
 
@@ -91,7 +96,7 @@ describe('KnowledgeRetrievalService', () => {
 		await service.destroySandbox(scope);
 
 		expect(sandboxProviderProxy.destroy).toHaveBeenCalledExactlyOnceWith(scope);
-		expect(fileRepository.hasFilesForAgent).not.toHaveBeenCalled();
+		expect(ownFileSource.forAgent).not.toHaveBeenCalled();
 		expect(collectionSourceService.hasSearchableCollection).not.toHaveBeenCalled();
 	});
 
@@ -113,7 +118,7 @@ describe('KnowledgeRetrievalService', () => {
 		});
 
 		it('keeps the sandbox of a scope with files of its own, without a collection check', async () => {
-			fileRepository.hasFilesForAgent.mockResolvedValue(true);
+			ownFiles.hasFiles.mockResolvedValue(true);
 
 			await service.destroySandboxWithoutFiles(scope);
 

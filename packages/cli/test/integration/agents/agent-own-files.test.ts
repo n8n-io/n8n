@@ -10,6 +10,7 @@ import { AgentSandboxRuntimeService } from '@/modules/agents/agent-sandbox-runti
 import { AgentsService } from '@/modules/agents/agents.service';
 import type { ProjectAgent } from '@/modules/agents/entities/agent.entity';
 import { AgentProjectDeletionRepository } from '@/modules/agents/repositories/agent-project-deletion.repository';
+import { registerKnowledgeAdapters } from '@/modules/agents/register-knowledge-adapters';
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import {
 	AgentFile,
@@ -18,8 +19,10 @@ import {
 	SharedKnowledgeCollection,
 } from '@/modules/knowledge/entities';
 import { privateCollectionName } from '@/modules/knowledge/files/own-file-source.service';
+import type { KnowledgeConsumerScope } from '@/modules/knowledge/knowledge-consumer-scope';
 import { KnowledgeConfig } from '@/modules/knowledge/knowledge.config';
 import { KnowledgeCollectionRepository } from '@/modules/knowledge/repositories/knowledge-collection.repository';
+import { KnowledgeRetrievalService } from '@/modules/knowledge/retrieval/knowledge-retrieval.service';
 import { KnowledgeMirrorService } from '@/modules/knowledge/retrieval/mirror.service';
 import { ProjectService } from '@/services/project.service.ee';
 
@@ -42,6 +45,8 @@ describe('Own files of an agent in its private collection', () => {
 	beforeAll(async () => {
 		await testModules.loadModules(['knowledge', 'agents']);
 		await testDb.init();
+		// `loadModules` skips the module init that registers the sandbox provider of the mirror.
+		registerKnowledgeAdapters();
 		dataSource = Container.get(DataSource);
 		facade = Container.get(AgentKnowledgeService);
 		binaryData = Container.get(BinaryDataRepository);
@@ -211,6 +216,39 @@ describe('Own files of an agent in its private collection', () => {
 		expect((await facade.listFiles(agent.id, project.id)).map((file) => file.fileName)).toEqual([
 			'private.md',
 		]);
+	});
+
+	it('retrieves the own files from the source that the flag selects', async () => {
+		// `findFiles` answers from the database, so it runs without a sandbox.
+		vi.spyOn(Container.get(AgentSandboxRuntimeService), 'isEnabled').mockReturnValue(true);
+		const retrieval = Container.get(KnowledgeRetrievalService);
+		const scope: KnowledgeConsumerScope = {
+			kind: 'agent',
+			projectId: project.id,
+			agentId: agent.id,
+		};
+		const found = async () =>
+			(await retrieval.findFiles(scope, { pattern: '*' })).files.map((file) => ({
+				file: file.file,
+				fileId: file.fileId,
+			}));
+
+		await expect(retrieval.hasFiles(scope)).resolves.toBe(false);
+
+		const [privateFile] = await upload([{ fileName: 'private.md', content: 'In the collection.' }]);
+
+		await expect(retrieval.hasFiles(scope)).resolves.toBe(true);
+		expect(await found()).toEqual([{ file: 'private.md', fileId: privateFile.file.id }]);
+
+		Container.get(KnowledgeConfig).collectionsEnabled = false;
+
+		await expect(retrieval.hasFiles(scope)).resolves.toBe(false);
+		expect(await found()).toEqual([]);
+
+		const [legacy] = await upload([{ fileName: 'legacy.md', content: 'In agent_files.' }]);
+
+		await expect(retrieval.hasFiles(scope)).resolves.toBe(true);
+		expect(await found()).toEqual([{ file: 'legacy.md', fileId: legacy.file.id }]);
 	});
 
 	it('refuses an upload while the service account of the agent is being deleted', async () => {
