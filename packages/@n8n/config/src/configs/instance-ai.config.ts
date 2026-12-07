@@ -2,11 +2,12 @@ import { Time } from '@n8n/constants';
 import { z } from 'zod';
 
 import { Config, Env } from '../decorators';
-import { concurrencyLimitSchema } from '../schemas';
+import { concurrencyLimitSchema, nonnegativeIntSchema } from '../schemas';
 
 const observationLogPlacementSchema = z.enum(['system', 'message']);
 const observationFailurePolicySchema = z.enum(['disableForRun', 'retry']);
 const observationReflectionModeSchema = z.enum(['background', 'afterObserve']);
+const modelApiFormatSchema = z.enum(['auto', 'responses', 'chat']);
 
 @Config
 export class InstanceAiConfig {
@@ -60,6 +61,14 @@ export class InstanceAiConfig {
 	 */
 	@Env('N8N_INSTANCE_AI_MODEL_HEADERS')
 	modelHeaders: string = '';
+
+	/**
+	 * API format that the n8n Assistant uses for an OpenAI-format model on a custom base URL, such as a model gateway.
+	 * One of `auto`, which uses the format from Settings > Assistant and by default tries the Responses API before Chat Completions, `responses`, which uses the Responses API with no fallback, or `chat`, which uses Chat Completions.
+	 * Models that n8n always sends to Chat Completions, such as a model name with no provider prefix, stay there with every value.
+	 */
+	@Env('N8N_INSTANCE_AI_MODEL_API_FORMAT', modelApiFormatSchema)
+	modelApiFormat: z.infer<typeof modelApiFormatSchema> = 'auto';
 
 	/**
 	 * Google Cloud project ID for `google-vertex/*` and `google-vertex-anthropic/*` models.
@@ -326,6 +335,13 @@ export class InstanceAiConfig {
 	/** Enable extended thinking / reasoning for the orchestrator agent. */
 	@Env('N8N_INSTANCE_AI_THINKING_ENABLED')
 	thinkingEnabled: boolean = true;
+
+	/**
+	 * Maximum number of output tokens, thinking tokens included, for each request the n8n Assistant sends to its main model. Set to 0 to let n8n choose the limit automatically.
+	 * When the value is above the model's limit, n8n lowers it for a Claude model that it recognizes by name, and other endpoints can reject the request.
+	 */
+	@Env('N8N_INSTANCE_AI_MAX_OUTPUT_TOKENS', nonnegativeIntSchema)
+	maxOutputTokens: number = 0;
 
 	/**
 	 * Pin every Instance AI run on this instance to one published prompt profile

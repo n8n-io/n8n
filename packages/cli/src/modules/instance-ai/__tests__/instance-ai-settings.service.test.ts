@@ -2894,6 +2894,19 @@ describe('InstanceAiSettingsService', () => {
 			).toThrow('no usable Token URL');
 		});
 
+		it('applies the chosen API format to a Custom Model Endpoint connection', () => {
+			expect(
+				service.buildModelConfigForConnection(
+					{
+						type: 'customModelEndpointApi',
+						data: { url: 'https://gateway.example.com/v1', authentication: 'none' },
+					},
+					'gateway-model',
+					'chat',
+				),
+			).toMatchObject({ id: 'openai/gateway-model', apiStyle: 'chat' });
+		});
+
 		it('builds a model config from an instance credential that is not assigned', async () => {
 			instanceCredentialBroker.resolveAvailableForUse.mockResolvedValue({
 				id: 'cred-1',
@@ -2977,6 +2990,167 @@ describe('InstanceAiSettingsService', () => {
 
 			globalConfig.instanceAi.modelApiKey = '';
 			await expect(service.resolveModelConfig(mock<User>())).resolves.toBe('openai/gpt-4');
+		});
+
+		describe('with a model API format', () => {
+			const url = 'https://gateway.example.com/v1';
+			const endpoint = { kind: 'endpoint', url, apiKey: 'key' };
+
+			afterEach(() => {
+				globalConfig.instanceAi.modelApiFormat = 'auto';
+			});
+
+			const settingsConfig = (modelName: string) =>
+				service.buildModelConfigForConnection(
+					{ type: 'openAiApi', data: { apiKey: 'key', url } },
+					modelName,
+				);
+			const environmentConfig = async (model: string) => {
+				aiService.isProxyEnabled.mockReturnValue(false);
+				Object.assign(globalConfig.instanceAi, { model, modelUrl: url, modelApiKey: 'key' });
+				return await service.resolveModelConfig(mock<User>());
+			};
+
+			it.each([
+				{ format: 'auto', pin: {} },
+				{ format: 'chat', pin: { apiStyle: 'chat' } },
+				{ format: 'responses', pin: { apiStyle: 'responses', statelessResponses: true } },
+			] as const)(
+				'pins only the models with an automatic choice for the format $format',
+				async ({ format, pin }) => {
+					globalConfig.instanceAi.modelApiFormat = format;
+					const model = { ...endpoint, id: 'openai/gateway-model', ...pin };
+
+					expect(settingsConfig('gateway-model')).toEqual(model);
+					await expect(environmentConfig('openai/gateway-model')).resolves.toEqual(model);
+					// These models use Chat Completions only, so no value changes them.
+					expect(settingsConfig('moonshotai/Kimi-K3')).toEqual({
+						...endpoint,
+						id: 'custom/moonshotai/Kimi-K3',
+						supportsStructuredOutputs: true,
+					});
+					await expect(environmentConfig('gateway-model')).resolves.toEqual({
+						...endpoint,
+						id: 'custom/gateway-model',
+					});
+				},
+			);
+
+			const saveModel = async (modelApiFormat: 'auto' | 'responses' | 'chat') => {
+				const credential = { id: 'cred-1', name: 'Admin model', type: 'openAiApi' };
+				instanceCredentialBroker.resolveForUse.mockResolvedValue({
+					...credential,
+					data: { apiKey: 'key', url },
+				});
+				instanceCredentialBroker.assignForUse.mockResolvedValue(credential);
+				return await service.updateAdminSettings({
+					modelCredentialId: credential.id,
+					modelName: 'gateway-model',
+					modelApiFormat,
+				});
+			};
+
+			it('pins the saved model to the format saved in Settings', async () => {
+				const saved = await saveModel('chat');
+
+				expect(saved.modelApiFormat).toBe('chat');
+				await expect(service.resolveModelConfig(mock<User>())).resolves.toEqual({
+					...endpoint,
+					id: 'openai/gateway-model',
+					apiStyle: 'chat',
+				});
+			});
+
+			it('keeps the saved format when an update leaves it out', async () => {
+				await saveModel('chat');
+				instanceCredentialBroker.getAssignedCredentialId.mockResolvedValue('cred-1');
+
+				const updated = await service.updateAdminSettings({ modelName: 'other-model' });
+
+				expect(updated.modelApiFormat).toBe('chat');
+				await expect(service.resolveModelConfig(mock<User>())).resolves.toMatchObject({
+					id: 'openai/other-model',
+					apiStyle: 'chat',
+				});
+			});
+
+			it('lets the environment format win over the format saved in Settings', async () => {
+				await saveModel('chat');
+				globalConfig.instanceAi.modelApiFormat = 'responses';
+
+				await expect(service.resolveModelConfig(mock<User>())).resolves.toMatchObject({
+					apiStyle: 'responses',
+				});
+				expect((await service.getAdminSettings()).envManaged.model.apiFormat).toBe(true);
+				await expect(service.updateAdminSettings({ modelApiFormat: 'auto' })).rejects.toThrow(
+					'Cannot update environment-managed fields: modelApiFormat',
+				);
+			});
+
+			it.each([
+				[
+					'the environment',
+					async () => {
+						globalConfig.instanceAi.modelApiFormat = 'chat';
+						return await environmentConfig('openai/gateway-model');
+					},
+				],
+				[
+					'Settings',
+					async () => {
+						await saveModel('chat');
+						return await service.resolveModelConfig(mock<User>());
+					},
+				],
+			])('pins the utility model and the approval judge to the format from %s', async (_, main) => {
+				Object.assign(globalConfig.instanceAi, {
+					utilityModel: 'gateway-small',
+					approvalJudgeModel: 'gateway-judge',
+				});
+				const mainModel = await main();
+				const modelService = new InstanceAiModelService(
+					service,
+					aiService,
+					mock<OutboundHttp>(),
+					logger,
+					globalConfig.instanceAi,
+				);
+				const user = mock<User>();
+				const pinned = { ...endpoint, apiStyle: 'chat' };
+
+				await expect(modelService.resolveUtilityModelConfig(user, mainModel, {})).resolves.toEqual({
+					...pinned,
+					id: 'openai/gateway-small',
+				});
+				await expect(
+					modelService.resolveApprovalJudgeModelConfig(user, mainModel, {}),
+				).resolves.toEqual({ ...pinned, id: 'openai/gateway-judge' });
+			});
+
+			it('applies a format only to an OpenAI-compatible model on a custom URL', async () => {
+				globalConfig.instanceAi.modelApiFormat = 'responses';
+
+				expect(
+					service.buildModelConfigForConnection(
+						{ type: 'openAiApi', data: { apiKey: 'key' } },
+						'gpt-5.4',
+					),
+				).toEqual({ kind: 'endpoint', id: 'openai/gpt-5.4', url: '', apiKey: 'key' });
+				expect(
+					service.buildModelConfigForConnection(
+						{ type: 'anthropicApi', data: { apiKey: 'key', url } },
+						'gateway-model',
+					),
+				).toEqual({ ...endpoint, id: 'anthropic/gateway-model' });
+				await expect(environmentConfig('anthropic/gateway-model')).resolves.toEqual({
+					...endpoint,
+					id: 'anthropic/gateway-model',
+				});
+				await expect(environmentConfig('custom/gateway-model')).resolves.toEqual({
+					...endpoint,
+					id: 'custom/gateway-model',
+				});
+			});
 		});
 
 		it('builds google-vertex-anthropic configs from Vertex environment variables', async () => {

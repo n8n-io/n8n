@@ -132,12 +132,17 @@ export class InstanceAiVerificationService {
 				? await this.settingsService.resolveModelConnectionForVerification(request.connection)
 				: undefined;
 			const modelConfig = connection
-				? this.settingsService.buildModelConfigForConnection(connection, request.modelName ?? '')
+				? this.settingsService.buildModelConfigForConnection(
+						connection,
+						request.modelName ?? '',
+						request.modelApiFormat,
+					)
 				: request.credentialId
 					? await this.settingsService.buildModelConfigForCredential(
 							user,
 							request.credentialId,
 							request.modelName ?? '',
+							request.modelApiFormat,
 						)
 					: request.modelName
 						? await this.settingsService.resolveModelConfigForVerification(user, request.modelName)

@@ -109,6 +109,7 @@ describe('InstanceAiVerificationService', () => {
 			expect(settingsService.buildModelConfigForConnection).toHaveBeenCalledWith(
 				restored,
 				'gpt-5.4',
+				undefined,
 			);
 			expect(createModelMock).toHaveBeenCalledWith(modelConfig, expect.any(Function));
 			expect(generateTextMock).toHaveBeenCalledWith(
@@ -133,6 +134,7 @@ describe('InstanceAiVerificationService', () => {
 				user,
 				'cred-1',
 				'gpt-5.4',
+				undefined,
 			);
 			expect(createModelMock).toHaveBeenCalledWith(modelConfig, expect.any(Function));
 		});

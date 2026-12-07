@@ -506,7 +506,6 @@ describe('McpService', () => {
 			const service = buildResolutionService({ postHogClient });
 
 			await expect(service.resolveFeatureFlags(user)).resolves.toEqual({
-				credentialDescriptionsEnabled: true,
 				instanceContextEnabled: true,
 				skillsExtensionEnabled: false,
 				preferencesNoteVariant: 'variant',
@@ -1505,13 +1504,7 @@ describe('McpService', () => {
 				const ctx = loginCtx();
 				const credentialsService = Container.get(CredentialsService);
 
-				await mcpService.getServer(
-					mcpUser(),
-					mcpFeatureFlags({ credentialDescriptionsEnabled: true }),
-					undefined,
-					undefined,
-					ctx,
-				);
+				await mcpService.getServer(mcpUser(), mcpFeatureFlags(), undefined, undefined, ctx);
 				await tools
 					.get('update_credential_description')
 					?.handler({ credentialId: 'cred-1', description: 'Reporting' });
