@@ -170,7 +170,6 @@ const disabledActivationListeners = computed(() =>
 
 	height: var(--button--height);
 	padding: var(--button--padding);
-	padding-inline-end: calc(var(--spacing--xs) + 1px);
 	border-radius: var(--radius--full);
 	font-size: var(--button--font-size);
 
