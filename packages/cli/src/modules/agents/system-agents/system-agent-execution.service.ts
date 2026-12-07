@@ -1,19 +1,22 @@
-import type { SerializableAgentState } from '@n8n/agents';
-import type {
-	AgentExecutionUsage,
-	AgentExecutionUsageEntry,
-	AgentSseEvent,
-	AgentThreadUsageResponse,
+import type { JSONObject, SerializableAgentState } from '@n8n/agents';
+import {
+	resolveModelCapabilities,
+	type AgentExecutionUsage,
+	type AgentExecutionUsageEntry,
+	type AgentSseEvent,
+	type AgentThreadUsageResponse,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { TransactionRunner, type OperationContext, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { ConflictError, NotFoundError } from '@n8n/errors';
-import { sleep } from '@n8n/utils/sleep';
+import { ConflictError, NotFoundError, UserError } from '@n8n/errors';
+import { retry } from '@n8n/utils/retry';
 import { FileNotFoundError } from 'n8n-core';
-import { UserError } from 'n8n-workflow';
+import type { IBinaryData } from 'n8n-workflow';
 import { randomUUID } from 'node:crypto';
 import { buffer as streamToBuffer } from 'node:stream/consumers';
+
+import { BinaryDataAccessService } from '@/binary-data/binary-data-access.service';
 
 import { AgentChatAttachmentService } from '../agent-chat-attachment.service';
 import { AgentChatExecutionService } from '../agent-chat-execution.service';
@@ -22,8 +25,11 @@ import { AgentExecutionService, type StartExecutionParams } from '../agent-execu
 import { AgentFormattedTurnError } from '../agent-formatted-turn.error';
 import type { ClaimedAgentMessage } from '../agent-message-queue.service';
 import { AgentMessageQueueService } from '../agent-message-queue.service';
+import { AgentFileBridge, attachmentToBinaryData } from '../agent-file-bridge.service';
+import { AgentSandboxFilesService } from '../agent-sandbox-files.service';
 import { chatErrorCode, emitChunkEvents } from '../agent-sse-stream';
 import { AgentTurnExecutionService, type AgentTurnRequest } from '../agent-turn-execution.service';
+import type { AgentChatAttachment } from '../entities/agent-chat-attachment.entity';
 import type { AgentExecutionThread } from '../entities/agent-execution-thread.entity';
 import { N8NCheckpointStorage } from '../integrations/n8n-checkpoint-storage';
 import { N8nMemory } from '../integrations/n8n-memory';
@@ -42,23 +48,31 @@ import type { AgentExecutionAdmission } from '../types/agent-queued-message';
 import type { FormattedTurnError } from '../types/agent-turn-outcome';
 import { systemChatMemoryResourceId } from '../utils/agent-memory-scope';
 import { buildInboundUserMessage } from '../utils/inbound-attachments';
-import { SYSTEM_CHAT_SOURCE } from '../utils/agent-thread-access';
+import {
+	SANDBOX_FILE_SOURCE,
+	SYSTEM_CHAT_SOURCE,
+	systemChatFileScope,
+	TOOL_FILE_SOURCE,
+} from '../utils/agent-thread-access';
 import { canUseSystemAgent } from './system-agent-access';
 import { SystemAgentHostEventChannel } from './system-agent-host-events';
 import { SystemAgentRegistry } from './system-agent-registry';
 import type {
+	SystemAgentAfterThreadDeletion,
+	SystemAgentFile,
+	SystemAgentListedFile,
 	SystemAgentProvider,
+	SystemAgentSkippedFile,
 	SystemAgentStartTurn,
+	SystemAgentStoredWorkflowFile,
 	SystemAgentTurnHandle,
 	SystemAgentTurnOptions,
 	SystemAgentTurnOutcome,
+	SystemAgentUserStopScope,
+	SystemAgentWorkflowFileSource,
 	SystemAgentWorkspaceScope,
+	SuspendedToolCall,
 } from './system-agent.types';
-
-type SuspendedToolCall = Extract<
-	SerializableAgentState['pendingToolCalls'][string],
-	{ suspended: true }
->;
 
 export type SystemAgentThreadStatus = 'running' | 'suspended' | 'idle';
 
@@ -119,13 +133,6 @@ function runOptionsOf(handle: SystemAgentTurnHandle) {
 type SessionRef = Pick<AgentExecutionThread, 'id' | 'agentId' | 'projectId'>;
 
 /**
- * User deletion stops a running turn first. The turn records its end
- * asynchronously, so the delete retries a few times before it gives up.
- */
-const USER_DELETION_DELETE_ATTEMPTS = 5;
-const USER_DELETION_RETRY_DELAY_MS = 1_000;
-
-/**
  * Runs code-defined instance agents on the Agents runtime. A conversation is
  * a private session (`accessScope = 'user'`). Its `projectId` is the working
  * project. The queue, steering, checkpoints, cancel and recording are shared
@@ -153,6 +160,9 @@ export class SystemAgentExecutionService {
 		private readonly conversationState: AgentConversationStateService,
 		private readonly n8nMemory: N8nMemory,
 		private readonly threadGrants: AgentThreadGrantRepository,
+		private readonly sandboxFiles: AgentSandboxFilesService,
+		private readonly fileBridge: AgentFileBridge,
+		private readonly binaryDataAccess: BinaryDataAccessService,
 	) {}
 
 	resourceIdFor(user: Pick<User, 'id'>): string {
@@ -288,13 +298,19 @@ export class SystemAgentExecutionService {
 	/**
 	 * One page of the user's own sessions with the agent, newest first. `search`
 	 * matches the title, and `before` is the last session of the previous page.
+	 * The provider's user checks run, but the project checks do not: the list
+	 * spans projects, and opening a thread runs them.
 	 */
 	async listThreads(
 		agentId: string,
 		user: User,
 		options: { limit: number; search?: string; before?: AgentExecutionThreadKeyset },
 	): Promise<AgentExecutionThreadKeysetPage> {
-		this.assertRegistered(agentId);
+		const provider = this.getProvider(agentId);
+		// Refuse with "not found", like `assertCanUse`.
+		if (!(await provider.authorizeUser(user))) {
+			throw new NotFoundError(`Agent "${agentId}" not found`);
+		}
 		return await this.threadRepository.findOwnedHistoryPage(
 			agentId,
 			user.id,
@@ -355,18 +371,58 @@ export class SystemAgentExecutionService {
 	}
 
 	/**
-	 * Delete every private system agent session of a user, before the user is
-	 * deleted. The owner column is `ON DELETE SET NULL`, so a session that is
-	 * not deleted here stays without an owner and nobody can open it again.
-	 *
-	 * It does not need a registered provider or the Agents feature toggle:
-	 * sessions created while either was on must go too. The child sessions of
-	 * delegated runs go too: they copy the owner of their parent. A running
-	 * turn is stopped first. The deletion is best effort: a session that fails
-	 * is logged and skipped, so it does not block the others or the user
-	 * deletion.
+	 * The thread of a suspended run that the user owns, from its checkpoint.
+	 * Read it before the cancel, which clears the checkpoint state.
 	 */
-	async deleteThreadsOfUser(userId: string): Promise<void> {
+	async findThreadIdOfRun(agentId: string, user: User, runId: string): Promise<string | undefined> {
+		const status = await this.checkpointStorage.getStatus(runId, agentId);
+		const persistence = status.status === 'not-found' ? undefined : status.checkpoint?.persistence;
+		if (persistence?.resourceId !== this.resourceIdFor(user)) return undefined;
+		return persistence.threadId;
+	}
+
+	/**
+	 * The host metadata of the run that a thread holds suspended while no turn
+	 * runs. Read it before the cancel, which clears the checkpoint state. Best
+	 * effort: only the stop callback of the provider reads it.
+	 */
+	async findSuspendedHostMetadata(
+		agentId: string,
+		threadId: string,
+	): Promise<JSONObject | undefined> {
+		try {
+			const { running, suspendedCheckpoint } = await this.conversationState.inspect(
+				agentId,
+				threadId,
+				{},
+			);
+			return running ? undefined : suspendedCheckpoint?.persistence?.hostMetadata;
+		} catch (error) {
+			this.logger.warn('Failed to read the suspended run of a system agent thread', {
+				agentId,
+				threadId,
+				error: error instanceof Error ? error.message : String(error),
+			});
+			return undefined;
+		}
+	}
+
+	/** Tell the provider that the user stopped a turn. A failure is logged. */
+	async reportUserStoppedTurn(scope: SystemAgentUserStopScope): Promise<void> {
+		const provider = this.registry.get(scope.agentId);
+		if (!provider?.onUserStoppedTurn) return;
+		try {
+			await provider.onUserStoppedTurn(scope);
+		} catch (error) {
+			this.logger.warn('System agent stop callback failed', {
+				...scope,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
+	}
+
+	/** Stop running system-agent turns and discard queued turns before account cleanup. */
+	async stopThreadsOfUser(userId: string): Promise<void> {
 		let sessions: SessionRef[];
 		try {
 			sessions = await this.threadRepository.findOwnedSystemAgentSessions(userId);
@@ -378,32 +434,50 @@ export class SystemAgentExecutionService {
 			return;
 		}
 		for (const session of sessions) {
-			let descendants: SessionRef[];
 			try {
-				descendants = await this.findDescendantSessions(session);
+				const descendants = await this.findDescendantSessions(session);
 				await this.stopRunningTurn(session, [session, ...descendants], userId);
 			} catch (error) {
-				this.logUserSessionDeletionFailure(userId, session, error);
-				continue;
-			}
-			// Children first, deepest level first: only the parent links to them.
-			for (const thread of [...descendants.reverse(), session]) {
-				try {
-					await this.deleteWithRetry(thread, userId);
-				} catch (error) {
-					this.logUserSessionDeletionFailure(userId, thread, error);
-				}
+				this.logger.warn('Failed to stop a system agent session on account deletion', {
+					userId,
+					threadId: session.id,
+					error: error instanceof Error ? error.message : String(error),
+				});
 			}
 		}
 	}
 
-	private logUserSessionDeletionFailure(userId: string, thread: SessionRef, error: unknown) {
-		this.logger.warn('Failed to delete a system agent session of a deleted user', {
-			userId,
-			agentId: thread.agentId,
-			threadId: thread.id,
-			error: error instanceof Error ? error.message : String(error),
-		});
+	/** Remove private system-agent chats after their turns have been stopped. */
+	async deleteThreadsOfUser(userId: string): Promise<void> {
+		const sessions = await this.threadRepository.findPrivateSystemAgentSessionsForDeletion(userId);
+		for (const session of sessions) {
+			const deleted = await retry(
+				async () => {
+					try {
+						await this.deleteOwnedThread(session, userId);
+						return true;
+					} catch (error) {
+						if (error instanceof ConflictError) return false;
+						if (
+							error instanceof NotFoundError &&
+							!(await this.executionService.findThreadById(session.id))
+						) {
+							await this.destroyThreadWorkspace(session.agentId, session.id, userId);
+							return true;
+						}
+						throw error;
+					}
+				},
+				1_000,
+				5,
+				null,
+			);
+			if (!deleted) {
+				throw new ConflictError(
+					'Stop the running assistant session before you delete the account.',
+				);
+			}
+		}
 	}
 
 	/** Child sessions of delegated runs, level by level. A child stays in the project of its parent. */
@@ -441,9 +515,11 @@ export class SystemAgentExecutionService {
 	): Promise<void> {
 		let running = false;
 		for (const thread of tree) {
-			if (await this.executionRepository.existsRunningByThread(thread.id)) {
-				running = true;
-				break;
+			try {
+				const stop = await this.messageQueue.prepareSessionStop(thread.id, { preserveInput: true });
+				if (stop.executionIds.length > 0) running = true;
+			} catch (error) {
+				if (!(error instanceof NotFoundError)) throw error;
 			}
 		}
 		if (!running) return;
@@ -459,23 +535,9 @@ export class SystemAgentExecutionService {
 		});
 	}
 
-	/** `deleteThread` refuses a session with a running turn. Wait for the stopped turn to end. */
-	private async deleteWithRetry(session: SessionRef, userId: string): Promise<void> {
-		for (let attempt = 1; ; attempt++) {
-			try {
-				await this.deleteOwnedThread(session, userId);
-				return;
-			} catch (error) {
-				if (!(error instanceof ConflictError) || attempt >= USER_DELETION_DELETE_ATTEMPTS) {
-					throw error;
-				}
-				await sleep(USER_DELETION_RETRY_DELAY_MS);
-			}
-		}
-	}
-
 	/** Delete a session with its sandbox. The caller checks ownership. */
 	private async deleteOwnedThread(thread: SessionRef, userId: string): Promise<void> {
+		const afterDeletion = await this.prepareThreadDeletion(thread, userId);
 		const deleted = await this.executionService.deleteThread(
 			thread.projectId,
 			thread.agentId,
@@ -484,6 +546,41 @@ export class SystemAgentExecutionService {
 		);
 		if (!deleted) throw new NotFoundError('Session not found');
 		await this.destroyThreadWorkspace(thread.agentId, thread.id, userId);
+		if (!afterDeletion) return;
+		try {
+			await afterDeletion();
+		} catch (error) {
+			this.logger.warn('System agent cleanup after thread deletion failed', {
+				agentId: thread.agentId,
+				threadId: thread.id,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
+	}
+
+	/** Let the provider read the thread state that the deletion removes. A failure is logged. */
+	private async prepareThreadDeletion(
+		thread: SessionRef,
+		userId: string,
+	): Promise<SystemAgentAfterThreadDeletion | undefined> {
+		const provider = this.registry.get(thread.agentId);
+		if (!provider?.onBeforeThreadDeletion) return undefined;
+		try {
+			return await provider.onBeforeThreadDeletion({
+				agentId: thread.agentId,
+				threadId: thread.id,
+				projectId: thread.projectId,
+				userId,
+				memory: this.n8nMemory.getImplementation(thread.agentId),
+			});
+		} catch (error) {
+			this.logger.warn('System agent preparation for thread deletion failed', {
+				agentId: thread.agentId,
+				threadId: thread.id,
+				error: error instanceof Error ? error.message : String(error),
+			});
+			return undefined;
+		}
 	}
 
 	/**
@@ -644,6 +741,9 @@ export class SystemAgentExecutionService {
 						...(workspace ? { workspace: workspace.lease } : {}),
 						...this.turnStateOf(thread),
 						emitHostEvent: hostEvents.emit,
+						emitTransientHostEvent: hostEvents.emitTransient,
+						...this.threadFilesOf(thread, resourceId),
+						...(await this.sandboxFilesOf(thread, resourceId)),
 						executionId: admission.executionId,
 						message: payload.message,
 						attachments,
@@ -663,6 +763,7 @@ export class SystemAgentExecutionService {
 				: text;
 		await this.runTurn({
 			thread,
+			resourceId,
 			handle,
 			workspace,
 			hostEvents,
@@ -703,10 +804,11 @@ export class SystemAgentExecutionService {
 			thread.agentId,
 			thread.id,
 		);
-		const pending = Object.values(checkpoint?.pendingToolCalls ?? {}).find(
-			(toolCall): toolCall is SuspendedToolCall =>
-				toolCall.suspended &&
-				(params.toolCallId === undefined || toolCall.toolCallId === params.toolCallId),
+		const openToolCalls = Object.values(checkpoint?.pendingToolCalls ?? {}).filter(
+			(toolCall): toolCall is SuspendedToolCall => toolCall.suspended,
+		);
+		const pending = openToolCalls.find(
+			(toolCall) => params.toolCallId === undefined || toolCall.toolCallId === params.toolCallId,
 		);
 		// A client run id must name the open suspension, not an earlier run.
 		if (!checkpoint || !pending || (params.runId !== undefined && params.runId !== pending.runId)) {
@@ -738,9 +840,17 @@ export class SystemAgentExecutionService {
 					...(workspace ? { workspace: workspace.lease } : {}),
 					...this.turnStateOf(thread),
 					emitHostEvent: hostEvents.emit,
+					emitTransientHostEvent: hostEvents.emitTransient,
+					...this.threadFilesOf(thread, resourceId),
+					...(await this.sandboxFilesOf(thread, resourceId)),
 					runId,
 					toolCallId: pending.toolCallId,
 					checkpointHostMetadata,
+					openSuspensions: openToolCalls.map(({ toolCallId, toolName, suspendPayload }) => ({
+						toolCallId,
+						toolName,
+						suspendPayload,
+					})),
 					resumeData: params.resumeData,
 				}),
 		);
@@ -757,6 +867,7 @@ export class SystemAgentExecutionService {
 		};
 		const done = this.runTurn({
 			thread,
+			resourceId,
 			handle,
 			workspace,
 			hostEvents,
@@ -901,6 +1012,81 @@ export class SystemAgentExecutionService {
 		};
 	}
 
+	/** The sandbox files of project agents, with the same flag and caps. Set only when the flag is on. */
+	private async sandboxFilesOf(
+		thread: AgentExecutionThread,
+		resourceId: string,
+	): Promise<Pick<SystemAgentStartTurn, 'sandboxFiles'>> {
+		if (!(await this.sandboxFiles.isEnabled())) return {};
+		return {
+			sandboxFiles: {
+				maxImportBytes: this.sandboxFiles.maxImportBytes,
+				importFiles: async (workspace, files, abortSignal) =>
+					await this.sandboxFiles
+						.importFilesFrom(
+							workspace,
+							files,
+							async (fileId) => await this.findThreadAttachment(thread, resourceId, fileId),
+							abortSignal,
+						)
+						.catch((error: unknown) => {
+							// A check error is for the model. A raw storage or sandbox error is not.
+							if (error instanceof UserError || abortSignal?.aborted) throw error;
+							this.logger.warn('Failed to import files into the sandbox of a system agent', {
+								threadId: thread.id,
+								error: error instanceof Error ? error.message : String(error),
+							});
+							throw new UserError('The files could not be copied to inputs/', { cause: error });
+						}),
+				storeOutput: async (workspace, path, abortSignal) => {
+					const file = await this.sandboxFiles
+						.store(
+							workspace,
+							path,
+							{
+								agentId: thread.agentId,
+								projectId: thread.projectId,
+								threadId: thread.id,
+								// The reads and the downloads of the system chat find its files by resource.
+								resourceId,
+							},
+							abortSignal,
+						)
+						.catch((error: unknown) => {
+							// A cap or path error is for the model. A raw sandbox error, such as a missing file, is not.
+							if (error instanceof UserError || abortSignal?.aborted) throw error;
+							this.logger.warn('Failed to store a sandbox file of a system agent', {
+								threadId: thread.id,
+								path,
+								error: error instanceof Error ? error.message : String(error),
+							});
+							throw new UserError(`"${path}" could not be read from outputs/`, { cause: error });
+						});
+					return {
+						fileId: file.id,
+						fileName: file.fileName,
+						mimeType: file.mimeType,
+						sizeBytes: file.fileSizeBytes,
+					};
+				},
+				listFiles: async () => await this.listThreadFiles(thread, resourceId),
+			},
+		};
+	}
+
+	/** A file of the thread, from the system chat of the thread's owner. `null` for a file of another thread. */
+	private async findThreadAttachment(
+		thread: AgentExecutionThread,
+		resourceId: string,
+		fileId: string,
+	): Promise<AgentChatAttachment | null> {
+		const attachment = await this.attachmentService.getForSystemAgent(
+			fileId,
+			systemChatFileScope(thread.agentId, resourceId),
+		);
+		return attachment?.threadId === thread.id ? attachment : null;
+	}
+
 	/** Read an attachment of the turn, from the system chat of the thread's owner. */
 	private async readTurnAttachment(
 		thread: AgentExecutionThread,
@@ -909,19 +1095,180 @@ export class SystemAgentExecutionService {
 		ref: StoredAttachmentRef,
 	): Promise<Buffer | undefined> {
 		if (!attachments.some((attachment) => attachment.id === ref.id)) return undefined;
-		const attachment = await this.attachmentService.getForSystemAgent(ref.id, {
-			agentId: thread.agentId,
-			resourceId,
-			source: SYSTEM_CHAT_SOURCE,
-		});
-		if (attachment?.threadId !== thread.id) return undefined;
-		try {
-			return await streamToBuffer(await this.attachmentService.getStream(attachment));
-		} catch (error) {
-			// Storage can prune the bytes while the attachment row stays.
-			if (error instanceof FileNotFoundError) return undefined;
-			throw error;
+		return await (await this.readThreadFile(thread, resourceId, ref.id))?.readContent();
+	}
+
+	/** The files of the thread, in the scope that `readThreadFile` reads them. */
+	private async listThreadFiles(
+		thread: AgentExecutionThread,
+		resourceId: string,
+	): Promise<SystemAgentListedFile[]> {
+		const files = await this.attachmentService.listForSystemAgentThread(
+			thread.id,
+			systemChatFileScope(thread.agentId, resourceId),
+		);
+		return files.map((file) => ({
+			fileId: file.fileId,
+			fileName: file.fileName,
+			mimeType: file.mimeType,
+			sizeBytes: file.sizeBytes,
+			origin:
+				file.source === SANDBOX_FILE_SOURCE
+					? 'sandbox'
+					: file.source === TOOL_FILE_SOURCE
+						? 'workflow'
+						: 'upload',
+			createdAt: file.createdAt,
+		}));
+	}
+
+	/** The file reads and writes of a turn, in the system chat of the thread's owner. */
+	private threadFilesOf(
+		thread: AgentExecutionThread,
+		resourceId: string,
+	): Pick<SystemAgentStartTurn, 'readFile' | 'readFileBinary' | 'storeWorkflowFile'> {
+		return {
+			readFile: async (fileId) => await this.readThreadFile(thread, resourceId, fileId),
+			readFileBinary: async (fileId) => await this.readThreadFileBinary(thread, resourceId, fileId),
+			storeWorkflowFile: async (binary, source, options) =>
+				await this.storeWorkflowFile(thread, resourceId, binary, source, options),
+		};
+	}
+
+	private async readThreadFileBinary(
+		thread: AgentExecutionThread,
+		resourceId: string,
+		fileId: string,
+	): Promise<IBinaryData | undefined> {
+		const attachment = await this.findThreadAttachment(thread, resourceId, fileId);
+		// Storage can prune the bytes while the attachment row stays.
+		if (!attachment || !(await this.attachmentService.hasStoredData(attachment))) {
+			return undefined;
 		}
+		return attachmentToBinaryData(attachment);
+	}
+
+	/**
+	 * Store a binary that a workflow run returned as a file of the thread. A file
+	 * of the thread that the run passed on unchanged gives that file, without a copy.
+	 * Gives a skipped file when storage fails: the run already happened, so an error
+	 * here must not fail the tool call and make the model run it again.
+	 */
+	private async storeWorkflowFile(
+		thread: AgentExecutionThread,
+		resourceId: string,
+		binary: IBinaryData,
+		source: SystemAgentWorkflowFileSource,
+		options: { passedOnOnly?: boolean } = {},
+	): Promise<SystemAgentStoredWorkflowFile | SystemAgentSkippedFile | undefined> {
+		try {
+			return await this.storeWorkflowFileOrThrow(thread, resourceId, binary, source, options);
+		} catch (error) {
+			this.logger.warn('Failed to store a workflow file in the system chat', {
+				threadId: thread.id,
+				error,
+			});
+			return { fileName: binary.fileName ?? 'file', reason: 'the file could not be stored' };
+		}
+	}
+
+	private async storeWorkflowFileOrThrow(
+		thread: AgentExecutionThread,
+		resourceId: string,
+		binary: IBinaryData,
+		source: SystemAgentWorkflowFileSource,
+		{ passedOnOnly = false }: { passedOnOnly?: boolean },
+	): Promise<SystemAgentStoredWorkflowFile | SystemAgentSkippedFile | undefined> {
+		// A file of this thread proves access to its bytes.
+		const threadFile = binary.id
+			? await this.attachmentService.findSystemAgentThreadFileByBinary(
+					thread.id,
+					binary.id,
+					systemChatFileScope(thread.agentId, resourceId),
+				)
+			: null;
+		if (threadFile) {
+			// Retention can remove the bytes while the attachment row stays.
+			if (!(await this.attachmentService.hasStoredData(threadFile))) {
+				return {
+					fileName: binary.fileName ?? threadFile.fileName,
+					reason: 'the file is no longer stored',
+				};
+			}
+			// A run that renames or retypes the file gets a new file with the new name and type.
+			if (binary.fileName === threadFile.fileName && binary.mimeType === threadFile.mimeType) {
+				return {
+					fileId: threadFile.id,
+					fileName: threadFile.fileName,
+					mimeType: threadFile.mimeType,
+					sizeBytes: threadFile.fileSizeBytes,
+					passedOn: true,
+				};
+			}
+		}
+		if (passedOnOnly) return undefined;
+		if (!threadFile && binary.id) {
+			// Execution data can name any stored binary, for example in a Code node, so the
+			// id alone does not prove access. Accept only a binary of the workflow that ran,
+			// or one granted to the run, as the workflow tools of project agents do.
+			try {
+				await this.binaryDataAccess.assertIsAllowed(
+					binary.id,
+					source.workflowId,
+					source.grantedBinaryIds,
+				);
+			} catch {
+				this.logger.warn('Refused to store a workflow file of another workflow', {
+					threadId: thread.id,
+				});
+				return {
+					fileName: binary.fileName ?? 'file',
+					reason: 'the file does not belong to this workflow',
+				};
+			}
+		}
+		const stored = await this.fileBridge.adoptBinary(
+			binary,
+			{
+				agentId: thread.agentId,
+				projectId: thread.projectId,
+				threadId: thread.id,
+				// The reads and the downloads of the system chat find its files by resource.
+				resourceId,
+			},
+			undefined,
+			// The Assistant can read the same node output many times, so store its files one time.
+			{ reuseSameFile: true },
+		);
+		// The bridge logs a storage error and gives `undefined`.
+		return (
+			stored ?? { fileName: binary.fileName ?? 'file', reason: 'the file could not be stored' }
+		);
+	}
+
+	private async readThreadFile(
+		thread: AgentExecutionThread,
+		resourceId: string,
+		fileId: string,
+	): Promise<SystemAgentFile | undefined> {
+		const attachment = await this.findThreadAttachment(thread, resourceId, fileId);
+		if (!attachment) return undefined;
+		// The bytes load only on request, so a caller can check the size first.
+		return {
+			fileName: attachment.fileName,
+			mimeType: attachment.mimeType,
+			sizeBytes: attachment.fileSizeBytes,
+			hasContent: async () => await this.attachmentService.hasStoredData(attachment),
+			readContent: async () => {
+				try {
+					return await streamToBuffer(await this.attachmentService.getStream(attachment));
+				} catch (error) {
+					// Storage can prune the bytes while the attachment row stays.
+					if (error instanceof FileNotFoundError) return undefined;
+					throw error;
+				}
+			},
+		};
 	}
 
 	/**
@@ -929,10 +1276,12 @@ export class SystemAgentExecutionService {
 	 * and without the store a later turn cannot load the files of earlier turns.
 	 */
 	private attachFileStore(handle: SystemAgentTurnHandle, thread: AgentExecutionThread): void {
+		const { provider, name } = handle.agent.snapshot.model;
+		const modelId = provider && name ? `${provider}/${name}` : (provider ?? undefined);
 		handle.agent.fileStore(
 			this.attachmentService.getFileStore(
 				{ agentId: thread.agentId, projectId: thread.projectId },
-				handle.agent.snapshot.model.provider ?? '',
+				resolveModelCapabilities(modelId).attachments,
 			),
 		);
 	}
@@ -1046,6 +1395,7 @@ export class SystemAgentExecutionService {
 	 */
 	private async runTurn({
 		thread,
+		resourceId,
 		handle,
 		workspace,
 		hostEvents,
@@ -1056,6 +1406,8 @@ export class SystemAgentExecutionService {
 		prepare,
 	}: {
 		thread: AgentExecutionThread;
+		/** The system chat memory resource of the thread owner. */
+		resourceId: string;
 		handle: SystemAgentTurnHandle;
 		workspace?: TurnWorkspace;
 		hostEvents: SystemAgentHostEventChannel;
@@ -1093,8 +1445,13 @@ export class SystemAgentExecutionService {
 				toolRegistry: handle.toolRegistry ?? new Map(),
 				mcpServerAttributions: new Map(),
 				context: { projectId: thread.projectId, agentId: thread.agentId, threadId: thread.id },
+				// The reads of the system chat find the sandbox files of the turn by this resource.
+				fileResourceId: resourceId,
 				chatSurface: 'system',
 				chatController: controller,
+				...(handle.onCompletingBoundary
+					? { onCompletingBoundary: handle.onCompletingBoundary }
+					: {}),
 				onExecutionStarted: (id, threadId, inputMessageIds) => {
 					executionId = id;
 					onExecutionStarted?.(id, threadId, inputMessageIds);

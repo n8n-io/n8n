@@ -21,6 +21,7 @@ import type {
 	LOG_LEVELS,
 	BINARY_MODE_COMBINED,
 	BINARY_MODE_SEPARATE,
+	WORKFLOW_ENGINE_TYPES,
 } from './constants';
 
 import type {
@@ -45,6 +46,7 @@ import type { Result } from '@n8n/utils/result';
 import type { Workflow } from './workflow';
 import type { EnvProviderState } from './workflow-data-proxy-env-provider';
 import type { IRunExecutionData } from './run-execution-data/run-execution-data';
+import type { RequestPath, RequestUrl } from './request-target';
 
 export type { WorkflowExecuteModeValues as WorkflowExecuteMode } from './execution-context';
 
@@ -345,6 +347,14 @@ export abstract class ICredentialsHelper {
 		additionalData: IWorkflowExecuteAdditionalData,
 	): Promise<void>;
 
+	/** Called when the OAuth2 provider rejects a refresh token. */
+	discardRejectedOauthTokenData?(
+		nodeCredentials: INodeCredentialsDetails,
+		type: string,
+		rejectedRefreshToken: string,
+		additionalData: IWorkflowExecuteAdditionalData,
+	): Promise<void>;
+
 	abstract getCredentialsProperties(type: string): INodeProperties[];
 }
 
@@ -462,12 +472,14 @@ export interface ICredentialType {
 	__overwrittenProperties?: string[];
 	__skipManagedCreation?: boolean;
 	__showManagedOAuthScopes?: boolean;
+	/** Lets n8n register the OAuth2 client at the `serverUrl` property, so users need no app of their own. */
+	dynamicClientRegistration?: boolean;
 	authenticate?: IAuthenticate;
 	preAuthentication?: (
 		this: IHttpRequestHelper,
 		credentials: ICredentialDataDecryptedObject,
 	) => Promise<IDataObject>;
-	test?: ICredentialTestRequest;
+	test?: ICredentialTestRequest | ICredentialTestFunction;
 	genericAuth?: boolean;
 	httpRequestNode?: ICredentialHttpRequestNode;
 	supportedNodes?: string[];
@@ -597,6 +609,7 @@ export type IHttpRequestMethods =
 	| 'MOVE'
 	| 'COPY'
 	| 'REPORT'
+	| 'SEARCH'
 	| 'HEAD';
 
 export type IgnoreStatusErrorConfig = {
@@ -604,6 +617,16 @@ export type IgnoreStatusErrorConfig = {
 	/** Ignore HTTP status errors except for the specified status codes */
 	except: number[];
 };
+
+type RequestTargetField = 'url' | 'uri';
+
+export type WithRequestTarget<T, K extends RequestTargetField = 'url'> = Omit<
+	T,
+	RequestTargetField | 'baseURL'
+> & { [P in Exclude<RequestTargetField, K> & keyof T]?: undefined } & (
+		| ({ baseURL: string } & Record<K, RequestPath>)
+		| ({ baseURL?: undefined } & Record<K, RequestUrl>)
+	);
 
 /** used in helpers.httpRequest(WithAuthentication) */
 export interface IHttpRequestOptions {
@@ -943,11 +966,9 @@ export interface BinaryHelperFunctions {
 		mimeType?: string,
 	): Promise<IBinaryData>;
 	setBinaryDataBuffer(data: IBinaryData, binaryData: Buffer): Promise<IBinaryData>;
-	/** @deprecated */
-	copyBinaryFile(): Promise<never>;
 	binaryToBuffer(body: Buffer | Readable): Promise<Buffer>;
 	binaryToString(body: Buffer | Readable, encoding?: BufferEncoding): Promise<string>;
-	getBinaryPath(binaryDataId: string): string;
+	getBinaryPath(binaryDataId: string): Promise<string>;
 	getBinaryStream(binaryDataId: string, chunkSize?: number): Promise<Readable>;
 	createBinarySignedUrl(binaryData: IBinaryData, expiresIn?: string): string;
 	getBinaryMetadata(binaryDataId: string): Promise<{
@@ -1045,17 +1066,24 @@ export interface NodeEgressFilter {
 	validateRedirectSync(url: string): void;
 }
 
+export type LegacyRequestOptions =
+	| IRequestOptions
+	| WithRequestTarget<IRequestOptions, 'uri'>
+	| WithRequestTarget<IRequestOptions, 'url'>;
+
 export interface RequestHelperFunctions {
-	httpRequest(requestOptions: IHttpRequestOptions): Promise<any>;
+	httpRequest(
+		requestOptions: IHttpRequestOptions | WithRequestTarget<IHttpRequestOptions>,
+	): Promise<any>;
 	httpRequestWithAuthentication(
 		this: IAllExecuteFunctions,
 		credentialsType: string,
-		requestOptions: IHttpRequestOptions,
+		requestOptions: IHttpRequestOptions | WithRequestTarget<IHttpRequestOptions>,
 		additionalCredentialOptions?: IAdditionalCredentialOptions,
 	): Promise<any>;
 	requestWithAuthenticationPaginated(
 		this: IAllExecuteFunctions,
-		requestOptions: IRequestOptions,
+		requestOptions: LegacyRequestOptions,
 		itemIndex: number,
 		paginationOptions: PaginationOptions,
 		credentialsType?: string,
@@ -1067,7 +1095,7 @@ export interface RequestHelperFunctions {
 	 * @deprecated Use .httpRequest instead
 	 * @see RequestHelperFunctions.httpRequest
 	 */
-	request(uriOrObject: string | IRequestOptions, options?: IRequestOptions): Promise<any>;
+	request(uriOrObject: string | LegacyRequestOptions, options?: LegacyRequestOptions): Promise<any>;
 	/**
 	 * @deprecated Use .httpRequestWithAuthentication instead
 	 * @see RequestHelperFunctions.requestWithAuthentication
@@ -1075,7 +1103,7 @@ export interface RequestHelperFunctions {
 	requestWithAuthentication(
 		this: IAllExecuteFunctions,
 		credentialsType: string,
-		requestOptions: IRequestOptions,
+		requestOptions: LegacyRequestOptions,
 		additionalCredentialOptions?: IAdditionalCredentialOptions,
 		itemIndex?: number,
 	): Promise<any>;
@@ -1086,7 +1114,7 @@ export interface RequestHelperFunctions {
 	requestOAuth1(
 		this: IAllExecuteFunctions,
 		credentialsType: string,
-		requestOptions: IRequestOptions,
+		requestOptions: LegacyRequestOptions,
 	): Promise<any>;
 	/**
 	 * @deprecated Use .httpRequestWithAuthentication instead
@@ -1095,7 +1123,7 @@ export interface RequestHelperFunctions {
 	requestOAuth2(
 		this: IAllExecuteFunctions,
 		credentialsType: string,
-		requestOptions: IRequestOptions,
+		requestOptions: LegacyRequestOptions,
 		oAuth2Options?: IOAuth2Options,
 	): Promise<any>;
 	refreshOAuth2Token(
@@ -1428,8 +1456,18 @@ export type IExecuteFunctions = ExecuteFunctions.GetNodeParameterFn &
 		 * a restart. Without the option the engine suspends and persists the execution.
 		 */
 		putExecutionToWait(waitTill: Date, options?: { acceptsResumeRequest?: boolean }): Promise<void>;
+		/**
+		 * Builds the signed reference that an approval button carries, for example
+		 * Telegram's `callback_data` (64 bytes at most). The reference carries the
+		 * decision. The node never reads the secret that signs it.
+		 */
+		getApprovalCallbackReference(decision: 'approve' | 'decline'): string;
 		sendMessageToUI(message: any): void;
-		/** Whether the run's resolved redaction policy redacts console output for this execution's mode */
+		/**
+		 * Whether the run's resolved redaction policy redacts output that leaves the
+		 * execution-data pipeline (console output, AI event payloads) for this
+		 * execution's mode
+		 */
 		isConsoleOutputRedacted(): boolean;
 		sendResponse(response: IExecuteResponsePromiseData): Promise<void>;
 		sendChunk(type: ChunkType, itemIndex: number, content?: IDataObject | string): void;
@@ -1534,7 +1572,8 @@ export type ISupplyDataFunctions = ExecuteFunctions.GetNodeParameterFn &
 		addExecutionHints(...hints: NodeExecutionHint[]): void;
 		cloneWith(replacements: {
 			runIndex: number;
-			inputData: INodeExecutionData[][];
+			/** Omit to read a tool run whose input was already recorded. */
+			inputData?: INodeExecutionData[][];
 		}): ISupplyDataFunctions;
 	};
 
@@ -1595,6 +1634,8 @@ export interface IPollFunctions
 	 * runs out, return what it has, and leave the rest to the next poll.
 	 */
 	getPollBudgetMs(): number;
+	/** Marks this poll as fetching in bounded batches, so it keeps its cursor when its run is refused. */
+	declareBoundedPoll?(): void;
 	__emitError(error: Error, responsePromise?: IDeferredPromise<IExecuteResponsePromiseData>): void;
 	getNodeParameter(
 		parameterName: string,
@@ -1868,8 +1909,14 @@ export interface IPairedItemData {
 }
 
 export const ChatNodeMessageType = {
+	MESSAGE: 'message',
 	WITH_BUTTONS: 'with-buttons',
 } as const;
+
+export type ChatNodeMessageRegular = {
+	type: typeof ChatNodeMessageType.MESSAGE;
+	text: string;
+};
 
 export type ChatNodeMessageButtonType = 'primary' | 'secondary';
 
@@ -2012,7 +2059,6 @@ export interface INodeParameters {
 
 export type NodePropertyTypes =
 	| 'boolean'
-	| 'button'
 	| 'collection'
 	| 'color'
 	| 'dateTime'
@@ -2036,8 +2082,6 @@ export type NodePropertyTypes =
 	| 'workflowSelector'
 	| 'agentSelector';
 
-export type CodeAutocompleteTypes = 'function' | 'functionItem';
-
 export type EditorType = 'codeNodeEditor' | 'jsEditor' | 'htmlEditor' | 'sqlEditor' | 'cssEditor';
 export type CodeNodeEditorLanguage = (typeof CODE_LANGUAGES)[number];
 export type CodeExecutionMode = (typeof CODE_EXECUTION_MODES)[number];
@@ -2060,12 +2104,6 @@ export interface ILoadOptions {
 	};
 }
 
-export type NodePropertyAction = {
-	type: 'askAiCodeGeneration';
-	handler?: string;
-	target?: string;
-};
-
 export interface CalloutActionBase {
 	type: string;
 	label: string;
@@ -2080,17 +2118,9 @@ export interface CalloutActionOpenSampleWorkflowTemplate extends CalloutActionBa
 export type CalloutAction = CalloutActionOpenSampleWorkflowTemplate;
 
 export interface INodePropertyTypeOptions {
-	// Supported by: button
-	buttonConfig?: {
-		action?: string | NodePropertyAction;
-		label?: string; // otherwise "displayName" is used
-		hasInputField?: boolean;
-		inputFieldMaxLength?: number; // Supported if hasInputField is true
-	};
 	containerClass?: string; // Supported by: notice
 	sectionHeader?: boolean; // Supported by: notice — renders as a section-header divider instead of a notice box
 	alwaysOpenEditWindow?: boolean; // Supported by: json
-	codeAutocomplete?: CodeAutocompleteTypes; // Supported by: string
 	editor?: EditorType; // Supported by: string
 	editorIsReadOnly?: boolean; // Supported by: string
 	sqlDialect?: SQLDialect; // Supported by: sqlEditor
@@ -2374,6 +2404,13 @@ export interface INodePropertyOptions {
 	// When set, the option is hidden in the editor unless the matching
 	// `N8N_ENV_FEAT_<envFeatureFlag>` flag is enabled.
 	envFeatureFlag?: Uppercase<string>;
+	annotations?: Partial<NodeOperationAnnotations>;
+}
+
+export interface NodeOperationAnnotations {
+	effect: 'read' | 'write';
+	destructive: boolean;
+	idempotent: boolean;
 }
 
 export interface INodeListSearchItems extends INodePropertyOptions {
@@ -2539,6 +2576,10 @@ export type ExecuteAgentInfo = ExecuteAgentSource & {
  * must be treated as read-only.
  */
 export interface ExecuteAgentWorkflowContext {
+	/** The caller can persist and resume an Agent invocation. */
+	supportsSuspension?: boolean;
+	/** Private continuation from the previous segment of this item. */
+	continuation?: AgentWorkflowSuspension;
 	workflowId?: string;
 	workflowName?: string;
 	/** Name of the node that invoked the agent */
@@ -2579,7 +2620,14 @@ export interface ExecuteAgentOptions {
 	executionMode?: WorkflowExecuteMode;
 }
 
+export interface AgentWorkflowSuspension {
+	runId: string;
+	executionIds: string[];
+}
+
 export interface ExecuteAgentData {
+	/** Private engine state. Never include it in node output. */
+	waiting?: AgentWorkflowSuspension;
 	/** The agent's text response extracted from the last assistant message. */
 	response: string;
 	/** Parsed structured output if the agent has a structuredOutput schema. */
@@ -2872,6 +2920,62 @@ export interface INodeIssues {
 	[key: string]: undefined | boolean | INodeIssueObjectProperty;
 }
 
+/**
+ * One thing that a node version offers and an earlier version does not. Result of
+ * `getNodeVersionAdditions`.
+ * `path` is the parameter name, or `collection.option` for a direct option of a top-level collection.
+ */
+export type NodeVersionAddition =
+	| { kind: 'parameter'; path: string; displayName: string }
+	| {
+			/** A new choice in the dropdown of a parameter that both versions have. */
+			kind: 'value';
+			path: string;
+			/** Display name of the parameter that has the dropdown. */
+			displayName: string;
+			value: string | number | boolean;
+			valueDisplayName: string;
+	  };
+
+/** Result of `carryOverNodeParameters`. */
+export interface NodeParametersCarryOver {
+	/** Parameters to save on the node for the target version. Most default values are left out. */
+	parameters: INodeParameters;
+	/**
+	 * Values that the target version cannot keep.
+	 * `name` is a display label, for example `options.compression` or `rules.values[0].kind`.
+	 * Do not use it as a lodash path, because a saved key can contain a dot. Use `path`.
+	 * The values are raw user data. Do not log them.
+	 */
+	setAside: Array<{
+		name: string;
+		path: Array<string | number>;
+		displayName: string;
+		value: NodeParameterValueType;
+	}>;
+	/**
+	 * Untouched top-level parameters whose default is different in the target version.
+	 * `name` is the top-level parameter name.
+	 */
+	changedDefaults: Array<{
+		name: string;
+		displayName: string;
+		oldDefault: NodeParameterValueType;
+		newDefault: NodeParameterValueType;
+	}>;
+	/** Parameter issues of the node in the target version. */
+	issues: INodeIssues | null;
+	/**
+	 * Credential types on the node that the current version uses and the target version does not use.
+	 * These are keys of `node.credentials`.
+	 * If the types that the current version uses are not known, every key that the target version does not use is listed.
+	 * If the types that the target version uses are not known, the list is empty.
+	 * The list holds no credential id, name or data.
+	 * The entries stay on the node. A consumer must check them against the current node state.
+	 */
+	droppedCredentials: string[];
+}
+
 export interface IWorkflowIssues {
 	[key: string]: INodeIssues;
 }
@@ -3134,10 +3238,6 @@ export interface INodeOutputConfiguration {
 export type ExpressionString = `={{${string}}}`;
 
 export type NodeDefaults = Partial<{
-	/**
-	 * @deprecated Use {@link INodeTypeBaseDescription.iconColor|iconColor} instead. `iconColor` supports dark mode and uses preset colors from n8n's design system.
-	 */
-	color: string;
 	name: string;
 }>;
 
@@ -3223,6 +3323,7 @@ export interface INodeTypeDescription extends INodeTypeBaseDescription {
 	outputs: Array<NodeConnectionType | INodeOutputConfiguration> | ExpressionString;
 	outputNames?: string[];
 	properties: INodeProperties[];
+	annotations?: Partial<NodeOperationAnnotations>;
 	credentials?: INodeCredentialDescription[];
 	maxNodes?: number; // How many nodes of that type can be created in a workflow
 	polling?: true | undefined;
@@ -3392,11 +3493,6 @@ export interface IWorkflowDataProxyData {
 	$thisItemIndex: number;
 	$now: any;
 	$today: any;
-	$getPairedItem: (
-		destinationNodeName: string,
-		incomingSourceData: ISourceData | null,
-		pairedItem: IPairedItemData,
-	) => INodeExecutionData | null;
 	constructor: any;
 }
 
@@ -3584,12 +3680,16 @@ export interface RelatedExecution {
  * Stamped by the agent workflow tool onto the sub-executions it starts.
  */
 export interface RelatedAgentRun {
+	/** Workflow caller to resume through the existing parent-wait path. */
+	workflowCaller?: RelatedExecution;
 	agentId: string;
 	projectId: string;
 	/** Agent memory thread the run belongs to; addresses the chat thread to reply in. */
 	threadId: string;
 	runId: string;
 	toolCallId: string;
+	/** Use the same published or draft runtime when a task resumes. */
+	published?: boolean;
 	/** Chat platform the run came from, or `n8n_chat` for the in-app preview. */
 	integrationType?: string;
 	/**
@@ -3603,8 +3703,25 @@ export interface RelatedAgentRun {
 	/**
 	 * The interactive n8n user, when there is one. The preview chat resumes the draft
 	 * agent version, which gates node and workflow tools by this user's access.
+	 * Workflow log events report it as `agentRunUserId`.
 	 */
 	userId?: string;
+	/**
+	 * The person who asked the agent, when the run knows them. Unlike `userId`, a
+	 * published run sets it. The run does not use it to gate access.
+	 */
+	requesterId?: string;
+	/**
+	 * The agent's service account (`agents.identityId`), for attribution in workflow
+	 * log events only: the execution does not run as this account. Set only when
+	 * agent service accounts are enabled and the agent has one.
+	 */
+	agentServiceAccountId?: string;
+	/**
+	 * For a tool run of a sub-agent, the top-level agent that delegated to it.
+	 * Attribution only. Set only together with `agentServiceAccountId`.
+	 */
+	delegatingAgentId?: string;
 }
 
 type SubNodeExecutionDataAction = {
@@ -3615,6 +3732,12 @@ type SubNodeExecutionDataAction = {
 };
 
 export interface ITaskMetadata {
+	/**
+	 * Waiting nodes normally resume by forwarding the child output without running again.
+	 * Use 'reexecute' when a node must restore its own progress and finish its input items.
+	 * The engine keeps its input unchanged and lets the node handle child results and errors.
+	 */
+	resumeMode?: 'reexecute';
 	subRun?: ITaskSubRunMetadata[];
 	parentExecution?: RelatedExecution;
 	subExecution?: RelatedExecution;
@@ -3828,6 +3951,7 @@ interface IWorkflowHistory {
 	connections: IConnections;
 	nodeGroups: IWorkflowGroup[];
 	authors: string;
+	settings?: IWorkflowSettings;
 	name: string | null;
 	description: string | null;
 	createdAt: Date;
@@ -3859,9 +3983,36 @@ export type WorkflowExecutionMockDataSource =
 
 export interface IWorkflowExecutionTelemetryMetadata {
 	mockDataSources?: WorkflowExecutionMockDataSource[];
+	/** Credentials the run uses only through the acting user's own access, not the workflow's project. */
+	personalCredentialsCount?: number;
+	/** How the run started, recorded when its execution is created. */
+	origin?: WorkflowExecutionOrigin;
 }
 
+/** The agent, parent workflow, public API call or Instance AI that started a run. */
+export type WorkflowExecutionCaller = 'agent' | 'workflow' | 'public_api' | 'instance_ai';
+
+export interface WorkflowExecutionOrigin {
+	/** Absent when no agent, parent workflow, public API call or Instance AI started the run. */
+	caller?: WorkflowExecutionCaller;
+}
+
+/**
+ * W3C trace context and caller baggage carried with an execution, persisted so
+ * any process (e.g. a queue-mode worker) can continue the same trace.
+ *
+ * @see https://www.w3.org/TR/trace-context/#traceparent-header
+ */
+export type ExecutionTracingContext = {
+	traceparent?: string;
+	tracestate?: string;
+	identity?: Record<string, string>;
+	baggage?: string;
+};
+
 export interface IWorkflowExecutionDataProcess {
+	/** Binary IDs validated by a trusted execution entry point. */
+	binaryDataAccess?: string[];
 	destinationNode?: IDestinationNode;
 	restartExecutionId?: string;
 	executionMode: WorkflowExecuteMode;
@@ -3878,11 +4029,14 @@ export interface IWorkflowExecutionDataProcess {
 	pinData?: IPinData;
 	retryOf?: string | null;
 	pushRef?: string;
+	/** The user who owns `pushRef`, set only on a worker from the job data. */
+	pushRefUserId?: string;
 	startNodes?: StartNodeData[];
 	workflowData: IWorkflowBase;
 	userId?: string;
 	projectId?: string;
 	projectName?: string;
+	projectType?: 'personal' | 'team';
 	/**
 	 * Who initiated this run. Unset means a regular user-initiated run;
 	 * `'instance_ai'` when the AI assistant ran the workflow on the user's
@@ -3958,8 +4112,8 @@ export interface IWorkflowExecutionDataProcess {
 	mcpToolInput?: IDataObject;
 	/** Key to uniquely identify this execution, generated by the trigger. */
 	deduplicationKey?: string;
-	/** W3C trace context extracted from inbound webhook headers. */
-	tracingContext?: { traceparent: string; tracestate?: string };
+	/** W3C trace context and caller baggage extracted from inbound webhook headers. */
+	tracingContext?: Omit<ExecutionTracingContext, 'identity'>;
 	/** Encrypted credential context for a triggered execution. */
 	encryptedRunnerIdentity?: string;
 	/** Parent evaluation TestRun.id, exposed to expressions as `$evaluation.runId`. */
@@ -3967,6 +4121,7 @@ export interface IWorkflowExecutionDataProcess {
 }
 
 export interface ExecuteWorkflowOptions {
+	binaryDataAccess?: string[];
 	node?: INode;
 	parentWorkflowId: string;
 	inputData?: INodeExecutionData[];
@@ -3978,6 +4133,8 @@ export interface ExecuteWorkflowOptions {
 	parentExecution?: RelatedExecution;
 	executionMode?: WorkflowExecuteMode;
 	returnLastRunOnly?: boolean; // Forces the caller to receive only the items from the terminal node's final run.
+	/** Aborts when the calling execution is cancelled, so an awaited sub-workflow stops with it. */
+	abortSignal?: AbortSignal;
 }
 
 export type AiEvent =
@@ -4027,6 +4184,11 @@ export interface AiAgentRequest {
 }
 
 export interface IWorkflowExecuteAdditionalData {
+	binaryDataAccess?: {
+		grant(binaryDataId: string): void;
+		isGranted(binaryDataId: string): boolean;
+		isAllowed(binaryDataId: string, workflowId: string, grantedIds?: string[]): Promise<boolean>;
+	};
 	credentialsHelper: ICredentialsHelper;
 	executeWorkflow: (
 		workflowInfo: IExecuteWorkflowInfo,
@@ -4156,6 +4318,8 @@ export interface IWorkflowExecuteAdditionalData {
 			nodeName: string | undefined,
 			headers: Record<string, string>,
 		) => void;
+		/** Returns the caller's sanitized `baggage` header. Undefined when outbound headers are off. */
+		extractInboundBaggage: (header: string | string[] | undefined) => string | undefined;
 	};
 }
 
@@ -4175,6 +4339,8 @@ export namespace WorkflowSettings {
 
 export type WorkflowSettingsBinaryMode = typeof BINARY_MODE_SEPARATE | typeof BINARY_MODE_COMBINED;
 
+export type WorkflowEngineType = (typeof WORKFLOW_ENGINE_TYPES)[number];
+
 export interface IWorkflowSettings {
 	timezone?: 'DEFAULT' | string;
 	errorWorkflow?: 'DEFAULT' | string;
@@ -4186,7 +4352,7 @@ export interface IWorkflowSettings {
 	saveExecutionProgress?: 'DEFAULT' | boolean;
 	executionTimeout?: number;
 	executionOrder?: 'v0' | 'v1';
-	engineType?: 'v1' | 'v2';
+	engineType?: WorkflowEngineType;
 	binaryMode?: WorkflowSettingsBinaryMode;
 	timeSavedPerExecution?: number;
 	timeSavedMode?: 'fixed' | 'dynamic';
@@ -4351,6 +4517,8 @@ export interface INodeGraphItem {
 	toolSettings?: IDataObject; //various langchain tool's settings
 	sql?: string; //merge node combineBySql, cloud only
 	workflow_id?: string; //@n8n/n8n-nodes-langchain.toolWorkflow and n8n-nodes-base.executeWorkflow
+	agent_source?: 'inline' | 'referenced'; // n8n-nodes-base.messageAnAgent(Tool)
+	agent_id?: string; // n8n-nodes-base.messageAnAgent(Tool), referenced agent with a fixed id
 	response_mode?: string; // @n8n/n8n-nodes-langchain.chatTrigger, n8n-nodes-base.webhook selected response mode
 	public_chat?: boolean; // @n8n/n8n-nodes-langchain.chatTrigger
 	runs?: number;
@@ -4639,9 +4807,26 @@ export interface IUserSettings {
 	instanceAi?: {
 		credentialId?: string | null;
 		modelName?: string;
+		/** How the n8n Assistant treats actions set to Ask first. Unset means the rollout default. */
+		approvalMode?: 'manual' | 'auto';
 	};
 	mcpJsonNudge?: {
 		impressions: number;
+	};
+	mcpPreferencesNote?: {
+		impressions: number;
+		lastShownAt?: number;
+	};
+	assistantPreferencesNote?: {
+		impressions: number;
+		lastShownAt: number;
+	};
+	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	unpublishedWorkflowsReminder?: {
+		/** Server time (ms) when the unpublished workflows reminder modal last opened. */
+		lastShownAt: number;
+		/** The workflows that the modal showed then, in its order. The workflow cards highlight them. */
+		shownWorkflowIds: string[];
 	};
 }
 

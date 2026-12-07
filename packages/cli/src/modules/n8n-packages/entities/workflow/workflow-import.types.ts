@@ -3,6 +3,7 @@ import type { WorkflowEntity } from '@n8n/db';
 import type { WorkflowArchiveTransition } from './workflow-archive-transition';
 import type { WorkflowIdConflict, WorkflowLineageConflict } from './workflow-import-match.service';
 import type {
+	PublishingAction,
 	WorkflowPublishingBlockedReason,
 	WorkflowPublishingOutcome,
 } from './workflow-publishing-policy.types';
@@ -12,6 +13,12 @@ import type { ImportContext } from '../../n8n-packages.types';
 export interface WorkflowImportContext extends ImportContext {
 	/** Tag ids the tag plan dropped; stripped from every workflow's `tagIds` before attaching. */
 	droppedTagIds: ReadonlySet<string>;
+	/**
+	 * The credentials that the import leaves unresolved: the source id, and the name on the
+	 * requirement row. A workflow keeps its reference to one of them while this instance holds no
+	 * credential with the id.
+	 */
+	unresolvedCredentials?: ReadonlyMap<string, string | undefined>;
 }
 
 export interface PreparedWorkflow {
@@ -46,7 +53,7 @@ export interface PreparedWorkflow {
  * `update` carries the archive step needed when the package and the target
  * disagree on the archived state.
  */
-export type WorkflowPlanItem =
+export type WorkflowImportDecision =
 	| ({ action: 'create'; decidedId: string } & PreparedWorkflow)
 	| ({
 			action: 'update';
@@ -59,6 +66,9 @@ export type WorkflowPlanItem =
 			moveToFolderId?: string | null;
 	  } & PreparedWorkflow)
 	| ({ action: 'skip'; existing: WorkflowEntity } & PreparedWorkflow);
+
+/** The publication action stays fixed from preflight through the publish sweep. */
+export type WorkflowPlanItem = WorkflowImportDecision & { publishingAction: PublishingAction };
 
 /** A plan item whose content is written to the database (i.e. not skipped). */
 export type PersistedWorkflowPlanItem = Extract<WorkflowPlanItem, { action: 'create' | 'update' }>;

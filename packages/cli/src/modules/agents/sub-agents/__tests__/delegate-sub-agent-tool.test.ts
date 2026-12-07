@@ -9,9 +9,8 @@ import {
 import type { SubAgentSource } from '@n8n/api-types';
 import type { Mocked } from 'vitest';
 import { mock } from 'vitest-mock-extended';
-import { OperationalError, UserError } from 'n8n-workflow';
 
-import { NotFoundError } from '@n8n/errors';
+import { NotFoundError, OperationalError, UserError } from '@n8n/errors';
 
 import { AgentExecutionRecordingError } from '../../agent-execution-recording.error';
 import {
@@ -302,6 +301,38 @@ describe('createN8nDelegateSubAgentTool', () => {
 		expect(runner.run).toHaveBeenCalledWith(
 			expect.any(Object),
 			expect.objectContaining({ telemetry: parentTelemetry }),
+		);
+	});
+
+	it('passes the ctx of the parent run to the runner context', async () => {
+		const tool = createN8nDelegateSubAgentTool({
+			parentAgentId,
+			runner,
+			sourcesById: { 'agent-2': source },
+			projectId,
+			credentialProvider,
+			runType: 'production',
+		});
+		const hostContext = { requester: { id: 'user-1', type: 'person' } };
+
+		await tool.handler?.(
+			{ subAgentId: 'agent-2', taskName: 'Research API', goal: 'Find behavior.' },
+			{ runId: 'parent-run-1', hostContext },
+		);
+		await tool.handler?.(
+			{ subAgentId: 'agent-2', taskName: 'Research API', goal: 'Find behavior.' },
+			{ runId: 'parent-run-2' },
+		);
+
+		expect(runner.run).toHaveBeenNthCalledWith(
+			1,
+			expect.any(Object),
+			expect.objectContaining({ ctx: hostContext }),
+		);
+		expect(runner.run).toHaveBeenNthCalledWith(
+			2,
+			expect.any(Object),
+			expect.objectContaining({ ctx: {} }),
 		);
 	});
 

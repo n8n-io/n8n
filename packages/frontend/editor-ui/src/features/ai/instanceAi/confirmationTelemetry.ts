@@ -174,8 +174,12 @@ export function questionsInputs(
 	return { provided, skipped, extra: { num_tasks: answers.length } };
 }
 
+function toTelemetryInputType(inputType: string): string {
+	return inputType === 'app-blueprint' ? 'app_blueprint' : inputType;
+}
+
 export function trackInputCompleted(
-	telemetry: ReturnType<typeof useTelemetry>,
+	telemetry: Pick<ReturnType<typeof useTelemetry>, 'track'>,
 	context: {
 		threadId: string;
 		inputThreadId?: string;
@@ -191,7 +195,7 @@ export function trackInputCompleted(
 		input_thread_id: context.inputThreadId ?? '',
 		instance_id: context.instanceId,
 		action_source: context.actionSource,
-		type: context.type,
+		type: toTelemetryInputType(context.type),
 		runtime: context.runtime,
 		provided_inputs: inputs.provided,
 		skipped_inputs: inputs.skipped,
@@ -201,5 +205,8 @@ export function trackInputCompleted(
 	// the agent's own description of the action it wants to take. This event
 	// reaches RudderStack *and* PostHog from the browser, so the backend
 	// redactor never sees it. The `*_id` keys are exempted by the scrubber.
-	telemetry.track('User finished providing input', redactTelemetryProperties(eventProps));
+	telemetry.track(
+		'User finished providing input',
+		redactTelemetryProperties(eventProps, { redactDates: true }),
+	);
 }

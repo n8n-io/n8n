@@ -7,6 +7,7 @@ import { mock } from 'vitest-mock-extended';
 import { AgentChatAttachmentService } from '../agent-chat-attachment.service';
 import { AgentChatExecutionService } from '../agent-chat-execution.service';
 import { AgentExecutionUpdateBroadcaster } from '../agent-execution-update-broadcaster';
+import type { AgentGoalBasedTelemetryService } from '../agent-goal-based-telemetry.service';
 import { AgentMessageQueueService } from '../agent-message-queue.service';
 import { AgentPlanService } from '../agent-plan.service';
 import { AgentTaskCancellationService } from '../agent-task-cancellation.service';
@@ -18,6 +19,7 @@ import { AgentExecutionThreadRepository } from '../repositories/agent-execution-
 import { AgentExecutionRepository } from '../repositories/agent-execution.repository';
 import { AgentMessageQueueRepository } from '../repositories/agent-message-queue.repository';
 import { AgentPlanRepository } from '../repositories/agent-plan.repository';
+import { productionChatMemoryResourceId } from '../utils/agent-memory-scope';
 
 function setup() {
 	const repository = mock<AgentExecutionThreadRepository>();
@@ -76,6 +78,8 @@ function setup() {
 		async (_namespace, _key, callback) => await callback(lease.signal),
 	);
 
+	const goalBasedTelemetry = mock<AgentGoalBasedTelemetryService>();
+
 	const service = new AgentTaskCancellationService(
 		repository,
 		executions,
@@ -89,10 +93,12 @@ function setup() {
 		updates,
 		messages,
 		attachments,
+		goalBasedTelemetry,
 	);
 
 	return {
 		service,
+		goalBasedTelemetry,
 		repository,
 		executions,
 		queue,
@@ -146,6 +152,38 @@ it('interrupts the current response through runtime coordination after saving th
 	});
 	expect(repository.saveStop.mock.invocationCallOrder[0]).toBeLessThan(
 		chat.requestCancel.mock.invocationCallOrder[0],
+	);
+});
+
+it('stops an n8n Chat conversation with its own surface, memory and report kind', async () => {
+	const { service, repository, executions, chat, jobs, messages } = setup();
+	repository.captureStopTargets.mockResolvedValue({
+		executionIds: ['response'],
+		jobIds: [],
+		threadIds: [],
+	});
+	executions.findLatestByThreadId.mockResolvedValue(
+		mock<AgentExecution>({ id: 'response', status: 'running' }),
+	);
+
+	await service.request('thread', null, undefined, 'n8n-chat');
+
+	expect(chat.requestCancel).toHaveBeenCalledWith(
+		expect.objectContaining({ surface: 'n8n-chat', scope: 'foreground' }),
+	);
+	expect(jobs.requestPause).toHaveBeenCalledWith(
+		'agent',
+		'thread',
+		productionChatMemoryResourceId('user'),
+		expect.any(String),
+		expect.any(Array),
+	);
+	expect(messages.enqueueStopReport).toHaveBeenCalledWith(
+		expect.anything(),
+		expect.any(String),
+		expect.any(String),
+		expect.anything(),
+		'n8n-chat',
 	);
 });
 
@@ -366,4 +404,20 @@ it('pauses parent-run work in the same transaction as the Stop record', async ()
 
 	expect(plans.pauseManualTasks).toHaveBeenCalledWith('thread', 'plan', {});
 	expect(messages.enqueueStopReport.mock.calls[0][2]).toContain(JSON.stringify(stoppedPlan));
+});
+
+it('tracks stop_all_tasks telemetry once per stop and skips retries of the same stop', async () => {
+	const { service, plans, goalBasedTelemetry } = setup();
+	plans.findLatestPlan.mockResolvedValue(mock({ id: 'plan', data: {} }));
+
+	await service.request('thread', 'plan', undefined, 'n8n-chat');
+	await service.request('thread', 'plan', undefined, 'n8n-chat');
+
+	expect(goalBasedTelemetry.trackUserStoppedRun).toHaveBeenCalledExactlyOnceWith({
+		agentId: 'agent',
+		threadId: 'thread',
+		userId: 'user',
+		surface: 'n8n_chat',
+		stopKind: 'stop_all_tasks',
+	});
 });

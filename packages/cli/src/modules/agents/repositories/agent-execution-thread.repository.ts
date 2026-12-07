@@ -18,7 +18,11 @@ import {
 	type FindOptionsWhere,
 } from '@n8n/typeorm';
 import chunk from 'lodash/chunk';
-import { jsonParse, UserError } from 'n8n-workflow';
+import { jsonParse } from 'n8n-workflow';
+import { UserError, OperationalError } from '@n8n/errors';
+
+import { AgentProjectDeletionRepository } from './agent-project-deletion.repository';
+import { AgentUserDeletionRepository } from './agent-user-deletion.repository';
 
 import { AgentBackgroundJob } from '../entities/agent-background-job.entity';
 import { AgentChatAttachment } from '../entities/agent-chat-attachment.entity';
@@ -93,8 +97,41 @@ interface AgentSessionDeletionRefs {
 
 @Service()
 export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutionThread> {
-	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
-		super(AgentExecutionThread, dataSource.manager, transactionRunner);
+	constructor(
+		dataSource: DataSource,
+		private readonly txRunner: TransactionRunner,
+		private readonly projectDeletion: AgentProjectDeletionRepository,
+		private readonly userDeletion: AgentUserDeletionRepository,
+	) {
+		super(AgentExecutionThread, dataSource.manager, txRunner);
+	}
+
+	/** Keep project-agent sessions readable after their user is removed. */
+	async shareUserSessionHistory(userId: string, ctx: OperationContext = {}): Promise<void> {
+		const threads = await this.managerFor(ctx).find(AgentExecutionThread, {
+			select: { id: true },
+			where: { ownerId: userId, accessScope: 'user', agent: { scope: 'project' } },
+		});
+		for (const batch of chunk(threads, CHECKPOINT_BATCH_SIZE)) {
+			await this.managerFor(ctx).update(
+				AgentExecutionThread,
+				{ id: In(batch.map(({ id }) => id)) },
+				{ accessScope: 'project' },
+			);
+		}
+	}
+
+	async deleteCheckpointsForThreads(threadIds: string[]): Promise<void> {
+		if (threadIds.length === 0) return;
+		for (const threadId of threadIds) {
+			await this.txRunner.run({}, async (ctx) => {
+				if (!(await this.lockById(threadId, ctx))) return;
+				const manager = this.managerFor(ctx);
+				if (await manager.existsBy(AgentExecution, { threadId, status: 'running' }))
+					throw new OperationalError('Stop the Agent session before deleting its checkpoints');
+				await manager.delete(AgentCheckpoint, { threadId });
+			});
+		}
 	}
 
 	async lockById(threadId: string, ctx: OperationContext): Promise<AgentExecutionThread | null> {
@@ -131,6 +168,43 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 		taskVersionId?: string | null,
 		sessionMode: AgentSessionMode = 'new',
 	): Promise<{ thread: AgentExecutionThread; created: boolean }> {
+		return await this.projectDeletion.withWritableProject(
+			projectId,
+			async (ctx) =>
+				await this.findOrCreateWritable(
+					threadId,
+					agentId,
+					agentName,
+					projectId,
+					access,
+					ctx,
+					metadata,
+					taskId,
+					taskVersionId,
+					sessionMode,
+				),
+			ctx,
+		);
+	}
+
+	async assertOwnerActive(access: AgentThreadAccess, ctx: OperationContext): Promise<void> {
+		if (access.accessScope === 'user' && access.ownerId) {
+			await this.userDeletion.assertActiveUser(access.ownerId, ctx);
+		}
+	}
+
+	private async findOrCreateWritable(
+		threadId: string,
+		agentId: string,
+		agentName: string,
+		projectId: string,
+		access: AgentThreadAccess,
+		ctx: OperationContext,
+		metadata?: AgentExecutionThreadMetadata,
+		taskId?: string | null,
+		taskVersionId?: string | null,
+		sessionMode: AgentSessionMode = 'new',
+	): Promise<{ thread: AgentExecutionThread; created: boolean }> {
 		const manager = this.managerFor(ctx);
 		const repository = manager.getRepository(AgentExecutionThread);
 		if (metadata?.parentThreadId) {
@@ -146,6 +220,7 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 			}
 		}
 		if (access.accessScope === 'user' && !access.ownerId) throw new UserError('Session not found');
+		await this.assertOwnerActive(access, ctx);
 
 		const isPostgres = manager.connection.options.type === 'postgres';
 		const findSession = async () =>
@@ -198,9 +273,8 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 	}
 
 	/**
-	 * Paginated thread listing sorted by updatedAt DESC.
-	 * Uses cursor-based pagination where the cursor is the updatedAt ISO string
-	 * of the last item on the previous page.
+	 * Lists threads by update time, with the thread ID as a tie-breaker.
+	 * Pass the previous page's cursor to continue the listing.
 	 */
 	async findByProjectIdPaginated(
 		projectId: string,
@@ -341,17 +415,37 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 		limit: number,
 		cursor?: string,
 	): Promise<AgentExecutionThreadPage> {
-		query.orderBy('thread.updatedAt', 'DESC').take(limit + 1);
+		const updatedAt = this.updatedAtExpression();
+		if (updatedAt === 'thread.updatedAt') {
+			query.orderBy(updatedAt, 'DESC');
+		} else {
+			// TypeORM needs a selected alias for the SQLite expression when paginating joins.
+			query.addSelect(updatedAt, 'page_updated_at').orderBy('page_updated_at', 'DESC');
+		}
+		query.addOrderBy('thread.id', 'DESC').take(limit + 1);
 		if (cursor) {
-			query.andWhere(`${this.updatedAtExpression()} < :cursor`, { cursor: new Date(cursor) });
+			// Timestamp-only cursors from older clients still work.
+			const [timestamp, ...idParts] = cursor.split('|');
+			const id = idParts.join('|');
+			const date = new Date(timestamp);
+			if (Number.isNaN(date.getTime()) || cursor.includes('\0') || (idParts.length && !id)) {
+				throw new UserError('Invalid session cursor');
+			}
+			query.andWhere(
+				id
+					? `(${updatedAt} < :cursor OR (${updatedAt} = :cursor AND thread.id < :cursorId))`
+					: `${updatedAt} < :cursor`,
+				{ cursor: date, cursorId: id },
+			);
 		}
 		const threads = await query.getMany();
 		const hasMore = threads.length > limit;
 		if (hasMore) threads.pop();
 
+		const last = threads.at(-1);
 		return {
 			threads,
-			nextCursor: hasMore ? threads[threads.length - 1].updatedAt.toISOString() : null,
+			nextCursor: hasMore && last ? `${last.updatedAt.toISOString()}|${last.id}` : null,
 		};
 	}
 
@@ -361,6 +455,11 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 		userId: string,
 		updatedAt: string,
 	) {
+		if (filters.sessionIds !== undefined) {
+			query.andWhere(filters.sessionIds.length ? 'thread.id IN (:...sessionIds)' : '1 = 0', {
+				sessionIds: filters.sessionIds,
+			});
+		}
 		if (filters.scope === 'mine') {
 			query.andWhere('thread.ownerId = :userId', { userId });
 		}
@@ -458,6 +557,12 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 		}
 	}
 
+	async findMemoryThreadsForProject(
+		projectId: string,
+	): Promise<Array<Pick<AgentExecutionThread, 'id' | 'agentId'>>> {
+		return await this.find({ select: ['id', 'agentId'], where: { projectId } });
+	}
+
 	async findManyByIds(ids: string[]): Promise<AgentExecutionThread[]> {
 		if (ids.length === 0) return [];
 		return await this.findBy({ id: In(ids) });
@@ -480,6 +585,17 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 				agent: { scope: 'instance' },
 			},
 			order: { createdAt: 'ASC', id: 'ASC' },
+		});
+	}
+
+	/** Include private child sessions and agents whose provider is no longer registered. */
+	async findPrivateSystemAgentSessionsForDeletion(
+		ownerId: string,
+	): Promise<Array<Pick<AgentExecutionThread, 'id' | 'agentId' | 'projectId'>>> {
+		return await this.find({
+			select: ['id', 'agentId', 'projectId'],
+			where: { ownerId, accessScope: 'user', agent: { scope: 'instance' } },
+			order: { createdAt: 'DESC', id: 'DESC' },
 		});
 	}
 
@@ -513,10 +629,15 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 
 	/**
 	 * Store a generated title and emoji on a thread that has no title yet. A
-	 * title that the user set before the generated one arrived stays.
+	 * title that the user set before the generated one arrived stays. Returns
+	 * whether the thread got the title.
 	 */
-	async setGeneratedTitle(threadId: string, title: string, emoji: string | null): Promise<void> {
-		await this.update({ id: threadId, title: IsNull() }, { title, ...(emoji && { emoji }) });
+	async setGeneratedTitle(threadId: string, title: string, emoji: string | null): Promise<boolean> {
+		const result = await this.update(
+			{ id: threadId, title: IsNull() },
+			{ title, ...(emoji && { emoji }) },
+		);
+		return result.affected === 1;
 	}
 
 	/**
@@ -637,6 +758,18 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 			id = thread?.parentThreadId ?? null;
 		}
 		return chain;
+	}
+
+	/** `undefined` when the thread does not exist yet: its first turn creates it. */
+	async findTestChatState(threadId: string): Promise<{ testChat: boolean } | undefined> {
+		const thread = await this.findOne({ select: ['testChat'], where: { id: threadId } });
+		return thread ? { testChat: thread.testChat } : undefined;
+	}
+
+	/** Returns false when the thread does not exist. */
+	async markTestChat(threadId: string): Promise<boolean> {
+		const result = await this.update({ id: threadId }, { testChat: true });
+		return (result.affected ?? 0) > 0;
 	}
 
 	async findProjectId(threadId: string): Promise<string | null> {
@@ -935,7 +1068,7 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 				pauseRequestId: stopId,
 				status: In(['paused', 'completed', 'failed', 'cancelled']),
 			},
-			{ notifiedAt: new Date(stop.pause.reportedAt) },
+			{ notifiedAt: new Date(stop.pause.reportedAt), wakeAttemptId: null },
 		);
 	}
 

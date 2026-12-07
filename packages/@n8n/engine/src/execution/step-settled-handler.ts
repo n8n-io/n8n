@@ -6,11 +6,19 @@ import {
 	getSuccessorNodeIds,
 	type GraphNode,
 } from '../graph';
-import type { LifecycleEventPublisher } from '../lifecycle-events';
+import type { LifecycleEventPublisherFactory } from '../lifecycle-events';
+import type { EngineLogger } from '../logging';
 import type { ExecutionResponseSender } from '../response-channel';
-import type { OrchestrationMessage, StepMessage, StepSettledEvent, WorkQueue } from '../queue';
+import type {
+	OrchestrationMessage,
+	StepMessage,
+	StepSettledEvent,
+	WorkQueuePublisher,
+} from '../queue';
+import type { CancelExecutionService } from './cancel-execution.service';
 import { countExpectedSettledSteps } from './completion';
-import type { ExecutionRecord, ExecutionStore } from './execution-store';
+import type { ErrorWorkflowStarter } from './error-workflow-starter';
+import { isMissingExecution, type ExecutionRecord, type ExecutionStore } from './execution-store';
 import {
 	isLiveExecutionStatus,
 	isSettledStatus,
@@ -22,7 +30,8 @@ import {
 } from './execution.types';
 import { exitSourcesInto, loadTerminalIterations } from './loop-ledger';
 import { decideSuccessors, decisionKeys } from './settlement';
-import type { StepRecord, StepStore } from './step-store';
+import { refreshLiveStatusAndAnnounceWait } from './step-events';
+import { StepNotFoundError, type StepRecord, type StepStore } from './step-store';
 import {
 	collectSubExecutionResult,
 	resumeAwaitingParent,
@@ -46,19 +55,66 @@ export class StepSettledHandler {
 	constructor(
 		private readonly executionStore: ExecutionStore,
 		private readonly stepStore: StepStore,
-		private readonly stepQueue: WorkQueue<StepMessage>,
-		private readonly orchestrationQueue: WorkQueue<OrchestrationMessage>,
-		private readonly lifecycleEventPublisher: LifecycleEventPublisher,
+		private readonly stepQueue: WorkQueuePublisher<StepMessage>,
+		private readonly orchestrationQueue: WorkQueuePublisher<OrchestrationMessage>,
+		private readonly lifecycleEventPublisherFactory: LifecycleEventPublisherFactory,
 		private readonly responseSender: ExecutionResponseSender,
+		private readonly cancelExecution: CancelExecutionService,
+		private readonly logger: EngineLogger,
+		private readonly errorWorkflowStarter: ErrorWorkflowStarter,
 	) {}
 
 	async handle(event: StepSettledEvent): Promise<void> {
-		const [step, execution] = await Promise.all([
+		const [stepLoad, executionLoad] = await Promise.allSettled([
 			this.stepStore.loadStep(event.stepId),
 			this.executionStore.loadExecution(event.executionId),
 		]);
+		// Test the execution first: its deletion also deletes the step row.
+		if (executionLoad.status === 'rejected') {
+			if (isMissingExecution(executionLoad.reason, event.executionId)) {
+				if (stepLoad.status === 'rejected') {
+					if (stepLoad.reason instanceof StepNotFoundError) return;
+					throw stepLoad.reason;
+				}
+				// A step of another execution means a wrong message, which must still fail.
+				if (stepLoad.value.executionId === event.executionId) return;
+			}
+			throw executionLoad.reason;
+		}
+		if (stepLoad.status === 'rejected') {
+			// A deletion that commits between the two reads removes the step row after the
+			// execution was read.
+			if (
+				stepLoad.reason instanceof StepNotFoundError &&
+				(await this.executionIsGone(event.executionId))
+			) {
+				return;
+			}
+			throw stepLoad.reason;
+		}
+		const step = stepLoad.value;
+		const execution = executionLoad.value;
 		const node = validateStepContext(step, execution);
 
+		await this.advanceExecution(execution, step, node);
+
+		// We acknowledge the settled step once its successors have been planned.
+		// Not awaited, so the next message does not wait for this write.
+		void this.stepStore.acknowledgeSettledStep(step.id).catch((error: unknown) => {
+			this.logger.warn('Acknowledgement of a settled step failed', {
+				executionId: execution.id,
+				stepId: step.id,
+				error,
+			});
+		});
+	}
+
+	/** Applies the consequences of the settled step to its execution. */
+	private async advanceExecution(
+		execution: ExecutionRecord,
+		step: StepRecord,
+		node: GraphNode,
+	): Promise<void> {
 		// v1 parity: an error that escapes a node ends the whole execution, not
 		// just its branch.
 		if (step.status === 'failed') {
@@ -88,7 +144,18 @@ export class StepSettledHandler {
 
 		// If this call just finished the execution, it is no longer live, and the
 		// refresh leaves it alone.
-		await this.executionStore.refreshLiveStatus(execution.id);
+		await refreshLiveStatusAndAnnounceWait(
+			this.executionStore,
+			this.lifecycleEventPublisherFactory,
+			execution,
+		);
+	}
+
+	private async executionIsGone(executionId: string): Promise<boolean> {
+		return await this.executionStore.loadExecution(executionId).then(
+			() => false,
+			(error: unknown) => isMissingExecution(error, executionId),
+		);
 	}
 
 	private async failExecution(
@@ -100,7 +167,7 @@ export class StepSettledHandler {
 		const finished = await this.executionStore.finishExecution(execution.id, 'failed');
 		await this.stepStore.cancelPendingSteps(execution.id);
 		if (finished) {
-			this.lifecycleEventPublisher.publish({
+			this.lifecycleEventPublisherFactory.create(execution).publish({
 				type: 'execution:failed',
 				executionId: execution.id,
 				workflowId: execution.workflowId,
@@ -111,18 +178,22 @@ export class StepSettledHandler {
 				const { executionStore, stepStore, stepQueue } = this;
 				await resumeAwaitingParent({ executionStore, stepStore, stepQueue }, execution, {
 					status: 'failed',
-					error: await this.failureOf(execution, step),
+					error: await this.failureOf(execution),
 				});
 			}
+			await this.cancelExecution.cancelSubExecutions(execution.id);
+			// Last, and it never throws, so it cannot hold up the work above.
+			await this.errorWorkflowStarter.startAfterFailure(execution.id);
 		}
 	}
 
-	/** The error to report for a failed execution. */
-	private async failureOf(execution: ExecutionRecord, step: StepRecord): Promise<StepError> {
-		if (step.status === 'failed' && step.error) return step.error;
-		// If a different step failed, find it. Note: it's possible multiple steps
-		// may have failed - we choose any for now.
-		const failed = (await this.stepStore.loadFailedSteps(execution.id)).find((row) => row.error);
+	/**
+	 * The error to report for a failed execution: the failed step that settled
+	 * first, as the read path and the error workflow report it. Not the step
+	 * that ended the run, because parallel branches can fail in any order.
+	 */
+	private async failureOf(execution: ExecutionRecord): Promise<StepError> {
+		const [failed] = await this.stepStore.loadFailedSteps(execution.id);
 		return failed?.error ?? { name: 'Error', message: `Execution ${execution.id} failed` };
 	}
 
@@ -158,9 +229,8 @@ export class StepSettledHandler {
 		// One batch, so a settlement's consequence lands atomically and a fan-out
 		// costs one round trip. A row another planner got to first isn't
 		// returned, so it isn't announced twice either.
-		// TODO(CAT-2938): a crash between the insert and the publishes strands
-		// the rows forever; the reconciler re-announces stale queued steps and
-		// settled steps whose decidable successors have no rows.
+		// If we crash after creating the steps but before announcing them, the
+		// reconciler re-announces them.
 		const created = await this.stepStore.createSteps(execution.id, [
 			...toQueue.map((key) => ({ ...key, status: 'queued' as const })),
 			...toSeed.map((key) => ({
@@ -234,7 +304,7 @@ export class StepSettledHandler {
 			failed ? 'failed' : 'completed',
 		);
 		if (finished) {
-			this.lifecycleEventPublisher.publish({
+			this.lifecycleEventPublisherFactory.create(execution).publish({
 				type: failed ? 'execution:failed' : 'execution:completed',
 				executionId: execution.id,
 				workflowId: execution.workflowId,
@@ -247,7 +317,7 @@ export class StepSettledHandler {
 					{ executionStore, stepStore, stepQueue },
 					execution,
 					failed
-						? { status: 'failed', error: await this.failureOf(execution, step) }
+						? { status: 'failed', error: await this.failureOf(execution) }
 						: {
 								status: 'completed',
 								result: collectSubExecutionResult(
@@ -259,6 +329,10 @@ export class StepSettledHandler {
 								),
 							},
 				);
+			}
+			if (failed) {
+				await this.cancelExecution.cancelSubExecutions(execution.id);
+				await this.errorWorkflowStarter.startAfterFailure(execution.id);
 			}
 		}
 	}

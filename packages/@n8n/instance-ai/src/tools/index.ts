@@ -1,15 +1,16 @@
 /* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/consistent-type-imports */
 import type { BuiltTool } from '@n8n/agents';
 import {
-	DATA_TABLE_TOOL_ACTIONS,
+	APP_TOOL_ACTIONS,
+	APP_TOOL_NAME_BY_ACTION,
+	DATA_TABLE_READ_TOOL_ACTIONS,
 	DATA_TABLE_TOOL_NAME_BY_ACTION,
 	EXECUTION_TOOL_ACTIONS,
 	EXECUTION_TOOL_NAME_BY_ACTION,
 	WORKFLOW_TOOL_NAME_BY_ACTION,
-	WORKSPACE_TOOL_NAME_BY_ACTION,
+	INSTANCE_TOOL_NAME_BY_ACTION,
 } from '@n8n/api-types';
 
-import { isParseableAttachment } from '../parsers/structured-file-parser';
 import { createToolRegistry } from '../tool-registry';
 import type { InstanceAiContext, InstanceAiToolRegistry, OrchestrationContext } from '../types';
 import { resolveAgentBuilderTarget } from './orchestration/agent-target-binding';
@@ -25,6 +26,20 @@ const lazyMod = <T>(loader: () => T): (() => T) => {
 const loadParseFileTool = lazyMod(
 	() => require('./attachments/parse-file.tool') as typeof import('./attachments/parse-file.tool'),
 );
+const loadImportFilesTool = lazyMod(
+	() =>
+		require('./attachments/import-files.tool') as typeof import('./attachments/import-files.tool'),
+);
+const loadListFilesTool = lazyMod(
+	() => require('./attachments/list-files.tool') as typeof import('./attachments/list-files.tool'),
+);
+const loadShareFilesTool = lazyMod(
+	() =>
+		require('./attachments/share-files.tool') as typeof import('./attachments/share-files.tool'),
+);
+const loadViewFileTool = lazyMod(
+	() => require('./attachments/view-file.tool') as typeof import('./attachments/view-file.tool'),
+);
 const loadCredentialsTool = lazyMod(
 	() => require('./credentials.tool') as typeof import('./credentials.tool'),
 );
@@ -34,8 +49,15 @@ const loadConversationHistoryTool = lazyMod(
 const loadAppsTool = lazyMod(
 	() => require('./apps/apps.tool') as typeof import('./apps/apps.tool'),
 );
+const loadCustomMcpServersTool = lazyMod(
+	() => require('./custom-mcp-servers.tool') as typeof import('./custom-mcp-servers.tool'),
+);
 const loadDataTablesTool = lazyMod(
 	() => require('./data-tables.tool') as typeof import('./data-tables.tool'),
+);
+const loadChangeDataTablesTool = lazyMod(
+	() =>
+		require('./data-tables/change-data-tables.tool') as typeof import('./data-tables/change-data-tables.tool'),
 );
 const loadEvalConfigTool = lazyMod(
 	() => require('./evals/eval-config.tool') as typeof import('./evals/eval-config.tool'),
@@ -56,9 +78,15 @@ const loadActivityTool = lazyMod(
 const loadSaveUserPreferenceTool = lazyMod(
 	() => require('./save-user-preference.tool') as typeof import('./save-user-preference.tool'),
 );
+const loadSendFeedbackTool = lazyMod(
+	() => require('./send-feedback.tool') as typeof import('./send-feedback.tool'),
+);
 const loadSkillsTool = lazyMod(() => require('./skills.tool') as typeof import('./skills.tool'));
 const loadN8nDocsTool = lazyMod(
 	() => require('./n8n-docs.tool') as typeof import('./n8n-docs.tool'),
+);
+const loadArchiveAgentTool = lazyMod(
+	() => require('./archive-agent.tool') as typeof import('./archive-agent.tool'),
 );
 const loadAgentContextTool = lazyMod(
 	() => require('./agent-context.tool') as typeof import('./agent-context.tool'),
@@ -73,6 +101,10 @@ const loadAgentBuilderTools = lazyMod(
 const loadGetSessionTool = lazyMod(
 	() =>
 		require('./orchestration/get-session.tool') as typeof import('./orchestration/get-session.tool'),
+);
+const loadStartCloudBrowserTaskTool = lazyMod(
+	() =>
+		require('./orchestration/start-cloud-browser-task.tool') as typeof import('./orchestration/start-cloud-browser-task.tool'),
 );
 const loadReportVerificationVerdictTool = lazyMod(
 	() =>
@@ -144,12 +176,16 @@ function getOrchestratorDomainToolFactories(
 			DOMAIN_TOOL_IDS.DELETE_CREDENTIAL,
 			() => loadCredentialsTool().createDeleteCredentialTool(context),
 		],
-		...DATA_TABLE_TOOL_ACTIONS.map((action): [string, DomainToolFactory] => [
+		...DATA_TABLE_READ_TOOL_ACTIONS.map((action): [string, DomainToolFactory] => [
 			DATA_TABLE_TOOL_NAME_BY_ACTION[action],
 			() => loadDataTablesTool().createDataTableTool(context, action),
 		]),
+		[
+			DOMAIN_TOOL_IDS.CHANGE_DATA_TABLES,
+			() => loadChangeDataTablesTool().createChangeDataTablesTool(context),
+		],
 		...getSupportedWorkspaceActions(context).map((action): [string, DomainToolFactory] => [
-			WORKSPACE_TOOL_NAME_BY_ACTION[action],
+			INSTANCE_TOOL_NAME_BY_ACTION[action],
 			() => loadWorkspaceTool().createWorkspaceActionTool(context, action),
 		]),
 		[DOMAIN_TOOL_IDS.RESEARCH, () => loadResearchTool().createResearchTool(context)],
@@ -163,21 +199,21 @@ function getOrchestratorDomainToolFactories(
 		[DOMAIN_TOOL_IDS.EXECUTE_NODE, () => loadNodesTool().createExecuteNodeTool(context)],
 		[
 			DOMAIN_TOOL_IDS.SEARCH_MODELS,
-			() => loadSearchModelsTool().createSearchModelsTool(context.modelFetch ?? fetch),
+			() =>
+				loadSearchModelsTool().createSearchModelsTool(
+					context.catalogFetch ?? context.modelFetch ?? fetch,
+				),
 		],
 		[DOMAIN_TOOL_IDS.ASK_USER, () => loadAskUserTool().createAskUserTool()],
 		[
 			DOMAIN_TOOL_IDS.BUILD_WORKFLOW,
 			() => loadBuildWorkflowTool().createBuildWorkflowTool(context),
 		],
-	];
-
-	if (context.credentialDescriptionsEnabled === true) {
-		tools.push([
+		[
 			DOMAIN_TOOL_IDS.UPDATE_CREDENTIAL_DESCRIPTION,
 			() => loadCredentialsTool().createUpdateCredentialDescriptionTool(context),
-		]);
-	}
+		],
+	];
 
 	// Onboarding threads only: the tool ends the flow the host seeded, and the frontend restores
 	// the chat chrome when it sees the call.
@@ -236,6 +272,14 @@ function getOrchestratorDomainToolFactories(
 		]);
 	}
 
+	const { agentArchiveService } = context;
+	if (agentArchiveService && !context.branchReadOnly) {
+		tools.push([
+			DOMAIN_TOOL_IDS.ARCHIVE_AGENT,
+			() => loadArchiveAgentTool().createArchiveAgentTool(agentArchiveService),
+		]);
+	}
+
 	// Presence is the gate, as with activity: the adapter wires `aiPreferenceService`
 	// only when saved preferences are enabled for this user.
 	if (context.aiPreferenceService) {
@@ -245,18 +289,77 @@ function getOrchestratorDomainToolFactories(
 		]);
 	}
 
+	// The report is agent-written text, so it is not sent when the instance does not share data.
+	if (context.agentFeedbackService && context.allowSendingParameterValues !== false) {
+		tools.push([
+			DOMAIN_TOOL_IDS.SEND_FEEDBACK,
+			() => loadSendFeedbackTool().createSendFeedbackTool(context),
+		]);
+	}
+
 	if (context.skillService) {
 		tools.push([DOMAIN_TOOL_IDS.SKILLS, () => loadSkillsTool().createSkillsTool(context)]);
 	}
 
 	if (context.appService) {
-		tools.push([DOMAIN_TOOL_IDS.APPS, () => loadAppsTool().createAppsTool(context)]);
+		for (const action of APP_TOOL_ACTIONS) {
+			tools.push([
+				APP_TOOL_NAME_BY_ACTION[action],
+				() => loadAppsTool().createAppTool(context, action),
+			]);
+		}
 	}
 
-	if (context.currentUserAttachments?.some(isParseableAttachment)) {
+	// The adapter wires the service only when the module is on and the flag gives the user the
+	// variant `test`, so presence is the gate.
+	if (context.customMcpServerService) {
 		tools.push([
-			DOMAIN_TOOL_IDS.PARSE_FILE,
-			() => loadParseFileTool().createParseFileTool(context),
+			DOMAIN_TOOL_IDS.CUSTOM_MCP_SERVERS,
+			() => loadCustomMcpServersTool().createCustomMcpServersTool(context),
+		]);
+	}
+
+	// Registered on every turn, with or without files, so the tool list, which
+	// leads the cached prompt prefix, stays the same for the whole thread.
+	const { storedFiles } = context;
+	tools.push([
+		DOMAIN_TOOL_IDS.PARSE_FILE,
+		storedFiles
+			? () => loadParseFileTool().createParseStoredFileTool(storedFiles)
+			: () => loadParseFileTool().createParseFileTool(context),
+	]);
+
+	// The host sets `list` only when the sandbox files feature is on, so it stays the same for the thread.
+	const listFiles = storedFiles?.list?.bind(storedFiles);
+	if (storedFiles && listFiles) {
+		tools.push([
+			DOMAIN_TOOL_IDS.LIST_FILES,
+			() => loadListFilesTool().createListFilesTool(listFiles),
+		]);
+	}
+	// The tool cannot tell the model whether it sees a file without the model's file types.
+	const canView = storedFiles?.canView?.bind(storedFiles);
+	if (storedFiles && listFiles && canView) {
+		const read = storedFiles.read.bind(storedFiles);
+		tools.push([
+			DOMAIN_TOOL_IDS.VIEW_FILE,
+			() => loadViewFileTool().createViewFileTool({ read, canView }),
+		]);
+	}
+
+	// The host sets `sandboxFiles` only when the sandbox files feature is on. With
+	// stored files and the sandbox, it stays the same for the thread, so the tool list does too.
+	const { workspace, sandboxFiles } = context;
+	if (storedFiles && workspace && sandboxFiles) {
+		tools.push([
+			DOMAIN_TOOL_IDS.IMPORT_FILES,
+			() => loadImportFilesTool().createImportFilesTool(context, storedFiles, sandboxFiles),
+		]);
+	}
+	if (workspace && sandboxFiles) {
+		tools.push([
+			DOMAIN_TOOL_IDS.SHARE_FILES,
+			() => loadShareFilesTool().createShareFilesTool(context, sandboxFiles),
 		]);
 	}
 
@@ -315,6 +418,16 @@ export function createOrchestrationTools(context: OrchestrationContext): Instanc
 		for (const tool of loadAgentBuilderTools().createAgentBuilderTools(context, builderDelegate)) {
 			tools.push([tool.name, tool]);
 		}
+	}
+
+	// Presence is the gate: the host sets it only when this run can use the cloud browser.
+	if (context.startCloudBrowserTask) {
+		tools.push([
+			ORCHESTRATION_TOOL_IDS.START_CLOUD_BROWSER_TASK,
+			loadStartCloudBrowserTaskTool().createStartCloudBrowserTaskTool(
+				context.startCloudBrowserTask,
+			),
+		]);
 	}
 
 	if (context.domainContext?.agentPreviewSession && context.domainContext?.resolvePreviewSession) {

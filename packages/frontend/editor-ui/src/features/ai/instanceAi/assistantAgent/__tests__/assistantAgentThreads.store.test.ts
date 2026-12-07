@@ -9,6 +9,7 @@ import {
 	renameSystemAgentThread,
 } from '@/features/agents/composables/useAgentApi';
 
+import { fetchAssistantAgentThreadCredits } from '../assistantAgentTabs.api';
 import { knownAssistantThreadRuntime } from '../assistantAgentThreads';
 import { useAssistantAgentThreadsStore } from '../assistantAgentThreads.store';
 
@@ -17,6 +18,10 @@ vi.mock('@/features/agents/composables/useAgentApi', () => ({
 	getSystemAgentThread: vi.fn(),
 	deleteSystemAgentThread: vi.fn(),
 	renameSystemAgentThread: vi.fn(),
+}));
+
+vi.mock('../assistantAgentTabs.api', () => ({
+	fetchAssistantAgentThreadCredits: vi.fn(),
 }));
 
 const { showError } = vi.hoisted(() => ({ showError: vi.fn() }));
@@ -42,7 +47,133 @@ describe('useAssistantAgentThreadsStore', () => {
 		vi.mocked(getSystemAgentThread).mockReset();
 		vi.mocked(deleteSystemAgentThread).mockReset();
 		vi.mocked(renameSystemAgentThread).mockReset();
+		vi.mocked(fetchAssistantAgentThreadCredits).mockReset();
 		showError.mockReset();
+	});
+
+	describe('generated titles', () => {
+		const titlePush = (threadId: string, agentId = 'assistant') => ({
+			projectId: 'project-1',
+			agentId,
+			threadId,
+			title: 'Berlin rain alert',
+		});
+		const untitled = (id: string): SystemAgentThreadSummary => ({
+			...thread(id, '2026-01-02T00:00:00.000Z'),
+			title: null,
+		});
+
+		it('shows a pushed title on a thread that the lists hold', async () => {
+			vi.mocked(listSystemAgentThreads).mockResolvedValue({
+				data: [untitled('t1')],
+				nextCursor: null,
+			});
+			const store = useAssistantAgentThreadsStore();
+			await store.fetchRecent();
+
+			store.applyGeneratedTitle(titlePush('t1'));
+
+			expect(store.threadsById.get('t1')?.title).toBe('Berlin rain alert');
+			expect(getSystemAgentThread).not.toHaveBeenCalled();
+		});
+
+		it('loads a thread that the lists do not hold yet', async () => {
+			vi.mocked(getSystemAgentThread).mockResolvedValue({
+				...untitled('t1'),
+				title: 'Berlin rain alert',
+			});
+			const store = useAssistantAgentThreadsStore();
+
+			store.applyGeneratedTitle(titlePush('t1'));
+
+			await vi.waitFor(() => expect(store.threadsById.get('t1')?.title).toBe('Berlin rain alert'));
+		});
+
+		it('keeps a title that the user renamed the thread to', async () => {
+			vi.mocked(listSystemAgentThreads).mockResolvedValue({
+				data: [untitled('t1')],
+				nextCursor: null,
+			});
+			vi.mocked(renameSystemAgentThread).mockResolvedValue(undefined);
+			const store = useAssistantAgentThreadsStore();
+			await store.fetchRecent();
+			await store.renameThread('t1', 'My alerts');
+
+			store.applyGeneratedTitle(titlePush('t1'));
+
+			expect(store.threadsById.get('t1')?.title).toBe('My alerts');
+		});
+
+		it('ignores titles of other agents and of deleted threads', async () => {
+			vi.mocked(listSystemAgentThreads).mockResolvedValue({
+				data: [untitled('t1'), untitled('t2')],
+				nextCursor: null,
+			});
+			vi.mocked(deleteSystemAgentThread).mockResolvedValue(undefined);
+			const store = useAssistantAgentThreadsStore();
+			await store.fetchRecent();
+			await store.deleteThread(untitled('t2'));
+
+			store.applyGeneratedTitle(titlePush('t1', 'other-agent'));
+			store.applyGeneratedTitle(titlePush('t2'));
+
+			expect(store.threadsById.get('t1')?.title).toBeNull();
+			expect(store.threadsById.has('t2')).toBe(false);
+			expect(getSystemAgentThread).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('thread credits', () => {
+		it('loads the stored credit total of a thread', async () => {
+			vi.mocked(fetchAssistantAgentThreadCredits).mockResolvedValue({ creditsUsed: 2.5 });
+			const store = useAssistantAgentThreadsStore();
+
+			await store.loadThreadCredits('t1');
+
+			expect(fetchAssistantAgentThreadCredits).toHaveBeenCalledWith(expect.anything(), 't1');
+			expect(store.threadCreditsUsed('t1')).toBe(2.5);
+		});
+
+		it('reports whether the credit total loaded', async () => {
+			vi.spyOn(console, 'error').mockImplementation(() => {});
+			const store = useAssistantAgentThreadsStore();
+
+			vi.mocked(fetchAssistantAgentThreadCredits).mockResolvedValue({ creditsUsed: null });
+			await expect(store.loadThreadCredits('t1')).resolves.toBe(true);
+
+			vi.mocked(fetchAssistantAgentThreadCredits).mockRejectedValue(new Error('offline'));
+			await expect(store.loadThreadCredits('t2')).resolves.toBe(false);
+			expect(store.threadCreditsUsed('t2')).toBeUndefined();
+		});
+
+		it('keeps a pushed total that a slower load would make older', async () => {
+			let resolve: (value: { creditsUsed: number }) => void = () => {};
+			vi.mocked(fetchAssistantAgentThreadCredits).mockReturnValue(
+				new Promise((r) => {
+					resolve = r;
+				}),
+			);
+			const store = useAssistantAgentThreadsStore();
+
+			const load = store.loadThreadCredits('t1');
+			store.setThreadCreditsUsed('t1', 3);
+			resolve({ creditsUsed: 2 });
+			await load;
+
+			expect(store.threadCreditsUsed('t1')).toBe(3);
+			store.setThreadCreditsUsed('t1', 4.5);
+			expect(store.threadCreditsUsed('t1')).toBe(4.5);
+		});
+
+		it('drops the total of a deleted thread', async () => {
+			vi.mocked(deleteSystemAgentThread).mockResolvedValue(undefined);
+			const store = useAssistantAgentThreadsStore();
+			store.setThreadCreditsUsed('t1', 2);
+
+			await store.deleteThread(thread('t1', '2026-01-02T00:00:00.000Z'));
+
+			expect(store.threadCreditsUsed('t1')).toBeUndefined();
+		});
 	});
 
 	it('loads the recent threads newest first, and remembers them as Assistant agent threads', async () => {
@@ -172,6 +303,23 @@ describe('useAssistantAgentThreadsStore', () => {
 
 		expect(store.knownThreads).toEqual([]);
 		expect(runtimeOf('overtaken')).toBeUndefined();
+	});
+
+	it('keeps the sent text as the preview of a new thread that the server has no preview for yet', async () => {
+		vi.mocked(getSystemAgentThread)
+			.mockResolvedValueOnce({ ...thread('queued', '2026-01-02T00:00:00.000Z'), title: null })
+			.mockResolvedValueOnce({
+				...thread('admitted', '2026-01-02T00:00:00.000Z'),
+				title: null,
+				firstMessage: 'Server preview',
+			});
+		const store = useAssistantAgentThreadsStore();
+
+		await store.loadThread('queued', 'Build a digest');
+		await store.loadThread('admitted', 'Build a digest');
+
+		expect(store.threadsById.get('queued')?.firstMessage).toBe('Build a digest');
+		expect(store.threadsById.get('admitted')?.firstMessage).toBe('Server preview');
 	});
 
 	it('adds a thread that the route view looked up, so the thread view does not load it again', async () => {

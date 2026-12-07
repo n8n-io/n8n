@@ -14,17 +14,12 @@ import { PersonRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { InstanceSettings } from 'n8n-core';
 import type { ICredentialDataDecryptedObject, IHttpRequestMethods, INode } from 'n8n-workflow';
-import {
-	isMcpAiGatewayAuthentication,
-	OperationalError,
-	UnexpectedError,
-	UserError,
-} from 'n8n-workflow';
+import { isMcpAiGatewayAuthentication } from 'n8n-workflow';
 
 import { N8N_VERSION, AI_ASSISTANT_SDK_VERSION } from '@/constants';
 import { CredentialTypes } from '@/credential-types';
 import { FeatureNotLicensedError } from '@/errors/feature-not-licensed.error';
-import { BadRequestError } from '@n8n/errors';
+import { BadRequestError, OperationalError, UnexpectedError, UserError } from '@n8n/errors';
 import { License } from '@/license';
 import { MCP_REGISTRY_PACKAGE_NAME } from '@/modules/mcp-registry/mcp-registry-connection';
 import {
@@ -220,9 +215,9 @@ export class AiGatewayService {
 		projectId,
 		workflowId,
 	}: {
-		userId: string | undefined;
-		projectId: string | undefined;
-		workflowId: string | undefined;
+		userId?: string;
+		projectId?: string;
+		workflowId?: string;
 	}): Promise<string | undefined> {
 		if (userId) return userId;
 		const resolvedProjectId = await this.resolveProjectId({ projectId, workflowId });
@@ -336,9 +331,33 @@ export class AiGatewayService {
 		});
 
 		return {
-			[providerConfig.apiKeyField]: jwt,
+			...this.buildTokenFields(credentialType, providerConfig.apiKeyField, jwt),
 			...urlFields,
 		};
+	}
+
+	/**
+	 * Where the gateway token goes in the synthetic credential. OAuth2 credentials sign
+	 * requests with `oauthTokenData.access_token` and ignore a flat key field, so the token
+	 * goes there for any type that extends `oAuth2Api`.
+	 */
+	private buildTokenFields(
+		credentialType: string,
+		apiKeyField: string,
+		jwt: string,
+	): ICredentialDataDecryptedObject {
+		const isOAuth2 =
+			credentialType === 'oAuth2Api' ||
+			this.credentialTypes.getParentTypes(credentialType).includes('oAuth2Api');
+		if (isOAuth2) {
+			// Only `access_token` is set. The credential type's `preAuthentication` still runs on
+			// it, so one that decodes or rewrites the token would break, and nodes that read other
+			// token fields (such as Salesforce's `instance_url`) get `undefined`. Check both before
+			// serving another OAuth2 credential type through the gateway.
+			return { oauthTokenData: { access_token: jwt, token_type: 'Bearer' } };
+		}
+
+		return { [apiKeyField]: jwt };
 	}
 
 	/**
@@ -366,7 +385,7 @@ export class AiGatewayService {
 		path: string;
 		body?: unknown;
 		userId: string;
-		attribution: AiGatewayRequestAttribution;
+		attribution?: AiGatewayRequestAttribution;
 		mapErrorResponse?: (response: AiGatewayErrorResponse) => Error;
 		/** The request fails when no response arrives within this time. */
 		timeoutMs?: number;
@@ -378,7 +397,7 @@ export class AiGatewayService {
 		const baseUrl = this.requireBaseUrl();
 		const token = await this.getOrFetchToken(userId, timeoutMs);
 		const gatewayPath = `${AiGatewayService.GATEWAY_PATH_PREFIX}/${provider}`;
-		const url = this.buildGatewayUrl(baseUrl, gatewayPath, attribution);
+		const url = this.buildGatewayUrl(baseUrl, gatewayPath, attribution ?? {});
 		return await this.gatewayRequest<T>({
 			method,
 			url: `${url}${path}`,

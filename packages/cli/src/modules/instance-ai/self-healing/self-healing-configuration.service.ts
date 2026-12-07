@@ -1,10 +1,13 @@
-import type {
-	SaveSelfHealingConfigurationDto,
-	SelfHealingConfigurationOptions,
-	UpdateSelfHealingConfigurationDto,
+import {
+	SELF_HEALING_FLAG,
+	type SaveSelfHealingConfigurationDto,
+	type SelfHealingConfigurationOptions,
+	type SelfHealingStatusDto,
+	type UpdateSelfHealingConfigurationDto,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { RoleService } from '@n8n/backend-services';
+import { PostHogClient, RoleService, type RoleLoader, TelemetryProxy } from '@n8n/backend-services';
+import { GlobalConfig } from '@n8n/config';
 import {
 	ProjectRelationRepository,
 	ProjectRepository,
@@ -18,18 +21,29 @@ import {
 import { Container, Service } from '@n8n/di';
 import { BadRequestError, ForbiddenError, NotFoundError } from '@n8n/errors';
 import { PROJECT_OWNER_ROLE_SLUG, type Scope } from '@n8n/permissions';
+import { TELEMETRY_EVENT, type InferTelemetryProps } from '@n8n/telemetry';
 
+import { License } from '@/license';
 import { userHasScopes } from '@/permissions.ee/check-access';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
+import { afterCommit, runInTransaction } from '../after-commit';
+import { InstanceAiSettingsService } from '../instance-ai-settings.service';
 import { SelfHealingConfiguration } from './database/self-healing-configuration.entity';
 import { SelfHealingConfigurationRepository } from './database/self-healing-configuration.repository';
 import { SelfHealingInvestigationRepository } from './database/self-healing-investigation.repository';
 
 export const REVIEWER_SCOPES: Scope[] = ['workflow:read', 'workflow:update'];
+const ACTOR_SCOPES: Scope[] = ['workflow:read', 'workflow:update', 'execution:read'];
+
+type ConfigurationChange = InferTelemetryProps<
+	typeof TELEMETRY_EVENT.SELF_HEALING.INSTANCE_CHANGED_SELF_HEALING_CONFIGURATION
+>;
 
 const NO_ELIGIBLE_REVIEWER =
 	'No reviewer can edit these workflows. Add a reviewer who can edit them, or give a reviewer edit access.';
+const ASSISTANT_DISABLED = "The n8n Assistant is disabled, so self-healing can't run.";
+const ASSISTANT_SETUP_INCOMPLETE = "The n8n Assistant isn't set up, so self-healing can't run.";
 
 @Service()
 export class SelfHealingConfigurationService {
@@ -45,7 +59,76 @@ export class SelfHealingConfigurationService {
 		private readonly transactionRunner: TransactionRunner,
 		private readonly investigations: SelfHealingInvestigationRepository,
 		private readonly logger: Logger,
+		private readonly telemetry: TelemetryProxy,
+		private readonly globalConfig: GlobalConfig,
+		private readonly postHogClient: PostHogClient,
+		private readonly license: License,
+		private readonly instanceAiSettings: InstanceAiSettingsService,
 	) {}
+
+	/** Tells whether new self-healing work can start now. */
+	async isEnabled(): Promise<boolean> {
+		if (!this.globalConfig.instanceAi.workflowSuggestionsEnabled) return false;
+		// Self-healing runs through the n8n Assistant. This check reads no database, so the
+		// settings and each failed execution can call it. Creating or enabling a
+		// configuration also checks the Assistant setup.
+		if (!this.instanceAiSettings.isInstanceAiEnabled()) return false;
+		if (this.globalConfig.deployment.type !== 'cloud') {
+			// Self-healing is not available on self-hosted Enterprise yet.
+			// Other self-hosted instances have no PostHog flag and use the env setting only.
+			return !this.license.isEnterprisePlan();
+		}
+
+		// Every Cloud plan requires both the env setting and the PostHog instance flag.
+		// No answer from PostHog means off.
+		return (await this.postHogClient.getFeatureFlagForInstance(SELF_HEALING_FLAG)) === true;
+	}
+
+	/**
+	 * Tells whether the n8n Assistant setup is complete. This reads the Assistant setup
+	 * from the database, so call it only when a run is about to start or a user saves a
+	 * configuration.
+	 */
+	async hasAssistantSetup(): Promise<boolean> {
+		return await this.instanceAiSettings.isSetupCompleted();
+	}
+
+	private async requireAssistantReady(): Promise<void> {
+		if (!this.instanceAiSettings.isInstanceAiEnabled()) {
+			throw new BadRequestError(ASSISTANT_DISABLED);
+		}
+		if (!(await this.hasAssistantSetup())) {
+			throw new BadRequestError(ASSISTANT_SETUP_INCOMPLETE);
+		}
+	}
+
+	private trackChange(
+		configuration: SelfHealingConfiguration,
+		change: ConfigurationChange['change'],
+		details: {
+			actorId?: string;
+			reason?: ConfigurationChange['reason'];
+			selections?: Pick<UpdateSelfHealingConfigurationDto, 'workflowIds' | 'reviewerIds'>;
+		} = {},
+	) {
+		const { reason = null, selections } = details;
+		// A system pause is attributed to the user who enabled the configuration.
+		const userId = details.actorId ?? configuration.enabledById;
+		this.telemetry.track(TELEMETRY_EVENT.SELF_HEALING.INSTANCE_CHANGED_SELF_HEALING_CONFIGURATION, {
+			configuration_id: configuration.id,
+			project_id: configuration.projectId,
+			change,
+			reason,
+			...(userId ? { user_id: userId } : {}),
+			enabled: configuration.enabled,
+			enabled_by_id: configuration.enabledById,
+			scope: configuration.scope,
+			include_sub_workflows: configuration.includeSubWorkflows,
+			include_all_project_members: configuration.includeAllProjectMembers,
+			reviewer_count: selections ? new Set(selections.reviewerIds).size : null,
+			selected_workflow_count: selections ? new Set(selections.workflowIds).size : null,
+		});
+	}
 
 	async afterWorkflowsTransferred(workflowIds: string[]): Promise<void> {
 		await this.configurations.removeWorkflowSelections(workflowIds);
@@ -59,6 +142,25 @@ export class SelfHealingConfigurationService {
 
 		const [relation] = await this.projectRelations.findByUserAndProjects(user.id, [projectId]);
 		return relation?.role.slug === PROJECT_OWNER_ROLE_SLUG;
+	}
+
+	async getStatus(user: User): Promise<SelfHealingStatusDto> {
+		const [projectRoles, workflowRoles, personalProject, enabled] = await Promise.all([
+			this.roles.rolesWithScope('project', REVIEWER_SCOPES),
+			this.roles.rolesWithScope('workflow', REVIEWER_SCOPES),
+			this.projects.getPersonalProjectForUser(user.id),
+			this.isEnabled(),
+		]);
+		// The same access rule as the result Inbox, so the status agrees with the list.
+		const isReviewer = await this.configurations.canReceiveResults({
+			user,
+			globalScopes: REVIEWER_SCOPES,
+			projectRoles,
+			workflowRoles,
+		});
+		// An editor from before the `enabled` field offers setup when it gets a project ID.
+		const setupProjectId = enabled ? (personalProject?.id ?? null) : null;
+		return { enabled, isReviewer, setupProjectId };
 	}
 
 	async list(projectId: string) {
@@ -97,6 +199,9 @@ export class SelfHealingConfigurationService {
 		input: SaveSelfHealingConfigurationDto | UpdateSelfHealingConfigurationDto,
 		id?: number,
 	) {
+		if (id === undefined) {
+			await this.requireAssistantReady();
+		}
 		await this.validateSelections(projectId, input);
 
 		let canEnable = false;
@@ -104,7 +209,7 @@ export class SelfHealingConfigurationService {
 			canEnable = await this.canEnable(user, projectId);
 		}
 
-		const savedId = await this.transactionRunner.run({}, async (ctx) => {
+		const savedId = await runInTransaction(this.transactionRunner, {}, async (ctx) => {
 			let configuration: SelfHealingConfiguration;
 			if (id === undefined) {
 				configuration = new SelfHealingConfiguration();
@@ -118,12 +223,19 @@ export class SelfHealingConfigurationService {
 
 			configuration.scope = input.scope;
 			configuration.includeAllProjectMembers = input.includeAllProjectMembers;
+			configuration.includeSubWorkflows = input.includeSubWorkflows;
 
 			await this.configurations.saveConfiguration(configuration, ctx);
 			await this.configurations.replaceSelections(configuration, input, ctx);
 			if (!(await this.hasEligibleReviewer(configuration, ctx))) {
 				throw new BadRequestError(NO_ELIGIBLE_REVIEWER);
 			}
+			afterCommit(ctx, () =>
+				this.trackChange(configuration, id === undefined ? 'created' : 'updated', {
+					actorId: user.id,
+					selections: input,
+				}),
+			);
 			return configuration.id;
 		});
 
@@ -133,16 +245,25 @@ export class SelfHealingConfigurationService {
 	async setEnabled(user: User, projectId: string, id: number, enabled: boolean) {
 		let canEnable = false;
 		if (enabled) {
+			await this.requireAssistantReady();
 			canEnable = await this.canEnable(user, projectId);
 		}
 
-		const threadIds = await this.transactionRunner.run({}, async (ctx) => {
+		const threadIds = await runInTransaction(this.transactionRunner, {}, async (ctx) => {
 			const configuration = await this.requireConfiguration(id, projectId, ctx);
 			if (enabled && !(await this.hasEligibleReviewer(configuration, ctx))) {
 				throw new BadRequestError(NO_ELIGIBLE_REVIEWER);
 			}
+			const changed = configuration.enabled !== enabled;
 			this.changeEnabled(configuration, enabled, user, canEnable);
 			await this.configurations.saveConfiguration(configuration, ctx);
+			if (changed) {
+				afterCommit(ctx, () =>
+					this.trackChange(configuration, enabled ? 'enabled' : 'disabled', {
+						actorId: user.id,
+					}),
+				);
+			}
 			return enabled
 				? []
 				: await this.investigations.getUnfinishedThreadIdsForConfiguration(id, ctx);
@@ -191,7 +312,8 @@ export class SelfHealingConfigurationService {
 	}
 
 	private async reviewerRoles(ctx: OperationContext = {}) {
-		const loadRoles = async () => await this.roleRepository.findAll(ctx);
+		let roles: ReturnType<RoleLoader> | undefined;
+		const loadRoles = async () => await (roles ??= this.roleRepository.findAll(ctx));
 		const [projectRoleSlugs, globalRoleSlugs, workflowRoleSlugs] = await Promise.all([
 			this.roles.rolesWithScope('project', REVIEWER_SCOPES, loadRoles),
 			this.roles.rolesWithScope('global', REVIEWER_SCOPES, loadRoles),
@@ -214,13 +336,25 @@ export class SelfHealingConfigurationService {
 		return await this.configurations.hasReviewerWithSharedWorkflowAccess(configuration, roles, ctx);
 	}
 
-	private async canEnable(user: User, projectId: string) {
-		return await userHasScopes(
-			user,
-			['workflow:read', 'workflow:update', 'execution:read'],
-			false,
-			{ projectId },
+	async hasReviewerWhoCanEditAll(
+		configuration: Pick<SelfHealingConfiguration, 'id' | 'projectId'>,
+		workflowIds: string[],
+	) {
+		const roles = await this.reviewerRoles();
+		return await this.configurations.hasReviewerWhoCanEditAll(
+			configuration,
+			roles,
+			workflowIds,
+			{},
 		);
+	}
+
+	async canActOn(user: User, workflowId: string) {
+		return (await this.workflows.findWorkflowHeadForUser(workflowId, user, ACTOR_SCOPES)) !== null;
+	}
+
+	private async canEnable(user: User, projectId: string) {
+		return await userHasScopes(user, ACTOR_SCOPES, false, { projectId });
 	}
 
 	private changeEnabled(
@@ -240,11 +374,12 @@ export class SelfHealingConfigurationService {
 		configuration.enabled = enabled;
 	}
 
-	async remove(projectId: string, id: number) {
-		const threadIds = await this.transactionRunner.run({}, async (ctx) => {
-			await this.requireConfiguration(id, projectId, ctx);
+	async remove(user: User, projectId: string, id: number) {
+		const threadIds = await runInTransaction(this.transactionRunner, {}, async (ctx) => {
+			const configuration = await this.requireConfiguration(id, projectId, ctx);
 			const unfinished = await this.investigations.getUnfinishedThreadIdsForConfiguration(id, ctx);
 			await this.configurations.deleteConfiguration(id, ctx);
+			afterCommit(ctx, () => this.trackChange(configuration, 'deleted', { actorId: user.id }));
 			return unfinished;
 		});
 		await this.cancelInvestigations(threadIds);
@@ -270,7 +405,7 @@ export class SelfHealingConfigurationService {
 	}
 
 	async recheckAccess(id: number, projectId: string, workflowId: string) {
-		await this.transactionRunner.run({}, async (ctx) => {
+		await runInTransaction(this.transactionRunner, {}, async (ctx) => {
 			const configuration = await this.configurations.findForUpdate(id, projectId, ctx);
 			if (configuration) {
 				await this.resolveActorOrPause(configuration, workflowId, ctx);
@@ -289,18 +424,18 @@ export class SelfHealingConfigurationService {
 		if (!(await this.hasEligibleReviewer(configuration, ctx))) {
 			configuration.enabled = false;
 			await this.configurations.saveConfiguration(configuration, ctx);
+			afterCommit(ctx, () =>
+				this.trackChange(configuration, 'auto_paused', { reason: 'no_eligible_reviewer' }),
+			);
 			return null;
 		}
 
 		if (configuration.enabledById) {
 			const user = await this.users.findByIdWithRole(configuration.enabledById, ctx);
 			if (user && !user.disabled) {
-				const workflow = await this.workflows.findWorkflowForUser(
-					workflowId,
-					user,
-					['workflow:read', 'workflow:update', 'execution:read'],
-					{ ctx },
-				);
+				const workflow = await this.workflows.findWorkflowForUser(workflowId, user, ACTOR_SCOPES, {
+					ctx,
+				});
 				if (workflow) return user;
 			}
 		}
@@ -311,6 +446,9 @@ export class SelfHealingConfigurationService {
 
 		configuration.enabled = false;
 		await this.configurations.saveConfiguration(configuration, ctx);
+		afterCommit(ctx, () =>
+			this.trackChange(configuration, 'auto_paused', { reason: 'enabling_user_lost_access' }),
+		);
 		return null;
 	}
 }

@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { N8nMarkdown } from '@n8n/design-system';
+import ChatMarkdown from '@/features/ai/shared/components/ChatMarkdown/ChatMarkdown.vue';
 import { AGENT_PREVIEW_BUILD_HREF, AGENT_PREVIEW_EDIT_HREF } from '@n8n/api-types';
 import type { PluginSimple } from 'markdown-it';
 import { inject } from 'vue';
 import { useRouter } from 'vue-router';
 import { AGENT_BUILDER_STANDALONE_KEY } from './agentBuilderInjectionKeys';
+import { AGENT_CHAT_MARKDOWN_HOST_KEY } from './agentChatInjectionKeys';
 import { resolveAgentTestLink } from '../utils/agentTestUrl';
 
 const props = defineProps<{
@@ -37,6 +38,29 @@ const standaloneBuilder = inject(AGENT_BUILDER_STANDALONE_KEY, false);
 const router = useRouter();
 const openAgentChatPreview = inject<((agentId: string, projectId: string) => boolean) | undefined>(
 	'openAgentChatPreview',
+	undefined,
+);
+// A host such as the Assistant opens the resources of a reply in its own preview.
+const markdownHost = inject(AGENT_CHAT_MARKDOWN_HOST_KEY, undefined);
+const openWorkflowPreview = inject<((id: string) => boolean) | undefined>(
+	'openWorkflowPreview',
+	undefined,
+);
+const openDataTablePreview = inject<((id: string, projectId: string) => boolean) | undefined>(
+	'openDataTablePreview',
+	undefined,
+);
+const openAgentPreview = inject<((id: string, projectId: string) => boolean) | undefined>(
+	'openAgentPreview',
+	undefined,
+);
+const openSkillPreview = inject<((id: string) => boolean) | undefined>(
+	'openSkillPreview',
+	undefined,
+);
+const openAppPreview = inject<((id: string) => boolean) | undefined>('openAppPreview', undefined);
+const openMcpServerPreview = inject<((id: string, projectId?: string) => boolean) | undefined>(
+	'openMcpServerPreview',
 	undefined,
 );
 
@@ -73,9 +97,18 @@ function handleLinkClick(event: MouseEvent) {
 </script>
 
 <template>
-	<N8nMarkdown
+	<ChatMarkdown
 		:content="source"
 		:plugins="standaloneBuilder ? [buildLinks] : []"
+		:resources="markdownHost?.resources()"
+		:linkable-resources="markdownHost?.linkableResources()"
+		:artifact-links="markdownHost?.artifactLinks"
+		:open-workflow-preview="openWorkflowPreview"
+		:open-data-table-preview="openDataTablePreview"
+		:open-agent-preview="openAgentPreview"
+		:open-skill-preview="openSkillPreview"
+		:open-app-preview="openAppPreview"
+		:open-mcp-server-preview="openMcpServerPreview"
 		@click="handleLinkClick"
 	/>
 </template>

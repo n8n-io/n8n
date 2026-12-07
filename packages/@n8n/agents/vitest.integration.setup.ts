@@ -13,6 +13,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { brotliDecompressSync, gunzipSync } from 'zlib';
 
+import { isRecord } from '@n8n/utils/is-record';
 import nock, { back as nockBack } from 'nock';
 import { afterEach, beforeEach } from 'vitest';
 
@@ -74,13 +75,13 @@ const MODELS_DEV_FIXTURE = {
 				cost: { input: 0.8, output: 4 },
 				limit: { context: 200000, output: 8192 },
 			},
-			'claude-sonnet-4-5': {
-				id: 'claude-sonnet-4-5',
-				name: 'Claude Sonnet 4.5',
+			'claude-sonnet-5-5': {
+				id: 'claude-sonnet-5-5',
+				name: 'Claude Sonnet 5.5',
 				reasoning: true,
 				tool_call: true,
-				cost: { input: 3, output: 15 },
-				limit: { context: 200000, output: 64000 },
+				cost: { input: 2, output: 10 },
+				limit: { context: 1000000, output: 128000 },
 			},
 			'claude-sonnet-4-6': {
 				id: 'claude-sonnet-4-6',
@@ -174,6 +175,15 @@ function decodeCompressedJsonResponse(
 	}
 }
 
+// Ignore AI SDK version drift in recorded request bodies (e.g. Vercel AI Gateway embeds `headers.user-agent: "ai/<version>"`).
+function normalizeDynamicRequestBodyFields(def: nock.Definition): void {
+	if (!isRecord(def.body) || !isRecord(def.body.headers)) return;
+	const userAgent = def.body.headers['user-agent'];
+	if (typeof userAgent === 'string' && /^ai\/.+/.test(userAgent)) {
+		def.body.headers['user-agent'] = /^ai\/.+$/;
+	}
+}
+
 // Per-test nockBack hooks (only when recording or replaying)
 
 if (IS_REPLAY_MODE) {
@@ -196,6 +206,7 @@ if (IS_RECORD_MODE || IS_REPLAY_MODE) {
 		}
 
 		const { nockDone } = await nockBack(name, {
+			before: normalizeDynamicRequestBodyFields,
 			afterRecord: sanitizeCassette,
 		});
 		// apply our patch

@@ -1,16 +1,18 @@
 import type { SkillScope } from '@n8n/api-types';
 import {
 	BaseRepository,
+	DbLock,
 	LIKE_ESCAPE_CLAUSE,
 	Project,
 	TransactionRunner,
 	chunkIds,
 	escapeLike,
+	parseDbTime,
 	type OperationContext,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { Brackets, DataSource, In, type EntityManager } from '@n8n/typeorm';
-import { UnexpectedError } from 'n8n-workflow';
+import { UnexpectedError } from '@n8n/errors';
 import { randomUUID } from 'node:crypto';
 
 import {
@@ -21,9 +23,11 @@ import {
 import type {
 	AssistantSkillSummary,
 	ResolvedSkillRow,
+	SkillFileReadOptions,
 	SkillTarget,
 } from '../../utils/skill-content';
 import { SkillFile } from '../entities/skill-file.entity';
+import { SkillSourceLink } from '../entities/skill-source-link.entity';
 import { SkillVersion } from '../entities/skill-version.entity';
 import { Skill, type SkillSource } from '../entities/skill.entity';
 
@@ -42,6 +46,8 @@ export type SkillVisibility = {
 
 /** Narrows the visible skills of `findVisiblePage` and cuts one page. */
 export type SkillListFilter = {
+	/** Only the skills that no source syncs. */
+	withoutSource?: boolean;
 	scope?: SkillScope;
 	/** The skills of this project. */
 	projectId?: string;
@@ -50,6 +56,10 @@ export type SkillListFilter = {
 	/** The skills an agent uses. */
 	usedBySkillIds?: string[];
 	createdById?: string;
+	/** Restrict results to these connected sources. An empty array matches nothing. */
+	sourceIds?: string[];
+	/** Sources whose labels match the search, in addition to skill names and descriptions. */
+	searchSourceIds?: string[];
 	search?: string;
 	availableToMCP?: boolean;
 	/** Most recently changed first when absent. */
@@ -58,8 +68,21 @@ export type SkillListFilter = {
 	take?: number;
 };
 
+/** The part of `SkillListFilter` that decides which skills match, without the page. */
+export type SkillMatchFilter = Omit<SkillListFilter, 'skip' | 'take'>;
+
 /** Name sorts by the latest version, without case. */
 export type SkillListSort = { by: 'name' | 'updatedAt'; order: 'ASC' | 'DESC' };
+
+/** The matching skills of one source, or of no source when `sourceId` is null. */
+export type SkillGroupSize = {
+	sourceId: string | null;
+	count: number;
+	/** Epoch milliseconds. Use it to order groups. */
+	firstUpdatedAt: number;
+	/** Epoch milliseconds. Use it to order groups. */
+	lastUpdatedAt: number;
+};
 
 /** Latest version of a skill without its content. */
 export type SkillSummary = { name: string; description: string; version: number };
@@ -91,25 +114,143 @@ export class SkillRepository {
 		filter: SkillListFilter,
 		ctx: OperationContext = {},
 	): Promise<{ skills: Skill[]; count: number }> {
-		const query = this.visibleQuery(visibility, filter, ctx);
+		const query = this.filteredQuery(visibility, filter, ctx);
 		if (!query) return { skills: [], count: 0 };
+		const order = filter.sort?.order ?? 'DESC';
+		query.orderBy(filter.sort?.by === 'name' ? 'LOWER(latest.name)' : 'skill.updatedAt', order);
+		// The id breaks ties, so a skill never shows on two pages or on none.
+		query.addOrderBy('skill.id', 'ASC').offset(filter.skip);
+		if (filter.take !== undefined) query.limit(filter.take);
+		const [skills, count] = await query.getManyAndCount();
+		return { skills, count };
+	}
+
+	/**
+	 * One slice of the visible skills that match the filter, in the order of `findVisiblePage`,
+	 * without the count. Used for local skills after the source groups.
+	 */
+	async findVisibleSlice(
+		visibility: SkillVisibility,
+		filter: SkillListFilter,
+		ctx: OperationContext = {},
+	): Promise<Skill[]> {
+		const query = this.filteredQuery(visibility, filter, ctx);
+		if (!query) return [];
+		const order = filter.sort?.order ?? 'DESC';
+		query.orderBy(filter.sort?.by === 'name' ? 'LOWER(latest.name)' : 'skill.updatedAt', order);
+		query.addOrderBy('skill.id', 'ASC').offset(filter.skip);
+		if (filter.take !== undefined) query.limit(filter.take);
+		return await query.getMany();
+	}
+
+	/** Read the page slice across its open source groups. */
+	async findVisibleSourceSkills(
+		visibility: SkillVisibility,
+		filter: SkillMatchFilter,
+		sourceIds: string[],
+		slice: { skip: number; take: number },
+	): Promise<Skill[]> {
+		const skills: Skill[] = [];
+		let skip = slice.skip;
+		for (const ids of chunkIds(sourceIds)) {
+			const remaining = slice.take - skills.length;
+			if (remaining <= 0) break;
+			const query = this.filteredQuery(visibility, filter, {});
+			if (!query) return [];
+			const sourceOrder = ids.map(
+				(_, index) => `WHEN pageLink.sourceId = :source${index} THEN ${index}`,
+			);
+			const rows = await query
+				.innerJoin(SkillSourceLink, 'pageLink', 'pageLink.skillId = skill.id')
+				.andWhere('pageLink.sourceId IN (:...sourceIds)', { sourceIds: ids })
+				.orderBy(`CASE ${sourceOrder.join(' ')} END`, 'ASC')
+				.setParameters(Object.fromEntries(ids.map((id, index) => [`source${index}`, id])))
+				.addOrderBy(
+					filter.sort?.by === 'name' ? 'LOWER(latest.name)' : 'skill.updatedAt',
+					filter.sort?.order ?? 'DESC',
+				)
+				.addOrderBy('skill.id', 'ASC')
+				.offset(skip)
+				.limit(remaining)
+				.getMany();
+			skills.push(...rows);
+			skip = 0;
+		}
+		return skills;
+	}
+
+	/**
+	 * Matching group sizes, with the first and the last update of each group in epoch
+	 * milliseconds. Local skills have `sourceId` null. The service orders the groups.
+	 */
+	async findSourceGroupSizes(
+		visibility: SkillVisibility,
+		filter: SkillMatchFilter,
+		ctx: OperationContext = {},
+	): Promise<SkillGroupSize[]> {
+		const query = this.filteredQuery(visibility, filter, ctx);
+		if (!query) return [];
+		const rows = await query
+			.leftJoin(SkillSourceLink, 'groupLink', 'groupLink.skillId = skill.id')
+			.select('groupLink.sourceId', 'sourceId')
+			.addSelect('COUNT(*)', 'count')
+			.addSelect('MIN(skill.updatedAt)', 'firstUpdatedAt')
+			.addSelect('MAX(skill.updatedAt)', 'lastUpdatedAt')
+			.groupBy('groupLink.sourceId')
+			.getRawMany<{
+				sourceId: string | null;
+				count: string | number;
+				firstUpdatedAt: Date | string;
+				lastUpdatedAt: Date | string;
+			}>();
+		return rows.map((row) => ({
+			sourceId: row.sourceId ?? null,
+			count: Number(row.count),
+			firstUpdatedAt: parseDbTime(row.firstUpdatedAt).getTime(),
+			lastUpdatedAt: parseDbTime(row.lastUpdatedAt).getTime(),
+		}));
+	}
+
+	/** The visible skills that match the filter, without an order or a page cut. */
+	private filteredQuery(
+		visibility: SkillVisibility,
+		filter: SkillMatchFilter,
+		ctx: OperationContext,
+	) {
+		const query = this.visibleQuery(visibility, filter, ctx);
+		if (!query) return null;
 		if (filter.projectId !== undefined) {
 			query.andWhere('skill.projectId = :filterProjectId', { filterProjectId: filter.projectId });
 		}
 		if (filter.usedBySkillIds) {
-			if (filter.usedBySkillIds.length === 0) return { skills: [], count: 0 };
+			// An agent that uses no skill matches none.
+			if (filter.usedBySkillIds.length === 0) return null;
 			query.andWhere('skill.id IN (:...usedSkillIds)', { usedSkillIds: filter.usedBySkillIds });
+		}
+
+		if (filter.withoutSource) {
+			query
+				.leftJoin(SkillSourceLink, 'noSourceLink', 'noSourceLink.skillId = skill.id')
+				.andWhere('noSourceLink.skillId IS NULL');
 		}
 		if (filter.createdById !== undefined) {
 			query.andWhere('skill.createdById = :createdById', { createdById: filter.createdById });
+		}
+		if (filter.sourceIds || filter.searchSourceIds?.length) {
+			query.leftJoin(SkillSourceLink, 'filterSourceLink', 'filterSourceLink.skillId = skill.id');
+		}
+		if (filter.sourceIds) {
+			if (filter.sourceIds.length === 0) return null;
+			query.andWhere('filterSourceLink.sourceId IN (:...filterSourceIds)', {
+				filterSourceIds: filter.sourceIds,
+			});
 		}
 		if (filter.availableToMCP !== undefined) {
 			query.andWhere('skill.availableToMCP = :availableToMCP', {
 				availableToMCP: filter.availableToMCP,
 			});
 		}
-		const sortByName = filter.sort?.by === 'name';
-		if (filter.search || sortByName) {
+		if (filter.search || filter.sort?.by === 'name') {
 			query.innerJoin(SkillVersion, 'latest', 'latest.skillId = skill.id').andWhere((qb) => {
 				const highest = qb
 					.subQuery()
@@ -122,21 +263,20 @@ export class SkillRepository {
 		}
 		if (filter.search) {
 			query.andWhere(
-				new Brackets((qb) =>
-					qb
-						.where(`LOWER(latest.name) LIKE :search ${LIKE_ESCAPE_CLAUSE}`)
-						.orWhere(`LOWER(latest.description) LIKE :search ${LIKE_ESCAPE_CLAUSE}`),
-				),
+				new Brackets((qb) => {
+					qb.where(`LOWER(latest.name) LIKE :search ${LIKE_ESCAPE_CLAUSE}`).orWhere(
+						`LOWER(latest.description) LIKE :search ${LIKE_ESCAPE_CLAUSE}`,
+					);
+					if (filter.searchSourceIds?.length) {
+						qb.orWhere('filterSourceLink.sourceId IN (:...searchSourceIds)', {
+							searchSourceIds: filter.searchSourceIds,
+						});
+					}
+				}),
 				{ search: `%${escapeLike(filter.search.toLowerCase())}%` },
 			);
 		}
-		const order = filter.sort?.order ?? 'DESC';
-		query.orderBy(sortByName ? 'LOWER(latest.name)' : 'skill.updatedAt', order);
-		// The id breaks ties, so a skill never shows on two pages or on none.
-		query.addOrderBy('skill.id', 'ASC').offset(filter.skip);
-		if (filter.take !== undefined) query.limit(filter.take);
-		const [skills, count] = await query.getManyAndCount();
-		return { skills, count };
+		return query;
 	}
 
 	/** The distinct creators of the skills the user may see, for the creator filter. */
@@ -223,7 +363,7 @@ export class SkillRepository {
 			availableToAssistant: Boolean(scope.assistantAvailableToAssistant),
 		};
 		const files = await this.table.manager.find(SkillFile, {
-			where: { skillVersionId: version.id },
+			where: { skillVersionId: version.id, isBinary: false },
 			select: { path: true },
 		});
 		files.sort((left, right) => compareSkillFilePaths(left.path, right.path));
@@ -245,6 +385,7 @@ export class SkillRepository {
 			.innerJoin(Skill, 'skill', 'skill.id = version.skillId')
 			.where('version.id = :versionId AND skill.id = :skillId', { versionId, skillId })
 			.andWhere('file.path = :path', { path })
+			.andWhere('file.isBinary = :isBinary', { isBinary: false })
 			.andWhere('skill.availableToAssistant = :enabled', { enabled: true })
 			.andWhere('(skill.projectId IS NULL OR skill.projectId = :projectId)', { projectId })
 			.addSelect('skill.projectId', 'assistantProjectId')
@@ -281,13 +422,14 @@ export class SkillRepository {
 	async findLatestSaved(
 		skillIds: string[],
 		ctx: OperationContext = {},
+		options: SkillFileReadOptions = {},
 	): Promise<Map<string, ResolvedSkillRow>> {
 		const manager = this.table.managerFor(ctx);
 		const versions = await inChunks(
 			skillIds,
 			async (chunk) => await latestVersionsQuery(manager, chunk).getMany(),
 		);
-		return await this.resolveBySkill(versions, ctx);
+		return await this.resolveBySkill(versions, ctx, options);
 	}
 
 	/** Name, description and number of the latest version, without its content. */
@@ -327,6 +469,22 @@ export class SkillRepository {
 		return new Map(versions.map((version) => [version.skillId, version.id]));
 	}
 
+	/** One file of the latest version of a skill, with the name of that version. */
+	async findLatestFile(
+		skillId: string,
+		path: string,
+	): Promise<{ name: string; file: SkillFile } | null> {
+		const { manager } = this.table;
+		const [version] = await latestVersionsQuery(manager, [skillId])
+			.select(['version.id', 'version.skillId', 'version.name'])
+			.getMany();
+		if (!version) return null;
+		const file = await manager.findOne(SkillFile, {
+			where: { skillVersionId: version.id, path },
+		});
+		return file ? { name: version.name, file } : null;
+	}
+
 	/**
 	 * The name of the latest version of every skill in one target: the same project or the
 	 * instance. For the name check.
@@ -351,12 +509,13 @@ export class SkillRepository {
 	async findVersionsByIds(
 		versionIds: string[],
 		ctx: OperationContext = {},
+		options: SkillFileReadOptions = {},
 	): Promise<Map<string, ResolvedSkillRow>> {
 		if (versionIds.length === 0) return new Map();
 		const versions = await this.table.managerFor(ctx).find(SkillVersion, {
 			where: { id: In(unique(versionIds)) },
 		});
-		const rows = await this.resolve(versions, ctx);
+		const rows = await this.resolve(versions, ctx, options);
 		return new Map(rows.map((row) => [row.version.id, row]));
 	}
 
@@ -402,9 +561,17 @@ export class SkillRepository {
 		content: SkillContent,
 		createdById: string | null,
 		ctx: OperationContext = {},
+		sourceRevision: string | null = null,
 	): Promise<string> {
 		return await this.table.runInTransaction(ctx, async (manager) => {
-			const id = await insertVersion(manager, skillId, version, content, createdById, null);
+			const id = await insertVersion(
+				manager,
+				skillId,
+				version,
+				content,
+				createdById,
+				sourceRevision,
+			);
 			await manager.update(Skill, { id: skillId }, { updatedAt: new Date() });
 			return id;
 		});
@@ -477,19 +644,33 @@ export class SkillRepository {
 	async findProjects(
 		projectIds: string[],
 		ctx: OperationContext = {},
-	): Promise<Map<string, Pick<Project, 'name' | 'type'>>> {
+	): Promise<Map<string, Pick<Project, 'name' | 'type' | 'icon'>>> {
 		const manager = this.table.managerFor(ctx);
 		const projects = await inChunks(
 			projectIds,
 			async (chunk) =>
 				await manager.find(Project, {
 					where: { id: In(chunk) },
-					select: ['id', 'name', 'type'],
+					select: ['id', 'name', 'type', 'icon'],
 				}),
 		);
 		return new Map(
-			projects.map((project) => [project.id, { name: project.name, type: project.type }]),
+			projects.map((project) => [
+				project.id,
+				{ name: project.name, type: project.type, icon: project.icon },
+			]),
 		);
+	}
+
+	/** Skill IDs in the selected projects, in a fixed order. */
+	async findIdsInProjects(projectIds: string[]): Promise<string[]> {
+		if (projectIds.length === 0) return [];
+		const rows = await this.table.find({
+			select: ['id'],
+			where: { projectId: In(projectIds) },
+			order: { id: 'ASC' },
+		});
+		return rows.map(({ id }) => id);
 	}
 
 	/** Ids of every skill, optionally of one source, in id order. For test fixtures. */
@@ -529,6 +710,16 @@ export class SkillRepository {
 		await this.lock(skillIds, 'pessimistic_write', ctx);
 	}
 
+	/** Serialize name checks and writes. Take all existing skill row locks before this lock. */
+	async lockNames(ctx: OperationContext): Promise<void> {
+		if (!ctx.trx) throw new UnexpectedError('Skill name locks need a transaction');
+		// SQLite serializes write transactions. PostgreSQL needs a lock without a schema change.
+		if (this.table.manager.connection.options.type !== 'postgres') return;
+		await this.table
+			.managerFor(ctx)
+			.query('SELECT pg_advisory_xact_lock($1)', [DbLock.SKILL_NAMES]);
+	}
+
 	/** Shared lock: publishes run side by side, a save waits for them. */
 	async lockForPublish(skillIds: string[], ctx: OperationContext = {}): Promise<void> {
 		await this.lock(skillIds, 'pessimistic_read', ctx);
@@ -545,6 +736,8 @@ export class SkillRepository {
 		await this.table.managerFor(ctx).find(Skill, {
 			select: ['id'],
 			where: { id: In(unique(skillIds)) },
+			// Attaches, publishes, and source deletes can lock overlapping sets of skills.
+			order: { id: 'ASC' },
 			lock: { mode },
 		});
 	}
@@ -552,8 +745,9 @@ export class SkillRepository {
 	private async resolveBySkill(
 		versions: SkillVersion[],
 		ctx: OperationContext,
+		options: SkillFileReadOptions,
 	): Promise<Map<string, ResolvedSkillRow>> {
-		const rows = await this.resolve(versions, ctx);
+		const rows = await this.resolve(versions, ctx, options);
 		return new Map(rows.map((row) => [row.skill.id, row]));
 	}
 
@@ -561,6 +755,7 @@ export class SkillRepository {
 	private async resolve(
 		versions: SkillVersion[],
 		ctx: OperationContext,
+		{ textOnly = false }: SkillFileReadOptions = {},
 	): Promise<ResolvedSkillRow[]> {
 		if (versions.length === 0) return [];
 		const manager = this.table.managerFor(ctx);
@@ -570,7 +765,10 @@ export class SkillRepository {
 		);
 		const files = await inChunks(
 			versions.map((version) => version.id),
-			async (chunk) => await manager.find(SkillFile, { where: { skillVersionId: In(chunk) } }),
+			async (chunk) =>
+				await manager.find(SkillFile, {
+					where: { skillVersionId: In(chunk), ...(textOnly ? { isBinary: false } : {}) },
+				}),
 		);
 		const skillById = new Map(skills.map((skill) => [skill.id, skill]));
 		const filesByVersion = new Map<string, SkillFile[]>();
@@ -675,6 +873,7 @@ async function insertFiles(
 			skillVersionId,
 			path: file.path,
 			content: file.content,
+			isBinary: file.isBinary ?? false,
 		})),
 	);
 }

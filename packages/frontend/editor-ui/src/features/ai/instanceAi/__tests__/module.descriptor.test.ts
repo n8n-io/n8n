@@ -18,6 +18,9 @@ import { useUsersStore } from '@n8n/stores/users.store';
 import type { Project } from '@/features/collaboration/projects/projects.types';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { InstanceAiModule } from '../module.descriptor';
+import { useAssistantCreditsStore } from '../assistantCredits.store';
+import { useAssistantAgentThreadsStore } from '../assistantAgent/assistantAgentThreads.store';
+import { useInstanceAiStore } from '../instanceAi.store';
 import { INSTANCE_AI_VIEW, INSTANCE_AI_THREAD_VIEW, INSTANCE_AI_SETTINGS_VIEW } from '../constants';
 
 vi.mock('../composables/useInstanceAiAvailability', () => ({
@@ -39,6 +42,22 @@ vi.mock('@n8n/composables/useTelemetry', () => ({
 	useTelemetry: () => ({ track: vi.fn() }),
 }));
 
+// Experiment cleanup (158_build_manually_by_default)
+const { resolveFirstLanding, ensurePersonalProjectId, provisionOnboardingThread } = vi.hoisted(
+	() => ({
+		resolveFirstLanding: vi.fn(),
+		ensurePersonalProjectId: vi.fn(),
+		provisionOnboardingThread: vi.fn(),
+	}),
+);
+vi.mock('@/experiments/buildManuallyByDefault/landing', () => ({ resolveFirstLanding }));
+vi.mock('../composables/useInstanceAiHandoff', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../composables/useInstanceAiHandoff')>()),
+	ensurePersonalProjectId,
+	provisionOnboardingThread,
+}));
+// EOF Experiment cleanup
+
 const stub = { render: () => null };
 
 // Swap real lazy components for a stub so navigation doesn't pull the view tree.
@@ -59,6 +78,7 @@ function createTestRouter() {
 		history: createMemoryHistory(),
 		routes: [
 			{ path: '/home', name: VIEWS.HOMEPAGE, component: stub },
+			{ path: '/workflow/new', name: VIEWS.NEW_WORKFLOW, component: stub },
 			...moduleRoutes.filter((route) => route.path.startsWith('/')),
 			{
 				path: '/settings',
@@ -86,6 +106,7 @@ const instanceAiModuleSettings: NonNullable<FrontendModuleSettings['instance-ai'
 	browserUseEnabled: true,
 	proxyEnabled: false,
 	cloudManaged: false,
+	setupCompleted: true,
 	sandboxEnabled: true,
 	workflowBuilderAvailable: true,
 	sandboxUnavailableReason: null,
@@ -112,6 +133,49 @@ beforeEach(() => {
 	setGlobalScopes(GLOBAL_OWNER_SCOPES);
 	setAssistantEnabled(true);
 });
+
+// Experiment cleanup (158_build_manually_by_default)
+describe('InstanceAiModule onboarding landing', () => {
+	const onboardingPath = '/assistant?source=onboarding&team=Sales';
+
+	beforeEach(() => {
+		ensurePersonalProjectId.mockResolvedValue('project-1');
+		provisionOnboardingThread.mockResolvedValue('thread-1');
+	});
+
+	it('sends a user in a canvas arm to a new workflow without an onboarding thread', async () => {
+		resolveFirstLanding.mockResolvedValue(true);
+		const router = createTestRouter();
+
+		await router.push(onboardingPath);
+
+		expect(resolveFirstLanding).toHaveBeenCalledWith('onboarding_link');
+		expect(router.currentRoute.value.name).toBe(VIEWS.NEW_WORKFLOW);
+		expect(router.currentRoute.value.query).toEqual({});
+		expect(provisionOnboardingThread).not.toHaveBeenCalled();
+	});
+
+	it('opens the onboarding thread for everybody else', async () => {
+		resolveFirstLanding.mockResolvedValue(false);
+		const router = createTestRouter();
+
+		await router.push(onboardingPath);
+
+		expect(router.currentRoute.value.name).toBe(INSTANCE_AI_THREAD_VIEW);
+		expect(router.currentRoute.value.params).toEqual({ threadId: 'thread-1' });
+		expect(provisionOnboardingThread).toHaveBeenCalledTimes(1);
+	});
+
+	it('does not check the experiment on a plain Assistant visit', async () => {
+		const router = createTestRouter();
+
+		await router.push('/assistant');
+
+		expect(router.currentRoute.value.name).toBe(INSTANCE_AI_VIEW);
+		expect(resolveFirstLanding).not.toHaveBeenCalled();
+	});
+});
+// EOF Experiment cleanup
 
 describe('InstanceAiModule legacy route redirects', () => {
 	it('redirects /instance-ai to the /assistant view', async () => {
@@ -296,6 +360,32 @@ describe.each(['initial navigation', 'from another page'])('self-healing access 
 			(await open('/projects/project/settings/self-healing/new')).currentRoute.value.name,
 		).toBe(VIEWS.HOMEPAGE);
 	});
+
+	it.each([
+		{ enabled: false, setupCompleted: true },
+		{ enabled: true, setupCompleted: false },
+	])(
+		'keeps self-healing settings accessible when Assistant enabled=$enabled and setupCompleted=$setupCompleted',
+		async ({ enabled, setupCompleted }) => {
+			useSettingsStore().moduleSettings = {
+				'instance-ai': {
+					...instanceAiModuleSettings,
+					workflowSuggestionsEnabled: true,
+					enabled,
+					setupCompleted,
+				},
+			};
+			mockProject({
+				type: 'personal',
+				relations: [{ id: 'user', role: 'project:personalOwner' }] as Project['relations'],
+				scopes: ['project:read'],
+			});
+
+			expect((await open('/projects/project/self-healing')).currentRoute.value.name).toBe(
+				PERSONAL_SELF_HEALING_VIEW,
+			);
+		},
+	);
 });
 
 describe('InstanceAiModule settings page access', () => {
@@ -372,5 +462,70 @@ describe('InstanceAiModule settings page access', () => {
 				expect(router.currentRoute.value.name).toBe(VIEWS.HOMEPAGE);
 			});
 		});
+	});
+});
+
+describe('InstanceAiModule thread title push', () => {
+	beforeEach(() => {
+		setActivePinia(createTestingPinia());
+	});
+
+	it('gives the title to the Assistant agent threads store', async () => {
+		const handler = InstanceAiModule.pushHandlers?.agentThreadTitleUpdated;
+		if (!handler) throw new Error('No thread title push handler');
+		const data = {
+			projectId: 'project-1',
+			agentId: 'assistant',
+			threadId: 'thread-1',
+			title: 'Berlin rain alert',
+		};
+
+		await handler({ type: 'agentThreadTitleUpdated', data });
+
+		expect(mockedStore(useAssistantAgentThreadsStore).applyGeneratedTitle).toHaveBeenCalledWith(
+			data,
+		);
+	});
+});
+
+describe('InstanceAiModule credit push', () => {
+	const handle = async (creditsPerThread?: { threadId: string; totalCreditsUsed: number }) => {
+		const handler = InstanceAiModule.pushHandlers?.updateInstanceAiCredits;
+		if (!handler) throw new Error('No credit push handler');
+		await handler({
+			type: 'updateInstanceAiCredits',
+			data: {
+				creditsQuota: 100,
+				creditsClaimed: 5,
+				...(creditsPerThread ? { creditsPerThread } : {}),
+			},
+		});
+	};
+
+	beforeEach(() => {
+		setActivePinia(createTestingPinia());
+	});
+
+	it('stores the instance credits outside the current Assistant store', async () => {
+		await handle();
+
+		expect(mockedStore(useAssistantCreditsStore).setCredits).toHaveBeenCalledWith({
+			creditsQuota: 100,
+			creditsClaimed: 5,
+		});
+		expect(mockedStore(useInstanceAiStore).setThreadCreditsUsed).not.toHaveBeenCalled();
+	});
+
+	it('gives the thread total to the stores of both runtimes', async () => {
+		await handle({ threadId: 'thread-1', totalCreditsUsed: 2.5 });
+
+		expect(mockedStore(useAssistantAgentThreadsStore).setThreadCreditsUsed).toHaveBeenCalledWith(
+			'thread-1',
+			2.5,
+		);
+		expect(mockedStore(useInstanceAiStore).setThreadCreditsUsed).toHaveBeenCalledWith(
+			'thread-1',
+			2.5,
+		);
 	});
 });

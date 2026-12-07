@@ -15,13 +15,13 @@ import {
 	computed,
 	defineComponent,
 	h,
-	nextTick,
 	onBeforeUnmount,
 	onMounted,
 	onUnmounted,
 	provide,
 	ref,
 	watch,
+	type Ref,
 } from 'vue';
 import { useRouter } from 'vue-router';
 import { v4 as uuidv4 } from 'uuid';
@@ -43,6 +43,7 @@ import {
 } from '@/features/agents/composables/useAgentApi';
 import { INSTANCE_AI_AGENT_PREVIEW_VIEW_METADATA_KEY, INSTANCE_AI_THREAD_VIEW } from '../constants';
 import { getThreadDisplayTitle } from '../instanceAi.threadRuntime';
+import { formatThreadTitle } from '@/features/agents/utils/thread-title';
 import { provideThread, useInstanceAiStore } from '../instanceAi.store';
 import { useInstanceAiSettingsStore } from '../instanceAiSettings.store';
 import {
@@ -50,16 +51,21 @@ import {
 	isKnownAssistantAgentThread,
 	knownAssistantThreadRuntime,
 	lookUpAssistantThreadRuntime,
+	markAssistantAgentLaunch,
 	rememberAssistantAgentThread,
 } from '../assistantAgent/assistantAgentThreads';
 import { useAssistantAgentThreadsStore } from '../assistantAgent/assistantAgentThreads.store';
 import AssistantAgentPanelThread from './AssistantAgentPanelThread.vue';
 import { useAgentMutationRefresh } from '../composables/useAgentMutationRefresh';
+import { useArtifactLinks } from '../artifactLinks';
 import { useBuildingArtifactIds } from '../composables/useBuildingArtifactIds';
 import { useIsAgentWorking } from '../composables/useIsAgentWorking';
 import KeyboardShortcutTooltip from '@/app/components/KeyboardShortcutTooltip.vue';
 import {
+	clearPendingThreadHandoff,
+	getPendingHandoffContext,
 	provisionSubjectThread,
+	stashPendingAgentAttachment,
 	stashPendingComposerDraft,
 	stashPendingHandoffContext,
 	type InstanceAiThreadLaunch,
@@ -67,6 +73,7 @@ import {
 } from '../composables/useInstanceAiHandoff';
 import InstanceAiViewHeader from '../components/InstanceAiViewHeader.vue';
 import InstanceAiConversation from '../components/InstanceAiConversation.vue';
+import ApprovalModeSelector from '@/features/ai/instanceAi/components/ApprovalModeSelector.vue';
 import type { SuggestionSelectionPayload } from '../components/InstanceAiInput.vue';
 import { useInstanceAiEmbedThreads } from './useInstanceAiEmbedThreads';
 import {
@@ -84,6 +91,7 @@ const props = withDefaults(
 		closable?: boolean;
 		showOpenFullAssistant?: boolean;
 		placeholder?: string;
+		placeholderPreview?: Readonly<Ref<string | undefined>>;
 		composerHeight?: string;
 		/** Runs before a new thread is minted (e.g. flush a pending autosave). */
 		beforeNewThread?: () => Promise<void>;
@@ -99,12 +107,13 @@ const emit = defineEmits<{
 	'update:working': [working: boolean];
 	close: [];
 	'message-sent': [];
+	'content-change': [hasContent: boolean];
 }>();
 
 const slots = defineSlots<{
 	/** A host's welcome state, rendered by the conversation until the thread has its first message. */
 	empty?: () => unknown;
-	'composer-start'?: () => unknown;
+	'composer-header'?: () => unknown;
 	'composer-footer'?: () => unknown;
 }>();
 
@@ -120,15 +129,81 @@ const subject = computed(() => props.subject);
 const { threads } = useInstanceAiEmbedThreads(subject);
 provide(INSTANCE_AI_EMBED_SUBJECT_KEY, subject);
 
-/** With the flag on, an agent panel starts its new threads on the Assistant agent. */
+/** An agent panel lists and opens the Assistant agent threads of its agent. */
 const usesAssistantAgent = computed(
 	() => settingsStore.isAssistantAgentEnabled && props.subject.type === 'agent',
+);
+/** For a user in the rollout, an agent panel starts its new threads on the Assistant agent. */
+const startsAssistantAgentThreads = computed(
+	() => usesAssistantAgent.value && settingsStore.newThreadsUseAssistantAgent,
 );
 /**
  * The Assistant agent threads that this panel created, and if each one is still
  * new. A new thread has no binding yet: the server writes it with the first message.
  */
 const panelAgentThreads = new Map<string, boolean>();
+// Drafts stay out of chat history until the user sends a message.
+const draftThreadIds = new Set<string>();
+const provisioningThreads = new Map<string, Promise<void>>();
+
+async function persistDraftThread(threadId: string): Promise<void> {
+	if (!draftThreadIds.has(threadId)) return;
+	const pending = provisioningThreads.get(threadId);
+	if (pending) return await pending;
+	const subjectAtStart = props.subject;
+	const context = getPendingHandoffContext(threadId);
+	const extraMetadata =
+		context?.source === 'agent-preview'
+			? {
+					[INSTANCE_AI_AGENT_PREVIEW_VIEW_METADATA_KEY]: {
+						agentId: context.agentId,
+						threadId: context.threadId,
+					},
+				}
+			: undefined;
+	const provisioning = (async () => {
+		await provisionSubjectThread(subjectAtStart, props.launch, extraMetadata, threadId);
+		if (
+			!mounted ||
+			props.subject.id !== subjectAtStart.id ||
+			props.subject.projectId !== subjectAtStart.projectId ||
+			props.subject.type !== subjectAtStart.type ||
+			props.threadId !== threadId
+		) {
+			clearPendingThreadHandoff(threadId);
+			void store.deleteThread(threadId, { silent: true });
+			throw new DOMException('Chat selection changed', 'AbortError');
+		}
+		draftThreadIds.delete(threadId);
+	})();
+	provisioningThreads.set(threadId, provisioning);
+	try {
+		await provisioning;
+	} finally {
+		provisioningThreads.delete(threadId);
+	}
+}
+
+async function beforeConversationSend(threadId: string): Promise<void> {
+	const subjectAtStart = props.subject;
+	await props.beforeSend?.();
+	if (
+		!mounted ||
+		props.threadId !== threadId ||
+		props.subject.id !== subjectAtStart.id ||
+		props.subject.projectId !== subjectAtStart.projectId ||
+		props.subject.type !== subjectAtStart.type
+	) {
+		throw new DOMException('Chat selection changed', 'AbortError');
+	}
+	try {
+		await persistDraftThread(threadId);
+	} catch (error) {
+		if (error instanceof DOMException && error.name === 'AbortError') throw error;
+		toast.showError(error, i18n.baseText('instanceAi.handoff.openFailed.title'));
+		throw error;
+	}
+}
 const subjectAgentThreads = computed(() =>
 	usesAssistantAgent.value
 		? assistantAgentThreadsStore.knownThreads.filter((thread) =>
@@ -163,13 +238,10 @@ async function loadSubjectAgentThreads(): Promise<boolean> {
 
 // No preview panel here: artifact cards and chips open their resource in a new
 // tab, so the host page (and this conversation) stays put.
-function openInNewTab(path: string): boolean {
-	window.open(path, '_blank', 'noopener');
-	return true;
-}
-provide('openWorkflowPreview', (id: string) => openInNewTab(`/workflow/${id}`));
+const { openArtifactInNewTab } = useArtifactLinks();
+provide('openWorkflowPreview', (id: string) => openArtifactInNewTab('workflow', id));
 provide('openAgentPreview', (id: string, projectId: string) =>
-	openInNewTab(`/projects/${projectId}/agents/${id}`),
+	openArtifactInNewTab('agent', id, projectId),
 );
 // Scopes the header's popover history to this panel's subject — a stable
 // function reference so the list's `filter` prop doesn't re-run on every render.
@@ -184,15 +256,6 @@ const conversationRef = ref<InstanceType<typeof InstanceAiConversation> | null>(
 const agentThreadRef = ref<InstanceType<typeof AssistantAgentPanelThread> | null>(null);
 /** The mounted chat on either runtime. Both expose the same calls. */
 const activeChat = computed(() => conversationRef.value ?? agentThreadRef.value);
-watch(
-	() => props.visible,
-	async (visible, wasVisible) => {
-		if (!visible || wasVisible !== false) return;
-		await nextTick();
-		activeChat.value?.focus();
-	},
-	{ flush: 'post' },
-);
 
 /**
  * A hand-off requested before the conversation for the target thread exists
@@ -237,10 +300,35 @@ function flushQueuedHandoff(threadId: string) {
 	stashHandoff(threadId, queued);
 }
 
+/** A pre-fill that the host set before the panel had a thread, with the subject it is for. */
+const queuedPrefill = ref<{ draft: PendingComposerDraft; subjectKey: string } | null>(null);
+
+function subjectKeyOf(subject: InstanceAiEmbedSubject): string {
+	return `${subject.type}:${subject.projectId ?? ''}:${subject.id}`;
+}
+
+// A pre-fill for one subject must not reach the thread of the next subject.
+watch(
+	() => subjectKeyOf(props.subject),
+	() => {
+		queuedPrefill.value = null;
+	},
+);
+
+/** The conversation of the thread reads the stash when it mounts. */
+function flushQueuedPrefill(threadId: string) {
+	const queued = queuedPrefill.value;
+	if (!queued) return;
+	queuedPrefill.value = null;
+	if (queued.subjectKey !== subjectKeyOf(props.subject)) return;
+	stashPendingComposerDraft(threadId, queued.draft);
+}
+
 /** Every path that discovers a thread id routes through here so a queued
  * hand-off always lands before the host (and the conversation) see the id. */
 function emitThreadId(threadId: string) {
 	flushQueuedHandoff(threadId);
+	flushQueuedPrefill(threadId);
 	emit('update:threadId', threadId);
 }
 
@@ -275,12 +363,26 @@ function handoff(context: InstanceAiHandoffContext, initialDraft?: PendingCompos
 }
 
 /**
- * Puts n8n-authored text into the mounted conversation's composer without
- * sending it. The host (e.g. the agent builder) owns the wording and the
- * pre-fill tag. A no-op while no thread is mounted yet.
+ * Puts n8n-authored text into the conversation's composer without sending it.
+ * The host (e.g. the agent builder) owns the wording and the pre-fill tag.
+ * Before a conversation mounts, the text waits for the thread that the panel
+ * opens next.
  */
 function setPrefill(prefill: InstanceAiPrefillPayload) {
-	activeChat.value?.setPrefill(prefill);
+	const conversation = activeChat.value;
+	if (conversation) {
+		conversation.setPrefill(prefill);
+		return;
+	}
+	queuedPrefill.value = {
+		draft: {
+			text: prefill.text,
+			prefillType: prefill.prefillType,
+			...(prefill.prefillId ? { prefillId: prefill.prefillId } : {}),
+		},
+		subjectKey: subjectKeyOf(props.subject),
+	};
+	if (activeThreadId.value) flushQueuedPrefill(activeThreadId.value);
 }
 
 /**
@@ -336,7 +438,7 @@ async function mintThread() {
 			// error — the hook owns its error UI, so just stop here.
 			return;
 		}
-		if (usesAssistantAgent.value) {
+		if (startsAssistantAgentThreads.value) {
 			// The server creates the thread with its first message.
 			if (
 				!mounted ||
@@ -348,6 +450,20 @@ async function mintThread() {
 			const threadId = uuidv4();
 			rememberAssistantAgentThread(threadId, props.subject.projectId);
 			panelAgentThreads.set(threadId, true);
+			emitThreadId(threadId);
+			return;
+		}
+		if (props.subject.type === 'agent') {
+			if (
+				!mounted ||
+				props.subject.id !== mintedForSubjectId ||
+				props.threadId !== threadIdAtStart
+			) {
+				return;
+			}
+			const threadId = uuidv4();
+			draftThreadIds.add(threadId);
+			stashPendingAgentAttachment(threadId, props.subject);
 			emitThreadId(threadId);
 			return;
 		}
@@ -411,8 +527,19 @@ async function resumeOrMintThread() {
  */
 const threadIdVerified = ref(!props.threadId);
 const activeThreadId = computed(() => (threadIdVerified.value ? props.threadId : undefined));
+watch(activeThreadId, (threadId) => {
+	if (threadId) flushQueuedPrefill(threadId);
+});
 /** The verified thread runs on the Assistant agent, not on the current runtime. */
 const isAgentThread = ref(false);
+/** The credit total of the open thread, from the store of its runtime. */
+const activeThreadCreditsUsed = computed(() => {
+	const threadId = activeThreadId.value;
+	if (!threadId) return undefined;
+	return isAgentThread.value
+		? assistantAgentThreadsStore.threadCreditsUsed(threadId)
+		: store.threadCreditsUsed(threadId);
+});
 
 /** Which runtime runs a thread, and the metadata that tells its subject. */
 interface PanelThread {
@@ -469,6 +596,11 @@ async function fetchThread(threadId: string): Promise<PanelThread> {
  */
 async function verifyThreadId(threadId: string): Promise<void> {
 	threadIdVerified.value = false;
+	if (draftThreadIds.has(threadId)) {
+		isAgentThread.value = false;
+		threadIdVerified.value = true;
+		return;
+	}
 	if (panelAgentThreads.has(threadId)) {
 		isAgentThread.value = true;
 		threadIdVerified.value = true;
@@ -499,6 +631,7 @@ watch(
 	(next, previous) => {
 		if (previous && previous !== next && previous !== handedOffThreadId) {
 			store.disposeRuntime(previous);
+			if (draftThreadIds.delete(previous)) clearPendingThreadHandoff(previous);
 		}
 		// The host cleared the thread id (e.g. deleted elsewhere) — resume or mint,
 		// same as the initial mount with no thread id.
@@ -515,6 +648,7 @@ onUnmounted(() => {
 	emit('update:building', false);
 	emit('update:working', false);
 	if (props.threadId && props.threadId !== handedOffThreadId) store.disposeRuntime(props.threadId);
+	for (const threadId of draftThreadIds) clearPendingThreadHandoff(threadId);
 });
 
 function onAgentSessionCreated() {
@@ -556,6 +690,24 @@ async function openFullAssistant() {
 		// beforeSend was in flight — nothing left here to hand off.
 		return;
 	}
+	try {
+		await persistDraftThread(threadId);
+	} catch (error) {
+		if (error instanceof DOMException && error.name === 'AbortError') return;
+		toast.showError(error, i18n.baseText('instanceAi.handoff.openFailed.title'));
+		return;
+	}
+	if (!mounted || props.subject.id !== subjectIdAtStart || activeThreadId.value !== threadId) {
+		return;
+	}
+	// The server does not know a thread before its first message. The full view then
+	// opens it as new, shows the agent, and its first message binds it.
+	if (panelAgentThreads.get(threadId) === true && props.subject.type !== 'workflow') {
+		markAssistantAgentLaunch(threadId, {
+			projectId: props.subject.projectId,
+			subject: props.subject,
+		});
+	}
 	handedOffThreadId = threadId;
 	void router.push({ name: INSTANCE_AI_THREAD_VIEW, params: { threadId } });
 }
@@ -564,7 +716,9 @@ const currentThreadTitle = computed<string | undefined>(() => {
 	const threadId = activeThreadId.value;
 	if (!threadId) return undefined;
 	if (isAgentThread.value) {
-		return assistantAgentThreadsStore.threadsById.get(threadId)?.title ?? undefined;
+		const thread = assistantAgentThreadsStore.threadsById.get(threadId);
+		// The generated title, else the first message until the title arrives.
+		return thread ? formatThreadTitle(thread, '') || undefined : undefined;
 	}
 	const summary = store.threads.find((thread) => thread.id === threadId);
 	const runtime = store.getRuntime(threadId);
@@ -592,7 +746,7 @@ const ThreadScope = defineComponent({
 		watch(
 			() => buildingArtifactIds.value.has(props.subject.id),
 			(value) => scopeEmit('update:building', value),
-			{ immediate: true },
+			{ immediate: true, flush: 'sync' },
 		);
 		return () =>
 			h(
@@ -605,16 +759,21 @@ const ThreadScope = defineComponent({
 					// Forward the live subject so the chat-input context chip follows a
 					// host rename instead of the snapshot stashed at thread mint.
 					subject: props.subject,
-					beforeSend: props.beforeSend,
+					newThread: draftThreadIds.has(scopeProps.threadId),
+					beforeSend: () => beforeConversationSend(scopeProps.threadId),
 					placeholder: props.placeholder,
+					placeholderPreview: props.placeholderPreview,
+					autofocus: props.visible,
 					composerHeight: props.composerHeight,
 					onMessageSent: () => emit('message-sent'),
+					onContentChange: (hasContent: boolean) => emit('content-change', hasContent),
 					onThreadMissing: () => scopeEmit('thread-missing'),
 				},
 				{
 					...(slots.empty ? { empty: slots.empty } : {}),
-					...(slots['composer-start'] ? { 'composer-start': slots['composer-start'] } : {}),
+					...(slots['composer-header'] ? { 'composer-header': slots['composer-header'] } : {}),
 					...(slots['composer-footer'] ? { 'composer-footer': slots['composer-footer'] } : {}),
+					'composer-controls': () => h(ApprovalModeSelector, { threadId: scopeProps.threadId }),
 				},
 			);
 	},
@@ -650,12 +809,14 @@ function handleCloseShortcut(event: KeyboardEvent) {
 		<InstanceAiViewHeader
 			:title="currentThreadTitle"
 			:thread-id="activeThreadId"
+			:thread-credits-used="activeThreadCreditsUsed"
 			:thread-list="{ filter: threadFilter, navigate: false, disabled: building }"
 			@select="onThreadSelect"
 			@deleted="onThreadDeleted"
 		>
 			<template #actions>
 				<N8nTooltip
+					as-child
 					:content="i18n.baseText('instanceAi.thread.new')"
 					placement="bottom"
 					:show-after="TOOLTIP_DELAY_MS"
@@ -666,6 +827,7 @@ function handleCloseShortcut(event: KeyboardEvent) {
 						size="small"
 						icon-size="large"
 						:disabled="building"
+						focusable-when-disabled
 						:aria-label="i18n.baseText('instanceAi.thread.new')"
 						data-test-id="instance-ai-embed-new-thread"
 						@click="onNewThreadRequested"
@@ -714,17 +876,20 @@ function handleCloseShortcut(event: KeyboardEvent) {
 				:subject="props.subject"
 				:new-session="panelAgentThreads.get(activeThreadId) === true"
 				:placeholder="props.placeholder"
+				:placeholder-preview="props.placeholderPreview"
+				:visible="props.visible"
 				:composer-height="props.composerHeight"
 				:before-send="props.beforeSend"
 				:class="$style.conversation"
 				@update:building="onBuildingChange"
 				@update:working="emit('update:working', $event)"
 				@message-sent="emit('message-sent')"
+				@content-change="emit('content-change', $event)"
 				@session-created="onAgentSessionCreated"
 			>
 				<template v-if="slots.empty" #empty><slot name="empty" /></template>
-				<template v-if="slots['composer-start']" #composer-start>
-					<slot name="composer-start" />
+				<template v-if="slots['composer-header']" #composer-header>
+					<slot name="composer-header" />
 				</template>
 				<template v-if="slots['composer-footer']" #composer-footer>
 					<slot name="composer-footer" />

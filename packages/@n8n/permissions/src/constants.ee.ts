@@ -13,11 +13,11 @@ export const RESOURCES = {
 	aiAssistant: ['manage'] as const,
 	// AI prompt preferences. `aiPreference`: instance-wide rows and other users' rows.
 	// `projectAiPreference`: rows of a project. A user's own rows need no scope.
-	aiPreference: [...DEFAULT_OPERATIONS] as const,
+	aiPreference: [...DEFAULT_OPERATIONS, 'manage'] as const,
 	projectAiPreference: [...DEFAULT_OPERATIONS] as const,
 	// Skills. `skill`: instance skills. `projectSkill`: the skills of a project and of
 	// its agents.
-	skill: [...DEFAULT_OPERATIONS] as const,
+	skill: [...DEFAULT_OPERATIONS, 'manage'] as const,
 	projectSkill: [...DEFAULT_OPERATIONS] as const,
 	annotationTag: [...DEFAULT_OPERATIONS] as const,
 	app: [...DEFAULT_OPERATIONS] as const,
@@ -59,11 +59,11 @@ export const RESOURCES = {
 	securitySettings: ['manage'] as const,
 	sourceControl: ['pull', 'push', 'manage', 'read'] as const,
 	promotions: [
-		...DEFAULT_OPERATIONS,
-		'discover',
-		'connect',
+		'manageProviders',
+		'readProviders',
+		'manageEnvironments',
+		'readEnvironments',
 		'promote',
-		'manageProjects',
 		'apply',
 		'readReviews',
 		'approveReviews',
@@ -109,11 +109,16 @@ export const RESOURCES = {
 		'listProject',
 	] as const,
 	execution: ['delete', 'read', 'retry', 'list', 'get', 'reveal'] as const,
+	executionLimit: ['read', 'update'] as const,
+	projectExecutionLimit: ['read', 'update'] as const,
 	testRun: ['read', 'list'] as const,
 	workflowTags: ['update', 'list'] as const,
 	role: ['manage', 'read', 'manageProject', 'list'] as const,
 	mcp: ['manage', 'oauth'] as const,
 	mcpApiKey: ['create', 'rotate'] as const,
+	// Custom MCP servers of a project. `mcp` is the instance MCP. `connect` lets a person
+	// connect an AI client to a server. `manage` lets an instance admin enable or disable the feature.
+	mcpServer: [...DEFAULT_OPERATIONS, 'connect', 'manage'] as const,
 	chatHub: ['manage', 'message'] as const,
 	chatHubAgent: [...DEFAULT_OPERATIONS] as const,
 	breakingChanges: ['list', 'migrate'] as const,
@@ -123,14 +128,35 @@ export const RESOURCES = {
 	instanceAi: ['message', 'manage', 'gateway'] as const,
 	roleMappingRule: [...DEFAULT_OPERATIONS] as const,
 	otel: ['manage'] as const,
+	workflowSettings: ['manage'] as const,
 	trustedSource: [...DEFAULT_OPERATIONS] as const,
 } as const;
 
 export const API_KEY_RESOURCES = {
-	agent: ['export', 'import', 'read', 'create', 'update', 'publish', 'unpublish'] as const,
-	skill: ['create', 'update'] as const,
+	agent: [
+		'export',
+		'import',
+		'read',
+		'list',
+		'create',
+		'update',
+		'publish',
+		'unpublish',
+		'delete',
+		'execute',
+	] as const,
+	aiPreference: ['import', 'export', 'read', 'list', 'create', 'update', 'delete'] as const,
+	skill: ['import', 'export', 'read', 'list', 'create', 'update', 'delete'] as const,
 	tag: [...DEFAULT_OPERATIONS] as const,
-	workflow: [...DEFAULT_OPERATIONS, 'move', 'activate', 'deactivate', 'export', 'import'] as const,
+	workflow: [
+		...DEFAULT_OPERATIONS,
+		'move',
+		'activate',
+		'deactivate',
+		'export',
+		'import',
+		'execute',
+	] as const,
 	variable: ['create', 'update', 'delete', 'list'] as const,
 	securityAudit: ['generate'] as const,
 	securitySettings: ['manage'] as const,
@@ -141,17 +167,19 @@ export const API_KEY_RESOURCES = {
 	project: ['create', 'update', 'delete', 'list', 'export', 'manageMembers'] as const,
 	user: ['read', 'list', 'create', 'changeRole', 'delete'] as const,
 	execution: ['delete', 'read', 'retry', 'list', 'stop'] as const,
+	executionLimit: ['read', 'update'] as const,
 	testRun: ['read', 'list', 'create', 'cancel'] as const,
 	credential: ['create', 'read', 'update', 'move', 'delete', 'list'] as const,
 	eventBusDestination: ['test', 'create', 'read', 'update', 'delete', 'list'] as const,
 	sourceControl: ['pull', 'push', 'read'] as const,
 	promotions: [
-		...DEFAULT_OPERATIONS,
-		'discover',
-		'connect',
+		'manageProviders',
+		'readProviders',
+		'manageEnvironments',
+		'readEnvironments',
 		'promote',
-		'manageProjects',
 		'apply',
+		'readReviews',
 	] as const,
 	workflowTags: ['update', 'list'] as const,
 	executionTags: ['update', 'list'] as const,
@@ -171,6 +199,12 @@ export const GLOBAL_OWNER_ROLE_SLUG = 'global:owner';
 export const GLOBAL_ADMIN_ROLE_SLUG = 'global:admin';
 export const GLOBAL_MEMBER_ROLE_SLUG = 'global:member';
 export const GLOBAL_CHAT_USER_ROLE_SLUG = 'global:chatUser';
+export const GLOBAL_AGENT_ROLE_SLUG = 'global:agent';
+/**
+ * Global roles that only n8n sets. No invite, role change, SSO claim or
+ * role-mapping rule can assign them.
+ */
+export const RESERVED_GLOBAL_ROLE_SLUGS = [GLOBAL_OWNER_ROLE_SLUG, GLOBAL_AGENT_ROLE_SLUG] as const;
 export const PROJECT_OWNER_ROLE_SLUG = 'project:personalOwner';
 export const PROJECT_ADMIN_ROLE_SLUG = 'project:admin';
 export const PROJECT_EDITOR_ROLE_SLUG = 'project:editor';
@@ -188,24 +222,4 @@ export const PERSONAL_SPACE_PUBLISHING_SETTING = {
 export const PERSONAL_SPACE_SHARING_SETTING = {
 	key: 'security.personalSpaceSharing',
 	scopes: ['workflow:share', 'credential:share'],
-};
-
-export const EXTERNAL_SECRETS_SYSTEM_ROLES_ENABLED_SETTING = {
-	key: 'externalSecrets.systemRolesEnabled',
-	roleScopeMap: {
-		[PROJECT_ADMIN_ROLE_SLUG]: [
-			'externalSecretsProvider:create',
-			'externalSecretsProvider:read',
-			'externalSecretsProvider:update',
-			'externalSecretsProvider:delete',
-			'externalSecretsProvider:list',
-			'externalSecretsProvider:sync',
-			'externalSecret:list',
-		],
-		[PROJECT_EDITOR_ROLE_SLUG]: [
-			'externalSecretsProvider:read',
-			'externalSecretsProvider:list',
-			'externalSecret:list',
-		],
-	} as Record<string, string[]>,
 };

@@ -259,6 +259,74 @@ describe('v2/components/Select', () => {
 		});
 	});
 
+	describe('menu width', () => {
+		const items = [{ value: '1', label: 'Option 1' }];
+
+		it('should match the trigger width by default', async () => {
+			const wrapper = render(Select, {
+				props: {
+					items,
+					defaultOpen: true,
+				},
+			});
+
+			const { popover } = await getPopoverContainer(wrapper.getByTestId('select-trigger'));
+
+			expect(popover).toHaveAttribute('data-menu-width', 'trigger');
+			expect(popover.className).not.toContain('menuWidthContent');
+		});
+
+		it('should size the menu to its content when menuWidth is content', async () => {
+			const wrapper = render(Select, {
+				props: {
+					items,
+					menuWidth: 'content',
+					defaultOpen: true,
+				},
+			});
+
+			const { popover } = await getPopoverContainer(wrapper.getByTestId('select-trigger'));
+
+			expect(popover).toHaveAttribute('data-menu-width', 'content');
+			expect(popover.className).toContain('menuWidthContent');
+		});
+	});
+
+	describe('item overflow', () => {
+		const items = [{ value: '1', label: 'A long option label' }];
+
+		it('should truncate item labels by default', async () => {
+			const wrapper = render(Select, {
+				props: {
+					items,
+					defaultOpen: true,
+				},
+			});
+
+			const { popover } = await getPopoverContainer(wrapper.getByTestId('select-trigger'));
+			const label = within(popover).getByText('A long option label');
+
+			expect(label).toHaveAttribute('data-overflow', 'truncate');
+			expect(label.className).toContain('itemTextTruncate');
+		});
+
+		it('should wrap item labels when itemOverflow is wrap', async () => {
+			const wrapper = render(Select, {
+				props: {
+					items,
+					itemOverflow: 'wrap',
+					defaultOpen: true,
+				},
+			});
+
+			const { popover } = await getPopoverContainer(wrapper.getByTestId('select-trigger'));
+			const label = within(popover).getByText('A long option label');
+
+			expect(label).toHaveAttribute('data-overflow', 'wrap');
+			expect(label.className).not.toContain('itemTextTruncate');
+		});
+	});
+
 	describe('item types', () => {
 		it('should render object items with value and label', async () => {
 			const items = [
@@ -845,6 +913,20 @@ describe('v2/components/Select', () => {
 			await waitFor(() => {
 				expect(wrapper.emitted('update:modelValue')?.[0]).toEqual([[]]);
 			});
+		});
+	});
+
+	describe('expose', () => {
+		it('should focus the trigger', () => {
+			const select = ref<{ focus: () => void } | null>(null);
+			const wrapper = render({
+				setup: () => () =>
+					h(Select, { ref: select, items: [{ value: 'Option 1', label: 'Option 1' }] }),
+			});
+
+			select.value?.focus();
+
+			expect(wrapper.getByTestId('select-trigger')).toHaveFocus();
 		});
 	});
 });

@@ -1,4 +1,4 @@
-name: 'Util: Backport bundle PR to bundle/1.x'
+name: 'Util: Backport bundle PR'
 
 run-name: Backport pull request ${{ github.event.pull_request.number || inputs.pull-request-id }}
 
@@ -6,11 +6,11 @@ on:
   pull_request:
     types: [closed]
     branches:
-      - 'bundle/2.x'
+      - 'bundle/3.x'
   workflow_dispatch:
     inputs:
       pull-request-id:
-        description: 'The ID number of the pull request (e.g. 3342). No #, no extra letters.'
+        description: 'Number of a pull request merged into bundle/3.x (e.g. 3342).'
         required: true
         type: string
 
@@ -34,17 +34,36 @@ jobs:
           app-id: ${{ secrets.N8N_ASSISTANT_APP_ID }}
           private-key: ${{ secrets.N8N_ASSISTANT_PRIVATE_KEY }}
 
+      - name: Validate manual backport source
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
+          PR_NUMBER: ${{ inputs.pull-request-id }}
+        run: |
+          if [[ ! "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
+            echo '::error::Enter a pull request number.'
+            exit 1
+          fi
+
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")
+          if ! jq -e '.merged == true and .base.ref == "bundle/3.x"' <<< "$pr" > /dev/null; then
+            echo '::error::The pull request must be merged into bundle/3.x.'
+            exit 1
+          fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           token: ${{ steps.generate-token.outputs.token }}
           fetch-depth: 0
 
       - name: Backport
+        id: backport
         uses: korthout/backport-action@4aaf0e03a94ff0a619c9a511b61aeb42adea5b02 # v4.2.0
         with:
           github_token: ${{ steps.generate-token.outputs.token }}
           source_pr_number: ${{ github.event.pull_request.number || inputs.pull-request-id }}
-          target_branches: bundle/1.x
+          target_branches: bundle/2.x bundle/1.x
+          label_pattern: '' # Use only the explicit targets.
           pull_description: |-
             # Description
             Backport of #${pull_number} to `${target_branch}`.
@@ -65,9 +84,15 @@ jobs:
           add_author_as_reviewer: true
           copy_assignees: true
           copy_requested_reviewers: false
-          copy_labels_pattern: '^(?!Backport to\b).+'
+          copy_labels_pattern: '^(?!Backport to\b|backport [^ ]+$).+'
           add_labels: 'automation:backport'
           experimental: >
             {
               "conflict_resolution": "draft_commit_conflicts"
             }
+
+      - name: Check backport result
+        if: steps.backport.outputs.was_successful != 'true'
+        run: |
+          echo '::error::A backport failed. Check the source pull request and the action logs.'
+          exit 1

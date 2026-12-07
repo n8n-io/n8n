@@ -20,7 +20,6 @@ const app: AppResponse = {
 	projectId: 'project-1',
 	name: 'Expense tracker',
 	namespace: 'expenses',
-	visibility: 'project',
 	draftVersionId: null,
 	publishedVersionId: null,
 	publishedUrl: null,
@@ -32,6 +31,7 @@ const version: AppVersionResponse = {
 	id: 'v1',
 	appId: 'app-1',
 	label: null,
+	description: null,
 	sourceArtifactId: 1,
 	bundleArtifactId: 2,
 	buildStatus: 'succeeded',
@@ -69,6 +69,10 @@ const renderComponent = createComponentRenderer(AppHeader, {
 				emits: ['updated'],
 				template:
 					'<button data-test-id="app-publish" @click="$emit(\'updated\', { ...app, publishedVersionId: version.id })">Publish</button>',
+			},
+			AppSharePopover: {
+				props: ['app', 'url'],
+				template: '<div data-test-id="app-share">{{ url }}</div>',
 			},
 			AppActions: {
 				props: ['app'],
@@ -121,6 +125,21 @@ describe('AppHeader', () => {
 		await userEvent.click(getByTestId('app-publish'));
 
 		expect(emitted('updated')).toEqual([[{ ...app, publishedVersionId: 'v1' }]]);
+	});
+
+	it('shows the share button only for a published app', async () => {
+		vi.mocked(getProject).mockResolvedValue(project({ type: 'team', name: 'Marketing' }));
+		const published = {
+			...app,
+			publishedVersionId: 'v1',
+			publishedUrl: 'https://expenses.example.com',
+		};
+		const { queryByTestId, getByTestId, rerender } = renderComponent();
+		expect(queryByTestId('app-share')).not.toBeInTheDocument();
+
+		await rerender({ app: published });
+
+		expect(getByTestId('app-share')).toHaveTextContent('https://expenses.example.com');
 	});
 
 	it('switches to the configure view', async () => {

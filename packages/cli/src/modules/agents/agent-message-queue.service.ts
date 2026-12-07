@@ -2,17 +2,25 @@ import type { Message } from '@n8n/agents';
 import type { AgentChatQueueResponse, AgentMessageAuthor } from '@n8n/api-types';
 import { TransactionRunner, type OperationContext } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
-import { OperationalError, UnexpectedError, UserError } from 'n8n-workflow';
 
-import { ConflictError, BadRequestError, NotFoundError } from '@n8n/errors';
+import {
+	ConflictError,
+	BadRequestError,
+	NotFoundError,
+	OperationalError,
+	UnexpectedError,
+	UserError,
+} from '@n8n/errors';
 
 import { AgentChatAttachmentService } from './agent-chat-attachment.service';
 import { AgentMessageSteeringService } from './agent-message-steering.service';
 import { AgentsSettingsService } from './agents-settings.service';
 import { AgentExecutionUpdateBroadcaster } from './agent-execution-update-broadcaster';
 import { AgentExecutionService, type StartExecutionParams } from './agent-execution.service';
+import { AgentGoalBasedTelemetryService } from './agent-goal-based-telemetry.service';
 import type { AgentExecutionThread } from './entities/agent-execution-thread.entity';
 import type { AgentMessageQueue } from './entities/agent-message-queue.entity';
+import type { AgentTaskStopSurface } from './types/agent-task-stop';
 import type { AgentMessageOrigin } from './entities/agent-message.entity';
 import { ExecutionRecorder } from './execution-recorder';
 import { N8NCheckpointStorage } from './integrations/n8n-checkpoint-storage';
@@ -36,10 +44,11 @@ import {
 import {
 	canContinueThreadOnSurface,
 	chatSurfaceForKind,
+	chatSurfaceMemoryResourceId,
+	N8N_CHAT_PRODUCTION_SOURCE,
 	type AgentSessionMode,
 } from './utils/agent-thread-access';
 import { buildInboundUserMessage, readInboundUserMessage } from './utils/inbound-attachments';
-import { draftChatMemoryResourceId } from './utils/agent-memory-scope';
 import { queuedMessageId } from './utils/queued-message-id';
 
 export interface ClaimedAgentMessage {
@@ -82,6 +91,7 @@ export class AgentMessageQueueService {
 		private readonly steering: AgentMessageSteeringService,
 		private readonly settingsService: AgentsSettingsService,
 		private readonly systemAgents: SystemAgentRegistry,
+		private readonly goalBasedTelemetry: AgentGoalBasedTelemetryService,
 	) {}
 
 	/** Save a pending message. It is durably accepted when the transaction commits. */
@@ -108,10 +118,11 @@ export class AgentMessageQueueService {
 
 		const messageId = queuedMessageId(input.agentId, input.threadId, payload);
 		let item: AgentMessageQueue;
+		let threadCreated = false;
 		try {
 			item = await this.txRunner.run({}, async (ctx) => {
 				await this.settingsService.assertEnabledFor(input.agentId, ctx);
-				await this.executionService.prepareThread(
+				const { created } = await this.executionService.prepareThread(
 					{
 						...input,
 						agentName: agent.name,
@@ -124,6 +135,7 @@ export class AgentMessageQueueService {
 					},
 					ctx,
 				);
+				threadCreated = created;
 				const inserted = await this.enqueueMessage(
 					input.threadId,
 					input.source,
@@ -142,6 +154,15 @@ export class AgentMessageQueueService {
 			}
 			throw error;
 		}
+		if (threadCreated && payload.kind !== 'system' && !this.systemAgents.has(input.agentId)) {
+			void this.goalBasedTelemetry.trackSessionStarted({
+				agentId: input.agentId,
+				threadId: input.threadId,
+				userId: payload.kind === 'integration' ? undefined : payload.userId,
+				runType: payload.kind === 'preview' ? 'test' : 'production',
+				source: input.source,
+			});
+		}
 		if (payload.kind !== 'integration') this.updates.notifyQueueUpdated(item.threadId);
 		this.onAvailable?.(item.threadId);
 		return { status: 'accepted', item };
@@ -153,14 +174,16 @@ export class AgentMessageQueueService {
 		stopId: string,
 		message: string,
 		ctx: OperationContext,
+		surface: AgentTaskStopSurface = 'preview',
 	) {
 		if (!thread.ownerId) throw new UserError('Session has no owner');
 
+		const n8nChat = surface === 'n8n-chat';
 		const payload: QueuedUserChatMessage = {
-			kind: 'preview',
+			kind: n8nChat ? 'n8n_chat' : 'preview',
 			userId: thread.ownerId,
 			messageId: stopId,
-			resourceId: draftChatMemoryResourceId(thread.ownerId),
+			resourceId: chatSurfaceMemoryResourceId(surface, thread.ownerId),
 			message,
 			hidden: true,
 			stopReportId: stopId,
@@ -168,7 +191,7 @@ export class AgentMessageQueueService {
 
 		return await this.enqueueMessage(
 			thread.id,
-			'chat',
+			n8nChat ? N8N_CHAT_PRODUCTION_SOURCE : 'chat',
 			payload,
 			ctx,
 			queuedMessageId(thread.agentId, thread.id, payload),
@@ -219,6 +242,7 @@ export class AgentMessageQueueService {
 				kind: dispatch.kind,
 				...(dispatch.stopReportId ? { stopReportId: dispatch.stopReportId } : {}),
 				...(dispatch.options ? { options: dispatch.options } : {}),
+				...(dispatch.mode ? { mode: dispatch.mode } : {}),
 			};
 
 			if (dispatch.hidden) origin.hidden = true;
@@ -239,7 +263,10 @@ export class AgentMessageQueueService {
 	}
 
 	/** Call after authorizing session access. Clear future turns before aborting the current turn. */
-	async prepareSessionStop(threadId: string): Promise<{
+	async prepareSessionStop(
+		threadId: string,
+		options: { preserveInput?: boolean } = {},
+	): Promise<{
 		executionIds: string[];
 		queueIds: string[];
 		attachmentIds: string[];
@@ -255,7 +282,7 @@ export class AgentMessageQueueService {
 				attachmentIds.push(
 					...readInboundUserMessage(item.message.content).attachments.map(({ id }) => id),
 				);
-				await this.messages.clearPendingInput(item.messageId, ctx);
+				if (!options.preserveInput) await this.messages.clearPendingInput(item.messageId, ctx);
 			}
 			return {
 				executionIds: running.map(({ id }) => id),
@@ -388,6 +415,11 @@ export class AgentMessageQueueService {
 			const item = await this.repository.findItem(thread.id, input.queueId, ctx);
 			if (item?.payload.kind !== input.kind || isHidden(item))
 				throw new ConflictError('This message is no longer available');
+			// Steering skips the checks a turn of its own makes. A message that asked for a test
+			// run must never join a live run, so only a test chat's run can take it.
+			if (item.payload.mode === 'test' && !thread.testChat) {
+				throw new ConflictError('This chat runs live. Start a new chat to run a test.');
+			}
 			const execution = await this.steering.findEligible(thread, ctx);
 			if (
 				execution?.id !== input.executionId ||
@@ -625,7 +657,9 @@ export class AgentMessageQueueService {
 	private async isBlocked(thread: AgentExecutionThread, ctx: OperationContext): Promise<boolean> {
 		if (await this.executionRepository.existsRunningByThread(thread.id, ctx)) return true;
 		return (
-			(await this.checkpointStorage.findSuspendedForThread(thread.agentId, thread.id, ctx)) !== null
+			(await this.checkpointStorage.findSuspendedForThread(thread.agentId, thread.id, ctx, {
+				includeBackground: false,
+			})) !== null
 		);
 	}
 

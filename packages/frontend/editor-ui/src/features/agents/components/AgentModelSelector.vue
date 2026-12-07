@@ -22,13 +22,13 @@ import {
 } from '@n8n/api-types';
 import {
 	ContactAdminModal,
+	RestrictedMenuItemMarker,
 	SCOPE_LABEL_KEY,
 	type ContactAudience,
 	useTypeAvailability,
 } from '@n8n/frontend-module-type-availability-policies';
 import ModelSelectorTriggerIcon from './model-selector/ModelSelectorTriggerIcon.vue';
 import ModelSelectorItemLeadingIcon from './model-selector/ModelSelectorItemLeadingIcon.vue';
-import ModelSelectorRestrictedMarker from './model-selector/ModelSelectorRestrictedMarker.vue';
 import { buildMenuItemId, parseMenuItemId } from './model-selector/menuItemId';
 import { useModelCatalog } from '../composables/useModelCatalog';
 import {
@@ -787,8 +787,10 @@ defineExpose({
 			</template>
 
 			<template #item-restricted="{ item }">
-				<ModelSelectorRestrictedMarker
-					:name="restrictedCredentialsName(item)"
+				<RestrictedMenuItemMarker
+					telemetry-source="agent_model_selector"
+					kind="credential"
+					:node-type-name="restrictedCredentialsName(item)"
 					:restriction="item.data?.restriction"
 					@contact-admin="
 						(audience) => requestContactAdmin(restrictedCredentialsName(item), audience)
@@ -797,8 +799,9 @@ defineExpose({
 			</template>
 		</N8nAiModelSelectorDropdown>
 		<ContactAdminModal
+			telemetry-source="agent_model_selector"
 			kind="credential"
-			:node-type-name="contactAdmin?.subject ?? ''"
+			:type-name="contactAdmin?.subject ?? ''"
 			:audience="contactAdmin?.audience ?? 'instance'"
 			:open="contactAdmin !== null"
 			@update:open="(isOpen) => !isOpen && (contactAdmin = null)"

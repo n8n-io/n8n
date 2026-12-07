@@ -1,8 +1,13 @@
 import { raceWithAbort, throwIfAborted } from '@n8n/agents';
+import {
+	applyAgentConfigOverrides,
+	type InstanceAiEvalAgentPinnedClock,
+	type InstanceAiEvalAgentRunOptions,
+} from '@n8n/api-types';
 import { Service } from '@n8n/di';
 import { ExecutionsConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
-import { UserError } from 'n8n-workflow';
+import { UserError } from '@n8n/errors';
 
 import { CredentialsService } from '@/credentials/credentials.service';
 import { userHasScopes } from '@/permissions.ee/check-access';
@@ -16,12 +21,14 @@ import { sanitizeToolName } from '../json-config/agent-config-composition';
 import { fromAgentDocument, toAgentDocument } from '../json-config/agent-document';
 import type { AgentSkillRefs } from '../json-config/agent-document';
 import { AgentRepository } from '../repositories/agent.repository';
+import { environmentTimeZone } from '../tools/environment-tool';
 import { createAgentCredentialProvider } from '../utils/agent-credential-provider';
 import type {
 	AgentRuntimeInstrumentation,
 	AgentEvaluationPreparationResult,
 	AgentEvaluationSkippedFeature,
 } from './agent-evaluation.contracts';
+import { EvalAgentMemoryReader, type StoredMemory } from './agent-evaluation-memory-reader';
 import { pruneConfigForEval, summarizeTools } from './evaluation-config';
 
 @Service()
@@ -33,7 +40,30 @@ export class AgentEvaluationService {
 		private readonly skillRefs: AgentSkillRefsService,
 		private readonly reconstruction: AgentRuntimeReconstructionService,
 		private readonly credentials: CredentialsService,
+		private readonly memoryReader: EvalAgentMemoryReader,
 	) {}
+
+	/** The zone that `get_environment` reports to an Agent run with this clock. */
+	environmentTimeZone(pinnedClock?: InstanceAiEvalAgentPinnedClock): string {
+		return environmentTimeZone(pinnedClock);
+	}
+
+	/**
+	 * What an eval Agent's memory stored for one simulated user (resource), so
+	 * the judge can grade memory expectations against it.
+	 */
+	async readStoredMemory(
+		agentId: string,
+		resourceId: string,
+		threadIds: string[],
+	): Promise<StoredMemory> {
+		return await this.memoryReader.read(agentId, resourceId, threadIds);
+	}
+
+	/** Flagged memories of the resource not yet turned into entries. */
+	async pendingMemoryCandidateCount(agentId: string, resourceId: string): Promise<number> {
+		return await this.memoryReader.pendingCandidateCount(agentId, resourceId);
+	}
 
 	private async accessError(
 		user: User,
@@ -61,6 +91,7 @@ export class AgentEvaluationService {
 		user: User,
 		projectId: string,
 		agentId: string,
+		runOptions: InstanceAiEvalAgentRunOptions = {},
 	): Promise<AgentEvaluationPreparationResult> {
 		const error = await this.accessError(user, projectId, agentId);
 		if (error) return { error };
@@ -69,9 +100,14 @@ export class AgentEvaluationService {
 		if (!saved.schema) return { error: `Agent ${agentId} has no JSON config to run.` };
 
 		const refs = await this.skillRefs.refsForDraft(saved, {});
-		const { config, skippedFeatures } = pruneConfigForEval(
+		const document = applyAgentConfigOverrides(
 			toAgentDocument(structuredClone(saved.schema), refs),
+			runOptions.configOverrides,
 		);
+		if (!document.success) return { error: `Invalid agentRun.configOverrides: ${document.error}` };
+		const { config, skippedFeatures } = pruneConfigForEval(document.config, {
+			keepMemory: runOptions.keepMemory,
+		});
 		const pruned = fromAgentDocument(config);
 		if ((saved.integrations ?? []).length > 0) {
 			skippedFeatures.push({
@@ -94,6 +130,7 @@ export class AgentEvaluationService {
 						skippedFeatures,
 						instrumentation,
 						abortSignal,
+						runOptions.previewChat,
 					),
 			},
 		};
@@ -106,6 +143,7 @@ export class AgentEvaluationService {
 		skippedFeatures: AgentEvaluationSkippedFeature[],
 		instrumentation: Omit<AgentRuntimeInstrumentation, 'transformDelegatedAgentConfig'>,
 		abortSignal?: AbortSignal,
+		previewChat?: boolean,
 	) {
 		const error = await this.accessError(user, projectId, snapshot.agent.id, abortSignal);
 		if (error) throw new UserError(error);
@@ -123,7 +161,7 @@ export class AgentEvaluationService {
 				this.runtimeInstrumentation(instrumentation, skippedFeatures),
 				'manual',
 				hashAgentSandboxPrincipal({ type: 'n8n-user', userId: user.id }),
-				{ abortSignal },
+				{ abortSignal, previewChat },
 			);
 			if (abortSignal?.aborted) await agent.close();
 			throwIfAborted(abortSignal);

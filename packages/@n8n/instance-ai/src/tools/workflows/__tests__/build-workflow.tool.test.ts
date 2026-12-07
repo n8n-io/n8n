@@ -4,17 +4,16 @@ import {
 	instanceAiSetupCredentialSelectionKey,
 	type InstanceAiSetupCredentialSelection,
 } from '@n8n/api-types';
-import { node, trigger, workflow } from '@n8n/workflow-sdk';
+import { node, trigger, workflow, type WorkflowJSON } from '@n8n/workflow-sdk';
 
 import { executeTool } from '../../../__tests__/tool-test-utils';
 import { FolderResolutionError } from '../../../errors/folder-resolution.error';
 import { OutsideThreadProjectError } from '../../../errors/outside-thread-project.error';
 import { WorkflowNotFoundError } from '../../../errors/workflow-not-found.error';
 import { WorkflowSaveConflictError } from '../../../errors/workflow-save-conflict.error';
-import { loadInstanceAiSkills } from '../../../skills/skills';
 import type { ThreadRecord } from '../../../storage/thread-patch';
 import { emitTraceOnlyChildRun } from '../../../tracing/langsmith-tracing';
-import type { InstanceAiContext } from '../../../types';
+import type { InstanceAiContext, WorkflowDetail } from '../../../types';
 import type { WorkflowBuildOutcome } from '../../../workflow-loop/workflow-loop-state';
 import {
 	autoImportMissingSdkSymbols,
@@ -23,8 +22,13 @@ import {
 } from '../build-workflow.tool';
 import { collectHostSdkValidatorWarnings } from '../host-sdk-validation';
 import { prepareWorkflowSetup } from '../prepare-workflow-setup';
-import { buildCredentialMap, resolveCredentials } from '../resolve-credentials';
+import {
+	buildCredentialMap,
+	buildCredentialResolutionNote,
+	resolveCredentials,
+} from '../resolve-credentials';
 import type { SetupRequest } from '../setup-workflow.schema';
+import type { WorkflowDraft } from '../workflow-draft-publisher';
 import { analyzeWorkflow, getValidCredentialTypes } from '../setup-workflow.service';
 import {
 	getWorkflowSourceFileBinding,
@@ -35,6 +39,7 @@ import { ensureWebhookIds } from '../workflow-json-utils';
 import { compileWorkflowSource } from '../workflow-source-compiler';
 import { appendWorkflowSourceDiagnostics } from '../workflow-source-diagnostics';
 import { partitionWarnings, type ValidationWarning } from '../workflow-validation-warnings';
+import { modelsDevCatalogFixture } from './fixtures/models-dev-catalog';
 
 // Passthrough spy: real behavior (handle-fallback path in unit env), observable calls.
 vi.mock('../../../tracing/langsmith-tracing', async () => {
@@ -114,6 +119,18 @@ vi.mock('../workflow-json-utils', async () => {
 	return {
 		...actual,
 		ensureWebhookIds: vi.fn(async () => await Promise.resolve()),
+	};
+});
+
+// Parse the catalog with the real parser, but only from the fetch that the test
+// context supplies. The shared cache and the live models.dev stay out of the tests.
+vi.mock('@n8n/agents/catalog', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@n8n/agents/catalog')>();
+	return {
+		...actual,
+		getCachedCatalog: vi.fn(async (options?: { fetch?: typeof fetch }) =>
+			options?.fetch ? await actual.fetchProviderCatalog({ fetch: options.fetch }) : undefined,
+		),
 	};
 });
 
@@ -307,6 +324,232 @@ describe('createBuildWorkflowTool', () => {
 		expect(buildWorkflowInputSchema.shape.filePath.description).not.toContain('WorkflowJSON');
 	});
 
+	describe('target engine', () => {
+		type EngineOutput = BuildToolOutput & {
+			targetEngine?: { engine: 'v1' | 'v2'; source: string };
+		};
+		const v2Default = { engineV2Available: true, newWorkflowEngine: 'v2' } as const;
+		const v1Default = { engineV2Available: true, newWorkflowEngine: 'v1' } as const;
+
+		const compileWithSettings = (settings?: WorkflowJSON['settings']) =>
+			vi.mocked(compileWorkflowSource).mockResolvedValue({
+				success: true,
+				workflow: { ...structuredClone(generatedWorkflow), ...(settings ? { settings } : {}) },
+				warnings: [],
+				compiler: 'sandbox-tsx',
+			});
+
+		const compiledEngine = () => vi.mocked(compileWorkflowSource).mock.calls[0]?.[4]?.engine;
+
+		it('validates a new workflow against the v2 instance default', async () => {
+			const { context, filePath } = makeContext({ overrides: { engineSetup: v2Default } });
+
+			const result = await executeTool<EngineOutput>(createBuildWorkflowTool(context), {
+				filePath,
+			});
+
+			expect(result.success).toBe(true);
+			expect(compiledEngine()).toBe('v2');
+			expect(result.targetEngine).toEqual({ engine: 'v2', source: 'instance-default' });
+		});
+
+		it('validates a new workflow against the v1 instance default', async () => {
+			const { context, filePath } = makeContext({ overrides: { engineSetup: v1Default } });
+
+			const result = await executeTool<EngineOutput>(createBuildWorkflowTool(context), {
+				filePath,
+			});
+
+			expect(compiledEngine()).toBe('v1');
+			expect(result.targetEngine).toEqual({ engine: 'v1', source: 'instance-default' });
+		});
+
+		it('keeps the engine of a saved v1 workflow on an instance with v2 as default', async () => {
+			const { context, filePath } = makeContext({ overrides: { engineSetup: v2Default } });
+			vi.mocked(context.workflowService.getAsWorkflowJSON).mockResolvedValue({
+				name: 'Target workflow',
+				nodes: [],
+				connections: {},
+				settings: { engineType: 'v1' },
+			});
+
+			const result = await executeTool<EngineOutput>(createBuildWorkflowTool(context), {
+				filePath,
+				workflowId: 'wf-1',
+			});
+
+			expect(result.success).toBe(true);
+			expect(compiledEngine()).toBe('v1');
+			expect(result.targetEngine).toEqual({ engine: 'v1', source: 'saved-workflow' });
+		});
+
+		it('keeps the engine of a saved v2 workflow', async () => {
+			const { context, filePath } = makeContext({ overrides: { engineSetup: v1Default } });
+			vi.mocked(context.workflowService.getAsWorkflowJSON).mockResolvedValue({
+				name: 'Target workflow',
+				nodes: [],
+				connections: {},
+				settings: { engineType: 'v2' },
+			});
+
+			const result = await executeTool<EngineOutput>(createBuildWorkflowTool(context), {
+				filePath,
+				workflowId: 'wf-1',
+			});
+
+			expect(compiledEngine()).toBe('v2');
+			expect(result.targetEngine).toEqual({ engine: 'v2', source: 'saved-workflow' });
+		});
+
+		it('checks an edit for v2 when the saved workflow cannot be read', async () => {
+			const { context, filePath } = makeContext({ overrides: { engineSetup: v1Default } });
+			vi.mocked(context.workflowService.getAsWorkflowJSON).mockRejectedValue(
+				new Error('read failed'),
+			);
+
+			const result = await executeTool<EngineOutput>(createBuildWorkflowTool(context), {
+				filePath,
+				workflowId: 'wf-1',
+			});
+
+			expect(compiledEngine()).toBe('v2');
+			expect(result.targetEngine).toEqual({
+				engine: 'v2',
+				source: 'saved-workflow-unreadable',
+			});
+		});
+
+		it('names the engine when a new workflow has no name', async () => {
+			const { context, filePath } = makeContext({ overrides: { engineSetup: v2Default } });
+			vi.mocked(compileWorkflowSource).mockResolvedValue({
+				success: true,
+				workflow: { ...structuredClone(generatedWorkflow), name: '' },
+				warnings: [],
+				compiler: 'sandbox-tsx',
+			});
+
+			const result = await executeTool<EngineOutput>(createBuildWorkflowTool(context), {
+				filePath,
+			});
+
+			expect(result.success).toBe(false);
+			expect(result.remediation?.reason).toBe('workflow_name_missing');
+			expect(result.targetEngine).toEqual({ engine: 'v2', source: 'instance-default' });
+		});
+
+		it('names the engine that the code sets', async () => {
+			const { context, filePath } = makeContext({ overrides: { engineSetup: v1Default } });
+			compileWithSettings({ engineType: 'v2' });
+
+			const result = await executeTool<EngineOutput>(createBuildWorkflowTool(context), {
+				filePath,
+			});
+
+			expect(result.targetEngine).toEqual({ engine: 'v2', source: 'workflow-settings' });
+		});
+
+		it('names the engine when an engine v2 issue fails the build', async () => {
+			const { context, filePath } = makeContext({ overrides: { engineSetup: v2Default } });
+			const engineIssue: ValidationWarning = {
+				code: 'ENGINE_V2_RETRY_ON_FAIL',
+				nodeName: 'Webhook',
+				message: 'engine v2 does not support Retry On Fail yet. Remove `retryOnFail`.',
+			};
+			vi.mocked(compileWorkflowSource).mockResolvedValue({
+				success: true,
+				workflow: structuredClone(generatedWorkflow),
+				warnings: [engineIssue],
+				compiler: 'sandbox-tsx',
+			});
+			vi.mocked(partitionWarnings).mockImplementationOnce((warnings: ValidationWarning[]) => ({
+				blocking: warnings,
+				informational: [],
+			}));
+
+			const result = await executeTool<EngineOutput>(createBuildWorkflowTool(context), {
+				filePath,
+			});
+
+			expect(result.success).toBe(false);
+			expect(result.errors?.join('\n')).toContain('[ENGINE_V2_RETRY_ON_FAIL] (Webhook)');
+			expect(result.targetEngine).toEqual({ engine: 'v2', source: 'instance-default' });
+			expect(context.workflowService.createFromWorkflowJSON).not.toHaveBeenCalled();
+		});
+
+		it('does not name the engine without the engine-v2 module', async () => {
+			const { context, filePath } = makeContext({});
+
+			const result = await executeTool<EngineOutput>(createBuildWorkflowTool(context), {
+				filePath,
+			});
+
+			expect(result.success).toBe(true);
+			expect(compiledEngine()).toBe('v1');
+			expect(result).not.toHaveProperty('targetEngine');
+		});
+
+		describe('without the engine-v2 module', () => {
+			const noV2 = { engineV2Available: false, newWorkflowEngine: 'v1' } as const;
+
+			it('checks an edit of a saved v2 workflow for v2', async () => {
+				// The dispatcher sends a v2 workflow to engine v2 even without the module.
+				const { context, filePath } = makeContext({ overrides: { engineSetup: noV2 } });
+				vi.mocked(context.workflowService.getAsWorkflowJSON).mockResolvedValue({
+					name: 'Target workflow',
+					nodes: [],
+					connections: {},
+					settings: { engineType: 'v2' },
+				});
+
+				const result = await executeTool<EngineOutput>(createBuildWorkflowTool(context), {
+					filePath,
+					workflowId: 'wf-1',
+				});
+
+				expect(compiledEngine()).toBe('v2');
+				expect(result.targetEngine).toEqual({ engine: 'v2', source: 'saved-workflow' });
+			});
+
+			it('names the engine when the code sets v2', async () => {
+				const { context, filePath } = makeContext({ overrides: { engineSetup: noV2 } });
+				compileWithSettings({ engineType: 'v2' });
+
+				const result = await executeTool<EngineOutput>(createBuildWorkflowTool(context), {
+					filePath,
+				});
+
+				expect(result.targetEngine).toEqual({ engine: 'v2', source: 'workflow-settings' });
+			});
+
+			it('checks an edit for v1 when the saved workflow cannot be read', async () => {
+				const { context, filePath } = makeContext({ overrides: { engineSetup: noV2 } });
+				vi.mocked(context.workflowService.getAsWorkflowJSON).mockRejectedValue(
+					new Error('read failed'),
+				);
+
+				const result = await executeTool<EngineOutput>(createBuildWorkflowTool(context), {
+					filePath,
+					workflowId: 'wf-1',
+				});
+
+				expect(compiledEngine()).toBe('v1');
+				expect(result).not.toHaveProperty('targetEngine');
+			});
+
+			it('checks a new workflow for v1 and does not name the engine', async () => {
+				const { context, filePath } = makeContext({ overrides: { engineSetup: noV2 } });
+
+				const result = await executeTool<EngineOutput>(createBuildWorkflowTool(context), {
+					filePath,
+				});
+
+				expect(result.success).toBe(true);
+				expect(compiledEngine()).toBe('v1');
+				expect(result).not.toHaveProperty('targetEngine');
+			});
+		});
+	});
+
 	describe('publish state', () => {
 		it('warns that a save to a published workflow is not live', async () => {
 			// No verification runs here. Without this, a trigger-only workflow or a
@@ -464,6 +707,7 @@ describe('createBuildWorkflowTool', () => {
 				type: 'workflow',
 				id: 'wf-1',
 				name: 'Reported workflow',
+				change: 'created',
 			});
 		});
 
@@ -571,7 +815,9 @@ describe('createBuildWorkflowTool', () => {
 				expect(result).toMatchObject({ success: true, sourceHash: hashWorkflowSource(source) });
 				expect(files.get(filePath)).toBe(source);
 				expect(context.workspace?.filesystem?.writeFile).not.toHaveBeenCalled();
-				expect(compileWorkflowSource).toHaveBeenCalledWith(context, filePath, source, undefined);
+				expect(compileWorkflowSource).toHaveBeenCalledWith(context, filePath, source, undefined, {
+					engine: 'v1',
+				});
 			},
 		);
 
@@ -644,7 +890,9 @@ describe('createBuildWorkflowTool', () => {
 		expect(result.postBuildFlow?.guidance).toContain(
 			'Do not replace the error-workflow opt-in with a generic add-anything',
 		);
-		expect(compileWorkflowSource).toHaveBeenCalledWith(context, filePath, source, undefined);
+		expect(compileWorkflowSource).toHaveBeenCalledWith(context, filePath, source, undefined, {
+			engine: 'v1',
+		});
 		expect(context.workflowService.createFromWorkflowJSON).toHaveBeenCalledWith(
 			expect.objectContaining({ name: 'Daily Weather to Slack' }),
 			{ markAsAiTemporary: true },
@@ -661,23 +909,22 @@ describe('createBuildWorkflowTool', () => {
 	it.each([
 		['reusable', 'post-build-flow'],
 		['one-off', 'one-off-operations'],
-	] as const)('activates the selected skill for a %s build', async (executionIntent, skillId) => {
-		const loadSkill = vi.fn(loadInstanceAiSkills().loadSkill);
-		const { context, filePath } = makeContext({ source: 'workflow source' });
-		const result = await executeTool<BuildToolOutput>(
-			createBuildWorkflowTool(context),
-			{ filePath, name: 'Request tracker', executionIntent },
-			{ loadSkill },
-		);
-		expect(result.success).toBe(true);
-		expect(loadSkill).toHaveBeenCalledWith(skillId);
-		expect(result.postBuildFlow?.instructions).toBe(
-			`Follow the active ${skillId} skill instructions.`,
-		);
-		expect(result.postBuildFlow?.guidance).toContain(
-			`Follow the active ${skillId} skill instructions now`,
-		);
-	});
+	] as const)(
+		'tells the agent to load the %s follow-up skill',
+		async (executionIntent, skillId) => {
+			const { context, filePath } = makeContext({ source: 'workflow source' });
+			const result = await executeTool<BuildToolOutput>(createBuildWorkflowTool(context), {
+				filePath,
+				name: 'Request tracker',
+				executionIntent,
+			});
+			expect(result.success).toBe(true);
+			expect(result.postBuildFlow?.instructions).toBe(`Load the ${skillId} skill with load_skill.`);
+			expect(result.postBuildFlow?.guidance).toContain(
+				`Load the ${skillId} skill with load_skill now and follow it`,
+			);
+		},
+	);
 
 	it('hands one-off builds to the one-off-operations skill', async () => {
 		const source = 'workflow source from workspace';
@@ -1590,6 +1837,605 @@ describe('createBuildWorkflowTool', () => {
 		expect(result.errors?.some((e) => e.includes('Missing discriminator'))).toBe(true);
 	});
 
+	describe('chat-model checks against the models.dev catalog', () => {
+		const storedCredential = { openAiApi: { id: 'cred-1', name: 'My OpenAI' } };
+
+		function chatModelNode(
+			model: string,
+			options: Record<string, unknown> = {},
+		): WorkflowJSON['nodes'][number] {
+			return {
+				id: 'model-1',
+				name: 'OpenAI Chat Model',
+				type: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
+				typeVersion: 1.3,
+				position: [0, 0],
+				parameters: { model: { __rl: true, mode: 'list', value: model }, options },
+				credentials: structuredClone(storedCredential),
+			};
+		}
+
+		function chatModelWorkflow(node: WorkflowJSON['nodes'][number]): WorkflowJSON {
+			return { name: 'Chat workflow', nodes: [node], connections: {} };
+		}
+
+		async function build(input: {
+			built: WorkflowJSON;
+			saved?: WorkflowJSON;
+			unavailableModel?: string;
+		}) {
+			const actualWarnings = await vi.importActual<
+				typeof import('../workflow-validation-warnings')
+			>('../workflow-validation-warnings');
+			vi.mocked(partitionWarnings).mockImplementation(actualWarnings.partitionWarnings);
+			vi.mocked(compileWorkflowSource).mockResolvedValueOnce({
+				success: true,
+				workflow: input.built,
+				warnings: [],
+				compiler: 'sandbox-tsx',
+			});
+			const findUnavailableLocatorValues = vi.fn(
+				async () =>
+					await Promise.resolve(
+						input.unavailableModel
+							? [{ name: 'model', displayName: 'Model', currentValue: input.unavailableModel }]
+							: [],
+					),
+			);
+			const { context, filePath } = makeContext({
+				overrides: {
+					nodeService: {
+						findUnavailableLocatorValues,
+					} as unknown as InstanceAiContext['nodeService'],
+					catalogFetch: vi.fn(
+						async () => await Promise.resolve(Response.json(modelsDevCatalogFixture)),
+					),
+				},
+			});
+			if (input.saved) {
+				vi.mocked(context.workflowService.getAsWorkflowJSON).mockResolvedValue(input.saved);
+			}
+			const result = await executeTool<BuildToolOutput>(createBuildWorkflowTool(context), {
+				filePath,
+				...(input.saved ? { workflowId: 'wf-bound' } : {}),
+			});
+			return { context, result };
+		}
+
+		it('saves a new chat model that the catalog marks deprecated and names newer models', async () => {
+			const { context, result } = await build({
+				built: chatModelWorkflow(chatModelNode('gpt-4o-mini')),
+			});
+
+			expect(result.success).toBe(true);
+			expect(context.workflowService.createFromWorkflowJSON).toHaveBeenCalled();
+			const warning = (result.warnings ?? []).find((w) => w.includes('gpt-4o-mini'));
+			expect(warning).toContain('[chat_model_validation]');
+			expect(warning).toContain('deprecated');
+			expect(warning).toContain('"gpt-5.4-mini"');
+			// Only the same model family, not the newest model of the provider.
+			expect(warning).not.toContain('"gpt-5.5"');
+			expect(warning).not.toContain('will fail at run time');
+		});
+
+		it('does not check the catalog when the node sets a custom base URL', async () => {
+			const { result } = await build({
+				built: chatModelWorkflow(
+					chatModelNode('gpt-4o-mini', { baseURL: 'https://openrouter.ai/api/v1' }),
+				),
+			});
+
+			expect(result.success).toBe(true);
+			expect((result.warnings ?? []).join('\n')).not.toContain('chat_model_validation');
+		});
+
+		it('refuses a temperature on a deprecated chat model that does not accept one', async () => {
+			const { context, result } = await build({
+				built: chatModelWorkflow(chatModelNode('gpt-5-mini', { temperature: 0.7 })),
+			});
+
+			expect(result).toMatchObject({
+				success: false,
+				remediation: { reason: 'chat_model_validation_failed' },
+			});
+			expect(result.errors?.some((e) => e.includes('does not accept temperature'))).toBe(true);
+			expect(context.workflowService.createFromWorkflowJSON).not.toHaveBeenCalled();
+		});
+
+		it('refuses a new chat model that the connected credential cannot reach', async () => {
+			const { context, result } = await build({
+				built: chatModelWorkflow(chatModelNode('gpt-5.4-mini')),
+				unavailableModel: 'gpt-5.4-mini',
+			});
+
+			expect(result).toMatchObject({
+				success: false,
+				remediation: { reason: 'chat_model_validation_failed' },
+			});
+			expect(result.errors?.some((e) => e.includes('"gpt-5.4-mini" isn\'t available'))).toBe(true);
+			expect(context.workflowService.createFromWorkflowJSON).not.toHaveBeenCalled();
+		});
+
+		it('saves an edit that changes only the temperature of an existing chat model', async () => {
+			const { context, result } = await build({
+				saved: chatModelWorkflow(chatModelNode('gpt-4o-mini')),
+				built: chatModelWorkflow(chatModelNode('gpt-4o-mini', { temperature: 0.9 })),
+				unavailableModel: 'gpt-4o-mini',
+			});
+
+			expect(result).toMatchObject({ success: true, workflowId: 'wf-bound' });
+			expect(result.warnings?.some((w) => w.includes('pre-existing node'))).toBe(true);
+			expect(context.workflowService.updateFromWorkflowJSON).toHaveBeenCalled();
+		});
+
+		it('refuses an edit that switches an existing chat model to a model the credential cannot reach', async () => {
+			const { context, result } = await build({
+				saved: chatModelWorkflow(chatModelNode('gpt-5.4')),
+				built: chatModelWorkflow(chatModelNode('gpt-5.4-mini')),
+				unavailableModel: 'gpt-5.4-mini',
+			});
+
+			expect(result).toMatchObject({
+				success: false,
+				remediation: { reason: 'chat_model_validation_failed' },
+			});
+			expect(context.workflowService.updateFromWorkflowJSON).not.toHaveBeenCalled();
+		});
+
+		const gatewayCredential = {
+			openAiApi: { id: null, name: 'Gateway credits', __aiGatewayManaged: true },
+		};
+
+		it('names the Gateway credential id for listing models when Gateway credits cannot reach the model', async () => {
+			const node = chatModelNode('vllm/llm-001');
+			node.credentials = structuredClone(gatewayCredential);
+
+			const { result } = await build({
+				built: chatModelWorkflow(node),
+				unavailableModel: 'vllm/llm-001',
+			});
+
+			expect(result.success).toBe(false);
+			const error = result.errors?.find((e) => e.includes('vllm/llm-001')) ?? '';
+			expect(error).toContain('__AI_GATEWAY_MANAGED__');
+			expect(error).toContain('openAiApi');
+		});
+
+		it('saves an edit that only rewrites the stored model id as a resource locator', async () => {
+			const savedNode = chatModelNode('gpt-4o-mini');
+			savedNode.parameters = { ...savedNode.parameters, model: 'gpt-4o-mini' };
+
+			const { result } = await build({
+				saved: chatModelWorkflow(savedNode),
+				built: chatModelWorkflow(chatModelNode('gpt-4o-mini', { temperature: 0.4 })),
+				unavailableModel: 'gpt-4o-mini',
+			});
+
+			expect(result).toMatchObject({ success: true, workflowId: 'wf-bound' });
+		});
+
+		it('names no replacement when no active model shares the family of a deprecated model', async () => {
+			const { result } = await build({ built: chatModelWorkflow(chatModelNode('gpt-5-nano')) });
+
+			expect(result.success).toBe(true);
+			const warning = (result.warnings ?? []).find((w) => w.includes('gpt-5-nano')) ?? '';
+			expect(warning).toContain('deprecated');
+			expect(warning.match(/"[^"]+"/g)).toEqual(['"gpt-5-nano"']);
+		});
+	});
+
+	describe('saved HTTP Request node with generic header auth', () => {
+		function headerAuthWorkflow(credentialId: string, jsCode = 'return [];'): WorkflowJSON {
+			return {
+				name: 'Target workflow',
+				nodes: [
+					{
+						id: 'http-1',
+						name: 'Fetch results',
+						type: 'n8n-nodes-base.httpRequest',
+						typeVersion: 4.2,
+						position: [0, 0],
+						parameters: {
+							url: 'https://urlscan.io/api/v1/search/',
+							authentication: 'genericCredentialType',
+							genericAuthType: 'httpHeaderAuth',
+							options: {},
+						},
+						credentials: { httpHeaderAuth: { id: credentialId, name: 'urlscan header' } },
+					},
+					{
+						id: 'code-1',
+						name: 'Compose',
+						type: 'n8n-nodes-base.code',
+						typeVersion: 2,
+						position: [200, 0],
+						parameters: { jsCode },
+					},
+				],
+				connections: { 'Fetch results': { main: [[{ node: 'Compose', type: 'main', index: 0 }]] } },
+			};
+		}
+
+		async function buildAgainstSaved(built: WorkflowJSON) {
+			const actualWarnings = await vi.importActual<
+				typeof import('../workflow-validation-warnings')
+			>('../workflow-validation-warnings');
+			vi.mocked(partitionWarnings).mockImplementation(actualWarnings.partitionWarnings);
+			vi.mocked(compileWorkflowSource).mockResolvedValueOnce({
+				success: true,
+				workflow: built,
+				warnings: [
+					{
+						code: 'PREFER_PREDEFINED_CREDENTIAL',
+						nodeName: 'Fetch results',
+						message:
+							'This request targets a service with a dedicated n8n credential ("urlScanIoApi").',
+					},
+				],
+				compiler: 'sandbox-tsx',
+			});
+			const { context, filePath } = makeContext({});
+			vi.mocked(context.workflowService.getAsWorkflowJSON).mockResolvedValue(
+				headerAuthWorkflow('stored-header-1'),
+			);
+			const result = await executeTool<BuildToolOutput>(createBuildWorkflowTool(context), {
+				filePath,
+				workflowId: 'wf-bound',
+			});
+			return { context, result };
+		}
+
+		it('saves an edit to another node and keeps the stored credential', async () => {
+			const { context, result } = await buildAgainstSaved(
+				headerAuthWorkflow('stored-header-1', 'return [{ json: { updated: true } }];'),
+			);
+
+			expect(result).toMatchObject({ success: true, workflowId: 'wf-bound' });
+			expect(result.warnings?.some((w) => w.includes('pre-existing node'))).toBe(true);
+			expect(context.workflowService.updateFromWorkflowJSON).toHaveBeenCalledWith(
+				'wf-bound',
+				expect.objectContaining({
+					nodes: expect.arrayContaining([
+						expect.objectContaining({
+							name: 'Fetch results',
+							credentials: { httpHeaderAuth: { id: 'stored-header-1', name: 'urlscan header' } },
+						}),
+					]),
+				}),
+				expect.anything(),
+			);
+		});
+
+		it('refuses the save when the build changes the generic credential', async () => {
+			const { context, result } = await buildAgainstSaved(headerAuthWorkflow('stored-header-2'));
+
+			expect(result).toMatchObject({
+				success: false,
+				remediation: { reason: 'workflow_source_validation_failed' },
+			});
+			expect(result.errors?.some((e) => e.includes('urlScanIoApi'))).toBe(true);
+			expect(context.workflowService.updateFromWorkflowJSON).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('credential findings on nodes the build did not change', () => {
+		const storeTokenNode: WorkflowJSON['nodes'][number] = {
+			id: 'set-1',
+			name: 'Store token',
+			type: 'n8n-nodes-base.set',
+			typeVersion: 3.4,
+			position: [0, 0],
+			parameters: {
+				assignments: {
+					assignments: [{ id: 'a1', name: 'access_token', value: 'abc123', type: 'string' }],
+				},
+			},
+		};
+		const plainAuthNode: WorkflowJSON['nodes'][number] = {
+			id: 'http-1',
+			name: 'Call API',
+			type: 'n8n-nodes-base.httpRequest',
+			typeVersion: 4.2,
+			position: [200, 0],
+			parameters: {
+				url: 'https://api.example.com/items',
+				authentication: 'genericCredentialType',
+				genericAuthType: 'httpHeaderAuth',
+			},
+		};
+
+		function savedWorkflow(jsCode = 'return [];'): WorkflowJSON {
+			return {
+				name: 'Target workflow',
+				nodes: [
+					structuredClone(storeTokenNode),
+					structuredClone(plainAuthNode),
+					{
+						id: 'code-1',
+						name: 'Compose',
+						type: 'n8n-nodes-base.code',
+						typeVersion: 2,
+						position: [400, 0],
+						parameters: { jsCode },
+					},
+				],
+				connections: {},
+			};
+		}
+
+		const findings: ValidationWarning[] = [
+			{
+				code: 'SET_CREDENTIAL_FIELD',
+				nodeName: 'Store token',
+				severity: 'warning',
+				message:
+					'Store token has a field named "access_token" which appears to be storing credentials.',
+			},
+			{
+				code: 'PLAIN_GENERIC_AUTH',
+				nodeName: 'Call API',
+				severity: 'warning',
+				parameterPath: 'genericAuthType',
+				message: "'Call API' creates a new httpHeaderAuth credential.",
+			},
+		];
+
+		async function buildAgainstSaved(built: WorkflowJSON) {
+			const actualWarnings = await vi.importActual<
+				typeof import('../workflow-validation-warnings')
+			>('../workflow-validation-warnings');
+			vi.mocked(partitionWarnings).mockImplementation(actualWarnings.partitionWarnings);
+			vi.mocked(compileWorkflowSource).mockResolvedValueOnce({
+				success: true,
+				workflow: built,
+				warnings: structuredClone(findings),
+				compiler: 'sandbox-tsx',
+			});
+			const { context, filePath } = makeContext({});
+			vi.mocked(context.workflowService.getAsWorkflowJSON).mockResolvedValue(savedWorkflow());
+			return await executeTool<BuildToolOutput>(createBuildWorkflowTool(context), {
+				filePath,
+				workflowId: 'wf-bound',
+			});
+		}
+
+		it('saves an edit to another node', async () => {
+			const result = await buildAgainstSaved(savedWorkflow('return [{ json: { ok: true } }];'));
+
+			expect(result).toMatchObject({ success: true, workflowId: 'wf-bound' });
+			expect(result.warnings?.filter((w) => w.includes('pre-existing node'))).toHaveLength(2);
+		});
+
+		it('refuses the save when the build changes the flagged nodes', async () => {
+			const built = savedWorkflow();
+			built.nodes[0].parameters = {
+				assignments: {
+					assignments: [{ id: 'a1', name: 'access_token', value: 'new-secret', type: 'string' }],
+				},
+			};
+			built.nodes[1].parameters = {
+				...built.nodes[1].parameters,
+				url: 'https://api.example.com/v2',
+			};
+
+			const result = await buildAgainstSaved(built);
+
+			expect(result).toMatchObject({
+				success: false,
+				remediation: { reason: 'workflow_source_validation_failed' },
+			});
+			expect(result.errors?.some((e) => e.includes('[SET_CREDENTIAL_FIELD]'))).toBe(true);
+			expect(result.errors?.some((e) => e.includes('[PLAIN_GENERIC_AUTH]'))).toBe(true);
+		});
+	});
+
+	describe('agent prompt findings on nodes the build did not change', () => {
+		function agentWorkflow(input: { modelDisabled: boolean; agentName?: string }): WorkflowJSON {
+			const agentName = input.agentName ?? 'AI Agent';
+			return {
+				name: 'Target workflow',
+				nodes: [
+					{
+						id: `agent-${agentName}`,
+						name: agentName,
+						type: '@n8n/n8n-nodes-langchain.agent',
+						typeVersion: 2.2,
+						position: [0, 0],
+						parameters: { promptType: 'define', text: 'Summarize the news' },
+					},
+					{
+						id: 'model-1',
+						name: 'OpenAI Chat Model',
+						type: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
+						typeVersion: 1.3,
+						position: [0, 200],
+						parameters: {},
+						...(input.modelDisabled ? { disabled: true } : {}),
+					},
+				],
+				connections: {
+					'OpenAI Chat Model': {
+						ai_languageModel: [[{ node: agentName, type: 'ai_languageModel', index: 0 }]],
+					},
+				},
+			};
+		}
+
+		function agentFindings(agentName: string): ValidationWarning[] {
+			return [
+				{
+					code: 'AGENT_NO_SYSTEM_MESSAGE',
+					nodeName: agentName,
+					severity: 'warning',
+					message: `'${agentName}' has no system message.`,
+				},
+				{
+					code: 'AGENT_STATIC_PROMPT',
+					nodeName: agentName,
+					severity: 'warning',
+					message: `Is input data required for '${agentName}'?`,
+				},
+			];
+		}
+
+		async function buildAgainstSaved(built: WorkflowJSON, agentName = 'AI Agent') {
+			const actualWarnings = await vi.importActual<
+				typeof import('../workflow-validation-warnings')
+			>('../workflow-validation-warnings');
+			vi.mocked(partitionWarnings).mockImplementation(actualWarnings.partitionWarnings);
+			vi.mocked(compileWorkflowSource).mockResolvedValueOnce({
+				success: true,
+				workflow: built,
+				warnings: agentFindings(agentName),
+				compiler: 'sandbox-tsx',
+			});
+			const { context, filePath } = makeContext({});
+			vi.mocked(context.workflowService.getAsWorkflowJSON).mockResolvedValue(
+				agentWorkflow({ modelDisabled: true }),
+			);
+			return await executeTool<BuildToolOutput>(createBuildWorkflowTool(context), {
+				filePath,
+				workflowId: 'wf-bound',
+			});
+		}
+
+		it('saves an edit to a sub-node while the untouched agent has no system message', async () => {
+			const result = await buildAgainstSaved(agentWorkflow({ modelDisabled: false }));
+
+			expect(result).toMatchObject({ success: true, workflowId: 'wf-bound' });
+			expect(result.warnings?.filter((w) => w.includes('pre-existing node'))).toHaveLength(2);
+		});
+
+		it('refuses the save for a new agent without a system message', async () => {
+			const result = await buildAgainstSaved(
+				agentWorkflow({ modelDisabled: false, agentName: 'Research Agent' }),
+				'Research Agent',
+			);
+
+			expect(result).toMatchObject({
+				success: false,
+				remediation: { reason: 'workflow_source_validation_failed' },
+			});
+			expect(result.errors?.some((e) => e.includes('[AGENT_NO_SYSTEM_MESSAGE]'))).toBe(true);
+		});
+	});
+
+	describe('workflow drafts', () => {
+		function withDraftPublisher(source = 'workflow source') {
+			const publish = vi.fn(async (_draft: WorkflowDraft) => await Promise.resolve());
+			const publishIssues = vi.fn();
+			const made = makeContext({
+				source,
+				overrides: { workflowDraftPublisher: { publish, publishIssues } },
+			});
+			return { ...made, publish, publishIssues };
+		}
+
+		it('publishes the compiled workflow as a draft even when validation blocks the save', async () => {
+			vi.mocked(partitionWarnings).mockImplementation((warnings: ValidationWarning[]) => ({
+				blocking: warnings,
+				informational: [],
+			}));
+			vi.mocked(compileWorkflowSource).mockResolvedValueOnce({
+				success: true,
+				workflow: structuredClone(generatedWorkflow),
+				warnings: [{ code: 'SET_INVALID_ASSIGNMENT', message: 'Missing id', nodeName: 'Webhook' }],
+				compiler: 'sandbox-tsx',
+			});
+			const { context, filePath, publish } = withDraftPublisher();
+
+			const result = await executeTool<BuildToolOutput>(createBuildWorkflowTool(context), {
+				filePath,
+			});
+
+			expect(result.success).toBe(false);
+			expect(context.workflowService.createFromWorkflowJSON).not.toHaveBeenCalled();
+			expect(publish).toHaveBeenCalledWith({
+				filePath,
+				workflowId: undefined,
+				workflow: generatedWorkflow,
+			});
+		});
+
+		it('publishes the issues that blocked the save for the draft', async () => {
+			vi.mocked(partitionWarnings).mockImplementation((warnings: ValidationWarning[]) => ({
+				blocking: warnings,
+				informational: [],
+			}));
+			vi.mocked(compileWorkflowSource).mockResolvedValueOnce({
+				success: true,
+				workflow: structuredClone(generatedWorkflow),
+				warnings: [
+					{ code: 'SET_INVALID_ASSIGNMENT', message: 'Missing id', nodeName: 'Webhook' },
+					{ code: 'GROUP_DROPPED_OVER_CEILING', message: 'Too many groups' },
+				],
+				compiler: 'sandbox-tsx',
+			});
+			const { context, filePath, publishIssues } = withDraftPublisher();
+
+			await executeTool<BuildToolOutput>(createBuildWorkflowTool(context), { filePath });
+
+			expect(publishIssues).toHaveBeenCalledWith({
+				filePath,
+				issues: [
+					{ code: 'SET_INVALID_ASSIGNMENT', message: 'Missing id', nodeName: 'Webhook' },
+					{ code: 'GROUP_DROPPED_OVER_CEILING', message: 'Too many groups' },
+				],
+			});
+		});
+
+		it('publishes no issues when the build saves', async () => {
+			const { context, filePath, publishIssues } = withDraftPublisher();
+
+			const result = await executeTool<BuildToolOutput>(createBuildWorkflowTool(context), {
+				filePath,
+			});
+
+			expect(result.success).toBe(true);
+			expect(publishIssues).not.toHaveBeenCalled();
+		});
+
+		it('names the bound workflow on the draft of an edit', async () => {
+			const { context, filePath, publish } = withDraftPublisher();
+
+			await executeTool<BuildToolOutput>(createBuildWorkflowTool(context), {
+				filePath,
+				workflowId: 'wf-bound',
+			});
+
+			expect(publish).toHaveBeenCalledWith(
+				expect.objectContaining({ filePath, workflowId: 'wf-bound' }),
+			);
+		});
+
+		it('shows the workflow name that the build passes on the draft', async () => {
+			const { context, filePath, publish } = withDraftPublisher();
+			const draftNames: string[] = [];
+			publish.mockImplementation(async (draft: WorkflowDraft) => {
+				draftNames.push(draft.workflow.name);
+				await Promise.resolve();
+			});
+
+			await executeTool<BuildToolOutput>(createBuildWorkflowTool(context), {
+				filePath,
+				name: 'Daily digest',
+			});
+
+			expect(draftNames).toEqual(['Daily digest']);
+		});
+
+		it('publishes no draft when the source does not compile', async () => {
+			vi.mocked(compileWorkflowSource).mockResolvedValueOnce(
+				workflowSourceBuildFailure('SyntaxError: Unexpected token'),
+			);
+			const { context, filePath, publish } = withDraftPublisher();
+
+			await executeTool<BuildToolOutput>(createBuildWorkflowTool(context), { filePath });
+
+			expect(publish).not.toHaveBeenCalled();
+		});
+	});
+
 	it('does not require setup for pending nodes the build did not change', async () => {
 		vi.mocked(analyzeWorkflow).mockResolvedValueOnce([
 			{
@@ -2387,7 +3233,9 @@ describe('createBuildWorkflowTool', () => {
 			workflowId: 'wf-existing',
 			workflowName: 'Daily Slack Channel Digest',
 		});
-		expect(compileWorkflowSource).toHaveBeenCalledWith(context, filePath, source, undefined);
+		expect(compileWorkflowSource).toHaveBeenCalledWith(context, filePath, source, undefined, {
+			engine: 'v1',
+		});
 		expect(context.workflowService.updateFromWorkflowJSON).toHaveBeenCalledWith(
 			'wf-existing',
 			workflowJson,
@@ -2501,6 +3349,95 @@ describe('createBuildWorkflowTool', () => {
 
 		expect(result.success).toBe(true);
 		expect(result.warnings?.join('\n')).toContain('node_ids_not_preserved');
+	});
+
+	/** A build that drops a node setting changes how the node runs, so the agent must see it. */
+	it('warns without blocking when a rebuild drops a setting of a saved node', async () => {
+		const savedNode = {
+			id: 'saved-fetch',
+			name: 'Fetch Orders',
+			type: 'n8n-nodes-base.httpRequest',
+			typeVersion: 4.2,
+			position: [220, 0] as [number, number],
+			parameters: { url: 'https://example.com/orders' },
+		};
+		const rebuilt = {
+			id: 'wf-existing',
+			name: 'Orders',
+			nodes: [savedNode],
+			connections: {},
+			settings: { executionOrder: 'v1' as const },
+		};
+		const { context, filePath } = makeContext({
+			source: JSON.stringify(rebuilt, null, 2),
+			filePath: 'src/workflows/orders.workflow.json',
+		});
+		vi.mocked(context.workflowService.getAsWorkflowJSON).mockResolvedValue({
+			name: 'Orders',
+			nodes: [{ ...savedNode, onError: 'continueRegularOutput', executeOnce: true }],
+			connections: {},
+		});
+		vi.mocked(compileWorkflowSource).mockResolvedValueOnce({
+			success: true,
+			workflow: rebuilt,
+			warnings: [],
+			compiler: 'workflow-json',
+		});
+
+		const result = await executeTool<BuildToolOutput>(createBuildWorkflowTool(context), {
+			filePath,
+			workflowId: 'wf-existing',
+		});
+
+		expect(result.success).toBe(true);
+		expect(context.workflowService.updateFromWorkflowJSON).toHaveBeenCalled();
+		const warnings = result.warnings?.join('\n') ?? '';
+		expect(warnings).toContain('node_settings_changed');
+		expect(warnings).toContain('Fetch Orders');
+		expect(warnings).toContain('onError');
+		expect(warnings).toContain('executeOnce');
+	});
+
+	it('does not warn about settings when a rebuild keeps them', async () => {
+		const savedNode = {
+			id: 'saved-fetch',
+			name: 'Fetch Orders',
+			type: 'n8n-nodes-base.httpRequest',
+			typeVersion: 4.2,
+			position: [220, 0] as [number, number],
+			parameters: { url: 'https://example.com/orders' },
+			onError: 'continueRegularOutput' as const,
+		};
+		const rebuilt = {
+			id: 'wf-existing',
+			name: 'Orders',
+			nodes: [savedNode],
+			connections: {},
+			settings: { executionOrder: 'v1' as const },
+		};
+		const { context, filePath } = makeContext({
+			source: JSON.stringify(rebuilt, null, 2),
+			filePath: 'src/workflows/orders.workflow.json',
+		});
+		vi.mocked(context.workflowService.getAsWorkflowJSON).mockResolvedValue({
+			name: 'Orders',
+			nodes: [savedNode],
+			connections: {},
+		});
+		vi.mocked(compileWorkflowSource).mockResolvedValueOnce({
+			success: true,
+			workflow: rebuilt,
+			warnings: [],
+			compiler: 'workflow-json',
+		});
+
+		const result = await executeTool<BuildToolOutput>(createBuildWorkflowTool(context), {
+			filePath,
+			workflowId: 'wf-existing',
+		});
+
+		expect(result.success).toBe(true);
+		expect(result.warnings?.join('\n') ?? '').not.toContain('node_settings_changed');
 	});
 
 	/**
@@ -2789,7 +3726,30 @@ describe('createBuildWorkflowTool', () => {
 
 		// Normalized to the workspace-relative path throughout (binding + output).
 		expect(result).toMatchObject({ success: true, filePath, workflowId: 'wf-1' });
-		expect(compileWorkflowSource).toHaveBeenCalledWith(context, filePath, source, undefined);
+		expect(compileWorkflowSource).toHaveBeenCalledWith(context, filePath, source, undefined, {
+			engine: 'v1',
+		});
+	});
+
+	it('builds from an absolute path under the fallback workspace root', async () => {
+		const source = 'workflow source from workspace';
+		const { context, filePath } = makeContext({
+			source,
+			overrides: {
+				workspaceRoot: '/home/user/workspace',
+				fallbackWorkspaceRoot: '/home/daytona/workspace',
+			},
+		});
+
+		const result = await executeTool<BuildToolOutput>(createBuildWorkflowTool(context), {
+			filePath: `/home/daytona/workspace/${filePath}`,
+			name: 'Daily Weather to Slack',
+		});
+
+		expect(result).toMatchObject({ success: true, filePath, workflowId: 'wf-1' });
+		expect(compileWorkflowSource).toHaveBeenCalledWith(context, filePath, source, undefined, {
+			engine: 'v1',
+		});
 	});
 
 	it('returns a recoverable error for absolute paths outside the workspace root', async () => {
@@ -2882,7 +3842,7 @@ describe('createBuildWorkflowTool', () => {
 		});
 		expect(result.errors?.[0]).toContain('Failed to bind source file');
 		expect(result.remediation?.guidance).toContain(
-			'Call workflow_builder_build_workflow again with the same filePath and omit workflowId',
+			'Run workflow_builder_build_workflow through call_tool again with the same filePath and omit workflowId',
 		);
 		expect(context.workflowService.updateFromWorkflowJSON).not.toHaveBeenCalled();
 		expect(context.workflowService.createFromWorkflowJSON).not.toHaveBeenCalled();
@@ -3226,6 +4186,49 @@ describe('createBuildWorkflowTool', () => {
 		expect((result.warnings ?? []).join('\n')).not.toContain('chat_model_provider_mismatch');
 	});
 
+	it('passes Gateway credits rejections to the credential resolution note', async () => {
+		const { context, filePath } = makeContext({ source: 'workflow source' });
+		const gatewayRejectionsByNode = { 'Analyze image': 'image.analyze not supported' };
+		vi.mocked(resolveCredentials).mockResolvedValueOnce({
+			mockedNodeNames: [],
+			mockedCredentialTypes: [],
+			mockedCredentialsByNode: {},
+			heldForNewCredentialTypes: [],
+			resolvedCredentialsByNode: {},
+			gatewayRejectionsByNode,
+		});
+
+		await executeTool<BuildToolOutput>(createBuildWorkflowTool(context), { filePath });
+
+		expect(buildCredentialResolutionNote).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.anything(),
+			expect.objectContaining({ gatewayRejectionsByNode }),
+		);
+	});
+
+	it('passes the managed-OAuth auth switches of the last build to the next build', async () => {
+		const { context, filePath } = makeContext({ source: 'workflow source' });
+		const priorSwitches = { Notion: {} };
+		await saveWorkflowSourceFileBinding(context, { filePath, managedAuthSwitches: priorSwitches });
+		const managedAuthSwitches = { Notion: { authentication: 'apiKey' } };
+		vi.mocked(resolveCredentials).mockResolvedValueOnce({
+			mockedNodeNames: [],
+			mockedCredentialTypes: [],
+			mockedCredentialsByNode: {},
+			heldForNewCredentialTypes: [],
+			resolvedCredentialsByNode: {},
+			managedAuthSwitches,
+		});
+
+		await executeTool<BuildToolOutput>(createBuildWorkflowTool(context), { filePath });
+
+		expect(vi.mocked(resolveCredentials).mock.lastCall?.[7]).toEqual(priorSwitches);
+		await expect(getWorkflowSourceFileBinding(context, filePath)).resolves.toMatchObject({
+			managedAuthSwitches,
+		});
+	});
+
 	it('skips supplemental diagnostics on a sandbox failure', async () => {
 		const { context, filePath } = makeContext({});
 		vi.mocked(compileWorkflowSource).mockResolvedValueOnce({
@@ -3431,6 +4434,69 @@ describe('createBuildWorkflowTool', () => {
 		expect(errorText).not.toContain('workflow-sdk-language.md');
 	});
 
+	it('gives each workflow source file in a run its own work item', async () => {
+		// Storage keeps the latest outcome per work item.
+		const latestOutcomes = new Map<string, WorkflowBuildOutcome>();
+		const reportBuildOutcome = vi.fn(async (outcome: WorkflowBuildOutcome) => {
+			latestOutcomes.set(outcome.workItemId, outcome);
+			return await Promise.resolve({ type: 'verify', workflowId: outcome.workflowId ?? '' });
+		});
+		const { context, filePath } = makeContext({
+			overrides: {
+				workflowBuildContext: {
+					threadId: 'thread-1',
+					runId: 'run-1',
+					taskId: 'task-1',
+					workItemId: 'wi-run',
+					workflowTaskService: { reportBuildOutcome } as unknown as NonNullable<
+						InstanceAiContext['workflowBuildContext']
+					>['workflowTaskService'],
+				},
+			},
+		});
+		const tool = createBuildWorkflowTool(context);
+
+		const first = await executeTool<BuildToolOutput>(tool, { filePath });
+		vi.mocked(context.workflowService.createFromWorkflowJSON).mockResolvedValueOnce({
+			id: 'wf-2',
+			versionId: 'v-2',
+			checksum: 'checksum-2',
+		} as WorkflowDetail);
+		const second = await executeTool<BuildToolOutput>(tool, {
+			filePath: 'src/workflows/second.workflow.ts',
+			sourceCode: 'second workflow source',
+		});
+		expect(first).toMatchObject({ success: true, workflowId: 'wf-1', workItemId: 'wi-run' });
+		expect(second).toMatchObject({ success: true, workflowId: 'wf-2' });
+		expect(second.workItemId).toMatch(/^wi_/);
+		expect(latestOutcomes.get(second.workItemId ?? '')?.workflowId).toBe('wf-2');
+		// Building the second workflow must not replace the first one's outcome.
+		expect(latestOutcomes.get('wi-run')?.workflowId).toBe('wf-1');
+
+		const firstAgain = await executeTool<BuildToolOutput>(tool, { filePath });
+		expect(firstAgain).toMatchObject({ success: true, workflowId: 'wf-1', workItemId: 'wi-run' });
+	});
+
+	it('keeps an explicit work item for later builds of the same file that omit it', async () => {
+		const { context, filePath } = makeContext({
+			overrides: {
+				workflowBuildContext: {
+					threadId: 'thread-1',
+					runId: 'run-1',
+					taskId: 'task-1',
+					workItemId: 'wi-run',
+				},
+			},
+		});
+		const tool = createBuildWorkflowTool(context);
+
+		const explicit = await executeTool<BuildToolOutput>(tool, { filePath, workItemId: 'wi-old' });
+		const omitted = await executeTool<BuildToolOutput>(tool, { filePath });
+
+		expect(explicit).toMatchObject({ success: true, workItemId: 'wi-old' });
+		expect(omitted).toMatchObject({ success: true, workItemId: 'wi-old' });
+	});
+
 	it('uses workflowBuildContext work item as the repeat-failure key', async () => {
 		const workflowBuildContext = {
 			threadId: 'thread-1',
@@ -3450,7 +4516,8 @@ describe('createBuildWorkflowTool', () => {
 
 		const tool = createBuildWorkflowTool(context);
 		await executeTool<{ success: boolean; errors?: string[] }>(tool, { filePath });
-		workflowBuildContext.workItemId = 'wi-2';
+		// Each run gets a new build context.
+		context.workflowBuildContext = { ...workflowBuildContext, runId: 'run-2', workItemId: 'wi-2' };
 		const firstForSecondWorkItem = await executeTool<{ success: boolean; errors?: string[] }>(
 			tool,
 			{ filePath },

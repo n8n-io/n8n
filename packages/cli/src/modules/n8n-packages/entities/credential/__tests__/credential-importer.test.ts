@@ -1,14 +1,21 @@
 import type { SerializedCredential } from '@n8n/api-types';
 import type { CredentialsFinderService, EventService } from '@n8n/backend-services';
 import { GLOBAL_OWNER_ROLE } from '@n8n/db';
-import type { CredentialsEntity, ICredentialsDb, Project, SharedCredentials, User } from '@n8n/db';
+import type {
+	CredentialsEntity,
+	ICredentialsDb,
+	OperationContext,
+	Project,
+	SharedCredentials,
+	User,
+} from '@n8n/db';
+import type { SecurityContext } from '@n8n/permissions';
 import { Container } from '@n8n/di';
 import { mock } from 'vitest-mock-extended';
 
 import { ForbiddenError, NotFoundError, UnprocessableRequestError } from '@n8n/errors';
 import { CredentialDataError, Credentials } from 'n8n-core';
 import type { CredentialTypes } from '@/credential-types';
-import type { CredentialDescriptionsService } from '@/credentials/credential-descriptions.service';
 import type { CredentialsService } from '@/credentials/credentials.service';
 import type { CredentialsOverwrites } from '@/credentials-overwrites';
 
@@ -43,7 +50,6 @@ describe('CredentialImporter', () => {
 	const credentialsService = mock<CredentialsService>();
 	const credentialsFinder = mock<CredentialsFinderService>();
 	const eventService = mock<EventService>();
-	const credentialDescriptions = mock<CredentialDescriptionsService>();
 	const credentialsOverwrites = mock<CredentialsOverwrites>();
 	const credentialTypes = mock<CredentialTypes>();
 	const targetProject = mock<Project>({ id: 'project-target' });
@@ -51,7 +57,12 @@ describe('CredentialImporter', () => {
 
 	let importer: CredentialImporter;
 
-	const context: ImportContext = { user, projectId: targetProject.id, folderId: null };
+	const context: ImportContext = {
+		user,
+		projectId: targetProject.id,
+		folderId: null,
+		publicApi: false,
+	};
 
 	const bindingRequest = (
 		requirements: CredentialBindingRequest['requirements'],
@@ -62,6 +73,7 @@ describe('CredentialImporter', () => {
 			conflictPolicy?: CredentialBindingRequest['conflictPolicy'];
 			packageCredentials?: CredentialBindingRequest['packageCredentials'];
 			updateScope?: CredentialBindingRequest['updateScope'];
+			allowUnresolvedIds?: CredentialBindingRequest['allowUnresolvedIds'];
 		} = {},
 	): CredentialBindingRequest => ({
 		requirements,
@@ -71,6 +83,7 @@ describe('CredentialImporter', () => {
 		conflictPolicy: options.conflictPolicy ?? 'keep-existing',
 		packageCredentials: options.packageCredentials,
 		updateScope: options.updateScope ?? { projectIds: new Set([targetProject.id]) },
+		...(options.allowUnresolvedIds ? { allowUnresolvedIds: options.allowUnresolvedIds } : {}),
 	});
 
 	const emptyPlan = (): CredentialImportPlan => ({
@@ -80,6 +93,7 @@ describe('CredentialImporter', () => {
 		candidates: [],
 		updates: [],
 		forbidden: [],
+		selected: { missing: [], updates: [], unchanged: [] },
 	});
 
 	const packageCredential = (
@@ -120,8 +134,8 @@ describe('CredentialImporter', () => {
 			credentialsService,
 			credentialsFinder,
 			eventService,
-			credentialDescriptions,
 			credentialsOverwrites,
+			credentialTypes,
 		);
 	});
 
@@ -253,6 +267,117 @@ describe('CredentialImporter', () => {
 				targetId: 'target-missing',
 			},
 		]);
+	});
+
+	describe('credentials that can stay unresolved', () => {
+		const allowed = packageCredential({ id: 'cred-allowed' });
+		const other = packageCredential({ id: 'cred-other' });
+		const allowUnresolvedIds = new Set([allowed.id]);
+		const member = mock<User>({ id: 'user-2', role: { slug: 'global:member', scopes: [] } });
+
+		it('raises no failure and creates nothing for an allowed id that this instance does not hold', async () => {
+			const request = bindingRequest([allowed, other], { allowUnresolvedIds });
+
+			const plan = await importer.plan(context, request);
+			const result = await importer.apply(context, request, plan);
+
+			// Another id still fails.
+			const failure = notFoundFailure(other, { reason: 'not-on-instance' });
+			expect(plan.failures).toEqual([failure]);
+			expect(importer.blockingFailures(request, plan)).toEqual([failure]);
+			expect(plan.stubIds.size).toBe(0);
+			expect(result).toEqual({
+				bindings: new Map(),
+				matched: [],
+				stubbed: [],
+				seeded: [],
+				incomplete: [],
+			});
+			expect(credentialsService.createStubCredential).not.toHaveBeenCalled();
+		});
+
+		it('plans a stub for the other missing credentials only, in a mode that creates credentials', async () => {
+			const request = bindingRequest([allowed, other], {
+				missingMode: 'create-stub',
+				allowUnresolvedIds,
+			});
+			credentialsService.createStubCredential.mockResolvedValue({ id: other.id } as never);
+
+			const plan = await importer.plan(context, request);
+			const result = await importer.apply(context, request, plan);
+
+			expect([...plan.stubIds.keys()]).toEqual([other.id]);
+			expect(credentialsService.createStubCredential).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({ id: other.id }),
+				user,
+			);
+			expect(result.stubbed).toEqual([other.id]);
+		});
+
+		it('does not depend on what the user can read', async () => {
+			const request = bindingRequest([allowed], { allowUnresolvedIds });
+
+			const plan = await importer.plan({ ...context, user: member }, request);
+
+			expect(plan.failures).toEqual([]);
+			expect(credentialsService.findUsageScopes).toHaveBeenCalledExactlyOnceWith([allowed.id]);
+		});
+
+		it.each([
+			['a user who can read all credentials', user, { reason: 'access-required' as const }],
+			['a user who cannot', member, {}],
+		])(
+			'still fails for an allowed id of a credential that exists on this instance, for %s',
+			async (_case, actor, reason) => {
+				credentialsService.findUsageScopes.mockResolvedValue(new Map([[allowed.id, 'project']]));
+				const request = bindingRequest([allowed], { allowUnresolvedIds });
+
+				const plan = await importer.plan({ ...context, user: actor }, request);
+
+				expect(importer.blockingFailures(request, plan)).toEqual([
+					notFoundFailure(allowed, reason),
+				]);
+			},
+		);
+
+		it('still fails for an allowed id that an explicit binding sends to a credential the project cannot use', async () => {
+			const request = bindingRequest([allowed], {
+				allowUnresolvedIds,
+				credentialBindings: new Map([[allowed.id, 'target-missing']]),
+			});
+
+			const plan = await importer.plan(context, request);
+
+			expect(importer.blockingFailures(request, plan)).toEqual([
+				notFoundFailure(allowed, { reason: 'not-on-instance', targetId: 'target-missing' }),
+			]);
+		});
+
+		it('still fails for an allowed id of a credential type that this instance does not know', async () => {
+			credentialTypes.recognizes.mockReturnValue(false);
+			const request = bindingRequest([allowed], { allowUnresolvedIds });
+
+			const plan = await importer.plan(context, request);
+
+			expect(importer.blockingFailures(request, plan)).toEqual([
+				expect.objectContaining({ kind: 'unknown_type', sourceId: allowed.id }),
+			]);
+		});
+
+		it.each([[undefined], [new Set<string>()]])(
+			'fails for every missing credential when the option is %o, and reads nothing more',
+			async (ids) => {
+				const request = bindingRequest([allowed, other], { allowUnresolvedIds: ids });
+
+				const plan = await importer.plan({ ...context, user: member }, request);
+
+				expect(importer.blockingFailures(request, plan)).toEqual([
+					notFoundFailure(allowed),
+					notFoundFailure(other),
+				]);
+				expect(credentialsService.findUsageScopes).not.toHaveBeenCalled();
+			},
+		);
 	});
 
 	describe('create-stub', () => {
@@ -549,6 +674,25 @@ describe('CredentialImporter', () => {
 			).rejects.toThrow(UnprocessableRequestError);
 		});
 
+		it('treats a description-only difference as an update', async () => {
+			credentialsFinder.findById.mockResolvedValue(destination({ description: 'Old' }));
+			credentialsService.decryptOrFail.mockResolvedValue({ accessToken: EXPRESSION });
+
+			const result = await importer.plan(
+				context,
+				bindingRequest([requirement], {
+					conflictPolicy: 'overwrite',
+					packageCredentials: new Map([
+						['cred-1', packageFile({ description: 'From the package' })],
+					]),
+				}),
+			);
+
+			expect(result.candidates).toHaveLength(1);
+			expect(result.candidates[0].description).toBe('From the package');
+			expect(result.updates).toHaveLength(1);
+		});
+
 		it('keeps an equal candidate out of the updates', async () => {
 			credentialsFinder.findById.mockResolvedValue(destination());
 			credentialsService.decryptOrFail.mockResolvedValue({
@@ -718,6 +862,7 @@ describe('CredentialImporter', () => {
 			candidates: updates,
 			updates,
 			forbidden: [],
+			selected: { missing: [], updates: [], unchanged: [] },
 		});
 
 		const stored = (overrides: Partial<CredentialsEntity> = {}) =>
@@ -861,7 +1006,6 @@ describe('CredentialImporter', () => {
 				credentialsService.update.mockResolvedValue(
 					stored({ name: 'Renamed', isResolvable: false, description: 'Team token' }),
 				);
-				credentialDescriptions.isEnabled.mockResolvedValue(true);
 				credentialsOverwrites.supportsManagedAuth.mockReturnValue(false);
 				credentialsOverwrites.usesManagedAuth.mockReturnValue(false);
 				credentialsOverwrites.getManagedAppVersion.mockReturnValue(2);
@@ -890,6 +1034,23 @@ describe('CredentialImporter', () => {
 					accessToken: EXPRESSION,
 					server: 'https://api.github.com',
 				});
+			});
+
+			it('adds the login of the operation context to the update event', async () => {
+				const ctx: OperationContext = {
+					security: mock<SecurityContext>({ subIdentityId: 'login-1' }),
+				};
+
+				await importer.applyUpdates(
+					{ ...context, ctx },
+					bindingRequest([], { conflictPolicy: 'overwrite' }),
+					plan([update()]),
+				);
+
+				expect(eventService.emit).toHaveBeenCalledWith(
+					'credentials-updated',
+					expect.objectContaining({ credentialId: 'cred-1', loginId: 'login-1' }),
+				);
 			});
 
 			it('reports external secrets in the written data', async () => {
@@ -1089,6 +1250,235 @@ describe('CredentialImporter', () => {
 			expect(result.stubbed).toEqual(['missing-cred']);
 			expect(result.seeded).toEqual([]);
 			expect(result.incomplete).toEqual([]);
+		});
+	});
+
+	describe('selected credentials', () => {
+		const EXPRESSION = '={{ $vars.stripeKey }}';
+		const selectedRequest = (
+			credential: Partial<SerializedCredential> = {},
+		): CredentialBindingRequest => ({
+			...bindingRequest([]),
+			selectedCredentials: [{ id: 'cred-sel', name: 'Stripe', type: 'stripeApi', ...credential }],
+		});
+		const owned = (projectId: string, name: string, overrides: Partial<CredentialsEntity> = {}) =>
+			mock<CredentialsEntity>({
+				id: 'cred-sel',
+				name,
+				type: 'stripeApi',
+				description: null,
+				isManaged: false,
+				isResolvable: false,
+				usageScope: 'project',
+				shared: [{ role: 'credential:owner', projectId }] as SharedCredentials[],
+				...overrides,
+			});
+
+		const denyScope = (denied: string) => {
+			credentialsFinder.findCredentialIdsWithScopeForUser.mockImplementation(
+				async (ids, _user, scopes) => new Set(scopes.includes(denied as never) ? [] : ids),
+			);
+		};
+
+		beforeEach(() => {
+			credentialsFinder.findProjectCredentialsByIds.mockResolvedValue([
+				owned(targetProject.id, 'Stripe'),
+			]);
+			credentialsFinder.findCredentialIdsWithScopeForUser.mockResolvedValue(new Set(['cred-sel']));
+			credentialsService.decryptOrFail.mockResolvedValue({ apiKey: 'stored-secret' });
+		});
+
+		it('looks up unique IDs in one batch and keeps the request order', async () => {
+			const credential = { id: 'cred-sel', name: 'Stripe', type: 'stripeApi' };
+			const second = { ...credential, id: 'cred-second' };
+			credentialsFinder.findProjectCredentialsByIds.mockResolvedValue([
+				owned('project-other', 'Stripe', { id: second.id }),
+				owned('project-other', 'Stripe'),
+			]);
+
+			const { selected } = await importer.plan(context, {
+				...selectedRequest(),
+				selectedCredentials: [credential, { ...credential, id: 'missing' }, second, credential],
+			});
+
+			expect(credentialsFinder.findProjectCredentialsByIds).toHaveBeenCalledExactlyOnceWith(
+				['cred-sel', 'missing', 'cred-second'],
+				{ includeSharedProject: true },
+			);
+			expect(credentialsFinder.findById).not.toHaveBeenCalled();
+			expect(selected).toEqual({
+				missing: ['missing'],
+				updates: [],
+				unchanged: ['cred-sel', 'cred-second', 'cred-sel'],
+			});
+		});
+
+		it('never creates a missing credential', async () => {
+			credentialsFinder.findProjectCredentialsByIds.mockResolvedValue([]);
+			const request = selectedRequest({ data: { apiKey: EXPRESSION } });
+			const plan = await importer.plan(context, request);
+
+			await importer.assertCanCreate(context, request, plan, false);
+			const written = await importer.applyUpdates(context, request, plan);
+
+			expect(written).toEqual([]);
+			expect(credentialsService.assertCanCreateInProject).not.toHaveBeenCalled();
+			expect(credentialsService.createStubCredential).not.toHaveBeenCalled();
+		});
+
+		it('plans no write for a credential that the package does not change', async () => {
+			const { selected } = await importer.plan(context, selectedRequest());
+
+			expect(selected.unchanged).toEqual(['cred-sel']);
+			expect(selected.missing).toEqual([]);
+			expect(selected.updates).toEqual([]);
+		});
+
+		it.each([
+			['name', { name: 'Stripe live' }],
+			['expression', { data: { apiKey: EXPRESSION } }],
+			['description', { description: 'Payments' }],
+		])('plans an update for a different %s', async (_field, changed) => {
+			const { selected, forbidden } = await importer.plan(context, selectedRequest(changed));
+
+			expect(selected.updates).toMatchObject([
+				{ sourceId: 'cred-sel', targetId: 'cred-sel', targetName: 'Stripe', ...changed },
+			]);
+			expect(forbidden).toEqual([]);
+		});
+
+		it('keeps the stored settings and plans only the expressions of a plain write', async () => {
+			credentialsService.decryptOrFail.mockResolvedValue({
+				apiKey: 'a',
+				allowedHttpRequestDomains: 'all',
+			});
+
+			const { selected } = await importer.plan(
+				context,
+				selectedRequest({
+					data: { apiKey: EXPRESSION, allowedHttpRequestDomains: 'none', retries: 3, useSsl: true },
+				}),
+			);
+
+			expect(selected.updates).toHaveLength(1);
+			expect(selected.updates[0].data).toEqual({ apiKey: EXPRESSION });
+		});
+
+		it('plans no write when only a setting differs', async () => {
+			credentialsService.decryptOrFail.mockResolvedValue({ useSsl: false });
+
+			const { selected } = await importer.plan(
+				context,
+				selectedRequest({ data: { useSsl: true } }),
+			);
+
+			expect(selected.updates).toEqual([]);
+			expect(selected.unchanged).toEqual(['cred-sel']);
+		});
+
+		it('writes name and description but no expressions for a package of another type', async () => {
+			const { selected } = await importer.plan(
+				context,
+				selectedRequest({ type: 'otherApi', name: 'Stripe live', data: { apiKey: EXPRESSION } }),
+			);
+
+			expect(selected.updates).toHaveLength(1);
+			expect(selected.updates[0]).toMatchObject({ name: 'Stripe live', targetType: 'stripeApi' });
+			expect(selected.updates[0].data).toBeUndefined();
+		});
+
+		it('prepares a planned update before any write', async () => {
+			const destination = owned(targetProject.id, 'Old name');
+			credentialsFinder.findProjectCredentialsByIds.mockResolvedValue([destination]);
+			credentialsFinder.findById.mockResolvedValueOnce(destination);
+			const plan = await importer.plan(context, selectedRequest());
+			credentialsService.prepareUpdateData.mockRejectedValueOnce(new ForbiddenError('Not allowed'));
+
+			await expect(importer.assertCanUpdate(context, selectedRequest(), plan)).rejects.toThrow(
+				ForbiddenError,
+			);
+			expect(credentialsService.update).not.toHaveBeenCalled();
+		});
+
+		it('plans nothing for a credential that another project owns', async () => {
+			credentialsFinder.findProjectCredentialsByIds.mockResolvedValue([
+				owned('project-other', 'Old name'),
+			]);
+
+			const { selected } = await importer.plan(context, selectedRequest());
+
+			expect(selected).toEqual({
+				missing: [],
+				updates: [],
+				unchanged: ['cred-sel'],
+			});
+		});
+
+		it.each([
+			['managed', { isManaged: true }],
+			['dynamic', { isResolvable: true }],
+			['instance', { usageScope: 'instance' as const }],
+		])('plans nothing and does not decrypt a %s credential', async (_kind, overrides) => {
+			credentialsFinder.findProjectCredentialsByIds.mockResolvedValue([
+				owned(targetProject.id, 'Old name', overrides),
+			]);
+
+			const { selected, forbidden } = await importer.plan(
+				context,
+				selectedRequest({ name: 'Stripe live', data: { apiKey: EXPRESSION } }),
+			);
+
+			expect(selected).toEqual({ missing: [], updates: [], unchanged: ['cred-sel'] });
+			expect(forbidden).toEqual([]);
+			expect(credentialsService.decryptOrFail).not.toHaveBeenCalled();
+		});
+
+		it('blocks a credential that the user cannot read, with the package name and no decrypt', async () => {
+			credentialsFinder.findProjectCredentialsByIds.mockResolvedValue([
+				owned(targetProject.id, 'Hidden name'),
+			]);
+			denyScope('credential:read');
+
+			const { selected, forbidden } = await importer.plan(context, selectedRequest());
+
+			expect(selected.updates).toEqual([]);
+			expect(selected.unchanged).toEqual([]);
+			expect(forbidden).toEqual([
+				{ sourceId: 'cred-sel', targetId: 'cred-sel', targetName: 'Stripe', usedBy: [] },
+			]);
+			expect(credentialsService.decryptOrFail).not.toHaveBeenCalled();
+		});
+
+		describe('when the user cannot update the credential', () => {
+			beforeEach(() => {
+				denyScope('credential:update');
+			});
+
+			it.each([
+				['name', { name: 'Stripe live' }],
+				['description', { description: 'Payments' }],
+				['expression', { data: { apiKey: EXPRESSION } }],
+			])('blocks a different %s, which it cannot compare without a read', async (_f, changed) => {
+				const { selected, forbidden } = await importer.plan(context, selectedRequest(changed));
+
+				expect(selected.unchanged).toEqual([]);
+				expect(forbidden).toHaveLength(1);
+				expect(credentialsService.decryptOrFail).not.toHaveBeenCalled();
+			});
+
+			it('sees an equal name and description and no expression as unchanged', async () => {
+				credentialsFinder.findProjectCredentialsByIds.mockResolvedValue([
+					owned(targetProject.id, 'Stripe', { description: 'Payments' }),
+				]);
+
+				const { selected, forbidden } = await importer.plan(
+					context,
+					selectedRequest({ description: 'Payments' }),
+				);
+
+				expect(selected.unchanged).toEqual(['cred-sel']);
+				expect(forbidden).toEqual([]);
+			});
 		});
 	});
 });

@@ -1,8 +1,10 @@
 import { Container } from '@n8n/di';
 import { In, IsNull, Not } from '@n8n/typeorm';
-import type { FindOperator } from '@n8n/typeorm';
+import type { EntityManager, FindOperator } from '@n8n/typeorm';
+import { mock } from 'vitest-mock-extended';
 
 import { AiPreference } from '../../entities';
+import { TypeOrmTransaction } from '../../services/typeorm-transaction';
 import { mockEntityManager } from '../../utils/test-utils/mock-entity-manager';
 import { AiPreferenceRepository } from '../ai-preference.repository';
 
@@ -12,6 +14,77 @@ describe('AiPreferenceRepository', () => {
 
 	beforeEach(() => {
 		vi.resetAllMocks();
+	});
+
+	describe('findByIdWithRelations', () => {
+		it('uses the default manager when no context is supplied', async () => {
+			entityManager.findOne.mockResolvedValueOnce(null);
+
+			await expect(repository.findByIdWithRelations('preference-1')).resolves.toBeNull();
+
+			expect(entityManager.findOne).toHaveBeenCalledWith(AiPreference, {
+				where: { id: 'preference-1' },
+				relations: { project: true, user: true, createdBy: true },
+			});
+		});
+
+		it('loads the row and relations through the transaction manager', async () => {
+			const manager = mock<EntityManager>();
+			const preference = mock<AiPreference>({ id: 'preference-1' });
+			manager.findOne.mockResolvedValueOnce(preference);
+			const ctx = { trx: new TypeOrmTransaction(manager) };
+
+			await expect(repository.findByIdWithRelations(preference.id, ctx)).resolves.toBe(preference);
+
+			expect(manager.findOne).toHaveBeenCalledWith(AiPreference, {
+				where: { id: preference.id },
+				relations: { project: true, user: true, createdBy: true },
+			});
+			expect(entityManager.findOne).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('findByIdsWithRelations', () => {
+		it('loads all candidates through the transaction manager', async () => {
+			const manager = mock<EntityManager>();
+			const rows = [mock<AiPreference>({ id: 'first' }), mock<AiPreference>({ id: 'second' })];
+			manager.find.mockResolvedValueOnce(rows);
+			const ctx = { trx: new TypeOrmTransaction(manager) };
+
+			await expect(repository.findByIdsWithRelations(['first', 'second'], ctx)).resolves.toEqual(
+				rows,
+			);
+
+			expect(manager.find).toHaveBeenCalledOnce();
+			expect(manager.find).toHaveBeenCalledWith(AiPreference, {
+				where: { id: In(['first', 'second']) },
+				relations: { project: true, user: true, createdBy: true },
+			});
+			expect(entityManager.find).not.toHaveBeenCalled();
+		});
+
+		it('splits large ID lists and combines the rows through the transaction manager', async () => {
+			const manager = mock<EntityManager>();
+			const ids = Array.from({ length: 10_001 }, (_, index) => `preference-${index}`);
+			const first = mock<AiPreference>({ id: ids[0] });
+			const last = mock<AiPreference>({ id: ids.at(-1) });
+			manager.find.mockResolvedValueOnce([first]).mockResolvedValueOnce([last]);
+
+			await expect(
+				repository.findByIdsWithRelations(ids, { trx: new TypeOrmTransaction(manager) }),
+			).resolves.toEqual([first, last]);
+
+			expect(manager.find.mock.calls.map(([, options]) => options?.where)).toEqual([
+				{ id: In(ids.slice(0, 10_000)) },
+				{ id: In(ids.slice(10_000)) },
+			]);
+			expect(entityManager.find).not.toHaveBeenCalled();
+		});
+
+		it('does not query without candidate IDs', async () => {
+			await expect(repository.findByIdsWithRelations([])).resolves.toEqual([]);
+			expect(entityManager.find).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('findApplicable', () => {

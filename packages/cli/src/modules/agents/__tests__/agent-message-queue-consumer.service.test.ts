@@ -11,6 +11,7 @@ import type { AgentChatExecutionService } from '../agent-chat-execution.service'
 import type { AgentExecutionOrchestratorService } from '../agent-execution-orchestrator.service';
 import type { AgentExecutionService } from '../agent-execution.service';
 import { AgentMessageQueueConsumer } from '../agent-message-queue-consumer.service';
+import { AgentsCredentialProvider } from '../adapters/agents-credential-provider';
 import { AgentN8nChatUnavailableError } from '../agent-n8n-chat-unavailable.error';
 import type { AgentMessageQueueService, ClaimedAgentMessage } from '../agent-message-queue.service';
 import type { AgentQueuedTestStreamService } from '../agent-queued-test-stream.service';
@@ -166,6 +167,56 @@ describe('AgentMessageQueueConsumer', () => {
 		expect(chatExecutions.register).toHaveBeenCalledOnce();
 		expect(testRuns.executePreparedDraftRun).toHaveBeenCalledOnce();
 		expect(queue.recordFailure).not.toHaveBeenCalled();
+	});
+
+	it('passes the chat mode of a preview message to the draft run', async () => {
+		const item = claim('session');
+		item.payload = { kind: 'preview', message: 'hi', resourceId: 'draft-chat:user', mode: 'test' };
+		repository.findThreadIds.mockResolvedValue(['session']);
+		queue.claimNext.mockResolvedValueOnce(item).mockResolvedValue(null);
+		consumer.start();
+		await vi.waitFor(() =>
+			expect(queue.settle).toHaveBeenCalledWith('session', item.admission.executionId),
+		);
+
+		expect(testRuns.executePreparedDraftRun).toHaveBeenCalledWith(
+			expect.objectContaining({ chatMode: 'test' }),
+		);
+	});
+
+	it('gives the credential provider and the draft run the ctx that the consumer created', async () => {
+		const item = claim('session');
+		repository.findThreadIds.mockResolvedValue(['session']);
+		queue.claimNext.mockResolvedValueOnce(item).mockResolvedValue(null);
+		consumer.start();
+		await vi.waitFor(() =>
+			expect(queue.settle).toHaveBeenCalledWith('session', item.admission.executionId),
+		);
+
+		const [{ ctx }] = testRuns.executePreparedDraftRun.mock.calls[0];
+		expect(ctx?.requester?.id).toBe('user');
+		const [{ credentialProvider }] = testRuns.prepareDraftRun.mock.calls[0];
+		expect(credentialProvider).toBeInstanceOf(AgentsCredentialProvider);
+		expect((credentialProvider as AgentsCredentialProvider).ctx).toBe(ctx);
+		// A queued run has no authenticated caller. `security` stays empty until the run has an identity.
+		expect(ctx?.security).toBeUndefined();
+	});
+
+	it('gives an n8n Chat run the person who asked in the ctx', async () => {
+		const item = claim('session');
+		item.payload = { kind: 'n8n_chat', message: 'input', resourceId: 'n8n-chat:user' };
+		item.item.payload = { kind: 'n8n_chat' };
+		repository.findThreadIds.mockResolvedValue(['session']);
+		queue.claimNext.mockResolvedValueOnce(item).mockResolvedValue(null);
+		orchestrator.executeForN8nChatPublished.mockImplementation(async function* () {});
+		consumer.start();
+		await vi.waitFor(() =>
+			expect(queue.settle).toHaveBeenCalledWith('session', item.admission.executionId),
+		);
+
+		const [{ ctx }] = orchestrator.executeForN8nChatPublished.mock.calls[0];
+		expect(ctx?.requester?.id).toBe('user');
+		expect(ctx?.security).toBeUndefined();
 	});
 
 	it('runs a hidden stop report and disables tools through the report mode', async () => {
@@ -346,6 +397,30 @@ describe('AgentMessageQueueConsumer', () => {
 		expect(sender.send).toHaveBeenCalledWith({ type: 'budget-notice', code: 'budget.alert' });
 	});
 
+	it('forwards a failed guardrail review request from the preview run to the stream', async () => {
+		const item = claim('session');
+		repository.findThreadIds.mockResolvedValue(['session']);
+		queue.claimNext.mockResolvedValueOnce(item).mockResolvedValue(null);
+		testRuns.executePreparedDraftRun.mockImplementation(async (input) => {
+			input.onGuardrailNotice?.({ code: 'guardrail.keywords.g1', reason: 'workflow_unavailable' });
+			return {
+				status: 'completed',
+				response: '',
+				executionId: input.admittedExecution!.executionId,
+			};
+		});
+		consumer.start();
+		await vi.waitFor(() =>
+			expect(queue.settle).toHaveBeenCalledWith('session', item.admission.executionId),
+		);
+		expect(sender.send).toHaveBeenCalledWith({
+			type: 'guardrail-notice',
+			code: 'guardrail.keywords.g1',
+			outcome: 'approval-failed',
+			reason: 'workflow_unavailable',
+		});
+	});
+
 	it('runs n8n Chat messages against the published agent on the claimed execution', async () => {
 		const item = claim('session');
 		item.payload = { kind: 'n8n_chat', message: 'input', resourceId: 'n8n-chat:user' };
@@ -378,6 +453,28 @@ describe('AgentMessageQueueConsumer', () => {
 			executionId: item.admission.executionId,
 		});
 		expect(queue.recordFailure).not.toHaveBeenCalled();
+	});
+
+	it('runs a hidden n8n Chat stop report as a pause report', async () => {
+		const item = claim('session');
+		item.payload = {
+			kind: 'n8n_chat',
+			message: 'stop',
+			resourceId: 'n8n-chat:user',
+			hidden: true,
+			stopReportId: 'stop-1',
+		};
+		item.item.payload = { kind: 'n8n_chat' };
+		repository.findThreadIds.mockResolvedValue(['session']);
+		queue.claimNext.mockResolvedValueOnce(item).mockResolvedValue(null);
+		orchestrator.executeForN8nChatPublished.mockImplementation(async function* () {});
+		consumer.start();
+		await vi.waitFor(() =>
+			expect(queue.settle).toHaveBeenCalledWith('session', item.admission.executionId),
+		);
+		expect(orchestrator.executeForN8nChatPublished).toHaveBeenCalledWith(
+			expect.objectContaining({ pauseReport: true, hideUserMessageFromTranscript: true }),
+		);
 	});
 
 	it('does not finish an n8n Chat turn that suspended for HITL', async () => {
@@ -632,6 +729,7 @@ describe('AgentMessageQueueConsumer', () => {
 			const provider = {
 				agentId: 'agent',
 				name: 'System Agent',
+				authorizeUser: vi.fn(async () => true),
 				authorize: vi.fn(async () => authorized),
 				prepareTurn: vi.fn(),
 			} satisfies SystemAgentProvider;

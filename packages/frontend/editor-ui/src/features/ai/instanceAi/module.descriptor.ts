@@ -12,6 +12,7 @@ import { INSTANCE_AI_MODALS } from './modals';
 import {
 	INSTANCE_AI_VIEW,
 	INSTANCE_AI_THREAD_VIEW,
+	INSTANCE_AI_THREAD_SESSION_VIEW,
 	INSTANCE_AI_SETTINGS_VIEW,
 	INSTANCE_AI_NEW_VIEW,
 	INSTANCE_AI_THREADS_VIEW,
@@ -27,6 +28,9 @@ import {
 import { launchWorkflowThread } from '@/experiments/openWorkflowInAssistant/launchWorkflowThread';
 // Experiment cleanup: remove with openWorkflowInAssistant.
 import { useOpenWorkflowInAssistantStore } from '@/experiments/openWorkflowInAssistant/stores/openWorkflowInAssistant.store';
+// Experiment cleanup (158_build_manually_by_default)
+import { resolveFirstLanding } from '@/experiments/buildManuallyByDefault/landing';
+// EOF Experiment cleanup
 import {
 	useInstanceAiAvailable,
 	useInstanceAiReady,
@@ -85,6 +89,8 @@ const InstanceAiView = async () => await import('./InstanceAiView.vue');
 const InstanceAiEmptyView = async () => await import('./InstanceAiEmptyView.vue');
 const InstanceAiThreadRouteView = async () => await import('./InstanceAiThreadRouteView.vue');
 const InstanceAiThreadsView = async () => await import('./InstanceAiThreadsView.vue');
+const AssistantAgentSessionView = async () =>
+	await import('./assistantAgent/AssistantAgentSessionView.vue');
 const SettingsInstanceAiView = async () => await import('./views/SettingsInstanceAiView.vue');
 
 const SelfHealingConfigView = async () =>
@@ -202,6 +208,11 @@ export const InstanceAiModule = defineFrontendModule({
 					// answers the team question from the URL, so one account can run it again.
 					beforeEnter: async (to) => {
 						if (to.query[INSTANCE_AI_SOURCE_QUERY] !== 'onboarding') return true;
+						// Experiment cleanup (158_build_manually_by_default)
+						// The canvas arms replace this landing, so they get no onboarding thread.
+						// The redirect drops the query, so the back button creates none later.
+						if (await resolveFirstLanding('onboarding_link')) return { name: VIEWS.NEW_WORKFLOW };
+						// EOF Experiment cleanup
 						// Whoever cannot use the assistant yet lands on the empty view and its setup.
 						const projectId = useInstanceAiReady().value ? await ensurePersonalProjectId() : null;
 						const threadId = projectId
@@ -222,6 +233,12 @@ export const InstanceAiModule = defineFrontendModule({
 					name: INSTANCE_AI_THREAD_VIEW,
 					path: ':threadId',
 					component: InstanceAiThreadRouteView,
+					props: true,
+				},
+				{
+					name: INSTANCE_AI_THREAD_SESSION_VIEW,
+					path: ':threadId/session',
+					component: AssistantAgentSessionView,
 					props: true,
 				},
 			],
@@ -293,8 +310,30 @@ export const InstanceAiModule = defineFrontendModule({
 		// the SDK registry instead of a view-scoped store listener. The store is
 		// imported lazily so it stays out of the startup bundle.
 		updateInstanceAiCredits: async (event) => {
-			const { useInstanceAiStore } = await import('./instanceAi.store');
-			useInstanceAiStore().handleCreditsPush(event.data);
+			const { useAssistantCreditsStore } = await import('./assistantCredits.store');
+			useAssistantCreditsStore().setCredits(event.data);
+			// A claim also carries the running total of its thread. Each runtime keeps the
+			// totals of its own threads. A tab cannot always tell the runtime of a thread
+			// (a new thread can open from a launch marker only), so both stores get the
+			// total. The current Assistant store ignores a thread that it does not hold.
+			const perThread = event.data.creditsPerThread;
+			if (!perThread) return;
+			const [{ useAssistantAgentThreadsStore }, { useInstanceAiStore }] = await Promise.all([
+				import('./assistantAgent/assistantAgentThreads.store'),
+				import('./instanceAi.store'),
+			]);
+			const { threadId, totalCreditsUsed } = perThread;
+			useAssistantAgentThreadsStore().setThreadCreditsUsed(threadId, totalCreditsUsed);
+			useInstanceAiStore().setThreadCreditsUsed(threadId, totalCreditsUsed);
+		},
+		// Title generation stores the title of a new thread while its first turn
+		// runs. The push lets the lists show it at once. The store ignores
+		// threads of other agents.
+		agentThreadTitleUpdated: async (event) => {
+			const { useAssistantAgentThreadsStore } = await import(
+				'./assistantAgent/assistantAgentThreads.store'
+			);
+			useAssistantAgentThreadsStore().applyGeneratedTitle(event.data);
 		},
 		instanceAiMcpToolCallFailed: async (event) => {
 			const { useInstanceAiMcpStore } = await import('./instanceAiMcp.store');

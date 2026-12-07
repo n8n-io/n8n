@@ -34,8 +34,8 @@ frontend, and extensible node-based workflow engine.
   `pnpm --filter @n8n/telemetry catalog` (`--json` for structured output). The
   registry is being adopted incrementally, so search call sites if the catalog
   has no match. The `n8n:telemetry` skill covers adding or changing events
-- When starting to work on a new ticket – create a new branch from fresh
-  master with the name specified in Linear ticket
+- For new work, branch from the latest `master` and target `master`. Use
+  maintenance branches only for approved backports.
 - When creating a new branch for a ticket in Linear - use the branch name
   suggested by Linear, **unless it is a security fix** (see Security Fix
   Hygiene below)
@@ -44,9 +44,6 @@ frontend, and extensible node-based workflow engine.
   engineer could challenge in 12 months, say so in one line and let the
   human decide. Read [docs/adr/README.md](docs/adr/README.md) before you
   write one. CI enforces its conventions
-- **Developing v3 features:** land normal feature work on `master` behind an
-  opt-in flag; introduce breaking changes only on the `3.x` branch. See
-  [.github/DEVELOPING_V3.md](.github/DEVELOPING_V3.md).
 - The AI gateway feature is **"Gateway credits"** in user-facing text (UI copy,
   error messages, prompts). Only internal identifiers, i18n keys, telemetry, and
   comments keep the historical `n8nConnect` / `n8n credits` / AI Gateway names
@@ -141,9 +138,19 @@ unauthenticated and serves the whole table: keep it on loopback.
 See [scripts/instance-seeding/AGENTS.md](scripts/instance-seeding/AGENTS.md) for
 profiles, tokens, determinism, and the other commands.
 
+### Docker images
+
+`docker/docker-bake.hcl` holds every base image pin. Images that n8n publishes
+(`n8nio/base`, `n8nio/node-pc`) change in two PRs: inputs first, then the pin
+of the digest that master published. See [docker/AGENTS.md](docker/AGENTS.md).
+
 ## Architecture Overview
 
 **Monorepo Structure:** pnpm workspaces with Turbo build orchestration
+
+For an orientation to the backend (process roles, a map of the code, and
+walkthroughs of how workflows and agents run), read
+[docs/backend/README.md](docs/backend/README.md) when a task needs it.
 
 ### Package Structure
 
@@ -167,7 +174,9 @@ The monorepo is organized into these key packages:
 - **Backend:** Node.js + TypeScript + Express + TypeORM
 - **Testing:** Vitest (unit) + Playwright (UI, API, infrastructure, lifecycle, performance, and E2E orchestration)
 - **Database:** TypeORM with SQLite/PostgreSQL support
-- **Code Quality:** Biome (for formatting) + ESLint + lefthook git hooks
+- **Code Quality:** Biome (for formatting) + Oxlint + Vize (Vue templates in
+  the frontend packages) + ESLint (the node packages and a few others) +
+  lefthook git hooks
 
 ### Key Architectural Patterns
 
@@ -184,7 +193,6 @@ The monorepo is organized into these key packages:
 
 - Each package has isolated build configuration and can be developed independently
 - Hot reload works across the full stack during development
-- Node development uses dedicated `node-dev` CLI tool
 - Workflow tests are JSON-based for integration testing
 - AI features have dedicated development workflow (`pnpm dev:ai`)
 
@@ -283,6 +291,9 @@ baseline. A new business-logic import fails CI.
   - A repository that `extends BaseRepository` / `extends Repository`, or that
     exposes its table (public property, getter, or a `find(options)`
     passthrough) — the inherited TypeORM surface must stay private to the table.
+- **Account kinds:** the `user` table holds people and service accounts. Before
+  you load or type an account, read "Account kinds" in
+  [packages/@n8n/db/AGENTS.md](packages/@n8n/db/AGENTS.md).
 
 ### ESLint configuration layers
 
@@ -293,8 +304,16 @@ config picks exactly one:
 |---|---|---|
 | `baseConfig` | `@n8n/eslint-config/base` | runtime-agnostic libraries |
 | `backendConfig` | `@n8n/eslint-config/backend` | anything that runs on Node; adds the network and encryption boundaries |
-| `frontendConfig` | `@n8n/eslint-config/frontend` | Vue packages |
+| `frontendConfig` | `@n8n/eslint-config/frontend` | Vue packages outside `packages/frontend/` and `packages/modules/`, such as `@n8n/mcp-apps` |
 | `nodesConfig` | `@n8n/eslint-config/nodes` | `n8n-nodes-base` and `@n8n/nodes-langchain`; adds the node and credential file rules |
+
+The frontend packages (`packages/frontend/` and `packages/modules/*/frontend`)
+do not run ESLint. Their `oxlint.config.mts` extends
+`@n8n/oxlint-config/frontend`, and the same layering rules apply to it. The
+packages that have Vue files also run `vize lint` on their templates, with a
+config from `@n8n/oxlint-config/vize`. `@n8n/eslint-plugin-design-system` is the
+exception: `@n8n/oxlint-config` depends on it, so its config extends no layer.
+Do not add a layer import to it.
 
 A package config may add `ignores`, an additive plugin config, a block that
 raises rules to `error`, and blocks scoped to `files`. It must not turn a rule
@@ -334,11 +353,12 @@ extends one of those layers):
   that file and the rule files require security (IAM) approval via OWNERS.
 
 ### Frontend Development
-- Refer to `packages/frontend/AGENTS.md`
+- Before frontend work, read `packages/frontend/AGENTS.md` and each `AGENTS.md`
+  in a folder that you change
 - **All UI text must use i18n** - add translations to `@n8n/i18n` package
 - **Use CSS variables directly** - never hardcode spacing as px values
-- **data-testid must be a single value** (no spaces or multiple values)
-- Always use the `n8n:ui-design` skill in reviews
+- **data-test-id must be a single value** (no spaces or multiple values)
+- Always use the `n8n:ui-review` skill in reviews
 
 ### Verify changes
 
@@ -346,6 +366,9 @@ extends one of those layers):
   the package's configured tools through `pnpm exec` with explicit file paths.
   Do not append file paths to `pnpm lint`; package scripts can still check
   the whole package.
+- Before you fix a bug or add or change logic, load the `n8n:unit-testing`
+  skill, also when the request does not mention tests. It tells when a change
+  needs a unit test and how to write one.
 - Run tests that cover the changed behavior from the owning package:
   `pnpm test <test-file> --maxWorkers=1`. Or use the root wrapper:
   `pnpm agent:test --filter <package> -- <test-file> --maxWorkers=1`.
@@ -387,7 +410,7 @@ The root `pnpm dev` command does not start a server. See the
 When implementing features:
 1. Define API types in `packages/@n8n/api-types`
 2. Implement backend logic in `packages/cli` module, follow
-   `scripts/backend-module/backend-module-guide.md`
+   `docs/backend/how-to/build-a-backend-module.md`
 3. Add API endpoints via controllers
 4. Update frontend in `packages/frontend/editor-ui` with i18n support. For a
    frontend feature module, obey

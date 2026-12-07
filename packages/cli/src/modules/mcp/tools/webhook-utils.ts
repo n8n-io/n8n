@@ -1,16 +1,23 @@
+import type { CredentialsFinderService } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
 import {
 	WEBHOOK_NODE_TYPE,
 	SCHEDULE_TRIGGER_NODE_TYPE,
 	FORM_TRIGGER_NODE_TYPE,
 	CHAT_TRIGGER_NODE_TYPE,
+	EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
 	NodeHelpers,
+	type ICredentialDataDecryptedObject,
 	type INode,
 	type INodeType,
 	type INodeTypes,
 } from 'n8n-workflow';
 
 import type { CredentialsService } from '@/credentials/credentials.service';
+import {
+	isPassthroughTrigger,
+	listWorkflowInputFields,
+} from '@/workflows/callable/callable-workflow-input';
 
 import {
 	hasHttpHeaderAuthDecryptedData,
@@ -74,6 +81,7 @@ export const getTriggerDetails = async (
 	unsupportedTriggers: INode[],
 	baseUrl: string,
 	credentialsService: CredentialsService,
+	credentialsFinderService: CredentialsFinderService,
 	nodeTypes: INodeTypes,
 	endpoints: WebhookEndpoints,
 	workflowId: string,
@@ -82,9 +90,9 @@ export const getTriggerDetails = async (
 	if (supportedTriggers.length === 0) {
 		if (unsupportedTriggers.length > 0) {
 			const names = unsupportedTriggers.map((trigger) => trigger.name).join(', ');
-			return `This workflow's trigger(s) are not supported for direct execution through MCP: ${names}. Only Schedule, Webhook, Form, and Chat triggers can be executed directly through MCP, so this workflow cannot be executed through MCP. Its trigger(s) still run normally when the workflow is active.`;
+			return `This workflow's trigger(s) are not supported for direct execution through MCP: ${names}. Only Schedule, Webhook, Form, Chat, and "When Executed by Another Workflow" triggers can be executed directly through MCP, so this workflow cannot be executed through MCP. Its trigger(s) still run normally when the workflow is active.`;
 		}
-		return 'This workflow has no production triggers (Schedule, Webhook, Form, or Chat). It can only be executed in manual mode.';
+		return 'This workflow has no production triggers (Schedule, Webhook, Form, Chat, or "When Executed by Another Workflow"). It can only be executed in manual mode.';
 	}
 
 	// Organize triggers by their node type
@@ -93,6 +101,7 @@ export const getTriggerDetails = async (
 		[WEBHOOK_NODE_TYPE]: [],
 		[FORM_TRIGGER_NODE_TYPE]: [],
 		[CHAT_TRIGGER_NODE_TYPE]: [],
+		[EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE]: [],
 	};
 
 	// Group triggers by type
@@ -112,6 +121,7 @@ export const getTriggerDetails = async (
 			triggersByType[WEBHOOK_NODE_TYPE],
 			baseUrl,
 			credentialsService,
+			credentialsFinderService,
 			nodeTypes,
 			endpoints,
 			workflowId,
@@ -133,6 +143,12 @@ export const getTriggerDetails = async (
 	// Handle form triggers
 	if (triggersByType[FORM_TRIGGER_NODE_TYPE].length > 0) {
 		responses.push(getFormTriggerDetails(triggersByType[FORM_TRIGGER_NODE_TYPE]));
+	}
+
+	if (triggersByType[EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE].length > 0) {
+		responses.push(
+			getSubWorkflowTriggerDetails(triggersByType[EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE]),
+		);
 	}
 
 	return responses.join('\n\n');
@@ -167,6 +183,28 @@ const getFormTriggerDetails = (formTriggers: INode[]): string => {
 	return header + triggers + footer;
 };
 
+const describeWorkflowInputFields = (node: INode): string => {
+	if (isPassthroughTrigger(node)) return 'any fields (passthrough)';
+	const fields = listWorkflowInputFields(node);
+	if (fields.length === 0) return 'none declared';
+	return fields.map((field) => `${field.name} (${field.type ?? 'string'})`).join(', ');
+};
+
+const getSubWorkflowTriggerDetails = (subWorkflowTriggers: INode[]): string => {
+	const header = '"When Executed by Another Workflow" trigger(s):\n\n';
+	const footer = `\n\nTo execute this trigger, pass triggerNodeName and inputs: ${getExecuteWorkflowCallExample(EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE)}. Pass { workflowInputs: {} } when no fields are declared. A declared field you omit is null.`;
+	const triggers = subWorkflowTriggers
+		.map(
+			(node, index) => `
+				<trigger ${index + 1}>
+				\t - Node name: ${node.name}
+				\t - Input fields: ${describeWorkflowInputFields(node)}
+				</trigger ${index + 1}>`,
+		)
+		.join('\n\n');
+	return header + triggers + footer;
+};
+
 const getChatTriggerDetails = (chatTriggers: INode[]): string => {
 	const header = 'Chat trigger(s):\n\n';
 	const footer = `\n\nTo execute a chat trigger, pass triggerNodeName and inputs: ${getExecuteWorkflowCallExample(CHAT_TRIGGER_NODE_TYPE)}.`;
@@ -191,6 +229,7 @@ export const getWebhookDetails = async (
 	webhookNodes: INode[],
 	baseUrl: string,
 	credentialsService: CredentialsService,
+	credentialsFinderService: CredentialsFinderService,
 	nodeTypes: INodeTypes,
 	endpoints: WebhookEndpoints,
 	workflowId: string,
@@ -204,6 +243,7 @@ export const getWebhookDetails = async (
 					node,
 					baseUrl,
 					credentialsService,
+					credentialsFinderService,
 					nodeTypes,
 					endpoints,
 					workflowId,
@@ -220,6 +260,7 @@ const collectWebhookNodeDetails = async (
 	node: INode,
 	baseUrl: string,
 	credentialsService: CredentialsService,
+	credentialsFinderService: CredentialsFinderService,
 	nodeTypes: INodeTypes,
 	endpoints: WebhookEndpoints,
 	workflowId: string,
@@ -251,7 +292,12 @@ const collectWebhookNodeDetails = async (
 		),
 		httpMethod,
 		responseModeDescription: getResponseModeDescription(node),
-		credentials: await resolveCredentialRequirement(user, node, credentialsService),
+		credentials: await resolveCredentialRequirement(
+			user,
+			node,
+			credentialsService,
+			credentialsFinderService,
+		),
 	};
 };
 
@@ -300,6 +346,7 @@ const resolveCredentialRequirement = async (
 	user: User,
 	node: INode,
 	credentialsService: CredentialsService,
+	credentialsFinderService: CredentialsFinderService,
 ): Promise<WebhookCredentialRequirement> => {
 	const authType =
 		typeof node.parameters?.authentication === 'string'
@@ -312,11 +359,21 @@ const resolveCredentialRequirement = async (
 		// Keep the auth requirement when the credential cannot be read, so the
 		// webhook is not reported as open.
 		case 'headerAuth': {
-			const headerName = await getHeaderAuthName(user, node, credentialsService);
+			const headerName = await getHeaderAuthName(
+				user,
+				node,
+				credentialsService,
+				credentialsFinderService,
+			);
 			return headerName ? { type: 'header', headerName } : { type: 'header' };
 		}
 		case 'jwtAuth': {
-			const variant = await getJWTAuthVariant(user, node, credentialsService);
+			const variant = await getJWTAuthVariant(
+				user,
+				node,
+				credentialsService,
+				credentialsFinderService,
+			);
 			return variant ? { type: 'jwt', variant } : { type: 'jwt' };
 		}
 	}
@@ -324,43 +381,55 @@ const resolveCredentialRequirement = async (
 	return { type: 'none' };
 };
 
+const readCredentialDataForEditor = async (
+	user: User,
+	credentialId: string | null | undefined,
+	credentialsService: CredentialsService,
+	credentialsFinderService: CredentialsFinderService,
+): Promise<{ data: ICredentialDataDecryptedObject } | null> => {
+	if (!credentialId) return null;
+
+	try {
+		const credential = await credentialsFinderService.findCredentialForUser(credentialId, user, [
+			'credential:read',
+			'credential:update',
+		]);
+		if (!credential) return null;
+		return { data: await credentialsService.decrypt(credential) };
+	} catch {
+		return null;
+	}
+};
+
 const getHeaderAuthName = async (
 	user: User,
 	node: INode,
 	credentialsService: CredentialsService,
+	credentialsFinderService: CredentialsFinderService,
 ): Promise<string | null> => {
-	const id = node.credentials?.httpHeaderAuth?.id;
-	if (!id) return null;
-
-	// A failed lookup must not fail the whole workflow details read.
-	try {
-		const creds = await credentialsService.getOne(user, id, true);
-		if (hasHttpHeaderAuthDecryptedData(creds)) {
-			return creds.data.name;
-		}
-	} catch {
-		return null;
-	}
-	return null;
+	const credential = await readCredentialDataForEditor(
+		user,
+		node.credentials?.httpHeaderAuth?.id,
+		credentialsService,
+		credentialsFinderService,
+	);
+	return hasHttpHeaderAuthDecryptedData(credential) ? credential.data.name : null;
 };
 
 const getJWTAuthVariant = async (
 	user: User,
 	node: INode,
 	credentialsService: CredentialsService,
+	credentialsFinderService: CredentialsFinderService,
 ): Promise<'secret' | 'pem-key' | null> => {
-	const id = node.credentials?.jwtAuth?.id;
-	if (!id) return null;
-	try {
-		const creds = await credentialsService.getOne(user, id, true);
-		if (hasJwtSecretDecryptedData(creds)) {
-			return 'secret';
-		} else if (hasJwtPemKeyDecryptedData(creds)) {
-			return 'pem-key';
-		}
-	} catch {
-		return null;
-	}
+	const credential = await readCredentialDataForEditor(
+		user,
+		node.credentials?.jwtAuth?.id,
+		credentialsService,
+		credentialsFinderService,
+	);
+	if (hasJwtSecretDecryptedData(credential)) return 'secret';
+	if (hasJwtPemKeyDecryptedData(credential)) return 'pem-key';
 	return null;
 };
 

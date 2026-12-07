@@ -1,9 +1,14 @@
-import { BaseError } from 'n8n-workflow';
+import { N8N_CLIENT_EDITOR_UI, N8N_CLIENT_HEADER } from '@n8n/constants';
+import { BaseError } from '@n8n/errors';
 
 import {
 	MfaRequiredError,
 	ResponseError,
 	STREAM_SEPARATOR,
+	get,
+	getFullApiResponse,
+	makePublicApiRequest,
+	makeRestApiRequest,
 	request,
 	requestResponse,
 	setUnauthorizedHandler,
@@ -67,6 +72,104 @@ describe('request', () => {
 	});
 });
 
+describe('request headers', () => {
+	it('sends the headers from its config with the request', async () => {
+		axiosRequest.mockResolvedValueOnce({ data: {} });
+		const headers = { [N8N_CLIENT_HEADER]: N8N_CLIENT_EDITOR_UI };
+
+		await request({
+			method: 'GET',
+			baseURL: 'https://api.example.com',
+			endpoint: '/workflows',
+			headers,
+		});
+
+		expect(axiosRequest).toHaveBeenCalledWith(expect.objectContaining({ headers }));
+	});
+});
+
+describe('makePublicApiRequest', () => {
+	it('sends the context headers with the public API base URL', async () => {
+		axiosRequest.mockResolvedValueOnce({ data: { id: 'workflow-1' } });
+		const headers = { [N8N_CLIENT_HEADER]: N8N_CLIENT_EDITOR_UI };
+
+		const result = await makePublicApiRequest(
+			{ baseUrl: 'https://api.example.com/api/v1', headers },
+			'GET',
+			'/workflows',
+		);
+
+		expect(result).toEqual({ id: 'workflow-1' });
+		expect(axiosRequest).toHaveBeenCalledWith(
+			expect.objectContaining({
+				baseURL: 'https://api.example.com/api/v1',
+				url: '/workflows',
+				headers,
+			}),
+		);
+	});
+});
+
+describe('makeRestApiRequest', () => {
+	it('sends the editor UI client header on a same-origin REST API request', async () => {
+		axiosRequest.mockResolvedValueOnce({ data: { data: [] } });
+
+		await makeRestApiRequest({ baseUrl: '/rest', pushRef: 'push-ref' }, 'GET', '/workflows');
+
+		const sentHeaders = axiosRequest.mock.lastCall?.[0].headers;
+		expect(sentHeaders).toEqual(
+			expect.objectContaining({
+				'push-ref': 'push-ref',
+				[N8N_CLIENT_HEADER]: N8N_CLIENT_EDITOR_UI,
+			}),
+		);
+	});
+
+	it('does not send the editor UI client header to an external host', async () => {
+		axiosRequest.mockResolvedValueOnce({ data: { data: [] } });
+
+		await makeRestApiRequest(
+			{ baseUrl: 'https://api.example.com', pushRef: 'push-ref' },
+			'GET',
+			'/workflows',
+		);
+
+		const sentHeaders = axiosRequest.mock.lastCall?.[0].headers;
+		expect(sentHeaders).toEqual({ 'push-ref': 'push-ref' });
+	});
+});
+
+describe('same-origin client header', () => {
+	it('sends the editor UI client header on a full API response request', async () => {
+		axiosRequest.mockResolvedValueOnce({ data: { count: 0, data: [] } });
+
+		await getFullApiResponse({ baseUrl: '/rest', pushRef: 'push-ref' }, 'GET', '/workflows');
+
+		expect(axiosRequest.mock.lastCall?.[0].headers).toEqual(
+			expect.objectContaining({ [N8N_CLIENT_HEADER]: N8N_CLIENT_EDITOR_UI }),
+		);
+	});
+
+	it('sends the editor UI client header on a direct get call with a relative base URL', async () => {
+		axiosRequest.mockResolvedValueOnce({ data: {} });
+
+		await get('/rest', '/settings');
+
+		expect(axiosRequest.mock.lastCall?.[0].headers).toEqual(
+			expect.objectContaining({ [N8N_CLIENT_HEADER]: N8N_CLIENT_EDITOR_UI }),
+		);
+	});
+
+	it('does not mutate the headers object that the caller passed', async () => {
+		axiosRequest.mockResolvedValueOnce({ data: {} });
+		const headers = { 'push-ref': 'push-ref' };
+
+		await request({ method: 'GET', baseURL: '/rest', endpoint: '/settings', headers });
+
+		expect(headers).toEqual({ 'push-ref': 'push-ref' });
+	});
+});
+
 describe('requestResponse', () => {
 	afterEach(() => {
 		setUnauthorizedHandler(() => {});
@@ -124,6 +227,20 @@ describe('requestResponse', () => {
 });
 
 describe('streamRequest', () => {
+	it('sends the editor client header on a same-origin stream request', async () => {
+		const mockFetch = vi.fn().mockResolvedValue({ ok: true, body: null });
+		global.fetch = mockFetch;
+
+		await streamRequest({ baseUrl: '/rest', pushRef: '' }, '/data', { key: 'value' });
+
+		expect(mockFetch).toHaveBeenCalledWith(
+			'/rest/data',
+			expect.objectContaining({
+				headers: expect.objectContaining({ [N8N_CLIENT_HEADER]: N8N_CLIENT_EDITOR_UI }),
+			}),
+		);
+	});
+
 	it('should stream data from the API endpoint', async () => {
 		const encoder = new TextEncoder();
 		const mockResponse = new ReadableStream({

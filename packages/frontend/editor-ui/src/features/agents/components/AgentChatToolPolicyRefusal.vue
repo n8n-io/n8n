@@ -55,8 +55,9 @@ onMounted(() => {
 			{{ i18n.baseText(contactCopy.action) }}
 		</N8nLink>
 		<ContactAdminModal
+			telemetry-source="agent_chat"
 			v-model:open="isContactAdminOpen"
-			:node-type-name="adminSubject"
+			:type-name="adminSubject"
 			:kind="adminSubjectKind"
 			:audience="contactCopy.audience"
 		/>

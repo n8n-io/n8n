@@ -16,6 +16,7 @@ import type {
 	SubAgentChunkPayload,
 	SubAgentCompletedPayload,
 	SubAgentStartedPayload,
+	ToolApprovalEventPayload,
 } from '../runtime/event';
 import type { SerializedMessageList } from '../runtime/message-list';
 import type { BuiltTelemetry } from '../telemetry';
@@ -175,6 +176,7 @@ export type StreamChunk = ContentMetadata &
 		// `message` is reserved for sub-agent / app-defined `CustomAgentMessage`
 		| { type: 'message'; message: AgentMessage }
 		| ({ type: 'subagent-started' } & SubAgentStartedPayload)
+		| ({ type: 'tool-approval' } & ToolApprovalEventPayload)
 		| ({ type: 'subagent-completed' } & SubAgentCompletedPayload)
 		| ({ type: 'subagent-chunk' } & SubAgentChunkPayload)
 		| {
@@ -223,7 +225,7 @@ export type SideCallTask = 'title' | 'observer' | 'reflector' | 'episodic';
  */
 export interface SideCallUsageReport {
 	task: SideCallTask;
-	/** Stable model id string (e.g. 'anthropic/claude-sonnet-4-5'). */
+	/** Stable model id string (e.g. 'anthropic/claude-sonnet-5-5'). */
 	model: string;
 	usage: TokenUsage;
 	/**
@@ -233,6 +235,13 @@ export interface SideCallUsageReport {
 	cost?: number;
 	/** Stable per-LLM-call id, generated once at the call site for idempotent billing. */
 	reportId: string;
+}
+
+/** A title that title generation stored on a thread. */
+export interface ThreadTitleUpdate {
+	threadId: string;
+	title: string;
+	emoji?: string;
 }
 
 export interface AgentInputBoundary {
@@ -245,6 +254,8 @@ export interface AgentInputBoundary {
 }
 
 export interface ExecutionOptions {
+	/** Tool calls in thread history whose background work can still resume. */
+	pendingBackgroundToolCallIds?: readonly string[];
 	/** Allow tool calls. Defaults to true. Keep tool definitions for history replay when false. */
 	toolsEnabled?: boolean;
 	/**
@@ -306,8 +317,19 @@ export interface ExecutionOptions {
 	 * Best-effort: a host failure here must not break the run.
 	 */
 	onSideCallUsage?: (report: SideCallUsageReport) => void | Promise<void>;
+	/**
+	 * Called when title generation has stored a title on the thread. The title
+	 * call runs beside the agent loop, so this can come before the run ends.
+	 * Best-effort: a host failure here does not break the run.
+	 */
+	onThreadTitle?: (update: ThreadTitleUpdate) => void | Promise<void>;
 	/** Thread allowances supplied for this execution. Not stored in checkpoints. */
 	approvalContext?: ToolApprovalContext;
+	/**
+	 * Opaque value from the host for this run. The runtime passes it unchanged to
+	 * tool handlers as `ToolContext.hostContext`. It is not stored in checkpoints.
+	 */
+	hostContext?: unknown;
 	onStepStart?: (event: GenerateTextStepStartEvent) => void | Promise<void>;
 	onStepEnd?: (event: GenerateTextStepEndEvent) => void | Promise<void>;
 	/**
@@ -318,15 +340,39 @@ export interface ExecutionOptions {
 	 */
 	stepCheckpoints?: boolean;
 	guardrails?: GuardrailsOptions;
+	/**
+	 * Map a model-call failure to a guardrail stop (e.g. a gateway `402`
+	 * depleted-credits rejection). The run then ends with `finishReason
+	 * 'guardrail'` and the returned code, instead of `finishReason 'error'`.
+	 * Return `undefined` to keep the default error finish.
+	 */
+	classifyModelError?: (error: unknown) => GuardrailStop | undefined;
 }
 
 export interface PersistedExecutionOptions {
 	maxIterations?: number;
+	/** The `titleText` of the run, so that a resumed run titles the same text. */
+	titleText?: string;
 }
 
 export interface NativeToolDeferralConfig {
 	/** Local tools that stay available without provider tool search. */
 	eagerToolNames: readonly string[];
+}
+
+/**
+ * How the runtime exposes tools added with `.deferredTool()`.
+ *
+ * - `provider` (default): the provider's own tool search (Anthropic, OpenAI).
+ *   When the model or endpoint does not support it, the runtime uses `tool-catalog`.
+ * - `tool-catalog`: the prompt lists deferred tool names by tool group. The model
+ *   reads schemas with `find_tools` and runs a tool with `call_tool`. The tool
+ *   list never changes, so the prompt cache stays valid.
+ */
+export type ToolDeferralMode = 'provider' | 'tool-catalog';
+
+export interface ToolDeferralConfig {
+	mode: ToolDeferralMode;
 }
 
 export interface AnthropicPromptCachingConfig {
@@ -347,7 +393,10 @@ export interface OpenAIPromptCachingConfig {
 	 * explicitly for per-tenant routing.
 	 */
 	promptCacheKey?: string;
-	/** Retention policy. Default `'24h'` (free on gpt-4.1/5/5.1; the only supported value on gpt-5.5+). */
+	/**
+	 * Retention policy. Default `'24h'` (free on gpt-4.1/5/5.1; the only supported value on gpt-5.5 and 5.6).
+	 * GPT-6 and later do not accept it: n8n never sends it for them, even when it is set here.
+	 */
 	promptCacheRetention?: 'in_memory' | '24h';
 }
 
@@ -372,6 +421,7 @@ export interface ToolResultEntry {
 	output: unknown;
 	transformed?: boolean;
 	canceled?: boolean;
+	error?: string;
 }
 
 export interface GenerateResult {
@@ -425,6 +475,8 @@ export interface StreamResult {
 export interface ResumeOptions {
 	runId: string;
 	toolCallId: string;
+	/** For a single suspended call. Refresh history after it settles, then give the model this instruction. */
+	continuationInstruction?: string;
 	/** Merge these host metadata keys after the resume claim succeeds. Requires persistence. */
 	hostMetadata?: JSONObject;
 	/** @internal Host lifecycle hook invoked after the checkpoint claim succeeds. */
@@ -515,6 +567,11 @@ export type PendingToolCall = {
 			resumeSchema: JsonSchema7Type;
 			continuation?: JSONValue;
 			runId: string;
+			/**
+			 * If the input was schema-validated and then rewritten by a
+			 * before-stage guardrail redaction.
+			 */
+			inputRedacted?: true;
 	  }
 	| {
 			suspended: false;
@@ -547,4 +604,10 @@ export type AgentPersistenceOptions = {
 	 * exactly instead of guessing by recency.
 	 */
 	hostRunId?: string;
+	/**
+	 * Set only when the host starts a fresh run only after every suspension in the
+	 * thread has ended. The runtime then writes back the tool calls that it settles
+	 * as abandoned when it loads history. A stored pending call stops the Observer.
+	 */
+	persistSettledSuspensions?: true;
 };

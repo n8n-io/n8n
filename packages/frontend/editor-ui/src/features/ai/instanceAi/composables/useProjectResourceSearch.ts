@@ -1,8 +1,12 @@
 import { useRootStore } from '@n8n/stores/useRootStore';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { computed, ref, shallowRef } from 'vue';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { listAgentsPage } from '@/features/agents/composables/useAgentApi';
 import { fetchDataTablesApi } from '@/features/core/dataTable/dataTable.api';
+import { listApps } from '@n8n/frontend-module-apps';
+import { listMcpServers } from '@n8n/frontend-module-mcp-servers';
+import { customMcpServersEnabled } from '@/experiments/customMcpServers/customMcpServersEnabled';
 import type { ArtifactTab } from '../useCanvasPreview';
 import { ARTIFACT_TAB_ICONS } from './useOpenArtifactTabs';
 
@@ -16,7 +20,7 @@ function resourceKey(resource: Pick<ArtifactTab, 'type' | 'id'>) {
 }
 
 /**
- * Searches the workflows, data tables and agents of one project, newest edit
+ * Searches the workflows, data tables, agents, and apps of one project, newest edit
  * first. Each type is a separate request, so a type the user cannot list
  * comes back empty without hiding the others.
  */
@@ -29,6 +33,7 @@ export function useProjectResourceSearch({
 	excludedTabs: () => Array<Pick<ArtifactTab, 'type' | 'id'>>;
 }) {
 	const rootStore = useRootStore();
+	const settingsStore = useSettingsStore();
 	const workflowsListStore = useWorkflowsListStore();
 
 	const resources = shallowRef<ProjectResource[]>([]);
@@ -44,6 +49,7 @@ export function useProjectResourceSearch({
 			agent: 0,
 			skill: 0,
 			app: 0,
+			'mcp-server': 0,
 		};
 		return visible
 			.filter((resource) => ++counts[resource.type] <= RESULTS_PER_TYPE)
@@ -95,7 +101,7 @@ export function useProjectResourceSearch({
 
 	async function searchAgents(project: string, query: string): Promise<ProjectResource[]> {
 		const { data } = await listAgentsPage(rootStore.restApiContext, project, {
-			take: takeFor('agent'),
+			limit: takeFor('agent'),
 			sortBy: 'updatedAt:desc',
 			filter: query ? { query } : undefined,
 		});
@@ -107,6 +113,38 @@ export function useProjectResourceSearch({
 			projectId: project,
 			updatedAt: agent.updatedAt,
 		}));
+	}
+
+	async function searchApps(project: string, query: string): Promise<ProjectResource[]> {
+		const { data } = await listApps(rootStore.restApiContext, project, {
+			skip: 0,
+			take: takeFor('app'),
+			sortBy: 'updatedAt:desc',
+			name: query || undefined,
+		});
+		return data.map((app) => ({
+			type: 'app',
+			id: app.id,
+			name: app.name,
+			icon: ARTIFACT_TAB_ICONS.app,
+			projectId: project,
+			updatedAt: app.updatedAt,
+		}));
+	}
+
+	async function searchMcpServers(project: string, query: string): Promise<ProjectResource[]> {
+		const servers = await listMcpServers(rootStore.restApiContext, project);
+		const needle = query.toLowerCase();
+		return servers
+			.filter((server) => !needle || server.name.toLowerCase().includes(needle))
+			.map((server) => ({
+				type: 'mcp-server',
+				id: server.id,
+				name: server.name,
+				icon: ARTIFACT_TAB_ICONS['mcp-server'],
+				projectId: project,
+				updatedAt: server.updatedAt,
+			}));
 	}
 
 	async function search(query = '') {
@@ -122,11 +160,16 @@ export function useProjectResourceSearch({
 		const current = ++generation;
 		isLoading.value = true;
 		const trimmed = query.trim();
-		const settled = await Promise.allSettled([
+		const searches = [
 			searchWorkflows(project, trimmed),
 			searchDataTables(project, trimmed),
 			searchAgents(project, trimmed),
-		]);
+		];
+		if (settingsStore.isAppsEnabled) searches.push(searchApps(project, trimmed));
+		if (settingsStore.isModuleActive('mcp-servers') && customMcpServersEnabled()) {
+			searches.push(searchMcpServers(project, trimmed));
+		}
+		const settled = await Promise.allSettled(searches);
 		// A newer search started while this one ran, so its results are stale.
 		if (current !== generation) return;
 

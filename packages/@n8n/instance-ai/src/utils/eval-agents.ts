@@ -10,7 +10,11 @@ import {
 	type GenerateResult,
 	type ModelConfig,
 } from '@n8n/agents';
-import { getProviderPrefix, splitModelId } from '@n8n/ai-utilities/agent-config';
+import {
+	getProviderPrefix,
+	parseGoogleVertexServiceAccount,
+	splitModelId,
+} from '@n8n/ai-utilities/agent-config';
 import { isRecord } from '@n8n/utils/is-record';
 import { readFileSync } from 'node:fs';
 import { appendFile } from 'node:fs/promises';
@@ -185,11 +189,12 @@ function effortFromEnv(name: string): AnthropicThinkingEffort | undefined {
 function resolveEvalEffort(options: {
 	judge?: boolean;
 	model?: string;
+	resolvedModel?: ModelConfig;
 	effort?: AnthropicThinkingEffort;
 }): AnthropicThinkingEffort | undefined {
 	if (options.judge) return effortFromEnv('N8N_INSTANCE_AI_EVAL_JUDGE_EFFORT') ?? JUDGE_EFFORT;
-	// A caller that pins its model (an in-product helper) uses its own effort, or the standard one.
-	if (options.model !== undefined) return options.effort;
+	// A caller that pins or passes its model (an in-product helper) uses its own effort, or the standard one.
+	if (options.model !== undefined || options.resolvedModel !== undefined) return options.effort;
 	return effortFromEnv('N8N_INSTANCE_AI_EVAL_EFFORT');
 }
 
@@ -206,25 +211,65 @@ const CACHE_PROVIDER_OPTS = {
 	providerOptions: EPHEMERAL_CACHE,
 };
 
-/**
- * Env-based tiered model when configured, otherwise the caller's fallback.
- * Deployments where the model is managed outside the environment (e.g. the
- * cloud AI service proxy) have no eval API key, so without a fallback every
- * in-product eval call would fail before reaching the LLM.
- */
-function resolveAgentModel(model?: string, fallbackModelConfig?: ModelConfig): ModelConfig {
-	try {
-		const { modelId, apiKey, url, headers } = resolveEvalModelConfig(model);
+function resolveVertexEnvModelConfig(modelId: string): ModelConfig | undefined {
+	const location =
+		process.env.N8N_INSTANCE_AI_VERTEX_LOCATION?.trim() ||
+		process.env.GOOGLE_VERTEX_LOCATION?.trim() ||
+		'global';
+	const googleCredentials =
+		process.env.N8N_INSTANCE_AI_VERTEX_SERVICE_ACCOUNT_JSON?.trim() || undefined;
+	const serviceAccount = parseGoogleVertexServiceAccount(googleCredentials);
+	const project =
+		process.env.N8N_INSTANCE_AI_VERTEX_PROJECT_ID?.trim() ||
+		process.env.GOOGLE_VERTEX_PROJECT?.trim() ||
+		serviceAccount?.projectId ||
+		'';
+
+	if (modelId.startsWith('google-vertex-anthropic/')) {
+		if (!project) {
+			throw new Error(
+				`Missing Google Vertex project for eval model "${modelId}". Set N8N_INSTANCE_AI_VERTEX_PROJECT_ID or GOOGLE_VERTEX_PROJECT (or include project_id in N8N_INSTANCE_AI_VERTEX_SERVICE_ACCOUNT_JSON).`,
+			);
+		}
 		return {
-			id: modelId,
-			apiKey,
-			url,
-			...(headers ? { headers } : {}),
+			id: modelId as `google-vertex-anthropic/${string}`,
+			project,
+			location,
+			...(googleCredentials ? { googleCredentials } : {}),
 		};
-	} catch (error) {
-		if (fallbackModelConfig) return fallbackModelConfig;
-		throw error;
 	}
+
+	if (modelId.startsWith('google-vertex/')) {
+		if (!project || !serviceAccount?.clientEmail || !serviceAccount.privateKey) {
+			throw new Error(
+				`Missing Google Vertex credentials for eval model "${modelId}". Set N8N_INSTANCE_AI_VERTEX_SERVICE_ACCOUNT_JSON (with client_email and private_key) and N8N_INSTANCE_AI_VERTEX_PROJECT_ID (or project_id in the JSON).`,
+			);
+		}
+		return {
+			id: modelId as `google-vertex/${string}`,
+			project,
+			location,
+			clientEmail: serviceAccount.clientEmail,
+			privateKey: serviceAccount.privateKey,
+		};
+	}
+
+	return undefined;
+}
+
+/** Env-based eval model, for harness callers that have no host-resolved model. */
+function resolveAgentModel(model?: string): ModelConfig {
+	const modelId = getModelId(model);
+	const vertexModel = resolveVertexEnvModelConfig(modelId);
+	if (vertexModel) return vertexModel;
+
+	const { apiKey, url, headers } = resolveEvalModelConfig(modelId);
+	return {
+		id: modelId,
+		apiKey,
+		url,
+		...(headers ? { headers } : {}),
+	};
 }
 
 /** Step hooks that append one JSON line per model call to `N8N_INSTANCE_AI_EVAL_USAGE_LOG`, to price eval runs. */
@@ -281,22 +326,26 @@ export function createEvalAgent(
 	name: string,
 	options: {
 		model?: string;
-		/** Thinking effort for a pinned `model`. Ignored without one. */
+		/**
+		 * Host-resolved model for in-product helpers. Used as is: it skips the
+		 * environment lookup that `model` goes through.
+		 */
+		resolvedModel?: ModelConfig;
+		/** Thinking effort for a pinned `model` or a `resolvedModel`. Ignored without one. */
 		effort?: AnthropicThinkingEffort;
 		instructions: string;
 		cache?: boolean;
-		/** Host-resolved model used when no eval model API key is configured in the environment. */
-		fallbackModelConfig?: ModelConfig;
 		modelFetch?: FetchFn;
 		telemetry?: BuiltTelemetry;
 		/** Use `N8N_INSTANCE_AI_EVAL_JUDGE_MODEL` / `_JUDGE_EFFORT` instead of the default eval settings. */
 		judge?: boolean;
 	},
 ): Agent {
-	const model = resolveAgentModel(
-		options.judge ? (judgeModelOverride() ?? options.model ?? JUDGE_MODEL) : options.model,
-		options.fallbackModelConfig,
-	);
+	const model =
+		options.resolvedModel ??
+		resolveAgentModel(
+			options.judge ? (judgeModelOverride() ?? options.model ?? JUDGE_MODEL) : options.model,
+		);
 	const agent = new Agent(name).model(model);
 	// The SDK accepts only `[A-Za-z0-9._-]` in a caller id.
 	if (requestLabelsEnabled()) agent.functionId(name.replace(/[^A-Za-z0-9._-]+/g, '-'));

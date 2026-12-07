@@ -5,7 +5,7 @@ import {
 	type AuthIdentity,
 	type AuthIdentityRepository,
 	type EntityManager,
-	type User,
+	Person,
 	type PersonRepository,
 	type UserRepository,
 } from '@n8n/db';
@@ -45,13 +45,12 @@ const service = new IdentityResolutionService(
 
 const CUSTOM_ROLE = 'global:custom-abc123';
 
-function makeUser(roleSlug: string): User {
-	return {
-		...mock<User>(),
+function makeUser(roleSlug: string): Person {
+	return Object.assign(new Person(), {
 		id: 'user-id',
 		email: 'user@example.com',
-		role: { ...mock<User['role']>(), slug: roleSlug },
-	} as User;
+		role: { ...mock<Person['role']>(), slug: roleSlug },
+	});
 }
 
 function makeClaims(overrides: Partial<ExternalTokenClaims> = {}): ExternalTokenClaims {
@@ -94,17 +93,22 @@ describe('IdentityResolutionService', () => {
 				async (runInTransaction: (em: EntityManager) => Promise<unknown>) =>
 					await runInTransaction(trx),
 			);
-			userRepository.createUserWithProject.mockResolvedValue({
-				user: mock<User>({ id: 'new-user-1' }),
+			personRepository.createPersonWithProject.mockResolvedValue({
+				user: mock<Person>({ id: 'new-user-1' }),
 				project: mock(),
 			});
 		});
 
 		it('provisions a licensed custom global role', async () => {
-			const user = await service.resolve(makeClaims({ role: CUSTOM_ROLE }), undefined, ctx());
+			const { user, outcome } = await service.resolve(
+				makeClaims({ role: CUSTOM_ROLE }),
+				undefined,
+				ctx(),
+			);
 
 			expect(user.id).toBe('new-user-1');
-			expect(userRepository.createUserWithProject).toHaveBeenCalledWith(
+			expect(outcome).toBe('provisioned');
+			expect(personRepository.createPersonWithProject).toHaveBeenCalledWith(
 				expect.objectContaining({ role: { slug: CUSTOM_ROLE } }),
 				trx,
 			);
@@ -118,7 +122,7 @@ describe('IdentityResolutionService', () => {
 			await service.resolve(makeClaims({ role: 'global:member' }), undefined, ctx());
 
 			expect(roleService.isRoleLicensed).not.toHaveBeenCalled();
-			expect(userRepository.createUserWithProject).toHaveBeenCalledWith(
+			expect(personRepository.createPersonWithProject).toHaveBeenCalledWith(
 				expect.objectContaining({ role: { slug: 'global:member' } }),
 				trx,
 			);
@@ -127,7 +131,7 @@ describe('IdentityResolutionService', () => {
 		it('defaults to global:member when no role claim is present', async () => {
 			await service.resolve(makeClaims(), undefined, ctx());
 
-			expect(userRepository.createUserWithProject).toHaveBeenCalledWith(
+			expect(personRepository.createPersonWithProject).toHaveBeenCalledWith(
 				expect.objectContaining({ role: GLOBAL_MEMBER_ROLE }),
 				trx,
 			);
@@ -143,7 +147,7 @@ describe('IdentityResolutionService', () => {
 			await expect(
 				service.resolve(makeClaims({ role: 'global:nonexistent' }), undefined, ctx()),
 			).rejects.toThrow(TokenExchangeAuthError);
-			expect(userRepository.createUserWithProject).not.toHaveBeenCalled();
+			expect(personRepository.createPersonWithProject).not.toHaveBeenCalled();
 		});
 
 		it('throws when a custom role is unlicensed', async () => {
@@ -152,13 +156,20 @@ describe('IdentityResolutionService', () => {
 			await expect(
 				service.resolve(makeClaims({ role: CUSTOM_ROLE }), undefined, ctx()),
 			).rejects.toThrow(TokenExchangeAuthError);
-			expect(userRepository.createUserWithProject).not.toHaveBeenCalled();
+			expect(personRepository.createPersonWithProject).not.toHaveBeenCalled();
 		});
 
 		it('throws on a global:owner role claim', async () => {
 			await expect(
 				service.resolve(makeClaims({ role: 'global:owner' }), undefined, ctx()),
 			).rejects.toThrow(TokenExchangeAuthError);
+		});
+
+		it('throws on a global:agent role claim', async () => {
+			await expect(
+				service.resolve(makeClaims({ role: 'global:agent' }), undefined, ctx()),
+			).rejects.toThrow(TokenExchangeAuthError);
+			expect(personRepository.createPersonWithProject).not.toHaveBeenCalled();
 		});
 
 		it('throws when the role is not in the key allowedRoles', async () => {
@@ -170,7 +181,7 @@ describe('IdentityResolutionService', () => {
 		it('provisions when the role is in the key allowedRoles', async () => {
 			await service.resolve(makeClaims({ role: CUSTOM_ROLE }), [CUSTOM_ROLE], ctx());
 
-			expect(userRepository.createUserWithProject).toHaveBeenCalledWith(
+			expect(personRepository.createPersonWithProject).toHaveBeenCalledWith(
 				expect.objectContaining({ role: { slug: CUSTOM_ROLE } }),
 				trx,
 			);
@@ -179,10 +190,13 @@ describe('IdentityResolutionService', () => {
 
 	describe('role sync (existing user resolved by identity)', () => {
 		function mockLinkedUser(currentRoleSlug: string) {
-			const user = mock<User>({ id: 'existing-1', role: { slug: currentRoleSlug } });
-			authIdentityRepository.findOne.mockResolvedValueOnce(mock<AuthIdentity>({ user }));
-			userRepository.findByIdWithRole.mockResolvedValue(user);
-			return user;
+			const person = Object.assign(new Person(), {
+				id: 'existing-1',
+				role: mock<Person['role']>({ slug: currentRoleSlug }),
+			});
+			authIdentityRepository.findOne.mockResolvedValueOnce(mock<AuthIdentity>({ user: person }));
+			userRepository.findByIdWithRole.mockResolvedValue(person);
+			return person;
 		}
 
 		it('changes to a licensed custom role and emits an update event', async () => {
@@ -234,6 +248,14 @@ describe('IdentityResolutionService', () => {
 			expect(userService.changeUserRole).not.toHaveBeenCalled();
 		});
 
+		it('ignores a global:agent role claim', async () => {
+			mockLinkedUser('global:member');
+
+			await service.resolve(makeClaims({ role: 'global:agent' }), undefined, ctx());
+
+			expect(userService.changeUserRole).not.toHaveBeenCalled();
+		});
+
 		it('updates a changed name and returns the reloaded user', async () => {
 			const user = mockLinkedUser('global:member');
 			user.firstName = 'Old';
@@ -241,7 +263,7 @@ describe('IdentityResolutionService', () => {
 			const resolved = await service.resolve(makeClaims({ given_name: 'New' }), undefined, ctx());
 
 			expect(userService.update).toHaveBeenCalledWith('existing-1', { firstName: 'New' });
-			expect(resolved).toBe(user);
+			expect(resolved).toEqual({ user, outcome: 'existing' });
 		});
 
 		it('throws when the user is gone before the reload', async () => {
@@ -287,14 +309,20 @@ describe('IdentityResolutionService', () => {
 			const member = makeUser('global:member');
 			personRepository.findByEmailWithAuthIdentities.mockResolvedValue(member);
 
-			await expect(service.resolve(makeClaims(), ['global:member'], ctx())).resolves.toBe(member);
+			await expect(service.resolve(makeClaims(), ['global:member'], ctx())).resolves.toEqual({
+				user: member,
+				outcome: 'linked',
+			});
 		});
 
 		it('resolves any existing user when allowedRoles is undefined (unrestricted)', async () => {
 			const owner = makeUser('global:owner');
 			personRepository.findByEmailWithAuthIdentities.mockResolvedValue(owner);
 
-			await expect(service.resolve(makeClaims(), undefined, ctx())).resolves.toBe(owner);
+			await expect(service.resolve(makeClaims(), undefined, ctx())).resolves.toEqual({
+				user: owner,
+				outcome: 'linked',
+			});
 		});
 	});
 
@@ -331,16 +359,17 @@ describe('IdentityResolutionService', () => {
 
 			await expect(
 				service.resolve(makeClaims({ email_verified: true }), ['global:member'], ctx(true)),
-			).resolves.toBe(member);
+			).resolves.toEqual({ user: member, outcome: 'linked' });
 		});
 
 		it('links without an email_verified claim when the key does not require it', async () => {
 			const member = makeUser('global:member');
 			personRepository.findByEmailWithAuthIdentities.mockResolvedValue(member);
 
-			await expect(service.resolve(makeClaims(), ['global:member'], ctx(false))).resolves.toBe(
-				member,
-			);
+			await expect(service.resolve(makeClaims(), ['global:member'], ctx(false))).resolves.toEqual({
+				user: member,
+				outcome: 'linked',
+			});
 		});
 	});
 });

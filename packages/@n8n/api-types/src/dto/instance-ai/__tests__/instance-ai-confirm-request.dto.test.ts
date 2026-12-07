@@ -104,20 +104,6 @@ describe('InstanceAiConfirmRequestDto', () => {
 				},
 			],
 			['setupWorkflowApply (no node credentials)', { kind: 'setupWorkflowApply' }],
-			// useSetupActions: handleTestTrigger
-			[
-				'setupWorkflowTestTrigger (with node credentials)',
-				{
-					kind: 'setupWorkflowTestTrigger',
-					testTriggerNode: 'Webhook',
-					nodeCredentials: { Webhook: { httpHeaderAuth: 'cred-3' } },
-					nodeParameters: { Webhook: { path: '/trigger' } },
-				},
-			],
-			[
-				'setupWorkflowTestTrigger (minimal)',
-				{ kind: 'setupWorkflowTestTrigger', testTriggerNode: 'Webhook' },
-			],
 			['mcpConnect (connected)', { kind: 'mcpConnect', approved: true, connectedSlugs: ['brave'] }],
 			['mcpConnect (skipped)', { kind: 'mcpConnect', approved: false, connectedSlugs: [] }],
 			['mcpConnect (minimal)', { kind: 'mcpConnect', approved: false }],
@@ -129,9 +115,17 @@ describe('InstanceAiConfirmRequestDto', () => {
 					blueprint: {
 						name: 'Planner',
 						namespace: 'planner',
-						visibility: 'project',
 						description: 'Plan weekly tasks.',
 						theme: 'both',
+						bindings: [
+							{
+								kind: 'workflow',
+								name: 'Weekly summary',
+								description: 'Creates a summary for the app.',
+								status: 'existing',
+								resourceId: 'workflow-1',
+							},
+						],
 						additionalInstructions: 'Use compact cards.',
 					},
 				},
@@ -207,8 +201,11 @@ describe('InstanceAiConfirmRequestDto', () => {
 			expect(result.success).toBe(false);
 		});
 
-		test('setupWorkflowTestTrigger without testTriggerNode', () => {
-			const result = InstanceAiConfirmRequestDto.safeParse({ kind: 'setupWorkflowTestTrigger' });
+		test('the removed setupWorkflowTestTrigger kind', () => {
+			const result = InstanceAiConfirmRequestDto.safeParse({
+				kind: 'setupWorkflowTestTrigger',
+				testTriggerNode: 'Webhook',
+			});
 			expect(result.success).toBe(false);
 		});
 

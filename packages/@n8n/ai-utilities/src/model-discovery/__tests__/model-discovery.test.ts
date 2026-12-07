@@ -1,4 +1,4 @@
-import { UserError } from 'n8n-workflow';
+import { UserError } from '@n8n/errors';
 
 import { isOpenAiCustomEndpoint, listModelsForProvider, MODEL_DISCOVERY_PROVIDERS } from '../index';
 
@@ -400,6 +400,50 @@ describe('model-discovery', () => {
 			await expect(listModelsForProvider('anthropic', { apiKey: 'key', fetch })).rejects.toBe(
 				parseError,
 			);
+		});
+
+		it('rejects an OpenAI API key that is not a ByteString and does not call fetch', async () => {
+			const fetch = vi.fn() as unknown as typeof globalThis.fetch;
+
+			const error = await listModelsForProvider('openai', {
+				apiKey: 'sk-test\u202f',
+				fetch,
+			}).catch((caught: unknown) => caught);
+
+			expect(fetch).not.toHaveBeenCalled();
+			expect(error).toBeInstanceOf(UserError);
+			expect(error).toMatchObject({
+				message:
+					'The credential contains a character that cannot be sent in an HTTP header. Check the API key and custom headers for extra spaces or non-ASCII characters, then try again.',
+				shouldReport: false,
+			});
+		});
+
+		it('rejects a non-Latin-1 custom header and does not call fetch', async () => {
+			const fetch = vi.fn() as unknown as typeof globalThis.fetch;
+
+			const error = await listModelsForProvider('openai', {
+				apiKey: 'key',
+				headers: { 'X-Custom': 'value\u202f' },
+				fetch,
+			}).catch((caught: unknown) => caught);
+
+			expect(fetch).not.toHaveBeenCalled();
+			expect(error).toBeInstanceOf(UserError);
+			expect(error).toMatchObject({ shouldReport: false });
+		});
+
+		it('rejects an Anthropic API key that is not a ByteString and does not call fetch', async () => {
+			const fetch = vi.fn() as unknown as typeof globalThis.fetch;
+
+			const error = await listModelsForProvider('anthropic', {
+				apiKey: 'key\u044f',
+				fetch,
+			}).catch((caught: unknown) => caught);
+
+			expect(fetch).not.toHaveBeenCalled();
+			expect(error).toBeInstanceOf(UserError);
+			expect(error).toMatchObject({ shouldReport: false });
 		});
 
 		it('throws for an unknown provider', async () => {

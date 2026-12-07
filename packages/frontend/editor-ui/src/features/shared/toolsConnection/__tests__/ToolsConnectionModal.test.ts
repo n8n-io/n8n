@@ -2,6 +2,7 @@ import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { fireEvent, waitFor } from '@testing-library/vue';
 import { createComponentRenderer, renderComponent } from '@/__tests__/render';
 import { createTestingPinia } from '@pinia/testing';
+import type { SlotToolsConnectionModalProps } from '@n8n/frontend-module-sdk';
 
 const scrollToKeyMock = vi.hoisted(() => vi.fn());
 const scrollToMock = vi.hoisted(() => vi.fn());
@@ -94,6 +95,7 @@ function renderWith(
 		showSuggestionFooter: boolean;
 		groupSearchResults: boolean;
 		hideEmptyCategories: boolean;
+		keepItemOrder: boolean;
 		createAction: {
 			category?: ToolCategoryKey;
 			label: string;
@@ -111,6 +113,7 @@ function renderWith(
 			showSuggestionFooter: props.showSuggestionFooter,
 			groupSearchResults: props.groupSearchResults,
 			hideEmptyCategories: props.hideEmptyCategories,
+			keepItemOrder: props.keepItemOrder,
 			createAction: props.createAction,
 		},
 		slots: {
@@ -217,14 +220,24 @@ describe('ToolsConnectionModal', () => {
 			nodeTypeName: 'n8n-nodes-base.gmailTool',
 			restriction: { name: 'n8n-nodes-base.gmailTool', available: false, scope: 'instance' },
 		};
-		const restrictedApp: ToolConnectionItem = {
+		const restrictedGatewayDuplicate: ToolConnectionItem = {
+			...restrictedGateway,
 			id: 'nodeType:gmail',
+			category: 'app-action',
+			freeCredits: undefined,
+		};
+		const restrictedApp: ToolConnectionItem = {
+			id: 'nodeType:outlook',
 			kind: 'node',
-			title: 'Gmail',
+			title: 'Outlook',
 			status: 'none',
 			category: 'app-action',
-			nodeTypeName: 'n8n-nodes-base.gmailTool',
-			restriction: { name: 'n8n-nodes-base.gmailTool', available: false, scope: 'project' },
+			nodeTypeName: 'n8n-nodes-base.microsoftOutlookTool',
+			restriction: {
+				name: 'n8n-nodes-base.microsoftOutlookTool',
+				available: false,
+				scope: 'project',
+			},
 		};
 		const usableApp: ToolConnectionItem = {
 			id: 'nodeType:sheets',
@@ -237,22 +250,111 @@ describe('ToolsConnectionModal', () => {
 		const { getAllByTestId, getByTestId } = renderWith({
 			// Restricted first, and one of them gateway-backed: the all-tab rank sort alone
 			// would keep it above the usable tool.
-			items: [restrictedGateway, restrictedApp, usableApp],
+			items: [restrictedGateway, restrictedGatewayDuplicate, restrictedApp, usableApp],
 			categories: ['all', 'app-action'],
 		});
 
+		// The restricted plain Gmail row is a gateway duplicate, so "All" shows Gmail once.
 		const titlesOnAll = getAllByTestId('tools-connection-row').map((row) => row.textContent);
+		expect(titlesOnAll).toHaveLength(3);
 		expect(titlesOnAll[0]).toContain('Google Sheets');
 		expect(titlesOnAll[1]).toContain('Gmail');
-		expect(titlesOnAll[2]).toContain('Gmail');
+		expect(titlesOnAll[2]).toContain('Outlook');
 		expect(getAllByTestId('node-restricted-icon')).toHaveLength(2);
 
 		await fireEvent.click(getByTestId('tab-app-action'));
 		await waitFor(() => {
 			const titles = getAllByTestId('tools-connection-row').map((row) => row.textContent);
-			expect(titles).toHaveLength(2);
+			expect(titles).toHaveLength(3);
 			expect(titles[0]).toContain('Google Sheets');
 			expect(titles[1]).toContain('Gmail');
+			expect(titles[2]).toContain('Outlook');
+		});
+	});
+
+	it('lists a gateway-backed node once on the all tab and in both of its own tabs', async () => {
+		const gatewayRow: ToolConnectionItem = {
+			id: 'n8n-connect:browserbase',
+			kind: 'node',
+			title: 'Browserbase',
+			status: 'none',
+			category: 'n8n-connect',
+			freeCredits: true,
+			nodeTypeName: 'n8n-nodes-base.browserbaseTool',
+		};
+		const plainRow: ToolConnectionItem = {
+			id: 'nodeType:browserbase',
+			kind: 'node',
+			title: 'Browserbase',
+			status: 'none',
+			category: 'app-action',
+			nodeTypeName: 'n8n-nodes-base.browserbaseTool',
+		};
+		const connectedRow: ToolConnectionItem = {
+			...plainRow,
+			id: 'tool:browserbase-1',
+			status: 'connected',
+		};
+		const { getAllByTestId, getByTestId } = renderWith({
+			items: [gatewayRow, plainRow, connectedRow],
+			categories: ['all', 'n8n-connect', 'app-action'],
+		});
+
+		const hasFreeCreditsPill = () =>
+			getAllByTestId('tools-connection-row').map((row) =>
+				Boolean(row.textContent?.includes('Free credits')),
+			);
+
+		expect(getByTestId('tab-all').textContent).toContain('(2)');
+		expect(getByTestId('tab-n8n-connect').textContent).toContain('(1)');
+		expect(getByTestId('tab-app-action').textContent).toContain('(2)');
+		// The already-added instance stays, then the gateway row; the plain row is gone.
+		expect(hasFreeCreditsPill()).toEqual([false, true]);
+
+		await fireEvent.click(getByTestId('tab-app-action'));
+		await waitFor(() => expect(hasFreeCreditsPill()).toEqual([false, false]));
+	});
+
+	describe('order of the All tab', () => {
+		const skill = (id: string, status: ToolConnectionItem['status']): ToolConnectionItem => ({
+			id: `skill:${id}`,
+			kind: 'skill',
+			skillId: id,
+			title: id,
+			category: 'project',
+			status,
+			attached: status === 'connected',
+		});
+		const items = [skill('alpha', 'none'), skill('beta', 'none'), skill('gamma', 'connected')];
+		const rowTitles = (rows: HTMLElement[]) =>
+			rows.map((row) => row.textContent?.match(/alpha|beta|gamma/)?.[0]);
+
+		it('lists connected items first by default', async () => {
+			const { getAllByTestId } = renderWith({ items, categories: ['all', 'project'] });
+
+			await waitFor(() =>
+				expect(rowTitles(getAllByTestId('tools-connection-row'))).toEqual([
+					'gamma',
+					'alpha',
+					'beta',
+				]),
+			);
+		});
+
+		it('keeps the order of the items with keepItemOrder', async () => {
+			const { getAllByTestId } = renderWith({
+				items,
+				categories: ['all', 'project'],
+				keepItemOrder: true,
+			});
+
+			await waitFor(() =>
+				expect(rowTitles(getAllByTestId('tools-connection-row'))).toEqual([
+					'alpha',
+					'beta',
+					'gamma',
+				]),
+			);
 		});
 	});
 
@@ -492,6 +594,17 @@ describe('ToolsConnectionModal', () => {
 			expect(queryByTestId('tab-global')).toBeNull();
 		});
 
+		it('keeps recommended items out of the all tab', () => {
+			const { getByTestId } = renderWith({
+				items: [skill('tone', 'project'), skill('humanizer', 'recommended')],
+				categories: [...SKILL_CATEGORIES, 'recommended'],
+				hideEmptyCategories: true,
+			});
+
+			expect(getByTestId('tab-all').textContent).toContain('All (1)');
+			expect(getByTestId('tab-recommended').textContent).toContain('Recommended (1)');
+		});
+
 		it('hides the tab strip when only the all tab is left', () => {
 			const empty = renderWith({
 				items: [],
@@ -722,14 +835,25 @@ describe('ToolsConnectionModal', () => {
 		});
 	});
 
-	it('feeds every flattened row through to the scroller', async () => {
+	it('feeds every flattened row through to the scroller', () => {
 		const items = makeLargeMcpList(300);
-		const { getAllByTestId } = renderWith({ items, categories: ['mcp'] });
-
-		await waitFor(() => {
-			const rendered = getAllByTestId('tools-connection-row');
-			expect(rendered.length).toBe(300);
+		const { getAllByTestId } = renderModal({
+			props: { open: true, items, categories: ['mcp'] },
+			pinia: createTestingPinia(),
+			// Check the full list without mounting hundreds of row component trees.
+			global: {
+				stubs: {
+					ToolRow: {
+						props: ['item'],
+						template: '<div data-test-id="tools-connection-row">{{ item.title }}</div>',
+					},
+				},
+			},
 		});
+
+		expect(getAllByTestId('tools-connection-row').map((row) => row.textContent)).toEqual(
+			items.map((item) => item.title),
+		);
 	});
 
 	it('shows a loading screen instead of the list while loading', async () => {
@@ -747,5 +871,59 @@ describe('ToolsConnectionModal', () => {
 		await waitFor(() => {
 			expect(document.activeElement).toBe(getByPlaceholderText('Search all tools...'));
 		});
+	});
+});
+
+describe('tools-connection-modal slot contract', () => {
+	// Modules render this component from the component registry and rely on these names.
+	// A rename here breaks them with no type error, so this test pins the contract.
+	// `satisfies` checks the SDK type here, and the renderer checks the component props.
+	const contractProps = {
+		open: true,
+		items: [
+			{
+				id: 'workflow:wf-1',
+				kind: 'workflow',
+				category: 'workflows',
+				workflowId: 'wf-1',
+				title: 'Look up a customer',
+				status: 'none',
+			},
+		],
+		categories: ['workflows'],
+		createAction: { category: 'workflows', label: 'Create workflow', testId: 'contract-create' },
+		embedded: true,
+		showConnectActions: true,
+	} satisfies SlotToolsConnectionModalProps;
+
+	function renderContract() {
+		return renderModal({
+			props: contractProps,
+			slots: {
+				'row-footer': `<template #row-footer="{ item }">
+					<span data-test-id="contract-row-footer">{{ item.title }}</span>
+				</template>`,
+			},
+			pinia: createTestingPinia(),
+		});
+	}
+
+	it('emits connect, open-detail and create, and renders row-footer with the item', async () => {
+		const { getByTestId, getAllByTestId, emitted } = renderContract();
+
+		expect(getByTestId('contract-row-footer')).toHaveTextContent('Look up a customer');
+
+		await fireEvent.click(getAllByTestId('tools-connection-row-connect')[0]);
+		expect(emitted().connect?.[0]).toEqual([
+			expect.objectContaining({ workflowId: 'wf-1', kind: 'workflow' }),
+		]);
+
+		await fireEvent.click(getAllByTestId('tools-connection-row-main')[0]);
+		expect(emitted()['open-detail']?.[0]).toEqual([
+			expect.objectContaining({ workflowId: 'wf-1' }),
+		]);
+
+		await fireEvent.click(getByTestId('contract-create'));
+		expect(emitted().create?.[0]).toEqual(['workflows']);
 	});
 });

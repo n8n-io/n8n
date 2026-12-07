@@ -11,25 +11,33 @@ import { Telemetry } from './telemetry';
 import { wrapToolForApproval } from './tool';
 import type { VectorStore } from './vector-store';
 import {
+	createContextCueProvider,
+	type ContextCueProviderOptions,
+	type ContextCueSet,
+} from '../context-cues';
+import {
 	AgentRuntime,
 	type AgentRuntimeConfig,
+	type ContextCueProvider,
 	type VolatileInstructionsProvider,
 } from '../runtime/loop/agent-runtime';
 import { ensureUniqueMcpToolNames } from '../runtime/mcp/mcp-tool-resolver';
 import { RECALL_MEMORY_TOOL_NAME } from '../runtime/memory/episodic-memory';
 import { FLAG_MEMORY_TOOL_NAME } from '../runtime/memory/episodic-memory-capture';
-import type { ScopedMemoryTaskEvent } from '../runtime/memory/scoped-memory-task-runner';
+import type {
+	MemoryTaskEvent,
+	MemoryTaskInfo,
+	ScopedMemoryTaskEvent,
+} from '../runtime/memory/scoped-memory-task-runner';
 import { AgentMessageList } from '../runtime/model/message-list';
+import { resolveNativeToolDeferral } from '../runtime/model/model-factory';
 import type { FetchFn } from '../runtime/model/model-factory';
 import { mergeProviderOptions } from '../runtime/model/prompt-cache';
 import { AgentEventBus } from '../runtime/state/event-bus';
 import { RunStateManager } from '../runtime/state/run-state';
 import { assertFunctionId } from '../runtime/telemetry/function-id';
 import { deriveSubAgentTelemetry } from '../runtime/telemetry/sub-agent-telemetry';
-import {
-	LOAD_TOOL_TOOL_NAME,
-	SEARCH_TOOLS_TOOL_NAME,
-} from '../runtime/tools/deferred-tool-manager';
+import { CALL_TOOL_TOOL_NAME, FIND_TOOLS_TOOL_NAME } from '../runtime/tools/tool-catalog';
 import {
 	DELEGATE_SUB_AGENT_TOOL_NAME,
 	INLINE_SUB_AGENT_ID,
@@ -66,6 +74,7 @@ import type {
 	BuiltProviderTool,
 	BuiltTool,
 	BuiltTelemetry,
+	ToolCallInterceptor,
 	CheckpointStore,
 	ExecutionOptions,
 	FinishReason,
@@ -75,6 +84,7 @@ import type {
 	Provider,
 	PromptCachingConfig,
 	NativeToolDeferralConfig,
+	ToolDeferralConfig,
 	ReasoningLevel,
 	RunOptions,
 	StreamResult,
@@ -118,12 +128,62 @@ interface DeferredToolOptions {
 	search?: {
 		topK?: number;
 	};
+	/** Tool catalog mode: the tool group these tools are listed under. Default: `tools`. */
+	group?: string;
+	/** Tool catalog mode: one line on what the tool group holds, shown next to its tool names. */
+	groupDescription?: string;
 }
 
 type ActiveRuntime = {
 	runtime: AgentRuntime;
 	bus: AgentEventBus;
 };
+
+/** An observer or reflector task event, the kinds `memoryTaskObserver` reports. */
+function isObservationalMemoryTaskEvent(event: MemoryTaskEvent): event is ScopedMemoryTaskEvent {
+	return event.task.taskKind !== 'episodic';
+}
+
+/** True when every runtime drained before `timeoutMs` runs out. */
+async function settlesWithin(work: Promise<boolean[]>, timeoutMs: number): Promise<boolean> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const timedOut = new Promise<false>((resolve) => {
+		timer = setTimeout(() => resolve(false), timeoutMs);
+	});
+	try {
+		return await Promise.race([work.then((drained) => drained.every(Boolean)), timedOut]);
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+type MemoryTaskObserver =
+	| ((event: ScopedMemoryTaskEvent) => void)
+	| ((event: MemoryTaskEvent) => void);
+
+/** The `memoryTaskObserver` overloads take an observer of every task event
+ *  exactly when `includeEpisodic` is set. */
+function observesEpisodic(
+	_observer: MemoryTaskObserver,
+	options: { includeEpisodic?: boolean } | undefined,
+): _observer is (event: MemoryTaskEvent) => void {
+	return options?.includeEpisodic === true;
+}
+
+/** Drains of a finished run's background tasks before the agent stops waiting for them. */
+const MAX_SETTLE_DRAINS = 10;
+
+/** `Agent.waitForBackgroundTasks` ran out of time, or tasks kept scheduling more. Lists the memory tasks still in flight. */
+export class BackgroundTasksTimeoutError extends Error {
+	constructor(
+		readonly timeoutMs: number,
+		readonly inFlightTasks: MemoryTaskInfo[],
+	) {
+		const kinds = inFlightTasks.map((task) => `${task.taskKind} (${task.status})`).join(', ');
+		super(`Background tasks did not settle within ${timeoutMs}ms${kinds ? `: ${kinds}` : ''}`);
+		this.name = 'BackgroundTasksTimeoutError';
+	}
+}
 
 /**
  * Lightweight read-only view of an agent's configured state.
@@ -151,6 +211,7 @@ export interface AgentSnapshot {
 	/** The prompt caching config if set via `.promptCaching()`, otherwise null. */
 	promptCaching: PromptCachingConfig | null;
 	nativeToolDeferral: NativeToolDeferralConfig | null;
+	toolDeferral: ToolDeferralConfig | null;
 	/** Tool-call concurrency limit if set, otherwise null. */
 	toolCallConcurrency: number | null;
 }
@@ -190,6 +251,12 @@ export class Agent implements BuiltAgent, AgentBuilder {
 
 	private nativeToolDeferralConfig?: NativeToolDeferralConfig;
 
+	private toolDeferralConfig?: ToolDeferralConfig;
+
+	private deferredToolGroups: Record<string, string> = {};
+
+	private deferredToolGroupDescriptions: Record<string, string> = {};
+
 	private providerTools: BuiltProviderTool[] = [];
 
 	private skillSource?: RuntimeSkillSource;
@@ -200,7 +267,7 @@ export class Agent implements BuiltAgent, AgentBuilder {
 
 	private fileStoreValue?: BuiltFileStore;
 
-	private onMemoryTaskEvent?: (event: ScopedMemoryTaskEvent) => void;
+	private onMemoryTaskEvent?: (event: MemoryTaskEvent) => void;
 
 	// TODO: Guardrails are accepted by the builder API for forward
 	// compatibility but not yet wired to the runtime.
@@ -220,9 +287,13 @@ export class Agent implements BuiltAgent, AgentBuilder {
 
 	private reasoningLevel?: ReasoningLevel;
 
+	private maxOutputTokensLimit?: number;
+
 	private promptCachingConfig?: PromptCachingConfig;
 
 	private concurrencyValue?: number;
+
+	private toolCallInterceptorValue?: ToolCallInterceptor;
 
 	private telemetryBuilder?: Telemetry;
 
@@ -241,6 +312,8 @@ export class Agent implements BuiltAgent, AgentBuilder {
 
 	private volatileInstructionsProviderValue?: VolatileInstructionsProvider;
 
+	private contextCueProviders: ContextCueProvider[] = [];
+
 	private defaultExecutionOptions?: ExecutionOptions;
 
 	private buildPromise: Promise<AgentRuntimeConfig> | undefined;
@@ -248,6 +321,9 @@ export class Agent implements BuiltAgent, AgentBuilder {
 	private agentHandlers = new Map<AgentEvent, Set<AgentEventHandler>>();
 
 	private activeRuntimes = new Set<ActiveRuntime>();
+
+	/** Finished runtimes whose background tasks have not settled yet. */
+	private settlingRuntimes = new Set<AgentRuntime>();
 
 	private workspaceInstance?: Workspace;
 
@@ -269,10 +345,10 @@ export class Agent implements BuiltAgent, AgentBuilder {
 	 * @example
 	 * ```typescript
 	 * // Typed form — enables provider-specific config on .thinking() etc.
-	 * agent.model('anthropic', 'claude-sonnet-4-5')
+	 * agent.model('anthropic', 'claude-sonnet-5-5')
 	 *
 	 * // Untyped form — backwards compatible
-	 * agent.model('anthropic/claude-sonnet-4-5')
+	 * agent.model('anthropic/claude-sonnet-5-5')
 	 * ```
 	 */
 	model(providerOrIdOrConfig: string | ModelConfig, modelName?: string): this {
@@ -318,6 +394,24 @@ export class Agent implements BuiltAgent, AgentBuilder {
 		return this;
 	}
 
+	/** Add a provider of context cues that the runtime appends to the conversation before each model call. */
+	contextCueProvider(provider: ContextCueProvider): this {
+		this.contextCueProviders.push(provider);
+		return this;
+	}
+
+	/**
+	 * Add skill-scoped context cues. Before each model call, the runtime
+	 * retrieves the cues that match the current step and adds them to the conversation.
+	 * Without an embedding model, retrieval uses BM25.
+	 */
+	contextCues(
+		sets: readonly ContextCueSet[],
+		options: Omit<ContextCueProviderOptions, 'sets'> = {},
+	): this {
+		return this.contextCueProvider(createContextCueProvider({ ...options, sets }));
+	}
+
 	/** Add a tool to the agent's capabilities. Accepts a built tool or a Tool builder (which will be built automatically). Can also accept an array of tools. */
 	tool(t: ToolParameter | ToolParameter[]): this {
 		const tools = Array.isArray(t) ? t : [t];
@@ -337,19 +431,33 @@ export class Agent implements BuiltAgent, AgentBuilder {
 		return this.tool(store.asTool(options));
 	}
 
-	/** Use provider tool search when the model and endpoint support it. */
+	/** Set which tools stay eager under provider tool search, the default deferral mode. */
 	nativeToolDeferral(config: NativeToolDeferralConfig): this {
 		this.nativeToolDeferralConfig = { eagerToolNames: [...config.eagerToolNames] };
 		return this;
 	}
 
-	/** Add tools that are searchable through `search_tools` and activated on demand with `load_tool`. */
+	/**
+	 * Choose how deferred tools reach the model. `provider` (default) uses the
+	 * provider's tool search when the model supports it. `tool-catalog` lists tool
+	 * names in the prompt and runs them through `find_tools` and `call_tool`.
+	 */
+	toolDeferral(config: ToolDeferralConfig): this {
+		this.toolDeferralConfig = { mode: config.mode };
+		return this;
+	}
+
+	/** Add tools that the model discovers on demand. See `toolDeferral()` for how. */
 	deferredTool(t: ToolParameter | ToolParameter[], options?: DeferredToolOptions): this {
 		const tools = Array.isArray(t) ? t : [t];
 		for (const tool of tools) {
 			const built = 'build' in tool ? tool.build() : tool;
 			this.assertReservedSdkBuiltInToolName(built);
 			this.deferredTools.push(built);
+			if (options?.group) this.deferredToolGroups[built.name] = options.group;
+		}
+		if (options?.group && options.groupDescription) {
+			this.deferredToolGroupDescriptions[options.group] = options.groupDescription;
 		}
 		if (options?.search?.topK !== undefined) {
 			this.deferredToolSearchTopK = options.search.topK;
@@ -418,9 +526,25 @@ export class Agent implements BuiltAgent, AgentBuilder {
 		return this;
 	}
 
-	/** Observe observational-memory background task lifecycle (observer/reflector). */
-	memoryTaskObserver(observer: (event: ScopedMemoryTaskEvent) => void): this {
-		this.onMemoryTaskEvent = observer;
+	/**
+	 * Observe the lifecycle of background memory tasks. By default only the
+	 * observational-memory tasks (observer, reflector). With `includeEpisodic`,
+	 * also episodic memory processing (`taskKind: 'episodic'`). A second call
+	 * replaces the observer.
+	 */
+	memoryTaskObserver(observer: (event: ScopedMemoryTaskEvent) => void): this;
+	memoryTaskObserver(
+		observer: (event: MemoryTaskEvent) => void,
+		options: { includeEpisodic: true },
+	): this;
+	memoryTaskObserver(observer: MemoryTaskObserver, options?: { includeEpisodic?: boolean }): this {
+		if (observesEpisodic(observer, options)) {
+			this.onMemoryTaskEvent = observer;
+		} else {
+			this.onMemoryTaskEvent = (event) => {
+				if (isObservationalMemoryTaskEvent(event)) observer(event);
+			};
+		}
 		return this;
 	}
 
@@ -466,7 +590,7 @@ export class Agent implements BuiltAgent, AgentBuilder {
 	 * @example
 	 * ```typescript
 	 * const agent = new Agent('assistant')
-	 *   .model('anthropic/claude-sonnet-4-5')
+	 *   .model('anthropic/claude-sonnet-5-5')
 	 *   .instructions('...')
 	 *   .tool(dangerousTool) // has .suspend() / .resume()
 	 *   .checkpoint('memory');
@@ -491,7 +615,7 @@ export class Agent implements BuiltAgent, AgentBuilder {
 	 * @example
 	 * ```typescript
 	 * const agent = new Agent('extractor')
-	 *   .model('anthropic/claude-sonnet-4-5')
+	 *   .model('anthropic/claude-sonnet-5-5')
 	 *   .instructions('Extract structured data.')
 	 *   .structuredOutput(z.object({
 	 *     code: z.string(),
@@ -513,10 +637,10 @@ export class Agent implements BuiltAgent, AgentBuilder {
 	 *
 	 * @example
 	 * ```typescript
-	 * // Anthropic — budgetTokens
+	 * // Anthropic — adaptive thinking
 	 * new Agent('thinker')
-	 *   .model('anthropic', 'claude-sonnet-4-5')
-	 *   .thinking('anthropic', { budgetTokens: 5000 })
+	 *   .model('anthropic', 'claude-sonnet-5-5')
+	 *   .thinking('anthropic', { mode: 'adaptive', effort: 'high' })
 	 *
 	 * // OpenAI — reasoningEffort
 	 * new Agent('thinker')
@@ -535,12 +659,24 @@ export class Agent implements BuiltAgent, AgentBuilder {
 	 * @example
 	 * ```typescript
 	 * new Agent('thinker')
-	 *   .model('anthropic', 'claude-sonnet-4-5')
+	 *   .model('anthropic', 'claude-sonnet-5-5')
 	 *   .reasoning('high')
 	 * ```
 	 */
 	reasoning(level: ReasoningLevel = 'medium'): this {
 		this.reasoningLevel = level;
+		return this;
+	}
+
+	/**
+	 * Set the output token limit of each model call. A sub-agent can run another
+	 * model, so it does not inherit the limit.
+	 */
+	maxOutputTokens(limit: number): this {
+		if (!Number.isInteger(limit) || limit < 1) {
+			throw new Error('maxOutputTokens must be a positive integer');
+		}
+		this.maxOutputTokensLimit = limit;
 		return this;
 	}
 
@@ -554,7 +690,7 @@ export class Agent implements BuiltAgent, AgentBuilder {
 	 * @example
 	 * ```typescript
 	 * new Agent('assistant')
-	 *   .model('anthropic/claude-sonnet-4-5')
+	 *   .model('anthropic/claude-sonnet-5-5')
 	 *   .promptCaching()
 	 *   .instructions(LONG_SYSTEM_PROMPT);
 	 * ```
@@ -597,6 +733,15 @@ export class Agent implements BuiltAgent, AgentBuilder {
 		return this;
 	}
 
+	/**
+	 * Run a function around every tool handler, including MCP tools and the
+	 * tools of inline sub-agents. A host uses it to guard or redirect tool calls.
+	 */
+	toolCallInterceptor(interceptor: ToolCallInterceptor): this {
+		this.toolCallInterceptorValue = interceptor;
+		return this;
+	}
+
 	private readonly prewarmWorkspace = (): void => {
 		this.workspaceInstance?.prewarm();
 	};
@@ -608,6 +753,11 @@ export class Agent implements BuiltAgent, AgentBuilder {
 	workspace(ws: Workspace): this {
 		this.workspaceInstance = ws;
 		return this;
+	}
+
+	/** The workspace attached with {@link workspace}, if any. */
+	getWorkspace(): Workspace | undefined {
+		return this.workspaceInstance;
 	}
 
 	/**
@@ -658,6 +808,15 @@ export class Agent implements BuiltAgent, AgentBuilder {
 	 * hosts can show the user that an MCP server was unavailable without
 	 * aborting inference.
 	 */
+	/**
+	 * Resolve the tools of every attached MCP client, with the names that the
+	 * built agent gives them. Servers that fail to connect are skipped.
+	 */
+	async listMcpTools(): Promise<BuiltTool[]> {
+		const mcpToolLists = await Promise.all(this.mcpClients.map(async (c) => await c.listTools()));
+		return ensureUniqueMcpToolNames(mcpToolLists.flat());
+	}
+
 	getMcpConnectionFailures(): McpConnectionFailedEvent[] {
 		return [
 			...this.mcpClients.flatMap((c) => [...c.getConnectionFailures()]),
@@ -672,7 +831,7 @@ export class Agent implements BuiltAgent, AgentBuilder {
 	 * @example
 	 * ```typescript
 	 * const agent = new Agent('assistant')
-	 *   .model('anthropic/claude-sonnet-4-5')
+	 *   .model('anthropic/claude-sonnet-5-5')
 	 *   .instructions('You are a helpful assistant.')
 	 *   .configuration({ maxIterations: 5 });
 	 *
@@ -764,6 +923,7 @@ export class Agent implements BuiltAgent, AgentBuilder {
 			nativeToolDeferral: this.nativeToolDeferralConfig
 				? { eagerToolNames: [...this.nativeToolDeferralConfig.eagerToolNames] }
 				: null,
+			toolDeferral: this.toolDeferralConfig ? { ...this.toolDeferralConfig } : null,
 			toolCallConcurrency: this.concurrencyValue ?? null,
 		};
 	}
@@ -1019,7 +1179,54 @@ export class Agent implements BuiltAgent, AgentBuilder {
 	private async cleanupRuntime(active: ActiveRuntime): Promise<void> {
 		if (!this.activeRuntimes.delete(active)) return;
 		active.bus.dispose();
-		await active.runtime.dispose();
+		this.settlingRuntimes.add(active.runtime);
+		try {
+			await active.runtime.dispose();
+		} finally {
+			void this.settleRuntime(active.runtime);
+		}
+	}
+
+	/** Forget a finished runtime once its background tasks have drained. A drain
+	 *  that gave up with tasks left is retried; each round awaits those tasks.
+	 *  Tasks that keep scheduling more past `MAX_SETTLE_DRAINS` are let go, so
+	 *  the runtime is not kept forever.
+	 *  Runs detached, so a failed drain must not become an unhandled rejection. */
+	private async settleRuntime(runtime: AgentRuntime): Promise<void> {
+		try {
+			for (let drain = 0; drain < MAX_SETTLE_DRAINS; drain++) {
+				// Until it drains, the runtime stays visible to `waitForBackgroundTasks`.
+				if (await runtime.waitForBackgroundTasks()) return;
+			}
+		} catch {
+			// Nothing left to wait for once the drain itself failed.
+		} finally {
+			this.settlingRuntimes.delete(runtime);
+		}
+	}
+
+	/**
+	 * Wait until every background task of this agent's runs has settled: title
+	 * generation, observer and reflector cycles, and episodic memory
+	 * processing. Covers runs that already returned, and the tasks runs still
+	 * in progress have already queued; it does not wait for a run in progress
+	 * to queue more, so call it after the runs it should cover returned.
+	 * Unlike `close()`, nothing is disposed: the agent keeps working.
+	 *
+	 * @throws BackgroundTasksTimeoutError when tasks are still running after
+	 * `timeoutMs`, listing the memory tasks in flight.
+	 */
+	async waitForBackgroundTasks({ timeoutMs }: { timeoutMs: number }): Promise<void> {
+		const runtimes = [
+			...[...this.activeRuntimes].map(({ runtime }) => runtime),
+			...this.settlingRuntimes,
+		];
+		const drained = Promise.all(
+			runtimes.map(async (runtime) => await runtime.waitForBackgroundTasks()),
+		);
+		if (await settlesWithin(drained, timeoutMs)) return;
+		const inFlight = runtimes.flatMap((runtime) => runtime.getInFlightMemoryTasks());
+		throw new BackgroundTasksTimeoutError(timeoutMs, inFlight);
 	}
 
 	private toMessages(input: string | AgentMessage[]): AgentMessage[] {
@@ -1061,9 +1268,7 @@ export class Agent implements BuiltAgent, AgentBuilder {
 			);
 		}
 
-		// Resolve tools from all MCP clients.
-		const mcpToolLists = await Promise.all(this.mcpClients.map(async (c) => await c.listTools()));
-		const mcpTools = ensureUniqueMcpToolNames(mcpToolLists.flat());
+		const mcpTools = await this.listMcpTools();
 		const mcpConnectionFailures = this.getMcpConnectionFailures();
 
 		// Detect collisions between direct, deferred, and MCP tools.
@@ -1076,8 +1281,8 @@ export class Agent implements BuiltAgent, AgentBuilder {
 
 		const staticNames = new Set(finalStaticTools.map((t) => t.name));
 		const reservedDeferredToolNames = new Set([
-			SEARCH_TOOLS_TOOL_NAME,
-			LOAD_TOOL_TOOL_NAME,
+			FIND_TOOLS_TOOL_NAME,
+			CALL_TOOL_TOOL_NAME,
 			...RUNTIME_SKILL_TOOL_NAMES,
 		]);
 		const deferredNames = new Set<string>();
@@ -1096,6 +1301,24 @@ export class Agent implements BuiltAgent, AgentBuilder {
 			throw new Error(
 				`Deferred tool name collision — the following tool names resolve to duplicates or reserved tools: ${deferredCollisions.join(', ')}`,
 			);
+		}
+
+		// The tool catalog adds find_tools and call_tool, and would silently replace a direct
+		// or MCP tool with the same name. Provider tool search adds neither.
+		const usesToolCatalog =
+			this.toolDeferralConfig?.mode === 'tool-catalog' ||
+			!this.modelConfig ||
+			resolveNativeToolDeferral(this.modelConfig) === undefined;
+		if (finalDeferredTools.length > 0 && usesToolCatalog) {
+			const toolCatalogNames = new Set([FIND_TOOLS_TOOL_NAME, CALL_TOOL_TOOL_NAME]);
+			const reserved = [...finalStaticTools, ...mcpTools]
+				.filter((t) => toolCatalogNames.has(t.name))
+				.map((t) => t.name);
+			if (reserved.length > 0) {
+				throw new Error(
+					`Tool name collision — the following tool names are reserved for the tool catalog: ${reserved.join(', ')}`,
+				);
+			}
 		}
 
 		const collisions = mcpTools
@@ -1128,7 +1351,15 @@ export class Agent implements BuiltAgent, AgentBuilder {
 
 		let instructions = this.instructionsText;
 		if (this.skillSource) {
-			instructions = appendSkillCatalogToInstructions(instructions, this.skillSource.registry);
+			const dynamicIds = new Set(this.skillSource.dynamicCatalog?.skillIds);
+			instructions = appendSkillCatalogToInstructions(instructions, {
+				...this.skillSource.registry,
+				skills: this.skillSource.registry.skills.filter(
+					(skill) =>
+						!dynamicIds.has(skill.id) &&
+						(!skill.parents || skill.parents.some((parentId) => !dynamicIds.has(parentId))),
+				),
+			});
 		}
 		if (this.workspaceInstance) {
 			const wsInstructions = this.workspaceInstance.getInstructions();
@@ -1186,9 +1417,16 @@ export class Agent implements BuiltAgent, AgentBuilder {
 			checkpointStorage: this.checkpointStore,
 			thinking: this.thinkingConfig,
 			reasoning: this.reasoningLevel,
+			maxOutputTokens: this.maxOutputTokensLimit,
 			promptCaching: this.promptCachingConfig,
 			nativeToolDeferral: this.nativeToolDeferralConfig,
+			toolDeferral: this.toolDeferralConfig,
+			deferredToolGroups: this.deferredToolGroups,
+			deferredToolGroupDescriptions: this.deferredToolGroupDescriptions,
 			toolCallConcurrency: this.concurrencyValue,
+			...(this.toolCallInterceptorValue !== undefined
+				? { toolCallInterceptor: this.toolCallInterceptorValue }
+				: {}),
 			titleGeneration: memoryConfig?.titleGeneration,
 			telemetry: this.telemetryConfig ?? (await this.telemetryBuilder?.build()),
 			modelCost,
@@ -1197,6 +1435,9 @@ export class Agent implements BuiltAgent, AgentBuilder {
 			...(mcpConnectionFailures.length > 0 ? { mcpConnectionFailures } : {}),
 			...(this.volatileInstructionsProviderValue
 				? { volatileInstructionsProvider: this.volatileInstructionsProviderValue }
+				: {}),
+			...(this.contextCueProviders.length > 0
+				? { contextCueProviders: [...this.contextCueProviders] }
 				: {}),
 		};
 	}
@@ -1339,12 +1580,19 @@ export class Agent implements BuiltAgent, AgentBuilder {
 				instructionProviderOptions: this.instructionProviderOpts,
 				promptCaching: this.promptCachingConfig,
 				nativeToolDeferral: this.nativeToolDeferralConfig,
+				toolDeferral: this.toolDeferralConfig,
+				deferredToolGroups: this.deferredToolGroups,
+				deferredToolGroupDescriptions: this.deferredToolGroupDescriptions,
 				runState: options.runState,
 				...(childThinkingConfig !== undefined ? { thinking: childThinkingConfig } : {}),
 				...(this.reasoningLevel !== undefined ? { reasoning: this.reasoningLevel } : {}),
 				...(telemetry !== undefined ? { telemetry } : {}),
 				...(options.toolCallConcurrency !== undefined
 					? { toolCallConcurrency: options.toolCallConcurrency }
+					: {}),
+				// Children run under the parent's guard, like the model transport above.
+				...(this.toolCallInterceptorValue !== undefined
+					? { toolCallInterceptor: this.toolCallInterceptorValue }
 					: {}),
 			});
 
@@ -1356,6 +1604,9 @@ export class Agent implements BuiltAgent, AgentBuilder {
 					...(telemetry !== undefined ? { telemetry } : {}),
 					...(request.parentExecutionCounter !== undefined
 						? { executionCounter: request.parentExecutionCounter }
+						: {}),
+					...(request.parentHostContext !== undefined
+						? { hostContext: request.parentHostContext }
 						: {}),
 				};
 				const resultStream = resume

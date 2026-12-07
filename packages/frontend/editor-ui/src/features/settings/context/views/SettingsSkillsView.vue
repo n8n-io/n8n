@@ -1,39 +1,65 @@
 <script lang="ts" setup>
-import { computed, onMounted, ref } from 'vue';
+import {
+	defineAsyncComponent,
+	computed,
+	h,
+	nextTick,
+	onBeforeUnmount,
+	onMounted,
+	ref,
+	useCssModule,
+	useTemplateRef,
+	watch,
+} from 'vue';
+import { useUsersStore } from '@n8n/stores/users.store';
+import { useRBACStore } from '@n8n/stores/rbac.store';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRoute, useRouter } from 'vue-router';
-import { useDebounceFn } from '@vueuse/core';
+import { useDebounceFn, useLocalStorage, whenever } from '@vueuse/core';
 import { saveAs } from 'file-saver';
+import { validate as validateUuid } from 'uuid';
 import {
 	MCP_SKILLS_EXTENSION_FLAG,
 	SKILLS_SORT_OPTIONS,
 	skillScopeSchema,
+	skillSourceDeleteBlockSchema,
 	type AgentSkill,
 	type SkillCreateMethod,
 	type SkillAgentOption,
 	type SkillDetail,
 	type SkillListItem,
+	type SkillSourceListItem,
+	type SkillTelemetryContext,
 	type SkillUserDto,
+	type SkillCatalogEntry,
 } from '@n8n/api-types';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import { getDebounceTime } from '@n8n/composables/useDebounce';
 import { ResponseError } from '@n8n/rest-api-client';
+import { isRecord } from '@n8n/utils/is-record';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import {
 	N8nActionDropdown,
 	N8nButton,
-	N8nHeading,
+	N8nCallout,
+	N8nCheckbox,
+	N8nEnterpriseReadinessBadge,
 	N8nIcon,
 	N8nInput,
 	N8nInputLabel,
-	N8nOption,
-	N8nSelect,
+	N8nPopover,
 	N8nSettingsLayout,
 	N8nSettingsPageHeader,
+	N8nSwitch,
 	N8nText,
+	N8nTabs,
+	N8nTooltip,
 } from '@n8n/design-system';
-import type { ActionDropdownItem, TableOptions } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import type { ActionDropdownItem } from '@n8n/design-system';
+import type { TableOptions } from '@n8n/design-system/legacy';
 
 import ResourceFiltersDropdown from '@/app/components/forms/ResourceFiltersDropdown.vue';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
@@ -42,8 +68,19 @@ import { useMessage } from '@/app/composables/useMessage';
 import { DEBOUNCE_TIME, MODAL_CONFIRM, VIEWS } from '@/app/constants';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { useUIStore } from '@/app/stores/ui.store';
-import { useAssistantSkillsExperiment } from '@/experiments/assistantSkills/useAssistantSkillsExperiment';
+import RecommendedSkillCards from '@/experiments/recommendedSkills/components/RecommendedSkillCards.vue';
+import RecommendedSkillsDialog from '@/experiments/recommendedSkills/components/RecommendedSkillsDialog.vue';
+import type { RecommendedSkillSelection } from '@/experiments/recommendedSkills/recommendedSkills';
+import {
+	type RecommendedSkillsEntryPoint,
+	useRecommendedSkillsExperiment,
+} from '@/experiments/recommendedSkills/useRecommendedSkillsExperiment';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
+import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
+import {
+	AgentSkillImportError,
+	useAgentSkillImport,
+} from '@/features/agents/composables/useAgentSkillImport';
 import { AGENT_SKILL_MODAL_KEY } from '@/features/agents/constants';
 import { isSkillNameTakenError } from '@/features/agents/utils/agentSkill';
 import { exportAgentSkill } from '@/features/agents/utils/agentSkillExport';
@@ -53,21 +90,33 @@ import type {
 	AgentSkillModalScopeOption,
 } from '@/features/agents/components/AgentSkillModal.vue';
 
+import SkillSourceMoveDialog from '../components/SkillSourceMoveDialog.vue';
+import SkillSourceUpdatesDialog from '../components/SkillSourceUpdatesDialog.vue';
 import SkillSourceConnectDialog, {
 	type SkillSourceConnected,
+	type SkillSourcePreset,
 } from '../components/SkillSourceConnectDialog.vue';
 import SkillsTable from '../components/SkillsTable.vue';
-import { useSkillSyncFlag } from '../composables/useSkillSyncFlag';
-import { CONTEXT_DEFAULT_SORT_BY, SKILLS_DEFAULT_PAGE_SIZE } from '../context.constants';
+import SkillSourceDeleteDialog from '../components/SkillSourceDeleteDialog.vue';
+import SkillSourceCredentialDialog from '../components/SkillSourceCredentialDialog.vue';
+import { useSkillSyncEnabled, useSkillSyncFlag } from '../composables/useSkillSyncFlag';
+import {
+	CONTEXT_DEFAULT_SORT_BY,
+	PREFERENCES_PAGE_SIZES,
+	SKILLS_DEFAULT_PAGE_SIZE,
+} from '../context.constants';
 import {
 	canWriteInstanceSkillScope,
 	canWriteProjectSkillScope,
+	getSkillCatalogTargets,
 	keepSortOnClear,
 	preferenceUserName,
 	toSortOption,
 } from '../context.utils';
 import type { SkillListQuery } from '../skills.api';
 import { useSkillsStore } from '../skills.store';
+import { useSkillTelemetry } from '@/features/settings/context/skills.telemetry';
+import { sourceLineOf } from '../skillSourceReview.utils';
 import {
 	PROJECT_SCOPE_PREFIX,
 	parseScope,
@@ -84,12 +133,18 @@ type SkillFilters = {
 	scope: string;
 	agentId: string;
 	createdById: string;
+	sourceIds: string[];
 };
 
-const FILTER_KEYS: Array<keyof SkillFilters> = ['scope', 'agentId', 'createdById'];
-const NO_FILTERS: SkillFilters = { scope: '', agentId: '', createdById: '' };
+const FILTER_KEYS: Array<keyof SkillFilters> = ['scope', 'agentId', 'createdById', 'sourceIds'];
+const NO_FILTERS: SkillFilters = { scope: '', agentId: '', createdById: '', sourceIds: [] };
+
+const SkillCatalog = defineAsyncComponent(
+	async () => await import('@/features/settings/context/catalog/SkillCatalog.vue'),
+);
 
 const i18n = useI18n();
+const $style = useCssModule();
 const router = useRouter();
 const route = useRoute();
 const documentTitle = useDocumentTitle();
@@ -97,21 +152,133 @@ const message = useMessage();
 const uiStore = useUIStore();
 const projectsStore = useProjectsStore();
 const skillsStore = useSkillsStore();
-const { isEnabled: assistantSkillsEnabled } = useAssistantSkillsExperiment();
+const settingsStore = useSettingsStore();
+const sourceControlStore = useSourceControlStore();
+const isProtectedInstance = computed(() => sourceControlStore.preferences.branchReadOnly);
+const assistantSkillsEnabled = computed(
+	() => settingsStore.moduleSettings['instance-ai']?.enabled === true,
+);
 const posthogStore = usePostHog();
 const { deleteBlockedReason } = useSkillDeleteRule();
 const telemetry = useTelemetry();
+const skillTelemetry = useSkillTelemetry(route.query.skillsFrom);
 const { showError, showMessage } = useToast();
 const { scopeDisplay } = useSkillScopeDisplay();
 const { failedSkillReason, reasonText } = useSkillSourceReasons();
-const skillSyncEnabled = useSkillSyncFlag();
-const connectOpen = ref(false);
+const skillSyncFlagEnabled = useSkillSyncFlag();
+const skillSyncEnabled = useSkillSyncEnabled();
+const rbacStore = useRBACStore();
+const canManageSkillSync = computed(
+	() => skillSyncFlagEnabled.value && rbacStore.hasScope('skill:manage'),
+);
+const skillSyncManagedByEnv = computed(
+	() => settingsStore.moduleSettings.skills?.skillSyncManagedByEnv === true,
+);
+const skillSyncSaving = ref(false);
 
-const tableOptions = ref<TableOptions>({
+async function isSkillSyncTurnedOff() {
+	await settingsStore.getModuleSettings().catch(() => undefined);
+	return !skillSyncEnabled.value;
+}
+
+async function onSkillSyncEnabledChange(enabled: boolean) {
+	skillSyncSaving.value = true;
+	try {
+		await skillsStore.setSkillSyncEnabled(enabled);
+	} catch (error) {
+		showError(error, i18n.baseText('settings.context.skills.skillSync.saveError'));
+	} finally {
+		skillSyncSaving.value = false;
+	}
+}
+const {
+	showRecommendedSkills,
+	showDiscovery,
+	hasVariant: hasRecommendedSkillsVariant,
+	trackExposure: trackRecommendedSkillsExposure,
+	trackSkillAdded: trackRecommendedSkillAdded,
+	forgetDeletedSkill: forgetDeletedRecommendedSkill,
+} = useRecommendedSkillsExperiment();
+const catalogTargets = computed(getSkillCatalogTargets);
+const catalogEnabled = computed(
+	() => skillSyncEnabled.value && showDiscovery.value && catalogTargets.value.length > 0,
+);
+const connectOpen = ref(false);
+const catalogPreset = ref<SkillSourcePreset>();
+const catalogSourcesState = ref<'loading' | 'ready' | 'error'>('loading');
+const connectTelemetry = ref<SkillTelemetryContext>();
+const activeView = computed(() =>
+	catalogEnabled.value &&
+	(route.query.view === 'discover' || typeof route.query.catalogSkill === 'string')
+		? 'discover'
+		: 'installed',
+);
+const catalogDetailOpen = computed(
+	() => catalogEnabled.value && activeView.value === 'discover' && !!route.query.catalogSkill,
+);
+const viewTabs = computed(() => [
+	{ value: 'installed', label: i18n.baseText('settings.context.skills.catalog.installed') },
+	{ value: 'discover', label: i18n.baseText('settings.context.skills.catalog.discover') },
+]);
+
+async function onViewChange(view: string) {
+	if (view === activeView.value) return;
+	await router.push({ query: { view } });
+}
+
+function onCatalogSelect(entry: SkillCatalogEntry) {
+	if (uploadBusy.value) return;
+	dropPendingUpload();
+	connectTelemetry.value = skillTelemetry.startAdding('discover_detail', {
+		catalog_skill_id: entry.id,
+	});
+	catalogPreset.value = {
+		name: entry.name,
+		description: i18n.baseText(entry.descriptionKey),
+		url: entry.url,
+		location: entry.location,
+	};
+	connectOpen.value = true;
+}
+
+const movingSource = ref<SkillSourceListItem | null>(null);
+const recommendedOpen = ref(false);
+const sourceToDelete = ref<SkillSourceListItem>();
+const sourceToReplaceCredential = ref<SkillSourceListItem>();
+
+const usersStore = useUsersStore();
+const defaultTableOptions: TableOptions = {
 	page: 0,
 	itemsPerPage: SKILLS_DEFAULT_PAGE_SIZE,
 	sortBy: CONTEXT_DEFAULT_SORT_BY,
-});
+};
+const tableOptions = useLocalStorage<TableOptions>(
+	() => `n8n-skills-pagination:${usersStore.currentUserId ?? 'anonymous'}`,
+	{ ...defaultTableOptions },
+	{
+		// Another tab must not move this table while the user reads it.
+		listenToStorageChanges: false,
+		serializer: {
+			read(value) {
+				const saved: unknown = JSON.parse(value);
+				if (!isRecord(saved)) return { ...defaultTableOptions };
+				return {
+					page:
+						typeof saved.page === 'number' && Number.isSafeInteger(saved.page) && saved.page >= 0
+							? saved.page
+							: 0,
+					itemsPerPage:
+						typeof saved.itemsPerPage === 'number' &&
+						PREFERENCES_PAGE_SIZES.includes(saved.itemsPerPage)
+							? saved.itemsPerPage
+							: SKILLS_DEFAULT_PAGE_SIZE,
+					sortBy: CONTEXT_DEFAULT_SORT_BY,
+				};
+			},
+			write: ({ page, itemsPerPage }) => JSON.stringify({ page, itemsPerPage }),
+		},
+	},
+);
 const search = ref('');
 const filters = ref<SkillFilters>({ ...NO_FILTERS });
 const agentOptions = ref<SkillAgentOption[]>([]);
@@ -154,6 +321,21 @@ function creatorLabel(creator: SkillUserDto): string {
 	return preferenceUserName(creator) || creator.id;
 }
 
+const sourceFilterOptions = computed(() =>
+	skillsStore.sources
+		.map((source) => {
+			const { label: scope } = scopeDisplay({
+				...source,
+				scope: source.projectId ? 'project' : 'instance',
+			});
+			return {
+				value: source.id,
+				label: `${sourceLineOf(source)} · ${scope}`,
+			};
+		})
+		.sort((a, b) => a.label.localeCompare(b.label)),
+);
+
 function scopeQuery(scope: string): Pick<SkillListQuery, 'scope'> {
 	const parsed = skillScopeSchema.safeParse(scope);
 	return parsed.success ? { scope: parsed.data } : {};
@@ -163,7 +345,7 @@ function scopeQuery(scope: string): Pick<SkillListQuery, 'scope'> {
 // describe the matching skills, and the page is the only slice the browser holds.
 function listQuery(page: number, itemsPerPage: number): SkillListQuery {
 	const term = search.value.trim();
-	const { scope, agentId, createdById } = filters.value;
+	const { scope, agentId, createdById, sourceIds } = filters.value;
 	const sortBy = toSortOption(tableOptions.value.sortBy, SKILLS_SORT_OPTIONS);
 	return {
 		skip: page * itemsPerPage,
@@ -173,6 +355,17 @@ function listQuery(page: number, itemsPerPage: number): SkillListQuery {
 		...(agentId ? { agentId } : {}),
 		...(createdById ? { createdById } : {}),
 		...(sortBy ? { sortBy } : {}),
+		// With Skill Sync, each source heads its synced skills.
+		...(skillSyncEnabled.value
+			? {
+					groupBy: 'source' as const,
+					page,
+					...(sourceIds.length > 0 ? { sourceIds: sourceIds.join(',') } : {}),
+					...(collapsedSourceIds.value.length > 0
+						? { collapsedSourceIds: collapsedSourceIds.value.join(',') }
+						: {}),
+				}
+			: {}),
 	};
 }
 
@@ -181,6 +374,7 @@ function listQuery(page: number, itemsPerPage: number): SkillListQuery {
  * that the user may write to.
  */
 const scopeOptions = computed<AgentSkillModalScopeOption[]>(() => {
+	if (isProtectedInstance.value) return [];
 	const options: AgentSkillModalScopeOption[] = [];
 	if (canWriteInstanceSkillScope()) {
 		options.push({
@@ -196,6 +390,7 @@ const scopeOptions = computed<AgentSkillModalScopeOption[]>(() => {
 			value: `${PROJECT_SCOPE_PREFIX}${personalProject.id}`,
 			label: i18n.baseText('settings.context.skills.scope.personalProject'),
 			icon: 'user',
+			projectIcon: personalProject.icon,
 			target: { projectId: personalProject.id },
 		});
 	}
@@ -205,29 +400,56 @@ const scopeOptions = computed<AgentSkillModalScopeOption[]>(() => {
 			value: `${PROJECT_SCOPE_PREFIX}${project.id}`,
 			label: project.name ?? project.id,
 			icon: 'layers',
+			projectIcon: project.icon,
 			target: { projectId: project.id },
 		});
 	}
 	return options;
 });
 
+const catalogScopeOptions = computed(() => {
+	if (catalogSourcesState.value !== 'ready') return [];
+	const installedScopes = skillsStore.sources
+		.filter((source) =>
+			source.catalogSkills?.some((skill) => skill.catalogSkillId === route.query.catalogSkill),
+		)
+		.map((source) => source.projectId);
+	if (installedScopes.includes(null)) return [];
+	return scopeOptions.value.filter(
+		({ target }) =>
+			target &&
+			catalogTargets.value.includes(target.projectId) &&
+			!installedScopes.includes(target.projectId),
+	);
+});
+
 // Only the newest load updates the page state, so a slow earlier search cannot win.
 const { next: nextLoad } = useLatestFetch();
 
-async function load() {
+async function load(focusSourceId?: string) {
 	const isLatest = nextLoad();
 	const { page = 0, itemsPerPage = SKILLS_DEFAULT_PAGE_SIZE } = tableOptions.value;
-	const query = listQuery(page, itemsPerPage);
+	const query = { ...listQuery(page, itemsPerPage), ...(focusSourceId ? { focusSourceId } : {}) };
 	// Sort and paging do not narrow the list, so they do not count as filters.
-	const filtered = [query.search, query.scope, query.agentId, query.createdById].some(
-		(value) => value !== undefined,
-	);
+	const filtered = [
+		query.search,
+		query.scope,
+		query.agentId,
+		query.createdById,
+		query.sourceIds,
+	].some((value) => value !== undefined);
 	try {
 		await skillsStore.fetchSkills(query);
 		if (!isLatest()) return;
 		// Deleting the last rows of a page can leave the page past the end.
-		const lastPage = Math.max(0, Math.ceil(skillsStore.count / itemsPerPage) - 1);
-		if (page > lastPage) {
+		const lastPage = Math.max(
+			0,
+			(skillsStore.pageCount ?? Math.ceil(skillsStore.count / itemsPerPage)) - 1,
+		);
+		if (skillsStore.page !== undefined && skillsStore.page !== page) {
+			tableOptions.value = { ...tableOptions.value, page: skillsStore.page };
+		}
+		if (skillsStore.page === undefined && page > lastPage) {
 			tableOptions.value = { ...tableOptions.value, page: lastPage };
 			await skillsStore.fetchSkills(listQuery(lastPage, itemsPerPage));
 			if (!isLatest()) return;
@@ -235,6 +457,8 @@ async function load() {
 		loadFailed.value = false;
 		loadedFiltered.value = filtered;
 	} catch (error) {
+		if (!isLatest()) return;
+		if (query.groupBy === 'source' && (await isSkillSyncTurnedOff())) return;
 		if (!isLatest()) return;
 		loadFailed.value = true;
 		showError(error, i18n.baseText('settings.context.skills.error.load'));
@@ -259,7 +483,7 @@ async function resetPage() {
 
 const onSearch = useDebounceFn(resetPage, getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH));
 
-async function setFilter(key: keyof SkillFilters, value: unknown) {
+async function setFilter(key: Exclude<keyof SkillFilters, 'sourceIds'>, value: unknown) {
 	// A cleared select reports an empty value, not an empty string.
 	filters.value = { ...filters.value, [key]: typeof value === 'string' ? value : '' };
 	await resetPage();
@@ -306,23 +530,37 @@ async function loadCreators() {
 
 async function resetFilters() {
 	filters.value = { ...NO_FILTERS };
+	selectedAgent.value = null;
 	await resetPage();
 }
 
-/** Options for the filters. Each one is optional, so a failed read leaves its list empty. */
-async function loadFilterOptions() {
-	await Promise.all([searchAgents(), loadCreators()]);
-}
+const initialLoadComplete = ref(false);
+whenever(
+	() => initialLoadComplete.value && activeView.value === 'installed',
+	async () => await Promise.all([searchAgents(), loadCreators()]),
+	{ once: true },
+);
 
 function openModal(data: AgentSkillModalData) {
+	// The skill modal is shared, so a late upload must not replace what opens now.
+	dropPendingUpload();
 	uiStore.openModalWithData({ name: AGENT_SKILL_MODAL_KEY, data });
 }
 
-/** Starts at the SKILL.md upload step, which also offers "Add manually". */
-function openCreateModal() {
+/**
+ * Opens the create modal. Without `preset` it starts at the SKILL.md upload step, which also
+ * offers "Add manually". The create menu presets the form step, or a skill the user uploaded.
+ */
+function openCreateModal(
+	preset: Pick<AgentSkillModalData, 'initialStep' | 'skill' | 'initialMethod'> = {},
+	onCreated?: (skillId: string) => void,
+	attribution?: SkillTelemetryContext,
+) {
 	const options = scopeOptions.value;
 	if (options.length === 0) return;
+	const createTelemetry = attribution ?? skillTelemetry.startAdding(createEntryPoint());
 	openModal({
+		...preset,
 		scopeOptions: options,
 		initialScope: options[0].value,
 		...(mcpSkillsEnabled.value ? { availableToMCP: false } : {}),
@@ -333,18 +571,74 @@ function openCreateModal() {
 				name: i18n.baseText('agents.builder.skills.defaultName'),
 			}),
 		onConfirm: async ({ skill, scope, method, availableToMCP }) =>
-			await onCreate(skill, scope ?? options[0].value, method, availableToMCP),
+			await onCreate(
+				skill,
+				scope ?? options[0].value,
+				method,
+				availableToMCP,
+				onCreated,
+				createTelemetry,
+			),
 	});
 }
 
-type CreateAction = 'github' | 'manual';
+function onRecommendedSkillSelect(
+	entryPoint: RecommendedSkillsEntryPoint,
+	recommended: RecommendedSkillSelection,
+) {
+	openCreateModal(
+		{ skill: recommended.skill },
+		(skillId) => trackRecommendedSkillAdded(recommended.id, skillId, entryPoint),
+		skillTelemetry.startAdding(
+			entryPoint === 'empty_state' ? 'recommended_empty_state' : 'recommended_dialog',
+			{ recommended_skill_id: recommended.id },
+		),
+	);
+}
 
+function createEntryPoint() {
+	return emptyState.value === 'noSkills' ? 'skills_empty_state' : 'skills_create_menu';
+}
+
+type CreateAction = 'recommended' | 'github' | 'uploadFolder' | 'uploadFile' | 'manual';
+
+// One upload at a time. An upload is dropped when another skill action starts or the
+// user leaves the page, so its late result opens no modal and shows no toast.
+const uploadBusy = ref(false);
+let pendingUpload: object | null = null;
+
+function dropPendingUpload() {
+	pendingUpload = null;
+	uploadBusy.value = false;
+}
+
+onBeforeUnmount(dropPendingUpload);
+
+// "Recommended skills" and "Connect to GitHub" are behind flags. The other items are for everyone.
 const createMenuItems = computed<Array<ActionDropdownItem<CreateAction>>>(() => [
+	...(skillSyncEnabled.value
+		? [
+				{
+					id: 'github' as const,
+					label: i18n.baseText('settings.context.skills.actions.connectGithub'),
+					icon: 'git-branch' as const,
+					testId: 'skills-create-github',
+				},
+			]
+		: []),
 	{
-		id: 'github',
-		label: i18n.baseText('settings.context.skills.actions.connectGithub'),
-		icon: 'git-branch',
-		testId: 'skills-create-github',
+		id: 'uploadFolder',
+		label: i18n.baseText('settings.context.skills.actions.uploadFolder'),
+		icon: 'folder-open',
+		testId: 'skills-create-upload-folder',
+		disabled: uploadBusy.value,
+	},
+	{
+		id: 'uploadFile',
+		label: i18n.baseText('settings.context.skills.actions.uploadSkillFile'),
+		icon: 'file-text',
+		testId: 'skills-create-upload-file',
+		disabled: uploadBusy.value,
 	},
 	{
 		id: 'manual',
@@ -352,11 +646,87 @@ const createMenuItems = computed<Array<ActionDropdownItem<CreateAction>>>(() => 
 		icon: 'pen',
 		testId: 'skills-create-manual',
 	},
+	...(showRecommendedSkills.value
+		? [
+				{
+					id: 'recommended' as const,
+					label: i18n.baseText('experiments.recommendedSkills.menuItem'),
+					icon: 'sparkles' as const,
+					testId: 'skills-create-recommended',
+				},
+			]
+		: []),
 ]);
 
+const recommendedSkillsEligible = computed(
+	() =>
+		activeView.value === 'installed' &&
+		emptyState.value === 'noSkills' &&
+		skillsStore.collapsedSources.length === 0 &&
+		scopeOptions.value.length > 0,
+);
+
+const showRecommendedEmptyState = computed(
+	() => recommendedSkillsEligible.value && showRecommendedSkills.value,
+);
+
+watch(
+	() => recommendedSkillsEligible.value && hasRecommendedSkillsVariant.value,
+	(eligible) => {
+		if (eligible) trackRecommendedSkillsExposure();
+	},
+);
+
+const emptyStateCreateMenuItems = computed(() =>
+	createMenuItems.value.filter(({ id }) => id !== 'recommended'),
+);
+
+const skillFolderInput = useTemplateRef<HTMLInputElement>('skillFolderInput');
+const skillFileInput = useTemplateRef<HTMLInputElement>('skillFileInput');
+const { importSkillFiles } = useAgentSkillImport();
+
 function onCreateMenuSelect(action: CreateAction) {
-	if (action === 'github') connectOpen.value = true;
-	else openCreateModal();
+	if (action === 'uploadFolder') skillFolderInput.value?.click();
+	else if (action === 'uploadFile') skillFileInput.value?.click();
+	else if (action === 'manual') openCreateModal({ initialStep: 'manual' });
+	else {
+		dropPendingUpload();
+		if (action === 'recommended') recommendedOpen.value = true;
+		else {
+			catalogPreset.value = undefined;
+			connectTelemetry.value = skillTelemetry.startAdding(createEntryPoint());
+			connectOpen.value = true;
+		}
+	}
+}
+
+/** Reads the picked folder or SKILL.md, then opens the form with the skill for review. */
+async function onSkillFilesPicked(event: Event) {
+	const input = event.target;
+	if (!(input instanceof HTMLInputElement)) return;
+	const files = Array.from(input.files ?? []);
+	// Cleared so that the same pick fires a change event again.
+	input.value = '';
+	if (files.length === 0 || uploadBusy.value) return;
+	const attribution = skillTelemetry.startAdding(createEntryPoint());
+	const request = {};
+	pendingUpload = request;
+	uploadBusy.value = true;
+	try {
+		const skill = await importSkillFiles(files);
+		if (pendingUpload !== request) return;
+		openCreateModal({ skill, initialMethod: 'upload' }, undefined, attribution);
+	} catch (error) {
+		if (pendingUpload !== request) return;
+		// The same texts as the upload step in the modal, so both paths read alike.
+		const message =
+			error instanceof AgentSkillImportError
+				? i18n.baseText(error.i18nKey, { interpolate: error.interpolate })
+				: i18n.baseText('agents.builder.skills.import.invalidFolder');
+		showError(new Error(message), i18n.baseText('settings.context.skills.upload.error'));
+	} finally {
+		if (pendingUpload === request) dropPendingUpload();
+	}
 }
 
 type FailedSkill = SkillSourceConnected['response']['failed'][number];
@@ -376,6 +746,7 @@ function failedNames(failed: FailedSkill[]): string {
 async function onSourceConnected({ response, sourceLabel, scopeLabel }: SkillSourceConnected) {
 	const failed = response.failed.length > 0 ? failedNames(response.failed) : '';
 	if (response.imported.length > 0) {
+		await onViewChange('installed');
 		showMessage({
 			title: i18n.baseText('settings.context.skills.connect.success', {
 				interpolate: {
@@ -404,7 +775,8 @@ async function onSourceConnected({ response, sourceLabel, scopeLabel }: SkillSou
 		});
 	}
 	void loadCreators();
-	await load();
+	// The new source gets its group row.
+	await Promise.all([load(), loadSources()]);
 }
 
 /**
@@ -440,6 +812,8 @@ async function onCreate(
 	scopeValue: string,
 	method?: SkillCreateMethod,
 	availableToMCP?: boolean,
+	onCreated?: (skillId: string) => void,
+	attribution?: SkillTelemetryContext,
 ): Promise<AgentSkillConfirmFailure | undefined> {
 	let createdId: string;
 	try {
@@ -449,11 +823,13 @@ async function onCreate(
 				skill,
 				...(method ? { method } : {}),
 				availableToMCP,
+				telemetry: attribution,
 			})
 		).id;
 	} catch (error) {
 		return saveFailed(error);
 	}
+	onCreated?.(createdId);
 	// The creator may be new to the list. The table does not wait for the filter options.
 	void loadCreators();
 	await load();
@@ -490,8 +866,8 @@ function scopeLock(
 	return {};
 }
 
-/** `show` opens the editor with the Versions panel or with the latest two versions compared. */
-async function openEditModal(item: Pick<SkillListItem, 'id'>, show?: 'versions' | 'compare') {
+/** `show` opens the editor with the Versions panel. */
+async function openEditModal(item: Pick<SkillListItem, 'id'>, show?: 'versions') {
 	try {
 		const detail = await skillsStore.fetchSkill(item.id);
 		telemetry.track(TELEMETRY_EVENT.CONTEXT.USER_OPENED_SKILL, {
@@ -504,7 +880,10 @@ async function openEditModal(item: Pick<SkillListItem, 'id'>, show?: 'versions' 
 		// The current scope is listed even when the user could not create a skill there.
 		const options = scopeOptions.value.some((option) => option.value === currentValue)
 			? scopeOptions.value
-			: [{ value: currentValue, ...scopeDisplay(detail) }, ...scopeOptions.value];
+			: [
+					{ value: currentValue, ...scopeDisplay(detail), projectIcon: detail.projectIcon },
+					...scopeOptions.value,
+				];
 		// A restore keeps the modal open, so the next save must send the hash it produced.
 		let baseSkillHash = detail.skillHash;
 		openModal({
@@ -517,13 +896,14 @@ async function openEditModal(item: Pick<SkillListItem, 'id'>, show?: 'versions' 
 				: {}),
 			scopeOptions: options,
 			initialScope: currentValue,
+			projectType: detail.projectType,
+			projectIcon: detail.projectIcon,
 			...(mcpSkillsEnabled.value ? { availableToMCP: detail.availableToMCP } : {}),
 			...scopeLock(detail),
 			usedBy: detail.usedBy,
 			existingSkillNames: [],
 			latestVersion: detail.latestVersion,
 			initialVersionsOpen: show === 'versions',
-			initialCompare: show === 'compare',
 			onDelete: async () => await onDelete(detail, () => uiStore.closeModal(AGENT_SKILL_MODAL_KEY)),
 			deleteDisabledReason: deleteBlockedReason(detail),
 			...(detail.syncedFrom?.canStopSyncing
@@ -535,7 +915,8 @@ async function openEditModal(item: Pick<SkillListItem, 'id'>, show?: 'versions' 
 			onConfirm: async ({ skill, scope, availableToAssistant, availableToMCP }) =>
 				await onSave(
 					detail.id,
-					skill,
+					// The source holds the content of a synced skill, so its save sends availability only.
+					detail.syncedFrom ? undefined : skill,
 					baseSkillHash,
 					scope !== currentValue ? scope : undefined,
 					availableToAssistant,
@@ -550,9 +931,10 @@ async function openEditModal(item: Pick<SkillListItem, 'id'>, show?: 'versions' 
 
 /** Saves the next version. There are no drafts: what the modal shows is what gets saved. */
 /** `newScope` is set when the user picked another scope: the save also moves the skill. */
+/** Without `skill`, the save keeps the content and changes only the other fields. */
 async function onSave(
 	id: string,
-	skill: AgentSkill,
+	skill: AgentSkill | undefined,
 	baseSkillHash: string,
 	newScope?: string,
 	availableToAssistant?: boolean,
@@ -562,11 +944,15 @@ async function onSave(
 	let created: boolean;
 	try {
 		const saved = await skillsStore.saveSkill(id, {
-			name: skill.name,
-			description: skill.description,
-			instructions: skill.instructions,
-			// An empty list clears the references, where an absent one would keep them.
-			references: skill.references ?? [],
+			...(skill
+				? {
+						name: skill.name,
+						description: skill.description,
+						instructions: skill.instructions,
+						// An empty list clears the references, where an absent one would keep them.
+						references: skill.references ?? [],
+					}
+				: {}),
 			baseSkillHash,
 			...(newScope ? parseScope(newScope) : {}),
 			...(availableToAssistant !== undefined ? { availableToAssistant } : {}),
@@ -610,9 +996,30 @@ async function onDownload(item: Pick<SkillListItem, 'id'>) {
 }
 
 /** `onDeleted` runs as soon as the delete succeeds, before the list reloads. */
-async function onDelete(skill: Pick<SkillListItem, 'id'>, onDeleted?: () => void) {
+async function onDelete(skill: SkillListItem, onDeleted?: () => void) {
+	const source = skillsStore.sources.find(
+		(item) =>
+			skillSyncEnabled.value &&
+			item.id === skill.sourceId &&
+			item.skillCount === 1 &&
+			item.canDelete,
+	);
+	let removeSource = false;
+	const warning = i18n.baseText('settings.context.skills.delete.confirm.message');
 	const confirmed = await message.confirm(
-		i18n.baseText('settings.context.skills.delete.confirm.message'),
+		source
+			? h('div', { class: $style.confirmation }, [
+					h('p', warning),
+					h(N8nCheckbox, {
+						label: i18n.baseText('settings.context.skills.delete.removeSource', {
+							interpolate: { source: source.label },
+						}),
+						'onUpdate:modelValue': (checked: boolean) => {
+							removeSource = checked;
+						},
+					}),
+				])
+			: warning,
 		i18n.baseText('settings.context.skills.delete.confirm.title'),
 		{
 			type: 'warning',
@@ -622,7 +1029,12 @@ async function onDelete(skill: Pick<SkillListItem, 'id'>, onDeleted?: () => void
 	);
 	if (confirmed !== MODAL_CONFIRM) return;
 	try {
-		await skillsStore.deleteSkill(skill.id);
+		if (source && removeSource) {
+			await skillsStore.deleteSource(source.id, { onlySkillId: skill.id });
+		} else {
+			await skillsStore.deleteSkill(skill.id);
+		}
+		forgetDeletedRecommendedSkill(skill.id);
 		onDeleted?.();
 		showMessage({
 			title: i18n.baseText('settings.context.skills.delete.success'),
@@ -630,11 +1042,29 @@ async function onDelete(skill: Pick<SkillListItem, 'id'>, onDeleted?: () => void
 		});
 	} catch (error) {
 		// An agent may have attached the skill since the list loaded: that answers 409.
-		showError(error, i18n.baseText('settings.context.skills.error.delete'));
+		// The source delete names its agents in a payload, which a toast cannot list.
+		const block = skillSourceDeleteBlockSchema.safeParse(
+			error instanceof ResponseError && error.httpStatusCode === 409 ? error.meta : undefined,
+		);
+		if (block.success) {
+			const count = block.data.agents.length + block.data.hiddenAgents;
+			showMessage({
+				title: i18n.baseText('settings.context.skills.error.delete'),
+				message: i18n.baseText('settings.context.skills.delete.inUse', {
+					interpolate: { count },
+					adjustToNumber: count,
+				}),
+				type: 'error',
+				duration: 0,
+			});
+		} else {
+			showError(error, i18n.baseText('settings.context.skills.error.delete'));
+		}
 	}
 	// The deleted skill may have been the last one of its creator.
 	void loadCreators();
-	await load();
+	// The source of a synced skill counts one skill less.
+	await Promise.all([load(), loadSources()]);
 }
 
 /**
@@ -645,10 +1075,19 @@ async function onDelete(skill: Pick<SkillListItem, 'id'>, onDeleted?: () => void
 async function onStopSyncing(skill: SkillListItem, onStopped?: () => void) {
 	const name = skill.name;
 	const confirmed = await message.confirm(
-		i18n.baseText('settings.context.skills.stopSyncing.confirm.message', {
-			interpolate: { scope: scopeDisplay(skill).label, count: skill.latestVersion },
-			adjustToNumber: skill.latestVersion,
-		}),
+		h('div', { class: $style.confirmation }, [
+			h(
+				'p',
+				i18n.baseText('settings.context.skills.stopSyncing.confirm.message', {
+					interpolate: { scope: scopeDisplay(skill).label },
+				}),
+			),
+			h(
+				'p',
+				i18n.baseText('settings.context.skills.stopSyncing.confirm.keep', { adjustToNumber: 1 }),
+			),
+			h('p', i18n.baseText('settings.context.skills.stopSyncing.confirm.updates')),
+		]),
 		i18n.baseText('settings.context.skills.stopSyncing.confirm.title', {
 			interpolate: { name },
 		}),
@@ -669,20 +1108,95 @@ async function onStopSyncing(skill: SkillListItem, onStopped?: () => void) {
 		title: i18n.baseText('settings.context.skills.stopSyncing.success', { interpolate: { name } }),
 		type: 'success',
 	});
+	// The source counts one synced skill less, and may have none left.
+	await Promise.all([load(), loadSources()]);
+}
+
+/** The sources that the user folded, kept in this browser, so the table opens as it was left. */
+const collapsedSourceIds = useLocalStorage<string[]>(
+	() => `n8n-skills-collapsed-sources:${usersStore.currentUserId ?? 'anonymous'}`,
+	[],
+	// A storage event must not change folds without fetching their server page.
+	{ listenToStorageChanges: false },
+);
+
+/** The sources with a check that runs, so their rows show progress. */
+const checkingSourceIds = ref<string[]>([]);
+const reviewSource = ref<SkillSourceListItem | null>(null);
+/** The source whose new skills the import dialog shows. */
+const importSource = ref<SkillSourceListItem | null>(null);
+
+function onReviewConnectedSource(source: SkillSourceListItem) {
+	connectOpen.value = false;
+	importSource.value = source;
+}
+
+async function onSourceUpdatesChanged() {
+	await Promise.all([load(), loadSources()]);
+}
+
+const tableSources = computed(() => (skillSyncEnabled.value ? skillsStore.sources : undefined));
+
+async function onSourceDeleted() {
+	sourceToDelete.value = undefined;
+	void loadCreators();
+	await loadSources();
 	await load();
 }
 
-/**
- * Check now: checks the whole source of the skill. The list reloads, so the badges of every
- * skill of the source show what the check found.
- */
-async function onCheckForUpdates(skill: SkillListItem) {
+async function onSourceCredentialReplaced() {
+	sourceToReplaceCredential.value = undefined;
+	await loadSources();
+}
+
+const { next: nextSourcesLoad } = useLatestFetch();
+async function loadSources() {
+	if (!skillSyncEnabled.value) return;
+	const isLatest = nextSourcesLoad();
+	const includeCatalogSkills = activeView.value === 'discover';
+	catalogSourcesState.value = 'loading';
+	try {
+		const sources = await skillsStore.fetchSources(
+			includeCatalogSkills ? { includeCatalogSkills: true } : undefined,
+		);
+		if (!sources || !isLatest()) return;
+		if (includeCatalogSkills) catalogSourcesState.value = 'ready';
+		// Forget folds of sources that are gone, so the list stays within what the API accepts.
+		const known = new Set(sources.map(({ id }) => id));
+		const kept = collapsedSourceIds.value.filter((id) => known.has(id));
+		if (kept.length !== collapsedSourceIds.value.length) collapsedSourceIds.value = kept;
+	} catch (error) {
+		if ((await isSkillSyncTurnedOff()) || !isLatest()) return;
+		if (includeCatalogSkills) catalogSourcesState.value = 'error';
+		else showError(error, i18n.baseText('settings.context.skills.sources.error.load'));
+	}
+}
+
+async function onToggleSource(sourceId: string) {
+	const ids = new Set(collapsedSourceIds.value);
+	if (ids.has(sourceId)) ids.delete(sourceId);
+	else ids.add(sourceId);
+	collapsedSourceIds.value = [...ids];
+	await load();
+}
+
+/** Check for updates on a source: progress on its row, then a toast with the result. */
+async function onCheckSource(source: SkillSourceListItem) {
+	if (checkingSourceIds.value.includes(source.id)) return;
+	checkingSourceIds.value = [...checkingSourceIds.value, source.id];
 	let result;
 	try {
-		result = await skillsStore.checkForUpdates(skill.id);
+		result = await skillsStore.checkSource(source.id);
 	} catch (error) {
 		const reason = error instanceof ResponseError ? error.meta?.reason : undefined;
-		// The user cannot pick another credential here, so that reason gets its own text.
+		if (reason === 'rate_limited') {
+			showMessage({
+				title: i18n.baseText('settings.context.skills.sources.health.delayed'),
+				message: i18n.baseText('settings.context.skills.sources.health.delayed.description'),
+				type: 'info',
+			});
+			return;
+		}
 		const text =
 			reason === 'credential_missing'
 				? i18n.baseText('settings.context.skills.checkForUpdates.error.credentialMissing')
@@ -694,8 +1208,11 @@ async function onCheckForUpdates(skill: SkillListItem) {
 			i18n.baseText('settings.context.skills.checkForUpdates.error'),
 		);
 		return;
+	} finally {
+		checkingSourceIds.value = checkingSourceIds.value.filter((id) => id !== source.id);
+		await loadSources();
 	}
-	const { label, updatesFound, throttled } = result;
+	const { label, updatesFound, newSkillsFound = 0, throttled } = result;
 	showMessage({
 		title: throttled
 			? i18n.baseText('settings.context.skills.checkForUpdates.throttled', {
@@ -704,39 +1221,104 @@ async function onCheckForUpdates(skill: SkillListItem) {
 			: i18n.baseText('settings.context.skills.checkForUpdates.checked', {
 					interpolate: { label },
 				}),
-		message:
-			updatesFound === 0
+		message: [
+			updatesFound === 0 && newSkillsFound === 0
 				? i18n.baseText('settings.context.skills.checkForUpdates.none')
-				: i18n.baseText('settings.context.skills.checkForUpdates.found', {
-						interpolate: { count: updatesFound },
-						adjustToNumber: updatesFound,
-					}),
+				: updatesFound > 0
+					? i18n.baseText('settings.context.skills.checkForUpdates.found', {
+							interpolate: { count: updatesFound },
+							adjustToNumber: updatesFound,
+						})
+					: '',
+			newSkillsFound > 0
+				? i18n.baseText('settings.context.skills.checkForUpdates.new', {
+						interpolate: { count: newSkillsFound },
+						adjustToNumber: newSkillsFound,
+					})
+				: '',
+		]
+			.filter(Boolean)
+			.join(' '),
 		type: 'success',
 	});
-	await load();
+}
+
+async function onSourceMoved(sourceId: string) {
+	movingSource.value = null;
+	showMessage({
+		title: i18n.baseText('settings.context.skills.moveSource.success'),
+		type: 'success',
+	});
+	await onOpenSource(sourceId);
+}
+
+async function onOpenSource(sourceId: string) {
+	connectOpen.value = false;
+	await onViewChange('installed');
+	search.value = '';
+	filters.value = { ...NO_FILTERS };
+	collapsedSourceIds.value = collapsedSourceIds.value.filter((id) => id !== sourceId);
+	await Promise.all([load(sourceId), loadSources()]);
+	await nextTick();
+	const row = document.getElementById(`skill-source-${sourceId}`);
+	row?.scrollIntoView({ block: 'center' });
+	row?.focus({ preventScroll: true });
 }
 
 async function goBack() {
 	await router.push({ name: VIEWS.SETTINGS_CONTEXT });
 }
 
+// The flags can arrive after the page: with Skill Sync on, the list groups and the sources load.
+watch([skillSyncEnabled, activeView], async ([enabled, view], [wasEnabled]) => {
+	if (enabled !== wasEnabled) {
+		if (!enabled) filters.value = { ...filters.value, sourceIds: [] };
+		await Promise.all([load(), ...(enabled ? [loadSources()] : [])]);
+	} else if (enabled && view === 'discover') {
+		await loadSources();
+	}
+});
+
 onMounted(async () => {
 	documentTitle.set(i18n.baseText('settings.context.skills.title'));
-	// The filter options are not needed for the first page or the deep links below.
-	void loadFilterOptions();
-	await Promise.all([load(), projectsStore.getMyProjects().catch(() => undefined)]);
+	if (route.query.skillsFrom) {
+		// Attribution belongs to this visit. A shared URL starts a new one.
+		void router.replace({ query: { ...route.query, skillsFrom: undefined }, hash: route.hash });
+	}
+	await Promise.all([load(), loadSources(), projectsStore.getMyProjects().catch(() => undefined)]);
+	initialLoadComplete.value = true;
 	// Once for the visit, not once for each page. A failed load reports nothing, so a zero
 	// here is an empty list and never a broken one.
-	if (!loadFailed.value) {
+	if (!loadFailed.value && showRecommendedSkills.value) {
+		skillTelemetry.track(TELEMETRY_EVENT.CONTEXT.USER_VIEWED_SKILLS, {
+			...skillTelemetry.context,
+			count: skillsStore.count,
+			view: catalogDetailOpen.value
+				? 'detail'
+				: activeView.value === 'discover'
+					? 'discover'
+					: 'installed',
+		});
+	} else if (!loadFailed.value) {
 		telemetry.track(TELEMETRY_EVENT.CONTEXT.USER_VIEWED_SKILLS, { count: skillsStore.count });
 	}
 	// Deep links: one skill to open, or a new one to start. The skill may be on another
 	// page, so it is read by id rather than from the list.
-	const { skillId, create } = route.query;
+	if (route.query.catalogSkill || route.query.view === 'discover') return;
+	const { skillId, create, sourceId } = route.query;
 	if (typeof skillId === 'string') {
 		await openEditModal({ id: skillId });
+	} else if (typeof sourceId === 'string' && validateUuid(sourceId) && skillSyncEnabled.value) {
+		// The API refuses a malformed id, which would fail the whole list.
+		await onOpenSource(sourceId);
 	} else if (create === 'true') {
-		openCreateModal();
+		openCreateModal(
+			{},
+			undefined,
+			skillTelemetry.context.navigation_source === 'assistant_menu'
+				? skillTelemetry.startAdding('assistant_menu')
+				: undefined,
+		);
 	}
 });
 </script>
@@ -744,23 +1326,50 @@ onMounted(async () => {
 <template>
 	<N8nSettingsLayout
 		:class="$style.layout"
-		full-width
-		show-back
+		:full-width="!catalogDetailOpen"
+		:show-back="!catalogDetailOpen"
 		:back-label="i18n.baseText('settings.context.skills.back')"
 		data-test-id="settings-skills-view"
 		@back="goBack"
 	>
 		<N8nSettingsPageHeader
+			v-if="!catalogDetailOpen"
 			:title="i18n.baseText('settings.context.skills.title')"
 			:description="i18n.baseText('settings.context.skills.description')"
 			:show-docs-link="false"
-		/>
+		>
+			<template v-if="settingsStore.isEnterprisePlan" #titleTrailing>
+				<N8nEnterpriseReadinessBadge
+					size="xsmall"
+					data-test-id="skills-enterprise-readiness-badge"
+				/>
+			</template>
+		</N8nSettingsPageHeader>
 
-		<div :class="$style.toolbar">
+		<N8nTabs
+			v-if="catalogEnabled && !catalogDetailOpen"
+			:model-value="activeView"
+			@update:model-value="onViewChange"
+			:class="$style.tabs"
+			:options="viewTabs"
+			show-border
+			data-test-id="skills-view-tabs"
+		/>
+		<div
+			v-if="activeView === 'installed' && (!showRecommendedEmptyState || canManageSkillSync)"
+			:class="$style.toolbar"
+		>
 			<N8nInput
+				v-if="!showRecommendedEmptyState"
 				v-model="search"
 				:class="$style.search"
-				:placeholder="i18n.baseText('settings.context.skills.search.placeholder')"
+				:placeholder="
+					i18n.baseText(
+						skillSyncEnabled
+							? 'settings.context.skills.search.withSourcesPlaceholder'
+							: 'settings.context.skills.search.placeholder',
+					)
+				"
 				clearable
 				data-test-id="skills-search"
 				@update:model-value="onSearch"
@@ -770,6 +1379,7 @@ onMounted(async () => {
 				</template>
 			</N8nInput>
 			<ResourceFiltersDropdown
+				v-if="!showRecommendedEmptyState"
 				:model-value="filters"
 				:keys="FILTER_KEYS"
 				:reset="resetFilters"
@@ -851,10 +1461,83 @@ onMounted(async () => {
 						/>
 					</N8nSelect>
 				</div>
+				<div v-if="skillSyncEnabled" :class="$style.filter">
+					<N8nInputLabel
+						:label="i18n.baseText('settings.context.skills.filter.source')"
+						:bold="false"
+						size="small"
+						color="text-base"
+					/>
+					<N8nSelect
+						v-model="filters.sourceIds"
+						size="medium"
+						multiple
+						filterable
+						clearable
+						collapse-tags
+						:placeholder="i18n.baseText('settings.context.skills.filter.allSources')"
+						data-test-id="skills-filter-source"
+						@update:model-value="resetPage"
+					>
+						<N8nOption
+							v-for="source in sourceFilterOptions"
+							:key="source.value"
+							:value="source.value"
+							:label="source.label"
+						/>
+					</N8nSelect>
+				</div>
 			</ResourceFiltersDropdown>
 			<span :class="$style.spacer" />
+			<N8nPopover
+				v-if="canManageSkillSync"
+				align="end"
+				width="calc(var(--spacing--5xl) + var(--spacing--3xl))"
+			>
+				<template #trigger>
+					<span>
+						<N8nTooltip>
+							<template #content>
+								{{ i18n.baseText('settings.context.skills.settings') }}
+							</template>
+							<N8nButton
+								variant="outline"
+								icon="settings"
+								icon-only
+								size="medium"
+								:aria-label="i18n.baseText('settings.context.skills.settings')"
+								data-test-id="skill-sync-settings-button"
+							/>
+						</N8nTooltip>
+					</span>
+				</template>
+				<template #content>
+					<div :class="$style.skillSync" data-test-id="skill-sync-settings">
+						<div :class="$style.skillSyncHeader">
+							<N8nText bold size="medium" color="text-dark">
+								{{ i18n.baseText('settings.context.skills.skillSync.label') }}
+							</N8nText>
+							<N8nSwitch
+								size="small"
+								:model-value="skillSyncEnabled"
+								:disabled="skillSyncSaving || skillSyncManagedByEnv"
+								:aria-label="i18n.baseText('settings.context.skills.skillSync.label')"
+								data-test-id="skill-sync-enable-toggle"
+								@update:model-value="onSkillSyncEnabledChange"
+							/>
+						</div>
+						<N8nText size="small" color="text-light">
+							{{
+								skillSyncManagedByEnv
+									? i18n.baseText('settings.context.skills.skillSync.managedByEnv')
+									: i18n.baseText('settings.context.skills.skillSync.description')
+							}}
+						</N8nText>
+					</div>
+				</template>
+			</N8nPopover>
 			<N8nActionDropdown
-				v-if="scopeOptions.length > 0 && skillSyncEnabled"
+				v-if="!showRecommendedEmptyState && scopeOptions.length > 0"
 				:items="createMenuItems"
 				placement="bottom-end"
 				data-test-id="skills-create-menu"
@@ -867,27 +1550,63 @@ onMounted(async () => {
 					</N8nButton>
 				</template>
 			</N8nActionDropdown>
-			<N8nButton
-				v-else-if="scopeOptions.length > 0"
-				:label="i18n.baseText('settings.context.skills.actions.create')"
-				data-test-id="skills-create-button"
-				@click="openCreateModal"
+		</div>
+		<div
+			v-if="showRecommendedEmptyState"
+			:class="$style.empty"
+			data-test-id="skills-recommended-empty-state"
+		>
+			<N8nText tag="h2" step="md" bold>
+				{{ i18n.baseText('experiments.recommendedSkills.empty.title') }}
+			</N8nText>
+			<N8nText color="text-light">
+				{{ i18n.baseText('experiments.recommendedSkills.description') }}
+			</N8nText>
+			<RecommendedSkillCards
+				:class="$style.recommended"
+				entry-point="empty_state"
+				@select="onRecommendedSkillSelect('empty_state', $event)"
 			/>
+			<N8nActionDropdown
+				:items="emptyStateCreateMenuItems"
+				placement="bottom"
+				data-test-id="skills-empty-create-menu"
+				@select="onCreateMenuSelect"
+			>
+				<template #activator>
+					<N8nButton data-test-id="skills-empty-create-button">
+						{{ i18n.baseText('settings.context.skills.actions.createMenu') }}
+						<N8nIcon icon="chevron-down" size="small" />
+					</N8nButton>
+				</template>
+			</N8nActionDropdown>
 		</div>
 
 		<SkillsTable
+			v-if="activeView === 'installed' && !showRecommendedEmptyState"
 			v-model:table-options="tableOptions"
 			:skills="skillsStore.skills"
 			:items-length="skillsStore.count"
+			:page-count="skillsStore.pageCount"
 			:loading="showLoading"
-			:show-empty="emptyState !== 'none'"
+			:show-empty="emptyState !== 'none' && skillsStore.collapsedSources.length === 0"
 			:show-assistant-availability="assistantSkillsEnabled"
 			:show-mcp-availability="mcpSkillsEnabled"
+			:sources="tableSources"
+			:collapsed-source-ids="collapsedSourceIds"
+			:collapsed-sources="skillsStore.collapsedSources"
+			:source-ranges="skillsStore.sourceRanges"
+			:checking-source-ids="checkingSourceIds"
 			@open="openEditModal($event)"
 			@timeline="openEditModal($event, 'versions')"
-			@compare="openEditModal($event, 'compare')"
 			@download="onDownload"
-			@check-for-updates="onCheckForUpdates($event)"
+			@toggle-source="onToggleSource"
+			@check-source="onCheckSource"
+			@move-source="movingSource = $event"
+			@review-source="reviewSource = $event"
+			@import-new-skills="importSource = $event"
+			@delete-source="sourceToDelete = $event"
+			@replace-credential="sourceToReplaceCredential = $event"
 			@stop-syncing="onStopSyncing($event)"
 			@delete="onDelete"
 			@update:options="onOptionsUpdate"
@@ -903,38 +1622,136 @@ onMounted(async () => {
 					</N8nText>
 				</div>
 				<div v-else :class="$style.empty" data-test-id="skills-empty-state">
-					<N8nHeading tag="h2" size="medium" bold>
+					<N8nText tag="h2" step="md" bold>
 						{{ i18n.baseText('settings.context.skills.empty.title') }}
-					</N8nHeading>
+					</N8nText>
 					<N8nText color="text-light">
 						{{ i18n.baseText('settings.context.skills.empty.description') }}
 					</N8nText>
-					<N8nButton
+					<N8nActionDropdown
 						v-if="scopeOptions.length > 0"
-						:label="i18n.baseText('settings.context.skills.actions.create')"
-						data-test-id="skills-empty-create-button"
-						@click="openCreateModal"
-					/>
+						:items="createMenuItems"
+						placement="bottom"
+						data-test-id="skills-empty-create-menu"
+						@select="onCreateMenuSelect"
+					>
+						<template #activator>
+							<N8nButton data-test-id="skills-empty-create-button">
+								{{ i18n.baseText('settings.context.skills.actions.createMenu') }}
+								<N8nIcon icon="chevron-down" size="small" />
+							</N8nButton>
+						</template>
+					</N8nActionDropdown>
 				</div>
 			</template>
 		</SkillsTable>
+		<N8nCallout
+			v-if="catalogEnabled && activeView === 'discover' && catalogSourcesState === 'error'"
+			theme="warning"
+			role="status"
+		>
+			{{ i18n.baseText('settings.context.skills.catalog.scopesError') }}
+			<N8nButton variant="ghost" :label="i18n.baseText('generic.retry')" @click="loadSources" />
+		</N8nCallout>
+		<SkillCatalog
+			v-if="catalogEnabled && activeView === 'discover'"
+			:loading="uploadBusy"
+			:project-id="catalogTargets[0]"
+			:can-add="catalogScopeOptions.length > 0"
+			:sources="catalogSourcesState === 'ready' ? skillsStore.sources : undefined"
+			:telemetry-context="skillTelemetry.context"
+			@select="onCatalogSelect"
+			@open-installed="openEditModal({ id: $event })"
+		/>
 
+		<SkillSourceMoveDialog
+			v-if="skillSyncEnabled && movingSource"
+			:open="true"
+			:source="movingSource"
+			:scope-options="scopeOptions"
+			@update:open="!$event && (movingSource = null)"
+			@moved="onSourceMoved"
+		/>
+		<SkillSourceUpdatesDialog
+			v-if="skillSyncEnabled && reviewSource"
+			:source="reviewSource"
+			@close="reviewSource = null"
+			@changed="onSourceUpdatesChanged"
+		/>
+		<SkillSourceUpdatesDialog
+			v-if="skillSyncEnabled && importSource"
+			:source="importSource"
+			mode="new"
+			@close="importSource = null"
+			@changed="onSourceUpdatesChanged"
+		/>
+		<RecommendedSkillsDialog
+			v-if="showRecommendedSkills"
+			v-model:open="recommendedOpen"
+			@select="onRecommendedSkillSelect('create_menu', $event)"
+		/>
 		<SkillSourceConnectDialog
 			v-if="skillSyncEnabled"
 			v-model:open="connectOpen"
-			:scope-options="scopeOptions"
+			:scope-options="catalogPreset ? catalogScopeOptions : scopeOptions"
+			:preset="catalogPreset"
+			:telemetry-context="connectTelemetry"
 			@connected="onSourceConnected"
+			@open-source="onOpenSource"
+			@review-source="onReviewConnectedSource"
+		/>
+		<SkillSourceDeleteDialog
+			v-if="skillSyncEnabled && sourceToDelete"
+			:source="sourceToDelete"
+			@close="sourceToDelete = undefined"
+			@deleted="onSourceDeleted"
+		/>
+		<SkillSourceCredentialDialog
+			v-if="skillSyncEnabled && sourceToReplaceCredential"
+			:key="sourceToReplaceCredential.id"
+			:source="sourceToReplaceCredential"
+			@close="sourceToReplaceCredential = undefined"
+			@replaced="onSourceCredentialReplaced"
+		/>
+		<input
+			ref="skillFolderInput"
+			type="file"
+			webkitdirectory
+			multiple
+			hidden
+			tabindex="-1"
+			data-test-id="skills-upload-folder-input"
+			@change="onSkillFilesPicked"
+		/>
+		<input
+			ref="skillFileInput"
+			type="file"
+			accept=".md,text/markdown"
+			hidden
+			tabindex="-1"
+			data-test-id="skills-upload-file-input"
+			@change="onSkillFilesPicked"
 		/>
 	</N8nSettingsLayout>
 </template>
 
 <style lang="scss" module>
+.confirmation {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--sm);
+}
+
 /* The settings shell insets the page; the header is pulled to the table's left edge. */
 .layout {
 	padding: 0;
 
 	header {
 		margin-inline: 0 auto;
+	}
+
+	header + .tabs {
+		margin-block-start: var(--spacing--lg);
 	}
 }
 
@@ -951,6 +1768,20 @@ onMounted(async () => {
 
 .search {
 	max-width: 20rem;
+}
+
+.skillSync {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--4xs);
+	padding: var(--spacing--sm);
+}
+
+.skillSyncHeader {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--spacing--xs);
 }
 
 .filter {
@@ -970,5 +1801,11 @@ onMounted(async () => {
 	gap: var(--spacing--xs);
 	padding: var(--spacing--2xl) var(--spacing--md);
 	text-align: center;
+}
+
+// Wide enough to keep the "Based on" source of each card on one line.
+.recommended {
+	max-width: 58rem;
+	margin: var(--spacing--xs) 0;
 }
 </style>

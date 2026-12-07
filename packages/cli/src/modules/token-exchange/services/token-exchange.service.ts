@@ -1,5 +1,5 @@
 import { Logger } from '@n8n/backend-common';
-import type { User } from '@n8n/db';
+import { isPerson, type Person } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { randomUUID } from 'crypto';
 import jwt from 'jsonwebtoken';
@@ -19,6 +19,7 @@ import {
 	TokenExchangeFailureReason,
 	type IssuedJwtPayload,
 	type IssuedTokenResult,
+	type IdentityResolutionOutcome,
 } from '../token-exchange.types';
 import { IdentityResolutionService } from './identity-resolution.service';
 import { JtiStoreService } from './jti-store.service';
@@ -139,18 +140,39 @@ export class TokenExchangeService {
 		return { claims, resolvedKey };
 	}
 
-	async embedLogin(
-		subjectToken: string,
-	): Promise<{ user: User; subject: string; issuer: string; kid: string }> {
+	async embedLogin(subjectToken: string): Promise<{
+		user: Person;
+		subject: string;
+		issuer: string;
+		kid: string;
+		resolution: IdentityResolutionOutcome;
+	}> {
 		const { claims, resolvedKey } = await this.verifyToken(subjectToken, {
 			maxLifetimeSeconds: MAX_TOKEN_LIFETIME_SECONDS,
 		});
-		const user = await this.identityResolutionService.resolve(claims, resolvedKey.allowedRoles, {
-			kid: resolvedKey.kid,
+		const { user, outcome } = await this.identityResolutionService.resolve(
+			claims,
+			resolvedKey.allowedRoles,
+			{
+				kid: resolvedKey.kid,
+				issuer: resolvedKey.issuer,
+				requireVerifiedEmail: resolvedKey.requireVerifiedEmail,
+			},
+		);
+		// Embed login issues a browser session, and only a person has one.
+		if (!isPerson(user)) {
+			throw new TokenExchangeAuthError(
+				TokenExchangeFailureReason.RoleNotAllowed,
+				'A service account cannot sign in to the embedded editor',
+			);
+		}
+		return {
+			user,
+			subject: claims.sub,
 			issuer: resolvedKey.issuer,
-			requireVerifiedEmail: resolvedKey.requireVerifiedEmail,
-		});
-		return { user, subject: claims.sub, issuer: resolvedKey.issuer, kid: resolvedKey.kid };
+			kid: resolvedKey.kid,
+			resolution: outcome,
+		};
 	}
 
 	async exchange(request: TokenExchangeRequest): Promise<IssuedTokenResult> {
@@ -160,17 +182,20 @@ export class TokenExchangeService {
 			: undefined;
 
 		const actor = actorClaims
-			? await this.identityResolutionService.resolve(
-					actorClaims.claims,
-					actorClaims.resolvedKey.allowedRoles,
-					actorClaims.resolvedKey,
-				)
+			? (
+					await this.identityResolutionService.resolve(
+						actorClaims.claims,
+						actorClaims.resolvedKey.allowedRoles,
+						actorClaims.resolvedKey,
+					)
+				).user
 			: undefined;
-		const subject = await this.identityResolutionService.resolve(
-			subjectClaims.claims,
-			subjectClaims.resolvedKey.allowedRoles,
-			subjectClaims.resolvedKey,
-		);
+		const { user: subject, outcome: subjectResolution } =
+			await this.identityResolutionService.resolve(
+				subjectClaims.claims,
+				subjectClaims.resolvedKey.allowedRoles,
+				subjectClaims.resolvedKey,
+			);
 
 		const now = Math.floor(Date.now() / 1000);
 
@@ -207,6 +232,7 @@ export class TokenExchangeService {
 			accessToken,
 			expiresIn: exp - now,
 			subjectUserId: subject.id,
+			subjectResolution,
 			subject: subjectClaims.claims.sub,
 			issuer: subjectClaims.claims.iss,
 			actor: actorClaims?.claims.sub,

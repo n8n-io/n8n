@@ -29,7 +29,9 @@ import type {
 	WorkflowImportContext,
 	WorkflowImportPlan,
 	WorkflowPlanItem,
+	WorkflowImportDecision,
 } from './workflow-import.types';
+import { decidePlannedPublishingAction } from './workflow-publishing-policy';
 import { LayoutConflictPolicy } from '../../n8n-packages.types';
 import type {
 	ImportBindingMap,
@@ -91,7 +93,7 @@ export class WorkflowImporter {
 		for (const workflow of prepared) {
 			const existing = existingBySourceWorkflowId.get(workflow.sourceWorkflowId) ?? null;
 			if (existing && ambiguousSourceIds.has(workflow.sourceWorkflowId)) {
-				items.push({ action: 'skip', ...workflow, existing });
+				items.push({ action: 'skip', ...workflow, existing, publishingAction: 'noop' });
 				continue;
 			}
 			const { action, blocked } = decideImportConflictAction(
@@ -99,7 +101,11 @@ export class WorkflowImporter {
 				existing !== null,
 			);
 
-			const item = toPlanItem(workflow, existing, action, options.idPolicy);
+			const decision = toPlanItem(workflow, existing, action, options.idPolicy);
+			const item: WorkflowPlanItem = {
+				...decision,
+				publishingAction: decidePlannedPublishingAction(options.publishingPolicy, decision),
+			};
 			items.push(item);
 
 			if (item.action === 'create' && !blocked) {
@@ -237,6 +243,7 @@ export class WorkflowImporter {
 						}),
 						createItems.map(({ entity }) => entity),
 						resolvedBindings.credentials,
+						unresolvedCredentialIds(context),
 					);
 
 		const outcomes: PersistedWorkflowOutcome[] = [];
@@ -279,34 +286,47 @@ export class WorkflowImporter {
 			item.tagIds && [...new Set(item.tagIds)].filter((id) => !context.droppedTagIds.has(id));
 
 		if (item.action === 'create') {
-			const entity = prepareEntityForPersist(item.entity, bindings, item.decidedId);
-			return await this.workflowCreationService.createWorkflow(context.user, entity, {
-				projectId: context.projectId,
-				parentFolderId: item.parentFolderId ?? context.folderId ?? undefined,
-				publicApi: true,
-				source: 'import',
-				sourceWorkflowId: item.sourceWorkflowId,
-				...(batchContext ? { batchContext } : {}),
-				...(tagIds !== undefined ? { tagIds } : {}),
-			});
+			const entity = prepareEntityForPersist(item.entity, bindings, context, item.decidedId);
+			return await this.workflowCreationService.createWorkflow(
+				context.user,
+				entity,
+				{
+					projectId: context.projectId,
+					parentFolderId: item.parentFolderId ?? context.folderId ?? undefined,
+					publicApi: context.publicApi,
+					source: 'import',
+					sourceWorkflowId: item.sourceWorkflowId,
+					...(batchContext ? { batchContext } : {}),
+					...(tagIds !== undefined ? { tagIds } : {}),
+				},
+				context.ctx,
+			);
 		}
 
-		const entity = prepareEntityForPersist(item.entity, bindings);
+		const entity = prepareEntityForPersist(item.entity, bindings, context);
+		const allowMissingCredentialIds = unresolvedCredentialIds(context);
 
-		const updated = await this.workflowService.update(context.user, entity, item.existing.id, {
-			publicApi: true,
-			source: 'import',
-			allowArchivedUpdate: item.existing.isArchived,
-			...(item.moveToFolderId !== undefined
-				? { parentFolderId: item.moveToFolderId ?? PROJECT_ROOT }
-				: {}),
-			// `settings.errorWorkflow` is a package reference this importer rebinds. The
-			// handler it now points at can still be unwritten (later in this loop) and is
-			// unpublished until the package-wide sweep, so the write-time check on that
-			// reference cannot apply here.
-			allowUnresolvedErrorWorkflow: true,
-			...(tagIds !== undefined ? { tagIds } : {}),
-		});
+		const updated = await this.workflowService.update(
+			context.user,
+			entity,
+			item.existing.id,
+			{
+				publicApi: context.publicApi,
+				source: 'import',
+				allowArchivedUpdate: item.existing.isArchived,
+				...(item.moveToFolderId !== undefined
+					? { parentFolderId: item.moveToFolderId ?? PROJECT_ROOT }
+					: {}),
+				// `settings.errorWorkflow` is a package reference this importer rebinds. The
+				// handler it now points at can still be unwritten (later in this loop) and is
+				// unpublished until the package-wide sweep, so the write-time check on that
+				// reference cannot apply here.
+				allowUnresolvedErrorWorkflow: true,
+				...(allowMissingCredentialIds ? { allowMissingCredentialIds } : {}),
+				...(tagIds !== undefined ? { tagIds } : {}),
+			},
+			context.ctx,
+		);
 
 		if (item.archiveTransition !== null) {
 			return await this.transitionArchive(context, item, item.archiveTransition);
@@ -322,13 +342,18 @@ export class WorkflowImporter {
 	): Promise<WorkflowEntity> {
 		const workflow =
 			transition === 'archive'
-				? await this.workflowService.archive(context.user, item.existing.id, {
-						skipArchived: true,
-						publicApi: true,
-					})
-				: await this.workflowService.unarchive(context.user, item.existing.id, {
-						publicApi: true,
-					});
+				? await this.workflowService.archive(
+						context.user,
+						item.existing.id,
+						{ skipArchived: true, publicApi: context.publicApi },
+						context.ctx,
+					)
+				: await this.workflowService.unarchive(
+						context.user,
+						item.existing.id,
+						{ publicApi: context.publicApi },
+						context.ctx,
+					);
 
 		// The plan already checked `workflow:delete`; this only trips if access changed since.
 		if (!workflow) {
@@ -362,6 +387,7 @@ export function collectPlannedWorkflowBindings(items: WorkflowPlanItem[]): Impor
 function prepareEntityForPersist(
 	source: WorkflowEntity,
 	bindings: PackageImportBindings,
+	{ unresolvedCredentials }: Pick<WorkflowImportContext, 'unresolvedCredentials'>,
 	decidedId?: string,
 ): WorkflowEntity {
 	const entity = Object.assign(new WorkflowEntity(), source, {
@@ -369,21 +395,38 @@ function prepareEntityForPersist(
 		...(source.settings ? { settings: structuredClone(source.settings) } : {}),
 		...(decidedId !== undefined ? { id: decidedId } : {}),
 	});
-	applyCredentialBindingsInPlace(entity, bindings.credentials);
+	applyCredentialBindingsInPlace(entity, bindings.credentials, unresolvedCredentials);
 	for (const reference of workflowReferences) reference.apply(entity, bindings);
 	return entity;
 }
 
-/** Mutates node credential ids on `entity` using the resolved import binding map. */
+function unresolvedCredentialIds({
+	unresolvedCredentials,
+}: Pick<WorkflowImportContext, 'unresolvedCredentials'>): ReadonlySet<string> | undefined {
+	return unresolvedCredentials && new Set(unresolvedCredentials.keys());
+}
+
+/**
+ * Mutates node credential ids on `entity` using the resolved import binding map. A package
+ * workflow holds no credential name, and a reference that stays unresolved has no credential to
+ * read the name from, so it takes the name of its requirement row.
+ */
 function applyCredentialBindingsInPlace(
 	entity: WorkflowEntity,
 	credentialBindings: ImportBindingMap,
+	unresolvedCredentials: ReadonlyMap<string, string | undefined> = new Map(),
 ): void {
 	visitWorkflowCredentials(entity.nodes, (_credentialType, details) => {
 		if (!details.id) return false;
 
 		const targetId = credentialBindings.get(details.id);
-		if (!targetId || targetId === details.id) return false;
+		if (!targetId) {
+			const name = unresolvedCredentials.get(details.id);
+			if (name === undefined) return false;
+			details.name = name;
+			return true;
+		}
+		if (targetId === details.id) return false;
 
 		details.id = targetId;
 		return true;
@@ -395,7 +438,7 @@ function toPlanItem(
 	existing: WorkflowEntity | null,
 	action: ImportDecision['action'],
 	idPolicy: WorkflowIdPolicy,
-): WorkflowPlanItem {
+): WorkflowImportDecision {
 	if (existing === null) {
 		return {
 			action: 'create',

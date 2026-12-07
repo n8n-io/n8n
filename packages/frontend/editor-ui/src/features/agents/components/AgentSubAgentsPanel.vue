@@ -8,7 +8,7 @@ import {
 	type SubAgentTaskDifficulty,
 } from '@n8n/api-types';
 import type { BaseTextKey } from '@n8n/i18n';
-import { N8nIconButton, N8nInputNumber, N8nSwitch2, N8nText, N8nTooltip } from '@n8n/design-system';
+import { N8nIconButton, N8nInputNumber, N8nSwitch, N8nText, N8nTooltip } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import { useUsersStore } from '@n8n/stores/users.store';
@@ -353,7 +353,7 @@ function clearDifficultyMapping(difficulty: SubAgentTaskDifficulty) {
 					{{ i18n.baseText('agents.builder.subAgents.customModelRouting.hint' as BaseTextKey) }}
 				</N8nText>
 			</div>
-			<N8nSwitch2
+			<N8nSwitch
 				:model-value="customModelRoutingEnabled"
 				:disabled="disabled"
 				:class="shared.settingControl"
@@ -401,6 +401,7 @@ function clearDifficultyMapping(difficulty: SubAgentTaskDifficulty) {
 						/>
 						<N8nTooltip
 							v-if="hasDifficultyMapping(difficulty)"
+							as-child
 							:content="i18n.baseText('agents.builder.subAgents.modelsByDifficulty.clear')"
 							placement="top"
 						>
@@ -410,6 +411,7 @@ function clearDifficultyMapping(difficulty: SubAgentTaskDifficulty) {
 								size="mini"
 								icon-size="small"
 								:disabled="disabled"
+								focusable-when-disabled
 								:aria-label="i18n.baseText('agents.builder.subAgents.modelsByDifficulty.clear')"
 								:data-testid="`agent-sub-agents-difficulty-${difficulty}-clear`"
 								@click="clearDifficultyMapping(difficulty)"

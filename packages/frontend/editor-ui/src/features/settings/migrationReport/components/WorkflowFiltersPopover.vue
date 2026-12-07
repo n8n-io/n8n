@@ -2,13 +2,13 @@
 import {
 	N8nBadge,
 	N8nButton,
-	N8nOption,
+	N8nCheckbox,
 	N8nPopover,
 	N8nSegmentControl,
-	N8nSelect,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { computed, ref } from 'vue';
 import {
@@ -312,6 +312,12 @@ const publishedOptions = computed<Array<{ value: PublishedFilter; label: string 
 						/>
 					</N8nSelect>
 				</div>
+				<N8nCheckbox
+					:label="i18n.baseText('settings.migrationReport.detail.filters.showArchived')"
+					:model-value="filters.showArchived"
+					data-test-id="migration-rule-filter-show-archived"
+					@update:model-value="setFilter('showArchived', $event)"
+				/>
 				<div :class="$style.footer">
 					<N8nButton
 						variant="ghost"

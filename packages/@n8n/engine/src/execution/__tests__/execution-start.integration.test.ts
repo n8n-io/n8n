@@ -13,14 +13,15 @@ import {
 } from '../../database';
 import { generateId } from '../../database/generate-id';
 import type { WorkflowGraph } from '../../graph';
-import { noopLifecycleEventPublisher } from '../../lifecycle-events';
 import {
-	InMemoryWorkQueue,
-	type OrchestrationMessage,
-	type StepMessage,
-	type WorkQueue,
-} from '../../queue';
+	LifecycleEventPublisherFactory,
+	noopLifecycleEventPublisher,
+} from '../../lifecycle-events';
+import { InMemoryWorkQueue, type OrchestrationMessage, type StepMessage } from '../../queue';
+import { fakeWorkQueuePublisher } from '../../queue/__tests__/fake-work-queue';
 import { noopExecutionResponseSender } from '../../response-channel';
+import type { CancelExecutionService } from '../cancel-execution.service';
+import type { ErrorWorkflowStarter } from '../error-workflow-starter';
 import { ExecutionStartHandler } from '../execution-start-handler';
 import { OrchestrationWorker } from '../orchestration-worker';
 import { StartExecutionService } from '../start-execution.service';
@@ -33,6 +34,10 @@ const graph: WorkflowGraph = {
 	],
 	edges: [{ from: 'trigger', to: 'step-a', outputIndex: 0, inputIndex: 0 }],
 };
+
+const lifecycleEventPublisherFactory = new LifecycleEventPublisherFactory(
+	noopLifecycleEventPublisher,
+);
 
 describe('execution start (integration)', () => {
 	let container: StartedPostgreSqlContainer;
@@ -67,15 +72,18 @@ describe('execution start (integration)', () => {
 				executionStore,
 				stepStore,
 				orchestrationQueue,
-				noopLifecycleEventPublisher,
+				lifecycleEventPublisherFactory,
 			),
 			new StepSettledHandler(
 				executionStore,
 				stepStore,
 				stepQueue,
 				orchestrationQueue,
-				noopLifecycleEventPublisher,
+				lifecycleEventPublisherFactory,
 				noopExecutionResponseSender,
+				{ cancelSubExecutions: vi.fn() } as unknown as CancelExecutionService,
+				{ error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
+				{ startAfterFailure: vi.fn() } as unknown as ErrorWorkflowStarter,
 			),
 		);
 		worker.start();
@@ -132,13 +140,13 @@ describe('execution start (integration)', () => {
 
 	it('is idempotent across duplicate execution:enqueued deliveries', async () => {
 		const { executionStore, stepStore } = stores();
-		const publish = vi.fn();
-		const queue: WorkQueue<OrchestrationMessage> = { publish, start: vi.fn(), stop: vi.fn() };
+		const queue = fakeWorkQueuePublisher<OrchestrationMessage>();
+		const { publish } = queue;
 		const handler = new ExecutionStartHandler(
 			executionStore,
 			stepStore,
 			queue,
-			noopLifecycleEventPublisher,
+			lifecycleEventPublisherFactory,
 		);
 
 		const executionId = generateId();
@@ -153,6 +161,8 @@ describe('execution start (integration)', () => {
 			callerContext: { hostMode: 'trigger' },
 			responseExpectation: { kind: 'none' },
 			parent: null,
+			errorSource: null,
+			resolveErrorWorkflowOnFailure: false,
 		});
 
 		// Delivered twice, both awaited — the CAS is what makes the second a no-op.

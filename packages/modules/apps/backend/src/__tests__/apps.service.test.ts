@@ -1,19 +1,28 @@
 import { CreateAppDto, ListAppsQueryDto, UpdateAppDto } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { ProjectScopeService, UrlService } from '@n8n/backend-services';
+import { EventService, ProjectScopeService, UrlService } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
-import { DbLock, DbLockService, type OperationContext, type User } from '@n8n/db';
+import {
+	DbLock,
+	DbLockService,
+	TransactionRunner,
+	type OperationContext,
+	type User,
+} from '@n8n/db';
 import { BadRequestError, ConflictError, NotFoundError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
 import { appStorageLockSubKey } from '../storage/app-storage-lock';
 import { AppVersionRepository } from '../versions/app-version.repository';
 import { AppWorkspaceService } from '../build/app-workspace.service';
+import { AppGrantRevocation } from '../auth/app-grant-revocation';
 import type { App } from '../app.entity';
 import { AppRepository } from '../app.repository';
 import { AppsConfig } from '../apps.config';
 import { AppsService } from '../apps.service';
 import { AppHostService } from '../serving/app-host.service';
+
+const txCtx: OperationContext = { trx: mock() };
 
 function createService({ deploymentType = 'default', host = 'n8n.example.net' } = {}) {
 	const appRepository = mock<AppRepository>();
@@ -22,11 +31,16 @@ function createService({ deploymentType = 'default', host = 'n8n.example.net' } 
 	const locks = mock<DbLockService>();
 	const workspaces = mock<AppWorkspaceService>();
 	const logger = mock<Logger>();
+	const events = mock<EventService>();
+	const grants = mock<AppGrantRevocation>();
+	const txRunner = mock<TransactionRunner>();
+	txRunner.run.mockImplementation(async (_ctx, fn) => await fn(txCtx));
 	const configuredHosts = new AppHostService(
 		mock<AppsConfig>({ baseUrl: 'https://apps.example.com' }),
 		mock<GlobalConfig>({
 			host,
 			deployment: mock<GlobalConfig['deployment']>({ type: deploymentType }),
+			sentry: mock<GlobalConfig['sentry']>({ deploymentName: host.split('.')[0] }),
 		}),
 		mock<UrlService>({
 			getInstanceBaseUrl: () => 'https://n8n.example.net',
@@ -46,6 +60,9 @@ function createService({ deploymentType = 'default', host = 'n8n.example.net' } 
 		workspaces,
 		logger,
 		hosts,
+		events,
+		grants,
+		txRunner,
 	);
 	return {
 		service,
@@ -56,6 +73,8 @@ function createService({ deploymentType = 'default', host = 'n8n.example.net' } 
 		workspaces,
 		logger,
 		hosts,
+		events,
+		grants,
 	};
 }
 
@@ -76,7 +95,7 @@ describe('AppsService', () => {
 		expect(appRepository.list).toHaveBeenCalledWith(projectIds, query);
 	});
 
-	it('creates an app with project visibility by default', async () => {
+	it('creates an app in the project', async () => {
 		const { service, appRepository } = createService();
 		const dto = CreateAppDto.parse({ name: 'App', namespace: 'app' });
 		const app = mock<App>({
@@ -92,11 +111,8 @@ describe('AppsService', () => {
 		appRepository.createApp.mockResolvedValue(app);
 
 		const response = await service.createApp('project-1', dto);
-		expect(appRepository.createApp).toHaveBeenCalledWith(
-			'project-1',
-			expect.objectContaining({ visibility: 'project' }),
-		);
-		expect(response.visibility).toBe('project');
+		expect(appRepository.createApp).toHaveBeenCalledExactlyOnceWith('project-1', dto);
+		expect(response).toMatchObject({ id: app.id, projectId: 'project-1' });
 	});
 
 	it('creates an app with a caller-provided id', async () => {
@@ -110,7 +126,10 @@ describe('AppsService', () => {
 
 		await service.createApp('project-1', dto, { id });
 
-		expect(appRepository.createApp).toHaveBeenCalledExactlyOnceWith('project-1', { ...dto, id });
+		expect(appRepository.createApp).toHaveBeenCalledExactlyOnceWith('project-1', {
+			...dto,
+			id,
+		});
 	});
 
 	it('rejects a caller-provided id that is not a UUID', async () => {
@@ -153,7 +172,6 @@ describe('AppsService', () => {
 		const dto = UpdateAppDto.parse({
 			name: 'Updated app',
 			namespace: 'updated-app',
-			visibility: 'public',
 		});
 		const app = mock<App>({
 			id: appId,
@@ -169,20 +187,38 @@ describe('AppsService', () => {
 
 		const response = await service.updateApp('project-1', appId, dto);
 
-		expect(appRepository.updateApp).toHaveBeenCalledExactlyOnceWith('project-1', appId, dto);
+		expect(appRepository.updateApp).toHaveBeenCalledExactlyOnceWith('project-1', appId, dto, txCtx);
 		expect(hosts.origin).toHaveBeenCalledWith('updated-app');
 		expect(response).toEqual({
 			id: appId,
 			projectId: 'project-1',
 			name: 'Updated app',
 			namespace: 'updated-app',
-			visibility: 'public',
 			draftVersionId: '22222222-2222-4222-8222-222222222222',
 			publishedVersionId: '33333333-3333-4333-8333-333333333333',
 			createdAt: '2026-10-13T00:00:00.000Z',
 			publishedUrl: 'https://updated-app.apps.example.com',
 			updatedAt: '2026-10-14T00:00:00.000Z',
 		});
+	});
+
+	it.each([
+		{ deploymentType: 'default', host: 'n8n.example.net', url: 'https://todos.apps.example.com' },
+		{
+			deploymentType: 'cloud',
+			host: 'test.app.n8n.cloud',
+			url: 'https://todos--test.apps.example.com',
+		},
+	])('returns the app URL of a namespace on a $deploymentType host', ({ url, ...config }) => {
+		const { service } = createService(config);
+
+		expect(service.appUrl('todos')).toBe(url);
+	});
+
+	it('returns no app URL for a namespace without a valid host', () => {
+		const { service } = createService({ deploymentType: 'cloud', host: 'foo-bar1.app.n8n.cloud' });
+
+		expect(service.appUrl('a'.repeat(54))).toBeNull();
 	});
 
 	it.each([
@@ -210,9 +246,12 @@ describe('AppsService', () => {
 			namespace,
 		});
 		expect(appRepository.createApp).toHaveBeenCalledExactlyOnceWith('project-1', dto);
-		expect(appRepository.updateApp).toHaveBeenCalledExactlyOnceWith('project-1', appId, {
-			namespace,
-		});
+		expect(appRepository.updateApp).toHaveBeenCalledExactlyOnceWith(
+			'project-1',
+			appId,
+			{ namespace },
+			txCtx,
+		);
 	});
 
 	it.each([
@@ -259,10 +298,55 @@ describe('AppsService', () => {
 		).resolves.toMatchObject({
 			name: 'Updated app',
 		});
-		expect(appRepository.updateApp).toHaveBeenCalledExactlyOnceWith('project-1', appId, {
-			name: 'Updated app',
-		});
+		expect(appRepository.updateApp).toHaveBeenCalledExactlyOnceWith(
+			'project-1',
+			appId,
+			{ name: 'Updated app' },
+			txCtx,
+		);
 		expect(hosts.origin).not.toHaveBeenCalled();
+	});
+
+	it('revokes the grants of the old namespace in the update transaction', async () => {
+		const { service, appRepository, grants } = createService();
+		const appId = '11111111-1111-4111-8111-111111111111';
+		const before = mock<App>({ id: appId, namespace: 'old-app' });
+		appRepository.findInProject.mockResolvedValue(before);
+		appRepository.updateApp.mockResolvedValue(
+			mock<App>({
+				id: appId,
+				namespace: 'new-app',
+				publishedVersionId: null,
+				createdAt: new Date('2026-10-13T00:00:00.000Z'),
+				updatedAt: new Date('2026-10-13T00:00:00.000Z'),
+			}),
+		);
+
+		await service.updateApp('project-1', appId, { namespace: 'new-app' });
+
+		expect(appRepository.findInProject).toHaveBeenCalledExactlyOnceWith('project-1', appId, txCtx);
+		expect(grants.revokeApps).toHaveBeenCalledExactlyOnceWith([before], txCtx);
+	});
+
+	it.each([
+		{ case: 'the namespace stays the same', dto: { namespace: 'same-app' } },
+		{ case: 'only the name changes', dto: { name: 'Renamed' } },
+	])('keeps the grants when $case', async ({ dto }) => {
+		const { service, appRepository, grants } = createService();
+		const appId = '11111111-1111-4111-8111-111111111111';
+		const row = mock<App>({
+			id: appId,
+			namespace: 'same-app',
+			publishedVersionId: null,
+			createdAt: new Date('2026-10-13T00:00:00.000Z'),
+			updatedAt: new Date('2026-10-13T00:00:00.000Z'),
+		});
+		appRepository.findInProject.mockResolvedValue(row);
+		appRepository.updateApp.mockResolvedValue(row);
+
+		await service.updateApp('project-1', appId, dto);
+
+		expect(grants.revokeApps).not.toHaveBeenCalled();
 	});
 
 	it('rejects empty metadata updates', async () => {
@@ -297,10 +381,11 @@ describe('AppsService', () => {
 	);
 
 	it.each([1, 0])('handles app deletion when %i rows match', async (affected) => {
-		const { service, appRepository, appVersions, locks, workspaces } = createService();
+		const { service, appRepository, appVersions, locks, workspaces, grants } = createService();
 		const appId = '11111111-1111-4111-8111-111111111111';
 		const ctx = mock<OperationContext>();
-		appRepository.findInProject.mockResolvedValue(mock<App>({ id: appId }));
+		const app = mock<App>({ id: appId });
+		appRepository.findInProject.mockResolvedValue(app);
 		appRepository.deleteInProject.mockResolvedValue(affected === 1);
 		locks.withLockContext.mockImplementation(async (_key, fn) => {
 			expect(appVersions.hasRunningBuild).not.toHaveBeenCalled();
@@ -314,9 +399,11 @@ describe('AppsService', () => {
 		if (affected) {
 			await expect(deletion).resolves.toBeUndefined();
 			expect(workspaces.delete).toHaveBeenCalledExactlyOnceWith('project-1', appId);
+			expect(grants.revokeApps).toHaveBeenCalledExactlyOnceWith([app], ctx);
 		} else {
 			await expect(deletion).rejects.toThrow(NotFoundError);
 			expect(workspaces.delete).not.toHaveBeenCalled();
+			expect(grants.revokeApps).not.toHaveBeenCalled();
 		}
 		expect(appRepository.findInProject).toHaveBeenCalledWith('project-1', appId, ctx);
 		expect(appRepository.deleteInProject).toHaveBeenCalledWith('project-1', appId, ctx);
@@ -370,5 +457,82 @@ describe('AppsService', () => {
 
 		await expect(service.deleteApp('project-1', appId)).resolves.toBeUndefined();
 		expect(logger.warn).toHaveBeenCalledWith('Could not delete app sandbox.', { appId, error });
+	});
+
+	describe('telemetry events', () => {
+		const appId = '11111111-1111-4111-8111-111111111111';
+		const actor = { userId: 'user-1', threadId: 'thread-1' };
+		const appRow = (fields: Partial<App>) =>
+			mock<App>({
+				id: appId,
+				publishedVersionId: null,
+				createdAt: new Date('2026-10-13T00:00:00.000Z'),
+				updatedAt: new Date('2026-10-13T00:00:00.000Z'),
+				...fields,
+			});
+
+		it('emits app-created with the actor', async () => {
+			const { service, appRepository, events } = createService();
+			const dto = CreateAppDto.parse({ name: 'App', namespace: 'app' });
+			appRepository.projectExists.mockResolvedValue(true);
+			appRepository.createApp.mockResolvedValue(appRow({ projectId: 'project-1', ...dto }));
+
+			await service.createApp('project-1', dto, { actor });
+
+			expect(events.emit).toHaveBeenCalledExactlyOnceWith('app-created', {
+				...actor,
+				appId,
+				projectId: 'project-1',
+			});
+		});
+
+		it('emits no app-created when the project is missing', async () => {
+			const { service, appRepository, events } = createService();
+			appRepository.projectExists.mockResolvedValue(false);
+
+			await expect(
+				service.createApp('project-1', CreateAppDto.parse({ name: 'App', namespace: 'app' })),
+			).rejects.toThrow(NotFoundError);
+			expect(events.emit).not.toHaveBeenCalled();
+		});
+
+		it('emits nothing when an app is updated', async () => {
+			const { service, appRepository, events } = createService();
+			appRepository.updateApp.mockResolvedValue(appRow({}));
+
+			await service.updateApp('project-1', appId, { name: 'Renamed' });
+
+			expect(appRepository.findInProject).not.toHaveBeenCalled();
+			expect(events.emit).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			{ publishedVersionId: '33333333-3333-4333-8333-333333333333', wasPublished: true },
+			{ publishedVersionId: null, wasPublished: false },
+		])(
+			'emits app-deleted with wasPublished $wasPublished',
+			async ({ publishedVersionId, wasPublished }) => {
+				const { service, appRepository, events } = createService();
+				appRepository.findInProject.mockResolvedValue(mock<App>({ id: appId, publishedVersionId }));
+				appRepository.deleteInProject.mockResolvedValue(true);
+
+				await service.deleteApp('project-1', appId, { userId: 'user-1' });
+
+				expect(events.emit).toHaveBeenCalledExactlyOnceWith('app-deleted', {
+					userId: 'user-1',
+					appId,
+					wasPublished,
+				});
+			},
+		);
+
+		it('emits no app-deleted when nothing was deleted', async () => {
+			const { service, appRepository, events } = createService();
+			appRepository.findInProject.mockResolvedValue(mock<App>({ id: appId }));
+			appRepository.deleteInProject.mockResolvedValue(false);
+
+			await expect(service.deleteApp('project-1', appId)).rejects.toThrow(NotFoundError);
+			expect(events.emit).not.toHaveBeenCalled();
+		});
 	});
 });
