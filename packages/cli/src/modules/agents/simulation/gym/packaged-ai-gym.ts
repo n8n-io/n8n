@@ -32,6 +32,12 @@ const SHARED_HOST_VENDORS = ['google'];
 const HEADER_NAME = /^[a-z0-9-]+$/i;
 
 /**
+ * The Gym serves its admin API on each vendor host, with no auth. This API reads and removes each
+ * tenant and changes the settings of the whole Gym, so a tool must not reach it.
+ */
+const ADMIN_PATH = /^[/\\]+_(sim|gym)([/\\]|$)/i;
+
+/**
  * A test chat sends nothing out of n8n, and the Gym is a part of the n8n process. Without these
  * options the Gym sends requests on its own: the events of a webhook that a tool registered in a
  * tenant go to the URL of that webhook, and a call to an LLM vendor can go to an LLM service.
@@ -143,6 +149,7 @@ class PackagedAiGymTenant implements AgentSimulationGymTenant {
 		request: GymRequest,
 		options?: { signal?: AbortSignal },
 	): Promise<GymResponse | undefined> {
+		if (isAdminRequest(request.url)) return undefined;
 		const credential = await this.credential(vendor);
 		// The Gym applies a request in one step that cannot stop. So a request that was stopped, or
 		// that timed out, must not start that step: it could change the tenant after n8n gave up.
@@ -185,6 +192,17 @@ class PackagedAiGymTenant implements AgentSimulationGymTenant {
 			this.credentials.set(vendor, credential);
 		}
 		return await credential;
+	}
+}
+
+/** Looks at the path as written and as a URL parser reads it. The Gym can use each of the two. */
+function isAdminRequest(url: string): boolean {
+	const written = url.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/\\?#]*/i, '');
+	if (ADMIN_PATH.test(written)) return true;
+	try {
+		return ADMIN_PATH.test(new URL(url).pathname);
+	} catch {
+		return true;
 	}
 }
 

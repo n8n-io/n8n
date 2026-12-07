@@ -148,6 +148,12 @@ const nodeTools = {
 		},
 		credentials: undefined,
 	},
+	Read_Gym_Admin: {
+		nodeType: 'n8n-nodes-base.httpRequest',
+		nodeTypeVersion: HTTP_REQUEST_VERSION,
+		nodeParameters: { method: 'GET', url: 'https://slack.com/_sim/v1/manifest', options: {} },
+		credentials: undefined,
+	},
 } as const;
 type ToolName = keyof typeof nodeTools;
 const WORKFLOW_TOOL = 'Legacy_report';
@@ -431,6 +437,53 @@ describe('a test chat on the packaged AI Gym', () => {
 		expect(deal.output[0].json).toMatchObject({ success: true, data: { title: 'New deal' } });
 		expect(outsideFetch).not.toHaveBeenCalled();
 		expect(outsideService.isDone()).toBe(false);
+	});
+
+	describe('the admin API of the Gym, which the Gym serves on each vendor host', () => {
+		it('blocks a tool that asks for it', async () => {
+			const session = await openTestChat('chat-admin');
+
+			await expect(callTool(session, 'Read_Gym_Admin')).rejects.toThrow();
+
+			expect(session.takeDecision(`tc-${toolCalls}`)).toEqual({
+				route: 'blocked',
+				reason: 'unsupported_by_simulator',
+				detail: 'The test world does not support GET slack.com/_sim/v1/manifest yet.',
+			});
+		});
+
+		it.each([
+			'https://slack.com/_sim/v1/manifest?x=1',
+			'https://slack.com//_sim/v1/manifest',
+			'https://slack.com/x/../_sim/v1/manifest#f',
+			'https://slack.com/\t_sim/v1/manifest',
+			'https://user@slack.com/_sim/v1/manifest',
+			'https://hooks.slack.com/_sim/v1/llm/backend',
+			'https://slack.com/_gym/v1/resources',
+		])('does not serve %j', async (url) => {
+			const tenant = await gym.openTenant(`admin-${++toolCalls}`);
+
+			await expect(tenant.handle('slack', { method: 'GET', url })).resolves.toBeUndefined();
+
+			await tenant.close();
+		});
+
+		it('keeps the tenant of another test chat', async () => {
+			const tenant = await gym.openTenant('admin-one');
+			const other = await gym.openTenant('admin-other');
+
+			const removal = await tenant.handle('slack', {
+				method: 'DELETE',
+				url: 'https://slack.com/_sim/v1/tenants/admin-other',
+			});
+
+			expect(removal).toBeUndefined();
+			await expect(
+				other.handle('slack', { method: 'POST', url: 'https://slack.com/api/auth.test' }),
+			).resolves.toMatchObject({ statusCode: 200, body: { ok: true } });
+			await tenant.close();
+			await other.close();
+		});
 	});
 
 	it('gives a new test run a new tenant that has no data of the previous run', async () => {
