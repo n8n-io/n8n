@@ -103,8 +103,10 @@ async function raceAbort<T>(promise: Promise<T>, abort: TriggerOperationAbort): 
 	}
 }
 
-/** How long runtime recovery waits under the workflow lock for the activation error to be recorded. */
+/** How long a trigger failure report waits under the workflow lock for one read or write of its state. */
 const ACTIVATION_ERROR_LOCK_HOLD_MS = 5 * Time.seconds.toMilliseconds;
+
+type PublishedAsyncTrigger = { node: INode; workflowData: IWorkflowBase };
 
 // Their trigger() is a no-op — fired by the execution engine, never the
 // registry — so reconciling them against the registry would re-enqueue forever.
@@ -675,44 +677,91 @@ export class WorkflowTriggerActivator {
 		workflowId: string,
 		failedNode: INode,
 		error: Error,
-	): Promise<{ node: INode; workflowData: IWorkflowBase } | null> {
-		const workflowData =
-			await this.triggerExecutionContextFactory.findPublishedWorkflowData(workflowId);
+	): Promise<PublishedAsyncTrigger | null> {
+		const failure = await this.findPublishedAsyncTrigger(workflowId, failedNode).catch(
+			(e: unknown) => {
+				this.logger.error('Failed to read the published workflow of a failed async trigger node', {
+					workflowId,
+					nodeId: failedNode.id,
+					error: ensureError(e),
+					triggerError: error,
+				});
+				return null;
+			},
+		);
+		let isCurrent = failure !== null;
+
+		if (failure) {
+			const recording = this.activationErrorsService.register(workflowId, error.message);
+			await this.awaitActivationErrorWrite(recording, workflowId, failedNode.id);
+			// A publication on another main can apply a new version between the read and the record.
+			const recheck = await this.findPublishedAsyncTrigger(workflowId, failedNode).catch(
+				() => failure,
+			);
+			isCurrent = recheck !== null;
+
+			if (!isCurrent) {
+				const clearing = this.activationErrorsService.deregister(workflowId);
+				await this.awaitActivationErrorWrite(clearing, workflowId, failedNode.id);
+			}
+		}
+
+		return isCurrent ? failure : null;
+	}
+
+	/** The published node and workflow when the published version has `failedNode` enabled and registers it the same way. */
+	private async findPublishedAsyncTrigger(
+		workflowId: string,
+		failedNode: INode,
+	): Promise<PublishedAsyncTrigger | null> {
+		const read = this.triggerExecutionContextFactory.findPublishedWorkflowData(workflowId);
+		const workflowData = await withTimeout(
+			read,
+			ACTIVATION_ERROR_LOCK_HOLD_MS,
+			() => new OperationalError('Reading the published workflow timed out'),
+		);
 		const publishedNode = workflowData?.nodes.find((candidate) => candidate.id === failedNode.id);
 		const node =
 			publishedNode && !publishedNode.disabled && registrationEqual(publishedNode, failedNode)
 				? publishedNode
 				: undefined;
 
-		if (node) {
-			const recording = this.activationErrorsService.register(workflowId, error.message);
-			// A stalled cache must not hold the lock; the write then ends after the lock is released.
-			await withTimeout(
-				recording,
-				ACTIVATION_ERROR_LOCK_HOLD_MS,
-				() => new OperationalError('Recording the activation error timed out'),
-			).catch((e: unknown) =>
-				this.logger.error('Failed to record the activation error of an async trigger node', {
-					workflowId,
-					nodeId: failedNode.id,
-					error: ensureError(e),
-				}),
-			);
-		}
-
 		return node && workflowData ? { node, workflowData } : null;
 	}
 
+	/** A stalled cache must not hold the lock, so a write that outlasts the hold ends after the lock is released. */
+	private async awaitActivationErrorWrite(
+		write: Promise<void>,
+		workflowId: string,
+		nodeId: INode['id'],
+	): Promise<void> {
+		await withTimeout(
+			write,
+			ACTIVATION_ERROR_LOCK_HOLD_MS,
+			() => new OperationalError('Writing the activation error timed out'),
+		).catch((e: unknown) =>
+			this.logger.error('Failed to write the activation error of an async trigger node', {
+				workflowId,
+				nodeId,
+				error: ensureError(e),
+			}),
+		);
+	}
+
 	/**
-	 * Clears the workflow's activation error. Does nothing unless the workflow is published.
+	 * Clears the workflow's activation error when the published workflow has no leader trigger that could own it.
 	 * The registrar calls it only when none of its nodes of the workflow fail.
 	 */
 	async reportAsyncTriggerRecovered(workflowId: string): Promise<void> {
 		const workflowData =
 			await this.triggerExecutionContextFactory.findPublishedWorkflowData(workflowId);
-		if (!workflowData) return;
+		const leaderTriggerNodeIds = this.getNonWebhookTriggerNodeIds(
+			this.getEnabledTriggerNodes(workflowData),
+		);
 
-		await this.activationErrorsService.deregister(workflowId);
+		if (workflowData && leaderTriggerNodeIds.length === 0) {
+			await this.activationErrorsService.deregister(workflowId);
+		}
 	}
 
 	private emitTriggerOperation(
