@@ -4,7 +4,8 @@ import { compileString } from 'sass-embedded';
 import { createComponentRenderer } from '@/__tests__/render';
 import ProjectCardBadge from './ProjectCardBadge.vue';
 import type { CredentialsResource, WorkflowResource } from '@/Interface';
-import type { Project } from '../projects.types';
+import type { Project, ProjectSharingData } from '@/features/collaboration/projects/projects.types';
+import { ProjectTypes } from '@/features/collaboration/projects/projects.types';
 import { ResourceType } from '../projects.utils';
 import { truncate } from '@n8n/utils/string/truncate';
 
@@ -362,16 +363,36 @@ describe('ProjectCardBadge', () => {
 	describe('shared credential badge border (IAM-1974)', () => {
 		const styleRules = compileComponentStyles(projectCardBadgeSource);
 
+		const createProjectSharingData = (id: string, name: string): ProjectSharingData => ({
+			id,
+			name,
+			icon: null,
+			type: ProjectTypes.Personal,
+			createdAt: '2026-01-01T00:00:00.000Z',
+			updatedAt: '2026-01-01T00:00:00.000Z',
+		});
+
+		const createCredentialResource = (
+			overrides: Partial<CredentialsResource>,
+		): CredentialsResource => ({
+			id: 'cred-1',
+			name: 'Test Credential',
+			resourceType: 'credential',
+			type: 'oAuth2Api',
+			createdAt: '2026-01-01T00:00:00.000Z',
+			updatedAt: '2026-01-01T00:00:00.000Z',
+			readOnly: false,
+			needsSetup: false,
+			...overrides,
+		});
+
 		it('renders only the project badge for an unshared credential', () => {
 			const { getByTestId, queryByTestId, queryByText } = renderComponent({
 				props: {
-					resource: {
-						homeProject: {
-							id: '1',
-							name: 'John',
-						},
+					resource: createCredentialResource({
+						homeProject: createProjectSharingData('1', 'John'),
 						sharedWithProjects: [],
-					} as Partial<CredentialsResource> as CredentialsResource,
+					}),
 					resourceType: ResourceType.Credential,
 					resourceTypeLabel: 'credential',
 					personalProject: {
@@ -383,19 +404,17 @@ describe('ProjectCardBadge', () => {
 
 			expect(getByTestId('card-badge')).toBeVisible();
 			expect(queryByTestId('credential-global-badge')).not.toBeInTheDocument();
+			expect(queryByTestId('card-count-badge')).not.toBeInTheDocument();
 			expect(queryByText(/^\+\d+$/)).not.toBeInTheDocument();
 		});
 
 		it('does not render a stray vertical left border on the share count when wrapper has no outer border', () => {
 			const { container, getByTestId, getByText } = renderComponent({
 				props: {
-					resource: {
-						homeProject: {
-							id: '1',
-							name: 'John',
-						},
-						sharedWithProjects: [{ id: '2', name: 'Other Project' }],
-					} as Partial<CredentialsResource> as CredentialsResource,
+					resource: createCredentialResource({
+						homeProject: createProjectSharingData('1', 'John'),
+						sharedWithProjects: [createProjectSharingData('2', 'Other Project')],
+					}),
 					resourceType: ResourceType.Credential,
 					resourceTypeLabel: 'credential',
 					personalProject: {
@@ -409,8 +428,12 @@ describe('ProjectCardBadge', () => {
 			expect(wrapper).not.toBeNull();
 			expect(getByTestId('card-badge')).toBeVisible();
 
-			const countBadge = getByText('+1');
+			const countBadge = getByTestId('card-count-badge');
 			expect(countBadge).toBeVisible();
+			expect(countBadge).toHaveClass('n8n-badge', 'outline');
+			expect(countBadge).not.toHaveAttribute('theme');
+			expect(countBadge).not.toHaveAttribute('bold');
+			expect(getByText('+1')).toBeVisible();
 
 			const wrapperHasBorder =
 				wrapper !== null &&
@@ -423,17 +446,14 @@ describe('ProjectCardBadge', () => {
 		it('does not render stray vertical left borders on global and share count badges when wrapper has no outer border', () => {
 			const { container, getByTestId, getByText } = renderComponent({
 				props: {
-					resource: {
-						homeProject: {
-							id: '1',
-							name: 'Admin User',
-						},
+					resource: createCredentialResource({
+						homeProject: createProjectSharingData('1', 'Admin User'),
 						sharedWithProjects: [
-							{ id: '2', name: 'Project A' },
-							{ id: '3', name: 'Project B' },
-							{ id: '4', name: 'Project C' },
+							createProjectSharingData('2', 'Project A'),
+							createProjectSharingData('3', 'Project B'),
+							createProjectSharingData('4', 'Project C'),
 						],
-					} as Partial<CredentialsResource> as CredentialsResource,
+					}),
 					resourceType: ResourceType.Credential,
 					resourceTypeLabel: 'credential',
 					personalProject: {
@@ -448,9 +468,14 @@ describe('ProjectCardBadge', () => {
 			expect(wrapper).not.toBeNull();
 
 			const globalBadge = getByTestId('credential-global-badge');
-			const countBadge = getByText('+3');
+			const countBadge = getByTestId('card-count-badge');
 			expect(globalBadge).toBeVisible();
+			expect(globalBadge).toHaveClass('n8n-badge', 'outline');
+			expect(globalBadge).not.toHaveAttribute('theme');
+			expect(globalBadge).not.toHaveAttribute('bold');
 			expect(countBadge).toBeVisible();
+			expect(countBadge).toHaveClass('n8n-badge', 'outline');
+			expect(getByText('+3')).toBeVisible();
 
 			const wrapperHasBorder =
 				wrapper !== null &&
