@@ -497,7 +497,7 @@ function onDialogOpenUpdate(open: boolean) {
 									:items="column.typeOptions"
 									size="large"
 									:disabled="!column.included || column.typeOptions.length === 1"
-									:class="[$style.columnTypeSelect, { 'column-type-excluded': !column.included }]"
+									:class="$style.columnTypeSelect"
 									:data-test-id="`column-type-${index}`"
 									@update:model-value="onCsvColumnTypeChange(column, $event)"
 								/>
@@ -648,13 +648,6 @@ function onDialogOpenUpdate(open: boolean) {
 	display: flex;
 	align-items: center;
 	min-width: 0;
-
-	:global(.column-type-excluded) {
-		background-color: var(--color--background--light-3);
-		pointer-events: none;
-		cursor: not-allowed;
-		opacity: 0.6;
-	}
 }
 
 .inputError {
