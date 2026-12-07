@@ -29,7 +29,8 @@ Test:
 Skip:
 
 - Wiring and passthrough: a controller that only calls a service, a re-export.
-- Types, constants, i18n text, a component that only renders its props.
+- Types, constants, i18n text, a component that only renders its props. A
+  prop that selects a CSS class or a text is rendering, not logic.
 - Behavior that needs a browser, a database and the network together. Use an
   integration test or Playwright.
 
@@ -55,8 +56,9 @@ guard, test both sides. Use `it.each` for one action over many inputs.
 
 ## Bad tests next to yours
 
-In each `describe` block that you add to or change, fix the bad tests (see
-"Anti-patterns"):
+Fix the bad tests (see "Anti-patterns") in the `describe` block that holds
+your test and in each `describe` block around it. Do not put your test in a
+new `describe` block to keep away from bad tests.
 
 - Replace `toBeDefined` with a check of the value.
 - Give a mock-only test an assertion on an effect that a caller can see. If
@@ -136,3 +138,13 @@ root [AGENTS.md](../../../AGENTS.md).
 
 For a component, composable, store or API file, read
 [references/frontend.md](references/frontend.md) first.
+
+## Before you finish
+
+- Each new test fails for a bug that you can name.
+- A bug-fix test failed before the fix.
+- Each assertion checks an effect that a caller can see, not only a mock call.
+- Expected values are literals.
+- You fixed the bad tests around your test. Your answer or PR description
+  lists the bad tests that you did not change.
+- You ran the focused command in "Run" and `pnpm mutate:diff`.

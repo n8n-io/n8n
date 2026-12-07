@@ -31,8 +31,10 @@ browser API.
 | `mockedStore`, `waitAllPromises`, `useEmitters` | `@/__tests__/utils` | `@n8n/frontend-test-utils` |
 | `createTestNode`, `createTestWorkflow`, `mockNodeTypeDescription` | `@/__tests__/mocks` | none |
 
-- Globals (`describe`, `it`, `expect`, `vi`) are on. `restoreMocks: true` is
-  set. Reset fake timers yourself.
+- Globals (`describe`, `it`, `expect`, `vi`) are on. `restoreMocks: true`
+  restores `vi.spyOn` spies only. It does not clear the calls of `vi.fn()`
+  mocks. If a test asserts on calls of a shared `vi.fn()`, call
+  `vi.clearAllMocks()` in `beforeEach`. Reset fake timers yourself.
 - Use `userEvent`, not `fireEvent`. Use `data-test-id` only when no role or
   text query works.
 - `createTestingPinia()` stubs actions. Pass `{ stubActions: false }` for real
@@ -46,6 +48,11 @@ browser API.
 ## Example
 
 ```ts
+// Shape only: `useCredentialDelete` is an example name.
+import { createPinia, setActivePinia } from 'pinia';
+import * as credentialsApi from '@/features/credentials/credentials.api';
+import { useCredentialDelete } from './useCredentialDelete';
+
 vi.mock('@/features/credentials/credentials.api');
 
 describe('useCredentialDelete', () => {
