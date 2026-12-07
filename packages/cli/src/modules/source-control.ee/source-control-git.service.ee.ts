@@ -15,7 +15,11 @@ import type {
 	StatusResult,
 } from 'simple-git';
 
-import { buildHttpsGitConfig, buildSshCommand } from '@/modules/promotions.ee/promotions-git.utils';
+import {
+	buildHttpsGitConfig,
+	buildSshCommand,
+	HTTPS_GIT_ALLOW_CONFIG,
+} from '@/modules/promotions.ee/promotions-git.utils';
 import { OwnershipService } from '@/services/ownership.service';
 
 import {
@@ -123,6 +127,7 @@ export class SourceControlGitService {
 			baseDir: gitFolder,
 			binary: 'git',
 			config: ['core.symlinks=false'],
+			allowConfig: ['core.symlinks'],
 			maxConcurrentProcesses: 6,
 			trimmed: false,
 		};
@@ -138,7 +143,7 @@ export class SourceControlGitService {
 			const httpsGitOptions = {
 				...this.gitOptions,
 				config,
-				allowConfig: ['credential.helper'],
+				allowConfig: [...(this.gitOptions.allowConfig ?? []), ...HTTPS_GIT_ALLOW_CONFIG],
 				allowEnvironment: ['GIT_TERMINAL_PROMPT'],
 			};
 
