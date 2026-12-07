@@ -647,6 +647,7 @@ export class SelfHealingAgentService {
 			modelId,
 			context,
 			thinkingEnabled: this.config.instanceAi.thinkingEnabled,
+			maxOutputTokens: this.config.instanceAi.maxOutputTokens,
 			modelFetch: this.models.getLabeledModelFetch({ runId, threadId }),
 			requestLabels: this.config.instanceAi.modelRequestLabels,
 			abortSignal: signal,

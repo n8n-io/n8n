@@ -34,7 +34,7 @@ import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
-import { N8nButton, N8nCheckbox, N8nEmptyState } from '@n8n/design-system';
+import { N8nButton, N8nEmptyState, N8nSwitch } from '@n8n/design-system';
 import type { DropdownMenuItemProps } from '@n8n/design-system';
 
 const sessionFilterFields: Array<[keyof AgentSessionFilters, AgentSessionFilterName]> = [
@@ -496,9 +496,9 @@ async function onFiltersChange(value: AgentSessionFilters) {
 <template>
 	<div :class="[$style.wrapper, { [$style.embedded]: props.embedded }]">
 		<div :class="$style.filters">
-			<N8nCheckbox
+			<N8nSwitch
 				v-model="sessionsStore.autoRefresh"
-				data-test-id="agent-sessions-auto-refresh-checkbox"
+				data-test-id="agent-sessions-auto-refresh-switch"
 				:label="i18n.baseText('executionsList.autoRefresh')"
 				@update:model-value="onAutoRefreshChange"
 			/>

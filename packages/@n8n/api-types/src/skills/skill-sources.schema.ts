@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { optionalSkillTelemetry } from './skill-telemetry.schema';
 
 import { Z } from '../zod-class';
 import { booleanFromString } from '../schemas/boolean-from-string';
@@ -33,6 +34,15 @@ export const SKILL_SOURCE_REASONS = [
 
 export type SkillSourceReason = (typeof SKILL_SOURCE_REASONS)[number];
 
+export class CatalogSkillFileQueryDto extends Z.class({
+	id: z.string().min(1).max(256),
+	path: z.string().min(1).max(512),
+}) {}
+
+export class ListSkillSourcesQueryDto extends Z.class({
+	includeCatalogSkills: booleanFromString.optional(),
+}) {}
+
 /** Where a source puts its skills: Global (`instance`), or a team or personal project. */
 export const skillSourceScopeSchema = z.enum(['instance', 'project']);
 
@@ -43,6 +53,7 @@ const skillSourceScope = {
 };
 
 const skillSourceTarget = {
+	telemetry: optionalSkillTelemetry,
 	/** A link to a repository, a folder, or one SKILL.md. */
 	url: z.string().trim().min(1).max(2048),
 	...skillSourceScope,
@@ -72,7 +83,7 @@ export class ConnectSkillSourceDto extends Z.class({
 }) {}
 
 export const discoverPublicSkillSourceSchema = DiscoverSkillSourceDto.schema
-	.omit({ credentialId: true })
+	.pick({ url: true, scope: true, projectId: true })
 	.extend({
 		url: skillSourceTarget.url.describe('A public GitHub repository, folder, or SKILL.md URL'),
 		scope: skillSourceScopeSchema.describe('Global (instance) or one project (project)'),
@@ -429,6 +440,8 @@ export type SkillSourceListItem = {
 	projectName: string | null;
 	projectType: 'personal' | 'team' | null;
 	projectIcon: ProjectIcon | null;
+	/** Catalog entries installed from this source. */
+	catalogSkills?: Array<{ id: string; catalogSkillId: string }>;
 	/** Synced skills of the source. */
 	skillCount: number;
 	/** Updates that wait for review and that the security check did not block. */

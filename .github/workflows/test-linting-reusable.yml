@@ -35,6 +35,7 @@ jobs:
   lint:
     name: Lint (${{ matrix.name }})
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
