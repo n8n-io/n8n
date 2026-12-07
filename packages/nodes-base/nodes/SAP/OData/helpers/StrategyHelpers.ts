@@ -1,3 +1,4 @@
+import { isRecord } from '@n8n/utils/is-record';
 import type { IExecuteFunctions, IDataObject, INode } from 'n8n-workflow';
 import { NodeOperationError } from 'n8n-workflow';
 import { buildODataQuery } from './QueryBuilder';
@@ -11,10 +12,12 @@ import {
 	isSingleKeyLiteral,
 	isUnquotedKeyLiteral,
 	validateEntitySetName,
+	validateJsonInput,
 	validateEntityKey,
 } from './SecurityUtils';
 import {
 	convertDataTypes,
+	convertToSapV2Typed,
 	convertTyped,
 	hasNumericStrings,
 	hasSapDateOrTimeStrings,
@@ -24,6 +27,7 @@ import {
 import type { IODataSchema } from './MetadataSchema';
 import { lookupKeyProperties, lookupProperty, resolveStructuredType } from './MetadataSchema';
 import { getSapCredentialInfo } from './CredentialResolver';
+import { unwrapV4Value } from './ODataVersionHelper';
 import { resolveSchema } from '../transport/MetadataLoader';
 
 interface IResourceLocatorValue {
@@ -113,6 +117,28 @@ async function warnOnForeignOrigin(context: IExecuteFunctions, origin: string): 
 	}
 }
 
+/** A write must not go to another record than the URL names: a different host stops it */
+async function stopOnForeignOrigin(context: IExecuteFunctions, origin: string): Promise<void> {
+	let credentialOrigin: string;
+	try {
+		const { credentials } = await getSapCredentialInfo(context);
+		credentialOrigin = new URL(String(credentials.host)).origin;
+	} catch {
+		// No credentials in this context; nothing to compare
+		return;
+	}
+	if (credentialOrigin !== origin) {
+		throw new NodeOperationError(
+			context.getNode(),
+			`The entity URL names host ${origin}, but the credential host is ${credentialOrigin}`,
+			{
+				description:
+					'A write goes to the credential host only. Use a URL of the credential host, or choose the entity By ID.',
+			},
+		);
+	}
+}
+
 const isAbsoluteUrl = (value: string): boolean => /^https?:\/\//i.test(value.trim());
 
 /**
@@ -144,8 +170,16 @@ export async function getEntitySet(context: IExecuteFunctions, itemIndex: number
 	return validateEntitySetName(entitySet, context.getNode());
 }
 
-/** Raw entity key from the resource locator; "By URL" takes the key from the URL */
-export async function getEntityKey(context: IExecuteFunctions, itemIndex: number): Promise<string> {
+/**
+ * Raw entity key from the resource locator; "By URL" takes the key from the
+ * URL. For a write, a URL for another host than the credential's stops the
+ * item; a read only logs it.
+ */
+export async function getEntityKey(
+	context: IExecuteFunctions,
+	itemIndex: number,
+	write = false,
+): Promise<string> {
 	const param = context.getNodeParameter('entityKey', itemIndex) as string | IResourceLocatorValue;
 	if (typeof param === 'string') return param;
 	const value = param?.value ?? '';
@@ -180,8 +214,35 @@ export async function getEntityKey(context: IExecuteFunctions, itemIndex: number
 			{ description: 'Set Entity Set to the entity set of the URL, or choose the entity By ID.' },
 		);
 	}
-	await warnOnForeignOrigin(context, parts.origin);
+	if (write) await stopOnForeignOrigin(context, parts.origin);
+	else await warnOnForeignOrigin(context, parts.origin);
 	return parts.entityKey;
+}
+
+/**
+ * The JSON object of a Data or Parameters field, given as text or as an
+ * object from an expression. Both pass the same size, nesting and property
+ * name checks, and a failed check throws. An array is rejected: the request
+ * takes one object.
+ */
+export function validateAndParseJson(
+	input: string | IDataObject | IDataObject[],
+	fieldName: string,
+	node: INode,
+): IDataObject {
+	const isText = typeof input === 'string';
+	if (!input || (isText && input.trim() === '')) {
+		throw new NodeOperationError(node, `${fieldName} cannot be empty`);
+	}
+
+	const parsed = validateJsonInput(isText ? input : JSON.stringify(input), fieldName, node);
+	if (Array.isArray(parsed)) {
+		throw new NodeOperationError(
+			node,
+			`${fieldName} must be a JSON object such as {"Name": "Value"}, not an array`,
+		);
+	}
+	return parsed as IDataObject;
 }
 
 /**
@@ -460,6 +521,9 @@ export function validateAndFormatKey(
 /** Where a response came from; selects its declared type */
 export interface ITypeTarget {
 	entitySet?: string;
+	functionName?: string;
+	/** Declared return type of a bound operation */
+	returnTypeRef?: string;
 }
 
 async function resolveTypeRef(
@@ -469,8 +533,36 @@ async function resolveTypeRef(
 ): Promise<{ schema: IODataSchema; typeRef: string } | null> {
 	const schema = await resolveSchema(context, itemIndex);
 	if (!schema) return null;
-	const typeRef = target.entitySet ? schema.entitySets[target.entitySet] : undefined;
+	const typeRef =
+		target.returnTypeRef ??
+		(target.entitySet
+			? schema.entitySets[target.entitySet]
+			: target.functionName
+				? schema.returnTypes[target.functionName]
+				: undefined);
 	return typeRef ? { schema, typeRef } : null;
+}
+
+function convertWithType(
+	result: unknown,
+	typeRef: string,
+	schema: IODataSchema,
+	target: ITypeTarget,
+): unknown {
+	// Scalar operation results arrive wrapped: V4 { value }, V2 { <Name> }
+	if (
+		typeRef.startsWith('Edm.') &&
+		result &&
+		typeof result === 'object' &&
+		!Array.isArray(result)
+	) {
+		const wrapped = { ...(result as Record<string, unknown>) };
+		for (const key of ['value', target.functionName ?? '']) {
+			if (key && key in wrapped) wrapped[key] = convertTyped(wrapped[key], typeRef, schema);
+		}
+		return wrapped;
+	}
+	return convertTyped(result, typeRef, schema);
 }
 
 /**
@@ -501,12 +593,39 @@ export async function applyTypeConversion(
 				typed = null;
 			}
 		}
-		result = typed ? convertTyped(result, typed.typeRef, typed.schema) : convertDataTypes(result);
+		result = typed
+			? convertWithType(result, typed.typeRef, typed.schema, target as ITypeTarget)
+			: convertDataTypes(result);
 	}
 	if (opts.removeMetadata !== false) {
 		result = removeMetadata(result);
 	}
 	return unwrapNavigationProperties(result);
+}
+
+/**
+ * Prepare a V2 Create or Update body by the declared types of the entity
+ * type: ISO datetimes and HH:MM:SS times convert only for Edm.DateTime,
+ * Edm.DateTimeOffset and Edm.Time, numbers become strings for Edm.Decimal
+ * and Edm.Int64; text stays text. Every V2 write reads the schema, because a
+ * number does not show its declared type. Without a schema, or when the
+ * entity set has no resolvable type, the body is sent as given: its shape
+ * does not tell the version, and a V4 service must not get V2 literals.
+ * Independent of the Convert SAP Data Types output option.
+ */
+export async function prepareV2WriteData(
+	data: IDataObject,
+	context: IExecuteFunctions,
+	itemIndex: number,
+	entitySet: string,
+): Promise<IDataObject> {
+	const schema = await resolveSchema(context, itemIndex);
+	const typeRef = schema?.entitySets[entitySet];
+	if (schema && typeRef && resolveStructuredType(schema, typeRef)) {
+		return convertToSapV2Typed(data, typeRef, schema) as IDataObject;
+	}
+	context.logger?.debug(`SAP OData: no $metadata type for ${entitySet}, the body is sent as given`);
+	return data;
 }
 
 export function buildResourcePath(entitySet: string, entityKey?: string): string {
@@ -515,6 +634,24 @@ export function buildResourcePath(entitySet: string, entityKey?: string): string
 		path += `(${entityKey})`;
 	}
 	return path;
+}
+
+/**
+ * The result of a write or call answer: the V4 value, the V2 d (or its
+ * results), else the answer as it is. Any value comes back as it is when it
+ * is no object, so the result is unknown.
+ */
+export function extractResult(response: unknown): unknown {
+	if (!isRecord(response)) return response;
+
+	if ('value' in response) return unwrapV4Value(response);
+
+	const { d } = response;
+	if (d && typeof d === 'object') {
+		return isRecord(d) && d.results ? d.results : d;
+	}
+
+	return response;
 }
 
 export function getQueryOptions(context: IExecuteFunctions, itemIndex: number): IDataObject {

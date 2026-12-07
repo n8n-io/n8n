@@ -1,5 +1,10 @@
 import type { IDataObject, INode } from 'n8n-workflow';
-import { parseEntityUrl, validateAndFormatKey } from '../helpers/StrategyHelpers';
+import {
+	extractResult,
+	parseEntityUrl,
+	validateAndFormatKey,
+	validateAndParseJson,
+} from '../helpers/StrategyHelpers';
 
 const node: INode = {
 	name: 'SAP OData',
@@ -344,6 +349,28 @@ describe('validateAndFormatKey with OData literals', () => {
 	});
 });
 
+describe('extractResult', () => {
+	it('returns the entries of a V4 collection and of a V2 results wrapper', () => {
+		expect(extractResult({ '@odata.context': '$metadata#Rows', value: [{ ID: 1 }] })).toEqual([
+			{ ID: 1 },
+		]);
+		expect(extractResult({ d: { results: [{ ID: 1 }] } })).toEqual([{ ID: 1 }]);
+	});
+
+	it('returns the scalar result of an operation', () => {
+		expect(extractResult({ '@odata.context': '$metadata#Edm.Int32', value: 7 })).toBe(7);
+	});
+
+	it.each([
+		{ '@odata.context': '$metadata#Rows/$entity', ID: 1, value: 42, unit: 'kg' },
+		{ ID: 1, value: 42, unit: 'kg' },
+		{ '@odata.context': '$metadata#Rows/$entity', value: [1, 2] },
+		{ d: { ID: 1, value: 42 } },
+	])('keeps an entity with a property named value %#', (response) => {
+		expect(extractResult(response)).toEqual('d' in response ? response.d : response);
+	});
+});
+
 describe('validateAndFormatKey with a key of digits', () => {
 	it.each(['v2', 'v4'] as const)('quotes digits for an Edm.String key on %s', (version) => {
 		expect(validateAndFormatKey('11', node, version, { BusinessPartner: 'Edm.String' })).toBe(
@@ -405,5 +432,40 @@ describe('validateAndFormatKey with a key of digits', () => {
 
 	it('keeps a value that the user quoted', () => {
 		expect(validateAndFormatKey("'11'", node, 'v2', { ID: 'Edm.Int32' })).toBe("'11'");
+	});
+});
+
+describe('validateAndParseJson for Data and Parameters', () => {
+	it('parses a JSON object given as text or as an object from an expression', () => {
+		expect(validateAndParseJson('{"Name":"A"}', 'Data', node)).toEqual({ Name: 'A' });
+		expect(validateAndParseJson({ Name: 'A' }, 'Data', node)).toEqual({ Name: 'A' });
+	});
+
+	it.each([
+		['text', '[{"a":1}]'],
+		['an object from an expression', [{ a: 1 }]],
+	])('rejects an array given as %s', (_label, input) => {
+		expect(() => validateAndParseJson(input, 'Data', node)).toThrow(
+			'Data must be a JSON object such as {"Name": "Value"}, not an array',
+		);
+	});
+
+	it('rejects a forbidden property name in an object from an expression', () => {
+		const input = JSON.parse('{"Name":"A","Nested":{"__proto__":{"polluted":true}}}');
+		expect(() => validateAndParseJson(input, 'Data', node)).toThrow(
+			'Forbidden property name: __proto__',
+		);
+	});
+
+	it('rejects an object from an expression that is nested too deeply', () => {
+		let deep: IDataObject = { Leaf: 1 };
+		for (let level = 0; level < 110; level++) deep = { Child: deep };
+		expect(() => validateAndParseJson(deep, 'Data', node)).toThrow(/too deeply nested/);
+	});
+
+	it.each(['', '   '])('rejects the empty text %j', (input) => {
+		expect(() => validateAndParseJson(input, 'Parameters', node)).toThrow(
+			'Parameters cannot be empty',
+		);
 	});
 });

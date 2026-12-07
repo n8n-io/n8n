@@ -10,7 +10,7 @@ vi.mock('@n8n/utils/sleep', () => ({
 }));
 
 // Two services on one host: A is OData V2 (SAP Gateway), B is OData V4 (CAP).
-// Items may address either; version, metadata and paging must
+// Items may address either; version, CSRF session, metadata and paging must
 // follow the item's service path.
 const HOST = 'https://sap.example.test';
 const A = '/sap/opu/odata/sap/ZA_SRV';
@@ -54,6 +54,16 @@ function gateway() {
 				headers: { 'content-type': 'application/xml' },
 				body: service.v4 ? V4_METADATA : V2_METADATA,
 			};
+		if (rest === '/' && headers['x-csrf-token'] === 'Fetch') {
+			return {
+				status: 200,
+				headers: {
+					'x-csrf-token': service.token,
+					'set-cookie': [`${service.cookie}; path=/; HttpOnly`],
+				},
+				body: {},
+			};
+		}
 		const wrap = (entity: unknown) => (service.v4 ? entity : { d: entity });
 		if (method === 'GET' && /^\/Customers\('(\w+)'\)$/.test(rest)) {
 			return { status: 200, body: wrap({ ID: rest.match(/'(\w+)'/)![1] }) };
@@ -64,6 +74,18 @@ function gateway() {
 				: {
 						status: 200,
 						body: { value: [{ ID: 'B1' }], '@odata.nextLink': 'Customers?$skiptoken=2' },
+					};
+		}
+		if (method === 'POST' && rest === '/Customers') {
+			const ok =
+				headers['x-csrf-token'] === service.token &&
+				String(headers.cookie).includes(service.cookie);
+			return ok
+				? { status: 201, body: wrap({ ID: `NEW-${service.root === A ? 'A' : 'B'}` }) }
+				: {
+						status: 403,
+						headers: { 'x-csrf-token': 'Required' },
+						body: { error: { code: 'CSRF', message: 'CSRF token validation failed' } },
 					};
 		}
 		return { status: 404 };
@@ -105,6 +127,7 @@ function context(
 		options: {},
 		returnAll: false,
 		limit: 5,
+		data: '{"ID":"X"}',
 		advancedOptions: { convertDataTypes: false },
 		authentication: 'sapODataApi',
 		...common,
@@ -168,6 +191,27 @@ describe('service path per item', () => {
 			`GET ${A}/Customers('A1')`,
 			`GET ${B}/Customers('B1')`,
 			`GET ${A}/Customers('A2')`,
+		]);
+	});
+
+	it('fetches and sends the CSRF token and cookies of each service', async () => {
+		const sap = gateway();
+		const [items] = await new SapOData().execute.call(
+			context(sap, [{ servicePath: `${A}/` }, { servicePath: `${B}/` }, { servicePath: `${A}/` }], {
+				operation: 'create',
+			}),
+		);
+
+		expect(items.map((i: INodeExecutionData) => i.json.ID)).toEqual(['NEW-A', 'NEW-B', 'NEW-A']);
+		const posts = sap.requests.filter((r) => r.method === 'POST');
+		expect(posts.map((r) => [r.path, r.headers['x-csrf-token'], r.headers.cookie])).toEqual([
+			[`${A}/Customers`, 'TOK-A', expect.stringContaining('SAP_SESSIONID_A=sa')],
+			[`${B}/Customers`, 'TOK-B', expect.stringContaining('SAP_SESSIONID_B=sb')],
+			[`${A}/Customers`, 'TOK-A', expect.stringContaining('SAP_SESSIONID_A=sa')],
+		]);
+		expect(paths(sap, (r) => r.headers['x-csrf-token'] === 'Fetch')).toEqual([
+			`GET ${A}/`,
+			`GET ${B}/`,
 		]);
 	});
 

@@ -98,11 +98,14 @@ function gateway(options: { metadataStatus?: number } = {}) {
 		const rest = url.pathname.slice((v4 ? V4 : V2).length);
 		if (rest === '/$metadata')
 			return options.metadataStatus ? fail(options.metadataStatus) : v4 ? V4_METADATA : V2_METADATA;
+		if (rest === '/' && o.headers?.['X-CSRF-Token'] === 'Fetch')
+			return { statusCode: 200, headers: { 'x-csrf-token': 'TOK' }, body: {} };
 		const full = (body: unknown) =>
 			o.returnFullResponse ? { statusCode: 200, headers: {}, body } : body;
 		if (v4 && rest === '/Tasks') return { value: [{ ID: 'T1', Lead: 'PT1H', Label: 'PT2H' }] };
 		if (rest === "/Customers('ZZ014')")
 			return full({ d: { __metadata: { uri: STAMP }, ...CUSTOMER } });
+		if (rest === '/Customers' && o.method === 'POST') return full({ d: CUSTOMER });
 		if (rest === '/Customers') {
 			return url.searchParams.get('$skiptoken')
 				? { d: { results: [{ ...CUSTOMER, ID: 'ZZ015' }] } }
@@ -113,6 +116,8 @@ function gateway(options: { metadataStatus?: number } = {}) {
 						},
 					};
 		}
+		if (rest === '/FindOne') return { d: CUSTOMER };
+		if (rest === '/GetCode') return { d: { GetCode: 'PT1H' } };
 		return fail(404);
 	};
 	return {
@@ -140,8 +145,11 @@ function context(
 		options: {},
 		returnAll: false,
 		limit: 5,
+		data: '{"ID":"ZZ014"}',
 		advancedOptions: { odataVersion: version },
 		authentication: 'sapODataApi',
+		functionName: 'FunctionImport::FindOne',
+		functionParameters: '{}',
 		...common,
 	};
 	return {
@@ -178,6 +186,7 @@ function context(
 
 const run = async (ctx: IExecuteFunctions) =>
 	(await new SapOData().execute.call(ctx))[0].map((i: INodeExecutionData) => i.json);
+const first = (json: unknown) => (Array.isArray(json) ? json[0] : json) as Record<string, unknown>;
 
 beforeEach(() => {
 	MetadataSchemaCache.clear();
@@ -189,6 +198,12 @@ describe('responses with SAP date or time strings are read by declared type', ()
 		expect(await run(context(sap, [{}]))).toEqual([RAW_EXPECTED]);
 	});
 
+	it('does the same for the Create and Update responses', async () => {
+		const sap = gateway();
+		expect(await run(context(sap, [{}], { operation: 'create' }))).toEqual([RAW_EXPECTED]);
+		expect(await run(context(sap, [{}], { operation: 'update' }))).toEqual([RAW_EXPECTED]);
+	});
+
 	it('types Get Many with Return All across pages and expanded navigation', async () => {
 		const sap = gateway();
 		const items = await run(context(sap, [{}], { operation: 'getAll', returnAll: true }));
@@ -196,6 +211,25 @@ describe('responses with SAP date or time strings are read by declared type', ()
 			{ ...RAW_EXPECTED, to_Contacts: [{ Name: STAMP, Since: ISO }] },
 			{ ...RAW_EXPECTED, ID: 'ZZ015' },
 		]);
+	});
+
+	it('types function import results by their return type, including scalars', async () => {
+		const sap = gateway();
+		expect(
+			first(
+				(
+					await run(context(sap, [{}], { resource: 'functionImport', operation: 'functionImport' }))
+				)[0],
+			),
+		).toEqual(RAW_EXPECTED);
+		const scalar = await run(
+			context(sap, [{}], {
+				resource: 'functionImport',
+				operation: 'functionImport',
+				functionName: 'FunctionImport::GetCode',
+			}),
+		);
+		expect(scalar[0]).toEqual({ GetCode: 'PT1H' });
 	});
 
 	it('leaves V4 Edm.Duration and Edm.String as delivered', async () => {

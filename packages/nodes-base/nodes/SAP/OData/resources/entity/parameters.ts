@@ -2,6 +2,10 @@ import type { INodeProperties } from 'n8n-workflow';
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, MIN_PAGE_SIZE } from '../../constants';
 import { ENTITY_SET_FIELD } from '../entitySetField';
 
+/** Shown under each ETag option: what to do when SAP requires one */
+export const ETAG_428_HINT =
+	'If SAP answers 428 Precondition Required, enter the ETag of the entity: V2 __metadata.etag, V4 @odata.etag';
+
 export const entityParameters: INodeProperties[] = [
 	ENTITY_SET_FIELD,
 	{
@@ -13,7 +17,7 @@ export const entityParameters: INodeProperties[] = [
 		displayOptions: {
 			show: {
 				resource: ['entity'],
-				operation: ['get'],
+				operation: ['get', 'update', 'delete', 'callEntityOperation'],
 			},
 		},
 		modes: [
@@ -87,6 +91,23 @@ export const entityParameters: INodeProperties[] = [
 		},
 		default: 50,
 		description: 'Max number of results to return',
+	},
+	{
+		displayName: 'Data',
+		name: 'data',
+		type: 'json',
+		required: true,
+		displayOptions: {
+			show: {
+				resource: ['entity'],
+				operation: ['create', 'update'],
+			},
+		},
+		default: '{}',
+		description:
+			'Entity data as JSON object. Field names must match the OData entity properties. For deep insert, include navigation properties with nested arrays to create related entities in a single request.',
+		placeholder:
+			'{"CustomerName": "ACME Corp", "to_Addresses": [{"City": "Berlin", "Country": "DE"}]}',
 	},
 	{
 		displayName: 'Query Parameters',
@@ -177,5 +198,52 @@ export const entityParameters: INodeProperties[] = [
 				},
 			},
 		],
+	},
+	{
+		displayName: 'Action or Function',
+		name: 'boundOperation',
+		type: 'resourceLocator',
+		default: { mode: 'list', value: '' },
+		required: true,
+		displayOptions: {
+			show: {
+				resource: ['entity'],
+				operation: ['callEntityOperation', 'callCollectionOperation'],
+			},
+		},
+		modes: [
+			{
+				displayName: 'From List',
+				name: 'list',
+				type: 'list',
+				typeOptions: {
+					searchListMethod: 'boundOperationSearch',
+					searchable: true,
+				},
+			},
+			{
+				displayName: 'By Name',
+				name: 'name',
+				type: 'string',
+				placeholder: 'Release',
+			},
+		],
+		description:
+			'A V4 action or function bound to the selected entity set: to one entity or to the whole set. By Name takes the name or the qualified name (Namespace.Name).',
+	},
+	{
+		displayName: 'Parameters',
+		name: 'operationParameters',
+		type: 'json',
+		default: '{}',
+		displayOptions: {
+			show: {
+				resource: ['entity'],
+				operation: ['callEntityOperation', 'callCollectionOperation'],
+			},
+		},
+		description:
+			'Parameters as JSON object, without the binding parameter. Names must match $metadata; function parameters are written as literals of their declared type.',
+		placeholder: '{"Reason": "01", "Quantity": 2}',
 	},
 ];

@@ -8,6 +8,7 @@ import {
 } from './common/parameters';
 import { entityOperations } from './entity/operations';
 import { entityParameters } from './entity/parameters';
+import { functionImportParameters } from './functionImport/parameters';
 import { metadataOperations } from './metadata/operations';
 import { metadataParameters } from './metadata/parameters';
 
@@ -18,6 +19,7 @@ export {
 	servicePathParameter,
 	entityOperations,
 	entityParameters,
+	functionImportParameters,
 	metadataOperations,
 	metadataParameters,
 };
@@ -31,5 +33,6 @@ export const sapODataProperties: INodeProperties[] = [
 	servicePathParameter,
 	...entityParameters,
 	...metadataParameters,
+	...functionImportParameters,
 	advancedOptionsParameter,
 ];

@@ -140,6 +140,7 @@ function context(
 		operation,
 		servicePath: '/service',
 		options: {},
+		data: '{"Name":"x"}',
 		advancedOptions: { odataVersion: version },
 		...parameters,
 	};
@@ -170,6 +171,8 @@ const sent = () =>
 	request.mock.calls
 		.filter(([, resource]) => resource !== '/$metadata')
 		.map(([method, resource]) => `${method} ${resource}`);
+const metadataCalls = () =>
+	request.mock.calls.filter(([, resource]) => resource === '/$metadata').length;
 
 beforeEach(() => {
 	request.mockReset();
@@ -179,6 +182,13 @@ beforeEach(() => {
 describe('single key through node execution', () => {
 	it.each([
 		['get', 'DateKeyed', '2025-12-31', 'GET /DateKeyed(2025-12-31)'],
+		['delete', 'TimeKeyed', '10:15:00', 'DELETE /TimeKeyed(10:15:00)'],
+		[
+			'update',
+			'StampKeyed',
+			'2025-06-30T12:00:00+02:00',
+			'PATCH /StampKeyed(2025-06-30T12:00:00%2B02:00)',
+		],
 		['get', 'FlagKeyed', 'true', 'GET /FlagKeyed(true)'],
 		['get', 'Derived', '2025-12-31', 'GET /Derived(2025-12-31)'],
 		['get', 'CodeKeyed', '2024-01-01', "GET /CodeKeyed('2024-01-01')"],
@@ -198,6 +208,17 @@ describe('single key through node execution', () => {
 	])('V2 %s(%s) → %s', async (entitySet, entityKey, expected) => {
 		serve(V2_METADATA);
 		await new SapOData().execute.call(context('v2', 'get', { entitySet, entityKey }));
+		expect(sent()[0]).toBe(expected);
+	});
+
+	it.each([
+		['update', "PATCH /Codes('11')"],
+		['delete', "DELETE /Codes('11')"],
+	])('V2 %s quotes a key of digits for an Edm.String key', async (operation, expected) => {
+		serve(V2_METADATA);
+		await new SapOData().execute.call(
+			context('v2', operation, { entitySet: 'Codes', entityKey: '11' }),
+		);
 		expect(sent()[0]).toBe(expected);
 	});
 
@@ -252,6 +273,26 @@ describe('single key through node execution', () => {
 			context('v4', 'get', { entitySet: 'DateKeyed', entityKey: '2025-12-31' }),
 		);
 		expect(sent()[0]).toBe("GET /DateKeyed('2025-12-31')");
+	});
+
+	it('fetches no $metadata for ordinary keys, also with type conversion off', async () => {
+		serve(V4_METADATA);
+		const off = { advancedOptions: { odataVersion: 'v4', convertDataTypes: false } };
+		for (const [operation, entityKey] of [
+			['get', "'ALFKI'"],
+			['update', "Area='1',ValidTo=2025-12-31"],
+			['get', 'ABC'],
+		]) {
+			await new SapOData().execute.call(
+				context('v4', operation, { entitySet: 'Validities', entityKey, ...off }),
+			);
+		}
+		expect(metadataCalls()).toBe(0);
+		await new SapOData().execute.call(
+			context('v4', 'delete', { entitySet: 'DateKeyed', entityKey: '2025-12-31', ...off }),
+		);
+		expect(metadataCalls()).toBe(1);
+		expect(sent().pop()).toBe('DELETE /DateKeyed(2025-12-31)');
 	});
 });
 

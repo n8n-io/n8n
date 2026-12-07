@@ -4,6 +4,7 @@ import { NodeApiError, NodeOperationError } from 'n8n-workflow';
 import { toSafeErrorPayload } from '../helpers/HttpStatus';
 import { sanitizeErrorMessage } from '../helpers/SecurityUtils';
 import * as entity from './entity/Entity.resource';
+import * as functionImport from './functionImport/FunctionImport.resource';
 import { clearConnectionCaches, errorViewDescription, toErrorItem } from './helpers';
 import * as metadata from './metadata/Metadata.resource';
 
@@ -12,7 +13,7 @@ type OperationModule = {
 };
 type ResourceModule = Record<string, OperationModule>;
 
-const resources: Record<string, ResourceModule> = { entity, metadata };
+const resources: Record<string, ResourceModule> = { entity, functionImport, metadata };
 
 /**
  * n8n adds a "Custom API Call" option to the resource and operation of every
@@ -38,7 +39,7 @@ export async function router(this: IExecuteFunctions): Promise<INodeExecutionDat
 		}
 		throw new NodeOperationError(this.getNode(), message, {
 			description:
-				'Use the dedicated Entity operations, or the HTTP Request node with your SAP OData credential for arbitrary calls.',
+				'Use the dedicated Entity or Function Import operations, or the HTTP Request node with your SAP OData credential for arbitrary calls.',
 		});
 	}
 

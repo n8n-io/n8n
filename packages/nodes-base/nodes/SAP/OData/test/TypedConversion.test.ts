@@ -1,5 +1,20 @@
-import { parseMetadataSchema, qualifyTypeName } from '../helpers/MetadataSchema';
+import type { Mock } from 'vitest';
+import type { IExecuteFunctions } from 'n8n-workflow';
+import { SapOData } from '../SapOData.node';
+import { sapODataApiRequest } from '../transport/SapRequest';
+import {
+	MetadataSchemaCache,
+	parseMetadataSchema,
+	qualifyTypeName,
+} from '../helpers/MetadataSchema';
 import { convertTyped, convertValue, hasNumericStrings } from '../helpers/TypeConverter';
+
+vi.mock(
+	'../transport/SapRequest',
+	async () => await (await import('./sapRequestMock')).mockSapRequest(),
+);
+
+const request = sapODataApiRequest as Mock;
 
 // SAP Gateway V2 (API_BUSINESS_PARTNER shape): sap: annotations, associations
 const V2_METADATA = `<?xml version="1.0" encoding="utf-8"?>
@@ -119,6 +134,55 @@ const customer = {
 	Address: { PostalCode: '12209', HouseNumber: '12' },
 	Orders: [{ OrderID: 10248, TotalNetAmount: '10.50', Status: '1' }],
 };
+
+function context(
+	version: string,
+	operation: string,
+	parameters: Record<string, unknown> = {},
+): IExecuteFunctions & { logger: { debug: Mock; warn: Mock } } {
+	const all: Record<string, unknown> = {
+		resource: operation === 'functionImport' ? 'functionImport' : 'entity',
+		operation,
+		servicePath: '/service',
+		entitySet: 'Customers',
+		entityKey: "'ALFKI'",
+		options: {},
+		returnAll: false,
+		limit: 5,
+		functionName: 'Function::GetCustomers',
+		functionParameters: '{}',
+		advancedOptions: { odataVersion: version },
+		...parameters,
+	};
+	const logger = { debug: vi.fn(), warn: vi.fn() };
+	return {
+		getInputData: () => [{ json: {} }],
+		getNode: () => ({ id: 'typed', name: 'SAP OData', type: 'sapOData', parameters: all }),
+		getNodeParameter: (name: string, _index: number, fallback: unknown) =>
+			name in all ? all[name] : fallback,
+		getCredentials: vi.fn().mockResolvedValue({
+			host: 'https://sap.example.com',
+			authentication: 'basicAuth',
+			username: 'user',
+		}),
+		continueOnFail: () => false,
+		logger,
+	} as unknown as IExecuteFunctions & { logger: { debug: Mock; warn: Mock } };
+}
+
+function serve(metadata: unknown, data: unknown) {
+	request.mockImplementation(async (_method: string, resource: string) =>
+		resource === '/$metadata' ? metadata : data,
+	);
+}
+
+const metadataCalls = () =>
+	request.mock.calls.filter(([, resource]) => resource === '/$metadata').length;
+
+beforeEach(() => {
+	request.mockReset();
+	MetadataSchemaCache.clear();
+});
 
 describe('parseMetadataSchema', () => {
 	it('reads SAP V2 CSDL with associations and function imports', () => {
@@ -246,5 +310,113 @@ describe('convertTyped', () => {
 		});
 		expect(hasNumericStrings({ a: ['x', { b: '12' }] })).toBe(true);
 		expect(hasNumericStrings({ __metadata: { uri: '1' }, a: 'ALFKI', n: 7 })).toBe(false);
+	});
+});
+
+describe('type conversion through node execution', () => {
+	it('keeps SAP key and code strings on V2 Get Many on S/4HANA', async () => {
+		serve(V2_METADATA, { d: { results: [partner] } });
+		const ctx = context('v2', 'getAll', { entitySet: 'A_BusinessPartner' });
+		const [items] = await new SapOData().execute.call(ctx);
+		expect(items[0].json).toMatchObject({
+			BusinessPartner: '420020',
+			BusinessPartnerCategory: '1',
+			Customer: '26',
+			CreditLimit: 175.5,
+		});
+		expect(items[0].json.to_BusinessPartnerAddress).toEqual([
+			{ BusinessPartner: '420020', AddressID: '27816', HouseNumber: '12' },
+		]);
+		expect(metadataCalls()).toBe(1);
+	});
+
+	it('keeps PostalCode and leading zeros on V4 Get while Decimal still converts', async () => {
+		serve(V4_METADATA, customer);
+		const [items] = await new SapOData().execute.call(context('v4', 'get'));
+		expect(items[0].json).toMatchObject({
+			PostalCode: '12209',
+			DocNumber: '0500000001',
+			CreditLimit: 175.5,
+			BigAmount: '9007199254740993',
+			FoundedOn: '1991-03-01',
+			OpenTime: '08:30:00',
+		});
+		expect((items[0].json.Orders as any[])[0]).toEqual({
+			OrderID: 10248,
+			TotalNetAmount: 10.5,
+			Status: '1',
+		});
+	});
+
+	it('types function results by their declared return type', async () => {
+		serve(V4_METADATA, { value: [customer, customer] });
+		const [items] = await new SapOData().execute.call(context('v4', 'functionImport'));
+		// A collection result gives one item per entry
+		expect(items).toHaveLength(2);
+		expect(items[1].json).toMatchObject({ PostalCode: '12209', CreditLimit: 175.5 });
+
+		serve(V4_METADATA, { value: '7' });
+		const [scalar] = await new SapOData().execute.call(
+			context('v4', 'functionImport', { functionName: 'Function::GetCount' }),
+		);
+		expect(scalar[0].json).toEqual({ value: 7 });
+	});
+
+	it('requests $metadata once per service and not for data without numeric, date or time strings', async () => {
+		serve(V4_METADATA, { value: [customer, customer] });
+		await new SapOData().execute.call(context('v4', 'getAll'));
+		await new SapOData().execute.call(context('v4', 'get'));
+		expect(metadataCalls()).toBe(1);
+
+		request.mockReset();
+		MetadataSchemaCache.clear();
+		serve(V4_METADATA, { ID: 'ALFKI', FoundedOn: '1991-03-01', Orders: [] });
+		await new SapOData().execute.call(context('v4', 'get'));
+		expect(metadataCalls()).toBe(0);
+	});
+
+	it('reuses the document fetched by version detection', async () => {
+		serve(V4_METADATA, customer);
+		const [items] = await new SapOData().execute.call(context('auto', 'get'));
+		expect(items[0].json).toMatchObject({ PostalCode: '12209', CreditLimit: 175.5 });
+		expect(metadataCalls()).toBe(1);
+	});
+
+	it('leaves numeric strings unchanged when $metadata is unavailable and does not fail the request', async () => {
+		request.mockImplementation(async (_method: string, resource: string) => {
+			if (resource === '/$metadata')
+				throw Object.assign(new Error('Forbidden'), { httpCode: '403' });
+			return customer;
+		});
+		const ctx = context('v4', 'get');
+		const [items] = await new SapOData().execute.call(ctx);
+		expect(items[0].json).toMatchObject({
+			PostalCode: '12209',
+			CreditLimit: '175.50',
+			RegisteredAt: '2024-01-15T10:30:00.000Z',
+		});
+		expect(ctx.logger.debug).toHaveBeenCalledWith(
+			expect.stringContaining('$metadata not available'),
+		);
+
+		await new SapOData().execute.call(context('v4', 'get'));
+		expect(metadataCalls()).toBe(1); // not retried on every item
+	});
+
+	it('leaves numeric strings unchanged for an entity set the schema does not declare', async () => {
+		serve(V4_METADATA, { ID: 'X1', Amount: '175.50' });
+		const [items] = await new SapOData().execute.call(
+			context('v4', 'get', { entitySet: 'Unknown' }),
+		);
+		expect(items[0].json).toEqual({ ID: 'X1', Amount: '175.50' });
+	});
+
+	it('does not request $metadata when conversion is off', async () => {
+		serve(V4_METADATA, customer);
+		const [items] = await new SapOData().execute.call(
+			context('v4', 'get', { advancedOptions: { odataVersion: 'v4', convertDataTypes: false } }),
+		);
+		expect(items[0].json.CreditLimit).toBe('175.50');
+		expect(metadataCalls()).toBe(0);
 	});
 });
