@@ -1,6 +1,6 @@
-import { DATA_DB_LOCK, DATA_TAB_LOCK_PREFIX } from '../constants';
-import { createFakeLocks, holdLock } from '../__tests__/fakeLocks';
-import type { DataWorkerContext } from '../data/types';
+import { DATA_DB_LOCK, DATA_TAB_LOCK_PREFIX } from '@/app/workers/constants';
+import { createFakeLocks, holdLock } from '@/app/workers/__tests__/fakeLocks';
+import type { DataWorkerContext } from '@/app/workers/data/types';
 import { createCoordinatorState, registerTab, routeToOwner, unregisterTab } from './tabs';
 
 // The tests pass fake data workers as ports.

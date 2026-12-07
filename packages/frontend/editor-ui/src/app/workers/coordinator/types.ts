@@ -8,8 +8,8 @@
 
 import type * as Comlink from 'comlink';
 import type { IDeferredPromise } from '@n8n/utils/promise/deferred-promise';
-import type { DataWorkerApi } from '../data/worker';
-import type { DataWorkerContext } from '../data/types';
+import type { DataWorkerApi } from '@/app/workers/data/worker';
+import type { DataWorkerContext } from '@/app/workers/data/types';
 
 /**
  * Represents a connected tab in the coordinator

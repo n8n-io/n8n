@@ -8,8 +8,8 @@
 
 import * as Comlink from 'comlink';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
-import type { DataWorkerApi } from '../data/worker';
-import { DATA_TAB_LOCK_PREFIX } from '../constants';
+import type { DataWorkerApi } from '@/app/workers/data/worker';
+import { DATA_TAB_LOCK_PREFIX } from '@/app/workers/constants';
 import type { CoordinatorState, TabConnection } from './types';
 
 /** A call that its tab could not answer is tried once more, on the next active tab. */

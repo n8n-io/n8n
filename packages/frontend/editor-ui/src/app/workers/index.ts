@@ -13,12 +13,19 @@
  */
 
 import * as Comlink from 'comlink';
+import { OperationalError } from '@n8n/errors';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { withTimeout } from '@n8n/utils/promise/with-timeout';
 import type { INodeTypeDescription, INodeTypeNameVersion } from 'n8n-workflow';
 import { TIME } from '@/app/constants/durations';
 import type { CoordinatorApi } from './coordinator/worker';
-import { DATA_COORDINATOR_LOCK, DATA_TAB_LOCK_PREFIX, DATA_WORKER_CHANNEL } from './constants';
+import {
+	buildScopeOf,
+	DATA_COORDINATOR_LOCK,
+	DATA_TAB_LOCK_PREFIX,
+	DATA_WORKER_CHANNEL,
+	withBuildScope,
+} from './constants';
 import type {
 	DataWorkerContext,
 	NodeTypesChangedMessage,
@@ -34,9 +41,17 @@ const CALL_TIMEOUT = TIME.MINUTE;
 /** A call that the coordinator could not answer because it died is tried once more. */
 const CALL_ATTEMPTS = 2;
 
+const BUILD_SCOPE = buildScopeOf(import.meta.url);
+
 class CoordinatorGoneError extends Error {
 	constructor() {
 		super('[DataWorker] The coordinator stopped');
+	}
+}
+
+class CallTimeoutError extends OperationalError {
+	constructor() {
+		super(`[DataWorker] No answer in ${CALL_TIMEOUT / TIME.SECOND} seconds`);
 	}
 }
 
@@ -45,6 +60,7 @@ interface Connection {
 	tabId: string;
 	/** Resolves when the coordinator knows this tab and has its context. */
 	registered: Promise<void>;
+	isRegistered: boolean;
 	/** Rejects when a worker fails or the coordinator dies. */
 	failed: Promise<never>;
 	close: () => void;
@@ -58,12 +74,12 @@ let context: DataWorkerContext | null = null;
 function connect(): Connection {
 	dataWorker ??= new Worker(new URL('./data/worker.ts', import.meta.url), {
 		type: 'module',
-		name: 'n8n-data',
+		name: withBuildScope('n8n-data', BUILD_SCOPE),
 	});
 	const worker = dataWorker;
 	const sharedWorker = new SharedWorker(new URL('./coordinator/worker.ts', import.meta.url), {
 		type: 'module',
-		name: 'n8n-coordinator',
+		name: withBuildScope('n8n-coordinator', BUILD_SCOPE),
 	});
 	const coordinator = Comlink.wrap<CoordinatorApi>(sharedWorker.port);
 	const tabId = crypto.randomUUID();
@@ -94,7 +110,7 @@ function connect(): Connection {
 		// The coordinator holds this lock while it lives, so the tab gets it when the coordinator dies.
 		// The tab registers again at once: its data worker can own the database, and a new coordinator
 		// only routes calls to the tabs it knows.
-		void navigator.locks.request(DATA_COORDINATOR_LOCK, () => {
+		void navigator.locks.request(withBuildScope(DATA_COORDINATOR_LOCK, BUILD_SCOPE), () => {
 			current.close();
 			failed.reject(new CoordinatorGoneError());
 			if (connection === current) connection = connect();
@@ -107,6 +123,7 @@ function connect(): Connection {
 		coordinator,
 		tabId,
 		registered,
+		isRegistered: false,
 		failed: failed.promise,
 		close: () => {
 			worker.removeEventListener('error', onError);
@@ -114,6 +131,13 @@ function connect(): Connection {
 			tabLock.resolve();
 		},
 	};
+	// Callers get a failed registration through `registered` itself.
+	registered.then(
+		() => {
+			current.isRegistered = true;
+		},
+		() => undefined,
+	);
 	return current;
 }
 
@@ -133,11 +157,17 @@ async function callOnce<T>(operation: (coordinator: Comlink.Remote<CoordinatorAp
 async function call<T>(
 	operation: (coordinator: Comlink.Remote<CoordinatorApi>) => Promise<T>,
 ): Promise<T> {
-	return await withTimeout(
-		callOnce(operation),
-		CALL_TIMEOUT,
-		() => new Error(`[DataWorker] No answer in ${CALL_TIMEOUT / TIME.SECOND} seconds`),
-	);
+	try {
+		return await withTimeout(callOnce(operation), CALL_TIMEOUT, () => new CallTimeoutError());
+	} catch (error) {
+		// A coordinator that stops before it answers the registration leaves the connection waiting
+		// forever, so the next call starts a new one.
+		if (error instanceof CallTimeoutError && connection && !connection.isRegistered) {
+			connection.close();
+			connection = null;
+		}
+		throw error;
+	}
 }
 
 // Leave on `pagehide` only. A `beforeunload` can be cancelled by the "Leave site?" prompt, and then

@@ -65,6 +65,8 @@ export interface DataWorkerState {
 	db: number | null;
 	vfs: AccessHandlePoolVFS | null;
 	context: DataWorkerContext | null;
+	/** Counts the replaces of the node types, so translations fetched before one aren't stored after it. */
+	replaceCount: number;
 }
 
 /** All node types in the database, and the `ETag` of the `types/nodes.json` they came from. */

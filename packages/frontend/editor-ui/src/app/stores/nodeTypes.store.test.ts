@@ -507,6 +507,33 @@ describe('useNodeTypesStore', () => {
 			expect(mocks.getAllNodeTypes).not.toHaveBeenCalled();
 		});
 
+		it('should read again for a change notice without an ETag', async () => {
+			mocks.dataWorkerEnabled = true;
+			mocks.getAllNodeTypes.mockResolvedValue({ etag: null, nodeTypes: [dbNode] });
+			const store = useNodeTypesStore();
+			await store.getNodeTypes();
+			const notify = mocks.onNodeTypesChanged.mock.calls[0][0] as (etag: string | null) => void;
+			mocks.getAllNodeTypes.mockClear();
+			mocks.getAllNodeTypes.mockResolvedValue({ etag: null, nodeTypes: [restNode] });
+
+			notify(null);
+			await vi.waitFor(() => expect(store.nodeTypes[restNode.name]).toBeDefined());
+
+			expect(mocks.getAllNodeTypes).toHaveBeenCalledTimes(1);
+		});
+
+		it('should keep a removed node type that the data worker still has', async () => {
+			mocks.dataWorkerEnabled = true;
+			const store = useNodeTypesStore();
+			await store.getNodeTypes();
+
+			// The worker still lists the type, for example after a failed community package update.
+			await store.removeNodeTypes([dbNode]);
+
+			expect(store.nodeTypes[dbNode.name]).toBeDefined();
+			expect(mocks.syncNodeTypes).toHaveBeenCalledTimes(2);
+		});
+
 		it('should listen for change notices once', async () => {
 			mocks.dataWorkerEnabled = true;
 			const store = useNodeTypesStore();

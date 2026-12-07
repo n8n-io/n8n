@@ -1,8 +1,7 @@
 import type { Page } from '@playwright/test';
 
 import { test, expect } from '../../../fixtures/base';
-import { n8nPage } from '../../../pages/n8nPage';
-import { ApiHelpers } from '../../../services/api-helper';
+import type { n8nPage } from '../../../pages/n8nPage';
 
 // With this flag on, the editor loads node types only through the data worker.
 const DATA_WORKER_STORAGE = {
@@ -53,8 +52,7 @@ async function countNodeTypesChanges(page: Page) {
 }
 
 async function openEditorInNewTab(n8n: n8nPage): Promise<n8nPage> {
-	const page = await n8n.page.context().newPage();
-	const tab = new n8nPage(page, ApiHelpers.forPage(page, n8n.api.options));
+	const tab = await n8n.start.newTab();
 	await tab.start.fromBlankCanvas();
 	return tab;
 }

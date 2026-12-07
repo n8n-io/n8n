@@ -22,7 +22,13 @@ import { latestWins } from '@n8n/utils/promise/latest-wins';
 import { runSerially } from '@n8n/utils/run-serially';
 import { sleep } from '@n8n/utils/sleep';
 import type { INodeTypeNameVersion } from 'n8n-workflow';
-import { DATA_DB_LOCK, DATA_WORKER_CHANNEL } from '../constants';
+import {
+	buildScopeOfWorker,
+	DATA_DB_LOCK,
+	DATA_VFS_PREFIX,
+	DATA_WORKER_CHANNEL,
+	withBuildScope,
+} from '@/app/workers/constants';
 import { getAllTableSchemas } from './db';
 import {
 	getAllNodeTypes as getAllNodeTypesOp,
@@ -52,10 +58,14 @@ const state: DataWorkerState = {
 	db: null,
 	vfs: null,
 	context: null,
+	replaceCount: 0,
 };
 
 const DB_NAME = 'n8n';
-const VFS_NAME = 'n8n-opfs';
+// The main thread names this worker with its build scope.
+const BUILD_SCOPE = buildScopeOfWorker(self.name);
+const VFS_NAME = `${DATA_VFS_PREFIX}-${BUILD_SCOPE}`;
+const DB_LOCK = withBuildScope(DATA_DB_LOCK, BUILD_SCOPE);
 /**
  * The browser frees the lock of a dead worker and its OPFS access handles separately, in no fixed
  * order. So the next owner tries to take the handles again before it fails.
@@ -79,13 +89,36 @@ function isAccessHandleBusy(error: unknown): boolean {
 	);
 }
 
-async function createVfs(module: unknown): Promise<AccessHandlePoolVFS> {
+async function openVfs(module: unknown): Promise<AccessHandlePoolVFS> {
 	for (let attempt = 1; ; attempt++) {
+		const vfs = new AccessHandlePoolVFS(VFS_NAME, module);
 		try {
-			return await AccessHandlePoolVFS.create(VFS_NAME, module);
+			await vfs.isReady();
+			return vfs;
 		} catch (error) {
-			if (attempt >= OPEN_ATTEMPTS || !isAccessHandleBusy(error)) throw error;
+			// A failed open keeps the handles it took, and other handles of the pool can still be
+			// opening. So the VFS is closed after the delay, before the next try or the failure.
 			await sleep(OPEN_RETRY_DELAY);
+			await vfs.close();
+			if (attempt >= OPEN_ATTEMPTS || !isAccessHandleBusy(error)) throw error;
+		}
+	}
+}
+
+/**
+ * Removes the databases of other builds. A directory that a worker of another build still holds
+ * can't be removed, and stays until a later owner opens the database.
+ */
+async function removeDatabasesOfOtherBuilds(): Promise<void> {
+	const root = await navigator.storage.getDirectory();
+	for await (const [name, handle] of root.entries()) {
+		if (handle.kind !== 'directory' || !name.startsWith(DATA_VFS_PREFIX) || name === VFS_NAME) {
+			continue;
+		}
+		try {
+			await root.removeEntry(name, { recursive: true });
+		} catch (error) {
+			if (!isAccessHandleBusy(error)) throw error;
 		}
 	}
 }
@@ -93,30 +126,41 @@ async function createVfs(module: unknown): Promise<AccessHandlePoolVFS> {
 async function openDatabase(): Promise<void> {
 	const module = await SQLiteESMFactory();
 	const sqlite3 = SQLite.Factory(module) as SQLiteAPI;
-	const vfs = await createVfs(module);
-	sqlite3.vfs_register(vfs, true);
+	const vfs = await openVfs(module);
 
-	const openFlags = SQLite.SQLITE_OPEN_CREATE | SQLite.SQLITE_OPEN_READWRITE;
-	const db = await sqlite3.open_v2(DB_NAME, openFlags, VFS_NAME);
-	for (const schema of getAllTableSchemas()) {
-		await sqlite3.exec(db, schema);
+	let db: number | undefined;
+	try {
+		sqlite3.vfs_register(vfs, true);
+		const openFlags = SQLite.SQLITE_OPEN_CREATE | SQLite.SQLITE_OPEN_READWRITE;
+		db = await sqlite3.open_v2(DB_NAME, openFlags, VFS_NAME);
+		for (const schema of getAllTableSchemas()) {
+			await sqlite3.exec(db, schema);
+		}
+	} catch (error) {
+		// Free the OPFS handles, so the next owner can open the database.
+		if (db !== undefined) await sqlite3.close(db);
+		await vfs.close();
+		throw error;
 	}
 
 	Object.assign(state, { sqlite3, db, vfs });
+	removeDatabasesOfOtherBuilds().catch((error: unknown) => {
+		console.error('[DataWorker] Could not remove the databases of other builds', error);
+	});
 }
 
 let ownership: Promise<void> | undefined;
 let releaseDatabase: (() => void) | undefined;
 
 /**
- * Resolves when this worker holds `DATA_DB_LOCK` and has opened the database. The worker keeps
+ * Resolves when this worker holds the database lock of its build and has opened the database. The worker keeps
  * the lock until `close()` or until it ends, and then the browser gives it to the next worker.
  * Rejects when the database doesn't open, and then frees the lock.
  */
 async function whenOwner(): Promise<void> {
 	ownership ??= new Promise<void>((resolve, reject) => {
 		navigator.locks
-			.request(DATA_DB_LOCK, async () => {
+			.request(DB_LOCK, async () => {
 				try {
 					await openDatabase();
 				} catch (error) {

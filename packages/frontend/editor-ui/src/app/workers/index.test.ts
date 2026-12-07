@@ -1,10 +1,16 @@
-import { DATA_COORDINATOR_LOCK, DATA_TAB_LOCK_PREFIX } from './constants';
-import { createFakeLocks, holdLock } from './__tests__/fakeLocks';
-import type { DataWorkerContext } from './data/types';
+import {
+	buildScopeOf,
+	DATA_COORDINATOR_LOCK,
+	DATA_TAB_LOCK_PREFIX,
+	withBuildScope,
+} from '@/app/workers/constants';
+import { createFakeLocks, holdLock } from '@/app/workers/__tests__/fakeLocks';
+import type { DataWorkerContext } from '@/app/workers/data/types';
 
 const mocks = vi.hoisted(() => ({
 	coordinators: [] as Array<ReturnType<typeof createFakeCoordinator>>,
 	workers: [] as Array<{ terminate: ReturnType<typeof vi.fn>; dispatchEvent: (e: Event) => void }>,
+	workerNames: [] as string[],
 }));
 
 function createFakeCoordinator() {
@@ -29,15 +35,24 @@ vi.mock('comlink', () => ({
 class FakeWorker extends EventTarget {
 	terminate = vi.fn();
 	postMessage = vi.fn();
-	constructor() {
+	constructor(_url: URL, options: WorkerOptions) {
 		super();
 		mocks.workers.push(this);
+		mocks.workerNames.push(options.name ?? '');
 	}
 }
 
 class FakeSharedWorker extends EventTarget {
 	port = {};
+	constructor(_url: URL, options: WorkerOptions) {
+		super();
+		mocks.workerNames.push(options.name ?? '');
+	}
 }
+
+// The build scope of the module under test, which is the file name of its URL.
+const BUILD_SCOPE = buildScopeOf(new URL('./index.ts', import.meta.url).href);
+const COORDINATOR_LOCK = withBuildScope(DATA_COORDINATOR_LOCK, BUILD_SCOPE);
 
 const context: DataWorkerContext = {
 	version: '2.0.0',
@@ -62,9 +77,10 @@ describe('Data worker main thread API', () => {
 	beforeEach(async () => {
 		mocks.coordinators.length = 0;
 		mocks.workers.length = 0;
+		mocks.workerNames.length = 0;
 		locks = createFakeLocks();
 		Object.defineProperty(navigator, 'locks', { value: locks, configurable: true });
-		liveCoordinator = await holdLock(locks, DATA_COORDINATOR_LOCK);
+		liveCoordinator = await holdLock(locks, COORDINATOR_LOCK);
 		// Each test loads a new copy of the module, which adds its own page listeners.
 		vi.spyOn(window, 'addEventListener');
 		globalThis.Worker = FakeWorker as unknown as typeof Worker;
@@ -99,6 +115,34 @@ describe('Data worker main thread API', () => {
 		window.dispatchEvent(new Event('pagehide'));
 		await lockRequest;
 		expect(granted).toBe(true);
+	});
+
+	it('should name both workers with the build scope of this module', async () => {
+		const workers = await loadModule();
+
+		await workers.initialize(context);
+
+		expect(BUILD_SCOPE).toBe('index.ts');
+		expect(mocks.workerNames.sort()).toEqual([
+			withBuildScope('n8n-coordinator', BUILD_SCOPE),
+			withBuildScope('n8n-data', BUILD_SCOPE),
+		]);
+	});
+
+	it('should connect again on the next call after a registration that never answers', async () => {
+		vi.useFakeTimers();
+		const workers = await loadModule();
+		const first = workers.initialize(context);
+		mocks.coordinators[0].registerTab.mockReturnValue(new Promise(() => {}));
+
+		const assertion = expect(first).rejects.toThrow('No answer in 60 seconds');
+		await vi.advanceTimersByTimeAsync(60_000);
+		await assertion;
+		vi.useRealTimers();
+
+		await expect(workers.getAllNodeTypes()).resolves.toEqual({ etag: 'e1', nodeTypes: [] });
+		expect(mocks.coordinators).toHaveLength(2);
+		expect(mocks.coordinators[1].initialize).toHaveBeenCalledWith(context);
 	});
 
 	it('should stay registered on beforeunload, and leave only on pagehide', async () => {
@@ -165,7 +209,7 @@ describe('Data worker main thread API', () => {
 
 		liveCoordinator.release();
 		// The next coordinator takes the lock before it answers a tab.
-		void holdLock(locks, DATA_COORDINATOR_LOCK);
+		void holdLock(locks, COORDINATOR_LOCK);
 
 		await vi.waitFor(() => expect(mocks.coordinators[1]?.initialize).toHaveBeenCalledWith(context));
 		expect(mocks.coordinators[1].registerTab).toHaveBeenCalledTimes(1);
@@ -180,7 +224,7 @@ describe('Data worker main thread API', () => {
 		await vi.waitFor(() => expect(mocks.coordinators[0].getAllNodeTypes).toHaveBeenCalled());
 		liveCoordinator.release();
 		// The next coordinator takes the lock when it starts.
-		void holdLock(locks, DATA_COORDINATOR_LOCK);
+		void holdLock(locks, COORDINATOR_LOCK);
 
 		await expect(call).resolves.toEqual({ etag: 'e1', nodeTypes: [] });
 		const [, second] = mocks.coordinators;

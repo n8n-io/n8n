@@ -384,7 +384,8 @@ export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
 			listensToDataWorker = true;
 			// Another tab changed the node types.
 			worker.onNodeTypesChanged((etag) => {
-				if (etag === cachedEtag) return;
+				// Without an ETag, as behind a proxy that strips it, every notice is read.
+				if (etag !== null && etag === cachedEtag) return;
 				readNodeTypesFromDataWorker(worker).catch((error: unknown) => {
 					console.error('Failed to read the changed node types from the data worker', error);
 				});

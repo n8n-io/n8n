@@ -1,10 +1,16 @@
 import type { INodeTypeDescription } from 'n8n-workflow';
-import { DATA_DB_LOCK, DATA_WORKER_CHANNEL } from '../constants';
-import { createFakeLocks } from '../__tests__/fakeLocks';
+import {
+	DATA_DB_LOCK,
+	DATA_VFS_PREFIX,
+	DATA_WORKER_CHANNEL,
+	withBuildScope,
+} from '@/app/workers/constants';
+import { createFakeLocks } from '@/app/workers/__tests__/fakeLocks';
+import { FakeDirectoryHandle } from '@/app/workers/__tests__/fakeOpfs';
 import type { DataWorkerContext } from './types';
 
 const mocks = vi.hoisted(() => ({
-	createVfs: vi.fn(),
+	vfsCreated: vi.fn(),
 	broadcasts: [] as Array<{ channel: string; message: unknown }>,
 }));
 
@@ -23,17 +29,20 @@ vi.mock('wa-sqlite/dist/wa-sqlite.mjs', async (importOriginal) => {
 	return { default: async () => await factory({ wasmBinary }) };
 });
 
-// OPFS doesn't exist in Node, so the pool VFS is replaced with the in-memory VFS.
-vi.mock('wa-sqlite/src/examples/AccessHandlePoolVFS.js', () => ({
-	AccessHandlePoolVFS: { create: mocks.createVfs },
-}));
-
-async function createMemoryVfs(name: string, module: unknown) {
-	const { MemoryVFS } = await import('wa-sqlite/src/examples/MemoryVFS.js');
-	return await (
-		MemoryVFS as unknown as { create(name: string, module: unknown): Promise<unknown> }
-	).create(name, module);
-}
+// The real pool VFS on a fake OPFS. The subclass counts the opens.
+vi.mock('wa-sqlite/src/examples/AccessHandlePoolVFS.js', async (importOriginal) => {
+	const { AccessHandlePoolVFS } = await importOriginal<{
+		AccessHandlePoolVFS: new (name: string, module: unknown) => object;
+	}>();
+	return {
+		AccessHandlePoolVFS: class extends AccessHandlePoolVFS {
+			constructor(name: string, module: unknown) {
+				super(name, module);
+				mocks.vfsCreated(name);
+			}
+		},
+	};
+});
 
 class FakeBroadcastChannel {
 	constructor(readonly name: string) {}
@@ -61,14 +70,18 @@ function nodesJson(etag: string, body: unknown) {
 	});
 }
 
-async function startWorker() {
+const BUILD = 'index-build1.js';
+
+/** Starts a data worker as the main thread names it for a build. */
+async function startWorker(build = BUILD) {
 	vi.resetModules();
+	window.name = withBuildScope('n8n-data', build);
 	const { dataWorkerApi } = await import('./worker');
 	return dataWorkerApi;
 }
 
-async function startOwner(workerContext = context) {
-	const worker = await startWorker();
+async function startOwner(workerContext = context, build = BUILD) {
+	const worker = await startWorker(build);
 	await worker.whenOwner();
 	worker.initialize(workerContext);
 	return worker;
@@ -77,18 +90,31 @@ async function startOwner(workerContext = context) {
 describe('Data worker', () => {
 	const fetchMock = vi.fn<typeof fetch>();
 	let locks: ReturnType<typeof createFakeLocks>;
+	let opfs: FakeDirectoryHandle;
+
+	const directoryOf = (build: string) => opfs.children.get(`${DATA_VFS_PREFIX}-${build}`);
+	const poolFiles = (build = BUILD) => {
+		const directory = directoryOf(build);
+		return directory instanceof FakeDirectoryHandle ? directory.files() : [];
+	};
 
 	beforeEach(() => {
 		mocks.broadcasts.length = 0;
-		mocks.createVfs.mockReset().mockImplementation(createMemoryVfs);
+		mocks.vfsCreated.mockReset();
 		fetchMock.mockReset();
 		locks = createFakeLocks();
+		opfs = new FakeDirectoryHandle();
 		vi.stubGlobal('fetch', fetchMock);
 		vi.stubGlobal('BroadcastChannel', FakeBroadcastChannel);
 		Object.defineProperty(navigator, 'locks', { value: locks, configurable: true });
+		Object.defineProperty(navigator, 'storage', {
+			value: { getDirectory: async () => opfs },
+			configurable: true,
+		});
 	});
 
 	afterEach(() => {
+		window.name = '';
 		vi.unstubAllGlobals();
 	});
 
@@ -159,18 +185,6 @@ describe('Data worker', () => {
 			expect(await worker.getNodesInformation([{ name: 'b', version: 1 }])).toEqual([]);
 		});
 
-		it('should keep a node type after a removal push while the file still lists it', async () => {
-			const worker = await startOwner();
-			fetchMock.mockResolvedValueOnce(nodesJson('"e2"', [nodeType('x', 1)]));
-			await worker.syncNodeTypes();
-			// A removal push only syncs, and the server already rewrote the file before it.
-			fetchMock.mockResolvedValueOnce(nodesJson('"e2"', [nodeType('x', 1)]));
-
-			await worker.syncNodeTypes();
-
-			expect((await worker.getAllNodeTypes()).nodeTypes.map(({ name }) => name)).toEqual(['x']);
-		});
-
 		it('should read a body that does not parse again, and never store its ETag', async () => {
 			const worker = await startOwner();
 			fetchMock
@@ -201,6 +215,22 @@ describe('Data worker', () => {
 			fetchMock.mockResolvedValueOnce(new Response('', { status: 401 }));
 
 			await expect(worker.syncNodeTypes()).rejects.toThrow('status 401');
+		});
+
+		it('should roll back a replace that fails, keep the stored node types and keep serving', async () => {
+			const worker = await startOwner();
+			fetchMock.mockResolvedValueOnce(nodesJson('"e1"', [nodeType('a', 1)]));
+			await worker.syncNodeTypes();
+			await worker.exec('DROP TABLE nodeTypeVersions');
+			fetchMock.mockResolvedValueOnce(nodesJson('"e2"', [nodeType('b', 1)]));
+
+			await expect(worker.syncNodeTypes()).rejects.toThrow();
+
+			const snapshot = await worker.getAllNodeTypes();
+			expect(snapshot.etag).toBe('"e1"');
+			expect(snapshot.nodeTypes.map(({ name }) => name)).toEqual(['a']);
+			// No transaction is left open.
+			await expect(worker.exec('BEGIN; COMMIT;')).resolves.toBeUndefined();
 		});
 
 		it('should replace the node types when the locale changes, also with the same ETag', async () => {
@@ -300,6 +330,25 @@ describe('Data worker', () => {
 			expect(fetchMock).toHaveBeenCalledTimes(3);
 			expect(mocks.broadcasts).toHaveLength(1);
 		});
+
+		it('should not store a translation fetched before a replace', async () => {
+			const worker = await startOwner({ ...context, locale: 'de' });
+			const translation = Promise.withResolvers<Response>();
+			fetchMock
+				.mockReturnValueOnce(translation.promise)
+				.mockResolvedValueOnce(nodesJson('"e1"', [nodeType('a', 1)]))
+				.mockResolvedValueOnce(Response.json({ data: [nodeType('a', 1, 'new')] }));
+
+			const read = worker.getNodesInformation([{ name: 'a', version: 1 }]);
+			await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+			await worker.syncNodeTypes();
+			translation.resolve(Response.json({ data: [nodeType('a', 1, 'old')] }));
+			await read;
+
+			const [description] = await worker.getNodesInformation([{ name: 'a', version: 1 }]);
+			expect(description.description).toBe('new');
+			expect(fetchMock).toHaveBeenCalledTimes(3);
+		});
 	});
 
 	it('should run concurrent syncs, translation writes and write queries without nesting transactions', async () => {
@@ -329,6 +378,15 @@ describe('Data worker', () => {
 	});
 
 	describe('whenOwner', () => {
+		/** A first owner creates the pool and the database, then frees them, as a tab that closed. */
+		async function createDatabase() {
+			const first = await startOwner();
+			fetchMock.mockResolvedValueOnce(nodesJson('"e1"', [nodeType('a', 1)]));
+			await first.syncNodeTypes();
+			await first.close();
+			mocks.vfsCreated.mockClear();
+		}
+
 		it('should open the database only while it holds the database lock', async () => {
 			const first = await startWorker();
 			const second = await startWorker();
@@ -341,47 +399,97 @@ describe('Data worker', () => {
 			await new Promise((resolve) => setTimeout(resolve, 10));
 
 			expect(secondIsOwner).toBe(false);
-			expect(mocks.createVfs).toHaveBeenCalledTimes(1);
+			expect(mocks.vfsCreated).toHaveBeenCalledTimes(1);
 
 			await first.close();
 			await secondOwner;
 
-			expect(mocks.createVfs).toHaveBeenCalledTimes(2);
+			expect(mocks.vfsCreated).toHaveBeenCalledTimes(2);
 		});
 
-		it('should take the OPFS handles again while the previous owner still frees them', async () => {
-			mocks.createVfs.mockRejectedValueOnce(
-				new DOMException('Access handles are in use', 'NoModificationAllowedError'),
-			);
+		it('should open the database after one file of the pool was still held, with no handle left over', async () => {
+			await createDatabase();
+			// The previous owner frees its handles one by one. One file is still held at the first try.
+			const [, , heldFile] = poolFiles();
+			heldFile.locked = true;
+			setTimeout(() => {
+				heldFile.locked = false;
+			}, 50);
 			const worker = await startWorker();
 
 			await worker.whenOwner();
+			worker.initialize(context);
 
-			expect(mocks.createVfs).toHaveBeenCalledTimes(2);
+			expect(mocks.vfsCreated).toHaveBeenCalledTimes(2);
+			expect((await worker.getAllNodeTypes()).nodeTypes.map(({ name }) => name)).toEqual(['a']);
 		});
 
-		it('should reject and free the lock when the OPFS handles stay taken', async () => {
-			mocks.createVfs.mockRejectedValue(
-				new DOMException('Access handles are in use', 'NoModificationAllowedError'),
-			);
+		it('should free every handle and the lock when a file of the pool stays held', async () => {
+			await createDatabase();
+			const [, , heldFile] = poolFiles();
+			heldFile.locked = true;
 			const worker = await startWorker();
 
-			await expect(worker.whenOwner()).rejects.toThrow('Access handles are in use');
-			expect(mocks.createVfs).toHaveBeenCalledTimes(5);
+			await expect(worker.whenOwner()).rejects.toThrow('The file is in use');
 
+			expect(mocks.vfsCreated).toHaveBeenCalledTimes(5);
+			expect(poolFiles().filter((file) => file.locked)).toEqual([heldFile]);
 			let granted = false;
-			await locks.request(DATA_DB_LOCK, () => {
+			await locks.request(withBuildScope(DATA_DB_LOCK, BUILD), () => {
 				granted = true;
 			});
 			expect(granted).toBe(true);
 		});
 
+		it('should free every handle when the database does not open', async () => {
+			await createDatabase();
+			// Damage the database file, after the pool's header of each file.
+			for (const file of poolFiles()) file.data.fill(0xff, 4096);
+			const worker = await startWorker();
+
+			await expect(worker.whenOwner()).rejects.toThrow();
+
+			expect(poolFiles().some((file) => file.locked)).toBe(false);
+		});
+
 		it('should not try again after another error', async () => {
-			mocks.createVfs.mockRejectedValue(new Error('no OPFS'));
+			Object.defineProperty(navigator, 'storage', {
+				value: { getDirectory: async () => await Promise.reject(new Error('no OPFS')) },
+				configurable: true,
+			});
 			const worker = await startWorker();
 
 			await expect(worker.whenOwner()).rejects.toThrow('no OPFS');
-			expect(mocks.createVfs).toHaveBeenCalledTimes(1);
+			expect(mocks.vfsCreated).toHaveBeenCalledTimes(1);
+		});
+
+		it('should open the databases of two builds at the same time, each in its own directory', async () => {
+			const older = await startOwner(context, 'index-build1.js');
+			const newer = await startOwner(context, 'index-build2.js');
+			fetchMock
+				.mockResolvedValueOnce(nodesJson('"e1"', [nodeType('a', 1)]))
+				.mockResolvedValueOnce(nodesJson('"e2"', [nodeType('b', 1)]));
+
+			await older.syncNodeTypes();
+			await newer.syncNodeTypes();
+
+			expect((await older.getAllNodeTypes()).etag).toBe('"e1"');
+			expect((await newer.getAllNodeTypes()).etag).toBe('"e2"');
+			// The older build still holds its directory, so the newer one keeps it.
+			expect(directoryOf('index-build1.js')).toBeDefined();
+		});
+
+		it('should remove the databases of other builds that no worker holds', async () => {
+			await createDatabase();
+			await opfs.getDirectoryHandle(DATA_VFS_PREFIX, { create: true });
+
+			await startOwner(context, 'index-build2.js');
+
+			await vi.waitFor(() => {
+				expect(directoryOf(BUILD)).toBeUndefined();
+				expect(opfs.children.has(DATA_VFS_PREFIX)).toBe(false);
+			});
+			expect(directoryOf('index-build2.js')).toBeDefined();
 		});
 	});
 });

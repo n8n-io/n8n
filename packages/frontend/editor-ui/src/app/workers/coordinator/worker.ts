@@ -16,15 +16,16 @@ declare const self: SharedWorkerGlobalScope;
 
 import * as Comlink from 'comlink';
 import type { INodeTypeNameVersion } from 'n8n-workflow';
-import { DATA_COORDINATOR_LOCK } from '../constants';
-import type { DataWorkerContext, SQLiteParam } from '../data/types';
+import { buildScopeOfWorker, DATA_COORDINATOR_LOCK, withBuildScope } from '@/app/workers/constants';
+import type { DataWorkerContext, SQLiteParam } from '@/app/workers/data/types';
 import { createCoordinatorState, registerTab, routeToOwner, unregisterTab } from './tabs';
 
 const state = createCoordinatorState();
 
 // The coordinator holds this lock while it lives. A tab that gets it knows the coordinator died.
 const holdsCoordinatorLock = new Promise<void>((resolve) => {
-	void navigator.locks.request(DATA_COORDINATOR_LOCK, async () => {
+	const lock = withBuildScope(DATA_COORDINATOR_LOCK, buildScopeOfWorker(self.name));
+	void navigator.locks.request(lock, async () => {
 		resolve();
 		await new Promise<never>(() => {});
 	});

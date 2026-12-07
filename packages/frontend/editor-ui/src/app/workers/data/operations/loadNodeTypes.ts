@@ -6,11 +6,16 @@
  */
 
 import { N8N_CLIENT_EDITOR_UI, N8N_CLIENT_HEADER } from '@n8n/constants';
+import { OperationalError } from '@n8n/errors';
 import { isRecord } from '@n8n/utils/is-record';
 import { sleep } from '@n8n/utils/sleep';
 import type { INodeTypeDescription, INodeTypeNameVersion } from 'n8n-workflow';
 import { jsonParse } from 'n8n-workflow';
-import type { DataWorkerContext, DataWorkerState, NodeTypesSnapshot } from '../types';
+import type {
+	DataWorkerContext,
+	DataWorkerState,
+	NodeTypesSnapshot,
+} from '@/app/workers/data/types';
 import { exec, execWithParams, query, queryWithParams, withTrx } from './query';
 
 /** Runs a database operation after the operations queued before it. */
@@ -108,6 +113,7 @@ async function replaceNodeTypes(
 		await writeMetadata(state, VERSION_KEY, context.version);
 		await writeMetadata(state, LOCALE_KEY, context.locale);
 	});
+	state.replaceCount++;
 }
 
 /**
@@ -129,7 +135,9 @@ export async function syncNodeTypes(
 	for (let attempt = 0; attempt < FETCH_ATTEMPTS; attempt++) {
 		const response = await fetch(url, { cache: 'no-cache', credentials: 'include' });
 		if (!response.ok) {
-			throw new Error(`[DataWorker] ${NODE_TYPES_FILE} answered with status ${response.status}`);
+			throw new OperationalError(
+				`[DataWorker] ${NODE_TYPES_FILE} answered with status ${response.status}`,
+			);
 		}
 
 		const etag = response.headers.get('etag');
@@ -142,7 +150,7 @@ export async function syncNodeTypes(
 		if (Array.isArray(body)) {
 			const nodeTypes = body.filter(isNodeTypeDescription);
 			if (nodeTypes.length === 0) {
-				throw new Error(`[DataWorker] ${NODE_TYPES_FILE} lists no node types`);
+				throw new OperationalError(`[DataWorker] ${NODE_TYPES_FILE} lists no node types`);
 			}
 			await enqueue(async () => await replaceNodeTypes(state, nodeTypes, etag, context));
 			return { changed: true, etag };
@@ -151,7 +159,7 @@ export async function syncNodeTypes(
 		await sleep(FETCH_RETRY_DELAY * attempt);
 	}
 
-	throw new Error(`[DataWorker] Could not read ${NODE_TYPES_FILE}`);
+	throw new OperationalError(`[DataWorker] Could not read ${NODE_TYPES_FILE}`);
 }
 
 /** Every stored node type, with the `ETag` of the file it came from. */
@@ -197,11 +205,13 @@ async function fetchTranslatedNodeTypes(
 		body: JSON.stringify({ nodeInfos }),
 	});
 	if (!response.ok) {
-		throw new Error(`[DataWorker] POST /node-types answered with status ${response.status}`);
+		throw new OperationalError(
+			`[DataWorker] POST /node-types answered with status ${response.status}`,
+		);
 	}
 	const body: unknown = await response.json();
 	if (!isRecord(body) || !Array.isArray(body.data)) {
-		throw new Error('[DataWorker] POST /node-types returned no list of node types');
+		throw new OperationalError('[DataWorker] POST /node-types returned no list of node types');
 	}
 	return body.data.filter(isNodeTypeDescription);
 }
@@ -242,20 +252,22 @@ export async function getNodesInformation(
 	const missing = nodeInfos.filter(({ name, version }) => !stored.has(idOf(name, version)));
 	if (missing.length === 0) return [...stored.values()];
 
+	const replaceCount = state.replaceCount;
 	const fetched = await fetchTranslatedNodeTypes(context, missing);
-	await enqueue(
-		async () =>
-			await withTrx(state, async () => {
-				for (const nodeType of fetched) {
-					for (const version of versionsOf(nodeType)) {
-						await execWithParams(
-							state,
-							'INSERT OR REPLACE INTO nodeTypeTranslations (id, locale, data) VALUES (?, ?, ?)',
-							[idOf(nodeType.name, version), context.locale, JSON.stringify(nodeType)],
-						);
-					}
+	await enqueue(async () => {
+		// A replace during the request cleared the translations. These came from the older set.
+		if (state.replaceCount !== replaceCount) return;
+		await withTrx(state, async () => {
+			for (const nodeType of fetched) {
+				for (const version of versionsOf(nodeType)) {
+					await execWithParams(
+						state,
+						'INSERT OR REPLACE INTO nodeTypeTranslations (id, locale, data) VALUES (?, ?, ?)',
+						[idOf(nodeType.name, version), context.locale, JSON.stringify(nodeType)],
+					);
 				}
-			}),
-	);
+			}
+		});
+	});
 	return [...stored.values(), ...fetched];
 }
