@@ -77,7 +77,7 @@ jobs:
   unit-test-backend:
     name: Backend Unit Tests
     runs-on: blacksmith-4vcpu-bmi-n8n
-    timeout-minutes: 45
+    timeout-minutes: 30
     env:
       COVERAGE_ENABLED: ${{ inputs.collectCoverage }}
       AFFECTED_PACKAGES: ${{ inputs.affectedPackages }}
@@ -156,7 +156,7 @@ jobs:
   unit-test-cli:
     name: CLI Unit Tests (${{ matrix.shard }}/2)
     runs-on: blacksmith-4vcpu-bmi-n8n
-    timeout-minutes: 45
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -206,7 +206,7 @@ jobs:
   integration-test-backend:
     name: Backend Integration Tests
     runs-on: blacksmith-4vcpu-bmi-n8n
-    timeout-minutes: 45
+    timeout-minutes: 30
     env:
       COVERAGE_ENABLED: ${{ inputs.collectCoverage }}
       AFFECTED_PACKAGES: ${{ inputs.affectedPackages }}
@@ -272,7 +272,7 @@ jobs:
   integration-test-cli:
     name: CLI Integration Tests (${{ matrix.shard }}/3)
     runs-on: blacksmith-4vcpu-bmi-n8n
-    timeout-minutes: 45
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -322,7 +322,7 @@ jobs:
   unit-test-nodes:
     name: Nodes Unit Tests
     runs-on: blacksmith-4vcpu-bmi-n8n
-    timeout-minutes: 45
+    timeout-minutes: 30
     env:
       COVERAGE_ENABLED: ${{ inputs.collectCoverage }} # Coverage collected when true
       AFFECTED_PACKAGES: ${{ inputs.affectedPackages }}
@@ -370,7 +370,7 @@ jobs:
   unit-test-frontend:
     name: Frontend (${{ matrix.shard }}/4)
     runs-on: blacksmith-4vcpu-bmi-n8n
-    timeout-minutes: 45
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -420,6 +420,7 @@ jobs:
   unit-test:
     name: Unit tests
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     needs:
       [
         unit-test-backend,
