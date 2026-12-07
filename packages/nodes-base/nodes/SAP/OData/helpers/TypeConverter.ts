@@ -429,3 +429,107 @@ export function unwrapNavigationProperties(value: unknown, depth = 0): unknown {
 export function convertDataTypes(data: unknown): unknown {
 	return convertValue(data);
 }
+
+const ISO_DATETIME_REGEX = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+const TIME_REGEX = /^(\d{2}):(\d{2}):(\d{2})$/;
+
+/** ISO datetime → /Date(ms)/; undefined when the value is no ISO datetime */
+function isoToSapDate(value: string): string | undefined {
+	if (!ISO_DATETIME_REGEX.test(value)) return undefined;
+	// A datetime string without a timezone designator is parsed by
+	// Date.parse() in the host's local timezone, so the resulting SAP
+	// timestamp would depend on where n8n runs. Treat such values as UTC
+	// so the same input always produces the same /Date()/ value.
+	const hasTimezone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(value);
+	const ts = Date.parse(hasTimezone ? value : `${value}Z`);
+	return isNaN(ts) ? undefined : `/Date(${ts})/`;
+}
+
+/**
+ * HH:MM:SS → PT duration, two digits per component as SAP writes it
+ * (PT09H15M00S); the CAP V2 adapter rejects PT9H15M0S. Undefined
+ * when the value is no valid time of day.
+ */
+export function timeToSapDuration(value: string): string | undefined {
+	const match = value.match(TIME_REGEX);
+	if (!match) return undefined;
+	const valid =
+		parseInt(match[1], 10) < 24 && parseInt(match[2], 10) < 60 && parseInt(match[3], 10) < 60;
+	return valid ? `PT${match[1]}H${match[2]}M${match[3]}S` : undefined;
+}
+
+/** V2 JSON carries these types as strings; SAP Gateway rejects a JSON number for them */
+const STRING_NUMBER_EDM_TYPES = new Set(['Edm.Decimal', 'Edm.Int64']);
+
+/**
+ * A number as plain decimal text. String() writes large and small numbers
+ * with an exponent (1e+21, 1e-7), which is no Edm.Decimal literal.
+ */
+function numberToDecimalString(value: number): string | undefined {
+	if (!Number.isFinite(value)) return undefined;
+	const text = String(value);
+	const match = /^(-?)(\d)(?:\.(\d+))?e([+-]\d+)$/.exec(text);
+	if (!match) return text;
+	const digits = match[2] + (match[3] ?? '');
+	const exponent = Number(match[4]);
+	return exponent >= 0
+		? `${match[1]}${digits.padEnd(exponent + 1, '0')}`
+		: `${match[1]}0.${'0'.repeat(-exponent - 1)}${digits}`;
+}
+
+/**
+ * Convert V2 write data by its declared type: HH:MM:SS becomes a PT
+ * duration only for Edm.Time, an ISO datetime becomes /Date(ms)/ only for
+ * Edm.DateTime and Edm.DateTimeOffset, and a number becomes its decimal
+ * text for Edm.Decimal and Edm.Int64. Every other value is sent as given,
+ * including properties the schema does not declare and values whose
+ * declared type cannot be resolved: with a schema at hand nothing is guessed.
+ */
+export function convertToSapV2Typed(
+	value: unknown,
+	typeRef: string,
+	schema: IODataSchema,
+	depth = 0,
+): unknown {
+	if (value === null || value === undefined || depth >= MAX_RECURSION_DEPTH) return value;
+
+	const itemType = collectionItemType(typeRef);
+	if (itemType) {
+		if (Array.isArray(value))
+			return value.map((item) => convertToSapV2Typed(item, itemType, schema, depth + 1));
+		if (typeof value === 'object' && Array.isArray((value as Record<string, unknown>).results)) {
+			// V2 deep insert wrapper { results: [...] }
+			const wrapper = value as Record<string, unknown>;
+			return {
+				...wrapper,
+				results: convertToSapV2Typed(wrapper.results, typeRef, schema, depth + 1),
+			};
+		}
+		return value;
+	}
+	if (typeRef.startsWith('Edm.')) {
+		if (typeof value === 'number') {
+			return STRING_NUMBER_EDM_TYPES.has(typeRef) ? (numberToDecimalString(value) ?? value) : value;
+		}
+		if (typeof value !== 'string') return value;
+		if (typeRef === 'Edm.Time') return timeToSapDuration(value) ?? value;
+		if (DATE_EDM_TYPES.has(typeRef)) return isoToSapDate(value) ?? value;
+		return value;
+	}
+	if (Array.isArray(value))
+		return value.map((item) => convertToSapV2Typed(item, typeRef, schema, depth + 1));
+	if (typeof value !== 'object') return value;
+
+	const type = resolveStructuredType(schema, typeRef);
+	if (!type) return value;
+	const converted: Record<string, unknown> = {};
+	for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+		if (key === '__metadata' || key === '__deferred' || key.includes('@')) {
+			converted[key] = val;
+			continue;
+		}
+		const declared = lookupProperty(schema, type, key);
+		converted[key] = declared ? convertToSapV2Typed(val, declared, schema, depth + 1) : val;
+	}
+	return converted;
+}
