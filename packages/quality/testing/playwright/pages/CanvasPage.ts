@@ -641,7 +641,7 @@ export class CanvasPage extends BasePage {
 	}
 
 	getBackgroundPatternDots(): Locator {
-		return this.page.getByTestId('canvas-background').locator('pattern circle');
+		return this.page.locator('.vue-flow__background pattern circle');
 	}
 
 	toggleFocusPanelButton(): Locator {

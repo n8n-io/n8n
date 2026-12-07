@@ -1,7 +1,7 @@
 import { edgeProps, nodeProps } from '@xyflow/vue';
 import type { EdgeProps, NodeProps } from '@xyflow/vue';
-import { defineComponent, inject, markRaw } from 'vue';
-import type { InjectionKey, VNode } from 'vue';
+import { defineComponent, inject, markRaw, provide } from 'vue';
+import type { InjectionKey, SlotsType, VNode } from 'vue';
 import {
 	CANVAS_NODE_GROUP_TYPE,
 	type CanvasConnection,
@@ -9,17 +9,38 @@ import {
 	type CanvasNode,
 } from '../../canvas.types';
 
-export interface CanvasElementSlots {
+export interface CanvasElementSlotFunctions {
 	node?: (props: NodeProps<CanvasNode>) => VNode[];
 	group?: (props: NodeProps<CanvasGroupNode>) => VNode[];
 	edge?: (props: EdgeProps<CanvasConnection>) => VNode[];
 }
 
-export const CanvasElementSlotsKey: InjectionKey<CanvasElementSlots> = Symbol('CanvasElementSlots');
+export const CanvasElementSlotsKey: InjectionKey<CanvasElementSlotFunctions> =
+	Symbol('CanvasElementSlots');
+
+/**
+ * Holds the templates of the canvas nodes, groups and edges for the stable node and edge types
+ * below. Vue Flow 2 uses a slot function as the component of a node or an edge, and Vue makes
+ * new slot functions each time the parent renders. A node then mounts again on each update and
+ * loses its state.
+ */
+export const CanvasElementSlots = defineComponent({
+	name: 'CanvasElementSlots',
+	slots: Object as SlotsType<{
+		default: () => VNode[];
+		node: (props: NodeProps<CanvasNode>) => VNode[];
+		group: (props: NodeProps<CanvasGroupNode>) => VNode[];
+		edge: (props: EdgeProps<CanvasConnection>) => VNode[];
+	}>,
+	setup(_, { slots }) {
+		provide(CanvasElementSlotsKey, slots);
+		return () => slots.default?.();
+	},
+});
 
 /**
  * Node and edge components with one identity for the life of the app. Each one renders the
- * matching slot of `CanvasElementSlots.vue`, so Vue updates a node or an edge instead of
+ * matching slot of `CanvasElementSlots`, so Vue updates a node or an edge instead of
  * mounting it again.
  */
 const CanvasNodeType = defineComponent({

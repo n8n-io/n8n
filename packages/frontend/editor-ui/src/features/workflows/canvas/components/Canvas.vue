@@ -118,8 +118,11 @@ import Edge from './elements/edges/CanvasEdge.vue';
 import Node from './elements/nodes/CanvasNode.vue';
 import CanvasNodeGroupTitleBar from './elements/groups/CanvasNodeGroupTitleBar.vue';
 import CanvasSelectionToolbar from './elements/selection/CanvasSelectionToolbar.vue';
-import CanvasElementSlots from './elements/CanvasElementSlots.vue';
-import { CANVAS_EDGE_TYPES, CANVAS_NODE_TYPES } from './elements/canvasElementTypes';
+import {
+	CANVAS_EDGE_TYPES,
+	CANVAS_NODE_TYPES,
+	CanvasElementSlots,
+} from './elements/canvasElementTypes';
 import { useCanvasNodeGroupActions } from '../composables/useCanvasNodeGroupActions';
 import { useCanvasNodeGroupDrag } from '../composables/useCanvasNodeGroupDrag';
 import { useCanvasNodeGroupSelection } from '../composables/useCanvasNodeGroupSelection';
@@ -2222,7 +2225,7 @@ defineExpose({
 </script>
 
 <template>
-	<!-- Stable node and edge types render these templates, see CanvasElementSlots.vue -->
+	<!-- Stable node and edge types render these templates, see canvasElementTypes.ts -->
 	<CanvasElementSlots>
 		<template #group="nodeProps">
 			<CanvasNodeGroupTitleBar

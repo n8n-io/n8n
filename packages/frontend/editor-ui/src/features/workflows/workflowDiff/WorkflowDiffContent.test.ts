@@ -205,7 +205,7 @@ describe('WorkflowDiffContent', () => {
 		});
 
 		it('should pass nodes and connections to source canvas', () => {
-			const sourceNodes = [{ id: 'node-1', position: { x: 0, y: 0 } }];
+			const sourceNodes = [{ id: 'node-1', position: { x: 0, y: 0 } }] as CanvasNode[];
 			const sourceConnections = [{ id: 'conn-1', source: 'a', target: 'b' }];
 
 			render(WorkflowDiffContent, {
@@ -219,7 +219,7 @@ describe('WorkflowDiffContent', () => {
 		});
 
 		it('should pass nodes and connections to target canvas', () => {
-			const targetNodes = [{ id: 'node-2', position: { x: 0, y: 0 } }];
+			const targetNodes = [{ id: 'node-2', position: { x: 0, y: 0 } }] as CanvasNode[];
 			const targetConnections = [{ id: 'conn-2', source: 'a', target: 'b' }];
 
 			render(WorkflowDiffContent, {
