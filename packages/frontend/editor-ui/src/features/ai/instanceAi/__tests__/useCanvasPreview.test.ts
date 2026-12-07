@@ -1496,11 +1496,25 @@ describe('useCanvasPreview', () => {
 			thread.producedArtifacts = nextProduced;
 		}
 
-		test('opens an app the assistant created and reloads it on each commit', async () => {
+		test('does not open an app the assistant only created', async () => {
 			const ctx = setup();
 			registerApp(ctx.thread);
 
 			ctx.thread.messages = [appCall('tc-create', 'create_app')];
+			await nextTick();
+
+			expect(ctx.activeApp.value).toBeNull();
+			expect(ctx.isPreviewVisible.value).toBe(false);
+		});
+
+		test('opens an app at its first commit and reloads it on each next commit', async () => {
+			const ctx = setup();
+			registerApp(ctx.thread);
+
+			ctx.thread.messages = [
+				appCall('tc-create', 'create_app'),
+				appCall('tc-commit-1', 'commit_app', { appId: 'app-1' }),
+			];
 			await nextTick();
 
 			expect(ctx.activeApp.value).toEqual({ id: 'app-1', projectId: 'project-1' });
@@ -1509,7 +1523,7 @@ describe('useCanvasPreview', () => {
 
 			ctx.thread.messages = [
 				...ctx.thread.messages,
-				appCall('tc-commit', 'commit_app', { appId: 'app-1' }),
+				appCall('tc-commit-2', 'commit_app', { appId: 'app-1' }),
 			];
 			await nextTick();
 

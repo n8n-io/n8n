@@ -13,7 +13,7 @@ import {
 	getLatestDeletedDataTableIds,
 	getLatestAgentArtifactResult,
 	getLatestSkillArtifactResult,
-	getLatestAppArtifactResult,
+	getLatestAppCommitResult,
 	getAppWriteVersionIds,
 	getMcpServerMutationEvents,
 	getExecutionResultsByWorkflow,
@@ -829,8 +829,9 @@ export function useCanvasPreview({
 	);
 
 	// --- Auto-open the tab of a skill or app that the assistant wrote ---
-	// Only a successful write counts: a skill create or update, an app create or
-	// commit. Reading, listing or mentioning one does not open it.
+	// Only a successful write counts: a skill create or update, an app commit.
+	// An app opens at its first commit, when it has a build to show.
+	// Reading, listing or mentioning one does not open it.
 
 	function showLatestToolArtifact<T extends { toolCallId: string }>(
 		getLatest: (turns: readonly ArtifactTurn[]) => T | undefined,
@@ -863,7 +864,7 @@ export function useCanvasPreview({
 		},
 	);
 	showLatestToolArtifact(
-		getLatestAppArtifactResult,
+		getLatestAppCommitResult,
 		(result) => result.appId,
 		(id) => {
 			if (activeTabId.value === id) appRefreshKey.value++;
