@@ -1,8 +1,7 @@
-import { OutboundHttp } from '@n8n/backend-network';
+import { OutboundHttp, markHttpRequestError } from '@n8n/backend-network';
 import type { HttpRequestClient } from '@n8n/backend-network';
 import { Container } from '@n8n/di';
 import { AuthError, UserError } from '@n8n/errors';
-import { AxiosError } from 'axios';
 import { RoutingNode, UnrecognizedNodeTypeError } from 'n8n-core';
 import type { ErrorReporter, ExecuteContext } from 'n8n-core';
 import { ServiceNowBasicApi } from 'n8n-nodes-base/dist/credentials/ServiceNowBasicApi.credentials';
@@ -631,9 +630,9 @@ describe('CredentialsTester', () => {
 				expect(errorReporter.error).not.toHaveBeenCalled();
 			});
 
-			it('does not report direct axios errors without a response or network code', async () => {
-				const axiosError = new AxiosError('Network Error');
-				mockRoutingNodeResult({ reject: axiosError });
+			it('does not report direct HttpRequestError rejections without a response or network code', async () => {
+				const httpRequestError = markHttpRequestError(new Error('Network Error'));
+				mockRoutingNodeResult({ reject: httpRequestError });
 
 				const result = await credentialsTester.testCredentials('user-id', 'testApi', credentials());
 
@@ -653,17 +652,24 @@ describe('CredentialsTester', () => {
 				expect(errorReporter.error).not.toHaveBeenCalled();
 			});
 
-			it('does not report network or DNS errors via cause.code and keeps the error code message', async () => {
-				const error = Object.assign(new Error('getaddrinfo ENOTFOUND bad.example.invalid'), {
-					cause: { code: 'ENOTFOUND' },
-				});
-				mockRoutingNodeResult({ reject: error });
+			it.each(['ENOTFOUND', 'ECONNREFUSED', 'CERT_HAS_EXPIRED'])(
+				'does not report network/DNS/TLS errors via cause.code %s and keeps the error code message',
+				async (code) => {
+					const error = Object.assign(new Error(`Connection failed: ${code}`), {
+						cause: { code },
+					});
+					mockRoutingNodeResult({ reject: error });
 
-				const result = await credentialsTester.testCredentials('user-id', 'testApi', credentials());
+					const result = await credentialsTester.testCredentials(
+						'user-id',
+						'testApi',
+						credentials(),
+					);
 
-				expect(result).toEqual({ status: 'Error', message: 'ENOTFOUND' });
-				expect(errorReporter.error).not.toHaveBeenCalled();
-			});
+					expect(result).toEqual({ status: 'Error', message: code });
+					expect(errorReporter.error).not.toHaveBeenCalled();
+				},
+			);
 
 			it.each(['ENOTFOUND', 'ECONNREFUSED', 'ETIMEDOUT', 'CERT_HAS_EXPIRED'])(
 				'does not report direct network/DNS/TLS error with code %s',
@@ -706,10 +712,14 @@ describe('CredentialsTester', () => {
 					),
 				],
 				[
-					'NodeApiError wrapping AxiosError',
-					new NodeApiError(tempNode, new AxiosError('Network Error') as unknown as JsonObject, {
-						httpCode: 'none',
-					}),
+					'NodeApiError wrapping HttpRequestError',
+					new NodeApiError(
+						tempNode,
+						markHttpRequestError(new Error('Network Error')) as unknown as JsonObject,
+						{
+							httpCode: 'none',
+						},
+					),
 				],
 			])('does not report expected auth/user failure: %s', async (_label, error) => {
 				mockRoutingNodeResult({ reject: error });
@@ -747,6 +757,18 @@ describe('CredentialsTester', () => {
 				const result = await credentialsTester.testCredentials('user-id', 'testApi', credentials());
 
 				expect(result).toEqual({ status: 'Error', message: error.message });
+				expect(errorReporter.error).toHaveBeenCalledExactlyOnceWith(error);
+			});
+
+			it('reports unexpected internal error carrying a non-network cause.code', async () => {
+				const error = Object.assign(new Error('Invalid argument type'), {
+					cause: { code: 'ERR_INVALID_ARG_TYPE' },
+				});
+				mockRoutingNodeResult({ reject: error });
+
+				const result = await credentialsTester.testCredentials('user-id', 'testApi', credentials());
+
+				expect(result).toEqual({ status: 'Error', message: 'ERR_INVALID_ARG_TYPE' });
 				expect(errorReporter.error).toHaveBeenCalledExactlyOnceWith(error);
 			});
 		});

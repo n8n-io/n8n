@@ -4,7 +4,12 @@
 
 /* eslint-disable @typescript-eslint/no-unsafe-call */
 import { Logger, isObjectLiteral } from '@n8n/backend-common';
-import { isAxiosError } from '@n8n/backend-network';
+import {
+	httpStatusFromError,
+	isDnsFailure,
+	isHttpRequestError,
+	isTransportFailure,
+} from '@n8n/backend-network';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { AuthError, UserError } from '@n8n/errors';
@@ -39,12 +44,19 @@ import { CredentialsHelper } from '../credentials-helper';
 
 const { OAUTH2_CREDENTIAL_TEST_SUCCEEDED, OAUTH2_CREDENTIAL_TEST_FAILED } = RESPONSE_ERROR_MESSAGES;
 
-const NETWORK_OR_TLS_ERROR_CODE_RE =
-	/^(E(CONN|HOST|NET|PIPE|PROTO|TIMEDOUT|NOTFOUND|AI_|ADDR)|CERT_|DEPTH_ZERO_|SELF_SIGNED_|UNABLE_TO_VERIFY_|ERR_(TLS|SSL|NETWORK|SOCKET|BAD_REQUEST|BAD_RESPONSE)|HPE_)/;
+// Covers TLS/SSL, protocol, and remaining network error codes not included in
+// @n8n/backend-network's isTransportFailure / isDnsFailure sets.
+const TLS_OR_PROTOCOL_ERROR_CODE_RE =
+	/^(CERT_|DEPTH_ZERO_|SELF_SIGNED_|UNABLE_TO_VERIFY_|ERR_(TLS|SSL|NETWORK|SOCKET|BAD_REQUEST|BAD_RESPONSE)|EPROTO|EAI_|EADDR|HPE_)/;
 
 function isPositiveStatusCode(value: unknown): boolean {
 	const code = Number(value);
 	return Number.isFinite(code) && code > 0;
+}
+
+function isTlsOrProtocolErrorCode(value: unknown): boolean {
+	// Stryker disable next-line ConditionalExpression: TypeScript type guard narrowing unknown to string before RegExp.test
+	return typeof value === 'string' && TLS_OR_PROTOCOL_ERROR_CODE_RE.test(value);
 }
 
 /** Auth-probe green verdict: states what a 2xx proves without claiming the
@@ -395,11 +407,14 @@ export class CredentialsTester {
 	 * Sentry. Only unexpected internal errors are reported.
 	 */
 	private isExpectedCredentialTestError(error: unknown): boolean {
-		if (error instanceof UserError || error instanceof AuthError) {
-			return true;
-		}
-		// oxlint-disable-next-line typescript/no-deprecated
-		if (isAxiosError(error)) {
+		if (
+			error instanceof UserError ||
+			error instanceof AuthError ||
+			isHttpRequestError(error) ||
+			isTransportFailure(error) ||
+			isDnsFailure(error) ||
+			httpStatusFromError(error) !== undefined
+		) {
 			return true;
 		}
 		// Stryker disable next-line ConditionalExpression,BlockStatement: TypeScript type guard narrowing unknown to Record before property reads; non-nullish primitives fall through to return false
@@ -408,38 +423,26 @@ export class CredentialsTester {
 		}
 
 		if (
-			Boolean(error.response) ||
 			isPositiveStatusCode(error.httpCode) ||
 			(isRecord(error.context) &&
 				isRecord(error.context.data) &&
-				isPositiveStatusCode(error.context.data.status))
+				isPositiveStatusCode(error.context.data.status)) ||
+			isTlsOrProtocolErrorCode(error.code)
 		) {
 			return true;
 		}
 
-		// Stryker disable next-line ConditionalExpression: TypeScript type guard narrowing unknown to string before RegExp.test
-		if (typeof error.code === 'string' && NETWORK_OR_TLS_ERROR_CODE_RE.test(error.code)) {
-			return true;
-		}
-
 		const { cause } = error;
-		if (cause instanceof UserError || cause instanceof AuthError) {
+		if (
+			cause instanceof UserError ||
+			cause instanceof AuthError ||
+			isHttpRequestError(cause) ||
+			httpStatusFromError(cause) !== undefined
+		) {
 			return true;
-		}
-		// oxlint-disable-next-line typescript/no-deprecated
-		if (isAxiosError(cause)) {
-			return true;
-		}
-		if (isRecord(cause)) {
-			if (cause.response) {
-				return true;
-			}
-			if (typeof cause.code === 'string' && cause.code.length > 0) {
-				return true;
-			}
 		}
 
-		return false;
+		return isRecord(cause) && isTlsOrProtocolErrorCode(cause.code);
 	}
 
 	/**
