@@ -263,6 +263,19 @@ describe('AssistantUsageRepository', () => {
 		});
 	});
 
+	it('counts the messages of deleted users as one active user, as the users table does', async () => {
+		const at = new Date('2026-11-10T10:00:00.000Z');
+		await insertEvent({ type: 'message-sent', userId: alice.id, threadId: 't-1', createdAt: at });
+		await insertEvent({ type: 'message-sent', userId: null, threadId: 't-2', createdAt: at });
+		await insertEvent({ type: 'message-sent', userId: null, threadId: 't-3', createdAt: at });
+		// A deleted user without a message adds no active user.
+		await insertEvent({ type: 'card-answered', userId: null, threadId: 't-4', createdAt: at });
+
+		const summary = await repository.summarize(november, {});
+
+		expect(summary).toMatchObject({ messages: 3, activeUsers: 2 });
+	});
+
 	it('counts only the usage in the project when the range has one', async () => {
 		const at = new Date('2026-11-10T10:00:00.000Z');
 		await insertEvent({
