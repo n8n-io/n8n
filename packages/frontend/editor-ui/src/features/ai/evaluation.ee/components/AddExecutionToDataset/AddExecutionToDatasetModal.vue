@@ -10,14 +10,15 @@ import type {
 import { useI18n } from '@n8n/i18n';
 import {
 	N8nButton,
+	N8nCombobox2,
 	N8nDialog,
 	N8nDialogBody,
 	N8nDialogFooter,
 	N8nInputLabel,
+	N8nSelect2,
 	N8nSpinner,
 	N8nText,
 } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 
 import { ADD_EXECUTION_TO_DATASET_MODAL_KEY } from '@/app/constants';
 import { useToast } from '@n8n/composables/useToast';
@@ -57,7 +58,11 @@ const candidate = ref<DatasetCandidateResponse | null>(null);
 const loadingCandidate = ref(false);
 const submitting = ref(false);
 
-// Per-column selection. Value is '' (leave empty) or `${source}:${field}`.
+// Combobox items cannot use an empty value. This sentinel is the leave-empty choice.
+// The submit payload stores null for that choice.
+const LEAVE_EMPTY_VALUE = '__leave_empty__';
+
+// Per-column selection. Value is LEAVE_EMPTY_VALUE or `${source}:${field}`.
 const mapping = ref<Record<string, string>>({});
 
 const hasMultipleConfigs = computed(() => props.data.configs.length > 1);
@@ -102,10 +107,29 @@ const sampleByValue = computed<Record<string, unknown>>(() =>
 	}, {}),
 );
 
+const configItems = computed(() =>
+	props.data.configs.map((config) => ({ value: config.id, label: config.name })),
+);
+
+const fieldItems = computed(() => [
+	{
+		value: LEAVE_EMPTY_VALUE,
+		label: locale.baseText('evaluations.addToDataset.leaveEmpty'),
+	},
+	...fieldOptions.value.map((option) => ({
+		value: option.value,
+		label: `${option.field} (${option.sourceLabel})`,
+	})),
+]);
+
+function isMappedField(value: string | undefined): boolean {
+	return Boolean(value) && value !== LEAVE_EMPTY_VALUE;
+}
+
 const hasColumns = computed(() => (candidate.value?.columns.length ?? 0) > 0);
 
 const mappedColumnCount = computed(
-	() => Object.values(mapping.value).filter((value) => value !== '').length,
+	() => Object.values(mapping.value).filter((value) => isMappedField(value)).length,
 );
 
 const canSubmit = computed(
@@ -122,7 +146,7 @@ function formatSample(value: unknown): string {
 function initMappingFromSuggestion(response: DatasetCandidateResponse): void {
 	mapping.value = response.columns.reduce<Record<string, string>>((acc, column) => {
 		const suggestion = response.suggestedMapping[column.name];
-		acc[column.name] = suggestion ? `${suggestion.source}:${suggestion.field}` : '';
+		acc[column.name] = suggestion ? `${suggestion.source}:${suggestion.field}` : LEAVE_EMPTY_VALUE;
 		return acc;
 	}, {});
 }
@@ -154,7 +178,7 @@ function buildPayloadMapping(): AddDatasetRowDto['mapping'] {
 	const result: AddDatasetRowDto['mapping'] = {};
 	for (const column of candidate.value?.columns ?? []) {
 		const selected = mapping.value[column.name];
-		if (!selected) {
+		if (!isMappedField(selected)) {
 			result[column.name] = null;
 			continue;
 		}
@@ -165,6 +189,15 @@ function buildPayloadMapping(): AddDatasetRowDto['mapping'] {
 		result[column.name] = { source, field };
 	}
 	return result;
+}
+
+function onConfigChange(value: string | number | undefined) {
+	if (typeof value === 'string') selectedConfigId.value = value;
+}
+
+function onFieldChange(columnName: string, value: string | string[] | undefined) {
+	if (typeof value !== 'string') return;
+	mapping.value[columnName] = value;
 }
 
 function isCurrentDialogSession(session: typeof props.data): boolean {
@@ -233,20 +266,14 @@ onMounted(async () => {
 						:bold="false"
 						size="small"
 					/>
-					<N8nSelect
+					<N8nSelect2
 						v-if="hasMultipleConfigs"
-						v-model="selectedConfigId"
+						:model-value="selectedConfigId"
+						:items="configItems"
 						size="medium"
-						:teleported="false"
 						data-test-id="add-execution-to-dataset-config-select"
-					>
-						<N8nOption
-							v-for="config in props.data.configs"
-							:key="config.id"
-							:label="config.name"
-							:value="config.id"
-						/>
-					</N8nSelect>
+						@update:model-value="onConfigChange"
+					/>
 					<N8nText v-else size="medium" color="text-dark">
 						{{ selectedConfigName }}
 					</N8nText>
@@ -278,27 +305,17 @@ onMounted(async () => {
 							<N8nText size="xsmall" color="text-light">{{ column.type }}</N8nText>
 						</div>
 						<div :class="$style.source">
-							<N8nSelect
-								v-model="mapping[column.name]"
+							<N8nCombobox2
+								:model-value="mapping[column.name]"
+								:items="fieldItems"
 								size="medium"
-								filterable
 								:teleported="false"
 								:placeholder="locale.baseText('evaluations.addToDataset.field.placeholder')"
 								:data-test-id="`add-execution-to-dataset-select-${column.name}`"
-							>
-								<N8nOption
-									:label="locale.baseText('evaluations.addToDataset.leaveEmpty')"
-									:value="''"
-								/>
-								<N8nOption
-									v-for="option in fieldOptions"
-									:key="option.value"
-									:label="`${option.field} (${option.sourceLabel})`"
-									:value="option.value"
-								/>
-							</N8nSelect>
+								@update:model-value="onFieldChange(column.name, $event)"
+							/>
 							<N8nText
-								v-if="mapping[column.name]"
+								v-if="isMappedField(mapping[column.name])"
 								size="xsmall"
 								color="text-light"
 								:class="$style.sample"

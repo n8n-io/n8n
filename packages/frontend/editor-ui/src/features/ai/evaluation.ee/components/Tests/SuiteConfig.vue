@@ -3,8 +3,7 @@ import { computed, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useDebounceFn } from '@vueuse/core';
 import { useI18n } from '@n8n/i18n';
-import { N8nActionDropdown, N8nButton, N8nInput, N8nText } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { N8nActionDropdown, N8nButton, N8nCombobox2, N8nInput, N8nText } from '@n8n/design-system';
 
 import { getDebounceTime } from '@n8n/composables/useDebounce';
 import { DEBOUNCE_TIME } from '@/app/constants';
@@ -58,11 +57,16 @@ function removeMetric(key: CannedMetricKey) {
 	if (selectedMetricKeys.value.includes(key)) wizardStore.toggleMetric(key);
 }
 
+const nodeItems = computed(() =>
+	aiRootNodes.value.map((node) => ({ value: node.name, label: node.name })),
+);
+
 // A pick here means "this is the node under test", so force single-node mode: a
 // slice-mode-hydrated config (e.g. after the old target node was replaced) would
 // otherwise ignore aiNodeName and keep re-saving the stale node.
-function onSelectNode(name: string) {
-	wizardStore.setAiNodeName(name);
+function onSelectNode(value: string | string[] | undefined) {
+	if (typeof value !== 'string') return;
+	wizardStore.setAiNodeName(value);
 	wizardStore.exitSliceMode();
 }
 
@@ -89,22 +93,15 @@ watch(
 			<N8nText size="small" color="text-dark">
 				{{ locale.baseText('evaluations.tests.detail.when') }}
 			</N8nText>
-			<N8nSelect
+			<N8nCombobox2
 				:model-value="aiNodeName"
+				:items="nodeItems"
 				size="small"
-				filterable
 				:placeholder="locale.baseText('evaluations.tests.chooseAiNode.placeholder')"
 				:class="$style.nodeSelect"
 				data-test-id="tests-suite-config-ai-node-select"
 				@update:model-value="onSelectNode"
-			>
-				<N8nOption
-					v-for="node in aiRootNodes"
-					:key="node.name"
-					:label="node.name"
-					:value="node.name"
-				/>
-			</N8nSelect>
+			/>
 			<N8nText size="small" color="text-dark">
 				{{ locale.baseText('evaluations.tests.suite.receivesInput') }}
 			</N8nText>
