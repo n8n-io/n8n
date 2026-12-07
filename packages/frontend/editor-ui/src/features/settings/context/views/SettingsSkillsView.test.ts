@@ -2699,6 +2699,32 @@ describe('SettingsSkillsView', () => {
 				);
 			});
 
+			it('saves only the availability of a synced skill and reloads the list', async () => {
+				mockedStore(usePostHog).isFeatureEnabled.mockReturnValue(true);
+				skillsStore.saveSkill.mockResolvedValue({
+					id: 's1',
+					versionId: 'v1',
+					version: 3,
+					created: false,
+					skill: detail().skill,
+					skillHash: 'hash-1',
+				});
+				await openSynced({ availableToMCP: false });
+
+				expect(lastModalData().availableToMCP).toBe(false);
+				await lastModalData().onConfirm({
+					id: 's1',
+					skill: detail().skill,
+					availableToMCP: true,
+				});
+
+				expect(skillsStore.saveSkill).toHaveBeenCalledWith('s1', {
+					baseSkillHash: 'hash-1',
+					availableToMCP: true,
+				});
+				expect(skillsStore.fetchSkills).toHaveBeenCalled();
+			});
+
 			it('offers Stop syncing only when the user may stop syncing the skill', async () => {
 				await openSynced({ syncedFrom: { ...syncedFrom, canStopSyncing: false } });
 

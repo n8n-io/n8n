@@ -192,6 +192,13 @@ paths:
   /execution-limits/policies/{policyId}/duplicate:
     post:
       $ref: ./handlers/execution-limits/spec/paths/duplicateExecutionLimitPolicy.generated.yml
+  /execution-limits/policies/{policyId}/projects:
+    get:
+      $ref: ./handlers/execution-limits/spec/paths/listExecutionLimitPolicyProjects.generated.yml
+    post:
+      $ref: ./handlers/execution-limits/spec/paths/assignExecutionLimitPolicyProjects.generated.yml
+    delete:
+      $ref: ./handlers/execution-limits/spec/paths/unassignExecutionLimitPolicyProjects.generated.yml
   /execution-limits/instance:
     get:
       $ref: ./handlers/execution-limits/spec/paths/getInstanceExecutionLimit.generated.yml

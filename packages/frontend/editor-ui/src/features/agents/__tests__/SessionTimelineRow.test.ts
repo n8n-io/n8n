@@ -148,6 +148,23 @@ describe('SessionTimelineRow', () => {
 		expect(wrapper.find('[data-icon="circle-alert"][data-color="danger"]').exists()).toBe(true);
 	});
 
+	it('renders the guardrail icon and callout instead of an error for a guardrail stop', async () => {
+		const wrapper = await renderComponent(
+			item({
+				kind: 'tool',
+				toolOutcome: 'error',
+				toolSuccess: false,
+				activityStatus: 'failed',
+				toolOutput: 'Tool call stopped by guardrail: guardrail.keywords.block',
+			}),
+		);
+		expect(wrapper.find('[data-icon="crosshair"]').exists()).toBe(true);
+		expect(wrapper.find('[data-icon="circle-alert"]').exists()).toBe(false);
+
+		await wrapper.find('button').trigger('click');
+		expect(wrapper.find('[data-test-id="agent-chat-guardrail-stop-callout"]').exists()).toBe(true);
+	});
+
 	it('does not render the failure icon for a successful tool call', async () => {
 		const wrapper = await renderComponent(
 			item({ kind: 'tool', toolSuccess: true, toolOutput: { ok: true } }),

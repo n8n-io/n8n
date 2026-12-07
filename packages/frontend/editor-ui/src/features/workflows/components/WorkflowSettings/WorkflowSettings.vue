@@ -30,6 +30,7 @@ import {
 	N8nInputNumber,
 	N8nLink,
 	N8nIconButton,
+	N8nSelect2,
 	N8nSwitch,
 	N8nText,
 	N8nTooltip,
@@ -132,8 +133,8 @@ const redactionToggleOptions = ref<Array<{ key: string; value: string }>>([
 ]);
 const saveDataErrorExecutionOptions = ref<Array<{ key: string; value: string }>>([]);
 const saveDataSuccessExecutionOptions = ref<Array<{ key: string; value: string }>>([]);
-const saveExecutionProgressOptions = ref<Array<{ key: string | boolean; value: string }>>([]);
-const saveManualOptions = ref<Array<{ key: string | boolean; value: string }>>([]);
+const saveExecutionProgressOptions = ref<Array<{ key: string; value: string }>>([]);
+const saveManualOptions = ref<Array<{ key: string; value: string }>>([]);
 const executionLogicAllOptions = ref<Array<{ key: string; value: string; description: string }>>([
 	{
 		key: 'v0',
@@ -235,6 +236,85 @@ const executionLogic = computed(() => {
 	return workflowSettings.value.executionOrder || 'v0';
 });
 
+function toSelectItems(options: ReadonlyArray<{ key: string; value: string }>) {
+	return options.map((option) => ({
+		value: option.key,
+		label: option.value,
+	}));
+}
+
+function booleanChoiceValue(value: 'DEFAULT' | boolean | undefined) {
+	if (value === true) return 'true';
+	if (value === false) return 'false';
+	return 'DEFAULT';
+}
+
+function toBooleanSetting(value: string | number | undefined): 'DEFAULT' | boolean | undefined {
+	if (value === 'true') return true;
+	if (value === 'false') return false;
+	if (value === 'DEFAULT') return 'DEFAULT';
+	return undefined;
+}
+
+function toRedactionMode(value: string | number | undefined): 'default' | 'redact' | undefined {
+	if (value === 'default' || value === 'redact') return value;
+	return undefined;
+}
+
+const callerPolicyItems = computed(() => toSelectItems(workflowCallerPolicyOptions.value));
+const saveDataErrorItems = computed(() => toSelectItems(saveDataErrorExecutionOptions.value));
+const saveDataSuccessItems = computed(() => toSelectItems(saveDataSuccessExecutionOptions.value));
+const saveManualItems = computed(() => toSelectItems(saveManualOptions.value));
+const saveProgressItems = computed(() => toSelectItems(saveExecutionProgressOptions.value));
+const redactionItems = computed(() => toSelectItems(redactionToggleOptions.value));
+
+function onCallerPolicyChange(value: string | number | undefined) {
+	if (
+		value === 'any' ||
+		value === 'none' ||
+		value === 'workflowsFromAList' ||
+		value === 'workflowsFromSameOwner'
+	) {
+		workflowSettings.value.callerPolicy = value;
+	}
+}
+
+function onSaveDataErrorChange(value: string | number | undefined) {
+	if (value === 'DEFAULT' || value === 'all' || value === 'none') {
+		workflowSettings.value.saveDataErrorExecution = value;
+	}
+}
+
+function onSaveDataSuccessChange(value: string | number | undefined) {
+	if (value === 'DEFAULT' || value === 'all' || value === 'none') {
+		workflowSettings.value.saveDataSuccessExecution = value;
+	}
+}
+
+function onSaveManualExecutionsChange(value: string | number | undefined) {
+	const next = toBooleanSetting(value);
+	if (next !== undefined) workflowSettings.value.saveManualExecutions = next;
+}
+
+function onSaveExecutionProgressChange(value: string | number | undefined) {
+	const next = toBooleanSetting(value);
+	if (next !== undefined) workflowSettings.value.saveExecutionProgress = next;
+}
+
+function onRedactProductionDataChange(value: string | number | undefined) {
+	const next = toRedactionMode(value);
+	if (next !== undefined) redactProductionData.value = next;
+}
+
+function onRedactManualDataChange(value: string | number | undefined) {
+	const next = toRedactionMode(value);
+	if (next !== undefined) redactManualData.value = next;
+}
+
+function onTimeSavedModeChange(value: string | number | undefined) {
+	if (value === 'fixed' || value === 'dynamic') workflowSettings.value.timeSavedMode = value;
+}
+
 const isMCPEnabled = computed(
 	() => settingsStore.isModuleActive('mcp') && settingsStore.moduleSettings.mcp?.mcpAccessEnabled,
 );
@@ -283,6 +363,14 @@ const engineTypeOptions = computed(() => [
 	},
 ]);
 
+const engineTypeItems = computed(() =>
+	engineTypeOptions.value.map((option) => ({ value: option.key, label: option.value })),
+);
+
+function engineTypeDescription(value: string | number) {
+	return engineTypeOptions.value.find((option) => option.key === value)?.description ?? '';
+}
+
 // The backend runs a workflow without `engineType` on v1. Show that as v1, but write the
 // value only when the user selects an option.
 const engineType = computed({
@@ -316,7 +404,8 @@ const engineV2Issues = computed(() => {
 
 // A select change, not a watch: loading the settings also writes `engineType`, and that must
 // not ask anything.
-async function onEngineTypeChange(value: 'v1' | 'v2') {
+async function onEngineTypeChange(value: string | number | undefined) {
+	if (value !== 'v1' && value !== 'v2') return;
 	const previous = workflowSettings.value.engineType;
 	engineType.value = value;
 	if (value !== 'v2' || previous === 'v2' || engineV2Issues.value.length === 0) return;
@@ -514,11 +603,11 @@ const hasSavedTimeNodes = computed(() => {
 const timeSavedModeOptions = computed(() => [
 	{
 		label: i18n.baseText('workflowSettings.timeSavedPerExecution.tab.fixed'),
-		value: 'fixed' as const,
+		value: 'fixed',
 	},
 	{
 		label: i18n.baseText('workflowSettings.timeSavedPerExecution.tab.dynamic'),
-		value: 'dynamic' as const,
+		value: 'dynamic',
 	},
 ]);
 
@@ -538,6 +627,14 @@ const executionLogicOptions = computed(() => {
 
 	return executionLogicAllOptions.value.filter((option) => option.key !== 'v2');
 });
+
+const executionLogicItems = computed(() =>
+	executionLogicOptions.value.map((option) => ({ value: option.key, label: option.value })),
+);
+
+function executionLogicDescription(value: string | number) {
+	return executionLogicOptions.value.find((option) => option.key === value)?.description ?? '';
+}
 
 const onCallerIdsInput = (str: string) => {
 	workflowSettings.value.callerIds = /^[a-zA-Z0-9,\s_-]+$/.test(str)
@@ -660,11 +757,11 @@ const loadSaveExecutionProgressOptions = async () => {
 			}),
 		},
 		{
-			key: true,
+			key: 'true',
 			value: i18n.baseText('workflowSettings.saveExecutionProgressOptions.save'),
 		},
 		{
-			key: false,
+			key: 'false',
 			value: i18n.baseText('workflowSettings.saveExecutionProgressOptions.doNotSave'),
 		},
 	];
@@ -683,11 +780,11 @@ const loadSaveManualOptions = async () => {
 			}),
 		},
 		{
-			key: true,
+			key: 'true',
 			value: i18n.baseText('workflowSettings.saveManualOptions.save'),
 		},
 		{
-			key: false,
+			key: 'false',
 			value: i18n.baseText('workflowSettings.saveManualOptions.doNotSave'),
 		},
 	];
@@ -987,6 +1084,10 @@ const onExecutionLogicModeChange = (value: string) => {
 	}
 };
 
+function onExecutionLogicSelect(value: string | number | undefined) {
+	if (typeof value === 'string') onExecutionLogicModeChange(value);
+}
+
 onMounted(async () => {
 	executionTimeout.value = rootStore.executionTimeout;
 	maxExecutionTimeout.value = rootStore.maxExecutionTimeout;
@@ -1196,26 +1297,22 @@ onBeforeUnmount(() => {
 							</N8nTooltip>
 						</ElCol>
 						<ElCol :span="14" class="ignore-key-press-canvas">
-							<N8nSelect
-								:model-value="engineType"
+							<N8nSelect2
 								size="medium"
+								item-overflow="wrap"
+								:model-value="engineType"
+								:items="engineTypeItems"
 								:disabled="isWorkflowSettingsReadOnly"
-								:limit-popper-width="true"
 								data-test-id="workflow-settings-engine-type-select"
 								@update:model-value="onEngineTypeChange"
 							>
-								<N8nOption
-									v-for="option in engineTypeOptions"
-									:key="option.key"
-									:label="option.value"
-									:value="option.key"
-								>
+								<template #item-label="{ item }">
 									<div class="list-option">
-										<div class="option-headline">{{ option.value }}</div>
-										<div class="option-description">{{ option.description }}</div>
+										<div class="option-headline">{{ item.label }}</div>
+										<div class="option-description">{{ engineTypeDescription(item.value) }}</div>
 									</div>
-								</N8nOption>
-							</N8nSelect>
+								</template>
+							</N8nSelect2>
 						</ElCol>
 					</ElRow>
 					<ElRow v-if="isExecutionLogicSettingVisible">
@@ -1223,28 +1320,26 @@ onBeforeUnmount(() => {
 							{{ i18n.baseText('workflowSettings.executionLogic') }}
 						</ElCol>
 						<ElCol :span="14" class="ignore-key-press-canvas">
-							<N8nSelect
-								v-model="executionLogic"
-								:placeholder="i18n.baseText('workflowSettings.executionLogic.placeholder')"
+							<N8nSelect2
 								size="medium"
-								filterable
+								item-overflow="wrap"
+								:model-value="executionLogic"
+								:items="executionLogicItems"
+								:placeholder="i18n.baseText('workflowSettings.executionLogic.placeholder')"
 								:disabled="readOnlyEnv || !workflowPermissions.update"
-								:limit-popper-width="true"
 								data-test-id="workflow-settings-execution-order"
-								@update:model-value="onExecutionLogicModeChange"
+								@update:model-value="onExecutionLogicSelect"
 							>
-								<N8nOption
-									v-for="option in executionLogicOptions"
-									:key="option.key"
-									:label="option.value"
-									:value="option.key"
-								>
+								<template #item-label="{ item }">
 									<div class="list-option">
-										<div class="option-headline">{{ option.value }}</div>
-										<div v-n8n-html="option.description" class="option-description"></div>
+										<div class="option-headline">{{ item.label }}</div>
+										<div
+											v-n8n-html="executionLogicDescription(item.value)"
+											class="option-description"
+										></div>
 									</div>
-								</N8nOption>
-							</N8nSelect>
+								</template>
+							</N8nSelect2>
 						</ElCol>
 					</ElRow>
 
@@ -1361,26 +1456,19 @@ onBeforeUnmount(() => {
 							</ElCol>
 
 							<ElCol :span="14" class="ignore-key-press-canvas">
-								<N8nSelect
-									v-model="workflowSettings.callerPolicy"
+								<N8nSelect2
+									size="medium"
+									:model-value="workflowSettings.callerPolicy"
+									:items="callerPolicyItems"
 									:disabled="
 										readOnlyEnv ||
 										!workflowPermissions.update ||
 										nodeTypesStore.isNodeTypeUnavailable(EXECUTE_WORKFLOW_NODE_TYPE)
 									"
 									:placeholder="i18n.baseText('workflowSettings.selectOption')"
-									filterable
-									:limit-popper-width="true"
 									data-test-id="workflow-caller-policy-select"
-								>
-									<N8nOption
-										v-for="option of workflowCallerPolicyOptions"
-										:key="option.key"
-										:label="option.value"
-										:value="option.key"
-									>
-									</N8nOption>
-								</N8nSelect>
+									@update:model-value="onCallerPolicyChange"
+								/>
 							</ElCol>
 						</ElRow>
 						<ElRow v-if="workflowSettings.callerPolicy === 'workflowsFromAList'">
@@ -1441,22 +1529,15 @@ onBeforeUnmount(() => {
 							</N8nTooltip>
 						</ElCol>
 						<ElCol :span="14" class="ignore-key-press-canvas">
-							<N8nSelect
-								v-model="workflowSettings.saveDataErrorExecution"
+							<N8nSelect2
+								size="medium"
+								:model-value="workflowSettings.saveDataErrorExecution"
+								:items="saveDataErrorItems"
 								:placeholder="i18n.baseText('workflowSettings.selectOption')"
-								filterable
 								:disabled="readOnlyEnv || !workflowPermissions.update"
-								:limit-popper-width="true"
 								data-test-id="workflow-settings-save-failed-executions"
-							>
-								<N8nOption
-									v-for="option of saveDataErrorExecutionOptions"
-									:key="option.key"
-									:label="option.value"
-									:value="option.key"
-								>
-								</N8nOption>
-							</N8nSelect>
+								@update:model-value="onSaveDataErrorChange"
+							/>
 						</ElCol>
 					</ElRow>
 					<ElRow>
@@ -1470,22 +1551,15 @@ onBeforeUnmount(() => {
 							</N8nTooltip>
 						</ElCol>
 						<ElCol :span="14" class="ignore-key-press-canvas">
-							<N8nSelect
-								v-model="workflowSettings.saveDataSuccessExecution"
+							<N8nSelect2
+								size="medium"
+								:model-value="workflowSettings.saveDataSuccessExecution"
+								:items="saveDataSuccessItems"
 								:placeholder="i18n.baseText('workflowSettings.selectOption')"
-								filterable
 								:disabled="readOnlyEnv || !workflowPermissions.update"
-								:limit-popper-width="true"
 								data-test-id="workflow-settings-save-success-executions"
-							>
-								<N8nOption
-									v-for="option of saveDataSuccessExecutionOptions"
-									:key="option.key"
-									:label="option.value"
-									:value="option.key"
-								>
-								</N8nOption>
-							</N8nSelect>
+								@update:model-value="onSaveDataSuccessChange"
+							/>
 						</ElCol>
 					</ElRow>
 					<ElRow>
@@ -1499,22 +1573,15 @@ onBeforeUnmount(() => {
 							</N8nTooltip>
 						</ElCol>
 						<ElCol :span="14" class="ignore-key-press-canvas">
-							<N8nSelect
-								v-model="workflowSettings.saveManualExecutions"
+							<N8nSelect2
+								size="medium"
+								:model-value="booleanChoiceValue(workflowSettings.saveManualExecutions)"
+								:items="saveManualItems"
 								:placeholder="i18n.baseText('workflowSettings.selectOption')"
-								filterable
 								:disabled="readOnlyEnv || !workflowPermissions.update"
-								:limit-popper-width="true"
 								data-test-id="workflow-settings-save-manual-executions"
-							>
-								<N8nOption
-									v-for="option of saveManualOptions"
-									:key="`${option.key}`"
-									:label="option.value"
-									:value="option.key"
-								>
-								</N8nOption>
-							</N8nSelect>
+								@update:model-value="onSaveManualExecutionsChange"
+							/>
 						</ElCol>
 					</ElRow>
 					<ElRow>
@@ -1528,22 +1595,15 @@ onBeforeUnmount(() => {
 							</N8nTooltip>
 						</ElCol>
 						<ElCol :span="14" class="ignore-key-press-canvas">
-							<N8nSelect
-								v-model="workflowSettings.saveExecutionProgress"
+							<N8nSelect2
+								size="medium"
+								:model-value="booleanChoiceValue(workflowSettings.saveExecutionProgress)"
+								:items="saveProgressItems"
 								:placeholder="i18n.baseText('workflowSettings.selectOption')"
-								filterable
 								:disabled="readOnlyEnv || !workflowPermissions.update"
-								:limit-popper-width="true"
 								data-test-id="workflow-settings-save-execution-progress"
-							>
-								<N8nOption
-									v-for="option of saveExecutionProgressOptions"
-									:key="`${option.key}`"
-									:label="option.value"
-									:value="option.key"
-								>
-								</N8nOption>
-							</N8nSelect>
+								@update:model-value="onSaveExecutionProgressChange"
+							/>
 						</ElCol>
 					</ElRow>
 					<template v-if="isRedactionSettingVisible">
@@ -1619,8 +1679,10 @@ onBeforeUnmount(() => {
 											></span
 										>
 									</template>
-									<N8nSelect
-										v-model="redactProductionData"
+									<N8nSelect2
+										size="medium"
+										:model-value="redactProductionData"
+										:items="redactionItems"
 										:disabled="
 											!isDataRedactionLicensed ||
 											readOnlyEnv ||
@@ -1628,18 +1690,9 @@ onBeforeUnmount(() => {
 											workflowHasDynamicCredentials
 										"
 										:placeholder="i18n.baseText('workflowSettings.selectOption')"
-										filterable
-										:limit-popper-width="true"
 										data-test-id="workflow-settings-redact-production-select"
-									>
-										<N8nOption
-											v-for="option of redactionToggleOptions"
-											:key="option.key"
-											:label="option.value"
-											:value="option.key"
-										>
-										</N8nOption>
-									</N8nSelect>
+										@update:model-value="onRedactProductionDataChange"
+									/>
 								</N8nTooltip>
 							</ElCol>
 						</ElRow>
@@ -1733,8 +1786,10 @@ onBeforeUnmount(() => {
 											i18n.baseText('workflowSettings.redactManualData.requiresProductionHint')
 										}}</span>
 									</template>
-									<N8nSelect
-										v-model="redactManualData"
+									<N8nSelect2
+										size="medium"
+										:model-value="redactManualData"
+										:items="redactionItems"
 										:disabled="
 											!isDataRedactionLicensed ||
 											readOnlyEnv ||
@@ -1742,18 +1797,9 @@ onBeforeUnmount(() => {
 											isManualRedactionDisabledByProduction
 										"
 										:placeholder="i18n.baseText('workflowSettings.selectOption')"
-										filterable
-										:limit-popper-width="true"
 										data-test-id="workflow-settings-redact-manual-select"
-									>
-										<N8nOption
-											v-for="option of redactionToggleOptions"
-											:key="option.key"
-											:label="option.value"
-											:value="option.key"
-										>
-										</N8nOption>
-									</N8nSelect>
+										@update:model-value="onRedactManualDataChange"
+									/>
 								</N8nTooltip>
 							</ElCol>
 						</ElRow>
@@ -1940,21 +1986,14 @@ onBeforeUnmount(() => {
 						</ElCol>
 						<ElCol :span="14">
 							<div class="ignore-key-press-canvas">
-								<N8nSelect
-									v-model="workflowSettings.timeSavedMode"
+								<N8nSelect2
+									size="medium"
+									:model-value="workflowSettings.timeSavedMode"
+									:items="timeSavedModeOptions"
 									:disabled="readOnlyEnv || !workflowPermissions.update"
 									data-test-id="workflow-settings-time-saved-mode"
-									size="medium"
-									filterable
-									:limit-popper-width="true"
-								>
-									<N8nOption
-										v-for="option in timeSavedModeOptions"
-										:key="option.value"
-										:label="option.label"
-										:value="option.value"
-									/>
-								</N8nSelect>
+									@update:model-value="onTimeSavedModeChange"
+								/>
 							</div>
 						</ElCol>
 					</ElRow>

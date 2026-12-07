@@ -45,8 +45,6 @@ export const useDataTableStore = defineStore(DATA_TABLE_STORE, () => {
 	const dataTableSizeLimitState = ref<DataTableSizeStatus>('ok');
 	const dataTableTableSizes = ref<Record<string, number>>({});
 
-	const UTF8_BOM = '\uFEFF';
-
 	const projectPermissions = computed(() =>
 		getResourcePermissions(
 			projectStore.currentProject?.scopes ?? projectStore.personalProject?.scopes,
@@ -419,13 +417,6 @@ export const useDataTableStore = defineStore(DATA_TABLE_STORE, () => {
 		return result;
 	};
 
-	const createCsvBlob = (csvContent: string): Blob => {
-		// Add BOM for Excel compatibility with special characters
-		return new Blob([UTF8_BOM + csvContent], {
-			type: 'text/csv;charset=utf-8;',
-		});
-	};
-
 	const triggerBrowserDownload = (blob: Blob, filename: string): void => {
 		const url = URL.createObjectURL(blob);
 		const link = document.createElement('a');
@@ -452,15 +443,14 @@ export const useDataTableStore = defineStore(DATA_TABLE_STORE, () => {
 		projectId: string,
 		includeSystemColumns = true,
 	) => {
-		const { csvContent, filename } = await downloadDataTableCsvApi(
+		const { blob, filename } = await downloadDataTableCsvApi(
 			rootStore.restApiContext,
 			dataTableId,
 			projectId,
 			includeSystemColumns,
 		);
 
-		const csvBlob = createCsvBlob(csvContent);
-		triggerBrowserDownload(csvBlob, filename);
+		triggerBrowserDownload(blob, filename);
 	};
 
 	return {

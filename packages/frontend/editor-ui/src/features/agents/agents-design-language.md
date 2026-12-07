@@ -138,8 +138,11 @@ The Build/Test experiment variants use one chat area in the standalone Agents UI
 Keep the full Assistant and its Agent artifacts unchanged. Users outside the experiments keep the
 current layout. Keep each chat mounted when the mode changes. Preserve each
 draft, session, and active response.
-Put the grouped Build/Test selector first in the composer toolbar. Use wrench
-and flask icons. Show a purple active state in both themes. Stop the discovery
+Put the grouped Build/Test selector in its own row, directly above the composer.
+Do not put it in the composer toolbar: the send button must fit in a 320-pixel
+chat. Show the scroll-to-bottom button on the same line, centered. In a narrow
+chat, move the button right only as far as it must to clear the selector. Use
+wrench and flask icons. Show a purple active state in both themes. Stop the discovery
 pulse after the first message. Disable the pulse for reduced motion.
 
 In the wide variants, start chat at 65% and configuration at 35% of the
@@ -153,8 +156,8 @@ Do not cap configuration at a fixed maximum width. Below 680 pixels of available
 workspace, fill the viewport with one panel at a time, above the sidebar. Measure
 the original workspace to keep this layout stable when the sidebar is open.
 Close either chat to show the full-width configuration. Use Chat to reopen the
-selected mode. Keep both panels mounted. Keep the mode selector and composer
-actions inside the input at narrow widths. Show the same preview disclaimer
+selected mode. Keep both panels mounted. Keep the mode selector row and the
+composer actions inside the chat panel at narrow widths. Show the same preview disclaimer
 below both composers, including empty chats. Use the same footer spacing.
 
 Keep both composers at the same fixed height. Put the placeholder and prompt text

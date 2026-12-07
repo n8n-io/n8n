@@ -140,7 +140,7 @@ describe('GlobalExecutionsList', () => {
 		await waitAllPromises();
 
 		expect(getByTestId('page-header-toolbar')).toContainElement(
-			getByTestId('execution-auto-refresh-checkbox'),
+			getByTestId('execution-auto-refresh-switch'),
 		);
 		expect(getByTestId('page-header-toolbar')).toContainElement(
 			getByTestId('execution-list-controls'),
@@ -157,7 +157,7 @@ describe('GlobalExecutionsList', () => {
 		});
 		await waitAllPromises();
 
-		await userEvent.click(getByTestId('execution-auto-refresh-checkbox'));
+		await userEvent.click(getByTestId('execution-auto-refresh-switch'));
 
 		expect(queryAllByTestId('select-execution-checkbox').length).toBe(0);
 		expect(queryByTestId('load-more-button')).not.toBeInTheDocument();

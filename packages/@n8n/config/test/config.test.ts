@@ -395,6 +395,7 @@ describe('GlobalConfig', () => {
 			sandboxTimeout: 300000,
 			sandboxNamePrefix: '',
 			sandboxEphemeral: false,
+			sandboxSharedVolumeEnabled: false,
 			evalInstance: false,
 			sandboxAutoStopMinutes: 15,
 			sandboxAutoArchiveMinutes: 60,
@@ -411,6 +412,7 @@ describe('GlobalConfig', () => {
 			confirmationTimeout: 86_400_000,
 			runDebugEnabled: false,
 			thinkingEnabled: true,
+			maxOutputTokens: 0,
 			promptVersion: '',
 			nodeUsageEnabled: false,
 			maxConcurrentRuns: -1,
@@ -747,9 +749,9 @@ describe('GlobalConfig', () => {
 			slowEvaluationThresholdMs: 50,
 			tracesSampleRate: 0.0,
 			allowWebhookIsolateSkip: true,
-			lazyAcquire: false,
-			compileCache: false,
-			nativeEvaluation: false,
+			lazyAcquire: true,
+			compileCache: true,
+			nativeEvaluation: true,
 			nativeEvaluationVerifySample: 0,
 		},
 		instanceSettingsLoader: {
@@ -1424,6 +1426,16 @@ describe('GlobalConfig', () => {
 		expect(config.maxTotalMb).toEqual(1536);
 		expect(config.maxImportMb).toEqual(200);
 		expect(config.maxGeneratedFileCount).toEqual(20);
+	});
+
+	it.each([
+		{ value: '64000', expected: 64_000 },
+		{ value: '1500.5', expected: 0 },
+		{ value: '-1', expected: 0 },
+	])('reads the Assistant output token limit $value as $expected', ({ value, expected }) => {
+		process.env = { N8N_INSTANCE_AI_MAX_OUTPUT_TOKENS: value };
+
+		expect(Container.get(GlobalConfig).instanceAi.maxOutputTokens).toEqual(expected);
 	});
 
 	describe('health endpoint transformation', () => {

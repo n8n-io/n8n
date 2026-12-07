@@ -29,6 +29,24 @@ export type McpServerUpdatedField = 'name' | 'description';
 /** Tool fields tracked in `mcp-server-tool-updated`. */
 export type McpServerToolUpdatedField = 'tool_name' | 'description' | 'inputs';
 
+/** Builder write actions tracked when they fail in the backend service. */
+export type McpServerBuilderAction =
+	| 'create_server'
+	| 'update_server'
+	| 'change_url'
+	| 'delete_server'
+	| 'add_tool'
+	| 'update_tool'
+	| 'remove_tool';
+
+/** Bounded error category for a failed builder action, mapped from the error base class. */
+export type McpServerBuilderErrorReason =
+	| 'validation'
+	| 'conflict'
+	| 'not_found'
+	| 'permission'
+	| 'unexpected';
+
 /** The result of one draft call. */
 export type McpServerToolDraftStatus =
 	| 'drafted'
@@ -92,6 +110,13 @@ export interface McpServerEventMap {
 		toolId: string;
 		toolKind: McpServerToolKind;
 		toolAgeSeconds: number;
+	};
+	'mcp-server-builder-action-failed': McpServerActor & {
+		action: McpServerBuilderAction;
+		errorReason: McpServerBuilderErrorReason;
+		errorName: string;
+		serverId?: string;
+		toolKind?: McpServerToolKind;
 	};
 	'mcp-server-tool-drafted': McpServerActor & {
 		serverId: string;

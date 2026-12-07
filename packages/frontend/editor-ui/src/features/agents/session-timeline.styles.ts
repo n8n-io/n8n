@@ -39,6 +39,7 @@ const COLOR_FAMILIES: Record<TimelineColorKind, ColorFamily> = {
 	approved: 'green',
 	declined: 'neutral',
 	error: 'red',
+	guardrail: 'blue',
 };
 
 /** Event swatches use chart colors. Status swatches keep their status colors. */

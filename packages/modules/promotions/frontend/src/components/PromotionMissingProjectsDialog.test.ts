@@ -123,4 +123,42 @@ describe('PromotionMissingProjectsDialog', () => {
 			{ userId: alice.id, role: 'project:admin' },
 		]);
 	});
+
+	it('lets an instance admin be picked as the project admin', async () => {
+		mockedStore(useRolesStore).processedProjectRoles = [
+			{
+				slug: 'project:admin',
+				displayName: 'Admin',
+				description: null,
+				systemRole: false,
+				roleType: 'project',
+				scopes: [],
+				licensed: true,
+			},
+		];
+		const ina = mock<IUser>({
+			id: 'u-ina',
+			firstName: 'Ina',
+			lastName: 'Admin',
+			fullName: 'Ina Admin',
+			email: 'ina@example.com',
+			role: 'global:admin',
+		});
+		mockedStore(useUsersStore).fetchUsers.mockResolvedValue([ina]);
+		projectsApi.createPublicProject.mockResolvedValue(mock());
+		projectsApi.addProjectMembers.mockResolvedValue();
+		const { emitted } = renderDialog({
+			props: { open: true, environmentName: 'Development', projects: [billing] },
+		});
+
+		await userEvent.click(await screen.findByRole('checkbox', { name: 'Billing' }));
+		await userEvent.click(within(row(billing.id)).getByRole('combobox'));
+		await userEvent.click(await screen.findByText('Ina Admin'));
+		await userEvent.click(screen.getByRole('button', { name: 'Add 1 missing project' }));
+
+		await waitFor(() => expect(emitted('update:open')).toEqual([[false]]));
+		expect(projectsApi.addProjectMembers).toHaveBeenCalledWith(expect.anything(), billing.id, [
+			{ userId: ina.id, role: 'project:admin' },
+		]);
+	});
 });

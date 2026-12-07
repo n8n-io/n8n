@@ -1045,8 +1045,10 @@
 	--checkbox--label--color--disabled: var(--text-color--disabled);
 
 	// Switch (Activation, boolean)
-	--switch--color--background: var(--color--neutral-950);
-	--switch--border-color: var(--color--neutral-700);
+	// Lighter than the page so the unchecked track stands out on dark surfaces
+	--switch--color--background: var(--color--neutral-700);
+	--switch--color--background--active: var(--background--brand--active);
+	--switch--border-color: transparent;
 	--switch--toggle--color: var(--color--neutral-125);
 
 	// Action Dropdown
