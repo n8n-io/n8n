@@ -75,7 +75,7 @@ import * as securitySettingsApi from '@n8n/rest-api-client/api/security-settings
 import type { RedactionFloor } from '@n8n/api-types';
 import { hasPermission } from '@/app/utils/rbac/permissions';
 import WorkflowCustomTelemetryTags from '@/features/workflows/components/WorkflowSettings/WorkflowCustomTelemetryTags.vue';
-import { useRemoteSearch } from '@n8n/composables/useRemoteSearch';
+import ErrorWorkflowSelect from '@/features/workflows/components/WorkflowSettings/ErrorWorkflowSelect.vue';
 import {
 	confirmEngineV2Switch,
 	findEngineV2Issues,
@@ -817,72 +817,6 @@ const loadTimezones = async () => {
 	}
 };
 
-type ErrorWorkflowChoice = {
-	id: string;
-	name: string;
-	active?: boolean;
-};
-
-const {
-	results: errorWorkflows,
-	loading: errorWorkflowsLoading,
-	load: loadErrorWorkflows,
-	search: searchErrorWorkflows,
-} = useRemoteSearch<ErrorWorkflowChoice>({
-	async fetch(query) {
-		const matches = await workflowsListStore.searchWorkflows({
-			query: query || undefined,
-			isArchived: false,
-			triggerNodeTypes: ['n8n-nodes-base.errorTrigger'],
-		});
-		const choices: ErrorWorkflowChoice[] = matches.map((workflow) => ({
-			id: workflow.id,
-			name: workflow.name,
-			active: workflow.active,
-		}));
-		choices.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
-		return choices;
-	},
-	onError(error) {
-		toast.showError(error, i18n.baseText('workflowSettings.showError.loadSettings.title'), {
-			message: i18n.baseText('workflowSettings.showError.loadSettings.message'),
-		});
-	},
-});
-
-// The combobox also emits the text that it writes itself (the selected label, or the raw id),
-// and it shows the raw id when the selected item leaves `items`.
-const selectedErrorWorkflow = ref<ErrorWorkflowChoice>();
-let requestedErrorWorkflowQuery = '';
-
-watch([errorWorkflows, () => workflowSettings.value.errorWorkflow], ([workflows, id]) => {
-	selectedErrorWorkflow.value =
-		workflows.find((workflow) => workflow.id === id) ??
-		(selectedErrorWorkflow.value?.id === id ? selectedErrorWorkflow.value : undefined);
-});
-
-const errorWorkflowItems = computed(() => {
-	const selected = selectedErrorWorkflow.value;
-	const workflows =
-		selected && !errorWorkflows.value.some((workflow) => workflow.id === selected.id)
-			? [...errorWorkflows.value, selected]
-			: errorWorkflows.value;
-	return workflows.map((workflow) => ({
-		value: workflow.id,
-		label: workflow.name ?? '',
-		disabled: workflow.active === false,
-	}));
-});
-
-function onErrorWorkflowSearchTerm(term: string) {
-	const selectedId = workflowSettings.value.errorWorkflow;
-	const selectedName = errorWorkflowItems.value.find((item) => item.value === selectedId)?.label;
-	const query = term === selectedId || term === selectedName ? '' : term;
-	if (query === requestedErrorWorkflowQuery) return;
-	requestedErrorWorkflowQuery = query;
-	searchErrorWorkflows(query);
-}
-
 const handleCreateNewResolver = async () => {
 	// Close the dropdown first
 	credentialResolverSelectRef.value?.blur();
@@ -1160,7 +1094,6 @@ onMounted(async () => {
 	try {
 		const promises: Array<Promise<unknown>> = [
 			workflowsListStore.fetchWorkflow(workflowId.value),
-			loadErrorWorkflows(),
 			loadSaveDataErrorExecutionOptions(),
 			loadSaveDataSuccessExecutionOptions(),
 			loadSaveExecutionProgressOptions(),
@@ -1398,35 +1331,10 @@ onBeforeUnmount(() => {
 							</N8nTooltip>
 						</ElCol>
 						<ElCol :span="14" class="ignore-key-press-canvas">
-							<N8nCombobox2
+							<ErrorWorkflowSelect
 								v-model="workflowSettings.errorWorkflow"
-								size="medium"
-								clearable
-								:items="errorWorkflowItems"
-								:loading="errorWorkflowsLoading"
-								:placeholder="i18n.baseText('workflowSettings.errorWorkflow.placeholder')"
-								ignore-filter
 								:disabled="readOnlyEnv || !workflowPermissions.update"
-								data-test-id="workflow-settings-error-workflow"
-								@update:search-term="onErrorWorkflowSearchTerm"
-							>
-								<template #item-trailing="{ item, ui }">
-									<N8nTooltip
-										v-if="item.disabled"
-										as-child
-										:content="i18n.baseText('resourceLocator.workflow.inactive.tooltip')"
-										placement="top"
-									>
-										<N8nIcon
-											v-bind="ui"
-											icon="triangle-alert"
-											size="small"
-											:class="$style.inactiveIcon"
-											data-test-id="error-workflow-disabled"
-										/>
-									</N8nTooltip>
-								</template>
-							</N8nCombobox2>
+							/>
 						</ElCol>
 					</ElRow>
 					<ElRow v-if="isCredentialResolverEnabled" data-test-id="credential-resolver">
@@ -2416,10 +2324,6 @@ onBeforeUnmount(() => {
 		line-height: var(--line-height--xl);
 		color: $custom-font-very-light;
 	}
-}
-
-.inactiveIcon {
-	color: var(--color--warning);
 }
 
 .credential-resolver-container {
