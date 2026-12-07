@@ -198,6 +198,9 @@ export class RedisClientService extends TypedEmitter<RedisEventMap> {
 			options.keepAlive = keepAliveDelay;
 			// @ts-expect-error: keepAliveInterval is missing in ioRedis types but supported in node js socket since v18.4.0
 			options.keepAliveInterval = keepAliveInterval;
+		} else {
+			// Set explicitly: ioredis 6 defaults to 30000 (keep-alive on) instead of 0 (off).
+			options.keepAlive = 0;
 		}
 
 		if (reconnectOnFailover) {

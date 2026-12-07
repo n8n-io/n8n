@@ -69,13 +69,14 @@ describe('RedisClientService', () => {
 				db: 0,
 				protocol: 2,
 				family: 4,
+				keepAlive: 0,
 				enableReadyCheck: false,
 				maxRetriesPerRequest: null,
 			}),
 		);
 
 		const callArgs = mockedRedis.mock.calls[0][0];
-		expect(callArgs).not.toHaveProperty('keepAlive');
+		expect(callArgs).not.toHaveProperty('keepAliveInterval');
 	});
 
 	it('should set family to 0 when dualStack is enabled and 4 when disabled', () => {
