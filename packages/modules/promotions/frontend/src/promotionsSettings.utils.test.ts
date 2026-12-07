@@ -3,6 +3,7 @@ import {
 	buildProviderCreatePayload,
 	buildProviderUpdatePayload,
 	emptyProviderForm,
+	promotionRepositoryLabel,
 	providerFormFrom,
 } from './promotionsSettings.utils';
 
@@ -103,5 +104,17 @@ describe('buildProviderUpdatePayload', () => {
 			username: 'deploy',
 			password: 'new-secret',
 		});
+	});
+});
+
+describe('promotionRepositoryLabel', () => {
+	it.each([
+		['https://git.example.com/acme/billing.git', undefined, 'acme/billing'],
+		['git@git.example.com:acme/billing.git', undefined, 'acme/billing'],
+		['ssh://git@git.example.com:2222/acme/billing.git', undefined, 'acme/billing'],
+		['https://gitlab.example.com/acme/sub/billing.git', 'acme/sub/billing', 'acme/sub/billing'],
+		['https://git.example.com', undefined, 'https://git.example.com'],
+	])('names %s by its repository path', (remoteUrl, repositoryPath, label) => {
+		expect(promotionRepositoryLabel({ schemaVersion: 1, remoteUrl, repositoryPath })).toBe(label);
 	});
 });

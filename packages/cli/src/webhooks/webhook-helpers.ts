@@ -624,14 +624,16 @@ export async function invokeWebhook({
 		const error = ensureError(e);
 		const errorMessage = _privateGetWebhookErrorMessage(error, webhookType);
 
-		Container.get(ErrorReporter).error(error, {
-			extra: {
-				nodeName: workflowStartNode.name,
-				nodeType: workflowStartNode.type,
-				nodeVersion: workflowStartNode.typeVersion,
-				workflowId: workflow.id,
-			},
-		});
+		if (!(error instanceof WorkflowConfigurationError)) {
+			Container.get(ErrorReporter).error(error, {
+				extra: {
+					nodeName: workflowStartNode.name,
+					nodeType: workflowStartNode.type,
+					nodeVersion: workflowStartNode.typeVersion,
+					workflowId: workflow.id,
+				},
+			});
+		}
 
 		responder.respondWithError(new UnexpectedError(errorMessage));
 
@@ -1314,6 +1316,7 @@ export async function executeWebhook(
 			pinData,
 			projectId: project?.id,
 			projectName: project?.name,
+			projectType: project?.type,
 			userId: webhookData.userId,
 			encryptedRunnerIdentity: additionalData.encryptedRunnerIdentity,
 			callerAwaitsOutcome: IMMEDIATE_RESPONSE_MODES.has(responseMode) ? 'none' : 'response',

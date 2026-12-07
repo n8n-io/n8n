@@ -900,10 +900,6 @@ const commonStubs = {
 		props: ['icon', 'size', 'spin'],
 	},
 	N8nText: { template: '<span v-bind="$attrs"><slot/></span>' },
-	N8nHeading: {
-		template: '<component :is="tag"><slot/></component>',
-		props: ['tag', 'size', 'bold'],
-	},
 	N8nActionDropdown: { template: '<div />' },
 	Transition: { template: '<div><slot/></div>' },
 };

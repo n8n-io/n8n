@@ -76,6 +76,12 @@ describe('buildAlwaysAllowKeys', () => {
 			expect(buildAlwaysAllowKeys('run_workflow', { workflowId: 'wf-1', files: {} })).toEqual([
 				'executions:run:wf-1',
 			]);
+			expect(
+				buildAlwaysAllowKeys('execute_node', {
+					type: 'n8n-nodes-base.set',
+					input: [{ json: {}, files: { data: 'file-1' } }],
+				}),
+			).toEqual([]);
 		});
 	});
 
@@ -147,6 +153,8 @@ describe('buildAlwaysAllowKeys', () => {
 			'custom-mcp-servers:add-tools',
 		]);
 		expect(buildAlwaysAllowKeys('custom-mcp-servers', { action: 'remove-tool' })).toEqual([]);
+		expect(buildAlwaysAllowKeys('custom-mcp-servers', { action: 'add-node-tool' })).toEqual([]);
+		expect(buildAlwaysAllowKeys('custom-mcp-servers', { action: 'update-node-tool' })).toEqual([]);
 	});
 
 	it.each(['unarchive', 'publish', 'restore-version', 'update-version'])(

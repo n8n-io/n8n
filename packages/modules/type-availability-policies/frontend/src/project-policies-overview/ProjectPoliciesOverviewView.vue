@@ -17,7 +17,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 
 import ProjectPoliciesTable from './ProjectPoliciesTable.vue';
-import { useTypeProjectAccess } from './useTypeProjectAccess';
+import { useTypeProjectAccess } from '../policy-access/useTypeProjectAccess';
 import PolicySelectionBar from '../components/PolicySelectionBar.vue';
 import { usePolicyAdminAccess } from '../composables/usePolicyAdminAccess';
 import { useProjectPolicies } from '../composables/useProjectPolicies';

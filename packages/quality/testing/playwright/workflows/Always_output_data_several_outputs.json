@@ -1,0 +1,164 @@
+{
+	"name": "Always output data, several outputs",
+	"nodes": [
+		{
+			"parameters": {},
+			"id": "3c7e2a10-5b4d-4f8e-9a61-7d2c0e1b4a01",
+			"name": "When clicking ‘Execute workflow’",
+			"type": "n8n-nodes-base.manualTrigger",
+			"typeVersion": 1,
+			"position": [0, 300]
+		},
+		{
+			"parameters": {
+				"assignments": {
+					"assignments": [
+						{
+							"id": "9e1f4b20-6c3a-4d7e-8b52-1a0d3f6c2e01",
+							"name": "origin",
+							"value": 7,
+							"type": "number"
+						}
+					]
+				},
+				"options": {}
+			},
+			"id": "3c7e2a10-5b4d-4f8e-9a61-7d2c0e1b4a02",
+			"name": "Seed",
+			"type": "n8n-nodes-base.set",
+			"typeVersion": 3.3,
+			"position": [220, 300]
+		},
+		{
+			"parameters": {
+				"conditions": {
+					"options": {
+						"caseSensitive": true,
+						"leftValue": "",
+						"typeValidation": "strict"
+					},
+					"conditions": [
+						{
+							"id": "7d4a2e30-1b5c-4e9f-8a73-2c6e0f1d3b01",
+							"leftValue": "={{ $json.origin }}",
+							"rightValue": 0,
+							"operator": {
+								"type": "number",
+								"operation": "equals"
+							}
+						}
+					],
+					"combinator": "and"
+				},
+				"options": {}
+			},
+			"id": "5a8e1c40-2d6b-4f7a-9b82-3e1f0a2c4d03",
+			"name": "If",
+			"type": "n8n-nodes-base.if",
+			"typeVersion": 2,
+			"position": [440, 300],
+			"alwaysOutputData": true
+		},
+		{
+			"parameters": {
+				"assignments": {
+					"assignments": [
+						{
+							"id": "7d4a2e30-1b5c-4e9f-8a73-2c6e0f1d3b041",
+							"name": "via",
+							"value": "true",
+							"type": "string"
+						},
+						{
+							"id": "7d4a2e30-1b5c-4e9f-8a73-2c6e0f1d3b042",
+							"name": "origin",
+							"value": "={{ $('Seed').item.json.origin }}",
+							"type": "number"
+						}
+					]
+				},
+				"options": {}
+			},
+			"id": "5a8e1c40-2d6b-4f7a-9b82-3e1f0a2c4d04",
+			"name": "On True",
+			"type": "n8n-nodes-base.set",
+			"typeVersion": 3.3,
+			"position": [660, 200]
+		},
+		{
+			"parameters": {
+				"assignments": {
+					"assignments": [
+						{
+							"id": "7d4a2e30-1b5c-4e9f-8a73-2c6e0f1d3b051",
+							"name": "via",
+							"value": "false",
+							"type": "string"
+						},
+						{
+							"id": "7d4a2e30-1b5c-4e9f-8a73-2c6e0f1d3b052",
+							"name": "origin",
+							"value": "={{ $('Seed').item.json.origin }}",
+							"type": "number"
+						}
+					]
+				},
+				"options": {}
+			},
+			"id": "5a8e1c40-2d6b-4f7a-9b82-3e1f0a2c4d05",
+			"name": "On False",
+			"type": "n8n-nodes-base.set",
+			"typeVersion": 3.3,
+			"position": [660, 400]
+		}
+	],
+	"pinData": {},
+	"connections": {
+		"When clicking ‘Execute workflow’": {
+			"main": [
+				[
+					{
+						"node": "Seed",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		},
+		"Seed": {
+			"main": [
+				[
+					{
+						"node": "If",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		},
+		"If": {
+			"main": [
+				[
+					{
+						"node": "On True",
+						"type": "main",
+						"index": 0
+					}
+				],
+				[
+					{
+						"node": "On False",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		}
+	},
+	"active": false,
+	"settings": {
+		"executionOrder": "v1"
+	},
+	"meta": {},
+	"tags": []
+}

@@ -26,6 +26,7 @@ describe('ExecutionLimitPolicyCheck with a database', () => {
 	const admissionOf = (projectId: string) => ({
 		artifact: { kind: 'workflow' as const, id: 'wf-1', name: 'Nightly sync' },
 		projectId,
+		projectType: 'team' as const,
 		mode: 'trigger' as const,
 		source: null,
 		engine: 'v1' as const,

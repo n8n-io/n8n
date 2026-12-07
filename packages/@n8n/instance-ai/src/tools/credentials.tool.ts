@@ -426,7 +426,7 @@ const setupCredentialsSchema = z.object({
 		.enum(['workflow', 'agent'])
 		.optional()
 		.describe(
-			'What the credentials are for. "workflow" (default) or "agent" for the Agent selected with agent_builder_select_agent. For an Agent, a credential is chosen without a card when the choice is clear (the managed credential with allowManaged, the Agent\'s chat channel credential, or the only credential of a service type), and the result `credentials` maps each type to { id, name } for `node.credentials`.',
+			'What the credentials are for. "workflow" (default) or "agent" for the Agent selected with agent_builder_select_agent. For an Agent, a credential is chosen without a card when the choice is clear (the managed credential with allowManaged, the Agent\'s chat channel credential, or the only credential of a service type), and the result `credentials` maps each type to { id, name } for `node.credentials`. An Agent can use only the credentials of its project, so the card does not offer the user\'s personal credentials, which a workflow in the same project can use. If the user expects a personal credential, tell them to share it with the project.',
 		),
 	workflowId: z
 		.string()

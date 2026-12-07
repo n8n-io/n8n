@@ -135,7 +135,7 @@ function findRegisteredNodeFile(
 	const packageDir = path.dirname(packageJsonPath);
 	const codex = path.resolve(codexPath);
 
-	for (const registeredPath of readPackageJsonN8n(packageJsonPath).nodes ?? []) {
+	for (const registeredPath of readPackageJsonN8n(packageJsonPath).nodes) {
 		const sourcePath = registeredPath.replace(/^dist\//, '');
 		const nodeFiles = [
 			{ codexOwner: registeredPath, nodePath: registeredPath },

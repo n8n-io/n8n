@@ -855,7 +855,7 @@ describe('ProjectPoliciesOverviewView', () => {
 			);
 			await waitFor(() =>
 				expect(typeAccessCell(view.container, 'Global instance policy').textContent?.trim()).toBe(
-					'Open to project opt-in',
+					'Projects decide',
 				),
 			);
 			expect(typeAccessCell(view.container, 'Finance Automation')).toHaveTextContent(
