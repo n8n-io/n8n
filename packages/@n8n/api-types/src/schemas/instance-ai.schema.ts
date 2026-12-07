@@ -3017,6 +3017,7 @@ export type InstanceAiVerificationFailure = z.infer<typeof instanceAiVerificatio
 export class InstanceAiVerifyModelRequest extends Z.class({
 	connection: instanceAiConnectionSchema.optional(),
 	modelName: z.string().trim().min(1).optional(),
+	/** Applies to `connection`. A check without a connection uses the saved configuration. */
 	modelApiFormat: instanceAiModelApiFormatSchema.optional(),
 }) {}
 

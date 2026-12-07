@@ -513,12 +513,13 @@ function selectModelApiFormat(format: unknown): void {
 }
 
 /**
- * Stages the API format when it changed. A picked credential or another provider
- * starts on automatic. The control shows again when the dialog opens for the
- * assigned credential.
+ * Stages the API format when it changed. Another credential or provider starts
+ * on automatic. The assigned credential keeps its format, and the control shows
+ * again when the dialog opens for it.
  */
 function stageModelApiFormat(): void {
 	if (modelApiFormatLocked.value) return;
+	if (selectedExistingCredentialId.value === store.settings?.modelCredentialId) return;
 	if (chosenModelApiFormat.value !== (store.settings?.modelApiFormat ?? 'auto')) {
 		store.setField('modelApiFormat', chosenModelApiFormat.value);
 	}

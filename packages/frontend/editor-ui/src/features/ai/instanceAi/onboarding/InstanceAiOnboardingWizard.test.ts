@@ -407,6 +407,23 @@ describe('InstanceAiOnboardingWizard', () => {
 			expect(store.setField).not.toHaveBeenCalledWith('modelApiFormat', expect.anything());
 		});
 
+		it('keeps the saved format when a user without credential rights continues', async () => {
+			vi.mocked(hasPermission).mockImplementation(
+				(_types, options) => options?.rbac?.scope !== 'credential:manageInstance',
+			);
+			const { pinia, store } = savedCustomEndpoint({ modelApiFormat: 'chat' });
+			renderWizard({ pinia });
+
+			await waitFor(() => expect(screen.getByTestId('wizard-primary')).not.toBeDisabled());
+			expect(screen.queryByTestId('assistant-model-api-format')).toBeNull();
+			await userEvent.click(screen.getByTestId('wizard-primary'));
+
+			await waitFor(() =>
+				expect(store.setField).toHaveBeenCalledWith('modelCredentialId', 'custom-model-credential'),
+			);
+			expect(store.setField).not.toHaveBeenCalledWith('modelApiFormat', expect.anything());
+		});
+
 		it('sets a saved format back to automatic for a picked credential', async () => {
 			const { pinia, store } = savedCustomEndpoint({ modelApiFormat: 'chat' });
 			store.$patch({

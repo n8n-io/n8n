@@ -185,6 +185,8 @@ describe('sandbox provider', () => {
 
 describe('model API format', () => {
 	it.each([
+		['auto', true],
+		['responses', true],
 		['chat', true],
 		['chat-completions', false],
 	])('reads %s on the settings update and model verify requests', (modelApiFormat, valid) => {
