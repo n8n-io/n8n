@@ -660,10 +660,15 @@ export class InstanceAiSettingsService {
 		}
 		this.rejectConnectionConflicts(update);
 
+		// The service URL is a part of the n8n Sandbox connection
+		const changesSandboxServiceUrl =
+			update.n8nSandboxServiceUrl !== undefined &&
+			update.n8nSandboxServiceUrl !== this.adminN8nSandboxServiceUrl;
 		if (
 			modelConnection !== undefined ||
 			sandboxConnection !== undefined ||
-			searchConnection !== undefined
+			searchConnection !== undefined ||
+			changesSandboxServiceUrl
 		) {
 			if (!user || !hasGlobalScope(user, 'credential:manageInstance')) {
 				throw new ForbiddenError('You do not have permission to manage provider connections');

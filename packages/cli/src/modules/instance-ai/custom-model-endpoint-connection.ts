@@ -11,7 +11,7 @@ import {
 	type OAuth2Login,
 } from '@n8n/n8n-nodes-langchain/custom-model-endpoint';
 import { LruCache } from '@n8n/utils/lru-cache';
-import { createHash } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 
 import { createAiProxyFetch } from '@/utils/ai-proxy-fetch';
 
@@ -24,10 +24,6 @@ const UNUSED_API_KEY = 'unused';
 
 /** A token source holds the client secret, so a changed or discarded login must not stay for good. */
 const MAX_TOKEN_SOURCES = 20;
-
-function digest(value: unknown): string {
-	return createHash('sha256').update(JSON.stringify(value)).digest('base64url');
-}
 
 /** Reads the credential, and refuses a URL that the transport cannot use. */
 export function readCustomModelEndpoint(data: Record<string, unknown>): EndpointCredential {
@@ -44,6 +40,9 @@ export class CustomModelEndpointConnection {
 
 	private tokenFetch?: CustomFetch;
 
+	/** The digests are made from secrets, so they use a key that never leaves this process. */
+	private readonly digestKey = randomBytes(32);
+
 	constructor(private readonly outboundHttp: OutboundHttp) {}
 
 	fromCredential(
@@ -55,13 +54,13 @@ export class CustomModelEndpointConnection {
 
 		return {
 			url: endpoint.baseUrl,
-			apiKey: `${UNUSED_API_KEY}-${digest(endpoint)}`,
+			apiKey: `${UNUSED_API_KEY}-${this.digest(endpoint)}`,
 			wrapFetch: (baseFetch) => createEndpointAuthFetch({ endpoint, baseFetch, tokenSource }),
 		};
 	}
 
 	private tokenSourceFor(login: OAuth2Login): AccessTokenSource {
-		const key = digest(login);
+		const key = this.digest(login);
 		let source = this.tokenSources.get(key);
 		if (!source) {
 			this.tokenFetch ??= createAiProxyFetch(this.outboundHttp);
@@ -69,5 +68,9 @@ export class CustomModelEndpointConnection {
 			this.tokenSources.set(key, source);
 		}
 		return source;
+	}
+
+	private digest(value: unknown): string {
+		return createHmac('sha256', this.digestKey).update(JSON.stringify(value)).digest('base64url');
 	}
 }

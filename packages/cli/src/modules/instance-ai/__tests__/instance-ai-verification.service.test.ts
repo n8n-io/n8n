@@ -458,6 +458,10 @@ describe('InstanceAiVerificationService', () => {
 			['model', async () => await service.verifyModel(viewer, { connection })],
 			['sandbox', async () => await service.verifySandbox(viewer, { connection })],
 			['search', async () => await service.verifySearch(viewer, { connection })],
+			[
+				'sandbox service URL',
+				async () => await service.verifySandbox(viewer, { serviceUrl: 'https://sandbox.test' }),
+			],
 		])('needs the permission to manage connections for the %s check', async (_kind, check) => {
 			await expect(check()).rejects.toThrow(
 				'You do not have permission to manage provider connections',

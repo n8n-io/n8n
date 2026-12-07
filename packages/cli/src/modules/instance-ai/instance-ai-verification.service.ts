@@ -37,9 +37,15 @@ function sanitizeVerificationError(error: unknown): string {
 	return sanitizeErrorDetail(ensureError(error).message, MAX_ERROR_MESSAGE_LENGTH);
 }
 
-/** A draft is a connection before it is saved, so its check needs the permission that the save needs. */
-function assertCanCheckDraft(user: User, connection: InstanceAiConnectionUpdate | undefined): void {
-	if (connection && !hasGlobalScope(user, 'credential:manageInstance')) {
+/**
+ * A draft is a connection, or the service URL of one, before it is saved. Its check needs the
+ * permission that the save needs.
+ */
+function assertCanCheckDraft(
+	user: User,
+	draft: InstanceAiConnectionUpdate | string | undefined,
+): void {
+	if (draft !== undefined && !hasGlobalScope(user, 'credential:manageInstance')) {
 		throw new ForbiddenError('You do not have permission to manage provider connections');
 	}
 }
@@ -164,7 +170,7 @@ export class InstanceAiVerificationService {
 		user: User,
 		request: InstanceAiVerifySandboxRequest,
 	): Promise<InstanceAiVerificationResponse> {
-		assertCanCheckDraft(user, request.connection);
+		assertCanCheckDraft(user, request.connection ?? request.serviceUrl);
 		const provider = request.provider ?? this.globalConfig.instanceAi.sandboxProvider;
 		let abortSignal: AbortSignal | undefined;
 		let raceWithAbort: typeof import('@n8n/agents').raceWithAbort | undefined;

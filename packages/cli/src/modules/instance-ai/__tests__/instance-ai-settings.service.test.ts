@@ -74,6 +74,9 @@ describe('InstanceAiSettingsService', () => {
 	const threadRepository = mock<InstanceAiThreadRepository>();
 	const cloudBrowserService = mock<InstanceAiCloudBrowserService>();
 	const credentialsOverwrites = mock<CredentialsOverwrites>();
+	const connectionManager = mock<User>({
+		role: { scopes: [{ slug: 'credential:manageInstance' }] },
+	});
 	const logger = mock<Logger>();
 
 	let service: InstanceAiSettingsService;
@@ -203,9 +206,10 @@ describe('InstanceAiSettingsService', () => {
 			await expect(service.updateAdminSettings({ mcpServers: '[]' })).rejects.toThrow(
 				UnprocessableRequestError,
 			);
-			await service.updateAdminSettings({
-				n8nSandboxServiceUrl: 'http://sandbox-api:8080',
-			});
+			await service.updateAdminSettings(
+				{ n8nSandboxServiceUrl: 'http://sandbox-api:8080' },
+				connectionManager,
+			);
 			await expect(service.updateAdminSettings({ sandboxEnabled: true })).resolves.toBeDefined();
 		});
 
@@ -283,9 +287,10 @@ describe('InstanceAiSettingsService', () => {
 
 		it('should store service credential selections as broker assignments', async () => {
 			aiService.isProxyEnabled.mockReturnValue(false);
-			await service.updateAdminSettings({
-				n8nSandboxServiceUrl: 'http://sandbox-api:8080',
-			});
+			await service.updateAdminSettings(
+				{ n8nSandboxServiceUrl: 'http://sandbox-api:8080' },
+				connectionManager,
+			);
 
 			await service.updateAdminSettings({
 				daytonaCredentialId: 'daytona-cred',
@@ -330,9 +335,10 @@ describe('InstanceAiSettingsService', () => {
 
 		it('should reject an n8n sandbox credential whose header name is not x-api-key', async () => {
 			aiService.isProxyEnabled.mockReturnValue(false);
-			await service.updateAdminSettings({
-				n8nSandboxServiceUrl: 'http://sandbox-api:8080',
-			});
+			await service.updateAdminSettings(
+				{ n8nSandboxServiceUrl: 'http://sandbox-api:8080' },
+				connectionManager,
+			);
 			instanceCredentialBroker.resolveForUse.mockResolvedValue({
 				id: 'sandbox-cred',
 				name: 'Sandbox header',
@@ -347,9 +353,10 @@ describe('InstanceAiSettingsService', () => {
 
 		it('should accept an n8n sandbox credential with the x-api-key header', async () => {
 			aiService.isProxyEnabled.mockReturnValue(false);
-			await service.updateAdminSettings({
-				n8nSandboxServiceUrl: 'http://sandbox-api:8080',
-			});
+			await service.updateAdminSettings(
+				{ n8nSandboxServiceUrl: 'http://sandbox-api:8080' },
+				connectionManager,
+			);
 			settingsRepository.upsert.mockResolvedValue(undefined as never);
 			instanceCredentialBroker.resolveForUse.mockResolvedValue({
 				id: 'sandbox-cred',
@@ -790,9 +797,10 @@ describe('InstanceAiSettingsService', () => {
 				credentialsService.createInstanceCredential.mockResolvedValue({
 					id: 'daytona-cred',
 				} as never);
-				await service.updateAdminSettings({
-					n8nSandboxServiceUrl: 'http://sandbox-api:8080',
-				});
+				await service.updateAdminSettings(
+					{ n8nSandboxServiceUrl: 'http://sandbox-api:8080' },
+					connectionManager,
+				);
 
 				await service.updateAdminSettings(
 					{
@@ -1007,6 +1015,19 @@ describe('InstanceAiSettingsService', () => {
 						memberUser,
 					),
 				).rejects.toThrow('You do not have permission to manage provider connections');
+			});
+
+			it('should need the provider connection scope to change the sandbox service URL', async () => {
+				const n8nSandboxServiceUrl = 'https://sandbox.example.com';
+				await expect(
+					service.updateAdminSettings({ n8nSandboxServiceUrl }, memberUser),
+				).rejects.toThrow('You do not have permission to manage provider connections');
+
+				// The saved URL can be sent again, as the wizard does with an existing credential
+				await service.updateAdminSettings({ n8nSandboxServiceUrl }, adminUser);
+				await expect(
+					service.updateAdminSettings({ n8nSandboxServiceUrl }, memberUser),
+				).resolves.toBeDefined();
 			});
 
 			it('should reject connection payloads on cloud deployments', async () => {
@@ -1611,7 +1632,10 @@ describe('InstanceAiSettingsService', () => {
 
 		it('does not switch on a sandbox that an env var keeps off when a connection is assigned', async () => {
 			vi.stubEnv('N8N_INSTANCE_AI_SANDBOX_ENABLED', 'false');
-			await service.updateAdminSettings({ n8nSandboxServiceUrl: 'http://sandbox-api:8080' });
+			await service.updateAdminSettings(
+				{ n8nSandboxServiceUrl: 'http://sandbox-api:8080' },
+				connectionManager,
+			);
 
 			const result = await service.updateAdminSettings({
 				n8nSandboxCredentialId: 'sandbox-cred',

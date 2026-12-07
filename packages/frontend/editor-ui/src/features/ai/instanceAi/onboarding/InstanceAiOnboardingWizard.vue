@@ -1101,6 +1101,7 @@ const stepLede = computed(() => {
 								type="text"
 								autocomplete="off"
 								:spellcheck="false"
+								:disabled="readOnly"
 								placeholder="http://sandbox.internal:3200"
 								data-test-id="assistant-sandbox-url"
 							/>
