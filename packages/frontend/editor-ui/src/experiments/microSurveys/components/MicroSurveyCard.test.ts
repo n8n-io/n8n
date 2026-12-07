@@ -118,6 +118,15 @@ describe('MicroSurveyCard', () => {
 		expect(privacy).toHaveAttribute('target', '_blank');
 	});
 
+	it('asks for no personal data under the answer box, and links the hint to it', () => {
+		showStep(textStep);
+		const { getByTestId } = renderComponent();
+
+		const hint = getByTestId('micro-survey-feedback-hint');
+		expect(hint).toHaveTextContent("Please don't include personal or sensitive information.");
+		expect(getByTestId('micro-survey-feedback')).toHaveAttribute('aria-describedby', hint.id);
+	});
+
 	it('lets the user skip an optional open question, and says Next when more steps follow', async () => {
 		showStep(textStep);
 		const { getByTestId, getByPlaceholderText } = renderComponent();

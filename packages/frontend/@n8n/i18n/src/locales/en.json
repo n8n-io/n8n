@@ -3325,6 +3325,7 @@
 	"microSurvey.optedOut": "Done. We won't send you messages like this again.",
 	"microSurvey.optedOut.research": "Done. We won't send you research messages again.",
 	"microSurvey.privacyPolicy": "Privacy policy",
+	"microSurvey.text.hint": "Please don't include personal or sensitive information.",
 	"microSurvey.text.placeholder": "Type your answer",
 	"microSurvey.text.send": "Send",
 	"microSurvey.text.skip": "Skip",

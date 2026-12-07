@@ -2,7 +2,7 @@
 <!-- The PostHog flag `micro_surveys` defines the steps. See ../microSurveys.config.ts -->
 <!-- One step per screen. A step is a scale, an open question, a call offer or a link. -->
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, useId, useTemplateRef, watch } from 'vue';
 import { N8nButton, N8nCard, N8nIcon, N8nIconButton, N8nInput, N8nText } from '@n8n/design-system';
 import { type BaseTextKey, useI18n } from '@n8n/i18n';
 import { MICRO_SURVEY_FEEDBACK_MAX_LENGTH, PRIVACY_POLICY_URL } from '../microSurveys.config';
@@ -63,6 +63,7 @@ const linkLabel = computed(() => {
 });
 
 const answer = ref('');
+const answerHintId = useId();
 watch([survey, () => store.stepIndex], () => {
 	answer.value = '';
 });
@@ -209,8 +210,20 @@ const surfaceStyle = computed(() =>
 						:maxlength="MICRO_SURVEY_FEEDBACK_MAX_LENGTH"
 						:placeholder="step.placeholder ?? i18n.baseText('microSurvey.text.placeholder')"
 						:class="$style.answer"
+						:aria-describedby="answerHintId"
 						data-test-id="micro-survey-feedback"
 					/>
+					<!-- Answers go to analytics as typed, so ask for no personal data. -->
+					<N8nText
+						:id="answerHintId"
+						tag="p"
+						size="small"
+						color="text-light"
+						:class="$style.hint"
+						data-test-id="micro-survey-feedback-hint"
+					>
+						{{ i18n.baseText('microSurvey.text.hint') }}
+					</N8nText>
 					<div :class="$style.actions">
 						<N8nButton
 							variant="solid"
@@ -326,8 +339,14 @@ const surfaceStyle = computed(() =>
 }
 
 .heading,
-.body {
+.body,
+.hint {
 	margin: 0;
+}
+
+// Sits close under the answer box, so it reads as part of it.
+.hint {
+	margin-top: calc(-1 * var(--spacing--3xs));
 }
 
 .heading {
