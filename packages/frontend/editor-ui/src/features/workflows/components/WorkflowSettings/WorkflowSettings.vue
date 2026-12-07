@@ -83,8 +83,6 @@ import {
 } from '@n8n/frontend-module-engine-v2';
 import { useOpenEngineV2Findings } from '@/app/composables/useOpenEngineV2Findings';
 
-import { ElCol, ElRow } from 'element-plus';
-
 const i18n = useI18n();
 const externalHooks = useExternalHooks();
 const toast = useToast();
@@ -1321,8 +1319,12 @@ onBeforeUnmount(() => {
 					:class="$style['workflow-settings']"
 					data-test-id="workflow-settings-dialog"
 				>
-					<ElRow v-if="isEngineTypeSettingVisible" data-test-id="workflow-settings-engine-type">
-						<ElCol :span="10" :class="$style['setting-name']">
+					<div
+						v-if="isEngineTypeSettingVisible"
+						data-test-id="workflow-settings-engine-type"
+						:class="$style.row"
+					>
+						<div :class="$style['setting-name']">
 							{{ i18n.baseText('workflowSettings.engineType') }}
 							<N8nTooltip placement="top">
 								<template #content>
@@ -1343,8 +1345,8 @@ onBeforeUnmount(() => {
 									{{ i18n.baseText('workflowSettings.engineType.appliesOnPublish.badge') }}
 								</N8nBadge>
 							</N8nTooltip>
-						</ElCol>
-						<ElCol :span="14" class="ignore-key-press-canvas">
+						</div>
+						<div class="ignore-key-press-canvas">
 							<N8nSelect2
 								size="medium"
 								item-overflow="wrap"
@@ -1361,13 +1363,13 @@ onBeforeUnmount(() => {
 									</div>
 								</template>
 							</N8nSelect2>
-						</ElCol>
-					</ElRow>
-					<ElRow v-if="isExecutionLogicSettingVisible">
-						<ElCol :span="10" :class="$style['setting-name']">
+						</div>
+					</div>
+					<div v-if="isExecutionLogicSettingVisible" :class="$style.row">
+						<div :class="$style['setting-name']">
 							{{ i18n.baseText('workflowSettings.executionLogic') }}
-						</ElCol>
-						<ElCol :span="14" class="ignore-key-press-canvas">
+						</div>
+						<div class="ignore-key-press-canvas">
 							<N8nSelect2
 								size="medium"
 								item-overflow="wrap"
@@ -1388,11 +1390,11 @@ onBeforeUnmount(() => {
 									</div>
 								</template>
 							</N8nSelect2>
-						</ElCol>
-					</ElRow>
+						</div>
+					</div>
 
-					<ElRow data-test-id="error-workflow">
-						<ElCol :span="10" :class="$style['setting-name']">
+					<div data-test-id="error-workflow" :class="$style.row">
+						<div :class="$style['setting-name']">
 							{{ i18n.baseText('workflowSettings.errorWorkflow') }}
 							<N8nTooltip placement="top">
 								<template #content>
@@ -1400,8 +1402,8 @@ onBeforeUnmount(() => {
 								</template>
 								<N8nIcon icon="circle-help" />
 							</N8nTooltip>
-						</ElCol>
-						<ElCol :span="14" class="ignore-key-press-canvas">
+						</div>
+						<div class="ignore-key-press-canvas">
 							<N8nCombobox2
 								v-model="workflowSettings.errorWorkflow"
 								size="medium"
@@ -1431,10 +1433,14 @@ onBeforeUnmount(() => {
 									</N8nTooltip>
 								</template>
 							</N8nCombobox2>
-						</ElCol>
-					</ElRow>
-					<ElRow v-if="isCredentialResolverEnabled" data-test-id="credential-resolver">
-						<ElCol :span="10" :class="$style['setting-name']">
+						</div>
+					</div>
+					<div
+						v-if="isCredentialResolverEnabled"
+						data-test-id="credential-resolver"
+						:class="$style.row"
+					>
+						<div :class="$style['setting-name']">
 							{{ i18n.baseText('workflowSettings.credentialResolver') }}
 							<N8nTooltip placement="top">
 								<template #content>
@@ -1442,8 +1448,8 @@ onBeforeUnmount(() => {
 								</template>
 								<N8nIcon icon="circle-help" />
 							</N8nTooltip>
-						</ElCol>
-						<ElCol :span="14" class="ignore-key-press-canvas">
+						</div>
+						<div class="ignore-key-press-canvas">
 							<div :class="$style['credential-resolver-container']">
 								<N8nSelect
 									ref="credentialResolverSelectRef"
@@ -1488,11 +1494,11 @@ onBeforeUnmount(() => {
 									@click="handleEditResolver"
 								/>
 							</div>
-						</ElCol>
-					</ElRow>
+						</div>
+					</div>
 					<template v-if="isSharingEnabled">
-						<ElRow data-test-id="workflow-caller-policy">
-							<ElCol :span="10" :class="$style['setting-name']">
+						<div data-test-id="workflow-caller-policy" :class="$style.row">
+							<div :class="$style['setting-name']">
 								{{ i18n.baseText('workflowSettings.callerPolicy') }}
 								<N8nTooltip placement="top">
 									<template #content>
@@ -1500,9 +1506,9 @@ onBeforeUnmount(() => {
 									</template>
 									<N8nIcon icon="circle-help" />
 								</N8nTooltip>
-							</ElCol>
+							</div>
 
-							<ElCol :span="14" class="ignore-key-press-canvas">
+							<div class="ignore-key-press-canvas">
 								<N8nSelect2
 									size="medium"
 									:model-value="workflowSettings.callerPolicy"
@@ -1516,10 +1522,10 @@ onBeforeUnmount(() => {
 									data-test-id="workflow-caller-policy-select"
 									@update:model-value="onCallerPolicyChange"
 								/>
-							</ElCol>
-						</ElRow>
-						<ElRow v-if="workflowSettings.callerPolicy === 'workflowsFromAList'">
-							<ElCol :span="10" :class="$style['setting-name']">
+							</div>
+						</div>
+						<div v-if="workflowSettings.callerPolicy === 'workflowsFromAList'" :class="$style.row">
+							<div :class="$style['setting-name']">
 								<span :class="$style['caller-ids-connector']" aria-hidden="true">└─</span>
 								<span :class="$style['caller-ids-label']">{{
 									i18n.baseText('workflowSettings.callerIds')
@@ -1530,8 +1536,8 @@ onBeforeUnmount(() => {
 									</template>
 									<N8nIcon icon="circle-help" />
 								</N8nTooltip>
-							</ElCol>
-							<ElCol :span="14" class="ignore-key-press-canvas">
+							</div>
+							<div class="ignore-key-press-canvas">
 								<N8nInput
 									v-model="workflowSettings.callerIds"
 									:disabled="readOnlyEnv || !workflowPermissions.update"
@@ -1540,11 +1546,11 @@ onBeforeUnmount(() => {
 									data-test-id="workflow-caller-policy-workflow-ids"
 									@update:model-value="onCallerIdsInput"
 								/>
-							</ElCol>
-						</ElRow>
+							</div>
+						</div>
 					</template>
-					<ElRow>
-						<ElCol :span="10" :class="$style['setting-name']">
+					<div :class="$style.row">
+						<div :class="$style['setting-name']">
 							{{ i18n.baseText('workflowSettings.timezone') }}
 							<N8nTooltip placement="top">
 								<template #content>
@@ -1552,8 +1558,8 @@ onBeforeUnmount(() => {
 								</template>
 								<N8nIcon icon="circle-help" />
 							</N8nTooltip>
-						</ElCol>
-						<ElCol :span="14" class="ignore-key-press-canvas">
+						</div>
+						<div class="ignore-key-press-canvas">
 							<N8nCombobox2
 								v-model="workflowSettings.timezone"
 								:items="timezones"
@@ -1563,10 +1569,10 @@ onBeforeUnmount(() => {
 								:disabled="readOnlyEnv || !workflowPermissions.update"
 								data-test-id="workflow-settings-timezone"
 							/>
-						</ElCol>
-					</ElRow>
-					<ElRow>
-						<ElCol :span="10" :class="$style['setting-name']">
+						</div>
+					</div>
+					<div :class="$style.row">
+						<div :class="$style['setting-name']">
 							{{ i18n.baseText('workflowSettings.saveDataErrorExecution') }}
 							<N8nTooltip placement="top">
 								<template #content>
@@ -1574,8 +1580,8 @@ onBeforeUnmount(() => {
 								</template>
 								<N8nIcon icon="circle-help" />
 							</N8nTooltip>
-						</ElCol>
-						<ElCol :span="14" class="ignore-key-press-canvas">
+						</div>
+						<div class="ignore-key-press-canvas">
 							<N8nSelect2
 								size="medium"
 								:model-value="workflowSettings.saveDataErrorExecution"
@@ -1585,10 +1591,10 @@ onBeforeUnmount(() => {
 								data-test-id="workflow-settings-save-failed-executions"
 								@update:model-value="onSaveDataErrorChange"
 							/>
-						</ElCol>
-					</ElRow>
-					<ElRow>
-						<ElCol :span="10" :class="$style['setting-name']">
+						</div>
+					</div>
+					<div :class="$style.row">
+						<div :class="$style['setting-name']">
 							{{ i18n.baseText('workflowSettings.saveDataSuccessExecution') }}
 							<N8nTooltip placement="top">
 								<template #content>
@@ -1596,8 +1602,8 @@ onBeforeUnmount(() => {
 								</template>
 								<N8nIcon icon="circle-help" />
 							</N8nTooltip>
-						</ElCol>
-						<ElCol :span="14" class="ignore-key-press-canvas">
+						</div>
+						<div class="ignore-key-press-canvas">
 							<N8nSelect2
 								size="medium"
 								:model-value="workflowSettings.saveDataSuccessExecution"
@@ -1607,10 +1613,10 @@ onBeforeUnmount(() => {
 								data-test-id="workflow-settings-save-success-executions"
 								@update:model-value="onSaveDataSuccessChange"
 							/>
-						</ElCol>
-					</ElRow>
-					<ElRow>
-						<ElCol :span="10" :class="$style['setting-name']">
+						</div>
+					</div>
+					<div :class="$style.row">
+						<div :class="$style['setting-name']">
 							{{ i18n.baseText('workflowSettings.saveManualExecutions') }}
 							<N8nTooltip placement="top">
 								<template #content>
@@ -1618,8 +1624,8 @@ onBeforeUnmount(() => {
 								</template>
 								<N8nIcon icon="circle-help" />
 							</N8nTooltip>
-						</ElCol>
-						<ElCol :span="14" class="ignore-key-press-canvas">
+						</div>
+						<div class="ignore-key-press-canvas">
 							<N8nSelect2
 								size="medium"
 								:model-value="booleanChoiceValue(workflowSettings.saveManualExecutions)"
@@ -1629,10 +1635,10 @@ onBeforeUnmount(() => {
 								data-test-id="workflow-settings-save-manual-executions"
 								@update:model-value="onSaveManualExecutionsChange"
 							/>
-						</ElCol>
-					</ElRow>
-					<ElRow>
-						<ElCol :span="10" :class="$style['setting-name']">
+						</div>
+					</div>
+					<div :class="$style.row">
+						<div :class="$style['setting-name']">
 							{{ i18n.baseText('workflowSettings.saveExecutionProgress') }}
 							<N8nTooltip placement="top">
 								<template #content>
@@ -1640,8 +1646,8 @@ onBeforeUnmount(() => {
 								</template>
 								<N8nIcon icon="circle-help" />
 							</N8nTooltip>
-						</ElCol>
-						<ElCol :span="14" class="ignore-key-press-canvas">
+						</div>
+						<div class="ignore-key-press-canvas">
 							<N8nSelect2
 								size="medium"
 								:model-value="booleanChoiceValue(workflowSettings.saveExecutionProgress)"
@@ -1651,12 +1657,11 @@ onBeforeUnmount(() => {
 								data-test-id="workflow-settings-save-execution-progress"
 								@update:model-value="onSaveExecutionProgressChange"
 							/>
-						</ElCol>
-					</ElRow>
+						</div>
+					</div>
 					<template v-if="isRedactionSettingVisible">
-						<ElRow data-test-id="workflow-settings-redaction-policy">
-							<ElCol
-								:span="10"
+						<div data-test-id="workflow-settings-redaction-policy" :class="$style.row">
+							<div
 								:class="[
 									$style['setting-name'],
 									{
@@ -1700,9 +1705,8 @@ onBeforeUnmount(() => {
 									</template>
 									<N8nIcon icon="circle-help" />
 								</N8nTooltip>
-							</ElCol>
-							<ElCol
-								:span="14"
+							</div>
+							<div
 								class="ignore-key-press-canvas"
 								:class="{ [$style['setting-name--disabled']]: isProductionRedactionLocked }"
 							>
@@ -1741,21 +1745,19 @@ onBeforeUnmount(() => {
 										@update:model-value="onRedactProductionDataChange"
 									/>
 								</N8nTooltip>
-							</ElCol>
-						</ElRow>
-						<ElRow v-if="workflowHasDynamicCredentials" :class="$style['dynamic-credentials-hint']">
-							<ElCol :span="10" />
-							<ElCol :span="14">
+							</div>
+						</div>
+						<div v-if="workflowHasDynamicCredentials" :class="$style.row">
+							<div :class="$style['control-column']">
 								<N8nText size="small" color="text-light" :class="$style.dataRedactionHint">
 									{{
 										i18n.baseText('workflowSettings.redactProductionData.dynamicCredentialsHint')
 									}}
 								</N8nText>
-							</ElCol>
-						</ElRow>
-						<ElRow>
-							<ElCol
-								:span="10"
+							</div>
+						</div>
+						<div :class="$style.row">
+							<div
 								:class="[
 									$style['setting-name'],
 									{
@@ -1801,9 +1803,8 @@ onBeforeUnmount(() => {
 									</template>
 									<N8nIcon icon="circle-help" />
 								</N8nTooltip>
-							</ElCol>
-							<ElCol
-								:span="14"
+							</div>
+							<div
 								class="ignore-key-press-canvas"
 								:class="{
 									[$style['setting-name--disabled']]:
@@ -1848,14 +1849,14 @@ onBeforeUnmount(() => {
 										@update:model-value="onRedactManualDataChange"
 									/>
 								</N8nTooltip>
-							</ElCol>
-						</ElRow>
-						<ElRow
+							</div>
+						</div>
+						<div
 							v-if="isCallerRedactionSettingVisible"
+							:class="$style.row"
 							data-test-id="workflow-settings-redact-caller-executions-row"
 						>
-							<ElCol
-								:span="10"
+							<div
 								:class="[
 									$style['setting-name'],
 									{
@@ -1887,8 +1888,8 @@ onBeforeUnmount(() => {
 									</template>
 									<N8nIcon icon="circle-help" />
 								</N8nTooltip>
-							</ElCol>
-							<ElCol :span="14">
+							</div>
+							<div>
 								<N8nTooltip :disabled="!isCallerRedactionLocked" :enterable="true" placement="top">
 									<template #content>
 										{{ i18n.baseText('workflowSettings.redactionPermissionNotice') }}
@@ -1910,11 +1911,11 @@ onBeforeUnmount(() => {
 										@update:model-value="toggleRedactCallerExecutions"
 									/>
 								</N8nTooltip>
-							</ElCol>
-						</ElRow>
+							</div>
+						</div>
 					</template>
-					<ElRow>
-						<ElCol :span="10" :class="$style['setting-name']">
+					<div :class="$style.row">
+						<div :class="$style['setting-name']">
 							{{ i18n.baseText('workflowSettings.timeoutWorkflow') }}
 							<N8nTooltip placement="top">
 								<template #content>
@@ -1922,8 +1923,8 @@ onBeforeUnmount(() => {
 								</template>
 								<N8nIcon icon="circle-help" />
 							</N8nTooltip>
-						</ElCol>
-						<ElCol :span="14">
+						</div>
+						<div>
 							<div>
 								<N8nSwitch
 									:class="$style['setting-switch']"
@@ -1935,14 +1936,14 @@ onBeforeUnmount(() => {
 									@update:model-value="toggleTimeout"
 								/>
 							</div>
-						</ElCol>
-					</ElRow>
+						</div>
+					</div>
 					<div
 						v-if="(workflowSettings.executionTimeout ?? -1) > -1"
 						data-test-id="workflow-settings-timeout-form"
 					>
-						<ElRow :class="$style['timeout-row']">
-							<ElCol :span="10" :class="$style['setting-name']">
+						<div :class="$style.row">
+							<div :class="$style['setting-name']">
 								{{ i18n.baseText('workflowSettings.timeoutAfter') }}
 								<N8nTooltip placement="top">
 									<template #content>
@@ -1950,8 +1951,8 @@ onBeforeUnmount(() => {
 									</template>
 									<N8nIcon icon="circle-help" />
 								</N8nTooltip>
-							</ElCol>
-							<ElCol :span="4">
+							</div>
+							<div :class="$style['timeout-fields']">
 								<N8nInput
 									:disabled="readOnlyEnv || !workflowPermissions.update"
 									:model-value="timeoutHMS.hours"
@@ -1961,8 +1962,6 @@ onBeforeUnmount(() => {
 								>
 									<template #append>{{ i18n.baseText('workflowSettings.hours') }}</template>
 								</N8nInput>
-							</ElCol>
-							<ElCol :span="4" :class="$style['timeout-input']">
 								<N8nInput
 									:disabled="readOnlyEnv || !workflowPermissions.update"
 									:model-value="timeoutHMS.minutes"
@@ -1973,8 +1972,6 @@ onBeforeUnmount(() => {
 								>
 									<template #append>{{ i18n.baseText('workflowSettings.minutes') }}</template>
 								</N8nInput>
-							</ElCol>
-							<ElCol :span="4" :class="$style['timeout-input']">
 								<N8nInput
 									:disabled="readOnlyEnv || !workflowPermissions.update"
 									:model-value="timeoutHMS.seconds"
@@ -1985,11 +1982,15 @@ onBeforeUnmount(() => {
 								>
 									<template #append>{{ i18n.baseText('workflowSettings.seconds') }}</template>
 								</N8nInput>
-							</ElCol>
-						</ElRow>
+							</div>
+						</div>
 					</div>
-					<ElRow v-if="isMCPEnabled" data-test-id="workflow-settings-available-in-mcp">
-						<ElCol :span="10" :class="$style['setting-name']">
+					<div
+						v-if="isMCPEnabled"
+						data-test-id="workflow-settings-available-in-mcp"
+						:class="$style.row"
+					>
+						<div :class="$style['setting-name']">
 							<label for="availableInMCP">
 								{{ i18n.baseText('workflowSettings.availableInMCP') }}
 								<N8nTooltip placement="top">
@@ -1999,8 +2000,8 @@ onBeforeUnmount(() => {
 									<N8nIcon icon="circle-help" />
 								</N8nTooltip>
 							</label>
-						</ElCol>
-						<ElCol :span="14">
+						</div>
+						<div>
 							<div>
 								<N8nTooltip placement="top" :disabled="!mcpToggleDisabled">
 									<template #content>
@@ -2017,10 +2018,10 @@ onBeforeUnmount(() => {
 									/>
 								</N8nTooltip>
 							</div>
-						</ElCol>
-					</ElRow>
-					<ElRow>
-						<ElCol :span="10" :class="$style['setting-name']">
+						</div>
+					</div>
+					<div :class="$style.row">
+						<div :class="$style['setting-name']">
 							<label for="timeSavedPerExecution">
 								{{ i18n.baseText('workflowSettings.timeSavedPerExecution') }}
 								<N8nTooltip placement="top">
@@ -2030,8 +2031,8 @@ onBeforeUnmount(() => {
 									<N8nIcon icon="circle-help" />
 								</N8nTooltip>
 							</label>
-						</ElCol>
-						<ElCol :span="14">
+						</div>
+						<div>
 							<div class="ignore-key-press-canvas">
 								<N8nSelect2
 									size="medium"
@@ -2042,10 +2043,10 @@ onBeforeUnmount(() => {
 									@update:model-value="onTimeSavedModeChange"
 								/>
 							</div>
-						</ElCol>
-					</ElRow>
-					<ElRow v-if="workflowSettings.timeSavedMode === 'fixed'">
-						<ElCol :span="14" :offset="10">
+						</div>
+					</div>
+					<div v-if="workflowSettings.timeSavedMode === 'fixed'" :class="$style.row">
+						<div :class="$style['control-column']">
 							<div :class="$style['time-saved-input']">
 								<N8nInputNumber
 									id="timeSavedPerExecution"
@@ -2062,10 +2063,13 @@ onBeforeUnmount(() => {
 								/>
 								<span>{{ i18n.baseText('workflowSettings.timeSavedPerExecution.hint') }}</span>
 							</div>
-						</ElCol>
-					</ElRow>
-					<ElRow v-if="workflowSettings.timeSavedMode === 'fixed' && hasSavedTimeNodes">
-						<ElCol :span="14" :offset="10">
+						</div>
+					</div>
+					<div
+						v-if="workflowSettings.timeSavedMode === 'fixed' && hasSavedTimeNodes"
+						:class="$style.row"
+					>
+						<div :class="$style['control-column']">
 							<div :class="$style['time-saved-content']">
 								<div :class="$style['time-saved-warning']">
 									<span
@@ -2079,12 +2083,15 @@ onBeforeUnmount(() => {
 									></span>
 								</div>
 							</div>
-						</ElCol>
-					</ElRow>
+						</div>
+					</div>
 					<!-- Minutes saved section (only shown in fixed mode) -->
 					<!-- Active nodes section (only shown in dynamic mode when nodes exist) -->
-					<ElRow v-if="workflowSettings.timeSavedMode === 'dynamic' && hasSavedTimeNodes">
-						<ElCol :span="14" :offset="10">
+					<div
+						v-if="workflowSettings.timeSavedMode === 'dynamic' && hasSavedTimeNodes"
+						:class="$style.row"
+					>
+						<div :class="$style['control-column']">
 							<div :class="$style['time-saved-content']">
 								<div :class="$style['time-saved-nodes-active']">
 									<div :class="$style['nodes-active-wrapper']">
@@ -2115,11 +2122,14 @@ onBeforeUnmount(() => {
 									</a>
 								</div>
 							</div>
-						</ElCol>
-					</ElRow>
+						</div>
+					</div>
 					<!-- No nodes detected section (only shown in dynamic mode when no nodes) -->
-					<ElRow v-if="workflowSettings.timeSavedMode === 'dynamic' && !hasSavedTimeNodes">
-						<ElCol :span="14" :offset="10">
+					<div
+						v-if="workflowSettings.timeSavedMode === 'dynamic' && !hasSavedTimeNodes"
+						:class="$style.row"
+					>
+						<div :class="$style['control-column']">
 							<div :class="$style['time-saved-content']">
 								<div :class="$style['time-saved-no-nodes']">
 									<div :class="$style['no-nodes-title']">
@@ -2132,8 +2142,8 @@ onBeforeUnmount(() => {
 									</div>
 								</div>
 							</div>
-						</ElCol>
-					</ElRow>
+						</div>
+					</div>
 					<WorkflowCustomTelemetryTags
 						v-if="settingsStore.isOtelCustomSpanAttributesEnabled"
 						v-model="workflowSettings.customTelemetryTags"
@@ -2175,16 +2185,22 @@ onBeforeUnmount(() => {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--3xs);
-	container-type: inline-size;
-
-	:global(.el-row) {
-		display: flex;
-		align-items: center;
-	}
 
 	.setting-switch {
 		padding: var(--spacing--md) 0;
 	}
+}
+
+.row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+	column-gap: var(--spacing--2xs);
+	align-items: center;
+}
+
+// A row with no label puts its content in the control column.
+.control-column {
+	grid-column: 2;
 }
 
 .dataRedactionHint {
@@ -2247,43 +2263,10 @@ onBeforeUnmount(() => {
 	cursor: pointer;
 }
 
-.timeout-input {
-	margin-left: var(--spacing--3xs);
-}
-
-@container (max-width: #{$breakpoint-2xs}) {
-	.workflow-settings {
-		> :global(.el-row),
-		> div > :global(.el-row) {
-			flex-wrap: wrap;
-			align-items: flex-start;
-			row-gap: var(--spacing--3xs);
-
-			> :global(.el-col) {
-				flex: 0 0 100%;
-				max-width: 100%;
-				margin-left: 0;
-			}
-		}
-
-		.timeout-row {
-			column-gap: var(--spacing--3xs);
-
-			> :global(.el-col):not(.setting-name) {
-				flex: 1 1 var(--spacing--4xl);
-				min-width: var(--spacing--4xl);
-				max-width: 100%;
-			}
-		}
-
-		.dynamic-credentials-hint > :global(.el-col:first-child) {
-			display: none;
-		}
-	}
-
-	.timeout-input {
-		margin-left: 0;
-	}
+.timeout-fields {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: var(--spacing--3xs);
 }
 
 .time-saved {
