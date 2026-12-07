@@ -8,6 +8,12 @@ import { Service } from '@n8n/di';
  * tenant accepts and signs the request itself, so no stored secret reaches it.
  */
 export interface AgentSimulationGym {
+	/**
+	 * Resolves when the Gym can serve requests. Rejects when it cannot run on this instance, for
+	 * example when its native addon does not load.
+	 */
+	ready(): Promise<void>;
+
 	/** The Gym vendor that serves an n8n node type, for example `slack` for `n8n-nodes-base.slack`. */
 	vendorForNodeType(nodeType: string): Promise<string | undefined>;
 
@@ -56,6 +62,12 @@ export interface AgentSimulationGymTenant {
 		request: GymRequest,
 		options?: { signal?: AbortSignal },
 	): Promise<GymResponse | undefined>;
+
+	/**
+	 * The secret this tenant signs a vendor's events with, for example Slack's signing secret.
+	 * `undefined` when the vendor has none.
+	 */
+	signingSecret(vendor: string): Promise<string | undefined>;
 
 	/** Frees the tenant. Safe to call more than once. */
 	close(): Promise<void>;

@@ -57,9 +57,11 @@ pnpm eval:instance-ai \
 ## The deployment contract
 
 Each eval instance (lane) needs the **`@n8n/ai-gym` package** where n8n
-resolves its packages (`node_modules/@n8n/ai-gym` of the `n8n` package). n8n
-does not depend on the package yet, so the deployment installs it. Without it,
-sim runs fail with a framework error. The instance loads the package on the
+resolves its packages (`node_modules/@n8n/ai-gym` of the `n8n` package). The
+`n8n` package depends on it, so a normal install has it. The native addon comes
+from the optional package of the platform, so do not install with
+`--no-optional`. Without the package or the addon, sim runs fail with a
+framework error. The instance loads the package on the
 first sim call. There is no gym server, no URL, no token and no certificate.
 
 The CLI reaches the gym's admin API through the instance:

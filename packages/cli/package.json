@@ -160,6 +160,7 @@
     "@modelcontextprotocol/server": "catalog:",
     "@mozilla/readability": "catalog:",
     "@n8n/agents": "workspace:*",
+    "@n8n/ai-gym": "catalog:",
     "@n8n/ai-node-sdk": "workspace:*",
     "@n8n/ai-utilities": "workspace:*",
     "@n8n/ai-workflow-builder": "workspace:*",

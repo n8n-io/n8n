@@ -24,7 +24,6 @@ export class EvalSimGym {
 	private async load(): Promise<Gym> {
 		let sdk: typeof import('@n8n/ai-gym');
 		try {
-			// oxlint-disable-next-line import-x-alias/no-extraneous-dependencies -- not a dependency of n8n yet: the eval deployment installs it
 			sdk = await import('@n8n/ai-gym');
 		} catch (error) {
 			throw new OperationalError(

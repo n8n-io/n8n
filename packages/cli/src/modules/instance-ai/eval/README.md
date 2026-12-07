@@ -118,8 +118,8 @@ requests to the services it has data for. Everything else is a plain mock run:
 the same hints, pin data, Data Tables, wire server and LLM mock.
 
 The AI Gym is the `@n8n/ai-gym` package. It runs in this process
-(`sim-gym.ts`) and loads on the first sim call. n8n does not depend on the
-package yet: the eval deployment installs it next to n8n's other packages. The
+(`sim-gym.ts`) and loads on the first sim call. The package is a dependency
+of the `n8n` package, so the eval deployment does not install it. The
 eval CLI creates, seeds and reads a run's gym tenant through
 `POST /eval/sim-admin`, which passes one request to the gym's admin API.
 

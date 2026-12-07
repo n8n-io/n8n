@@ -1,0 +1,203 @@
+import type { CredentialResult, Gym, GymManifest, Tenant } from '@n8n/ai-gym';
+import { Logger } from '@n8n/backend-common';
+import { Service } from '@n8n/di';
+import { OperationalError } from '@n8n/errors';
+
+import type {
+	AgentSimulationGym,
+	AgentSimulationGymTenant,
+	GymRequest,
+	GymResponse,
+} from './agent-simulation-gym';
+
+/** Nodes whose name does not match the name of the Gym vendor that serves them. */
+const VENDOR_ALIASES: Record<string, string> = {
+	awslambda: 'aws-lambda-sns',
+	awss3: 's3',
+	awssns: 'aws-lambda-sns',
+	facebookgraphapi: 'facebook',
+	googledocs: 'google-drive',
+	microsoftdynamicscrm: 'microsoft_dynamics',
+	microsoftoutlook: 'outlook',
+	sendinblue: 'brevo',
+	zohocrm: 'zoho',
+};
+
+/**
+ * Some hosts belong to more than one Gym vendor, for example `www.googleapis.com`. The token of
+ * these vendors is valid for each API on such a host. The token of a narrower vendor is not.
+ */
+const SHARED_HOST_VENDORS = ['google'];
+
+const HEADER_NAME = /^[a-z0-9-]+$/i;
+
+interface VendorIndex {
+	bySlug: Map<string, string>;
+	byHost: Map<string, string[]>;
+	byHostSuffix: Array<{ suffix: string; vendor: string }>;
+}
+
+interface LoadedGym {
+	gym: Gym;
+	vendors: VendorIndex;
+}
+
+/**
+ * The published AI Gym package (`@n8n/ai-gym`), in this process. The package and its native addon
+ * load on the first use, so an instance that serves no test chat from the Gym never loads them.
+ */
+@Service()
+export class PackagedAiGym implements AgentSimulationGym {
+	private loading: Promise<LoadedGym> | undefined;
+
+	constructor(private readonly logger: Logger) {
+		this.logger = this.logger.scoped('agents');
+	}
+
+	async ready(): Promise<void> {
+		await this.load();
+	}
+
+	async vendorForNodeType(nodeType: string): Promise<string | undefined> {
+		const { vendors } = await this.load();
+		// `n8n-nodes-base.slackTool` is the Slack node as an agent tool.
+		const name = normalize(nodeType.slice(nodeType.lastIndexOf('.') + 1).replace(/Tool$/, ''));
+		const alias = VENDOR_ALIASES[name];
+		return vendors.bySlug.get(alias ? normalize(alias) : name);
+	}
+
+	async vendorForHost(host: string): Promise<string | undefined> {
+		const { vendors } = await this.load();
+		const name = host.toLowerCase().replace(/:\d+$/, '');
+		const exact = vendors.byHost.get(name);
+		if (exact) return SHARED_HOST_VENDORS.find((vendor) => exact.includes(vendor)) ?? exact[0];
+		return vendors.byHostSuffix.find(
+			({ suffix }) => name.length > suffix.length && name.endsWith(suffix),
+		)?.vendor;
+	}
+
+	async openTenant(id: string): Promise<AgentSimulationGymTenant> {
+		const { gym } = await this.load();
+		return new PackagedAiGymTenant(await gym.createTenant({ id }));
+	}
+
+	/** A failed load is final: the package and the addon do not change while the process runs. */
+	private async load(): Promise<LoadedGym> {
+		this.loading ??= this.start();
+		return await this.loading;
+	}
+
+	private async start(): Promise<LoadedGym> {
+		try {
+			const { Gym } = await import('@n8n/ai-gym');
+			// Nodes filter by the real time, for example the messages of the last day.
+			const gym = await Gym.create({ clock: 'wall' });
+			return { gym, vendors: indexVendors(await gym.manifest()) };
+		} catch (error) {
+			this.logger.error('The AI Gym did not load. Agent test chats cannot simulate tools.', {
+				error: error instanceof Error ? error.message : String(error),
+			});
+			throw new OperationalError('The AI Gym did not load on this instance.', { cause: error });
+		}
+	}
+}
+
+class PackagedAiGymTenant implements AgentSimulationGymTenant {
+	private closed = false;
+
+	private readonly credentials = new Map<string, Promise<CredentialResult>>();
+
+	private readonly handlers = new Map<string, ReturnType<Tenant['requestHandler']>>();
+
+	constructor(private readonly tenant: Tenant) {}
+
+	get id(): string {
+		return this.tenant.id;
+	}
+
+	async handle(vendor: string, request: GymRequest): Promise<GymResponse | undefined> {
+		const credential = await this.credential(vendor);
+		let handler = this.handlers.get(vendor);
+		if (!handler) {
+			handler = this.tenant.requestHandler({ services: [vendor] });
+			this.handlers.set(vendor, handler);
+		}
+		return await handler({
+			method: request.method,
+			url: request.url,
+			headers: signedHeaders(request.headers, credential),
+			body: request.body,
+		});
+	}
+
+	async signingSecret(vendor: string): Promise<string | undefined> {
+		const secret = (await this.credential(vendor)).signing_secret;
+		return typeof secret === 'string' && secret ? secret : undefined;
+	}
+
+	async close(): Promise<void> {
+		if (this.closed) return;
+		this.closed = true;
+		await this.tenant.destroy();
+	}
+
+	/** One credential for each vendor. The tenant accepts only a credential that it minted. */
+	private async credential(vendor: string): Promise<CredentialResult> {
+		let credential = this.credentials.get(vendor);
+		if (!credential) {
+			credential = this.tenant.mintCredential(vendor).catch((error: unknown) => {
+				// A later request can try again.
+				this.credentials.delete(vendor);
+				throw error;
+			});
+			this.credentials.set(vendor, credential);
+		}
+		return await credential;
+	}
+}
+
+function normalize(name: string): string {
+	return name.toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function indexVendors(manifest: GymManifest): VendorIndex {
+	const index: VendorIndex = { bySlug: new Map(), byHost: new Map(), byHostSuffix: [] };
+	for (const { slug, hosts } of manifest.vendors) {
+		index.bySlug.set(normalize(slug), slug);
+		for (const pattern of hosts) {
+			const host = pattern.toLowerCase();
+			if (host.startsWith('*')) {
+				index.byHostSuffix.push({ suffix: host.slice(1), vendor: slug });
+			} else {
+				index.byHost.set(host, [...(index.byHost.get(host) ?? []), slug]);
+			}
+		}
+	}
+	return index;
+}
+
+/**
+ * The request arrives without auth: n8n removes it before the world sees the request. The header
+ * that the vendor reads gets the token that the tenant minted.
+ */
+function signedHeaders(
+	headers: Record<string, string> | undefined,
+	credential: CredentialResult,
+): Record<string, string> {
+	const token = [credential.token, credential.access_token, credential.accessToken].find(
+		(value): value is string => typeof value === 'string' && value !== '',
+	);
+	if (!token) return { ...headers };
+	const name =
+		typeof credential.header === 'string' && HEADER_NAME.test(credential.header)
+			? credential.header.toLowerCase()
+			: 'authorization';
+	const defaultPrefix = name === 'authorization' ? 'Bearer ' : '';
+	const prefix = typeof credential.prefix === 'string' ? credential.prefix : defaultPrefix;
+	const signed: Record<string, string> = {};
+	for (const [key, value] of Object.entries(headers ?? {})) {
+		if (key.toLowerCase() !== name) signed[key] = value;
+	}
+	signed[name] = `${prefix}${token}`;
+	return signed;
+}

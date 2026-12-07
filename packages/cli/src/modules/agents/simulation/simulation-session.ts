@@ -363,8 +363,12 @@ export class SimulationSession {
 			webSearch: this.webSearch,
 			disableProviderTools: true,
 			configureToolAdditionalData: (additionalData, context) => {
+				const { world } = this;
 				additionalData.credentialsHelper = new TestRunCredentialsHelper(
 					additionalData.credentialsHelper,
+					world?.credentialValues
+						? async (credentialType) => await world.credentialValues?.(credentialType)
+						: undefined,
 				);
 				additionalData.evalLlmMockHandler = this.createHttpHandler(context.toolName);
 				additionalData.evalNodeMockHandler = this.nodeGuard;

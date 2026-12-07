@@ -9,7 +9,11 @@ import {
 	type GymResponse,
 } from '../gym/agent-simulation-gym';
 import { GYM_CALL_TIMEOUT_MS, GymSimulationBackend } from '../gym/gym-simulation-backend';
-import type { OutboundRequest, SimulatedAgent } from '../tool-simulation.contracts';
+import {
+	type OutboundRequest,
+	type SimulatedAgent,
+	SimulatorUnavailableError,
+} from '../tool-simulation.contracts';
 
 const VENDORS_BY_NODE: Record<string, string> = { 'n8n-nodes-base.slackTool': 'slack' };
 const VENDORS_BY_HOST: Record<string, string> = { 'slack.com': 'slack' };
@@ -35,15 +39,21 @@ function fakeTenant(id: string): AgentSimulationGymTenant & { closed: boolean } 
 			if (path === '/api/broken') throw new Error('engine crashed');
 			return { statusCode: 501, headers: {}, body: {} };
 		},
+		async signingSecret(vendor: string) {
+			return vendor === 'slack' ? `signing-secret-of-${id}` : undefined;
+		},
 		async close() {
 			this.closed = true;
 		},
 	};
 }
 
-function setup({ bound = true } = {}) {
+function setup({ bound = true, loads = true } = {}) {
 	const tenants: ReturnType<typeof fakeTenant>[] = [];
 	const gym: AgentSimulationGym = {
+		ready: vi.fn(async () => {
+			if (!loads) throw new Error('Unable to locate aigym.node');
+		}),
 		vendorForNodeType: vi.fn(async (nodeType: string) => VENDORS_BY_NODE[nodeType]),
 		vendorForHost: vi.fn(async (host: string) => VENDORS_BY_HOST[host]),
 		openTenant: vi.fn(async (id: string) => {
@@ -490,6 +500,66 @@ describe('GymSimulationBackend', () => {
 			await expect(backend.openWorld(openInput)).rejects.toThrow(
 				'No module provides the test world.',
 			);
+		});
+	});
+
+	describe('when the Gym does not load', () => {
+		const detail = 'The test world did not load on this instance. The server log shows the cause.';
+
+		it('reports every tool as blocked because the simulator is unavailable', async () => {
+			const { backend, gym } = setup({ loads: false });
+
+			const capabilities = await backend.describeTools(agent);
+
+			expect(capabilities).toEqual(
+				agent.tools.map((tool) => ({
+					toolName: tool.toolName,
+					kind: tool.kind,
+					testability: 'blocked',
+					reason: 'simulator_unavailable',
+					detail,
+				})),
+			);
+			expect(gym.vendorForNodeType).not.toHaveBeenCalled();
+		});
+
+		it('fails to open a world with a detail for the user and opens no tenant', async () => {
+			const { backend, gym } = setup({ loads: false });
+
+			const opening = backend.openWorld(openInput);
+
+			await expect(opening).rejects.toThrow(SimulatorUnavailableError);
+			await expect(opening).rejects.toThrow(detail);
+			expect(gym.openTenant).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('credential values of a world', () => {
+		it.each(['slackApi', 'slackOAuth2Api'])(
+			'gives %s the secret the tenant signs Slack events with',
+			async (credentialType) => {
+				const { backend } = setup();
+				const world = await backend.openWorld(openInput);
+
+				await expect(world.credentialValues?.(credentialType)).resolves.toEqual({
+					signatureSecret: `signing-secret-of-${world.worldId}`,
+				});
+			},
+		);
+
+		it('gives no value to a credential type without a signing secret', async () => {
+			const { backend } = setup();
+			const world = await backend.openWorld(openInput);
+
+			await expect(world.credentialValues?.('githubApi')).resolves.toBeUndefined();
+		});
+
+		it('gives no value after the world closes', async () => {
+			const { backend } = setup();
+			const world = await backend.openWorld(openInput);
+			await backend.closeWorld(world.worldId);
+
+			await expect(world.credentialValues?.('slackApi')).resolves.toBeUndefined();
 		});
 	});
 });
