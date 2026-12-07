@@ -1429,7 +1429,12 @@ describe('WorkflowSettingsVue', () => {
 			await onSave('resolver-3');
 			await flushPromises();
 
-			await waitFor(() => expect(input).toHaveValue('New Resolver'));
+			// Query again: the field can replace its input element.
+			await waitFor(() =>
+				expect(
+					within(getByTestId('workflow-settings-credential-resolver')).getByRole('combobox'),
+				).toHaveValue('New Resolver'),
+			);
 		});
 
 		it('should close the resolver list on Escape and keep the dialog open', async () => {

@@ -891,6 +891,9 @@ function onErrorWorkflowSearchTerm(term: string) {
 
 const handleCreateNewResolver = async () => {
 	credentialResolverOpen.value = false;
+	// Closing through `open` skips the close step of the field. Remount it, so it drops
+	// the search text and shows the label of the resolver that onSave selects.
+	credentialResolverFieldKey.value += 1;
 	await nextTick();
 
 	openCreateModal({
@@ -1480,7 +1483,6 @@ onBeforeUnmount(() => {
 						</ElCol>
 						<ElCol :span="14" class="ignore-key-press-canvas">
 							<div :class="$style['credential-resolver-container']">
-								<!-- Clearing the field sends Escape. Stop it on the field so the dialog stays open. -->
 								<N8nCombobox2
 									:key="credentialResolverFieldKey"
 									v-model="selectedResolverId"
@@ -1494,7 +1496,6 @@ onBeforeUnmount(() => {
 									"
 									data-test-id="workflow-settings-credential-resolver"
 									@focusin="selectComboboxText"
-									@keydown.escape.stop
 								>
 									<template #item-label="{ item }">
 										<span
