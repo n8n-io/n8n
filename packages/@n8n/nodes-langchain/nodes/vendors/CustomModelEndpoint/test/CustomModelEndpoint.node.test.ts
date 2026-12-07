@@ -1,3 +1,4 @@
+import { loadOutputSchema } from 'n8n-core';
 import { createMockExecuteFunction } from 'n8n-nodes-base/test/nodes/Helpers';
 import { accumulateTokenUsage } from 'n8n-workflow';
 import type {
@@ -6,11 +7,13 @@ import type {
 	INodeExecutionData,
 	NodeOperationError,
 } from 'n8n-workflow';
+import path from 'node:path';
 import { OpenAI } from 'openai';
 import type { Mocked } from 'vitest';
 
 import { CustomModelEndpoint } from '../CustomModelEndpoint.node';
 
+import { CHAT_COMPLETIONS_FORMAT } from '@utils/custom-model-endpoint/descriptions';
 import {
 	createCustomModelEndpointConfig,
 	OPENAI_CREDENTIAL,
@@ -1039,6 +1042,96 @@ describe('CustomModelEndpoint', () => {
 			'Miscellaneous',
 			'Root Nodes',
 		]);
+	});
+
+	// The n8n Assistant mocks this node and the workflow SDK types it from these files, and
+	// nothing else compares them with a real run
+	describe('output schemas', () => {
+		type Schema = {
+			type?: string | string[];
+			required?: string[];
+			properties: Record<string, Schema>;
+		};
+
+		const jsonType = (value: unknown) =>
+			value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value;
+
+		const expectDeclaredType = (value: unknown, schema: Schema) => {
+			if (schema.type) expect([schema.type].flat()).toContain(jsonType(value));
+		};
+
+		it.each([
+			{
+				format: 'Chat Completions',
+				params: {},
+				bodies: [
+					answer(),
+					answer({
+						choices: [
+							{
+								message: {
+									content: null,
+									tool_calls: [
+										{ id: 'c1', type: 'function', function: { name: 'f', arguments: '{}' } },
+									],
+								},
+								finish_reason: 'tool_calls',
+							},
+						],
+					}),
+					answer({
+						choices: [{ message: { content: null, refusal: 'No.' }, finish_reason: null }],
+						usage: null,
+					}),
+				],
+			},
+			{
+				format: 'Responses',
+				params: RESPONSES,
+				bodies: [
+					responsesAnswer(),
+					responsesAnswer({
+						output: [{ type: 'function_call', call_id: 'c1', name: 'f', arguments: '{}' }],
+					}),
+					responsesAnswer({
+						status: null,
+						usage: null,
+						output: [{ type: 'message', content: [{ type: 'refusal', refusal: 'No.' }] }],
+					}),
+				],
+			},
+		])('emits $format items that its output schema describes', async ({ params, bodies }) => {
+			const schema = loadOutputSchema({
+				nodeDir: path.join(__dirname, '..'),
+				version: 1,
+				versionFallback: true,
+				parameters: params,
+				parameterDefaults: { apiFormat: CHAT_COMPLETIONS_FORMAT },
+			}) as Schema;
+			const client = params === RESPONSES ? responsesPost : create;
+			const emitted = new Set<string>();
+
+			for (const body of bodies) {
+				client.mockResolvedValue(body);
+				const [{ json: item }] = await run(params);
+
+				expect(Object.keys(item)).toEqual(expect.arrayContaining(schema.required ?? []));
+				for (const [key, value] of Object.entries(item)) {
+					expect(schema.properties).toHaveProperty(key);
+					expectDeclaredType(value, schema.properties[key]);
+					emitted.add(key);
+				}
+
+				// The gateway's body passes through: it may add fields, and a listed one keeps its type
+				const response = item.response as Record<string, unknown>;
+				for (const [key, declared] of Object.entries(schema.properties.response.properties)) {
+					if (key in response) expectDeclaredType(response[key], declared);
+				}
+			}
+
+			// A field the node no longer sends would otherwise stay in the schema
+			expect([...emitted].sort()).toEqual(Object.keys(schema.properties).sort());
+		});
 	});
 });
 
