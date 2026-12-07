@@ -126,7 +126,7 @@ export class ExecutionLimitsPublicController {
 	@ApiErrorResponse(404)
 	@ApiErrorResponse(503)
 	async getProjectExecutionUsage(
-		_req: AuthenticatedRequest,
+		_req: PublicApiRequest,
 		_res: Response,
 		@Param('projectId', projectIdParamSchema) projectId: string,
 	): Promise<ProjectExecutionUsageDto> {
