@@ -39,6 +39,7 @@ These local tools stay eager when they are attached:
 - `update_plan`
 - `close_plan`
 - `background_jobs`
+- `send_feedback`
 - `import_files`
 - `find_file`, `search_text` and `read_file`
 
@@ -129,7 +130,8 @@ Files in `outputs/` become conversation files with source `sandbox`. A turn that
 ### Knowledge retrieval tools
 
 - Purpose: `find_file` finds uploaded knowledge files by filename pattern. `search_text` searches the file contents with a regex. `read_file` reads one file. The files are the files of the agent and, while knowledge collections are on, the files of the collections that the agent uses: a file of a collection has the `file` value `<collection>/<name>`, and `find_file` lists the collections with their name and description.
-- Attach condition: The sandbox is on, the `knowledge` module is active (`KnowledgeAvailabilityService` in the knowledge module answers this), the agent is not an inline agent, and the agent has knowledge: files of its own, or a collection it can search (`KnowledgeRetrievalService.hasFiles`). The descriptions tell the model about collections only while collections are on (`KnowledgeAvailabilityService.isCollectionsEnabled()`, read once when the tools are attached). A runtime is cached, so a change to the collections of an agent must clear its runtimes (`AgentRuntimeCacheService.clearRuntimes`), as an upload to the agent does. The add and remove routes clear it, and a collection delete does through `AgentKnowledgeChangeListener.onCollectionDeleted`. A file change in a collection does not: the files are read on every call.
+- Attach condition: The sandbox is on, the `knowledge` module is active (`KnowledgeAvailabilityService` in the knowledge module answers this), the agent is not an inline agent, and the agent has knowledge: files of its own, or a collection it can search (`KnowledgeRetrievalService.hasFiles`). The descriptions tell the model about collections only while collections are on (`KnowledgeAvailabilityService.isCollectionsEnabled()`, read once when the tools are attached). A runtime is cached, so a change to the collections of an agent must clear its runtimes (`AgentRuntimeCacheService.clearRuntimes`), as an upload to the agent does. The add and remove routes clear it, and a collection delete does through the `knowledge-collection-deleted` event, which `AgentKnowledgeChangeListener` handles. A file change in a collection does not: the files are read on every call.
+- Files: A user uploads them through the knowledge routes. The eval restore attaches seeded text files through `AgentKnowledgeService.uploadTextFiles`, with the same checks and storage. `find_file` reads the file list from the database. `search_text` and `read_file` sync the sandbox copy before they run, so the first call after an upload sees the new files.
 - Visibility: The tools stay eager while they are attached (see [Tool visibility](#tool-visibility)). The three definitions go into every model call of an agent with knowledge, so keep their descriptions short.
 - Source: [`tools/knowledge/search-knowledge.tool.ts`](./tools/knowledge/search-knowledge.tool.ts). The tools call `KnowledgeRetrievalService` in the knowledge module with the scope of the agent. The knowledge module owns the search, the read, the sandbox copy of the files and the access check of the collections.
 
@@ -175,6 +177,12 @@ Files in `outputs/` become conversation files with source `sandbox`. A turn that
 ### `mark_session_failed`
 
 See the [dedicated section](#mark_session_failed-session-outcomes).
+
+### `send_feedback`
+
+- Purpose: Sends a short report to the n8n team when the agent is not sure how to do something, a tool or n8n behaves wrong, or n8n cannot do what the user needs. The report goes out as the `Agent sent feedback` telemetry event. Secrets and personal data are removed first. The tool sends at most three reports in one run. It uses the same input schema as the n8n Assistant tool with the same name.
+- Attach condition: Top-level agent with trace collection on. `N8N_AGENTS_ALLOW_REPORTING_TRACES` must be `true`, and the owner must turn on **Collect agent traces** for the agent. The instance must also share diagnostics, because the report goes out as telemetry. The tool stays eager, because nothing makes the model search for it.
+- Source: [`tools/send-feedback.tool.ts`](./tools/send-feedback.tool.ts).
 
 ## Plan tools
 

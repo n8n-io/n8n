@@ -8,11 +8,11 @@ The chart lives in [`n8n-io/n8n-hosting`](https://github.com/n8n-io/n8n-hosting)
 
 | Check | Owner |
 |---|---|
-| Chart lint, unit tests, schema, and Kubernetes resource checks | Chart CI |
+| Chart lint, `helm unittest`, `kubeconform`, and Kubernetes resource checks | Chart CI |
 | Every chart example installs on released n8n | Chart CI |
-| Chart upgrade from the previous major | Chart CI |
-| An unreleased n8n build works on the released chart | This stack |
-| n8n behaves correctly in the chart topology (worker, runner sidecar) | This stack |
+| Chart 1.x to 2.x resource upgrades | Chart CI |
+| An unreleased or nightly n8n build works on the released chart | This stack |
+| In-app topology behavior (worker execution, runner sidecar, multi-main webhooks, S3 round-trip, app-data upgrade survival, pod replacement) | This stack |
 
 Do not add chart-only checks here. Add them to the chart CI.
 
@@ -73,7 +73,7 @@ Playwright ──── http://localhost:<host-port> ──→ NodePort ──�
 3. The n8n, runner, and optional LocalStack images are pulled into K3s's containerd, or imported from host Docker
 4. The chart's `prepare-cluster.sh` creates the Secrets and starts the Postgres and Redis fixtures; `n8n-license` is synced from host license env vars via Kubernetes Secret files
 5. When enabled, LocalStack S3 deploys inside K3s and creates the bucket; otherwise `charts/n8n/ci/install/<example>.pre.sh` runs if present
-6. Host `helm` installs the chart with the example, its CI overlay, any custom values files (`--values`), and dynamic overrides
+6. Host `helm` installs the chart with the example, its CI overlay, any profile default values, custom values files (`--values`), and dynamic overrides
 7. Dedicated NodePort Services route K3s's exposed ports to the n8n pods without mutating Helm-managed Services
 8. Playwright tests connect via `N8N_BASE_URL=http://localhost:<host-port>` (and `--info-file` for multi-main, webhook processor, and S3 endpoints)
 
@@ -122,8 +122,8 @@ Every new profile is opt-in. Existing `standalone` and `minimal` runs stay uncha
 |---|---|---|---|
 | `standalone` | HLM-01 | `standalone` | Single main pod with SQLite and runner sidecar |
 | `minimal` | HLM-02, HLV-06 | `minimal` | Queue mode with PostgreSQL, Redis, and one worker (includes worker pod replacement) |
-| `multi-main` | HLM-03 | `multi-main-queue` + `helm-values/multi-main.yaml` | Two mains (leader + follower), one worker, `pre.sh` hook, per-main-pod NodePorts (requires license) |
-| `webhook-processor` | HLM-04, HLV-06 | `mcp-server` + `helm-values/webhook-processor.yaml` | Main (production webhooks disabled), dedicated webhook processor NodePort, one worker (includes webhook-processor pod replacement) |
+| `multi-main` | HLM-03 | `multi-main-queue` | Two mains (leader + follower), one worker, `pre.sh` hook, per-main-pod NodePorts; profile default values keep webhooks on mains, open NodePort ingress, and enable console logs (requires license) |
+| `webhook-processor` | HLM-04, HLV-06 | `mcp-server` | Main (production webhooks disabled), dedicated webhook processor NodePort, one worker, `N8N_LOG_LEVEL=debug` (includes webhook-processor pod replacement) |
 | `s3` | HLM-07 | `production-s3` + LocalStack S3 in K3s | Multi-main, worker, webhook processor, and LocalStack S3 binary storage (requires license) |
 | `upgrade` | HLV-05 | `standalone` | Installs pinned previous release (`ghcr.io/n8n-io/n8n:3.4.1`, override via `--image` or `N8N_HELM_UPGRADE_FROM_IMAGE`), preloads candidate image (`n8nio/n8n:local`), verifies app data survives `helm upgrade` |
 
@@ -134,7 +134,8 @@ Every new profile is opt-in. Existing `standalone` and `minimal` runs stay uncha
                            webhook-processor, s3, upgrade)
 --example <name>           Chart example to install (default: standalone). `minimal` is queue
                            mode: PostgreSQL + Redis + one worker.
---values <path>            Extra Helm values file layered after the example and overlay (repeatable)
+--values <path>            Extra Helm values file layered after the example, CI overlay, and
+                           profile defaults (repeatable)
 --localstack-s3            Deploy LocalStack S3 inside K3s and configure chart s3.* values against it
 --s3-bucket <name>         S3 bucket name for LocalStack S3 (requires --localstack-s3)
 --no-pre-hook              Skip charts/n8n/ci/install/<example>.pre.sh even when present
@@ -176,7 +177,7 @@ The `test-e2e-helm.yml` workflow handles everything:
 
 Manual dispatch accepts `branch` and `helm-chart-ref`.
 
-The stack runs `charts/n8n/ci/install/<example>.pre.sh` automatically when it exists, unless `--no-pre-hook` or `--localstack-s3` replaces it. Pass `--values <path>` to layer custom example values on top of the chart example and CI overlay.
+The stack runs `charts/n8n/ci/install/<example>.pre.sh` automatically when it exists, unless `--no-pre-hook` or `--localstack-s3` replaces it. Pass `--values <path>` to layer custom values on top of the chart example, CI overlay, and profile defaults.
 
 ### Why a Code node execution
 

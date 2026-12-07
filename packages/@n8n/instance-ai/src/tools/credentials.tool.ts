@@ -426,7 +426,7 @@ const setupCredentialsSchema = z.object({
 		.enum(['workflow', 'agent'])
 		.optional()
 		.describe(
-			'What the credentials are for. "workflow" (default) or "agent" for the Agent selected with agent_builder_select_agent. For an Agent, a credential is chosen without a card when the choice is clear (the managed credential with allowManaged, the Agent\'s chat channel credential, or the only credential of a service type), and the result `credentials` maps each type to { id, name } for `node.credentials`.',
+			'What the credentials are for. "workflow" (default) or "agent" for the Agent selected with agent_builder_select_agent. For an Agent, a credential is chosen without a card when the choice is clear (the managed credential with allowManaged, the Agent\'s chat channel credential, or the only credential of a service type), and the result `credentials` maps each type to { id, name } for `node.credentials`. An Agent can use only the credentials of its project, so the card does not offer the user\'s personal credentials, which a workflow in the same project can use. If the user expects a personal credential, tell them to share it with the project.',
 		),
 	workflowId: z
 		.string()
@@ -721,7 +721,39 @@ async function handleSearchTypes(context: InstanceAiContext, input: SearchTypesI
 		};
 	}
 
-	return { results };
+	// Surface existing credentials on each matching type so callers see which
+	// auth variant is already connected without a separate lookup per type.
+	const existingByType = new Map<string, Array<{ id: string; name: string }>>();
+	try {
+		const stored = await context.credentialService.list(
+			context.projectId ? { projectId: context.projectId } : undefined,
+		);
+		for (const credential of stored) {
+			const group = existingByType.get(credential.type);
+			const entry = { id: credential.id, name: credential.name };
+			if (group) group.push(entry);
+			else existingByType.set(credential.type, [entry]);
+		}
+	} catch {
+		// Soft signal — return the matching types even if listing existing credentials fails.
+	}
+
+	const enrichedResults = results.map((result) => {
+		const existing = existingByType.get(result.type);
+		return existing?.length ? { ...result, existingCredentials: existing } : result;
+	});
+	const typesWithExisting = enrichedResults
+		.filter((result) => 'existingCredentials' in result)
+		.map((result) => result.type);
+
+	return {
+		results: enrichedResults,
+		...(typesWithExisting.length === 1
+			? {
+					guidance: `Existing credentials already exist for ${typesWithExisting[0]}. Unless the user explicitly asked for a new credential or named another auth type, prefer ${typesWithExisting[0]} and omit requireUserSelection so setup can reuse it.`,
+				}
+			: {}),
+	};
 }
 
 /**

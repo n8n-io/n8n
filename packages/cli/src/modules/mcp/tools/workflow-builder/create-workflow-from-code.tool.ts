@@ -46,6 +46,7 @@ import {
 	buildUninstalledNodeWarnings,
 	type FindUninstalledNodeTypes,
 } from './uninstalled-node-warnings';
+import { toStoredPinData } from './workflow-operations';
 import type { McpPostSaveMetricsService } from '../../mcp-post-save-metrics.service';
 import { USER_CALLED_MCP_TOOL_EVENT } from '../../mcp.constants';
 import type { ToolDefinition, UserCalledMCPToolEventPayload } from '../../mcp.types';
@@ -433,7 +434,7 @@ export const createCreateWorkflowFromCodeTool = (
 				connections: workflowJson.connections,
 				nodeGroups: workflowJson.nodeGroups ?? [],
 				settings: { ...workflowJson.settings, executionOrder: 'v1', availableInMCP: true },
-				pinData: workflowJson.pinData,
+				pinData: workflowJson.pinData ? toStoredPinData(workflowJson.pinData) : undefined,
 				meta: { ...workflowJson.meta, aiBuilderAssisted: true, builderVariant: 'mcp' },
 			});
 

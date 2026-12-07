@@ -48,6 +48,7 @@ export type ExportPackageFields = Partial<ExportPackageRequestDto>;
 /** True per-entity counts of what ended up in an exported package. */
 export interface ExportPackageCounts {
 	preferences?: number;
+	skills?: number;
 	/** Older servers can omit Agent and project counts. */
 	agents?: number;
 	projects?: number;
@@ -844,6 +845,8 @@ export class N8nClient {
 		if (fields.preferenceIds?.length) body.preferenceIds = fields.preferenceIds;
 		if (fields.includePreferences !== undefined)
 			body.includePreferences = fields.includePreferences;
+		if (fields.skillIds?.length) body.skillIds = fields.skillIds;
+		if (fields.includeSkills) body.includeSkills = true;
 		if (fields.agentIds?.length) body.agentIds = fields.agentIds;
 		if (fields.workflowIds?.length) body.workflowIds = fields.workflowIds;
 		if (fields.folderIds?.length) body.folderIds = fields.folderIds;
@@ -889,6 +892,8 @@ export class N8nClient {
 			form.append('deletedPreferenceIds', JSON.stringify(fields.deletedPreferenceIds));
 		for (const [key, value] of Object.entries(fields)) {
 			if (typeof value === 'string' && value !== '') form.append(key, value);
+			if ((key === 'skillIds' || key === 'deletedSkillIds') && Array.isArray(value))
+				form.append(key, JSON.stringify(value));
 		}
 		return await this.request<ImportResultDto>('POST', '/n8n-packages/import', {
 			formData: form,
@@ -920,6 +925,10 @@ export class N8nClient {
 		if (fields.deletedWorkflowIds !== undefined) {
 			form.append('deletedWorkflowIds', JSON.stringify(fields.deletedWorkflowIds));
 		}
+		if (fields.selectedSkillIds !== undefined)
+			form.append('selectedSkillIds', JSON.stringify(fields.selectedSkillIds));
+		if (fields.deletedSkillIds !== undefined)
+			form.append('deletedSkillIds', JSON.stringify(fields.deletedSkillIds));
 		return await this.request<ImportResultDto>('POST', '/n8n-packages/import-selection', {
 			formData: form,
 		});

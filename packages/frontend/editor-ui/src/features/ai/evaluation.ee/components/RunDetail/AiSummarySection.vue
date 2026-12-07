@@ -7,16 +7,16 @@
 //      the cached summary.
 //   3. A regenerate-on-demand action wired to the refresh affordance below.
 import { useI18n } from '@n8n/i18n';
-import { N8nHeading, N8nText } from '@n8n/design-system';
+import { N8nText } from '@n8n/design-system';
 
 const locale = useI18n();
 </script>
 
 <template>
 	<section :class="$style.container" data-test-id="ai-summary-section">
-		<N8nHeading size="medium" :class="$style.title">
+		<N8nText step="md" :class="$style.title">
 			{{ locale.baseText('evaluation.runDetail.aiSummary.title') }}
-		</N8nHeading>
+		</N8nText>
 		<N8nText size="medium" :class="$style.placeholder">
 			{{ locale.baseText('evaluation.runDetail.aiSummary.placeholder') }}
 		</N8nText>

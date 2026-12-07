@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { N8nHeading } from '@n8n/design-system';
+import { N8nText } from '@n8n/design-system';
 
 defineProps<{
 	title: string;
@@ -9,7 +9,7 @@ defineProps<{
 <template>
 	<div :class="$style.block">
 		<div :class="$style.header">
-			<N8nHeading tag="h3" size="small" color="text-base">{{ title }}</N8nHeading>
+			<N8nText tag="h3" step="sm" color="text-base">{{ title }}</N8nText>
 		</div>
 		<div :class="$style.content">
 			<slot></slot>

@@ -9,6 +9,7 @@ import type {
 	ProjectTypeAccessResponse,
 	TypeAccessChange,
 	TypeProjectAccessResponse,
+	TypeProjectPoliciesResponse,
 } from '@n8n/api-types';
 import { EventService, loginIdOf, ProjectNotFoundError } from '@n8n/backend-services';
 import { ProjectRepository, TransactionRunner, type OperationContext } from '@n8n/db';
@@ -39,11 +40,17 @@ import {
 	type ProjectEffectivePolicy,
 } from './effective-policy';
 import type { ListTypes } from './listed-node-types';
-import { loadedCheckFor, packageResolverFor, policedTypeFor } from './package-resolver';
+import {
+	knownTypeNamesFor,
+	loadedCheckFor,
+	packageResolverFor,
+	policedTypeFor,
+} from './package-resolver';
 import { applyAccessChanges } from './policy-access-changes';
 import {
 	evaluateComposedType,
 	evaluateRules,
+	isProjectAllowBlocked,
 	orderedAttachments,
 	type ComposedVerdict,
 	type PolicedType,
@@ -56,6 +63,12 @@ export type { EffectivePolicy } from './effective-policy';
 
 /** A fixed order, so that two writers always lock the scope rows in the same order. */
 const PROJECT_POLICY_KINDS = [NODE_TYPES_KIND, CREDENTIAL_TYPES_KIND] as const;
+
+/** The saved policy that `PATCH .../access` returns next to the access of its types. */
+export type AccessWritePolicy = Pick<
+	EffectivePolicy,
+	'scopeId' | 'rules' | 'defaultAction' | 'version'
+> & { readonly warnings: readonly PolicyRuleWarning[] };
 
 /** One attachment slot as the API accepts it, before the scope it belongs to is known. */
 export type AttachmentInput = {
@@ -378,20 +391,69 @@ export class TypeAvailabilityPolicyService {
 		return scope;
 	}
 
-	/**
-	 * Rejects a rule that is malformed for this kind. A rule that only names something not
-	 * loaded saves, and comes back as a `notLoaded` warning.
-	 */
-	private validateAndLintRules(kind: string, rules: readonly PolicyRule[]): PolicyRuleWarning[] {
+	/** Rejects a rule that is malformed for this kind. */
+	private assertRulesValid(kind: string, rules: readonly PolicyRule[]): void {
 		assertNoCredentialOnlyPackageRules(rules);
 		assertNoCredentialOnlyNodeRules(kind, rules);
 		assertExtendsSelectorsValid(kind, rules);
+	}
+
+	/**
+	 * A rule that only names something not loaded saves, and comes back as a `notLoaded`
+	 * warning. Pass `instance` for a project scope to also find allow rules it denies.
+	 */
+	private lintRules(
+		kind: string,
+		rules: readonly PolicyRule[],
+		instance: EffectivePolicy | null,
+	): PolicyRuleWarning[] {
+		const resolvePackage = packageResolverFor(kind, this.loadNodesAndCredentials);
 
 		return lintPolicyRules(rules, {
-			resolvePackage: packageResolverFor(kind, this.loadNodesAndCredentials),
+			resolvePackage,
 			policedType: policedTypeFor(kind, this.nodeTypes, this.loadNodesAndCredentials),
 			isLoaded: loadedCheckFor(kind, this.nodeTypes, this.loadNodesAndCredentials),
+			instance: instance
+				? {
+						isDenied: (type) =>
+							evaluateRules(instance.rules, instance.defaultAction, type, resolvePackage).action ===
+							'deny',
+						typeNames: knownTypeNamesFor(kind, this.loadNodesAndCredentials),
+						instanceTypeNames: instance.rules.flatMap(({ selector }) =>
+							selector.kind === 'name' ? [selector.value] : [],
+						),
+					}
+				: undefined,
 		});
+	}
+
+	/**
+	 * The instance policy that a project's rules are linted against. Uncached, like every admin
+	 * read. Skipped for instance scope and for rules with no `allow`, which cannot be blocked.
+	 * The read is outside the write transaction, so warnings can lag the instance by one concurrent write.
+	 */
+	private async readInstanceForLint(
+		kind: string,
+		projectId: string | null,
+		rules: readonly PolicyRule[],
+	): Promise<EffectivePolicy | null> {
+		if (projectId === null || !rules.some((rule) => rule.action === 'allow')) return null;
+
+		return await this.getEffectivePolicy(kind, null);
+	}
+
+	/**
+	 * The scope's effective policy with the warnings that a save of the same rules returns.
+	 * It does not validate the rules: a read must not reject what is stored.
+	 */
+	async getEffectivePolicyWithWarnings(
+		kind: string,
+		projectId: string | null,
+	): Promise<EffectivePolicy & { warnings: readonly PolicyRuleWarning[] }> {
+		const effective = await this.getEffectivePolicy(kind, projectId);
+		const instance = await this.readInstanceForLint(kind, projectId, effective.rules);
+
+		return { ...effective, warnings: this.lintRules(kind, effective.rules, instance) };
 	}
 
 	async createPolicyDocument(
@@ -400,7 +462,8 @@ export class TypeAvailabilityPolicyService {
 		updatedBy: string,
 		ctx: OperationContext = {},
 	): Promise<PolicyDocumentWrite> {
-		const warnings = this.validateAndLintRules(kind, rules);
+		this.assertRulesValid(kind, rules);
+		const warnings = this.lintRules(kind, rules, null);
 
 		const policy = await this.policyRepository.createPolicy({ kind, rules, updatedBy }, {});
 
@@ -435,7 +498,8 @@ export class TypeAvailabilityPolicyService {
 		updatedBy: string,
 		ctx: OperationContext = {},
 	): Promise<PolicyDocumentWrite> {
-		const warnings = this.validateAndLintRules(kind, rules);
+		this.assertRulesValid(kind, rules);
+		const warnings = this.lintRules(kind, rules, null);
 
 		const result = await this.transactionRunner.run({}, async (ctx) => {
 			let scopesChanged = false;
@@ -771,10 +835,13 @@ export class TypeAvailabilityPolicyService {
 		version: number;
 		rules: PolicyRule[];
 		warnings: readonly PolicyRuleWarning[];
+		policy: EffectivePolicy;
 	}> {
 		assertNoDelegateAtProjectScope(projectId, input.defaultAction, input.rules);
-		const warnings = this.validateAndLintRules(kind, input.rules);
+		this.assertRulesValid(kind, input.rules);
 		await this.assertTeamProject(projectId);
+		const instance = await this.readInstanceForLint(kind, projectId, input.rules);
+		const warnings = this.lintRules(kind, input.rules, instance);
 
 		const result = await this.transactionRunner.run({}, async (ctx) => {
 			const scope = await this.scopeRepository.findScopeByKindAndProject(
@@ -863,6 +930,7 @@ export class TypeAvailabilityPolicyService {
 			let documentAfter: { rules: readonly PolicyRule[]; version: number };
 			let documentCreated: boolean;
 			let policyId: string;
+			let attachmentAfter: PolicyAttachment;
 
 			if (existingDocument) {
 				documentBefore = { rules: existingDocument.rules, version: existingDocument.version };
@@ -881,6 +949,7 @@ export class TypeAvailabilityPolicyService {
 				documentAfter = { rules: updated.rules, version: updated.version };
 				documentCreated = false;
 				policyId = existingDocument.id;
+				attachmentAfter = { ...existingAttachments[0], rules: updated.rules };
 			} else {
 				const created = await this.policyRepository.createPolicy(
 					{ kind, rules: input.rules, updatedBy },
@@ -890,11 +959,9 @@ export class TypeAvailabilityPolicyService {
 				documentCreated = true;
 				policyId = created.id;
 
-				await this.attachmentRepository.replaceAttachmentsForScope(
-					scopeId,
-					[{ policyId, priority: 0, isFloor: false }],
-					ctx,
-				);
+				const attachment = { policyId, priority: 0, isFloor: false };
+				await this.attachmentRepository.replaceAttachmentsForScope(scopeId, [attachment], ctx);
+				attachmentAfter = { ...attachment, rules: created.rules };
 			}
 
 			// One accepted write moves the version by exactly one. The insert and
@@ -918,6 +985,9 @@ export class TypeAvailabilityPolicyService {
 				documentAfter,
 				documentCreated,
 				policyId,
+				policyAfter: toEffectivePolicy({ id: scopeId, kind, projectId, ...scopeAfter }, [
+					attachmentAfter,
+				]),
 			};
 		});
 
@@ -974,6 +1044,7 @@ export class TypeAvailabilityPolicyService {
 			version: result.scopeAfter.version,
 			rules: [...result.documentAfter.rules],
 			warnings,
+			policy: result.policyAfter,
 		};
 	}
 
@@ -1006,12 +1077,16 @@ export class TypeAvailabilityPolicyService {
 
 		// A write moves the version, which fails the next write of every admin who read the old one.
 		if (isDeepStrictEqual(rules, effective.rules)) {
+			this.assertRulesValid(kind, rules);
+			const instance = await this.readInstanceForLint(kind, projectId, rules);
+
 			return {
 				scopeId: effective.scopeId,
 				defaultAction: effective.defaultAction,
 				version: effective.version,
 				rules,
-				warnings: this.validateAndLintRules(kind, rules),
+				warnings: this.lintRules(kind, rules, instance),
+				policy: effective,
 			};
 		}
 
@@ -1095,15 +1170,49 @@ export class TypeAvailabilityPolicyService {
 		listTypes: ListTypes = (types) => types,
 	): Promise<InstanceTypeAccessResponse> {
 		const effective = await this.getEffectivePolicy(kind, null);
+
+		return this.instanceAccessOf(kind, effective, typeNames, listTypes);
+	}
+
+	/**
+	 * `setTypeAccess` on the instance policy, plus the access of each type under the version that
+	 * the write left. The access comes from what was written, not from a new read, which can return
+	 * a newer version of another admin.
+	 */
+	async setInstanceTypeAccess(
+		kind: string,
+		changes: readonly TypeAccessChange[],
+		expectedVersion: number,
+		updatedBy: string,
+		typeNames: readonly string[],
+		listTypes: ListTypes = (types) => types,
+	) {
+		const { policy, ...result } = await this.setTypeAccess(
+			kind,
+			null,
+			changes,
+			expectedVersion,
+			updatedBy,
+		);
+
+		return { ...result, access: this.instanceAccessOf(kind, policy, typeNames, listTypes) };
+	}
+
+	private instanceAccessOf(
+		kind: string,
+		instance: EffectivePolicy,
+		typeNames: readonly string[],
+		listTypes: ListTypes,
+	): InstanceTypeAccessResponse {
 		const readInstanceAccess = this.instanceAccessReader(kind);
 
 		return {
-			scopeId: effective.scopeId,
-			version: effective.version,
-			defaultAction: effective.defaultAction,
+			scopeId: instance.scopeId,
+			version: instance.version,
+			defaultAction: instance.defaultAction,
 			types: listTypes(
-				typeNames.map((name) => readInstanceAccess(effective, name)),
-				effective.rules,
+				typeNames.map((name) => readInstanceAccess(instance, name)),
+				instance.rules,
 			),
 		};
 	}
@@ -1163,7 +1272,6 @@ export class TypeAvailabilityPolicyService {
 	 *
 	 * A type has a row when `listTypes` lists it for the instance policy alone or for the project
 	 * policy alone, so a project rule on a hidden type or a tool variant keeps a row to undo it.
-	 * Each scope is listed with its own rules, because rule ids are unique only in one scope.
 	 *
 	 * A personal project gets the instance rows, like `getEffectivePolicy`, not the write error.
 	 */
@@ -1180,6 +1288,42 @@ export class TypeAvailabilityPolicyService {
 			this.getEffectivePolicy(kind, projectId),
 		]);
 
+		return this.projectAccessOf(kind, instance, project, typeNames, listTypes);
+	}
+
+	async setProjectTypeAccess(
+		kind: string,
+		projectId: string,
+		changes: readonly TypeAccessChange[],
+		expectedVersion: number,
+		updatedBy: string,
+		typeNames: readonly string[],
+		listTypes: ListTypes = (types) => types,
+	) {
+		// Read before the write, so that a failed read does not report an error for a saved change.
+		const instance = await this.getEffectivePolicy(kind, null);
+		const { policy, ...result } = await this.setTypeAccess(
+			kind,
+			projectId,
+			changes,
+			expectedVersion,
+			updatedBy,
+		);
+
+		return {
+			...result,
+			access: this.projectAccessOf(kind, instance, policy, typeNames, listTypes),
+		};
+	}
+
+	/** Each scope is listed with its own rules, because rule ids are unique only in one scope. */
+	private projectAccessOf(
+		kind: string,
+		instance: EffectivePolicy,
+		project: EffectivePolicy,
+		typeNames: readonly string[],
+		listTypes: ListTypes,
+	): ProjectTypeAccessResponse {
 		const composeVerdicts = this.verdictComposer(kind, typeNames);
 		const listedFor = (scope: EffectivePolicy) =>
 			listTypes(composeVerdicts(scope, unconfiguredScope(kind, null)), scope.rules).map(
@@ -1190,6 +1334,8 @@ export class TypeAvailabilityPolicyService {
 			kind,
 			typeNames.filter((name) => listed.has(name)),
 		)(instance, project);
+		const policedType = policedTypeFor(kind, this.nodeTypes, this.loadNodesAndCredentials);
+		const resolvePackage = packageResolverFor(kind, this.loadNodesAndCredentials);
 
 		return {
 			instanceVersion: instance.version,
@@ -1200,6 +1346,7 @@ export class TypeAvailabilityPolicyService {
 				scope,
 				matchedRuleId,
 				optInAvailable,
+				blockedAllow: isProjectAllowBlocked(instance, project, policedType(name), resolvePackage),
 			})),
 		};
 	}
@@ -1337,15 +1484,11 @@ export class TypeAvailabilityPolicyService {
 		listTypes: ListTypes = (verdicts) => verdicts,
 		projectId?: string,
 	): Promise<ProjectPolicyKindSummaries> {
-		const [instance, projects] = await Promise.all([
-			this.getEffectivePolicy(kind, null),
-			this.readProjectScopes(kind, projectId),
-		]);
-
-		const withoutProjectPolicy = listTypes(
-			this.verdictComposer(kind, typeNames)(instance, unconfiguredScope(kind, null)),
-			instance.rules,
-		);
+		const {
+			instance,
+			projects,
+			listed: withoutProjectPolicy,
+		} = await this.readListedPolicies(kind, typeNames, listTypes, projectId);
 		const composeVerdicts = this.verdictComposer(
 			kind,
 			withoutProjectPolicy.map((verdict) => verdict.name),
@@ -1375,12 +1518,104 @@ export class TypeAvailabilityPolicyService {
 						project.projectId,
 						{
 							updatedAt: project.updatedAt,
-							summary: { restricted, optedIn, effective: effectiveCounts(verdicts) },
+							summary: {
+								restricted,
+								optedIn,
+								effective: effectiveCounts(verdicts),
+								version: project.version,
+							},
 						},
 					];
 				}),
 			),
 		};
+	}
+
+	/**
+	 * For each listed type, the team projects whose own policy restricts it or opts in to it. A
+	 * restriction ignores the instance policy, and an opt-in needs an instance `delegate`. See the
+	 * README for why. Reads the database, not the snapshot, so a project policy shows right after
+	 * it is saved.
+	 */
+	async getProjectPoliciesByType(
+		kind: string,
+		typeNames: readonly string[],
+		listTypes: ListTypes = (verdicts) => verdicts,
+	): Promise<TypeProjectPoliciesResponse> {
+		const [{ projects, listed }, allTeamProjects] = await Promise.all([
+			this.readListedPolicies(kind, typeNames, listTypes),
+			this.projectRepository.findTeamProjects(),
+		]);
+		const teamProjects = allTeamProjects.sort(
+			(a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
+		);
+		const result: TypeProjectPoliciesResponse = {
+			projects: Object.fromEntries(
+				teamProjects.map(({ id, name, icon }) => [id, { projectId: id, name, icon }]),
+			),
+			types: {},
+		};
+
+		const scopeByProjectId = new Map(projects.map((scope) => [scope.projectId, scope]));
+		// A scope with no rules and an allow default can neither restrict nor opt in.
+		const teamScopes = teamProjects.flatMap(({ id }) => {
+			const scope = scopeByProjectId.get(id);
+			const decides = scope && (scope.rules.length > 0 || scope.defaultAction !== 'allow');
+			return decides ? [{ scope, projectId: id }] : [];
+		});
+		if (teamScopes.length === 0) return result;
+
+		const resolvePackage = packageResolverFor(kind, this.loadNodesAndCredentials);
+		const policedType = policedTypeFor(kind, this.nodeTypes, this.loadNodesAndCredentials);
+
+		// `optInAvailable` on the verdict without a project policy means the instance delegates.
+		for (const { name, optInAvailable } of listed) {
+			const type = policedType(name);
+			const restrictedBy: string[] = [];
+			const optedInBy: string[] = [];
+
+			for (const { scope, projectId } of teamScopes) {
+				const { action, matchedRuleId } = evaluateRules(
+					scope.rules,
+					scope.defaultAction,
+					type,
+					resolvePackage,
+				);
+				// Like enforcement, treat any verdict but `allow` as a restriction.
+				if (action !== 'allow') restrictedBy.push(projectId);
+				else if (optInAvailable && matchedRuleId !== null) optedInBy.push(projectId);
+			}
+
+			if (restrictedBy.length > 0 || optedInBy.length > 0) {
+				result.types[name] = { restrictedBy, optedInBy };
+			}
+		}
+
+		return result;
+	}
+
+	/**
+	 * The instance policy, the project scopes, and the types an admin page lists: `listTypes` picks
+	 * them from the verdicts of a project without a policy. `projectId` limits `projects` to that
+	 * one project.
+	 */
+	private async readListedPolicies(
+		kind: string,
+		typeNames: readonly string[],
+		listTypes: ListTypes,
+		projectId?: string,
+	) {
+		const [instance, projects] = await Promise.all([
+			this.getEffectivePolicy(kind, null),
+			this.readProjectScopes(kind, projectId),
+		]);
+
+		const listed = listTypes(
+			this.verdictComposer(kind, typeNames)(instance, unconfiguredScope(kind, null)),
+			instance.rules,
+		);
+
+		return { instance, projects, listed };
 	}
 
 	private async readProjectScopes(

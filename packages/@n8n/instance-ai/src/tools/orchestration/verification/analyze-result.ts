@@ -302,6 +302,7 @@ function creditsCoverFailingNode(
 function classifyVerificationFailure(
 	error: string | undefined,
 	status: string | undefined,
+	cancelled: boolean | undefined,
 	buildOutcome: WorkflowBuildOutcome,
 	nodeErrors: ExecutionNodeError[],
 	lastNodeExecuted: string | undefined,
@@ -368,6 +369,16 @@ function classifyVerificationFailure(
 			reason: 'external_service_or_timeout',
 			guidance:
 				'Workflow submitted successfully, but verification is blocked by an external service or timeout. Stop code edits and explain the blocker to the user.',
+		});
+	}
+
+	if (cancelled) {
+		return createRemediation({
+			category: 'blocked',
+			shouldEdit: false,
+			reason: 'execution_cancelled',
+			guidance:
+				'Workflow submitted successfully, but the verification run was cancelled before it finished. Stop code edits and tell the user that the run was cancelled.',
 		});
 	}
 
@@ -658,6 +669,7 @@ export function analyzeVerificationResult(args: {
 				errorMessage,
 				// Only escalate a clean status; 'waiting' must keep its needs_setup routing.
 				nodeErrors.length > 0 && result.status === 'success' ? 'error' : result.status,
+				result.cancelled,
 				buildOutcome,
 				nodeErrors,
 				result.lastNodeExecuted,

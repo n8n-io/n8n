@@ -5948,9 +5948,17 @@ describe('AgentRuntime — concurrent tool execution', () => {
 		const result = await runtime.generate('run tools');
 
 		expect(result.finishReason).toBe('stop');
-		// Successful tool call is recorded in toolCalls summary
+		// Successful and failed tool calls are both recorded in toolCalls summary
 		expect(result.toolCalls).toBeDefined();
 		expect(result.toolCalls!.some((tc) => tc.tool === 'success_tool')).toBe(true);
+		expect(result.toolCalls).toContainEqual(
+			expect.objectContaining({
+				tool: 'error_tool',
+				input: {},
+				output: undefined,
+				error: 'Error: tool failed',
+			}),
+		);
 	});
 
 	it('toolName is stored in pendingToolCalls and accessible without findToolName', async () => {
@@ -8555,8 +8563,9 @@ describe('reasoning', () => {
 
 		const callArgs = generateText.mock.calls[0][0] as Record<string, unknown>;
 		expect(callArgs.reasoning).toBe('high');
+		// The call-level cache marker moves to the last message, so no Anthropic option is left.
 		expect((callArgs.providerOptions as Record<string, Record<string, unknown>>).anthropic).toEqual(
-			{ cacheControl: { type: 'ephemeral' } },
+			{},
 		);
 	});
 

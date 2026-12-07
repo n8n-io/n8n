@@ -148,6 +148,7 @@ onMounted(async () => {
 			:incomplete="incomplete"
 			:connect-model-only="composeFastPath"
 			:return-visit="returnVisit"
+			:turn-off-locked="store.isEnvManagedSwitch('enabled')"
 			:model-value="modelValue"
 			:sandbox-value="sandboxValue"
 			:search-value="searchValue"

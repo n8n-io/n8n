@@ -5,6 +5,7 @@ import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type {
 	IAllExecuteFunctions,
 	ICredentialDataDecryptedObject,
+	IDataObject,
 	INode,
 	INodeExecutionData,
 	ITriggerResponse,
@@ -20,6 +21,7 @@ import {
 	LoggerProxy,
 	NodeApiError,
 	NodeOperationError,
+	ObservableObject,
 	TriggerCloseError,
 	WorkflowActivationError,
 	WorkflowDeactivationError,
@@ -164,6 +166,7 @@ describe('ActiveWorkflowTriggers', () => {
 					additionalData,
 					mode,
 					activation,
+					expect.any(Function),
 				);
 			});
 
@@ -245,6 +248,7 @@ describe('ActiveWorkflowTriggers', () => {
 					additionalData,
 					mode,
 					activation,
+					expect.any(Function),
 				);
 				expect(scheduledTaskManager.register).toHaveBeenCalled();
 				expect(triggersAndPollers.runPollFunction).toHaveBeenCalledWith(
@@ -1163,6 +1167,7 @@ describe('ActiveWorkflowTriggers', () => {
 				additionalData,
 				mode,
 				activation,
+				expect.any(Function),
 			);
 			expect(activeWorkflowTriggers.isActive(workflowId)).toBe(true);
 		});
@@ -1179,6 +1184,324 @@ describe('ActiveWorkflowTriggers', () => {
 
 			await activeWorkflowTriggers.removeTriggers(workflowId, new Set(['a', 'b']));
 			expect(activeWorkflowTriggers.isActive(workflowId)).toBe(false);
+		});
+
+		it('closes the stored trigger response before a node starts again', async () => {
+			const events: string[] = [];
+			const firstResponse: ITriggerResponse = {
+				closeFunction: vi.fn(async () => {
+					events.push('close-first');
+				}),
+			};
+			const secondResponse: ITriggerResponse = { closeFunction: vi.fn() };
+			workflow.getTriggerNodes.mockReturnValue([triggerNodeA]);
+			workflow.getPollNodes.mockReturnValue([]);
+			triggersAndPollers.runTriggerFunction.mockResolvedValueOnce(firstResponse);
+			await addTriggers(['a']);
+			triggersAndPollers.runTriggerFunction.mockImplementationOnce(async () => {
+				events.push('start-second');
+				return secondResponse;
+			});
+
+			await addTriggers(['a']);
+
+			expect(events).toEqual(['close-first', 'start-second']);
+			expect(secondResponse.closeFunction).not.toHaveBeenCalled();
+		});
+
+		it('does not start a node again when closing its stored response fails', async () => {
+			const firstResponse: ITriggerResponse = {
+				closeFunction: vi.fn().mockRejectedValue(new Error('close failed')),
+			};
+			workflow.getTriggerNodes.mockReturnValue([triggerNodeA]);
+			workflow.getPollNodes.mockReturnValue([]);
+			triggersAndPollers.runTriggerFunction.mockResolvedValue(firstResponse);
+			await addTriggers(['a']);
+
+			await expect(addTriggers(['a'])).rejects.toThrow(WorkflowActivationError);
+			expect(triggersAndPollers.runTriggerFunction).toHaveBeenCalledTimes(1);
+			expect(activeWorkflowTriggers.get(workflowId)?.get('a')).toBe(firstResponse);
+		});
+
+		it('starts a node again when its stored response fails to close with a TriggerCloseError', async () => {
+			const firstResponse: ITriggerResponse = {
+				closeFunction: vi
+					.fn()
+					.mockRejectedValue(new TriggerCloseError(triggerNodeA, { level: 'warning' })),
+			};
+			const secondResponse: ITriggerResponse = { closeFunction: vi.fn() };
+			workflow.getTriggerNodes.mockReturnValue([triggerNodeA]);
+			workflow.getPollNodes.mockReturnValue([]);
+			triggersAndPollers.runTriggerFunction
+				.mockResolvedValueOnce(firstResponse)
+				.mockResolvedValueOnce(secondResponse);
+			await addTriggers(['a']);
+
+			await addTriggers(['a']);
+
+			expect(activeWorkflowTriggers.get(workflowId)?.get('a')).toBe(secondResponse);
+		});
+
+		it('reports a trigger registration as replaced once its node starts again', async () => {
+			workflow.getTriggerNodes.mockReturnValue([triggerNodeA]);
+			workflow.getPollNodes.mockReturnValue([]);
+			triggersAndPollers.runTriggerFunction.mockResolvedValue({ closeFunction: vi.fn() });
+			await addTriggers(['a']);
+			await addTriggers(['a']);
+
+			const [isFirstCurrent, isSecondCurrent] =
+				triggersAndPollers.runTriggerFunction.mock.calls.map((call) => call[6]);
+
+			expect(isFirstCurrent?.()).toBe(false);
+			expect(isSecondCurrent?.()).toBe(true);
+		});
+
+		it('reports a trigger registration as not current once its node is removed', async () => {
+			workflow.getTriggerNodes.mockReturnValue([triggerNodeA]);
+			workflow.getPollNodes.mockReturnValue([]);
+			triggersAndPollers.runTriggerFunction.mockResolvedValue({ closeFunction: vi.fn() });
+			await addTriggers(['a']);
+			const isCurrent = triggersAndPollers.runTriggerFunction.mock.calls[0][6];
+
+			await activeWorkflowTriggers.removeTriggers(workflowId, new Set(['a']));
+
+			expect(isCurrent?.()).toBe(false);
+		});
+
+		it('reports a trigger registration as not current, and keeps its node registered, while its close is pending', async () => {
+			const response: ITriggerResponse = { closeFunction: async () => await new Promise(() => {}) };
+			workflow.getTriggerNodes.mockReturnValue([triggerNodeA]);
+			workflow.getPollNodes.mockReturnValue([]);
+			triggersAndPollers.runTriggerFunction.mockResolvedValue(response);
+			await addTriggers(['a']);
+			const isCurrent = triggersAndPollers.runTriggerFunction.mock.calls[0][6];
+
+			void activeWorkflowTriggers.removeTriggers(workflowId, new Set(['a']));
+
+			expect(isCurrent?.()).toBe(false);
+			expect(activeWorkflowTriggers.get(workflowId)?.get('a')).toBe(response);
+		});
+
+		it('keeps a trigger registration current when its close fails', async () => {
+			const response: ITriggerResponse = {
+				closeFunction: vi.fn().mockRejectedValue(new Error('close failed')),
+			};
+			workflow.getTriggerNodes.mockReturnValue([triggerNodeA]);
+			workflow.getPollNodes.mockReturnValue([]);
+			triggersAndPollers.runTriggerFunction.mockResolvedValue(response);
+			await addTriggers(['a']);
+			const isCurrent = triggersAndPollers.runTriggerFunction.mock.calls[0][6];
+
+			await expect(
+				activeWorkflowTriggers.removeTriggers(workflowId, new Set(['a'])),
+			).rejects.toThrow();
+
+			expect(isCurrent?.()).toBe(true);
+		});
+
+		it('does not make an older registration current again when its late close fails after a newer one replaced it', async () => {
+			let failClose = () => {};
+			const oldResponse: ITriggerResponse = {
+				closeFunction: async () =>
+					await new Promise<void>(
+						(_, reject) => (failClose = () => reject(new Error('close failed'))),
+					),
+			};
+			workflow.getTriggerNodes.mockReturnValue([triggerNodeA]);
+			workflow.getPollNodes.mockReturnValue([]);
+			triggersAndPollers.runTriggerFunction.mockResolvedValueOnce(oldResponse);
+			await addTriggers(['a']);
+			const isOldCurrent = triggersAndPollers.runTriggerFunction.mock.calls[0][6];
+
+			const removal = activeWorkflowTriggers.removeTriggers(workflowId, new Set(['a']));
+			const triggers = activeWorkflowTriggers.get(workflowId)!;
+			triggers.delete('a');
+			const newToken = triggers.addTriggerResponse('a', { closeFunction: vi.fn() });
+			failClose();
+			await expect(removal).rejects.toThrow();
+
+			expect(isOldCurrent?.()).toBe(false);
+			expect(triggers.isCurrent('a', newToken)).toBe(true);
+		});
+
+		it('keeps a trigger registration current when two overlapping closes of it both fail', async () => {
+			const failCloses: Array<() => void> = [];
+			const response: ITriggerResponse = {
+				closeFunction: async () =>
+					await new Promise<void>((_, reject) =>
+						failCloses.push(() => reject(new Error('close failed'))),
+					),
+			};
+			workflow.getTriggerNodes.mockReturnValue([triggerNodeA]);
+			workflow.getPollNodes.mockReturnValue([]);
+			triggersAndPollers.runTriggerFunction.mockResolvedValueOnce(response);
+			await addTriggers(['a']);
+			const isCurrent = triggersAndPollers.runTriggerFunction.mock.calls[0][6];
+
+			const firstRemoval = activeWorkflowTriggers.removeTriggers(workflowId, new Set(['a']));
+			const secondRemoval = activeWorkflowTriggers.removeTriggers(workflowId, new Set(['a']));
+			failCloses[0]();
+			await expect(firstRemoval).rejects.toThrow();
+			expect(isCurrent?.()).toBe(false);
+
+			failCloses[1]();
+			await expect(secondRemoval).rejects.toThrow();
+			expect(isCurrent?.()).toBe(true);
+		});
+
+		describe('shareStaticData()', () => {
+			const nodes = {
+				A: mock<INode>({ id: 'a', name: 'A' }),
+				B: mock<INode>({ id: 'b', name: 'B' }),
+				P: mock<INode>({ id: 'p', name: 'P' }),
+			};
+
+			/** Registers node A with `staticData`, and returns a copy of the workflow loaded later from the database. */
+			const registerA = async (staticData: IDataObject) => {
+				workflow.getTriggerNodes.mockReturnValue([triggerNodeA, triggerNodeB]);
+				workflow.getPollNodes.mockReturnValue([]);
+				workflow.nodes = nodes;
+				workflow.staticData = ObservableObject.create(staticData);
+				triggersAndPollers.runTriggerFunction.mockResolvedValue({ closeFunction: vi.fn() });
+				await addTriggers(['a']);
+				const registered = workflow.staticData;
+				const loaded = mock<Workflow>({ id: workflowId, nodes });
+				return { registered, loaded };
+			};
+
+			it('keeps the node data of registered triggers and takes the rest from the loaded copy', async () => {
+				const { registered, loaded } = await registerA({
+					'node:A': { lastMessageUid: 201 },
+					global: { count: 1 },
+				});
+				loaded.staticData = ObservableObject.create({
+					'node:A': { lastMessageUid: 100 },
+					global: { count: 2 },
+				});
+
+				activeWorkflowTriggers.shareStaticData(loaded, new Set(['b']));
+
+				expect(loaded.staticData).toBe(registered);
+				expect(registered).toEqual({
+					'node:A': { lastMessageUid: 201 },
+					global: { count: 2 },
+				});
+			});
+
+			it('gives a node that starts again new node data, so its old start cannot change it', async () => {
+				const { registered, loaded } = await registerA({ 'node:A': { lastMessageUid: 201 } });
+				const oldNodeData = registered['node:A'] as IDataObject;
+				loaded.staticData = ObservableObject.create({ 'node:A': { lastMessageUid: 201 } });
+
+				activeWorkflowTriggers.shareStaticData(loaded, new Set(['a']));
+				oldNodeData.lastMessageUid = 300;
+
+				expect(registered['node:A']).toEqual({ lastMessageUid: 201 });
+			});
+
+			it('does not mark the shared object as changed by the refresh alone', async () => {
+				const { registered, loaded } = await registerA({ global: { count: 1 } });
+				loaded.staticData = ObservableObject.create({ global: { count: 2 } });
+				registered.__dataChanged = false;
+
+				activeWorkflowTriggers.shareStaticData(loaded, new Set(['b']));
+
+				expect(registered.__dataChanged).toBe(false);
+			});
+
+			it('keeps a change of a registered trigger that is not saved yet', async () => {
+				const { registered, loaded } = await registerA({ 'node:A': { lastMessageUid: 201 } });
+				loaded.staticData = ObservableObject.create({});
+				(registered['node:A'] as IDataObject).lastMessageUid = 202;
+
+				activeWorkflowTriggers.shareStaticData(loaded, new Set(['b']));
+
+				expect(registered.__dataChanged).toBe(true);
+			});
+
+			it('marks the shared object as changed when a nested value of new node data changes', async () => {
+				const { registered, loaded } = await registerA({});
+				loaded.staticData = ObservableObject.create({ 'node:B': { cursor: 1 } });
+				activeWorkflowTriggers.shareStaticData(loaded, new Set(['b']));
+				registered.__dataChanged = false;
+
+				(registered['node:B'] as IDataObject).cursor = 2;
+
+				expect(registered.__dataChanged).toBe(true);
+			});
+
+			it('takes the node data of durable pollers from the loaded copy', async () => {
+				const { registered, loaded } = await registerA({ 'node:P': { cursor: 1 } });
+				activeWorkflowTriggers.get(workflowId)!.addPoller('p');
+				vi.spyOn(
+					activeWorkflowTriggers as unknown as { getPollJobManager: () => unknown },
+					'getPollJobManager',
+				).mockReturnValue(mock<PollJobManager>());
+				loaded.staticData = ObservableObject.create({ 'node:P': { cursor: 5 } });
+
+				activeWorkflowTriggers.shareStaticData(loaded, new Set(['b']));
+
+				expect(registered['node:P']).toEqual({ cursor: 5 });
+			});
+
+			it('leaves the workflow unchanged when the workflow has no registrations', () => {
+				const staticData = ObservableObject.create({ global: { count: 1 } });
+				const loaded = mock<Workflow>({ id: workflowId, nodes });
+				loaded.staticData = staticData;
+
+				activeWorkflowTriggers.shareStaticData(loaded, new Set(['a']));
+
+				expect(loaded.staticData).toBe(staticData);
+			});
+		});
+
+		it('does not untrack a newer registration when a late close of an older one settles', async () => {
+			let finishClose = () => {};
+			const oldResponse: ITriggerResponse = {
+				closeFunction: async () => await new Promise<void>((resolve) => (finishClose = resolve)),
+			};
+			const newResponse: ITriggerResponse = { closeFunction: vi.fn() };
+			workflow.getTriggerNodes.mockReturnValue([triggerNodeA]);
+			workflow.getPollNodes.mockReturnValue([]);
+			triggersAndPollers.runTriggerFunction.mockResolvedValueOnce(oldResponse);
+			await addTriggers(['a']);
+
+			const removal = activeWorkflowTriggers.removeTriggers(workflowId, new Set(['a']));
+			// A newer registration replaces the old one while the old close is still pending.
+			const triggers = activeWorkflowTriggers.get(workflowId)!;
+			triggers.delete('a');
+			triggers.addTriggerResponse('a', newResponse);
+			finishClose();
+			await removal;
+
+			expect(activeWorkflowTriggers.get(workflowId)?.get('a')).toBe(newResponse);
+		});
+
+		it('gives a new response of a node its own token and close count', async () => {
+			let failClose = () => {};
+			const oldResponse: ITriggerResponse = {
+				closeFunction: async () =>
+					await new Promise<void>(
+						(_, reject) => (failClose = () => reject(new Error('close failed'))),
+					),
+			};
+			workflow.getTriggerNodes.mockReturnValue([triggerNodeA]);
+			workflow.getPollNodes.mockReturnValue([]);
+			triggersAndPollers.runTriggerFunction.mockResolvedValueOnce(oldResponse);
+			await addTriggers(['a']);
+			const isOldCurrent = triggersAndPollers.runTriggerFunction.mock.calls[0][6];
+
+			const removal = activeWorkflowTriggers.removeTriggers(workflowId, new Set(['a']));
+			// An overlapping start stores a new response without a delete first.
+			const triggers = activeWorkflowTriggers.get(workflowId)!;
+			const newToken = triggers.addTriggerResponse('a', { closeFunction: vi.fn() });
+			expect(triggers.isCurrent('a', newToken)).toBe(true);
+
+			failClose();
+			await expect(removal).rejects.toThrow();
+
+			expect(triggers.isCurrent('a', newToken)).toBe(true);
+			expect(isOldCurrent?.()).toBe(false);
 		});
 
 		it('shares workflow state across concurrent single-node registrations', async () => {

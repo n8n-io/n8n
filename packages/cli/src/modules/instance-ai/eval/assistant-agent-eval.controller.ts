@@ -2,6 +2,7 @@ import {
 	InstanceAiAssistantEvalCreateThreadRequest,
 	InstanceAiAssistantEvalThreadOverridesRequest,
 	InstanceAiEvalCredentialAllowlistRequest,
+	InstanceAiEvalThreadSimRequest,
 	InstanceAiEvalCredentialTestTargetRequest,
 	InstanceAiEvalExportExecutionRequest,
 	InstanceAiEvalRestoreExecutionRequest,
@@ -150,6 +151,26 @@ export class AssistantAgentEvalController {
 			payload.credentialIds,
 			payload.bypassCredentialTest,
 		);
+		return { ok: true };
+	}
+
+	/**
+	 * Send the node requests of the thread to simulated services. The thread must exist,
+	 * because the delete route clears the setting with the thread.
+	 */
+	@Post('/eval/thread-sim')
+	@GlobalScope('instanceAi:manage')
+	async setThreadSim(
+		req: AuthenticatedRequest,
+		_res: Response,
+		@Body payload: InstanceAiEvalThreadSimRequest,
+	) {
+		this.requireInstanceAiEnabled();
+		await this.getThread(req.user, payload.threadId);
+		this.credentialAllowlists.setSim(payload.threadId, {
+			tenant: payload.simTenant,
+			services: payload.services,
+		});
 		return { ok: true };
 	}
 

@@ -26,9 +26,13 @@ const props = withDefaults(
 		showBack?: boolean;
 		showFooter?: boolean;
 		iconlessRows?: boolean;
+		keepItemOrder?: boolean;
 		connectLabel?: (item: SlotToolConnectionItem) => string;
 		connectAriaLabel?: (item: SlotToolConnectionItem) => string;
 		connectedLabel?: (item: SlotToolConnectionItem) => string;
+		editableTitle?: boolean;
+		trapFocus?: boolean;
+		stableHeight?: boolean;
 	}>(),
 	{
 		searchPlaceholder: undefined,
@@ -41,9 +45,13 @@ const props = withDefaults(
 		showBack: false,
 		showFooter: false,
 		iconlessRows: false,
+		keepItemOrder: false,
 		connectLabel: undefined,
 		connectAriaLabel: undefined,
 		connectedLabel: undefined,
+		editableTitle: false,
+		trapFocus: true,
+		stableHeight: true,
 	},
 );
 
@@ -53,6 +61,9 @@ const emit = defineEmits<{
 	select: [item: SlotToolConnectionItem];
 	create: [category: SlotToolCategoryKey];
 	back: [];
+	/** The search text after the picker's debounce. */
+	search: [query: string];
+	'update:title': [title: string];
 }>();
 
 const AgentModalMultiStep = computed(() => componentRegistry.get('agent-modal-multi-step'));
@@ -91,7 +102,7 @@ watch(
 );
 
 function onActivate(item: SlotToolConnectionItem) {
-	if (item.disabled || item.status === 'connected' || item.status === 'connecting') return;
+	if (item.disabled || item.status === 'connecting') return;
 	emit('select', item);
 }
 </script>
@@ -106,11 +117,18 @@ function onActivate(item: SlotToolConnectionItem) {
 		:show-back="showBack"
 		:show-footer="showFooter"
 		:busy="busy"
-		stable-height
+		:editable-title="editableTitle"
+		:trap-focus="trapFocus"
+		:disable-outside-pointer-events="trapFocus"
+		:stable-height="stableHeight"
 		data-test-id="mcp-add-modal"
 		@update:open="open = $event"
+		@update:title="emit('update:title', $event)"
 		@back="emit('back')"
 	>
+		<template v-if="$slots.titlePrefix" #titlePrefix>
+			<slot name="titlePrefix" />
+		</template>
 		<template v-if="$slots.headerActions" #headerActions>
 			<slot name="headerActions" />
 		</template>
@@ -130,6 +148,7 @@ function onActivate(item: SlotToolConnectionItem) {
 			:create-action-loading="createActionLoading"
 			:loading="loading"
 			:iconless-rows="iconlessRows"
+			:keep-item-order="keepItemOrder"
 			:connect-label="connectLabel"
 			:connect-aria-label="connectAriaLabel"
 			:connected-label="connectedLabel"
@@ -139,6 +158,7 @@ function onActivate(item: SlotToolConnectionItem) {
 			@connect="onActivate"
 			@open-detail="onActivate"
 			@create="emit('create', $event)"
+			@update:search-query="emit('search', $event)"
 		>
 			<template v-if="$slots['row-footer']" #row-footer="slotProps">
 				<slot name="row-footer" v-bind="slotProps" />
