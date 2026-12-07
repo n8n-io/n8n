@@ -392,7 +392,7 @@ describe('OAuthConsentView', () => {
 			).toBeVisible();
 		});
 
-		it('should show app sign-in copy and an app icon without workflow permissions', async () => {
+		it('should show app sign-in copy with a credential warning and an app icon without workflow permissions', async () => {
 			consentStore.consentDetails = {
 				clientName: 'Sales dashboard',
 				clientId: 'app-client',
@@ -408,7 +408,11 @@ describe('OAuthConsentView', () => {
 			await waitAllPromises();
 
 			expect(getByRole('heading', { name: 'Sign in to "Sales dashboard"' })).toBeVisible();
-			expect(getByText('Use your n8n account to access this app')).toBeVisible();
+			expect(
+				getByText(
+					'This app runs as you. It may use your connected accounts, run workflows and agents, and change data tables. Only continue if you trust its creator.',
+				),
+			).toBeVisible();
 			expect(getByRole('button', { name: 'Continue to app' })).toBeEnabled();
 			expect(getByTestId('consent-client-icon')).toHaveAttribute('data-icon', 'grid-2x2');
 			expect(queryByText(/executes its workflow/)).toBeNull();

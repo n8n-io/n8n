@@ -4095,7 +4095,7 @@
 	"oauth.consentView.scopes.tools.notEnabled": "not enabled",
 	"oauth.consentView.allow": "Allow access",
 	"oauth.consentView.app.heading": "Sign in to \"{resourceName}\"",
-	"oauth.consentView.app.description": "Use your n8n account to access this app",
+	"oauth.consentView.app.description": "This app runs as you. It may use your connected accounts, run workflows and agents, and change data tables. Only continue if you trust its creator.",
 	"oauth.consentView.app.allow": "Continue to app",
 	"oauth.consentView.redirectWarning.title": "After you allow, access to this instance is sent to:",
 	"oauth.consentView.redirectWarning.confirm": "I recognize and trust this URL",
