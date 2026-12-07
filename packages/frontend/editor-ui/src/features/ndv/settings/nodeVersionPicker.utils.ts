@@ -7,8 +7,12 @@ import {
 	type INodePropertyCollection,
 	type INodePropertyOptions,
 	type NodeParameterValueType,
+	type INodeTypeDescription,
 } from 'n8n-workflow';
+import isEmpty from 'lodash/isEmpty';
+import type { INodeUi } from '@/Interface';
 import { MASK } from '@/app/utils/maskSecret';
+import { getInactiveCredentials } from '@/app/utils/nodeTypesUtils';
 
 /**
  * Returns the versions that the version picker lists, highest first, and the version to tag as latest.
@@ -123,4 +127,29 @@ export function isNewParameterPath(newPaths: ReadonlySet<string>, path: string):
 	if (eq === -1) return newPaths.has(path.replace(/\[\d+\](?=\.)/g, ''));
 	// Before the `=`, the path of a repeated dropdown ends in an index (`values[0]=foo`).
 	return newPaths.has(path.slice(0, eq).replace(/\[\d+\](?=\.|$)/g, '') + path.slice(eq));
+}
+
+// An empty value gives the user nothing to set again, so the banner leaves it out.
+const isBlank = (value: NodeParameterValueType) =>
+	value === '' ||
+	value === null ||
+	value === undefined ||
+	(typeof value === 'object' && isEmpty(value));
+
+/** Returns the set-aside values that the version change banner lists. */
+export function getVisibleSetAside<T extends { value: NodeParameterValueType }>(
+	setAside: T[],
+): T[] {
+	return setAside.filter(({ value }) => !isBlank(value));
+}
+
+/** Returns the types of the dropped credentials that the node does not use with its current values. */
+export function getUnusedDroppedCredentials(
+	node: INodeUi,
+	nodeType: INodeTypeDescription,
+	droppedCredentials: string[],
+): string[] {
+	const inactive = getInactiveCredentials(node, nodeType);
+
+	return droppedCredentials.filter((type) => inactive.includes(type));
 }
