@@ -9420,16 +9420,19 @@ importers:
 
   packages/modules/model-catalog/backend:
     dependencies:
+      '@n8n/backend-network':
+        specifier: workspace:*
+        version: link:../../../@n8n/backend-network
       '@n8n/decorators':
         specifier: workspace:*
         version: link:../../../@n8n/decorators
+      '@n8n/di':
+        specifier: workspace:*
+        version: link:../../../@n8n/di
       zod:
         specifier: 3.25.76
         version: 3.25.76
     devDependencies:
-      '@n8n/di':
-        specifier: workspace:*
-        version: link:../../../@n8n/di
       '@n8n/oxlint-config':
         specifier: workspace:*
         version: link:../../../@n8n/oxlint-config

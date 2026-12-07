@@ -1,8 +1,7 @@
 import type { ZodError } from 'zod';
 
 import { catalogV1Schema, pointerV1Schema, type CatalogV1 } from './catalog-v1.schema';
-
-export type Validated<T> = { ok: true; value: T } | { ok: false; reason: string };
+import type { Result } from './result';
 
 function parseJson(text: string): { ok: true; value: unknown } | { ok: false } {
 	try {
@@ -25,7 +24,7 @@ function firstIssue(error: ZodError): string {
 }
 
 /** The revision that the pointer names. Never throws. */
-export function parsePointer(text: string): Validated<string> {
+export function parsePointer(text: string): Result<string> {
 	const json = parseJson(text);
 	if (!json.ok) return { ok: false, reason: 'The pointer is not valid JSON' };
 
@@ -37,7 +36,7 @@ export function parsePointer(text: string): Validated<string> {
 }
 
 /** The catalog, when it is valid. Never throws. */
-export function parseCatalog(text: string): Validated<CatalogV1> {
+export function parseCatalog(text: string): Result<CatalogV1> {
 	const json = parseJson(text);
 	if (!json.ok) return { ok: false, reason: 'The catalog is not valid JSON' };
 
