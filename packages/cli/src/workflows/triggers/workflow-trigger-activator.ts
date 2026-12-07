@@ -314,13 +314,12 @@ export class WorkflowTriggerActivator {
 		version: WorkflowTriggerVersion,
 		abort: TriggerOperationAbort,
 	): Promise<Set<INode['id']>> {
+		const registrar = this.asyncTriggerRegistrar;
+		if (!registrar) return new Set();
 		const asyncNodeIds = this.getEnabledAsyncTriggerNodeIds(version);
-		if (!this.asyncTriggerRegistrar || asyncNodeIds.length === 0) return new Set();
+		if (asyncNodeIds.length === 0) return new Set();
 
-		const registered = await raceSignal(
-			this.asyncTriggerRegistrar.registeredNodeIds(workflowId),
-			abort.signal,
-		);
+		const registered = await raceSignal(registrar.registeredNodeIds(workflowId), abort.signal);
 		return new Set(asyncNodeIds.filter((nodeId) => !registered.has(nodeId)));
 	}
 
@@ -607,20 +606,18 @@ export class WorkflowTriggerActivator {
 
 				const { asyncNodes, leaderNodeIds } = this.splitAsyncTriggerNodes(version.nodes, nodeIds);
 
-				// A failed registrar deregistration throws before the leader's triggers stop.
-				await this.deregisterAsyncTriggers(
-					dbWorkflow.id,
-					asyncNodes.map((node) => node.id),
-					abort,
-				);
-
 				// The non-webhook phase doesn't touch the expression isolate that the
 				// webhook deregister acquires, so the two phases can overlap.
-				const [webhookPhase, nonWebhookPhase] = await Promise.allSettled([
+				const [webhookPhase, nonWebhookPhase, asyncPhase] = await Promise.allSettled([
 					this.deregisterWebhookTriggers(workflow, additionalData, leaderNodeIds, abort),
 					this.deregisterNonWebhookTriggers(dbWorkflow.id, workflow, leaderNodeIds, abort),
+					this.deregisterAsyncTriggers(
+						dbWorkflow.id,
+						asyncNodes.map((node) => node.id),
+						abort,
+					),
 				]);
-				this.throwRejectedPhaseError([webhookPhase, nonWebhookPhase]);
+				this.throwRejectedPhaseError([webhookPhase, nonWebhookPhase, asyncPhase]);
 
 				span.setStatus({ code: SpanStatus.ok });
 

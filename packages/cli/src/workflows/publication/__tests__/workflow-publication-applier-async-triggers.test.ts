@@ -395,23 +395,6 @@ describe('WorkflowPublicationApplier with an async trigger registrar', () => {
 		expect(result.type).toBe('completed');
 	});
 
-	test('keeps the leader nodes running when the registrar cannot deregister', async () => {
-		useRegistrar(['l']);
-		registrar.deregister.mockRejectedValue(new Error('lease store down'));
-		inMemory.add('t');
-		setVersions(
-			makeVersion('v-1', [leased('l'), leader('t')]),
-			makeVersion('v-2', [
-				leased('l', { parameters: { interval: 5 } }),
-				triggerNode('t', 'trigger', { parameters: { interval: 5 } }),
-			]),
-		);
-
-		await expect(applier.apply(makeRecord(), abort)).rejects.toThrow('lease store down');
-		expect(nonWebhookTriggerRegistrar.deregister).not.toHaveBeenCalled();
-		expect(inMemory).toEqual(new Set(['t']));
-	});
-
 	test('deregisters handled nodes on unpublish', async () => {
 		useRegistrar(['l']);
 		inMemory.add('t');
@@ -508,6 +491,28 @@ describe('WorkflowPublicationApplier with an async trigger registrar', () => {
 				});
 				expect(registrar.register).not.toHaveBeenCalled();
 				expect(registrar.deregister).not.toHaveBeenCalled();
+			},
+		);
+
+		test.each(refusals)(
+			'reports a handled node the registrar lost as failed (%s)',
+			async (_name, refuse) => {
+				inMemory.add('t');
+				const newNodes = refuse();
+				setVersions(makeVersion('v-1', [leased('l'), leader('t')]), makeVersion('v-2', newNodes));
+
+				const result = await applier.apply(makeRecord(), abort);
+
+				expect(result).toMatchObject({
+					type: 'failed',
+					triggerState: {
+						versionId: 'v-1',
+						triggerStatuses: [
+							{ nodeId: 'l', status: 'failed', errorMessage: 'Trigger is not registered' },
+							{ nodeId: 't', status: 'activated', triggerKind: 'in-memory' },
+						],
+					},
+				});
 			},
 		);
 
