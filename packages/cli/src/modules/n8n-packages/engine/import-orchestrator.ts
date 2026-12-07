@@ -668,7 +668,15 @@ export class ImportOrchestrator {
 			removedFolders,
 			folderSummaries: toFolderSummaries(folderPlan),
 			bindings,
-			credentialResult: { ...credentialBindResult, updated: credentialsUpdated },
+			// A selected credential keeps its id, so bind any updated credential that no workflow matched to itself.
+			credentialResult: {
+				...credentialBindResult,
+				bindings: new Map([
+					...credentialsUpdated.map((id): [string, string] => [id, id]),
+					...credentialBindResult.bindings,
+				]),
+				updated: credentialsUpdated,
+			},
 			dataTablePlan,
 			variablePlan,
 			variableResult,
@@ -753,6 +761,15 @@ export class ImportOrchestrator {
 			...this.credentialImporter
 				.blockingFailures(credentialRequest, credentialPlan)
 				.map((failure) => toCredentialBlockingIssue(failure, credentialRequest)),
+			// A required credential already blocks as a requirement.
+			...credentialPlan.selected.missing
+				.filter((sourceId) => !credentialRequest.requirements?.some(({ id }) => id === sourceId))
+				.map((sourceId) =>
+					toCredentialBlockingIssue(
+						{ kind: 'not_found', reason: 'not-on-instance', sourceId },
+						credentialRequest,
+					),
+				),
 			...this.variableImporter.blockingFailures(variableRequest, variablePlan).map(
 				(failure): BlockingIssue => ({
 					type: 'variable-unresolved',

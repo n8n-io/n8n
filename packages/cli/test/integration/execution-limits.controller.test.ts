@@ -1,21 +1,20 @@
 import { ExecutionLimitsService } from '@n8n/backend-module-execution-limits';
-import { testDb } from '@n8n/backend-test-utils';
+import { createTeamProject, getPersonalProject, testDb } from '@n8n/backend-test-utils';
 import { LICENSE_FEATURES } from '@n8n/constants';
 import type { User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
+import { randomUUID } from 'node:crypto';
 
 import { cleanupRolesAndScopes, createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
 import { createAdmin, createMember, createOwner, createUser } from '@test-integration/db/users';
 import * as utils from '@test-integration/utils';
 import { executionLimitsEndpoints } from '@test-integration/endpoint-groups/execution-limits';
-import { projectEndpoints } from '@test-integration/endpoint-groups/project';
 
 const testServer = utils.setupTestServer({
-	endpointGroups: [executionLimitsEndpoints, projectEndpoints],
+	endpointGroups: [executionLimitsEndpoints],
 	modules: ['execution-limits'],
-	enabledFeatures: [LICENSE_FEATURES.EXECUTION_LIMITS, LICENSE_FEATURES.PROJECT_ROLE_ADMIN],
-	quotas: { 'quota:maxTeamProjects': -1 },
+	enabledFeatures: [LICENSE_FEATURES.EXECUTION_LIMITS],
 });
 
 const INSTANCE_PATH = '/execution-limits/instance';
@@ -55,7 +54,7 @@ beforeAll(async () => {
 });
 
 afterEach(async () => {
-	await testDb.truncate(['Settings', 'ExecutionLimitAudit', 'ProjectExecutionLimit']);
+	await testDb.truncate(['Settings', 'ExecutionLimitAudit']);
 	await instanceUsageTable().clear();
 });
 
@@ -188,25 +187,6 @@ describe('Internal API /rest/execution-limits/instance', () => {
 			).statusCode,
 		).toBe(403);
 	});
-
-	test('applies defaultProjectMaxExecutions set via PUT to a newly created team project', async () => {
-		const updateResponse = await testServer.authAgentFor(owner).put(INSTANCE_PATH).send({
-			periodUnit: 'month',
-			maxExecutions: 10_000,
-			defaultProjectMaxExecutions: 250,
-		});
-		expect(updateResponse.statusCode).toBe(200);
-
-		const createProjectResponse = await testServer
-			.authAgentFor(owner)
-			.post('/projects')
-			.send({ name: 'Team With Default Limit' });
-		expect(createProjectResponse.statusCode).toBe(200);
-
-		const projectId = createProjectResponse.body.data.id as string;
-		const limits = await Container.get(ExecutionLimitsService).getProjectLimits([projectId]);
-		expect(limits).toEqual([{ projectId, maxExecutions: 250 }]);
-	});
 });
 
 describe('Internal API /rest/execution-limits/instance/usage', () => {
@@ -276,5 +256,164 @@ describe('Internal API /rest/execution-limits/instance/usage', () => {
 		testServer.license.disable(LICENSE_FEATURES.EXECUTION_LIMITS);
 
 		expect((await testServer.authAgentFor(owner).get(USAGE_PATH)).statusCode).toBe(403);
+	});
+});
+
+describe('Internal API /rest/execution-limits/projects/.../usage', () => {
+	const projectUsagePath = (projectId: string) => `/execution-limits/projects/${projectId}/usage`;
+
+	const dataSource = () => Container.get(DataSource);
+
+	/** Inserts a policy, assigns it to the project, and returns the policy ID. */
+	const givePolicy = async (
+		projectId: string,
+		policy: {
+			name: string | null;
+			periodUnit: 'day' | 'week' | 'month';
+			maxExecutions: number | null;
+		},
+	) => {
+		const id = randomUUID();
+		await dataSource()
+			.getRepository('ExecutionLimitPolicy')
+			.insert({ id, ...policy });
+		await dataSource()
+			.getRepository('ExecutionLimitPolicyAssignment')
+			.insert({ policyId: id, projectId });
+		return id;
+	};
+
+	const countProjectToday = async (projectId: string, startedCount: number) => {
+		await dataSource()
+			.getRepository('ExecutionLimitUsage')
+			.insert({
+				projectId,
+				day: new Date().toISOString().slice(0, 10),
+				entityType: 'workflow',
+				startedCount,
+				blockedCount: 0,
+			});
+	};
+
+	// A frozen clock keeps the inserted day and the queried period in the same period.
+	beforeEach(() => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+	});
+
+	afterEach(async () => {
+		vi.useRealTimers();
+		// The delete of a policy also deletes its assignments.
+		await dataSource().getRepository('ExecutionLimitPolicy').delete({});
+		await dataSource().getRepository('ExecutionLimitUsage').clear();
+	});
+
+	describe('GET /projects/:projectId/usage', () => {
+		test('reads the usage of a project against its named policy', async () => {
+			const project = await createTeamProject();
+			const policyId = await givePolicy(project.id, {
+				name: 'Team',
+				periodUnit: 'week',
+				maxExecutions: 50,
+			});
+			await countProjectToday(project.id, 12);
+
+			const response = await testServer.authAgentFor(owner).get(projectUsagePath(project.id));
+
+			expect(response.statusCode).toBe(200);
+			expect(response.body.data).toEqual({
+				projectId: project.id,
+				periodUnit: 'week',
+				periodStart: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+				resetsAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T00:00:00\.000Z$/),
+				maxExecutions: 50,
+				workflowExecutions: 12,
+				remaining: 38,
+				policyId,
+				policyName: 'Team',
+			});
+		});
+
+		test('returns the policy ID and a null policy name for a project with its own limits', async () => {
+			const project = await createTeamProject();
+			const policyId = await givePolicy(project.id, {
+				name: null,
+				periodUnit: 'day',
+				maxExecutions: 5,
+			});
+
+			const response = await testServer.authAgentFor(owner).get(projectUsagePath(project.id));
+
+			expect(response.body.data).toMatchObject({ policyId, policyName: null, maxExecutions: 5 });
+		});
+
+		test('returns 200 with the project ID and null for every other field for a project with no policy', async () => {
+			const project = await createTeamProject();
+
+			const response = await testServer.authAgentFor(owner).get(projectUsagePath(project.id));
+
+			expect(response.statusCode).toBe(200);
+			expect(response.body.data).toEqual({
+				periodUnit: null,
+				periodStart: null,
+				resetsAt: null,
+				maxExecutions: null,
+				workflowExecutions: null,
+				remaining: null,
+				projectId: project.id,
+				policyId: null,
+				policyName: null,
+			});
+		});
+
+		test('returns 404 to an owner for an unknown project and for a personal project', async () => {
+			const unknown = await testServer.authAgentFor(owner).get(projectUsagePath('unknown'));
+			const personal = await testServer
+				.authAgentFor(owner)
+				.get(projectUsagePath((await getPersonalProject(member)).id));
+
+			expect(unknown.statusCode).toBe(404);
+			expect(personal.statusCode).toBe(404);
+		});
+
+		test('allows a project admin to read their project and rejects them for another project with 403', async () => {
+			const projectAdmin = await createMember();
+			const own = await createTeamProject(undefined, projectAdmin);
+			const other = await createTeamProject();
+
+			const ownResponse = await testServer.authAgentFor(projectAdmin).get(projectUsagePath(own.id));
+			const otherResponse = await testServer
+				.authAgentFor(projectAdmin)
+				.get(projectUsagePath(other.id));
+
+			expect(ownResponse.statusCode).toBe(200);
+			expect(otherResponse.statusCode).toBe(403);
+		});
+
+		test('rejects a member and a caller with only the global executionLimit:read scope with 403', async () => {
+			const project = await createTeamProject();
+
+			const memberResponse = await testServer
+				.authAgentFor(member)
+				.get(projectUsagePath(project.id));
+			const readOnlyResponse = await testServer
+				.authAgentFor(readOnlyUser)
+				.get(projectUsagePath(project.id));
+
+			expect(memberResponse.statusCode).toBe(403);
+			expect(readOnlyResponse.statusCode).toBe(403);
+		});
+
+		test('rejects unauthenticated requests with 401, and requests with 403 when the license feature is disabled', async () => {
+			const project = await createTeamProject();
+
+			expect((await testServer.authlessAgent.get(projectUsagePath(project.id))).statusCode).toBe(
+				401,
+			);
+
+			testServer.license.disable(LICENSE_FEATURES.EXECUTION_LIMITS);
+			expect(
+				(await testServer.authAgentFor(owner).get(projectUsagePath(project.id))).statusCode,
+			).toBe(403);
+		});
 	});
 });

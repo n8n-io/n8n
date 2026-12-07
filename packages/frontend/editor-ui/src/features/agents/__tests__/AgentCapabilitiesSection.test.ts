@@ -182,6 +182,7 @@ function makeAgent(overrides: Partial<AgentResource> = {}): AgentResource {
 		project: null,
 		resourceType: 'agent',
 		availableInMCP: false,
+		collectTraces: false,
 		isArchived: false,
 		createdAt: '2026-01-01T00:00:00.000Z',
 		updatedAt: '2026-01-01T00:00:00.000Z',
@@ -222,6 +223,25 @@ describe('AgentCapabilitiesSection', () => {
 		refreshProjectAgentsSpy.mockImplementation(async () => projectAgentsListRef.value ?? []);
 		integrationsCatalogRef.value = [];
 		canCreateAgentRef.value = true;
+	});
+
+	it('shows row descriptions in the default variant', () => {
+		const wrapper = mountSection([], {}, null, [], [], { sections: ['tools', 'skills'] });
+
+		expect(wrapper.text()).toContain('agents.builder.capabilities.tools.description');
+		expect(wrapper.text()).toContain('agents.builder.skills.description');
+	});
+
+	it('hides row descriptions in the chip row variant', () => {
+		const wrapper = mountSection([], {}, null, [], [], {
+			sections: ['tools', 'skills'],
+			rowVariant: 'chipRow',
+		});
+
+		expect(wrapper.text()).not.toContain('agents.builder.capabilities.tools.description');
+		expect(wrapper.text()).not.toContain('agents.builder.skills.description');
+		expect(wrapper.find('[data-testid="agent-capabilities-add-tool"]').exists()).toBe(true);
+		expect(wrapper.find('[data-testid="agent-capabilities-add-skill"]').exists()).toBe(true);
 	});
 
 	it('renders web search and forwards its config updates', () => {

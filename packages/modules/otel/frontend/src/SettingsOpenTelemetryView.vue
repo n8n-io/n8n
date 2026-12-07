@@ -13,8 +13,6 @@ import {
 	N8nIcon,
 	N8nInput,
 	N8nInputLabel,
-	N8nOption,
-	N8nSelect,
 	N8nSettingsEnableRow,
 	N8nSettingsLayout,
 	N8nSettingsPageHeader,
@@ -22,6 +20,7 @@ import {
 	N8nSettingsSaveBar,
 	N8nSettingsSection,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { computed, ref, watch, onMounted } from 'vue';
@@ -158,6 +157,12 @@ function envTooltip(field: keyof typeof OTEL_FIELD_ENV_VARS): string {
 		? `${i18n.baseText('settings.opentelemetry.envVarManagedTooltip')}. ${envVariable}`
 		: envVariable;
 }
+
+const sampleRateTooltip = computed(() =>
+	otelStore.samplerUsesSampleRate
+		? envTooltip('tracesSampleRate')
+		: i18n.baseText('settings.opentelemetry.tracesSampleRate.samplerTooltip'),
+);
 
 // The status save and the form save both send a full PUT. One must wait for the
 // other, or the request that finishes last overwrites the status.
@@ -684,13 +689,13 @@ watch(
 									interpolate: { max: sampleRateMax },
 								})
 							"
-							:env-tooltip="envTooltip('tracesSampleRate')"
+							:env-tooltip="sampleRateTooltip"
 						>
 							<template #action>
 								<div :class="$style.inputWithSlug">
 									<N8nInput
 										v-model="sampleRateInput"
-										:disabled="isEnvManaged('tracesSampleRate')"
+										:disabled="isEnvManaged('tracesSampleRate') || !otelStore.samplerUsesSampleRate"
 										:aria-label="i18n.baseText('settings.opentelemetry.tracesSampleRate.label')"
 										data-test-id="otel-sample-rate"
 										@blur="commitSampleRate"

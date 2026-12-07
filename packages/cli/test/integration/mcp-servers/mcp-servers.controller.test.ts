@@ -1,11 +1,21 @@
 import { CUSTOM_MCP_SERVERS_FLAG, CUSTOM_MCP_SERVERS_FLAG_VARIANT } from '@n8n/api-types';
-import { clearMcpServerTables, createMcpServerTool } from '@n8n/backend-module-mcp-servers/testing';
+import {
+	clearMcpServerTables,
+	createMcpServerBlock,
+	createMcpServerConnection,
+	createMcpServerTool,
+	findMcpServerBlocks,
+	findMcpServerConnections,
+} from '@n8n/backend-module-mcp-servers/testing';
 import { EventService, PostHogClient } from '@n8n/backend-services';
 import { createTeamProject, getPersonalProject, linkUserToProject } from '@n8n/backend-test-utils';
 import type { Project, User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import type { AssignableProjectRole } from '@n8n/permissions';
+import { DataSource } from '@n8n/typeorm';
 import type { MockInstance } from 'vitest';
+
+import { OAuthClient } from '@/modules/oauth-server/database/entities/oauth-client.entity';
 
 import { createCustomRoleWithScopeSlugs } from '../shared/db/roles';
 import { createAdmin, createMember, createOwner } from '../shared/db/users';
@@ -15,7 +25,7 @@ import { mcpServersEndpoints } from '@test-integration/endpoint-groups/mcp-serve
 
 const testServer = utils.setupTestServer({
 	endpointGroups: [mcpServersEndpoints],
-	modules: ['mcp-servers'],
+	modules: ['inbound-auth-core', 'oauth-jwe', 'oauth-server', 'mcp-servers'],
 });
 
 let owner: User;
@@ -179,6 +189,24 @@ describe('GET /projects/:projectId/mcp-servers/slug-available', () => {
 
 	it('refuses an invalid slug', async () => {
 		expect((await check('Not A Slug')).status).toBe(400);
+	});
+
+	it('lets a custom role with update (and no create) check slugs on the server route', async () => {
+		const server = await createServer({ name: 'Sales tools', slug: 'sales-tools' });
+		const role = await createCustomRoleWithScopeSlugs(['mcpServer:update']);
+		const updateOnly = await createMember();
+		await linkUserToProject(updateOnly, teamProject, role.slug as AssignableProjectRole);
+		const updateOnlyAgent = testServer.authAgentFor(updateOnly);
+
+		await updateOnlyAgent
+			.get(`${serversPath()}/slug-available`)
+			.query({ slug: 'free-slug' })
+			.expect(403);
+		const response = await updateOnlyAgent
+			.get(`${serversPath()}/${server.id}/slug-available`)
+			.query({ slug: 'free-slug' })
+			.expect(200);
+		expect(response.body.data).toEqual({ available: true, reason: null });
 	});
 });
 
@@ -365,12 +393,201 @@ describe('PATCH /projects/:projectId/mcp-servers/:serverId', () => {
 		});
 	});
 
-	it('refuses a slug and an empty change', async () => {
+	it('refuses an empty change, expectedSlug without slug, and an invalid slug', async () => {
 		const server = await createServer({ name: 'Sales tools', slug: 'sales-tools' });
 		const path = `${serversPath()}/${server.id}`;
 
-		await ownerAgent.patch(path).send({ slug: 'new-slug' }).expect(400);
 		await ownerAgent.patch(path).send({}).expect(400);
+		await ownerAgent.patch(path).send({ name: 'X', expectedSlug: 'sales-tools' }).expect(400);
+		await ownerAgent.patch(path).send({ slug: 'Not A Slug' }).expect(400);
+		await ownerAgent
+			.patch(path)
+			.send({ slug: 'revenue-tools', expectedSlug: 'Not A Slug' })
+			.expect(400);
+	});
+
+	it('changes the slug, keeps the old slug reserved, deletes active connections, keeps blocks, and emits the URL changed event', async () => {
+		const server = await createServer({ name: 'Sales tools', slug: 'sales-tools' });
+		const ds = Container.get(DataSource);
+		await ds.getRepository(OAuthClient).upsert(
+			{
+				id: 'client-1',
+				name: 'Claude Code',
+				redirectUris: ['http://127.0.0.1/cb'],
+				grantTypes: ['authorization_code'],
+			},
+			['id'],
+		);
+		await createMcpServerConnection({
+			serverId: server.id,
+			userId: roleUsers['project:viewer'].id,
+			oauthClientId: 'client-1',
+			clientName: 'Claude Code',
+		});
+		await createMcpServerConnection({
+			serverId: server.id,
+			userId: roleUsers['project:editor'].id,
+			oauthClientId: 'client-1',
+			clientName: 'Claude Code',
+		});
+		await createMcpServerConnection({
+			serverId: server.id,
+			userId: roleUsers['project:admin'].id,
+			oauthClientId: 'client-1',
+			clientName: 'Claude Code',
+		});
+		await createMcpServerBlock({
+			serverId: server.id,
+			userId: roleUsers['project:viewer'].id,
+			blockedById: owner.id,
+		});
+
+		const response = await agentFor('project:editor')
+			.patch(`${serversPath()}/${server.id}`)
+			.send({ name: 'Revenue tools', slug: 'revenue-tools', expectedSlug: 'sales-tools' })
+			.expect(200);
+
+		expect(response.body.data).toMatchObject({
+			name: 'Revenue tools',
+			slug: 'revenue-tools',
+		});
+		// Old slug stays reserved so no other server can take it.
+		expect(
+			(await ownerAgent.get(`${serversPath()}/slug-available`).query({ slug: 'sales-tools' })).body
+				.data,
+		).toEqual({ available: false, reason: 'reserved' });
+		await ownerAgent.post(serversPath()).send({ name: 'Other', slug: 'sales-tools' }).expect(409);
+		// Connections were cleared, while blocks stayed.
+		expect(await findMcpServerConnections(server.id)).toHaveLength(0);
+		expect(await findMcpServerBlocks(server.id)).toHaveLength(1);
+		// The connection of the blocked viewer was not active, so it does not count.
+		expect(emit).toHaveBeenCalledWith('mcp-server-url-changed', {
+			serverId: server.id,
+			userId: roleUsers['project:editor'].id,
+			source: 'ui',
+			connectionCount: 2,
+		});
+	});
+
+	it('lets a server take back a slug that it reserved, and keeps it reserved for other servers', async () => {
+		const server = await createServer({ name: 'Sales tools', slug: 'sales-tools' });
+		const other = await createServer({ name: 'Support desk', slug: 'support-desk' });
+		const path = `${serversPath()}/${server.id}`;
+		await ownerAgent.patch(path).send({ slug: 'revenue-tools' }).expect(200);
+
+		// Only the server that moved away sees its old slug as free.
+		expect(
+			(await ownerAgent.get(`${path}/slug-available`).query({ slug: 'sales-tools' })).body.data,
+		).toEqual({ available: true, reason: null });
+		expect(
+			(
+				await ownerAgent
+					.get(`${serversPath()}/${other.id}/slug-available`)
+					.query({ slug: 'sales-tools' })
+			).body.data,
+		).toEqual({ available: false, reason: 'reserved' });
+		await ownerAgent
+			.patch(`${serversPath()}/${other.id}`)
+			.send({ slug: 'sales-tools' })
+			.expect(409);
+		emit.mockClear();
+
+		const response = await ownerAgent
+			.patch(path)
+			.send({ slug: 'sales-tools', expectedSlug: 'revenue-tools' })
+			.expect(200);
+
+		expect(response.body.data).toMatchObject({ slug: 'sales-tools' });
+		expect(emit).toHaveBeenCalledWith(
+			'mcp-server-url-changed',
+			expect.objectContaining({ serverId: server.id }),
+		);
+		// The slug that it left is reserved now, and the slug that it took back is in use.
+		expect(
+			(await ownerAgent.get(`${serversPath()}/slug-available`).query({ slug: 'revenue-tools' }))
+				.body.data,
+		).toEqual({ available: false, reason: 'reserved' });
+		expect(
+			(await ownerAgent.get(`${serversPath()}/slug-available`).query({ slug: 'sales-tools' })).body
+				.data,
+		).toEqual({ available: false, reason: 'taken' });
+	});
+
+	it('answers 404 for a server slug check of a server in another project', async () => {
+		const other = await createTeamProject();
+		const elsewhere = await createServer({ name: 'Elsewhere', slug: 'elsewhere' }, other.id);
+
+		await agentFor('project:admin')
+			.get(`${serversPath()}/${elsewhere.id}/slug-available`)
+			.query({ slug: 'free-slug' })
+			.expect(404);
+	});
+
+	it('refuses a slug taken by another server or reserved by a deleted server, without altering the server', async () => {
+		const server = await createServer({ name: 'Sales tools', slug: 'sales-tools' });
+		await createServer({ name: 'Support desk', slug: 'support-desk' });
+		const deleted = await createServer({ name: 'Old bot', slug: 'old-bot' });
+		await ownerAgent.delete(`${serversPath()}/${deleted.id}`).expect(200);
+
+		await ownerAgent
+			.patch(`${serversPath()}/${server.id}`)
+			.send({ slug: 'support-desk' })
+			.expect(409);
+		await ownerAgent.patch(`${serversPath()}/${server.id}`).send({ slug: 'old-bot' }).expect(409);
+
+		expect((await ownerAgent.get(`${serversPath()}/${server.id}`).expect(200)).body.data.slug).toBe(
+			'sales-tools',
+		);
+		expect(emit).not.toHaveBeenCalledWith('mcp-server-url-changed', expect.anything());
+	});
+
+	it('rejects a stale expectedSlug with 409 so a stale page cannot move off a newer URL', async () => {
+		const server = await createServer({ name: 'Sales tools', slug: 'sales-tools' });
+		const path = `${serversPath()}/${server.id}`;
+
+		// Builder A moves sales-tools -> revenue-tools.
+		await agentFor('project:admin')
+			.patch(path)
+			.send({ slug: 'revenue-tools', expectedSlug: 'sales-tools' })
+			.expect(200);
+		emit.mockClear();
+
+		// Builder B still saw sales-tools and tries to move to support-tools or revenue-tools.
+		await agentFor('project:editor')
+			.patch(path)
+			.send({ slug: 'support-tools', expectedSlug: 'sales-tools' })
+			.expect(409);
+		await agentFor('project:editor')
+			.patch(path)
+			.send({ slug: 'revenue-tools', expectedSlug: 'sales-tools' })
+			.expect(409);
+
+		expect((await ownerAgent.get(path).expect(200)).body.data.slug).toBe('revenue-tools');
+		expect(
+			(await ownerAgent.get(`${serversPath()}/slug-available`).query({ slug: 'revenue-tools' }))
+				.body.data,
+		).toEqual({ available: false, reason: 'taken' });
+		expect(
+			(await ownerAgent.get(`${serversPath()}/slug-available`).query({ slug: 'support-tools' }))
+				.body.data,
+		).toEqual({ available: true, reason: null });
+		expect(emit).not.toHaveBeenCalledWith('mcp-server-url-changed', expect.anything());
+	});
+
+	it('does not reserve the slug or emit an event when the sent slug matches the current slug', async () => {
+		const server = await createServer({ name: 'Sales tools', slug: 'sales-tools' });
+
+		const response = await ownerAgent
+			.patch(`${serversPath()}/${server.id}`)
+			.send({ name: 'Revenue tools', slug: 'sales-tools' })
+			.expect(200);
+
+		expect(response.body.data).toMatchObject({ name: 'Revenue tools', slug: 'sales-tools' });
+		expect(emit).not.toHaveBeenCalledWith('mcp-server-url-changed', expect.anything());
+		expect(
+			(await ownerAgent.get(`${serversPath()}/slug-available`).query({ slug: 'sales-tools' })).body
+				.data,
+		).toEqual({ available: false, reason: 'taken' });
 	});
 
 	it.each([
@@ -389,6 +606,12 @@ describe('PATCH /projects/:projectId/mcp-servers/:serverId', () => {
 		await ownerAgent.delete(`${serversPath()}/${server.id}`).expect(200);
 
 		await ownerAgent.patch(`${serversPath()}/${server.id}`).send({ name: 'X' }).expect(404);
+		await ownerAgent.patch(`${serversPath()}/${server.id}`).send({ slug: 'moved' }).expect(404);
+
+		expect(
+			(await ownerAgent.get(`${serversPath()}/slug-available`).query({ slug: 'moved' })).body.data,
+		).toEqual({ available: true, reason: null });
+		expect(emit).not.toHaveBeenCalledWith('mcp-server-url-changed', expect.anything());
 	});
 
 	it('answers 404 for a server of another project and an id that is not a UUID', async () => {
@@ -398,9 +621,19 @@ describe('PATCH /projects/:projectId/mcp-servers/:serverId', () => {
 
 		await projectAdmin.patch(`${serversPath()}/${elsewhere.id}`).send({ name: 'X' }).expect(404);
 		await projectAdmin.patch(`${serversPath()}/not-a-uuid`).send({ name: 'X' }).expect(404);
+		// The URL change is a separate code path, so it gets the same checks.
+		await projectAdmin
+			.patch(`${serversPath()}/${elsewhere.id}`)
+			.send({ slug: 'moved' })
+			.expect(404);
+		await projectAdmin.patch(`${serversPath()}/not-a-uuid`).send({ slug: 'moved' }).expect(404);
 
 		const response = await ownerAgent.get(`${serversPath(other.id)}/${elsewhere.id}`).expect(200);
-		expect(response.body.data.name).toBe('Elsewhere');
+		expect(response.body.data).toMatchObject({ name: 'Elsewhere', slug: 'elsewhere' });
+		expect(
+			(await ownerAgent.get(`${serversPath()}/slug-available`).query({ slug: 'moved' })).body.data,
+		).toEqual({ available: true, reason: null });
+		expect(emit).not.toHaveBeenCalledWith('mcp-server-url-changed', expect.anything());
 	});
 });
 
@@ -416,6 +649,8 @@ describe('DELETE /projects/:projectId/mcp-servers/:serverId', () => {
 			serverId: server.id,
 			projectId: teamProject.id,
 			userId: roleUsers['project:admin'].id,
+			serverAgeSeconds: expect.any(Number),
+			toolCount: 0,
 			source: 'ui',
 		});
 	});
@@ -454,6 +689,7 @@ describe('with the flag off', () => {
 		await ownerAgent.get(serversPath()).expect(404);
 		await ownerAgent.post(serversPath()).send({ name: 'X', slug: 'x' }).expect(404);
 		await ownerAgent.get(`${serversPath()}/slug-available`).query({ slug: 'x' }).expect(404);
+		await ownerAgent.get(`${path}/slug-available`).query({ slug: 'x' }).expect(404);
 		await ownerAgent.get(path).expect(404);
 		await ownerAgent.patch(path).send({ name: 'X' }).expect(404);
 		await ownerAgent.delete(path).expect(404);

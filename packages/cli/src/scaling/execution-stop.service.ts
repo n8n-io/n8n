@@ -21,6 +21,9 @@ import { Publisher } from '@n8n/backend-services';
  * enqueued the job holds the handle to send it. The broadcast is what reaches the worker when
  * the stop request arrives at another main, at a main restarted after the enqueue, or for a job
  * enqueued by a webhook process.
+ *
+ * Some runs stay on the main that starts them, also in queue mode (see `runsOnQueueWorker`). The
+ * other mains handle the broadcast too, so a stop request at any main reaches these runs.
  */
 @Service()
 export class ExecutionStopService {
@@ -55,6 +58,23 @@ export class ExecutionStopService {
 		if (!this.activeExecutions.has(executionId)) return;
 
 		this.logger.debug('Stopping execution on worker after stop-execution command', {
+			executionId,
+		});
+
+		this.activeExecutions.stopExecution(
+			executionId,
+			new ManualExecutionCancelledError(executionId),
+		);
+	}
+
+	/** Stop a run that this main runs in process. A worker stops an enqueued run. */
+	@OnPubSubEvent('stop-execution', { instanceType: 'main' })
+	handleStopExecutionOnMain({ executionId }: { executionId: string }) {
+		if (!this.activeExecutions.has(executionId)) return;
+
+		if (this.activeExecutions.getExecutionOrFail(executionId).isQueueJob) return;
+
+		this.logger.debug('Stopping execution on main after stop-execution command', {
 			executionId,
 		});
 

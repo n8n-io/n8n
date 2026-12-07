@@ -25,12 +25,11 @@ import {
 	N8nIcon,
 	N8nInput,
 	N8nInputLabel,
-	N8nSelect,
-	N8nOption,
 	N8nRadioGroup,
 	N8nRadioGroupItem,
 	N8nText,
 } from '@n8n/design-system';
+import { N8nSelect, N8nOption } from '@n8n/design-system/legacy';
 import { ElUpload } from 'element-plus';
 import type { UploadFile } from 'element-plus';
 

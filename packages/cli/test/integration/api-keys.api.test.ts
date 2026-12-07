@@ -108,6 +108,22 @@ describe('Owner shell', () => {
 			.expect(400);
 	});
 
+	test.each([
+		{ name: 'is 0', expiresAt: 0 },
+		{ name: 'is not a whole number', expiresAt: Math.floor(Date.now() / 1000) + 1000.5 },
+	])('POST /api-keys should reject an expiration timestamp that $name', async ({ expiresAt }) => {
+		await testServer
+			.authAgentFor(ownerShell)
+			.post('/api-keys')
+			.send({ label: 'My API Key', expiresAt, scopes: ['workflow:create'] })
+			.expect(400);
+
+		const storedApiKey = await Container.get(ApiKeyRepository).findOneBy({
+			userId: ownerShell.id,
+		});
+		expect(storedApiKey).toBeNull();
+	});
+
 	test('POST /api-keys should create an api key with expiration', async () => {
 		const expiresAt = Date.now() + 1000;
 

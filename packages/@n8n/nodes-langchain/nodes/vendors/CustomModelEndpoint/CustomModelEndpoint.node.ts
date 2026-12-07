@@ -1,8 +1,7 @@
 import { isRecord } from '@n8n/utils/is-record';
 import { OpenAI } from 'openai';
-import type { ChatCompletion, ChatCompletionCreateParamsNonStreaming } from 'openai/resources';
+import type { ChatCompletionCreateParamsNonStreaming } from 'openai/resources';
 import {
-	accumulateTokenUsage,
 	NodeConnectionTypes,
 	NodeOperationError,
 	type IDataObject,
@@ -12,13 +11,17 @@ import {
 	type INodeTypeDescription,
 } from 'n8n-workflow';
 
-import { actionNodeOptions, messagesField } from './descriptions';
+import { actionNodeOptions, inputField, instructionsField, messagesField } from './descriptions';
 import { parseExtraBody } from '../../llms/shared/extra-body';
 
 import { n8nContextHeaders } from '@utils/custom-model-endpoint/context-headers';
 import {
+	apiFormatField,
+	CHAT_COMPLETIONS_FORMAT,
 	modelField,
 	requestHeaderFields,
+	responsesFormatNotice,
+	RESPONSES_FORMAT,
 	SEARCH_ALIASES,
 } from '@utils/custom-model-endpoint/descriptions';
 import {
@@ -30,43 +33,19 @@ import {
 } from '@utils/custom-model-endpoint/gateway-config';
 import { toHeaderRecord } from '@utils/custom-model-endpoint/headers';
 import { searchModels } from '@utils/custom-model-endpoint/models';
-
-interface Options {
-	maxTokens?: number;
-	maxCompletionTokens?: number;
-	frequencyPenalty?: number;
-	presencePenalty?: number;
-	temperature?: number;
-	topP?: number;
-	seed?: number;
-	stop?: string;
-	timeout?: number;
-}
+import {
+	failOnStatedFailure,
+	hasJsonValue,
+	limitOrUnset,
+	readResponse,
+	reportTokenUsage,
+	responsesBodyFor,
+	type Options,
+} from '@utils/custom-model-endpoint/responses';
 
 interface MessageRow {
 	role?: string;
 	content?: string;
-}
-
-/** The token fields default to -1, which a gateway would read as a real limit. */
-function limitOrUnset(value: number | undefined): number | undefined {
-	return value !== undefined && value > 0 ? value : undefined;
-}
-
-/**
- * A gateway can answer with a partial or malformed `usage` block. `accumulateTokenUsage`
- * adds with `??`, so a non-number would store `NaN` and poison every later total in the
- * same execution.
- */
-const asTokenCount = (value: unknown): number | undefined =>
-	typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
-
-function reportTokenUsage(ctx: IExecuteFunctions, usage: ChatCompletion['usage']): void {
-	const inputTokens = asTokenCount(usage?.prompt_tokens);
-	const outputTokens = asTokenCount(usage?.completion_tokens);
-	if (inputTokens === undefined && outputTokens === undefined) return;
-
-	accumulateTokenUsage(ctx, inputTokens ?? 0, outputTokens ?? 0);
 }
 
 function messagesFor(
@@ -170,7 +149,11 @@ export class CustomModelEndpoint implements INodeType {
 				displayOptions: { show: { authentication: [OPENAI_CREDENTIAL] } },
 			},
 			modelField,
+			apiFormatField,
+			responsesFormatNotice,
 			messagesField,
+			instructionsField,
+			inputField,
 			...requestHeaderFields,
 			actionNodeOptions,
 		],
@@ -241,25 +224,14 @@ export class CustomModelEndpoint implements INodeType {
 				const extraBody: unknown = this.getNodeParameter('extraBody', itemIndex, '');
 				const headerRows = this.getNodeParameter('headers.header', itemIndex, []) as IDataObject[];
 
-				const hasExtraBody =
-					typeof extraBody === 'string' ? extraBody.trim() !== '' : Boolean(extraBody);
+				const hasExtraBody = hasJsonValue(extraBody);
+				const usesResponses =
+					this.getNodeParameter('apiFormat', itemIndex, CHAT_COMPLETIONS_FORMAT) ===
+					RESPONSES_FORMAT;
+				const extra = hasExtraBody ? parseExtraBody(this, extraBody, itemIndex) : {};
 
-				const body: ChatCompletionCreateParamsNonStreaming = {
-					model,
-					messages: messagesFor(this, itemIndex),
-					max_tokens: limitOrUnset(options.maxTokens),
-					max_completion_tokens: limitOrUnset(options.maxCompletionTokens),
-					frequency_penalty: options.frequencyPenalty,
-					presence_penalty: options.presencePenalty,
-					temperature: options.temperature,
-					top_p: options.topP,
-					seed: options.seed,
-					stop: options.stop ? options.stop.split(',').map((entry) => entry.trim()) : undefined,
-					...(hasExtraBody ? parseExtraBody(this, extraBody, itemIndex) : {}),
-				};
-
-				// `stream` makes the SDK return a Stream, so there is no body for the node to read
-				if ('stream' in body && body.stream) {
+				// A streamed answer arrives as events, and neither route here reads them
+				if (extra.stream) {
 					throw new NodeOperationError(this.getNode(), 'This node cannot stream the answer', {
 						itemIndex,
 						description:
@@ -282,19 +254,50 @@ export class CustomModelEndpoint implements INodeType {
 					options.timeout,
 				);
 
-				const response = await client.chat.completions.create(body, {
-					signal: this.getExecutionCancelSignal(),
-				});
+				const signal = this.getExecutionCancelSignal();
+
+				if (usesResponses) {
+					const body = { ...responsesBodyFor(this, itemIndex, model, options), ...extra };
+
+					returnData.push({
+						json: await readResponse(
+							this,
+							itemIndex,
+							async () => await client.post('/responses', { body, signal }),
+						),
+						pairedItem: { item: itemIndex },
+					});
+					continue;
+				}
+
+				const body: ChatCompletionCreateParamsNonStreaming = {
+					model,
+					messages: messagesFor(this, itemIndex),
+					max_tokens: limitOrUnset(options.maxTokens),
+					max_completion_tokens: limitOrUnset(options.maxCompletionTokens),
+					frequency_penalty: options.frequencyPenalty,
+					presence_penalty: options.presencePenalty,
+					temperature: options.temperature,
+					top_p: options.topP,
+					seed: options.seed,
+					stop: options.stop ? options.stop.split(',').map((entry) => entry.trim()) : undefined,
+					...extra,
+				};
+
+				const response = await client.chat.completions.create(body, { signal });
 
 				reportTokenUsage(this, response.usage);
+				failOnStatedFailure(this, itemIndex, response);
 
 				const choice = response.choices?.[0];
 				const toolCalls = choice?.message?.tool_calls;
+				const refusal = choice?.message?.refusal;
 
 				returnData.push({
 					json: {
 						text: choice?.message?.content ?? '',
 						finishReason: choice?.finish_reason ?? null,
+						...(refusal ? { refusal } : {}),
 						...(toolCalls?.length ? { toolCalls } : {}),
 						response: response as unknown as IDataObject,
 					},

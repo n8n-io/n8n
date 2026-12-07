@@ -33,6 +33,7 @@ export const waitForExecutionResult = async (
 	activeExecutions: ActiveExecutions,
 	mcpService: McpService,
 	timeoutMs: number = WORKFLOW_EXECUTION_TIMEOUT_MS,
+	{ stopOnTimeout = true }: { stopOnTimeout?: boolean } = {},
 ): Promise<IRun> => {
 	let timeoutId: NodeJS.Timeout | undefined;
 	const timeoutPromise = new Promise<never>((_, reject) => {
@@ -61,7 +62,7 @@ export const waitForExecutionResult = async (
 			mcpService.removePendingResponse(executionId);
 		}
 
-		if (error instanceof McpExecutionTimeoutError) {
+		if (error instanceof McpExecutionTimeoutError && stopOnTimeout) {
 			// Known limitation: In queue mode, activeExecutions.stopExecution() only affects
 			// local executions. Remote worker executions require cancellation via
 			// ScalingService.stopJob() with a Bull Job reference, which is not available here.

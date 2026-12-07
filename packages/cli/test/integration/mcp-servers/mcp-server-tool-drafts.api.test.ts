@@ -328,6 +328,7 @@ describe('POST /projects/:projectId/mcp-servers/:serverId/tools/:toolId/draft', 
 			field: eventField,
 			stage: 'tool',
 			status,
+			durationMs: expect.any(Number),
 		});
 	});
 

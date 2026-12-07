@@ -24,9 +24,11 @@ import { ExecutionPersistence } from '@/executions/execution-persistence';
 import { assertNever } from '@/utils';
 
 import { JOB_TYPE_NAME } from './constants';
+import { InProcessRunLeases } from './in-process-run-leases';
 import { JobOutcomeTracker } from './job-outcome-tracker';
 import { JobProcessor } from './job-processor';
 import { throwJobBackToQueue } from './job-return';
+import { getMcpServiceResponseHandler } from './mcp-service-response-handler';
 import { DEFAULT_QUEUE_NAME, resolveQueueName, resolveWorkerPoolName } from './queue-name';
 import type {
 	JobQueue,
@@ -77,6 +79,7 @@ export class ScalingService {
 		private readonly webhookResponseRelay: WebhookResponseRelay,
 		private readonly executionCrashService: ExecutionCrashService,
 		private readonly jobOutcomeTracker: JobOutcomeTracker,
+		private readonly inProcessRunLeases: InProcessRunLeases,
 	) {
 		this.logger = this.logger.scoped('scaling');
 	}
@@ -745,6 +748,12 @@ export class ScalingService {
 	): Promise<void> {
 		try {
 			if (mcpType === 'service') {
+				const handler = getMcpServiceResponseHandler();
+				if (!handler) {
+					this.logger.debug('No MCP service response handler registered', { executionId });
+					return;
+				}
+
 				// For MCP Service, fetch execution data from DB
 				const executionData = await this.executionPersistence.findSingleExecution(executionId, {
 					includeData: true,
@@ -768,9 +777,7 @@ export class ScalingService {
 					storedAt: executionData.storedAt,
 				};
 
-				const { McpService } = await import('@/modules/mcp/mcp.service.js');
-				const mcpService = Container.get(McpService);
-				mcpService.handleWorkerResponse(executionId, runData);
+				handler(executionId, runData);
 			} else {
 				const { McpServer } = await import('@n8n/n8n-nodes-langchain/mcp/core');
 				const mcpServer = McpServer.instance(this.logger);
@@ -901,7 +908,8 @@ export class ScalingService {
 
 	/**
 	 * Mark in-progress executions as `crashed` if stored in DB as `new` or `running`
-	 * but absent from the queue. Return time until next recovery cycle.
+	 * but absent from the queue and with no lease for a run in a main process.
+	 * Return time until next recovery cycle.
 	 */
 	async recoverFromQueue() {
 		const { waitMs, batchSize } = this.queueRecoveryContext;
@@ -914,24 +922,45 @@ export class ScalingService {
 		}
 
 		const runningJobs = await this.findJobsByStatus(['active', 'waiting']);
-		const queuedIds = new Set(runningJobs.map((job) => job.data.executionId));
+		const queuedIds = new Set(
+			runningJobs.flatMap((job) => [job.data.executionId, ...subExecutionIdsOf(job)]),
+		);
 
-		const danglingIds = storedIds.filter((id) => !queuedIds.has(id));
+		// Live runs can fill a whole page. Read older pages until the batch is full of
+		// dangling executions, else live runs can hide an older dangling execution forever.
+		const danglingIds: string[] = [];
+		let page = storedIds;
+		for (;;) {
+			danglingIds.push(...(await this.findDanglingIds(page, queuedIds)));
+			if (danglingIds.length >= batchSize || page.length < batchSize) break;
+			page = await this.executionRepository.getInProgressExecutionIds(batchSize, page.at(-1));
+		}
+
 		if (danglingIds.length === 0) {
 			this.logger.debug('Completed queue recovery check, no dangling executions');
 			return waitMs;
 		}
 
-		await this.executionCrashService.markAsCrashed(danglingIds, 'queue-recovery');
+		const recoveredIds = danglingIds.slice(0, batchSize);
+		await this.executionCrashService.markAsCrashed(recoveredIds, 'queue-recovery');
 
 		this.logger.info('Completed queue recovery check, recovered dangling executions', {
-			danglingIds,
+			danglingIds: recoveredIds,
 		});
 
 		// if this cycle used up the whole batch size, it is possible for there to be
 		// dangling executions outside this check, so speed up next cycle
 
-		return storedIds.length >= this.queueRecoveryContext.batchSize ? waitMs / 2 : waitMs;
+		return recoveredIds.length >= batchSize ? waitMs / 2 : waitMs;
+	}
+
+	/** Return the IDs that have no Bull job and no in-process lease. */
+	private async findDanglingIds(ids: string[], queuedIds: Set<string>) {
+		const unqueuedIds = ids.filter((id) => !queuedIds.has(id));
+		if (unqueuedIds.length === 0) return [];
+
+		const leasedIds = await this.inProcessRunLeases.findLeased(unqueuedIds);
+		return unqueuedIds.filter((id) => !leasedIds.has(id));
 	}
 
 	private toErrorMsg(error: unknown) {
@@ -945,4 +974,9 @@ export class ScalingService {
 	}
 
 	// #endregion
+}
+
+function subExecutionIdsOf(job: Job): string[] {
+	const ids = job.data.subExecutionIds;
+	return Array.isArray(ids) ? ids : [];
 }

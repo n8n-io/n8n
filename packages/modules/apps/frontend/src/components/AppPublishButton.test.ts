@@ -17,7 +17,7 @@ const { confirm, showError, showMessage, track } = vi.hoisted(() => ({
 	showMessage: vi.fn(),
 	track: vi.fn(),
 }));
-vi.mock('@n8n/design-system', async (importOriginal) => ({
+vi.mock('@n8n/design-system/legacy', async (importOriginal) => ({
 	...(await importOriginal()),
 	useMessage: () => ({ confirm }),
 }));

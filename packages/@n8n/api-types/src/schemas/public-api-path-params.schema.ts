@@ -2,6 +2,7 @@ import '../openapi-extend';
 import validator from 'validator';
 import { z } from 'zod';
 
+import { executionLimitPolicyIdSchema } from './execution-limit-settings.schema';
 import { promotionDirectionSchema } from '../dto/promotions/promotion-environment.dto';
 
 /**
@@ -95,3 +96,7 @@ export const credentialTypePolicyIdParamSchema = stringIdParamSchema(
 export const credentialTypePolicyScopeIdParamSchema = stringIdParamSchema(
 	'The ID of the credential type policy scope.',
 );
+export const executionLimitPolicyIdParamSchema = executionLimitPolicyIdSchema.openapi({
+	format: 'uuid',
+	param: { description: 'The ID of the execution limit policy.' },
+});

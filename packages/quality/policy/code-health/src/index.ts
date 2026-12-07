@@ -65,6 +65,7 @@ const defaultRuleSettings: RuleSettingsMap = {
 				'Core Application',
 				'Core Execution',
 				'Governance & Observability',
+				'Identity & Access',
 				'Nodes',
 			],
 		},

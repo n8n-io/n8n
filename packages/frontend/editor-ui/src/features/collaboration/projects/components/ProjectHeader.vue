@@ -30,7 +30,7 @@ import { useAgentPermissions } from '@/features/agents/composables/useAgentPermi
 import ReadyToRunButton from '@/features/workflows/readyToRun/components/ReadyToRunButton.vue';
 import { loadPromotionPreviewBadges } from '@n8n/frontend-module-promotions';
 
-import { N8nButton, N8nHeading, N8nIconButton, N8nText, N8nTooltip } from '@n8n/design-system';
+import { N8nButton, N8nIconButton, N8nText, N8nTooltip } from '@n8n/design-system';
 import { VARIABLE_MODAL_KEY } from '@/features/settings/environments.ee/environments.constants';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useCreateAgent } from '@/features/agents/composables/useCreateAgent';
@@ -569,15 +569,15 @@ const onSelect = (action: string, source: CreateSource) => {
 				<ProjectIcon v-if="showProjectIcon" :icon="headerIcon" :border-less="true" size="medium" />
 				<div ref="projectInfoRef" :class="$style.projectInfo">
 					<div :class="$style.titleRow">
-						<N8nHeading
+						<N8nText
 							v-if="projectName"
 							:class="$style.projectName"
 							:title="projectName"
 							bold
 							tag="h2"
-							size="xlarge"
+							step="xl"
 							data-test-id="project-name"
-							>{{ projectName }}</N8nHeading
+							>{{ projectName }}</N8nText
 						>
 						<N8nIconButton
 							v-if="isTeamProject"

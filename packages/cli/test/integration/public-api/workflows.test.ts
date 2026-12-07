@@ -379,6 +379,68 @@ describe('GET /workflows', () => {
 		expect(response.body.nextCursor).toBeNull();
 	});
 
+	test('should filter workflows by isArchived', async () => {
+		const [archived, active] = await Promise.all([
+			createWorkflowWithHistory({ isArchived: true, name: 'Archived workflow' }, member),
+			createWorkflowWithHistory({ name: 'Active workflow' }, member),
+		]);
+
+		const included = await authMemberAgent.get('/workflows');
+
+		expect(included.statusCode).toBe(200);
+		expect(included.body.data.map((workflow: { id: string }) => workflow.id).sort()).toEqual(
+			[archived.id, active.id].sort(),
+		);
+
+		const onlyArchived = await authMemberAgent.get('/workflows?isArchived=true');
+
+		expect(onlyArchived.statusCode).toBe(200);
+		expect(onlyArchived.body.data).toHaveLength(1);
+		expect(onlyArchived.body.data[0].id).toBe(archived.id);
+		expect(onlyArchived.body.data[0].isArchived).toBe(true);
+
+		const onlyActive = await authMemberAgent.get('/workflows?isArchived=false');
+
+		expect(onlyActive.statusCode).toBe(200);
+		expect(onlyActive.body.data).toHaveLength(1);
+		expect(onlyActive.body.data[0].id).toBe(active.id);
+		expect(onlyActive.body.data[0].isArchived).toBe(false);
+		expect(onlyActive.body.nextCursor).toBeNull();
+	});
+
+	test('should keep full pages when isArchived filters workflows before pagination', async () => {
+		const archived = await createWorkflowWithHistory({ isArchived: true }, member);
+		await Promise.all([
+			createWorkflowWithHistory({}, member),
+			createWorkflowWithHistory({}, member),
+		]);
+
+		const firstPage = await authMemberAgent.get('/workflows?isArchived=false&limit=1');
+
+		expect(firstPage.statusCode).toBe(200);
+		expect(firstPage.body.data).toHaveLength(1);
+		expect(firstPage.body.data[0].id).not.toBe(archived.id);
+		expect(firstPage.body.data[0].isArchived).toBe(false);
+		expect(firstPage.body.nextCursor).not.toBeNull();
+
+		const secondPage = await authMemberAgent.get(
+			`/workflows?isArchived=false&limit=1&cursor=${firstPage.body.nextCursor}`,
+		);
+
+		expect(secondPage.statusCode).toBe(200);
+		expect(secondPage.body.data).toHaveLength(1);
+		expect(secondPage.body.data[0].id).not.toBe(firstPage.body.data[0].id);
+		expect(secondPage.body.data[0].id).not.toBe(archived.id);
+		expect(secondPage.body.data[0].isArchived).toBe(false);
+		expect(secondPage.body.nextCursor).toBeNull();
+	});
+
+	test('should reject an invalid isArchived value', async () => {
+		const response = await authMemberAgent.get('/workflows?isArchived=yes');
+
+		expect(response.statusCode).toBe(400);
+	});
+
 	test('should return all owned workflows filtered by tag', async () => {
 		const tag = await createTag({});
 

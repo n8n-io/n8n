@@ -15,12 +15,11 @@ import {
 	N8nIcon,
 	N8nInput,
 	N8nInputNumber,
-	N8nOption,
 	N8nSegmentControl,
-	N8nSelect,
-	N8nSwitch2,
+	N8nSwitch,
 	N8nText,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
 import { computed, nextTick, ref, watch } from 'vue';
@@ -527,7 +526,7 @@ function onRemove() {
 									<N8nText size="small">
 										{{ i18n.baseText('agents.builder.guardrails.pii.all') }}
 									</N8nText>
-									<N8nSwitch2
+									<N8nSwitch
 										:model-value="piiType === 'all'"
 										:disabled="disabled"
 										size="small"
@@ -619,7 +618,7 @@ function onRemove() {
 							<N8nText size="medium">
 								{{ i18n.baseText('agents.builder.guardrails.urls.blockUserinfo.label') }}
 							</N8nText>
-							<N8nSwitch2
+							<N8nSwitch
 								:model-value="blockUserinfo"
 								:disabled="disabled"
 								size="small"
@@ -632,7 +631,7 @@ function onRemove() {
 							<N8nText size="medium">
 								{{ i18n.baseText('agents.builder.guardrails.urls.allowSubdomains.label') }}
 							</N8nText>
-							<N8nSwitch2
+							<N8nSwitch
 								:model-value="allowSubdomains"
 								:disabled="disabled"
 								size="small"
@@ -813,7 +812,7 @@ function onRemove() {
 							</N8nText>
 						</div>
 						<!-- On, the guardrail covers every tool. Off narrows to the picked list below. -->
-						<N8nSwitch2
+						<N8nSwitch
 							:model-value="toolScope === 'all'"
 							:disabled="disabled"
 							size="small"

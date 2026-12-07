@@ -1,5 +1,3 @@
-/* eslint-disable @typescript-eslint/no-unsafe-member-access */
-/* eslint-disable @typescript-eslint/no-unsafe-assignment */
 import {
 	createTeamProject,
 	getPersonalProject,
@@ -106,8 +104,8 @@ describe('GET /projects/:projectId/data-tables/:dataTableId/download-csv', () =>
 			.get(`/projects/${project.id}/data-tables/${dataTable.id}/download-csv`)
 			.expect(200);
 
-		expect(response.body.data.dataTableName).toBe('Empty Table');
-		expect(response.body.data.csvContent).toBe('id,firstName,age,createdAt,updatedAt');
+		expect(response.headers['content-disposition']).toContain('filename="Empty Table.csv"');
+		expect(response.text.replace(/^\uFEFF/, '')).toBe('id,firstName,age,createdAt,updatedAt');
 	});
 
 	test('should download CSV with data rows', async () => {
@@ -138,9 +136,15 @@ describe('GET /projects/:projectId/data-tables/:dataTableId/download-csv', () =>
 			.get(`/projects/${project.id}/data-tables/${dataTable.id}/download-csv`)
 			.expect(200);
 
-		expect(response.body.data.dataTableName).toBe('People');
+		expect(response.headers['content-disposition']).toContain('People.csv');
+		expect(response.headers['content-type']).toBe('text/csv; charset=utf-8');
+		expect(response.headers['access-control-expose-headers']).toBe('Content-Disposition');
+		expect(response.headers['cache-control']).toBe('no-store');
+		expect(response.headers['x-accel-buffering']).toBe('no');
+		expect(response.text.charCodeAt(0)).toBe(0xfeff);
+		expect(response.text.split('\uFEFF')).toHaveLength(2);
 
-		const csvContent = response.body.data.csvContent;
+		const csvContent = response.text.replace(/^\uFEFF/, '');
 		const lines = csvContent.split('\n');
 
 		// Check header
@@ -180,7 +184,7 @@ describe('GET /projects/:projectId/data-tables/:dataTableId/download-csv', () =>
 			.get(`/projects/${project.id}/data-tables/${dataTable.id}/download-csv`)
 			.expect(200);
 
-		const csvContent = response.body.data.csvContent;
+		const csvContent = response.text.replace(/^\uFEFF/, '');
 
 		// Check proper escaping
 		expect(csvContent).toContain('"Contains ""quotes"""'); // Quotes doubled and wrapped
@@ -227,7 +231,7 @@ describe('GET /projects/:projectId/data-tables/:dataTableId/download-csv', () =>
 			.get(`/projects/${project.id}/data-tables/${dataTable.id}/download-csv`)
 			.expect(200);
 
-		const csvContent = response.body.data.csvContent;
+		const csvContent = response.text.replace(/^\uFEFF/, '');
 		const lines = csvContent.split('\n');
 
 		expect(lines[0]).toBe('id,text,number,flag,timestamp,createdAt,updatedAt');
@@ -264,7 +268,7 @@ describe('GET /projects/:projectId/data-tables/:dataTableId/download-csv', () =>
 			.get(`/projects/${project.id}/data-tables/${dataTable.id}/download-csv`)
 			.expect(200);
 
-		const csvContent = response.body.data.csvContent;
+		const csvContent = response.text.replace(/^\uFEFF/, '');
 		const lines = csvContent.split('\n');
 
 		// Null should be represented as empty field
@@ -298,7 +302,7 @@ describe('GET /projects/:projectId/data-tables/:dataTableId/download-csv', () =>
 			.get(`/projects/${project.id}/data-tables/${dataTable.id}/download-csv`)
 			.expect(200);
 
-		const csvContent = response.body.data.csvContent;
+		const csvContent = response.text.replace(/^\uFEFF/, '');
 		const lines = csvContent.split('\n');
 
 		// Columns should be ordered by index
@@ -317,8 +321,8 @@ describe('GET /projects/:projectId/data-tables/:dataTableId/download-csv', () =>
 			.get(`/projects/${project.id}/data-tables/${dataTable.id}/download-csv`)
 			.expect(200);
 
-		expect(response.body.data.dataTableName).toBe('Viewable Table');
-		expect(response.body.data.csvContent).toContain('id,data,createdAt,updatedAt');
+		expect(response.headers['content-disposition']).toContain('filename="Viewable Table.csv"');
+		expect(response.text.replace(/^\uFEFF/, '')).toContain('id,data,createdAt,updatedAt');
 	});
 
 	test('should allow CSV download if user has project:editor role', async () => {
@@ -333,8 +337,8 @@ describe('GET /projects/:projectId/data-tables/:dataTableId/download-csv', () =>
 			.get(`/projects/${project.id}/data-tables/${dataTable.id}/download-csv`)
 			.expect(200);
 
-		expect(response.body.data.dataTableName).toBe('Editable Table');
-		expect(response.body.data.csvContent).toContain('id,data,createdAt,updatedAt');
+		expect(response.headers['content-disposition']).toContain('filename="Editable Table.csv"');
+		expect(response.text.replace(/^\uFEFF/, '')).toContain('id,data,createdAt,updatedAt');
 	});
 
 	test('should download CSV from personal project data table', async () => {
@@ -356,14 +360,14 @@ describe('GET /projects/:projectId/data-tables/:dataTableId/download-csv', () =>
 			.get(`/projects/${memberProject.id}/data-tables/${dataTable.id}/download-csv`)
 			.expect(200);
 
-		expect(response.body.data.dataTableName).toBe('Personal CSV Export');
-		expect(response.body.data.csvContent).toContain('personal data');
+		expect(response.headers['content-disposition']).toContain('filename="Personal CSV Export.csv"');
+		expect(response.text.replace(/^\uFEFF/, '')).toContain('personal data');
 	});
 
 	test('should handle table name with special characters', async () => {
 		const project = await createTeamProject('test project', owner);
 		const dataTable = await createDataTable(project, {
-			name: 'Table "With" Special, Chars',
+			name: 'Täble "With" Special, Chars ☃',
 			columns: [{ name: 'data', type: 'string' }],
 		});
 
@@ -371,8 +375,9 @@ describe('GET /projects/:projectId/data-tables/:dataTableId/download-csv', () =>
 			.get(`/projects/${project.id}/data-tables/${dataTable.id}/download-csv`)
 			.expect(200);
 
-		// Table name should be returned correctly
-		expect(response.body.data.dataTableName).toBe('Table "With" Special, Chars');
+		expect(response.headers['content-disposition']).toContain(
+			'T%C3%A4ble%20_With_%20Special%2C%20Chars%20%E2%98%83.csv',
+		);
 	});
 
 	test('should handle column names with underscores and numbers', async () => {
@@ -390,7 +395,7 @@ describe('GET /projects/:projectId/data-tables/:dataTableId/download-csv', () =>
 			.get(`/projects/${project.id}/data-tables/${dataTable.id}/download-csv`)
 			.expect(200);
 
-		const csvContent = response.body.data.csvContent;
+		const csvContent = response.text.replace(/^\uFEFF/, '');
 		const lines = csvContent.split('\n');
 
 		// Column names should be included in header
@@ -413,7 +418,7 @@ describe('GET /projects/:projectId/data-tables/:dataTableId/download-csv', () =>
 			.get(`/projects/${project.id}/data-tables/${dataTable.id}/download-csv`)
 			.expect(200);
 
-		const csvContent = response.body.data.csvContent;
+		const csvContent = response.text.replace(/^\uFEFF/, '');
 		const lines = csvContent.split('\n');
 
 		// System columns should be included by default
@@ -437,7 +442,7 @@ describe('GET /projects/:projectId/data-tables/:dataTableId/download-csv', () =>
 			)
 			.expect(200);
 
-		const csvContent = response.body.data.csvContent;
+		const csvContent = response.text.replace(/^\uFEFF/, '');
 		const lines = csvContent.split('\n');
 
 		// System columns should be present
@@ -473,7 +478,7 @@ describe('GET /projects/:projectId/data-tables/:dataTableId/download-csv', () =>
 			)
 			.expect(200);
 
-		const csvContent = response.body.data.csvContent;
+		const csvContent = response.text.replace(/^\uFEFF/, '');
 		const lines = csvContent.split('\n');
 
 		// System columns should NOT be present
@@ -504,7 +509,7 @@ describe('GET /projects/:projectId/data-tables/:dataTableId/download-csv', () =>
 			)
 			.expect(200);
 
-		const csvContent = response.body.data.csvContent;
+		const csvContent = response.text.replace(/^\uFEFF/, '');
 
 		// Only user columns in header, no system columns
 		expect(csvContent).toBe('field1,field2');
@@ -573,7 +578,7 @@ describe('GET /projects/:projectId/data-tables/:dataTableId/download-csv', () =>
 				.get(`/projects/${project.id}/data-tables/${dataTable.id}/download-csv`)
 				.expect(200);
 
-			expect(response.body.data.csvContent).toContain('payroll-token-123');
+			expect(response.text.replace(/^\uFEFF/, '')).toContain('payroll-token-123');
 		});
 	});
 });

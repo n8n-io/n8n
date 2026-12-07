@@ -29,7 +29,6 @@ import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store
 
 import {
 	N8nButton,
-	N8nHeading,
 	N8nInfoAccordion,
 	N8nLink,
 	N8nPulse,
@@ -467,9 +466,9 @@ const onNodeExecute = () => {
 
 				<div :class="$style.action">
 					<div data-test-id="trigger-header" :class="$style.header">
-						<N8nHeading v-if="header" tag="h1" bold>
+						<N8nText v-if="header" tag="h1" bold step="md">
 							{{ header }}
-						</N8nHeading>
+						</N8nText>
 						<N8nText v-if="subheader">
 							<span v-text="subheader" />
 						</N8nText>

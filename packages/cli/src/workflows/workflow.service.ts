@@ -275,16 +275,29 @@ export class WorkflowService {
 		currentSettings: IWorkflowSettings | undefined,
 		updateSettings: IWorkflowSettings | undefined,
 	) {
-		const nextId = staticErrorWorkflowId(updateSettings?.errorWorkflow);
-		if (!nextId || nextId === staticErrorWorkflowId(currentSettings?.errorWorkflow)) return;
+		const currentId = staticErrorWorkflowId(currentSettings?.errorWorkflow);
+		// Settings merge on update, so an absent key keeps the current reference.
+		const nextId =
+			updateSettings?.errorWorkflow === undefined
+				? currentId
+				: staticErrorWorkflowId(updateSettings.errorWorkflow);
+		if (!nextId) return;
+
+		const engineType = updateSettings?.engineType ?? currentSettings?.engineType;
+		const changesReference = nextId !== currentId;
+		// A switch to engine v2 can break a reference that was usable.
+		const switchesToV2 = engineType === 'v2' && currentSettings?.engineType !== 'v2';
+		if (!changesReference && !switchesToV2) return;
 
 		const problem = await this.errorWorkflowValidationService.findProblem({
 			errorWorkflowId: nextId,
 			parentWorkflowId: workflowId,
+			parentEngineType: engineType,
 			user,
 		});
 
-		if (!problem) return;
+		// For an unchanged reference, only the engine problem blocks, so a stale reference stays saveable.
+		if (!problem || (!changesReference && problem.reason !== 'engine-mismatch')) return;
 
 		this.logger.warn('Rejected an error workflow reference the user may not set', {
 			workflowId,
@@ -303,6 +316,8 @@ export class WorkflowService {
 				'The published version of the selected error workflow has no active Error Trigger node.',
 			'caller-policy':
 				'The selected error workflow does not allow this workflow to call it. Update its "This workflow can be called by" setting.',
+			'engine-mismatch':
+				'The selected error workflow runs on engine v1. A workflow on engine v2 can only use an error workflow on engine v2.',
 		};
 
 		throw new BadRequestError(messages[problem.reason]);

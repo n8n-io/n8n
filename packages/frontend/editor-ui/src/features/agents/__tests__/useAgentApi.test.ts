@@ -40,6 +40,7 @@ import {
 	updateAgentSkill,
 	getAgentTestRunTools,
 	resetAgentTestRun,
+	setAgentTraceCollection,
 } from '../composables/useAgentApi';
 import type { SkillListItem } from '@n8n/api-types';
 import type { AgentResource, AgentJsonConfig } from '../types';
@@ -87,6 +88,21 @@ describe('useAgentApi', () => {
 				'POST',
 				'/projects/project%2F1/agents/v2/agent%2F1/test-run/reset',
 				{ sessionId: 'session-1' },
+			);
+		});
+	});
+
+	describe('setAgentTraceCollection', () => {
+		it('saves the trace collection choice of the agent with PATCH', async () => {
+			vi.mocked(makeRestApiRequest).mockResolvedValueOnce({ collectTraces: true });
+
+			await setAgentTraceCollection(restApiContext, 'project/1', 'agent/1', true);
+
+			expect(makeRestApiRequest).toHaveBeenCalledExactlyOnceWith(
+				restApiContext,
+				'PATCH',
+				'/projects/project%2F1/agents/v2/agent%2F1/trace-collection',
+				{ collectTraces: true },
 			);
 		});
 	});
@@ -154,13 +170,26 @@ describe('useAgentApi', () => {
 		});
 
 		it('sends how the user made the skill with the create request', async () => {
-			await createAgentSkill(restApiContext, 'project-1', 'agent-1', skill, undefined, 'upload');
+			const telemetry = {
+				navigation_source: 'agent_picker' as const,
+				flow_id: 'b23b6134-b7a7-4912-a635-6d38cbbe0ae8',
+				add_entry_point: 'agent_picker' as const,
+			};
+			await createAgentSkill(
+				restApiContext,
+				'project-1',
+				'agent-1',
+				skill,
+				undefined,
+				'upload',
+				telemetry,
+			);
 
 			expect(makeRestApiRequest).toHaveBeenCalledWith(
 				restApiContext,
 				'POST',
 				'/projects/project-1/agents/v2/agent-1/skills',
-				{ ...skill, method: 'upload' },
+				{ ...skill, method: 'upload', telemetry },
 			);
 		});
 

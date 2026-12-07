@@ -268,3 +268,49 @@ describe('GET /mcp-servers/share/:slug/public', () => {
 		expect(response.body.data).not.toHaveProperty('tools');
 	});
 });
+
+describe('POST /mcp-servers/share/:slug/public/click', () => {
+	const clickPath = (slug: string) => `${publicPath(slug)}/click`;
+
+	it('emits mcp-server-share-clicked for valid client and method without sign-in', async () => {
+		const emit = vi.spyOn(Container.get(EventService), 'emit');
+		try {
+			await testServer.authlessAgent
+				.post(clickPath(serverSlug))
+				.send({ client: 'cursor', method: 'deep_link' })
+				.expect(200);
+
+			expect(emit).toHaveBeenCalledWith('mcp-server-share-clicked', {
+				serverId: expect.any(String),
+				client: 'cursor',
+				method: 'deep_link',
+			});
+		} finally {
+			emit.mockRestore();
+		}
+	});
+
+	it('rejects unknown client or method with 400', async () => {
+		await testServer.authlessAgent
+			.post(clickPath(serverSlug))
+			.send({ client: 'unknown-client', method: 'deep_link' })
+			.expect(400);
+		await testServer.authlessAgent
+			.post(clickPath(serverSlug))
+			.send({ client: 'cursor', method: 'invalid_method' })
+			.expect(400);
+	});
+
+	it('answers 404 when the server does not exist or the flag is off', async () => {
+		await testServer.authlessAgent
+			.post(clickPath('no-such-server'))
+			.send({ client: 'cursor', method: 'deep_link' })
+			.expect(404);
+
+		setFlag(false);
+		await testServer.authlessAgent
+			.post(clickPath(serverSlug))
+			.send({ client: 'cursor', method: 'deep_link' })
+			.expect(404);
+	});
+});
