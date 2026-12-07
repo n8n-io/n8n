@@ -32,10 +32,10 @@ async function recordMainThreadRequests(page: Page) {
 			window.mainThreadRequests?.push(String(args[1]));
 			return open.apply(this, args);
 		} as XMLHttpRequest['open'];
-		const fetch = window.fetch;
+		const pageFetch = window.fetch;
 		window.fetch = async (input, init) => {
 			window.mainThreadRequests?.push(input instanceof Request ? input.url : String(input));
-			return await fetch(input, init);
+			return await pageFetch.call(window, input, init);
 		};
 	});
 }
