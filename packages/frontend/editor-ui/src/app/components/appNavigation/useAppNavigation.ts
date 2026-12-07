@@ -299,7 +299,7 @@ export function useAppNavigation() {
 		}
 		items.push({
 			id: OVERVIEW_ITEM_ID,
-			label: i18n.baseText('appNavigation.home'),
+			label: i18n.baseText('projects.menu.overview'),
 			icon: { type: 'icon', value: 'house' },
 			to: { name: VIEWS.HOMEPAGE },
 			group: 'main',

@@ -2583,7 +2583,6 @@
 	"appNavigation.projects.pinError": "Could not update the pinned projects",
 	"appNavigation.projects.dropHint": "Drop to pin the project",
 	"appNavigation.chat": "Chat",
-	"appNavigation.home": "Home",
 	"appNavigation.back.project": "Back to project",
 	"mainSidebar.cloudConsoleCoachmark.before": "Before",
 	"mainSidebar.cloudConsoleCoachmark.body": "It's now in your account menu, with personal settings, help, and sign out.",

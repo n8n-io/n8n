@@ -174,11 +174,11 @@ describe('useAppNavigation', () => {
 			expect(nav.railItemById(PROJECTS_ITEM_ID)?.to).toBeUndefined();
 		});
 
-		it('names Assistant "Chat" and Overview "Home" in the rail', () => {
+		it('names Assistant "Chat" in the rail', () => {
 			const { nav } = setup();
 
 			expect(nav.railItemById(ASSISTANT_ITEM_ID)?.label).toBe('Chat');
-			expect(nav.railItemById(OVERVIEW_ITEM_ID)?.label).toBe('Home');
+			expect(nav.railItemById(OVERVIEW_ITEM_ID)?.label).toBe('Overview');
 		});
 
 		it('adds the pinned team projects after Personal, in the order they were pinned', () => {
