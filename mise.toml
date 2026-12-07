@@ -9,6 +9,10 @@ node = "26.13.1"
 pnpm = "12.4.2"
 actionlint = "1.7.12"
 
+[env]
+# Turbo defaults --affected base to `main`, whereas this repo targets `master`.
+TURBO_SCM_BASE = "origin/master"
+
 [_.preview]
 # Monorepo builds need more headroom than the default 2-core / 8 GB preview box.
 machine = "standardLinux32gb"
@@ -32,8 +36,8 @@ description = "Run unit tests for affected packages"
 run = "pnpm turbo run test:unit --affected --concurrency=2"
 
 [tasks.check]
-description = "Fast affected inner loop (lint, typecheck, and unit tests in parallel)"
-depends = ["lint", "typecheck", "test"]
+description = "Fast affected inner loop (lint, typecheck, and unit tests in one turbo graph)"
+run = "pnpm turbo run lint typecheck test:unit --affected --concurrency=2"
 
 # --- Repo-wide atomic checks (run directly or as separate CI jobs) ---
 
@@ -98,7 +102,7 @@ exec node packages/cli/bin/n8n start
 
 [tasks."preview:ready"]
 description = "Succeed once n8n readiness passes and the preview owner is seeded"
-run = """
+run = '''
 PORT="${PORT:-3000}"
 curl -fsS "http://127.0.0.1:${PORT}/healthz/readiness" > /dev/null
 SHOW_SETUP=$(curl -fsS "http://127.0.0.1:${PORT}/rest/settings" | node -e "const d = JSON.parse(require('fs').readFileSync(0,'utf8')); process.stdout.write(String(d?.data?.userManagement?.showSetupOnFirstLoad ?? ''));")
@@ -107,4 +111,4 @@ if [ "$SHOW_SETUP" = "true" ]; then
     -H 'content-type: application/json' \
     -d "{\"email\":\"${PREVIEW_OWNER_EMAIL:-preview@n8n.io}\",\"firstName\":\"Preview\",\"lastName\":\"User\",\"password\":\"${PREVIEW_OWNER_PASSWORD:-PreviewInstance1}\"}" > /dev/null
 fi
-"""
+'''

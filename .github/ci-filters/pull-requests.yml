@@ -196,6 +196,7 @@ filters:
       - OWNERS
       - .gitignore
       - mise.toml
+      - docker/docker-bake.hcl
       - scripts/*.test.mjs
       - scripts/agent-harness.mjs
       - scripts/cloud-session*.mjs
