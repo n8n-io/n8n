@@ -1165,6 +1165,29 @@ describe('SkillsController', () => {
 			);
 		});
 
+		it('moves a skill to another project when the same save adds a workflow of that project', async () => {
+			const other = await createTeamProject('Destination team');
+			const workflow = await createWorkflow({ name: 'Destination report' }, other);
+			const { id, skillHash } = await create(owner, {
+				scope: 'project',
+				projectId: project.id,
+				skill: { ...body, name: 'Moves with destination workflow' },
+			});
+
+			await owner
+				.patch(`/skills/${id}`)
+				.send({
+					scope: 'project',
+					projectId: other.id,
+					instructions: `Run [Destination report](n8n://workflow/${workflow.id}).`,
+					baseSkillHash: skillHash,
+				})
+				.expect(200);
+			const read = await owner.get(`/skills/${id}`).expect(200);
+
+			expect(read.body.data).toMatchObject({ scope: 'project', projectId: other.id });
+		});
+
 		it('makes a skill global when the same save removes its workflows', async () => {
 			const workflow = await createWorkflow({ name: 'Owner report' }, ownerPerson);
 			const { id, skillHash } = await create(owner, {
