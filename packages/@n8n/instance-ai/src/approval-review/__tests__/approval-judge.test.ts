@@ -34,9 +34,9 @@ function block(prompt: string, name: 'conversation' | 'action'): unknown {
 }
 
 describe('APPROVAL_JUDGE_INSTRUCTIONS', () => {
-	it('counts the supporting workflows of a requested publish as part of the request', () => {
+	it('says that archiving a published workflow also unpublishes it', () => {
 		expect(APPROVAL_JUDGE_INSTRUCTIONS).toContain(
-			'The supporting workflows of a publish that the user asked for are part of the request',
+			'archiving a published workflow also unpublishes it',
 		);
 	});
 });
