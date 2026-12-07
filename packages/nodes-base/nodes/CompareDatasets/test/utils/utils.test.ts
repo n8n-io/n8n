@@ -250,67 +250,104 @@ describe('Test Compare Datasets Node utils', () => {
 			expect(different[0].json.skipped).not.toHaveProperty(['meta.stats']);
 		});
 
-		it('should skip nested meta.stats.at rather than a literal top-level meta.stats.at key', () => {
-			const inputA: INodeExecutionData[] = [
-				{
-					json: {
-						id: 1,
-						meta: { stats: { at: 1 } },
-						'meta.stats.at': 'paid',
-					},
-				},
-			];
-			const inputBSame: INodeExecutionData[] = [
-				{
-					json: {
-						id: 1,
-						meta: { stats: { at: 2 } },
-						'meta.stats.at': 'paid',
-					},
-				},
-			];
-			const inputBDifferent: INodeExecutionData[] = [
-				{
-					json: {
-						id: 1,
-						meta: { stats: { at: 2 } },
-						'meta.stats.at': 'pending',
-					},
-				},
-			];
+		it('should skip a flat top-level key that contains a dot when dot notation is enabled', () => {
+			const inputA: INodeExecutionData[] = [{ json: { id: 1, 'address.city': 'Berlin' } }];
+			const inputB: INodeExecutionData[] = [{ json: { id: 1, 'address.city': 'Munich' } }];
 
-			const [, sameWhenLiteralMatches, differentWhenLiteralMatches] = findMatches(
-				inputA,
-				inputBSame,
-				matchFields,
-				v23Options,
-			);
-			expect(sameWhenLiteralMatches).toHaveLength(1);
-			expect(differentWhenLiteralMatches).toHaveLength(0);
-
-			const [, sameWhenLiteralDiffers, differentWhenLiteralDiffers] = findMatches(
-				inputA,
-				inputBDifferent,
-				matchFields,
-				v23Options,
-			);
-			expect(sameWhenLiteralDiffers).toHaveLength(0);
-			expect(differentWhenLiteralDiffers).toHaveLength(1);
-			expect(differentWhenLiteralDiffers[0].json.different).toEqual({
-				meta: {
-					inputA: { stats: {} },
-					inputB: { stats: {} },
-				},
-				'meta.stats.at': {
-					inputA: 'paid',
-					inputB: 'pending',
-				},
+			const [inAOnly, same, different, inBOnly] = findMatches(inputA, inputB, matchFields, {
+				...v23Options,
+				skipFields: 'address.city',
 			});
-			expect(differentWhenLiteralDiffers[0].json.skipped).toEqual({
-				meta: {
-					inputA: { stats: { at: 1 } },
-					inputB: { stats: { at: 2 } },
-				},
+
+			expect(inAOnly).toHaveLength(0);
+			expect(same).toHaveLength(1);
+			expect(different).toHaveLength(0);
+			expect(inBOnly).toHaveLength(0);
+		});
+
+		it('should report a skipped flat top-level dotted key under skipped when another field differs', () => {
+			const inputA: INodeExecutionData[] = [
+				{ json: { id: 1, 'address.city': 'Berlin', status: 'paid' } },
+			];
+			const inputB: INodeExecutionData[] = [
+				{ json: { id: 1, 'address.city': 'Munich', status: 'pending' } },
+			];
+
+			const [inAOnly, same, different, inBOnly] = findMatches(inputA, inputB, matchFields, {
+				...v23Options,
+				skipFields: 'address.city',
+			});
+
+			expect(inAOnly).toHaveLength(0);
+			expect(same).toHaveLength(0);
+			expect(different).toHaveLength(1);
+			expect(inBOnly).toHaveLength(0);
+			expect(different[0].json.different).toEqual({
+				status: { inputA: 'paid', inputB: 'pending' },
+			});
+			expect(different[0].json.skipped).toEqual({
+				'address.city': { inputA: 'Berlin', inputB: 'Munich' },
+			});
+		});
+
+		it('should skip a bracket skipField without a dot alongside a dotted skipField', () => {
+			const inputA: INodeExecutionData[] = [{ json: { id: 1, tags: ['a'], meta: { x: 1 } } }];
+			const inputB: INodeExecutionData[] = [{ json: { id: 1, tags: ['b'], meta: { x: 2 } } }];
+
+			const [inAOnly, same, different, inBOnly] = findMatches(inputA, inputB, matchFields, {
+				...v23Options,
+				skipFields: 'tags[0], meta.x',
+			});
+
+			expect(inAOnly).toHaveLength(0);
+			expect(same).toHaveLength(1);
+			expect(different).toHaveLength(0);
+			expect(inBOnly).toHaveLength(0);
+		});
+
+		it('should skip a literal bracket key alongside a dotted skipField', () => {
+			const inputA: INodeExecutionData[] = [{ json: { id: 1, 'tags[0]': 'a', meta: { x: 1 } } }];
+			const inputB: INodeExecutionData[] = [{ json: { id: 1, 'tags[0]': 'b', meta: { x: 2 } } }];
+
+			const [, same, different] = findMatches(inputA, inputB, matchFields, {
+				...v23Options,
+				skipFields: 'tags[0], meta.x',
+			});
+
+			expect(same).toHaveLength(1);
+			expect(different).toHaveLength(0);
+		});
+
+		it('should handle a non-dotted skipField alongside a dotted skipField when missing on one input', () => {
+			const inputA: INodeExecutionData[] = [{ json: { id: 1, ignored: 'a', meta: { x: 1 } } }];
+			const inputB: INodeExecutionData[] = [{ json: { id: 1, meta: { x: 2 } } }];
+
+			const [, same, different] = findMatches(inputA, inputB, matchFields, {
+				...v23Options,
+				skipFields: 'ignored, meta.x',
+			});
+
+			expect(same).toHaveLength(1);
+			expect(different).toHaveLength(0);
+		});
+
+		it('should report skipped and different keys when dot notation is disabled', () => {
+			const inputA: INodeExecutionData[] = [{ json: { id: 1, ignored: 'a', status: 'paid' } }];
+			const inputB: INodeExecutionData[] = [{ json: { id: 1, ignored: 'b', status: 'pending' } }];
+
+			const [, same, different] = findMatches(inputA, inputB, matchFields, {
+				...v23Options,
+				disableDotNotation: true,
+				skipFields: 'ignored',
+			});
+
+			expect(same).toHaveLength(0);
+			expect(different).toHaveLength(1);
+			expect(different[0].json.different).toEqual({
+				status: { inputA: 'paid', inputB: 'pending' },
+			});
+			expect(different[0].json.skipped).toEqual({
+				ignored: { inputA: 'a', inputB: 'b' },
 			});
 		});
 

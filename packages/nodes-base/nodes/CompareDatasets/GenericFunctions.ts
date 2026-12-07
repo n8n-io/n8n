@@ -32,6 +32,15 @@ const processNullishValueFunction = (version: number) => {
 	return <T>(value: T) => value || null;
 };
 
+// Keep literal own keys (such as flat dotted CSV headers), otherwise parse nested or bracket paths
+function getSkipFieldPath(entry: IDataObject, field: string): string[] {
+	if (Object.hasOwn(entry, field)) {
+		return [field];
+	}
+
+	return field.includes('.') || field.includes('[') ? toPath(field) : [field];
+}
+
 function compareItems(
 	item1: INodeExecutionData,
 	item2: INodeExecutionData,
@@ -90,9 +99,7 @@ function compareItems(
 
 				const isDotNotationEnabled =
 					(options.nodeVersion as number) >= 2.1 && !options.disableDotNotation;
-				const isWholeKeySkipped = isDotNotationEnabled
-					? !key.includes('.') && skipFields.includes(key)
-					: skipFields.includes(key);
+				const isWholeKeySkipped = skipFields.includes(key);
 
 				if (isDotNotationEnabled && !isWholeKeySkipped) {
 					// Parse dotted skipFields into path segments so lodash traverses nested keys instead of matching literal dotted keys
@@ -336,9 +343,8 @@ export function findMatches(
 					entryFromInput2 = cloneDeep(entryFromInput2);
 
 					skipFields.forEach((field) => {
-						const fieldPath = field.includes('.') ? toPath(field) : [field];
-						unset(entryFromInput1, fieldPath);
-						unset(entryFromInput2, fieldPath);
+						unset(entryFromInput1, getSkipFieldPath(entryFromInput1, field));
+						unset(entryFromInput2, getSkipFieldPath(entryFromInput2, field));
 					});
 				}
 			}
