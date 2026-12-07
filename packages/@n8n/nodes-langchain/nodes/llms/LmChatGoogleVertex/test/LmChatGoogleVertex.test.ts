@@ -1,6 +1,7 @@
 import { ChatVertexAI } from '@langchain/google-vertexai';
 import { makeN8nLlmFailedAttemptHandler } from '@n8n/ai-utilities';
 import { createMockExecuteFunction } from 'n8n-nodes-base/test/nodes/Helpers';
+import { NodeHelpers } from 'n8n-workflow';
 import type { INode, ISupplyDataFunctions } from 'n8n-workflow';
 import type { Mocked } from 'vitest';
 
@@ -323,17 +324,22 @@ describe('LmChatGoogleVertex - Thinking Budget', () => {
 			expect(modelName?.default).toBe('gemini-3.8-flash');
 		});
 
-		it('passes the declared default to ChatVertexAI when the parameter is left unset', async () => {
+		it('passes the default to ChatVertexAI when no model is stored on the node', async () => {
 			const mockContext = setupMockContext();
-			const modelName = lmChatGoogleVertex.description.properties.find(
+			// A node saved without modelName (n8n omits default-valued parameters) has no stored
+			// value, so resolve the parameters the way the engine does: no values, defaults applied.
+			const resolvedParameters = NodeHelpers.getNodeParameters(
 				// Helpers from the mocked '@n8n/ai-utilities' can contribute undefined entries.
-				(property) => property?.name === 'modelName',
+				lmChatGoogleVertex.description.properties.filter(Boolean),
+				{},
+				true,
+				false,
+				mockNode,
+				lmChatGoogleVertex.description,
 			);
 
-			mockContext.getNodeParameter = vi
-				.fn()
-				.mockImplementation((paramName: string, _itemIndex: number, fallback?: unknown) => {
-					if (paramName === 'modelName') return modelName?.default ?? fallback;
+			mockContext.getNodeParameter = vi.fn().mockImplementation((paramName: string) => {
+					if (paramName === 'modelName') return resolvedParameters?.modelName;
 					if (paramName === 'projectId') return 'test-project';
 					if (paramName === 'options') return {};
 					return undefined;
