@@ -45,6 +45,10 @@ const toast = useToast();
 const message = useMessage();
 const rootStore = useRootStore();
 const { manageableKinds, entryRouteName, canManageProjectPolicies } = usePolicyAdminAccess();
+// The page redirects when this is false, so it renders nothing in the meantime.
+const canOpen = computed(
+	() => entryRouteName.value === POLICIES_LANDING_VIEW && canManageProjectPolicies.value,
+);
 const { projects, load } = useProjectPolicies();
 const store = useProjectPolicyStore();
 const { load: loadPolicy } = usePolicyAccess(store, POLICY_KINDS);
@@ -244,7 +248,7 @@ onBeforeUnmount(() => {
 
 onMounted(() => {
 	// The route opens for either policy scope. A project policy covers both kinds.
-	if (entryRouteName.value !== POLICIES_LANDING_VIEW || !canManageProjectPolicies.value) {
+	if (!canOpen.value) {
 		void router.replace({ name: entryRouteName.value });
 		return;
 	}
@@ -255,6 +259,7 @@ onMounted(() => {
 
 <template>
 	<N8nSettingsLayout
+		v-if="canOpen"
 		show-back
 		full-width
 		:back-label="i18n.baseText('typeAvailabilityPolicies.instancePolicy.back')"

@@ -296,21 +296,23 @@ describe('ProjectPolicyView', () => {
 	it.each(['nodeTypePolicy:manage', 'credentialTypePolicy:manage'] as const)(
 		'redirects a user with only %s to the instance policy page',
 		(scope) => {
-			const { queryByRole } = renderWithScopes([scope]);
+			const { queryByRole, queryByTestId } = renderWithScopes([scope]);
 
 			expect(mocks.replace).toHaveBeenCalledWith({ name: INSTANCE_POLICY_VIEW });
 			expect(mocks.fetchProjectPolicies).not.toHaveBeenCalled();
 			expect(mocks.fetchProjectPolicyByKind).not.toHaveBeenCalled();
 			expect(queryByRole('button', { name: 'Policy actions' })).not.toBeInTheDocument();
+			expect(queryByTestId('project-policy-view')).not.toBeInTheDocument();
 		},
 	);
 
 	it('redirects the admin to the landing page when project policies are off', () => {
-		renderWithScopes(undefined, { projectPoliciesEnabled: false });
+		const { queryByTestId } = renderWithScopes(undefined, { projectPoliciesEnabled: false });
 
 		expect(mocks.replace).toHaveBeenCalledWith({ name: POLICIES_LANDING_VIEW });
 		expect(mocks.fetchProjectPolicies).not.toHaveBeenCalled();
 		expect(mocks.fetchProjectPolicyByKind).not.toHaveBeenCalled();
+		expect(queryByTestId('project-policy-view')).not.toBeInTheDocument();
 	});
 
 	describe('delete policy', () => {

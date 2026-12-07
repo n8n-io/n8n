@@ -673,20 +673,22 @@ describe('ProjectPoliciesOverviewView', () => {
 	});
 
 	it('sends the admin to the landing page when project policies are off', async () => {
-		render(undefined, { projectPoliciesEnabled: false });
+		const { queryByTestId } = render(undefined, { projectPoliciesEnabled: false });
 		await flushPromises();
 
 		expect(replace).toHaveBeenCalledWith({ name: POLICIES_LANDING_VIEW });
 		expect(api.fetchProjectPolicies).not.toHaveBeenCalled();
+		expect(queryByTestId('project-policies-overview-view')).not.toBeInTheDocument();
 	});
 
 	it('sends a user with one policy scope to the instance page', async () => {
 		api.fetchProjectPolicies.mockResolvedValue({ projects: [], instance: INSTANCE });
-		render(['nodeTypePolicy:manage']);
+		const { queryByTestId } = render(['nodeTypePolicy:manage']);
 		await flushPromises();
 
 		expect(replace).toHaveBeenCalledWith({ name: INSTANCE_POLICY_VIEW });
 		expect(api.fetchProjectPolicies).not.toHaveBeenCalled();
+		expect(queryByTestId('project-policies-overview-view')).not.toBeInTheDocument();
 	});
 	describe('Check access to a node or credential', () => {
 		it('offers the types that the instance lists, grouped under Nodes and Credentials', async () => {
