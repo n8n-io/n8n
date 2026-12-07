@@ -764,6 +764,9 @@ describe('SharedWorkflowRepository', () => {
 			const result = await sharedWorkflowRepository.isOwnerOfAllWorkflows('proj-1', workflowIds);
 
 			expect(entityManager.count).toHaveBeenCalledTimes(2);
+			expect(entityManager.count).toHaveBeenNthCalledWith(2, SharedWorkflow, {
+				where: { projectId: 'proj-1', workflowId: In(['workflow-10000']), role: 'workflow:owner' },
+			});
 			expect(result).toBe(true);
 		});
 	});
