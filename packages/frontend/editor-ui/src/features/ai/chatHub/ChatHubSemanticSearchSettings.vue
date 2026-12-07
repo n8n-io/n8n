@@ -273,6 +273,7 @@ watch(
 							"
 							:items="vectorStoreItems"
 							size="small"
+							:class="$style.typeSelect"
 							@update:model-value="onVectorStoreSelect"
 						/>
 					</div>
@@ -412,6 +413,10 @@ watch(
 
 .credentialPicker {
 	width: 300px;
+}
+
+.typeSelect {
+	width: 200px;
 }
 
 .iconReady {
