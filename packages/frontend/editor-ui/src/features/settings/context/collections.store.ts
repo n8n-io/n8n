@@ -94,6 +94,19 @@ export const useCollectionsStore = defineStore('contextCollections', () => {
 		);
 	}
 
+	async function createCollectionTextFile(
+		projectId: string,
+		collectionId: string,
+		body: { fileName: string; content: string },
+	): Promise<KnowledgeCollectionFileDto> {
+		return await api.createCollectionTextFile(
+			rootStore.restApiContext,
+			projectId,
+			collectionId,
+			body,
+		);
+	}
+
 	async function deleteCollectionFile(
 		projectId: string,
 		collectionId: string,
@@ -120,6 +133,7 @@ export const useCollectionsStore = defineStore('contextCollections', () => {
 		getCollection,
 		listCollectionFiles,
 		uploadCollectionFiles,
+		createCollectionTextFile,
 		deleteCollectionFile,
 		listCollectionAgents,
 	};

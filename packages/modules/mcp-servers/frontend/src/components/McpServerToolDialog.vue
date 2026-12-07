@@ -44,6 +44,7 @@ const KIND_ICONS: Record<McpServerToolKind, IconName> = {
 	node: 'wrench',
 	agent: 'bot',
 	skill: 'book-open',
+	collection: 'folder',
 };
 
 function fixedErrorKey(type: McpServerToolFieldType) {

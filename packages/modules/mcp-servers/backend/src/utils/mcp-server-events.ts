@@ -159,6 +159,14 @@ export interface McpServerEventMap {
 		clientName: string;
 		skillId: string;
 	};
+	/** An AI client read a file of a collection of the server, as a resource or through a tool. */
+	'mcp-server-file-read': {
+		serverId: string;
+		userId: string;
+		clientName: string;
+		collectionId: string;
+		via: 'resource' | 'tool';
+	};
 	/** An agent run hit the 5 minute hard stop after the tool call returned. */
 	'mcp-server-agent-run-stopped': {
 		serverId: string;

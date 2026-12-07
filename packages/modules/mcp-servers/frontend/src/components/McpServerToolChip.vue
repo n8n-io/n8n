@@ -31,6 +31,7 @@ const KIND_ICONS: Record<McpServerToolKind, IconName> = {
 	node: 'wrench',
 	agent: 'bot',
 	skill: 'book-open',
+	collection: 'folder',
 };
 
 const icon = computed<IconName>(() => KIND_ICONS[props.tool.kind]);

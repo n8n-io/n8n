@@ -1,6 +1,7 @@
 import {
 	AddMcpServerAgentToolDto,
 	AddMcpServerNodeToolDto,
+	AddMcpServerCollectionsDto,
 	AddMcpServerSkillsDto,
 	AddMcpServerToolsDto,
 	DraftMcpServerAgentToolDto,
@@ -41,6 +42,31 @@ export class McpServerToolsController {
 		private readonly gate: CustomMcpServersGate,
 		private readonly toolsService: McpServerToolsService,
 	) {}
+
+	/** The shared knowledge collections of the project. A collection is removed as a tool. */
+	@Get('/collection-candidates')
+	@ProjectScope(MCP_SERVER_ACTION_SCOPES.collectionCandidates)
+	async collectionCandidates(req: ToolsRequest) {
+		await this.gate.assertEnabled();
+		return await this.toolsService.findCollectionCandidates(
+			req.user,
+			req.params.projectId,
+			req.params.serverId,
+		);
+	}
+
+	@Post('/collections')
+	@ProjectScope(MCP_SERVER_ACTION_SCOPES.addCollections)
+	async addCollections(req: ToolsRequest, _res: unknown, @Body dto: AddMcpServerCollectionsDto) {
+		await this.gate.assertEnabled();
+		return await this.toolsService.addCollections(
+			req.user,
+			req.params.projectId,
+			req.params.serverId,
+			dto.collectionIds,
+			{ userId: req.user.id, source: 'ui' },
+		);
+	}
 
 	@Get('/tool-candidates')
 	@ProjectScope(MCP_SERVER_ACTION_SCOPES.toolCandidates)

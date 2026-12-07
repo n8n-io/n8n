@@ -37,6 +37,9 @@ import { mcpDiscoverySettings } from '@/experiments/surfaceMcpToClaudeTrialUsers
 // EOF Experiment cleanup
 import { mcpPreferencesEntryPoints } from '@/experiments/mcpPreferencesEntryPoints/mcpPreferencesEntryPoints';
 import { customMcpServersFlagEnabled } from '@/experiments/customMcpServers/customMcpServersEnabled';
+import { useIsCollectionsEnabled } from '@/features/shared/knowledge/useIsCollectionsEnabled';
+
+const knowledgeCollectionsEnabled = () => useIsCollectionsEnabled().value;
 
 /**
  * Shell actions that a module calls but cannot import — the counterpart to
@@ -245,6 +248,7 @@ export const registerShellCapabilities = () => {
 	capabilityRegistry.provide(capabilities.createSampleSubworkflow, createSampleSubworkflow);
 	capabilityRegistry.provide(capabilities.appsFeedbackFormUrl, appsFeedbackFormUrl);
 	capabilityRegistry.provide(capabilities.customMcpServersEnabled, customMcpServersFlagEnabled);
+	capabilityRegistry.provide(capabilities.knowledgeCollectionsEnabled, knowledgeCollectionsEnabled);
 	// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 	capabilityRegistry.provide(capabilities.mcpDiscoverySettings, mcpDiscoverySettings);
 	// EOF Experiment cleanup

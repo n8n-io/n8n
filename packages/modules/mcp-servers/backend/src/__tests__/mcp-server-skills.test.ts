@@ -1,5 +1,6 @@
 import type { Logger } from '@n8n/backend-common';
 import type { EventService } from '@n8n/backend-services';
+import type { CollectionPort } from '../ports/collection.port';
 import type { User } from '@n8n/db';
 import { BadRequestError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
@@ -71,6 +72,7 @@ function setup(rows: McpServerTool[] = []) {
 		ports.agents,
 		ports.nodes,
 		ports.skills,
+		mock<CollectionPort>(),
 	);
 	return { service, tools, events, skills: ports.skills };
 }

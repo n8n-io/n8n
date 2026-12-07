@@ -38,6 +38,7 @@ export class McpServerSnapshotService {
 			node: 0,
 			agent: 0,
 			skill: 0,
+			collection: 0,
 		};
 
 		if (activeServers.length === 0 || signal?.aborted) {

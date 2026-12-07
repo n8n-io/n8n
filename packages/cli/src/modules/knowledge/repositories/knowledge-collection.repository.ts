@@ -75,6 +75,12 @@ export class KnowledgeCollectionRepository {
 		return dependencies.map(({ knowledgeCollectionId }) => knowledgeCollectionId);
 	}
 
+	/** The collections with these ids, of any owner. A missing id is left out. */
+	async findByIds(ids: string[], ctx: OperationContext): Promise<KnowledgeCollection[]> {
+		if (ids.length === 0) return [];
+		return await this.table.managerFor(ctx).findBy(KnowledgeCollection, { id: In(ids) });
+	}
+
 	/** The shared collections that the project owns. */
 	async findSharedByProjectId(
 		projectId: string,

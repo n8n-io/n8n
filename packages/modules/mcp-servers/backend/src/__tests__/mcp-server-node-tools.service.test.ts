@@ -1,5 +1,6 @@
 import type { McpServerNodeTool } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
+import type { CollectionPort } from '../ports/collection.port';
 import type { EventService } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
 import { BadRequestError } from '@n8n/errors';
@@ -74,6 +75,7 @@ function setup(existing: McpServerTool[] = []) {
 		ports.agents,
 		ports.nodes,
 		ports.skills,
+		mock<CollectionPort>(),
 	);
 	return { service, tools, nodes: ports.nodes, events };
 }

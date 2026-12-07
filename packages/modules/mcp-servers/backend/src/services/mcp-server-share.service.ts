@@ -10,6 +10,7 @@ import { Service } from '@n8n/di';
 
 import type { McpServer } from '../database/entities/mcp-server.entity';
 import { McpServerRepository } from '../database/repositories/mcp-server.repository';
+import { isContentItemKind } from '../utils/mcp-server-collection-item';
 import { McpServerToolsService } from './mcp-server-tools.service';
 import { McpServerProtectedResource } from './mcp-server-protected-resource.service';
 
@@ -73,7 +74,7 @@ export class McpServerShareService {
 			description: server.description,
 			// Skills are not tools. Clients read them as resources.
 			tools: tools
-				.filter((tool) => tool.kind !== 'skill' && tool.brokenReason === null)
+				.filter((tool) => !isContentItemKind(tool.kind) && tool.brokenReason === null)
 				.map(({ toolName, description }) => ({ toolName, description })),
 		};
 	}

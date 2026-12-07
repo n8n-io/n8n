@@ -1,9 +1,10 @@
-import type {
-	KnowledgeCollectionFileDto,
-	KnowledgeCollectionFileListResponse,
+import {
+	CreateKnowledgeCollectionTextFileDto,
+	type KnowledgeCollectionFileDto,
+	type KnowledgeCollectionFileListResponse,
 } from '@n8n/api-types';
 import type { AuthenticatedRequest } from '@n8n/db';
-import { Delete, Get, Param, Post, ProjectScope, RestController } from '@n8n/decorators';
+import { Body, Delete, Get, Param, Post, ProjectScope, RestController } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { BadRequestError } from '@n8n/errors';
 import type { Response } from 'express';
@@ -78,6 +79,25 @@ export class KnowledgeCollectionFilesController {
 		}
 
 		return await this.fileService.uploadFiles({ user: req.user, projectId, collectionId, files });
+	}
+
+	/** A text file that the builder writes in the editor, for example fixed instructions. */
+	@Post('/:collectionId/text-files')
+	@ProjectScope('agent:update')
+	async createTextFile(
+		req: AuthenticatedRequest<{ projectId: string }>,
+		_res: Response,
+		@Param('projectId') projectId: string,
+		@Param('collectionId') collectionId: string,
+		@Body dto: CreateKnowledgeCollectionTextFileDto,
+	): Promise<KnowledgeCollectionFileDto> {
+		return await this.fileService.createTextFile({
+			user: req.user,
+			projectId,
+			collectionId,
+			fileName: dto.fileName,
+			content: dto.content,
+		});
 	}
 
 	@Delete('/:collectionId/files/:fileId')

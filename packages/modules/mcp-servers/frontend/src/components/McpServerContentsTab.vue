@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type {
 	McpServerAgentToolCandidate,
+	McpServerCollectionCandidate,
 	McpServerDetailResponse,
 	McpServerResponse,
 	McpServerSkillCandidate,
@@ -22,12 +23,14 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
 import { computed, h, onBeforeUnmount, onMounted, ref, useCssModule, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 
 import {
 	draftTool,
 	getMcpServer,
 	getToolDetail,
 	listAgentToolCandidates,
+	listCollectionCandidates,
 	listSkillCandidates,
 	listToolCandidates,
 	removeTool,
@@ -38,6 +41,8 @@ import { getMcpServerPermissions } from '../mcp-servers.permissions';
 import { brokenReasonText } from '../utils/tool-broken-reason';
 import { CAPABILITY_ROW_ORDER, orderCapabilityRows, type CapabilityRowKind } from './capabilities';
 import McpAgentAddModal from './McpAgentAddModal.vue';
+import McpCollectionAddModal from './McpCollectionAddModal.vue';
+import McpServerCollectionDialog from './McpServerCollectionDialog.vue';
 import McpNodeToolModal from './McpNodeToolModal.vue';
 import McpServerChipRow from './McpServerChipRow.vue';
 import McpServerDescriptionPanel from './McpServerDescriptionPanel.vue';
@@ -123,6 +128,13 @@ const draftedInputDescriptions = ref<Record<string, { value: string; revision: n
 const selectedToolDetail = ref<McpServerToolDetailResponse | null>(null);
 const selectedToolDetailLoading = ref(false);
 const selectedToolDetailError = ref(false);
+const collectionPickerOpen = ref(false);
+const collectionCandidates = ref<McpServerCollectionCandidate[]>([]);
+const collectionCandidatesLoading = ref(false);
+const selectedCollectionId = ref<string | null>(null);
+const selectedCollectionDetail = ref<McpServerToolDetailResponse | null>(null);
+const selectedCollectionDetailLoading = ref(false);
+const selectedCollectionDetailError = ref(false);
 const skillPickerOpen = ref(false);
 const skillCandidates = ref<McpServerSkillCandidate[]>([]);
 const skillCandidatesLoading = ref(false);
@@ -166,6 +178,16 @@ const selectedSkill = computed(
 );
 /** A skill row stores `skill:<id>` as its tool name, so a skill name never blocks a tool name. */
 const existingToolNames = computed(() => new Set(visibleTools.value.map((tool) => tool.toolName)));
+const collectionTools = computed(
+	() => server.value?.tools.filter((tool) => tool.kind === 'collection') ?? [],
+);
+const selectedCollection = computed(
+	() => collectionTools.value.find(({ id }) => id === selectedCollectionId.value) ?? null,
+);
+/** The backend serves no collection while collections are off, so the panel is hidden. */
+const collectionsEnabled = computed(
+	() => capabilityRegistry.tryUse(capabilities.knowledgeCollectionsEnabled)?.() === true,
+);
 /** The backend serves no skill while skills are off, so the panel is hidden. */
 const skillsEnabled = computed(() => settingsStore.isSkillsEnabled);
 const orderedCapabilityRows = computed<CapabilityRowKind[]>(() =>
@@ -351,6 +373,64 @@ function skillWarningReasons(skill: McpServerToolResponse): string[] {
 			`mcpServers.skills.broken.${skill.brokenReason === 'moved' ? 'moved' : 'deleted'}`,
 		),
 	];
+}
+
+watch(selectedCollectionId, (toolId) => {
+	selectedCollectionDetail.value = null;
+	selectedCollectionDetailError.value = false;
+	if (toolId) void loadCollectionDetail(toolId);
+});
+
+async function loadCollectionDetail(toolId: string) {
+	selectedCollectionDetailLoading.value = true;
+	selectedCollectionDetailError.value = false;
+	try {
+		selectedCollectionDetail.value = await getToolDetail(
+			rootStore.restApiContext,
+			props.projectId,
+			props.serverId,
+			toolId,
+		);
+	} catch {
+		selectedCollectionDetailError.value = true;
+	} finally {
+		selectedCollectionDetailLoading.value = false;
+	}
+}
+
+function collectionHref(collection: McpServerToolResponse | null): string | null {
+	if (!collection?.targetId || collection.brokenReason) return null;
+	return router.resolve({
+		name: VIEWS.KNOWLEDGE_COLLECTION,
+		params: { projectId: props.projectId, collectionId: collection.targetId },
+	}).href;
+}
+
+function collectionWarningReasons(collection: McpServerToolResponse): string[] {
+	if (!collection.brokenReason) return [];
+	return [
+		i18n.baseText(
+			`mcpServers.files.broken.${collection.brokenReason === 'moved' ? 'moved' : 'deleted'}`,
+		),
+	];
+}
+
+async function openCollectionPicker() {
+	collectionPickerOpen.value = true;
+	collectionCandidatesLoading.value = true;
+	try {
+		const page = await listCollectionCandidates(
+			rootStore.restApiContext,
+			props.projectId,
+			props.serverId,
+		);
+		collectionCandidates.value = page.candidates;
+	} catch (error) {
+		collectionPickerOpen.value = false;
+		toast.showError(error, i18n.baseText('mcpServers.files.picker.loadError'));
+	} finally {
+		collectionCandidatesLoading.value = false;
+	}
 }
 
 async function openSkillPicker() {
@@ -735,11 +815,16 @@ async function onRemove(tool: McpServerToolResponse) {
 		if (server.value) server.value.tools = server.value.tools.filter(({ id }) => id !== tool.id);
 		if (selectedToolId.value === tool.id) selectedToolId.value = null;
 		if (selectedSkillId.value === tool.id) selectedSkillId.value = null;
+		if (selectedCollectionId.value === tool.id) selectedCollectionId.value = null;
 		// The toast title capitalizes its first letter, so the exact tool name goes in the message.
 		toast.showMessage({
 			type: 'success',
 			title: i18n.baseText(
-				tool.kind === 'skill' ? 'mcpServers.skills.removed' : 'mcpServers.tools.removed',
+				tool.kind === 'skill'
+					? 'mcpServers.skills.removed'
+					: tool.kind === 'collection'
+						? 'mcpServers.files.removed'
+						: 'mcpServers.tools.removed',
 			),
 			message: h('span', { class: style.toastToolName }, tool.toolName),
 		});
@@ -915,6 +1000,59 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 					{{ i18n.baseText('mcpServers.skills.empty') }}
 				</N8nText>
 			</McpServerPanel>
+
+			<McpServerPanel
+				v-if="collectionsEnabled"
+				:header="i18n.baseText('mcpServers.files.title')"
+				:description="i18n.baseText('mcpServers.files.hint')"
+				data-test-id="mcp-server-files-panel"
+			>
+				<McpServerChipRow
+					v-if="collectionTools.length > 0 || canUpdate"
+					:label="i18n.baseText('mcpServers.files.title')"
+					:item-count="collectionTools.length"
+					:add-label="i18n.baseText('mcpServers.files.add')"
+					add-button-test-id="mcp-server-add-collection"
+					add-button-attr="mcp-server-add-collection"
+					:hide-add="!canUpdate"
+					data-test-id="mcp-server-row-collections"
+					@add="openCollectionPicker"
+				>
+					<McpServerToolChip
+						v-for="collection in collectionTools"
+						:key="collection.id"
+						:tool="collection"
+						:highlighted="highlightedIds.has(collection.id)"
+						:warning-reasons="collectionWarningReasons(collection)"
+						@click="selectedCollectionId = collection.id"
+					/>
+				</McpServerChipRow>
+				<N8nText v-else size="small" color="text-light" data-test-id="mcp-server-empty-files">
+					{{ i18n.baseText('mcpServers.files.empty') }}
+				</N8nText>
+			</McpServerPanel>
+
+			<McpServerCollectionDialog
+				:collection="selectedCollection"
+				:detail="selectedCollectionDetail"
+				:detail-loading="selectedCollectionDetailLoading"
+				:detail-error="selectedCollectionDetailError"
+				:can-update="canUpdate"
+				:removing="selectedCollection ? removingToolId === selectedCollection.id : false"
+				:collection-href="collectionHref(selectedCollection)"
+				@close="selectedCollectionId = null"
+				@remove="selectedCollection && onRemove(selectedCollection)"
+				@retry-detail="selectedCollection && loadCollectionDetail(selectedCollection.id)"
+			/>
+
+			<McpCollectionAddModal
+				v-model:open="collectionPickerOpen"
+				:project-id="projectId"
+				:server-id="serverId"
+				:candidates="collectionCandidates"
+				:loading="collectionCandidatesLoading"
+				@added="onToolAdded"
+			/>
 
 			<McpServerSkillDialog
 				:skill="selectedSkill"

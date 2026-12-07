@@ -9,6 +9,8 @@ import { Service } from '@n8n/di';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
 import { formatMbOrGb } from '@n8n/utils/number/bytes';
+import path from 'node:path';
+import type { Readable } from 'node:stream';
 
 import type { KnowledgeFile } from '../entities';
 import { KnowledgeFileStore } from '../files/knowledge-file-store';
@@ -29,6 +31,12 @@ import {
  * It also keeps the size in the range of the `int` column `knowledge_file.fileSizeBytes`.
  */
 const MAX_FILE_SIZE_BYTES = MAX_AGENT_KNOWLEDGE_BASE_SIZE_BYTES;
+
+const TEXT_MIME_TYPES: Record<string, string> = {
+	'.md': 'text/markdown',
+	'.markdown': 'text/markdown',
+	'.csv': 'text/csv',
+};
 
 /** Upload, listing and deletion of the files of a knowledge collection. */
 @Service()
@@ -80,7 +88,15 @@ export class KnowledgeCollectionFileService {
 			const uploadedFiles: KnowledgeFile[] = [];
 			try {
 				for (const file of files) {
-					uploadedFiles.push(await this.storeFile({ user, projectId, collectionId, file }));
+					uploadedFiles.push(
+						await this.storeFile({
+							user,
+							projectId,
+							collectionId,
+							file,
+							readContent: async () => await this.knowledgeFileService.prepareUploadContent(file),
+						}),
+					);
 				}
 			} catch (error) {
 				await this.cleanupFailedUploadBatch(uploadedFiles);
@@ -91,6 +107,47 @@ export class KnowledgeCollectionFileService {
 		} finally {
 			await cleanupUploadedTempFiles(files);
 		}
+	}
+
+	/**
+	 * Stores a text file that the builder wrote in the editor, with the checks of an upload: the
+	 * name, the type, the file size, the total size and a free name.
+	 */
+	async createTextFile({
+		user,
+		projectId,
+		collectionId,
+		fileName,
+		content,
+	}: KnowledgeCollectionRef & {
+		user: User;
+		fileName: string;
+		content: string;
+	}): Promise<KnowledgeCollectionFileDto> {
+		await this.catalogService.getInProject(user, { projectId, collectionId }, 'agent:update');
+		const bytes = Buffer.from(content, 'utf-8');
+		const file = {
+			originalname: fileName,
+			mimetype: TEXT_MIME_TYPES[path.extname(fileName).toLowerCase()] ?? 'text/plain',
+			size: bytes.byteLength,
+		};
+		this.knowledgeFileService.validateUploadMetadata([file]);
+		if (file.size > this.config.maxFileSizeBytes) {
+			throw new KnowledgeUploadError(
+				`"${fileName}" is larger than ${formatMbOrGb(this.config.maxFileSizeBytes)}.`,
+				'file_size',
+			);
+		}
+		await this.validateUploadBatch({ collectionId, files: [file] });
+
+		const stored = await this.storeFile({
+			user,
+			projectId,
+			collectionId,
+			file,
+			readContent: async () => bytes,
+		});
+		return toKnowledgeCollectionFileDto(stored);
 	}
 
 	/** Does nothing when the collection has no file with this id. */
@@ -143,7 +200,7 @@ export class KnowledgeCollectionFileService {
 		files,
 	}: {
 		collectionId: string;
-		files: Express.Multer.File[];
+		files: Array<Pick<Express.Multer.File, 'originalname' | 'size'>>;
 	}) {
 		const existingFiles = await this.fileRepository.findByCollectionId(collectionId, {});
 
@@ -181,14 +238,16 @@ export class KnowledgeCollectionFileService {
 		projectId,
 		collectionId,
 		file,
+		readContent,
 	}: {
 		user: User;
 		projectId: string;
 		collectionId: string;
-		file: Express.Multer.File;
+		file: Pick<Express.Multer.File, 'originalname' | 'mimetype' | 'size'>;
+		readContent: () => Promise<Buffer | Readable>;
 	}): Promise<KnowledgeFile> {
 		const fileId = generateNanoId();
-		const content = await this.knowledgeFileService.prepareUploadContent(file);
+		const content = await readContent();
 
 		const storageReference = await this.fileStore.write({ collectionId, fileId }, content, {
 			fileName: toKnowledgeContentFileName(file.originalname),

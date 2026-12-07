@@ -12,6 +12,7 @@ describe('public API', () => {
 		expect(moduleMetadata.get('mcp-servers')).toBeUndefined();
 		expect(Object.keys(publicApi).sort()).toEqual([
 			'AgentToolPort',
+			'CollectionPort',
 			'CustomMcpServersGate',
 			'McpServerAdapters',
 			'McpServerToolsService',

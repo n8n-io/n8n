@@ -1,10 +1,12 @@
 import {
 	type CustomMcpWorkflowTriggerKind,
 	isValidFixedInputValue,
+	MCP_SERVER_COLLECTIONS_MAX_COUNT,
 	MCP_SERVER_SKILLS_MAX_COUNT,
 	MCP_SERVER_TOOL_DESCRIPTION_MAX_LENGTH,
 	mcpServerSchema,
 	type McpServerAgentToolCandidate,
+	type McpServerCollectionCandidatesResponse,
 	type McpServerNodeTool,
 	type McpServerSkillCandidatesResponse,
 	type McpServerToolBrokenReason,
@@ -43,6 +45,7 @@ import { McpServerToolNotFoundError } from '../errors/mcp-server-tool-not-found.
 import { McpServerWorkflowToolTakenError } from '../errors/mcp-server-workflow-tool-taken.error';
 import { AgentToolPort, type AgentToolRefusal } from '../ports/agent-tool.port';
 import { NodeToolPort } from '../ports/node-tool.port';
+import { CollectionPort, type CollectionCheck } from '../ports/collection.port';
 import { SkillPort, type SkillCheck } from '../ports/skill.port';
 import { TextDraftPort, type TextDraftResult } from '../ports/text-draft.port';
 import {
@@ -76,6 +79,12 @@ import {
 import { readNodeTool } from '../utils/mcp-server-node-tool';
 import { toToolName, uniqueToolName } from '../utils/mcp-server-tool-name';
 import { skillItemData, skillItemKey, storedSkillName } from '../utils/mcp-server-skill-item';
+import {
+	collectionFileUri,
+	collectionItemData,
+	collectionItemKey,
+	storedCollectionName,
+} from '../utils/mcp-server-collection-item';
 
 /** The most skills that one search of the skill picker returns. */
 const SKILL_CANDIDATES_LIMIT = 100;
@@ -190,6 +199,23 @@ function toSkillResponse(
 	return { ...response, toolName: check.name, description: check.description };
 }
 
+/** A collection keeps its own name and description. A collection that is gone keeps the stored name. */
+function toCollectionResponse(
+	tool: McpServerTool,
+	check: CollectionCheck | undefined,
+): McpServerToolResponse {
+	const response = toToolResponse(tool, null);
+	const collectionId = tool.targetId ?? '';
+	if (!check || !check.available) {
+		return {
+			...response,
+			toolName: storedCollectionName(tool.toolData, collectionId),
+			brokenReason: check?.reason ?? 'deleted',
+		};
+	}
+	return { ...response, toolName: check.name, description: check.description ?? '' };
+}
+
 /**
  * The new `toolData` with the drafted input descriptions, or `undefined` when nothing changes.
  * Fixed inputs stay fixed. Without `overwrite`, an AI input that has a description keeps it.
@@ -240,6 +266,7 @@ export class McpServerToolsService {
 		private readonly agents: AgentToolPort,
 		private readonly nodes: NodeToolPort,
 		private readonly skills: SkillPort,
+		private readonly collections: CollectionPort,
 	) {}
 
 	/** Whether the n8n Assistant can write tool drafts for the user. */
@@ -252,6 +279,7 @@ export class McpServerToolsService {
 		const server = await this.findServer(projectId, serverId);
 		const tools = await this.tools.listByServer(server.id);
 		const skillChecks = await this.checkSkills(projectId, tools);
+		const collectionChecks = await this.checkCollections(projectId, tools);
 		// Each check loads a published workflow version, so a large server checks a few at a time.
 		const responses: McpServerToolResponse[] = [];
 		for (let i = 0; i < tools.length; i += CHECK_BATCH_SIZE) {
@@ -261,12 +289,113 @@ export class McpServerToolsService {
 					batch.map(async (tool) =>
 						tool.kind === 'skill'
 							? toSkillResponse(tool, skillChecks.get(tool.targetId ?? ''))
-							: toToolResponse(tool, await this.brokenReason(projectId, tool)),
+							: tool.kind === 'collection'
+								? toCollectionResponse(tool, collectionChecks.get(tool.targetId ?? ''))
+								: toToolResponse(tool, await this.brokenReason(projectId, tool)),
 					),
 				)),
 			);
 		}
 		return responses;
+	}
+
+	/** One check for every collection of the server. */
+	private async checkCollections(
+		projectId: string,
+		tools: McpServerTool[],
+	): Promise<Map<string, CollectionCheck>> {
+		const ids = tools.flatMap((tool) =>
+			tool.kind === 'collection' && tool.targetId ? [tool.targetId] : [],
+		);
+		if (ids.length === 0) return new Map();
+		return await this.collections.check(projectId, ids);
+	}
+
+	/** The shared collections of the project. A collection that the server has says so. */
+	async findCollectionCandidates(
+		user: User,
+		projectId: string,
+		serverId: string,
+	): Promise<McpServerCollectionCandidatesResponse> {
+		const server = await this.findServer(projectId, serverId);
+		if (!(await this.collections.isAvailable())) return { candidates: [] };
+		const [found, existing] = await Promise.all([
+			this.collections.search(user, projectId),
+			this.tools.listByServerAndKind(server.id, 'collection'),
+		]);
+		const added = new Set(existing.map((row) => row.targetId));
+		return {
+			candidates: found.map((collection) => ({
+				...collection,
+				reason: added.has(collection.collectionId) ? ('already_added' as const) : null,
+			})),
+		};
+	}
+
+	/**
+	 * Adds the collections after the other items. The builder must be able to read the collections
+	 * of the project. If one collection cannot be added, nothing is saved.
+	 */
+	async addCollections(
+		user: User,
+		projectId: string,
+		serverId: string,
+		collectionIds: string[],
+		actor: McpServerActor,
+	): Promise<McpServerToolResponse[]> {
+		return await this.withFailureEvent(
+			'add_tool',
+			actor,
+			{ serverId, toolKind: 'collection' },
+			async () => {
+				const server = await this.findServer(projectId, serverId);
+				if (!(await this.collections.isAvailable())) {
+					throw new BadRequestError('Knowledge collections are not enabled.');
+				}
+				const uniqueIds = [...new Set(collectionIds)];
+				const existing = await this.tools.listByServerAndKind(server.id, 'collection');
+				const taken = uniqueIds.find((id) => existing.some((row) => row.targetId === id));
+				if (taken) throw new BadRequestError(`The server already has the collection "${taken}".`);
+				if (existing.length + uniqueIds.length > MCP_SERVER_COLLECTIONS_MAX_COUNT) {
+					throw new BadRequestError(
+						`A server can hold at most ${MCP_SERVER_COLLECTIONS_MAX_COUNT} collections.`,
+					);
+				}
+				// The builder adds only the collections that they can read.
+				const readable = new Set(
+					(await this.collections.search(user, projectId)).map((c) => c.collectionId),
+				);
+				const checks = await this.collections.check(projectId, uniqueIds);
+				const items = uniqueIds.map((collectionId) => {
+					const check = checks.get(collectionId);
+					if (!check?.available || !readable.has(collectionId)) {
+						throw new BadRequestError(
+							check && !check.available && check.reason === 'moved'
+								? `The collection "${collectionId}" belongs to another project.`
+								: `The collection "${collectionId}" does not exist.`,
+						);
+					}
+					return {
+						collectionId,
+						key: collectionItemKey(collectionId),
+						description: check.description ?? '',
+						toolData: collectionItemData(check.name),
+					};
+				});
+
+				const saved = await this.tools.addCollections(server.id, items);
+				for (const tool of saved) {
+					this.events.emit('mcp-server-tool-added', {
+						...actor,
+						serverId: server.id,
+						toolId: tool.id,
+						toolKind: tool.kind,
+						draftSource: tool.draftSource,
+					});
+				}
+				return saved.map((tool) => toCollectionResponse(tool, checks.get(tool.targetId ?? '')));
+			},
+		);
 	}
 
 	/** One check for every skill of the server. */
@@ -400,6 +529,12 @@ export class McpServerToolsService {
 	}
 
 	private async toResponse(projectId: string, tool: McpServerTool): Promise<McpServerToolResponse> {
+		if (tool.kind === 'collection') {
+			return toCollectionResponse(
+				tool,
+				(await this.checkCollections(projectId, [tool])).get(tool.targetId ?? ''),
+			);
+		}
 		if (tool.kind === 'skill') {
 			return toSkillResponse(
 				tool,
@@ -420,6 +555,39 @@ export class McpServerToolsService {
 		toolId: string,
 	): Promise<McpServerToolDetailResponse> {
 		const tool = await this.findTool(projectId, serverId, toolId);
+		if (tool.kind === 'collection') {
+			const response = await this.toResponse(projectId, tool);
+			const readable =
+				response.brokenReason === null && tool.targetId
+					? (await this.collections.search(user, projectId)).find(
+							(c) => c.collectionId === tool.targetId,
+						)
+					: undefined;
+			const files =
+				readable && tool.targetId
+					? await this.collections.listFiles(projectId, [tool.targetId])
+					: [];
+			return {
+				...response,
+				sourceName: readable?.name ?? null,
+				inputs: [],
+				outputs: null,
+				...(readable && {
+					collection: {
+						collectionId: readable.collectionId,
+						name: readable.name,
+						description: readable.description,
+						files: files.map((file) => ({
+							fileId: file.fileId,
+							name: file.name,
+							mimeType: file.mimeType,
+							fileSizeBytes: file.fileSizeBytes,
+							uri: collectionFileUri(file.collectionId, file.fileId),
+						})),
+					},
+				}),
+			};
+		}
 		if (tool.kind === 'skill') {
 			const response = await this.toResponse(projectId, tool);
 			const skill =
@@ -875,6 +1043,11 @@ export class McpServerToolsService {
 					'A skill keeps its own name and description. Edit the skill instead.',
 				);
 			}
+			if (tool.kind === 'collection') {
+				throw new BadRequestError(
+					'A collection keeps its own name and description. Edit the collection instead.',
+				);
+			}
 			if (tool.kind === 'node') {
 				throw new McpServerNodeToolTextFixedError();
 			}
@@ -969,8 +1142,8 @@ export class McpServerToolsService {
 		options?: { persist?: boolean; inputName?: string },
 	): Promise<McpServerToolDraftResponse> {
 		const tool = await this.findTool(projectId, serverId, toolId);
-		if (tool.kind === 'skill') {
-			throw new BadRequestError('A skill keeps its own name and description, so it gets no draft.');
+		if (tool.kind === 'skill' || tool.kind === 'collection') {
+			throw new BadRequestError('A skill or a collection keeps its own text, so it gets no draft.');
 		}
 		if (tool.kind === 'node') {
 			throw new McpServerNodeToolTextFixedError();
@@ -1406,6 +1579,7 @@ export class McpServerToolsService {
 			if (!serverTools || serverTools.length === 0) continue;
 
 			const skillChecks = await this.checkSkills(server.projectId, serverTools);
+			const collectionChecks = await this.checkCollections(server.projectId, serverTools);
 			for (let i = 0; i < serverTools.length; i += CHECK_BATCH_SIZE) {
 				if (signal?.aborted) return counts;
 				const batch = serverTools.slice(i, i + CHECK_BATCH_SIZE);
@@ -1413,6 +1587,10 @@ export class McpServerToolsService {
 					batch.map(async (tool) => {
 						if (tool.kind === 'skill') {
 							const check = skillChecks.get(tool.targetId ?? '');
+							return !check || !check.available ? (check?.reason ?? 'deleted') : null;
+						}
+						if (tool.kind === 'collection') {
+							const check = collectionChecks.get(tool.targetId ?? '');
 							return !check || !check.available ? (check?.reason ?? 'deleted') : null;
 						}
 						return await this.brokenReason(server.projectId, tool);

@@ -11,6 +11,7 @@ import type {
 import { useToast } from '@n8n/composables/useToast';
 import {
 	N8nBreadcrumbs,
+	N8nButton,
 	N8nContextMenu,
 	N8nDropdownMenu,
 	N8nIconButton,
@@ -34,6 +35,7 @@ import ProjectIcon from '@/features/collaboration/projects/components/ProjectIco
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useCollectionsStore } from '@/features/settings/context/collections.store';
 import CollectionModal from '@/features/settings/context/components/CollectionModal.vue';
+import CollectionTextFileDialog from '@/features/settings/context/components/CollectionTextFileDialog.vue';
 import DeleteCollectionDialog from '@/features/settings/context/components/DeleteCollectionDialog.vue';
 import { useCollectionPermissions } from '@/features/settings/context/composables/useCollectionPermissions';
 
@@ -59,6 +61,7 @@ const files = ref<KnowledgeCollectionFileDto[]>([]);
 const agents = ref<KnowledgeCollectionAgentDto[]>([]);
 const collection = ref<KnowledgeCollectionDto | null>(null);
 const uploading = ref(false);
+const textFileOpen = ref(false);
 const fileInput = useTemplateRef<HTMLInputElement>('fileInput');
 
 // The name edits get the saved name, so a refused name stays in their text and the user can send it again.
@@ -432,6 +435,16 @@ async function removeFile(fileId: string) {
 					:header="i18n.baseText('settings.context.collections.contents.title')"
 					:description="i18n.baseText('settings.context.collections.contents.description')"
 				>
+					<template v-if="canEdit" #header-actions>
+						<N8nButton
+							variant="outline"
+							size="small"
+							icon="pen"
+							:label="i18n.baseText('settings.context.collections.textFile.open')"
+							data-test-id="collection-text-file-open"
+							@click="textFileOpen = true"
+						/>
+					</template>
 					<AgentChipRow
 						:label="i18n.baseText('settings.context.collections.files.label')"
 						:item-count="files.length"
@@ -456,6 +469,12 @@ async function removeFile(fileId: string) {
 							</template>
 						</N8nContextMenu>
 					</AgentChipRow>
+					<CollectionTextFileDialog
+						v-model:open="textFileOpen"
+						:project-id="projectId"
+						:collection-id="collectionId"
+						@created="files = [...files, $event]"
+					/>
 					<input
 						ref="fileInput"
 						type="file"

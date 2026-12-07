@@ -12,6 +12,7 @@ export { UpdateMcpServerDto } from './mcp-server/update-mcp-server.dto';
 export { McpServerSlugQueryDto } from './mcp-server/mcp-server-slug-query.dto';
 export { AddMcpServerToolsDto } from './mcp-server/add-mcp-server-tools.dto';
 export { AddMcpServerSkillsDto } from './mcp-server/add-mcp-server-skills.dto';
+export { AddMcpServerCollectionsDto } from './mcp-server/add-mcp-server-collections.dto';
 export { McpServerSkillCandidatesQueryDto } from './mcp-server/mcp-server-skill-candidates-query.dto';
 export { UpdateMcpServerToolDto } from './mcp-server/update-mcp-server-tool.dto';
 export { DraftMcpServerToolDto } from './mcp-server/draft-mcp-server-tool.dto';

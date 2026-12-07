@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "mcp_server_tool_call" ("id" integer PRIMARY KEY NOT NULL, "serverId" varchar NOT NULL, "toolId" varchar, "toolName" varchar(64) NOT NULL, "toolKind" varchar(16) NOT NULL, "targetId" varchar(36), "userId" varchar, "oauthClientId" varchar, "clientName" varchar(255) NOT NULL, "status" varchar(16) NOT NULL, "durationMs" integer NOT NULL, "executionId" varchar(36), "errorMessage" text, "startedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), CONSTRAINT "CHK_mcp_server_tool_call_toolKind" CHECK ("toolKind" IN ('workflow', 'node', 'agent', 'skill')), CONSTRAINT "CHK_mcp_server_tool_call_status" CHECK ("status" IN ('success', 'error', 'unfinished')), CONSTRAINT "FK_44f4821858f73c1871d000f8e7a" FOREIGN KEY ("serverId") REFERENCES "mcp_server" ("id") ON DELETE CASCADE, CONSTRAINT "FK_18ad188e9975d252128e1097007" FOREIGN KEY ("toolId") REFERENCES "mcp_server_tool" ("id") ON DELETE SET NULL, CONSTRAINT "FK_6c1ca8e2b27fda7624b2e0888d7" FOREIGN KEY ("userId") REFERENCES "user" ("id") ON DELETE SET NULL, CONSTRAINT "FK_29fac15a0c61fd77fe2c0b5bf44" FOREIGN KEY ("oauthClientId") REFERENCES "oauth_clients" ("id") ON DELETE SET NULL)
+CREATE TABLE "mcp_server_tool_call" ("id" integer PRIMARY KEY NOT NULL, "serverId" varchar NOT NULL, "toolId" varchar, "toolName" varchar(64) NOT NULL, "toolKind" varchar(16) NOT NULL, "targetId" varchar(36), "userId" varchar, "oauthClientId" varchar, "clientName" varchar(255) NOT NULL, "status" varchar(16) NOT NULL, "durationMs" integer NOT NULL, "executionId" varchar(36), "errorMessage" text, "startedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), CONSTRAINT "CHK_mcp_server_tool_call_status" CHECK (("status" IN ('success', 'error', 'unfinished'))), CONSTRAINT "CHK_mcp_server_tool_call_toolKind" CHECK ("toolKind" IN ('workflow', 'node', 'agent', 'skill', 'collection')), CONSTRAINT "FK_29fac15a0c61fd77fe2c0b5bf44" FOREIGN KEY ("oauthClientId") REFERENCES "oauth_clients" ("id") ON DELETE SET NULL ON UPDATE NO ACTION, CONSTRAINT "FK_6c1ca8e2b27fda7624b2e0888d7" FOREIGN KEY ("userId") REFERENCES "user" ("id") ON DELETE SET NULL ON UPDATE NO ACTION, CONSTRAINT "FK_18ad188e9975d252128e1097007" FOREIGN KEY ("toolId") REFERENCES "mcp_server_tool" ("id") ON DELETE SET NULL ON UPDATE NO ACTION, CONSTRAINT "FK_44f4821858f73c1871d000f8e7a" FOREIGN KEY ("serverId") REFERENCES "mcp_server" ("id") ON DELETE CASCADE ON UPDATE NO ACTION)
 ```
 
 </details>
@@ -34,12 +34,12 @@ CREATE TABLE "mcp_server_tool_call" ("id" integer PRIMARY KEY NOT NULL, "serverI
 
 | Name | Type | Definition |
 | ---- | ---- | ---------- |
-| - | CHECK | CHECK ("toolKind" IN ('workflow', 'node', 'agent', 'skill')) |
-| - | CHECK | CHECK ("status" IN ('success', 'error', 'unfinished')) |
-| - (Foreign key ID: 0) | FOREIGN KEY | FOREIGN KEY (oauthClientId) REFERENCES oauth_clients (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE |
-| - (Foreign key ID: 1) | FOREIGN KEY | FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE |
-| - (Foreign key ID: 2) | FOREIGN KEY | FOREIGN KEY (toolId) REFERENCES mcp_server_tool (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE |
-| - (Foreign key ID: 3) | FOREIGN KEY | FOREIGN KEY (serverId) REFERENCES mcp_server (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE |
+| - | CHECK | CHECK (("status" IN ('success', 'error', 'unfinished'))) |
+| - | CHECK | CHECK ("toolKind" IN ('workflow', 'node', 'agent', 'skill', 'collection')) |
+| - (Foreign key ID: 0) | FOREIGN KEY | FOREIGN KEY (serverId) REFERENCES mcp_server (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE |
+| - (Foreign key ID: 1) | FOREIGN KEY | FOREIGN KEY (toolId) REFERENCES mcp_server_tool (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE |
+| - (Foreign key ID: 2) | FOREIGN KEY | FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE |
+| - (Foreign key ID: 3) | FOREIGN KEY | FOREIGN KEY (oauthClientId) REFERENCES oauth_clients (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE |
 | id | PRIMARY KEY | PRIMARY KEY (id) |
 
 ## Indexes
