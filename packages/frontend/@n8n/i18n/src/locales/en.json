@@ -2188,6 +2188,7 @@
 	"agentSessions.timeline.userFeedback": "User feedback received",
 	"agentSessions.timeline.success": "Success",
 	"agentSessions.timeline.error": "Error",
+	"agentSessions.timeline.guardrail": "Guardrail",
 	"agentSessions.timeline.hitlRequest": "User input request",
 	"agentSessions.timeline.hitlRequested": "User input requested",
 	"agentSessions.timeline.approvalRequested": "Approval requested",
