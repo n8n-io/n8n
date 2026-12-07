@@ -100,6 +100,12 @@ export class ExecutionLimitScopePolicyDto extends Z.class({
 	}),
 }) {}
 
+export function toExecutionLimitScopePolicy(
+	policy: { id: string; name: string } | null,
+): ExecutionLimitScopePolicyDto {
+	return { policyId: policy?.id ?? null, policyName: policy?.name ?? null };
+}
+
 export class PutExecutionLimitScopePolicyDto extends Z.class(
 	{
 		policyId: executionLimitPolicyIdSchema.nullable().openapi({

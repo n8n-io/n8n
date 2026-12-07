@@ -1468,6 +1468,14 @@ describe('ExecutionLimitsService', () => {
 			expect(await scopePolicy()).toEqual([]);
 		});
 
+		it('returns the id and name of the policy it assigns', async () => {
+			const policyId = await insertPolicy({ name: 'Standard' });
+
+			expect(await assignmentService.assignPolicyToScope(policyId, 'newProjects', USER_ID)).toEqual(
+				{ id: policyId, name: 'Standard' },
+			);
+		});
+
 		it('rejects a policy that does not exist', async () => {
 			await expect(
 				assignmentService.assignPolicyToScope(UNKNOWN_POLICY_ID, 'newProjects', USER_ID),

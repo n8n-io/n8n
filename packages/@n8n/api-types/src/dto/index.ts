@@ -1004,6 +1004,7 @@ export {
 	PutExecutionLimitScopePolicyDto,
 	UnassignExecutionLimitPolicyProjectsQueryDto,
 	UpdateExecutionLimitPolicyDto,
+	toExecutionLimitScopePolicy,
 } from './execution-limits/execution-limit-policy.dto';
 export {
 	InstanceExecutionLimitDto,

@@ -9,6 +9,7 @@ import {
 	PutProjectExecutionLimitDto,
 	executionLimitPolicyScopeParamSchema,
 	projectIdParamSchema,
+	toExecutionLimitScopePolicy,
 	toExecutionUsage,
 	toInstanceExecutionLimit,
 	toProjectExecutionLimit,
@@ -79,12 +80,6 @@ export class ExecutionLimitsPublicController {
 	private async assignments(): Promise<ExecutionLimitAssignmentService> {
 		const { ExecutionLimitAssignmentService } = await this.module();
 		return Container.get(ExecutionLimitAssignmentService);
-	}
-
-	private async scopePolicyOf(scope: ExecutionLimitPolicyAssignableScope) {
-		const policy = await (await this.assignments()).getScopePolicy(scope);
-
-		return { policyId: policy?.id ?? null, policyName: policy?.name ?? null };
 	}
 
 	@Get('/instance')
@@ -263,7 +258,7 @@ export class ExecutionLimitsPublicController {
 		@Param('scope', executionLimitPolicyScopeParamSchema)
 		scope: ExecutionLimitPolicyAssignableScope,
 	): Promise<ExecutionLimitScopePolicyDto> {
-		return await this.scopePolicyOf(scope);
+		return toExecutionLimitScopePolicy(await (await this.assignments()).getScopePolicy(scope));
 	}
 
 	@Put('/scopes/:scope')
@@ -288,10 +283,11 @@ export class ExecutionLimitsPublicController {
 		const assignments = await this.assignments();
 		if (dto.policyId === null) {
 			await assignments.unassignPolicyFromScope(scope, req.user.id, loginIdOf(req.ctx));
-		} else {
-			await assignments.assignPolicyToScope(dto.policyId, scope, req.user.id, loginIdOf(req.ctx));
+			return toExecutionLimitScopePolicy(null);
 		}
 
-		return await this.scopePolicyOf(scope);
+		return toExecutionLimitScopePolicy(
+			await assignments.assignPolicyToScope(dto.policyId, scope, req.user.id, loginIdOf(req.ctx)),
+		);
 	}
 }
