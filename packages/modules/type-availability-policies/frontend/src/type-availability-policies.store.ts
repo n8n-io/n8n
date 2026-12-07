@@ -13,6 +13,8 @@ import {
 	fetchAvailableCredentialTypes,
 	fetchAvailableTypes,
 	fetchSubWorkflowPolicyCheck,
+	fetchWorkflowAvailableCredentialTypes,
+	fetchWorkflowAvailableTypes,
 } from './type-availability-policies.api';
 import {
 	TYPE_AVAILABILITY_POLICIES_MODULE_ID,
@@ -47,6 +49,13 @@ export const useTypeAvailabilityPoliciesStore = defineStore(
 		const isLoading = ref(false);
 		let latestRequest = 0;
 		let pendingLoad: Promise<void> | null = null;
+		let pendingWorkflowId: string | undefined;
+		/**
+		 * Kept per project so that a later load without a workflow, such as the restore after a
+		 * credential modal, uses the same route. Removed by `forgetWorkflow`, because the workflow
+		 * can be deleted or moved after its surface closes.
+		 */
+		const workflowByProject = new Map<string, string>();
 
 		/**
 		 * Keyed by parent and sub-workflow, because the answer depends on whether the parent may
@@ -62,9 +71,24 @@ export const useTypeAvailabilityPoliciesStore = defineStore(
 			() => settingsStore.isModuleActive(TYPE_AVAILABILITY_POLICIES_MODULE_ID) ?? false,
 		);
 
-		async function fetchForProject(projectId: string): Promise<void> {
+		async function fetchForProject(
+			projectId: string,
+			{ workflowId }: { workflowId?: string } = {},
+		): Promise<void> {
 			if (!isEnabled.value) return;
-			if (pendingLoad && requestedProjectId.value === projectId) return await pendingLoad;
+
+			if (workflowId !== undefined) workflowByProject.set(projectId, workflowId);
+
+			// A pending load through another route may be refused, or the workflow may have left the
+			// project, so it is not joined. A loaded answer is kept: both routes give the same answer
+			// for one project.
+			if (
+				pendingLoad &&
+				requestedProjectId.value === projectId &&
+				pendingWorkflowId === workflowByProject.get(projectId)
+			) {
+				return await pendingLoad;
+			}
 
 			requestedProjectId.value = projectId;
 			latestRequest++;
@@ -76,6 +100,11 @@ export const useTypeAvailabilityPoliciesStore = defineStore(
 			}
 
 			await load(projectId);
+		}
+
+		/** Later loads of the project use the project routes again. */
+		function forgetWorkflow(projectId: string, workflowId: string): void {
+			if (workflowByProject.get(projectId) === workflowId) workflowByProject.delete(projectId);
 		}
 
 		/** Refetches the current project after the server's node set changed. */
@@ -91,21 +120,29 @@ export const useTypeAvailabilityPoliciesStore = defineStore(
 		 * neither is.
 		 */
 		async function load(projectId: string): Promise<void> {
-			const promise = runLoad(projectId).finally(() => {
+			const workflowId = workflowByProject.get(projectId);
+			const promise = runLoad(projectId, workflowId).finally(() => {
 				if (pendingLoad === promise) pendingLoad = null;
 			});
 			pendingLoad = promise;
+			pendingWorkflowId = workflowId;
 			await promise;
 		}
 
-		async function runLoad(projectId: string): Promise<void> {
+		async function runLoad(projectId: string, workflowId: string | undefined): Promise<void> {
 			const request = ++latestRequest;
+			const context = rootStore.restApiContext;
 			isLoading.value = true;
 			try {
 				const [nodeTypes, credentialTypes, project] = await Promise.all([
-					fetchAvailableTypes(rootStore.restApiContext, projectId),
-					fetchAvailableCredentialTypes(rootStore.restApiContext, projectId),
-					getProject(rootStore.restApiContext, projectId).catch(() => null),
+					workflowId
+						? fetchWorkflowAvailableTypes(context, workflowId)
+						: fetchAvailableTypes(context, projectId),
+					workflowId
+						? fetchWorkflowAvailableCredentialTypes(context, workflowId)
+						: fetchAvailableCredentialTypes(context, projectId),
+					// Refused for a user without a role in the project, so the editor never names it.
+					getProject(context, projectId).catch(() => null),
 				]);
 				if (request !== latestRequest) return;
 
@@ -206,6 +243,7 @@ export const useTypeAvailabilityPoliciesStore = defineStore(
 			subWorkflowChecks.clear();
 			failedSubWorkflowChecks.clear();
 			subWorkflowRequests.clear();
+			workflowByProject.clear();
 			restrictedNodeTypes.value = new Map();
 			restrictedCredentialTypes.value = new Map();
 			policyProject.value = null;
@@ -221,6 +259,7 @@ export const useTypeAvailabilityPoliciesStore = defineStore(
 			requestedProjectId,
 			policyProject,
 			fetchForProject,
+			forgetWorkflow,
 			reload,
 			getNodeTypeAvailability,
 			isNodeTypeAvailable,

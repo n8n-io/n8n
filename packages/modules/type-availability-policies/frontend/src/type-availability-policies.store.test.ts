@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => ({
 	fetchAvailableCredentialTypes: vi.fn(),
 	getProject: vi.fn(),
 	fetchSubWorkflowPolicyCheck: vi.fn(),
+	fetchWorkflowAvailableTypes: vi.fn(),
+	fetchWorkflowAvailableCredentialTypes: vi.fn(),
 	isModuleActive: vi.fn(),
 }));
 
@@ -22,6 +24,8 @@ vi.mock('./type-availability-policies.api', () => ({
 	fetchAvailableTypes: mocks.fetchAvailableTypes,
 	fetchAvailableCredentialTypes: mocks.fetchAvailableCredentialTypes,
 	fetchSubWorkflowPolicyCheck: mocks.fetchSubWorkflowPolicyCheck,
+	fetchWorkflowAvailableTypes: mocks.fetchWorkflowAvailableTypes,
+	fetchWorkflowAvailableCredentialTypes: mocks.fetchWorkflowAvailableCredentialTypes,
 }));
 
 vi.mock('@n8n/stores/settings.store', () => ({
@@ -66,6 +70,8 @@ describe('useTypeAvailabilityPoliciesStore', () => {
 		mocks.fetchAvailableCredentialTypes.mockReset().mockResolvedValue([]);
 		mocks.getProject.mockReset().mockResolvedValue(TEAM_PROJECT);
 		mocks.fetchSubWorkflowPolicyCheck.mockReset();
+		mocks.fetchWorkflowAvailableTypes.mockReset();
+		mocks.fetchWorkflowAvailableCredentialTypes.mockReset().mockResolvedValue([]);
 		mocks.isModuleActive.mockReset().mockReturnValue(true);
 		errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 	});
@@ -557,6 +563,146 @@ describe('useTypeAvailabilityPoliciesStore', () => {
 			await pending;
 
 			expect(store.getSubWorkflowCheck('parent', 'child')).toBeNull();
+		});
+	});
+
+	describe('reading a project through a workflow', () => {
+		const forbidden = () => new ResponseError('Forbidden', { httpStatusCode: 403 });
+
+		beforeEach(() => {
+			// A user the workflow is shared with has no role in its home project.
+			mocks.fetchAvailableTypes.mockRejectedValue(forbidden());
+			mocks.fetchAvailableCredentialTypes.mockRejectedValue(forbidden());
+			mocks.getProject.mockRejectedValue(forbidden());
+			mocks.fetchWorkflowAvailableTypes.mockResolvedValue(PROJECT_A_RESPONSE);
+			mocks.fetchWorkflowAvailableCredentialTypes.mockResolvedValue(PROJECT_A_CREDENTIALS);
+		});
+
+		it('loads both kinds through the workflow and keys them by the project', async () => {
+			const store = useTypeAvailabilityPoliciesStore();
+
+			await store.fetchForProject('project-a', { workflowId: 'workflow-1' });
+
+			expect(mocks.fetchWorkflowAvailableTypes).toHaveBeenCalledWith(
+				expect.anything(),
+				'workflow-1',
+			);
+			expect(mocks.fetchWorkflowAvailableCredentialTypes).toHaveBeenCalledWith(
+				expect.anything(),
+				'workflow-1',
+			);
+			expect(mocks.fetchAvailableTypes).not.toHaveBeenCalled();
+			expect(store.loadedProjectId).toBe('project-a');
+			expect(store.policyProject).toBeNull();
+			expect(store.isNodeTypeAvailable(RESTRICTED)).toBe(false);
+			expect(store.getCredentialTypeAvailability(RESTRICTED_CREDENTIAL).available).toBe(false);
+		});
+
+		it('keeps reading through the workflow when the project is restored without it', async () => {
+			mocks.fetchAvailableTypes.mockResolvedValue(PROJECT_B_RESPONSE);
+			mocks.fetchAvailableCredentialTypes.mockResolvedValue([]);
+			const store = useTypeAvailabilityPoliciesStore();
+
+			await store.fetchForProject('project-a', { workflowId: 'workflow-1' });
+			await store.fetchForProject('personal-project');
+			await store.fetchForProject('project-a');
+
+			expect(mocks.fetchWorkflowAvailableTypes).toHaveBeenCalledTimes(2);
+			expect(mocks.fetchAvailableTypes).toHaveBeenCalledTimes(1);
+			expect(mocks.fetchAvailableTypes).toHaveBeenCalledWith(expect.anything(), 'personal-project');
+			expect(store.loadedProjectId).toBe('project-a');
+			expect(store.isNodeTypeAvailable(RESTRICTED)).toBe(false);
+		});
+
+		it('reloads through the workflow', async () => {
+			const store = useTypeAvailabilityPoliciesStore();
+
+			await store.fetchForProject('project-a', { workflowId: 'workflow-1' });
+			await store.reload();
+
+			expect(mocks.fetchWorkflowAvailableTypes).toHaveBeenCalledTimes(2);
+			expect(mocks.fetchAvailableTypes).not.toHaveBeenCalled();
+		});
+
+		it('does not join a load of the project that reads the project routes', async () => {
+			const store = useTypeAvailabilityPoliciesStore();
+
+			const projectLoad = store.fetchForProject('project-a');
+			const workflowLoad = store.fetchForProject('project-a', { workflowId: 'workflow-1' });
+			await Promise.all([projectLoad, workflowLoad]);
+
+			expect(mocks.fetchAvailableTypes).toHaveBeenCalledTimes(1);
+			expect(mocks.fetchWorkflowAvailableTypes).toHaveBeenCalledTimes(1);
+			expect(store.loadedProjectId).toBe('project-a');
+			expect(store.isNodeTypeAvailable(RESTRICTED)).toBe(false);
+		});
+
+		it('keeps the answer of a project already loaded through its own routes', async () => {
+			mocks.fetchAvailableTypes.mockResolvedValue(PROJECT_A_RESPONSE);
+			mocks.fetchAvailableCredentialTypes.mockResolvedValue([]);
+			mocks.getProject.mockResolvedValue(TEAM_PROJECT);
+			const store = useTypeAvailabilityPoliciesStore();
+
+			await store.fetchForProject('project-a');
+			await store.fetchForProject('project-a', { workflowId: 'workflow-1' });
+
+			expect(mocks.fetchWorkflowAvailableTypes).not.toHaveBeenCalled();
+			expect(store.loadedProjectId).toBe('project-a');
+		});
+
+		it('reads the project routes again once the workflow is forgotten', async () => {
+			mocks.fetchAvailableTypes.mockResolvedValue(PROJECT_B_RESPONSE);
+			const store = useTypeAvailabilityPoliciesStore();
+
+			await store.fetchForProject('project-a', { workflowId: 'workflow-1' });
+			store.forgetWorkflow('project-a', 'workflow-1');
+			await store.fetchForProject('personal-project');
+			await store.fetchForProject('project-a');
+
+			expect(mocks.fetchWorkflowAvailableTypes).toHaveBeenCalledTimes(1);
+			expect(mocks.fetchAvailableTypes).toHaveBeenCalledWith(expect.anything(), 'project-a');
+		});
+
+		it('does not join a load through a workflow that was forgotten', async () => {
+			mocks.fetchAvailableTypes.mockResolvedValue(PROJECT_B_RESPONSE);
+			mocks.fetchAvailableCredentialTypes.mockResolvedValue([]);
+			const deferredWorkflow = createDeferredPromise<AvailableTypesResponse>();
+			mocks.fetchWorkflowAvailableTypes.mockReturnValueOnce(deferredWorkflow.promise);
+			const store = useTypeAvailabilityPoliciesStore();
+
+			const workflowLoad = store.fetchForProject('project-a', { workflowId: 'workflow-1' });
+			store.forgetWorkflow('project-a', 'workflow-1');
+			const projectLoad = store.fetchForProject('project-a');
+			deferredWorkflow.resolve(PROJECT_A_RESPONSE);
+			await Promise.all([workflowLoad, projectLoad]);
+
+			expect(mocks.fetchAvailableTypes).toHaveBeenCalledWith(expect.anything(), 'project-a');
+			expect(store.isNodeTypeAvailable(RESTRICTED)).toBe(true);
+		});
+
+		it('keeps the workflow when asked to forget another one', async () => {
+			const store = useTypeAvailabilityPoliciesStore();
+
+			await store.fetchForProject('project-a', { workflowId: 'workflow-2' });
+			store.forgetWorkflow('project-a', 'workflow-1');
+			await store.reload();
+
+			expect(mocks.fetchWorkflowAvailableTypes).toHaveBeenLastCalledWith(
+				expect.anything(),
+				'workflow-2',
+			);
+			expect(mocks.fetchAvailableTypes).not.toHaveBeenCalled();
+		});
+
+		it('forgets every workflow on reset', async () => {
+			mocks.fetchAvailableTypes.mockResolvedValue(PROJECT_B_RESPONSE);
+			const store = useTypeAvailabilityPoliciesStore();
+
+			await store.fetchForProject('project-a', { workflowId: 'workflow-1' });
+			store.reset();
+			await store.fetchForProject('project-a');
+
+			expect(mocks.fetchAvailableTypes).toHaveBeenCalledWith(expect.anything(), 'project-a');
 		});
 	});
 });

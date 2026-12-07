@@ -12,14 +12,27 @@ import { useTypeAvailabilityPoliciesStore } from '../type-availability-policies.
  * The entry point for a surface that lists, adds or configures node or credential types. It
  * loads the policies of `projectId`. The store holds one project, so while another project is
  * loaded every lookup here reports no restriction.
+ *
+ * Pass `workflowId` for a saved workflow whose home project is `projectId`: the policies are
+ * then read through the workflow, which a user without a role in the project may still open.
  */
-export function useTypeAvailability(projectId: MaybeRefOrGetter<string | null | undefined>) {
+export function useTypeAvailability(
+	projectId: MaybeRefOrGetter<string | null | undefined>,
+	workflowId?: MaybeRefOrGetter<string | null | undefined>,
+) {
 	const store = useTypeAvailabilityPoliciesStore();
 
 	watch(
-		() => toValue(projectId),
-		(id) => {
-			if (id) void store.fetchForProject(id);
+		[() => toValue(projectId), () => toValue(workflowId)],
+		([id, workflow], _previous, onCleanup) => {
+			if (!id) return;
+			if (!workflow) {
+				void store.fetchForProject(id);
+				return;
+			}
+
+			void store.fetchForProject(id, { workflowId: workflow });
+			onCleanup(() => store.forgetWorkflow(id, workflow));
 		},
 		{ immediate: true },
 	);
