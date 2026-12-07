@@ -9804,6 +9804,8 @@ importers:
         specifier: 'catalog:'
         version: 3.1.0(typescript@7.0.2)(vitest@5.0.1)
 
+  packages/packaging: {}
+
   packages/quality/efficiency:
     devDependencies:
       '@n8n/oxlint-config':
