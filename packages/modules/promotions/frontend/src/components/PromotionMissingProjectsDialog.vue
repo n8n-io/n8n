@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ROLE, type PromotionMissingProject } from '@n8n/api-types';
+import type { PromotionMissingProject } from '@n8n/api-types';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import { getDebounceTime } from '@n8n/composables/useDebounce';
 import { useToast } from '@n8n/composables/useToast';
@@ -158,16 +158,15 @@ function setAdmin(projectId: string, userId: string) {
 	else admins.delete(projectId);
 }
 
-// Instance owners and admins can open every project already, so the backend does not add them.
-const canBecomeProjectAdmin = (user: IUser) => user.role !== ROLE.Owner && user.role !== ROLE.Admin;
-
+// Every user can be picked. Instance owners and admins already have access to every
+// project, so the backend accepts them without saving a project role.
 async function searchUsers(query: string) {
 	const isLatest = nextSearch();
 	isLoadingUsers.value = true;
 	try {
 		const fullText = query.trim();
 		const users = await usersStore.fetchUsers({ filter: fullText ? { fullText } : undefined });
-		if (isLatest()) searchResults.value = users.filter(canBecomeProjectAdmin);
+		if (isLatest()) searchResults.value = users;
 	} catch (error) {
 		if (isLatest()) {
 			toast.showError(
