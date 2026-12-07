@@ -15,7 +15,7 @@ import {
 	type TransactionRunner,
 	type User,
 } from '@n8n/db';
-import { ForbiddenError, NotFoundError } from '@n8n/errors';
+import { ForbiddenError, NotFoundError, OperationalError } from '@n8n/errors';
 import type { DataTableInfoById, DataTableRowReturn, DataTablesSizeData } from 'n8n-workflow';
 import type { Mocked } from 'vitest';
 import { mock } from 'vitest-mock-extended';
@@ -1055,10 +1055,11 @@ describe('DataTableService', () => {
 		});
 
 		it('fails the stream when a page cannot be read', async () => {
-			mockDataTableRowsRepository.getRowsAfterId.mockRejectedValue(new Error('page failed'));
+			const failure = new Error('page failed');
+			mockDataTableRowsRepository.getRowsAfterId.mockRejectedValue(failure);
 			const { csvStream } = await dataTableService.generateDataTableCsv(dataTableId, projectId);
 
-			await expect(consume(csvStream)).rejects.toThrow('page failed');
+			await expect(consume(csvStream)).rejects.toMatchObject({ cause: failure });
 			expect(mockDataTableRowsRepository.getRowsAfterId).toHaveBeenCalledTimes(1);
 		});
 
@@ -1070,13 +1071,15 @@ describe('DataTableService', () => {
 				.mockRejectedValueOnce(failure);
 			const { csvStream } = await dataTableService.generateDataTableCsv(dataTableId, projectId);
 
-			await expect(consume(csvStream)).rejects.toBe(failure);
-			expect(mockDataTableRowsRepository.getRowsAfterId).toHaveBeenCalledTimes(2);
-			expect(mockLogger.error).toHaveBeenCalledWith('Data table CSV export failed', {
-				dataTableId,
-				lastId: 1,
-				error: failure,
+			const error: unknown = await consume(csvStream).catch((e: unknown) => e);
+			expect(error).toBeInstanceOf(OperationalError);
+			expect(error).toMatchObject({
+				message: 'Data table CSV export failed',
+				level: 'error',
+				cause: failure,
+				extra: { dataTableId, lastId: 1 },
 			});
+			expect(mockDataTableRowsRepository.getRowsAfterId).toHaveBeenCalledTimes(2);
 		});
 
 		it('does not request another page after the stream is destroyed during a pending page read', async () => {

@@ -27,7 +27,7 @@ import {
 	type User,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { ForbiddenError, NotFoundError } from '@n8n/errors';
+import { ForbiddenError, NotFoundError, OperationalError } from '@n8n/errors';
 import { hasGlobalScope, type Scope } from '@n8n/permissions';
 import { DateTime } from 'luxon';
 import { Readable } from 'node:stream';
@@ -1163,8 +1163,12 @@ export class DataTableService {
 				yield chunk;
 			}
 		} catch (error) {
-			this.logger.error('Data table CSV export failed', { dataTableId, lastId, error });
-			throw error;
+			// A failed export must reach the logs or Sentry, so it is reported as an error.
+			throw new OperationalError('Data table CSV export failed', {
+				cause: error,
+				level: 'error',
+				extra: { dataTableId, lastId },
+			});
 		}
 	}
 
