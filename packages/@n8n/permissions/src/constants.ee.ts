@@ -240,6 +240,7 @@ export const SERVICE_ACCOUNT_ALLOWED_SCOPES = [
 	'mcpServer:create',
 	'mcpServer:delete',
 	'mcpServer:list',
+	'mcpServer:manage',
 	'mcpServer:read',
 	'mcpServer:update',
 	'skill:create',
