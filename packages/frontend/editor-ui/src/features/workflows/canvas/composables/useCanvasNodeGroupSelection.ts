@@ -48,6 +48,9 @@ export function useCanvasNodeGroupSelection(deps: UseCanvasNodeGroupSelectionDep
 	const explicitlySelectedGroupIds = ref<Set<string>>(new Set());
 
 	const selectedIds = computed(() => new Set(getSelectedNodes.value.map((node) => node.id)));
+	// Vue Flow 2 builds the selected nodes again for each node change, also when the selection
+	// stays the same. Reconcile only when the selected ids change.
+	const selectedIdsKey = computed(() => [...selectedIds.value].sort().join('|'));
 
 	const mountedGroupNodeIdsKey = computed(() =>
 		nodes.value
@@ -171,7 +174,7 @@ export function useCanvasNodeGroupSelection(deps: UseCanvasNodeGroupSelectionDep
 		return count;
 	});
 
-	watch([selectedIds, userSelectionActive, mountedGroupNodeIdsKey], () => {
+	watch([selectedIdsKey, userSelectionActive, mountedGroupNodeIdsKey], () => {
 		if (!toValue(deps.isEnabled)) {
 			explicitlySelectedGroupIds.value = new Set();
 			lastSelectedIds = selectedIds.value;
