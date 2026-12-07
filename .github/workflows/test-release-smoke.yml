@@ -276,7 +276,7 @@ jobs:
     name: smoke · ${{ needs.resolve.outputs.channel }} · compose
     needs: resolve
     if: needs.resolve.outputs.n8n != '' && needs.resolve.outputs.runners != ''
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-4vcpu-bmi-n8n' }}
+    runs-on: blacksmith-4vcpu-bmi-n8n
     timeout-minutes: 25
     permissions:
       contents: read
@@ -588,7 +588,7 @@ jobs:
     name: smoke · ${{ needs.resolve.outputs.channel }} · cloud-runtime
     needs: resolve
     if: needs.resolve.outputs.n8n_pc != '' && needs.resolve.outputs.runners_distroless != ''
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-4vcpu-bmi-n8n' }}
+    runs-on: blacksmith-4vcpu-bmi-n8n
     timeout-minutes: 25
     permissions:
       contents: read

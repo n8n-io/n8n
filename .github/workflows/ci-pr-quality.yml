@@ -15,6 +15,7 @@ on:
 
 jobs:
   pr-policy:
+    if: github.event_name != 'issue_comment'
     uses: ./.github/workflows/ci-pr-policy-reusable.yml
 
   handle-size-override:
@@ -307,7 +308,7 @@ jobs:
   required-pr-quality-checks:
     name: Required PR Quality Checks
     needs: [pr-policy, check-pr-size, check-merge-queue-guard, check-static-analysis, check-n8n-node, check-knip, check-do-not-merge]
-    if: always()
+    if: always() && needs.pr-policy.result != 'skipped'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

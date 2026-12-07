@@ -14,7 +14,7 @@ env:
 jobs:
   smoke:
     name: Dev-server smoke
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-4vcpu-bmi-n8n' }}
+    runs-on: blacksmith-4vcpu-bmi-n8n
     timeout-minutes: 15
     permissions:
       contents: read

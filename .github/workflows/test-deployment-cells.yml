@@ -94,7 +94,7 @@ jobs:
   cells:
     name: master · ${{ matrix.arch }} · ${{ matrix.group }}
     needs: resolve
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && (matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest') || matrix.runner }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     permissions:
       contents: read
