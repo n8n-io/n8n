@@ -65,10 +65,17 @@ export function useProjectSettingsPages() {
 	const projectsStore = useProjectsStore();
 	const { isWorkflowReviewsEnabled } = useWorkflowReviewsFeature();
 
-	/** The open project's Reviews page waits for its stored setting, so it never opens empty. */
+	/**
+	 * The open project's Reviews page waits for its stored setting, so it never opens empty.
+	 * The route changes before the current project loads, so both name the open project.
+	 */
 	function areReviewSettingsLoaded(projectId: string) {
+		const isOpen =
+			projectId === projectsStore.currentProjectId ||
+			projectId === projectsStore.currentProject?.id;
+		if (!isOpen) return true;
 		return (
-			projectId !== projectsStore.currentProject?.id ||
+			projectId === projectsStore.currentProject?.id &&
 			projectsStore.currentProjectWorkflowReviewSettings !== null
 		);
 	}

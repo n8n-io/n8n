@@ -867,6 +867,7 @@ onMounted(async () => {
 			<template v-if="isPage('self-healing')" #titleTrailing>
 				<N8nPreviewBadge size="xsmall" data-test-id="self-healing-preview-badge" />
 				<N8nEnterpriseReadinessBadge
+					v-if="settingsStore.isEnterprisePlan"
 					size="xsmall"
 					data-test-id="self-healing-enterprise-readiness-badge"
 				/>

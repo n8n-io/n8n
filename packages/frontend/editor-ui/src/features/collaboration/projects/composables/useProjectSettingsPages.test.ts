@@ -8,6 +8,11 @@ import type { Project } from '../projects.types';
 import { useProjectsStore } from '../projects.store';
 import { useProjectSettingsPages } from './useProjectSettingsPages';
 
+vi.mock('vue-router', async (importOriginal) => ({
+	...(await importOriginal<typeof import('vue-router')>()),
+	useRoute: () => ({ params: {}, query: {} }),
+}));
+
 const reviewsEnabled = ref(false);
 vi.mock('@/features/workflow-reviews/composables/useWorkflowReviewsFeature', () => ({
 	useWorkflowReviewsFeature: () => ({
@@ -93,9 +98,10 @@ describe('useProjectSettingsPages', () => {
 		expect(pageIds([])).toEqual([]);
 	});
 
-	it('leaves out the open project\'s reviews page until its setting has loaded', () => {
+	it("leaves out the open project's reviews page until its setting has loaded", () => {
 		enableAllFeatures();
 		const projectsStore = mockedStore(useProjectsStore);
+		projectsStore.currentProjectId = 'project-1';
 		projectsStore.currentProject = { id: 'project-1' } as Project;
 		projectsStore.currentProjectWorkflowReviewSettings = null;
 
@@ -107,6 +113,20 @@ describe('useProjectSettingsPages', () => {
 		};
 
 		expect(pageIds(['project:update'])).toContain('reviews');
+	});
+
+	it("leaves out the reviews page of the route's project until that project has loaded", () => {
+		enableAllFeatures();
+		const projectsStore = mockedStore(useProjectsStore);
+		// The route already names the new project, while the previous one and its setting remain.
+		projectsStore.currentProjectId = 'project-1';
+		projectsStore.currentProject = { id: 'project-2' } as Project;
+		projectsStore.currentProjectWorkflowReviewSettings = {
+			requiredByProject: false,
+			requiredByInstance: false,
+		};
+
+		expect(pageIds(['project:update'])).not.toContain('reviews');
 	});
 
 	it('groups the pages and leaves out empty groups', () => {
