@@ -271,7 +271,7 @@ const withSlotsTemplate: StoryFn = (args, { argTypes }) => ({
     <template #append>
       <div style="display: flex; align-items: center;">
 				<n8n-tags :tags="testTags" />
-        <action-dropdown activator-size="small" :items="testActions" activator-theme="dark"/>
+        <action-dropdown activator-size="small" :items="testActions"/>
       </div>
     </template>
   </Breadcrumbs>`,

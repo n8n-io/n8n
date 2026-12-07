@@ -21,7 +21,6 @@ const props = withDefaults(defineProps<ActionDropdownProps<T>>(), {
 	placement: 'bottom',
 	activatorIcon: 'ellipsis',
 	activatorSize: 'medium',
-	activatorTheme: 'default',
 	iconSize: 'large',
 	trigger: 'click',
 	teleported: true,
@@ -136,7 +135,7 @@ const getItemClasses = (item: ActionDropdownItem<T>): Record<string, boolean> =>
 				<N8nIconButton
 					v-else
 					variant="ghost"
-					:class="[$style.activator, activatorTheme === 'dark' && $style.dark]"
+					:class="$style.activator"
 					:size="activatorSize"
 					:icon-size="activatorIconSize"
 					:icon="activatorIcon"
@@ -194,7 +193,6 @@ const getItemClasses = (item: ActionDropdownItem<T>): Record<string, boolean> =>
 						v-if="slotProps.item.data?.trailingIcon"
 						:icon="slotProps.item.data.trailingIcon"
 						size="xsmall"
-						:color="slotProps.item.disabled ? 'text-xlight' : 'text-base'"
 					/>
 				</span>
 			</template>
@@ -213,14 +211,6 @@ const getItemClasses = (item: ActionDropdownItem<T>): Record<string, boolean> =>
 .activator {
 	&:hover {
 		background-color: var(--color--background);
-	}
-}
-
-.dark {
-	color: var(--text-color);
-
-	&:focus {
-		background-color: var(--background--surface);
 	}
 }
 

@@ -360,7 +360,6 @@ async function toggleMCPAccess(enabled: boolean) {
 					<N8nActionDropdown
 						:items="actions"
 						placement="bottom-end"
-						activator-theme="dark"
 						:modal="false"
 						@select="onAction"
 					/>

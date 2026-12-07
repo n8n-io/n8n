@@ -110,7 +110,6 @@ const onUserAction = (user: UserType, action: string) =>
 					"
 					placement="bottom"
 					:items="getActions(user)"
-					activator-theme="dark"
 					@select="(action: string) => onUserAction(user, action)"
 				/>
 			</div>

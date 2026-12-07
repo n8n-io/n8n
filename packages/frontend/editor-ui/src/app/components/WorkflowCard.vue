@@ -817,7 +817,6 @@ const tags = computed(
 					<N8nActionDropdown
 						:items="actions"
 						placement="bottom-end"
-						activator-theme="dark"
 						activator-icon-size="medium"
 						@select="onAction"
 					/>

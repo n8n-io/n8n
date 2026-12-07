@@ -34,7 +34,6 @@ const onAction = (action: string) => {
 		v-if="dropdownItems.length > 0"
 		placement="bottom"
 		:items="dropdownItems"
-		activator-theme="dark"
 		:modal="false"
 		@select="onAction"
 	/>

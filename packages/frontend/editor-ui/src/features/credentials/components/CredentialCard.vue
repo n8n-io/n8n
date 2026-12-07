@@ -392,12 +392,7 @@ function moveResource() {
 					</N8nButton>
 				</N8nTooltip>
 				<span data-test-id="credential-card-actions">
-					<N8nActionDropdown
-						:items="actions"
-						placement="bottom-end"
-						activator-theme="dark"
-						@select="onAction"
-					/>
+					<N8nActionDropdown :items="actions" placement="bottom-end" @select="onAction" />
 				</span>
 			</div>
 		</template>

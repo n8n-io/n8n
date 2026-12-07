@@ -39,7 +39,6 @@ const onUserAction = (action: string) => {
 			v-if="props.data.signInType !== 'ldap' && dropdownItems.length > 0"
 			placement="bottom"
 			:items="dropdownItems"
-			activator-theme="dark"
 			@select="onUserAction"
 		/>
 	</div>

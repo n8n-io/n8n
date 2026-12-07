@@ -52,11 +52,6 @@ async function onAction(action: string) {
 
 <template>
 	<span v-if="canDelete" data-test-id="app-actions">
-		<N8nActionDropdown
-			:items="actions"
-			placement="bottom-end"
-			activator-theme="dark"
-			@select="onAction"
-		/>
+		<N8nActionDropdown :items="actions" placement="bottom-end" @select="onAction" />
 	</span>
 </template>

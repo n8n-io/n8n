@@ -278,7 +278,6 @@ const onConnectClick = () => {
 						<N8nActionDropdown
 							placement="bottom"
 							:items="getAvailableActions(item)"
-							activator-theme="dark"
 							@select="onWorkflowAction($event, item)"
 						/>
 					</span>

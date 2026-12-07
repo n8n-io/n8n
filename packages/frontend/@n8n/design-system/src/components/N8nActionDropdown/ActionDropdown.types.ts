@@ -15,8 +15,6 @@ export interface ActionDropdownProps<T extends string = string> {
 	activatorSize?: ButtonSize;
 	/** Size of the icon inside the default activator button. */
 	activatorIconSize?: IconSize;
-	/** Visual theme of the default activator button. */
-	activatorTheme?: 'default' | 'dark';
 	/** Size of leading icons in menu items. */
 	iconSize?: IconSize;
 	/** Interaction that opens the menu. */

@@ -354,17 +354,6 @@ describe('components', () => {
 			expect(getByRole('button', { name: 'Source actions' })).toBeInTheDocument();
 		});
 
-		it('applies the dark activator class when activatorTheme is dark', () => {
-			const { getByRole } = render(N8nActionDropdown, {
-				props: {
-					items: [{ id: 'edit', label: 'Edit' }],
-					activatorTheme: 'dark',
-				},
-			});
-
-			expect(getByRole('button').className).toContain('dark');
-		});
-
 		it('renders a trailing icon for external-link items', async () => {
 			const wrapper = render(N8nActionDropdown, {
 				props: {
@@ -386,14 +375,14 @@ describe('components', () => {
 			const viewDocsItem = await wrapper.findByRole('menuitem', { name: 'View docs' });
 			const enabledIcon = viewDocsItem.querySelector<HTMLElement>('[data-icon="external-link"]');
 			expect(enabledIcon).toBeInTheDocument();
-			expect(enabledIcon).toHaveStyle({ color: 'var(--color--text)' });
+			expect(enabledIcon?.style.color).toBe('');
 
 			const disabledDocsItem = wrapper.getByRole('menuitem', { name: 'Disabled docs' });
 			const disabledIcon = disabledDocsItem.querySelector<HTMLElement>(
 				'[data-icon="external-link"]',
 			);
 			expect(disabledIcon).toBeInTheDocument();
-			expect(disabledIcon).toHaveStyle({ color: 'var(--color--text--tint-2)' });
+			expect(disabledIcon?.style.color).toBe('');
 
 			const uninstallItem = wrapper.getByRole('menuitem', { name: 'Uninstall' });
 			expect(uninstallItem.querySelector('[data-icon="external-link"]')).toBeNull();

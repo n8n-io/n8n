@@ -191,13 +191,7 @@ async function onAction(action: string) {
 					@update:model-value="onEnabledSwitched($event)"
 				/>
 
-				<N8nActionDropdown
-					:items="actions"
-					placement="bottom-end"
-					activator-theme="dark"
-					@click.stop
-					@select="onAction"
-				/>
+				<N8nActionDropdown :items="actions" placement="bottom-end" @click.stop @select="onAction" />
 			</div>
 		</template>
 	</N8nCard>

@@ -224,7 +224,6 @@ const projectLink = (agent: McpAgent) =>
 						<N8nActionDropdown
 							placement="bottom"
 							:items="availableActions"
-							activator-theme="dark"
 							@select="onAgentAction($event, item)"
 						/>
 					</span>

@@ -144,7 +144,6 @@ async function onActionDropdownClick(id: string) {
 				<N8nActionDropdown
 					class="ml-s"
 					placement="bottom-end"
-					activator-theme="dark"
 					:items="actionDropdownOptions"
 					:modal="false"
 					@select="onActionDropdownClick"

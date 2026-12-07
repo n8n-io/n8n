@@ -199,7 +199,6 @@ const onTableAction = (action: string, settings: ChatProviderSettingsDto) => {
 					<N8nActionDropdown
 						placement="bottom"
 						:items="tableActions"
-						activator-theme="dark"
 						@select="onTableAction($event, item)"
 					/>
 				</template>
