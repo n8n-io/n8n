@@ -171,17 +171,45 @@ describe('renderBody', () => {
 	it('names the newest digest that is in the gate when an earlier digest takes its place', () => {
 		const result = {
 			...ready('DHI_REF', true, [platform('linux/amd64', [finding('CVE-1', 'zlib')])]),
-			gated: {
+			notPinned: {
 				newest: `dhi.io/node:26.13.1-alpine3.24-dev@${digest('c')}`,
+				status: 'in-24h-gate',
 				publishedAt: '2026-12-01T20:00:00.000Z',
+				error: null,
 			},
 		};
 		const body = renderBody([result], { group: 'daily', runUrl });
 		assert.match(
 			body,
-			/The newest digest `sha256:cccccccccccc…` is less than 24 hours old \(published 2026-12-01T20:00:00\.000Z\)\. This PR pins the newest earlier digest of the tag that passed the 24-hour gate\./,
+			/The newest digest `sha256:cccccccccccc…` is less than 24 hours old \(published 2026-12-01T20:00:00\.000Z\)\. This PR pins the newest earlier digest of the tag that passed the publisher check and the 24-hour gate\./,
 		);
 		assert.doesNotMatch(body, /A manual run skipped/);
+	});
+
+	it('tells the reviewer that the publish time comes from the DHI log', () => {
+		const base = ready('DHI_REF', false, [platform('linux/amd64', [finding('CVE-1', 'zlib')])]);
+		const result = { ...base, publisher: { ...base.publisher, timeSource: 'dhi-log' } };
+		const body = renderBody([result], { group: 'review', runUrl });
+		assert.match(body, /has no Rekor entry/);
+		assert.match(body, /\[DHI log\]\(https:\/\/github\.com\/docker-hardened-images\/log\)/);
+		assert.match(body, /its publish time comes from the DHI log/);
+	});
+
+	it('names the newest digest that failed the publisher check', () => {
+		const result = {
+			...ready('DHI_REF', true, [platform('linux/amd64', [finding('CVE-1', 'zlib')])]),
+			notPinned: {
+				newest: `dhi.io/node:26.13.1-alpine3.24-dev@${digest('c')}`,
+				status: 'unverified',
+				publishedAt: null,
+				error: 'no signatures found',
+			},
+		};
+		const body = renderBody([result], { group: 'daily', runUrl });
+		assert.match(
+			body,
+			/The newest digest `sha256:cccccccccccc…` failed the publisher check \(no signatures found\)\./,
+		);
 	});
 
 	it('does not claim an age for a digest without a publish time', () => {

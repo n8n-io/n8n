@@ -1,14 +1,8 @@
 <script lang="ts" setup>
 import ProjectIcon from '@/features/collaboration/projects/components/ProjectIcon.vue';
 import type { InstanceAiHandoffContext, TaskItem } from '@n8n/api-types';
-import {
-	isIconOrEmoji,
-	N8nHeading,
-	N8nIcon,
-	N8nIconButton,
-	N8nLoading,
-	type IconName,
-} from '@n8n/design-system';
+import { isIconOrEmoji, N8nText, N8nIcon, N8nIconButton, type IconName } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { computed, inject, type Ref } from 'vue';
 import { useBuildingArtifactIds } from '../composables/useBuildingArtifactIds';
@@ -175,6 +169,10 @@ function contextEntryFor(context: InstanceAiHandoffContext): ContextEntry | unde
 	if (context.source === 'setup-panel-execute') return undefined;
 	// The workflow attachment already shows the workflow the finding is about.
 	if (context.source === 'migration-report') return undefined;
+	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	// The workflow attachment already shows the workflow the reminder is about.
+	if (context.source === 'unpublished-workflows-reminder') return undefined;
+	// EOF Experiment cleanup
 
 	if (context.source === 'agent-preview') {
 		return {
@@ -245,9 +243,9 @@ async function dismissContext(key: string) {
 			<!-- Project section -->
 			<div :class="$style.section">
 				<div :class="$style.sectionHeader">
-					<N8nHeading tag="h3" size="small" :class="$style.sectionTitle">
+					<N8nText tag="h3" step="sm" :class="$style.sectionTitle">
 						{{ i18n.baseText('instanceAi.artifactsPanel.project') }}
-					</N8nHeading>
+					</N8nText>
 				</div>
 
 				<div :class="$style.artifactList">
@@ -280,9 +278,9 @@ async function dismissContext(key: string) {
 			<!-- Context section -->
 			<div v-if="contextEntries.length > 0" :class="$style.section">
 				<div :class="$style.sectionHeader">
-					<N8nHeading tag="h3" size="small" :class="$style.sectionTitle">
+					<N8nText tag="h3" step="sm" :class="$style.sectionTitle">
 						{{ i18n.baseText('instanceAi.artifactsPanel.context.title') }}
-					</N8nHeading>
+					</N8nText>
 				</div>
 
 				<div :class="$style.contextList">
@@ -316,9 +314,9 @@ async function dismissContext(key: string) {
 			<!-- Artifacts section -->
 			<div :class="$style.section">
 				<div :class="$style.sectionHeader">
-					<N8nHeading tag="h3" size="small" :class="$style.sectionTitle">
+					<N8nText tag="h3" step="sm" :class="$style.sectionTitle">
 						{{ i18n.baseText('instanceAi.artifactsPanel.title') }}
-					</N8nHeading>
+					</N8nText>
 				</div>
 
 				<div v-if="artifacts.length > 0" :class="$style.artifactList">
@@ -377,9 +375,9 @@ async function dismissContext(key: string) {
 			<!-- Tasks section -->
 			<div v-if="hasTasks" :class="$style.section">
 				<div :class="$style.sectionHeader">
-					<N8nHeading tag="h3" size="small" :class="$style.sectionTitle">
+					<N8nText tag="h3" step="sm" :class="$style.sectionTitle">
 						{{ i18n.baseText('instanceAi.artifactsPanel.tasks') }}
-					</N8nHeading>
+					</N8nText>
 				</div>
 
 				<div :class="$style.taskList">

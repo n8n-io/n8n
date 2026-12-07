@@ -15,6 +15,8 @@ const packageFileSchema = publicApiUploadedFileSchema.openapi(
 export const IMPORT_PACKAGE_REQUEST_FORM_FIELDS = [
 	'preferenceConflictPolicy',
 	'deletedPreferenceIds',
+	'skillIds',
+	'deletedSkillIds',
 	'projectId',
 	'folderId',
 	'credentialMatchingMode',
@@ -122,6 +124,12 @@ export class ImportPackageRequestDto extends Z.class(
 			importPackageRequestFieldDocs.deletedPreferenceIds,
 		),
 		package: packageFileSchema,
+		skillIds: optionalJsonStringIdArray('skillIds must be a JSON array of Skill IDs').openapi(
+			importPackageRequestFieldDocs.skillIds,
+		),
+		deletedSkillIds: optionalJsonStringIdArray(
+			'deletedSkillIds must be a JSON array of Skill IDs',
+		).openapi(importPackageRequestFieldDocs.deletedSkillIds),
 		projectId: optionalFormId.openapi(importPackageRequestFieldDocs.projectId),
 		folderId: optionalFormId.openapi(importPackageRequestFieldDocs.folderId),
 		credentialMatchingMode: optionalEnum(
@@ -195,6 +203,8 @@ export const IMPORT_PACKAGE_SELECTION_REQUEST_FORM_FIELDS = [
 	'preferenceConflictPolicy',
 	'selectedPreferenceIds',
 	'deletedPreferenceIds',
+	'selectedSkillIds',
+	'deletedSkillIds',
 	'selectedProjectId',
 	'selectedWorkflowIds',
 	'deletedWorkflowIds',
@@ -239,14 +249,15 @@ const requiredJsonStringIdArray = (errorMessage: string) =>
 	});
 
 /** Treat blank or omitted fields as `undefined`. */
-const optionalJsonStringIdArray = (errorMessage: string) =>
-	z
+function optionalJsonStringIdArray(errorMessage: string) {
+	return z
 		.string()
 		.optional()
 		.transform((value, ctx): string[] | undefined => {
 			if (value === undefined || value.trim().length === 0) return undefined;
 			return parseIdArray(value, ctx, errorMessage);
 		});
+}
 
 export class ImportPackageSelectionRequestDto extends Z.class(
 	{
@@ -260,6 +271,12 @@ export class ImportPackageSelectionRequestDto extends Z.class(
 		selectedPreferenceIds: preferenceIdArray().openapi(
 			importPackageSelectionRequestFieldDocs.selectedPreferenceIds,
 		),
+		selectedSkillIds: optionalJsonStringIdArray(
+			'selectedSkillIds must be a JSON array of Skill IDs',
+		).openapi(importPackageSelectionRequestFieldDocs.selectedSkillIds),
+		deletedSkillIds: optionalJsonStringIdArray(
+			'deletedSkillIds must be a JSON array of Skill IDs',
+		).openapi(importPackageSelectionRequestFieldDocs.deletedSkillIds),
 		selectedProjectId: z
 			.string()
 			.trim()

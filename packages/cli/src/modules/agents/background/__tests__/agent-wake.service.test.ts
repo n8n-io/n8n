@@ -90,6 +90,7 @@ function setup(options: { worker?: boolean } = {}) {
 	logger.scoped.mockReturnValue(logger);
 
 	jobRepository.findWakeableUnconsumed.mockResolvedValue([makeJob()]);
+	jobRepository.findUnconsumedSettledApprovals.mockResolvedValue([]);
 	jobRepository.findByParentThread.mockResolvedValue([makeJob()]);
 	jobRepository.hasRequestedStop.mockResolvedValue(false);
 	jobRepository.findRequestedStopIds.mockResolvedValue([]);
@@ -701,6 +702,38 @@ describe('AgentWakeService', () => {
 		expect(suspended.jobRepository.markMailConsumed).not.toHaveBeenCalled();
 	});
 
+	it('wakes a finished turn when its only waiting result is an approval', async () => {
+		vi.useFakeTimers();
+		try {
+			const { service, backgroundJobService, jobRepository } = setup();
+			jobRepository.findWakeableUnconsumed.mockResolvedValue([]);
+			jobRepository.findUnconsumedSettledApprovals.mockResolvedValue([
+				makeJob({ kind: 'approval' }),
+			]);
+			await service.onParentTurnFinished('thread-1');
+			await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
+			expect(backgroundJobService.reconcileSettledApprovals).toHaveBeenCalledWith({
+				threadId: 'thread-1',
+				signal: expect.any(AbortSignal),
+			});
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('delivers a finished job while an external approval waits in the background', async () => {
+		const { service, checkpointStorage, orchestrator, jobRepository } = setup();
+		checkpointStorage.findSuspendedForThread.mockImplementation(
+			async (_agentId, _threadId, _ctx, options) =>
+				options?.includeBackground === false ? null : mock({ status: 'suspended' }),
+		);
+
+		await service.attemptWake('thread-1');
+
+		expect(orchestrator.executeForWake).toHaveBeenCalledOnce();
+		expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], false);
+	});
+
 	it.each(['running', 'suspended'])(
 		'delivers a child approval while the parent is %s',
 		async (parentStatus) => {
@@ -787,6 +820,7 @@ describe('AgentWakeService', () => {
 			'agent-1',
 			'thread-1',
 			{},
+			{ includeBackground: false },
 		);
 		expect(resumed.orchestrator.executeForWake).toHaveBeenCalledTimes(1);
 	});

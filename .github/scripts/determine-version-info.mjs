@@ -9,8 +9,6 @@ import {
 } from './github-helpers.mjs';
 import semver from 'semver';
 
-const V3_CUTOVER_BASELINE = '3.4.1';
-
 /**
  * @param {any} packageVersion
  * @param {{ prerelease?: boolean }} [options]
@@ -84,24 +82,17 @@ export function determineTrack(packageVersion, { prerelease = false } = {}) {
 	let [track] = matchingTracks;
 
 	if (!track) {
-		let previousBeta = trackToReleaseMap.beta?.version;
-		if (!previousBeta) {
+		if (!trackToReleaseMap.beta?.version) {
 			throw new Error(
 				'Likely updating to new beta release, but no existing beta tag was found in git.',
 			);
 		}
-		if (
-			semver.major(previousBeta) === 2 &&
-			packageVersion === semver.inc(V3_CUTOVER_BASELINE, 'minor')
-		) {
-			previousBeta = V3_CUTOVER_BASELINE;
-		}
 		// If not track was found in current versions, we verify we're building a
 		// new beta version and the input is not invalid.
-		assertNewBetaRelease(previousBeta, packageVersion);
+		assertNewBetaRelease(trackToReleaseMap.beta.version, packageVersion);
 
 		track = 'beta';
-		newStable = previousBeta;
+		newStable = trackToReleaseMap.beta.version;
 	}
 
 	if (!track) {
@@ -113,7 +104,7 @@ export function determineTrack(packageVersion, { prerelease = false } = {}) {
 		tag: /** @type {import('./github-helpers.mjs').ReleaseVersion} */ (`n8n@${packageVersion}`),
 	});
 
-	const previousVersion = newStable ?? trackToReleaseMap[track]?.version;
+	const previousVersion = trackToReleaseMap[track]?.version;
 
 	const output = {
 		previous_version: previousVersion,

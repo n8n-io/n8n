@@ -259,7 +259,6 @@ function renderModal({
 				},
 				N8nDropdownMenu: realMenu ? false : DropdownMenuStub,
 				DropdownMenu: realMenu ? false : DropdownMenuStub,
-				N8nHeading: { template: '<h2><slot /></h2>' },
 				N8nIcon: { props: ['icon'], template: '<i :data-icon="icon" />' },
 				N8nText: { template: '<span><slot /></span>' },
 			},
@@ -1122,6 +1121,33 @@ describe('AgentSkillModal', () => {
 					);
 				},
 			);
+
+			it('reports the created skill id of a recommended skill so a delete can clear it', async () => {
+				listAttachableSkills.mockResolvedValue([]);
+				const onConfirm = vi.fn().mockResolvedValue({ saved: true, skillId: 'skill-new' });
+				const { findAllByTestId, getByTestId } = renderModal({
+					skillRefsEnabled: true,
+					onAttach: vi.fn(),
+					onConfirm,
+				});
+
+				await fireEvent.click((await findAllByTestId('agent-skill-picker-add'))[1]);
+				await waitFor(() =>
+					expect(getByTestId('agent-skill-name-input').querySelector('input')!).toHaveValue(
+						'cold-email',
+					),
+				);
+				await fireEvent.click(getByTestId('agent-skill-create-save'));
+
+				await waitFor(() =>
+					expect(recommendedSkills.trackSkillAdded).toHaveBeenCalledWith(
+						'cold-email',
+						'skill-new',
+						'agent_skill_modal',
+					),
+				);
+				expect(uiStore.closeModal).toHaveBeenCalledWith(MODAL_NAME);
+			});
 
 			it('loads one recommended skill at a time', async () => {
 				listAttachableSkills.mockResolvedValue([]);
@@ -3219,6 +3245,33 @@ describe('Versions panel', () => {
 		expect(getByTestId('agent-skill-create-save')).toBeInTheDocument();
 	});
 
+	it('resets selectedPath to SKILL.md when leaving an older version that had a removed reference open', async () => {
+		const removedRef = { path: 'references/old-only.md', content: 'Old reference.' };
+		getSkillVersion.mockResolvedValue({
+			id: 'v1',
+			version: 1,
+			createdBy: author,
+			createdAt: '2026-10-20T11:07:00.000Z',
+			skill: { ...old, references: [removedRef] },
+		});
+		const { findByTestId, getByTestId, queryByTestId } = renderModal({
+			skill: { ...latest, references: [] },
+			skillId: 'tone',
+			settings: { ...settings, initialVersionsOpen: true },
+		});
+
+		await userEvent.click(await findByTestId('skill-version-row-1'));
+		await userEvent.click(
+			await findByTestId('agent-skill-reference-nav-item-references-old-only-md'),
+		);
+		expect(await findByTestId('agent-skill-reference-text')).toHaveTextContent('Old reference.');
+
+		await userEvent.click(getByTestId('agent-skill-version-done'));
+
+		expect(queryByTestId('agent-skill-viewing-version')).not.toBeInTheDocument();
+		expect(await findByTestId('agent-skill-instructions-editor')).toBeInTheDocument();
+	});
+
 	it('saves an older version as a new version and keeps the editor open on it', async () => {
 		const onConfirm = vi.fn();
 		const { findByTestId, getByTestId, queryByTestId } = renderModal({
@@ -3468,6 +3521,32 @@ describe('Compare mode', () => {
 
 		expect(queryByTestId('agent-skill-viewing-version')).not.toBeInTheDocument();
 		expect(getByTestId('agent-skill-create-save')).toBeInTheDocument();
+	});
+
+	it('resets selectedPath to SKILL.md when leaving compare mode from a removed reference', async () => {
+		const removedRef = { path: 'references/old-only.md', content: 'Old reference.' };
+		getSkillVersion.mockImplementation(async (_context: unknown, _id: string, version: number) => ({
+			id: `v${version}`,
+			version,
+			createdBy: null,
+			createdAt: '2026-10-20T11:07:00.000Z',
+			skill: version === 1 ? { ...v1, references: [removedRef] } : { ...v2, references: [] },
+		}));
+		const { findByTestId, getByTestId, queryByTestId } = renderModal({
+			skill: { ...v2, references: [] },
+			skillId: 'tone',
+			settings: { ...settings, initialVersionsOpen: true },
+		});
+
+		await userEvent.click(await findByTestId('skill-version-compare-1'));
+		expect(await findByTestId('skill-version-diff')).toBeInTheDocument();
+		await userEvent.click(
+			await findByTestId('agent-skill-reference-nav-item-references-old-only-md'),
+		);
+		await userEvent.click(getByTestId('agent-skill-compare-done'));
+
+		expect(queryByTestId('agent-skill-compare-bar')).not.toBeInTheDocument();
+		expect(await findByTestId('agent-skill-instructions-editor')).toBeInTheDocument();
 	});
 });
 

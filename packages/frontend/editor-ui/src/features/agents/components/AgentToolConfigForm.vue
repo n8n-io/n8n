@@ -440,6 +440,7 @@ defineExpose({ canSave, confirm, getToolDraft, remove, changeTitle });
 <template>
 	<div :class="$style.contentWrapper">
 		<RestrictedTypeCallout
+			telemetry-source="agent_tool_config"
 			v-if="isRestricted"
 			surface="tool"
 			:type-name="restrictedToolName"

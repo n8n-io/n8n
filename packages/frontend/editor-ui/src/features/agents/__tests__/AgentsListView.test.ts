@@ -1,6 +1,6 @@
 /* eslint-disable import-x/no-extraneous-dependencies -- test-only pattern */
 import { flushPromises, mount } from '@vue/test-utils';
-import { computed, ref } from 'vue';
+import { computed, ref, type MaybeRefOrGetter } from 'vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentResource } from '../types';
 import type { ChangeLocationSearchResponseItem } from '@/features/core/folders/folders.types';
@@ -14,6 +14,7 @@ import {
 	PENDING_AGENT_ID_STATE,
 	PENDING_AGENT_STARTER_STATE,
 } from '../constants';
+import { useAgentPermissions } from '@/features/agents/composables/useAgentPermissions';
 
 const templatesEnabled = ref(false);
 const experimentVariant = ref<'control' | 'test' | undefined>('control');
@@ -176,11 +177,16 @@ vi.mock('@/app/composables/useDocumentTitle', () => ({
 vi.mock(
 	'@/experiments/agentsListEmptyStateTemplates/useAgentsListEmptyStateTemplatesExperiment',
 	() => ({
-		useAgentsListEmptyStateTemplatesExperiment: () => ({
-			isFeatureEnabled: computed(() => templatesEnabled.value),
-			variant: computed(() => experimentVariant.value),
-			trackExposure: trackTemplatesExposure,
-		}),
+		useAgentsListEmptyStateTemplatesExperiment: (
+			projectId: MaybeRefOrGetter<string | undefined>,
+		) => {
+			const { canCreate } = useAgentPermissions(projectId);
+			return {
+				isFeatureEnabled: computed(() => templatesEnabled.value && canCreate.value),
+				variant: computed(() => (canCreate.value ? experimentVariant.value : undefined)),
+				trackExposure: trackTemplatesExposure,
+			};
+		},
 	}),
 );
 

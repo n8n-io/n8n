@@ -7,19 +7,26 @@ deployments, admins can override the model credential and model name in Instance
 The sandbox provider is also overridable there (via the sandbox connection); a provider
 persisted in settings takes precedence over `N8N_INSTANCE_AI_SANDBOX_PROVIDER`.
 
+The on/off switches `N8N_INSTANCE_AI_ENABLED`, `N8N_INSTANCE_AI_SANDBOX_ENABLED`,
+`N8N_INSTANCE_AI_BROWSER_USE_ENABLED`, and `N8N_INSTANCE_AI_CLOUD_BROWSER_ENABLED` work the
+other way. When one of them is set, it wins over the saved value, and the settings page locks
+the switch. A save stores only the values that an admin changed. Older versions saved every
+value, including values copied from env vars. When the env var is unset, such a saved value
+still applies.
+
 ### Core
 
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
-| `N8N_INSTANCE_AI_ENABLED` | boolean | unset | Whether the n8n Assistant is on when no admin has turned it on or off in Settings > Assistant. When unset, it's off on the Enterprise plan and on for all other plans. A choice saved in Settings > Assistant overrides this variable. |
-| `N8N_INSTANCE_AI_MODEL` | string | `anthropic/claude-opus-5-5` | LLM model in `provider/model` format for built-in providers, or a bare model name when `N8N_INSTANCE_AI_MODEL_URL` is set. The effective model must be non-empty for the agent to run successfully. To keep Opus 4.8: `anthropic/claude-opus-4-8`. Vertex Claude: `google-vertex-anthropic/claude-opus-5-5`. |
-| `N8N_INSTANCE_AI_MODEL_URL` | string | `''` | Base URL for an OpenAI-compatible endpoint (e.g. `http://localhost:1234/v1` for LM Studio). When set, model requests go to this URL instead of the built-in provider. |
+| `N8N_INSTANCE_AI_ENABLED` | boolean | unset | Whether the n8n Assistant is on. When set, it overrides the choice in Settings > Assistant, and admins can't change it there. When unset, the choice in Settings > Assistant applies, and without one, it's off on the Enterprise plan and on for all other plans. |
+| `N8N_INSTANCE_AI_MODEL` | string | `anthropic/claude-opus-5-5` | LLM model in `provider/model` format for built-in providers, or a bare model name when `N8N_INSTANCE_AI_MODEL_URL` is set. The effective model must be non-empty for the agent to run successfully. To keep Opus 4.8: `anthropic/claude-opus-4-8`. Vertex models: `google-vertex/gemini-4-neon`, `google-vertex/claude-opus-5-5`, or `google-vertex-anthropic/claude-opus-5-5`. |
+| `N8N_INSTANCE_AI_MODEL_URL` | string | `''` | Base URL for an OpenAI-compatible endpoint (e.g. `http://localhost:1234/v1` for LM Studio). When set, model requests go to this URL instead of the built-in provider. An `openai/<model>` on a URL that is not OpenAI's own API gets no default reasoning effort, because the gateway behind the URL can serve any model. The model's own default applies. |
 | `N8N_INSTANCE_AI_MODEL_API_KEY` | string | `''` | Explicit API key for the environment-selected model. It works with built-in providers and custom endpoints. When it is empty, built-in providers can use their standard API-key environment variable. Some local endpoints do not require a key. |
 | `N8N_INSTANCE_AI_UTILITY_MODEL` | string | `''` | Smaller model for background and helper calls: observational memory, thread titles, and the verification helpers (destructiveness classifier and simulation fixtures). Same format as `N8N_INSTANCE_AI_MODEL`. It runs on the main model's provider and credentials. When unset, an Anthropic main model uses `claude-haiku-5-5` and an OpenAI main model uses `gpt-6-luna`, but only when the main model calls the provider's own API. Other providers, custom base URLs, and pre-built clients use the main model. |
-| `N8N_INSTANCE_AI_VERTEX_PROJECT_ID` | string | `''` | Google Cloud project for `google-vertex-anthropic/*`. Falls back to `GOOGLE_VERTEX_PROJECT`, then `project_id` in the service-account JSON. |
-| `N8N_INSTANCE_AI_VERTEX_LOCATION` | string | `''` | Vertex location for `google-vertex-anthropic/*` (e.g. `global`, `us-east5`). Empty falls back to `GOOGLE_VERTEX_LOCATION`, then `global`. |
-| `N8N_INSTANCE_AI_VERTEX_SERVICE_ACCOUNT_JSON` | string | `''` | Service-account JSON for Vertex Claude. Omit to use ADC (`gcloud auth application-default login`). |
-| `N8N_INSTANCE_AI_REASONING_EFFORT` | string | unset | Optional reasoning effort for `custom/*` (`none`/`minimal`/`low`/`medium`/`high`/`xhigh`/`max`). Unset = known-model map in `src/utils/custom-model-defaults.ts`; still unresolved = omit. For OpenRouter, an explicit effort takes precedence. Otherwise, n8n sends the configured value (`low`, `medium`, `high`, `xhigh`, or `max`). If the variable is unset or unrecognized, n8n omits the `reasoning` field. |
+| `N8N_INSTANCE_AI_VERTEX_PROJECT_ID` | string | `''` | Google Cloud project for `google-vertex/*` and `google-vertex-anthropic/*`. Falls back to `GOOGLE_VERTEX_PROJECT`, then `project_id` in the service-account JSON. |
+| `N8N_INSTANCE_AI_VERTEX_LOCATION` | string | `''` | Vertex location for `google-vertex/*` and `google-vertex-anthropic/*` (e.g. `global`, `us-east5`). Empty falls back to `GOOGLE_VERTEX_LOCATION`, then `global`. |
+| `N8N_INSTANCE_AI_VERTEX_SERVICE_ACCOUNT_JSON` | string | `''` | Service-account JSON for Vertex models. Required for `google-vertex/*`; omit for `google-vertex-anthropic/*` to use ADC (`gcloud auth application-default login`). |
+| `N8N_INSTANCE_AI_REASONING_EFFORT` | string | unset | Optional reasoning effort override (`none`/`minimal`/`low`/`medium`/`high`/`xhigh`/`max`). For `custom/*`, unset uses the known-model map in `src/utils/custom-model-defaults.ts`, and unresolved values omit reasoning. For OpenRouter, an explicit effort takes precedence; otherwise n8n sends `low`, `medium`, `high`, `xhigh`, or `max`, and omits `reasoning` when unset or unrecognized. For Gemini (`google/*` and `google-vertex/gemini-*`), an explicit effort takes precedence; otherwise n8n sends the configured value through AI SDK `reasoning`, and omits it when unset or unrecognized. |
 | `N8N_INSTANCE_AI_REPLAY_REASONING` | string | unset | Set to `conversation` to send a `custom/*` model the reasoning of earlier turns as well. Unset = reasoning is sent back within the current tool chain only. Use it when the model's chat template keeps earlier reasoning. |
 | `N8N_INSTANCE_AI_SUPPORTS_STRUCTURED_OUTPUTS` | string | unset | Optional `true`/`false` for `custom/*` structured-output support. Unset = known-model map; still unresolved = omit. |
 | `N8N_INSTANCE_AI_MCP_SERVERS` | string | `''` | Comma-separated MCP server configs. Format: `name=url,name=url` |
@@ -272,9 +279,9 @@ DAYTONA_API_KEY=dtn_xxx
 N8N_INSTANCE_AI_MODEL=your-tool-capable-model
 N8N_INSTANCE_AI_MODEL_URL=http://localhost:1234/v1
 
-# Direct Google Vertex Claude (no AI assistant proxy)
+# Direct Google Vertex (no AI assistant proxy)
 # Keep N8N_AI_ASSISTANT_BASE_URL unset/empty.
-N8N_INSTANCE_AI_MODEL=google-vertex-anthropic/claude-opus-5-5
+N8N_INSTANCE_AI_MODEL=google-vertex/gemini-4-neon
 N8N_INSTANCE_AI_VERTEX_PROJECT_ID=my-gcp-project
 N8N_INSTANCE_AI_VERTEX_LOCATION=global
 N8N_INSTANCE_AI_VERTEX_SERVICE_ACCOUNT_JSON='{"type":"service_account",...}'

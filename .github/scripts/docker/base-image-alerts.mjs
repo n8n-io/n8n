@@ -126,21 +126,29 @@ export function planAlerts(
 	for (const result of results) {
 		const { source } = result;
 
+		// A fallback pins an earlier digest, so the newest digest that failed is in notPinned.
+		const newest = result.notPinned
+			? { ...result.notPinned, publisher: { error: result.notPinned.error } }
+			: result;
+		const pinNote = result.notPinned
+			? 'The refresh pins an earlier digest of the tag instead.'
+			: 'The refresh opens no PR for it.';
+
 		// A Node pin that waits for another Node pin gets no alert of its own.
-		if (result.status === 'unverified' && !result.heldBy) {
-			const error = result.publisher?.error ? `: ${result.publisher.error}` : '';
+		if (newest.status === 'unverified' && !result.heldBy) {
+			const error = newest.publisher?.error ? `: ${newest.publisher.error}` : '';
 			alerts.push(
-				`\`${source}\`: the publisher check failed for \`${digestOf(result.newest)}…\`${error}. The refresh opens no PR for it.`,
+				`\`${source}\`: the publisher check failed for \`${digestOf(newest.newest)}…\`${error}. ${pinNote}`,
 			);
 		}
 
 		// Count by source: the newest digest can change from run to run.
-		if (result.status === 'no-publish-time' && !result.heldBy) {
+		if (newest.status === 'no-publish-time' && !result.heldBy) {
 			const runs = (state.noPublishTime?.[source] ?? 0) + 1;
 			next.noPublishTime[source] = runs;
 			if (runs >= 2 && due(`no-publish-time ${source}`)) {
 				alerts.push(
-					`\`${source}\`: \`${digestOf(result.newest)}…\` has no publish time after ${runs} runs. It stays out of the PRs.`,
+					`\`${source}\`: \`${digestOf(newest.newest)}…\` has no publish time after ${runs} runs. ${result.notPinned ? pinNote : 'It stays out of the PRs.'}`,
 				);
 			}
 		}

@@ -6,7 +6,6 @@ import type { EmptyStateIconCards as EmptyStateIconCardsIcon, EmptyStateSize } f
 import type { ButtonVariant } from '../../types/button';
 import N8nButton from '../N8nButton';
 import N8nCallout, { type CalloutTheme } from '../N8nCallout';
-import N8nHeading from '../N8nHeading';
 import N8nIcon from '../N8nIcon';
 import { type IconName } from '../N8nIcon/icons';
 import type { IconOrEmoji } from '../N8nIconPicker/types';
@@ -73,9 +72,9 @@ const resolvedButtonVariant = computed(
 		</div>
 		<div v-if="heading || $slots.heading || description" :class="$style.text">
 			<div v-if="heading || $slots.heading" :class="$style.heading">
-				<N8nHeading :size="isSmall ? 'medium' : 'xlarge'" align="center">
+				<N8nText :step="isSmall ? 'md' : 'xl'" align="center">
 					<slot name="heading">{{ heading }}</slot>
-				</N8nHeading>
+				</N8nText>
 			</div>
 			<div
 				v-if="description"

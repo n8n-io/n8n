@@ -52,6 +52,7 @@ import AgentChatHostEvents from './AgentChatHostEvents.vue';
 import AgentChatMessageActions from './AgentChatMessageActions.vue';
 import AgentChatMessageAttachments from './AgentChatMessageAttachments.vue';
 import AgentChatActivity from './AgentChatActivity.vue';
+import AgentChatUserMessageText from './AgentChatUserMessageText.vue';
 import AgentChatRetryError from './AgentChatRetryError.vue';
 import AgentMarkdownChunk from './AgentMarkdownChunk.vue';
 import AgentChatTaskSummary from './AgentChatTaskSummary.vue';
@@ -100,6 +101,8 @@ const props = defineProps<{
 	thinkingLabel?: string;
 	/** Replaces the generic "Session stopped" of a stopped turn. The Assistant sets it. */
 	stoppedLabel?: string;
+	/** The chat runs in test mode. */
+	testRun?: boolean;
 	/** The open card that the panel shows in place of the composer. */
 	dockedToolCallId?: string;
 }>();
@@ -123,6 +126,11 @@ const slots = defineSlots<{
 	status?: () => unknown;
 	/** Host actions for a finished agent reply, next to the default copy action. */
 	'message-actions'?: (props: { message: ChatMessage; executionId?: string }) => unknown;
+	/**
+	 * Content rendered directly below an assistant reply that executed tool calls (for example held actions).
+	 * `complete` is false while the reply can still get more tool calls.
+	 */
+	'after-reply'?: (props: { groupId: string; toolCalls: ToolCall[]; complete: boolean }) => unknown;
 	/**
 	 * The `references` of a user message, for example mentioned workflows. They
 	 * show before the files of the message, in the same group.
@@ -311,8 +319,8 @@ const tailSummaryId = computed(() => {
 interface GroupToolCalls {
 	/** Calls that render as default tool steps. */
 	steps: ToolCall[];
-	/** Finished calls that a host extension renders after the steps: in place of a step, or as a step footer. */
-	hostResults: Array<{ toolCall: ToolCall; renderer: AgentsChatToolResultRenderer }>;
+	/** Finished calls that a host extension renders after the steps: in place of a step, or as a footer. */
+	hostResults: Array<{ key: string; toolCall: ToolCall; renderer: AgentsChatToolResultRenderer }>;
 }
 
 const NO_GROUP_TOOL_CALLS: GroupToolCalls = { steps: [], hostResults: [] };
@@ -335,14 +343,13 @@ const toolCallsByGroupId = computed(() => {
 		for (const toolCall of toolCalls) {
 			const renderer =
 				extensions.length > 0 ? findToolResultRenderer(toolCall, extensions) : undefined;
-			if (renderer) {
-				split.hostResults.push({ toolCall, renderer });
-				continue;
-			}
-			split.steps.push(toolCall);
+			const { toolCallId } = toolCall;
+			if (renderer) split.hostResults.push({ key: `result-${toolCallId}`, toolCall, renderer });
+			else split.steps.push(toolCall);
 			const footer =
 				extensions.length > 0 ? findToolFooterRenderer(toolCall, extensions) : undefined;
-			if (footer) split.hostResults.push({ toolCall, renderer: footer });
+			if (footer)
+				split.hostResults.push({ key: `footer-${toolCallId}`, toolCall, renderer: footer });
 		}
 		byGroupId.set(group.id, split);
 	}
@@ -430,6 +437,27 @@ const streamingGroupId = computed(() =>
 		? displayGroups.value.at(-1)?.id
 		: undefined,
 );
+
+/** The last reply while its run is active. More tool calls can still arrive in it. */
+const activeReplyGroupId = computed(() =>
+	props.messagingState !== 'idle' || props.messages.at(-1)?.status === CHAT_MESSAGE_STATUS.STREAMING
+		? displayGroups.value.at(-1)?.id
+		: undefined,
+);
+
+const UNSETTLED_TOOL_CALL_STATES: ReadonlySet<string> = new Set([
+	TOOL_CALL_STATE.PENDING,
+	TOOL_CALL_STATE.RUNNING,
+	TOOL_CALL_STATE.SUSPENDED,
+]);
+
+/** A reply is complete when its run has ended and each of its tool calls has settled. */
+function isReplyComplete(groupId: string, toolCalls: readonly ToolCall[]): boolean {
+	return (
+		groupId !== activeReplyGroupId.value &&
+		!toolCalls.some((toolCall) => UNSETTLED_TOOL_CALL_STATES.has(toolCall.state))
+	);
+}
 
 const formatChatDividerTimestamp = useChatDividerTimestamp();
 
@@ -743,11 +771,12 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						:dismissed-tool-call-ids="dismissedFixToolCallIds"
 						:execution-id="group.executionId"
 						:host-events="getGroupHostEventItems(group.id).toolCalls"
+						:test-run="testRun"
 						@fix-with-assistant="onFixWithAssistant(group, $event)"
 					/>
 					<div
 						v-for="result in getGroupToolCalls(group.id).hostResults"
-						:key="`result-${result.toolCall.toolCallId}`"
+						:key="result.key"
 						:class="$style.toolResult"
 						data-testid="agent-chat-host-tool-result"
 					>
@@ -800,7 +829,8 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 					/>
 					<div
 						v-else-if="group.finalMessage?.content"
-						:class="{ [$style.chatMessageError]: group.finalMessage.status === 'error' }"
+						:class="{ [$style.chatMessageError]: group.finalMessage.errorNotice }"
+						:data-testid="group.finalMessage.errorNotice ? 'agent-chat-error-notice' : undefined"
 					>
 						<AgentMarkdownChunk
 							:source="group.finalMessage.content"
@@ -848,6 +878,13 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 							!group.thinkingSegments.length
 						"
 						:class="$style.typingIndicator"
+					/>
+					<slot
+						v-if="$slots['after-reply'] && group.toolCalls.length > 0"
+						name="after-reply"
+						:group-id="group.id"
+						:tool-calls="group.toolCalls"
+						:complete="isReplyComplete(group.id, group.toolCalls)"
 					/>
 				</N8nChatMessage>
 			</div>
@@ -901,11 +938,12 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						:dismissed-tool-call-ids="dismissedFixToolCallIds"
 						:execution-id="group.message.executionId"
 						:host-events="getGroupHostEventItems(group.id).toolCalls"
+						:test-run="testRun"
 						@fix-with-assistant="onFixWithAssistant(group, $event)"
 					/>
 					<div
 						v-for="result in getGroupToolCalls(group.id).hostResults"
-						:key="`result-${result.toolCall.toolCallId}`"
+						:key="result.key"
 						:class="$style.toolResult"
 						data-testid="agent-chat-host-tool-result"
 					>
@@ -945,7 +983,7 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						v-else-if="group.message.role === CHAT_MESSAGE_ROLE.USER && group.message.content"
 						:class="$style.chatMessage"
 					>
-						{{ group.message.content }}
+						<AgentChatUserMessageText :text="group.message.content" />
 					</div>
 					<div
 						v-else-if="group.message.stopReport"
@@ -997,7 +1035,8 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						<template v-for="item in getMessageRenderItems(group.message)" v-else :key="item.key">
 							<div
 								v-if="item.type === 'text'"
-								:class="{ [$style.chatMessageError]: group.message.status === 'error' }"
+								:class="{ [$style.chatMessageError]: group.message.errorNotice }"
+								:data-testid="group.message.errorNotice ? 'agent-chat-error-notice' : undefined"
 							>
 								<AgentMarkdownChunk
 									:source="item.text"
@@ -1093,6 +1132,20 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 							!getMessageThinkingSegments(group.message).length
 						"
 						:class="$style.typingIndicator"
+					/>
+					<slot
+						v-if="
+							$slots['after-reply'] &&
+							group.message.role === CHAT_MESSAGE_ROLE.ASSISTANT &&
+							group.message.toolCalls?.length
+						"
+						name="after-reply"
+						:group-id="group.id"
+						:tool-calls="group.message.toolCalls"
+						:complete="
+							group.message.status !== CHAT_MESSAGE_STATUS.STREAMING &&
+							isReplyComplete(group.id, group.message.toolCalls)
+						"
 					/>
 				</N8nChatMessage>
 			</div>

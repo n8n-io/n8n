@@ -13,6 +13,7 @@ import {
 } from '@n8n/design-system';
 import type { DropdownMenuItemProps, IconColor, IconName } from '@n8n/design-system';
 import type { AgentExecutionThread, AgentSessionStatus } from '../composables/useAgentThreadsApi';
+import { n8nChatOriginLabelKey } from '@/features/agents/composables/useAgentsN8nChatVariantC';
 import { AGENT_SESSION_DETAIL_VIEW } from '../constants';
 import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
 import { formatTokenCount } from '../utils/token-count';
@@ -142,10 +143,12 @@ function originPresentation(thread: AgentExecutionThread): OriginPresentation {
 			};
 		case 'mcp':
 			return { icon: 'flask-conical', label: i18n.baseText('agentSessions.origin.mcp') };
+		case 'mcp_server':
+			return { icon: 'mcp', label: i18n.baseText('agentSessions.origin.mcpServer') };
 		case 'workflow':
 			return { icon: 'workflow', label: i18n.baseText('agentSessions.origin.workflow') };
 		case 'n8n_chat_production':
-			return { icon: 'message-circle', label: i18n.baseText('agentSessions.origin.n8nChat') };
+			return { icon: 'message-circle', label: i18n.baseText(n8nChatOriginLabelKey()) };
 		case 'webhook':
 			return { icon: 'plug', label: i18n.baseText('agentSessions.origin.webhook') };
 		case 'public_api':

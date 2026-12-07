@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-master
+  cancel-in-progress: false
+
 jobs:
   build-and-format:
     name: Build & format
@@ -37,16 +41,10 @@ jobs:
   unit-test:
     name: Unit tests
     uses: ./.github/workflows/test-unit-reusable.yml
-    strategy:
-      fail-fast: false
-      matrix:
-        node: [24, 26]
     with:
       ref: ${{ github.sha }}
-      # Empty uses NODE_VERSION of docker/docker-bake.hcl (Node 26).
-      nodeVersion: ${{ matrix.node == 24 && '24.22.2' || '' }}
-      collectCoverage: ${{ matrix.node == 24 }}
-      warmPrCache: ${{ matrix.node == 26 }}
+      collectCoverage: true
+      warmPrCache: true
     secrets: inherit
 
   lint:
@@ -62,16 +60,6 @@ jobs:
     uses: ./.github/workflows/test-bench-reusable.yml
     with:
       ref: ${{ github.sha }}
-
-  # Scoped to the packages this push touched, so it stays cheap enough to run on every commit.
-  verify-single-instance-npm:
-    name: Verify single-instance deps (npm-install)
-    uses: ./.github/workflows/test-single-instance-npm.yml
-    permissions:
-      contents: read
-    with:
-      scope: changed
-      base-ref: ${{ github.event.before }}
 
   notify-on-failure:
     name: Notify Slack on failure

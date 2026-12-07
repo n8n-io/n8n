@@ -22,22 +22,22 @@ on:
         type: string
         default: master
       n8n_image:
-        description: 'Optional n8n image reference (repo@sha256:... or repo:tag); overrides channel default'
+        description: 'Optional n8n image reference (repo@sha256:... or repo:tag); pair with runners_image (disables channel defaults for omitted profiles)'
         required: false
         type: string
         default: ''
       n8n_pc_image:
-        description: 'Optional pointer-compressed n8n image reference (repo@sha256:... or repo:tag)'
+        description: 'Optional pointer-compressed n8n image reference (repo@sha256:... or repo:tag); pair with runners_distroless_image (disables channel defaults for omitted profiles)'
         required: false
         type: string
         default: ''
       runners_image:
-        description: 'Optional runners image reference (repo@sha256:... or repo:tag); overrides channel default'
+        description: 'Optional runners image reference (repo@sha256:... or repo:tag); pair with n8n_image (disables channel defaults for omitted profiles)'
         required: false
         type: string
         default: ''
       runners_distroless_image:
-        description: 'Optional distroless runners image reference (repo@sha256:... or repo:tag)'
+        description: 'Optional distroless runners image reference (repo@sha256:... or repo:tag); pair with n8n_pc_image (disables channel defaults for omitted profiles)'
         required: false
         type: string
         default: ''
@@ -146,24 +146,34 @@ jobs:
             DEFAULT_TAG="nightly"
           fi
 
-          resolve_ref() {
-            local override="$1" fallback_repo="$2" fallback_suffix="$3"
-            if [ -n "$override" ]; then
-              printf '%s\n' "$override"
-            elif [ -n "$DEFAULT_TAG" ]; then
-              printf '%s:%s%s\n' "$fallback_repo" "$DEFAULT_TAG" "$fallback_suffix"
-            fi
-          }
+          # Reject half-specified profile pairs regardless of channel so an explicit
+          # image is never silently paired with a channel default.
+          if { [ -n "$INPUT_N8N_IMAGE" ] && [ -z "$INPUT_RUNNERS_IMAGE" ]; } || \
+             { [ -z "$INPUT_N8N_IMAGE" ] && [ -n "$INPUT_RUNNERS_IMAGE" ]; }; then
+            echo "::error::Channel '${CHANNEL}' requires both n8n_image and runners_image when either compose image input is provided"
+            exit 1
+          fi
 
-          N8N_REF="$(resolve_ref "$INPUT_N8N_IMAGE" "ghcr.io/n8n-io/n8n" "")"
-          RUNNERS_REF="$(resolve_ref "$INPUT_RUNNERS_IMAGE" "ghcr.io/n8n-io/runners" "")"
-          # Only resolve -pc and -distroless when explicitly passed via workflow_call;
-          # default resolution for those tags belongs with the cloud-runtime profile job.
-          N8N_PC_REF="$INPUT_N8N_PC_IMAGE"
-          RUNNERS_DISTROLESS_REF="$INPUT_RUNNERS_DISTROLESS_IMAGE"
+          if { [ -n "$INPUT_N8N_PC_IMAGE" ] && [ -z "$INPUT_RUNNERS_DISTROLESS_IMAGE" ]; } || \
+             { [ -z "$INPUT_N8N_PC_IMAGE" ] && [ -n "$INPUT_RUNNERS_DISTROLESS_IMAGE" ]; }; then
+            echo "::error::Channel '${CHANNEL}' requires both n8n_pc_image and runners_distroless_image when either cloud-runtime image input is provided"
+            exit 1
+          fi
 
-          if [ -z "$N8N_REF" ] || [ -z "$RUNNERS_REF" ]; then
-            echo "::error::Unsupported channel '${CHANNEL}' without explicit n8n_image and runners_image inputs"
+          if [ -n "$INPUT_N8N_IMAGE" ] || [ -n "$INPUT_N8N_PC_IMAGE" ]; then
+            # Do not fall back to channel nightly defaults for omitted profile pairs when
+            # explicit image overrides are passed; each profile runs only if its pair is set.
+            N8N_REF="$INPUT_N8N_IMAGE"
+            N8N_PC_REF="$INPUT_N8N_PC_IMAGE"
+            RUNNERS_REF="$INPUT_RUNNERS_IMAGE"
+            RUNNERS_DISTROLESS_REF="$INPUT_RUNNERS_DISTROLESS_IMAGE"
+          elif [ -n "$DEFAULT_TAG" ]; then
+            N8N_REF="ghcr.io/n8n-io/n8n:${DEFAULT_TAG}"
+            N8N_PC_REF="ghcr.io/n8n-io/n8n:${DEFAULT_TAG}-pc"
+            RUNNERS_REF="ghcr.io/n8n-io/runners:${DEFAULT_TAG}"
+            RUNNERS_DISTROLESS_REF="ghcr.io/n8n-io/runners:${DEFAULT_TAG}-distroless"
+          else
+            echo "::error::Unsupported channel '${CHANNEL}' without explicit compose (n8n_image, runners_image) or cloud-runtime (n8n_pc_image, runners_distroless_image) image inputs"
             exit 1
           fi
 
@@ -212,15 +222,19 @@ jobs:
         id: pin
         env:
           CHANNEL: ${{ steps.context.outputs.channel }}
+          N8N_TAG: ${{ steps.context.outputs.n8n_tag }}
           N8N_PINNED: ${{ steps.context.outputs.n8n_pinned }}
           N8N_IMAGE: ${{ steps.digests.outputs.n8n_image }}
           N8N_DIGEST: ${{ steps.digests.outputs.n8n_digest }}
+          N8N_PC_TAG: ${{ steps.context.outputs.n8n_pc_tag }}
           N8N_PC_PINNED: ${{ steps.context.outputs.n8n_pc_pinned }}
           N8N_PC_IMAGE: ${{ steps.digests.outputs.n8n_pc_image }}
           N8N_PC_DIGEST: ${{ steps.digests.outputs.n8n_pc_digest }}
+          RUNNERS_TAG: ${{ steps.context.outputs.runners_tag }}
           RUNNERS_PINNED: ${{ steps.context.outputs.runners_pinned }}
           RUNNERS_IMAGE: ${{ steps.digests.outputs.runners_image }}
           RUNNERS_DIGEST: ${{ steps.digests.outputs.runners_digest }}
+          RUNNERS_DISTROLESS_TAG: ${{ steps.context.outputs.runners_distroless_tag }}
           RUNNERS_DISTROLESS_PINNED: ${{ steps.context.outputs.runners_distroless_pinned }}
           RUNNERS_DISTROLESS_IMAGE: ${{ steps.digests.outputs.runners_distroless_image }}
           RUNNERS_DISTROLESS_DIGEST: ${{ steps.digests.outputs.runners_distroless_digest }}
@@ -231,7 +245,7 @@ jobs:
           PINNED_REF_RE="^${IMAGE_NAME_RE}(${IMAGE_TAG_RE})?@sha256:[a-f0-9]{64}$"
 
           pin() {
-            local key="$1" pinned="$2" image="$3" digest="$4" required="$5"
+            local key="$1" tag="$2" pinned="$3" image="$4" digest="$5"
             local ref=""
             if [ -n "$pinned" ]; then
               ref="$pinned"
@@ -239,7 +253,7 @@ jobs:
                 echo "::error::Invalid pinned image reference for ${key}: '${ref}'"
                 exit 1
               fi
-            elif [ -n "$image" ] || [ -n "$digest" ] || [ "$required" = "true" ]; then
+            elif [ -n "$tag" ] || [ -n "$image" ] || [ -n "$digest" ]; then
               if [[ "$image" == *$'\n'* || "$image" == *$'\r'* || ! "$image" =~ ^${IMAGE_NAME_RE}$ || ! "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
                 echo "::error::Failed to resolve valid digest for ${key}: image='${image}' digest='${digest}'"
                 exit 1
@@ -253,15 +267,16 @@ jobs:
           }
 
           echo "### Resolved smoke images (${CHANNEL})" >> "$GITHUB_STEP_SUMMARY"
-          pin "n8n" "$N8N_PINNED" "$N8N_IMAGE" "$N8N_DIGEST" "true"
-          pin "n8n_pc" "$N8N_PC_PINNED" "$N8N_PC_IMAGE" "$N8N_PC_DIGEST" "false"
-          pin "runners" "$RUNNERS_PINNED" "$RUNNERS_IMAGE" "$RUNNERS_DIGEST" "true"
-          pin "runners_distroless" "$RUNNERS_DISTROLESS_PINNED" "$RUNNERS_DISTROLESS_IMAGE" "$RUNNERS_DISTROLESS_DIGEST" "false"
+          pin "n8n" "$N8N_TAG" "$N8N_PINNED" "$N8N_IMAGE" "$N8N_DIGEST"
+          pin "n8n_pc" "$N8N_PC_TAG" "$N8N_PC_PINNED" "$N8N_PC_IMAGE" "$N8N_PC_DIGEST"
+          pin "runners" "$RUNNERS_TAG" "$RUNNERS_PINNED" "$RUNNERS_IMAGE" "$RUNNERS_DIGEST"
+          pin "runners_distroless" "$RUNNERS_DISTROLESS_TAG" "$RUNNERS_DISTROLESS_PINNED" "$RUNNERS_DISTROLESS_IMAGE" "$RUNNERS_DISTROLESS_DIGEST"
 
   compose:
     name: smoke · ${{ needs.resolve.outputs.channel }} · compose
     needs: resolve
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-4vcpu-bmi-n8n' }}
+    if: needs.resolve.outputs.n8n != '' && needs.resolve.outputs.runners != ''
+    runs-on: blacksmith-4vcpu-bmi-n8n
     timeout-minutes: 25
     permissions:
       contents: read
@@ -559,6 +574,586 @@ jobs:
             docker compose "${compose_files[@]}" down -v --remove-orphans || true
           fi
           rm -rf "$COMPOSE_DIR" "$RUNNER_TEMP/compose-diagnostics" "$RUNNER_TEMP/playwright-artifacts"
+          rm -f "$SMOKE_STATE_FILE"
+
+      - name: Cancel Currents run if workflow is cancelled
+        if: ${{ cancelled() && env.CURRENTS_RECORD_KEY != '' }}
+        run: pnpm --filter=n8n-playwright exec currents run cancel || true
+
+      - name: Revoke Currents OIDC credential
+        if: ${{ always() && env.CURRENTS_RECORD_KEY != '' }}
+        run: pnpm --filter=n8n-playwright exec currents ci auth revoke || true
+
+  cloud-runtime:
+    name: smoke · ${{ needs.resolve.outputs.channel }} · cloud-runtime
+    needs: resolve
+    if: needs.resolve.outputs.n8n_pc != '' && needs.resolve.outputs.runners_distroless != ''
+    runs-on: blacksmith-4vcpu-bmi-n8n
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: read
+      id-token: write
+    env:
+      NODE_OPTIONS: '--max-old-space-size=6144'
+      COMPOSE_PROJECT_NAME: 'release-smoke-cloud-runtime'
+      SMOKE_N8N_PC_IMAGE: ${{ needs.resolve.outputs.n8n_pc }}
+      SMOKE_RUNNERS_DISTROLESS_IMAGE: ${{ needs.resolve.outputs.runners_distroless }}
+      SMOKE_CHANNEL: ${{ needs.resolve.outputs.channel }}
+      SMOKE_PROFILE: 'cloud-runtime'
+      # Keep http://localhost:5678 (not 127.0.0.1) and leave N8N_SECURE_COOKIE at default
+      # (true): Chromium and Playwright's APIRequestContext both treat localhost as a
+      # secure context. Leave SMOKE_EXTERNAL_URL unset so spec 03 uses the deterministic
+      # local echo webhook (N8N_SSRF_PROTECTION_ENABLED defaults to false on master and 3.x).
+      N8N_BASE_URL: 'http://localhost:5678'
+      CURRENTS_PROJECT_ID: 'tlfUav'
+      CURRENTS_CI_BUILD_ID: ${{ github.repository }}-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - name: Checkout
+        uses: useblacksmith/checkout@bcec731f1eb1367240608d1c889a75b96db6ec53 # v1.5.0
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup Environment
+        uses: ./.github/actions/setup-nodejs
+        with:
+          build-command: pnpm turbo run build --filter=n8n-workflow...
+
+      - name: Install Playwright Chromium
+        run: |
+          set -euo pipefail
+          PREINSTALLED_VERSION="$(cat /opt/playwright-browsers/.playwright-version 2>/dev/null || true)"
+          EXPECTED_VERSION="$(cat packages/quality/testing/playwright/.playwright-version)"
+          if [ -n "$PREINSTALLED_VERSION" ] && [ "$PREINSTALLED_VERSION" = "$EXPECTED_VERSION" ]; then
+            echo "PLAYWRIGHT_BROWSERS_PATH=/opt/playwright-browsers" >> "$GITHUB_ENV"
+          else
+            echo "PLAYWRIGHT_BROWSERS_PATH=$GITHUB_WORKSPACE/packages/quality/testing/playwright/.playwright-browsers" >> "$GITHUB_ENV"
+            pnpm turbo run install-browsers --filter=n8n-playwright
+          fi
+
+      - name: Authenticate with Currents
+        if: vars.CURRENTS_OIDC_POLICY_ID != ''
+        env:
+          CURRENTS_OIDC_POLICY_ID: ${{ vars.CURRENTS_OIDC_POLICY_ID }}
+        run: |
+          KEY=$(pnpm --silent --filter=n8n-playwright exec currents ci auth get-record-key --oidc-provider github-actions)
+          echo "CURRENTS_RECORD_KEY=$KEY" >> "$GITHUB_ENV"
+
+      - name: Login to GHCR
+        uses: ./.github/actions/docker-registry-login
+        with:
+          login-ghcr: true
+
+      - name: Prepare Cloud runtime profile
+        env:
+          COMPOSE_DIR: ${{ runner.temp }}/release-smoke-cloud-runtime
+        run: |
+          set -euo pipefail
+          if [ -z "$SMOKE_N8N_PC_IMAGE" ] || [ -z "$SMOKE_RUNNERS_DISTROLESS_IMAGE" ]; then
+            echo "::error::SMOKE_N8N_PC_IMAGE and SMOKE_RUNNERS_DISTROLESS_IMAGE must be non-empty"
+            exit 1
+          fi
+
+          rm -rf "$COMPOSE_DIR"
+          mkdir -p "$COMPOSE_DIR"
+
+          install -m 600 /dev/null "$COMPOSE_DIR/.env"
+          RUNNER_AUTH_TOKEN="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(24).toString("hex"))')"
+          printf 'N8N_RUNNERS_AUTH_TOKEN=%s\n' "$RUNNER_AUTH_TOKEN" > "$COMPOSE_DIR/.env"
+
+          # Standalone Cloud runtime profile matching CRT-02 (user 1000:1000, direct
+          # /usr/local/bin/node /usr/local/bin/n8n launch, image NODE_PATH) and CRT-04
+          # (768 MiB RAM cap, swap disabled, 0.5 CPU) with a persistent volume for restarts.
+          cat > "$COMPOSE_DIR/compose.yml" <<'EOF'
+          volumes:
+            n8n-data:
+
+          services:
+            n8n:
+              image: ${SMOKE_N8N_PC_IMAGE}
+              user: '1000:1000'
+              entrypoint: ['/usr/local/bin/node']
+              command: ['/usr/local/bin/n8n']
+              mem_limit: 768m
+              memswap_limit: 768m
+              cpus: 0.5
+              stop_grace_period: 30s
+              ports:
+                - '5678:5678'
+              env_file: .env
+              environment:
+                N8N_DIAGNOSTICS_ENABLED: 'false'
+                N8N_RUNNERS_MODE: external
+                N8N_RUNNERS_BROKER_LISTEN_ADDRESS: 0.0.0.0
+              volumes:
+                - n8n-data:/home/node/.n8n
+
+            runners:
+              image: ${SMOKE_RUNNERS_DISTROLESS_IMAGE}
+              depends_on:
+                - n8n
+              env_file: .env
+              environment:
+                N8N_RUNNERS_TASK_BROKER_URI: http://n8n:5679
+                N8N_RUNNERS_LAUNCHER_BROKER_READINESS_POLL_INTERVAL_MS: '500'
+                N8N_RUNNERS_LAUNCHER_LOG_LEVEL: debug
+                N8N_RUNNERS_MAX_CONCURRENCY: '5'
+                N8N_RUNNERS_AUTO_SHUTDOWN_TIMEOUT: '0'
+          EOF
+
+          docker compose -f "$COMPOSE_DIR/compose.yml" config --format json | \
+            node -e '
+              const fs = require("node:fs");
+              const cfg = JSON.parse(fs.readFileSync(0, "utf8"));
+              for (const [svc, expected] of [
+                ["n8n", process.env.SMOKE_N8N_PC_IMAGE],
+                ["runners", process.env.SMOKE_RUNNERS_DISTROLESS_IMAGE],
+              ]) {
+                const actual = cfg.services?.[svc]?.image;
+                if (actual !== expected) {
+                  console.error("::error::Cloud runtime service \"" + svc + "\" image is \"" + (actual ?? "") + "\", expected \"" + expected + "\"");
+                  process.exit(1);
+                }
+              }
+              const n8n = cfg.services?.n8n ?? {};
+              if (n8n.user !== "1000:1000") {
+                console.error("::error::Cloud runtime n8n user is \"" + (n8n.user ?? "") + "\", expected \"1000:1000\"");
+                process.exit(1);
+              }
+              if (JSON.stringify(n8n.entrypoint) !== JSON.stringify(["/usr/local/bin/node"])) {
+                console.error("::error::Cloud runtime n8n entrypoint is " + JSON.stringify(n8n.entrypoint) + ", expected [\"/usr/local/bin/node\"]");
+                process.exit(1);
+              }
+              if (JSON.stringify(n8n.command) !== JSON.stringify(["/usr/local/bin/n8n"])) {
+                console.error("::error::Cloud runtime n8n command is " + JSON.stringify(n8n.command) + ", expected [\"/usr/local/bin/n8n\"]");
+                process.exit(1);
+              }
+              const expectedBytes = 768 * 1024 * 1024;
+              const configuredMem = n8n.mem_limit ?? n8n.deploy?.resources?.limits?.memory;
+              if (Number(configuredMem) !== expectedBytes) {
+                console.error("::error::Cloud runtime n8n mem_limit is " + JSON.stringify(configuredMem) + ", expected " + expectedBytes);
+                process.exit(1);
+              }
+              if (Number(n8n.memswap_limit) !== expectedBytes) {
+                console.error("::error::Cloud runtime n8n memswap_limit is " + JSON.stringify(n8n.memswap_limit) + ", expected " + expectedBytes);
+                process.exit(1);
+              }
+              const configuredCpus = n8n.cpus ?? n8n.deploy?.resources?.limits?.cpus;
+              if (Number(configuredCpus) !== 0.5) {
+                console.error("::error::Cloud runtime n8n cpus is " + JSON.stringify(configuredCpus) + ", expected 0.5");
+                process.exit(1);
+              }
+            '
+
+      - name: Pull images and start Cloud runtime stack
+        env:
+          COMPOSE_DIR: ${{ runner.temp }}/release-smoke-cloud-runtime
+        run: |
+          set -euo pipefail
+          node .github/scripts/retry.mjs --attempts 3 --delay 10 -- \
+            docker compose -f "$COMPOSE_DIR/compose.yml" pull --quiet
+
+          docker compose -f "$COMPOSE_DIR/compose.yml" up -d --quiet-pull
+
+      - name: Wait for /healthz readiness
+        env:
+          COMPOSE_DIR: ${{ runner.temp }}/release-smoke-cloud-runtime
+        run: |
+          set -euo pipefail
+          compose_cmd=(docker compose -f "$COMPOSE_DIR/compose.yml")
+
+          timeout_s=180
+          SECONDS=0
+          ready=false
+          while [ "$SECONDS" -lt "$timeout_s" ]; do
+            if curl -sf --max-time 3 http://127.0.0.1:5678/healthz > /dev/null && \
+               curl -sf --max-time 3 http://127.0.0.1:5678/healthz/readiness > /dev/null; then
+              echo "n8n /healthz and /healthz/readiness ready after ${SECONDS}s"
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" != "true" ]; then
+            echo "::error::n8n did not reach /healthz readiness within ${timeout_s}s"
+            "${compose_cmd[@]}" ps -a || true
+            exit 1
+          fi
+
+          ps_out="$("${compose_cmd[@]}" ps -a --format '{{.Service}} {{.State}} {{.ExitCode}}')"
+          echo "$ps_out"
+          for svc in n8n runners; do
+            if ! grep -q "^${svc} running" <<< "$ps_out"; then
+              echo "::error::Expected Cloud runtime service '${svc}' to be running"
+              exit 1
+            fi
+          done
+
+          runner_deadline=$((SECONDS + 60))
+          runner_ready=false
+          while [ "$SECONDS" -lt "$runner_deadline" ]; do
+            ps_check="$("${compose_cmd[@]}" ps -a --format '{{.Service}} {{.State}} {{.ExitCode}}')"
+            if ! grep -q '^runners running' <<< "$ps_check"; then
+              echo "::error::Cloud runtime 'runners' service stopped while waiting for broker registration"
+              echo "$ps_check"
+              exit 1
+            fi
+            runner_logs="$("${compose_cmd[@]}" logs --no-color runners 2>&1 || true)"
+            if grep -qE '\[launcher:js\].*Received message.*broker:runnerregistered' <<< "$runner_logs" && \
+               grep -qE '\[launcher:py\].*Received message.*broker:runnerregistered' <<< "$runner_logs"; then
+              echo "Distroless JS and Python task runners registered with broker after ${SECONDS}s"
+              runner_ready=true
+              break
+            fi
+            sleep 1
+          done
+          if [ "$runner_ready" != "true" ]; then
+            echo "::error::Distroless task runners did not register with n8n task broker within 60s of n8n readiness"
+            "${compose_cmd[@]}" ps -a || true
+            exit 1
+          fi
+
+      - name: Verify Cloud runtime profile settings
+        env:
+          COMPOSE_DIR: ${{ runner.temp }}/release-smoke-cloud-runtime
+        run: |
+          set -euo pipefail
+          compose_cmd=(docker compose -f "$COMPOSE_DIR/compose.yml")
+
+          n8n_cid="$("${compose_cmd[@]}" ps -aq n8n)"
+          runners_cid="$("${compose_cmd[@]}" ps -aq runners)"
+          if [ -z "$n8n_cid" ] || [ -z "$runners_cid" ]; then
+            echo "::error::Could not resolve n8n and runners container IDs"
+            exit 1
+          fi
+
+          # Verify CRT-02 (user, entrypoint, command, NODE_PATH), CRT-04 (768 MiB cap,
+          # swap disabled, 0.5 CPU), and distroless runner identity via docker inspect.
+          docker inspect "$n8n_cid" "$runners_cid" | node -e '
+            const fs = require("node:fs");
+            const [n8n, runners] = JSON.parse(fs.readFileSync(0, "utf8"));
+            const fail = (msg) => { console.error("::error::" + msg); process.exit(1); };
+            if (!n8n || !runners) fail("docker inspect did not return both n8n and runners containers");
+
+            const expectedMemoryBytes = 768 * 1024 * 1024;
+            const n8nConfig = n8n.Config ?? {};
+            const n8nHost = n8n.HostConfig ?? {};
+            const n8nState = n8n.State ?? {};
+            const n8nEnv = Array.isArray(n8nConfig.Env) ? n8nConfig.Env : [];
+
+            if (n8nConfig.Image !== process.env.SMOKE_N8N_PC_IMAGE) {
+              fail("n8n image is \"" + n8nConfig.Image + "\", expected \"" + process.env.SMOKE_N8N_PC_IMAGE + "\"");
+            }
+            if (n8nConfig.User !== "1000:1000") {
+              fail("n8n Config.User is \"" + n8nConfig.User + "\", expected \"1000:1000\"");
+            }
+            if (JSON.stringify(n8nConfig.Entrypoint) !== JSON.stringify(["/usr/local/bin/node"])) {
+              fail("n8n Config.Entrypoint is " + JSON.stringify(n8nConfig.Entrypoint) + ", expected [\"/usr/local/bin/node\"]");
+            }
+            if (JSON.stringify(n8nConfig.Cmd) !== JSON.stringify(["/usr/local/bin/n8n"])) {
+              fail("n8n Config.Cmd is " + JSON.stringify(n8nConfig.Cmd) + ", expected [\"/usr/local/bin/n8n\"]");
+            }
+            if (!n8nEnv.includes("NODE_PATH=/usr/local/lib/node_modules")) {
+              fail("n8n Config.Env is missing NODE_PATH=/usr/local/lib/node_modules");
+            }
+            if (n8nHost.Memory !== expectedMemoryBytes) {
+              fail("n8n HostConfig.Memory is " + n8nHost.Memory + ", expected " + expectedMemoryBytes);
+            }
+            if (n8nHost.MemorySwap !== expectedMemoryBytes) {
+              fail("n8n HostConfig.MemorySwap is " + n8nHost.MemorySwap + ", expected " + expectedMemoryBytes + " (swap disabled)");
+            }
+            const effectiveCpus = n8nHost.NanoCpus > 0
+              ? n8nHost.NanoCpus / 1e9
+              : (n8nHost.CpuPeriod > 0 && n8nHost.CpuQuota > 0
+                  ? n8nHost.CpuQuota / n8nHost.CpuPeriod
+                  : 0);
+            if (effectiveCpus !== 0.5) {
+              fail(
+                "n8n CPU limit is " + effectiveCpus +
+                " (NanoCpus=" + n8nHost.NanoCpus +
+                ", CpuQuota=" + n8nHost.CpuQuota +
+                ", CpuPeriod=" + n8nHost.CpuPeriod +
+                "), expected 0.5",
+              );
+            }
+            if (n8nState.Running !== true || n8nState.OOMKilled === true) {
+              fail("n8n container state unhealthy: Running=" + n8nState.Running + ", OOMKilled=" + n8nState.OOMKilled);
+            }
+
+            const runnersConfig = runners.Config ?? {};
+            const runnersState = runners.State ?? {};
+            const runnerTitle = runnersConfig.Labels?.["org.opencontainers.image.title"] ?? "";
+            if (runnersConfig.Image !== process.env.SMOKE_RUNNERS_DISTROLESS_IMAGE) {
+              fail("runners image is \"" + runnersConfig.Image + "\", expected \"" + process.env.SMOKE_RUNNERS_DISTROLESS_IMAGE + "\"");
+            }
+            if (runnersConfig.User !== "65532:65532") {
+              fail("runners Config.User is \"" + runnersConfig.User + "\", expected \"65532:65532\"");
+            }
+            if (runnerTitle !== "n8n task runners (distroless)") {
+              fail("runners OCI title is \"" + runnerTitle + "\", expected \"n8n task runners (distroless)\"");
+            }
+            if (runnersState.Running !== true) {
+              fail("runners container state unhealthy: Running=" + runnersState.Running);
+            }
+
+            console.log("Verified docker inspect invariants for n8n-pc and runners-distroless");
+          '
+
+          # Probe live runtime inside n8n container: pointer compression, PID 1 direct
+          # node launch, UID/GID 1000:1000, NODE_PATH, cgroup memory limit, V8 heap cap,
+          # and distroless runner launcher /healthz reachability.
+          docker exec "$n8n_cid" /usr/local/bin/node -e '
+            const fs = require("node:fs");
+            const v8 = require("node:v8");
+            const fail = (msg) => { console.error("::error::" + msg); process.exit(1); };
+
+            const expectedMemoryBytes = 768 * 1024 * 1024;
+            const pc = Boolean(process.config.variables.v8_enable_pointer_compression);
+            if (!pc) fail("V8 pointer compression is not enabled in n8n-pc container");
+            if (process.getuid() !== 1000 || process.getgid() !== 1000) {
+              fail("Expected UID:GID 1000:1000, got " + process.getuid() + ":" + process.getgid());
+            }
+            const pid1Exe = fs.readlinkSync("/proc/1/exe");
+            if (pid1Exe !== "/usr/local/bin/node") {
+              fail("Expected PID 1 executable /usr/local/bin/node, got " + pid1Exe);
+            }
+            const pid1Env = fs.readFileSync("/proc/1/environ", "utf8").split("\x00");
+            if (!pid1Env.includes("NODE_PATH=/usr/local/lib/node_modules")) {
+              fail("PID 1 /proc/1/environ is missing NODE_PATH=/usr/local/lib/node_modules");
+            }
+            if (process.env.NODE_PATH !== "/usr/local/lib/node_modules") {
+              fail("Expected runtime NODE_PATH=/usr/local/lib/node_modules, got " + (process.env.NODE_PATH || ""));
+            }
+
+            const readTrimmed = (p) => { try { return fs.readFileSync(p, "utf8").trim(); } catch { return null; } };
+            const rawLimit = readTrimmed("/sys/fs/cgroup/memory.max") ?? readTrimmed("/sys/fs/cgroup/memory/memory.limit_in_bytes");
+            if (Number(rawLimit) !== expectedMemoryBytes) {
+              fail("Expected cgroup memory limit " + expectedMemoryBytes + ", got " + rawLimit);
+            }
+            const heapLimit = v8.getHeapStatistics().heap_size_limit;
+            if (heapLimit <= 0 || heapLimit > expectedMemoryBytes) {
+              fail("Expected V8 heap_size_limit in (0, " + expectedMemoryBytes + "], got " + heapLimit);
+            }
+
+            fetch("http://runners:5680/healthz", { signal: AbortSignal.timeout(5000) })
+              .then(async (res) => {
+                await res.text();
+                if (res.status !== 200) {
+                  fail("Expected distroless runner http://runners:5680/healthz HTTP 200, got " + res.status);
+                }
+                console.log(
+                  "Verified live Cloud runtime probe: node=" + process.version +
+                  ", pointerCompression=" + pc +
+                  ", pid1=" + pid1Exe +
+                  ", cgroupMemoryBytes=" + rawLimit +
+                  ", heapSizeLimitBytes=" + heapLimit +
+                  ", runnerHealthz=200",
+                );
+              })
+              .catch((err) => fail("Distroless runner health check failed: " + err.message));
+          '
+
+      - name: Run smoke suite (phase 1 + pre-restart seed)
+        env:
+          SMOKE_STATE_FILE: ${{ runner.temp }}/release-smoke-restart-state.json
+        run: |
+          set -euo pipefail
+          PW_DIR="packages/quality/testing/playwright"
+          PHASE_DIR="$RUNNER_TEMP/playwright-artifacts/phase-1"
+          rm -rf "$RUNNER_TEMP/playwright-artifacts"
+          mkdir -p "$PHASE_DIR"
+          preserve_artifacts() {
+            for artifact in test-results playwright-report results.xml test-results.json; do
+              if [ -e "$PW_DIR/$artifact" ]; then
+                mv "$PW_DIR/$artifact" "$PHASE_DIR/$artifact" || true
+              fi
+            done
+          }
+          trap preserve_artifacts EXIT
+          pnpm --filter n8n-playwright test:smoke
+
+      - name: Restart n8n and wait for /healthz readiness
+        env:
+          COMPOSE_DIR: ${{ runner.temp }}/release-smoke-cloud-runtime
+        run: |
+          set -euo pipefail
+          compose_cmd=(docker compose -f "$COMPOSE_DIR/compose.yml")
+
+          n8n_cid="$("${compose_cmd[@]}" ps -aq n8n)"
+          if [ -z "$n8n_cid" ]; then
+            echo "::error::Could not resolve n8n container ID before restart"
+            exit 1
+          fi
+
+          running_before="$(docker inspect -f '{{.State.Running}}' "$n8n_cid")"
+          oom_before="$(docker inspect -f '{{.State.OOMKilled}}' "$n8n_cid")"
+          restarts_before="$(docker inspect -f '{{.RestartCount}}' "$n8n_cid")"
+          if [ "$oom_before" = "true" ] || [ "$restarts_before" != "0" ] || [ "$running_before" != "true" ]; then
+            echo "::error::n8n container experienced an OOM kill, exit, or unexpected restart during phase 1 (Running=${running_before}, OOMKilled=${oom_before}, RestartCount=${restarts_before})"
+            exit 1
+          fi
+
+          started_before="$(docker inspect -f '{{.State.StartedAt}}' "$n8n_cid")"
+
+          "${compose_cmd[@]}" restart n8n
+
+          started_after="$(docker inspect -f '{{.State.StartedAt}}' "$n8n_cid")"
+          if [ "$started_before" = "$started_after" ]; then
+            echo "::error::n8n container StartedAt did not change after restart (${started_before})"
+            exit 1
+          fi
+          echo "n8n restarted (${started_before} -> ${started_after})"
+
+          # Cap post-restart readiness tightly so Phase 2 starts well within Currents'
+          # run-completion inactivity timeout for the shared CURRENTS_CI_BUILD_ID.
+          timeout_s=90
+          SECONDS=0
+          ready=false
+          while [ "$SECONDS" -lt "$timeout_s" ]; do
+            if curl -sf --max-time 2 http://127.0.0.1:5678/healthz > /dev/null && \
+               curl -sf --max-time 2 http://127.0.0.1:5678/healthz/readiness > /dev/null; then
+              echo "n8n /healthz and /healthz/readiness ready after restart (${SECONDS}s)"
+              ready=true
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" != "true" ]; then
+            echo "::error::n8n did not reach /healthz readiness within ${timeout_s}s after restart"
+            "${compose_cmd[@]}" ps -a || true
+            exit 1
+          fi
+
+          ps_out="$("${compose_cmd[@]}" ps -a --format '{{.Service}} {{.State}} {{.ExitCode}}')"
+          echo "$ps_out"
+          for svc in n8n runners; do
+            if ! grep -q "^${svc} running" <<< "$ps_out"; then
+              echo "::error::Expected Cloud runtime service '${svc}' to be running after restart"
+              exit 1
+            fi
+          done
+
+          docker exec "$n8n_cid" /usr/local/bin/node -e '
+            fetch("http://runners:5680/healthz", { signal: AbortSignal.timeout(5000) })
+              .then(async (res) => {
+                await res.text();
+                if (res.status !== 200) {
+                  console.error("::error::Expected distroless runner /healthz HTTP 200 after restart, got " + res.status);
+                  process.exit(1);
+                }
+              })
+              .catch((err) => {
+                console.error("::error::Distroless runner health check failed after restart: " + err.message);
+                process.exit(1);
+              });
+          '
+
+      - name: Run post-restart persistence check
+        env:
+          COMPOSE_DIR: ${{ runner.temp }}/release-smoke-cloud-runtime
+          SMOKE_PHASE: 'post-restart'
+          SMOKE_STATE_FILE: ${{ runner.temp }}/release-smoke-restart-state.json
+        run: |
+          set -euo pipefail
+          PW_DIR="packages/quality/testing/playwright"
+          PHASE_DIR="$RUNNER_TEMP/playwright-artifacts/phase-2"
+          rm -rf "$PHASE_DIR"
+          mkdir -p "$PHASE_DIR"
+          preserve_artifacts() {
+            for artifact in test-results playwright-report results.xml test-results.json; do
+              if [ -e "$PW_DIR/$artifact" ]; then
+                mv "$PW_DIR/$artifact" "$PHASE_DIR/$artifact" || true
+              fi
+            done
+          }
+          trap preserve_artifacts EXIT
+          pnpm --filter n8n-playwright test:smoke
+
+          n8n_cid="$(docker compose -f "$COMPOSE_DIR/compose.yml" ps -aq n8n)"
+          if [ -z "$n8n_cid" ]; then
+            echo "::error::Could not resolve n8n container ID after phase 2"
+            exit 1
+          fi
+          running_after="$(docker inspect -f '{{.State.Running}}' "$n8n_cid")"
+          oom_after="$(docker inspect -f '{{.State.OOMKilled}}' "$n8n_cid")"
+          restarts_after="$(docker inspect -f '{{.RestartCount}}' "$n8n_cid")"
+          if [ "$oom_after" = "true" ] || [ "$restarts_after" != "0" ] || [ "$running_after" != "true" ]; then
+            echo "::error::n8n container experienced an OOM kill, exit, or unexpected restart during phase 2 (Running=${running_after}, OOMKilled=${oom_after}, RestartCount=${restarts_after})"
+            exit 1
+          fi
+
+      - name: Collect Cloud runtime logs on failure
+        if: failure()
+        env:
+          COMPOSE_DIR: ${{ runner.temp }}/release-smoke-cloud-runtime
+        run: |
+          if [ ! -f "$COMPOSE_DIR/compose.yml" ]; then
+            exit 0
+          fi
+          compose_cmd=(docker compose -f "$COMPOSE_DIR/compose.yml")
+          DIAG_DIR="$RUNNER_TEMP/cloud-runtime-diagnostics"
+          rm -rf "$DIAG_DIR"
+          mkdir -p "$DIAG_DIR"
+          "${compose_cmd[@]}" ps -a > "$DIAG_DIR/compose-ps.txt" 2>&1 || true
+          "${compose_cmd[@]}" logs --timestamps --no-color > "$DIAG_DIR/compose-logs.txt" 2>&1 || true
+          for svc in n8n runners; do
+            "${compose_cmd[@]}" logs --timestamps --no-color "$svc" > "$DIAG_DIR/${svc}.log" 2>&1 || true
+          done
+          # Save non-secret container state and resource config (omitting Config.Env).
+          mapfile -t cids < <("${compose_cmd[@]}" ps -aq 2>/dev/null || true)
+          if [ "${#cids[@]}" -gt 0 ]; then
+            docker inspect "${cids[@]}" 2>&1 | node -e '
+              const fs = require("node:fs");
+              try {
+                const items = JSON.parse(fs.readFileSync(0, "utf8"));
+                const summary = items.map((c) => ({
+                  Name: c.Name,
+                  RestartCount: c.RestartCount,
+                  State: c.State,
+                  Config: {
+                    Image: c.Config?.Image,
+                    User: c.Config?.User,
+                    Entrypoint: c.Config?.Entrypoint,
+                    Cmd: c.Config?.Cmd,
+                    Labels: c.Config?.Labels,
+                  },
+                  HostConfig: {
+                    Memory: c.HostConfig?.Memory,
+                    MemorySwap: c.HostConfig?.MemorySwap,
+                    NanoCpus: c.HostConfig?.NanoCpus,
+                    CpuQuota: c.HostConfig?.CpuQuota,
+                    CpuPeriod: c.HostConfig?.CpuPeriod,
+                  },
+                }));
+                process.stdout.write(JSON.stringify(summary, null, 2) + "\n");
+              } catch (err) {
+                process.stdout.write("Failed to parse docker inspect output: " + err.message + "\n");
+              }
+            ' > "$DIAG_DIR/inspect-summary.json" || true
+          fi
+
+      - name: Upload failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: release-smoke-${{ needs.resolve.outputs.channel_slug }}-cloud-runtime-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/playwright-artifacts/
+            ${{ runner.temp }}/cloud-runtime-diagnostics/
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Tear down Cloud runtime stack
+        if: always()
+        env:
+          COMPOSE_DIR: ${{ runner.temp }}/release-smoke-cloud-runtime
+          SMOKE_STATE_FILE: ${{ runner.temp }}/release-smoke-restart-state.json
+        run: |
+          if [ -f "$COMPOSE_DIR/compose.yml" ]; then
+            docker compose -f "$COMPOSE_DIR/compose.yml" down -v --remove-orphans || true
+          fi
+          rm -rf "$COMPOSE_DIR" "$RUNNER_TEMP/cloud-runtime-diagnostics" "$RUNNER_TEMP/playwright-artifacts"
           rm -f "$SMOKE_STATE_FILE"
 
       - name: Cancel Currents run if workflow is cancelled

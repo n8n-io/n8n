@@ -11,9 +11,9 @@ const observationReflectionModeSchema = z.enum(['background', 'afterObserve']);
 @Config
 export class InstanceAiConfig {
 	/**
-	 * Whether the n8n Assistant is on when no admin has turned it on or off in Settings > Assistant.
-	 * When unset, it's off on the Enterprise plan and on for all other plans. A choice saved in
-	 * Settings > Assistant overrides this variable.
+	 * Whether the n8n Assistant is on. When set, it overrides the choice in Settings > Assistant,
+	 * and admins can't change it there. When unset, the choice in Settings > Assistant applies,
+	 * and without one, it's off on the Enterprise plan and on for all other plans.
 	 */
 	@Env('N8N_INSTANCE_AI_ENABLED')
 	enabled?: boolean;
@@ -34,7 +34,9 @@ export class InstanceAiConfig {
 	@Env('N8N_INSTANCE_AI_MODEL')
 	model: string = 'anthropic/claude-opus-5-5';
 
-	/** Base URL for an OpenAI-compatible endpoint (e.g. "http://localhost:1234/v1" for LM Studio). */
+	/**
+	 * Base URL for an OpenAI-compatible endpoint, for example `http://localhost:1234/v1` for LM Studio. An `openai/` model on a custom endpoint gets no default reasoning effort from n8n, so the model's default applies; explicitly configured effort is still sent.
+	 */
 	@Env('N8N_INSTANCE_AI_MODEL_URL')
 	modelUrl: string = '';
 
@@ -54,22 +56,23 @@ export class InstanceAiConfig {
 	modelApiKey: string = '';
 
 	/**
-	 * Google Cloud project for `google-vertex-anthropic/*` models.
-	 * Falls back to `GOOGLE_VERTEX_PROJECT`, then `project_id` in the service-account JSON.
+	 * Google Cloud project ID for `google-vertex/*` and `google-vertex-anthropic/*` models.
+	 * When unset, n8n uses `GOOGLE_VERTEX_PROJECT`, then `project_id` from `N8N_INSTANCE_AI_VERTEX_SERVICE_ACCOUNT_JSON`.
 	 */
 	@Env('N8N_INSTANCE_AI_VERTEX_PROJECT_ID')
 	vertexProjectId: string = '';
 
 	/**
-	 * Vertex location for `google-vertex-anthropic/*` models (e.g. `global`, `us-east5`).
-	 * Empty falls back to `GOOGLE_VERTEX_LOCATION`, then `global`.
+	 * Google Cloud location for `google-vertex/*` and `google-vertex-anthropic/*` models, for example `global` or `us-east5`.
+	 * When unset, n8n uses `GOOGLE_VERTEX_LOCATION`, then `global`.
 	 */
 	@Env('N8N_INSTANCE_AI_VERTEX_LOCATION')
 	vertexLocation: string = '';
 
 	/**
-	 * Service-account JSON for `google-vertex-anthropic/*` models.
-	 * Omit to use ADC (`gcloud auth application-default login`).
+	 * Service-account JSON object for `google-vertex/*` and `google-vertex-anthropic/*` models.
+	 * Required for `google-vertex/*`.
+	 * Optional for `google-vertex-anthropic/*` when using Application Default Credentials.
 	 */
 	@Env('N8N_INSTANCE_AI_VERTEX_SERVICE_ACCOUNT_JSON')
 	vertexServiceAccountJson: string = '';
@@ -156,17 +159,25 @@ export class InstanceAiConfig {
 	@Env('N8N_INSTANCE_AI_HISTORY_RECALL')
 	historyRecall: boolean = true;
 
+	/**
+	 * Whether users can connect the n8n Assistant to their browser to view pages and automate
+	 * tasks. When set, it overrides the choice in Settings > Assistant, and admins can't change it
+	 * there.
+	 */
 	@Env('N8N_INSTANCE_AI_BROWSER_USE_ENABLED')
 	browserUseEnabled: boolean = true;
 
 	/**
-	 * Whether n8n Assistant can run browser tasks in a cloud browser. Admins can disable this in
-	 * the n8n Assistant settings.
+	 * Whether the n8n Assistant can run browser tasks in a cloud browser. When set, it overrides
+	 * the choice in Settings > Assistant, and admins can't change it there.
 	 */
 	@Env('N8N_INSTANCE_AI_CLOUD_BROWSER_ENABLED')
 	cloudBrowserEnabled: boolean = true;
 
-	/** Enable sandbox for code execution. When true, the agent can run shell commands and code. */
+	/**
+	 * Whether the n8n Assistant can run shell commands and code in a sandbox. When set, it
+	 * overrides the choice in Settings > Assistant, and admins can't change it there.
+	 */
 	@Env('N8N_INSTANCE_AI_SANDBOX_ENABLED')
 	sandboxEnabled: boolean = false;
 
@@ -217,6 +228,13 @@ export class InstanceAiConfig {
 	 */
 	@Env('N8N_INSTANCE_AI_SANDBOX_EPHEMERAL')
 	sandboxEphemeral: boolean = false;
+
+	/**
+	 * Whether n8n attaches a versioned shared volume to `n8n-sandbox` sandboxes to reuse preinstalled dependencies.
+	 * Turn this on only when your sandbox service supports shared volumes.
+	 */
+	@Env('N8N_INSTANCE_AI_SANDBOX_SHARED_VOLUME_ENABLED')
+	sandboxSharedVolumeEnabled: boolean = false;
 
 	/**
 	 * Set to true only on a throwaway instance that runs n8n Assistant evaluations. It turns on
@@ -270,6 +288,14 @@ export class InstanceAiConfig {
 	/** Conversation thread TTL in days. Threads older than this are auto-expired. 0 = no expiration. */
 	@Env('N8N_INSTANCE_AI_THREAD_TTL_DAYS')
 	threadTtlDays: number = 30;
+
+	/**
+	 * How many days n8n keeps the usage records of the n8n Assistant, such as
+	 * message counts and token counts. The records don't contain message text.
+	 * n8n deletes older records once a day. Set to 0 to keep them forever.
+	 */
+	@Env('N8N_INSTANCE_AI_USAGE_MAX_AGE_DAYS')
+	usageMaxAgeDays: number = 365;
 
 	/** Interval in milliseconds between scheduled pruning runs. 0 = disabled. */
 	@Env('N8N_INSTANCE_AI_PRUNE_INTERVAL')
@@ -363,4 +389,17 @@ export class InstanceAiConfig {
 	 */
 	@Env('N8N_INSTANCE_AI_MAX_CONCURRENT_SUB_AGENTS', concurrencyLimitSchema)
 	maxConcurrentSubAgents: number = -1;
+
+	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	/**
+	 * For testing only. Minutes before the unpublished workflows reminder can open again for
+	 * the same user. Set a few minutes on a test instance to see the reminder again without
+	 * waiting days.
+	 */
+	@Env(
+		'N8N_UNPUBLISHED_WORKFLOWS_REMINDER_INTERVAL_MINUTES',
+		z.number({ coerce: true }).int().min(1),
+	)
+	unpublishedWorkflowsReminderIntervalMinutes: number = 3 * 24 * 60;
+	// EOF Experiment cleanup
 }

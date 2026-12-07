@@ -3,8 +3,11 @@ import type { INodePropertyTypeOptions, ResourceMapperFields } from 'n8n-workflo
 import { computed, ref, watch } from 'vue';
 import { i18n as locale } from '@n8n/i18n';
 import { useNodeSpecificationValues } from '../../composables/useNodeSpecificationValues';
-import { N8nIcon, N8nInputLabel, N8nLink, N8nOption, N8nSelect, N8nText } from '@n8n/design-system';
+import { N8nIcon, N8nInputLabel, N8nLink, N8nText } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import ParameterNewTag from '../ParameterNewTag.vue';
 interface Props {
+	path: string;
 	initialValue: string;
 	fieldsToMap: ResourceMapperFields['fields'];
 	inputSize: 'small' | 'medium';
@@ -111,6 +114,7 @@ defineExpose({
 			:size="labelSize"
 			color="text-dark"
 		>
+			<template #labelSuffix><ParameterNewTag :path="path" /></template>
 			<div class="mt-5xs">
 				<N8nSelect
 					:model-value="selected"

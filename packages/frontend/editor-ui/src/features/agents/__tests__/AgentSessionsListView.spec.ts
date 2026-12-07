@@ -105,6 +105,7 @@ vi.mock('@n8n/i18n', () => ({
 					'agentSessions.origin.n8nChat': 'n8n Chat',
 					'agentSessions.origin.webhook': 'API',
 					'agentSessions.origin.publicApi': 'Public API',
+					'agentSessions.origin.mcpServer': 'MCP server',
 					'agentSessions.origin.slack': 'Slack',
 					'agentSessions.origin.telegram': 'Telegram',
 					'agentSessions.origin.linear': 'Linear',
@@ -248,10 +249,6 @@ vi.mock('@/features/agents/constants', () => ({
 	AGENT_SESSION_DETAIL_VIEW: 'AgentSessionDetailView',
 	CONTINUE_SESSION_ID_PARAM: 'continueSessionId',
 	EXECUTIONS_SECTION_KEY: '__executions',
-}));
-
-vi.mock('element-plus', () => ({
-	ElSkeletonItem: { template: '<div />' },
 }));
 
 import type { AgentExecutionThread, AgentSessionFilters } from '../composables/useAgentThreadsApi';
@@ -993,6 +990,7 @@ describe('AgentSessionsListView', () => {
 		[{ source: 'workflow' }, 'Workflow', 'workflow'],
 		[{ source: 'webhook' }, 'API', 'plug'],
 		[{ source: 'public_api' }, 'Public API', 'plug'],
+		[{ source: 'mcp_server' }, 'MCP server', 'mcp'],
 		[{ source: 'subagent' }, 'Sub-agent', 'bot'],
 		[{ parentThreadId: 'parent-1', source: 'slack' }, 'Sub-agent', 'bot'],
 		[{ source: 'task' }, 'Schedule', 'clock'],

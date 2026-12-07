@@ -6,7 +6,13 @@ import type {
 } from '@n8n/api-types';
 import type { Scope } from '@n8n/permissions';
 import type { Project } from '@n8n/rest-api-client';
-import type { ICredentialsDecrypted, INodeTypeDescription } from 'n8n-workflow';
+import type {
+	ICredentialsDecrypted,
+	INode,
+	INodeCredentials,
+	INodeParameters,
+	INodeTypeDescription,
+} from 'n8n-workflow';
 import type { ComputedRef, Ref } from 'vue';
 
 /**
@@ -212,6 +218,7 @@ export interface TypeDescriptions {
 	load(): Promise<void>;
 	/** Every loaded version of every node type, with the generated tool variants. Reads reactive state. */
 	nodeTypes(): INodeTypeDescription[];
+	toolNodeTypes(): Promise<INodeTypeDescription[]>;
 	/** `undefined` when the type is unknown or not loaded. Reads reactive state. */
 	credentialTypeDisplayName(name: string): string | undefined;
 }
@@ -260,3 +267,37 @@ export interface CreatedSampleSubworkflow {
 export type CreateSampleSubworkflow = (
 	input: CreateSampleSubworkflowInput,
 ) => Promise<CreatedSampleSubworkflow>;
+
+/**
+ * A narrow view of the workflow document of the shell, and of the active node of its node
+ * details view (NDV). The `parameter-input-list` slot reads its node from both. A module that
+ * edits values outside a workflow, such as a settings form, uses a temporary node here.
+ *
+ * Add a method only when a module needs it. This view must not copy the whole
+ * `workflowDocument.store`.
+ */
+export interface WorkflowDocument {
+	/** Removes a node with the same name, makes `node` the active NDV node, and adds `node`. */
+	setActiveNode(node: INode): void;
+	/** Writes `parameters` and the position [0, 0] to the node. */
+	updateNodeParameters(nodeName: string, parameters: INodeParameters): void;
+	/** Removes the node. Does nothing when the node does not exist. */
+	removeNode(nodeName: string): void;
+	/** Removes all nodes of the document. */
+	removeAllNodes(): void;
+	/** The credentials of the node, as the credential picker sets them. Reads reactive state, so call it in a `computed`. */
+	nodeCredentials(nodeName: string): INodeCredentials | undefined;
+	/** Clears the active NDV node. */
+	clearActiveNode(): void;
+	/** Loads the credential types and all credentials for the credential picker. */
+	prepare(): Promise<void>;
+	/** Marks the editor state as saved. */
+	markStateClean(): void;
+}
+
+/**
+ * Call during component setup. With `provide: true`, the component also provides the workflow
+ * document to its children, so a `parameter-input-list` slot in it finds the document. Without
+ * it, the component uses the document that it injects.
+ */
+export type UseWorkflowDocument = (options?: { provide?: boolean }) => WorkflowDocument;

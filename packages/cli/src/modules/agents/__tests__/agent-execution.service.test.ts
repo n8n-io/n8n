@@ -1,3 +1,4 @@
+import type { AgentTraceCollectionService } from '../agent-trace-collection.service';
 import type { Mocked } from 'vitest';
 import { mockLogger } from '@n8n/backend-test-utils';
 import type { TransactionRunner } from '@n8n/db';
@@ -101,6 +102,7 @@ function makeMessageRecord(overrides: Partial<MessageRecord> = {}): MessageRecor
 
 const projectDeletion = mock<AgentProjectDeletionRepository>();
 const executionMetrics = mock<AgentExecutionMetrics>();
+const traceCollection = mock<AgentTraceCollectionService>();
 projectDeletion.withWritableProject.mockImplementation(
 	async (_projectId, write, ctx = {}) => await write(ctx),
 );
@@ -178,6 +180,7 @@ describe('AgentExecutionService', () => {
 			integrationMessageContext,
 			executionMetrics,
 			goalBasedTelemetry,
+			traceCollection,
 		);
 	});
 
@@ -1073,6 +1076,7 @@ describe('AgentExecutionService', () => {
 				integrationMessageContext,
 				executionMetrics,
 				mock<AgentGoalBasedTelemetryService>(),
+				traceCollection,
 			);
 
 			const record = makeMessageRecord({
@@ -1184,6 +1188,7 @@ describe('AgentExecutionService', () => {
 					integrationMessageContext,
 					executionMetrics,
 					mock<AgentGoalBasedTelemetryService>(),
+					traceCollection,
 				);
 
 				const record = makeMessageRecord({
@@ -1702,6 +1707,48 @@ describe('AgentExecutionService', () => {
 			},
 		];
 
+		describe('trace collection', () => {
+			const params: RecordMessageParams = {
+				threadId: 'thread-1',
+				agentId: 'agent-1',
+				agentName: 'Agent',
+				projectId: 'project-1',
+				userMessage: 'Run',
+				record: makeMessageRecord(),
+				telemetry: {
+					userId: 'user-1',
+					runType: 'test',
+					configuration: mock<NonNullable<RecordMessageParams['telemetry']>['configuration']>(),
+				},
+			};
+
+			it('hands the stored turn to trace collection', async () => {
+				await service.finalizeExecution('execution-1', params);
+
+				expect(traceCollection.collectTurn).toHaveBeenCalledWith({
+					projectId: 'project-1',
+					agentId: 'agent-1',
+					threadId: 'thread-1',
+					executionId: 'execution-1',
+					userId: 'user-1',
+				});
+			});
+
+			it('does not wait for the trace to be sent', async () => {
+				traceCollection.collectTurn.mockReturnValueOnce(new Promise(() => {}));
+
+				await expect(service.finalizeExecution('execution-1', params)).resolves.toBe('execution-1');
+			});
+
+			it('does not collect a turn that failed to store', async () => {
+				agentExecutionRepository.updateIfRunning.mockRejectedValue(new Error('db down'));
+
+				await expect(service.finalizeExecution('execution-1', params)).rejects.toThrow('db down');
+
+				expect(traceCollection.collectTurn).not.toHaveBeenCalled();
+			});
+		});
+
 		describe('metrics', () => {
 			const params: RecordMessageParams = {
 				threadId: 'thread-1',
@@ -1998,6 +2045,7 @@ describe('AgentExecutionService', () => {
 				integrationMessageContext,
 				executionMetrics,
 				mock<AgentGoalBasedTelemetryService>(),
+				traceCollection,
 			);
 			const partial = [{ type: 'text', content: 'Partial', timestamp: 1, endTime: 2 }] as const;
 			agentExecutionRepository.updateIfRunning.mockResolvedValue(true);

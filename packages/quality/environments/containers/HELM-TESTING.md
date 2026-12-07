@@ -8,11 +8,11 @@ The chart lives in [`n8n-io/n8n-hosting`](https://github.com/n8n-io/n8n-hosting)
 
 | Check | Owner |
 |---|---|
-| Chart lint, unit tests, schema, and Kubernetes resource checks | Chart CI |
+| Chart lint, `helm unittest`, `kubeconform`, and Kubernetes resource checks | Chart CI |
 | Every chart example installs on released n8n | Chart CI |
-| Chart upgrade from the previous major | Chart CI |
-| An unreleased n8n build works on the released chart | This stack |
-| n8n behaves correctly in the chart topology (worker, runner sidecar) | This stack |
+| Chart 1.x to 2.x resource upgrades | Chart CI |
+| An unreleased or nightly n8n build works on the released chart | This stack |
+| In-app topology behavior (worker execution, runner sidecar, multi-main webhooks, S3 round-trip, app-data upgrade survival, pod replacement) | This stack |
 
 Do not add chart-only checks here. Add them to the chart CI.
 
@@ -21,7 +21,7 @@ The stack reuses the chart CI inputs, so that the two do not drift:
 - **Values:** `charts/n8n/examples/<example>.yaml`, then the overlay `charts/n8n/ci/install/<example>.yaml`.
 - **Secrets and fixtures:** `charts/n8n/ci/prepare-cluster.sh` creates the Secrets and starts Postgres and Redis.
 
-The chart ref is pinned to a tag in `helm-stack.ts`. The stack needs chart 2.0 or later.
+The chart ref is pinned to a tag in `helm-helpers.ts`. The stack needs chart 2.0 or later.
 
 ## Prerequisites
 
@@ -55,7 +55,7 @@ The chart ref is pinned to a tag in `helm-stack.ts`. The stack needs chart 2.0 o
 
 ```
 Host Machine (helm, kubectl)
-├── KUBECONFIG=~/.kube/n8n-helm-<example>.yaml
+├── KUBECONFIG=~/.kube/n8n-helm-<profile-or-example>.yaml
 └── Docker
     └── K3s Container (privileged, NodePort 30080 → host random port)
         ├── containerd (K3s runtime)
@@ -68,13 +68,14 @@ Host Machine (helm, kubectl)
 Playwright ──── http://localhost:<host-port> ──→ NodePort ──→ n8n Pod
 ```
 
-1. The chart is downloaded at the pinned ref. An unknown example fails here.
-2. `@testcontainers/k3s` starts K3s inside a Docker container with NodePort 30080 exposed
-3. The n8n and runner images are pulled into K3s's containerd, or imported from host Docker
-4. The chart's `prepare-cluster.sh` creates the Secrets and starts the Postgres and Redis fixtures
-5. Host `helm` installs the chart with the example and its overlay
-6. The n8n service is patched to NodePort, routing traffic through K3s's exposed port
-7. Playwright tests connect via `N8N_BASE_URL=http://localhost:<host-port>`
+1. The chart is downloaded at the pinned ref. An unknown example, profile, or custom values file fails here.
+2. `@testcontainers/k3s` starts K3s inside a Docker container with NodePorts exposed (30080 for `n8n-main`, plus opt-in ports for `n8n-webhook-processor`, LocalStack S3, and individual main pods)
+3. The n8n, runner, and optional LocalStack images are pulled into K3s's containerd, or imported from host Docker
+4. The chart's `prepare-cluster.sh` creates the Secrets and starts the Postgres and Redis fixtures; `n8n-license` is synced from host license env vars via Kubernetes Secret files
+5. When enabled, LocalStack S3 deploys inside K3s and creates the bucket; otherwise `charts/n8n/ci/install/<example>.pre.sh` runs if present
+6. Host `helm` installs the chart with the example, its CI overlay, any profile default values, custom values files (`--values`), and dynamic overrides
+7. Dedicated NodePort Services route K3s's exposed ports to the n8n pods without mutating Helm-managed Services
+8. Playwright tests connect via `N8N_BASE_URL=http://localhost:<host-port>` (and `--info-file` for multi-main, webhook processor, and S3 endpoints)
 
 ## Local Usage
 
@@ -98,7 +99,7 @@ N8N_BASE_URL=http://localhost:<port> RESET_E2E_DB=true \
 pnpm stack:helm:clean
 ```
 
-The stack passes `N8N_LICENSE_ACTIVATION_KEY`, `N8N_LICENSE_TENANT_ID`, and `N8N_LICENSE_CERT` from the host environment to the n8n pods. An `--env` value overrides the host value.
+The stack passes `N8N_LICENSE_ACTIVATION_KEY`, `N8N_LICENSE_TENANT_ID`, and `N8N_LICENSE_CERT` from the host environment to the n8n pods through the `n8n-license` Kubernetes Secret. An `--env` value for any of those keys overrides the host value (an empty value clears it) and syncs into the same Secret.
 
 ### Test a Specific Version Matrix
 
@@ -113,34 +114,70 @@ pnpm stack:helm --chart-ref fix/pvc-permissions
 pnpm stack:helm --image ghcr.io/n8n-io/n8n:ci-12345
 ```
 
+### Profiles
+
+Every new profile is opt-in. Existing `standalone` and `minimal` runs stay unchanged.
+
+| Profile | Cell | Chart example | Features |
+|---|---|---|---|
+| `standalone` | HLM-01 | `standalone` | Single main pod with SQLite and runner sidecar |
+| `minimal` | HLM-02, HLV-06 | `minimal` | Queue mode with PostgreSQL, Redis, and one worker (includes worker pod replacement) |
+| `multi-main` | HLM-03 | `multi-main-queue` | Two mains (leader + follower), one worker, `pre.sh` hook, per-main-pod NodePorts; profile default values keep webhooks on mains, open NodePort ingress, and enable console logs (requires license) |
+| `webhook-processor` | HLM-04, HLV-06 | `mcp-server` | Main (production webhooks disabled), dedicated webhook processor NodePort, one worker, `N8N_LOG_LEVEL=debug` (includes webhook-processor pod replacement) |
+| `s3` | HLM-07 | `production-s3` + LocalStack S3 in K3s | Multi-main, worker, webhook processor, and LocalStack S3 binary storage (requires license) |
+| `upgrade` | HLV-05 | `standalone` | Installs pinned previous release (`ghcr.io/n8n-io/n8n:3.4.1`, override via `--image` or `N8N_HELM_UPGRADE_FROM_IMAGE`), preloads candidate image (`n8nio/n8n:local`), verifies app data survives `helm upgrade` |
+
 ### CLI Options
 
 ```
---example <name>      Chart example to install (default: standalone). `minimal` is queue
-                      mode: PostgreSQL + Redis + one worker.
---image <image>       n8n Docker image (default: n8nio/n8n:local). The runner image is the
-                      same name with `runners` as the last path segment.
---chart-ref <ref>     Git branch/tag for n8n-hosting (default: the tag pinned in helm-stack.ts)
---chart-repo <url>    Git repo URL (default: https://github.com/n8n-io/n8n-hosting.git)
---k3s-image <image>   K3s image (default: rancher/k3s:v1.32.2-k3s1)
---env <KEY=VALUE>     Set an environment variable in the n8n pods (repeatable)
---url-file <path>     Write URL to file when ready (for CI automation)
---help                Show help
+--profile <name>           Opt-in Helm profile preset (standalone, minimal, multi-main,
+                           webhook-processor, s3, upgrade)
+--example <name>           Chart example to install (default: standalone). `minimal` is queue
+                           mode: PostgreSQL + Redis + one worker.
+--values <path>            Extra Helm values file layered after the example, CI overlay, and
+                           profile defaults (repeatable)
+--localstack-s3            Deploy LocalStack S3 inside K3s and configure chart s3.* values against it
+--s3-bucket <name>         S3 bucket name for LocalStack S3 (requires --localstack-s3)
+--no-pre-hook              Skip charts/n8n/ci/install/<example>.pre.sh even when present
+--expose-main-pods         Expose per-pod NodePort services for each n8n-main replica
+--main-replica-count <n>   Number of n8n-main replicas to expose (requires --expose-main-pods or
+                           --profile multi-main; default: 2)
+--expose-webhook-processor Expose n8n-webhook-processor via NodePort
+--chart-license-secret     Treat the chart as managing N8N_LICENSE_ACTIVATION_KEY / TENANT_ID
+--no-chart-license-secret  Pass host/override license env vars via env.shared secretKeyRef instead
+--image <image>            n8n Docker image (default: n8nio/n8n:local). The runner image is the
+                           same name with `runners` as the last path segment. With
+                           `--profile upgrade`, `--image` selects the previous baseline image
+                           instead (default: pinned `DEFAULT_UPGRADE_FROM_IMAGE` in
+                           helm-helpers.ts, e.g. `ghcr.io/n8n-io/n8n:3.4.1`; override:
+                           `N8N_HELM_UPGRADE_FROM_IMAGE`).
+--upgrade-target-image <image> Candidate n8n image to preload alongside its runner image for
+                           `helm upgrade` testing (default with `--profile upgrade`:
+                           `n8nio/n8n:local`, or `TEST_IMAGE_N8N`). With `--profile upgrade`,
+                           `--image` sets the previous baseline image instead.
+--chart-ref <ref>          Git branch/tag for n8n-hosting (default: the tag pinned in helm-helpers.ts)
+--chart-repo <url>         Git repo URL (default: https://github.com/n8n-io/n8n-hosting.git)
+--k3s-image <image>        K3s image (default: rancher/k3s:v1.32.2-k3s1)
+--env <KEY=VALUE>          Set an environment variable in the n8n pods (repeatable)
+--url-file <path>          Write main URL to file when ready (for CI automation)
+--kubeconfig-file <path>   Write kubeconfig path to file when ready (for CI automation)
+--info-file <path>         Write full stack metadata JSON to file when ready (for CI automation)
+--help                     Show help
 ```
 
 ## CI Usage
 
 The `test-e2e-helm.yml` workflow handles everything:
 
-- **Trigger:** Nightly, a pull request that changes the harness, or manual dispatch
+- **Trigger:** Nightly, a same-repo pull request that changes the harness or Helm specs (fork PRs are skipped because building and pushing ephemeral GHCR images requires write access), or manual dispatch
 - **Build:** Creates the n8n and runner Docker images, pushes to GHCR
-- **Test:** For the `standalone` and `minimal` examples, starts K3s, installs the chart, and runs a Code node execution
+- **Test:** Runs `standalone` with a Code node execution, runs `minimal` with a Code node execution, `tests/helm/queue.spec.ts` (Redis Bull dispatch and worker pod execution), and `tests/helm/worker-replacement.spec.ts` (worker pod deletion and recovery), runs `webhook-processor` with `tests/helm/webhook-processor.spec.ts` and `tests/helm/webhook-processor-replacement.spec.ts` (webhook-processor pod deletion and recovery), and runs `multi-main`, `s3`, and `upgrade` against their Helm profile specs (`tests/helm/`). Only `multi-main` and `s3` receive license secrets.
 - **Cleanup:** Removes the ephemeral GHCR images
 - **Alert:** A nightly failure posts to Slack
 
 Manual dispatch accepts `branch` and `helm-chart-ref`.
 
-To add a profile, add the chart example name to the workflow matrix. The stack does not run the chart's `ci/install/<example>.pre.sh` hooks, so examples that have one are not supported.
+The stack runs `charts/n8n/ci/install/<example>.pre.sh` automatically when it exists, unless `--no-pre-hook` or `--localstack-s3` replaces it. Pass `--values <path>` to layer custom values on top of the chart example, CI overlay, and profile defaults.
 
 ### Why a Code node execution
 
@@ -168,7 +205,7 @@ If empty, run `pnpm build:docker` first.
 
 Use kubectl to inspect the cluster:
 ```bash
-export KUBECONFIG=~/.kube/n8n-helm-<example>.yaml
+export KUBECONFIG=~/.kube/n8n-helm-<profile-or-example>.yaml
 kubectl get pods -o wide
 kubectl describe pod -l app.kubernetes.io/name=n8n
 kubectl get events --sort-by=.lastTimestamp
@@ -178,7 +215,7 @@ kubectl get events --sort-by=.lastTimestamp
 
 NodePort routing is stateless (kube-proxy), so connectivity issues typically indicate the pod is unhealthy. Check pod status:
 ```bash
-export KUBECONFIG=~/.kube/n8n-helm-<example>.yaml
+export KUBECONFIG=~/.kube/n8n-helm-<profile-or-example>.yaml
 kubectl get pods -o wide
 kubectl describe pod -l app.kubernetes.io/name=n8n
 kubectl version --client

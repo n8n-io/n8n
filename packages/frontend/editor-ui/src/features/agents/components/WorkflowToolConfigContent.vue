@@ -8,11 +8,10 @@ import {
 	N8nIcon,
 	N8nIconButton,
 	N8nInput,
-	N8nOption,
-	N8nSelect,
-	N8nSwitch2,
+	N8nSwitch,
 	N8nText,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { useRouter } from 'vue-router';
 
@@ -467,7 +466,7 @@ defineExpose({
 					:title="i18n.baseText('agents.toolConfig.workflow.allOutputs')"
 					:description="i18n.baseText('agents.toolConfig.workflow.allOutputs.hint')"
 				>
-					<N8nSwitch2
+					<N8nSwitch
 						id="agent-workflow-tool-all-outputs"
 						:model-value="allOutputs"
 						:aria-label="i18n.baseText('agents.toolConfig.workflow.allOutputs')"

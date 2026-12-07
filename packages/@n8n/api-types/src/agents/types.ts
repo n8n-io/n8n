@@ -166,6 +166,13 @@ export interface ChatIntegrationDescriptor {
 	capabilities?: string[];
 	useIntegrationWhen?: string[];
 	useNodeToolWhen?: string[];
+	/** Agent Builder only: what the user needs and does to connect this channel. */
+	setupSteps?: string[];
+	/**
+	 * Agent Builder only: set when this channel needs a public webhook URL and
+	 * this instance does not have one, so the channel would get no messages.
+	 */
+	webhookUrlWarning?: string;
 	/** Actions a user can hold for approval, in the order they should be listed. */
 	approvableActions?: ChatIntegrationApprovableAction[];
 }
@@ -862,6 +869,10 @@ export const AGENT_SANDBOX_FILES_FLAG = '137_agent_sandbox_files';
  * Instance-level PostHog flag for goal-based agent runs (plan tools and background tasks).
  */
 export const AGENTS_GOAL_BASED_RUNS_FLAG = '161_agents_goal_based_runs';
+/**
+ * Instance-level PostHog flag for agent approvals (human review).
+ */
+export const AGENTS_APPROVALS_FLAG = '164_agents_approvals';
 /** Fixed tool names for the implicit in-app chat integration (no credential suffixes). */
 export const N8N_CHAT_ACTION_TOOL_NAME = 'chat_action' as const;
 export const N8N_CHAT_CONTEXT_TOOL_NAME = 'chat_context' as const;

@@ -1,5 +1,7 @@
+import { parseGoogleVertexServiceAccount } from '@n8n/ai-utilities/agent-config';
 import { isOpenAiCustomEndpoint } from '@n8n/ai-utilities/model-discovery';
 import { EventService, CredentialsFinderService } from '@n8n/backend-services';
+import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 
 import {
@@ -22,22 +24,26 @@ import type {
 	InstanceAiSetupState,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { GlobalConfig } from '@n8n/config';
+import { GlobalConfig, readEnvValue } from '@n8n/config';
 import type { InstanceAiConfig, DeploymentConfig } from '@n8n/config';
 import { DbLock, DbLockService, SettingsRepository } from '@n8n/db';
 import type { CredentialsEntity, ICredentialsDb, OperationContext, User } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import {
+	hasCustomModelDefaults,
 	resolveCustomModelExperimentDefaultsFromEnv,
+	type GoogleVertexModelConfig,
 	type ModelConfig,
 	type VertexAnthropicModelConfig,
 } from '@n8n/instance-ai';
 import { hasGlobalScope } from '@n8n/permissions';
+import { redactTelemetryText } from '@n8n/telemetry';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import type { ICredentialDataDecryptedObject, IUserSettings } from 'n8n-workflow';
 import { jsonParse } from 'n8n-workflow';
 
 import { CredentialsService } from '@/credentials/credentials.service';
+import { CREDENTIAL_TO_MODEL_PROVIDER } from '@/utils/credential-model-provider';
 import {
 	InstanceCredentialBroker,
 	type InstanceCredentialUse,
@@ -85,6 +91,41 @@ const MODEL_PROVIDER_API_KEY_ENV: ReadonlyMap<string, string> = new Map([
 	['xai', 'XAI_API_KEY'],
 ]);
 
+/**
+ * Admin switches that also have an env var. When the env var holds a valid value, it wins over
+ * the saved value, and admins can't change the switch in Settings > Assistant.
+ * `enabled` is not here: its config value is only set when its env var is.
+ */
+const ENV_BACKED_ADMIN_SWITCHES = [
+	'sandboxEnabled',
+	'browserUseEnabled',
+	'cloudBrowserEnabled',
+] as const;
+
+type EnvBackedAdminSwitch = (typeof ENV_BACKED_ADMIN_SWITCHES)[number];
+
+const ADMIN_SWITCH_ENV_VARS: Record<EnvBackedAdminSwitch, string> = {
+	sandboxEnabled: 'N8N_INSTANCE_AI_SANDBOX_ENABLED',
+	browserUseEnabled: 'N8N_INSTANCE_AI_BROWSER_USE_ENABLED',
+	cloudBrowserEnabled: 'N8N_INSTANCE_AI_CLOUD_BROWSER_ENABLED',
+};
+
+/**
+ * Whether `@Env` took a value from this variable, so it overrides the saved one. `@Env` parses
+ * a boolean as it is, or trimmed when it comes from a `_FILE`, never unquoted, and ignores any
+ * other value. `readEnvValue` unquotes, so it is not used here.
+ */
+function isBooleanEnvSet(envName: string): boolean {
+	const filePath = process.env[`${envName}_FILE`];
+	const value =
+		envName in process.env
+			? process.env[envName]
+			: filePath
+				? readFileSync(filePath, 'utf8').trim()
+				: undefined;
+	return value !== undefined && ['true', '1', 'false', '0'].includes(value.toLowerCase());
+}
+
 type UserInstanceAiPreferences = NonNullable<IUserSettings['instanceAi']>;
 
 export interface InstanceAiSandboxStatus {
@@ -94,18 +135,7 @@ export interface InstanceAiSandboxStatus {
 	unavailableReason: string | null;
 }
 
-/** Credential types we support and their model provider mapping. */
-export const CREDENTIAL_TO_MODEL_PROVIDER: Record<string, string> = {
-	openAiApi: 'openai',
-	anthropicApi: 'anthropic',
-	googlePalmApi: 'google',
-	groqApi: 'groq',
-	deepSeekApi: 'deepseek',
-	mistralCloudApi: 'mistral',
-	xAiApi: 'xai',
-	openRouterApi: 'openrouter',
-	cohereApi: 'cohere',
-} satisfies Record<(typeof INSTANCE_AI_MODEL_CREDENTIAL_TYPES)[number], string>;
+export { CREDENTIAL_TO_MODEL_PROVIDER };
 
 /** Fields that contain the base URL per credential type. */
 const URL_FIELD_MAP: Record<string, string> = {
@@ -185,17 +215,8 @@ function isVertexAnthropicModelId(
 	return id.startsWith('google-vertex-anthropic/');
 }
 
-/** `project_id` from a GCP service-account JSON blob, if present and parseable. */
-function projectIdFromServiceAccountJson(json: string | undefined): string {
-	if (!json?.trim()) return '';
-	try {
-		const parsed: unknown = JSON.parse(json);
-		if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return '';
-		const projectId = (parsed as Record<string, unknown>).project_id;
-		return typeof projectId === 'string' ? projectId.trim() : '';
-	} catch {
-		return '';
-	}
+function isGoogleVertexModelId(id: `${string}/${string}`): id is `google-vertex/${string}` {
+	return id.startsWith('google-vertex/');
 }
 
 function validateSearchCredential({
@@ -242,16 +263,16 @@ function validateInstanceAiCredential(
 // Persisted shapes (no secrets — those come from env/config only)
 // ---------------------------------------------------------------------------
 
-/** Admin settings stored in DB under ADMIN_SETTINGS_KEY. */
+/**
+ * Admin settings stored in DB under ADMIN_SETTINGS_KEY. Only the values an admin changed are
+ * stored, so a value that comes from an env var never shadows a later change to that env var.
+ */
 interface PersistedAdminSettings {
 	enabled?: boolean;
 	permissions?: Partial<InstanceAiPermissions>;
-	mcpServers?: string;
 	mcpAccessEnabled?: boolean;
 	sandboxEnabled?: boolean;
 	sandboxProvider?: string;
-	sandboxImage?: string;
-	sandboxTimeout?: number;
 	modelName?: string | null;
 	searchDisabled?: boolean;
 	n8nSandboxServiceUrl?: string | null;
@@ -320,6 +341,8 @@ export class InstanceAiSettingsService {
 
 	private readonly environmentN8nSandboxServiceUrl: string;
 
+	private warnedInvalidVertexServiceAccount = false;
+
 	constructor(
 		globalConfig: GlobalConfig,
 		private readonly dbLockService: DbLockService,
@@ -343,6 +366,33 @@ export class InstanceAiSettingsService {
 	/** Whether this instance is running on the cloud platform. */
 	private get isCloud(): boolean {
 		return this.deploymentConfig.type === 'cloud';
+	}
+
+	/**
+	 * Reply text and error text can contain the content of the instance owner.
+	 * Only a Cloud instance with a loaded plan below Enterprise sends this text as telemetry.
+	 */
+	canSendContentInTelemetry(): boolean {
+		// Resolved on every read because the license plan can change at runtime.
+		// A license with no valid certificate reports the Community plan, so the plan name must exist.
+		return (
+			this.isCloud &&
+			this.license.getValue('planName') !== undefined &&
+			!this.license.isEnterprisePlan()
+		);
+	}
+
+	/**
+	 * Returns one redacted text property for a telemetry event. Returns no
+	 * property when the instance must not send content, so the event keeps its
+	 * ids, counts and status. Dates are redacted too, because Assistant text can
+	 * hold a date of birth.
+	 */
+	telemetryContent<K extends string>(key: K, text: string): { [P in K]?: string } {
+		const content: { [P in K]?: string } = {};
+		if (this.canSendContentInTelemetry())
+			content[key] = redactTelemetryText(text, { redactDates: true });
+		return content;
 	}
 
 	/** Whether the AI service proxy is active (model, search, sandbox managed externally). */
@@ -455,14 +505,7 @@ export class InstanceAiSettingsService {
 		const providerModelApiKeyConfigured = Boolean(
 			modelProviderApiKeyEnv && process.env[modelProviderApiKeyEnv]?.trim(),
 		);
-		const vertexModelEnvConfigured =
-			modelProvider === 'google-vertex-anthropic' && Boolean(this.resolveVertexProjectId());
-		const modelConnectionEnvConfigured = Boolean(
-			c.modelApiKey.trim() ||
-				c.modelUrl.trim() ||
-				providerModelApiKeyConfigured ||
-				vertexModelEnvConfigured,
-		);
+		const modelConnectionEnvConfigured = this.hasEnvironmentModelConnection();
 		const sandboxEnvConfigured = this.hasEnvironmentSandboxConnection();
 		const searchEnvConfigured = this.hasEnvironmentSearchConnection();
 		const directEnvironmentConfig = !isManaged;
@@ -506,10 +549,10 @@ export class InstanceAiSettingsService {
 					provider: modelConnectionEnvConfigured,
 					apiKey: Boolean(c.modelApiKey.trim() || providerModelApiKeyConfigured),
 					baseUrl: Boolean(c.modelUrl.trim()),
-					model: Boolean(process.env.N8N_INSTANCE_AI_MODEL?.trim()),
+					model: this.hasEnvironmentModelName(),
 				},
 				sandbox: {
-					provider: Boolean(process.env.N8N_INSTANCE_AI_SANDBOX_PROVIDER?.trim()),
+					provider: Boolean(readEnvValue('N8N_INSTANCE_AI_SANDBOX_PROVIDER')?.trim()),
 					serviceUrl: Boolean(this.environmentN8nSandboxServiceUrl.trim()),
 					apiKey:
 						sandboxProvider === 'daytona'
@@ -521,6 +564,10 @@ export class InstanceAiSettingsService {
 					apiKey: Boolean(c.braveSearchApiKey.trim()),
 					url: Boolean(c.searxngUrl.trim()),
 				},
+				enabled: this.isEnvManagedSetting('enabled'),
+				sandboxEnabled: this.isEnvManagedSetting('sandboxEnabled'),
+				browserUseEnabled: this.isEnvManagedSetting('browserUseEnabled'),
+				cloudBrowserEnabled: this.isEnvManagedSetting('cloudBrowserEnabled'),
 			},
 			browserUseEnabled: this.isBrowserUseEnabled(),
 			cloudBrowserEnabled: this.isCloudBrowserEnabled(),
@@ -701,10 +748,11 @@ export class InstanceAiSettingsService {
 						await this.instanceCredentialBroker.assignForUse(credentialUse, credentialId, ctx);
 					}
 				};
-				const persisted = await this.settingsRepository.findByKeyInContext(ADMIN_SETTINGS_KEY, ctx);
-				const current = this.mergeAdminSettings(
-					this.snapshotAdminSettings(),
-					this.parsePersistedAdminSettings(persisted?.value),
+				const persisted = this.parsePersistedAdminSettings(
+					(await this.settingsRepository.findByKeyInContext(ADMIN_SETTINGS_KEY, ctx))?.value,
+				);
+				const current = this.withEnvironmentSwitches(
+					this.mergeAdminSettings(this.snapshotAdminSettings(), persisted),
 				);
 				const [
 					currentModelCredentialId,
@@ -746,7 +794,9 @@ export class InstanceAiSettingsService {
 						daytonaCredentialId !== undefined ||
 						n8nSandboxCredentialId !== undefined) &&
 					(nextDaytonaCredentialId !== null || nextN8nCredentialId !== null);
-				if (assignsSandboxConnection) settingsUpdate.sandboxEnabled = true;
+				if (assignsSandboxConnection && !this.isEnvManagedSetting('sandboxEnabled')) {
+					settingsUpdate.sandboxEnabled = true;
+				}
 				this.validateAdminSettingsUpdate(
 					settingsUpdate,
 					current,
@@ -755,7 +805,7 @@ export class InstanceAiSettingsService {
 						: settingsUpdate.sandboxProvider,
 				);
 				const previous = this.snapshotAdminSettings();
-				const next = this.mergeAdminSettings(current, settingsUpdate);
+				const next = this.mergeAdminSettings(persisted, settingsUpdate);
 				if (clearsSandboxConnection) delete next.sandboxProvider;
 				if (clearsSavedLoginSites(current, settingsUpdate)) next.cloudBrowserSavedLoginSites = [];
 
@@ -833,7 +883,7 @@ export class InstanceAiSettingsService {
 				};
 			});
 		this.applyAdminSettings(next);
-		this.emitSettingsUpdated(previous, next, {
+		this.emitSettingsUpdated(previous, this.snapshotAdminSettings(), {
 			previous: previousSelection,
 			next: credentialSelection,
 			connectionsUpdated: {
@@ -1318,7 +1368,7 @@ export class InstanceAiSettingsService {
 	/** Whether Instance AI chat and main UI are enabled (settings always available when module loads). */
 	isInstanceAiEnabled(): boolean {
 		// Resolved on every read because the license plan can change at runtime.
-		return this.enabled ?? this.config.enabled ?? !this.license.isEnterprisePlan();
+		return this.config.enabled ?? this.enabled ?? !this.license.isEnterprisePlan();
 	}
 
 	/** Public, detail-free setup state used to gate member-facing entry points. */
@@ -1384,41 +1434,42 @@ export class InstanceAiSettingsService {
 	}
 
 	async resolveModelConfig(user: User): Promise<ModelConfig> {
+		return (await this.resolveCredentialModelConfig(user)) ?? this.envVarModelConfig();
+	}
+
+	/**
+	 * The model config from the admin credential, else from the user's credential.
+	 * Returns `null` when the environment connection applies or no credential
+	 * resolves. `modelName` replaces the saved model name. A self-hosted URL gets
+	 * its route from the model name, so a caller that runs another model on the
+	 * same credential builds it here instead of renaming a resolved config.
+	 */
+	async resolveCredentialModelConfig(user: User, modelName?: string): Promise<ModelConfig | null> {
+		if (this.isDirectSelfManaged() && this.hasEnvironmentModelConnection()) return null;
+
+		const adminModelConfig = await this.resolveAdminModelConfig(modelName);
+		if (adminModelConfig) return adminModelConfig;
+
 		const prefs = this.readUserPreferences(user);
-		const fallbackModelName = prefs.modelName ?? this.extractModelName(this.config.model);
-		if (this.isDirectSelfManaged() && this.hasEnvironmentModelConnection())
-			return this.envVarModelConfig();
-
-		const adminModelConfig = await this.resolveAdminModelConfig();
-		if (adminModelConfig) {
-			return adminModelConfig;
-		}
-
-		const credentialId = prefs.credentialId ?? null;
-
-		if (!credentialId) {
-			return this.envVarModelConfig();
-		}
-
+		if (!prefs.credentialId) return null;
 		const credential = await this.credentialsFinderService.findCredentialForUser(
-			credentialId,
+			prefs.credentialId,
 			user,
 			['credential:read'],
 		);
-
-		if (!credential) {
-			return this.envVarModelConfig();
-		}
-
-		return (
-			(await this.buildModelConfigFromCredential(credential, fallbackModelName)) ??
-			this.envVarModelConfig()
-		);
+		if (!credential) return null;
+		const credentialModelName =
+			modelName ?? prefs.modelName ?? this.extractModelName(this.config.model);
+		return await this.buildModelConfigFromCredential(credential, credentialModelName);
 	}
 
 	async resolveModelConfigForVerification(user: User, modelName?: string): Promise<ModelConfig> {
+		if (!modelName) return await this.resolveModelConfig(user);
+		// A saved credential is built again for the selected model, because the model
+		// name decides the route of a self-hosted URL (see `customProviderFor`).
+		const credentialConfig = await this.resolveCredentialModelConfig(user, modelName);
+		if (credentialConfig) return credentialConfig;
 		const config = await this.resolveModelConfig(user);
-		if (!modelName) return config;
 		return withModelName(config, modelName) ?? config;
 	}
 
@@ -1439,7 +1490,8 @@ export class InstanceAiSettingsService {
 		return config;
 	}
 
-	private async resolveAdminModelConfig(): Promise<ModelConfig | null> {
+	/** `modelName` replaces the saved admin model name. Without a saved name, no admin config applies. */
+	private async resolveAdminModelConfig(modelName?: string): Promise<ModelConfig | null> {
 		if (
 			this.isCloud ||
 			this.aiService.isProxyEnabled() ||
@@ -1448,8 +1500,7 @@ export class InstanceAiSettingsService {
 			return null;
 
 		return await this.withPersistedAdminSettings(async (ctx, persisted) => {
-			const modelName = persisted.modelName ?? null;
-			if (!modelName) return null;
+			if (!persisted.modelName) return null;
 
 			const resolved = await this.resolveServiceCredential(
 				INSTANCE_AI_MODEL_CREDENTIAL_POLICY,
@@ -1458,7 +1509,11 @@ export class InstanceAiSettingsService {
 			);
 			if (!resolved) return null;
 
-			const config = this.buildModelConfig(resolved.type, resolved.data, modelName);
+			const config = this.buildModelConfig(
+				resolved.type,
+				resolved.data,
+				modelName ?? persisted.modelName,
+			);
 			if (!config) {
 				this.warnCredentialFallback(
 					'model',
@@ -1492,12 +1547,8 @@ export class InstanceAiSettingsService {
 		const urlField = URL_FIELD_MAP[credentialType];
 		const rawUrl = urlField ? data[urlField] : undefined;
 		const baseUrl = typeof rawUrl === 'string' ? rawUrl : '';
-		// The UI saves its self-hosted option as an OpenAI credential with a custom URL.
-		// These servers speak /chat/completions, so build them like an env `custom/` model.
 		const provider =
-			credentialType === 'openAiApi' && baseUrl && isOpenAiCustomEndpoint(baseUrl)
-				? 'custom'
-				: credentialProvider;
+			this.customProviderFor(credentialType, baseUrl, modelName) ?? credentialProvider;
 		const id: `${string}/${string}` = `${provider}/${modelName}`;
 		if (!baseUrl && !apiKey) return null;
 		const headers = modelCredentialHeaders(credentialType, data);
@@ -1512,6 +1563,23 @@ export class InstanceAiSettingsService {
 	}
 
 	// ── Private helpers ───────────────────────────────────────────────────
+
+	/**
+	 * The UI saves its self-hosted option as an OpenAI credential with a custom URL.
+	 * Most of these models stay on `openai/`: it tries /responses first, falls back
+	 * to /chat/completions, and sends full items instead of item references. Models
+	 * in the known custom-model map keep `custom/`, so they keep their tuned
+	 * reasoning and structured-output options on /chat/completions.
+	 */
+	private customProviderFor(
+		credentialType: string,
+		baseUrl: string,
+		modelName: string,
+	): 'custom' | undefined {
+		if (credentialType !== 'openAiApi' || !baseUrl || !isOpenAiCustomEndpoint(baseUrl))
+			return undefined;
+		return hasCustomModelDefaults(modelName) ? 'custom' : undefined;
+	}
 
 	/**
 	 * Admin fields sourced from environment variables only. Direct self-hosted
@@ -1535,8 +1603,18 @@ export class InstanceAiSettingsService {
 	];
 
 	private rejectEnvironmentManagedFields(update: InstanceAiAdminSettingsUpdateRequest): void {
-		if (!this.isDirectSelfManaged()) return;
+		// A switch set by an env var accepts its current value, so a client can send back what it read.
 		const managedFields: string[] = [];
+		for (const key of ['enabled', ...ENV_BACKED_ADMIN_SWITCHES] as const) {
+			if (update[key] === undefined || !this.isEnvManagedSetting(key)) continue;
+			if (update[key] === this.config[key]) delete update[key];
+			else managedFields.push(key);
+		}
+		if (!this.isDirectSelfManaged()) {
+			this.rejectManagedFields(update, managedFields, 'environment');
+			return;
+		}
+		// Connections from env vars apply only on a direct self-managed instance.
 		if (this.hasEnvironmentModelConnection()) {
 			managedFields.push('modelCredentialId', 'modelConnection');
 		}
@@ -1640,8 +1718,8 @@ export class InstanceAiSettingsService {
 
 	private hasEnvironmentModelConnection(): boolean {
 		const provider = this.config.model.split('/', 1)[0] ?? '';
-		if (provider === 'google-vertex-anthropic') {
-			return Boolean(this.resolveVertexProjectId());
+		if (provider === 'google-vertex' || provider === 'google-vertex-anthropic') {
+			return this.hasVertexEnvironmentConnection(provider);
 		}
 		const providerApiKeyEnv = MODEL_PROVIDER_API_KEY_ENV.get(provider);
 		return Boolean(
@@ -1652,7 +1730,22 @@ export class InstanceAiSettingsService {
 	}
 
 	private hasEnvironmentModelName(): boolean {
-		return Boolean(process.env.N8N_INSTANCE_AI_MODEL?.trim());
+		return Boolean(readEnvValue('N8N_INSTANCE_AI_MODEL')?.trim());
+	}
+
+	/** Whether an env var decides this admin setting, so the saved value doesn't apply. */
+	private isEnvManagedSetting(key: 'enabled' | EnvBackedAdminSwitch): boolean {
+		if (key === 'enabled') return this.config.enabled !== undefined;
+		return isBooleanEnvSet(ADMIN_SWITCH_ENV_VARS[key]);
+	}
+
+	/** Replaces saved switch values with the env values that win over them. */
+	private withEnvironmentSwitches(settings: PersistedAdminSettings): PersistedAdminSettings {
+		const result = { ...settings };
+		for (const key of ENV_BACKED_ADMIN_SWITCHES) {
+			if (this.isEnvManagedSetting(key)) result[key] = this.config[key];
+		}
+		return result;
 	}
 
 	private hasEnvironmentSandboxConnection(): boolean {
@@ -1678,7 +1771,7 @@ export class InstanceAiSettingsService {
 			: `custom/${model}`;
 		const customOptions = this.customModelOptionsFor(id);
 
-		const vertexConfig = this.vertexAnthropicModelConfig(id);
+		const vertexConfig = this.vertexModelConfig(id);
 		if (vertexConfig) return vertexConfig;
 
 		if (modelUrl) {
@@ -1704,11 +1797,51 @@ export class InstanceAiSettingsService {
 		return model;
 	}
 
-	private resolveVertexProjectId(): string {
+	private hasVertexEnvironmentConnection(provider: string): boolean {
+		const rawJson = this.config.vertexServiceAccountJson;
+		const serviceAccount = parseGoogleVertexServiceAccount(rawJson);
+		if (provider === 'google-vertex-anthropic') {
+			if (rawJson?.trim() && !serviceAccount) {
+				this.warnInvalidVertexServiceAccount(
+					'N8N_INSTANCE_AI_VERTEX_SERVICE_ACCOUNT_JSON is set but could not be parsed as a JSON object; ignoring it',
+				);
+			}
+			// Supports ADC, so a project ID is enough without service-account JSON.
+			return Boolean(this.resolveVertexProjectId(serviceAccount?.projectId));
+		}
+		if (provider === 'google-vertex') {
+			// Requires explicit service-account credentials; @n8n/agents does not use ADC here.
+			if (rawJson?.trim()) {
+				if (!serviceAccount) {
+					this.warnInvalidVertexServiceAccount(
+						'N8N_INSTANCE_AI_VERTEX_SERVICE_ACCOUNT_JSON is set for a google-vertex/* model but could not be parsed as a JSON object; falling back to saved settings',
+					);
+				} else if (!serviceAccount.clientEmail || !serviceAccount.privateKey) {
+					this.warnInvalidVertexServiceAccount(
+						'N8N_INSTANCE_AI_VERTEX_SERVICE_ACCOUNT_JSON is set for a google-vertex/* model but is missing client_email or private_key; falling back to saved settings',
+					);
+				}
+			}
+			return Boolean(
+				this.resolveVertexProjectId(serviceAccount?.projectId) &&
+					serviceAccount?.clientEmail &&
+					serviceAccount?.privateKey,
+			);
+		}
+		return false;
+	}
+
+	private warnInvalidVertexServiceAccount(message: string): void {
+		if (this.warnedInvalidVertexServiceAccount) return;
+		this.warnedInvalidVertexServiceAccount = true;
+		Container.get(Logger).scoped('instance-ai').warn(message);
+	}
+
+	private resolveVertexProjectId(fallbackProjectId?: string): string {
 		return (
 			this.config.vertexProjectId?.trim() ||
 			process.env.GOOGLE_VERTEX_PROJECT?.trim() ||
-			projectIdFromServiceAccountJson(this.config.vertexServiceAccountJson) ||
+			fallbackProjectId?.trim() ||
 			''
 		);
 	}
@@ -1720,21 +1853,37 @@ export class InstanceAiSettingsService {
 	}
 
 	/**
-	 * Build a typed Vertex Anthropic model config from Instance AI env vars.
-	 * Returns null when the model id is not `google-vertex-anthropic/*`.
+	 * Build a typed Vertex model config from Instance AI env vars.
+	 * Returns null when the model id is not `google-vertex/*` or `google-vertex-anthropic/*`.
 	 */
-	private vertexAnthropicModelConfig(id: `${string}/${string}`): VertexAnthropicModelConfig | null {
-		if (!isVertexAnthropicModelId(id)) return null;
+	private vertexModelConfig(
+		id: `${string}/${string}`,
+	): VertexAnthropicModelConfig | GoogleVertexModelConfig | null {
+		if (isVertexAnthropicModelId(id)) {
+			const googleCredentials = this.config.vertexServiceAccountJson?.trim() || undefined;
+			const serviceAccount = parseGoogleVertexServiceAccount(googleCredentials);
+			return {
+				kind: 'vertex-anthropic',
+				id,
+				project: this.resolveVertexProjectId(serviceAccount?.projectId),
+				location: this.resolveVertexLocation(),
+				...(googleCredentials ? { googleCredentials } : {}),
+			};
+		}
 
-		const googleCredentials = this.config.vertexServiceAccountJson?.trim() || undefined;
+		if (isGoogleVertexModelId(id)) {
+			const serviceAccount = parseGoogleVertexServiceAccount(this.config.vertexServiceAccountJson);
+			return {
+				kind: 'google-vertex',
+				id,
+				project: this.resolveVertexProjectId(serviceAccount?.projectId),
+				location: this.resolveVertexLocation(),
+				clientEmail: serviceAccount?.clientEmail ?? '',
+				privateKey: serviceAccount?.privateKey ?? '',
+			};
+		}
 
-		return {
-			kind: 'vertex-anthropic',
-			id,
-			project: this.resolveVertexProjectId(),
-			location: this.resolveVertexLocation(),
-			...(googleCredentials ? { googleCredentials } : {}),
-		};
+		return null;
 	}
 
 	/** Optional custom/* knobs from env override → known-model map → omit. */
@@ -1755,10 +1904,12 @@ export class InstanceAiSettingsService {
 		if (persisted.permissions) {
 			this.permissions = resolveInstanceAiPermissions(persisted.permissions);
 		}
-		if (persisted.mcpServers !== undefined) c.mcpServers = persisted.mcpServers;
 		if (persisted.mcpAccessEnabled !== undefined)
 			this.mcpAccessEnabled = persisted.mcpAccessEnabled;
-		if (persisted.sandboxEnabled !== undefined) c.sandboxEnabled = persisted.sandboxEnabled;
+		for (const key of ENV_BACKED_ADMIN_SWITCHES) {
+			const value = persisted[key];
+			if (value !== undefined && !this.isEnvManagedSetting(key)) c[key] = value;
+		}
 		this.sandboxProviderOverride =
 			this.isCloud ||
 			(this.isDirectSelfManaged() && this.hasEnvironmentSandboxConnection()) ||
@@ -1766,8 +1917,6 @@ export class InstanceAiSettingsService {
 				? undefined
 				: normalizeSandboxProvider(persisted.sandboxProvider);
 		c.sandboxProvider = this.sandboxProviderOverride ?? this.environmentSandboxProvider;
-		if (persisted.sandboxImage !== undefined) c.sandboxImage = persisted.sandboxImage;
-		if (persisted.sandboxTimeout !== undefined) c.sandboxTimeout = persisted.sandboxTimeout;
 		if (persisted.modelName !== undefined) this.adminModelName = persisted.modelName;
 		if (persisted.searchDisabled !== undefined)
 			this.searchDisabled =
@@ -1779,10 +1928,6 @@ export class InstanceAiSettingsService {
 			this.config.n8nSandboxServiceUrl =
 				this.environmentN8nSandboxServiceUrl || persisted.n8nSandboxServiceUrl || '';
 		}
-		if (persisted.browserUseEnabled !== undefined)
-			c.browserUseEnabled = persisted.browserUseEnabled;
-		if (persisted.cloudBrowserEnabled !== undefined)
-			c.cloudBrowserEnabled = persisted.cloudBrowserEnabled;
 		if (persisted.cloudBrowserSavedLoginsMode !== undefined)
 			this.cloudBrowserSavedLoginsMode = persisted.cloudBrowserSavedLoginsMode;
 		if (persisted.cloudBrowserSavedLoginSites !== undefined)
@@ -1798,12 +1943,9 @@ export class InstanceAiSettingsService {
 		return {
 			enabled: this.enabled,
 			permissions: this.permissions,
-			mcpServers: c.mcpServers,
 			mcpAccessEnabled: this.mcpAccessEnabled,
 			sandboxEnabled: c.sandboxEnabled,
 			...(this.sandboxProviderOverride ? { sandboxProvider: this.sandboxProviderOverride } : {}),
-			sandboxImage: c.sandboxImage,
-			sandboxTimeout: c.sandboxTimeout,
 			modelName: this.adminModelName,
 			searchDisabled: this.searchDisabled,
 			n8nSandboxServiceUrl: this.adminN8nSandboxServiceUrl,
@@ -1821,8 +1963,12 @@ export class InstanceAiSettingsService {
 		return {
 			...base,
 			...update,
+			// Save the full set: a partial set would let `executeNode` follow a blocked `runWorkflow`.
 			permissions: update.permissions
-				? { ...(base.permissions ?? DEFAULT_INSTANCE_AI_PERMISSIONS), ...update.permissions }
+				? {
+						...resolveInstanceAiPermissions(base.permissions ?? {}),
+						...update.permissions,
+					}
 				: base.permissions,
 		};
 	}
@@ -1859,12 +2005,19 @@ export class InstanceAiSettingsService {
 				daytonaCredentialId?: string | null;
 				n8nSandboxCredentialId?: string | null;
 				searchCredentialId?: string | null;
+				mcpServers?: string;
+				sandboxImage?: string;
+				sandboxTimeout?: number;
 			}
 		>(value, { fallbackValue: {} });
 		delete settings.modelCredentialId;
 		delete settings.daytonaCredentialId;
 		delete settings.n8nSandboxCredentialId;
 		delete settings.searchCredentialId;
+		// Older versions saved these env-only values. Dropping them lets the env vars apply again.
+		delete settings.mcpServers;
+		delete settings.sandboxImage;
+		delete settings.sandboxTimeout;
 		return settings;
 	}
 
@@ -1880,7 +2033,6 @@ export class InstanceAiSettingsService {
 		try {
 			this.eventService.emit('instance-ai-settings-updated', {
 				mcpSettingsChanged:
-					current.mcpServers !== previous.mcpServers ||
 					current.mcpAccessEnabled !== previous.mcpAccessEnabled ||
 					current.permissions?.mcpRead !== previous.permissions?.mcpRead ||
 					current.permissions?.mcpWrite !== previous.permissions?.mcpWrite,

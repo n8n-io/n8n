@@ -446,10 +446,10 @@ it.each([
 	['the unreleased format 3', { packageFormatVersion: '3' }],
 	['an unknown format 2 field', { unknownEntities: [] }],
 	[
-		'an explicit Skill selection',
+		'a Skill selection absent from the package',
 		{
 			skills: [{ id: 'skill-1', name: 'Skill', target: 'skills/skill-1' }],
-			selectedSkillIds: ['skill-1'],
+			selectedSkillIds: ['missing-skill'],
 		},
 	],
 ])('rejects %s before writing', async (_, manifest) => {

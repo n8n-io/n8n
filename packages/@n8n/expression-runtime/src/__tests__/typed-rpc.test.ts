@@ -558,6 +558,35 @@ describe('Typed RPC: $fromAI() routes via fromAi', () => {
 		expect(result).toBe('resolved:placeholder_one');
 	});
 
+	it.each([
+		{ label: 'a sparse array', list: Object.assign(new Array<unknown>(3), { 0: 1, 2: 3 }) },
+		{
+			label: 'a sparse array with a named key',
+			list: Object.assign(new Array<unknown>(3), { 0: 1, 2: 3, name: 'x' }),
+		},
+	])('keeps the holes of $label that the host returns', ({ list }) => {
+		const data: Record<string, unknown> = { $fromAI: () => list };
+
+		const result = evaluator.evaluate(
+			"{{ (function(){ var a = $fromAI('list'); return [a.length, 1 in a, a[0], a[2], a.name]; })() }}",
+			data,
+			caller,
+		);
+		expect(result).toEqual([3, false, 1, 3, (list as { name?: string }).name]);
+	});
+
+	it('returns a host object with the sparse array marker key as plain data', () => {
+		const value = { __isSparseArray: true, __length: 2, __entries: [[0, 1]], at: new Date(0) };
+		const data: Record<string, unknown> = { $fromAI: () => value };
+
+		const result = evaluator.evaluate(
+			"{{ (function(){ var v = $fromAI('value'); return [Array.isArray(v), v.__length]; })() }}",
+			data,
+			caller,
+		);
+		expect(result).toEqual([false, 2]);
+	});
+
 	it('forwards name, description, type, and defaultValue verbatim', () => {
 		const calls: Array<unknown[]> = [];
 		const data: Record<string, unknown> = {

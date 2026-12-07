@@ -14,12 +14,16 @@ import {
 import { mock } from 'vitest-mock-extended';
 
 import type { InstanceAiAdapterService } from '../../instance-ai.adapter.service';
+import { isAgentsAccessEnabled } from '../../agents-access';
+import { AgentsBuilderService } from '@/modules/agents/builder/agents-builder.service';
 import { QuotaExhaustedStreamError } from '../assistant-credits';
 import { AssistantTurnEnvironmentFactory } from '../assistant-turn-environment.factory';
 import { AssistantTurnOverrides } from '../assistant-turn-overrides';
 import type { AssistantTurnRuntime } from '../assistant-turn-runtime';
 
 const user = { id: 'user-1' } as User;
+
+vi.mock('../../agents-access', () => ({ isAgentsAccessEnabled: vi.fn() }));
 
 type FactoryFields = Record<string, unknown>;
 
@@ -106,7 +110,13 @@ function createSetupFactory() {
 		},
 		areMcpConnectionsAvailable: () => false,
 	};
-	return { factory: createFactory(fields), fields };
+	const agentsBuilder = { canUseBuilder: vi.fn(async () => true) };
+	vi.mocked(isAgentsAccessEnabled).mockReturnValue(true);
+	vi.spyOn(Container, 'get').mockImplementation((token: unknown) => {
+		if (token === AgentsBuilderService) return agentsBuilder;
+		throw new Error(`Unexpected Container.get call in test: ${String(token)}`);
+	});
+	return { factory: createFactory(fields), fields, agentsBuilder };
 }
 
 function createRuntime(overrides: Partial<AssistantTurnRuntime> = {}): AssistantTurnRuntime {
@@ -169,6 +179,23 @@ describe('AssistantTurnEnvironmentFactory', () => {
 			});
 		});
 
+		it('runs the node requests of the thread through the turn overrides', async () => {
+			const { factory, fields } = createSetupFactory();
+			const runNodeRequests = vi
+				.spyOn(fields.turnOverrides, 'runNodeRequests')
+				.mockImplementation(async (_threadId, work) => await work());
+
+			await factory.create(params, createRuntime());
+
+			const [, options] = fields.adapterService.createContext.mock
+				.calls[0] as unknown as Parameters<InstanceAiAdapterService['createContext']>;
+			expect(await options?.runNodeRequests?.(async () => 'looked up')).toBe('looked up');
+			expect(runNodeRequests).toHaveBeenCalledExactlyOnceWith(
+				params.threadId,
+				expect.any(Function),
+			);
+		});
+
 		it('reads the credential settings of the thread from the turn overrides on each call', async () => {
 			const { factory, fields } = createSetupFactory();
 			const { turnOverrides } = fields;
@@ -213,22 +240,60 @@ describe('AssistantTurnEnvironmentFactory', () => {
 			expect(runtime.onDomainAccessTracker).toHaveBeenCalledWith(context.domainAccessTracker);
 		});
 
-		it('wires helper usage billing into the context', async () => {
+		it('bills helper usage and gives its tokens to the runtime', async () => {
 			const { factory, fields } = createSetupFactory();
 			const claimer = vi.fn();
 			fields.creditService.helperUsageClaimer.mockReturnValue(claimer);
+			const recordModelUsage = vi.fn();
 
-			await factory.create(params, createRuntime());
+			await factory.create(params, createRuntime({ recordModelUsage }));
+			const [, options] = fields.adapterService.createContext.mock
+				.calls[0] as unknown as Parameters<InstanceAiAdapterService['createContext']>;
+			const report = {
+				helper: 'verification-simulation-fixtures',
+				model: 'anthropic/claude-haiku-4-5',
+				usage: { promptTokens: 30, completionTokens: 3, totalTokens: 33 },
+				reportId: 'report-1',
+			};
+			await options?.onHelperUsage?.(report);
 
 			expect(fields.creditService.helperUsageClaimer).toHaveBeenCalledWith(
 				params.user,
 				params.threadId,
 				params.runId,
 			);
-			expect(fields.adapterService.createContext).toHaveBeenCalledWith(
-				params.user,
-				expect.objectContaining({ onHelperUsage: claimer }),
-			);
+			expect(claimer).toHaveBeenCalledWith(report);
+			expect(recordModelUsage).toHaveBeenCalledWith([
+				expect.objectContaining({
+					model: 'anthropic/claude-haiku-4-5',
+					uncachedInput: 30,
+					output: 3,
+				}),
+			]);
+		});
+
+		it('gates the builder delegate on the user agent scopes in the thread project', async () => {
+			const { factory, fields, agentsBuilder } = createSetupFactory();
+			agentsBuilder.canUseBuilder.mockResolvedValue(false);
+
+			await factory.create(params, createRuntime());
+
+			expect(agentsBuilder.canUseBuilder).toHaveBeenCalledWith(user, 'project-1');
+			const [, options] = fields.adapterService.createContext.mock
+				.calls[0] as unknown as Parameters<InstanceAiAdapterService['createContext']>;
+			expect(options?.agentBuilderEnabled).toBe(false);
+		});
+
+		it('disables agent building without resolving the builder service when Agents are off', async () => {
+			const { factory, fields, agentsBuilder } = createSetupFactory();
+			vi.mocked(isAgentsAccessEnabled).mockReturnValue(false);
+
+			await factory.create(params, createRuntime());
+
+			expect(agentsBuilder.canUseBuilder).not.toHaveBeenCalled();
+			const [, options] = fields.adapterService.createContext.mock
+				.calls[0] as unknown as Parameters<InstanceAiAdapterService['createContext']>;
+			expect(options?.agentBuilderEnabled).toBe(false);
 		});
 
 		it('gives the trace of the turn to the error reports of the setup', async () => {
@@ -496,7 +561,7 @@ describe('AssistantTurnEnvironmentFactory', () => {
 				approvalModesEnabled: true,
 			});
 			fields.approvalModeService.resolveMode.mockReturnValue('auto');
-			const runtime = createRuntime();
+			const runtime = createRuntime({ recordModelUsage: vi.fn(), recordAutoApproval: vi.fn() });
 
 			const { context, orchestrationContext } = await factory.create(params, runtime);
 
@@ -518,6 +583,8 @@ describe('AssistantTurnEnvironmentFactory', () => {
 				resourceId: 'user-1',
 				memory: runtime.memory,
 				eventBus: runtime.eventBus,
+				recordModelUsage: runtime.recordModelUsage,
+				recordAutoApproval: runtime.recordAutoApproval,
 			});
 			// The judge model resolves on the first review, not at turn setup.
 			expect(fields.modelService.resolveApprovalJudgeModelConfig).not.toHaveBeenCalled();

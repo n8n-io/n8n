@@ -29,7 +29,8 @@ import {
 } from '@n8n/api-types';
 import { WorkflowRepository, type User, type WorkflowEntity } from '@n8n/db';
 import type { PolicyViolation } from '@n8n/decorators';
-import { Service } from '@n8n/di';
+import { Container, Service } from '@n8n/di';
+import { AgentsConfig, isHumanReviewEnabled } from '@n8n/config';
 import {
 	isMcpOAuth2Authentication,
 	NodeHelpers,
@@ -399,9 +400,12 @@ export class AgentValidationService {
 
 		this.collectCoreIssues(config, issues);
 		this.collectVectorStoreIssues(config, issues);
+		// Tool guardrails ride the approvals module: with it off, stale guardrails
+		// stay inert at run time and must not block publish or run with issues.
+		const toolGuardrailsEnabled = await isHumanReviewEnabled(Container.get(AgentsConfig));
 		// Runs in both scopes: a dangling guardrail ref blocks publish and run,
 		// but never the draft save (which does not reach this service).
-		this.collectToolGuardrailRefIssues(config, issues);
+		if (toolGuardrailsEnabled) this.collectToolGuardrailRefIssues(config, issues);
 		await this.collectMainCredentialIssues(
 			config,
 			findCredential,
@@ -431,7 +435,9 @@ export class AgentValidationService {
 		}
 		await this.collectToolIssues(ctx, findCredential, workflowsByReference, issues, scope);
 		await this.collectSkillWorkflowIssues(ctx, skillWorkflowTools, workflowsByReference, issues);
-		this.collectGuardrailWorkflowIssues(config, guardrailWorkflowsById, issues, scope);
+		if (toolGuardrailsEnabled) {
+			this.collectGuardrailWorkflowIssues(config, guardrailWorkflowsById, issues, scope);
+		}
 		await this.collectMcpServerIssues(config, findCredential, issues);
 		await this.collectHumanReviewIssues(ctx, findCredential, issues, scope);
 

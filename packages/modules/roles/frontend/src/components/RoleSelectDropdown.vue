@@ -174,6 +174,7 @@ const isUnavailableRoleItem = (item: SelectOptionBase) =>
 			:model-value="currentRole"
 			size="small"
 			:variant="variant"
+			menu-width="content"
 			:placeholder="placeholder"
 			:disabled="loading || disabled"
 			:data-test-id="testId"

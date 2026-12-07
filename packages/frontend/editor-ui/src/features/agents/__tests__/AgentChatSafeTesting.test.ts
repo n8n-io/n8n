@@ -138,6 +138,32 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 		expect(rawGroupToggle).toHaveAttribute('aria-expanded', 'false');
 	});
 
+	it('collapses a single local tool call in a test run, which has no simulation', () => {
+		const localCall: ToolCall = {
+			tool: 'read_file',
+			toolCallId: 'call-local',
+			state: TOOL_CALL_STATE.DONE,
+			input: { path: 'notes.md' },
+			output: 'Notes',
+		};
+
+		const testRun = renderToolSteps({
+			props: { toolCalls: [localCall], testRun: true },
+			pinia: createTestingPinia(),
+		});
+		expect(testRun.getByRole('button', { name: /1 tool calls/i })).toHaveAttribute(
+			'aria-expanded',
+			'false',
+		);
+		testRun.unmount();
+
+		const liveRun = renderToolSteps({
+			props: { toolCalls: [localCall] },
+			pinia: createTestingPinia(),
+		});
+		expect(liveRun.queryByRole('button', { name: /1 tool calls/i })).not.toBeInTheDocument();
+	});
+
 	it('does not show Fix with Assistant callout for a simulated blocked tool call', () => {
 		const blockedCall: ToolCall = {
 			tool: 'run_custom_code',
@@ -228,6 +254,53 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 			);
 		});
 		expect(emitted('new-test-run')).toHaveLength(1);
+	});
+
+	it('does not repeat the changes note under a custom empty state', async () => {
+		vi.mocked(getAgentTestRunTools).mockResolvedValue({
+			tools: [
+				{
+					toolName: 'run_custom_code',
+					kind: 'custom',
+					testability: 'blocked',
+					reason: 'not_simulatable',
+				},
+			],
+		});
+
+		const pinia = createTestingPinia();
+		const posthog = mockedStore(usePostHog);
+		posthog.isFeatureEnabled.mockImplementation((flag) => flag === AGENT_SAFE_TESTING_FLAG);
+		const pushStore = mockedStore(usePushConnectionStore);
+		pushStore.addEventListener.mockReturnValue(() => {});
+
+		const { container, getByTestId } = renderChatPanel({
+			props: {
+				projectId: 'project-1',
+				agentId: 'agent-1',
+				continueSessionId: 'session-1',
+				agentConfig: {
+					name: 'Support Agent',
+					model: 'anthropic/claude-sonnet-5-5',
+					instructions: 'Help users',
+				},
+				agentStatus: 'draft',
+				connectedTriggers: [],
+				visible: true,
+			},
+			slots: {
+				'empty-state': '<div data-test-id="custom-empty-state">Test safely</div>',
+			},
+			pinia,
+		});
+
+		await waitFor(() => {
+			expect(container.querySelector('[data-testid="agent-test-run-tools"]')).toBeInTheDocument();
+		});
+		expect(getByTestId('custom-empty-state')).toBeInTheDocument();
+		expect(
+			container.querySelector('[data-testid="agent-test-run-changes-note"]'),
+		).not.toBeInTheDocument();
 	});
 
 	it('does not start a new test run in a chat that the panel opened during the reset', async () => {

@@ -11,6 +11,19 @@ export const AZURE_BOTS_URL = 'https://portal.azure.com/#browse/Microsoft.BotSer
 export const ENTRA_APP_REGISTRATIONS_URL =
 	'https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade';
 
+/** Hosts of the Microsoft pages where an administrator approves the app's permissions. */
+const MICROSOFT_ADMIN_HOSTS = new Set(['login.microsoftonline.com', 'entra.microsoft.com']);
+
+/** True for an HTTPS address on a Microsoft admin host, the only place the approval links go. */
+export function isMicrosoftAdminUrl(url: string): boolean {
+	try {
+		const parsed = new URL(url);
+		return parsed.protocol === 'https:' && MICROSOFT_ADMIN_HOSTS.has(parsed.hostname);
+	} catch {
+		return false;
+	}
+}
+
 /** The four availability settings a Teams channel runs on. */
 export interface TeamsAvailability {
 	teamChannels: boolean;

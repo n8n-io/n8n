@@ -11,6 +11,7 @@ import type { AgentChatExecutionService } from '../agent-chat-execution.service'
 import type { AgentExecutionOrchestratorService } from '../agent-execution-orchestrator.service';
 import type { AgentExecutionService } from '../agent-execution.service';
 import { AgentMessageQueueConsumer } from '../agent-message-queue-consumer.service';
+import { AgentsCredentialProvider } from '../adapters/agents-credential-provider';
 import { AgentN8nChatUnavailableError } from '../agent-n8n-chat-unavailable.error';
 import type { AgentMessageQueueService, ClaimedAgentMessage } from '../agent-message-queue.service';
 import type { AgentQueuedTestStreamService } from '../agent-queued-test-stream.service';
@@ -181,6 +182,41 @@ describe('AgentMessageQueueConsumer', () => {
 		expect(testRuns.executePreparedDraftRun).toHaveBeenCalledWith(
 			expect.objectContaining({ chatMode: 'test' }),
 		);
+	});
+
+	it('gives the credential provider and the draft run the ctx that the consumer created', async () => {
+		const item = claim('session');
+		repository.findThreadIds.mockResolvedValue(['session']);
+		queue.claimNext.mockResolvedValueOnce(item).mockResolvedValue(null);
+		consumer.start();
+		await vi.waitFor(() =>
+			expect(queue.settle).toHaveBeenCalledWith('session', item.admission.executionId),
+		);
+
+		const [{ ctx }] = testRuns.executePreparedDraftRun.mock.calls[0];
+		expect(ctx?.requester?.id).toBe('user');
+		const [{ credentialProvider }] = testRuns.prepareDraftRun.mock.calls[0];
+		expect(credentialProvider).toBeInstanceOf(AgentsCredentialProvider);
+		expect((credentialProvider as AgentsCredentialProvider).ctx).toBe(ctx);
+		// A queued run has no authenticated caller. `security` stays empty until the run has an identity.
+		expect(ctx?.security).toBeUndefined();
+	});
+
+	it('gives an n8n Chat run the person who asked in the ctx', async () => {
+		const item = claim('session');
+		item.payload = { kind: 'n8n_chat', message: 'input', resourceId: 'n8n-chat:user' };
+		item.item.payload = { kind: 'n8n_chat' };
+		repository.findThreadIds.mockResolvedValue(['session']);
+		queue.claimNext.mockResolvedValueOnce(item).mockResolvedValue(null);
+		orchestrator.executeForN8nChatPublished.mockImplementation(async function* () {});
+		consumer.start();
+		await vi.waitFor(() =>
+			expect(queue.settle).toHaveBeenCalledWith('session', item.admission.executionId),
+		);
+
+		const [{ ctx }] = orchestrator.executeForN8nChatPublished.mock.calls[0];
+		expect(ctx?.requester?.id).toBe('user');
+		expect(ctx?.security).toBeUndefined();
 	});
 
 	it('runs a hidden stop report and disables tools through the report mode', async () => {

@@ -933,6 +933,49 @@ describe('FrontendService', () => {
 		});
 	});
 
+	describe('serviceAccounts setting', () => {
+		it('should be off when the flag is not set', async () => {
+			delete process.env.N8N_ENV_FEAT_SERVICE_ACCOUNTS;
+
+			const { service } = createMockService();
+			const settings = await service.getSettings();
+
+			expect(settings.serviceAccounts.enabled).toBe(false);
+		});
+
+		it('should be on when the flag is true', async () => {
+			process.env.N8N_ENV_FEAT_SERVICE_ACCOUNTS = 'true';
+
+			const { service } = createMockService();
+			const settings = await service.getSettings();
+
+			expect(settings.serviceAccounts.enabled).toBe(true);
+		});
+
+		// The UI reads this boolean, so it must use the same strict check as the API.
+		it.each(['1', 'TRUE', 'yes', 'false', ''])(
+			'should be off when the flag is %j',
+			async (value) => {
+				process.env.N8N_ENV_FEAT_SERVICE_ACCOUNTS = value;
+
+				const { service } = createMockService();
+				const settings = await service.getSettings();
+
+				expect(settings.serviceAccounts.enabled).toBe(false);
+			},
+		);
+
+		it('should refresh the value when getSettings is called', async () => {
+			delete process.env.N8N_ENV_FEAT_SERVICE_ACCOUNTS;
+			const { service } = createMockService();
+			expect((await service.getSettings()).serviceAccounts.enabled).toBe(false);
+
+			process.env.N8N_ENV_FEAT_SERVICE_ACCOUNTS = 'true';
+
+			expect((await service.getSettings()).serviceAccounts.enabled).toBe(true);
+		});
+	});
+
 	describe('expressionEngine setting', () => {
 		afterEach(() => {
 			globalConfig.expressionEngine.frontendEngine = 'legacy';
