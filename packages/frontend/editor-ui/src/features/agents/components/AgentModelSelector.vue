@@ -192,10 +192,16 @@ const selectedCredentialName = computed(() =>
 		: selectedCredential.value?.name,
 );
 
+// A managed selection only counts as saved when the host has persisted the managed tag.
+// An unbound default (e.g. an Assistant-built agent) still fails validation, so warn.
+const isManagedCredentialBound = computed(
+	() => isManagedCredential.value && boundCredentialId === AI_GATEWAY_MANAGED_TAG,
+);
+
 const isCredentialsMissing = computed(
 	() =>
 		credentials !== null &&
-		!isManagedCredential.value &&
+		!isManagedCredentialBound.value &&
 		warnMissingCredentials &&
 		Boolean(selectedModel?.provider) &&
 		!(boundCredentialId && credentialsStore.getCredentialById(boundCredentialId)),
