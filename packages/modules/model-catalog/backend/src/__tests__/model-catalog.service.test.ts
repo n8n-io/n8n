@@ -110,6 +110,16 @@ describe('ModelCatalogService', () => {
 		});
 	});
 
+	describe('without start()', () => {
+		it('fetches on the first read, as on a worker', async () => {
+			const service = createService();
+
+			expect(service.getCatalog()).toBeUndefined();
+			await vi.waitFor(() => expect(service.getCatalog()?.revision).toBe(REV_A));
+			expect(fetcher.fetchPointer).toHaveBeenCalledTimes(1);
+		});
+	});
+
 	describe('refresh', () => {
 		it('makes no request while the catalog is fresh', async () => {
 			const service = await loadedService();

@@ -20,6 +20,15 @@ afterEach(() => {
 });
 
 describe('ModelCatalogFetcher', () => {
+	it('keeps the default SSRF policy of the instance', () => {
+		const { outboundHttp, requests } = createFakeOutboundHttp([], mockFn);
+
+		new ModelCatalogFetcher(outboundHttp);
+
+		expect(requests).toHaveBeenCalledTimes(1);
+		expect(requests.mock.calls[0][0]?.useDefaultSsrfPolicy).toBeUndefined();
+	});
+
 	it('gets the pointer with fixed limits and no redirects', async () => {
 		const { outboundHttp, httpRequest } = createFakeOutboundHttp(
 			[{ pathname: '/v1/current', body: `{"revision":"${REVISION}"}` }],
