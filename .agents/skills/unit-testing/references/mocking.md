@@ -31,6 +31,10 @@ Other code listens for this event, so the call is the observable result.
   called.
 - If many tests stub the same dependency in the same way, write one in-memory
   fake and use it.
+- The shared Vitest configs set `restoreMocks: true`. This restores `vi.spyOn`
+  spies only. It does not clear the calls of `vi.fn()` or `mock<T>()` mocks.
+  If a test asserts on the calls of a mock that many tests share, call
+  `vi.clearAllMocks()` in `beforeEach`.
 - Clock: `vi.useFakeTimers()` and `vi.setSystemTime(...)`. Call
   `vi.useRealTimers()` in `afterEach`.
 - Randomness and ids: inject them, or mock the one source.

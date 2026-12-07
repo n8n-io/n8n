@@ -21,6 +21,8 @@ Skills are in `.agents/skills/<name>`. Load a skill when the task matches:
 - `experiments`: you add, change or remove an experiment or a PostHog feature flag in `editor-ui`.
 - `agent-design-language`: you change the Agent Builder UI.
 - `telemetry`: you add or change a telemetry event.
+- `unit-testing`: you fix a bug, or you add or change logic in a composable, store, component or API file.
+  Load it before you change the code, also when the request does not mention tests.
 
 `.agents/review-rules/frontend/*.md` lists the problems that code review flags.
 Read these files before you hand back the work.

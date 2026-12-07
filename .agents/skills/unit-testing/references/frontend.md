@@ -31,10 +31,7 @@ browser API.
 | `mockedStore`, `waitAllPromises`, `useEmitters` | `@/__tests__/utils` | `@n8n/frontend-test-utils` |
 | `createTestNode`, `createTestWorkflow`, `mockNodeTypeDescription` | `@/__tests__/mocks` | none |
 
-- Globals (`describe`, `it`, `expect`, `vi`) are on. `restoreMocks: true`
-  restores `vi.spyOn` spies only. It does not clear the calls of `vi.fn()`
-  mocks. If a test asserts on calls of a shared `vi.fn()`, call
-  `vi.clearAllMocks()` in `beforeEach`. Reset fake timers yourself.
+- Globals (`describe`, `it`, `expect`, `vi`) are on. Do not import them.
 - Use `userEvent`, not `fireEvent`. Use `data-test-id` only when no role or
   text query works.
 - `createTestingPinia()` stubs actions. Pass `{ stubActions: false }` for real
@@ -71,9 +68,6 @@ describe('useCredentialDelete', () => {
 
 ## Run
 
-```bash
-pnpm agent:test --filter n8n-editor-ui -- <path/to/file.test.ts> --maxWorkers=1
-```
-
-In a module, use its package name, for example
+Use the command in "Run" of `SKILL.md` with `--filter n8n-editor-ui`. In a
+module, use its package name, for example
 `--filter @n8n/frontend-module-insights`.

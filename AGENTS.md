@@ -370,6 +370,9 @@ extends one of those layers):
   the package's configured tools through `pnpm exec` with explicit file paths.
   Do not append file paths to `pnpm lint`; package scripts can still check
   the whole package.
+- Before you fix a bug or add or change logic, load the `n8n:unit-testing`
+  skill, also when the request does not mention tests. It tells when a change
+  needs a unit test and how to write one.
 - Run tests that cover the changed behavior from the owning package:
   `pnpm test <test-file> --maxWorkers=1`. Or use the root wrapper:
   `pnpm agent:test --filter <package> -- <test-file> --maxWorkers=1`.
