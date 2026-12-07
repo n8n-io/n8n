@@ -10,7 +10,7 @@ import {
 } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { mock } from 'vitest-mock-extended';
-import { Workflow } from 'n8n-workflow';
+import { NodeConnectionTypes, Workflow } from 'n8n-workflow';
 import type { INodeTypes, IRun, IRunExecutionData, WorkflowExecuteMode } from 'n8n-workflow';
 
 import type { RelayEventMap } from '@/events/maps/relay.event-map';
@@ -1111,10 +1111,16 @@ describe('OtelLifecycleHandler', () => {
 			expect(tracer.startNode).not.toHaveBeenCalled();
 		});
 
-		it('should pass the previous node as the caller when it is connected as a sub-node', () => {
+		it.each([
+			NodeConnectionTypes.AiTool,
+			NodeConnectionTypes.AiLanguageModel,
+			NodeConnectionTypes.AiMemory,
+			NodeConnectionTypes.AiOutputParser,
+			NodeConnectionTypes.AiEmbedding,
+		])('should pass the previous node as the caller when it is connected by %s', (type) => {
 			handler.onNodeStart(
 				makeStartCtx('Node1', [{ previousNode: 'AI Agent', previousNodeRun: 0 }], {
-					Node1: { ai_tool: [[{ node: 'AI Agent', type: 'ai_tool', index: 0 }]] },
+					Node1: { [type]: [[{ node: 'AI Agent', type, index: 0 }]] },
 				}),
 			);
 

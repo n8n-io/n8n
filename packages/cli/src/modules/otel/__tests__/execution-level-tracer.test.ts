@@ -90,7 +90,7 @@ describe('ExecutionLevelTracer', () => {
 		};
 	};
 
-	const testNode = (name: string) => ({ id: name, name, type: 'test', typeVersion: 1 });
+	const testNode = (name: string) => ({ id: `id-${name}`, name, type: 'test', typeVersion: 1 });
 
 	const endTestNode = (executionId: string, name: string) =>
 		tracer.endNode({ executionId, node: testNode(name), inputItemCount: 0, outputItemCount: 0 });
