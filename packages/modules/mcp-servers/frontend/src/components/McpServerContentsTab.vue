@@ -431,6 +431,17 @@ function collectionWarningReasons(collection: McpServerToolResponse): string[] {
 	];
 }
 
+/** Remove in the picker: the same remove as the dialog, then the picker row offers Add again. */
+async function onPickerRemoveCollection(collectionId: string) {
+	const tool = collectionTools.value.find(({ targetId }) => targetId === collectionId);
+	if (!tool) return;
+	const removed = await onRemove(tool);
+	if (!removed) return;
+	collectionCandidates.value = collectionCandidates.value.map((candidate) =>
+		candidate.collectionId === collectionId ? { ...candidate, reason: null } : candidate,
+	);
+}
+
 async function openCollectionPicker() {
 	collectionPickerOpen.value = true;
 	collectionCandidatesLoading.value = true;
@@ -823,8 +834,9 @@ async function onSave(tool: McpServerToolResponse, changes: UpdateMcpServerToolD
 	}
 }
 
-async function onRemove(tool: McpServerToolResponse) {
-	if (removingToolId.value === tool.id) return;
+/** Whether the remove succeeded. A remove that is already running answers `false`. */
+async function onRemove(tool: McpServerToolResponse): Promise<boolean> {
+	if (removingToolId.value === tool.id) return false;
 	removingToolId.value = tool.id;
 	try {
 		await removeTool(rootStore.restApiContext, props.projectId, props.serverId, tool.id);
@@ -844,8 +856,10 @@ async function onRemove(tool: McpServerToolResponse) {
 			),
 			message: h('span', { class: style.toastToolName }, tool.toolName),
 		});
+		return true;
 	} catch (error) {
 		toast.showError(error, i18n.baseText('mcpServers.tools.removeError'));
+		return false;
 	} finally {
 		if (removingToolId.value === tool.id) removingToolId.value = null;
 	}
@@ -1068,6 +1082,7 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 				:candidates="collectionCandidates"
 				:loading="collectionCandidatesLoading"
 				@added="onToolAdded"
+				@remove="onPickerRemoveCollection"
 			/>
 
 			<McpServerSkillDialog

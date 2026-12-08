@@ -23,6 +23,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
 	added: [collection: McpServerToolResponse];
+	/** Remove on an added row. The parent removes the collection and updates `candidates`. */
+	remove: [collectionId: string];
 }>();
 
 const open = defineModel<boolean>('open', { required: true });
@@ -82,6 +84,15 @@ async function onSelect(item: SlotToolConnectionItem) {
 	}
 }
 
+function onRemove(item: SlotToolConnectionItem) {
+	if (item.kind !== 'collection') return;
+	// A collection added in this opening stays marked until the parent reports the removal.
+	const next = new Set(addedIds.value);
+	next.delete(item.collectionId);
+	addedIds.value = next;
+	emit('remove', item.collectionId);
+}
+
 function connectAriaLabel(item: SlotToolConnectionItem): string {
 	return i18n.baseText('mcpServers.files.picker.addAriaLabel', {
 		interpolate: { name: item.title },
@@ -106,5 +117,6 @@ function connectAriaLabel(item: SlotToolConnectionItem): string {
 		:connected-label="() => i18n.baseText('mcpServers.picker.reason.already_added')"
 		data-test-id="mcp-collection-picker"
 		@select="onSelect"
+		@remove="onRemove"
 	/>
 </template>

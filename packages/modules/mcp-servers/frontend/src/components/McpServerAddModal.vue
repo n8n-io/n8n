@@ -59,6 +59,8 @@ const open = defineModel<boolean>('open', { required: true });
 
 const emit = defineEmits<{
 	select: [item: SlotToolConnectionItem];
+	/** The Remove action of an added row. The shell picker shows it for collections. */
+	remove: [item: SlotToolConnectionItem];
 	create: [category: SlotToolCategoryKey];
 	back: [];
 	/** The search text after the picker's debounce. */
@@ -156,6 +158,7 @@ function onActivate(item: SlotToolConnectionItem) {
 			show-connect-actions
 			persistent-scrollbar
 			@connect="onActivate"
+			@disconnect="emit('remove', $event)"
 			@open-detail="onActivate"
 			@create="emit('create', $event)"
 			@update:search-query="emit('search', $event)"
