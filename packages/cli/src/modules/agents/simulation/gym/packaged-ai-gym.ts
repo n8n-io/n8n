@@ -33,10 +33,14 @@ const SHARED_HOST_VENDORS = ['google'];
 const HEADER_NAME = /^[a-z0-9-]+$/i;
 
 /**
- * The Gym serves its admin API on each vendor host, with no auth. This API reads and removes each
- * tenant and changes the settings of the whole Gym, so a tool must not reach it.
+ * The first path segment of the routes that the Gym serves for its own management on each vendor
+ * host. These routes are not a part of a vendor API, so a test chat tool gets no reply from them.
+ * A tool does not use `/mcp` of a vendor either: the session sends MCP calls on a different path.
  */
-const ADMIN_PATH = /^[/\\]+_(sim|gym)([/\\]|$)/i;
+const SERVICE_ROUTES = new Set(['_sim', '_gym', 'mcp', 'readyz']);
+
+/** A path that still changes after this number of decode passes is not a path of a vendor API. */
+const MAX_DECODE_PASSES = 4;
 
 /**
  * A test chat sends nothing out of n8n, and the Gym is a part of the n8n process. Without these
@@ -171,7 +175,7 @@ class PackagedAiGymTenant implements AgentSimulationGymTenant {
 		request: GymRequest,
 		options?: { signal?: AbortSignal },
 	): Promise<GymResponse | undefined> {
-		if (isAdminRequest(request.url)) return undefined;
+		if (isServiceRequest(request.url)) return undefined;
 		const credential = await this.credential(vendor);
 		// The Gym applies a request in one step that cannot stop. So a request that was stopped, or
 		// that timed out, must not start that step: it could change the tenant after n8n gave up.
@@ -183,12 +187,13 @@ class PackagedAiGymTenant implements AgentSimulationGymTenant {
 			handler = this.tenant.requestHandler({ services: [vendor] });
 			this.handlers.set(vendor, handler);
 		}
-		return await handler({
+		const response = await handler({
 			method: request.method,
 			url: request.url,
 			headers: signedHeaders(request.headers, credential),
 			body: request.body,
 		});
+		return response && redirectsToServiceRoute(response, request.url) ? undefined : response;
 	}
 
 	async signingSecret(vendor: string): Promise<string | undefined> {
@@ -218,11 +223,53 @@ class PackagedAiGymTenant implements AgentSimulationGymTenant {
 }
 
 /** Looks at the path as written and as a URL parser reads it. The Gym can use each of the two. */
-function isAdminRequest(url: string): boolean {
-	const written = url.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/\\?#]*/i, '');
-	if (ADMIN_PATH.test(written)) return true;
+function isServiceRequest(url: string): boolean {
+	let parsed: URL;
 	try {
-		return ADMIN_PATH.test(new URL(url).pathname);
+		parsed = new URL(url);
+	} catch {
+		return true;
+	}
+	const written = url.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/\\?#]*/i, '').replace(/[?#].*$/s, '');
+	return isServicePath(written) || isServicePath(parsed.pathname);
+}
+
+/**
+ * Reads the path in the most lenient way, so each way to write a route gives the same answer:
+ * percent-encoding, the case of the letters, back slashes, repeated slashes, dot segments, white
+ * space and a trailing slash, `;`, `?` or `#`.
+ */
+function isServicePath(path: string): boolean {
+	let decoded = path;
+	for (let pass = 0; ; pass++) {
+		const next = decoded.replace(/%([0-9a-f]{2})/gi, (_match, hex: string) =>
+			String.fromCharCode(parseInt(hex, 16)),
+		);
+		if (next === decoded) break;
+		if (pass === MAX_DECODE_PASSES) return true;
+		decoded = next;
+	}
+	// A URL parser removes control characters and white space.
+	const visible = [...decoded].filter((char) => char > ' ' && char !== '\u007f').join('');
+	const segments: string[] = [];
+	for (const segment of visible.split(/[/\\]+/)) {
+		if (segment === '' || segment === '.') continue;
+		if (segment === '..') segments.pop();
+		else segments.push(segment);
+	}
+	const first = segments[0]?.split(/[;?#]/)[0].toLowerCase();
+	return first !== undefined && SERVICE_ROUTES.has(first);
+}
+
+/** A reply of the Gym must not send the tool to a route that the tool cannot ask for. */
+function redirectsToServiceRoute(response: GymResponse, requestUrl: string): boolean {
+	if (response.statusCode < 300 || response.statusCode >= 400) return false;
+	const location = Object.entries(response.headers).find(
+		([name]) => name.toLowerCase() === 'location',
+	)?.[1];
+	if (typeof location !== 'string' || location === '') return false;
+	try {
+		return isServiceRequest(new URL(location, requestUrl).href);
 	} catch {
 		return true;
 	}
