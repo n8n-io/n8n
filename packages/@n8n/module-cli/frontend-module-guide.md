@@ -104,6 +104,7 @@ Read `docs/backend/how-to/build-a-backend-module.md` before you add backend beha
 packages/modules/my-feature/frontend/
 ├── package.json               # source-only; deps are L0-L2 only
 ├── tsconfig.json              # extends the shared module base
+├── tsconfig.vite.json         # type-checks vite.config.ts in a program of its own
 ├── vite.config.ts             # vitest config + the shared source aliases
 ├── oxlint.config.mts          # lints the TypeScript and the SFC scripts
 ├── vize-lint.config.mjs       # lints the Vue templates
@@ -611,9 +612,14 @@ disagree.
 
 ## Typecheck
 
-Each module runs its own `vue-tsc --noEmit` with
-`@n8n/typescript-config/tsconfig.frontend-module.json`. Learn three facts about that base file
-first.
+The `typecheck` script of each module runs two programs:
+
+1. `vue-tsc --noEmit` checks `src` with `tsconfig.json`, which extends
+   `@n8n/typescript-config/tsconfig.frontend-module.json`.
+2. `tsc --noEmit -p tsconfig.vite.json` checks `vite.config.ts`. `tsconfig.vite.json` extends
+   `@n8n/typescript-config/tsconfig.frontend-module-vite.json`, which extends the first base.
+
+Learn these facts about the two base files first.
 
 ### A module inherits `paths`, but not `rootDirs`, `types` or `include`
 
@@ -624,6 +630,10 @@ file.
 `paths` is the exception, because it anchors to the file that *declares* it. For this reason one
 shared base can serve a module at any depth. That difference explains the shape of the module
 tsconfig template.
+
+`tsconfig.frontend-module-vite.json` gives a module its `include` in a different way. Its entry is
+`${configDir}/vite.config.ts`, and `${configDir}` is the directory of the config file that
+consumes the base. So the `tsconfig.vite.json` of each module only extends that base.
 
 ### Each module keeps its own ambient `.d.ts` shims, for the same reason
 
