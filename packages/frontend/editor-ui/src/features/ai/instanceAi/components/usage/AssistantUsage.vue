@@ -24,6 +24,7 @@ import {
 	type AssistantUsageFilter,
 } from '@/features/ai/instanceAi/assistantUsage.api';
 import AssistantUsageCharts from './AssistantUsageCharts.vue';
+import AssistantUsageProjectsTable from './AssistantUsageProjectsTable.vue';
 import AssistantUsageUsersTable from './AssistantUsageUsersTable.vue';
 import { formatNumber, totalTokens } from './usageFormat';
 
@@ -196,7 +197,15 @@ onMounted(loadUsage);
 			<template v-else>
 				<AssistantUsageCharts :days="usage.byDay" :refreshing="isLoading" />
 
-				<section :class="$style.users">
+				<!-- With one project selected, the table would have that project only. -->
+				<section v-if="!filter.projectId" :class="$style.table">
+					<N8nText step="md" :bold="true">
+						{{ i18n.baseText('instanceAi.usage.projects.title') }}
+					</N8nText>
+					<AssistantUsageProjectsTable :filter="filter" />
+				</section>
+
+				<section :class="$style.table">
 					<N8nText step="md" :bold="true">
 						{{ i18n.baseText('instanceAi.usage.users.title') }}
 					</N8nText>
@@ -247,7 +256,7 @@ onMounted(loadUsage);
 	font-variant-numeric: tabular-nums;
 }
 
-.users {
+.table {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--sm);

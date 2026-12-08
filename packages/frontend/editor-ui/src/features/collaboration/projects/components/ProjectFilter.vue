@@ -37,10 +37,9 @@ const i18n = useI18n();
 const projectsStore = useProjectsStore();
 const searchFn = useAvailableProjectSearch();
 
-// A personal project is named `<email>`, which is not a useful thing to filter by.
-const emailPattern = /^<([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})>$/;
-const filterFn = (project: ProjectListItem) =>
-	!!project.name && !emailPattern.test(project.name.trim());
+// A personal project holds the work of one person, and the filter is for team projects.
+// Its name is `First Last <email>`, so a check of the name misses it. Check the type.
+const filterFn = (project: ProjectListItem) => !!project.name && project.type !== 'personal';
 
 const selected = ref<ProjectSharingData | null>(null);
 

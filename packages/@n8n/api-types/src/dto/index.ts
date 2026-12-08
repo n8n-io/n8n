@@ -87,7 +87,10 @@ export {
 	AssistantPreferenceCardEditRequestDto,
 } from './assistant/assistant-preference-card-request.dto';
 export {
+	ASSISTANT_USAGE_PROJECTS_SORT_OPTIONS,
 	ASSISTANT_USAGE_USERS_SORT_OPTIONS,
+	AssistantUsageProjectsQueryDto,
+	type AssistantUsageProjectsSortBy,
 	AssistantUsageQueryDto,
 	AssistantUsageUsersQueryDto,
 	type AssistantUsageUsersSortBy,
