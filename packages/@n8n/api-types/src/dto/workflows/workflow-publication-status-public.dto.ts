@@ -36,15 +36,19 @@ export const workflowPublicationStatusPublicSchema = z.object({
 		.openapi({
 			description:
 				'ID of the version in the latest publication request. If the request record is gone, the ' +
-				'version of the trigger rows. `null` after an unpublish.',
+				'version of the trigger rows. `null` if the workflow was never published, and after an unpublish.',
 		}),
 	liveVersionId: z.string().nullable().openapi({
 		description: 'ID of the version whose triggers are active. `null` when no trigger is active.',
 	}),
-	pendingVersionId: z.string().nullable().openapi({
-		description:
-			'ID of the version that n8n is publishing now. `null` unless `status` is `in_progress`.',
-	}),
+	pendingVersionId: z
+		.string()
+		.nullable()
+		.openapi({
+			description:
+				'ID of the version that n8n is publishing now. `null` unless `status` is `in_progress`, ' +
+				'and `null` while an unpublish is in progress.',
+		}),
 	errorMessage: z.string().nullable().openapi({
 		description: 'Why the publication failed or is partial. `null` otherwise.',
 	}),

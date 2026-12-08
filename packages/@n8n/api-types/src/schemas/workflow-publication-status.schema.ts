@@ -22,7 +22,8 @@ export const WorkflowPublicationStatusSchema = z.object({
 	status: workflowPublicationStatusValueSchema,
 	// version whose triggers are currently registered; null if nothing is live
 	liveVersionId: z.string().nullable(),
-	// version being published right now; null unless status === 'in_progress'
+	// version being published right now; null unless status === 'in_progress',
+	// and null while an unpublish is in progress
 	pendingVersionId: z.string().nullable(),
 	triggers: z.array(
 		z.object({
@@ -40,7 +41,7 @@ export const WorkflowPublicationDetailsSchema = WorkflowPublicationStatusSchema.
 		.string()
 		.nullable()
 		.describe(
-			'The version in the latest publication request. If the request record is gone, the version of the trigger rows. `null` after an unpublish.',
+			'The version in the latest publication request. If the request record is gone, the version of the trigger rows. `null` if the workflow was never published, and after an unpublish.',
 		),
 	errorMessage: z.string().nullable().describe('The activation error, if publication failed'),
 });
