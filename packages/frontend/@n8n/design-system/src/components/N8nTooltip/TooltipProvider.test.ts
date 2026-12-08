@@ -1,4 +1,5 @@
 import { mount } from '@vue/test-utils';
+import { defineComponent } from 'vue';
 
 import Tooltip from './Tooltip.vue';
 import TooltipProvider from './TooltipProvider.vue';
@@ -23,13 +24,13 @@ describe('N8nTooltipProvider', () => {
 			const wrapper = mount(TooltipProvider, {
 				props: { skipDelayDuration: duration },
 				slots: {
-					default: {
+					default: defineComponent({
 						components: { Tooltip },
 						template: `
 						<Tooltip content="First" :teleported="false" :enterable="false"><button>First</button></Tooltip>
 						<Tooltip content="Second" :teleported="false" :enterable="false"><button>Second</button></Tooltip>
 					`,
-					},
+					}),
 				},
 			});
 
