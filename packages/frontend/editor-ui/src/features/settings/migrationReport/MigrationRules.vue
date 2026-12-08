@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import {
 	N8nAnimatedCollapsibleContent,
+	N8nBadge,
 	N8nButton,
 	N8nExternalLink,
 	N8nIcon,
@@ -121,7 +122,6 @@ const tabs = computed(() => {
 	const workflowIssues = {
 		label: i18n.baseText('settings.migrationReport.tabs.workflowIssues'),
 		value: 'workflow-issues',
-		tag: openWorkflowRulesCount.value ? String(openWorkflowRulesCount.value) : undefined,
 	};
 	if (!canManageReport) return [workflowIssues];
 	return [
@@ -129,9 +129,6 @@ const tabs = computed(() => {
 		{
 			label: i18n.baseText('settings.migrationReport.tabs.instanceIssues'),
 			value: 'instance-issues',
-			tag: state.value?.report.instanceResults.length
-				? String(state.value.report.instanceResults.length)
-				: undefined,
 		},
 	];
 });
@@ -269,7 +266,22 @@ const sortedInstanceResults = computed(() => {
 				</N8nText>
 			</div>
 			<div :class="$style.ActionBar">
-				<N8nTabs v-model="currentTab" :options="tabs" :class="$style.Tabs" />
+				<N8nTabs v-model="currentTab" :options="tabs" :class="$style.Tabs">
+					<template #trailing="{ option }">
+						<N8nBadge
+							v-if="option.value === 'workflow-issues' && openWorkflowRulesCount > 0"
+							size="xxsmall"
+						>
+							{{ openWorkflowRulesCount }}
+						</N8nBadge>
+						<N8nBadge
+							v-else-if="option.value === 'instance-issues' && state?.report.instanceResults.length"
+							size="xxsmall"
+						>
+							{{ state.report.instanceResults.length }}
+						</N8nBadge>
+					</template>
+				</N8nTabs>
 				<div :class="$style.RefreshGroup">
 					<N8nText
 						v-if="state?.report.generatedAt"

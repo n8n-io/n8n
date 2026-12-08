@@ -14,11 +14,9 @@ import { RouterLink } from 'vue-router';
 
 import { useI18n } from '../../composables/useI18n';
 import type { TabOptions } from '../../types';
-import N8nBadge from '../N8nBadge';
 import N8nIcon from '../N8nIcon';
 import N8nText from '../N8nText';
 import N8nTooltip from '../N8nTooltip';
-import PreviewBadge from '../PreviewBadge/PreviewBadge.vue';
 import { TabsContent, TabsIndicator, TabsList, TabsRoot, TabsTrigger } from './reka-ui';
 import type { TabsProps } from './Tabs.types';
 
@@ -38,6 +36,10 @@ const emit = defineEmits<{
 defineSlots<{
 	default?: () => unknown;
 	content?: (props: { value: Value }) => unknown;
+	/** Content before the tab icon and label. Receives the current tab option. */
+	leading?: (props: { option: TabOptions<Value> }) => unknown;
+	/** Content after the tab label and icon, before its notification dot. */
+	trailing?: (props: { option: TabOptions<Value> }) => unknown;
 	/** Content after the tab list, such as related actions or links. */
 	suffix?: () => unknown;
 }>();
@@ -59,6 +61,7 @@ const suffix = ref<HTMLDivElement>();
 const tabsList = ref<InstanceType<typeof TabsList>>();
 const indicator = ref<InstanceType<typeof TabsIndicator>>();
 let resizeObserver: ResizeObserver | null = null;
+let observedTabItems = new Set<Element>();
 
 /** Route options render as links, but keep their place and focus order in the tab list. */
 function isLinkOption(option: TabOptions<Value>) {
@@ -72,6 +75,24 @@ function getTabsElement(): HTMLElement | undefined {
 
 const style = useCssModule();
 const tabItemClass = computed(() => style.tabItem);
+const indicatorRevision = ref(0);
+
+/** A preceding tab can move the active tab without resizing the tab list. */
+function observeTabItems() {
+	const tabList = getTabsElement();
+	if (!tabList || !resizeObserver) return;
+
+	const tabItems = new Set(
+		Array.from(tabList.children).filter((item) => item.classList.contains(tabItemClass.value)),
+	);
+	for (const item of observedTabItems) {
+		if (!tabItems.has(item)) resizeObserver.unobserve(item);
+	}
+	for (const item of tabItems) {
+		if (!observedTabItems.has(item)) resizeObserver.observe(item);
+	}
+	observedTabItems = tabItems;
+}
 
 const fallbackIconSize = computed(() => (props.size === 'large' ? 'large' : 'small'));
 
@@ -91,12 +112,11 @@ const scrollFadeClass = computed(() => {
  * Reka measures the indicator only on selection or resize. A label change in an
  * earlier tab moves the active tab without either, so remount the indicator.
  */
-const indicatorKey = computed(() =>
-	props.options
-		.map((option) =>
-			[option.value, option.label, option.tag, option.icon, option.preview].join(':'),
-		)
-		.join('|'),
+const indicatorKey = computed(
+	() =>
+		`${indicatorRevision.value}:${props.options
+			.map((option) => [option.value, option.label, option.icon].join(':'))
+			.join('|')}`,
 );
 
 /**
@@ -175,15 +195,20 @@ onMounted(() => {
 	if (!container) return;
 
 	container.addEventListener('scroll', updateScrollState);
-	resizeObserver = new ResizeObserver(updateScrollState);
+	resizeObserver = new ResizeObserver((entries) => {
+		if (entries.some(({ target }) => observedTabItems.has(target))) indicatorRevision.value++;
+		updateScrollState();
+	});
 	resizeObserver.observe(container);
 	if (root.value) resizeObserver.observe(root.value);
+	observeTabItems();
 	updateScrollState();
 });
 
 onUnmounted(() => {
 	getTabsElement()?.removeEventListener('scroll', updateScrollState);
 	resizeObserver?.disconnect();
+	observedTabItems.clear();
 });
 
 /**
@@ -193,7 +218,10 @@ onUnmounted(() => {
  */
 watch(
 	() => [props.options, props.justified, props.size, props.orientation, props.variant],
-	updateScrollState,
+	() => {
+		observeTabItems();
+		updateScrollState();
+	},
 	{
 		deep: true,
 		flush: 'post',
@@ -303,6 +331,7 @@ function scroll(direction: 'left' | 'right') {
 							:to="isLinkOption(option) ? option.to : undefined"
 							:class="$style.tab"
 						>
+							<slot name="leading" :option="option" />
 							<N8nIcon
 								v-if="option.icon && option.iconPosition !== 'right'"
 								:icon="option.icon"
@@ -318,8 +347,7 @@ function scroll(direction: 'left' | 'right') {
 								:class="$style.icon"
 								:size="option.iconSize ?? fallbackIconSize"
 							/>
-							<PreviewBadge v-if="option.preview" :class="$style.badge" />
-							<N8nBadge v-if="option.tag" :class="$style.badge">{{ option.tag }}</N8nBadge>
+							<slot name="trailing" :option="option" />
 							<span
 								v-if="option.notification"
 								:class="$style.notification"
@@ -502,10 +530,6 @@ function scroll(direction: 'left' | 'right') {
 
 .indicatorHidden {
 	display: none;
-}
-
-.badge {
-	flex-shrink: 0;
 }
 
 /** Wraps each trigger so the tooltip and alignment apply to the whole tab. */

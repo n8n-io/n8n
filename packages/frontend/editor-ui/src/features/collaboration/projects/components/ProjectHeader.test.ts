@@ -685,7 +685,7 @@ describe('ProjectHeader', () => {
 		const selfHealingTab = {
 			label: 'Self-healing',
 			value: PERSONAL_SELF_HEALING_VIEW,
-			preview: true,
+			hasPreviewBadge: true,
 			to: { name: PERSONAL_SELF_HEALING_VIEW, params: { projectId: 'project' } },
 		};
 

@@ -1,5 +1,6 @@
 import userEvent from '@testing-library/user-event';
-import { fireEvent, render } from '@testing-library/vue';
+import { fireEvent, render, within } from '@testing-library/vue';
+import { h } from 'vue';
 
 import N8nTabs from './Tabs.vue';
 
@@ -197,23 +198,54 @@ describe('N8nTabs', () => {
 		expect(queryByRole('button')).not.toBeInTheDocument();
 	});
 
-	it.each([
-		{ value: 'plain', label: 'Plain', tag: 'New' },
-		{ value: 'route', label: 'Route', tag: 'New', to: '/workflows' },
-	])('renders the $value tab label as a badge', function testTabBadge(option) {
-		const { getByText, container } = render(N8nTabs, {
-			props: { modelValue: option.value, options: [option] },
-			global: {
-				stubs: {
-					RouterLink: { template: '<a><slot /></a>' },
-				},
+	it('renders leading and trailing slots for each tab and keeps notification dots', () => {
+		const { getByTestId } = render(N8nTabs, {
+			props: {
+				options: [
+					{ value: 'first', label: 'First', notification: true },
+					{ value: 'second', label: 'Second' },
+				],
+			},
+			slots: {
+				leading: ({ option }: { option: { value: string } }) =>
+					h('span', { 'data-test-id': `${option.value}-leading` }, 'Leading'),
+				trailing: ({ option }: { option: { value: string } }) =>
+					h('span', { 'data-test-id': `${option.value}-trailing` }, 'Trailing'),
 			},
 		});
 
-		const badge = getByText('New').closest('.n8n-badge');
-		expect(badge).toBeVisible();
-		expect(badge?.tagName).toBe('SPAN');
-		expect(container.querySelector('.n8n-tag')).not.toBeInTheDocument();
+		const firstTab = within(getByTestId('tab-first'));
+		const secondTab = within(getByTestId('tab-second'));
+
+		expect(firstTab.getByTestId('first-leading')).toBeVisible();
+		expect(firstTab.getByText('First')).toBeVisible();
+		expect(firstTab.getByTestId('first-trailing')).toBeVisible();
+		expect(firstTab.getByTestId('tab-notification')).toBeInTheDocument();
+		expect(secondTab.getByTestId('second-leading')).toBeVisible();
+		expect(secondTab.getByTestId('second-trailing')).toBeVisible();
+		expect(secondTab.queryByTestId('tab-notification')).not.toBeInTheDocument();
+	});
+
+	it('observes tab items so slot content can reposition the active indicator', () => {
+		const observedElements: Element[] = [];
+		vi.spyOn(window, 'ResizeObserver').mockImplementation(function MockResizeObserver(
+			this: ResizeObserver,
+			_callback,
+		) {
+			this.observe = vi.fn((element) => observedElements.push(element));
+			this.unobserve = vi.fn();
+			this.disconnect = vi.fn();
+		});
+
+		const { getByTestId } = render(N8nTabs, {
+			props: { options: [{ value: 'first', label: 'First' }] },
+			slots: {
+				trailing: () => h('span', 'Count'),
+			},
+		});
+		const tabItem = getByTestId('tab-first');
+
+		expect(observedElements).toContain(tabItem);
 	});
 
 	it('emits update:modelValue when an enabled tab is clicked', async () => {

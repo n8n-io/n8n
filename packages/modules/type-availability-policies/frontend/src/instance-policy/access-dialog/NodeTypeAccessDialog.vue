@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
 	N8nAnimatedHeight,
+	N8nBadge,
 	N8nButton,
 	N8nDialog,
 	N8nDialogBody,
@@ -70,12 +71,10 @@ const tabs = computed(() => [
 	{
 		value: ACTIONS_TAB,
 		label: i18n.baseText('typeAvailabilityPolicies.nodeDialog.actionsTab'),
-		tag: typesLoaded.value ? String(actionCount.value) : undefined,
 	},
 	{
 		value: RELATED_TAB,
 		label: i18n.baseText('typeAvailabilityPolicies.nodeDialog.relatedTab'),
-		tag: typesLoaded.value ? String(relatedCount.value) : undefined,
 	},
 ]);
 
@@ -105,6 +104,11 @@ const activeTab = ref(ACTIONS_TAB);
 			/>
 
 			<N8nTabs v-model="activeTab" :class="$style.tabs" :options="tabs">
+				<template #trailing="{ option }">
+					<N8nBadge v-if="typesLoaded" size="xxsmall">
+						{{ option.value === ACTIONS_TAB ? actionCount : relatedCount }}
+					</N8nBadge>
+				</template>
 				<template #content>
 					<N8nAnimatedHeight>
 						<NodeActionsSection

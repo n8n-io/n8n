@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { InboxItem, InboxState } from '@n8n/api-types';
-import { N8nButton, N8nTabs, N8nText } from '@n8n/design-system';
+import { N8nBadge, N8nButton, N8nTabs, N8nText } from '@n8n/design-system';
 import { N8nLoading } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { useIntersectionObserver } from '@vueuse/core';
@@ -69,12 +69,10 @@ const tabs = computed(() => [
 	{
 		value: 'open',
 		label: i18n.baseText('inbox.tabs.open'),
-		tag: props.openCount === null ? undefined : String(props.openCount),
 	},
 	{
 		value: 'closed',
 		label: i18n.baseText('inbox.tabs.closed'),
-		tag: props.closedCount === null ? undefined : String(props.closedCount),
 	},
 ]);
 function onTabChange(value: string | number | boolean) {
@@ -97,7 +95,16 @@ function onListBackgroundClick() {
 				:options="tabs"
 				data-test-id="inbox-tabs"
 				@update:model-value="onTabChange"
-			/>
+			>
+				<template #trailing="{ option }">
+					<N8nBadge v-if="option.value === 'open' && openCount !== null" size="xxsmall">
+						{{ openCount }}
+					</N8nBadge>
+					<N8nBadge v-else-if="option.value === 'closed' && closedCount !== null" size="xxsmall">
+						{{ closedCount }}
+					</N8nBadge>
+				</template>
+			</N8nTabs>
 		</div>
 		<div ref="list" :class="$style.list" @click.self="onListBackgroundClick">
 			<N8nLoading v-if="loading" :loading="true" :rows="3" data-test-id="inbox-list-skeleton" />

@@ -141,6 +141,13 @@ it('hides settled empty group headers', () => {
 	const { queryByTestId } = renderComponent();
 	expect(queryByTestId('inbox-section-header')).not.toBeInTheDocument();
 });
+it('shows a zero count badge and hides counts that are not available', () => {
+	const { getByTestId } = renderComponent({ props: { openCount: 0, closedCount: null } });
+	const tabs = within(getByTestId('inbox-tabs'));
+
+	expect(tabs.getByTestId('tab-open').querySelector('.n8n-badge')).toHaveTextContent('0');
+	expect(tabs.getByTestId('tab-closed').querySelector('.n8n-badge')).not.toBeInTheDocument();
+});
 it('keeps a partial empty group visible with its own retry', () => {
 	const { getByRole, emitted } = renderComponent({
 		props: { sections: [section('waiting', { partial: true }), section('authored')] },

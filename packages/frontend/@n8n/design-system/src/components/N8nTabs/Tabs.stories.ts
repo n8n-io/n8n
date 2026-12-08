@@ -3,6 +3,7 @@ import { action } from 'storybook/actions';
 import { ref, watch } from 'vue';
 
 import type { TabOptions } from '../../types/tabs';
+import N8nBadge from '../N8nBadge';
 import N8nButton from '../N8nButton';
 import N8nTabs from './Tabs.vue';
 
@@ -91,6 +92,26 @@ Default.args = {
 	justified: false,
 	showBorder: false,
 };
+
+export const WithTrailingCounters: StoryFn = () => ({
+	components: { N8nBadge, N8nTabs },
+	setup() {
+		const val = ref<'open' | 'closed'>('open');
+		const options: Array<TabOptions<'open' | 'closed'>> = [
+			{ label: 'Open', value: 'open' },
+			{ label: 'Closed', value: 'closed' },
+		];
+		const counts = { open: 3, closed: 1 };
+		return { val, options, counts };
+	},
+	template: `
+		<n8n-tabs v-model="val" :options="options">
+			<template #trailing="{ option }">
+				<n8n-badge size="xxsmall">{{ counts[option.value] }}</n8n-badge>
+			</template>
+		</n8n-tabs>
+	`,
+});
 
 const playgroundItemCounts = [2, 3, 4, 5] as const;
 type PlaygroundItemCount = (typeof playgroundItemCounts)[number];

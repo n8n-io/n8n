@@ -41,13 +41,6 @@ interface TabOptions<Value extends string | number> {
    * @default false
    */
   notification?: boolean;
-  /** Shows the text in a badge after the label. */
-  tag?: string;
-  /**
-   * Shows a preview badge after the label.
-   * @default false
-   */
-  preview?: boolean;
 }
 
 interface TabsProps<Value extends string | number = string | number> {
@@ -100,9 +93,25 @@ interface TabsSlots<Value extends string | number> {
   default?: () => unknown;
   /** Content of the selected tab, in a panel with ARIA links to its tab. */
   content?: (props: { value: Value }) => unknown;
+  /** Content before each tab's icon and label. */
+  leading?: (props: { option: TabOptions<Value> }) => unknown;
+  /** Content after each tab's label and icon, before its notification dot. */
+  trailing?: (props: { option: TabOptions<Value> }) => unknown;
   /** Actions or external links in the tab bar, after the tab list. */
   suffix?: () => unknown;
 }
+```
+
+Use `leading` and `trailing` to add content to each tab. Both slots receive the current `option`. For example, use `trailing` to add a small counter badge:
+
+```vue
+<N8nTabs :options="tabs">
+  <template #trailing="{ option }">
+    <N8nBadge v-if="counts[option.value]" size="xxsmall">
+      {{ counts[option.value] }}
+    </N8nBadge>
+  </template>
+</N8nTabs>
 ```
 
 ## Behaviour

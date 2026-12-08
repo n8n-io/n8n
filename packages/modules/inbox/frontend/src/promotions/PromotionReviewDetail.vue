@@ -59,7 +59,6 @@ const tabOptions = computed(() => [
 				{
 					label: i18n.baseText('inbox.promotionReview.detail.tabs.issues'),
 					value: 'issues' as const,
-					tag: String(issueCount.value),
 				},
 			]
 		: []),
@@ -267,7 +266,13 @@ async function onApprove() {
 			{{ i18n.baseText(`inbox.promotionReview.detail.remoteError.${item.remoteError}`) }}
 		</N8nCallout>
 		<div :class="[$style.tabRow, $style.gutter]">
-			<N8nTabs v-model="tab" :options="tabOptions" data-test-id="inbox-promotion-review-tab-bar" />
+			<N8nTabs v-model="tab" :options="tabOptions" data-test-id="inbox-promotion-review-tab-bar">
+				<template #trailing="{ option }">
+					<N8nBadge v-if="option.value === 'issues'" size="xxsmall">
+						{{ issueCount }}
+					</N8nBadge>
+				</template>
+			</N8nTabs>
 			<!-- In the tab row, like the Review button of workflow reviews. -->
 			<div v-if="item.state === 'open' && (showApprove || canClose)" :class="$style.approve">
 				<!-- Visible text, not a tooltip: a disabled button cannot take keyboard focus. -->
