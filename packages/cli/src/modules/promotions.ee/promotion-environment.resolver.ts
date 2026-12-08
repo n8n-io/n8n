@@ -17,6 +17,7 @@ import type { PromotionOperationInput, ResolvedPromotionConfig } from './promoti
  * Turns a route into the immutable snapshot an operation runs on. Resolution
  * reads nothing but configuration: it never exports, imports, or claims ownership
  * of content. The snapshot holds the effective settings, after instance policies.
+ * It also decides which projects an environment covers.
  */
 @Service()
 export class PromotionEnvironmentResolver {
@@ -42,8 +43,8 @@ export class PromotionEnvironmentResolver {
 
 	/**
 	 * A project's effective environment for one direction. Its own environment for
-	 * that direction wins; otherwise the instance environment for that direction
-	 * applies.
+	 * that direction wins while project environments are on; otherwise the instance
+	 * environment for that direction applies.
 	 */
 	async resolveForProject(
 		projectId: string,
@@ -55,7 +56,9 @@ export class PromotionEnvironmentResolver {
 			throw new BadRequestError('Only team projects can use a promotion environment');
 		}
 
-		const link = await this.linkRepository.findForProject(projectId, direction);
+		const link = (await this.promotionSettings.isProjectEnvironmentsEnabled())
+			? await this.linkRepository.findForProject(projectId, direction)
+			: null;
 		const environment =
 			link?.environment ?? (await this.environmentRepository.findInstanceEnvironment(direction));
 		if (!environment) {
@@ -64,6 +67,25 @@ export class PromotionEnvironmentResolver {
 			);
 		}
 		return await this.toOperationInput(environment, direction);
+	}
+
+	/** The instance environment for a direction, or null when the instance has none. */
+	async resolveInstanceEnvironment(
+		direction: PromotionDirection,
+	): Promise<PromotionOperationInput | null> {
+		const environment = await this.environmentRepository.findInstanceEnvironment(direction);
+		return environment ? await this.toOperationInput(environment, direction) : null;
+	}
+
+	/**
+	 * The team projects that the instance environment covers for a direction: all of
+	 * them while project environments are off, else those without their own environment.
+	 */
+	async findInstanceEnvironmentProjectIds(direction: PromotionDirection): Promise<string[]> {
+		if (!(await this.promotionSettings.isProjectEnvironmentsEnabled())) {
+			return await this.projectRepository.findTeamProjectIds();
+		}
+		return await this.linkRepository.findTeamProjectIdsWithoutOwnEnvironment(direction);
 	}
 
 	/**

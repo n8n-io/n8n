@@ -363,7 +363,8 @@ export type RelayEventMap = ModuleEventMap & {
 			| 'cli'
 			| 'integrated'
 			| 'evaluation'
-			| 'chat';
+			| 'chat'
+			| 'assistant';
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
 	};
@@ -1833,6 +1834,21 @@ export type RelayEventMap = ModuleEventMap & {
 		loginId?: string;
 	};
 
+	/** A new project link. A repeated link sends nothing. */
+	'promotion-environment-project-linked': {
+		user: UserLike;
+		environmentId: string;
+		environmentName: string;
+		direction: PromotionDirection;
+		projectId: string;
+		/** The instance Promote environment that the project was removed from. Set with `commitSha`. */
+		instanceEnvironmentId?: string;
+		/** The pushed commit that removed the project. Absent when there was nothing to remove. */
+		commitSha?: string;
+		/** Login of the service account that acted. Absent for people and outside a request. */
+		loginId?: string;
+	};
+
 	'promotion-environment-connected': {
 		user: UserLike;
 		environmentId: string;
@@ -1847,7 +1863,12 @@ export type RelayEventMap = ModuleEventMap & {
 		environmentId: string;
 		scope: 'instance' | 'project';
 		projectId?: string;
-		outcome: 'success' | 'success_with_warnings' | 'failed' | 'preview_changed';
+		outcome:
+			| 'success'
+			| 'success_with_warnings'
+			| 'failed'
+			| 'preview_changed'
+			| 'missing_dependencies';
 		failureKind?: PromotionFailureKind;
 		durationMs: number;
 		/** Set when the outcome is 'success' or 'success_with_warnings'. */
@@ -1865,6 +1886,8 @@ export type RelayEventMap = ModuleEventMap & {
 		selectedFolderCount?: number;
 		/** Set when the outcome is 'success' or 'success_with_warnings'. */
 		openedReview?: boolean;
+		/** Set when the outcome is 'success' or 'success_with_warnings'. */
+		confirmedMissingDependencyCount?: number;
 	};
 
 	'promotion-applied': {
@@ -1883,6 +1906,8 @@ export type RelayEventMap = ModuleEventMap & {
 		foldersChanged?: number;
 		/** Set when the outcome is 'applied'. */
 		projectsChanged?: number;
+		/** Set when the outcome is 'applied'. */
+		confirmedMissingDependencyCount?: number;
 	};
 
 	'promotion-merge-request-opened': {

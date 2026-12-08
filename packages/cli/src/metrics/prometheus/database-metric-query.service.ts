@@ -53,6 +53,14 @@ export class DatabaseMetricQueryService {
 		});
 	}
 
+	workflowCountByEngine(ttlMs: number) {
+		return this.cachedQueries.create({
+			cacheKey: 'metrics:workflow-count-by-engine:v1',
+			ttlMs,
+			query: async () => await this.workflowRepository.getCountByEngine(),
+		});
+	}
+
 	workflowInfo(ttlMs: number, activeOnly: boolean) {
 		return this.cachedQueries.create({
 			cacheKey: activeOnly ? 'metrics:active-workflow-info:v1' : 'metrics:workflow-info:v2',

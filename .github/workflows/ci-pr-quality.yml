@@ -15,6 +15,7 @@ on:
 
 jobs:
   pr-policy:
+    if: github.event_name != 'issue_comment'
     uses: ./.github/workflows/ci-pr-policy-reusable.yml
 
   handle-size-override:
@@ -42,6 +43,66 @@ jobs:
         uses: ./.github/actions/run-workflow-script
         with:
           script: .github/scripts/quality/handle-size-override.mjs
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+  handle-merge-queue-override:
+    name: Handle /merge-queue-override
+    # Re-runs Merge Queue Guard after a maintainer comments `/merge-queue-override <reason>`.
+    if: |
+      github.event_name == 'issue_comment' &&
+      github.event.issue.pull_request &&
+      startsWith(github.event.comment.body, '/merge-queue-override')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      checks: write
+      issues: write
+      pull-requests: read
+    steps:
+      # Check out `.github` from the default branch — never execute PR head code.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github
+
+      - name: Handle merge-queue override
+        uses: ./.github/actions/run-workflow-script
+        env:
+          MERGE_QUEUE_GUARD_MODE: override
+        with:
+          script: .github/scripts/quality/merge-queue-guard.mjs
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+  check-merge-queue-guard:
+    name: Merge Queue Guard
+    # Blocks re-queueing a commit that failed at the head of the merge queue >= 2 times,
+    # unless a maintainer comments `/merge-queue-override <reason>` or pushes a new commit.
+    needs: pr-policy
+    if: |
+      github.repository == 'n8n-io/n8n' &&
+      needs.pr-policy.outputs.skip-ci != 'true' &&
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+
+      - name: Check merge-queue strike count
+        uses: ./.github/actions/run-workflow-script
+        env:
+          MERGE_QUEUE_GUARD_MODE: check
+        with:
+          script: .github/scripts/quality/merge-queue-guard.mjs
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
   check-pr-size:
@@ -121,7 +182,7 @@ jobs:
       - name: Setup Node.js
         uses: ./.github/actions/setup-nodejs
         with:
-          build-command: pnpm turbo run build --filter=@n8n/code-health --filter=@n8n/playwright-janitor
+          build-command: pnpm turbo run build build:test-tooling --filter=@n8n/code-health --filter=@n8n/playwright-janitor
 
       # `github.base_ref` is empty on merge_group events.
       - name: Resolve base branch
@@ -147,6 +208,54 @@ jobs:
         if: ${{ !cancelled() && needs.changes.outputs.janitor == 'true' }}
         run: pnpm --filter=n8n-playwright janitor
 
+  check-n8n-node:
+    name: n8n node
+    needs: pr-policy
+    if: >-
+      needs.pr-policy.outputs.skip-ci != 'true' && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Detect changed paths
+        id: filter
+        uses: ./.github/actions/ci-filter
+        with:
+          mode: filter
+          filters: |
+            n8n-node:
+              packages/cli/src/public-api/v1/**
+              packages/nodes-base/nodes/N8n/**
+              packages/@n8n/n8n-node-codegen/**
+              .github/workflows/ci-pr-quality.yml
+
+      - name: Setup Node.js
+        if: fromJSON(steps.filter.outputs.results)['n8n-node']
+        uses: ./.github/actions/setup-nodejs
+        with:
+          build-command: pnpm turbo run build --filter=@n8n/n8n-node-codegen...
+
+      - name: Check the n8n node against the base branch
+        if: fromJSON(steps.filter.outputs.results)['n8n-node']
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          OVERRIDE_LABEL: n8n-node-break-override
+          NODE_FILE: packages/nodes-base/nodes/N8n/v2/generated/properties.generated.ts
+        run: |
+          if gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json labels --jq '.labels[].name' | grep -qxF "$OVERRIDE_LABEL"; then
+            echo "::notice::The $OVERRIDE_LABEL label allows breaking changes in the n8n node."
+            pnpm --filter @n8n/n8n-node-codegen generate --check
+            exit 0
+          fi
+          git fetch --no-tags --depth=2 origin "$GITHUB_SHA"
+          git show "HEAD^1:$NODE_FILE" > "$RUNNER_TEMP/n8n-node-base.ts"
+          pnpm --filter @n8n/n8n-node-codegen generate --check --base "$RUNNER_TEMP/n8n-node-base.ts"
+
   check-knip:
     name: Unused Dependencies
     # Runs on every PR, not only on manifest changes: a PR that deletes the last
@@ -169,7 +278,7 @@ jobs:
         with:
           # knip loads every vite, vitest, eslint and stylelint config file. These
           # import the shared config packages from `dist`, so build those first.
-          build-command: pnpm turbo run build --filter=@n8n/vitest-config --filter=@n8n/eslint-config --filter=@n8n/stylelint-config --filter=@n8n/frontend-vite-config --filter=@n8n/eslint-plugin-community-nodes --filter=@n8n/node-cli
+          build-command: pnpm turbo run build build:lint-config build:test-tooling --filter=@n8n/vitest-config --filter=@n8n/oxlint-config --filter=@n8n/eslint-config --filter=@n8n/stylelint-config --filter=@n8n/frontend-vite-config --filter=@n8n/eslint-plugin-community-nodes --filter=@n8n/node-cli
 
       - name: Run knip
         run: pnpm knip
@@ -198,8 +307,8 @@ jobs:
 
   required-pr-quality-checks:
     name: Required PR Quality Checks
-    needs: [pr-policy, check-pr-size, check-static-analysis, check-knip, check-do-not-merge]
-    if: always()
+    needs: [pr-policy, check-pr-size, check-merge-queue-guard, check-static-analysis, check-n8n-node, check-knip, check-do-not-merge]
+    if: always() && needs.pr-policy.result != 'skipped'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

@@ -65,7 +65,7 @@ export class LeaseRepository {
 
 	constructor(
 		dataSource: DataSource,
-		transactionRunner: TransactionRunner,
+		private readonly transactionRunner: TransactionRunner,
 		config: DatabaseConfig,
 	) {
 		this.table = new LeaseTable(dataSource, transactionRunner);
@@ -183,8 +183,30 @@ export class LeaseRepository {
 		return result.affected === 1;
 	}
 
-	/** Returns the key and token of each lease of the kind that the session holds. */
+	/** Returns the key and token of each lease of the kind that the session holds; on Postgres the database cancels the read after `timeoutMs`. */
 	async fetchHeldKeysAndTokens(
+		leaseKind: string,
+		leaseSessionId: string,
+		timeoutMs: number,
+		ctx: OperationContext,
+	): Promise<HeldLeaseToken[]> {
+		if (!this.isPostgres) return await this.selectHeldKeysAndTokens(leaseKind, leaseSessionId, ctx);
+		assertNonNegativeSafeInteger(timeoutMs, 'timeoutMs');
+		return await this.transactionRunner.run(ctx, async (txCtx) => {
+			const manager = this.table.managerFor(txCtx);
+			const [{ previous }]: Array<{ previous: string }> = await manager.query(
+				"SELECT current_setting('statement_timeout') AS previous",
+			);
+			// Postgres cancels the read itself, so a stuck read frees its connection.
+			await manager.query(`SET LOCAL statement_timeout = ${timeoutMs}`);
+			const rows = await this.selectHeldKeysAndTokens(leaseKind, leaseSessionId, txCtx);
+			// SET LOCAL lasts until the transaction ends, which may be a caller's; a failed read aborts that transaction anyway.
+			await manager.query("SELECT set_config('statement_timeout', $1, true)", [previous]);
+			return rows;
+		});
+	}
+
+	private async selectHeldKeysAndTokens(
 		leaseKind: string,
 		leaseSessionId: string,
 		ctx: OperationContext,
@@ -244,9 +266,17 @@ export class LeaseRepository {
 			});
 		}
 		if (filter.excludedKeys.length > 0) {
-			query.andWhere('l.key NOT IN (:...excludedKeys)', {
-				excludedKeys: [...filter.excludedKeys],
-			});
+			// One bound parameter for the whole list, so its length is not limited by the driver.
+			query.andWhere(
+				this.isPostgres
+					? 'l.key <> ALL(CAST(:excludedKeys AS TEXT[]))'
+					: 'l.key NOT IN (SELECT value FROM json_each(:excludedKeys))',
+				{
+					excludedKeys: this.isPostgres
+						? [...filter.excludedKeys]
+						: JSON.stringify(filter.excludedKeys),
+				},
+			);
 		}
 	}
 }

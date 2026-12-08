@@ -1,4 +1,5 @@
 import { redactSecrets } from '@n8n/ai-utilities';
+import { errorChain } from '@n8n/utils/errors/error-chain';
 import { isRecord } from '@n8n/utils/is-record';
 
 import { modelIdsIn } from './model-list';
@@ -40,6 +41,14 @@ export function clientErrorMessage(text: string): string | undefined {
 	if (!isRecord(parsed) || !isRecord(parsed.error)) return undefined;
 	const message = parsed.error.message;
 	return typeof message === 'string' && message.trim() ? message : undefined;
+}
+
+export function transportFailureMessage(error: unknown): string | undefined {
+	const chain = errorChain(error);
+	const reason = chain.find(({ code }) => typeof code === 'string') ?? chain.at(-1);
+	return [reason?.message, reason?.code].find(
+		(value): value is string => typeof value === 'string' && value !== '',
+	);
 }
 
 const NAMED_ENTITIES: Record<string, string> = {
@@ -136,7 +145,8 @@ export const MAX_CARRIED = 4 * 1024 * 1024;
  *
  * A body that parses is returned as it arrived when nothing changed. The bytes around the
  * decoded text are JSON syntax and numbers, and a listed value that is also an ordinary
- * run of digits would rewrite those and leave a body the client can no longer parse.
+ * run of digits would rewrite those and leave a body the client can no longer parse. So a
+ * number is replaced only when it equals a listed value, and then as a whole.
  * A body that does not parse falls back to the bytes, which is all there is to work with.
  */
 function withoutSecretsInJson(raw: string, secrets: string[]): string {
@@ -151,6 +161,10 @@ function withoutSecretsInJson(raw: string, secrets: string[]): string {
 	};
 	const walk = (value: unknown): unknown => {
 		if (typeof value === 'string') return filter(value);
+		if (typeof value === 'number' && secrets.includes(String(value))) {
+			changed = true;
+			return '***';
+		}
 		if (Array.isArray(value)) return value.map(walk);
 		if (isRecord(value))
 			return Object.fromEntries(Object.entries(value).map(([k, v]) => [filter(k), walk(v)]));
@@ -184,11 +198,12 @@ function isClosingUsageFrame(parsed: Record<string, unknown>): boolean {
  * is matched here, and everything else is filtered.
  *
  * `error` being truthy is the client's own test for a refusal, which the Responses format
- * needs: it carries `error: null` on every normal lifecycle frame.
+ * needs: it carries `error: null` on every normal lifecycle frame. `detail` is the same
+ * test in the FastAPI and LiteLLM spelling, and no answer below carries one.
  */
 function isAnswer(parsed: unknown): boolean {
 	if (Array.isArray(parsed)) return true;
-	if (!isRecord(parsed) || parsed.error) return false;
+	if (!isRecord(parsed) || parsed.error || parsed.detail) return false;
 	// `response.failed` is an answer-shaped frame whose error sits one level down
 	if (isRecord(parsed.response) && parsed.response.error) return false;
 
@@ -213,9 +228,14 @@ function frameData(frame: string): string | undefined {
 	return data.length > 0 ? data : undefined;
 }
 
+/** The frame that closes an SSE stream. It is protocol, and it is not JSON. */
+const STREAM_DONE = '[DONE]';
+
 /** Reads one frame, or a whole body from a gateway that framed nothing. */
-function isAnswerText(text: string): boolean {
-	return isAnswer(parseJson(frameData(text) ?? text.trim()));
+function isAnswerFrame(data: string | undefined, text: string): boolean {
+	if (data === STREAM_DONE) return true;
+
+	return isAnswer(parseJson(data ?? text.trim()));
 }
 
 function endOfLastFrame(text: string): number {
@@ -291,8 +311,10 @@ function framesOf(text: string): string[] {
 
 /**
  * A gateway can refuse inside a frame of a 200, which the error path below never sees.
- * Only a frame carrying a refusal is filtered: an answer is the user's own content, and
- * replacing a credential that is also an ordinary word would corrupt it.
+ * The payload of a refusal is filtered and the payload of an answer is not: an answer is
+ * the user's own content, and replacing a credential that is also an ordinary word would
+ * corrupt it. The lines beside a payload are the gateway's either way, so they are
+ * filtered either way.
  *
  * `redactSecrets` is deliberately not used here. It re-serialises the JSON it walks, and a
  * re-indented frame no longer parses as one.
@@ -317,9 +339,22 @@ function withoutSecretsInStream(
 	let seam = '';
 	const tailOf = (text: string) => text.slice(-(LONGEST_BOUNDARY - 1));
 
-	/** A whole frame can be read, so an answer passes through untouched. */
+	/**
+	 * A whole frame can be read, so the payload of an answer passes through untouched: a
+	 * credential that is also an ordinary word would corrupt the user's own content. The
+	 * `event:` and `id:` lines beside it are the gateway's, so their values take the same
+	 * filter a refusal's do, which leaves the field names and the framing alone. The
+	 * terminator joins this path on the same terms. A body that was never framed has no
+	 * such lines, so it goes out whole.
+	 */
 	const emit = (text: string, controller: TransformStreamDefaultController<Uint8Array>) => {
-		const safe = isAnswerText(text) ? text : withoutSecretsInFrame(text, secrets);
+		const data = frameData(text);
+		let safe: string;
+		if (!isAnswerFrame(data, text)) {
+			safe = withoutSecretsInFrame(text, secrets);
+		} else {
+			safe = data === undefined ? text : withoutSecretsInMetadata(text, secrets);
+		}
 		controller.enqueue(encoder.encode(safe));
 	};
 
@@ -400,23 +435,18 @@ function withoutContentLength(response: Response): Headers {
 }
 
 /**
- * Filters the decoded text as well as the bytes, because every reader decodes before it
- * displays. The body is rewritten only when a filter changed something, so an untouched
+ * Filters the decoded strings of a JSON body, and the bytes of any other body, because every
+ * reader decodes before it displays. A number changes only when it equals a listed value.
+ * The body is rewritten only when a filter changed something, so an untouched
  * error reaches the client exactly as the gateway sent it.
  */
 function filteredErrorBody(raw: string, secrets: string[]): string {
 	// Filtered before trimming, because `String.trim` also takes a no-break space, which a
 	// credential can be padded with: trimming first would leave that spelling unmatched.
-	const filtered = withoutSecrets(raw, secrets).trim();
-	const parsed = parseJson(filtered);
+	const filtered = redactSecrets(withoutSecretsInJson(raw, secrets)).trim();
 
-	if (isClientShaped(parsed)) {
-		// Reshaping a body the client already understands would drop the fields beside its message
-		const safe = withoutSecrets(parsed.error.message, secrets);
-		return safe === parsed.error.message
-			? filtered
-			: JSON.stringify({ ...parsed, error: { ...parsed.error, message: safe } });
-	}
+	// Reshaping a body the client already understands would drop the fields beside its message
+	if (isClientShaped(parseJson(filtered))) return filtered;
 
 	const message = messageFromBody(filtered);
 	return message === undefined

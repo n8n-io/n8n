@@ -30,7 +30,7 @@ jobs:
     name: Install & Build
     needs: pr-policy
     if: needs.pr-policy.result == 'success' && needs.pr-policy.outputs.skip-ci != 'true'
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-8vcpu-bmi-n8n' }}
+    runs-on: blacksmith-8vcpu-bmi-n8n
     # find-last-green-commit.mjs reads the workflow runs, PR commits, and ready_for_review events.
     permissions:
       contents: read
@@ -46,6 +46,7 @@ jobs:
     outputs:
       ci: ${{ fromJSON(steps.ci-filter.outputs.results).ci == true }}
       unit: ${{ fromJSON(steps.ci-filter.outputs.results).unit == true }}
+      packaging: ${{ fromJSON(steps.ci-filter.outputs.results).packaging == true }}
       e2e: ${{ fromJSON(steps.ci-filter.outputs.results).e2e == true }}
       prepare_docker: ${{ fromJSON(steps.ci-filter.outputs.results)['prepare-docker'] == true }}
       dev_server_smoke: ${{ fromJSON(steps.ci-filter.outputs.results)['dev-server-smoke'] == true }}
@@ -57,6 +58,7 @@ jobs:
       db_migrations: ${{ fromJSON(steps.ci-filter.outputs.results)['db-migrations'] == true }}
       e2e_performance: ${{ fromJSON(steps.ci-filter.outputs.results)['e2e-performance'] == true }}
       engine_e2e: ${{ fromJSON(steps.ci-filter.outputs.results)['engine-e2e'] == true }}
+      engine_parity: ${{ fromJSON(steps.ci-filter.outputs.results)['engine-parity'] == true }}
       instance_ai_workflow_eval: ${{ fromJSON(steps.ci-filter.outputs.results)['instance-ai-workflow-eval'] == true }}
       commit_sha: ${{ steps.commit-sha.outputs.sha }}
       affected_base: ${{ steps.affected-base.outputs.sha }}
@@ -133,7 +135,7 @@ jobs:
         if: fromJSON(steps.ci-filter.outputs.results).ci || fromJSON(steps.ci-filter.outputs.results).e2e
         uses: ./.github/actions/setup-nodejs
         with:
-          build-command: ${{ fromJSON(steps.ci-filter.outputs.results).ci && 'pnpm build' || 'pnpm turbo run build --filter=@n8n/playwright-janitor --filter=@n8n/workflow-sdk...' }}
+          build-command: ${{ fromJSON(steps.ci-filter.outputs.results).ci && 'pnpm build' || 'pnpm turbo run build build:test-tooling --filter=@n8n/playwright-janitor --filter=@n8n/workflow-sdk...' }}
 
       - name: Report build critical path
         if: fromJSON(steps.ci-filter.outputs.results).ci
@@ -172,7 +174,7 @@ jobs:
     name: Format check
     needs: pr-policy
     if: needs.pr-policy.result == 'success' && needs.pr-policy.outputs.skip-ci != 'true'
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-2vcpu-bmi-n8n' }}
+    runs-on: blacksmith-2vcpu-bmi-n8n
     permissions:
       contents: read
     steps:
@@ -215,11 +217,12 @@ jobs:
   typecheck:
     name: Typecheck
     if: needs.install-and-build.outputs.ci == 'true'
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-4vcpu-bmi-n8n' }}
+    runs-on: blacksmith-4vcpu-bmi-n8n
     needs: [install-and-build, format-check]
     env:
-      # Inherited by every worker turbo spawns (editor-ui overrides to 8 GB);
-      # concurrency=1 keeps peak memory within a 4vcpu BMI runner's 15.2 GB.
+      # Inherited by every worker turbo spawns. Two workers at this cap fit in
+      # the 15.2 GB of a 4vcpu BMI runner. n8n-editor-ui sets a larger cap in
+      # its typecheck script, so it runs alone in its own step.
       NODE_OPTIONS: --max-old-space-size=6144
       # Read by `turbo --affected`. If the base is missing, turbo checks every package.
       TURBO_SCM_BASE: ${{ needs.install-and-build.outputs.affected_base }}
@@ -244,7 +247,11 @@ jobs:
         with:
           # turbo directly, not the root `typecheck` script, to keep the
           # concurrency bound CI-only.
-          build-command: pnpm turbo typecheck --concurrency=1${{ needs.install-and-build.outputs.affected_base != '' && ' --affected' || '' }}
+          build-command: pnpm turbo typecheck --concurrency=2 --filter=!n8n-editor-ui${{ needs.install-and-build.outputs.affected_base != '' && ' --affected' || '' }}
+
+      # With --affected, turbo runs no task if n8n-editor-ui is not affected.
+      - name: Typecheck n8n-editor-ui
+        run: pnpm turbo typecheck --filter=n8n-editor-ui ${TURBO_SCM_BASE:+--affected}
 
   lint:
     name: Lint
@@ -258,8 +265,8 @@ jobs:
 
   check-packaging:
     name: Check packaging
-    if: needs.install-and-build.outputs.ci == 'true'
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-4vcpu-bmi-n8n' }}
+    if: needs.install-and-build.outputs.packaging == 'true'
+    runs-on: blacksmith-4vcpu-bmi-n8n
     needs: [install-and-build, format-check]
     steps:
       - uses: useblacksmith/checkout@bcec731f1eb1367240608d1c889a75b96db6ec53 # v1.5.0
@@ -292,7 +299,7 @@ jobs:
     name: Prepare E2E / Shard matrix
     needs: install-and-build
     if: needs.install-and-build.outputs.e2e == 'true'
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-2vcpu-bmi-n8n' }}
+    runs-on: blacksmith-2vcpu-bmi-n8n
     outputs:
       matrix: ${{ steps.generate-matrix.outputs.matrix }}
       skip_tests: ${{ steps.generate-matrix.outputs.skip-tests }}
@@ -319,7 +326,7 @@ jobs:
       - name: Setup Node.js
         uses: ./.github/actions/setup-nodejs
         with:
-          build-command: pnpm turbo run build --filter=@n8n/playwright-janitor --filter=@n8n/workflow-sdk...
+          build-command: pnpm turbo run build build:test-tooling --filter=@n8n/playwright-janitor --filter=@n8n/workflow-sdk...
 
       # Line-level selection reads the commit the impact map was built from.
       - name: Fetch impact map commit
@@ -366,9 +373,9 @@ jobs:
   # Engine v2 parity: runs the `@engine:*` specs against a main that routes
   # every workflow to the new engine, which runs as one container per role.
   # Runs, and blocks, when engine code changes or when the PR carries the
-  # `force-engine-e2e` label; skipped otherwise. One shard is enough while the
-  # tagged set is small. Internal PRs only: this project has no fork variant
-  # yet.
+  # `force-engine-e2e` label; skipped otherwise. Four shards keep the suite
+  # around ~6 min p50 (vs ~22 min on a single shard). Internal PRs only: this
+  # project has no fork variant yet.
   e2e-engine:
     name: E2E on engine v2
     needs: [install-and-build, prepare-docker]
@@ -384,8 +391,23 @@ jobs:
       test-mode: docker-artifact
       test-command: pnpm --filter=n8n-playwright test:container:engine-v2:e2e
       workers: '1'
+      pre-generated-matrix: '[{"shard":1,"images":""},{"shard":2,"images":""},{"shard":3,"images":""},{"shard":4,"images":""}]'
       artifact-prefix: e2e-engine
+      skip-shard-upload-when-recording: true
     secrets: inherit
+
+  # Engine parity: generated workflows run on engine v1 and engine v2 in one
+  # process, with a fixed seed. Runs when engine code changes or when the PR
+  # carries the `force-engine-parity` label. The label takes effect on the
+  # next push, like `force-engine-e2e`. Not in `required-checks` yet: a
+  # failure uploads repro files, and the engine team triages them.
+  engine-parity:
+    name: Engine parity
+    needs: [install-and-build, format-check]
+    if: needs.install-and-build.outputs.engine_parity == 'true'
+    uses: ./.github/workflows/test-engine-parity-reusable.yml
+    with:
+      ref: ${{ needs.install-and-build.outputs.commit_sha }}
 
   # Boots the editor-ui against the Vite dev server and fails on any console
   # or page error during load. Catches regressions in dev-mode module
@@ -554,16 +576,11 @@ jobs:
   # the entries that are reused across runs (DEVP-912). Gated on the whole run
   # being green, not just the image consumers: a re-run of a red workflow should
   # restore the image rather than rebuild it.
-  #
-  # Blacksmith-only rather than following the usual `runs-on` provider switch: off
-  # Blacksmith the tarball lands in GitHub's own cache, which this action does not
-  # address, so there is nothing here to delete.
   cleanup-docker-image:
     name: Cleanup Docker image
     needs: [prepare-docker, e2e-performance, required-checks]
     if: |
       always() &&
-      vars.RUNNER_PROVIDER != 'github' &&
       needs.prepare-docker.result == 'success' &&
       needs.required-checks.result == 'success' &&
       (needs.e2e-performance.result == 'success' || needs.e2e-performance.result == 'skipped')

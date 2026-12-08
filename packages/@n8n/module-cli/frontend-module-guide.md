@@ -104,6 +104,7 @@ Read `docs/backend/how-to/build-a-backend-module.md` before you add backend beha
 packages/modules/my-feature/frontend/
 ├── package.json               # source-only; deps are L0-L2 only
 ├── tsconfig.json              # extends the shared module base
+├── tsconfig.vite.json         # type-checks vite.config.ts in a program of its own
 ├── vite.config.ts             # vitest config + the shared source aliases
 ├── oxlint.config.mts          # lints the TypeScript and the SFC scripts
 ├── vize-lint.config.mjs       # lints the Vue templates
@@ -611,9 +612,14 @@ disagree.
 
 ## Typecheck
 
-Each module runs its own `vue-tsc --noEmit` with
-`@n8n/typescript-config/tsconfig.frontend-module.json`. Learn three facts about that base file
-first.
+The `typecheck` script of each module runs two programs:
+
+1. `vue-tsc --noEmit` checks `src` with `tsconfig.json`, which extends
+   `@n8n/typescript-config/tsconfig.frontend-module.json`.
+2. `tsc --noEmit -p tsconfig.vite.json` checks `vite.config.ts`. `tsconfig.vite.json` extends
+   `@n8n/typescript-config/tsconfig.frontend-module-vite.json`, which extends the first base.
+
+Learn these facts about the two base files first.
 
 ### A module inherits `paths`, but not `rootDirs`, `types` or `include`
 
@@ -625,13 +631,16 @@ file.
 shared base can serve a module at any depth. That difference explains the shape of the module
 tsconfig template.
 
+`tsconfig.frontend-module-vite.json` gives a module its `include` in a different way. Its entry is
+`${configDir}/vite.config.ts`, and `${configDir}` is the directory of the config file that
+consumes the base. So the `tsconfig.vite.json` of each module only extends that base.
+
 ### Each module keeps its own ambient `.d.ts` shims, for the same reason
 
 ```jsonc
-"types": [
-	"vite/client",
-	"vitest/globals",
-	"unplugin-icons/types/vue",
+"include": [
+	"src/**/*.ts",
+	"src/**/*.vue",
 	"../../../frontend/@n8n/design-system/src/shims-modules.d.ts",  // ~icons/*, markdown-it-task-lists
 	"../../../frontend/@n8n/stores/src/shims.d.ts"                  // window.BASE_PATH
 ]
@@ -643,6 +652,20 @@ here because your module reads `@n8n/design-system` and `@n8n/stores` **from sou
 resolution rule above stops a move of these entries into the shared base.
 
 Keep them. If a module removes the `@n8n/design-system` dependency, remove the related shim also.
+
+Put the shims in `include`, not in `types`. `vize check` cannot resolve a relative path in
+`types`. It reports TS2688 and then no other error.
+
+### `vite.config.ts` has a program of its own
+
+The types of `vite.config.ts` load `@vitest/browser`. Its `toHaveTextContent` conflicts with the
+one from `@testing-library/jest-dom` that your tests use. The type checker keeps the declaration
+that it reads first, and `vize check` and `vue-tsc` read them in a different order. So
+`tsconfig.json` does not include `vite.config.ts`. `tsconfig.vite.json` checks it instead, and the
+`typecheck` script runs both. Do not add `vite.config.ts` to the `include` of `tsconfig.json`.
+
+If your module imports an `.svg?component` file, add `vite-svg-loader` to `types`. The template
+does this. Without `vite.config.ts` in the program, no other file brings its declarations.
 
 ### `useUnknownInCatchVariables: false`
 

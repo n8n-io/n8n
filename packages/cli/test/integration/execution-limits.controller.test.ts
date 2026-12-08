@@ -1,19 +1,19 @@
 import { ExecutionLimitsService } from '@n8n/backend-module-execution-limits';
-import { testDb } from '@n8n/backend-test-utils';
+import { createTeamProject, getPersonalProject, testDb } from '@n8n/backend-test-utils';
 import { LICENSE_FEATURES } from '@n8n/constants';
 import type { User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
+import { randomUUID } from 'node:crypto';
 
 import { cleanupRolesAndScopes, createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
 import { createAdmin, createMember, createOwner, createUser } from '@test-integration/db/users';
 import * as utils from '@test-integration/utils';
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['execution-limits', 'project'],
+	endpointGroups: ['execution-limits'],
 	modules: ['execution-limits'],
-	enabledFeatures: [LICENSE_FEATURES.EXECUTION_LIMITS, LICENSE_FEATURES.PROJECT_ROLE_ADMIN],
-	quotas: { 'quota:maxTeamProjects': -1 },
+	enabledFeatures: [LICENSE_FEATURES.EXECUTION_LIMITS],
 });
 
 const INSTANCE_PATH = '/execution-limits/instance';
@@ -53,7 +53,7 @@ beforeAll(async () => {
 });
 
 afterEach(async () => {
-	await testDb.truncate(['Settings', 'ExecutionLimitAudit', 'ProjectExecutionLimit']);
+	await testDb.truncate(['Settings', 'ExecutionLimitAudit']);
 	await instanceUsageTable().clear();
 });
 
@@ -186,25 +186,6 @@ describe('Internal API /rest/execution-limits/instance', () => {
 			).statusCode,
 		).toBe(403);
 	});
-
-	test('applies defaultProjectMaxExecutions set via PUT to a newly created team project', async () => {
-		const updateResponse = await testServer.authAgentFor(owner).put(INSTANCE_PATH).send({
-			periodUnit: 'month',
-			maxExecutions: 10_000,
-			defaultProjectMaxExecutions: 250,
-		});
-		expect(updateResponse.statusCode).toBe(200);
-
-		const createProjectResponse = await testServer
-			.authAgentFor(owner)
-			.post('/projects')
-			.send({ name: 'Team With Default Limit' });
-		expect(createProjectResponse.statusCode).toBe(200);
-
-		const projectId = createProjectResponse.body.data.id as string;
-		const limits = await Container.get(ExecutionLimitsService).getProjectLimits([projectId]);
-		expect(limits).toEqual([{ projectId, maxExecutions: 250 }]);
-	});
 });
 
 describe('Internal API /rest/execution-limits/instance/usage', () => {
@@ -274,5 +255,285 @@ describe('Internal API /rest/execution-limits/instance/usage', () => {
 		testServer.license.disable(LICENSE_FEATURES.EXECUTION_LIMITS);
 
 		expect((await testServer.authAgentFor(owner).get(USAGE_PATH)).statusCode).toBe(403);
+	});
+});
+
+describe('Internal API /rest/execution-limits/projects/.../usage', () => {
+	const PROJECT_LIST_PATH = '/execution-limits/projects/usage';
+	const projectUsagePath = (projectId: string) => `/execution-limits/projects/${projectId}/usage`;
+
+	const dataSource = () => Container.get(DataSource);
+
+	/** Inserts a policy, assigns it to the project, and returns the policy ID. */
+	const givePolicy = async (
+		projectId: string,
+		policy: {
+			name: string | null;
+			periodUnit: 'day' | 'week' | 'month';
+			maxExecutions: number | null;
+		},
+	) => {
+		const id = randomUUID();
+		await dataSource()
+			.getRepository('ExecutionLimitPolicy')
+			.insert({ id, ...policy });
+		await dataSource()
+			.getRepository('ExecutionLimitPolicyAssignment')
+			.insert({ policyId: id, projectId });
+		return id;
+	};
+
+	const countProjectToday = async (projectId: string, startedCount: number) => {
+		await dataSource()
+			.getRepository('ExecutionLimitUsage')
+			.insert({
+				projectId,
+				day: new Date().toISOString().slice(0, 10),
+				entityType: 'workflow',
+				startedCount,
+				blockedCount: 0,
+			});
+	};
+
+	// A frozen clock keeps the inserted day and the queried period in the same period.
+	beforeEach(() => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+	});
+
+	afterEach(async () => {
+		vi.useRealTimers();
+		// The delete of a policy also deletes its assignments.
+		await dataSource().getRepository('ExecutionLimitPolicy').delete({});
+		await dataSource().getRepository('ExecutionLimitUsage').clear();
+	});
+
+	describe('GET /projects/:projectId/usage', () => {
+		test('reads the usage of a project against its named policy', async () => {
+			const project = await createTeamProject();
+			const policyId = await givePolicy(project.id, {
+				name: 'Team',
+				periodUnit: 'week',
+				maxExecutions: 50,
+			});
+			await countProjectToday(project.id, 12);
+
+			const response = await testServer.authAgentFor(owner).get(projectUsagePath(project.id));
+
+			expect(response.statusCode).toBe(200);
+			expect(response.body.data).toEqual({
+				projectId: project.id,
+				periodUnit: 'week',
+				periodStart: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+				resetsAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T00:00:00\.000Z$/),
+				maxExecutions: 50,
+				workflowExecutions: 12,
+				remaining: 38,
+				source: 'policy',
+				policyId,
+				policyName: 'Team',
+			});
+		});
+
+		test('returns source project with a null policy ID and name for a project with its own limits', async () => {
+			const project = await createTeamProject();
+			await givePolicy(project.id, {
+				name: null,
+				periodUnit: 'day',
+				maxExecutions: 5,
+			});
+
+			const response = await testServer.authAgentFor(owner).get(projectUsagePath(project.id));
+
+			expect(response.body.data).toMatchObject({
+				source: 'project',
+				policyId: null,
+				policyName: null,
+				maxExecutions: 5,
+			});
+		});
+
+		test('returns 200 with source none, the project ID and null for every other field for a project with no policy', async () => {
+			const project = await createTeamProject();
+
+			const response = await testServer.authAgentFor(owner).get(projectUsagePath(project.id));
+
+			expect(response.statusCode).toBe(200);
+			expect(response.body.data).toEqual({
+				periodUnit: null,
+				periodStart: null,
+				resetsAt: null,
+				maxExecutions: null,
+				workflowExecutions: null,
+				remaining: null,
+				projectId: project.id,
+				source: 'none',
+				policyId: null,
+				policyName: null,
+			});
+		});
+
+		test('returns 404 to an owner for an unknown project and 400 for a personal project', async () => {
+			const unknown = await testServer.authAgentFor(owner).get(projectUsagePath('unknown'));
+			const personal = await testServer
+				.authAgentFor(owner)
+				.get(projectUsagePath((await getPersonalProject(member)).id));
+
+			expect(unknown.statusCode).toBe(404);
+			expect(personal.statusCode).toBe(400);
+		});
+
+		test('allows a project admin to read their project and rejects them for another project with 403', async () => {
+			const projectAdmin = await createMember();
+			const own = await createTeamProject(undefined, projectAdmin);
+			const other = await createTeamProject();
+
+			const ownResponse = await testServer.authAgentFor(projectAdmin).get(projectUsagePath(own.id));
+			const otherResponse = await testServer
+				.authAgentFor(projectAdmin)
+				.get(projectUsagePath(other.id));
+
+			expect(ownResponse.statusCode).toBe(200);
+			expect(otherResponse.statusCode).toBe(403);
+		});
+
+		test('rejects a member and a caller with only the global executionLimit:read scope with 403', async () => {
+			const project = await createTeamProject();
+
+			const memberResponse = await testServer
+				.authAgentFor(member)
+				.get(projectUsagePath(project.id));
+			const readOnlyResponse = await testServer
+				.authAgentFor(readOnlyUser)
+				.get(projectUsagePath(project.id));
+
+			expect(memberResponse.statusCode).toBe(403);
+			expect(readOnlyResponse.statusCode).toBe(403);
+		});
+
+		test('rejects unauthenticated requests with 401, and requests with 403 when the license feature is disabled', async () => {
+			const project = await createTeamProject();
+
+			expect((await testServer.authlessAgent.get(projectUsagePath(project.id))).statusCode).toBe(
+				401,
+			);
+
+			testServer.license.disable(LICENSE_FEATURES.EXECUTION_LIMITS);
+			expect(
+				(await testServer.authAgentFor(owner).get(projectUsagePath(project.id))).statusCode,
+			).toBe(403);
+		});
+	});
+
+	describe('GET /projects/usage', () => {
+		test('lists only projects with a policy, sorted by project ID, with different periods, an unlimited policy, and the source of each limit', async () => {
+			const [weekly, unlimited, own] = [
+				await createTeamProject(),
+				await createTeamProject(),
+				await createTeamProject(),
+			];
+			await createTeamProject();
+			const weeklyPolicy = await givePolicy(weekly.id, {
+				name: 'Weekly',
+				periodUnit: 'week',
+				maxExecutions: 50,
+			});
+			const unlimitedPolicy = await givePolicy(unlimited.id, {
+				name: 'Unlimited',
+				periodUnit: 'month',
+				maxExecutions: null,
+			});
+			await givePolicy(own.id, { name: null, periodUnit: 'day', maxExecutions: 5 });
+			await countProjectToday(weekly.id, 7);
+
+			const response = await testServer.authAgentFor(owner).get(PROJECT_LIST_PATH);
+
+			expect(response.statusCode).toBe(200);
+			expect(response.body.data.count).toBe(3);
+			const items: Array<{ projectId: string }> = response.body.data.data;
+			expect(items.map(({ projectId }) => projectId)).toEqual(
+				[weekly.id, unlimited.id, own.id].sort(),
+			);
+			const byId = new Map(items.map((item) => [item.projectId, item]));
+			expect(byId.get(weekly.id)).toMatchObject({
+				periodUnit: 'week',
+				maxExecutions: 50,
+				workflowExecutions: 7,
+				remaining: 43,
+				source: 'policy',
+				policyId: weeklyPolicy,
+				policyName: 'Weekly',
+			});
+			expect(byId.get(unlimited.id)).toMatchObject({
+				periodUnit: 'month',
+				maxExecutions: null,
+				remaining: null,
+				workflowExecutions: 0,
+				source: 'policy',
+				policyId: unlimitedPolicy,
+				policyName: 'Unlimited',
+			});
+			expect(byId.get(own.id)).toMatchObject({
+				periodUnit: 'day',
+				maxExecutions: 5,
+				source: 'project',
+				policyId: null,
+				policyName: null,
+			});
+			// Each project resets at the end of the period of its own policy.
+			const now = new Date();
+			const nextMonday = new Date(
+				Date.UTC(
+					now.getUTCFullYear(),
+					now.getUTCMonth(),
+					now.getUTCDate() + 7 - ((now.getUTCDay() + 6) % 7),
+				),
+			);
+			const nextMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+			expect(byId.get(weekly.id)).toHaveProperty('resetsAt', nextMonday.toISOString());
+			expect(byId.get(unlimited.id)).toHaveProperty('resetsAt', nextMonth.toISOString());
+		});
+
+		test('returns the page that skip and take select, with the count of all projects', async () => {
+			const projects = [
+				await createTeamProject(),
+				await createTeamProject(),
+				await createTeamProject(),
+			];
+			for (const project of projects) {
+				await givePolicy(project.id, { name: null, periodUnit: 'month', maxExecutions: 10 });
+			}
+			const sortedIds = projects.map(({ id }) => id).sort();
+
+			const response = await testServer
+				.authAgentFor(owner)
+				.get(PROJECT_LIST_PATH)
+				.query({ skip: 1, take: 1 });
+
+			expect(response.statusCode).toBe(200);
+			expect(response.body.data.count).toBe(3);
+			expect(
+				response.body.data.data.map(({ projectId }: { projectId: string }) => projectId),
+			).toEqual([sortedIds[1]]);
+		});
+
+		test('allows a caller with the global read scope and rejects a project admin and a member with 403', async () => {
+			const projectAdmin = await createMember();
+			await createTeamProject(undefined, projectAdmin);
+
+			expect((await testServer.authAgentFor(readOnlyUser).get(PROJECT_LIST_PATH)).statusCode).toBe(
+				200,
+			);
+			expect((await testServer.authAgentFor(projectAdmin).get(PROJECT_LIST_PATH)).statusCode).toBe(
+				403,
+			);
+			expect((await testServer.authAgentFor(member).get(PROJECT_LIST_PATH)).statusCode).toBe(403);
+		});
+
+		test('rejects unauthenticated requests with 401, and requests with 403 when the license feature is disabled', async () => {
+			expect((await testServer.authlessAgent.get(PROJECT_LIST_PATH)).statusCode).toBe(401);
+
+			testServer.license.disable(LICENSE_FEATURES.EXECUTION_LIMITS);
+			expect((await testServer.authAgentFor(owner).get(PROJECT_LIST_PATH)).statusCode).toBe(403);
+		});
 	});
 });

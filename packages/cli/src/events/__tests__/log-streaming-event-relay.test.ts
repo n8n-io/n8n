@@ -321,7 +321,7 @@ describe('LogStreamingEventRelay', () => {
 					tags: 1,
 				},
 				// Telemetry-only; must not appear in the audit payload below.
-				credentialExportPolicy: 'expression-values-only',
+				credentialExportPolicy: 'expressions-and-settings',
 				includeArchived: false,
 			};
 
@@ -4835,6 +4835,14 @@ describe('LogStreamingEventRelay', () => {
 			direction: 'promote',
 			environmentScope: 'instance',
 		} as const;
+		const projectLink = {
+			environmentId: 'env-2',
+			environmentName: 'Orders',
+			direction: 'promote',
+			projectId: 'project-1',
+			instanceEnvironmentId: 'env-1',
+			commitSha: 'a'.repeat(40),
+		} as const;
 
 		it('should log provider and environment changes without telemetry-only fields', () => {
 			eventService.emit('promotion-provider-created', {
@@ -4863,6 +4871,10 @@ describe('LogStreamingEventRelay', () => {
 				changedFields: ['provider'],
 			});
 			eventService.emit('promotion-environment-deleted', { user: user(), ...environment });
+			eventService.emit('promotion-environment-project-linked', {
+				user: user(),
+				...projectLink,
+			});
 
 			expect(vi.mocked(eventBus.sendAuditEvent).mock.calls.map(([event]) => event)).toEqual([
 				{
@@ -4888,6 +4900,10 @@ describe('LogStreamingEventRelay', () => {
 				{
 					eventName: 'n8n.audit.promotions.environment.deleted',
 					payload: { ...redactedUser, ...environment },
+				},
+				{
+					eventName: 'n8n.audit.promotions.environment.project-linked',
+					payload: { ...redactedUser, ...projectLink },
 				},
 			]);
 		});
@@ -5154,6 +5170,17 @@ describe('LogStreamingEventRelay', () => {
 					auditName: 'n8n.audit.promotions.environment.deleted',
 					payload: environment,
 				},
+				{
+					event: 'promotion-environment-project-linked',
+					auditName: 'n8n.audit.promotions.environment.project-linked',
+					payload: {
+						user,
+						environmentId: 'env-1',
+						environmentName: 'Orders',
+						direction: 'apply',
+						projectId: 'project-1',
+					},
+				},
 			]);
 		});
 
@@ -5367,7 +5394,7 @@ describe('LogStreamingEventRelay', () => {
 							variables: 0,
 							tags: 0,
 						},
-						credentialExportPolicy: 'expression-values-only',
+						credentialExportPolicy: 'expressions-and-settings',
 						includeArchived: false,
 					},
 				},

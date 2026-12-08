@@ -2,7 +2,8 @@
 import { useRolesStore } from '@n8n/stores/roles.store';
 import { useUsersStore } from '@n8n/stores/users.store';
 import type { RoleMember } from '@n8n/api-types';
-import { N8nLoading, N8nTableBase, N8nText, N8nUserInfo } from '@n8n/design-system';
+import { N8nTableBase, N8nText, N8nUserInfo } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { useAsyncState } from '@vueuse/core';
 import { computed, watch } from 'vue';

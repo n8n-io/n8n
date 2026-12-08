@@ -99,11 +99,11 @@ import {
 	SLACK_NODE_TYPE,
 	STICKY_NODE_TYPE,
 	SWITCH_NODE_TYPE,
-	VIEWS,
 	WAIT_NODE_TYPE,
 	WEBHOOK_NODE_TYPE,
 	EnterpriseEditionFeature,
 } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { STORES } from '@n8n/stores';
 import { useSettingsStore } from '@n8n/stores/settings.store';

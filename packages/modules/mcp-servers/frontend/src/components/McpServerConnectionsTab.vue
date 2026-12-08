@@ -10,14 +10,12 @@ import {
 	N8nAvatar,
 	N8nBadge,
 	N8nButton,
-	N8nDataTableServer,
 	N8nEmptyState,
-	N8nLoading,
 	N8nText,
 	N8nTimeAgo,
 	N8nTooltip,
-	type TableHeader,
 } from '@n8n/design-system';
+import { N8nDataTableServer, N8nLoading, type TableHeader } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, ref, useId } from 'vue';
@@ -285,7 +283,7 @@ const removeDescription = computed(() => {
 								:aria-describedby="!canShare ? shareDisabledReasonId : undefined"
 								data-test-id="mcp-server-connections-share"
 								data-attr="mcp-server-connections-share"
-								@click="copyShareLink(server)"
+								@click="copyShareLink(server, 'connections_tab')"
 							/>
 						</N8nTooltip>
 					</div>
