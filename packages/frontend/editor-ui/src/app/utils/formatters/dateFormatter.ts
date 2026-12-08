@@ -27,7 +27,7 @@ export function convertToDisplayDate(
 	date: string;
 	time: string;
 } {
-	const parsedDate = fullDate === '' ? new Date() : new Date(fullDate);
+	const parsedDate = fullDate || fullDate === 0 ? new Date(fullDate) : new Date();
 	const mask = `mmm d${
 		parsedDate.getFullYear() === new Date().getFullYear() ? '' : ', yyyy'
 	}#HH:MM:ss`;
