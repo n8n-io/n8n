@@ -40,7 +40,7 @@ const kafkaProperties = (compression: INodeProperties): INodeProperties[] => [
 	},
 ];
 
-// Copy of 4 parameters of packages/nodes-base/nodes/Kafka/v1/KafkaV1.node.ts.
+// Reduced copy of 4 parameters of packages/nodes-base/nodes/Kafka/v1/KafkaV1.node.ts.
 export const kafkaV1 = describeNodeType(
 	1,
 	kafkaProperties({
@@ -51,7 +51,8 @@ export const kafkaV1 = describeNodeType(
 	}),
 );
 
-// Copy of 4 parameters of packages/nodes-base/nodes/Kafka/v2/KafkaV2.node.ts.
+// Reduced copy of 4 parameters of packages/nodes-base/nodes/Kafka/v2/KafkaV2.node.ts.
+// The compression list is a subset: 3 of the 5 options.
 export const kafkaV2 = describeNodeType(
 	2,
 	kafkaProperties({

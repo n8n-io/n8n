@@ -1,8 +1,12 @@
-import type { InstanceAiNodeVersionChange } from '@n8n/api-types';
+import type {
+	InstanceAiNodeVersionChange,
+	InstanceAiNodeVersionChangesResult,
+	InstanceAiNodeVersionOutcome,
+} from '@n8n/api-types';
 import { isRecord } from '@n8n/utils/is-record';
 import { DEFAULT_PLACEHOLDER, redactText } from '@n8n/utils/redaction/redact-text';
 import { isSensitiveKey } from '@n8n/utils/redaction/sensitive-key';
-import type { WorkflowJSON } from '@n8n/workflow-sdk';
+import type { NodeJSON, WorkflowJSON } from '@n8n/workflow-sdk';
 import { NodeHelpers, type INode, type INodeParameters } from 'n8n-workflow';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -14,9 +18,9 @@ const MAX_TEXT_LENGTH = 120;
 const MAX_OUTCOMES = 50;
 /** Bounds the cost of the secret scan of one value. */
 const MAX_SCAN_LENGTH = 16_000;
+/** Characters that the secret scan reads in one save. Bounds the scan time of one save. */
+const MAX_SCAN_TOTAL = 100_000;
 
-type NodeJSON = WorkflowJSON['nodes'][number];
-type Outcome = InstanceAiNodeVersionChange['outcomes'][number];
 type ParameterPath = Array<string | number>;
 
 const isParameters = (value: unknown): value is INodeParameters => isRecord(value);
@@ -28,13 +32,11 @@ const isBlank = (value: unknown) =>
 	value === undefined ||
 	(typeof value === 'object' && Object.keys(value).length === 0);
 
-function shorten(text: string): string {
-	if (text.length <= MAX_TEXT_LENGTH) return text;
-	// Do not cut a surrogate pair.
-	const code = text.charCodeAt(MAX_TEXT_LENGTH - 1);
-	const end = code >= 0xd800 && code <= 0xdbff ? MAX_TEXT_LENGTH - 1 : MAX_TEXT_LENGTH;
-	return `${text.slice(0, end)}...`;
-}
+/** Cuts a text at `limit`. The cut does not leave the first half of a surrogate pair. */
+const cut = (text: string, limit: number) => text.slice(0, limit).replace(/[\uD800-\uDBFF]$/, '');
+
+const shorten = (text: string) =>
+	text.length <= MAX_TEXT_LENGTH ? text : `${cut(text, MAX_TEXT_LENGTH)}...`;
 
 /** Reads each segment as one key, because a parameter name can contain a dot. */
 function valueAtPath(root: unknown, path: ParameterPath): unknown {
@@ -59,15 +61,18 @@ const isSensitiveRow = (row: unknown) =>
 
 /**
  * Returns a boolean, or the masked text of a value.
- * `root` is the parameter object that holds the value at `path`.
+ * `root` holds the row of a nested value. The function reads it only for a path of 2 or more
+ * segments.
  */
 function formatValue(
 	value: unknown,
 	path: ParameterPath,
 	root: unknown,
 	passwordNames: Set<string>,
+	scanBudget: { left: number },
 ): string | boolean {
-	// A path that ends in an index is an entry of a list, so the name before the index counts.
+	// The helper gives no path that ends in an index today. If it does, the name before the index
+	// counts.
 	const leaf = path.findLast((segment): segment is string => typeof segment === 'string') ?? '';
 	const isNested = path.length > 1;
 
@@ -83,6 +88,8 @@ function formatValue(
 	// A top-level secret has the password flag, and `nodeCredentialType` holds no secret.
 	if (isNested && isSensitiveKey(leaf)) return DEFAULT_PLACEHOLDER;
 
+	// `redactDeep` from `@n8n/utils` does not fit: it also masks a boolean, and it has no rule for
+	// password names or rows.
 	// `JSON.stringify` returns `undefined` for a value that is `undefined`.
 	const text =
 		typeof value === 'string'
@@ -97,32 +104,36 @@ function formatValue(
 					}),
 				);
 
-	// The text after the limit is dropped. A masked span shrinks, so an unscanned tail could
-	// move into the visible part.
-	return shorten(redactText(text.slice(0, MAX_SCAN_LENGTH)).text);
+	// The function drops the text after the limit. A masked span shrinks, so an unscanned tail
+	// could move into the visible part.
+	const scanned = cut(text, MAX_SCAN_LENGTH);
+	scanBudget.left -= scanned.length;
+	return shorten(redactText(scanned).text);
 }
 
 /**
- * Returns what a node version change did to each setting, for each node whose version changed
- * in this save. The return value is the set of result fields, so it is empty when no node
- * changed version.
+ * Returns one entry for each node whose version changed in this save, when the save can compare
+ * the two versions (same node type, both versions installed). An entry lists the values that did
+ * not carry over, the defaults that changed and the values that the model mapped. Past the
+ * limits, `outcomesOmitted` counts the rows that are not listed.
+ * The return value is the set of result fields, so it is empty when no entry exists.
  */
 export function collectNodeVersionChanges(
 	workflow: WorkflowJSON,
 	savedWorkflow: WorkflowJSON | undefined,
 	context: Pick<InstanceAiContext, 'nodeTypesProvider' | 'logger'>,
-): { nodeVersionChanges?: InstanceAiNodeVersionChange[] } {
+): InstanceAiNodeVersionChangesResult {
 	const nodeTypes = context.nodeTypesProvider;
 	if (!savedWorkflow || !nodeTypes) return {};
 
 	const findCounterpart = counterpartFinder(savedWorkflow);
-	const builtNodes = workflow.nodes ?? [];
-	const builtIds = new Set(builtNodes.map((node) => node.id));
+	const builtIds = new Set(workflow.nodes.map((node) => node.id));
 	const pairedSavedNodes = new Set<NodeJSON>();
 	const nodeVersionChanges: InstanceAiNodeVersionChange[] = [];
 	let outcomeCount = 0;
+	const scanBudget = { left: MAX_SCAN_TOTAL };
 
-	for (const node of builtNodes) {
+	for (const node of workflow.nodes) {
 		const saved = findCounterpart(node);
 		if (!saved) continue;
 		// A new node can take the name of a renamed node. The save keeps the id on the renamed node.
@@ -179,12 +190,15 @@ export function collectNodeVersionChanges(
 				...to.properties,
 			]);
 			const builtParameters = isRecord(node.parameters) ? node.parameters : {};
-			const outcomes: Outcome[] = [];
+			const outcomes: InstanceAiNodeVersionOutcome[] = [];
 			let outcomesOmitted = 0;
-			// Past the limit, a row is counted and its values are not formatted.
-			const addOutcome = (makeOutcome: () => Outcome) => {
-				if (outcomeCount + outcomes.length < MAX_OUTCOMES) outcomes.push(makeOutcome());
-				else outcomesOmitted++;
+			// Past a limit, the function counts a row and does not format its values.
+			const addOutcome = (makeOutcome: () => InstanceAiNodeVersionOutcome) => {
+				if (outcomeCount + outcomes.length < MAX_OUTCOMES && scanBudget.left > 0) {
+					outcomes.push(makeOutcome());
+				} else {
+					outcomesOmitted++;
+				}
 			};
 
 			for (const { name, path, displayName, value } of setAside) {
@@ -196,26 +210,29 @@ export function collectNodeVersionChanges(
 					// Two nested values can share a label, so a nested row shows its full name.
 					label: shorten(path.length === 1 ? displayName : name),
 					// The default strip can remove a row name, so read the row from the stored parameters.
-					oldValue: formatValue(value, path, storedParameters, passwordNames),
+					oldValue: formatValue(value, path, storedParameters, passwordNames, scanBudget),
 					...(isBlank(written)
 						? {}
-						: { newValue: formatValue(written, path, builtParameters, passwordNames) }),
+						: {
+								newValue: formatValue(written, path, builtParameters, passwordNames, scanBudget),
+							}),
 				}));
 			}
 
 			for (const { name, displayName, oldDefault, newDefault } of changedDefaults) {
 				const written = Object.hasOwn(builtParameters, name) ? builtParameters[name] : undefined;
-				if (written !== undefined && isDeepStrictEqual(written, oldDefault)) continue;
+				if (isDeepStrictEqual(written, oldDefault)) continue;
 				addOutcome(() => ({
 					kind: 'changedDefault',
 					parameter: shorten(name),
 					label: shorten(displayName),
-					oldValue: formatValue(oldDefault, [name], storedParameters, passwordNames),
+					oldValue: formatValue(oldDefault, [name], storedParameters, passwordNames, scanBudget),
 					newValue: formatValue(
 						written === undefined ? newDefault : written,
 						[name],
 						builtParameters,
 						passwordNames,
+						scanBudget,
 					),
 				}));
 			}

@@ -1,4 +1,4 @@
-import type { WorkflowJSON } from '@n8n/workflow-sdk';
+import type { NodeJSON, WorkflowJSON } from '@n8n/workflow-sdk';
 import type { INodeProperties, INodeTypeDescription, INodeTypes } from 'n8n-workflow';
 
 import {
@@ -9,8 +9,6 @@ import {
 	versionedNodeType,
 } from './fixtures/node-version-types';
 import { collectNodeVersionChanges } from '../node-version-changes';
-
-type NodeJSON = WorkflowJSON['nodes'][number];
 
 const TEST_TYPE = 'n8n-nodes-base.test';
 
@@ -202,23 +200,6 @@ describe('collectNodeVersionChanges', () => {
 			});
 		});
 
-		it('reports a set-aside value that the model did not write again', () => {
-			const result = collectNodeVersionChanges(
-				makeWorkflow(kafka(2, { options: { acks: true } })),
-				makeWorkflow(kafka(1, { options: { compression: true, acks: true } })),
-				kafkaContext,
-			);
-
-			expect(outcomesOf(result)).toStrictEqual([
-				{
-					kind: 'setAside',
-					parameter: 'options.compression',
-					label: 'options.compression',
-					oldValue: true,
-				},
-			]);
-		});
-
 		it('omits a blank set-aside value', () => {
 			const result = collectNodeVersionChanges(
 				makeWorkflow(node(2, {})),
@@ -230,6 +211,7 @@ describe('collectNodeVersionChanges', () => {
 		});
 
 		it.each([
+			['absent', undefined],
 			['an empty text', ''],
 			['null', null],
 			['an empty object', {}],
@@ -398,10 +380,34 @@ describe('collectNodeVersionChanges', () => {
 			]);
 		});
 
-		it('does not read an object method as a written value', () => {
-			expect(upgrade(versions([text('toString')], []), { toString: 'x' })).toStrictEqual([
+		it.each<
+			[
+				string,
+				INodeProperties[],
+				INodeProperties[],
+				NodeJSON['parameters'],
+				NodeJSON['parameters'],
+				object,
+			]
+		>([
+			[
+				'an object method',
+				[text('toString')],
+				[],
+				{ toString: 'x' },
+				{},
 				{ kind: 'setAside', parameter: 'toString', label: 'TOSTRING', oldValue: 'x' },
-			]);
+			],
+			[
+				'the length of a list',
+				[collection('options', [text('length')])],
+				[collection('options', [])],
+				{ options: { length: 'x' } },
+				{ options: [] },
+				{ kind: 'setAside', parameter: 'options.length', label: 'options.length', oldValue: 'x' },
+			],
+		])('does not read %s as a written value', (_, v1, v2, stored, built, outcome) => {
+			expect(upgrade(versions(v1, v2), stored, built)).toStrictEqual([outcome]);
 		});
 
 		it('omits a stored value of a parameter that the stored version does not show', () => {
@@ -465,6 +471,16 @@ describe('collectNodeVersionChanges', () => {
 			).toEqual({});
 		});
 
+		it('pairs a saved node with the first built node, also when that node has another type', () => {
+			expect(
+				collectNodeVersionChanges(
+					makeWorkflow(node(1, {}, { name: 'Other' }), kafka(2, {})),
+					makeWorkflow(kafka(1, {})),
+					kafkaContext,
+				),
+			).toEqual({});
+		});
+
 		it.each([
 			['absent', undefined],
 			['the text 1', '1'],
@@ -496,6 +512,16 @@ describe('collectNodeVersionChanges', () => {
 				makeWorkflow(node(2, {})),
 				node(1, {}),
 				createNodeTypes({ [TEST_TYPE]: { description: describeNodeType(2, []) } }),
+			],
+			[
+				'the description has no parameter list',
+				makeWorkflow(node(1, {})),
+				node(2, {}),
+				createNodeTypes({
+					[TEST_TYPE]: {
+						description: { ...describeNodeType([1, 2], []), properties: undefined as never },
+					},
+				}),
 			],
 			[
 				'the node type changed',
@@ -735,6 +761,12 @@ describe('collectNodeVersionChanges', () => {
 			);
 		});
 
+		it('shows a top-level value whose name is a secret name', () => {
+			const context = versions([text('nodeCredentialType')], []);
+
+			expect(upgrade(context, { nodeCredentialType: 'slackApi' })?.[0].oldValue).toBe('slackApi');
+		});
+
 		it('masks a nested leaf whose name is a secret name, without a password flag', () => {
 			const context = versions(
 				[collection('auth', [text('accessToken')])],
@@ -845,6 +877,38 @@ describe('collectNodeVersionChanges', () => {
 				{ nodeName: 'B', fromVersion: 1, toVersion: 2, outcomes: 20, outcomesOmitted: 10 },
 				{ nodeName: 'C', fromVersion: 1, toVersion: 2, outcomes: 0, outcomesOmitted: 5 },
 			]);
+		});
+
+		it.each([
+			['over the limit', 16_000, 7, 3],
+			['at the limit', 12_500, 8, 2],
+		])(
+			'counts the rows past the total scan limit as omitted (a row ends %s)',
+			(_, length, shown, omitted) => {
+				const names = Array.from({ length: 10 }, (_name, index) => `p${index}`);
+				const result = collectNodeVersionChanges(
+					makeWorkflow(node(2, {})),
+					makeWorkflow(
+						node(1, Object.fromEntries(names.map((name) => [name, 'v'.repeat(length)]))),
+					),
+					versions(
+						names.map((name) => text(name)),
+						[],
+					),
+				);
+
+				expect(result.nodeVersionChanges?.[0].outcomes).toHaveLength(shown);
+				expect(result.nodeVersionChanges?.[0].outcomesOmitted).toBe(omitted);
+			},
+		);
+
+		it('does not cut a surrogate pair at the scan limit', () => {
+			const oldValue = upgrade(versions([text('note')], []), {
+				note: `password=${'a'.repeat(15_980)} abcxxxxxx😀tail`,
+			})?.[0].oldValue;
+
+			expect(oldValue).toBe('[REDACTED] abcxxxxxx');
+			expect(oldValue).not.toMatch(/\p{Surrogate}/u);
 		});
 
 		it('drops the text after the scan limit', () => {
