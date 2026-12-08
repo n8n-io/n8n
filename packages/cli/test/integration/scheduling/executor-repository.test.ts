@@ -1805,6 +1805,22 @@ describe('ScheduledTaskRepository executor methods', () => {
 			expect((await reload(task.id)).missedAfter!.getTime()).toBe(missedAfter.getTime());
 		});
 
+		it('gives an overdue live row a future deadline when the update runs late in a long transaction', async () => {
+			const dbNow = await taskRepository.readDbTime();
+			const task = await createTask({
+				runAt: past(),
+				missedAfter: new Date(dbNow.getTime() + 60_000),
+			});
+
+			await dataSource.transaction(async (manager) => {
+				await sleep(1500);
+				await taskRepository.updateMissedAfterForJobs(manager, [job.id], 1);
+			});
+
+			const after = await taskRepository.readDbTime();
+			expect((await reload(task.id)).missedAfter!.getTime()).toBeGreaterThan(after.getTime());
+		});
+
 		it('leaves a row with no deadline without one', async () => {
 			const task = await createTask({ missedAfter: null });
 
