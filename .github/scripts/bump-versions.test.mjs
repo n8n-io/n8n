@@ -17,7 +17,20 @@ import {
 	markAllPackagesDirty,
 	propagateDirtyTransitively,
 	computeNewVersion,
+	isProductVersionedPackage,
 } from './bump-versions.mjs';
+
+it('leaves npm-owned versions unchanged in the product release', () => {
+	const productVersioned = [
+		{ name: 'n8n-monorepo', path: '/repo', private: true },
+		{ name: 'n8n', path: '/repo/packages/cli', private: true },
+		{ name: '@n8n/workflow-sdk', path: '/repo/packages/@n8n/workflow-sdk', private: false },
+		{ name: '@n8n/internal', path: '/repo/packages/@n8n/internal', private: false },
+	]
+		.filter((pkg) => isProductVersionedPackage(pkg, '/repo'))
+		.map(({ name }) => name);
+	assert.deepEqual(productVersioned, ['n8n-monorepo', 'n8n', '@n8n/internal']);
+});
 
 describe('markAllPackagesDirty', () => {
 	it('marks every package dirty', () => {

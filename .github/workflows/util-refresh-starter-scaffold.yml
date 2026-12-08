@@ -1,18 +1,12 @@
 # n8n-nodes-starter is the committed output of `n8n-node new`. It has no scaffold
-# logic of its own. This workflow runs after every n8n release, which is when
-# `@n8n/node-cli` reaches npm, installs that CLI into a checkout of the starter,
+# logic of its own. After a manual npm release, dispatch this workflow to install
+# the latest `@n8n/node-cli` into a checkout of the starter,
 # regenerates the scaffold with it, and opens a PR on the starter when anything
 # changed. The starter's own CI is the check on that PR.
 
 name: 'Util: Refresh starter scaffold'
 
 on:
-  # The release run moves the `latest` dist-tag of `@n8n/node-cli` before it
-  # completes, so `npm view @n8n/node-cli@latest` is current here. A beta
-  # release leaves `latest` alone and the version gate below skips the run.
-  workflow_run: # zizmor: ignore[dangerous-triggers] nothing from the triggering run is checked out or reaches a shell
-    workflows: ['Release: Publish']
-    types: [completed]
   workflow_dispatch:
     inputs:
       force:
@@ -23,7 +17,7 @@ on:
 permissions:
   contents: read
 
-# Both triggers push the same fixed branch on n8n-nodes-starter. Queue runs
+# All runs push the same fixed branch on n8n-nodes-starter. Queue runs
 # instead of cancelling: a cancelled run can leave a half-pushed branch.
 concurrency:
   group: refresh-starter-scaffold
@@ -32,11 +26,7 @@ concurrency:
 jobs:
   refresh:
     name: Refresh n8n-nodes-starter scaffold
-    if: |
-      github.repository == 'n8n-io/n8n' &&
-      (github.event_name == 'workflow_dispatch' ||
-       (github.event.workflow_run.conclusion == 'success' &&
-        github.event.workflow_run.event == 'pull_request'))
+    if: github.repository == 'n8n-io/n8n'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # Every write goes through the scoped app token below, so the job's own
@@ -86,7 +76,7 @@ jobs:
         id: gate
         working-directory: starter
         env:
-          FORCE: ${{ github.event_name == 'workflow_dispatch' && inputs.force == true }}
+          FORCE: ${{ inputs.force == true }}
         run: |
           LATEST="$(npm view @n8n/node-cli@latest version)"
           LOCKED="$(node -p "require('./package-lock.json').packages['node_modules/@n8n/node-cli']?.version ?? ''")"
@@ -163,7 +153,7 @@ jobs:
 
             Review the diff. The CI of this repository is the check.
 
-            Triggered by: ${{ github.event.workflow_run.html_url || 'manual dispatch' }}
+            Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
             _Opened automatically by `util-refresh-starter-scaffold.yml` in n8n-io/n8n._
           branch: refresh-scaffold

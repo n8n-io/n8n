@@ -42,52 +42,6 @@ jobs:
         id: determine-info
         run: node .github/scripts/determine-version-info.mjs
 
-  publish-to-npm:
-    name: Publish to NPM
-    needs: [determine-version-info]
-    runs-on: ubuntu-latest
-    if: github.event.pull_request.merged == true
-    timeout-minutes: 30
-    environment: npm
-    permissions:
-      id-token: write
-    env:
-      NPM_CONFIG_PROVENANCE: true
-      RELEASE: ${{ needs.determine-version-info.outputs.version }} # Used by Vite build process
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup and Build
-        uses: ./.github/actions/setup-nodejs
-        env:
-          N8N_FAIL_ON_POPULARITY_FETCH_ERROR: true
-          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-
-      - name: Dry-run publishing
-        run: |
-          "$PNPM_HOME/pnpm" publish -r --no-git-checks --dry-run
-
-      - name: Pre publishing changes
-        run: |
-          node .github/scripts/trim-fe-packageJson.js
-          node .github/scripts/ensure-provenance-fields.mjs
-
-      # Since v3 the `n8n` package (packages/cli) is private and is only shipped inside the
-      # Docker image. `pnpm publish -r` skips private packages, so only the libraries go to npm.
-      # Publishing via `pnpm publish -r` is idempotent, as it checks if the package exists
-      # and only publishes if it doesn't. So if anything goes wrong, we can easily re-try the run.
-      - name: Publish packages to NPM
-        env:
-          PUBLISH_BRANCH: ${{ github.event.pull_request.base.ref }}
-          PUBLISH_TAG: ${{ needs.determine-version-info.outputs.track }}
-        run: |
-          # Prefix version-like track names (e.g. "1", "v1") to avoid npm rejecting them as semver ranges
-          if [[ "$PUBLISH_TAG" =~ ^v?[0-9] ]]; then
-            PUBLISH_TAG="release-${PUBLISH_TAG}"
-          fi
-          "$PNPM_HOME/pnpm" publish -r --publish-branch "$PUBLISH_BRANCH" --access public --tag "$PUBLISH_TAG" --no-git-checks
-
   publish-to-docker-hub:
     name: Publish to DockerHub
     needs: [determine-version-info]
@@ -100,7 +54,7 @@ jobs:
 
   build-daytona-snapshot:
     name: Build Daytona snapshot
-    needs: [determine-version-info, publish-to-npm]
+    needs: [determine-version-info]
     if: github.event.pull_request.merged == true
     uses: ./.github/workflows/release-build-daytona-snapshot.yml
     with:
@@ -109,7 +63,7 @@ jobs:
 
   build-assistant-amd64-volume:
     name: Build Assistant volume (AMD64)
-    needs: [determine-version-info, publish-to-npm, publish-to-docker-hub]
+    needs: [determine-version-info, publish-to-docker-hub]
     permissions:
       contents: read
     uses: ./.github/workflows/release-build-volume-reusable.yml
@@ -120,7 +74,7 @@ jobs:
 
   build-assistant-arm64-volume:
     name: Build Assistant volume (ARM64)
-    needs: [determine-version-info, publish-to-npm, publish-to-docker-hub]
+    needs: [determine-version-info, publish-to-docker-hub]
     permissions:
       contents: read
     uses: ./.github/workflows/release-build-volume-reusable.yml
@@ -132,7 +86,7 @@ jobs:
 
   create-github-release:
     name: Create GitHub Release
-    needs: [determine-version-info, publish-to-npm, publish-to-docker-hub]
+    needs: [determine-version-info, publish-to-docker-hub]
     if: github.event.pull_request.merged == true
     uses: ./.github/workflows/release-create-github-releases.yml
     with:
@@ -202,7 +156,7 @@ jobs:
 
   merge-release-tag-to-master:
     name: Merge release tag to master on minor release
-    needs: [determine-version-info, publish-to-npm, create-github-release]
+    needs: [determine-version-info, create-github-release]
     if: |
       github.event.pull_request.merged == true &&
       needs.determine-version-info.outputs.bump == 'minor' &&
@@ -215,7 +169,7 @@ jobs:
 
   merge-release-tag-to-rc-branch:
     name: Merge release tag to RC branch on patch release
-    needs: [determine-version-info, publish-to-npm, create-github-release]
+    needs: [determine-version-info, create-github-release]
     if: |
       github.event.pull_request.merged == true &&
       needs.determine-version-info.outputs.bump == 'patch' &&
@@ -231,7 +185,6 @@ jobs:
     needs:
       [
         determine-version-info,
-        publish-to-npm,
         create-github-release,
         move-track-tag,
         promote-stable-tag,
@@ -239,7 +192,6 @@ jobs:
       ]
     if: |
       always() &&
-      needs.publish-to-npm.result == 'success' &&
       needs.create-github-release.result == 'success' &&
       needs.build-daytona-snapshot.result == 'success' &&
       (needs.move-track-tag.result == 'success' || needs.move-track-tag.result == 'skipped') &&
@@ -259,7 +211,6 @@ jobs:
     needs:
       [
         determine-version-info,
-        publish-to-npm,
         publish-to-docker-hub,
         build-daytona-snapshot,
         create-github-release,

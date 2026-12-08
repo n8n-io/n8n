@@ -185,7 +185,9 @@ describe('ownership workflow routing', () => {
 		'Evaluate reviews with the caller on master',
 	);
 
-	const runDispatch = (t, { owner = 'n8n-io', numbers = '123\n', failure = '' } = {}) => {
+	const headSha = 'a'.repeat(40);
+	const branch = 'feature/ownership-check';
+	const runDispatch = (t, { prs = [{ number: 123, headRefOid: headSha }], failure = '' } = {}) => {
 		const directory = mkdtempSync(join(tmpdir(), 'ownership-dispatch-'));
 		t.after(() => rmSync(directory, { recursive: true, force: true }));
 		const log = join(directory, 'calls.jsonl');
@@ -196,8 +198,8 @@ describe('ownership workflow routing', () => {
 const { appendFileSync } = require('node:fs');
 const args = process.argv.slice(2);
 appendFileSync(process.env.MOCK_LOG, JSON.stringify(args) + '\\n');
-if (args.includes(process.env.MOCK_FAILURE)) process.exit(1);
-if (args.includes('GET')) process.stdout.write(process.env.MOCK_NUMBERS);
+if (args.includes(process.env.MOCK_FAILURE)) process.exit(42);
+if (args[1] === 'graphql') process.stdout.write(process.env.MOCK_PR_NODES);
 `,
 			{ mode: 0o755 },
 		);
@@ -207,10 +209,10 @@ if (args.includes('GET')) process.stdout.write(process.env.MOCK_NUMBERS);
 				PATH: `${directory}:${process.env.PATH}`,
 				GH_TOKEN: 'test-token',
 				GITHUB_REPOSITORY: 'n8n-io/n8n',
-				RUN_HEAD_OWNER: owner,
-				RUN_HEAD_BRANCH: 'feature/"$(exit 1)',
+				RUN_HEAD_BRANCH: branch,
+				RUN_HEAD_SHA: headSha,
 				MOCK_LOG: log,
-				MOCK_NUMBERS: numbers,
+				MOCK_PR_NODES: prs.map((pr) => JSON.stringify(pr)).join('\n'),
 				MOCK_FAILURE: failure,
 			},
 		});
@@ -234,35 +236,38 @@ if (args.includes('GET')) process.stdout.write(process.env.MOCK_NUMBERS);
 		assert.ok(reviews.jobs['dispatch-review'].steps.every((step) => !step.uses));
 	});
 
-	for (const owner of ['n8n-io', 'contributor']) {
-		it(`dispatches each open PR from ${owner} on master`, (t) => {
-			const [lookup, ...calls] = runDispatch(t, { owner, numbers: '123\n456\n' });
-			assert.ok(lookup.includes('--paginate'));
-			assert.ok(lookup.includes('state=open'));
-			assert.ok(lookup.includes(`head=${owner}:feature/"$(exit 1)`));
-			assert.deepEqual(
-				calls,
-				['123', '456'].map((number) => [
-					'api',
-					'-X',
-					'POST',
-					'repos/n8n-io/n8n/actions/workflows/ci-owners-required-reviews.yml/dispatches',
-					'-f',
-					'ref=master',
-					'-f',
-					`inputs[pr_number]=${number}`,
-				]),
-			);
+	it('dispatches each open PR that matches the review commit', (t) => {
+		const [lookup, ...calls] = runDispatch(t, {
+			prs: [
+				{ number: 123, headRefOid: headSha },
+				{ number: 456, headRefOid: 'b'.repeat(40) },
+				{ number: 789, headRefOid: headSha },
+			],
 		});
-	}
-
-	it('does not dispatch when no open PR matches', (t) => {
-		assert.equal(runDispatch(t, { numbers: '' }).length, 1);
+		assert.deepEqual(lookup.slice(0, 3), ['api', 'graphql', '--paginate']);
+		assert.ok(lookup.includes(`branch=${branch}`));
+		assert.deepEqual(
+			calls,
+			[123, 789].map((number) => [
+				'api',
+				'-X',
+				'POST',
+				'repos/n8n-io/n8n/actions/workflows/ci-owners-required-reviews.yml/dispatches',
+				'-f',
+				'ref=master',
+				'-f',
+				`inputs[pr_number]=${number}`,
+			]),
+		);
 	});
 
-	for (const failure of ['GET', 'POST']) {
+	it('does not dispatch when no open PR matches', (t) => {
+		assert.equal(runDispatch(t, { prs: [] }).length, 1);
+	});
+
+	for (const failure of ['graphql', 'POST']) {
 		it(`fails when the ${failure} request fails`, (t) => {
-			assert.throws(() => runDispatch(t, { failure }));
+			assert.throws(() => runDispatch(t, { failure }), { status: 42 });
 		});
 	}
 });
@@ -763,22 +768,17 @@ describe('test-e2e-reusable.yml', () => {
 });
 
 describe('unpublished package handling', () => {
-	const releasePublish = workflowFile('release-publish.yml');
-
-	it('uses a setup-only dist-tag for the initial publish', () => {
+	it('publishes only missing packages and leaves the latest tag alone', () => {
 		const setup = workflowFile('release-publish-new-package.yml');
-		const publish = stepNamed(setup, 'publish-to-npm', 'Publish throwaway package version');
+		const publish = stepNamed(setup, 'publish-to-npm', 'Publish bootstrap version');
 
 		assert.equal(publish.if, "steps.registry.outputs.exists == 'false'");
-		assert.equal(publish['working-directory'], '${{ inputs.package-path }}');
-		assert.match(publish.run, /pnpm publish --access public --tag tp-setup --no-git-checks/);
-	});
-
-	it('keeps unpublished package setup out of the release workflow', () => {
-		const publish = releasePublish.jobs['publish-to-npm'];
-
-		assert.equal(releasePublish.jobs['setup-trusted-publishing'], undefined);
-		assert.deepEqual(publish.needs, ['determine-version-info']);
-		assert.equal(publish.if, 'github.event.pull_request.merged == true');
+		const commands = publish.run
+			.split('\n')
+			.map((line) => line.trimStart())
+			.filter((line) => line.startsWith('pnpm publish '));
+		assert.equal(commands.length, 1, 'Expected exactly one pnpm publish command');
+		const tags = [...commands[0].matchAll(/\s--tag(?:\s+|=)([^\s]+)/g)].map((match) => match[1]);
+		assert.deepEqual(tags, ['bootstrap']);
 	});
 });

@@ -78,16 +78,6 @@ jobs:
     uses: ./.github/workflows/util-ensure-release-candidate-branches.yml
     secrets: inherit
 
-  ensure-correct-latest-version-on-npm:
-    name: Ensure correct latest version on npm
-    # Also runs on beta patches: standalone packages pin `latest` to the newest
-    # beta, so every beta publish needs a re-pin, not just stable promotions.
-    if: |
-      inputs.release_type != 'rc' &&
-      (inputs.track == 'stable' || inputs.track == 'beta')
-    uses: ./.github/workflows/release-set-stable-npm-packages-to-latest.yml
-    secrets: inherit
-
   populate-cloud-with-releases:
     name: 'Populate cloud database with releases'
     uses: ./.github/workflows/release-populate-cloud-with-releases.yml
