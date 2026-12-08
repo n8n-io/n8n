@@ -2,7 +2,7 @@ import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { STORES } from '@n8n/stores';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { defineStore } from 'pinia';
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 
 import { GATEWAY_CREDITS_TOP_UP_NUDGES_EXPERIMENT } from '@/app/constants/experiments';
 import { usePostHog } from '@/app/stores/posthog.store';
@@ -16,7 +16,13 @@ export type TopUpNudgePlacement =
 	| 'canvas_run_toast'
 	| 'settings_badge'
 	| 'editor_header'
-	| 'evaluation_run';
+	| 'evaluation_run'
+	| ChatNudgePlacement;
+
+export type ChatNudgePlacement = 'canvas_chat' | 'n8n_chat' | 'agent_chat';
+
+/** A low-balance card for one chat. `runsLeft` is 0 when there is no estimate. */
+export type ChatNudge = { level: 'low' | 'empty'; balance: number; runsLeft: number };
 
 export const useGatewayCreditsTopUpNudgesStore = defineStore(
 	STORES.EXPERIMENT_GATEWAY_CREDITS_TOP_UP_NUDGES,
@@ -26,6 +32,11 @@ export const useGatewayCreditsTopUpNudgesStore = defineStore(
 
 		// One exposure per placement per page load is enough for the analysis.
 		const exposedPlacements = new Set<TopUpNudgePlacement>();
+
+		/** The visible chat card of each chat placement. */
+		const chatNudges = ref<Partial<Record<ChatNudgePlacement, ChatNudge>>>({});
+		// A chat shows its card once per page load, so that each reply does not repeat it.
+		const nudgedChats = new Set<string>();
 
 		const experimentVariant = computed<ExperimentVariant | null>(() => {
 			const variant = posthogStore.getVariant(GATEWAY_CREDITS_TOP_UP_NUDGES_EXPERIMENT.name);
@@ -56,6 +67,24 @@ export const useGatewayCreditsTopUpNudgesStore = defineStore(
 			);
 		}
 
-		return { shouldShowNudges, trackExposure };
+		/** Marks the chat as nudged. Returns false when it already was. */
+		function claimChatNudge(placement: ChatNudgePlacement, chatKey: string): boolean {
+			const key = `${placement}:${chatKey}`;
+			if (nudgedChats.has(key)) return false;
+			nudgedChats.add(key);
+			return true;
+		}
+
+		function setChatNudge(placement: ChatNudgePlacement, nudge: ChatNudge | undefined) {
+			chatNudges.value = { ...chatNudges.value, [placement]: nudge };
+		}
+
+		return {
+			shouldShowNudges,
+			trackExposure,
+			chatNudges,
+			claimChatNudge,
+			setChatNudge,
+		};
 	},
 );

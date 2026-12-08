@@ -18,6 +18,8 @@ import { useClipboard } from '@vueuse/core';
 import { useInjectWorkflowId } from '@/app/composables/useInjectWorkflowId';
 import { useToast } from '@n8n/composables/useToast';
 import { useChatState } from '@/features/execution/logs/composables/useChatState';
+import LowBalanceChatCard from '@/experiments/gatewayCreditsTopUpNudges/components/LowBalanceChatCard.vue';
+import { useLowBalanceChatNudge } from '@/experiments/gatewayCreditsTopUpNudges/composables/useLowBalanceChatNudge';
 
 interface Props {
 	sessionId: string;
@@ -57,6 +59,13 @@ const {
 } = useChatState(props.isReadOnly, () => props.sessionId);
 
 let chatApp: App | null = null;
+
+const lowBalanceNudge = useLowBalanceChatNudge('canvas_chat');
+// A new session starts a new chat, so the card of the old one goes away.
+watch(
+	() => props.sessionId,
+	() => lowBalanceNudge.dismiss(),
+);
 
 const sessionIdText = computed(() =>
 	locale.baseText('chat.window.session.id', {
@@ -245,6 +254,14 @@ onUnmounted(() => {
 			:class="$style.chatSdkContainer"
 			data-test-id="canvas-chat-body"
 		>
+			<LowBalanceChatCard
+				v-if="lowBalanceNudge.nudge.value && !isReadOnly"
+				:class="$style.lowBalanceCard"
+				:nudge="lowBalanceNudge.nudge.value"
+				subject="automation"
+				source="canvas_chat"
+				@dismiss="lowBalanceNudge.dismiss"
+			/>
 			<div ref="chatContainer" :class="$style.chatContainer" />
 		</main>
 	</div>
@@ -330,8 +347,15 @@ onUnmounted(() => {
 	flex-direction: column;
 }
 
+.lowBalanceCard {
+	flex: none;
+	margin: var(--spacing--xs);
+}
+
 .chatContainer {
 	height: 100%;
+	/* Lets the chat shrink when the low-balance card takes space above it */
+	min-height: 0;
 	width: 100%;
 	border-radius: 0;
 

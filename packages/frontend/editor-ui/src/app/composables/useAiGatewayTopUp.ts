@@ -13,7 +13,10 @@ export type AiGatewayTopUpSource =
 	| 'agent_budget_card'
 	| 'canvas_run_toast'
 	| 'editor_header'
-	| 'evaluation_run';
+	| 'evaluation_run'
+	| 'canvas_chat'
+	| 'n8n_chat'
+	| 'agent_chat';
 
 /** `premiumModels` and `requestLimit` explain a plan limit to all users. */
 export type AiGatewayTopUpVariant =

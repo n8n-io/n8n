@@ -6,7 +6,7 @@ import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
 import { useWorkflowHelpers } from '@/app/composables/useWorkflowHelpers';
 import { useWorkflowSaving } from '@/app/composables/useWorkflowSaving';
-import { WORKFLOW_SETTINGS_MODAL_KEY } from '@/app/constants';
+import { CHAT_TRIGGER_NODE_TYPE, WORKFLOW_SETTINGS_MODAL_KEY } from '@/app/constants';
 import { codeNodeEditorEventBus, globalLinkActionsEventBus } from '@/app/event-bus';
 import { useAITemplatesStarterCollectionStore } from '@/experiments/aiTemplatesStarterCollection/stores/aiTemplatesStarterCollection.store';
 import { useReadyToRunStore } from '@/features/workflows/readyToRun/stores/readyToRun.store';
@@ -25,6 +25,8 @@ import { createExecutionDataId, useExecutionDataStore } from '@/app/stores/execu
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useBuilderStore } from '@/features/ai/assistant/builder.store';
 import { useLowBalanceRunToast } from '@/experiments/gatewayCreditsTopUpNudges/composables/useLowBalanceRunToast';
+import { useLowBalanceChatNudge } from '@/experiments/gatewayCreditsTopUpNudges/composables/useLowBalanceChatNudge';
+import { useLogsStore } from '@/app/stores/logs.store';
 import {
 	WORKFLOW_ERROR_NUDGE_TOAST_CUSTOM_CLASS,
 	dismissWorkflowErrorNudge,
@@ -161,6 +163,20 @@ export async function executionFinished({ data }: ExecutionFinished, options: Pu
 
 	let successToastAlreadyShown = false;
 
+	// A run from the canvas chat shows the low-balance card in the chat, not the toast.
+	// It also covers failed runs, because an empty balance stops the run.
+	const isCanvasChatRun = !!walletRefresh && isChatTriggerRun(documentId);
+	if (walletRefresh && isCanvasChatRun && !suppressExecutionSuccessToasts) {
+		const reply = {
+			chatKey: useLogsStore().chatSessionId,
+			usesGatewayCredits: true,
+			workflowId: data.workflowId,
+			executionId: data.executionId,
+		};
+		const { checkAfterReply } = useLowBalanceChatNudge('canvas_chat');
+		void walletRefresh.then(async () => await checkAfterReply(reply, { refreshWallet: false }));
+	}
+
 	if (data.status === 'success') {
 		handleExecutionFinishedWithSuccessOrOther(
 			documentId,
@@ -171,7 +187,7 @@ export async function executionFinished({ data }: ExecutionFinished, options: Pu
 		successToastAlreadyShown = true;
 
 		// Not awaited, so a slow wallet request does not hold back the run data.
-		if (walletRefresh && !suppressExecutionSuccessToasts) {
+		if (walletRefresh && !isCanvasChatRun && !suppressExecutionSuccessToasts) {
 			const run = { executionId: data.executionId, workflowId: data.workflowId };
 			void walletRefresh.then(async () => await useLowBalanceRunToast().showIfLowBalance(run));
 		}
@@ -214,6 +230,16 @@ export async function executionFinished({ data }: ExecutionFinished, options: Pu
 	setRunExecutionData(execution, runExecutionData, documentId);
 
 	continueEvaluationLoop(execution, options);
+}
+
+/** Whether the chat trigger started the run, which means the canvas chat sent it. */
+function isChatTriggerRun(documentId: WorkflowDocumentId): boolean {
+	const runData =
+		useWorkflowExecutionStateStore(documentId).activeExecution?.data?.resultData?.runData;
+	const workflowDocumentStore = useWorkflowDocumentStore(documentId);
+	return Object.keys(runData ?? {}).some(
+		(nodeName) => workflowDocumentStore.getNodeByName(nodeName)?.type === CHAT_TRIGGER_NODE_TYPE,
+	);
 }
 
 /**

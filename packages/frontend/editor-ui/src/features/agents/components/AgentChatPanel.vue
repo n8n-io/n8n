@@ -49,7 +49,10 @@ import {
 	acceptedMimeTypesFromCapabilities,
 	AGENT_CHAT_DATA_ATTACHMENT_ACCEPT,
 	AGENT_SANDBOX_FILES_FLAG,
+	AI_GATEWAY_MANAGED_TAG,
 } from '@n8n/api-types';
+import LowBalanceChatCard from '@/experiments/gatewayCreditsTopUpNudges/components/LowBalanceChatCard.vue';
+import { useLowBalanceChatNudge } from '@/experiments/gatewayCreditsTopUpNudges/composables/useLowBalanceChatNudge';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { useToast } from '@n8n/composables/useToast';
@@ -1389,6 +1392,25 @@ watch(
 );
 
 watch(isStreaming, (v) => emit('update:streaming', v));
+
+const lowBalancePlacement = props.channel === 'n8n-chat' ? 'n8n_chat' : 'agent_chat';
+// The credits stop notice already covers an empty balance, so the card only warns early.
+const lowBalanceNudge = useLowBalanceChatNudge(lowBalancePlacement, { includeEmpty: false });
+// The builder chat is for editors. In n8n Chat, the budget controls mark an editor.
+const canActOnLowBalance = computed(
+	() => props.channel === 'chat' || (props.channel === 'n8n-chat' && canIncreaseBudget.value),
+);
+watch(isStreaming, (streaming, wasStreaming) => {
+	if (streaming) {
+		lowBalanceNudge.dismiss();
+		return;
+	}
+	if (!wasStreaming || !canActOnLowBalance.value) return;
+	void lowBalanceNudge.checkAfterReply({
+		chatKey: props.continueSessionId ?? `new:${props.agentId}`,
+		usesGatewayCredits: props.agentConfig?.credential === AI_GATEWAY_MANAGED_TAG,
+	});
+});
 watch(
 	() => messages.value.find((message) => message.role === CHAT_MESSAGE_ROLE.USER)?.content,
 	(text) => emit('first-user-message', text),
@@ -2477,7 +2499,10 @@ onBeforeUnmount(() => {
 					<slot name="user-message-references" v-bind="referenceProps" />
 				</template>
 				<!-- Host offers end the transcript, so they share its column and scroll with it. -->
-				<template v-if="stopNotice || $slots['inline-offers']" #status>
+				<template
+					v-if="stopNotice || lowBalanceNudge.nudge.value || $slots['inline-offers']"
+					#status
+				>
 					<AgentChatTaskStopNotice
 						v-if="stopNotice"
 						:status="stopNotice"
@@ -2486,6 +2511,13 @@ onBeforeUnmount(() => {
 							continueSessionId && capabilities.traceLinks ? backgroundTraceRoute : undefined
 						"
 						@retry="stopTasks"
+					/>
+					<LowBalanceChatCard
+						v-if="lowBalanceNudge.nudge.value"
+						:nudge="lowBalanceNudge.nudge.value"
+						subject="agent"
+						:source="lowBalancePlacement"
+						@dismiss="lowBalanceNudge.dismiss"
 					/>
 					<slot name="inline-offers" />
 				</template>

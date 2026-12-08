@@ -31,7 +31,15 @@ export const CREDENTIALS_TELEMETRY = defineTelemetryEvents({
 			'A user in the top-up nudges experiment reached a point where a nudge applies, such as a low Gateway credits balance after a run. Fires for the control variant too, which sees no nudge.',
 		properties: z.object({
 			placement: z
-				.enum(['canvas_run_toast', 'settings_badge', 'editor_header', 'evaluation_run'])
+				.enum([
+					'canvas_run_toast',
+					'settings_badge',
+					'editor_header',
+					'evaluation_run',
+					'canvas_chat',
+					'n8n_chat',
+					'agent_chat',
+				])
 				.describe('Where the nudge applies'),
 			variant: topUpNudgesVariant,
 			'$feature/163_gateway_credits_top_up_nudges': topUpNudgesVariant,

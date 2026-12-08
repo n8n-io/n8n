@@ -36,6 +36,8 @@ import { createExecutionDataId, useExecutionDataStore } from '@/app/stores/execu
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { mockedStore } from '@/__tests__/utils';
+import { CHAT_TRIGGER_NODE_TYPE } from '@/app/constants';
+import { useGatewayCreditsTopUpNudgesStore } from '@/experiments/gatewayCreditsTopUpNudges/stores/gatewayCreditsTopUpNudges.store';
 import { useReadyToRunStore } from '@/features/workflows/readyToRun/stores/readyToRun.store';
 import { useBuilderStore } from '@/features/ai/assistant/builder.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
@@ -1231,14 +1233,31 @@ describe('low Gateway credits balance toast', () => {
 		mockedStore(usePostHog).getVariant.mockReturnValue('variant');
 	}
 
-	function finish(options: Partial<PushHandlerOptions> = {}) {
+	function finish(
+		options: Partial<PushHandlerOptions> = {},
+		status: 'success' | 'error' = 'success',
+	) {
 		return executionFinished(
 			{
 				type: 'executionFinished',
-				data: { executionId: 'exec-1', workflowId: '1', status: 'success' },
+				data: { executionId: 'exec-1', workflowId: '1', status },
 			},
 			{ ...opts, ...options },
 		);
+	}
+
+	function startFromCanvasChat() {
+		vi.spyOn(useWorkflowExecutionStateStore(documentId), 'activeExecution', 'get').mockReturnValue(
+			mock<IExecutionResponse>({
+				data: { resultData: { runData: { 'When chat message received': [] } } },
+			}),
+		);
+		vi.spyOn(useWorkflowDocumentStore(documentId), 'getNodeByName').mockReturnValue(
+			mock<INodeUi>({ type: CHAT_TRIGGER_NODE_TYPE }),
+		);
+		const experimentStore = mockedStore(useGatewayCreditsTopUpNudgesStore);
+		experimentStore.claimChatNudge.mockReturnValue(true);
+		return experimentStore;
 	}
 
 	it('shows the top-up toast when a billed run leaves less than $0.50', async () => {
@@ -1251,6 +1270,25 @@ describe('low Gateway credits balance toast', () => {
 			expect.objectContaining({ type: 'warning', title: 'Running low on Gateway credits' }),
 		);
 	});
+
+	it.each(['success', 'error'] as const)(
+		'shows the card in the canvas chat instead of the toast after a %s chat run',
+		async (status) => {
+			setUpBilledRun({ balanceAfterRun: status === 'error' ? 0 : 0.3 });
+			const experimentStore = startFromCanvasChat();
+
+			await finish({}, status);
+			await flushPromises();
+
+			expect(experimentStore.setChatNudge).toHaveBeenCalledWith(
+				'canvas_chat',
+				expect.objectContaining({ level: status === 'error' ? 'empty' : 'low' }),
+			);
+			expect(mockShowMessage).not.toHaveBeenCalledWith(
+				expect.objectContaining({ title: 'Running low on Gateway credits' }),
+			);
+		},
+	);
 
 	it('does not show the top-up toast when success toasts are suppressed', async () => {
 		setUpBilledRun({ balanceAfterRun: 0.3 });

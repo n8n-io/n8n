@@ -36,6 +36,8 @@ import { v4 as uuidv4 } from 'uuid';
 import { computed, onBeforeMount, ref, useTemplateRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useChatStore } from './chat.store';
+import LowBalanceChatCard from '@/experiments/gatewayCreditsTopUpNudges/components/LowBalanceChatCard.vue';
+import { useLowBalanceChatNudge } from '@/experiments/gatewayCreditsTopUpNudges/composables/useLowBalanceChatNudge';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useChatCredentials } from '@/features/ai/chatHub/composables/useChatCredentials';
@@ -460,6 +462,33 @@ watch(
 	{ immediate: true },
 );
 
+const lowBalanceNudge = useLowBalanceChatNudge('n8n_chat');
+
+/** Only a workflow agent runs on Gateway credits, and only its editors can act on the card. */
+const canEditAgentWorkflow = computed(
+	() =>
+		selectedModel.value?.model.provider === 'n8n' &&
+		!!selectedModel.value.metadata.scopes?.includes('workflow:update'),
+);
+
+watch(isResponding, (responding, wasResponding) => {
+	if (responding) {
+		lowBalanceNudge.dismiss();
+		return;
+	}
+	const model = selectedModel.value?.model;
+	if (!wasResponding || !canEditAgentWorkflow.value || model?.provider !== 'n8n') return;
+
+	const reply = chatMessages.value.findLast((message) => message.type === 'ai');
+	void lowBalanceNudge.checkAfterReply({
+		chatKey: sessionId.value,
+		workflowId: model.workflowId,
+		executionId: reply?.executionId ? String(reply.executionId) : undefined,
+	});
+});
+
+watch(sessionId, () => lowBalanceNudge.dismiss());
+
 // Hide credits callout when user sends their first message
 watch(chatMessages, (messages) => {
 	if (messages.length > 0) {
@@ -775,8 +804,16 @@ function onFilesDropped(files: File[]) {
 						</div>
 
 						<div v-if="!showWelcomeScreen" :class="$style.promptContainer">
+							<div v-if="lowBalanceNudge.nudge.value" :class="$style.lowBalanceCardSlot">
+								<LowBalanceChatCard
+									:nudge="lowBalanceNudge.nudge.value"
+									subject="agent"
+									source="n8n_chat"
+									@dismiss="lowBalanceNudge.dismiss"
+								/>
+							</div>
 							<N8nIconButton
-								v-if="!arrivedState.bottom && !isNewSession"
+								v-else-if="!arrivedState.bottom && !isNewSession"
 								variant="outline"
 								icon="arrow-down"
 								:class="$style.scrollToBottomButton"
@@ -964,6 +1001,13 @@ function onFilesDropped(files: File[]) {
 	.isMainPanelNarrow & {
 		padding-inline: var(--spacing--md);
 	}
+}
+
+.lowBalanceCardSlot {
+	position: absolute;
+	bottom: 100%;
+	inset-inline: 0;
+	padding-inline: inherit;
 }
 
 .scrollToBottomButton {
