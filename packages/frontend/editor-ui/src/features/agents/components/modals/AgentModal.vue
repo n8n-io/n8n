@@ -379,7 +379,7 @@ function onOpenAutoFocus(event: Event) {
 
 /* The tint joins the body, so the body supplies the gap under the notices. */
 .headerNoticeSubtle {
-	padding-block: var(--spacing--md) 0;
+	padding-block: var(--spacing--xs);
 	background-color: var(--agent-modal--subtle-background);
 }
 
