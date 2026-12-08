@@ -61,7 +61,8 @@ const webDavFolderListResponse = `<?xml version="1.0"?>
   </d:response>
 </d:multistatus>`;
 
-// What Nextcloud answers to the named props of version 1.2: the files also carry oc:fileid and nc:upload_time
+// What Nextcloud answers to the named props of version 1.2: every entry carries oc:fileid, only files carry nc:upload_time.
+// The 404 propstat on archive is what Nextcloud sends for the file-only props of a folder. It checks that the 200 propstat is read.
 const webDavFolderListWithFileIdResponse = `<?xml version="1.0"?>
 <d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns">
   <d:response>
@@ -537,6 +538,8 @@ describe('NextCloud Node', () => {
 			]) {
 				expect(String(options.body)).toContain(`<${prop}/>`);
 			}
+			expect(String(options.body)).toContain('xmlns:oc="http://owncloud.org/ns"');
+			expect(String(options.body)).toContain('xmlns:nc="http://nextcloud.org/ns"');
 			expect(result).toEqual([
 				[
 					{
