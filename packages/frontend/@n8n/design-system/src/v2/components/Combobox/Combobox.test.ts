@@ -105,6 +105,34 @@ describe('v2/components/Combobox', () => {
 
 			expect(getComboboxInput(wrapper)).toHaveAttribute('id', 'status-field');
 		});
+
+		it('puts the caller class on the root and on the field', () => {
+			const wrapper = render(Combobox, {
+				props: {
+					items: options('Option 1'),
+				},
+				attrs: {
+					class: 'caller-width',
+				},
+			});
+
+			const field = wrapper.getByTestId('combobox');
+			expect(field).toHaveClass('caller-width');
+			expect(field.parentElement).toHaveClass('caller-width');
+		});
+
+		it('renders the prefix slot', () => {
+			const wrapper = render(Combobox, {
+				props: {
+					items: options('Option 1'),
+				},
+				slots: {
+					prefix: '<span data-test-id="combobox-prefix">Find</span>',
+				},
+			});
+
+			expect(wrapper.getByTestId('combobox-prefix')).toHaveTextContent('Find');
+		});
 	});
 
 	describe('accessible name', () => {
@@ -1099,6 +1127,27 @@ describe('v2/components/Combobox', () => {
 	});
 
 	describe('events', () => {
+		it.each([
+			['single', false],
+			['multiple', true],
+		])('emits focus and blur from the input in %s mode', async (_mode, multiple) => {
+			const wrapper = render(Combobox, {
+				props: {
+					items: options('Option 1'),
+					multiple,
+				},
+			});
+			const input = getComboboxInput(wrapper);
+
+			input.focus();
+			await nextTick();
+			expect(wrapper.emitted('focus')).toHaveLength(1);
+
+			input.blur();
+			await nextTick();
+			expect(wrapper.emitted('blur')).toHaveLength(1);
+		});
+
 		it.each([
 			['single', false],
 			['multiple', true],

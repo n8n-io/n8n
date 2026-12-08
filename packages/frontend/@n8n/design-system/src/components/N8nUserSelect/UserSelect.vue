@@ -1,12 +1,14 @@
 <script lang="ts" setup>
-import { computed, nextTick, ref } from 'vue';
+import { computed, nextTick, ref, useAttrs } from 'vue';
 
 import { useI18n } from '../../composables/useI18n';
 import type { IUser, SelectSize } from '../../types';
+import type { ComboboxOptionBase } from '../../v2/components/Combobox/Combobox.types';
+import N8nCombobox2 from '../../v2/components/Combobox/Combobox.vue';
 import N8nAvatar from '../N8nAvatar';
-import N8nOption from '../N8nOption';
-import N8nSelect from '../N8nSelect';
 import N8nUserInfo from '../N8nUserInfo';
+
+defineOptions({ inheritAttrs: false });
 
 interface UserSelectProps {
 	users?: IUser[];
@@ -26,6 +28,9 @@ interface UserSelectProps {
 	showAvatar?: boolean;
 	/** Show the border only on hover and focus, for a picker inside a table row or a list. */
 	borderless?: boolean;
+	disabled?: boolean;
+	clearable?: boolean;
+	id?: string;
 }
 
 const props = withDefaults(defineProps<UserSelectProps>(), {
@@ -39,6 +44,8 @@ const props = withDefaults(defineProps<UserSelectProps>(), {
 	hideEmailInLabel: false,
 	showAvatar: false,
 	borderless: false,
+	disabled: false,
+	clearable: false,
 });
 
 const emit = defineEmits<{
@@ -48,10 +55,19 @@ const emit = defineEmits<{
 	'update:modelValue': [value: string];
 }>();
 
+const attrs = useAttrs();
 const { t } = useI18n();
 
-const filter = ref('');
-const select = ref<InstanceType<typeof N8nSelect>>();
+// The field spinner follows this flag, so one shared loading prop spins only the open row.
+const open = ref(false);
+const query = ref('');
+const combobox = ref<{ focusOnInput: () => void } | null>(null);
+
+function focusOnInput() {
+	combobox.value?.focusOnInput();
+}
+
+defineExpose({ focusOnInput });
 
 const onUpdateModelValue = async (value: string) => {
 	emit('update:modelValue', value);
@@ -59,38 +75,53 @@ const onUpdateModelValue = async (value: string) => {
 	if (!value || props.modelValue || props.users.some((user) => user.id === value)) return;
 
 	// Keep add-user pickers ready after the parent removes the added user from the options.
-	select.value?.focusOnInput();
-	const innerSelect = select.value?.innerSelect;
-	if (innerSelect && !innerSelect.visible) {
-		innerSelect.toggleMenu();
+	// The field stays controlled at an empty value, so clear the label the selection wrote.
+	focusOnInput();
+	await nextTick();
+	const active = document.activeElement;
+	if (active instanceof HTMLInputElement && active.value !== '') {
+		active.value = '';
+		active.dispatchEvent(new InputEvent('input', { bubbles: true, data: null }));
 	}
+	open.value = true;
 };
 
-const filteredUsers = computed(() => {
-	// In remote mode, don't do client-side filtering - use the users as-is
-	if (props.remote) {
-		return props.users.filter((user) => !props.ignoreIds.includes(user.id));
+function onSelect(value: string | string[] | undefined) {
+	if (typeof value !== 'string') {
+		void onUpdateModelValue('');
+		return;
 	}
+	void onUpdateModelValue(value);
+}
 
-	// Local filtering mode (existing behavior)
-	return props.users.filter((user) => {
-		if (props.ignoreIds.includes(user.id)) {
-			return false;
-		}
+function onSearchTerm(value: string) {
+	query.value = value;
+	if (props.remote) {
+		props.remoteMethod?.(value);
+	}
+}
 
-		if (user.fullName && user.email) {
-			const match = user.fullName.toLowerCase().includes(filter.value.toLowerCase());
-			if (match) {
-				return true;
-			}
-		}
+function matchesQuery(user: IUser, term: string): boolean {
+	if (user.fullName && user.email && user.fullName.toLowerCase().includes(term.toLowerCase())) {
+		return true;
+	}
+	return user.email?.includes(term) ?? false;
+}
 
-		return user.email?.includes(filter.value) ?? false;
-	});
+const visibleUsers = computed(() => {
+	const available = props.users.filter((user) => !props.ignoreIds.includes(user.id));
+	if (props.remote) return available;
+	const matching = available.filter((user) => matchesQuery(user, query.value));
+	// The open menu shows matches only. The closed field reads its label from items,
+	// so the selected user stays in that list after the menu closes.
+	if (open.value) return matching;
+	const selected = available.find((user) => user.id === props.modelValue);
+	if (!selected || matching.some((user) => user.id === selected.id)) return matching;
+	return [...matching, selected];
 });
 
 const sortedUsers = computed(() =>
-	[...filteredUsers.value].sort((a: IUser, b: IUser) => {
+	[...visibleUsers.value].sort((a: IUser, b: IUser) => {
 		if (a.lastName && b.lastName && a.lastName !== b.lastName) {
 			return a.lastName > b.lastName ? 1 : -1;
 		}
@@ -106,104 +137,92 @@ const sortedUsers = computed(() =>
 	}),
 );
 
-const setFilter = (value: string = '') => {
-	filter.value = value;
-	// In remote mode, delegate to the parent's remote method
-	if (props.remote && props.remoteMethod) {
-		props.remoteMethod(value);
-	}
-};
+const usersById = computed(() => new Map(props.users.map((user) => [user.id, user])));
 
-const onBlur = () => emit('blur');
-const onFocus = () => emit('focus');
+function getLabel(user: IUser) {
+	if (!user.fullName) return user.email ?? '';
+	return props.hideEmailInLabel ? user.fullName : `${user.fullName} (${user.email})`;
+}
 
-const selectedUser = computed(() => props.users.find((user) => user.id === props.modelValue));
+const items = computed<ComboboxOptionBase[]>(() =>
+	sortedUsers.value.flatMap((user) => {
+		const label = getLabel(user);
+		if (!user.id || !label) return [];
+		return [
+			{
+				value: user.id,
+				label,
+				disabled: user.disabled,
+				id: `user-select-option-id-${user.id}`,
+				icon: props.showAvatar ? 'user' : undefined,
+			},
+		];
+	}),
+);
 
-const showSelectedAvatar = computed(() => props.showAvatar && !!selectedUser.value);
+function userFor(id: string) {
+	return usersById.value.get(id);
+}
 
-// A user can have only a full name. The avatar then takes its initials from it.
-const avatarNames = computed(() => {
-	const user = selectedUser.value;
+function avatarNames(id: string) {
+	const user = userFor(id);
 	if (!user) return {};
 	if (user.firstName || user.lastName) {
 		return { firstName: user.firstName, lastName: user.lastName };
 	}
 	return { firstName: user.fullName };
-});
+}
 
-const getLabel = (user: IUser) => {
-	if (!user.fullName) return user.email ?? '';
-	return props.hideEmailInLabel ? user.fullName : `${user.fullName} (${user.email})`;
-};
+const selectedUser = computed(() => props.users.find((user) => user.id === props.modelValue));
+const showSelectedAvatar = computed(() => props.showAvatar && !!selectedUser.value);
 </script>
 
 <template>
-	<N8nSelect
-		ref="select"
+	<N8nCombobox2
+		ref="combobox"
+		v-model:open="open"
 		data-test-id="user-select-trigger"
-		v-bind="$attrs"
+		v-bind="attrs"
+		:id="id"
 		:model-value="modelValue"
-		:filterable="true"
-		:filter-method="setFilter"
+		:items="items"
 		:placeholder="placeholder || t('nds.userSelect.selectUser')"
-		:default-first-option="true"
-		:teleported="teleported"
-		:popper-class="$style.limitPopperWidth"
-		:no-data-text="t('nds.userSelect.noMatchingUsers')"
+		:empty-text="t('nds.userSelect.noMatchingUsers')"
 		:size="size"
-		:remote="remote"
-		:loading="loading"
+		:loading="loading && open"
+		:teleported="teleported"
+		:disabled="disabled"
+		:clearable="clearable"
+		remote
 		:class="{ [$style.withAvatar]: showSelectedAvatar, [$style.borderless]: borderless }"
-		@blur="onBlur"
-		@focus="onFocus"
-		@update:model-value="onUpdateModelValue"
+		@blur="emit('blur')"
+		@focus="emit('focus')"
+		@update:model-value="onSelect"
+		@update:search-term="onSearchTerm"
 	>
-		<template v-if="showSelectedAvatar || $slots.prefix" #prefix>
-			<N8nAvatar
-				v-if="showSelectedAvatar"
-				size="xsmall"
-				:first-name="avatarNames.firstName"
-				:last-name="avatarNames.lastName"
-				data-test-id="user-select-avatar"
-			/>
-			<slot v-else name="prefix" />
+		<template v-if="$slots.prefix" #prefix>
+			<slot name="prefix" />
 		</template>
-		<N8nOption
-			v-for="user in sortedUsers"
-			:id="`user-select-option-id-${user.id}`"
-			:key="user.id"
-			:value="user.id"
-			:class="$style.itemContainer"
-			:label="getLabel(user)"
-			:disabled="user.disabled"
-		>
-			<N8nUserInfo v-bind="user" :is-current-user="currentUserId === user.id" />
-		</N8nOption>
-	</N8nSelect>
+		<template v-if="showAvatar" #item-leading="{ item }">
+			<N8nAvatar size="xsmall" v-bind="avatarNames(item.value)" data-test-id="user-select-avatar" />
+		</template>
+		<template #item-label="{ item }">
+			<N8nUserInfo
+				v-if="userFor(item.value)"
+				v-bind="userFor(item.value)"
+				:is-current-user="currentUserId === item.value"
+			/>
+		</template>
+	</N8nCombobox2>
 </template>
 
 <style lang="scss" module>
-.itemContainer {
-	--select--option--padding: var(--spacing--2xs) var(--spacing--sm);
-	--select--option--line-height: 1;
+.withAvatar {
+	align-items: center;
 }
 
-/* The select reserves room for an icon. The avatar is wider, so the text starts after it. */
-.withAvatar :global(.el-select .el-input--prefix .el-input__inner) {
-	padding-left: calc(var(--spacing--2xs) * 2 + var(--spacing--md));
-}
-
-.borderless:not(:hover, :focus-within) :global(.el-input__inner) {
-	border-color: transparent;
+.borderless:not(:hover, :focus-within) {
+	box-shadow: none;
 	background-color: transparent;
-}
-
-:root .limitPopperWidth {
-	width: 0;
-
-	li > span {
-		text-overflow: ellipsis;
-		overflow-x: hidden;
-	}
 }
 </style>

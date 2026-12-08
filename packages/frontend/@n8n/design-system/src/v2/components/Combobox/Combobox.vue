@@ -73,8 +73,11 @@ const inputAttrs = computed(() =>
 	Object.fromEntries(Object.entries(attrs).filter(([key]) => key.startsWith('aria-'))),
 );
 
+// The caller class sizes the root. The anchor keeps it so field styles still apply.
 const anchorAttrs = computed(() =>
-	Object.fromEntries(Object.entries(attrs).filter(([key]) => !key.startsWith('aria-'))),
+	Object.fromEntries(
+		Object.entries(attrs).filter(([key]) => key !== 'class' && !key.startsWith('aria-')),
+	),
 );
 
 const rootProps = useForwardPropsEmits(
@@ -428,6 +431,8 @@ function onInputMouseDown(event: MouseEvent) {
 }
 
 function onInputFocus(event: FocusEvent) {
+	emit('focus');
+
 	const target = event.target;
 	if (!(target instanceof HTMLInputElement) || !showsCommittedLabel(target.value)) {
 		return;
@@ -447,6 +452,7 @@ function onInputMouseUp(event: MouseEvent) {
 
 function onInputBlur() {
 	keepLabelSelection = false;
+	emit('blur');
 }
 </script>
 
@@ -455,6 +461,7 @@ function onInputBlur() {
 		v-slot="{ modelValue: selectedValue }"
 		:name="props.name"
 		v-bind="rootProps"
+		:class="attrs.class"
 		:ignore-filter="props.remote || props.ignoreFilter"
 		:model-value="rootModelValue"
 		:default-value="isModelControlled ? props.defaultValue : undefined"
@@ -468,7 +475,7 @@ function onInputBlur() {
 			ref="anchor"
 			data-test-id="combobox"
 			v-bind="anchorAttrs"
-			:class="[$style.comboboxAnchor, sizeClass, props.multiple && $style.multiple]"
+			:class="[$style.comboboxAnchor, sizeClass, props.multiple && $style.multiple, attrs.class]"
 			:data-disabled="props.disabled || undefined"
 			:data-multiple="props.multiple || undefined"
 			:data-empty="hasValue(selectedValue) ? undefined : true"
@@ -482,6 +489,9 @@ function onInputBlur() {
 					<slot name="item-leading" :item="selectedItem" :ui="{ class: $style.leadingIconGlyph }">
 						<Icon :icon="selectedItem.icon" :class="$style.leadingIconGlyph" size="large" />
 					</slot>
+				</span>
+				<span v-else-if="!props.multiple && $slots.prefix" :class="$style.leadingIcon">
+					<slot name="prefix" />
 				</span>
 				<span v-else-if="!props.multiple && props.icon" :class="$style.leadingIcon">
 					<Icon :icon="props.icon" :class="$style.leadingIconGlyph" size="large" />
@@ -515,6 +525,8 @@ function onInputBlur() {
 							:placeholder="inputProps.placeholder"
 							:auto-focus="inputProps.autoFocus"
 							:disabled="inputProps.disabled"
+							@focus="emit('focus')"
+							@blur="emit('blur')"
 							@input="onRemoteInput"
 							@keydown.enter.prevent
 						/>

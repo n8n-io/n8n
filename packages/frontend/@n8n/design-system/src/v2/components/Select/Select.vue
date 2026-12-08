@@ -15,7 +15,16 @@ import {
 	useForwardProps,
 } from 'reka-ui';
 import type { AcceptableValue } from 'reka-ui';
-import { computed, getCurrentInstance, ref, useAttrs, useCssModule, useTemplateRef } from 'vue';
+import {
+	computed,
+	getCurrentInstance,
+	onMounted,
+	onUpdated,
+	ref,
+	useAttrs,
+	useCssModule,
+	useTemplateRef,
+} from 'vue';
 
 import { useI18n } from '@n8n/design-system/composables/useI18n';
 
@@ -46,7 +55,14 @@ function triggerClass() {
 function triggerAttrs() {
 	const rest = { ...attrs };
 	delete rest.class;
+	// These names are set below. An empty aria-label would hide an external label.
+	delete rest['aria-label'];
+	delete rest['aria-labelledby'];
 	return rest;
+}
+
+function explicitName(value: unknown): string | undefined {
+	return typeof value === 'string' && value.length > 0 ? value : undefined;
 }
 
 const $style = useCssModule();
@@ -60,6 +76,7 @@ const props = withDefaults(defineProps<SelectProps<M>>(), {
 	clearable: false,
 	itemOverflow: 'truncate',
 	menuWidth: 'trigger',
+	teleported: true,
 });
 const emit = defineEmits<SelectEmits<M>>();
 defineSlots<SelectSlots<M>>();
@@ -84,11 +101,59 @@ function rootBind() {
 }
 
 const triggerRef = useTemplateRef<InstanceType<typeof SelectTrigger>>('trigger');
+const linkedLabelId = ref<string>();
+const linkedLabelText = ref<string>();
+
+function triggerElement(): HTMLElement | undefined {
+	const element: unknown = triggerRef.value?.$el;
+	return element instanceof HTMLElement ? element : undefined;
+}
+
+function syncExternalLabel() {
+	if (explicitName(attrs['aria-label']) || explicitName(attrs['aria-labelledby'])) {
+		linkedLabelId.value = undefined;
+		linkedLabelText.value = undefined;
+		return;
+	}
+
+	const trigger = triggerElement();
+	if (!trigger?.id) {
+		linkedLabelId.value = undefined;
+		linkedLabelText.value = undefined;
+		return;
+	}
+
+	// A div trigger is not labelable, so label[for] does not name it.
+	const label = trigger.ownerDocument.querySelector(`label[for="${CSS.escape(trigger.id)}"]`);
+	if (!(label instanceof HTMLElement)) {
+		linkedLabelId.value = undefined;
+		linkedLabelText.value = undefined;
+		return;
+	}
+
+	// Prefer the label element so its text stays the accessible name.
+	if (label.id) {
+		linkedLabelId.value = label.id;
+		linkedLabelText.value = undefined;
+		return;
+	}
+
+	linkedLabelId.value = undefined;
+	linkedLabelText.value = label.textContent?.trim() || undefined;
+}
+
+const triggerAriaLabel = computed(() => explicitName(attrs['aria-label']) ?? linkedLabelText.value);
+const triggerAriaLabelledBy = computed(
+	() => explicitName(attrs['aria-labelledby']) ?? linkedLabelId.value,
+);
+
+onMounted(syncExternalLabel);
+onUpdated(syncExternalLabel);
 
 /** Puts the focus on the trigger, as a click or a Tab key press does. */
 function focus() {
-	const trigger: unknown = triggerRef.value?.$el;
-	if (trigger instanceof HTMLElement) trigger.focus();
+	const trigger = triggerElement();
+	trigger?.focus();
 }
 
 defineExpose({
@@ -366,6 +431,8 @@ function resolveDisplayValue(value: unknown): string | undefined {
 			as="div"
 			data-test-id="select-trigger"
 			v-bind="triggerAttrs()"
+			:aria-label="triggerAriaLabel"
+			:aria-labelledby="triggerAriaLabelledBy"
 			:tabindex="disabled ? undefined : 0"
 			:class="[$style.selectTrigger, variantClasses[variant], size, triggerClass()]"
 		>
@@ -415,7 +482,7 @@ function resolveDisplayValue(value: unknown): string | undefined {
 			/>
 		</SelectTrigger>
 
-		<SelectPortal>
+		<SelectPortal :disabled="!teleported">
 			<SelectContent
 				data-test-id="select-content"
 				:class="[
