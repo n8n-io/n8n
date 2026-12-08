@@ -59,7 +59,8 @@ export N8N_PUBLIC_API_ENDPOINT=custom-api
 n8n-cli --api-endpoint=custom-api workflow list
 ```
 
-`n8n-cli login` asks for the API endpoint and saves it with the URL and API key.
+`n8n-cli login` saves the API endpoint with the URL and API key. It asks for the
+endpoint only when you do not give `--api-endpoint` or `N8N_PUBLIC_API_ENDPOINT`.
 
 If the URL already ends in the API path, the CLI uses it as is. For example,
 `--url=https://n8n.example.com/custom-api/v1 --api-endpoint=custom-api` sends
