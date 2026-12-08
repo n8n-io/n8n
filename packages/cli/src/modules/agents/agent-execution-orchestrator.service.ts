@@ -79,7 +79,7 @@ import { AgentsSettingsService } from './agents-settings.service';
 import { AgentSkillRefsService } from './agent-skill-refs.service';
 import { buildAgentConfigurationTelemetry } from './agent-telemetry';
 import { AgentTurnExecutionService, type AgentTurnRequest } from './agent-turn-execution.service';
-import { budgetChargeOptions, budgetSessionKey, withBudgetGuardrail } from './budget-guardrail';
+import { budgetChargeOptions, withBudgetGuardrail } from './budget-guardrail';
 import { withToolGuardrails } from './tool-guardrails';
 import type { ToolGuardrailApprovalContext } from './guardrail-approval';
 import type { WorkflowToolContext } from './tools/workflow-tool-factory';
@@ -1822,11 +1822,7 @@ export class AgentExecutionOrchestratorService {
 		const messageContext = await this.resolveResumeMessageContext(config, memoryScope);
 		const budgetInput = {
 			budget: runtime.budget,
-			sessionId: budgetSessionKey({
-				agentId: config.agentId,
-				threadId: memoryScope.threadId,
-				resourceId: memoryScope.resourceId,
-			}),
+			sessionId: memoryScope.threadId,
 			agentId: config.agentId,
 			...(runtime.modelCredentialGatewayManaged ? { modelCredentialGatewayManaged: true } : {}),
 			...(config.chatSurface === 'preview' && config.onBudgetNotice
@@ -2338,7 +2334,7 @@ export class AgentExecutionOrchestratorService {
 				: config.messageContext;
 		const budgetInput = {
 			budget: config.budget,
-			sessionId: budgetSessionKey({ agentId, threadId, resourceId }),
+			sessionId: threadId,
 			agentId,
 			...(config.modelCredentialGatewayManaged ? { modelCredentialGatewayManaged: true } : {}),
 			...(config.chatSurface === 'preview' && config.onBudgetNotice
