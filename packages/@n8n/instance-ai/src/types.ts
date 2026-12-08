@@ -1458,6 +1458,8 @@ export interface InstanceAiAppService {
 	): Promise<AppBuildResponse>;
 	/** The bindings of the draft version, with the TypeScript declarations that describe them. */
 	getBindings(appId: string): Promise<AppBindingsResponse & { types: string }>;
+	/** Checks that the user can bind the resource, and returns its name. Null when it is missing. */
+	describeBinding(binding: AppBinding): Promise<{ name: string } | null>;
 	/** Saves the full binding list as a new version on top of `baseVersionId`. */
 	setBindings(
 		appId: string,

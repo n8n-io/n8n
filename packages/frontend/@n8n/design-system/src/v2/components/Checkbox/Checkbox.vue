@@ -66,7 +66,10 @@ function onUpdate(value: boolean | 'indeterminate') {
 	</Primitive>
 </template>
 
-<style lang="css" module>
+<style lang="scss" module>
+@use '../../../css/mixins/focus';
+@use '../../../css/mixins/input' as input-mixin;
+
 .checkbox {
 	display: inline-flex;
 	flex-direction: row;
@@ -109,6 +112,12 @@ function onUpdate(value: boolean | 'indeterminate') {
 			background: var(--background--disabled);
 			color: var(--text-color--subtler);
 		}
+	}
+
+	&[aria-invalid='true'] {
+		@include input-mixin.invalid-variables;
+		border: var(--border);
+		border-color: var(--input--border-color);
 	}
 
 	&:focus-visible {

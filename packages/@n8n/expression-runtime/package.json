@@ -1,6 +1,6 @@
 {
   "name": "@n8n/expression-runtime",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Secure, isolated expression evaluation runtime for n8n",
   "main": "dist/cjs/index.js",
   "module": "dist/esm/index.js",
@@ -21,6 +21,11 @@
     "./runtime-bundle.iife.js": "./dist/bundle/runtime.iife.js",
     "./*": "./*"
   },
+  "sideEffects": [
+    "./src/runtime/**",
+    "./dist/**/runtime/**",
+    "./dist/bundle/**"
+  ],
   "scripts": {
     "clean": "rimraf dist .turbo",
     "build": "tsc --build tsconfig.build.esm.json tsconfig.build.cjs.json && pnpm build:runtime",

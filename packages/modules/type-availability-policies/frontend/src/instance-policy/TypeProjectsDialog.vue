@@ -9,6 +9,7 @@ import {
 	N8nIcon,
 	N8nInput,
 	N8nSegmentControl,
+	N8nSpinner,
 	N8nTableBase,
 	N8nText,
 	type IconName,
@@ -246,7 +247,7 @@ const personalNote = computed(() =>
 				:class="$style.loading"
 				data-test-id="type-projects-loading"
 			>
-				<N8nIcon icon="loader-circle" spin />
+				<N8nSpinner type="dots" />
 			</div>
 			<template v-else>
 				<N8nDialogDescription data-test-id="type-projects-summary">

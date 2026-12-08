@@ -2,7 +2,7 @@
 import { nextTick, computed, onMounted } from 'vue';
 import { useI18n } from '@n8n/i18n';
 import { useRouter } from 'vue-router';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { type IMenuItem, N8nResizeWrapper } from '@n8n/design-system';
 import { useAiGateway } from '@/app/composables/useAiGateway';
 import { useSettingsItems } from '@/app/composables/useSettingsItems';

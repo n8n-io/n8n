@@ -9,7 +9,7 @@ import { useRouter } from 'vue-router';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { useAiGatewayTopUp } from '@/app/composables/useAiGatewayTopUp';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 
 const i18n = useI18n();
 const router = useRouter();

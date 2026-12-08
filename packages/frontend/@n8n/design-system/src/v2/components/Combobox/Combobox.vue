@@ -628,6 +628,10 @@ function onInputBlur() {
 
 	@include focus.focus-within-ring;
 
+	&:has(input[aria-invalid='true']) {
+		@include input-mixin.invalid-variables;
+	}
+
 	&:not([data-disabled]):hover:not(:focus-within):not(:has(.clearButton:hover)) {
 		cursor: text;
 		box-shadow:

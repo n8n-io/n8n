@@ -218,7 +218,7 @@ dotenvx run -f ../../../.env.local -- pnpm eval:instance-ai --iterations 3
 | `--suite` | — | LangTracer suite slug (or numeric id) to pull when `--source langtracer` (required in that mode) |
 | `--build-via-mcp` | `false` | Build each workflow by driving the lane's MCP server with `claude -p`, then verify it on that same lane — see [Building via MCP (`--build-via-mcp`)](#building-via-mcp---build-via-mcp). Works across multiple `--base-url` lanes; requires `LANGSMITH_API_KEY`; mutually exclusive with `--prebuilt-workflows` |
 | `--mcp-server` | `n8n-local` | MCP server name for the staged `claude` config + tool allowlist (`--build-via-mcp`) |
-| `ANTHROPIC_MODEL` (env) | `claude-opus-4-8` | Anthropic model for the `claude` MCP build (`--build-via-mcp`); distinct from the verifier model. Not a flag: it rides `claude`'s native env var, and the CLI pins the default when unset so builds never float with claude-code's bundled default |
+| `ANTHROPIC_MODEL` (env) | `claude-opus-5-5` | Anthropic model for the `claude` MCP build (`--build-via-mcp`); distinct from the verifier model. Not a flag: it rides `claude`'s native env var, and the CLI pins the default when unset so builds never float with claude-code's bundled default |
 | `--build-cwd` | — | Working directory for the `claude` build subprocess (`--build-via-mcp`); loads that project's Claude config/skills. When unset, each build runs isolated (see [Building via MCP](#building-via-mcp---build-via-mcp)) |
 | `--build-max-attempts` | `3` | Retries per workflow when `claude` returns no id (`--build-via-mcp`) |
 | `--build-mcp-timeout-ms` | `120000` | `MCP_TIMEOUT` passed to the `claude` build subprocess — bounds one MCP tool call (`--build-via-mcp`) |
@@ -679,7 +679,7 @@ LangSmith path, whose lane allocator caps builds at 4 per lane globally (the
 keyless direct loop parallelizes iterations, which would multiply concurrent
 `claude` sessions by the iteration count). Plus the `claude` CLI installed and
 authenticated (the build subprocess reads `ANTHROPIC_API_KEY`; set
-`ANTHROPIC_MODEL` to pick the build model, defaulting to `claude-opus-4-8` when
+`ANTHROPIC_MODEL` to pick the build model, defaulting to `claude-opus-5-5` when
 unset); each lane reachable and seeded with the E2E owner. The MCP module is on
 by default, so no server-side config is needed beyond a running instance.
 
@@ -1503,7 +1503,7 @@ For model A/B experiments, dispatch **Instance AI Evals: Experiments** (`test-ev
 | Experiment | `model` | `model-url` | `model-key` → secret |
 |------------|---------|-------------|----------------------|
 | Anthropic / OpenAI / OpenRouter / xAI | `anthropic/…`, `openai/…`, etc. | empty | (prefix → `EVALS_*`) |
-| Google Vertex | `google-vertex/gemini-4-neon`, `google-vertex/claude-opus-5-5`, `google-vertex-anthropic/claude-opus-4-8` | empty | (prefix → `EVALS_VERTEX_KEY` + `EVALS_VERTEX_PROJECT_ID`; optional `EVALS_VERTEX_LOCATION`, default `global`) |
+| Google Vertex | `google-vertex/gemini-4-neon`, `google-vertex/claude-opus-5-5`, `google-vertex-anthropic/claude-opus-5-5` | empty | (prefix → `EVALS_VERTEX_KEY` + `EVALS_VERTEX_PROJECT_ID`; optional `EVALS_VERTEX_LOCATION`, default `global`) |
 | Baseten | `custom/<model>` | `https://inference.baseten.co/v1` | `baseten` → `EVALS_BASETEN_KEY` |
 | Fireworks | `custom/accounts/fireworks/models/…` | `https://api.fireworks.ai/inference/v1` | `fireworks` → `EVALS_FIREWORKS_KEY` |
 | Together | `custom/moonshotai/Kimi-K3` | `https://api.together.ai/v1` | `together` → `EVALS_TOGETHER_KEY` |
