@@ -124,7 +124,7 @@
       "lodash": "4.18.1",
       "body-parser": "2.4.0",
       "@vue/server-renderer": "3.5.42",
-      "@vue/shared": "3.5.42",
+      "@vue/shared": "3.5.46",
       "ajv@6": "6.14.0",
       "ajv@7": "8.18.0",
       "ajv@8": "8.18.0",

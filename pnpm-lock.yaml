@@ -227,7 +227,7 @@ overrides:
   lodash: 4.18.1
   body-parser: 2.4.0
   '@vue/server-renderer': 3.5.42
-  '@vue/shared': 3.5.42
+  '@vue/shared': 3.5.46
   ajv@6: 6.14.0
   ajv@7: 8.18.0
   ajv@8: 8.18.0
@@ -9331,8 +9331,8 @@ packages:
   '@vue/server-renderer@3.5.42':
     resolution: {integrity: sha512-2++5dUyYS4gvo7xQXSECUDhB7TS0aOl5SeVfC5qSq1Jgfhjvegw1zqhwTIR3imZ+QYPJQw9gfcFvXGAjGZ7ajQ==}
 
-  '@vue/shared@3.5.42':
-    resolution: {integrity: sha512-2rPxex1jQf4jvl9MOHl6YaXCPcrNqz/FstMOEh3QWY+/OME9nQTvl9WYeCwhW7AFjaR0SnngZGlp/wkR6rkI6g==}
+  '@vue/shared@3.5.46':
+    resolution: {integrity: sha512-P1WePbdzHrcIciWtmY2Im9EFhdakd3rZxYqvalOa3SfoxtF35Q8Uhmj1tKn6bWP4utcOpN8ao6BoJUItq0Uf+g==}
 
   '@vue/test-utils@2.4.6':
     resolution: {integrity: sha512-FMxEjOpYNYiFe0GkaHsnJPXFHxQ6m4t8vI/ElPGpMWxZKpmRvQ33OIrvRXemy6yha03RxhOlQuy+gZMC3CQSow==}
@@ -26224,7 +26224,7 @@ snapshots:
   '@vue/compiler-core@3.5.13':
     dependencies:
       '@babel/parser': 7.28.5
-      '@vue/shared': 3.5.42
+      '@vue/shared': 3.5.46
       entities: 4.5.0
       estree-walker: 2.0.2
       source-map-js: 1.2.2
@@ -26232,7 +26232,7 @@ snapshots:
   '@vue/compiler-core@3.5.42':
     dependencies:
       '@babel/parser': 7.29.8
-      '@vue/shared': 3.5.42
+      '@vue/shared': 3.5.46
       entities: 7.0.1
       estree-walker: 2.0.2
       source-map-js: 1.2.2
@@ -26240,12 +26240,12 @@ snapshots:
   '@vue/compiler-dom@3.5.13':
     dependencies:
       '@vue/compiler-core': 3.5.13
-      '@vue/shared': 3.5.42
+      '@vue/shared': 3.5.46
 
   '@vue/compiler-dom@3.5.42':
     dependencies:
       '@vue/compiler-core': 3.5.42
-      '@vue/shared': 3.5.42
+      '@vue/shared': 3.5.46
 
   '@vue/compiler-sfc@3.5.13':
     dependencies:
@@ -26253,7 +26253,7 @@ snapshots:
       '@vue/compiler-core': 3.5.13
       '@vue/compiler-dom': 3.5.13
       '@vue/compiler-ssr': 3.5.13
-      '@vue/shared': 3.5.42
+      '@vue/shared': 3.5.46
       estree-walker: 2.0.2
       magic-string: 0.30.21
       postcss: 8.5.6
@@ -26262,12 +26262,12 @@ snapshots:
   '@vue/compiler-ssr@3.5.13':
     dependencies:
       '@vue/compiler-dom': 3.5.13
-      '@vue/shared': 3.5.42
+      '@vue/shared': 3.5.46
 
   '@vue/compiler-ssr@3.5.42':
     dependencies:
       '@vue/compiler-dom': 3.5.42
-      '@vue/shared': 3.5.42
+      '@vue/shared': 3.5.46
 
   '@vue/compiler-vue2@2.7.16':
     dependencies:
@@ -26281,7 +26281,7 @@ snapshots:
       '@volar/language-core': 2.4.12
       '@vue/compiler-dom': 3.5.13
       '@vue/compiler-vue2': 2.7.16
-      '@vue/shared': 3.5.42
+      '@vue/shared': 3.5.46
       alien-signals: 0.2.2
       minimatch: 9.0.9
       muggle-string: 0.4.1
@@ -26294,7 +26294,7 @@ snapshots:
       '@volar/language-core': 2.4.12
       '@vue/compiler-dom': 3.5.13
       '@vue/compiler-vue2': 2.7.16
-      '@vue/shared': 3.5.42
+      '@vue/shared': 3.5.46
       alien-signals: 0.4.14
       minimatch: 9.0.9
       muggle-string: 0.4.1
@@ -26307,7 +26307,7 @@ snapshots:
       '@volar/language-core': 2.4.12
       '@vue/compiler-dom': 3.5.13
       '@vue/compiler-vue2': 2.7.16
-      '@vue/shared': 3.5.42
+      '@vue/shared': 3.5.46
       alien-signals: 1.0.4
       minimatch: 9.0.9
       muggle-string: 0.4.1
@@ -26317,43 +26317,43 @@ snapshots:
 
   '@vue/reactivity@3.5.13':
     dependencies:
-      '@vue/shared': 3.5.42
+      '@vue/shared': 3.5.46
 
   '@vue/reactivity@3.5.42':
     dependencies:
-      '@vue/shared': 3.5.42
+      '@vue/shared': 3.5.46
 
   '@vue/runtime-core@3.5.13':
     dependencies:
       '@vue/reactivity': 3.5.13
-      '@vue/shared': 3.5.42
+      '@vue/shared': 3.5.46
 
   '@vue/runtime-core@3.5.42':
     dependencies:
       '@vue/reactivity': 3.5.42
-      '@vue/shared': 3.5.42
+      '@vue/shared': 3.5.46
 
   '@vue/runtime-dom@3.5.13':
     dependencies:
       '@vue/reactivity': 3.5.13
       '@vue/runtime-core': 3.5.13
-      '@vue/shared': 3.5.42
+      '@vue/shared': 3.5.46
       csstype: 3.1.3
 
   '@vue/runtime-dom@3.5.42':
     dependencies:
       '@vue/reactivity': 3.5.42
       '@vue/runtime-core': 3.5.42
-      '@vue/shared': 3.5.42
+      '@vue/shared': 3.5.46
       csstype: 3.2.3
 
   '@vue/server-renderer@3.5.42':
     dependencies:
       '@vue/compiler-ssr': 3.5.42
       '@vue/runtime-dom': 3.5.42
-      '@vue/shared': 3.5.42
+      '@vue/shared': 3.5.46
 
-  '@vue/shared@3.5.42': {}
+  '@vue/shared@3.5.46': {}
 
   '@vue/test-utils@2.4.6':
     dependencies:
@@ -37144,7 +37144,7 @@ snapshots:
       '@vue/compiler-sfc': 3.5.13
       '@vue/runtime-dom': 3.5.13
       '@vue/server-renderer': 3.5.42
-      '@vue/shared': 3.5.42
+      '@vue/shared': 3.5.46
     optionalDependencies:
       typescript: 5.9.2
 
