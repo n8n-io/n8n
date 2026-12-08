@@ -73,7 +73,6 @@ const descriptionId = useId();
 @container (min-width: 480px) {
 	.column {
 		grid-template-columns: var(--n8n-form-section--column-split, repeat(2, minmax(0, 1fr)));
-		gap: var(--n8n-form-section--column-gap, 0);
 	}
 }
 </style>
