@@ -29,7 +29,7 @@ describe('useErrorHandler', () => {
 		['403 ResponseError', new ResponseError('Forbidden', { httpStatusCode: 403 })],
 		[
 			'offline ResponseError',
-			new ResponseError('Network unavailable', { httpStatusCode: NO_NETWORK_ERROR_CODE }),
+			new ResponseError('Network unavailable', { errorCode: NO_NETWORK_ERROR_CODE }),
 		],
 		[
 			'ignored ResizeObserver error',

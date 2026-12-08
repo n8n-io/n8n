@@ -193,8 +193,12 @@ describe('shouldReportError', () => {
 		['401 ResponseError', new ResponseError('Unauthorized', { httpStatusCode: 401 })],
 		['404 ResponseError', new ResponseError('Not Found', { httpStatusCode: 404 })],
 		[
-			'offline ResponseError',
+			'offline ResponseError (httpStatusCode)',
 			new ResponseError('Network unavailable', { httpStatusCode: NO_NETWORK_ERROR_CODE }),
+		],
+		[
+			'offline ResponseError (errorCode)',
+			new ResponseError('Network unavailable', { errorCode: NO_NETWORK_ERROR_CODE }),
 		],
 		['AxiosError', new AxiosError('Network Error')],
 		['ResizeObserver error', new Error('ResizeObserver loop limit exceeded')],
