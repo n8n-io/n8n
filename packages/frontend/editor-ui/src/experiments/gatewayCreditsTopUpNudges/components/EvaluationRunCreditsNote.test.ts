@@ -6,8 +6,13 @@ import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore } from '@/__tests__/utils';
+import { createTestNode } from '@/__tests__/mocks';
 import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { usePostHog } from '@/app/stores/posthog.store';
+import {
+	createWorkflowDocumentId,
+	useWorkflowDocumentStore,
+} from '@/app/stores/workflowDocument.store';
 import { getGatewayUsage } from '@/features/ai/assistant/assistant.api';
 import EvaluationRunCreditsNote from './EvaluationRunCreditsNote.vue';
 
@@ -28,6 +33,15 @@ vi.mock('@/features/ai/assistant/assistant.api', () => ({
 
 const renderComponent = createComponentRenderer(EvaluationRunCreditsNote);
 
+const gatewayNode = createTestNode({
+	name: 'OpenAI Chat Model',
+	credentials: { openAiApi: { id: 'cred-1', name: 'Gateway', __aiGatewayManaged: true } },
+});
+const ownCredentialNode = createTestNode({
+	name: 'Own OpenAI',
+	credentials: { openAiApi: { id: 'cred-2', name: 'Mine' } },
+});
+
 function usage(executionId: string, cost: number): AiGatewayUsageEntry {
 	return {
 		provider: 'openai',
@@ -45,17 +59,24 @@ function setUp({
 	balance = 1.51,
 	variant = 'variant',
 	isFinished = true,
-}: { balance?: number; variant?: string; isFinished?: boolean } = {}) {
+	nodes = [gatewayNode],
+}: {
+	balance?: number;
+	variant?: string;
+	isFinished?: boolean;
+	nodes?: ReturnType<typeof createTestNode>[];
+} = {}) {
 	const pinia = createTestingPinia({ stubActions: false });
 	mockedStore(useSettingsStore).isAiGatewayEnabled = true;
 	mockedStore(usePostHog).getVariant.mockReturnValue(variant);
 	const aiGatewayStore = mockedStore(useAiGatewayStore);
 	aiGatewayStore.fetchWallet.mockResolvedValue();
 	aiGatewayStore.balance = balance;
+	useWorkflowDocumentStore(createWorkflowDocumentId('wf-1')).setNodes(nodes);
 
 	return renderComponent({
 		pinia,
-		props: { executionIds: ['exec-1', 'exec-2'], isFinished },
+		props: { workflowId: 'wf-1', executionIds: ['exec-1', 'exec-2'], isFinished },
 	});
 }
 
@@ -117,11 +138,51 @@ describe('EvaluationRunCreditsNote', () => {
 	it('shows nothing when the run used no Gateway credits', async () => {
 		vi.mocked(getGatewayUsage).mockResolvedValue({ entries: [usage('x', 1)], total: 1 });
 
-		const { queryByTestId } = setUp({ balance: 0.2 });
+		const { queryByTestId } = setUp({ balance: 0.2, nodes: [ownCredentialNode] });
 		await flushPromises();
 
 		expect(queryByTestId('ai-gateway-evaluation-run-note')).not.toBeInTheDocument();
 		expect(trackMock).not.toHaveBeenCalled();
+	});
+
+	describe('when the Gateway returns no usage', () => {
+		beforeEach(() => {
+			vi.mocked(getGatewayUsage).mockResolvedValue({ entries: [], total: 0 });
+		});
+
+		it('shows the balance when the workflow uses Gateway credits', async () => {
+			const { getByText, queryByText } = setUp({ balance: 0.35 });
+			await flushPromises();
+
+			expect(getByText('$0.35 of Gateway credits left.')).toBeInTheDocument();
+			expect(queryByText(/This run used/)).not.toBeInTheDocument();
+			expect(trackMock).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.CREDENTIALS.GATEWAY_CREDITS_TOP_UP_NUDGE_EXPOSED,
+				expect.objectContaining({ placement: 'evaluation_run' }),
+			);
+		});
+
+		it('shows an empty balance', async () => {
+			const { getByText } = setUp({ balance: 0 });
+			await flushPromises();
+
+			expect(getByText('No Gateway credits left.')).toBeInTheDocument();
+		});
+
+		it('shows nothing when the balance is not low', async () => {
+			const { queryByTestId } = setUp({ balance: 1.51 });
+			await flushPromises();
+
+			expect(queryByTestId('ai-gateway-evaluation-run-note')).not.toBeInTheDocument();
+		});
+
+		it('shows nothing when the workflow does not use Gateway credits', async () => {
+			const { queryByTestId } = setUp({ balance: 0.35, nodes: [ownCredentialNode] });
+			await flushPromises();
+
+			expect(queryByTestId('ai-gateway-evaluation-run-note')).not.toBeInTheDocument();
+			expect(trackMock).not.toHaveBeenCalled();
+		});
 	});
 
 	it('does not read the usage while the run is in progress', async () => {

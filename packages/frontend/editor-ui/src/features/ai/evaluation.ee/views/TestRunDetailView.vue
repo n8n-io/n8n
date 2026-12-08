@@ -221,6 +221,7 @@ onBeforeUnmount(() => evaluationStore.cleanupPolling());
 				<RunStatusPill v-if="run" :status="run.status" />
 			</div>
 			<EvaluationRunCreditsNote
+				:workflow-id="workflowId"
 				:execution-ids="testCaseExecutionIds"
 				:is-finished="isRunFinished"
 			/>

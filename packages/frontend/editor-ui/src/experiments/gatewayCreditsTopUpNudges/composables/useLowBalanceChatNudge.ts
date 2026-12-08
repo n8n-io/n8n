@@ -1,5 +1,7 @@
 import { computed } from 'vue';
 import { useSettingsStore } from '@n8n/stores/settings.store';
+import { useRootStore } from '@n8n/stores/useRootStore';
+import { getWorkflow } from '@/app/api/workflows';
 import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { useWorkflowRunCosts } from '@/experiments/gatewayCreditsTopUpNudges/composables/useWorkflowRunCosts';
 import {
@@ -14,17 +16,16 @@ export type ChatReply = {
 	chatKey: string;
 	/**
 	 * Whether the reply ran on Gateway credits. Leave it out when the caller does
-	 * not know: the Gateway usage of the workflow then decides.
+	 * not know: the nodes of the workflow then decide.
 	 */
 	usesGatewayCredits?: boolean;
 	/** The workflow behind the chat. Needed for the runs-left estimate. */
 	workflowId?: string;
-	executionId?: string;
 };
 
 /**
- * Shows a low-balance card at the end of a chat after a reply. The card shows
- * once per chat, and the next message hides it.
+ * Shows a low-balance card in a chat after a reply. The card shows once per
+ * chat and stays until the user dismisses it or opens another chat.
  */
 export function useLowBalanceChatNudge(
 	placement: ChatNudgePlacement,
@@ -35,11 +36,21 @@ export function useLowBalanceChatNudge(
 ) {
 	const { includeEmpty = true } = options;
 	const settingsStore = useSettingsStore();
+	const rootStore = useRootStore();
 	const aiGatewayStore = useAiGatewayStore();
 	const experimentStore = useGatewayCreditsTopUpNudgesStore();
 	const { fetchRunCosts } = useWorkflowRunCosts();
 
 	const nudge = computed(() => experimentStore.chatNudges[placement]);
+
+	async function workflowUsesGatewayCredits(workflowId: string) {
+		try {
+			const workflow = await getWorkflow(rootStore.restApiContext, workflowId);
+			return workflow.nodes.some((node) => aiGatewayStore.hasGatewayManagedCredential(node));
+		} catch {
+			return false;
+		}
+	}
 
 	/** Call when a reply ends. Set `refreshWallet` to false when the caller already did. */
 	async function checkAfterReply(reply: ChatReply, { refreshWallet = true } = {}) {
@@ -51,18 +62,14 @@ export function useLowBalanceChatNudge(
 		if (balance === undefined || level === undefined || level === 'ok') return;
 		if (level === 'empty' && !includeEmpty) return;
 
-		let averageRunCost: number | undefined;
-		if (reply.workflowId) {
-			const costs = await fetchRunCosts({
-				workflowId: reply.workflowId,
-				executionId: reply.executionId,
-			});
-			averageRunCost = costs.averageRunCost;
-			const hasUsage = costs.runCost !== undefined || costs.averageRunCost !== undefined;
-			if (reply.usesGatewayCredits === undefined && !hasUsage) return;
-		} else if (reply.usesGatewayCredits === undefined) {
-			return;
+		if (reply.usesGatewayCredits === undefined) {
+			if (!reply.workflowId || !(await workflowUsesGatewayCredits(reply.workflowId))) return;
 		}
+
+		// Not every Gateway backend returns usage. Without it the card shows the balance.
+		const averageRunCost = reply.workflowId
+			? (await fetchRunCosts({ workflowId: reply.workflowId })).averageRunCost
+			: undefined;
 
 		if (!experimentStore.claimChatNudge(placement, reply.chatKey)) return;
 		experimentStore.trackExposure(placement);

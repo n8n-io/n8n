@@ -5671,7 +5671,7 @@ describe('AgentChatPanel', () => {
 			expect(checkLowBalanceAfterReplyMock).not.toHaveBeenCalled();
 		});
 
-		it('shows the card after the transcript and hides it when the next reply starts', async () => {
+		it('shows the card after the transcript and keeps it while the next reply streams', async () => {
 			messagesMock.value = [
 				{ id: 'assistant-1', role: 'assistant', content: 'Done', status: 'success' },
 			];
@@ -5683,7 +5683,7 @@ describe('AgentChatPanel', () => {
 			isStreamingMock.value = true;
 			await nextTick();
 
-			expect(wrapper.find('[data-testid="low-balance-chat-card"]').exists()).toBe(false);
+			expect(wrapper.find('[data-testid="low-balance-chat-card"]').exists()).toBe(true);
 		});
 	});
 });

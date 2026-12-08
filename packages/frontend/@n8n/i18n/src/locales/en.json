@@ -3387,6 +3387,8 @@
 	"aiGateway.chatNudge.empty.message.automation": "This run stopped. Top up to keep your automations running.",
 	"aiGateway.evaluationRunNote.runCost": "This run used {cost} of Gateway credits",
 	"aiGateway.evaluationRunNote.notEnough": "{balance} left, not enough for another full run.",
+	"aiGateway.evaluationRunNote.balance": "{balance} of Gateway credits left.",
+	"aiGateway.evaluationRunNote.empty": "No Gateway credits left.",
 	"aiGateway.evaluationRunNote.runsLeft": "{balance} left, enough for about {count} more run. | {balance} left, enough for about {count} more runs.",
 	"aiGateway.picker.useN8nCredits": "Use Gateway credits",
 	"aiGateway.picker.readyToRun": "Ready to run",

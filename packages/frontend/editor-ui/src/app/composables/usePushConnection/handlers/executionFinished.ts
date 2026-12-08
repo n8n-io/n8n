@@ -171,7 +171,6 @@ export async function executionFinished({ data }: ExecutionFinished, options: Pu
 			chatKey: useLogsStore().chatSessionId,
 			usesGatewayCredits: true,
 			workflowId: data.workflowId,
-			executionId: data.executionId,
 		};
 		const { checkAfterReply } = useLowBalanceChatNudge('canvas_chat');
 		void walletRefresh.then(async () => await checkAfterReply(reply, { refreshWallet: false }));

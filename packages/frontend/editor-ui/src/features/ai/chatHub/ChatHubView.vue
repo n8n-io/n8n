@@ -472,19 +472,11 @@ const canEditAgentWorkflow = computed(
 );
 
 watch(isResponding, (responding, wasResponding) => {
-	if (responding) {
-		lowBalanceNudge.dismiss();
+	const model = selectedModel.value?.model;
+	if (responding || !wasResponding || !canEditAgentWorkflow.value || model?.provider !== 'n8n') {
 		return;
 	}
-	const model = selectedModel.value?.model;
-	if (!wasResponding || !canEditAgentWorkflow.value || model?.provider !== 'n8n') return;
-
-	const reply = chatMessages.value.findLast((message) => message.type === 'ai');
-	void lowBalanceNudge.checkAfterReply({
-		chatKey: sessionId.value,
-		workflowId: model.workflowId,
-		executionId: reply?.executionId ? String(reply.executionId) : undefined,
-	});
+	void lowBalanceNudge.checkAfterReply({ chatKey: sessionId.value, workflowId: model.workflowId });
 });
 
 watch(sessionId, () => lowBalanceNudge.dismiss());

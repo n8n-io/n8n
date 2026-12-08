@@ -4,6 +4,9 @@ import { setActivePinia } from 'pinia';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { mockedStore } from '@/__tests__/utils';
+import { createTestNode } from '@/__tests__/mocks';
+import { getWorkflow } from '@/app/api/workflows';
+import type { IWorkflowDb } from '@/Interface';
 import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { getGatewayUsage } from '@/features/ai/assistant/assistant.api';
@@ -18,6 +21,23 @@ vi.mock('@n8n/composables/useTelemetry', () => ({
 vi.mock('@/features/ai/assistant/assistant.api', () => ({
 	getGatewayUsage: vi.fn(),
 }));
+
+vi.mock('@/app/api/workflows', () => ({
+	getWorkflow: vi.fn(),
+}));
+
+const gatewayNode = createTestNode({
+	name: 'OpenAI Chat Model',
+	credentials: { openAiApi: { id: 'cred-1', name: 'Gateway', __aiGatewayManaged: true } },
+});
+const ownCredentialNode = createTestNode({
+	name: 'Own OpenAI',
+	credentials: { openAiApi: { id: 'cred-2', name: 'Mine' } },
+});
+
+function setWorkflowNodes(nodes: Array<ReturnType<typeof createTestNode>>) {
+	vi.mocked(getWorkflow).mockResolvedValue({ id: 'wf-1', nodes } as unknown as IWorkflowDb);
+}
 
 function usage(executionId: string, cost: number): AiGatewayUsageEntry {
 	return {
@@ -43,6 +63,7 @@ describe('useLowBalanceChatNudge', () => {
 		mockedStore(useSettingsStore).isAiGatewayEnabled = true;
 		mockedStore(usePostHog).getVariant.mockReturnValue('variant');
 		vi.mocked(getGatewayUsage).mockResolvedValue({ entries: [], total: 0 });
+		setWorkflowNodes([gatewayNode]);
 	});
 
 	it('shows the runs left after a workflow reply that used Gateway credits', async () => {
@@ -53,7 +74,7 @@ describe('useLowBalanceChatNudge', () => {
 		});
 		const { nudge, checkAfterReply } = useLowBalanceChatNudge('n8n_chat');
 
-		await checkAfterReply({ chatKey: 'chat-1', workflowId: 'wf-1', executionId: 'exec-2' });
+		await checkAfterReply({ chatKey: 'chat-1', workflowId: 'wf-1' });
 
 		expect(nudge.value).toEqual({ level: 'low', balance: 0.35, runsLeft: 3 });
 		expect(trackMock).toHaveBeenCalledWith(
@@ -62,14 +83,34 @@ describe('useLowBalanceChatNudge', () => {
 		);
 	});
 
-	it('shows nothing when the workflow has no Gateway usage', async () => {
+	it('shows the balance when the Gateway returns no usage', async () => {
 		setBalance(0.35);
 		const { nudge, checkAfterReply } = useLowBalanceChatNudge('n8n_chat');
 
-		await checkAfterReply({ chatKey: 'chat-1', workflowId: 'wf-1', executionId: 'exec-1' });
+		await checkAfterReply({ chatKey: 'chat-1', workflowId: 'wf-1' });
+
+		expect(nudge.value).toEqual({ level: 'low', balance: 0.35, runsLeft: 0 });
+	});
+
+	it('shows nothing when the workflow does not use Gateway credits', async () => {
+		setBalance(0.35);
+		setWorkflowNodes([ownCredentialNode]);
+		const { nudge, checkAfterReply } = useLowBalanceChatNudge('n8n_chat');
+
+		await checkAfterReply({ chatKey: 'chat-1', workflowId: 'wf-1' });
 
 		expect(nudge.value).toBeUndefined();
 		expect(trackMock).not.toHaveBeenCalled();
+	});
+
+	it('shows nothing when the workflow cannot be read', async () => {
+		setBalance(0.35);
+		vi.mocked(getWorkflow).mockRejectedValue(new Error('Not found'));
+		const { nudge, checkAfterReply } = useLowBalanceChatNudge('n8n_chat');
+
+		await checkAfterReply({ chatKey: 'chat-1', workflowId: 'wf-1' });
+
+		expect(nudge.value).toBeUndefined();
 	});
 
 	it('trusts the caller when it knows that the reply used Gateway credits', async () => {
@@ -79,6 +120,7 @@ describe('useLowBalanceChatNudge', () => {
 		await checkAfterReply({ chatKey: 'session-1', usesGatewayCredits: true });
 
 		expect(nudge.value).toEqual({ level: 'low', balance: 0.2, runsLeft: 0 });
+		expect(getWorkflow).not.toHaveBeenCalled();
 		expect(getGatewayUsage).not.toHaveBeenCalled();
 	});
 

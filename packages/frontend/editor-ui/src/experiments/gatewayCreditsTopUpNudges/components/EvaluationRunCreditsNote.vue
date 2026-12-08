@@ -5,12 +5,17 @@ import { useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useAiGatewayTopUp } from '@/app/composables/useAiGatewayTopUp';
 import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
+import {
+	createWorkflowDocumentId,
+	useWorkflowDocumentStore,
+} from '@/app/stores/workflowDocument.store';
 import { useWorkflowRunCosts } from '@/experiments/gatewayCreditsTopUpNudges/composables/useWorkflowRunCosts';
 import { useGatewayCreditsTopUpNudgesStore } from '@/experiments/gatewayCreditsTopUpNudges/stores/gatewayCreditsTopUpNudges.store';
 import { formatUsd, getBalanceLevel } from '@/experiments/gatewayCreditsTopUpNudges/utils/balance';
 import { estimateRunsLeft } from '@/experiments/gatewayCreditsTopUpNudges/utils/runCosts';
 
 const props = defineProps<{
+	workflowId: string;
 	/** Executions of the test cases of the evaluation run. */
 	executionIds: string[];
 	/** True when the evaluation run has finished. */
@@ -25,22 +30,29 @@ const { openTopUp } = useAiGatewayTopUp();
 const { fetchEvaluationRunCost } = useWorkflowRunCosts();
 
 const runCost = ref<number>();
+const isCostChecked = ref(false);
 
+const level = computed(() => getBalanceLevel(aiGatewayStore.balance));
 const runsLeft = computed(() => estimateRunsLeft(aiGatewayStore.balance ?? 0, runCost.value));
 
+const usesGatewayCredits = computed(() =>
+	useWorkflowDocumentStore(createWorkflowDocumentId(props.workflowId)).allNodes.some((node) =>
+		aiGatewayStore.hasGatewayManagedCredential(node),
+	),
+);
+
 /**
- * The run used Gateway credits, and the balance is low or does not pay for
- * another run. An evaluation costs more than a single run, so the fixed
- * threshold alone would miss most of them.
+ * With a known run cost: the balance is low or does not pay for another run.
+ * An evaluation costs more than a single run, so the fixed threshold alone
+ * would miss most of them. Not every Gateway backend returns usage, so without
+ * a cost the workflow nodes and the threshold decide.
  */
 const applies = computed(() => {
-	const level = getBalanceLevel(aiGatewayStore.balance);
-	return (
-		runCost.value !== undefined &&
-		runCost.value > 0 &&
-		level !== undefined &&
-		(level !== 'ok' || runsLeft.value === 0)
-	);
+	if (!props.isFinished || !isCostChecked.value || level.value === undefined) return false;
+	if (runCost.value !== undefined && runCost.value > 0) {
+		return level.value !== 'ok' || runsLeft.value === 0;
+	}
+	return usesGatewayCredits.value && level.value !== 'ok';
 });
 
 const isVisible = computed(() => applies.value && experimentStore.shouldShowNudges);
@@ -50,6 +62,11 @@ const balanceText = computed(() => {
 		balance: formatUsd(aiGatewayStore.balance ?? 0),
 		count: String(runsLeft.value),
 	};
+	if (!runCost.value) {
+		return level.value === 'empty'
+			? i18n.baseText('aiGateway.evaluationRunNote.empty')
+			: i18n.baseText('aiGateway.evaluationRunNote.balance', { interpolate });
+	}
 	return runsLeft.value > 0
 		? i18n.baseText('aiGateway.evaluationRunNote.runsLeft', {
 				adjustToNumber: runsLeft.value,
@@ -66,13 +83,16 @@ watch(
 	() => [props.isFinished, props.executionIds.join()] as const,
 	async ([isFinished]) => {
 		runCost.value = undefined;
+		isCostChecked.value = false;
 		if (!settingsStore.isAiGatewayEnabled || !isFinished || props.executionIds.length === 0) {
 			return;
 		}
 		const executionIds = props.executionIds;
 		const cost = await fetchEvaluationRunCost(executionIds);
 		// The user can open another run while the request runs.
-		if (executionIds === props.executionIds) runCost.value = cost;
+		if (executionIds !== props.executionIds) return;
+		runCost.value = cost;
+		isCostChecked.value = true;
 	},
 	{ immediate: true },
 );
@@ -84,12 +104,8 @@ onMounted(() => {
 </script>
 
 <template>
-	<div
-		v-if="isVisible && runCost"
-		:class="$style.note"
-		data-test-id="ai-gateway-evaluation-run-note"
-	>
-		<N8nText size="small" color="text-light">
+	<div v-if="isVisible" :class="$style.note" data-test-id="ai-gateway-evaluation-run-note">
+		<N8nText v-if="runCost" size="small" color="text-light">
 			{{
 				i18n.baseText('aiGateway.evaluationRunNote.runCost', {
 					interpolate: { cost: formatUsd(runCost) },

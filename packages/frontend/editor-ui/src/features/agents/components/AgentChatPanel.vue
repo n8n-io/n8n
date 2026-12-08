@@ -1401,11 +1401,7 @@ const canActOnLowBalance = computed(
 	() => props.channel === 'chat' || (props.channel === 'n8n-chat' && canIncreaseBudget.value),
 );
 watch(isStreaming, (streaming, wasStreaming) => {
-	if (streaming) {
-		lowBalanceNudge.dismiss();
-		return;
-	}
-	if (!wasStreaming || !canActOnLowBalance.value) return;
+	if (streaming || !wasStreaming || !canActOnLowBalance.value) return;
 	void lowBalanceNudge.checkAfterReply({
 		chatKey: props.continueSessionId ?? `new:${props.agentId}`,
 		usesGatewayCredits: props.agentConfig?.credential === AI_GATEWAY_MANAGED_TAG,
