@@ -1,6 +1,13 @@
 <script setup lang="ts">
 import { KNOWLEDGE_FILE_CONTENT_MAX_BYTES, type KnowledgeFileContentDto } from '@n8n/api-types';
-import { N8nButton, N8nIcon, N8nLoading2, N8nText, N8nVisuallyHidden } from '@n8n/design-system';
+import {
+	N8nButton,
+	N8nCallout,
+	N8nIcon,
+	N8nLoading2,
+	N8nText,
+	N8nVisuallyHidden,
+} from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { formatMbOrGb } from '@n8n/utils/number/bytes';
 import { computed, ref, watch } from 'vue';
@@ -101,6 +108,9 @@ watch(
 		:title="fileName"
 		:show-cancel="false"
 		:busy="props.deleting"
+		body-tone="subtle"
+		title-suffix-align="baseline"
+		body-max-height="calc(var(--spacing--5xl) * 2)"
 		data-testid="agent-knowledge-file-modal"
 		@update:open="emit('update:open', $event)"
 	>
@@ -108,6 +118,30 @@ watch(
 			<N8nText step="xs" color="text-light" data-testid="agent-knowledge-file-size">
 				{{ fileSize }}
 			</N8nText>
+		</template>
+
+		<template v-if="content && (fileKind === 'pdf' || content.truncated)" #headerNotice>
+			<!-- A note, not the callout's default alert: the text is not an error. -->
+			<N8nCallout
+				v-if="fileKind === 'pdf'"
+				theme="info"
+				role="note"
+				data-testid="agent-knowledge-file-pdf-note"
+			>
+				{{ i18n.baseText('agents.builder.files.viewer.pdfNote') }}
+			</N8nCallout>
+			<N8nCallout
+				v-if="content.truncated"
+				theme="info"
+				role="note"
+				data-testid="agent-knowledge-file-truncated-note"
+			>
+				{{
+					i18n.baseText('agents.builder.files.viewer.truncated', {
+						interpolate: { size: formatMbOrGb(KNOWLEDGE_FILE_CONTENT_MAX_BYTES) },
+					})
+				}}
+			</N8nCallout>
 		</template>
 
 		<div v-if="loading" role="status" :class="$style.state">
@@ -133,16 +167,6 @@ watch(
 			</N8nButton>
 		</div>
 		<div v-else-if="content" :class="$style.content">
-			<N8nText v-if="fileKind === 'pdf'" step="xs" color="text-light">
-				{{ i18n.baseText('agents.builder.files.viewer.pdfNote') }}
-			</N8nText>
-			<N8nText v-if="content.truncated" step="xs" color="text-light">
-				{{
-					i18n.baseText('agents.builder.files.viewer.truncated', {
-						interpolate: { size: formatMbOrGb(KNOWLEDGE_FILE_CONTENT_MAX_BYTES) },
-					})
-				}}
-			</N8nText>
 			<N8nText v-if="isEmpty" step="sm">
 				{{ i18n.baseText('agents.builder.files.viewer.empty') }}
 			</N8nText>

@@ -2,7 +2,7 @@ import type { KnowledgeFileContentDto } from '@n8n/api-types';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { createTestingPinia } from '@pinia/testing';
-import { configure, screen, waitFor } from '@testing-library/vue';
+import { configure, screen, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 
 import { createComponentRenderer } from '@/__tests__/render';
@@ -75,29 +75,43 @@ describe('AgentKnowledgeFileModal', () => {
 		expect(screen.queryByText(/Showing the first/)).not.toBeInTheDocument();
 	});
 
-	it('says that a PDF shows the text that agents search', async () => {
-		renderViewer({
+	it.each([
+		{
+			case: 'a PDF',
 			file: handbook,
-			loadContent: vi.fn().mockResolvedValue({ content: 'Refunds', truncated: false }),
+			truncated: false,
+			notes: [
+				'This is the text that agents search. Layout and images from the PDF aren’t included.',
+			],
+		},
+		{
+			case: 'a long file',
+			file: readme,
+			truncated: true,
+			notes: ['Showing the first 1 MB. Agents search the whole file.'],
+		},
+		{
+			case: 'a long PDF',
+			file: handbook,
+			truncated: true,
+			notes: [
+				'This is the text that agents search. Layout and images from the PDF aren’t included.',
+				'Showing the first 1 MB. Agents search the whole file.',
+			],
+		},
+	])('explains $case in notes over the scrolling text', async ({ file, truncated, notes }) => {
+		renderViewer({
+			file,
+			loadContent: vi.fn().mockResolvedValue({ content: 'Refunds', truncated }),
 		});
 
 		expect(await contentText()).toBe('Refunds');
-		expect(
-			screen.getByText(
-				'This is the text that agents search. Layout and images from the PDF aren’t included.',
-			),
-		).toBeInTheDocument();
-	});
-
-	it('says that a long file shows only its first part', async () => {
-		renderViewer({
-			loadContent: vi.fn().mockResolvedValue({ content: 'id,name', truncated: true }),
-		});
-
-		expect(await contentText()).toBe('id,name');
-		expect(
-			screen.getByText('Showing the first 1 MB. Agents search the whole file.'),
-		).toBeInTheDocument();
+		// Notes, so a screen reader does not announce them as errors.
+		const headerNotes = within(screen.getByTestId('agent-modal-header-notice')).getAllByRole(
+			'note',
+		);
+		expect(headerNotes.map((note) => note.textContent?.trim())).toEqual(notes);
+		expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 	});
 
 	it('says that an empty file has nothing for agents to find', async () => {
