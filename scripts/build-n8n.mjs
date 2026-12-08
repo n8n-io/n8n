@@ -297,6 +297,8 @@ try {
 	// The AI Gym has the same shape: its native addon is an optional dependency for each
 	// platform. One Linux addon runs on glibc and on musl. Without the addon, an instance
 	// with `N8N_AGENTS_SIMULATION_BACKEND=gym` cannot simulate tools in agent test chats.
+	// The closure keeps both addons. Each image Dockerfile copies only the addon of its
+	// platform.
 	echo(chalk.yellow('INFO: Adding Linux addons for @n8n/ai-gym...'));
 	await addLinuxBindings('@n8n/ai-gym', (arch) => `@n8n/ai-gym-linux-${arch}`);
 	await fs.remove(bindingTarballDir);
