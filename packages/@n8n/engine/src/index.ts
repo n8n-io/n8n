@@ -96,15 +96,12 @@ export type { JsonObject, JsonValue } from './common';
 export {
 	compareByConcatenationOrder,
 	deriveLoops,
-	findActionTargetPath,
 	GraphValidationError,
 	isBatchStepConfig,
 	validateExecutableGraph,
 } from './graph';
 export type {
-	ActionTargetPath,
 	BatchStepConfig,
-	GraphAttachment,
 	GraphEdge,
 	GraphNode,
 	StepConfig,
