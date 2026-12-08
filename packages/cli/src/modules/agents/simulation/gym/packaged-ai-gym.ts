@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import type { CredentialResult, Gym, GymManifest, GymOptions, Tenant } from '@n8n/ai-gym';
 import { Logger } from '@n8n/backend-common';
 import { LOWEST_SHUTDOWN_PRIORITY, OnShutdown } from '@n8n/decorators';
@@ -122,7 +124,7 @@ export class PackagedAiGym implements AgentSimulationGym {
 
 	async openTenant(id: string): Promise<AgentSimulationGymTenant> {
 		const { gym } = await this.load();
-		return new PackagedAiGymTenant(await gym.createTenant({ id }));
+		return new PackagedAiGymTenant(await gym.createTenant({ id: tenantLabel(id) }));
 	}
 
 	/** Runs after the test chats closed their tenants. The Gym then frees its native memory. */
@@ -197,12 +199,17 @@ class PackagedAiGymTenant implements AgentSimulationGymTenant {
 			handler = this.tenant.requestHandler({ services: [vendor] });
 			this.handlers.set(vendor, handler);
 		}
-		const response = await handler({
-			method: request.method,
-			url: signed.url,
-			headers: signed.headers,
-			body: request.body,
-		});
+		let response: GymResponse | undefined;
+		try {
+			response = await handler({
+				method: request.method,
+				url: signed.url,
+				headers: signed.headers,
+				body: request.body,
+			});
+		} catch (error) {
+			throw withoutSecrets(error, signed.secrets);
+		}
 		return response && redirectsToServiceRoute(response, signed.url) ? undefined : response;
 	}
 
@@ -296,6 +303,27 @@ function redirectsToServiceRoute(response: GymResponse, requestUrl: string): boo
 	}
 }
 
+/** A host name label (RFC 1123), in lower case. */
+const HOST_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+const LABEL_HASH_LENGTH = 16;
+
+/**
+ * The Gym puts the tenant ID in the site of some vendors, for example `<tenant>.atlassian.net`
+ * for Jira. So the ID must be a host name label. An ID that is not one becomes its valid
+ * characters and a hash of the full ID, so two IDs never share a tenant.
+ */
+export function tenantLabel(id: string): string {
+	if (HOST_LABEL.test(id)) return id;
+	const hash = createHash('sha256').update(id).digest('hex').slice(0, LABEL_HASH_LENGTH);
+	const readable = id
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, '-')
+		.slice(0, 63 - LABEL_HASH_LENGTH - 1)
+		.replace(/^-+|-+$/g, '');
+	return readable ? `${readable}-${hash}` : hash;
+}
+
 function normalize(name: string): string {
 	return name.toLowerCase().replace(/[^a-z0-9]/g, '');
 }
@@ -325,42 +353,74 @@ function signedRequest(
 	vendor: string,
 	request: GymRequest,
 	credential: CredentialResult,
-): { url: string; headers: Record<string, string> } {
+): SignedRequest {
 	const scheme = AUTH_SCHEMES[vendor] ?? defaultScheme(credential);
 	const headers = { ...request.headers };
-	if (!scheme) return { url: request.url, headers };
+	const unsigned: SignedRequest = { url: request.url, headers, secrets: [] };
+	if (!scheme) return unsigned;
 	switch (scheme.in) {
 		case 'headers': {
 			let signed = headers;
+			const secrets: string[] = [];
 			for (const [name, { prefix = '', field }] of Object.entries(scheme.headers)) {
 				const value = mintedString(credential, field);
-				if (!value) return { url: request.url, headers };
+				if (!value) return unsigned;
 				signed = withHeader(signed, name, prefix + value);
+				secrets.push(value);
 			}
-			return { url: request.url, headers: signed };
+			return { url: request.url, headers: signed, secrets };
 		}
 		case 'basic': {
 			const username = mintedString(credential, scheme.username);
 			const password = mintedString(credential, scheme.password);
-			if (!username || !password) return { url: request.url, headers };
-			const basic = `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`;
-			return { url: request.url, headers: withHeader(headers, 'authorization', basic) };
+			// RFC 7617: a user ID with a colon cannot be told apart from the password.
+			if (!username || !password || username.includes(':')) return unsigned;
+			const encoded = Buffer.from(`${username}:${password}`, 'utf8').toString('base64');
+			return {
+				url: request.url,
+				headers: withHeader(headers, 'authorization', `Basic ${encoded}`),
+				secrets: [password, encoded],
+			};
 		}
 		case 'query': {
 			const params: Record<string, string> = {};
 			for (const [param, field] of Object.entries(scheme.params)) {
 				const value = mintedString(credential, field);
-				if (!value) return { url: request.url, headers };
+				if (!value) return unsigned;
 				params[param] = value;
 			}
-			return { url: withQueryParams(request.url, params), headers };
+			const secrets = Object.values(params).flatMap((value) => [value, encodeURIComponent(value)]);
+			return { url: withQueryParams(request.url, params), headers, secrets };
 		}
 		case 'botPath': {
 			const token = mintedString(credential, scheme.field);
-			if (!token || !BOT_TOKEN.test(token)) return { url: request.url, headers };
-			return { url: withBotToken(request.url, token), headers };
+			if (!token || !BOT_TOKEN.test(token)) return unsigned;
+			const url = withBotToken(request.url, token);
+			return { url, headers, secrets: url === request.url ? [] : [token] };
 		}
 	}
+}
+
+interface SignedRequest {
+	url: string;
+	headers: Record<string, string>;
+	/** The minted values in the request, as written there. A message must not show them. */
+	secrets: string[];
+}
+
+/**
+ * The backend logs the message of a failed request. The Gym can put the request URL in that
+ * message, and the URL can hold a token.
+ */
+function withoutSecrets(error: unknown, secrets: readonly string[]): unknown {
+	const message = error instanceof Error ? error.message : String(error);
+	// The longest first, so a secret that holds another one goes as a whole.
+	const shown = secrets
+		.filter((secret) => secret !== '' && message.includes(secret))
+		.sort((a, b) => b.length - a.length);
+	if (shown.length === 0) return error;
+	const redacted = shown.reduce((text, secret) => text.split(secret).join('[REDACTED]'), message);
+	return new OperationalError(redacted);
 }
 
 type AuthScheme =
@@ -465,13 +525,29 @@ function withHeader(
 	return signed;
 }
 
-/** Sets the parameters in the query and keeps the rest of the URL as written. */
+/**
+ * Sets the parameters in the query. The other parameters, and the rest of the URL, stay as
+ * written: a parser would encode them again in its own way.
+ */
 function withQueryParams(url: string, params: Record<string, string>): string {
 	// A fragment never reaches a server.
 	const [base, search = ''] = url.replace(/#.*$/s, '').split(/\?(.*)/s);
-	const query = new URLSearchParams(search);
-	for (const [name, value] of Object.entries(params)) query.set(name, value);
-	return `${base}?${query.toString()}`;
+	const names = new Set(Object.keys(params));
+	const kept = search.split('&').filter((pair) => pair !== '' && !names.has(queryName(pair)));
+	const added = Object.entries(params).map(
+		([name, value]) => `${encodeURIComponent(name)}=${encodeURIComponent(value)}`,
+	);
+	return `${base}?${[...kept, ...added].join('&')}`;
+}
+
+/** The name of a query parameter as a server reads it. */
+function queryName(pair: string): string {
+	const name = pair.split('=', 1)[0].replace(/\+/g, ' ');
+	try {
+		return decodeURIComponent(name);
+	} catch {
+		return name;
+	}
 }
 
 /** A Telegram bot token: the bot ID, a colon, and the secret. Nothing in it changes the path. */

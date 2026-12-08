@@ -24,7 +24,11 @@ export interface AgentSimulationGym {
 	 */
 	vendorForHost(host: string, nodeType?: string): Promise<string | undefined>;
 
-	/** Opens an empty tenant. Each test chat world gets its own. */
+	/**
+	 * Opens an empty tenant. Each test chat world gets its own. The ID of the tenant can differ
+	 * from `id`, because some vendors put it in a host name. A different `id` gives a different
+	 * tenant.
+	 */
 	openTenant(id: string): Promise<AgentSimulationGymTenant>;
 }
 

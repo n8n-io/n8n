@@ -185,13 +185,13 @@ export function normalizeLegacyRequest(
 ): IHttpRequestOptions {
 	const request = typeof uriOrObject === 'string' ? (options ?? {}) : uriOrObject;
 	const url = typeof uriOrObject === 'string' ? uriOrObject : (request.url ?? request.uri ?? '');
-	const isForm =
-		request.body === undefined && request.formData === undefined && request.form !== undefined;
+	const body = request.body ?? request.formData ?? request.form;
+	const isForm = body !== undefined && body !== null && body === request.form;
 	return {
 		url,
 		method: request.method,
 		headers: isForm ? withFormContentType(request.headers) : request.headers,
-		body: (request.body ?? request.formData ?? request.form) as IHttpRequestOptions['body'],
+		body: body as IHttpRequestOptions['body'],
 		qs: request.qs,
 		...(request.simple === false ? { ignoreHttpStatusErrors: true } : {}),
 	};

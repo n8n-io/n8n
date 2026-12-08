@@ -396,12 +396,12 @@ describe('auth schemes of a test chat on the packaged AI Gym', () => {
 		mockGetBase.mockResolvedValue({ credentialsHelper, variables: {}, restApiUrl: '' });
 	});
 
-	async function openTestChat(): Promise<SimulationSession> {
+	async function openTestChat(testChatId = `chat-${++chats}`): Promise<SimulationSession> {
 		const session = await service.openForDraftRun({
 			user,
 			agentId: 'agent-1',
 			projectId: 'project-1',
-			testChatId: `chat-${++chats}`,
+			testChatId,
 			message: 'Update the tools',
 			testRunRequested: true,
 		});
@@ -483,45 +483,55 @@ describe('auth schemes of a test chat on the packaged AI Gym', () => {
 		}
 	});
 
-	it('sends the Jira email and API token as basic auth, to the Jira site of the tenant', async () => {
-		const session = await openTestChat();
-		const tenant = tenantOf(session);
-		const minted = await tenant.mintCredential('jira');
-		const lookUp = async (path: string) =>
-			(
-				await tenant.requestHandler({ services: ['jira'] })({
-					method: 'GET',
-					url: `${String(minted.domain)}/rest/api/2/${path}`,
-					headers: { authorization: `Bearer ${minted.token}` },
-				})
-			)?.body as Array<{ id: string; subtask?: boolean }>;
-		const [project] = await lookUp('project');
-		const issueType = (await lookUp('issuetype')).find(({ subtask }) => !subtask);
-		gymCalls.length = 0;
+	it.each([
+		['a plain chat ID', undefined],
+		// Upper case, `_`, `.`, a space and a length that a host name label cannot have.
+		['an awkward chat ID', `Chat_Ä 1.${'9f3a2c1e-7b4d-4e8f-a1b2-c3d4e5f6a7b8'.repeat(2)}`],
+	])(
+		'sends the Jira email and API token as basic auth, to the Jira site of the tenant, for %s',
+		async (_case, testChatId) => {
+			const session = await openTestChat(testChatId);
+			const tenant = tenantOf(session);
+			const minted = await tenant.mintCredential('jira');
+			// The Gym names the site after the tenant, so the tenant ID must be a host name label.
+			expect(tenant.id).toMatch(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/);
+			expect(new URL(String(minted.domain)).hostname).toBe(`${tenant.id}.atlassian.net`);
+			const lookUp = async (path: string) =>
+				(
+					await tenant.requestHandler({ services: ['jira'] })({
+						method: 'GET',
+						url: `${String(minted.domain)}/rest/api/2/${path}`,
+						headers: { authorization: `Bearer ${minted.token}` },
+					})
+				)?.body as Array<{ id: string; subtask?: boolean }>;
+			const [project] = await lookUp('project');
+			const issueType = (await lookUp('issuetype')).find(({ subtask }) => !subtask);
+			gymCalls.length = 0;
 
-		const created = await callTool(session, 'Create_Jira_Issue', {
-			project: project.id,
-			issueType: issueType!.id,
-			summary: 'Fix the login page',
-		});
-		const issueKey = String(created.json.key);
-		const read = await callTool(session, 'Read_Jira_Issue', { issueKey });
+			const created = await callTool(session, 'Create_Jira_Issue', {
+				project: project.id,
+				issueType: issueType!.id,
+				summary: 'Fix the login page',
+			});
+			const issueKey = String(created.json.key);
+			const read = await callTool(session, 'Read_Jira_Issue', { issueKey });
 
-		expect(created.decision).toMatchObject(servedFromWorld);
-		expect(read.decision).toMatchObject(servedFromWorld);
-		expect(read.json).toMatchObject({
-			key: created.json.key,
-			fields: { summary: 'Fix the login page' },
-		});
-		expectServedByGym();
-		const basic = Buffer.from(`${String(minted.email)}:${String(minted.apiToken)}`).toString(
-			'base64',
-		);
-		for (const call of gymCalls) {
-			expect(new URL(call.url).origin).toBe(minted.domain);
-			expect(call.headers.authorization).toBe(`Basic ${basic}`);
-		}
-	});
+			expect(created.decision).toMatchObject(servedFromWorld);
+			expect(read.decision).toMatchObject(servedFromWorld);
+			expect(read.json).toMatchObject({
+				key: created.json.key,
+				fields: { summary: 'Fix the login page' },
+			});
+			expectServedByGym();
+			const basic = Buffer.from(`${String(minted.email)}:${String(minted.apiToken)}`).toString(
+				'base64',
+			);
+			for (const call of gymCalls) {
+				expect(new URL(call.url).origin).toBe(minted.domain);
+				expect(call.headers.authorization).toBe(`Basic ${basic}`);
+			}
+		},
+	);
 
 	it('puts the Telegram bot token in the path', async () => {
 		const session = await openTestChat();

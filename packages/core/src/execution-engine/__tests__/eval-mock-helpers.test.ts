@@ -650,6 +650,18 @@ describe('eval-mock-helpers', () => {
 			expect(multipart.headers).toBeUndefined();
 		});
 
+		it('adds the form content type whenever the `form` slot gives the body', () => {
+			const result = normalizeLegacyRequest({
+				uri: 'https://api.example.com',
+				method: 'POST',
+				body: null,
+				form: { a: '1' },
+			} as unknown as IRequestOptions);
+
+			expect(result.body).toEqual({ a: '1' });
+			expect(result.headers).toEqual({ 'content-type': 'application/x-www-form-urlencoded' });
+		});
+
 		it('should fold the multipart `formData` slot into body (string-uri form)', () => {
 			const options: IRequestOptions = {
 				method: 'POST',

@@ -12,14 +12,43 @@ credential.
 | Scheme | How the binder signs | Vendors |
 | --- | --- | --- |
 | Default | The header that the minted credential names in `header`, with its `prefix`. Without a name: `Authorization: Bearer <token>`. The token is `token`, `access_token` or `accessToken`. | All vendors that are not in `AUTH_SCHEMES` |
-| Headers | One or more headers, each a prefix and a field of the minted credential. | Linear (`Authorization: <apiKey>`, no `Bearer`), Stripe (`Bearer <secretKey>`), and the other header vendors in `AUTH_SCHEMES` |
-| Query | Query parameters. Other parameters stay as they are. | Trello (`key`, `token`) |
-| Basic | `Authorization: Basic` with two fields of the minted credential. | Jira (email and API token) |
+| Headers | One or more headers, each a prefix and a field of the minted credential. Each header replaces a header of the same name in any case. When the credential lacks a field, the binder sends none of the headers. | Linear (`Authorization: <apiKey>`, no `Bearer`), Stripe (`Bearer <secretKey>`), and the other header vendors in `AUTH_SCHEMES` |
+| Query | Query parameters. The binder replaces a parameter of the same name. The other parameters stay as written. | Trello (`key`, `token`) |
+| Basic | `Authorization: Basic` with two fields of the minted credential, encoded as UTF-8 and then Base64. A user ID with a colon gets no auth (RFC 7617). | Jira (email and API token) |
 | Bot path | The token replaces the bot segment of the path: `/bot<token>/` and `/file/bot<token>/`. The binder checks the signed URL against the service routes of the Gym again. Only a token of the form `<digits>:<letters, digits, _ or ->` goes into the path. | Telegram |
 
 Some nodes build their URL from a credential field, for example the Jira site.
 `WORLD_CREDENTIAL_FIELDS` in `gym-simulation-backend.ts` gives that field the
 value of the tenant. The Jira Gym only answers on the site of the tenant.
+
+The Gym names the site of a tenant after the tenant ID, for example
+`https://<tenant>.atlassian.net`. So `tenantLabel` in `packaged-ai-gym.ts`
+makes each tenant ID a host name label: lower case, `a-z`, `0-9` and `-`, no
+`-` at the start or the end, and 63 characters at most. An ID that is not a
+label becomes its valid characters and a hash of the full ID, so each test
+chat keeps its own tenant.
+
+When a request to the Gym fails, the binder removes the minted values that it
+put in the request from the error message. The backend logs that message, and
+the URL of a Telegram request holds the bot token.
+
+## Known limits
+
+- **Linear OAuth2**: the binder sends the minted API key without `Bearer` for
+  each Linear credential. That is correct for `linearApi`. A node with
+  `linearOAuth2Api` sends `Bearer <access_token>`, but gets the raw key. The
+  Gym accepts it.
+- **Credential fields in the URL, and basic or query auth for other vendors**:
+  only Jira gets its site from the tenant. Zendesk, Okta, Grafana, Freshworks
+  CRM, ActiveCampaign, Rocket.Chat, Supabase, Invoice Ninja and Mailchimp (data
+  center in the API key) need the same. The vendors in "No, other scheme" and
+  the basic or query credentials in "Partly" need a scheme. Follow-up:
+  [TRUST-1539](https://linear.app/n8n/issue/TRUST-1539).
+- **Gym side**: a new Linear tenant has no user and no team, Metabase refuses
+  the minted session token in `X-Metabase-Session`, the minted Stripe
+  credential has no `token`, and the minted Iterable credential names the
+  header `Api-Key` where n8n sends `Api_Key`. Tracked in
+  [TRUST-1538](https://linear.app/n8n/issue/TRUST-1538).
 
 ## Audit
 
@@ -154,7 +183,7 @@ node applies auth itself and the Gym accepts the binder, and 54 with no
 | `keap` | keap | `keapOAuth2Api`: OAuth2, header Authorization: Bearer &lt;access_token&gt; | authorization: Bearer token | accepts | yes |
 | `lemlist` | lemlist | `lemlistApi`: header Authorization: Basic OjxhcGlLZXk+ | nothing | not checked | no: sends nothing |
 | `line` | line | `lineNotifyOAuth2Api`: OAuth2, header Authorization: Bearer &lt;access_token&gt; | authorization: Bearer token | not checked | yes |
-| `linear` | linear | `linearApi`: header Authorization: &lt;apiKey&gt;<br>`linearOAuth2Api`: OAuth2, header Authorization: Bearer &lt;access_token&gt; | authorization: token | accepts (test) | yes (node test) |
+| `linear` | linear | `linearApi`: header Authorization: &lt;apiKey&gt;<br>`linearOAuth2Api`: OAuth2, header Authorization: Bearer &lt;access_token&gt; | authorization: token | accepts (test) | yes (node test), for `linearApi`. Known limit: `linearOAuth2Api` also gets the raw key |
 | `linkedin` | linkedIn | `linkedInOAuth2Api`: OAuth2, header Authorization: Bearer &lt;access_token&gt;<br>`linkedInCommunityManagementOAuth2Api`: OAuth2, header Authorization: Bearer &lt;access_token&gt; | authorization: Bearer token | not checked | yes |
 | `llm-compat` |  |  | authorization: Bearer token | not checked | n/a: no node |
 | `magento2` | magento2 | `magento2Api`: header Authorization: Bearer &lt;accessToken&gt; | authorization: Bearer token | accepts | yes |
@@ -267,7 +296,8 @@ node applies auth itself and the Gym accepts the binder, and 54 with no
 - "Yes" means that the token goes where the credential puts it. A node can
   still fail for another reason. For example, a node that builds its URL from
   a credential field, such as a site or a subdomain, gets a placeholder unless
-  `WORLD_CREDENTIAL_FIELDS` has the field. Only Jira has it.
+  `WORLD_CREDENTIAL_FIELDS` has the field. Only Jira has it. See
+  [TRUST-1539](https://linear.app/n8n/issue/TRUST-1539).
 - A row with no node can still be reached through the HTTP Request node.
 - The audit does not cover `@n8n/n8n-nodes-langchain` nodes:
   `vendorForNodeType` maps none of them to a vendor.
