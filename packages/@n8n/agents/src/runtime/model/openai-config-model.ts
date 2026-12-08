@@ -1,10 +1,9 @@
 import { retryWithExponentialBackoff, type ProviderOptions } from '@ai-sdk/provider-utils';
-import type { OpenAiModel, ProviderTool } from '@n8n/ai-utilities';
+import type { OpenAiModel } from '@n8n/ai-utilities';
 import { splitModelId } from '@n8n/ai-utilities/agent-config';
 import type { EgressFilter } from '@n8n/ai-utilities/http-proxy-agent';
 import { isRecord } from '@n8n/utils/is-record';
 import type { JSONValue, LanguageModel, LanguageModelMiddleware } from 'ai';
-import camelCase from 'lodash/camelCase';
 import isNil from 'lodash/isNil';
 import omitBy from 'lodash/omitBy';
 import pickBy from 'lodash/pickBy';
@@ -39,13 +38,8 @@ const CALL_FIELDS: ReadonlySet<string> = new Set([
 /** The token limit that means "no limit" in the config. */
 const UNLIMITED_TOKENS = -1;
 
-/** Provider tools work only with the Responses API, so a config with them uses it too. */
 function usesResponsesApi(config: SuppliedConfig): boolean {
-	return (
-		config.useResponsesApi === true ||
-		Boolean(config.reasoning?.summary) ||
-		Boolean(config.providerTools?.length)
-	);
+	return config.useResponsesApi === true || Boolean(config.reasoning?.summary);
 }
 
 function withRequestBody(
@@ -164,74 +158,6 @@ function strictToolsByDefault(strict: boolean): LanguageModelMiddleware {
 				tool.type === 'function' && tool.strict === undefined ? { ...tool, strict } : tool,
 			),
 		}),
-	};
-}
-
-/**
- * Tool arguments whose keys the user names, such as the HTTP headers of an MCP
- * server or the JSON Schema properties of a tool search.
- */
-const FREE_FORM_ARGS = new Set(['headers', 'parameters']);
-
-/** The provider tools that the AI SDK sends. It drops a tool with another name without a warning. */
-const KNOWN_PROVIDER_TOOLS: ReadonlySet<string> = new Set([
-	'apply_patch',
-	'code_interpreter',
-	'computer',
-	'custom',
-	'file_search',
-	'image_generation',
-	'local_shell',
-	'mcp',
-	'programmatic_tool_calling',
-	'shell',
-	'tool_search',
-	'web_search',
-	'web_search_preview',
-]);
-
-function assertKnownProviderTools(providerTools: readonly ProviderTool[]): void {
-	const unknown = providerTools.filter(({ name }) => !KNOWN_PROVIDER_TOOLS.has(name));
-	if (unknown.length > 0) {
-		const names = unknown.map(({ name }) => name).join(', ');
-		throw new Error(`The agent cannot send these provider tools of the model: ${names}`);
-	}
-}
-
-/** Nodes write tool arguments in snake case, as the OpenAI API names them. The AI SDK reads camel case. */
-function toCamelCaseKeys(record: Readonly<Record<string, unknown>>): Record<string, unknown> {
-	return Object.fromEntries(
-		Object.entries(record).map(([key, value]) => [
-			camelCase(key),
-			FREE_FORM_ARGS.has(key) ? value : withCamelCaseKeys(value),
-		]),
-	);
-}
-
-function withCamelCaseKeys(value: unknown): unknown {
-	if (Array.isArray(value)) return value.map(withCamelCaseKeys);
-	return isRecord(value) ? toCamelCaseKeys(value) : value;
-}
-
-/**
- * Adds the config's provider tools, such as web search, to every call. A tool
- * of the agent with the same name wins.
- */
-function withProviderTools(providerTools: readonly ProviderTool[]): LanguageModelMiddleware {
-	return {
-		transformParams: async ({ params }) => {
-			const tools = params.tools ?? [];
-			const names = new Set(tools.map((tool) => tool.name));
-			const added = providerTools
-				.filter((tool) => !names.has(tool.name))
-				.map((tool) => ({
-					type: 'provider' as const,
-					id: `openai.${tool.name}` as const,
-					name: tool.name,
-					args: tool.args ? toCamelCaseKeys(tool.args) : {},
-				}));
-			return { ...params, tools: [...tools, ...added] };
-		},
 	};
 }
 
@@ -395,6 +321,11 @@ async function createBaseModel(
  * before the model follows it, and throws to stop the request. A redirect to
  * another origin always stops the request.
  *
+ * The agent does not send the provider tools of the config, such as web search.
+ * Their names are vendor specific and only OpenAI's own Responses API runs them,
+ * so they would not work for most vendors. `onSkippedProviderTools` gets the names
+ * of the tools that the model leaves out.
+ *
  * `onFailedAttempt` gets the error of the AI SDK, with the `status`, `headers`
  * and `code` fields that LangChain handlers read added to it.
  */
@@ -405,10 +336,12 @@ export async function createOpenAiConfigModel(
 		wrapFetch = (transport) => transport,
 		id,
 		assertAllowedUrl,
+		onSkippedProviderTools,
 	}: {
 		wrapFetch?: (transport: FetchFn) => FetchFn;
 		id?: string;
 		assertAllowedUrl?: (url: string) => void;
+		onSkippedProviderTools?: (names: string[]) => void;
 	} = {},
 ): Promise<LanguageModel> {
 	const { createProxyFetch } = await import('@n8n/ai-utilities/http-proxy-agent');
@@ -430,7 +363,9 @@ export async function createOpenAiConfigModel(
 		headers: config.defaultHeaders,
 	};
 
-	assertKnownProviderTools(config.providerTools ?? []);
+	if (config.providerTools?.length) {
+		onSkippedProviderTools?.(config.providerTools.map(({ name }) => name));
+	}
 	const responsesApi = usesResponsesApi(config);
 	const model = await createBaseModel(config, transport, credentials, responsesApi);
 	const { n8nDefaultFailedAttemptHandler } = await import(
@@ -457,7 +392,6 @@ export async function createOpenAiConfigModel(
 		...(config.supportsStrictToolCalling === undefined
 			? []
 			: [strictToolsByDefault(config.supportsStrictToolCalling)]),
-		...(config.providerTools?.length ? [withProviderTools(config.providerTools)] : []),
 		withRetries(config.maxRetries, [
 			...(config.onFailedAttempt ? [config.onFailedAttempt] : []),
 			n8nDefaultFailedAttemptHandler,

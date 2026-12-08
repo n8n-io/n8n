@@ -190,6 +190,7 @@ function makeService(overrides: {
 	workflowRepository?: ReturnType<typeof mock<WorkflowRepository>>;
 	credentialsService?: ReturnType<typeof mock<CredentialsService>>;
 	ephemeralNodeExecutor?: ReturnType<typeof mock<EphemeralNodeExecutor>>;
+	logger?: ReturnType<typeof mock<Logger>>;
 }) {
 	const secureRuntime = mock<AgentSecureRuntime>();
 	secureRuntime.createToolExecutor.mockReturnValue(mock<ToolExecutor>());
@@ -206,7 +207,7 @@ function makeService(overrides: {
 	const workflowsInSkillsFlagGate = mock<WorkflowsInSkillsFlagGate>();
 
 	const service = new AgentRuntimeReconstructionService(
-		mock<Logger>(),
+		overrides.logger ?? mock<Logger>(),
 		mock<AgentRepository>(),
 		mock<ActiveExecutions>(),
 		workflowRepository,
@@ -1596,8 +1597,11 @@ describe('AgentRuntimeReconstructionService — model node', () => {
 	}
 
 	/** Reconstructs the agent and resolves its model node, as the agent build does. */
-	async function resolveModelNode(instrumentation?: AgentRuntimeInstrumentation) {
-		const { service } = makeService({ ephemeralNodeExecutor: makeModelNodeExecutor() });
+	async function resolveModelNode(
+		instrumentation?: AgentRuntimeInstrumentation,
+		logger = mock<Logger>(),
+	) {
+		const { service } = makeService({ ephemeralNodeExecutor: makeModelNodeExecutor(), logger });
 
 		await service.reconstructFromAgentEntity(
 			makeAgentEntity([]),
@@ -1622,6 +1626,20 @@ describe('AgentRuntimeReconstructionService — model node', () => {
 			wrapFetch: undefined,
 			id: modelNodeConfig.model,
 			assertAllowedUrl,
+			onSkippedProviderTools: expect.any(Function),
+		});
+	});
+
+	it('logs the provider tools that the model skips', async () => {
+		const logger = mock<Logger>();
+		await resolveModelNode(undefined, logger);
+		const onSkippedProviderTools = createOpenAiConfigModel.mock.calls[0][2]?.onSkippedProviderTools;
+
+		onSkippedProviderTools?.(['web_search']);
+
+		expect(logger.debug).toHaveBeenCalledWith('Agent skipped the provider tools of a model node', {
+			nodeType: modelNodeConfig.modelNode.nodeType,
+			providerTools: ['web_search'],
 		});
 	});
 
@@ -1634,7 +1652,12 @@ describe('AgentRuntimeReconstructionService — model node', () => {
 		expect(createOpenAiConfigModel).toHaveBeenCalledWith(
 			{ ...suppliedModelConfig, providerTools: undefined, additionalParams: {} },
 			egressFilter,
-			{ wrapFetch: wrapModelFetch, id: modelNodeConfig.model, assertAllowedUrl },
+			{
+				wrapFetch: wrapModelFetch,
+				id: modelNodeConfig.model,
+				assertAllowedUrl,
+				onSkippedProviderTools: expect.any(Function),
+			},
 		);
 		expect(getCatalogModelIdForApi).toHaveBeenCalledWith(
 			suppliedModelConfig.baseUrl,

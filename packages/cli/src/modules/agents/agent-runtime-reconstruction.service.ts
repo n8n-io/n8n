@@ -1212,6 +1212,11 @@ export class AgentRuntimeReconstructionService {
 					id: catalogModelId ?? modelId,
 					// A redirect must stay within the allowed domains too.
 					assertAllowedUrl,
+					onSkippedProviderTools: (names) =>
+						this.logger.debug('Agent skipped the provider tools of a model node', {
+							nodeType: node.nodeType,
+							providerTools: names,
+						}),
 				});
 			},
 		);
