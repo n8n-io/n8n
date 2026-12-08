@@ -27,18 +27,13 @@ export function convertToDisplayDate(
 	date: string;
 	time: string;
 } {
-	const parsedDate =
-		typeof fullDate === 'number' || fullDate instanceof Date
-			? new Date(fullDate)
-			: fullDate
-				? new Date(fullDate)
-				: new Date();
+	const parsedDate = fullDate === '' ? new Date() : new Date(fullDate);
 	const mask = `mmm d${
 		parsedDate.getFullYear() === new Date().getFullYear() ? '' : ', yyyy'
 	}#HH:MM:ss`;
 	const formattedDate = dateformat(parsedDate, mask);
 	const [date, time] = formattedDate.split('#');
-	if (options?.includeTimeZone && !Number.isNaN(parsedDate.getTime())) {
+	if (options?.includeTimeZone) {
 		const timeZone = formatShortTimeZone(parsedDate);
 		return { date, time: timeZone ? `${time} ${timeZone}` : time };
 	}

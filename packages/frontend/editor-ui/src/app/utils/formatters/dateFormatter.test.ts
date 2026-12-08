@@ -82,10 +82,7 @@ describe('formatTimeAgo', () => {
 });
 
 describe('convertToDisplayDate', () => {
-	let originalTz: string | undefined;
-
 	beforeEach(() => {
-		originalTz = process.env.TZ;
 		vi.useFakeTimers({
 			now: new Date('2026-10-27T12:00:00.000Z'),
 			toFake: ['Date'],
@@ -94,15 +91,11 @@ describe('convertToDisplayDate', () => {
 
 	afterEach(() => {
 		vi.useRealTimers();
-		if (originalTz === undefined) {
-			delete process.env.TZ;
-		} else {
-			process.env.TZ = originalTz;
-		}
+		vi.unstubAllEnvs();
 	});
 
 	test('formats local date and time without a time zone label by default', () => {
-		process.env.TZ = 'Europe/Berlin';
+		vi.stubEnv('TZ', 'Europe/Berlin');
 
 		expect(convertToDisplayDate('2026-10-27T10:20:28.000Z')).toEqual({
 			date: 'Oct 27',
@@ -119,7 +112,7 @@ describe('convertToDisplayDate', () => {
 	])(
 		'includes the short time zone label for %s at %s when includeTimeZone is true',
 		(tz, isoDate, expectedDate, expectedTime) => {
-			process.env.TZ = tz;
+			vi.stubEnv('TZ', tz);
 
 			expect(convertToDisplayDate(isoDate, { includeTimeZone: true })).toEqual({
 				date: expectedDate,
@@ -129,7 +122,7 @@ describe('convertToDisplayDate', () => {
 	);
 
 	test('includes the year for dates outside the current year and handles epoch 0', () => {
-		process.env.TZ = 'UTC';
+		vi.stubEnv('TZ', 'UTC');
 
 		expect(convertToDisplayDate('2025-01-01T00:00:00.000Z', { includeTimeZone: true })).toEqual({
 			date: 'Jan 1, 2025',

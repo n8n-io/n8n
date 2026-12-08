@@ -21,6 +21,10 @@ vi.mock('@n8n/composables/useTelemetry', () => ({
 }));
 
 describe('useExecutionHelpers()', () => {
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
+
 	describe('getUIDetails()', () => {
 		it.each([
 			['waiting', 'waiting', i18n.baseText('executionsList.waiting')],
@@ -51,45 +55,25 @@ describe('useExecutionHelpers()', () => {
 		);
 
 		it('use `createdAt` if `startedAt` is null', async () => {
-			const originalTz = process.env.TZ;
-			process.env.TZ = 'UTC';
-			try {
-				const date = new Date('2025-01-01T00:00:00.000Z');
-				const execution = mock<ExecutionSummary>({
-					id: '1',
-					startedAt: null,
-					createdAt: date,
-					stoppedAt: date,
-					status: 'error',
-				});
-				const { getUIDetails } = useExecutionHelpers();
-				const uiDetails = getUIDetails(execution);
+			vi.stubEnv('TZ', 'UTC');
+			const date = new Date('2025-01-01T00:00:00.000Z');
+			const execution = mock<ExecutionSummary>({
+				id: '1',
+				startedAt: null,
+				createdAt: date,
+				stoppedAt: date,
+				status: 'error',
+			});
+			const { getUIDetails } = useExecutionHelpers();
+			const uiDetails = getUIDetails(execution);
 
-				expect(uiDetails.startTime).toEqual('Jan 1, 2025, 00:00:00 UTC');
-			} finally {
-				if (originalTz === undefined) {
-					delete process.env.TZ;
-				} else {
-					process.env.TZ = originalTz;
-				}
-			}
+			expect(uiDetails.startTime).toEqual('Jan 1, 2025, 00:00:00 UTC');
 		});
 	});
 
 	describe('formatDate()', () => {
-		let originalTz: string | undefined;
-
-		beforeEach(() => {
-			originalTz = process.env.TZ;
-		});
-
 		afterEach(() => {
 			vi.useRealTimers();
-			if (originalTz === undefined) {
-				delete process.env.TZ;
-			} else {
-				process.env.TZ = originalTz;
-			}
 		});
 
 		it('should return formatted date with time zone', async () => {
@@ -105,7 +89,7 @@ describe('useExecutionHelpers()', () => {
 		});
 
 		it('includes the local time zone label for standard time and DST dates', () => {
-			process.env.TZ = 'Europe/Berlin';
+			vi.stubEnv('TZ', 'Europe/Berlin');
 			vi.useFakeTimers({
 				now: new Date('2026-10-27T12:00:00.000Z'),
 				toFake: ['Date'],

@@ -763,22 +763,9 @@ describe('WorkflowExecutionsPreview.vue', () => {
 		});
 	});
 
-	describe('execution start timestamp time zone (LIGO-1564)', () => {
-		let originalTz: string | undefined;
-
-		// On 2026-10-27, Europe/Berlin is CET (UTC+1), so 10:20:28 UTC displays as 11:20:28.
-		// The 164s run covers an external API error at 2026-10-27T10:22:34Z (126s after start).
-		const createErroredExecution = (): ExecutionSummary => ({
-			...executionData,
-			status: 'error',
-			createdAt: new Date('2026-10-27T10:20:28.000Z'),
-			startedAt: new Date('2026-10-27T10:20:28.000Z'),
-			stoppedAt: new Date('2026-10-27T10:23:12.000Z'),
-		});
-
+	describe('execution start timestamp time zone', () => {
 		beforeEach(() => {
-			originalTz = process.env.TZ;
-			process.env.TZ = 'Europe/Berlin';
+			vi.stubEnv('TZ', 'Europe/Berlin');
 			vi.useFakeTimers({
 				now: new Date('2026-10-27T12:00:00.000Z'),
 				toFake: ['Date'],
@@ -787,35 +774,25 @@ describe('WorkflowExecutionsPreview.vue', () => {
 
 		afterEach(() => {
 			vi.useRealTimers();
-			if (originalTz === undefined) {
-				delete process.env.TZ;
-			} else {
-				process.env.TZ = originalTz;
-			}
+			vi.unstubAllEnvs();
 		});
 
-		it('renders the execution header start time in the browser local time zone with run duration', () => {
+		it('renders the execution header start time with the local time zone label and run duration', () => {
 			const { getByTestId } = renderComponent({
-				props: { execution: createErroredExecution() },
+				props: {
+					execution: {
+						...executionData,
+						status: 'error',
+						createdAt: new Date('2026-10-27T10:20:28.000Z'),
+						startedAt: new Date('2026-10-27T10:20:28.000Z'),
+						stoppedAt: new Date('2026-10-27T10:23:12.000Z'),
+					},
+				},
 			});
 
-			const executionTime = getByTestId('execution-time').textContent?.trim() ?? '';
-			expect(executionTime).toContain('Oct 27');
-			expect(executionTime).toContain('11:20:28');
+			expect(getByTestId('execution-time').textContent?.trim()).toBe('Oct 27, 11:20:28 GMT+1');
 			expect(getByTestId('execution-preview-label').textContent?.trim()).toBe('Error');
 			expect(getByTestId('execution-preview-id').textContent).toContain('2m 44s');
-		});
-
-		it('includes a time zone indicator in the execution header start timestamp', () => {
-			const { getByTestId } = renderComponent({
-				props: { execution: createErroredExecution() },
-			});
-
-			const executionTime = getByTestId('execution-time').textContent?.trim() ?? '';
-
-			// LIGO-1564: convertToDisplayDate formats startedAt in local time without a zone label.
-			// Users comparing it with a UTC timestamp in an external API error see an apparent offset.
-			expect(executionTime).toMatch(/11:20:28\s+\(?(?:CET|(?:GMT|UTC)\+0?1(?::?00)?|\+01:?00)\)?/);
 		});
 	});
 });
