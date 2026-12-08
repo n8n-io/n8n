@@ -3215,6 +3215,7 @@ function createWorkflowAdapterForTests(overrides?: {
 	};
 	const mockWorkflowHistoryService = {
 		getVersion: vi.fn(),
+		updateVersionForUser: vi.fn(),
 	};
 	const mockEnterpriseWorkflowService = {
 		preventTampering: vi.fn(async (data: unknown) => data),
@@ -4720,6 +4721,7 @@ describe('createWorkflowAdapter', () => {
 		expect(mockWorkflowService.update).not.toHaveBeenCalled();
 		expect(mockWorkflowService.archive).toHaveBeenCalledWith(mockUser, 'wf-new', {
 			skipArchived: true,
+			source: 'n8n-ai',
 		});
 	});
 
@@ -4749,6 +4751,7 @@ describe('createWorkflowAdapter', () => {
 
 		expect(mockWorkflowService.archive).toHaveBeenCalledWith(mockUser, 'wf-new', {
 			skipArchived: true,
+			source: 'n8n-ai',
 		});
 		expect(mockAiBuilderTemporaryWorkflowRepository.unmark).toHaveBeenCalledWith('wf-new');
 	});
@@ -4773,6 +4776,7 @@ describe('createWorkflowAdapter', () => {
 		expect(mockWorkflowService.update).not.toHaveBeenCalled();
 		expect(mockWorkflowService.archive).toHaveBeenCalledWith(mockUser, 'wf-new', {
 			skipArchived: true,
+			source: 'n8n-ai',
 		});
 		expect(mockAiBuilderTemporaryWorkflowRepository.unmark).toHaveBeenCalledWith('wf-new');
 	});
@@ -5293,7 +5297,7 @@ describe('createWorkflowAdapter', () => {
 		expect(mockWorkflowService.archive).toHaveBeenCalledWith(
 			expect.objectContaining({ id: 'user-1' }),
 			'wf-new',
-			{ skipArchived: true },
+			{ skipArchived: true, source: 'n8n-ai' },
 		);
 		expect(mockAiBuilderTemporaryWorkflowRepository.unmark).toHaveBeenCalledWith('wf-new');
 	});
@@ -5359,6 +5363,7 @@ describe('createWorkflowAdapter', () => {
 			expect(mockWorkflowService.update).not.toHaveBeenCalled();
 			expect(mockWorkflowService.archive).toHaveBeenCalledWith(mockUser, 'wf-new', {
 				skipArchived: true,
+				source: 'n8n-ai',
 			});
 		});
 
@@ -5389,7 +5394,19 @@ describe('createWorkflowAdapter', () => {
 		});
 	});
 
-	it('unarchives a workflow', async () => {
+	it('archives a workflow as the Assistant', async () => {
+		const { adapter, mockWorkflowService } = createWorkflowAdapterForTests();
+
+		await adapter.archive('wf-1');
+
+		expect(mockWorkflowService.archive).toHaveBeenCalledWith(
+			expect.objectContaining({ id: 'user-1' }),
+			'wf-1',
+			{ skipArchived: true, source: 'n8n-ai' },
+		);
+	});
+
+	it('unarchives a workflow as the Assistant', async () => {
 		const { adapter, mockWorkflowService } = createWorkflowAdapterForTests();
 
 		await adapter.unarchive('wf-1');
@@ -5397,6 +5414,7 @@ describe('createWorkflowAdapter', () => {
 		expect(mockWorkflowService.unarchive).toHaveBeenCalledWith(
 			expect.objectContaining({ id: 'user-1' }),
 			'wf-1',
+			{ source: 'n8n-ai' },
 		);
 	});
 
@@ -5737,6 +5755,22 @@ describe('license-gated features', () => {
 			const { adapter } = createWorkflowAdapterForTests({ namedVersionsLicensed: false });
 
 			expect(adapter.updateVersion).toBeUndefined();
+		});
+
+		it('names the version as the Assistant', async () => {
+			const { adapter, mockWorkflowHistoryService, mockUser } = createWorkflowAdapterForTests({
+				namedVersionsLicensed: true,
+			});
+
+			await adapter.updateVersion?.('wf-1', 'v1', { name: 'Release' });
+
+			expect(mockWorkflowHistoryService.updateVersionForUser).toHaveBeenCalledWith(
+				mockUser,
+				'wf-1',
+				'v1',
+				{ name: 'Release' },
+				'n8n-ai',
+			);
 		});
 	});
 

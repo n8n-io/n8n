@@ -263,6 +263,7 @@ export type RelayEventMap = ModuleEventMap & {
 		user: UserLike;
 		workflowId: string;
 		publicApi: PublicApiCaller;
+		source?: WorkflowActionSource;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
 	};
@@ -271,6 +272,7 @@ export type RelayEventMap = ModuleEventMap & {
 		user: UserLike;
 		workflowId: string;
 		publicApi: PublicApiCaller;
+		source?: WorkflowActionSource;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
 	};
@@ -376,6 +378,7 @@ export type RelayEventMap = ModuleEventMap & {
 		versionId: string;
 		versionName?: string | null;
 		versionDescription?: string | null;
+		source?: WorkflowActionSource;
 	};
 
 	/** A source-control pull wrote a workflow, which happens outside the save path. */

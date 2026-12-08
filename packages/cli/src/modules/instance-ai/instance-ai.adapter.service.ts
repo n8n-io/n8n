@@ -1851,7 +1851,10 @@ export class InstanceAiAdapterService {
 				assertNotReadOnly();
 				await assertWorkflowInBoundProject(workflowId);
 				await assertNotLockedByEditor(workflowId);
-				const result = await workflowService.archive(user, workflowId, { skipArchived: true });
+				const result = await workflowService.archive(user, workflowId, {
+					skipArchived: true,
+					source: 'n8n-ai',
+				});
 				if (!result) {
 					throw new WorkflowNotFoundError(workflowId);
 				}
@@ -1861,7 +1864,7 @@ export class InstanceAiAdapterService {
 			async unarchive(workflowId: string) {
 				assertNotReadOnly();
 				await assertWorkflowInBoundProject(workflowId);
-				const result = await workflowService.unarchive(user, workflowId);
+				const result = await workflowService.unarchive(user, workflowId, { source: 'n8n-ai' });
 				if (!result) {
 					throw new WorkflowNotFoundError(workflowId);
 				}
@@ -1890,7 +1893,7 @@ export class InstanceAiAdapterService {
 					return false;
 				}
 
-				await workflowService.archive(user, workflowId, { skipArchived: true });
+				await workflowService.archive(user, workflowId, { skipArchived: true, source: 'n8n-ai' });
 				await unmarkTemporary(workflowId);
 				return true;
 			},
@@ -2152,7 +2155,10 @@ export class InstanceAiAdapterService {
 						error: ensureError(error).message,
 					});
 					try {
-						const archived = await workflowService.archive(user, saved.id, { skipArchived: true });
+						const archived = await workflowService.archive(user, saved.id, {
+							skipArchived: true,
+							source: 'n8n-ai',
+						});
 						if (archived && options?.markAsAiTemporary) {
 							await unmarkTemporary(saved.id);
 						}
@@ -2393,7 +2399,13 @@ export class InstanceAiAdapterService {
 							data: { name?: string | null; description?: string | null },
 						) {
 							await assertWorkflowInBoundProject(workflowId);
-							await workflowHistoryService.updateVersionForUser(user, workflowId, versionId, data);
+							await workflowHistoryService.updateVersionForUser(
+								user,
+								workflowId,
+								versionId,
+								data,
+								'n8n-ai',
+							);
 						},
 					}
 				: {}),
