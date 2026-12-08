@@ -30,7 +30,7 @@ There are no header/footer slots. Reka applies `role="listbox"` to `ComboboxCont
 
 When `multiple` is true, selected values render via embedded `N8nTagsInput2` (shared chip/layout styles; Combobox keeps the field chrome). Freeform tag creation is disabled — values are only added from the dropdown.
 
-Use `type: 'group'` for sections. The `label` is optional. Each group maps to its own reka `ComboboxGroup`, so heading DOM `id`s stay unique and `aria-labelledby` points at the correct label. Top-level options (outside any group) are batched into an unlabeled group. Dividers are CSS between consecutive *visible* groups (`:not([hidden]) ~ :not([hidden])`), so they disappear when Reka hides a group that has no filter matches. `{ type: 'separator' }` is only a split marker for unlabeled options — it is not rendered as a DOM node (Reka would not filter a separator element).
+Use `type: 'group'` for sections. The `label` is optional. Each group maps to its own reka `ComboboxGroup`, so heading DOM `id`s stay unique and `aria-labelledby` points at the correct label. Top-level options (outside any group) are batched into an unlabeled group. Dividers are CSS between consecutive _visible_ groups (`:not([hidden]) ~ :not([hidden])`), so they disappear when Reka hides a group that has no filter matches. `{ type: 'separator' }` is only a split marker for unlabeled options — it is not rendered as a DOM node (Reka would not filter a separator element).
 
 ## Public API Definition
 
@@ -56,6 +56,7 @@ Use `type: 'group'` for sections. The `label` is optional. Each group maps to it
 - `highlightOnHover?: boolean` — Highlight items on hover (reka-ui root)
 - `clearable?: boolean` — When `true`, shows a clear button (×) when a value is selected. Hidden when disabled, empty, or `loading`. Default: `false`
 - `loading?: boolean` — Show `N8nSpinner` (dots, medium) in place of the clear button and the popup button. In multiple mode the spinner stays at the end of the tags field while the tags scroll. The anchor sets `aria-busy`. The spinner's accessible name is "Searching". Set this while replacing `items` from a remote search. Default: `false`
+- `remote?: boolean` — The parent replaces `items` from `update:searchTerm`. The menu shows those items and does not filter them. Opening the menu emits an empty search term when the field shows the selected label. Choosing an item does not emit that label as a search term. Default: `false`
 - `teleported?: boolean` — Whether to teleport the dropdown to body. Default: `true`
 - `portalTarget?: string | HTMLElement` — Portal target element (e.g. pop-out window's `document.body`). When set, portals content to the specified element.
 
@@ -71,7 +72,7 @@ The dropdown content defaults to a max height of **500px** with vertical scrolli
 
 ```css
 .my-combobox-content {
-  --combobox-content--max-height: 300px;
+	--combobox-content--max-height: 300px;
 }
 ```
 
@@ -108,30 +109,30 @@ Selectable items must include a non-empty `label` and `value`. Map source data a
 type ComboboxValue = string;
 
 type ComboboxOptionBase<TValue extends ComboboxValue = ComboboxValue> = {
-  type?: 'item';
-  value: TValue; // required — must not be ''
-  label: string; // required
-  icon?: IconName;
-  disabled?: boolean;
-  /** Filter text when it should differ from `label` (e.g. slot-rendered label). Defaults to `label`. */
-  textValue?: string;
-  /** Extra strings matched during filtering (e.g. synonyms). Checked alongside `textValue` / `label`. */
-  keywords?: string[];
-  /** Call `event.preventDefault()` to run an action without updating the selection. */
-  onSelect?: (event: Event) => void;
+	type?: 'item';
+	value: TValue; // required — must not be ''
+	label: string; // required
+	icon?: IconName;
+	disabled?: boolean;
+	/** Filter text when it should differ from `label` (e.g. slot-rendered label). Defaults to `label`. */
+	textValue?: string;
+	/** Extra strings matched during filtering (e.g. synonyms). Checked alongside `textValue` / `label`. */
+	keywords?: string[];
+	/** Call `event.preventDefault()` to run an action without updating the selection. */
+	onSelect?: (event: Event) => void;
 };
 
 type ComboboxItem =
-  | ComboboxOptionBase
-  | { type: 'group'; label?: string; items: ComboboxOptionBase[] }
-  | { type: 'separator' };
+	| ComboboxOptionBase
+	| { type: 'group'; label?: string; items: ComboboxOptionBase[] }
+	| { type: 'separator' };
 ```
 
 Consumers that need extra fields can extend the base type:
 
 ```typescript
 interface CustomOption extends ComboboxOptionBase<string> {
-  description: string;
+	description: string;
 }
 ```
 
@@ -151,16 +152,16 @@ import { ref } from 'vue';
 import { N8nCombobox2 } from '@n8n/design-system';
 
 const items = ref([
-  { label: 'Backlog', value: 'backlog' },
-  { label: 'Todo', value: 'todo' },
-  { label: 'In Progress', value: 'in_progress' },
-  { label: 'Done', value: 'done' },
+	{ label: 'Backlog', value: 'backlog' },
+	{ label: 'Todo', value: 'todo' },
+	{ label: 'In Progress', value: 'in_progress' },
+	{ label: 'Done', value: 'done' },
 ]);
 const value = ref('backlog');
 </script>
 
 <template>
-  <N8nCombobox2 v-model="value" :items="items" placeholder="Search status..." />
+	<N8nCombobox2 v-model="value" :items="items" placeholder="Search status..." />
 </template>
 ```
 
@@ -172,18 +173,18 @@ import { ref } from 'vue';
 import { N8nCombobox2, N8nIcon } from '@n8n/design-system';
 
 const items = ref([
-  { value: 'light', label: 'Light', icon: 'wrench' },
-  { value: 'dark', label: 'Dark', icon: 'filled-square' },
+	{ value: 'light', label: 'Light', icon: 'wrench' },
+	{ value: 'dark', label: 'Dark', icon: 'filled-square' },
 ]);
 const value = ref('light');
 </script>
 
 <template>
-  <N8nCombobox2 v-model="value" :items="items">
-    <template #item-leading="{ item, ui }">
-      <N8nIcon :icon="item.icon" color="primary" v-bind="ui" />
-    </template>
-  </N8nCombobox2>
+	<N8nCombobox2 v-model="value" :items="items">
+		<template #item-leading="{ item, ui }">
+			<N8nIcon :icon="item.icon" color="primary" v-bind="ui" />
+		</template>
+	</N8nCombobox2>
 </template>
 ```
 
@@ -197,22 +198,22 @@ import { ref } from 'vue';
 import { N8nCombobox2, N8nCombobox2Item, N8nBadge } from '@n8n/design-system';
 
 const items = ref([
-  { label: 'Option 1', value: 'option1' },
-  { label: 'Option 2', value: 'option2' },
+	{ label: 'Option 1', value: 'option1' },
+	{ label: 'Option 2', value: 'option2' },
 ]);
 const value = ref<string | undefined>();
 </script>
 
 <template>
-  <N8nCombobox2 v-model="value" :items="items">
-    <template #item="{ item }">
-      <N8nCombobox2Item v-bind="item">
-        <template #item-trailing="{ ui }">
-          <N8nBadge :class="ui.class">Custom</N8nBadge>
-        </template>
-      </N8nCombobox2Item>
-    </template>
-  </N8nCombobox2>
+	<N8nCombobox2 v-model="value" :items="items">
+		<template #item="{ item }">
+			<N8nCombobox2Item v-bind="item">
+				<template #item-trailing="{ ui }">
+					<N8nBadge :class="ui.class">Custom</N8nBadge>
+				</template>
+			</N8nCombobox2Item>
+		</template>
+	</N8nCombobox2>
 </template>
 ```
 
@@ -224,26 +225,26 @@ import { ref } from 'vue';
 import { N8nCombobox2 } from '@n8n/design-system';
 
 const items = ref([
-  {
-    type: 'group',
-    label: 'Fruits',
-    items: [
-      { label: 'Apple', value: 'apple' },
-      { label: 'Banana', value: 'banana' },
-    ],
-  },
-  { type: 'separator' },
-  {
-    type: 'group',
-    label: 'Vegetables',
-    items: [{ label: 'Carrot', value: 'carrot' }],
-  },
+	{
+		type: 'group',
+		label: 'Fruits',
+		items: [
+			{ label: 'Apple', value: 'apple' },
+			{ label: 'Banana', value: 'banana' },
+		],
+	},
+	{ type: 'separator' },
+	{
+		type: 'group',
+		label: 'Vegetables',
+		items: [{ label: 'Carrot', value: 'carrot' }],
+	},
 ]);
 const value = ref<string | undefined>();
 </script>
 
 <template>
-  <N8nCombobox2 v-model="value" :items="items" placeholder="Select a food..." />
+	<N8nCombobox2 v-model="value" :items="items" placeholder="Select a food..." />
 </template>
 ```
 
@@ -257,9 +258,9 @@ import { computed, ref } from 'vue';
 import { N8nCombobox2 } from '@n8n/design-system';
 
 const options = [
-  { label: 'Apple', value: 'apple' },
-  { label: 'Banana', value: 'banana' },
-  { label: 'Orange', value: 'orange' },
+	{ label: 'Apple', value: 'apple' },
+	{ label: 'Banana', value: 'banana' },
+	{ label: 'Orange', value: 'orange' },
 ];
 
 const open = ref(false);
@@ -267,32 +268,32 @@ const createOpen = ref(false);
 const value = ref<string | undefined>();
 
 const items = computed(() => [
-  {
-    type: 'group' as const,
-    label: 'Fruits',
-    items: options,
-  },
-  { type: 'separator' as const },
-  {
-    label: 'Create new fruit',
-    value: '__create__',
-    icon: 'plus' as const,
-    onSelect: (event: Event) => {
-      event.preventDefault();
-      open.value = false;
-      createOpen.value = true;
-    },
-  },
+	{
+		type: 'group' as const,
+		label: 'Fruits',
+		items: options,
+	},
+	{ type: 'separator' as const },
+	{
+		label: 'Create new fruit',
+		value: '__create__',
+		icon: 'plus' as const,
+		onSelect: (event: Event) => {
+			event.preventDefault();
+			open.value = false;
+			createOpen.value = true;
+		},
+	},
 ]);
 </script>
 
 <template>
-  <N8nCombobox2
-    v-model="value"
-    v-model:open="open"
-    :items="items"
-    placeholder="Select a fruit..."
-  />
+	<N8nCombobox2
+		v-model="value"
+		v-model:open="open"
+		:items="items"
+		placeholder="Select a fruit..."
+	/>
 </template>
 ```
 
@@ -304,20 +305,15 @@ import { ref } from 'vue';
 import { N8nCombobox2 } from '@n8n/design-system';
 
 const items = [
-  { label: 'Workflows', value: 'workflows' },
-  { label: 'Credentials', value: 'credentials' },
+	{ label: 'Workflows', value: 'workflows' },
+	{ label: 'Credentials', value: 'credentials' },
 ];
 const value = ref<string | undefined>('workflows');
 const open = ref(false);
 </script>
 
 <template>
-  <N8nCombobox2
-    v-model="value"
-    v-model:open="open"
-    :items="items"
-    placeholder="Search..."
-  />
+	<N8nCombobox2 v-model="value" v-model:open="open" :items="items" placeholder="Search..." />
 </template>
 ```
 
@@ -329,20 +325,15 @@ import { ref } from 'vue';
 import { N8nCombobox2 } from '@n8n/design-system';
 
 const items = [
-  { label: 'Option 1', value: 'option1' },
-  { label: 'Option 2', value: 'option2' },
-  { label: 'Option 3', value: 'option3' },
+	{ label: 'Option 1', value: 'option1' },
+	{ label: 'Option 2', value: 'option2' },
+	{ label: 'Option 3', value: 'option3' },
 ];
 const value = ref<string | undefined>('option1');
 </script>
 
 <template>
-  <N8nCombobox2
-    v-model="value"
-    :items="items"
-    clearable
-    placeholder="Search..."
-  />
+	<N8nCombobox2 v-model="value" :items="items" clearable placeholder="Search..." />
 </template>
 ```
 
@@ -356,54 +347,48 @@ import { ref } from 'vue';
 import { N8nCombobox2 } from '@n8n/design-system';
 
 const items = [
-  { label: 'Apple', value: 'apple' },
-  { label: 'Banana', value: 'banana' },
-  { label: 'Orange', value: 'orange' },
+	{ label: 'Apple', value: 'apple' },
+	{ label: 'Banana', value: 'banana' },
+	{ label: 'Orange', value: 'orange' },
 ];
 const value = ref<string[]>(['apple']);
 </script>
 
 <template>
-  <N8nCombobox2
-    v-model="value"
-    :items="items"
-    multiple
-    clearable
-    placeholder="Select fruits..."
-  />
+	<N8nCombobox2 v-model="value" :items="items" multiple clearable placeholder="Select fruits..." />
 </template>
 ```
 
 **Custom dropdown max height**
 
 ```vue
-<N8nCombobox2
-  :items="items"
-  content-class="narrow-combobox"
-/>
+<N8nCombobox2 :items="items" content-class="narrow-combobox" />
 ```
 
 ```css
 .narrow-combobox {
-  --combobox-content--max-height: 300px;
+	--combobox-content--max-height: 300px;
 }
 ```
 
 **Remote search**
 
-Replace `items` when `update:searchTerm` fires. Keep each selected option in `items` so the field can show its label.
+Set `remote`. Replace `items` when `update:searchTerm` fires. The menu shows those items and does not filter them again. Keep each selected option in `items` so the field can show its label.
+
+Opening the menu emits an empty search term when the field shows the selected label. Load the first page from that event. Choosing an item does not emit the label as a search term.
 
 Set `loading` while the request runs. The spinner replaces the clear button and the popup button. Set `emptyText` to the message for an empty menu.
 
 ```vue
 <N8nCombobox2
-  v-model="value"
-  :items="items"
-  :loading="loading"
-  :empty-text="loading ? 'Searching…' : 'No results found.'"
-  multiple
-  clearable
-  @update:search-term="onSearchTerm"
+	v-model="value"
+	:items="items"
+	:loading="loading"
+	:empty-text="loading ? 'Searching…' : 'No results found.'"
+	remote
+	multiple
+	clearable
+	@update:search-term="onSearchTerm"
 />
 ```
 

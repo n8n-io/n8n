@@ -578,6 +578,62 @@ describe('v2/components/Combobox', () => {
 				expect(wrapper.getByText('Banana')).toBeVisible();
 			});
 		});
+
+		it('should show every remote item and search with an empty term when the menu opens', async () => {
+			const items: ComboboxItem[] = [
+				{ value: 'apple', label: 'Apple' },
+				{ value: 'banana', label: 'Banana' },
+			];
+			const wrapper = render(Combobox, {
+				props: { items, modelValue: 'apple', remote: true },
+			});
+
+			await userEvent.click(getComboboxInput(wrapper));
+
+			await waitFor(() => {
+				expect(wrapper.emitted('update:searchTerm')?.at(-1)).toEqual(['']);
+			});
+			expect(wrapper.getByRole('option', { name: 'Apple' })).toBeVisible();
+			expect(wrapper.getByRole('option', { name: 'Banana' })).toBeVisible();
+		});
+
+		it('should emit the typed query and keep remote items that do not contain it', async () => {
+			const items: ComboboxItem[] = [
+				{ value: 'apple', label: 'Apple' },
+				{ value: 'banana', label: 'Banana' },
+			];
+			const wrapper = render(Combobox, {
+				props: { items, remote: true, defaultOpen: true },
+			});
+
+			await userEvent.type(getComboboxInput(wrapper), 'ap');
+
+			await waitFor(() => {
+				expect(wrapper.emitted('update:searchTerm')?.at(-1)).toEqual(['ap']);
+			});
+			expect(wrapper.getByRole('option', { name: 'Apple' })).toBeVisible();
+			expect(wrapper.getByRole('option', { name: 'Banana' })).toBeVisible();
+		});
+
+		it('should not emit the selected label as a remote query', async () => {
+			const items: ComboboxItem[] = [
+				{ value: 'apple', label: 'Apple' },
+				{ value: 'banana', label: 'Banana' },
+			];
+			const wrapper = render(Combobox, {
+				props: { items, remote: true, defaultOpen: true },
+			});
+
+			const { popover } = await getPopoverContainer();
+			await userEvent.click(within(popover).getByRole('option', { name: 'Apple' }));
+
+			await waitFor(() => {
+				expect(getComboboxInput(wrapper)).toHaveValue('Apple');
+			});
+
+			const queries = wrapper.emitted('update:searchTerm')?.map((event) => event[0]) ?? [];
+			expect(queries).not.toContain('Apple');
+		});
 	});
 
 	describe('onSelect', () => {

@@ -57,6 +57,7 @@ const props = withDefaults(defineProps<ComboboxProps>(), {
 	align: 'start',
 	clearable: false,
 	loading: false,
+	remote: false,
 	teleported: true,
 	resetSearchTermOnBlur: true,
 });
@@ -82,7 +83,6 @@ const rootProps = useForwardPropsEmits(
 		'disabled',
 		'required',
 		'multiple',
-		'ignoreFilter',
 		'resetSearchTermOnBlur',
 		'resetSearchTermOnSelect',
 		'openOnClick',
@@ -123,6 +123,14 @@ function clearSearchInput() {
 	});
 }
 
+function remoteQuery(): string {
+	if (props.multiple || !showsCommittedLabel(searchTerm.value)) {
+		return searchTerm.value;
+	}
+
+	return '';
+}
+
 function onModelValueUpdate(value: ComboboxValue | ComboboxValue[] | undefined) {
 	if (!isModelControlled) {
 		internalValue.value = value;
@@ -135,7 +143,34 @@ function onModelValueUpdate(value: ComboboxValue | ComboboxValue[] | undefined) 
 }
 
 function onSearchTermUpdate(value: string) {
+	if (props.multiple) {
+		searchTerm.value = value;
+	}
+
+	// A selection writes the chosen label through the combobox model. That write
+	// is not a query. Remote search listens to the input event instead.
+	if (props.remote) {
+		return;
+	}
+
 	emit('update:searchTerm', value);
+}
+
+function onRemoteInput(event: Event) {
+	if (!props.remote) {
+		return;
+	}
+
+	const target = event.target;
+	if (!(target instanceof HTMLInputElement)) {
+		return;
+	}
+
+	if (props.multiple) {
+		searchTerm.value = target.value;
+	}
+
+	emit('update:searchTerm', target.value);
 }
 
 function onOpenUpdate(open: boolean) {
@@ -143,6 +178,10 @@ function onOpenUpdate(open: boolean) {
 		internalOpen.value = open;
 	}
 	emit('update:open', open);
+
+	if (open && props.remote) {
+		emit('update:searchTerm', remoteQuery());
+	}
 }
 
 function setSelectedValue(value: ComboboxValue | ComboboxValue[] | undefined) {
@@ -416,6 +455,7 @@ function onInputBlur() {
 		v-slot="{ modelValue: selectedValue }"
 		:name="props.name"
 		v-bind="rootProps"
+		:ignore-filter="props.remote || props.ignoreFilter"
 		:model-value="rootModelValue"
 		:default-value="isModelControlled ? props.defaultValue : undefined"
 		:open="rootOpen"
@@ -475,6 +515,7 @@ function onInputBlur() {
 							:placeholder="inputProps.placeholder"
 							:auto-focus="inputProps.autoFocus"
 							:disabled="inputProps.disabled"
+							@input="onRemoteInput"
 							@keydown.enter.prevent
 						/>
 					</ComboboxInput>
@@ -504,6 +545,7 @@ function onInputBlur() {
 				@focus="onInputFocus"
 				@mouseup="onInputMouseUp"
 				@blur="onInputBlur"
+				@input="onRemoteInput"
 				@update:model-value="onSearchTermUpdate"
 			/>
 

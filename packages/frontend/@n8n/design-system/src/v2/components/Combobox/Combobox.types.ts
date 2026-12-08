@@ -59,6 +59,13 @@ export type ComboboxProps = Omit<ComboboxRootProps<ComboboxValue>, 'dir' | 'open
 		id?: string;
 		clearable?: boolean;
 		loading?: boolean;
+		/**
+		 * The parent replaces `items` from `update:searchTerm`.
+		 * The menu shows those items as given and does not filter them locally.
+		 * Opening the menu emits an empty search term when the field shows the selected label.
+		 * Choosing an item does not emit that label as a search term.
+		 */
+		remote?: boolean;
 		teleported?: boolean;
 		portalTarget?: string | HTMLElement;
 	};
