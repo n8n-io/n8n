@@ -10,6 +10,7 @@ import { computed, ref } from 'vue';
 import type {
 	CanvasConnection,
 	CanvasConnectionData,
+	CanvasConnectionEndpoints,
 	CanvasNode,
 	CanvasNodeData,
 	NodeExecutionSnapshot,
@@ -37,7 +38,6 @@ import {
 } from 'n8n-workflow';
 import type { INodeUi } from '@/Interface';
 import { MarkerType } from '@vue-flow/core';
-import type { Connection } from '@vue-flow/core';
 import * as workflowUtils from 'n8n-workflow/common';
 
 // Highest priority first — single source of precedence for connection status.
@@ -232,7 +232,9 @@ export function useCanvasMapping({
 		}));
 	});
 
-	function getConnectionStatus(connection: Connection): CanvasConnectionData['status'] {
+	function getConnectionStatus(
+		connection: CanvasConnectionEndpoints,
+	): CanvasConnectionData['status'] {
 		const rd = renderData.value;
 		const { type, index } = parseCanvasConnectionHandleString(connection.sourceHandle);
 		const hasPinnedSourceOutput = Boolean(getVisiblePinDataByNodeId(connection.source));
@@ -268,7 +270,7 @@ export function useCanvasMapping({
 		// For edges remapped to `group:*` ids, the real endpoints live on
 		// `data.canonicals` (multiple when same-endpoint edges were merged).
 		// The edge surfaces the highest-priority status among them.
-		const canonicals: Connection[] = connection.data?.canonicals ?? [connection];
+		const canonicals: CanvasConnectionEndpoints[] = connection.data?.canonicals ?? [connection];
 
 		let status: CanvasConnectionData['status'];
 		if (canonicals.length === 1) {
