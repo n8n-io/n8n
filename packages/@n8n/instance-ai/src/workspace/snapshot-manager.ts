@@ -199,7 +199,7 @@ export class SnapshotManager {
 		private readonly baseImage: string | undefined,
 		private readonly logger: Logger,
 		private readonly n8nVersion: string | undefined,
-		private readonly options: SnapshotManagerOptions = {},
+		_options: SnapshotManagerOptions = {},
 	) {}
 
 	/** Get or prepare the image descriptor. */

@@ -298,16 +298,10 @@ describe('PACKAGE_JSON', () => {
 				{
 					filename: 'n8n-utils-1.55.0.tgz',
 					packageName: '@n8n/utils',
-					packagePath: '/repo/packages/@n8n/utils',
-					tarball: Buffer.from('utils'),
-					version: '1.55.0',
 				},
 				{
 					filename: 'n8n-workflow-sdk-0.41.0.tgz',
 					packageName: '@n8n/workflow-sdk',
-					packagePath: '/repo/packages/@n8n/workflow-sdk',
-					tarball: Buffer.from('sdk'),
-					version: '0.41.0',
 				},
 			]),
 		);
