@@ -109,11 +109,11 @@ export class V1WorkflowConverter {
 		const roots = mainNodes.filter(
 			(node) => node.id !== trigger?.id && node.type !== SPLIT_IN_BATCHES_TYPE,
 		);
-		const subNodes = new SubNodeTrees(workflow, roots);
+		const subNodeTrees = new SubNodeTrees(workflow, roots);
 
 		// In canvas order, top to bottom and then left to right, as v1 orders the
 		// branches it runs. Anything that reads the graph in node order sees the same order.
-		const liveNodes = [...mainNodes, ...subNodes.spawnable].sort(
+		const liveNodes = [...mainNodes, ...subNodeTrees.spawnable].sort(
 			(a, b) => a.position[1] - b.position[1] || a.position[0] - b.position[0],
 		);
 		const disabledNodeIds = rooted.nodes
@@ -121,7 +121,7 @@ export class V1WorkflowConverter {
 			.map((node) => node.id);
 
 		const nodes = liveNodes.map((node) =>
-			this.toGraphNode(node, subNodes, trigger?.id, options.isIdempotent),
+			this.toGraphNode(node, subNodeTrees, trigger?.id, options.isIdempotent),
 		);
 
 		edges = this.spliceOutDisabledNodes(edges, disabledNodeIds);
@@ -162,7 +162,7 @@ export class V1WorkflowConverter {
 
 	private toGraphNode(
 		node: INode,
-		subNodes: SubNodeTrees,
+		subNodeTrees: SubNodeTrees,
 		firedTriggerId?: string,
 		isIdempotent?: (node: INode) => boolean,
 	): GraphNode {
@@ -176,7 +176,7 @@ export class V1WorkflowConverter {
 			return { id: node.id, name: node.name, type: 'trigger', config };
 		}
 
-		const isTool = subNodes.isSpawnable(node);
+		const isTool = subNodeTrees.isSpawnable(node);
 
 		// v1 returns the error of a tool to its agent, so a tool has no error output to route.
 		if (node.onError === 'continueErrorOutput' && !isTool) {
@@ -200,7 +200,7 @@ export class V1WorkflowConverter {
 			return { id: node.id, name: node.name, type: 'batch', config: toBatchConfig(node) };
 		}
 
-		const config = toV1NodeStepConfig(node, subNodes.treeOf(node));
+		const config = toV1NodeStepConfig(node, subNodeTrees.subNodesOf(node));
 		const graphNode: GraphNode = { id: node.id, name: node.name, type: 'v1-node', config };
 		// Set only when true, so every other node serializes without the key.
 		if (isIdempotent?.(node) === true) graphNode.idempotent = true;
@@ -499,7 +499,7 @@ class SubNodeTrees {
 		Array<{ sourceName: string; key: string; connection: IConnection }>
 	>();
 
-	private readonly trees = new Map<string, SubNode[]>();
+	private readonly subNodesByParent = new Map<string, SubNode[]>();
 
 	private readonly spawnableByName = new Map<string, INode>();
 
@@ -519,7 +519,7 @@ class SubNodeTrees {
 			}
 		}
 
-		for (const root of roots) this.readTree(root, []);
+		for (const root of roots) this.readSubNodes(root, []);
 	}
 
 	get spawnable(): INode[] {
@@ -530,18 +530,18 @@ class SubNodeTrees {
 		return this.spawnableByName.has(node.name);
 	}
 
-	treeOf(node: INode): SubNode[] {
-		return this.trees.get(node.name) ?? [];
+	subNodesOf(node: INode): SubNode[] {
+		return this.subNodesByParent.get(node.name) ?? [];
 	}
 
-	private readTree(target: INode, ancestors: string[]): SubNode[] {
-		const known = this.trees.get(target.name);
+	private readSubNodes(parent: INode, ancestors: string[]): SubNode[] {
+		const known = this.subNodesByParent.get(parent.name);
 		if (known !== undefined) return known;
 
-		const path = [...ancestors, target.name];
+		const path = [...ancestors, parent.name];
 		const subNodesByKey = new Map<string, SubNode>();
 
-		for (const { sourceName, key, connection } of this.connectionsByTarget.get(target.name) ?? []) {
+		for (const { sourceName, key, connection } of this.connectionsByTarget.get(parent.name) ?? []) {
 			const source = this.nodesByName.get(sourceName);
 			if (source === undefined || source.disabled === true) continue;
 
@@ -560,7 +560,7 @@ class SubNodeTrees {
 				);
 			}
 
-			this.assertSupportedSubNode(source, target);
+			this.assertSupportedSubNode(source, parent);
 			assertSupportedExecutionSettings(source);
 			if (type === NodeConnectionTypes.AiTool) this.spawnableByName.set(source.name, source);
 
@@ -569,13 +569,13 @@ class SubNodeTrees {
 				name: source.name,
 				connectionType: type,
 				connectionIndex: index,
-				config: toV1NodeStepConfig(source, this.readTree(source, path)),
+				config: toV1NodeStepConfig(source, this.readSubNodes(source, path)),
 			});
 		}
 
-		const tree = [...subNodesByKey.values()];
-		this.trees.set(target.name, tree);
-		return tree;
+		const subNodes = [...subNodesByKey.values()];
+		this.subNodesByParent.set(parent.name, subNodes);
+		return subNodes;
 	}
 
 	private assertSupportedSubNode(source: INode, target: INode): void {
