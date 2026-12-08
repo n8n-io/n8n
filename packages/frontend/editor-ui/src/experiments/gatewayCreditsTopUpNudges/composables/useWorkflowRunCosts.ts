@@ -8,24 +8,27 @@ import {
 // Enough recent usage to average the last few runs of an active workflow.
 const USAGE_SAMPLE_SIZE = 100;
 
+/**
+ * Reads the recent Gateway usage for the nudges. Each function returns no costs
+ * when the request fails, because each nudge also works without them.
+ */
 export function useWorkflowRunCosts() {
 	const rootStore = useRootStore();
 
-	/**
-	 * Reads the recent Gateway usage and sums it per run of the workflow. Returns
-	 * an empty summary when the request fails, because each nudge also works
-	 * without costs.
-	 */
+	async function fetchUsageEntries(limit: number) {
+		try {
+			return (await getGatewayUsage(rootStore.restApiContext, 0, limit)).entries;
+		} catch {
+			return [];
+		}
+	}
+
+	/** Sums the usage per run of the workflow. */
 	async function fetchRunCosts(run: {
 		workflowId: string;
 		executionId?: string;
 	}): Promise<RunCostSummary> {
-		try {
-			const usage = await getGatewayUsage(rootStore.restApiContext, 0, USAGE_SAMPLE_SIZE);
-			return summarizeRunCosts(usage.entries, run);
-		} catch {
-			return {};
-		}
+		return summarizeRunCosts(await fetchUsageEntries(USAGE_SAMPLE_SIZE), run);
 	}
 
 	return { fetchRunCosts };

@@ -11,7 +11,8 @@ export type AiGatewayTopUpSource =
 	| 'settings_page'
 	| 'credential_selector'
 	| 'agent_budget_card'
-	| 'canvas_run_toast';
+	| 'canvas_run_toast'
+	| 'editor_header';
 
 /** `premiumModels` and `requestLimit` explain a plan limit to all users. */
 export type AiGatewayTopUpVariant =

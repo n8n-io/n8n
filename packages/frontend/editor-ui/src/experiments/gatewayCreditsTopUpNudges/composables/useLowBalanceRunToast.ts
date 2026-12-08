@@ -88,7 +88,7 @@ export function useLowBalanceRunToast() {
 							void openTopUp({ source: 'canvas_run_toast' });
 						},
 					},
-					() => i18n.baseText('aiGateway.lowBalanceToast.topUp'),
+					() => i18n.baseText('aiGateway.topUpNudge.topUp'),
 				),
 			]),
 			onClose: () => {

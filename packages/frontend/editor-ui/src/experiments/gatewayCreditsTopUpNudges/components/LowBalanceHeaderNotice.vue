@@ -1,0 +1,115 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue';
+import { N8nIcon, N8nLink, N8nText } from '@n8n/design-system';
+import { useI18n } from '@n8n/i18n';
+import { useSettingsStore } from '@n8n/stores/settings.store';
+import { useAiGatewayTopUp } from '@/app/composables/useAiGatewayTopUp';
+import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
+import {
+	createWorkflowDocumentId,
+	useWorkflowDocumentStore,
+} from '@/app/stores/workflowDocument.store';
+import { useWorkflowRunCosts } from '@/experiments/gatewayCreditsTopUpNudges/composables/useWorkflowRunCosts';
+import { useGatewayCreditsTopUpNudgesStore } from '@/experiments/gatewayCreditsTopUpNudges/stores/gatewayCreditsTopUpNudges.store';
+import { formatUsd, getBalanceLevel } from '@/experiments/gatewayCreditsTopUpNudges/utils/balance';
+import { estimateRunsLeft } from '@/experiments/gatewayCreditsTopUpNudges/utils/runCosts';
+
+const props = defineProps<{ workflowId: string }>();
+
+const i18n = useI18n();
+const settingsStore = useSettingsStore();
+const aiGatewayStore = useAiGatewayStore();
+const experimentStore = useGatewayCreditsTopUpNudgesStore();
+const { openTopUp } = useAiGatewayTopUp();
+const { fetchRunCosts } = useWorkflowRunCosts();
+
+const workflowDocumentStore = computed(() =>
+	useWorkflowDocumentStore(createWorkflowDocumentId(props.workflowId)),
+);
+
+const level = computed(() => getBalanceLevel(aiGatewayStore.balance));
+
+/** A published workflow that runs on Gateway credits, with a low or empty balance. */
+const applies = computed(
+	() =>
+		settingsStore.isAiGatewayEnabled &&
+		workflowDocumentStore.value.active &&
+		(level.value === 'low' || level.value === 'empty') &&
+		workflowDocumentStore.value.allNodes.some((node) =>
+			aiGatewayStore.hasGatewayManagedCredential(node),
+		),
+);
+
+const isVisible = computed(() => applies.value && experimentStore.shouldShowNudges);
+
+const averageRunCost = ref<number>();
+
+const label = computed(() => {
+	const balance = aiGatewayStore.balance ?? 0;
+	if (level.value === 'empty') {
+		return i18n.baseText('aiGateway.lowBalanceHeader.empty');
+	}
+
+	const runsLeft = estimateRunsLeft(balance, averageRunCost.value);
+	if (runsLeft > 0) {
+		return i18n.baseText('aiGateway.lowBalanceHeader.runsLeft', {
+			adjustToNumber: runsLeft,
+			interpolate: { count: String(runsLeft) },
+		});
+	}
+	return i18n.baseText('aiGateway.wallet.balanceRemaining', {
+		interpolate: { balance: formatUsd(balance) },
+	});
+});
+
+watch(
+	applies,
+	(value) => {
+		if (value) experimentStore.trackExposure('editor_header');
+	},
+	{ immediate: true },
+);
+
+watch(
+	[isVisible, () => props.workflowId],
+	async ([visible, workflowId]) => {
+		averageRunCost.value = undefined;
+		if (!visible) return;
+
+		const costs = await fetchRunCosts({ workflowId });
+		// The user can open another workflow while the request runs.
+		if (workflowId === props.workflowId) averageRunCost.value = costs.averageRunCost;
+	},
+	{ immediate: true },
+);
+
+onMounted(() => {
+	if (settingsStore.isAiGatewayEnabled) void aiGatewayStore.fetchWallet();
+});
+</script>
+
+<template>
+	<div v-if="isVisible" :class="$style.notice" data-test-id="ai-gateway-low-balance-header-notice">
+		<N8nIcon icon="circles" size="small" :color="level === 'empty' ? 'danger' : 'warning'" />
+		<N8nText size="small" color="text-base">{{ label }}</N8nText>
+		<N8nLink
+			theme="text"
+			size="small"
+			underline
+			data-test-id="ai-gateway-low-balance-header-top-up"
+			data-attr="ai-gateway-low-balance-header-top-up"
+			@click="openTopUp({ source: 'editor_header' })"
+		>
+			{{ i18n.baseText('aiGateway.topUpNudge.topUp') }}
+		</N8nLink>
+	</div>
+</template>
+
+<style lang="scss" module>
+.notice {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--spacing--3xs);
+	white-space: nowrap;
+}
+</style>
