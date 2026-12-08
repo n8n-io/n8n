@@ -29,7 +29,7 @@ const labelKey = computed<BaseTextKey>(
 	align-items: center;
 	gap: var(--spacing--3xs);
 	padding: var(--spacing--3xs) var(--spacing--2xs);
-	border-radius: var(--border-radius--base);
+	border-radius: var(--radius);
 	background-color: var(--callout--color--background--success);
 	line-height: 1;
 }

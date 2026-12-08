@@ -194,7 +194,7 @@ const fileIcon = computed(() => {
 	flex-shrink: 0;
 	opacity: 0;
 	transition: all 0.2s ease-in-out;
-	color: var(--color--text--base);
+	color: var(--text-color);
 
 	&:hover {
 		color: var(--color--primary);

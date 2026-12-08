@@ -10,7 +10,7 @@ export default {
 	component: N8nFormInput,
 	argTypes: {},
 	parameters: {
-		backgrounds: { default: '--color--background--light-2' },
+		backgrounds: { default: '--background--surface' },
 		docs: {
 			description: {
 				component: 'A collection of form field patterns for capturing and validating user input.',

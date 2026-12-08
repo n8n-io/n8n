@@ -117,7 +117,7 @@ defineEmits<{
 	border: none;
 	padding: var(--spacing--3xs);
 	margin: calc(-1 * var(--spacing--3xs));
-	border-radius: var(--border-radius--base);
+	border-radius: var(--radius);
 	color: var(--text-color--subtler);
 	cursor: pointer;
 

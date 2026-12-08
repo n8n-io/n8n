@@ -12,7 +12,7 @@ export default {
 		docs: {
 			description: { component: 'A list component with keyboard and pointer selection behavior.' },
 		},
-		backgrounds: { default: '--color--background--light-2' },
+		backgrounds: { default: '--background--surface' },
 	},
 };
 

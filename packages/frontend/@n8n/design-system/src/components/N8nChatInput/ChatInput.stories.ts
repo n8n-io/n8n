@@ -47,7 +47,7 @@ export default {
 		},
 	},
 	parameters: {
-		backgrounds: { default: '--color--background--light-2' },
+		backgrounds: { default: '--background--surface' },
 		docs: {
 			description: {
 				component:

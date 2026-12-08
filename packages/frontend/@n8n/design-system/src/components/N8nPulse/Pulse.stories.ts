@@ -10,7 +10,7 @@ export default {
 		docs: {
 			description: { component: 'A pulsing status indicator for active or live states.' },
 		},
-		backgrounds: { default: '--color--background--light-2' },
+		backgrounds: { default: '--background--surface' },
 	},
 };
 

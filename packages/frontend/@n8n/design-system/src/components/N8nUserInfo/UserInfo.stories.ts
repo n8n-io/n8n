@@ -11,7 +11,7 @@ export default {
 				component: 'A user identity display combining avatar, name, and supporting details.',
 			},
 		},
-		backgrounds: { default: '--color--background--light-2' },
+		backgrounds: { default: '--background--surface' },
 	},
 };
 

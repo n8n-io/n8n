@@ -124,7 +124,7 @@ onUnmounted(clearTimers);
 .sender {
 	font-size: var(--font-size--sm);
 	font-weight: var(--font-weight--medium);
-	color: var(--color--text--base);
+	color: var(--text-color);
 }
 
 .message {

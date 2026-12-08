@@ -42,7 +42,7 @@ export default {
 		docs: {
 			description: { component: 'A select input for choosing from predefined options.' },
 		},
-		backgrounds: { default: '--color--background--light-2' },
+		backgrounds: { default: '--background--surface' },
 	},
 };
 

@@ -583,7 +583,7 @@ const customNodeStyles = `
 }
 
 .${customNodeClass.treeItemSelected} .${customNodeClass.treeItemEmoji} {
-	background-color: light-dark(var(--background--subtle), var(--color--background--dark-1));
+	background-color: var(--background--subtle);
 }
 
 .${customNodeClass.treeItemDisabled} {
@@ -615,7 +615,7 @@ const customNodeStyles = `
 	border-radius: var(--radius--full);
 	font-size: var(--font-size--sm);
 	line-height: 1;
-	background-color: light-dark(var(--background--subtle), var(--color--background--dark-1));
+	background-color: var(--background--subtle);
 }
 
 .${customNodeClass.treeItemToggle} {

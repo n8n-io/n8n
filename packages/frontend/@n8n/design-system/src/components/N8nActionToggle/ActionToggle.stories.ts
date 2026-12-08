@@ -30,7 +30,7 @@ export default {
 				component: 'A two-state toggle control for switching between active and inactive actions.',
 			},
 		},
-		backgrounds: { default: '--color--background--light-2' },
+		backgrounds: { default: '--background--surface' },
 	},
 };
 

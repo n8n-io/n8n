@@ -25,7 +25,7 @@ export default {
 				component: 'A card-like empty-state container with title, description, and action areas.',
 			},
 		},
-		backgrounds: { default: '--color--background--light-2' },
+		backgrounds: { default: '--background--surface' },
 	},
 };
 

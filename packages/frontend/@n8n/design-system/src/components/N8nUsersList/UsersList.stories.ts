@@ -14,7 +14,7 @@ export default {
 				component: 'A list layout for showing multiple users with associated metadata.',
 			},
 		},
-		backgrounds: { default: '--color--background--light-2' },
+		backgrounds: { default: '--background--surface' },
 	},
 };
 

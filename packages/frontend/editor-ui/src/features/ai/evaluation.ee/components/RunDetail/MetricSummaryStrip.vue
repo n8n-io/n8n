@@ -105,7 +105,7 @@ const cards = computed(() =>
 <style module lang="scss">
 .scroll {
 	border: var(--border-width) var(--border-style) var(--border-color);
-	border-radius: var(--border-radius--base);
+	border-radius: var(--radius);
 	background-color: var(--background--surface);
 }
 

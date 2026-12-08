@@ -177,7 +177,7 @@ $border: light-dark(
 .cell {
 	font-size: var(--font-size--2xs);
 	line-height: 13px;
-	color: var(--color--text--base);
+	color: var(--text-color);
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;

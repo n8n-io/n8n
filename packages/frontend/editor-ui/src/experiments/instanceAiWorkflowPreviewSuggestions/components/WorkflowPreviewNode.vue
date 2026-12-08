@@ -169,7 +169,7 @@ const iconLightInvert = computed(() => activeIcon.value.lightInvert === true);
 	font-size: var(--font-size--md);
 	font-weight: var(--font-weight--medium);
 	line-height: var(--line-height--sm);
-	color: var(--color--text--base);
+	color: var(--text-color);
 	white-space: nowrap;
 	max-width: 192px;
 	overflow: hidden;
