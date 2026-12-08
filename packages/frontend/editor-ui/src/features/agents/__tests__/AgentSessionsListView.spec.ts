@@ -255,7 +255,7 @@ import type { AgentExecutionThread, AgentSessionFilters } from '../composables/u
 import AgentSessionsListView from '../views/AgentSessionsListView.vue';
 import * as agentConfirmationModal from '../composables/useAgentConfirmationModal';
 import { MODAL_CONFIRM } from '@/app/constants';
-import { computed, reactive } from 'vue';
+import { computed, nextTick, reactive, ref } from 'vue';
 import { AGENT_PREVIEW_HANDOFF_MAX_SESSIONS } from '@n8n/api-types';
 import {
 	AGENT_SESSION_ASSISTANT_KEY,
@@ -750,10 +750,11 @@ describe('AgentSessionsListView', () => {
 	describe('row actions', () => {
 		const openPreview = vi.fn();
 
-		function previewProvider() {
+		function previewProvider(canOpen = ref(true)) {
 			return {
 				[OPEN_AGENT_PREVIEW_KEY as symbol]: {
 					open: openPreview,
+					canOpen: computed(() => canOpen.value),
 					isRunnable: computed(() => true),
 					validationIssues: computed(() => []),
 				},
@@ -840,6 +841,12 @@ describe('AgentSessionsListView', () => {
 		it.each([
 			{ name: 'without a preview provider', thread: makeThread(), withProvider: false },
 			{
+				name: 'when preview cannot open',
+				thread: makeThread(),
+				withProvider: true,
+				canOpen: false,
+			},
+			{
 				name: 'for a session that cannot continue in preview',
 				thread: makeThread({ canContinueInPreview: false }),
 				withProvider: true,
@@ -849,15 +856,29 @@ describe('AgentSessionsListView', () => {
 				thread: makeThread({ agentId: 'child-agent' }),
 				withProvider: true,
 			},
-		])('hides Open session $name', async ({ thread, withProvider }) => {
+		])('hides Open session $name', async ({ thread, withProvider, canOpen = true }) => {
 			const wrapper = await mountView({
 				threads: [thread],
-				provide: withProvider ? previewProvider() : {},
+				provide: withProvider ? previewProvider(ref(canOpen)) : {},
 			});
 			expect(itemIds(wrapper)).not.toContain('openSession');
 			wrapper.getComponent({ name: 'N8nDropdownMenu' }).vm.$emit('select', 'openSession');
 			await flushPromises();
 			expect(openPreview).not.toHaveBeenCalled();
+		});
+
+		it('updates Open session visibility when preview availability changes', async () => {
+			const canOpen = ref(false);
+			const wrapper = await mountView({ provide: previewProvider(canOpen) });
+			expect(itemIds(wrapper)).not.toContain('openSession');
+
+			canOpen.value = true;
+			await nextTick();
+			expect(itemIds(wrapper)).toContain('openSession');
+
+			canOpen.value = false;
+			await nextTick();
+			expect(itemIds(wrapper)).not.toContain('openSession');
 		});
 
 		it('copies the session ID and confirms it', async () => {
