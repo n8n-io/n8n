@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import { flushPromises } from '@vue/test-utils';
 import { mock } from 'vitest-mock-extended';
 import {
 	continueEvaluationLoop,
@@ -1199,3 +1200,58 @@ describe('workflow error nudge', () => {
 	});
 });
 // EOF Experiment cleanup
+
+describe('low Gateway credits balance toast', () => {
+	beforeEach(() => {
+		setActivePinia(createTestingPinia());
+		vi.clearAllMocks();
+	});
+
+	function setUpBilledRun({ balanceAfterRun }: { balanceAfterRun: number }) {
+		vi.spyOn(
+			useWorkflowExecutionStateStore(documentId),
+			'activeExecutionId',
+			'get',
+		).mockReturnValue('exec-1');
+		vi.spyOn(useWorkflowsStore(), 'fetchExecutionDataById').mockResolvedValue(null);
+		vi.spyOn(useWorkflowDocumentStore(documentId), 'getSnapshot').mockReturnValue({
+			nodes: [mock<INodeUi>()],
+		} as IWorkflowDb);
+		mockedStore(useSettingsStore).isAiGatewayEnabled = true;
+		const aiGatewayStore = mockedStore(useAiGatewayStore);
+		aiGatewayStore.hasGatewayManagedCredential.mockReturnValue(true);
+		aiGatewayStore.fetchWallet.mockImplementation(async () => {
+			aiGatewayStore.balance = balanceAfterRun;
+		});
+	}
+
+	function finish(options: Partial<PushHandlerOptions> = {}) {
+		return executionFinished(
+			{
+				type: 'executionFinished',
+				data: { executionId: 'exec-1', workflowId: '1', status: 'success' },
+			},
+			{ ...opts, ...options },
+		);
+	}
+
+	it('shows the top-up toast when a billed run leaves less than $0.50', async () => {
+		setUpBilledRun({ balanceAfterRun: 0.3 });
+
+		await finish();
+		await flushPromises();
+
+		expect(mockShowMessage).toHaveBeenCalledWith(
+			expect.objectContaining({ type: 'warning', title: 'Running low on Gateway credits' }),
+		);
+	});
+
+	it('does not show the top-up toast when success toasts are suppressed', async () => {
+		setUpBilledRun({ balanceAfterRun: 0.3 });
+
+		await finish({ suppressExecutionSuccessToasts: true });
+		await flushPromises();
+
+		expect(mockShowMessage).not.toHaveBeenCalled();
+	});
+});

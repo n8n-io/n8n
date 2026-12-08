@@ -21,6 +21,7 @@ import {
 } from '@/app/stores/workflowDocument.store';
 import { useWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionState.store';
 import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
+import { useAiGatewayLowBalanceToast } from '@/app/composables/useAiGatewayLowBalanceToast';
 import { createExecutionDataId, useExecutionDataStore } from '@/app/stores/executionData.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useBuilderStore } from '@/features/ai/assistant/builder.store';
@@ -123,7 +124,7 @@ export async function executionFinished({ data }: ExecutionFinished, options: Pu
 	// A run using an n8n-managed credential consumes credits; invalidate the wallet
 	// cache so any balance pill reflects them. Gated on managed credentials so
 	// ordinary runs don't trigger a refetch.
-	refreshWalletAfterBilledRun(documentId);
+	const walletRefresh = refreshWalletAfterBilledRun(documentId);
 
 	const telemetry = useTelemetry();
 
@@ -168,6 +169,11 @@ export async function executionFinished({ data }: ExecutionFinished, options: Pu
 			suppressExecutionSuccessToasts,
 		);
 		successToastAlreadyShown = true;
+
+		// Not awaited, so a slow wallet request does not hold back the run data.
+		if (walletRefresh && !suppressExecutionSuccessToasts) {
+			void walletRefresh.then(() => useAiGatewayLowBalanceToast().showIfLowBalance());
+		}
 	}
 
 	const execution = await fetchExecutionData(data.executionId, documentId);
@@ -211,12 +217,15 @@ export async function executionFinished({ data }: ExecutionFinished, options: Pu
 
 /**
  * Force-refreshes the AI gateway wallet when the finished run used an n8n-managed
- * credential. No-op when the gateway is disabled or no managed credential is present.
+ * credential. Returns the refresh, or `undefined` when the gateway is disabled or
+ * no managed credential is present.
  */
-export function refreshWalletAfterBilledRun(documentId: WorkflowDocumentId) {
+export function refreshWalletAfterBilledRun(
+	documentId: WorkflowDocumentId,
+): Promise<void> | undefined {
 	const settingsStore = useSettingsStore();
 	if (!settingsStore.isAiGatewayEnabled) {
-		return;
+		return undefined;
 	}
 
 	const aiGatewayStore = useAiGatewayStore();
@@ -224,9 +233,11 @@ export function refreshWalletAfterBilledRun(documentId: WorkflowDocumentId) {
 	const usedManagedCredential = nodes.some((node) =>
 		aiGatewayStore.hasGatewayManagedCredential(node),
 	);
-	if (usedManagedCredential) {
-		void aiGatewayStore.fetchWallet({ force: true });
+	if (!usedManagedCredential) {
+		return undefined;
 	}
+
+	return aiGatewayStore.fetchWallet({ force: true });
 }
 
 /**
