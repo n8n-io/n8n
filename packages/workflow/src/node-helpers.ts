@@ -65,6 +65,7 @@ import {
 	isINodeProperties,
 	isINodePropertiesList,
 	isINodePropertyOptions,
+	isINodePropertyCollection,
 	isINodePropertyCollectionList,
 	isINodePropertyOptionsList,
 	isNodeConnectionType,
@@ -1923,6 +1924,23 @@ export function carryOverNodeParameters(
 		: [];
 
 	return { parameters, setAside, changedDefaults, issues, droppedCredentials };
+}
+
+/** Returns the name of every password parameter, at any depth. */
+export function collectPasswordNames(
+	properties: Array<INodeProperties | INodePropertyOptions | INodePropertyCollection>,
+	names = new Set<string>(),
+): Set<string> {
+	for (const property of properties) {
+		if (isINodePropertyCollection(property)) {
+			collectPasswordNames(property.values, names);
+		} else if (isINodeProperties(property)) {
+			if (property.typeOptions?.password) names.add(property.name);
+			if (property.options) collectPasswordNames(property.options, names);
+		}
+	}
+
+	return names;
 }
 
 /**
