@@ -2422,12 +2422,15 @@ onBeforeUnmount(() => {
 
 .time-saved-input {
 	display: flex;
+	// In a narrow dialog, the hint goes below the input.
+	flex-wrap: wrap;
 	align-items: center;
 	gap: var(--spacing--2xs);
 }
 
 .timeSavedPerExecution {
 	width: var(--spacing--4xl);
+	max-width: 100%;
 	flex-shrink: 0;
 }
 
