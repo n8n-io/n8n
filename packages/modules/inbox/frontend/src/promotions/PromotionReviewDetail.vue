@@ -268,7 +268,7 @@ async function onApprove() {
 		<div :class="[$style.tabRow, $style.gutter]">
 			<N8nTabs v-model="tab" :options="tabOptions" data-test-id="inbox-promotion-review-tab-bar">
 				<template #trailing="{ option }">
-					<N8nBadge v-if="option.value === 'issues'" size="xxsmall">
+					<N8nBadge v-if="option.value === 'issues'" size="xxxsmall">
 						{{ issueCount }}
 					</N8nBadge>
 				</template>

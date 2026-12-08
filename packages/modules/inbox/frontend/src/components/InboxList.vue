@@ -97,10 +97,10 @@ function onListBackgroundClick() {
 				@update:model-value="onTabChange"
 			>
 				<template #trailing="{ option }">
-					<N8nBadge v-if="option.value === 'open' && openCount !== null" size="xxsmall">
+					<N8nBadge v-if="option.value === 'open' && openCount !== null" size="xxxsmall">
 						{{ openCount }}
 					</N8nBadge>
-					<N8nBadge v-else-if="option.value === 'closed' && closedCount !== null" size="xxsmall">
+					<N8nBadge v-else-if="option.value === 'closed' && closedCount !== null" size="xxxsmall">
 						{{ closedCount }}
 					</N8nBadge>
 				</template>

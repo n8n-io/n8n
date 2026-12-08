@@ -72,6 +72,7 @@ describe('components', function describeComponents() {
 			});
 
 			it.each([
+				{ size: 'xxxsmall', pixels: '12px' },
 				{ size: 'xxsmall', pixels: '12px' },
 				{ size: 'xsmall', pixels: '12px' },
 				{ size: 'small', pixels: '14px' },
@@ -93,6 +94,16 @@ describe('components', function describeComponents() {
 					}
 				},
 			);
+
+			it('should apply the xxxsmall size class to a compact badge', function testXxxsmallSize() {
+				const wrapper = render(N8nBadge, {
+					props: { size: 'xxxsmall' },
+					slots: { default: '3' },
+				});
+
+				expect(wrapper.container.firstElementChild).toHaveClass('xxxsmall');
+				expect(screen.getByText('3')).toHaveClass('step-2xs');
+			});
 
 			it('should render small icons at the default size', function testDefaultIconSize() {
 				const { container } = render(N8nBadge, {

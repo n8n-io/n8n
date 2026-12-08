@@ -543,10 +543,10 @@ const treeResizer = useResizablePanel({
 					data-test-id="promotion-preview-tabs"
 				>
 					<template #trailing="{ option }">
-						<N8nBadge v-if="option.value === 'changes' && graph" size="xxsmall">
+						<N8nBadge v-if="option.value === 'changes' && graph" size="xxxsmall">
 							{{ totalChanges }}
 						</N8nBadge>
-						<N8nBadge v-else-if="option.value === 'blockers'" size="xxsmall">
+						<N8nBadge v-else-if="option.value === 'blockers'" size="xxxsmall">
 							{{ blockerCount }}
 						</N8nBadge>
 					</template>

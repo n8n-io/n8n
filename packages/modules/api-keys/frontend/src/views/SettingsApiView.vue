@@ -356,7 +356,7 @@ function onOpenScopes(apiKey: ApiKey) {
 					@update:model-value="onTabChange"
 				>
 					<template #trailing="{ option }">
-						<N8nBadge size="xxsmall">
+						<N8nBadge size="xxxsmall">
 							{{ option.value === 'mine' ? totalMineCount : totalAllCount }}
 						</N8nBadge>
 					</template>

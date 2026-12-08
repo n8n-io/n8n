@@ -51,7 +51,7 @@ type BadgeVariant =
 	| 'success'
 	| 'info';
 
-type BadgeSize = 'xxsmall' | 'xsmall' | 'small' | 'medium' | 'large' | 'xlarge';
+type BadgeSize = 'xxxsmall' | 'xxsmall' | 'xsmall' | 'small' | 'medium' | 'large' | 'xlarge';
 ```
 
 ## Behavior
@@ -61,8 +61,8 @@ type BadgeSize = 'xxsmall' | 'xsmall' | 'small' | 'medium' | 'large' | 'xlarge';
 - Clickable badges show a pointer cursor and distinct hover, active, focus-visible, and disabled states.
 - The label stays on one line. Overflowing label text is truncated with an ellipsis when a consumer limits the badge width.
 - Leading and trailing icons do not shrink.
-- `xxsmall` and `xsmall` badges use small (12px) icons. `small` and `medium` badges use medium icons. `large` and `xlarge` badges use xlarge icons.
-- `xxsmall` and `xsmall` badges use `2xs` text. `small` and `medium` badges use `xs` text. `large` and `xlarge` badges use `sm` text.
+- `xxxsmall`, `xxsmall`, and `xsmall` badges use small (12px) icons and `2xs` text. `small` and `medium` badges use medium icons and `xs` text. `large` and `xlarge` badges use xlarge icons and `sm` text.
+- `xxxsmall` uses `--height--3xs`, `--spacing--4xs` inline padding, and `--radius--2xs`. Use it for compact counts, such as tab counters.
 - The badge supports light and dark color modes through design tokens.
 
 ## Accessibility
@@ -126,6 +126,7 @@ function removeFilter() {
 
 ```vue
 <template>
+	<N8nBadge size="xxxsmall">3</N8nBadge>
 	<N8nBadge size="xxsmall">Extra extra small</N8nBadge>
 	<N8nBadge size="xsmall">Extra small</N8nBadge>
 	<N8nBadge size="small">Small</N8nBadge>

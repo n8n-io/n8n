@@ -20,6 +20,7 @@ const effectiveIconSize = computed(function getEffectiveIconSize(): IconSize {
 		case 'large':
 		case 'xlarge':
 			return 'xlarge';
+		case 'xxxsmall':
 		case 'xsmall':
 		case 'xxsmall':
 			return 'small';
@@ -32,6 +33,7 @@ const effectiveTextSize = computed(function getEffectiveTextSize() {
 		case 'large':
 		case 'xlarge':
 			return 'sm';
+		case 'xxxsmall':
 		case 'xsmall':
 		case 'xxsmall':
 			return '2xs';
@@ -133,6 +135,13 @@ const effectiveTextSize = computed(function getEffectiveTextSize() {
 	&:focus-visible {
 		@include focus.focus-ring-with-border;
 	}
+}
+
+.xxxsmall {
+	--n8n-badge--height: var(--height--3xs);
+	--n8n-badge--padding-inline-start: var(--spacing--4xs);
+	--n8n-badge--padding-inline-end: var(--spacing--4xs);
+	--n8n-badge--radius: var(--radius--2xs);
 }
 
 .xxsmall {
@@ -245,6 +254,7 @@ const effectiveTextSize = computed(function getEffectiveTextSize() {
 }
 
 /* At small sizes the capitals sit above the middle of the icon. A label without an icon stays put. */
+.xxxsmall .hasIcon,
 .xxsmall .hasIcon,
 .xsmall .hasIcon {
 	transform: translateY(1px);

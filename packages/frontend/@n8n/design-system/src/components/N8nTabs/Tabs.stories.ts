@@ -107,7 +107,7 @@ export const WithTrailingCounters: StoryFn = () => ({
 	template: `
 		<n8n-tabs v-model="val" :options="options">
 			<template #trailing="{ option }">
-				<n8n-badge size="xxsmall">{{ counts[option.value] }}</n8n-badge>
+				<n8n-badge size="xxxsmall">{{ counts[option.value] }}</n8n-badge>
 			</template>
 		</n8n-tabs>
 	`,

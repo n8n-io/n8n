@@ -154,7 +154,7 @@ function onTabChange(tab: string) {
 					@update:model-value="onTabChange"
 				>
 					<template #trailing="{ option }">
-						<N8nBadge v-if="option.value === 'changes' && isMultiWorkflow" size="xxsmall">
+						<N8nBadge v-if="option.value === 'changes' && isMultiWorkflow" size="xxxsmall">
 							{{ detail.suggestions.length }}
 						</N8nBadge>
 					</template>

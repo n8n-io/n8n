@@ -105,7 +105,7 @@ const activeTab = ref(ACTIONS_TAB);
 
 			<N8nTabs v-model="activeTab" :class="$style.tabs" :options="tabs">
 				<template #trailing="{ option }">
-					<N8nBadge v-if="typesLoaded" size="xxsmall">
+					<N8nBadge v-if="typesLoaded" size="xxxsmall">
 						{{ option.value === ACTIONS_TAB ? actionCount : relatedCount }}
 					</N8nBadge>
 				</template>

@@ -270,13 +270,13 @@ const sortedInstanceResults = computed(() => {
 					<template #trailing="{ option }">
 						<N8nBadge
 							v-if="option.value === 'workflow-issues' && openWorkflowRulesCount > 0"
-							size="xxsmall"
+							size="xxxsmall"
 						>
 							{{ openWorkflowRulesCount }}
 						</N8nBadge>
 						<N8nBadge
 							v-else-if="option.value === 'instance-issues' && state?.report.instanceResults.length"
-							size="xxsmall"
+							size="xxxsmall"
 						>
 							{{ state.report.instanceResults.length }}
 						</N8nBadge>

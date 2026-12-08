@@ -107,7 +107,7 @@ Use `leading` and `trailing` to add content to each tab. Both slots receive the 
 ```vue
 <N8nTabs :options="tabs">
   <template #trailing="{ option }">
-    <N8nBadge v-if="counts[option.value]" size="xxsmall">
+    <N8nBadge v-if="counts[option.value]" size="xxxsmall">
       {{ counts[option.value] }}
     </N8nBadge>
   </template>
