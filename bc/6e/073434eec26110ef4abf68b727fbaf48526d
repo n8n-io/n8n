@@ -1,0 +1,75 @@
+packages/cli/src/services/locales/__tests__/locale-folder-name.test.ts
+  s_f87b06968b413e::t_f8e170b8e2c581 1-14,16-21
+  s_f87b06968b413e::t_f254bafb9fa41c 15
+packages/frontend/@n8n/i18n/src/index.ts
+  s_f87b06968b413e::t_facd530be28733 457-465
+  s_f87b06968b413e::t_7a84429abe05d3 456
+packages/cli/src/services/locales/locales.service.ts
+  s_f87b06968b413e::t_f8e170b8e2c581 109-112,137-139
+  s_f87b06968b413e::t_677fca990886d8 1-108,113-136,140-228
+packages/@n8n/config/src/configs/localization.config.ts
+  s_f87b06968b413e::t_677fca990886d8 5-9,12-20
+packages/@n8n/config/test/config.test.ts
+  s_f87b06968b413e::t_677fca990886d8 69
+packages/cli/src/services/locales/locale-folder-name.ts
+  s_f87b06968b413e::t_677fca990886d8 1-48
+packages/frontend/editor-ui/src/app/init/uiCatalog.test.ts
+  s_f87b06968b413e::t_d930a4ba58e36d 14-15
+  s_f87b06968b413e::t_e51b828b5dd737 47-50,52-55
+  s_f87b06968b413e::t_03691124dcba73 1-13,16-46,51,56-79
+packages/cli/src/services/locales/canvas-only-locales.service.ts
+  s_f87b06968b413e::t_677fca990886d8 1-39
+packages/frontend/@n8n/frontend-test-utils/src/defaults.ts
+  s_f87b06968b413e::t_facd530be28733 25
+packages/cli/src/services/__tests__/frontend.service.test.ts
+  s_f87b06968b413e::t_f8e170b8e2c581 24
+  s_f87b06968b413e::t_ceaf2311e39d0b 218-221,223-225,266,728-730,732,764-766,768
+  s_f87b06968b413e::t_f254bafb9fa41c 222,731,767
+packages/cli/src/services/locales/__tests__/locales.service.test.ts
+  s_f87b06968b413e::t_f254bafb9fa41c 79-80,83,97,99,101,118,161,225
+  s_f87b06968b413e::t_f8e170b8e2c581 1-78,81-82,84-96,98,100,102-117,119-160,162-224,226-315
+packages/@n8n/api-types/src/frontend-settings.ts
+  s_f87b06968b413e::t_677fca990886d8 155-160
+packages/cli/src/server.ts
+  s_f87b06968b413e::t_e65f062ce8f58f 586-589
+  s_f87b06968b413e::t_677fca990886d8 34,385,573-585,590
+  s_f87b06968b413e::t_4dc70f8e291ae8 591-592
+packages/cli/test/integration/server-static-assets.test.ts
+  s_f87b06968b413e::t_761dfd02cc3bd9 49-50,128-129,298-320
+  s_f87b06968b413e::t_8314ce37cd3574 321-322
+packages/frontend/editor-ui/src/app/init/uiCatalog.ts
+  s_f87b06968b413e::t_facd530be28733 1-30
+packages/cli/src/services/frontend.service.ts
+  s_f87b06968b413e::t_677fca990886d8 18,55-57,158,281-282,753,767
+packages/frontend/editor-ui/src/app/init/index.ts
+  s_f87b06968b413e::t_facd530be28733 7
+  s_f87b06968b413e::t_c9995ad35bb8d5 122-123
+  s_f87b06968b413e::t_0da0f539a13e64 124
+packages/cli/src/commands/start.ts
+  s_f87b06968b413e::t_677fca990886d8 313
+  s_f87b06968b413e::t_ceaf2311e39d0b 51
+packages/cli/src/services/locales/__tests__/canvas-only-locales.service.test.ts
+  s_f87b06968b413e::t_f8e170b8e2c581 1-66,68-122
+  s_f87b06968b413e::t_f254bafb9fa41c 67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bc6e073434eec26110ef4abf68b727fbaf48526d",
+  "prompts": {},
+  "humans": {
+    "h_c63dce324dfc7b": {
+      "author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  },
+  "sessions": {
+    "s_f87b06968b413e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "75f84039-8064-4332-93b3-ade57989482d",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  }
+}

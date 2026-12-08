@@ -1,0 +1,21 @@
+packages/frontend/editor-ui/src/__tests__/setup.ts
+  s_f87b06968b413e::t_35183a345f4e1f 5,161
+packages/frontend/@n8n/frontend-test-utils/src/setup.ts
+  s_f87b06968b413e::t_35183a345f4e1f 4,23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "92b7da4216876ea060f5005d8ccb0e343b7c942f",
+  "prompts": {},
+  "sessions": {
+    "s_f87b06968b413e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "75f84039-8064-4332-93b3-ade57989482d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  }
+}
