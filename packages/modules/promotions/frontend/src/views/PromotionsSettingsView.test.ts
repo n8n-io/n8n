@@ -146,6 +146,7 @@ describe('PromotionsSettingsView', () => {
 			whoCanPromote: 'projectAdmins',
 			whoCanApprove: 'instanceAdmins',
 			whoCanApply: 'instanceAdmins',
+			reviewsEnabled: true,
 			requireApproval: 'whenConfigured',
 			projectEnvironments: false,
 		});
@@ -456,6 +457,7 @@ describe('PromotionsSettingsView', () => {
 				whoCanPromote: 'instanceAdmins',
 				whoCanApprove: 'instanceAdmins',
 				whoCanApply: 'instanceAdmins',
+				reviewsEnabled: true,
 				requireApproval: 'whenConfigured',
 				projectEnvironments: stored,
 			}));

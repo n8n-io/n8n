@@ -1721,6 +1721,7 @@ export class LogStreamingEventRelay extends EventRelay {
 			case 'promotions_who_can_promote':
 			case 'promotions_who_can_approve':
 			case 'promotions_who_can_apply':
+			case 'promotions_reviews_enabled':
 			case 'promotions_require_approval':
 			case 'promotions_project_environments':
 				// Telemetry-only signal. The audit trail is emitted separately via
