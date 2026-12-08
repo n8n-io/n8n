@@ -131,9 +131,10 @@ export default defineQualityConfig({
 
 	use: {
 		baseURL: WEB_SERVER_URL,
-		trace: 'on',
-		video: 'on',
-		screenshot: 'on',
+		// Record only on retry: `retain-on-failure` still records every test.
+		trace: IS_CI ? 'on-first-retry' : 'on',
+		video: IS_CI ? 'on-first-retry' : 'on',
+		screenshot: IS_CI ? 'only-on-failure' : 'on',
 		testIdAttribute: 'data-test-id',
 		headless: process.env.SHOW_BROWSER !== 'true',
 		viewport: MACBOOK_WINDOW_SIZE,
