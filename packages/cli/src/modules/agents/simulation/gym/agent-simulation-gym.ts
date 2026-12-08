@@ -68,10 +68,11 @@ export interface AgentSimulationGymTenant {
 	): Promise<GymResponse | undefined>;
 
 	/**
-	 * The secret this tenant signs a vendor's events with, for example Slack's signing secret.
-	 * `undefined` when the vendor has none.
+	 * Values of the credential this tenant minted for a vendor, by their names in the Gym, for
+	 * example Slack's `signing_secret` or the `domain` of a Jira site. The result holds only the
+	 * names that have a value.
 	 */
-	signingSecret(vendor: string): Promise<string | undefined>;
+	mintedValues(vendor: string, names: readonly string[]): Promise<Record<string, string>>;
 
 	/** Frees the tenant. Safe to call more than once. */
 	close(): Promise<void>;

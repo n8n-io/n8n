@@ -125,7 +125,7 @@ describe('a Slack tool in a test chat on the Gym backend', () => {
 			openTenant: async (id) => ({
 				id,
 				handle,
-				signingSecret: async () => undefined,
+				mintedValues: async () => ({}),
 				close: async () => {},
 			}),
 		});

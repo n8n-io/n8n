@@ -35,13 +35,17 @@ const PER_REQUEST_KINDS = new Set<SimulatedTool['kind']>(['workflow']);
 const HTTP_SCHEMES = new Set(['http:', 'https:']);
 
 /**
- * Credential types with a field for the secret that the service signs its events with. The
- * trigger node of the service checks an event against this field.
+ * Credential fields that get a value of the tenant's credential, by credential type. Each entry
+ * maps the name of the credential field to the name of the value in the Gym.
  */
-const SIGNING_SECRET_FIELDS: Record<string, { vendor: string; field: string }> = {
-	slackApi: { vendor: 'slack', field: 'signatureSecret' },
-	slackOAuth2Api: { vendor: 'slack', field: 'signatureSecret' },
-};
+const WORLD_CREDENTIAL_FIELDS: Record<string, { vendor: string; fields: Record<string, string> }> =
+	{
+		// The trigger node checks each event against the secret that the service signs it with.
+		slackApi: { vendor: 'slack', fields: { signatureSecret: 'signing_secret' } },
+		slackOAuth2Api: { vendor: 'slack', fields: { signatureSecret: 'signing_secret' } },
+		// The node builds its URLs from the domain, and only the tenant's own site answers.
+		jiraSoftwareCloudApi: { vendor: 'jira', fields: { domain: 'domain' } },
+	};
 
 /** A Gym call that does not settle in this time is reported as unavailable. */
 export const GYM_CALL_TIMEOUT_MS = 30_000;
@@ -132,13 +136,20 @@ export class GymSimulationBackend implements SimulationBackend {
 		tenant: AgentSimulationGymTenant,
 		credentialType: string,
 	): Promise<Record<string, string> | undefined> {
-		const signing = SIGNING_SECRET_FIELDS[credentialType];
-		if (!signing || !this.isOpen(tenant)) return undefined;
+		const world = WORLD_CREDENTIAL_FIELDS[credentialType];
+		if (!world || !this.isOpen(tenant)) return undefined;
 		try {
-			const secret = await beforeDeadline(tenant.signingSecret(signing.vendor));
-			// closeWorld can run while the tenant looks up the secret.
-			if (!secret || !this.isOpen(tenant)) return undefined;
-			return { [signing.field]: secret };
+			const minted = await beforeDeadline(
+				tenant.mintedValues(world.vendor, Object.values(world.fields)),
+			);
+			// closeWorld can run while the tenant looks up the values.
+			if (!this.isOpen(tenant)) return undefined;
+			const values: Record<string, string> = {};
+			for (const [field, name] of Object.entries(world.fields)) {
+				const value = minted[name];
+				if (typeof value === 'string' && value !== '') values[field] = value;
+			}
+			return Object.keys(values).length > 0 ? values : undefined;
 		} catch (error) {
 			this.logger.warn('The test world gave no credential value', {
 				credentialType,

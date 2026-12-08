@@ -39,8 +39,17 @@ function fakeTenant(id: string): AgentSimulationGymTenant & { closed: boolean } 
 			if (path === '/api/broken') throw new Error('engine crashed');
 			return { statusCode: 501, headers: {}, body: {} };
 		},
-		async signingSecret(vendor: string) {
-			return vendor === 'slack' ? `signing-secret-of-${id}` : undefined;
+		async mintedValues(vendor: string, names: readonly string[]) {
+			const minted: Record<string, Record<string, string>> = {
+				slack: { signing_secret: `signing-secret-of-${id}` },
+				jira: { domain: `https://${id}.atlassian.net`, email: 'admin@acme.test' },
+			};
+			return Object.fromEntries(
+				names.flatMap((name) => {
+					const value = minted[vendor]?.[name];
+					return value === undefined ? [] : [[name, value]];
+				}),
+			);
 		},
 		async close() {
 			this.closed = true;
@@ -577,11 +586,28 @@ describe('GymSimulationBackend', () => {
 			},
 		);
 
-		it('gives no value to a credential type without a signing secret', async () => {
+		it('gives jiraSoftwareCloudApi the domain of the Jira site of the tenant', async () => {
+			const { backend } = setup();
+			const world = await backend.openWorld(openInput);
+
+			await expect(world.credentialValues?.('jiraSoftwareCloudApi')).resolves.toEqual({
+				domain: `https://${world.worldId}.atlassian.net`,
+			});
+		});
+
+		it('gives no value to a credential type that takes no value of the world', async () => {
 			const { backend } = setup();
 			const world = await backend.openWorld(openInput);
 
 			await expect(world.credentialValues?.('githubApi')).resolves.toBeUndefined();
+		});
+
+		it('gives no value when the tenant has none of the values', async () => {
+			const { backend, tenants } = setup();
+			const world = await backend.openWorld(openInput);
+			vi.spyOn(tenants[0], 'mintedValues').mockResolvedValue({});
+
+			await expect(world.credentialValues?.('slackApi')).resolves.toBeUndefined();
 		});
 
 		it('gives no value after the world closes', async () => {
@@ -595,8 +621,8 @@ describe('GymSimulationBackend', () => {
 		it('gives no value when the world closes while the tenant looks up the secret', async () => {
 			const { backend, tenants } = setup();
 			const world = await backend.openWorld(openInput);
-			let answer: (secret: string) => void = () => {};
-			vi.spyOn(tenants[0], 'signingSecret').mockReturnValue(
+			let answer: (values: Record<string, string>) => void = () => {};
+			vi.spyOn(tenants[0], 'mintedValues').mockReturnValue(
 				new Promise((resolve) => {
 					answer = resolve;
 				}),
@@ -604,7 +630,7 @@ describe('GymSimulationBackend', () => {
 
 			const values = world.credentialValues?.('slackApi');
 			await backend.closeWorld(world.worldId);
-			answer('secret-of-a-closed-world');
+			answer({ signing_secret: 'secret-of-a-closed-world' });
 
 			await expect(values).resolves.toBeUndefined();
 		});
@@ -612,7 +638,7 @@ describe('GymSimulationBackend', () => {
 		it('gives no value when the tenant fails', async () => {
 			const { backend, tenants } = setup();
 			const world = await backend.openWorld(openInput);
-			vi.spyOn(tenants[0], 'signingSecret').mockRejectedValue(new Error('engine crashed'));
+			vi.spyOn(tenants[0], 'mintedValues').mockRejectedValue(new Error('engine crashed'));
 
 			await expect(world.credentialValues?.('slackApi')).resolves.toBeUndefined();
 		});
@@ -622,7 +648,7 @@ describe('GymSimulationBackend', () => {
 			try {
 				const { backend, tenants } = setup();
 				const world = await backend.openWorld(openInput);
-				vi.spyOn(tenants[0], 'signingSecret').mockReturnValue(new Promise(() => {}));
+				vi.spyOn(tenants[0], 'mintedValues').mockReturnValue(new Promise(() => {}));
 
 				const values = world.credentialValues?.('slackApi');
 				await vi.advanceTimersByTimeAsync(GYM_CALL_TIMEOUT_MS);
