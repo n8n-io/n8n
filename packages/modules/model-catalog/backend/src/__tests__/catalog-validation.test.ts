@@ -82,6 +82,7 @@ describe('parseCatalog', () => {
 		expect(Object.keys(result.value.providers)).toEqual(['openai']);
 		expect(Object.keys(result.value.providers.openai.models)).toEqual([]);
 		expect(Object.getPrototypeOf(result.value.providers)).toBe(Object.prototype);
+		expect(Object.getPrototypeOf(result.value.providers.openai.models)).toBe(Object.prototype);
 	});
 
 	it('does not throw for deeply nested input', () => {

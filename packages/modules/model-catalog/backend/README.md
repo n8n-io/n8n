@@ -7,6 +7,7 @@ model hosts and models, with prices, capabilities, context windows and lifecycle
 
 ```ts
 import { ModelCatalogService } from '@n8n/backend-module-model-catalog';
+import { Container } from '@n8n/di';
 
 const catalog = Container.get(ModelCatalogService);
 
