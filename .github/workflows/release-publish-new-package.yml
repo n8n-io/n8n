@@ -1,16 +1,7 @@
-name: 'Release: Setup Trusted Publishing for Package'
-run-name: "Release: Setup Trusted Publishing (${{ inputs['package-path'] }})"
+name: 'Release: Publish new npm package'
+run-name: "Release: Publish new npm package (${{ inputs['package-path'] }})"
 
 on:
-  workflow_call:
-    inputs:
-      package-path:
-        description: 'Path to the package to configure'
-        required: true
-        type: string
-    secrets:
-      NPM_DIST_TAG_AND_INITIAL_PUBLISH_TOKEN:
-        required: true
   workflow_dispatch:
     inputs:
       package-path:
@@ -19,7 +10,7 @@ on:
         type: string
 
 concurrency:
-  group: release-new-package-${{ inputs.package-path }}
+  group: release-new-npm-package
   cancel-in-progress: false
 
 permissions:
@@ -35,33 +26,38 @@ jobs:
     steps:
       - name: Check branch
         run: |
-          if [[ "$GITHUB_REF" != 'refs/heads/master' && "$GITHUB_REF" != refs/heads/release/* ]]; then
-            echo "::error::This workflow can only run from master or a release branch."
+          if [[ "$GITHUB_REF" != 'refs/heads/master' || "$GITHUB_REPOSITORY" != 'n8n-io/n8n' ]]; then
+            echo "::error::This workflow can only run from n8n-io/n8n master."
             exit 1
           fi
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - name: Setup and Build
+      - name: Set up Node.js and install dependencies
         uses: ./.github/actions/setup-nodejs
+        with:
+          build-command: ''
 
       - name: Read package metadata
         id: package
-        working-directory: ${{ inputs.package-path }}
-        run: |
-          PACKAGE_NAME=$(node -p "require('./package.json').name")
-          PACKAGE_PRIVATE=$(node -p "Boolean(require('./package.json').private)")
-          if [ "$PACKAGE_NAME" = "n8n-monorepo" ] || [ "$PACKAGE_PRIVATE" = "true" ]; then
-            echo "::error::Package '$PACKAGE_NAME' is private and cannot be published."
-            exit 1
-          fi
-          echo "name=$PACKAGE_NAME" >> "$GITHUB_OUTPUT"
-
-      - name: Configure NPM token
         env:
-          NPM_TOKEN: ${{ secrets.NPM_DIST_TAG_AND_INITIAL_PUBLISH_TOKEN }}
-        run: echo "//registry.npmjs.org/:_authToken=$NPM_TOKEN" > ~/.npmrc
+          PACKAGE_PATH: ${{ inputs.package-path }}
+        run: |
+          PACKAGE_NAME=$(node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { resolve } from 'node:path';
+          import { getMonorepoProjects } from './.github/scripts/pnpm-utils.mjs';
+          import allowlist from './.github/scripts/npm-package-release.json' with { type: 'json' };
+
+          const pkg = (await getMonorepoProjects()).find(({ path }) => path === resolve(process.env.PACKAGE_PATH));
+          assert(pkg && !pkg.private && allowlist.includes(pkg.name), 'Select a workspace that opts in to npm publishing.');
+          console.log(pkg.name);
+          NODE
+          )
+          echo "name=$PACKAGE_NAME" >> "$GITHUB_OUTPUT"
 
       - name: Check package on NPM
         id: registry
@@ -79,41 +75,32 @@ jobs:
               ;;
           esac
 
-      - name: Publish throwaway package version
+      - name: Build workspace for initial publish
+        if: steps.registry.outputs.exists == 'false'
+        env:
+          RELEASE: 'true'
+        run: pnpm build
+
+      - name: Publish bootstrap version
         if: steps.registry.outputs.exists == 'false'
         working-directory: ${{ inputs.package-path }}
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_DIST_TAG_AND_INITIAL_PUBLISH_TOKEN }}
         run: |
-          npm pkg set version=0.0.0-tp
-          pnpm publish --access public --tag tp-setup --no-git-checks
+          : "${NPM_TOKEN:?The npm initial publish token is not configured}"
+          auth_file=$(mktemp "$RUNNER_TEMP/npm-auth.XXXXXX")
+          trap 'rm -f "$auth_file"' EXIT
+          printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" > "$auth_file"
+          npm pkg set version=0.0.0-bootstrap
+          pnpm publish --access public --tag bootstrap --no-git-checks --ignore-scripts --npmrc-auth-file "$auth_file"
 
-      - name: Check existing trusted publishers
-        id: trust
+      - name: Summarize initial publish
         env:
           PACKAGE_NAME: ${{ steps.package.outputs.name }}
+          PACKAGE_EXISTS: ${{ steps.registry.outputs.exists }}
         run: |
-          TRUST_CONFIGS=$(npm trust list "$PACKAGE_NAME" --json)
-          echo "$TRUST_CONFIGS"
-          if TRUST_CONFIGS="$TRUST_CONFIGS" node -e '
-            if (!process.env.TRUST_CONFIGS.trim()) process.exit(1);
-            const config = JSON.parse(process.env.TRUST_CONFIGS);
-            const isConfigured = config.repository === "n8n-io/n8n" &&
-              config.file === "release-publish.yml" &&
-              config.environment === "npm" &&
-              config.permissions?.includes("createPackage");
-            process.exit(isConfigured ? 0 : 1);
-          '; then
-            echo "configured=true" >> "$GITHUB_OUTPUT"
+          if [[ "$PACKAGE_EXISTS" == true ]]; then
+            echo "$PACKAGE_NAME already exists on npm. No version was published." >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "Published $PACKAGE_NAME@0.0.0-bootstrap under the bootstrap tag. Publish subsequent releases manually." >> "$GITHUB_STEP_SUMMARY"
           fi
-
-      - name: Configure trusted publishing
-        if: steps.trust.outputs.configured == 'false'
-        env:
-          PACKAGE_NAME: ${{ steps.package.outputs.name }}
-        run: npm trust github "$PACKAGE_NAME" --repo n8n-io/n8n --file release-publish.yml --env npm --allow-publish --yes
-
-      - name: Summarize trusted publishing setup
-        env:
-          PACKAGE_NAME: ${{ steps.package.outputs.name }}
-        run: echo "Trusted publishing for $PACKAGE_NAME must complete its first release-publish.yml publish within two days." >> "$GITHUB_STEP_SUMMARY"

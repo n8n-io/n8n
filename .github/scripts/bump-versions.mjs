@@ -6,6 +6,7 @@ import child_process from 'child_process';
 import { promisify } from 'util';
 import assert from 'assert';
 import { getMonorepoProjects } from './pnpm-utils.mjs';
+import npmReleasePackages from './npm-package-release.json' with { type: 'json' };
 
 const exec = promisify(child_process.exec);
 
@@ -161,6 +162,10 @@ export function markAllPackagesDirty(packageMap) {
 	}
 }
 
+export function isProductVersionedPackage({ name, path, private: isPrivate }, rootDir) {
+	return path === rootDir || name === 'n8n' || (!isPrivate && !npmReleasePackages.includes(name));
+}
+
 /**
  * @param {string} version
  * @param {import('semver').ReleaseType | 'experimental'} releaseType
@@ -199,10 +204,10 @@ async function bumpVersions() {
 
 	/** @type {Record<string, { path: string, isDirty: boolean, version: string, nextVersion?: string }>} */
 	const packageMap = {};
-	for (let { name, path, version, private: isPrivate } of packages) {
-		if (isPrivate && path !== rootDir && name !== 'n8n') {
-			continue;
-		}
+	for (const pkg of packages) {
+		if (!isProductVersionedPackage(pkg, rootDir)) continue;
+		let { name } = pkg;
+		const { path, version } = pkg;
 		if (path === rootDir) {
 			name = 'monorepo-root';
 		}

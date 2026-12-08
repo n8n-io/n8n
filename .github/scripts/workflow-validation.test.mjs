@@ -748,22 +748,11 @@ describe('test-e2e-reusable.yml', () => {
 });
 
 describe('unpublished package handling', () => {
-	const releasePublish = workflowFile('release-publish.yml');
-
-	it('uses a setup-only dist-tag for the initial publish', () => {
+	it('publishes only missing packages and leaves the latest tag alone', () => {
 		const setup = workflowFile('release-publish-new-package.yml');
-		const publish = stepNamed(setup, 'publish-to-npm', 'Publish throwaway package version');
+		const publish = stepNamed(setup, 'publish-to-npm', 'Publish bootstrap version');
 
 		assert.equal(publish.if, "steps.registry.outputs.exists == 'false'");
-		assert.equal(publish['working-directory'], '${{ inputs.package-path }}');
-		assert.match(publish.run, /pnpm publish --access public --tag tp-setup --no-git-checks/);
-	});
-
-	it('keeps unpublished package setup out of the release workflow', () => {
-		const publish = releasePublish.jobs['publish-to-npm'];
-
-		assert.equal(releasePublish.jobs['setup-trusted-publishing'], undefined);
-		assert.deepEqual(publish.needs, ['determine-version-info']);
-		assert.equal(publish.if, 'github.event.pull_request.merged == true');
+		assert.match(publish.run, /pnpm publish .*--tag bootstrap\b/);
 	});
 });

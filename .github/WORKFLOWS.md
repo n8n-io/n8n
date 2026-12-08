@@ -23,8 +23,7 @@ Complete reference for n8n's `.github/` folder.
 │   ├── owners/                           # Owners scripts (the OWNERS file lives at the repo root)
 │   ├── bump-versions.mjs                 # Calculate next version
 │   ├── update-changelog.mjs              # Generate CHANGELOG
-│   ├── trim-fe-packageJson.js            # Strip frontend devDeps
-│   ├── ensure-provenance-fields.mjs      # Add license/author fields
+│   ├── npm-package-release.json          # Public npm package allowlist
 │   ├── link-check/                       # Weekly link check config and report
 │   ├── check-inflight.mjs                # Reject inflight in checked-in pnpm lockfiles
 │   ├── send-build-stats.mjs              # Turbo build telemetry → webhook
@@ -60,9 +59,9 @@ Complete reference for n8n's `.github/` folder.
 │                  └──────────────────────────────────┘                     │
 │                                                                            │
 │  ┌──────────┐    ┌──────────────────────────────────┐    ┌────────────┐   │
-│  │  Merge   │───▶│  release-publish.yml             │───▶│    NPM     │   │
-│  │release/* │    │  ├─ publish-to-npm               │    ├────────────┤   │
-│  └──────────┘    │  ├─ publish-to-docker-hub        │───▶│   Docker   │   │
+│  │  Merge   │───▶│  release-publish.yml             │───▶│   Docker   │   │
+│  │release/* │    │  ├─ publish-to-docker-hub        │    ├────────────┤   │
+│  └──────────┘    │  ├─ build-daytona-snapshot       │───▶│  Daytona   │   │
 │                  │  ├─ create-github-release        │    ├────────────┤   │
 │                  │  ├─ create-sentry-release        │───▶│   Sentry   │   │
 │                  │  └─ generate-sbom                │    ├────────────┤   │
@@ -295,13 +294,12 @@ parallelism). See the `--build-via-mcp` section in
 |------------------------------------|--------------------------------|
 | PR closed (any)                    | `util-notify-pr-status.yml`    |
 | PR merged to `release/*`           | `release-publish.yml`          |
-| `release-publish.yml` completed    | `util-refresh-starter-scaffold.yml` (`workflow_run`) |
 | PR closed with `codespace-preview` | `util-codespace-preview.yml`   |
 
 **`util-refresh-starter-scaffold.yml` writes to a different repo.**
 `n8n-io/n8n-nodes-starter` is the committed output of `n8n-node new`. It has
-no scaffold logic of its own. `@n8n/node-cli` reaches npm with each release,
-so this workflow runs after `Release: Publish` succeeds. It checks out the
+no scaffold logic of its own. Dispatch this workflow after a manual release of
+`@n8n/node-cli`. It checks out the
 starter with the `N8N_ASSISTANT` GitHub App (`contents: write`,
 `pull-requests: write` on `n8n-nodes-starter`), moves the starter lockfile to
 `@n8n/node-cli@latest`, runs `n8n-node new` with that CLI, writes the output
@@ -612,10 +610,6 @@ test-workflows-nightly.yml  (manual dispatch only — nightly schedule disabled,
 │  STAGE 3: Publish                                                          │
 │  ───────────────                                                           │
 │  release-publish.yml (triggered on merge to release/*)                     │
-│  ├─ publish-to-npm                                                         │
-│  │   ├─ trim-fe-packageJson.js ───▶ Strip devDeps                          │
-│  │   ├─ ensure-provenance-fields.mjs ───▶ Add license fields               │
-│  │   └─ Publish public packages with the release track's npm tag           │
 │  ├─ publish-to-docker-hub ────────▶ docker-build-push.yml                  │
 │  │   ├─ Build the application once on amd64                                │
 │  │   ├─ Build/push images on native amd64 + arm64 runners                  │
@@ -637,20 +631,25 @@ test-workflows-nightly.yml  (manual dispatch only — nightly schedule disabled,
 └────────────────────────────────────────────────────────────────────────────┘
 ```
 
-The n8n v3 application ships as Docker images. The `n8n` npm package is private
-on v3; the publish job still publishes public libraries and developer tools.
+The n8n v3 application ships as Docker images. The product release does not
+publish to npm or move npm dist-tags.
 `release-push-to-channel.yml` updates the n8n and runner aliases in both registries.
 It does not move npm tags. In a normal minor release, the new version enters
 `beta` and the previous beta moves to `stable`.
 
-### npm `latest` for public packages
+### Public npm packages
 
-`release-set-stable-npm-packages-to-latest.yml` sets npm `latest` from the Git
-`stable` tag for public `@n8n/*` packages, `n8n-core`, `n8n-editor-ui`,
-`n8n-nodes-base`, and `n8n-workflow`. The three standalone packages
-`@n8n/create-node`, `@n8n/eslint-plugin-community-nodes`, and
-`@n8n/scan-community-package` follow npm `beta` when available and do not
-downgrade a newer `latest`. This workflow does not publish the v3 application.
+CI only bootstraps new npm packages. Add the package name to the
+[npm release allowlist](scripts/npm-package-release.json) before dispatching
+**[Release: Publish new npm package](workflows/release-publish-new-package.yml)**
+from `master`. The package must not be private. The workflow uses the release
+environment's `NPM_DIST_TAG_AND_INITIAL_PUBLISH_TOKEN` secret. If the package
+does not exist on npm, the workflow publishes `0.0.0-bootstrap` under the
+`bootstrap` tag. It does not set `latest`.
+
+Publish all subsequent versions manually. Bump the package version, build and
+check the tarball, publish it, and merge the version bump back to `master`.
+The product release does not bump allowlisted package versions or publish them.
 
 ### Release PR verification
 
@@ -690,10 +689,9 @@ still use **Release: Create Experiment PR**.
 
 ### Major releases
 
-A major release marks every public package as dirty and increments every package
-by one major version. This gives parallel release lines separate npm version
-namespaces. Minor and patch releases continue to bump only changed packages and
-their dependents.
+A major product release increments every product-versioned package by one major
+version. Minor and patch product releases bump changed packages and their
+dependents. Bump opted-in npm package versions manually.
 
 ### Recovering a failed release
 
@@ -734,8 +732,7 @@ out: `npm deprecate n8n@X.Y.Z "Failed release, use X.Y.(Z+1)"`.
 
 | Workflow                                  | Trigger         | Purpose                                        |
 |-------------------------------------------|-----------------|------------------------------------------------|
-| `release-standalone-package.yml`           | Manual dispatch | Release individual packages (@n8n/codemirror-lang, @n8n/create-node, etc.) |
-| `release-publish-new-package.yml`         | Manual dispatch or workflow call | Publish an initial version if needed and configure npm trusted publishing for one package |
+| `release-publish-new-package.yml`         | Manual dispatch | Publish a bootstrap version for a new npm package |
 | `release-create-patch-pr.yml`              | Manual dispatch | Open a patch release PR for one track          |
 | `release-schedule-patch-prs.yml`           | Workflow dispatch | Check `stable`, `beta`, `v1`, and `v2` for patch releases when the external scheduler dispatches the workflow |
 | `release-recreate-failed-release.yml`      | Manual dispatch | Re-release a version whose publish failed after it reached npm |
@@ -931,7 +928,7 @@ Workflows with `workflow_call` trigger:
 | `security-trivy-scan-callable.yml` | `image_ref`                                   | Trivy scan            |
 | `sbom-generation-callable.yml`     | `n8n_version`, `release_tag_ref`              | SBOM generation       |
 | `sbom-validation-callable.yml`     | `sha`                                         | Read-only SBOM validation |
-| `release-publish-new-package.yml`  | `package-path`                                | Set up npm trusted publishing for one package |
+| `release-publish-new-package.yml`  | `package-path`                                | Bootstrap a new npm package |
 | `test-single-instance-npm.yml`     | `scope`, `base-ref`, `base-branch`, `blocking`, `timeout-minutes` | Dependency duplication |
 
 ---
@@ -947,8 +944,6 @@ Scripts in `.github/scripts/`:
 | `bump-versions.mjs`           | Calculate next version     | `release-create-pr.yml` |
 | `update-changelog.mjs`        | Generate CHANGELOG         | `release-create-pr.yml` |
 | `prepare-rerelease.mjs`       | Bump root + cli for a re-release | `release-recreate-failed-release.yml` |
-| `trim-fe-packageJson.js`      | Strip frontend devDeps     | `release-publish.yml`   |
-| `ensure-provenance-fields.mjs`| Add license/author fields  | `release-publish.yml`   |
 
 ### Docker Scripts
 
@@ -986,7 +981,7 @@ Scripts in `.github/scripts/`:
 | `link-check/check-report.mjs` | Decide which lychee failures are broken links | `test-link-check-weekly.yml` |
 | `send-build-stats.mjs`  | Build telemetry   | `setup-nodejs` action     |
 | `resolve-pnpm-version.mjs` | Publish the pinned pnpm version and its executable cache key | `setup-nodejs` action |
-| `resolve-node-version.mjs` | Publish the Node version of a job: the requested one, or `NODE_VERSION` of `docker/docker-bake.hcl`. Its test fails when a workflow or action pins a full version of the same Node major | `setup-nodejs` action, `release-standalone-package.yml`, `util-probe-npm-oidc-exchange.yml` |
+| `resolve-node-version.mjs` | Publish the Node version of a job: the requested one, or `NODE_VERSION` of `docker/docker-bake.hcl`. Its test fails when a workflow or action pins a full version of the same Node major | `setup-nodejs` action |
 | `nightly-sbom-context.mjs` | Resolve the source SHA and image tag for nightly SBOM validation | `test-sbom-nightly.yml` |
 | `db-test-matrix.mjs`    | DB test matrix from `postgres-versions.json` | `ci-pull-requests.yml` |
 | `find-last-green-commit.mjs` | Newest PR commit that passed the current workflow, for incremental PR runs | `ci-pull-requests.yml` |
@@ -1299,7 +1294,6 @@ SLSA (Supply-chain Levels for Software Artifacts) Level 3 provides cryptographic
 | Artifact | Generator | Level |
 |----------|-----------|-------|
 | Docker images | `slsa-framework/slsa-github-generator` | L3 |
-| npm packages | `NPM_CONFIG_PROVENANCE=true` | L3 |
 
 **Docker provenance** uses the SLSA GitHub Generator as a reusable workflow (not an action). This is required for L3 because provenance must be generated in an isolated environment the build can't tamper with.
 
