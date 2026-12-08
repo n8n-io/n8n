@@ -8,6 +8,7 @@ import { generateText, simulateReadableStream, streamText } from 'ai';
 import { MockLanguageModelV3 } from 'ai/test';
 
 import { buildAiSdkTelemetry } from '../../runtime/telemetry/telemetry-options';
+import { createGenAiUsageTracer } from '../gen-ai-usage-tracer';
 import { Telemetry } from '../telemetry';
 
 type GenerateResult = Awaited<ReturnType<MockLanguageModelV3['doGenerate']>>;
@@ -76,10 +77,14 @@ async function runModelCall(
 	}
 }
 
-function attributesOf(spans: ReadableSpan[], name: string) {
+function spanNamed(spans: ReadableSpan[], name: string): ReadableSpan {
 	const span = spans.find((s) => s.name === name);
 	if (!span) throw new Error(`Span ${name} not found in ${spans.map((s) => s.name).join(', ')}`);
-	return span.attributes;
+	return span;
+}
+
+function attributesOf(spans: ReadableSpan[], name: string) {
+	return spanNamed(spans, name).attributes;
 }
 
 describe('Telemetry — GenAI cache and reasoning usage attributes', () => {
@@ -111,6 +116,38 @@ describe('Telemetry — GenAI cache and reasoning usage attributes', () => {
 			});
 		},
 	);
+
+	it('keeps the span tree and stream events of the wrapped spans', async () => {
+		const spans = await runModelCall('streamText', usage(23_900, 675, 20));
+
+		const root = spanNamed(spans, 'ai.streamText');
+		const modelCall = spanNamed(spans, 'ai.streamText.doStream');
+		expect(modelCall.parentSpanContext?.spanId).toBe(root.spanContext().spanId);
+		expect(modelCall.events.map((event) => event.name)).toEqual([
+			'ai.stream.firstChunk',
+			'ai.stream.finish',
+		]);
+	});
+
+	it('passes other tracer calls through to the wrapped tracer', async () => {
+		const exporter = new InMemorySpanExporter();
+		const provider = new BasicTracerProvider({
+			spanProcessors: [new SimpleSpanProcessor(exporter)],
+		});
+		try {
+			const tracer = createGenAiUsageTracer(provider.getTracer('test'));
+
+			const result = tracer.startActiveSpan('active', (span) => {
+				span.end();
+				return 'done';
+			});
+
+			expect(result).toBe('done');
+			expect(exporter.getFinishedSpans().map((span) => span.name)).toEqual(['active']);
+		} finally {
+			await provider.shutdown();
+		}
+	});
 
 	it.each([
 		['zero', usage(0, 0, 0)],
