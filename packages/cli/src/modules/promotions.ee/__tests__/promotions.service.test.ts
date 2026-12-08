@@ -2510,19 +2510,6 @@ describe('PromotionsService', () => {
 			);
 		});
 
-		it('refuses a project-scope environment', async () => {
-			resolver.resolveForProject.mockResolvedValue(promoteInput({ scope: 'projects' }));
-			ownedByP1('w1', 'w2');
-
-			await expect(
-				service.promoteProjectSelection('p1', actor, {
-					workflowIds: ['w1', 'w2'],
-					commitMessage: 'm',
-				}),
-			).rejects.toThrow('instance environment');
-			expect(n8nPackagesService.exportPackageToDirectory).not.toHaveBeenCalled();
-		});
-
 		it('refuses a missing project', async () => {
 			projectRepository.findOneBy.mockResolvedValue(null);
 			ownedByP1('w1', 'w2');
@@ -3203,6 +3190,7 @@ describe('PromotionsService', () => {
 					tagConflictPolicy: 'rename',
 					layoutConflictPolicy: 'follow-package',
 					credentialPersonalRoute: 'exclude',
+					projectWriteScope: 'project:update',
 					ctx: {},
 				},
 				expect.any(GitCommitPackageReader),
@@ -3868,6 +3856,7 @@ describe('PromotionsService', () => {
 						publishingPolicy: 'preserve-target-state',
 						layoutConflictPolicy: 'follow-package',
 						credentialPersonalRoute: 'exclude',
+						projectWriteScope: 'promotions:apply',
 						ctx: {},
 					},
 					expect.any(GitCommitPackageReader),
