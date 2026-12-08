@@ -595,9 +595,6 @@ describe('ExecutionLimitsService', () => {
 					NotFoundError,
 				);
 				await expect(policyService.deletePolicy(own, ACTOR)).rejects.toThrow(NotFoundError);
-				await expect(
-					assignmentService.assignPolicyToScope(own, 'newProjects', ACTOR),
-				).rejects.toThrow(NotFoundError);
 			});
 		});
 
@@ -1462,10 +1459,40 @@ describe('ExecutionLimitsService', () => {
 			expect(await scopePolicy()).toEqual([]);
 		});
 
+		it('returns the id and name of the policy it assigns', async () => {
+			const policyId = await insertPolicy({ name: 'Standard' });
+
+			expect(await assignmentService.assignPolicyToScope(policyId, 'newProjects', ACTOR)).toEqual({
+				id: policyId,
+				name: 'Standard',
+			});
+		});
+
 		it('rejects a policy that does not exist', async () => {
 			await expect(
 				assignmentService.assignPolicyToScope(UNKNOWN_POLICY_ID, 'newProjects', ACTOR),
 			).rejects.toThrow(NotFoundError);
+		});
+
+		it('rejects the project-specific limits of a project and keeps the scope policy', async () => {
+			const project = await createTeamProject();
+			const own = await setProjectSpecific(project.id, { periodUnit: 'month', maxExecutions: 10 });
+
+			await expect(
+				assignmentService.assignPolicyToScope(own, 'newProjects', ACTOR),
+			).rejects.toThrow(BadRequestError);
+			expect(await scopePolicy()).toEqual([]);
+		});
+
+		it('reads the id and name of the scope policy, and null when the scope has none', async () => {
+			const policyId = await insertPolicy({ name: 'Standard' });
+
+			expect(await assignmentService.getScopePolicy('newProjects')).toBeNull();
+			await assignmentService.assignPolicyToScope(policyId, 'newProjects', ACTOR);
+			expect(await assignmentService.getScopePolicy('newProjects')).toEqual({
+				id: policyId,
+				name: 'Standard',
+			});
 		});
 
 		it('leaves the projects that already have the policy as they are', async () => {
@@ -2086,8 +2113,79 @@ describe('ExecutionLimitsService', () => {
 				expect(limits).toMatchObject({ periodUnit: 'day', maxExecutions: 5 });
 			});
 
-			it('rejects an unknown project with NotFoundError', async () => {
+			it('rejects an unknown project with NotFoundError and a personal project with BadRequestError', async () => {
+				const projects = Container.get(ProjectRepository);
+				const personal = await projects.save(
+					projects.create({ name: 'Personal', type: 'personal' }),
+				);
+
 				await expect(service.getProjectUsage('unknown-project')).rejects.toThrow(NotFoundError);
+				await expect(service.getProjectUsage(personal.id)).rejects.toThrow(BadRequestError);
+			});
+		});
+
+		describe('listProjectUsage', () => {
+			it('lists only projects with a policy, each over its own period, with the count of all of them', async () => {
+				const weekly = await projectWithPolicy({ periodUnit: 'week', maxExecutions: 50 });
+				const unlimited = await projectWithPolicy({ periodUnit: 'month', maxExecutions: null });
+				await createTeamProject();
+				await countToday(weekly.projectId, 7);
+
+				const { items, count } = await service.listProjectUsage({ offset: 0, limit: 10 });
+
+				expect(count).toBe(2);
+				expect(items.map(({ projectId }) => projectId)).toEqual(
+					[weekly.projectId, unlimited.projectId].sort(),
+				);
+				const byId = new Map(items.map((item) => [item.projectId, item]));
+				expect(byId.get(weekly.projectId)).toMatchObject({
+					usage: { period: periodRange('week', NOW), executions: 7 },
+					limits: { periodUnit: 'week', maxExecutions: 50 },
+				});
+				expect(byId.get(unlimited.projectId)).toMatchObject({
+					usage: { period: periodRange('month', NOW), executions: 0 },
+					limits: { periodUnit: 'month', maxExecutions: null },
+				});
+			});
+
+			it('returns the page that offset and limit select', async () => {
+				const ids = [
+					(await projectWithPolicy({})).projectId,
+					(await projectWithPolicy({})).projectId,
+					(await projectWithPolicy({})).projectId,
+				].sort();
+
+				const page = await service.listProjectUsage({ offset: 1, limit: 1 });
+
+				expect(page.count).toBe(3);
+				expect(page.items.map(({ projectId }) => projectId)).toEqual([ids[1]]);
+			});
+
+			it('leaves out a project that loses its policy after the page read, and keeps it in the count', async () => {
+				const kept = await projectWithPolicy({});
+				const lost = await projectWithPolicy({});
+				const findLimitsOfProjects = assignmentService.findLimitsOfProjects.bind(assignmentService);
+				// The policy is removed between the page read and the policy read.
+				vi.spyOn(assignmentService, 'findLimitsOfProjects').mockImplementationOnce(
+					async (projectIds) => {
+						await assignmentService.removeProjectLimits(lost.projectId, ACTOR);
+						return await findLimitsOfProjects(projectIds);
+					},
+				);
+
+				const page = await service.listProjectUsage({ offset: 0, limit: 10 });
+
+				expect(page.count).toBe(2);
+				expect(page.items.map(({ projectId }) => projectId)).toEqual([kept.projectId]);
+			});
+
+			it('returns an empty page when no project has a policy', async () => {
+				await createTeamProject();
+
+				expect(await service.listProjectUsage({ offset: 0, limit: 10 })).toEqual({
+					items: [],
+					count: 0,
+				});
 			});
 		});
 	});

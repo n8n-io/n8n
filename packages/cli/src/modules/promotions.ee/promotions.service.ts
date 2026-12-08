@@ -76,6 +76,7 @@ import {
 	applySelectionRequest,
 	ApplyPreviewService,
 	instanceApplyRequest,
+	withCreatableExpressions,
 } from './apply-preview.service';
 import { PromotionCredentialSelectionService } from './promotion-credential-selection.service';
 import { PromotePreviewService } from './promote-preview.service';
@@ -1247,10 +1248,13 @@ export class PromotionsService {
 		// every selection, so the user moves it back first.
 		const requestedWorkflowIds = new Set(requested.workflowIds);
 		const check = blockingCheck(
-			await this.applyPreviewService.check(checkedPlan, inventory, selection, {
-				...moves,
-				workflows: moves.workflows.filter(({ id }) => requestedWorkflowIds.has(id)),
-			}),
+			await withCreatableExpressions(
+				actor,
+				await this.applyPreviewService.check(checkedPlan, inventory, selection, {
+					...moves,
+					workflows: moves.workflows.filter(({ id }) => requestedWorkflowIds.has(id)),
+				}),
+			),
 		);
 		if (this.isBlocked(check, confirmations, identity)) {
 			return { status: 'blocked', ...identity, check };

@@ -155,10 +155,22 @@ export class ExecutionLimitAssignmentService {
 	async getProjectLimits(projectId: string): Promise<ProjectLimits | null> {
 		await this.rejectUnlessTeamProjects([projectId]);
 
-		const rows = await this.assignmentRepository.findAssignmentsOfProjects([projectId], {});
-		const row = resolveProjectPolicies(rows).byProject.get(projectId);
+		const [limits] = await this.findLimitsOfProjects([projectId]);
+		return limits;
+	}
 
-		return row ? toProjectLimits(row) : null;
+	/**
+	 * The limit of each project, in the order of `projectIds`, from the same rule as the limit
+	 * check. `null` means that the project has no limit. Does not check the project type.
+	 */
+	async findLimitsOfProjects(projectIds: string[]): Promise<Array<ProjectLimits | null>> {
+		const rows = await this.assignmentRepository.findAssignmentsOfProjects(projectIds, {});
+		const { byProject } = resolveProjectPolicies(rows);
+
+		return projectIds.map((projectId) => {
+			const row = byProject.get(projectId);
+			return row ? toProjectLimits(row) : null;
+		});
 	}
 
 	/** Removes the shared policy or the project-specific limits of a team project. */
@@ -182,19 +194,38 @@ export class ExecutionLimitAssignmentService {
 		policyId: string,
 		scope: AssignablePolicyScope,
 		actor: LimitWriteActor,
-	): Promise<void> {
-		await this.writer.commit(actor, async (ctx) => {
-			const { id: storedId } = await this.getPolicyOrFail(policyId, ctx);
-			await this.assignmentRepository.replaceScopeAssignment(storedId, scope, ctx);
+	): Promise<Pick<SharedPolicy, 'id' | 'name'>> {
+		return await this.writer.commit(actor, async (ctx) => {
+			const policy = await this.assignmentRepository.findPolicyRef(policyId, ctx);
+			if (!policy) throw new NotFoundError(`The execution limit policy ${policyId} does not exist`);
+			if (policy.name === null) {
+				throw new BadRequestError(
+					`The execution limit policy ${policyId} holds the limits of one project. Give the scope a named policy.`,
+				);
+			}
+			await this.assignmentRepository.replaceScopeAssignment(policy.id, scope, ctx);
 
-			return unaudited(undefined, {
-				kind: 'assignmentsUpdated',
-				action: 'assigned',
-				target: scope,
-				policyId: storedId,
-				projectCount: null,
-			});
+			return unaudited(
+				{ id: policy.id, name: policy.name },
+				{
+					kind: 'assignmentsUpdated',
+					action: 'assigned',
+					target: scope,
+					policyId: policy.id,
+					projectCount: null,
+				},
+			);
 		});
+	}
+
+	async getScopePolicy(
+		scope: AssignablePolicyScope,
+	): Promise<Pick<SharedPolicy, 'id' | 'name'> | null> {
+		const policyId = await this.assignmentRepository.findScopePolicyId(scope, {});
+		if (policyId === null) return null;
+
+		const policy = await this.policyRepository.findSharedPolicy(policyId, {});
+		return policy && { id: policy.id, name: policy.name };
 	}
 
 	async unassignPolicyFromScope(
