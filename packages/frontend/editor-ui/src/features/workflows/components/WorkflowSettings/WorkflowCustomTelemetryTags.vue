@@ -403,6 +403,8 @@ const onModalOpenChange = (open: boolean) => {
 }
 
 .settingName {
+	min-width: 0;
+
 	&,
 	& label {
 		display: flex;
@@ -423,14 +425,14 @@ const onModalOpenChange = (open: boolean) => {
 	}
 }
 
+// The summary and the error are row items. The label then centers on the summary,
+// and the error goes below it.
 .customTelemetryTagsControl {
-	min-width: 0;
-	display: flex;
-	flex-direction: column;
-	align-items: flex-start;
+	display: contents;
 }
 
 .customTelemetryTagsSummary {
+	min-width: 0;
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--2xs);
@@ -484,6 +486,7 @@ const onModalOpenChange = (open: boolean) => {
 }
 
 .customTelemetryTagsError {
+	@include settings-control-column;
 	margin-top: var(--spacing--2xs);
 }
 </style>

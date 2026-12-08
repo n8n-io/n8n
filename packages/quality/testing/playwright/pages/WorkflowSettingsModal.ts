@@ -25,6 +25,11 @@ export class WorkflowSettingsModal extends BasePage {
 		return this.container;
 	}
 
+	/** The label cell of a setting row, by its exact text. */
+	getSettingLabel(text: string): Locator {
+		return this.container.getByText(text, { exact: true });
+	}
+
 	getErrorWorkflowField(): Locator {
 		return this.container.getByTestId('workflow-settings-error-workflow');
 	}
@@ -96,6 +101,18 @@ export class WorkflowSettingsModal extends BasePage {
 
 	getCallerIdsInput(): Locator {
 		return this.container.getByTestId('workflow-caller-policy-workflow-ids');
+	}
+
+	getCustomSpanAttributesConfigureButton(): Locator {
+		return this.container.getByTestId('workflow-settings-custom-telemetry-tags-configure');
+	}
+
+	getCustomSpanAttributesError(): Locator {
+		return this.container.getByTestId('workflow-settings-custom-telemetry-tags-error');
+	}
+
+	getTimeSavedModeField(): Locator {
+		return this.container.getByTestId('workflow-settings-time-saved-mode');
 	}
 
 	getTimeSavedInput(): Locator {

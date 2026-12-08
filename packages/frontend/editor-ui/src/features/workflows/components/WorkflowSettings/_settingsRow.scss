@@ -1,6 +1,22 @@
 // Shared row layout for the workflow settings dialog and its child components.
+@use '@/app/css/variables' as *;
+
+// The settings dialog content is the query container for the rows.
+$settings-container: workflow-settings;
+
+@mixin settings-container {
+	container: #{$settings-container} / inline-size;
+}
+
+// Styles for a narrow dialog, where the rows stack.
+@mixin settings-narrow {
+	@container #{$settings-container} (max-width: #{$breakpoint-2xs}) {
+		@content;
+	}
+}
 
 // One setting: a label column and a control column of equal width, 56px high.
+// In a narrow dialog, the label goes above the control, so the control gets the full width.
 @mixin settings-row {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -9,4 +25,15 @@
 	box-sizing: border-box;
 	min-height: var(--height--3xl);
 	padding-block: var(--spacing--xs);
+
+	@include settings-narrow {
+		grid-template-columns: minmax(0, 1fr);
+		row-gap: var(--spacing--3xs);
+	}
+}
+
+// Content with no label. The last grid line puts it in the control column in the wide layout
+// and in the only column in the narrow layout.
+@mixin settings-control-column {
+	grid-column: -2;
 }

@@ -2306,6 +2306,7 @@ onBeforeUnmount(() => {
 @use './settingsRow' as *;
 
 .workflow-settings {
+	@include settings-container;
 	font-size: var(--font-size--sm);
 	display: flex;
 	flex-direction: column;
@@ -2336,9 +2337,8 @@ onBeforeUnmount(() => {
 	padding-top: 0;
 }
 
-// A row with no label puts its content in the control column.
 .control-column {
-	grid-column: 2;
+	@include settings-control-column;
 }
 
 .dataRedactionHint {
@@ -2405,6 +2405,11 @@ onBeforeUnmount(() => {
 	display: grid;
 	grid-template-columns: repeat(3, minmax(0, 1fr));
 	gap: var(--spacing--3xs);
+
+	// Each field keeps room for its value and its unit, so the fields wrap.
+	@include settings-narrow {
+		grid-template-columns: repeat(auto-fit, minmax(var(--spacing--4xl), 1fr));
+	}
 }
 
 .time-saved {
