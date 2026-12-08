@@ -1192,7 +1192,9 @@ describe('AgentConfigService', () => {
 				const agent = makeAgent({ schema: stored });
 				agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
 				await service.updateConfig(agentId, projectId, config, user, fencedOn(agent));
-				return (agentRepository.saveDraftFenced.mock.calls.at(-1)?.[0] as ProjectAgent).schema;
+				const [draft] = agentRepository.saveDraftFenced.mock.lastCall ?? [];
+				if (!draft) throw new Error('The service saved no draft');
+				return (draft as ProjectAgent).schema;
 			}
 
 			it('stores the model node with its model', async () => {
@@ -1218,6 +1220,15 @@ describe('AgentConfigService', () => {
 				const saved = await saveOver(
 					{ ...baseConfig, model: communityModel, modelNode },
 					{ ...baseConfig, model: 'anthropic/claude-sonnet-5-5' },
+				);
+
+				expect(saved).not.toHaveProperty('modelNode');
+			});
+
+			it('drops the model node when a write picks another credential for the same model', async () => {
+				const saved = await saveOver(
+					{ ...baseConfig, model: communityModel, credential: 'node-credential', modelNode },
+					{ ...baseConfig, model: communityModel, credential: 'provider-credential' },
 				);
 
 				expect(saved).not.toHaveProperty('modelNode');
@@ -2546,6 +2557,51 @@ describe('AgentConfigService', () => {
 			);
 			return { ...context, options: fencedOn(agent) };
 		}
+
+		describe('with a model node', () => {
+			const modelNode = {
+				nodeType: 'n8n-nodes-eurouter.eUrouterChatModel',
+				nodeTypeVersion: 1,
+				nodeParameters: { model: 'mistral-small' },
+			};
+			const stored: AgentJsonConfig = {
+				...baseConfig,
+				model: 'eurouter/mistral-small',
+				credential: 'credential-1',
+				modelNode,
+			};
+			const otherNode = { ...modelNode, nodeParameters: { model: 'mistral-large' } };
+
+			it('rejects a changed model node whose kept credential the user can only read', async () => {
+				const { service, options } = setup({ connect: false }, stored);
+				const { credential: _, ...withoutCredential } = stored;
+
+				await expect(
+					service.updateConfig(
+						agentId,
+						projectId,
+						{ ...withoutCredential, modelNode: otherNode },
+						member,
+						options,
+					),
+				).rejects.toThrow('Credential "credential-1" is missing or inaccessible.');
+			});
+
+			it('accepts an edit that leaves the model node and its credential out', async () => {
+				const { service, options } = setup({ connect: false }, stored);
+				const { credential: _, modelNode: __, ...rest } = stored;
+
+				await expect(
+					service.updateConfig(
+						agentId,
+						projectId,
+						{ ...rest, instructions: 'Be brief' },
+						member,
+						options,
+					),
+				).resolves.toBeDefined();
+			});
+		});
 
 		it('rejects a new credential that the user can only read', async () => {
 			const { service, agentRepository, options } = setup({ connect: false });

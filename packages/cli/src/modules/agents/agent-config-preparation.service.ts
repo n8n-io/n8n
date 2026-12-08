@@ -106,12 +106,20 @@ export class AgentConfigPreparationService {
 			entity.projectId,
 			user,
 		);
+		const previousSchema = entity.schema ? toAgentDocument(entity.schema, previousSkillRefs) : null;
+		// A write can omit fields that it keeps, so the model node and its
+		// credential are checked as they will be saved.
+		const { credential, modelNode } = this.mergeConfigSchema(
+			decomposeJsonConfig(validatedConfig).schemaConfig,
+			previousSchema,
+			rawConfig,
+			clearOmitted,
+		);
 		await this.assertUsableCredentialChanges(
-			validatedConfig,
+			{ ...validatedConfig, credential, modelNode },
 			isNew ? null : composeJsonConfig(entity, previousSkillRefs),
 			user,
 		);
-		const previousSchema = entity.schema ? toAgentDocument(entity.schema, previousSkillRefs) : null;
 		const existingTaskIds = await this.reconcileConfigReferences(
 			entity,
 			previousSchema,
@@ -522,10 +530,14 @@ export class AgentConfigPreparationService {
 			);
 		}
 
-		// A model node belongs to the model it supplies. A write that picks another
-		// model without a node, such as a built-in model, drops the stored node.
+		// A model node belongs to the model and credential it supplies. A write that
+		// picks another model or credential without a node, such as a built-in
+		// model, drops the stored node.
 		const pickedModelWithoutNode =
-			decomposedSchema.modelNode === undefined && decomposedSchema.model !== previousSchema?.model;
+			decomposedSchema.modelNode === undefined &&
+			(decomposedSchema.model !== previousSchema?.model ||
+				(decomposedSchema.credential !== undefined &&
+					decomposedSchema.credential !== previousSchema?.credential));
 		if (pickedModelWithoutNode) delete nextSchema.modelNode;
 		// Trimmed by the schema; an empty string clears the stored value.
 		if (decomposedSchema.description === '') delete nextSchema.description;

@@ -5,6 +5,7 @@ import { z } from 'zod';
 
 import type { CredentialsService } from '@/credentials/credentials.service';
 import type { AgentConfigService } from '@/modules/agents/agent-config.service';
+import { assertModelWithoutNode } from '@/modules/agents/json-config/assert-model-without-node';
 import { resolveCredentialAwareModelConfig } from '@/modules/agents/json-config/model-config';
 import { createAgentCredentialProvider } from '@/modules/agents/utils/agent-credential-provider';
 
@@ -121,6 +122,7 @@ export async function rewriteAgentInstructions(
 	ctx: { agentId: string; projectId: string; user: User },
 ): Promise<string> {
 	const config = await agentConfigService.getConfig(ctx.agentId, ctx.projectId);
+	assertModelWithoutNode(config);
 	if (!config.model || !config.credential) {
 		throw new OperationalError(
 			'This agent has no configured model and credential to rewrite with.',

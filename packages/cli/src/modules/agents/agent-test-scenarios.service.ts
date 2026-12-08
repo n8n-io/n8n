@@ -21,6 +21,7 @@ import { createAiProxyFetch } from '@/utils/ai-proxy-fetch';
 
 import { AgentConfigService } from './agent-config.service';
 import { AgentsSettingsService } from './agents-settings.service';
+import { assertModelWithoutNode } from './json-config/assert-model-without-node';
 import { resolveCredentialAwareModelConfig } from './json-config/model-config';
 import { createAgentCredentialProvider } from './utils/agent-credential-provider';
 
@@ -187,6 +188,7 @@ export class AgentTestScenariosService {
 		user: User,
 		agentId: string,
 	) {
+		assertModelWithoutNode(config);
 		const { model, credential } = config;
 
 		if (!model || !credential || credential === MANAGED_CREDENTIAL_TOKEN) {

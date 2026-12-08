@@ -478,6 +478,13 @@ export class EvalThreadRestoreService {
 						`Seed agent ${agent.id} config became invalid after blanking its credentials`,
 					);
 				}
+				// The restore binds credentials by the provider of the model id, which
+				// says nothing about the credential that a chat model node reads.
+				if (config.data.modelNode) {
+					throw new BadRequestError(
+						`Seed agent ${agent.id} uses a chat model node, which evals do not support yet`,
+					);
+				}
 				const schema = await this.bindModelCredentials(
 					config.data,
 					projectId,

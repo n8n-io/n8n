@@ -1073,6 +1073,7 @@ describe('EphemeralNodeExecutor', () => {
 			expect(onModel).toHaveBeenCalledWith(model, {
 				egressFilter: expect.anything(),
 				assertAllowedUrl: expect.any(Function),
+				assertAllowedRequestUrl: expect.any(Function),
 			});
 			const context = supplyData.mock.contexts[0] as ISupplyDataFunctions;
 			expect(context.getNode().credentials).toEqual({
@@ -1089,6 +1090,33 @@ describe('EphemeralNodeExecutor', () => {
 				expect.objectContaining({ projectId: request.projectId }),
 				{ kind: 'system', reason: 'execution' },
 			);
+		});
+
+		it('checks the run policy of a model node again without running the node', async () => {
+			const supplyData = givenChatModelNode();
+			const refusal = new Error('Node type is blocked by a policy');
+			policyEnforcementService.enforceWorkflowStart.mockRejectedValueOnce(refusal);
+
+			await expect(executor.assertLanguageModelMayRun(request)).rejects.toBe(refusal);
+
+			expect(policyEnforcementService.enforceWorkflowStart).toHaveBeenCalledWith(
+				{
+					workflow: expect.objectContaining({
+						nodes: [
+							expect.objectContaining({
+								type: request.nodeType,
+								typeVersion: 1,
+								// The verified credential, so a policy on its type applies too.
+								credentials: { eUrouterApi: { id: 'c1', name: 'EUrouter' } },
+							}),
+						],
+						artifactKind: 'agent',
+					}),
+					projectId: request.projectId,
+				},
+				{ kind: 'system', reason: 'execution' },
+			);
+			expect(supplyData).not.toHaveBeenCalled();
 		});
 
 		/** A chat model node whose resources record when they close. */
@@ -1169,6 +1197,63 @@ describe('EphemeralNodeExecutor', () => {
 				await expect(
 					executor.supplyLanguageModel(request, checkBaseUrl('https://other.example/v1')),
 				).rejects.toThrow('other.example');
+			});
+		});
+
+		describe('with a credential that pins its URL', () => {
+			const checkUrl =
+				(url: string) =>
+				async (__: unknown, { assertAllowedUrl }: ModelEndpointChecks) =>
+					assertAllowedUrl(url);
+			const checkRequestUrl =
+				(url: string) =>
+				async (__: unknown, { assertAllowedRequestUrl }: ModelEndpointChecks) =>
+					assertAllowedRequestUrl(url);
+
+			beforeEach(() => {
+				givenChatModelNode();
+				const credentialsHelper = mock<ICredentialsHelper>();
+				credentialsHelper.isCredentialUsableByNode.mockReturnValue(true);
+				credentialsHelper.getDecrypted.mockResolvedValue({
+					apiKey: 'key',
+					url: 'https://api.eurouter.ai/v1',
+					allowedHttpRequestDomains: 'none',
+				});
+				mockGetBase.mockResolvedValue({ credentialsHelper });
+			});
+
+			it('allows the pinned URL as the base URL', async () => {
+				await expect(
+					executor.supplyLanguageModel(request, checkUrl('https://api.eurouter.ai/v1')),
+				).resolves.toBeUndefined();
+			});
+
+			it.each(['https://api.eurouter.ai/v1/proxy', 'https://api.eurouter.ai/v1?region=eu'])(
+				'rejects %s as the base URL, which is not the pinned URL',
+				async (url) => {
+					await expect(executor.supplyLanguageModel(request, checkUrl(url))).rejects.toThrow(
+						'Domain not allowed',
+					);
+				},
+			);
+
+			it.each(['https://api.eurouter.ai/v1', 'https://api.eurouter.ai/v1/chat/completions'])(
+				'allows a request to %s, which is the pinned URL or below it',
+				async (url) => {
+					await expect(
+						executor.supplyLanguageModel(request, checkRequestUrl(url)),
+					).resolves.toBeUndefined();
+				},
+			);
+
+			it.each([
+				'https://api.eurouter.ai/v2/chat/completions',
+				'https://api.eurouter.ai/v1-other',
+				'https://other.example/v1/chat/completions',
+			])('rejects a request to %s, which is outside the pinned URL', async (url) => {
+				await expect(executor.supplyLanguageModel(request, checkRequestUrl(url))).rejects.toThrow(
+					'Domain not allowed',
+				);
 			});
 		});
 

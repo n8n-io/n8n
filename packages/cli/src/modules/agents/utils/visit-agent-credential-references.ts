@@ -98,8 +98,22 @@ export function visitAgentCredentialReferences(config: unknown, visit: Credentia
 }
 
 /**
+ * A chat model node decides where the agent's credential goes, so a change to
+ * the node counts as a change to the credential.
+ */
+function modelCredentialConsumerChanged(
+	path: readonly string[],
+	next: unknown,
+	previous: unknown,
+): boolean {
+	const isModelCredential = path.length === 1 && path[0] === 'credential';
+	return isModelCredential && !isEqual(get(next, 'modelNode'), get(previous, 'modelNode'));
+}
+
+/**
  * Returns the credential IDs in `next` that are new, or that sit in a list
  * entry (for example an MCP server) that is not unchanged in `previous`.
+ * The agent's credential also counts when its chat model node changed.
  * References that the config already held, unchanged, are left out.
  */
 export function findChangedCredentialReferences(next: unknown, previous: unknown): Set<string> {
@@ -108,7 +122,9 @@ export function findChangedCredentialReferences(next: unknown, previous: unknown
 		if (!id || id === managedToken) return;
 		const indexAt = path.findIndex((segment) => /^\d+$/.test(segment));
 		if (indexAt === -1) {
-			if (get(previous, path) !== id) ids.add(id);
+			if (get(previous, path) !== id || modelCredentialConsumerChanged(path, next, previous)) {
+				ids.add(id);
+			}
 			return;
 		}
 		const entry: unknown = get(next, path.slice(0, indexAt + 1));

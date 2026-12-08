@@ -414,4 +414,24 @@ describe('AgentTestScenariosService', () => {
 			UserError,
 		);
 	});
+
+	it('does not resolve the model of an agent whose model comes from a chat model node', async () => {
+		const { service, agentConfigService } = makeService();
+		agentConfigService.getConfig.mockResolvedValue(
+			makeConfig({
+				model: 'openai/gpt-4.1',
+				credential: 'cred-1',
+				modelNode: {
+					nodeType: 'n8n-nodes-eurouter.eUrouterChatModel',
+					nodeTypeVersion: 1,
+					nodeParameters: {},
+				},
+			}),
+		);
+
+		await expect(service.generateTestScenarios(user, 'project-1', 'agent-1')).rejects.toThrow(
+			'chat model node',
+		);
+		expect(resolveModelMock).not.toHaveBeenCalled();
+	});
 });

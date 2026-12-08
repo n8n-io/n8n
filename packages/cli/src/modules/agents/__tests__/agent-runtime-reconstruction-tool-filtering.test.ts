@@ -1571,10 +1571,12 @@ describe('AgentRuntimeReconstructionService — model node', () => {
 	};
 	const egressFilter = mock<NodeEgressFilter>();
 	const assertAllowedUrl = vi.fn<(url: string) => void>();
+	const assertAllowedRequestUrl = vi.fn<(url: string) => void>();
 
 	beforeEach(() => {
 		vi.clearAllMocks();
 		assertAllowedUrl.mockReset();
+		assertAllowedRequestUrl.mockReset();
 		createOpenAiConfigModel.mockReset();
 		builtAgent.hasCheckpointStorage.mockReturnValue(true);
 		Container.set(SubAgentRunner, mock<SubAgentRunner>());
@@ -1588,7 +1590,8 @@ describe('AgentRuntimeReconstructionService — model node', () => {
 	function makeModelNodeExecutor() {
 		const ephemeralNodeExecutor = mock<EphemeralNodeExecutor>();
 		ephemeralNodeExecutor.supplyLanguageModel.mockImplementation(
-			async (_, onModel) => await onModel({}, { egressFilter, assertAllowedUrl }),
+			async (_, onModel) =>
+				await onModel({}, { egressFilter, assertAllowedUrl, assertAllowedRequestUrl }),
 		);
 		return ephemeralNodeExecutor;
 	}
@@ -1622,7 +1625,7 @@ describe('AgentRuntimeReconstructionService — model node', () => {
 		expect(createOpenAiConfigModel).toHaveBeenCalledWith(suppliedModelConfig, egressFilter, {
 			wrapFetch: undefined,
 			id: modelNodeConfig.model,
-			assertAllowedUrl,
+			assertAllowedUrl: assertAllowedRequestUrl,
 			onSkippedProviderTools: expect.any(Function),
 		});
 	});
@@ -1651,7 +1654,7 @@ describe('AgentRuntimeReconstructionService — model node', () => {
 			{
 				wrapFetch: wrapModelFetch,
 				id: modelNodeConfig.model,
-				assertAllowedUrl,
+				assertAllowedUrl: assertAllowedRequestUrl,
 				onSkippedProviderTools: expect.any(Function),
 			},
 		);
@@ -1672,8 +1675,15 @@ describe('AgentRuntimeReconstructionService — model node', () => {
 		);
 	});
 
-	it('builds no model from a config whose shape the agent cannot run', async () => {
-		getSuppliedModelOptions.mockReturnValueOnce({ ...suppliedModelConfig, baseUrl: 'not a url' });
+	it.each([
+		{ baseUrl: 'not a url' },
+		{ apiKey: 42 },
+		{ defaultHeaders: { 'X-Retries': 3 } },
+		{ timeout: '60s' },
+		{ timeout: 1.5 },
+		{ timeout: -1 },
+	])('builds no model from a config whose shape the agent cannot run: %o', async (field) => {
+		getSuppliedModelOptions.mockReturnValueOnce({ ...suppliedModelConfig, ...field });
 
 		await expect(resolveModelNode()).rejects.toThrow(
 			'does not supply a model that the agent can run',
@@ -1682,7 +1692,76 @@ describe('AgentRuntimeReconstructionService — model node', () => {
 		expect(createOpenAiConfigModel).not.toHaveBeenCalled();
 	});
 
-	it('runs a model-based guardrail on the model node, also without a model id', async () => {
+	it('builds no model for an agent without a model id', async () => {
+		const { service } = makeService({ ephemeralNodeExecutor: makeModelNodeExecutor() });
+		await service.reconstructFromAgentEntity(
+			makeAgentEntity([]),
+			mock<CredentialProvider>(),
+			'test',
+		);
+		const [, , options] = buildFromJsonMock.mock.calls.at(-1) as [
+			unknown,
+			unknown,
+			BuildFromJsonOptions,
+		];
+
+		await expect(options.resolveModelNode?.({ ...modelNodeConfig, model: ' ' })).rejects.toThrow(
+			'has no model id',
+		);
+		expect(createOpenAiConfigModel).not.toHaveBeenCalled();
+	});
+
+	it('gives the runtime a check of the run policy of its model node', async () => {
+		const ephemeralNodeExecutor = makeModelNodeExecutor();
+		const { service } = makeService({ ephemeralNodeExecutor });
+		const entity = makeAgentEntity([]);
+		(entity.agent as ProjectAgent).schema = storedAgentConfig({
+			name: 'Test Agent',
+			model: modelNodeConfig.model,
+			credential: 'eurouter-credential',
+			modelNode: modelNodeConfig.modelNode,
+			instructions: 'Be helpful',
+		});
+		const credentialProvider = mock<CredentialProvider>();
+		credentialProvider.list.mockResolvedValue([
+			{ id: 'eurouter-credential', name: 'EUrouter', type: 'eUrouterApi' },
+		]);
+
+		const runtime = await service.reconstructFromAgentEntity(entity, credentialProvider, 'test');
+		await runtime.assertModelNodeMayRun?.();
+
+		expect(ephemeralNodeExecutor.assertLanguageModelMayRun).toHaveBeenCalledWith({
+			projectId: entity.agent.projectId,
+			...modelNodeConfig.modelNode,
+			credentials: { eUrouterApi: { id: 'eurouter-credential', name: 'EUrouter' } },
+		});
+	});
+
+	it('gives a runtime without a model node no model node check', async () => {
+		const { service } = makeService({ ephemeralNodeExecutor: makeModelNodeExecutor() });
+
+		const runtime = await service.reconstructFromAgentEntity(
+			makeAgentEntity([]),
+			mock<CredentialProvider>(),
+			'test',
+		);
+
+		expect(runtime.assertModelNodeMayRun).toBeUndefined();
+	});
+
+	it('builds a model with a timeout of 0, which turns the timeout off', async () => {
+		getSuppliedModelOptions.mockReturnValueOnce({ ...suppliedModelConfig, timeout: 0 });
+
+		await resolveModelNode();
+
+		expect(createOpenAiConfigModel).toHaveBeenCalledWith(
+			expect.objectContaining({ timeout: 0 }),
+			egressFilter,
+			expect.anything(),
+		);
+	});
+
+	it('runs a model-based guardrail on the model node', async () => {
 		vi.spyOn(Container.get(AgentsConfig), 'humanReviewEnabled', 'get').mockReturnValue(true);
 		const ephemeralNodeExecutor = makeModelNodeExecutor();
 		const nodeModel: Exclude<Awaited<ReturnType<typeof agents.createOpenAiConfigModel>>, string> = {
@@ -1698,7 +1777,7 @@ describe('AgentRuntimeReconstructionService — model node', () => {
 		const entity = makeAgentEntity([]);
 		(entity.agent as ProjectAgent).schema = storedAgentConfig({
 			name: 'Test Agent',
-			model: '',
+			model: modelNodeConfig.model,
 			modelNode: modelNodeConfig.modelNode,
 			instructions: 'Be helpful',
 			config: { guardrails: { tools: [{ kind: 'jailbreak', id: 'g1', stage: 'before' }] } },

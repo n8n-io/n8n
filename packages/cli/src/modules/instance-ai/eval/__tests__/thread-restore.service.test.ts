@@ -1061,6 +1061,24 @@ describe('EvalThreadRestoreService', () => {
 			});
 		});
 
+		it('refuses a seed agent whose model comes from a chat model node', async () => {
+			const agent = seedAgent();
+			const modelNode = {
+				nodeType: 'n8n-nodes-eurouter.eUrouterChatModel',
+				nodeTypeVersion: 1,
+				nodeParameters: {},
+			};
+
+			await expect(
+				service.restoreAgents(
+					[{ ...agent, config: { ...agent.config, modelNode } }],
+					'project-1',
+					evalUser,
+				),
+			).rejects.toThrow('chat model node');
+			expect(agentsService.createDraft).not.toHaveBeenCalled();
+		});
+
 		it('rolls back agents already created when a later one fails', async () => {
 			// A partial restore would leak an agent into the shared eval project, and the
 			// build fails anyway — the thread never gets the history that references it.

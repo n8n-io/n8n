@@ -61,11 +61,17 @@ function unknownOverridePaths(override: unknown, parsed: unknown, prefix = ''): 
 
 /**
  * Keys the eval restore binds, at any depth: credentials (`credential…`),
- * models (`model`, `…Model`), and `modelsByDifficulty`. Case-insensitive, as
- * lang-tracer checks them, so both sides refuse the same cases.
+ * models (`model`, `…Model`), `modelsByDifficulty`, and `modelNode`, which
+ * supplies the model. Case-insensitive, as lang-tracer checks them, so both
+ * sides refuse the same cases.
  */
 function isRestoreBoundKey(key: string): boolean {
-	return /^credential/i.test(key) || /model$/i.test(key) || /^modelsByDifficulty$/i.test(key);
+	return (
+		/^credential/i.test(key) ||
+		/model$/i.test(key) ||
+		/^modelsByDifficulty$/i.test(key) ||
+		/^modelNode$/i.test(key)
+	);
 }
 
 /** Paths (`a.b`, `tools[0].c`) of override keys that name a credential or a

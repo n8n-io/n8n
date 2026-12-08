@@ -72,6 +72,33 @@ describe('AgentPolicyService', () => {
 		);
 	});
 
+	it('polices the chat model node of the agent as a node of its workflow', async () => {
+		const { backend, service } = setUp();
+		const modelNode = {
+			nodeType: 'n8n-nodes-eurouter.eUrouterChatModel',
+			nodeTypeVersion: 1,
+			nodeParameters: { model: 'mistral-small' },
+		};
+
+		await service.enforcePublish('proj-1', 'agent-1', { ...agent([]), modelNode }, actor);
+
+		expect(backend.enforce).toHaveBeenCalledWith(
+			'workflowPublish',
+			expect.objectContaining({
+				workflow: expect.objectContaining({
+					nodes: [
+						expect.objectContaining({
+							type: modelNode.nodeType,
+							typeVersion: 1,
+							parameters: modelNode.nodeParameters,
+						}),
+					],
+				}),
+			}),
+			actor,
+		);
+	});
+
 	it('passes no stored workflow for a create', async () => {
 		const { backend, service } = setUp();
 

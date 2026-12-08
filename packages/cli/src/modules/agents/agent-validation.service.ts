@@ -34,19 +34,22 @@ import { WorkflowRepository, type User, type WorkflowEntity } from '@n8n/db';
 import type { PolicyViolation } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
 import { AgentsConfig, isHumanReviewEnabled } from '@n8n/config';
+import { UnexpectedError } from '@n8n/errors';
 import {
 	isMcpOAuth2Authentication,
+	isNodeParameters,
 	NodeHelpers,
 	type INodeParameters,
 	type INodeTypeDescription,
 } from 'n8n-workflow';
 
-import { suppliesLanguageModel } from '@/node-execution/supplies-language-model';
+import { isBuiltInNodeType, suppliesLanguageModel } from '@/node-execution/supplies-language-model';
 import { getMissingSkillIds } from '@/modules/agents/utils/agent-missing-skill-ids';
 import { deniedNodeTypes } from '@/modules/type-availability-policies/type-violation';
 import { NodeTypesProxy } from '@n8n/backend-services';
 import {
 	toPolicedMcpNodes,
+	toPolicedModelNode,
 	toPolicedNodes,
 	withInlineAgentToolNodes,
 } from '@/policy/policed-agent-nodes';
@@ -590,23 +593,49 @@ export class AgentValidationService {
 	/** A model that is missing or not valid has its own issue, so the credential fits it. */
 	private credentialFitsModel(config: AgentJsonConfig, credentialType: string): boolean {
 		const model = config.model?.trim() ?? '';
+		const isValidModel = AgentModelSchema.safeParse(model).success;
 		switch (true) {
 			case config.modelNode !== undefined:
 				return this.modelNodeDeclaresCredential(config.modelNode, credentialType);
-			case !AgentModelSchema.safeParse(model).success:
+			case config.modelNode === undefined && !isValidModel:
 				return true;
-			default:
+			case config.modelNode === undefined && isValidModel:
 				return this.credentialSupportsModel(credentialType, model);
+			default:
+				throw new UnexpectedError('Unhandled model and credential combination');
 		}
 	}
 
+	/**
+	 * The node must declare the credential, and with the node's parameters the
+	 * credential must be the one that the node uses, as when it runs.
+	 */
 	private modelNodeDeclaresCredential(node: AgentModelNodeConfig, credentialType: string): boolean {
-		const declared = this.findModelNodeType(node)?.description.credentials ?? [];
-		return declared.some(({ name }) => name === credentialType);
+		const description = this.findModelNodeType(node)?.description;
+		if (!description || !isNodeParameters(node.nodeParameters)) return false;
+		const typeVersion = { typeVersion: node.nodeTypeVersion };
+		const nodeParameters =
+			NodeHelpers.getNodeParameters(
+				description.properties,
+				node.nodeParameters,
+				true,
+				false,
+				typeVersion,
+				description,
+			) ?? {};
+		return (description.credentials ?? []).some(
+			(definition) =>
+				definition.name === credentialType &&
+				NodeHelpers.displayParameter(nodeParameters, definition, typeVersion, description),
+		);
 	}
 
-	/** The type of a model node, when it is installed and supplies a language model. */
+	/**
+	 * The type of a model node, when it is installed and supplies a language model.
+	 * The chat model nodes of n8n supply LangChain models, which the agent cannot run.
+	 */
 	private findModelNodeType(node: AgentModelNodeConfig) {
+		if (isBuiltInNodeType(node.nodeType)) return undefined;
 		try {
 			const nodeType = this.nodeTypes.getByNameAndVersion(node.nodeType, node.nodeTypeVersion);
 			return suppliesLanguageModel(nodeType) ? nodeType : undefined;
@@ -632,6 +661,11 @@ export class AgentValidationService {
 		// n8n Connect managed credential: no stored credential to resolve — it is
 		// valid as long as the gateway can serve the selected model's provider.
 		if (credentialId === AI_GATEWAY_MANAGED_TAG) {
+			// A model node reads a stored credential, which the gateway cannot supply.
+			if (config.modelNode) {
+				issues.push(agentIssue('incompatible_credential', 'credential'));
+				return;
+			}
 			const model = config.model?.trim();
 			// Only flag a definitive "gateway does not serve this provider". When
 			// support can't be determined (no cached gateway config), don't fail
@@ -898,6 +932,7 @@ export class AgentValidationService {
 			name: config.name,
 			tools: config.tools,
 			mcpServers: config.mcpServers,
+			modelNode: config.modelNode,
 		});
 		const denied = deniedNodeTypes(decision);
 		if (denied.size === 0) return;
@@ -932,6 +967,19 @@ export class AgentValidationService {
 					{ kind: 'tool', id: tool.name, index, toolType: 'node' },
 					ownRestriction ? undefined : RESTRICTED_BY_INLINE_TOOL,
 					restriction,
+				),
+			);
+		}
+
+		const modelNodeRestriction = firstDenied(toPolicedModelNode(config.modelNode));
+		if (modelNodeRestriction) {
+			issues.push(
+				issue(
+					'restricted_node_type',
+					'modelNode.nodeType',
+					{ kind: 'agent' },
+					undefined,
+					modelNodeRestriction,
 				),
 			);
 		}

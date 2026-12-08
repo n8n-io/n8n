@@ -84,6 +84,10 @@ export function diffAgentConfigParts(
 		if ((part === 'tools' || part === 'skills' || part === 'tasks') && sidecarChanges[part]) {
 			return true;
 		}
+		// The chat model node supplies the model, so a change to it is a model change.
+		if (part === 'model' && !isEqual(previousSchema?.modelNode, nextSchema?.modelNode)) {
+			return true;
+		}
 		return !isEqual(previousSchema?.[part], nextSchema?.[part]);
 	});
 }
