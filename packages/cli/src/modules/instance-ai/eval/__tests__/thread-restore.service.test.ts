@@ -494,6 +494,17 @@ describe('EvalThreadRestoreService', () => {
 		expect(workflowRepo.createContent).not.toHaveBeenCalled();
 	});
 
+	it('rejects a seed workflow with an invalid id without writing anything', async () => {
+		await expect(
+			service.restoreWorkflows(
+				[{ id: '../wf', name: 'wf', nodes: [makeNode()], connections: {} }],
+				'project-1',
+				evalUser,
+			),
+		).rejects.toThrow('has an invalid id');
+		expect(workflowRepo.createContent).not.toHaveBeenCalled();
+	});
+
 	describe('policy refusal', () => {
 		const violation: PolicyViolation = {
 			kind: 'test-denial',

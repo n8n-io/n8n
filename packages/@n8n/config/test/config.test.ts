@@ -273,6 +273,7 @@ describe('GlobalConfig', () => {
 			autosaveDisabled: false,
 			groupsWithTriggersEnabled: false,
 			groupsWithManyBoundariesEnabled: false,
+			allowCustomIds: false,
 		},
 		endpoints: {
 			metrics: {

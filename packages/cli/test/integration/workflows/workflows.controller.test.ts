@@ -241,7 +241,7 @@ describe('POST /workflows', () => {
 
 	test('should retain accept `workflow.id`', async () => {
 		const payload = {
-			id: 'HDssU5Ce250UWyLg_MNG4',
+			id: 'HDssU5Ce250UWyLg',
 			name: 'name',
 			nodes: [],
 			connections: {},
@@ -255,9 +255,30 @@ describe('POST /workflows', () => {
 		expect(response.body.data.id).toBe(payload.id);
 	});
 
+	test('rejects a custom `workflow.id` when custom ids are disabled', async () => {
+		const payload = { id: 'my-workflow', name: 'name', nodes: [], connections: {} };
+
+		const response = await authMemberAgent.post('/workflows').send(payload).expect(400);
+
+		expect(response.body.message).toContain('Custom workflow ids are disabled');
+	});
+
+	test('accepts a custom `workflow.id` when custom ids are enabled', async () => {
+		workflowsConfig.allowCustomIds = true;
+		try {
+			const payload = { id: 'my-workflow', name: 'name', nodes: [], connections: {} };
+
+			const response = await authMemberAgent.post('/workflows').send(payload).expect(200);
+
+			expect(response.body.data.id).toBe(payload.id);
+		} finally {
+			workflowsConfig.allowCustomIds = false;
+		}
+	});
+
 	test('fails if a workflow with that id already exists', async () => {
 		const payload1 = {
-			id: 'HDssU5Ce250UWyLg_MNG4',
+			id: 'HDssU5Ce250UWyLg',
 			name: 'testing with context',
 			nodes: [],
 			connections: {},

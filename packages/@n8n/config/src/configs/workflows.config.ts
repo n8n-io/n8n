@@ -82,4 +82,8 @@ export class WorkflowsConfig {
 	/** Force-enables groups with several entry and exit nodes. `false` falls back to PostHog. */
 	@Env('N8N_WORKFLOWS_GROUPS_WITH_MANY_BOUNDARIES_ENABLED')
 	groupsWithManyBoundariesEnabled: boolean = false;
+
+	/** Whether API callers can set custom workflow ids (1 to 36 letters, digits, `-` and `_`). Removed in n8n v4. */
+	@Env('N8N_WORKFLOWS_ALLOW_CUSTOM_IDS')
+	allowCustomIds: boolean = false;
 }

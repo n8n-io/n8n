@@ -4,6 +4,7 @@ import {
 	findSeedFolderIssues,
 	findUnbackedSeedWorkflowTools,
 	getAgentModelProviderCredentialTypes,
+	isValidSourceWorkflowId,
 	type AgentJsonConfig,
 	type InstanceAiEvalRestoreThreadRequest,
 	type InstanceAiEvalSeedAgent,
@@ -734,6 +735,10 @@ export class EvalThreadRestoreService {
 	): Promise<boolean> {
 		const remapDataTableIds = (value: unknown): unknown =>
 			this.remapDataTableIds(value, dataTableIdMap);
+
+		if (!isValidSourceWorkflowId(workflow.id)) {
+			throw new BadRequestError(`Seed workflow ${workflow.id} has an invalid id`);
+		}
 
 		// Resolved before any write, so a stale reference fails the restore
 		// instead of landing the workflow at the root of a case that grades

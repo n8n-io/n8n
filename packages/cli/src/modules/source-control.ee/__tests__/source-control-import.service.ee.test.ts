@@ -1956,6 +1956,33 @@ describe('SourceControlImportService', () => {
 				expect(deprecatedNodesValidationService.validateOnCreate).not.toHaveBeenCalled();
 				expect(workflowRepository.upsertImportedContent).toHaveBeenCalled();
 			});
+
+			it.each(['-abc', 'con', 'a.b'])('rejects a new workflow with the id "%s"', async (id) => {
+				workflowRepository.findByIds.mockResolvedValue([]);
+				fsReadFile.mockResolvedValueOnce(workflowFile(id));
+
+				const candidates = [mock<SourceControlledFile>({ file: '/mock/workflow.json', id })];
+
+				await expect(service.importWorkflowFromWorkFolder(candidates, mockUserId)).rejects.toThrow(
+					`invalid workflow id "${id}"`,
+				);
+				expect(workflowRepository.upsertImportedContent).not.toHaveBeenCalled();
+			});
+
+			it('keeps updating an existing workflow whose id has an old format', async () => {
+				workflowRepository.findByIds.mockResolvedValue([
+					Object.assign(new WorkflowEntity(), { id: 'a.b', nodes: [deprecatedNode] }),
+				]);
+				fsReadFile.mockResolvedValueOnce(workflowFile('a.b'));
+
+				const candidates = [
+					mock<SourceControlledFile>({ file: '/mock/workflow1.json', id: 'a.b' }),
+				];
+
+				await service.importWorkflowFromWorkFolder(candidates, mockUserId);
+
+				expect(workflowRepository.upsertImportedContent).toHaveBeenCalled();
+			});
 		});
 
 		describe('content-import policy enforcement', () => {
