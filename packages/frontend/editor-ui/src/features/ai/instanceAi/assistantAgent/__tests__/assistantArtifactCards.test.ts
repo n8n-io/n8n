@@ -7,7 +7,7 @@ import {
 import { createTestingPinia } from '@pinia/testing';
 import { within } from '@testing-library/vue';
 import { describe, expect, it } from 'vitest';
-import { computed, defineComponent, h, provide, readonly, type Component } from 'vue';
+import { computed, defineComponent, h, provide, reactive, readonly, type Component } from 'vue';
 
 import { createComponentRenderer } from '@/__tests__/render';
 import type { ArtifactInfo } from '@/features/ai/instanceAi/agentTimeline.utils';
@@ -16,6 +16,12 @@ import {
 	type ArtifactThread,
 } from '@/features/ai/instanceAi/artifactThread';
 import type { ArtifactToolCall, ArtifactTurn } from '@/features/ai/instanceAi/artifactTurns';
+import { toAssistantArtifactTurns } from '@/features/ai/instanceAi/assistantAgent/assistantArtifactTurns';
+import AssistantToolFooter from '@/features/ai/instanceAi/assistantAgent/AssistantToolFooter.vue';
+import {
+	INSTANCE_AI_EMBED_SUBJECT_KEY,
+	type InstanceAiEmbedSubject,
+} from '@/features/ai/instanceAi/embed/instanceAiEmbed.types';
 import type { ResourceEntry } from '@/features/ai/instanceAi/useResourceRegistry';
 import type { AgentsChatInteractionExtension } from '@/features/ai/shared/agentsChat/interactionRegistry';
 import type { ChatMessage, ToolCall } from '@/features/ai/shared/agentsChat/types';
@@ -27,8 +33,6 @@ import {
 	findAssistantArtifactCards,
 	provideAssistantArtifactCards,
 } from '../assistantArtifactCards';
-import { toAssistantArtifactTurns } from '../assistantArtifactTurns';
-import AssistantToolFooter from '../AssistantToolFooter.vue';
 
 function build(toolCallId: string, workflowId: string, success = true): ArtifactToolCall {
 	return {
@@ -208,22 +212,34 @@ describe('AssistantArtifactCard', () => {
 describe('provideAssistantArtifactCards', () => {
 	/**
 	 * Mounts a chat host with the turns of a thread. The host draws the footer
-	 * component of the extension for `drawn`.
+	 * component of the extension for `drawn`. `embedSubject` makes the host an
+	 * embedded panel.
 	 */
-	function mountHost(artifactTurns: ArtifactTurn[], drawn?: ToolCall) {
+	function mountHost(
+		artifactTurns: ArtifactTurn[],
+		drawn?: ToolCall,
+		embedSubject?: InstanceAiEmbedSubject,
+	) {
+		const thread = reactive({ artifactTurns, producedArtifacts: new Map() });
 		let extension: AgentsChatInteractionExtension | undefined;
 		const Host = defineComponent({
 			setup() {
-				const thread = { artifactTurns, producedArtifacts: new Map() } as unknown as ArtifactThread;
-				provideArtifactThread(thread);
-				extension = provideAssistantArtifactCards(thread);
+				provideArtifactThread(thread as unknown as ArtifactThread);
+				extension = provideAssistantArtifactCards(thread as unknown as ArtifactThread);
 				const footer = extension.toolFooterComponent;
 				return () => (drawn && footer ? h(footer, { toolCall: drawn }) : null);
 			},
 		});
-		const rendered = createComponentRenderer(Host, { pinia: createTestingPinia() })();
+		const rendered = createComponentRenderer(Host, { pinia: createTestingPinia() })({
+			global: {
+				provide: embedSubject
+					? { [INSTANCE_AI_EMBED_SUBJECT_KEY]: computed(() => embedSubject) }
+					: {},
+			},
+		});
 		return {
 			...rendered,
+			thread,
 			matchToolFooter: (call: ToolCall) => extension?.matchToolFooter?.(call),
 		};
 	}
@@ -239,6 +255,44 @@ describe('provideAssistantArtifactCards', () => {
 			'1 value mapped',
 		);
 		expect(queryByTestId('instance-ai-artifact-card')).not.toBeInTheDocument();
+	});
+
+	it('shows the workflow card and the change block for a save in the embedded panel', async () => {
+		const { findByTestId, getByTestId } = mountHost(
+			[turn('t1', [buildWithChanges('c1', [kafkaChange])])],
+			toolCall,
+			panelSubject,
+		);
+
+		expect(await findByTestId('assistant-node-version-changes')).toBeInTheDocument();
+		expect(getByTestId('instance-ai-artifact-card')).toBeInTheDocument();
+	});
+
+	it('gives a footer to a call that has a card and no change list', async () => {
+		const { matchToolFooter, findByTestId, queryByTestId } = mountHost(
+			[turn('t1', [build('c1', 'w1')])],
+			toolCall,
+			panelSubject,
+		);
+
+		expect(matchToolFooter(toolCall)).toBe(true);
+		expect(await findByTestId('instance-ai-artifact-card')).toBeInTheDocument();
+		expect(queryByTestId('assistant-node-version-changes')).not.toBeInTheDocument();
+	});
+
+	it('gives a footer to a save when its change list arrives after the mount', async () => {
+		const running = { ...build('c1', 'w1'), result: undefined, isLoading: true };
+		const { thread, matchToolFooter, findByTestId } = mountHost(
+			[turn('t1', [running], true)],
+			toolCall,
+		);
+
+		expect(matchToolFooter(toolCall)).toBe(false);
+
+		thread.artifactTurns = [turn('t1', [buildWithChanges('c1', [kafkaChange])])];
+
+		expect(matchToolFooter(toolCall)).toBe(true);
+		expect(await findByTestId('assistant-node-version-changes')).toBeInTheDocument();
 	});
 
 	it('gives a footer to a build whose resolved copy has no input', () => {

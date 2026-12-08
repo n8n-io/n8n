@@ -79,8 +79,9 @@ export function findAssistantArtifactCards(
 }
 
 /**
- * The node version changes of each successful save of the thread. Only a save
- * counts, because the result of another tool can have the same key.
+ * The node version changes of each save of the thread whose result has a change
+ * list. The save tool adds the list only on success. Only a save counts,
+ * because the result of another tool can have the same key.
  */
 function findNodeVersionChanges(
 	turns: readonly ArtifactTurn[],
