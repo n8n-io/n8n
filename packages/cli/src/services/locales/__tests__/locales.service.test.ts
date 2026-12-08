@@ -316,6 +316,27 @@ describe('LocalesService', () => {
 		expect(publishedFiles()).toEqual([]);
 	});
 
+	it('still publishes the other languages when the copy of one language cannot be written', async () => {
+		// A valid language tag that makes the name of the copy too long for the file system.
+		const longCode = `de-x-${Array.from({ length: 27 }, () => 'abcdefgh').join('-')}`;
+		writeUiCatalog(longCode, '{"generic.save":"Speichern"}');
+		writeUiCatalog('es', '{"generic.save":"Guardar"}');
+		const service = createService();
+
+		await service.loadFromDir(localesDir);
+		await service.publish();
+
+		expect(service.getAvailableLocales()).toEqual([
+			{ code: 'en' },
+			{ code: longCode },
+			{ code: 'es', uiCatalogUrl: 'locales/es.db55cf118bb84659.json' },
+		]);
+		expect(publishedFiles()).toEqual(['es.db55cf118bb84659.json']);
+		expect(warnings()).toContain(
+			`Could not write the translation file "${path.join(staticCacheDir, 'locales', `${longCode}.6fa8ce5ab2f85192.json`)}". The locale "${longCode}" shows English text.`,
+		);
+	});
+
 	it('offers the languages with no catalog URL when the copies cannot be written', async () => {
 		writeUiCatalog('de', '{"generic.save":"Speichern"}');
 		// A file in place of the folder, so that no user can write below it.
@@ -327,7 +348,7 @@ describe('LocalesService', () => {
 
 		expect(service.getAvailableLocales()).toEqual([{ code: 'en' }, { code: 'de' }]);
 		expect(warnings()).toEqual([
-			`Could not write the translation files to "${path.join(staticCacheDir, 'locales')}". The affected languages show English text.`,
+			`Could not prepare the folder "${path.join(staticCacheDir, 'locales')}" for the translation files. Each language shows English text.`,
 		]);
 	});
 

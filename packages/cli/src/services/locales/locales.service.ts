@@ -133,26 +133,33 @@ export class LocalesService {
 		const { localesDir } = this.globalConfig.localization;
 		if (localesDir !== '' && (await this.overlapsCatalogsDir(localesDir))) return;
 
+		const locales = [...this.locales.values()].filter(({ uiCatalog }) => uiCatalog);
+
 		try {
 			await rm(catalogsDir, { recursive: true, force: true });
-
-			const locales = [...this.locales.values()].filter(({ uiCatalog }) => uiCatalog);
-			if (locales.length === 0) return;
-
-			await mkdir(catalogsDir, { recursive: true });
-			for (const locale of locales) {
-				if (!locale.uiCatalog) continue;
-				await writeFile(
-					path.join(catalogsDir, locale.uiCatalog.fileName),
-					locale.uiCatalog.content,
-				);
-				locale.isPublished = true;
-			}
+			if (locales.length > 0) await mkdir(catalogsDir, { recursive: true });
 		} catch (error) {
 			this.logger.warn(
-				`Could not write the translation files to "${catalogsDir}". The affected languages show English text.`,
+				`Could not prepare the folder "${catalogsDir}" for the translation files. Each language shows English text.`,
 				{ error },
 			);
+			return;
+		}
+
+		for (const locale of locales) {
+			if (!locale.uiCatalog) continue;
+
+			const file = path.join(catalogsDir, locale.uiCatalog.fileName);
+			try {
+				await writeFile(file, locale.uiCatalog.content);
+				locale.isPublished = true;
+			} catch (error) {
+				// The other languages still get their files.
+				this.logger.warn(
+					`Could not write the translation file "${file}". The locale "${locale.code}" shows English text.`,
+					{ error },
+				);
+			}
 		}
 	}
 
