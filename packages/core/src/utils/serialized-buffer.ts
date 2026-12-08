@@ -50,3 +50,80 @@ export function toBuffer(serializedBuffer: SerializedBuffer): Buffer {
 export function isSerializedBuffer(candidate: unknown): candidate is SerializedBuffer {
 	return isObjectLiteral(candidate) && (isBase64Buffer(candidate) || isByteArrayBuffer(candidate));
 }
+
+/**
+ * Maximum nesting depth walked by {@link serializeBuffers} and {@link reviveBuffers}.
+ * Objects and arrays nested deeper than this are not traversed, so buffers in them are
+ * left as they are. Protects against cyclic structures and pathologically deep payloads.
+ */
+export const MAX_BUFFER_NESTING_DEPTH = 32;
+
+/**
+ * Recursively applies `transform` to `value` and to the items of any plain objects
+ * and arrays nested in it. Class instances (including Buffers) are never descended into.
+ * Containers without a transformed descendant are returned as-is, so payloads without
+ * buffers are not copied.
+ */
+function mapNested(
+	value: unknown,
+	depth: number,
+	transform: (candidate: unknown) => unknown,
+): unknown {
+	const transformed = transform(value);
+	if (transformed !== value) return transformed;
+
+	if (depth >= MAX_BUFFER_NESTING_DEPTH) return value;
+
+	if (Array.isArray(value)) {
+		let result: unknown[] | undefined;
+		value.forEach((item, index) => {
+			const mapped = mapNested(item, depth + 1, transform);
+			if (mapped !== item) {
+				result ??= [...value];
+				result[index] = mapped;
+			}
+		});
+		return result ?? value;
+	}
+
+	if (isObjectLiteral(value)) {
+		let result: Record<string, unknown> | undefined;
+		for (const [key, nested] of Object.entries(value)) {
+			const mapped = mapNested(nested, depth + 1, transform);
+			if (mapped !== nested) {
+				result ??= { ...value };
+				result[key] = mapped;
+			}
+		}
+		return result ?? value;
+	}
+
+	return value;
+}
+
+/**
+ * Replaces every Buffer with a SerializedBuffer that survives JSON.stringify,
+ * including Buffers nested in plain objects and arrays (e.g. an `httpRequest` body
+ * or the `value` of a multipart form file). Class instances and Buffers nested
+ * deeper than {@link MAX_BUFFER_NESTING_DEPTH} are left untouched.
+ */
+export function serializeBuffers(value: unknown): unknown {
+	return mapNested(value, 0, (candidate) =>
+		Buffer.isBuffer(candidate) ? serializeBuffer(candidate) : candidate,
+	);
+}
+
+/**
+ * Converts every SerializedBuffer back to a Buffer, including SerializedBuffers
+ * nested in plain objects and arrays (e.g. the `body` of an `httpRequest` response).
+ * Class instances and SerializedBuffers nested deeper than
+ * {@link MAX_BUFFER_NESTING_DEPTH} are left untouched.
+ *
+ * Note: like the top-level conversion, this cannot distinguish a SerializedBuffer
+ * from user data that happens to have the same shape.
+ */
+export function reviveBuffers(value: unknown): unknown {
+	return mapNested(value, 0, (candidate) =>
+		isSerializedBuffer(candidate) ? toBuffer(candidate) : candidate,
+	);
+}

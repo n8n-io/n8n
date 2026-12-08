@@ -3,7 +3,7 @@ import { GlobalConfig, TaskRunnersConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
 import type { TaskResultData, RequesterMessage, BrokerMessage, TaskData } from '@n8n/task-runner';
 import { AVAILABLE_RPC_METHODS } from '@n8n/task-runner';
-import { isSerializedBuffer, serializeBuffer, toBuffer, ErrorReporter } from 'n8n-core';
+import { reviveBuffers, serializeBuffers, ErrorReporter } from 'n8n-core';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { createResultOk, createResultError, type Result } from '@n8n/utils/result';
 import type {
@@ -442,19 +442,14 @@ export abstract class TaskRequester {
 				return;
 			}
 
-			// Convert any serialized buffers back to buffers
-			for (let i = 0; i < params.length; i++) {
-				const paramValue = params[i];
-				if (isSerializedBuffer(paramValue)) {
-					params[i] = toBuffer(paramValue);
-				}
-			}
+			// Convert any serialized buffers back to buffers, including nested ones
+			const args = reviveBuffers(params) as unknown[];
 
-			const data = await func.call(funcs, ...params);
+			const data = await func.call(funcs, ...args);
 
 			let encoded: unknown = data;
 			try {
-				if (Buffer.isBuffer(data)) encoded = serializeBuffer(data);
+				encoded = serializeBuffers(data);
 			} catch (error) {
 				this.sendMessage({
 					type: 'requester:rpcresponse',
