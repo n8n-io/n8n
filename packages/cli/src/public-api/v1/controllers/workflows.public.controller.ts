@@ -27,6 +27,7 @@ import {
 	UpdateWorkflowQueryDto,
 	WorkflowListPublicDto,
 	WorkflowPublicDto,
+	type WorkflowPublicationStatus,
 	WorkflowPublicationStatusPublicDto,
 	WorkflowPublishBlockedErrorPublicDto,
 	WorkflowPublishForbiddenErrorPublicDto,
@@ -38,7 +39,6 @@ import {
 	workflowVersionIdParamSchema,
 } from '@n8n/api-types';
 import { EventService } from '@n8n/backend-services';
-import { WorkflowsConfig } from '@n8n/config';
 import type {
 	AuthenticatedRequest,
 	Folder,
@@ -90,10 +90,7 @@ import {
 	TRIGGER_EVENT_REQUIRED_MESSAGE,
 	WorkflowExecutionService,
 } from '@/workflows/workflow-execution.service';
-import {
-	WorkflowPublicationStatusService,
-	type WorkflowPublicationStatusWithDetails,
-} from '@/workflows/publication/workflow-publication-status.service';
+import { WorkflowPublicationStatusService } from '@/workflows/publication/workflow-publication-status.service';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import { WorkflowHistoryService } from '@/workflows/workflow-history/workflow-history.service';
 import { WorkflowService } from '@/workflows/workflow.service';
@@ -263,13 +260,11 @@ function toPublicUpdatedActiveVersion(activeVersion: WorkflowHistory) {
 		: toPublicActiveVersionWithoutHistory(activeVersion);
 }
 
-function toPublicPublicationStatus(publication: WorkflowPublicationStatusWithDetails) {
+function toPublicPublicationStatus(publication: WorkflowPublicationStatus) {
 	return {
 		status: publication.status,
-		versionId: publication.versionId,
 		liveVersionId: publication.liveVersionId,
 		pendingVersionId: publication.pendingVersionId,
-		errorMessage: publication.errorMessage,
 		triggers: publication.triggers.map(({ nodeId, status, errorMessage }) => ({
 			nodeId,
 			status,
@@ -292,7 +287,6 @@ export class WorkflowsPublicController {
 		private readonly workflowDependencyQueryService: WorkflowDependencyQueryService,
 		private readonly workflowExecutionService: WorkflowExecutionService,
 		private readonly workflowPublicationStatusService: WorkflowPublicationStatusService,
-		private readonly workflowsConfig: WorkflowsConfig,
 	) {}
 
 	@Get('/')
@@ -1030,21 +1024,10 @@ export class WorkflowsPublicController {
 		_res: Response,
 		@Param('workflowId', workflowIdParamSchema) workflowId: string,
 	): Promise<WorkflowPublicationStatusPublicDto> {
-		// The publication tables are only filled when the publication service is enabled.
-		if (!this.workflowsConfig.useWorkflowPublicationService) {
-			throw new NotFoundError('Workflow publication status is not available');
-		}
-
-		const workflow = await this.workflowFinderService.findWorkflowHeadForUser(
-			workflowId,
+		const publication = await this.workflowPublicationStatusService.getStatusForUser(
 			req.user,
-			['workflow:read'],
+			workflowId,
 		);
-		if (!workflow) {
-			throw new NotFoundError('Not Found');
-		}
-
-		const publication = await this.workflowPublicationStatusService.getLatestStatus(workflowId);
 
 		return toPublicPublicationStatus(publication);
 	}

@@ -1,15 +1,17 @@
 import type { WorkflowPublicationStatus, WorkflowListPublicationStatus } from '@n8n/api-types';
+import { WorkflowsConfig } from '@n8n/config';
 import {
 	WorkflowPublicationOutboxRepository,
 	UNPUBLISH_VERSION_SENTINEL,
 	type OperationContext,
+	type User,
 	type WorkflowPublicationOutbox,
 	type WorkflowPublicationTriggerStatus,
 	WorkflowPublicationTriggerStatusRepository,
 	WorkflowRepository,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { OperationalError } from '@n8n/errors';
+import { NotFoundError, OperationalError } from '@n8n/errors';
 import { withTimeout } from '@n8n/utils/promise/with-timeout';
 import { sleep } from '@n8n/utils/sleep';
 import groupBy from 'lodash/groupBy';
@@ -17,6 +19,7 @@ import type { INode } from 'n8n-workflow';
 
 import { UNKNOWN_FAILURE_REASON } from '@/constants';
 import { formatFailedActivationError } from '@/workflows/publication/format-node-failures';
+import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 export type WorkflowPublicationStatusWithDetails = WorkflowPublicationStatus & {
 	versionId: string | null;
@@ -29,6 +32,8 @@ export class WorkflowPublicationStatusService {
 		private readonly outboxRepository: WorkflowPublicationOutboxRepository,
 		private readonly triggerStatusRepository: WorkflowPublicationTriggerStatusRepository,
 		private readonly workflowRepository: WorkflowRepository,
+		private readonly workflowFinderService: WorkflowFinderService,
+		private readonly workflowsConfig: WorkflowsConfig,
 	) {}
 
 	/** Report the current request outcome and the triggers that still run. */
@@ -41,6 +46,22 @@ export class WorkflowPublicationStatusService {
 			ctx,
 		);
 		return { status, liveVersionId, pendingVersionId, triggers };
+	}
+
+	/** Return the status to a user who can read the workflow. The tables are empty when the service is off. */
+	async getStatusForUser(user: User, workflowId: string): Promise<WorkflowPublicationStatus> {
+		if (!this.workflowsConfig.useWorkflowPublicationService) {
+			throw new NotFoundError('Workflow publication status is not available');
+		}
+
+		const workflow = await this.workflowFinderService.findWorkflowHeadForUser(workflowId, user, [
+			'workflow:read',
+		]);
+		if (!workflow) {
+			throw new NotFoundError(`Workflow with ID "${workflowId}" does not exist`);
+		}
+
+		return await this.getStatus(workflowId);
 	}
 
 	/** Include the request version and error for publication callers. */
