@@ -139,9 +139,12 @@ const sameKeys = (a, b) => a.length === b.length && a.every((key, i) => key === 
 export async function planTarget(spec, { hcl, results, entry, tried, now, skipGate, deps }) {
 	const iso = new Date(now).toISOString();
 	const pin = readPin(hcl, spec.pin);
-	// A base has the Alpine of the DHI pin that it is built from (see alpineDistroOf).
-	const distroOf = (bake) =>
-		spec.distro === 'alpine' ? alpineDistroOf(readPin(bake, spec.source).tag) : null;
+	// A base has the Alpine of the DHI pin at the commit that built it (see alpineDistroOf).
+	// The pin can be newer than the base, for example while a chain PR is due.
+	const distroOf = async (ref) => {
+		const commit = spec.distro === 'alpine' ? commitOf(ref) : null;
+		return commit ? alpineDistroOf(readPin(await deps.bakeFileAt(commit), spec.source).tag) : null;
+	};
 	const events = [];
 	const done = (note, extra = {}) => ({ entry, tried, events, note, ...extra });
 	const giveUp = (event, note) => {
@@ -181,11 +184,13 @@ export async function planTarget(spec, { hcl, results, entry, tried, now, skipGa
 		if (!digest) {
 			return giveUp(`the rebuild of \`n8nio/base\` published no \`${tag}\` (${link}).`, 'no image');
 		}
+		const pinnedDistro = await distroOf(pin.ref);
+		const rebuiltDistro = await distroOf(`${tag}@${digest}`);
 		const platforms = PLATFORMS.map((platform) => ({
 			platform,
 			...compareScans(
-				deps.scan(`${pin.repository}@${pin.digest}`, platform, distroOf(hcl)),
-				deps.scan(`${pin.repository}@${digest}`, platform, distroOf(publishedHcl)),
+				deps.scan(`${pin.repository}@${pin.digest}`, platform, pinnedDistro),
+				deps.scan(`${pin.repository}@${digest}`, platform, rebuiltDistro),
 			),
 		}));
 		// The findings must go down: no platform gains more than it loses, and one loses more.
@@ -244,10 +249,11 @@ export async function planTarget(spec, { hcl, results, entry, tried, now, skipGa
 		return done(`the base is not built from the \`${spec.source}\` pin yet, so a chain PR is due`);
 	}
 
+	const pinnedDistro = await distroOf(pin.ref);
 	const findings = rebuildFindings(
 		PLATFORMS.map((platform) => ({
 			platform,
-			base: deps.scan(`${pin.repository}@${pin.digest}`, platform, distroOf(hcl)),
+			base: deps.scan(`${pin.repository}@${pin.digest}`, platform, pinnedDistro),
 		})),
 		source,
 	);

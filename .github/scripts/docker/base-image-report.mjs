@@ -29,7 +29,7 @@ import { pathToFileURL } from 'node:url';
 
 import { branchOf, collectPullRequests } from './base-image-alerts.mjs';
 import { PLATFORMS, SEVERITIES, alpineDistroOf, readPin, scan } from './base-image-candidates.mjs';
-import { bakeFileAt, resolveDigest } from './base-image-chain-pr.mjs';
+import { bakeFileAt, commitOf, resolveDigest } from './base-image-chain-pr.mjs';
 
 /**
  * Report the stable and beta release tracks against the master nightly.
@@ -210,10 +210,16 @@ function imageVersion(ref) {
 
 const distros = new Map();
 
-/** The Trivy distro of the Alpine images that a Git ref builds: the Alpine of its DHI_REF. */
+/**
+ * The Trivy distro of the Alpine images that a Git ref builds. They run on
+ * RUNTIME_IMAGE, so they have the Alpine of the DHI_REF that built that base.
+ * DHI_REF itself can be newer: a base update takes two PRs.
+ */
 async function alpineDistroAt(ref) {
 	if (!distros.has(ref)) {
-		distros.set(ref, alpineDistroOf(readPin(await bakeFileAt(ref), 'DHI_REF').tag));
+		const commit = commitOf(readPin(await bakeFileAt(ref), 'RUNTIME_IMAGE').ref);
+		const bake = commit ? await bakeFileAt(commit) : null;
+		distros.set(ref, bake ? alpineDistroOf(readPin(bake, 'DHI_REF').tag) : null);
 	}
 	return distros.get(ref);
 }
@@ -250,8 +256,8 @@ async function main() {
 				continue;
 			}
 			for (const image of IMAGES) {
-				// An image from DHI_REF has the Alpine of the DHI_REF of its commit
-				// (see alpineDistroOf). The nightly image builds from master.
+				// An image from DHI_REF has the Alpine of its base (see alpineDistroAt).
+				// The nightly image builds from master.
 				const alpine = image.sources.includes('DHI_REF');
 				const releaseDistro = alpine ? await alpineDistroAt(`n8n@${version}`) : null;
 				const nightlyDistro = alpine ? await alpineDistroAt('master') : null;

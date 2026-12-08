@@ -272,6 +272,17 @@ describe('planTarget: follow a rebuild', () => {
 		assert.equal(result.change, undefined);
 	});
 
+	it('scans each base with the Alpine of the DHI pin at the commit that built it', async () => {
+		const { deps, calls } = fakes({ run: run() });
+		// The pinned base was built before DHI_REF moved to a newer Alpine.
+		const builtFrom = /-([0-9a-f]{40})@/.exec(pin.ref)[1];
+		const older = hcl.replace(dhiPin.ref, dhiPin.ref.replace(/-alpine\d+\.\d+/, '-alpine3.1'));
+		deps.bakeFileAt = async (ref) => (ref === builtFrom ? older : hcl);
+		await plan(deps, { entry: pending() });
+		const current = `alpine/${/-alpine(\d+\.\d+)/.exec(dhiPin.tag)[1]}`;
+		assert.deepEqual(new Set(calls.distros), new Set(['alpine/3.1', current]));
+	});
+
 	it('pins the Debian base from its own tag', async () => {
 		const debian = TARGETS.find((spec) => spec.target === 'base-debian');
 		const debianPin = readPin(hcl, 'DEBIAN_RUNTIME_IMAGE');
