@@ -1,5 +1,9 @@
+<<<<<<< HEAD:packages/workflow/src/expressions/native-evaluation/parser.ts
 import type { namedTypes } from 'ast-types';
 import type { ExpressionKind, SpreadElementKind } from 'ast-types/lib/gen/kinds';
+=======
+import type { ExpressionKind, SpreadElementKind, namedTypes } from '@n8n/tournament/transform';
+>>>>>>> c377399e (refactor(core): Add transform entry point to @n8n/tournament (#46717)):packages/@n8n/expression-runtime/src/native-evaluation/parser.ts
 
 import {
 	BINARY_OPS,

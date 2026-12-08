@@ -1,4 +1,8 @@
+<<<<<<< HEAD:packages/workflow/src/expressions/native-evaluation/grammar.ts
 import type { namedTypes } from 'ast-types';
+=======
+import type { namedTypes } from '@n8n/tournament/transform';
+>>>>>>> c377399e (refactor(core): Add transform entry point to @n8n/tournament (#46717)):packages/@n8n/expression-runtime/src/native-evaluation/grammar.ts
 import { DateTime } from 'luxon';
 
 import { ExpressionExtensions } from '../../extensions';
