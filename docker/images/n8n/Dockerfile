@@ -49,6 +49,24 @@ COPY ./compiled/node_modules/.pnpm/@confluentinc+kafka-javascript@*/node_modules
 WORKDIR /build/node_modules/@confluentinc/kafka-javascript
 RUN BUILD_LIBRDKAFKA=0 node "$NODE_GYP" rebuild --release
 
+# `./compiled` holds the AI Gym addon of both Linux architectures, because both
+# image platforms build from it. Each addon can load on one architecture only.
+# This stage keeps the addon of the target platform, and fails if it is missing.
+FROM node-source AS ai-gym-addon
+ARG TARGETARCH
+COPY ./compiled/node_modules/@n8n/ai-gym-linux-x64 /build/ai-gym-linux-x64
+COPY ./compiled/node_modules/@n8n/ai-gym-linux-arm64 /build/ai-gym-linux-arm64
+RUN set -e; \
+    case "$TARGETARCH" in \
+        amd64) arch=x64 ;; \
+        arm64) arch=arm64 ;; \
+        *) echo "ERROR: no AI Gym addon for $TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    test -f "/build/ai-gym-linux-$arch/aigym.node" || { \
+        echo "ERROR: ./compiled has no AI Gym addon for $arch" >&2; exit 1; }; \
+    mkdir /addon; \
+    cp -a "/build/ai-gym-linux-$arch" /addon/
+
 # A separate workflow builds the base image. A new base reaches this image only
 # when you change its pin in docker/docker-bake.hcl.
 FROM ${RUNTIME_IMAGE}
@@ -79,7 +97,11 @@ ENV MAGICK_CODER_STABILITY=PRIMARY
 
 WORKDIR /home/node
 
-COPY --link ./compiled /usr/local/lib/node_modules/n8n
+# A RUN that deletes the other addon does not make the image smaller, because
+# the COPY layer keeps it. So the COPY excludes both addons, and the next COPY
+# adds the addon of the target platform.
+COPY --link --exclude=node_modules/@n8n/ai-gym-linux-* ./compiled /usr/local/lib/node_modules/n8n
+COPY --link --from=ai-gym-addon /addon/ /usr/local/lib/node_modules/n8n/node_modules/@n8n/
 COPY --link docker/images/n8n/docker-entrypoint.sh /
 
 # Do not use --link here. These destinations are pnpm symlinks. A --link copy
@@ -107,6 +129,10 @@ RUN set -e; \
     kafka=$(echo "$N8N"/node_modules/.pnpm/@confluentinc+kafka-javascript@*/node_modules/@confluentinc/kafka-javascript); \
     install -D /tmp/confluent-kafka-javascript.node "$kafka/build/Release/confluent-kafka-javascript.node"; \
     rm -rf "$N8N"/node_modules/.pnpm/isolated-vm@*/node_modules/isolated-vm/prebuilds; \
+    set -- "$N8N"/node_modules/@n8n/ai-gym-linux-*; \
+    if [ "$#" -ne 1 ] || [ ! -f "$1/aigym.node" ]; then \
+        echo "ERROR: expected one AI Gym addon, found: $*" >&2; exit 1; \
+    fi; \
     mkdir -p /usr/local/bin; \
     ln -s "$N8N/bin/n8n" /usr/local/bin/n8n; \
     mkdir -p /home/node/.n8n; \
