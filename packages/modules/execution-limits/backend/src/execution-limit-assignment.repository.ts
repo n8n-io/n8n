@@ -65,6 +65,31 @@ export class ExecutionLimitAssignmentRepository {
 		return rows;
 	}
 
+	/** The IDs of the projects that have a policy, sorted by ID, so a page is stable across requests. */
+	async findPageOfProjectsWithPolicy(
+		{ offset, limit }: PageRequest,
+		ctx: OperationContext,
+	): Promise<Page<string>> {
+		const manager = this.table.managerFor(ctx);
+		const [rows, total] = await Promise.all([
+			manager
+				.createQueryBuilder(ExecutionLimitPolicyAssignment, 'assignment')
+				.select('assignment.projectId', 'projectId')
+				.distinct(true)
+				.orderBy('assignment.projectId', 'ASC')
+				.offset(offset)
+				.limit(limit)
+				.getRawMany<{ projectId: string }>(),
+			manager
+				.createQueryBuilder(ExecutionLimitPolicyAssignment, 'assignment')
+				.select('COUNT(DISTINCT assignment.projectId)', 'count')
+				.getRawOne<{ count: number | string }>(),
+		]);
+
+		// Postgres returns a count as a string.
+		return { items: rows.map(({ projectId }) => projectId), count: Number(total?.count ?? 0) };
+	}
+
 	async findProjectSpecificLimits(
 		projectId: string,
 		ctx: OperationContext,

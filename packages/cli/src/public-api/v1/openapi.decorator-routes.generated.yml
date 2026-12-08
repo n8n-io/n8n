@@ -207,6 +207,9 @@ paths:
   /execution-limits/instance/usage:
     get:
       $ref: ./handlers/execution-limits/spec/paths/getInstanceExecutionUsage.generated.yml
+  /execution-limits/projects/usage:
+    get:
+      $ref: ./handlers/execution-limits/spec/paths/listProjectExecutionUsage.generated.yml
   /execution-limits/projects/{projectId}/usage:
     get:
       $ref: ./handlers/execution-limits/spec/paths/getProjectExecutionUsage.generated.yml

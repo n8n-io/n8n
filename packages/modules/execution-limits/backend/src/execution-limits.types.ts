@@ -20,12 +20,19 @@ export type ProjectLimits = ResolvedProjectLimit;
 /** The policy that sets a project limit. A `null` name means the own limits of the project. */
 export type LimitPolicyRef = ResolvedProjectLimit['policy'];
 
+/** The usage of one team project that has a policy, with the limits of that policy. */
+export type ProjectUsageWithPolicy = {
+	projectId: string;
+	usage: ExecutionUsage;
+	limits: ProjectLimits;
+};
+
 /**
  * The usage of one team project. A project with no policy has no period to count over, so
  * its usage and its limits are `null`.
  */
 export type ProjectUsage =
-	| { projectId: string; usage: ExecutionUsage; limits: ProjectLimits }
+	| ProjectUsageWithPolicy
 	| { projectId: string; usage: null; limits: null };
 
 /** What an admin sets on a shared policy. */
