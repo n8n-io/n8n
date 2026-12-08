@@ -1600,14 +1600,13 @@ describe('V1WorkflowConverter', () => {
 			});
 
 			it.each(settingsCases)(
-				'keeps the onError of sub-node "$target.name" with $label and sets continueOnFail $continueOnFail in its $places',
+				'sets continueOnFail $continueOnFail for sub-node "$target.name" with $label in its $places',
 				({ target, settings, continueOnFail }) => {
 					const graph = converter.convert(withSettings(target, settings));
 
 					const expected = {
 						...baseConfig(target),
 						continueOnFail,
-						...(settings.onError && { onError: settings.onError }),
 					};
 					const tree = (configOf(graph, agent.name) as V1NodeStepConfig).subNodes;
 					expect(tree?.find(({ name }) => name === target.name)?.config).toStrictEqual(expected);
@@ -1615,12 +1614,12 @@ describe('V1WorkflowConverter', () => {
 				},
 			);
 
-			it('gives a main-flow node with onError continueRegularOutput no onError key', () => {
+			it('sets continueOnFail for a main-flow node with onError continueRegularOutput', () => {
 				const graph = converter.convert(
 					withSettings(respond, { onError: 'continueRegularOutput' }),
 				);
 
-				expect(configOf(graph, respond.name)).toEqual({
+				expect(configOf(graph, respond.name)).toStrictEqual({
 					...baseConfig(respond),
 					continueOnFail: true,
 				});

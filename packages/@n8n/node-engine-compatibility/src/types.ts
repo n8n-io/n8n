@@ -43,11 +43,6 @@ export interface V1NodeStepConfig {
 	/** The credential references of the v1 node, kept so a step can resolve them at run time. */
 	credentials?: INodeCredentials;
 	subNodes?: SubNode[];
-	/**
-	 * Set only on a sub-node, because v1 runs a tool without this setting
-	 * differently from a tool set to stop the workflow.
-	 */
-	onError?: INode['onError'];
 }
 
 /**
