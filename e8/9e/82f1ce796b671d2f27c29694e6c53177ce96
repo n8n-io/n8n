@@ -1,0 +1,25 @@
+packages/@n8n/cli/src/__tests__/promotion-confirm-missing-dependencies.test.ts
+  s_815a6bd4cae86f::t_dbca7013e3634a 102
+packages/@n8n/cli/src/client.ts
+  s_815a6bd4cae86f::t_2fee9cfced9b00 9,141,194,206
+packages/@n8n/cli/src/commands/promotion-environment/missing-dependencies.ts
+  s_815a6bd4cae86f::t_e278cf4feaaa88 4,141
+packages/@n8n/cli/src/commands/promotion-environment/promote-command.ts
+  s_815a6bd4cae86f::t_721b94996bc4ec 71
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e89e82f1ce796b671d2f27c29694e6c53177ce96",
+  "prompts": {},
+  "sessions": {
+    "s_815a6bd4cae86f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "bc9dfe1a-3e24-495d-9152-b8e2ca42f346",
+        "model": "unknown"
+      },
+      "human_author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}

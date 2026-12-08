@@ -1,0 +1,19 @@
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/nodes/render-types/CanvasNodeDefault.vue
+  s_a460f2e96b9aba::t_8bb1d31c9880b5 254-258
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "96579621137762e2238cdeb47cf3bd33ad792075",
+  "prompts": {},
+  "sessions": {
+    "s_a460f2e96b9aba": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "bf6011c5-7103-4bac-b8ef-1f321f9be944",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}

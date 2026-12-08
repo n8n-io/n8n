@@ -1,0 +1,71 @@
+packages/cli/src/modules/promotions.ee/apply-preview.ts
+  s_4a494bfdece475::t_7c9814122d3e13 5-6,22-27,36,144,146,155-157,197-203,249,392,434-457,482,489,496,503,526,530-536,547,603-608
+  s_4a494bfdece475::t_ea0eaf73cd6d8a 609
+packages/cli/BREAKING-CHANGES.md
+  s_4a494bfdece475::t_b0cd2eb238e83a 96-104
+packages/cli/src/modules/promotions.ee/__tests__/promotions.service.test.ts
+  s_4a494bfdece475::t_46a3c08f2e62a9 2915-2935,3050-3075,3467-3489
+  s_4a494bfdece475::t_44db3ed24a8e28 215,2680,2687,2913,2959,2966,2982,2985,3003,3009,3015,3022,3034,3041,3435,3438,3492,3499
+  s_4a494bfdece475::t_ec6c92a54eee7d 3076,3490
+packages/cli/src/modules/promotions.ee/apply-dependency-check.ts
+  s_4a494bfdece475::t_b514447f9b0be0 1-31,44-60,63-82,98-101,105-125,127,130,164-166,229-230,233,240-258,260-263
+packages/cli/src/modules/promotions.ee/apply-preview.service.ts
+  s_4a494bfdece475::t_7fd217d9eb13ad 44,54,147,223,332-334,339,345,354,360,362-367,369,493
+packages/cli/src/modules/promotions.ee/promotions.service.ts
+  s_4a494bfdece475::t_7fd217d9eb13ad 1119,1207,1358,1362-1363,1373
+packages/cli/src/modules/promotions.ee/apply-dependency-check.service.ts
+  s_4a494bfdece475::t_7fd217d9eb13ad 1-31,33-42,45-48,52-59,61-66,71-77,80,82-84,92-95,97-99,100-103,106,108-136
+  s_4a494bfdece475::t_72ce81654902cf 137,151-153
+packages/cli/src/modules/promotions.ee/__tests__/apply-dependency-check.test.ts
+  s_4a494bfdece475::t_cbffd1aafc8124 1-92,95-197,200-201,213-245,247-252,255-357,372,375-376,390-403,643-658,660-665,674-677,688-690
+packages/cli/src/modules/promotions.ee/package-references.ts
+  s_4a494bfdece475::t_0905bd9df06748 30-32,35-36,112-115,119,120-121,125-127
+  s_4a494bfdece475::t_71e8d6153edda3 128
+packages/cli/src/modules/promotions.ee/__tests__/promotion-preview.revision.test.ts
+  s_4a494bfdece475::t_b0cd2eb238e83a 1-5,59-93
+  s_4a494bfdece475::t_e49f2365752db2 94-95
+packages/cli/src/modules/promotions.ee/__tests__/apply-preview.test.ts
+  s_4a494bfdece475::t_43bec5bc639050 57-79,85-88,91-95,101-112,119,124,130,138,140,153,175,177,257-363,365-390,392-503,505-522,524-566,568-572
+  s_4a494bfdece475::t_0f51094c8f5cc5 6,12,14,16-20,56,609
+packages/cli/src/modules/promotions.ee/__tests__/apply-dependency-check.service.test.ts
+  s_4a494bfdece475::t_03c5baefc4b8e1 1-29,31-42,47-50,52,54-57,59,61-65,70-71,73-76,82-85,87-102,105-107,132-183,185,189-191,193-194,204-205,207-214,216-227,231,233-235,289-320
+packages/cli/src/modules/promotions.ee/__tests__/promotions-package.integration.test.ts
+  s_4a494bfdece475::t_a67dea93c74611 23,88-91,107,536-537,2598-2611,2640,2642,2646,2648-2672,2714,2771-2911,2914-2919,2921-2944,2946-2952,3036-3107,3109-3111,3113-3123,3125-3137,3139-3143,3201-3236,3239-3309,3337-3344,3345,3347-3466
+  s_6331fd5a9f20b4::t_3da856ec9fd838 81-85
+packages/cli/src/public-api/v1/shared/spec/schemas/promotionApplyCheck.generated.yml
+  s_4a494bfdece475::t_234e3c26ad6440 1269-1273,1280
+packages/cli/test/integration/public-api/promotions.test.ts
+  s_4b48ca0c4561f7::t_2887e4d192d063 2883-2893,3087-3097
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "39dbd60040293b8566e2edafb03cefb3ad41d3f3",
+  "prompts": {},
+  "sessions": {
+    "s_4a494bfdece475": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "64240406-7a90-4cf7-9a1d-31fa1cac357e",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Irénée <irenee.ajeneza@n8n.io>"
+    },
+    "s_4b48ca0c4561f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a38a2c5b125073c09",
+        "model": "unknown"
+      },
+      "human_author": "Irénée <irenee.ajeneza@n8n.io>"
+    },
+    "s_6331fd5a9f20b4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4bebece5-55c2-4079-9ffd-cadd7628fb13",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}

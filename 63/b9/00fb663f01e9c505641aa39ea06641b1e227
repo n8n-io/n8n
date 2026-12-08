@@ -1,0 +1,19 @@
+packages/cli/src/modules/agents/simulation/__tests__/simulation-session-binding.test.ts
+  s_c7b182e91a953e::t_26a6a7aded2bee 187-203,713-757
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "63b900fb663f01e9c505641aa39ea06641b1e227",
+  "prompts": {},
+  "sessions": {
+    "s_c7b182e91a953e": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a22d2b-e0ee-7688-ba61-46d11de9f9ce",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

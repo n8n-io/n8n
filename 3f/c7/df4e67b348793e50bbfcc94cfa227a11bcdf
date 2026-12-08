@@ -1,0 +1,73 @@
+packages/@n8n/telemetry/src/events/context.ts
+  s_bc27ac3adda411::t_9e298a465a3b47 2,63,65
+packages/frontend/editor-ui/src/features/settings/context/skills.telemetry.test.ts
+  s_bc27ac3adda411::t_4a09c44f92b7fb 3,33-34
+  s_bc27ac3adda411::t_0545dcd9ca0add 15,57-58,60,70-73
+  s_bc27ac3adda411::t_a01630e652045a 59,61-69
+packages/frontend/editor-ui/src/features/settings/context/views/SettingsSkillsView.test.ts
+  s_bc27ac3adda411::t_0545dcd9ca0add 1190,2009,2036-2037,2039
+  s_bc27ac3adda411::t_64257c107acfc1 2014-2016,2022-2029
+  s_bc27ac3adda411::t_4a09c44f92b7fb 115-120,984,1155-1162,1173,1184,1899,1957,1974,2057,2288,2334,2351
+  s_bc27ac3adda411::t_44243caf172945 2005-2006,2013,2020
+packages/frontend/editor-ui/src/experiments/recommendedSkills/useRecommendedSkillsExperiment.ts
+  s_bc27ac3adda411::t_e400698eb60fa2 3,59
+  s_bc27ac3adda411::t_9e298a465a3b47 60-61,72,91,118
+  s_bc27ac3adda411::t_a01630e652045a 56-57,62-64,75-77,94-98
+packages/cli/src/modules/skills/services/skill-source.service.ts
+  s_bc27ac3adda411::t_a01630e652045a 195-196,447-448
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentSkillModal.test.ts
+  s_bc27ac3adda411::t_4a09c44f92b7fb 134,142,289,1351,1387-1390,1392
+  s_bc27ac3adda411::t_0545dcd9ca0add 631,673
+packages/frontend/editor-ui/src/features/settings/context/skills.telemetry.ts
+  s_bc27ac3adda411::t_e400698eb60fa2 34-35,49
+  s_bc27ac3adda411::t_a01630e652045a 2-6,21-22,38
+packages/frontend/editor-ui/src/features/settings/context/catalog/SkillCatalog.test.ts
+  s_bc27ac3adda411::t_0545dcd9ca0add 39
+  s_bc27ac3adda411::t_a01630e652045a 9-13
+packages/cli/src/modules/skills/services/recommended-skills-flag-gate.ts
+  s_bc27ac3adda411::t_a01630e652045a 1-5
+  s_bc27ac3adda411::t_e400698eb60fa2 14,16-20
+  s_bc27ac3adda411::t_9e298a465a3b47 15
+packages/frontend/editor-ui/src/experiments/recommendedSkills/components/RecommendedSkillCards.test.ts
+  s_bc27ac3adda411::t_4a09c44f92b7fb 8-9,44
+packages/cli/src/modules/skills/services/skills-telemetry.service.ts
+  s_bc27ac3adda411::t_e400698eb60fa2 104-105,108-109
+packages/frontend/editor-ui/src/features/agents/components/AgentSkillModal.vue
+  s_bc27ac3adda411::t_65f0393ae4da75 413
+  s_bc27ac3adda411::t_9e298a465a3b47 407
+packages/frontend/editor-ui/src/features/settings/context/views/SettingsSkillsView.vue
+  s_bc27ac3adda411::t_9e298a465a3b47 197,205
+packages/@n8n/api-types/src/agents/skills.schema.ts
+  s_bc27ac3adda411::t_9e298a465a3b47 24-28
+  s_bc27ac3adda411::t_e400698eb60fa2 30-35
+packages/frontend/editor-ui/src/app/constants/experiments.ts
+  s_bc27ac3adda411::t_9e298a465a3b47 10,216-219
+packages/frontend/editor-ui/src/features/settings/context/catalog/README.md
+  s_bc27ac3adda411::t_e400698eb60fa2 16-17
+  s_bc27ac3adda411::t_9e298a465a3b47 10-15
+packages/cli/src/modules/skills/__tests__/skills-telemetry.test.ts
+  s_bc27ac3adda411::t_1ba0a2db19c8bd 1,61
+  s_bc27ac3adda411::t_64257c107acfc1 62,75,78-79
+packages/frontend/editor-ui/src/experiments/recommendedSkills/useRecommendedSkillsExperiment.test.ts
+  s_bc27ac3adda411::t_a01630e652045a 59-87
+  s_bc27ac3adda411::t_4a09c44f92b7fb 16,32,39-45,48-50
+packages/cli/src/modules/skills/__tests__/integration/skill-source.controller.integration.test.ts
+  s_bc27ac3adda411::t_a01630e652045a 201-212
+  s_bc27ac3adda411::t_4a09c44f92b7fb 6,111,195-200,261,1499-1500
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "3fc7df4e67b348793e50bbfcc94cfa227a11bcdf",
+  "prompts": {},
+  "sessions": {
+    "s_bc27ac3adda411": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1e944-3dbf-7aa3-9124-352b45e22dd3",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Arvin Ansari <arvin.ansari@n8n.io>"
+    }
+  }
+}

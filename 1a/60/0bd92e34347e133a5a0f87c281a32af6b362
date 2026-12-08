@@ -1,0 +1,29 @@
+packages/core/src/execution-engine/node-execution-context/utils/__tests__/file-system-helper-functions.test.ts
+  s_3978265b66703c::t_69c3c909f7d384 16,644-740
+packages/core/src/execution-engine/node-execution-context/utils/file-system-helper-functions.ts
+  s_3978265b66703c::t_1a74d79dc79bd2 31-32,351-365,368-371,373-387,389-418,420-422,427-443,445-447,449
+packages/core/src/execution-engine/node-execution-context/utils/request-helpers/__tests__/authentication.test.ts
+  s_3978265b66703c::t_ccef4abfe6d33d 782-902
+packages/core/src/execution-engine/node-execution-context/utils/request-helpers/__tests__/oauth.test.ts
+  s_3978265b66703c::t_9d640541ec7c89 17,2028-2171
+packages/core/src/execution-engine/node-execution-context/utils/request-helpers/authentication.ts
+  s_3978265b66703c::t_8b4270c0bffb73 33,74-76,78-81,83-84,86-94,96-134,137,140-144,146-150,153-181,183-207,209-210,212-215,217-236,238-239,247,249,252,254,256,260,264-265,267,270-281,284-285,287-302,304-311,313-319,326,329-332,334,342-353,355-357,360-369,371,373-374
+packages/core/src/execution-engine/node-execution-context/utils/request-helpers/oauth.ts
+  s_3978265b66703c::t_fa43855a4f1185 9-14,437-441,452-453,455-457,459-461,464-490,492-508,510-511,513-524,526,528,530-539,542-543,546-584,586,588-593,595-648,658-659,661,663-665,667-669,671-692,694,696-699,701-702,704-708,710-715,717-726
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1a600bd92e34347e133a5a0f87c281a32af6b362",
+  "prompts": {},
+  "sessions": {
+    "s_3978265b66703c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1ee4d2ed-01c3-4d4e-a486-175f910d0f5f",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Sam Wooler <swooler592@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,26 @@
+packages/cli/src/modules/promotions.ee/__tests__/import-manifest-bridge.test.ts
+  s_76f9972e6c8960::t_1ff6bd8f7114aa 9-13,64-72
+packages/cli/src/modules/promotions.ee/working-copy-updater.ts
+  s_76f9972e6c8960::t_762b2d7f3a29b9 12,144-170
+  ai_agent 18
+packages/cli/src/modules/promotions.ee/__tests__/working-copy-updater.test.ts
+  s_76f9972e6c8960::t_1ff6bd8f7114aa 1567-1591
+packages/cli/src/modules/promotions.ee/import-manifest-bridge.ts
+  s_76f9972e6c8960::t_762b2d7f3a29b9 21-23,130-140
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "ddfa9d7797e51365fcc5038d6878076ef8690bfa",
+  "prompts": {},
+  "sessions": {
+    "s_76f9972e6c8960": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cc671afd-ec5b-4ea2-96ad-3a2c517bd492",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

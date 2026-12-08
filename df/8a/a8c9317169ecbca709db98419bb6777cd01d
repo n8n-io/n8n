@@ -1,0 +1,18 @@
+.github/workflows/test-workflow-scripts-reusable.yml
+  h_52a137d26d774c 41
+packages/packaging/README.md
+  h_52a137d26d774c 22-24
+packages/packaging/pack-volume.mjs
+  h_52a137d26d774c 1,10-30,50,53,85,100,102
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "df8aa8c9317169ecbca709db98419bb6777cd01d",
+  "prompts": {},
+  "humans": {
+    "h_52a137d26d774c": {
+      "author": "Matsuuu <matias.huhta@n8n.io>"
+    }
+  }
+}

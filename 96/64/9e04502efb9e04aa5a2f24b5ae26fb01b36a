@@ -1,0 +1,20 @@
+packages/modules/durable-leases/backend/test/chaos/global-setup.ts
+  s_1f05714f3c2df4::t_2e8a8e4e57421e 2
+  s_1f05714f3c2df4::t_da6c5819fe42f9 62-65,68-88,90-99
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "96649e04502efb9e04aa5a2f24b5ae26fb01b36a",
+  "prompts": {},
+  "sessions": {
+    "s_1f05714f3c2df4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "222e7c3a-43ce-49b5-a38b-79de0499ab87",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

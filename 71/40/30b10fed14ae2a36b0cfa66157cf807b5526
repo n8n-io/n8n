@@ -1,0 +1,18 @@
+packages/frontend/@n8n/design-system/src/components/N8nColorPicker/ColorPicker.vue
+  h_f8b427917eda26 2,4,21,34-44,75,78,87
+packages/frontend/@n8n/design-system/src/components/N8nSlider/Slider.vue
+  h_f8b427917eda26 2-3,8-9,26-28,197,233,289-293
+packages/frontend/@n8n/design-system/src/v2/components/Checkbox/Checkbox.vue
+  h_f8b427917eda26 96-99
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "714030b10fed14ae2a36b0cfa66157cf807b5526",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

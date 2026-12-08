@@ -1,0 +1,142 @@
+packages/nodes-base/nodes/NextCloud/test/createFromText.operation.test.ts
+  s_69d18b007d0835::t_71638a3cd7ae28 150
+  s_26c3093fda678b::t_56616ddc48e036 1-9,11-30,31-32,33-42,44-59,61-110,124,134-149,151-160,162-186,188-216,272-295,297-302,306-307,309-311,361-368,371-388,391-397,493
+  s_26c3093fda678b::t_49bee605ab8561 296,303-305
+  s_26c3093fda678b::t_7d76d4ab0d63e8 43
+  s_26c3093fda678b::t_875cbc713e2985 369-370
+  s_26c3093fda678b::t_8be9238cf161bd 389-390
+  s_26c3093fda678b::t_b0d3312694d895 114,119,121-123,132,133
+  s_26c3093fda678b::t_fbcfc9003d4c79 241-242,247-252,254
+  s_26c3093fda678b::t_88c9431a58185c 398,410,420-421,426,430-453,456-461
+  s_26c3093fda678b::t_24b8713b44298d 218-219,221-226,227-233,235-237,239,256-260,264-267,270-271
+  s_26c3093fda678b::t_1fc94274ca643a 187
+  s_26c3093fda678b::t_32e340a2c25610 454-455
+  s_26c3093fda678b::t_87adf8b570b99c 275-278,281-282,284-286,291-292
+  s_26c3093fda678b::t_8126941f4e4276 10,111-113,115-118,120,124-131,217,220,234,238,240,243-246,253,255,261-263,268-269
+  s_69d18b007d0835::t_f840bb10e5bd4a 308,312-327,329-332,355-360,419-425,427-429,462-492
+  s_69d18b007d0835::t_6af99bc3358114 399-409,411-418
+  s_69d18b007d0835::t_fed9256d0353a7 328
+packages/nodes-base/nodes/NextCloud/actions/folder/search.operation.ts
+  s_69d18b007d0835::t_c4cac612391342 181-186
+  s_69d18b007d0835::t_242032b6e24c3c 51
+  s_ae9fa8ca85e394::t_1c6f62b55d81a1 157-158
+  s_69d18b007d0835::t_35d7c8139140e7 2,13-14,175,189,201,250
+  s_69d18b007d0835::t_cc6c704762b731 187
+packages/nodes-base/nodes/NextCloud/test/search.operation.test.ts
+  s_69d18b007d0835::t_20ae016110738d 323
+  s_69d18b007d0835::t_b31eb062064f93 217-226,232
+  s_69d18b007d0835::t_247e5060143360 355
+  s_69d18b007d0835::t_17de29a73310cb 144-155
+  s_69d18b007d0835::t_f27d2f37c82a09 478,481
+  s_69d18b007d0835::t_b7f08b4b56c711 233-236
+  s_ae9fa8ca85e394::t_af78d7677f7707 229,231
+  s_ae9fa8ca85e394::t_e9da5d062e3eda 228,230
+  s_ae9fa8ca85e394::t_e0d01da43b0e85 227
+packages/nodes-base/nodes/NextCloud/test/NextCloud.node.test.ts
+  s_69d18b007d0835::t_322885f0ff4cb5 221-222
+  s_69d18b007d0835::t_75966901781bd1 581-583
+  s_69d18b007d0835::t_30331f48dbce45 584-591,593,595,597-605,607,609-613
+  s_69d18b007d0835::t_777657f60e4b08 64
+  s_69d18b007d0835::t_6775697dcac47a 504,509-520
+  s_69d18b007d0835::t_d3f9b8ef26bd86 521
+  s_69d18b007d0835::t_82b540ec64e461 223-224
+  s_69d18b007d0835::t_ee69dd570f055a 527-529
+  s_69d18b007d0835::t_f23b6d5c606057 65-81,483,485,505-508,522-526,530-565
+  s_69d18b007d0835::t_a69ab2305304d8 566-569
+packages/nodes-base/nodes/NextCloud/GenericFunctions.ts
+  s_69d18b007d0835::t_2b0f800d99ec5f 90-94,102
+  s_69d18b007d0835::t_515728164b2eec 118,120-123
+  s_69d18b007d0835::t_35d7c8139140e7 2,11,80-88,262-319
+  s_69d18b007d0835::t_cc6c704762b731 89
+  s_0481ab2872e2f7::t_084449f1812185 56,62-70
+  s_69d18b007d0835::t_d7399ab26633dc 47-50
+  s_69d18b007d0835::t_fed9256d0353a7 46
+  s_69d18b007d0835::t_67027232275012 185,188-193
+  s_69d18b007d0835::t_002d58e318cde4 6,174-184
+packages/nodes-base/nodes/NextCloud/test/GenericFunctions.test.ts
+  s_69d18b007d0835::t_ab0b2a86f8e598 593-610
+  s_69d18b007d0835::t_ed245807cbd043 625
+  s_69d18b007d0835::t_8d2e0b0049c8e9 67-76
+  s_69d18b007d0835::t_6aac7b44243654 77
+  s_69d18b007d0835::t_0e154dfccd1599 682-709
+packages/nodes-base/nodes/NextCloud/__schema__/v1.2.0/folder/create.json
+  s_69d18b007d0835::t_76a5de593d9a91 1-9
+packages/nodes-base/nodes/NextCloud/__schema__/v1.2.0/folder/list.json
+  s_69d18b007d0835::t_76a5de593d9a91 1-12,16-23,27-30
+  s_69d18b007d0835::t_a089982135fed3 13-15,24-26
+packages/nodes-base/nodes/NextCloud/NextCloud.node.ts
+  s_69d18b007d0835::t_784931907d748d 43
+  s_69d18b007d0835::t_9377878a403d69 1476
+  s_69d18b007d0835::t_35d7c8139140e7 34,162-167,415-419,967-970
+  s_69d18b007d0835::t_777657f60e4b08 1027
+  s_26c3093fda678b::t_57d83c5f546b82 33
+  s_26c3093fda678b::t_545bc3bc2a03c9 132-136
+  s_26c3093fda678b::t_b85e81d96174e0 410-414
+  s_26c3093fda678b::t_c4267e6fa86c20 957-966
+  s_26c3093fda678b::t_7d2c7463f0f812 131
+  s_69d18b007d0835::t_c16612ce35e521 24,1028-1031
+packages/nodes-base/nodes/NextCloud/__schema__/v1.2.0/file/download.json
+  s_69d18b007d0835::t_76a5de593d9a91 1-24
+packages/nodes-base/nodes/NextCloud/actions/file/createFromText.operation.ts
+  s_69d18b007d0835::t_35d7c8139140e7 8,189
+  s_26c3093fda678b::t_00ff064294138c 4-6,15-24,27-50,57-80,99-101,118-125,129,131,137,138,150-153,192,203-204,206
+  s_26c3093fda678b::t_d91fdf20835d2b 127-128,141-142,144-146,148-149,156-157,159-160,163-165
+  s_26c3093fda678b::t_cf5b3db959fc40 52-53,56
+  s_26c3093fda678b::t_0cad79291b59c0 54
+  s_26c3093fda678b::t_5503fc7aff3b29 84-85,88-89,91,94-100,107-110,126,153
+  s_26c3093fda678b::t_2dc5ee7dfa87c6 2
+  s_26c3093fda678b::t_6f655f7f88e7cf 90,92-93
+  s_26c3093fda678b::t_f01ab19d25e6d7 51,177
+  s_0481ab2872e2f7::t_dd819bdd171d8a 7,9,11,13-14
+  s_26c3093fda678b::t_a2560f3c1bd6dd 3,55,81,83,86-87,168-169,173
+  s_26c3093fda678b::t_8126941f4e4276 82
+  s_69d18b007d0835::t_e40578698eceaf 102-103,139,195
+  s_69d18b007d0835::t_d7399ab26633dc 1,10,112-118,131-133,138,140,143,151,178-179,182-188,190-191,194,196-200,202
+  s_69d18b007d0835::t_fed9256d0353a7 104-106,147
+packages/nodes-base/nodes/NextCloud/actions/file/update.operation.ts
+  s_69d18b007d0835::t_35d7c8139140e7 1-158,160-162,164,167-170,172,174-219,223-230,238-240,245-260,263-295,310-311,314-329
+  s_69d18b007d0835::t_7dd478fc0c3209 159,163,165-166,171,173,261-262
+packages/nodes-base/nodes/NextCloud/test/update.operation.test.ts
+  s_69d18b007d0835::t_35d7c8139140e7 1-70,72-124,126-128,130-315,401-459,462-465,471-473,475-490,493-554,580-726
+  s_69d18b007d0835::t_2d13179a172e5e 316-333,361-400
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a0b2f9fa845f6cfa7a3a81ab6f04a46cf7fbd86c",
+  "prompts": {},
+  "sessions": {
+    "s_0481ab2872e2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5884e799-6268-4cb4-8513-23c91424175e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ilfat Mindubaev <ilfat.mindubaev@n8n.io>"
+    },
+    "s_26c3093fda678b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fa358046-6dbb-42e3-adae-eb0972480fe7",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ilfat Mindubaev <ilfat.mindubaev@n8n.io>"
+    },
+    "s_69d18b007d0835": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2742f16a-41df-4d0f-909f-e67f21d45770",
+        "model": "unknown"
+      },
+      "human_author": "Ilfat Mindubaev <ilfat.mindubaev@n8n.io>"
+    },
+    "s_ae9fa8ca85e394": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c799ae52-3b7b-40c7-8cc9-04ca86ab035d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ilfat Mindubaev <ilfat.mindubaev@n8n.io>"
+    }
+  }
+}

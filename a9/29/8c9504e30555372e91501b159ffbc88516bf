@@ -1,0 +1,34 @@
+packages/@n8n/instance-ai/docs/tools.md
+  s_1b0429fab71c5f::t_53bb1ad26bda80 931-934
+packages/@n8n/instance-ai/src/tools/credentials.tool.ts
+  s_1b0429fab71c5f::t_05be90c580197b 381
+  s_1b0429fab71c5f::t_952746b8892ede 720
+packages/cli/src/modules/instance-ai/instance-ai.adapter.service.ts
+  s_1b0429fab71c5f::t_1fc6ea9189ed07 120,122
+  s_1b0429fab71c5f::t_f10d071fbe484d 142
+  s_1b0429fab71c5f::t_0d69be325587ac 3557
+  s_1b0429fab71c5f::t_57efea311b2cef 3549-3556,3558-3566,3569,3571-3574,3576,3578,3580-3599,3602-3604
+packages/@n8n/instance-ai/src/index.ts
+  s_1b0429fab71c5f::t_a8572a51560268 291-295
+packages/cli/src/modules/instance-ai/__tests__/instance-ai.adapter.service.test.ts
+  s_1b0429fab71c5f::t_4fb3ddde8a1ab8 14-16
+  s_1b0429fab71c5f::t_37e461e004661e 36-38
+  s_1b0429fab71c5f::t_d87b82824ab0dd 9919,9928,9945-9946,9951,9956
+  s_1b0429fab71c5f::t_c9ad060129fa34 9920-9927,9929-9944,9947-9950,9952-9955
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a9298c9504e30555372e91501b159ffbc88516bf",
+  "prompts": {},
+  "sessions": {
+    "s_1b0429fab71c5f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fc2a8d75-1e45-48ff-aa27-e0a505f79574",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}

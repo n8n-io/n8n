@@ -1,0 +1,32 @@
+packages/nodes-base/nodes/MySql/__schema__/v2.5.0/database/insert.options.useLoadData-true.json
+  s_d439a77c702226::t_5da6956bf4f3ad 1-26
+packages/nodes-base/nodes/MySql/test/v2/load-data.test.ts
+  s_d439a77c702226::t_6aa10958745ae6 340-342
+  s_d439a77c702226::t_5c5ae3684c9343 343
+  s_d439a77c702226::t_cde34595c72c18 344,349,354
+packages/nodes-base/nodes/MySql/v2/helpers/utils.ts
+  s_d439a77c702226::t_7265702f853b19 44
+  s_d439a77c702226::t_7e570bb60d21fd 62-71
+packages/nodes-base/nodes/MySql/v2/helpers/load-data.ts
+  s_d439a77c702226::t_85de70b86869cf 10
+  s_d439a77c702226::t_069acaa88ada5b 90
+  s_d439a77c702226::t_6f52e62a56df39 97-100
+packages/nodes-base/nodes/MySql/__schema__/v2.5.0/database/insert.json
+  s_d439a77c702226::t_c386492c961b28 2-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9f1d079da4eb009beae419c4cfcd2a2b10d5f8f0",
+  "prompts": {},
+  "sessions": {
+    "s_d439a77c702226": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "578a5a09-a1c9-49c5-8ebe-506d5cd74477",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}

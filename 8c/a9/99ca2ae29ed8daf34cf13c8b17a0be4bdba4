@@ -1,0 +1,29 @@
+packages/frontend/@n8n/i18n/src/index.test.ts
+  s_f87b06968b413e::t_3a7cb0caa1124a 2,73
+packages/frontend/@n8n/i18n/src/index.ts
+  s_f87b06968b413e::t_3a7cb0caa1124a 425-428
+  s_f87b06968b413e::t_c48afaa89ef3ea 429
+packages/frontend/editor-ui/src/app/init/uiCatalog.ts
+  s_f87b06968b413e::t_672c25ef74c6c0 1,26
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8ca999ca2ae29ed8daf34cf13c8b17a0be4bdba4",
+  "prompts": {},
+  "humans": {
+    "h_c63dce324dfc7b": {
+      "author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  },
+  "sessions": {
+    "s_f87b06968b413e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "75f84039-8064-4332-93b3-ade57989482d",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  }
+}

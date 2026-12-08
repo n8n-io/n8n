@@ -1,0 +1,26 @@
+packages/@n8n/db/src/migrations/common/1796716548342-AddDescriptionAndCreatorToServiceAccountDetails.ts
+  s_bc8c702bc683f3::t_019248d4045772 1-54
+packages/cli/test/migration/1796716548342-add-description-and-creator-to-service-account-details.test.ts
+  s_bc8c702bc683f3::t_019248d4045772 1-213
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "490f1c1dedaf291c913d69d401e33befdd68f8d0",
+  "prompts": {},
+  "humans": {
+    "h_21437a83314767": {
+      "author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    }
+  },
+  "sessions": {
+    "s_bc8c702bc683f3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a087ce62-0d73-438b-beff-a537416206c9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    }
+  }
+}

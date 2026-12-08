@@ -1,0 +1,25 @@
+packages/cli/src/workflows/__tests__/workflow-creation.service.test.ts
+  s_4ea71e2ba1183f::t_e730d78eb62774 511-513
+  s_4ea71e2ba1183f::t_669ae2663a0abc 184-212,479-510,514-515
+  s_4ea71e2ba1183f::t_be434ba57f053e 516
+packages/cli/src/workflows/workflow-creation.service.ts
+  s_4ea71e2ba1183f::t_85770461d2923e 15,87-111,156,287-291,300
+packages/cli/test/integration/workflows/workflows.controller.ee.test.ts
+  s_4ea71e2ba1183f::t_0a5d6244eb8f6e 1129-1174
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d6abe7ef6dce85c4f84028bacf9e3dbf488d1918",
+  "prompts": {},
+  "sessions": {
+    "s_4ea71e2ba1183f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "79c66528-1553-4a0f-a9b2-b8474eca94f5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    }
+  }
+}

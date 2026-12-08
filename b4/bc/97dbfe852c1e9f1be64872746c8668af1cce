@@ -1,0 +1,36 @@
+packages/frontend/@n8n/design-system/src/v2/components/Form/Form.stories.ts
+  h_f8b427917eda26 63
+packages/frontend/@n8n/design-system/src/v2/components/Form/FormField.stories.ts
+  h_f8b427917eda26 9,73,85,92
+packages/frontend/@n8n/design-system/src/v2/components/Form/FormFieldLayout.vue
+  h_f8b427917eda26 76,80,153
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b4bc97dbfe852c1e9f1be64872746c8668af1cce",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  },
+  "sessions": {
+    "s_1b279b1934f6ba": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2d587a90-f43c-4aaf-90cd-8f1f40ac1be8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    },
+    "s_5e5f3ce1c6da16": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "512d7f4b-1d3a-4776-9de2-8862e7f307bc",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

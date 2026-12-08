@@ -1,0 +1,30 @@
+packages/frontend/@n8n/design-system/src/components/N8nColorPicker/ColorPicker.vue
+  h_f8b427917eda26 86-87,91-95
+packages/frontend/@n8n/design-system/src/components/N8nRadioGroup/RadioGroup.vue
+  h_f8b427917eda26 60-62,66-70
+packages/frontend/@n8n/design-system/src/components/N8nSelect/Select.vue
+  h_f8b427917eda26 331-332,346
+packages/frontend/@n8n/design-system/src/components/N8nSlider/Slider.vue
+  h_f8b427917eda26 260-264
+packages/frontend/@n8n/design-system/src/components/N8nSwitch/Switch.vue
+  h_f8b427917eda26 101-104
+packages/frontend/@n8n/design-system/src/css/_tokens.scss
+  h_f8b427917eda26 70,721
+packages/frontend/@n8n/design-system/src/css/mixins/_focus.scss
+  h_f8b427917eda26 25-33
+packages/frontend/@n8n/design-system/src/css/mixins/_input.scss
+  h_f8b427917eda26 2,65,69
+packages/frontend/@n8n/design-system/src/v2/components/Checkbox/Checkbox.vue
+  h_f8b427917eda26 64-66,111-114
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "46f06d2f860d01f56c0ff8542d326dd9630accc5",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,32 @@
+packages/frontend/@n8n/design-system/src/components/N8nDropdownMenu/component-dropdown-menu.md
+  h_f8b427917eda26 66-67
+packages/frontend/editor-ui/src/app/components/WorkflowCanvasHostBody.test.ts
+  h_f8b427917eda26 6-7,70-87
+packages/frontend/editor-ui/src/app/components/WorkflowCanvasHostBody.vue
+  h_f8b427917eda26 19,48,98
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/ExecutionPreviewHeader.test.ts
+  h_f8b427917eda26 82-88,96-106
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/ExecutionPreviewHeader.vue
+  h_f8b427917eda26 403
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/ExecutionPreviewHost.test.ts
+  h_f8b427917eda26 13,129,281,302
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/WorkflowExecutionsMenu.test.ts
+  h_f8b427917eda26 388,586-611
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/WorkflowExecutionsMenu.vue
+  h_f8b427917eda26 156-162
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/workflowExecutionsSearch.ts
+  h_f8b427917eda26 8,51-55
+packages/frontend/editor-ui/src/features/execution/executions/composables/useWorkflowExecutionsList.test.ts
+  h_f8b427917eda26 252,254-255
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "13d1db289fc18f93b97ab62aa4cdad5dd5c3c47e",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

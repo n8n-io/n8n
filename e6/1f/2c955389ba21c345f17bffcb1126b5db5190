@@ -1,0 +1,27 @@
+packages/cli/src/services/locales/__tests__/locales.service.test.ts
+  s_f87b06968b413e::t_ed14370dcecab8 12,217-218,249,254,270-317
+  s_f87b06968b413e::t_13faa0d2373f5b 318
+packages/cli/src/services/locales/locales.service.ts
+  s_f87b06968b413e::t_ed14370dcecab8 17-19,90-91,112-116,244-256,259-271,275,278
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e61f2c955389ba21c345f17bffcb1126b5db5190",
+  "prompts": {},
+  "humans": {
+    "h_c63dce324dfc7b": {
+      "author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  },
+  "sessions": {
+    "s_f87b06968b413e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "75f84039-8064-4332-93b3-ade57989482d",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  }
+}

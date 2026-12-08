@@ -1,0 +1,36 @@
+packages/@n8n/agents/src/runtime/model/message-list.ts
+  s_dfe3f914c8bb46::t_afc956ae6d87f6 433
+  s_dfe3f914c8bb46::t_26c137870e7e5e 434-437
+packages/cli/src/modules/agents/background/agent-background-job.service.ts
+  s_dfe3f914c8bb46::t_afc956ae6d87f6 971-972,977-978,986,988,1083-1085,1102-1109,1112
+packages/@n8n/agents/src/runtime/model/encrypted-reasoning.ts
+  s_dfe3f914c8bb46::t_afc956ae6d87f6 50,52-56,58-64
+packages/@n8n/agents/src/runtime/memory/memory-orchestrator.ts
+  s_dfe3f914c8bb46::t_ab630727c2c0c1 358
+  s_dfe3f914c8bb46::t_26c137870e7e5e 671
+  s_dfe3f914c8bb46::t_afc956ae6d87f6 346,353,359,658,661,667-669
+packages/@n8n/agents/src/runtime/loop/agent-runtime.ts
+  s_dfe3f914c8bb46::t_afc956ae6d87f6 1090
+packages/@n8n/agents/src/runtime/__tests__/agent-runtime.test.ts
+  s_dfe3f914c8bb46::t_cbcc48fd47e554 551,556-558,567-571
+packages/@n8n/agents/src/runtime/__tests__/memory-orchestrator-history.test.ts
+  s_dfe3f914c8bb46::t_842e4e3a252663 162-180
+packages/cli/src/modules/agents/background/__tests__/agent-background-job.service.test.ts
+  s_dfe3f914c8bb46::t_3327c2f84170ee 696-697,705,722,767
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "aec8d57ecc396d23c8205c9269a74a37c74d435d",
+  "prompts": {},
+  "sessions": {
+    "s_dfe3f914c8bb46": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a177de-1655-75e1-b502-74f6cb945148",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}

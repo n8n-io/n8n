@@ -1,0 +1,25 @@
+packages/frontend/editor-ui/src/features/agents/components/N8nChatHintPopover.vue
+  s_c431236fb96007::t_1a82ed270c65a8 2-4,31,46-53,75-77
+  s_c431236fb96007::t_f00da0954dfcad 69
+  s_c431236fb96007::t_52b993632f5b21 45
+packages/frontend/editor-ui/src/features/agents/__tests__/N8nChatHintPopover.test.ts
+  s_c431236fb96007::t_43217d0eab2cd6 37-40,86
+  s_c431236fb96007::t_2cf8679397528f 2,42-43,58-63,85,87-93
+  s_c431236fb96007::t_bd3855c8089bdc 41,94
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "520cafb6d5b682f6029cdcd2a8e9be7f1490c855",
+  "prompts": {},
+  "sessions": {
+    "s_c431236fb96007": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5b3455b8-cfc3-4ee2-856f-7f0df1cc0816",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}

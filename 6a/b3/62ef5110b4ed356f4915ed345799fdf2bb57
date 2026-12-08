@@ -1,0 +1,40 @@
+packages/cli/src/modules/agents/agent-turn-execution.service.ts
+  s_dfe3f914c8bb46::t_fe5a90998944da 319
+packages/@n8n/agents/src/runtime/__tests__/agent-runtime.test.ts
+  s_dfe3f914c8bb46::t_383ecf755c9a42 7809,7824-7825,7827-7831,7840-7841,7845-7846,7849
+  s_dfe3f914c8bb46::t_7d1dc601985dd1 7815
+  s_dfe3f914c8bb46::t_2d052f6b9ff11c 7813
+  s_dfe3f914c8bb46::t_ca5c1e04093e2a 7803-7808,7810-7812,7814,7816-7817,7821,7823,7826,7835,7839,7842-7844,7847-7848,7850
+packages/cli/src/modules/agents/__tests__/agent-execution-orchestrator.service.test.ts
+  s_dfe3f914c8bb46::t_2b529d00e36762 5282-5304,5308-5337,5340-5346,5348-5354,5356-5368
+packages/@n8n/agents/src/types/sdk/agent.ts
+  s_dfe3f914c8bb46::t_dba016d3451b30 472
+  s_dfe3f914c8bb46::t_a32f211401be68 473
+packages/cli/src/modules/agents/agent-execution-orchestrator.service.ts
+  s_dfe3f914c8bb46::t_fe5a90998944da 355,517,519,549,1741
+  s_dfe3f914c8bb46::t_19281952b8d6b1 1770-1780,1794
+packages/@n8n/agents/src/runtime/model/message-list.ts
+  s_dfe3f914c8bb46::t_a32f211401be68 132-133,247-261,441
+packages/@n8n/agents/src/runtime/loop/agent-runtime.ts
+  s_dfe3f914c8bb46::t_a32f211401be68 67,442,467,1087-1108
+  s_dfe3f914c8bb46::t_dba016d3451b30 592-593,1086,1111
+packages/@n8n/agents/src/types/runtime/tool-execution.ts
+  s_dfe3f914c8bb46::t_dba016d3451b30 23
+  s_dfe3f914c8bb46::t_a32f211401be68 18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6ab362ef5110b4ed356f4915ed345799fdf2bb57",
+  "prompts": {},
+  "sessions": {
+    "s_dfe3f914c8bb46": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a177de-1655-75e1-b502-74f6cb945148",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}

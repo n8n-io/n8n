@@ -1,0 +1,25 @@
+packages/cli/test/integration/public-api/promotions.test.ts
+  s_1abbadc4527fb0::t_ecaae2932d1155 2607-2609
+packages/@n8n/api-types/src/frontend-settings.ts
+  s_1abbadc4527fb0::t_ecaae2932d1155 520
+packages/modules/promotions/frontend/src/views/PromotionsSettingsView.vue
+  s_1abbadc4527fb0::t_ecaae2932d1155 64,67,71
+packages/cli/src/modules/promotions.ee/promotion-environments.service.ts
+  s_1abbadc4527fb0::t_ecaae2932d1155 40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "443435b5cabe3eff78c9189bfe2387064af6ab69",
+  "prompts": {},
+  "sessions": {
+    "s_1abbadc4527fb0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "538eacab-7d8c-4f48-aaa5-68f2ed1579d9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

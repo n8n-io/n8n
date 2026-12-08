@@ -1,0 +1,22 @@
+packages/@n8n/expression-runtime/src/bridge/quickjs-value-transfer.ts
+  s_52d2a4c55a04e1::t_bca71fb150ada0 136-139,141-143,146,151,156-162
+  s_52d2a4c55a04e1::t_9f66dd0c6a4ff3 140,313-317
+packages/@n8n/expression-runtime/src/bridge/__tests__/quickjs-value-transfer.test.ts
+  s_52d2a4c55a04e1::t_6b5aff7e8a9423 1-62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "b41afc2af34b9cfb60034707ebe1b7a907b1ed63",
+  "prompts": {},
+  "sessions": {
+    "s_52d2a4c55a04e1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "747eb5a8-24df-4f1f-84f8-6bb4f7994082",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

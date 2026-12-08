@@ -1,0 +1,37 @@
+packages/cli/src/modules/skills/__tests__/integration/skill-source.controller.integration.test.ts
+  s_bc27ac3adda411::t_68ea2afbd4582c 204-205,212
+packages/frontend/editor-ui/src/features/settings/context/catalog/SkillCatalogDetail.vue
+  s_bc27ac3adda411::t_3c03b7b83bca02 102
+packages/frontend/editor-ui/src/features/settings/context/views/SettingsSkillsView.vue
+  s_bc27ac3adda411::t_3c03b7b83bca02 230
+packages/@n8n/api-types/src/skills/skill-catalog.ts
+  s_bc27ac3adda411::t_3c03b7b83bca02 57
+packages/frontend/editor-ui/src/features/settings/context/catalog/SkillCatalog.vue
+  s_bc27ac3adda411::t_3c03b7b83bca02 18,126,225,233,236-237,239-240,244-245,263,336-337
+packages/frontend/editor-ui/src/features/settings/context/catalog/README.md
+  s_bc27ac3adda411::t_6b619ede182cd5 45
+packages/frontend/editor-ui/src/features/settings/context/catalog/SkillCatalog.test.ts
+  s_bc27ac3adda411::t_3f5078fb462a9a 77-79
+  s_bc27ac3adda411::t_3c03b7b83bca02 76,87
+packages/cli/src/modules/skills/services/skill-source.service.ts
+  s_bc27ac3adda411::t_c907c5c1e45398 11,451-456
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_bc27ac3adda411::t_7dd00832d76ab4 12565,12567,12569,12571,12573,12575,12577,12579,12581,12583,12585,12587,12589,12591,12593,12595,12597,12599,12601,12603
+  s_bc27ac3adda411::t_60b1307282ec0f 12605,12607
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "0158de966841923f390f16842f4e83d7a6565828",
+  "prompts": {},
+  "sessions": {
+    "s_bc27ac3adda411": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1e944-3dbf-7aa3-9124-352b45e22dd3",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Arvin Ansari <arvin.ansari@n8n.io>"
+    }
+  }
+}

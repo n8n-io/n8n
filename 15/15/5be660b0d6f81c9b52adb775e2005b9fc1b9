@@ -1,0 +1,27 @@
+packages/@n8n/api-types/src/schemas/__tests__/agent-safe-testing.schema.test.ts
+  s_c7b182e91a953e::t_7b124d67ebbb8e 105,128,135
+packages/@n8n/api-types/src/schemas/agent-safe-testing.schema.ts
+  s_c7b182e91a953e::t_9763eac8088506 140-147,151-160
+packages/cli/src/modules/agents/simulation/__tests__/held-action-commit.service.test.ts
+  s_c7b182e91a953e::t_cc94ec19aa972d 206,248,251-328
+packages/cli/src/modules/agents/simulation/__tests__/simulation-session.test.ts
+  s_c7b182e91a953e::t_1f3166cd514e21 952-970
+packages/cli/src/modules/agents/simulation/held-action-commit.service.ts
+  s_c7b182e91a953e::t_814aa6fa8b2a34 23,85-86,110-116,118-182,184,186-192,194-205,208-216,218-220,226-228,232-255,258-259
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "15155be660b0d6f81c9b52adb775e2005b9fc1b9",
+  "prompts": {},
+  "sessions": {
+    "s_c7b182e91a953e": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a22d2b-e0ee-7688-ba61-46d11de9f9ce",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

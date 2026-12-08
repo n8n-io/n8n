@@ -1,0 +1,38 @@
+packages/cli/src/modules/instance-ai/__tests__/instance-ai.adapter.service.test.ts
+  s_a765e3c3307bcc::t_2dfbd1fe419c41 3131
+  s_a765e3c3307bcc::t_b8de5fecfa242c 5656-5669,5674-5683
+  s_a765e3c3307bcc::t_8465d277f94e1e 2938
+  s_a765e3c3307bcc::t_556bbf480b32f0 136,141,2939,3054,5670-5673
+packages/cli/src/public-api/index.ts
+  s_a765e3c3307bcc::t_cf6d2c535a9d24 214-215
+packages/cli/src/public-api/api-key-auth-enabled.ts
+  s_a765e3c3307bcc::t_9233e913aeb477 1,13,15
+  s_a765e3c3307bcc::t_14a0ffaaaf2dbf 2-10,16
+  s_a765e3c3307bcc::t_4bb9da7d5e5a95 11-12,14
+packages/cli/src/modules/instance-ai/instance-ai.adapter.service.ts
+  s_a765e3c3307bcc::t_79b86dae4f8156 242
+  s_a765e3c3307bcc::t_788125ef97936c 1175,1178-1181
+  s_a765e3c3307bcc::t_9b51ca7b9bcb4e 1176-1177
+packages/cli/src/services/__tests__/frontend.service.test.ts
+  s_a765e3c3307bcc::t_445b7289bdf2f5 5,15,224,226
+packages/cli/src/services/__tests__/api-key-auth.strategy.integration.test.ts
+  s_a765e3c3307bcc::t_fd86015e2dbec5 1,21,67
+packages/cli/test/integration/security-audit/instance-risk-reporter.test.ts
+  s_a765e3c3307bcc::t_9caf7a7d6512c2 1,15,30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "64488d16641fb076ccb612b7c15e83de26850475",
+  "prompts": {},
+  "sessions": {
+    "s_a765e3c3307bcc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "086db117-b649-41d9-b87f-fff1309e4e89",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}

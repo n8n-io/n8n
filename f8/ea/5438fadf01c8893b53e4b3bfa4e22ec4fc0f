@@ -1,0 +1,72 @@
+node-translations-user-facing-docs.md
+  s_13a77941919011::t_cf73c793d458ec 53-54,63-73
+  s_13a77941919011::t_f6c4fb1d74e699 115,133
+packages/frontend/editor-ui/src/features/shared/toolConfig/__tests__/NodeToolSettingsContent.test.ts
+  s_13a77941919011::t_2a85397af96adb 23
+packages/frontend/editor-ui/src/app/composables/useCanvasOperations.ts
+  s_13a77941919011::t_e66950c978cc11 1991,3090
+packages/frontend/@n8n/i18n/src/index.ts
+  s_13a77941919011::t_434892f38d6ae9 34-36,40-42,191,477,506
+  s_13a77941919011::t_3813467e0aa6f5 33,37-39,43-61,132-139,275,426,475-476,478,504-505,507,516-521
+  s_13a77941919011::t_58e33ee59d9e09 180-186
+  s_13a77941919011::t_9b6feccf6150d9 179
+packages/frontend/editor-ui/src/app/stores/nodeTypes.store.ts
+  s_13a77941919011::t_9f052f05b0a775 383-386
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/setupPanel/InstanceAiSetupCredential.vue
+  s_13a77941919011::t_9f052f05b0a775 17,650
+packages/frontend/editor-ui/src/features/shared/nodeCreator/composables/useActionsGeneration.test.ts
+  s_13a77941919011::t_5264af613151da 9,638-705
+  s_13a77941919011::t_79736df8aa3c43 706
+packages/frontend/editor-ui/src/features/shared/nodeCreator/composables/useActionsGeneration.ts
+  s_13a77941919011::t_7be972ed4fd9c2 23,37-59,185-189,219-223,275-286,324-330,333-343,354,357
+packages/frontend/editor-ui/src/app/stores/workflowDocument/useWorkflowDocumentRenderData.ts
+  s_13a77941919011::t_9f052f05b0a775 208-211
+packages/frontend/@n8n/i18n/src/index.test.ts
+  s_13a77941919011::t_9492647e236e02 460
+  s_13a77941919011::t_0486288ff08672 2-10,393-459,461-464
+  s_13a77941919011::t_c962273356b567 465
+packages/frontend/editor-ui/src/app/composables/useNodeHelpers.ts
+  s_13a77941919011::t_18cfdb2b46b6ed 14,1079-1091,1095-1115,1123-1146,1149-1157,1159-1175,1177,1182-1184
+  s_13a77941919011::t_36cd473fedc78d 1176
+  s_13a77941919011::t_faa0be69025ba7 1116-1122
+packages/frontend/editor-ui/src/features/shared/nodeCreator/components/ItemTypes/NodeItem.vue
+  s_13a77941919011::t_9f052f05b0a775 78,133-137
+packages/frontend/editor-ui/src/features/shared/toolConfig/NodeToolSettingsContent.vue
+  s_13a77941919011::t_e66950c978cc11 382,391,419-422
+PLAN-node-translations.md
+  s_13a77941919011::t_cf73c793d458ec 130-131,143-146,248-249,318-320
+  s_13a77941919011::t_1402da5e4ffc4b 255-259
+packages/frontend/editor-ui/src/features/shared/nodeCreator/components/NodeCreator.vue
+  s_13a77941919011::t_7be972ed4fd9c2 176-177
+  s_13a77941919011::t_7f917f326fb46f 4
+packages/frontend/editor-ui/src/features/credentials/components/CredentialEdit/CredentialConfig.vue
+  s_13a77941919011::t_9f052f05b0a775 16,146
+packages/frontend/editor-ui/src/features/ndv/settings/composables/useNodeSettingsParameters.ts
+  s_13a77941919011::t_f37403b8d8e5d0 142
+  s_13a77941919011::t_e66950c978cc11 141,143-144
+packages/frontend/editor-ui/src/app/composables/useNodeHelpers.test.ts
+  s_13a77941919011::t_bc1f6c934cbd3c 14,1763-1768,1770,1775-1805,1807-1867
+  s_13a77941919011::t_36cd473fedc78d 7,1769,1771-1774,1806
+  s_13a77941919011::t_29e3af67dab4d0 1868
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f8ea5438fadf01c8893b53e4b3bfa4e22ec4fc0f",
+  "prompts": {},
+  "humans": {
+    "h_c63dce324dfc7b": {
+      "author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  },
+  "sessions": {
+    "s_13a77941919011": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "728a1c2d-b767-439b-a5a4-3d1d8a7cca60",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  }
+}

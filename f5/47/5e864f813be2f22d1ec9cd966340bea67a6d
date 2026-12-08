@@ -1,0 +1,28 @@
+packages/@n8n/config/src/configs/workflows.config.ts
+  s_67bf16525e04e8::t_9b36502d94617e 120
+packages/cli/src/workflows/triggers/__tests__/leased-trigger-policy.test.ts
+  s_67bf16525e04e8::t_a3c1e8e9b4b058 121
+  s_67bf16525e04e8::t_34b6eada83be1c 16
+  s_67bf16525e04e8::t_a31568252495c4 89-96
+  s_67bf16525e04e8::t_4ed77ca9df624c 65-72
+packages/cli/src/workflows/triggers/leased-trigger-policy.ts
+  s_67bf16525e04e8::t_eb081a1e75ff87 44
+  s_67bf16525e04e8::t_cbe9d550aae633 45
+  s_67bf16525e04e8::t_078833ee9f163c 4,14-15,24,72-77,79
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f5475e864f813be2f22d1ec9cd966340bea67a6d",
+  "prompts": {},
+  "sessions": {
+    "s_67bf16525e04e8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a91a7675-04d7-47c2-a657-f4fcff4a8407",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

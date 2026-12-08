@@ -1,0 +1,19 @@
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.test.ts
+  s_4a94675777a841::t_de6b12208584f5 1970,1979,1986,2285,2393,2433
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "11eeba134f7d30dca644283aeff7859daffc47e1",
+  "prompts": {},
+  "sessions": {
+    "s_4a94675777a841": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "be66d2f6-4d47-45af-8252-274c2a3e4793",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}

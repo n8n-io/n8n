@@ -1,0 +1,23 @@
+packages/cli/src/workflows/triggers/__tests__/workflow-trigger-activator.test.ts
+  s_2832b2a6f3e91c::t_64bb7743952cf3 4-9,63,81,241-267
+packages/cli/src/workflows/triggers/non-webhook-trigger-registrar.ts
+  s_2832b2a6f3e91c::t_e4c3ea9d6ad6d2 77-81
+packages/cli/src/workflows/triggers/workflow-trigger-activator.ts
+  s_2832b2a6f3e91c::t_879703d0ca42bc 7,166,218-225,362-364,368
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "790c326274663bec23be07e5b19a890f952d5d28",
+  "prompts": {},
+  "sessions": {
+    "s_2832b2a6f3e91c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9003072b-9168-4b2e-8656-0ed25fa526a5",
+        "model": "unknown"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

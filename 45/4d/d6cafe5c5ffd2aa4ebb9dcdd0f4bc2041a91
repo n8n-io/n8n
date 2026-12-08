@@ -1,0 +1,9 @@
+.github/size-check-demo.txt
+  ai_agent 1-1100
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "454dd6cafe5c5ffd2aa4ebb9dcdd0f4bc2041a91",
+  "prompts": {}
+}

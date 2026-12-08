@@ -1,0 +1,20 @@
+packages/nodes-base/nodes/MySql/test/v2/mysql.integration.test.ts
+  s_70cc87deb8aebc::t_f7879b56ed6505 492
+  s_70cc87deb8aebc::t_6b7d92019f6006 493
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "911da4a9aff78aef7251f23cb955e3cf03e25ff5",
+  "prompts": {},
+  "sessions": {
+    "s_70cc87deb8aebc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ba002e84-1edd-46f8-8d21-340216c2ae7a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}

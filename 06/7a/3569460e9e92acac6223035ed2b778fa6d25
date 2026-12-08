@@ -1,0 +1,19 @@
+.claude/plugins/n8n/skills/dev-flow/SKILL.md
+  s_fdf4dbd3040bae::t_c7dffd7f428fd4 242-246
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "067a3569460e9e92acac6223035ed2b778fa6d25",
+  "prompts": {},
+  "sessions": {
+    "s_fdf4dbd3040bae": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d52564ce-9cab-4d1c-9230-e0bf5c7e5b56",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}

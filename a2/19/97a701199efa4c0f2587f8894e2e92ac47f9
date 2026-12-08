@@ -1,0 +1,49 @@
+packages/modules/code-sandbox/backend/src/__tests__/open-scopes.test.ts
+  s_0f471c5cbc0f1e::t_29603b40255656 1,22-27,29-30,32-34
+  s_0f471c5cbc0f1e::t_03b8db86435e52 13,15,17-18,20-21
+  s_0f471c5cbc0f1e::t_cf03e7e5ab8f94 14,16,19,35-36
+  s_0f471c5cbc0f1e::t_d824db8843eade 28,31
+packages/modules/code-sandbox/backend/src/__tests__/scope-client.test.ts
+  s_0f471c5cbc0f1e::t_605671dd705a9d 16-21,242-250,252-257
+  s_0f471c5cbc0f1e::t_088d906c2a5c04 382,393
+  s_0f471c5cbc0f1e::t_29603b40255656 8,404-435
+  s_0f471c5cbc0f1e::t_03b8db86435e52 222-225,228-234,236-237,239-241,305-314
+  s_0f471c5cbc0f1e::t_6c3d53a2f0e479 259-276,294-304
+  s_0f471c5cbc0f1e::t_05f5b2804c67e5 381,383-389,391-392,394-397
+  s_0f471c5cbc0f1e::t_afc2219bad1979 277-293,347-363
+  s_0f471c5cbc0f1e::t_1b7b269d02341b 390
+  s_0f471c5cbc0f1e::t_d824db8843eade 439-467
+  s_0f471c5cbc0f1e::t_d2acf8e9643c5d 251
+  s_0f471c5cbc0f1e::t_cf03e7e5ab8f94 221,226-227,235,238
+packages/modules/code-sandbox/backend/src/open-scopes.ts
+  s_0f471c5cbc0f1e::t_d8eb6e3a47320c 8,15-16,18-19,26,55,61,66,70-76
+  s_0f471c5cbc0f1e::t_49eee37d87dcee 9-14,29-33,35,42-45
+  s_0f471c5cbc0f1e::t_d824db8843eade 28,34,37-41,65
+  s_0f471c5cbc0f1e::t_5cb10a013206ec 1-7,17,21,46-54,56-57,69
+packages/modules/code-sandbox/backend/src/scope-client.ts
+  s_0f471c5cbc0f1e::t_d824db8843eade 126,190,196-204
+  s_0f471c5cbc0f1e::t_5cb10a013206ec 13,129-145,267-269
+  s_0f471c5cbc0f1e::t_afc2219bad1979 7,81-87,188,192-194
+  s_0f471c5cbc0f1e::t_49eee37d87dcee 104-112
+  s_0f471c5cbc0f1e::t_6792ef0c34f094 48,90-93,101,176,178
+  s_0f471c5cbc0f1e::t_85f41648cc9490 6
+  s_0f471c5cbc0f1e::t_6c3d53a2f0e479 47,78,95,100,128,172-175,177,179-187,189,191
+  s_0f471c5cbc0f1e::t_13243683daf75b 125,127
+  s_0f471c5cbc0f1e::t_605671dd705a9d 246-247
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "a21997a701199efa4c0f2587f8894e2e92ac47f9",
+  "prompts": {},
+  "sessions": {
+    "s_0f471c5cbc0f1e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1796a934-03c3-4240-b6a2-8d57242d22a6",
+        "model": "unknown"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,31 @@
+packages/cli/src/workflows/publication/__tests__/workflow-publication-applier-async-triggers.test.ts
+  s_91bf0efa0a720c::t_fbd12be273404f 385-393
+  s_91bf0efa0a720c::t_cf0e90a462c41c 492-506
+packages/cli/src/workflows/triggers/__tests__/workflow-trigger-activator.test.ts
+  s_91bf0efa0a720c::t_f606a96eb85871 218,2088,2100-2102,2105,2108-2109,2111-2114,2116-2121,2180-2181
+  s_91bf0efa0a720c::t_c2d09edf8c34fc 236,2082-2087,2089-2094,2177-2179,2182-2184
+packages/cli/src/workflows/publication/__tests__/workflow-publication-applier.test.ts
+  s_91bf0efa0a720c::t_a77f61215ec74e 899
+packages/cli/src/workflows/publication/workflow-publication-applier.ts
+  s_91bf0efa0a720c::t_eaf967d94670aa 186,200,205,239-243,578,586-591,624,635
+packages/cli/src/workflows/triggers/async-trigger-registrar.ts
+  s_91bf0efa0a720c::t_5223616b72578c 5,7,9
+packages/cli/src/workflows/triggers/workflow-trigger-activator.ts
+  s_91bf0efa0a720c::t_c60570c06e2940 184,286,312-315
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "df19f83568aa7b4dec82cb9beff90e87cd993cfe",
+  "prompts": {},
+  "sessions": {
+    "s_91bf0efa0a720c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa2e5bf6-2d89-422a-b88b-33db1d5c01e5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

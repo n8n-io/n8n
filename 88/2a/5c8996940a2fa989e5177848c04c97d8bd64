@@ -1,0 +1,59 @@
+packages/cli/src/executions/pre-execution-checks/credentials-permission-checker.ts
+  s_2832b2a6f3e91c::t_21ad07521fcb03 510-526
+  s_2832b2a6f3e91c::t_bf466b4768a57c 306,381
+  s_2832b2a6f3e91c::t_471e798645c5b0 2-8,13,89,315
+  s_2832b2a6f3e91c::t_898ba061dca1f0 431,438
+  s_2832b2a6f3e91c::t_a07a2f52174997 390
+packages/cli/src/active-workflow-manager.ts
+  s_2832b2a6f3e91c::t_d4ceb2eb4f94d3 5,817,821,837-842
+packages/@n8n/db/src/repositories/shared-workflow.repository.ts
+  s_2832b2a6f3e91c::t_772ae7090b8968 267-271
+packages/cli/src/executions/pre-execution-checks/__tests__/credentials-permission-checker.test.ts
+  s_2832b2a6f3e91c::t_eb1d4b5fa52816 7,43
+  s_2832b2a6f3e91c::t_8e8636304e207c 113,117,138,142,502,506,531,535,608,655,695,733,801,820,842,861,921,955,1366
+packages/@n8n/db/src/repositories/shared-credentials.repository.ts
+  s_2832b2a6f3e91c::t_80e0f8c7daee04 109,112
+packages/cli/src/services/project.service.ee.ts
+  s_2832b2a6f3e91c::t_61e43a4d64542b 362-363
+packages/cli/src/__tests__/active-workflow-manager.test.ts
+  s_2832b2a6f3e91c::t_5fcb4fb78ced21 432,451,469,600
+packages/@n8n/db/src/repositories/workflow.repository.ts
+  s_2832b2a6f3e91c::t_f5b6310a79d8ef 809-827
+  s_2832b2a6f3e91c::t_8f0b1e4f30c029 407-414
+packages/cli/src/workflows/workflow.service.ee.ts
+  s_2832b2a6f3e91c::t_178a2fa1ff273b 893-915,951-956
+  s_2832b2a6f3e91c::t_aa469bbe2bf3d5 10,70,74,158-159,830,957-958
+packages/cli/src/workflows/workflow.service.ts
+  s_2832b2a6f3e91c::t_53358d417f74c9 1724-1847,1853-1859,1861
+  s_2832b2a6f3e91c::t_4e2db941fbb7fd 7,44,140-147,258,1860
+packages/cli/test/integration/workflows/workflow-transfer-publication.test.ts
+  s_2832b2a6f3e91c::t_23e1eb127f2d95 1-272
+packages/cli/src/public-api/v1/controllers/workflows.public.controller.ts
+  s_2832b2a6f3e91c::t_2ac45c41e48c45 581,590-592
+packages/cli/src/workflows/__tests__/workflow.service.ee.test.ts
+  s_2832b2a6f3e91c::t_fe07a0dee68fa5 1,82-83
+packages/cli/src/workflows/__tests__/workflow.service.test.ts
+  s_2832b2a6f3e91c::t_effa141008a22a 156,548,1812,2666,2859,3209,3388,3582,3748,3859
+packages/cli/test/integration/workflows/workflow.service.ee.test.ts
+  s_2832b2a6f3e91c::t_51ded76db92631 1,50-51
+packages/cli/test/integration/workflows/workflow.service.test.ts
+  s_2832b2a6f3e91c::t_d11d49ea18f32e 154
+packages/cli/test/integration/workflows/workflows.controller.ee.test.ts
+  s_2832b2a6f3e91c::t_c5440376cf085c 33,2344-2350,2516,2640,3014
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "882a5c8996940a2fa989e5177848c04c97d8bd64",
+  "prompts": {},
+  "sessions": {
+    "s_2832b2a6f3e91c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9003072b-9168-4b2e-8656-0ed25fa526a5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

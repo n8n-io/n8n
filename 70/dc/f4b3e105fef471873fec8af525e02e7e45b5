@@ -1,0 +1,59 @@
+packages/cli/test/migration/1796219697237-add-service-account-owner-to-oauth-clients.test.ts
+  s_bc8c702bc683f3::t_2b26a0e02b6077 239
+  s_bc8c702bc683f3::t_696556295b28d9 113,115,177,204,219,222-223,225,232,244,264,266,270,280
+packages/cli/src/modules/oauth-server/database/entities/oauth-client.entity.ts
+  s_bc8c702bc683f3::t_e0d3694ebaf5c8 11,54-56
+packages/cli/src/modules/oauth-server/oauth-server.service.ts
+  s_bc8c702bc683f3::t_2b26a0e02b6077 100,841-843
+packages/cli/test/migration/1796219698000-create-service-account-client-credential-table.test.ts
+  s_bc8c702bc683f3::t_500f22c78e5849 1-237
+packages/@n8n/db/src/entities/index.ts
+  s_bc8c702bc683f3::t_bed952d5c76ae7 89,134,288
+packages/@n8n/db/src/migrations/common/1796219697237-AddServiceAccountOwnerToOAuthClients.ts
+  s_bc8c702bc683f3::t_68284d57c97d11 4,10-12,14-19,23,37,39-40,42,57,59,74-75
+packages/@n8n/backend-test-utils/src/test-db.ts
+  s_bc8c702bc683f3::t_c740281f3ff582 226
+packages/@n8n/db/src/migrations/common/1796219698000-CreateServiceAccountClientCredentialTable.ts
+  s_bc8c702bc683f3::t_2c2f2393aee5bf 1-17,19-21,25-33,37-56
+  s_bc8c702bc683f3::t_2b26a0e02b6077 18,22-24,34-36
+packages/cli/test/migration/1796219697887-create-oauth-client-credential-table.test.ts
+  s_bc8c702bc683f3::t_54e95eb7be6a73 42-44,72-73,171,199-200,246
+packages/@n8n/db/src/entities/service-account-client-credential.ts
+  s_bc8c702bc683f3::t_bed952d5c76ae7 1-35
+packages/@n8n/db/src/migrations/common/1796219697887-CreateOAuthClientCredentialTable.ts
+  s_bc8c702bc683f3::t_2b63dde35a5ed9 6-8,10-16,28-29
+packages/cli/src/modules/oauth-server/__tests__/oauth-client-credential.integration.test.ts
+  s_bc8c702bc683f3::t_d86c642199bdc7 3,7,19,22-24,34-45,74,79-85,92-93,96,98-99,104,122,127-128,145,147-149,151-169,172-176,179,182-188,190,193-200,202-212,214-219
+packages/cli/src/modules/oauth-server/database/entities/oauth-client-credential.entity.ts
+  s_bc8c702bc683f3::t_e0d3694ebaf5c8 37-41,43
+docs/generated/postgres-schema/public.oauth_client_credential.md
+  s_bc8c702bc683f3::t_2b7963f6ef780f 16,31,59
+docs/generated/postgres-schema/public.oauth_clients.md
+  s_bc8c702bc683f3::t_446bbdcee87b37 23,39,106
+docs/generated/postgres-schema/public.service_account_client_credential.md
+  s_bc8c702bc683f3::t_8e40a29feb2d04 1-81
+docs/generated/postgres-schema/public.service_account_details.md
+  s_bc8c702bc683f3::t_70781b5cdd6680 10,36,73-79,81
+docs/generated/postgres-schema/public.trusted_source.md
+  s_bc8c702bc683f3::t_d1d6531f8d9a15 13,53,74-75,77,80
+docs/generated/postgres-schema/public.user.md
+  s_bc8c702bc683f3::t_d4526ae6951288 501
+docs/generated/sqlite-schema/README.md
+  s_bc8c702bc683f3::t_2c54c058f2aa57 139,168,468-469,1877,2159-2167
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "70dcf4b3e105fef471873fec8af525e02e7e45b5",
+  "prompts": {},
+  "sessions": {
+    "s_bc8c702bc683f3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a087ce62-0d73-438b-beff-a537416206c9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    }
+  }
+}

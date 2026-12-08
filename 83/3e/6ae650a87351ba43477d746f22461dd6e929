@@ -1,0 +1,16 @@
+packages/cli/src/__tests__/workflow-runner.test.ts
+  h_8a472ace01776f 1638-1665
+packages/cli/src/workflow-runner.ts
+  h_8a472ace01776f 586-603
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "833e6ae650a87351ba43477d746f22461dd6e929",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

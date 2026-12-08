@@ -1,0 +1,21 @@
+packages/nodes-base/nodes/MySql/test/v2/operations.test.ts
+  s_70cc87deb8aebc::t_199a3a80e80ea3 1991-2013
+packages/nodes-base/nodes/MySql/test/v2/runQueries.test.ts
+  s_70cc87deb8aebc::t_eda4824c25911d 79-99
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "427980981b0f060663265d92ee777fc69912cedc",
+  "prompts": {},
+  "sessions": {
+    "s_70cc87deb8aebc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ba002e84-1edd-46f8-8d21-340216c2ae7a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}

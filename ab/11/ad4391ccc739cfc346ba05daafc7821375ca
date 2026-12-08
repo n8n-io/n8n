@@ -1,0 +1,68 @@
+.github/workflows/ci-pr-quality.yml
+  s_3c8193bb70fc0d::t_09f2339aca7283 47-79
+.github/workflows/test-visual-baseline.yml
+  s_3c8193bb70fc0d::t_e159e6cca2a554 67,69-74
+  s_3c8193bb70fc0d::t_4b01b49eeb7097 1-66,68,75-83
+.github/scripts/github-helpers.mjs
+  s_3c8193bb70fc0d::t_6ae95b3960cdb7 274-283
+  s_3c8193bb70fc0d::t_dbfe8bb9ecdbdd 271-273
+.github/scripts/package.json
+  s_3c8193bb70fc0d::t_663f4006da0948 9
+.github/scripts/visual/compare-visual.test.mjs
+  s_3c8193bb70fc0d::t_d6bc5bc133837c 16-18,57-60,136-139,145-148,156-159
+  s_3c8193bb70fc0d::t_f22c6dbf6e555c 1-15,19-56,61-135,140-144,149-155,160-209
+.github/scripts/visual/check-visual-approval.mjs
+  s_3c8193bb70fc0d::t_d6bc5bc133837c 102-103
+  s_3c8193bb70fc0d::t_8b36ce9eec0bc8 1-101,104-138
+packages/frontend/@n8n/design-system/AGENTS.md
+  s_3c8193bb70fc0d::t_0270f355467a56 376
+.github/workflows/test-visual-reusable.yml
+  s_3c8193bb70fc0d::t_a9fb88d1ccdd18 1-101
+.github/scripts/visual/visual-inputs-hash.test.mjs
+  s_3c8193bb70fc0d::t_d6bc5bc133837c 103-106
+  s_3c8193bb70fc0d::t_4cfc541e9f2d86 1-87,90-102,107-108
+  s_3c8193bb70fc0d::t_663f4006da0948 88-89
+.github/scripts/visual/visual-inputs-hash.mjs
+  s_3c8193bb70fc0d::t_ad0d898cfa8df3 1-9,11-36,39-40,45-47
+  s_3c8193bb70fc0d::t_8b36ce9eec0bc8 10
+  s_3c8193bb70fc0d::t_d6bc5bc133837c 41-43
+  s_3c8193bb70fc0d::t_06f386cfd77a31 37-38,44
+.github/scripts/visual/check-visual-approval.test.mjs
+  s_3c8193bb70fc0d::t_568510ddda2cf2 1-109
+.github/scripts/visual/find-visual-baseline.test.mjs
+  s_3c8193bb70fc0d::t_0d17f6f71d3cf3 1-95
+.github/WORKFLOWS.md
+  s_3c8193bb70fc0d::t_2a66e1fd1a4417 182,311,474-525,786,947,1008-1012
+packages/frontend/@n8n/design-system/README.md
+  s_3c8193bb70fc0d::t_0270f355467a56 216-241
+.github/scripts/quality/handle-visual-approval-label.test.mjs
+  s_3c8193bb70fc0d::t_d6bc5bc133837c 127-130
+  s_3c8193bb70fc0d::t_cf25f6cd3e7f40 1-126,131-160
+.github/scripts/quality/handle-visual-approval-label.mjs
+  s_3c8193bb70fc0d::t_f384a1844e4221 1-81,89-102
+  s_3c8193bb70fc0d::t_d6bc5bc133837c 82-88
+.github/scripts/visual/compare-visual.mjs
+  s_3c8193bb70fc0d::t_d8ee2cf7fd936f 1-62,65-101,105-151,156-213,219-234,239-240,244-288,291-317
+  s_3c8193bb70fc0d::t_d6bc5bc133837c 63-64,102-104,152-155,214-218,235-238,241-243,289-290
+.github/scripts/visual/find-visual-baseline.mjs
+  s_3c8193bb70fc0d::t_a3192bba49b770 1-8,12,14-75,77
+  s_3c8193bb70fc0d::t_8b36ce9eec0bc8 9-11,13,76
+.github/workflows/ci-pull-requests.yml
+  s_3c8193bb70fc0d::t_557cda8a7d5898 52,259-274,694-711,734
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ab11ad4391ccc739cfc346ba05daafc7821375ca",
+  "prompts": {},
+  "sessions": {
+    "s_3c8193bb70fc0d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0dbdd4fd-6994-4333-93cf-5a1e8e740105",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

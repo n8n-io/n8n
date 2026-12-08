@@ -1,0 +1,26 @@
+packages/modules/roles/frontend/src/project/ProjectRoleView.test.ts
+  s_a8fa5a52a5e5dd::t_af1d6a7e22c76b 2
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_a8fa5a52a5e5dd::t_42c5dad83d6c27 4463
+  s_a8fa5a52a5e5dd::t_b1aea9ec035eaf 4467
+  s_a8fa5a52a5e5dd::t_1b1bc3b934a4c4 4461
+packages/modules/roles/frontend/src/project/ProjectRoleView.vue
+  s_a8fa5a52a5e5dd::t_8409cd8a84431c 13
+  s_a8fa5a52a5e5dd::t_e2001a2942483d 33-34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "f12ce8f5ef10efd93f542c7a4aed2d78b61c46ff",
+  "prompts": {},
+  "sessions": {
+    "s_a8fa5a52a5e5dd": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "73347995-f6b5-4785-a291-887f030b376a",
+        "model": "grok-4.6"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}

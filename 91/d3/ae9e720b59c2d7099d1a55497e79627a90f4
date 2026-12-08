@@ -1,0 +1,23 @@
+packages/cli/src/modules/instance-ai/__tests__/instance-ai.service.test.ts
+  s_e2f44d7b3db6c9::t_809adc67d0d865 5290
+  s_e2f44d7b3db6c9::t_0ff45558fc1e2e 5291-5323
+  s_e2f44d7b3db6c9::t_a0bbc1c40274ad 597,732,5553,5664-5669,5688
+packages/cli/src/modules/instance-ai/instance-ai.service.ts
+  s_e2f44d7b3db6c9::t_b635c0f00de991 2589-2591
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "91d3ae9e720b59c2d7099d1a55497e79627a90f4",
+  "prompts": {},
+  "sessions": {
+    "s_e2f44d7b3db6c9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "35d06917-32c0-4c89-8cc3-c9f168c413cb",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}

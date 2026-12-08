@@ -1,0 +1,42 @@
+packages/frontend/editor-ui/src/features/settings/context/catalog/SkillCatalog.vue
+  s_bc27ac3adda411::t_229949eb6d5245 130-132,139,143-153,228
+  s_bc27ac3adda411::t_35ba7ccf7bf0d3 133-138,222-227
+  s_bc27ac3adda411::t_60ee0ba150a8da 140-142,236-238
+packages/frontend/editor-ui/src/features/settings/context/catalog/catalogSkillFiles.ts
+  ai_agent 1-69
+packages/frontend/editor-ui/src/features/settings/context/catalog/SkillCatalog.test.ts
+  s_bc27ac3adda411::t_60ee0ba150a8da 46-51
+  s_bc27ac3adda411::t_1549d1ef4abbfc 44-45,54
+packages/frontend/editor-ui/src/features/settings/context/catalog/README.md
+  ai_agent 3-9,11
+packages/frontend/editor-ui/src/features/settings/context/components/SkillSourceFilesView.vue
+  ai_agent 15,238,297-321
+packages/cli/src/modules/skills/services/skill-source.service.ts
+  ai_agent 181-197
+packages/frontend/editor-ui/src/features/settings/context/catalog/SkillCatalogDetail.vue
+  ai_agent 2-4,9,12,15,18,29-58,84-92,108-112,114-116,125,141-142,144,146-187,208,212,214-215,237,239-248,252-298
+packages/frontend/editor-ui/src/features/settings/context/views/SettingsSkillsView.test.ts
+  ai_agent 1726-1730,1869
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_bc27ac3adda411::t_229949eb6d5245 11603,11606,11609,11612,11615,11618,11621,11624,11627,11630,11633,11636,11639,11642,11645,11648,11651,11654,11657,11660,11663,11666,11668-11669,11676-11678
+packages/frontend/editor-ui/src/features/settings/context/catalog/SkillCatalogDetail.test.ts
+  ai_agent 5,11-20,26,28,30,32-41,45-78,85
+packages/frontend/editor-ui/src/features/settings/context/catalog/skillCatalog.ts
+  ai_agent 21,25,28,35,60,70,80,91,101,111,121,132,143-144,155,165,176,186,201,215,226,238,249,260,272,283,294
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "235841058360ff1b0ede303adc24233870ae582b",
+  "prompts": {},
+  "sessions": {
+    "s_bc27ac3adda411": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1e944-3dbf-7aa3-9124-352b45e22dd3",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Arvin Ansari <arvin.ansari@n8n.io>"
+    }
+  }
+}
