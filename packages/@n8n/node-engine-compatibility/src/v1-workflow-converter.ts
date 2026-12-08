@@ -88,17 +88,6 @@ export interface ConvertOptions {
 	 * converter writes it on the graph node. Absent, no node is idempotent.
 	 */
 	isIdempotent?: (node: INode) => boolean;
-	/**
-	 * Tells if the node types allow a sub-node connection. The converter has no
-	 * node types, so the caller supplies the answer. Absent, every connection is
-	 * allowed.
-	 */
-	isConnectionAllowed?: (connection: {
-		source: INode;
-		target: INode;
-		type: string;
-		index: number;
-	}) => boolean;
 }
 
 export class V1WorkflowConverter {
@@ -119,7 +108,7 @@ export class V1WorkflowConverter {
 		const roots = mainNodes.filter(
 			(node) => node.id !== trigger?.id && node.type !== SPLIT_IN_BATCHES_TYPE,
 		);
-		const subNodes = new SubNodeTrees(workflow, roots, options.isConnectionAllowed);
+		const subNodes = new SubNodeTrees(workflow, roots);
 
 		// In canvas order, top to bottom and then left to right, as v1 orders the
 		// branches it runs. Anything that reads the graph in node order sees the same order.
@@ -518,11 +507,7 @@ class SubNodeTrees {
 
 	private readonly spawnableByName = new Map<string, INode>();
 
-	constructor(
-		workflow: IWorkflowBase,
-		roots: INode[],
-		private readonly isConnectionAllowed: ConvertOptions['isConnectionAllowed'],
-	) {
+	constructor(workflow: IWorkflowBase, roots: INode[]) {
 		this.nodesByName = new Map(workflow.nodes.map((node) => [node.name, node]));
 
 		for (const [sourceName, connectionsByType] of Object.entries(workflow.connections)) {
@@ -579,7 +564,7 @@ class SubNodeTrees {
 				);
 			}
 
-			this.assertSupportedSubNode(source, target, type, index);
+			this.assertSupportedSubNode(source, target);
 			assertSupportedExecutionSettings(source);
 			if (type === NodeConnectionTypes.AiTool) this.spawnableByName.set(source.name, source);
 
@@ -597,7 +582,7 @@ class SubNodeTrees {
 		return tree;
 	}
 
-	private assertSupportedSubNode(source: INode, target: INode, type: string, index: number): void {
+	private assertSupportedSubNode(source: INode, target: INode): void {
 		if (isTriggerNodeType(source.type)) {
 			throw new UnsupportedWorkflowError(
 				`Node "${source.name}" is a trigger, so it cannot be a sub-node of "${target.name}".`,
@@ -611,11 +596,6 @@ class SubNodeTrees {
 		if (source.type === TOOL_WORKFLOW_TYPE) {
 			throw new UnsupportedWorkflowError(
 				`Node "${source.name}" is a Call n8n Workflow tool, which is not supported yet.`,
-			);
-		}
-		if (this.isConnectionAllowed?.({ source, target, type, index }) === false) {
-			throw new UnsupportedWorkflowError(
-				`Node "${source.name}" cannot connect to "${target.name}" with a "${type}" connection.`,
 			);
 		}
 	}

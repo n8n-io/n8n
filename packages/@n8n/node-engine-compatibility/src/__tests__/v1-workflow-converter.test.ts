@@ -8,7 +8,7 @@ import type {
 	IWorkflowBase,
 	NodeConnectionType,
 } from 'n8n-workflow';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import {
 	AmbiguousTriggerError,
@@ -1193,8 +1193,8 @@ describe('V1WorkflowConverter', () => {
 			type,
 			index,
 		});
-		const into = (target: INode, type: NodeConnectionType, index = 0): INodeConnections => ({
-			[type]: [[to(target, type, index)]],
+		const into = (target: INode, type: NodeConnectionType): INodeConnections => ({
+			[type]: [[to(target, type)]],
 		});
 
 		const baseConfig = (source: INode): V1NodeStepConfig => ({
@@ -1438,15 +1438,6 @@ describe('V1WorkflowConverter', () => {
 
 		const modelOnTwoIndexes = modelConnectedTo(0, 1);
 
-		const fallbackModel = subNode('Fallback Model', langchain('lmChatOpenAi'), 0, 200);
-		const withFallbackModel = workflow({
-			nodes: [...agentWithAllKinds.nodes, fallbackModel],
-			connections: {
-				...agentWithAllKinds.connections,
-				[fallbackModel.name]: into(agent, 'ai_languageModel', 1),
-			},
-		});
-
 		const withMissingSource = change(agentWithAllKinds, {}, { Ghost: into(agent, 'ai_tool') });
 
 		it('keeps a spawnable tool as a graph node without edges and puts every sub-node in the agent tree', () => {
@@ -1662,21 +1653,6 @@ describe('V1WorkflowConverter', () => {
 			);
 		});
 
-		it('passes source, target, type and index of each sub-node connection to the caller', () => {
-			const isConnectionAllowed = vi.fn(() => true);
-
-			const graph = converter.convert(withFallbackModel, undefined, { isConnectionAllowed });
-
-			expect(idsOf(graph)).toContain(calculator.id);
-			expect(isConnectionAllowed.mock.calls).toEqual([
-				[{ source: chatModel, target: agent, type: 'ai_languageModel', index: 0 }],
-				[{ source: memory, target: agent, type: 'ai_memory', index: 0 }],
-				[{ source: calculator, target: agent, type: 'ai_tool', index: 0 }],
-				[{ source: parser, target: agent, type: 'ai_outputParser', index: 0 }],
-				[{ source: fallbackModel, target: agent, type: 'ai_languageModel', index: 1 }],
-			]);
-		});
-
 		describe('rejections', () => {
 			const calculatorInMainFlow = {
 				[manualTrigger.name]: { main: [[main(agent.name), main(calculator.name)]] },
@@ -1689,7 +1665,6 @@ describe('V1WorkflowConverter', () => {
 				{
 					title: 'a node in the main flow that is also a sub-node of the agent',
 					input: change(agentWithAllKinds, {}, calculatorInMainFlow),
-					options: {},
 					error: UnsupportedConnectionTypeError,
 					message: `Node "${calculator.name}" ${connectionError}. A node in the main flow cannot also be a sub-node.`,
 				},
@@ -1700,28 +1675,24 @@ describe('V1WorkflowConverter', () => {
 						{ [calculator.name]: { retryOnFail: true } },
 						calculatorInMainFlow,
 					),
-					options: {},
 					error: UnsupportedConnectionTypeError,
 					message: `Node "${calculator.name}" ${connectionError}`,
 				},
 				{
 					title: 'a sub-node that is a trigger',
 					input: calculatorAs({ type: 'n8n-nodes-base.scheduleTrigger' }),
-					options: {},
 					error: UnsupportedWorkflowError,
 					message: `Node "${calculator.name}" is a trigger`,
 				},
 				{
 					title: 'a Call n8n Workflow tool',
 					input: calculatorAs({ type: langchain('toolWorkflow') }),
-					options: {},
 					error: UnsupportedWorkflowError,
 					message: `Node "${calculator.name}" is a Call n8n Workflow tool`,
 				},
 				{
 					title: 'a Split In Batches node used as a sub-node',
 					input: calculatorAs({ type: 'n8n-nodes-base.splitInBatches', typeVersion: 3 }),
-					options: {},
 					error: UnsupportedWorkflowError,
 					message: `Node "${calculator.name}" is a Split In Batches node, so it cannot be a sub-node of "${agent.name}".`,
 				},
@@ -1736,7 +1707,6 @@ describe('V1WorkflowConverter', () => {
 							},
 						},
 					),
-					options: {},
 					error: UnsupportedWorkflowError,
 					message: `The sub-nodes "${researchAgent.name}", "${researchTool.name}" connect to each other in a cycle`,
 				},
@@ -1751,16 +1721,8 @@ describe('V1WorkflowConverter', () => {
 							},
 						},
 					),
-					options: {},
 					error: UnsupportedWorkflowError,
 					message: `The sub-nodes "${researchTool.name}" connect to each other in a cycle`,
-				},
-				{
-					title: 'a connection type the caller does not allow',
-					input: agentWithAllKinds,
-					options: { isConnectionAllowed: ({ type }: { type: string }) => type !== 'ai_memory' },
-					error: UnsupportedWorkflowError,
-					message: `Node "${memory.name}" cannot connect to "${agent.name}" with a "ai_memory" connection.`,
 				},
 				{
 					title: 'a sub-node connection whose type differs from its key',
@@ -1771,12 +1733,11 @@ describe('V1WorkflowConverter', () => {
 							[chatModel.name]: { ai_tool: [[to(agent, 'ai_languageModel')]] },
 						},
 					),
-					options: {},
 					error: UnsupportedWorkflowError,
 					message: `Node "${chatModel.name}" has a "ai_languageModel" connection stored as "ai_tool"`,
 				},
-			])('rejects $title', ({ input, options, error, message }) => {
-				const convert = () => converter.convert(input, manualTrigger.name, options);
+			])('rejects $title', ({ input, error, message }) => {
+				const convert = () => converter.convert(input, manualTrigger.name);
 
 				expect(convert).toThrow(UnsupportedWorkflowError);
 				expect(convert).toThrow(error);
@@ -1793,7 +1754,6 @@ describe('V1WorkflowConverter', () => {
 			['a sub-node connection from a node that does not exist', withMissingSource],
 			['a sub-node on two input indexes', modelOnTwoIndexes],
 			['a sub-node on one input index twice and on a second one', modelConnectedTo(0, 0, 1)],
-			['an agent with a fallback model', withFallbackModel],
 			['a disabled agent in the main flow', disabledAgent],
 			...disabledCases,
 			...rootCases.map(
