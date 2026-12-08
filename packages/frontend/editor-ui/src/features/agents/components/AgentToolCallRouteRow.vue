@@ -18,9 +18,9 @@ import {
 import AgentToolCallRouteIcon from './AgentToolCallRouteIcon.vue';
 
 /**
- * One tool call of a test run. Collapsed, it shows the tool name and an icon for how
- * the call ran. Expanded, it explains why, and what to do next when the call was blocked.
- * Calls without a known route are not expandable.
+ * One tool call of a test run. Collapsed, it shows the tool name, plus a mark when the
+ * reply was made up. Expanded, it shows how the call ran, why, and what to do next when
+ * the call was blocked. Calls without a known route are not expandable.
  */
 const props = defineProps<{
 	call: AgentToolCallRouteItem;
@@ -37,6 +37,10 @@ const display = computed(() =>
 	simulation.value ? getToolCallDisplay(simulation.value) : undefined,
 );
 const canExpand = computed(() => display.value !== undefined);
+// A made-up reply isn't based on any data, so it stays marked while the row is closed.
+const showRouteIcon = computed(
+	() => isOpen.value || display.value?.variant === 'simulated_made_up',
+);
 
 const routeLabel = computed(() => (display.value ? i18n.baseText(display.value.labelKey) : ''));
 
@@ -82,7 +86,7 @@ const nextStep = computed(() =>
 						</span>
 						<N8nAiActivityStepChevron :open="isOpen" />
 					</span>
-					<template #suffix>
+					<template v-if="showRouteIcon" #suffix>
 						<AgentToolCallRouteIcon :simulation="simulation" />
 					</template>
 				</N8nAiActivityStepButton>

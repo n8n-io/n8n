@@ -237,10 +237,6 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 			expect(notice).not.toHaveTextContent('gmail_send');
 		});
 
-		expect(
-			container.querySelector('[data-testid="agent-test-run-changes-note"]'),
-		).toBeInTheDocument();
-
 		const newTestRunBtn = container.querySelector('[data-testid="agent-new-test-run-button"]');
 		expect(newTestRunBtn).toBeInTheDocument();
 		await fireEvent.click(newTestRunBtn!);
@@ -256,7 +252,7 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 		expect(emitted('new-test-run')).toHaveLength(1);
 	});
 
-	it('does not repeat the changes note under a custom empty state', async () => {
+	it('shows the tools notice under a custom empty state', async () => {
 		vi.mocked(getAgentTestRunTools).mockResolvedValue({
 			tools: [
 				{
@@ -298,9 +294,6 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 			expect(container.querySelector('[data-testid="agent-test-run-tools"]')).toBeInTheDocument();
 		});
 		expect(getByTestId('custom-empty-state')).toBeInTheDocument();
-		expect(
-			container.querySelector('[data-testid="agent-test-run-changes-note"]'),
-		).not.toBeInTheDocument();
 	});
 
 	it('does not start a new test run in a chat that the panel opened during the reset', async () => {

@@ -8,7 +8,7 @@ import { createComponentRenderer } from '@/__tests__/render';
 import type { ToolCall } from '@/features/ai/shared/agentsChat/types';
 
 import AgentHeldActionsTray from '../components/chatMode/AgentHeldActionsTray.vue';
-import AgentTestChatSubHeader from '../components/chatMode/AgentTestChatSubHeader.vue';
+import AgentTestChatSentStatus from '../components/chatMode/AgentTestChatSentStatus.vue';
 import AgentRunHeldActionsModal from '../components/chatMode/AgentRunHeldActionsModal.vue';
 import AgentTestRunEmptyState from '../components/chatMode/AgentTestRunEmptyState.vue';
 import {
@@ -623,27 +623,27 @@ describe('useAgentHeldActions', () => {
 	});
 });
 
-describe('AgentTestChatSubHeader', () => {
-	const renderSubHeader = createComponentRenderer(AgentTestChatSubHeader, {
+describe('AgentTestChatSentStatus', () => {
+	const renderSentStatus = createComponentRenderer(AgentTestChatSentStatus, {
 		pinia: createTestingPinia(),
 	});
 
-	it('shows the Test chat title without a status before a run', () => {
-		const { getByTestId, queryByTestId } = renderSubHeader({ props: { sentCount: 0 } });
-		expect(getByTestId('agent-test-chat-sub-header')).toHaveTextContent('Test chat');
+	it('shows nothing before a run', () => {
+		const { queryByTestId } = renderSentStatus({ props: { sentCount: 0 } });
 		expect(queryByTestId('agent-test-chat-sent-status')).not.toBeInTheDocument();
 	});
 
 	it('says how many actions were sent after a run', () => {
-		const { getByTestId } = renderSubHeader({ props: { sentCount: 4 } });
-		expect(getByTestId('agent-test-chat-sent-status')).toHaveTextContent(
-			'4 actions sent to your apps',
-		);
+		const { getByTestId } = renderSentStatus({ props: { sentCount: 4 } });
+		const status = getByTestId('agent-test-chat-sent-status');
+		expect(status).toHaveTextContent('4 sent');
+		expect(status).toHaveAttribute('aria-label', '4 actions sent to your apps');
 	});
 
 	it('uses the singular for one action', () => {
-		const { getByTestId } = renderSubHeader({ props: { sentCount: 1 } });
-		expect(getByTestId('agent-test-chat-sent-status')).toHaveTextContent(
+		const { getByTestId } = renderSentStatus({ props: { sentCount: 1 } });
+		expect(getByTestId('agent-test-chat-sent-status')).toHaveAttribute(
+			'aria-label',
 			'1 action sent to your apps',
 		);
 	});

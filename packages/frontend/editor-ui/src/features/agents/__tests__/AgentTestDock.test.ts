@@ -199,13 +199,12 @@ describe('AgentTestDock', () => {
 		expect(wrapper.emitted('close')).toEqual([[]]);
 	});
 
-	it('renders the sub-header between the header and the chat', () => {
+	it('renders header actions inside the header, with no band under it', () => {
 		const wrapper = mountDock({}, undefined, {
-			'sub-header': '<div data-testid="dock-sub-header">Test chat</div>',
+			'header-actions': '<span data-testid="dock-header-status">2 sent</span>',
 		});
-		const html = wrapper.html();
-		expect(wrapper.get('[data-testid="dock-sub-header"]').text()).toBe('Test chat');
-		expect(html.indexOf('agent-preview-dock-header')).toBeLessThan(html.indexOf('dock-sub-header'));
+		const header = wrapper.get('[data-testid="agent-preview-dock-header"]');
+		expect(header.get('[data-testid="dock-header-status"]').text()).toBe('2 sent');
 	});
 
 	it('keeps inline test chat in the shared column regardless of the saved dock layout', () => {
