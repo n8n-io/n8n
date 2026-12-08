@@ -10,17 +10,16 @@ import type { NewCredentialsModal } from '@/Interface';
 
 import {
 	N8nButton,
+	N8nCombobox2,
 	N8nDialog,
 	N8nDialogBody,
 	N8nDialogDescription,
 	N8nDialogFooter,
 	N8nDialogHeader,
 	N8nDialogTitle,
-	N8nIcon,
 	N8nSpinner,
 	N8nText,
 } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import { useInstanceAiCredentialHelp } from '@/features/ai/instanceAi/composables/useInstanceAiCredentialHelp';
 import {
@@ -43,9 +42,26 @@ const externalHooks = useExternalHooks();
 const telemetry = useTelemetry();
 const i18n = useI18n();
 
+type ComboboxHandle = {
+	focusOnInput?: () => void;
+	blur?: () => void;
+	anchorRef?: { $el?: unknown };
+};
+
 const selected = ref('');
 const loading = ref(true);
-const selectRef = ref<HTMLSelectElement>();
+const selectRef = ref<ComboboxHandle>();
+
+function blurSelect() {
+	const select = selectRef.value;
+	if (!select) return;
+	if (typeof select.blur === 'function') {
+		select.blur();
+		return;
+	}
+	const root = select.anchorRef?.$el;
+	if (root instanceof HTMLElement) root.querySelector('input')?.blur();
+}
 
 const credentialsStore = useCredentialsStore();
 const uiStore = useUIStore();
@@ -59,7 +75,7 @@ const {
 	isOpen: isContactAdminOpen,
 	state: contactAdmin,
 	request: requestContactAdmin,
-} = useContactAdminDialog(() => selectRef.value?.blur());
+} = useContactAdminDialog(blurSelect);
 // The select mounts every option while closed, so the row popovers mount on the first open only.
 const hasListOpened = ref(false);
 
@@ -86,9 +102,7 @@ watch(isListLoading, (isLoading) => {
 	if (isLoading) return;
 
 	setTimeout(() => {
-		if (selectRef.value) {
-			selectRef.value.focus();
-		}
+		selectRef.value?.focusOnInput?.();
 	}, 0);
 });
 
@@ -134,20 +148,37 @@ const selectableCredentialTypes = computed(() =>
 );
 
 function filterCredentials(query: string) {
+	const selectedLabel = credentialsStore.getCredentialTypeByName(selected.value)?.displayName;
+	// The field writes the chosen label back into the input after close. Ignore it.
+	if (selectedLabel && query === selectedLabel) {
+		searchQuery.value = '';
+		return;
+	}
 	searchQuery.value = query;
 }
 
 function onVisibleChange(visible: boolean) {
-	if (visible) {
-		hasListOpened.value = true;
-	} else {
-		searchQuery.value = '';
-	}
+	if (visible) hasListOpened.value = true;
+	searchQuery.value = '';
 }
 
-function onSelect(type: string) {
+const credentialTypeItems = computed(() =>
+	selectableCredentialTypes.value.map(({ type, restricted }) => ({
+		value: type.name,
+		label: type.displayName,
+		disabled: Boolean(restricted?.blocked),
+	})),
+);
+
+function restrictedCopy(name: string) {
+	return (
+		selectableCredentialTypes.value.find((option) => option.type.name === name)?.restricted ?? null
+	);
+}
+
+function onSelect(type: string | string[] | undefined) {
 	// Enter still selects a highlighted row that became restricted after the list opened.
-	if (getCredentialTypeRestriction(type)) return;
+	if (typeof type !== 'string' || getCredentialTypeRestriction(type)) return;
 	selected.value = type;
 }
 
@@ -208,53 +239,58 @@ function openCredentialType() {
 					<N8nDialogDescription>
 						{{ i18n.baseText('credentialSelectModal.selectAnAppOrServiceToConnectTo') }}
 					</N8nDialogDescription>
-					<N8nSelect
+					<N8nCombobox2
 						ref="selectRef"
-						filterable
-						default-first-option
+						open-on-click
+						ignore-filter
+						icon="search"
 						:placeholder="i18n.baseText('credentialSelectModal.searchForApp')"
 						size="xlarge"
-						:model-value="selected"
-						:filter-method="filterCredentials"
+						:model-value="selected || undefined"
+						:items="credentialTypeItems"
 						data-test-id="new-credential-type-select"
 						@update:model-value="onSelect"
-						@visible-change="onVisibleChange"
+						@update:open="onVisibleChange"
+						@update:search-term="filterCredentials"
+						@keydown.stop
 					>
-						<template #prefix>
-							<N8nIcon icon="search" />
-						</template>
 						<!-- A press on a disabled row would move the focus out of the search input, so typing would stop filtering. -->
-						<N8nOption
-							v-for="{ type: credential, restricted } in selectableCredentialTypes"
-							:key="credential.name"
-							:value="credential.name"
-							:label="credential.displayName"
-							:disabled="restricted?.blocked"
-							filterable
-							data-test-id="new-credential-type-select-option"
-							@mousedown="(event: MouseEvent) => restricted?.blocked && event.preventDefault()"
-						>
-							<div v-if="restricted" :class="$style.restrictedOption">
-								<span :class="$style.restrictedName">{{ credential.displayName }}</span>
-								<span :class="$style.restrictedScope">
-									<N8nText size="small" color="text-light">{{ restricted.scopeLabel }}</N8nText>
-									<CredentialTypeRestrictedMarker
-										telemetry-source="credential_select_modal"
-										v-if="hasListOpened"
-										:name="credential.displayName"
-										:restriction="restricted.restriction"
-										:kind="restricted.kind"
-										:scope-label="restricted.popoverScopeLabel"
-										:description="restricted.description"
-										@contact-admin="
-											(audience) =>
-												requestContactAdmin(restricted.contactSubject, audience, restricted.kind)
-										"
-									/>
-								</span>
+						<template #item-label="{ item }">
+							<div
+								data-credential-option
+								data-test-id="new-credential-type-select-option"
+								:data-name="item.value"
+								:data-disabled="item.disabled ? 'true' : 'false'"
+								@mousedown="(event: MouseEvent) => item.disabled && event.preventDefault()"
+							>
+								<div v-if="restrictedCopy(item.value)" :class="$style.restrictedOption">
+									<span :class="$style.restrictedName">{{ item.label }}</span>
+									<span :class="$style.restrictedScope">
+										<N8nText size="small" color="text-light">
+											{{ restrictedCopy(item.value)?.scopeLabel }}
+										</N8nText>
+										<CredentialTypeRestrictedMarker
+											v-if="hasListOpened"
+											telemetry-source="credential_select_modal"
+											:name="item.label"
+											:restriction="restrictedCopy(item.value)!.restriction"
+											:kind="restrictedCopy(item.value)!.kind"
+											:scope-label="restrictedCopy(item.value)?.popoverScopeLabel"
+											:description="restrictedCopy(item.value)?.description"
+											@contact-admin="
+												(audience) => {
+													const restricted = restrictedCopy(item.value);
+													if (!restricted) return;
+													requestContactAdmin(restricted.contactSubject, audience, restricted.kind);
+												}
+											"
+										/>
+									</span>
+								</div>
+								<template v-else>{{ item.label }}</template>
 							</div>
-						</N8nOption>
-					</N8nSelect>
+						</template>
+					</N8nCombobox2>
 					<ContactAdminModal
 						telemetry-source="credential_select_modal"
 						v-model:open="isContactAdminOpen"

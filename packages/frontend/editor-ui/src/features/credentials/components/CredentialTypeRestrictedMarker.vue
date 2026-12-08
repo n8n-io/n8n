@@ -26,11 +26,12 @@ const props = withDefaults(
 const emit = defineEmits<{ contactAdmin: [audience: ContactAudience] }>();
 
 const rootRef = useTemplateRef<HTMLElement>('rootRef');
-// The popover opens on hover of the whole option row, which the option slot does not hand over.
+// The popover opens on hover of the whole option row. The option slot does not hand that row over.
 const anchor = computed(() =>
 	props.placement === 'field'
 		? (rootRef.value ?? undefined)
-		: (rootRef.value?.closest<HTMLElement>('.el-select-dropdown__item') ?? undefined),
+		: (rootRef.value?.closest<HTMLElement>('[data-credential-option], .el-select-dropdown__item') ??
+			undefined),
 );
 </script>
 

@@ -1,4 +1,4 @@
-import { N8nSelect } from '@n8n/design-system/legacy';
+import { N8nCombobox2 } from '@n8n/design-system';
 import { createTestingPinia } from '@pinia/testing';
 import { mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
@@ -34,27 +34,29 @@ function renderComponent() {
 describe('CredentialsDropdown', () => {
 	it('resets the filter when the dropdown closes so the managed row shows on reopen', async () => {
 		const wrapper = renderComponent();
-		const select = wrapper.findComponent(N8nSelect);
+		const select = wrapper.findComponent(N8nCombobox2);
 
+		select.vm.$emit('update:open', true);
+		await nextTick();
 		// Managed row is visible with no filter.
 		expect(wrapper.find(`[data-test-id="${managedTestId}"]`).exists()).toBe(true);
 
 		// A non-matching filter hides the managed row.
-		const filterMethod = select.props('filterMethod') as (query: string) => void;
-		filterMethod('zzz');
+		select.vm.$emit('update:searchTerm', 'zzz');
 		await nextTick();
 		expect(wrapper.find(`[data-test-id="${managedTestId}"]`).exists()).toBe(false);
 
 		// Closing the dropdown must clear the leftover filter.
-		select.vm.$emit('visible-change', false);
+		select.vm.$emit('update:open', false);
+		await nextTick();
+		select.vm.$emit('update:open', true);
 		await nextTick();
 		expect(wrapper.find(`[data-test-id="${managedTestId}"]`).exists()).toBe(true);
 	});
 
 	it('reserves room for the key icon only while a credential is selected', async () => {
 		const wrapper = renderComponent();
-		const select = wrapper.findComponent(N8nSelect);
-		const hasIconClass = () => select.classes().some((c) => c.includes('selectWithIcon'));
+		const hasIconClass = () => wrapper.find('[class*="selectWithIcon"]').exists();
 		expect(hasIconClass()).toBe(false);
 
 		await wrapper.setProps({ selectedCredentialId: CREDENTIAL_OPTION.id });

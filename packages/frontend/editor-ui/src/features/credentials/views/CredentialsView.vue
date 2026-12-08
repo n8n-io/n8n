@@ -45,8 +45,7 @@ import {
 	type CredentialTypeUsabilityReason,
 } from '../composables/useCredentialTypeUsability';
 
-import { N8nCheckbox, N8nInputLabel } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { N8nCheckbox, N8nCombobox2, N8nInputLabel, N8nSelect2 } from '@n8n/design-system';
 const props = defineProps<{
 	credentialId?: string;
 }>();
@@ -163,6 +162,34 @@ function restrictionOf(credential: ICredentialsResponse) {
 }
 
 const allCredentialTypes = computed<ICredentialType[]>(() => credentialsStore.allCredentialTypes);
+
+const credentialTypeItems = computed(() =>
+	allCredentialTypes.value.map((credentialType) => ({
+		value: credentialType.name,
+		label: credentialType.displayName,
+	})),
+);
+
+const selectedCredentialTypes = computed(() => {
+	const type = filters.value.type;
+	if (Array.isArray(type))
+		return type.filter((entry): entry is string => typeof entry === 'string');
+	if (typeof type === 'string' && type) return [type];
+	return [];
+});
+
+const secretStoreItems = computed(() => {
+	const value = filters.value.externalSecretsStore;
+	if (!value) return [];
+	return [{ value, label: value }];
+});
+
+function onCredentialTypeFilter(
+	setKeyValue: (key: string, value: string[]) => void,
+	value: string | string[] | undefined,
+) {
+	setKeyValue('type', Array.isArray(value) ? value : []);
+}
 
 const credentialTypesById = computed<ICredentialTypeMap>(
 	() => credentialsStore.credentialTypesById,
@@ -412,23 +439,16 @@ onMounted(() => {
 					color="text-base"
 					class="mb-3xs"
 				/>
-				<N8nSelect
-					ref="typeInput"
-					:model-value="filters.type"
-					size="medium"
+				<N8nCombobox2
+					:model-value="selectedCredentialTypes"
+					:items="credentialTypeItems"
 					multiple
-					filterable
+					open-on-click
+					size="medium"
 					data-test-id="credential-filter-type"
-					:class="$style['type-input']"
-					@update:model-value="setKeyValue('type', $event)"
-				>
-					<N8nOption
-						v-for="credentialType in allCredentialTypes"
-						:key="credentialType.name"
-						:value="credentialType.name"
-						:label="credentialType.displayName"
-					/>
-				</N8nSelect>
+					:content-class="$style.typeMenu"
+					@update:model-value="onCredentialTypeFilter(setKeyValue, $event)"
+				/>
 			</div>
 			<div class="mb-s">
 				<N8nInputLabel
@@ -468,15 +488,14 @@ onMounted(() => {
 					color="text-base"
 					class="mb-3xs"
 				/>
-				<N8nSelect
+				<N8nSelect2
 					:model-value="filters.externalSecretsStore"
+					:items="secretStoreItems"
 					size="medium"
 					disabled
 					data-test-id="credential-filter-secret-store"
-					:class="$style['type-input']"
-				>
-					<N8nOption :value="filters.externalSecretsStore" :label="filters.externalSecretsStore" />
-				</N8nSelect>
+					:content-class="$style.typeMenu"
+				/>
 			</div>
 		</template>
 		<template #empty>
@@ -499,8 +518,8 @@ onMounted(() => {
 </template>
 
 <style lang="scss" module>
-.type-input {
-	--select--dropdown--max-width: 265px;
+.typeMenu {
+	max-width: 265px;
 }
 
 .sidebarContainer ul {

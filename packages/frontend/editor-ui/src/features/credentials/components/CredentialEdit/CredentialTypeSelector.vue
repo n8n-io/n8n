@@ -1,8 +1,14 @@
 <script setup lang="ts">
 import { useI18n } from '@n8n/i18n';
-import { N8nIcon, N8nLink, N8nPreviewBadge, N8nText, N8nTooltip } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
-import { computed } from 'vue';
+import {
+	N8nIcon,
+	N8nLink,
+	N8nCombobox2,
+	N8nPreviewBadge,
+	N8nText,
+	N8nTooltip,
+} from '@n8n/design-system';
+import { computed, ref } from 'vue';
 import { END_USER_CREDENTIALS_DOCS_URL } from '@/app/constants';
 
 const props = withDefaults(
@@ -49,7 +55,33 @@ const options = computed(() => [
 	},
 ]);
 
-function onSelect(value: string): void {
+const typeItems = computed(() =>
+	options.value.map((option) => ({
+		value: option.value,
+		label: option.title,
+		icon: option.icon,
+	})),
+);
+
+function optionByValue(value: string) {
+	return options.value.find((option) => option.value === value);
+}
+
+type ComboboxHandle = { focusOnInput?: () => void };
+const selectRef = ref<ComboboxHandle>();
+
+function focusSelect(event: MouseEvent) {
+	const target = event.target;
+	if (!(target instanceof Element) || target.closest('[role="option"]')) return;
+	selectRef.value?.focusOnInput?.();
+}
+
+function onTypeChange(value: string | string[] | undefined): void {
+	if (value !== 'fixed' && value !== 'endUser') return;
+	onSelect(value);
+}
+
+function onSelect(value: 'fixed' | 'endUser'): void {
 	const asBoolean = value === 'endUser';
 	if (asBoolean === props.modelValue) return;
 	emit('update:modelValue', asBoolean);
@@ -80,36 +112,36 @@ function onSelect(value: string): void {
 			<template #content>
 				{{ i18n.baseText('credentialEdit.credentialConfig.credentialType.disabledTooltip') }}
 			</template>
-			<N8nSelect
+			<N8nCombobox2
+				ref="selectRef"
 				:model-value="selected"
+				:items="typeItems"
 				:disabled="disabled"
-				size="large"
 				:teleported="false"
-				:popper-class="$style.popper"
+				ignore-filter
+				open-on-click
+				size="large"
+				:aria-label="i18n.baseText('credentialEdit.credentialConfig.credentialType.title')"
 				data-test-id="credential-type-select"
-				@update:model-value="onSelect"
+				@click="focusSelect"
+				@update:model-value="onTypeChange"
 			>
-				<template #prefix>
-					<N8nIcon :icon="options.find((o) => o.value === selected)?.icon ?? 'key-round'" />
+				<template #item-leading="{ item, ui }">
+					<N8nIcon
+						:class="ui.class"
+						:icon="optionByValue(item.value)?.icon ?? 'key-round'"
+						size="small"
+					/>
 				</template>
-				<N8nOption
-					v-for="option in options"
-					:key="option.value"
-					:value="option.value"
-					:label="option.title"
-					:data-test-id="`credential-type-option-${option.value}`"
-				>
-					<div :class="$style.option">
-						<div :class="$style.optionTitle">
-							<N8nIcon :icon="option.icon" size="small" />
-							<N8nText size="medium" :bold="true">{{ option.title }}</N8nText>
-						</div>
+				<template #item-label="{ item }">
+					<div :class="$style.option" :data-test-id="`credential-type-option-${item.value}`">
+						<N8nText size="medium" :bold="true">{{ item.label }}</N8nText>
 						<N8nText size="small" color="text-light" :class="$style.optionSubtitle">
-							{{ option.subtitle }}
+							{{ optionByValue(item.value)?.subtitle }}
 						</N8nText>
 					</div>
-				</N8nOption>
-			</N8nSelect>
+				</template>
+			</N8nCombobox2>
 		</N8nTooltip>
 	</div>
 </template>
@@ -128,27 +160,10 @@ function onSelect(value: string): void {
 	gap: var(--spacing--3xs);
 }
 
-.popper {
-	// Give the two-line options room to breathe.
-	:global(.el-select-dropdown__item) {
-		height: auto;
-		line-height: var(--line-height--md);
-		padding-top: var(--spacing--2xs);
-		padding-bottom: var(--spacing--2xs);
-	}
-}
-
 .option {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--4xs);
-	min-width: 0;
-}
-
-.optionTitle {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--3xs);
 	min-width: 0;
 }
 

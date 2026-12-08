@@ -100,6 +100,19 @@ Set a token on the dropdown content, or on an ancestor of the portaled menu, to 
 - `--n8n-select--content-min-width` Minimum width of the menu. | `trigger`: the trigger width. `content`: `--spacing--4xl`
 - `--n8n-select--content-max-width` Maximum width of the menu. | `trigger`: the trigger width. `content`: `none`
 
+**Trigger tokens**
+
+Set a token on the trigger. `class` on `N8nSelect2` lands on the trigger.
+
+- `--n8n-select--trigger-width` Width of the trigger. Default: `100%`
+- `--n8n-select--trigger-max-width` Maximum width of the trigger. Default: `none`
+- `--n8n-select--trigger-height` Height of the trigger. Default: `auto`
+- `--n8n-select--trigger-min-height` Minimum height of the trigger. Default: the input height for `size`
+
+**Footer token**
+
+Set `--select-footer--border-top` on the dropdown content to change the divider above the footer. Default: `var(--border)`.
+
 **UI Props**
 
 - `size?`: `'mini' | 'small' | 'medium' | 'large' | 'xlarge'` | `default: 'small'` (matches `N8nInput`)

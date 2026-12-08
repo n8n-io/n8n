@@ -17,8 +17,8 @@ import {
 	SCOPE_LABEL_KEY,
 } from '@n8n/frontend-module-type-availability-policies';
 
-import { N8nText } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { N8nCombobox2, N8nText } from '@n8n/design-system';
+import { filterByPrefix } from '@n8n/utils/search/prefix-search';
 type Props = {
 	activeCredentialType: string;
 	parameter: INodeProperties;
@@ -42,13 +42,31 @@ const credentialsStore = useCredentialsStore();
 
 const i18n = useI18n();
 
-const innerSelectRef = ref<InstanceType<typeof N8nSelect>>();
+type ComboboxHandle = {
+	focusOnInput?: () => void;
+	blur?: () => void;
+	anchorRef?: { $el?: unknown };
+};
+
+const innerSelectRef = ref<ComboboxHandle>();
 const fieldMarkerRef = useTemplateRef<HTMLElement>('fieldMarkerRef');
+
+function blurSelect() {
+	const select = innerSelectRef.value;
+	if (!select) return;
+	if (typeof select.blur === 'function') {
+		select.blur();
+		return;
+	}
+	const root = select.anchorRef?.$el;
+	if (root instanceof HTMLElement) root.querySelector('input')?.blur();
+}
+
 const {
 	isOpen: isContactAdminOpen,
 	state: contactAdmin,
 	request: requestContactAdmin,
-} = useContactAdminDialog(() => innerSelectRef.value?.blur());
+} = useContactAdminDialog(blurSelect);
 // The select mounts every option while closed, so the row popovers mount on the first open only.
 // They stay mounted: the select closes on the release in a popover, before its click arrives.
 const hasListOpened = ref(false);
@@ -103,16 +121,62 @@ function scopeLabel(restriction: CredentialTypeAvailability): string {
 	);
 }
 
-function onSelect(value: string) {
+function restrictionFor(value: string) {
+	return (
+		credentialTypeOptions.value.find((option) => option.type.name === value)?.restriction ?? null
+	);
+}
+
+const searchQuery = ref('');
+
+/** Bind the type name. Fall back to the display text when no type matches it. */
+const selectedTypeName = computed(() => {
+	const match = credentialTypeOptions.value.find(
+		({ type }) => type.displayName === props.displayValue,
+	);
+	return match?.type.name ?? (props.displayValue || undefined);
+});
+
+const credentialTypeItems = computed(() => {
+	const matched = filterByPrefix(
+		credentialTypeOptions.value,
+		searchQuery.value,
+		({ type }) => type.displayName,
+	);
+	// Keep usable types ahead of restricted types after the prefix sort.
+	const ordered = [
+		...matched.filter((option) => !option.restriction),
+		...matched.filter((option) => option.restriction),
+	];
+	return ordered.map(({ type, restriction }) => ({
+		value: type.name,
+		label: type.displayName,
+		disabled: restriction !== null,
+	}));
+});
+
+function onSearchTerm(query: string) {
+	// The field writes the chosen label back into the input. That is not a search.
+	if (props.displayValue && query === props.displayValue) {
+		searchQuery.value = '';
+		return;
+	}
+	searchQuery.value = query;
+}
+
+function onSelect(value: string | string[] | undefined) {
 	// Enter still selects a highlighted row that became restricted after the list opened.
-	if (getCredentialTypeRestriction(value)) return;
+	if (typeof value !== 'string' || getCredentialTypeRestriction(value)) return;
 	emit('update:modelValue', value);
 }
 
+function onOpenChange(open: boolean) {
+	if (open) hasListOpened.value = true;
+	searchQuery.value = '';
+}
+
 function focus() {
-	if (innerSelectRef.value) {
-		innerSelectRef.value.focus();
-	}
+	innerSelectRef.value?.focusOnInput?.();
 }
 
 function isSupported(name: string): boolean {
@@ -133,52 +197,57 @@ defineExpose({ focus });
 <template>
 	<div>
 		<div :class="$style['parameter-value-container']">
-			<N8nSelect
+			<N8nCombobox2
 				ref="innerSelectRef"
 				:size="inputSize"
-				filterable
-				:model-value="displayValue"
+				open-on-click
+				ignore-filter
+				:model-value="selectedTypeName"
+				:items="credentialTypeItems"
 				:placeholder="i18n.baseText('parameterInput.select')"
 				:title="displayTitle"
 				:disabled="isReadOnly"
 				data-test-id="credential-select"
 				@update:model-value="onSelect"
+				@update:open="onOpenChange"
+				@update:search-term="onSearchTerm"
 				@keydown.stop
-				@focus="emit('setFocus')"
-				@blur="emit('onBlur')"
-				@visible-change="(visible: boolean) => visible && (hasListOpened = true)"
+				@focusin="emit('setFocus')"
+				@focusout="emit('onBlur')"
 			>
 				<!-- A press on a disabled row would move the focus out of the search input, so typing would stop filtering. -->
-				<N8nOption
-					v-for="{ type: credType, restriction } in credentialTypeOptions"
-					:key="credType.name"
-					:value="credType.name"
-					:label="credType.displayName"
-					:disabled="restriction !== null"
-					data-test-id="credential-select-option"
-					:data-credential-name="credType.name"
-					@mousedown="(event: MouseEvent) => restriction && event.preventDefault()"
-				>
-					<div v-if="restriction" :class="$style.restrictedOption">
-						<span :class="$style.restrictedName">{{ credType.displayName }}</span>
-						<span :class="$style.restrictedScope">
-							<N8nText size="small" color="text-light">{{ scopeLabel(restriction) }}</N8nText>
-							<CredentialTypeRestrictedMarker
-								telemetry-source="credential_select"
-								v-if="hasListOpened"
-								:name="credType.displayName"
-								:restriction="restriction"
-								@contact-admin="(audience) => requestContactAdmin(credType.displayName, audience)"
-							/>
-						</span>
-					</div>
-					<div v-else class="list-option">
-						<div class="option-headline">
-							{{ credType.displayName }}
+				<template #item-label="{ item }">
+					<div
+						data-credential-option
+						data-test-id="credential-select-option"
+						:data-credential-name="item.value"
+						:data-label="item.label"
+						:data-disabled="item.disabled ? 'true' : 'false'"
+						@mousedown="(event: MouseEvent) => item.disabled && event.preventDefault()"
+					>
+						<div v-if="restrictionFor(item.value)" :class="$style.restrictedOption">
+							<span :class="$style.restrictedName">{{ item.label }}</span>
+							<span :class="$style.restrictedScope">
+								<N8nText size="small" color="text-light">
+									{{ scopeLabel(restrictionFor(item.value)!) }}
+								</N8nText>
+								<CredentialTypeRestrictedMarker
+									telemetry-source="credential_select"
+									v-if="hasListOpened"
+									:name="item.label"
+									:restriction="restrictionFor(item.value)!"
+									@contact-admin="(audience) => requestContactAdmin(item.label, audience)"
+								/>
+							</span>
+						</div>
+						<div v-else class="list-option">
+							<div class="option-headline">
+								{{ item.label }}
+							</div>
 						</div>
 					</div>
-				</N8nOption>
-			</N8nSelect>
+				</template>
+			</N8nCombobox2>
 			<span
 				v-if="selectedRestriction"
 				ref="fieldMarkerRef"

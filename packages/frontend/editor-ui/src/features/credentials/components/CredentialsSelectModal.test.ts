@@ -56,39 +56,23 @@ vi.mock('@n8n/design-system', async () => {
 			emits: ['click'],
 			template: '<button :disabled="disabled" @click="$emit(\'click\')">{{ label }}</button>',
 		}),
-		N8nIcon: defineComponent({ template: '<i />' }),
 		N8nText: defineComponent({ template: '<span><slot /></span>' }),
-	};
-});
-
-vi.mock('@n8n/design-system/legacy', async () => {
-	const { defineComponent } = await import('vue');
-
-	return {
-		N8nSelect: defineComponent({
-			name: 'N8nSelect',
+		N8nCombobox2: defineComponent({
+			name: 'N8nCombobox2',
 			props: {
 				modelValue: { type: String, default: '' },
-				filterMethod: { type: Function, default: undefined },
+				items: { type: Array, default: () => [] },
 			},
-			emits: ['update:modelValue', 'visible-change'],
+			emits: ['update:modelValue', 'update:open', 'update:searchTerm'],
 			setup(_, { expose }) {
-				expose({ blur: selectBlur, focus: selectFocus });
-			},
-			template: '<div><slot /></div>',
-		}),
-		N8nOption: defineComponent({
-			props: {
-				value: { type: String, required: true },
-				label: { type: String, required: true },
-				disabled: { type: Boolean, default: false },
+				expose({ blur: selectBlur, focusOnInput: selectFocus });
 			},
 			template: `
-				<div
-					class="el-select-dropdown__item"
-					:data-name="value"
-					:data-disabled="disabled"
-				><slot /></div>
+				<div>
+					<template v-for="item in items" :key="item.value">
+						<slot name="item-label" :item="item" />
+					</template>
+				</div>
 			`,
 		}),
 	};
@@ -145,22 +129,22 @@ function option(wrapper: ReturnType<typeof mountModal>, name: string) {
 	return wrapper.find(`[data-test-id="new-credential-type-select-option"][data-name="${name}"]`);
 }
 
+function combobox(wrapper: ReturnType<typeof mountModal>) {
+	return wrapper.findComponent({ name: 'N8nCombobox2' });
+}
+
 async function openList(wrapper: ReturnType<typeof mountModal>) {
-	wrapper.findComponent({ name: 'N8nSelect' }).vm.$emit('visible-change', true);
+	combobox(wrapper).vm.$emit('update:open', true);
 	await nextTick();
 }
 
 async function select(wrapper: ReturnType<typeof mountModal>, name: string) {
-	wrapper.findComponent({ name: 'N8nSelect' }).vm.$emit('update:modelValue', name);
+	combobox(wrapper).vm.$emit('update:modelValue', name);
 	await nextTick();
 }
 
 async function search(wrapper: ReturnType<typeof mountModal>, query: string) {
-	const filterMethod = wrapper.findComponent({ name: 'N8nSelect' }).props('filterMethod') as
-		| ((query: string) => void)
-		| undefined;
-	expect(filterMethod).toBeTypeOf('function');
-	filterMethod?.(query);
+	combobox(wrapper).vm.$emit('update:searchTerm', query);
 	await nextTick();
 }
 
@@ -418,13 +402,35 @@ describe('CredentialsSelectModal — search', () => {
 		]);
 	});
 
+	it('ignores the selected label and shows every type when the list opens again', async () => {
+		const wrapper = await mountLoaded(searchTypes);
+		const fullList = [
+			'lineNotifyOAuth2Api',
+			'nocoDb',
+			'notionApi',
+			'serviceNowOAuth2Api',
+			'slackApi',
+			'snowflake',
+		];
+
+		await select(wrapper, 'notionApi');
+		await search(wrapper, 'Notion API');
+		expect(names(wrapper)).toEqual(fullList);
+
+		await search(wrapper, 'Slack');
+		expect(names(wrapper)).toEqual(['slackApi']);
+
+		await openList(wrapper);
+		expect(names(wrapper)).toEqual(fullList);
+	});
+
 	it('clears the search query and restores the full list when the dropdown closes', async () => {
 		const wrapper = await mountLoaded(searchTypes);
 
 		await search(wrapper, 'Notion');
 		expect(names(wrapper)).toEqual(['notionApi']);
 
-		wrapper.findComponent({ name: 'N8nSelect' }).vm.$emit('visible-change', false);
+		combobox(wrapper).vm.$emit('update:open', false);
 		await nextTick();
 
 		expect(names(wrapper)).toEqual([
