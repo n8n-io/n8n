@@ -1,4 +1,5 @@
 import type {
+	ActionsDeclaration,
 	StepError,
 	StepKey,
 	StepKeyId,
@@ -13,9 +14,9 @@ import type {
  * A new step to persist. `id` and timestamps are assigned by the store.
  *
  * Creation statuses only: a row becomes `running`, `waiting`, `failed`, or
- * `cancelled` solely through `claimStep`, `suspendStep`, `failStep`,
- * `cancelStep`, or `cancelPendingSteps`, so it cannot bypass the checks and
- * locking those transitions enforce.
+ * `cancelled` solely through `claimStep`, `suspendStep`, `recordRound`,
+ * `failStep`, `cancelStep`, or `cancelPendingSteps`, so it cannot bypass the
+ * checks and locking those transitions enforce.
  *
  * A step created `completed` (the trigger) must carry its slot list, even
  * `[]`: a missing one persists as SQL NULL, which liveness reads as every
@@ -204,6 +205,18 @@ export interface StepStore {
 	 * execution.
 	 */
 	suspendStep(id: string, attempt: number, waitDeclaration: WaitDeclaration): Promise<boolean>;
+
+	/**
+	 * Record a round: store the actions and the payload as the step's next round,
+	 * and move the step to `waiting` on that round. One transaction, with the
+	 * same compare-and-set as `suspendStep`. A step that is no longer `running`
+	 * with `attempt` gets no round, so a repeated write adds no row. In an ended
+	 * execution, no round is written and the step is cancelled as in
+	 * `suspendStep`.
+	 */
+	recordRound(id: string, attempt: number, round: ActionsDeclaration): Promise<boolean>;
+
+	hasRounds(id: string): Promise<boolean>;
 
 	/**
 	 * Resume a wait: persist `resume_cause` and return the step to `queued`, from

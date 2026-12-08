@@ -210,7 +210,8 @@ export type SeededSteps = Record<string, StepSlots[]>;
  * deadline can end the wait. A resume request can end it. A declaration can
  * name both, and then the first of the two ends it. A deadline comes paired
  * with the slots it emits, because the step is never re-run. The engine writes
- * the third variant itself, when it suspends a step on a sub-execution.
+ * the other variants itself, when it suspends a step on a sub-execution or on
+ * the actions of a round.
  */
 export type WaitDeclaration =
 	| {
@@ -236,13 +237,50 @@ export type WaitDeclaration =
 			resumeAt?: never;
 			outputsAtDeadline?: never;
 			resumeBinding?: never;
+	  }
+	| {
+			/**
+			 * The round whose actions this step waits for. It has no deadline and no
+			 * resume binding, so only the engine ends this wait.
+			 */
+			round: number;
+			subExecutionId?: never;
+			resumeAt?: never;
+			outputsAtDeadline?: never;
+			resumeBinding?: never;
 	  };
 
 /**
- * The waits an executor may declare. A wait on a sub-execution is the
- * engine's own: an executor asks for one with a sub-execution declaration.
+ * The waits an executor may declare. A wait on a sub-execution or on a round is
+ * the engine's own: an executor asks for one with a sub-execution or an actions
+ * declaration.
  */
-export type ExecutorWaitDeclaration = Exclude<WaitDeclaration, { subExecutionId: string }>;
+export type ExecutorWaitDeclaration = Exclude<
+	WaitDeclaration,
+	{ subExecutionId: string } | { round: number }
+>;
+
+/**
+ * One action of a round: a request to run the target node as a spawned step.
+ * Its index in the list of the round is its position. The engine does not read
+ * the metadata.
+ */
+export type ActionDeclaration = {
+	nodeId: string;
+	/** The inputs of the spawned step. `raw`: the action carries them itself. */
+	inputs: { kind: 'raw'; value: StepSlots };
+	metadata: JsonValue;
+};
+
+/**
+ * A step's declaration that it needs actions to run before it continues. The
+ * engine stores it as one round and suspends the step. The payload is what the
+ * node needs in later rounds. The engine does not read it.
+ */
+export type ActionsDeclaration = {
+	actions: ActionDeclaration[];
+	payload: Exclude<JsonValue, null>;
+};
 
 /** What a resume request for a wait must name (ADR-20260904-a-derived-token-authorizes-a-resume-request). */
 export type ResumeBinding = 'execution' | 'step';
