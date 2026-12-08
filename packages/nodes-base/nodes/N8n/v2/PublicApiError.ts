@@ -13,30 +13,16 @@ function isJsonObject(value: unknown): value is JsonObject {
 	return isRecord(value);
 }
 
-function messageOf(body: unknown): string | undefined {
-	if (!isRecord(body)) return undefined;
-
-	const { message } = body;
-	return typeof message === 'string' && message !== '' ? message : undefined;
-}
-
 function isBareStatusText(message: string, statusCode: number): boolean {
-	// A bare status text says less than the default status message.
 	return message.toLowerCase() === STATUS_CODES[statusCode]?.toLowerCase();
 }
 
 function headlineOf(statusCode: number, apiMessage: string | undefined): string | undefined {
-	if (apiMessage === undefined) return undefined;
-
-	// A 5xx message describes a server fault the user cannot change.
-	if (statusCode >= 500) return undefined;
-	if (isBareStatusText(apiMessage, statusCode)) return undefined;
+	if (apiMessage === undefined || statusCode >= 500 || isBareStatusText(apiMessage, statusCode)) {
+		return undefined;
+	}
 
 	return apiMessage;
-}
-
-function errorResponseOf(body: unknown): JsonObject {
-	return isJsonObject(body) ? body : {};
 }
 
 export async function throwPublicApiError(
@@ -44,13 +30,19 @@ export async function throwPublicApiError(
 	items: INodeExecutionData[],
 	response: IN8nHttpFullResponse,
 ): Promise<INodeExecutionData[]> {
-	if (response.statusCode < 400) return items;
+	const statusCode = response.statusCode;
+	if (statusCode < 400) {
+		return items;
+	}
 
-	const apiMessage = messageOf(response.body);
-	const headline = headlineOf(response.statusCode, apiMessage);
+	const body = isJsonObject(response.body) ? response.body : {};
+	const message =
+		typeof body.message === 'string' && body.message !== '' ? body.message : undefined;
 
-	throw new NodeApiError(this.getNode(), errorResponseOf(response.body), {
-		httpCode: String(response.statusCode),
+	const headline = headlineOf(statusCode, message);
+
+	throw new NodeApiError(this.getNode(), body, {
+		httpCode: String(statusCode),
 		message: headline,
 	});
 }

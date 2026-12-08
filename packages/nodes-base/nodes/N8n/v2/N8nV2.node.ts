@@ -12,8 +12,6 @@ import { searchWorkflows } from '../shared/WorkflowLocator';
 import { publicApiErrorRouting } from './PublicApiError';
 import { properties } from './generated/properties.generated';
 
-// The resource selector is the first property, so this check runs before the
-// operation's own postReceive actions.
 const withPublicApiErrors = (property: INodeProperties): INodeProperties =>
 	property.name === 'resource' ? { ...property, routing: publicApiErrorRouting } : property;
 
