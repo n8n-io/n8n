@@ -91,20 +91,18 @@ export const OtherControlsWithError = {
 			FormFieldGroup,
 			Select,
 			Checkbox,
-			N8nSwitch,
 			N8nRadioGroup,
 			N8nRadioGroupItem,
 		},
 		setup() {
 			const project = ref<string>();
 			const confirmed = ref(false);
-			const notifications = ref(false);
 			const frequency = ref('');
 			const projects = [
 				{ label: 'Personal', value: 'personal' },
 				{ label: 'Team', value: 'team' },
 			];
-			return { project, confirmed, notifications, frequency, projects };
+			return { project, confirmed, frequency, projects };
 		},
 		template: `
 			<div style="display: grid; gap: var(--spacing--lg); width: 100%;">
@@ -113,9 +111,6 @@ export const OtherControlsWithError = {
 				</FormField>
 				<FormField label="Confirm settings" required error="Confirm the settings to continue" v-slot="{ controlProps }">
 					<Checkbox v-model="confirmed" v-bind="controlProps" />
-				</FormField>
-				<FormField label="Notifications" required error="Turn on notifications to continue" v-slot="{ controlProps }">
-					<N8nSwitch v-model="notifications" v-bind="controlProps" />
 				</FormField>
 				<FormFieldGroup label="Frequency" required error="Select a frequency" v-slot="{ controlProps }">
 					<N8nRadioGroup v-model="frequency" v-bind="controlProps">

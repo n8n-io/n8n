@@ -61,9 +61,7 @@ const getRootAttrs = () => {
 	</Primitive>
 </template>
 
-<style lang="scss" module>
-@use '../../css/mixins/input' as input-mixin;
-
+<style lang="css" module>
 .switch {
 	display: inline-flex;
 	flex-direction: row;
@@ -99,11 +97,6 @@ const getRootAttrs = () => {
 		box-shadow: 0 0 0 2px var(--color--secondary);
 		outline: none;
 		z-index: 1;
-	}
-
-	&[aria-invalid='true'] {
-		@include input-mixin.invalid-variables;
-		border-color: var(--input--border-color);
 	}
 }
 
