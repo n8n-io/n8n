@@ -26,7 +26,7 @@ import {
 	FALLBACK_STATUSES,
 	notPinnedReason,
 	withNotPinned,
-	alpineDistro,
+	alpineDistroOf,
 	scanProblem,
 } from './base-image-candidates.mjs';
 
@@ -84,15 +84,15 @@ describe('readPin', () => {
 	});
 });
 
-describe('alpineDistro', () => {
-	it('takes the Alpine version of the DHI_REF tag', () => {
-		const hcl = `variable "DHI_REF" {\n  default = "dhi.io/node:26.13.1-alpine3.24-dev@sha256:${'a'.repeat(64)}"\n}\n`;
-		assert.equal(alpineDistro(hcl), 'alpine/3.24');
+describe('alpineDistroOf', () => {
+	it('takes the Alpine version of the tag', () => {
+		assert.equal(alpineDistroOf('26.13.1-alpine3.24-dev'), 'alpine/3.24');
+		assert.equal(alpineDistroOf('3.13.18-alpine3.24'), 'alpine/3.24');
 	});
 
-	it('fails when the tag has no Alpine version', () => {
-		const hcl = `variable "DHI_REF" {\n  default = "dhi.io/node:26.13.1-dev@sha256:${'a'.repeat(64)}"\n}\n`;
-		assert.throws(() => alpineDistro(hcl), /no Alpine version/);
+	it('gives no distro for a tag without an Alpine version', () => {
+		assert.equal(alpineDistroOf('26.13.1-debian13-dev'), null);
+		assert.equal(alpineDistroOf('26.13.1-5a2083cbed85fb0715f7adbf1b8f855848057f29'), null);
 	});
 });
 

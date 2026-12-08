@@ -36,7 +36,14 @@ import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
 import { renderAlerts } from './base-image-alerts.mjs';
-import { GATE_MS, PLATFORMS, compareScans, readPin, scan } from './base-image-candidates.mjs';
+import {
+	GATE_MS,
+	PLATFORMS,
+	alpineDistroOf,
+	compareScans,
+	readPin,
+	scan,
+} from './base-image-candidates.mjs';
 import {
 	CHAIN,
 	bakeFileAt,
@@ -123,7 +130,7 @@ const sameKeys = (a, b) => a.length === b.length && a.every((key, i) => key === 
 
 /**
  * Plans one base. `entry` is the rebuild in progress from the state file, and
- * `tried` the last rebuild. `deps` holds the lookups: scan(ref, platform),
+ * `tried` the last rebuild. `deps` holds the lookups: scan(ref, platform, distro),
  * available(distro, ref, platform, findings) -> Set of packages with a fix,
  * findRun(entry), bakeFileAt(sha), resolve(tag) and lastPullRequest().
  * Returns the next entry and tried, the events for the alerts, a note for the
@@ -132,6 +139,9 @@ const sameKeys = (a, b) => a.length === b.length && a.every((key, i) => key === 
 export async function planTarget(spec, { hcl, results, entry, tried, now, skipGate, deps }) {
 	const iso = new Date(now).toISOString();
 	const pin = readPin(hcl, spec.pin);
+	// A base has the Alpine of the DHI pin that it is built from (see alpineDistroOf).
+	const distroOf = (bake) =>
+		spec.distro === 'alpine' ? alpineDistroOf(readPin(bake, spec.source).tag) : null;
 	const events = [];
 	const done = (note, extra = {}) => ({ entry, tried, events, note, ...extra });
 	const giveUp = (event, note) => {
@@ -174,8 +184,8 @@ export async function planTarget(spec, { hcl, results, entry, tried, now, skipGa
 		const platforms = PLATFORMS.map((platform) => ({
 			platform,
 			...compareScans(
-				deps.scan(`${pin.repository}@${pin.digest}`, platform),
-				deps.scan(`${pin.repository}@${digest}`, platform),
+				deps.scan(`${pin.repository}@${pin.digest}`, platform, distroOf(hcl)),
+				deps.scan(`${pin.repository}@${digest}`, platform, distroOf(publishedHcl)),
 			),
 		}));
 		// The findings must go down: no platform gains more than it loses, and one loses more.
@@ -237,7 +247,7 @@ export async function planTarget(spec, { hcl, results, entry, tried, now, skipGa
 	const findings = rebuildFindings(
 		PLATFORMS.map((platform) => ({
 			platform,
-			base: deps.scan(`${pin.repository}@${pin.digest}`, platform),
+			base: deps.scan(`${pin.repository}@${pin.digest}`, platform, distroOf(hcl)),
 		})),
 		source,
 	);
@@ -403,7 +413,7 @@ async function main() {
 	const hcl = readFileSync(BAKE_FILE, 'utf8');
 	const workDir = mkdtempSync(path.join(tmpdir(), 'base-image-rebuild-'));
 	const deps = {
-		scan: (ref, platform) => scan(ref, platform, workDir),
+		scan: (ref, platform, distro) => scan(ref, platform, workDir, distro),
 		available,
 		findRun,
 		bakeFileAt,

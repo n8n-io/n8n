@@ -28,8 +28,8 @@ import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
 import { branchOf, collectPullRequests } from './base-image-alerts.mjs';
-import { PLATFORMS, SEVERITIES, scan } from './base-image-candidates.mjs';
-import { resolveDigest } from './base-image-chain-pr.mjs';
+import { PLATFORMS, SEVERITIES, alpineDistroOf, readPin, scan } from './base-image-candidates.mjs';
+import { bakeFileAt, resolveDigest } from './base-image-chain-pr.mjs';
 
 /**
  * Report the stable and beta release tracks against the master nightly.
@@ -208,6 +208,16 @@ function imageVersion(ref) {
 	return config?.Labels?.['org.opencontainers.image.version'] ?? null;
 }
 
+const distros = new Map();
+
+/** The Trivy distro of the Alpine images that a Git ref builds: the Alpine of its DHI_REF. */
+async function alpineDistroAt(ref) {
+	if (!distros.has(ref)) {
+		distros.set(ref, alpineDistroOf(readPin(await bakeFileAt(ref), 'DHI_REF').tag));
+	}
+	return distros.get(ref);
+}
+
 async function main() {
 	const { values } = parseArgs({
 		options: { candidates: { type: 'string' }, out: { type: 'string' } },
@@ -240,6 +250,11 @@ async function main() {
 				continue;
 			}
 			for (const image of IMAGES) {
+				// An image from DHI_REF has the Alpine of the DHI_REF of its commit
+				// (see alpineDistroOf). The nightly image builds from master.
+				const alpine = image.sources.includes('DHI_REF');
+				const releaseDistro = alpine ? await alpineDistroAt(`n8n@${version}`) : null;
+				const nightlyDistro = alpine ? await alpineDistroAt('master') : null;
 				const digest = resolveDigest(`${image.repository}:${version}${image.suffix}`);
 				if (!digest) {
 					console.log(`${line.line}: ${image.repository}:${version}${image.suffix} does not exist`);
@@ -248,9 +263,9 @@ async function main() {
 				const nightlyDigest = resolveDigest(`${image.repository}:${line.nightly}${image.suffix}`);
 				const scans = PLATFORMS.map((platform) => ({
 					platform,
-					release: scan(`${image.repository}@${digest}`, platform, workDir),
+					release: scan(`${image.repository}@${digest}`, platform, workDir, releaseDistro),
 					nightly: nightlyDigest
-						? scan(`${image.repository}@${nightlyDigest}`, platform, workDir)
+						? scan(`${image.repository}@${nightlyDigest}`, platform, workDir, nightlyDistro)
 						: null,
 				}));
 				const report = buildReport({

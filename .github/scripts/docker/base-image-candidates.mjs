@@ -401,15 +401,13 @@ function resolveDigest(repository, tag) {
 }
 
 /**
- * The Trivy `--distro` for an image whose OS Trivy does not detect. Since Node
- * 26.13.1, the DHI Alpine images set `ID="dhi"` and `ID_LIKE="alpine"` in
- * /etc/os-release, and Trivy reads only `ID`. Our Alpine images use the Alpine
- * of DHI_REF: dhi.io/node:26.13.1-alpine3.24-dev -> alpine/3.24.
+ * The Trivy `--distro` of an Alpine tag (26.13.1-alpine3.24-dev -> alpine/3.24),
+ * or null. Since Node 26.13.1, the DHI Alpine images set `ID="dhi"` and
+ * `ID_LIKE="alpine"` in /etc/os-release, and Trivy reads only `ID`.
  */
-export function alpineDistro(hcl) {
-	const version = /-alpine(\d+\.\d+)/.exec(readPin(hcl, 'DHI_REF').tag)?.[1];
-	if (!version) throw new Error('The DHI_REF tag has no Alpine version');
-	return `alpine/${version}`;
+export function alpineDistroOf(tag) {
+	const version = /-alpine(\d+\.\d+)/.exec(tag)?.[1];
+	return version ? `alpine/${version}` : null;
 }
 
 /**
@@ -459,16 +457,17 @@ function trivy(ref, platform, output, extra = []) {
 }
 
 /**
- * Scans an image for fixable OS findings on one platform. When Trivy detects
- * no OS, the scan runs again as the Alpine of DHI_REF. A scan that still reads
- * no OS package stops with an error, so that the run alerts instead of
- * counting 0 findings.
+ * Scans an image for fixable OS findings on one platform. `distro` is the
+ * Alpine of the image (see alpineDistroOf), when the caller knows it. When
+ * Trivy detects no OS, the scan runs again with that distro. A scan that still
+ * reads no OS package stops with an error, so that the run alerts instead of
+ * counting 0 findings. The Alpine version must come from the image: the
+ * advisories of another version give wrong findings without an error.
  */
-export function scan(ref, platform, workDir) {
+export function scan(ref, platform, workDir, distro = null) {
 	const output = path.join(workDir, 'trivy.json');
 	let report = trivy(ref, platform, output);
-	if (!osFamily(report)) {
-		const distro = alpineDistro(readFileSync(BAKE_FILE, 'utf8'));
+	if (!osFamily(report) && distro) {
 		console.log(`Trivy detected no OS in ${ref} (${platform}). Scan again as ${distro}.`);
 		report = trivy(ref, platform, output, ['--distro', distro]);
 	}
@@ -599,13 +598,14 @@ async function main() {
 		const scansOf = new Map();
 		for (const name of SOURCES) {
 			const pin = readPin(hcl, name);
+			const distro = alpineDistroOf(pin.tag);
 			const newestDigest = resolveDigest(pin.repository, pin.tag);
 			const scans = PLATFORMS.map((platform) => {
-				const pinned = scan(`${pin.repository}@${pin.digest}`, platform, workDir);
+				const pinned = scan(`${pin.repository}@${pin.digest}`, platform, workDir, distro);
 				const newest =
 					newestDigest === pin.digest
 						? pinned
-						: scan(`${pin.repository}@${newestDigest}`, platform, workDir);
+						: scan(`${pin.repository}@${newestDigest}`, platform, workDir, distro);
 				return { platform, pinned, newest };
 			});
 			scansOf.set(name, scans);
@@ -626,7 +626,15 @@ async function main() {
 						ref: `${pin.repository}:${movingTag}@${movingDigest}`,
 						platforms: scans.map(({ platform, newest }) => ({
 							platform,
-							...compareScans(newest, scan(`${pin.repository}@${movingDigest}`, platform, workDir)),
+							...compareScans(
+								newest,
+								scan(
+									`${pin.repository}@${movingDigest}`,
+									platform,
+									workDir,
+									alpineDistroOf(movingTag),
+								),
+							),
 						})),
 					};
 				}
@@ -640,7 +648,7 @@ async function main() {
 					const fallbackScans = scans.map(({ platform, pinned }) => ({
 						platform,
 						pinned,
-						newest: scan(`${pin.repository}@${fallback.digest}`, platform, workDir),
+						newest: scan(`${pin.repository}@${fallback.digest}`, platform, workDir, distro),
 					}));
 					// The earlier digest must also remove a finding.
 					const earlier = evaluateSource(pin, fallback.digest, fallbackScans);
@@ -679,7 +687,12 @@ async function main() {
 							platform,
 							...compareScans(
 								pinned,
-								scan(`${pin.repository}@${candidateDigest}`, platform, workDir),
+								scan(
+									`${pin.repository}@${candidateDigest}`,
+									platform,
+									workDir,
+									alpineDistroOf(tag),
+								),
 							),
 						}))
 					: [],
