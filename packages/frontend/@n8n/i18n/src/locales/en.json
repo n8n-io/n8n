@@ -4826,6 +4826,7 @@
 	"settings.context.collections.error.loadOne": "Could not load collection",
 	"settings.context.collections.contents.title": "Contents",
 	"settings.context.collections.contents.description": "Files every agent with this collection can search.",
+	"settings.context.collections.files.empty": "No files yet",
 	"settings.context.collections.files.label": "Files",
 	"settings.context.collections.files.remove": "Remove from collection",
 	"settings.context.collections.files.uploadError": "Could not upload {name}",
