@@ -487,15 +487,24 @@ jobs:
     permissions:
       contents: read
     steps:
-      # The PR merge commit: its first parent is the tip of the base branch.
+      # The PR merge commit or the merge queue commit: its first parent is the tip of the base branch.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.install-and-build.outputs.commit_sha }}
           fetch-depth: 2
           persist-credentials: false
 
+      # The check fetches the build commits. A private copy of this repository needs
+      # the read-only token for that, so pass it to git for this step only.
       - name: Check the build commits of the changed image pins
-        run: node .github/scripts/docker/base-image-backport.mjs --check --base HEAD^1
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 | tr -d '\n')
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL}/.extraheader"
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth}"
+          node .github/scripts/docker/base-image-backport.mjs --check --base HEAD^1
 
   validate-sbom:
     name: Release SBOM

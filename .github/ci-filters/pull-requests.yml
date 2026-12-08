@@ -183,6 +183,7 @@ filters:
   # from the same Dockerfiles as the PR. On a release branch, this stops the
   # auto-merge of a backport that pins an image of other Dockerfiles.
   base-image-pins:
+    on: [pull_request, merge_group]
     forks: true
     paths:
       - docker/docker-bake.hcl

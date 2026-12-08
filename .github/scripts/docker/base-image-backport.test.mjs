@@ -8,6 +8,7 @@ import {
 	releaseBranches,
 	renderDropped,
 	renderMismatches,
+	unreadablePins,
 } from './base-image-backport.mjs';
 
 const digest = (char) => `sha256:${char.repeat(64)}`;
@@ -144,5 +145,18 @@ describe('renderMismatches', () => {
 		assert.deepEqual(renderMismatches(builds), [
 			'`RUNTIME_IMAGE`, `DEBIAN_RUNTIME_IMAGE`: master built the image from `docker/images/n8n-base` at `5555555`, which is not the same as in this PR. Pin an image that master built from the same Dockerfiles.',
 		]);
+	});
+});
+
+describe('unreadablePins', () => {
+	it('lists a changed pin of an image that n8n builds without a build commit', () => {
+		const at = `@sha256:${'a'.repeat(64)}`;
+		const changes = [
+			{ source: 'RUNTIME_IMAGE', newest: `n8nio/base:26.13.1-${sha('1')}${at}` },
+			{ source: 'DEBIAN_RUNTIME_IMAGE', newest: `n8nio/base:26.13.1-debian-${sha('1')}${at}` },
+			{ source: 'PC_BUILDER_IMAGE', newest: `n8nio/node-pc:26.13.1-manual${at}` },
+			{ source: 'DHI_REF', newest: `dhi.io/node:26.13.1-alpine3.24-dev${at}` },
+		];
+		assert.deepEqual(unreadablePins(changes), ['PC_BUILDER_IMAGE']);
 	});
 });

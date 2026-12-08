@@ -82,6 +82,13 @@ export function buildsOf(changes) {
 	return [...builds.values()];
 }
 
+/** The changed pins of an image that n8n builds whose tag has no build commit. */
+export function unreadablePins(changes) {
+	return changes
+		.filter(({ newest }) => IMAGE_DIRS[newest.split(':')[0]] && !commitOf(newest))
+		.map(({ source }) => source);
+}
+
 const RELEASE_TAG = /^n8n@(\d+)\.(\d+)\.(\d+)$/;
 
 /**
@@ -177,19 +184,27 @@ export function sameDir(commit, branch, dir) {
 function check(base) {
 	const before = execFileSync('git', ['show', `${base}:${BAKE_FILE}`], { encoding: 'utf8' });
 	const after = execFileSync('git', ['show', `HEAD:${BAKE_FILE}`], { encoding: 'utf8' });
-	const builds = buildsOf(changedPins(before, after));
+	const changes = changedPins(before, after);
+	const builds = buildsOf(changes);
 	const mismatches = builds.filter(({ commit, dir }) => {
 		gitFetch(commit);
 		return !sameAt(commit, 'HEAD', dir);
 	});
 	for (const text of renderMismatches(mismatches))
 		console.log(`::error file=${BAKE_FILE}::${text}`);
+	// Without the build commit, the check cannot compare the Dockerfiles.
+	const unreadable = unreadablePins(changes);
+	for (const source of unreadable) {
+		console.log(
+			`::error file=${BAKE_FILE}::\`${source}\`: the tag has no build commit (<version>-<commit>), so the check cannot compare the Dockerfiles.`,
+		);
+	}
 	console.log(
 		builds.length === 0
 			? 'No pin of an image that n8n builds changed.'
 			: `${builds.length - mismatches.length} of ${builds.length} builds match the Dockerfiles of this PR.`,
 	);
-	if (mismatches.length > 0) process.exitCode = 1;
+	if (mismatches.length > 0 || unreadable.length > 0) process.exitCode = 1;
 }
 
 async function main() {
