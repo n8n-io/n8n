@@ -10,7 +10,7 @@ has more than 13,000 strings. The output has about a third of them.
 
 ### Run the script
 
-You need Node.js 26 or later and Git. The script has no dependencies, so `pnpm install` is not
+You need Node.js 24 or later and Git. The script has no dependencies, so `pnpm install` is not
 necessary.
 
 1. Get the n8n source code at the version of your instance:
@@ -42,7 +42,8 @@ The English values keep the message syntax of the editor, for example `{count}` 
 
 ### Warnings
 
-Each warning has the file and the line of the source code.
+Each warning gives the file and the line of the source code. The warning
+`skip path does not exist` gives the path from the config file instead.
 
 | Warning | Meaning |
 |---|---|
