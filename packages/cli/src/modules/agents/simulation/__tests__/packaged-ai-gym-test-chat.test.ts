@@ -520,6 +520,14 @@ describe('a test chat on the packaged AI Gym', () => {
 			return tenant;
 		}
 
+		/** The IDs of the tenants that got a request handler of the Gym, which each Gym call needs. */
+		async function watchGymCalls() {
+			const { Tenant } = await import('@n8n/ai-gym');
+			const handlers = vi.spyOn(Tenant.prototype, 'requestHandler');
+			return () =>
+				handlers.mock.contexts.map((tenant) => (tenant as InstanceType<typeof Tenant>).id);
+		}
+
 		// A failed test must not keep its tenants: the next test opens a tenant with the same ID.
 		afterEach(async () => {
 			await Promise.allSettled(opened.splice(0).map(async (tenant) => await tenant.close()));
@@ -567,7 +575,9 @@ describe('a test chat on the packaged AI Gym', () => {
 			['DELETE', `/%zz_sim/v1/tenants/${OTHER}`],
 			['DELETE', `/_sim%/v1/tenants/${OTHER}`],
 		])('does not serve %s %s', async (method, path, body) => {
-			const tenant = await openTenant(`service-${++toolCalls}`);
+			const calledTenants = await watchGymCalls();
+			const tenantId = `service-${++toolCalls}`;
+			const tenant = await openTenant(tenantId);
 			const other = await openTenant(OTHER);
 			const headers = { 'content-type': 'application/json' };
 			await other.handle('slack', {
@@ -584,7 +594,9 @@ describe('a test chat on the packaged AI Gym', () => {
 				body,
 			});
 
+			// n8n refuses the request itself: the request of this tenant does not get to the Gym.
 			expect(reply).toBeUndefined();
+			expect(calledTenants()).toEqual([OTHER]);
 			// The other test chat still has its tenant, and the tenant still has its data.
 			const history = await other.handle('slack', {
 				method: 'GET',
@@ -597,6 +609,23 @@ describe('a test chat on the packaged AI Gym', () => {
 					messages: expect.arrayContaining([expect.objectContaining({ text: NOTE })]),
 				},
 			});
+		});
+
+		// Temporary: test chats do not serve vendor MCP servers yet. Change this test when they do.
+		it('does not serve /mcp on a vendor host that has an MCP server of its own, for now', async () => {
+			const calledTenants = await watchGymCalls();
+			const tenant = await openTenant(`service-${++toolCalls}`);
+			await expect(gym.vendorForHost('mcp.linear.app')).resolves.toBe('linear');
+
+			const reply = await tenant.handle('linear', {
+				method: 'POST',
+				url: 'https://mcp.linear.app/mcp',
+				headers: { 'content-type': 'application/json' },
+				body: { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} },
+			});
+
+			expect(reply).toBeUndefined();
+			expect(calledTenants()).toEqual([]);
 		});
 	});
 

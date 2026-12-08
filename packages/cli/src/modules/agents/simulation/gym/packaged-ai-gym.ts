@@ -36,8 +36,10 @@ const HEADER_NAME = /^[a-z0-9-]+$/i;
  * The first path segment of the routes that the Gym serves for its own management on each vendor
  * host. These routes are not a part of a vendor API, so a test chat tool gets no reply from them.
  *
- * Some vendors have an MCP server of their own on `/mcp`. A tool gets no reply from it either: an
- * agent reaches an MCP server through the session, not through the HTTP requests of a node.
+ * `mcp` is a temporary entry. Some vendors have an MCP server of their own on `/mcp`, and this
+ * entry stops a request to that server too. Test chats do not serve vendor MCP servers yet: the
+ * backend answers an MCP call before the call gets to the Gym, and no node calls `/mcp` on a
+ * vendor host. Remove the entry when the pinned Gym no longer needs it.
  */
 const SERVICE_ROUTES = new Set(['_sim', '_gym', 'mcp', 'readyz']);
 

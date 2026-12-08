@@ -173,6 +173,8 @@ describe('PackagedAiGym', () => {
 			'/%5fgym/v1/resources',
 			'/%6Dcp',
 			'/r%65adyz',
+			'/_s%69m/v1/manifest',
+			'/_gym%2Fv1/resources',
 			'/%255Fsim/v1/manifest',
 			'/%25255Fgym/v1/resources',
 			'/%2525252525255Fsim/v1/manifest',
