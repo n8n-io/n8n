@@ -3,6 +3,7 @@ import { describe, it, expect } from 'vitest';
 import {
 	HIGH_REASONING_DEFAULT_MAX_OUTPUT_TOKENS,
 	applyToolProviderOptionDefaults,
+	fitThinkingBudgetIntoOutputLimit,
 	getProviderQuirks,
 	resolveDefaultMaxOutputTokens,
 } from '../model/provider-quirks';
@@ -250,6 +251,14 @@ describe('thinkingToProviderOptions', () => {
 		});
 	});
 
+	it('ollama: forwards an explicit reasoning setting without a default', () => {
+		const options = getProviderQuirks('ollama').thinkingToProviderOptions;
+		expect(options?.({ reasoningEffort: 'none' }, 'ollama/gemma4:latest', OFFICIAL)).toEqual({
+			ollama: { reasoningEffort: 'none' },
+		});
+		expect(options?.({}, 'ollama/gemma4:latest', OFFICIAL)).toEqual({});
+	});
+
 	it('custom: omits reasoning effort when unset', () => {
 		expect(
 			getProviderQuirks('custom').thinkingToProviderOptions?.({}, 'custom/Kimi-K3', OFFICIAL),
@@ -292,5 +301,47 @@ describe('resolveDefaultMaxOutputTokens', () => {
 		expect(resolveDefaultMaxOutputTokens('custom/deepseek-ai/DeepSeek-V4-Pro')).toBeUndefined();
 		expect(resolveDefaultMaxOutputTokens('anthropic/claude-sonnet-4-5')).toBeUndefined();
 		expect(resolveDefaultMaxOutputTokens('openrouter/minimax/minimax-m3')).toBeUndefined();
+	});
+});
+
+describe('fitThinkingBudgetIntoOutputLimit', () => {
+	const withBudget = (budgetTokens: number) => ({
+		anthropic: { thinking: { type: 'enabled', budgetTokens }, effort: 'low' },
+	});
+
+	it.each([
+		{ limit: 32_000, maxOutputTokens: 22_000, budgetTokens: 10_000 },
+		{ limit: 10_500, maxOutputTokens: 5_250, budgetTokens: 5_250 },
+		{ limit: 5_000, maxOutputTokens: 2_500, budgetTokens: 2_500 },
+		{ limit: 2_048, maxOutputTokens: 1_024, budgetTokens: 1_024 },
+	])(
+		'keeps a budget of $budgetTokens inside a limit of $limit',
+		({ limit, maxOutputTokens, budgetTokens }) => {
+			expect(fitThinkingBudgetIntoOutputLimit(limit, withBudget(10_000))).toEqual({
+				maxOutputTokens,
+				providerOptions: withBudget(budgetTokens),
+			});
+		},
+	);
+
+	it('turns thinking off when the limit cannot hold the minimum budget', () => {
+		expect(fitThinkingBudgetIntoOutputLimit(2_000, withBudget(10_000))).toEqual({
+			maxOutputTokens: 2_000,
+			providerOptions: { anthropic: { effort: 'low' } },
+		});
+	});
+
+	it.each<{ name: string; providerOptions?: Record<string, Record<string, unknown>> }>([
+		{
+			name: 'adaptive thinking',
+			providerOptions: { anthropic: { thinking: { type: 'adaptive' } } },
+		},
+		{ name: 'another provider', providerOptions: { openai: { reasoningEffort: 'high' } } },
+		{ name: 'no provider options' },
+	])('gives the whole limit to the request with $name', ({ providerOptions }) => {
+		expect(fitThinkingBudgetIntoOutputLimit(5_000, providerOptions)).toEqual({
+			maxOutputTokens: 5_000,
+			providerOptions,
+		});
 	});
 });

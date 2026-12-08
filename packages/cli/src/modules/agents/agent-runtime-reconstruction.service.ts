@@ -24,7 +24,6 @@ import {
 } from '../mcp-guard/mcp-guard-fetch';
 import type { HydrationModel } from '../mcp-guard/hydration-llm';
 import { wrapToolForApproval } from '@n8n/agents/tool';
-import { isRecord } from '@n8n/utils/is-record';
 import { actionNeedsApproval } from './integrations/integration-tool-definitions';
 import type { LanguageModel } from 'ai';
 import {
@@ -1714,15 +1713,12 @@ export class AgentRuntimeReconstructionService {
 					actionExecutor,
 				}),
 			);
+			const approvalActions = descriptor.actionToolDefinitions
+				.map(({ name }) => name)
+				.filter((action) => actionNeedsApproval(descriptor.approval, action));
 			agent.tool(
-				descriptor.approval
-					? withApprovalDescription(actionTool, (input) => {
-							if (!isRecord(input)) return false;
-							const action = descriptor.actionToolDefinitions.find(
-								(entry) => entry.name === input.action,
-							)?.name;
-							return action !== undefined && actionNeedsApproval(descriptor.approval, action);
-						})
+				approvalActions.length > 0
+					? withApprovalDescription(actionTool, approvalActions)
 					: actionTool,
 			);
 		}

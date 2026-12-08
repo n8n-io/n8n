@@ -1156,7 +1156,7 @@ describe('step execution (integration)', () => {
 			errorSource: null,
 			resolveErrorWorkflowOnFailure: false,
 		});
-		const created = await stepStore.createSteps(executionId, [
+		const created = await stepStore.createGraphSteps(executionId, [
 			// completed steps always carry outputs, as the start handler writes them
 			{ nodeId: 'trigger', iteration: 0, status: 'completed', outputs: [{}] },
 			{ nodeId: 'node-a', iteration: 0, status: 'queued' },

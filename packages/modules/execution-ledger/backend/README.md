@@ -34,8 +34,23 @@ registered, the fold does not claim rows.
 - The park is in the fold transaction. If the transaction is lost, or the park fails, nothing
   is parked and the rows stay in the ledger.
 
-Parked rows stay in the table until a replay gives them to the step again. Do not delete them
-by hand: no step has counted them.
+Parked rows stay in `execution_ledger_parked` until a replay gives them to the step again
+or the daily pruning task removes expired rows. Do not delete rows by hand: the failed step
+has not counted them.
+
+## Pruning parked rows
+
+The `execution-ledger-parked-pruning` system task runs once a day on the cluster (and on
+leader takeover) in batches of 1,000 rows:
+
+- Deletes rows whose `occurredAt` is before the start of the UTC day
+  `N8N_EXECUTION_LEDGER_PARKED_RETENTION_DAYS` ago (default 430 days). Note that
+  `workflow_statistics` holds cumulative counters with no age filter, so pruning expired
+  `workflow_statistics` or `_unreadable` rows permanently leaves those cumulative counters
+  low.
+- Logs a `warn` message with the deleted count and cutoff for every step that had rows
+  deleted. Pruning is never silent.
+- Logs a `warn` message for every parked step that is not registered.
 
 ## Writing a fold step
 
@@ -83,6 +98,7 @@ instances report these metrics, and only when the module is on. The default pref
 | `execution_ledger_fold_last_success_timestamp_seconds` | gauge | Last fold that held the lock and committed. |
 | `execution_ledger_fold_rows_total` | counter | Rows claimed, parked rows included. Its rate is the fold throughput. A step that parks every batch shows in `fold_step_failures_total`, not here. When `backlog_rows` grows while the rate stays flat, the fold does not keep up. |
 | `execution_ledger_fold_step_failures_total{step}` | counter | Failed fold attempts for each step. |
+| `execution_ledger_parked_rows{step}` | gauge | Number of parked rows by fold step, including `_unreadable` and unregistered steps. Cached for 60 seconds per main (shared across mains when a shared cache backend is configured). |
 
 The backlog gauges read only the primary key, so the query stays cheap at any backlog size.
 The count comes from the id range. Each run that rolled back since the fold last caught up
@@ -108,7 +124,18 @@ time() - max(n8n_execution_ledger_fold_last_success_timestamp_seconds) > 120
 max(n8n_execution_ledger_backlog_oldest_row_age_seconds) > 300
 # A step failed. Each park adds 2 failures, a retry that worked adds 1.
 sum by (step) (increase(n8n_execution_ledger_fold_step_failures_total[5m])) >= 2
+# Parked rows exist. The failed step has not counted them. Only the daily pruning task removes them.
+# Use max() because all mains read the same DB table.
+max by (step) (n8n_execution_ledger_parked_rows) > 0
+# Higher severity for workflow_statistics, which feeds cumulative licence counters.
+max(n8n_execution_ledger_parked_rows{step="workflow_statistics"}) > 0
+# Unreadable rows left after a rolling upgrade finishes.
+max(n8n_execution_ledger_parked_rows{step="_unreadable"}) > 0
 ```
+
+While the database is down, the parked rows gauge keeps the last cached counts for up to 60
+seconds. After that, it is `NaN`, so a `> 0` alert resolves. To keep the alert active during an
+outage, add `keep_firing_for` to the rule.
 
 When the module is on but no fold step is registered, the fold claims nothing and the lag
 alert fires. Treat this as a configuration error.
