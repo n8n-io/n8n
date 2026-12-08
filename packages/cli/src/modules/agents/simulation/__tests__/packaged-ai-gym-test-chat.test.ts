@@ -612,7 +612,9 @@ describe('a test chat on the packaged AI Gym', () => {
 		});
 
 		it('serves /mcp on the host of the MCP server of a vendor, from the tenant', async () => {
-			const tenant = await openTenant(`service-${++toolCalls}`);
+			const calledTenants = await watchGymCalls();
+			const tenantId = `service-${++toolCalls}`;
+			const tenant = await openTenant(tenantId);
 
 			const reply = await tenant.handle('linear', {
 				method: 'POST',
@@ -626,6 +628,7 @@ describe('a test chat on the packaged AI Gym', () => {
 				body: { result: { tools: expect.any(Array) } },
 			});
 			expect(JSON.stringify(reply?.body)).not.toContain('delete_tenant');
+			expect(calledTenants()).toEqual([tenantId]);
 		});
 	});
 

@@ -19,6 +19,7 @@ import type {
 	IWorkflowExecuteAdditionalData,
 } from 'n8n-workflow';
 import { NodeHelpers } from 'n8n-workflow';
+import type { MockInstance } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import { NodeTypes } from '@/node-types';
@@ -134,6 +135,7 @@ describe('a test chat with MCP servers on the packaged AI Gym', () => {
 	let loadFailure: string | undefined;
 	let toolCalls = 0;
 	let seedLinearWorkspace = true;
+	let createTenantSpy: MockInstance | undefined;
 	const clients: McpClient[] = [];
 
 	beforeAll(async () => {
@@ -200,10 +202,13 @@ describe('a test chat with MCP servers on the packaged AI Gym', () => {
 		// A new Linear tenant has no team, and an issue needs one. Each tenant gets the default
 		// Linear workspace of the Gym, with one team, unless the test turns that off.
 		// TODO(TRUST-1538): remove the seed when the Gym seeds a default Linear team itself.
+		// The shared config restores spies before each test, so the spy is set here, not in
+		// beforeAll. afterEach restores it too, so it never wraps an earlier spy.
 		seedLinearWorkspace = true;
 		const { Gym } = await import('@n8n/ai-gym');
 		const createTenant = Gym.prototype.createTenant;
-		vi.spyOn(Gym.prototype, 'createTenant').mockImplementation(async function (
+		expect(vi.isMockFunction(createTenant)).toBe(false);
+		createTenantSpy = vi.spyOn(Gym.prototype, 'createTenant').mockImplementation(async function (
 			this: InstanceType<typeof Gym>,
 			options,
 		) {
@@ -224,6 +229,11 @@ describe('a test chat with MCP servers on the packaged AI Gym', () => {
 			async (_credentials, _type, options) => options as IHttpRequestOptions,
 		);
 		mockGetBase.mockResolvedValue({ credentialsHelper, variables: {}, restApiUrl: '' });
+	});
+
+	afterEach(() => {
+		createTenantSpy?.mockRestore();
+		createTenantSpy = undefined;
 	});
 
 	async function openTestChat(testChatId: string): Promise<SimulationSession> {
