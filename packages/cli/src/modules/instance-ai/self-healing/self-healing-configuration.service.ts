@@ -25,9 +25,11 @@ import { TELEMETRY_EVENT, type InferTelemetryProps } from '@n8n/telemetry';
 
 import { License } from '@/license';
 import { userHasScopes } from '@/permissions.ee/check-access';
+import { ProjectService } from '@/services/project.service.ee';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import { afterCommit, runInTransaction } from '../after-commit';
+import { InstanceAiSettingsService } from '../instance-ai-settings.service';
 import { SelfHealingConfiguration } from './database/self-healing-configuration.entity';
 import { SelfHealingConfigurationRepository } from './database/self-healing-configuration.repository';
 import { SelfHealingInvestigationRepository } from './database/self-healing-investigation.repository';
@@ -41,6 +43,8 @@ type ConfigurationChange = InferTelemetryProps<
 
 const NO_ELIGIBLE_REVIEWER =
 	'No reviewer can edit these workflows. Add a reviewer who can edit them, or give a reviewer edit access.';
+const ASSISTANT_DISABLED = "The n8n Assistant is disabled, so self-healing can't run.";
+const ASSISTANT_SETUP_INCOMPLETE = "The n8n Assistant isn't set up, so self-healing can't run.";
 
 @Service()
 export class SelfHealingConfigurationService {
@@ -50,6 +54,7 @@ export class SelfHealingConfigurationService {
 		private readonly ownership: SharedWorkflowRepository,
 		private readonly projectRelations: ProjectRelationRepository,
 		private readonly projects: ProjectRepository,
+		private readonly projectService: ProjectService,
 		private readonly users: UserRepository,
 		private readonly roles: RoleService,
 		private readonly roleRepository: RoleRepository,
@@ -60,11 +65,16 @@ export class SelfHealingConfigurationService {
 		private readonly globalConfig: GlobalConfig,
 		private readonly postHogClient: PostHogClient,
 		private readonly license: License,
+		private readonly instanceAiSettings: InstanceAiSettingsService,
 	) {}
 
 	/** Tells whether new self-healing work can start now. */
 	async isEnabled(): Promise<boolean> {
 		if (!this.globalConfig.instanceAi.workflowSuggestionsEnabled) return false;
+		// Self-healing runs through the n8n Assistant. This check reads no database, so the
+		// settings and each failed execution can call it. Creating or enabling a
+		// configuration also checks the Assistant setup.
+		if (!this.instanceAiSettings.isInstanceAiEnabled()) return false;
 		if (this.globalConfig.deployment.type !== 'cloud') {
 			// Self-healing is not available on self-hosted Enterprise yet.
 			// Other self-hosted instances have no PostHog flag and use the env setting only.
@@ -74,6 +84,24 @@ export class SelfHealingConfigurationService {
 		// Every Cloud plan requires both the env setting and the PostHog instance flag.
 		// No answer from PostHog means off.
 		return (await this.postHogClient.getFeatureFlagForInstance(SELF_HEALING_FLAG)) === true;
+	}
+
+	/**
+	 * Tells whether the n8n Assistant setup is complete. This reads the Assistant setup
+	 * from the database, so call it only when a run is about to start or a user saves a
+	 * configuration.
+	 */
+	async hasAssistantSetup(): Promise<boolean> {
+		return await this.instanceAiSettings.isSetupCompleted();
+	}
+
+	private async requireAssistantReady(): Promise<void> {
+		if (!this.instanceAiSettings.isInstanceAiEnabled()) {
+			throw new BadRequestError(ASSISTANT_DISABLED);
+		}
+		if (!(await this.hasAssistantSetup())) {
+			throw new BadRequestError(ASSISTANT_SETUP_INCOMPLETE);
+		}
 	}
 
 	private trackChange(
@@ -109,13 +137,33 @@ export class SelfHealingConfigurationService {
 	}
 
 	async canConfigure(user: User, projectId: string) {
-		const [project] = await this.projects.findTypesByIds([projectId]);
-		if (project?.type !== 'personal') {
-			return await userHasScopes(user, ['project:update'], false, { projectId });
-		}
+		return (await this.canConfigureProjects(user, [projectId])).has(projectId);
+	}
 
-		const [relation] = await this.projectRelations.findByUserAndProjects(user.id, [projectId]);
-		return relation?.role.slug === PROJECT_OWNER_ROLE_SLUG;
+	/** Personal projects: only the owner. Other projects: `project:update` globally or by role. */
+	async canConfigureProjects(user: User, projectIds: string[]): Promise<Set<string>> {
+		const uniqueIds = [...new Set(projectIds)];
+		if (uniqueIds.length === 0) return new Set();
+
+		const projects = await this.projects.findTypesByIds(uniqueIds);
+		const personalIds = projects.filter((p) => p.type === 'personal').map((p) => p.id);
+		const otherIds = projects.filter((p) => p.type !== 'personal').map((p) => p.id);
+
+		const [ownRelations, updatable] = await Promise.all([
+			personalIds.length > 0
+				? this.projectRelations.findByUserAndProjects(user.id, personalIds)
+				: Promise.resolve([]),
+			otherIds.length > 0
+				? this.projectService.getProjectIdsWithScope(user, ['project:update'], otherIds)
+				: Promise.resolve([]),
+		]);
+
+		return new Set([
+			...ownRelations
+				.filter((r) => r.role.slug === PROJECT_OWNER_ROLE_SLUG)
+				.map((r) => r.projectId),
+			...updatable,
+		]);
 	}
 
 	async getStatus(user: User): Promise<SelfHealingStatusDto> {
@@ -173,6 +221,9 @@ export class SelfHealingConfigurationService {
 		input: SaveSelfHealingConfigurationDto | UpdateSelfHealingConfigurationDto,
 		id?: number,
 	) {
+		if (id === undefined) {
+			await this.requireAssistantReady();
+		}
 		await this.validateSelections(projectId, input);
 
 		let canEnable = false;
@@ -216,6 +267,7 @@ export class SelfHealingConfigurationService {
 	async setEnabled(user: User, projectId: string, id: number, enabled: boolean) {
 		let canEnable = false;
 		if (enabled) {
+			await this.requireAssistantReady();
 			canEnable = await this.canEnable(user, projectId);
 		}
 

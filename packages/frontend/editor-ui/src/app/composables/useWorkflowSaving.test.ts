@@ -7,8 +7,8 @@ import {
 	DEBOUNCE_TIME,
 	MODAL_CANCEL,
 	MODAL_CONFIRM,
-	VIEWS,
 } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import {
 	EditorEnabledFeaturesKey,
 	WorkflowIdKey,
@@ -1966,7 +1966,6 @@ describe('useWorkflowSaving', () => {
 			expandGroups: 'all',
 			aiAssistant: false,
 			aiBuilder: false,
-			askAi: false,
 			executionSuccessToasts: false,
 			executionErrorToasts: false,
 		};
@@ -2197,7 +2196,6 @@ describe('useWorkflowSaving', () => {
 			expandGroups: 'all',
 			aiAssistant: false,
 			aiBuilder: false,
-			askAi: false,
 			executionSuccessToasts: false,
 			executionErrorToasts: false,
 		};

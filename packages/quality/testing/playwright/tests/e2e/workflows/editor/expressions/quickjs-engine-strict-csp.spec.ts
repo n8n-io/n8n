@@ -2,10 +2,19 @@ import { SCHEDULE_TRIGGER_NODE_NAME } from '../../../../../config/constants';
 import { test, expect } from '../../../../../fixtures/base';
 import {
 	addEditFields,
+	findUnexpectedCodeGenerationViolations,
 	installWasmProbe,
 	readWasmProbe,
 	recordPageErrors,
 } from './quickjs-engine-helpers';
+
+/**
+ * Built asset chunks allowed to trigger a CSP `eval` violation today.
+ * Remove each entry once its dynamic code generation is gone:
+ * - `assets/app.js`: legacy expression evaluator fallback (`@n8n/tournament` `FunctionEvaluator`)
+ * - `assets/vendor.js`: `zod` JIT availability probe (`new Function('')`)
+ */
+const KNOWN_CODE_GENERATION_SOURCES: readonly string[] = ['assets/app.js', 'assets/vendor.js'];
 
 /**
  * Runs the editor on QuickJS under a strict nonce-based CSP that omits both
@@ -102,9 +111,9 @@ test.describe(
 			await addEditFields(n8n);
 			await n8n.ndv.clearExpressionEditor();
 			await n8n.ndv.typeInExpressionEditor('{{ $json.myStr.toSnakeCase()');
-			// Neither QuickJS nor legacy eval can run without `wasm-unsafe-eval` or `unsafe-eval`,
-			// so the preview degrades cleanly to `null` instead of crashing the editor.
-			await expect(n8n.ndv.getInlineExpressionEditorOutput()).toHaveText('null');
+			// QuickJS cannot start without `wasm-unsafe-eval`. Native evaluation needs no engine,
+			// so the preview still shows the value.
+			await expect(n8n.ndv.getInlineExpressionEditorOutput()).toHaveText('monday_morning');
 
 			await n8n.ndv.execute();
 			await expect(n8n.ndv.getOutputDataContainer()).toBeVisible();
@@ -112,6 +121,17 @@ test.describe(
 			expect(
 				errors.getPageErrors(),
 				'no uncaught page errors occurred under the strict CSP',
+			).toEqual([]);
+
+			const finalProbe = await readWasmProbe(page);
+			const unexpectedCodeGenViolations = findUnexpectedCodeGenerationViolations(
+				finalProbe.cspViolations,
+				new URL(page.url()).origin,
+				KNOWN_CODE_GENERATION_SOURCES,
+			);
+			expect(
+				unexpectedCodeGenViolations,
+				'no unexpected code generation (eval) CSP violations occurred',
 			).toEqual([]);
 		});
 	},

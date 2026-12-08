@@ -1,11 +1,13 @@
 import type { AppEventMap } from '@n8n/backend-module-apps';
 import type { DataTableEventMap } from '@n8n/backend-module-data-table';
 import type { ExecutionLimitsEventMap } from '@n8n/backend-module-execution-limits';
+import type { McpServerEventMap } from '@n8n/backend-module-mcp-servers';
 import type {
 	AuthenticationMethod,
 	BreakingChangeLightReportResult,
 	BreakingChangeVersion,
 	EnvironmentsVersion,
+	InstanceAiApprovalMode,
 	ProjectRelation,
 	PromotionDirection,
 	PromotionEnvironmentScope,
@@ -48,6 +50,10 @@ import type {
 } from '@/modules/n8n-packages/n8n-packages.types';
 import type { ScimOperation, ScimRejectReason } from '@/modules/scim/scim-request.types';
 import type { TokenExchangeFailureReason } from '@/modules/token-exchange/token-exchange.types';
+import type {
+	AssistantApprovalDecider,
+	AssistantApprovalScope,
+} from '@/modules/instance-ai/assistant-audit';
 import type { AdminCredentialSelection as InstanceAiCredentialSelection } from '@/modules/instance-ai/instance-ai-settings.service';
 import type {
 	AuditedActor,
@@ -62,6 +68,7 @@ import type { TracingContext } from '@/modules/otel/tracing-context';
 import type { McpCallerAuth } from '@n8n/backend-services/auth';
 import type { PolicySystemReason } from '@/policy/policy-enforcement-backend';
 import type { UserLike } from '@/types/user-like.types';
+import type { InternalApiClient } from '@/internal-api-client';
 import type { PublicApiCaller, PublicApiClient } from '@/public-api/public-api-client';
 import type { PublicApiResult } from '@/public-api/types';
 
@@ -78,6 +85,33 @@ export type WorkflowActionSource =
 	| 'cli';
 
 export type { UserLike };
+
+/**
+ * Why a sign-in was refused. Bounded, so telemetry can group on it; the audit event keeps the
+ * free-text `reason` next to it.
+ */
+export type LoginFailureReason =
+	| 'wrong_credentials'
+	| 'mfa_rejected'
+	| 'sso_login_required'
+	| 'email_not_verified'
+	| 'access_denied'
+	| 'authentication_failed'
+	| 'provider_error'
+	| 'other';
+
+/**
+ * Why a gate refused a request that carried a session cookie or an API key. `licence` is a
+ * feature the plan lacks; `quota` is a limit of the plan, such as the number of users.
+ */
+export type AuthRequestRejectionReason =
+	| 'scope'
+	| 'licence'
+	| 'quota'
+	| 'session_expired'
+	| 'session_invalid'
+	| 'api_key_invalid'
+	| 'mfa';
 
 /**
  * Which write path produced a policy document event. A composed save emits a document event
@@ -105,7 +139,7 @@ export type ProjectSummary = {
 	name: string;
 };
 
-type ModuleEventMap = DataTableEventMap & AppEventMap & ExecutionLimitsEventMap;
+type ModuleEventMap = DataTableEventMap & AppEventMap & ExecutionLimitsEventMap & McpServerEventMap;
 
 export type RelayEventMap = ModuleEventMap & {
 	// #region Lifecycle
@@ -262,6 +296,8 @@ export type RelayEventMap = ModuleEventMap & {
 		user: UserLike;
 		workflowId: string;
 		workflow: IWorkflowDb;
+		/** The version that was live before this publish. Absent on a first publish. */
+		previousActiveVersionId?: string;
 		publicApi: PublicApiCaller;
 		source?: WorkflowActionSource;
 		/** Login of the service account that acted. Absent for people and outside a request. */
@@ -332,7 +368,8 @@ export type RelayEventMap = ModuleEventMap & {
 			| 'cli'
 			| 'integrated'
 			| 'evaluation'
-			| 'chat';
+			| 'chat'
+			| 'assistant';
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
 	};
@@ -438,6 +475,8 @@ export type RelayEventMap = ModuleEventMap & {
 	'user-logged-in': {
 		user: UserLike;
 		authenticationMethod: AuthenticationMethod;
+		/** True when n8n verified an MFA code or a recovery code. Absent for SSO, where the identity provider owns MFA. */
+		usedMfa?: boolean;
 	};
 
 	'user-logged-out': {
@@ -448,12 +487,29 @@ export type RelayEventMap = ModuleEventMap & {
 		userEmail: string;
 		authenticationMethod: AuthenticationMethod;
 		reason?: string;
+		reasonCode: LoginFailureReason;
 	};
 
 	'user-login-email-conflict': {
 		user: UserLike;
 		authenticationMethod: AuthenticationMethod;
 		assertedEmail: string;
+	};
+
+	/**
+	 * A gate refused a request that carried a session cookie or an API key, before the handler
+	 * ran: the session was expired or invalid, MFA enforcement, a licence check or a scope check.
+	 * `endpoint` is the route pattern with parameter names, never their values.
+	 */
+	'auth-request-rejected': {
+		/** The user the credential resolved to. Absent when the credential never named a trusted user. */
+		user?: UserLike;
+		apiKeyId?: string;
+		method: string;
+		endpoint: string;
+		reason: AuthRequestRejectionReason;
+		/** The status the gate answered with. A session cookie that is refused on a route open to anonymous callers is cleared and the request goes on without a session; it still counts as a 401 here. */
+		statusCode: 401 | 403;
 	};
 
 	'user-changed-role': {
@@ -561,6 +617,15 @@ export type RelayEventMap = ModuleEventMap & {
 		apiVersion: string;
 		userAgent?: string;
 		client: PublicApiClient;
+	};
+
+	// #endregion
+
+	// #region Internal API
+
+	'internal-api-invoked': {
+		route: string;
+		client: InternalApiClient;
 	};
 
 	// #endregion
@@ -1048,11 +1113,6 @@ export type RelayEventMap = ModuleEventMap & {
 		projects: ProjectSummary[];
 	};
 
-	'external-secrets-system-roles-toggled': {
-		userId: string;
-		enabled: boolean;
-	};
-
 	// #endregion
 
 	// #region LDAP
@@ -1291,6 +1351,9 @@ export type RelayEventMap = ModuleEventMap & {
 		issuer: string;
 		tokenId?: string;
 		clientIp: string;
+		userId: string;
+		jitProvisioned: boolean;
+		identityLinked: boolean;
 	};
 
 	'token-exchange-failed': {
@@ -1305,6 +1368,9 @@ export type RelayEventMap = ModuleEventMap & {
 		issuer: string;
 		kid: string;
 		clientIp: string;
+		userId: string;
+		jitProvisioned: boolean;
+		identityLinked: boolean;
 	};
 
 	'embed-login-failed': {
@@ -1563,7 +1629,9 @@ export type RelayEventMap = ModuleEventMap & {
 				settingName:
 					| 'promotions_who_can_promote'
 					| 'promotions_who_can_approve'
-					| 'promotions_who_can_apply';
+					| 'promotions_who_can_apply'
+					| 'promotions_require_approval'
+					| 'promotions_project_environments';
 				value: PromotionSettings[keyof PromotionSettings];
 		  }
 	);
@@ -1771,6 +1839,21 @@ export type RelayEventMap = ModuleEventMap & {
 		loginId?: string;
 	};
 
+	/** A new project link. A repeated link sends nothing. */
+	'promotion-environment-project-linked': {
+		user: UserLike;
+		environmentId: string;
+		environmentName: string;
+		direction: PromotionDirection;
+		projectId: string;
+		/** The instance Promote environment that the project was removed from. Set with `commitSha`. */
+		instanceEnvironmentId?: string;
+		/** The pushed commit that removed the project. Absent when there was nothing to remove. */
+		commitSha?: string;
+		/** Login of the service account that acted. Absent for people and outside a request. */
+		loginId?: string;
+	};
+
 	'promotion-environment-connected': {
 		user: UserLike;
 		environmentId: string;
@@ -1785,7 +1868,12 @@ export type RelayEventMap = ModuleEventMap & {
 		environmentId: string;
 		scope: 'instance' | 'project';
 		projectId?: string;
-		outcome: 'success' | 'success_with_warnings' | 'failed' | 'preview_changed';
+		outcome:
+			| 'success'
+			| 'success_with_warnings'
+			| 'failed'
+			| 'preview_changed'
+			| 'missing_dependencies';
 		failureKind?: PromotionFailureKind;
 		durationMs: number;
 		/** Set when the outcome is 'success' or 'success_with_warnings'. */
@@ -1803,6 +1891,8 @@ export type RelayEventMap = ModuleEventMap & {
 		selectedFolderCount?: number;
 		/** Set when the outcome is 'success' or 'success_with_warnings'. */
 		openedReview?: boolean;
+		/** Set when the outcome is 'success' or 'success_with_warnings'. */
+		confirmedMissingDependencyCount?: number;
 	};
 
 	'promotion-applied': {
@@ -1821,6 +1911,8 @@ export type RelayEventMap = ModuleEventMap & {
 		foldersChanged?: number;
 		/** Set when the outcome is 'applied'. */
 		projectsChanged?: number;
+		/** Set when the outcome is 'applied'. */
+		confirmedMissingDependencyCount?: number;
 	};
 
 	'promotion-merge-request-opened': {
@@ -1886,7 +1978,7 @@ export type RelayEventMap = ModuleEventMap & {
 
 	// #region Instance AI
 
-	'instance-ai-settings-updated': {
+	'assistant-settings-updated': {
 		mcpSettingsChanged: boolean;
 		/** Instance credential assignments before and after the save; absent when the update carried none (e.g. multi-main reload). Ids and model names only, never credential data. */
 		credentialSelections?: {
@@ -1901,14 +1993,82 @@ export type RelayEventMap = ModuleEventMap & {
 		};
 	};
 
-	'instance-ai-mcp-registry-connection-created': {
-		userId: string;
-		serverSlug: string;
+	/** An admin saved Assistant admin settings and a value changed. Emitted after the save commits. */
+	'assistant-admin-settings-saved': {
+		user: UserLike;
+		/** The settings that changed. Credential ids only, never credential data. */
+		settingsChanged: Record<string, { from: JsonValue; to: JsonValue }>;
+		/** Connections whose credential data the save replaced. A key rotation keeps the credential id, so `settingsChanged` cannot show it. */
+		connectionsUpdated: ('model' | 'sandbox' | 'search')[];
 	};
 
-	'instance-ai-mcp-registry-connection-deleted': {
-		userId: string;
+	/** A user changed their own approval mode for the Assistant. */
+	'assistant-approval-mode-updated': {
+		user: UserLike;
+		from: InstanceAiApprovalMode;
+		to: InstanceAiApprovalMode;
+	};
+
+	/** A user answered an approval card, or Auto mode approved an action without a card. */
+	'assistant-approval-decided': {
+		/** The user who answered the card, or whose run Auto mode approved the action for. */
+		user: UserLike;
+		threadId: string;
+		runId?: string;
+		projectId?: string | null;
+		/** Absent when the card does not name its tool, as for some sub-agent cards. */
+		toolName?: string;
+		approved: boolean;
+		scope: AssistantApprovalScope;
+		/** The answer of a domain-access or resource-access card, e.g. `allow_domain`. */
+		decision?: string;
+		decidedBy: AssistantApprovalDecider;
+	};
+
+	'assistant-thread-created': {
+		user: UserLike;
+		threadId: string;
+		projectId: string;
+	};
+
+	/** A user deleted a thread. Account cleanup does not emit it. */
+	'assistant-thread-deleted': {
+		user: UserLike;
+		threadId: string;
+		projectId?: string | null;
+	};
+
+	/** A user sent a message to the Assistant. The event never carries the message text. */
+	'assistant-message-sent': {
+		user: UserLike;
+		threadId: string;
+		runId?: string;
+		projectId: string | null;
+	};
+
+	'assistant-mcp-connection-created': {
+		user: UserLike;
+		connectionId: string;
 		serverSlug: string;
+		credentialId: string;
+	};
+
+	'assistant-mcp-connection-deleted': {
+		user: UserLike;
+		connectionId: string;
+		serverSlug: string;
+		credentialId: string;
+	};
+
+	/** A user changed the credential or the tool permissions of an MCP connection. Not emitted when nothing changed. */
+	'assistant-mcp-connection-updated': {
+		user: UserLike;
+		connectionId: string;
+		serverSlug: string;
+		/** The credential of the connection after the update. */
+		credentialId: string;
+		/** `credentialId` and `toolPermissions`, when they changed. */
+		settingsChanged: Record<string, { from: JsonValue; to: JsonValue }>;
 	};
 
 	/** A self-healing result closed because one of its workflows changed. Emitted after commit. */
@@ -2017,6 +2177,20 @@ export type RelayEventMap = ModuleEventMap & {
 		loginId?: string;
 	};
 
+	'node-type-policy-scope-deleted': {
+		updatedBy: string;
+		kind: string;
+		projectId: string;
+		scopeId: string;
+		before: {
+			defaultAction: PolicyAction;
+			version: number;
+			attachments: readonly PolicyAttachment[];
+		};
+		/** Login of the service account that acted. Absent for people and outside a request. */
+		loginId?: string;
+	};
+
 	'node-type-policy-document-deleted': {
 		updatedBy: string;
 		kind: string;
@@ -2042,6 +2216,8 @@ export type RelayEventMap = ModuleEventMap & {
 		rulesAfter: readonly PolicyRule[];
 		shadowWarningCount: number;
 		notLoadedWarningCount: number;
+		/** `add-project-policy` is the one-call create of an empty project policy. Absent means a composed save. */
+		origin?: 'add-project-policy';
 	};
 
 	'node-type-policy-attachments-updated': {

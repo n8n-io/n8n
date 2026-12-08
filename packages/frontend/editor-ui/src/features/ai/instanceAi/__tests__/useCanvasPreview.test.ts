@@ -4,6 +4,8 @@ import { computed, ref, reactive, nextTick, type Ref } from 'vue';
 import { flushPromises } from '@vue/test-utils';
 import { createTestingPinia } from '@pinia/testing';
 import { useRecentWorkflowsStore } from '@/app/stores/recentWorkflows.store';
+import { useSeenAppPreviewVersions } from '@n8n/frontend-module-apps';
+import { useUsersStore } from '@n8n/stores/users.store';
 import { DEBOUNCE_TIME } from '@/app/constants';
 import {
 	AGENT_BUILDER_TOOL_NAMES,
@@ -162,6 +164,7 @@ function setup(options?: {
 	threadOverrides?: Partial<MockThread>;
 	initialAgentId?: () => string | undefined;
 	initialAppId?: () => string | undefined;
+	initialMcpServerId?: () => string | undefined;
 	tabsStorage?: ThreadTabsStorage;
 	staging?: WorkflowDraft;
 	isAwaitingUser?: () => boolean;
@@ -183,6 +186,7 @@ function setup(options?: {
 		threadId: () => route.params.threadId,
 		initialAgentId: options?.initialAgentId,
 		initialAppId: options?.initialAppId,
+		initialMcpServerId: options?.initialMcpServerId,
 		tabsStorage: options?.tabsStorage,
 		cloudBrowserTasks: () => cloudBrowserTasks.value,
 		workflowDrafts: () => drafts.value,
@@ -1476,15 +1480,21 @@ describe('useCanvasPreview', () => {
 	describe('auto-open app preview', () => {
 		const app = { id: 'app-1', name: 'Todos', projectId: 'project-1' };
 
-		function appCall(toolCallId: string, toolName: string, args: Record<string, unknown> = {}) {
+		function appCall(
+			toolCallId: string,
+			toolName: string,
+			args: Record<string, unknown> = {},
+			result: Record<string, unknown> = { app, versionId: 'v1' },
+		) {
 			return makeMessage({
 				agentTree: makeAgentNode({
-					toolCalls: [
-						makeToolCall({ toolCallId, toolName, args, result: { app, versionId: 'v1' } }),
-					],
+					toolCalls: [makeToolCall({ toolCallId, toolName, args, result })],
 				}),
 			});
 		}
+
+		const openAppCall = (toolCallId: string, result: Record<string, unknown> = {}) =>
+			appCall(toolCallId, 'open_app', { appId: app.id }, { path: 'apps/app-1', ...result });
 
 		function registerApp(thread: MockThread) {
 			const nextProduced = new Map(thread.producedArtifacts);
@@ -1492,11 +1502,16 @@ describe('useCanvasPreview', () => {
 			thread.producedArtifacts = nextProduced;
 		}
 
-		test('opens an app the assistant created and reloads it on each commit', async () => {
+		test('opens an app when the assistant opens it, not when it creates it, and reloads it on each commit', async () => {
 			const ctx = setup();
 			registerApp(ctx.thread);
 
 			ctx.thread.messages = [appCall('tc-create', 'create_app')];
+			await nextTick();
+
+			expect(ctx.isPreviewVisible.value).toBe(false);
+
+			ctx.thread.messages = [...ctx.thread.messages, openAppCall('tc-open')];
 			await nextTick();
 
 			expect(ctx.activeApp.value).toEqual({ id: 'app-1', projectId: 'project-1' });
@@ -1512,6 +1527,77 @@ describe('useCanvasPreview', () => {
 			expect(ctx.appRefreshKey.value).toBe(initialKey + 1);
 		});
 
+		const bindAppCall = (toolCallId: string, result: Record<string, unknown>) =>
+			appCall(toolCallId, 'bind_app_resource', { appId: app.id }, { bindings: [], ...result });
+
+		test('marks the app versions that the assistant wrote on a new app as seen', async () => {
+			useUsersStore().currentUserId = 'user-new-app';
+			const ctx = setup();
+			registerApp(ctx.thread);
+			const { hasSeen } = useSeenAppPreviewVersions();
+
+			ctx.thread.messages = [
+				appCall(
+					'tc-commit',
+					'commit_app',
+					{ appId: app.id },
+					{ app, baseVersionId: null, versionId: 'v1' },
+				),
+			];
+			await nextTick();
+			expect(hasSeen('v1')).toBe(true);
+
+			ctx.thread.messages = [
+				...ctx.thread.messages,
+				bindAppCall('tc-bind', { baseVersionId: 'v1', versionId: 'v2' }),
+			];
+			await nextTick();
+			expect(hasSeen('v2')).toBe(true);
+		});
+
+		test('marks a version that the assistant wrote on a seen version as seen', async () => {
+			useUsersStore().currentUserId = 'user-seen-base';
+			const { hasSeen, markSeen } = useSeenAppPreviewVersions();
+			markSeen('v1');
+			const ctx = setup();
+			registerApp(ctx.thread);
+
+			ctx.thread.messages = [
+				appCall(
+					'tc-commit',
+					'commit_app',
+					{ appId: app.id },
+					{ app, baseVersionId: 'v1', versionId: 'v2' },
+				),
+			];
+			await nextTick();
+
+			expect(hasSeen('v2')).toBe(true);
+		});
+
+		test('does not mark a version as seen when its base was not seen or is unknown', async () => {
+			useUsersStore().currentUserId = 'user-unseen-base';
+			const ctx = setup();
+			registerApp(ctx.thread);
+			const { hasSeen } = useSeenAppPreviewVersions();
+
+			ctx.thread.messages = [
+				appCall(
+					'tc-commit',
+					'commit_app',
+					{ appId: app.id },
+					{ app, baseVersionId: 'v1', versionId: 'v2' },
+				),
+				bindAppCall('tc-bind', { baseVersionId: 'v2', versionId: 'v3' }),
+				appCall('tc-old', 'commit_app', { appId: app.id }, { app, versionId: 'v4' }),
+			];
+			await nextTick();
+
+			expect(hasSeen('v2')).toBe(false);
+			expect(hasSeen('v3')).toBe(false);
+			expect(hasSeen('v4')).toBe(false);
+		});
+
 		test('does not open an app the assistant only read', async () => {
 			const ctx = setup();
 			registerApp(ctx.thread);
@@ -1521,6 +1607,28 @@ describe('useCanvasPreview', () => {
 
 			expect(ctx.activeApp.value).toBeNull();
 			expect(ctx.isPreviewVisible.value).toBe(false);
+		});
+
+		test('does not open an app folder that was open already', async () => {
+			const ctx = setup();
+			registerApp(ctx.thread);
+
+			ctx.thread.messages = [openAppCall('tc-open', { alreadyOpen: true })];
+			await nextTick();
+
+			expect(ctx.isPreviewVisible.value).toBe(false);
+		});
+
+		test('shows an opened app once its tab joins the thread', async () => {
+			const ctx = setup();
+
+			ctx.thread.messages = [openAppCall('tc-open')];
+			await nextTick();
+			registerApp(ctx.thread);
+			await nextTick();
+
+			expect(ctx.activeApp.value).toEqual({ id: 'app-1', projectId: 'project-1' });
+			expect(ctx.isPreviewVisible.value).toBe(true);
 		});
 
 		test('opens an app linked to the thread', async () => {
@@ -1671,6 +1779,309 @@ describe('useCanvasPreview', () => {
 
 			expect(ctx.openAppPreview('app-unknown')).toBe(false);
 			expect(ctx.activeTabId.value).toBeUndefined();
+		});
+	});
+
+	describe('custom MCP server preview', () => {
+		function untrusted(result: Record<string, unknown>) {
+			return {
+				type: 'content',
+				value: [
+					{
+						type: 'text',
+						text: `<untrusted_data source="tool:custom-mcp-servers">\n${JSON.stringify(result)}\n</untrusted_data>`,
+					},
+				],
+			};
+		}
+
+		const SERVER = { id: 'srv-1', name: 'Marketing tools', projectId: 'project-1' };
+
+		function registerMcpServer(
+			thread: MockThread,
+			id: string,
+			name = 'Marketing tools',
+			projectId = 'project-1',
+		) {
+			thread.producedArtifacts.set(id, { type: 'mcp-server', id, name, projectId });
+		}
+
+		test('opens initialMcpServerId on arrival with its mcp icon', async () => {
+			const ctx = setup({ initialMcpServerId: () => 'srv-1' });
+			registerMcpServer(ctx.thread, 'srv-1');
+			await nextTick();
+
+			expect(ctx.isPreviewVisible.value).toBe(true);
+			expect(ctx.activeMcpServer.value).toEqual({ id: 'srv-1', projectId: 'project-1' });
+			expect(ctx.openTabs.value[0]?.icon).toBe('mcp');
+		});
+
+		test('refreshes the active server tab on each live mutation, including out-of-order approvals', async () => {
+			const ctx = setup({ initialMcpServerId: () => 'srv-1' });
+			registerMcpServer(ctx.thread, 'srv-1');
+			await nextTick();
+			expect(ctx.mcpServerRefreshKey.value).toBe(0);
+
+			const first = makeToolCall({
+				toolCallId: 'tc-first',
+				toolName: 'custom-mcp-servers',
+				args: { action: 'add-tools', serverId: 'srv-1', workflowIds: ['wf-1'] },
+				isLoading: true,
+				result: undefined,
+			});
+			const second = makeToolCall({
+				toolCallId: 'tc-second',
+				toolName: 'custom-mcp-servers',
+				args: { action: 'add-tools', serverId: 'srv-1', workflowIds: ['wf-2'] },
+				isLoading: true,
+				result: undefined,
+			});
+			ctx.thread.messages = [
+				makeMessage({ agentTree: makeAgentNode({ toolCalls: [first, second] }) }),
+			];
+			await nextTick();
+			expect(ctx.mcpServerRefreshKey.value).toBe(0);
+
+			const [liveFirst, liveSecond] = ctx.thread.messages[0].agentTree!.toolCalls;
+			// Second approval finishes first
+			liveSecond.result = untrusted({
+				success: true,
+				serverMutated: true,
+				server: SERVER,
+				tools: [],
+			});
+			liveSecond.isLoading = false;
+			await nextTick();
+			expect(ctx.mcpServerRefreshKey.value).toBe(1);
+
+			// First approval finishes second
+			liveFirst.result = untrusted({
+				success: true,
+				serverMutated: true,
+				server: SERVER,
+				tools: [],
+			});
+			liveFirst.isLoading = false;
+			await nextTick();
+			expect(ctx.mcpServerRefreshKey.value).toBe(2);
+		});
+
+		test('keeps a built workflow in a new tab next to the server tab until the next server change', async () => {
+			const ctx = setup({ initialMcpServerId: () => 'srv-1' });
+			ctx.thread.isStreaming = true;
+			registerMcpServer(ctx.thread, 'srv-1');
+			await nextTick();
+			expect(ctx.activeMcpServer.value).toEqual({ id: 'srv-1', projectId: 'project-1' });
+
+			registerWorkflow(ctx.thread, 'wf-new', 'Lookup order', 'project-1');
+			const build = makeToolCall({
+				toolCallId: 'tc-build',
+				toolName: 'workflow_builder_build_workflow',
+				result: { success: true, workflowId: 'wf-new' },
+			});
+			ctx.thread.messages = [makeMessage({ agentTree: makeAgentNode({ toolCalls: [build] }) })];
+			await nextTick();
+
+			expect(ctx.openTabs.value.map((tab) => tab.id)).toEqual(['srv-1', 'wf-new']);
+			expect(ctx.activeWorkflowId.value).toBe('wf-new');
+			expect(ctx.mcpServerRefreshKey.value).toBe(0);
+
+			ctx.thread.messages = [
+				makeMessage({
+					agentTree: makeAgentNode({
+						toolCalls: [
+							build,
+							makeToolCall({
+								toolCallId: 'tc-add',
+								toolName: 'custom-mcp-servers',
+								args: { action: 'add-tools', serverId: 'srv-1', workflowIds: ['wf-new'] },
+								result: untrusted({
+									success: true,
+									serverMutated: true,
+									server: SERVER,
+									tools: [],
+								}),
+							}),
+						],
+					}),
+				}),
+			];
+			await nextTick();
+
+			expect(ctx.openTabs.value.map((tab) => tab.id)).toEqual(['srv-1', 'wf-new']);
+			expect(ctx.activeMcpServer.value).toEqual({ id: 'srv-1', projectId: 'project-1' });
+			expect(ctx.mcpServerRefreshKey.value).toBe(1);
+		});
+
+		test('does not refresh or pop a server tab during hydration', async () => {
+			const ctx = setup();
+			ctx.thread.isHydratingThread = true;
+			registerMcpServer(ctx.thread, 'srv-1');
+
+			ctx.thread.messages = [
+				makeMessage({
+					agentTree: makeAgentNode({
+						toolCalls: [
+							makeToolCall({
+								toolCallId: 'tc-old',
+								toolName: 'custom-mcp-servers',
+								args: { action: 'add-tools', serverId: 'srv-1', workflowIds: ['wf-1'] },
+								result: untrusted({
+									success: true,
+									serverMutated: true,
+									server: SERVER,
+									tools: [],
+								}),
+							}),
+						],
+					}),
+				}),
+			];
+			ctx.thread.isHydratingThread = false;
+			await nextTick();
+
+			expect(ctx.isPreviewVisible.value).toBe(false);
+			expect(ctx.mcpServerRefreshKey.value).toBe(0);
+		});
+
+		test('closes the server tab when the Assistant deletes the server', async () => {
+			const ctx = setup({ initialMcpServerId: () => 'srv-1' });
+			registerMcpServer(ctx.thread, 'srv-1');
+			await nextTick();
+			expect(ctx.activeMcpServer.value).toEqual({ id: 'srv-1', projectId: 'project-1' });
+
+			ctx.thread.messages = [
+				makeMessage({
+					agentTree: makeAgentNode({
+						toolCalls: [
+							makeToolCall({
+								toolCallId: 'tc-del',
+								toolName: 'custom-mcp-servers',
+								args: { action: 'delete', serverId: 'srv-1' },
+								result: untrusted({ success: true, serverMutated: true, serverId: 'srv-1' }),
+							}),
+						],
+					}),
+				}),
+			];
+			await nextTick();
+
+			expect(ctx.activeMcpServer.value).toBeNull();
+			expect(ctx.isPreviewVisible.value).toBe(false);
+		});
+
+		test('closes a stored server tab when the thread loads with a finished delete of the server', async () => {
+			const save = vi.fn().mockResolvedValue(undefined);
+			const ctx = setup({
+				tabsStorage: {
+					load: vi.fn().mockResolvedValue({
+						tabs: [
+							{ type: 'mcp-server', id: 'srv-1', name: 'Marketing tools', projectId: 'project-1' },
+						],
+						closedTabs: [],
+						activeTab: { type: 'mcp-server', id: 'srv-1' },
+						previewOpen: true,
+					}),
+					save,
+				},
+			});
+			ctx.thread.isHydratingThread = true;
+			ctx.thread.messages = [
+				makeMessage({
+					agentTree: makeAgentNode({
+						toolCalls: [
+							makeToolCall({
+								toolCallId: 'tc-del',
+								toolName: 'custom-mcp-servers',
+								args: { action: 'delete', serverId: 'srv-1' },
+								result: untrusted({ success: true, serverMutated: true, serverId: 'srv-1' }),
+							}),
+						],
+					}),
+				}),
+			];
+			await nextTick();
+			ctx.thread.isHydratingThread = false;
+			await flushPromises();
+
+			expect(ctx.openTabs.value).toEqual([]);
+			expect(ctx.activeMcpServer.value).toBeNull();
+			expect(ctx.isPreviewVisible.value).toBe(false);
+		});
+
+		test('labels the server tab with the name from the server page until a live rename', async () => {
+			const ctx = setup({ initialMcpServerId: () => 'srv-1' });
+			registerMcpServer(ctx.thread, 'srv-1', 'Sales');
+			await nextTick();
+
+			ctx.renameMcpServerTab('srv-1', 'Sales tools');
+			expect(ctx.openTabs.value[0]?.name).toBe('Sales tools');
+
+			ctx.thread.messages = [
+				makeMessage({
+					agentTree: makeAgentNode({
+						toolCalls: [
+							makeToolCall({
+								toolCallId: 'tc-rename',
+								toolName: 'custom-mcp-servers',
+								args: { action: 'update', serverId: 'srv-1', name: 'Revenue' },
+								result: untrusted({
+									success: true,
+									serverMutated: true,
+									server: { id: 'srv-1', name: 'Revenue', projectId: 'project-1' },
+								}),
+							}),
+						],
+					}),
+				}),
+			];
+			registerMcpServer(ctx.thread, 'srv-1', 'Revenue');
+			await nextTick();
+
+			expect(ctx.openTabs.value[0]?.name).toBe('Revenue');
+		});
+
+		test('does not select initialMcpServerId when the server is absent from producedArtifacts', async () => {
+			const ctx = setup({ initialMcpServerId: () => 'srv-1' });
+			await nextTick();
+
+			expect(ctx.activeTabId.value).toBeUndefined();
+			expect(ctx.isPreviewVisible.value).toBe(false);
+		});
+
+		test('does not select initialMcpServerId when the server tab is stored as closed', async () => {
+			const ctx = setup({
+				initialMcpServerId: () => 'srv-1',
+				tabsStorage: {
+					load: vi.fn().mockResolvedValue({
+						tabs: [],
+						closedTabs: [{ type: 'mcp-server', id: 'srv-1' }],
+						activeTab: null,
+						previewOpen: false,
+					}),
+					save: vi.fn().mockResolvedValue(undefined),
+				},
+			});
+			registerMcpServer(ctx.thread, 'srv-1');
+			await flushPromises();
+
+			expect(ctx.openTabs.value).toEqual([]);
+			expect(ctx.activeTabId.value).toBeUndefined();
+			expect(ctx.isPreviewVisible.value).toBe(false);
+		});
+
+		test('openMcpServerPreview switches to an existing tab or opens a known server by id', () => {
+			const ctx = setup();
+			ctx.thread.resourceNameIndex.set('marketing tools', {
+				type: 'mcp-server',
+				id: 'srv-1',
+				name: 'Marketing tools',
+				projectId: 'project-1',
+			});
+
+			expect(ctx.openMcpServerPreview('srv-1', 'project-1')).toBe(true);
+			expect(ctx.activeMcpServer.value).toEqual({ id: 'srv-1', projectId: 'project-1' });
+			expect(ctx.openMcpServerPreview('srv-1', 'project-1')).toBe(false);
 		});
 	});
 

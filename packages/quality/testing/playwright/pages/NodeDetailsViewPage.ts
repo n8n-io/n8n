@@ -4,7 +4,7 @@ import { expect } from '@playwright/test';
 import { BasePage } from './BasePage';
 import { ClipboardHelper } from '../helpers/ClipboardHelper';
 import { NodeParameterHelper } from '../helpers/NodeParameterHelper';
-import { ActionToggle } from './components/ActionToggle';
+import { ActionDropdown } from './components/action-dropdown';
 import { CodeNodeEditor } from './components/CodeNodeEditor';
 import { InlineExpressionEditor } from './components/InlineExpressionEditor';
 import { NodeCreator } from './components/NodeCreator';
@@ -27,7 +27,7 @@ export class NodeDetailsViewPage extends BasePage {
 	readonly resourceLocator = new ResourceLocator(this.container);
 	readonly codeNodeEditor = new CodeNodeEditor(this.container);
 	readonly nodeCreator = new NodeCreator(this.page);
-	readonly actionToggle = new ActionToggle(this.page);
+	readonly actionDropdown = new ActionDropdown(this.page);
 
 	constructor(page: Page) {
 		super(page);
@@ -443,15 +443,15 @@ export class NodeDetailsViewPage extends BasePage {
 	}
 
 	getResourceMapperRemoveAllFieldsOption() {
-		return this.actionToggle.getAction('removeAllFields');
+		return this.actionDropdown.getAction('removeAllFields');
 	}
 
 	async refreshResourceMapperColumns() {
 		const selectColumn = this.getResourceMapperSelectColumn();
 		await selectColumn.hover();
-		await this.actionToggle.open(selectColumn);
-		await expect(this.actionToggle.getAction('refreshFieldList')).toBeVisible();
-		await this.actionToggle.getAction('refreshFieldList').click();
+		await this.actionDropdown.open(selectColumn);
+		await expect(this.actionDropdown.getAction('refreshFieldList')).toBeVisible();
+		await this.actionDropdown.getAction('refreshFieldList').click();
 	}
 
 	getAddValueButton() {
@@ -611,25 +611,35 @@ export class NodeDetailsViewPage extends BasePage {
 	}
 
 	async changeInputRunSelector(value: string) {
-		await this.selectRun(this.inputPanel, value);
+		await this.chooseRunSelectorOption(this.inputPanel.getRunSelector(), value);
 		await this.expectInputRunSelectorValue(value);
 	}
 
 	async changeOutputRunSelector(value: string) {
-		await this.selectRun(this.outputPanel, value);
+		await this.chooseRunSelectorOption(this.outputPanel.getRunSelector(), value);
 		await this.expectOutputRunSelectorValue(value);
 	}
 
-	private async selectRun(panel: RunDataPanel, value: string) {
-		const input = panel.getRunSelectorInput();
-		await panel.getRunSelector().click();
-		await expect(input).toHaveAttribute('aria-expanded', 'true');
-		const listboxId = await input.getAttribute('aria-controls');
-		if (!listboxId) throw new Error('The run selector has no associated listbox');
-		await this.page
-			.locator(`[id=${JSON.stringify(listboxId)}]`)
-			.getByRole('option', { name: value, includeHidden: true })
-			.click();
+	// The select teleports this list outside the NDV.
+	// Callers pass part of the run label, for example "(2 items)".
+	// The option name is the full label, for example "2 of 2 (2 items)".
+	// A pointer click misses this option: the menu hides it before the click lands.
+	// The option stays mounted on this control's list. Send the click there.
+	private async chooseRunSelectorOption(selector: Locator, value: string) {
+		const input = selector.getByRole('combobox');
+		await expect(async () => {
+			const listId = await input.getAttribute('aria-controls');
+			if (!listId) {
+				throw new Error('Run selector list is missing');
+			}
+
+			const option = this.page.locator(`[id="${listId}"]`).getByRole('option', {
+				name: value,
+				includeHidden: true,
+			});
+			await option.dispatchEvent('click', {}, { timeout: 2_000 });
+			await expect(input).toHaveValue(containsValue(value), { timeout: 1_000 });
+		}).toPass({ timeout: 15_000 });
 	}
 
 	// Run-selector updates can land asynchronously (notably cross-panel via
@@ -732,6 +742,17 @@ export class NodeDetailsViewPage extends BasePage {
 
 	getNodeNameContainer() {
 		return this.container.getByTestId('node-title-container');
+	}
+
+	/** The text input the node title turns into once you click it. */
+	getNodeNameInput(): Locator {
+		return this.getNodeNameContainer().getByTestId('inline-edit-input');
+	}
+
+	/** Clicks the node title and waits for its rename input to take focus. */
+	async focusNodeNameInput(): Promise<void> {
+		await this.getNodeNameContainer().getByTestId('inline-edit-preview').click();
+		await expect(this.getNodeNameInput()).toBeFocused();
 	}
 
 	async clickFloatingNodeByPosition(

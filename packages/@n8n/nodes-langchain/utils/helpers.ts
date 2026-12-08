@@ -1,5 +1,7 @@
 import type { BaseMessage } from '@langchain/core/messages';
 import { type DynamicStructuredTool, type StructuredTool, Tool } from '@langchain/core/tools';
+import { assertHeaderByteStrings } from '@n8n/ai-utilities/model-discovery';
+import { UserError } from '@n8n/errors';
 import type { JSONSchema7 } from 'json-schema';
 import { StructuredToolkit, type SupplyDataToolResponse } from 'n8n-core';
 import type {
@@ -70,9 +72,7 @@ const SESSION_KEY_SCOPING_MIN_VERSION: Record<string, number> = {
 	'@n8n/n8n-nodes-langchain.memoryPostgresChat': 1.4,
 	'@n8n/n8n-nodes-langchain.memoryRedisChat': 1.6,
 	'@n8n/n8n-nodes-langchain.memoryMongoDbChat': 1.1,
-	'@n8n/n8n-nodes-langchain.memoryMotorhead': 1.4,
 	'@n8n/n8n-nodes-langchain.memoryXata': 1.5,
-	'@n8n/n8n-nodes-langchain.memoryZep': 1.4,
 };
 
 function shouldScopeSessionKey(ctx: ISupplyDataFunctions | IWebhookFunctions): boolean {
@@ -340,6 +340,14 @@ export function getRequiredApiKey(node: INode, apiKey: unknown): string {
 			description: 'Add an API key to the credential and try again.',
 		});
 	}
+	try {
+		assertHeaderByteStrings({ 'api-key': apiKey });
+	} catch (error) {
+		if (error instanceof UserError) {
+			throw new NodeOperationError(node, error.message);
+		}
+		throw error;
+	}
 	return apiKey;
 }
 
@@ -353,6 +361,7 @@ export function mergeCustomHeaders(
 ): Record<string, string> {
 	const customHeader = getCustomCredentialHeader(credentials);
 	if (customHeader) {
+		assertHeaderByteStrings({ [customHeader.name]: customHeader.value });
 		return {
 			...defaultHeaders,
 			[customHeader.name]: customHeader.value,

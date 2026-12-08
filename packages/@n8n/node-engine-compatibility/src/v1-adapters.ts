@@ -188,7 +188,11 @@ function toExecuteLineage(
 		const iterations = Object.keys(outputsByIteration).map(Number);
 		if (iterations.length > 0) lastIterationByNodeId.set(nodeId, Math.max(...iterations));
 	}
-	return toSourceLineage(graph, lastIterationByNodeId);
+	return toSourceLineage(
+		graph,
+		lastIterationByNodeId,
+		(nodeId, iteration) => outputsByNode[nodeId]?.[iteration],
+	);
 }
 
 export function toV1Workflow(
@@ -275,6 +279,7 @@ export function toV1Node(graphNode: GraphNode, config: V1NodeStepConfig): INode 
 		parameters: config.parameters,
 		continueOnFail: config.continueOnFail,
 	};
+	if (config.alwaysOutputData) node.alwaysOutputData = true;
 	if (config.credentials !== undefined) node.credentials = config.credentials;
 	return node;
 }

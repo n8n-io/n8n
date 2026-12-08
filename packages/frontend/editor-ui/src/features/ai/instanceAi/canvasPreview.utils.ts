@@ -401,7 +401,8 @@ const SKILL_WRITE_ACTIONS = new Set(['create', 'update']);
 
 const UNTRUSTED_DATA_PATTERN = /^<untrusted_data\b[^>]*>\n([\s\S]*)\n<\/untrusted_data>$/;
 
-function unwrapUntrustedToolResult(result: unknown): unknown {
+/** The tool result inside the `<untrusted_data>` wrapper of a tool with `untrustedOutput()`. */
+export function unwrapUntrustedToolResult(result: unknown): unknown {
 	if (!isRecord(result) || result.type !== 'content' || !Array.isArray(result.value)) {
 		return result;
 	}
@@ -498,11 +499,188 @@ export function getAppArtifactFromToolCall(tc: ArtifactToolCall): AppArtifact | 
 	return { appId: id, name, projectId };
 }
 
-/** The latest app that the assistant created or committed with the app tools. */
-export function getLatestAppArtifactResult(
+const APP_VERSION_TOOL_NAMES = new Set<string>([
+	SHARED_BUILDER_TOOL_NAMES.COMMIT_APP,
+	SHARED_BUILDER_TOOL_NAMES.BIND_APP_RESOURCE,
+	SHARED_BUILDER_TOOL_NAMES.UNBIND_APP_RESOURCE,
+]);
+
+export interface AppVersionWrite {
+	versionId: string;
+	baseVersionId: string | null | undefined;
+}
+
+export function getAppVersionWrites(turns: readonly ArtifactTurn[]): AppVersionWrite[] {
+	const writes: AppVersionWrite[] = [];
+	for (const tc of artifactToolCalls(turns)) {
+		if (!APP_VERSION_TOOL_NAMES.has(tc.toolName) || tc.isLoading) continue;
+		const result = unwrapUntrustedToolResult(tc.result);
+		if (!isRecord(result) || typeof result.versionId !== 'string') continue;
+		const base = result.baseVersionId;
+		writes.push({
+			versionId: result.versionId,
+			baseVersionId: typeof base === 'string' || base === null ? base : undefined,
+		});
+	}
+	return writes;
+}
+
+const APP_TARGET_TOOL_NAMES = new Set<string>([
+	SHARED_BUILDER_TOOL_NAMES.OPEN_APP,
+	SHARED_BUILDER_TOOL_NAMES.BIND_APP_RESOURCE,
+	SHARED_BUILDER_TOOL_NAMES.UNBIND_APP_RESOURCE,
+	SHARED_BUILDER_TOOL_NAMES.COMMIT_APP,
+	SHARED_BUILDER_TOOL_NAMES.DISCARD_APP_CHANGES,
+]);
+
+/** Whether a turn that the agent still works on created the app or works on it with the app tools. */
+export function isAppInLiveTurn(turns: readonly ArtifactTurn[], appId: string): boolean {
+	return turns.some(
+		(turn) =>
+			turn.isLive &&
+			turn.toolCalls.some(
+				(tc) =>
+					getAppArtifactFromToolCall(tc)?.appId === appId ||
+					(APP_TARGET_TOOL_NAMES.has(tc.toolName) && tc.args.appId === appId),
+			),
+	);
+}
+
+/** The app that a finished `open_app` call put into the workspace, unless it was open already. */
+function getOpenedAppId(tc: ArtifactToolCall): string | undefined {
+	if (tc.toolName !== SHARED_BUILDER_TOOL_NAMES.OPEN_APP || tc.isLoading) return undefined;
+	const result = unwrapUntrustedToolResult(tc.result);
+	if (!isRecord(result) || typeof result.path !== 'string' || result.alreadyOpen === true) {
+		return undefined;
+	}
+	return typeof tc.args.appId === 'string' ? tc.args.appId : undefined;
+}
+
+/**
+ * The latest app that the assistant opened or committed with the app tools. Its
+ * preview opens then, not on `create_app`, because the app has no build before.
+ */
+export function getLatestAppPreviewResult(
 	turns: readonly ArtifactTurn[],
-): ToolArtifactResult<AppArtifact> | undefined {
-	return getLatestToolArtifactResult(turns, getAppArtifactFromToolCall);
+): ToolArtifactResult<{ appId: string }> | undefined {
+	return getLatestToolArtifactResult(turns, (tc) => {
+		const appId =
+			getOpenedAppId(tc) ??
+			(tc.toolName === SHARED_BUILDER_TOOL_NAMES.COMMIT_APP
+				? getAppArtifactFromToolCall(tc)?.appId
+				: undefined);
+		return appId ? { appId } : undefined;
+	});
+}
+
+/** `DOMAIN_TOOL_IDS.CUSTOM_MCP_SERVERS` in `@n8n/instance-ai`, which the editor does not import. */
+export const CUSTOM_MCP_SERVERS_TOOL_NAME = 'custom-mcp-servers';
+
+export interface McpServerLookupEntry {
+	id: string;
+	name: string;
+	projectId?: string;
+}
+
+export type McpServerMutationEvent =
+	| { toolCallId: string; serverId: string; kind: 'deleted' }
+	| {
+			toolCallId: string;
+			serverId: string;
+			kind: 'created' | 'mutated';
+			name: string;
+			projectId?: string;
+	  };
+
+function toMcpServerLookupEntry(value: unknown): McpServerLookupEntry | undefined {
+	if (!isRecord(value) || typeof value.id !== 'string' || typeof value.name !== 'string') {
+		return undefined;
+	}
+	const name = value.name.trim();
+	if (!name) return undefined;
+	const projectId =
+		typeof value.projectId === 'string' && value.projectId.trim() !== ''
+			? value.projectId
+			: undefined;
+	return { id: value.id, name, ...(projectId ? { projectId } : {}) };
+}
+
+/** Servers named in a `custom-mcp-servers` list or get result, for name linking and metadata lookup. */
+export function getMcpServerLookupEntriesFromToolCall(
+	tc: ArtifactToolCall,
+): McpServerLookupEntry[] {
+	if (tc.toolName !== CUSTOM_MCP_SERVERS_TOOL_NAME || tc.isLoading) return [];
+	const result = unwrapUntrustedToolResult(tc.result);
+	if (!isRecord(result)) return [];
+	if (Array.isArray(result.servers)) {
+		return result.servers
+			.map(toMcpServerLookupEntry)
+			.filter((entry): entry is McpServerLookupEntry => entry !== undefined);
+	}
+	const single = toMcpServerLookupEntry(result.server);
+	return single ? [single] : [];
+}
+
+/**
+ * The custom MCP server that a finished `custom-mcp-servers` write created, mutated, or deleted.
+ * Denied, refused, failed, or read-only calls return `undefined`.
+ */
+export function getMcpServerMutationEventFromToolCall(
+	tc: ArtifactToolCall,
+): McpServerMutationEvent | undefined {
+	if (tc.toolName !== CUSTOM_MCP_SERVERS_TOOL_NAME || tc.isLoading) return undefined;
+	const result = unwrapUntrustedToolResult(tc.result);
+	if (!isRecord(result) || result.success !== true) return undefined;
+
+	const action = typeof tc.args?.action === 'string' ? tc.args.action : undefined;
+	if (action !== 'create' && result.serverMutated !== true) return undefined;
+
+	if (action === 'delete') {
+		return typeof result.serverId === 'string'
+			? { toolCallId: tc.toolCallId, serverId: result.serverId, kind: 'deleted' }
+			: undefined;
+	}
+
+	// Every other write returns the server summary.
+	const server = toMcpServerLookupEntry(result.server);
+	if (!server) return undefined;
+	return {
+		toolCallId: tc.toolCallId,
+		serverId: server.id,
+		kind: action === 'create' ? 'created' : 'mutated',
+		name: server.name,
+		...(server.projectId ? { projectId: server.projectId } : {}),
+	};
+}
+
+/**
+ * Every finished `custom-mcp-servers` write across the turns, oldest first.
+ * Approvals can finish in any order, so callers compare seen toolCallIds rather than only the last.
+ */
+export function getMcpServerMutationEvents(
+	turns: readonly ArtifactTurn[],
+): McpServerMutationEvent[] {
+	const events: McpServerMutationEvent[] = [];
+	for (const tc of artifactToolCalls(turns)) {
+		const event = getMcpServerMutationEventFromToolCall(tc);
+		if (event) events.push(event);
+	}
+	return events;
+}
+
+/** Whether a live turn works on server `serverId` with `custom-mcp-servers`, or created it. */
+export function isMcpServerInLiveTurn(turns: readonly ArtifactTurn[], serverId: string): boolean {
+	return turns.some(
+		(turn) =>
+			turn.isLive &&
+			turn.toolCalls.some((tc) => {
+				if (tc.toolName !== CUSTOM_MCP_SERVERS_TOOL_NAME) return false;
+				if (tc.args?.serverId === serverId) return true;
+				if (tc.isLoading) return false;
+				const result = unwrapUntrustedToolResult(tc.result);
+				return isRecord(result) && toMcpServerLookupEntry(result.server)?.id === serverId;
+			}),
+	);
 }
 
 function getAgentArtifactResult(tc: ArtifactToolCall): AgentArtifactResult | undefined {

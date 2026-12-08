@@ -37,6 +37,7 @@ import {
 import { AgentSaveCompletionService } from '../agent-save-completion.service';
 import { AgentRuntimeCacheService } from '../agent-runtime-cache.service';
 import { AgentSetupCompletionService } from '../agent-setup-completion.service';
+import type { AgentSkillVersionTelemetryService } from '../agent-skill-version-telemetry.service';
 import type { AgentUpdateBroadcaster } from '../agent-update-broadcaster';
 import type { AgentValidationService } from '../agent-validation.service';
 import type { Agent, ProjectAgent } from '../entities/agent.entity';
@@ -151,6 +152,7 @@ function makeService() {
 		agentPolicyService,
 		credentialsFinderService,
 	);
+	const skillVersionTelemetry = mock<AgentSkillVersionTelemetryService>();
 	const service = new AgentConfigService(
 		mockLogger(),
 		agentRepository,
@@ -167,10 +169,12 @@ function makeService() {
 				mock<InstanceSettings>(),
 				mock<EventService>(),
 			),
+			skillVersionTelemetry,
 		),
 		skillRefs,
 		chatIntegrationRegistry,
 		mock<AgentDefinitionService>(),
+		skillVersionTelemetry,
 	);
 
 	return {
@@ -182,6 +186,7 @@ function makeService() {
 		agentRepository,
 		agentTaskRepository,
 		skillRefs,
+		skillVersionTelemetry,
 		runtimeCacheService,
 		credentialsService,
 		workflowRepository,
@@ -303,6 +308,9 @@ describe('AgentConfigService', () => {
 		});
 
 		it('rejects a guardrail check workflow that does not exist', async () => {
+			// Tool guardrails ride the approvals module: the check workflow is only
+			// validated while the module is active.
+			vi.spyOn(Container.get(AgentsConfig), 'humanReviewEnabled', 'get').mockReturnValue(true);
 			const { configPreparation, credentialsService } = makeService();
 			const finder = mock<WorkflowFinderService>();
 			finder.findWorkflowIdsWithScopeForUser.mockResolvedValue(new Set());
@@ -708,6 +716,90 @@ describe('AgentConfigService', () => {
 				);
 				expect(result.config.hitlConfigurations).toEqual([]);
 				expect((await service.getConfig(agentId, projectId)).hitlConfigurations).toEqual([]);
+			});
+		});
+
+		describe('Tool guardrails', () => {
+			const guardrail = {
+				kind: 'keywords' as const,
+				id: 'guard_1',
+				stage: 'before' as const,
+				keywords: ['secret'],
+				response: 'block' as const,
+			};
+			const guardedConfig: AgentJsonConfig = {
+				...baseConfig,
+				config: { guardrails: { tools: [guardrail] } },
+			};
+
+			beforeEach(() => {
+				vi.spyOn(Container.get(AgentsConfig), 'humanReviewEnabled', 'get').mockReturnValue(false);
+			});
+
+			it('rejects a new guardrail while the module is disabled', async () => {
+				const { service, agentRepository } = makeService();
+				const agent = makeAgent();
+				agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
+
+				await expect(
+					service.updateConfig(agentId, projectId, guardedConfig, user, fencedOn(agent)),
+				).rejects.toThrow('not enabled');
+				expect(agentRepository.saveDraftFenced).not.toHaveBeenCalled();
+			});
+
+			it('rejects a changed guardrail while the module is disabled', async () => {
+				const { service, agentRepository } = makeService();
+				const agent = makeAgent({ schema: guardedConfig });
+				agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
+
+				await expect(
+					service.updateConfig(
+						agentId,
+						projectId,
+						{
+							...guardedConfig,
+							config: { guardrails: { tools: [{ ...guardrail, keywords: ['other'] }] } },
+						},
+						user,
+						fencedOn(agent),
+					),
+				).rejects.toThrow('not enabled');
+				expect(agentRepository.saveDraftFenced).not.toHaveBeenCalled();
+			});
+
+			it('keeps stored guardrails during an unrelated edit', async () => {
+				const { service, agentRepository } = makeService();
+				const agent = makeAgent({ schema: guardedConfig });
+				agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
+
+				const result = await service.updateConfig(
+					agentId,
+					projectId,
+					{ ...guardedConfig, instructions: 'Help users quickly' },
+					user,
+					fencedOn(agent),
+				);
+
+				expect(result.config.instructions).toBe('Help users quickly');
+				expect(result.config.config?.guardrails?.tools).toEqual([guardrail]);
+				expect(agentRepository.saveDraftFenced).toHaveBeenCalled();
+			});
+
+			it('removes stored guardrails while the module is disabled', async () => {
+				const { service, agentRepository } = makeService();
+				const agent = makeAgent({ schema: guardedConfig });
+				agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
+
+				const result = await service.updateConfig(
+					agentId,
+					projectId,
+					{ ...guardedConfig, config: { guardrails: { tools: [] } } },
+					user,
+					fencedOn(agent),
+				);
+
+				expect(result.config.config?.guardrails?.tools).toEqual([]);
+				expect(agentRepository.saveDraftFenced).toHaveBeenCalled();
 			});
 		});
 
@@ -2494,6 +2586,86 @@ describe('AgentConfigService', () => {
 			await expect(
 				configPreparation.prepareDefinition(agentId, definition, projectId, member),
 			).rejects.toThrow('Credential "credential-1" is missing or inaccessible.');
+		});
+	});
+
+	describe('skill version pinning telemetry', () => {
+		const pinV1 = '11111111-1111-4111-8111-111111111111';
+		const pinV2 = '22222222-2222-4222-8222-222222222222';
+
+		it('records explicit version changes once after commit, forwards draft pin state, and avoids extra draft ref reads', async () => {
+			const { service, agentRepository, skillRefs, skillVersionTelemetry, telemetry } =
+				makeService();
+			const startSkills: NonNullable<AgentJsonConfig['skills']> = [
+				{ type: 'skill', id: 'skill-1' },
+				{ type: 'skill', id: 'skill-2', versionId: pinV1 },
+			];
+			const nextSkills: NonNullable<AgentJsonConfig['skills']> = [
+				{ type: 'skill', id: 'skill-1', versionId: pinV2 },
+				{ type: 'skill', id: 'skill-2' },
+			];
+			const draftPinState = {
+				draft_skill_count: 2,
+				draft_pinned_skill_count: 1,
+				draft_outdated_pinned_skill_count: 1,
+			};
+			const agent = makeAgent({ schema: { ...baseConfig, skills: startSkills } });
+			skillRefs.draftRefs.set(agentId, startSkills);
+			agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
+			skillVersionTelemetry.recordVersionChanges.mockResolvedValueOnce(draftPinState);
+
+			await service.updateConfig(agentId, projectId, { ...baseConfig, skills: nextSkills }, user, {
+				...fencedOn(agent),
+				modifiedBy: 'mcp',
+			});
+
+			expect(skillVersionTelemetry.recordVersionChanges).toHaveBeenCalledTimes(1);
+			expect(skillVersionTelemetry.recordVersionChanges).toHaveBeenCalledWith({
+				agentId,
+				projectId,
+				userId: user.id,
+				surface: 'mcp',
+				origin: 'explicit',
+				previousSkillRefs: startSkills,
+				nextSkillRefs: nextSkills,
+			});
+			expect(skillVersionTelemetry.collectDraftSkillPinState).not.toHaveBeenCalled();
+			expect(skillRefs.refsForDraft).toHaveBeenCalledTimes(2);
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.AGENTS.MCP_MODIFIED_AGENT,
+				expect.objectContaining(draftPinState),
+			);
+		});
+
+		it('emits nothing for failed or unchanged pin requests', async () => {
+			const { service, agentRepository, skillRefs, skillVersionTelemetry, telemetry } =
+				makeService();
+			const pinnedConfig: AgentJsonConfig = {
+				...baseConfig,
+				skills: [{ type: 'skill', id: 'skill-1', versionId: pinV1 }],
+			};
+			const agent = makeAgent({ schema: pinnedConfig, versionId: 'v1' });
+			skillRefs.draftRefs.set(agentId, pinnedConfig.skills!);
+			agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
+
+			// Unchanged request
+			await service.updateConfig(agentId, projectId, pinnedConfig, user, fencedOn(agent));
+			expect(skillVersionTelemetry.recordVersionChanges).not.toHaveBeenCalled();
+			expect(telemetry.track).not.toHaveBeenCalled();
+
+			// Failed request (persistence fails inside transaction)
+			skillRefs.replaceDraftRefs.mockRejectedValueOnce(new Error('invalid pin'));
+			await expect(
+				service.updateConfig(
+					agentId,
+					projectId,
+					{ ...baseConfig, skills: [{ type: 'skill', id: 'skill-1', versionId: pinV2 }] },
+					user,
+					fencedOn(agent),
+				),
+			).rejects.toThrow('invalid pin');
+			expect(skillVersionTelemetry.recordVersionChanges).not.toHaveBeenCalled();
+			expect(telemetry.track).not.toHaveBeenCalled();
 		});
 	});
 });

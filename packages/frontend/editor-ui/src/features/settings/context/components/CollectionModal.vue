@@ -15,13 +15,10 @@ import {
 	N8nDialogFooter,
 	N8nFormInput,
 	N8nInputLabel,
-	N8nOption,
-	N8nSelect,
 	N8nText,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import type { IconOrEmoji } from '@n8n/design-system';
-import { getResourcePermissions } from '@n8n/permissions';
-import type { Scope } from '@n8n/permissions';
 import { ResponseError } from '@n8n/rest-api-client';
 
 import type { Rule, RuleGroup } from '@/Interface';
@@ -29,14 +26,17 @@ import ProjectIcon from '@/features/collaboration/projects/components/ProjectIco
 import { DEFAULT_PROJECT_ICON } from '@/features/collaboration/projects/projects.constants';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useCollectionsStore } from '@/features/settings/context/collections.store';
+import { useCollectionPermissions } from '@/features/settings/context/composables/useCollectionPermissions';
 
 /**
  * Owned by the collections page: `open`, `saved` after every save, and `created` once the server
  * saved the collection of the current opening. With a `collection`, the dialog edits it.
+ * With `descriptionOnly` too, it edits only the description of that collection.
  */
 const props = defineProps<{
 	open: boolean;
 	collection?: KnowledgeCollectionDto | null;
+	descriptionOnly?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -49,6 +49,7 @@ const i18n = useI18n();
 const { showError, showMessage } = useToast();
 const projectsStore = useProjectsStore();
 const collectionsStore = useCollectionsStore();
+const { creatableProjects } = useCollectionPermissions();
 
 const PERSONAL_ICON: IconOrEmoji = { type: 'icon', value: 'user' };
 
@@ -73,36 +74,23 @@ const descriptionRules: Array<Rule | RuleGroup> = [
 
 type ProjectOption = { id: string; label: string; icon: IconOrEmoji };
 
-// The server checks `agent:update` in the project of the URL, so only those projects are offered.
-function canCreateIn(scopes: Scope[] | undefined): boolean {
-	return getResourcePermissions(scopes).agent?.update === true;
-}
-
-const projectOptions = computed<ProjectOption[]>(() => {
-	const options: ProjectOption[] = [];
-	const personal = projectsStore.personalProject;
-	if (personal && canCreateIn(personal.scopes)) {
-		options.push({
-			id: personal.id,
-			label: i18n.baseText('settings.context.collections.modal.project.personal'),
-			icon: PERSONAL_ICON,
-		});
-	}
-
-	for (const project of projectsStore.myProjects) {
-		if (project.type !== 'team' || !canCreateIn(project.scopes)) {
-			continue;
+const projectOptions = computed<ProjectOption[]>(() =>
+	creatableProjects.value.map((project) => {
+		if (project.type === 'personal') {
+			return {
+				id: project.id,
+				label: i18n.baseText('settings.context.collections.modal.project.personal'),
+				icon: PERSONAL_ICON,
+			};
 		}
 
-		options.push({
+		return {
 			id: project.id,
 			label: project.name ?? project.id,
 			icon: project.icon ?? DEFAULT_PROJECT_ICON,
-		});
-	}
-
-	return options;
-});
+		};
+	}),
+);
 
 const selectedProjectIcon = computed(
 	() =>
@@ -123,10 +111,28 @@ watch(
 );
 
 const isEdit = computed(() => Boolean(props.collection));
+const isDescriptionOnly = computed(() => props.descriptionOnly === true);
 
-// A change cannot move a collection, so only a create needs a project.
+const header = computed(() => {
+	if (isDescriptionOnly.value) {
+		// The page can drop the collection while the dialog closes, so the header has a fallback.
+		return props.collection?.name ?? i18n.baseText('settings.context.collections.modal.edit.title');
+	}
+
+	return i18n.baseText(
+		isEdit.value
+			? 'settings.context.collections.modal.edit.title'
+			: 'settings.context.collections.modal.title',
+	);
+});
+
+// A change cannot move a collection, so only a create needs a project. Without its field, the
+// name keeps the saved value and needs no check.
 const isValid = computed(
-	() => nameValid.value && descriptionValid.value && (isEdit.value || form.projectId !== ''),
+	() =>
+		(isDescriptionOnly.value || nameValid.value) &&
+		descriptionValid.value &&
+		(isEdit.value || form.projectId !== ''),
 );
 
 const trimmedName = computed(() => form.name.trim());
@@ -272,19 +278,13 @@ watch(
 <template>
 	<N8nDialog
 		:open="open"
-		:header="
-			i18n.baseText(
-				isEdit
-					? 'settings.context.collections.modal.edit.title'
-					: 'settings.context.collections.modal.title',
-			)
-		"
+		:header="header"
 		:disable-outside-pointer-events="true"
 		data-test-id="collection-modal"
 		@update:open="emit('update:open', $event)"
 	>
 		<N8nDialogBody :class="$style.form">
-			<div>
+			<div v-if="!isDescriptionOnly">
 				<N8nFormInput
 					v-model="form.name"
 					name="collection-name"
@@ -317,6 +317,7 @@ watch(
 					v-model="form.description"
 					name="collection-description"
 					type="textarea"
+					:focus-initially="isDescriptionOnly"
 					required
 					:label="i18n.baseText('settings.context.collections.modal.description.label')"
 					:placeholder="i18n.baseText('settings.context.collections.modal.description.placeholder')"
@@ -352,6 +353,8 @@ watch(
 					<N8nSelect
 						v-model="form.projectId"
 						size="large"
+						filterable
+						:no-match-text="i18n.baseText('settings.context.collections.modal.project.noMatch')"
 						:teleported="false"
 						data-test-id="collection-project-select"
 					>

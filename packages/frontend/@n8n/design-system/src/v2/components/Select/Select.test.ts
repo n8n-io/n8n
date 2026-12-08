@@ -2,6 +2,8 @@ import userEvent from '@testing-library/user-event';
 import { render, waitFor, within } from '@testing-library/vue';
 import { h, ref, type Component } from 'vue';
 
+import { expectFormFieldControl } from '../../../__tests__/formField';
+
 import type { SelectItem, SelectSizes, SelectVariants } from './Select.types';
 import Select from './Select.vue';
 
@@ -38,6 +40,15 @@ async function getPopoverContainer(trigger: Element | null) {
 }
 
 describe('v2/components/Select', () => {
+	it.each([false, true])('should support FormField when clearable is %s', async (clearable) => {
+		await expectFormFieldControl(Select as Component, {
+			items: [{ value: 'team', label: 'Team' }],
+			modelValue: 'team',
+			clearable,
+			required: true,
+		});
+	});
+
 	describe('rendering', () => {
 		it('should render with placeholder text', () => {
 			const wrapper = render(Select, {
@@ -256,6 +267,74 @@ describe('v2/components/Select', () => {
 
 			const { popover } = await getPopoverContainer(wrapper.getByTestId('select-trigger'));
 			expect(popover).toHaveAttribute('data-align', 'start');
+		});
+	});
+
+	describe('menu width', () => {
+		const items = [{ value: '1', label: 'Option 1' }];
+
+		it('should match the trigger width by default', async () => {
+			const wrapper = render(Select, {
+				props: {
+					items,
+					defaultOpen: true,
+				},
+			});
+
+			const { popover } = await getPopoverContainer(wrapper.getByTestId('select-trigger'));
+
+			expect(popover).toHaveAttribute('data-menu-width', 'trigger');
+			expect(popover.className).not.toContain('menuWidthContent');
+		});
+
+		it('should size the menu to its content when menuWidth is content', async () => {
+			const wrapper = render(Select, {
+				props: {
+					items,
+					menuWidth: 'content',
+					defaultOpen: true,
+				},
+			});
+
+			const { popover } = await getPopoverContainer(wrapper.getByTestId('select-trigger'));
+
+			expect(popover).toHaveAttribute('data-menu-width', 'content');
+			expect(popover.className).toContain('menuWidthContent');
+		});
+	});
+
+	describe('item overflow', () => {
+		const items = [{ value: '1', label: 'A long option label' }];
+
+		it('should truncate item labels by default', async () => {
+			const wrapper = render(Select, {
+				props: {
+					items,
+					defaultOpen: true,
+				},
+			});
+
+			const { popover } = await getPopoverContainer(wrapper.getByTestId('select-trigger'));
+			const label = within(popover).getByText('A long option label');
+
+			expect(label).toHaveAttribute('data-overflow', 'truncate');
+			expect(label.className).toContain('itemTextTruncate');
+		});
+
+		it('should wrap item labels when itemOverflow is wrap', async () => {
+			const wrapper = render(Select, {
+				props: {
+					items,
+					itemOverflow: 'wrap',
+					defaultOpen: true,
+				},
+			});
+
+			const { popover } = await getPopoverContainer(wrapper.getByTestId('select-trigger'));
+			const label = within(popover).getByText('A long option label');
+
+			expect(label).toHaveAttribute('data-overflow', 'wrap');
+			expect(label.className).not.toContain('itemTextTruncate');
 		});
 	});
 
@@ -776,6 +855,9 @@ describe('v2/components/Select', () => {
 			if (visible) {
 				expect(clearButton).toBeVisible();
 				expect(clearButton).toHaveAttribute('type', 'button');
+				const trigger = wrapper.getByTestId('select-trigger');
+				expect(trigger).toHaveAttribute('type', 'button');
+				expect(trigger).not.toContainElement(clearButton);
 			} else {
 				expect(clearButton).not.toBeInTheDocument();
 			}
@@ -799,6 +881,23 @@ describe('v2/components/Select', () => {
 				expect(wrapper.emitted('update:modelValue')?.[0]).toEqual([undefined]);
 				expect(wrapper.emitted('clear')).toBeTruthy();
 			});
+		});
+
+		it.each(['{Enter}', ' '])('should clear with %s without opening the menu', async (key) => {
+			const user = userEvent.setup();
+			const wrapper = render(Select, {
+				props: {
+					items: [{ value: 'team', label: 'Team' }],
+					defaultValue: 'team',
+					clearable: true,
+				},
+			});
+			wrapper.getByRole('button', { name: 'Clear selection' }).focus();
+
+			await user.keyboard(key);
+
+			expect(wrapper.emitted('update:modelValue')?.[0]).toEqual([undefined]);
+			expect(wrapper.getByRole('combobox')).toHaveAttribute('aria-expanded', 'false');
 		});
 
 		it('should clear an uncontrolled defaultValue', async () => {

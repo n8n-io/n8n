@@ -34,21 +34,45 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
-          RUN_HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
+          RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
-          gh api --paginate -X GET "repos/${GITHUB_REPOSITORY}/pulls" \
-            -f state=open -f "head=${RUN_HEAD_OWNER}:${RUN_HEAD_BRANCH}" \
-            --jq '.[].number' |
+          if [[ -z "$RUN_HEAD_BRANCH" || -z "$RUN_HEAD_SHA" ]]; then
+            echo 'Review run has no head branch or commit.'
+            exit 0
+          fi
+
+          # Review runs on forks can report the base repository as the head repository.
+          # shellcheck disable=SC2016
+          pr_numbers=$(gh api graphql --paginate \
+            -f owner="${GITHUB_REPOSITORY%/*}" -f repo="${GITHUB_REPOSITORY#*/}" \
+            -f branch="$RUN_HEAD_BRANCH" \
+            -f query='
+              query($owner: String!, $repo: String!, $branch: String!, $endCursor: String) {
+                repository(owner: $owner, name: $repo) {
+                  pullRequests(first: 100, after: $endCursor, states: [OPEN], headRefName: $branch) {
+                    nodes { number headRefOid }
+                    pageInfo { hasNextPage endCursor }
+                  }
+                }
+              }' \
+            --jq '.data.repository.pullRequests.nodes[]' |
+            jq -r --arg sha "$RUN_HEAD_SHA" 'select(.headRefOid == $sha) | .number')
+
+          if [[ -z "$pr_numbers" ]]; then
+            echo 'No open PR matches the review run head branch and commit.'
+            exit 0
+          fi
+
           while IFS= read -r number; do
             gh api -X POST \
               "repos/${GITHUB_REPOSITORY}/actions/workflows/ci-owners-required-reviews.yml/dispatches" \
               -f ref=master -f "inputs[pr_number]=$number"
-          done
+          done <<< "$pr_numbers"
 
   required-reviews:
     if: github.event_name != 'workflow_run'
-    uses: n8n-io/github-actions/.github/workflows/ownership-checks.yml@565cebcd8f10f91c5164219e827c30b6f9d46708 # v1.1.0
+    uses: n8n-io/github-actions/.github/workflows/ownership-checks.yml@4491aa163937339ee377d848fc56c12e2da220ea # v1.3.0
     permissions:
       id-token: write
       pull-requests: read

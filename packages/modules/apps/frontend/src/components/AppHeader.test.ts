@@ -20,7 +20,6 @@ const app: AppResponse = {
 	projectId: 'project-1',
 	name: 'Expense tracker',
 	namespace: 'expenses',
-	visibility: 'project',
 	draftVersionId: null,
 	publishedVersionId: null,
 	publishedUrl: null,
@@ -43,7 +42,13 @@ const version: AppVersionResponse = {
 const project = (overrides: Partial<Project>) => ({ id: 'project-1', ...overrides }) as Project;
 
 const renderComponent = createComponentRenderer(AppHeader, {
-	props: { projectId: 'project-1', app, publishableVersion: version, tab: 'preview' },
+	props: {
+		projectId: 'project-1',
+		app,
+		publishableVersion: version,
+		tab: 'preview',
+		attentionCount: 0,
+	},
 	global: {
 		stubs: {
 			N8nBreadcrumbs: {
@@ -73,9 +78,7 @@ const renderComponent = createComponentRenderer(AppHeader, {
 			},
 			AppSharePopover: {
 				props: ['app', 'url'],
-				emits: ['updated'],
-				template:
-					'<button data-test-id="app-share" @click="$emit(\'updated\', { ...app, visibility: \'instance\' })">{{ url }}</button>',
+				template: '<div data-test-id="app-share">{{ url }}</div>',
 			},
 			AppActions: {
 				props: ['app'],
@@ -130,21 +133,19 @@ describe('AppHeader', () => {
 		expect(emitted('updated')).toEqual([[{ ...app, publishedVersionId: 'v1' }]]);
 	});
 
-	it('shows the share button only for a published app and passes its update on', async () => {
+	it('shows the share button only for a published app', async () => {
 		vi.mocked(getProject).mockResolvedValue(project({ type: 'team', name: 'Marketing' }));
 		const published = {
 			...app,
 			publishedVersionId: 'v1',
 			publishedUrl: 'https://expenses.example.com',
 		};
-		const { queryByTestId, getByTestId, emitted, rerender } = renderComponent();
+		const { queryByTestId, getByTestId, rerender } = renderComponent();
 		expect(queryByTestId('app-share')).not.toBeInTheDocument();
 
 		await rerender({ app: published });
-		await userEvent.click(getByTestId('app-share'));
 
 		expect(getByTestId('app-share')).toHaveTextContent('https://expenses.example.com');
-		expect(emitted('updated')).toEqual([[{ ...published, visibility: 'instance' }]]);
 	});
 
 	it('switches to the configure view', async () => {
@@ -190,5 +191,24 @@ describe('AppHeader', () => {
 		await userEvent.click(getByTestId('app-actions'));
 
 		expect(emitted('deleted')).toEqual([['app-1']]);
+	});
+
+	it('shows no attention dot while no connection has a warning', () => {
+		vi.mocked(getProject).mockResolvedValue(project({ type: 'team', name: 'Marketing' }));
+		const { getByRole, queryByTestId } = renderComponent();
+
+		expect(queryByTestId('app-header-configure-attention')).not.toBeInTheDocument();
+		expect(getByRole('radio', { name: 'Configure' })).toBeInTheDocument();
+	});
+
+	it.each([
+		[1, 'Configure, 1 connection needs your attention'],
+		[3, 'Configure, 3 connections need your attention'],
+	])('shows an attention dot on Configure for %i warnings', (attentionCount, name) => {
+		vi.mocked(getProject).mockResolvedValue(project({ type: 'team', name: 'Marketing' }));
+		const { getByRole, getByTestId } = renderComponent({ props: { attentionCount } });
+
+		expect(getByTestId('app-header-configure-attention')).toBeInTheDocument();
+		expect(getByRole('radio', { name })).toHaveTextContent('Configure');
 	});
 });

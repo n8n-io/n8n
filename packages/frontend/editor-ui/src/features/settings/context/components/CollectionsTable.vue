@@ -2,22 +2,20 @@
 import { computed } from 'vue';
 import type { KnowledgeCollectionDto } from '@n8n/api-types';
 import { useI18n } from '@n8n/i18n';
-import { N8nActionToggle, N8nBadge, N8nDataTableServer, N8nText } from '@n8n/design-system';
-import type { IconOrEmoji, TableHeader } from '@n8n/design-system';
-import { getResourcePermissions } from '@n8n/permissions';
-import { useRBACStore } from '@n8n/stores/rbac.store';
+import { N8nActionDropdown, N8nBadge, N8nText, type ActionDropdownItem } from '@n8n/design-system';
+import { N8nDataTableServer } from '@n8n/design-system/legacy';
+import type { IconOrEmoji } from '@n8n/design-system';
+import type { TableHeader } from '@n8n/design-system/legacy';
 
 import TimeAgo from '@/app/components/TimeAgo.vue';
 import ProjectIcon from '@/features/collaboration/projects/components/ProjectIcon.vue';
 import { DEFAULT_PROJECT_ICON } from '@/features/collaboration/projects/projects.constants';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { splitName } from '@/features/collaboration/projects/projects.utils';
+import { useCollectionPermissions } from '@/features/settings/context/composables/useCollectionPermissions';
 
 type HomeProject = KnowledgeCollectionDto['homeProject'];
 type CollectionAction = 'edit' | 'delete';
-
-/** The fields of the action toggle item that this menu uses. */
-type CollectionActionItem = { value: CollectionAction; label: string; destructive?: boolean };
 
 const PERSONAL_ICON: IconOrEmoji = { type: 'icon', value: 'user' };
 
@@ -36,34 +34,14 @@ const emit = defineEmits<{
 
 const i18n = useI18n();
 const projectsStore = useProjectsStore();
-const rbacStore = useRBACStore();
+const { canChange } = useCollectionPermissions();
 
-function projectScopes(projectId: string) {
-	const personal = projectsStore.personalProject;
-	if (personal?.id === projectId) {
-		return personal.scopes;
-	}
-
-	return projectsStore.myProjects.find((project) => project.id === projectId)?.scopes;
-}
-
-// The server checks `agent:update` in the home project, or the global scope of an instance owner.
-function canChange(collection: KnowledgeCollectionDto): boolean {
-	const hasGlobalScope = rbacStore.hasScope('agent:update');
-	if (hasGlobalScope) {
-		return true;
-	}
-
-	const scopes = projectScopes(collection.homeProject.id);
-	return getResourcePermissions(scopes).agent?.update === true;
-}
-
-const rowActions = computed<CollectionActionItem[]>(() => [
-	{ value: 'edit', label: i18n.baseText('settings.context.collections.actions.edit') },
+const rowActions = computed<Array<ActionDropdownItem<CollectionAction>>>(() => [
+	{ id: 'edit', label: i18n.baseText('settings.context.collections.actions.edit') },
 	{
-		value: 'delete',
+		id: 'delete',
 		label: i18n.baseText('settings.context.collections.actions.delete'),
-		destructive: true,
+		variant: 'destructive',
 	},
 ]);
 
@@ -237,12 +215,18 @@ const headers = computed<Array<TableHeader<KnowledgeCollectionDto>>>(() => [
 
 			<!-- A row the user cannot change has no menu. A click on the menu does not open the row. -->
 			<template #[`item.actions`]="{ item }">
-				<div v-if="canChange(item)" :class="$style.actions" @click.stop>
-					<N8nActionToggle
-						:actions="rowActions"
+				<div
+					v-if="canChange(item)"
+					:class="$style.actions"
+					data-test-id="collection-row-actions"
+					@click.stop
+				>
+					<N8nActionDropdown
+						:items="rowActions"
 						:aria-label="i18n.baseText('node.moreActions')"
-						data-test-id="collection-row-actions"
-						@action="(action: CollectionAction) => onAction(item, action)"
+						placement="bottom-end"
+						:modal="false"
+						@select="(action: CollectionAction) => onAction(item, action)"
 					/>
 				</div>
 			</template>

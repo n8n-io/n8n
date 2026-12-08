@@ -30,7 +30,7 @@ export class ExecutionsPage extends BasePage {
 	}
 
 	getAutoRefreshButton() {
-		return this.page.getByTestId('auto-refresh-checkbox');
+		return this.page.getByTestId('auto-refresh-switch');
 	}
 
 	getDebugButton(): Locator {
@@ -137,6 +137,14 @@ export class ExecutionsPage extends BasePage {
 
 	getStatusSelectCombobox(): Locator {
 		return this.getStatusSelect().getByRole('combobox');
+	}
+
+	getFilterStartDateInput(): Locator {
+		return this.getFilterForm().getByPlaceholder('Earliest');
+	}
+
+	getFilterEndDateInput(): Locator {
+		return this.getFilterForm().getByPlaceholder('Latest');
 	}
 
 	getStatusOption(status: string): Locator {

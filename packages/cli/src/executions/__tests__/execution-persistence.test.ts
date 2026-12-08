@@ -191,8 +191,10 @@ describe('ExecutionPersistence', () => {
 				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 				const ctx: OperationContext = { trx: mock<Transaction>() };
 
-				expect(await executionPersistence.create(createPayload, ctx)).toBe('exec-1');
-				expect(await executionPersistence.create(createPayload)).toBe('exec-1');
+				expect(await executionPersistence.createRecordWithoutRun(createPayload, ctx)).toBe(
+					'exec-1',
+				);
+				expect(await executionPersistence.createRecordWithoutRun(createPayload)).toBe('exec-1');
 
 				expect(executionRepository.runInTransaction).toHaveBeenNthCalledWith(
 					1,
@@ -214,7 +216,7 @@ describe('ExecutionPersistence', () => {
 				const mockTx = createMockTransaction();
 				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 
-				const executionId = await executionPersistence.create(createPayload);
+				const executionId = await executionPersistence.createRecordWithoutRun(createPayload);
 
 				expect(executionId).toBe('exec-1');
 				expect(mockTx.insert).toHaveBeenCalledWith(
@@ -240,12 +242,26 @@ describe('ExecutionPersistence', () => {
 				expect(jsonStore.write).not.toHaveBeenCalled();
 			});
 
+			it('calls onInserted with the new ID in the insert transaction', async () => {
+				const mockTx = createMockTransaction();
+				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
+				const onInserted = vi.fn(async () => {
+					// The transaction has not committed yet, so other connections cannot see the row.
+					expect(mockTx.insert).toHaveBeenCalledOnce();
+					expect(dbStore.write).not.toHaveBeenCalled();
+				});
+
+				await executionPersistence.createRecordWithoutRun(createPayload, {}, { onInserted });
+
+				expect(onInserted).toHaveBeenCalledExactlyOnceWith('exec-1');
+			});
+
 			it('persists the byte size the store reports and emits it on the write event', async () => {
 				const mockTx = createMockTransaction();
 				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 				dbStore.write.mockResolvedValue(4321);
 
-				await executionPersistence.create(createPayload);
+				await executionPersistence.createRecordWithoutRun(createPayload);
 
 				// size is whatever the store reports, persisted after the timed write (not on the insert)
 				expect(mockTx.update).toHaveBeenCalledWith(
@@ -264,7 +280,7 @@ describe('ExecutionPersistence', () => {
 				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 				dbStore.write.mockResolvedValue(4321);
 
-				await executionPersistence.create({
+				await executionPersistence.createRecordWithoutRun({
 					...createPayload,
 					data: runDataWithBinary([
 						{ a: { id: 'fs:1', bytes: 100 }, b: { id: 'fs:2', bytes: 50 } },
@@ -284,7 +300,7 @@ describe('ExecutionPersistence', () => {
 				const mockTx = createMockTransaction();
 				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 
-				await executionPersistence.create(createPayload);
+				await executionPersistence.createRecordWithoutRun(createPayload);
 
 				expect(mockTx.insert).toHaveBeenCalledWith(
 					ExecutionEntity,
@@ -296,7 +312,7 @@ describe('ExecutionPersistence', () => {
 				const mockTx = createMockTransaction();
 				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 
-				await executionPersistence.create({
+				await executionPersistence.createRecordWithoutRun({
 					...createPayload,
 					workflowData: { ...workflowData, versionId: undefined },
 				});
@@ -320,7 +336,7 @@ describe('ExecutionPersistence', () => {
 				});
 				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 
-				const executionId = await executionPersistence.create(createPayload);
+				const executionId = await executionPersistence.createRecordWithoutRun(createPayload);
 
 				expect(executionId).toBe('exec-2');
 				expect(mockTx.insert).toHaveBeenCalledWith(
@@ -361,7 +377,9 @@ describe('ExecutionPersistence', () => {
 
 				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 
-				await expect(executionPersistence.create(createPayload)).rejects.toThrow(fsWriteError);
+				await expect(executionPersistence.createRecordWithoutRun(createPayload)).rejects.toThrow(
+					fsWriteError,
+				);
 			});
 
 			it('removes a filesystem blob when the database transaction fails after writing it', async () => {
@@ -373,7 +391,9 @@ describe('ExecutionPersistence', () => {
 					throw commitError;
 				});
 
-				await expect(executionPersistence.create(createPayload)).rejects.toBe(commitError);
+				await expect(executionPersistence.createRecordWithoutRun(createPayload)).rejects.toBe(
+					commitError,
+				);
 
 				expect(jsonStore.delete).toHaveBeenCalledWith([
 					{ workflowId: 'workflow-123', executionId: 'exec-1', storedAt: 'fs' },
@@ -400,10 +420,12 @@ describe('ExecutionPersistence', () => {
 					deduplicationKey: 'wf-1:node-1:1700000000000',
 				};
 
-				await expect(executionPersistence.create(payloadWithKey)).rejects.toBeInstanceOf(
-					DuplicateExecutionError,
-				);
-				await expect(executionPersistence.create(payloadWithKey)).rejects.toMatchObject({
+				await expect(
+					executionPersistence.createRecordWithoutRun(payloadWithKey),
+				).rejects.toBeInstanceOf(DuplicateExecutionError);
+				await expect(
+					executionPersistence.createRecordWithoutRun(payloadWithKey),
+				).rejects.toMatchObject({
 					deduplicationKey: 'wf-1:node-1:1700000000000',
 					cause: uniqueViolation,
 				});
@@ -413,7 +435,9 @@ describe('ExecutionPersistence', () => {
 				const uniqueViolation = makeUniqueViolationError();
 				executionRepository.runInTransaction.mockRejectedValue(uniqueViolation);
 
-				await expect(executionPersistence.create(createPayload)).rejects.toBe(uniqueViolation);
+				await expect(executionPersistence.createRecordWithoutRun(createPayload)).rejects.toBe(
+					uniqueViolation,
+				);
 			});
 
 			it('rethrows non-unique-violation QueryFailedError unchanged', async () => {
@@ -429,7 +453,9 @@ describe('ExecutionPersistence', () => {
 					deduplicationKey: 'wf-1:node-1:1700000000000',
 				};
 
-				await expect(executionPersistence.create(payloadWithKey)).rejects.toBe(otherError);
+				await expect(executionPersistence.createRecordWithoutRun(payloadWithKey)).rejects.toBe(
+					otherError,
+				);
 			});
 
 			it('rethrows unique-violation on a different column unchanged', async () => {
@@ -443,7 +469,7 @@ describe('ExecutionPersistence', () => {
 					deduplicationKey: 'wf-1:node-1:1700000000000',
 				};
 
-				await expect(executionPersistence.create(payloadWithKey)).rejects.toBe(
+				await expect(executionPersistence.createRecordWithoutRun(payloadWithKey)).rejects.toBe(
 					otherUniqueViolation,
 				);
 			});
@@ -475,9 +501,9 @@ describe('ExecutionPersistence', () => {
 						deduplicationKey: 'wf-1:node-1:1700000000000',
 					};
 
-					await expect(sqlitePersistence.create(payloadWithKey)).rejects.toBeInstanceOf(
-						DuplicateExecutionError,
-					);
+					await expect(
+						sqlitePersistence.createRecordWithoutRun(payloadWithKey),
+					).rejects.toBeInstanceOf(DuplicateExecutionError);
 				},
 			);
 
@@ -490,7 +516,7 @@ describe('ExecutionPersistence', () => {
 					deduplicationKey: 'wf-1:node-1:1700000000000',
 				};
 
-				const executionId = await executionPersistence.create(payloadWithKey);
+				const executionId = await executionPersistence.createRecordWithoutRun(payloadWithKey);
 
 				expect(executionId).toBe('exec-1');
 				expect(mockTx.insert).toHaveBeenCalledWith(
@@ -528,7 +554,7 @@ describe('ExecutionPersistence', () => {
 				mockTx.findOne.mockResolvedValue(mockTombstone('fs'));
 				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 
-				const executionId = await fsPersistence.create(payloadWithKey);
+				const executionId = await fsPersistence.createRecordWithoutRun(payloadWithKey);
 
 				expect(executionId).toBe('exec-1');
 				// The tombstone DB row is deleted inside the transaction, scoped to `new`...
@@ -548,7 +574,7 @@ describe('ExecutionPersistence', () => {
 				mockTx.findOne.mockResolvedValue(mockTombstone('db'));
 				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 
-				await dbPersistence.create(payloadWithKey);
+				await dbPersistence.createRecordWithoutRun(payloadWithKey);
 
 				// db-stored data cascaded with the row delete; nothing to clear out of band.
 				expect(mockTx.delete).toHaveBeenCalledWith(ExecutionEntity, {
@@ -567,7 +593,7 @@ describe('ExecutionPersistence', () => {
 				mockTx.delete.mockResolvedValue({ affected: 0, raw: {} });
 				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 
-				await fsPersistence.create(payloadWithKey);
+				await fsPersistence.createRecordWithoutRun(payloadWithKey);
 
 				// No row was removed, so the in-flight execution's blob is left in place.
 				expect(jsonStore.delete).not.toHaveBeenCalled();
@@ -582,7 +608,7 @@ describe('ExecutionPersistence', () => {
 				jsonStore.delete.mockRejectedValueOnce(cleanupError);
 
 				// The new execution is committed, so a failed orphan cleanup is reported, not thrown.
-				const executionId = await fsPersistence.create(payloadWithKey);
+				const executionId = await fsPersistence.createRecordWithoutRun(payloadWithKey);
 
 				expect(executionId).toBe('exec-1');
 				expect(errorReporter.error).toHaveBeenCalledWith(cleanupError, expect.anything());
@@ -593,7 +619,7 @@ describe('ExecutionPersistence', () => {
 				const mockTx = createMockTransaction();
 				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 
-				await fsPersistence.create(createPayload); // no deduplicationKey
+				await fsPersistence.createRecordWithoutRun(createPayload); // no deduplicationKey
 
 				expect(mockTx.findOne).not.toHaveBeenCalled();
 				expect(jsonStore.delete).not.toHaveBeenCalled();
@@ -612,7 +638,7 @@ describe('ExecutionPersistence', () => {
 			it('passes the new row to the ledger in its transaction', async () => {
 				const stoppedAt = new Date('2026-11-10T10:00:00Z');
 
-				await persistence.create(
+				await persistence.createRecordWithoutRun(
 					{ ...createPayload, status: 'error', stoppedAt },
 					{},
 					{ source: 'instance_ai', skipLedger: true },
@@ -642,7 +668,7 @@ describe('ExecutionPersistence', () => {
 				['the owner project of the caller', 'project-1', 'project-1'],
 				['no project for an empty id', '', undefined],
 			])('passes %s to the ledger', async (_case, projectId, expected) => {
-				await persistence.create(createPayload, {}, { projectId });
+				await persistence.createRecordWithoutRun(createPayload, {}, { projectId });
 
 				const [facts] = executionLedger.recordCreated.mock.calls[0];
 				expect(facts.started.projectId).toBe(expected);
@@ -656,7 +682,10 @@ describe('ExecutionPersistence', () => {
 					mode: 'trigger',
 				} as unknown as ExecutionEntity);
 
-				await persistence.create({ ...createPayload, deduplicationKey: 'wf-1:node-1:1' });
+				await persistence.createRecordWithoutRun({
+					...createPayload,
+					deduplicationKey: 'wf-1:node-1:1',
+				});
 
 				expect(executionLedger.recordCreated).toHaveBeenCalledExactlyOnceWith(
 					expect.objectContaining({
@@ -671,7 +700,7 @@ describe('ExecutionPersistence', () => {
 			});
 
 			it('does not call the ledger when the module is off', async () => {
-				await createPersistenceService('db').create(createPayload);
+				await createPersistenceService('db').createRecordWithoutRun(createPayload);
 
 				expect(disabledLedger.recordCreated).not.toHaveBeenCalled();
 			});
@@ -2651,7 +2680,7 @@ describe('ExecutionPersistence', () => {
 			const executionPersistence = createPersistenceService('db');
 			executionRepository.manager.transaction = createMockTx(createMockTransaction());
 
-			await executionPersistence.create(createPayload);
+			await executionPersistence.createRecordWithoutRun(createPayload);
 
 			expect(eventService.emit).toHaveBeenCalledWith(
 				'execution-data-write',
@@ -2669,7 +2698,9 @@ describe('ExecutionPersistence', () => {
 			executionRepository.manager.transaction = createMockTx(createMockTransaction());
 			dbStore.write.mockRejectedValueOnce(new Error('disk full'));
 
-			await expect(executionPersistence.create(createPayload)).rejects.toThrow('disk full');
+			await expect(executionPersistence.createRecordWithoutRun(createPayload)).rejects.toThrow(
+				'disk full',
+			);
 
 			expect(eventService.emit).toHaveBeenCalledWith(
 				'execution-data-write',
@@ -2934,7 +2965,7 @@ describe('ExecutionPersistence', () => {
 			const mockTx = createMockTransaction();
 			executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 
-			const executionId = await executionPersistence.create(createPayload);
+			const executionId = await executionPersistence.createRecordWithoutRun(createPayload);
 
 			expect(executionId).toBe('exec-1');
 			expect(mockTx.insert).toHaveBeenCalledWith(

@@ -79,6 +79,7 @@ export const eventNamesAudit = [
 	'n8n.audit.user.login.success',
 	'n8n.audit.user.login.failed',
 	'n8n.audit.user.login.emailConflict',
+	'n8n.audit.auth.request.rejected',
 	'n8n.audit.user.logout',
 	'n8n.audit.user.signedup',
 	'n8n.audit.user.updated',
@@ -187,6 +188,7 @@ export const eventNamesAudit = [
 	'n8n.audit.workflow-review.closed',
 	'n8n.audit.workflow-review.closed-by-user',
 	'n8n.audit.node-type-policy.scope.updated',
+	'n8n.audit.node-type-policy.scope.deleted',
 	'n8n.audit.node-type-policy.document.created',
 	'n8n.audit.node-type-policy.document.updated',
 	'n8n.audit.node-type-policy.document.deleted',
@@ -209,6 +211,17 @@ export const eventNamesAudit = [
 	'n8n.audit.promotions.environment.created',
 	'n8n.audit.promotions.environment.updated',
 	'n8n.audit.promotions.environment.deleted',
+	'n8n.audit.promotions.environment.project-linked',
+	'n8n.audit.assistant.settings.updated',
+	'n8n.audit.assistant.preferences.updated',
+	'n8n.audit.assistant.approval.granted',
+	'n8n.audit.assistant.approval.denied',
+	'n8n.audit.assistant.thread.created',
+	'n8n.audit.assistant.thread.deleted',
+	'n8n.audit.assistant.message.sent',
+	'n8n.audit.assistant.mcp-connection.created',
+	'n8n.audit.assistant.mcp-connection.deleted',
+	'n8n.audit.assistant.mcp-connection.updated',
 ] as const;
 
 // Instance MCP server events. Kept as their own list and message class because the payload

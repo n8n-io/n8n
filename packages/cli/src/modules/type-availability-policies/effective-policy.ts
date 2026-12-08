@@ -46,7 +46,10 @@ function flattenRules(attachments: readonly PolicyAttachment[]): PolicyRule[] {
 }
 
 export function toEffectivePolicy(
-	scope: TypeAvailabilityPolicyScope,
+	scope: Pick<
+		TypeAvailabilityPolicyScope,
+		'id' | 'kind' | 'projectId' | 'defaultAction' | 'version'
+	>,
 	attachments: readonly PolicyAttachment[],
 ): EffectivePolicy {
 	return {

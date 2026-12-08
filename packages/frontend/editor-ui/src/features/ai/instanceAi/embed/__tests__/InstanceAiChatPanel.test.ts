@@ -70,6 +70,15 @@ vi.mock('../../composables/useAgentMutationRefresh', () => ({
 	useAgentMutationRefresh: useAgentMutationRefreshMock,
 }));
 
+// The real selector reads the settings store, which has its own tests.
+vi.mock('@/features/ai/instanceAi/components/ApprovalModeSelector.vue', () => ({
+	default: defineComponent({
+		props: { threadId: { type: String, default: undefined } },
+		setup: (props) => () =>
+			h('div', { 'data-test-id': 'approval-mode-selector-stub', 'data-thread-id': props.threadId }),
+	}),
+}));
+
 // Minimal stand-ins: exercise the panel's own wiring, not the real children's
 // internals (each has its own suite). The panel's history now lives inside the
 // header's popover, so this stub applies `threadList.filter`/`disabled` the same
@@ -115,7 +124,7 @@ const InstanceAiConversationStub = defineComponent({
 	template: `<div data-test-id="conversation-stub" :data-has-before-send="String(typeof beforeSend === 'function')">
 		<textarea data-test-id="conversation-input" class="ignore-key-press-canvas" />
 		<button data-test-id="conversation-thread-missing" type="button" @click="$emit('thread-missing')" />
-		<slot name="empty" /><slot name="composer-start" />
+		<slot name="empty" /><slot name="composer-header" /><slot name="composer-controls" />
 	</div>`,
 });
 
@@ -482,6 +491,13 @@ describe('InstanceAiChatPanel', () => {
 		pending.resolve(true);
 	});
 
+	it('shows the approval mode selector of the thread in the composer', async () => {
+		const { getByTestId } = renderPanel({ props: { subject, launch, threadId: 't-match' } });
+		await vi.waitFor(() => expect(getByTestId('conversation-stub')).toBeInTheDocument());
+
+		expect(getByTestId('approval-mode-selector-stub')).toHaveAttribute('data-thread-id', 't-match');
+	});
+
 	it('renders the host empty slot inside the conversation', async () => {
 		const { getByTestId } = renderPanel({
 			props: { subject, launch, threadId: 't-match' },
@@ -496,17 +512,57 @@ describe('InstanceAiChatPanel', () => {
 		const wrapper = mountPanel({ subject, launch, threadId: 't-match' });
 		await flushPromises();
 
-		wrapper.vm.setPrefill({
+		const accepted = wrapper.vm.setPrefill({
 			text: 'I started from the Research Assistant template.',
 			prefillType: 'template_adjustment',
 			prefillId: 'research-assistant',
 		});
 
+		expect(accepted).toBe(true);
 		expect(setPrefillMock).toHaveBeenCalledWith({
 			text: 'I started from the Research Assistant template.',
 			prefillType: 'template_adjustment',
 			prefillId: 'research-assistant',
 		});
+	});
+
+	it('preserves a dirty composer draft when setPrefill requests preserveDirty', async () => {
+		const wrapper = mountPanel({ subject, launch, threadId: 't-match' });
+		await flushPromises();
+
+		isDirtyMock.mockReturnValueOnce(true);
+		const refused = wrapper.vm.setPrefill(
+			{
+				text: 'Publish the "Notify Sales" workflow (ID: wf-1) so this agent can call it.',
+				prefillType: 'handoff_agent_change_request',
+			},
+			{ preserveDirty: true },
+		);
+
+		expect(refused).toBe(false);
+		expect(setPrefillMock).not.toHaveBeenCalled();
+		expect(focusMock).not.toHaveBeenCalled();
+		expect(showMessage).toHaveBeenCalledWith(
+			expect.objectContaining({
+				type: 'warning',
+			}),
+		);
+
+		isDirtyMock.mockReturnValueOnce(false);
+		const accepted = wrapper.vm.setPrefill(
+			{
+				text: 'Publish the "Notify Sales" workflow (ID: wf-1) so this agent can call it.',
+				prefillType: 'handoff_agent_change_request',
+			},
+			{ preserveDirty: true },
+		);
+
+		expect(accepted).toBe(true);
+		expect(setPrefillMock).toHaveBeenCalledWith({
+			text: 'Publish the "Notify Sales" workflow (ID: wf-1) so this agent can call it.',
+			prefillType: 'handoff_agent_change_request',
+		});
+		expect(focusMock).toHaveBeenCalledOnce();
 	});
 
 	it('forwards submitSuggestion to the mounted conversation', async () => {
@@ -1349,6 +1405,100 @@ describe('InstanceAiChatPanel', () => {
 
 			expect(agentApplyHandoffMock).toHaveBeenCalledWith(context, undefined);
 			expect(store.updateThreadMetadata).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('custom MCP server subject', () => {
+		const SERVER_ID = '0190a5d2-6f4b-7c3e-8a1d-2b3c4d5e6f71';
+		const serverSubject: InstanceAiEmbedSubject = {
+			type: 'mcpServer',
+			id: SERVER_ID,
+			projectId: 'p1',
+			name: 'Marketing tools',
+		};
+		const serverLaunch = { source: 'mcp_server_page' as const, origin: 'internal' as const };
+		const serverMetadata = {
+			instanceAiMcpServerTarget: { serverId: SERVER_ID, projectId: 'p1' },
+		};
+
+		it('binds a new thread to the server', async () => {
+			store.getThreadMetadata.mockReturnValue(undefined);
+			const wrapper = mount(InstanceAiChatPanel, {
+				props: { subject: serverSubject, launch: serverLaunch },
+				global: { stubs: panelStubs },
+			});
+
+			await vi.waitFor(() => expect(wrapper.emitted('update:threadId')).toEqual([['thread-2']]));
+			expect(store.syncThread).toHaveBeenCalledWith('thread-2', 'p1', serverLaunch);
+			expect(store.updateThreadMetadata).toHaveBeenCalledWith('thread-2', {
+				instanceAiMcpServerTarget: {
+					serverId: SERVER_ID,
+					projectId: 'p1',
+					name: 'Marketing tools',
+				},
+			});
+		});
+
+		it('resumes the newest thread of the server', async () => {
+			store.threads = [
+				{
+					id: 't-other',
+					title: '',
+					createdAt: '',
+					updatedAt: '2026-11-25T10:00:00.000Z',
+					metadata: {},
+				},
+				{
+					id: 't-server',
+					title: '',
+					createdAt: '',
+					updatedAt: '2026-11-24T10:00:00.000Z',
+					metadata: serverMetadata,
+				},
+			] as typeof store.threads;
+			const wrapper = mount(InstanceAiChatPanel, {
+				props: { subject: serverSubject, launch: serverLaunch },
+				global: { stubs: panelStubs },
+			});
+
+			await vi.waitFor(() => expect(wrapper.emitted('update:threadId')).toEqual([['t-server']]));
+		});
+
+		it('keeps a pre-fill for the composer of the thread that it opens', async () => {
+			store.getThreadMetadata.mockReturnValue(undefined);
+			const wrapper = mount(InstanceAiChatPanel, {
+				props: { subject: serverSubject, launch: serverLaunch },
+				global: { stubs: panelStubs },
+			});
+			const prefill = {
+				text: 'Build out the server.',
+				prefillType: 'mcp_server_build_prompt' as const,
+				prefillId: 'build-prompt-1',
+			};
+
+			wrapper.vm.setPrefill(prefill);
+			await vi.waitFor(() => expect(wrapper.emitted('update:threadId')).toBeTruthy());
+
+			expect(getPendingComposerDraft('thread-2')).toEqual(prefill);
+		});
+
+		it('drops a queued pre-fill when the subject changes before the thread opens', async () => {
+			store.getThreadMetadata.mockReturnValue(undefined);
+			const wrapper = mount(InstanceAiChatPanel, {
+				props: { subject: serverSubject, launch: serverLaunch },
+				global: { stubs: panelStubs },
+			});
+
+			wrapper.vm.setPrefill({
+				text: 'Build out the server.',
+				prefillType: 'mcp_server_build_prompt' as const,
+			});
+			await wrapper.setProps({ subject: { ...serverSubject, id: 'other-server' } });
+			await vi.waitFor(() => expect(wrapper.emitted('update:threadId')).toBeTruthy());
+
+			for (const [threadId] of wrapper.emitted('update:threadId') ?? []) {
+				expect(getPendingComposerDraft(threadId as string)).toBeNull();
+			}
 		});
 	});
 });

@@ -8,7 +8,8 @@ import ProjectHeader from './ProjectHeader.vue';
 import { useProjectsStore } from '../projects.store';
 import type { Project, ProjectListItem } from '../projects.types';
 import { ProjectTypes } from '../projects.types';
-import { EnterpriseEditionFeature, VIEWS } from '@/app/constants';
+import { EnterpriseEditionFeature } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import {
 	PERSONAL_SELF_HEALING_VIEW,
 	PERSONAL_SELF_HEALING_CONFIGURATION_VIEW,
@@ -23,6 +24,7 @@ import { useUsersStore } from '@n8n/stores/users.store';
 import { mock } from 'vitest-mock-extended';
 import type { IUser } from '@n8n/rest-api-client';
 import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
+import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 
 const mockPush = vi.fn();
 const createAppMock = vi.fn();
@@ -41,6 +43,14 @@ vi.mock('vue-router', async () => {
 		}),
 	};
 });
+
+const mcpServers = vi.hoisted(() => ({ enabled: true, openCreateMcpServerDialog: vi.fn() }));
+vi.mock('@/experiments/customMcpServers/customMcpServersEnabled', () => ({
+	customMcpServersEnabled: () => mcpServers.enabled,
+}));
+vi.mock('@n8n/frontend-module-mcp-servers', () => ({
+	useOpenCreateMcpServerDialog: () => mcpServers.openCreateMcpServerDialog,
+}));
 
 const trackClickedNewAgent = vi.fn();
 vi.mock('@/features/agents/composables/useAgentTelemetry', () => ({
@@ -75,7 +85,7 @@ const ProjectCreateResourceStub = {
 			<button data-test-id="action-agent" @click="$emit('action', 'agent')">Agent</button>
 			<button data-test-id="action-app" @click="$emit('action', 'app')">App</button>
 			<div data-test-id="add-resource-actions" >
-				<button v-for="action in $props.actions" :key="action.value" :data-test-id="'menu-' + action.value"></button>
+				<button v-for="action in $props.actions" :key="action.value" :data-test-id="'menu-' + action.value" :disabled="action.disabled" @click="$emit('action', action.value)"></button>
 			</div>
 		</div>
 	`,
@@ -108,6 +118,7 @@ describe('ProjectHeader', () => {
 		projectPages = useProjectPages();
 
 		projectsStore.teamProjectsLimit = -1;
+		mcpServers.enabled = false;
 		settingsStore.settings.folders = { enabled: false };
 		settingsStore.isDataTableFeatureEnabled = true;
 
@@ -391,6 +402,80 @@ describe('ProjectHeader', () => {
 		});
 	});
 
+	describe('Create MCP server in the dropdown', () => {
+		beforeEach(() => {
+			mcpServers.enabled = true;
+		});
+
+		it('shows the item on the workflows tab and opens the dialog in the project', async () => {
+			const project = createTestProject({ scopes: ['workflow:create', 'mcpServer:create'] });
+			projectsStore.currentProject = project;
+
+			const { getByTestId } = renderComponent();
+
+			const item = getByTestId('menu-mcpServer');
+			expect(item).toBeEnabled();
+			await userEvent.click(item);
+
+			expect(mcpServers.openCreateMcpServerDialog).toHaveBeenCalledWith(project.id);
+		});
+
+		it('opens the dialog without a project on Overview, so the builder picks one', async () => {
+			const spy = vi.spyOn(projectPages, 'isOverviewSubPage', 'get').mockReturnValue(true);
+			try {
+				projectsStore.personalProject = createTestProject({
+					type: ProjectTypes.Personal,
+					scopes: ['mcpServer:create'],
+				});
+
+				const { getByTestId } = renderComponent();
+				await userEvent.click(getByTestId('menu-mcpServer'));
+
+				expect(mcpServers.openCreateMcpServerDialog).toHaveBeenCalledWith(undefined);
+			} finally {
+				spy.mockRestore();
+			}
+		});
+
+		it('disables the item without the mcpServer:create scope', () => {
+			projectsStore.currentProject = createTestProject({ scopes: ['workflow:create'] });
+
+			const { getByTestId } = renderComponent();
+
+			expect(getByTestId('menu-mcpServer')).toBeDisabled();
+		});
+
+		it('disables the item on a read-only branch', () => {
+			mockedStore(useSourceControlStore).preferences.branchReadOnly = true;
+			projectsStore.currentProject = createTestProject({ scopes: ['mcpServer:create'] });
+
+			const { getByTestId } = renderComponent();
+
+			expect(getByTestId('menu-mcpServer')).toBeDisabled();
+		});
+
+		it('hides the item when custom MCP servers are off', () => {
+			mcpServers.enabled = false;
+			projectsStore.currentProject = createTestProject({ scopes: ['mcpServer:create'] });
+
+			const { queryByTestId } = renderComponent();
+
+			expect(queryByTestId('menu-mcpServer')).not.toBeInTheDocument();
+		});
+
+		it('does not repeat the item when it is the main button', () => {
+			projectsStore.currentProject = createTestProject({ scopes: ['mcpServer:create'] });
+
+			const { getByTestId, queryByTestId } = renderComponent({
+				props: { mainButton: 'mcpServer' },
+			});
+
+			expect(getByTestId('add-resource-mcpServer')).toBeInTheDocument();
+			expect(queryByTestId('menu-mcpServer')).not.toBeInTheDocument();
+			expect(getByTestId('menu-workflow')).toBeInTheDocument();
+		});
+	});
+
 	it('should not render creation button in setting page', async () => {
 		projectsStore.currentProject = createTestProject({
 			type: ProjectTypes.Personal,
@@ -615,9 +700,17 @@ describe('ProjectHeader', () => {
 			delete route.params.projectId;
 		});
 
-		function setProject(type: Project['type'], enabled: boolean) {
+		function setProject(
+			type: Project['type'],
+			enabled: boolean,
+			assistant: { enabled?: boolean; setupCompleted?: boolean } = {},
+		) {
 			settingsStore.moduleSettings = {
-				'instance-ai': { workflowSuggestionsEnabled: enabled },
+				'instance-ai': {
+					workflowSuggestionsEnabled: enabled,
+					enabled: assistant.enabled ?? true,
+					setupCompleted: assistant.setupCompleted ?? true,
+				},
 			} as typeof settingsStore.moduleSettings;
 			projectsStore.currentProject = {
 				id: 'project',
@@ -660,6 +753,23 @@ describe('ProjectHeader', () => {
 
 			expect(getByRole('button', { name: 'Add configuration' })).toBeDisabled();
 		});
+
+		it.each([
+			{ enabled: false, setupCompleted: true },
+			{ enabled: true, setupCompleted: false },
+		])(
+			'keeps the tab on the personal project when Assistant enabled=$enabled and setupCompleted=$setupCompleted',
+			(assistant) => {
+				setProject(ProjectTypes.Personal, true, assistant);
+
+				renderComponent();
+
+				expect(projectTabsSpy).toHaveBeenCalledWith(
+					expect.objectContaining({ 'additional-tabs': [selfHealingTab] }),
+					null,
+				);
+			},
+		);
 
 		it.each([
 			{ type: ProjectTypes.Personal, enabled: false },
@@ -706,6 +816,31 @@ describe('ProjectHeader', () => {
 			const appId = createAppMock.mock.calls.at(-1)?.[0]?.appId;
 			expect(appId).toEqual(expect.any(String));
 			expect(createAppMock).toHaveBeenCalledWith({ projectId: project.id, appId });
+		});
+
+		it('opens the create dialog of MCP servers when mcpServer is the main action', async () => {
+			mcpServers.enabled = true;
+			const project = createTestProject({ scopes: ['mcpServer:create'] });
+			projectsStore.currentProject = project;
+			const { getByTestId } = renderComponent({ props: { mainButton: 'mcpServer' } });
+
+			await userEvent.click(getByTestId('add-resource-mcpServer'));
+
+			expect(mcpServers.openCreateMcpServerDialog).toHaveBeenCalledWith(project.id);
+		});
+
+		it('falls back to the workflow button when custom MCP servers are off', () => {
+			mcpServers.enabled = false;
+			projectsStore.currentProject = createTestProject({
+				scopes: ['workflow:create', 'mcpServer:create'],
+			});
+
+			const { getByTestId, queryByTestId } = renderComponent({
+				props: { mainButton: 'mcpServer' },
+			});
+
+			expect(getByTestId('add-resource-workflow')).toBeInTheDocument();
+			expect(queryByTestId('add-resource-mcpServer')).not.toBeInTheDocument();
 		});
 
 		it('should render workflow button as main by default', () => {
@@ -811,6 +946,31 @@ describe('ProjectHeader', () => {
 
 			expect(getByTestId('add-resource-agent')).toBeInTheDocument();
 			expect(getByTestId('add-resource-agent')).toBeEnabled();
+		});
+
+		it('keeps Create agent disabled while permitted dropdown actions still work', async () => {
+			settingsStore.isAgentsEnabled = true;
+			const project = createTestProject({ scopes: ['workflow:create', 'agent:create'] });
+			projectsStore.currentProject = project;
+			projectsStore.myProjects = [project] as unknown as ProjectListItem[];
+
+			const { getByTestId, queryByTestId } = renderComponent({
+				props: { mainButton: 'agent', disableAgentCreation: true },
+			});
+
+			expect(getByTestId('add-resource-agent')).toBeDisabled();
+			expect(queryByTestId('add-resource-workflow')).not.toBeInTheDocument();
+			expect(queryByTestId('menu-agent')).not.toBeInTheDocument();
+			expect(getByTestId('menu-credential')).toBeDisabled();
+			const workflowAction = getByTestId('menu-workflow');
+			expect(workflowAction).toBeEnabled();
+			await userEvent.click(workflowAction);
+			expect(mockPush).toHaveBeenCalledWith(
+				expect.objectContaining({
+					name: VIEWS.NEW_WORKFLOW,
+					query: expect.objectContaining({ projectId: project.id }),
+				}),
+			);
 		});
 
 		it('should disable agent create button when no scope allows it', () => {

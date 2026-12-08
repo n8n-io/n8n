@@ -4,6 +4,7 @@ import { waitFor, within } from '@testing-library/vue';
 import { createTestingPinia } from '@pinia/testing';
 import { createComponentRenderer } from '@/__tests__/render';
 import {
+	clickDropdownItem,
 	getDropdownItems,
 	mockedStore,
 	type MockedStore,
@@ -12,7 +13,8 @@ import {
 } from '@/__tests__/utils';
 import ProjectSettings from './ProjectSettings.vue';
 import { useProjectsStore } from '../projects.store';
-import { MODAL_CANCEL, MODAL_CLOSE, MODAL_CONFIRM, VIEWS } from '@/app/constants';
+import { MODAL_CANCEL, MODAL_CLOSE, MODAL_CONFIRM } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import type { Project } from '../projects.types';
 import { ProjectTypes } from '../projects.types';
 import { createProjectListItem } from '../__tests__/utils';
@@ -303,7 +305,7 @@ describe('ProjectSettings', () => {
 
 		const transferSelect = r1.getByTestId('project-sharing-select');
 		const transferOptions = await getDropdownItems(transferSelect);
-		await userEvent.click(transferOptions[0]);
+		await clickDropdownItem(transferOptions[0]);
 		await nextTick();
 
 		await userEvent.click(r1.getByTestId('project-settings-delete-confirm-button'));
@@ -1413,7 +1415,6 @@ describe('ProjectSettings', () => {
 					multipleConnections: false,
 					forProjects: true,
 					roleBasedAccess: false,
-					systemRolesEnabled: false,
 				},
 			};
 			const rbacStore = mockedStore(useRBACStore);

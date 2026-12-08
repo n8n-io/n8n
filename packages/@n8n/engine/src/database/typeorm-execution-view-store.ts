@@ -1,6 +1,7 @@
 import type { Repository, SelectQueryBuilder } from '@n8n/typeorm';
 
 import type { WorkflowExecution, WorkflowStepExecution } from './entities';
+import { errorSourceSql } from './error-source-columns';
 import { parentLinkSql } from './parent-link-columns';
 import { UnexpectedError } from '../common';
 import { ExecutionNotFoundError } from '../execution/execution-store';
@@ -12,6 +13,7 @@ import type {
 	ExecutionListQuery,
 	ExecutionListItemView,
 } from '../execution/execution-view-store';
+import { LIVE_EXECUTION_STATUSES, type LiveExecutionStatus } from '../execution/execution.types';
 
 const hostMode = (alias: string) => `${alias}.caller_context->>'hostMode'`;
 
@@ -52,6 +54,7 @@ export class TypeOrmExecutionViewStore implements ExecutionViewStore {
 			.addSelect('execution.mode', 'mode')
 			.addSelect(hostMode('execution'), 'hostMode')
 			.addSelect(parentLinkSql('execution'), 'parent')
+			.addSelect(errorSourceSql('execution'), 'errorSource')
 			.addSelect('execution.created_at', 'createdAt')
 			.addSelect('execution.updated_at', 'updatedAt')
 			.addSelect('execution.finished_at', 'finishedAt');
@@ -110,6 +113,20 @@ export class TypeOrmExecutionViewStore implements ExecutionViewStore {
 		return qb;
 	}
 
+	async countLiveExecutions(): Promise<Record<LiveExecutionStatus, number>> {
+		// Served by the index on `status`.
+		const rows: Array<{ status: LiveExecutionStatus; count: string }> = await this.executions
+			.createQueryBuilder('execution')
+			.select('execution.status', 'status')
+			.addSelect('COUNT(*)', 'count')
+			.where('execution.status IN (:...statuses)', { statuses: [...LIVE_EXECUTION_STATUSES] })
+			.groupBy('execution.status')
+			.getRawMany();
+		const counts: Record<LiveExecutionStatus, number> = { running: 0, waiting: 0 };
+		for (const { status, count } of rows) counts[status] = Number(count);
+		return counts;
+	}
+
 	async loadExecutionView(id: string): Promise<ExecutionView> {
 		const row: ExecutionView | undefined = await this.selectExecution(id).getRawOne();
 		if (!row) throw new ExecutionNotFoundError(id);
@@ -166,6 +183,7 @@ export class TypeOrmExecutionViewStore implements ExecutionViewStore {
 			.addSelect('execution.graph', 'graph')
 			.addSelect('execution.workflow', 'workflow')
 			.addSelect(parentLinkSql('execution'), 'parent')
+			.addSelect(errorSourceSql('execution'), 'errorSource')
 			.addSelect('execution.created_at', 'createdAt')
 			.addSelect('execution.updated_at', 'updatedAt')
 			.addSelect('execution.finished_at', 'finishedAt');
@@ -228,7 +246,12 @@ export class TypeOrmExecutionViewStore implements ExecutionViewStore {
 				)`,
 					'steps',
 				)
-				.leftJoin(this.steps.metadata.tableName, 'step', 'step.execution_id = execution.id')
+				// Graph steps only, until `StepView` (CET-1296) can tell the kinds of step apart.
+				.leftJoin(
+					this.steps.metadata.tableName,
+					'step',
+					"step.execution_id = execution.id AND step.kind = 'graph'",
+				)
 				.leftJoin(
 					executions,
 					'parent_execution',

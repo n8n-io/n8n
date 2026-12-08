@@ -37,11 +37,17 @@ import {
 	storePromotionRemote,
 	type PromotionStoredEnvironmentRemote,
 } from './git-hosts/git-host-remote';
+import {
+	assertProjectEnvironmentsAvailable,
+	projectEnvironmentsUnavailableError,
+} from './project-environments-flag';
 import { PromotionCheckoutCleanupService } from './promotion-checkout-cleanup.service';
 import { mapPromotionConflicts } from './promotion-conflicts';
 import { PromotionProvidersService } from './promotion-providers.service';
+import { PromotionSettingsService } from './promotion-settings.service';
 import { PromotionWorkingDirectoryService } from './promotion-working-directory.service';
 import { PromotionsGitService } from './promotions-git.service';
+import { PromotionsService } from './promotions.service';
 import { buildCacheDescriptor, checkoutBranchName } from './promotions-git.utils';
 import type { PromotionReviewCloseReason, ResolvedPromotionConfig } from './promotions.types';
 
@@ -95,6 +101,8 @@ export class PromotionEnvironmentsService {
 		private readonly txRunner: TransactionRunner,
 		private readonly logger: Logger,
 		private readonly eventService: EventService,
+		private readonly settingsService: PromotionSettingsService,
+		private readonly promotionsService: PromotionsService,
 	) {
 		this.logger = this.logger.scoped('promotions');
 	}
@@ -104,6 +112,7 @@ export class PromotionEnvironmentsService {
 		actor: User,
 		ctx: OperationContext = {},
 	): Promise<PromotionEnvironmentPublicDto> {
+		if (input.scope === 'projects') assertProjectEnvironmentsAvailable();
 		const provider = await this.providersService.getEntity(input.providerId);
 		this.gitService.validateRemoteUrl(input.remote.remoteUrl, provider.authType);
 		const remote = storePromotionRemote(provider, input.remote);
@@ -111,13 +120,24 @@ export class PromotionEnvironmentsService {
 
 		const environment = await mapPromotionConflicts(
 			async () =>
-				await this.environmentRepository.insertEnvironment({
-					name: input.name,
-					scope: input.scope,
-					providerId: input.providerId,
-					remote,
-					direction: input.direction,
-					settings,
+				await this.txRunner.run(ctx, async (trxCtx) => {
+					if (
+						input.scope === 'projects' &&
+						!(await this.settingsService.isProjectEnvironmentsEnabled(trxCtx))
+					) {
+						throw new ForbiddenError('Project environments are turned off on this instance');
+					}
+					return await this.environmentRepository.insertEnvironment(
+						{
+							name: input.name,
+							scope: input.scope,
+							providerId: input.providerId,
+							remote,
+							direction: input.direction,
+							settings,
+						},
+						trxCtx,
+					);
 				}),
 		);
 
@@ -151,11 +171,14 @@ export class PromotionEnvironmentsService {
 			limit,
 			filter,
 		});
+		const projects = await this.linkedProjectsByEnvironment(data);
 		return {
 			count,
 			data: data.flatMap((environment) => {
 				const resolved = resolveStoredConfig(environment);
-				return resolved ? [this.toSummary(environment, resolved)] : [];
+				return resolved
+					? [this.toSummary(environment, resolved, projects.get(environment.id) ?? [])]
+					: [];
 			}),
 		};
 	}
@@ -298,24 +321,64 @@ export class PromotionEnvironmentsService {
 		return { projectIds: await this.linkRepository.findProjectIdsByEnvironment(id) };
 	}
 
-	async addProject({
-		user,
-		environmentId,
-		projectId,
-	}: ManageProjectLinkOptions): Promise<PromotionEnvironmentProjectPublicDto> {
+	/**
+	 * A Promote link first removes the project from the base branch of the instance Promote
+	 * environment, so the instance Promote stops shipping it.
+	 */
+	async addProject(
+		{ user, environmentId, projectId }: ManageProjectLinkOptions,
+		ctx: OperationContext = {},
+	): Promise<PromotionEnvironmentProjectPublicDto> {
+		if (!(await this.settingsService.isProjectEnvironmentsEnabled())) {
+			throw projectEnvironmentsUnavailableError();
+		}
 		const environment = await this.getEntity(environmentId);
 		this.assertLinkableScope(environment.scope);
 		await this.assertProjectAccess(user, projectId);
-		await this.assertProjectIsTeam(projectId);
+		const project = await this.getTeamProject(projectId);
+		const { direction } = environment;
 
-		const link = await mapPromotionConflicts(
-			async () =>
-				await this.linkRepository.linkProject(projectId, environmentId, environment.direction),
-		);
-		return { projectId: link.projectId, environmentId: link.environmentId };
+		const existing = await this.linkRepository.findForProject(projectId, direction);
+		if (existing?.environmentId === environmentId) return { projectId, environmentId };
+		if (existing) {
+			throw new ConflictError(`This project already has a ${direction} promotion environment`);
+		}
+
+		const saveLink = async () => {
+			const saved = await mapPromotionConflicts(
+				async () => await this.linkRepository.linkProject(projectId, environmentId, direction),
+			);
+			if (!saved) throw new NotFoundError('Promotion environment or project not found');
+			return saved;
+		};
+		const { result: saved, removal } =
+			direction === 'promote'
+				? await this.promotionsService.removeProjectFromInstancePromoteEnvironment(
+						project,
+						user,
+						saveLink,
+					)
+				: { result: await saveLink(), removal: null };
+
+		if (saved.created) {
+			this.eventService.emit('promotion-environment-project-linked', {
+				user,
+				environmentId,
+				environmentName: environment.name,
+				direction,
+				projectId,
+				...(removal && {
+					instanceEnvironmentId: removal.instanceEnvironmentId,
+					commitSha: removal.commitSha,
+				}),
+				loginId: loginIdOf(ctx),
+			});
+		}
+		return { projectId: saved.link.projectId, environmentId: saved.link.environmentId };
 	}
 
 	async removeProject({ user, environmentId, projectId }: ManageProjectLinkOptions): Promise<void> {
+		assertProjectEnvironmentsAvailable();
 		const { direction } = await this.getEntity(environmentId);
 		await this.assertProjectAccess(user, projectId);
 
@@ -343,15 +406,33 @@ export class PromotionEnvironmentsService {
 		if (!resolved) {
 			throw new BadRequestError('The stored promotion environment cannot be read');
 		}
+		const projects = await this.linkedProjectsByEnvironment([environment]);
 		return {
-			...this.toSummary(environment, resolved),
+			...this.toSummary(environment, resolved, projects.get(environment.id) ?? []),
 			checkout: await this.checkoutStateFor(environment, resolved),
 		};
+	}
+
+	/** Ordered by project ID. */
+	private async linkedProjectsByEnvironment(
+		environments: PromotionEnvironment[],
+	): Promise<Map<string, PromotionEnvironmentSummary['projects']>> {
+		const byEnvironment = new Map<string, PromotionEnvironmentSummary['projects']>();
+		const ids = environments.filter((e) => e.scope === 'projects').map((e) => e.id);
+		if (ids.length === 0) return byEnvironment;
+
+		for (const link of await this.linkRepository.findLinksByEnvironmentIds(ids)) {
+			const list = byEnvironment.get(link.environmentId) ?? [];
+			list.push({ id: link.projectId, name: link.projectName });
+			byEnvironment.set(link.environmentId, list);
+		}
+		return byEnvironment;
 	}
 
 	private toSummary(
 		environment: PromotionEnvironment,
 		resolved: ResolvedPromotionConfig,
+		projects: PromotionEnvironmentSummary['projects'],
 	): PromotionEnvironmentSummary {
 		return {
 			id: environment.id,
@@ -364,6 +445,7 @@ export class PromotionEnvironmentsService {
 				}),
 			},
 			provider: this.providersService.toSummary(environment.provider),
+			projects,
 			...resolved,
 			createdAt: environment.createdAt.toISOString(),
 			updatedAt: environment.updatedAt.toISOString(),
@@ -439,12 +521,13 @@ export class PromotionEnvironmentsService {
 		if (!allowed) throw new ForbiddenError('You do not have access to this project');
 	}
 
-	private async assertProjectIsTeam(projectId: string) {
+	private async getTeamProject(projectId: string) {
 		const project = await this.projectRepository.findOneBy({ id: projectId });
 		if (!project) throw new NotFoundError('Project not found');
 		if (project.type !== 'team') {
 			throw new BadRequestError('Only team projects can be linked to a promotion environment');
 		}
+		return project;
 	}
 
 	private linkedElsewhere(direction: PromotionDirection) {

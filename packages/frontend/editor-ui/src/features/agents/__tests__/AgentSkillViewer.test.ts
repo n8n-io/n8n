@@ -23,10 +23,26 @@ vi.mock('@n8n/composables/useTelemetry', () => ({ useTelemetry: () => ({ track }
 vi.mock('@/features/agents/components/skillMermaidRenderer', { spy: true });
 const uiStore = reactive({ appliedTheme: 'light' });
 vi.mock('@/app/stores/ui.store', () => ({ useUIStore: () => uiStore }));
+const workflowMentionsFlag = vi.hoisted(() => ({ enabled: false }));
+vi.mock('@/app/stores/posthog.store', () => ({
+	usePostHog: () => ({
+		isVariantEnabled: (name: string, variant: string) =>
+			name === '152_workflows_in_skills' &&
+			variant === (workflowMentionsFlag.enabled ? 'variant' : 'control'),
+	}),
+}));
+vi.mock('vue-router', () => ({
+	useRouter: () => ({
+		resolve: ({ params }: { params: { workflowId: string } }) => ({
+			href: `/base/workflow/${params.workflowId}`,
+		}),
+	}),
+}));
 
 enableAutoUnmount(afterEach);
 beforeEach(() => {
 	uiStore.appliedTheme = 'light';
+	workflowMentionsFlag.enabled = false;
 });
 
 vi.mock('@n8n/i18n', () => ({
@@ -195,6 +211,38 @@ describe('AgentSkillViewer', () => {
 		const checkbox = wrapper.find('[data-testid="agent-skill-instructions-text"] input');
 		expect(checkbox.attributes('type')).toBe('checkbox');
 		expect(checkbox.attributes('disabled')).toBeDefined();
+	});
+
+	it('links a workflow mention in a read-only skill to the workflow', () => {
+		workflowMentionsFlag.enabled = true;
+		const wrapper = mountViewer({
+			readOnly: true,
+			skill: {
+				name: 'Report',
+				description: 'Send the report',
+				instructions: 'Run [Weekly report](n8n://workflow/wf1).',
+			},
+		});
+
+		const text = wrapper.find('[data-testid="agent-skill-instructions-text"]');
+		expect(text.find('a').attributes('href')).toBe('/base/workflow/wf1');
+		expect(text.find('a').text()).toBe('Weekly report');
+		expect(text.classes().join(' ')).toContain('workflowChips');
+	});
+
+	it('keeps the mention link unchanged in a read-only skill when the flag is off', () => {
+		const wrapper = mountViewer({
+			readOnly: true,
+			skill: {
+				name: 'Report',
+				description: 'Send the report',
+				instructions: 'Run [Weekly report](n8n://workflow/wf1).',
+			},
+		});
+
+		const text = wrapper.find('[data-testid="agent-skill-instructions-text"]');
+		expect(text.find('a').attributes('href')).not.toContain('/workflow/');
+		expect(text.classes().join(' ')).not.toContain('workflowChips');
 	});
 
 	it('shows a read-only reference as text', () => {
@@ -730,6 +778,46 @@ describe('AgentSkillViewer relative links', () => {
 		},
 	);
 
+	async function mountEditor(selectedPath: string) {
+		const wrapper = mountViewer({ skill, selectedPath }, { MarkdownEditor: false });
+		await vi.waitFor(() => expect(wrapper.find('a').exists()).toBe(true));
+		return wrapper;
+	}
+
+	it.each([
+		['a bare link', 'SKILL.md', 'Bare', 'reference/guide.md'],
+		['a ../ link from a nested file', 'reference/degraded/fallback.md', 'Up', 'reference/guide.md'],
+		['a link back to SKILL.md', 'reference/degraded/fallback.md', 'Main', 'SKILL.md'],
+	])('selects the linked file for %s in the editor', async (_case, from, text, path) => {
+		const wrapper = await mountEditor(from);
+		await clickLink(wrapper, text);
+
+		expect(wrapper.emitted('select:path')).toEqual([[path]]);
+	});
+
+	it.each([
+		['a file that the skill does not have', 'Missing'],
+		['a web page', 'Web'],
+	])('selects nothing in the editor for a link to %s', async (_case, text) => {
+		const wrapper = await mountEditor('SKILL.md');
+		await clickLink(wrapper, text);
+
+		expect(wrapper.emitted('select:path')).toBeUndefined();
+	});
+
+	it('selects nothing in the editor when the user selects the text of a link', async () => {
+		const wrapper = await mountEditor('SKILL.md');
+		document.body.appendChild(wrapper.element);
+		const link = wrapper.findAll('a').find((anchor) => anchor.text() === 'Bare');
+		window.getSelection()?.selectAllChildren(link!.element);
+
+		await clickLink(wrapper, 'Bare');
+
+		expect(wrapper.emitted('select:path')).toBeUndefined();
+		window.getSelection()?.removeAllRanges();
+		wrapper.element.remove();
+	});
+
 	it('resolves relative links again when two selected files have the same Markdown', async () => {
 		const content = '[Guide](guide.md)';
 		const wrapper = mountViewer({
@@ -776,7 +864,10 @@ function deferredRender() {
 	return { promise, resolve };
 }
 
-function mountViewer(props: Partial<InstanceType<typeof AgentSkillViewer>['$props']> = {}) {
+function mountViewer(
+	props: Partial<InstanceType<typeof AgentSkillViewer>['$props']> = {},
+	stubOverrides: Record<string, boolean> = {},
+) {
 	return mount(AgentSkillViewer, {
 		props: {
 			skill: {
@@ -801,6 +892,7 @@ function mountViewer(props: Partial<InstanceType<typeof AgentSkillViewer>['$prop
 				N8nText: { template: '<span><slot /></span>' },
 				N8nTooltip: { template: '<span><slot /></span>' },
 				MarkdownEditor: { props: ['modelValue'], template: '<textarea :value="modelValue" />' },
+				...stubOverrides,
 			},
 		},
 	});
