@@ -1,0 +1,21 @@
+packages/cli/package.json
+  s_6fb1668dbd380a::t_e7588b48ac6f22 209
+pnpm-lock.yaml
+  s_6fb1668dbd380a::t_2ca962336ab14c 5410-5411,14551-14552,27561-27562,33399,33402,39456-39457,48529
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "645fc7060e96c8a259006dd7ea27987e1e27864f",
+  "prompts": {},
+  "sessions": {
+    "s_6fb1668dbd380a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa9bea0c-e1df-4464-9e52-664ff59adeef",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jessie Auguste <jessie.auguste@n8n.io>"
+    }
+  }
+}
