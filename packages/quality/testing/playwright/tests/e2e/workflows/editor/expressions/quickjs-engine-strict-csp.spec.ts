@@ -111,9 +111,9 @@ test.describe(
 			await addEditFields(n8n);
 			await n8n.ndv.clearExpressionEditor();
 			await n8n.ndv.typeInExpressionEditor('{{ $json.myStr.toSnakeCase()');
-			// Neither QuickJS nor legacy eval can run without `wasm-unsafe-eval` or `unsafe-eval`,
-			// so the preview degrades cleanly to `null` instead of crashing the editor.
-			await expect(n8n.ndv.getInlineExpressionEditorOutput()).toHaveText('null');
+			// QuickJS cannot start without `wasm-unsafe-eval`. Native evaluation needs no engine,
+			// so the preview still shows the value.
+			await expect(n8n.ndv.getInlineExpressionEditorOutput()).toHaveText('monday_morning');
 
 			await n8n.ndv.execute();
 			await expect(n8n.ndv.getOutputDataContainer()).toBeVisible();
