@@ -26,6 +26,10 @@ export {
 	toEndedFactsFromRun,
 } from './executions/execution-ledger-ended-facts';
 export {
+	CredentialConnectionCleanupProxy,
+	type CredentialConnectionCleanupProvider,
+} from './credentials/credential-connection-cleanup-proxy.service';
+export {
 	CredentialsFinderService,
 	CREDENTIAL_USABILITY_SCOPES,
 	type UnusableCredential,

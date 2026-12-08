@@ -32,7 +32,7 @@ export class GoogleSheets extends VersionedNodeType {
 							},
 						},
 						content: `<patterns>
-<pattern title="autoMapInputData — maps $json fields to sheet columns automatically">
+<pattern title="autoMapInputData — writes each $json field to the column with the same name. Use it for a sheet whose header row you did not read; the schema can be []">
 columns: {
   mappingMode: 'autoMapInputData',
   value: {},
@@ -42,7 +42,7 @@ columns: {
   ]
 }
 </pattern>
-<pattern title="defineBelow — explicit expression mapping">
+<pattern title="defineBelow — explicit expression mapping. ONLY with column names from the user or read from the sheet's header row">
 columns: {
   mappingMode: 'defineBelow',
   value: { name: expr('{{ $json.name }}'), email: expr('{{ $json.email }}') },

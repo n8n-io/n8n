@@ -1,34 +1,33 @@
 <script setup lang="ts">
-import { mcpServerSlugSchema, type McpServerShare } from '@n8n/api-types';
+import {
+	mcpServerSlugSchema,
+	type McpServerShare,
+	type McpServerShareClickClient,
+	type McpServerShareClickMethod,
+} from '@n8n/api-types';
 import { useDocumentTitle } from '@n8n/composables/useDocumentTitle';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
-import {
-	N8nButton,
-	N8nCard,
-	N8nHeading,
-	N8nIcon,
-	N8nLogo,
-	N8nSpinner,
-	N8nText,
-} from '@n8n/design-system';
-import { VIEWS } from '@n8n/frontend-constants/views';
+import { N8nCard, N8nIcon, N8nLogo, N8nSpinner, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { computed, ref, watch } from 'vue';
 import { I18nT } from 'vue-i18n';
-import { useRoute, useRouter } from 'vue-router';
+import { useRoute } from 'vue-router';
 
 import ClaudeIcon from '../assets/client-icons/claude.svg?component';
 import CursorIcon from '../assets/client-icons/cursor.svg?component';
 import OpenAiIcon from '../assets/client-icons/openai.svg?component';
 import McpServerClientSetup from '../components/McpServerClientSetup.vue';
-import { getMcpServerPublicShare, getMcpServerShare } from '../mcp-servers.api';
+import {
+	getMcpServerPublicShare,
+	getMcpServerShare,
+	trackMcpServerPublicShareClick,
+} from '../mcp-servers.api';
 
 const i18n = useI18n();
 const route = useRoute();
-const router = useRouter();
 const rootStore = useRootStore();
 const usersStore = useUsersStore();
 const documentTitle = useDocumentTitle();
@@ -90,13 +89,15 @@ const failureText = computed(() =>
 
 const serverUrl = computed(() => (share.value ? new URL(share.value.serverUrl) : null));
 
-const signInHref = computed(
-	() =>
-		router.resolve({
-			name: VIEWS.SIGNIN,
-			query: { redirect: encodeURIComponent(route.fullPath) },
-		}).href,
-);
+function onPublicClick(payload: {
+	client: McpServerShareClickClient;
+	method: McpServerShareClickMethod;
+}) {
+	if (!share.value || signedIn.value) return;
+	void trackMcpServerPublicShareClick(rootStore.restApiContext, share.value.slug, payload).catch(
+		() => undefined,
+	);
+}
 </script>
 
 <template>
@@ -108,7 +109,7 @@ const signInHref = computed(
 		<N8nCard v-else-if="state !== 'ready' || !share" :class="$style.card">
 			<div :class="$style.message" data-test-id="mcp-share-not-found">
 				<N8nIcon icon="circle-help" size="xlarge" />
-				<N8nHeading tag="h1" size="large" bold>{{ failureText.title }}</N8nHeading>
+				<N8nText tag="h1" step="lg" bold>{{ failureText.title }}</N8nText>
 				<N8nText color="text-light">{{ failureText.description }}</N8nText>
 			</div>
 		</N8nCard>
@@ -138,9 +139,9 @@ const signInHref = computed(
 							</N8nText>
 						</div>
 					</div>
-					<N8nHeading tag="h1" size="xlarge" bold data-test-id="mcp-share-name">
+					<N8nText tag="h1" step="xl" bold data-test-id="mcp-share-name">
 						{{ i18n.baseText('mcpServers.share.heading', { interpolate: { name: share.name } }) }}
-					</N8nHeading>
+					</N8nText>
 					<N8nText color="text-light" data-test-id="mcp-share-who">
 						{{ i18n.baseText('mcpServers.share.kind') }}
 						<I18nT
@@ -179,13 +180,18 @@ const signInHref = computed(
 				</header>
 
 				<section :class="$style.section">
-					<McpServerClientSetup :server="share" surface="share_page" />
+					<McpServerClientSetup
+						:server="share"
+						surface="share_page"
+						:signed-in="signedIn"
+						@public-click="onPublicClick"
+					/>
 				</section>
 
 				<section v-if="share.canConnect" :class="$style.section" data-test-id="mcp-share-tools">
-					<N8nHeading tag="h2" size="medium" bold>
+					<N8nText tag="h2" step="md" bold>
 						{{ i18n.baseText('mcpServers.share.tools.title') }}
-					</N8nHeading>
+					</N8nText>
 					<N8nText v-if="share.tools.length === 0" size="small" color="text-light">
 						{{ i18n.baseText('mcpServers.share.tools.empty') }}
 					</N8nText>
@@ -194,17 +200,6 @@ const signInHref = computed(
 						<N8nText size="small" color="text-light">{{ tool.description }}</N8nText>
 					</div>
 				</section>
-				<div v-else-if="!signedIn" :class="$style.signIn">
-					<N8nButton
-						variant="outline"
-						icon="lock"
-						:href="signInHref"
-						data-test-id="mcp-share-sign-in"
-						data-attr="mcp-share-sign-in"
-					>
-						{{ i18n.baseText('mcpServers.share.signIn') }}
-					</N8nButton>
-				</div>
 			</div>
 		</N8nCard>
 	</div>
@@ -360,12 +355,5 @@ const signInHref = computed(
 .toolName {
 	font-family: var(--font-family--monospace);
 	overflow-wrap: anywhere;
-}
-
-.signIn {
-	display: flex;
-	justify-content: center;
-	padding-top: var(--spacing--md);
-	border-top: var(--border);
 }
 </style>

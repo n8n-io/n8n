@@ -127,6 +127,22 @@ describe('createNodeRequestGuard', () => {
 		});
 	});
 
+	it('refuses a call whose body holds a file, and does not read the file as JSON', async () => {
+		const file = { value: Buffer.from('bytes'), options: { filename: 'a.txt' } };
+
+		const answer = await createNodeRequestGuard(scope)(
+			{
+				url: 'https://api.telegram.org/bot123:abc/sendDocument',
+				method: 'POST',
+				body: { chat_id: '1', document: file },
+			},
+			{} as never,
+		);
+
+		expect(answer).toMatchObject({ statusCode: 400 });
+		expect(handle).not.toHaveBeenCalled();
+	});
+
 	it.each(['arraybuffer', 'blob'] as const)(
 		'returns the bytes of the answer unchanged for the encoding %s',
 		async (encoding) => {

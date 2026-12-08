@@ -147,6 +147,60 @@ describe('RoleService', () => {
 				expect(ALL_ROLES_SET.some((r) => r.slug === role.slug)).toBe(true);
 			});
 		});
+
+		it('should mark global:chatUser as unlicensed when advancedPermissions is not licensed', async () => {
+			//
+			// ARRANGE
+			//
+			const isLicensedSpy = vi
+				.spyOn(license, 'isLicensed')
+				.mockImplementation((feature) => feature !== 'feat:advancedPermissions');
+
+			try {
+				//
+				// ACT
+				//
+				const roles = await roleService.getAllRoles();
+
+				//
+				// ASSERT
+				//
+				const adminRole = roles.find((r) => r.slug === 'global:admin');
+				const chatUserRole = roles.find((r) => r.slug === 'global:chatUser');
+
+				expect(adminRole?.licensed).toBe(false);
+				expect(chatUserRole).toBeDefined();
+				expect(chatUserRole?.licensed).toBe(false);
+			} finally {
+				isLicensedSpy.mockRestore();
+			}
+		});
+
+		it('should mark global:chatUser as licensed when advancedPermissions is licensed', async () => {
+			//
+			// ARRANGE
+			//
+			const isLicensedSpy = vi
+				.spyOn(license, 'isLicensed')
+				.mockImplementation((feature) => feature === 'feat:advancedPermissions');
+
+			try {
+				//
+				// ACT
+				//
+				const roles = await roleService.getAllRoles();
+
+				//
+				// ASSERT
+				//
+				const chatUserRole = roles.find((r) => r.slug === 'global:chatUser');
+
+				expect(chatUserRole).toBeDefined();
+				expect(chatUserRole?.licensed).toBe(true);
+			} finally {
+				isLicensedSpy.mockRestore();
+			}
+		});
 	});
 
 	describe('getAllRoles with usage counting', () => {
@@ -1874,6 +1928,7 @@ describe('RoleService', () => {
 			{ role: 'project:editor', licenseMethod: 'isProjectRoleEditorLicensed' },
 			{ role: 'project:viewer', licenseMethod: 'isProjectRoleViewerLicensed' },
 			{ role: 'global:admin', licenseMethod: 'isAdvancedPermissionsLicensed' },
+			{ role: 'global:chatUser', licenseMethod: 'isAdvancedPermissionsLicensed' },
 		] as const)(
 			'should pass license check for built-in role $role',
 			async ({ role, licenseMethod }) => {
@@ -1901,6 +1956,7 @@ describe('RoleService', () => {
 			{ role: 'project:editor', licenseMethod: 'isProjectRoleEditorLicensed' },
 			{ role: 'project:viewer', licenseMethod: 'isProjectRoleViewerLicensed' },
 			{ role: 'global:admin', licenseMethod: 'isAdvancedPermissionsLicensed' },
+			{ role: 'global:chatUser', licenseMethod: 'isAdvancedPermissionsLicensed' },
 		] as const)(
 			'should fail license state check for built-in role $role',
 			async ({ role, licenseMethod }) => {

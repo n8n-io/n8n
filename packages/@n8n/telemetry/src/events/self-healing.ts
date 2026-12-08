@@ -160,7 +160,7 @@ export const SELF_HEALING_TELEMETRY = defineTelemetryEvents({
 	INSTANCE_CHANGED_SELF_HEALING_CONFIGURATION: {
 		name: 'Instance changed self healing configuration',
 		description:
-			'A self-healing configuration was created, updated, enabled, disabled, deleted or paused by the system. A configuration that is deleted with its project sends no event. "Instance reported self healing configuration" has the current counts.',
+			'A self-healing configuration was created, updated, enabled, disabled, deleted or paused by the system. A configuration that is deleted with its project sends no event. "Instance reported self healing configuration" reports counts while the instance has at least one configuration.',
 		properties: z.object({
 			configuration_id: z.number(),
 			project_id: z.string(),
@@ -197,7 +197,7 @@ export const SELF_HEALING_TELEMETRY = defineTelemetryEvents({
 	INSTANCE_REPORTED_SELF_HEALING_CONFIGURATION: {
 		name: 'Instance reported self healing configuration',
 		description:
-			'Daily snapshot of self-healing adoption on an instance where the feature is available. Fires with zero configurations too.',
+			'Daily snapshot of self-healing adoption on an instance with at least one configuration. An instance without configurations sends no event. Each event carries totals, not increments: do not sum snapshots over time; take the latest one for each instance in a window.',
 		properties: z.object({
 			configuration_count: z.number().describe('All configurations, enabled or not'),
 			enabled_project_count: z

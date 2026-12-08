@@ -13,6 +13,7 @@ import { AgentChangePublisher } from '../agent-change-publisher.service';
 import type { AgentExecutionOrchestratorService } from '../agent-execution-orchestrator.service';
 import type { AgentModificationTelemetryService } from '../agent-modification-telemetry.service';
 import { AgentSaveCompletionService } from '../agent-save-completion.service';
+import type { AgentSkillVersionTelemetryService } from '../agent-skill-version-telemetry.service';
 import { AgentTaskService } from '../agent-task.service';
 import type { AgentUpdateBroadcaster } from '../agent-update-broadcaster';
 import type { AgentsSettingsService } from '../agents-settings.service';
@@ -167,6 +168,7 @@ describe('AgentTaskService', () => {
 				mock<EventService>(),
 				mock<AgentUpdateBroadcaster>(),
 				modificationTelemetry,
+				mock<AgentSkillVersionTelemetryService>(),
 			),
 			settingsService,
 			transactionRunner,

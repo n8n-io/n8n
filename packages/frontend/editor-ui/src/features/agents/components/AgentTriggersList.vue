@@ -4,10 +4,12 @@ import {
 	type AgentConfigValidationIssue,
 	type AgentJsonTaskConfig,
 } from '@n8n/api-types';
-import { N8nButton, N8nIcon, N8nSwitch2, N8nText, N8nTooltip } from '@n8n/design-system';
+import { N8nButton, N8nIcon, N8nSwitch, N8nText, N8nTooltip } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
 import { useRootStore } from '@n8n/stores/useRootStore';
+import { useAgentsN8nChatVariantC } from '../composables/useAgentsN8nChatVariantC';
+import AgentChatChip from './AgentChatChip.vue';
 import AgentSuggestedIcons, { type AgentSuggestedIconItem } from './AgentSuggestedIcons.vue';
 import { useAgentTasks, type AgentTaskRow } from '../composables/useAgentTasks';
 import { describeSchedule, summarizeSchedule } from '../utils/scheduleBuilder';
@@ -24,6 +26,12 @@ const props = withDefaults(
 		taskRefs?: AgentJsonTaskConfig[];
 		isPublished?: boolean;
 		isRunnable?: boolean;
+		/** n8n Chat variant C: the published version includes Chat. */
+		chatLive?: boolean;
+		/** n8n Chat variant C: the builder's Publish button can run now. */
+		publishReady?: boolean;
+		/** n8n Chat variant C: "Add Chat" is in flight. */
+		addingChat?: boolean;
 		reloadKey?: number;
 		agentUnsaved?: boolean;
 		ensureAgentPersisted?: () => Promise<void>;
@@ -36,6 +44,8 @@ const props = withDefaults(
 		taskRefs: () => [],
 		isPublished: false,
 		isRunnable: false,
+		chatLive: false,
+		publishReady: true,
 		validationIssues: () => [],
 		ensureAgentPersisted: undefined,
 	},
@@ -44,6 +54,8 @@ const props = withDefaults(
 const emit = defineEmits<{
 	'open-channel': [payload: { type: string; connected: boolean }];
 	'add-channel': [];
+	'add-chat': [];
+	'publish-agent': [];
 	'toggle-channel': [payload: { type: string; enabled: boolean }];
 	'toggle-task': [payload: { id: string; enabled: boolean }];
 	'tasks-changed': [];
@@ -52,6 +64,7 @@ const emit = defineEmits<{
 }>();
 
 const i18n = useI18n();
+const { isVariantC } = useAgentsN8nChatVariantC();
 const rootStore = useRootStore();
 
 const { taskRows, taskErrorMessage, removingTaskId, toggleTask, reloadTasks } = useAgentTasks({
@@ -149,59 +162,88 @@ defineExpose({ reloadTasks });
 	<div :class="$style.container">
 		<ul :class="$style.list" data-testid="agent-triggers-list">
 			<li v-for="channel in props.channels" :key="channel.type" :class="$style.row">
-				<button
-					type="button"
-					:class="[
-						$style.item,
-						$style.button,
-						{
-							[$style.deactivated]: !channel.connected,
-							[$style.invalid]: channel.invalidReasons.length > 0,
-						},
-					]"
+				<AgentChatChip
+					:enabled="isVariantC && channel.type === N8N_CHAT_INTEGRATION_TYPE"
+					:agent-id="props.agentId"
+					:label="channel.label"
+					:connected="channel.connected"
+					:project-id="props.projectId"
+					:chat-live="props.chatLive"
+					:publish-ready="props.publishReady"
 					:disabled="props.disabled || props.removingChannel"
-					:aria-description="
-						channel.connected ? undefined : i18n.baseText('agents.builder.capabilities.deactivated')
-					"
-					data-testid="agent-triggers-channel"
-					@click="emit('open-channel', { type: channel.type, connected: channel.connected })"
+					:validation-issues="props.validationIssues"
+					:busy="props.addingChat"
+					@add="emit('add-chat')"
+					@publish="emit('publish-agent')"
 				>
-					<N8nIcon :icon="channel.icon" :size="16" :class="$style.icon" />
-					<span :class="$style.text">
-						<N8nText :class="$style.title" size="medium" bold color="text-dark">
-							{{ channelTitle(channel) }}
-						</N8nText>
-						<N8nText
-							v-if="channelSource(channel)"
-							:class="$style.source"
-							size="medium"
-							bold
-							color="text-light"
-						>
-							{{ channelSource(channel) }}
-						</N8nText>
-					</span>
-					<N8nTooltip
-						v-if="channel.connected && channelReasons(channel).length > 0"
-						placement="top"
-					>
-						<N8nIcon
-							:icon="
-								channel.invalidReasons.length > 0
-									? (channel.invalidIcon ?? 'triangle-alert')
-									: 'triangle-alert'
+					<template #trigger="{ state }">
+						<button
+							type="button"
+							:class="[
+								$style.item,
+								$style.button,
+								{
+									[$style.deactivated]: !channel.connected,
+									[$style.invalid]: channel.invalidReasons.length > 0,
+								},
+							]"
+							:disabled="props.disabled || props.removingChannel"
+							:aria-description="
+								channel.connected
+									? undefined
+									: i18n.baseText('agents.builder.capabilities.deactivated')
 							"
-							:size="14"
-							:class="channel.invalidReasons.length > 0 ? $style.errorIcon : $style.warningIcon"
-							data-testid="agent-triggers-channel-alert"
-						/>
-						<template #content>
-							<div v-for="reason in channelReasons(channel)" :key="reason">{{ reason }}</div>
-						</template>
-					</N8nTooltip>
-				</button>
+							data-testid="agent-triggers-channel"
+							@click="emit('open-channel', { type: channel.type, connected: channel.connected })"
+						>
+							<N8nIcon :icon="channel.icon" :size="16" :class="$style.icon" />
+							<span :class="$style.text">
+								<N8nText :class="$style.title" size="medium" bold color="text-dark">
+									{{ channelTitle(channel) }}
+								</N8nText>
+								<N8nText v-if="state === 'suggested'" step="2xs" color="text-light">
+									{{ i18n.baseText('agents.chatChip.suggested.tag') }}
+								</N8nText>
+								<span
+									v-else-if="state === 'live'"
+									role="img"
+									:aria-label="i18n.baseText('agents.chatChip.live.label')"
+									:class="$style.liveDot"
+									data-testid="agent-triggers-chat-live"
+								/>
+								<N8nText
+									v-if="channelSource(channel)"
+									:class="$style.source"
+									size="medium"
+									bold
+									color="text-light"
+								>
+									{{ channelSource(channel) }}
+								</N8nText>
+							</span>
+							<N8nTooltip
+								v-if="channel.connected && channelReasons(channel).length > 0"
+								placement="top"
+							>
+								<N8nIcon
+									:icon="
+										channel.invalidReasons.length > 0
+											? (channel.invalidIcon ?? 'triangle-alert')
+											: 'triangle-alert'
+									"
+									:size="14"
+									:class="channel.invalidReasons.length > 0 ? $style.errorIcon : $style.warningIcon"
+									data-testid="agent-triggers-channel-alert"
+								/>
+								<template #content>
+									<div v-for="reason in channelReasons(channel)" :key="reason">{{ reason }}</div>
+								</template>
+							</N8nTooltip>
+						</button>
+					</template>
+				</AgentChatChip>
 				<div v-if="isN8nChat(channel)" :class="$style.actions">
-					<N8nSwitch2
+					<N8nSwitch
 						:model-value="channel.connected"
 						:disabled="props.disabled || props.removingChannel"
 						:aria-label="
@@ -246,7 +288,7 @@ defineExpose({ reloadTasks });
 					</N8nTooltip>
 				</button>
 				<div :class="$style.actions">
-					<N8nSwitch2
+					<N8nSwitch
 						:model-value="task.enabled"
 						:disabled="props.disabled || removingTaskId !== null"
 						:aria-label="
@@ -410,6 +452,14 @@ defineExpose({ reloadTasks });
 .warningIcon {
 	flex-shrink: 0;
 	color: var(--color--warning);
+}
+
+.liveDot {
+	align-self: center;
+	inline-size: var(--spacing--3xs);
+	block-size: var(--spacing--3xs);
+	border-radius: 50%;
+	background-color: var(--color--success);
 }
 
 .errorIcon {
