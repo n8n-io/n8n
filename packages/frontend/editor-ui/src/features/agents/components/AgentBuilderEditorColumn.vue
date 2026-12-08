@@ -505,6 +505,7 @@ defineExpose({ onSetupTaskAction });
 						:description="i18n.baseText('agents.builder.files.titleTooltip')"
 					>
 						<AgentFilesPanel
+							:project-id="projectId"
 							:agent-id="agentId"
 							:files="agentFiles"
 							:disabled="childrenDisabled"

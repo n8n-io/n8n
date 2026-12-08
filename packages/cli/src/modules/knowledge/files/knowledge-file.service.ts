@@ -1,9 +1,9 @@
-import type { AgentFileDto } from '@n8n/api-types';
+import type { AgentFileDto, KnowledgeFileContentDto } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { GlobalConfig } from '@n8n/config';
 import { isUniqueConstraintError, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { BadRequestError } from '@n8n/errors';
+import { BadRequestError, UnexpectedError } from '@n8n/errors';
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
 import { formatMbOrGb } from '@n8n/utils/number/bytes';
 import { InstanceSettings } from 'n8n-core';
@@ -20,6 +20,7 @@ import { createKnowledgeTelemetryHmac } from '../telemetry/helpers';
 import { KnowledgeFileRepository } from '../repositories/knowledge-file.repository';
 import { KnowledgeCollectionSourceService } from '../retrieval/collection-source.service';
 import { KnowledgeMirrorService } from '../retrieval/mirror.service';
+import { toKnowledgeFileContentDto } from './knowledge-file-content';
 import { KnowledgeFileStore, type KnowledgeFileStorageReference } from './knowledge-file-store';
 import {
 	KnowledgeUploadError,
@@ -85,7 +86,7 @@ function toTextUpload({ fileName, content }: KnowledgeTextFile): KnowledgeUpload
 export type KnowledgeWriteRunner = <T>(write: (ctx: OperationContext) => Promise<T>) => Promise<T>;
 
 /**
- * Upload, listing and deletion of the knowledge files of one consumer scope.
+ * Upload, listing, reading and deletion of the knowledge files of one consumer scope.
  * An upload or a delete also refreshes the sandbox mirror of the scope, and
  * the delete of the last file removes the sandbox, unless the scope still has
  * a file to search in a collection. The caller owns the availability and
@@ -195,6 +196,28 @@ export class KnowledgeFileService {
 	async listFiles(scope: KnowledgeConsumerScope): Promise<AgentFileDto[]> {
 		const files = await this.fileRepository.findByAgentId(scope.agentId, {});
 		return files.map((file) => toAgentFileDto(file));
+	}
+
+	/** Returns null when the scope has no file with this id. */
+	async readFileContent(
+		scope: KnowledgeConsumerScope,
+		fileId: string,
+	): Promise<KnowledgeFileContentDto | null> {
+		const file = await this.fileRepository.findByIdAndAgentId(fileId, scope.agentId, {});
+		return file ? await this.readStoredContent(file) : null;
+	}
+
+	/** Public because the collection file service reads its files through it. */
+	async readStoredContent(file: KnowledgeFileStorageReference): Promise<KnowledgeFileContentDto> {
+		const stored = await this.fileStore.readAsBuffer({
+			storedAt: file.storedAt,
+			storageKey: file.storageKey,
+		});
+		if (!stored) {
+			throw new UnexpectedError('The stored content of the knowledge file is missing');
+		}
+
+		return toKnowledgeFileContentDto(stored);
 	}
 
 	/**

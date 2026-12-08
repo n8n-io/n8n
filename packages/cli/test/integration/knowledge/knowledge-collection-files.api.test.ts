@@ -62,7 +62,7 @@ describe('knowledge collection file routes', () => {
 			.attach('files', Buffer.from(content), { filename, contentType: 'text/plain' });
 	}
 
-	it('uploads, lists and deletes a file, with its stored bytes', async () => {
+	it('uploads, lists, reads and deletes a file, with its stored bytes', async () => {
 		const uploadResponse = await upload(editor, 'guide.txt', 'hello');
 
 		expect(uploadResponse.status).toBe(200);
@@ -78,6 +78,12 @@ describe('knowledge collection file routes', () => {
 
 		const listResponse = await server.authAgentFor(viewer).get(filesPath()).expect(200);
 		expect(listResponse.body.data).toEqual({ count: 1, totalSizeBytes: 5, data: [file] });
+
+		const contentResponse = await server
+			.authAgentFor(viewer)
+			.get(`${filesPath()}/${file.id}/content`)
+			.expect(200);
+		expect(contentResponse.body.data).toEqual({ content: 'hello', truncated: false });
 
 		const deleteResponse = await server
 			.authAgentFor(editor)
@@ -110,6 +116,7 @@ describe('knowledge collection file routes', () => {
 
 	it('answers 403 to a user outside the home project', async () => {
 		await server.authAgentFor(outsider).get(filesPath()).expect(403);
+		await server.authAgentFor(outsider).get(`${filesPath()}/any-file/content`).expect(403);
 		await server.authAgentFor(outsider).delete(`${filesPath()}/any-file`).expect(403);
 		await server.authAgentFor(outsider).get(`${collectionPath()}/agents`).expect(403);
 	});
@@ -120,6 +127,7 @@ describe('knowledge collection file routes', () => {
 		const otherPath = collectionPath(otherProject.id);
 
 		await server.authAgentFor(editor).get(`${otherPath}/files`).expect(404);
+		await server.authAgentFor(editor).get(`${otherPath}/files/any-file/content`).expect(404);
 		await server.authAgentFor(editor).delete(`${otherPath}/files/any-file`).expect(404);
 		await server.authAgentFor(editor).get(`${otherPath}/agents`).expect(404);
 		expect((await upload(editor, 'guide.txt', 'hello', `${otherPath}/files`)).status).toBe(404);
@@ -141,6 +149,7 @@ describe('knowledge collection file routes', () => {
 
 		await server.authAgentFor(editor).get(privatePath).expect(404);
 		await server.authAgentFor(editor).get(`${privatePath}/files`).expect(404);
+		await server.authAgentFor(editor).get(`${privatePath}/files/any-file/content`).expect(404);
 		await server.authAgentFor(editor).delete(`${privatePath}/files/any-file`).expect(404);
 		await server.authAgentFor(editor).get(`${privatePath}/agents`).expect(404);
 		expect((await upload(editor, 'guide.txt', 'hello', `${privatePath}/files`)).status).toBe(404);
@@ -166,15 +175,17 @@ describe('knowledge collection file routes', () => {
 		}
 	});
 
-	it('answers 404 for a missing collection, and when collections are off', async () => {
+	it('answers 404 for a missing collection or file, and when collections are off', async () => {
 		await server
 			.authAgentFor(editor)
 			.get(`/projects/${project.id}/knowledge/collections/missing/files`)
 			.expect(404);
+		await server.authAgentFor(viewer).get(`${filesPath()}/missing-file/content`).expect(404);
 
 		Container.get(KnowledgeConfig).collectionsEnabled = false;
 
 		await server.authAgentFor(editor).get(filesPath()).expect(404);
+		await server.authAgentFor(editor).get(`${filesPath()}/any-file/content`).expect(404);
 	});
 
 	it('lists the agents that use the collection', async () => {

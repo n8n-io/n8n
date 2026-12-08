@@ -906,6 +906,38 @@ describe('KnowledgeFileService', () => {
 		});
 	});
 
+	describe('readFileContent', () => {
+		it('returns the stored text of a file of the scope', async () => {
+			await fileRepository.save(makeAgentFile({ id: 'file-1', storedAt: 's3' }));
+			fileStore.readAsBuffer.mockResolvedValue(Buffer.from('Check-in starts at 3 pm.'));
+
+			await expect(service.readFileContent(scope, 'file-1')).resolves.toEqual({
+				content: 'Check-in starts at 3 pm.',
+				truncated: false,
+			});
+			expect(fileStore.readAsBuffer).toHaveBeenCalledWith({
+				storedAt: 's3',
+				storageKey: `agents/${agentId}/knowledge-files/file-1/content`,
+			});
+		});
+
+		it('returns null for a file of another agent', async () => {
+			await fileRepository.save(makeAgentFile({ id: 'other-agent-file', agentId: 'agent-2' }));
+
+			await expect(service.readFileContent(scope, 'other-agent-file')).resolves.toBeNull();
+			expect(fileStore.readAsBuffer).not.toHaveBeenCalled();
+		});
+
+		it('rejects a file whose stored content is missing', async () => {
+			await fileRepository.save(makeAgentFile({ id: 'file-1' }));
+			fileStore.readAsBuffer.mockResolvedValue(null);
+
+			await expect(service.readFileContent(scope, 'file-1')).rejects.toThrow(
+				'The stored content of the knowledge file is missing',
+			);
+		});
+	});
+
 	it('lists the files of the scope as DTOs', async () => {
 		const createdAt = new Date('2026-06-01T10:00:00.000Z');
 		await fileRepository.save(makeAgentFile({ id: 'file-1', createdAt }));
