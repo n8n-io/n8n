@@ -1,4 +1,6 @@
 import { LicenseState, Logger, ModuleRegistry } from '@n8n/backend-common';
+import { CodeSandboxModule } from '@n8n/backend-module-code-sandbox';
+import { PostHogClient } from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
 import type { User, WorkflowEntity, Project } from '@n8n/db';
@@ -11,7 +13,7 @@ import {
 } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { ErrorReporter } from 'n8n-core';
-import type { INode, IRun } from 'n8n-workflow';
+import type { ExecutionError, INode, IRun } from 'n8n-workflow';
 import { Expression } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
@@ -27,7 +29,8 @@ import { ExternalHooks } from '@/external-hooks';
 import { License } from '@/license';
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import { CommunityPackagesService } from '@/modules/community-packages/community-packages.service';
-import { PostHogClient } from '@/posthog';
+import { PolicyCheckFailedError } from '@/policy/policy-check-failed.error';
+import { PolicyViolationError } from '@/policy/policy-violation.error';
 import { OwnershipService } from '@/services/ownership.service';
 import { ShutdownService } from '@/shutdown/shutdown.service';
 import { TaskRunnerModule } from '@/task-runners/task-runner-module';
@@ -37,6 +40,7 @@ import { BaseCommand } from '../base-command';
 import { Execute } from '../execute';
 
 const taskRunnerModule = mockInstance(TaskRunnerModule);
+const codeSandboxModule = mockInstance(CodeSandboxModule);
 const workflowRepository = mockInstance(WorkflowRepository);
 const ownershipService = mockInstance(OwnershipService);
 const workflowRunner = mockInstance(WorkflowRunner);
@@ -82,6 +86,7 @@ beforeEach(() => {
 		GlobalConfig,
 		mock<GlobalConfig>({
 			taskRunners: {},
+			codeExecution: { backend: 'task-runners' },
 			nodes: {},
 			expressionEngine: { engine: 'legacy' },
 			// must be numeric: the SIGTERM/SIGINT handlers registered by init() compute
@@ -134,6 +139,107 @@ test('should start a task runner and the policy modules', async () => {
 		'policy-infrastructure',
 		'type-availability-policies',
 	]);
+	expect(initModules).toHaveBeenCalledWith(expect.anything(), ['execution-limits']);
+	expect(initModules).toHaveBeenCalledWith(expect.anything(), ['execution-ledger']);
+});
+
+const violation = new PolicyViolationError([
+	{ kind: 'execution-limit', checkId: 'execution-limit', message: 'The limit is reached' },
+]);
+const checkFailure = new PolicyCheckFailedError('executionAdmission', [
+	'correlation-1',
+	'correlation-2',
+]);
+const checkFailureLines = [
+	'Correlation IDs of the failed policy checks: correlation-1, correlation-2',
+	checkFailure.message,
+];
+
+const rethrownByRun = async (error: Error) => {
+	workflowRepository.findOneBy.mockResolvedValue(
+		mock<WorkflowEntity>({ id: '123', nodes: [{ type: 'n8n-nodes-base.manualTrigger' }] }),
+	);
+	ownershipService.getInstanceOwner.mockResolvedValue(mock<User>({ id: '123' }));
+	ownershipService.getWorkflowProjectCached.mockResolvedValue(
+		mock<Project>({ id: 'project-id-1', name: 'Mock Project' }),
+	);
+	workflowRunner.run.mockResolvedValue('123');
+	activeExecutions.getPostExecutePromise.mockResolvedValue(
+		mock<IRun>({ data: { resultData: { error: error as ExecutionError } } }),
+	);
+	const cmd = new Execute();
+	// @ts-expect-error Protected property
+	cmd.flags = { id: '123' };
+
+	return await cmd.run().then(
+		() => {
+			throw new Error('Expected the run to throw');
+		},
+		(thrown: Error) => thrown,
+	);
+};
+
+test.each([
+	['a policy violation', async () => violation, [violation.message]],
+	[
+		'a policy violation rethrown by the run',
+		async () => await rethrownByRun(violation),
+		[violation.message],
+	],
+	['a failed policy check', async () => checkFailure, checkFailureLines],
+	[
+		'a failed policy check rethrown by the run',
+		async () => await rethrownByRun(checkFailure),
+		checkFailureLines,
+	],
+])('logs %s once, without the stack', async (_label, getError, expectedLines) => {
+	const error = await getError();
+	logger.error.mockClear();
+	const command = new Execute();
+
+	await command.catch(error);
+	await command.finally(error);
+
+	expect(logger.error.mock.calls.map(([line]) => line)).toEqual(expectedLines);
+});
+
+describe('code execution backend', () => {
+	class CodeExecutionCommand extends BaseCommand {
+		override needsCodeExecution = true;
+	}
+
+	test('should start the code sandbox and not the task runner when the backend is sandbox', async () => {
+		Container.set(
+			GlobalConfig,
+			mock<GlobalConfig>({
+				taskRunners: {},
+				codeExecution: {
+					backend: 'sandbox',
+					sandbox: { url: 'https://code-sandbox.example.com', apiKey: 'secret' },
+				},
+				nodes: {},
+				expressionEngine: { engine: 'legacy' },
+				generic: { gracefulShutdownTimeout: 30 },
+			}),
+		);
+		codeSandboxModule.start.mockClear();
+		taskRunnerModule.start.mockClear();
+
+		await new CodeExecutionCommand().init();
+
+		expect(codeSandboxModule.start).toHaveBeenCalledTimes(1);
+		expect(taskRunnerModule.start).not.toHaveBeenCalled();
+	});
+
+	test('should start the task runner and not the code sandbox by default', async () => {
+		codeSandboxModule.start.mockClear();
+		taskRunnerModule.start.mockClear();
+
+		await new CodeExecutionCommand().init();
+
+		expect(taskRunnerModule.start).toHaveBeenCalledTimes(1);
+		expect(codeSandboxModule.start).not.toHaveBeenCalled();
+	});
 });
 
 test('should not seed the instance identity and should tolerate deployment key read errors', async () => {
@@ -164,6 +270,7 @@ test('should not init the expression engine for commands that do not need it', a
 		GlobalConfig,
 		mock<GlobalConfig>({
 			taskRunners: {},
+			codeExecution: { backend: 'task-runners' },
 			nodes: {},
 			expressionEngine: { engine: 'vm' },
 			generic: { gracefulShutdownTimeout: 30 },
@@ -198,6 +305,7 @@ test('should exit with a crash when expression engine init fails', async () => {
 		GlobalConfig,
 		mock<GlobalConfig>({
 			taskRunners: {},
+			codeExecution: { backend: 'task-runners' },
 			nodes: {},
 			expressionEngine: {
 				engine: 'vm',
@@ -254,6 +362,7 @@ test('reports a native verify mismatch to Sentry without the request scope', asy
 		GlobalConfig,
 		mock<GlobalConfig>({
 			taskRunners: {},
+			codeExecution: { backend: 'task-runners' },
 			nodes: {},
 			expressionEngine: {
 				engine: 'vm',
@@ -307,6 +416,7 @@ test('stops native verify reports when Sentry turns off', async () => {
 		GlobalConfig,
 		mock<GlobalConfig>({
 			taskRunners: {},
+			codeExecution: { backend: 'task-runners' },
 			nodes: {},
 			expressionEngine: {
 				engine: 'vm',
@@ -399,6 +509,7 @@ test.each([
 			GlobalConfig,
 			mock<GlobalConfig>({
 				taskRunners: {},
+				codeExecution: { backend: 'task-runners' },
 				nodes: {},
 				expressionEngine: { engine, nativeEvaluation, nativeEvaluationVerifySample: sample },
 				generic: { gracefulShutdownTimeout: 30 },
@@ -435,6 +546,7 @@ test('passes no verify reporter when Sentry is not active', async () => {
 		GlobalConfig,
 		mock<GlobalConfig>({
 			taskRunners: {},
+			codeExecution: { backend: 'task-runners' },
 			nodes: {},
 			expressionEngine: {
 				engine: 'vm',

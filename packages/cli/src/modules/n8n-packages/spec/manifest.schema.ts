@@ -1,11 +1,13 @@
+import { isSafeObjectKey } from '@n8n/api-types';
 import path from 'node:path';
 import { z } from 'zod';
 
-import { FORMAT_VERSION } from './constants';
+import { EXTENDED_FORMAT_VERSION, FORMAT_VERSION } from './constants';
 import { packageRequirementsSchema } from './requirements.schema';
 
 export const manifestEntrySchema = z.object({
-	id: z.string().min(1),
+	// Imported entities keep this id, so it follows the same rule as REST-created workflows.
+	id: z.string().min(1).refine(isSafeObjectKey, 'Invalid entry id'),
 	name: z.string(),
 	// Scope filters compare prefixes before readers resolve paths.
 	// Canonical targets keep both steps consistent for every entity type.
@@ -19,6 +21,10 @@ export const manifestEntrySchema = z.object({
 				target.split('/').every((segment) => !['', '.', '..'].includes(segment)),
 			'Package target must be a canonical relative path',
 		),
+});
+
+export const workflowManifestEntrySchema = manifestEntrySchema.extend({
+	isArchived: z.boolean().default(false),
 });
 
 type ManifestEntryList = Array<z.infer<typeof manifestEntrySchema>>;
@@ -41,25 +47,69 @@ function assertNoDuplicateIds(
 	}
 }
 
+const manifestFieldsSchema = z.object({
+	packageFormatVersion: z.enum([FORMAT_VERSION, EXTENDED_FORMAT_VERSION]),
+	preferences: z.array(manifestEntrySchema.extend({ id: z.string().uuid() })).optional(),
+	sourceN8nVersion: z.string().min(1),
+	sourceId: z.string().min(1),
+	workflows: z.array(workflowManifestEntrySchema).optional(),
+	agents: z.array(manifestEntrySchema).optional(),
+	skills: z.array(manifestEntrySchema).optional(),
+	selectedSkillIds: z.array(z.string().min(1)).optional(),
+	folders: z.array(manifestEntrySchema).optional(),
+	projects: z.array(manifestEntrySchema).optional(),
+	credentials: z.array(manifestEntrySchema).optional(),
+	dataTables: z.array(manifestEntrySchema).optional(),
+	variables: z.array(manifestEntrySchema).optional(),
+	tags: z.array(manifestEntrySchema).optional(),
+	requirements: packageRequirementsSchema.optional(),
+});
+
 export const packageManifestSchema = z
-	.object({
-		packageFormatVersion: z.literal(FORMAT_VERSION),
-		exportedAt: z.string().datetime(),
-		sourceN8nVersion: z.string().min(1),
-		sourceId: z.string().min(1),
-		workflows: z.array(manifestEntrySchema).optional(),
-		agents: z.array(manifestEntrySchema).optional(),
-		folders: z.array(manifestEntrySchema).optional(),
-		projects: z.array(manifestEntrySchema).optional(),
-		credentials: z.array(manifestEntrySchema).optional(),
-		dataTables: z.array(manifestEntrySchema).optional(),
-		variables: z.array(manifestEntrySchema).optional(),
-		tags: z.array(manifestEntrySchema).optional(),
-		requirements: packageRequirementsSchema.optional(),
-	})
+	.union([
+		manifestFieldsSchema.extend({ packageFormatVersion: z.literal(FORMAT_VERSION) }),
+		// Reject new manifest fields until this reader supports them.
+		manifestFieldsSchema
+			.extend({ packageFormatVersion: z.literal(EXTENDED_FORMAT_VERSION) })
+			.strict(),
+	])
 	.superRefine((manifest, ctx) => {
+		assertNoDuplicateIds(manifest.preferences, 'Preference', ctx);
+		if (
+			manifest.preferences !== undefined &&
+			manifest.packageFormatVersion !== EXTENDED_FORMAT_VERSION
+		) {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				message: `Preferences require package format ${EXTENDED_FORMAT_VERSION}.`,
+			});
+		}
+		if (manifest.selectedSkillIds !== undefined) {
+			const ids = new Set(manifest.skills?.map(({ id }) => id));
+			if (
+				manifest.packageFormatVersion !== EXTENDED_FORMAT_VERSION ||
+				manifest.selectedSkillIds.some((id) => !ids.has(id))
+			) {
+				ctx.addIssue({
+					code: z.ZodIssueCode.custom,
+					message: 'Explicit Skill selection requires format 2 and matching Skill entries',
+				});
+			}
+		}
+		if (
+			manifest.packageFormatVersion === EXTENDED_FORMAT_VERSION &&
+			manifest.skills !== undefined &&
+			!manifest.agents?.length &&
+			manifest.selectedSkillIds === undefined
+		) {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				message: 'Skills without an Agent require an explicit selectedSkillIds array in format 2.',
+			});
+		}
 		assertNoDuplicateIds(manifest.workflows, 'workflow', ctx);
 		assertNoDuplicateIds(manifest.agents, 'Agent', ctx);
+		assertNoDuplicateIds(manifest.skills, 'skill', ctx);
 		assertNoDuplicateIds(manifest.folders, 'folder', ctx);
 		assertNoDuplicateIds(manifest.projects, 'project', ctx);
 		assertNoDuplicateIds(manifest.credentials, 'credential', ctx);
@@ -69,4 +119,5 @@ export const packageManifestSchema = z
 	});
 
 export type ManifestEntry = z.infer<typeof manifestEntrySchema>;
+export type WorkflowManifestEntry = z.infer<typeof workflowManifestEntrySchema>;
 export type PackageManifest = z.infer<typeof packageManifestSchema>;

@@ -1,17 +1,18 @@
 import {
 	promotionRunDetailsSchemas,
+	type PromotionMissingDependency,
 	type PromotionResourceDetail,
 	type PromotionResourceDetails,
 	type PromotionReviewChanges,
 	type PromotionReviewDetailsRequestDto,
+	type PromotionReviewOutcome,
 	type PromotionReviewWarning,
-	type SerializedWorkflow,
 } from '@n8n/api-types';
 import type { User } from '@n8n/db';
+import { accountSummary } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { BadRequestError, ForbiddenError, NotFoundError } from '@n8n/errors';
+import { BadRequestError, NotFoundError } from '@n8n/errors';
 import { hasGlobalScope } from '@n8n/permissions';
-import { jsonParse } from 'n8n-workflow';
 
 import { gitBlobSha } from '@/modules/n8n-packages/io/hashing-package-writer';
 import { MANIFEST_FILE } from '@/modules/n8n-packages/spec/constants';
@@ -20,15 +21,24 @@ import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schem
 import { PACKAGE_SUBFOLDER } from './constants';
 import type { PromotionEnvironment } from './database/entities/promotion-environment.entity';
 import type { PromotionReview } from './database/entities/promotion-review.entity';
-import { PromotionReviewRepository } from './database/repositories/promotion-review.repository';
 import {
 	GitLabMergeRequestClient,
 	gitLabReviewHeadRef,
 	parseGitLabReviewId,
 } from './git-hosts/gitlab-merge-request.client';
 import type { GitLabMergeRequest, MergeRequestRef } from './git-hosts/gitlab-merge-request.types';
-import { parsePackageManifest, toDetail, type DetailSide } from './promotion-change.service';
-import { buildPreview, indexProjects, type PreviewSide } from './promotion-preview';
+import { confirmedMissingRows } from './promote-dependency-check';
+import { PromoteDependencyCheckService } from './promote-dependency-check.service';
+import { toDetail, unreadableCredentialKeys, type DetailSide } from './promotion-change.service';
+import {
+	buildPreview,
+	indexProjects,
+	parsePackageManifest,
+	resourceKey,
+	scopeManifestToProject,
+	type PreviewSide,
+} from './promotion-preview';
+import { PromotionReviewCommitsMissingError } from './promotion-review-commits-missing.error';
 import { PromotionReviewHostResolver } from './promotion-review-host.resolver';
 import { PromotionReviewInboxService } from './promotion-review-inbox.service';
 import { PromotionsService } from './promotions.service';
@@ -53,47 +63,117 @@ type ReviewTarget = {
 @Service()
 export class PromotionReviewChangesService {
 	constructor(
-		private readonly reviewRepository: PromotionReviewRepository,
 		private readonly reviewInbox: PromotionReviewInboxService,
 		private readonly hostResolver: PromotionReviewHostResolver,
 		private readonly mergeRequests: GitLabMergeRequestClient,
 		private readonly promotionsService: PromotionsService,
+		private readonly dependencyCheck: PromoteDependencyCheckService,
 	) {}
 
 	/** Reads the head from the host, so the summary shows the review as it is now. */
-	async getChanges(reviewId: string): Promise<PromotionReviewChanges> {
-		const target = await this.findReview(reviewId);
+	async getChanges(user: User, reviewId: string): Promise<PromotionReviewChanges> {
+		const target = await this.findReview(user, reviewId);
 		const mergeRequest = await this.readMergeRequest(target);
 		const headCommitSha = mergeRequest.sha ?? mergeRequest.diff_refs?.head_sha;
 		if (!headCommitSha) {
 			throw new BadRequestError('GitLab did not report the head commit of the merge request.');
 		}
-		const commits = await this.promotionsService.readReviewCommits(target.environment.id, {
-			headRef: target.headRef,
-			headCommitSha,
-			baseline: baselineOf(mergeRequest),
-		});
+		const baseline = baselineOf(target.review, mergeRequest);
+		const outcome = outcomeOf(target.review, mergeRequest);
+		let commits;
+		try {
+			commits = await this.promotionsService.readReviewCommits(target.environment.id, {
+				headRef: target.headRef,
+				headCommitSha,
+				baseline,
+			});
+		} catch (error) {
+			// The commits are gone from the host or in another repository. Show how the review ended.
+			if (!(error instanceof PromotionReviewCommitsMissingError)) throw error;
+			if (!('commitSha' in baseline)) throw error;
+			return {
+				baselineCommitSha: baseline.commitSha,
+				headCommitSha,
+				resources: [],
+				dependencies: [],
+				warnings: ['commitsUnavailable'],
+				outcome,
+				missingDependencies: [],
+			};
+		}
 		const [base, head] = [await readSide(commits.baseline), await readSide(commits.head)];
 		const commitShas = {
 			baselineCommitSha: commits.baseline.commitSha,
 			headCommitSha: commits.head.commitSha,
+			outcome,
 		};
 		const warnings: PromotionReviewWarning[] = [];
 		if (base.manifestUnreadable) warnings.push('baselineManifestUnreadable');
 		if (head.manifestUnreadable) warnings.push('headManifestUnreadable');
 		// Without a manifest, every resource of the other side looks added or deleted.
-		if (warnings.length > 0) return { ...commitShas, resources: [], dependencies: [], warnings };
+		if (warnings.length > 0) {
+			return { ...commitShas, resources: [], dependencies: [], warnings, missingDependencies: [] };
+		}
 
-		const projectIds = projectIdsOf(base.side.manifest, head.side.manifest);
-		const archiveState = await readArchiveState(commits.head, base.side, head.side, projectIds);
+		// Check what the branch holds before filtering credentials for the viewer.
+		const missingDependencies = await this.confirmedMissingDependencies(
+			user,
+			head.side.manifest,
+			target.review.projectId,
+		);
+		const projectIds = reviewProjectIds(target.review, base.side.manifest, head.side.manifest);
+		const baseIndex = indexProjects(base.side, projectIds);
+		const headIndex = indexProjects(head.side, projectIds);
+		const hiddenKeys = await unreadableCredentialKeys(
+			user,
+			[...new Set([...baseIndex.keys(), ...headIndex.keys()])],
+			headIndex,
+			baseIndex,
+		);
+		for (const { side } of [base, head]) {
+			if (side.manifest?.credentials) {
+				side.manifest = {
+					...side.manifest,
+					credentials: side.manifest.credentials.filter(
+						({ id }) => !hiddenKeys.has(resourceKey('credential', id)),
+					),
+				};
+			}
+		}
 		const { resources, dependencies } = buildPreview({
 			operation: null,
 			projectIds,
 			base: base.side,
 			desired: head.side,
-			isArchived: (path) => archiveState.get(path) ?? false,
 		});
-		return { ...commitShas, resources, dependencies, warnings };
+		return { ...commitShas, resources, dependencies, warnings, missingDependencies };
+	}
+
+	/**
+	 * The dependencies that the author confirmed as missing at Promote, as the reviewer sees them
+	 * on this instance now. The Promote rules place them again for this user. An entry shows the
+	 * name that the branch holds, and never the owner. One that this instance no longer holds, or
+	 * that the head holds, is left out.
+	 */
+	private async confirmedMissingDependencies(
+		user: User,
+		head: PackageManifest | null,
+		projectId: string | null,
+	): Promise<PromotionMissingDependency[]> {
+		if (!head) return [];
+		const confirmed = confirmedMissingRows(
+			projectId ? scopeManifestToProject(head, projectId) : head,
+		);
+		const { credentials = [], workflows = [] } = confirmed.requirements ?? {};
+		if (credentials.length + workflows.length === 0) return [];
+		const { missingDependencies } = await this.dependencyCheck.check({
+			user,
+			manifest: confirmed,
+			// A confirmed row never belongs to a promoted project, so no owner is left out as one.
+			projectIds: [],
+			branchManifest: head,
+		});
+		return missingDependencies;
 	}
 
 	/** Reads both sides at the commits of the summary, without the host. */
@@ -102,7 +182,7 @@ export class PromotionReviewChangesService {
 		reviewId: string,
 		{ baselineCommitSha, headCommitSha, keys }: PromotionReviewDetailsRequestDto,
 	): Promise<PromotionResourceDetails> {
-		const target = await this.findReview(reviewId);
+		const target = await this.findReview(user, reviewId);
 		const commits = await this.promotionsService.readReviewCommits(target.environment.id, {
 			headRef: target.headRef,
 			headCommitSha,
@@ -110,18 +190,26 @@ export class PromotionReviewChangesService {
 		});
 		const baseManifest = await readManifest(commits.baseline);
 		const headManifest = await readManifest(commits.head);
-		const projectIds = projectIdsOf(baseManifest, headManifest);
-		const baseIndex = indexProjects({ manifest: baseManifest, blobByPath: new Map() }, projectIds);
-		const headIndex = indexProjects({ manifest: headManifest, blobByPath: new Map() }, projectIds);
+		const projectIds = reviewProjectIds(target.review, baseManifest, headManifest);
+		const baseIndex = indexProjects(
+			{ manifest: baseManifest, blobByPath: new Map(), ownedCredentials: true },
+			projectIds,
+		);
+		const headIndex = indexProjects(
+			{ manifest: headManifest, blobByPath: new Map(), ownedCredentials: true },
+			projectIds,
+		);
+		const hiddenKeys = await unreadableCredentialKeys(user, keys, headIndex, baseIndex);
+		const readableKeys = keys.filter((key) => !hiddenKeys.has(key));
 		const baseContents = await commits.baseline.readFiles(
-			keys.flatMap((key) => baseIndex.get(key)?.path ?? []),
+			readableKeys.flatMap((key) => baseIndex.get(key)?.path ?? []),
 		);
 		const headContents = await commits.head.readFiles(
-			keys.flatMap((key) => headIndex.get(key)?.path ?? []),
+			readableKeys.flatMap((key) => headIndex.get(key)?.path ?? []),
 		);
 		const canSeeVariableValues = hasGlobalScope(user, 'variable:list');
 
-		const details = keys.flatMap((key): PromotionResourceDetail[] => {
+		const details = readableKeys.flatMap((key): PromotionResourceDetail[] => {
 			const before = baseIndex.get(key);
 			const after = headIndex.get(key);
 			const resource = after ?? before;
@@ -136,16 +224,14 @@ export class PromotionReviewChangesService {
 				}),
 			];
 		});
-		const missingKeys = keys.filter((key) => !baseIndex.has(key) && !headIndex.has(key));
+		const missingKeys = keys.filter(
+			(key) => hiddenKeys.has(key) || (!baseIndex.has(key) && !headIndex.has(key)),
+		);
 		return { details, missingKeys };
 	}
 
-	private async findReview(reviewId: string): Promise<ReviewTarget> {
-		if (!this.reviewInbox.isEnabled()) {
-			throw new ForbiddenError('Promotion reviews are not enabled.');
-		}
-		const review = await this.reviewRepository.findByIdWithRelations(reviewId);
-		if (!review) throw new NotFoundError('Promotion review not found.');
+	private async findReview(user: User, reviewId: string): Promise<ReviewTarget> {
+		const { review } = await this.reviewInbox.findReadableReview(user, reviewId);
 		const { environment, remoteReviewId } = review;
 		if (!environment || !remoteReviewId) {
 			throw new BadRequestError('The environment of this promotion review was deleted.');
@@ -171,12 +257,21 @@ export class PromotionReviewChangesService {
 /**
  * An open review diffs against its merge base with the target branch, so a rebase on the host
  * does not add the commits of the target branch. After a merge, that merge base is the head
- * itself, so a merged or closed review diffs against the base that the host recorded.
+ * itself, so a merged or closed review diffs against the base that the host recorded. A review
+ * that n8n closed counts as finished.
  */
+/** A service account shows its name. A person without a name shows the email, else nothing. */
+function displayNameOrEmail(user: User): string | null {
+	const { firstName, lastName, email } = accountSummary(user);
+	return [firstName, lastName].filter(Boolean).join(' ') || email;
+}
+
 function baselineOf(
+	review: PromotionReview,
 	mergeRequest: GitLabMergeRequest,
 ): { targetBranchName: string } | { commitSha: string; targetBranchName: string } {
-	if (mergeRequest.state === 'opened' || mergeRequest.state === 'locked') {
+	const isOpen = mergeRequest.state === 'opened' || mergeRequest.state === 'locked';
+	if (isOpen && review.state !== 'closed') {
 		return { targetBranchName: mergeRequest.target_branch };
 	}
 	const commitSha = mergeRequest.diff_refs?.base_sha;
@@ -184,6 +279,50 @@ function baselineOf(
 		throw new BadRequestError('GitLab did not report the base commit of the merge request.');
 	}
 	return { commitSha, targetBranchName: mergeRequest.target_branch };
+}
+
+/**
+ * A merge through n8n reaches the host as its token user, so the n8n approver names the
+ * person and comes first. The time stays unknown when the host omits it: n8n only knows
+ * when it noticed the change, not when the host made it.
+ */
+function outcomeOf(
+	review: PromotionReview,
+	mergeRequest: GitLabMergeRequest,
+): PromotionReviewOutcome | null {
+	const { state, web_url: webUrl } = mergeRequest;
+	// A close by n8n is final, whatever the host does later.
+	if (review.state === 'closed' && !endedOnHostFirst(review, mergeRequest)) {
+		return {
+			state: 'closed',
+			at: review.lastStateChangeAt?.toISOString() ?? null,
+			by: 'n8n',
+			webUrl,
+		};
+	}
+	if (state !== 'merged' && state !== 'closed') return null;
+	const hostActor =
+		state === 'merged'
+			? (mergeRequest.merge_user ?? mergeRequest.merged_by)?.name
+			: mergeRequest.closed_by?.name;
+	const hostAt = state === 'merged' ? mergeRequest.merged_at : mergeRequest.closed_at;
+	const approver = state === 'merged' ? review.approvedBy : null;
+	const approverName = approver ? displayNameOrEmail(approver) : null;
+	return {
+		state,
+		at: hostAt ?? null,
+		by: approverName ?? hostActor ?? null,
+		webUrl,
+	};
+}
+
+/** n8n records a host merge or close only after the host made it. */
+function endedOnHostFirst(review: PromotionReview, mergeRequest: GitLabMergeRequest): boolean {
+	const { state } = mergeRequest;
+	if (state !== 'merged' && state !== 'closed') return false;
+	const endedAt = state === 'merged' ? mergeRequest.merged_at : mergeRequest.closed_at;
+	if (!endedAt || !review.lastStateChangeAt) return true;
+	return new Date(endedAt) <= review.lastStateChangeAt;
 }
 
 function newestBranchName({ runs }: PromotionReview): string | null {
@@ -203,37 +342,28 @@ async function readSide(commit: PackageCommit): Promise<ReviewSide> {
 	const blobByPath = await commit.listFiles();
 	const manifest = await readManifest(commit);
 	// A commit before the first promotion has no package, so it has no manifest either.
-	return { side: { manifest, blobByPath }, manifestUnreadable: !manifest && blobByPath.size > 0 };
+	return {
+		side: { manifest, blobByPath, ownedCredentials: true },
+		manifestUnreadable: !manifest && blobByPath.size > 0,
+	};
 }
 
-/** A full promotion writes every team project, so the review can span several of them. */
+/**
+ * A project review shows only its project. In a repository that several projects share, the
+ * other projects are not the approver's to see, and the target branch can hold their newer changes.
+ * A review of the whole instance spans every team project that its commits hold.
+ */
+function reviewProjectIds(
+	review: PromotionReview,
+	...manifests: Array<PackageManifest | null>
+): string[] {
+	return review.projectId ? [review.projectId] : projectIdsOf(...manifests);
+}
+
 function projectIdsOf(...manifests: Array<PackageManifest | null>): string[] {
 	return [
 		...new Set(manifests.flatMap((manifest) => manifest?.projects?.map(({ id }) => id) ?? [])),
 	];
-}
-
-/** Archive state separates "archived" from "modified", so only changed workflows are read. */
-async function readArchiveState(
-	head: PackageCommit,
-	base: PreviewSide,
-	desired: PreviewSide,
-	projectIds: readonly string[],
-): Promise<Map<string, boolean>> {
-	const baseIndex = indexProjects(base, projectIds);
-	const paths = [...indexProjects(desired, projectIds).values()].flatMap((resource) => {
-		const before = baseIndex.get(resource.key);
-		return resource.type === 'workflow' && before && before.blobSha !== resource.blobSha
-			? [resource.path]
-			: [];
-	});
-	const files = await head.readFiles(paths);
-	return new Map(
-		[...files].map(([path, raw]) => [
-			path,
-			jsonParse<SerializedWorkflow>(raw, { fallbackValue: undefined })?.isArchived ?? false,
-		]),
-	);
 }
 
 function detailSide(content: string | undefined): DetailSide {

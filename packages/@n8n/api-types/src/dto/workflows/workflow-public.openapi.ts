@@ -49,6 +49,14 @@ export const workflowSettingsFieldDocs = {
 			'workflow responses for reference, but any value sent when creating or updating a ' +
 			'workflow is ignored.',
 	},
+	engineType: {
+		example: 'v1',
+		description:
+			'The execution engine that runs this workflow. n8n sets it on new workflows when the ' +
+			'instance runs new workflows on engine v2 (`N8N_ENGINE_DEFAULT_TYPE=v2` with the ' +
+			'`engine-v2` module enabled). It is included in workflow responses for reference, but ' +
+			'any value sent when creating or updating a workflow is ignored.',
+	},
 	callerPolicy: {
 		example: 'workflowsFromSameOwner',
 		description:
@@ -249,6 +257,7 @@ export const settingsOpenApi: ZodOpenAPIMetadata = alsoNullable({
 			enum: ['separate', 'combined'],
 			...workflowSettingsFieldDocs.binaryMode,
 		},
+		engineType: { type: 'string', nullable: true, ...workflowSettingsFieldDocs.engineType },
 		callerPolicy: {
 			type: 'string',
 			enum: ['any', 'none', 'workflowsFromAList', 'workflowsFromSameOwner'],
@@ -321,7 +330,23 @@ export const listParentFolderOpenApi: ZodOpenAPIMetadata = {
 
 export const includeParentFolderOpenApi: ZodOpenAPIMetadata = {
 	description:
-		'Set to `true` to add `parentFolder` to each workflow. `parentFolder` holds the folder `id`, or is `null` at the project root.',
+		'Whether to add `parentFolder` to each workflow. `parentFolder` holds the ID of the folder that contains the workflow, or is `null` at the project root.',
+};
+
+export const isArchivedFilterOpenApi: ZodOpenAPIMetadata = {
+	description:
+		'Whether the workflows are archived. Leave this parameter unset to return archived and non-archived workflows.',
+};
+
+export const workflowListSortByOpenApi: ZodOpenAPIMetadata = {
+	description:
+		'Workflow field to sort by. The default is the workflow ID. Sorting by `name` ignores letter case.',
+	example: 'updatedAt',
+};
+
+export const workflowListSortOrderOpenApi: ZodOpenAPIMetadata = {
+	description: '`asc` sorts ascending and `desc` sorts descending. The default is `asc`.',
+	example: 'desc',
 };
 
 /** `ZodOpenAPIMetadata` is a union, which will not assign into a nested `properties` slot. */

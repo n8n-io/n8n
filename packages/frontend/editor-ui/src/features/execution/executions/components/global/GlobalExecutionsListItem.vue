@@ -3,19 +3,27 @@ import ExecutionsTime from '../ExecutionsTime.vue';
 import GlobalExecutionsListItemQueuedTooltip from './GlobalExecutionsListItemQueuedTooltip.vue';
 import { useExecutionHelpers } from '../../composables/useExecutionHelpers';
 import { useI18n } from '@n8n/i18n';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import type { PermissionsRecord } from '@n8n/permissions';
-import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
 import { checkExhaustive } from '@/app/utils/typeGuards';
-import type { IconColor } from '@n8n/design-system';
+import type { DropdownMenuItemProps, IconColor } from '@n8n/design-system';
 import type { ExecutionStatus, ExecutionSummary } from 'n8n-workflow';
 import { isIndefiniteWait } from 'n8n-workflow';
 import { computed, ref, useCssModule } from 'vue';
-import { type IconName } from '@n8n/design-system';
+import { N8nSpinner, type IconName } from '@n8n/design-system';
 
-import { ElDropdown, ElDropdownItem, ElDropdownMenu } from 'element-plus';
-import { N8nButton, N8nCheckbox, N8nIcon, N8nIconButton, N8nTooltip } from '@n8n/design-system';
+import {
+	N8nButton,
+	N8nCheckbox,
+	N8nDropdownMenu,
+	N8nIcon,
+	N8nIconButton,
+	N8nTooltip,
+} from '@n8n/design-system';
 import PrivateCredentialIcon from '@/features/resolvers/components/PrivateCredentialIcon.vue';
+import { useSettingsStore } from '@n8n/stores/settings.store';
+import EngineBadge from '@/app/components/EngineBadge.vue';
+import { getExecutionEngine } from '@/features/execution/executions/executions.utils';
 type Command = 'retrySaved' | 'retryOriginal' | 'delete';
 
 const emit = defineEmits<{
@@ -47,6 +55,12 @@ const props = withDefaults(
 const style = useCssModule();
 const locale = useI18n();
 const executionHelpers = useExecutionHelpers();
+const settingsStore = useSettingsStore();
+
+const engine = computed(() => getExecutionEngine(props.execution.id));
+const engineTooltip = computed(() =>
+	locale.baseText('executionsList.engine.tooltip', { interpolate: { engine: engine.value } }),
+);
 
 const isStopping = ref(false);
 
@@ -61,6 +75,37 @@ const isWaitTillIndefinite = computed(() => {
 });
 
 const isRetriable = computed(() => executionHelpers.isExecutionRetriable(props.execution));
+
+const actionItems = computed((): Array<DropdownMenuItemProps<Command>> => {
+	const items: Array<DropdownMenuItemProps<Command>> = [];
+
+	if (isRetriable.value) {
+		items.push(
+			{
+				id: 'retrySaved',
+				label: locale.baseText('executionsList.retryWithCurrentlySavedWorkflow'),
+				disabled: !props.workflowPermissions.execute,
+				testId: 'execution-retry-saved-dropdown-item',
+			},
+			{
+				id: 'retryOriginal',
+				label: locale.baseText('executionsList.retryWithOriginalWorkflow'),
+				disabled: !props.workflowPermissions.execute,
+				testId: 'execution-retry-original-dropdown-item',
+			},
+		);
+	}
+
+	items.push({
+		id: 'delete',
+		label: locale.baseText('generic.delete'),
+		disabled: !props.executionPermissions.delete,
+		testId: 'execution-delete-dropdown-item',
+		destructive: true,
+	});
+
+	return items;
+});
 
 const EXECUTION_STATUS = {
 	CRASHED: 'crashed',
@@ -118,12 +163,12 @@ const classes = computed(() => {
 
 const formattedStartedAtDate = computed(() => {
 	return props.execution.startedAt
-		? formatDate(props.execution.startedAt)
+		? executionHelpers.formatDate(props.execution.startedAt)
 		: locale.baseText('executionsList.startingSoon');
 });
 
 const formattedWaitTillDate = computed(() => {
-	return props.execution.waitTill ? formatDate(props.execution.waitTill) : '';
+	return props.execution.waitTill ? executionHelpers.formatDate(props.execution.waitTill) : '';
 });
 
 const formattedStoppedAtDate = computed(() => {
@@ -149,11 +194,6 @@ const statusRender = computed(() => {
 		label: getStatusLabel(props.execution.status),
 	};
 });
-
-function formatDate(fullDate: Date | string | number) {
-	const { date, time } = convertToDisplayDate(fullDate);
-	return locale.baseText('executionsList.started', { interpolate: { time, date } });
-}
 
 function onStopExecution() {
 	isStopping.value = true;
@@ -229,12 +269,13 @@ async function handleActionItemClick(commandData: Command) {
 				"
 			>
 				<div :class="$style.status">
-					<N8nIcon
+					<N8nSpinner
+						v-if="isRunning"
+						type="dots"
 						size="medium"
-						:icon="statusRender.icon"
-						:color="statusRender.color"
-						:spin="isRunning"
+						style="color: var(--color--secondary)"
 					/>
+					<N8nIcon v-else size="medium" :icon="statusRender.icon" :color="statusRender.color" />
 					{{ statusRender.label }}
 				</div>
 			</N8nTooltip>
@@ -249,7 +290,13 @@ async function handleActionItemClick(commandData: Command) {
 			<ExecutionsTime v-else :start-time="execution.startedAt ?? execution.createdAt" />
 		</td>
 		<td>
-			<span v-if="execution.id">{{ execution.id }}</span>
+			<template v-if="execution.id && settingsStore.isEngineV2Enabled">
+				<EngineBadge :engine="engine" class="mr-3xs" data-test-id="execution-engine-badge" />
+				<N8nTooltip :content="engineTooltip" placement="top">
+					<span data-test-id="execution-id">{{ execution.id }}</span>
+				</N8nTooltip>
+			</template>
+			<span v-else-if="execution.id">{{ execution.id }}</span>
 			<span v-if="execution.retryOf">
 				<br />
 				<small> ({{ locale.baseText('executionsList.retryOf') }} {{ execution.retryOf }}) </small>
@@ -262,10 +309,18 @@ async function handleActionItemClick(commandData: Command) {
 			</span>
 		</td>
 		<td :class="$style.modeCell">
-			<N8nTooltip v-if="execution.mode === 'manual'" content="Manual Execution" placement="top">
+			<N8nTooltip
+				v-if="execution.mode === 'manual'"
+				:content="locale.baseText('executionsList.manualExecution')"
+				placement="top"
+			>
 				<N8nIcon icon="flask-conical" />
 			</N8nTooltip>
-			<N8nTooltip v-else-if="execution.mode === 'chat'" content="Chat Execution" placement="top">
+			<N8nTooltip
+				v-else-if="execution.mode === 'chat'"
+				:content="locale.baseText('executionsList.chatExecution')"
+				placement="top"
+			>
 				<N8nIcon icon="messages-square" />
 			</N8nTooltip>
 			<PrivateCredentialIcon
@@ -287,44 +342,21 @@ async function handleActionItemClick(commandData: Command) {
 			</N8nButton>
 		</td>
 		<td>
-			<ElDropdown v-if="!isRunning" trigger="click" @command="handleActionItemClick">
-				<N8nIconButton variant="outline" icon="ellipsis-vertical" />
-				<template #dropdown>
-					<ElDropdownMenu
-						:class="{
-							[$style.actions]: true,
-							[$style.deleteOnly]: !isRetriable,
-						}"
-					>
-						<ElDropdownItem
-							v-if="isRetriable"
-							data-test-id="execution-retry-saved-dropdown-item"
-							:class="$style.retryAction"
-							command="retrySaved"
-							:disabled="!workflowPermissions.execute"
-						>
-							{{ locale.baseText('executionsList.retryWithCurrentlySavedWorkflow') }}
-						</ElDropdownItem>
-						<ElDropdownItem
-							v-if="isRetriable"
-							data-test-id="execution-retry-original-dropdown-item"
-							:class="$style.retryAction"
-							command="retryOriginal"
-							:disabled="!workflowPermissions.execute"
-						>
-							{{ locale.baseText('executionsList.retryWithOriginalWorkflow') }}
-						</ElDropdownItem>
-						<ElDropdownItem
-							data-test-id="execution-delete-dropdown-item"
-							:class="$style.deleteAction"
-							command="delete"
-							:disabled="!executionPermissions.delete"
-						>
-							{{ locale.baseText('generic.delete') }}
-						</ElDropdownItem>
-					</ElDropdownMenu>
+			<N8nDropdownMenu
+				v-if="!isRunning"
+				:items="actionItems"
+				placement="bottom-end"
+				@select="handleActionItemClick"
+			>
+				<template #trigger>
+					<N8nIconButton
+						variant="outline"
+						icon="ellipsis"
+						data-test-id="execution-actions-menu"
+						@click.stop
+					/>
 				</template>
-			</ElDropdown>
+			</N8nDropdownMenu>
 		</td>
 	</tr>
 </template>

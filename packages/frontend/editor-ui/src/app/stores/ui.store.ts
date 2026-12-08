@@ -1,7 +1,9 @@
-import { VIEWS, LOCAL_STORAGE_THEME, LOCAL_STORAGE_SIDEBAR_WIDTH } from '@/app/constants';
+import { LOCAL_STORAGE_THEME, LOCAL_STORAGE_SIDEBAR_WIDTH } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { CREDENTIAL_EDIT_MODAL_KEY } from '@/features/credentials/credentials.constants';
 import { DELETE_USER_MODAL_KEY } from '@/features/settings/users/users.constants';
 import {
+	CREATE_FOLDER_MODAL_KEY,
 	DELETE_FOLDER_MODAL_KEY,
 	MOVE_FOLDER_MODAL_KEY,
 } from '@/features/core/folders/folders.constants';
@@ -21,25 +23,21 @@ import type {
 	AppliedThemeOption,
 	TabOptions,
 	INodeUi,
-	NodeCreatorOpenSource,
 } from '@/Interface';
 import { defineStore } from 'pinia';
 import { useSettingsStore } from '@n8n/stores/settings.store';
+import { useModalsStore } from '@n8n/stores/modals.store';
 import { applyThemeToBody, getThemeOverride, isValidTheme } from './ui.utils';
-import { SHELL_MODAL_INITIAL_STATE } from './defaults/modals';
-import { computed, ref, watch } from 'vue';
+import { computed, ref, toRef, watch } from 'vue';
 import type { Connection } from '@vue-flow/core';
 import { useLocalStorage, useMediaQuery } from '@vueuse/core';
 import type { EventBus } from '@n8n/utils/event-bus';
 import type { ProjectSharingData } from '@/features/collaboration/projects/projects.types';
 import identity from 'lodash/identity';
-import {
-	modalRegistry,
-	type IMenuSettingItem,
-	type ModuleLicenseFlag,
-} from '@n8n/frontend-module-sdk';
+import type { IMenuSettingItem, ModuleLicenseFlag } from '@n8n/frontend-module-sdk';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { showsPlaceholderPage } from '@/app/moduleInitializer/placeholderPage';
+import { registerShellModalDefinitions } from '@/app/modalDefinitions.manifest';
 
 let savedTheme: ThemeOption = 'system';
 
@@ -53,53 +51,12 @@ try {
 
 type UiStore = ReturnType<typeof useUIStore>;
 
-/** State a modal key resolves to while it is not registered. */
-const CLOSED_MODAL_STATE: ModalState = Object.freeze({ open: false });
-
-/**
- * Read-only view of `source` in which an unknown key reads as `fallback` instead
- * of `undefined`. Modals register at different points in the boot sequence (shell
- * keys eagerly, module keys post-login), so a reader can legitimately run before
- * its key exists — it should see a closed modal, not throw.
- */
-function withFallback<T>(source: Record<string, T>, fallback: T): Record<string, T> {
-	return new Proxy(source, {
-		get: (target, key) =>
-			typeof key === 'string' ? (target[key] ?? fallback) : Reflect.get(target, key),
-	});
-}
-
-/**
- * Definitions (the key and the state it starts in) for every modal the app knows
- * about: the shell's own catalogue plus whatever modules have registered.
- *
- * The registry is shallow-reactive, so reading it here is enough to make callers
- * re-derive when a module registers or unregisters a modal — the store keeps no
- * mirror of it.
- *
- * `shellDefaults` is the caller's own copy of the catalogue (see `ownedCopyOf`) —
- * a definition resolved from here is handed straight to components, and several
- * of them still write to modal state in place.
- */
-function modalDefinitionsById(shellDefaults: Record<string, ModalState>) {
-	const definitions: Record<string, ModalState> = { ...shellDefaults };
-
-	for (const [key, definition] of modalRegistry.getAll()) {
-		definitions[key] = definition.initialState ?? CLOSED_MODAL_STATE;
-	}
-
-	return definitions;
-}
-
-/**
- * Deep copy of the initial-state catalogue, so nothing the store resolves is a
- * reference into a module-level constant that outlives every store instance.
- * `structuredClone` preserves shared references within the input, so the entries
- * that share a closed-state object still share one copy.
- */
-function ownedCopyOf(catalogue: Readonly<Record<string, ModalState>>): Record<string, ModalState> {
-	return structuredClone(catalogue) as Record<string, ModalState>;
-}
+// Tests import this store without running `main.ts`, so bind the definitions here too.
+// In the app this binds the same objects again, so nothing changes. Not in the test
+// setup file: the catalogue imports the `@/app/constants` barrel, which would load
+// into every test file and ignore the test files' `vi.mock` calls. Remove this when
+// callers stop importing this store.
+registerShellModalDefinitions();
 
 export const useUIStore = defineStore(STORES.UI, () => {
 	const telemetry = useTelemetry();
@@ -113,19 +70,14 @@ export const useUIStore = defineStore(STORES.UI, () => {
 		},
 	});
 
-	/** This store instance's copy of the shell catalogue (`ownedCopyOf`). */
-	const shellModalDefaults = ownedCopyOf(SHELL_MODAL_INITIAL_STATE);
-
 	/**
-	 * Runtime modal state, keyed by modal key — only the keys actually touched at
-	 * runtime (opened, closed, given data) are present. It is deliberately NOT a
-	 * mirror of the definitions: those live in `modalRegistry` (module modals) and
-	 * `shellModalDefaults` (shell modals), and `modalsById` below resolves the two
-	 * together.
+	 * Modal state lives in `useModalsStore` from `@n8n/stores`. The members below
+	 * forward to it, so callers of this store keep working while they move over.
+	 * `modalStateById` stays a state ref of this store, so tests can still hydrate
+	 * and assign it under the `ui` id.
 	 */
-	const modalStateById = ref<Record<string, ModalState>>({});
-
-	const modalStack = ref<string[]>([]);
+	const modalsStore = useModalsStore();
+	const modalStateById = toRef(modalsStore, 'modalStateById');
 	const sidebarMenuCollapsed = useLocalStorage<boolean | null>('sidebar.collapsed', null, {
 		serializer: {
 			read: (v) => (v === 'null' ? null : v === 'true'),
@@ -142,9 +94,6 @@ export const useUIStore = defineStore(STORES.UI, () => {
 	const nodeViewOffsetPosition = ref<[number, number]>([0, 0]);
 	const nodeViewInitialized = ref<boolean>(false);
 	const addFirstStepOnLoad = ref<boolean>(false);
-	// Optional source for the auto-opened node creator (e.g. opened from Instance
-	// AI), so the 'User opened nodes panel' event is attributed to its origin.
-	const addFirstStepOnLoadSource = ref<NodeCreatorOpenSource>();
 	const processingExecutionResults = ref<boolean>(false);
 	const isBlankRedirect = ref<boolean>(false);
 
@@ -258,36 +207,11 @@ export const useUIStore = defineStore(STORES.UI, () => {
 		} as const;
 	});
 
-	/**
-	 * The public read surface: every known modal key resolved to its current state
-	 * — its definition's initial state with whatever runtime state has accumulated
-	 * on top. An unknown key reads as closed rather than `undefined`, so a reader
-	 * that runs before its modal registers renders nothing instead of throwing.
-	 *
-	 * This is the single derivation that replaced the store's copy of the registry;
-	 * writes go to `modalStateById` through the actions below.
-	 */
-	const modalsById = computed<Record<string, ModalState>>(() => {
-		const resolved = modalDefinitionsById(shellModalDefaults);
+	const modalsById = computed<Record<string, ModalState>>(() => modalsStore.modalsById);
 
-		for (const [key, runtimeState] of Object.entries(modalStateById.value)) {
-			resolved[key] = key in resolved ? { ...resolved[key], ...runtimeState } : runtimeState;
-		}
+	const isModalActiveById = computed(() => modalsStore.isModalActiveById);
 
-		return withFallback(resolved, CLOSED_MODAL_STATE);
-	});
-
-	const isModalActiveById = computed(() =>
-		withFallback(
-			Object.keys(modalsById.value).reduce((acc: { [key: string]: boolean }, name) => {
-				acc[name] = name === modalStack.value[0];
-				return acc;
-			}, {}),
-			false,
-		),
-	);
-
-	const activeModals = computed(() => modalStack.value.map((modalName) => modalName));
+	const activeModals = computed(() => modalsStore.activeModals);
 
 	const settingsSidebarItems = computed<IMenuSettingItem[]>(() => {
 		const items: IMenuSettingItem[] = [];
@@ -322,9 +246,7 @@ export const useUIStore = defineStore(STORES.UI, () => {
 		return Number(style.getPropertyValue('--header--height'));
 	});
 
-	const isAnyModalOpen = computed(() => {
-		return modalStack.value.length > 0;
-	});
+	const isAnyModalOpen = computed(() => modalsStore.isAnyModalOpen);
 
 	/**
 	 * Whether we are currently in the process of fetching and deserializing
@@ -339,44 +261,9 @@ export const useUIStore = defineStore(STORES.UI, () => {
 		applyThemeToBody(newTheme);
 	};
 
-	/**
-	 * Materialize a modal's runtime state on first touch. Only the fields written
-	 * at runtime are stored; the rest is resolved from the definition on read, so
-	 * a key that was never registered still works (dataTable builds per-row keys).
-	 */
 	const patchModalState = (name: ModalKey, patch: Partial<ModalState>): void => {
-		modalStateById.value[name] = {
-			...modalStateById.value[name],
-			...patch,
-		} as ModalState;
+		modalsStore.patchModalState(String(name), patch);
 	};
-
-	/** Discard everything runtime has accumulated for a key, open or not. */
-	const forgetModalState = (name: ModalKey): void => {
-		// eslint-disable-next-line @typescript-eslint/no-dynamic-delete
-		delete modalStateById.value[name];
-		modalStack.value = modalStack.value.filter((openModalName) => name !== openModalName);
-	};
-
-	/**
-	 * Runtime state lives exactly as long as the definition it accumulated under:
-	 * a modal unregistered while open must not stay open, and must come back in its
-	 * declared initial state if it registers again.
-	 *
-	 * Ad-hoc keys are told apart from unregistered ones by the registry itself —
-	 * only a key that was in it can be taken out of it. dataTable's per-row keys are
-	 * never registered, so they never appear in `previouslyRegistered` and are never
-	 * swept. Same for the shell catalogue, whose definitions are static.
-	 */
-	watch(
-		() => new Set(modalRegistry.getAll().keys()),
-		(registered, previouslyRegistered) => {
-			for (const key of previouslyRegistered) {
-				if (!registered.has(key)) forgetModalState(key);
-			}
-		},
-		{ flush: 'sync' },
-	);
 
 	const setMode = (name: keyof Modals, mode: string): void => {
 		patchModalState(name, { mode });
@@ -391,54 +278,23 @@ export const useUIStore = defineStore(STORES.UI, () => {
 	};
 
 	const setModalData = (payload: { name: keyof Modals; data: Record<string, unknown> }) => {
-		patchModalState(payload.name, { data: payload.data });
-	};
-
-	/**
-	 * An unknown key resolves to a closed state instead of throwing, so a forgotten
-	 * registration reads as "it just doesn't open". This makes that visible, and it
-	 * belongs on the open path: by then the key has no `<ModalRoot>` and
-	 * `DynamicModalLoader` only walks registered keys, so nothing reads it. Needs
-	 * the click, so a modal nobody opens in dev stays silent.
-	 */
-	const warnIfUnknownModalKey = (name: ModalKey): void => {
-		if (!import.meta.env.DEV) return;
-
-		const key = String(name);
-		if (key in shellModalDefaults || modalRegistry.has(key) || modalRegistry.isAdHocKey(key)) {
-			return;
-		}
-
-		console.warn(
-			`[modals] Opening "${key}", which nothing defines — no shell catalogue entry and no registry entry, so it will not render.\n` +
-				"Register it from the owning feature's `modals.ts`, or declare its prefix with `modalRegistry.declareAdHocKeyPrefix()` if the key is minted at runtime.",
-		);
+		modalsStore.setModalData({ name: String(payload.name), data: payload.data });
 	};
 
 	const openModal = (name: ModalKey) => {
-		warnIfUnknownModalKey(name);
-		patchModalState(name, { open: true });
-		modalStack.value = [name].concat(modalStack.value) as string[];
+		modalsStore.openModal(String(name));
 	};
 
 	const openModalWithData = (payload: { name: ModalKey; data: Record<string, unknown> }) => {
-		setModalData(payload);
-		openModal(payload.name);
+		modalsStore.openModalWithData({ name: String(payload.name), data: payload.data });
 	};
 
 	const closeModal = (name: ModalKey) => {
-		patchModalState(name, { open: false });
-		modalStack.value = modalStack.value.filter((openModalName) => name !== openModalName);
+		modalsStore.closeModal(String(name));
 	};
 
 	const closeAllModals = () => {
-		for (const name of modalStack.value) {
-			modalsById.value[name] = {
-				...modalsById.value[name],
-				open: false,
-			};
-		}
-		modalStack.value = [];
+		modalsStore.closeAllModals();
 	};
 
 	const openDeleteUserModal = (id: string) => {
@@ -449,6 +305,7 @@ export const useUIStore = defineStore(STORES.UI, () => {
 	const openExistingCredential = (
 		id: string,
 		options: {
+			fixedCredentialsOnly?: boolean;
 			hideAskAssistant?: boolean;
 			appendToBody?: boolean;
 			instanceAiCredentialHelp?: NewCredentialsModal['instanceAiCredentialHelp'];
@@ -471,6 +328,7 @@ export const useUIStore = defineStore(STORES.UI, () => {
 			closeOnSave: false,
 			workflowId: options.workflowId,
 			onCredentialCreated: undefined,
+			fixedCredentialsOnly: options.fixedCredentialsOnly,
 			hideAskAssistant: options.hideAskAssistant,
 			appendToBody: options.appendToBody,
 			instanceAiCredentialHelp: options.instanceAiCredentialHelp,
@@ -488,6 +346,7 @@ export const useUIStore = defineStore(STORES.UI, () => {
 		nodeName?: string,
 		contextNode?: INodeUi,
 		options: {
+			fixedCredentialsOnly?: boolean;
 			hideAskAssistant?: boolean;
 			appendToBody?: boolean;
 			closeOnSave?: boolean;
@@ -515,6 +374,7 @@ export const useUIStore = defineStore(STORES.UI, () => {
 			workflowId: options.workflowId,
 			nodeName,
 			contextNode,
+			fixedCredentialsOnly: options.fixedCredentialsOnly,
 			hideAskAssistant: options.hideAskAssistant,
 			appendToBody: options.appendToBody,
 			instanceAiCredentialHelp: options.instanceAiCredentialHelp,
@@ -546,6 +406,16 @@ export const useUIStore = defineStore(STORES.UI, () => {
 		setMode(COMMUNITY_PACKAGE_CONFIRM_MODAL_KEY, COMMUNITY_PACKAGE_MANAGE_ACTIONS.UPDATE);
 		setActiveId(COMMUNITY_PACKAGE_CONFIRM_MODAL_KEY, packageName);
 		openModal(COMMUNITY_PACKAGE_CONFIRM_MODAL_KEY);
+	};
+
+	const openCreateFolderModal = (
+		parentName: string,
+		onConfirm: (name: string) => Promise<void> | void,
+	) => {
+		openModalWithData({
+			name: CREATE_FOLDER_MODAL_KEY,
+			data: { parentName, onConfirm },
+		});
 	};
 
 	const openDeleteFolderModal = (
@@ -665,7 +535,6 @@ export const useUIStore = defineStore(STORES.UI, () => {
 		nodeViewOffsetPosition,
 		nodeViewInitialized,
 		addFirstStepOnLoad,
-		addFirstStepOnLoadSource,
 		sidebarMenuCollapsed,
 		sidebarWidth,
 		theme: computed(() => theme.value),
@@ -693,6 +562,7 @@ export const useUIStore = defineStore(STORES.UI, () => {
 		setProcessingExecutionResults,
 		markStateDirty,
 		markStateClean,
+		openCreateFolderModal,
 		openDeleteFolderModal,
 		openMoveToFolderModal,
 		moduleTabs,

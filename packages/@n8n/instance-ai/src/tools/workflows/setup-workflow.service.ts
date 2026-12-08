@@ -12,6 +12,7 @@ import {
 	type InstanceAiCredentialSetupHint,
 } from '@n8n/api-types';
 import { findPlaceholderDetails } from '@n8n/utils/placeholder';
+import { redactDeep } from '@n8n/utils/redaction/redact-text';
 import type { IDataObject, NodeJSON, DisplayOptions, WorkflowJSON } from '@n8n/workflow-sdk';
 import { matchesDisplayOptions } from '@n8n/workflow-sdk';
 import { getCredentialActivationParameters as getCredentialActivationParametersByDisplayOptions } from 'n8n-workflow';
@@ -473,16 +474,19 @@ async function resolveCredentialState(
 	// Auto-apply n8n credits only when the user has no credentials of their own
 	// for this type: none assigned on the node (`hasExistingOnNode`) and none
 	// stored (`existingCredentials`). Any user-defined credential wins — we never
-	// override a saved key with the managed gateway.
+	// override a saved key with the managed gateway. The node itself must also be
+	// eligible, or the card would offer credits that fail when the workflow runs.
 	if (
 		!hasExistingOnNode &&
 		!prefersNewCredential &&
 		existingCredentials.length === 0 &&
 		context.credentialService.isAiGatewayCredentialType
 	) {
-		const gatewaySupported = await context.credentialService
-			.isAiGatewayCredentialType(credentialType)
-			.catch(() => false);
+		const gatewaySupported =
+			(await context.credentialService
+				.isAiGatewayCredentialType(credentialType)
+				.catch(() => false)) &&
+			!(await context.credentialService.getAiGatewayNodeRejection?.(node, credentialType));
 		if (gatewaySupported) {
 			isAutoApplied = true;
 			autoAppliedGateway = true;
@@ -1047,105 +1051,6 @@ function addUnknownNodeFailures(
 	}
 }
 
-/** Apply per-node credentials from resume data to a workflow. */
-export async function applyNodeCredentials(
-	context: InstanceAiContext,
-	workflowId: string,
-	nodeCredentials: Record<string, Record<string, string>>,
-): Promise<ApplyResult> {
-	const result: ApplyResult = { applied: [], failed: [] };
-	const workflowJson = await context.workflowService.getAsWorkflowJSON(workflowId);
-	addUnknownNodeFailures(result, workflowJson, nodeCredentials);
-
-	for (const node of workflowJson.nodes) {
-		if (!node.name) continue;
-		const credsMap = nodeCredentials[node.name];
-		if (!credsMap) continue;
-
-		let nodeSucceeded = true;
-		for (const [credType, credId] of Object.entries(credsMap)) {
-			const resolved = await resolveCredentialForApply(credType, credId, context);
-			if (resolved.resolved) {
-				assignCredentialToNode(node, credType, resolved.credential);
-			} else {
-				nodeSucceeded = false;
-				result.failed.push({
-					nodeName: node.name,
-					error: resolved.error,
-				});
-			}
-		}
-		if (nodeSucceeded) {
-			result.applied.push(node.name);
-		}
-	}
-
-	try {
-		const saved = await context.workflowService.updateFromWorkflowJSON(workflowId, workflowJson);
-		await refreshWorkflowSourceFileBindingFromSave(context, workflowId, {
-			versionId: saved.versionId,
-			checksum: saved.checksum,
-		});
-		return { ...result, ...describeSavedPublishState(saved) };
-	} catch (error) {
-		// If the final save fails, mark all previously-applied nodes as failed
-		const saveError = `Failed to save workflow after credential apply: ${error instanceof Error ? error.message : 'Unknown error'}`;
-		for (const nodeName of result.applied) {
-			result.failed.push({ nodeName, error: saveError });
-		}
-		result.applied = [];
-	}
-
-	return result;
-}
-
-/** Apply per-node parameter values from resume data to a workflow. */
-export async function applyNodeParameters(
-	context: InstanceAiContext,
-	workflowId: string,
-	nodeParameters: Record<string, Record<string, unknown>>,
-): Promise<ApplyResult> {
-	const result: ApplyResult = { applied: [], failed: [] };
-	const workflowJson = await context.workflowService.getAsWorkflowJSON(workflowId);
-	addUnknownNodeFailures(result, workflowJson, undefined, nodeParameters);
-
-	for (const node of workflowJson.nodes) {
-		if (!node.name) continue;
-		const params = nodeParameters[node.name];
-		if (!params) continue;
-
-		try {
-			node.parameters = {
-				...(node.parameters ?? {}),
-				...params,
-			} as IDataObject;
-			result.applied.push(node.name);
-		} catch (error) {
-			result.failed.push({
-				nodeName: node.name,
-				error: `Failed to merge parameters: ${error instanceof Error ? error.message : 'Unknown error'}`,
-			});
-		}
-	}
-
-	try {
-		const saved = await context.workflowService.updateFromWorkflowJSON(workflowId, workflowJson);
-		await refreshWorkflowSourceFileBindingFromSave(context, workflowId, {
-			versionId: saved.versionId,
-			checksum: saved.checksum,
-		});
-		return { ...result, ...describeSavedPublishState(saved) };
-	} catch (error) {
-		const saveError = `Failed to save workflow after parameter apply: ${error instanceof Error ? error.message : 'Unknown error'}`;
-		for (const nodeName of result.applied) {
-			result.failed.push({ nodeName, error: saveError });
-		}
-		result.applied = [];
-	}
-
-	return result;
-}
-
 /**
  * Attribution funnel: record who configured a credential and whether it is n8n
  * Connect vs BYOK, so analytics can compare agent-driven vs manual assignment
@@ -1374,6 +1279,36 @@ export function buildCompletedReport(
 	}
 	return result;
 }
+
+/**
+ * Find applied parameter values that look like a secret (e.g. a URL with
+ * `?token=<key>`). The value is saved as the user typed it; the caller asks
+ * the agent to check it and move a literal secret into a credential.
+ */
+// Shape-based, so expressions and code (`?token={{ $json.t }}`, `const token = getToken()`)
+// also match. The guidance makes the agent check each value before it acts.
+export function findParametersWithSecrets(
+	appliedParameters: Record<string, Record<string, unknown>> | undefined,
+	appliedNodeNames: string[],
+): Array<{ nodeName: string; parameterNames: string[] }> {
+	const applied = new Set(appliedNodeNames);
+	return Object.entries(appliedParameters ?? {}).flatMap(([nodeName, params]) => {
+		if (!applied.has(nodeName)) return [];
+		const parameterNames = Object.keys(params).filter(
+			(name) => redactDeep(params[name]).matches.length > 0,
+		);
+		return parameterNames.length > 0 ? [{ nodeName, parameterNames }] : [];
+	});
+}
+
+export const SECRET_PARAMETERS_GUIDANCE =
+	'These values can contain a literal API key or token. Check each value. Ignore an expression ' +
+	'or code that only reads a secret when the workflow runs. If a value contains a literal secret, ' +
+	'tell the user that the node stores it as plain text, and do not repeat the value. ' +
+	'Offer to move the secret into a credential: ' +
+	'remove it from the parameter, set the node to use a credential (the service credential, or ' +
+	'httpQueryAuth / httpHeaderAuth for an HTTP Request node), then run setup so the user enters ' +
+	'the secret in the credential form.';
 
 // ── Full workflow analysis ──────────────────────────────────────────────────
 

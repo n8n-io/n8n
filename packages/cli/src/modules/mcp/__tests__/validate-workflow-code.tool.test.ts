@@ -1,9 +1,7 @@
+import { NodeTypesProxy, TelemetryProxy } from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { User } from '@n8n/db';
 import { NodeConnectionTypes } from 'n8n-workflow';
-
-import { NodeTypes } from '@/node-types';
-import { Telemetry } from '@/telemetry';
 
 import { createValidateWorkflowCodeTool } from '../tools/workflow-builder/validate-workflow-code.tool';
 
@@ -40,16 +38,16 @@ const parseResult = (result: { content: Array<{ type: string; text?: string }> }
 
 describe('validate-workflow-code MCP tool', () => {
 	const user = Object.assign(new User(), { id: 'user-1' });
-	let telemetry: Telemetry;
-	let nodeTypes: ReturnType<typeof mockInstance<NodeTypes>>;
+	let telemetry: TelemetryProxy;
+	let nodeTypes: ReturnType<typeof mockInstance<NodeTypesProxy>>;
 
 	beforeEach(() => {
 		vi.clearAllMocks();
 
-		telemetry = mockInstance(Telemetry, {
+		telemetry = mockInstance(TelemetryProxy, {
 			track: vi.fn(),
 		});
-		nodeTypes = mockInstance(NodeTypes);
+		nodeTypes = mockInstance(NodeTypesProxy);
 		nodeTypes.getByNameAndVersion.mockImplementation(((type: string) => {
 			if (type === '@n8n/n8n-nodes-langchain.agent') {
 				return { description: { outputs: [NodeConnectionTypes.Main] } };
@@ -61,7 +59,8 @@ describe('validate-workflow-code MCP tool', () => {
 		}) as typeof nodeTypes.getByNameAndVersion);
 	});
 
-	const createTool = () => createValidateWorkflowCodeTool(user, telemetry, nodeTypes);
+	const createTool = (maxWorkflowCodeLength?: number) =>
+		createValidateWorkflowCodeTool(user, telemetry, nodeTypes, maxWorkflowCodeLength);
 
 	describe('smoke tests', () => {
 		test('creates tool with correct name and readOnlyHint=true', () => {
@@ -78,6 +77,26 @@ describe('validate-workflow-code MCP tool', () => {
 				}),
 			);
 			expect(typeof tool.handler).toBe('function');
+		});
+	});
+
+	describe('inputSchema', () => {
+		test('uses the default 300_000-character limit in validation and description', () => {
+			const tool = createTool();
+			const codeSchema = tool.config.inputSchema!.code;
+
+			expect(codeSchema.description).toContain('Max 300000 characters.');
+			expect(codeSchema.safeParse('a'.repeat(300_000)).success).toBe(true);
+			expect(codeSchema.safeParse('a'.repeat(300_001)).success).toBe(false);
+		});
+
+		test('applies a custom maxWorkflowCodeLength to validation and description', () => {
+			const tool = createTool(500_000);
+			const codeSchema = tool.config.inputSchema!.code;
+
+			expect(codeSchema.description).toContain('Max 500000 characters.');
+			expect(codeSchema.safeParse('a'.repeat(500_000)).success).toBe(true);
+			expect(codeSchema.safeParse('a'.repeat(500_001)).success).toBe(false);
 		});
 	});
 

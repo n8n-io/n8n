@@ -1,3 +1,4 @@
+import { InvalidRequestError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import { authorizationHandler } from '@modelcontextprotocol/sdk/server/auth/handlers/authorize.js';
 import { clientRegistrationHandler } from '@modelcontextprotocol/sdk/server/auth/handlers/register.js';
 import { revocationHandler } from '@modelcontextprotocol/sdk/server/auth/handlers/revoke.js';
@@ -14,13 +15,20 @@ import {
 } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { AuthenticationService, type SurfaceId } from '@n8n/inbound-auth';
+import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { isRecord } from '@n8n/utils/is-record';
 import type { Response, Request, RequestHandler, Router } from 'express';
+import { z } from 'zod/v4';
 
-import { UrlService } from '@n8n/backend-services';
-import { type ProtectedResource, ProtectedResourceRegistry } from '@n8n/backend-services/auth';
+import { EventService, UrlService } from '@n8n/backend-services';
+import {
+	type ProtectedResource,
+	ProtectedResourceRegistry,
+	advertisedScopesOf,
+} from '@n8n/backend-services/auth';
 
 import { OAuthServerLocalAuthorizationServer } from './oauth-local-authorization-server';
+import type { OAuthFlowOutcome } from './oauth-server.events';
 import { OAuthServerConfig } from './oauth-server.config';
 import { OAuthServerService } from './oauth-server.service';
 import { buildOAuthClientLimitReachedMessage } from './oauth.errors';
@@ -31,6 +39,35 @@ const globalConfig = Container.get(GlobalConfig);
 const oauthServerConfig = Container.get(OAuthServerConfig);
 const logger = Container.get(Logger);
 const urlService = Container.get(UrlService);
+const eventService = Container.get(EventService);
+
+/**
+ * Records the outcome of each client registration as an OAuth flow step. Consumers keep only
+ * the steps of their own resources, from the `resource` the client sent.
+ */
+const trackRegisterStep: RequestHandler = (req, res, next) => {
+	const resourceUrl =
+		isRecord(req.body) && typeof req.body.resource === 'string' ? req.body.resource : undefined;
+	res.on('finish', () => {
+		const outcome: OAuthFlowOutcome =
+			res.statusCode >= 200 && res.statusCode < 300
+				? 'ok'
+				: res.statusCode === 503
+					? 'limit_reached'
+					: 'error';
+		// Telemetry only. A throw in a `finish` handler is an uncaught exception.
+		try {
+			eventService.emit('oauth-flow-step', {
+				step: 'register',
+				outcome,
+				...(resourceUrl !== undefined && { resourceUrl }),
+			});
+		} catch (error) {
+			logger.warn('Could not record an OAuth flow step', { error: ensureError(error).message });
+		}
+	});
+	next();
+};
 
 /**
  * Surfaces that authenticate through the inbound-auth pipeline advertise the trusted sources
@@ -45,8 +82,9 @@ const PIPELINE_SURFACES: ReadonlySet<SurfaceId> = new Set<SurfaceId>([
 /**
  * Pre-check guard for the unauthenticated DCR endpoint. Short-circuits with
  * a structured `server_error` response when the instance is at the
- * registered-client cap. Returns HTTP 503 because limit exhaustion is a
- * temporary capacity condition, not an internal failure.
+ * registered-client cap and no unconsented client can be deleted to make
+ * room. Returns HTTP 503 because limit exhaustion is a temporary capacity
+ * condition, not an internal failure.
  *
  * The post-insert rollback in `enforceClientLimit` throws
  * `OAuthClientLimitReachedError` (a `ServerError` subclass) so the SDK
@@ -55,7 +93,7 @@ const PIPELINE_SURFACES: ReadonlySet<SurfaceId> = new Set<SurfaceId>([
  * an identical body.
  */
 const oauthClientLimitGuard: RequestHandler = async (_req, res, next) => {
-	if (await oauthServerService.isClientLimitReached()) {
+	if (!(await oauthServerService.hasRoomForNewClient())) {
 		const limit = globalConfig.endpoints.mcpMaxRegisteredClients;
 		logger.warn('OAuth client registration rejected: instance limit reached (pre-check)', {
 			limit,
@@ -67,6 +105,36 @@ const oauthClientLimitGuard: RequestHandler = async (_req, res, next) => {
 		return;
 	}
 	next();
+};
+
+/**
+ * Mirrors the SDK's `RequestAuthorizationParamsSchema`, which it does not
+ * export: the authorization request parameters it checks after it has
+ * resolved the client.
+ */
+const authorizationRequestParamsSchema = z.object({
+	response_type: z.literal('code'),
+	code_challenge: z.string(),
+	code_challenge_method: z.literal('S256'),
+	scope: z.string().optional(),
+	state: z.string().optional(),
+	resource: z.url().optional(),
+});
+
+/**
+ * Validates the authorization request parameters before the SDK handler runs,
+ * so that every invalid request gets a direct error response.
+ */
+const authorizationRequestValidator: RequestHandler = (req, res, next) => {
+	const result = authorizationRequestParamsSchema.safeParse(
+		req.method === 'POST' ? req.body : req.query,
+	);
+	if (result.success) {
+		next();
+		return;
+	}
+	res.setHeader('Cache-Control', 'no-store');
+	res.status(400).json(new InvalidRequestError(result.error.message).toResponseObject());
 };
 
 /**
@@ -144,7 +212,7 @@ const sharedEndpointRouters = (basePath: '/mcp-oauth' | '/oauth'): StaticRouterM
 		path: `${basePath}/register`,
 		router: registerRouter,
 		skipAuth: true,
-		middlewares: [oauthClientLimitGuard],
+		middlewares: [trackRegisterStep, oauthClientLimitGuard],
 		ipRateLimit: createIpRateLimit(
 			oauthServerConfig.rateLimitRegister,
 			5 * Time.minutes.toMilliseconds,
@@ -154,7 +222,7 @@ const sharedEndpointRouters = (basePath: '/mcp-oauth' | '/oauth'): StaticRouterM
 		path: `${basePath}/authorize`,
 		router: authorizeRouter,
 		skipAuth: true,
-		middlewares: [rfc9207IssuerParam],
+		middlewares: [authorizationRequestValidator, rfc9207IssuerParam],
 		ipRateLimit: createIpRateLimit(
 			oauthServerConfig.rateLimitAuthorize,
 			5 * Time.minutes.toMilliseconds,
@@ -373,8 +441,9 @@ export class OAuthController {
 			authorization_servers: authorizationServers,
 		};
 
-		if (resource.scopes.length > 0) {
-			metadata.scopes_supported = resource.scopes;
+		const advertisedScopes = await advertisedScopesOf(resource);
+		if (advertisedScopes.length > 0) {
+			metadata.scopes_supported = advertisedScopes;
 		}
 
 		return metadata;

@@ -33,6 +33,8 @@ const PROMOTE_RESULT = {
 	git: { commitSha: 'abc1234', branchName: 'main' },
 };
 
+const PROMOTE_SELECTION_RESULT = { status: 'promoted', ...PROMOTE_RESULT };
+
 const SHA = 'd'.repeat(40);
 const IDENTITY = {
 	environmentId: 'env-1',
@@ -40,10 +42,12 @@ const IDENTITY = {
 };
 const APPLY_RESULT = { ...IDENTITY, status: 'applied', counts: {}, warnings: [] };
 const SOURCE_CHANGED_RESULT = { ...IDENTITY, status: 'source-changed' };
+const PREVIEW_CHANGED_RESULT = { ...IDENTITY, status: 'preview-changed' };
+const PREVIEW_REVISION = 'b'.repeat(64);
 const BLOCKED_RESULT = {
 	...IDENTITY,
 	status: 'blocked',
-	preflight: {
+	check: {
 		missingProjects: [{ id: 'p-1', name: 'Sales' }],
 		missingBindings: [
 			{ kind: 'credential', sourceId: 'c-1' },
@@ -53,6 +57,44 @@ const BLOCKED_RESULT = {
 		accessRequirements: [],
 		conflicts: [{ kind: 'variable', code: 'missing-definition' }],
 		warnings: [],
+	},
+};
+const consumers = [
+	{
+		project: { id: 'proj-finance', name: 'Finance' },
+		workflows: [{ id: 'wf-1', name: 'Weekly report' }],
+	},
+];
+const NEEDS_ACTION_DEPENDENCY = {
+	kind: 'credential',
+	id: 'c-1',
+	name: 'Billing API',
+	credentialType: 'httpHeaderAuth',
+	group: 'needs-action',
+	reason: 'not-on-instance',
+	accessible: true,
+	blocking: true,
+	consumers,
+};
+const OUTSIDE_ACCESS_DEPENDENCY = {
+	...NEEDS_ACTION_DEPENDENCY,
+	id: 'c-9',
+	name: 'Shared CRM',
+	credentialType: 'hubspotApi',
+	group: 'outside-access',
+	accessible: false,
+	blocking: false,
+};
+const BLOCKED_BY_DEPENDENCIES_RESULT = {
+	...IDENTITY,
+	status: 'blocked',
+	check: {
+		missingProjects: [],
+		missingBindings: [],
+		accessRequirements: [],
+		conflicts: [],
+		warnings: [],
+		missingDependencies: [OUTSIDE_ACCESS_DEPENDENCY],
 	},
 };
 const PINNED_FLAGS = {
@@ -101,9 +143,11 @@ describe('promotion-environment promote command', () => {
 	it('sends the commit message and force flag, and names the branch it pushed to', async () => {
 		const command = new PromotionEnvironmentPromote([], {} as Config);
 		const promotePackage = vi.fn().mockResolvedValue(PROMOTE_RESULT);
-		const succeed = stubCommand(command, { message: 'Promote team projects', force: true }, {
-			promotePackage,
-		} as unknown as Partial<N8nClient>);
+		const succeed = stubCommand(
+			command,
+			{ format: 'table', message: 'Promote team projects', force: true },
+			{ promotePackage } as unknown as Partial<N8nClient>,
+		);
 
 		await command.run();
 
@@ -119,6 +163,21 @@ describe('promotion-environment promote command', () => {
 			expect.anything(),
 			PROMOTE_RESULT,
 		);
+	});
+
+	it('leaves the commit message out when no message is given', async () => {
+		const command = new PromotionEnvironmentPromote([], {} as Config);
+		const promotePackage = vi.fn().mockResolvedValue(PROMOTE_RESULT);
+		stubCommand(command, { format: 'table', force: false }, {
+			promotePackage,
+		} as unknown as Partial<N8nClient>);
+
+		await command.run();
+
+		expect(promotePackage).toHaveBeenCalledWith('env-1', {
+			commitMessage: undefined,
+			force: false,
+		});
 	});
 });
 
@@ -136,12 +195,16 @@ describe('promotion-environment apply command', () => {
 		return { run: async () => await command.run(), applyPackage, ...stubs };
 	}
 
-	it('sends the reviewed source built from the three expected flags', async () => {
-		const { run, applyPackage } = runApply(APPLY_RESULT, { format: 'table', ...PINNED_FLAGS });
+	it('sends the reviewed source and the reviewed preview revision', async () => {
+		const { run, applyPackage } = runApply(APPLY_RESULT, {
+			format: 'table',
+			...PINNED_FLAGS,
+			expectedPreviewRevision: PREVIEW_REVISION,
+		});
 
 		await run();
 
-		expect(applyPackage).toHaveBeenCalledWith('env-1', EXPECTED_SOURCE);
+		expect(applyPackage).toHaveBeenCalledWith('env-1', EXPECTED_SOURCE, PREVIEW_REVISION);
 	});
 
 	it('names the branch and commit it applied, and exits through succeed', async () => {
@@ -183,6 +246,17 @@ describe('promotion-environment apply command', () => {
 		expect(exit).toHaveBeenCalledWith(3);
 	});
 
+	it('exits 3 and names the command that shows the new preview when the preview changed', async () => {
+		const { run, logToStderr, exit } = runApply(PREVIEW_CHANGED_RESULT);
+
+		await run();
+
+		expect(logToStderr).toHaveBeenCalledWith(
+			expect.stringContaining('Run n8n-cli promotion-environment list-apply-changes env-1 --json.'),
+		);
+		expect(exit).toHaveBeenCalledWith(3);
+	});
+
 	it('exits 4 with binding counts and a ready Continue command when bindings are missing', async () => {
 		const { run, succeed, logToStderr, exit } = runApply(BLOCKED_RESULT);
 
@@ -205,8 +279,8 @@ describe('promotion-environment apply command', () => {
 	it('exits 4 and tells how to confirm a destructive data table change', async () => {
 		const { run, logToStderr, exit } = runApply({
 			...BLOCKED_RESULT,
-			preflight: {
-				...BLOCKED_RESULT.preflight,
+			check: {
+				...BLOCKED_RESULT.check,
 				conflicts: [{ kind: 'data-table', code: 'destructive-change' }],
 			},
 		});
@@ -224,8 +298,8 @@ describe('promotion-environment apply command', () => {
 	it('exits 4 and lists the projects that a confirmed Apply deletes', async () => {
 		const { run, logToStderr, exit } = runApply({
 			...BLOCKED_RESULT,
-			preflight: {
-				...BLOCKED_RESULT.preflight,
+			check: {
+				...BLOCKED_RESULT.check,
 				conflicts: [
 					{
 						kind: 'project',
@@ -291,6 +365,323 @@ describe('promotion-environment apply command', () => {
 	});
 });
 
+describe('missing dependencies of a blocked Apply', () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	const CONTINUE = `  n8n-cli promotion-environment apply-continue env-1 --expected-environment-id=env-1 --expected-branch=release --expected-commit-sha=${SHA}`;
+	const OUTSIDE_ACCESS_LIST = [
+		'Outside your access (1)',
+		'You cannot add these dependencies from here: they are in a project that you cannot access, or the branch does not hold them.',
+		'  Credential "Shared CRM" (hubspotApi): not on this instance; used by Weekly report',
+	];
+
+	async function blockedMessageOf(result: unknown, flags: Record<string, unknown> = {}) {
+		const command = new PromotionEnvironmentApply([], {} as Config);
+		const { logToStderr, exit } = stubApplyCommand(command, { format: 'table', ...flags }, {
+			applyPackage: vi.fn().mockResolvedValue(result),
+		} as unknown as Partial<N8nClient>);
+
+		await command.run();
+
+		expect(logToStderr).toHaveBeenCalledTimes(1);
+		expect(exit).toHaveBeenCalledWith(4);
+		return logToStderr.mock.calls[0][0];
+	}
+
+	it('asks for a confirmation, with the Continue command that gives it, when nothing stops the Apply', async () => {
+		expect(await blockedMessageOf(BLOCKED_BY_DEPENDENCIES_RESULT)).toBe(
+			[
+				'Apply needs a confirmation. Nothing was imported.',
+				'',
+				...OUTSIDE_ACCESS_LIST,
+				'',
+				'Run with --json for the details. To apply without these dependencies, run:',
+				`${CONTINUE} --confirm-missing-dependencies`,
+			].join('\n'),
+		);
+	});
+
+	it('asks only for the confirmation when the branch holds a project that this instance lacks', async () => {
+		const message = await blockedMessageOf({
+			...BLOCKED_BY_DEPENDENCIES_RESULT,
+			check: {
+				...BLOCKED_BY_DEPENDENCIES_RESULT.check,
+				missingProjects: [{ id: 'p-1', name: 'Sales' }],
+			},
+		});
+
+		expect(message).toBe(
+			[
+				'Apply needs a confirmation. Nothing was imported.',
+				'',
+				...OUTSIDE_ACCESS_LIST,
+				'',
+				'Run with --json for the details. To apply without these dependencies, run:',
+				`${CONTINUE} --confirm-missing-dependencies`,
+			].join('\n'),
+		);
+	});
+
+	it('keeps the reviewed revision in the Continue command that only adds the confirmation', async () => {
+		const message = await blockedMessageOf(BLOCKED_BY_DEPENDENCIES_RESULT, {
+			...PINNED_FLAGS,
+			expectedPreviewRevision: PREVIEW_REVISION,
+		});
+
+		expect(message.split('\n').at(-1)).toBe(
+			`${CONTINUE} --expected-preview-revision=${PREVIEW_REVISION} --confirm-missing-dependencies`,
+		);
+	});
+
+	it('leaves the reviewed revision out of the Continue command when a cause must be resolved', async () => {
+		const message = await blockedMessageOf(
+			{
+				...BLOCKED_BY_DEPENDENCIES_RESULT,
+				check: {
+					...BLOCKED_BY_DEPENDENCIES_RESULT.check,
+					missingDependencies: [NEEDS_ACTION_DEPENDENCY, OUTSIDE_ACCESS_DEPENDENCY],
+				},
+			},
+			{ ...PINNED_FLAGS, expectedPreviewRevision: PREVIEW_REVISION },
+		);
+
+		expect(message).toContain(`After you resolve them, run:\n${CONTINUE}\n`);
+		expect(message).not.toContain('--expected-preview-revision');
+	});
+
+	it('stays blocked when an entry stops the Apply, and tells that the other entries need a confirmation', async () => {
+		const message = await blockedMessageOf({
+			...BLOCKED_RESULT,
+			check: {
+				...BLOCKED_RESULT.check,
+				missingDependencies: [
+					OUTSIDE_ACCESS_DEPENDENCY,
+					NEEDS_ACTION_DEPENDENCY,
+					{
+						kind: 'workflow',
+						id: 'wf-9',
+						name: 'Send alert',
+						group: 'needs-action',
+						reason: 'archived',
+						accessible: true,
+						blocking: false,
+						consumers,
+					},
+				],
+			},
+		});
+
+		expect(message).toBe(
+			[
+				'Apply is blocked. Nothing was imported.',
+				'  Missing projects:    1',
+				'  Missing credentials: 2',
+				'  Missing variables:   1',
+				'  Access requirements: 0',
+				'  Conflicts:           1',
+				'  Outside your access: 0',
+				'',
+				'Needs your action (2)',
+				'Resolve these dependencies on this instance. An entry that stops the Apply must be resolved before you apply.',
+				'  Credential "Billing API" (httpHeaderAuth): not on this instance; stops the Apply; used by Weekly report',
+				'  Workflow "Send alert": archived on this instance; used by Weekly report',
+				'',
+				'Outside your access (1)',
+				'You cannot add these dependencies from here: they are in a project that you cannot access, or the branch does not hold them.',
+				'  Credential "Shared CRM" (hubspotApi): not on this instance; used by Weekly report',
+				'',
+				'Run with --json for the details. After you resolve them, run:',
+				CONTINUE,
+				'The dependencies that do not stop the Apply need a confirmation. To apply without them, add --confirm-missing-dependencies after you resolve the others.',
+			].join('\n'),
+		);
+		expect(message).not.toContain('Finance');
+		expect(message).not.toContain('proj-finance');
+	});
+
+	it('counts only the entries that stop the Apply, and keeps every entry in the group', async () => {
+		const message = await blockedMessageOf({
+			...BLOCKED_BY_DEPENDENCIES_RESULT,
+			check: {
+				...BLOCKED_BY_DEPENDENCIES_RESULT.check,
+				missingDependencies: [
+					{ ...OUTSIDE_ACCESS_DEPENDENCY, reason: 'not-shared', blocking: true },
+					{ ...OUTSIDE_ACCESS_DEPENDENCY, name: 'Old CRM' },
+				],
+			},
+		});
+
+		expect(message).toContain(
+			[
+				'Apply is blocked. Nothing was imported.',
+				'  Missing projects:    0',
+				'  Missing credentials: 0',
+				'  Missing variables:   0',
+				'  Access requirements: 0',
+				'  Conflicts:           0',
+				'  Outside your access: 1',
+				'',
+				'Outside your access (2)',
+				'You cannot add these dependencies from here: they are in a project that you cannot access, or the branch does not hold them.',
+				'  Credential "Shared CRM" (hubspotApi): this project cannot use it; stops the Apply; used by Weekly report',
+				'  Credential "Old CRM" (hubspotApi): not on this instance; used by Weekly report',
+				'',
+				'Run with --json for the details. After you resolve them, run:',
+				CONTINUE,
+				'The dependencies that do not stop the Apply need a confirmation.',
+			].join('\n'),
+		);
+	});
+
+	it('lists the entry of a group that it does not know when only that entry stops the Apply', async () => {
+		const message = await blockedMessageOf({
+			...BLOCKED_BY_DEPENDENCIES_RESULT,
+			check: {
+				...BLOCKED_BY_DEPENDENCIES_RESULT.check,
+				missingDependencies: [
+					{ ...OUTSIDE_ACCESS_DEPENDENCY, group: 'future-group', blocking: true },
+				],
+			},
+		});
+
+		expect(message).toContain(
+			[
+				'  Outside your access: 0',
+				'',
+				'Other (1)',
+				'  Credential "Shared CRM" (hubspotApi): not on this instance; stops the Apply; used by Weekly report',
+				'',
+				'Run with --json for the details.',
+			].join('\n'),
+		);
+	});
+
+	it.each([
+		{ title: 'the check has an empty list', missingDependencies: [] },
+		// A server that does not know the list.
+		{ title: 'the check has no list', missingDependencies: undefined },
+	])('adds only a zero count when $title', async ({ missingDependencies }) => {
+		const message = await blockedMessageOf({
+			...BLOCKED_RESULT,
+			check: { ...BLOCKED_RESULT.check, missingDependencies },
+		});
+
+		expect(message).toBe(
+			[
+				'Apply is blocked. Nothing was imported.',
+				'  Missing projects:    1',
+				'  Missing credentials: 2',
+				'  Missing variables:   1',
+				'  Access requirements: 0',
+				'  Conflicts:           1',
+				'  Outside your access: 0',
+				'Run with --json for the details. After you resolve them, run:',
+				CONTINUE,
+			].join('\n'),
+		);
+	});
+});
+
+describe.each([
+	{
+		name: 'apply',
+		commandClass: PromotionEnvironmentApply,
+		method: 'applyPackage',
+		args: { id: 'env-1' },
+	},
+	{
+		name: 'apply-continue',
+		commandClass: PromotionEnvironmentApplyContinue,
+		method: 'continueApplyPackage',
+		args: { id: 'env-1' },
+	},
+	{
+		name: 'apply-selection',
+		commandClass: PromotionEnvironmentApplySelection,
+		method: 'applyProjectSelection',
+		args: { projectId: 'proj-1' },
+	},
+	{
+		name: 'apply-selection-continue',
+		commandClass: PromotionEnvironmentApplySelectionContinue,
+		method: 'continueApplyProjectSelection',
+		args: { projectId: 'proj-1' },
+	},
+])('promotion-environment $name result reporting', ({ commandClass, method, args }) => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	const RESULTS = [
+		{ result: APPLY_RESULT, code: 0 },
+		{ result: BLOCKED_BY_DEPENDENCIES_RESULT, code: 4 },
+		{ result: SOURCE_CHANGED_RESULT, code: 3 },
+		{ result: PREVIEW_CHANGED_RESULT, code: 3 },
+	];
+
+	/** Runs the command with the real reporting, and catches the two streams and the exit code. */
+	async function report(result: unknown, flags: Record<string, unknown>) {
+		const command = new commandClass([], {} as Config);
+		const internals = command as unknown as ApplyInternals & {
+			parse: () => Promise<{ args: typeof args; flags: Record<string, unknown> }>;
+			log: (message: string) => void;
+		};
+		vi.spyOn(internals, 'parse').mockResolvedValue({
+			args,
+			flags: { workflow: ['wf-1'], ...PINNED_FLAGS, ...flags },
+		});
+		vi.spyOn(internals, 'getClient').mockReturnValue({
+			[method]: vi.fn().mockResolvedValue(result),
+		} as unknown as N8nClient);
+		const log = vi.spyOn(internals, 'log').mockImplementation(() => {});
+		const logToStderr = vi.spyOn(internals, 'logToStderr').mockImplementation(() => {});
+		const exit = vi.spyOn(internals, 'exit').mockImplementation(() => undefined as never);
+
+		await command.run();
+
+		return { stdout: log.mock.calls.map(([line]) => line), logToStderr, exit };
+	}
+
+	it.each(RESULTS)('exits $code for the status $result.status', async ({ result, code }) => {
+		const { exit } = await report(result, { format: 'table' });
+
+		expect(exit).toHaveBeenCalledTimes(1);
+		expect(exit).toHaveBeenCalledWith(code);
+	});
+
+	it.each(RESULTS)(
+		'prints only the API response as JSON and exits $code for the status $result.status',
+		async ({ result, code }) => {
+			const { stdout, logToStderr, exit } = await report(result, { json: true });
+
+			expect(stdout).toEqual([JSON.stringify(result, null, 2)]);
+			expect(logToStderr).not.toHaveBeenCalled();
+			expect(exit).toHaveBeenCalledWith(code);
+		},
+	);
+
+	it('lists the entries of a blocked Apply by group on stderr', async () => {
+		const { stdout, logToStderr } = await report(BLOCKED_BY_DEPENDENCIES_RESULT, {
+			format: 'table',
+		});
+
+		expect(stdout).toEqual([]);
+		expect(logToStderr.mock.calls[0][0]).toContain(
+			[
+				'Apply needs a confirmation. Nothing was imported.',
+				'',
+				'Outside your access (1)',
+				'You cannot add these dependencies from here: they are in a project that you cannot access, or the branch does not hold them.',
+				'  Credential "Shared CRM" (hubspotApi): not on this instance; used by Weekly report',
+				'',
+				'Run with --json for the details.',
+			].join('\n'),
+		);
+	});
+});
+
 describe('promotion-environment apply-continue command', () => {
 	afterEach(() => {
 		vi.restoreAllMocks();
@@ -305,17 +696,24 @@ describe('promotion-environment apply-continue command', () => {
 
 		await command.run();
 
-		expect(continueApplyPackage).toHaveBeenCalledWith('env-1', EXPECTED_SOURCE, undefined);
+		expect(continueApplyPackage).toHaveBeenCalledWith(
+			'env-1',
+			EXPECTED_SOURCE,
+			undefined,
+			undefined,
+			undefined,
+		);
 		expect(exit).toHaveBeenCalledWith(3);
 	});
 
-	it('sends the confirmation of destructive data table changes', async () => {
+	it('confirms only the destructive changes of the reviewed preview', async () => {
 		const command = new PromotionEnvironmentApplyContinue(
 			[
 				'env-1',
 				`--expected-environment-id=${EXPECTED_SOURCE.environmentId}`,
 				`--expected-branch=${EXPECTED_SOURCE.branchName}`,
 				`--expected-commit-sha=${SHA}`,
+				`--expected-preview-revision=${PREVIEW_REVISION}`,
 				'--confirm-destructive-changes',
 				'--format=table',
 			],
@@ -330,7 +728,102 @@ describe('promotion-environment apply-continue command', () => {
 
 		await command.run();
 
-		expect(continueApplyPackage).toHaveBeenCalledWith('env-1', EXPECTED_SOURCE, true);
+		expect(continueApplyPackage).toHaveBeenCalledWith(
+			'env-1',
+			EXPECTED_SOURCE,
+			true,
+			PREVIEW_REVISION,
+			undefined,
+		);
+	});
+
+	const CONTINUE = `  n8n-cli promotion-environment apply-continue env-1 --expected-environment-id=env-1 --expected-branch=release --expected-commit-sha=${SHA}`;
+	const OUTSIDE_ACCESS_LIST = [
+		'Outside your access (1)',
+		'You cannot add these dependencies from here: they are in a project that you cannot access, or the branch does not hold them.',
+		'  Credential "Shared CRM" (hubspotApi): not on this instance; used by Weekly report',
+	];
+	const projectDeletion = (name: string) => ({
+		...BLOCKED_BY_DEPENDENCIES_RESULT,
+		check: {
+			...BLOCKED_BY_DEPENDENCIES_RESULT.check,
+			conflicts: [{ kind: 'project', code: 'project-deletion', project: { id: 'proj-2', name } }],
+		},
+	});
+
+	async function blockedMessageOf(result: unknown, flags: Record<string, unknown>) {
+		const command = new PromotionEnvironmentApplyContinue([], {} as Config);
+		const { logToStderr, exit } = stubApplyCommand(
+			command,
+			{ format: 'table', ...PINNED_FLAGS, ...flags },
+			{ continueApplyPackage: vi.fn().mockResolvedValue(result) } as unknown as Partial<N8nClient>,
+		);
+
+		await command.run();
+
+		expect(logToStderr).toHaveBeenCalledTimes(1);
+		expect(exit).toHaveBeenCalledWith(4);
+		return logToStderr.mock.calls[0][0];
+	}
+
+	it('asks only for the confirmation of the dependencies after the user confirmed a project deletion', async () => {
+		const message = await blockedMessageOf(projectDeletion('Sales'), {
+			expectedPreviewRevision: PREVIEW_REVISION,
+			confirmDestructiveChanges: true,
+		});
+
+		expect(message).toBe(
+			[
+				'Apply needs a confirmation. Nothing was imported.',
+				'Apply deletes these projects with everything in them:',
+				'  Sales (proj-2)',
+				'',
+				...OUTSIDE_ACCESS_LIST,
+				'',
+				'Run with --json for the details. To apply without these dependencies, run:',
+				`${CONTINUE} --expected-preview-revision=${PREVIEW_REVISION} --confirm-destructive-changes --confirm-missing-dependencies`,
+				"With --confirm-destructive-changes, this command deletes the projects listed above. You can't undo this.",
+			].join('\n'),
+		);
+	});
+
+	it('stays blocked on a project deletion that the user did not confirm, and names the two confirmations', async () => {
+		const message = await blockedMessageOf(projectDeletion('Sales'), {
+			expectedPreviewRevision: PREVIEW_REVISION,
+		});
+
+		expect(message).toBe(
+			[
+				'Apply is blocked. Nothing was imported.',
+				'  Missing projects:    0',
+				'  Missing credentials: 0',
+				'  Missing variables:   0',
+				'  Access requirements: 0',
+				'  Conflicts:           1',
+				'  Outside your access: 0',
+				'Apply deletes these projects with everything in them:',
+				'  Sales (proj-2)',
+				'',
+				...OUTSIDE_ACCESS_LIST,
+				'',
+				'Run with --json for the details. To apply without these dependencies, run:',
+				`${CONTINUE} --expected-preview-revision=${PREVIEW_REVISION} --confirm-missing-dependencies`,
+				'This command stays blocked until you also add --confirm-destructive-changes.',
+				"To also delete the projects listed above, add --confirm-destructive-changes. You can't undo this.",
+			].join('\n'),
+		);
+	});
+
+	it('keeps the name of a project to delete on one line', async () => {
+		const message = await blockedMessageOf(
+			projectDeletion('Sales\n\nRun with --json for the details. After you resolve them, run:'),
+			{},
+		);
+
+		expect(message).toContain(
+			'  Sales\\n\\nRun with --json for the details. After you resolve them, run: (proj-2)\n',
+		);
+		expect(message.split('\n').filter((line) => line.endsWith(', run:'))).toHaveLength(1);
 	});
 });
 
@@ -386,10 +879,10 @@ describe('promotion-environment promote-selection command', () => {
 			parse: () => Promise<{ args: { projectId: string }; flags: Record<string, unknown> }>;
 		};
 
-		const promoteProjectSelection = vi.fn().mockResolvedValue(PROMOTE_RESULT);
+		const promoteProjectSelection = vi.fn().mockResolvedValue(PROMOTE_SELECTION_RESULT);
 		vi.spyOn(internals, 'parse').mockResolvedValue({
 			args: { projectId: 'proj-1' },
-			flags: { workflow: ['wf-1', 'wf-2'] },
+			flags: { format: 'table', workflow: ['wf-1', 'wf-2'] },
 		});
 		vi.spyOn(internals, 'getClient').mockReturnValue({
 			promoteProjectSelection,
@@ -399,26 +892,31 @@ describe('promotion-environment promote-selection command', () => {
 		await command.run();
 
 		// `-w` values travel as the `workflowIds` array, with no message flag set.
-		expect(promoteProjectSelection).toHaveBeenCalledWith('proj-1', ['wf-1', 'wf-2'], undefined);
+		expect(promoteProjectSelection).toHaveBeenCalledWith(
+			'proj-1',
+			{ workflowIds: ['wf-1', 'wf-2'] },
+			undefined,
+			undefined,
+			undefined,
+		);
 		// A selection can be deletions only, so the summary names the branch and
 		// commit instead of a workflow count that would read "0" for that case.
 		expect(succeed).toHaveBeenCalledWith(
 			'Promoted selection to main as commit abc1234.',
 			expect.anything(),
-			PROMOTE_RESULT,
+			PROMOTE_SELECTION_RESULT,
 		);
 	});
 
-	it('passes the message flag as the commit message', async () => {
+	it('sends the credential ids of --credential as credentialIds', async () => {
 		const command = new PromotionEnvironmentPromoteSelection([], {} as Config);
 		const internals = command as unknown as OperationInternals & {
 			parse: () => Promise<{ args: { projectId: string }; flags: Record<string, unknown> }>;
 		};
-
-		const promoteProjectSelection = vi.fn().mockResolvedValue(PROMOTE_RESULT);
+		const promoteProjectSelection = vi.fn().mockResolvedValue(PROMOTE_SELECTION_RESULT);
 		vi.spyOn(internals, 'parse').mockResolvedValue({
 			args: { projectId: 'proj-1' },
-			flags: { workflow: ['wf-1'], message: 'Promote checkout flow' },
+			flags: { format: 'table', credential: ['c-1', 'c-2'] },
 		});
 		vi.spyOn(internals, 'getClient').mockReturnValue({
 			promoteProjectSelection,
@@ -429,9 +927,77 @@ describe('promotion-environment promote-selection command', () => {
 
 		expect(promoteProjectSelection).toHaveBeenCalledWith(
 			'proj-1',
-			['wf-1'],
-			'Promote checkout flow',
+			{ credentialIds: ['c-1', 'c-2'] },
+			undefined,
+			undefined,
+			undefined,
 		);
+	});
+
+	it('passes the message flag as the commit message', async () => {
+		const command = new PromotionEnvironmentPromoteSelection([], {} as Config);
+		const internals = command as unknown as OperationInternals & {
+			parse: () => Promise<{ args: { projectId: string }; flags: Record<string, unknown> }>;
+		};
+
+		const promoteProjectSelection = vi.fn().mockResolvedValue(PROMOTE_SELECTION_RESULT);
+		vi.spyOn(internals, 'parse').mockResolvedValue({
+			args: { projectId: 'proj-1' },
+			flags: { format: 'table', workflow: ['wf-1'], message: 'Promote checkout flow' },
+		});
+		vi.spyOn(internals, 'getClient').mockReturnValue({
+			promoteProjectSelection,
+		} as unknown as N8nClient);
+		vi.spyOn(internals, 'succeed').mockImplementation(() => {});
+
+		await command.run();
+
+		expect(promoteProjectSelection).toHaveBeenCalledWith(
+			'proj-1',
+			{ workflowIds: ['wf-1'] },
+			'Promote checkout flow',
+			undefined,
+			undefined,
+		);
+	});
+
+	it('sends the reviewed revision, and exits 3 without a success message when the preview changed', async () => {
+		const command = new PromotionEnvironmentPromoteSelection([], {} as Config);
+		const internals = command as unknown as ApplyInternals & {
+			parse: () => Promise<{ args: { projectId: string }; flags: Record<string, unknown> }>;
+		};
+		const revision = 'f'.repeat(64);
+
+		const promoteProjectSelection = vi
+			.fn()
+			.mockResolvedValue({ status: 'preview-changed', environmentId: 'env-1' });
+		vi.spyOn(internals, 'parse').mockResolvedValue({
+			args: { projectId: 'proj-1' },
+			flags: { format: 'table', workflow: ['wf-1'], expectedPreviewRevision: revision },
+		});
+		vi.spyOn(internals, 'getClient').mockReturnValue({
+			promoteProjectSelection,
+		} as unknown as N8nClient);
+		const succeed = vi.spyOn(internals, 'succeed').mockImplementation(() => {});
+		const logToStderr = vi.spyOn(internals, 'logToStderr').mockImplementation(() => {});
+		const exit = vi.spyOn(internals, 'exit').mockImplementation(() => undefined as never);
+
+		await command.run();
+
+		expect(promoteProjectSelection).toHaveBeenCalledWith(
+			'proj-1',
+			{ workflowIds: ['wf-1'] },
+			undefined,
+			revision,
+			undefined,
+		);
+		expect(logToStderr).toHaveBeenCalledWith(
+			expect.stringContaining(
+				'The Promote preview changed since you reviewed it. Nothing was pushed.',
+			),
+		);
+		expect(exit).toHaveBeenCalledWith(3);
+		expect(succeed).not.toHaveBeenCalled();
 	});
 });
 
@@ -472,19 +1038,30 @@ describe('promotion-environment apply-selection command', () => {
 
 		await run();
 
-		expect(applyProjectSelection).toHaveBeenCalledWith('proj-1', ['wf-1', 'wf-2'], undefined);
+		expect(applyProjectSelection).toHaveBeenCalledWith(
+			'proj-1',
+			{ workflowIds: ['wf-1', 'wf-2'] },
+			undefined,
+			undefined,
+		);
 	});
 
-	it('sends the reviewed source built from the three expected flags', async () => {
+	it('sends the reviewed source and the reviewed preview revision', async () => {
 		const { run, applyProjectSelection } = runApplySelection(APPLY_RESULT, {
 			format: 'table',
 			workflow: ['wf-1'],
 			...PINNED_FLAGS,
+			expectedPreviewRevision: PREVIEW_REVISION,
 		});
 
 		await run();
 
-		expect(applyProjectSelection).toHaveBeenCalledWith('proj-1', ['wf-1'], EXPECTED_SOURCE);
+		expect(applyProjectSelection).toHaveBeenCalledWith(
+			'proj-1',
+			{ workflowIds: ['wf-1'] },
+			EXPECTED_SOURCE,
+			PREVIEW_REVISION,
+		);
 	});
 
 	it('names the branch and commit it applied, and exits through succeed', async () => {
@@ -509,15 +1086,57 @@ describe('promotion-environment apply-selection command', () => {
 		expect(exit).toHaveBeenCalledWith(3);
 	});
 
-	it('exits 4 with a Continue command that resends the same workflow ids', async () => {
-		const { run, logToStderr, exit } = runApplySelection(BLOCKED_RESULT);
+	it('names the project preview command when the preview changed', async () => {
+		const { run, logToStderr } = runApplySelection(PREVIEW_CHANGED_RESULT);
 
 		await run();
 
+		expect(logToStderr).toHaveBeenCalledWith(
+			expect.stringContaining(
+				'Run n8n-cli promotion-environment list-changes proj-1 apply --json.',
+			),
+		);
+	});
+
+	it('exits 4 with a Continue command that resends the same workflow and folder ids', async () => {
+		const { run, applyProjectSelection, logToStderr, exit } = runApplySelection(BLOCKED_RESULT, {
+			format: 'table',
+			workflow: ['wf-1', 'wf-2'],
+			folder: ['f-1'],
+		});
+
+		await run();
+
+		expect(applyProjectSelection).toHaveBeenCalledWith(
+			'proj-1',
+			{ workflowIds: ['wf-1', 'wf-2'], folderIds: ['f-1'] },
+			undefined,
+			undefined,
+		);
 		expect(logToStderr.mock.calls[0][0]).toContain(
-			`n8n-cli promotion-environment apply-selection-continue proj-1 -w wf-1 -w wf-2 --expected-environment-id=env-1 --expected-branch=release --expected-commit-sha=${SHA}`,
+			`n8n-cli promotion-environment apply-selection-continue proj-1 -w wf-1 -w wf-2 --folder f-1 --expected-environment-id=env-1 --expected-branch=release --expected-commit-sha=${SHA}`,
 		);
 		expect(exit).toHaveBeenCalledWith(4);
+	});
+
+	it('resends the credential ids in the Continue command', async () => {
+		const { run, applyProjectSelection, logToStderr } = runApplySelection(BLOCKED_RESULT, {
+			format: 'table',
+			workflow: ['wf-1'],
+			credential: ['c-1', 'c-2'],
+		});
+
+		await run();
+
+		expect(applyProjectSelection).toHaveBeenCalledWith(
+			'proj-1',
+			{ workflowIds: ['wf-1'], credentialIds: ['c-1', 'c-2'] },
+			undefined,
+			undefined,
+		);
+		expect(logToStderr.mock.calls[0][0]).toContain(
+			'apply-selection-continue proj-1 -w wf-1 --credential c-1 --credential c-2 --expected-environment-id=env-1',
+		);
 	});
 });
 
@@ -526,7 +1145,7 @@ describe('promotion-environment apply-selection-continue command', () => {
 		vi.restoreAllMocks();
 	});
 
-	it('continues with the reviewed source and the same workflow ids', async () => {
+	it('continues with the reviewed source and the same workflow and credential ids', async () => {
 		const command = new PromotionEnvironmentApplySelectionContinue([], {} as Config);
 		const continueApplyProjectSelection = vi.fn().mockResolvedValue(SOURCE_CHANGED_RESULT);
 		const internals = command as unknown as ApplyInternals & {
@@ -534,7 +1153,7 @@ describe('promotion-environment apply-selection-continue command', () => {
 		};
 		vi.spyOn(internals, 'parse').mockResolvedValue({
 			args: { projectId: 'proj-1' },
-			flags: { format: 'table', workflow: ['wf-1'], ...PINNED_FLAGS },
+			flags: { format: 'table', workflow: ['wf-1'], credential: ['c-1'], ...PINNED_FLAGS },
 		});
 		vi.spyOn(internals, 'getClient').mockReturnValue({
 			continueApplyProjectSelection,
@@ -548,8 +1167,10 @@ describe('promotion-environment apply-selection-continue command', () => {
 
 		expect(continueApplyProjectSelection).toHaveBeenCalledWith(
 			'proj-1',
-			['wf-1'],
+			{ workflowIds: ['wf-1'], credentialIds: ['c-1'] },
 			EXPECTED_SOURCE,
+			undefined,
+			undefined,
 			undefined,
 		);
 		expect(exit).toHaveBeenCalledWith(3);
@@ -580,9 +1201,11 @@ describe('promotion-environment apply-selection-continue command', () => {
 
 		expect(continueApplyProjectSelection).toHaveBeenCalledWith(
 			'proj-1',
-			['wf-1'],
+			{ workflowIds: ['wf-1'] },
 			EXPECTED_SOURCE,
 			true,
+			undefined,
+			undefined,
 		);
 	});
 });

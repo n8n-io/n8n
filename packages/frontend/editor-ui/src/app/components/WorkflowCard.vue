@@ -3,10 +3,10 @@ import { computed, ref } from 'vue';
 import {
 	DUPLICATE_MODAL_KEY,
 	MODAL_CONFIRM,
-	VIEWS,
 	WORKFLOW_SHARE_MODAL_KEY,
 	WORKFLOW_HISTORY_VERSION_UNPUBLISH,
 } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useMessage } from '@/app/composables/useMessage';
 import { useToast } from '@n8n/composables/useToast';
 import { getResourcePermissions } from '@n8n/permissions';
@@ -79,7 +79,6 @@ const props = withDefaults(
 		readOnly?: boolean;
 		workflowListEventBus?: EventBus;
 		showOwnershipBadge?: boolean;
-		areTagsEnabled?: boolean;
 		isMcpEnabled?: boolean;
 		isMcpModuleActive?: boolean;
 		canManageInstanceMcp?: boolean;
@@ -90,7 +89,6 @@ const props = withDefaults(
 		readOnly: false,
 		workflowListEventBus: undefined,
 		showOwnershipBadge: false,
-		areTagsEnabled: true,
 		isMcpEnabled: false,
 		isMcpModuleActive: false,
 		canManageInstanceMcp: false,
@@ -526,7 +524,7 @@ async function unpublishWorkflow() {
 		name: WORKFLOW_HISTORY_VERSION_UNPUBLISH,
 		data: {
 			workflowId: props.data.id,
-			versionName: props.data.name,
+			workflowName: props.data.name,
 			eventBus: unpublishEventBus,
 		},
 	});
@@ -738,11 +736,7 @@ const tags = computed(
 					size="small"
 				/>
 			</span>
-			<span
-				v-if="props.areTagsEnabled && data.tags && data.tags.length > 0"
-				v-show="data"
-				:class="$style.cardTags"
-			>
+			<span v-if="data.tags && data.tags.length > 0" v-show="data" :class="$style.cardTags">
 				<N8nTags
 					:tags="tags"
 					:truncate-at="3"
@@ -822,6 +816,7 @@ const tags = computed(
 					:actions="actions"
 					placement="bottom-end"
 					theme="dark"
+					icon-size="medium"
 					data-test-id="workflow-card-actions"
 					@action="onAction"
 				/>

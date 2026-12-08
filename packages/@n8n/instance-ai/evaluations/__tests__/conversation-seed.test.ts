@@ -80,7 +80,7 @@ function makeAgentSeed(): ConversationSeed {
 				id: AGENT_ID,
 				config: {
 					name: 'Support Triage',
-					model: 'anthropic/claude-sonnet-4-5',
+					model: 'anthropic/claude-sonnet-5-5',
 					instructions: 'Triage inbound support tickets.',
 					skills: [{ type: 'skill', id: 'skill_1' }],
 				},
@@ -207,6 +207,17 @@ describe('ConversationSeedSchema message envelope', () => {
 	// sees every slot at once.
 	it('allows an empty message list, for a fixture-only seed', () => {
 		expect(ConversationSeedSchema.safeParse({ messages: [] }).success).toBe(true);
+	});
+
+	it('rejects seeded knowledge files above the total limit, at case load', () => {
+		const config = { name: 'Desk', model: 'anthropic/claude-sonnet-5-5', instructions: 'x' };
+		const fullFile = (name: string) => ({ name, content: 'x'.repeat(200 * 1024) });
+		const agents = [
+			{ id: 'agentOne0001', config, knowledgeFiles: [fullFile('a.md'), fullFile('b.md')] },
+			{ id: 'agentTwo0001', config, knowledgeFiles: [fullFile('c.md'), fullFile('d.md')] },
+		];
+
+		expect(ConversationSeedSchema.safeParse({ messages: [], agents }).success).toBe(false);
 	});
 });
 
@@ -564,41 +575,49 @@ describe('transcriptPrefixFromSeed', () => {
 		]);
 	});
 
-	it('renders a seeded workflow_builder_ask_user block as an workflow_builder_ask_user step with the chosen answers', () => {
-		const turns = transcriptPrefixFromSeed([
-			{
-				id: 'a1',
-				type: 'llm',
-				role: 'assistant',
-				content: [
-					{
-						type: 'tool-call',
-						toolName: 'workflow_builder_ask_user',
-						state: 'resolved',
-						input: {
-							introMessage: 'A couple of questions',
-							questions: [{ id: 'q1', question: 'Which channel?', options: ['#growth', '#ops'] }],
+	it.each(['ask_user', 'workflow_builder_ask_user', 'agent_builder_ask_questions'])(
+		'renders a seeded %s block as an ask_user step with the chosen answers',
+		(toolName) => {
+			const turns = transcriptPrefixFromSeed([
+				{
+					id: 'a1',
+					type: 'llm',
+					role: 'assistant',
+					content: [
+						{
+							type: 'tool-call',
+							toolName,
+							state: 'resolved',
+							input: {
+								introMessage: 'A couple of questions',
+								questions: [{ id: 'q1', question: 'Which channel?', options: ['#growth', '#ops'] }],
+							},
+							// Resume block carries the user's answers in its output.
+							output: {
+								answered: true,
+								answers: [{ questionId: 'q1', selectedOptions: ['#growth'], skipped: false }],
+							},
 						},
-						// Resume block carries the user's answers in its output.
-						output: {
-							answered: true,
-							answers: [{ questionId: 'q1', selectedOptions: ['#growth'], skipped: false }],
+					],
+					createdAt: '2026-01-01T00:00:00Z',
+				},
+			]);
+			expect(turns[0].steps).toEqual([
+				{
+					kind: 'ask-user',
+					questions: [{ id: 'q1', question: 'Which channel?', options: ['#growth', '#ops'] }],
+					answers: [
+						{
+							questionId: 'q1',
+							selectedOptions: ['#growth'],
+							customText: undefined,
+							skipped: false,
 						},
-					},
-				],
-				createdAt: '2026-01-01T00:00:00Z',
-			},
-		]);
-		expect(turns[0].steps).toEqual([
-			{
-				kind: 'ask-user',
-				questions: [{ id: 'q1', question: 'Which channel?', options: ['#growth', '#ops'] }],
-				answers: [
-					{ questionId: 'q1', selectedOptions: ['#growth'], customText: undefined, skipped: false },
-				],
-			},
-		]);
-	});
+					],
+				},
+			]);
+		},
+	);
 
 	it('renders a seeded setup-card block as a setup-card step from output.payload.setupRequests', () => {
 		const turns = transcriptPrefixFromSeed([
@@ -730,29 +749,6 @@ describe('transcriptPrefixFromSeed', () => {
 				skippedByUser: [{ nodeName: 'Post to Slack', credentialType: 'slackApi' }],
 				reason: undefined,
 			},
-		]);
-	});
-
-	it('renders a seeded workflow_builder_create_tasks block as a plan step', () => {
-		const turns = transcriptPrefixFromSeed([
-			{
-				id: 'a1',
-				type: 'llm',
-				role: 'assistant',
-				content: [
-					{
-						type: 'tool-call',
-						toolName: 'workflow_builder_create_tasks',
-						state: 'resolved',
-						input: { tasks: [{ title: 'Add trigger', description: 'schedule' }] },
-						output: {},
-					},
-				],
-				createdAt: '2026-01-01T00:00:00Z',
-			},
-		]);
-		expect(turns[0].steps).toEqual([
-			{ kind: 'plan', tasks: [{ title: 'Add trigger', description: 'schedule' }] },
 		]);
 	});
 

@@ -21,13 +21,8 @@ import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHe
 import { useSSOStore } from '../sso.store';
 
 import { ElTable, ElTableColumn } from 'element-plus';
-import {
-	N8nEmptyState,
-	N8nButton,
-	N8nFormInputs,
-	N8nHeading,
-	N8nInfoTip,
-} from '@n8n/design-system';
+import { N8nEmptyState, N8nButton, N8nFormInputs, N8nText, N8nInfoTip } from '@n8n/design-system';
+import AuthenticationBackLink from '../components/AuthenticationBackLink.vue';
 type TableRow = {
 	status: string;
 	startAt: string;
@@ -58,6 +53,7 @@ type LDAPConfigForm = {
 	pageSize: string;
 	searchTimeout: string;
 	enforceEmailUniqueness: boolean;
+	linkExistingAccountsByEmail: boolean;
 };
 
 type CellClassStyleMethodParams<T> = {
@@ -175,6 +171,7 @@ const onSubmit = async () => {
 		searchPageSize: +formValues.pageSize,
 		searchTimeout: +formValues.searchTimeout,
 		enforceEmailUniqueness: formValues.enforceEmailUniqueness,
+		linkExistingAccountsByEmail: formValues.linkExistingAccountsByEmail,
 	};
 
 	let saveForm = true;
@@ -567,6 +564,17 @@ const getLdapConfig = async () => {
 				},
 				shouldDisplay: whenLoginEnabled,
 			},
+			{
+				name: 'linkExistingAccountsByEmail',
+				initialValue: adConfig.value.linkExistingAccountsByEmail,
+				properties: {
+					type: 'toggle',
+					label: i18n.baseText('settings.ldap.form.linkExistingAccountsByEmail.label'),
+					tooltipText: i18n.baseText('settings.ldap.form.linkExistingAccountsByEmail.tooltip'),
+					required: false,
+				},
+				shouldDisplay: whenLoginEnabled,
+			},
 		];
 	} catch (error) {
 		toast.showError(error, i18n.baseText('settings.ldap.configurationError'));
@@ -628,10 +636,11 @@ onMounted(async () => {
 
 <template>
 	<div v-if="!isLDAPFeatureEnabled">
+		<AuthenticationBackLink />
 		<div :class="[$style.header, 'mb-2xl']">
-			<N8nHeading size="2xlarge">
+			<N8nText step="2xl">
 				{{ i18n.baseText('settings.ldap') }}
-			</N8nHeading>
+			</N8nText>
 		</div>
 
 		<N8nInfoTip type="note" theme="info" tooltip-placement="right" class="mb-l">
@@ -648,11 +657,12 @@ onMounted(async () => {
 		</N8nEmptyState>
 	</div>
 	<div v-else>
+		<AuthenticationBackLink />
 		<div :class="$style.container">
 			<div :class="$style.header">
-				<N8nHeading size="2xlarge">
+				<N8nText step="2xl">
 					{{ i18n.baseText('settings.ldap') }}
-				</N8nHeading>
+				</N8nText>
 			</div>
 			<div :class="$style.docsInfoTip">
 				<N8nInfoTip theme="info" type="note">
@@ -695,9 +705,9 @@ onMounted(async () => {
 			</div>
 		</div>
 		<div v-if="loginEnabled">
-			<N8nHeading tag="h1" class="mb-xl mt-3xl" size="medium">{{
+			<N8nText tag="h1" class="mb-xl mt-3xl" step="md">{{
 				i18n.baseText('settings.ldap.section.synchronization.title')
-			}}</N8nHeading>
+			}}</N8nText>
 			<div :class="$style.syncTable">
 				<ElTable
 					:key="tableKey"

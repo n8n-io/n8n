@@ -1,4 +1,5 @@
 import { AI_GATEWAY_MANAGED_TAG } from '@n8n/api-types';
+import type { OutboundHttp } from '@n8n/backend-network';
 import { mockLogger } from '@n8n/backend-test-utils';
 import type { User } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
@@ -11,6 +12,7 @@ const fetchProviderCatalog = vi.fn();
 vi.mock('@n8n/agents', () => ({
 	fetchProviderCatalog: (...args: unknown[]) => fetchProviderCatalog(...args) as unknown,
 }));
+vi.mock('@/utils/ai-proxy-fetch', () => ({ createAiProxyFetch: vi.fn(() => vi.fn()) }));
 
 const user = mock<User>({ id: 'user-1' });
 const credentialId = 'cred-1';
@@ -53,7 +55,12 @@ function makeService() {
 	const lookupService = mock<BuilderModelLiveLookupService>();
 	const defaultModelResolver = mock<AgentDefaultModelResolverService>();
 	const logger = mockLogger();
-	const service = new AgentModelCatalogService(logger, lookupService, defaultModelResolver);
+	const service = new AgentModelCatalogService(
+		logger,
+		lookupService,
+		defaultModelResolver,
+		mock<OutboundHttp>(),
+	);
 	return { service, lookupService, defaultModelResolver, logger };
 }
 
@@ -61,6 +68,80 @@ describe('AgentModelCatalogService', () => {
 	beforeEach(() => {
 		fetchProviderCatalog.mockReset();
 		fetchProviderCatalog.mockResolvedValue(catalogFixture);
+	});
+
+	it('lists Ollama models with endpoint metadata and no static pricing', async () => {
+		const { service, lookupService } = makeService();
+		lookupService.lookup.mockResolvedValue({
+			status: 'success',
+			policy: 'endpoint-only',
+			models: [
+				{
+					name: 'team/gemma4:latest',
+					value: 'team/gemma4:latest',
+					metadata: { toolCall: true, reasoning: true, limits: { context: 262144 } },
+				},
+				{ name: 'chat:latest', value: 'chat:latest', metadata: { toolCall: false } },
+				{ name: 'legacy:latest', value: 'legacy:latest' },
+			],
+		});
+		const result = await service.getProviderModels(user, 'project-1', 'ollama', credentialId);
+		expect(result).toEqual({
+			provider: 'ollama',
+			verified: true,
+			models: [
+				{
+					id: 'team/gemma4:latest',
+					name: 'team/gemma4:latest',
+					toolCall: true,
+					reasoning: true,
+					limits: { context: 262144 },
+				},
+				{ id: 'chat:latest', name: 'chat:latest', toolCall: false },
+				{ id: 'legacy:latest', name: 'legacy:latest', toolCall: false },
+			],
+		});
+		expect(fetchProviderCatalog).not.toHaveBeenCalled();
+		expect(lookupService.lookup).toHaveBeenCalledWith(
+			user,
+			'project-1',
+			credentialId,
+			'ollamaApi',
+			'ollama',
+		);
+	});
+
+	it('does not offer Ollama models before a credential is connected', async () => {
+		const { service, lookupService } = makeService();
+		expect(await service.getProviderModels(user, 'project-1', 'ollama')).toEqual({
+			provider: 'ollama',
+			verified: false,
+			models: [],
+		});
+		expect(fetchProviderCatalog).not.toHaveBeenCalled();
+		expect(lookupService.lookup).not.toHaveBeenCalled();
+	});
+
+	it('distinguishes an empty Ollama server from an unavailable server', async () => {
+		const { service, lookupService } = makeService();
+		lookupService.lookup.mockResolvedValue({
+			status: 'success',
+			policy: 'endpoint-only',
+			models: [],
+		});
+		expect(await service.getProviderModels(user, 'project-1', 'ollama', credentialId)).toEqual({
+			provider: 'ollama',
+			verified: true,
+			models: [],
+		});
+		lookupService.lookup.mockRejectedValue(new Error('unavailable'));
+		expect(await service.getProviderModels(user, 'project-1', 'ollama', credentialId)).toEqual({
+			provider: 'ollama',
+			verified: true,
+			unavailable: true,
+			models: [],
+		});
+		expect(fetchProviderCatalog).not.toHaveBeenCalled();
 	});
 
 	it('keeps catalog models the provider still reports live, with catalog metadata, and prunes the rest', async () => {

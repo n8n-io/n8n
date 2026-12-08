@@ -1,6 +1,8 @@
+import { InstanceAiEvalSimAdminRequest } from '@n8n/api-types';
 import type {
 	InstanceAiEvalAgentExecutionResult,
 	InstanceAiEvalCredentialAllowlistRequest,
+	InstanceAiEvalThreadSimRequest,
 	InstanceAiEvalCredentialTestTargetRequest,
 	InstanceAiEvalExecutionResult,
 	InstanceAiEvalLlmUsage,
@@ -10,17 +12,18 @@ import type {
 import type { AuthenticatedRequest } from '@n8n/db';
 import { ControllerRegistryMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
-import { BadRequestError, ForbiddenError, NotFoundError } from '@n8n/errors';
+import { BadRequestError, ForbiddenError, NotFoundError, UserError } from '@n8n/errors';
 import { meterEvalUsage, seedAgentBuilderTargetMetadata } from '@n8n/instance-ai';
 import type { Scope } from '@n8n/permissions';
 import type { Response } from 'express';
-import { UserError } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import type { EvalAgentExecutionService } from '../agent-execution.service';
 import type { EvalExecutionService } from '../execution.service';
+import type { FailedExecutionPortabilityService } from '../failed-execution-portability.service';
+import type { EvalSimGym } from '../sim-gym';
 import { EvalThreadCredentialAllowlistService } from '../thread-credential-allowlist.service';
-import type { EvalThreadRestoreService } from '../thread-restore.service';
+import { EvalThreadRestoreService } from '../thread-restore.service';
 import type { InstanceAiMemoryService } from '../../instance-ai-memory.service';
 import type { InstanceAiSettingsService } from '../../instance-ai-settings.service';
 import { InstanceAiEvalController } from '../eval.controller';
@@ -77,6 +80,8 @@ describe('InstanceAiEvalController', () => {
 	const evalAgentExecutionService = mock<EvalAgentExecutionService>();
 	const evalCredentialAllowlists = new EvalThreadCredentialAllowlistService();
 	const evalThreadRestore = mock<EvalThreadRestoreService>();
+	const failedExecutionPortability = mock<FailedExecutionPortabilityService>();
+	const simGym = mock<EvalSimGym>();
 
 	const controller = new InstanceAiEvalController(
 		instanceAiService,
@@ -86,6 +91,8 @@ describe('InstanceAiEvalController', () => {
 		evalAgentExecutionService,
 		evalCredentialAllowlists,
 		evalThreadRestore,
+		failedExecutionPortability,
+		simGym,
 	);
 
 	const req = mock<AuthenticatedRequest>({ user: { id: USER_ID } });
@@ -100,10 +107,13 @@ describe('InstanceAiEvalController', () => {
 		'executeWithLlmMock',
 		'executeAgentWithLlmMock',
 		'setThreadCredentialAllowlist',
+		'setThreadSim',
 		'setThreadCredentialTestTarget',
 		'getEvalThreadMemory',
 		'restoreEvalThread',
 		'seedEvalDataTableRows',
+		'exportExecution',
+		'restoreExecution',
 	])('%s requires the instanceAi:manage scope', (handlerName) => {
 		expect(scopeOf(handlerName)).toEqual({ scope: 'instanceAi:manage', globalOnly: true });
 	});
@@ -121,6 +131,30 @@ describe('InstanceAiEvalController', () => {
 
 			expect(result).toEqual({ ...runResult, llmUsage: [MOCK_RESPONDER_USAGE] });
 			expect(evalExecutionService.executeWithLlmMock).toHaveBeenCalledWith('wf-1', req.user, {});
+		});
+	});
+
+	describe('simAdmin', () => {
+		it("should pass the request to the AI Gym's admin API", async () => {
+			const payload = new InstanceAiEvalSimAdminRequest({
+				method: 'GET',
+				path: '/_gym/v1/resources',
+			});
+			simGym.admin.mockResolvedValue({ status: 200, body: { resources: [] } });
+
+			await expect(controller.simAdmin(mock(), mock(), payload)).resolves.toEqual({
+				status: 200,
+				body: { resources: [] },
+			});
+			expect(simGym.admin).toHaveBeenCalledWith(payload);
+		});
+
+		it('should accept admin API paths only', () => {
+			const parse = (path: string) =>
+				InstanceAiEvalSimAdminRequest.safeParse({ method: 'GET', path }).success;
+
+			expect(parse('/_sim/v1/tenants/ev-1/state/slack')).toBe(true);
+			expect(parse('/api/chat.postMessage')).toBe(false);
 		});
 	});
 
@@ -170,6 +204,34 @@ describe('InstanceAiEvalController', () => {
 					res,
 					payload as InstanceAiEvalCredentialAllowlistRequest,
 				),
+			).rejects.toThrow(NotFoundError);
+		});
+	});
+
+	describe('setThreadSim', () => {
+		const payload = { threadId: THREAD_ID, simTenant: 'ev-1', services: ['slack'] };
+
+		it('should bind an owned thread to its simulated services', async () => {
+			memoryService.checkThreadOwnership.mockResolvedValue('owned');
+
+			const result = await controller.setThreadSim(
+				req,
+				res,
+				payload as InstanceAiEvalThreadSimRequest,
+			);
+
+			expect(result).toEqual({ ok: true });
+			expect(evalCredentialAllowlists.getSim(THREAD_ID)).toEqual({
+				tenant: 'ev-1',
+				services: ['slack'],
+			});
+		});
+
+		it('should reject a thread that does not exist', async () => {
+			memoryService.checkThreadOwnership.mockResolvedValue('not_found');
+
+			await expect(
+				controller.setThreadSim(req, res, payload as InstanceAiEvalThreadSimRequest),
 			).rejects.toThrow(NotFoundError);
 		});
 	});
@@ -242,6 +304,35 @@ describe('InstanceAiEvalController', () => {
 		});
 	});
 
+	describe('failed execution portability', () => {
+		it('exports from the thread project', async () => {
+			memoryService.checkThreadOwnership.mockResolvedValue('owned');
+			memoryService.getThreadProjectId.mockResolvedValue('project-1');
+
+			await controller.exportExecution(req, res, { threadId: THREAD_ID, executionId: '42' });
+
+			expect(failedExecutionPortability.exportExecution).toHaveBeenCalledWith(
+				expect.objectContaining({ id: USER_ID }),
+				'project-1',
+				'42',
+			);
+		});
+
+		it('refuses a restore into a thread with no project', async () => {
+			memoryService.checkThreadOwnership.mockResolvedValue('owned');
+			memoryService.getThreadProjectId.mockResolvedValue(undefined);
+
+			await expect(
+				controller.restoreExecution(req, res, {
+					threadId: THREAD_ID,
+					workflowId: 'wf-1',
+					envelope: mock(),
+				}),
+			).rejects.toThrow(BadRequestError);
+			expect(failedExecutionPortability.restoreExecution).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('restoreEvalThread', () => {
 		const seedMessages = [
 			{ id: 'm1', type: 'llm', role: 'user', content: [], createdAt: '2026-01-01T00:00:00.000Z' },
@@ -254,7 +345,13 @@ describe('InstanceAiEvalController', () => {
 		} as InstanceAiEvalRestoreThreadRequest;
 
 		beforeEach(() => {
+			// The orchestration lives in the service; run it for real over the mocked
+			// per-step methods, so these tests keep covering the full restore.
+			evalThreadRestore.restoreSeedArtifacts.mockImplementation(
+				EvalThreadRestoreService.prototype.restoreSeedArtifacts.bind(evalThreadRestore),
+			);
 			evalThreadRestore.restoreAgents.mockResolvedValue([]);
+			evalThreadRestore.attachKnowledgeFiles.mockResolvedValue(0);
 			evalThreadRestore.publishSeedWorkflows.mockResolvedValue([]);
 			evalThreadRestore.restoreFolders.mockResolvedValue(new Map());
 			// The allowlist service is real and shared: drop what the allowlist tests pinned.
@@ -290,6 +387,7 @@ describe('InstanceAiEvalController', () => {
 				dataTableIds: [],
 				agentIds: [],
 				folderIds: [],
+				knowledgeFileCount: 0,
 			});
 		});
 

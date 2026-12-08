@@ -1,18 +1,21 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createComponentRenderer } from '@/__tests__/render';
 import { createTestingPinia } from '@pinia/testing';
-import type { AgentConfigValidationIssue } from '@n8n/api-types';
+import type { AgentConfigValidationIssue, AgentToolGuardrailConfig } from '@n8n/api-types';
 import { mockedStore } from '@/__tests__/utils';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { fireEvent, waitFor } from '@testing-library/vue';
-import { defineComponent, onMounted, nextTick } from 'vue';
+import { defineComponent, onMounted, nextTick, shallowRef, type MaybeRefOrGetter } from 'vue';
 import { CREDENTIAL_EDIT_MODAL_KEY } from '@/features/credentials/credentials.constants';
 import { AgentModalTestStub } from './utils/AgentModalTestStub';
 import { useTypeAvailabilityPoliciesStore } from '@n8n/frontend-module-type-availability-policies';
 import { mockRestrictedNodeTypes } from '@n8n/frontend-module-type-availability-policies/__tests__/mocks';
 
 import AgentToolConfigModal from '../components/AgentToolConfigModal.vue';
+import type { AgentGuardrailModalData } from '../components/AgentGuardrailModalHost.vue';
+import { AGENT_GUARDRAIL_MODAL_KEY } from '../constants';
+import type { ToolGuardrailsWiring } from '../components/AgentToolGuardrailsSection.vue';
 import type { AgentJsonToolRef, CustomToolEntry } from '../types';
 
 vi.mock('@n8n/i18n', () => {
@@ -68,6 +71,7 @@ function createToolSettingsStub(emitValid: boolean) {
 			'parameterIssues',
 			'fromAiDisabledParameters',
 			'readOnly',
+			'activeTab',
 		],
 		emits: ['update:valid', 'update:node-name', 'update:node'],
 		setup(props, { emit, expose }) {
@@ -86,6 +90,13 @@ function createToolSettingsStub(emitValid: boolean) {
 				getNode: () => node,
 				handleChangeName: vi.fn(),
 				getNodeTypeDescription: () => ({ name: 'n8n-nodes-base.slack', displayName: 'Slack' }),
+				tabOptions:
+					node.type === 'n8n-nodes-base.httpRequestTool'
+						? [
+								{ value: 'params', label: 'nodeSettings.parameters' },
+								{ value: 'settings', label: 'nodeSettings.settings' },
+							]
+						: undefined,
 			});
 			onMounted(() => {
 				emit('update:valid', emitValid);
@@ -99,6 +110,7 @@ function createToolSettingsStub(emitValid: boolean) {
 				data-test-id="node-tool-settings-content"
 				:data-project-id="projectId"
 				:data-read-only="readOnly"
+				:data-active-tab="activeTab"
 			>
 				<button
 					v-if="!fromAiDisabledParameters?.includes('url')"
@@ -114,8 +126,8 @@ function createToolSettingsStub(emitValid: boolean) {
 
 function createWorkflowToolConfigStub(emitValid: boolean) {
 	return defineComponent({
-		props: ['initialRef', 'projectId', 'showApprovalSetting', 'approvalRequired'],
-		emits: ['update:valid', 'update:node-name', 'update:approvalRequired'],
+		props: ['initialRef', 'projectId'],
+		emits: ['update:valid', 'update:node-name'],
 		setup(props, { emit, expose }) {
 			expose({
 				getName: () => props.initialRef?.name ?? '',
@@ -132,16 +144,7 @@ function createWorkflowToolConfigStub(emitValid: boolean) {
 			});
 			return {};
 		},
-		template: `
-			<div data-test-id="workflow-tool-config-content">
-				<button
-					v-if="showApprovalSetting"
-					data-test-id="agent-tool-approval-toggle"
-					:data-checked="approvalRequired"
-					@click="$emit('update:approvalRequired', !approvalRequired)"
-				/>
-			</div>
-		`,
+		template: '<div data-test-id="workflow-tool-config-content" />',
 	});
 }
 
@@ -184,6 +187,7 @@ function renderModal({
 	projectId,
 	agentId,
 	validationIssues,
+	guardrails,
 }: {
 	valid?: boolean;
 	onConfirm?: (updated: AgentJsonToolRef) => void;
@@ -192,7 +196,8 @@ function renderModal({
 	customTool?: CustomToolEntry;
 	projectId?: string;
 	agentId?: string;
-	validationIssues?: AgentConfigValidationIssue[];
+	validationIssues?: MaybeRefOrGetter<AgentConfigValidationIssue[]>;
+	guardrails?: ToolGuardrailsWiring;
 } = {}) {
 	const renderComponent = createComponentRenderer(AgentToolConfigModal, {
 		global: {
@@ -204,7 +209,7 @@ function renderModal({
 				},
 				AgentToolConfigNodeContent: createToolSettingsStub(valid),
 				AgentToolConfigWorkflowContent: createWorkflowToolConfigStub(valid),
-				N8nSwitch2: {
+				N8nSwitch: {
 					props: ['modelValue', 'disabled'],
 					emits: ['update:modelValue'],
 					template:
@@ -215,7 +220,7 @@ function renderModal({
 					template: '<pre data-test-id="agent-custom-tool-viewer">{{ code }}</pre>',
 				},
 				ContactAdminModal: {
-					props: ['open', 'nodeTypeName'],
+					props: ['open', 'typeName'],
 					template: '<div v-if="open" data-test-id="contact-admin-modal" />',
 				},
 			},
@@ -231,6 +236,7 @@ function renderModal({
 				projectId,
 				agentId,
 				validationIssues,
+				guardrails,
 				onConfirm,
 				onRemove,
 			},
@@ -247,7 +253,7 @@ describe('AgentToolConfigModal', () => {
 		vi.spyOn(useNodeTypesStore(), 'loadNodeTypesIfNotLoaded').mockResolvedValue(undefined);
 		uiStore = mockedStore(useUIStore);
 		uiStore.openModal(MODAL_NAME);
-		uiStore.closeModal = vi.fn();
+		vi.spyOn(uiStore, 'closeModal').mockImplementation(() => {});
 	});
 
 	it('renders the shared node-tool settings content', () => {
@@ -510,9 +516,44 @@ describe('AgentToolConfigModal', () => {
 		expect(getNativeTestId(container, 'agent-tool-config-validation-error')).toBeInTheDocument();
 	});
 
+	it('places Guardrails in the main tab bar before HTTP Request Settings', async () => {
+		const { getAllByRole, getByRole, getByTestId } = renderModal({
+			ref: toolRef({ nodeType: 'n8n-nodes-base.httpRequestTool' }),
+		});
+		await nextTick();
+
+		expect(getAllByRole('tablist')).toHaveLength(1);
+		expect(getAllByRole('tab').map((tab) => tab.textContent?.trim())).toEqual([
+			'nodeSettings.parameters',
+			'agents.builder.guardrails.title',
+			'nodeSettings.settings',
+		]);
+
+		const content = getByTestId('node-tool-settings-content');
+		const settings = getByRole('tab', { name: 'nodeSettings.settings' });
+		const guardrails = getByRole('tab', { name: 'agents.builder.guardrails.title' });
+		expect(content).toHaveAttribute('data-active-tab', 'params');
+		await fireEvent.keyDown(settings, { key: 'Enter' });
+		expect(content).toBeVisible();
+		expect(content).toHaveAttribute('data-active-tab', 'settings');
+		await fireEvent.keyDown(guardrails, { key: 'Enter' });
+		expect(content).not.toBeVisible();
+		await fireEvent.keyDown(settings, { key: 'Enter' });
+		expect(getByTestId('node-tool-settings-content')).toBe(content);
+		expect(content).toHaveAttribute('data-active-tab', 'settings');
+	});
+
 	it('saves the approval requirement on node tool refs', async () => {
 		const onConfirm = vi.fn();
-		const { container, getByTestId } = renderModal({ valid: true, onConfirm, ref: toolRef() });
+		const { container, getByRole, getByTestId } = renderModal({
+			valid: true,
+			onConfirm,
+			ref: toolRef(),
+		});
+
+		await fireEvent.keyDown(getByRole('tab', { name: 'agents.builder.guardrails.title' }), {
+			key: 'Enter',
+		});
 
 		await fireEvent.click(getByTestId('agent-tool-approval-toggle'));
 		await fireEvent.click(getNativeTestId(container, 'agent-tool-config-save'));
@@ -520,18 +561,6 @@ describe('AgentToolConfigModal', () => {
 		expect(onConfirm).toHaveBeenCalledTimes(1);
 		const [updated] = onConfirm.mock.calls[0];
 		expect(updated).toMatchObject({ type: 'node', requireApproval: true });
-	});
-
-	it('renders the approval setting after the tool configuration content', () => {
-		const { getByTestId } = renderModal();
-
-		const settings = getByTestId('node-tool-settings-content');
-		const approvalToggle = getByTestId('agent-tool-approval-toggle');
-
-		expect(settings.contains(approvalToggle)).toBe(false);
-		expect(
-			settings.compareDocumentPosition(approvalToggle) & Node.DOCUMENT_POSITION_FOLLOWING,
-		).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 	});
 
 	it('closes the modal from the header without calling onConfirm', async () => {
@@ -588,13 +617,16 @@ describe('AgentToolConfigModal', () => {
 				providerOptions: null,
 			},
 		};
-		const { container, getByTestId } = renderModal({
+		const { container, getByRole, getByTestId } = renderModal({
 			valid: true,
 			onConfirm,
 			ref: { type: 'custom', id: 'custom-tool-1' },
 			customTool,
 		});
 
+		await fireEvent.keyDown(getByRole('tab', { name: 'agents.builder.guardrails.title' }), {
+			key: 'Enter',
+		});
 		await fireEvent.click(getByTestId('agent-tool-approval-toggle'));
 		await fireEvent.click(getNativeTestId(container, 'agent-tool-config-save'));
 
@@ -654,6 +686,52 @@ describe('AgentToolConfigModal', () => {
 		expect(uiStore.closeModal).toHaveBeenCalledWith(MODAL_NAME);
 	});
 
+	it('closes itself and opens the guardrail modal on a guardrail edit, then reopens on exit', async () => {
+		const savedGuardrail = {
+			kind: 'keywords',
+			id: 'g1',
+			stage: 'before',
+			keywords: ['secret'],
+			tools: [{ type: 'node', name: 'Slack' }],
+		} satisfies AgentToolGuardrailConfig;
+		const guardrails: ToolGuardrailsWiring = {
+			getGuardrails: () => [savedGuardrail],
+			getTools: () => [],
+			onUpdateGuardrails: vi.fn(),
+		};
+
+		uiStore.closeModal.mockRestore();
+		const { container, getByRole } = renderModal({ onRemove: vi.fn(), guardrails });
+		await fireEvent.keyDown(getByRole('tab', { name: 'agents.builder.guardrails.title' }), {
+			key: 'Enter',
+		});
+
+		// The section chip is live: it carries the guardrails wiring and opens an edit.
+		const chip = container.querySelector('[data-testid="agent-tool-guardrails-chip"]');
+		if (!(chip instanceof HTMLElement)) throw new Error('Missing guardrail chip');
+		await fireEvent.click(chip);
+		await nextTick();
+
+		// The tool modal closes and hands over to the guardrail modal with the
+		// wiring and an exit callback.
+		expect(uiStore.modalStateById[MODAL_NAME].open).toBe(false);
+		const guardrailState = uiStore.modalStateById[AGENT_GUARDRAIL_MODAL_KEY];
+		expect(guardrailState?.open).toBe(true);
+		const guardrailData = guardrailState?.data as unknown as AgentGuardrailModalData;
+		expect(guardrailData).toMatchObject({ guardrail: savedGuardrail });
+		expect(guardrailData.getGuardrails).toBe(guardrails.getGuardrails);
+		expect(guardrailData.onUpdateGuardrails).toBe(guardrails.onUpdateGuardrails);
+		expect(typeof guardrailData.onExit).toBe('function');
+
+		// The exit callback reopens the tool modal.
+		guardrailData.onExit();
+		expect(uiStore.modalStateById[MODAL_NAME].open).toBe(true);
+		expect(uiStore.modalStateById[MODAL_NAME].data).toMatchObject({
+			initialTab: 'guardrails',
+			draftToolRef: { node: { nodeParameters: { edited: true } } },
+		});
+	});
+
 	describe('restricted node types', () => {
 		beforeEach(() => {
 			mockRestrictedNodeTypes({ 'n8n-nodes-base.slack': 'instance' });
@@ -703,6 +781,80 @@ describe('AgentToolConfigModal', () => {
 
 			expect(onRemove).toHaveBeenCalledOnce();
 			expect(uiStore.closeModal).toHaveBeenCalledWith(MODAL_NAME);
+		});
+
+		it('explains an inline restriction but keeps the tool editable, so it can be repaired', async () => {
+			// The tool's own type is allowed; the backend reports that the agent it embeds is not.
+			mockRestrictedNodeTypes();
+			const { container, getByTestId, queryByTestId } = renderModal({
+				valid: true,
+				validationIssues: [
+					{
+						code: 'restricted_node_type',
+						reason: 'restricted_by_inline_tool',
+						path: 'tools.0.node.nodeType',
+						capability: { kind: 'tool', id: 'ask_billing_agent', index: 0, toolType: 'node' },
+						restriction: { nodeType: 'n8n-nodes-base.mySql', scope: 'instance' },
+					},
+				],
+				ref: toolRef({
+					nodeType: 'n8n-nodes-base.messageAnAgentTool',
+					credentials: {},
+					nodeParameters: {
+						agentSource: 'inline',
+						inlineAgent: {
+							config: {
+								tools: [
+									{
+										type: 'node',
+										name: 'inline_query',
+										node: { nodeType: 'n8n-nodes-base.mySql', nodeParameters: {} },
+									},
+								],
+							},
+						},
+					},
+				}),
+			});
+			await nextTick();
+
+			expect(getByTestId('inline-restricted-tool-callout').textContent).toContain(
+				'agents.toolConfig.restrictedInlineTool',
+			);
+			expect(queryByTestId('restricted-tool-callout')).toBeNull();
+			expect(getByTestId('node-tool-settings-content')).toHaveAttribute('data-read-only', 'false');
+			const saveBtn = getNativeTestId(container, 'agent-tool-config-save') as HTMLButtonElement;
+			expect(saveBtn.disabled).toBe(false);
+		});
+
+		it('shows the inline callout once the builder validates again while the modal is open', async () => {
+			mockRestrictedNodeTypes();
+			// Opened while an autosave was pending, so the builder had no result yet.
+			const issues = shallowRef<AgentConfigValidationIssue[]>([]);
+			const { queryByTestId } = renderModal({ valid: true, validationIssues: issues });
+			await nextTick();
+			expect(queryByTestId('inline-restricted-tool-callout')).toBeNull();
+
+			issues.value = [
+				{
+					code: 'restricted_node_type',
+					reason: 'restricted_by_inline_tool',
+					path: 'tools.0.node.nodeType',
+					capability: { kind: 'tool', id: 'ask_billing_agent', index: 0, toolType: 'node' },
+					restriction: { nodeType: 'n8n-nodes-base.mySql', scope: 'instance' },
+				},
+			];
+			await nextTick();
+
+			expect(queryByTestId('inline-restricted-tool-callout')).not.toBeNull();
+		});
+
+		it('shows no inline callout when nothing is restricted', async () => {
+			mockRestrictedNodeTypes();
+			const { queryByTestId } = renderModal({ valid: true });
+			await nextTick();
+
+			expect(queryByTestId('inline-restricted-tool-callout')).toBeNull();
 		});
 
 		it('leaves an unrestricted tool editable', async () => {

@@ -47,13 +47,12 @@ export const useMarkdownEditor = (
 	emit: SetupContext<Omit<N8nMarkdownEditorEmits, 'update:collapsed'>>['emit'],
 ) => {
 	const baseExtensions = [
-		StarterKit,
+		StarterKit.configure({ link: false }),
 		Link.configure({
 			openOnClick: false,
 		}),
 		Placeholder.configure({
 			placeholder: () => props.placeholder ?? '',
-			showOnlyCurrent: false,
 		}),
 		Table.configure({
 			resizable: true,

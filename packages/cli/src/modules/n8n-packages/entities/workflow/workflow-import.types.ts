@@ -3,6 +3,7 @@ import type { WorkflowEntity } from '@n8n/db';
 import type { WorkflowArchiveTransition } from './workflow-archive-transition';
 import type { WorkflowIdConflict, WorkflowLineageConflict } from './workflow-import-match.service';
 import type {
+	PublishingAction,
 	WorkflowPublishingBlockedReason,
 	WorkflowPublishingOutcome,
 } from './workflow-publishing-policy.types';
@@ -12,6 +13,12 @@ import type { ImportContext } from '../../n8n-packages.types';
 export interface WorkflowImportContext extends ImportContext {
 	/** Tag ids the tag plan dropped; stripped from every workflow's `tagIds` before attaching. */
 	droppedTagIds: ReadonlySet<string>;
+	/**
+	 * The credentials that the import leaves unresolved: the source id, and the name on the
+	 * requirement row. A workflow keeps its reference to one of them while this instance holds no
+	 * credential with the id.
+	 */
+	unresolvedCredentials?: ReadonlyMap<string, string | undefined>;
 }
 
 export interface PreparedWorkflow {
@@ -37,17 +44,6 @@ export interface PreparedWorkflow {
 	tagIds?: string[];
 }
 
-export type WorkflowPlannedAction = 'create' | 'update' | 'skip';
-
-/**
- * A conflict policy's verdict for one workflow. `blocked` aborts the import and
- * is set only by the `fail` policy.
- */
-export interface WorkflowDecision {
-	action: WorkflowPlannedAction;
-	blocked: boolean;
-}
-
 /**
  * The decided plan for one workflow. Discriminated by `action` so that
  * `update`/`skip` carry the pre-existing workflow they operate on, while
@@ -57,14 +53,22 @@ export interface WorkflowDecision {
  * `update` carries the archive step needed when the package and the target
  * disagree on the archived state.
  */
-export type WorkflowPlanItem =
+export type WorkflowImportDecision =
 	| ({ action: 'create'; decidedId: string } & PreparedWorkflow)
 	| ({
 			action: 'update';
 			existing: WorkflowEntity;
 			archiveTransition: WorkflowArchiveTransition | null;
+			/**
+			 * Set under `layoutConflictPolicy=follow-package`: the folder the update moves the workflow to.
+			 * `null` is the project root.
+			 */
+			moveToFolderId?: string | null;
 	  } & PreparedWorkflow)
 	| ({ action: 'skip'; existing: WorkflowEntity } & PreparedWorkflow);
+
+/** The publication action stays fixed from preflight through the publish sweep. */
+export type WorkflowPlanItem = WorkflowImportDecision & { publishingAction: PublishingAction };
 
 /** A plan item whose content is written to the database (i.e. not skipped). */
 export type PersistedWorkflowPlanItem = Extract<WorkflowPlanItem, { action: 'create' | 'update' }>;
@@ -92,6 +96,16 @@ export interface WorkflowArchiveForbidden {
 	transition: WorkflowArchiveTransition;
 }
 
+/** A workflow that the import must create or update, but the user's project role does not allow it. */
+export interface WorkflowWriteForbidden {
+	sourceWorkflowId: string;
+	/** On `update`: the matched workflow on this instance. */
+	existingWorkflowId?: string;
+	name: string;
+	projectId: string;
+	action: 'create' | 'update';
+}
+
 /**
  * The planned actions for a batch of workflows, plus any conflicts that abort
  * the import before anything is written.
@@ -103,6 +117,7 @@ export interface WorkflowImportPlan {
 	idConflicts: WorkflowIdConflict[];
 	folderConflicts: WorkflowFolderConflict[];
 	archiveForbidden: WorkflowArchiveForbidden[];
+	writeForbidden: WorkflowWriteForbidden[];
 }
 
 export interface WorkflowImportOutcome {

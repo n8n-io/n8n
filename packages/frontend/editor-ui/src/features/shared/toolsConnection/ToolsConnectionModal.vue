@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, defineComponent, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue';
 import {
+	N8nSpinner,
 	N8nDialog,
 	N8nDialogBody,
 	N8nIcon,
@@ -15,7 +16,6 @@ import { useDebounceFn } from '@vueuse/core';
 import { partitionLast } from '@n8n/utils/sort/partition-last';
 import { getDebounceTime } from '@n8n/composables/useDebounce';
 import { DEBOUNCE_TIME } from '@/app/constants/durations';
-
 import ToolRow from './ToolRow.vue';
 import ToolDetailView from './ToolDetailView.vue';
 import ToolSettingsView from './ToolSettingsView.vue';
@@ -48,6 +48,11 @@ const props = withDefaults(
 		hideEmptyCategories?: boolean;
 		/** The rows have no leading icon, so the create row drops its icon slot to match. */
 		iconlessRows?: boolean;
+		/**
+		 * Keep "All" in the order of `items`. Without it, connected rows move to the top, so a row
+		 * that the user adds leaves its place and the list looks unchanged.
+		 */
+		keepItemOrder?: boolean;
 		title?: string;
 		searchPlaceholder?: string;
 		detailItem?: ToolConnectionItem | null;
@@ -58,6 +63,8 @@ const props = withDefaults(
 		showSuggestionFooter?: boolean;
 		createAction?: PickerCreateAction;
 		createActionLoading?: boolean;
+		/** Replace the body with a loading screen, e.g. until the consumer has credentials to match rows against. */
+		loading?: boolean;
 		emptyMessage?: string;
 		noResultsMessage?: string;
 		/** Render only the modal body when an owning feature supplies the dialog shell. */
@@ -80,6 +87,7 @@ const props = withDefaults(
 		showSuggestionFooter: false,
 		createAction: undefined,
 		createActionLoading: false,
+		loading: false,
 		emptyMessage: undefined,
 		noResultsMessage: undefined,
 		embedded: false,
@@ -88,6 +96,7 @@ const props = withDefaults(
 		persistentScrollbar: false,
 		hideEmptyCategories: false,
 		iconlessRows: false,
+		keepItemOrder: false,
 	},
 );
 
@@ -183,6 +192,14 @@ onMounted(() => {
 	}
 });
 
+watch(
+	() => props.loading,
+	(isLoading) => {
+		// The search input is not rendered while loading.
+		if (!isLoading && props.open) focusSearchInput();
+	},
+);
+
 const normalizedSearchQuery = computed(() => debouncedSearchQuery.value.trim());
 const hasActiveSearch = computed(() => normalizedSearchQuery.value.length > 0);
 const isGroupedSearch = computed(() => props.groupSearchResults && hasActiveSearch.value);
@@ -216,9 +233,39 @@ function isRestrictedItem(item: ToolConnectionItem): boolean {
 	return item.kind === 'node' && item.restriction !== undefined;
 }
 
+/** Node types that also have a row in the Gateway credits tab. */
+const gatewayNodeTypeNames = computed(
+	() =>
+		new Set(
+			props.items.flatMap((item) =>
+				item.kind === 'node' && categoryOf(item) === 'n8n-connect' ? [item.nodeTypeName] : [],
+			),
+		),
+);
+
+/**
+ * A gateway-eligible node has a second, plain row for users who bring their own
+ * credential. Its own tab keeps that row, but "All" shows the node only once.
+ */
+function isGatewayDuplicate(item: ToolConnectionItem): boolean {
+	return (
+		item.kind === 'node' &&
+		categoryOf(item) !== 'n8n-connect' &&
+		!hasToolConnection(item.status) &&
+		gatewayNodeTypeNames.value.has(item.nodeTypeName)
+	);
+}
+
 function itemsForCategory(category: ToolCategoryKey): ToolConnectionItem[] {
 	// Stable sort keeps each bucket in its original order (Array.sort is stable).
-	if (category === 'all') return [...props.items].sort((a, b) => allSortRank(a) - allSortRank(b));
+	if (category === 'all') {
+		const allItems = props.items.filter(
+			(item) => !isGatewayDuplicate(item) && categoryOf(item) !== 'recommended',
+		);
+		return props.keepItemOrder
+			? allItems
+			: allItems.sort((a, b) => allSortRank(a) - allSortRank(b));
+	}
 	if (category === 'connected') return props.items.filter((item) => hasToolConnection(item.status));
 	const categoryItems = props.items.filter(
 		(item) =>
@@ -307,9 +354,9 @@ const CATEGORY_I18N: Record<ToolCategoryKey, BaseTextKey> = {
 	workflows: 'tools.connection.categories.workflows',
 	agents: 'tools.connection.categories.agents',
 	project: 'tools.connection.categories.project',
-	'this-agent': 'tools.connection.categories.thisAgent',
 	global: 'tools.connection.categories.global',
 	data: 'tools.connection.categories.data',
+	recommended: 'tools.connection.categories.recommended',
 };
 
 function categoryLabel(category: ToolCategoryKey): string {
@@ -404,7 +451,18 @@ function handleOpenChange(value: boolean) {
 		data-test-id="tools-connection-modal"
 		@update:open="handleOpenChange"
 	>
-		<div v-if="detailItem && detailMode === 'settings'" :class="$style.body">
+		<component :is="bodyComponent" v-if="loading">
+			<div
+				:class="[$style.body, $style.loading]"
+				role="status"
+				:aria-label="i18n.baseText('generic.loading')"
+				data-test-id="tools-connection-loading"
+			>
+				<N8nSpinner type="dots" size="xlarge" />
+				<N8nText color="text-light">{{ i18n.baseText('generic.loading') }}</N8nText>
+			</div>
+		</component>
+		<div v-else-if="detailItem && detailMode === 'settings'" :class="$style.body">
 			<ToolSettingsView
 				:key="detailItem.id"
 				:item="detailItem"
@@ -464,8 +522,8 @@ function handleOpenChange(value: boolean) {
 						:model-value="activeCategory"
 						:options="tabOptions"
 						size="small"
-						variant="modern"
 						justified
+						show-border
 						:class="$style.tabs"
 						data-test-id="tools-connection-tabs"
 						@update:model-value="selectCategory"
@@ -481,11 +539,8 @@ function handleOpenChange(value: boolean) {
 						@click="emit('create', activeCategory)"
 					>
 						<span :class="$style.createIcon" aria-hidden="true">
-							<N8nIcon
-								:icon="createActionLoading ? 'loader-circle' : 'plus'"
-								:size="20"
-								:spin="createActionLoading"
-							/>
+							<N8nSpinner v-if="createActionLoading" type="dots" size="xlarge" />
+							<N8nIcon v-else icon="plus" :size="20" />
 						</span>
 						<span :class="$style.createText">
 							<N8nText tag="span" bold>
@@ -531,8 +586,10 @@ function handleOpenChange(value: boolean) {
 									:connect-label="props.connectLabel?.(row.item)"
 									:connect-aria-label="props.connectAriaLabel?.(row.item)"
 									:connected-label="props.connectedLabel?.(row.item)"
+									:iconless="props.iconlessRows"
 									@open-detail="openDetail($event)"
 									@connect="emit('connect', $event)"
+									@disconnect="emit('disconnect', $event)"
 									@select-credential="
 										(item, authType, credentialId) =>
 											emit('select-credential', item, authType, credentialId)
@@ -540,7 +597,11 @@ function handleOpenChange(value: boolean) {
 									@credential-dropdown-open="emit('credential-dropdown-open', $event)"
 									@first-credential-connect="emit('first-credential-connect', $event)"
 									@new-credential-connect="emit('new-credential-connect', $event)"
-								/>
+								>
+									<template v-if="$slots['row-footer']" #footer>
+										<slot name="row-footer" :item="row.item" />
+									</template>
+								</ToolRow>
 								<div v-else :class="$style.suggestionRow">
 									<slot name="suggestion-footer" />
 								</div>
@@ -561,6 +622,12 @@ function handleOpenChange(value: boolean) {
 	height: 70vh;
 	max-height: calc(var(--height--5xl) * 6);
 	min-height: 0;
+}
+
+.loading {
+	align-items: center;
+	justify-content: center;
+	gap: var(--spacing--xs);
 }
 
 .embedded {
@@ -597,11 +664,10 @@ function handleOpenChange(value: boolean) {
 	margin-block-end: var(--spacing--sm);
 }
 
-// N8nTabs owns the tab styling, and the justified strip gives every tab an equal
-// slot, so it cannot overflow at this tab count; this only supplies the divider
-// and stops the strip shrinking.
+// N8nTabs owns the tab styling and divider, and the justified strip gives every
+// tab an equal slot, so it cannot overflow at this tab count; this only stops
+// the strip shrinking.
 .tabs {
-	border-bottom: 1px solid var(--border-color);
 	flex-shrink: 0;
 }
 

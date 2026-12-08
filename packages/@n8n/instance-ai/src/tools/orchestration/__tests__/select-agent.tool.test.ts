@@ -91,7 +91,9 @@ describe('agent_builder_select_agent', () => {
 
 		const result = await executeTool(tool, { name: 'Support Triage' });
 
-		expect(delegate.createAgent).toHaveBeenCalledWith('Support Triage', undefined);
+		expect(delegate.createAgent).toHaveBeenCalledWith('Support Triage', {
+			session: { threadId: 'thread-1', runId: 'run-1' },
+		});
 		expect(result).toEqual({
 			ok: true,
 			agentId: 'agent-9',
@@ -107,6 +109,7 @@ describe('agent_builder_select_agent', () => {
 			id: 'agent-9',
 			projectId: 'project-1',
 			name: 'Support Triage',
+			change: 'created',
 		});
 		expect(trackTelemetry).toHaveBeenCalledWith(
 			'instance_ai_agent_build_route',
@@ -166,7 +169,9 @@ describe('agent_builder_select_agent', () => {
 
 		const result = await executeTool(tool, { name: 'Ticket Router', createNew: true });
 
-		expect(delegate.createAgent).toHaveBeenCalledWith('Ticket Router', undefined);
+		expect(delegate.createAgent).toHaveBeenCalledWith('Ticket Router', {
+			session: { threadId: 'thread-1', runId: 'run-1' },
+		});
 		expect(result).toMatchObject({ ok: true, agentId: 'agent-2', agentChange: 'created' });
 	});
 

@@ -17,8 +17,8 @@ import { mock } from 'vitest-mock-extended';
 
 import { BadRequestError } from '@n8n/errors';
 import { AgentDraftService } from '@/modules/agents/agent-draft.service';
-import type { DataTable } from '@/modules/data-table/data-table.entity';
-import type { DataTableService } from '@/modules/data-table/data-table.service';
+import { type DataTable, type DataTableService } from '@n8n/backend-module-data-table';
+
 import type { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
 import type { FolderService } from '@/services/folder.service';
@@ -77,6 +77,42 @@ describe('EvalThreadRestoreService', () => {
 		policyEnforcementService.enforceWorkflowSave.mockResolvedValue(cleared);
 		sharedWorkflowRepo.getWorkflowOwningProject.mockResolvedValue(undefined);
 		licenseState.isFoldersLicensed.mockReturnValue(true);
+	});
+
+	it('writes a history row for every restored workflow, draft or published', async () => {
+		await service.restoreWorkflows(
+			[
+				{ id: 'wf-draft', name: 'Draft', nodes: [makeNode()], connections: {} },
+				{ id: 'wf-live', name: 'Live', nodes: [makeNode()], connections: {}, published: true },
+			],
+			'project-1',
+			evalUser,
+		);
+
+		expect(workflowHistoryService.snapshotCurrent.mock.calls).toEqual([['wf-draft'], ['wf-live']]);
+		// After the content is written, so the row records the restored version.
+		expect(workflowRepo.createContent.mock.invocationCallOrder[0]).toBeLessThan(
+			workflowHistoryService.snapshotCurrent.mock.invocationCallOrder[0],
+		);
+	});
+
+	it('rolls back the workflows it created when a history snapshot fails', async () => {
+		workflowHistoryService.snapshotCurrent
+			.mockResolvedValueOnce({ versionId: 'v1' })
+			.mockRejectedValueOnce(new Error('history write failed'));
+		const deleteWorkflows = vi.spyOn(service, 'deleteWorkflows').mockResolvedValue();
+
+		await expect(
+			service.restoreWorkflows(
+				[
+					{ id: 'wf-1', name: 'One', nodes: [makeNode()], connections: {} },
+					{ id: 'wf-2', name: 'Two', nodes: [makeNode()], connections: {} },
+				],
+				'project-1',
+				evalUser,
+			),
+		).rejects.toThrow('history write failed');
+		expect(deleteWorkflows).toHaveBeenCalledWith(['wf-1', 'wf-2']);
 	});
 
 	it('recreates the workflow pinned to its seeded id and grants project ownership', async () => {
@@ -302,8 +338,8 @@ describe('EvalThreadRestoreService', () => {
 
 		// The failed seed too: activation can throw after its triggers are registered.
 		expect(workflowService.deactivateWorkflowAsSystem.mock.calls).toEqual([
-			['wf-first'],
-			['wf-second'],
+			['wf-first', 'instance-ai-eval-rollback'],
+			['wf-second', 'instance-ai-eval-rollback'],
 		]);
 	});
 
@@ -313,8 +349,8 @@ describe('EvalThreadRestoreService', () => {
 		await service.unpublishWorkflows(['wf-first', 'wf-second']);
 
 		expect(workflowService.deactivateWorkflowAsSystem.mock.calls).toEqual([
-			['wf-first'],
-			['wf-second'],
+			['wf-first', 'instance-ai-eval-rollback'],
+			['wf-second', 'instance-ai-eval-rollback'],
 		]);
 	});
 
@@ -325,7 +361,10 @@ describe('EvalThreadRestoreService', () => {
 
 		await service.deleteWorkflows(['wf-live']);
 
-		expect(workflowService.deactivateWorkflowAsSystem).toHaveBeenCalledExactlyOnceWith('wf-live');
+		expect(workflowService.deactivateWorkflowAsSystem).toHaveBeenCalledExactlyOnceWith(
+			'wf-live',
+			'instance-ai-eval-rollback',
+		);
 		expect(workflowService.deactivateWorkflowAsSystem.mock.invocationCallOrder[0]).toBeLessThan(
 			workflowPublishedVersionRepo.getPublishedVersionId.mock.invocationCallOrder[0],
 		);
@@ -373,6 +412,58 @@ describe('EvalThreadRestoreService', () => {
 		expect(workflowRepo.createContent).not.toHaveBeenCalled();
 		expect(sharedWorkflowRepo.makeOwner).not.toHaveBeenCalled();
 		expect(created).toEqual([]); // not newly created
+	});
+
+	it('keeps seed node groups in the same write, on create and on re-seed', async () => {
+		const nodeGroups = [{ id: 'group-1', name: 'Notify', nodeIds: ['node-1'] }];
+		const grouped = { id: 'wf-1', name: 'wf', nodes: [makeNode()], connections: {}, nodeGroups };
+
+		await service.restoreWorkflows([grouped], 'project-1', evalUser);
+		expect(workflowRepo.createContent).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ nodeGroups }),
+			expect.anything(),
+		);
+
+		sharedWorkflowRepo.getWorkflowOwningProject.mockResolvedValue({ id: 'project-1' } as Project);
+		workflowRepo.findByIds.mockResolvedValue([{ id: 'wf-1', name: 'wf', nodes: [] }] as never);
+		await service.restoreWorkflows([grouped], 'project-1', evalUser);
+		expect(workflowRepo.updateContent).toHaveBeenCalledExactlyOnceWith(
+			'wf-1',
+			expect.objectContaining({ nodeGroups }),
+			expect.anything(),
+		);
+	});
+
+	it('restores a seed without node groups ungrouped', async () => {
+		await service.restoreWorkflows(
+			[{ id: 'wf-1', name: 'wf', nodes: [makeNode()], connections: {} }],
+			'project-1',
+			evalUser,
+		);
+		expect(workflowRepo.createContent).toHaveBeenCalledWith(
+			expect.objectContaining({ nodeGroups: [] }),
+			expect.anything(),
+		);
+	});
+
+	it('refuses node groups that name a missing node without writing anything', async () => {
+		await expect(
+			service.restoreWorkflows(
+				[
+					{
+						id: 'wf-1',
+						name: 'wf',
+						nodes: [makeNode()],
+						connections: {},
+						nodeGroups: [{ id: 'group-1', name: 'Notify', nodeIds: ['node-missing'] }],
+					},
+				],
+				'project-1',
+				evalUser,
+			),
+		).rejects.toThrow('Seed workflow wf-1 node groups are invalid');
+		expect(workflowRepo.createContent).not.toHaveBeenCalled();
+		expect(workflowRepo.updateContent).not.toHaveBeenCalled();
 	});
 
 	it('refuses to overwrite a workflow owned by another project', async () => {
@@ -613,7 +704,7 @@ describe('EvalThreadRestoreService', () => {
 			id: over.id ?? 'agent-original',
 			config: {
 				name: over.name ?? 'Support Triage',
-				model: 'anthropic/claude-sonnet-4-5',
+				model: 'anthropic/claude-sonnet-5-5',
 				instructions: 'Triage inbound tickets.',
 				skills: [{ type: 'skill' as const, id: 'skill_1' }],
 			},
@@ -641,6 +732,48 @@ describe('EvalThreadRestoreService', () => {
 					id: 'agent-original',
 					schema: agent.config,
 					skills: agent.skills,
+				},
+			);
+		});
+
+		it('creates the agent with its custom tool bodies', async () => {
+			const tools = {
+				lookup_order: {
+					code: 'export default new Tool("lookup_order");',
+					descriptor: {
+						name: 'lookup_order',
+						description: 'Look up an order',
+						systemInstruction: null,
+						inputSchema: { type: 'object' },
+						outputSchema: null,
+						hasSuspend: false,
+						hasResume: false,
+						hasToMessage: false,
+						requireApproval: false,
+						providerOptions: null,
+					},
+				},
+			};
+			const agent = {
+				...seedAgent(),
+				config: {
+					...seedAgent().config,
+					tools: [{ type: 'custom' as const, id: 'lookup_order' }],
+				},
+				tools,
+			};
+
+			await service.restoreAgents([agent], 'project-1', evalUser);
+
+			expect(agentsService.createDraft).toHaveBeenCalledExactlyOnceWith(
+				evalUser,
+				'project-1',
+				'Support Triage',
+				{
+					id: 'agent-original',
+					schema: agent.config,
+					skills: agent.skills,
+					tools,
 				},
 			);
 		});
@@ -810,6 +943,72 @@ describe('EvalThreadRestoreService', () => {
 				});
 			});
 
+			const memoryAgent = (episodicCredential: string) => {
+				const agent = seedAgent();
+				return {
+					...agent,
+					config: {
+						...agent.config,
+						model: 'anthropic/claude-sonnet-5-5',
+						credential: '[redacted]',
+						memory: {
+							enabled: true,
+							storage: 'n8n' as const,
+							observationalMemory: {
+								observerModel: { model: 'anthropic/claude-haiku-5-5', credential: '[redacted]' },
+								reflectorModel: { model: 'openrouter/x-ai/grok-4', credential: '[redacted]' },
+							},
+							episodicMemory: {
+								enabled: true as const,
+								credential: episodicCredential,
+								reflectorModel: { model: 'anthropic/claude-haiku-5-5', credential: '[redacted]' },
+							},
+						},
+					},
+				};
+			};
+			const bindByType = async (types: string[]) => {
+				if (types.includes('anthropicApi')) return [credential('cred-anthropic')];
+				if (types.includes('openRouterApi')) return [credential('cred-openrouter')];
+				if (types.includes('openAiApi')) return [credential('cred-openai')];
+				return [];
+			};
+
+			it.each(['managed', '[redacted]'])(
+				'binds every memory model, and the %s embedding credential, to the project credentials',
+				async (episodicCredential) => {
+					credentialsRepo.findByTypesInProject.mockImplementation(bindByType);
+
+					await service.restoreAgents([memoryAgent(episodicCredential)], 'project-1', evalUser);
+
+					const [, , , options] = agentsService.createDraft.mock.calls[0];
+					expect(options?.schema).toMatchObject({
+						credential: 'cred-anthropic',
+						memory: {
+							observationalMemory: {
+								observerModel: { credential: 'cred-anthropic' },
+								reflectorModel: { credential: 'cred-openrouter' },
+							},
+							episodicMemory: {
+								credential: 'cred-openai',
+								reflectorModel: { credential: 'cred-anthropic' },
+							},
+						},
+					});
+				},
+			);
+
+			it('keeps the embedding credential blank when the project has no OpenAI credential', async () => {
+				credentialsRepo.findByTypesInProject.mockImplementation(async (types) =>
+					types.includes('openAiApi') ? [] : await bindByType(types),
+				);
+
+				await service.restoreAgents([memoryAgent('managed')], 'project-1', evalUser);
+
+				const [, , , options] = agentsService.createDraft.mock.calls[0];
+				expect(options?.schema).toMatchObject({ memory: { episodicMemory: { credential: '' } } });
+			});
+
 			it('keeps the blank when the allowlist admits none of the candidates', async () => {
 				credentialsRepo.findByTypesInProject.mockResolvedValue([credential('cred-openai')]);
 
@@ -899,6 +1098,80 @@ describe('EvalThreadRestoreService', () => {
 			await expect(service.restoreAgents([], 'project-1', evalUser)).resolves.toEqual([]);
 		});
 	});
+	describe('attachKnowledgeFiles', () => {
+		const config = { name: 'Front Desk', model: 'anthropic/claude-sonnet-5-5', instructions: 'x' };
+		let agentDrafts: ReturnType<typeof mockInstance<AgentDraftService>>;
+
+		beforeEach(() => {
+			// Created per test: a describe-level mock would replace the one restoreAgents uses.
+			agentDrafts = mockInstance(AgentDraftService);
+			mockInstance(ModuleRegistry).isActive.calledWith('agents').mockReturnValue(true);
+		});
+
+		it('attaches each agent its files as the eval user and counts what was stored', async () => {
+			agentDrafts.attachKnowledgeFiles.mockResolvedValueOnce(2);
+
+			const count = await service.attachKnowledgeFiles(
+				[
+					{
+						id: 'agent-1',
+						config,
+						knowledgeFiles: [
+							{ name: 'checkin.md', content: 'Check-in starts at 3 pm.' },
+							{ name: 'rates.csv', content: 'room,price' },
+						],
+					},
+					{ id: 'agent-2', config },
+				],
+				'project-1',
+				evalUser,
+			);
+
+			expect(count).toBe(2);
+			expect(agentDrafts.attachKnowledgeFiles).toHaveBeenCalledExactlyOnceWith(
+				evalUser,
+				'project-1',
+				'agent-1',
+				[
+					{ fileName: 'checkin.md', content: 'Check-in starts at 3 pm.' },
+					{ fileName: 'rates.csv', content: 'room,price' },
+				],
+			);
+		});
+
+		it('sums the stored counts across agents', async () => {
+			agentDrafts.attachKnowledgeFiles.mockResolvedValueOnce(1).mockResolvedValueOnce(2);
+			const files = [{ name: 'a.md', content: 'a' }];
+
+			const count = await service.attachKnowledgeFiles(
+				[
+					{ id: 'agent-1', config, knowledgeFiles: files },
+					{ id: 'agent-2', config, knowledgeFiles: files },
+				],
+				'project-1',
+				evalUser,
+			);
+
+			expect(count).toBe(3);
+			expect(agentDrafts.attachKnowledgeFiles).toHaveBeenCalledTimes(2);
+			expect(agentDrafts.attachKnowledgeFiles).toHaveBeenNthCalledWith(
+				2,
+				evalUser,
+				'project-1',
+				'agent-2',
+				[{ fileName: 'a.md', content: 'a' }],
+			);
+		});
+
+		it('attaches nothing for agents without files', async () => {
+			await expect(
+				service.attachKnowledgeFiles([{ id: 'agent-1', config }], 'project-1', evalUser),
+			).resolves.toBe(0);
+
+			expect(agentDrafts.attachKnowledgeFiles).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('folders', () => {
 		const folderRow = (id: string) => mock<Folder>({ id });
 

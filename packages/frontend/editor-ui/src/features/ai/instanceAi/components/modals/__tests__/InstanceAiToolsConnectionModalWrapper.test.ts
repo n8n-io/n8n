@@ -107,12 +107,14 @@ vi.mock('../../../composables/useMcpServerConnect', () => ({
 	}),
 }));
 
+const instanceAiSettingsMock = vi.hoisted(() => ({
+	isMcpAvailable: true,
+	isBrowserUseAvailable: true,
+	browserConnected: false,
+}));
+
 vi.mock('../../../instanceAiSettings.store', () => ({
-	useInstanceAiSettingsStore: () => ({
-		isMcpAvailable: true,
-		isBrowserUseAvailable: true,
-		browserConnected: false,
-	}),
+	useInstanceAiSettingsStore: () => instanceAiSettingsMock,
 }));
 
 const { browserTelemetryMock, telemetryMock, uiStoreMock } = vi.hoisted(() => ({
@@ -152,12 +154,16 @@ vi.mock('@/app/stores/ui.store', () => ({
 	useUIStore: () => uiStoreMock,
 }));
 
+const credentialsStoreMock = vi.hoisted(() => ({
+	allCredentials: [] as Array<{ id: string }>,
+	allCredentialTypes: [] as Array<{ name: string }>,
+	fetchAllCredentials: vi.fn(),
+	fetchCredentialTypes: vi.fn(),
+	getCredentialsByType: vi.fn(),
+}));
+
 vi.mock('@/features/credentials/credentials.store', () => ({
-	useCredentialsStore: () => ({
-		fetchAllCredentials: vi.fn().mockResolvedValue([]),
-		fetchCredentialTypes: vi.fn().mockResolvedValue(undefined),
-		getCredentialsByType: vi.fn().mockReturnValue([]),
-	}),
+	useCredentialsStore: () => credentialsStoreMock,
 }));
 
 vi.mock('@/features/credentials/composables/useCredentialOAuth', () => ({
@@ -214,6 +220,7 @@ const ToolsConnectionModalStub = defineComponent({
 		'items',
 		'categories',
 		'showSuggestionFooter',
+		'loading',
 	],
 	setup(props, { attrs }) {
 		modalListeners = attrs;
@@ -352,6 +359,86 @@ describe('InstanceAiToolsConnectionModalWrapper', () => {
 		} satisfies McpRegistryDiscoveryResponse);
 		confirmRemoveMock.mockResolvedValue(MODAL_CONFIRM);
 		mockIsConnectLocked.mockReturnValue(false);
+		credentialsStoreMock.allCredentials = [];
+		instanceAiSettingsMock.isMcpAvailable = true;
+		// The credential types are in the store by default. The credential types tests empty it.
+		credentialsStoreMock.allCredentialTypes = [{ name: 'mcpOAuth2Api' }];
+		credentialsStoreMock.fetchAllCredentials.mockResolvedValue([]);
+		credentialsStoreMock.fetchCredentialTypes.mockResolvedValue(undefined);
+		credentialsStoreMock.getCredentialsByType.mockReturnValue([]);
+	});
+
+	it('shows the loading screen until the first credentials fetch resolves', async () => {
+		let resolveFetch: (value: []) => void = () => {};
+		credentialsStoreMock.fetchAllCredentials.mockReturnValue(
+			new Promise((resolve) => {
+				resolveFetch = resolve;
+			}),
+		);
+		renderComponent();
+
+		expect(modalProps.loading).toBe(true);
+
+		resolveFetch([]);
+		await flushPromises();
+
+		expect(modalProps.loading).toBe(false);
+	});
+
+	it('stops loading when the first credentials fetch fails', async () => {
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		credentialsStoreMock.fetchAllCredentials.mockRejectedValue(new Error('Network error'));
+		renderComponent();
+
+		await flushPromises();
+
+		expect(modalProps.loading).toBe(false);
+	});
+
+	it('shows the loading screen until the credential types are loaded', async () => {
+		credentialsStoreMock.allCredentialTypes = [];
+		const { promise, resolve } = Promise.withResolvers<void>();
+		credentialsStoreMock.fetchCredentialTypes.mockReturnValue(promise);
+		renderComponent();
+		await flushPromises();
+
+		expect(credentialsStoreMock.fetchCredentialTypes).toHaveBeenCalledWith(false);
+		expect(modalProps.loading).toBe(true);
+
+		resolve();
+		await flushPromises();
+
+		expect(modalProps.loading).toBe(false);
+	});
+
+	it('does not wait for the credential types when MCP is not available', async () => {
+		instanceAiSettingsMock.isMcpAvailable = false;
+		credentialsStoreMock.allCredentialTypes = [];
+		credentialsStoreMock.fetchCredentialTypes.mockReturnValue(new Promise(() => {}));
+		renderComponent();
+		await flushPromises();
+
+		expect(modalProps.loading).toBe(false);
+	});
+
+	it('stops loading when the credential types fail to load', async () => {
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		credentialsStoreMock.allCredentialTypes = [];
+		credentialsStoreMock.fetchCredentialTypes.mockRejectedValue(new Error('Network error'));
+		renderComponent();
+
+		await flushPromises();
+
+		expect(modalProps.loading).toBe(false);
+	});
+
+	it('refreshes loaded credentials without the loading screen', () => {
+		credentialsStoreMock.allCredentials = [{ id: 'cred-1' }];
+		credentialsStoreMock.fetchAllCredentials.mockReturnValue(new Promise(() => {}));
+		renderComponent();
+
+		expect(credentialsStoreMock.fetchAllCredentials).toHaveBeenCalledTimes(1);
+		expect(modalProps.loading).toBe(false);
 	});
 
 	it('configures the suggestion footer copy', () => {

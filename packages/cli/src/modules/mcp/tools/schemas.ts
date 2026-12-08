@@ -1,3 +1,4 @@
+import { WorkflowPublicationStatusSchema, folderResourceTypeSchema } from '@n8n/api-types';
 import type {
 	IConnections,
 	INode,
@@ -124,6 +125,7 @@ export const columnNameSchema = z
 	);
 
 export const folderOutputSchema = {
+	resourceType: folderResourceTypeSchema.optional(),
 	id: z.string().optional().describe('The ID of the folder'),
 	name: z.string().optional().describe('The name of the folder'),
 	parentFolderId: z
@@ -181,18 +183,26 @@ export const toNodeGroupSummary = (
 
 const FULL_DETAIL_ONLY_NOTE = "Only included when detailLevel is 'full'.";
 
+export const workflowPublicationStatusOutputSchema = WorkflowPublicationStatusSchema.extend({
+	versionId: z.string().nullable().describe('The version in the latest publication request'),
+	errorMessage: z.string().nullable().describe('The activation error, if publication failed'),
+});
+
 export const workflowDetailsOutputSchema = z.object({
 	workflow: z
 		.object({
 			id: z.string(),
 			name: z.string().nullable(),
-			active: z.boolean(),
+			active: z.boolean().describe('Whether the workflow has a live version'),
+			publicationStatus: workflowPublicationStatusOutputSchema.optional(),
 			isArchived: z.boolean(),
 			versionId: z.string().describe('The current workflow version ID'),
 			activeVersionId: z
 				.string()
 				.nullable()
-				.describe('The active workflow version ID, if available'),
+				.describe(
+					'The published version ID. Check publicationStatus to confirm trigger activation.',
+				),
 			triggerCount: z.number(),
 			nodeCount: z
 				.number()
@@ -233,6 +243,16 @@ export const workflowDetailsOutputSchema = z.object({
 			description: z.string().optional().describe('The description of the workflow'),
 			scopes: z.array(z.string()).describe('User permissions for this workflow'),
 			canExecute: z.boolean().describe('Whether the user has permission to execute this workflow'),
+			pinnedItemCounts: z
+				.record(z.number())
+				.optional()
+				.describe(
+					'Number of pinned output items by node name. Present only when the workflow has pinned data. Manual runs use these items instead of running the node.',
+				),
+			pinData: z
+				.record(z.array(z.record(z.unknown())))
+				.optional()
+				.describe('Pinned output items by node name. Present only when includePinData is true.'),
 		})
 		.passthrough()
 		.describe('Sanitized workflow data safe for MCP consumption'),

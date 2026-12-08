@@ -7,7 +7,7 @@ import { Logger } from '@n8n/backend-common';
 import { Container, Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
 import type { Attachment, Message, Thread } from 'chat';
-import { UserError } from 'n8n-workflow';
+import { UserError } from '@n8n/errors';
 
 import { AgentRepository } from '../../../repositories/agent.repository';
 import { createAdapterLogger } from '../../adapter-logger';
@@ -154,6 +154,8 @@ export class TeamsIntegration extends AgentChatIntegration {
 
 	readonly displayIcon = 'teams';
 
+	readonly needsPublicWebhookUrl = true;
+
 	readonly internal = false;
 
 	readonly singleConnectionPerAgent = true;
@@ -176,6 +178,14 @@ export class TeamsIntegration extends AgentChatIntegration {
 		useNodeToolWhen: [
 			'Microsoft Teams is only a backend API step and the agent does not need to be connected as a Teams chat surface.',
 			'The Teams operation is performed by a non-Agent workflow, or the exact operation is not listed in the Agent integration capabilities.',
+		],
+		setupSteps: [
+			'Each Agent needs its own Microsoft app, so setup always creates a new credential. An app that another Agent uses, in any project, does not work here.',
+			'The user needs a Microsoft work account and the Contributor role on an Azure subscription. An admin in the organization may need to approve n8n or the app once.',
+			'Microsoft Teams sends messages to this n8n instance, so the instance must be reachable from the internet over HTTPS. An instance on localhost or a private network gets no messages from Teams.',
+			'Recommended setup, when the card offers it: click Sign in with Microsoft, then Create app, then choose an Azure subscription and click Create Azure Bot. Choose where the Agent works: direct chats, team channels or group chats.',
+			'Then install the app. Install for me downloads a package: in Teams, open Apps, then Manage your apps, then Upload an app. Publish to organization adds it to the app catalog, and a Teams admin may need to approve it.',
+			'Manual setup: click Open Microsoft Entra and register a new application. Copy the Directory (tenant) ID and Application (client) ID, then add a client secret and copy its value. In the card, click New credential and enter these three values. Click Deploy to Azure, choose the subscription and resource group, choose where the Agent works, then download the app package and upload it in Teams. If the user already made an Azure Bot for this new app registration, click Use an existing Azure Bot instead of Deploy to Azure: paste the messaging endpoint from the card into the bot’s Configuration page, and turn on the Microsoft Teams channel.',
 		],
 	};
 
@@ -226,7 +236,7 @@ export class TeamsIntegration extends AgentChatIntegration {
 	 * verifies who clicks.
 	 *
 	 * Deleting the answered card relies on
-	 * `patches/@chat-adapter__teams@4.37.0.patch`, because the adapter mutates a
+	 * `patches/@chat-adapter__teams@4.39.0.patch`, because the adapter mutates a
 	 * targeted activity without `?isTargetedActivity=true` and Teams answers
 	 * 400. Drop the patch once upstream sends the flag (vercel/chat#950).
 	 */
@@ -304,6 +314,7 @@ export class TeamsIntegration extends AgentChatIntegration {
 			chat: params.chat,
 			query: params.query,
 			input: params.input,
+			abortSignal: params.abortSignal,
 		});
 	}
 

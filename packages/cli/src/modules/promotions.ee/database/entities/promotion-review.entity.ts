@@ -14,7 +14,7 @@ import {
 import { v7 as uuidv7 } from 'uuid';
 
 import { PromotionEnvironment } from './promotion-environment.entity';
-import { PromotionRun } from './promotion-run.entity';
+import type { PromotionRun } from './promotion-run.entity';
 
 /**
  * The gate on a promote. Several runs can point at one review. The host owns
@@ -23,6 +23,7 @@ import { PromotionRun } from './promotion-run.entity';
  */
 @Entity('promotion_review')
 @Index(['state', 'createdAt'])
+@Index('IDX_promotion_review_projectId', ['projectId'])
 @Index(['environmentId', 'remoteReviewId'], {
 	unique: true,
 	where: '"remoteReviewId" IS NOT NULL',
@@ -39,6 +40,15 @@ export class PromotionReview extends WithCreatedAt {
 	@Index()
 	@Column({ type: 'uuid', nullable: true })
 	environmentId: string | null;
+
+	/**
+	 * The team project whose changes the review holds. NULL for a promotion of the whole
+	 * instance, or after the project is deleted. Only instance owners and admins can see and
+	 * approve those reviews. The foreign key to `project` is in the migration only, like
+	 * `PromotionEnvironmentProject.projectId`.
+	 */
+	@Column({ type: 'varchar', length: 36, nullable: true })
+	projectId: string | null;
 
 	/** Where the review lives. The application checks the value. */
 	@Column({ type: 'varchar', length: 16 })
@@ -86,9 +96,6 @@ export class PromotionReview extends WithCreatedAt {
 	@JoinColumn({ name: 'approvedById' })
 	approvedBy: Relation<User> | null;
 
-	@OneToMany(
-		() => PromotionRun,
-		(run) => run.review,
-	)
+	@OneToMany('PromotionRun', 'review')
 	runs: Relation<PromotionRun>[];
 }

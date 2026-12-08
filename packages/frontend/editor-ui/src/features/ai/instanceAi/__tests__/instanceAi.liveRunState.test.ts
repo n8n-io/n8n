@@ -148,6 +148,22 @@ describe('instanceAi.liveRunState', () => {
 			expect(shouldRearmRunAfterConfirm({ kind: 'mcpConnect', approved: false })).toBe(true);
 		});
 
+		test('re-arms after either app blueprint decision', () => {
+			const blueprint = {
+				name: 'Planner',
+				namespace: 'planner',
+				description: 'Plan weekly tasks.',
+				theme: 'both' as const,
+			};
+
+			expect(shouldRearmRunAfterConfirm({ kind: 'appBlueprint', approved: true, blueprint })).toBe(
+				true,
+			);
+			expect(shouldRearmRunAfterConfirm({ kind: 'appBlueprint', approved: false, blueprint })).toBe(
+				true,
+			);
+		});
+
 		test('re-arms on resume-capable confirm kinds', () => {
 			expect(
 				shouldRearmRunAfterConfirm({
@@ -174,17 +190,10 @@ describe('instanceAi.liveRunState', () => {
 				}),
 			).toBe(true);
 			expect(shouldRearmRunAfterConfirm({ kind: 'setupWorkflowApply' })).toBe(true);
-			expect(
-				shouldRearmRunAfterConfirm({
-					kind: 'setupWorkflowTestTrigger',
-					testTriggerNode: 'Trigger',
-				}),
-			).toBe(true);
 		});
 
 		test('does not re-arm on terminal confirm kinds', () => {
 			expect(shouldRearmRunAfterConfirm({ kind: 'domainAccessDeny' })).toBe(false);
-			expect(shouldRearmRunAfterConfirm({ kind: 'planDeny' })).toBe(false);
 		});
 	});
 });

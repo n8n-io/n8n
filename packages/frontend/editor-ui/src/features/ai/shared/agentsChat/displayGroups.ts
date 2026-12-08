@@ -3,7 +3,7 @@ import type { AgentBackgroundJobSignal } from '@n8n/api-types';
 import { CHAT_MESSAGE_ROLE } from './constants';
 import { appendHostEventSources, type AgentsChatHostEventSource } from './interactionRegistry';
 import { summariseToolCall } from './interactiveSummary';
-import { getMessageInteractives } from './messageMappers';
+import { getMessageInteractives, isStoppedMessage } from './messageMappers';
 import { getMessageThinkingSegments } from './thinking';
 import type { AgentsChatMessage, InteractivePayload, ThinkingSegment, ToolCall } from './types';
 
@@ -40,11 +40,15 @@ export type DisplayGroup =
 			id: string;
 			message: AgentsChatMessage;
 			thinkingSegments: ThinkingSegment[];
+			/** Last group of the run, set on the head of a run with more than one group. */
+			runTail?: TurnDisplayGroup;
 	  }
 	| {
 			kind: typeof DISPLAY_GROUP_KIND.TOOL_RUN;
 			id: string;
 			thinkingSegments: ThinkingSegment[];
+			/** Last group of the run, set on the head of a run with more than one group. */
+			runTail?: TurnDisplayGroup;
 			active: boolean;
 			awaitingInput: boolean;
 			toolCalls: ToolCall[];
@@ -56,6 +60,8 @@ export type DisplayGroup =
 			 * the card would fold away while Send stays blocked.
 			 */
 			budgetNotices: NonNullable<AgentsChatMessage['budgetNotices']>;
+			/** Review-failed callouts from every folded message, deduped by code and reason. */
+			guardrailNotices: NonNullable<AgentsChatMessage['guardrailNotices']>;
 			/**
 			 * Trailing assistant message in the turn that carries text content.
 			 * Folding it into the same group keeps a single bubble per turn
@@ -90,6 +96,11 @@ export function isGroupable(message: AgentsChatMessage): boolean {
 
 type ToolRunGroup = Extract<DisplayGroup, { kind: typeof DISPLAY_GROUP_KIND.TOOL_RUN }>;
 
+/** Whether the group is the notice of a stopped turn, which the list shows as a status line. */
+function isStoppedGroup(group: DisplayGroup): boolean {
+	return group.kind === DISPLAY_GROUP_KIND.MESSAGE && isStoppedMessage(group.message);
+}
+
 export function isAssistantGroup(group: DisplayGroup): group is TurnDisplayGroup {
 	return (
 		group.kind === DISPLAY_GROUP_KIND.TOOL_RUN ||
@@ -102,8 +113,13 @@ function executionIdForGroup(group: TurnDisplayGroup): string | undefined {
 	return group.kind === DISPLAY_GROUP_KIND.TOOL_RUN ? group.executionId : group.message.executionId;
 }
 
-/** Keep one reasoning block at the tail of each assistant run, below its final output. */
-function moveThinkingToRunTail(groups: DisplayGroup[]): void {
+/**
+ * Keep one reasoning block at the head of each assistant run. The first group
+ * exists from the start of the stream, so the block does not move while later
+ * groups stream in below it.
+ * The notice of a stopped turn ends the run, so the block stays above it.
+ */
+function moveThinkingToRunHead(groups: DisplayGroup[]): void {
 	let run: TurnDisplayGroup[] = [];
 	let executionId: string | undefined;
 
@@ -111,13 +127,15 @@ function moveThinkingToRunTail(groups: DisplayGroup[]): void {
 		if (run.length === 0) return;
 		const segments = run.flatMap((group) => group.thinkingSegments);
 		for (const group of run) group.thinkingSegments = [];
-		run[run.length - 1].thinkingSegments = segments;
+		run[0].thinkingSegments = segments;
+		// The head shows the reasoning of the whole run, so it is live while the tail is.
+		if (run.length > 1) run[0].runTail = run[run.length - 1];
 		run = [];
 		executionId = undefined;
 	};
 
 	for (const group of groups) {
-		if (!isAssistantGroup(group)) {
+		if (!isAssistantGroup(group) || isStoppedGroup(group)) {
 			flush();
 			continue;
 		}
@@ -143,7 +161,8 @@ function moveThinkingToRunTail(groups: DisplayGroup[]): void {
  * handoff uses the turn that owns the errored tool.
  */
 function canAppendToToolRun(last: ToolRunGroup, message: AgentsChatMessage): boolean {
-	if (last.finalMessage) return false;
+	if (last.finalMessage || message.stopReport || isStoppedMessage(message)) return false;
+
 	if (
 		last.executionId !== undefined &&
 		message.executionId !== undefined &&
@@ -210,6 +229,20 @@ function appendBudgetNotices(
 	return merged;
 }
 
+function appendGuardrailNotices(
+	existing: NonNullable<AgentsChatMessage['guardrailNotices']>,
+	next: AgentsChatMessage['guardrailNotices'],
+): NonNullable<AgentsChatMessage['guardrailNotices']> {
+	if (!next?.length) return existing;
+	const merged = [...existing];
+	for (const notice of next) {
+		if (!merged.some((item) => item.code === notice.code && item.reason === notice.reason)) {
+			merged.push(notice);
+		}
+	}
+	return merged;
+}
+
 function appendHostEvents(group: ToolRunGroup, message: AgentsChatMessage): void {
 	if (!message.hostEvents?.length) return;
 	group.hostEvents = appendHostEventSources(group.hostEvents ?? [], message);
@@ -235,14 +268,18 @@ function appendInteractivePayloads(
 
 export function buildDisplayGroups(messages: AgentsChatMessage[]): DisplayGroup[] {
 	const groups: DisplayGroup[] = [];
+
 	for (const message of messages) {
 		if (message.role === CHAT_MESSAGE_ROLE.ASSISTANT && message.backgroundJobSignal) {
 			// Keep the signal key stable when the same turn gains text or tool calls.
-			groups.push({
-				kind: DISPLAY_GROUP_KIND.BACKGROUND_JOB_SIGNAL,
-				id: `${message.executionId ?? message.id}:background-job-signal`,
-				signal: message.backgroundJobSignal,
-			});
+			if (message.backgroundJobSignal.tasks.length > 0) {
+				groups.push({
+					kind: DISPLAY_GROUP_KIND.BACKGROUND_JOB_SIGNAL,
+					id: `${message.executionId ?? message.id}:background-job-signal`,
+					signal: message.backgroundJobSignal,
+				});
+			}
+
 			if (
 				!message.content &&
 				!message.toolCalls?.length &&
@@ -253,6 +290,7 @@ export function buildDisplayGroups(messages: AgentsChatMessage[]): DisplayGroup[
 			)
 				continue;
 		}
+
 		if (isGroupable(message)) {
 			const last = groups[groups.length - 1];
 			if (last?.kind === DISPLAY_GROUP_KIND.TOOL_RUN && canAppendToToolRun(last, message)) {
@@ -264,6 +302,10 @@ export function buildDisplayGroups(messages: AgentsChatMessage[]): DisplayGroup[
 					getMessageInteractives(message),
 				);
 				last.budgetNotices = appendBudgetNotices(last.budgetNotices, message.budgetNotices);
+				last.guardrailNotices = appendGuardrailNotices(
+					last.guardrailNotices,
+					message.guardrailNotices,
+				);
 				last.awaitingInput = last.interactives.some((payload) => payload.resolvedAt === undefined);
 				last.executionId ??= message.executionId;
 				appendHostEvents(last, message);
@@ -278,6 +320,7 @@ export function buildDisplayGroups(messages: AgentsChatMessage[]): DisplayGroup[
 				toolCalls: [...(message.toolCalls ?? [])],
 				interactives: getMessageInteractives(message),
 				budgetNotices: appendBudgetNotices([], message.budgetNotices),
+				guardrailNotices: appendGuardrailNotices([], message.guardrailNotices),
 				...(message.executionId ? { executionId: message.executionId } : {}),
 			};
 			appendHostEvents(group, message);
@@ -300,6 +343,10 @@ export function buildDisplayGroups(messages: AgentsChatMessage[]): DisplayGroup[
 					getMessageInteractives(message),
 				);
 				last.budgetNotices = appendBudgetNotices(last.budgetNotices, message.budgetNotices);
+				last.guardrailNotices = appendGuardrailNotices(
+					last.guardrailNotices,
+					message.guardrailNotices,
+				);
 				last.awaitingInput = last.interactives.some((payload) => payload.resolvedAt === undefined);
 				appendHostEvents(last, message);
 				continue;
@@ -314,6 +361,7 @@ export function buildDisplayGroups(messages: AgentsChatMessage[]): DisplayGroup[
 				message.role === CHAT_MESSAGE_ROLE.ASSISTANT ? getMessageThinkingSegments(message) : [],
 		});
 	}
-	moveThinkingToRunTail(groups);
+
+	moveThinkingToRunHead(groups);
 	return groups;
 }

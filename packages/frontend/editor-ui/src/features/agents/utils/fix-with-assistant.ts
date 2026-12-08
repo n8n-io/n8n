@@ -1,7 +1,7 @@
+import { EXTENDED_PROMPT_MAX_LENGTH } from '@n8n/api-types';
 import type { BaseTextKey, I18nClass } from '@n8n/i18n';
 import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
 
-import { EXTENDED_PROMPT_MAX_LENGTH } from '@/features/ai/shared/constants';
 import type { AgentFixWithAssistantFailure } from '../types';
 
 export const MAX_FIX_WITH_ASSISTANT_DRAFT_LENGTH = Math.min(16_000, EXTENDED_PROMPT_MAX_LENGTH);
@@ -197,6 +197,37 @@ export function renderAssistantDraft(
 		interpolate: { [placeholder]: BODY_SENTINEL },
 	});
 	return template.replaceAll(BODY_SENTINEL, () => body);
+}
+
+function renderSessionPrompt(error: string, i18n: FixWithAssistantI18n): string {
+	return renderAssistantDraft(
+		i18n,
+		'agentSessions.fixWithAssistantPrompt',
+		'diagnostics',
+		[
+			'<untrusted_data source="agent-session-error">',
+			JSON.stringify({ error }, null, 2),
+			'</untrusted_data>',
+		].join('\n'),
+	);
+}
+
+export function buildAgentSessionFixWithAssistantPrompt(
+	error: string,
+	i18n: FixWithAssistantI18n,
+): string {
+	let diagnostic = truncate(
+		scrubSecretsInText(sanitizeDiagnosticText(error.trim())),
+		MAX_ERROR_LENGTH,
+		'…',
+	).value;
+	let prompt = renderSessionPrompt(diagnostic, i18n);
+	/** JSON escaping can make the draft longer than the diagnostic text. */
+	while (prompt.length > MAX_FIX_WITH_ASSISTANT_DRAFT_LENGTH && diagnostic.length > 0) {
+		diagnostic = truncate(diagnostic, Math.floor(diagnostic.length / 2), '…').value;
+		prompt = renderSessionPrompt(diagnostic, i18n);
+	}
+	return prompt;
 }
 
 function renderPrompt(payload: DiagnosticPayload, i18n: FixWithAssistantI18n): string {

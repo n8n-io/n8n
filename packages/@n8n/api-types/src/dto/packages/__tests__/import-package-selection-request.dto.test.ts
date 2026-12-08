@@ -19,8 +19,8 @@ describe('ImportPackageSelectionRequestDto', () => {
 					selectedProjectId: 'P1',
 					selectedWorkflowIds: ['WFA', 'WFB'],
 					deletedWorkflowIds: undefined,
-					workflowConflictPolicy: 'new-version',
-					workflowIdPolicy: 'source',
+					conflictPolicy: 'new-version',
+					idPolicy: 'source',
 					overwriteDeletionPolicy: 'archive',
 				}),
 			);
@@ -39,8 +39,8 @@ describe('ImportPackageSelectionRequestDto', () => {
 					selectedProjectId: 'P1',
 					selectedWorkflowIds: ['WFA', 'WFB'],
 					deletedWorkflowIds: ['WFC'],
-					workflowConflictPolicy: 'new-version',
-					workflowIdPolicy: 'source',
+					conflictPolicy: 'new-version',
+					idPolicy: 'source',
 					overwriteDeletionPolicy: 'archive',
 				}),
 			);
@@ -74,6 +74,24 @@ describe('ImportPackageSelectionRequestDto', () => {
 	it('rejects a missing package', () => {
 		const { package: _package, ...rest } = base;
 		expect(ImportPackageSelectionRequestDto.safeParse(rest).success).toBe(false);
+	});
+
+	it('rejects the promotion-only allowUnresolvedCredentialIds field', () => {
+		const result = ImportPackageSelectionRequestDto.safeParse({
+			...base,
+			allowUnresolvedCredentialIds: '["credential-1"]',
+		});
+
+		expect(result.success).toBe(false);
+		expect(result.error?.issues).toEqual([
+			expect.objectContaining({
+				code: 'unrecognized_keys',
+				keys: ['allowUnresolvedCredentialIds'],
+			}),
+		]);
+		expect(IMPORT_PACKAGE_SELECTION_REQUEST_FORM_FIELDS).not.toContain(
+			'allowUnresolvedCredentialIds',
+		);
 	});
 
 	it('rejects an absent selectedWorkflowIds key', () => {
@@ -125,14 +143,14 @@ describe('ImportPackageSelectionRequestDto', () => {
 		it('defaults blank policy fields', () => {
 			const result = ImportPackageSelectionRequestDto.safeParse({
 				...base,
-				workflowConflictPolicy: '',
-				workflowIdPolicy: '   ',
+				conflictPolicy: '',
+				idPolicy: '   ',
 				overwriteDeletionPolicy: '',
 			});
 			expect(result.success).toBe(true);
 			if (result.success) {
-				expect(result.data.workflowConflictPolicy).toBe('new-version');
-				expect(result.data.workflowIdPolicy).toBe('source');
+				expect(result.data.conflictPolicy).toBe('new-version');
+				expect(result.data.idPolicy).toBe('source');
 				expect(result.data.overwriteDeletionPolicy).toBe('archive');
 			}
 		});
@@ -140,21 +158,27 @@ describe('ImportPackageSelectionRequestDto', () => {
 		it('accepts explicit values', () => {
 			const result = ImportPackageSelectionRequestDto.safeParse({
 				...base,
-				workflowConflictPolicy: 'skip',
-				workflowIdPolicy: 'new',
+				conflictPolicy: 'skip',
+				idPolicy: 'source',
 				overwriteDeletionPolicy: 'hard-delete',
 			});
 			expect(result.success).toBe(true);
 			if (result.success) {
-				expect(result.data.workflowConflictPolicy).toBe('skip');
-				expect(result.data.workflowIdPolicy).toBe('new');
+				expect(result.data.conflictPolicy).toBe('skip');
+				expect(result.data.idPolicy).toBe('source');
 				expect(result.data.overwriteDeletionPolicy).toBe('hard-delete');
 			}
 		});
 
 		it.each([
-			{ field: 'workflowConflictPolicy', value: 'overwrite' },
-			{ field: 'workflowIdPolicy', value: 'reuse' },
+			{ field: 'conflictPolicy', value: 'overwrite' },
+			{ field: 'workflowConflictPolicy', value: 'new-version' },
+			{ field: 'workflowIdPolicy', value: 'source' },
+			{ field: 'agentIdPolicy', value: 'source' },
+			{ field: 'workflowPublishingPolicy', value: 'publish-all' },
+			{ field: 'agentPublishingPolicy', value: 'publish-all' },
+			{ field: 'publishingPolicy', value: 'publish-all' },
+			{ field: 'idPolicy', value: 'reuse' },
 			{ field: 'overwriteDeletionPolicy', value: 'purge' },
 		])('rejects an unsupported $field value', ({ field, value }) => {
 			expect(ImportPackageSelectionRequestDto.safeParse({ ...base, [field]: value }).success).toBe(
@@ -179,12 +203,37 @@ describe('ImportPackageSelectionRequestDto', () => {
 
 	it('lists the selection fields as multipart form fields', () => {
 		expect(IMPORT_PACKAGE_SELECTION_REQUEST_FORM_FIELDS).toEqual([
+			'preferenceConflictPolicy',
+			'selectedPreferenceIds',
+			'deletedPreferenceIds',
+			'selectedSkillIds',
+			'deletedSkillIds',
 			'selectedProjectId',
 			'selectedWorkflowIds',
 			'deletedWorkflowIds',
-			'workflowConflictPolicy',
-			'workflowIdPolicy',
+			'conflictPolicy',
+			'idPolicy',
 			'overwriteDeletionPolicy',
 		]);
 	});
+});
+
+it('validates Preference UUID arrays and replacement for selection imports', () => {
+	const id = '7dfb1649-a8b9-49bf-bbed-5a3c933584b2';
+	const fields = withPackageFile({
+		selectedProjectId: 'project',
+		selectedWorkflowIds: '[]',
+		selectedPreferenceIds: JSON.stringify([id]),
+		deletedPreferenceIds: '[]',
+		preferenceConflictPolicy: 'replace',
+	});
+	expect(ImportPackageSelectionRequestDto.parse(fields)).toMatchObject({
+		selectedPreferenceIds: [id],
+		deletedPreferenceIds: [],
+		preferenceConflictPolicy: 'replace',
+	});
+	expect(
+		ImportPackageSelectionRequestDto.safeParse({ ...fields, selectedPreferenceIds: '["invalid"]' })
+			.success,
+	).toBe(false);
 });

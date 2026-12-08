@@ -1,3 +1,4 @@
+import { slackHitl } from './slack-hitl';
 import type { ResolvedEpisodicScope } from '@n8n/agents';
 import type {
 	AgentIntegrationConfig,
@@ -43,6 +44,7 @@ import {
 	type SlackThreadContext,
 } from './slack-bridge-behavior';
 import { SlackManagedSetupService } from './slack-managed-setup.service';
+import { SlackMethodsService } from './slack-methods.service';
 import { executeSlackContextQuery, subscribeSlackThread } from './slack-operations';
 import { buildSlackOriginDraft, fetchSlackOriginNames } from './slack-origin';
 import type { DecodedThread, OriginInput } from '../../integration-origin-support';
@@ -54,7 +56,12 @@ import type { DecodedThread, OriginInput } from '../../integration-origin-suppor
  */
 @Service()
 export class SlackIntegration extends AgentChatIntegration {
-	constructor(private readonly agentRepository: AgentRepository) {
+	readonly hitl = slackHitl;
+
+	constructor(
+		private readonly agentRepository: AgentRepository,
+		private readonly slackMethodsService: SlackMethodsService,
+	) {
 		super();
 	}
 
@@ -65,6 +72,12 @@ export class SlackIntegration extends AgentChatIntegration {
 	readonly displayLabel = 'Slack';
 
 	readonly displayIcon = 'slack';
+
+	readonly needsPublicWebhookUrl = true;
+
+	// Slack rejects `markdown_text` over 12,000 characters. The margin covers
+	// mentions that the adapter expands to user IDs.
+	readonly maxMessageLength = 11_000;
 
 	readonly builderGuidance = {
 		capabilities: [
@@ -82,6 +95,14 @@ export class SlackIntegration extends AgentChatIntegration {
 		useNodeToolWhen: [
 			'Slack is only a backend API step in a broader task and the agent does not need Slack conversation context.',
 			'The Slack operation is performed by a non-Agent workflow, or the exact operation is not listed in the Agent integration capabilities.',
+		],
+		setupSteps: [
+			'Each Agent needs its own Slack app, so setup always creates a new one. A Slack app or credential made for a workflow, a Slack Trigger or another Agent does not work here, even when its name matches.',
+			'The user needs permission to install apps in the Slack workspace, or a Slack admin who approves the install.',
+			'Slack sends messages to this n8n instance, so the instance must be reachable from the internet over HTTPS. An instance on localhost or a private network gets no messages from Slack.',
+			'Recommended setup, when the card offers it: click Connect to Slack and sign in, choose the workspace, then click Install app. n8n creates the Slack app and installs it.',
+			'Manual setup: click Open Slack dashboard, which opens https://api.slack.com/apps, and sign in. Below the list of apps, under "Your App Configuration Tokens", click Generate Token, choose the workspace and click Generate. Copy the Access Token, which starts with xoxe.xoxp-, not the Refresh Token. Slack explains these tokens at https://docs.slack.dev/authentication/tokens/#config.',
+			'Then paste the token into the card and click Install app. In the Slack window that opens, click Allow. n8n creates the Slack app from the token and connects it to this Agent. The token expires 12 hours after Slack issues it: generate a new one if it is older.',
 		],
 	};
 
@@ -106,6 +127,11 @@ export class SlackIntegration extends AgentChatIntegration {
 		'search_channels',
 	]);
 
+	readonly contextToolGuidance = [
+		'Prefer get_channel_info when the channel ID is known.',
+		'For search_users and search_channels, CONTEXT_SEARCH_INCOMPLETE means that the bounded scan found no matches but more pages remain. Use the returned nextQuery to continue, or explain that the search is incomplete.',
+	];
+
 	readonly actionToolDefinitions = resolveIntegrationActionDefinitions([
 		'respond',
 		'send_dm',
@@ -113,6 +139,9 @@ export class SlackIntegration extends AgentChatIntegration {
 		'add_reaction',
 		'do_not_respond',
 	]);
+
+	// Slack accepts files up to 1 GB. The Slack UI shows up to 10 files on one message.
+	readonly fileUploadLimits = { maxFiles: 10, maxFileBytes: 1024 * 1024 * 1024 };
 
 	async assertStartupPreconditions(ctx: AgentChannelPreconditionContext): Promise<void> {
 		await assertCredentialNotClaimed(this.agentRepository, this.displayLabel, this.type, ctx);
@@ -214,6 +243,7 @@ export class SlackIntegration extends AgentChatIntegration {
 			chat: params.chat,
 			query: params.query,
 			input: params.input,
+			abortSignal: params.abortSignal,
 		});
 	}
 
@@ -223,6 +253,19 @@ export class SlackIntegration extends AgentChatIntegration {
 
 	async fetchOriginNames(input: OriginInput, origin: AgentMessageIntegrationOrigin) {
 		return await fetchSlackOriginNames(input, origin);
+	}
+
+	/** One install belongs to one workspace, and `auth.test` names both. */
+	async describeAccount(credential: Record<string, unknown>) {
+		const response = await this.slackMethodsService.callSlackApi<{
+			user?: unknown;
+			team?: unknown;
+		}>('auth.test', {}, { authorization: `Bearer ${this.extractBotToken(credential)}` });
+		if (!response.ok) return undefined;
+		return {
+			botName: typeof response.user === 'string' ? response.user : undefined,
+			workspaceNames: typeof response.team === 'string' ? [response.team] : undefined,
+		};
 	}
 
 	resolveEpisodicScope({

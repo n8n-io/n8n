@@ -1,11 +1,14 @@
 import { Logger } from '@n8n/backend-common';
-import type { ModuleInterface } from '@n8n/decorators';
+import type { ModuleInterface, SystemTaskClass } from '@n8n/decorators';
 import { BackendModule, OnShutdown } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { InstanceSettings } from 'n8n-core';
 
 @BackendModule({ name: 'instance-ai', instanceTypes: ['main', 'worker', 'webhook'] })
 export class InstanceAiModule implements ModuleInterface {
+	/** Whether this main registered the n8n Assistant agent on the agents runtime. */
+	private assistantAgentRegistered = false;
+
 	private isMain(): boolean {
 		return Container.get(InstanceSettings).instanceType === 'main';
 	}
@@ -15,6 +18,17 @@ export class InstanceAiModule implements ModuleInterface {
 
 		// Workers and webhook processes only relay eligible failures to main.
 		if (!this.isMain()) return;
+
+		const { InstanceAiConfig } = await import('@n8n/config');
+		if (Container.get(InstanceAiConfig).evalInstance) {
+			// Services inject the overrides when they are first resolved, so set them
+			// before anything resolves a service. Only an eval instance loads this code.
+			const { AssistantTurnOverrides } = await import('./turn-setup/assistant-turn-overrides.js');
+			const { EvalAssistantTurnOverrides } = await import(
+				'./eval/eval-assistant-turn-overrides.js'
+			);
+			Container.set(AssistantTurnOverrides, Container.get(EvalAssistantTurnOverrides));
+		}
 
 		const { WorkflowMutationHooksProxy } = await import('@n8n/backend-services');
 		const { SelfHealingConfigurationService } = await import(
@@ -49,11 +63,17 @@ export class InstanceAiModule implements ModuleInterface {
 		);
 		await Container.get(InstanceAiSetupTelemetryService).recordSetupCompletedIfNeeded();
 		await import('./instance-ai.controller.js');
+		await import('./assistant.controller.js');
+		await import('./assistant-usage/assistant-usage.controller.js');
 		await import('./mcp/instance-ai-mcp-connection.controller.js');
-		const { InstanceAiConfig } = await import('@n8n/config');
+		// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+		await import('./unpublished-workflows-reminder/unpublished-workflows-reminder.controller.js');
+		// EOF Experiment cleanup
 		if (Container.get(InstanceAiConfig).evalInstance) {
 			await import('./eval/eval.controller.js');
 		}
+		// Status routes stay registered when suggestions are off, so their callers get an empty answer.
+		await import('./self-healing/self-healing-status.controller.js');
 		if (Container.get(InstanceAiConfig).workflowSuggestionsEnabled) {
 			await import('./self-healing/self-healing-results.controller.js');
 			await import('./self-healing/self-healing-configurations.controller.js');
@@ -64,7 +84,7 @@ export class InstanceAiModule implements ModuleInterface {
 			const results = Container.get(SelfHealingResultService);
 			Container.get(InboxSourceRegistry).register({
 				type: 'self_healing_result',
-				isEnabled: async () => Container.get(InstanceAiConfig).workflowSuggestionsEnabled,
+				isEnabled: async () => await results.isInboxAvailable(),
 				list: async (user, query) => await results.listForInbox(user, query),
 				count: async (user) => await results.countForInbox(user),
 			});
@@ -74,7 +94,17 @@ export class InstanceAiModule implements ModuleInterface {
 			Container.get(WorkflowMutationHooksProxy).registerProvider(
 				Container.get(WorkflowSuggestionEventRelay),
 			);
+			const { SelfHealingTelemetryEventRelay } = await import(
+				'./self-healing/self-healing-telemetry.event-relay.js'
+			);
+			Container.get(SelfHealingTelemetryEventRelay).init();
 		}
+
+		if (Container.get(InstanceAiConfig).assistantAgentEnabled) {
+			await this.registerAssistantAgent();
+		}
+
+		await this.registerSimulationBackend();
 
 		// Instantiating the relay registers its `user-deleted` listener, which
 		// cleans up Instance AI data owned by the deleted user.
@@ -90,6 +120,55 @@ export class InstanceAiModule implements ModuleInterface {
 		if (process.env.E2E_TESTS === 'true' && process.env.NODE_ENV !== 'production') {
 			await import('./instance-ai-test.controller.js');
 		}
+	}
+
+	/** Serve agent test runs with the LLM mock, unless another simulation backend is selected. */
+	private async registerSimulationBackend(): Promise<void> {
+		const { ModuleRegistry } = await import('@n8n/backend-common');
+		if (!Container.get(ModuleRegistry).eligibleModules.includes('agents')) return;
+		const { AgentsConfig } = await import('@n8n/config');
+		if (Container.get(AgentsConfig).simulationBackend !== 'llm-mock') return;
+		const { SimulationBackendRegistry } = await import(
+			'@/modules/agents/simulation/simulation-backend-registry.js'
+		);
+		const { LlmMockSimulationBackend } = await import('./eval/llm-mock-simulation-backend.js');
+		Container.get(SimulationBackendRegistry).register(Container.get(LlmMockSimulationBackend));
+	}
+
+	/** Run the n8n Assistant as a system agent on the Agents runtime, next to its own runtime. */
+	private async registerAssistantAgent(): Promise<void> {
+		const { ModuleRegistry } = await import('@n8n/backend-common');
+		// This module starts before the agents module, so check that agents will start, not
+		// that it is active. Registration needs only the agents tables.
+		if (!Container.get(ModuleRegistry).eligibleModules.includes('agents')) {
+			Container.get(Logger)
+				.scoped('instance-ai')
+				.warn('The Assistant agent needs the agents module, so it is not registered');
+			return;
+		}
+		const { SystemAgentRegistrationService } = await import(
+			'@/modules/agents/system-agents/system-agent-registration.service.js'
+		);
+		const { AssistantAgentProvider } = await import(
+			'./assistant-agent/assistant-agent.provider.js'
+		);
+		await Container.get(SystemAgentRegistrationService).register(
+			Container.get(AssistantAgentProvider),
+		);
+		const { InstanceAiCreditService } = await import('./instance-ai-credit.service.js');
+		const { AssistantThreadCreditsService } = await import(
+			'./assistant-agent/assistant-thread-credits.service.js'
+		);
+		Container.get(InstanceAiCreditService).useAgentThreadCredits(
+			Container.get(AssistantThreadCreditsService),
+		);
+		// Its routes depend on the agents module, so they load only with the agent.
+		await import('./assistant-agent/assistant-agent.controller.js');
+		const { InstanceAiConfig } = await import('@n8n/config');
+		if (Container.get(InstanceAiConfig).evalInstance) {
+			await import('./eval/assistant-agent-eval.controller.js');
+		}
+		this.assistantAgentRegistered = true;
 	}
 
 	private async reconcileInterruptedRuns(): Promise<void> {
@@ -108,16 +187,36 @@ export class InstanceAiModule implements ModuleInterface {
 	async systemTasks() {
 		if (!this.isMain()) return [];
 
-		const { InstanceAiConfig } = await import('@n8n/config');
+		const { GlobalConfig, InstanceAiConfig } = await import('@n8n/config');
 		const { SelfHealingReconciliationTask } = await import(
 			'./self-healing/self-healing-reconciliation.task.js'
 		);
-		if (Container.get(InstanceAiConfig).pruneInterval <= 0) return [SelfHealingReconciliationTask];
+		const config = Container.get(InstanceAiConfig);
+		const tasks: SystemTaskClass[] = [SelfHealingReconciliationTask];
 
-		const { InstanceAiCheckpointPruningTask } = await import(
-			'./instance-ai-checkpoint-pruning.task.js'
-		);
-		return [InstanceAiCheckpointPruningTask, SelfHealingReconciliationTask];
+		// Like `telemetry-pulse`: make sure no job is scheduled when telemetry is off.
+		if (config.workflowSuggestionsEnabled && Container.get(GlobalConfig).diagnostics.enabled) {
+			const { SelfHealingConfigurationSnapshotTask } = await import(
+				'./self-healing/self-healing-configuration-snapshot.task.js'
+			);
+			tasks.push(SelfHealingConfigurationSnapshotTask);
+		}
+
+		if (config.pruneInterval > 0) {
+			const { InstanceAiCheckpointPruningTask } = await import(
+				'./instance-ai-checkpoint-pruning.task.js'
+			);
+			tasks.push(InstanceAiCheckpointPruningTask);
+		}
+
+		// Also without the Assistant agent, so records from when it ran still expire.
+		if (config.usageMaxAgeDays > 0) {
+			const { AssistantUsagePruningTask } = await import(
+				'./assistant-usage/assistant-usage-pruning.task.js'
+			);
+			tasks.push(AssistantUsagePruningTask);
+		}
+		return tasks;
 	}
 
 	async settings() {
@@ -138,6 +237,8 @@ export class InstanceAiModule implements ModuleInterface {
 			enabled,
 			mcpConnectionsAvailable,
 			browserUseEnabled,
+			cloudBrowserEnabled: settingsService.isCloudBrowserEnabled(),
+			cloudBrowserSavedLoginsEnabled: settingsService.isCloudBrowserSavedLoginsEnabled(),
 			proxyEnabled: service.isProxyEnabled(),
 			cloudManaged: globalConfig.deployment.type === 'cloud',
 			setupCompleted,
@@ -146,6 +247,7 @@ export class InstanceAiModule implements ModuleInterface {
 			sandboxUnavailableReason: sandboxStatus.unavailableReason,
 			runDebugEnabled: globalConfig.instanceAi.runDebugEnabled,
 			workflowSuggestionsEnabled: globalConfig.instanceAi.workflowSuggestionsEnabled,
+			assistantAgentEnabled: this.assistantAgentRegistered,
 		};
 	}
 
@@ -153,9 +255,6 @@ export class InstanceAiModule implements ModuleInterface {
 		const { InstanceAiThread } = await import('./entities/instance-ai-thread.entity.js');
 		const { InstanceAiMessage } = await import('./entities/instance-ai-message.entity.js');
 		const { InstanceAiResource } = await import('./entities/instance-ai-resource.entity.js');
-		const { InstanceAiIterationLog } = await import(
-			'./entities/instance-ai-iteration-log.entity.js'
-		);
 		const { InstanceAiCheckpoint } = await import('./entities/instance-ai-checkpoint.entity.js');
 		const { InstanceAiPendingConfirmation } = await import(
 			'./entities/instance-ai-pending-confirmation.entity.js'
@@ -199,12 +298,14 @@ export class InstanceAiModule implements ModuleInterface {
 		const { SelfHealingConfigurationReviewer } = await import(
 			'./self-healing/database/self-healing-configuration-reviewer.entity.js'
 		);
+		const { AssistantUsageEvent } = await import(
+			'./assistant-usage/database/assistant-usage-event.entity.js'
+		);
 
 		return [
 			InstanceAiThread,
 			InstanceAiMessage,
 			InstanceAiResource,
-			InstanceAiIterationLog,
 			InstanceAiCheckpoint,
 			InstanceAiPendingConfirmation,
 			InstanceAiObservation,
@@ -221,12 +322,26 @@ export class InstanceAiModule implements ModuleInterface {
 			SelfHealingConfigurationReviewer,
 			SelfHealingConfigurationWorkflow,
 			SelfHealingConfiguration,
+			AssistantUsageEvent,
 		];
 	}
 
 	@OnShutdown()
 	async shutdown() {
 		if (!this.isMain()) return;
+
+		if (this.assistantAgentRegistered) {
+			// Before the service shutdown, whose final flush exports these trace roots.
+			// A failure here must not stop the shutdown of the current Assistant runtime.
+			try {
+				const { AssistantTurnTracer } = await import('./assistant-agent/assistant-turn-trace.js');
+				await Container.get(AssistantTurnTracer).finishOpenTraces();
+			} catch (error) {
+				Container.get(Logger)
+					.scoped('instance-ai')
+					.warn('Failed to close the Assistant agent traces at shutdown', { error });
+			}
+		}
 
 		const { InstanceAiService } = await import('./instance-ai.service.js');
 		await Container.get(InstanceAiService).shutdown();

@@ -394,7 +394,7 @@ function plannerReview(result: WorkflowTestCaseResult): StageReview {
 
 function summarizeToolCalls(result: WorkflowTestCaseResult): string[] {
 	const toolNames = (result.buildTrace?.toolCalls ?? []).map((call) =>
-		resolveBuilderToolName(call.toolName),
+		resolveBuilderToolName(call.toolName, call.args.action),
 	);
 	const count = (toolName: string): number => toolNames.filter((name) => name === toolName).length;
 	const submitCalls = toolNames.filter(
@@ -404,13 +404,17 @@ function summarizeToolCalls(result: WorkflowTestCaseResult): string[] {
 		(name) => name === ORCHESTRATION_TOOL_IDS.VERIFY_BUILT_WORKFLOW,
 	);
 
+	const nodeResearchCount =
+		count(DOMAIN_TOOL_IDS.NODES) +
+		count(DOMAIN_TOOL_IDS.SEARCH_NODES) +
+		count(DOMAIN_TOOL_IDS.GET_NODE_TYPES) +
+		count(DOMAIN_TOOL_IDS.GET_NODE_PARAMETER_OPTIONS);
+	const credentialLookupCount =
+		count(DOMAIN_TOOL_IDS.LIST_CREDENTIALS) + count(DOMAIN_TOOL_IDS.SEARCH_CREDENTIAL_TYPES);
+
 	const summaries = [
-		count(DOMAIN_TOOL_IDS.NODES) > 0
-			? `${String(count(DOMAIN_TOOL_IDS.NODES))} node-research call(s)`
-			: '',
-		count(DOMAIN_TOOL_IDS.CREDENTIALS) > 0
-			? `${String(count(DOMAIN_TOOL_IDS.CREDENTIALS))} credential lookup call(s)`
-			: '',
+		nodeResearchCount > 0 ? `${String(nodeResearchCount)} node-research call(s)` : '',
+		credentialLookupCount > 0 ? `${String(credentialLookupCount)} credential lookup call(s)` : '',
 		submitCalls.length > 0 ? `${String(submitCalls.length)} workflow submission call(s)` : '',
 		verifyCalls.length > 0 ? `${String(verifyCalls.length)} builder verification call(s)` : '',
 	];
@@ -1005,18 +1009,6 @@ function renderStep(step: TranscriptStep): string | null {
 
 function renderInteraction(interaction: ToolInteraction): string | null {
 	switch (interaction.kind) {
-		case 'plan': {
-			if (interaction.tasks.length === 0) return null;
-			const lines = interaction.tasks
-				.map((t, i) => {
-					const title = t.title ?? `Task ${String(i + 1)}`;
-					const desc = t.description ? `: ${escapeHtml(t.description)}` : '';
-					return `<li><strong>${escapeHtml(title)}</strong>${desc}</li>`;
-				})
-				.join('');
-			const word = interaction.tasks.length === 1 ? 'task' : 'tasks';
-			return `<details class="transcript-aside" open><summary>📋 plan (${String(interaction.tasks.length)} ${word})</summary><ul class="transcript-plan">${lines}</ul></details>`;
-		}
 		case 'ask-user': {
 			if (interaction.questions.length === 0) return null;
 			const answerByQId = new Map<string, string>();
@@ -1255,28 +1247,39 @@ function renderWorkflowChecks(outcomes: CheckOutcome[] | undefined): string {
 // checklist shell; per-item markup comes from `renderItem`.
 // ---------------------------------------------------------------------------
 
-function renderChecklistSection<T extends { pass: boolean; incomplete?: boolean }>(
-	title: string,
-	entries: T[] | undefined,
-	renderItem: (entry: T) => string,
-): string {
+function renderChecklistSection<
+	T extends { pass: boolean; incomplete?: boolean; notTested?: boolean },
+>(title: string, entries: T[] | undefined, renderItem: (entry: T) => string): string {
 	if (!entries || entries.length === 0) return '';
-	// `incomplete` (no verdict) stays out of the pass/fail count — rendered neutrally.
+	// `incomplete` stays out of the pass/fail count — rendered neutrally. Not-tested
+	// verdicts are a kind of `incomplete` but get their own count, so they stay visible.
 	const passCount = entries.filter((e) => e.pass && !e.incomplete).length;
 	const failCount = entries.filter((e) => !e.pass && !e.incomplete).length;
-	const incompleteCount = entries.filter((e) => e.incomplete).length;
+	const notTestedCount = entries.filter((e) => e.notTested).length;
+	const noVerdictCount = entries.filter((e) => e.incomplete && !e.notTested).length;
 	const scored = passCount + failCount;
 	const statusClass = failCount > 0 ? 'fail' : 'pass';
 	const openAttr = failCount > 0 ? 'open' : '';
-	const summary = `${String(passCount)}/${String(scored)}${incompleteCount > 0 ? ` · ${String(incompleteCount)} no verdict` : ''}`;
+	const summary = [
+		`${String(passCount)}/${String(scored)}`,
+		...(notTestedCount > 0 ? [`${String(notTestedCount)} not tested`] : []),
+		...(noVerdictCount > 0 ? [`${String(noVerdictCount)} no verdict`] : []),
+	].join(' · ');
 	const items = entries.map(renderItem).join('');
 	return `<details class="section" ${openAttr}><summary>${title} <span class="${statusClass}">${summary}</span></summary><ul class="check-list">${items}</ul></details>`;
 }
 
+type ExpectationVerdictStyle = { cls: 'pass' | 'fail' | 'n_a' | 'not-tested'; icon: string };
+
+function expectationVerdictStyle(r: BuildExpectationResult): ExpectationVerdictStyle {
+	if (r.notTested) return { cls: 'not-tested', icon: '&#8211;' };
+	if (r.incomplete) return { cls: 'n_a', icon: '⌀' };
+	return r.pass ? { cls: 'pass', icon: '&#10003;' } : { cls: 'fail', icon: '&#10007;' };
+}
+
 function renderBuildExpectations(results: BuildExpectationResult[] | undefined): string {
 	return renderChecklistSection('Build expectations', results, (r) => {
-		const cls = r.incomplete ? 'n_a' : r.pass ? 'pass' : 'fail';
-		const icon = r.incomplete ? '⌀' : r.pass ? '&#10003;' : '&#10007;';
+		const { cls, icon } = expectationVerdictStyle(r);
 		const judgment = r.reason
 			? `<div class="expectation-judgment">${escapeHtml(r.reason)}</div>`
 			: '';
@@ -1325,16 +1328,27 @@ function renderWorkflowSummary(result: WorkflowTestCaseResult): string {
 	if (result.buildTrace) {
 		const callsNamed = (...toolNames: string[]) =>
 			result.buildTrace?.toolCalls.filter((call) =>
-				toolNames.includes(resolveBuilderToolName(call.toolName)),
+				toolNames.includes(resolveBuilderToolName(call.toolName, call.args.action)),
 			) ?? [];
-		const nodeResearchCalls = callsNamed(DOMAIN_TOOL_IDS.NODES);
+		const nodeResearchCalls = callsNamed(
+			DOMAIN_TOOL_IDS.NODES,
+			DOMAIN_TOOL_IDS.SEARCH_NODES,
+			DOMAIN_TOOL_IDS.GET_NODE_TYPES,
+			DOMAIN_TOOL_IDS.GET_NODE_PARAMETER_OPTIONS,
+		);
 		const workflowWriteCalls = callsNamed(
 			DOMAIN_TOOL_IDS.BUILD_WORKFLOW,
 			REMOVED_BUILDER_TOOL_NAMES.SUBMIT_WORKFLOW,
 			REMOVED_BUILDER_TOOL_NAMES.BUILD_WORKFLOW_WITH_AGENT,
 		);
 		const validationCalls = callsNamed(REMOVED_BUILDER_TOOL_NAMES.SUBMIT_WORKFLOW);
-		const credentialCalls = callsNamed(DOMAIN_TOOL_IDS.CREDENTIALS);
+		const credentialCalls = callsNamed(
+			DOMAIN_TOOL_IDS.LIST_CREDENTIALS,
+			DOMAIN_TOOL_IDS.SEARCH_CREDENTIAL_TYPES,
+			DOMAIN_TOOL_IDS.SETUP_CREDENTIALS,
+			DOMAIN_TOOL_IDS.TEST_CREDENTIAL,
+			DOMAIN_TOOL_IDS.DELETE_CREDENTIAL,
+		);
 		const verificationCalls = callsNamed(ORCHESTRATION_TOOL_IDS.VERIFY_BUILT_WORKFLOW);
 		const completionActivity = [...result.buildTrace.agentActivities]
 			.reverse()
@@ -1430,8 +1444,9 @@ function renderTestCase(result: WorkflowTestCaseResult, tcIndex: number): string
 			return `<span class="scenario-indicator ${cls}" title="${escapeHtml(sr.scenario.name)}">${icon} scenario: ${escapeHtml(sr.scenario.name)}</span>`;
 		}),
 		...(result.buildExpectationResults ?? []).map((e) => {
-			const cls = e.incomplete ? 'na' : e.pass ? 'pass' : 'fail';
-			const icon = e.incomplete ? '⌀' : e.pass ? '✓' : '✗';
+			const style = expectationVerdictStyle(e);
+			const cls = style.cls === 'n_a' ? 'na' : style.cls;
+			const icon = style.icon;
 			return `<span class="scenario-indicator ${cls}" title="${escapeHtml(e.expectation)}">${icon} expectation: ${escapeHtml(e.expectation)}</span>`;
 		}),
 	].join(' ');
@@ -1580,6 +1595,7 @@ export function generateWorkflowReport(results: WorkflowTestCaseResult[]): strin
 	.scenario-indicator.pass { color: var(--color-pass); }
 	.scenario-indicator.fail { color: var(--color-fail); }
 	.scenario-indicator.na { color: #8b949e; }
+	.scenario-indicator.not-tested { color: var(--color-warn); }
 	.test-case-detail { display: none; padding: 0 16px 16px; }
 	.test-case.expanded .test-case-detail { display: block; }
 
@@ -1615,6 +1631,7 @@ export function generateWorkflowReport(results: WorkflowTestCaseResult[]): strin
 	.check-icon.pass { color: var(--color-pass); }
 	.check-icon.fail { color: var(--color-fail); }
 	.check-icon.n_a { color: var(--text-muted); }
+	.check-icon.not-tested { color: var(--color-warn); }
 	.check.n_a code { color: var(--text-muted); }
 	.check-icon.error { color: var(--color-warn); }
 	.check.error code { color: var(--color-warn); }

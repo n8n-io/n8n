@@ -4,6 +4,8 @@ import { linkUserToProject, testModules } from '@n8n/backend-test-utils';
 import { ProjectRepository, TransactionRunner } from '@n8n/db';
 import { Container } from '@n8n/di';
 
+import { createAgent as createTestAgent } from '@test-integration/db/agents';
+
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import { AgentHistoryRepository } from '@/modules/agents/repositories/agent-history.repository';
 import { AgentBackgroundJobRepository } from '@/modules/agents/repositories/agent-background-job.repository';
@@ -28,35 +30,35 @@ const chatIntegration = { type: 'n8n_chat', credentialId: '' } as const;
 describe('production n8n Chat HTTP route', () => {
 	async function createAgent(ownerId: string) {
 		const project = await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(ownerId);
-		const repository = Container.get(AgentRepository);
-		const agent = await repository.save(
-			repository.create({
-				id: randomUUID(),
-				name: 'Agent',
-				projectId: project.id,
-				schema: { name: 'Agent', model: 'openai:gpt-4o-mini', instructions: 'Help' },
-				integrations: [chatIntegration],
-				tools: {},
-				versionId: randomUUID(),
-			}),
-		);
+		const agent = await createTestAgent({
+			id: randomUUID(),
+			name: 'Agent',
+			projectId: project.id,
+			schema: { name: 'Agent', model: 'openai:gpt-4o-mini', instructions: 'Help' },
+			integrations: [chatIntegration],
+			tools: {},
+			versionId: randomUUID(),
+		});
 		return { agent, project };
 	}
 
 	async function activateChat(agentId: string, enabled = true) {
 		const versionId = randomUUID();
-		await Container.get(AgentHistoryRepository).saveVersion({
-			versionId,
-			agentId,
-			schema: {
-				name: 'Agent',
-				model: 'openai:gpt-4o-mini',
-				instructions: 'Help',
-				integrations: enabled ? [chatIntegration] : [],
+		await Container.get(AgentHistoryRepository).saveVersion(
+			{
+				versionId,
+				agentId,
+				schema: {
+					name: 'Agent',
+					model: 'openai:gpt-4o-mini',
+					instructions: 'Help',
+					integrations: enabled ? [chatIntegration] : [],
+				},
+				tools: {},
+				publishedBy: 'test',
 			},
-			tools: {},
-			publishedBy: 'test',
-		});
+			{},
+		);
 		await Container.get(AgentRepository).update({ id: agentId }, { activeVersionId: versionId });
 	}
 
@@ -352,14 +354,15 @@ describe('production n8n Chat HTTP route', () => {
 		await server.authAgentFor(other).get(foreignUrl).expect(404);
 	});
 
-	it('rejects stopping background tasks while the feature flag is off', async () => {
+	it('allows stopping background tasks even while the feature flag is off', async () => {
 		const owner = await createOwner();
 		const { project, agent } = await createAgent(owner.id);
 		await activateChat(agent.id);
 		const { thread } = await createThread(agent.id, project.id, owner.id, 'n8n_chat_production');
 		const url = `/projects/${project.id}/agents/v2/${agent.id}/n8n-chat/${thread.id}/background-tasks/stop`;
 
-		await server.authAgentFor(owner).post(url).expect(400);
+		const res = await server.authAgentFor(owner).post(url).expect(200);
+		expect(res.body.data.tasks).toEqual([]);
 	});
 
 	it('removes production reads when the agent is unpublished', async () => {

@@ -21,7 +21,7 @@ import { I18nT } from 'vue-i18n';
 import { useToast } from '@n8n/composables/useToast';
 import CharacterCount from '@/app/components/CharacterCount.vue';
 import WorkflowVersionForm from '@/app/components/WorkflowVersionForm.vue';
-import { useLatestFetch } from '@/app/composables/useLatestFetch';
+import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import { useReviewVersionName } from '@/features/workflow-reviews/composables/useReviewVersionName';
 import { WORKFLOW_REVIEW_REQUESTS_VIEW } from '@/features/workflow-reviews/constants';
 import { useWorkflowReviewStatusStore } from '@/features/workflow-reviews/reviewStatus.store';
@@ -252,7 +252,7 @@ const submit = async () => {
 			</div>
 		</N8nDialogHeader>
 		<N8nDialogBody>
-			<N8nDialogDescription :class="$style.description">
+			<N8nDialogDescription>
 				<I18nT keypath="workflowReviews.updateReview.description" tag="span" scope="global">
 					<!-- the id is undefined until fetchStatus resolves (409 path), so the
 					label must render unlinked rather than leaving an empty slot. -->
@@ -355,11 +355,6 @@ const submit = async () => {
 </template>
 
 <style lang="scss" module>
-.description {
-	display: block;
-	margin-top: var(--spacing--xs);
-}
-
 .form {
 	display: flex;
 	flex-direction: column;

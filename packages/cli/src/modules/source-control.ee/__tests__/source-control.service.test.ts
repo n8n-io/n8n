@@ -1,8 +1,8 @@
 import type { EventService } from '@n8n/backend-services';
-import type { Mock } from 'vitest';
+import type { Mock, MockInstance } from 'vitest';
 import type { SourceControlledFile } from '@n8n/api-types';
 import { isContainedWithin } from '@n8n/backend-common';
-import { GLOBAL_ADMIN_ROLE, GLOBAL_MEMBER_ROLE, User, type WorkflowEntity } from '@n8n/db';
+import { GLOBAL_ADMIN_ROLE, GLOBAL_MEMBER_ROLE, Person, User, type WorkflowEntity } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { mock } from 'vitest-mock-extended';
 import { InstanceSettings } from 'n8n-core';
@@ -11,6 +11,7 @@ import type { CommitResult, PullResult, PushResult } from 'simple-git';
 import { SourceControlPreferencesService } from '@/modules/source-control.ee/source-control-preferences.service.ee';
 import { SourceControlService } from '@/modules/source-control.ee/source-control.service.ee';
 import { ForbiddenError } from '@n8n/errors';
+import { SourceControlRemoteAheadError } from '../source-control-remote-ahead.error';
 import type { SourceControlExportService } from '../source-control-export.service.ee';
 import type { SourceControlGitService } from '../source-control-git.service.ee';
 import type { SourceControlImportService } from '../source-control-import.service.ee';
@@ -22,7 +23,7 @@ import {
 	SOURCE_CONTROL_DEFAULT_NAME,
 } from '../constants';
 import { sourceControlFoldersExistCheck } from '../source-control-helper.ee';
-import type { ExportResult } from '../types/export-result';
+import { mockServiceAccount } from '@test/mock-objects';
 
 // Mock the status service to avoid complex dependency issues
 const mockStatusService = {
@@ -76,6 +77,8 @@ describe('SourceControlService', () => {
 
 	beforeEach(() => {
 		vi.resetAllMocks();
+		// A push or pull stores the synced commit. Keep the unit tests away from the settings table.
+		vi.spyOn(preferencesService, 'setLastSyncedCommit').mockResolvedValue(undefined);
 		vi.spyOn(sourceControlService, 'sanityCheck').mockResolvedValue(undefined);
 		// Reset mock implementations
 		mockStatusService.getStatus.mockReset();
@@ -83,9 +86,12 @@ describe('SourceControlService', () => {
 		sourceControlImportService.importCredentialsFromWorkFolder.mockResolvedValue([]);
 	});
 
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
 	describe('pushWorkfolder', () => {
 		it('should push the workfolder', async () => {
-			const mockExportResult = mock<ExportResult>();
 			// Arrange
 			const user = Object.assign(new User(), {
 				role: GLOBAL_ADMIN_ROLE,
@@ -203,30 +209,17 @@ describe('SourceControlService', () => {
 			mockStatusService.getStatus.mockResolvedValueOnce(files);
 
 			// Mock all export and delete methods
-			sourceControlExportService.exportWorkflowsToWorkFolder.mockResolvedValueOnce(
-				mockExportResult,
-			);
+			sourceControlExportService.exportWorkflowsToWorkFolder.mockResolvedValueOnce(undefined);
 			sourceControlExportService.exportCredentialsToWorkFolder.mockResolvedValueOnce({
-				count: 1,
 				missingIds: [],
-				folder: '',
-				files: [],
 			});
-			sourceControlExportService.exportTeamProjectsToWorkFolder.mockResolvedValueOnce(
-				mockExportResult,
-			);
-			sourceControlExportService.exportTagsToWorkFolder.mockResolvedValueOnce(mockExportResult);
-			sourceControlExportService.exportFoldersToWorkFolder.mockResolvedValueOnce(mockExportResult);
-			sourceControlExportService.exportGlobalVariablesToWorkFolder.mockResolvedValueOnce(
-				mockExportResult,
-			);
-			sourceControlExportService.exportDataTablesToWorkFolder.mockResolvedValueOnce(
-				mockExportResult,
-			);
-			sourceControlExportService.exportFoldersToWorkFolder.mockResolvedValueOnce(mockExportResult);
-			sourceControlExportService.exportGlobalVariablesToWorkFolder.mockResolvedValueOnce(
-				mockExportResult,
-			);
+			sourceControlExportService.exportTeamProjectsToWorkFolder.mockResolvedValueOnce(undefined);
+			sourceControlExportService.exportTagsToWorkFolder.mockResolvedValueOnce(undefined);
+			sourceControlExportService.exportFoldersToWorkFolder.mockResolvedValueOnce(undefined);
+			sourceControlExportService.exportGlobalVariablesToWorkFolder.mockResolvedValueOnce(undefined);
+			sourceControlExportService.exportDataTablesToWorkFolder.mockResolvedValueOnce(undefined);
+			sourceControlExportService.exportFoldersToWorkFolder.mockResolvedValueOnce(undefined);
+			sourceControlExportService.exportGlobalVariablesToWorkFolder.mockResolvedValueOnce(undefined);
 			sourceControlExportService.rmFilesFromExportFolder.mockResolvedValueOnce(new Set());
 
 			(isContainedWithin as Mock).mockReturnValue(true);
@@ -308,7 +301,7 @@ describe('SourceControlService', () => {
 			// ARRANGE
 			// The status service authorizes only the caller's own resource, with the
 			// server-derived path and status.
-			const user = mock<User>();
+			const person = new Person();
 			const now = new Date().toISOString();
 			const authorizedResource: SourceControlledFile = {
 				id: 'authorized-wf',
@@ -323,10 +316,7 @@ describe('SourceControlService', () => {
 
 			mockStatusService.getStatus.mockResolvedValueOnce([authorizedResource]);
 			sourceControlExportService.exportCredentialsToWorkFolder.mockResolvedValueOnce({
-				count: 0,
 				missingIds: [],
-				folder: '',
-				files: [],
 			});
 			(isContainedWithin as Mock).mockReturnValue(true);
 			gitService.push.mockResolvedValueOnce(mock<PushResult>());
@@ -337,7 +327,7 @@ describe('SourceControlService', () => {
 			// ACT
 			// The caller pairs an authorized (id, type) with another resource's file path
 			// and flips the status to 'deleted'. Both must be ignored.
-			await sourceControlService.pushWorkfolder(user, {
+			await sourceControlService.pushWorkfolder(person, {
 				fileNames: [
 					{
 						id: 'authorized-wf',
@@ -463,7 +453,7 @@ describe('SourceControlService', () => {
 
 		it('should include the tags file even if not explicitly specified', async () => {
 			// ARRANGE
-			const user = mock<User>();
+			const person = new Person();
 			const mockFile: SourceControlledFile = {
 				file: 'some-workflow.json',
 				id: 'test',
@@ -477,10 +467,7 @@ describe('SourceControlService', () => {
 
 			mockStatusService.getStatus.mockResolvedValueOnce([mockFile]);
 			sourceControlExportService.exportCredentialsToWorkFolder.mockResolvedValueOnce({
-				count: 0,
 				missingIds: [],
-				folder: '',
-				files: [],
 			});
 			eventService.emit.mockReturnValueOnce(true);
 
@@ -493,7 +480,7 @@ describe('SourceControlService', () => {
 			const expectedFilePath = `${preferencesService.gitFolder}/some-workflow.json`;
 
 			// ACT
-			const result = await sourceControlService.pushWorkfolder(user, {
+			const result = await sourceControlService.pushWorkfolder(person, {
 				fileNames: [mockFile],
 				commitMessage: 'A commit message',
 			});
@@ -553,7 +540,7 @@ describe('SourceControlService', () => {
 
 		it('should reset branch to origin/branch when push fails after commit', async () => {
 			// ARRANGE
-			const user = mock<User>();
+			const person = new Person();
 			const mockFile: SourceControlledFile = {
 				file: 'workflow-1.json',
 				id: 'wf-1',
@@ -567,10 +554,7 @@ describe('SourceControlService', () => {
 
 			mockStatusService.getStatus.mockResolvedValueOnce([mockFile]);
 			sourceControlExportService.exportCredentialsToWorkFolder.mockResolvedValueOnce({
-				count: 0,
 				missingIds: [],
-				folder: '',
-				files: [],
 			});
 
 			(isContainedWithin as Mock).mockReturnValue(true);
@@ -582,7 +566,7 @@ describe('SourceControlService', () => {
 
 			// ACT & ASSERT
 			await expect(
-				sourceControlService.pushWorkfolder(user, {
+				sourceControlService.pushWorkfolder(person, {
 					fileNames: [mockFile],
 					commitMessage: 'Test commit',
 				}),
@@ -602,7 +586,7 @@ describe('SourceControlService', () => {
 
 		it('should reset branch to HEAD when commit fails', async () => {
 			// ARRANGE
-			const user = mock<User>();
+			const person = new Person();
 			const mockFile: SourceControlledFile = {
 				file: 'workflow-1.json',
 				id: 'wf-1',
@@ -616,10 +600,7 @@ describe('SourceControlService', () => {
 
 			mockStatusService.getStatus.mockResolvedValueOnce([mockFile]);
 			sourceControlExportService.exportCredentialsToWorkFolder.mockResolvedValueOnce({
-				count: 0,
 				missingIds: [],
-				folder: '',
-				files: [],
 			});
 
 			(isContainedWithin as Mock).mockReturnValue(true);
@@ -630,7 +611,7 @@ describe('SourceControlService', () => {
 
 			// ACT & ASSERT
 			await expect(
-				sourceControlService.pushWorkfolder(user, {
+				sourceControlService.pushWorkfolder(person, {
 					fileNames: [mockFile],
 					commitMessage: 'Test commit',
 				}),
@@ -643,6 +624,275 @@ describe('SourceControlService', () => {
 
 			// Verify resetBranch was called with HEAD (no commit to undo)
 			expect(gitService.resetBranch).toHaveBeenCalledWith({ hard: true, target: 'HEAD' });
+		});
+
+		describe('remote ahead check', () => {
+			const user = mock<User>();
+			const conflictingWorkflow: SourceControlledFile = {
+				id: 'wf-1',
+				name: 'Workflow 1',
+				type: 'workflow',
+				status: 'modified',
+				location: 'local',
+				conflict: true,
+				file: 'workflows/wf-1.json',
+				updatedAt: new Date().toISOString(),
+			};
+
+			// The check runs after the status, so a rejected push still needs one.
+			const arrangeStatusOnly = () => {
+				mockStatusService.getStatus.mockResolvedValueOnce([conflictingWorkflow]);
+				(isContainedWithin as Mock).mockReturnValue(true);
+			};
+
+			const arrangePushableStatus = () => {
+				mockStatusService.getStatus.mockResolvedValueOnce([conflictingWorkflow]);
+				(isContainedWithin as Mock).mockReturnValue(true);
+				sourceControlExportService.rmFilesFromExportFolder.mockResolvedValueOnce(new Set());
+				sourceControlExportService.exportWorkflowsToWorkFolder.mockResolvedValueOnce(undefined);
+				sourceControlExportService.exportCredentialsToWorkFolder.mockResolvedValueOnce({
+					missingIds: [],
+				});
+				sourceControlExportService.exportTeamProjectsToWorkFolder.mockResolvedValueOnce(undefined);
+				sourceControlExportService.exportTagsToWorkFolder.mockResolvedValueOnce(undefined);
+				gitService.push.mockResolvedValueOnce(mock<PushResult>());
+			};
+
+			it('rejects the push before any export or commit when the remote is ahead', async () => {
+				arrangeStatusOnly();
+				gitService.isRemoteAhead.mockResolvedValueOnce(true);
+
+				await expect(
+					sourceControlService.pushWorkfolder(user, {
+						fileNames: [{ id: 'wf-1', type: 'workflow' }],
+						acceptConflicts: true,
+					}),
+				).rejects.toBeInstanceOf(SourceControlRemoteAheadError);
+
+				expect(gitService.fetch).toHaveBeenCalled();
+				expect(sourceControlExportService.exportWorkflowsToWorkFolder).not.toHaveBeenCalled();
+				expect(gitService.commit).not.toHaveBeenCalled();
+				expect(gitService.push).not.toHaveBeenCalled();
+			});
+
+			it('checks the remote after the status, which fast-forwards the work folder', async () => {
+				const callOrder: string[] = [];
+				mockStatusService.getStatus.mockImplementationOnce(async () => {
+					callOrder.push('status');
+					return [conflictingWorkflow];
+				});
+				(isContainedWithin as Mock).mockReturnValue(true);
+				gitService.isRemoteAhead.mockImplementationOnce(async () => {
+					callOrder.push('check');
+					return true;
+				});
+
+				await expect(
+					sourceControlService.pushWorkfolder(user, {
+						fileNames: [{ id: 'wf-1', type: 'workflow' }],
+						acceptConflicts: true,
+					}),
+				).rejects.toBeInstanceOf(SourceControlRemoteAheadError);
+
+				expect(callOrder).toEqual(['status', 'check']);
+			});
+
+			it('skips the check and pushes with force when `force` is set', async () => {
+				arrangePushableStatus();
+
+				await sourceControlService.pushWorkfolder(user, {
+					fileNames: [{ id: 'wf-1', type: 'workflow' }],
+					force: true,
+				});
+
+				expect(gitService.isRemoteAhead).not.toHaveBeenCalled();
+				expect(gitService.push).toHaveBeenCalledWith(expect.objectContaining({ force: true }));
+			});
+
+			it('pushes conflicting files without a forced push when `acceptConflicts` is set', async () => {
+				gitService.isRemoteAhead.mockResolvedValueOnce(false);
+				arrangePushableStatus();
+
+				const result = await sourceControlService.pushWorkfolder(user, {
+					fileNames: [{ id: 'wf-1', type: 'workflow' }],
+					acceptConflicts: true,
+				});
+
+				expect(result.statusCode).toBe(200);
+				expect(gitService.push).toHaveBeenCalledWith(expect.objectContaining({ force: false }));
+			});
+
+			describe('last synced commit', () => {
+				const syncedSha = 'a'.repeat(40);
+
+				it('compares the remote with the stored commit', async () => {
+					arrangeStatusOnly();
+					vi.spyOn(preferencesService, 'getLastSyncedCommit').mockResolvedValue(syncedSha);
+					gitService.isRemoteAhead.mockResolvedValueOnce(true);
+
+					await expect(
+						sourceControlService.pushWorkfolder(user, {
+							fileNames: [{ id: 'wf-1', type: 'workflow' }],
+							acceptConflicts: true,
+						}),
+					).rejects.toBeInstanceOf(SourceControlRemoteAheadError);
+
+					expect(gitService.isRemoteAhead).toHaveBeenCalledWith(expect.any(String), syncedSha);
+				});
+
+				it('falls back to the local HEAD when no commit is stored', async () => {
+					arrangeStatusOnly();
+					gitService.isRemoteAhead.mockResolvedValueOnce(true);
+
+					await expect(
+						sourceControlService.pushWorkfolder(user, {
+							fileNames: [{ id: 'wf-1', type: 'workflow' }],
+							acceptConflicts: true,
+						}),
+					).rejects.toBeInstanceOf(SourceControlRemoteAheadError);
+
+					expect(gitService.isRemoteAhead).toHaveBeenCalledWith(expect.any(String), undefined);
+				});
+
+				it('refuses the push when the stored commit cannot be read', async () => {
+					arrangePushableStatus();
+					vi.spyOn(preferencesService, 'getLastSyncedCommit').mockRejectedValue(
+						new Error('db down'),
+					);
+
+					await expect(
+						sourceControlService.pushWorkfolder(user, {
+							fileNames: [{ id: 'wf-1', type: 'workflow' }],
+							acceptConflicts: true,
+						}),
+					).rejects.toThrow('db down');
+
+					expect(gitService.isRemoteAhead).not.toHaveBeenCalled();
+					expect(sourceControlExportService.exportWorkflowsToWorkFolder).not.toHaveBeenCalled();
+					expect(gitService.push).not.toHaveBeenCalled();
+				});
+
+				it('stores the pushed commit after a successful push', async () => {
+					gitService.isRemoteAhead.mockResolvedValueOnce(false);
+					gitService.getHeadCommit.mockResolvedValueOnce('pushed-sha');
+					arrangePushableStatus();
+
+					await sourceControlService.pushWorkfolder(user, {
+						fileNames: [{ id: 'wf-1', type: 'workflow' }],
+						acceptConflicts: true,
+					});
+
+					expect(preferencesService.setLastSyncedCommit).toHaveBeenCalledWith('pushed-sha');
+				});
+
+				it('does not fail a successful push when storing the commit fails', async () => {
+					gitService.isRemoteAhead.mockResolvedValueOnce(false);
+					gitService.getHeadCommit.mockResolvedValueOnce('pushed-sha');
+					vi.spyOn(preferencesService, 'setLastSyncedCommit').mockRejectedValue(
+						new Error('db down'),
+					);
+					arrangePushableStatus();
+
+					const result = await sourceControlService.pushWorkfolder(user, {
+						fileNames: [{ id: 'wf-1', type: 'workflow' }],
+						acceptConflicts: true,
+					});
+
+					expect(result.statusCode).toBe(200);
+					expect(gitService.resetBranch).not.toHaveBeenCalledWith(
+						expect.objectContaining({ target: expect.stringContaining('origin/') }),
+					);
+				});
+
+				it('does not store a commit when the push is rejected', async () => {
+					gitService.isRemoteAhead.mockResolvedValueOnce(false);
+					gitService.getHeadCommit.mockResolvedValue('head-sha');
+					arrangePushableStatus();
+					gitService.push.mockReset();
+					gitService.push.mockRejectedValueOnce(new Error('rejected'));
+
+					await expect(
+						sourceControlService.pushWorkfolder(user, {
+							fileNames: [{ id: 'wf-1', type: 'workflow' }],
+							acceptConflicts: true,
+						}),
+					).rejects.toThrow('rejected');
+
+					expect(preferencesService.setLastSyncedCommit).not.toHaveBeenCalled();
+				});
+
+				it('reports the remote-ahead error when a commit arrives after the check', async () => {
+					gitService.isRemoteAhead.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+					arrangePushableStatus();
+					gitService.push.mockReset();
+					gitService.push.mockRejectedValueOnce(new Error('non-fast-forward'));
+
+					await expect(
+						sourceControlService.pushWorkfolder(user, {
+							fileNames: [{ id: 'wf-1', type: 'workflow' }],
+							acceptConflicts: true,
+						}),
+					).rejects.toBeInstanceOf(SourceControlRemoteAheadError);
+				});
+
+				it('keeps the push error when the remote is not ahead after the failure', async () => {
+					gitService.isRemoteAhead.mockResolvedValue(false);
+					arrangePushableStatus();
+					gitService.push.mockReset();
+					gitService.push.mockRejectedValueOnce(new Error('auth failed'));
+
+					await expect(
+						sourceControlService.pushWorkfolder(user, {
+							fileNames: [{ id: 'wf-1', type: 'workflow' }],
+							acceptConflicts: true,
+						}),
+					).rejects.toThrow('auth failed');
+				});
+
+				it('keeps the push error when the re-check itself fails', async () => {
+					gitService.isRemoteAhead.mockResolvedValueOnce(false);
+					arrangePushableStatus();
+					gitService.push.mockReset();
+					gitService.push.mockRejectedValueOnce(new Error('network down'));
+					gitService.fetch.mockResolvedValueOnce(undefined as never);
+					gitService.fetch.mockRejectedValueOnce(new Error('fetch failed'));
+
+					await expect(
+						sourceControlService.pushWorkfolder(user, {
+							fileNames: [{ id: 'wf-1', type: 'workflow' }],
+							acceptConflicts: true,
+						}),
+					).rejects.toThrow('network down');
+				});
+
+				it('does not re-check after a failed forced push', async () => {
+					arrangePushableStatus();
+					gitService.push.mockReset();
+					gitService.push.mockRejectedValueOnce(new Error('forced push failed'));
+
+					await expect(
+						sourceControlService.pushWorkfolder(user, {
+							fileNames: [{ id: 'wf-1', type: 'workflow' }],
+							force: true,
+						}),
+					).rejects.toThrow('forced push failed');
+
+					expect(gitService.isRemoteAhead).not.toHaveBeenCalled();
+				});
+			});
+
+			it('returns the file conflict response when neither flag is set', async () => {
+				gitService.isRemoteAhead.mockResolvedValueOnce(false);
+				mockStatusService.getStatus.mockResolvedValueOnce([conflictingWorkflow]);
+				(isContainedWithin as Mock).mockReturnValue(true);
+
+				const result = await sourceControlService.pushWorkfolder(user, {
+					fileNames: [{ id: 'wf-1', type: 'workflow' }],
+				});
+
+				expect(result.statusCode).toBe(409);
+				expect(gitService.push).not.toHaveBeenCalled();
+			});
 		});
 	});
 
@@ -681,6 +931,59 @@ describe('SourceControlService', () => {
 					workflowReviewRequestId: 'review-1',
 				},
 			});
+		});
+
+		it('stores the pulled commit after a successful pull', async () => {
+			mockStatusService.getStatus.mockResolvedValueOnce([]);
+			sourceControlImportService.importWorkflowFromWorkFolder.mockResolvedValue([]);
+			gitService.getHeadCommit.mockResolvedValueOnce('pulled-sha');
+
+			await sourceControlService.pullWorkfolder(mock<User>({ id: 'user-1' }), {
+				force: true,
+				autoPublish: 'none',
+			});
+
+			expect(preferencesService.setLastSyncedCommit).toHaveBeenCalledWith('pulled-sha');
+		});
+
+		it('does not store a commit when the pull stops on conflicts', async () => {
+			mockStatusService.getStatus.mockResolvedValueOnce([
+				{
+					id: 'wf-1',
+					name: 'Workflow 1',
+					type: 'workflow',
+					status: 'modified',
+					location: 'remote',
+					conflict: true,
+					file: 'workflows/wf-1.json',
+					updatedAt: new Date().toISOString(),
+				},
+			]);
+
+			const result = await sourceControlService.pullWorkfolder(mock<User>({ id: 'user-1' }), {
+				force: false,
+				autoPublish: 'none',
+			});
+
+			expect(result.statusCode).toBe(409);
+			expect(preferencesService.setLastSyncedCommit).not.toHaveBeenCalled();
+		});
+
+		it('passes the public API client to the pull status check', async () => {
+			const user = mock<User>({ id: 'user-1' });
+			mockStatusService.getStatus.mockResolvedValueOnce([]);
+			sourceControlImportService.importWorkflowFromWorkFolder.mockResolvedValue([]);
+
+			await sourceControlService.pullWorkfolder(
+				user,
+				{ force: true, autoPublish: 'none' },
+				'other',
+			);
+
+			expect(mockStatusService.getStatus).toHaveBeenCalledWith(
+				user,
+				expect.objectContaining({ direction: 'pull', publicApi: 'other' }),
+			);
 		});
 
 		it('does not run the policy preview, because the import enforces on its own', async () => {
@@ -1241,6 +1544,7 @@ describe('SourceControlService', () => {
 		beforeEach(() => {
 			// Common mock setup
 			preferencesService.setPreferences = vi.fn().mockResolvedValue(undefined);
+			preferencesService.clearLastSyncedCommit = vi.fn().mockResolvedValue(undefined);
 			sourceControlExportService.deleteRepositoryFolder.mockResolvedValue(undefined);
 			preferencesService.deleteHttpsCredentials = vi.fn().mockResolvedValue(undefined);
 			preferencesService.deleteKeyPair = vi.fn().mockResolvedValue(undefined);
@@ -1269,6 +1573,7 @@ describe('SourceControlService', () => {
 				branchColor: SOURCE_CONTROL_DEFAULT_BRANCH_COLOR,
 				connectionType: 'https',
 			});
+			expect(preferencesService.clearLastSyncedCommit).toHaveBeenCalled();
 			expect(result).toEqual(preferencesService.sourceControlPreferences);
 		});
 
@@ -1545,6 +1850,81 @@ describe('SourceControlService', () => {
 			expect(gitService.fetch).toHaveBeenCalledTimes(2);
 			expect(result).toEqual({ branches: ['main'], currentBranch: 'main' });
 		});
+
+		it('marks the instance as v1 on the first connect, also without a matching branch', async () => {
+			preferencesService.isSourceControlConnected = vi.fn().mockReturnValue(false);
+			gitService.getBranches.mockResolvedValue({ branches: ['develop'], currentBranch: '' });
+
+			await sourceControlService.initializeRepository(
+				{ branchName: 'main', repositoryUrl: 'git@github.com:test/repo.git' } as any,
+				mock<User>(),
+			);
+
+			expect(preferencesService.setPreferences).toHaveBeenCalledWith({
+				branchName: '',
+				connected: true,
+				environmentsVersion: 'v1',
+			});
+		});
+
+		it('keeps the version when a connected repository initializes again', async () => {
+			preferencesService.isSourceControlConnected = vi.fn().mockReturnValue(true);
+			gitService.getBranches.mockResolvedValue({ branches: ['main'], currentBranch: 'main' });
+
+			await sourceControlService.initializeRepository(
+				{ branchName: 'main', repositoryUrl: 'git@github.com:test/repo.git' } as any,
+				mock<User>(),
+			);
+
+			expect(preferencesService.setPreferences).toHaveBeenCalledWith({
+				branchName: 'main',
+				connected: true,
+			});
+		});
+	});
+
+	describe('setBranch', () => {
+		let setPreferencesSpy: MockInstance<typeof preferencesService.setPreferences>;
+
+		beforeEach(() => {
+			gitService.setBranch.mockResolvedValue({ branches: ['main'], currentBranch: 'main' });
+			setPreferencesSpy = vi
+				.spyOn(preferencesService, 'setPreferences')
+				.mockResolvedValue(preferencesService.getPreferences());
+			vi.spyOn(preferencesService, 'clearLastSyncedCommit').mockResolvedValue(undefined);
+		});
+
+		afterEach(() => {
+			setPreferencesSpy.mockRestore();
+		});
+
+		it('persists the branch preference only after the checkout succeeded', async () => {
+			await sourceControlService.setBranch('feature-branch');
+
+			expect(gitService.setBranch).toHaveBeenCalledWith('feature-branch');
+			expect(setPreferencesSpy).toHaveBeenCalledWith({
+				branchName: 'feature-branch',
+				connected: true,
+			});
+			// The stored commit belongs to the previous branch.
+			expect(preferencesService.clearLastSyncedCommit).toHaveBeenCalled();
+			// The checkout must happen before the preference write is persisted.
+			expect(gitService.setBranch.mock.invocationCallOrder[0]).toBeLessThan(
+				setPreferencesSpy.mock.invocationCallOrder[0],
+			);
+		});
+
+		it('does not persist the branch preference when the checkout fails', async () => {
+			gitService.setBranch.mockRejectedValue(
+				new Error("fatal: Couldn't find remote ref refs/remotes/origin/feature-branch"),
+			);
+
+			await expect(sourceControlService.setBranch('feature-branch')).rejects.toThrow(
+				/feature-branch/,
+			);
+
+			expect(setPreferencesSpy).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('sanityCheck', () => {
@@ -1636,7 +2016,6 @@ describe('SourceControlService', () => {
 			sourceControlExportService.exportWorkflowsToWorkFolder.mockImplementation(async () => {
 				signalExportStarted();
 				await exportGate;
-				return mock<ExportResult>();
 			});
 			return { exportStarted, releaseExport };
 		};
@@ -1647,15 +2026,10 @@ describe('SourceControlService', () => {
 			gitService.push.mockResolvedValue(mock<PushResult>());
 			sourceControlExportService.rmFilesFromExportFolder.mockResolvedValue(new Set());
 			sourceControlExportService.exportCredentialsToWorkFolder.mockResolvedValue({
-				count: 0,
 				missingIds: [],
-				folder: '',
-				files: [],
 			});
-			sourceControlExportService.exportTeamProjectsToWorkFolder.mockResolvedValue(
-				mock<ExportResult>(),
-			);
-			sourceControlExportService.exportTagsToWorkFolder.mockResolvedValue(mock<ExportResult>());
+			sourceControlExportService.exportTeamProjectsToWorkFolder.mockResolvedValue(undefined);
+			sourceControlExportService.exportTagsToWorkFolder.mockResolvedValue(undefined);
 		};
 
 		it('queues a reset behind an in-flight push and never resets the work tree mid-push', async () => {
@@ -1757,9 +2131,7 @@ describe('SourceControlService', () => {
 			// ARRANGE
 			arrangeSuccessfulPushMocks();
 			mockStatusService.getStatus.mockResolvedValue([workflowFile]);
-			sourceControlExportService.exportWorkflowsToWorkFolder.mockResolvedValue(
-				mock<ExportResult>(),
-			);
+			sourceControlExportService.exportWorkflowsToWorkFolder.mockResolvedValue(undefined);
 
 			const callOrder: string[] = [];
 			gitService.setGitUserDetails.mockImplementation(async () => {
@@ -1771,7 +2143,7 @@ describe('SourceControlService', () => {
 				return await Promise.resolve(mock<CommitResult>());
 			});
 
-			const author = Object.assign(new User(), {
+			const author = Object.assign(new Person(), {
 				role: GLOBAL_ADMIN_ROLE,
 				firstName: 'Ada',
 				lastName: 'Lovelace',
@@ -1792,9 +2164,7 @@ describe('SourceControlService', () => {
 			arrangeSuccessfulPushMocks();
 			mockStatusService.getStatus.mockResolvedValue([workflowFile]);
 			gitService.commit.mockResolvedValue(mock<CommitResult>());
-			sourceControlExportService.exportWorkflowsToWorkFolder.mockResolvedValue(
-				mock<ExportResult>(),
-			);
+			sourceControlExportService.exportWorkflowsToWorkFolder.mockResolvedValue(undefined);
 
 			const userWithoutProfile = Object.assign(new User(), {
 				role: GLOBAL_ADMIN_ROLE,
@@ -1807,6 +2177,25 @@ describe('SourceControlService', () => {
 			await sourceControlService.pushWorkfolder(userWithoutProfile, pushOptions);
 
 			// ASSERT: an empty profile must not produce an invalid git identity for the commit.
+			expect(gitService.setGitUserDetails).toHaveBeenCalledWith(
+				SOURCE_CONTROL_DEFAULT_NAME,
+				SOURCE_CONTROL_DEFAULT_EMAIL,
+			);
+		});
+
+		it('uses default author details when a service account pushes', async () => {
+			// ARRANGE
+			arrangeSuccessfulPushMocks();
+			mockStatusService.getStatus.mockResolvedValue([workflowFile]);
+			gitService.commit.mockResolvedValue(mock<CommitResult>());
+			sourceControlExportService.exportWorkflowsToWorkFolder.mockResolvedValue(undefined);
+
+			const serviceAccount = mockServiceAccount({ role: GLOBAL_ADMIN_ROLE });
+
+			// ACT
+			await sourceControlService.pushWorkfolder(serviceAccount, pushOptions);
+
+			// ASSERT
 			expect(gitService.setGitUserDetails).toHaveBeenCalledWith(
 				SOURCE_CONTROL_DEFAULT_NAME,
 				SOURCE_CONTROL_DEFAULT_EMAIL,

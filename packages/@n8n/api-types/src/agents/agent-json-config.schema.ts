@@ -2,6 +2,7 @@ import { z, type ZodError } from 'zod';
 
 import { isDraftAgentConfig } from './agent-config-lifecycle';
 import { AgentIntegrationConfigSchema } from './agent-integration.schema';
+import { AgentApprovalRouteSchema, AgentHitlConfigurationSchema } from './agent-hitl.schema';
 import { AGENT_MODEL_STRING_REGEX } from './model-providers';
 import { AGENT_REASONING_LEVELS } from './reasoning';
 /**
@@ -27,7 +28,7 @@ export const AgentModelSchema = z.string().min(1).regex(
 	 * `@` allows gateway model IDs after the provider (e.g. "openai/@OpenAI/gpt-5-mini")
 	 */
 	AGENT_MODEL_STRING_REGEX,
-	'Model must be "provider/model-name" format (e.g. "anthropic/claude-sonnet-4-5" or "openrouter/amazon/nova-micro-v1")',
+	'Model must be "provider/model-name" format (e.g. "anthropic/claude-sonnet-5-5" or "openrouter/amazon/nova-micro-v1")',
 );
 
 const CredentialIdSchema = z.string().trim();
@@ -50,6 +51,24 @@ const ObservationalMemoryConfigSchema = z.object({
 	renderTokenBudget: z.number().int().min(1).optional(),
 	observationLogTailLimit: z.number().int().min(1).optional(),
 	lockTtlMs: z.number().int().min(0).optional(),
+	windowShares: z
+		.object({
+			// 0 removes the default cap; the model's context window still applies.
+			maxContextWindowTokens: z.number().int().min(0).optional(),
+		})
+		.optional(),
+});
+
+export const EPISODIC_MEMORY_GUIDANCE_MAX_TOPICS = 20;
+export const EPISODIC_MEMORY_GUIDANCE_TOPIC_MAX_LENGTH = 100;
+
+const EpisodicMemoryGuidanceTopicsSchema = z
+	.array(z.string().trim().min(1).max(EPISODIC_MEMORY_GUIDANCE_TOPIC_MAX_LENGTH))
+	.max(EPISODIC_MEMORY_GUIDANCE_MAX_TOPICS);
+
+const EpisodicMemoryGuidanceSchema = z.object({
+	include: EpisodicMemoryGuidanceTopicsSchema.optional(),
+	exclude: EpisodicMemoryGuidanceTopicsSchema.optional(),
 });
 
 const EpisodicMemoryConfigSchema = z.discriminatedUnion('enabled', [
@@ -62,6 +81,7 @@ const EpisodicMemoryConfigSchema = z.discriminatedUnion('enabled', [
 		reflectorModel: MemoryWorkerModelSchema.optional(),
 		topK: z.number().int().min(1).max(100).optional(),
 		maxEntriesPerRun: z.number().int().min(1).max(50).optional(),
+		guidance: EpisodicMemoryGuidanceSchema.optional(),
 	}),
 ]);
 
@@ -120,7 +140,7 @@ export const AgentPersonalisationGradientSchema = z
 	})
 	.strict();
 
-const AgentPersonalisationConfigSchema = z
+export const AgentPersonalisationConfigSchema = z
 	.object({
 		icon: z.string().trim().min(1).max(64),
 		gradient: AgentPersonalisationGradientSchema.default(() => ({
@@ -259,7 +279,7 @@ export const McpServerConfigSchema = z
 			.string()
 			.optional()
 			.describe(
-				'Credential id from agent_builder_ask_credential. Required when authentication is not "none"',
+				'Credential id from setup_credentials(target: "agent"). Required when authentication is not "none"',
 			),
 		metadata: z
 			.object({
@@ -279,6 +299,7 @@ export const McpServerConfigSchema = z
 			.describe(
 				'Optional read/write category permissions with exact-name tool overrides. Omission allows all tools without approval',
 			),
+		approvalRoute: AgentApprovalRouteSchema.optional(),
 		connectionTimeoutMs: z
 			.number()
 			.int()
@@ -358,6 +379,7 @@ export const AgentVectorStoreConfigSchema = z.discriminatedUnion('provider', [
 ]);
 
 const CustomToolJsonConfigSchema = z.object({
+	approvalRoute: AgentApprovalRouteSchema.optional(),
 	type: z.literal('custom'),
 	enabled: z.boolean().optional(),
 	id: z
@@ -395,6 +417,7 @@ export const WorkflowToolInputFieldSchema = z.discriminatedUnion('mode', [
 
 export const WorkflowToolJsonConfigSchema = z
 	.object({
+		approvalRoute: AgentApprovalRouteSchema.optional(),
 		type: z.literal('workflow'),
 		enabled: z.boolean().optional(),
 		workflowId: z.string().min(1).optional().describe("The workflow's stable ID."),
@@ -417,6 +440,7 @@ export const WorkflowToolJsonConfigSchema = z
 
 export const NodeToolJsonConfigSchema = z
 	.object({
+		approvalRoute: AgentApprovalRouteSchema.optional(),
 		type: z.literal('node'),
 		enabled: z.boolean().optional(),
 		name: z.string().min(1),
@@ -454,13 +478,231 @@ export const BudgetGuardrailConfigSchema = z
 	});
 
 /**
+ * PII entity set for `pii` tool guardrails. Mirrors `PIIEntity` in
+ * `@n8n/ai-utilities` (`src/guardrails/checks/pii.ts`) — api-types cannot
+ * depend on that package (it depends on api-types). Keep in sync.
+ */
+export const TOOL_GUARDRAIL_PII_ENTITIES = [
+	// Global
+	'CREDIT_CARD',
+	'CRYPTO',
+	'DATE_TIME',
+	'EMAIL_ADDRESS',
+	'IBAN_CODE',
+	'IP_ADDRESS',
+	'LOCATION',
+	'PHONE_NUMBER',
+	'MEDICAL_LICENSE',
+	// USA
+	'US_BANK_NUMBER',
+	'US_DRIVER_LICENSE',
+	'US_ITIN',
+	'US_PASSPORT',
+	'US_SSN',
+	// UK
+	'UK_NHS',
+	'UK_NINO',
+	// Spain
+	'ES_NIF',
+	'ES_NIE',
+	// Italy
+	'IT_FISCAL_CODE',
+	'IT_DRIVER_LICENSE',
+	'IT_VAT_CODE',
+	'IT_PASSPORT',
+	'IT_IDENTITY_CARD',
+	// Poland
+	'PL_PESEL',
+	// Singapore
+	'SG_NRIC_FIN',
+	'SG_UEN',
+	// Australia
+	'AU_ABN',
+	'AU_ACN',
+	'AU_TFN',
+	'AU_MEDICARE',
+	// India
+	'IN_PAN',
+	'IN_AADHAAR',
+	'IN_VEHICLE_REGISTRATION',
+	'IN_VOTER',
+	'IN_PASSPORT',
+	// Finland
+	'FI_PERSONAL_IDENTITY_CODE',
+] as const;
+
+export type ToolGuardrailPiiEntity = (typeof TOOL_GUARDRAIL_PII_ENTITIES)[number];
+
+/**
+ * A typed ref to a tool configured on the agent, resolving to a runtime tool
+ * name at reconstruction.
+ */
+export const ToolGuardrailToolRefSchema = z.discriminatedUnion('type', [
+	z.object({ type: z.literal('workflow'), workflowId: z.string().min(1) }),
+	z.object({ type: z.literal('node'), name: z.string().min(1) }),
+]);
+
+const toolGuardrailBaseShape = {
+	id: z
+		.string()
+		.min(1)
+		.regex(
+			/^[A-Za-z0-9_-]+$/,
+			'Guardrail id can only contain letters, numbers, hyphens, and underscores',
+		),
+	name: z.string().trim().min(1).optional(),
+	/** When absent, runs at every stage the kind supports (both, for pattern kinds). */
+	stage: z.enum(['before', 'after']).optional(),
+	/** Covers every tool when absent. At least one ref when present. */
+	tools: z.array(ToolGuardrailToolRefSchema).min(1).optional(),
+	/**
+	 * The human-review configuration the `approval` response routes flagged
+	 * content to. Required for `approval`, rejected for every other response.
+	 * Refers to an entry of the agent's `hitlConfigurations`.
+	 */
+	approvalConfigurationId: z.string().min(1).optional(),
+};
+
+const modelToolGuardrailShape = {
+	prompt: z.string().min(1).optional(),
+	threshold: z.number().min(0).max(1).optional(),
+};
+
+export type ToolGuardrailResponse = 'block' | 'redact' | 'approval';
+
+/**
+ * Stage scope per kind: absent `stage` means these stages, so a kind cannot
+ * run outside its scope. Single source for the backend hook builder and the
+ * builder modal presets.
+ */
+export const TOOL_GUARDRAIL_STAGE_SCOPE: Record<
+	AgentToolGuardrailKind,
+	ReadonlyArray<'before' | 'after'>
+> = {
+	keywords: ['before', 'after'],
+	pii: ['before'],
+	secretKeys: ['before'],
+	urls: ['before'],
+	jailbreak: ['after'],
+	nsfw: ['after'],
+	topicalAlignment: ['before', 'after'],
+	workflow: ['before'],
+};
+
+/**
+ * Response presets per kind: the agreed default and the allowed alternatives.
+ * Absent `response` means the kind's default; the schema rejects a response
+ * the kind does not allow.
+ */
+export const TOOL_GUARDRAIL_RESPONSES = {
+	keywords: { default: 'block', allowed: ['block', 'redact', 'approval'] },
+	pii: { default: 'redact', allowed: ['redact', 'block', 'approval'] },
+	secretKeys: { default: 'redact', allowed: ['redact', 'block', 'approval'] },
+	urls: { default: 'block', allowed: ['block', 'redact', 'approval'] },
+	jailbreak: { default: 'block', allowed: ['block', 'approval'] },
+	nsfw: { default: 'block', allowed: ['block', 'approval'] },
+	topicalAlignment: { default: 'block', allowed: ['block', 'approval'] },
+	workflow: { default: 'block', allowed: ['block', 'approval'] },
+} as const;
+
+const toolGuardrailResponseSchema = <K extends keyof typeof TOOL_GUARDRAIL_RESPONSES>(kind: K) =>
+	// Optional: the kind's preset in TOOL_GUARDRAIL_RESPONSES is the default
+	// the runtime and the modal resolve for an absent response.
+	z
+		.enum(TOOL_GUARDRAIL_RESPONSES[kind].allowed)
+		.optional();
+
+/**
+ * A guardrail running before or after the referenced tools. Pattern kinds
+ * run locally; model kinds call a model with an optional prompt and
+ * threshold; the workflow kind runs a check workflow before the call.
+ */
+export const ToolGuardrailConfigSchema = z.discriminatedUnion('kind', [
+	z.object({
+		kind: z.literal('keywords'),
+		...toolGuardrailBaseShape,
+		response: toolGuardrailResponseSchema('keywords'),
+		keywords: z.array(z.string().min(1)).min(1),
+	}),
+	z.object({
+		kind: z.literal('pii'),
+		...toolGuardrailBaseShape,
+		response: toolGuardrailResponseSchema('pii'),
+		type: z.enum(['all', 'selected']),
+		entities: z.array(z.enum(TOOL_GUARDRAIL_PII_ENTITIES)).min(1).optional(),
+	}),
+	z.object({
+		kind: z.literal('secretKeys'),
+		...toolGuardrailBaseShape,
+		response: toolGuardrailResponseSchema('secretKeys'),
+		permissiveness: z.enum(['strict', 'balanced', 'permissive']),
+	}),
+	z.object({
+		kind: z.literal('urls'),
+		...toolGuardrailBaseShape,
+		response: toolGuardrailResponseSchema('urls'),
+		allowedUrls: z.array(z.string().min(1)).optional(),
+		allowedSchemes: z.array(z.string().min(1)).optional(),
+		blockUserinfo: z.boolean().optional(),
+		allowSubdomains: z.boolean().optional(),
+	}),
+	z.object({
+		kind: z.literal('jailbreak'),
+		...toolGuardrailBaseShape,
+		response: toolGuardrailResponseSchema('jailbreak'),
+		...modelToolGuardrailShape,
+	}),
+	z.object({
+		kind: z.literal('nsfw'),
+		...toolGuardrailBaseShape,
+		response: toolGuardrailResponseSchema('nsfw'),
+		...modelToolGuardrailShape,
+	}),
+	z.object({
+		kind: z.literal('topicalAlignment'),
+		...toolGuardrailBaseShape,
+		response: toolGuardrailResponseSchema('topicalAlignment'),
+		...modelToolGuardrailShape,
+	}),
+	z.object({
+		kind: z.literal('workflow'),
+		...toolGuardrailBaseShape,
+		response: toolGuardrailResponseSchema('workflow'),
+		/** The check workflow, run before each covered call. */
+		workflowId: z.string().min(1),
+	}),
+]);
+
+export const AGENT_SANDBOX_EGRESS_POLICIES = ['disabled', 'opt-in', 'opt-out'] as const;
+export type AgentSandboxEgressPolicy = (typeof AGENT_SANDBOX_EGRESS_POLICIES)[number];
+
+/**
+ * Resolves whether outbound internet access is enabled for an Agent sandbox.
+ * The instance policy acts as a hard ceiling when set to `disabled`.
+ */
+export function resolveAgentSandboxEgressEnabled(
+	policy: AgentSandboxEgressPolicy,
+	agentSetting?: boolean,
+): boolean {
+	if (policy === 'disabled') return false;
+	if (policy === 'opt-in') return agentSetting === true;
+	return agentSetting !== false;
+}
+
+export const AGENT_DESCRIPTION_MAX_LENGTH = 512;
+
+/**
  * Unrefined agent config object shape. Use for schema derivation only
  * (`.extend`, `.pick`, `.partial`, `.shape`) — validate with
  * {@link AgentJsonConfigSchema} instead.
  */
-export const AGENT_DESCRIPTION_MAX_LENGTH = 512;
-
 export const AgentJsonConfigBaseSchema = z.object({
+	hitlConfigurations: z
+		.array(AgentHitlConfigurationSchema)
+		.refine((entries) => new Set(entries.map(({ id }) => id)).size === entries.length, {
+			message: 'Human review IDs must be unique',
+		})
+		.optional(),
 	name: z.string().min(1).max(128),
 	/** An empty string is a deliberate clear of a previously stored value. */
 	description: z.string().trim().max(AGENT_DESCRIPTION_MAX_LENGTH).optional(),
@@ -532,6 +774,12 @@ export const AgentJsonConfigBaseSchema = z.object({
 	config: z
 		.object({
 			reasoning: z.enum(AGENT_REASONING_LEVELS).optional(),
+			responsesApiEnabled: z
+				.boolean()
+				.optional()
+				.describe(
+					'Microsoft Foundry only. When true, call the deployment on the Responses API. Leave unset for Chat Completions. Ignored unless the model is azure-openai and not a Claude deployment.',
+				),
 			promptCaching: PromptCachingConfigSchema.optional(),
 			webSearch: WebSearchConfigSchema.optional(),
 			toolCallConcurrency: z.number().int().min(1).max(100).optional(),
@@ -544,14 +792,115 @@ export const AgentJsonConfigBaseSchema = z.object({
 				.describe(
 					'Maximum number of agent loop iterations per run. Do not set unless the user explicitly asks.',
 				),
+			sandboxEgress: z
+				.boolean()
+				.optional()
+				.describe(
+					'Whether the agent sandbox can access the public internet. Do not set unless the user explicitly asks.',
+				),
 			guardrails: z
 				.object({
 					budget: BudgetGuardrailConfigSchema.optional(),
+					tools: z
+						.array(ToolGuardrailConfigSchema)
+						.superRefine((guardrails, ctx) => {
+							const seen = new Set<string>();
+							for (let index = 0; index < guardrails.length; index++) {
+								const guardrail = guardrails[index];
+								if (seen.has(guardrail.id)) {
+									ctx.addIssue({
+										code: z.ZodIssueCode.custom,
+										path: [index, 'id'],
+										message: `Duplicate tool guardrail id: "${guardrail.id}"`,
+									});
+								}
+								seen.add(guardrail.id);
+								if (
+									guardrail.kind === 'pii' &&
+									guardrail.type === 'selected' &&
+									!guardrail.entities?.length
+								) {
+									ctx.addIssue({
+										code: z.ZodIssueCode.custom,
+										path: [index, 'entities'],
+										message: 'Select at least one PII entity or set type to "all"',
+									});
+								}
+								// The workflow kind registers before-only, so an
+								// after-stage check workflow cannot run: reject the
+								// config instead of silently dropping the hook. Every
+								// other kind honors an explicit stage, so an older
+								// config saved with one stays valid.
+								if (guardrail.kind === 'workflow' && guardrail.stage === 'after') {
+									ctx.addIssue({
+										code: z.ZodIssueCode.custom,
+										path: [index, 'stage'],
+										message: 'A workflow guardrail cannot run after a tool call',
+									});
+								}
+								// The approval response routes flagged content to a
+								// human-review configuration; no other response has
+								// anywhere to route it to.
+								if (guardrail.response === 'approval' && !guardrail.approvalConfigurationId) {
+									ctx.addIssue({
+										code: z.ZodIssueCode.custom,
+										path: [index, 'approvalConfigurationId'],
+										message: 'Send to review requires a human-review configuration',
+									});
+								}
+								if (guardrail.response !== 'approval' && guardrail.approvalConfigurationId) {
+									ctx.addIssue({
+										code: z.ZodIssueCode.custom,
+										path: [index, 'approvalConfigurationId'],
+										message: 'A human-review configuration only applies to send to review',
+									});
+								}
+							}
+						})
+						.optional(),
 				})
 				.optional(),
 		})
 		.optional(),
 });
+
+/**
+ * An approval-response guardrail routes through a human-review configuration of
+ * the same agent, so the referenced id must exist on the document and the
+ * configuration must be able to receive the flagged content. Shared by
+ * the draft and runnable schemas: a runnable or sub-agent config must not
+ * carry a dangling reference either.
+ */
+function checkApprovalConfigurationReferences(
+	config: z.infer<typeof AgentJsonConfigBaseSchema>,
+	ctx: z.RefinementCtx,
+): void {
+	const configurations = new Map(
+		(config.hitlConfigurations ?? []).map((entry) => [entry.id, entry]),
+	);
+	for (const [index, guardrail] of (config.config?.guardrails?.tools ?? []).entries()) {
+		if (!guardrail.approvalConfigurationId) continue;
+		const configuration = configurations.get(guardrail.approvalConfigurationId);
+		if (!configuration) {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				path: ['config', 'guardrails', 'tools', index, 'approvalConfigurationId'],
+				message: 'Select a human-review configuration of this agent',
+			});
+			continue;
+		}
+		// A channel destination has no notify-only delivery, so an approval
+		// routed there would neither block, redact, nor notify.
+		if (configuration.method === 'channel') {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				path: ['config', 'guardrails', 'tools', index, 'approvalConfigurationId'],
+				message:
+					'Send to review requires a workflow review; a channel review cannot receive guardrail flags',
+			});
+		}
+	}
+}
 
 export const AgentJsonConfigSchema = AgentJsonConfigBaseSchema.superRefine((config, ctx) => {
 	if (config.credential?.trim() && isDraftAgentConfig(config)) {
@@ -561,6 +910,7 @@ export const AgentJsonConfigSchema = AgentJsonConfigBaseSchema.superRefine((conf
 			message: 'A credential requires a model to be set',
 		});
 	}
+	checkApprovalConfigurationReferences(config, ctx);
 });
 
 export const RunnableAgentJsonConfigSchema = AgentJsonConfigBaseSchema.extend({
@@ -568,7 +918,7 @@ export const RunnableAgentJsonConfigSchema = AgentJsonConfigBaseSchema.extend({
 	credential: z.string().refine((value) => value.trim().length > 0, {
 		message: 'Credential is required',
 	}),
-});
+}).superRefine(checkApprovalConfigurationReferences);
 
 export type AgentJsonConfig = z.infer<typeof AgentJsonConfigSchema>;
 
@@ -576,7 +926,7 @@ declare const storedSkillRefsBrand: unique symbol;
 
 /**
  * Opaque type of the legacy `skills` key in a stored config. Nothing reads
- * or writes this key: the skill refs live in the skills hub tables. The data
+ * or writes this key: the skill refs live in the skill tables. The data
  * migration removes the key from stored configs.
  */
 export interface OpaqueStoredSkillRefs {
@@ -596,6 +946,9 @@ export type StoredAgentConfig = Omit<AgentJsonConfig, 'skills'> & {
 	readonly skills?: OpaqueStoredSkillRefs;
 };
 export type BudgetGuardrailConfig = z.infer<typeof BudgetGuardrailConfigSchema>;
+export type AgentToolGuardrailToolRef = z.infer<typeof ToolGuardrailToolRefSchema>;
+export type AgentToolGuardrailConfig = z.infer<typeof ToolGuardrailConfigSchema>;
+export type AgentToolGuardrailKind = AgentToolGuardrailConfig['kind'];
 
 /** In-memory monthly spend for one agent. This process only. */
 export interface AgentBudgetSpend {
@@ -670,6 +1023,51 @@ export function findVectorStoreToolNameCollisions(
 	return config.vectorStores
 		.map((store) => `search_${store.name.replace(/-/g, '_')}`)
 		.filter((toolName) => toolNames.has(toolName));
+}
+
+export interface ToolGuardrailRefIssue {
+	guardrailIndex: number;
+	toolIndex: number;
+	ref: AgentToolGuardrailToolRef;
+}
+
+/**
+ * Flags tool guardrail refs that point at no configured tool. Disabled tools
+ * still count as configured: a disabled tool keeps its guardrail. A workflow
+ * tool without a `workflowId` (legacy name-only configs) matches no
+ * `workflow` ref. Draft save tolerates dangling refs; the validation service
+ * surfaces them at publish and run.
+ */
+export function findToolGuardrailRefIssues(
+	config: Pick<AgentJsonConfig, 'config' | 'tools'>,
+): ToolGuardrailRefIssue[] {
+	const guardrails = config.config?.guardrails?.tools;
+	if (!guardrails?.length) return [];
+
+	const workflowIds = new Set<string>();
+	const nodeNames = new Set<string>();
+	for (const tool of config.tools ?? []) {
+		if (tool.type === 'workflow' && tool.workflowId !== undefined) {
+			workflowIds.add(tool.workflowId);
+		} else if (tool.type === 'node') {
+			nodeNames.add(tool.name);
+		}
+	}
+
+	const issues: ToolGuardrailRefIssue[] = [];
+	for (let guardrailIndex = 0; guardrailIndex < guardrails.length; guardrailIndex++) {
+		const refs = guardrails[guardrailIndex].tools;
+		// A guardrail without `tools` covers every tool, so it has no refs to dangle.
+		if (!refs) continue;
+		for (let toolIndex = 0; toolIndex < refs.length; toolIndex++) {
+			const ref = refs[toolIndex];
+			const matches =
+				(ref.type === 'workflow' && workflowIds.has(ref.workflowId)) ||
+				(ref.type === 'node' && nodeNames.has(ref.name));
+			if (!matches) issues.push({ guardrailIndex, toolIndex, ref });
+		}
+	}
+	return issues;
 }
 
 export function formatZodErrors(error: ZodError): ConfigValidationError[] {

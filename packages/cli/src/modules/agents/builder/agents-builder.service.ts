@@ -1,9 +1,8 @@
 import type { BuiltTool, CredentialProvider } from '@n8n/agents';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { ForbiddenError } from '@n8n/errors';
+import { ForbiddenError, UnexpectedError, UserError } from '@n8n/errors';
 import type { Scope } from '@n8n/permissions';
-import { UnexpectedError, UserError } from 'n8n-workflow';
 
 import { CredentialsService } from '@/credentials/credentials.service';
 import { userHasScopes } from '@/permissions.ee/check-access';
@@ -75,13 +74,41 @@ export class AgentsBuilderService {
 		);
 	}
 
+	/**
+	 * Whether the user may build agents in the project: creating a new one or
+	 * editing an existing one. The orchestrator gets no builder tools without
+	 * this, so it answers that it cannot build instead of failing per tool call.
+	 */
+	async canUseBuilder(user: User, projectId: string): Promise<boolean> {
+		return (
+			(await userHasScopes(user, ['agent:create'], false, { projectId })) ||
+			(await userHasScopes(user, ['agent:update'], false, { projectId }))
+		);
+	}
+
 	getRuntimeSkills() {
 		return getBuilderRuntimeSkills();
 	}
 
 	async getSessionContext(user: User, projectId: string, agentId: string): Promise<string> {
 		await this.assertAccess(user, projectId, ['agent:read']);
-		return await buildBuilderSessionContext(projectId, agentId);
+		return buildBuilderSessionContext(projectId, agentId);
+	}
+
+	async getCredentialDefaults(user: User, projectId: string, agentId: string) {
+		await this.assertAccess(user, projectId, ['agent:read']);
+		return await this.tools.getCredentialDefaults(agentId, projectId);
+	}
+
+	/** The credentials that setup can offer for the agent. See `AgentsBuilderToolsService.listSetupCredentials`. */
+	async listSetupCredentials(
+		user: User,
+		projectId: string,
+		credentialProvider: CredentialProvider,
+		credentialType?: string,
+	) {
+		await this.assertAccess(user, projectId, ['agent:read']);
+		return await this.tools.listSetupCredentials(credentialProvider, user, credentialType);
 	}
 
 	createCredentialProvider(
@@ -108,6 +135,7 @@ export class AgentsBuilderService {
 			credentialProviderFor(agentId),
 			'publish',
 			{ skillRefs },
+			user,
 		);
 		const config = agent.schema ? toAgentDocument(agent.schema, skillRefs) : null;
 		return {

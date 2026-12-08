@@ -5,7 +5,12 @@ import type {
 	CredentialProvider,
 	StreamChunk,
 } from '@n8n/agents';
-import type { AgentJsonConfig, AgentSkill, BudgetGuardrailConfig } from '@n8n/api-types';
+import type {
+	AgentJsonConfig,
+	AgentSkill,
+	AgentToolGuardrailConfig,
+	BudgetGuardrailConfig,
+} from '@n8n/api-types';
 import {
 	AGENT_WORKFLOW_TRIGGER_TYPE,
 	formatAgentConfigZodError,
@@ -14,30 +19,37 @@ import {
 	sanitizeAgentSkillBodies,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { AiConfig } from '@n8n/config';
+import { AiConfig, AgentsConfig, isHumanReviewEnabled } from '@n8n/config';
+import { AGENT_APPROVAL_MODULE } from '@n8n/constants';
 import { Service } from '@n8n/di';
 import { context } from '@opentelemetry/api';
+import type { LanguageModel } from 'ai';
 import type { JSONSchema7 } from 'json-schema';
 import {
-	OperationalError,
+	jsonParse,
+	effectiveRedactionChannels,
 	type ExecuteAgentData,
 	type ExecuteAgentWorkflowContext,
 	type InlineAgentPayload,
-	UserError,
 } from 'n8n-workflow';
+import { OperationalError, UserError } from '@n8n/errors';
+import { ensureError } from '@n8n/utils/errors/ensure-error';
 
 import { CredentialsService } from '@/credentials/credentials.service';
-import type { AgentRunTelemetryType } from '@/interfaces';
 import { ExecutionLevelTracer } from '@/modules/otel/execution-level-tracer';
-import { Telemetry } from '@/telemetry';
 
 import type { StartExecutionParams } from './agent-execution.service';
 import { AgentRunTracingService } from './agent-run-tracing.service';
+import type { AgentRunTelemetryType } from './agent-telemetry.types';
+import { AgentUsageTelemetryService } from './agent-usage-telemetry.service';
 import type {
 	AgentRuntimeInstrumentation,
 	PrepareWorkflowAgentForEval,
 } from './evaluation/agent-evaluation.contracts';
-import { AgentRuntimeReconstructionService } from './agent-runtime-reconstruction.service';
+import {
+	AgentRuntimeReconstructionService,
+	type ReconstructedAgentRuntime,
+} from './agent-runtime-reconstruction.service';
 import { AgentsSettingsService } from './agents-settings.service';
 import { AgentSkillRefsService } from './agent-skill-refs.service';
 import {
@@ -50,14 +62,21 @@ import {
 	buildAgentTurnMetrics,
 } from './agent-telemetry';
 import { AgentTurnExecutionService } from './agent-turn-execution.service';
-import { withBudgetGuardrail } from './budget-guardrail';
+import { budgetChargeOptions, withBudgetGuardrail } from './budget-guardrail';
 import type { ExecutionRecorder, MessageRecord } from './execution-recorder';
+import { withToolGuardrails } from './tool-guardrails';
+import type { ToolGuardrailApprovalContext } from './guardrail-approval';
+import type { ToolRegistry } from './tool-registry';
 import { encodeIntegrationMessageContext } from './integrations/integration-message-context';
 import { IntegrationMessageContextService } from './integrations/integration-message-context.service';
 import { fromAgentDocument, toAgentDocument } from './json-config/agent-document';
 import { NodeToolAiGatewayService } from './json-config/node-tool-ai-gateway.service';
 import { modelStreamStallOptions } from '@/utils/model-stream-stall-options';
 import { AgentRepository } from './repositories/agent.repository';
+import { AgentBackgroundJobRepository } from './repositories/agent-background-job.repository';
+import { N8NCheckpointStorage } from './integrations/n8n-checkpoint-storage';
+import { DECISION_CONTINUATION_SCHEMA } from './approval/decision-continuation';
+import { getAgentRuntimeAssets, type AgentRuntimeAssets } from './utils/agent-runtime-assets';
 import { createInputDataTool } from './tools/input-data-tool';
 import { createWorkflowContextTool } from './tools/workflow-context-tool';
 import { createAgentCredentialProvider } from './utils/agent-credential-provider';
@@ -79,6 +98,9 @@ interface WorkflowSandboxScope {
 }
 
 interface WorkflowAgentStreamParams {
+	resume?: { runId: string; toolCallId: string };
+	workflowCaller?: { executionId: string; workflowId: string };
+	approvalArgumentsRedacted?: boolean;
 	admission?: AgentExecutionAdmission;
 	agentInstance: BuiltAgent;
 	message: string;
@@ -89,6 +111,8 @@ interface WorkflowAgentStreamParams {
 	 * saved agent. Inline runs leave it unset.
 	 */
 	savedAgentId?: string;
+	/** See `ReconstructedAgentRuntime.modelCredentialGatewayManaged`. */
+	modelCredentialGatewayManaged?: boolean;
 	telemetryUserId?: string;
 	runType: AgentRunTelemetryType;
 	outputSchema?: JSONSchema7;
@@ -101,8 +125,24 @@ interface WorkflowAgentStreamParams {
 	};
 	recordingParams?: StartExecutionParams;
 	budget?: BudgetGuardrailConfig;
+	/** Saved tool guardrail config. Absent when the agent has none. */
+	toolGuardrails?: AgentToolGuardrailConfig[];
+	/** Model instance for the jailbreak/nsfw/topicalAlignment guardrail kinds. */
+	guardrailModel?: LanguageModel;
+	guardrailWorkflowContext?: ReconstructedAgentRuntime['guardrailWorkflowContext'];
+	guardrailModelId?: string;
+	/** Registry resolving guardrail tool refs to runtime tool names. */
+	toolRegistry?: ToolRegistry;
+	/** Approval identity for `approval`-response guardrails. Absent when none is configured. */
+	guardrailApproval?: ToolGuardrailApprovalContext;
 	streamObserver?: WorkflowAgentStreamObserver;
 	sandboxScope?: { projectId: string; principalHash: AgentSandboxPrincipalHash };
+	/**
+	 * Runs after the stream ends and before the execution record is finalized,
+	 * while the execution still owns its checkpoint. A failure marks the
+	 * execution as failed and is thrown after finalization.
+	 */
+	beforeFinalize?: (run: { recorder: ExecutionRecorder; runId?: string }) => Promise<void>;
 }
 
 interface WorkflowAgentStreamConsumption {
@@ -111,6 +151,8 @@ interface WorkflowAgentStreamConsumption {
 	streamError: Error | undefined;
 	executionError: unknown;
 	executionStarted: boolean;
+	/** Run id of the agent runtime. Absent when the runtime never started. */
+	runId?: string;
 }
 
 interface WorkflowAgentStreamState extends WorkflowAgentStreamConsumption {
@@ -139,6 +181,15 @@ interface StoredWorkflowExecutionContext extends WorkflowExecutionContext {
 	useDraftVersion?: boolean;
 	sandboxScope?: WorkflowSandboxScope;
 	prepareForEval?: PrepareWorkflowAgentForEval;
+}
+
+interface WorkflowRunSnapshot {
+	config: AgentJsonConfig;
+	assets: AgentRuntimeAssets;
+	recordingParams: StartExecutionParams;
+	runType: AgentRunTelemetryType;
+	sandboxScope?: WorkflowSandboxScope;
+	approvalExecutionIds?: string[];
 }
 
 function getFinalWorkflowResponse(messageRecord: MessageRecord): string {
@@ -179,7 +230,7 @@ export class AgentWorkflowExecutionService {
 		private readonly logger: Logger,
 		private readonly agentRepository: AgentRepository,
 		private readonly turnExecutionService: AgentTurnExecutionService,
-		private readonly telemetry: Telemetry,
+		private readonly agentUsageTelemetry: AgentUsageTelemetryService,
 		private readonly credentialsService: CredentialsService,
 		private readonly agentRuntimeReconstructionService: AgentRuntimeReconstructionService,
 		private readonly agentRunTracingService: AgentRunTracingService,
@@ -189,6 +240,9 @@ export class AgentWorkflowExecutionService {
 		private readonly integrationMessageContextService: IntegrationMessageContextService,
 		private readonly settingsService: AgentsSettingsService,
 		private readonly agentSkillRefs: AgentSkillRefsService,
+		private readonly checkpointStorage: N8NCheckpointStorage,
+		private readonly backgroundJobs: AgentBackgroundJobRepository,
+		private readonly agentsConfig: AgentsConfig,
 	) {}
 
 	private normalizeWorkflowStreamError(error: unknown, outputSchema?: JSONSchema7): Error {
@@ -256,7 +310,20 @@ export class AgentWorkflowExecutionService {
 		extraTools?: BuiltTool[],
 		sandboxPrincipalHash?: AgentSandboxPrincipalHash,
 		instrumentation?: AgentRuntimeInstrumentation,
-	): Promise<{ ok: boolean; agent?: BuiltAgent; budget?: BudgetGuardrailConfig; error?: string }> {
+		supportsHitl = false,
+	): Promise<{
+		ok: boolean;
+		agent?: BuiltAgent;
+		budget?: BudgetGuardrailConfig;
+		modelCredentialGatewayManaged?: boolean;
+		toolGuardrails?: AgentToolGuardrailConfig[];
+		guardrailModel?: LanguageModel;
+		guardrailWorkflowContext?: ReconstructedAgentRuntime['guardrailWorkflowContext'];
+		guardrailModelId?: string;
+		toolRegistry?: ToolRegistry;
+		guardrailApproval?: ToolGuardrailApprovalContext;
+		error?: string;
+	}> {
 		if (!runSource.agent.schema) {
 			return { ok: false, error: 'Agent has no JSON config. Create a config first.' };
 		}
@@ -278,13 +345,21 @@ export class AgentWorkflowExecutionService {
 				instrumentation,
 				'manual',
 				sandboxPrincipalHash,
-				// A workflow execution cannot resume a suspended run — it throws
-				// instead (see `recorder.suspended` below).
-				{ supportsHitl: false, allowPlanTools: false },
+				{ supportsHitl, allowPlanTools: false, allowBackgroundTasks: false },
 			);
 			const applied = this.applyPerCallAgentExtras(reconstructed.agent, outputSchema, extraTools);
 			if (!applied.ok) return applied;
-			return { ...applied, budget: reconstructed.budget };
+			return {
+				...applied,
+				budget: reconstructed.budget,
+				modelCredentialGatewayManaged: reconstructed.modelCredentialGatewayManaged,
+				toolGuardrails: reconstructed.toolGuardrails,
+				guardrailModel: reconstructed.guardrailModel,
+				guardrailWorkflowContext: reconstructed.guardrailWorkflowContext,
+				guardrailModelId: reconstructed.guardrailModelId,
+				toolRegistry: reconstructed.toolRegistry,
+				guardrailApproval: reconstructed.guardrailApproval,
+			};
 		} catch (e) {
 			return {
 				ok: false,
@@ -311,7 +386,19 @@ export class AgentWorkflowExecutionService {
 		outputSchema?: JSONSchema7,
 		extraTools?: BuiltTool[],
 		instrumentation?: AgentRuntimeInstrumentation,
-	): Promise<{ ok: boolean; agent?: BuiltAgent; budget?: BudgetGuardrailConfig; error?: string }> {
+	): Promise<{
+		ok: boolean;
+		agent?: BuiltAgent;
+		budget?: BudgetGuardrailConfig;
+		modelCredentialGatewayManaged?: boolean;
+		toolGuardrails?: AgentToolGuardrailConfig[];
+		guardrailModel?: LanguageModel;
+		guardrailWorkflowContext?: ReconstructedAgentRuntime['guardrailWorkflowContext'];
+		guardrailModelId?: string;
+		toolRegistry?: ToolRegistry;
+		guardrailApproval?: ToolGuardrailApprovalContext;
+		error?: string;
+	}> {
 		try {
 			const reconstructed =
 				await this.agentRuntimeReconstructionService.reconstructFromResolvedSource({
@@ -328,7 +415,17 @@ export class AgentWorkflowExecutionService {
 				});
 			const applied = this.applyPerCallAgentExtras(reconstructed.agent, outputSchema, extraTools);
 			if (!applied.ok) return applied;
-			return { ...applied, budget: reconstructed.budget };
+			return {
+				...applied,
+				budget: reconstructed.budget,
+				modelCredentialGatewayManaged: reconstructed.modelCredentialGatewayManaged,
+				toolGuardrails: reconstructed.toolGuardrails,
+				guardrailModel: reconstructed.guardrailModel,
+				guardrailWorkflowContext: reconstructed.guardrailWorkflowContext,
+				guardrailModelId: reconstructed.guardrailModelId,
+				toolRegistry: reconstructed.toolRegistry,
+				guardrailApproval: reconstructed.guardrailApproval,
+			};
 		} catch (e) {
 			return {
 				ok: false,
@@ -401,10 +498,24 @@ export class AgentWorkflowExecutionService {
 	): Promise<void> {
 		const options = await this.getWorkflowStreamOptions(params, hasParentContext);
 		state.executionStarted = true;
-		const resultStream = await params.agentInstance.stream(
-			bindExecutionInput(params.message, params.admission?.inputMessageIds ?? []),
-			options,
-		);
+		const resume = params.resume;
+		const resultStream = resume
+			? await params.agentInstance.resume(
+					'stream',
+					{ type: 'workflow_finished' },
+					{
+						...options,
+						...resume,
+						onResumeClaimed: async () => {
+							recorder.recordHitlResponse(resume.toolCallId, { type: 'workflow_finished' });
+						},
+					},
+				)
+			: await params.agentInstance.stream(
+					bindExecutionInput(params.message, params.admission?.inputMessageIds ?? []),
+					options,
+				);
+		state.runId = resultStream.runId;
 		for await (const value of streamAgentChunks(resultStream.stream)) {
 			this.recordWorkflowChunk(value, params.outputSchema, recorder, state);
 			await streamAdapter.observe(value);
@@ -426,6 +537,12 @@ export class AgentWorkflowExecutionService {
 			recordingParams,
 			sandboxScope,
 			budget,
+			toolGuardrails,
+			guardrailModel,
+			guardrailWorkflowContext,
+			guardrailModelId,
+			toolRegistry,
+			guardrailApproval,
 		} = params;
 		const telemetry = await this.agentRunTracingService.build({
 			agentId: telemetryAgentId,
@@ -443,7 +560,16 @@ export class AgentWorkflowExecutionService {
 		const messageContext = recordingParams
 			? await this.integrationMessageContextService.getLatest(threadId)
 			: null;
-		return withBudgetGuardrail(
+		const budgetInput = {
+			budget,
+			sessionId: threadId,
+			// Spend stays on the telemetry id so an inline run still has a
+			// month bucket. The email uses the saved agent the node targets.
+			agentId: telemetryAgentId,
+			...(savedAgentId ? { alertAgentId: savedAgentId } : {}),
+			...(params.modelCredentialGatewayManaged ? { modelCredentialGatewayManaged: true } : {}),
+		};
+		const options = withBudgetGuardrail(
 			{
 				// The memory store scopes message reads by `resourceId` (the
 				// "per-user scope"; chat integrations pass the chat user id there).
@@ -456,12 +582,14 @@ export class AgentWorkflowExecutionService {
 					resourceId: threadId,
 					threadId,
 					hostMetadata: {
+						...(params.workflowCaller && { workflowCaller: JSON.stringify(params.workflowCaller) }),
+						...(params.approvalArgumentsRedacted && { approvalArgumentsRedacted: true }),
 						...(params.admission && { [EXECUTION_METADATA_KEY]: params.admission.executionId }),
 						...(sandboxScope ? encodeAgentSandboxHostMetadata(sandboxScope) : {}),
 						...encodeIntegrationMessageContext(messageContext),
 					},
 				},
-				executionCounter: createAgentExecutionCounter(this.telemetry, {
+				executionCounter: createAgentExecutionCounter(this.agentUsageTelemetry, {
 					agentId: telemetryAgentId,
 					userId: telemetryUserId,
 					runType,
@@ -470,15 +598,26 @@ export class AgentWorkflowExecutionService {
 				...modelStreamStallOptions(this.aiConfig),
 				...(telemetry ? { telemetry } : {}),
 			},
-			{
-				budget,
-				sessionId: threadId,
-				// Spend stays on the telemetry id so an inline run still has a
-				// month bucket. The email uses the saved agent the node targets.
-				agentId: telemetryAgentId,
-				...(savedAgentId ? { alertAgentId: savedAgentId } : {}),
-			},
+			budgetInput,
 		);
+		// A workflow-invoked agent runs the same guardrail config a chat run
+		// does: the reconstruction result carries it alongside the registry it
+		// resolves refs against.
+		if (!toolGuardrails || !toolRegistry) return options;
+		return withToolGuardrails(options, {
+			toolGuardrails,
+			toolRegistry,
+			guardrailModel,
+			guardrailWorkflowContext,
+			guardrailModelId,
+			budget: budgetChargeOptions(budgetInput),
+			// The guardrail approval routing must honour the same execution-data
+			// redaction setting as the tool-review path above.
+			guardrailApproval:
+				guardrailApproval && params.approvalArgumentsRedacted
+					? { ...guardrailApproval, argumentsRedacted: true }
+					: guardrailApproval,
+		});
 	}
 
 	private recordWorkflowChunk(
@@ -537,8 +676,23 @@ export class AgentWorkflowExecutionService {
 			agentExecutionId = admission.executionId;
 		}
 
-		const { structuredOutput, toolCalls, streamError, executionError, executionStarted } =
-			await this.consumeWorkflowAgentStream({ ...params, admission }, recorder, streamAdapter);
+		const consumption = await this.consumeWorkflowAgentStream(
+			{ ...params, admission },
+			recorder,
+			streamAdapter,
+		);
+		const { structuredOutput, toolCalls, streamError, executionStarted, runId } = consumption;
+		let { executionError } = consumption;
+		let beforeFinalizeError: Error | undefined;
+		if (params.beforeFinalize) {
+			try {
+				await params.beforeFinalize({ recorder, runId });
+			} catch (error) {
+				beforeFinalizeError = ensureError(error);
+				executionError ??= error;
+				recorder.record({ type: 'error', error });
+			}
+		}
 
 		const messageRecord = recorder.getMessageRecord();
 		if (recordingParams && agentExecutionId) {
@@ -547,11 +701,14 @@ export class AgentWorkflowExecutionService {
 				executionStarted,
 				executionError,
 				params: { ...recordingParams, record: messageRecord },
+				runId,
 			});
 		}
+		if (beforeFinalizeError) throw beforeFinalizeError;
 
 		return {
 			recorder,
+			runId,
 			messageRecord: {
 				...messageRecord,
 				assistantResponse: getFinalWorkflowResponse(messageRecord),
@@ -643,6 +800,15 @@ export class AgentWorkflowExecutionService {
 		sandboxScope?: WorkflowSandboxScope,
 		{ streamObserver, prepareForEval }: WorkflowAgentRunOptions = {},
 	): Promise<ExecuteAgentData> {
+		if (
+			workflowContext?.supportsSuspension &&
+			!workflowContext.continuation &&
+			!(await isHumanReviewEnabled(this.agentsConfig))
+		)
+			throw new UserError(
+				'Message an Agent version 4 requires human review to be enabled. ' +
+					`Set N8N_AGENTS_MODULES=${AGENT_APPROVAL_MODULE} on this instance, or use version 3.1 of the node.`,
+			);
 		return await this.executeForWorkflowInternal({
 			agentId,
 			message,
@@ -691,19 +857,64 @@ export class AgentWorkflowExecutionService {
 		params: StoredWorkflowExecutionContext,
 	): Promise<ExecuteAgentData> {
 		const { agentId, projectId, threadId, outputSchema, sandboxScope } = params;
-		const { agentInstance, recordingParams, runType, budget } =
-			await this.prepareStoredWorkflowRun(params);
+		const prepared = params.workflowContext?.continuation
+			? await this.prepareWorkflowContinuation(params)
+			: await this.prepareStoredWorkflowRun(params);
+		const {
+			agentInstance,
+			recordingParams,
+			runType,
+			budget,
+			snapshot,
+			modelCredentialGatewayManaged,
+			toolGuardrails,
+			guardrailModel,
+			guardrailWorkflowContext,
+			guardrailModelId,
+			toolRegistry,
+			guardrailApproval,
+		} = prepared;
+		// Filled by `beforeFinalize` when the run waits for a human review.
+		const suspension: { waiting?: { runId: string; executionIds: string[] } } = {};
 		try {
 			const run = await this.streamCompiledWorkflowAgent(agentInstance, params, {
+				resume: prepared.resume,
 				telemetryAgentId: agentId,
 				savedAgentId: agentId,
 				runType,
 				budget,
+				modelCredentialGatewayManaged,
+				toolGuardrails,
+				guardrailModel,
+				guardrailWorkflowContext,
+				guardrailModelId,
+				toolRegistry,
+				guardrailApproval,
 				recordingParams: { ...recordingParams, agentName: agentInstance.name },
 				...(sandboxScope
 					? { sandboxScope: { projectId, principalHash: sandboxScope.principalHash } }
 					: {}),
+				// The checkpoint write needs a running execution, so store the
+				// snapshot before the execution record is finalized.
+				beforeFinalize: async ({ recorder, runId }) => {
+					if (!recorder.suspended || !snapshot || !runId) return;
+					suspension.waiting = await this.storeWorkflowSuspension(runId, agentId, snapshot);
+				},
 			});
+			if (suspension.waiting) {
+				return {
+					response: '',
+					structuredOutput: null,
+					usage: null,
+					toolCalls: [],
+					finishReason: 'suspended',
+					session: null,
+					waiting: suspension.waiting,
+				};
+			}
+			for (const executionId of snapshot?.approvalExecutionIds ?? []) {
+				await this.backgroundJobs.consumeApprovalJob(executionId);
+			}
 			return this.buildWorkflowResult({
 				run,
 				// The caller remaps the scoped thread key to its session id.
@@ -713,6 +924,112 @@ export class AgentWorkflowExecutionService {
 		} finally {
 			await this.closeAgentQuietly(agentInstance);
 		}
+	}
+
+	/**
+	 * Store the run snapshot and the review execution ids on the suspended
+	 * checkpoint. Return the wait that the calling node reports.
+	 */
+	private async storeWorkflowSuspension(
+		runId: string,
+		agentId: string,
+		snapshot: WorkflowRunSnapshot,
+	): Promise<{ runId: string; executionIds: string[] }> {
+		const checkpoint = await this.checkpointStorage.load(runId, agentId);
+		const executionIds = checkpoint
+			? Object.values(checkpoint.pendingToolCalls).flatMap((call) => {
+					if (!call.suspended) return [];
+					const decision = DECISION_CONTINUATION_SCHEMA.safeParse(call.continuation);
+					if (decision.success) return [decision.data.executionId];
+					const pending = call.continuation;
+					return pending &&
+						typeof pending === 'object' &&
+						!Array.isArray(pending) &&
+						typeof pending.executionId === 'string'
+						? [pending.executionId]
+						: [];
+				})
+			: [];
+		if (executionIds.length === 0) {
+			await this.checkpointStorage.delete(runId, agentId);
+			throw new UserError('This Agent needs a human review to approve its tool');
+		}
+		if (!checkpoint?.persistence)
+			throw new OperationalError('The suspended Agent checkpoint is unavailable');
+		snapshot.approvalExecutionIds = [
+			...new Set([...(snapshot.approvalExecutionIds ?? []), ...executionIds]),
+		];
+		checkpoint.persistence.hostMetadata = {
+			...checkpoint.persistence.hostMetadata,
+			workflowAgentSnapshot: JSON.stringify(snapshot),
+		};
+		await this.checkpointStorage.save(runId, checkpoint, agentId);
+		return { runId, executionIds: [...new Set(executionIds)] };
+	}
+
+	private async prepareWorkflowContinuation(params: StoredWorkflowExecutionContext) {
+		const continuation = params.workflowContext?.continuation;
+		if (!continuation) throw new OperationalError('The Agent continuation is unavailable');
+		const checkpoint = await this.checkpointStorage.load(continuation.runId, params.agentId);
+		if (!checkpoint || checkpoint.persistence?.threadId !== params.threadId) {
+			throw new UserError('The suspended Agent does not belong to this workflow invocation');
+		}
+		const serializedSnapshot = checkpoint.persistence.hostMetadata?.workflowAgentSnapshot;
+		if (typeof serializedSnapshot !== 'string')
+			throw new OperationalError('The Agent runtime snapshot is unavailable');
+		const snapshot = jsonParse<WorkflowRunSnapshot>(serializedSnapshot);
+		const call = Object.values(checkpoint.pendingToolCalls).find((entry) => entry.suspended);
+		if (!call) throw new OperationalError('The Agent has no pending tool call');
+		if (!(await this.agentRepository.findByIdAndProjectId(params.agentId, params.projectId))) {
+			throw new UserError('Agent not found or not accessible');
+		}
+		const reconstructed =
+			await this.agentRuntimeReconstructionService.reconstructFromResolvedSource({
+				config: snapshot.config,
+				credentialIntegrations: snapshot.config.integrations ?? [],
+				...snapshot.assets,
+				memoryOwnerAgentId: params.agentId,
+				projectId: params.projectId,
+				credentialProvider: createAgentCredentialProvider(
+					this.credentialsService,
+					params.projectId,
+					undefined,
+					params.agentId,
+				),
+				runtimeProfile: 'top-level',
+				runType: snapshot.runType,
+				workflowToolExecutionMode: snapshot.runType === 'production' ? 'integrated' : 'manual',
+				sandboxPrincipalHash: snapshot.sandboxScope?.principalHash,
+				supportsHitl: true,
+				allowBackgroundTasks: false,
+				allowPlanTools: false,
+			});
+		const applied = this.applyPerCallAgentExtras(
+			reconstructed.agent,
+			params.outputSchema,
+			this.buildWorkflowExtraTools(params.workflowContext),
+		);
+		if (!applied.ok || !applied.agent)
+			throw new UserError(applied.error ?? 'Could not restore the Agent');
+		return {
+			agentInstance: applied.agent,
+			recordingParams: {
+				...snapshot.recordingParams,
+				userMessage: null,
+				resumeRunId: continuation.runId,
+			},
+			runType: snapshot.runType,
+			budget: reconstructed.budget,
+			modelCredentialGatewayManaged: reconstructed.modelCredentialGatewayManaged,
+			toolGuardrails: reconstructed.toolGuardrails,
+			guardrailModel: reconstructed.guardrailModel,
+			guardrailWorkflowContext: reconstructed.guardrailWorkflowContext,
+			guardrailModelId: reconstructed.guardrailModelId,
+			toolRegistry: reconstructed.toolRegistry,
+			guardrailApproval: reconstructed.guardrailApproval,
+			snapshot,
+			resume: { runId: continuation.runId, toolCallId: call.toolCallId },
+		};
 	}
 
 	private async prepareStoredWorkflowRun(params: StoredWorkflowExecutionContext) {
@@ -763,6 +1080,7 @@ export class AgentWorkflowExecutionService {
 			extraTools?.length ? extraTools : undefined,
 			sandboxScope?.principalHash,
 			instrumentation,
+			workflowContext?.supportsSuspension === true,
 		);
 		if (!compiled.ok || !compiled.agent) {
 			const error = new OperationalError(
@@ -771,7 +1089,34 @@ export class AgentWorkflowExecutionService {
 			await this.turnExecutionService.recordFailedStart(recordingParams, error);
 			throw error;
 		}
-		return { agentInstance: compiled.agent, recordingParams, runType, budget: compiled.budget };
+		const snapshot: WorkflowRunSnapshot | undefined =
+			agentData.schema && workflowContext?.supportsSuspension
+				? {
+						config: {
+							...toAgentDocument(agentData.schema, runSource.skillRefs),
+							integrations: agentData.integrations ?? [],
+						},
+						assets: getAgentRuntimeAssets(agentData, runSource.skills),
+						recordingParams,
+						runType,
+						sandboxScope,
+					}
+				: undefined;
+		return {
+			agentInstance: compiled.agent,
+			recordingParams,
+			runType,
+			budget: compiled.budget,
+			snapshot,
+			resume: undefined,
+			modelCredentialGatewayManaged: compiled.modelCredentialGatewayManaged,
+			toolGuardrails: compiled.toolGuardrails,
+			guardrailModel: compiled.guardrailModel,
+			guardrailWorkflowContext: compiled.guardrailWorkflowContext,
+			guardrailModelId: compiled.guardrailModelId,
+			toolRegistry: compiled.toolRegistry,
+			guardrailApproval: compiled.guardrailApproval,
+		};
 	}
 
 	private async loadWorkflowAgent(params: StoredWorkflowExecutionContext) {
@@ -825,6 +1170,15 @@ export class AgentWorkflowExecutionService {
 			| 'recordingParams'
 			| 'sandboxScope'
 			| 'budget'
+			| 'resume'
+			| 'modelCredentialGatewayManaged'
+			| 'toolGuardrails'
+			| 'guardrailModel'
+			| 'guardrailWorkflowContext'
+			| 'guardrailModelId'
+			| 'toolRegistry'
+			| 'guardrailApproval'
+			| 'beforeFinalize'
 		>,
 	): Promise<WorkflowAgentRunOutcome> {
 		const {
@@ -838,6 +1192,13 @@ export class AgentWorkflowExecutionService {
 			streamObserver,
 		} = params;
 		return await this.streamWorkflowAgent({
+			...(workflowContext?.supportsSuspension &&
+				workflowContext.workflowId && {
+					workflowCaller: { executionId, workflowId: workflowContext.workflowId },
+					approvalArgumentsRedacted: Object.values(
+						effectiveRedactionChannels(workflowContext.runExecutionData.executionData?.runtimeData),
+					).some(Boolean),
+				}),
 			agentInstance,
 			message,
 			threadId,
@@ -920,6 +1281,13 @@ export class AgentWorkflowExecutionService {
 				telemetryAgentId: syntheticAgentId,
 				runType,
 				budget: compiled.budget,
+				modelCredentialGatewayManaged: compiled.modelCredentialGatewayManaged,
+				toolGuardrails: compiled.toolGuardrails,
+				guardrailModel: compiled.guardrailModel,
+				guardrailWorkflowContext: compiled.guardrailWorkflowContext,
+				guardrailModelId: compiled.guardrailModelId,
+				toolRegistry: compiled.toolRegistry,
+				guardrailApproval: compiled.guardrailApproval,
 			});
 			this.trackInlineRun(params, syntheticAgentId, runType, runtimeConfig, run);
 			return this.buildWorkflowResult({ run, session: null, outputSchema });
@@ -982,7 +1350,7 @@ export class AgentWorkflowExecutionService {
 		const { telemetryUserId, threadId } = params;
 		// Inline runs have no stored session, so report completion here.
 		try {
-			this.telemetry.trackAgentTurnFinished({
+			this.agentUsageTelemetry.trackAgentTurnFinished({
 				agent_id: syntheticAgentId,
 				user_id: telemetryUserId,
 				thread_id: threadId,
@@ -1046,6 +1414,7 @@ export class AgentWorkflowExecutionService {
 }
 
 interface WorkflowAgentRunOutcome {
+	runId?: string;
 	recorder: ExecutionRecorder;
 	messageRecord: MessageRecord;
 	structuredOutput: unknown;

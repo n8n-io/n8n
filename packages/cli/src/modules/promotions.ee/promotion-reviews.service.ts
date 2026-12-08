@@ -5,6 +5,7 @@ import {
 	type PromotionPromoteWarning,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
+import { EventService } from '@n8n/backend-services';
 import { TransactionRunner, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BaseError } from '@n8n/errors';
@@ -22,6 +23,8 @@ import { PromotionReviewHostResolver } from './promotion-review-host.resolver';
 import type { PromotionOperationInput } from './promotions.types';
 
 export type PromotionPush = Readonly<{
+	/** The team project of a project promotion. NULL for a promotion of the whole instance. */
+	projectId: string | null;
 	branchName: string;
 	baseBranchName: string;
 	commitSha: string;
@@ -45,6 +48,7 @@ export class PromotionReviewsService {
 		private readonly hostResolver: PromotionReviewHostResolver,
 		private readonly mergeRequests: GitLabMergeRequestClient,
 		private readonly logger: Logger,
+		private readonly eventService: EventService,
 	) {
 		this.logger = this.logger.scoped('promotions');
 	}
@@ -53,7 +57,7 @@ export class PromotionReviewsService {
 	async openMergeRequest(
 		input: PromotionOperationInput,
 		actor: User,
-		{ branchName, baseBranchName, commitSha, title, body }: PromotionPush,
+		{ projectId, branchName, baseBranchName, commitSha, title, body }: PromotionPush,
 		runId: string,
 	): Promise<OpenReviewResult> {
 		const host = await settle(async () => await this.hostResolver.resolve(input));
@@ -78,7 +82,12 @@ export class PromotionReviewsService {
 			this.logger.warn('Could not open the GitLab merge request', { error: mergeRequest.error });
 			return { warnings: [mergeRequestWarning(mergeRequest.error)] };
 		}
-		const { iid, project_id: projectId, web_url: webUrl } = mergeRequest.result;
+		const {
+			iid,
+			project_id: gitLabProjectId,
+			web_url: webUrl,
+			has_conflicts: hasConflicts,
+		} = mergeRequest.result;
 
 		const reviewId = uuidv7();
 		const type = promotionReviewTypeSchema.parse('gitlab');
@@ -89,8 +98,12 @@ export class PromotionReviewsService {
 						{
 							id: reviewId,
 							environmentId: input.environmentId,
+							projectId,
 							type,
-							remoteReviewId: parseRemoteReviewId(type, toGitLabReviewId({ projectId, iid })),
+							remoteReviewId: parseRemoteReviewId(
+								type,
+								toGitLabReviewId({ projectId: gitLabProjectId, iid }),
+							),
 							createdById: actor.id,
 						},
 						ctx,
@@ -110,6 +123,13 @@ export class PromotionReviewsService {
 				],
 			};
 		}
+
+		this.eventService.emit('promotion-merge-request-opened', {
+			user: actor,
+			environmentId: input.environmentId,
+			reviewType: type,
+			hasConflicts,
+		});
 
 		return { review: { reviewId, ['number']: iid, webUrl }, warnings: [] };
 	}

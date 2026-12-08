@@ -1,6 +1,6 @@
 import type { SerializedCredential } from '@n8n/api-types';
 import { LicenseState } from '@n8n/backend-common';
-import { EventService } from '@n8n/backend-services';
+import { EventService, PostHogClient } from '@n8n/backend-services';
 import {
 	createTeamProject,
 	linkUserToProject,
@@ -58,6 +58,7 @@ const licenseMocker = new LicenseMocker();
 const saveOwnedCredential = affixRoleToSaveCredential('credential:owner');
 
 mockInstance(ActiveWorkflowManager);
+mockInstance(PostHogClient);
 
 async function importPackage(
 	params: Pick<ImportPackageRequest, 'user' | 'packageBuffer'> & Partial<ImportPackageRequest>,
@@ -151,6 +152,7 @@ async function twoProjectPackage(
 
 let owner: User;
 let project: Project;
+let credentialTypes: ReturnType<typeof mockInstance<CredentialTypes>>;
 
 beforeAll(async () => {
 	await testModules.loadModules(['n8n-packages']);
@@ -161,7 +163,7 @@ beforeAll(async () => {
 		features: ['feat:projectRole:admin', 'feat:folders'],
 		quotas: { 'quota:maxTeamProjects': 100 },
 	});
-	const credentialTypes = mockInstance(CredentialTypes);
+	credentialTypes = mockInstance(CredentialTypes);
 	credentialTypes.recognizes.mockReturnValue(true);
 	credentialTypes.getParentTypes.mockReturnValue([]);
 });
@@ -480,13 +482,32 @@ describe('credentialConflictPolicy', () => {
 			await expectNothingWritten(credential);
 		});
 
-		it('overwrite blocks it also when the package would not change it', async () => {
+		it('overwrite imports the workflows when the package would not change it, and keeps the credential', async () => {
+			await importPackage({
+				user: member,
+				projectId: project.id,
+				credentialConflictPolicy: 'overwrite',
+				packageBuffer: await workflowPackage(credential, { name: 'GitHub' }),
+			});
+
+			expect(await Container.get(WorkflowRepository).count()).toBe(1);
+			const stored = await Container.get(CredentialsRepository).findOneByOrFail({
+				id: credential.id,
+			});
+			expect(stored.name).toBe(credential.name);
+			expect(stored.data).toBe(credential.data);
+		});
+
+		it('overwrite blocks it when the package carries expressions, which it cannot compare without decrypting', async () => {
 			const issues = await blockingIssuesOf(
 				importPackage({
 					user: member,
 					projectId: project.id,
 					credentialConflictPolicy: 'overwrite',
-					packageBuffer: await workflowPackage(credential, { name: 'GitHub' }),
+					packageBuffer: await workflowPackage(credential, {
+						name: 'GitHub',
+						data: { accessToken: EXPRESSION },
+					}),
 				}),
 				UnprocessableRequestError,
 			);
@@ -686,6 +707,11 @@ describe('credentialConflictPolicy', () => {
 });
 
 describe('credentialConflictPolicy=overwrite writes', () => {
+	afterEach(() => {
+		credentialTypes.getByName.mockReset();
+		credentialTypes.getProperties.mockReset();
+	});
+
 	it('writes the package name and values, and keeps everything else', async () => {
 		const credential = await saveOwnedCredential(
 			githubCredentialPayload({
@@ -733,6 +759,115 @@ describe('credentialConflictPolicy=overwrite writes', () => {
 		expect(await Container.get(WorkflowRepository).count()).toBe(1);
 	});
 
+	it('keeps a changed setting of the package out of the update', async () => {
+		// A package from `expressions-and-settings` carries `port`. Apply does not write it yet.
+		credentialTypes.getProperties.mockReturnValue([
+			{
+				displayName: 'Access Token',
+				name: 'accessToken',
+				type: 'string',
+				typeOptions: { password: true },
+				default: '',
+			},
+			{ displayName: 'Port', name: 'port', type: 'number', default: 5432 },
+			{ displayName: 'User', name: 'user', type: 'string', default: '' },
+		]);
+		const credential = await saveOwnedCredential(
+			githubCredentialPayload({
+				name: 'GitHub',
+				data: { accessToken: 'stored-secret', port: 5432 },
+			}),
+			{ project },
+		);
+
+		const result = await importPackage({
+			user: owner,
+			projectId: project.id,
+			credentialConflictPolicy: 'overwrite',
+			packageBuffer: await workflowPackage(credential, {
+				name: 'GitHub',
+				data: { user: EXPRESSION, port: 6543 },
+			}),
+		});
+
+		expect(result.credentials.updated).toEqual([credential.id]);
+		expect((await storedCredential(credential.id)).data).toEqual({
+			accessToken: 'stored-secret',
+			port: 5432,
+			user: EXPRESSION,
+		});
+	});
+
+	it('does not update a credential whose package differs only in a setting', async () => {
+		credentialTypes.getProperties.mockReturnValue([
+			{ displayName: 'Port', name: 'port', type: 'number', default: 5432 },
+		]);
+		const credential = await saveOwnedCredential(
+			githubCredentialPayload({ name: 'GitHub', data: { port: 5432 } }),
+			{ project },
+		);
+
+		const result = await importPackage({
+			user: owner,
+			projectId: project.id,
+			credentialConflictPolicy: 'fail',
+			packageBuffer: await workflowPackage(credential, { name: 'GitHub', data: { port: 6543 } }),
+		});
+
+		expect(result.credentials.updated).toEqual([]);
+		expect((await storedCredential(credential.id)).data).toEqual({ port: 5432 });
+	});
+
+	it('applies conditional display values next to the expression', async () => {
+		// `user` shows only when `authentication` is on. A package carries the toggle with the expression.
+		credentialTypes.getProperties.mockReturnValue([
+			{
+				displayName: 'Access Token',
+				name: 'accessToken',
+				type: 'string',
+				typeOptions: { password: true },
+				default: '',
+			},
+			{
+				displayName: 'Authentication',
+				name: 'authentication',
+				type: 'boolean',
+				default: false,
+			},
+			{
+				displayName: 'User',
+				name: 'user',
+				type: 'string',
+				displayOptions: { show: { authentication: [true] } },
+				default: '',
+			},
+		]);
+		const credential = await saveOwnedCredential(
+			githubCredentialPayload({
+				name: 'GitHub',
+				data: { accessToken: 'stored-secret', authentication: false },
+			}),
+			{ project },
+		);
+
+		const result = await importPackage({
+			user: owner,
+			projectId: project.id,
+			credentialConflictPolicy: 'overwrite',
+			packageBuffer: await workflowPackage(credential, {
+				name: 'GitHub',
+				data: { user: EXPRESSION, authentication: true },
+			}),
+		});
+
+		expect(result.credentials.updated).toEqual([credential.id]);
+		expect((await storedCredential(credential.id)).data).toEqual({
+			accessToken: 'stored-secret',
+			authentication: true,
+			user: EXPRESSION,
+		});
+	});
+
 	it('emits credentials-updated once for each written credential', async () => {
 		const credential = await saveOwnedCredential(
 			githubCredentialPayload({ name: 'GitHub', data: { accessToken: 'stored-secret' } }),
@@ -743,7 +878,7 @@ describe('credentialConflictPolicy=overwrite writes', () => {
 			user: owner,
 			projectId: project.id,
 			credentialConflictPolicy: 'overwrite' as const,
-			workflowConflictPolicy: 'new-version' as const,
+			conflictPolicy: 'new-version' as const,
 			packageBuffer: await workflowPackage(credential, {
 				name: 'Renamed',
 				data: { accessToken: EXPRESSION },
@@ -822,7 +957,7 @@ describe('credentialConflictPolicy=overwrite writes', () => {
 			user: owner,
 			projectId: project.id,
 			credentialConflictPolicy: 'overwrite' as const,
-			workflowConflictPolicy: 'new-version' as const,
+			conflictPolicy: 'new-version' as const,
 			packageBuffer: await workflowPackage(credential, {
 				name: 'Renamed',
 				data: { accessToken: EXPRESSION },
@@ -1136,4 +1271,105 @@ describe('credentialConflictPolicy=overwrite writes', () => {
 		).rejects.toBeInstanceOf(UnprocessableRequestError);
 		await expectNothingWritten({ ...credential, data: 'unreadable' } as CredentialsEntity);
 	});
+});
+
+describe('credential description', () => {
+	const savedWithDescription = async () => {
+		const credential = await saveOwnedCredential(
+			githubCredentialPayload({ name: 'GitHub', data: { accessToken: 'stored-secret' } }),
+			{ project },
+		);
+		await Container.get(CredentialsRepository).update(credential.id, { description: 'Old' });
+		return credential;
+	};
+
+	it('overwrite writes the package description', async () => {
+		const credential = await savedWithDescription();
+
+		const result = await importPackage({
+			user: owner,
+			projectId: project.id,
+			credentialConflictPolicy: 'overwrite',
+			packageBuffer: await workflowPackage(credential, { name: 'GitHub', description: 'New' }),
+		});
+
+		expect(result.credentials.updated).toEqual([credential.id]);
+		expect((await storedCredential(credential.id)).credential.description).toBe('New');
+	});
+
+	it('overwrite clears the description when the package has null', async () => {
+		const credential = await savedWithDescription();
+
+		await importPackage({
+			user: owner,
+			projectId: project.id,
+			credentialConflictPolicy: 'overwrite',
+			packageBuffer: await workflowPackage(credential, { name: 'GitHub', description: null }),
+		});
+
+		expect((await storedCredential(credential.id)).credential.description).toBeNull();
+	});
+
+	it('overwrite keeps the description when the package does not decide it', async () => {
+		const credential = await savedWithDescription();
+
+		const result = await importPackage({
+			user: owner,
+			projectId: project.id,
+			credentialConflictPolicy: 'overwrite',
+			packageBuffer: await workflowPackage(credential, { name: 'GitHub' }),
+		});
+
+		expect(result.credentials.updated).toEqual([]);
+		expect((await storedCredential(credential.id)).credential.description).toBe('Old');
+	});
+
+	it('fail reports a description-only change as a difference', async () => {
+		const credential = await savedWithDescription();
+
+		const issues = await blockingIssuesOf(
+			importPackage({
+				user: owner,
+				projectId: project.id,
+				credentialConflictPolicy: 'fail',
+				packageBuffer: await workflowPackage(credential, { name: 'GitHub', description: 'New' }),
+			}),
+		);
+
+		expect(issues).toEqual([
+			expect.objectContaining({ type: 'credential-conflict', kind: 'differs' }),
+		]);
+	});
+
+	it.each([{ expected: 'From the source' }])(
+		'a created credential takes the description under keep-existing',
+		async ({ expected }) => {
+			const workflow = serializedWorkflowWithCredential({
+				id: 'wf-source',
+				name: 'Uses missing credential',
+				credentialId: 'missing-cred',
+				credentialName: 'Missing GitHub',
+			});
+
+			await importPackage({
+				user: owner,
+				projectId: project.id,
+				credentialMissingMode: 'create-stub',
+				packageBuffer: await buildImportPackageBuffer([workflow], {
+					credentials: [
+						serializedCredential({
+							id: 'missing-cred',
+							name: 'Missing GitHub',
+							description: 'From the source',
+						}),
+					],
+				}),
+			});
+
+			const created = await Container.get(CredentialsRepository).findOneByOrFail({
+				name: 'Missing GitHub',
+			});
+			expect(created.description).toBe(expected);
+		},
+	);
 });

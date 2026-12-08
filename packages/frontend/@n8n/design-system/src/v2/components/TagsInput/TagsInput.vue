@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { reactivePick } from '@vueuse/core';
-import { computed, useCssModule, useTemplateRef } from 'vue';
+import { reactiveOmit, reactivePick } from '@vueuse/core';
+import { computed, useAttrs, useCssModule, useTemplateRef, type AriaAttributes } from 'vue';
 
 import Icon from '@n8n/design-system/components/N8nIcon/Icon.vue';
 import { useI18n } from '@n8n/design-system/composables/useI18n';
@@ -24,6 +24,34 @@ import type {
 } from './TagsInput.types';
 
 defineOptions({ inheritAttrs: false });
+
+function toAriaBoolean(value: unknown): AriaAttributes['aria-required'] {
+	if (value === '') return true;
+	return typeof value === 'boolean' || value === 'true' || value === 'false' ? value : undefined;
+}
+
+const attrs = useAttrs();
+function getInputAttrs(): Pick<
+	AriaAttributes,
+	'aria-invalid' | 'aria-labelledby' | 'aria-describedby' | 'aria-required'
+> {
+	const invalid = attrs['aria-invalid'];
+	const labelledBy = attrs['aria-labelledby'];
+	const describedBy = attrs['aria-describedby'];
+	return {
+		'aria-invalid':
+			invalid === 'grammar' || invalid === 'spelling' ? invalid : toAriaBoolean(invalid),
+		'aria-labelledby': typeof labelledBy === 'string' ? labelledBy : undefined,
+		'aria-describedby': typeof describedBy === 'string' ? describedBy : undefined,
+		'aria-required': toAriaBoolean(attrs['aria-required']),
+	};
+}
+const rootAttrs = reactiveOmit(attrs, [
+	'aria-invalid',
+	'aria-labelledby',
+	'aria-describedby',
+	'aria-required',
+]);
 
 const $style = useCssModule();
 const { t } = useI18n();
@@ -164,7 +192,7 @@ function getInputClass(isEmpty: boolean): string {
 <template>
 	<div ref="root" :class="[props.embedded ? $style.embedded : $style.root, sizes[props.size]]">
 		<TagsInputRoot
-			v-bind="{ ...$attrs, ...rootProps }"
+			v-bind="{ ...rootAttrs, ...rootProps }"
 			:display-value="getDisplayValue"
 			:class="[$style.tags, props.embedded && $style.tagsEmbedded]"
 			@invalid="onInvalid"
@@ -202,6 +230,7 @@ function getInputClass(isEmpty: boolean): string {
 				</TagsInputItem>
 
 				<slot
+					v-bind="getInputAttrs()"
 					:id="props.id"
 					name="input"
 					:placeholder="tags.length ? '' : props.placeholder"
@@ -210,6 +239,7 @@ function getInputClass(isEmpty: boolean): string {
 					:class="getInputClass(tags.length === 0)"
 				>
 					<TagsInputInput
+						v-bind="getInputAttrs()"
 						:id="props.id"
 						:class="getInputClass(tags.length === 0)"
 						:placeholder="tags.length ? '' : props.placeholder"
@@ -256,6 +286,10 @@ function getInputClass(isEmpty: boolean): string {
 	font-size: var(--input--font-size);
 
 	@include focus.focus-within-ring;
+
+	&:has(input[aria-invalid='true']) {
+		@include input-mixin.invalid-variables;
+	}
 
 	&:not(:has([data-disabled])):hover:not(:focus-within) {
 		cursor: text;

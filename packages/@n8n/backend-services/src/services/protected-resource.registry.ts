@@ -6,6 +6,15 @@ import type { ProtectedResource } from '@n8n/inbound-auth';
 export type { ProtectedResource };
 
 /**
+ * The scopes that discovery, authorization and consent advertise for a resource.
+ * Read scopes through this helper, not through `resource.scopes`, because
+ * `getAdvertisedScopes` can narrow them (for example, behind a feature flag).
+ */
+export async function advertisedScopesOf(resource: ProtectedResource): Promise<string[]> {
+	return resource.getAdvertisedScopes ? await resource.getAdvertisedScopes() : resource.scopes;
+}
+
+/**
  * On-demand resolver for protected resources that aren't held in the registry's
  * static map. Registered via {@link ProtectedResourceRegistry.registerResolver},
  * resolvers are consulted only after the static map misses — letting a resource
@@ -19,10 +28,13 @@ export interface ProtectedResourceResolver {
 
 	/**
 	 * Scopes contributed to discovery documents via
-	 * {@link ProtectedResourceRegistry.getAllScopes}, unioned with the static
-	 * resources' scopes.
+	 * {@link ProtectedResourceRegistry.getAllAdvertisedScopes}, unioned with the
+	 * static resources' advertised scopes.
 	 */
 	readonly scopes: string[];
+
+	/** Matches the URL shape before resolving the resource from storage. */
+	matchesVirtualClientUrl?(url: string): boolean;
 
 	/**
 	 * Resolve a resource by its canonical URL, or `undefined` if this resolver
@@ -73,6 +85,10 @@ export class ProtectedResourceRegistry {
 
 	registerResolver(resolver: ProtectedResourceResolver) {
 		this.resolvers.add(resolver);
+	}
+
+	matchesVirtualClientUrl(url: string): boolean {
+		return [...this.resolvers].some((resolver) => resolver.matchesVirtualClientUrl?.(url));
 	}
 
 	getById(id: string): ProtectedResource | undefined {
@@ -169,11 +185,14 @@ export class ProtectedResourceRegistry {
 		return [...audiences];
 	}
 
-	/** Union of every registered resource's scopes, deduplicated in registration order. */
-	getAllScopes(): string[] {
+	/**
+	 * Union of advertised scopes across all registered resources and resolvers,
+	 * deduplicated in registration order. See {@link advertisedScopesOf}.
+	 */
+	async getAllAdvertisedScopes(): Promise<string[]> {
 		const scopes = new Set<string>();
 		for (const resource of this.resources.values()) {
-			for (const scope of resource.scopes) scopes.add(scope);
+			for (const scope of await advertisedScopesOf(resource)) scopes.add(scope);
 		}
 		for (const resolver of this.resolvers) {
 			for (const scope of resolver.scopes) scopes.add(scope);

@@ -7,11 +7,20 @@ import type { FrontendModuleSettings } from '@n8n/api-types';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { mockedStore } from '@/__tests__/utils';
-import { VIEWS } from '@/app/constants';
-import { SELF_HEALING_CONFIGURATION_VIEW } from '@n8n/frontend-constants/self-healing';
+import { VIEWS } from '@n8n/frontend-constants/views';
+import {
+	PERSONAL_SELF_HEALING_CONFIGURATION_VIEW,
+	PERSONAL_SELF_HEALING_VIEW,
+	SELF_HEALING_CONFIGURATION_VIEW,
+} from '@n8n/frontend-constants/self-healing';
 import { usePostHog } from '@/app/stores/posthog.store';
+import { useUsersStore } from '@n8n/stores/users.store';
+import type { Project } from '@/features/collaboration/projects/projects.types';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { InstanceAiModule } from '../module.descriptor';
+import { useAssistantCreditsStore } from '../assistantCredits.store';
+import { useAssistantAgentThreadsStore } from '../assistantAgent/assistantAgentThreads.store';
+import { useInstanceAiStore } from '../instanceAi.store';
 import { INSTANCE_AI_VIEW, INSTANCE_AI_THREAD_VIEW, INSTANCE_AI_SETTINGS_VIEW } from '../constants';
 
 vi.mock('../composables/useInstanceAiAvailability', () => ({
@@ -19,9 +28,35 @@ vi.mock('../composables/useInstanceAiAvailability', () => ({
 	useInstanceAiReady: () => ref(true),
 }));
 
+const { getProject, getMyProjects } = vi.hoisted(() => ({
+	getProject: vi.fn(),
+	getMyProjects: vi.fn(),
+}));
+vi.mock('@/features/collaboration/projects/projects.api', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@/features/collaboration/projects/projects.api')>()),
+	getProject,
+	getMyProjects,
+}));
+
 vi.mock('@n8n/composables/useTelemetry', () => ({
 	useTelemetry: () => ({ track: vi.fn() }),
 }));
+
+// Experiment cleanup (158_build_manually_by_default)
+const { resolveFirstLanding, ensurePersonalProjectId, provisionOnboardingThread } = vi.hoisted(
+	() => ({
+		resolveFirstLanding: vi.fn(),
+		ensurePersonalProjectId: vi.fn(),
+		provisionOnboardingThread: vi.fn(),
+	}),
+);
+vi.mock('@/experiments/buildManuallyByDefault/landing', () => ({ resolveFirstLanding }));
+vi.mock('../composables/useInstanceAiHandoff', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../composables/useInstanceAiHandoff')>()),
+	ensurePersonalProjectId,
+	provisionOnboardingThread,
+}));
+// EOF Experiment cleanup
 
 const stub = { render: () => null };
 
@@ -43,6 +78,7 @@ function createTestRouter() {
 		history: createMemoryHistory(),
 		routes: [
 			{ path: '/home', name: VIEWS.HOMEPAGE, component: stub },
+			{ path: '/workflow/new', name: VIEWS.NEW_WORKFLOW, component: stub },
 			...moduleRoutes.filter((route) => route.path.startsWith('/')),
 			{
 				path: '/settings',
@@ -70,11 +106,13 @@ const instanceAiModuleSettings: NonNullable<FrontendModuleSettings['instance-ai'
 	browserUseEnabled: true,
 	proxyEnabled: false,
 	cloudManaged: false,
+	setupCompleted: true,
 	sandboxEnabled: true,
 	workflowBuilderAvailable: true,
 	sandboxUnavailableReason: null,
 	runDebugEnabled: false,
 	workflowSuggestionsEnabled: false,
+	assistantAgentEnabled: false,
 };
 
 function setAssistantEnabled(enabled: boolean) {
@@ -95,6 +133,49 @@ beforeEach(() => {
 	setGlobalScopes(GLOBAL_OWNER_SCOPES);
 	setAssistantEnabled(true);
 });
+
+// Experiment cleanup (158_build_manually_by_default)
+describe('InstanceAiModule onboarding landing', () => {
+	const onboardingPath = '/assistant?source=onboarding&team=Sales';
+
+	beforeEach(() => {
+		ensurePersonalProjectId.mockResolvedValue('project-1');
+		provisionOnboardingThread.mockResolvedValue('thread-1');
+	});
+
+	it('sends a user in a canvas arm to a new workflow without an onboarding thread', async () => {
+		resolveFirstLanding.mockResolvedValue(true);
+		const router = createTestRouter();
+
+		await router.push(onboardingPath);
+
+		expect(resolveFirstLanding).toHaveBeenCalledWith('onboarding_link');
+		expect(router.currentRoute.value.name).toBe(VIEWS.NEW_WORKFLOW);
+		expect(router.currentRoute.value.query).toEqual({});
+		expect(provisionOnboardingThread).not.toHaveBeenCalled();
+	});
+
+	it('opens the onboarding thread for everybody else', async () => {
+		resolveFirstLanding.mockResolvedValue(false);
+		const router = createTestRouter();
+
+		await router.push(onboardingPath);
+
+		expect(router.currentRoute.value.name).toBe(INSTANCE_AI_THREAD_VIEW);
+		expect(router.currentRoute.value.params).toEqual({ threadId: 'thread-1' });
+		expect(provisionOnboardingThread).toHaveBeenCalledTimes(1);
+	});
+
+	it('does not check the experiment on a plain Assistant visit', async () => {
+		const router = createTestRouter();
+
+		await router.push('/assistant');
+
+		expect(router.currentRoute.value.name).toBe(INSTANCE_AI_VIEW);
+		expect(resolveFirstLanding).not.toHaveBeenCalled();
+	});
+});
+// EOF Experiment cleanup
 
 describe('InstanceAiModule legacy route redirects', () => {
 	it('redirects /instance-ai to the /assistant view', async () => {
@@ -126,44 +207,183 @@ describe('InstanceAiModule legacy route redirects', () => {
 	});
 });
 
+const selfHealingRoutes = {
+	projectSettings: [
+		{ path: '/projects/project/settings/self-healing/new', name: SELF_HEALING_CONFIGURATION_VIEW },
+	],
+	personalTab: [
+		{ path: '/projects/project/self-healing', name: PERSONAL_SELF_HEALING_VIEW },
+		{ path: '/projects/project/self-healing/new', name: PERSONAL_SELF_HEALING_CONFIGURATION_VIEW },
+	],
+};
+
 describe.each(['initial navigation', 'from another page'])('self-healing access %s', (entry) => {
+	async function open(path: string) {
+		const router = createTestRouter();
+		if (entry === 'from another page') {
+			await router.push('/assistant');
+		}
+		await router.push(path);
+		return router;
+	}
+
+	function mockProject(project: Partial<Project>) {
+		getMyProjects.mockResolvedValue([
+			{
+				id: 'project',
+				type: project.type,
+				scopes: project.scopes,
+			},
+		]);
+		getProject.mockResolvedValue({
+			id: 'project',
+			name: 'Project',
+			icon: null,
+			createdAt: '',
+			updatedAt: '',
+			rolesManaged: false,
+			...project,
+		} as Project);
+	}
+
+	beforeEach(() => {
+		getProject.mockReset();
+		getMyProjects.mockReset();
+		useUsersStore().currentUserId = 'user';
+	});
+
 	it.each([
-		{ enabled: false, canUpdate: true, allowed: false },
-		{ enabled: true, canUpdate: false, allowed: false },
-		{ enabled: true, canUpdate: true, allowed: true },
-	])(
-		'checks feature=$enabled and project update=$canUpdate',
-		async ({ enabled, canUpdate, allowed }) => {
+		{ enabled: false, type: 'team', canUpdate: true, owner: 'other', allowedIn: null },
+		{ enabled: true, type: 'team', canUpdate: false, owner: 'other', allowedIn: null },
+		{ enabled: true, type: 'team', canUpdate: true, owner: 'other', allowedIn: 'projectSettings' },
+		{ enabled: true, type: 'personal', canUpdate: false, owner: 'user', allowedIn: 'personalTab' },
+		{ enabled: false, type: 'personal', canUpdate: false, owner: 'user', allowedIn: null },
+		{ enabled: true, type: 'personal', canUpdate: false, owner: 'other', allowedIn: null },
+		{ enabled: true, type: 'personal', canUpdate: true, owner: 'other', allowedIn: null },
+	] as const)(
+		'checks feature=$enabled, $type project update=$canUpdate and owner=$owner',
+		async ({ enabled, type, canUpdate, owner, allowedIn }) => {
 			useSettingsStore().moduleSettings = {
 				'instance-ai': { ...instanceAiModuleSettings, workflowSuggestionsEnabled: enabled },
 			};
-			useProjectsStore().myProjects = [
-				{
-					id: 'project',
-					name: 'Team project',
-					type: 'team',
-					icon: null,
-					createdAt: '',
-					updatedAt: '',
-					role: 'project:admin',
-					scopes: canUpdate ? ['project:update'] : ['project:read'],
-				},
-			];
-			const router = createTestRouter();
-			if (entry === 'from another page') {
-				await router.push('/assistant');
-			}
-			await router.push('/projects/project/settings/self-healing/new');
+			mockProject({
+				type,
+				relations: [
+					{ id: owner, role: type === 'personal' ? 'project:personalOwner' : 'project:admin' },
+				] as Project['relations'],
+				scopes: canUpdate ? ['project:update'] : ['project:read'],
+			});
 
-			expect(router.currentRoute.value.name).toBe(
-				allowed ? SELF_HEALING_CONFIGURATION_VIEW : VIEWS.HOMEPAGE,
-			);
-			if (allowed) {
-				expect(router.currentRoute.value.params).toEqual({
-					projectId: 'project',
-					configurationId: 'new',
-				});
+			for (const [location, routes] of Object.entries(selfHealingRoutes)) {
+				for (const { path, name } of routes) {
+					const router = await open(path);
+
+					expect(router.currentRoute.value.name).toBe(
+						location === allowedIn ? name : VIEWS.HOMEPAGE,
+					);
+				}
 			}
+		},
+	);
+
+	it('allows a team role with project:update but without project:read', async () => {
+		setGlobalScopes(GLOBAL_MEMBER_SCOPES);
+		useSettingsStore().moduleSettings = {
+			'instance-ai': { ...instanceAiModuleSettings, workflowSuggestionsEnabled: true },
+		};
+		mockProject({ type: 'team', scopes: ['project:update'] });
+		getProject.mockRejectedValue(new Error('Forbidden'));
+
+		expect(
+			(await open('/projects/project/settings/self-healing/new')).currentRoute.value.name,
+		).toBe(SELF_HEALING_CONFIGURATION_VIEW);
+		expect(getProject).not.toHaveBeenCalled();
+	});
+
+	it('denies access to a chat user who only views their personal project', async () => {
+		useSettingsStore().moduleSettings = {
+			'instance-ai': { ...instanceAiModuleSettings, workflowSuggestionsEnabled: true },
+		};
+		mockProject({
+			type: 'personal',
+			relations: [{ id: 'user', role: 'project:viewer' }] as Project['relations'],
+			scopes: ['project:read'],
+		});
+
+		expect((await open('/projects/project/self-healing')).currentRoute.value.name).toBe(
+			VIEWS.HOMEPAGE,
+		);
+	});
+
+	it('loads the project when the store holds the personal project without relations', async () => {
+		useSettingsStore().moduleSettings = {
+			'instance-ai': { ...instanceAiModuleSettings, workflowSuggestionsEnabled: true },
+		};
+		const cachedPersonalProject = {
+			id: 'project',
+			type: 'personal',
+			scopes: ['project:read'],
+		} as unknown as Project;
+		useProjectsStore().currentProject = cachedPersonalProject;
+		mockProject({
+			type: 'personal',
+			relations: [{ id: 'user', role: 'project:personalOwner' }] as Project['relations'],
+			scopes: ['project:read'],
+		});
+
+		expect((await open('/projects/project/self-healing')).currentRoute.value.name).toBe(
+			PERSONAL_SELF_HEALING_VIEW,
+		);
+		expect(getProject).toHaveBeenCalledWith(expect.anything(), 'project');
+		expect(useProjectsStore().currentProject).toStrictEqual(cachedPersonalProject);
+	});
+
+	it('denies access when the project cannot be loaded', async () => {
+		useSettingsStore().moduleSettings = {
+			'instance-ai': { ...instanceAiModuleSettings, workflowSuggestionsEnabled: true },
+		};
+		mockProject({ type: 'personal', scopes: ['project:read'] });
+		getProject.mockRejectedValue(new Error('Forbidden'));
+
+		expect((await open('/projects/project/self-healing')).currentRoute.value.name).toBe(
+			VIEWS.HOMEPAGE,
+		);
+	});
+
+	it('denies access when the project list cannot be loaded', async () => {
+		useSettingsStore().moduleSettings = {
+			'instance-ai': { ...instanceAiModuleSettings, workflowSuggestionsEnabled: true },
+		};
+		getMyProjects.mockRejectedValue(new Error('Unavailable'));
+
+		expect(
+			(await open('/projects/project/settings/self-healing/new')).currentRoute.value.name,
+		).toBe(VIEWS.HOMEPAGE);
+	});
+
+	it.each([
+		{ enabled: false, setupCompleted: true },
+		{ enabled: true, setupCompleted: false },
+	])(
+		'keeps self-healing settings accessible when Assistant enabled=$enabled and setupCompleted=$setupCompleted',
+		async ({ enabled, setupCompleted }) => {
+			useSettingsStore().moduleSettings = {
+				'instance-ai': {
+					...instanceAiModuleSettings,
+					workflowSuggestionsEnabled: true,
+					enabled,
+					setupCompleted,
+				},
+			};
+			mockProject({
+				type: 'personal',
+				relations: [{ id: 'user', role: 'project:personalOwner' }] as Project['relations'],
+				scopes: ['project:read'],
+			});
+
+			expect((await open('/projects/project/self-healing')).currentRoute.value.name).toBe(
+				PERSONAL_SELF_HEALING_VIEW,
+			);
 		},
 	);
 });
@@ -242,5 +462,70 @@ describe('InstanceAiModule settings page access', () => {
 				expect(router.currentRoute.value.name).toBe(VIEWS.HOMEPAGE);
 			});
 		});
+	});
+});
+
+describe('InstanceAiModule thread title push', () => {
+	beforeEach(() => {
+		setActivePinia(createTestingPinia());
+	});
+
+	it('gives the title to the Assistant agent threads store', async () => {
+		const handler = InstanceAiModule.pushHandlers?.agentThreadTitleUpdated;
+		if (!handler) throw new Error('No thread title push handler');
+		const data = {
+			projectId: 'project-1',
+			agentId: 'assistant',
+			threadId: 'thread-1',
+			title: 'Berlin rain alert',
+		};
+
+		await handler({ type: 'agentThreadTitleUpdated', data });
+
+		expect(mockedStore(useAssistantAgentThreadsStore).applyGeneratedTitle).toHaveBeenCalledWith(
+			data,
+		);
+	});
+});
+
+describe('InstanceAiModule credit push', () => {
+	const handle = async (creditsPerThread?: { threadId: string; totalCreditsUsed: number }) => {
+		const handler = InstanceAiModule.pushHandlers?.updateInstanceAiCredits;
+		if (!handler) throw new Error('No credit push handler');
+		await handler({
+			type: 'updateInstanceAiCredits',
+			data: {
+				creditsQuota: 100,
+				creditsClaimed: 5,
+				...(creditsPerThread ? { creditsPerThread } : {}),
+			},
+		});
+	};
+
+	beforeEach(() => {
+		setActivePinia(createTestingPinia());
+	});
+
+	it('stores the instance credits outside the current Assistant store', async () => {
+		await handle();
+
+		expect(mockedStore(useAssistantCreditsStore).setCredits).toHaveBeenCalledWith({
+			creditsQuota: 100,
+			creditsClaimed: 5,
+		});
+		expect(mockedStore(useInstanceAiStore).setThreadCreditsUsed).not.toHaveBeenCalled();
+	});
+
+	it('gives the thread total to the stores of both runtimes', async () => {
+		await handle({ threadId: 'thread-1', totalCreditsUsed: 2.5 });
+
+		expect(mockedStore(useAssistantAgentThreadsStore).setThreadCreditsUsed).toHaveBeenCalledWith(
+			'thread-1',
+			2.5,
+		);
+		expect(mockedStore(useInstanceAiStore).setThreadCreditsUsed).toHaveBeenCalledWith(
+			'thread-1',
+			2.5,
+		);
 	});
 });

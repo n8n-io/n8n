@@ -1,10 +1,26 @@
 {
 	"globalEnv": ["CI", "BUILD_WITH_COVERAGE"],
-	"globalPassThroughEnv": ["CODECOV_TOKEN", "COVERAGE_ENABLED", "SENTRY_AUTH_TOKEN"],
+	// VITEST_RETRY is not hashed, so a merge queue run can still use cached master test results.
+	// VITEST_MAX_WORKERS is not hashed: the worker count does not change a test result.
+	"globalPassThroughEnv": [
+		"CODECOV_TOKEN",
+		"COVERAGE_ENABLED",
+		"SENTRY_AUTH_TOKEN",
+		"VITEST_MAX_WORKERS",
+		"VITEST_RETRY"
+	],
 	"boundaries": {
 		// `~icons/*` is a vite virtual module injected by unplugin-icons (design-system
 		// icon barrel), not a real package — declare it so boundaries doesn't flag it.
-		"implicitDependencies": ["~icons"]
+		// `k6` modules are provided by the k6 runtime that runs the benchmark scenario
+		// scripts. npm only has their types (`@types/k6`).
+		// `@n8n/ai-gym` simulates services for eval runs. It is not a dependency of n8n
+		// yet: the eval deployment installs it, and the cli loads it on first use.
+		"implicitDependencies": ["~icons", "k6", "@n8n/ai-gym"]
+	},
+	"futureFlags": {
+		// `--affected` uses task `inputs`, so it selects a task that reads a file from another package.
+		"affectedUsingTaskInputs": true
 	},
 	"tasks": {
 		"clean": { "cache": false },
@@ -16,6 +32,34 @@
 			"dependsOn": ["^build:unchecked"],
 			"outputs": ["dist/**"]
 		},
+		// Lint and test tooling packages use dedicated build tasks so edits to them
+		// do not enter runtime `^build` through devDependencies. Clearing `inputs`
+		// and `dependsOn` on their nonexistent `#build` / `#build:unchecked` tasks
+		// prevents Turbo from hashing their source files into downstream runtime builds.
+		"build:lint-config": {
+			"dependsOn": ["^build:lint-config"],
+			"outputs": ["dist/**"]
+		},
+		"build:test-tooling": {
+			"dependsOn": ["^build", "^build:test-tooling"],
+			"outputs": ["dist/**"]
+		},
+		"@n8n/oxlint-config#build": { "dependsOn": [], "inputs": ["package.json"] },
+		"@n8n/oxlint-config#build:unchecked": { "dependsOn": [], "inputs": ["package.json"] },
+		"@n8n/eslint-config#build": { "dependsOn": [], "inputs": ["package.json"] },
+		"@n8n/eslint-config#build:unchecked": { "dependsOn": [], "inputs": ["package.json"] },
+		"@n8n/eslint-plugin-design-system#build": { "dependsOn": [], "inputs": ["package.json"] },
+		"@n8n/eslint-plugin-design-system#build:unchecked": {
+			"dependsOn": [],
+			"inputs": ["package.json"]
+		},
+		"@n8n/stylelint-config#build": { "dependsOn": [], "inputs": ["package.json"] },
+		"@n8n/stylelint-config#build:unchecked": { "dependsOn": [], "inputs": ["package.json"] },
+		"@n8n/vitest-config#build": { "dependsOn": [], "inputs": ["package.json"] },
+		"@n8n/vitest-config#build:unchecked": { "dependsOn": [], "inputs": ["package.json"] },
+		"@n8n/vitest-config#build:lint-config": { "dependsOn": [], "inputs": ["package.json"] },
+		"@n8n/playwright-janitor#build": { "dependsOn": [], "inputs": ["package.json"] },
+		"@n8n/playwright-janitor#build:unchecked": { "dependsOn": [], "inputs": ["package.json"] },
 		"n8n-editor-ui#build": {
 			"dependsOn": ["^build"],
 			"outputs": ["dist/**"],
@@ -28,81 +72,184 @@
 		},
 		// Both emit declarations only under `RELEASE`, so `RELEASE` has to be part of the cache
 		// key. Without it a cached non-release `dist`, which has no `.d.ts`, would be restored
-		// onto a release build and ship a package with no types.
+		// onto a release build and ship a package with no types. Their vite configs also import
+		// `@n8n/vitest-config/frontend` during build.
 		"@n8n/design-system#build": {
-			"dependsOn": ["^build"],
+			"dependsOn": ["^build", "@n8n/vitest-config#build:test-tooling"],
 			"outputs": ["dist/**"],
 			"env": ["RELEASE"]
 		},
 		"@n8n/design-system#build:unchecked": {
-			"dependsOn": ["^build:unchecked"],
+			"dependsOn": ["^build:unchecked", "@n8n/vitest-config#build:test-tooling"],
 			"outputs": ["dist/**"],
 			"env": ["RELEASE"]
 		},
 		"@n8n/chat#build": {
-			"dependsOn": ["^build"],
+			"dependsOn": ["^build", "@n8n/vitest-config#build:test-tooling"],
 			"outputs": ["dist/**"],
 			"env": ["RELEASE"]
 		},
 		"@n8n/chat#build:unchecked": {
-			"dependsOn": ["^build:unchecked"],
+			"dependsOn": ["^build:unchecked", "@n8n/vitest-config#build:test-tooling"],
 			"outputs": ["dist/**"],
 			"env": ["RELEASE"]
 		},
 		"typecheck": {
-			"dependsOn": ["^build"]
+			"dependsOn": ["^build", "@n8n/vitest-config#build:test-tooling"]
+		},
+		"n8n-playwright#typecheck": {
+			"dependsOn": [
+				"^build",
+				"@n8n/vitest-config#build:test-tooling",
+				"@n8n/playwright-janitor#build:test-tooling"
+			]
+		},
+		"@n8n/oxlint-config#typecheck": {
+			"dependsOn": ["^build:lint-config"]
+		},
+		"@n8n/eslint-config#typecheck": {
+			"dependsOn": ["^build:lint-config"]
 		},
 		"format": {},
 		"format:check": {},
 		"lint": {
-			"dependsOn": ["^build", "@n8n/eslint-config#build", "@n8n/oxlint-config#build"]
+			"dependsOn": [
+				"^build",
+				"@n8n/eslint-config#build:lint-config",
+				"@n8n/oxlint-config#build:lint-config"
+			]
 		},
 		// The n8n-nodes-base lint script also validates load-options methods
 		// against dist/methods/*.json, which only its own build emits.
 		"n8n-nodes-base#lint": {
-			"dependsOn": ["^build", "build", "@n8n/eslint-config#build"]
+			"dependsOn": [
+				"^build",
+				"build",
+				"@n8n/eslint-config#build:lint-config",
+				"@n8n/oxlint-config#build:lint-config"
+			]
+		},
+		// The @n8n/db lint configs read this manifest from the cli package.
+		"@n8n/db#lint": {
+			"dependsOn": [
+				"^build",
+				"@n8n/eslint-config#build:lint-config",
+				"@n8n/oxlint-config#build:lint-config"
+			],
+			"inputs": [
+				"$TURBO_DEFAULT$",
+				"$TURBO_ROOT$/packages/cli/src/services/ownership-transfer/ownership-transfer.manifest.json"
+			]
 		},
 		"lint:fix": {},
 		"lint:styles": {
-			"dependsOn": ["@n8n/stylelint-config#build"]
+			"dependsOn": ["@n8n/stylelint-config#build:lint-config"]
 		},
 		"lint:styles:fix": {
-			"dependsOn": ["@n8n/stylelint-config#build"]
+			"dependsOn": ["@n8n/stylelint-config#build:lint-config"]
 		},
+		// CI gives vitest its options through env vars, not through arguments after `--`.
+		// Turbo hashes those arguments into every task of the run, the builds included.
+		// VITEST_SHARD is in `env` of the test tasks only, so each shard caches its own
+		// result and the builds keep the hash that `turbo run build` gives them.
 		"test": {
-			"dependsOn": ["^build", "build"],
+			"dependsOn": ["^build", "build", "@n8n/vitest-config#build:test-tooling"],
 			"outputs": ["coverage/**", "*.xml"],
-			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE"],
+			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "VITEST_SHARD"],
 			"passThroughEnv": ["CHANGED_FILES"]
 		},
+		"@n8n/oxlint-config#test": {
+			"dependsOn": ["^build:lint-config", "build:lint-config"],
+			"outputs": ["coverage/**", "*.xml"]
+		},
+		"@n8n/eslint-config#test": {
+			"dependsOn": ["^build:lint-config", "@n8n/vitest-config#build:test-tooling"],
+			"outputs": ["coverage/**", "*.xml"]
+		},
+		"@n8n/playwright-janitor#test": {
+			"dependsOn": ["^build", "build:test-tooling", "@n8n/vitest-config#build:test-tooling"],
+			"outputs": ["coverage/**", "*.xml"]
+		},
 		"test:changed": {
-			"dependsOn": ["^build", "build"],
+			"dependsOn": [
+				"^build",
+				"build",
+				"@n8n/vitest-config#build:test-tooling",
+				"@n8n/playwright-janitor#build:test-tooling"
+			],
 			"outputs": ["coverage/**", "*.xml"],
-			"env": ["COVERAGE_ENABLED", "CHANGED_FILES"],
+			"env": ["COVERAGE_ENABLED", "CHANGED_FILES", "LOCKFILE_IMPACTED_PACKAGES", "VITEST_SHARD"],
 			"cache": false
 		},
 		"test:unit": {
-			"dependsOn": ["^build", "build"],
+			"dependsOn": ["^build", "build", "@n8n/vitest-config#build:test-tooling"],
 			"outputs": ["coverage/**", "*.xml"],
-			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE"],
+			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "VITEST_SHARD"],
 			"passThroughEnv": ["CHANGED_FILES"]
 		},
-		"test:unit:changed": {
-			"dependsOn": ["^build", "build"],
+		"@n8n/oxlint-config#test:unit": {
+			"dependsOn": ["^build:lint-config", "build:lint-config"],
+			"outputs": ["coverage/**", "*.xml"]
+		},
+		"@n8n/eslint-config#test:unit": {
+			"dependsOn": ["^build:lint-config", "@n8n/vitest-config#build:test-tooling"],
+			"outputs": ["coverage/**", "*.xml"]
+		},
+		"@n8n/playwright-janitor#test:unit": {
+			"dependsOn": ["^build", "build:test-tooling", "@n8n/vitest-config#build:test-tooling"],
+			"outputs": ["coverage/**", "*.xml"]
+		},
+		"@n8n/n8n-node-codegen#test:unit": {
+			"dependsOn": ["^build", "build", "@n8n/vitest-config#build:test-tooling"],
 			"outputs": ["coverage/**", "*.xml"],
-			"env": ["COVERAGE_ENABLED", "CHANGED_FILES"],
+			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE"],
+			"passThroughEnv": ["CHANGED_FILES"],
+			"inputs": [
+				"$TURBO_DEFAULT$",
+				"../../cli/src/public-api/v1/**",
+				"../../nodes-base/nodes/N8n/**"
+			]
+		},
+		"test:unit:changed": {
+			"dependsOn": [
+				"^build",
+				"build",
+				"@n8n/vitest-config#build:test-tooling",
+				"@n8n/playwright-janitor#build:test-tooling"
+			],
+			"outputs": ["coverage/**", "*.xml"],
+			"env": ["COVERAGE_ENABLED", "CHANGED_FILES", "LOCKFILE_IMPACTED_PACKAGES", "VITEST_SHARD"],
 			"cache": false
 		},
 		"test:integration": {
-			"dependsOn": ["^build", "build"],
+			"dependsOn": ["^build", "build", "@n8n/vitest-config#build:test-tooling"],
 			"outputs": ["coverage/**", "*.xml"],
-			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE"],
+			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "VITEST_SHARD"],
 			"passThroughEnv": ["CHANGED_FILES"]
 		},
-		"test:integration:changed": {
-			"dependsOn": ["^build", "build"],
+		// DB suites (testcontainers). The image is part of the hash, so each
+		// Postgres version caches its own result.
+		"test:postgres:integration:tc": {
+			"dependsOn": ["^build", "build", "@n8n/vitest-config#build:test-tooling"],
 			"outputs": ["coverage/**", "*.xml"],
-			"env": ["COVERAGE_ENABLED", "CHANGED_FILES"],
+			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "TEST_IMAGE_POSTGRES", "VITEST_SHARD"],
+			"passThroughEnv": ["CHANGED_FILES", "DOCKER_HOST", "TESTCONTAINERS_*"]
+		},
+		"test:postgres": {
+			"dependsOn": ["^build", "build", "@n8n/vitest-config#build:test-tooling"],
+			"outputs": ["coverage/**", "*.xml"],
+			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "TEST_IMAGE_POSTGRES"],
+			"passThroughEnv": ["CHANGED_FILES", "DOCKER_HOST", "TESTCONTAINERS_*"]
+		},
+		"test:integration:changed": {
+			"dependsOn": [
+				"^build",
+				"build",
+				"@n8n/vitest-config#build:test-tooling",
+				"@n8n/playwright-janitor#build:test-tooling"
+			],
+			"outputs": ["coverage/**", "*.xml"],
+			"env": ["COVERAGE_ENABLED", "CHANGED_FILES", "LOCKFILE_IMPACTED_PACKAGES", "VITEST_SHARD"],
 			"cache": false
 		},
 		"watch": { "cache": false, "persistent": true },

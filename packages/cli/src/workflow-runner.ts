@@ -19,6 +19,7 @@ import {
 	WorkflowExecute,
 } from 'n8n-core';
 import type {
+	ExecutionBlockedReason,
 	ExecutionError,
 	ExecutionStorageLocation,
 	IExecuteResponsePromiseData,
@@ -29,10 +30,15 @@ import type {
 	IWorkflowExecutionDataProcess,
 } from 'n8n-workflow';
 import {
+	CRASHABLE_EXECUTION_STATUSES,
 	createRunExecutionData,
 	ExecutionCancelledError,
+	hasExecutionRunNodes,
+	isExecutionOutputRedacted,
 	isTerminalExecutionStatus,
 	ManualExecutionCancelledError,
+	ObservableObject,
+	redactErrorReport,
 	TimeoutExecutionCancelledError,
 	Workflow,
 	WorkflowOperationError,
@@ -50,6 +56,7 @@ import {
 	getLifecycleHooksForRegularMain,
 	getLifecycleHooksForScalingWorker,
 	getLifecycleHooksForScalingMain,
+	getPushRefUserId,
 } from '@/execution-lifecycle/execution-lifecycle-hooks';
 import { toSaveSettings } from '@/execution-lifecycle/to-save-settings';
 import { ExecutionCrashService } from '@/executions/execution-crash.service';
@@ -58,6 +65,7 @@ import { FailedRunFactory } from '@/executions/failed-run-factory';
 import {
 	CredentialsPermissionChecker,
 	WorkflowPreExecute,
+	type PreExecuteResult,
 } from '@/executions/pre-execution-checks';
 import { ExternalHooks } from '@/external-hooks';
 import type { ResumableExecution } from '@/interfaces';
@@ -67,6 +75,7 @@ import type { PoolConfigService } from '@/scaling/pool-config.service.ee';
 import type { ScalingService } from '@/scaling/scaling.service';
 import type { Job, JobData } from '@/scaling/scaling.types';
 import { EngineV2Dispatcher } from '@/services/engine-v2-dispatcher.service';
+import { getExecutionOrigin } from '@/telemetry/execution-origin';
 import { StreamingWebhookResponseHeartbeat } from '@/webhooks/streaming-webhook-response-heartbeat';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
 import { WorkflowStaticDataService } from '@/workflows/workflow-static-data.service';
@@ -99,6 +108,18 @@ function flushResponse(res: { flush?: () => void }) {
 	if (typeof res.flush === 'function') {
 		res.flush();
 	}
+}
+
+/**
+ * Whether `WorkflowRunner.run` hands a v1 run to a queue worker instead of running it in this
+ * process. A run with `configureAdditionalData` (a test run or an eval) stays in this process:
+ * the hook is a closure over state in this process, and a queue job cannot carry it.
+ */
+export function runsOnQueueWorker(
+	executionsConfig: Pick<ExecutionsConfig, 'mode'>,
+	data: Pick<IWorkflowExecutionDataProcess, 'configureAdditionalData'>,
+): boolean {
+	return executionsConfig.mode === 'queue' && data.configureAdditionalData === undefined;
 }
 
 @Service()
@@ -136,6 +157,7 @@ export class WorkflowRunner {
 		executionId: string,
 		hooks?: ExecutionLifecycleHooks,
 		storedAt: ExecutionStorageLocation = this.storageConfig.modeTag,
+		failedBeforeStart?: ExecutionBlockedReason,
 	) {
 		// This means the execution was probably cancelled and has already
 		// been cleaned up.
@@ -205,11 +227,19 @@ export class WorkflowRunner {
 								if (isManualExecution && !saveSettings.manual) {
 									await this.executionRepository.softDelete(executionId);
 								} else if (!isManualExecution && !saveSettings.success) {
-									await this.executionPersistence.deleteInFlightExecution({
-										workflowId: fullExecutionData.workflowId,
-										executionId,
-										storedAt: fullExecutionData.storedAt,
-									});
+									await this.executionPersistence.deleteInFlightExecution(
+										{
+											workflowId: fullExecutionData.workflowId,
+											executionId,
+											storedAt: fullExecutionData.storedAt,
+										},
+										{
+											status: fullExecutionData.status,
+											// oxlint-disable-next-line typescript/no-deprecated
+											finished: fullExecutionData.finished,
+											stoppedAt: fullExecutionData.stoppedAt,
+										},
+									);
 								}
 							} catch (pruneError) {
 								this.logger.warn('Could not prune a recovered false-positive success', {
@@ -229,6 +259,7 @@ export class WorkflowRunner {
 						status === 'waiting'
 							? {
 									data: createRunExecutionData({ resultData: { runData: {} } }),
+									// oxlint-disable-next-line typescript/no-deprecated -- Keep the legacy execution field for existing consumers.
 									finished: false,
 									mode: executionMode,
 									startedAt,
@@ -246,6 +277,7 @@ export class WorkflowRunner {
 											runData: {},
 										},
 									}),
+									// oxlint-disable-next-line typescript/no-deprecated -- Keep the legacy execution field for existing consumers.
 									finished: false,
 									mode: executionMode,
 									startedAt,
@@ -281,19 +313,18 @@ export class WorkflowRunner {
 			}
 		}
 
-		this.logger.error(`Problem with execution ${executionId}: ${error.message}. Aborting.`);
-		this.errorReporter.error(error, { executionId });
-
-		if (error instanceof MaxStalledCountError) {
-			const claimed = await this.executionCrashService.markAsCrashedWithoutCounting(
-				executionId,
-				'stall',
-			);
-			if (claimed.length === 0) {
-				this.activeExecutions.finalizeExecution(executionId);
-				return;
-			}
-		}
+		// The run data is gone at this point, so the stored workflow setting decides;
+		// the instance floor is already enforced on that setting.
+		const redacted = isExecutionOutputRedacted(
+			undefined,
+			hooks?.workflowData.settings,
+			executionMode,
+		);
+		this.logger.error(
+			`Problem with execution ${executionId}: ${redacted ? error.constructor.name : error.message}. Aborting.`,
+		);
+		const toReport = redacted ? redactErrorReport(error) : error;
+		if (toReport) this.errorReporter.error(toReport, { executionId });
 
 		const fullRunData: IRun = {
 			data: createRunExecutionData({
@@ -305,8 +336,10 @@ export class WorkflowRunner {
 						stack: error.stack,
 					},
 					runData: {},
+					...(failedBeforeStart && { failedBeforeStart }),
 				},
 			}),
+			// oxlint-disable-next-line typescript/no-deprecated -- Keep the legacy execution field for existing consumers.
 			finished: false,
 			mode: executionMode,
 			startedAt,
@@ -315,11 +348,81 @@ export class WorkflowRunner {
 			storedAt,
 		};
 
+		if (error instanceof MaxStalledCountError) {
+			// Save-as-claim: transition to `crashed` and persist the error payload in one
+			// guarded write. If crash recovery (or another writer) transitioned the
+			// execution first, keep its data and run no hooks.
+			let claimed: boolean;
+			try {
+				claimed = await this.executionPersistence.updateExistingExecution(
+					executionId,
+					{
+						stoppedAt: fullRunData.stoppedAt,
+						status: fullRunData.status,
+						data: fullRunData.data,
+					},
+					{ requireStatuses: CRASHABLE_EXECUTION_STATUSES },
+				);
+			} catch (claimError) {
+				// A failed claim rolls back, so the row stays claimable for crash
+				// recovery. It must not abort finalization.
+				this.logger.warn('Could not persist the stalled execution as crashed', {
+					executionId,
+					error: ensureError(claimError),
+				});
+				this.errorReporter.error(ensureError(claimError), { executionId });
+				this.activeExecutions.finalizeExecution(executionId);
+				return;
+			}
+
+			if (!claimed) {
+				this.activeExecutions.finalizeExecution(executionId);
+				return;
+			}
+
+			try {
+				await this.executionCrashService.announceStalledExecution(
+					executionId,
+					hooks?.workflowData.name,
+				);
+			} catch (announceError) {
+				// The announce is telemetry; its failure must not abort finalization
+				// for an execution already persisted as crashed.
+				this.logger.warn('Could not announce the stalled execution as crashed', {
+					executionId,
+					error: ensureError(announceError),
+				});
+				this.errorReporter.error(ensureError(announceError), { executionId });
+			}
+		}
+
 		// Remove from active execution with empty data. That will
 		// set the execution to failed.
 		this.activeExecutions.finalizeExecution(executionId, fullRunData);
 
 		await hooks?.runHook('workflowExecuteAfter', [fullRunData]);
+	}
+
+	/** Records a run that failed before it started. A new run gets a row that needs no admission. */
+	private async recordFailedStart(
+		data: IWorkflowExecutionDataProcess,
+		error: ExecutionError & { node?: INode },
+		blockedReason: ExecutionBlockedReason,
+		responsePromise?: IDeferredPromise<IExecuteResponsePromiseData>,
+		existingExecution?: ResumableExecution,
+	): Promise<string> {
+		const executionId = existingExecution
+			? await this.activeExecutions.addExistingRun(data, existingExecution)
+			: await this.activeExecutions.addFailedStart(data);
+		await this.failExecution(
+			data,
+			executionId,
+			error,
+			blockedReason,
+			responsePromise,
+			existingExecution,
+		);
+		return executionId;
 	}
 
 	/**
@@ -330,13 +433,19 @@ export class WorkflowRunner {
 		data: IWorkflowExecutionDataProcess,
 		executionId: string,
 		error: ExecutionError & { node?: INode },
+		blockedReason: ExecutionBlockedReason,
 		responsePromise?: IDeferredPromise<IExecuteResponsePromiseData>,
+		existingExecution?: ResumableExecution,
 	): Promise<void> {
 		const runData = this.failedRunFactory.generateFailedExecutionFromError(
 			data.executionMode,
 			error,
 			error.node,
 		);
+		const isResume = existingExecution?.expectedStatus === 'waiting';
+		if (!hasExecutionRunNodes(data.executionData?.resultData?.runData, isResume)) {
+			runData.data.resultData.failedBeforeStart = blockedReason;
+		}
 		const lifecycleHooks = getLifecycleHooksForRegularMain(data, executionId);
 		await lifecycleHooks.runHook('workflowExecuteBefore', [undefined, data.executionData]);
 		await lifecycleHooks.runHook('workflowExecuteAfter', [runData]);
@@ -352,7 +461,7 @@ export class WorkflowRunner {
 		data: IWorkflowExecutionDataProcess,
 	): Promise<(ExecutionError & { node?: INode }) | undefined> {
 		// Establish the execution context before persisting to the DB.
-		// activeExecutions.add() -> executionPersistence.create() writes
+		// activeExecutions.add*() -> executionPersistence.create*() writes
 		// data.executionData to the DB; any header masking or runtimeData
 		// population must happen before that write so the persisted record
 		// does not contain raw trigger-item data (e.g. Authorization headers).
@@ -364,11 +473,14 @@ export class WorkflowRunner {
 		// the worker will establish context once it populates the stack.
 		let establishContextError: (ExecutionError & { node?: INode }) | undefined;
 		if (data.executionData?.executionData) {
-			// Deliberately lightweight: no pinData, no staticData loading,
-			// no additionalData. establishExecutionContext only needs the
+			// Deliberately lightweight: no pinData, no staticData, no
+			// additionalData. establishExecutionContext only needs the
 			// workflow's settings (for redactionPolicy) and node lookups.
 			// runMainProcess() builds its own fully-configured Workflow for
 			// actual execution.
+			// Do not pass data.workflowData.staticData here: on a webhook run it
+			// is the object the webhook has just written to, and wrapping it in
+			// another Workflow resets its change flag, so the write is never saved.
 			const contextWorkflow = new Workflow({
 				id: data.workflowData.id,
 				name: data.workflowData.name,
@@ -376,7 +488,6 @@ export class WorkflowRunner {
 				connections: data.workflowData.connections,
 				active: data.workflowData.activeVersionId !== null,
 				nodeTypes: this.nodeTypes,
-				staticData: data.workflowData.staticData,
 				settings: data.workflowData.settings ?? {},
 			});
 			try {
@@ -389,7 +500,7 @@ export class WorkflowRunner {
 			} catch (error) {
 				// Masking may have failed partway through, so the trigger-item
 				// stack can still contain raw header data. Drop it before
-				// activeExecutions.add() persists the execution row.
+				// activeExecutions.add*() persists the execution row.
 				data.executionData.executionData.nodeExecutionStack = [];
 				establishContextError = error as ExecutionError & { node?: INode };
 			}
@@ -414,58 +525,112 @@ export class WorkflowRunner {
 			return await this.engineV2Dispatcher.start(data);
 		}
 
+		// A v2 resume has no control-plane row either.
+		if (existingExecution?.engineResume) {
+			return await this.engineV2Dispatcher.resume(existingExecution, data);
+		}
+
+		// Records how the run started while its execution is created, for the run's telemetry.
+		// Always set, so a reused `data` object cannot keep the caller of an earlier run.
+		data.telemetryMetadata = { ...data.telemetryMetadata, origin: getExecutionOrigin(data) };
+
 		const establishContextError = await this.establishContextForPersistence(data);
 
 		if (!establishContextError) {
 			try {
-				await this.credentialsPermissionChecker.check(
+				const { personalCredentialsCount } = await this.credentialsPermissionChecker.check(
 					data.workflowData.id,
 					data.workflowData.nodes,
 					data.userId,
 				);
+				// Reuses the check's result so telemetry costs no extra query. Always
+				// set, so a reused `data` object cannot keep the count of an earlier run.
+				data.telemetryMetadata = { ...data.telemetryMetadata, personalCredentialsCount };
 			} catch (error) {
-				const executionId = await this.activeExecutions.add(data, existingExecution);
-				await this.failExecution(data, executionId, error, responsePromise);
-				return executionId;
+				return await this.recordFailedStart(
+					data,
+					error,
+					'credentialAccess',
+					responsePromise,
+					existingExecution,
+				);
 			}
 		}
-
-		let executionWorkflow: Workflow | undefined;
-		if (!existingExecution && !establishContextError) {
-			try {
-				executionWorkflow = await this.prepareNewExecution(data, loadStaticData);
-			} catch (error) {
-				throw PreExecuteBlockedError.unwrap(error);
-			}
-		}
-
-		// Register a new execution
-		const executionId = await this.activeExecutions.add(data, existingExecution);
 
 		if (establishContextError) {
-			await this.failExecution(data, executionId, establishContextError, responsePromise);
-			return executionId;
+			return await this.recordFailedStart(
+				data,
+				establishContextError,
+				'contextHook',
+				responsePromise,
+				existingExecution,
+			);
 		}
 
 		const { id: workflowId } = data.workflowData;
+		const onQueueWorker = runsOnQueueWorker(this.executionsConfig, data);
+		const inProcessLease = onQueueWorker ? undefined : await this.inProcessLeaseInQueueMode();
 
-		if (responsePromise) {
-			this.activeExecutions.attachResponsePromise(executionId, responsePromise);
-		}
-		// The v1 main process owns the HTTP response. Start this before the
-		// queue/local decision because a worker cannot write to it.
-		const heartbeat = this.setupV1StreamingHeartbeat(data);
-
-		// @TODO: Reduce to true branch once feature is stable
-		const shouldEnqueue =
-			process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS === 'true'
-				? this.executionsConfig.mode === 'queue'
-				: this.executionsConfig.mode === 'queue' && data.executionMode !== 'manual';
-
-		const shouldReloadStaticData = Boolean(existingExecution && loadStaticData);
-
+		let executionWorkflow: Workflow | undefined;
+		let executionId: string;
+		let heartbeat: StreamingWebhookResponseHeartbeat | undefined;
 		try {
-			if (shouldEnqueue) {
+			if (existingExecution) {
+				executionId = await this.activeExecutions.addExistingRun(data, existingExecution);
+				// Only after the claim: before it, the lease can belong to the main that has the run.
+				try {
+					await inProcessLease?.acquire(executionId);
+				} catch (error) {
+					// Without a lease, queue recovery marks the run as crashed while it runs.
+					// Fail the claimed run instead, so it does not stay half-started.
+					try {
+						await this.failExecution(
+							data,
+							executionId,
+							error,
+							'startFailed',
+							responsePromise,
+							existingExecution,
+						);
+					} catch (failError) {
+						// A failed hook skips the end of failExecution. Do it here and keep the lease error.
+						this.logger.error('Could not save the failed start of a claimed run', {
+							executionId,
+							error: ensureError(failError),
+						});
+						responsePromise?.reject(error);
+						this.activeExecutions.finalizeExecution(executionId);
+					}
+					throw error;
+				}
+			} else {
+				let prepared: PreExecuteResult;
+				try {
+					prepared = await this.prepareNewExecution(data, loadStaticData);
+				} catch (error) {
+					throw PreExecuteBlockedError.unwrap(error);
+				}
+				executionWorkflow = prepared.workflow;
+				// Queue recovery must not see the row of a run on this main before its lease exists.
+				executionId = await this.activeExecutions.addNewRun(
+					data,
+					prepared.admission,
+					inProcessLease?.acquire,
+				);
+			}
+
+			if (responsePromise) {
+				this.activeExecutions.attachResponsePromise(executionId, responsePromise);
+			}
+			// The v1 main process owns the HTTP response. Start this before the
+			// queue/local decision because a worker cannot write to it.
+			heartbeat = this.setupV1StreamingHeartbeat(data);
+
+			// Registering the run can wait for a concurrency slot, and the execution before this one
+			// can save static data during that wait. Read it again, also for new executions.
+			const shouldReloadStaticData = loadStaticData === true;
+
+			if (onQueueWorker) {
 				await this.enqueueExecution(
 					executionId,
 					workflowId,
@@ -487,13 +652,14 @@ export class WorkflowRunner {
 			// A failed start means the post-execute promise that normally clears the
 			// heartbeat never settles, so clear it here.
 			heartbeat?.stop();
+			await inProcessLease?.release();
 			throw error;
 		}
 
-		// only run these when not in queue mode or when the execution is manual,
+		// only run these when the run stays in this process or when the execution is manual,
 		// since these calls are now done by the worker directly
 		if (
-			this.executionsConfig.mode !== 'queue' ||
+			!onQueueWorker ||
 			this.instanceSettings.instanceType === 'worker' ||
 			data.executionMode === 'manual' ||
 			data.executionMode === 'chat'
@@ -519,11 +685,41 @@ export class WorkflowRunner {
 		if (heartbeat) {
 			const postExecutePromise = this.activeExecutions.getPostExecutePromise(executionId);
 			void postExecutePromise.finally(() => {
-				heartbeat.stop();
+				heartbeat?.stop();
 			});
 		}
 
+		if (inProcessLease) {
+			// The run saves its final status before this promise settles.
+			void this.activeExecutions
+				.getPostExecutePromise(executionId)
+				.then(inProcessLease.release, inProcessLease.release);
+		}
+
 		return executionId;
+	}
+
+	/**
+	 * In queue mode, a run that stays in this process needs a lease. Without it, queue
+	 * recovery on the leader finds no Bull job for the run and marks it as crashed.
+	 * `release` does nothing when `acquire` did not run.
+	 */
+	private async inProcessLeaseInQueueMode() {
+		if (this.executionsConfig.mode !== 'queue') return undefined;
+
+		const { InProcessRunLeases } = await import('@/scaling/in-process-run-leases.js');
+		const leases = Container.get(InProcessRunLeases);
+		let leasedId: string | undefined;
+
+		return {
+			acquire: async (executionId: string) => {
+				leasedId = executionId;
+				await leases.acquire(executionId);
+			},
+			release: async () => {
+				if (leasedId !== undefined) await leases.release(leasedId);
+			},
+		};
 	}
 
 	private setupV1StreamingHeartbeat(
@@ -543,18 +739,23 @@ export class WorkflowRunner {
 	async prepareNewExecution(
 		data: IWorkflowExecutionDataProcess,
 		loadStaticData?: boolean,
-	): Promise<Workflow | undefined> {
+	): Promise<PreExecuteResult> {
 		if (loadStaticData === true && data.workflowData.id) {
 			data.workflowData.staticData = await this.workflowStaticDataService.getStaticDataById(
 				data.workflowData.id,
 			);
 		}
 
+		// On an error workflow run, the project is the one of the workflow that failed, not the owner.
+		const ownerProject = data.executionMode === 'error' ? undefined : data;
+
 		return await this.workflowPreExecute.run(
 			data.workflowData,
 			data.executionMode,
 			data.source,
 			this.resolvePinData(data),
+			ownerProject?.projectId,
+			ownerProject?.projectType,
 		);
 	}
 
@@ -571,6 +772,16 @@ export class WorkflowRunner {
 		if (loadStaticData === true && workflowId) {
 			data.workflowData.staticData =
 				await this.workflowStaticDataService.getStaticDataById(workflowId);
+
+			// The prebuilt workflow holds the static data read before the concurrency
+			// wait. Replace it without marking it as changed, so an unchanged run saves nothing.
+			if (executionWorkflow) {
+				executionWorkflow.staticData = ObservableObject.create(
+					data.workflowData.staticData ?? {},
+					undefined,
+					{ ignoreEmptyOnFirstChild: true },
+				);
+			}
 		}
 
 		// Soft timeout to stop workflow execution after current running node
@@ -612,6 +823,7 @@ export class WorkflowRunner {
 
 		additionalData.executionId = executionId;
 		additionalData.evaluationRunId = data.evaluationRunId;
+		additionalData.rootExecutionMode = data.executionData?.rootExecutionMode;
 
 		const storedAt = existingExecution?.storedAt ?? this.storageConfig.modeTag;
 
@@ -643,6 +855,7 @@ export class WorkflowRunner {
 
 			additionalData.sendDataToUI = WorkflowExecuteAdditionalData.sendDataToUI.bind({
 				pushRef: data.pushRef,
+				userId: getPushRefUserId(data),
 			});
 
 			if (data.configureAdditionalData) {
@@ -763,6 +976,7 @@ export class WorkflowRunner {
 				executionId,
 				loadStaticData: !!loadStaticData,
 				pushRef: data.pushRef,
+				pushRefUserId: getPushRefUserId(data),
 				streamingEnabled: data.streamingEnabled,
 				callerAwaitsOutcome: data.callerAwaitsOutcome,
 				restartExecutionId,
@@ -791,7 +1005,21 @@ export class WorkflowRunner {
 			// We use "getLifecycleHooksForScalingWorker" as "getLifecycleHooksForScalingMain" does not contain the
 			// "workflowExecuteAfter" which we require.
 			const lifecycleHooks = getLifecycleHooksForScalingWorker(data, executionId);
-			await this.processError(error, new Date(), data.executionMode, executionId, lifecycleHooks);
+			// Without a job, no worker can have run a node.
+			const failedBeforeStart =
+				job === undefined &&
+				!hasExecutionRunNodes(data.executionData?.resultData?.runData, !!restartExecutionId)
+					? 'startFailed'
+					: undefined;
+			await this.processError(
+				error,
+				new Date(),
+				data.executionMode,
+				executionId,
+				lifecycleHooks,
+				undefined,
+				failedBeforeStart,
+			);
 			// Nobody will wait for this job, so drop any outcome the worker already reported
 			if (job) this.scalingService.popJobResult(job);
 			throw error;
@@ -911,9 +1139,11 @@ export class WorkflowRunner {
 						data: fullExecutionData.data,
 						jobId: job.id.toString(),
 						storedAt: fullExecutionData.storedAt,
+						nodeTimeSavedMinutes: jobResult?.nodeTimeSavedMinutes,
 					};
 				} else {
 					runData = {
+						// oxlint-disable-next-line typescript/no-deprecated -- Keep the legacy execution field for existing consumers.
 						finished: jobResult.success,
 						mode: data.executionMode,
 						startedAt: jobResult.startedAt,
@@ -921,15 +1151,18 @@ export class WorkflowRunner {
 						status: jobResult.status,
 						waitTill: jobResult.waitTill,
 						data: createRunExecutionData({
+							startData: { triggerNodeType: jobResult.triggerNodeType },
 							resultData: {
 								runData: {},
 								lastNodeExecuted: jobResult.lastNodeExecuted,
 								error: jobResult.error,
 								metadata: jobResult.metadata,
+								failedBeforeStart: jobResult.failedBeforeStart,
 							},
 						}),
 						jobId: job.id.toString(),
 						storedAt: this.storageConfig.modeTag,
+						nodeTimeSavedMinutes: jobResult.nodeTimeSavedMinutes,
 					};
 				}
 

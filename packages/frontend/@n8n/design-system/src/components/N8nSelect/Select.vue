@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { ElSelect } from 'element-plus';
 import type { ComponentPublicInstance, PropType, Ref } from 'vue';
-import { computed, onMounted, onUpdated, ref, useAttrs } from 'vue';
+import { computed, inject, nextTick, onMounted, onUpdated, ref, useAttrs, useCssModule } from 'vue';
 
 import type { InnerSelectRef, N8nSelectExposed } from './Select.types';
 import type { SelectSize } from '../../types';
 import { isEventBindingElementAttribute } from '../../utils';
+import { insideDialogBodyKey } from '../N8nDialog/dialogContext';
 
 /**
  * `ElSelect.props` is typed as `any`, and spreading `any` collapses this whole
@@ -72,6 +73,7 @@ const props = defineProps({
 });
 
 const attrs = useAttrs();
+const $style = useCssModule();
 const innerSelect: Ref<InnerSelectRef | null> = ref(null);
 
 /**
@@ -90,6 +92,7 @@ const syncControlAriaAttributes = () => {
 
 	const input = selectWrapper.querySelector('input[role="combobox"]');
 	if (!input) return;
+	input.classList.add($style.control);
 
 	for (const attribute of ['aria-invalid', 'aria-describedby', 'aria-busy']) {
 		const value = attrs[attribute];
@@ -100,6 +103,110 @@ const syncControlAriaAttributes = () => {
 		}
 	}
 };
+
+interface ElOptionInstance {
+	$el?: unknown;
+	visible?: unknown;
+	disabled?: unknown;
+	created?: unknown;
+	hover?: unknown;
+	states?: { groupDisabled?: unknown };
+}
+
+const isOptionInstance = (option: unknown): option is ElOptionInstance =>
+	typeof option === 'object' && option !== null;
+
+const getOptionElement = (option: unknown): Node | null =>
+	isOptionInstance(option) && option.$el instanceof Node ? option.$el : null;
+
+const isSelectableOption = (option: unknown): boolean =>
+	isOptionInstance(option) &&
+	Boolean(option.visible) &&
+	!option.disabled &&
+	!option.states?.groupDisabled;
+
+const findDefaultFirstOptionIndex = (entries: Array<[unknown, unknown]>): number => {
+	let firstSelectableIndex = -1;
+	for (let i = 0; i < entries.length; i++) {
+		const option = entries[i]?.[1];
+		if (!isSelectableOption(option)) continue;
+		if (isOptionInstance(option) && option.created) return i;
+		if (firstSelectableIndex === -1) firstSelectableIndex = i;
+	}
+	return firstSelectableIndex;
+};
+
+/**
+ * Element Plus tracks options in a Map keyed by mount order because N8nOption
+ * wraps ElOption instead of passing ElOption VNodes directly. Sync the Map to
+ * the DOM order after filtering so default-first-option and arrow-key
+ * navigation match the rendered list, and keep hoverIndex pointing to the
+ * intended option.
+ */
+const syncOptionOrder = () => {
+	const select = innerSelect.value;
+	if (!select) return;
+
+	const { options } = select;
+	if (!(options instanceof Map) || options.size <= 1) return;
+
+	const entries = Array.from(options.entries());
+	let inOrder = true;
+	for (let i = 1; i < entries.length; i++) {
+		const prevEl = getOptionElement(entries[i - 1]?.[1]);
+		const currEl = getOptionElement(entries[i]?.[1]);
+		if (
+			prevEl &&
+			currEl &&
+			!(prevEl.compareDocumentPosition(currEl) & Node.DOCUMENT_POSITION_FOLLOWING)
+		) {
+			inOrder = false;
+			break;
+		}
+	}
+	if (inOrder) return;
+
+	const hoveredOption =
+		select.hoverIndex >= 0
+			? (entries.find(([, option]) => option === select.hoverOption)?.[1] ??
+				entries[select.hoverIndex]?.[1])
+			: undefined;
+
+	entries.sort(([, a], [, b]) => {
+		const aEl = getOptionElement(a);
+		const bEl = getOptionElement(b);
+		if (!aEl || !bEl || aEl === bEl) return 0;
+		return aEl.compareDocumentPosition(bEl) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
+	});
+
+	options.clear();
+	for (const [key, option] of entries) {
+		options.set(key, option);
+	}
+
+	if (select.hoverIndex >= 0) {
+		const nextHoverIndex = props.defaultFirstOption
+			? findDefaultFirstOptionIndex(entries)
+			: entries.findIndex(([, option]) => option === hoveredOption);
+		const nextHoveredOption = nextHoverIndex >= 0 ? entries[nextHoverIndex]?.[1] : undefined;
+		select.hoverIndex = nextHoverIndex;
+		select.hoverOption = nextHoveredOption ?? {};
+		for (const [, option] of entries) {
+			if (isOptionInstance(option)) {
+				option.hover = option === nextHoveredOption;
+			}
+		}
+	}
+};
+
+const wrappedFilterMethod = computed(() => {
+	const filterMethod = props.filterMethod;
+	if (typeof filterMethod !== 'function') return undefined;
+	return (query: string) => {
+		filterMethod(query);
+		void nextTick(syncOptionOrder);
+	};
+});
 
 onMounted(syncControlAriaAttributes);
 onUpdated(syncControlAriaAttributes);
@@ -129,6 +236,14 @@ const computedSize = computed(() => {
 const classes = computed(() => {
 	return props.size === 'xlarge' ? 'xlarge' : '';
 });
+
+const isInsideDialogBody = inject(insideDialogBodyKey, false);
+
+const popperOptions = computed(() =>
+	isInsideDialogBody && !props.teleported
+		? { strategy: 'fixed' as const, ...props.popperOptions }
+		: props.popperOptions,
+);
 
 const focus = () => {
 	innerSelect.value?.focus();
@@ -187,10 +302,12 @@ defineExpose<N8nSelectExposed>({
 		<ElSelect
 			v-bind="{ ...$props, ...listeners }"
 			:ref="setInnerSelect"
+			:filter-method="wrappedFilterMethod"
 			:multiple-limit="props.multipleLimit"
 			:model-value="props.modelValue ?? undefined"
 			:size="computedSize"
 			:popper-class="props.popperClass"
+			:popper-options="popperOptions"
 			:class="$style[classes]"
 		>
 			<template v-if="$slots.prefix" #prefix>
@@ -211,6 +328,8 @@ defineExpose<N8nSelectExposed>({
 </template>
 
 <style lang="scss" module>
+@use '../../css/mixins/input' as input-mixin;
+
 .xlarge {
 	--input--font-size: var(--font-size--md);
 	input {
@@ -222,6 +341,11 @@ defineExpose<N8nSelectExposed>({
 	display: inline-flex;
 	width: 100%;
 	--input--color--background: light-dark(var(--color--neutral-white), var(--color--neutral-950));
+
+	.control[aria-invalid='true'] {
+		@include input-mixin.invalid-variables;
+		border-color: var(--input--border-color);
+	}
 }
 
 .withPrepend {

@@ -1,3 +1,4 @@
+import { mapCredentialForProvider } from '@n8n/agents';
 import {
 	AI_GATEWAY_MANAGED_TAG,
 	getAgentModelProviderCredentialTypes,
@@ -6,16 +7,16 @@ import {
 import { OutboundHttp } from '@n8n/backend-network';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { UserError } from 'n8n-workflow';
+import { UserError } from '@n8n/errors';
 
 import { CredentialsService } from '@/credentials/credentials.service';
 import { CredentialsHelper } from '@/credentials-helper';
 import { AiGatewayService } from '@/services/ai-gateway.service';
 import { createAiProxyFetch } from '@/utils/ai-proxy-fetch';
+import { createAuthFetch, resolveAllowedDomains } from '@/utils/auth-fetch';
 
 import type { ModelChoice } from './model-lookup.types';
 import { AzureFoundryDeploymentsService } from '../azure-foundry-deployments.service';
-import { mapCredentialForProvider } from '../json-config/credential-field-mapping';
 import { LLM_PROVIDER_DEFAULTS } from '../llm-provider-defaults';
 import { decryptAgentCredential } from '../utils/decrypt-agent-credential';
 
@@ -58,8 +59,9 @@ interface ModelLookupOptions {
  * that backs the chat sub-nodes' model dropdowns). Nothing from
  * `@n8n/n8n-nodes-langchain` is loaded on this path.
  *
- * The credential must be usable by the user within the given project — the
- * same set as the workflow editor's credential picker.
+ * The credential must be usable by the user within the given project.
+ * Agent lookups exclude resolvable credentials and credentials available only
+ * through the personal route.
  */
 @Service()
 export class BuilderModelLiveLookupService {
@@ -180,7 +182,7 @@ export class BuilderModelLiveLookupService {
 	) {
 		const usableCredentials = await this.credentialsService.getCredentialsAUserCanUseInAWorkflow(
 			user,
-			{ projectId, excludePersonalRoute: true },
+			{ projectId, excludePersonalRoute: true, excludeResolvable: true },
 		);
 		const usable = usableCredentials.find((c) => c.id === credentialId);
 		if (!usable || !credentialTypes.includes(usable.type)) {
@@ -253,20 +255,30 @@ export class BuilderModelLiveLookupService {
 			typeof mapped.baseURL === 'string' && mapped.baseURL ? mapped.baseURL : undefined;
 		const policy =
 			policyOverride ??
-			(provider === 'openai' && isOpenAiCustomEndpoint(baseURL) ? 'endpoint-only' : 'curated');
+			(provider === 'ollama' || (provider === 'openai' && isOpenAiCustomEndpoint(baseURL))
+				? 'endpoint-only'
+				: 'curated');
 		const headers = this.getOpenAiHeaders(provider, credentialData);
 
 		try {
+			const baseFetch = createAiProxyFetch(this.outboundHttp);
+			const fetch =
+				provider === 'ollama'
+					? createAuthFetch({
+							baseFetch,
+							initialHeaders: {},
+							allowedDomains: resolveAllowedDomains(credentialData),
+						})
+					: baseFetch;
 			const models = await listModelsForProvider(provider, {
 				apiKey,
 				baseURL,
-				fetch: createAiProxyFetch(this.outboundHttp),
+				fetch,
 				...(headers ? { headers } : {}),
 			});
 
-			// Every supported chat provider offers models, so an empty list means a
-			// broken request or a drifted response shape, not a zero-model account.
-			if (models.length === 0) {
+			// An Ollama server can have no installed chat models.
+			if (models.length === 0 && provider !== 'ollama') {
 				throw new Error(`Provider ${provider} returned no models`);
 			}
 
@@ -276,6 +288,7 @@ export class BuilderModelLiveLookupService {
 					name: model.name,
 					value: model.id,
 					...(model.priority !== undefined ? { priority: model.priority } : {}),
+					...(model.metadata !== undefined ? { metadata: model.metadata } : {}),
 				})),
 				policy,
 			};

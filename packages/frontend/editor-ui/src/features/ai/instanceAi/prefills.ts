@@ -46,6 +46,11 @@ export type InstanceAiMessageAuthorship =
 			promptModified?: boolean;
 	  };
 
+/** The setup panel reports its own runs. These messages do not carry the panel's state. */
+export function isSetupPanelRunReport(authorship: InstanceAiMessageAuthorship): boolean {
+	return authorship.kind === 'prefill' && authorship.prefillType === 'handoff_setup_panel_execute';
+}
+
 /**
  * Every suggestion catalog intersects its own insert payload with this, so a
  * new catalog that forgets to say which pre-fill type its entries are fails
@@ -54,6 +59,23 @@ export type InstanceAiMessageAuthorship =
 export type InstanceAiPrefillDeclaration = { prefillType: InstanceAiPrefillType };
 
 export const USER_TYPED_MESSAGE: InstanceAiMessageAuthorship = { kind: 'user_typed' };
+
+/**
+ * Resolves who wrote a sent message. Composers and Assistant agent hosts both
+ * call it, so every send path reports authorship the same way.
+ */
+export function resolveAuthorship(
+	message: string,
+	prefill: InstanceAiPrefillPayload | null,
+): InstanceAiMessageAuthorship {
+	if (!prefill) return USER_TYPED_MESSAGE;
+	return {
+		kind: 'prefill',
+		prefillType: prefill.prefillType,
+		...(prefill.prefillId ? { prefillId: prefill.prefillId } : {}),
+		promptModified: message.trim() !== prefill.text.trim(),
+	};
+}
 
 const INSTANCE_AI_PREFILL_TYPE_SET: ReadonlySet<string> = new Set(INSTANCE_AI_PREFILL_TYPES);
 
