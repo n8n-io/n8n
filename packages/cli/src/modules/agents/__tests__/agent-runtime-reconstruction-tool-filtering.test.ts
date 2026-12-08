@@ -1675,6 +1675,7 @@ describe('AgentRuntimeReconstructionService — model node', () => {
 			wrapFetch: undefined,
 			id: 'eurouter/mistral-small',
 			assertAllowedUrl,
+			onSkippedProviderTools: expect.any(Function),
 		});
 	});
 
