@@ -1,3 +1,4 @@
+import { N8nTooltipProvider } from '@n8n/design-system';
 // Use subpath entries to avoid loading all components in the preview.
 import { IconBodyLoaderKey, loadLucideIconBody } from '@n8n/design-system/icons/lucide';
 import { N8nPlugin } from '@n8n/design-system/plugin';
@@ -10,7 +11,6 @@ import lang from 'element-plus/dist/locale/en.mjs';
 import { createPinia } from 'pinia';
 import { createMemoryHistory, createRouter } from 'vue-router';
 
-import N8nTooltipProvider from '../../design-system/src/components/N8nTooltip/TooltipProvider.vue';
 import { applyN8nTheme } from './applyN8nTheme';
 import { ThemedDocsContainer } from './ThemedDocsContainer';
 import './storybook.scss';
