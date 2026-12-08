@@ -1,0 +1,39 @@
+{
+	"entries": [
+		"packages/frontend/editor-ui/src/app/App.vue",
+		"packages/frontend/editor-ui/src/app/layouts/WorkflowLayout.vue",
+		"packages/frontend/editor-ui/src/app/views/NodeView.vue",
+		"packages/frontend/editor-ui/src/app/views/ErrorView.vue",
+		"packages/frontend/editor-ui/src/app/views/EntityNotFound.vue",
+		"packages/frontend/editor-ui/src/app/views/EntityUnAuthorised.vue"
+	],
+	"packageRoots": [
+		"packages/frontend/@n8n/*",
+		"packages/frontend/editor-ui",
+		"packages/modules/*/frontend"
+	],
+	"modals": {
+		"registry": "packages/frontend/editor-ui/src/app/components/Modals.vue",
+		"loaders": "packages/frontend/editor-ui/src/app/modals/lazyModals.ts",
+		"definitions": [
+			"packages/modules/*/frontend/src/*.module.ts",
+			"packages/frontend/editor-ui/src/**/modals.ts"
+		]
+	},
+	"extraModals": [],
+	"deadEnds": ["packages/frontend/editor-ui/src/app/router.ts", "**/*.routes.ts"],
+	"skip": [
+		{
+			"path": "packages/frontend/editor-ui/src/app/components/app/AppSidebar.vue",
+			"reason": "WorkflowLayout.vue renders the sidebar only when isCanvasOnly is false"
+		},
+		{
+			"path": "packages/frontend/editor-ui/src/features/ai/assistant/components/Chat/AskAssistantFloatingButton.vue",
+			"reason": "WorkflowLayout.vue renders the overlays only when isCanvasOnly is false"
+		},
+		{
+			"path": "packages/frontend/editor-ui/src/features/ai/chatHub/components/CanvasChatOverlay.vue",
+			"reason": "WorkflowLayout.vue renders the overlays only when isCanvasOnly is false"
+		}
+	]
+}
