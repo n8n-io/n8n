@@ -5,7 +5,8 @@ import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
 import { registerToastNotifier } from '@/app/init/toastNotifier';
 import { registerExperimentModals } from '@/app/modals.manifest';
-import { EnterpriseEditionFeature, VIEWS } from '@/app/constants';
+import { EnterpriseEditionFeature } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 
 import type { AuthenticationMethod } from '@n8n/api-types';
 import {
@@ -25,7 +26,6 @@ import { usePostHog } from '@/app/stores/posthog.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
-import { useUIStore } from '@/app/stores/ui.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { useSSOStore } from '@/features/settings/sso/sso.store';
 import { useUsersStore } from '@n8n/stores/users.store';
@@ -45,6 +45,7 @@ import {
 	stopQuickJsExpressionShadow,
 } from '@/experiments/quickjsExpressionShadow/init';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
+import { clearSelfHealingStatusCache } from '@/features/shared/selfHealing/useSelfHealingStatus';
 
 export const state = {
 	initialized: false,
@@ -174,17 +175,7 @@ export async function initializeAuthenticatedFeatures(
 	const versionsStore = useVersionsStore();
 	const dataTableStore = useDataTableStore();
 	const favoritesStore = useFavoritesStore();
-	const uiStore = useUIStore();
 	const credentialsStore = useCredentialsStore();
-
-	// Provide the modal-open actions to the stores that were decoupled from `ui.store`,
-	// so they can open modals without importing it.
-	const modalOpeners = {
-		openModal: uiStore.openModal,
-		openModalWithData: uiStore.openModalWithData,
-	};
-	usersStore.registerModalOpeners(modalOpeners);
-	versionsStore.registerModalOpeners(modalOpeners);
 
 	// Provide the app-side capability `users.store` no longer imports directly
 	// after moving into `@n8n/stores` (RBAC check).
@@ -391,6 +382,7 @@ function registerAuthenticationHooks() {
 		telemetry.reset();
 		RBACStore.setGlobalScopes([]);
 		favoritesStore.reset();
+		clearSelfHealingStatusCache();
 		// So a soft-redirect re-login (no page reload) re-fetches per-user data.
 		authenticatedFeaturesInitialized = false;
 	});

@@ -437,7 +437,7 @@ export class StepReadyHandler {
 
 		// One key per distinct row: a predecessor wired to two input slots is read
 		// twice but loaded once.
-		const rows = await this.stepStore.loadStepsByKeys(execution.id, [
+		const rows = await this.stepStore.loadGraphStepsByKeys(execution.id, [
 			...new Map(reads.map(({ key }) => [stepKeyId(key), key])).values(),
 		]);
 

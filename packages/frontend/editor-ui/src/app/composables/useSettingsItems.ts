@@ -5,7 +5,7 @@ import { useAiGatewayTopUp } from './useAiGatewayTopUp';
 import { computed } from 'vue';
 import type { IMenuSettingItem, SettingsSectionId } from '@n8n/frontend-module-sdk';
 import { useI18n } from '@n8n/i18n';
-import { VIEWS } from '../constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useUIStore } from '../stores/ui.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { hasPermission } from '../utils/rbac/permissions';

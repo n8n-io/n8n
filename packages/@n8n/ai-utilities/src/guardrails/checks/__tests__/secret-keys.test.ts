@@ -113,6 +113,33 @@ describe('secretKeys guardrail', () => {
 		});
 	});
 
+	describe('other hex tokens with a vendor prefix', () => {
+		// same idea as the Shopify fixtures: zeros keep the entropy low, and the
+		// tokens are built at runtime so push protection does not flag them
+		const tokens = [
+			`dop_v1_${'0'.repeat(64)}`,
+			`doo_v1_${'0'.repeat(64)}`,
+			`dor_v1_${'0'.repeat(64)}`,
+			`sbp_${'0'.repeat(40)}`,
+			`shippo_live_${'0'.repeat(40)}`,
+			`shippo_test_${'0'.repeat(40)}`,
+		];
+
+		it.each(['strict', 'balanced', 'permissive'] as const)(
+			'detects DigitalOcean, Supabase and Shippo tokens in %s mode',
+			(threshold) => {
+				const config: SecretKeysConfig = { threshold, customRegex: [] };
+
+				for (const token of tokens) {
+					const result = secretKeysCheck(`token ${token}`, config);
+
+					expect(result.tripwireTriggered).toBe(true);
+					expect(result.info?.maskEntities?.SECRET).toContain(token);
+				}
+			},
+		);
+	});
+
 	it('detects vendor-prefixed keys that end with a file suffix in strict mode', () => {
 		const config: SecretKeysConfig = {
 			threshold: 'strict',
