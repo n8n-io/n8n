@@ -13,19 +13,11 @@ export const convertToDisplayDateComponents = (
 };
 
 function formatShortTimeZone(date: Date): string {
-	try {
-		return (
-			new Intl.DateTimeFormat(i18n.locale, { timeZoneName: 'short' })
-				.formatToParts(date.getTime())
-				.find((part) => part.type === 'timeZoneName')?.value ?? ''
-		);
-	} catch {
-		return (
-			new Intl.DateTimeFormat('en', { timeZoneName: 'short' })
-				.formatToParts(date.getTime())
-				.find((part) => part.type === 'timeZoneName')?.value ?? ''
-		);
-	}
+	return (
+		new Intl.DateTimeFormat('en', { timeZoneName: 'short' })
+			.formatToParts(date)
+			.find((part) => part.type === 'timeZoneName')?.value ?? ''
+	);
 }
 
 export function convertToDisplayDate(
