@@ -148,7 +148,7 @@ export class InstanceAiPage extends BasePage {
 	// ── Messages ──────────────────────────────────────────────────────
 
 	private get agentChatMessages(): Locator {
-		return this.container.getByRole('region', { name: 'Messages', exact: true });
+		return this.page.getByRole('region', { name: 'Messages', exact: true });
 	}
 
 	getAgentChatMessageText(text: string): Locator {
