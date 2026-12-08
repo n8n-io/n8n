@@ -161,6 +161,24 @@ describe('WorkflowSettings rows', () => {
 			},
 		);
 
+		// With the row order above, this keeps the engine row as the first row of the dialog.
+		it('shows the sections in order', async () => {
+			setupSections();
+
+			const rendered = await renderSettings();
+
+			const headings = within(rendered.getByTestId('workflow-settings-dialog')).getAllByRole(
+				'heading',
+			);
+			expect(headings.map((heading) => heading.textContent?.trim())).toEqual([
+				'Executions',
+				'Access',
+				'Execution data',
+				'Insights',
+				'Observability',
+			]);
+		});
+
 		it.each([
 			{ flags: { sharing: true, mcp: false }, shown: true },
 			{ flags: { sharing: false, mcp: true }, shown: true },
