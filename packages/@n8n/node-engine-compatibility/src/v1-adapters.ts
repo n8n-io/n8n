@@ -330,7 +330,7 @@ export function withSubNodes(
 
 	const subNodeConnections: IConnections = {};
 	for (const source of orderSources([...linksBySource.keys()], successors)) {
-		const byType: INodeConnections = {};
+		const byType: INodeConnections = { ...execution.connections[source] };
 		for (const { parent, subNode } of linksBySource.get(source) ?? []) {
 			const { connectionType: type, connectionIndex: index } = subNode;
 			const slot = byType[type]?.[0] ?? [];
@@ -340,7 +340,7 @@ export function withSubNodes(
 		subNodeConnections[source] = byType;
 	}
 
-	return { ...execution, nodes, connections: { ...subNodeConnections, ...execution.connections } };
+	return { ...execution, nodes, connections: { ...execution.connections, ...subNodeConnections } };
 }
 
 function orderSources(sources: string[], successors: Map<string, Set<string>>): string[] {

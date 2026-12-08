@@ -540,21 +540,30 @@ describe('withSubNodes', () => {
 		expect(execution.connections.Inner).toEqual(subNodeLink('ai_languageModel', 'Shared'));
 	});
 
-	it('throws when the sub-node lists of two parents order the same sub-nodes both ways', () => {
-		const subNode = (name: string, subNodes?: SubNode[]): SubNode => ({
-			id: name,
-			name,
-			connectionType: 'ai_tool',
-			connectionIndex: 0,
-			config: {
-				nodeType: 'n8n-nodes-base.noOp',
-				typeVersion: 1,
-				parameters: {},
-				continueOnFail: false,
-				...(subNodes ? { subNodes } : {}),
-			},
-		});
+	const subNode = (name: string, subNodes?: SubNode[]): SubNode => ({
+		id: name,
+		name,
+		connectionType: 'ai_tool',
+		connectionIndex: 0,
+		config: {
+			nodeType: 'n8n-nodes-base.noOp',
+			typeVersion: 1,
+			parameters: {},
+			continueOnFail: false,
+			...(subNodes ? { subNodes } : {}),
+		},
+	});
 
+	it('keeps the main connections of a graph node that is also a sub-node', () => {
+		const execution = withSubNodes(toV1Execution(graph, {}, 'a', 0), 'A', [subNode('B')]);
+
+		expect(execution.connections.B).toEqual({
+			main: [[{ node: 'Loop', type: 'main', index: 0 }]],
+			...subNodeLink('ai_tool', 'A'),
+		});
+	});
+
+	it('throws when the sub-node lists of two parents order the same sub-nodes both ways', () => {
 		const build = () =>
 			withSubNodes(toV1Execution(graph, {}, 'a', 0), 'A', [
 				subNode('P'),
