@@ -150,18 +150,16 @@ const statusSearchOptions = computed<StatusSearchOption[]>(() => [
 	{ statuses: ['canceled'], terms: [i18n.baseText('executionsList.canceled')] },
 ]);
 
-watch(
-	() => executions.value.length,
-	(count) => {
-		if (count > 0) {
-			hasExecutions.value = true;
-			return;
-		}
-		if (Object.keys(list.filter.value).length > 0) return;
-		hasExecutions.value = false;
-		if (isOpen.value) onOpenChange(false);
-	},
-);
+watch([() => executions.value.length, list.isLoading], ([count, isLoading]) => {
+	if (isLoading) return;
+	if (count > 0) {
+		hasExecutions.value = true;
+		return;
+	}
+	if (Object.keys(list.filter.value).length > 0) return;
+	hasExecutions.value = false;
+	if (isOpen.value) onOpenChange(false);
+});
 
 onMounted(() => {
 	void list.load();

@@ -598,6 +598,23 @@ describe('WorkflowExecutionsMenu', () => {
 			);
 		});
 
+		it('hides the button when the search is cleared after the executions are gone', async () => {
+			serve([execution('1', 'success')]);
+			renderComponent();
+			const menu = await openMenu();
+			const search = within(menu).getByRole('textbox');
+			serve([]);
+			await userEvent.type(search, 'error');
+			expect(await within(menu).findByText('No executions found')).toBeInTheDocument();
+			expect(screen.getByTestId('workflow-executions-menu-button')).toBeInTheDocument();
+
+			await userEvent.clear(search);
+
+			await waitFor(() =>
+				expect(screen.queryByTestId('workflow-executions-menu-button')).not.toBeInTheDocument(),
+			);
+		});
+
 		it('keeps the button when a search matches no execution', async () => {
 			serve([execution('1', 'success')]);
 			renderComponent();
