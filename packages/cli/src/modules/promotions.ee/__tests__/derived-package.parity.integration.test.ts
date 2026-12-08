@@ -10,7 +10,9 @@ import {
 	testModules,
 } from '@n8n/backend-test-utils';
 import type { Project, User } from '@n8n/db';
+import { getN8nVersion } from '@n8n/backend-common';
 import { Container } from '@n8n/di';
+import { InstanceSettings } from 'n8n-core';
 import { jsonParse } from 'n8n-workflow';
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -183,13 +185,12 @@ describe('DerivedPackageReader parity with Promote export', () => {
 			);
 			if (!derived) throw new Error('DerivedPackageReader returned null for an exported package');
 
-			const expectedHeader = canonicalizeManifest({
-				...exportResult.manifest,
-				sourceN8nVersion: derived.manifest.sourceN8nVersion,
-				sourceId: derived.manifest.sourceId,
-			});
+			// The reader takes the header from the local instance, like the exporter.
+			expect(derived.manifest.sourceN8nVersion).toBe(getN8nVersion());
+			expect(derived.manifest.sourceId).toBe(Container.get(InstanceSettings).instanceId);
+
 			const { expected, credentialIds, workflowIds } = applyNamedNameException(
-				expectedHeader,
+				canonicalizeManifest(exportResult.manifest),
 				files,
 			);
 
