@@ -942,7 +942,7 @@ const handleEditResolver = async () => {
 };
 
 const credentialResolverItems = computed(() => {
-	const items: ComboboxOptionBase<string>[] = credentialResolvers.value.map((resolver) => ({
+	const items: Array<ComboboxOptionBase<string>> = credentialResolvers.value.map((resolver) => ({
 		value: resolver.id,
 		label: resolver.name,
 	}));
