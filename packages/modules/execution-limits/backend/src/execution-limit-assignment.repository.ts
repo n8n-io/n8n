@@ -125,12 +125,12 @@ export class ExecutionLimitAssignmentRepository {
 		}
 	}
 
-	/** Writes the policy with no name of the project, and makes it the only assignment. */
+	/** Writes the policy with no name of the project, makes it the only assignment, returns its id. */
 	async setProjectSpecificLimits(
 		projectId: string,
 		limits: ExecutionLimits,
 		ctx: OperationContext,
-	): Promise<void> {
+	): Promise<string> {
 		const manager = this.table.managerFor(ctx);
 		const [currentId, ...extraIds] = await this.findProjectSpecificPolicyIds([projectId], ctx);
 		const policyId = currentId ?? uuidv7();
@@ -144,11 +144,19 @@ export class ExecutionLimitAssignmentRepository {
 		await this.deletePolicies(extraIds, ctx);
 		await manager.delete(ExecutionLimitPolicyAssignment, { projectId, policyId: Not(policyId) });
 		if (!currentId) await manager.insert(ExecutionLimitPolicyAssignment, { policyId, projectId });
+
+		return policyId;
 	}
 
 	/** The database also deletes the assignments of those policies. */
 	async removeProjectSpecificLimits(projectIds: string[], ctx: OperationContext): Promise<void> {
 		await this.deletePolicies(await this.findProjectSpecificPolicyIds(projectIds, ctx), ctx);
+	}
+
+	/** Deletes the project-specific limits and every shared policy assignment of the project. */
+	async removeAllAssignmentsOfProject(projectId: string, ctx: OperationContext): Promise<void> {
+		await this.removeProjectSpecificLimits([projectId], ctx);
+		await this.table.managerFor(ctx).delete(ExecutionLimitPolicyAssignment, { projectId });
 	}
 
 	/** Gives the scope this policy only. */

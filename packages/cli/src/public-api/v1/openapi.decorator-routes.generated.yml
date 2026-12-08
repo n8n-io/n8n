@@ -207,6 +207,16 @@ paths:
   /execution-limits/instance/usage:
     get:
       $ref: ./handlers/execution-limits/spec/paths/getInstanceExecutionUsage.generated.yml
+  /execution-limits/projects/{projectId}/usage:
+    get:
+      $ref: ./handlers/execution-limits/spec/paths/getProjectExecutionUsage.generated.yml
+  /execution-limits/projects/{projectId}:
+    get:
+      $ref: ./handlers/execution-limits/spec/paths/getProjectExecutionLimit.generated.yml
+    put:
+      $ref: ./handlers/execution-limits/spec/paths/putProjectExecutionLimit.generated.yml
+    delete:
+      $ref: ./handlers/execution-limits/spec/paths/deleteProjectExecutionLimit.generated.yml
   /executions:
     get:
       $ref: ./handlers/executions/spec/paths/getExecutions.generated.yml

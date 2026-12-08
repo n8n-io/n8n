@@ -51,6 +51,16 @@ type CreateEmbeddingProviderFn = (opts?: EmbeddingProviderOptions) => {
 	embeddingModel(model: string): EmbeddingModel;
 };
 
+/**
+ * A model config can carry one as `wrapFetch`. The host uses it to sign each request in the
+ * transport, for a login that a fixed key or header cannot express, such as a token that expires.
+ */
+type FetchWrapper = (fetch: FetchFn) => FetchFn;
+
+function isFetchWrapper(value: unknown): value is FetchWrapper {
+	return typeof value === 'function';
+}
+
 function isLanguageModel(config: unknown): config is LanguageModel {
 	return typeof config === 'object' && config !== null && 'doGenerate' in config;
 }
@@ -505,7 +515,7 @@ const LANGUAGE_PROVIDERS: ProviderRegistry = {
 		toolDeferral: openAiToolDeferral,
 		build: (creds, model, fetch) => {
 			const { createOpenAI } = require('@ai-sdk/openai') as typeof import('@ai-sdk/openai');
-			const { apiStyle, ...providerCreds } = creds;
+			const { apiStyle, statelessResponses: isStateless, ...providerCreds } = creds;
 			const { baseURL } = providerCreds;
 			// The official API serves /responses, which the provider's default model
 			// targets. OpenAI credentials also carry that base URL. `isOpenAiCustomEndpoint`
@@ -524,7 +534,10 @@ const LANGUAGE_PROVIDERS: ProviderRegistry = {
 			// `apiStyle` is the explicit override and wins over the automatic choice:
 			// it pins the route, so a refusal on it surfaces instead of falling back.
 			if (apiStyle === 'chat') return buildOpenAiCompatibleChat(providerCreds, model, guardedFetch);
-			if (apiStyle === 'responses') return sendRequestedReasoning(guarded(model));
+			if (apiStyle === 'responses') {
+				const pinned = sendRequestedReasoning(guarded(model));
+				return isStateless ? statelessResponses(pinned) : pinned;
+			}
 			// Without it, only the endpoint knows whether it is a proxy for real
 			// OpenAI or an OpenAI-COMPATIBLE server, so both adapters share the
 			// transport and the first answer decides.
@@ -801,7 +814,11 @@ export function createModel(
 	}
 
 	// Caller-injected transport wins; fall back to the ambient env-proxy resolver.
-	const transport = fetch ?? getProxyFetch();
+	const baseTransport = fetch ?? getProxyFetch();
+	// The tracing below wraps this, so a trace never holds what the wrapper adds.
+	const transport = isFetchWrapper(credFields.wrapFetch)
+		? credFields.wrapFetch(baseTransport ?? globalFetch)
+		: baseTransport;
 	const resolvedFetch = telemetry?.traceModelRequests
 		? traceModelRequests(transport ?? globalFetch, telemetry, provider, modelName)
 		: transport;

@@ -34,8 +34,13 @@ export function warningSegments(
 	];
 }
 
+// Toasts give links the text color, so the underline is the only cue that the text is a link.
 const externalLink = (href: string, label: string) =>
-	h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, label);
+	h(
+		'a',
+		{ href, target: '_blank', rel: 'noopener noreferrer', style: { textDecoration: 'underline' } },
+		label,
+	);
 
 /** How many confirmed dependencies a Promote left out. Empty when it left out none. */
 export function notIncludedNote(
@@ -56,7 +61,10 @@ export function promoteSuccessToast(
 	result: PromoteOutcome,
 	text: {
 		pushed: string;
-		viewMergeRequest: string;
+		/** The link words, for example "merge request". */
+		mergeRequest: string;
+		/** The sentence around the link. `%%url%%` marks the link. */
+		mergeRequestOpened: string;
 		reviewNotRecorded: string;
 		/** Empty when the Promote left out no dependency. */
 		notIncluded: string;
@@ -68,22 +76,25 @@ export function promoteSuccessToast(
 		return { message: [text.pushed, text.notIncluded].filter(Boolean).join(' ') };
 	}
 
+	const [before, after = ''] = text.mergeRequestOpened.split('%%url%%');
 	const summary = mergeRequestUrl
-		? externalLink(mergeRequestUrl, text.viewMergeRequest)
-		: text.pushed;
+		? [before, externalLink(mergeRequestUrl, text.mergeRequest), after]
+		: [text.pushed];
 	return {
 		message: h('div', [
-			h('div', [summary]),
+			h('div', summary),
 			...(text.notIncluded ? [h('div', text.notIncluded)] : []),
-			...warnings.map((warning) => h('div', warningNodes(warning, text.reviewNotRecorded))),
+			...warnings.map((warning) =>
+				h('div', warningNodes(warning, text.reviewNotRecorded, text.mergeRequest)),
+			),
 		]),
 		duration: 0,
 	};
 }
 
-const warningNodes = (warning: PromoteWarning, reviewNotRecorded: string) =>
+const warningNodes = (warning: PromoteWarning, reviewNotRecorded: string, linkLabel: string) =>
 	warningSegments(warning, reviewNotRecorded).map((segment) =>
-		segment.kind === 'link' ? externalLink(segment.url, segment.url) : segment.text,
+		segment.kind === 'link' ? externalLink(segment.url, linkLabel) : segment.text,
 	);
 
 /**
