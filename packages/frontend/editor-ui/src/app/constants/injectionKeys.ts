@@ -12,6 +12,7 @@ import type { useExecutionDataStore } from '@/app/stores/executionData.store';
 import type { WorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import type { CanvasRenderData } from '@/features/workflows/canvas/canvas.utils';
 import type { INodeUpdatePropertiesInformation } from '@/Interface';
+import type { ExecutionSummary } from 'n8n-workflow';
 
 export const WorkflowIdKey = 'workflowId' as unknown as InjectionKey<ComputedRef<string>>;
 export const CanvasKey = 'canvas' as unknown as InjectionKey<CanvasInjectionData>;
@@ -135,3 +136,26 @@ export const EmbeddedCanvasElementKey: InjectionKey<Readonly<Ref<HTMLElement | n
  */
 export const NodeVersionNewParameterKey: InjectionKey<(path: string) => boolean> =
 	Symbol('NodeVersionNewParameter');
+
+/**
+ * Direction in the executions list. The list shows the newest execution first,
+ * so `newer` is the execution above the current one and `older` is the
+ * execution below it.
+ */
+export type ExecutionNavigationDirection = 'newer' | 'older';
+
+/**
+ * Moves the execution preview to the adjacent execution in the executions list.
+ * The list uses the active execution filters. Only the workflow executions view
+ * provides this.
+ */
+export interface ExecutionNavigation {
+	/** The adjacent execution in the loaded part of the list. */
+	getAdjacentExecution: (direction: ExecutionNavigationDirection) => ExecutionSummary | undefined;
+	/** True if no older execution is loaded, but the next page of the list can have one. */
+	canLoadOlder: () => boolean;
+	/** Opens the adjacent execution. If `nodeId` is set, the NDV stays open on that node. */
+	navigate: (direction: ExecutionNavigationDirection, nodeId?: string) => Promise<void>;
+}
+export const ExecutionNavigationKey: InjectionKey<ExecutionNavigation> =
+	Symbol('ExecutionNavigation');
