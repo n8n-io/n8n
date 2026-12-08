@@ -3110,6 +3110,42 @@ describe('SourceControlImportService', () => {
 			expect(credentialsRepository.upsert).not.toHaveBeenCalled();
 		});
 
+		it('should create the team projects of parallel credentials one at a time', async () => {
+			const teams = ['marketing', 'sales'];
+			const candidates = teams.map((team) =>
+				mock<SourceControlledFile>({ id: `${team}-cred`, file: `/${team}.json` }),
+			);
+			fsReadFile.mockImplementation(async (file) => {
+				const team = teams.find((t) => file === `/${t}.json`);
+				return JSON.stringify({
+					id: `${team}-cred`,
+					name: `${team} credential`,
+					type: 'httpBasicAuth',
+					data: {},
+					ownedBy: { type: 'team', teamId: `${team}-id`, teamName: team },
+				});
+			});
+			credentialsRepository.find.mockResolvedValue([]);
+			sharedCredentialsRepository.find.mockResolvedValue([]);
+			projectRepository.findOne.mockResolvedValue(null);
+			userRepository.findOneOrFail.mockResolvedValue(pullingUser);
+
+			let creationsInProgress = 0;
+			let maxCreationsInProgress = 0;
+			projectService.createTeamProject.mockImplementation(async (_user, data, overrides) => {
+				creationsInProgress++;
+				maxCreationsInProgress = Math.max(maxCreationsInProgress, creationsInProgress);
+				for (let i = 0; i < 20; i++) await Promise.resolve();
+				creationsInProgress--;
+				return Object.assign(new Project(), { id: overrides?.id, name: data.name });
+			});
+
+			await service.importCredentialsFromWorkFolder(candidates, mockUserId);
+
+			expect(maxCreationsInProgress).toBe(1);
+			expect(projectService.createTeamProject).toHaveBeenCalledTimes(2);
+		});
+
 		it('should sanitize credential data and exclude oauthTokenData', async () => {
 			// Arrange
 			const candidates: SourceControlledFile[] = [

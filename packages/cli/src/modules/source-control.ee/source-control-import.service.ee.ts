@@ -36,6 +36,7 @@ import { sleep } from '@n8n/utils/sleep';
 import glob from 'fast-glob';
 import isEqual from 'lodash/isEqual';
 import { Credentials, ErrorReporter, InstanceSettings } from 'n8n-core';
+import pLimit from 'p-limit';
 import type { AutoPublishMode, INode } from 'n8n-workflow';
 import {
 	EXECUTE_WORKFLOW_NODE_TYPE,
@@ -180,6 +181,8 @@ export class SourceControlImportService {
 	private projectExportFolder: string;
 
 	private dataTableExportFolder: string;
+
+	private readonly teamProjectCreationQueue = pLimit(1);
 
 	constructor(
 		private readonly logger: Logger,
@@ -1729,14 +1732,10 @@ export class SourceControlImportService {
 			let targetProjectId: string;
 
 			if (dataTable.ownedBy?.type === 'team') {
-				const teamProject =
-					(await this.projectRepository.findOne({
-						where: { id: dataTable.ownedBy.teamId },
-					})) ??
-					(await this.createTeamProject(
-						{ id: dataTable.ownedBy.teamId, name: dataTable.ownedBy.teamName },
-						userId,
-					));
+				const teamProject = await this.findOrCreateTeamProject(
+					{ id: dataTable.ownedBy.teamId, name: dataTable.ownedBy.teamName },
+					userId,
+				);
 				targetProjectId = teamProject.id;
 			} else {
 				targetProjectId = await this.resolveRemoteDataTableProjectId(dataTable.ownedBy, userId);
@@ -2352,17 +2351,15 @@ export class SourceControlImportService {
 		fallbackProject: Project,
 		pullingUserId: string,
 	): Promise<Project> {
-		const targetOwnerProject = await this.findOwnerProjectInLocalDb(remoteOwner ?? undefined);
-		if (targetOwnerProject) return targetOwnerProject;
+		if (remoteOwner && typeof remoteOwner !== 'string' && remoteOwner.type === 'team') {
+			return await this.findOrCreateTeamProject(
+				{ id: remoteOwner.teamId, name: remoteOwner.teamName },
+				pullingUserId,
+			);
+		}
 
-		const isSharedResource =
-			remoteOwner && typeof remoteOwner !== 'string' && remoteOwner.type === 'team';
-		return isSharedResource
-			? await this.createTeamProject(
-					{ id: remoteOwner.teamId, name: remoteOwner.teamName },
-					pullingUserId,
-				)
-			: fallbackProject;
+		const ownerProject = await this.findOwnerProjectInLocalDb(remoteOwner ?? undefined);
+		return ownerProject ?? fallbackProject;
 	}
 
 	/** Read-only twin of `resolveTargetOwnerProject`: the pull creates a missing team project with the team id. */
@@ -2408,6 +2405,17 @@ export class SourceControlImportService {
 				typeof errorOwner !== 'string' ? errorOwner.type : 'UNKNOWN'
 			}" found when finding owner project`,
 		);
+	}
+
+	private async findOrCreateTeamProject(
+		team: PulledTeamProject,
+		pullingUserId: string,
+	): Promise<Project> {
+		return await this.teamProjectCreationQueue(async () => {
+			const project = await this.projectRepository.findOne({ where: { id: team.id } });
+			if (project) return project;
+			return await this.createTeamProject(team, pullingUserId);
+		});
 	}
 
 	private async createTeamProject(
