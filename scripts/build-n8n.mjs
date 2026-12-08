@@ -489,6 +489,7 @@ try {
 		'*/@n8n/instance-ai/skills/*',
 		'*/@n8n/instance-ai/knowledge-base/*',
 		'*/@n8n/instance-ai/.n8n-packages/manifest.json',
+		'*/@n8n/instance-ai/.n8n-packages/*.tgz',
 		'*/dist/node-definitions/*',
 		// source-map-support reads these for our own stack traces.
 		`${workspacePackageGlob}/dist/*.js.map`,
