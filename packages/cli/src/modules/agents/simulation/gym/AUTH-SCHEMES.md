@@ -37,7 +37,9 @@ the URL of a Telegram request holds the bot token.
 - **One scheme for each vendor**: the binder does not know the credential type
   of the node. A vendor in `AUTH_SCHEMES` gets the same scheme for each
   credential type, so its OAuth2 or other credential types get the scheme of
-  the default type. The rows of these vendors say "partly".
+  the default type. The rows of these vendors with more than one credential
+  type say "partly". A vendor with one credential type, such as Stripe or
+  Telegram, says "yes".
 - **Linear OAuth2**: the binder sends the minted API key without `Bearer` for
   each Linear credential. That is correct for `linearApi`. A node with
   `linearOAuth2Api` sends `Bearer <access_token>`, but gets the raw key. The
