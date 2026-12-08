@@ -7,6 +7,7 @@ import {
 	readPins,
 	releaseBranches,
 	renderDropped,
+	renderMismatches,
 } from './base-image-backport.mjs';
 
 const digest = (char) => `sha256:${char.repeat(64)}`;
@@ -128,5 +129,20 @@ describe('backportLabels', () => {
 			renderDropped(result.dropped),
 			'No `Backport to Beta`: the `beta` tag gives no release branch, so the Dockerfiles cannot be compared.',
 		);
+	});
+});
+
+describe('renderMismatches', () => {
+	it('names the pins, the directory and the build commit', () => {
+		const builds = [
+			{
+				commit: sha('5'),
+				dir: 'docker/images/n8n-base',
+				sources: ['RUNTIME_IMAGE', 'DEBIAN_RUNTIME_IMAGE'],
+			},
+		];
+		assert.deepEqual(renderMismatches(builds), [
+			'`RUNTIME_IMAGE`, `DEBIAN_RUNTIME_IMAGE`: master built the image from `docker/images/n8n-base` at `5555555`, which is not the same as in this PR. Pin an image that master built from the same Dockerfiles.',
+		]);
 	});
 });

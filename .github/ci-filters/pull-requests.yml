@@ -179,6 +179,14 @@ filters:
       - .github/**
       - .poutine.yml
 
+  # A changed pin of n8nio/base, n8nio/node-pc or n8nio/node-patched must come
+  # from the same Dockerfiles as the PR. On a release branch, this stops the
+  # auto-merge of a backport that pins an image of other Dockerfiles.
+  base-image-pins:
+    forks: true
+    paths:
+      - docker/docker-bake.hcl
+
   workflow-scripts:
     on: [pull_request, merge_group]
     forks: true

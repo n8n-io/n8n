@@ -62,7 +62,8 @@ update the runtime pins without recompiling Node.
   `Backport to Beta` and `Backport to Stable`. The rebuild and chain PRs pin
   images that master built, and such a pin is correct on a release branch only
   when the branch has the same Dockerfiles for that image. So these PRs get a
-  backport label only after that check.
+  backport label only after that check. The `Base image pins` check of PR CI
+  fails a PR that pins an image of other Dockerfiles.
 - A dispatch on master with `push` always publishes. Use it when a publish run
   failed, when only the workflow changed, or to get patched OS packages. Then
   pin the new digest. Set `targets` to build only some bases, so the tags of
