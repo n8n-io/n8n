@@ -253,3 +253,33 @@ describe('reviveBuffers', () => {
 		expect(roundTripped).toEqual(input);
 	});
 });
+
+describe('shared subtrees', () => {
+	it('walks a shared subtree once instead of once per path', () => {
+		// 20 levels, each with two references to the same child: without memoisation the walk
+		// is 2^20 visits and never finishes.
+		let node: unknown = { payload: Buffer.from('leaf') };
+		for (let level = 0; level < 20; level++) {
+			node = { left: node, right: node };
+		}
+
+		const started = Date.now();
+
+		const serialized = serializeBuffers(node) as { left: unknown; right: unknown };
+
+		expect(Date.now() - started).toBeLessThan(2000);
+		expect(serialized.left).toBe(serialized.right);
+
+		let cursor = serialized as any;
+		for (let level = 0; level < 20; level++) cursor = cursor.left;
+
+		expect(isSerializedBuffer(cursor.payload)).toBe(true);
+
+		const revived = reviveBuffers(serialized) as any;
+		let revivedCursor = revived;
+		for (let level = 0; level < 20; level++) revivedCursor = revivedCursor.left;
+
+		expect(Buffer.isBuffer(revivedCursor.payload)).toBe(true);
+		expect(revivedCursor.payload.toString()).toBe('leaf');
+	});
+});

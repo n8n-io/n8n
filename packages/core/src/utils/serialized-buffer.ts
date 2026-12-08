@@ -68,33 +68,41 @@ function mapNested(
 	value: unknown,
 	depth: number,
 	transform: (candidate: unknown) => unknown,
+	seen: WeakMap<object, unknown>,
 ): unknown {
 	const transformed = transform(value);
 	if (transformed !== value) return transformed;
 
 	if (depth >= MAX_BUFFER_NESTING_DEPTH) return value;
 
+	// A payload that shares one subobject between many parents is walked once per parent,
+	// which is exponential in the number of sharing levels. Remember what each container
+	// mapped to, so a shared subtree is transformed once and keeps its sharing.
+	if (seen.has(value as object)) return seen.get(value as object);
+
 	if (Array.isArray(value)) {
 		let result: unknown[] | undefined;
 		value.forEach((item, index) => {
-			const mapped = mapNested(item, depth + 1, transform);
+			const mapped = mapNested(item, depth + 1, transform, seen);
 			if (mapped !== item) {
 				result ??= [...value];
 				result[index] = mapped;
 			}
 		});
+		seen.set(value, result ?? value);
 		return result ?? value;
 	}
 
 	if (isObjectLiteral(value)) {
 		let result: Record<string, unknown> | undefined;
 		for (const [key, nested] of Object.entries(value)) {
-			const mapped = mapNested(nested, depth + 1, transform);
+			const mapped = mapNested(nested, depth + 1, transform, seen);
 			if (mapped !== nested) {
 				result ??= { ...value };
 				result[key] = mapped;
 			}
 		}
+		seen.set(value, result ?? value);
 		return result ?? value;
 	}
 
@@ -108,8 +116,11 @@ function mapNested(
  * deeper than {@link MAX_BUFFER_NESTING_DEPTH} are left untouched.
  */
 export function serializeBuffers(value: unknown): unknown {
-	return mapNested(value, 0, (candidate) =>
-		Buffer.isBuffer(candidate) ? serializeBuffer(candidate) : candidate,
+	return mapNested(
+		value,
+		0,
+		(candidate) => (Buffer.isBuffer(candidate) ? serializeBuffer(candidate) : candidate),
+		new WeakMap(),
 	);
 }
 
@@ -123,7 +134,10 @@ export function serializeBuffers(value: unknown): unknown {
  * from user data that happens to have the same shape.
  */
 export function reviveBuffers(value: unknown): unknown {
-	return mapNested(value, 0, (candidate) =>
-		isSerializedBuffer(candidate) ? toBuffer(candidate) : candidate,
+	return mapNested(
+		value,
+		0,
+		(candidate) => (isSerializedBuffer(candidate) ? toBuffer(candidate) : candidate),
+		new WeakMap(),
 	);
 }
