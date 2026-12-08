@@ -1,0 +1,16 @@
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentHoldReplay.test.ts
+  h_8a472ace01776f 642-644
+packages/frontend/editor-ui/src/features/agents/components/chatMode/AgentTestChatSentStatus.vue
+  h_8a472ace01776f 2,41-43,49-51,63-66
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2a93b0e511eece8c1043f5456059b14c6947bb97",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
