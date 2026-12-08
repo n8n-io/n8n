@@ -146,8 +146,9 @@ export const PROVIDER_QUIRKS: Partial<Record<ProviderId, ProviderQuirks>> = {
 		// QUIRK(anthropic): Anthropic binds signed thinking to the content before
 		// it. The runtime rewrites that content on purpose (mid-run observation,
 		// deferred tool and skill instructions), so ask Anthropic to drop stale
-		// thinking blocks instead of rejecting the request. Only Anthropic's own
-		// API accepts `block_binding`: proxies that forward to Vertex reject it.
+		// thinking blocks instead of rejecting the request. Skip it for proxied
+		// `anthropic` endpoints because proxies that strip the `anthropic-beta`
+		// header cause upstream endpoints to reject `block_binding` with 400.
 		thinkingToProviderOptions: (thinking, modelId, { isOfficialApi }) =>
 			anthropicThinkingToProviderOptions(
 				thinking,
