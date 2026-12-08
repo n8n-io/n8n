@@ -2,7 +2,6 @@ import type { Logger } from '@n8n/backend-common';
 import type { GlobalConfig } from '@n8n/config';
 import type { InstanceSettings } from 'n8n-core';
 import {
-	chmodSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
@@ -24,10 +23,10 @@ describe('LocalesService', () => {
 	let staticCacheDir: string;
 	let logger: ReturnType<typeof mock<Logger>>;
 
-	const createService = (defaultLocale = 'en') =>
+	const createService = (defaultLocale = 'en', configuredLocalesDir = '') =>
 		new LocalesService(
 			logger,
-			mock<GlobalConfig>({ localization: { defaultLocale } }),
+			mock<GlobalConfig>({ localization: { defaultLocale, localesDir: configuredLocalesDir } }),
 			mock<InstanceSettings>({ staticCacheDir }),
 		);
 
@@ -265,21 +264,56 @@ describe('LocalesService', () => {
 
 	it('offers the languages with no catalog URL when the copies cannot be written', async () => {
 		writeUiCatalog('de', '{"generic.save":"Speichern"}');
-		mkdirSync(staticCacheDir);
-		chmodSync(staticCacheDir, 0o500);
+		// A file in place of the folder, so that no user can write below it.
+		writeFileSync(staticCacheDir, '');
 		const service = createService();
 
-		try {
-			await service.loadFromDir(localesDir);
-			await service.publish();
-		} finally {
-			chmodSync(staticCacheDir, 0o700);
-		}
+		await service.loadFromDir(localesDir);
+		await service.publish();
 
 		expect(service.getAvailableLocales()).toEqual([{ code: 'en' }, { code: 'de' }]);
 		expect(warnings()).toEqual([
 			`Could not write the translation files to "${path.join(staticCacheDir, 'locales')}". The affected languages show English text.`,
 		]);
+	});
+
+	describe('with a locales folder that overlaps the folder of the copies', () => {
+		it.each([
+			['is the folder of the copies', () => path.join(staticCacheDir, 'locales')],
+			['is inside the folder of the copies', () => path.join(staticCacheDir, 'locales', 'source')],
+			['contains the folder of the copies', () => staticCacheDir],
+		])('keeps the files of the operator and offers only English when it %s', async (_, getDir) => {
+			const overlappingDir = getDir();
+			const operatorFile = path.join(overlappingDir, 'de', 'ui.json');
+			const fileOfEarlierStart = path.join(staticCacheDir, 'locales', 'fr.ffffffffffffffff.json');
+			mkdirSync(path.dirname(operatorFile), { recursive: true });
+			writeFileSync(operatorFile, '{"generic.save":"Speichern"}');
+			mkdirSync(path.dirname(fileOfEarlierStart), { recursive: true });
+			writeFileSync(fileOfEarlierStart, '{}');
+			const service = createService('de', overlappingDir);
+
+			await service.loadFromDir(overlappingDir);
+			await service.publish();
+
+			expect(readFileSync(operatorFile, 'utf-8')).toBe('{"generic.save":"Speichern"}');
+			expect(existsSync(fileOfEarlierStart)).toBe(true);
+			expect(service.getAvailableLocales()).toEqual([{ code: 'en' }]);
+			expect(service.getDefaultLocale()).toBe('en');
+			expect(warnings()).toEqual([
+				`Ignored the locales folder "${overlappingDir}", because it overlaps the folder "${path.join(staticCacheDir, 'locales')}", where n8n writes its own files. Use a different folder. Only English is available.`,
+			]);
+		});
+
+		it('keeps the files of the operator when the locales folder is not in use', async () => {
+			const overlappingDir = path.join(staticCacheDir, 'locales');
+			const operatorFile = path.join(overlappingDir, 'de', 'ui.json');
+			mkdirSync(path.dirname(operatorFile), { recursive: true });
+			writeFileSync(operatorFile, '{"generic.save":"Speichern"}');
+
+			await createService('en', overlappingDir).publish();
+
+			expect(readFileSync(operatorFile, 'utf-8')).toBe('{"generic.save":"Speichern"}');
+		});
 	});
 
 	describe('getDefaultLocale', () => {

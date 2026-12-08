@@ -4,7 +4,7 @@ import { Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
 import { InstanceSettings } from 'n8n-core';
 import { createHash } from 'node:crypto';
-import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { parseLocaleFolderName, toLocaleCode } from './locale-folder-name';
@@ -30,6 +30,18 @@ type Locale = { code: string; uiCatalog?: UiCatalog; isPublished: boolean };
 const isFileNotFoundError = (error: unknown) =>
 	error instanceof Error && 'code' in error && error.code === 'ENOENT';
 
+/** Resolves symlinks. A path that does not exist stays as it is. */
+const toRealPath = async (target: string) => {
+	try {
+		return await realpath(target);
+	} catch {
+		return path.resolve(target);
+	}
+};
+
+const isSameOrInside = (target: string, folder: string) =>
+	target === folder || target.startsWith(folder + path.sep);
+
 /**
  * Holds the languages that the operator supplies in a locales folder. English is always
  * available and has no folder.
@@ -50,6 +62,13 @@ export class LocalesService {
 	async loadFromDir(localesDir: string): Promise<void> {
 		this.isLoaded = true;
 		this.locales.clear();
+
+		if (await this.overlapsCatalogsDir(localesDir)) {
+			this.logger.warn(
+				`Ignored the locales folder "${localesDir}", because it overlaps the folder "${this.catalogsDir}", where n8n writes its own files. Use a different folder. Only English is available.`,
+			);
+			return;
+		}
 
 		let names: string[];
 		try {
@@ -95,7 +114,12 @@ export class LocalesService {
 	 * that a removed language or an old file is not served.
 	 */
 	async publish(): Promise<void> {
-		const catalogsDir = path.join(this.instanceSettings.staticCacheDir, LOCALE_CATALOGS_PATH);
+		const { catalogsDir } = this;
+
+		// The cleanup below must not delete the files of the operator. This applies also when the
+		// locales folder is not in use.
+		const { localesDir } = this.globalConfig.localization;
+		if (localesDir !== '' && (await this.overlapsCatalogsDir(localesDir))) return;
 
 		try {
 			await rm(catalogsDir, { recursive: true, force: true });
@@ -150,6 +174,17 @@ export class LocalesService {
 		if (!this.isLoaded) return defaultLocale;
 
 		return this.isAvailable(defaultLocale) ? (toLocaleCode(defaultLocale) ?? 'en') : 'en';
+	}
+
+	private get catalogsDir(): string {
+		return path.join(this.instanceSettings.staticCacheDir, LOCALE_CATALOGS_PATH);
+	}
+
+	private async overlapsCatalogsDir(localesDir: string): Promise<boolean> {
+		const source = await toRealPath(localesDir);
+		const output = await toRealPath(this.catalogsDir);
+
+		return isSameOrInside(source, output) || isSameOrInside(output, source);
 	}
 
 	/** Follows symlinks, because some volume mounts make each folder a symlink. */
