@@ -296,11 +296,12 @@ describe('PackageDirectoryInventoryReader', () => {
 		).rejects.toThrow('Package contains a duplicate variable name in one scope: /REGION');
 	});
 
-	it('reads a top-level tag file', async () => {
+	it('reads a top-level tag file with includeTags', async () => {
 		const inventory = await reader.read(
 			sourceOf({
 				'tags/urgent-t1/tag.json': { id: 't1', name: 'Urgent' },
 			}),
+			{ includeTags: true },
 		);
 
 		expect(inventory.tags).toEqual([
@@ -333,6 +334,7 @@ describe('PackageDirectoryInventoryReader', () => {
 					'tags/a/tag.json': { id: 't1', name: 'A' },
 					'tags/b/tag.json': { id: 't1', name: 'B' },
 				}),
+				{ includeTags: true },
 			),
 		).rejects.toThrow('Package contains a duplicate tag id: t1');
 	});
@@ -344,10 +346,24 @@ describe('PackageDirectoryInventoryReader', () => {
 					'projects/alpha-p1/project.json': project('p1', 'Alpha'),
 					'projects/alpha-p1/tags/urgent-t1/tag.json': { id: 't1', name: 'Urgent' },
 				}),
+				{ includeTags: true },
 			),
 		).rejects.toThrow(
 			'Package tag file at projects/alpha-p1/tags/urgent-t1/tag.json is not in a supported location.',
 		);
+	});
+
+	it('ignores tag files without includeTags', async () => {
+		const inventory = await reader.read(
+			sourceOf({
+				'tags/a/tag.json': { id: 't1', name: 'A' },
+				'tags/b/tag.json': { id: 't1', name: 'B' },
+				'projects/alpha-p1/project.json': project('p1', 'Alpha'),
+				'projects/alpha-p1/tags/urgent-t1/tag.json': 'not json',
+			}),
+		);
+
+		expect(inventory.tags).toEqual([]);
 	});
 
 	it.each([

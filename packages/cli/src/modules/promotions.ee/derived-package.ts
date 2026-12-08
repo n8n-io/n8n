@@ -1,5 +1,5 @@
 import { getN8nVersion } from '@n8n/backend-common';
-import { Service } from '@n8n/di';
+import { Container, Service } from '@n8n/di';
 import { UserError } from '@n8n/errors';
 import { InstanceSettings } from 'n8n-core';
 import { jsonParse } from 'n8n-workflow';
@@ -9,6 +9,7 @@ import { z, ZodError } from 'zod';
 import { CredentialRequirementsExtractor } from '@/modules/n8n-packages/entities/credential/credential-requirements.extractor';
 import { DataTableRequirementsExtractor } from '@/modules/n8n-packages/entities/data-table/data-table-requirements.extractor';
 import { groupRequirementUsage } from '@/modules/n8n-packages/entities/requirement-source';
+import { TagRequirementsExtractor } from '@/modules/n8n-packages/entities/tag/tag-requirements.extractor';
 import { VariableRequirementsExtractor } from '@/modules/n8n-packages/entities/variable/variable-requirements.extractor';
 import { collectNodeTypeUsage } from '@/modules/n8n-packages/entities/workflow/node-type-usage';
 import { extractWorkflowRequirements } from '@/modules/n8n-packages/entities/workflow/references/extract-workflow-requirements';
@@ -43,6 +44,23 @@ export interface DerivedPackageHeader {
 	sourceId: string;
 }
 
+/** The same extractors the exporter uses, so both sides read workflows alike. */
+export interface RequirementExtractors {
+	credential: CredentialRequirementsExtractor;
+	dataTable: DataTableRequirementsExtractor;
+	variable: VariableRequirementsExtractor;
+	tag: TagRequirementsExtractor;
+}
+
+function containerExtractors(): RequirementExtractors {
+	return {
+		credential: Container.get(CredentialRequirementsExtractor),
+		dataTable: Container.get(DataTableRequirementsExtractor),
+		variable: Container.get(VariableRequirementsExtractor),
+		tag: Container.get(TagRequirementsExtractor),
+	};
+}
+
 const branchManifestVersionSchema = z.object({
 	packageFormatVersion: z.string(),
 });
@@ -57,6 +75,25 @@ function omitEmpty<T>(items: T[]): T[] | undefined {
 
 function entryTarget(filePath: string): string {
 	return path.posix.dirname(filePath);
+}
+
+function variableIdOf(filePath: string): string {
+	return entityIdOfSegment(path.posix.basename(entryTarget(filePath)));
+}
+
+/** The inventory checks names per scope only. A Git merge can leave one id in two directories. */
+function assertUniqueVariableIds(inventory: PackageDirectoryInventory): void {
+	const pathById = new Map<string, string>();
+	for (const { path: filePath } of inventory.variables) {
+		const id = variableIdOf(filePath);
+		const other = pathById.get(id);
+		if (other !== undefined) {
+			throw new UserError(
+				`Package variable files at ${other} and ${filePath} have the same id "${id}".`,
+			);
+		}
+		pathById.set(id, filePath);
+	}
 }
 
 function sortEntries<T extends { target: string; id: string }>(
@@ -132,11 +169,10 @@ function compactRequirements(input: PackageRequirements): PackageRequirements | 
 	return Object.keys(requirements).length > 0 ? requirements : undefined;
 }
 
-function deriveRequirements(inventory: PackageDirectoryInventory): PackageRequirements | undefined {
-	const credentialExtractor = new CredentialRequirementsExtractor();
-	const dataTableExtractor = new DataTableRequirementsExtractor();
-	const variableExtractor = new VariableRequirementsExtractor();
-
+function deriveRequirements(
+	inventory: PackageDirectoryInventory,
+	extractors: RequirementExtractors,
+): PackageRequirements | undefined {
 	const credentialsById = new Map(
 		inventory.credentials.map(({ credential }) => [credential.id, credential]),
 	);
@@ -147,14 +183,16 @@ function deriveRequirements(inventory: PackageDirectoryInventory): PackageRequir
 	const tagsById = new Map(inventory.tags.map(({ tag }) => [tag.id, tag]));
 
 	const credentialExtracted = inventory.workflows.flatMap((workflow) =>
-		credentialExtractor.extractFromWorkflow({
+		extractors.credential.extractFromWorkflow({
 			id: workflow.id,
 			nodes: workflow.content.nodes,
 		}),
 	);
-	const credentialTypeById = new Map(
-		credentialExtracted.map((row) => [row.credentialId, row.credentialType]),
-	);
+	// The first reference wins, as in the exporter's fallback.
+	const credentialTypeById = new Map<string, string>();
+	for (const { credentialId, credentialType } of credentialExtracted) {
+		if (!credentialTypeById.has(credentialId)) credentialTypeById.set(credentialId, credentialType);
+	}
 	const credentials: PackageCredentialRequirement[] = [
 		...groupRequirementUsage(credentialExtracted, ({ credentialId }) => credentialId),
 	].map(([id, { usedBy }]) => {
@@ -168,7 +206,7 @@ function deriveRequirements(inventory: PackageDirectoryInventory): PackageRequir
 	});
 
 	const dataTableExtracted = inventory.workflows.flatMap((workflow) =>
-		dataTableExtractor.extract({ id: workflow.id, nodes: workflow.content.nodes }),
+		extractors.dataTable.extract({ id: workflow.id, nodes: workflow.content.nodes }),
 	);
 	const dataTables: PackageDataTableRequirement[] = [
 		...groupRequirementUsage(dataTableExtracted, ({ dataTableId }) => dataTableId),
@@ -179,7 +217,7 @@ function deriveRequirements(inventory: PackageDirectoryInventory): PackageRequir
 	}));
 
 	const variableExtracted = inventory.workflows.flatMap((workflow) =>
-		variableExtractor.extract({
+		extractors.variable.extract({
 			id: workflow.id,
 			nodes: workflow.content.nodes,
 			settings: workflow.content.settings,
@@ -208,14 +246,20 @@ function deriveRequirements(inventory: PackageDirectoryInventory): PackageRequir
 	});
 
 	const tagExtracted = inventory.workflows.flatMap((workflow) =>
-		workflow.tagIds.map((tagId) => ({ workflowId: workflow.id, tagId })),
+		extractors.tag.extract({
+			id: workflow.id,
+			tags: workflow.tagIds.map((id) => ({ id, name: tagsById.get(id)?.name ?? id })),
+		}),
 	);
 	const tags: PackageTagRequirement[] = [
-		...groupRequirementUsage(tagExtracted, ({ tagId }) => tagId),
+		...groupRequirementUsage(tagExtracted, ({ tag }) => tag.id),
 	].map(([id, { usedBy }]) => ({
 		id,
 		name: tagsById.get(id)?.name ?? id,
-		usedBy,
+		// Only workflows carry tags.
+		usedBy: usedBy.flatMap((consumer) =>
+			consumer.kind === 'workflow' ? [{ kind: consumer.kind, id: consumer.id }] : [],
+		),
 	}));
 
 	const nodeTypes: PackageNodeTypeRequirement[] = collectNodeTypeUsage(
@@ -238,7 +282,10 @@ function deriveRequirements(inventory: PackageDirectoryInventory): PackageRequir
 export function derivePackage(
 	inventory: PackageDirectoryInventory,
 	header: DerivedPackageHeader,
+	extractors: RequirementExtractors = containerExtractors(),
 ): PackageManifest {
+	assertUniqueVariableIds(inventory);
+
 	const projects: ManifestEntry[] | undefined = omitEmpty(
 		inventory.projects.map((project) => ({
 			id: project.id,
@@ -280,7 +327,7 @@ export function derivePackage(
 			const target = entryTarget(file.path);
 			return {
 				// SerializedVariable has no id; the exporter writes the DB id into the directory.
-				id: entityIdOfSegment(path.posix.basename(target)),
+				id: variableIdOf(file.path),
 				name: file.variable.name,
 				target,
 			};
@@ -294,7 +341,7 @@ export function derivePackage(
 		})),
 	);
 
-	const requirements = deriveRequirements(inventory);
+	const requirements = deriveRequirements(inventory, extractors);
 	const manifest = {
 		packageFormatVersion: header.packageFormatVersion,
 		sourceN8nVersion: header.sourceN8nVersion,
@@ -317,6 +364,10 @@ export class DerivedPackageReader {
 	constructor(
 		private readonly inventoryReader: PackageDirectoryInventoryReader,
 		private readonly instanceSettings: InstanceSettings,
+		private readonly credentialExtractor: CredentialRequirementsExtractor,
+		private readonly dataTableExtractor: DataTableRequirementsExtractor,
+		private readonly variableExtractor: VariableRequirementsExtractor,
+		private readonly tagExtractor: TagRequirementsExtractor,
 	) {}
 
 	/**
@@ -326,9 +377,11 @@ export class DerivedPackageReader {
 		source: PackageFileSource,
 	): Promise<{ inventory: PackageDirectoryInventory; manifest: PackageManifest } | null> {
 		const entries = await source.listEntries();
-		if (entries.length === 0) return null;
 
 		if (!entries.includes(MANIFEST_FILE)) {
+			// A new repository can hold files such as README.md and no package yet.
+			const inventory = await this.inventoryReader.read(source, { includeTags: true });
+			if (isEmptyInventory(inventory)) return null;
 			throw new UserError(`Package is missing ${MANIFEST_FILE}.`);
 		}
 
@@ -354,13 +407,31 @@ export class DerivedPackageReader {
 			);
 		}
 
-		const inventory = await this.inventoryReader.read(source);
-		const manifest = derivePackage(inventory, {
+		const inventory = await this.inventoryReader.read(source, { includeTags: true });
+		const header: DerivedPackageHeader = {
 			packageFormatVersion: FORMAT_VERSION,
 			sourceN8nVersion: getN8nVersion(),
 			sourceId: this.instanceSettings.instanceId,
-		});
+		};
+
+		let manifest: PackageManifest;
+		try {
+			manifest = derivePackage(inventory, header, {
+				credential: this.credentialExtractor,
+				dataTable: this.dataTableExtractor,
+				variable: this.variableExtractor,
+				tag: this.tagExtractor,
+			});
+		} catch (cause) {
+			if (!(cause instanceof ZodError)) throw cause;
+			const issues = cause.issues.map(({ message }) => message).join('; ');
+			throw new UserError(`Package files do not form a valid package: ${issues}`, { cause });
+		}
 
 		return { inventory, manifest };
 	}
+}
+
+function isEmptyInventory(inventory: PackageDirectoryInventory): boolean {
+	return Object.values(inventory).every((entities: unknown[]) => entities.length === 0);
 }

@@ -138,7 +138,14 @@ export class PackageDirectoryInventoryReader {
 		private readonly credentialTypes: CredentialTypes,
 	) {}
 
-	async read(source: PackageFileSource): Promise<PackageDirectoryInventory> {
+	/**
+	 * Tag files are read only with `includeTags`. Apply does not use them, so a bad
+	 * tag file must not block it.
+	 */
+	async read(
+		source: PackageFileSource,
+		options: { includeTags?: boolean } = {},
+	): Promise<PackageDirectoryInventory> {
 		const files = (await source.listEntries()).sort().flatMap((path) => classify(path) ?? []);
 
 		const projects = await this.readProjects(source, files);
@@ -162,7 +169,7 @@ export class PackageDirectoryInventoryReader {
 			credentials: await this.readCredentials(source, files, projectIdOf),
 			variables: await this.readVariables(source, files, projectIdOf),
 			dataTables: await this.readDataTables(source, files, projectIdOf),
-			tags: await this.readTags(source, files),
+			tags: options.includeTags ? await this.readTags(source, files) : [],
 		};
 	}
 

@@ -4,6 +4,10 @@ import type { InstanceSettings } from 'n8n-core';
 import type { INode } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
+import { CredentialRequirementsExtractor } from '@/modules/n8n-packages/entities/credential/credential-requirements.extractor';
+import { DataTableRequirementsExtractor } from '@/modules/n8n-packages/entities/data-table/data-table-requirements.extractor';
+import { TagRequirementsExtractor } from '@/modules/n8n-packages/entities/tag/tag-requirements.extractor';
+import { VariableRequirementsExtractor } from '@/modules/n8n-packages/entities/variable/variable-requirements.extractor';
 import { WorkflowSerializer } from '@/modules/n8n-packages/entities/workflow/workflow.serializer';
 import type { WorkflowPackageContent } from '@/modules/n8n-packages/entities/workflow/workflow.serializer';
 import {
@@ -136,6 +140,10 @@ function makeReader(instanceId = 'inst-test'): DerivedPackageReader {
 	return new DerivedPackageReader(
 		new PackageDirectoryInventoryReader(new WorkflowSerializer(), credentialTypes),
 		mock<InstanceSettings>({ instanceId }),
+		new CredentialRequirementsExtractor(),
+		new DataTableRequirementsExtractor(),
+		new VariableRequirementsExtractor(),
+		new TagRequirementsExtractor(),
 	);
 }
 
@@ -241,6 +249,52 @@ describe('derivePackage', () => {
 		expect(manifest.variables).toEqual([
 			{ id: 'var_p', name: 'API_URL', target: 'projects/x/variables/apiurl-var_p' },
 			{ id: 'var_g', name: 'API_URL', target: 'variables/apiurl-var_g' },
+		]);
+	});
+
+	it('throws a UserError when two variable directories have the same id', () => {
+		const inventory = emptyInventory({
+			variables: [
+				{
+					path: 'variables/a-var_1/variable.json',
+					projectId: null,
+					variable: { name: 'A', type: 'string' },
+				},
+				{
+					path: 'projects/x/variables/b-var_1/variable.json',
+					projectId: 'p1',
+					variable: { name: 'B', type: 'string' },
+				},
+			],
+		});
+
+		expect(() => derivePackage(inventory, header)).toThrow(UserError);
+		expect(() => derivePackage(inventory, header)).toThrow('have the same id "var_1"');
+	});
+
+	it('uses the first credential type when the credential file is absent', () => {
+		const manifest = derivePackage(
+			emptyInventory({
+				workflows: [
+					inventoryWorkflow({
+						id: 'w1',
+						name: 'First',
+						path: 'projects/p/workflows/first-w1/workflow.json',
+						content: workflowContent({ nodes: [credentialNode('c1', 'githubApi')] }),
+					}),
+					inventoryWorkflow({
+						id: 'w2',
+						name: 'Second',
+						path: 'projects/p/workflows/second-w2/workflow.json',
+						content: workflowContent({ nodes: [credentialNode('c1', 'githubOAuth2Api')] }),
+					}),
+				],
+			}),
+			header,
+		);
+
+		expect(manifest.requirements?.credentials).toEqual([
+			expect.objectContaining({ id: 'c1', type: 'githubApi' }),
 		]);
 	});
 
@@ -368,13 +422,18 @@ describe('DerivedPackageReader', () => {
 		expect(await reader.read(new GitCommitPackageReader(new Map()))).toBeNull();
 	});
 
-	it('throws when manifest.json is missing', async () => {
-		await expect(
-			reader.read(new GitCommitPackageReader(filesOf({ 'README.md': 'hi' }))),
-		).rejects.toThrow(UserError);
-		await expect(
-			reader.read(new GitCommitPackageReader(filesOf({ 'README.md': 'hi' }))),
-		).rejects.toThrow('manifest.json');
+	it('returns null for a source with only files outside the package', async () => {
+		expect(
+			await reader.read(new GitCommitPackageReader(filesOf({ 'README.md': 'hi' }))),
+		).toBeNull();
+	});
+
+	it('throws when entity files exist but manifest.json is missing', async () => {
+		const files = filesOf({ 'tags/urgent-t1/tag.json': { id: 't1', name: 'Urgent' } });
+		await expect(reader.read(new GitCommitPackageReader(files))).rejects.toThrow(UserError);
+		await expect(reader.read(new GitCommitPackageReader(files))).rejects.toThrow(
+			'missing manifest.json',
+		);
 	});
 
 	it('throws when manifest.json is not valid JSON', async () => {
