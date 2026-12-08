@@ -60,6 +60,8 @@ export type McpServerToolCallFixtureRow = Pick<
 
 export interface McpServerToolCallQuery {
 	toolName?: string;
+	/** The calls of the tools of one row, for example all the tools of a connector. */
+	toolId?: string;
 	userId?: string;
 	status?: McpServerToolCallStatus;
 	startedAfter?: Date;
@@ -241,6 +243,9 @@ export class McpServerToolCallRepository {
 		query: McpServerToolCallQuery,
 	): T {
 		qb.where('call.serverId = :serverId', { serverId });
+		if (query.toolId) {
+			qb.andWhere('call.toolId = :toolId', { toolId: query.toolId });
+		}
 		if (query.toolName) {
 			qb.andWhere('call.toolName = :toolName', { toolName: query.toolName });
 		}
@@ -286,6 +291,33 @@ export class McpServerToolCallRepository {
 			toolNames: [...toolNames],
 			userIds: [...userIds],
 		};
+	}
+
+	/** The last call of each tool, by tool id. A tool without a call is not in the result. */
+	async lastCallsOfTools(
+		serverId: string,
+		toolIds: string[],
+		ctx: OperationContext = {},
+	): Promise<Map<string, Pick<McpServerToolCall, 'status' | 'errorMessage' | 'startedAt'>>> {
+		if (toolIds.length === 0) return new Map();
+		const manager = this.table.managerFor(ctx);
+		const latest = manager
+			.createQueryBuilder(McpServerToolCall, 'latest')
+			.select('MAX(latest.id)')
+			.where('latest.serverId = :serverId', { serverId })
+			.andWhere('latest.toolId IN (:...toolIds)', { toolIds })
+			.groupBy('latest.toolId');
+		const calls = await manager
+			.createQueryBuilder(McpServerToolCall, 'call')
+			.select(['call.toolId', 'call.status', 'call.errorMessage', 'call.startedAt'])
+			.where(`call.id IN (${latest.getQuery()})`)
+			.setParameters(latest.getParameters())
+			.getMany();
+		return new Map(
+			calls.flatMap(({ toolId, status, errorMessage, startedAt }) =>
+				toolId ? [[toolId, { status, errorMessage, startedAt }]] : [],
+			),
+		);
 	}
 
 	/** Inserts a tool call row with defaults for optional fields. For test fixtures. */

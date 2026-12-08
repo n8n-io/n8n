@@ -59,7 +59,7 @@ describe('toConnector', () => {
 			transport: 'streamableHttp',
 			authentication: 'linearMcpOAuth2Api',
 			credential: 'cred-1',
-			metadata: { nodeTypeName: '@n8n/mcp-registry.linear' },
+			metadata: { nodeTypeName: '@n8n/mcp-registry.linear', title: 'Linear' },
 			toolPermissions: NEW_CONNECTOR_PERMISSIONS,
 		});
 	});

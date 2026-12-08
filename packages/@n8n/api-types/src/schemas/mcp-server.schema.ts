@@ -233,6 +233,8 @@ export type McpServerToolKind = z.infer<typeof mcpServerToolKindSchema>;
 
 /** The longest connector name. AI clients see it in front of every tool of the connector. */
 export const MCP_SERVER_CONNECTOR_NAME_MAX_LENGTH = 32;
+/** The most characters of the title of a connector, which the Build tab shows. */
+export const MCP_SERVER_CONNECTOR_TITLE_MAX_LENGTH = 64;
 
 /** The name of a connector, for example `notion`. The tools of the connector start with it. */
 export const mcpServerConnectorNameSchema = z
@@ -276,8 +278,15 @@ export const mcpServerConnectorSchema = z
 			.union([McpAuthenticationSchemaTypes, McpOAuth2CredentialTypeSchema])
 			.default('none'),
 		credential: z.string().optional(),
-		/** The registry node of the server, for example `@n8n/mcp-registry.notion`. */
-		metadata: z.object({ nodeTypeName: z.string().optional() }).strict().optional(),
+		metadata: z
+			.object({
+				/** The registry node of the server, for example `@n8n/mcp-registry.notion`. */
+				nodeTypeName: z.string().optional(),
+				/** The name that the builder gave the connector, for people. AI clients see `name`. */
+				title: z.string().trim().min(1).max(MCP_SERVER_CONNECTOR_TITLE_MAX_LENGTH).optional(),
+			})
+			.strict()
+			.optional(),
 		toolPermissions: mcpServerConnectorPermissionsSchema,
 	})
 	.strict();
@@ -397,9 +406,19 @@ export type McpServerResponse = z.infer<typeof mcpServerSchema>;
  * connection. Both are `null` when the user can list the servers of the project but cannot read
  * them. The items come from the detail route.
  */
+/** An app that a connector of the server brings in, for its icon on the server card. */
+export const mcpServerConnectorAppSchema = z.object({
+	/** The registry node of the app. A connector added by URL has none. */
+	nodeTypeName: z.string().optional(),
+	title: z.string(),
+});
+export type McpServerConnectorApp = z.infer<typeof mcpServerConnectorAppSchema>;
+
 export const mcpServerListItemSchema = mcpServerSchema.extend({
 	toolCount: z.number().int().nonnegative().nullable(),
 	connectionCount: z.number().int().nonnegative().nullable(),
+	/** The apps of the connectors, with one entry for each registry app. `null` without read access. */
+	connectorApps: z.array(mcpServerConnectorAppSchema).nullable().optional(),
 });
 export type McpServerListItem = z.infer<typeof mcpServerListItemSchema>;
 
@@ -422,7 +441,15 @@ export type McpServerSharePublic = z.infer<typeof mcpServerSharePublicSchema>;
 export const mcpServerShareDetailSchema = mcpServerSharePublicSchema.extend({
 	canConnect: z.literal(true),
 	description: z.string(),
-	tools: z.array(z.object({ toolName: z.string(), description: z.string() })),
+	tools: z.array(
+		z.object({
+			toolName: z.string(),
+			description: z.string(),
+			/** Only for the tool of a connector: the connector name, and the title of the builder. */
+			connector: z.string().optional(),
+			connectorTitle: z.string().optional(),
+		}),
+	),
 });
 export type McpServerShareDetail = z.infer<typeof mcpServerShareDetailSchema>;
 
@@ -463,6 +490,8 @@ export const mcpServerToolSchema = z.object({
 	connectorInstructions: z.string().optional(),
 	/** Only for a connector: the name of its credential, if the project can use it. */
 	connectorCredentialName: z.string().optional(),
+	/** Only for a connector: when its last call could not connect, if no save came after it. */
+	connectorDisconnectedAt: z.string().datetime().optional(),
 	createdAt: z.string().datetime(),
 	updatedAt: z.string().datetime(),
 });
@@ -740,6 +769,10 @@ export const mcpServerToolCallsResponseSchema = z.object({
 	filters: z.object({
 		tools: z.array(z.string()),
 		callers: z.array(mcpServerPersonSchema),
+		/** The connectors of the server, to filter the calls of one connector. */
+		connectors: z.array(
+			z.object({ id: z.string(), name: z.string(), title: z.string().optional() }),
+		),
 	}),
 });
 export type McpServerToolCallsResponse = z.infer<typeof mcpServerToolCallsResponseSchema>;

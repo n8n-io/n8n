@@ -26,6 +26,7 @@ import { addConnector, discoverConnector, updateConnector } from '../mcp-servers
 import {
 	connectionToNode,
 	connectorName,
+	connectorTitle,
 	isConnectionComplete,
 	MCP_CLIENT_HIDDEN_PARAMETERS,
 	MCP_CLIENT_NODE_TYPE,
@@ -81,6 +82,7 @@ const NO_DISCOVERY: Discovery = { status: 'none' };
 const NO_ITEMS: SlotToolConnectionItem[] = [];
 const NO_NAMES: string[] = [];
 const EXCLUDED_PERMISSIONS: McpToolPermission[] = ['require_approval'];
+const CHANGED_NAMES_SHOWN = 5;
 
 const i18n = useI18n();
 const toast = useToast();
@@ -132,6 +134,48 @@ const instructions = computed(() => {
 	if (current.value.status === 'connected') return current.value.instructions;
 	return usesSavedConnection.value ? props.tool?.connectorInstructions : undefined;
 });
+/** What the MCP server changed since the last save, once n8n lists its tools again. */
+const changes = computed(() => {
+	const saved = props.tool?.connectorTools;
+	const live = current.value.status === 'connected' ? current.value.tools : null;
+	if (!saved || !live || !usesSavedConnection.value) return null;
+	const savedNames = new Set(saved.map(({ name }) => name));
+	const liveNames = new Set(live.map(({ name }) => name));
+	const added = live.filter(({ name }) => !savedNames.has(name)).map(({ name }) => name);
+	const removed = saved.filter(({ name }) => !liveNames.has(name)).map(({ name }) => name);
+	return added.length > 0 || removed.length > 0 ? { added, removed } : null;
+});
+
+/** The first names of a list, for a sentence. */
+function nameList(names: string[]): string {
+	const shown = names.slice(0, CHANGED_NAMES_SHOWN).join(', ');
+	return names.length > CHANGED_NAMES_SHOWN ? `${shown}, …` : shown;
+}
+
+function changeSentence(
+	key:
+		| 'mcpServers.connectors.custom.changes.added'
+		| 'mcpServers.connectors.custom.changes.removed',
+	names: string[],
+): string[] {
+	if (names.length === 0) return [];
+	return [
+		i18n.baseText(key, {
+			adjustToNumber: names.length,
+			interpolate: { count: String(names.length), names: nameList(names) },
+		}),
+	];
+}
+
+const changesText = computed(() => {
+	if (!changes.value) return null;
+	return [
+		...changeSentence('mcpServers.connectors.custom.changes.added', changes.value.added),
+		...changeSentence('mcpServers.connectors.custom.changes.removed', changes.value.removed),
+		i18n.baseText('mcpServers.connectors.custom.changes.save'),
+	].join(' ');
+});
+
 /** The editor works on a known tool list, also while n8n connects again. */
 const editorStatus = computed(() =>
 	listedTools.value !== null ? 'connected' : current.value.status,
@@ -147,6 +191,8 @@ const connectError = computed(() => {
 	);
 });
 const hasUrlExpression = computed(() => connection.value?.url.startsWith('=') === true);
+// An empty endpoint is not an error yet: List tools and Save wait for it anyway.
+const hiddenIssuesParameters = computed(() => (connection.value?.url ? [] : ['endpointUrl']));
 const parameterIssues = computed((): Record<string, string[]> => {
 	if (!hasUrlExpression.value) return {};
 	return { endpointUrl: [i18n.baseText('mcpServers.tools.node.urlExpression')] };
@@ -184,7 +230,7 @@ function reset() {
 	unavailable.value = false;
 	restricted.value = false;
 	nestedDialogOpen.value = false;
-	title.value = props.tool?.toolName ?? defaultTitle();
+	title.value = props.tool?.connector?.metadata?.title ?? props.tool?.toolName ?? defaultTitle();
 	titleEdited.value = false;
 	permissions.value = props.tool?.connector?.toolPermissions ?? NEW_CONNECTOR_PERMISSIONS;
 	discovery.value = NO_DISCOVERY;
@@ -283,6 +329,9 @@ async function onSave() {
 	if (!node || !canSave.value) return;
 	const target = nodeToConnection(node);
 	const toolPermissions = permissions.value;
+	// The title is for people. AI clients see the name, which a saved connector keeps.
+	const given = connectorTitle(title.value);
+	const metadata = given ? { metadata: { title: given } } : {};
 	saving.value = true;
 	try {
 		const saved = props.tool
@@ -291,12 +340,13 @@ async function onSave() {
 					props.projectId,
 					props.serverId,
 					props.tool.id,
-					{ connector: { ...target, toolPermissions } },
+					{ connector: { ...target, ...metadata, toolPermissions } },
 				)
 			: await addConnector(rootStore.restApiContext, props.projectId, props.serverId, {
 					connector: {
 						name: connectorName(title.value, props.takenNames),
 						...target,
+						...metadata,
 						toolPermissions,
 					},
 				});
@@ -324,7 +374,7 @@ async function onSave() {
 		:categories="['mcp']"
 		:busy="busy"
 		show-footer
-		:editable-title="!isEdit && canUpdate"
+		:editable-title="canUpdate"
 		:trap-focus="!nestedDialogOpen"
 		:stable-height="false"
 		data-test-id="mcp-custom-connector-modal"
@@ -362,6 +412,7 @@ async function onSave() {
 					:existing-tool-names="NO_NAMES"
 					:project-id="projectId"
 					:hidden-parameters="MCP_CLIENT_HIDDEN_PARAMETERS"
+					:hidden-issues-parameters="hiddenIssuesParameters"
 					:parameter-issues="parameterIssues"
 					:read-only="!canUpdate"
 					@update:node="draftNode = $event"
@@ -396,6 +447,9 @@ async function onSave() {
 				>
 					{{ connectError }}
 				</N8nCallout>
+				<N8nCallout v-if="changesText" theme="info" data-test-id="mcp-custom-connector-changes">
+					{{ changesText }}
+				</N8nCallout>
 				<component
 					:is="ToolPermissions"
 					v-if="initialNode && ToolPermissions"
@@ -405,6 +459,7 @@ async function onSave() {
 					:server-title="title"
 					:status="editorStatus"
 					:exclude-permissions="EXCLUDED_PERMISSIONS"
+					:new-tool-ids="changes?.added ?? NO_NAMES"
 					data-test-id="mcp-custom-connector-permissions"
 				/>
 				<N8nCollapsiblePanel

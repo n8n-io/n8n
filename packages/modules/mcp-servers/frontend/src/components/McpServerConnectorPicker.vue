@@ -8,6 +8,7 @@ import type {
 import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
 
+import { popularFirst } from '../utils/connector-config';
 import McpServerAddModal from './McpServerAddModal.vue';
 
 // The catalog of the MCP registry. Each server is a node type, so the shared picker shows its icon.
@@ -15,6 +16,8 @@ import McpServerAddModal from './McpServerAddModal.vue';
 const props = defineProps<{
 	servers: McpRegistryServerResponse[];
 	loading: boolean;
+	/** The registry nodes of the connectors of the server. Their apps show as added. */
+	addedNodeTypes: string[];
 }>();
 
 const open = defineModel<boolean>('open', { required: true });
@@ -26,14 +29,16 @@ const emit = defineEmits<{
 
 const i18n = useI18n();
 
+// The popular apps come first. An app can have more than one connector, for example one for
+// each account, so an added app stays open to a new setup.
 const items = computed<SlotNodeConnectionItem[]>(() =>
-	props.servers.map((server) => ({
+	popularFirst(props.servers).map((server) => ({
 		kind: 'node',
 		id: server.slug,
 		nodeTypeName: server.nodeTypeName,
 		title: server.title,
 		description: server.tagline,
-		status: 'none',
+		status: props.addedNodeTypes.includes(server.nodeTypeName) ? 'connected' : 'none',
 		category: 'mcp',
 	})),
 );
@@ -69,6 +74,8 @@ function onSelect(item: SlotToolConnectionItem) {
 		:create-action="createAction"
 		:loading="loading"
 		:connect-label="() => i18n.baseText('mcpServers.connectors.picker.add')"
+		:connected-label="() => i18n.baseText('mcpServers.connectors.picker.added')"
+		keep-item-order
 		data-test-id="mcp-connector-picker"
 		@select="onSelect"
 		@create="onCreate"

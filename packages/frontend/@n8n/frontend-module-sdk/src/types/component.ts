@@ -186,6 +186,8 @@ export type SlotNodeToolSettingsProps = {
 	fromAiDisabledParameters?: string[];
 	/** Parameters that the form does not show, for example the tool filter of an MCP client. */
 	hiddenParameters?: string[];
+	/** Parameters that show no issue, for example a required field that the user has not filled yet. */
+	hiddenIssuesParameters?: string[];
 	readOnly?: boolean;
 };
 
@@ -208,6 +210,8 @@ export type SlotMcpToolPermissionsProps = {
 	actor?: 'assistant' | 'agent';
 	/** Permissions that the editor does not offer, for example `require_approval`. */
 	excludePermissions?: McpToolPermission[];
+	/** Tools that the server added since the user last saved. They get a "New" badge. */
+	newToolIds?: string[];
 };
 
 export type SlotNodeToolSettingsInstance = {

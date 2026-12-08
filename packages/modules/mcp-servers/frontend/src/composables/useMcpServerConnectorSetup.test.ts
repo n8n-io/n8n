@@ -127,7 +127,7 @@ describe('useMcpServerConnectorSetup', () => {
 				transport: 'streamableHttp',
 				authentication: 'notionMcpOAuth2Api',
 				credential: 'cred-1',
-				metadata: { nodeTypeName: '@n8n/mcp-registry.notion' },
+				metadata: { nodeTypeName: '@n8n/mcp-registry.notion', title: 'Notion' },
 				toolPermissions: { categories: { read: 'always_allow', write: 'blocked' } },
 			},
 		});
@@ -155,7 +155,10 @@ describe('useMcpServerConnectorSetup', () => {
 		const [, , , toolId, body] = api.updateConnector.mock.lastCall as unknown[];
 		expect(toolId).toBe('tool-1');
 		expect(body).toEqual({
-			connector: expect.objectContaining({ credential: 'cred-2' }),
+			connector: expect.objectContaining({
+				credential: 'cred-2',
+				metadata: { nodeTypeName: '@n8n/mcp-registry.notion', title: 'Team Notion' },
+			}),
 		});
 		expect(body).not.toHaveProperty('connector.name');
 		expect(onUpdated).toHaveBeenCalledWith(connectorTool);

@@ -1,6 +1,7 @@
 import {
 	isReservedMcpServerToolName,
 	MCP_SERVER_CONNECTOR_NAME_MAX_LENGTH,
+	MCP_SERVER_CONNECTOR_TITLE_MAX_LENGTH,
 	mcpServerConnectorToolName,
 	mcpServerToolNameFromTitle,
 	uniqueMcpServerToolName,
@@ -50,15 +51,23 @@ export function connectorName(title: string, taken: ReadonlySet<string>): string
  */
 export function toConnector(name: string, server: AgentJsonMcpServerConfig): McpServerConnector {
 	const nodeTypeName = server.metadata?.nodeTypeName;
+	const title = connectorTitle(server.name);
 	return {
 		name,
 		url: server.url,
 		transport: server.transport,
 		authentication: server.authentication,
 		...(server.credential && { credential: server.credential }),
-		...(nodeTypeName && { metadata: { nodeTypeName } }),
+		...((nodeTypeName || title) && {
+			metadata: { ...(nodeTypeName && { nodeTypeName }), ...(title && { title }) },
+		}),
 		toolPermissions: server.toolPermissions ?? NEW_CONNECTOR_PERMISSIONS,
 	};
+}
+
+/** The title that the builder typed, as a connector keeps it. Empty when there is none. */
+export function connectorTitle(typed: string): string {
+	return typed.trim().slice(0, MCP_SERVER_CONNECTOR_TITLE_MAX_LENGTH).trim();
 }
 
 /** The first credential type of the server. The connector setup asks for the credential itself. */
@@ -199,6 +208,8 @@ export function allowedConnectorTools(tool: McpServerToolResponse): McpServerCon
 /** The names of a group of tools that AI clients see. A group without `connector` is the server's. */
 export interface ExposedToolGroup {
 	connector?: string;
+	/** The title that the builder gave the connector. */
+	title?: string;
 	names: string[];
 }
 
@@ -224,7 +235,9 @@ export function exposedToolGroups(tools: McpServerToolResponse[]): ExposedToolGr
 			taken.add(name);
 			return name;
 		});
-		if (names.length > 0) groups.push({ connector: connector.name, names });
+		const title = connector.metadata?.title;
+		if (names.length > 0)
+			groups.push({ connector: connector.name, ...(title && { title }), names });
 	}
 	return groups;
 }
@@ -243,6 +256,15 @@ export const POPULAR_CONNECTOR_SLUGS = [
 ] as const;
 
 const QUICK_PICK_COUNT = 5;
+
+/** The servers of the registry with the popular apps first, in their order, then the others. */
+export function popularFirst(servers: McpRegistryServerResponse[]): McpRegistryServerResponse[] {
+	const rank = (slug: string) => {
+		const index = POPULAR_CONNECTOR_SLUGS.findIndex((popular) => popular === slug);
+		return index === -1 ? POPULAR_CONNECTOR_SLUGS.length : index;
+	};
+	return [...servers].sort((a, b) => rank(a.slug) - rank(b.slug));
+}
 
 export function popularConnectorServers(
 	servers: McpRegistryServerResponse[],

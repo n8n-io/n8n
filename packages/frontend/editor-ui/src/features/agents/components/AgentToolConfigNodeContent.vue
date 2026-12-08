@@ -23,6 +23,7 @@ const props = defineProps<{
 	projectId?: string;
 	contentTestId?: string;
 	hiddenParameters?: readonly string[];
+	hiddenIssuesParameters?: string[];
 	parameterIssues?: Record<string, string[]>;
 	fromAiDisabledParameters?: string[];
 	readOnly?: boolean;
@@ -70,6 +71,7 @@ defineExpose({
 		for-agent
 		:hidden-operations="HIDDEN_AGENT_NODE_TOOL_OPERATIONS"
 		:hidden-parameters="props.hiddenParameters"
+		:hidden-issues-parameters="props.hiddenIssuesParameters"
 		:parameter-issues="props.parameterIssues"
 		:from-ai-disabled-parameters="props.fromAiDisabledParameters"
 		:read-only="props.readOnly"

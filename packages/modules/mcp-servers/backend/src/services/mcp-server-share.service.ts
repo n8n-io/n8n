@@ -85,9 +85,11 @@ export class McpServerShareService {
 							tool.kind !== 'skill' && tool.kind !== 'connector' && tool.brokenReason === null,
 					)
 					.map(({ toolName, description }) => ({ toolName, description })),
-				...connectorTools.map(({ exposedName, description }) => ({
+				...connectorTools.map(({ exposedName, description, connector }) => ({
 					toolName: exposedName,
 					description,
+					connector: connector.name,
+					...(connector.metadata?.title && { connectorTitle: connector.metadata.title }),
 				})),
 			],
 		};

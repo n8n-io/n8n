@@ -2,6 +2,7 @@
 import {
 	mcpServerToolCallStatusSchema,
 	type McpServerPerson,
+	type McpServerToolCallsResponse,
 	type McpServerToolCallStatus,
 } from '@n8n/api-types';
 import {
@@ -17,12 +18,17 @@ import { computed, useId } from 'vue';
 
 import type { McpServerToolCallFilterState } from '../composables/useMcpServerToolCalls';
 
-const props = defineProps<{
-	modelValue: McpServerToolCallFilterState;
-	activeCount: number;
-	tools: string[];
-	callers: McpServerPerson[];
-}>();
+const props = withDefaults(
+	defineProps<{
+		modelValue: McpServerToolCallFilterState;
+		activeCount: number;
+		tools: string[];
+		callers: McpServerPerson[];
+		/** The connectors of the server. Without any, the filter has no Connector field. */
+		connectors?: McpServerToolCallsResponse['filters']['connectors'];
+	}>(),
+	{ connectors: () => [] },
+);
 
 const emit = defineEmits<{
 	'update:modelValue': [value: McpServerToolCallFilterState];
@@ -32,6 +38,7 @@ const emit = defineEmits<{
 const i18n = useI18n();
 
 const toolSelectId = useId();
+const connectorSelectId = useId();
 const personSelectId = useId();
 const statusSelectId = useId();
 const startDateId = useId();
@@ -48,6 +55,14 @@ function callerLabel(person: McpServerPerson): string {
 const toolOptions = computed(() => [
 	{ value: 'all', label: i18n.baseText('mcpServers.logs.filter.allTools') },
 	...props.tools.map((name) => ({ value: name, label: name })),
+]);
+
+const connectorOptions = computed(() => [
+	{ value: 'all', label: i18n.baseText('mcpServers.logs.filter.allConnectors') },
+	...props.connectors.map(({ id, name, title }) => ({
+		value: id,
+		label: title ? `${title} (${name})` : name,
+	})),
 ]);
 
 const personOptions = computed(() => [
@@ -71,6 +86,10 @@ function updateField<K extends keyof McpServerToolCallFilterState>(
 
 function onToolChange(value: string | number | undefined) {
 	if (typeof value === 'string') updateField('toolName', value);
+}
+
+function onConnectorChange(value: string | number | undefined) {
+	if (typeof value === 'string') updateField('connectorId', value);
 }
 
 function onPersonChange(value: string | number | undefined) {
@@ -131,6 +150,24 @@ function onDateInput(key: 'startDate' | 'endDate', event: Event) {
 						size="small"
 						data-test-id="mcp-server-logs-filter-tool"
 						@update:model-value="onToolChange"
+					/>
+				</div>
+
+				<div v-if="connectors.length > 0" :class="$style.group">
+					<N8nInputLabel
+						:label="i18n.baseText('mcpServers.logs.filter.connector')"
+						:input-name="connectorSelectId"
+						:bold="false"
+						size="small"
+						color="text-base"
+					/>
+					<N8nSelect2
+						:id="connectorSelectId"
+						:model-value="modelValue.connectorId"
+						:items="connectorOptions"
+						size="small"
+						data-test-id="mcp-server-logs-filter-connector"
+						@update:model-value="onConnectorChange"
 					/>
 				</div>
 

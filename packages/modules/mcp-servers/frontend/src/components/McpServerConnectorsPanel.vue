@@ -43,7 +43,6 @@ const i18n = useI18n();
 				v-for="tool in connectors"
 				:key="tool.id"
 				:tool="tool"
-				:disabled="!canUpdate"
 				@click="emit('open', tool)"
 			/>
 			<button

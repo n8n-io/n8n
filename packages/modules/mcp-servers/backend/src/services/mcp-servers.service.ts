@@ -5,12 +5,14 @@ import {
 	type McpServerResponse,
 	type McpServerSlugAvailability,
 	type UpdateMcpServerDto,
+	type McpServerConnectorApp,
 } from '@n8n/api-types';
 import { EventService, ProjectScopeService } from '@n8n/backend-services';
 import { TransactionRunner, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError, NotFoundError, UnexpectedError } from '@n8n/errors';
 
+import type { McpServerTool } from '../database/entities/mcp-server-tool.entity';
 import type { McpServer } from '../database/entities/mcp-server.entity';
 import { McpServerBlockRepository } from '../database/repositories/mcp-server-block.repository';
 import { McpServerConnectionRepository } from '../database/repositories/mcp-server-connection.repository';
@@ -22,6 +24,7 @@ import {
 import { McpServerNotFoundError } from '../errors/mcp-server-not-found.error';
 import { RefreshTokenPort } from '../ports/refresh-token.port';
 import { classifyMcpServerBuilderError } from '../utils/mcp-server-builder-error';
+import { readConnector } from '../utils/mcp-server-connector';
 import type {
 	McpServerActor,
 	McpServerBuilderAction,
@@ -46,6 +49,29 @@ function toResponse(server: McpServer, project: McpServerProject): McpServerResp
  * The builder actions on servers. The REST controllers check the project scopes, and later the
  * Assistant tool calls the same methods.
  */
+/**
+ * The apps of the connectors of each server, for the icons of its card. A registry app shows
+ * once, also with several connectors. A connector added by URL shows by its title or its name.
+ */
+function toConnectorApps(
+	rows: Array<Pick<McpServerTool, 'serverId' | 'toolName' | 'toolData'>>,
+): Map<string, McpServerConnectorApp[]> {
+	const apps = new Map<string, McpServerConnectorApp[]>();
+	for (const row of rows) {
+		const connector = readConnector(row.toolData);
+		if (!connector) continue;
+		const list = apps.get(row.serverId) ?? [];
+		const nodeTypeName = connector.metadata?.nodeTypeName;
+		if (nodeTypeName && list.some((app) => app.nodeTypeName === nodeTypeName)) continue;
+		list.push({
+			...(nodeTypeName && { nodeTypeName }),
+			title: connector.metadata?.title ?? connector.name,
+		});
+		apps.set(row.serverId, list);
+	}
+	return apps;
+}
+
 @Service()
 export class McpServersService {
 	constructor(
@@ -314,17 +340,20 @@ export class McpServersService {
 		const readableIds = servers
 			.filter((server) => canRead(server.projectId))
 			.map((server) => server.id);
-		const [rows, toolCounts, connectionCounts] = await Promise.all([
+		const [rows, toolCounts, connectionCounts, connectorRows] = await Promise.all([
 			this.servers.withProjects(servers),
 			this.tools.countByServers(readableIds),
 			this.connections.countActiveByServers(readableIds),
+			this.tools.listConnectorsOfServers(readableIds),
 		]);
+		const connectorApps = toConnectorApps(connectorRows);
 		return rows.map(({ server, project }) => {
 			const readable = canRead(server.projectId);
 			return {
 				...toResponse(server, project),
 				toolCount: readable ? (toolCounts.get(server.id) ?? 0) : null,
 				connectionCount: readable ? (connectionCounts.get(server.id) ?? 0) : null,
+				connectorApps: readable ? (connectorApps.get(server.id) ?? []) : null,
 			};
 		});
 	}

@@ -15,6 +15,8 @@ export const MCP_SERVER_TOOL_CALLS_MAX_ROWS = 10_000;
 
 export class ListMcpServerToolCallsDto extends Z.class({
 	toolName: z.string().trim().min(1).max(MCP_SERVER_TOOL_NAME_MAX_LENGTH).optional(),
+	/** The calls of one connector, by the id of its row. */
+	connectorId: z.string().uuid().optional(),
 	userId: z.string().uuid().optional(),
 	status: mcpServerToolCallStatusSchema.optional(),
 	startedAfter: z.string().datetime({ offset: true }).optional(),

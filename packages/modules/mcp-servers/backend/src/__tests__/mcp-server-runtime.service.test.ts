@@ -85,7 +85,7 @@ function setup() {
 		ports.skills,
 		logger,
 		ports.clientUsage,
-		new McpServerConnectorsService(ports.connectors, tools),
+		new McpServerConnectorsService(ports.connectors, tools, toolCalls),
 	);
 	return { service, tools, toolCalls, runCap, events, ports };
 }
@@ -791,6 +791,29 @@ describe('McpServerRuntimeService connectors', () => {
 			'The result is too large (257 KB). This server passes at most 256 KB to AI clients. Ask for less data, for example with a narrower search or a smaller page.',
 		);
 		expect(toolCalls.insert).toHaveBeenCalledWith(expect.objectContaining({ status: 'error' }));
+	});
+
+	it('keeps the connection when only the title changes, and opens a new one for a new account', async () => {
+		const { service, tools, ports } = setupWithConnector();
+		ports.connectors.callTool.mockResolvedValue({ status: 'success', result: { content: [] } });
+		const withConnector = (change: Partial<McpServerConnector>) => {
+			const row = connectorRow();
+			const data = row.toolData as { connector: McpServerConnector };
+			data.connector = { ...data.connector, ...change };
+			return row;
+		};
+
+		await callViaServer(service, makeServer(), CALLER, 'linear_list_issues');
+		tools.listByServer.mockResolvedValue([
+			withConnector({ metadata: { ...connector.metadata, title: 'Team Linear' } }),
+		]);
+		await callViaServer(service, makeServer(), CALLER, 'linear_list_issues');
+		tools.listByServer.mockResolvedValue([withConnector({ credential: 'cred-2' })]);
+		await callViaServer(service, makeServer(), CALLER, 'linear_list_issues');
+
+		const [first, renamed, newAccount] = ports.connectors.callTool.mock.calls.map(([key]) => key);
+		expect(renamed).toBe(first);
+		expect(newAccount).not.toBe(first);
 	});
 
 	it('does not run a tool that the permissions block', async () => {

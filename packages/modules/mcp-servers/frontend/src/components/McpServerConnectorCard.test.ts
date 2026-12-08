@@ -91,6 +91,20 @@ describe('McpServerConnectorCard', () => {
 		expect(getByTestId('mcp-connector-card')).toHaveTextContent(text);
 	});
 
+	it('shows the title that the builder gave the connector', () => {
+		const base = connectorTool();
+		const tool = connectorTool({
+			connector: {
+				...base.connector!,
+				metadata: { ...base.connector!.metadata, title: 'Team wiki' },
+			},
+		});
+
+		const { getByText } = renderComponent({ props: { tool } });
+
+		expect(getByText('Team wiki')).toBeInTheDocument();
+	});
+
 	it('titles a connector by URL after the host of its URL', () => {
 		const base = connectorTool();
 		const tool = connectorTool({
@@ -110,6 +124,11 @@ describe('McpServerConnectorCard', () => {
 			'credential',
 		],
 		['no saved tools', { connectorTools: [] }, 'No saved tools. Open it to connect again.'],
+		[
+			'a last call that could not connect',
+			{ connectorDisconnectedAt: '2026-12-08T11:00:00.000Z' },
+			'The last call could not connect. Open it to check the sign-in.',
+		],
 	])('shows a problem for %s instead of the tool count', (_name, overrides, text) => {
 		const { getByTestId, queryByTestId } = renderComponent({
 			props: { tool: connectorTool(overrides) },
@@ -119,13 +138,11 @@ describe('McpServerConnectorCard', () => {
 		expect(queryByTestId('mcp-connector-card-count')).not.toBeInTheDocument();
 	});
 
-	it('opens for a builder, and not for a viewer', async () => {
-		const builder = renderComponent({ props: { tool: connectorTool() } });
-		await fireEvent.click(builder.getByTestId('mcp-connector-card'));
-		expect(builder.emitted('click')).toHaveLength(1);
-		builder.unmount();
+	it('opens on click', async () => {
+		const { getByTestId, emitted } = renderComponent({ props: { tool: connectorTool() } });
 
-		const viewer = renderComponent({ props: { tool: connectorTool(), disabled: true } });
-		expect(viewer.getByTestId('mcp-connector-card')).toBeDisabled();
+		await fireEvent.click(getByTestId('mcp-connector-card'));
+
+		expect(emitted('click')).toHaveLength(1);
 	});
 });

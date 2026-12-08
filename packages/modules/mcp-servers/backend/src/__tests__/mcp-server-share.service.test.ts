@@ -59,3 +59,58 @@ describe('McpServerShareService.trackPublicClick', () => {
 		expect(events.emit).not.toHaveBeenCalled();
 	});
 });
+
+describe('McpServerShareService.shareFor', () => {
+	it('names the connector of each connector tool, so the page can group them', async () => {
+		const resources = mock<McpServerProtectedResource>();
+		const servers = mock<McpServerRepository>();
+		const tools = mock<McpServerToolsService>();
+		const connectorTools = mock<McpServerConnectorsService>();
+		const server = mock<McpServer>({
+			id: 'server-1',
+			slug: 'sales-tools',
+			name: 'Sales tools',
+			projectId: 'project-1',
+			description: 'Tools for sales',
+		});
+		resources.findServer.mockResolvedValue(server);
+		resources.canConnect.mockResolvedValue(true);
+		resources.serverUrl.mockReturnValue('https://acme.n8n.cloud/mcp-servers/sales-tools');
+		servers.withProjects.mockResolvedValue([
+			{ server, project: { name: 'Sales', type: 'team' } },
+		] as Awaited<ReturnType<McpServerRepository['withProjects']>>);
+		tools.listTools.mockResolvedValue([]);
+		connectorTools.exposedToolsOfServer.mockResolvedValue([
+			{
+				exposedName: 'notion_search',
+				description: 'Search pages.',
+				connector: { name: 'notion', metadata: { title: 'Team wiki' } },
+			},
+			{
+				exposedName: 'linear_list_issues',
+				description: 'List issues.',
+				connector: { name: 'linear' },
+			},
+		] as Awaited<ReturnType<McpServerConnectorsService['exposedToolsOfServer']>>);
+		const service = new McpServerShareService(
+			resources,
+			servers,
+			tools,
+			mock<UserRepository>(),
+			mock<EventService>(),
+			connectorTools,
+		);
+
+		const share = await service.shareFor('sales-tools', mock({ id: 'user-1' }));
+
+		expect(share?.canConnect && share.tools).toEqual([
+			{
+				toolName: 'notion_search',
+				description: 'Search pages.',
+				connector: 'notion',
+				connectorTitle: 'Team wiki',
+			},
+			{ toolName: 'linear_list_issues', description: 'List issues.', connector: 'linear' },
+		]);
+	});
+});

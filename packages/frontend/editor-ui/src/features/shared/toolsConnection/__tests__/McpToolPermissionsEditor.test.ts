@@ -35,6 +35,32 @@ it('opens Agent MCP categories with individual tool permissions independently', 
 	expect(write).toHaveAttribute('aria-expanded', 'true');
 });
 
+it('marks the tools that the server added, and opens their group', () => {
+	const { getByRole, getAllByTestId } = renderComponent({
+		props: {
+			actor: 'agent',
+			availableTools: [
+				{ id: 'list', name: 'List', category: 'read' },
+				{ id: 'archive', name: 'Archive', category: 'write' },
+			],
+			modelValue: { categories: { read: 'always_allow', write: 'blocked' } },
+			serverTitle: 'Example',
+			status: 'connected',
+			newToolIds: ['archive'],
+		},
+	});
+
+	expect(getByRole('button', { name: 'Write and delete tools' })).toHaveAttribute(
+		'aria-expanded',
+		'true',
+	);
+	expect(getByRole('button', { name: 'Read-only tools' })).toHaveAttribute(
+		'aria-expanded',
+		'false',
+	);
+	expect(getAllByTestId('tools-connection-new-tool')).toHaveLength(1);
+});
+
 describe('allowing all write tools', () => {
 	function renderBlocked(write: 'blocked' | 'require_approval') {
 		return renderComponent({

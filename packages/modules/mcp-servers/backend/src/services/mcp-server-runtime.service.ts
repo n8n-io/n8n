@@ -57,6 +57,7 @@ import {
 	toSkillFileText,
 	toSkillList,
 } from '../utils/mcp-server-skill-tools';
+import { connectorDisconnectedLog } from '../utils/mcp-server-connector-log';
 import { readNodeTool } from '../utils/mcp-server-node-tool';
 import { inputNamesOf } from '../utils/mcp-server-tool-draft';
 import {
@@ -318,8 +319,6 @@ const connectorMessages = {
 	// server, which builders read, gets it.
 	disconnected: (connector: string) =>
 		`n8n could not connect to the MCP server of the ${connector} connector. Ask a builder of the server to check the connector, for example to sign in again.`,
-	disconnectedLog: (connector: string, reason: string) =>
-		`n8n could not connect to the MCP server of the ${connector} connector: ${reason}`,
 	invalidResult: (connector: string) =>
 		`The MCP server of the ${connector} connector sent a result that is not valid.`,
 	toolError: (connector: string) =>
@@ -426,7 +425,7 @@ function toConnectorOutcome(run: ConnectorCallResult, connector: string): CallOu
 		case 'disconnected':
 			return {
 				...connectorError(connectorMessages.disconnected(connector), 'run_error'),
-				errorMessage: connectorMessages.disconnectedLog(connector, run.message),
+				errorMessage: connectorDisconnectedLog(connector, run.message),
 			};
 		case 'error':
 			return connectorError(run.message, 'run_error');

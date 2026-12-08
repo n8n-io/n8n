@@ -63,7 +63,14 @@ const AgentModalMultiStepStub = defineComponent({
 });
 
 const NodeToolSettingsStub = defineComponent({
-	props: ['initialNode', 'projectId', 'hiddenParameters', 'parameterIssues', 'readOnly'],
+	props: [
+		'initialNode',
+		'projectId',
+		'hiddenParameters',
+		'hiddenIssuesParameters',
+		'parameterIssues',
+		'readOnly',
+	],
 	emits: ['update:node'],
 	setup(props, { emit, expose }) {
 		panel.props.value = props;
@@ -80,7 +87,14 @@ const NodeToolSettingsStub = defineComponent({
 });
 
 const ToolPermissionsStub = defineComponent({
-	props: ['modelValue', 'availableTools', 'serverTitle', 'status', 'excludePermissions'],
+	props: [
+		'modelValue',
+		'availableTools',
+		'serverTitle',
+		'status',
+		'excludePermissions',
+		'newToolIds',
+	],
 	emits: ['update:modelValue'],
 	setup(props, { emit }) {
 		editor.props.value = props;
@@ -170,6 +184,8 @@ describe('McpServerCustomConnectorModal', () => {
 				parameters: { endpointUrl: '', authentication: 'none' },
 			},
 			hiddenParameters: ['include', 'includeTools', 'excludeTools', 'options'],
+			// The empty endpoint shows no warning before the user types.
+			hiddenIssuesParameters: ['endpointUrl'],
 		});
 
 		// The account first, then the URL: n8n waits for List tools.
@@ -177,6 +193,7 @@ describe('McpServerCustomConnectorModal', () => {
 		await nextTick();
 		enterConnection('https://mcp.linear.app/mcp');
 		await waitFor(() => expect(getByTestId('title')).toHaveTextContent('Linear'));
+		expect(panel.props.value.hiddenIssuesParameters).toEqual([]);
 		expect(getByTestId('mcp-custom-connector-save')).toBeDisabled();
 		expect(api.discoverConnector).not.toHaveBeenCalled();
 
@@ -219,6 +236,7 @@ describe('McpServerCustomConnectorModal', () => {
 				transport: 'streamableHttp',
 				authentication: 'bearerAuth',
 				credential: 'cred-1',
+				metadata: { title: 'Linear' },
 				toolPermissions: allowAll,
 			},
 		});
@@ -374,6 +392,25 @@ describe('McpServerCustomConnectorModal', () => {
 		expect(panel).toHaveTextContent('Search before you create an issue.');
 	});
 
+	it('shows what the MCP server changed since the last save, and marks the new tools', async () => {
+		const tool = {
+			...SAVED,
+			connector: CONNECTOR,
+			connectorTools: [
+				{ name: 'list_issues', description: 'List issues', category: 'read' },
+				{ name: 'archive_issue', description: 'Archive an issue', category: 'write' },
+			],
+		} as McpServerToolResponse;
+		const { findByTestId } = render(tool);
+
+		const changes = await findByTestId('mcp-custom-connector-changes');
+
+		expect(changes).toHaveTextContent(
+			'The MCP server added 1 tool since the last save: create_issue. The MCP server removed 1 tool since the last save: archive_issue. AI clients see the change after you save.',
+		);
+		expect(editor.props.value.newToolIds).toEqual(['create_issue']);
+	});
+
 	it('lists the tools of a saved connector on open, and keeps its name on Save', async () => {
 		const tool = { ...SAVED, connector: CONNECTOR } as McpServerToolResponse;
 		const { findByTestId, getByTestId } = render(tool);
@@ -385,7 +422,7 @@ describe('McpServerCustomConnectorModal', () => {
 			),
 		);
 		expect(getByTestId('title')).toHaveTextContent('linear');
-		expect(getByTestId('title')).toHaveAttribute('data-editable', 'false');
+		expect(getByTestId('title')).toHaveAttribute('data-editable', 'true');
 		expect(editor.props.value.modelValue).toEqual(CONNECTOR.toolPermissions);
 
 		const blockAll: McpToolPermissions = { categories: { read: 'blocked', write: 'blocked' } };
@@ -404,6 +441,7 @@ describe('McpServerCustomConnectorModal', () => {
 						transport: 'streamableHttp',
 						authentication: 'bearerAuth',
 						credential: 'cred-1',
+						metadata: { title: 'linear' },
 						toolPermissions: blockAll,
 					},
 				},

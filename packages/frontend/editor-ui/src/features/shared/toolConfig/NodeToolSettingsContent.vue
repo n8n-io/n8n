@@ -67,6 +67,8 @@ const props = defineProps<{
 	hiddenOperations?: readonly string[];
 	/** Parameter names owned by the hosting surface instead of the node form. */
 	hiddenParameters?: readonly string[];
+	/** Parameters that show no issue, for example a required field that the user has not filled yet. */
+	hiddenIssuesParameters?: string[];
 	parameterIssues?: Record<string, string[]>;
 	fromAiDisabledParameters?: string[];
 	/** Keeps standalone Agent tool parameters resolvable through the scoped NDV store. */
@@ -538,6 +540,7 @@ defineExpose({ node, isValid, nodeTypeDescription, handleChangeName, tabOptions 
 					:is-read-only="props.readOnly"
 					:node="node"
 					:parameter-issues="props.parameterIssues"
+					:hidden-issues-inputs="props.hiddenIssuesParameters"
 					:from-ai-disabled-parameters="props.fromAiDisabledParameters"
 					@value-changed="handleChangeParameter"
 				>

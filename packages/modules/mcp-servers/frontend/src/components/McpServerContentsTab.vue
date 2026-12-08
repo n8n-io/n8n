@@ -45,6 +45,7 @@ import McpNodeToolModal from './McpNodeToolModal.vue';
 import McpServerChipRow from './McpServerChipRow.vue';
 import McpServerConnectorPicker from './McpServerConnectorPicker.vue';
 import McpServerConnectorsPanel from './McpServerConnectorsPanel.vue';
+import McpServerConnectorViewModal from './McpServerConnectorViewModal.vue';
 import McpServerCustomConnectorModal from './McpServerCustomConnectorModal.vue';
 import McpServerDescriptionPanel from './McpServerDescriptionPanel.vue';
 import McpServerPanel from './McpServerPanel.vue';
@@ -182,7 +183,7 @@ const tooManyToolsText = computed(() => {
 	return i18n.baseText('mcpServers.server.toolSummary.tooManyFromConnector', {
 		interpolate: {
 			count,
-			connector: largest.connector,
+			connector: largest.title ?? largest.connector,
 			connectorCount: String(largest.names.length),
 		},
 	});
@@ -206,6 +207,9 @@ const connectorPickerOpen = ref(false);
 /** The connector to an MCP server that is not in the registry. `null` adds one. */
 const customConnectorTool = ref<McpServerToolResponse | null>(null);
 const customConnectorOpen = ref(false);
+/** The connector that a person who cannot change the server looks at. */
+const viewedConnector = ref<McpServerToolResponse | null>(null);
+const connectorViewOpen = ref(false);
 /** A new connector cannot take the name of a tool or a connector of the server. */
 const takenToolNames = computed(
 	() =>
@@ -248,6 +252,9 @@ const showConnectorQuickPicks = computed(
 		connectorTools.value.length === 0,
 );
 const quickPickServers = computed(() => popularConnectorServers(connectorServers.value));
+const addedConnectorNodeTypes = computed(() =>
+	connectorTools.value.flatMap((tool) => tool.connector?.metadata?.nodeTypeName ?? []),
+);
 watch(
 	showConnectorQuickPicks,
 	(show) => {
@@ -828,7 +835,12 @@ function openCustomConnector(tool: McpServerToolResponse | null) {
 
 /** The setup of the connector, to change its tools or its account, or to remove it. */
 async function openConnector(tool: McpServerToolResponse) {
-	if (!canUpdate.value || !tool.connector) return;
+	if (!tool.connector) return;
+	if (!canUpdate.value) {
+		viewedConnector.value = tool;
+		connectorViewOpen.value = true;
+		return;
+	}
 	// Only a connector from the MCP registry has a setup in the agent builder.
 	if (!tool.connector.metadata?.nodeTypeName) {
 		openCustomConnector(tool);
@@ -1114,9 +1126,11 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 				v-model:open="connectorPickerOpen"
 				:servers="connectorServers"
 				:loading="connectorServersLoading"
+				:added-node-types="addedConnectorNodeTypes"
 				@select="connectorSetup.add"
 				@create="openCustomConnector(null)"
 			/>
+			<McpServerConnectorViewModal v-model:open="connectorViewOpen" :tool="viewedConnector" />
 			<McpServerCustomConnectorModal
 				v-model:open="customConnectorOpen"
 				:project-id="projectId"

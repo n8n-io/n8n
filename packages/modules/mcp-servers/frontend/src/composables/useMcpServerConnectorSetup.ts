@@ -93,7 +93,7 @@ export function useMcpServerConnectorSetup(options: ConnectorSetupOptions) {
 		openSetup({
 			kind: 'registryMcpServer',
 			mcpServer: {
-				name: registryTitle ?? connector.name,
+				name: connector.metadata?.title ?? registryTitle ?? connector.name,
 				authentication: connector.authentication,
 				...(connector.credential && { credential: connector.credential }),
 				...(connector.metadata && { metadata: connector.metadata }),

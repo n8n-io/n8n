@@ -141,6 +141,22 @@ export class McpServerToolRepository {
 		return new Map(rows.map((row) => [row.serverId, Number(row.count)]));
 	}
 
+	/** The connector rows of the servers, in their order on each server. */
+	async listConnectorsOfServers(
+		serverIds: string[],
+		ctx: OperationContext = {},
+	): Promise<Array<Pick<McpServerTool, 'serverId' | 'toolName' | 'toolData'>>> {
+		if (serverIds.length === 0) return [];
+		return await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(McpServerTool, 'tool')
+			.select(['tool.serverId', 'tool.toolName', 'tool.toolData'])
+			.where('tool.serverId IN (:...serverIds)', { serverIds })
+			.andWhere('tool.kind = :kind', { kind: 'connector' })
+			.orderBy('tool.position', 'ASC')
+			.getMany();
+	}
+
 	async findInServer(
 		serverId: string,
 		toolId: string,

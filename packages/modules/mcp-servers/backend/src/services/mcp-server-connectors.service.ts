@@ -2,6 +2,7 @@ import {
 	mcpServerConnectorToolName,
 	uniqueMcpServerToolName,
 	type McpServerConnector,
+	type McpServerToolResponse,
 	type McpToolPermissions,
 } from '@n8n/api-types';
 import { Service } from '@n8n/di';
@@ -9,6 +10,7 @@ import { createHash } from 'node:crypto';
 
 import type { McpServerTool } from '../database/entities/mcp-server-tool.entity';
 import type { McpServer } from '../database/entities/mcp-server.entity';
+import { McpServerToolCallRepository } from '../database/repositories/mcp-server-tool-call.repository';
 import { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
 import {
 	ConnectorToolPort,
@@ -21,6 +23,7 @@ import {
 	readConnectorInstructions,
 	readConnectorTools,
 } from '../utils/mcp-server-connector';
+import { isConnectorDisconnectedLog } from '../utils/mcp-server-connector-log';
 
 /** One tool of a connector. `name` is the name on the MCP server, `exposedName` the name for AI clients. */
 export interface ExposedConnectorTool extends ConnectorTool {
@@ -51,10 +54,14 @@ export function isConnectorRow(row: McpServerTool): boolean {
 	return row.kind === 'connector';
 }
 
-/** A changed connector gets a new key, so the adapter opens a new connection for it. */
+/**
+ * A changed connector gets a new key, so the adapter opens a new connection for it. The title only
+ * labels the connector for people, so a new title keeps the connection.
+ */
 function connectionKey(row: McpServerTool, connector: McpServerConnector): string {
+	const { metadata, ...settings } = connector;
 	const hash = createHash('sha256')
-		.update(JSON.stringify(connector))
+		.update(JSON.stringify({ ...settings, nodeTypeName: metadata?.nodeTypeName }))
 		.digest('base64url')
 		.slice(0, 16);
 	return `${row.id}:${hash}`;
@@ -78,7 +85,29 @@ export class McpServerConnectorsService {
 	constructor(
 		private readonly connectors: ConnectorToolPort,
 		private readonly tools: McpServerToolRepository,
+		private readonly toolCalls: McpServerToolCallRepository,
 	) {}
+
+	/**
+	 * The tools, where each connector whose last call could not connect says when. A save after
+	 * that call, for example with a new sign-in, clears it.
+	 */
+	async withConnectionStatus(
+		serverId: string,
+		tools: McpServerToolResponse[],
+	): Promise<McpServerToolResponse[]> {
+		const connectorIds = tools.filter(({ kind }) => kind === 'connector').map(({ id }) => id);
+		if (connectorIds.length === 0) return tools;
+		const lastCalls = await this.toolCalls.lastCallsOfTools(serverId, connectorIds);
+		return tools.map((tool) => {
+			const last = lastCalls.get(tool.id);
+			const failed =
+				last?.status === 'error' &&
+				isConnectorDisconnectedLog(last.errorMessage) &&
+				last.startedAt > new Date(tool.updatedAt);
+			return failed ? { ...tool, connectorDisconnectedAt: last.startedAt.toISOString() } : tool;
+		});
+	}
 
 	/** The connector tools of a server, with the same names as in its tool list. */
 	async exposedToolsOfServer(server: McpServer): Promise<ExposedConnectorTool[]> {

@@ -462,6 +462,7 @@ export async function updateMcpServersSettings(
 
 export interface ListMcpServerToolCallsParams {
 	toolName?: string;
+	connectorId?: string;
 	userId?: string;
 	status?: McpServerToolCallStatus;
 	startedAfter?: string;
@@ -481,6 +482,7 @@ export async function listMcpServerToolCalls(
 ): Promise<McpServerToolCallsResponse> {
 	const query: Record<string, string | number> = {};
 	if (params.toolName) query.toolName = params.toolName;
+	if (params.connectorId) query.connectorId = params.connectorId;
 	if (params.userId) query.userId = params.userId;
 	if (params.status) query.status = params.status;
 	if (params.startedAfter) query.startedAfter = params.startedAfter;

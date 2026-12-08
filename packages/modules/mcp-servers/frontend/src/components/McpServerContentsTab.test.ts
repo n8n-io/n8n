@@ -3472,7 +3472,35 @@ describe('McpServerContentsTab', () => {
 			const viewer = await render();
 			const panel = await viewer.findByTestId('mcp-server-connectors-panel');
 			expect(within(panel).queryByTestId('mcp-server-add-connector')).not.toBeInTheDocument();
-			expect(within(panel).getByTestId('mcp-connector-card')).toBeDisabled();
+		});
+
+		it('shows a viewer which tools of a connector AI clients get, and changes nothing', async () => {
+			permissions.canUpdate = false;
+			api.getMcpServer.mockResolvedValue(
+				server([
+					{
+						...urlConnector,
+						connectorTools: [
+							{ name: 'list_issues', description: 'List issues', category: 'read' },
+							{ name: 'create_issue', description: 'Create an issue', category: 'write' },
+						],
+					},
+				]),
+			);
+			const { findByTestId } = await render();
+
+			await fireEvent.click(await findByTestId('mcp-connector-card'));
+
+			const view = await screen.findByTestId('mcp-connector-view-modal');
+			expect(within(view).getByTestId('agent-modal-title')).toHaveTextContent('Linear');
+			expect(within(view).getByTestId('mcp-connector-view-allowed')).toHaveTextContent(
+				/AI clients can call \(1\)\s*list_issues/,
+			);
+			expect(within(view).getByTestId('mcp-connector-view-blocked')).toHaveTextContent(
+				/Blocked \(1\)\s*create_issue/,
+			);
+			expect(openModalWithData).not.toHaveBeenCalled();
+			expect(screen.queryByTestId('mcp-custom-connector-modal')).not.toBeInTheDocument();
 		});
 
 		it('opens an empty setup from the Custom MCP server row of the picker', async () => {

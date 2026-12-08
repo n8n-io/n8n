@@ -53,7 +53,13 @@ const tooMany = computed(() => count.value > MCP_SERVER_TOOL_COUNT_WARNING);
 					:data-test-id="`mcp-server-tool-preview-${group.connector ?? 'tools'}`"
 				>
 					<N8nText size="small" bold color="text-light">
-						{{ group.connector ?? i18n.baseText('mcpServers.server.capabilities.preview.tools') }}
+						<template v-if="group.connector">
+							{{ group.title ?? group.connector }}
+							<code v-if="group.title" :class="$style.prefix">· {{ group.connector }}_</code>
+						</template>
+						<template v-else>
+							{{ i18n.baseText('mcpServers.server.capabilities.preview.tools') }}
+						</template>
 					</N8nText>
 					<ul :class="$style.names">
 						<li v-for="name in group.names" :key="name">
@@ -82,6 +88,11 @@ const tooMany = computed(() => count.value > MCP_SERVER_TOOL_COUNT_WARNING);
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--4xs);
+}
+
+.prefix {
+	font-family: var(--font-family--monospace);
+	font-weight: var(--font-weight--regular);
 }
 
 .names {
