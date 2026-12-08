@@ -11,8 +11,8 @@ import { Z } from '../../zod-class';
 const publicationStatusPublicSchema = workflowPublicationStatusValueSchema.openapi({
 	description:
 		'`in_progress`: n8n is registering the triggers. `published`: all triggers are active. ' +
-		'`partial`: some triggers failed. `failed`: no trigger is active. ' +
-		'`not_published`: no version is live.',
+		'`partial`: some triggers failed. `failed`: the publication failed. ' +
+		'The triggers of `liveVersionId` stay active, if any. `not_published`: no version is live.',
 });
 
 const triggerPublicationStatusPublicSchema = z.object({

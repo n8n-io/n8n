@@ -30,7 +30,7 @@ responses:
                 - partial
                 - failed
                 - not_published
-              description: '`in_progress`: n8n is registering the triggers. `published`: all triggers are active. `partial`: some triggers failed. `failed`: no trigger is active. `not_published`: no version is live.'
+              description: '`in_progress`: n8n is registering the triggers. `published`: all triggers are active. `partial`: some triggers failed. `failed`: the publication failed. The triggers of `liveVersionId` stay active, if any. `not_published`: no version is live.'
             versionId:
               type: string
               nullable: true
