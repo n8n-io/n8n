@@ -195,7 +195,7 @@ describe('a test chat when the addon of the AI Gym does not load', () => {
 	it('logs the cause one time at startup, and not again when a later test chat opens', async () => {
 		expect(startupErrors).toEqual([
 			[
-				'The AI Gym did not load. Agent test chats use the LLM mock, if available.',
+				'The AI Gym did not load. Test chats use the LLM mock, if available.',
 				{ error: expect.stringContaining('aigym.node') },
 			],
 		]);

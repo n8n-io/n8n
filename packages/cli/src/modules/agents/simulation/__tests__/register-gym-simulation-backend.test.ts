@@ -3,6 +3,7 @@ import { mockInstance } from '@n8n/backend-test-utils';
 import { AgentsConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import { InstanceSettings } from 'n8n-core';
+import type { MockInstance } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import { AgentSimulationGymProvider } from '../gym/agent-simulation-gym';
@@ -35,22 +36,29 @@ function setup(
 }
 
 describe('registerGymSimulationBackend', () => {
+	let ready: MockInstance<PackagedAiGym['ready']>;
+
+	beforeEach(() => {
+		ready = vi.spyOn(PackagedAiGym.prototype, 'ready');
+	});
+
 	afterEach(() => {
 		Container.reset();
 		loadAiGym.mockClear();
 	});
 
-	it('keeps the LLM mock by default and binds no Gym', () => {
+	it('keeps the LLM mock when it is selected and binds no Gym', () => {
 		const { registry, gymProvider } = setup('llm-mock');
 
 		registerGymSimulationBackend();
 
 		expect(registry.get()).toBe(llmMock);
 		expect(gymProvider.get()).toBeUndefined();
+		expect(loadAiGym).not.toHaveBeenCalled();
 	});
 
-	it('replaces the LLM mock and binds the packaged Gym when the Gym is selected', () => {
-		const { registry, gymProvider } = setup('gym');
+	it('serves test chats from the packaged Gym by default', () => {
+		const { registry, gymProvider } = setup(new AgentsConfig().simulationBackend);
 
 		registerGymSimulationBackend();
 
@@ -65,17 +73,17 @@ describe('registerGymSimulationBackend', () => {
 
 			registerGymSimulationBackend();
 
-			// Still no LLM mock: a simulated call on this process is blocked, not made up.
 			expect(registry.get()).toBeInstanceOf(GymSimulationBackend);
 			expect(gymProvider.get()).toBeUndefined();
+			expect(ready).not.toHaveBeenCalled();
 		},
 	);
 
-	it('does not load the Gym package until a test chat needs it', () => {
+	it('starts to load the Gym on a main at startup, so a failure shows in the log', () => {
 		setup('gym');
 
 		registerGymSimulationBackend();
 
-		expect(loadAiGym).not.toHaveBeenCalled();
+		expect(ready).toHaveBeenCalledTimes(1);
 	});
 });
