@@ -53,6 +53,19 @@ const ROUTE_REASON_PAIRS: Array<[ToolCallRoute, ToolCallReason]> = [
 	['blocked', 'not_simulatable'],
 ];
 
+/** A made-up reply and a blocked call stay marked while collapsed. */
+const MARKED_WHEN_COLLAPSED: Array<[ToolCallRoute, ToolCallReason]> = [
+	['simulated_made_up', 'invented_by_llm'],
+	['blocked', 'simulator_unavailable'],
+	['blocked', 'not_simulatable'],
+];
+
+/** A simulated call and a simulator gap show their icon only when expanded. */
+const UNMARKED_WHEN_COLLAPSED: Array<[ToolCallRoute, ToolCallReason]> = [
+	['simulated', 'served_from_world'],
+	['blocked', 'unsupported_by_simulator'],
+];
+
 const BLOCKED_NEXT_STEPS = {
 	unsupported_by_simulator:
 		'Keep testing the rest of your agent. This call runs for real once the agent is published.',
@@ -155,20 +168,21 @@ describe('AgentToolCallRouteRow', () => {
 		expect(getByTestId('agent-tool-call-route-details')).not.toBeVisible();
 	});
 
-	it('marks a made-up call with an icon when collapsed', () => {
-		const { getByTestId, getByRole } = renderRow({
-			props: callWith({ route: 'simulated_made_up', reason: 'invented_by_llm' }),
-		});
+	it.each(MARKED_WHEN_COLLAPSED)(
+		'marks a %s call (%s) with an icon when collapsed',
+		(route, reason) => {
+			const { getByTestId, getByRole } = renderRow({ props: callWith({ route, reason }) });
 
-		const toggle = getByTestId('agent-tool-call-route-toggle');
-		const label = 'Simulated (made up)';
-		expect(within(toggle).getByRole('img', { name: label })).toBeInTheDocument();
-		expect(toggle).not.toHaveTextContent(label);
-		// The label is part of the row's name, so it is read with the tool name.
-		expect(getByRole('button', { name: `Send Slack message ${label}` })).toBeInTheDocument();
-	});
+			const toggle = getByTestId('agent-tool-call-route-toggle');
+			const label = labelFor(route, reason);
+			expect(within(toggle).getByRole('img', { name: label })).toBeInTheDocument();
+			expect(toggle).not.toHaveTextContent(label);
+			// The label is part of the row's name, so it is read with the tool name.
+			expect(getByRole('button', { name: `Send Slack message ${label}` })).toBeInTheDocument();
+		},
+	);
 
-	it.each(ROUTE_REASON_PAIRS.filter(([route]) => route !== 'simulated_made_up'))(
+	it.each(UNMARKED_WHEN_COLLAPSED)(
 		'shows no route icon for a %s call (%s) until it is expanded',
 		async (route, reason) => {
 			const { container, getByTestId, getByRole } = renderRow({
@@ -318,7 +332,7 @@ describe('AgentToolCallRouteRow', () => {
 
 	it('collapses again on a second click', async () => {
 		const user = userEvent.setup();
-		const { container, getByTestId } = renderRow({
+		const { container, getByTestId, queryByTestId } = renderRow({
 			props: callWith({ route: 'simulated', reason: 'served_from_world' }),
 		});
 
@@ -327,6 +341,8 @@ describe('AgentToolCallRouteRow', () => {
 
 		expect(getByTestId('agent-tool-call-route-toggle')).toHaveAttribute('aria-expanded', 'false');
 		await waitFor(() => expect(details).not.toBeVisible());
+		// A simulated call loses its icon again when it closes.
+		expect(queryByTestId('agent-tool-call-route-icon')).not.toBeInTheDocument();
 	});
 
 	it.each([
@@ -410,8 +426,9 @@ describe('AgentToolCallRouteRow', () => {
 				props: callWith(unknownSimulation('blocked', reason)),
 			});
 
-			const details = await expand(container);
+			// Nothing ran, so the mark shows before the row is opened.
 			expect(getByRole('img', { name: 'Blocked' })).toBeInTheDocument();
+			const details = await expand(container);
 
 			expect(within(details).getByTestId('agent-tool-call-route-next-step')).toHaveTextContent(
 				FALLBACK_NEXT_STEP,
@@ -469,7 +486,7 @@ describe('AgentToolCallRouteList', () => {
 		return toggles.map((toggle) => toggle.getAttribute('aria-expanded'));
 	}
 
-	it('shows each call of a turn in order, marking only the made-up one while collapsed', () => {
+	it('shows each call of a turn in order, marking made-up and blocked calls while collapsed', () => {
 		const { getAllByTestId } = renderList({ props: { calls } });
 
 		const items = getAllByTestId('agent-tool-call-route-item');
@@ -487,7 +504,7 @@ describe('AgentToolCallRouteList', () => {
 					within(item).queryByTestId('agent-tool-call-route-icon')?.getAttribute('data-variant') ??
 					null,
 			),
-		).toEqual([null, null, 'simulated_made_up', null, null, null]);
+		).toEqual([null, null, 'simulated_made_up', null, 'blocked', null]);
 	});
 
 	it('shows the route icon of a call once it is expanded', async () => {
@@ -495,15 +512,15 @@ describe('AgentToolCallRouteList', () => {
 		const { getAllByTestId } = renderList({ props: { calls } });
 		const items = getAllByTestId('agent-tool-call-route-item');
 
+		await expand(items[0]);
 		await expand(items[3]);
-		await expand(items[4]);
 
+		expect(
+			within(items[0]).getByTestId('agent-tool-call-route-icon').getAttribute('data-variant'),
+		).toBe('simulated');
 		expect(
 			within(items[3]).getByTestId('agent-tool-call-route-icon').getAttribute('data-variant'),
 		).toBe('simulator_gap');
-		expect(
-			within(items[4]).getByTestId('agent-tool-call-route-icon').getAttribute('data-variant'),
-		).toBe('blocked');
 	});
 
 	it('starts with every call collapsed and no explanation shown', () => {

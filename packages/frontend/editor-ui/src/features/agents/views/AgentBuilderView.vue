@@ -172,7 +172,7 @@ import AgentTestHeader from '../components/AgentTestHeader.vue';
 import AgentTestChatPage from '../components/AgentTestChatPage.vue';
 import AgentTestDock from '../components/AgentTestDock.vue';
 import AgentHeldActionsTray from '../components/chatMode/AgentHeldActionsTray.vue';
-import AgentTestChatSentStatus from '../components/chatMode/AgentTestChatSentStatus.vue';
+import AgentTestChatSentStatus from '@/features/agents/components/chatMode/AgentTestChatSentStatus.vue';
 import AgentRunHeldActionsModal from '../components/chatMode/AgentRunHeldActionsModal.vue';
 import AgentTestRunEmptyState from '../components/chatMode/AgentTestRunEmptyState.vue';
 import { extractHeldActions } from '../components/chatMode/heldActions';

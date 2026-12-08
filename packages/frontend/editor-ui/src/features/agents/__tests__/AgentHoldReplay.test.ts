@@ -1,6 +1,6 @@
 import { ResponseError } from '@n8n/rest-api-client/utils';
 import { createTestingPinia } from '@pinia/testing';
-import { configure, fireEvent, screen, waitFor } from '@testing-library/vue';
+import { configure, fireEvent, screen, waitFor, within } from '@testing-library/vue';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { nextTick, ref } from 'vue';
 
@@ -8,7 +8,7 @@ import { createComponentRenderer } from '@/__tests__/render';
 import type { ToolCall } from '@/features/ai/shared/agentsChat/types';
 
 import AgentHeldActionsTray from '../components/chatMode/AgentHeldActionsTray.vue';
-import AgentTestChatSentStatus from '../components/chatMode/AgentTestChatSentStatus.vue';
+import AgentTestChatSentStatus from '@/features/agents/components/chatMode/AgentTestChatSentStatus.vue';
 import AgentRunHeldActionsModal from '../components/chatMode/AgentRunHeldActionsModal.vue';
 import AgentTestRunEmptyState from '../components/chatMode/AgentTestRunEmptyState.vue';
 import {
@@ -628,23 +628,31 @@ describe('AgentTestChatSentStatus', () => {
 		pinia: createTestingPinia(),
 	});
 
-	it('shows nothing before a run', () => {
-		const { queryByTestId } = renderSentStatus({ props: { sentCount: 0 } });
+	it('shows nothing before a run, but keeps the live region mounted', () => {
+		const { getByRole, queryByTestId } = renderSentStatus({ props: { sentCount: 0 } });
 		expect(queryByTestId('agent-test-chat-sent-status')).not.toBeInTheDocument();
+		expect(getByRole('status')).toBeEmptyDOMElement();
 	});
 
 	it('says how many actions were sent after a run', () => {
-		const { getByTestId } = renderSentStatus({ props: { sentCount: 4 } });
+		const { getByTestId, getByRole } = renderSentStatus({ props: { sentCount: 4 } });
 		const status = getByTestId('agent-test-chat-sent-status');
-		expect(status).toHaveTextContent('4 sent');
-		expect(status).toHaveAttribute('aria-label', '4 actions sent to your apps');
+		expect(within(status).getByText('4 sent')).toHaveAttribute('aria-hidden', 'true');
+		expect(getByRole('status')).toHaveTextContent('4 actions sent to your apps');
 	});
 
 	it('uses the singular for one action', () => {
-		const { getByTestId } = renderSentStatus({ props: { sentCount: 1 } });
-		expect(getByTestId('agent-test-chat-sent-status')).toHaveAttribute(
-			'aria-label',
-			'1 action sent to your apps',
-		);
+		const { getByRole } = renderSentStatus({ props: { sentCount: 1 } });
+		expect(getByRole('status')).toHaveTextContent('1 action sent to your apps');
+	});
+
+	it('fills the live region when the first action is sent', async () => {
+		const { getByRole, rerender } = renderSentStatus({ props: { sentCount: 0 } });
+		const region = getByRole('status');
+
+		await rerender({ sentCount: 2 });
+
+		expect(getByRole('status')).toBe(region);
+		expect(region).toHaveTextContent('2 actions sent to your apps');
 	});
 });
