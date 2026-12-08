@@ -808,6 +808,14 @@ describe('collectNodeVersionChanges', () => {
 			expect(oldValue).not.toMatch(/\p{Surrogate}/u);
 		});
 
+		it('keeps a full-width character at the cut', () => {
+			const oldValue = upgrade(versions([text('note')], []), {
+				note: `${'a'.repeat(119)}\uFF01tail`,
+			})?.[0].oldValue;
+
+			expect(oldValue).toBe(`${'a'.repeat(119)}\uFF01...`);
+		});
+
 		it('keeps the first 50 outcomes and counts the others on their node', () => {
 			const names = Array.from({ length: 30 }, (_, index) => `p${index}`);
 			const context = versions(
