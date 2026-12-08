@@ -572,7 +572,11 @@ export class Server extends AbstractServer {
 
 	/**
 	 * Serves the translation files of the operator without authentication, because the sign-in
-	 * page shows their text. Each file name has a hash of its content, so a browser can keep a file.
+	 * page shows their text.
+	 *
+	 * Each file name has a hash of its content, so the content behind a URL never changes. This
+	 * lets a browser cache a file for one year: `immutable` and `maxAge` below make `express.static`
+	 * send `Cache-Control: public, max-age=31536000, immutable`. Changed content gets a new URL.
 	 */
 	private serveLocaleCatalogs(staticCacheDir: string) {
 		this.app.use(
