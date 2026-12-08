@@ -1,5 +1,6 @@
 import {
 	type WorkflowPublicationDetails,
+	WorkflowPublicationDetailsSchema,
 	type WorkflowPublishBlockedDetails,
 	type WorkflowPublishBlockedReason,
 	workflowPublishBlockedDetailsShape,
@@ -26,7 +27,6 @@ import type {
 	WorkflowNotFoundReason,
 } from '../mcp.types';
 import { getMcpWorkflow } from './workflow-validation.utils';
-import { workflowPublicationStatusOutputSchema } from './schemas';
 
 const inputSchema = z.object({
 	workflowId: z.string().describe('The ID of the workflow to publish'),
@@ -56,7 +56,7 @@ const outputSchema = {
 	success: z.boolean(),
 	workflowId: z.string(),
 	activeVersionId: z.string().nullable(),
-	publicationStatus: workflowPublicationStatusOutputSchema.optional(),
+	publicationStatus: WorkflowPublicationDetailsSchema.optional(),
 	error: z.string().optional(),
 	reason: workflowPublishBlockedDetailsShape.reason.optional(),
 	workflowReviewRequestId: workflowPublishBlockedDetailsShape.workflowReviewRequestId.optional(),

@@ -183,15 +183,13 @@ export const toNodeGroupSummary = (
 
 const FULL_DETAIL_ONLY_NOTE = "Only included when detailLevel is 'full'.";
 
-export const workflowPublicationStatusOutputSchema = WorkflowPublicationDetailsSchema;
-
 export const workflowDetailsOutputSchema = z.object({
 	workflow: z
 		.object({
 			id: z.string(),
 			name: z.string().nullable(),
 			active: z.boolean().describe('Whether the workflow has a live version'),
-			publicationStatus: workflowPublicationStatusOutputSchema.optional(),
+			publicationStatus: WorkflowPublicationDetailsSchema.optional(),
 			isArchived: z.boolean(),
 			versionId: z.string().describe('The current workflow version ID'),
 			activeVersionId: z
