@@ -159,6 +159,198 @@ describe('PackagedAiGym', () => {
 		});
 	});
 
+	describe('the service routes of the Gym', () => {
+		const host = 'https://slack.com';
+
+		it.each([
+			// As the Gym has them.
+			'/_sim/v1/manifest',
+			'/_gym/v1/resources',
+			'/mcp',
+			'/readyz',
+			// Percent-encoded, one time and more than one time.
+			'/%5Fsim/v1/manifest',
+			'/%5fgym/v1/resources',
+			'/%6Dcp',
+			'/r%65adyz',
+			'/%255Fsim/v1/manifest',
+			'/%25255Fgym/v1/resources',
+			'/%2525252525255Fsim/v1/manifest',
+			// A different case.
+			'/_SIM/v1/manifest',
+			'/_Gym/v1/resources',
+			'/MCP',
+			'/ReadyZ',
+			// Repeated slashes and back slashes.
+			'//_sim/v1/manifest',
+			'///mcp',
+			'/\\_sim/v1/manifest',
+			'\\readyz',
+			'/%2F_gym/v1/resources',
+			'/%5Cmcp',
+			// Dot segments.
+			'/x/../_sim/v1/manifest',
+			'/./readyz',
+			'/api/../../mcp',
+			'/x/%2e%2e/_gym/v1/resources',
+			'/api/..%2f_sim/v1/manifest',
+			// Path parameters, a query, a fragment and a trailing slash.
+			'/mcp;x=1',
+			'/_sim;v=1/v1/manifest',
+			'/_sim/v1/manifest?x=1',
+			'/mcp?x=1',
+			'/readyz?x=1',
+			'/_gym?x=1',
+			'/readyz#f',
+			'/mcp%3Fx=1',
+			'/mcp/',
+			'/readyz/',
+			// White space and control characters, which a URL parser removes.
+			'/\t_sim/v1/manifest',
+			'/%09mcp',
+			'/%00readyz',
+			'/_s\nim/v1/manifest',
+			'/%20mcp',
+		])('does not send %j to the Gym', async (path) => {
+			const { dispatch, tenant: sdkTenant } = fakeSdk();
+			const tenant = await packagedGym().openTenant('tenant-1');
+
+			await expect(
+				tenant.handle('slack', { method: 'POST', url: `${host}${path}` }),
+			).resolves.toBeUndefined();
+
+			expect(dispatch).not.toHaveBeenCalled();
+			expect(sdkTenant.mintCredential).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			'https://user@slack.com/_sim/v1/manifest',
+			'https://slack.com:443/mcp',
+			'HTTPS://SLACK.COM/readyz',
+			'http://slack.com/_gym/v1/resources',
+			'https://hooks.slack.com/_sim/v1/manifest',
+		])('does not send %j to the Gym', async (url) => {
+			const { dispatch } = fakeSdk();
+			const tenant = await packagedGym().openTenant('tenant-1');
+
+			await expect(tenant.handle('slack', { method: 'GET', url })).resolves.toBeUndefined();
+
+			expect(dispatch).not.toHaveBeenCalled();
+		});
+
+		it.each(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'])(
+			'does not send a %s request for a service route to the Gym',
+			async (method) => {
+				const { dispatch } = fakeSdk();
+				const tenant = await packagedGym().openTenant('tenant-1');
+
+				await expect(
+					tenant.handle('slack', { method, url: `${host}/mcp` }),
+				).resolves.toBeUndefined();
+
+				expect(dispatch).not.toHaveBeenCalled();
+			},
+		);
+
+		it.each([
+			`${host}/%zz_sim/v1/manifest`,
+			`${host}/_sim%/v1/manifest`,
+			`${host}/api/%`,
+			`${host}/api/chat.postMessage%2`,
+			`${host}/%E0%A4%A`,
+			'not a url',
+			'https://',
+			'/_sim/v1/manifest',
+		])('does not send %j, which does not decode or parse, to the Gym', async (url) => {
+			const { dispatch } = fakeSdk();
+			const tenant = await packagedGym().openTenant('tenant-1');
+
+			await expect(tenant.handle('slack', { method: 'GET', url })).resolves.toBeUndefined();
+
+			expect(dispatch).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			'/api/chat.postMessage',
+			'/api/conversations.history?channel=C01GENERAL1&limit=10',
+			// A service route name that is not the first segment.
+			'/api/mcp',
+			'/api/readyz',
+			'/api/_sim/v1/manifest',
+			'/v1/_gym',
+			'/x/mcp/../y',
+			// A service route name that is a part of a longer first segment.
+			'/mcpx',
+			'/mcp-servers/list',
+			'/readyzz',
+			'/_simulate',
+			'/_gymnasium',
+			'/x_sim',
+			// Routes of a vendor that look like a service route.
+			'/_oauth/token',
+			'/healthz',
+			// Encoded characters that a vendor path can have.
+			'/api/files%20list',
+			'/api/a%2Fb',
+			'/api/caf%C3%A9',
+			'/api/100%25',
+			// The query and the fragment are not a part of the path.
+			'/api/search?q=/mcp',
+			'/api/search?next=%2F_sim%2Fv1&rate=100%',
+			'/api/page#/readyz',
+		])('sends %j to the Gym', async (path) => {
+			const { dispatch, mint } = fakeSdk();
+			const tenant = await packagedGym().openTenant('tenant-1');
+			mint();
+
+			await expect(
+				tenant.handle('slack', { method: 'POST', url: `${host}${path}` }),
+			).resolves.toEqual({ statusCode: 200, headers: {}, body: { ok: true } });
+
+			expect(dispatch).toHaveBeenCalledTimes(1);
+			expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ url: `${host}${path}` }));
+		});
+
+		describe('when the Gym replies with a redirect', () => {
+			async function replyTo(statusCode: number, headers: Record<string, string>) {
+				const { dispatch, mint } = fakeSdk();
+				dispatch.mockResolvedValue({ statusCode, headers, body: { ok: false } });
+				const tenant = await packagedGym().openTenant('tenant-1');
+				mint();
+				return await tenant.handle('slack', { method: 'GET', url: `${host}/api/a/b` });
+			}
+
+			it.each([
+				'/_sim/v1/manifest',
+				'/mcp',
+				'../../readyz',
+				'/%5Fgym/v1/resources',
+				'//slack.com/_sim/v1/manifest',
+				'https://slack.com/mcp?x=1',
+				'https://hooks.slack.com/readyz',
+				'/api/%zz',
+				'https://',
+			])('gives no reply when the redirect goes to %j', async (location) => {
+				await expect(replyTo(307, { location })).resolves.toBeUndefined();
+				await expect(replyTo(301, { Location: location })).resolves.toBeUndefined();
+			});
+
+			it.each(['/api/next', 'https://slack.com/api/mcp', '../c'])(
+				'gives the reply when the redirect goes to %j',
+				async (location) => {
+					await expect(replyTo(302, { location })).resolves.toMatchObject({ statusCode: 302 });
+				},
+			);
+
+			it('gives a reply that is not a redirect, whatever its headers are', async () => {
+				await expect(replyTo(200, { location: '/_sim/v1/manifest' })).resolves.toMatchObject({
+					statusCode: 200,
+				});
+				await expect(replyTo(304, {})).resolves.toMatchObject({ statusCode: 304 });
+			});
+		});
+	});
+
 	describe('a request that is stopped', () => {
 		it('does not reach the Gym when it was stopped before it started', async () => {
 			const { dispatch, mint } = fakeSdk();

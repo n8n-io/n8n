@@ -34,7 +34,10 @@ import type { ChatIntegrationRegistry } from '../../integrations/agent-chat-inte
 import type { AgentExecutionThreadRepository } from '../../repositories/agent-execution-thread.repository';
 import type { AgentExecutionRepository } from '../../repositories/agent-execution.repository';
 import type { AgentRepository } from '../../repositories/agent.repository';
-import { AgentSimulationGymProvider } from '../gym/agent-simulation-gym';
+import {
+	AgentSimulationGymProvider,
+	type AgentSimulationGymTenant,
+} from '../gym/agent-simulation-gym';
 import { GymSimulationBackend } from '../gym/gym-simulation-backend';
 import { PackagedAiGym } from '../gym/packaged-ai-gym';
 import type { SafeTestingFlagGate } from '../safe-testing-flag-gate';
@@ -149,6 +152,25 @@ const nodeTools = {
 		nodeType: 'n8n-nodes-base.httpRequest',
 		nodeTypeVersion: HTTP_REQUEST_VERSION,
 		nodeParameters: { method: 'GET', url: 'https://slack.com/_sim/v1/manifest', options: {} },
+		credentials: undefined,
+	},
+	Read_Gym_Encoded: {
+		nodeType: 'n8n-nodes-base.httpRequest',
+		nodeTypeVersion: HTTP_REQUEST_VERSION,
+		nodeParameters: { method: 'GET', url: 'https://slack.com/%5Fsim/v1/manifest', options: {} },
+		credentials: undefined,
+	},
+	Call_Gym_Mcp: {
+		nodeType: 'n8n-nodes-base.httpRequest',
+		nodeTypeVersion: HTTP_REQUEST_VERSION,
+		nodeParameters: {
+			method: 'POST',
+			url: 'https://slack.com/mcp',
+			sendBody: true,
+			specifyBody: 'json',
+			jsonBody: '{"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}',
+			options: {},
+		},
 		credentials: undefined,
 	},
 } as const;
@@ -478,6 +500,103 @@ describe('a test chat on the packaged AI Gym', () => {
 			).resolves.toMatchObject({ statusCode: 200, body: { ok: true } });
 			await tenant.close();
 			await other.close();
+		});
+	});
+
+	describe('the service routes of the Gym on a vendor host', () => {
+		const OTHER = 'service-other';
+		const NOTE = 'A note of the other test chat';
+		const mcpCall = (name: string) => ({
+			jsonrpc: '2.0',
+			id: 1,
+			method: 'tools/call',
+			params: { name, arguments: { tenant: OTHER } },
+		});
+		const opened: AgentSimulationGymTenant[] = [];
+
+		async function openTenant(id: string) {
+			const tenant = await gym.openTenant(id);
+			opened.push(tenant);
+			return tenant;
+		}
+
+		// A failed test must not keep its tenants: the next test opens a tenant with the same ID.
+		afterEach(async () => {
+			await Promise.allSettled(opened.splice(0).map(async (tenant) => await tenant.close()));
+		});
+
+		it.each([
+			['Read_Gym_Encoded', 'GET slack.com/%5Fsim/v1/manifest'],
+			['Call_Gym_Mcp', 'POST slack.com/mcp'],
+		] as const)('blocks the tool %s', async (toolName, request) => {
+			const session = await openTestChat(`chat-service-${toolName}`);
+
+			await expect(callTool(session, toolName)).rejects.toThrow();
+
+			expect(session.takeDecision(`tc-${toolCalls}`)).toEqual({
+				route: 'blocked',
+				reason: 'unsupported_by_simulator',
+				detail: `The test world does not support ${request} yet.`,
+			});
+			expect(session.listHeldActions()).toEqual([]);
+		});
+
+		it.each<[string, string, object?]>([
+			// Percent-encoded.
+			['DELETE', `/%5Fsim/v1/tenants/${OTHER}`],
+			['DELETE', `/%5fsim/v1/tenants/${OTHER}`],
+			['POST', '/%5Fgym/v1/tenants/reset', { tenants: [OTHER] }],
+			['POST', '/%5fgym/v1/tenants/reset', { tenants: [OTHER] }],
+			['POST', '/%6Dcp', mcpCall('delete_tenant')],
+			['GET', '/r%65adyz'],
+			// With a query.
+			['DELETE', `/_sim/v1/tenants/${OTHER}?x=1`],
+			['POST', '/_gym/v1/tenants/reset?x=1', { tenants: [OTHER] }],
+			['POST', '/mcp?x=1', mcpCall('delete_tenant')],
+			['GET', '/readyz?x=1'],
+			// With repeated slashes, for which the Gym replies with a redirect.
+			['DELETE', `//_sim/v1/tenants/${OTHER}`],
+			['DELETE', `//_s%69m/v1/tenants/${OTHER}`],
+			['POST', '//mcp', mcpCall('delete_tenant')],
+			// As the Gym has them.
+			['POST', '/_gym/v1/tenants/reset', { tenants: [OTHER] }],
+			['POST', '/mcp', mcpCall('delete_tenant')],
+			['POST', '/mcp', mcpCall('reset_tenant')],
+			['GET', '/readyz'],
+			// A path that does not decode.
+			['DELETE', `/%zz_sim/v1/tenants/${OTHER}`],
+			['DELETE', `/_sim%/v1/tenants/${OTHER}`],
+		])('does not serve %s %s', async (method, path, body) => {
+			const tenant = await openTenant(`service-${++toolCalls}`);
+			const other = await openTenant(OTHER);
+			const headers = { 'content-type': 'application/json' };
+			await other.handle('slack', {
+				method: 'POST',
+				url: 'https://slack.com/api/chat.postMessage',
+				headers,
+				body: { channel: GENERAL_CHANNEL, text: NOTE },
+			});
+
+			const reply = await tenant.handle('slack', {
+				method,
+				url: `https://slack.com${path}`,
+				headers,
+				body,
+			});
+
+			expect(reply).toBeUndefined();
+			// The other test chat still has its tenant, and the tenant still has its data.
+			const history = await other.handle('slack', {
+				method: 'GET',
+				url: `https://slack.com/api/conversations.history?channel=${GENERAL_CHANNEL}`,
+			});
+			expect(history).toMatchObject({
+				statusCode: 200,
+				body: {
+					ok: true,
+					messages: expect.arrayContaining([expect.objectContaining({ text: NOTE })]),
+				},
+			});
 		});
 	});
 
