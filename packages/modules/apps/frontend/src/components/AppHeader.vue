@@ -193,7 +193,7 @@ watch(
 					:content="attentionText"
 					placement="bottom"
 				>
-					<span :class="$style.tabLabel">
+					<span>
 						{{ option.data?.text }}
 						<span :class="$style.attentionDot" data-test-id="app-header-configure-attention" />
 					</span>
@@ -290,15 +290,12 @@ watch(
 	text-overflow: ellipsis;
 }
 
-.tabLabel {
-	position: relative;
-}
-
-/* An 8px warning dot at the top right of the Configure label. */
+/* An 8px warning dot on the top right corner of the control. It is positioned against the
+   segment item, so the padding offset lines its right edge up with the edge of the control. */
 .attentionDot {
 	position: absolute;
-	top: calc(-1 * var(--spacing--5xs));
-	right: calc(-1 * var(--spacing--2xs));
+	top: calc(-1 * var(--spacing--4xs));
+	right: calc(-1 * var(--n8n-segment-control--padding));
 	width: var(--spacing--2xs);
 	height: var(--spacing--2xs);
 	border-radius: var(--radius--full);

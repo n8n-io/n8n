@@ -6,7 +6,7 @@ import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import type { Scope } from '@n8n/permissions';
 import userEvent from '@testing-library/user-event';
-import { waitFor } from '@testing-library/vue';
+import { fireEvent, waitFor } from '@testing-library/vue';
 import { flushPromises } from '@vue/test-utils';
 import { createMemoryHistory, createRouter } from 'vue-router';
 
@@ -343,6 +343,32 @@ describe('AppConnectionsCard', () => {
 			}
 		},
 	);
+
+	it('removes a binding once when the confirm action is clicked twice', async () => {
+		providePermissions(['app:update']);
+		const { findByTestId, findByRole } = renderComponent();
+
+		await userEvent.click(await findByTestId('app-binding-syncSocialStats'));
+		await userEvent.click(await findByTestId('app-binding-syncSocialStats-remove'));
+		const confirm = await findByRole('button', { name: 'Yes, remove' });
+		await fireEvent.click(confirm);
+		await fireEvent.click(confirm);
+		await flushPromises();
+
+		expect(setAppBindings).toHaveBeenCalledTimes(1);
+	});
+
+	it('reloads the connections when the app is published', async () => {
+		providePermissions(['app:update']);
+		const { findByTestId, rerender } = renderComponent();
+		await findByTestId('app-binding-syncSocialStats');
+		expect(getAppBindings).toHaveBeenCalledTimes(1);
+
+		await rerender({ app: { ...app, publishedVersionId: 'v1' } });
+		await flushPromises();
+
+		expect(getAppBindings).toHaveBeenCalledTimes(2);
+	});
 
 	it('removes a binding from its right-click menu', async () => {
 		providePermissions(['app:update']);

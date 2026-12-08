@@ -2,7 +2,7 @@
 import type { AppBinding, AppBindingKind, AppDescribedBinding, AppResponse } from '@n8n/api-types';
 import { N8nAlertDialog, N8nCard, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import { computed, onMounted, ref, useId } from 'vue';
+import { computed, onMounted, ref, useId, watch } from 'vue';
 
 import type { BindableResource } from '../../../apps.api';
 import { getAppPermissions } from '../../../apps.permissions';
@@ -72,6 +72,8 @@ function requestRemove(binding: AppDescribedBinding) {
 }
 
 async function confirmRemove() {
+	// The action stays clickable while the dialog fades out, so ignore a second click.
+	if (!removeOpen.value) return;
 	removeOpen.value = false;
 	const key = removeTarget.value?.key;
 	if (!key) return;
@@ -80,6 +82,12 @@ async function confirmRemove() {
 }
 
 onMounted(load);
+
+// A publish also publishes the bound resources, so their warnings can clear.
+watch(
+	() => props.app.publishedVersionId,
+	async () => await load(),
+);
 </script>
 
 <template>
