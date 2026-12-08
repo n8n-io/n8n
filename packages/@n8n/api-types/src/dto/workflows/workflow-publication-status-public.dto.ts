@@ -2,16 +2,15 @@ import '../../openapi-extend';
 
 import { z } from 'zod';
 
+import { workflowPublicationStatusValueSchema } from '../../schemas/workflow-publication-status.schema';
 import { Z } from '../../zod-class';
 
-const publicationStatusPublicSchema = z
-	.enum(['in_progress', 'published', 'partial', 'failed', 'not_published'])
-	.openapi({
-		description:
-			'`in_progress`: n8n is registering the triggers. `published`: all triggers are active. ' +
-			'`partial`: some triggers failed. `failed`: no trigger is active. ' +
-			'`not_published`: no version is live.',
-	});
+const publicationStatusPublicSchema = workflowPublicationStatusValueSchema.openapi({
+	description:
+		'`in_progress`: n8n is registering the triggers. `published`: all triggers are active. ' +
+		'`partial`: some triggers failed. `failed`: no trigger is active. ' +
+		'`not_published`: no version is live.',
+});
 
 const triggerPublicationStatusPublicSchema = z.object({
 	nodeId: z.string().openapi({

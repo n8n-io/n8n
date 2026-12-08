@@ -5,7 +5,7 @@ import { z } from 'zod';
 // partial: some triggers failed to activate
 // failed: all triggers failed to activate
 // not_published: no version is live
-const workflowPublicationStatusValueSchema = z.enum([
+export const workflowPublicationStatusValueSchema = z.enum([
 	'in_progress',
 	'published',
 	'partial',
