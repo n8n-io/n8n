@@ -422,7 +422,11 @@ export function setLanguage(locale: string) {
 	return locale;
 }
 
-export function loadLanguage(locale: string, messages: LocaleMessages) {
+/**
+ * Adds the messages of a locale and switches to it. The catalog can hold a part of the keys. A
+ * key that it does not have shows the English text.
+ */
+export function loadLanguage(locale: string, messages: Record<string, unknown>) {
 	if (loadedLanguages.includes(locale)) {
 		return setLanguage(locale);
 	}
@@ -454,16 +458,6 @@ export function addNodeTranslation(
 	};
 
 	i18nInstance.global.mergeLocaleMessage(language, newMessages);
-}
-
-/**
- * Adds a catalog that can hold a part of the keys, and switches to its locale. A key that the
- * catalog does not have shows the English text.
- */
-export function loadPartialLanguage(locale: string, messages: Record<string, unknown>) {
-	i18nInstance.global.setLocaleMessage(locale, messages);
-
-	return setLanguage(locale);
 }
 
 /**

@@ -1,5 +1,5 @@
 /* eslint-disable id-denylist */
-import { I18nClass, loadLanguage, loadPartialLanguage, i18nInstance } from './index';
+import { I18nClass, loadLanguage, i18nInstance } from './index';
 import type { LocaleMessages } from './types';
 
 // Store original state for cleanup
@@ -70,7 +70,7 @@ describe('autocompleteUIValues', () => {
 	it('shows the documentation link label in a locale that loads after the instance exists', () => {
 		const i18n = new I18nClass();
 
-		loadPartialLanguage('nl', { 'expressionEdit.learnMore': 'Meer informatie' });
+		loadLanguage('nl', { 'expressionEdit.learnMore': 'Meer informatie' });
 
 		expect(i18n.autocompleteUIValues.docLinkLabel).toBe('Meer informatie');
 	});

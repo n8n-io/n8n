@@ -1,4 +1,4 @@
-import { loadPartialLanguage } from '@n8n/i18n';
+import { loadLanguage } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { isRecord } from '@n8n/utils/is-record';
@@ -23,7 +23,7 @@ export async function loadUiCatalog(code: string): Promise<void> {
 		const messages: unknown = await response.json();
 		if (!isRecord(messages)) throw new Error('The response is not a JSON object');
 
-		loadPartialLanguage(code, messages);
+		loadLanguage(code, messages);
 	} catch (error) {
 		console.error(`Failed to load the translations for the locale "${code}"`, error);
 	}
