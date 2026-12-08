@@ -150,6 +150,7 @@ describe('step execution (integration)', () => {
 					executionStore: Object.create(stores.executionStore),
 					stepStore: Object.create(stores.stepStore),
 					executionViewStore: Object.create(stores.executionViewStore),
+					stepJournalStore: stores.stepJournalStore,
 				}),
 			},
 			// also how the test reaches the stores the runtime owns
@@ -1305,7 +1306,7 @@ describe('step execution (integration)', () => {
 	});
 
 	async function deliverStepReadyTwice(result: StepExecutionResult) {
-		const { executionStore, stepStore } = createStores(dataSource);
+		const { executionStore, stepStore, stepJournalStore } = createStores(dataSource);
 		const execute = vi.fn().mockResolvedValue(result);
 		const orchestrationQueue = new InMemoryWorkQueue<OrchestrationMessage>();
 		const published: OrchestrationMessage[] = [];
@@ -1318,6 +1319,7 @@ describe('step execution (integration)', () => {
 		const handler = new StepReadyHandler(
 			executionStore,
 			stepStore,
+			stepJournalStore,
 			orchestrationQueue,
 			{ v1StepExecutor: { execute } },
 			new LifecycleEventPublisherFactory({

@@ -34,8 +34,8 @@ a deployable engine worker) without touching core logic.
   (the `createScheduler(deps)` pattern).
 - **Core interfaces** — interfaces the core depends on, each defined in its own
   core module beside a default/reference use: `AdmittanceService` (`admittance/`),
-  `WorkQueuePublisher` and `WorkQueueConsumer` (`queue/`), `ExecutionStore` / `StepStore` / `ExecutionViewStore`
-  (`execution/`), `LifecycleEventPublisher` (`lifecycle-events/`). Adapters
+  `WorkQueuePublisher` and `WorkQueueConsumer` (`queue/`), `ExecutionStore` / `StepStore` / `ExecutionViewStore` /
+  `StepJournalStore` (`execution/`), `LifecycleEventPublisher` (`lifecycle-events/`). Adapters
   implement them; the core never imports the interface from an adapter. Handed
   in at construction.
 - **Adapters (do)** — effectful implementations: `database/` (TypeORM entities,

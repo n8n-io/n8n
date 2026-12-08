@@ -17,6 +17,7 @@ export default defineConfig({
 				'src/database/migrations/1795132800000-AddErrorWorkflowColumnsToWorkflowExecution.ts',
 				'src/database/migrations/1795136400000-AddStepAttempt.ts',
 				'src/database/migrations/1796083200000-AddStepKindsAndWorkflowStepRound.ts',
+				'src/database/migrations/1796688000000-CreateWorkflowStepJournal.ts',
 			],
 			rules: { 'unicorn/filename-case': 'off' },
 		},

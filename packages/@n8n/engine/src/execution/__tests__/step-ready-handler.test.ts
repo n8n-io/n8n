@@ -24,6 +24,7 @@ import {
 } from '../execution.types';
 import { InvalidParentLinkError, type StartExecutionService } from '../start-execution.service';
 import { attachStepErrorDetails } from '../step-error-details';
+import type { StepJournalStore } from '../step-journal-store';
 import { resolveInputReads, StepReadyHandler } from '../step-ready-handler';
 import type { RoundRecord, StepRecord, StepStore, StepSummary } from '../step-store';
 import { fakeWorkQueuePublisher } from '../../queue/__tests__/fake-work-queue';
@@ -84,10 +85,12 @@ function makeHandler(
 	responseSender: ExecutionResponseSender = noopExecutionResponseSender,
 	onStepSuspended?: () => void,
 	subExecutionStarter: SubExecutionStarter = makeSubExecutionStarter(),
+	stepJournalStore: StepJournalStore = { appendEntries: vi.fn() },
 ): StepReadyHandler {
 	return new StepReadyHandler(
 		executionStore,
 		stepStore,
+		stepJournalStore,
 		queue,
 		dependencies,
 		new LifecycleEventPublisherFactory(lifecycleEventPublisher),
@@ -248,6 +251,7 @@ describe('StepReadyHandler', () => {
 			},
 			// The step can answer the caller while it runs.
 			respond: { send: expect.any(Function), chunk: expect.any(Function) },
+			appendToJournal: expect.any(Function),
 		});
 		expect(stepStore.completeStep).toHaveBeenCalledWith(
 			'step-a',
@@ -1002,6 +1006,73 @@ describe('StepReadyHandler', () => {
 			[[{ json: { ok: true } }]],
 			null,
 		);
+	});
+
+	it('hands the executor a function that appends to the journal of the step with the attempt of its claim', async () => {
+		const stepJournalStore: StepJournalStore = {
+			appendEntries: vi.fn().mockResolvedValue(undefined),
+		};
+		const executor: IStepExecutor = {
+			execute: vi.fn(async ({ appendToJournal }) => {
+				await appendToJournal([{ call: 1 }, { call: 2 }]);
+				return { outputs: [[{ json: { ok: true } }]] };
+			}),
+		};
+		const handler = makeHandler(
+			makeExecutionStore(),
+			makeStepStore({ attempt: 2 }),
+			makeQueue(),
+			{ v1StepExecutor: executor },
+			makeLifecycleEventPublisher(),
+			noopExecutionResponseSender,
+			undefined,
+			makeSubExecutionStarter(),
+			stepJournalStore,
+		);
+
+		await handler.handle(event);
+
+		expect(stepJournalStore.appendEntries).toHaveBeenCalledExactlyOnceWith('exec-1', 'step-a', 2, [
+			{ call: 1 },
+			{ call: 2 },
+		]);
+	});
+
+	it('rejects the append of the executor with the error of the journal store, and records the step as failed with it', async () => {
+		const storeError = new Error('journal insert failed');
+		const stepJournalStore: StepJournalStore = {
+			appendEntries: vi.fn().mockRejectedValue(storeError),
+		};
+		let append: Promise<void> | undefined;
+		const executor: IStepExecutor = {
+			execute: vi.fn(async ({ appendToJournal }) => {
+				append = appendToJournal([{ call: 1 }]);
+				await append;
+				return { outputs: [[{ json: { ok: true } }]] };
+			}),
+		};
+		const stepStore = makeStepStore({ attempt: 2 });
+		const handler = makeHandler(
+			makeExecutionStore(),
+			stepStore,
+			makeQueue(),
+			{ v1StepExecutor: executor },
+			makeLifecycleEventPublisher(),
+			noopExecutionResponseSender,
+			undefined,
+			makeSubExecutionStarter(),
+			stepJournalStore,
+		);
+
+		await handler.handle(event);
+
+		await expect(append).rejects.toBe(storeError);
+		expect(stepStore.failStep).toHaveBeenCalledWith(
+			'step-a',
+			2,
+			expect.objectContaining({ message: 'journal insert failed' }),
+		);
+		expect(stepStore.completeStep).not.toHaveBeenCalled();
 	});
 
 	it('claims the step but throws, recording nothing, when the event names an execution the step is not part of', async () => {
