@@ -67,6 +67,7 @@ interface ToolModalData {
 	kind?: 'tool';
 	initialTab?: ToolConfigTab;
 	draftToolRef?: AgentJsonToolRef;
+	onWorkflowPublishHelpAccepted?: (draft: WorkflowToolRef) => void;
 	/**
 	 * Tool-guardrails wiring. Present only on hosts whose agent supports
 	 * guardrails, and only for existing node/workflow tools; commits are
@@ -440,6 +441,7 @@ defineExpose({ canSave, confirm, getToolDraft, remove, changeTitle });
 <template>
 	<div :class="$style.contentWrapper">
 		<RestrictedTypeCallout
+			telemetry-source="agent_tool_config"
 			v-if="isRestricted"
 			surface="tool"
 			:type-name="restrictedToolName"

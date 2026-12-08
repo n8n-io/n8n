@@ -610,6 +610,73 @@ describe('useCredentialOAuth', () => {
 			expect(result).toBe(false);
 		});
 
+		it('should return false without opening a popup or requesting a URL when signal is already aborted', async () => {
+			const credentialsStore = mockedStore(useCredentialsStore);
+			const openSpy = vi.fn().mockReturnValue(mockPopup);
+			vi.stubGlobal('open', openSpy);
+
+			const controller = new AbortController();
+			controller.abort();
+
+			const { authorize } = useCredentialOAuth();
+			const result = await authorize(mockCredential, controller.signal);
+
+			expect(result).toBe(false);
+			expect(openSpy).not.toHaveBeenCalled();
+			expect(credentialsStore.getCredentialData).not.toHaveBeenCalled();
+			expect(credentialsStore.oAuth2Authorize).not.toHaveBeenCalled();
+		});
+
+		it('should stop without requesting a URL when aborted while checking connection state', async () => {
+			const credentialsStore = mockedStore(useCredentialsStore);
+			const controller = new AbortController();
+			credentialsStore.getCredentialData.mockImplementation(async () => {
+				controller.abort();
+				return undefined;
+			});
+
+			const { authorize } = useCredentialOAuth();
+			const result = await authorize(mockCredential, controller.signal);
+
+			expect(result).toBe(false);
+			expect(mockPopup.close).toHaveBeenCalled();
+			expect(credentialsStore.oAuth2Authorize).not.toHaveBeenCalled();
+			expect(mockPopup.location.href).toBe('');
+		});
+
+		it('should not navigate the popup or start callback listeners when aborted while fetching the authorization URL', async () => {
+			const credentialsStore = mockedStore(useCredentialsStore);
+			const controller = new AbortController();
+			credentialsStore.oAuth2Authorize.mockImplementation(async () => {
+				controller.abort();
+				return 'https://oauth.example.com/auth';
+			});
+
+			const { authorize } = useCredentialOAuth();
+			const result = await authorize(mockCredential, controller.signal);
+
+			expect(result).toBe(false);
+			expect(mockPopup.close).toHaveBeenCalled();
+			expect(mockPopup.location.href).toBe('');
+			expect(MockBroadcastChannel.closeCalled).toBe(false);
+		});
+
+		it('should not show an error toast when authorization URL request fails after abort', async () => {
+			const credentialsStore = mockedStore(useCredentialsStore);
+			const controller = new AbortController();
+			credentialsStore.oAuth2Authorize.mockImplementation(async () => {
+				controller.abort();
+				throw new Error('API error');
+			});
+
+			const { authorize } = useCredentialOAuth();
+			const result = await authorize(mockCredential, controller.signal);
+
+			expect(result).toBe(false);
+			expect(mockPopup.close).toHaveBeenCalled();
+			expect(mockShowError).not.toHaveBeenCalled();
+		});
+
 		it('should resolve true when the callback posts success via window.opener from a trusted origin', async () => {
 			const credentialsStore = mockedStore(useCredentialsStore);
 			credentialsStore.oAuth2Authorize.mockResolvedValue('https://oauth.example.com/auth');

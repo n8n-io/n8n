@@ -27,6 +27,15 @@ describe('emitApprovalReviewTraceEvent', () => {
 			decidedBy: 'judge',
 			reason: 'The check did not answer.',
 			judgeFailed: true,
+			judgeFailure: { reason: 'http_error', httpStatus: 404 },
+		},
+		{
+			route: 'judge',
+			decision: 'ask',
+			decidedBy: 'judge',
+			reason: 'The check did not answer.',
+			judgeFailed: true,
+			judgeFailure: { reason: 'timeout' },
 		},
 	])('records a $route decision of the $decidedBy: $decision', async (outcome) => {
 		const { tracing, startChildRun, finishRun } = makeTracing();
@@ -37,6 +46,10 @@ describe('emitApprovalReviewTraceEvent', () => {
 			approval_decision: outcome.decision,
 			approval_decided_by: outcome.decidedBy,
 			approval_judge_failed: outcome.judgeFailed === true,
+			...(outcome.judgeFailure && { approval_judge_failure_reason: outcome.judgeFailure.reason }),
+			...(outcome.judgeFailure?.httpStatus !== undefined && {
+				approval_judge_http_status: outcome.judgeFailure.httpStatus,
+			}),
 		};
 
 		await emitApprovalReviewTraceEvent(tracing, approval, outcome);

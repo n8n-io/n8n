@@ -11,7 +11,7 @@ import { mockRestrictedNodeTypes } from '@n8n/frontend-module-type-availability-
 import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore } from '@/__tests__/utils';
 import { getNewWorkflowData, getWorkflow } from '@/app/api/workflows';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { AI_MCP_TOOL_NODE_TYPE } from '@/app/constants/nodeTypes';
 import { SAMPLE_SUBWORKFLOW_TRIGGER_ID } from '@/app/constants/samples';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
@@ -431,6 +431,9 @@ describe('AgentToolsConnectionModalWrapper', () => {
 		mode: ToolPickerMode = 'tools',
 		guardrails?: ToolGuardrailsWiring,
 		resumeToolRef?: AgentJsonToolRef,
+		takeWorkflowToolDraft?: InstanceType<
+			typeof AgentToolsConnectionModalWrapper
+		>['$props']['data']['takeWorkflowToolDraft'],
 	) {
 		return renderComponent({
 			props: {
@@ -443,6 +446,7 @@ describe('AgentToolsConnectionModalWrapper', () => {
 					mode,
 					...(guardrails ? { guardrails } : {}),
 					...(resumeToolRef ? { resumeToolRef } : {}),
+					takeWorkflowToolDraft,
 				},
 			},
 		});
@@ -654,6 +658,27 @@ describe('AgentToolsConnectionModalWrapper', () => {
 			label: 'Create workflow',
 		});
 		expect(createAction).not.toHaveProperty('description');
+	});
+
+	it('returns to the configuration step with a new workflow tool draft', async () => {
+		const draft = {
+			type: 'workflow',
+			workflow: 'Send report',
+			workflowId: 'wf-1',
+			name: 'Send weekly report',
+			description: 'Use for weekly reports.',
+			allOutputs: true,
+		} satisfies AgentJsonToolRef;
+		const onConfirm = vi.fn();
+
+		render([], onConfirm, [], PROJECT_ID, 'workflows', undefined, undefined, () => ({ draft }));
+		await flushPromises();
+
+		expect(getConfigData()).toMatchObject({ toolRef: draft });
+		expect(onConfirm).not.toHaveBeenCalled();
+
+		await saveConfiguration(draft);
+		expect(onConfirm).toHaveBeenCalledWith({ tools: [draft], mcpServers: [] });
 	});
 
 	it('installs an uninstalled community tool before adding it, and adds the installed type', async () => {

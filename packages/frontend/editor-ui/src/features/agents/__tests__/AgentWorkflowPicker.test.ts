@@ -54,8 +54,8 @@ vi.mock('@n8n/i18n', () => ({
 	useI18n: () => ({ baseText: (key: string) => key }),
 }));
 
-vi.mock('@n8n/design-system', async (importOriginal) => {
-	const actual = await importOriginal<typeof import('@n8n/design-system')>();
+vi.mock('@n8n/design-system/legacy', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@n8n/design-system/legacy')>();
 	return {
 		...actual,
 		N8nSelect: defineComponent({
@@ -96,6 +96,13 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 			props: ['value', 'label'],
 			template: '<option :value="value">{{ label ?? value }}</option>',
 		},
+	};
+});
+
+vi.mock('@n8n/design-system', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@n8n/design-system')>();
+	return {
+		...actual,
 		N8nInput: {
 			name: 'N8nInput',
 			props: ['modelValue', 'disabled', 'placeholder'],

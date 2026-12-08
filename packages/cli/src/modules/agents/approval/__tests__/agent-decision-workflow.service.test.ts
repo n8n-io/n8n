@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { getAgentRuntimeDefinitionHash } from '../../utils/agent-config-hash';
 import type { AgentsConfig } from '@n8n/config';
 import { AgentChannelHitlService } from '../agent-channel-hitl.service';
@@ -184,21 +185,36 @@ describe('Request from agent workflow approval', () => {
 	});
 
 	it.each([
-		[false, undefined, false],
-		[true, 3600, false],
-		[false, 86400, false],
-		[false, 604800, false],
-		[false, undefined, true],
+		[false, undefined, false, false],
+		[true, 3600, false, false],
+		[false, 86400, false, false],
+		[false, 604800, false, false],
+		[false, undefined, true, false],
+		[false, undefined, false, true],
+		[true, undefined, false, true],
 	] as const)(
-		'dispatches a decision workflow with redaction=%s, expiry=%s, and immediate=%s',
-		async (redacted, expirySeconds, immediate) => {
-			const { loader, jobs, jobService, executions, wrapped, handler, context } = setup({
-				...configuration,
-				hitlConfigurations: configuration.hitlConfigurations?.map((entry) => ({
-					...entry,
-					expirySeconds,
-				})),
-			});
+		'dispatches a decision workflow with redaction=%s, expiry=%s, immediate=%s, and node=%s',
+		async (redacted, expirySeconds, immediate, node) => {
+			const { loader, jobs, jobService, executions, wrapped, handler, context } = setup(
+				{
+					...configuration,
+					hitlConfigurations: configuration.hitlConfigurations?.map((entry) => ({
+						...entry,
+						expirySeconds,
+					})),
+				},
+				undefined,
+				node
+					? {
+							kind: 'node',
+							nodeType: 'example',
+							nodeParameters: {
+								destination: "={{ $fromAI('value') }}",
+								nodeCredentialType: 'configured-private-value',
+							},
+						}
+					: undefined,
+			);
 			Container.set(WorkflowRunner, mock<WorkflowRunner>());
 			const execute = vi.spyOn(workflowTools, 'executeWorkflow').mockResolvedValue({
 				executionId: 'child',
@@ -218,7 +234,18 @@ describe('Request from agent workflow approval', () => {
 			const input = {
 				value: 'review me',
 				recipients: ['reviewer@example.com', 'owner@example.com'],
-				changes: { count: 4, enabled: false, details: { note: 'Review this change' } },
+				changes: {
+					count: 4,
+					enabled: false,
+					details: { note: 'Review this change', password: 'private-value' },
+				},
+			};
+			const safeInput = {
+				...input,
+				changes: {
+					...input.changes,
+					details: { ...input.changes.details, password: '[REDACTED]' },
+				},
 			};
 			const result = await wrapped.handler?.(input, {
 				...context,
@@ -227,7 +254,14 @@ describe('Request from agent workflow approval', () => {
 				runId: 'run',
 				toolCallId: 'call',
 				persistence: workflowPersistence(redacted),
+				approvalDescription: 'Update the destination.',
 			});
+			const args = node
+				? {
+						parameters: { destination: input.value, nodeCredentialType: '[REDACTED]' },
+						input: safeInput,
+					}
+				: safeInput;
 			expect(context.emitEvent).toHaveBeenCalledWith({
 				type: AgentEvent.ToolApproval,
 				phase: 'requested',
@@ -237,14 +271,20 @@ describe('Request from agent workflow approval', () => {
 					type: 'approval',
 					workflowId: 'decision-workflow',
 					workflowExecutionId: 'child',
-					...(redacted ? { argumentsRedacted: true } : { args: input }),
+					...(redacted
+						? { argumentsRedacted: true }
+						: { args, description: 'Update the destination.' }),
 				}),
 			});
-			if (redacted)
-				expect(vi.mocked(context.emitEvent!).mock.calls[0][0]).not.toHaveProperty('request.args');
+			if (redacted) {
+				const event = vi.mocked(context.emitEvent!).mock.calls[0][0];
+				expect(event).not.toHaveProperty('request.args');
+				expect(event).not.toHaveProperty('request.description');
+			}
 			expect(result).toBe(immediate ? 'executed' : 'waiting');
 			expect(handler).toHaveBeenCalledTimes(immediate ? 1 : 0);
 			if (immediate) {
+				expect(handler).toHaveBeenCalledWith(input, expect.anything());
 				expect(context.suspend).not.toHaveBeenCalled();
 				expect(context.emitEvent).toHaveBeenLastCalledWith(
 					expect.objectContaining({ phase: 'resolved', response: { approved: true } }),
@@ -263,7 +303,9 @@ describe('Request from agent workflow approval', () => {
 				expect.objectContaining({
 					requestId: 'run:call',
 					toolName: 'write',
-					...(redacted ? { argumentsRedacted: true } : { toolInput: input }),
+					...(redacted
+						? { argumentsRedacted: true }
+						: { toolInput: safeInput, description: 'Update the destination.' }),
 				}),
 				expect.objectContaining({
 					agentRun: expect.objectContaining({
@@ -271,8 +313,11 @@ describe('Request from agent workflow approval', () => {
 					}),
 				}),
 			);
-			if (redacted) expect(execute.mock.calls[0][2]).not.toHaveProperty('toolInput');
 			const request = execute.mock.calls[0][2];
+			if (redacted) {
+				expect(request).not.toHaveProperty('toolInput');
+				expect(request).not.toHaveProperty('description');
+			}
 			expect(request).not.toHaveProperty('requester');
 			const registered = jobService.registerWorkflowJob.mock.calls[0][0];
 			if (expirySeconds) {
@@ -546,36 +591,68 @@ describe('Request from agent workflow approval', () => {
 	});
 
 	it.each([
-		['n8n_chat', true, false],
-		['n8n_chat', false, true],
-		['slack', false, false],
-		['telegram', false, false],
-		['discord', false, false],
+		['n8n_chat', true, false, 'workflow', true, true, false],
+		['n8n_chat', false, true, 'channel', true, true, false],
+		['slack', false, false, 'workflow', false, false, false],
+		['slack', false, false, 'workflow', true, true, false],
+		['slack', false, false, 'workflow', true, false, true],
+		['slack', false, false, 'channel', true, true, false],
+		['telegram', false, false, 'workflow', true, true, false],
+		['discord', false, false, 'channel', true, true, false],
+		['webhook', false, false, 'workflow', true, false, false],
 	] as const)(
-		'asks the requester before external review in %s (preview=%s, publishedChat=%s)',
-		async (integrationType, previewChat, publishedN8nChat) => {
-			const { service, tool, jobs, executions, loader, context, suspend, handler } = setup();
+		'asks the requester before review in %s (preview=%s, publishedChat=%s, method=%s, enabled=%s, background=%s, tool can suspend=%s)',
+		async (
+			integrationType,
+			previewChat,
+			publishedN8nChat,
+			method,
+			enabled,
+			background,
+			toolCanSuspend,
+		) => {
+			const { service, tool, jobs, executions, loader, context, suspend, handler, runtimeConfig } =
+				setup();
+			runtimeConfig.backgroundTasksEnabled = enabled;
 			Container.set(WorkflowRunner, mock<WorkflowRunner>());
 			const execute = vi
 				.spyOn(workflowTools, 'executeWorkflow')
 				.mockResolvedValue({ executionId: 'child', status: 'waiting' });
-			loader.loadWorkflow.mockResolvedValue(
-				mock<WorkflowEntity>({
-					id: 'decision',
-					nodes: [
-						{
-							id: 'trigger',
-							disabled: false,
-							name: 'Request from agent',
-							type: 'n8n-nodes-base.agentDecisionTrigger',
-							typeVersion: 1,
-							position: [0, 0],
-							parameters: {},
-						},
-					],
-					settings: {},
-				}),
-			);
+			const decisionWorkflow = mock<WorkflowEntity>({
+				id: 'decision',
+				nodes: [
+					{
+						id: 'trigger',
+						disabled: false,
+						name: 'Request from agent',
+						type: 'n8n-nodes-base.agentDecisionTrigger',
+						typeVersion: 1,
+						position: [0, 0],
+						parameters: {},
+					},
+				],
+				settings: {},
+			});
+			loader.loadWorkflow.mockResolvedValue(decisionWorkflow);
+			const channels = mock<AgentChannelHitlService>();
+			channels.prepareWorkflow.mockResolvedValue(decisionWorkflow);
+			Container.set(AgentChannelHitlService, channels);
+			const agentConfig: AgentJsonConfig =
+				method === 'workflow'
+					? configuration
+					: {
+							...configuration,
+							hitlConfigurations: [
+								{
+									id: 'review',
+									name: 'Channel approval',
+									method: 'channel',
+									channel: 'slack',
+									credentialId: 'credential',
+									recipient: { kind: 'user', id: 'U1' },
+								},
+							],
+						};
 			jobs.findWorkflowJobByExecutionId.mockResolvedValue(
 				mock<AgentBackgroundJob>({ id: 'job', status: 'running', workflowId: 'decision' }),
 			);
@@ -583,13 +660,13 @@ describe('Request from agent workflow approval', () => {
 				mock<IExecutionResponse>({ status: 'waiting' }),
 			);
 			const wrapped = service.wrap(
-				tool,
+				toolCanSuspend ? { ...tool, suspendSchema: z.unknown() } : tool,
 				{ type: 'configuration', configurationIds: ['review'] },
-				configuration,
+				agentConfig,
 				{
 					agentId: 'agent',
 					projectId: 'project',
-					published: publishedN8nChat,
+					published: !previewChat,
 					integrationType,
 					previewChat,
 					publishedN8nChat,
@@ -622,6 +699,7 @@ describe('Request from agent workflow approval', () => {
 			};
 			await wrapped.handler?.({}, initial);
 			expect(execute).not.toHaveBeenCalled();
+			expect(suspend.mock.calls[0][1].continuation).not.toHaveProperty('backgroundApproval');
 			expect(handler).not.toHaveBeenCalled();
 			expect(suspend.mock.calls[0][0]).toMatchObject({
 				type: 'approval',
@@ -637,6 +715,7 @@ describe('Request from agent workflow approval', () => {
 				},
 			);
 			const [waiting, options] = suspend.mock.calls[1];
+			expect(options.continuation.backgroundApproval).toBe(background ? true : undefined);
 			expect(execute.mock.calls[0][2].requester).toEqual({
 				id: 'original-author',
 				name: 'Alex Example',
@@ -655,9 +734,9 @@ describe('Request from agent workflow approval', () => {
 			expect(waiting).toEqual({
 				type: 'workflow_wait',
 				approval: true,
+				...(background ? { backgroundApproval: true } : {}),
 				displayName: undefined,
-				workflowId: 'decision',
-				workflowExecutionId: 'child',
+				...(method === 'workflow' ? { workflowId: 'decision', workflowExecutionId: 'child' } : {}),
 				title: 'Waiting for approval to run write.',
 				components: [
 					{ type: 'section', text: 'Update the selected record.' },

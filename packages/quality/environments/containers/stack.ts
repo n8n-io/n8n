@@ -66,6 +66,11 @@ export interface ReplaceN8NOptions {
 	env?: Record<string, string>;
 	/** Abort readiness polling immediately if the replacement container exits during startup. Off by default. */
 	abortOnContainerExit?: boolean;
+	/**
+	 * Keep the stack's `/opt/custom-certificates` bind mount on the replacement main.
+	 * Defaults to `true`. Set `false` to boot the replacement without custom CA certificates.
+	 */
+	mountCustomCaCerts?: boolean;
 }
 
 export interface N8NStack {
@@ -97,7 +102,7 @@ export interface N8NStack {
 	replaceN8N: (options: ReplaceN8NOptions) => Promise<void>;
 	/** The database engine v2 writes to. Present only when the stack runs engine v2. */
 	engineDatabase?: PostgresHelper;
-	/** Private-CA HTTPS target or TLS-re-signing reverse proxy. Present only when `tlsProxy` is enabled. */
+	/** Private-CA HTTPS target. Present only when `tlsProxy` is enabled. */
 	tlsProxy?: TlsProxyHelper;
 	/** Direct URLs to each main instance (bypasses load balancer). Index 0 = main-1, etc. */
 	mainUrls: string[];
@@ -939,12 +944,14 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 				);
 				if (current) {
 					await current.stop();
+					resources.untrackContainer(current);
 					const allIndex = containers.indexOf(current);
 					if (allIndex !== -1) containers.splice(allIndex, 1);
 					const n8nIndex = n8nContainers.indexOf(current);
 					if (n8nIndex !== -1) n8nContainers.splice(n8nIndex, 1);
 					storageContainers.delete(current);
 				}
+				const keepCustomCaCerts = options.mountCustomCaCerts ?? true;
 				const endAcquisition = resources.beginAcquisition();
 				const replacementDeadline = new StartupDeadline(startupDeadlineMs);
 				try {
@@ -978,12 +985,13 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 						userHomeHostDir,
 						// Keep the storage directory across the swap.
 						binaryDataHostDir,
-						customCertificatesHostDir,
-						customCaCerts,
+						customCertificatesHostDir: keepCustomCaCerts ? customCertificatesHostDir : undefined,
+						customCaCerts: keepCustomCaCerts ? customCaCerts : undefined,
 						user,
 						n8nContainer,
 						startupTimeoutMs,
 						abortOnContainerExit: options.abortOnContainerExit,
+						disableReuse: true,
 					});
 				} finally {
 					replacementDeadline.dispose();

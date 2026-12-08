@@ -109,6 +109,7 @@ async function onAgentConfigMutated(
 		id: target.agentId,
 		projectId: target.projectId,
 		...(target.name ? { name: target.name } : {}),
+		change: 'modified',
 	});
 	return { ...(target.name ? { agentName: target.name } : {}), projectId: target.projectId };
 }

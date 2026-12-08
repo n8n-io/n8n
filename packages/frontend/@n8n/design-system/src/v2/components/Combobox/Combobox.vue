@@ -58,6 +58,7 @@ const props = withDefaults(defineProps<ComboboxProps>(), {
 	clearable: false,
 	loading: false,
 	teleported: true,
+	resetSearchTermOnBlur: true,
 });
 
 const { t } = useI18n();
@@ -78,8 +79,6 @@ const anchorAttrs = computed(() =>
 const rootProps = useForwardPropsEmits(
 	reactivePick(
 		props,
-		'open',
-		'defaultOpen',
 		'disabled',
 		'required',
 		'multiple',
@@ -93,10 +92,13 @@ const rootProps = useForwardPropsEmits(
 
 const vnodeProps = getCurrentInstance()?.vnode.props ?? {};
 const isModelControlled = 'modelValue' in vnodeProps || 'model-value' in vnodeProps;
+const isOpenControlled = 'open' in vnodeProps;
 
 const internalValue = ref<ComboboxValue | ComboboxValue[] | undefined>(props.defaultValue);
+const internalOpen = ref(props.defaultOpen ?? false);
 
 const rootModelValue = computed(() => (isModelControlled ? props.modelValue : internalValue.value));
+const rootOpen = computed(() => (isOpenControlled ? props.open : internalOpen.value));
 
 const inputRef = useTemplateRef<
 	InstanceType<typeof ComboboxInput> | InstanceType<typeof TagsInputInput>
@@ -134,6 +136,13 @@ function onModelValueUpdate(value: ComboboxValue | ComboboxValue[] | undefined) 
 
 function onSearchTermUpdate(value: string) {
 	emit('update:searchTerm', value);
+}
+
+function onOpenUpdate(open: boolean) {
+	if (!isOpenControlled) {
+		internalOpen.value = open;
+	}
+	emit('update:open', open);
 }
 
 function setSelectedValue(value: ComboboxValue | ComboboxValue[] | undefined) {
@@ -337,6 +346,8 @@ function showClearButton(value: ComboboxValue | ComboboxValue[] | undefined): bo
 
 function onClear() {
 	setSelectedValue(props.multiple ? [] : undefined);
+	// Close the menu here. A bubbling Escape keydown also closes a parent dialog.
+	onOpenUpdate(false);
 
 	void nextTick(() => {
 		const element = getInputElement();
@@ -345,13 +356,58 @@ function onClear() {
 		}
 
 		element.value = '';
-		element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+		// Dispatch an InputEvent so reka-ui updates its internal search term state.
+		element.dispatchEvent(new InputEvent('input', { bubbles: true, data: null }));
+		// openOnFocus opens the menu when focus moves to the input. Close it again.
 		element.focus();
+		onOpenUpdate(false);
 	});
 }
 
 function onTagsUpdate(value: TagsInputValue[]) {
 	setSelectedValue(value.filter((tag): tag is string => typeof tag === 'string'));
+}
+
+// Single selection writes the chosen label into the input. Select that label on
+// focus so the next key replaces it and starts a search. Leave any other text
+// in place. Selecting a preserved search query would replace it on the next key.
+// The click that focuses the field places a caret on mouseup, which would clear
+// the label selection. Skip that mouseup. A later click can place the caret.
+let keepLabelSelection = false;
+
+function showsCommittedLabel(value: string): boolean {
+	const label = getDisplayValue(rootModelValue.value);
+	return label.length > 0 && value === label;
+}
+
+function onInputMouseDown(event: MouseEvent) {
+	const target = event.target;
+	keepLabelSelection =
+		target instanceof HTMLInputElement &&
+		document.activeElement !== target &&
+		showsCommittedLabel(target.value);
+}
+
+function onInputFocus(event: FocusEvent) {
+	const target = event.target;
+	if (!(target instanceof HTMLInputElement) || !showsCommittedLabel(target.value)) {
+		return;
+	}
+
+	target.select();
+}
+
+function onInputMouseUp(event: MouseEvent) {
+	if (!keepLabelSelection) {
+		return;
+	}
+
+	keepLabelSelection = false;
+	event.preventDefault();
+}
+
+function onInputBlur() {
+	keepLabelSelection = false;
 }
 </script>
 
@@ -362,9 +418,10 @@ function onTagsUpdate(value: TagsInputValue[]) {
 		v-bind="rootProps"
 		:model-value="rootModelValue"
 		:default-value="isModelControlled ? props.defaultValue : undefined"
+		:open="rootOpen"
 		:open-on-focus="true"
 		@update:model-value="onModelValueUpdate"
-		@update:open="emit('update:open', $event)"
+		@update:open="onOpenUpdate"
 		@highlight="emit('highlight', $event)"
 	>
 		<ComboboxAnchor
@@ -443,6 +500,10 @@ function onTagsUpdate(value: TagsInputValue[]) {
 				:auto-focus="props.autoFocus"
 				:display-value="getDisplayValue"
 				v-bind="inputAttrs"
+				@mousedown="onInputMouseDown"
+				@focus="onInputFocus"
+				@mouseup="onInputMouseUp"
+				@blur="onInputBlur"
 				@update:model-value="onSearchTermUpdate"
 			/>
 
@@ -566,6 +627,10 @@ function onTagsUpdate(value: TagsInputValue[]) {
 	color: var(--input--color--text);
 
 	@include focus.focus-within-ring;
+
+	&:has(input[aria-invalid='true']) {
+		@include input-mixin.invalid-variables;
+	}
 
 	&:not([data-disabled]):hover:not(:focus-within):not(:has(.clearButton:hover)) {
 		cursor: text;

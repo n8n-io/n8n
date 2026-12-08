@@ -84,6 +84,20 @@ export class KnowledgeCollectionFileRepository {
 	}
 
 	/**
+	 * Returns one entry for each file in the collection. Each entry tells where the
+	 * file content is (`db`, `fs`, `s3` or `az`) and its key there.
+	 */
+	async findStorageReferencesByCollectionId(
+		collectionId: string,
+		ctx: OperationContext,
+	): Promise<KnowledgeFileStorageReference[]> {
+		return await this.table.managerFor(ctx).find(KnowledgeFile, {
+			select: { storedAt: true, storageKey: true },
+			where: { knowledgeCollectionId: collectionId },
+		});
+	}
+
+	/**
 	 * Returns one entry for each file in the collections that the project owns.
 	 * Each entry tells where the file content is (`db`, `fs`, `s3` or `az`) and its key there.
 	 */

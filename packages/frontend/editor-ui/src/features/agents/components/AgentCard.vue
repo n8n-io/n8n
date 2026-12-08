@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, ref, useId, watch } from 'vue';
 import dateformat from 'dateformat';
 import {
-	N8nActionToggle,
+	N8nActionDropdown,
 	N8nBadge,
 	N8nCard,
 	N8nIcon,
 	N8nIconButton,
 	N8nText,
 	N8nTooltip,
+	type ActionDropdownItem,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
@@ -23,12 +24,12 @@ import { useAgentArchive } from '../composables/useAgentArchive';
 import { useAgentConfirmationModal } from '../composables/useAgentConfirmationModal';
 import { useAgentPermissions } from '../composables/useAgentPermissions';
 import { useAgentPublish } from '../composables/useAgentPublish';
+import { useTalkToAgent } from '../composables/useTalkToAgent';
 import { removeProjectAgentFromListCache } from '../composables/useProjectAgentsList';
 import type { AgentListItem } from '../agent.types';
 import type { AgentResource } from '../types';
 import { hasAgentUnpublishedChanges } from '../utils/agentPublication';
 import { useFavoritesStore } from '@/app/stores/favorites.store';
-import type { ActionToggleItem } from '@n8n/design-system/components/N8nActionToggle/ActionToggle.types';
 
 const props = defineProps<{
 	agent: AgentListItem;
@@ -56,10 +57,21 @@ const mcpStore = useMCPStore();
 const mcp = useMcp();
 const { openAgentConfirmationModal } = useAgentConfirmationModal();
 const { publish, unpublish } = useAgentPublish();
-const { archive, unarchive } = useAgentArchive();
-const { canCreate, canUpdate, canDelete, canPublish, canUnpublish } = useAgentPermissions(
-	() => props.projectId,
+const { isTalkToAgentEnabled, agentChatHref } = useTalkToAgent();
+
+// The chat page only serves agents whose published version includes Chat; the list says so.
+const isTalkToAgentDisabled = computed(() => props.agent.publishedIncludesN8nChat !== true);
+const talkToAgentLabel = computed(() =>
+	locale.baseText(
+		isTalkToAgentDisabled.value
+			? 'agents.list.actions.talkToAgent.unavailable'
+			: 'agents.list.actions.talkToAgent',
+	),
 );
+const talkToAgentHintId = useId();
+const { archive, unarchive } = useAgentArchive();
+const { canCreate, canUpdate, canDelete, canPublish, canUnpublish, canExecute } =
+	useAgentPermissions(() => props.projectId);
 
 const isPublished = computed(() => props.agent.activeVersionId !== null);
 
@@ -90,25 +102,25 @@ const showMcpIndicator = computed(
 const favoriteStore = useFavoritesStore();
 const isFavorite = computed(() => favoriteStore.isFavorite(props.agent.id, 'agent'));
 
-const archiveActions = computed((): ActionToggleItem[] => {
+const archiveActions = computed((): Array<ActionDropdownItem<string>> => {
 	if (!canDelete.value) return [];
 	if (!props.agent.isArchived) {
-		return [{ value: 'archive', label: locale.baseText('menuActions.archive'), divided: true }];
+		return [{ id: 'archive', label: locale.baseText('menuActions.archive'), divided: true }];
 	}
 	return [
 		{
-			value: 'delete',
+			id: 'delete',
 			label: locale.baseText('agents.list.actions.delete'),
 			divided: true,
-			destructive: true,
+			variant: 'destructive',
 		},
-		{ value: 'unarchive', label: locale.baseText('menuActions.unarchive') },
+		{ id: 'unarchive', label: locale.baseText('menuActions.unarchive') },
 	];
 });
 
 const favoriteAction = computed(
-	(): ActionToggleItem => ({
-		value: 'toggleFavorite',
+	(): ActionDropdownItem<string> => ({
+		id: 'toggleFavorite',
 		label: locale.baseText(isFavorite.value ? 'favorites.remove' : 'favorites.add'),
 	}),
 );
@@ -117,10 +129,10 @@ const actions = computed(() => {
 	// An archived agent is read-only. Offer only the favorite and archive actions.
 	if (props.agent.isArchived) return [favoriteAction.value, ...archiveActions.value];
 
-	const items: ActionToggleItem[] = [];
+	const items: Array<ActionDropdownItem<string>> = [];
 
 	if (canUpdate.value && settingsStore.isFoldersFeatureEnabled) {
-		items.push({ value: 'move', label: locale.baseText('agents.folders.move') });
+		items.push({ id: 'move', label: locale.baseText('agents.folders.move') });
 	}
 
 	items.push({
@@ -130,26 +142,26 @@ const actions = computed(() => {
 
 	if (canCreate.value) {
 		items.push({
-			value: 'duplicate',
+			id: 'duplicate',
 			label: locale.baseText('agents.list.actions.duplicate'),
 		});
 	}
 
 	if (isPublished.value && canUnpublish.value) {
 		items.push({
-			value: 'unpublish',
+			id: 'unpublish',
 			label: locale.baseText('agents.list.actions.unpublish'),
 		});
 	} else if (!isPublished.value && canPublish.value) {
 		items.push({
-			value: 'publish',
+			id: 'publish',
 			label: locale.baseText('agents.list.actions.publish'),
 		});
 	}
 
 	if (isMcpEnabled.value && canUpdate.value) {
 		items.push({
-			value: 'toggleMCPAccess',
+			id: 'toggleMCPAccess',
 			label: locale.baseText(
 				isAvailableInMCP.value
 					? 'agents.list.actions.disableMCPAccess'
@@ -307,6 +319,30 @@ async function toggleMCPAccess(enabled: boolean) {
 					:data-state="hasUnpublishedChanges ? 'changes-to-publish' : 'published'"
 					data-test-id="agent-card-publish-indicator"
 				/>
+				<!-- The chat page lists the agents the user may execute. -->
+				<template v-if="isTalkToAgentEnabled && canExecute && isPublished && !agent.isArchived">
+					<N8nTooltip as-child :content="talkToAgentLabel">
+						<!--
+						A link to the chat page while it is available; otherwise a focusable disabled
+						button, so keyboard and screen reader users get the reason too.
+					-->
+						<N8nIconButton
+							icon="message-circle"
+							variant="ghost"
+							size="medium"
+							:href="isTalkToAgentDisabled ? undefined : agentChatHref(agent.id)"
+							:target="isTalkToAgentDisabled ? undefined : '_blank'"
+							:disabled="isTalkToAgentDisabled"
+							focusable-when-disabled
+							:aria-label="locale.baseText('agents.list.actions.talkToAgent')"
+							:aria-describedby="isTalkToAgentDisabled ? talkToAgentHintId : undefined"
+							data-test-id="agent-card-talk-to-agent"
+						/>
+					</N8nTooltip>
+					<span v-if="isTalkToAgentDisabled" :id="talkToAgentHintId" :class="$style.srOnly">
+						{{ talkToAgentLabel }}
+					</span>
+				</template>
 				<N8nTooltip
 					v-if="!agent.isArchived"
 					:content="locale.baseText('agents.list.actions.newTest')"
@@ -320,13 +356,14 @@ async function toggleMCPAccess(enabled: boolean) {
 						@click="emit('new-chat', agent.id, projectId)"
 					/>
 				</N8nTooltip>
-				<N8nActionToggle
-					v-if="showActions"
-					:actions="actions"
-					theme="dark"
-					data-test-id="agent-card-actions"
-					@action="onAction"
-				/>
+				<span v-if="showActions" data-test-id="agent-card-actions">
+					<N8nActionDropdown
+						:items="actions"
+						placement="bottom-end"
+						:modal="false"
+						@select="onAction"
+					/>
+				</span>
 			</div>
 		</template>
 	</N8nCard>
@@ -334,6 +371,15 @@ async function toggleMCPAccess(enabled: boolean) {
 
 <style lang="scss" module>
 @use '@n8n/design-system/css/mixins/breakpoints';
+
+.srOnly {
+	position: absolute;
+	inline-size: 1px;
+	block-size: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
 
 .cardLink {
 	cursor: pointer;

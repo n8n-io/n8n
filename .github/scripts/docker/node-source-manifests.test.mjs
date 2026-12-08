@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { parse } from 'yaml';
 
@@ -25,7 +27,7 @@ function context(overrides = {}) {
 		'github.repository_owner': 'n8n-io',
 		'matrix.image.repo': 'node-patched',
 		'env.REPO': 'node-patched',
-		'env.NODE_VERSION': '26.13.0',
+		'env.TAG_VERSION': '26.13.0',
 		'github.sha': 'commit',
 		'github.run_id': '100',
 		'github.run_attempt': '2',
@@ -48,11 +50,13 @@ function buildImages(values) {
 		);
 }
 
-function publish({ missingImage = '', previousExecution, failedBuild } = {}) {
-	const values = context();
+function publish({ missingImage = '', previousExecution, failedBuild, tagVersion } = {}) {
+	const values = context(tagVersion && { 'env.TAG_VERSION': tagVersion });
 	const images = new Map();
 	if (previousExecution) {
-		for (const { tag } of buildImages(context(previousExecution))) images.set(tag, 'previous');
+		for (const { tag } of buildImages(context({ ...values, ...previousExecution }))) {
+			images.set(tag, 'previous');
+		}
 	}
 	for (const { tag, arch, stage } of buildImages(values)) {
 		if (failedBuild?.arch === arch && failedBuild.stage === stage) continue;
@@ -93,7 +97,7 @@ ${render(manifestStep.run, values)}`,
 			encoding: 'utf8',
 			env: {
 				...process.env,
-				NODE_VERSION: values['env.NODE_VERSION'],
+				TAG_VERSION: values['env.TAG_VERSION'],
 				STAGING_TAG: values['env.STAGING_TAG'],
 				IMAGES: [...images].map(([tag, generation]) => `${tag} ${generation}`).join('\n'),
 			},
@@ -141,6 +145,45 @@ describe('Node source image manifests', () => {
 			`${repository}:26.13.0-commit-dev`,
 		]);
 		assert.deepEqual(createdTags.sort(), expectedTags.sort());
+	});
+
+	it('publishes separate Debian tags in both registries', (t) => {
+		const directory = mkdtempSync(join(tmpdir(), 'node-source-matrix-'));
+		t.after(() => rmSync(directory, { recursive: true, force: true }));
+		const outputFile = join(directory, 'output');
+		const matrixStep = workflow.jobs.prepare.steps.find((step) => step.id === 'images');
+		const matrix = spawnSync('bash', ['-c', matrixStep.run], {
+			encoding: 'utf8',
+			env: {
+				...process.env,
+				GITHUB_OUTPUT: outputFile,
+				NODE_PC: 'false',
+				NODE_PATCHED_24: 'false',
+				NODE_PATCHED_26: 'true',
+				NODE_PATCHED_26_DEBIAN: 'true',
+			},
+		});
+		assert.equal(matrix.status, 0, matrix.stderr);
+		const outputText = readFileSync(outputFile, 'utf8');
+		const output = outputText.match(/^images=(.+)$/m);
+		assert.ok(output, outputText);
+		const images = JSON.parse(output[1]);
+		const debian = images.find((image) => image.target === 'node-patched-26-debian');
+		const alpine = images.find((image) => image.target === 'node-patched-26');
+		assert.ok(debian);
+		assert.ok(alpine);
+		assert.notEqual(debian.tagSuffix, alpine.tagSuffix);
+		const tagVersion = `26.13.0${debian.tagSuffix ?? ''}`;
+		const result = publish({ tagVersion });
+		assert.equal(result.status, 0, result.stderr);
+		const createdTags = result.stdout.match(/^create .*$/gm);
+		assert.deepEqual(
+			createdTags,
+			repositories.flatMap((repository) => [
+				`create ${repository}:26.13.0-debian-dev`,
+				`create ${repository}:26.13.0-debian-commit-dev`,
+			]),
+		);
 	});
 
 	it('restricts the workflow to n8n-io/n8n and skips downstream jobs when prepare is skipped', () => {

@@ -3,7 +3,6 @@ import type { WorkflowJSON } from '@n8n/workflow-sdk';
 import {
 	computeChangedNodeNames,
 	downgradeUnchangedNodeBlockers,
-	restoreAutoAttachedCredentials,
 	findChangedNodeSettings,
 } from '../workflow-node-diff';
 import type { ValidationWarning } from '../workflow-validation-warnings';
@@ -696,8 +695,8 @@ describe('downgradeUnchangedNodeBlockers', () => {
 			parameterPath: 'model',
 			severity: 'error',
 		};
-		const severityFor = (built: WorkflowJSON, authored?: WorkflowJSON) =>
-			downgradeUnchangedNodeBlockers([chatModelWarning], built, saved, authored)[0].severity;
+		const severityFor = (built: WorkflowJSON) =>
+			downgradeUnchangedNodeBlockers([chatModelWarning], built, saved)[0].severity;
 
 		it('downgrades the finding on an unchanged node', () => {
 			const [result] = downgradeUnchangedNodeBlockers(
@@ -724,18 +723,7 @@ describe('downgradeUnchangedNodeBlockers', () => {
 			const built = makeWorkflow([
 				chatModel({ model: 'gpt-4o-mini' }, { openAiApi: { id: 'new-cred', name: 'New OpenAI' } }),
 			]);
-			expect(severityFor(built, built)).toBe('error');
-		});
-
-		it('downgrades the finding when only credential resolution changed the credential', () => {
-			const authored = makeWorkflow([chatModel({ model: 'gpt-4o-mini' })]);
-			const built = makeWorkflow([
-				chatModel(
-					{ model: 'gpt-4o-mini' },
-					{ openAiApi: { id: null, name: 'Gateway credits', __aiGatewayManaged: true } },
-				),
-			]);
-			expect(severityFor(built, authored)).toBe('informational');
+			expect(severityFor(built)).toBe('error');
 		});
 
 		describe('when the chat model feeds agents', () => {
@@ -775,6 +763,25 @@ describe('downgradeUnchangedNodeBlockers', () => {
 			});
 		});
 
+		it('downgrades a temperature finding when resolution attached a credential', () => {
+			const temperatureWarning: ValidationWarning = {
+				...chatModelWarning,
+				message: 'OpenAI Chat Model: Model "gpt-4o-mini" does not accept temperature.',
+				parameterPath: 'options.temperature',
+			};
+			const node = { model: 'gpt-4o-mini', options: { temperature: 0.7 } };
+			const savedWithTemperature = makeWorkflow([chatModel(node, {})]);
+			const built = makeWorkflow([
+				chatModel(node, { openAiApi: { id: 'cred-2', name: 'Other OpenAI' } }),
+			]);
+			const [result] = downgradeUnchangedNodeBlockers(
+				[temperatureWarning],
+				built,
+				savedWithTemperature,
+			);
+			expect(result.severity).toBe('informational');
+		});
+
 		it('keeps the finding blocking without a parameter path', () => {
 			const built = makeWorkflow([chatModel({ model: 'gpt-4o-mini' })]);
 			const [result] = downgradeUnchangedNodeBlockers(
@@ -783,61 +790,6 @@ describe('downgradeUnchangedNodeBlockers', () => {
 				saved,
 			);
 			expect(result.severity).toBe('error');
-		});
-	});
-});
-
-describe('restoreAutoAttachedCredentials', () => {
-	const savedCredentials = { openAiApi: { id: 'cred-1', name: 'My OpenAI' } };
-	const gatewayCredentials = {
-		openAiApi: { id: null, name: 'Gateway credits', __aiGatewayManaged: true },
-	};
-	const chatModel = (credentials: NodeJSON['credentials']) =>
-		makeNode({
-			id: 'cm-1',
-			name: 'OpenAI Chat Model',
-			type: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
-			parameters: { model: 'gpt-4o-mini', options: { temperature: 0.7 } },
-			credentials,
-		});
-	const finding = (parameterPath: string): ValidationWarning => ({
-		code: 'chat_model_validation',
-		message: 'OpenAI Chat Model: finding',
-		nodeName: 'OpenAI Chat Model',
-		parameterPath,
-		severity: 'error',
-	});
-	const restore = (parameterPath: string) => {
-		const workflow = makeWorkflow([chatModel(gatewayCredentials)]);
-		const authoredWorkflow = makeWorkflow([chatModel(savedCredentials)]);
-		const savedWorkflow = makeWorkflow([chatModel(savedCredentials)]);
-		const findings = [finding(parameterPath)];
-		const restored = restoreAutoAttachedCredentials({
-			workflow,
-			authoredWorkflow,
-			savedWorkflow,
-			findings,
-			downgraded: downgradeUnchangedNodeBlockers(
-				findings,
-				workflow,
-				savedWorkflow,
-				authoredWorkflow,
-			),
-		});
-		return { restored, credentials: workflow.nodes[0].credentials };
-	};
-
-	it('gives back the saved credentials when the credential cannot reach the model', () => {
-		expect(restore('model')).toEqual({
-			restored: ['OpenAI Chat Model'],
-			credentials: savedCredentials,
-		});
-	});
-
-	it('keeps the attached credentials when the finding is about a parameter the model rejects', () => {
-		expect(restore('options.temperature')).toEqual({
-			restored: [],
-			credentials: gatewayCredentials,
 		});
 	});
 });

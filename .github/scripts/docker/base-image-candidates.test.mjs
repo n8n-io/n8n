@@ -23,7 +23,11 @@ import {
 	renderSummary,
 	seenDigests,
 	summarizeReport,
-	withGated,
+	FALLBACK_STATUSES,
+	notPinnedReason,
+	withNotPinned,
+	distroOf,
+	scanProblem,
 } from './base-image-candidates.mjs';
 
 const digest = (char) => `sha256:${char.repeat(64)}`;
@@ -77,6 +81,54 @@ describe('readPin', () => {
 	it('reads every source from the bake file', () => {
 		const hcl = readFileSync(new URL('../../../docker/docker-bake.hcl', import.meta.url), 'utf8');
 		for (const name of SOURCES) assert.equal(readPin(hcl, name).name, name);
+	});
+});
+
+describe('distroOf', () => {
+	const at = `@sha256:${'a'.repeat(64)}`;
+
+	it('reads the Alpine version', () => {
+		assert.equal(distroOf(`dhi.io/node:26.13.1-alpine3.24-dev${at}`), 'alpine/3.24');
+		assert.equal(distroOf(`python:3.13.18-alpine3.24${at}`), 'alpine/3.24');
+		assert.equal(distroOf('node:26.13.1-alpine3.24'), 'alpine/3.24');
+	});
+
+	it('reads the Debian version from the number or the code name', () => {
+		assert.equal(distroOf(`dhi.io/node:26.13.1-debian13-dev${at}`), 'debian/13');
+		assert.equal(distroOf(`gcr.io/distroless/cc-debian13:latest${at}`), 'debian/13');
+		assert.equal(distroOf(`python:3.13.18-slim-trixie${at}`), 'debian/13');
+		assert.equal(distroOf(`node:26.13.1-trixie-slim${at}`), 'debian/13');
+		assert.equal(distroOf('python:3.12-slim-bookworm'), 'debian/12');
+	});
+
+	it('gives no distro when the name does not tell the OS', () => {
+		const sha = '5a2083cbed85fb0715f7adbf1b8f855848057f29';
+		assert.equal(distroOf(`n8nio/base:26.13.1-${sha}${at}`), null);
+		assert.equal(distroOf(`n8nio/base:26.13.1-debian-${sha}${at}`), null);
+		assert.equal(distroOf('n8nio/n8n:3.5.4'), null);
+	});
+});
+
+describe('scanProblem', () => {
+	const report = (family, packages) => ({
+		Metadata: family === undefined ? {} : { OS: { Family: family, Name: '3.24' } },
+		Results:
+			packages === undefined
+				? []
+				: [{ Packages: Array.from({ length: packages }, (_, i) => ({ Name: `p${i}` })) }],
+	});
+
+	it('accepts a scan that read the OS packages, also without a finding', () => {
+		assert.equal(scanProblem(report('alpine', 48)), null);
+	});
+
+	it('rejects a scan without an OS, as Trivy gives for the DHI Alpine os-release', () => {
+		assert.equal(scanProblem(report('none')), 'Trivy detected no OS');
+		assert.equal(scanProblem(report(undefined)), 'Trivy detected no OS');
+	});
+
+	it('rejects a scan that read no OS package', () => {
+		assert.equal(scanProblem(report('alpine', 0)), 'Trivy read no alpine package');
 	});
 });
 
@@ -430,6 +482,26 @@ describe('applyGate', () => {
 		assert.equal(result.gateSkipped, false);
 	});
 
+	it('turns auto-merge off for a publish time from the DHI log', () => {
+		const result = applyGate(
+			candidate(),
+			{ ...publisher(hoursAgo(48)), timeSource: 'dhi-log' },
+			{ now, skipGate: false },
+		);
+		assert.equal(result.status, 'ready');
+		assert.equal(result.autoMerge, false);
+		assert.equal(result.group, 'review');
+	});
+
+	it('keeps a digest with a DHI log time younger than 24 hours in the gate', () => {
+		const result = applyGate(
+			candidate(),
+			{ ...publisher(hoursAgo(5)), timeSource: 'dhi-log' },
+			{ now, skipGate: false },
+		);
+		assert.equal(result.status, 'in-24h-gate');
+	});
+
 	it('turns auto-merge off for a digest that adds a package', () => {
 		const result = applyGate(candidate(['curl']), publisher(hoursAgo(48)), {
 			now,
@@ -471,7 +543,7 @@ describe('seenDigests', () => {
 			{
 				source: 'DHI_REF',
 				newest: `${tag}@${digest('b')}`,
-				gated: { newest: `${tag}@${digest('c')}` },
+				notPinned: { newest: `${tag}@${digest('c')}` },
 			},
 			{ source: 'NODE_VERSION', newest: '26.13.0' },
 			{ source: 'DEBIAN_DHI_REF', newest: `dhi.io/node:26.13.1-debian13-dev@${digest('d')}` },
@@ -519,24 +591,59 @@ describe('pickFallback', () => {
 	});
 });
 
-describe('withGated', () => {
+describe('withNotPinned', () => {
+	const tag = 'dhi.io/node:26.13.1-alpine3.24-dev';
+	const earlier = { source: 'DHI_REF', status: 'ready', newest: `${tag}@${digest('b')}` };
+
 	it('keeps the newest digest that is in the gate on the result', () => {
-		const tag = 'dhi.io/node:26.13.1-alpine3.24-dev';
-		const result = withGated(
-			{ source: 'DHI_REF', status: 'ready', newest: `${tag}@${digest('b')}` },
-			{
-				source: 'DHI_REF',
-				status: 'in-24h-gate',
-				newest: `${tag}@${digest('c')}`,
-				publisher: { publishedAt: '2026-12-01T20:00:00.000Z' },
-			},
-		);
+		const result = withNotPinned(earlier, {
+			source: 'DHI_REF',
+			status: 'in-24h-gate',
+			newest: `${tag}@${digest('c')}`,
+			publisher: { verified: true, publishedAt: '2026-12-01T20:00:00.000Z' },
+		});
 		assert.equal(result.status, 'ready');
 		assert.equal(result.newest, `${tag}@${digest('b')}`);
-		assert.deepEqual(result.gated, {
+		assert.deepEqual(result.notPinned, {
 			newest: `${tag}@${digest('c')}`,
+			status: 'in-24h-gate',
 			publishedAt: '2026-12-01T20:00:00.000Z',
+			error: null,
 		});
+	});
+
+	it('keeps the error of a newest digest that failed the publisher check', () => {
+		const result = withNotPinned(earlier, {
+			source: 'DHI_REF',
+			status: 'unverified',
+			newest: `${tag}@${digest('c')}`,
+			publisher: { verified: false, publishedAt: null, error: 'no signatures found' },
+		});
+		assert.equal(result.notPinned.status, 'unverified');
+		assert.equal(result.notPinned.error, 'no signatures found');
+		assert.equal(result.notPinned.publishedAt, null);
+	});
+});
+
+describe('notPinnedReason', () => {
+	it('names why the run did not pin the newest digest', () => {
+		assert.equal(
+			notPinnedReason({ status: 'in-24h-gate', publishedAt: '2026-12-01T20:00:00.000Z' }),
+			'is less than 24 hours old (published 2026-12-01T20:00:00.000Z)',
+		);
+		assert.equal(
+			notPinnedReason({ status: 'unverified', error: 'no signatures found' }),
+			'failed the publisher check (no signatures found)',
+		);
+		assert.equal(
+			notPinnedReason({ status: 'unverified', error: null }),
+			'failed the publisher check',
+		);
+		assert.equal(notPinnedReason({ status: 'no-publish-time' }), 'has no publish time');
+	});
+
+	it('covers each status that gets a fallback', () => {
+		assert.deepEqual(FALLBACK_STATUSES, ['in-24h-gate', 'unverified', 'no-publish-time']);
 	});
 });
 
@@ -571,17 +678,17 @@ describe('renderSummary', () => {
 		assert.match(summary, /\| `DHI_REF` \| current \| - \| - \| - \| - \| - \| - \| - \|/);
 	});
 
-	it('lists the newest digests that are in the gate', () => {
-		const gated = `dhi.io/node:26.13.1-alpine3.24-dev@${digest('c')}`;
+	it('lists the newest digests that the run did not pin', () => {
+		const newest = `dhi.io/node:26.13.1-alpine3.24-dev@${digest('c')}`;
 		const result = {
 			...evaluateSource(pin, digest('a'), []),
-			gated: { newest: gated, publishedAt: '2026-12-01T20:00:00.000Z' },
+			notPinned: { newest, status: 'unverified', publishedAt: null, error: 'no signatures found' },
 		};
 		const summary = renderSummary([result]);
 		assert.match(summary, /### Earlier digests/);
 		assert.ok(
 			summary.includes(
-				`- \`DHI_REF\`: the newest digest \`${gated}\` is in the 24-hour gate (published 2026-12-01T20:00:00.000Z).`,
+				`- \`DHI_REF\`: the newest digest \`${newest}\` failed the publisher check (no signatures found).`,
 			),
 		);
 		assert.doesNotMatch(renderSummary([evaluateSource(pin, digest('a'), [])]), /Earlier digests/);

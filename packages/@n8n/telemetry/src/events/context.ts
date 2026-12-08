@@ -1,8 +1,11 @@
 import {
+	RECOMMENDED_SKILLS_VARIANTS,
 	SKILL_LINK_REVIEW_REASONS,
 	SKILL_SCAN_RULES,
 	SKILL_SOURCE_REASONS,
 	skillScopeSchema,
+	skillNavigationSourceSchema,
+	skillAddEntryPointSchema,
 } from '@n8n/api-types';
 import { z } from 'zod/v4';
 
@@ -56,6 +59,38 @@ const workflowMentionCount = z
 		'Workflows that the skill mentions as `n8n://workflow/` links, in SKILL.md and in its reference files. Each workflow counts once',
 	);
 
+const recommendedSkillsVariant = z
+	.enum([RECOMMENDED_SKILLS_VARIANTS.variant, RECOMMENDED_SKILLS_VARIANTS.discovery])
+	.describe(
+		'Assigned treatment for recommended skills. Only recommended_skills_and_discovery includes Discover.',
+	);
+
+const skillAttribution = {
+	variant: recommendedSkillsVariant.optional(),
+	'$feature/143_recommended_skills': recommendedSkillsVariant.optional(),
+	navigation_source: z
+		.enum(skillNavigationSourceSchema.options)
+		.optional()
+		.describe(
+			'The entry point that opened Skills or the Agent picker. Direct links have no known origin.',
+		),
+	flow_id: z
+		.uuid()
+		.optional()
+		.describe(
+			'One Skills page visit or Agent picker session. Joins browsing, add starts and committed results.',
+		),
+	add_entry_point: z
+		.enum(skillAddEntryPointSchema.options)
+		.optional()
+		.describe('The surface where the user started this add flow.'),
+	catalog_skill_id: z
+		.string()
+		.optional()
+		.describe('The curated catalog ID, never a user-entered URL or skill name.'),
+	recommended_skill_id: z.enum(['humanizer', 'cold-email', 'research']).optional(),
+};
+
 const skillProjectId = z
 	.string()
 	.optional()
@@ -66,16 +101,16 @@ const skillProjectId = z
  * package import reports no skill telemetry.
  */
 const skillSource = z
-	.enum(['ui', 'agent', 'mcp', 'assistant', 'github'])
+	.enum(['ui', 'agent', 'mcp', 'assistant', 'github', 'api'])
 	.describe(
-		'`ui` is the Skills settings page. `agent` is the agent builder: a person in its skill modal, or n8n Assistant when it builds the agent. `mcp` is an MCP client. `assistant` is n8n Assistant outside the agent builder. `github` is Skill Sync from a GitHub source',
+		'`ui` is the Skills settings page. `agent` is the agent builder: a person in its skill modal, or n8n Assistant when it builds the agent. `mcp` is an MCP client. `assistant` is n8n Assistant outside the agent builder. `github` is Skill Sync from a GitHub source. `api` is the public API',
 	);
 
 /** Whether a person or an assistant wrote the text. */
 const skillMethod = z
-	.enum(['manual', 'upload', 'ai', 'sync'])
+	.enum(['manual', 'upload', 'ai', 'sync', 'api'])
 	.describe(
-		'`manual` is text typed in the skill modal. `upload` is a SKILL.md file or folder parsed in the browser. `ai` is text that n8n Assistant or an MCP client wrote. `sync` is a skill that Skill Sync imported from a source. Count only `manual` and `upload` for the skills people write by hand',
+		'`manual` is text typed in the skill modal. `upload` is a SKILL.md file or folder parsed in the browser. `ai` is text that n8n Assistant or an MCP client wrote. `sync` is a skill that Skill Sync imported from a source. `api` is text sent through the public API, whose author is unknown. Count only `manual` and `upload` for the skills people write by hand',
 	);
 
 /** The type of a Skill Sync source. */
@@ -132,12 +167,6 @@ const emptyPreferencesNoteVariant = z
 	.enum(['control', 'variant'])
 	.describe(
 		'Variant of the 147_assistant_empty_preferences_note feature flag. Only the treatment adds the note',
-	);
-
-const recommendedSkillsVariant = z
-	.enum(['variant'])
-	.describe(
-		'Variant of the 143_recommended_skills feature flag. Only the treatment shows the cards',
 	);
 
 const recommendedSkillsEntryPoint = z
@@ -417,9 +446,40 @@ export const CONTEXT_TELEMETRY = defineTelemetryEvents({
 		description:
 			'A user opened the Skills page in the Context settings area. Fires on every visit, so it counts how often the page is used, also when the user changes nothing.',
 		properties: z.object({
+			...skillAttribution,
+			view: z.enum(['installed', 'discover', 'detail']).optional(),
 			count: z
 				.number()
 				.describe('Skills the user can see in total, not the number the first page showed'),
+		}),
+	},
+	USER_VIEWED_SKILL_CATALOG: {
+		name: 'User viewed skill catalog',
+		description:
+			'The Discover skill list became visible. Search, filter changes and source refreshes do not count as another view.',
+		properties: z.object({
+			...skillAttribution,
+			catalog_version: z.string().describe('The review date of the bundled catalog.'),
+		}),
+	},
+	USER_VIEWED_CATALOG_SKILL: {
+		name: 'User viewed catalog skill',
+		description:
+			'A user opened a catalog detail page, including through a direct link. This does not mean its remote files loaded.',
+		properties: z.object({
+			...skillAttribution,
+			catalog_skill_id: z.string(),
+			category: z.enum(['build', 'improve', 'agents', 'data', 'writing', 'design']),
+			opened_from: z.enum(['browse', 'search', 'direct']),
+		}),
+	},
+	USER_STARTED_ADDING_SKILL: {
+		name: 'User started adding skill',
+		description:
+			'A user started a skill creation or GitHub import flow. Opening the Agent picker or recommended cards alone does not count. A cancelled flow has no committed result.',
+		properties: z.object({
+			...skillAttribution,
+			add_entry_point: z.enum(skillAddEntryPointSchema.options),
 		}),
 	},
 	USER_OPENED_SKILL: {
@@ -471,8 +531,9 @@ export const CONTEXT_TELEMETRY = defineTelemetryEvents({
 	USER_CREATED_SKILL: {
 		name: 'User created skill',
 		description:
-			'A skill was created from the settings page, the agent builder, n8n Assistant or an MCP client. Fires once the create commits. A copy that the server makes on its own, such as the data migration or an agent duplicate, reports nothing. `workflow_mention_count` is present only when the workflows in skills flag is on.',
+			'A skill was created from the settings page, the agent builder, n8n Assistant, an MCP client or the public API. Fires once the create commits. A copy that the server makes on its own, such as the data migration or an agent duplicate, reports nothing. `workflow_mention_count` is present only when the workflows in skills flag is on.',
 		properties: z.object({
+			...skillAttribution,
 			user_id: userId,
 			skill_id: skillId,
 			scope: skillScope,
@@ -591,6 +652,7 @@ export const CONTEXT_TELEMETRY = defineTelemetryEvents({
 		description:
 			'A user connected a source, such as a GitHub repository, to sync skills into one scope. Fires once per connect request, also when it fails, with the reason code. Also fires as a failure when reading the link for the picker fails or finds the source already connected (`duplicate_result: blocked`). The skills it imported are reported by `User imported skills from source`.',
 		properties: z.object({
+			...skillAttribution,
 			user_id: userId,
 			surface: z.enum(['assistant', 'mcp']).optional().describe('Absent for the Skills UI'),
 			provider: skillSourceProvider,
@@ -610,6 +672,7 @@ export const CONTEXT_TELEMETRY = defineTelemetryEvents({
 		description:
 			'A user imported skills from a source. Fires once the import commits, also when it imported nothing, with the reason code. Counts and file extensions only, never names, paths or content. Rows before CONTEXT-481 counted every file outside `references/*.md` in `skipped_files` and `skipped_script_files`. Later rows count only a file with a path that n8n cannot store, a file over the size limit of one file, and a file over the limits of one skill, so both numbers fall to almost 0. Do not compare them across that change.',
 		properties: z.object({
+			...skillAttribution,
 			user_id: userId,
 			surface: z.enum(['assistant', 'mcp']).optional().describe('Absent for the Skills UI'),
 			provider: skillSourceProvider,
@@ -792,7 +855,7 @@ export const CONTEXT_TELEMETRY = defineTelemetryEvents({
 	USER_DELETED_SKILL: {
 		name: 'User deleted skill',
 		description:
-			'A user deleted a skill from the settings page, n8n Assistant or an MCP client. Fires once the delete commits, also when the user removes the source with its last skill. Removing a skill from one agent keeps the skill and reports nothing here.',
+			'A user deleted a skill from the settings page, n8n Assistant, an MCP client or the public API. Fires once the delete commits, also when the user removes the source with its last skill. Removing a skill from one agent keeps the skill and reports nothing here.',
 		properties: z.object({
 			user_id: userId,
 			skill_id: skillId,

@@ -96,6 +96,7 @@ export type { JsonObject, JsonValue } from './common';
 export {
 	compareByConcatenationOrder,
 	deriveLoops,
+	GraphValidationError,
 	isBatchStepConfig,
 	validateExecutableGraph,
 } from './graph';
@@ -111,6 +112,11 @@ export type {
 } from './graph';
 
 export type {
+	ErrorWorkflowNone,
+	ErrorWorkflowResolution,
+	ErrorWorkflowResolver,
+	ErrorWorkflowSource,
+	ErrorWorkflowStart,
 	ExecutionFilesDeleter,
 	ExecutionLocation,
 	ExternalDependencies,
@@ -154,6 +160,7 @@ export {
 	attachStepErrorDetails,
 	ExecutionNotFoundError,
 	InvalidParentLinkError,
+	STEP_KINDS,
 	StepNotFoundError,
 	stepErrorDetails,
 } from './execution';
@@ -180,6 +187,7 @@ export type {
 	StepError,
 	StepKey,
 	StepKeyId,
+	StepKind,
 	StepRecord,
 	ResumeCause,
 	StepSlots,

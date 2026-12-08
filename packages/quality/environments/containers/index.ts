@@ -22,7 +22,15 @@ export {
 } from './services/n8n';
 
 // K3s + Helm chart stack - for Kubernetes deployment validation
-export { createHelmStack } from './helm-stack';
+export { createHelmStack, pollHealthEndpoint, upgradeHelmRelease } from './helm-stack';
+export {
+	DEFAULT_UPGRADE_FROM_IMAGE,
+	deriveRunnersImage,
+	evaluatePodReplacement,
+	parsePodStatuses,
+	type HelmPodReplacementState,
+	type HelmPodStatus,
+} from './helm-helpers';
 export type {
 	HelmMainPodEndpoint,
 	HelmProfileName,
@@ -30,6 +38,7 @@ export type {
 	HelmStack,
 	HelmStackConfig,
 	HelmStackInfo,
+	UpgradeHelmReleaseOptions,
 } from './helm-stack';
 
 // Service-only stack (no n8n containers) - for integration tests
@@ -110,19 +119,12 @@ export {
 	TLS_PROXY_KEY_PATH,
 	TLS_PROXY_READINESS_PATH,
 	TlsProxyHelper,
-	buildTlsProxyCaddyfile,
-	buildTlsProxyContainerName,
-	buildTlsProxyUrls,
 	resolveTlsProxyOptions,
-	selectDefaultSni,
 	startTlsProxy,
-	validateTlsProxyHostname,
-	validateTlsProxyUpstream,
 	type ResolvedTlsProxyOptions,
 	type TlsProxyMeta,
 	type TlsProxyOptions,
 	type TlsProxyResult,
-	type TlsProxyUrls,
 } from './services/tls-proxy';
 export {
 	DEFAULT_POSTGRES_TLS_SANS,

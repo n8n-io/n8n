@@ -13,7 +13,6 @@ import {
 	N8nBreadcrumbs,
 	N8nContextMenu,
 	N8nDropdownMenu,
-	N8nHeading,
 	N8nIconButton,
 	N8nInlineTextEdit,
 	N8nText,
@@ -26,7 +25,7 @@ import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue';
 import { useRouter } from 'vue-router';
 
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import AgentChipButton from '@/features/agents/components/AgentChipButton.vue';
 import AgentChipRow from '@/features/agents/components/AgentChipRow.vue';
 import AgentPanel from '@/features/agents/components/AgentPanel.vue';
@@ -393,7 +392,7 @@ async function removeFile(fileId: string) {
 			<div v-if="collection" :class="$style.column">
 				<div :class="$style.heading">
 					<!-- A user who cannot change the collection sees the name as plain text. -->
-					<N8nHeading tag="h1" size="xlarge">
+					<N8nText tag="h1" step="xl">
 						<!-- A new edit clears the error: the user may put back the saved name, which sends nothing. -->
 						<N8nInlineTextEdit
 							v-if="canEdit"
@@ -409,7 +408,7 @@ async function removeFile(fileId: string) {
 							@focusin="renameError = ''"
 						/>
 						<template v-else>{{ collection.name }}</template>
-					</N8nHeading>
+					</N8nText>
 					<N8nText
 						v-if="renameError"
 						role="alert"
@@ -433,22 +432,27 @@ async function removeFile(fileId: string) {
 					:header="i18n.baseText('settings.context.collections.contents.title')"
 					:description="i18n.baseText('settings.context.collections.contents.description')"
 				>
+					<!-- For a user who can change the collection, the upload button is the empty state. -->
 					<AgentChipRow
+						v-if="canEdit || files.length > 0"
 						:label="i18n.baseText('settings.context.collections.files.label')"
 						:item-count="files.length"
 						:add-label="i18n.baseText('agents.builder.files.upload')"
 						:disabled="uploading"
+						:hide-add="!canEdit"
 						@add="fileInput?.click()"
 					>
 						<N8nContextMenu
 							v-for="file in files"
 							:key="file.id"
 							:items="fileMenuItems"
+							:disabled="!canEdit"
 							@select="removeFile(file.id)"
 						>
 							<template #trigger>
 								<AgentChipButton
 									icon="file"
+									:clickable="canEdit"
 									:class="$style.filePill"
 									data-test-id="collection-file-pill"
 								>
@@ -457,7 +461,11 @@ async function removeFile(fileId: string) {
 							</template>
 						</N8nContextMenu>
 					</AgentChipRow>
+					<N8nText v-else size="small" color="text-light" data-test-id="collection-files-empty">
+						{{ i18n.baseText('settings.context.collections.files.empty') }}
+					</N8nText>
 					<input
+						v-if="canEdit"
 						ref="fileInput"
 						type="file"
 						multiple
@@ -564,6 +572,7 @@ async function removeFile(fileId: string) {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--4xs);
+	overflow-wrap: anywhere;
 }
 
 // Make sure the title does not move when the edit starts or ends.

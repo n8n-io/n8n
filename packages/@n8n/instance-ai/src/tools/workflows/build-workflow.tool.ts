@@ -82,7 +82,6 @@ import {
 import {
 	computeChangedNodeNames,
 	downgradeUnchangedNodeBlockers,
-	restoreAutoAttachedCredentials,
 	findChangedNodeSettings,
 	nodeSettingsChangedWarning,
 } from './workflow-node-diff';
@@ -1284,9 +1283,6 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 				(type) =>
 					!selectedTypes.has(type) && !setupPreferences?.satisfiedCredentialTypes.includes(type),
 			);
-			// Credential resolution can attach credentials on its own. The unchanged-node
-			// check reads the credentials that the builder wrote.
-			const authoredWorkflow = structuredClone(json);
 			const mockResult = await resolveCredentials(
 				json,
 				targetWorkflowId,
@@ -1295,6 +1291,7 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 				[...preferNewCredentialTypes, ...setupSelections.unavailableCredentialTypes],
 				setupSelections.resolvedCredentialsByNode,
 				compiled.newCredentialNames,
+				binding.managedAuthSwitches,
 			);
 			for (const [nodeName, selections] of Object.entries(
 				setupSelections.resolvedCredentialsByNode,
@@ -1328,22 +1325,9 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 				chatModelWarnings.push(...(await computeChatModelValidationWarnings(context, node)));
 			}
 
-			const downgradedChatModelWarnings = downgradeUnchangedNodeBlockers(
-				chatModelWarnings,
-				json,
-				savedWorkflowSnapshot,
-				authoredWorkflow,
+			const partitionedChatModelWarnings = partitionWarnings(
+				downgradeUnchangedNodeBlockers(chatModelWarnings, json, savedWorkflowSnapshot),
 			);
-			for (const nodeName of restoreAutoAttachedCredentials({
-				workflow: json,
-				authoredWorkflow,
-				savedWorkflow: savedWorkflowSnapshot,
-				findings: chatModelWarnings,
-				downgraded: downgradedChatModelWarnings,
-			})) {
-				delete mockResult.resolvedCredentialsByNode[nodeName];
-			}
-			const partitionedChatModelWarnings = partitionWarnings(downgradedChatModelWarnings);
 			informational.push(...partitionedChatModelWarnings.informational);
 
 			if (partitionedChatModelWarnings.blocking.length > 0) {
@@ -1607,6 +1591,7 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 						sourceHash,
 						setupPending: undefined,
 						setupScope: { workItemId: scopeWorkItemId, runId, nodeNames: changedNodeNames },
+						managedAuthSwitches: mockResult.managedAuthSwitches,
 						...(setupPreferences
 							? {
 									setupPreferences: {
@@ -1696,6 +1681,7 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 						type: 'workflow',
 						id: saved.id,
 						...(json.name ? { name: json.name } : {}),
+						change: operation === 'create' ? 'created' : 'modified',
 					});
 
 					trackWorkflowSourceBuild(context, {

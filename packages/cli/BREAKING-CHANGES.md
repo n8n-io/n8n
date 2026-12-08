@@ -4,6 +4,16 @@ This list shows all the versions which include breaking changes and how to upgra
 
 # Unreleased
 
+## Design system package
+
+`@n8n/design-system` no longer exports components and composables that use Element Plus from its root entry.
+Import them from `@n8n/design-system/legacy`.
+This change applies to `N8nSelect`, `N8nOption`, `N8nLoading`, `N8nColorPicker`, `N8nDataTableServer`, `N8nNodeCreatorNode`, `useMessage`, and the `TableHeader`, `TableOptions`, and `MessageBoxConfirmResult` types.
+The root entry declarations no longer load Element Plus types.
+
+`@n8n/design-system` no longer exports `N8nNavigationDropdown`.
+Use `N8nDropdownMenu` instead. It supports nested items with `children`.
+
 ## SAML
 
 n8n now checks that each SAML response is for this instance.
@@ -93,6 +103,20 @@ The selective promote endpoint `POST /api/v1/promotions/projects/{projectId}/pro
 Read `status` before you read `counts` and `git`.
 The change preview now always returns `revision`, also for `promote`.
 
+The Apply check now has `missingDependencies`.
+The Apply previews return the check as `check`, and a `blocked` Apply result returns it too.
+The list holds each credential, variable, sub-workflow and error workflow that the applied workflows use and that is not usable on this instance after the Apply.
+An entry with `blocking: true` stops the Apply.
+The Apply check no longer returns the conflict `unknown-owner`.
+A missing credential without an owner project on the branch is now an entry in `missingDependencies`, with the group `outside-access`.
+A missing credential in a project where you cannot create a credential is now only in `missingDependencies`, with the group `outside-access`. It is no longer in `missingBindings`.
+Such an Apply still returns `blocked`.
+
+A Promote or an Apply with missing dependencies now stops, returns the list and changes nothing.
+To continue without them, send `confirmMissingDependencies: true` with the Promote or with the Apply Continue.
+In the CLI, use `--confirm-missing-dependencies`.
+The instance Promote now returns a `status`, as the selective Promote does.
+
 # 3.0.0
 
 ### What changed?
@@ -113,11 +137,11 @@ If you mount a volume at `~/.n8n/binaryData`, n8n does not start: mount it at `~
 
 ### What changed?
 
-n8n is no longer published to npm. The `n8n` package on npm stays at the last 2.x release and is marked as deprecated. The official Docker image is the only supported way to run n8n.
+n8n is no longer published to npm. The `n8n` package on npm stays at the last 2.x release and is marked as deprecated. Docker is the only supported way to run n8n. Use our one-line Docker install: https://docs.n8n.io/deploy/host-n8n
 
 ### When is action necessary?
 
-If you run n8n from the npm package, move to the Docker image before you update. Reuse your existing database and encryption key. See https://docs.n8n.io/deploy/host-n8n
+If you run n8n from the npm package, move to Docker before you update. Use our one-line Docker install: https://docs.n8n.io/deploy/host-n8n. Copy your existing `~/.n8n` data directory into the data volume of the install, which n8n mounts at `/home/node/.n8n`. Connect to the same external database if you use one, and set `N8N_ENCRYPTION_KEY` to your current encryption key.
 
 ### What changed?
 

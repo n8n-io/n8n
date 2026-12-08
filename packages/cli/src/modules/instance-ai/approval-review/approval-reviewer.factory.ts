@@ -3,6 +3,7 @@ import { Logger } from '@n8n/backend-common';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import {
+	ApprovalJudgeError,
 	conversationForApprovalJudge,
 	emitApprovalReviewTraceEvent,
 	judgeApproval,
@@ -10,9 +11,11 @@ import {
 	modelIdTraceMetadata,
 	orchestratorAgentId,
 	tokenUsageToBuilderUsageItems,
+	type ApprovalJudgeFailure,
 	type ApprovalJudgeMessage,
 	type ApprovalJudgeResult,
 	type ApprovalReviewOutcome,
+	type BuilderUsageItem,
 	type InstanceAiApprovalReviewer,
 	type InstanceAiEventBus,
 	type InstanceAiTraceContext,
@@ -27,7 +30,10 @@ import { TelemetryProxy } from '@n8n/backend-services';
 
 import { InstanceAiCreditService } from '../instance-ai-credit.service';
 import { cleanStoredUserMessage } from '../internal-messages';
-import type { AssistantTurnMemory } from '../turn-setup/assistant-turn-runtime';
+import type {
+	AssistantTurnMemory,
+	AssistantTurnRuntime,
+} from '../turn-setup/assistant-turn-runtime';
 
 /**
  * How far back the judge reads. The judge sees the user's messages of the older part,
@@ -60,6 +66,10 @@ export interface ApprovalReviewerParams {
 	getTracing?: () => InstanceAiTraceContext | undefined;
 	/** Defaults to `APPROVAL_REVIEW_TIMEOUT_MS`. */
 	reviewTimeoutMs?: number;
+	/** Records the tokens of each judge call as Assistant usage. */
+	recordModelUsage?: (usage: BuilderUsageItem[]) => void;
+	/** Records each action that Auto mode approves as Assistant usage. */
+	recordAutoApproval?: AssistantTurnRuntime['recordAutoApproval'];
 }
 
 /** What telemetry reports about one review that went to the judge. */
@@ -99,14 +109,15 @@ export class InstanceAiApprovalReviewerFactory {
 					new Error(
 						params.abortSignal.aborted ? 'The run was stopped' : 'The approval review timed out',
 					);
-				const fail = (error: string): never => {
+				const fail = (error: string, failure: ApprovalJudgeFailure): never => {
 					this.logger.warn('Approval judge failed, showing the approval card', {
 						threadId: params.threadId,
 						runId: params.runId,
 						toolName: approval.toolName,
 						error,
+						failureReason: failure.reason,
 					});
-					throw new Error(error);
+					throw new ApprovalJudgeError(error, failure);
 				};
 
 				let model: ModelConfig;
@@ -136,7 +147,8 @@ export class InstanceAiApprovalReviewerFactory {
 						metadata: modelIdTraceMetadata(model),
 					});
 				} catch (error) {
-					return fail(getErrorMessage(error));
+					const endedBy = params.abortSignal.aborted ? 'stopped' : 'timeout';
+					return fail(getErrorMessage(error), { reason: signal.aborted ? endedBy : 'unknown' });
 				}
 
 				const result = await judgeApproval(
@@ -152,11 +164,17 @@ export class InstanceAiApprovalReviewerFactory {
 				review.judgeRun = result;
 				const modelName = result.model ?? modelConfigId(model);
 				if (modelName) this.claimJudgeUsage(params, approval, modelName, result.usage);
-				if (!result.ok) return fail(result.error);
+				if (!result.ok) return fail(result.error, result.failure);
 				return { decision: result.verdict.decision, reason: result.verdict.reason };
 			},
 
 			onReviewed: async (approval, outcome) => {
+				if (outcome.decision === 'approve') {
+					params.recordAutoApproval?.({
+						toolName: approval.toolName,
+						decidedBy: outcome.decidedBy,
+					});
+				}
 				if (outcome.decision === 'approve' && approval.toolCallId) {
 					params.eventBus.publish(params.threadId, {
 						type: 'auto-approval',
@@ -187,6 +205,7 @@ export class InstanceAiApprovalReviewerFactory {
 		if (!usage) return;
 		const items = tokenUsageToBuilderUsageItems(model, usage);
 		if (items.length === 0) return;
+		params.recordModelUsage?.(items);
 		const dedupeId = `${params.runId}:approval-judge:${approval.toolCallId ?? approval.toolName}`;
 		// Billing must not delay the action that the judge approved.
 		void this.creditService
@@ -220,6 +239,10 @@ export class InstanceAiApprovalReviewerFactory {
 			decision: outcome.decision,
 			decided_by: outcome.decidedBy,
 			judge_failed: outcome.judgeFailed === true,
+			...(outcome.judgeFailure ? { judge_failure_reason: outcome.judgeFailure.reason } : {}),
+			...(outcome.judgeFailure?.httpStatus !== undefined
+				? { judge_http_status: outcome.judgeFailure.httpStatus }
+				: {}),
 			...(judgeRun ? { judge_duration_ms: judgeRun.durationMs } : {}),
 			// The review ends when this runs, so the duration includes model setup and the thread read.
 			...(review ? { review_duration_ms: Date.now() - review.startedAt } : {}),

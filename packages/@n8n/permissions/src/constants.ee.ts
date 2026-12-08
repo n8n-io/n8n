@@ -117,15 +117,15 @@ export const RESOURCES = {
 	mcp: ['manage', 'oauth'] as const,
 	mcpApiKey: ['create', 'rotate'] as const,
 	// Custom MCP servers of a project. `mcp` is the instance MCP. `connect` lets a person
-	// connect an AI client to a server.
-	mcpServer: [...DEFAULT_OPERATIONS, 'connect'] as const,
+	// connect an AI client to a server. `manage` lets an instance admin enable or disable the feature.
+	mcpServer: [...DEFAULT_OPERATIONS, 'connect', 'manage'] as const,
 	chatHub: ['manage', 'message'] as const,
 	chatHubAgent: [...DEFAULT_OPERATIONS] as const,
 	breakingChanges: ['list', 'migrate'] as const,
 	apiKey: ['manage', 'create', 'update'] as const,
 	encryptionKey: ['manage'] as const,
 	credentialResolver: [...DEFAULT_OPERATIONS] as const,
-	instanceAi: ['message', 'manage', 'gateway'] as const,
+	instanceAi: ['message', 'manage', 'gateway', 'viewUsage'] as const,
 	roleMappingRule: [...DEFAULT_OPERATIONS] as const,
 	otel: ['manage'] as const,
 	workflowSettings: ['manage'] as const,
@@ -146,7 +146,7 @@ export const API_KEY_RESOURCES = {
 		'execute',
 	] as const,
 	aiPreference: ['import', 'export', 'read', 'list', 'create', 'update', 'delete'] as const,
-	skill: ['create', 'update'] as const,
+	skill: ['import', 'export', 'read', 'list', 'create', 'update', 'delete'] as const,
 	tag: [...DEFAULT_OPERATIONS] as const,
 	workflow: [
 		...DEFAULT_OPERATIONS,

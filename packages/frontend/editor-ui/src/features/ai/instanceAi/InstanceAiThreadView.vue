@@ -75,7 +75,7 @@ import InstanceAiBrowserPreview from './components/InstanceAiBrowserPreview.vue'
 import InstanceAiCloudBrowserUserActionPanel from './components/InstanceAiCloudBrowserUserActionPanel.vue';
 import InstanceAiWorkflowDraftPreview from './components/InstanceAiWorkflowDraftPreview.vue';
 import InstanceAiCanvasRunOverlay from './components/InstanceAiCanvasRunOverlay.vue';
-import { isPendingItemFloating } from './confirmationKinds';
+import { isPendingItemFloating, isSetupConfirmation } from './confirmationKinds';
 import {
 	draftWorkflowPreviewTelemetryRunsOf,
 	useDraftCanvasRenderTelemetry,
@@ -92,7 +92,6 @@ import { useAgentCapabilitySummary } from '@/features/agents/composables/useAgen
 import { useAgentEvalsStore } from '@/features/agents/agentEvals.store';
 import { useIsAgentWorking } from './composables/useIsAgentWorking';
 import { useAgentReturnContextStore } from '@/features/agents/agentReturnContext.store';
-import { useIsAssistantAtMentionsEnabled } from '@/features/ai/assistant-at-mentions/composables/useIsAssistantAtMentionsEnabled';
 import { useTestAgentPreviewFlag } from '@/features/agents/composables/useTestAgentPreviewFlag';
 
 const props = defineProps<{ threadId: string }>();
@@ -115,7 +114,6 @@ const route = useRoute();
 const { width: windowWidth } = useWindowSize();
 const { isCollapsed: isMainSidebarCollapsed, sidebarWidth: mainSidebarWidth } = useSidebarLayout();
 const toast = useToast();
-const mentionsEnabled = useIsAssistantAtMentionsEnabled();
 
 const conversationRef = useTemplateRef<InstanceType<typeof InstanceAiConversation>>('conversation');
 
@@ -284,6 +282,7 @@ const ANSWER_INPUT_TYPES = new Set<InstanceAiConfirmationInputType>([
 	'continue',
 ]);
 const draftPreview = useDraftWorkflowPreview({
+	thread,
 	threadId: () => props.threadId,
 	turns: () => thread.artifactTurns,
 	workflowDrafts: () => thread.workflowDrafts,
@@ -291,12 +290,14 @@ const draftPreview = useDraftWorkflowPreview({
 	// A builder can still work in the background after the orchestrator run ended.
 	isRunning: () => thread.isStreaming || collectActiveBuilderAgents(thread.messages).length > 0,
 	isAwaitingUser,
-	// The card in the chat input slot comes first, as the pill focuses it. A card that waits for
-	// user input asks for an answer. Any other card asks for an approval.
-	isAwaitingApproval: () => {
+	// The card in the chat input slot comes first, as the pill focuses it. A setup card asks for
+	// the setup, a card that waits for user input asks for an answer, and any other card asks
+	// for an approval.
+	awaitedInput: () => {
 		const pending = thread.pendingConfirmations;
-		const shown = pending.find(isPendingItemFloating) ?? pending[0];
-		return !ANSWER_INPUT_TYPES.has(shown?.toolCall.confirmation.inputType ?? 'approval');
+		const shown = (pending.find(isPendingItemFloating) ?? pending[0])?.toolCall.confirmation;
+		if (shown && isSetupConfirmation(shown)) return 'setup';
+		return ANSWER_INPUT_TYPES.has(shown?.inputType ?? 'approval') ? 'answer' : 'approval';
 	},
 });
 // EOF Experiment cleanup
@@ -394,13 +395,20 @@ function consumeAgentReturnNodeId() {
 	agentReturnNodeId.value = undefined;
 }
 
-function openAgentChatPreview(agentId: string, projectId: string): boolean {
+const requestedAgentPreviewSession = ref<{ agentId: string; threadId: string }>();
+
+function openAgentChatPreview(agentId: string, projectId: string, sessionId?: string): boolean {
+	requestedAgentPreviewSession.value = sessionId ? { agentId, threadId: sessionId } : undefined;
 	preview.openAgentPreview(agentId, projectId);
 	isAgentTestDockOpen.value = true;
 	return true;
 }
 
 const activeAgentPreviewSessionId = computed(() => {
+	if (requestedAgentPreviewSession.value?.agentId === preview.activeAgentId.value) {
+		return requestedAgentPreviewSession.value.threadId;
+	}
+
 	const context = handoffContext.value;
 	if (context?.source === 'agent-preview' && context.agentId === preview.activeAgentId.value) {
 		return context.threadId;
@@ -539,13 +547,27 @@ watch(
 	{ flush: 'sync' },
 );
 
+// A clicked card wins only while its dock is open. A hand-off closes the dock, so a later hand-off
+// for the same agent shows its own session.
+watch(
+	isAgentTestDockOpen,
+	(open) => {
+		if (!open) requestedAgentPreviewSession.value = undefined;
+	},
+	{ flush: 'sync' },
+);
+
 const {
 	previewMinWidth,
 	previewMaxWidth,
 	previewPanelWidth,
 	isPreviewResizeEnabled,
 	handlePreviewResize,
-} = usePreviewPanelWidth({ threadAreaWidth, isExpanded: () => isPreviewExpanded.value });
+} = usePreviewPanelWidth({
+	threadAreaWidth,
+	isExpanded: () => isPreviewExpanded.value,
+	isAppPreview: () => !!preview.activeApp.value,
+});
 const shouldAnimatePreviewLayout = computed(
 	() =>
 		isPreviewPanelTransitionEnabled.value &&
@@ -944,7 +966,7 @@ function handleNewThreadClick() {
 				<InstanceAiConversation
 					ref="conversation"
 					:above-input-overlap-height="setupPanelWorkflowId ? setupOverlapHeight : undefined"
-					:mentions-enabled="mentionsEnabled"
+					mentions-enabled
 					@thread-missing="onThreadMissing"
 					@agent-attachment-restored="onAgentAttachmentRestored"
 				>

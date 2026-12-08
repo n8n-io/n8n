@@ -89,6 +89,7 @@ import type {
 import { useAgentBuilderTelemetry } from '../composables/useAgentBuilderTelemetry';
 import { useAgentTestScenariosExperiment } from '@/experiments/agentTestScenarios/useAgentTestScenariosExperiment';
 import { useAgentsN8nChatFlag } from '../composables/useAgentsN8nChatFlag';
+import { useAgentsN8nChatVariantC } from '../composables/useAgentsN8nChatVariantC';
 import { useAgentTelemetry } from '../composables/useAgentTelemetry';
 import { useAgentArchive } from '../composables/useAgentArchive';
 import { useAgentConfirmationModal } from '../composables/useAgentConfirmationModal';
@@ -137,6 +138,7 @@ import {
 	agentsEventBus,
 	type AgentUpdatedEvent,
 	type AgentCredentialHelpRequest,
+	type AgentWorkflowPublishHelpRequest,
 } from '../agents.eventBus';
 import { AGENTS_MODALS } from '../modals';
 import {
@@ -152,6 +154,7 @@ import {
 	AGENT_CONFIG_WRITE_KEY,
 	AGENT_BUILDER_STANDALONE_KEY,
 	AGENT_SESSION_ASSISTANT_KEY,
+	OPEN_AGENT_PREVIEW_KEY,
 	type AgentConfigWrite,
 } from '../components/agentBuilderInjectionKeys';
 import AgentBuilderChatMode from '../components/AgentBuilderChatMode.vue';
@@ -169,6 +172,13 @@ import type { SetupTask } from '../components/AgentSetupTasks/agentSetupTasks.re
 import AgentTestHeader from '../components/AgentTestHeader.vue';
 import AgentTestChatPage from '../components/AgentTestChatPage.vue';
 import AgentTestDock from '../components/AgentTestDock.vue';
+import AgentHeldActionsTray from '../components/chatMode/AgentHeldActionsTray.vue';
+import AgentTestChatSubHeader from '../components/chatMode/AgentTestChatSubHeader.vue';
+import AgentRunHeldActionsModal from '../components/chatMode/AgentRunHeldActionsModal.vue';
+import AgentTestRunEmptyState from '../components/chatMode/AgentTestRunEmptyState.vue';
+import { extractHeldActions } from '../components/chatMode/heldActions';
+import { useAgentHeldActions } from '../components/chatMode/useAgentHeldActions';
+import { useAgentSafeTestingFlag } from '../composables/useAgentSafeTestingFlag';
 import AgentVersionHistoryPanel from '../components/VersionHistory/AgentVersionHistoryPanel.vue';
 import {
 	buildInstanceAiAgentPreviewHandoffContext,
@@ -193,7 +203,10 @@ import { useMcp, useMCPStore } from '@n8n/frontend-module-mcp';
 import { useAgentCollaborationStore } from '../stores/agentCollaboration.store';
 import { useActivityDetection } from '@/app/composables/useActivityDetection';
 import { buildAgentChangeRequestPrompt } from '../utils/agent-change-request';
-import { buildAgentFixWithAssistantPrompt } from '../utils/fix-with-assistant';
+import {
+	buildAgentFixWithAssistantPrompt,
+	buildPublishWorkflowPrompt,
+} from '../utils/fix-with-assistant';
 import { useFixWithAssistantCalloutDismissal } from '../composables/useFixWithAssistantCalloutDismissal';
 import {
 	increasedBudgetConfig,
@@ -260,7 +273,10 @@ const rootStore = useRootStore();
 const pushConnectionStore = usePushConnectionStore();
 const projectsStore = useProjectsStore();
 const telemetry = useTelemetry();
-const isAgentsN8nChatFlag = useAgentsN8nChatFlag();
+// Variant C does not add Chat to new agents: the builder suggests it ("Chat · Suggested") instead.
+const { isVariantC: isAgentsN8nChatVariantC } = useAgentsN8nChatVariantC();
+const isN8nChatFlagOn = useAgentsN8nChatFlag();
+const isAgentsN8nChatFlag = computed(() => isN8nChatFlagOn.value && !isAgentsN8nChatVariantC.value);
 const { shouldShow: showTestScenariosEmptyState } = useAgentTestScenariosExperiment();
 const { trackClickedTraceDetailsFromTestPanel } = useAgentTelemetry();
 const instanceAiAvailable = useInstanceAiAvailable();
@@ -545,7 +561,7 @@ const aiPanelRef = useTemplateRef<InstanceType<typeof InstanceAiChatPanel>>('aiP
 // to land yet. Queue it and apply it once the panel actually mounts — closing
 // the preview navigates back to the builder, which renders the panel.
 const queuedAiHandoff = ref<{
-	context: InstanceAiHandoffContext;
+	context?: InstanceAiHandoffContext;
 	initialDraft?: PendingComposerDraft;
 	onAccepted?: () => void;
 	resolve: (accepted: boolean) => void;
@@ -555,18 +571,30 @@ function cancelQueuedAiHandoff() {
 	queuedAiHandoff.value = null;
 	queued?.resolve(false);
 }
+function applyAssistantPanelRequest(
+	panel: InstanceType<typeof InstanceAiChatPanel>,
+	context: InstanceAiHandoffContext | undefined,
+	initialDraft?: PendingComposerDraft,
+): boolean {
+	if (context) return panel.handoff(context, initialDraft);
+	if (!initialDraft) return false;
+	return panel.setPrefill(initialDraft, { preserveDirty: true });
+}
 watch([projectId, agentId], cancelQueuedAiHandoff);
 watch(aiPanelRef, (panel) => {
 	if (!panel || !queuedAiHandoff.value) return;
 	const { context, initialDraft, onAccepted, resolve } = queuedAiHandoff.value;
 	queuedAiHandoff.value = null;
-	const handed = panel.handoff(context, initialDraft);
-	if (handed) onAccepted?.();
+	const handed = applyAssistantPanelRequest(panel, context, initialDraft);
+	if (handed) {
+		showConfiguration.value = false;
+		onAccepted?.();
+	}
 	resolve(handed);
 });
 
 async function handoffToAssistantPanel(
-	context: InstanceAiHandoffContext,
+	context: InstanceAiHandoffContext | undefined,
 	initialDraft?: PendingComposerDraft,
 	onAccepted?: () => void,
 ): Promise<boolean> {
@@ -578,7 +606,7 @@ async function handoffToAssistantPanel(
 	if (disposed || agentId.value !== targetAgentId || projectId.value !== targetProjectId)
 		return false;
 	if (aiPanelRef.value) {
-		if (!aiPanelRef.value.handoff(context, initialDraft)) return false;
+		if (!applyAssistantPanelRequest(aiPanelRef.value, context, initialDraft)) return false;
 		showConfiguration.value = false;
 		onAccepted?.();
 		if (isPreviewActive.value) closePreviewDock();
@@ -590,6 +618,12 @@ async function handoffToAssistantPanel(
 		});
 	}
 	return true;
+}
+
+function closeAgentModals() {
+	for (const { key } of AGENTS_MODALS) {
+		if (uiStore.modalsById[key]?.open) uiStore.closeModal(key);
+	}
 }
 
 function onCredentialHelpRequested(request: AgentCredentialHelpRequest) {
@@ -607,15 +641,35 @@ function onCredentialHelpRequested(request: AgentCredentialHelpRequest) {
 				text: buildInstanceAiCredentialQuestion(request.credential),
 				prefillType: 'handoff_credential_setup',
 			},
-			() => {
-				for (const { key } of AGENTS_MODALS) {
-					if (uiStore.modalsById[key]?.open) uiStore.closeModal(key);
-				}
-			},
+			closeAgentModals,
 		);
 	};
 }
 agentsEventBus.on('credentialHelpRequested', onCredentialHelpRequested);
+
+function onWorkflowPublishHelpRequested(request: AgentWorkflowPublishHelpRequest) {
+	if (
+		isArtifactMode.value ||
+		request.projectId !== projectId.value ||
+		request.agentId !== agentId.value
+	) {
+		return;
+	}
+	request.handle = async () => {
+		return await handoffToAssistantPanel(
+			undefined,
+			{
+				text: buildPublishWorkflowPrompt(request.workflow, locale),
+				prefillType: 'handoff_agent_change_request',
+			},
+			() => {
+				request.onAccepted?.();
+				closeAgentModals();
+			},
+		);
+	};
+}
+agentsEventBus.on('workflowPublishHelpRequested', onWorkflowPublishHelpRequested);
 const savedAiPanelWidth = useStorage<number | null>('N8N_AGENT_AI_PANEL_WIDTH', null, undefined, {
 	serializer: StorageSerializers.number,
 	writeDefaults: false,
@@ -996,7 +1050,7 @@ const {
 	setSessionInUrl,
 	clearContinueSessionParam,
 	waitForSessionInUrl,
-	onSessionPick,
+	onSessionPick: selectSession,
 	onNewChat,
 	markSessionCreated,
 	deleteSession,
@@ -1005,6 +1059,18 @@ const {
 	projectId,
 	agentId,
 });
+watch(
+	effectiveSessionId,
+	() => {
+		previewRequest++;
+	},
+	{ flush: 'sync' },
+);
+function onSessionPick(sessionId: string) {
+	previewRequest++;
+	selectSession(sessionId);
+}
+
 const { dismissedToolCallIds: dismissedFixToolCallIds, trackAcceptedFixHandoff: trackFixHandoff } =
 	useFixWithAssistantCalloutDismissal(effectiveSessionId);
 trackAcceptedFixHandoff = trackFixHandoff;
@@ -1118,6 +1184,16 @@ function onSetupTaskPublishAgent() {
 const tasksReloadKey = ref(0);
 const versionHistoryPanel = useTemplateRef<{ refresh: () => Promise<void> }>('versionHistoryPanel');
 const previewChatPage = useTemplateRef<InstanceType<typeof AgentTestChatPage>>('previewChatPage');
+const isSafeTestingEnabled = useAgentSafeTestingFlag();
+const panelChatMode = computed<'test' | undefined>(() =>
+	isSafeTestingEnabled.value ? 'test' : undefined,
+);
+const heldActionsState = useAgentHeldActions({
+	projectId,
+	agentId,
+	sessionId: effectiveSessionId,
+});
+
 const previewDock = useTemplateRef<InstanceType<typeof AgentTestDock>>('previewDock');
 const executionsCount = computed(() => sessionsStore.threads.length);
 const { count: sessionErrorCount } = useAgentAttentionFlags(projectId, agentId);
@@ -1158,6 +1234,9 @@ watch(
  * Preview or stays in the builder.
  */
 const isBuilt = computed(() => agent.value?.isRunnable === true);
+const canOpenPreview = computed(
+	() => isBuilt.value && (isArtifactMode.value || canExecuteAgent.value) && !chatModeBusy.value,
+);
 const previewDisabledReason = computed(() => {
 	if (isArtifactMode.value) return undefined;
 	if (isAgentArchived.value) return locale.baseText('agents.builder.chatMode.archived');
@@ -1296,8 +1375,11 @@ function sessionIdForPreview(): string | undefined {
 async function openPreview(preferredSessionId?: string) {
 	showConfiguration.value = false;
 	preferredSidePanel.value = 'preview';
-	const sessionId = preferredSessionId ?? sessionIdForPreview();
-	activeChatSessionId.value = sessionId ?? null;
+	if (preferredSessionId) {
+		onSessionPick(preferredSessionId);
+	} else {
+		activeChatSessionId.value = sessionIdForPreview() ?? null;
+	}
 	persistedPreviewOpen.value = true;
 }
 
@@ -1335,9 +1417,9 @@ async function onDeletePreviewSession(sessionId: string) {
 async function onOpenPreview(
 	source?: InferTelemetryProps<typeof TELEMETRY_EVENT.AGENTS.USER_OPENED_AGENT_PREVIEW>['source'],
 	expectedTarget?: { projectId: string; agentId: string },
+	preferredSessionId?: string,
 ): Promise<boolean> {
-	if (!isBuilt.value || (!isArtifactMode.value && !canExecuteAgent.value) || chatModeBusy.value)
-		return false;
+	if (!canOpenPreview.value) return false;
 	const request = ++previewRequest;
 	const target = expectedTarget ?? { projectId: projectId.value, agentId: agentId.value };
 	try {
@@ -1345,23 +1427,17 @@ async function onOpenPreview(
 	} catch {
 		return false;
 	}
-	if (isArtifactMode.value) {
-		if (expectedTarget && isStaleAgentTarget(expectedTarget.projectId, expectedTarget.agentId)) {
-			return false;
-		}
-	} else if (
+	if (
 		request !== previewRequest ||
 		isStaleAgentTarget(target.projectId, target.agentId) ||
-		!isBuilt.value ||
-		!canExecuteAgent.value ||
-		chatModeBusy.value
+		!canOpenPreview.value
 	) {
 		return false;
 	}
 	if (isArtifactMode.value) {
-		openArtifactPreview();
+		openArtifactPreview(preferredSessionId);
 	} else {
-		await openPreview();
+		await openPreview(preferredSessionId);
 	}
 	telemetry.track(TELEMETRY_EVENT.AGENTS.USER_OPENED_AGENT_PREVIEW, {
 		agent_id: agentId.value,
@@ -1892,6 +1968,11 @@ const mcpAutosave = useAgentConfigAutosave<McpAvailabilitySnapshot>({
 	},
 });
 
+function onCollectTracesUpdated(collectTraces: boolean) {
+	if (!agent.value) return;
+	agent.value = { ...agent.value, collectTraces };
+}
+
 function onToggleMcpAccess(enabled: boolean) {
 	if (!agent.value) return;
 	// Acquire the write lock before persisting any change.
@@ -2003,6 +2084,12 @@ provide(AGENT_SESSION_ASSISTANT_KEY, {
 	},
 });
 provide(AGENT_CONFIG_WRITE_KEY, runConfigWrite);
+provide(OPEN_AGENT_PREVIEW_KEY, {
+	open: (sessionId?: string) => onOpenPreview(undefined, undefined, sessionId),
+	canOpen: canOpenPreview,
+	isRunnable: isBuilt,
+	validationIssues: computed(() => configValidation.value?.issues ?? []),
+});
 
 async function flushAutosave(): Promise<AutosaveResult> {
 	return await flushAutosaveLoops();
@@ -2998,6 +3085,7 @@ function draftAgentResource(personalisation: AgentJsonConfig['personalisation'])
 		project: null,
 		isArchived: false,
 		availableInMCP: false,
+		collectTraces: false,
 		isRunnable: false,
 		hasPublishHistory: false,
 		hasVersionHistory: false,
@@ -3308,6 +3396,7 @@ onBeforeUnmount(async () => {
 	latestSessionsFetchRequestId++;
 	agentsEventBus.off('agentUpdated', onExternalAgentUpdated);
 	agentsEventBus.off('credentialHelpRequested', onCredentialHelpRequested);
+	agentsEventBus.off('workflowPublishHelpRequested', onWorkflowPublishHelpRequested);
 	removeAgentUpdateListener();
 	pushConnectionStore.pushDisconnect();
 	clearTimeout(externalRefreshTimer);
@@ -3719,7 +3808,7 @@ useKeybindings({
 						<template v-if="inlineTestChat" #composer-footer>
 							<AgentBuilderChatDisclaimer />
 						</template>
-						<template v-if="inlineTestChat" #composer-start>
+						<template v-if="inlineTestChat" #composer-header>
 							<AgentBuilderChatMode
 								:model-value="chatMode"
 								:disabled="chatModeBusy"
@@ -3766,18 +3855,38 @@ useKeybindings({
 					:effective-session-id="effectiveSessionId"
 					:show-test-scenarios="showTestScenariosEmptyState"
 					:new-session="currentSessionIsEphemeral"
+					:initial-prompt="taskPreviewPrompt"
 					:can-send-to-assistant="isArtifactMode ? instanceAiAvailable : instanceAiReady"
 					:dismissed-fix-tool-call-ids="dismissedFixToolCallIds"
 					:before-send="beforePreviewSend"
 					:before-generate="beforeTestScenariosGenerate"
 					budget-cards
 					:increase-budget="effectiveCanEditAgent ? onPreviewIncreaseBudget : undefined"
+					:chat-mode="panelChatMode"
 					@continue-loaded="onContinueLoaded"
 					@session-created="markSessionCreated"
 					@new-session="startNewPreviewSession"
 					@open-build="returnToBuilderFromPreview"
 					@send-to-assistant="onSendPreviewToAssistant"
-				/>
+					@initial-consumed="taskPreviewPrompt = undefined"
+				>
+					<template v-if="isSafeTestingEnabled" #empty-state="{ sendPrompt }">
+						<AgentTestRunEmptyState
+							:agent-config="localConfig"
+							:agent-name="localConfig?.name || agentName"
+							@select-prompt="sendPrompt"
+						/>
+					</template>
+					<template v-if="isSafeTestingEnabled" #after-reply="{ groupId, toolCalls, complete }">
+						<AgentHeldActionsTray
+							:actions="extractHeldActions(toolCalls)"
+							:committed="heldActionsState.committedByReply.value[groupId]"
+							:busy="heldActionsState.committingReplyId.value === groupId"
+							:run-disabled="!complete || !effectiveSessionId"
+							@run-actions="heldActionsState.openConfirmModal(groupId, $event)"
+						/>
+					</template>
+				</AgentTestChatPage>
 
 				<AgentBuilderEditorColumn
 					ref="editorColumn"
@@ -3819,6 +3928,7 @@ useKeybindings({
 					:hide-preview-button="inlineTestChat"
 					:prevent-scroll="isPreviewDockResizing"
 					:config-validation-issues="configValidation?.issues ?? []"
+					:publish-ready="isPublishReady"
 					:preview-disabled-reason="previewDisabledReason"
 					@update:config="onConfigFieldUpdate"
 					@update:budget-config="onBudgetSettingsSave"
@@ -3839,6 +3949,7 @@ useKeybindings({
 					@trigger-removed="caps.onTriggerRemoved"
 					@toggle-task="caps.onToggleTask"
 					@toggle-mcp-access="onToggleMcpAccess"
+					@update:collect-traces="onCollectTracesUpdated"
 					@tasks-changed="() => onConfigUpdated()"
 					@preview-task="onPreviewTask"
 					@agent-changed="refreshAgentAfterIntegrationChange"
@@ -3928,6 +4039,7 @@ useKeybindings({
 							:before-generate="beforeTestScenariosGenerate"
 							budget-cards
 							:increase-budget="effectiveCanEditAgent ? onPreviewIncreaseBudget : undefined"
+							:chat-mode="panelChatMode"
 							@view-trace="viewPreviewTrace"
 							@new-session="startNewPreviewSession"
 							@delete-session="onDeletePreviewSession"
@@ -3939,10 +4051,29 @@ useKeybindings({
 							@open-build="!isArtifactMode && setChatMode('build')"
 							@initial-consumed="taskPreviewPrompt = undefined"
 						>
+							<template v-if="isSafeTestingEnabled" #empty-state="{ sendPrompt }">
+								<AgentTestRunEmptyState
+									:agent-config="localConfig"
+									:agent-name="localConfig?.name || agentName"
+									@select-prompt="sendPrompt"
+								/>
+							</template>
+							<template v-if="isSafeTestingEnabled" #sub-header>
+								<AgentTestChatSubHeader :sent-count="heldActionsState.sentCount.value" />
+							</template>
+							<template v-if="isSafeTestingEnabled" #after-reply="{ groupId, toolCalls, complete }">
+								<AgentHeldActionsTray
+									:actions="extractHeldActions(toolCalls)"
+									:committed="heldActionsState.committedByReply.value[groupId]"
+									:busy="heldActionsState.committingReplyId.value === groupId"
+									:run-disabled="!complete || !effectiveSessionId"
+									@run-actions="heldActionsState.openConfirmModal(groupId, $event)"
+								/>
+							</template>
 							<template v-if="inlineTestChat" #composer-footer>
 								<AgentBuilderChatDisclaimer />
 							</template>
-							<template v-if="inlineTestChat" #composer-start>
+							<template v-if="inlineTestChat" #composer-header>
 								<AgentBuilderChatMode
 									:model-value="chatMode"
 									:disabled="chatModeBusy"
@@ -3958,6 +4089,15 @@ useKeybindings({
 				</Teleport>
 			</template>
 		</div>
+		<AgentRunHeldActionsModal
+			v-if="isSafeTestingEnabled"
+			v-model:open="heldActionsState.confirmModalOpen.value"
+			:actions="heldActionsState.pendingActions.value"
+			:busy="heldActionsState.committingReplyId.value !== null"
+			:error="heldActionsState.commitError.value"
+			@confirm="heldActionsState.confirmCommit"
+			@cancel="heldActionsState.cancelConfirmModal"
+		/>
 	</div>
 </template>
 

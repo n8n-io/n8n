@@ -1,4 +1,5 @@
-import { computed, type ComputedRef, type Ref } from 'vue';
+import { computed, watch, type ComputedRef, type Ref } from 'vue';
+import isEqual from 'lodash/isEqual';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useToast } from '@n8n/composables/useToast';
@@ -11,6 +12,7 @@ import {
 	type AgentSkillVersionInfo,
 	type AgentToolGuardrailConfig,
 	type SkillCreateMethod,
+	type SkillTelemetryContext,
 	type SkillDetail,
 	type SkillVersionDetail,
 	type SkillListItem,
@@ -29,7 +31,7 @@ import {
 	AGENT_SKILL_MODAL_KEY,
 } from '../constants';
 import { isSkillNameTakenError, normalizeAgentSkillForSave } from '../utils/agentSkill';
-import { hitlConfigurationUpdates } from '../utils/hitlConfiguration';
+import { hitlConfigurationUpdates, hitlToolKey } from '../utils/hitlConfiguration';
 import { withToolGuardrails } from '../utils/guardrails';
 import { useAgentApprovalDestinationsEnabled } from './useAgentApprovalDestinationsEnabled';
 import type { ToolOpenTarget, ToolPickerMode } from '../components/AgentCapabilitiesSection.types';
@@ -41,6 +43,7 @@ import type {
 	AgentJsonMcpServerConfig,
 	AgentJsonToolConfig,
 	AgentSkill,
+	WorkflowToolRef,
 } from '../types';
 
 /**
@@ -169,11 +172,26 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 	const { showError, showMessage } = useToast();
 	const { projectName } = useAgentProjectBreadcrumb(computed(() => projectId.value));
 
+	let pickerWorkflowDraft: { original?: WorkflowToolRef; draft: WorkflowToolRef } | undefined;
+	const workflowEditDrafts = new Map<
+		string,
+		{ original: WorkflowToolRef; draft: WorkflowToolRef }
+	>();
+	watch(
+		[projectId, agentId],
+		() => {
+			pickerWorkflowDraft = undefined;
+			workflowEditDrafts.clear();
+		},
+		{ flush: 'sync' },
+	);
+
 	// Agents keep their skills in the skills module. Inline agents keep them in the node.
 	const skillRefsEnabled = computed(() => !localSkills);
-	// Tool guardrails live on the agent's `config` sub-object, which inline
-	// agents do not carry, so their tool modals get no guardrails wiring.
-	const toolGuardrailsEnabled = !localSkills;
+	// Tool guardrails ride the approvals module, and live on the agent's
+	// `config` sub-object, which inline agents do not carry, so their tool
+	// modals get no guardrails wiring.
+	const toolGuardrailsEnabled = computed(() => !localSkills && approvalDestinationsEnabled.value);
 
 	/**
 	 * Guardrails wiring for the tool modals: reads stay live through getters,
@@ -296,7 +314,16 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 				agentId: targetAgentId,
 				supportsToolApproval,
 				approvalContext: hitlContext(),
-				...(toolGuardrailsEnabled && { guardrails: toolGuardrailsWiring(targetAgentId) }),
+				takeWorkflowToolDraft: () => {
+					if (mode !== 'workflows' || !isCurrent()) return;
+					const draft = pickerWorkflowDraft;
+					pickerWorkflowDraft = undefined;
+					return draft;
+				},
+				onWorkflowPublishHelpAccepted: (draft: WorkflowToolRef, original?: WorkflowToolRef) => {
+					if (isCurrent()) pickerWorkflowDraft = { original, draft };
+				},
+				...(toolGuardrailsEnabled.value && { guardrails: toolGuardrailsWiring(targetAgentId) }),
 				onConfirm: (payload: {
 					tools?: AgentJsonToolConfig[];
 					mcpServers?: AgentJsonMcpServerConfig[];
@@ -307,7 +334,7 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 						...(payload.tools && { tools: payload.tools }),
 						...(payload.mcpServers && { mcpServers: payload.mcpServers }),
 					});
-					if (toolGuardrailsEnabled && payload.renamedTool) {
+					if (toolGuardrailsEnabled.value && payload.renamedTool) {
 						migrateGuardrailsForToolRenames([payload.renamedTool]);
 					}
 				},
@@ -338,6 +365,9 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 		const tool = toolIndex >= 0 ? tools[toolIndex] : undefined;
 		if (tool) {
 			const customTool = tool.type === 'custom' ? getCustomTool(tool.id) : undefined;
+			const workflowDraftKey = tool.type === 'workflow' ? hitlToolKey(tool) : undefined;
+			const workflowDraft = workflowDraftKey ? workflowEditDrafts.get(workflowDraftKey) : undefined;
+			if (workflowDraftKey) workflowEditDrafts.delete(workflowDraftKey);
 
 			telemetry?.trackOpenedToolFromList?.(tool.type);
 
@@ -345,6 +375,14 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 				name: AGENT_TOOL_CONFIG_MODAL_KEY,
 				data: {
 					toolRef: tool,
+					...(workflowDraft && isEqual(workflowDraft.original, tool)
+						? { draftToolRef: workflowDraft.draft }
+						: {}),
+					...(tool.type === 'workflow' && {
+						onWorkflowPublishHelpAccepted: (draft: WorkflowToolRef) => {
+							if (isCurrent()) workflowEditDrafts.set(hitlToolKey(tool), { original: tool, draft });
+						},
+					}),
 					customTool,
 					projectId: projectId.value,
 					agentId: agentId.value,
@@ -354,7 +392,7 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 						validationIssues?.value.filter(
 							(issue) => issue.capability.kind === 'tool' && issue.capability.index === toolIndex,
 						) ?? [],
-					...(toolGuardrailsEnabled &&
+					...(toolGuardrailsEnabled.value &&
 						tool.type !== 'custom' && { guardrails: toolGuardrailsWiring(agentId.value) }),
 					existingToolNames: tools
 						.map((toolRef, i) =>
@@ -367,7 +405,11 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 						nextTools[toolIndex] = updatedTool;
 						scheduleConfigUpdate({ tools: nextTools });
 						// Follow a node-tool rename so guardrail refs stay attached.
-						if (toolGuardrailsEnabled && tool.type === 'node' && updatedTool.type === 'node') {
+						if (
+							toolGuardrailsEnabled.value &&
+							tool.type === 'node' &&
+							updatedTool.type === 'node'
+						) {
 							migrateGuardrailsForToolRenames([{ from: tool.name, to: updatedTool.name }]);
 						}
 					},
@@ -684,11 +726,13 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 					skill,
 					availableTo,
 					method,
+					telemetry,
 				}: {
 					id?: string;
 					skill: AgentSkill;
 					availableTo?: AgentSkillAvailability;
 					method?: SkillCreateMethod;
+					telemetry?: SkillTelemetryContext;
 				}): Promise<AgentSkillConfirmResult> => {
 					if (localSkills) {
 						if (!isCurrentTarget()) return undefined;
@@ -723,6 +767,7 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 							sanitizedSkill,
 							availableTo,
 							method,
+							telemetry,
 						);
 					} catch (error) {
 						if (isSkillNameTakenError(error)) {

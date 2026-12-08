@@ -29,7 +29,9 @@ import type { ValidationWarning } from './workflow-validation-warnings';
 type NodeJSON = WorkflowJSON['nodes'][number];
 
 /** Pair a built node with its saved counterpart: by id first, then by name. */
-function counterpartFinder(savedWorkflow: WorkflowJSON): (node: NodeJSON) => NodeJSON | undefined {
+export function counterpartFinder(
+	savedWorkflow: WorkflowJSON,
+): (node: NodeJSON) => NodeJSON | undefined {
 	const byId = new Map<string, NodeJSON>();
 	const byName = new Map<string, NodeJSON>();
 	for (const node of savedWorkflow.nodes ?? []) {
@@ -290,6 +292,15 @@ function httpAuthentication(node: NodeJSON, parameterPath: string): unknown[] | 
 	];
 }
 
+/** Credential and agent prompt findings that block only when the build changed the node. */
+const UNCHANGED_NODE_CODES = new Set([
+	'PREFER_PREDEFINED_CREDENTIAL',
+	'SET_CREDENTIAL_FIELD',
+	'PLAIN_GENERIC_AUTH',
+	'AGENT_NO_SYSTEM_MESSAGE',
+	'AGENT_STATIC_PROMPT',
+]);
+
 function valueAtPath(parameters: Record<string, unknown>, path: string): unknown {
 	let current: unknown = parameters;
 	for (const segment of path.split('.')) {
@@ -300,27 +311,14 @@ function valueAtPath(parameters: Record<string, unknown>, path: string): unknown
 }
 
 /**
- * Credentials count as unchanged when the builder kept the saved ones, even if
- * credential resolution then attached others on its own.
+ * A chat-model finding follows the model and the flagged parameter. A finding
+ * on the model id comes from the live lookup with the connected credential, so
+ * it also follows the credentials.
  */
-function builderCredentialsUnchanged(
-	node: NodeJSON,
-	saved: NodeJSON,
-	authored: NodeJSON | undefined,
-): boolean {
-	const savedCredentials = saved.credentials ?? {};
-	return (
-		isDeepStrictEqual(node.credentials ?? {}, savedCredentials) ||
-		(authored !== undefined && isDeepStrictEqual(authored.credentials ?? {}, savedCredentials))
-	);
-}
-
-/** A chat-model finding follows the model, the flagged parameter, and the credentials only. */
 function chatModelInputsUnchanged(
 	parameterPath: string | undefined,
 	node: NodeJSON,
 	saved: NodeJSON,
-	authored: NodeJSON | undefined,
 ): boolean {
 	if (!parameterPath) return false;
 	const parameters = node.parameters ?? {};
@@ -329,28 +327,23 @@ function chatModelInputsUnchanged(
 	// locator with the same id select the same model.
 	const isModelPath = CHAT_MODEL_ID_PARAMETER_KEYS.some((key) => key === parameterPath);
 	return (
-		(isModelPath ||
-			isDeepStrictEqual(
-				valueAtPath(parameters, parameterPath),
-				valueAtPath(savedParameters, parameterPath),
-			)) &&
+		(isModelPath
+			? isDeepStrictEqual(node.credentials ?? {}, saved.credentials ?? {})
+			: isDeepStrictEqual(
+					valueAtPath(parameters, parameterPath),
+					valueAtPath(savedParameters, parameterPath),
+				)) &&
 		extractChatModelParameter(parameters)?.modelId ===
 			extractChatModelParameter(savedParameters)?.modelId &&
-		builderCredentialsUnchanged(node, saved, authored) &&
 		(node.disabled ?? false) === (saved.disabled ?? false)
 	);
 }
 
-/**
- * Compare the cause of auth and missing-output findings, not unrelated node edits.
- * `authoredWorkflow` is the workflow as the builder wrote it, before credential
- * resolution changed it.
- */
+/** Compare the cause of auth and missing-output findings, not unrelated node edits. */
 export function downgradeUnchangedNodeBlockers(
 	warnings: ValidationWarning[],
 	workflow: WorkflowJSON,
 	savedWorkflow: WorkflowJSON | undefined,
-	authoredWorkflow?: WorkflowJSON,
 ): ValidationWarning[] {
 	if (!savedWorkflow) return warnings;
 
@@ -358,7 +351,6 @@ export function downgradeUnchangedNodeBlockers(
 	const builtSignatures = connectionSignatures(workflow);
 	const savedSignatures = connectionSignatures(savedWorkflow);
 	const nodesByName = new Map((workflow.nodes ?? []).map((node) => [node.name, node]));
-	const authoredByName = new Map((authoredWorkflow?.nodes ?? []).map((node) => [node.name, node]));
 
 	return warnings.map((warning) => {
 		if (warning.severity === 'informational') return warning;
@@ -406,17 +398,12 @@ export function downgradeUnchangedNodeBlockers(
 				return warning;
 		} else if (warning.code === 'chat_model_validation') {
 			if (
-				!chatModelInputsUnchanged(
-					warning.parameterPath,
-					node,
-					saved,
-					authoredByName.get(warning.nodeName),
-				) ||
+				!chatModelInputsUnchanged(warning.parameterPath, node, saved) ||
 				// A new consumer, such as another agent, would also run the model.
 				!connectionsUnchanged(node, saved, builtSignatures, savedSignatures)
 			)
 				return warning;
-		} else if (warning.code === 'PREFER_PREDEFINED_CREDENTIAL') {
+		} else if (UNCHANGED_NODE_CODES.has(warning.code)) {
 			if (
 				!nodeUnchanged(node, saved) ||
 				!executionSettingsUnchanged(node, saved) ||
@@ -433,102 +420,4 @@ export function downgradeUnchangedNodeBlockers(
 			message: `${warning.message} (pre-existing node issue; not blocking this edit)`,
 		};
 	});
-}
-
-/** A chat-model finding on the model id. Only the live credential lookup reports these as errors. */
-function isModelReachFinding(finding: ValidationWarning): boolean {
-	return (
-		finding.code === 'chat_model_validation' &&
-		CHAT_MODEL_ID_PARAMETER_KEYS.some((key) => key === finding.parameterPath)
-	);
-}
-
-/**
- * Names of the nodes where a downgrade made a model-reach finding
- * informational. `findings` and `downgraded` are the input and the output of
- * `downgradeUnchangedNodeBlockers`.
- */
-function downgradedModelReachNodeNames(
-	findings: ValidationWarning[],
-	downgraded: ValidationWarning[],
-): Set<string> {
-	const names = new Set<string>();
-	findings.forEach((finding, index) => {
-		const result = downgraded[index];
-		if (finding.severity === 'informational' || result?.severity !== 'informational') return;
-		if (!isModelReachFinding(finding)) return;
-		if (result.nodeName) names.add(result.nodeName);
-	});
-	return names;
-}
-
-/**
- * Give back the builder's credentials to nodes whose model-reach finding a
- * downgrade made informational, when credential resolution changed their
- * credentials on its own. The finding is about those new credentials, so the
- * save must not keep them. Other findings, such as a rejected temperature, do
- * not depend on the credential, so the attached credentials stay. The node then stays as the user saved it. Parameters that resolution
- * changed with the credentials go back too. Other parameter changes stay, for
- * example setup values that save preparation restored.
- * `resolvedWorkflow` is the workflow right after credential resolution. It is
- * `workflow` when nothing changed the workflow since then.
- * Returns the names of the nodes that changed.
- */
-export function restoreAutoAttachedCredentials(input: {
-	workflow: WorkflowJSON;
-	authoredWorkflow: WorkflowJSON;
-	resolvedWorkflow?: WorkflowJSON;
-	savedWorkflow: WorkflowJSON | undefined;
-	findings: ValidationWarning[];
-	downgraded: ValidationWarning[];
-}): string[] {
-	if (!input.savedWorkflow) return [];
-	const findCounterpart = counterpartFinder(input.savedWorkflow);
-	const authoredByName = nodesByName(input.authoredWorkflow);
-	const resolvedByName = nodesByName(input.resolvedWorkflow ?? input.workflow);
-	const downgradedNames = downgradedModelReachNodeNames(input.findings, input.downgraded);
-	const restored: string[] = [];
-	for (const node of input.workflow.nodes) {
-		if (!node.name || !downgradedNames.has(node.name)) continue;
-		const authored = authoredByName.get(node.name);
-		const resolved = resolvedByName.get(node.name);
-		const saved = findCounterpart(node);
-		if (!authored || !resolved || !saved || !isAutoAttached(resolved, authored, saved)) continue;
-		node.credentials = structuredClone(authored.credentials);
-		if (node.credentials === undefined) delete node.credentials;
-		node.parameters = undoResolutionParameters(node, authored, resolved);
-		restored.push(node.name);
-	}
-	return restored;
-}
-
-function nodesByName(workflow: WorkflowJSON): Map<string | undefined, NodeJSON> {
-	return new Map(workflow.nodes.map((node) => [node.name, node]));
-}
-
-/** The node parameters, with each key that credential resolution changed set back to the builder's value. */
-function undoResolutionParameters(
-	node: NodeJSON,
-	authored: NodeJSON,
-	resolved: NodeJSON,
-): NodeJSON['parameters'] {
-	const authoredParameters = authored.parameters ?? {};
-	const resolvedParameters = resolved.parameters ?? {};
-	const parameters = { ...node.parameters };
-	const keys = new Set([...Object.keys(authoredParameters), ...Object.keys(resolvedParameters)]);
-	for (const key of keys) {
-		if (isDeepStrictEqual(authoredParameters[key], resolvedParameters[key])) continue;
-		if (authoredParameters[key] === undefined) delete parameters[key];
-		else parameters[key] = structuredClone(authoredParameters[key]);
-	}
-	return parameters;
-}
-
-/** The builder kept the saved credentials, and credential resolution replaced them. */
-function isAutoAttached(node: NodeJSON, authored: NodeJSON, saved: NodeJSON): boolean {
-	const savedCredentials = saved.credentials ?? {};
-	return (
-		isDeepStrictEqual(authored.credentials ?? {}, savedCredentials) &&
-		!isDeepStrictEqual(node.credentials ?? {}, savedCredentials)
-	);
 }

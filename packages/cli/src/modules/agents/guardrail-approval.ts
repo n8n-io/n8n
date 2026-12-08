@@ -3,9 +3,10 @@ import {
 	type AgentHitlConfiguration,
 	type AgentIntegrationConfig,
 	type AgentToolGuardrailConfig,
+	type GuardrailRouteFailureReason,
 } from '@n8n/api-types';
 import type { GuardrailToolCallContext } from '@n8n/agents';
-import { AgentsConfig } from '@n8n/config';
+import { AgentsConfig, isHumanReviewEnabled } from '@n8n/config';
 import { Logger } from '@n8n/backend-common';
 import { Container, Service } from '@n8n/di';
 import type { INode } from 'n8n-workflow';
@@ -46,6 +47,17 @@ export interface GuardrailApprovalPayload {
 	matchDetails: Record<string, unknown>;
 }
 
+/** Whether a review request reached a reviewer's decision workflow. */
+export type GuardrailRouteResult =
+	| { routed: true }
+	| { routed: false; reason: GuardrailRouteFailureReason };
+
+const ROUTED: GuardrailRouteResult = { routed: true };
+
+function notRouted(reason: GuardrailRouteFailureReason): GuardrailRouteResult {
+	return { routed: false, reason };
+}
+
 /**
  * Routes an `approval`-response guardrail trigger to the agent's human-review
  * configuration. The routing starts a decision-workflow execution and returns;
@@ -61,20 +73,24 @@ export class ToolGuardrailApprovalService {
 		private readonly logger: Logger,
 	) {}
 
-	/** Never rejects: an approval must not break the call it flagged. */
+	/**
+	 * Never rejects: an approval must not break the call it flagged. The result
+	 * tells the caller whether the request started a decision workflow.
+	 */
 	async route(
 		context: ToolGuardrailApprovalContext | undefined,
 		guardrail: AgentToolGuardrailConfig,
 		ctx: GuardrailToolCallContext,
 		payload: GuardrailApprovalPayload,
-	): Promise<void> {
+	): Promise<GuardrailRouteResult> {
 		try {
-			await this.startRouting(context, guardrail, ctx, payload);
+			return await this.startRouting(context, guardrail, ctx, payload);
 		} catch (error) {
 			this.logger.warn('A guardrail approval request did not route', {
 				guardrailKind: guardrail.kind,
 				error: error instanceof Error ? error.message : String(error),
 			});
+			return notRouted('error');
 		}
 	}
 
@@ -83,7 +99,7 @@ export class ToolGuardrailApprovalService {
 		guardrail: AgentToolGuardrailConfig,
 		ctx: GuardrailToolCallContext,
 		payload: GuardrailApprovalPayload,
-	): Promise<void> {
+	): Promise<GuardrailRouteResult> {
 		if (!context) {
 			this.logger.warn(
 				'A guardrail approval request did not route: the run has no approval identity',
@@ -91,9 +107,9 @@ export class ToolGuardrailApprovalService {
 					guardrailKind: guardrail.kind,
 				},
 			);
-			return;
+			return notRouted('no_identity');
 		}
-		if (!this.config.humanReviewEnabled) {
+		if (!(await isHumanReviewEnabled(this.config))) {
 			this.logger.warn(
 				'A guardrail approval request did not route: human approval is not enabled',
 				{
@@ -101,7 +117,7 @@ export class ToolGuardrailApprovalService {
 					guardrailKind: guardrail.kind,
 				},
 			);
-			return;
+			return notRouted('review_disabled');
 		}
 		const configuration = context.configurations.find(
 			(entry) => entry.id === guardrail.approvalConfigurationId,
@@ -114,7 +130,7 @@ export class ToolGuardrailApprovalService {
 					guardrailKind: guardrail.kind,
 				},
 			);
-			return;
+			return notRouted('configuration_unavailable');
 		}
 		if (configuration.method === 'channel') {
 			// The only channel delivery the HITL surface offers is a
@@ -128,7 +144,7 @@ export class ToolGuardrailApprovalService {
 				'A guardrail approval request did not route: channel approval destinations are not supported yet',
 				{ agentId: context.agentId, guardrailKind: guardrail.kind },
 			);
-			return;
+			return notRouted('channel_unsupported');
 		}
 		const workflow = await this.loader.loadWorkflow(
 			context.projectId,
@@ -143,7 +159,7 @@ export class ToolGuardrailApprovalService {
 					guardrailKind: guardrail.kind,
 				},
 			);
-			return;
+			return notRouted('workflow_unavailable');
 		}
 		const trigger = workflow.nodes.find(
 			(node: INode) => node.type === AGENT_DECISION_TRIGGER_NODE_TYPE && !node.disabled,
@@ -153,7 +169,7 @@ export class ToolGuardrailApprovalService {
 				'A guardrail approval request did not route: the approval workflow has no Request from agent trigger',
 				{ agentId: context.agentId, guardrailKind: guardrail.kind },
 			);
-			return;
+			return notRouted('no_trigger');
 		}
 
 		const description = `Guardrail "${guardrail.name ?? guardrail.kind}" flagged a ${
@@ -191,6 +207,7 @@ export class ToolGuardrailApprovalService {
 				error: error instanceof Error ? error.message : String(error),
 			}),
 		);
+		return ROUTED;
 	}
 
 	/**
