@@ -1,18 +1,23 @@
 import {
+	ExecutionLimitScopePolicyDto,
 	ExecutionUsageDto,
 	InstanceExecutionLimitDto,
 	ListProjectExecutionUsageQueryDto,
 	ProjectExecutionLimitDto,
 	ProjectExecutionUsageDto,
 	ProjectExecutionUsageListDto,
+	PutExecutionLimitScopePolicyDto,
 	PutInstanceExecutionLimitDto,
 	PutProjectExecutionLimitDto,
+	executionLimitPolicyScopeParamSchema,
 	projectIdParamSchema,
+	toExecutionLimitScopePolicy,
 	toExecutionUsage,
 	toInstanceExecutionLimit,
 	toProjectExecutionLimit,
 	toProjectExecutionUsage,
 	toProjectExecutionUsageListItem,
+	type ExecutionLimitPolicyAssignableScope,
 } from '@n8n/api-types';
 import { ModuleRegistry } from '@n8n/backend-common';
 import type { ExecutionLimitAssignmentService } from '@n8n/backend-module-execution-limits';
@@ -268,6 +273,57 @@ export class ExecutionLimitsPublicController {
 			projectId,
 			req.user.id,
 			loginIdOf(req.ctx),
+		);
+	}
+
+	@Get('/scopes/:scope')
+	@Licensed(LICENSE_FEATURES.EXECUTION_LIMITS)
+	@ApiKeyScope('executionLimit:read')
+	@GlobalScope('executionLimit:read')
+	@ApiSummary('Preview: Retrieve the execution limit policy of a scope')
+	@ApiDescription(
+		`${PREVIEW}Returns the ID and name of the named policy of the scope. When the scope has no policy, both values are \`null\`. Only the \`newProjects\` scope is supported. Another scope returns 400.`,
+	)
+	@ApiTags(tags)
+	@ApiResponse(200, ExecutionLimitScopePolicyDto)
+	@ApiErrorResponse(400)
+	@ApiErrorResponse(503)
+	async getExecutionLimitScopePolicy(
+		_req: AuthenticatedRequest,
+		_res: Response,
+		@Param('scope', executionLimitPolicyScopeParamSchema)
+		scope: ExecutionLimitPolicyAssignableScope,
+	): Promise<ExecutionLimitScopePolicyDto> {
+		return toExecutionLimitScopePolicy(await (await this.assignments()).getScopePolicy(scope));
+	}
+
+	@Put('/scopes/:scope')
+	@Licensed(LICENSE_FEATURES.EXECUTION_LIMITS)
+	@ApiKeyScope('executionLimit:update')
+	@GlobalScope('executionLimit:update')
+	@ApiSummary('Preview: Replace the execution limit policy of a scope')
+	@ApiDescription(
+		`${PREVIEW}Gives the scope a named policy, or removes its policy when \`policyId\` is \`null\`. Each new team project then gets the policy of the \`newProjects\` scope. Projects that exist keep their policy. Only the \`newProjects\` scope is supported. Another scope returns 400. An unknown policy returns 404. The policy of the project-specific limits of a project returns 400. A \`GET\` response is not a valid \`PUT\` body: send \`policyId\` only. The \`defaultProjectMaxExecutions\` of the instance execution limit is a different setting, and this route does not change it.`,
+	)
+	@ApiTags(tags)
+	@ApiResponse(200, ExecutionLimitScopePolicyDto)
+	@ApiErrorResponse(404)
+	@ApiErrorResponse(503)
+	async putExecutionLimitScopePolicy(
+		req: AuthenticatedRequest,
+		_res: Response,
+		@Param('scope', executionLimitPolicyScopeParamSchema)
+		scope: ExecutionLimitPolicyAssignableScope,
+		@Body dto: PutExecutionLimitScopePolicyDto,
+	): Promise<ExecutionLimitScopePolicyDto> {
+		const assignments = await this.assignments();
+		if (dto.policyId === null) {
+			await assignments.unassignPolicyFromScope(scope, req.user.id, loginIdOf(req.ctx));
+			return toExecutionLimitScopePolicy(null);
+		}
+
+		return toExecutionLimitScopePolicy(
+			await assignments.assignPolicyToScope(dto.policyId, scope, req.user.id, loginIdOf(req.ctx)),
 		);
 	}
 }

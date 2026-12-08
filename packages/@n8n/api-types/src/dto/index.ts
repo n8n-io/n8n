@@ -1021,8 +1021,11 @@ export {
 	ExecutionLimitPolicyListDto,
 	ExecutionLimitPolicyPageQueryDto,
 	ExecutionLimitPolicyProjectListDto,
+	ExecutionLimitScopePolicyDto,
+	PutExecutionLimitScopePolicyDto,
 	UnassignExecutionLimitPolicyProjectsQueryDto,
 	UpdateExecutionLimitPolicyDto,
+	toExecutionLimitScopePolicy,
 } from './execution-limits/execution-limit-policy.dto';
 export {
 	InstanceExecutionLimitDto,
