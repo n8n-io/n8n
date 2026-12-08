@@ -130,20 +130,21 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.mcp_server](public.mcp_server.md) | 9 |  | BASE TABLE |
 | [public.mcp_server_block](public.mcp_server_block.md) | 4 |  | BASE TABLE |
 | [public.mcp_server_connection](public.mcp_server_connection.md) | 6 |  | BASE TABLE |
+| [public.mcp_server_reserved_slug](public.mcp_server_reserved_slug.md) | 3 |  | BASE TABLE |
 | [public.mcp_server_tool](public.mcp_server_tool.md) | 11 |  | BASE TABLE |
+| [public.mcp_server_tool_call](public.mcp_server_tool_call.md) | 14 |  | BASE TABLE |
 | [public.migration_finding](public.migration_finding.md) | 10 |  | BASE TABLE |
 | [public.migration_finding_sync](public.migration_finding_sync.md) | 3 |  | BASE TABLE |
 | [public.migration_workflow_owner](public.migration_workflow_owner.md) | 7 |  | BASE TABLE |
-| [public.oauth_access_tokens](public.oauth_access_tokens.md) | 3 |  | BASE TABLE |
+| [public.oauth_access_tokens](public.oauth_access_tokens.md) | 4 |  | BASE TABLE |
 | [public.oauth_authorization_codes](public.oauth_authorization_codes.md) | 13 |  | BASE TABLE |
 | [public.oauth_client_credential](public.oauth_client_credential.md) | 12 |  | BASE TABLE |
 | [public.oauth_clients](public.oauth_clients.md) | 11 |  | BASE TABLE |
-| [public.oauth_refresh_tokens](public.oauth_refresh_tokens.md) | 8 |  | BASE TABLE |
-| [public.oauth_user_consents](public.oauth_user_consents.md) | 5 |  | BASE TABLE |
+| [public.oauth_refresh_tokens](public.oauth_refresh_tokens.md) | 10 |  | BASE TABLE |
+| [public.oauth_user_consents](public.oauth_user_consents.md) | 6 |  | BASE TABLE |
 | [public.poller_state](public.poller_state.md) | 7 |  | BASE TABLE |
 | [public.processed_data](public.processed_data.md) | 5 |  | BASE TABLE |
 | [public.project](public.project.md) | 9 |  | BASE TABLE |
-| [public.project_execution_limit](public.project_execution_limit.md) | 4 |  | BASE TABLE |
 | [public.project_pool_settings](public.project_pool_settings.md) | 4 |  | BASE TABLE |
 | [public.project_relation](public.project_relation.md) | 5 |  | BASE TABLE |
 | [public.project_secrets_provider_access](public.project_secrets_provider_access.md) | 5 |  | BASE TABLE |
@@ -151,7 +152,7 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.promotion_environment](public.promotion_environment.md) | 9 |  | BASE TABLE |
 | [public.promotion_environment_project](public.promotion_environment_project.md) | 5 |  | BASE TABLE |
 | [public.promotion_provider](public.promotion_provider.md) | 8 |  | BASE TABLE |
-| [public.promotion_review](public.promotion_review.md) | 10 |  | BASE TABLE |
+| [public.promotion_review](public.promotion_review.md) | 11 |  | BASE TABLE |
 | [public.promotion_run](public.promotion_run.md) | 8 |  | BASE TABLE |
 | [public.role](public.role.md) | 7 |  | BASE TABLE |
 | [public.role_mapping_rule](public.role_mapping_rule.md) | 7 |  | BASE TABLE |
@@ -176,7 +177,7 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.skill_file](public.skill_file.md) | 6 |  | BASE TABLE |
 | [public.skill_source](public.skill_source.md) | 15 |  | BASE TABLE |
 | [public.skill_source_link](public.skill_source_link.md) | 14 |  | BASE TABLE |
-| [public.skill_version](public.skill_version.md) | 12 |  | BASE TABLE |
+| [public.skill_version](public.skill_version.md) | 14 |  | BASE TABLE |
 | [public.tag_entity](public.tag_entity.md) | 4 |  | BASE TABLE |
 | [public.test_case_execution](public.test_case_execution.md) | 14 |  | BASE TABLE |
 | [public.test_run](public.test_run.md) | 16 |  | BASE TABLE |
@@ -188,7 +189,7 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.type_availability_policy](public.type_availability_policy.md) | 7 |  | BASE TABLE |
 | [public.type_availability_policy_attachment](public.type_availability_policy_attachment.md) | 6 |  | BASE TABLE |
 | [public.type_availability_policy_scope](public.type_availability_policy_scope.md) | 8 |  | BASE TABLE |
-| [public.user](public.user.md) | 16 |  | BASE TABLE |
+| [public.user](public.user.md) | 17 |  | BASE TABLE |
 | [public.user_api_keys](public.user_api_keys.md) | 9 |  | BASE TABLE |
 | [public.user_favorites](public.user_favorites.md) | 4 |  | BASE TABLE |
 | [public.variables](public.variables.md) | 5 |  | BASE TABLE |
@@ -426,7 +427,12 @@ erDiagram
 "public.mcp_server_connection" }o--|| "public.user" : "FOREIGN KEY (#quot;userId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE CASCADE"
 "public.mcp_server_connection" }o--|| "public.oauth_clients" : "FOREIGN KEY (#quot;oauthClientId#quot;) REFERENCES oauth_clients(id) ON DELETE CASCADE"
 "public.mcp_server_connection" }o--|| "public.mcp_server" : "FOREIGN KEY (#quot;serverId#quot;) REFERENCES mcp_server(id) ON DELETE CASCADE"
+"public.mcp_server_reserved_slug" }o--|| "public.mcp_server" : "FOREIGN KEY (#quot;serverId#quot;) REFERENCES mcp_server(id) ON DELETE CASCADE"
 "public.mcp_server_tool" }o--|| "public.mcp_server" : "FOREIGN KEY (#quot;serverId#quot;) REFERENCES mcp_server(id) ON DELETE CASCADE"
+"public.mcp_server_tool_call" }o--o| "public.user" : "FOREIGN KEY (#quot;userId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
+"public.mcp_server_tool_call" }o--o| "public.oauth_clients" : "FOREIGN KEY (#quot;oauthClientId#quot;) REFERENCES oauth_clients(id) ON DELETE SET NULL"
+"public.mcp_server_tool_call" }o--|| "public.mcp_server" : "FOREIGN KEY (#quot;serverId#quot;) REFERENCES mcp_server(id) ON DELETE CASCADE"
+"public.mcp_server_tool_call" }o--o| "public.mcp_server_tool" : "FOREIGN KEY (#quot;toolId#quot;) REFERENCES mcp_server_tool(id) ON DELETE SET NULL"
 "public.migration_finding" }o--|| "public.workflow_entity" : "FOREIGN KEY (#quot;workflowId#quot;) REFERENCES workflow_entity(id) ON DELETE CASCADE"
 "public.migration_workflow_owner" }o--o| "public.user" : "FOREIGN KEY (#quot;userId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
 "public.migration_workflow_owner" }o--o| "public.user" : "FOREIGN KEY (#quot;assignedById#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
@@ -446,7 +452,6 @@ erDiagram
 "public.poller_state" }o--|| "public.workflow_entity" : "FOREIGN KEY (#quot;workflowId#quot;) REFERENCES workflow_entity(id) ON DELETE CASCADE"
 "public.processed_data" }o--|| "public.workflow_entity" : "FOREIGN KEY (#quot;workflowId#quot;) REFERENCES workflow_entity(id) ON DELETE CASCADE"
 "public.project" }o--o| "public.user" : "FOREIGN KEY (#quot;creatorId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
-"public.project_execution_limit" |o--|| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE CASCADE"
 "public.project_pool_settings" |o--|| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE CASCADE"
 "public.project_relation" }o--|| "public.user" : "FOREIGN KEY (#quot;userId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE CASCADE"
 "public.project_relation" }o--|| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE CASCADE"
@@ -459,6 +464,7 @@ erDiagram
 "public.promotion_environment_project" }o--|| "public.promotion_environment" : "FOREIGN KEY (#quot;environmentId#quot;) REFERENCES promotion_environment(id) ON DELETE CASCADE"
 "public.promotion_review" }o--o| "public.user" : "FOREIGN KEY (#quot;approvedById#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
 "public.promotion_review" }o--o| "public.user" : "FOREIGN KEY (#quot;createdById#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
+"public.promotion_review" }o--o| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE SET NULL"
 "public.promotion_review" }o--o| "public.promotion_environment" : "FOREIGN KEY (#quot;environmentId#quot;) REFERENCES promotion_environment(id) ON DELETE SET NULL"
 "public.promotion_run" }o--o| "public.user" : "FOREIGN KEY (#quot;createdById#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
 "public.promotion_run" }o--o| "public.promotion_environment" : "FOREIGN KEY (#quot;environmentId#quot;) REFERENCES promotion_environment(id) ON DELETE SET NULL"
@@ -1825,6 +1831,11 @@ erDiagram
   uuid serverId FK
   uuid userId FK
 }
+"public.mcp_server_reserved_slug" {
+  timestamp_3__with_time_zone reservedAt
+  uuid serverId FK
+  varchar_128_ slug
+}
 "public.mcp_server_tool" {
   timestamp_3__with_time_zone createdAt
   text description
@@ -1837,6 +1848,22 @@ erDiagram
   json toolData
   varchar_64_ toolName
   timestamp_3__with_time_zone updatedAt
+}
+"public.mcp_server_tool_call" {
+  varchar_255_ clientName
+  integer durationMs
+  text errorMessage
+  varchar_36_ executionId
+  integer id
+  varchar oauthClientId FK
+  uuid serverId FK
+  timestamp_3__with_time_zone startedAt
+  varchar_16_ status
+  varchar_36_ targetId
+  uuid toolId FK
+  varchar_16_ toolKind
+  varchar_64_ toolName
+  uuid userId FK
 }
 "public.migration_finding" {
   timestamp_3__with_time_zone createdAt
@@ -1866,6 +1893,7 @@ erDiagram
 }
 "public.oauth_access_tokens" {
   varchar clientId FK
+  varchar resource
   varchar token
   uuid userId FK
 }
@@ -1913,8 +1941,10 @@ erDiagram
 }
 "public.oauth_refresh_tokens" {
   varchar clientId FK
+  bigint consumedAt
   timestamp_3__with_time_zone createdAt
   bigint expiresAt
+  uuid familyId
   varchar resource
   json scope
   varchar_255_ token
@@ -1925,6 +1955,7 @@ erDiagram
   varchar clientId FK
   bigint grantedAt
   integer id
+  timestamp_3__with_time_zone lastUsedAt
   json scope
   uuid userId FK
 }
@@ -1953,12 +1984,6 @@ erDiagram
   varchar_36_ id
   varchar_255_ name
   varchar_36_ type
-  timestamp_3__with_time_zone updatedAt
-}
-"public.project_execution_limit" {
-  timestamp_3__with_time_zone createdAt
-  integer maxExecutions
-  varchar_36_ projectId FK
   timestamp_3__with_time_zone updatedAt
 }
 "public.project_pool_settings" {
@@ -2024,6 +2049,7 @@ erDiagram
   uuid environmentId FK
   uuid id
   timestamp_3__with_time_zone lastStateChangeAt
+  varchar_36_ projectId FK
   varchar_255_ remoteReviewId
   varchar_32_ state
   varchar_16_ type
@@ -2279,10 +2305,12 @@ erDiagram
   uuid id
   text instructions
   varchar_128_ name
+  uuid originVersionId
   varchar_36_ skillId FK
   varchar_255_ sourceRevision
   timestamp_3__with_time_zone updatedAt
   integer version
+  json versionNote
 }
 "public.tag_entity" {
   timestamp_3__with_time_zone createdAt
@@ -2415,6 +2443,7 @@ erDiagram
   varchar_255_ password
   json personalizationAnswers
   varchar_128_ roleSlug FK
+  integer sessionGeneration
   json settings
   timestamp_3__with_time_zone updatedAt
 }

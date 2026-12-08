@@ -81,7 +81,8 @@ env:
 jobs:
   unit-test-backend:
     name: Backend Unit Tests
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-4vcpu-bmi-n8n' }}
+    runs-on: blacksmith-4vcpu-bmi-n8n
+    timeout-minutes: 30
     env:
       COVERAGE_ENABLED: ${{ inputs.collectCoverage }}
       AFFECTED_PACKAGES: ${{ inputs.affectedPackages }}
@@ -159,7 +160,8 @@ jobs:
 
   unit-test-cli:
     name: CLI Unit Tests (${{ matrix.shard }}/2)
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-4vcpu-bmi-n8n' }}
+    runs-on: blacksmith-4vcpu-bmi-n8n
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -210,7 +212,8 @@ jobs:
 
   integration-test-backend:
     name: Backend Integration Tests
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-4vcpu-bmi-n8n' }}
+    runs-on: blacksmith-4vcpu-bmi-n8n
+    timeout-minutes: 30
     env:
       COVERAGE_ENABLED: ${{ inputs.collectCoverage }}
       AFFECTED_PACKAGES: ${{ inputs.affectedPackages }}
@@ -275,7 +278,8 @@ jobs:
 
   integration-test-cli:
     name: CLI Integration Tests (${{ matrix.shard }}/3)
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-4vcpu-bmi-n8n' }}
+    runs-on: blacksmith-4vcpu-bmi-n8n
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -326,7 +330,8 @@ jobs:
 
   unit-test-nodes:
     name: Nodes Unit Tests
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-4vcpu-bmi-n8n' }}
+    runs-on: blacksmith-4vcpu-bmi-n8n
+    timeout-minutes: 30
     env:
       COVERAGE_ENABLED: ${{ inputs.collectCoverage }} # Coverage collected when true
       AFFECTED_PACKAGES: ${{ inputs.affectedPackages }}
@@ -373,7 +378,8 @@ jobs:
 
   unit-test-frontend:
     name: Frontend (${{ matrix.shard }}/4)
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-4vcpu-bmi-n8n' }}
+    runs-on: blacksmith-4vcpu-bmi-n8n
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -392,10 +398,13 @@ jobs:
         with:
           node-version: ${{ inputs.nodeVersion }}
 
+      # --concurrency=2 bounds how many suites turbo runs at once. The default
+      # of 10 concurrent vitest suites pegs the 4 vCPU runner at 100% CPU and
+      # can exhaust memory, which causes test timeouts and OOM kills.
       - name: Test
         env:
           VITEST_SHARD: ${{ matrix.shard }}/4
-        run: node packages/quality/testing/janitor/dist/cli.js test-run --full-task=test --scoped-task=test:changed --continue --filter='./packages/frontend/**' --filter='./packages/modules/*/frontend' --only --summarize
+        run: node packages/quality/testing/janitor/dist/cli.js test-run --full-task=test --scoped-task=test:changed --continue --concurrency=2 --filter='./packages/frontend/**' --filter='./packages/modules/*/frontend' --only --summarize
 
       - name: Send Test Stats
         if: ${{ !cancelled() }}
@@ -425,6 +434,7 @@ jobs:
   unit-test:
     name: Unit tests
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     needs:
       [
         unit-test-backend,

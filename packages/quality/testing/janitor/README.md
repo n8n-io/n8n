@@ -294,7 +294,15 @@ scoped result never replays in a run that expects full coverage.
 
 **Turbo extra inputs:** `n8n-nodes-base#test`'s declared input
 `../cli/src/public-api/v1/**/*.yml` is honoured — a change to that yml
-marks nodes-base as affected.
+marks nodes-base as affected and runs its full suite.
+
+**Dependency changes force a full run in their dependents.** `vitest related`
+follows only the changed files inside the package. It cannot see a change in a
+workspace dependency, such as a locale file in `@n8n/i18n` that editor-ui tests
+assert on. So every package that a changed file reaches through a workspace
+dependency (or a turbo extra input) runs its full suite, also when it has its
+own changes. `dependencyAffectedPackages()` computes this list. A package with
+only its own changes stays scoped.
 
 **Ignoring a dependency edge.** A package can declare workspace dependencies
 that never affect its tests, in its `package.json`:
@@ -303,8 +311,9 @@ that never affect its tests, in its `package.json`:
 "janitor": { "ignoreDepsForScoping": ["n8n-editor-ui"] }
 ```
 
-`affectedPackages()` drops those edges from the graph, so a change in the
-ignored package no longer marks the declaring package as affected. Use it only
+`affectedPackages()` and `dependencyAffectedPackages()` drop those edges from
+the graph, so a change in the ignored package no longer marks the declaring
+package as affected. Use it only
 for dependencies the package does not import, such as a prebuilt asset bundle
 it serves as static files. `n8n` (cli) declares `n8n-editor-ui` this way: cli
 resolves the editor's `dist` directory at runtime and never imports its code.
@@ -319,12 +328,13 @@ silent false green. The lockfile is the exception when
 triggers above). When the value is empty or `ALL`, the lockfile stays a global
 trigger.
 
-**Sink packages force a full run in their dependents.** An edit to a sink
-package (`packages/@n8n/db`, `packages/workflow`, `packages/core`,
-`packages/@n8n/vitest-config`) can change behaviour that a dependent's own
-changed files do not import. So the sink package and every package that depends
-on it, directly or transitively, run their full suite, even when they also have
-their own changes. Other packages are not affected: pnpm does not hoist
+**Sink packages force a full run in themselves and their dependents.** An edit
+to a sink package (`packages/@n8n/db`, `packages/workflow`, `packages/core`,
+`packages/@n8n/vitest-config`) can change behaviour that the changed files do
+not import. So the sink package and every package that depends on it, directly
+or transitively, run their full suite, even when they also have their own
+changes. The dependency rule above already covers the dependents; this rule
+adds the sink package itself. Other packages are not affected: pnpm does not hoist
 workspace packages, so a package cannot load a sink package that it does not
 declare.
 

@@ -103,7 +103,7 @@ export function useSettingsItems() {
 				available: canUserAccessRouteByName(VIEWS.AUTHENTICATION_SETTINGS),
 				route: { to: { name: VIEWS.AUTHENTICATION_SETTINGS } },
 			},
-			// AI (modules add MCP at 10, Assistant at 20, Agents at 30 and Chat at 70).
+			// AI (modules add MCP at 10, Custom MCP servers at 15, Assistant at 20, Agents at 30 and Chat at 70).
 			// Features come first. Chat is last because it is on its way out.
 			{
 				// The AI usage controls live in the "Data sent to the model" section of the

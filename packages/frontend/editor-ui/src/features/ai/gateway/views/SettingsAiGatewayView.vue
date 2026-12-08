@@ -1,13 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import {
-	N8nEmptyState,
-	N8nButton,
-	N8nHeading,
-	N8nText,
-	N8nTooltip,
-	N8nBadge,
-} from '@n8n/design-system';
+import { N8nEmptyState, N8nButton, N8nText, N8nTooltip, N8nBadge } from '@n8n/design-system';
 import { N8nDataTableServer, N8nLoading } from '@n8n/design-system/legacy';
 import type { TableHeader } from '@n8n/design-system/legacy';
 import type { AiGatewayUsageEntry } from '@n8n/api-types';
@@ -168,7 +161,7 @@ onMounted(async () => {
 		<header :class="$style.mainHeader" data-test-id="ai-gateway-settings-header">
 			<div :class="$style.headings">
 				<div :class="$style.headingRow">
-					<N8nHeading size="2xlarge">{{ i18n.baseText('settings.n8nConnect.title') }}</N8nHeading>
+					<N8nText step="2xl">{{ i18n.baseText('settings.n8nConnect.title') }}</N8nText>
 					<N8nBadge
 						v-if="walletBadgeText"
 						size="xsmall"
@@ -198,9 +191,9 @@ onMounted(async () => {
 			</div>
 			<div v-else>
 				<div :class="$style.usageTableHeader">
-					<N8nHeading size="medium" :bold="true">
+					<N8nText step="md" :bold="true">
 						{{ i18n.baseText('settings.n8nConnect.usage.title') }}
-					</N8nHeading>
+					</N8nText>
 					<div :class="$style.usageTableActions">
 						<N8nTooltip :content="i18n.baseText('settings.n8nConnect.usage.refresh.tooltip')">
 							<N8nButton

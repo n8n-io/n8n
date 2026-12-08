@@ -15,7 +15,7 @@ vi.mock('@n8n/design-system', async () => {
 
 	return {
 		N8nText: { template: '<span><slot /></span>' },
-		N8nSwitch2: defineComponent({
+		N8nSwitch: defineComponent({
 			props: { modelValue: { type: Boolean, default: false } },
 			emits: ['update:modelValue'],
 			template: `
