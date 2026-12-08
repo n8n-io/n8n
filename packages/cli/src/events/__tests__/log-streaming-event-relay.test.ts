@@ -1416,6 +1416,7 @@ describe('LogStreamingEventRelay', () => {
 					role: { slug: 'some-role' },
 				},
 				targetUserOldStatus: 'active',
+				targetUserKind: 'person',
 				publicApi: false,
 				migrationStrategy: 'transfer_data',
 				targetUserId: '456',
@@ -1441,6 +1442,7 @@ describe('LogStreamingEventRelay', () => {
 				user: null,
 				source: 'scim',
 				targetUserOldStatus: 'active',
+				targetUserKind: 'person',
 				publicApi: false,
 				migrationStrategy: 'delete_data',
 				targetUserId: '456',
@@ -1452,6 +1454,66 @@ describe('LogStreamingEventRelay', () => {
 				eventName: 'n8n.audit.user.deleted',
 				payload: { userId: null, source: 'scim', targetUserId: '456' },
 			});
+		});
+
+		it.each([
+			['service-account-disabled', 'n8n.audit.service-account.disabled'],
+			['service-account-enabled', 'n8n.audit.service-account.enabled'],
+			['service-account-deleted', 'n8n.audit.service-account.deleted'],
+		] as const)('should log on `%s` event with the admin and the account', (event, eventName) => {
+			eventService.emit(event, {
+				user: { id: '123', email: 'john@n8n.io', role: { slug: 'global:admin' } },
+				serviceAccountId: 'sa-1',
+				serviceAccountName: 'Deploy bot',
+				loginId: 'login-1',
+			});
+
+			expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+				eventName,
+				payload: {
+					userId: '123',
+					_email: 'john@n8n.io',
+					globalRole: 'global:admin',
+					serviceAccountId: 'sa-1',
+					serviceAccountName: 'Deploy bot',
+					loginId: 'login-1',
+				},
+			});
+		});
+
+		it('should log on `service-account-updated` event with the changed fields and roles', () => {
+			eventService.emit('service-account-updated', {
+				user: { id: '123', role: { slug: 'global:owner' } },
+				serviceAccountId: 'sa-1',
+				serviceAccountName: 'Release bot',
+				changedFields: ['name', 'role'],
+				previousRole: 'global:member',
+				role: 'global:integration',
+			});
+
+			expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+				eventName: 'n8n.audit.service-account.updated',
+				payload: expect.objectContaining({
+					userId: '123',
+					serviceAccountId: 'sa-1',
+					serviceAccountName: 'Release bot',
+					changedFields: ['name', 'role'],
+					previousRole: 'global:member',
+					role: 'global:integration',
+				}),
+			});
+		});
+
+		it('should not log `user-deleted` for a service account, which has its own event', () => {
+			eventService.emit('user-deleted', {
+				user: { id: '123', role: { slug: 'global:owner' } },
+				publicApi: false,
+				targetUserOldStatus: 'active',
+				targetUserId: 'sa-1',
+				targetUserKind: 'service',
+			});
+
+			expect(eventBus.sendAuditEvent).not.toHaveBeenCalled();
 		});
 
 		it('should log on `service-account-created` event with the admin and the account', () => {
@@ -5308,6 +5370,7 @@ describe('LogStreamingEventRelay', () => {
 						user,
 						publicApi: 'other',
 						targetUserOldStatus: 'active',
+						targetUserKind: 'person',
 						targetUserId: 'user-2',
 					},
 				},

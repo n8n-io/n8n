@@ -228,6 +228,8 @@ export const GLOBAL_OWNER_SCOPES: Scope[] = [
 	'trustedSource:list',
 	'serviceAccount:create',
 	'serviceAccount:read',
+	'serviceAccount:update',
+	'serviceAccount:delete',
 	'serviceAccount:list',
 ];
 

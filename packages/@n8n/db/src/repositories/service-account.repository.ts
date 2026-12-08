@@ -138,6 +138,42 @@ export class ServiceAccountRepository {
 	}
 
 	/**
+	 * Changes the name, the description and the role of an account in one
+	 * transaction. A new name also renames the personal project, because the
+	 * project takes the account name. A `null` description removes it.
+	 */
+	async update(
+		id: string,
+		{ name, description, role }: { name?: string; description?: string | null; role?: Role },
+		ctx: OperationContext = {},
+	) {
+		if (name !== undefined && name.trim() === '') {
+			throw new UnexpectedError('A service account needs a name');
+		}
+
+		await this.table.runInTransaction(ctx, async (tx) => {
+			const details = {
+				...(name !== undefined && { name }),
+				...(description !== undefined && { description }),
+			};
+			if (Object.keys(details).length > 0) {
+				await tx.update(ServiceAccountDetails, { userId: id }, details);
+			}
+			if (name !== undefined) {
+				await tx.update(Project, { type: 'personal', creatorId: id }, { name });
+			}
+			if (role !== undefined) {
+				await tx.update(ServiceAccount, { id }, { role: { slug: role.slug } });
+			}
+		});
+	}
+
+	/** Disables or enables an account. A disabled account cannot act. */
+	async setDisabled(id: string, disabled: boolean, ctx: OperationContext = {}) {
+		await this.table.managerFor(ctx).update(ServiceAccount, { id }, { disabled });
+	}
+
+	/**
 	 * Renames the account and its personal project in one transaction, because
 	 * the project takes the account name. The name must not be blank.
 	 */

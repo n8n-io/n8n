@@ -3,6 +3,7 @@ import type {
 	ServiceAccountCreator,
 	ServiceAccountListResponse,
 	ServiceAccountResponse,
+	UpdateServiceAccountDto,
 } from '@n8n/api-types';
 import { EventService, loginIdOf, RoleService } from '@n8n/backend-services';
 import {
@@ -23,12 +24,14 @@ import { randomUUID } from 'node:crypto';
 import { validate as isUuid } from 'uuid';
 
 import { OAuthClientRepository } from '@/modules/oauth-server/database/repositories/oauth-client.repository';
+import { ServiceAccountService } from '@/services/service-account.service';
 
 const allowedScopes: ReadonlySet<string> = new Set(SERVICE_ACCOUNT_ALLOWED_SCOPES);
 
 /**
- * Creates and reads the service accounts that admins manage. The accounts of
- * agents are not managed here: every read leaves them out.
+ * Manages the standalone service accounts: create, read, update, disable,
+ * enable and delete. The accounts of agents are not managed here: each action
+ * answers 404 for them.
  */
 @Service()
 export class ServiceAccountManagementService {
@@ -39,6 +42,7 @@ export class ServiceAccountManagementService {
 		private readonly oauthClientRepository: OAuthClientRepository,
 		private readonly transactionRunner: TransactionRunner,
 		private readonly eventService: EventService,
+		private readonly serviceAccountService: ServiceAccountService,
 	) {}
 
 	/**
@@ -95,14 +99,125 @@ export class ServiceAccountManagementService {
 
 	/** Throws `NotFoundError` for an unknown ID and for the account of an agent. */
 	async get(id: string): Promise<ServiceAccountResponse> {
+		const account = await this.findStandaloneOrFail(id);
+		const clientIds = await this.oauthClientRepository.findServiceAccountClientIds([id], {});
+		return toResponse(account, clientIds.get(id) ?? null);
+	}
+
+	/**
+	 * Changes the name, the description or the role. Only the fields that differ
+	 * are saved, and the audit event names them. A role change follows the same
+	 * rules as the creation. An empty description removes it.
+	 */
+	async update(
+		actor: User,
+		id: string,
+		{ name, description, role: roleSlug }: UpdateServiceAccountDto,
+		ctx: OperationContext,
+	): Promise<ServiceAccountResponse> {
+		if (name === undefined && description === undefined && roleSlug === undefined) {
+			throw new BadRequestError('Give a name, a description or a role to change');
+		}
+
+		const account = await this.findStandaloneOrFail(id);
+		const changes: { name?: string; description?: string | null; role?: Role } = {};
+
+		if (name !== undefined && name !== account.details.name) changes.name = name;
+		if (description !== undefined && (description || null) !== account.details.description) {
+			changes.description = description || null;
+		}
+		if (roleSlug !== undefined && roleSlug !== account.role.slug) {
+			changes.role = await this.resolveRole(roleSlug);
+		}
+
+		const changedFields = (['name', 'description', 'role'] as const).filter(
+			(field) => changes[field] !== undefined,
+		);
+		if (changedFields.length === 0) return await this.get(id);
+
+		await this.transactionRunner.run(ctx, async (txCtx) => {
+			await this.serviceAccountRepository.update(id, changes, txCtx);
+			if (changes.name !== undefined) {
+				await this.oauthClientRepository.renameServiceAccountClient(id, changes.name, txCtx);
+			}
+		});
+
+		this.eventService.emit('service-account-updated', {
+			user: actor,
+			serviceAccountId: id,
+			serviceAccountName: changes.name ?? account.details.name,
+			changedFields,
+			...(changes.name !== undefined && { previousName: account.details.name }),
+			...(changes.role && { previousRole: account.role.slug, role: changes.role.slug }),
+			loginId: loginIdOf(ctx),
+		});
+
+		return await this.get(id);
+	}
+
+	/** Stops the account at once. Its tokens stop in IAM-1614. */
+	async disable(actor: User, id: string, ctx: OperationContext): Promise<ServiceAccountResponse> {
+		return await this.setDisabled(actor, id, true, ctx);
+	}
+
+	async enable(actor: User, id: string, ctx: OperationContext): Promise<ServiceAccountResponse> {
+		return await this.setDisabled(actor, id, false, ctx);
+	}
+
+	/**
+	 * Deletes the account with everything that belongs to it: its personal
+	 * project and the work in it, its project memberships, its client and its
+	 * credentials. The audit event is sent after the account is gone.
+	 */
+	async delete(actor: User, id: string, ctx: OperationContext): Promise<void> {
+		const account = await this.findStandaloneOrFail(id);
+
+		// A standalone account has nothing that acts as it, so there is nothing else to remove.
+		const deleted = await this.serviceAccountService.remove(id, actor, undefined, ctx, {
+			cleanUp: async () => {},
+			deleteInTransaction: async () => {},
+		});
+		// Another request deleted it first. That request sends the audit event.
+		if (!deleted) throw new NotFoundError('Service account not found');
+
+		this.eventService.emit('service-account-deleted', {
+			user: actor,
+			serviceAccountId: id,
+			serviceAccountName: account.details.name,
+			loginId: loginIdOf(ctx),
+		});
+	}
+
+	/** Disabling a disabled account, or enabling an enabled one, changes nothing and sends no event. */
+	private async setDisabled(
+		actor: User,
+		id: string,
+		disabled: boolean,
+		ctx: OperationContext,
+	): Promise<ServiceAccountResponse> {
+		const account = await this.findStandaloneOrFail(id);
+
+		if (account.disabled !== disabled) {
+			await this.serviceAccountRepository.setDisabled(id, disabled, ctx);
+			this.eventService.emit(disabled ? 'service-account-disabled' : 'service-account-enabled', {
+				user: actor,
+				serviceAccountId: id,
+				serviceAccountName: account.details.name,
+				loginId: loginIdOf(ctx),
+			});
+		}
+
+		return await this.get(id);
+	}
+
+	/** Throws `NotFoundError` for an unknown ID and for the account of an agent. */
+	private async findStandaloneOrFail(id: string): Promise<ServiceAccount> {
 		// Account IDs are UUIDs. Postgres rejects another value in the query, so answer it here.
 		const account = isUuid(id)
 			? await this.serviceAccountRepository.findStandaloneAccountById(id)
 			: null;
 		if (!account) throw new NotFoundError('Service account not found');
-
-		const clientIds = await this.oauthClientRepository.findServiceAccountClientIds([id], {});
-		return toResponse(account, clientIds.get(id) ?? null);
+		return account;
 	}
 
 	/**
@@ -146,6 +261,7 @@ function toResponse(account: ServiceAccount, clientId: string | null): ServiceAc
 		description: account.details.description,
 		role: account.role.slug,
 		clientId,
+		disabled: account.disabled,
 		createdAt: account.createdAt.toISOString(),
 		createdBy: createdBy ? toCreator(createdBy) : null,
 	};
