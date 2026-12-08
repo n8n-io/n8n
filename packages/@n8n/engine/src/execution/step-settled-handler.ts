@@ -1,9 +1,8 @@
 import { UnexpectedError } from '../common';
 import {
 	deriveLoops,
-	findTriggerNode,
-	getDescendantNodeIds,
 	getSuccessorNodeIds,
+	getTriggerReachableNodeIds,
 	type GraphNode,
 } from '../graph';
 import type { LifecycleEventPublisherFactory } from '../lifecycle-events';
@@ -383,13 +382,13 @@ export class StepSettledHandler {
 	}
 
 	private reachableNodeIds(execution: ExecutionRecord): Set<string> {
-		const trigger = findTriggerNode(execution.graph);
-		if (!trigger) {
+		const reachable = getTriggerReachableNodeIds(execution.graph);
+		if (reachable.size === 0) {
 			// The start boundary rejects triggerless graphs, so this execution
 			// should never have been created.
 			throw new UnexpectedError(`Execution ${execution.id} has no trigger node in its graph`);
 		}
-		return new Set([trigger.id, ...getDescendantNodeIds(execution.graph, trigger.id)]);
+		return reachable;
 	}
 }
 

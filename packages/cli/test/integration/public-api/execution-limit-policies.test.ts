@@ -129,7 +129,7 @@ describe('Public API /api/v1/execution-limits/policies', () => {
 	test('rejects a policy above the instance limit with 400', async () => {
 		const instance = await agent()
 			.put('/execution-limits/instance')
-			.send({ periodUnit: 'month', maxExecutions: 100, defaultProjectMaxExecutions: null });
+			.send({ periodUnit: 'month', maxExecutions: 100 });
 		expect(instance.statusCode).toBe(200);
 
 		const created = await agent()
