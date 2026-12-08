@@ -83,6 +83,50 @@ describe('ExecutionLimitsService', () => {
 		await testDb.terminate();
 	});
 
+	const policyRow = (
+		policyId: string,
+		field: 'name' | 'periodUnit' | 'maxExecutions',
+		oldValue: string | number | null,
+		newValue: string | number | null,
+	) => ({
+		entity: 'execution_limit_policy',
+		projectId: null,
+		policyId,
+		field,
+		oldValue,
+		newValue,
+		updatedBy: USER_ID,
+	});
+	const assignmentRow = (
+		projectId: string,
+		policyId: string,
+		oldValue: string | null,
+		newValue: string | null,
+	) => ({
+		entity: 'execution_limit_policy_assignment',
+		projectId,
+		policyId,
+		field: 'policyId',
+		oldValue,
+		newValue,
+		updatedBy: USER_ID,
+	});
+	const scopeRow = (policyId: string, oldValue: string | null, newValue: string | null) => ({
+		entity: 'execution_limit_policy_scope_assignment',
+		projectId: null,
+		policyId,
+		field: 'scope',
+		oldValue,
+		newValue,
+		updatedBy: USER_ID,
+	});
+	/** Forgets the events and rows of the setup. Returns a reader for the rows that later writes add. */
+	const startRecording = async () => {
+		const rowsBefore = (await readAuditRows()).length;
+		events.length = 0;
+		return async () => (await readAuditRows()).slice(rowsBefore);
+	};
+
 	const policyRows = async () =>
 		await Container.get(DataSource).getRepository(ExecutionLimitPolicy).find();
 	const assignments = () => Container.get(ExecutionLimitAssignmentRepository);
@@ -672,21 +716,6 @@ describe('ExecutionLimitsService', () => {
 		});
 
 		describe('audit', () => {
-			const policyRow = (
-				policyId: string,
-				field: 'name' | 'periodUnit' | 'maxExecutions',
-				oldValue: string | number | null,
-				newValue: string | number | null,
-			) => ({
-				entity: 'execution_limit_policy',
-				projectId: null,
-				policyId,
-				field,
-				oldValue,
-				newValue,
-				updatedBy: USER_ID,
-			});
-
 			it('records a new policy as one row for each column, and emits each row', async () => {
 				const { id } = await policyService.createPolicy(
 					{ name: 'Free tier', periodUnit: 'month', maxExecutions: 10 },
@@ -850,6 +879,122 @@ describe('ExecutionLimitsService', () => {
 	});
 
 	describe('project assignments', () => {
+		describe('audit', () => {
+			it('records an added row for a project that has no policy', async () => {
+				const project = await createTeamProject();
+				const policyId = await insertPolicy();
+				const newRows = await startRecording();
+
+				await assignmentService.assignPolicyToProjects(policyId, [project.id], USER_ID);
+
+				const expected = [assignmentRow(project.id, policyId, null, policyId)];
+				expect(events).toEqual(expected);
+				expect(await newRows()).toEqual(expected);
+			});
+
+			it('records the removed policy, then the added policy', async () => {
+				const project = await createTeamProject();
+				const [first, second] = [await insertPolicy(), await insertPolicy()];
+				await assignPolicyToProject(first, project.id);
+				const newRows = await startRecording();
+
+				await assignmentService.assignPolicyToProjects(second, [project.id], USER_ID);
+
+				const expected = [
+					assignmentRow(project.id, first, first, null),
+					assignmentRow(project.id, second, null, second),
+				];
+				expect(events).toEqual(expected);
+				expect(await newRows()).toEqual(expected);
+			});
+
+			it('records the removal of the project-specific limits, then their columns, then the added policy', async () => {
+				const project = await createTeamProject();
+				const own = await setProjectSpecific(project.id, { periodUnit: 'week', maxExecutions: 5 });
+				const policyId = await insertPolicy();
+				const newRows = await startRecording();
+
+				await assignmentService.assignPolicyToProjects(policyId, [project.id], USER_ID);
+
+				const expected = [
+					assignmentRow(project.id, own, own, null),
+					policyRow(own, 'periodUnit', 'week', null),
+					policyRow(own, 'maxExecutions', 5, null),
+					assignmentRow(project.id, policyId, null, policyId),
+				];
+				expect(events).toEqual(expected);
+				expect(await newRows()).toEqual(expected);
+			});
+
+			it('records an added row for each project that gets the policy', async () => {
+				const [first, second] = [await createTeamProject(), await createTeamProject()];
+				const policyId = await insertPolicy();
+				const newRows = await startRecording();
+
+				await assignmentService.assignPolicyToProjects(policyId, [first.id, second.id], USER_ID);
+
+				const added = [
+					assignmentRow(first.id, policyId, null, policyId),
+					assignmentRow(second.id, policyId, null, policyId),
+				];
+				expect(events).toHaveLength(2);
+				expect(events).toEqual(expect.arrayContaining(added));
+				expect(await newRows()).toEqual(events);
+			});
+
+			it('records no row for a project that has the policy already', async () => {
+				const project = await createTeamProject();
+				const policyId = await insertPolicy();
+				await assignPolicyToProject(policyId, project.id);
+				const newRows = await startRecording();
+
+				await assignmentService.assignPolicyToProjects(policyId, [project.id], USER_ID);
+
+				expect(events).toEqual([]);
+				expect(await newRows()).toEqual([]);
+			});
+
+			it('records a removed row when a policy is taken from a project', async () => {
+				const project = await createTeamProject();
+				const policyId = await insertPolicy();
+				await assignPolicyToProject(policyId, project.id);
+				const newRows = await startRecording();
+
+				await assignmentService.unassignPolicyFromProjects(policyId, [project.id], USER_ID);
+
+				const expected = [assignmentRow(project.id, policyId, policyId, null)];
+				expect(events).toEqual(expected);
+				expect(await newRows()).toEqual(expected);
+			});
+
+			it('records no row when the policy is taken from a project that does not have it', async () => {
+				const project = await createTeamProject();
+				const [kept, other] = [await insertPolicy(), await insertPolicy()];
+				await assignPolicyToProject(kept, project.id);
+				const newRows = await startRecording();
+
+				await assignmentService.unassignPolicyFromProjects(other, [project.id], USER_ID);
+
+				expect(events).toEqual([]);
+				expect(await newRows()).toEqual([]);
+			});
+
+			it('records no row and emits no event when the rows cannot be recorded', async () => {
+				const project = await createTeamProject();
+				const policyId = await insertPolicy();
+				vi.spyOn(Container.get(ExecutionLimitAuditRepository), 'append').mockRejectedValueOnce(
+					new Error('The audit table is not available'),
+				);
+
+				await expect(
+					assignmentService.assignPolicyToProjects(policyId, [project.id], USER_ID),
+				).rejects.toThrow('The audit table is not available');
+
+				expect(await policyIdsOf(project.id)).toEqual([]);
+				expect(events).toEqual([]);
+			});
+		});
+
 		it('replaces the policy of a project with the second policy', async () => {
 			const project = await createTeamProject();
 			const [first, second] = [await insertPolicy(), await insertPolicy()];
@@ -1046,6 +1191,121 @@ describe('ExecutionLimitsService', () => {
 
 	describe('project-specific limits', () => {
 		const limits = { periodUnit: 'week' as const, maxExecutions: 20 };
+
+		describe('audit', () => {
+			it('records the columns of the new limits, then the added row', async () => {
+				const project = await createTeamProject();
+				const newRows = await startRecording();
+
+				await assignmentService.setProjectSpecificLimits(
+					project.id,
+					{ periodUnit: 'week', maxExecutions: 5 },
+					USER_ID,
+				);
+
+				const [own] = await policyIdsOf(project.id);
+				const expected = [
+					policyRow(own, 'periodUnit', null, 'week'),
+					policyRow(own, 'maxExecutions', null, 5),
+					assignmentRow(project.id, own, null, own),
+				];
+				expect(events).toEqual(expected);
+				expect(await newRows()).toEqual(expected);
+			});
+
+			it('records the removed policy, the columns of the new limits, then the added row', async () => {
+				const project = await createTeamProject();
+				const policyId = await insertPolicy();
+				await assignPolicyToProject(policyId, project.id);
+				const newRows = await startRecording();
+
+				await assignmentService.setProjectSpecificLimits(
+					project.id,
+					{ periodUnit: 'week', maxExecutions: 5 },
+					USER_ID,
+				);
+
+				const [own] = await policyIdsOf(project.id);
+				const expected = [
+					assignmentRow(project.id, policyId, policyId, null),
+					policyRow(own, 'periodUnit', null, 'week'),
+					policyRow(own, 'maxExecutions', null, 5),
+					assignmentRow(project.id, own, null, own),
+				];
+				expect(events).toEqual(expected);
+				expect(await newRows()).toEqual(expected);
+			});
+
+			it('records only the changed columns when the limits change again', async () => {
+				const project = await createTeamProject();
+				const own = await setProjectSpecific(project.id, { periodUnit: 'week', maxExecutions: 5 });
+				const newRows = await startRecording();
+
+				await assignmentService.setProjectSpecificLimits(
+					project.id,
+					{ periodUnit: 'day', maxExecutions: 5 },
+					USER_ID,
+				);
+
+				const expected = [policyRow(own, 'periodUnit', 'week', 'day')];
+				expect(events).toEqual(expected);
+				expect(await newRows()).toEqual(expected);
+			});
+
+			it('records no row when the limits stay the same', async () => {
+				const project = await createTeamProject();
+				await setProjectSpecific(project.id, { periodUnit: 'week', maxExecutions: 5 });
+				const newRows = await startRecording();
+
+				await assignmentService.setProjectSpecificLimits(
+					project.id,
+					{ periodUnit: 'week', maxExecutions: 5 },
+					USER_ID,
+				);
+
+				expect(events).toEqual([]);
+				expect(await newRows()).toEqual([]);
+			});
+
+			it('records the removal of project-specific limits, then their columns', async () => {
+				const project = await createTeamProject();
+				const own = await setProjectSpecific(project.id, { periodUnit: 'week', maxExecutions: 5 });
+				const newRows = await startRecording();
+
+				await assignmentService.removeProjectLimits(project.id, USER_ID);
+
+				const expected = [
+					assignmentRow(project.id, own, own, null),
+					policyRow(own, 'periodUnit', 'week', null),
+					policyRow(own, 'maxExecutions', 5, null),
+				];
+				expect(events).toEqual(expected);
+				expect(await newRows()).toEqual(expected);
+			});
+
+			it('records a removed row for a shared policy that is removed from a project', async () => {
+				const project = await createTeamProject();
+				const policyId = await insertPolicy();
+				await assignPolicyToProject(policyId, project.id);
+				const newRows = await startRecording();
+
+				await assignmentService.removeProjectLimits(project.id, USER_ID);
+
+				const expected = [assignmentRow(project.id, policyId, policyId, null)];
+				expect(events).toEqual(expected);
+				expect(await newRows()).toEqual(expected);
+			});
+
+			it('records no row for a project that has no limit', async () => {
+				const project = await createTeamProject();
+				const newRows = await startRecording();
+
+				await assignmentService.removeProjectLimits(project.id, USER_ID);
+
+				expect(events).toEqual([]);
+				expect(await newRows()).toEqual([]);
+			});
+		});
 
 		it('creates a policy with no name and its assignment', async () => {
 			const project = await createTeamProject();
@@ -1623,6 +1883,58 @@ describe('ExecutionLimitsService', () => {
 
 	describe('scope assignments', () => {
 		const scopePolicy = async () => await scopePolicyIds('newProjects');
+
+		describe('audit', () => {
+			it('records an added row for a scope that gets a policy', async () => {
+				const policyId = await insertPolicy();
+				const newRows = await startRecording();
+
+				await assignmentService.assignPolicyToScope(policyId, 'newProjects', USER_ID);
+
+				const expected = [scopeRow(policyId, null, 'newProjects')];
+				expect(events).toEqual(expected);
+				expect(await newRows()).toEqual(expected);
+			});
+
+			it('records the removed policy, then the added policy', async () => {
+				const [first, second] = [await insertPolicy(), await insertPolicy()];
+				await assignPolicyToScope(first, 'newProjects');
+				const newRows = await startRecording();
+
+				await assignmentService.assignPolicyToScope(second, 'newProjects', USER_ID);
+
+				const expected = [
+					scopeRow(first, 'newProjects', null),
+					scopeRow(second, null, 'newProjects'),
+				];
+				expect(events).toEqual(expected);
+				expect(await newRows()).toEqual(expected);
+			});
+
+			it('records no row when the scope has the policy already', async () => {
+				const policyId = await insertPolicy();
+				await assignPolicyToScope(policyId, 'newProjects');
+				const newRows = await startRecording();
+
+				await assignmentService.assignPolicyToScope(policyId, 'newProjects', USER_ID);
+
+				expect(events).toEqual([]);
+				expect(await newRows()).toEqual([]);
+			});
+
+			it('records a removed row when the policy is taken from the scope, and none the second time', async () => {
+				const policyId = await insertPolicy();
+				await assignPolicyToScope(policyId, 'newProjects');
+				const newRows = await startRecording();
+
+				await assignmentService.unassignPolicyFromScope('newProjects', USER_ID);
+				await assignmentService.unassignPolicyFromScope('newProjects', USER_ID);
+
+				const expected = [scopeRow(policyId, 'newProjects', null)];
+				expect(events).toEqual(expected);
+				expect(await newRows()).toEqual(expected);
+			});
+		});
 
 		it('assigns a policy, replaces it with another and removes it', async () => {
 			const [first, second] = [await insertPolicy(), await insertPolicy()];

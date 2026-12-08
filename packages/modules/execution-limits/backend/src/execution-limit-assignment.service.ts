@@ -6,10 +6,16 @@ import { BadRequestError, NotFoundError } from '@n8n/errors';
 import { ExecutionLimitAssignmentRepository } from './execution-limit-assignment.repository';
 import { rejectAboveInstanceLimit, toValidLimits } from './execution-limit-policy-input';
 import { ExecutionLimitPolicyRepository } from './execution-limit-policy.repository';
-import { resolveProjectPolicies, toProjectLimits } from './execution-limit-rules';
+import {
+	diffProjectAssignments,
+	diffScopeAssignment,
+	resolveProjectPolicies,
+	toProjectLimits,
+} from './execution-limit-rules';
 import { ExecutionLimitWriter, unaudited } from './execution-limit.writer';
 import type {
 	AssignablePolicyScope,
+	ExecutionLimitChange,
 	ExecutionLimits,
 	Page,
 	PageRequest,
@@ -48,9 +54,16 @@ export class ExecutionLimitAssignmentService {
 			async () =>
 				await this.writer.commit(updatedBy, loginId, async (ctx) => {
 					const policy = await this.getPolicyOrFail(policyId, ctx);
-					await this.assignmentRepository.assignSharedPolicyToProjects(policy.id, projectIds, ctx);
 
-					return unaudited(policy);
+					return await this.auditProjects(projectIds, ctx, async () => {
+						await this.assignmentRepository.assignSharedPolicyToProjects(
+							policy.id,
+							projectIds,
+							ctx,
+						);
+
+						return policy;
+					});
 				}),
 		);
 	}
@@ -77,9 +90,10 @@ export class ExecutionLimitAssignmentService {
 
 		await this.writer.commit(updatedBy, loginId, async (ctx) => {
 			const { id: storedId } = await this.getPolicyOrFail(policyId, ctx);
-			await this.assignmentRepository.unassignSharedPolicyFromProjects(storedId, projectIds, ctx);
 
-			return unaudited(undefined);
+			return await this.auditProjects(projectIds, ctx, async () => {
+				await this.assignmentRepository.unassignSharedPolicyFromProjects(storedId, projectIds, ctx);
+			});
 		});
 	}
 
@@ -121,13 +135,16 @@ export class ExecutionLimitAssignmentService {
 				await this.writer.commit(updatedBy, loginId, async (ctx, settings) => {
 					const current = await this.assignmentRepository.findProjectSpecificLimits(projectId, ctx);
 					rejectAboveInstanceLimit(validLimits, settings, current);
-					const policyId = await this.assignmentRepository.setProjectSpecificLimits(
-						projectId,
-						validLimits,
-						ctx,
-					);
 
-					return unaudited({ ...validLimits, policy: { id: policyId, name: null } });
+					return await this.auditProjects([projectId], ctx, async () => {
+						const policyId = await this.assignmentRepository.setProjectSpecificLimits(
+							projectId,
+							validLimits,
+							ctx,
+						);
+
+						return { ...validLimits, policy: { id: policyId, name: null } };
+					});
 				}),
 		);
 	}
@@ -170,9 +187,9 @@ export class ExecutionLimitAssignmentService {
 		if (rows.length === 0) return;
 
 		await this.writer.commit(updatedBy, loginId, async (ctx) => {
-			await this.assignmentRepository.removeAllAssignmentsOfProject(projectId, ctx);
-
-			return unaudited(undefined);
+			return await this.auditProjects([projectId], ctx, async () => {
+				await this.assignmentRepository.removeAllAssignmentsOfProject(projectId, ctx);
+			});
 		});
 	}
 
@@ -191,9 +208,13 @@ export class ExecutionLimitAssignmentService {
 					`The execution limit policy ${policyId} holds the limits of one project. Give the scope a named policy.`,
 				);
 			}
+			const before = await this.assignmentRepository.findScopePolicyId(scope, ctx);
 			await this.assignmentRepository.replaceScopeAssignment(policy.id, scope, ctx);
 
-			return unaudited({ id: policy.id, name: policy.name });
+			return {
+				result: { id: policy.id, name: policy.name },
+				changes: diffScopeAssignment(scope, before, policy.id),
+			};
 		});
 	}
 
@@ -213,9 +234,10 @@ export class ExecutionLimitAssignmentService {
 		loginId?: string,
 	): Promise<void> {
 		await this.writer.commit(updatedBy, loginId, async (ctx) => {
+			const before = await this.assignmentRepository.findScopePolicyId(scope, ctx);
 			await this.assignmentRepository.deleteScopeAssignment(scope, ctx);
 
-			return unaudited(undefined);
+			return { result: undefined, changes: diffScopeAssignment(scope, before, null) };
 		});
 	}
 
@@ -256,6 +278,20 @@ export class ExecutionLimitAssignmentService {
 
 			return unaudited(undefined);
 		});
+	}
+
+	// Compares the assignments of the projects before and after the write. The settings lock of
+	// the writer holds, so no other write changes them in between.
+	private async auditProjects<T>(
+		projectIds: string[],
+		ctx: OperationContext,
+		write: () => Promise<T>,
+	): Promise<{ result: T; changes: ExecutionLimitChange[] }> {
+		const before = await this.assignmentRepository.findAssignmentsOfProjects(projectIds, ctx);
+		const result = await write();
+		const after = await this.assignmentRepository.findAssignmentsOfProjects(projectIds, ctx);
+
+		return { result, changes: diffProjectAssignments(before, after) };
 	}
 
 	// Use the returned id: Postgres accepts a uuid in any case and returns it in lower case.
