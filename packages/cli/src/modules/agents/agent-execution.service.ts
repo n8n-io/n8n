@@ -6,6 +6,7 @@ import type {
 	AgentN8nChatThreadsResponse,
 	AgentSessionPreviewAccess,
 	AgentSessionQueryFilters,
+	AgentSessionLatestActivity,
 	AgentSessionStatus,
 	AgentTokenUsage,
 } from '@n8n/api-types';
@@ -94,6 +95,7 @@ import {
 } from './utils/execution-failure-summary';
 import { applyFatalSessionOutcome } from './utils/fatal-session-outcome';
 import type { ChatHistoryPageRequest } from './utils/chat-history-page';
+import { latestSessionActivity } from './utils/latest-session-activity';
 
 export interface RecordMessageParams {
 	threadId: string;
@@ -176,6 +178,7 @@ export interface ThreadListItem
 	source: string | null;
 	failureSummary: ThreadFailureSummary | null;
 	status: AgentSessionStatus | null;
+	latestActivity?: AgentSessionLatestActivity | null;
 }
 
 const TIMELINE_SNAPSHOT_RETRY_DELAY_MS = 1_000;
@@ -1015,7 +1018,12 @@ export class AgentExecutionService {
 			filters,
 		);
 
-		return { ...page, threads: await this.toThreadListItems(page.threads, userId) };
+		return {
+			...page,
+			threads: await this.toThreadListItems(page.threads, userId, {
+				includeActivity: !filters.previewOnly,
+			}),
+		};
 	}
 
 	/**
@@ -1093,19 +1101,23 @@ export class AgentExecutionService {
 	private async toThreadListItems(
 		threads: AgentExecutionThread[],
 		userId: string,
+		{ includeActivity }: { includeActivity: boolean },
 	): Promise<ThreadListItem[]> {
 		if (threads.length === 0) return [];
 		const threadIds = threads.map((t) => t.id);
-		const [previews, sourceMap, failureSummaryMap, latestStatusMap] = await Promise.all([
+		const [previews, sourceMap, failureSummaryMap, latestExecutionMap] = await Promise.all([
 			this.findFirstMessagePreviews(threads),
 			this.agentExecutionRepository.findFirstSourceByThreadIds(threadIds),
 			this.agentExecutionRepository.findFailureSummariesByThreadIds(threadIds),
-			this.agentExecutionRepository.findLatestStatusesByThreadIds(threadIds),
+			this.agentExecutionRepository.findLatestStatusesByThreadIds(threadIds, {
+				includeTimeline: includeActivity,
+			}),
 		]);
 
 		return threads.map((thread) => {
 			const { ownerId: _ownerId, accessScope: _accessScope, owner: _owner, ...t } = thread;
 			const source = sourceMap.get(t.id) ?? null;
+			const latestExecution = latestExecutionMap.get(t.id);
 			return {
 				...t,
 				canContinueInPreview: canContinueThreadInPreview(
@@ -1117,7 +1129,11 @@ export class AgentExecutionService {
 				firstMessage: previews.get(t.id) ?? null,
 				source,
 				failureSummary: failureSummaryMap.get(t.id) ?? null,
-				status: toSessionStatus(latestStatusMap.get(t.id)),
+				status: toSessionStatus(latestExecution?.status),
+				latestActivity:
+					latestExecution?.status === 'running'
+						? latestSessionActivity(latestExecution.timeline)
+						: null,
 			};
 		});
 	}

@@ -790,9 +790,10 @@ export interface InstanceAiExecutionService {
 			reuseExecutionId?: string;
 			/**
 			 * Items to feed the target node, which skips every node above it.
-			 * Applied to each of the target's direct inputs.
+			 * Applied to each of the target's direct inputs. The `binary` entries of
+			 * an item point to stored bytes, such as a conversation file.
 			 */
-			mockInput?: Array<Record<string, unknown>>;
+			mockInput?: Array<{ json: Record<string, unknown>; binary?: IBinaryKeyData }>;
 			/**
 			 * Arguments for a tool target — the values an agent would fill from its
 			 * `$fromAI` calls. A string for a tool that takes one free-text input.
@@ -1840,6 +1841,14 @@ export interface InstanceAiBuilderDelegate {
 	/** Credentials the agent can use without asking the user. Optional for the
 	 *  same reason as `readAgentArtifact`: without it, every request shows the card. */
 	getCredentialDefaults?(agentId: string): Promise<AgentCredentialDefaults>;
+	/** The credentials that the agent can use, of `credentialType` when it is set.
+	 *  Agents do not accept every credential that a workflow in the same project
+	 *  accepts, for example the user's personal credentials. Optional for the same
+	 *  reason as `readAgentArtifact`: without it, setup uses `credentialService.list`. */
+	listAgentCredentials?(
+		agentId: string,
+		credentialType?: string,
+	): Promise<Array<{ id: string; name: string; type: string }>>;
 	/** Records a credential card for the agent build telemetry. */
 	trackCredentialRequest?(
 		agentId: string,
@@ -2087,8 +2096,6 @@ export interface InstanceAiEngineSetup {
 }
 
 export interface InstanceAiContext {
-	/** Instance-wide gate for credential description output and guidance. */
-	credentialDescriptionsEnabled?: boolean;
 	userId: string;
 	/**
 	 * Trace handle for the current agent run, threaded in from the orchestration
@@ -2468,7 +2475,13 @@ export type EndpointModelConfig = {
 	url: string;
 	apiKey?: string;
 	headers?: Record<string, string>;
+	/** Signs each request in the transport, for a login that `apiKey` and `headers` cannot express. */
+	wrapFetch?: (fetch: FetchFn) => FetchFn;
 	supportsStructuredOutputs?: boolean;
+	/** Pins the API of an `openai/` model on a custom URL. Unset lets the endpoint decide. */
+	apiStyle?: 'responses' | 'chat';
+	/** A pinned /responses route gets full items, because a custom endpoint may store none. */
+	statelessResponses?: boolean;
 };
 
 /** Direct Google Vertex Claude (Anthropic Messages via `:rawPredict`). */
@@ -2768,6 +2781,8 @@ export interface CreateInstanceAgentOptions {
 	disableDeferredTools?: boolean;
 	/** When false, extended thinking / reasoning is not enabled. Defaults to true. */
 	thinkingEnabled?: boolean;
+	/** Output token limit of each model call (`N8N_INSTANCE_AI_MAX_OUTPUT_TOKENS`). Zero is automatic. */
+	maxOutputTokens?: number;
 	onMemoryTaskEvent?: (event: ScopedMemoryTaskEvent) => void;
 	/** Transport for the agent's model calls. Sub-agents and memory tasks inherit it. */
 	modelFetch?: FetchFn;

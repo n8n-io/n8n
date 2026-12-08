@@ -10,10 +10,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-master
+  cancel-in-progress: false
+
 jobs:
   build-and-format:
     name: Build & format
     runs-on: blacksmith-4vcpu-bmi-n8n
+    timeout-minutes: 15
     env:
       NODE_OPTIONS: '--max-old-space-size=7168'
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
@@ -60,6 +65,7 @@ jobs:
   notify-on-failure:
     name: Notify Slack on failure
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     needs: [unit-test, lint, performance, build-and-format]
     if: ${{ always() && contains(needs.*.result, 'failure') }}
     steps:

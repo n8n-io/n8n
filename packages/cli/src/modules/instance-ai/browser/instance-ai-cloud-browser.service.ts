@@ -5,7 +5,7 @@ import {
 	type InstanceAiSavedLogin,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { PostHogClient } from '@n8n/backend-services';
+import { EventService, PostHogClient } from '@n8n/backend-services';
 import { UserRepository } from '@n8n/db';
 import { OnShutdown } from '@n8n/decorators';
 import { Service } from '@n8n/di';
@@ -14,6 +14,7 @@ import { InstanceSettings } from 'n8n-core';
 import { tmpdir } from 'node:os';
 
 import { CredentialsService } from '@/credentials/credentials.service';
+import { CredentialsOverwrites } from '@/credentials-overwrites';
 import {
 	AiGatewayBrowserUseService,
 	type AiGatewaySavedBrowserContext,
@@ -63,6 +64,8 @@ export class InstanceAiCloudBrowserService {
 		private readonly credentialsService: CredentialsService,
 		private readonly postHogClient: PostHogClient,
 		private readonly instanceSettings: InstanceSettings,
+		private readonly eventService: EventService,
+		private readonly credentialsOverwrites: CredentialsOverwrites,
 	) {
 		this.logger = logger.scoped('instance-ai');
 	}
@@ -135,8 +138,13 @@ export class InstanceAiCloudBrowserService {
 				secretsBuffer: createInMemorySecretsBuffer(),
 				createCredential: async (payload) =>
 					await createBrowserCredential(
-						this.userRepository,
-						this.credentialsService,
+						{
+							userRepository: this.userRepository,
+							credentialsService: this.credentialsService,
+							credentialsOverwrites: this.credentialsOverwrites,
+							eventService: this.eventService,
+							logger: this.logger,
+						},
 						userId,
 						payload,
 					),

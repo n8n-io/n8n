@@ -351,6 +351,13 @@ describe('resolveCredentialAwareModelConfig', () => {
 			expect(result).toMatchObject({ ssrfBridge: ssrfProtectionService });
 		});
 
+		it('adds the SSRF bridge to an Entra ID credential that has no stored token', async () => {
+			const { oauthTokenData: _omit, ...withoutToken } = entraCredential;
+			const result = await resolveAzure(withoutToken, true);
+
+			expect(result).toMatchObject({ ssrfBridge: ssrfProtectionService });
+		});
+
 		it.each([
 			{
 				name: 'an Entra ID credential with protection disabled',
