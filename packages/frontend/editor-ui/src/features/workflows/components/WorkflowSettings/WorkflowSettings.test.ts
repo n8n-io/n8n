@@ -2,7 +2,7 @@ import { reactive } from 'vue';
 import { flushPromises } from '@vue/test-utils';
 import { createTestingPinia } from '@pinia/testing';
 import type { MockInstance } from 'vitest';
-import { fireEvent, waitFor, within } from '@testing-library/vue';
+import { screen, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { SYSTEM_RESOLVER_ID, type FrontendSettings } from '@n8n/api-types';
 import { i18n, i18nInstance } from '@n8n/i18n';
@@ -10,7 +10,10 @@ import { createComponentRenderer } from '@/__tests__/render';
 import { createTestWorkflow } from '@/__tests__/mocks';
 import { getDropdownItems, mockedStore, type MockedStore } from '@/__tests__/utils';
 import { EnterpriseEditionFeature, EXECUTE_WORKFLOW_NODE_TYPE } from '@/app/constants';
-import { WORKFLOW_SETTINGS_MODAL_KEY } from '@/app/constants/modals';
+import {
+	CREDENTIAL_RESOLVER_EDIT_MODAL_KEY,
+	WORKFLOW_SETTINGS_MODAL_KEY,
+} from '@/app/constants/modals';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useRBACStore } from '@n8n/stores/rbac.store';
@@ -1349,20 +1352,86 @@ describe('WorkflowSettingsVue', () => {
 				getByTestId('workflow-settings-credential-resolver'),
 			);
 
-			// Should have 3 resolvers
-			expect(dropdownItems).toHaveLength(3);
+			expect(dropdownItems).toHaveLength(4);
 			expect(dropdownItems[0]).toHaveTextContent('Test Resolver 1');
 			expect(dropdownItems[1]).toHaveTextContent('Test Resolver 2');
 			expect(dropdownItems[2]).toHaveTextContent('N8n Resolver');
+			expect(dropdownItems[3]).toHaveTextContent('Create new resolver');
 		});
 
 		it('should show "New" button for creating a new resolver', async () => {
 			const { getByTestId } = createComponent({ pinia });
 			await flushPromises();
 
+			await getDropdownItems(getByTestId('workflow-settings-credential-resolver'));
+			expect(getByTestId('workflow-settings-credential-resolver-create-new')).toBeInTheDocument();
+		});
+
+		it('should keep the create option when the search matches no resolver', async () => {
+			const { getByTestId } = createComponent({ pinia });
+			await flushPromises();
+
+			const field = getByTestId('workflow-settings-credential-resolver');
+			await getDropdownItems(field);
+			const input = within(field).getByRole('combobox');
+			await userEvent.clear(input);
+			await userEvent.type(input, 'Missing resolver');
+
 			await waitFor(() => {
-				expect(getByTestId('workflow-settings-credential-resolver-create-new')).toBeInTheDocument();
+				expect(screen.getAllByRole('option')).toHaveLength(1);
 			});
+			expect(getByTestId('workflow-settings-credential-resolver-create-new')).toBeInTheDocument();
+		});
+
+		it('should show the new resolver after the user creates it', async () => {
+			workflowDocumentStore.setSettings({ credentialResolverId: 'resolver-1' });
+			const openModalWithData = vi.spyOn(useUIStore(), 'openModalWithData');
+
+			const { getByTestId } = createComponent({ pinia });
+			await flushPromises();
+
+			const field = getByTestId('workflow-settings-credential-resolver');
+			const input = within(field).getByRole('combobox');
+			await waitFor(() => expect(input).toHaveValue('Test Resolver 1'));
+
+			await getDropdownItems(field);
+			await userEvent.click(getByTestId('workflow-settings-credential-resolver-create-new'));
+			await flushPromises();
+
+			expect(openModalWithData).toHaveBeenCalledWith(
+				expect.objectContaining({ name: CREDENTIAL_RESOLVER_EDIT_MODAL_KEY }),
+			);
+			const { onSave } = openModalWithData.mock.calls[0][0].data as {
+				onSave: (id: string) => Promise<void>;
+			};
+			vi.mocked(restApiClient.getCredentialResolvers).mockResolvedValue([
+				...mockResolvers,
+				{ ...mockResolvers[0], id: 'resolver-3', name: 'New Resolver' },
+			]);
+			await onSave('resolver-3');
+			await flushPromises();
+
+			// Query again: the field can replace its input element.
+			await waitFor(() =>
+				expect(
+					within(getByTestId('workflow-settings-credential-resolver')).getByRole('combobox'),
+				).toHaveValue('New Resolver'),
+			);
+		});
+
+		it('should close the resolver list on Escape and keep the dialog open', async () => {
+			const { getByTestId } = createComponent({ pinia });
+			await flushPromises();
+
+			const field = getByTestId('workflow-settings-credential-resolver');
+			const input = within(field).getByRole('combobox');
+			await getDropdownItems(field);
+			await waitFor(() => expect(input).toHaveAttribute('aria-expanded', 'true'));
+
+			await userEvent.keyboard('{Escape}');
+
+			await waitFor(() => expect(input).toHaveAttribute('aria-expanded', 'false'));
+			expect(getByTestId('workflow-settings-dialog')).toBeVisible();
 		});
 
 		it('should not show "Edit" button when the default n8n system resolver is selected', async () => {
@@ -1412,10 +1481,11 @@ describe('WorkflowSettingsVue', () => {
 				getByTestId('workflow-settings-credential-resolver'),
 			);
 
-			expect(dropdownItems).toHaveLength(3);
+			expect(dropdownItems).toHaveLength(4);
 			expect(dropdownItems[0]).toHaveTextContent('Test Resolver 1');
 			expect(dropdownItems[1]).toHaveTextContent('Test Resolver 2');
 			expect(dropdownItems[2]).toHaveTextContent('N8n Resolver');
+			expect(dropdownItems[3]).toHaveTextContent('Create new resolver');
 
 			await userEvent.click(dropdownItems[0]);
 			await flushPromises();
@@ -1470,22 +1540,15 @@ describe('WorkflowSettingsVue', () => {
 				expect(input?.value).toBe('Test Resolver 1');
 			});
 
-			// Hover over the select trigger to reveal the clear icon.
-			// Element Plus toggles the clear icon via a JS mouseenter handler on
-			// .select-trigger (not CSS :hover), and Vue re-renders asynchronously.
-			const selectTrigger = dropdown.querySelector('.select-trigger') as HTMLElement;
-			const arrowIcon = dropdown.querySelector('.el-icon');
-			selectTrigger.dispatchEvent(new MouseEvent('mouseenter', { bubbles: false }));
-
-			// Wait for Vue to swap the arrow icon for the clear icon (different VNode keys)
-			await waitFor(() => {
-				expect(dropdown.querySelector('.el-icon')).not.toBe(arrowIcon);
-			});
-
-			// Click the clear icon
-			const clearIcon = dropdown.querySelector('.el-icon') as HTMLElement;
-			await fireEvent.click(clearIcon);
+			await userEvent.click(within(dropdown).getByRole('button', { name: 'Clear selection' }));
 			await flushPromises();
+
+			// The system resolver is the fallback, so the field shows it after a clear.
+			await waitFor(() => {
+				expect(
+					within(getByTestId('workflow-settings-credential-resolver')).getByRole('combobox'),
+				).toHaveValue('N8n Resolver');
+			});
 
 			await userEvent.click(getByRole('button', { name: 'Save' }));
 
@@ -1495,6 +1558,31 @@ describe('WorkflowSettingsVue', () => {
 					settings: expect.objectContaining({ credentialResolverId: '' }),
 				}),
 			);
+		});
+
+		it('keeps keyboard focus in the credential resolver field after a clear', async () => {
+			workflowDocumentStore.setSettings({ credentialResolverId: 'resolver-1' });
+
+			const { getByTestId } = createComponent({ pinia });
+			await flushPromises();
+
+			const dropdown = getByTestId('workflow-settings-credential-resolver');
+			await waitFor(() => {
+				expect(within(dropdown).getByRole('combobox')).toHaveValue('Test Resolver 1');
+			});
+
+			within(dropdown).getByRole('button', { name: 'Clear selection' }).focus();
+			await userEvent.keyboard('{Enter}');
+			await flushPromises();
+
+			await waitFor(() => {
+				const combobox = within(getByTestId('workflow-settings-credential-resolver')).getByRole(
+					'combobox',
+				);
+				expect(combobox).toHaveValue('N8n Resolver');
+				expect(combobox).toHaveFocus();
+				expect(combobox).toHaveAttribute('aria-expanded', 'false');
+			});
 		});
 
 		it('should save with empty credentialResolverId when switching back to the system resolver', async () => {
@@ -1574,8 +1662,9 @@ describe('WorkflowSettingsVue', () => {
 
 			// The stale ID is cleared and the n8n system resolver is selected as the default.
 			const dropdown = getByTestId('workflow-settings-credential-resolver');
-			const input = dropdown.querySelector('input') as HTMLInputElement;
-			expect(input.value).toBe('N8n Resolver');
+			await waitFor(() => {
+				expect(dropdown.querySelector('input')).toHaveValue('N8n Resolver');
+			});
 		});
 
 		it('should default to the n8n system resolver when no resolver is selected', async () => {
@@ -1622,9 +1711,10 @@ describe('WorkflowSettingsVue', () => {
 			rbacStore.addGlobalScope('credentialResolver:list');
 			rbacStore.addGlobalScope('credentialResolver:update');
 
-			const { queryByTestId } = createComponent({ pinia });
+			const { getByTestId, queryByTestId } = createComponent({ pinia });
 			await flushPromises();
 
+			await getDropdownItems(getByTestId('workflow-settings-credential-resolver'));
 			expect(
 				queryByTestId('workflow-settings-credential-resolver-create-new'),
 			).not.toBeInTheDocument();
@@ -1638,6 +1728,7 @@ describe('WorkflowSettingsVue', () => {
 			const { getByTestId } = createComponent({ pinia });
 			await flushPromises();
 
+			await getDropdownItems(getByTestId('workflow-settings-credential-resolver'));
 			expect(getByTestId('workflow-settings-credential-resolver-create-new')).toBeInTheDocument();
 		});
 

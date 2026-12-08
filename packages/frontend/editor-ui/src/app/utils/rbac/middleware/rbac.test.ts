@@ -1,6 +1,6 @@
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import { rbacMiddleware } from '@/app/utils/rbac/middleware/rbac';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import {
 	inferProjectIdFromRoute,
 	inferResourceIdFromRoute,

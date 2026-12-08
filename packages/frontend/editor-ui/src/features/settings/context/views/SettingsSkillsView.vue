@@ -65,7 +65,8 @@ import ResourceFiltersDropdown from '@/app/components/forms/ResourceFiltersDropd
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import { useMessage } from '@/app/composables/useMessage';
-import { DEBOUNCE_TIME, MODAL_CONFIRM, VIEWS } from '@/app/constants';
+import { DEBOUNCE_TIME, MODAL_CONFIRM } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import RecommendedSkillCards from '@/experiments/recommendedSkills/components/RecommendedSkillCards.vue';
