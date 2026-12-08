@@ -664,6 +664,46 @@ export class WorkflowTriggerActivator {
 		);
 	}
 
+	/**
+	 * Registers an activation error for a node of the published version and runs the error workflow.
+	 * The registrar reports only for its current registration of the node, in order with its recoveries.
+	 */
+	async reportAsyncTriggerFailure(workflowId: string, nodeId: string, error: Error): Promise<void> {
+		const workflowData =
+			await this.triggerExecutionContextFactory.findPublishedWorkflowData(workflowId);
+		const node = workflowData?.nodes.find((candidate) => candidate.id === nodeId);
+
+		if (workflowData && node) {
+			const mode = 'trigger';
+			const activationError = this.createRuntimeFailureError(node, error);
+			this.errorReporter.warn(activationError, {
+				extra: { workflowId, nodeId, nodeName: node.name, mode },
+				shouldBeLogged: true,
+			});
+			this.triggerExecutionContextFactory.executeErrorWorkflow(activationError, workflowData, mode);
+			try {
+				await this.activationErrorsService.register(workflowId, error.message);
+			} catch (e) {
+				this.logger.error('Failed to record the activation error of an async trigger node', {
+					workflowId,
+					nodeId,
+					error: ensureError(e),
+				});
+			}
+		}
+	}
+
+	/**
+	 * Clears the activation error of a published workflow.
+	 * The registrar calls it only when none of its nodes of the workflow fail.
+	 */
+	async reportAsyncTriggerRecovered(workflowId: string): Promise<void> {
+		const workflowData =
+			await this.triggerExecutionContextFactory.findPublishedWorkflowData(workflowId);
+
+		if (workflowData) await this.activationErrorsService.deregister(workflowId);
+	}
+
 	private emitTriggerOperation(
 		operation: PublicationTriggerOperation,
 		result: PublicationOperationResult,
@@ -1232,10 +1272,7 @@ export class WorkflowTriggerActivator {
 		}
 
 		if (isFailureCurrent) {
-			const activationError = new WorkflowActivationError(
-				`The trigger node "${node.name}" failed at runtime`,
-				{ cause: error, node, level: 'warning' },
-			);
+			const activationError = this.createRuntimeFailureError(node, error);
 			this.errorReporter.warn(activationError, {
 				extra: { workflowId, nodeId: node.id, nodeName: node.name, mode, activation },
 				shouldBeLogged: true,
@@ -1303,5 +1340,13 @@ export class WorkflowTriggerActivator {
 	 */
 	private get runtimeTeardownLockHoldMs(): number {
 		return (this.workflowsConfig.publicationOutboxLeaseSeconds * Time.seconds.toMilliseconds) / 2;
+	}
+
+	private createRuntimeFailureError(node: INode, error: Error): WorkflowActivationError {
+		return new WorkflowActivationError(`The trigger node "${node.name}" failed at runtime`, {
+			cause: error,
+			node,
+			level: 'warning',
+		});
 	}
 }
