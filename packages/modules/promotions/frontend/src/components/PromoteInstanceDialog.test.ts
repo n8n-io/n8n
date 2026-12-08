@@ -1,7 +1,7 @@
 import type { PromotionPromoteCheck } from '@n8n/api-types';
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import { createTestingPinia } from '@pinia/testing';
-import { waitFor, within } from '@testing-library/vue';
+import { screen, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 
 import { promoted } from '../__tests__/bindings.fixtures';
@@ -22,9 +22,8 @@ const api = vi.hoisted(() => ({
 }));
 
 vi.mock('../promotionsSettings.api', () => api);
-vi.mock('../promotions.api', () => ({
-	getPromotionSettings: async () => ({ requireApproval: 'whenConfigured' }),
-}));
+const { getPromotionSettings } = vi.hoisted(() => ({ getPromotionSettings: vi.fn() }));
+vi.mock('../promotions.api', () => ({ getPromotionSettings }));
 
 const mockShowError = vi.fn();
 const mockShowMessage = vi.fn();
@@ -61,7 +60,58 @@ describe('PromoteInstanceDialog', () => {
 		vi.resetAllMocks();
 		createTestingPinia();
 		api.fetchPromoteCheck.mockResolvedValue(promoteCheck());
+		getPromotionSettings.mockResolvedValue({
+			reviewsEnabled: true,
+			requireApproval: 'whenConfigured',
+		});
 	});
+
+	it.each([
+		{
+			case: 'reviews are off',
+			settings: { reviewsEnabled: false, requireApproval: 'alwaysRequired' },
+			providerType: 'gitlab',
+			createBranchOnPromotion: true,
+			body: 'This promotes all projects on this instance to branch main.',
+		},
+		{
+			case: 'Always required applies to GitLab',
+			settings: { reviewsEnabled: true, requireApproval: 'alwaysRequired' },
+			providerType: 'gitlab',
+			createBranchOnPromotion: false,
+			body: 'This promotes all projects on this instance to a new branch and opens a merge request into branch main.',
+		},
+		{
+			case: 'Always required leaves Generic Git to its own setting',
+			settings: { reviewsEnabled: true, requireApproval: 'alwaysRequired' },
+			providerType: 'git',
+			createBranchOnPromotion: false,
+			body: 'This promotes all projects on this instance to branch main.',
+		},
+		{
+			case: 'the policy is unknown and could change the branch',
+			settings: undefined,
+			providerType: 'gitlab',
+			createBranchOnPromotion: true,
+			body: 'This promotes all projects on this instance to your connected Git remote.',
+		},
+		{
+			case: 'the policy is unknown but cannot add a branch',
+			settings: undefined,
+			providerType: 'git',
+			createBranchOnPromotion: false,
+			body: 'This promotes all projects on this instance to branch main.',
+		},
+	])(
+		'says where the promote goes when $case',
+		async ({ settings, providerType, createBranchOnPromotion, body }) => {
+			if (settings) getPromotionSettings.mockResolvedValue(settings);
+			else getPromotionSettings.mockRejectedValue(new Error('Forbidden'));
+			renderComponent({ props: { providerType, createBranchOnPromotion } });
+
+			expect(await screen.findByText(body)).toBeVisible();
+		},
+	);
 
 	it('promotes without a commit message when the field is empty or blank', async () => {
 		api.promotePackage.mockResolvedValue(promoteResult('main'));
