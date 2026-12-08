@@ -14,8 +14,11 @@ export const LOCALE_CATALOGS_PATH = 'locales';
 
 const UI_CATALOG_FILE = 'ui.json';
 
-/** Keys with this prefix are for the backend. The browser must not get them. */
-const BACKEND_KEY_PREFIX = 'backend.';
+/** Keys in this namespace are for the backend. The browser must not get them. */
+const BACKEND_NAMESPACE = 'backend';
+
+const isBackendKey = (key: string) =>
+	key === BACKEND_NAMESPACE || key.startsWith(`${BACKEND_NAMESPACE}.`);
 
 export type AvailableLocale = {
 	code: string;
@@ -251,9 +254,7 @@ export class LocalesService {
 		}
 
 		const content = JSON.stringify(
-			Object.fromEntries(
-				Object.entries(parsed).filter(([key]) => !key.startsWith(BACKEND_KEY_PREFIX)),
-			),
+			Object.fromEntries(Object.entries(parsed).filter(([key]) => !isBackendKey(key))),
 		);
 		// The hash is in the file name, so a browser can keep a file until its content changes.
 		const hash = createHash('sha256').update(content).digest('hex').slice(0, 16);
