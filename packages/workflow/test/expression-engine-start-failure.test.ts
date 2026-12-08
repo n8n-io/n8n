@@ -1,3 +1,7 @@
+import type { ObservabilityProvider } from '@n8n/expression-runtime';
+import { EXPRESSION_METRICS } from '@n8n/expression-runtime';
+import { mock } from 'vitest-mock-extended';
+
 import { Expression } from '../src/expression';
 
 describe('Expression.initExpressionEngine', () => {
@@ -32,6 +36,10 @@ describe('Expression.initExpressionEngine', () => {
 	});
 
 	it('keeps native evaluation on when the engine fails to start', async () => {
+		const observability = mock<ObservabilityProvider>({
+			metrics: { counter: vi.fn(), gauge: vi.fn(), histogram: vi.fn() },
+		});
+
 		await expect(
 			Expression.initExpressionEngine({
 				engine: 'quickjs',
@@ -41,8 +49,11 @@ describe('Expression.initExpressionEngine', () => {
 				bridgeTimeout: 5000,
 				bridgeMemoryLimit: 128,
 				nativeEvaluation: true,
+				observability,
 			}),
 		).rejects.toThrow();
+
+		vi.mocked(observability.metrics.counter).mockClear();
 
 		expect(Expression.getActiveImplementation()).toBe('legacy');
 		expect(
@@ -52,6 +63,11 @@ describe('Expression.initExpressionEngine', () => {
 				$thisItemIndex: 0,
 			} as never),
 		).toBe('alice@example.com');
+		expect(observability.metrics.counter).toHaveBeenCalledExactlyOnceWith(
+			EXPRESSION_METRICS.nativeEvaluations.name,
+			1,
+			{ result: 'handled', reason: 'none' },
+		);
 	});
 
 	it('fails loudly on Node when an engine is recorded but never started', async () => {
