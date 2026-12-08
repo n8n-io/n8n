@@ -74,8 +74,7 @@ export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 	},
 	USER_OPENED_WORKFLOW_EXECUTIONS_MENU: {
 		name: 'User opened workflow executions menu',
-		description:
-+\t\t\t'The user opened the executions menu in the workflow header.',
+		description: 'The user opened the executions menu in the workflow header.',
 		properties: z.object({
 			workflow_id: z.string(),
 			execution_count: z
