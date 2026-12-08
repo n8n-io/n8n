@@ -69,11 +69,17 @@ function mapNested(
 	depth: number,
 	transform: (candidate: unknown) => unknown,
 	seen: WeakMap<object, unknown>,
+	state: { truncated: boolean },
 ): unknown {
 	const transformed = transform(value);
 	if (transformed !== value) return transformed;
 
-	if (depth >= MAX_BUFFER_NESTING_DEPTH) return value;
+	if (depth >= MAX_BUFFER_NESTING_DEPTH) {
+		// A container seen here may reappear shallower, where its children are reachable,
+		// so a walk that hit the cutoff must not be cached.
+		state.truncated = true;
+		return value;
+	}
 
 	// A payload that shares one subobject between many parents is walked once per parent,
 	// which is exponential in the number of sharing levels. Remember what each container
@@ -83,26 +89,26 @@ function mapNested(
 	if (Array.isArray(value)) {
 		let result: unknown[] | undefined;
 		value.forEach((item, index) => {
-			const mapped = mapNested(item, depth + 1, transform, seen);
+			const mapped = mapNested(item, depth + 1, transform, seen, state);
 			if (mapped !== item) {
 				result ??= [...value];
 				result[index] = mapped;
 			}
 		});
-		seen.set(value, result ?? value);
+		if (!state.truncated) seen.set(value, result ?? value);
 		return result ?? value;
 	}
 
 	if (isObjectLiteral(value)) {
 		let result: Record<string, unknown> | undefined;
 		for (const [key, nested] of Object.entries(value)) {
-			const mapped = mapNested(nested, depth + 1, transform, seen);
+			const mapped = mapNested(nested, depth + 1, transform, seen, state);
 			if (mapped !== nested) {
 				result ??= { ...value };
 				result[key] = mapped;
 			}
 		}
-		seen.set(value, result ?? value);
+		if (!state.truncated) seen.set(value, result ?? value);
 		return result ?? value;
 	}
 
@@ -121,6 +127,7 @@ export function serializeBuffers(value: unknown): unknown {
 		0,
 		(candidate) => (Buffer.isBuffer(candidate) ? serializeBuffer(candidate) : candidate),
 		new WeakMap(),
+		{ truncated: false },
 	);
 }
 
@@ -139,5 +146,6 @@ export function reviveBuffers(value: unknown): unknown {
 		0,
 		(candidate) => (isSerializedBuffer(candidate) ? toBuffer(candidate) : candidate),
 		new WeakMap(),
+		{ truncated: false },
 	);
 }
