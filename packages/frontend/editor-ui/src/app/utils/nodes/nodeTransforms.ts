@@ -46,12 +46,12 @@ export function assignNodeId(node: INodeUi): string {
 }
 
 export function remapToolAvailabilitySources(
-	nodes: Array<Pick<INodeUi, 'type' | 'parameters'>>,
+	nodes: Array<Pick<INodeUi, 'type'> & Partial<Pick<INodeUi, 'parameters'>>>,
 	nodeIdMap: ReadonlyMap<string, string>,
 ): void {
 	for (const node of nodes) {
 		if (node.type !== AGENT_NODE_TYPE) continue;
-		const availability: unknown = node.parameters.toolAvailability;
+		const availability: unknown = node.parameters?.toolAvailability;
 		if (
 			!isNodeParameters(availability) ||
 			!Array.isArray(availability.rules) ||

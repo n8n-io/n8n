@@ -43,11 +43,13 @@ vi.mock('@/app/stores/nodeTypes.store', () => ({
 
 describe('remapToolAvailabilitySources', () => {
 	it('remaps copied sources without changing the original parameters or uncopied sources', () => {
+		const ruleWithoutSource = { available: true };
 		const parameters = {
 			toolAvailability: {
 				rules: [
 					{ sourceNodeId: 'copied-tool', available: '={{ $json.allowTool }}' },
 					{ sourceNodeId: 'uncopied-tool', available: false },
+					ruleWithoutSource,
 				],
 			},
 		};
@@ -58,7 +60,9 @@ describe('remapToolAvailabilitySources', () => {
 		expect(node.parameters.toolAvailability.rules).toEqual([
 			{ sourceNodeId: 'new-tool', available: '={{ $json.allowTool }}' },
 			{ sourceNodeId: 'uncopied-tool', available: false },
+			{ available: true },
 		]);
+		expect('sourceNodeId' in node.parameters.toolAvailability.rules[2]).toBe(false);
 		expect(parameters.toolAvailability.rules[0].sourceNodeId).toBe('copied-tool');
 	});
 
@@ -76,6 +80,20 @@ describe('remapToolAvailabilitySources', () => {
 		remapToolAvailabilitySources(nodes, new Map([['tool', 'new-tool']]));
 
 		expect(nodes).toEqual(original);
+	});
+
+	it('skips Agent nodes without parameters', () => {
+		const nodes: Array<Pick<INodeUi, 'type'> & Partial<Pick<INodeUi, 'parameters'>>> = [
+			{ type: AGENT_NODE_TYPE },
+			{ type: AGENT_NODE_TYPE, parameters: undefined },
+		];
+
+		remapToolAvailabilitySources(nodes, new Map([['tool', 'new-tool']]));
+
+		expect(nodes).toEqual([
+			{ type: AGENT_NODE_TYPE },
+			{ type: AGENT_NODE_TYPE, parameters: undefined },
+		]);
 	});
 });
 
