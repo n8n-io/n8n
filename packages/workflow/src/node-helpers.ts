@@ -1934,7 +1934,10 @@ export function collectPasswordNames(
 	for (const property of properties) {
 		if (isINodePropertyCollection(property)) {
 			collectPasswordNames(property.values, names);
-		} else if (isINodeProperties(property)) {
+		} else if (
+			// Stryker disable next-line ConditionalExpression: the check is for typing, an option has no password flag and no options
+			isINodeProperties(property)
+		) {
 			if (property.typeOptions?.password) names.add(property.name);
 			if (property.options) collectPasswordNames(property.options, names);
 		}
