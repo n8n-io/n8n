@@ -621,7 +621,7 @@ describe('command line', () => {
 		assert.equal(code, 1);
 		assert.match(
 			io.output.stderr,
-			/Usage: node scripts\/i18n\/extract-canvas-only-keys\.mjs <en\.json>/,
+			/Usage: node scripts\/i18n\/extract-canvas-only-keys\/extract-canvas-only-keys\.mjs <en\.json>/,
 		);
 	});
 });

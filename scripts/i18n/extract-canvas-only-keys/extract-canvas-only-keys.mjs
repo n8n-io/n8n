@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 
 import { extractCanvasOnlyKeys } from './extract-canvas-only-keys.lib.mjs';
 
-const USAGE = 'Usage: node scripts/i18n/extract-canvas-only-keys.mjs <en.json> > ui.json\n';
+const USAGE =
+	'Usage: node scripts/i18n/extract-canvas-only-keys/extract-canvas-only-keys.mjs <en.json> > ui.json\n';
 
 export function run({ argv, root, config, stdout, stderr }) {
 	if (argv.length !== 1 || argv[0].startsWith('-')) {
@@ -51,7 +52,7 @@ if (process.argv[1] && resolve(process.argv[1]) === scriptPath) {
 	const scriptDir = dirname(scriptPath);
 	process.exitCode = run({
 		argv: process.argv.slice(2),
-		root: resolve(scriptDir, '../..'),
+		root: resolve(scriptDir, '../../..'),
 		config: JSON.parse(readFileSync(resolve(scriptDir, 'canvas-only.config.json'), 'utf8')),
 		stdout: process.stdout,
 		stderr: process.stderr,
