@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { baseUrl, bearerHeaders, byName, getJson } from '../request';
+import { baseUrl, bearerHeaders, byName, getJson, ModelDiscoveryHttpError } from '../request';
 import type { ListModelsFn, ProviderModel } from '../types';
 
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -34,10 +34,6 @@ export const listOllamaModels: ListModelsFn = async (options) => {
 	const metadataDeadline = AbortSignal.timeout(METADATA_TIMEOUT_MS);
 	// Limit concurrent metadata requests to avoid overloading a local server.
 	for (let offset = 0; offset < modelNames.length; offset += METADATA_CONCURRENCY) {
-		if (metadataDeadline.aborted) {
-			for (const name of modelNames.slice(offset)) models.push({ id: name, name });
-			break;
-		}
 		const batch = await Promise.all(
 			modelNames
 				.slice(offset, offset + METADATA_CONCURRENCY)
@@ -79,12 +75,14 @@ export const listOllamaModels: ListModelsFn = async (options) => {
 								? { limits: { context } }
 								: {}),
 						};
-					} catch {
-						// Listing remains useful when an older server or proxy cannot return metadata.
+					} catch (error) {
+						// Some proxies expose the model list but not the metadata endpoint.
+						if (!(error instanceof ModelDiscoveryHttpError) || error.status !== 404) throw error;
 					}
 					return model;
 				}),
 		);
+		metadataDeadline.throwIfAborted();
 		for (const model of batch) {
 			if (model) models.push(model);
 		}

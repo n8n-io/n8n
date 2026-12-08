@@ -7,8 +7,9 @@ when a proxy requires bearer authentication.
 After a credential is selected, model discovery calls `GET /api/tags` on that
 server. It keeps the exact model names, including namespaces and tags.
 `POST /api/show` supplies tool calling, thinking, and context window metadata.
-Models that report no completion capability are excluded. A failed metadata
-request does not remove a model from the installed list.
+Discovery excludes models that report no completion capability. If `/api/show`
+returns HTTP 404, discovery keeps that model without metadata. Other metadata
+request failures make the model list unavailable.
 
 Ollama has no static model list or default model in Agents. An empty server
 returns an empty list. A server failure returns an unavailable list. The public

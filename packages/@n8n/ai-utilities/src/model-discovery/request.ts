@@ -66,6 +66,15 @@ export function rethrowCredentialHeaderTypeError(error: unknown): void {
 type JsonRequestOptions = Pick<RequestInit, 'signal'> &
 	({ method?: 'GET'; body?: never } | { method: 'POST'; body: BodyInit });
 
+export class ModelDiscoveryHttpError extends Error {
+	constructor(
+		provider: string,
+		readonly status: number,
+	) {
+		super(`Failed to list ${provider} models (status ${status})`);
+	}
+}
+
 /** Request provider JSON. Treat rejected credentials as user errors. */
 export async function getJson(
 	url: string,
@@ -91,7 +100,7 @@ export async function getJson(
 			);
 		}
 
-		throw new Error(`Failed to list ${provider} models (status ${response.status})`);
+		throw new ModelDiscoveryHttpError(provider, response.status);
 	}
 	try {
 		return await limitResponseBody(response, { maxBytes: MAX_DISCOVERY_RESPONSE_BYTES }).json();

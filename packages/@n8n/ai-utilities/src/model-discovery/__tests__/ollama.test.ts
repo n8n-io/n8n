@@ -67,7 +67,7 @@ describe('Ollama model discovery', () => {
 		);
 	});
 
-	it('keeps the remaining model names without requesting metadata after the deadline', async () => {
+	it('fails discovery without starting another metadata batch after the deadline', async () => {
 		const deadline = new AbortController();
 		const timeout = AbortSignal.timeout;
 		const timeoutSpy = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
@@ -82,9 +82,9 @@ describe('Ollama model discovery', () => {
 					deadline.abort();
 					return json({ capabilities: ['completion'] });
 				});
-			const models = await listModelsForProvider('ollama', { apiKey: '', fetch });
-			expect(models.map((model) => model.id)).toEqual(names);
-			expect(models.at(-1)).toEqual({ id: 'chat-e', name: 'chat-e' });
+			await expect(listModelsForProvider('ollama', { apiKey: '', fetch })).rejects.toMatchObject({
+				name: 'AbortError',
+			});
 			expect(fetch).toHaveBeenCalledTimes(5);
 		} finally {
 			timeoutSpy.mockRestore();
@@ -100,7 +100,7 @@ describe('Ollama model discovery', () => {
 		);
 	});
 
-	it('keeps installed models when metadata is unavailable or incomplete', async () => {
+	it('keeps installed models when metadata is not found or lacks optional fields', async () => {
 		const fetch = vi
 			.fn<typeof globalThis.fetch>()
 			.mockResolvedValueOnce(
@@ -114,6 +114,27 @@ describe('Ollama model discovery', () => {
 			{ id: 'custom:latest', name: 'custom:latest' },
 			{ id: 'legacy:latest', name: 'legacy:latest', metadata: {} },
 		]);
+	});
+
+	it.each([
+		[401, UserError],
+		[403, UserError],
+		[429, 'Failed to list ollama models (status 429)'],
+		[503, 'Failed to list ollama models (status 503)'],
+	])('fails discovery when a metadata request returns %s', async (status, expected) => {
+		const fetch = vi
+			.fn<typeof globalThis.fetch>()
+			.mockResolvedValueOnce(json({ models: [{ name: 'chat:latest' }] }))
+			.mockResolvedValueOnce(json({}, status));
+		await expect(listModelsForProvider('ollama', { apiKey: '', fetch })).rejects.toThrow(expected);
+	});
+
+	it('fails discovery when model capabilities are malformed', async () => {
+		const fetch = vi
+			.fn<typeof globalThis.fetch>()
+			.mockResolvedValueOnce(json({ models: [{ name: 'chat:latest' }] }))
+			.mockResolvedValueOnce(json({ capabilities: 'tools' }));
+		await expect(listModelsForProvider('ollama', { apiKey: '', fetch })).rejects.toThrow();
 	});
 
 	it.each([401, 403])('reports rejected credentials (%s)', async (status) => {
