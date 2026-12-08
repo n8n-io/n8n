@@ -843,6 +843,18 @@ describe('ai-root shapes', () => {
 			output: 'x',
 		});
 	});
+
+	it('describes the Custom Model Endpoint by its `text` item, not as a vendor response', async () => {
+		const { isAiRootNodeType, describeAiRootShape, buildAiRootPlaceholder } = await import(
+			'./ai-root-shapes.js'
+		);
+		const type = '@n8n/n8n-nodes-langchain.customModelEndpoint';
+
+		expect(isAiRootNodeType(type)).toBe(true);
+		expect(describeAiRootShape(type)).toContain('"text"');
+		expect(describeAiRootShape(type)).not.toContain('vendor API response');
+		expect(buildAiRootPlaceholder(type, 'x')).toEqual({ text: 'x' });
+	});
 });
 
 describe('buildDateAnchors', () => {
