@@ -4,7 +4,6 @@ import {
 	type OperationContext,
 	type Transaction,
 	type User,
-	type WorkflowEntity,
 	type WorkflowPublicationOutbox,
 	type WorkflowPublicationOutboxRepository,
 	type WorkflowPublicationTriggerStatus,
@@ -653,11 +652,11 @@ describe('WorkflowPublicationStatusService', () => {
 
 	describe('getStatusForUser', () => {
 		const user = mock<User>();
-		const workflow = mock<WorkflowEntity>({ activeVersion: null });
+		const workflowHead = { versionId: 'version-1', activeVersionId: null, updatedAt: new Date() };
 
 		beforeEach(() => {
 			workflowsConfig.useWorkflowPublicationService = true;
-			workflowFinderService.findWorkflowForUser.mockResolvedValue(workflow);
+			workflowFinderService.findWorkflowHeadForUser.mockResolvedValue(workflowHead);
 		});
 
 		it('throws not found without reading the status when the publication service is off', async () => {
@@ -667,12 +666,12 @@ describe('WorkflowPublicationStatusService', () => {
 
 			await expect(result).rejects.toThrow(NotFoundError);
 			await expect(result).rejects.toThrow('Workflow publication status is not available');
-			expect(workflowFinderService.findWorkflowForUser).not.toHaveBeenCalled();
+			expect(workflowFinderService.findWorkflowHeadForUser).not.toHaveBeenCalled();
 			expect(outboxRepository.findLatestByWorkflowId).not.toHaveBeenCalled();
 		});
 
 		it('throws not found without reading the status when the user cannot read the workflow', async () => {
-			workflowFinderService.findWorkflowForUser.mockResolvedValue(null);
+			workflowFinderService.findWorkflowHeadForUser.mockResolvedValue(null);
 
 			const result = service.getStatusForUser(user, WORKFLOW_ID);
 
@@ -690,11 +689,10 @@ describe('WorkflowPublicationStatusService', () => {
 				errorMessage: null,
 				triggers: [],
 			});
-			expect(workflowFinderService.findWorkflowForUser).toHaveBeenCalledExactlyOnceWith(
+			expect(workflowFinderService.findWorkflowHeadForUser).toHaveBeenCalledExactlyOnceWith(
 				WORKFLOW_ID,
 				user,
 				['workflow:read'],
-				{ includeActiveVersion: true, publishHistory: 'none' },
 			);
 		});
 	});
