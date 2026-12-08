@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import type { CredentialsService } from '@/credentials/credentials.service';
 import type { AgentConfigService } from '@/modules/agents/agent-config.service';
+import { assertModelWithoutNode } from '@/modules/agents/json-config/assert-model-without-node';
 import { resolveCredentialAwareModelConfig } from '@/modules/agents/json-config/model-config';
 import { createAgentCredentialProvider } from '@/modules/agents/utils/agent-credential-provider';
 
@@ -68,6 +69,7 @@ export async function generateFixSuggestion(
 ): Promise<string | null> {
 	try {
 		const config = await agentConfigService.getConfig(ctx.agentId, ctx.projectId);
+		assertModelWithoutNode(config);
 		if (!config.model || !config.credential) return null;
 
 		const credentialProvider = createAgentCredentialProvider(

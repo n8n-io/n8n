@@ -1,4 +1,4 @@
-import { NodeToolJsonConfigSchema } from '@n8n/api-types';
+import { NodeToolJsonConfigSchema, type AgentModelNodeConfig } from '@n8n/api-types';
 import { isRecord } from '@n8n/utils/is-record';
 import type { INode, INodeCredentials } from 'n8n-workflow';
 import { isNodeParameters, jsonParse, MCP_CLIENT_TOOL_NODE_TYPE } from 'n8n-workflow';
@@ -150,6 +150,22 @@ function toPolicedMcpNodesWithPrefix(servers: unknown, idPrefix: string): INode[
 /** One node for each node type an MCP server runs as. Untyped input, as for `toPolicedNodes`. */
 export function toPolicedMcpNodes(servers: unknown): INode[] {
 	return toPolicedMcpNodesWithPrefix(servers, 'agent-mcp-');
+}
+
+/** The chat model node that supplies the agent's model, as one node. */
+export function toPolicedModelNode(modelNode: AgentModelNodeConfig | undefined): INode[] {
+	if (!modelNode) return [];
+	return [
+		{
+			id: 'agent-model-node',
+			name: 'Model',
+			type: modelNode.nodeType,
+			typeVersion: modelNode.nodeTypeVersion,
+			position: [0, 0],
+			parameters: isNodeParameters(modelNode.nodeParameters) ? modelNode.nodeParameters : {},
+			credentials: undefined,
+		},
+	];
 }
 
 /**

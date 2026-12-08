@@ -185,4 +185,26 @@ describe('judgeAgentAnswer', () => {
 		expect(verdict.status).toBe('error');
 		expect(criteriaRunMock).not.toHaveBeenCalled();
 	});
+
+	it('returns an error verdict, without resolving a model, for an agent with a chat model node', async () => {
+		agentConfigService.getConfig.mockResolvedValue({
+			model: 'openai/gpt-4.1',
+			credential: 'cred-1',
+			modelNode: {
+				nodeType: 'n8n-nodes-eurouter.eUrouterChatModel',
+				nodeTypeVersion: 1,
+				nodeParameters: {},
+			},
+		} as never);
+
+		const verdict = await judgeAgentAnswer(
+			deps,
+			{ input: 'q', output: 'a', criteria: 'r', expectedOutput: null },
+			ctx,
+		);
+
+		expect(verdict).toEqual(expect.objectContaining({ status: 'error' }));
+		expect(verdict.reasoning).toContain('chat model node');
+		expect(resolveModelMock).not.toHaveBeenCalled();
+	});
 });

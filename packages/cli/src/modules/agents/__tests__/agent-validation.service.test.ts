@@ -338,11 +338,47 @@ describe('AgentValidationService — structured issues', () => {
 			modelNode,
 		};
 
-		function chatModelNodeType(outputs: INodeTypeDescription['outputs'] = ['ai_languageModel']) {
+		function chatModelNodeType(
+			outputs: INodeTypeDescription['outputs'] = ['ai_languageModel'],
+			description: Partial<INodeTypeDescription> = {},
+		) {
 			return Object.assign(mock<INodeType>(), {
-				description: { outputs, credentials: [{ name: 'eUrouterApi', required: true }] },
+				description: {
+					outputs,
+					properties: [],
+					credentials: [{ name: 'eUrouterApi', required: true }],
+					...description,
+				},
 			});
 		}
+
+		/** A node with an API key credential and an OAuth2 credential, chosen by `authentication`. */
+		const twoAuthModes: Partial<INodeTypeDescription> = {
+			properties: [
+				{
+					displayName: 'Authentication',
+					name: 'authentication',
+					type: 'options',
+					options: [
+						{ name: 'API Key', value: 'apiKey' },
+						{ name: 'OAuth2', value: 'oAuth2' },
+					],
+					default: 'apiKey',
+				},
+			],
+			credentials: [
+				{
+					name: 'eUrouterApi',
+					required: true,
+					displayOptions: { show: { authentication: ['apiKey'] } },
+				},
+				{
+					name: 'eUrouterOAuth2Api',
+					required: true,
+					displayOptions: { show: { authentication: ['oAuth2'] } },
+				},
+			],
+		};
 
 		it('accepts the credential that the model node declares', async () => {
 			const { service, agentRepository, nodeTypes } = makeService();
@@ -376,6 +412,86 @@ describe('AgentValidationService — structured issues', () => {
 			expect(result.issues).toEqual([
 				expect.objectContaining({ code: 'incompatible_credential', path: 'credential' }),
 			]);
+		});
+
+		it('flags a credential for an authentication mode that the node does not use', async () => {
+			const { service, agentRepository, nodeTypes } = makeService();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent(modelNodeConfig));
+			nodeTypes.getByNameAndVersion.mockReturnValue(
+				chatModelNodeType(['ai_languageModel'], twoAuthModes),
+			);
+
+			const result = await service.validateAgentConfiguration(
+				agentId,
+				projectId,
+				makeCredentialProvider([{ id: 'eurouter-main', type: 'eUrouterOAuth2Api' }]),
+			);
+
+			expect(result.issues).toEqual([
+				expect.objectContaining({ code: 'incompatible_credential', path: 'credential' }),
+			]);
+		});
+
+		it('accepts the credential of the authentication mode that the node parameters select', async () => {
+			const { service, agentRepository, nodeTypes } = makeService();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(
+				makeAgent({
+					...modelNodeConfig,
+					modelNode: { ...modelNode, nodeParameters: { authentication: 'oAuth2' } },
+				}),
+			);
+			nodeTypes.getByNameAndVersion.mockReturnValue(
+				chatModelNodeType(['ai_languageModel'], twoAuthModes),
+			);
+
+			const result = await service.validateAgentConfiguration(
+				agentId,
+				projectId,
+				makeCredentialProvider([{ id: 'eurouter-main', type: 'eUrouterOAuth2Api' }]),
+			);
+
+			expect(result.issues).toEqual([]);
+		});
+
+		it('flags a Gateway credential, which a model node cannot read', async () => {
+			const { service, agentRepository, nodeTypes } = makeService();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(
+				makeAgent({ ...modelNodeConfig, credential: AI_GATEWAY_MANAGED_TAG }),
+			);
+			nodeTypes.getByNameAndVersion.mockReturnValue(chatModelNodeType());
+
+			const result = await service.validateAgentConfiguration(
+				agentId,
+				projectId,
+				makeCredentialProvider([]),
+			);
+
+			expect(result.issues).toEqual([
+				expect.objectContaining({ code: 'incompatible_credential', path: 'credential' }),
+			]);
+		});
+
+		it('flags a chat model node of n8n, which supplies a model that the agent cannot run', async () => {
+			const { service, agentRepository, nodeTypes } = makeService();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(
+				makeAgent({
+					...modelNodeConfig,
+					modelNode: { ...modelNode, nodeType: '@n8n/n8n-nodes-langchain.lmChatOpenAi' },
+				}),
+			);
+			nodeTypes.getByNameAndVersion.mockReturnValue(chatModelNodeType());
+
+			const result = await service.validateAgentConfiguration(
+				agentId,
+				projectId,
+				makeCredentialProvider([{ id: 'eurouter-main', type: 'eUrouterApi' }]),
+			);
+
+			expect(result.issues).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({ code: 'missing_reference', path: 'modelNode.nodeType' }),
+				]),
+			);
 		});
 
 		it.each([
@@ -2519,6 +2635,35 @@ describe('AgentValidationService — restricted node types', () => {
 			});
 		},
 	);
+
+	it('reports a model node whose type the policy blocks', async () => {
+		const modelNode = {
+			nodeType: 'n8n-nodes-eurouter.eUrouterChatModel',
+			nodeTypeVersion: 1,
+			nodeParameters: { model: 'mistral-small' },
+		};
+		const { service, agentPolicyService } = setUpDenied({ ...runnableConfig, modelNode }, [
+			deny(modelNode.nodeType, 'project'),
+		]);
+
+		const result = await service.validateAgentConfiguration(
+			agentId,
+			projectId,
+			makeCredentialProvider([{ id: 'openai-main', type: 'openAiApi' }]),
+		);
+
+		expect(agentPolicyService.evaluatePublish).toHaveBeenCalledWith(
+			projectId,
+			agentId,
+			expect.objectContaining({ modelNode }),
+		);
+		expect(result.issues).toContainEqual({
+			code: 'restricted_node_type',
+			path: 'modelNode.nodeType',
+			capability: { kind: 'agent' },
+			restriction: { nodeType: modelNode.nodeType, scope: 'project' },
+		});
+	});
 
 	it.each([undefined, 'workspace'])('reports no scope for the policy scope %p', async (scope) => {
 		const { service } = setUpDenied({ ...runnableConfig, tools: [slackTool] }, [

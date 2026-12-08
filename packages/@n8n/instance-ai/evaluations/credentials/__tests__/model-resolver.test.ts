@@ -220,6 +220,37 @@ const baseConfig = (overrides: Partial<AgentJsonConfig> = {}): AgentJsonConfig =
 });
 
 describe('resolveAgentConfigModels', () => {
+	const modelNode = {
+		nodeType: 'n8n-nodes-eurouter.eUrouterChatModel',
+		nodeTypeVersion: 1,
+		nodeParameters: {},
+	};
+
+	it.each([
+		['reroutes the main model', 'xai/grok-4', keys('openRouterApi'), 'openrouter/x-ai/grok-4'],
+		[
+			'keeps the main model',
+			'anthropic/claude-sonnet-4-5',
+			keys('anthropicApi'),
+			'anthropic/claude-sonnet-4-5',
+		],
+	])('drops the chat model node and reports it when it %s', (_, model, available, actual) => {
+		const { config, resolution } = resolveAgentConfigModels(
+			baseConfig({ model, modelNode }),
+			available,
+		);
+
+		expect(config.model).toBe(actual);
+		expect(config).not.toHaveProperty('modelNode');
+		expect(resolution.droppedOptions).toContain('modelNode');
+	});
+
+	it('reports no dropped model node for an agent without one', () => {
+		const { resolution } = resolveAgentConfigModels(baseConfig(), keys('anthropicApi'));
+
+		expect(resolution.droppedOptions).not.toContain('modelNode');
+	});
+
 	it('resolves every model slot in the config', () => {
 		const { config, resolution } = resolveAgentConfigModels(
 			baseConfig({

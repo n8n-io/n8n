@@ -107,7 +107,8 @@ const effectiveCredentials = computed(() => {
 	if (!base) return base;
 	const provider = configProvider.value;
 	const credential = props.config?.credential;
-	if (!provider || !credential) return base;
+	// The credential of a chat model node belongs to the node, not to the provider in the model id.
+	if (!provider || !credential || props.config?.modelNode) return base;
 	return { ...base, [provider]: credential };
 });
 
@@ -190,7 +191,7 @@ function onModelChange(selection: AgentModelSelection, source: 'user' | 'auto' =
 		{
 			model,
 			credential: credentialId,
-			// A built-in model replaces the chat model node.
+			// A built-in model replaces the chat model node that supplied the old one.
 			modelNode: undefined,
 			...webSearchChanges,
 			...promptCachingChanges,

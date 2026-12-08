@@ -178,6 +178,11 @@ export interface ReconstructedAgentRuntime {
 	 * classifier — a depleted wallet ends the run with `budget.credits`.
 	 */
 	modelCredentialGatewayManaged?: boolean;
+	/**
+	 * Throws when the policy no longer lets the agent's chat model node run.
+	 * The cache calls it before it reuses the runtime. Absent without a model node.
+	 */
+	assertModelNodeMayRun?: () => Promise<void>;
 	/** Saved tool guardrail config. Absent when the agent has none. */
 	toolGuardrails?: AgentToolGuardrailConfig[];
 	/**
@@ -467,6 +472,9 @@ function isModelBasedKind(guardrail: AgentToolGuardrailConfig): boolean {
 const SuppliedModelConfigSchema = z.object({
 	baseUrl: z.string().url(),
 	model: z.string().min(1),
+	apiKey: z.string().optional(),
+	defaultHeaders: z.record(z.string(), z.string()).optional(),
+	timeout: z.number().int().nonnegative().optional(),
 	additionalParams: z.record(z.string(), z.unknown()).optional(),
 	providerTools: z.array(z.object({ name: z.string().min(1) })).optional(),
 });
@@ -1004,6 +1012,7 @@ export class AgentRuntimeReconstructionService {
 			...(options.config.credential === AI_GATEWAY_MANAGED_TAG
 				? { modelCredentialGatewayManaged: true }
 				: {}),
+			...this.modelNodeRunCheck(options),
 			...(toolGuardrailsEnabled && options.config.config?.guardrails?.tools?.length
 				? { toolGuardrails: options.config.config.guardrails.tools }
 				: {}),
@@ -1015,6 +1024,28 @@ export class AgentRuntimeReconstructionService {
 				: {}),
 			...(guardrailWorkflowContext !== undefined ? { guardrailWorkflowContext } : {}),
 			...(guardrailApproval !== undefined ? { guardrailApproval } : {}),
+		};
+	}
+
+	/** The check reads the credential again, so a policy on its type applies too. */
+	private modelNodeRunCheck({
+		config: { modelNode, credential },
+		projectId,
+		credentialProvider,
+	}: RuntimeReconstructionOptions): Pick<ReconstructedAgentRuntime, 'assertModelNodeMayRun'> {
+		if (!modelNode || !isNodeParameters(modelNode.nodeParameters)) return {};
+		const { nodeType, nodeTypeVersion, nodeParameters } = modelNode;
+		return {
+			assertModelNodeMayRun: async () =>
+				await this.ephemeralNodeExecutor.assertLanguageModelMayRun({
+					projectId,
+					nodeType,
+					nodeTypeVersion,
+					nodeParameters,
+					credentials: credential
+						? await this.findModelNodeCredential(nodeType, credential, credentialProvider)
+						: {},
+				}),
 		};
 	}
 
@@ -1160,6 +1191,10 @@ export class AgentRuntimeReconstructionService {
 		if (!isNodeParameters(node.nodeParameters)) {
 			throw new UserError(`The parameters of the model node "${node.nodeType}" are not valid`);
 		}
+		// Usage and cost are reported under this id, so the agent needs one.
+		if (modelId.trim() === '') {
+			throw new UserError(`The agent with the model node "${node.nodeType}" has no model id`);
+		}
 		const credentials = credentialId
 			? await this.findModelNodeCredential(node.nodeType, credentialId, credentialProvider)
 			: {};
@@ -1174,7 +1209,7 @@ export class AgentRuntimeReconstructionService {
 		// Only the config that the node supplies is read, so its resources can close afterwards.
 		return await this.ephemeralNodeExecutor.supplyLanguageModel(
 			request,
-			async (response, { egressFilter, assertAllowedUrl }) => {
+			async (response, { egressFilter, assertAllowedUrl, assertAllowedRequestUrl }) => {
 				const supplied = await toRunnableModelConfig(response);
 				if (!supplied) {
 					throw new UserError(
@@ -1189,8 +1224,8 @@ export class AgentRuntimeReconstructionService {
 				return await createOpenAiConfigModel(config, egressFilter, {
 					wrapFetch: instrumentation?.wrapModelFetch,
 					id: modelId,
-					// A redirect must stay within the allowed domains too.
-					assertAllowedUrl,
+					// Each request and redirect must stay within the allowed domains too.
+					assertAllowedUrl: assertAllowedRequestUrl,
 					onSkippedProviderTools: (names) =>
 						this.logger.debug('Agent skipped the provider tools of a model node', {
 							nodeType: node.nodeType,
@@ -1220,10 +1255,7 @@ export class AgentRuntimeReconstructionService {
 		resolveModelNode: ModelNodeResolver,
 	): Promise<{ model: LanguageModel; modelId: string } | undefined> {
 		const guardrails = config.config?.guardrails?.tools;
-		// A model node supplies the model, so it does not need a model id.
-		const hasModel = config.modelNode !== undefined || config.model.trim() !== '';
-		const needsGuardModel = hasModel && (guardrails ?? []).some(isModelBasedKind);
-		if (!needsGuardModel) return undefined;
+		if (!guardrails?.some(isModelBasedKind) || config.model.trim() === '') return undefined;
 
 		try {
 			const modelConfig = await resolveModelConfig(config, {

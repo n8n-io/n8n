@@ -339,6 +339,30 @@ describe('AgentInfoPanel', () => {
 		expect(events.at(-1)?.[1]).toBeUndefined();
 	});
 
+	it('picks the provider credential, not the node credential, for a model of the same provider', async () => {
+		const wrapper = mountModelPanel({
+			name: 'Support agent',
+			model: 'anthropic/claude-sonnet-5-5',
+			credential: 'node-credential',
+			modelNode: {
+				nodeType: 'n8n-nodes-eurouter.eUrouterChatModel',
+				nodeTypeVersion: 1,
+				nodeParameters: {},
+			},
+			instructions: 'Help users.',
+		});
+
+		await wrapper.find('[data-testid="agent-model-node-change"]').trigger('click');
+		wrapper.findComponent({ name: 'AgentModelSelector' }).vm.$emit('change', {
+			provider: 'anthropic',
+			model: 'claude-3-haiku',
+		});
+		await wrapper.vm.$nextTick();
+
+		const last = wrapper.emitted('update:config')?.at(-1)?.[0] as Partial<AgentJsonConfig>;
+		expect(last.credential).toBe('credential-1');
+	});
+
 	it.each([
 		{ provider: 'openrouter', model: 'anthropic/claude-sonnet-5.5', supported: true },
 		{ provider: 'openrouter', model: 'openai/gpt-5', supported: false },

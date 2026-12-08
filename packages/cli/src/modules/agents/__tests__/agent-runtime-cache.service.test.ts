@@ -343,6 +343,30 @@ describe('AgentRuntimeCacheService', () => {
 		}
 	});
 
+	it('rebuilds a cached runtime when the policy blocks its model node', async () => {
+		const { service, agentRepository, reconstructionService } = makeService();
+		const assertModelNodeMayRun = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+		const originalRuntime = { ...makeRuntime(), assertModelNodeMayRun };
+		const rebuiltRuntime = makeRuntime();
+		agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+		reconstructionService.reconstructFromAgentEntity
+			.mockResolvedValueOnce(originalRuntime)
+			.mockResolvedValueOnce(rebuiltRuntime);
+
+		const first = await service.getRuntime({ agentId, projectId });
+		service.releaseRuntimeLease(first.agent);
+		const second = await service.getRuntime({ agentId, projectId });
+		service.releaseRuntimeLease(second.agent);
+		assertModelNodeMayRun.mockRejectedValue(new Error('Node type is blocked by a policy'));
+		const third = await service.getRuntime({ agentId, projectId });
+
+		expect(second.agent).toBe(originalRuntime.agent);
+		expect(third.agent).toBe(rebuiltRuntime.agent);
+		expect(assertModelNodeMayRun).toHaveBeenCalledTimes(2);
+		expect(originalRuntime.agent.close).toHaveBeenCalledOnce();
+		expect(reconstructionService.reconstructFromAgentEntity).toHaveBeenCalledTimes(2);
+	});
+
 	it('re-checks baked-in tool access after the debounce window and rebuilds when a grant is revoked', async () => {
 		vi.useFakeTimers();
 		try {

@@ -263,8 +263,12 @@ export function resolveAgentConfigModels(
 		return { slot, ...resolved };
 	});
 	const main = slots.find((s) => s.slot === 'model');
+	// An eval has no credential for a chat model node, so the model runs as a
+	// built-in model on the route that the eval resolved.
+	const droppedModelNode = config.modelNode === undefined ? [] : ['modelNode'];
+	delete config.modelNode;
 	const inherited = main ? inheritedWorkerSlots(config.memory, main) : [];
-	const droppedOptions = main ? dropProviderOptions(config, main) : [];
+	const droppedOptions = [...droppedModelNode, ...(main ? dropProviderOptions(config, main) : [])];
 	const embeddings = embeddingsOf(config, available);
 	return { config, resolution: summarize([...slots, ...inherited], droppedOptions, embeddings) };
 }
