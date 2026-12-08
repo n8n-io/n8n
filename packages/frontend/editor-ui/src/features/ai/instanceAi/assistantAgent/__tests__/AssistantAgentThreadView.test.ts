@@ -1949,6 +1949,8 @@ describe('AssistantAgentThreadView', () => {
 		});
 
 		it('falls back to the feature title when the first message is blank', async () => {
+			document.title = 'Previous thread - n8n';
+
 			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
 			chatMessages.value = [{ id: 'u1', role: 'user', content: '   ' }];
 			await flushPromises();

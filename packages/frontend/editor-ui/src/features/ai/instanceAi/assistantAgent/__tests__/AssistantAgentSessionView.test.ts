@@ -189,6 +189,7 @@ describe('AssistantAgentSessionView', () => {
 		});
 
 		it('falls back to the feature title when an untitled thread has no firstMessage', async () => {
+			document.title = 'Previous thread - n8n';
 			getSystemAgentThread.mockResolvedValueOnce({
 				...summary,
 				title: null,
