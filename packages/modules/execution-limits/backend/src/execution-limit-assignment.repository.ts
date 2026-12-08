@@ -225,6 +225,7 @@ export class ExecutionLimitAssignmentRepository {
 			.addSelect('policy.periodUnit', 'periodUnit')
 			.addSelect('policy.maxExecutions', 'maxExecutions')
 			.where('assignment.scope = :scope', { scope })
+			.andWhere('policy.name IS NOT NULL')
 			.orderBy('policy.id', 'ASC')
 			.limit(1)
 			.getRawOne<PolicyLimitsRow>();

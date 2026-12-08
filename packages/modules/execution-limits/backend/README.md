@@ -77,9 +77,9 @@ audit. Each policy write still reloads the limits in memory.
   no name stays without its project.
 - Only a team project can get a policy assignment of its own. Per-project writes reject a
   personal project.
-- Every personal project takes the policy of the `personalProjects` scope. No assignment row
-  is written: the limits in memory apply it, so a change reaches every personal project at
-  the next reload. Each personal project counts its own executions.
+- Every personal project takes the policy of the `personalProjects` scope. No per-project
+  assignment row is written: the scope assignment loads into memory, so a change reaches
+  every personal project at the next reload. Each personal project counts its own executions.
 - A `null` maximum is no limit. A new or changed limit cannot be above the instance limit
   when its period fits in the instance period: the same period, or a day. A week does not
   fit in a month. A lower instance limit is accepted later, and the policy stays as it is.
