@@ -64,6 +64,25 @@ describe('AgentChatMessageList reply-end slot', () => {
 		expect(wrapper.findAll('[data-testid="reply-end"]')).toHaveLength(1);
 	});
 
+	it('renders in a reply that only has a background job signal', async () => {
+		const wrapper = mountList([
+			{ id: 'u1', role: 'user', content: 'Research', status: 'success' },
+			{
+				id: 'a1',
+				role: 'assistant',
+				content: '',
+				status: 'success',
+				backgroundJobSignal: {
+					isFinal: true,
+					tasks: [{ id: 'job', title: 'Research', kind: 'subagent', status: 'completed' }],
+				},
+			},
+		]);
+		await flushPromises();
+
+		expect(wrapper.findAll('[data-testid="reply-end"]')).toHaveLength(1);
+	});
+
 	it('renders nothing before the agent replies', async () => {
 		const wrapper = mountList([{ id: 'u1', role: 'user', content: 'Hi', status: 'success' }]);
 		await flushPromises();

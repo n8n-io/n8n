@@ -320,6 +320,7 @@ const lastAssistantGroupId = computed(
 		displayGroups.value.findLast(
 			(group) =>
 				group.kind === DISPLAY_GROUP_KIND.TOOL_RUN ||
+				group.kind === DISPLAY_GROUP_KIND.BACKGROUND_JOB_SIGNAL ||
 				(group.kind === DISPLAY_GROUP_KIND.MESSAGE &&
 					group.message.role === CHAT_MESSAGE_ROLE.ASSISTANT),
 		)?.id,
@@ -764,6 +765,7 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						:project-id="projectId"
 						:agent-id="agentId"
 					/>
+					<slot v-if="group.id === lastAssistantGroupId" name="reply-end" />
 				</N8nChatMessage>
 			</div>
 			<div
