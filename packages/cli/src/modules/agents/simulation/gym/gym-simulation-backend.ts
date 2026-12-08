@@ -57,9 +57,15 @@ export const GYM_CALL_TIMEOUT_MS = 30_000;
 /** A signal that never aborts, for a wait that only a stopped run ends. */
 const NEVER = new AbortController().signal;
 
-interface GymWorld {
-	tenant: AgentSimulationGymTenant;
+/** The test chat world that a fallback reply belongs to. */
+interface FallbackScope {
 	input: OpenWorldInput;
+	/** The fallback reasons this world logged at info level. A repeat logs at debug level. */
+	loggedReasons: Set<ToolCallFallbackReason>;
+}
+
+interface GymWorld extends FallbackScope {
+	tenant: AgentSimulationGymTenant;
 	/** The world of the LLM mock that answers what the Gym cannot. Opens on the first such call. */
 	fallbackWorld?: Promise<SimulationWorld>;
 }
@@ -171,7 +177,7 @@ export class GymSimulationBackend implements SimulationBackend {
 		}
 		// A new world after a restart must not reuse a tenant a previous world held.
 		const tenant = await gym.openTenant(`agent-test-${input.testChatId}-${randomUUID()}`);
-		const world: GymWorld = { tenant, input };
+		const world: GymWorld = { tenant, input, loggedReasons: new Set() };
 		this.worlds.set(tenant.id, world);
 		return {
 			worldId: tenant.id,
@@ -189,6 +195,7 @@ export class GymSimulationBackend implements SimulationBackend {
 	): Promise<SimulationWorld> {
 		const mock = await fallback.openWorld(input);
 		this.fallbackOnlyWorlds.add(mock.worldId);
+		const scope: FallbackScope = { input, loggedReasons: new Set() };
 		return {
 			worldId: mock.worldId,
 			// This backend closes the world, so the session asks this backend.
@@ -196,7 +203,7 @@ export class GymSimulationBackend implements SimulationBackend {
 			handleRequest: async (request, call) =>
 				this.asFallback(
 					await mock.handleRequest(request, call),
-					input,
+					scope,
 					request,
 					call,
 					'gym_not_loaded',
@@ -433,7 +440,7 @@ export class GymSimulationBackend implements SimulationBackend {
 		if (!this.isOpen(world)) return WORLD_CLOSED;
 		const reply = await mock.handleRequest(request, call);
 		if (!this.isOpen(world)) return WORLD_CLOSED;
-		return this.asFallback(reply, world.input, request, call, reason, vendor);
+		return this.asFallback(reply, world, request, call, reason, vendor);
 	}
 
 	/** The LLM mock sees the same agent and first message as the Gym world, so its replies fit. */
@@ -449,22 +456,34 @@ export class GymSimulationBackend implements SimulationBackend {
 		return await world.fallbackWorld;
 	}
 
-	/** Labels a reply of the LLM mock as made up, with the reason, and records the fallback. */
+	/**
+	 * Labels a reply of the LLM mock as made up, with the reason, and records the fallback. The
+	 * first fallback of each reason in a test chat logs at info level, so the Gym being down does
+	 * not log a line for each call.
+	 */
 	private asFallback(
 		reply: SimulatedReply,
-		input: OpenWorldInput,
+		scope: FallbackScope,
 		request: OutboundRequest,
 		call: ToolCallContext,
 		reason: ToolCallFallbackReason,
 		vendor?: string,
 	): SimulatedReply {
 		if (reply.outcome !== 'served') return reply;
-		this.logger.info('The LLM mock made up the reply of a test chat call', {
+		const { input, loggedReasons } = scope;
+		const meta = {
 			agentId: input.agent.agentId,
+			testChatId: input.testChatId,
 			reason,
 			vendor,
 			nodeType: call.nodeType,
-		});
+		};
+		if (loggedReasons.has(reason)) {
+			this.logger.debug('The LLM mock made up the reply of a test chat call', meta);
+		} else {
+			loggedReasons.add(reason);
+			this.logger.info('The LLM mock made up the reply of a test chat call', meta);
+		}
 		this.track(input, request, call, { servedBy: 'llm_mock', fallbackReason: reason, vendor });
 		return { ...reply, source: 'made_up', fallbackReason: reason };
 	}

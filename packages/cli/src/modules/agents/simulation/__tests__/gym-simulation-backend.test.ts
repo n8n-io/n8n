@@ -838,6 +838,41 @@ describe('GymSimulationBackend', () => {
 			);
 		});
 
+		it('logs the first fallback of each reason in a test chat at info level, and repeats at debug level', async () => {
+			const llmMock = fakeLlmMock();
+			const { backend, logger } = setup({ fallback: llmMock.backend });
+			const world = await backend.openWorld(openInput);
+
+			await world.handleRequest(get('/api/unknown.method'), call);
+			await world.handleRequest(get('/api/unknown.method'), call);
+			await world.handleRequest(get('/v1/charges', 'api.stripe.com'), call);
+
+			expect(logger.info).toHaveBeenCalledTimes(2);
+			expect(logger.info).toHaveBeenCalledWith(
+				'The LLM mock made up the reply of a test chat call',
+				expect.objectContaining({ testChatId: 'chat-1', reason: 'gym_unsupported_tool' }),
+			);
+			expect(logger.info).toHaveBeenCalledWith(
+				'The LLM mock made up the reply of a test chat call',
+				expect.objectContaining({ testChatId: 'chat-1', reason: 'gym_unknown_host' }),
+			);
+			expect(logger.debug).toHaveBeenCalledTimes(1);
+			expect(logger.debug).toHaveBeenCalledWith(
+				'The LLM mock made up the reply of a test chat call',
+				expect.objectContaining({ reason: 'gym_unsupported_tool' }),
+			);
+
+			// Another test chat logs its first fallback at info level again.
+			const other = await backend.openWorld({ ...openInput, testChatId: 'chat-2' });
+			await other.handleRequest(get('/api/unknown.method'), call);
+
+			expect(logger.info).toHaveBeenCalledTimes(3);
+			expect(logger.info).toHaveBeenLastCalledWith(
+				'The LLM mock made up the reply of a test chat call',
+				expect.objectContaining({ testChatId: 'chat-2', reason: 'gym_unsupported_tool' }),
+			);
+		});
+
 		it('reports gym as the active backend', async () => {
 			const { backend } = setup({ fallback: fakeLlmMock().backend });
 
@@ -880,6 +915,34 @@ describe('GymSimulationBackend', () => {
 
 			await backend.closeWorld(world.worldId);
 			expect(llmMock.backend.closeWorld).toHaveBeenCalledWith('llm-mock-world-1');
+		});
+
+		it('does not load the Gym until a test chat needs it', async () => {
+			const llmMock = fakeLlmMock();
+			const { backend, gym } = setup({ loads: false, fallback: llmMock.backend });
+
+			expect(gym.ready).not.toHaveBeenCalled();
+
+			await backend.openWorld(openInput);
+
+			expect(gym.ready).toHaveBeenCalledTimes(1);
+		});
+
+		it('logs gym_not_loaded once at info level for a test chat, and each repeat at debug level', async () => {
+			const llmMock = fakeLlmMock();
+			const { backend, logger } = setup({ loads: false, fallback: llmMock.backend });
+			const world = await backend.openWorld(openInput);
+
+			await world.handleRequest(post('one'), call);
+			await world.handleRequest(post('two'), call);
+			await world.handleRequest(post('three'), call);
+
+			expect(logger.info).toHaveBeenCalledTimes(1);
+			expect(logger.info).toHaveBeenCalledWith(
+				'The LLM mock made up the reply of a test chat call',
+				expect.objectContaining({ testChatId: 'chat-1', reason: 'gym_not_loaded' }),
+			);
+			expect(logger.debug).toHaveBeenCalledTimes(2);
 		});
 
 		it('also uses the LLM mock before a module binds the Gym', async () => {
