@@ -11,10 +11,10 @@ import {
 	FocusScope,
 	N8nButton,
 	N8nCallout,
-	N8nIcon,
 	N8nIconButton,
 	N8nInput,
 	N8nLink,
+	N8nSpinner,
 	N8nText,
 } from '@n8n/design-system';
 import { useToast } from '@n8n/composables/useToast';
@@ -383,11 +383,10 @@ function showSaveLoginResult(loginWillBeSaved: boolean, domain: string | undefin
 					:class="$style.placeholder"
 					data-test-id="instance-ai-browser-preview-placeholder"
 				>
-					<N8nIcon
+					<N8nSpinner
 						v-if="!isDisconnected"
-						icon="loader-circle"
+						type="dots"
 						size="small"
-						spin
 						aria-hidden="true"
 						data-test-id="instance-ai-browser-preview-spinner"
 					/>
