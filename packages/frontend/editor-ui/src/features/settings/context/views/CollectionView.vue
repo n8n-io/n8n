@@ -563,6 +563,7 @@ async function removeFile(fileId: string) {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--4xs);
+	overflow-wrap: anywhere;
 }
 
 // Make sure the title does not move when the edit starts or ends.
