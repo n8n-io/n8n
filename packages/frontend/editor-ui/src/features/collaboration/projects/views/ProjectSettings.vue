@@ -497,6 +497,8 @@ const onIconUpdated = async () => {
 
 const isWorkerPoolsEnabled = computed(() => settingsStore.isWorkerPoolsEnabled);
 
+const isLoadingPoolSettings = ref(false);
+
 const resetPoolSettingsFormData = () => {
 	formData.value.defaultPool = projectsStore.currentProjectPoolSettings?.defaultPool ?? null;
 };
@@ -587,12 +589,17 @@ watch(
 				});
 		}
 		if (canUpdateProject.value && projectId && isWorkerPoolsEnabled.value) {
+			isLoadingPoolSettings.value = true;
 			await projectsStore
 				.fetchProjectPoolSettings(projectId)
 				.catch(() => {
 					// Non-fatal; store has been cleared, fall back to defaults below.
 				})
-				.finally(resetPoolSettingsFormData);
+				.finally(() => {
+					if (projectsStore.currentProjectId !== projectId) return;
+					resetPoolSettingsFormData();
+					isLoadingPoolSettings.value = false;
+				});
 		}
 	},
 	{ immediate: true },
@@ -971,6 +978,7 @@ onMounted(async () => {
 					v-if="isWorkerPoolsEnabled"
 					:default-pool="formData.defaultPool"
 					:available-pools="projectsStore.currentProjectPoolSettings?.availablePools ?? []"
+					:disabled="isLoadingPoolSettings"
 					@update:default-pool="
 						(v) => {
 							formData.defaultPool = v;

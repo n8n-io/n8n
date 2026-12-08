@@ -9,6 +9,7 @@ import {
 	mockedStore,
 	type MockedStore,
 	useEmitters,
+	waitAllPromises,
 	type Emitter,
 } from '@/__tests__/utils';
 import ProjectSettings from './ProjectSettings.vue';
@@ -25,6 +26,7 @@ import { useRolesStore } from '@n8n/stores/roles.store';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import type { FrontendSettings } from '@n8n/api-types';
 import { EnterpriseEditionFeature } from '@/app/constants';
+import { createDeferredPromise, type IDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 
 const mockTrack = vi.fn();
 const mockShowMessage = vi.fn();
@@ -1402,6 +1404,96 @@ describe('ProjectSettings', () => {
 				);
 			},
 		);
+	});
+
+	describe('Worker pools', () => {
+		beforeEach(() => {
+			settingsStore.settings = {
+				...settingsStore.settings,
+				workerPools: { enabled: true },
+			} as FrontendSettings;
+			projectsStore.currentProjectPoolSettings = null;
+		});
+
+		const deferPoolSettingsFetches = () => {
+			const fetches: Record<string, IDeferredPromise<void>> = {
+				'123': createDeferredPromise(),
+				'456': createDeferredPromise(),
+			};
+			projectsStore.fetchProjectPoolSettings.mockImplementation(
+				async (projectId: string) => await fetches[projectId].promise,
+			);
+			return fetches;
+		};
+
+		const switchToProject456 = async () => {
+			await vi.waitFor(() =>
+				expect(projectsStore.fetchProjectPoolSettings).toHaveBeenCalledWith('123'),
+			);
+			projectsStore.currentProject = { ...projectsStore.currentProject!, id: '456' };
+			projectsStore.currentProjectId = '456';
+			await vi.waitFor(() =>
+				expect(projectsStore.fetchProjectPoolSettings).toHaveBeenCalledWith('456'),
+			);
+		};
+
+		it('locks the pool selector until the pool settings load', async () => {
+			const fetches = deferPoolSettingsFetches();
+			const { getByTestId } = renderComponent();
+			await vi.waitFor(() =>
+				expect(projectsStore.fetchProjectPoolSettings).toHaveBeenCalledWith('123'),
+			);
+
+			const poolInput = getInput(getByTestId('project-default-pool-input'));
+			expect(poolInput).toBeDisabled();
+
+			projectsStore.currentProjectPoolSettings = {
+				defaultPool: 'pool-a',
+				availablePools: ['pool-a', 'pool-b'],
+			};
+			fetches['123'].resolve();
+
+			await vi.waitFor(() => expect(poolInput).toBeEnabled());
+			expect(poolInput).toHaveValue('pool-a');
+		});
+
+		it('keeps the pool selector locked when a fetch for the previous project settles', async () => {
+			const fetches = deferPoolSettingsFetches();
+			const { getByTestId } = renderComponent();
+			await switchToProject456();
+
+			fetches['123'].resolve();
+			await waitAllPromises();
+
+			const poolInput = getInput(getByTestId('project-default-pool-input'));
+			expect(poolInput).toBeDisabled();
+
+			fetches['456'].resolve();
+
+			await vi.waitFor(() => expect(poolInput).toBeEnabled());
+		});
+
+		it('keeps a pool selection when a fetch for the previous project settles', async () => {
+			const fetches = deferPoolSettingsFetches();
+			const { getByTestId } = renderComponent();
+			await switchToProject456();
+
+			projectsStore.currentProjectPoolSettings = {
+				defaultPool: 'pool-a',
+				availablePools: ['pool-a', 'pool-b'],
+			};
+			fetches['456'].resolve();
+			const poolSelect = getByTestId('project-default-pool-input');
+			await vi.waitFor(() => expect(getInput(poolSelect)).toBeEnabled());
+			const poolOptions = await getDropdownItems(poolSelect);
+			await clickDropdownItem(poolOptions[2]);
+			expect(getInput(poolSelect)).toHaveValue('pool-b');
+
+			fetches['123'].resolve();
+			await waitAllPromises();
+
+			expect(getInput(poolSelect)).toHaveValue('pool-b');
+		});
 	});
 
 	describe('External secrets permission (no project:update)', () => {

@@ -13,6 +13,7 @@ import type { FrontendSettings } from '@n8n/api-types';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import * as workflowReviewsApi from '@/features/workflow-reviews/workflowReviews.api';
+import * as restApiClient from '@n8n/rest-api-client';
 
 type MockRoute = {
 	params: Record<string, string>;
@@ -45,6 +46,10 @@ vi.mock('@/features/workflow-reviews/workflowReviews.api', () => ({
 }));
 vi.mock('@/features/credentials/credentials.ee.api', () => ({
 	moveCredentialToProject: vi.fn(),
+}));
+vi.mock('@n8n/rest-api-client', async (importOriginal) => ({
+	...(await importOriginal()),
+	getProjectPoolSettings: vi.fn(),
 }));
 
 // Typed mocked facade for the API module
@@ -507,5 +512,31 @@ describe('useProjectsStore workflow review settings', () => {
 		await save;
 
 		expect(store.currentProjectWorkflowReviewSettings).toBeNull();
+	});
+});
+
+describe('useProjectsStore pool settings', () => {
+	beforeEach(() => {
+		setActivePinia(createPinia());
+		vi.clearAllMocks();
+		mockRoute.params = { projectId: 'p1' };
+	});
+
+	afterEach(() => {
+		mockRoute.params = {};
+	});
+
+	it('drops a response for a project that is no longer current', async () => {
+		vi.mocked(restApiClient.getProjectPoolSettings).mockResolvedValue({
+			defaultPool: 'pool-a',
+			availablePools: ['pool-a'],
+		});
+		const store = useProjectsStore();
+		const fetch = store.fetchProjectPoolSettings('p1');
+
+		mockRoute.params = { projectId: 'p2' };
+		await fetch;
+
+		expect(store.currentProjectPoolSettings).toBeNull();
 	});
 });

@@ -215,10 +215,10 @@ export const useProjectsStore = defineStore(STORES.PROJECTS, () => {
 
 	const fetchProjectPoolSettings = async (projectId: string): Promise<void> => {
 		currentProjectPoolSettings.value = null;
-		currentProjectPoolSettings.value = await getProjectPoolSettings(
-			rootStore.restApiContext,
-			projectId,
-		);
+		const settings = await getProjectPoolSettings(rootStore.restApiContext, projectId);
+		if (currentProjectId.value === projectId) {
+			currentProjectPoolSettings.value = settings;
+		}
 	};
 
 	const updateCurrentProjectPoolSettings = async (
