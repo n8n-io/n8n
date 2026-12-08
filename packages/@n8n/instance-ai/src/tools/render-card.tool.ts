@@ -15,7 +15,7 @@ type RenderCardOutput = z.infer<typeof renderCardOutputSchema>;
 const DESCRIPTION =
 	'Render a structured rich UI card directly in the chat reply instead of writing a long wall of text. ' +
 	'Ideal after building or updating an agent, workflow, or multi-part setup. ' +
-	'Supports compact tables (with optional status badge cells `{ badge, tone }`), warning/info callouts, key-value fields, sections, dividers, images, and quick-action buttons (keep button labels concise, 2-4 words; clicking a button sends its label as the user’s next message). ' +
+	'Supports compact tables (2-3 columns, up to 5 rows, short phrases — a few words, not sentences — per cell; optional status badge cells `{ badge, tone }`), warning/info callouts, key-value fields, sections, dividers, images, and quick-action buttons (keep button labels concise, 2-4 words; clicking a button sends its label as the user’s next message). ' +
 	'This tool does not pause the turn — after calling it, write at most one short sentence and do not repeat what the card already shows.';
 
 export function createRenderCardTool() {
