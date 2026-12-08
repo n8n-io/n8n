@@ -3,6 +3,8 @@ import type {
 	DeleteObjectsCommandInput,
 	ListObjectsV2CommandInput,
 	S3ClientConfig,
+	ServiceInputTypes,
+	ServiceOutputTypes,
 } from '@aws-sdk/client-s3';
 import {
 	S3Client,
@@ -27,9 +29,49 @@ import { ObjectStoreConfig } from './object-store.config';
 import type { MetadataResponseHeaders } from './types';
 import { createFixedSizeChunker } from '../stream-utils';
 import type { PreWriteBlobMetadata } from '../types';
+import type { BuildMiddleware } from '@smithy/types';
 
 /** How many per-key delete failures to name in the error before truncating, to keep the message bounded. */
 const MAX_REPORTED_DELETE_ERRORS = 5;
+
+export const md5Middleware: BuildMiddleware<ServiceInputTypes, ServiceOutputTypes> =
+	(next, context) => async (args) => {
+		if (context.commandName !== 'DeleteObjectsCommand') {
+			return next(args);
+		}
+
+		const request = args.request;
+
+		if (
+			typeof request === 'object' &&
+			request !== null &&
+			'headers' in request &&
+			'body' in request &&
+			request.body &&
+			typeof request.headers === 'object' &&
+			request.headers !== null
+		) {
+			const headers = request.headers as Record<string, string>;
+			const body = request.body;
+
+			if (typeof body === 'string' || body instanceof Uint8Array) {
+				for (const header of Object.keys(headers)) {
+					const normalizedHeader = header.toLowerCase();
+
+					if (
+						normalizedHeader.startsWith('x-amz-checksum-') ||
+						normalizedHeader.startsWith('x-amz-sdk-checksum-')
+					) {
+						delete headers[header];
+					}
+				}
+
+				headers['Content-MD5'] = createHash('md5').update(body).digest('base64');
+			}
+		}
+
+		return next(args);
+	};
 
 @Service()
 export class ObjectStoreService {
@@ -52,6 +94,12 @@ export class ObjectStoreService {
 
 		this.bucket = bucket.name;
 		this.s3Client = new S3Client(this.getClientConfig());
+		this.s3Client.middlewareStack.addRelativeTo(md5Middleware, {
+			relation: 'after',
+			toMiddleware: 'flexibleChecksumsMiddleware',
+			name: 'addMD5ChecksumForDeleteObjects',
+			tags: ['MD5_FALLBACK'],
+		});
 	}
 
 	/** This generates the config for the S3Client to make it work in all various auth configurations */

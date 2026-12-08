@@ -49,7 +49,8 @@
     "@n8n/utils": "workspace:*",
     "lodash": "catalog:",
     "n8n-workflow": "workspace:*",
-    "zod": "catalog:"
+    "zod": "catalog:",
+    "@smithy/types": "catalog:"
   },
   "devDependencies": {
     "@n8n/eslint-config": "workspace:*",
@@ -63,7 +64,8 @@
     "typescript": "catalog:typescript",
     "vite": "catalog:",
     "vitest": "catalog:",
-    "vitest-mock-extended": "catalog:"
+    "vitest-mock-extended": "catalog:",
+    "@smithy/protocol-http": "catalog:"
   },
   "license": "LicenseRef-n8n-sustainable-use"
 }
