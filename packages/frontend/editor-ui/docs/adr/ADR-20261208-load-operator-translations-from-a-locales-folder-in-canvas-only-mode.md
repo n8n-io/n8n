@@ -29,6 +29,11 @@ each user.
 
 ## Decision
 
+This design adds no new route for text into the editor. It uses the routes that English text
+already takes: the i18n catalog for UI strings, and the type files `types/nodes.json` and
+`types/credentials.json` for node and credential text. A translation is one more catalog, or one
+more copy of a type file.
+
 An operator supplies translations as files in one folder. n8n reads the folder at startup. The
 backend prepares all translated text, and the editor loads the files of one language. The main
 reason is that the operator can add a language with a mounted folder, and that almost no
