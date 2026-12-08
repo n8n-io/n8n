@@ -146,7 +146,7 @@ describe('ExecutionLimitsService', () => {
 			expect(await readAuditRows()).toHaveLength(1);
 		});
 
-		it('reads an old settings row and writes it without the removed field', async () => {
+		it('reads an old settings row, then writes and audits it without the removed field', async () => {
 			const settingsRepository = Container.get(SettingsRepository);
 			await settingsRepository.upsertByKey(
 				'features.executionLimits',
