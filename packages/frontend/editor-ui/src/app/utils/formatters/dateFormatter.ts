@@ -14,7 +14,7 @@ export const convertToDisplayDateComponents = (
 
 function formatShortTimeZone(date: Date): string {
 	return (
-		new Intl.DateTimeFormat(i18n.locale || 'en', { timeZoneName: 'short' })
+		new Intl.DateTimeFormat('en', { timeZoneName: 'short' })
 			.formatToParts(date)
 			.find((part) => part.type === 'timeZoneName')?.value ?? ''
 	);
