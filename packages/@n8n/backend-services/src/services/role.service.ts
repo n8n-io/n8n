@@ -205,18 +205,18 @@ export class RoleService {
 			throw new BadRequestError('Reassignment role must be of the same type as the deleted role');
 		}
 
-		let affectedUserIds: string[];
 		try {
-			affectedUserIds = await this.transactionRunner.run({}, async (ctx) => {
+			await this.transactionRunner.run({}, async (ctx) => {
 				// Capture affected users before reassignment updates their role slug.
-				const userIds = await this.roleRepository.findUserIdsWithRole(role, ctx);
+				const affectedUserIds = await this.roleRepository.findUserIdsWithRole(role, ctx);
 				await this.roleRepository.reassignUsersAndRemove(role, reassignRoleSlug, ctx);
 
-				if (userIds.length > 0) {
-					await this.credentialConnectionCleanupProxy.cleanupOrphanedEntriesForUsers(userIds, ctx);
+				if (affectedUserIds.length > 0) {
+					await this.credentialConnectionCleanupProxy.cleanupOrphanedEntriesForUsers(
+						affectedUserIds,
+						ctx,
+					);
 				}
-
-				return userIds;
 			});
 		} finally {
 			// Invalidate the role cache after the transaction finishes.
@@ -224,18 +224,15 @@ export class RoleService {
 			await this.roleCacheService.invalidateCache();
 		}
 
-		if (role.roleType === 'global') {
-			await this.roleCacheService.invalidateProjectOwnerCacheForUsers(affectedUserIds);
-		}
+		await this.invalidateProjectOwnerCacheForGlobalRole(role);
 	}
 
-	private async invalidateProjectOwnerCacheForRole(
-		role: Pick<Role, 'slug' | 'roleType'>,
+	private async invalidateProjectOwnerCacheForGlobalRole(
+		role: Pick<Role, 'roleType'>,
 	): Promise<void> {
-		if (role.roleType !== 'global') return;
-
-		const affectedUserIds = await this.roleRepository.findUserIdsWithRole(role);
-		await this.roleCacheService.invalidateProjectOwnerCacheForUsers(affectedUserIds);
+		if (role.roleType === 'global') {
+			await this.roleCacheService.invalidateProjectOwnerCache();
+		}
 	}
 
 	private async resolveScopes(
@@ -337,7 +334,7 @@ export class RoleService {
 			}
 
 			if (resolvedScopes !== undefined) {
-				await this.invalidateProjectOwnerCacheForRole(updatedRole);
+				await this.invalidateProjectOwnerCacheForGlobalRole(updatedRole);
 			}
 
 			const result = this.dbRoleToRoleDTO(updatedRole);
@@ -602,7 +599,7 @@ export class RoleService {
 		role.scopes.push(...scopesToAdd);
 		await this.roleRepository.save(role);
 		await this.roleCacheService.refreshCache();
-		await this.invalidateProjectOwnerCacheForRole(role);
+		await this.invalidateProjectOwnerCacheForGlobalRole(role);
 		this.logger.debug(
 			`Added scopes ${scopesToAdd.map((s) => s.slug).join(', ')} to role ${roleSlug}`,
 		);
@@ -621,7 +618,7 @@ export class RoleService {
 		role.scopes = role.scopes.filter((s) => !scopeSlugs.includes(s.slug));
 		await this.roleRepository.save(role);
 		await this.roleCacheService.refreshCache();
-		await this.invalidateProjectOwnerCacheForRole(role);
+		await this.invalidateProjectOwnerCacheForGlobalRole(role);
 		this.logger.debug(`Removed scopes ${scopeSlugs.join(', ')} from role ${roleSlug}`);
 	}
 }

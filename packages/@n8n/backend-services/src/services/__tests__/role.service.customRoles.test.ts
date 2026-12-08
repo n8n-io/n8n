@@ -367,10 +367,10 @@ describe('RoleService custom role scope whitelist', () => {
 			).rejects.toThrow('cleanup failed');
 
 			expect(roleCacheService.invalidateCache).toHaveBeenCalledOnce();
-			expect(roleCacheService.invalidateProjectOwnerCacheForUsers).not.toHaveBeenCalled();
+			expect(roleCacheService.invalidateProjectOwnerCache).not.toHaveBeenCalled();
 		});
 
-		it('invalidates the project-owner cache for every assignee after updating a global role', async () => {
+		it('invalidates the project-owner cache after updating scopes on a global role', async () => {
 			const updatedGlobalRole = {
 				slug: 'global:custom-abc123',
 				roleType: 'global',
@@ -382,7 +382,6 @@ describe('RoleService custom role scope whitelist', () => {
 				scopes: [{ slug: 'credential:read' }, { slug: 'credential:use' }],
 			} as unknown as Role);
 			roleRepository.updateRole.mockResolvedValueOnce(updatedGlobalRole);
-			roleRepository.findUserIdsWithRole.mockResolvedValueOnce(['user-1', 'user-2']);
 
 			await roleService.updateCustomRole({
 				slug: 'global:custom-abc123',
@@ -390,13 +389,9 @@ describe('RoleService custom role scope whitelist', () => {
 				userId: 'admin-id',
 			});
 
-			expect(roleRepository.findUserIdsWithRole).toHaveBeenCalledWith(updatedGlobalRole);
-			expect(roleCacheService.invalidateProjectOwnerCacheForUsers).toHaveBeenCalledExactlyOnceWith([
-				'user-1',
-				'user-2',
-			]);
+			expect(roleCacheService.invalidateProjectOwnerCache).toHaveBeenCalledOnce();
 			expect(transactionRunner.run.mock.invocationCallOrder[0]).toBeLessThan(
-				roleCacheService.invalidateProjectOwnerCacheForUsers.mock.invocationCallOrder[0],
+				roleCacheService.invalidateProjectOwnerCache.mock.invocationCallOrder[0],
 			);
 		});
 
@@ -413,18 +408,17 @@ describe('RoleService custom role scope whitelist', () => {
 				userId: 'admin-id',
 			});
 
-			expect(roleRepository.findUserIdsWithRole).not.toHaveBeenCalled();
-			expect(roleCacheService.invalidateProjectOwnerCacheForUsers).not.toHaveBeenCalled();
+			expect(roleCacheService.invalidateProjectOwnerCache).not.toHaveBeenCalled();
 		});
 
-		it('does not invalidate the project-owner cache after updating a project role', async () => {
+		it('does not invalidate the project-owner cache after updating scopes on a project role', async () => {
 			await roleService.updateCustomRole({
 				slug: 'project:custom-abc123',
-				newRole: { displayName: 'Renamed Project Role' },
+				newRole: { scopes: ['workflow:read'] },
 				userId: 'admin-id',
 			});
 
-			expect(roleCacheService.invalidateProjectOwnerCacheForUsers).not.toHaveBeenCalled();
+			expect(roleCacheService.invalidateProjectOwnerCache).not.toHaveBeenCalled();
 		});
 	});
 
@@ -544,10 +538,10 @@ describe('RoleService custom role scope whitelist', () => {
 			).rejects.toThrow('cleanup failed');
 
 			expect(roleCacheService.invalidateCache).toHaveBeenCalledOnce();
-			expect(roleCacheService.invalidateProjectOwnerCacheForUsers).not.toHaveBeenCalled();
+			expect(roleCacheService.invalidateProjectOwnerCache).not.toHaveBeenCalled();
 		});
 
-		it('invalidates the project-owner cache for reassigned users when removing a global role', async () => {
+		it('invalidates the project-owner cache when removing a global role with reassigned users', async () => {
 			const txCtx: OperationContext = { trx: mock<Transaction>() };
 			transactionRunner.run.mockImplementationOnce(async (_ctx, fn) => await fn(txCtx));
 
@@ -575,12 +569,9 @@ describe('RoleService custom role scope whitelist', () => {
 				userId: 'admin-id',
 			});
 
-			expect(roleCacheService.invalidateProjectOwnerCacheForUsers).toHaveBeenCalledExactlyOnceWith([
-				'user-1',
-				'user-2',
-			]);
+			expect(roleCacheService.invalidateProjectOwnerCache).toHaveBeenCalledOnce();
 			expect(transactionRunner.run.mock.invocationCallOrder[0]).toBeLessThan(
-				roleCacheService.invalidateProjectOwnerCacheForUsers.mock.invocationCallOrder[0],
+				roleCacheService.invalidateProjectOwnerCache.mock.invocationCallOrder[0],
 			);
 		});
 
@@ -609,7 +600,7 @@ describe('RoleService custom role scope whitelist', () => {
 				userId: 'admin-id',
 			});
 
-			expect(roleCacheService.invalidateProjectOwnerCacheForUsers).not.toHaveBeenCalled();
+			expect(roleCacheService.invalidateProjectOwnerCache).not.toHaveBeenCalled();
 		});
 	});
 
@@ -624,14 +615,10 @@ describe('RoleService custom role scope whitelist', () => {
 			scopeRepository.findByListOrFail.mockResolvedValueOnce([
 				{ slug: 'credential:use' },
 			] as unknown as DBScope[]);
-			roleRepository.findUserIdsWithRole.mockResolvedValueOnce(['user-1']);
 
 			await roleService.addScopesToRole('global:custom-abc123', ['credential:use']);
 
-			expect(roleRepository.findUserIdsWithRole).toHaveBeenCalledWith(globalRole);
-			expect(roleCacheService.invalidateProjectOwnerCacheForUsers).toHaveBeenCalledExactlyOnceWith([
-				'user-1',
-			]);
+			expect(roleCacheService.invalidateProjectOwnerCache).toHaveBeenCalledOnce();
 		});
 
 		it('invalidates the project-owner cache when removing scopes from a global role', async () => {
@@ -641,15 +628,10 @@ describe('RoleService custom role scope whitelist', () => {
 				scopes: [{ slug: 'credential:use' }],
 			} as unknown as Role;
 			roleRepository.findBySlug.mockResolvedValueOnce(globalRole);
-			roleRepository.findUserIdsWithRole.mockResolvedValueOnce(['user-1', 'user-2']);
 
 			await roleService.removeScopesFromRole('global:custom-abc123', ['credential:use']);
 
-			expect(roleRepository.findUserIdsWithRole).toHaveBeenCalledWith(globalRole);
-			expect(roleCacheService.invalidateProjectOwnerCacheForUsers).toHaveBeenCalledExactlyOnceWith([
-				'user-1',
-				'user-2',
-			]);
+			expect(roleCacheService.invalidateProjectOwnerCache).toHaveBeenCalledOnce();
 		});
 
 		it('does not invalidate the project-owner cache when modifying scopes on a project role', async () => {
@@ -662,7 +644,7 @@ describe('RoleService custom role scope whitelist', () => {
 
 			await roleService.removeScopesFromRole('project:admin', ['workflow:read']);
 
-			expect(roleCacheService.invalidateProjectOwnerCacheForUsers).not.toHaveBeenCalled();
+			expect(roleCacheService.invalidateProjectOwnerCache).not.toHaveBeenCalled();
 		});
 	});
 });

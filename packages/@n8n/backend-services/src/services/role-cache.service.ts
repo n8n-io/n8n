@@ -1,6 +1,6 @@
 import { Logger } from '@n8n/backend-common';
 import { Time } from '@n8n/constants';
-import { ProjectRelationRepository, RoleRepository } from '@n8n/db';
+import { RoleRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { staticRolesWithScope, type Scope } from '@n8n/permissions';
 
@@ -40,7 +40,6 @@ export class RoleCacheService {
 		private readonly cacheService: CacheService,
 		private readonly logger: Logger,
 		private readonly roleRepository: RoleRepository,
-		private readonly projectRelationRepository: ProjectRelationRepository,
 	) {}
 
 	/**
@@ -115,21 +114,10 @@ export class RoleCacheService {
 	}
 
 	/**
-	 * Invalidate cached personal-project owner entries for the given users so
-	 * subsequent lookups load their updated global role and scopes.
+	 * Invalidate the project-owner cache so subsequent lookups load updated global role scopes.
 	 */
-	async invalidateProjectOwnerCacheForUsers(userIds: string[]): Promise<void> {
-		if (userIds.length === 0) return;
-
-		const personalProjectIds =
-			await this.projectRelationRepository.getPersonalProjectsForUsers(userIds);
-
-		await Promise.all(
-			personalProjectIds.map(
-				async (projectId) =>
-					await this.cacheService.deleteFromHash(PROJECT_OWNER_CACHE_KEY, projectId),
-			),
-		);
+	async invalidateProjectOwnerCache(): Promise<void> {
+		await this.cacheService.delete(PROJECT_OWNER_CACHE_KEY);
 	}
 
 	/**

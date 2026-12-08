@@ -134,42 +134,6 @@ describe('ProjectRelationRepository', () => {
 		});
 	});
 
-	describe('getPersonalProjectsForUsers', () => {
-		beforeEach(() => {
-			entityManager.find.mockReset();
-		});
-
-		it('returns personal project ids for deduplicated user ids', async () => {
-			entityManager.find.mockResolvedValueOnce([
-				{ projectId: 'project1' },
-				{ projectId: 'project2' },
-			]);
-
-			const result = await projectRelationRepository.getPersonalProjectsForUsers([
-				'user1',
-				'user1',
-				'user2',
-			]);
-
-			expect(entityManager.find).toHaveBeenCalledTimes(1);
-			expect(entityManager.find).toHaveBeenCalledWith(ProjectRelation, {
-				select: ['projectId'],
-				where: {
-					userId: In(['user1', 'user2']),
-					role: { slug: PROJECT_OWNER_ROLE_SLUG },
-				},
-			});
-			expect(result).toEqual(['project1', 'project2']);
-		});
-
-		it('does not query when there are no user ids', async () => {
-			const result = await projectRelationRepository.getPersonalProjectsForUsers([]);
-
-			expect(entityManager.find).not.toHaveBeenCalled();
-			expect(result).toEqual([]);
-		});
-	});
-
 	describe('findProjectIdsByUserIds', () => {
 		beforeEach(() => {
 			entityManager.find.mockReset();
