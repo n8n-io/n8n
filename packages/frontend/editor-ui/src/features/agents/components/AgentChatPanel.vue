@@ -2474,6 +2474,7 @@ onBeforeUnmount(() => {
 				:project-id="projectId"
 				:agent-id="agentId"
 				:session-id="continueSessionId"
+				:reply-end-key="lowBalanceNudge.nudge.value ? 'low-balance' : undefined"
 				:can-send-to-assistant="canSendToAssistant"
 				:dismissed-fix-tool-call-ids="dismissedFixToolCallIds"
 				:can-increase-budget="canIncreaseBudget"
