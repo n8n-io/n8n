@@ -66,10 +66,16 @@ export function mirrorAttestations(targets, namespace, registry = imagetools) {
 	for (const { label, image, digest } of targets) {
 		const dstRepo = dockerHubRepo(image, namespace);
 
-		if (registry.inspect(`${dstRepo}@${digest}`) !== null) {
-			errors.push(
-				`${label}: ${dstRepo} has no manifest ${digest}. The GHCR and Docker Hub indexes differ, so the GHCR attestations do not apply.`,
-			);
+		const dstRef = `${dstRepo}@${digest}`;
+		const dstErr = registry.inspect(dstRef);
+		if (dstErr !== null) {
+			if (isNotFound(dstErr)) {
+				errors.push(
+					`${label}: ${dstRepo} has no manifest ${digest}. The GHCR and Docker Hub indexes differ, so the GHCR attestations do not apply.`,
+				);
+			} else {
+				errors.push(`${label}: cannot read ${dstRef}: ${dstErr}`);
+			}
 			continue;
 		}
 

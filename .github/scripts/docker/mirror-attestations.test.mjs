@@ -36,6 +36,16 @@ describe('mirrorAttestations', () => {
 		assert.deepEqual(registry.copies, []);
 	});
 
+	it('reports a Docker Hub read error instead of blaming an index mismatch', () => {
+		const dst = `docker.io/n8nio/runners@${DIGEST}`;
+		const registry = fakeRegistry({ [dst]: 'ERROR: 429 Too Many Requests' });
+		const errors = mirrorAttestations([TARGET], 'n8nio', registry);
+		assert.equal(errors.length, 1);
+		assert.match(errors[0], /cannot read .*429 Too Many Requests/);
+		assert.doesNotMatch(errors[0], /indexes differ/);
+		assert.deepEqual(registry.copies, []);
+	});
+
 	it('skips a tag that does not exist on GHCR', () => {
 		const src = `ghcr.io/n8n-io/runners:sha256-${HEX}`;
 		const registry = fakeRegistry({ [src]: NOT_FOUND(src) });

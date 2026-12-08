@@ -912,8 +912,10 @@ jobs:
         create_multi_arch_manifest,
         provenance-n8n,
         provenance-n8n-pc,
+        provenance-n8n-debian,
         provenance-runners,
         provenance-runners-distroless,
+        provenance-runners-debian,
         vex-attestation,
         sbom-attestation,
       ]
@@ -948,10 +950,14 @@ jobs:
           N8N_DIGEST: ${{ needs.create_multi_arch_manifest.outputs.n8n_digest }}
           N8N_PC_IMAGE: ${{ needs.create_multi_arch_manifest.outputs.n8n_pc_image }}
           N8N_PC_DIGEST: ${{ needs.create_multi_arch_manifest.outputs.n8n_pc_digest }}
+          N8N_DEBIAN_IMAGE: ${{ needs.create_multi_arch_manifest.outputs.n8n_debian_image }}
+          N8N_DEBIAN_DIGEST: ${{ needs.create_multi_arch_manifest.outputs.n8n_debian_digest }}
           RUNNERS_IMAGE: ${{ needs.create_multi_arch_manifest.outputs.runners_image }}
           RUNNERS_DIGEST: ${{ needs.create_multi_arch_manifest.outputs.runners_digest }}
           DISTROLESS_IMAGE: ${{ needs.create_multi_arch_manifest.outputs.runners_distroless_image }}
           DISTROLESS_DIGEST: ${{ needs.create_multi_arch_manifest.outputs.runners_distroless_digest }}
+          RUNNERS_DEBIAN_IMAGE: ${{ needs.create_multi_arch_manifest.outputs.runners_debian_image }}
+          RUNNERS_DEBIAN_DIGEST: ${{ needs.create_multi_arch_manifest.outputs.runners_debian_digest }}
         run: node .github/scripts/docker/mirror-attestations.mjs
 
   security-scan:
