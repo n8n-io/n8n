@@ -647,4 +647,39 @@ describe('SimulationSessionService', () => {
 
 		expect(second).not.toBe(first);
 	});
+
+	describe('activeBackend', () => {
+		it('reports none when no backend is registered', async () => {
+			const { service } = setup();
+
+			await expect(service.activeBackend()).resolves.toBe('none');
+		});
+
+		it('reports llm-mock for the LLM mock backend', async () => {
+			const { service } = setup({ backend: llmBackend() });
+
+			await expect(service.activeBackend()).resolves.toBe('llm-mock');
+		});
+
+		it('reports what the backend says is active', async () => {
+			const backend: SimulationBackend = {
+				...llmBackend(),
+				id: 'shared-simulation-layer',
+				activeBackend: vi.fn(async () => 'llm-mock' as const),
+			};
+			const { service } = setup({ backend });
+
+			await expect(service.activeBackend()).resolves.toBe('llm-mock');
+		});
+
+		it('reports none when the backend fails to say', async () => {
+			const backend: SimulationBackend = {
+				...llmBackend(),
+				activeBackend: vi.fn(async () => await Promise.reject(new Error('engine crashed'))),
+			};
+			const { service } = setup({ backend });
+
+			await expect(service.activeBackend()).resolves.toBe('none');
+		});
+	});
 });

@@ -39,11 +39,12 @@ describe('AgentTestRunController', () => {
 		vi.mocked(userHasScopes).mockResolvedValue(true);
 	});
 
-	it('lists which tools can run in a test run', async () => {
+	it('lists which tools can run in a test run, and the simulator that answers them', async () => {
 		const sessions = mock<SimulationSessionService>();
 		sessions.describeTools.mockResolvedValue([
 			{ toolName: 'Send_Slack', kind: 'node', testability: 'simulated' },
 		]);
+		sessions.activeBackend.mockResolvedValue('llm-mock');
 		const controller = new AgentTestRunController(
 			mock<SafeTestingFlagGate>(),
 			sessions,
@@ -56,6 +57,7 @@ describe('AgentTestRunController', () => {
 			controller.listTestRunTools(req, mock<Response>(), 'project-1', 'agent-1'),
 		).resolves.toEqual({
 			tools: [{ toolName: 'Send_Slack', kind: 'node', testability: 'simulated' }],
+			backend: 'llm-mock',
 		});
 		expect(sessions.describeTools).toHaveBeenCalledWith('agent-1', 'project-1');
 	});

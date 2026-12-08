@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import type { AgentJsonConfig, ToolTestCapability } from '@n8n/api-types';
+import type { AgentJsonConfig, AgentTestRunBackend, ToolTestCapability } from '@n8n/api-types';
 import { AI_GATEWAY_MANAGED_TAG, isCredentialAgentIntegration } from '@n8n/api-types';
 import { CredentialsFinderService } from '@n8n/backend-services';
 import { Logger } from '@n8n/backend-common';
@@ -366,6 +366,21 @@ export class SimulationSessionService {
 	/** Testability of each tool, before the run starts. */
 	async describeTools(agentId: string, projectId: string): Promise<ToolTestCapability[]> {
 		return await this.capabilitiesFor(await this.describeAgent(agentId, projectId));
+	}
+
+	/** The simulator that answers a new test chat on this instance. */
+	async activeBackend(): Promise<AgentTestRunBackend> {
+		const backend = this.registry.get();
+		if (!backend) return 'none';
+		if (!backend.activeBackend) return backend.id === 'llm-mock' ? 'llm-mock' : 'gym';
+		try {
+			return await backend.activeBackend();
+		} catch (error) {
+			this.logger.warn('[SafeTesting] The simulator failed to report its backend', {
+				error: error instanceof Error ? error.message : String(error),
+			});
+			return 'none';
+		}
 	}
 
 	/**
