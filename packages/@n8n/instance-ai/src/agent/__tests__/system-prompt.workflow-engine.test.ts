@@ -34,7 +34,7 @@ describe('getSystemPrompt — workflow engine', () => {
 		expect(prompt).toContain('New workflows run on engine v1 by default.');
 		expect(prompt).toContain('Keep an existing workflow on its engine.');
 		expect(prompt).toContain(
-			'Do not set `engineType` on a new workflow, unless the user asks for an engine.',
+			'Do not set `engineType` on a new workflow, unless the user asks for an engine or the workflow is the error workflow of a v2 workflow.',
 		);
 		// A new workflow already gets v1, so the prompt does not tell the model to opt out.
 		expect(prompt).not.toContain("`workflow('id', 'Name', { engineType: 'v1' })`");
@@ -66,6 +66,47 @@ describe('getSystemPrompt — workflow engine', () => {
 		);
 		expect(prompt).toContain("`workflow('id', 'Name', { engineType: 'v1' })`");
 	});
+
+	it.each(['v1', 'v2'] as const)(
+		'requires an error workflow on engine v2 for a v2 workflow with %s as the default',
+		(newWorkflowEngine) => {
+			const prompt = getSystemPrompt({
+				engineSetup: { engineV2Available: true, newWorkflowEngine },
+			});
+
+			expect(prompt).toContain(
+				'A workflow on engine v2 can only use an error workflow that runs on engine v2.',
+			);
+			expect(prompt).not.toContain('engine v2 does not support error workflows');
+		},
+	);
+
+	it('opts a new error workflow of a v2 workflow in to engine v2 on a v1 default', () => {
+		const onV1Default = getSystemPrompt({
+			engineSetup: { engineV2Available: true, newWorkflowEngine: 'v1' },
+		});
+		const onV2Default = getSystemPrompt({
+			engineSetup: { engineV2Available: true, newWorkflowEngine: 'v2' },
+		});
+		const optIn = "For that error workflow, set `engineType: 'v2'` in its `workflow()` settings.";
+
+		expect(onV1Default).toContain(optIn);
+		// A new workflow already gets v2, so the prompt does not tell the model to opt in.
+		expect(onV2Default).not.toContain(optIn);
+	});
+
+	it.each(['v1', 'v2'] as const)(
+		'keeps the engine out of user-facing text with %s as the default',
+		(newWorkflowEngine) => {
+			const section = getWorkflowEngineSection({ engineV2Available: true, newWorkflowEngine });
+
+			expect(section).toContain('### Talking to the user about engines');
+			expect(section).toContain(
+				'Do not mention engine v1, engine v2, `engineType` or `targetEngine` in your replies',
+			);
+			expect(section).not.toContain('tell the user why');
+		},
+	);
 
 	it('changes nothing else in the prompt', () => {
 		const engineSetup = { engineV2Available: true, newWorkflowEngine: 'v2' } as const;

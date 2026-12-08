@@ -6,7 +6,7 @@ import { aiPreferenceContentSchema } from '../../schemas/ai-preference.schema';
 export const serializedPreferenceSchema = z
 	.object({
 		id: z.string().uuid(),
-		scope: z.enum(['project', 'instance']),
+		scope: z.enum(['user', 'project', 'instance']),
 		content: aiPreferenceContentSchema,
 	})
 	.strict();

@@ -18,7 +18,7 @@ const instanceExecutionLimitShape = {
 	}),
 	defaultProjectMaxExecutions: executionLimitMaxExecutionsSchema.nullable().openapi({
 		description:
-			'Default execution limit for new team projects, or null for no default. Cannot be above maxExecutions. Each new team project gets this limit when it is created. Existing projects keep their limits.',
+			'Default execution limit for new team projects, or null for no default. Cannot be above maxExecutions.',
 		example: 10_000,
 	}),
 };

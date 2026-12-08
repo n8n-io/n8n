@@ -2177,6 +2177,7 @@ describe('WorkflowService', () => {
 					nodes: versionToActivate.nodes,
 					connections: versionToActivate.connections,
 				}),
+				previousActiveVersionId: PREVIOUS_VERSION_ID,
 				publicApi: false,
 				source: 'ui',
 			});
@@ -2204,7 +2205,7 @@ describe('WorkflowService', () => {
 				['current publication path', false],
 				['outbox publication path', true],
 			] as const)(
-				'passes the login id to the activated and deactivated events on the %s',
+				'passes the login id and the previous version to the publish events on the %s',
 				async (_path, useWorkflowPublicationService) => {
 					globalConfigMock.workflows.useWorkflowPublicationService = useWorkflowPublicationService;
 					if (useWorkflowPublicationService) arrangeOutboxTransaction();
@@ -2234,7 +2235,11 @@ describe('WorkflowService', () => {
 					);
 					expect(eventServiceMock.emit).toHaveBeenCalledWith(
 						'workflow-activated',
-						expect.objectContaining({ publicApi: 'other', loginId: 'login-1' }),
+						expect.objectContaining({
+							publicApi: 'other',
+							loginId: 'login-1',
+							previousActiveVersionId: PREVIOUS_VERSION_ID,
+						}),
 					);
 				},
 			);
@@ -3894,11 +3899,23 @@ describe('WorkflowService', () => {
 
 			await update({ errorWorkflow: 'err-wf' });
 
-			expect(errorWorkflowValidationServiceMock.findProblem).toHaveBeenCalledWith({
-				errorWorkflowId: 'err-wf',
-				parentWorkflowId: 'workflow-1',
-				user,
-			});
+			expect(errorWorkflowValidationServiceMock.findProblem).toHaveBeenCalledWith(
+				expect.objectContaining({
+					errorWorkflowId: 'err-wf',
+					parentWorkflowId: 'workflow-1',
+					user,
+				}),
+			);
+		});
+
+		it('passes the engine the workflow has after the write', async () => {
+			setupExistingWorkflow({ engineType: 'v2' });
+
+			await update({ errorWorkflow: 'err-wf' });
+
+			expect(errorWorkflowValidationServiceMock.findProblem).toHaveBeenCalledWith(
+				expect.objectContaining({ parentEngineType: 'v2' }),
+			);
 		});
 
 		it.each([
@@ -3906,6 +3923,7 @@ describe('WorkflowService', () => {
 			['not-published', 'has no published version'],
 			['no-error-trigger', 'no active Error Trigger node'],
 			['caller-policy', 'does not allow this workflow to call it'],
+			['engine-mismatch', 'can only use an error workflow on engine v2'],
 		] as const)('rejects the write when the reference is %s', async (reason, message) => {
 			setupExistingWorkflow();
 			errorWorkflowValidationServiceMock.findProblem.mockResolvedValue({
@@ -3936,6 +3954,37 @@ describe('WorkflowService', () => {
 			setupExistingWorkflow({ errorWorkflow: 'err-wf' });
 
 			await update({ errorWorkflow: 'err-wf', timezone: 'UTC' });
+
+			expect(errorWorkflowValidationServiceMock.findProblem).not.toHaveBeenCalled();
+		});
+
+		it('re-checks an unchanged reference when the write switches the workflow to engine v2', async () => {
+			setupExistingWorkflow({ errorWorkflow: 'err-wf' });
+			errorWorkflowValidationServiceMock.findProblem.mockResolvedValue({
+				reason: 'engine-mismatch',
+				name: 'Error Handler',
+			});
+
+			await expect(update({ engineType: 'v2' })).rejects.toThrow('engine v2');
+			expect(errorWorkflowValidationServiceMock.findProblem).toHaveBeenCalledWith(
+				expect.objectContaining({ errorWorkflowId: 'err-wf', parentEngineType: 'v2' }),
+			);
+		});
+
+		it('keeps a stale reference saveable when the write switches the workflow to engine v2', async () => {
+			setupExistingWorkflow({ errorWorkflow: 'err-wf' });
+			errorWorkflowValidationServiceMock.findProblem.mockResolvedValue({
+				reason: 'not-published',
+				name: 'Error Handler',
+			});
+
+			await expect(update({ engineType: 'v2' })).resolves.toBeDefined();
+		});
+
+		it('does not check the reference when the workflow already runs on engine v2', async () => {
+			setupExistingWorkflow({ errorWorkflow: 'err-wf', engineType: 'v2' });
+
+			await update({ engineType: 'v2', timezone: 'UTC' });
 
 			expect(errorWorkflowValidationServiceMock.findProblem).not.toHaveBeenCalled();
 		});

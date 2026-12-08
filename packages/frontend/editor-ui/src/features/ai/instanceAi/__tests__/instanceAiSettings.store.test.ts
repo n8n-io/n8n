@@ -143,6 +143,44 @@ describe('useInstanceAiSettingsStore', () => {
 		});
 	});
 
+	describe('canViewUsage', () => {
+		const insights = (dashboard: boolean) => ({
+			summary: true,
+			dashboard,
+			dateRanges: [],
+			earliestDataDate: null,
+		});
+
+		it.each([
+			{
+				case: 'an admin with the Insights dashboard license',
+				enabled: true,
+				dashboard: true,
+				scope: true,
+				expected: true,
+			},
+			{
+				case: 'no Insights dashboard license',
+				enabled: true,
+				dashboard: false,
+				scope: true,
+				expected: false,
+			},
+			{ case: 'the Assistant off', enabled: false, dashboard: true, scope: true, expected: false },
+			{ case: 'no usage scope', enabled: true, dashboard: true, scope: false, expected: false },
+		])('is $expected with $case', ({ enabled, dashboard, scope, expected }) => {
+			settingsStore.moduleSettings = {
+				'instance-ai': makeModuleSettings({ enabled }),
+				insights: insights(dashboard),
+			};
+			vi.mocked(hasPermission).mockImplementation(
+				(_permissionNames, options) => scope && options?.rbac?.scope === 'instanceAi:viewUsage',
+			);
+
+			expect(store.canViewUsage).toBe(expected);
+		});
+	});
+
 	it.each(['control', 'variant', false, undefined])('uses the setup panel flag %s', (variant) => {
 		if (variant !== undefined)
 			usePostHog().overrides[INSTANCE_AI_SETUP_PANEL_EXPERIMENT.name] = { value: variant };
@@ -358,6 +396,19 @@ describe('useInstanceAiSettingsStore', () => {
 			expect(settingsStore.moduleSettings['instance-ai']?.enabled).toBe(true);
 		});
 
+		it('keeps the error of a failed save until the next save works', async () => {
+			const error = new Error('Some saved login sites are not valid');
+			mockUpdateSettings.mockRejectedValueOnce(error);
+			store.setField('cloudBrowserSavedLoginSites', ['localhost']);
+
+			await expect(store.save()).resolves.toBe(false);
+			expect(store.lastSaveError).toBe(error);
+
+			store.setField('cloudBrowserSavedLoginSites', ['github.com']);
+			await expect(store.save()).resolves.toBe(true);
+			expect(store.lastSaveError).toBeUndefined();
+		});
+
 		it('keeps an enablement save successful when the module refresh fails', async () => {
 			await expect(store.persistEnabled(true)).resolves.toBe(true);
 
@@ -382,6 +433,18 @@ describe('useInstanceAiSettingsStore', () => {
 			await store.persistEnabled(true);
 
 			expect(settingsStore.moduleSettings['instance-ai']?.assistantAgentEnabled).toBe(true);
+		});
+
+		it('leaves a switch that an env var sets out of the draft', async () => {
+			store.$patch({
+				settings: { ...response, envManaged: { sandboxEnabled: true, browserUseEnabled: false } },
+			} as never);
+
+			store.setField('sandboxEnabled', true);
+			store.setField('browserUseEnabled', false);
+
+			expect(store.isEnvManagedSwitch('sandboxEnabled')).toBe(true);
+			expect(store.draft).toEqual({ browserUseEnabled: false });
 		});
 	});
 

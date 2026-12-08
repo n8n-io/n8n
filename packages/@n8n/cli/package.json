@@ -1,6 +1,6 @@
 {
   "name": "@n8n/cli",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "description": "Client CLI for n8n — manage workflows, executions, and credentials from the terminal",
   "license": "LicenseRef-n8n-sustainable-use",
   "bin": {
@@ -92,6 +92,7 @@
   },
   "devDependencies": {
     "@n8n/api-types": "workspace:*",
+    "@n8n/eslint-config": "workspace:*",
     "@n8n/oxlint-config": "workspace:*",
     "@n8n/typescript-config": "workspace:*",
     "@n8n/vitest-config": "workspace:*",

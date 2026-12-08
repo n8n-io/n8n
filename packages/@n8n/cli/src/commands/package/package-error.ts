@@ -35,6 +35,9 @@ function formatConsumers(consumers: RequirementConsumer[] | undefined): string {
 function formatIssue(issue: unknown): string {
 	if (typeof issue !== 'object' || issue === null) return JSON.stringify(issue);
 	const it = issue as Partial<ImportBlockingIssue> & Record<string, unknown>;
+	if (it.type === 'skill-conflict') {
+		return `Skill ${it.skillId}: ${it.message}`;
+	}
 	if (it.type === 'agent-conflict') {
 		const task = it.sourceTaskId ? `, task ${it.sourceTaskId}` : '';
 		const targets = Array.isArray(it.targetIds) ? it.targetIds.join(', ') : '';
@@ -188,6 +191,7 @@ function preferenceResultsHint(details: unknown): string | undefined {
 				: '';
 		return [`  - ${item.status}: ${item.id} (${item.scope}${project})`];
 	});
+	if (results.length === 0) return undefined;
 	const counts =
 		'counts' in details &&
 		typeof details.counts === 'object' &&
@@ -200,11 +204,37 @@ function preferenceResultsHint(details: unknown): string | undefined {
 
 export function toPackagesError(error: unknown): unknown {
 	if (!(error instanceof ApiError)) return error;
-	const hint = [issuesHint(error.details), preferenceResultsHint(error.details)]
+	const saved = savedSkillResults(error);
+	const hint = [
+		error.hint,
+		issuesHint(error.details),
+		preferenceResultsHint(error.details),
+		saved ? `Saved Skill results:\n${JSON.stringify(saved, null, 2)}` : undefined,
+	]
 		.filter(Boolean)
 		.join('\n');
 	if (hint) {
 		return new ApiError(error.statusCode, error.message, hint, error.details);
 	}
 	return error;
+}
+
+/** Preserve committed changes when an import fails after the Skill transaction. */
+export function savedSkillResults(error: unknown) {
+	if (!(error instanceof ApiError)) return undefined;
+	const details = error.details;
+	if (
+		typeof details !== 'object' ||
+		details === null ||
+		!('skills' in details) ||
+		!Array.isArray(details.skills) ||
+		details.skills.length === 0
+	)
+		return undefined;
+	return {
+		message: error.message,
+		statusCode: error.statusCode,
+		skills: details.skills,
+		counts: 'counts' in details ? details.counts : undefined,
+	};
 }

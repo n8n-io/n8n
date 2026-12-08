@@ -17,10 +17,8 @@ import {
 	AI_CATEGORY_HUMAN_IN_THE_LOOP,
 	AI_CATEGORY_MCP_NODES,
 	AI_CATEGORY_OTHER_TOOLS,
-	AI_CATEGORY_ROOT_NODES,
 	AI_CATEGORY_VECTOR_STORES,
 	AI_SUBCATEGORY,
-	BETA_NODES,
 	CORE_NODES_CATEGORY,
 	DEFAULT_SUBCATEGORY,
 	DISCORD_NODE_TYPE,
@@ -542,14 +540,6 @@ function applyNodeTags(element: INodeCreateElement): INodeCreateElement {
 		element.properties.displayName = agentsNodeName;
 	}
 
-	const aiSubcategories = element.properties.codex?.subcategories?.[AI_SUBCATEGORY] ?? [];
-	if (
-		aiSubcategories.includes(AI_CATEGORY_MCP_NODES) &&
-		!aiSubcategories.includes(AI_CATEGORY_ROOT_NODES)
-	) {
-		element.properties.isNew = true;
-	}
-
 	if (element.properties.tag) return element;
 
 	if (element.properties.name === MESSAGE_AN_AGENT_NODE_TYPE) {
@@ -561,11 +551,6 @@ function applyNodeTags(element: INodeCreateElement): INodeCreateElement {
 		element.properties.tag = {
 			type: 'info',
 			text: i18n.baseText('generic.recommended'),
-		};
-	} else if (BETA_NODES.includes(element.properties.name)) {
-		element.properties.tag = {
-			type: 'info',
-			text: i18n.baseText('generic.betaProper'),
 		};
 	} else if (isAiGatewayEligibleNode(element.properties.name)) {
 		const creditsLabelKey = useAiGatewayStore().creditsLabelKey;

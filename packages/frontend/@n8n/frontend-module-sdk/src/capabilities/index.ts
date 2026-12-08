@@ -1,4 +1,5 @@
 export { appsFeedbackFormUrl } from './appsFeedbackFormUrl';
+export { assistantUsageAvailable } from './assistantUsageAvailable';
 export { createAppAssistantHandoff } from './createAppAssistantHandoff';
 export { createMcpServerAssistantHandoff } from './createMcpServerAssistantHandoff';
 export { createSampleSubworkflow } from './createSampleSubworkflow';
@@ -18,4 +19,5 @@ export { projectPermissions } from './projectPermissions';
 export { resourceEditors } from './resourceEditors';
 export { tagNames } from './tagNames';
 export { typeDescriptions } from './typeDescriptions';
+export { workflowDocument } from './workflowDocument';
 export { workflowMcpAccessSync } from './workflowMcpAccessSync';

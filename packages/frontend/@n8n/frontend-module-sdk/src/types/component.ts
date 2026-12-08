@@ -1,6 +1,13 @@
 import type { AgentPersonalisation, WorkflowReviewVersionSnapshot } from '@n8n/api-types';
 import type { DatatableColumn, DialogSize } from '@n8n/design-system';
-import type { INodeTypeDescription, IWorkflowSettings } from 'n8n-workflow';
+import type {
+	INode,
+	INodeParameters,
+	INodeProperties,
+	INodeTypeDescription,
+	IWorkflowSettings,
+	NodeParameterValueType,
+} from 'n8n-workflow';
 
 /**
  * UI a module renders but does not own.
@@ -21,6 +28,8 @@ import type { INodeTypeDescription, IWorkflowSettings } from 'n8n-workflow';
  * `promotion-changes` lists what a promotion review changes. It loads the changes itself, so
  * the module needs no knowledge of the promotion types. The promotions module provides it, and
  * the shell registers it for the inbox module.
+ * `promotion-issues` lists the dependencies that a promotion review leaves out. It loads them
+ * itself, like `promotion-changes`.
  * `project-header` is the overview/project page header with the project tabs, which a
  * resource list page renders above its list.
  * `insights-summary` is the weekly insights summary of the overview pages. It loads the summary
@@ -38,6 +47,14 @@ import type { INodeTypeDescription, IWorkflowSettings } from 'n8n-workflow';
  * `showConnectActions`, it emits `connect` and `open-detail` with the item, and `create` with the
  * active category. Its `row-footer` slot gets `{ item }` under each row. The contract test in
  * `ToolsConnectionModal.test.ts` keeps these names in sync.
+ * `parameter-input-list` is the parameter form of the node details view. It takes
+ * `SlotParameterInputListProps` and emits `valueChanged` with a `SlotParameterValueChange`. It
+ * reads and writes the node that the `workflowDocument` capability sets, so a module that
+ * renders it calls that capability with `{ provide: true }` in the same component.
+ * `save-button` is the save button of the shell's editors, with its saving and saved states. It
+ * takes `SlotSaveButtonProps` and emits `click`.
+ * `assistant-usage` is the n8n Assistant usage of the instance: filters, totals, charts and users.
+ * It loads the usage itself. Render it only when the `assistantUsageAvailable` capability is true.
  */
 export type ModuleComponentSlot =
 	| 'project-filter'
@@ -45,13 +62,18 @@ export type ModuleComponentSlot =
 	| 'workflow-diff-placeholder'
 	| 'code-diff'
 	| 'promotion-changes'
+	| 'promotion-issues'
 	| 'project-header'
 	| 'insights-summary'
 	| 'resources-list-layout'
 	| 'node-type-icon'
 	| 'credential-type-icon'
 	| 'agent-modal-multi-step'
-	| 'tools-connection-modal';
+	| 'tools-connection-modal'
+	| 'node-tool-settings'
+	| 'parameter-input-list'
+	| 'save-button'
+	| 'assistant-usage';
 
 /**
  * The `v-model` value of the `project-filter` slot. `null` means "all projects".
@@ -102,14 +124,63 @@ export type SlotPromotionChangesProps = {
 	reviewId: string;
 };
 
+/**
+ * The same review as `promotion-changes`. This is no alias of its props, because the Vue compiler
+ * cannot resolve an alias of an imported type.
+ */
+export type SlotPromotionIssuesProps = {
+	reviewId: string;
+};
+
 export type SlotNodeTypeIconProps = {
 	nodeType: INodeTypeDescription | null;
 	size?: number;
+	circle?: boolean;
+};
+
+export type SlotParameterInputListProps = {
+	parameters: INodeProperties[];
+	nodeValues: INodeParameters;
+	path?: string;
+	hideDelete?: boolean;
+	isReadOnly?: boolean;
+};
+
+/** Structurally the shell's `IUpdateInformation`. The `parameter-input-list` slot emits it as `valueChanged`. */
+export type SlotParameterValueChange = {
+	name: string;
+	key?: string;
+	value: NodeParameterValueType;
+	node?: string;
+	oldValue?: string | number;
+	type?: 'optionsOrderChanged';
+};
+
+export type SlotSaveButtonProps = {
+	saved: boolean;
+	isSaving?: boolean;
+	disabled?: boolean;
+	/** Replaces the default "Saving" label while `isSaving` is true. */
+	savingLabel?: string;
 };
 
 export type SlotCredentialTypeIconProps = {
 	credentialTypeName: string;
 	size?: number;
+};
+
+export type SlotNodeToolSettingsProps = {
+	initialNode: INode;
+	existingToolNames?: string[];
+	projectId?: string;
+	parameterIssues?: Record<string, string[]>;
+	fromAiDisabledParameters?: string[];
+	readOnly?: boolean;
+};
+
+export type SlotNodeToolSettingsInstance = {
+	getNode: () => INode | null;
+	handleChangeName: (name: string) => void;
 };
 
 /**
@@ -118,7 +189,12 @@ export type SlotCredentialTypeIconProps = {
  */
 export type PromotionChangesState =
 	| { status: 'loading' }
-	| { status: 'ready'; headCommitSha: string }
+	| {
+			status: 'ready';
+			headCommitSha: string;
+			/** How many issues the review has. A host shows the `promotion-issues` slot above 0. */
+			issueCount?: number;
+	  }
 	| { status: 'unavailable' };
 
 /** The create action shown as the main button of the `project-header` slot. */
@@ -280,6 +356,7 @@ export type SlotToolsConnectionModalProps = {
 	categories: SlotToolCategoryKey[];
 	hideEmptyCategories?: boolean;
 	iconlessRows?: boolean;
+	keepItemOrder?: boolean;
 	title?: string;
 	searchPlaceholder?: string;
 	size?: DialogSize;

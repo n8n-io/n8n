@@ -1,9 +1,11 @@
 import {
 	INSTANCE_AI_CLOUD_BROWSER_FLAG,
 	type InstanceAiCloudBrowserLiveViewResponse,
+	type InstanceAiCloudBrowserLoginToSaveResponse,
+	type InstanceAiSavedLogin,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { PostHogClient } from '@n8n/backend-services';
+import { EventService, PostHogClient } from '@n8n/backend-services';
 import { UserRepository } from '@n8n/db';
 import { OnShutdown } from '@n8n/decorators';
 import { Service } from '@n8n/di';
@@ -12,6 +14,7 @@ import { InstanceSettings } from 'n8n-core';
 import { tmpdir } from 'node:os';
 
 import { CredentialsService } from '@/credentials/credentials.service';
+import { CredentialsOverwrites } from '@/credentials-overwrites';
 import {
 	AiGatewayBrowserUseService,
 	type AiGatewaySavedBrowserContext,
@@ -30,6 +33,7 @@ import type {
 	CloudBrowserLoginProfile,
 	CloudBrowserSessionProvider,
 } from './cloud-browser-session-provider';
+import type { SavedLoginPolicy } from './cloud-browser-saved-login-policy';
 
 const TASK_NOT_RUNNING_MESSAGE = 'This browser task is not running.';
 
@@ -60,6 +64,8 @@ export class InstanceAiCloudBrowserService {
 		private readonly credentialsService: CredentialsService,
 		private readonly postHogClient: PostHogClient,
 		private readonly instanceSettings: InstanceSettings,
+		private readonly eventService: EventService,
+		private readonly credentialsOverwrites: CredentialsOverwrites,
 	) {
 		this.logger = logger.scoped('instance-ai');
 	}
@@ -84,13 +90,15 @@ export class InstanceAiCloudBrowserService {
 	/**
 	 * Returns the task's server, and creates it on first use. `domainGate` holds the sites the user
 	 * approved and the admin's permissions. Each call replaces the gate of the task's server, so
-	 * the newest permissions apply.
+	 * the newest permissions apply. `getSavedLoginPolicy` returns the admin's current rules for
+	 * saved logins.
 	 */
 	async createServer(
 		userId: string,
 		threadId: string,
 		taskId: string,
 		domainGate: BrowserDomainGate,
+		getSavedLoginPolicy: () => SavedLoginPolicy,
 	): Promise<CloudBrowserLocalMcpServer> {
 		const isAvailable = await this.isAvailable();
 		if (!isAvailable) throw new UserError('The cloud browser is not available on this instance');
@@ -111,7 +119,7 @@ export class InstanceAiCloudBrowserService {
 		const server = new CloudBrowserLocalMcpServer({
 			scope: { userId, threadId, taskId },
 			sessionProvider: this.getSessionProvider(),
-			enableLoginProfiles: true,
+			getSavedLoginPolicy,
 			createToolkit: (connectUrl) =>
 				createBrowserTools(
 					{ mode: 'remote' },
@@ -130,8 +138,13 @@ export class InstanceAiCloudBrowserService {
 				secretsBuffer: createInMemorySecretsBuffer(),
 				createCredential: async (payload) =>
 					await createBrowserCredential(
-						this.userRepository,
-						this.credentialsService,
+						{
+							userRepository: this.userRepository,
+							credentialsService: this.credentialsService,
+							credentialsOverwrites: this.credentialsOverwrites,
+							eventService: this.eventService,
+							logger: this.logger,
+						},
 						userId,
 						payload,
 					),
@@ -172,17 +185,20 @@ export class InstanceAiCloudBrowserService {
 	}
 
 	/**
-	 * The site of the login the user can save in the task's browser, for its owner only. Nothing
-	 * when they cannot save one.
+	 * The login the user can save in the task's browser, for its owner only. No domain when they
+	 * cannot save one.
 	 */
-	async getLoginDomainToSave(
+	async getLoginToSave(
 		userId: string,
 		threadId: string,
 		taskId: string,
-	): Promise<string | undefined> {
+	): Promise<InstanceAiCloudBrowserLoginToSaveResponse> {
 		const entry = this.serversByTaskId.get(taskId);
-		if (entry?.userId !== userId || entry.threadId !== threadId) return undefined;
-		return await entry.server.getLoginDomainToSave();
+		if (entry?.userId !== userId || entry.threadId !== threadId) return {};
+		const loginToSave = await entry.server.getLoginToSave();
+		if (!loginToSave) return {};
+		const { domain, replacesSavedLoginFrom } = loginToSave;
+		return { domain, replacesSavedLoginFrom: replacesSavedLoginFrom?.toISOString() };
 	}
 
 	/**
@@ -216,6 +232,29 @@ export class InstanceAiCloudBrowserService {
 		const entries = [...this.serversByTaskId.values()];
 		this.serversByTaskId.clear();
 		await Promise.allSettled(entries.map(async ({ server }) => await server.release()));
+	}
+
+	/** The user's saved logins, most recently used first. */
+	async listSavedLogins(userId: string): Promise<InstanceAiSavedLogin[]> {
+		await this.assertAvailable();
+		const loginProfiles = await this.getSessionProvider().listSavedLoginProfiles({ userId });
+		return loginProfiles.flatMap(({ id, domain, savedAt, lastUsedAt }) =>
+			savedAt && lastUsedAt
+				? [{ id, domain, savedAt: savedAt.toISOString(), lastUsedAt: lastUsedAt.toISOString() }]
+				: [],
+		);
+	}
+
+	/** Deletes one of the user's saved logins. The provider refuses a login of another user. */
+	async deleteSavedLogin(userId: string, savedLoginId: string): Promise<void> {
+		await this.assertAvailable();
+		await this.getSessionProvider().deleteLoginProfile({ userId }, savedLoginId);
+	}
+
+	private async assertAvailable(): Promise<void> {
+		if (!(await this.isAvailable())) {
+			throw new UserError('The cloud browser is not available on this instance');
+		}
 	}
 
 	private getSessionProvider(): CloudBrowserSessionProvider {
@@ -285,6 +324,10 @@ export class InstanceAiCloudBrowserService {
 			},
 			deleteLoginProfile: async ({ userId }, id) =>
 				await this.aiGatewayBrowserUseService.deleteContext({ userId, contextId: id }),
+			listSavedLoginProfiles: async ({ userId }, domain) =>
+				(await this.aiGatewayBrowserUseService.listSavedContexts({ userId, domain })).map(
+					toLoginProfile,
+				),
 		};
 	}
 }

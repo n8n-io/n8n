@@ -16,11 +16,13 @@ import {
 	TransactionRunner,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { UnexpectedError } from '@n8n/errors';
 import { createEmptyRunExecutionData } from 'n8n-workflow';
 
 import { ExecutionPersistence } from '@/executions/execution-persistence';
 import { POLL_TRIGGER_TASK_TYPE } from '@/scheduling/poll-trigger-node/poll-trigger-task';
 import { PollCursorService } from '@/workflows/triggers/poll-cursor.service';
+import { admissionFor } from '@test/admission';
 
 import { createDueJobFactory, seedDueTask } from '../scheduling/shared/job-factory';
 
@@ -94,6 +96,7 @@ describe('poll cursor atomicity', () => {
 		await pollCursorService.resolveCursor(workflow.id, nodeId, { lastItemId: 'a' });
 
 		const result = await pollCursorService.commitWithExecution({
+			admission: await admissionFor(workflow.id),
 			workflowId: workflow.id,
 			nodeId,
 			cursor: { lastItemId: 'b' },
@@ -111,19 +114,39 @@ describe('poll cursor atomicity', () => {
 		});
 	});
 
+	it('leaves the cursor unadvanced and writes no execution when the token is for another workflow', async () => {
+		await pollCursorService.resolveCursor(workflow.id, nodeId, { lastItemId: 'a' });
+
+		await expect(
+			pollCursorService.commitWithExecution({
+				admission: await admissionFor('another-workflow'),
+				workflowId: workflow.id,
+				nodeId,
+				cursor: { lastItemId: 'b' },
+				payload: buildPayload(),
+			}),
+		).rejects.toThrow(UnexpectedError);
+
+		expect(await pollerStateRepository.findCursor(workflow.id, nodeId)).toEqual({
+			lastItemId: 'a',
+		});
+		expect(await executionRepository.findBy({ workflowId: workflow.id })).toEqual([]);
+	});
+
 	it('leaves the cursor unadvanced and writes no execution when the insert fails', async () => {
 		await pollCursorService.resolveCursor(workflow.id, nodeId, { lastItemId: 'a' });
 
 		const key = 'wf:node-1:t1';
 		// A dispatched execution already holds this key, so the insert violates the
 		// unique index from inside the transaction.
-		const existingId = await executionPersistence.create({
+		const existingId = await executionPersistence.createRecordWithoutRun({
 			...buildPayload(key),
 			status: 'running',
 		});
 
 		await expect(
 			pollCursorService.commitWithExecution({
+				admission: await admissionFor(workflow.id),
 				workflowId: workflow.id,
 				nodeId,
 				cursor: { lastItemId: 'b' },
@@ -217,10 +240,11 @@ describe('poll cursor atomicity', () => {
 		schedulerConfig.durableCursorsEnabled = false;
 
 		const key = 'wf:node-1:t1';
-		await executionPersistence.create({ ...buildPayload(key), status: 'running' });
+		await executionPersistence.createRecordWithoutRun({ ...buildPayload(key), status: 'running' });
 
 		await expect(
 			pollCursorService.commitWithExecution({
+				admission: await admissionFor(workflow.id),
 				workflowId: workflow.id,
 				nodeId,
 				cursor: { lastItemId: 'b' },
@@ -322,6 +346,7 @@ describe('poll cursor atomicity', () => {
 			const fence = await prepareFence();
 
 			const result = await pollCursorService.commitWithExecution({
+				admission: await admissionFor(workflow.id),
 				workflowId: workflow.id,
 				nodeId,
 				cursor: { lastItemId: 'b' },
@@ -371,6 +396,7 @@ describe('poll cursor atomicity', () => {
 			const fence = await buildFence();
 
 			const result = await pollCursorService.commitWithExecution({
+				admission: await admissionFor(workflow.id),
 				workflowId: workflow.id,
 				nodeId,
 				cursor: { lastItemId: 'b' },
@@ -396,6 +422,7 @@ describe('poll cursor atomicity', () => {
 
 			await expect(
 				pollCursorService.commitWithExecution({
+					admission: await admissionFor(workflow.id),
 					workflowId: workflow.id,
 					nodeId,
 					cursor: { lastItemId: 'b' },

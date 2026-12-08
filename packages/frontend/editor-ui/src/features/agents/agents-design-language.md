@@ -139,8 +139,11 @@ The Build/Test experiment variants use one chat area in the standalone Agents UI
 Keep the full Assistant and its Agent artifacts unchanged. Users outside the experiments keep the
 current layout. Keep each chat mounted when the mode changes. Preserve each
 draft, session, and active response.
-Put the grouped Build/Test selector first in the composer toolbar. Use wrench
-and flask icons. Show a purple active state in both themes. Stop the discovery
+Put the grouped Build/Test selector in its own row, directly above the composer.
+Do not put it in the composer toolbar: the send button must fit in a 320-pixel
+chat. Show the scroll-to-bottom button on the same line, centered. In a narrow
+chat, move the button right only as far as it must to clear the selector. Use
+wrench and flask icons. Show a purple active state in both themes. Stop the discovery
 pulse after the first message. Disable the pulse for reduced motion.
 
 In the wide variants, start chat at 65% and configuration at 35% of the
@@ -154,8 +157,8 @@ Do not cap configuration at a fixed maximum width. Below 680 pixels of available
 workspace, fill the viewport with one panel at a time, above the sidebar. Measure
 the original workspace to keep this layout stable when the sidebar is open.
 Close either chat to show the full-width configuration. Use Chat to reopen the
-selected mode. Keep both panels mounted. Keep the mode selector and composer
-actions inside the input at narrow widths. Show the same preview disclaimer
+selected mode. Keep both panels mounted. Keep the mode selector row and the
+composer actions inside the chat panel at narrow widths. Show the same preview disclaimer
 below both composers, including empty chats. Use the same footer spacing.
 
 Keep both composers at the same fixed height. Put the placeholder and prompt text
@@ -685,7 +688,9 @@ composer and its draft after the approvals are resolved. Show one approval
 at a time, as the Assistant does. Advance to the next pending approval after
 each response. Use the existing child task order for background approvals.
 Focus each approval as it appears. Return focus to the composer after the last
-decision. Keep tool steps, questions, and display cards in the conversation.
+decision. Replace the composer with an open question card in the same way.
+This applies to built-in cards and host extension cards. Keep tool steps,
+waiting cards, and display cards in the conversation.
 If a surface keeps a resolved card, show the decision without active actions.
 
 Use one card on the Build tab for Guardrails, Approval, and Monthly usage.

@@ -57,6 +57,8 @@ export class PreferenceExporter {
 		}
 		const entries: ManifestEntry[] = [];
 		for (const row of rows.values()) {
+			if (row.userId && row.userId !== request.user.id)
+				throw new ForbiddenError('You can export only your own personal Preferences.');
 			const serialized = this.serializer.serialize(row);
 			if (request.projectIds?.length && row.projectId && !projectTargetsById?.has(row.projectId))
 				throw new BadRequestError(

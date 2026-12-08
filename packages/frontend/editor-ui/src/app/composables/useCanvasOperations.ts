@@ -1183,10 +1183,7 @@ export function useCanvasOperations() {
 		}
 	}
 
-	async function addNodes(
-		nodes: AddedNodesAndConnections['nodes'],
-		{ viewport, ...options }: AddNodesOptions = {},
-	) {
+	async function addNodes(nodes: AddedNodesAndConnections['nodes'], options: AddNodesOptions = {}) {
 		let lastAddedNode: INodeUi | undefined;
 		const addedNodes: INodeUi[] = [];
 
@@ -1237,7 +1234,6 @@ export function useCanvasOperations() {
 					nodeTypeDescription,
 					{
 						...options,
-						...(index === 0 ? { viewport } : {}),
 						openNDV,
 						isAutoAdd,
 						actionName,
@@ -1702,7 +1698,8 @@ export function useCanvasOperations() {
 
 	/**
 	 * Resolves the position of a new node. The placement is anchored when a
-	 * position, a connection or a node sets it. Otherwise it falls back to the last click.
+	 * position, a connection or a node sets it. Otherwise it falls back to the last click,
+	 * or to the viewport center when the last click is outside the viewport.
 	 */
 	function resolveNodePlacement(
 		node: Omit<INodeUi, 'position'> & { position?: INodeUi['position'] },
@@ -1731,7 +1728,6 @@ export function useCanvasOperations() {
 			NodeViewUtils.getNewNodePosition(workflowDocumentStore.value.allNodes, initialPosition, {
 				offset: pushOffsets,
 				size: getNodePlacementSize({ ...node, position: initialPosition }, nodeTypeDescription),
-				viewport: options.viewport,
 				getNodeSize: getNodePlacementSize,
 			});
 
@@ -1741,7 +1737,6 @@ export function useCanvasOperations() {
 				position: NodeViewUtils.getNewNodePosition(workflowDocumentStore.value.allNodes, position, {
 					offset: pushOffsets,
 					size: nodeSize,
-					viewport: options.viewport,
 					normalize: false,
 				}),
 				isAnchored: true,
@@ -1947,9 +1942,19 @@ export function useCanvasOperations() {
 
 				position = [0, 0];
 			} else {
-				// When no position is set, we place the node at the last clicked position
-
-				position = lastClickPosition.value;
+				// When no position is set, we place the node at the last clicked position.
+				// A click outside the viewport is stale, so we center the node in the viewport.
+				const { xMin, yMin, xMax, yMax } = options.viewport ?? DEFAULT_VIEWPORT_BOUNDARIES;
+				const [x, y] = lastClickPosition.value;
+				if (x >= xMin && x <= xMax && y >= yMin && y <= yMax) {
+					position = lastClickPosition.value;
+				} else {
+					const [width, height] = getNodePlacementSize(
+						{ ...node, position: [0, 0] },
+						nodeTypeDescription,
+					);
+					position = [(xMin + xMax - width) / 2, (yMin + yMax - height) / 2];
+				}
 			}
 		}
 
@@ -3451,7 +3456,6 @@ export function useCanvasOperations() {
 				workflowData,
 				NodeViewUtils.getNewNodePosition(workflowDocumentStore.value.allNodes, pastePosition, {
 					size: groupSize,
-					viewport,
 					getNodeSize: getNodePlacementSize,
 				}),
 			);

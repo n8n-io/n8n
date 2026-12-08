@@ -6,6 +6,7 @@ import type {
 	AgentN8nChatThreadsResponse,
 	AgentSessionPreviewAccess,
 	AgentSessionQueryFilters,
+	AgentSessionLatestActivity,
 	AgentSessionStatus,
 	AgentTokenUsage,
 } from '@n8n/api-types';
@@ -27,6 +28,7 @@ import type {
 	AgentRunTelemetryType,
 	IAgentConfigurationTelemetryProperties,
 } from './agent-telemetry.types';
+import { AgentGoalBasedTelemetryService } from './agent-goal-based-telemetry.service';
 import { AgentUsageTelemetryService } from './agent-usage-telemetry.service';
 import type { StoredAttachmentRef } from './types/agent-chat-attachment';
 import {
@@ -34,7 +36,10 @@ import {
 	type AgentMetricsSubject,
 	type FinishedAgentExecutionStatus,
 } from './agent-execution-metrics';
+import { AGENT_EXECUTION_HEARTBEAT_INTERVAL_MS } from './agent-execution-liveness';
+import { AgentTraceCollectionService } from './agent-trace-collection.service';
 import { AgentExecutionUpdateBroadcaster } from './agent-execution-update-broadcaster';
+import { getBackgroundApproval } from './approval/decision-continuation';
 import { AgentTurnAlreadyRunningError } from './agent-turn-already-running.error';
 import { SESSION_STOPPED_REASON } from './agent-session-stop-reason';
 import { AgentMessageQueueRepository } from './repositories/agent-message-queue.repository';
@@ -90,6 +95,7 @@ import {
 } from './utils/execution-failure-summary';
 import { applyFatalSessionOutcome } from './utils/fatal-session-outcome';
 import type { ChatHistoryPageRequest } from './utils/chat-history-page';
+import { latestSessionActivity } from './utils/latest-session-activity';
 
 export interface RecordMessageParams {
 	threadId: string;
@@ -141,6 +147,7 @@ export interface StartExecutionParams extends Omit<RecordMessageParams, 'record'
 export interface AgentExecutionReservation {
 	execution: AgentExecution;
 	needsTitleSync: boolean;
+	threadCreated?: boolean;
 	inputMessageIds: string[];
 }
 
@@ -171,6 +178,7 @@ export interface ThreadListItem
 	source: string | null;
 	failureSummary: ThreadFailureSummary | null;
 	status: AgentSessionStatus | null;
+	latestActivity?: AgentSessionLatestActivity | null;
 }
 
 const TIMELINE_SNAPSHOT_RETRY_DELAY_MS = 1_000;
@@ -179,8 +187,6 @@ const TIMELINE_SNAPSHOT_RETRY_DELAY_MS = 1_000;
 export class AgentExecutionService {
 	/** Batch size mirrors ExecutionPersistence.bulkDeletionBatchSize. */
 	private static readonly logDeletionBatchSize = 500;
-
-	private static readonly heartbeatIntervalMs = 30_000;
 
 	private readonly heartbeatTimers = new Map<string, NodeJS.Timeout>();
 	private readonly executionControllers = new Map<string, AbortController>();
@@ -230,6 +236,8 @@ export class AgentExecutionService {
 		private readonly attentionFlags: AgentAttentionFlagRepository,
 		private readonly integrationMessageContext: IntegrationMessageContextService,
 		private readonly metrics: AgentExecutionMetrics,
+		private readonly goalBasedTelemetry: AgentGoalBasedTelemetryService,
+		private readonly traceCollection: AgentTraceCollectionService,
 	) {}
 
 	async startExecutionRecording(
@@ -328,6 +336,7 @@ export class AgentExecutionService {
 		return {
 			execution: inserted,
 			needsTitleSync: prepared.created || !prepared.thread.title,
+			threadCreated: prepared.created,
 			inputMessageIds,
 		};
 	}
@@ -371,6 +380,10 @@ export class AgentExecutionService {
 		return [message.id];
 	}
 
+	async findBackgroundApprovalToolCalls(agentId: string, threadId: string): Promise<string[]> {
+		return await this.checkpointStorage.findBackgroundApprovalToolCalls(agentId, threadId);
+	}
+
 	private async checkAdmission(params: StartExecutionParams, ctx: OperationContext) {
 		const { threadId, agentId, resumeRunId, queueItemId } = params;
 		const running = await this.agentExecutionRepository.findRunningByThread(threadId, ctx);
@@ -385,6 +398,17 @@ export class AgentExecutionService {
 				throw new AgentTurnAlreadyRunningError();
 			}
 			const predecessorId = checkpointExecutionId(checkpoint.checkpoint);
+			const backgroundApproval = getBackgroundApproval(checkpoint.checkpoint);
+			if (
+				backgroundApproval &&
+				(running.length ||
+					active ||
+					(await this.checkpointStorage.findSuspendedForThread(agentId, threadId, ctx, {
+						includeBackground: false,
+					})))
+			) {
+				throw new AgentTurnAlreadyRunningError();
+			}
 			const legacyPredecessor = !predecessorId && !active && params.allowSuspendedPredecessor;
 			if (
 				running.some(({ id }) => id !== predecessorId) &&
@@ -396,13 +420,18 @@ export class AgentExecutionService {
 				checkpoint.checkpoint.persistence?.hostMetadata?.[EXECUTION_METADATA_KEY];
 			return {
 				queueItem: active,
-				predecessorId: typeof inputExecutionId === 'string' ? inputExecutionId : undefined,
+				predecessorId:
+					!backgroundApproval && typeof inputExecutionId === 'string'
+						? inputExecutionId
+						: undefined,
 			};
 		}
 		if (
 			running.length ||
 			active ||
-			(await this.checkpointStorage.findSuspendedForThread(agentId, threadId, ctx))
+			(await this.checkpointStorage.findSuspendedForThread(agentId, threadId, ctx, {
+				includeBackground: false,
+			}))
 		) {
 			throw new AgentTurnAlreadyRunningError();
 		}
@@ -413,7 +442,7 @@ export class AgentExecutionService {
 
 	/** Activate only after the reservation transaction commits. */
 	activateExecution(
-		{ execution, needsTitleSync }: AgentExecutionReservation,
+		{ execution, needsTitleSync, threadCreated }: AgentExecutionReservation,
 		params: StartExecutionParams,
 	): void {
 		this.executionControllers.set(execution.id, new AbortController());
@@ -426,6 +455,20 @@ export class AgentExecutionService {
 			threadId: params.threadId,
 			executionId: execution.id,
 		});
+		if (
+			threadCreated &&
+			!params.threadMetadata?.parentThreadId &&
+			!this.systemAgents.has(params.agentId) &&
+			params.telemetry
+		) {
+			void this.goalBasedTelemetry.trackSessionStarted({
+				agentId: params.agentId,
+				threadId: params.threadId,
+				userId: params.telemetry.userId ?? params.access.ownerId ?? undefined,
+				runType: params.telemetry.runType,
+				source: params.source,
+			});
+		}
 	}
 
 	getAbortSignal(executionId: string): AbortSignal {
@@ -505,6 +548,13 @@ export class AgentExecutionService {
 			// Save the terminal row first. A rejected finalization must not replace a stored blob.
 			await this.moveFinalTimelineToBlob(executionId, settled, storedAt);
 			await this.completeRecordedExecution(settled, executionId, status);
+			void this.traceCollection.collectTurn({
+				projectId: params.projectId,
+				agentId: params.agentId,
+				threadId: params.threadId,
+				executionId,
+				userId: params.telemetry?.userId,
+			});
 
 			this.executionUpdateBroadcaster.notify({
 				projectId: params.projectId,
@@ -539,45 +589,52 @@ export class AgentExecutionService {
 		}
 	}
 
+	/** Settle a running execution whose process died, for example in a restart. */
 	async finalizeInterruptedExecution(
 		execution: RunningAgentExecution,
 		staleBefore: Date,
 	): Promise<boolean> {
-		const timeline = execution.timeline ?? [];
-		const stoppedAt = new Date();
-		const error =
-			'Agent execution stopped because n8n restarted, for example after a crash or an update.';
-		const duration = execution.startedAt
-			? Math.max(0, stoppedAt.getTime() - execution.startedAt.getTime())
-			: 0;
+		return await this.finalizeAbandonedExecution(execution, 'interrupted', staleBefore);
+	}
+
+	/**
+	 * Settle a running execution that no process runs as stopped by the user.
+	 * Without `staleBefore`, the caller knows that no process owns the execution.
+	 */
+	async finalizeCancelledExecution(
+		execution: RunningAgentExecution,
+		staleBefore?: Date,
+	): Promise<boolean> {
+		return await this.finalizeAbandonedExecution(execution, 'cancelled', staleBefore);
+	}
+
+	/** Whether a run in this process owns the execution. */
+	isActive(executionId: string): boolean {
+		return this.executionControllers.has(executionId);
+	}
+
+	private async finalizeAbandonedExecution(
+		execution: RunningAgentExecution,
+		status: AbandonedExecutionStatus,
+		staleBefore: Date | undefined,
+	): Promise<boolean> {
+		const values = abandonedExecutionValues(execution, status, new Date());
 		const finalized = await this.txRunner.run({}, async (ctx) => {
 			if (!(await this.agentExecutionThreadRepository.lockById(execution.threadId, ctx)))
 				return false;
 			return await this.agentExecutionRepository.updateIfRunning(
 				execution.id,
-				{
-					status: 'interrupted',
-					stoppedAt,
-					duration,
-					timeline: timeline.length > 0 ? timeline : null,
-					storedAt: 'db',
-					error,
-					failureSummary: computeExecutionFailureSummary({
-						timeline,
-						status: 'interrupted',
-						error,
-						stoppedAt: stoppedAt.getTime(),
-					}),
-				},
+				values,
 				staleBefore,
 				ctx,
 			);
 		});
-		if (finalized) void this.notifyInterruptedExecution(execution);
+		if (finalized) void this.notifyAbandonedExecution(execution);
 		return finalized;
 	}
 
-	private async notifyInterruptedExecution(execution: RunningAgentExecution): Promise<void> {
+	/** The process that ran the execution is gone, so metrics count it as interrupted. */
+	private async notifyAbandonedExecution(execution: RunningAgentExecution): Promise<void> {
 		try {
 			const thread = await this.agentExecutionThreadRepository.findOneBy({
 				id: execution.threadId,
@@ -591,7 +648,7 @@ export class AgentExecutionService {
 				executionId: execution.id,
 			});
 		} catch (error) {
-			this.logger.warn('Failed to resolve an interrupted agent execution update', {
+			this.logger.warn('Failed to resolve an abandoned agent execution update', {
 				executionId: execution.id,
 				threadId: execution.threadId,
 				error: error instanceof Error ? error.message : String(error),
@@ -612,7 +669,7 @@ export class AgentExecutionService {
 						error: error instanceof Error ? error.message : String(error),
 					});
 				});
-		}, AgentExecutionService.heartbeatIntervalMs);
+		}, AGENT_EXECUTION_HEARTBEAT_INTERVAL_MS);
 		timer.unref();
 		this.heartbeatTimers.set(executionId, timer);
 	}
@@ -961,7 +1018,12 @@ export class AgentExecutionService {
 			filters,
 		);
 
-		return { ...page, threads: await this.toThreadListItems(page.threads, userId) };
+		return {
+			...page,
+			threads: await this.toThreadListItems(page.threads, userId, {
+				includeActivity: !filters.previewOnly,
+			}),
+		};
 	}
 
 	/**
@@ -1039,19 +1101,23 @@ export class AgentExecutionService {
 	private async toThreadListItems(
 		threads: AgentExecutionThread[],
 		userId: string,
+		{ includeActivity }: { includeActivity: boolean },
 	): Promise<ThreadListItem[]> {
 		if (threads.length === 0) return [];
 		const threadIds = threads.map((t) => t.id);
-		const [previews, sourceMap, failureSummaryMap, latestStatusMap] = await Promise.all([
+		const [previews, sourceMap, failureSummaryMap, latestExecutionMap] = await Promise.all([
 			this.findFirstMessagePreviews(threads),
 			this.agentExecutionRepository.findFirstSourceByThreadIds(threadIds),
 			this.agentExecutionRepository.findFailureSummariesByThreadIds(threadIds),
-			this.agentExecutionRepository.findLatestStatusesByThreadIds(threadIds),
+			this.agentExecutionRepository.findLatestStatusesByThreadIds(threadIds, {
+				includeTimeline: includeActivity,
+			}),
 		]);
 
 		return threads.map((thread) => {
 			const { ownerId: _ownerId, accessScope: _accessScope, owner: _owner, ...t } = thread;
 			const source = sourceMap.get(t.id) ?? null;
+			const latestExecution = latestExecutionMap.get(t.id);
 			return {
 				...t,
 				canContinueInPreview: canContinueThreadInPreview(
@@ -1063,7 +1129,11 @@ export class AgentExecutionService {
 				firstMessage: previews.get(t.id) ?? null,
 				source,
 				failureSummary: failureSummaryMap.get(t.id) ?? null,
-				status: toSessionStatus(latestStatusMap.get(t.id)),
+				status: toSessionStatus(latestExecution?.status),
+				latestActivity:
+					latestExecution?.status === 'running'
+						? latestSessionActivity(latestExecution.timeline)
+						: null,
 			};
 		});
 	}
@@ -1743,6 +1813,39 @@ function cleanUserMessage(message: string | null, agentName: string): string | n
 		.replace(/@[A-Z0-9]{8,}/gi, `@${agentName}`)
 		.trim();
 	return cleaned.length > 0 ? cleaned : null;
+}
+
+type AbandonedExecutionStatus = Extract<AgentExecutionStatus, 'interrupted' | 'cancelled'>;
+
+const INTERRUPTED_EXECUTION_ERROR =
+	'Agent execution stopped because n8n restarted, for example after a crash or an update.';
+
+/** Terminal values for a running execution that no process finishes. */
+function abandonedExecutionValues(
+	execution: RunningAgentExecution,
+	status: AbandonedExecutionStatus,
+	stoppedAt: Date,
+) {
+	const timeline = execution.timeline ?? [];
+	// A stopped run shows as stopped, not as failed.
+	const error = status === 'interrupted' ? INTERRUPTED_EXECUTION_ERROR : null;
+	return {
+		status,
+		stoppedAt,
+		duration: execution.startedAt
+			? Math.max(0, stoppedAt.getTime() - execution.startedAt.getTime())
+			: 0,
+		timeline: timeline.length > 0 ? timeline : null,
+		storedAt: 'db' as const,
+		error,
+		...(status === 'cancelled' ? { finishReason: 'cancelled' } : {}),
+		failureSummary: computeExecutionFailureSummary({
+			timeline,
+			status,
+			error,
+			stoppedAt: stoppedAt.getTime(),
+		}),
+	};
 }
 
 function metricsSubjectOf(

@@ -103,33 +103,6 @@ describe('determineTrack', () => {
 	});
 });
 
-describe('first normal v3 release', () => {
-	it('releases 3.5.0 to beta and promotes 3.4.1 to stable from a v2 beta', (t) => {
-		resolveReleaseTagForTrack.mock.mockImplementation((track) =>
-			releaseTag(preCutoverVersions[track]),
-		);
-		t.after(() => resolveReleaseTagForTrack.mock.restore());
-		assert.deepEqual(determineTrack('3.5.0'), {
-			previous_version: '3.4.1',
-			version: '3.5.0',
-			track: 'beta',
-			bump: 'minor',
-			new_stable_version: '3.4.1',
-			release_type: 'stable',
-			rc_branch: 'release-candidate/3.5.x',
-			prerelease: false,
-		});
-	});
-
-	it('rejects other v3 minor releases while beta is still on v2', (t) => {
-		resolveReleaseTagForTrack.mock.mockImplementation((track) =>
-			releaseTag(preCutoverVersions[track]),
-		);
-		t.after(() => resolveReleaseTagForTrack.mock.restore());
-		assert.throws(() => determineTrack('3.6.0'), /Major version bumps are not allowed/);
-	});
-});
-
 describe('standalone prereleases', () => {
 	for (const [version, previous, bump] of [
 		['3.0.0', '2.10.1', 'minor'],

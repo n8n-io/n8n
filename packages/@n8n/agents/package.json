@@ -1,9 +1,9 @@
 {
   "name": "@n8n/agents",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "description": "AI agent SDK for n8n's code-first execution engine",
   "engines": {
-    "node": ">=24.0.0"
+    "node": ">=26.0.0"
   },
   "main": "dist/index.js",
   "module": "dist/index.js",
@@ -172,6 +172,7 @@
   },
   "devDependencies": {
     "@microsoft/mxc-sdk": "catalog:",
+    "@n8n/eslint-config": "workspace:*",
     "@n8n/oxlint-config": "workspace:*",
     "@n8n/typescript-config": "workspace:*",
     "@n8n/vitest-config": "workspace:*",
@@ -182,8 +183,8 @@
     "@types/json-schema": "catalog:",
     "@types/pg": "^8.15.6",
     "@vitest/coverage-v8": "catalog:",
-    "dotenv": "catalog:",
     "cross-env": "catalog:",
+    "dotenv": "catalog:",
     "nock": "catalog:",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",

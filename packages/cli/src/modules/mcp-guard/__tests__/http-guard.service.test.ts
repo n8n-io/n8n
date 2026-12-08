@@ -2,9 +2,9 @@ import type { OutboundHttp } from '@n8n/backend-network';
 import { Container } from '@n8n/di';
 import { Logger } from '@n8n/backend-common';
 
-import { HttpGuardService } from '../http-guard.service';
+import { HttpGuardService, MAX_REAL_RESPONSE_BYTES } from '../http-guard.service';
 import type { HydrationModel } from '../hydration-llm';
-import type { CapturedRequest } from '../network';
+import { sendToNetwork, type CapturedRequest } from '../network';
 import type { NodeRequestGuardScope } from '../node-request-guard';
 
 const handle = vi.fn(async (_r: CapturedRequest) => new Response('from-router'));
@@ -13,6 +13,7 @@ const getOrCreate = vi.fn(async (..._a: unknown[]) => ({ router: { handle } }));
 const configs: Array<{ profile: { name: string }; admin: unknown; gymUrl: string }> = [];
 
 vi.mock('../http-runs', () => ({
+	REQUEST_TIMEOUT_MS: 60_000,
 	HttpRunRegistry: class {
 		constructor(cfg: { profile: { name: string }; admin: unknown; gymUrl: string }) {
 			configs.push(cfg);
@@ -21,6 +22,8 @@ vi.mock('../http-runs', () => ({
 		getOrCreate = getOrCreate;
 	},
 }));
+
+vi.mock('../network', () => ({ sendToNetwork: vi.fn(async () => new Response('{}')) }));
 
 const model: HydrationModel = { resolve: async () => ({}) as never };
 
@@ -56,6 +59,18 @@ describe('HttpGuardService', () => {
 		expect(await res?.text()).toBe('from-router');
 		expect(getOrCreate).toHaveBeenCalledWith('agent1-chat1', model);
 		expect(handle).toHaveBeenCalledTimes(1);
+	});
+
+	it('bounds the size of the real reads that it sends', async () => {
+		const send = (configs[0] as unknown as { send: (r: CapturedRequest) => Promise<Response> })
+			.send;
+
+		await send(request('www.googleapis.com', '/gmail/v1/users/me/messages'));
+
+		expect(sendToNetwork).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({ maxResponseBytes: MAX_REAL_RESPONSE_BYTES }),
+		);
 	});
 
 	it('refuses a request on the sign-in host that is no token exchange', async () => {

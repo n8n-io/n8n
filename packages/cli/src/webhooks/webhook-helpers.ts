@@ -1,11 +1,12 @@
 import { Logger } from '@n8n/backend-common';
-import { EventService } from '@n8n/backend-services';
+import { EventService, JwtService } from '@n8n/backend-services';
 import { OAuth2FlowProxy, ProtectedResourceRegistry } from '@n8n/backend-services/auth';
 import { ExecutionsConfig, GlobalConfig } from '@n8n/config';
 import type { Project } from '@n8n/db';
 import { UserRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
-import { ResourceAdmission, TrustedSourceStore } from '@n8n/inbound-auth';
+import { ResourceAdmission, SYSTEM_TRUSTED_SOURCE_ID, TrustedSourceStore } from '@n8n/inbound-auth';
+import type { SecurityContext } from '@n8n/permissions';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { isRecord } from '@n8n/utils/is-record';
 import { createDeferredPromise, type IDeferredPromise } from '@n8n/utils/promise/deferred-promise';
@@ -83,15 +84,19 @@ import {
 } from '@/executions/execution-id';
 import type { EngineV2ResumeRequest } from '@/interfaces';
 import { parseBody } from '@/middlewares';
+import { PolicyCheckFailedError } from '@/policy/policy-check-failed.error';
+import { toPublicPolicyResponseError } from '@/policy/policy-refusal-response.error';
 import * as ResponseHelper from '@/response-helper';
 import { WebhookResponseRelay } from '@/scaling/webhook-response-relay';
 import { EngineV2PayloadFiles } from '@/services/engine-v2-payload-files.service';
 import { OwnershipService } from '@/services/ownership.service';
 import type { WebhookRunOutcome } from '@/modules/engine-v2/webhook-response/webhook-outcome';
+import { OAuthClientUsageService } from '@/modules/oauth-server/oauth-client-usage.service';
 import type { WebhookResponseWait } from '@/modules/engine-v2/webhook-response/webhook-response-registry.service';
 import { WorkflowStatisticsService } from '@/services/workflow-statistics.service';
 import { WaitTracker } from '@/wait-tracker';
 import { EXECUTION_ENDED_WITHOUT_RESPONSE } from '@/webhooks/constants';
+import { createErrorChunk, writeStreamChunk } from '@/webhooks/streaming-webhook-response-chunk';
 import { WebhookExecutionContext } from '@/webhooks/webhook-execution-context';
 import { createMultiFormDataParser } from '@/webhooks/webhook-form-data';
 import { extractWebhookLastNodeResponse } from '@/webhooks/webhook-last-node-response-extractor';
@@ -621,14 +626,16 @@ export async function invokeWebhook({
 		const error = ensureError(e);
 		const errorMessage = _privateGetWebhookErrorMessage(error, webhookType);
 
-		Container.get(ErrorReporter).error(error, {
-			extra: {
-				nodeName: workflowStartNode.name,
-				nodeType: workflowStartNode.type,
-				nodeVersion: workflowStartNode.typeVersion,
-				workflowId: workflow.id,
-			},
-		});
+		if (!(error instanceof WorkflowConfigurationError)) {
+			Container.get(ErrorReporter).error(error, {
+				extra: {
+					nodeName: workflowStartNode.name,
+					nodeType: workflowStartNode.type,
+					nodeVersion: workflowStartNode.typeVersion,
+					workflowId: workflow.id,
+				},
+			});
+		}
 
 		responder.respondWithError(new UnexpectedError(errorMessage));
 
@@ -832,6 +839,33 @@ async function bindingOf(
 	return { sourceId: claim.sourceId, subject: claim.subject };
 }
 
+/**
+ * Records Last used for the OAuth client that called a trigger, as the instance MCP
+ * server does. Called only after the trigger node accepts the identity. Only n8n's own
+ * authorization server creates local consents, so a token from an external source is
+ * skipped.
+ */
+function recordOAuthClientUse(res: express.Response, context: SecurityContext, token: string) {
+	if (context.subjectClaim?.sourceId !== SYSTEM_TRUSTED_SOURCE_ID) return;
+	if (context.clientId === undefined) return;
+
+	// The admission verified the token, so its `jti` is safe to read here.
+	let tokenId: unknown;
+	try {
+		tokenId = Container.get(JwtService).decodeUnverified<{ jti?: unknown } | null>(token)?.jti;
+	} catch {
+		return;
+	}
+	if (typeof tokenId !== 'string') return;
+
+	Container.get(OAuthClientUsageService).recordUseWhenServed(res, {
+		userId: context.subject.id,
+		clientId: context.clientId,
+		tokenId,
+		accessToken: token,
+	});
+}
+
 function toWebhookUser(user: IUser): IUser {
 	return {
 		id: user.id,
@@ -905,6 +939,8 @@ async function prepareWebhookAdditionalData({
 				resource: string;
 				grant?: OAuthResourceGrant;
 				binding?: { sourceId: string; subject: string };
+				token: string;
+				context: SecurityContext;
 		  }
 		| undefined;
 
@@ -935,6 +971,8 @@ async function prepareWebhookAdditionalData({
 			resource: resourceUrl,
 			grant: resource.getGrant?.(),
 			binding: await bindingOf(context.subjectClaim),
+			token,
+			context,
 		};
 		const { subject } = context;
 		return {
@@ -977,6 +1015,13 @@ async function prepareWebhookAdditionalData({
 		additionalData.encryptedRunnerIdentity = await Container.get(
 			ExecutionContextService,
 		).buildTriggerIdentityCredentials(token, resource, grant, subject, binding);
+
+		// The node accepted the admitted identity here. A node can still refuse an admitted
+		// token, for example the Chat trigger when another user is signed in.
+		if (admittedBy?.resource === resource && admittedBy.token === token) {
+			recordOAuthClientUse(res, admittedBy.context, token);
+		}
+
 		const runExecutionData = getRunExecutionData();
 		if (runExecutionData) {
 			await establishExecutionContext(workflow, runExecutionData, additionalData, executionMode);
@@ -1311,6 +1356,7 @@ export async function executeWebhook(
 			pinData,
 			projectId: project?.id,
 			projectName: project?.name,
+			projectType: project?.type,
 			userId: webhookData.userId,
 			encryptedRunnerIdentity: additionalData.encryptedRunnerIdentity,
 			callerAwaitsOutcome: IMMEDIATE_RESPONSE_MODES.has(responseMode) ? 'none' : 'response',
@@ -1688,15 +1734,34 @@ export async function executeWebhook(
 	} catch (e: unknown) {
 		// Nothing will ever answer this one, so stop waiting for it.
 		pendingEngineV2Response?.release();
+
+		const error = ensureError(e);
+		const policyResponseError = toPublicPolicyResponseError(error);
+		if (error instanceof PolicyCheckFailedError) {
+			Container.get(ErrorReporter).error(error, { executionId });
+		}
+		const streamOpen = responseMode === 'streaming' && res.headersSent && !res.writableEnded;
+		if (policyResponseError && streamOpen) {
+			writeStreamChunk(
+				res,
+				createErrorChunk(policyResponseError.message, workflowStartNode.id, workflowStartNode.name),
+			);
+			res.end();
+			if (responder.hasResponded) throw policyResponseError;
+			return;
+		}
+		if (policyResponseError) ResponseHelper.setRetryAfterHeader(res, policyResponseError);
+
 		// The trigger already sent the stream headers, so no error response can
 		// follow. End the stream, or the caller waits for chunks that never come.
-		if (routesToEngineV2 && responseMode === 'streaming' && res.headersSent && !res.writableEnded) {
+		if (routesToEngineV2 && streamOpen) {
 			res.end();
 		}
 
-		const error = ensureError(e);
 		let responseError: Error;
-		if (error instanceof ResponseError && error.httpStatusCode < 500) {
+		if (policyResponseError) {
+			responseError = policyResponseError;
+		} else if (error instanceof ResponseError && error.httpStatusCode < 500) {
 			responseError = error;
 		} else if (routesToEngineV2 && error instanceof UserError) {
 			// The v2 path never falls back to v1, so its reason is the answer. The

@@ -38,6 +38,7 @@ import {
 import { i18n } from '@n8n/i18n';
 import type { ToolConnectionStatus } from '@/features/shared/toolsConnection/types';
 import { isBrowserUseSupportedOnDevice } from './utils/browserUseSupport';
+import { isInstanceAiEnvManagedSwitch, type InstanceAiEnvManagedSwitch } from './constants';
 import { useInstanceAiSetupPanelExperiment } from '@/experiments/instanceAiSetupPanel/useInstanceAiSetupPanelExperiment';
 import {
 	INSTANCE_AI_ASSISTANT_AGENT_EXPERIMENT,
@@ -153,6 +154,13 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 	const canManageInstanceCredentials = computed(() =>
 		hasPermission(['rbac'], { rbac: { scope: 'credential:manageInstance' } }),
 	);
+	// The usage is a page of Insights, so it needs the license of the Insights dashboard.
+	const canViewUsage = computed(
+		() =>
+			!isInstanceAiDisabled.value &&
+			settingsStore.moduleSettings?.insights?.dashboard === true &&
+			hasPermission(['rbac'], { rbac: { scope: 'instanceAi:viewUsage' } }),
+	);
 
 	async function fetch(): Promise<boolean> {
 		isLoading.value = true;
@@ -181,6 +189,9 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 		}
 	}
 
+	/** The error of the last failed save, so a field can show why next to its input. */
+	const lastSaveError = ref<unknown>();
+
 	/**
 	 * Persists the staged admin draft. Returns whether the save succeeded; on
 	 * failure the draft is discarded so a later unrelated save can't flush it.
@@ -194,6 +205,7 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 			} as InstanceAiAdminSettingsUpdateRequest);
 			settings.value = result;
 			clearDraft();
+			lastSaveError.value = undefined;
 			if (showToast) {
 				toast.showMessage({
 					title: i18n.baseText('settings.n8nAgent.toast.saved'),
@@ -204,6 +216,7 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 			return true;
 		} catch (error) {
 			clearDraft();
+			lastSaveError.value = error;
 			toast.showError(error, i18n.baseText('settings.n8nAgent.toast.errorTitle'));
 			return false;
 		} finally {
@@ -242,10 +255,18 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 		return hasObservedBrowserConnection.value ? 'disconnected' : 'none';
 	});
 
+	/** Whether an env var sets this switch, so admins can't change it. */
+	function isEnvManagedSwitch(key: InstanceAiEnvManagedSwitch): boolean {
+		return settings.value?.envManaged?.[key] ?? false;
+	}
+
 	function setField<K extends keyof InstanceAiAdminSettingsUpdateRequest>(
 		key: K,
 		value: InstanceAiAdminSettingsUpdateRequest[K],
 	): void {
+		// Setup flows switch the sandbox on as they go. When an env var sets it, the server
+		// refuses another value, so the draft leaves it out.
+		if (isInstanceAiEnvManagedSwitch(key) && isEnvManagedSwitch(key)) return;
 		if (value === undefined) delete draft[key];
 		else draft[key] = value;
 	}
@@ -501,6 +522,7 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 		canManage,
 		canManageAiUsage,
 		canManageInstanceCredentials,
+		canViewUsage,
 		settings,
 		serviceCredentials,
 		instanceModelCredentials,
@@ -508,11 +530,13 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 		draft,
 		isLoading,
 		isSaving,
+		lastSaveError,
 		isModelCatalogLoading,
 		fetch,
 		save,
 		persistEnabled,
 		setField,
+		isEnvManagedSwitch,
 		setPermission,
 		getPermission,
 		isInstanceAiDisabled,

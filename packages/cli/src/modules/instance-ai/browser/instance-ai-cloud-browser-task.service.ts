@@ -30,6 +30,7 @@ import { nanoid } from 'nanoid';
 import { N8N_VERSION, WORKFLOW_SDK_VERSION } from '@/constants';
 
 import type { BrowserDomainGate } from './browser.helpers';
+import type { SavedLoginPolicy } from './cloud-browser-saved-login-policy';
 import type { CloudBrowserLocalMcpServer } from './cloud-browser-local-mcp-server';
 import type { InstanceAiCloudBrowserService } from './instance-ai-cloud-browser.service';
 import type { InstanceAiCreditService } from '../instance-ai-credit.service';
@@ -67,6 +68,8 @@ export interface InstanceAiCloudBrowserTaskServiceOptions {
 	tracing: Pick<InstanceAiTracingService, 'finalizeBackgroundTaskTracing'>;
 	/** Where the task's trace is sent: through the AI service proxy, or nowhere when unset. */
 	resolveTracingProxyConfig: (user: Pick<User, 'id'>) => Promise<ServiceProxyConfig | undefined>;
+	/** Output token limit of each model call (`N8N_INSTANCE_AI_MAX_OUTPUT_TOKENS`). Zero is automatic. */
+	maxOutputTokens?: number;
 	/** Step hooks that show the task in the run debug panel. Unset while run debug is off. */
 	createRunDebugStepHooks?: (task: {
 		taskId: string;
@@ -109,6 +112,8 @@ export interface CloudBrowserRunOptions {
 	tracing?: InstanceAiTraceContext;
 	/** The run's site approvals and permissions. */
 	domainGate: BrowserDomainGate;
+	/** Returns the admin's current rules for saved logins. */
+	getSavedLoginPolicy: () => SavedLoginPolicy;
 	/**
 	 * The run's credential type lookup, for the credentials the task creates. Empty for an
 	 * unknown type. Absent when the host cannot look up credential types.
@@ -329,7 +334,13 @@ export class InstanceAiCloudBrowserTaskService {
 
 		let mcpServer: CloudBrowserLocalMcpServer | undefined;
 		try {
-			mcpServer = await cloudBrowserService.createServer(user.id, threadId, taskId, run.domainGate);
+			mcpServer = await cloudBrowserService.createServer(
+				user.id,
+				threadId,
+				taskId,
+				run.domainGate,
+				run.getSavedLoginPolicy,
+			);
 			mcpServer.setCurrentWindowListener(() =>
 				eventBus.publish(threadId, {
 					type: 'cloud-browser-window-changed',
@@ -357,6 +368,7 @@ export class InstanceAiCloudBrowserTaskService {
 					mcpServer,
 					userActionHost: mcpServer,
 					modelId: run.modelId,
+					maxOutputTokens: this.options.maxOutputTokens,
 					threadId,
 					runId,
 					eventBus,
@@ -656,15 +668,18 @@ function taskSummaryLines(summary: string | undefined): string[] {
 function loginSaveResultLines(loginSaveResults: CloudBrowserTaskRecord['loginSaveResults'] = []) {
 	const savedSites: string[] = [];
 	const unsavedSites: string[] = [];
+	const removedSites: string[] = [];
 	for (const { domain, status } of loginSaveResults) {
 		const site = sanitisePromptText(domain);
 		if (status === 'saved') savedSites.push(site);
 		if (status === 'notSaved') unsavedSites.push(site);
+		if (status === 'removed') removedSites.push(site);
 	}
 
 	const lines: string[] = [];
 	if (savedSites.length > 0) lines.push(`Logins saved: ${savedSites.join(', ')}.`);
 	if (unsavedSites.length > 0) lines.push(`Logins not saved: ${unsavedSites.join(', ')}.`);
+	if (removedSites.length > 0) lines.push(`Saved logins removed: ${removedSites.join(', ')}.`);
 	return lines;
 }
 

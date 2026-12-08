@@ -12,8 +12,9 @@ import type {
 	TokenUsage,
 	Workspace,
 } from '@n8n/agents';
-import type { AgentToolOutputFile } from '@n8n/api-types';
+import type { AgentToolOutputFile, AgentToolSkippedFile } from '@n8n/api-types';
 import type { User } from '@n8n/db';
+import type { IBinaryData } from 'n8n-workflow';
 
 import type { ImportedSandboxFile } from '../agent-sandbox-files.service';
 import type { AgentTurnRequest } from '../agent-turn-execution.service';
@@ -93,6 +94,28 @@ interface SystemAgentTurnBase<TLease> {
 	 */
 	readFile(fileId: string): Promise<SystemAgentFile | undefined>;
 	/**
+	 * The binary data entry of a file of this thread, for the input of a
+	 * workflow run. It points to the stored bytes, so nothing is copied. Gives
+	 * `undefined` for a file of another thread, or when storage no longer has
+	 * the bytes.
+	 */
+	readFileBinary(fileId: string): Promise<IBinaryData | undefined>;
+	/**
+	 * Store a binary that a workflow run returned as a file of this thread, in
+	 * the system chat of the user, the same as the workflow tools of project
+	 * agents. `passedOn` marks a file of this thread that the run passed on
+	 * unchanged. Gives a skipped file with the reason for a file over a cap, a
+	 * file that storage could not take, or a binary that the run's workflow does
+	 * not own and was not granted. With `passedOnOnly`, it only looks up a file
+	 * of this thread that the run passed on unchanged and never stores a new
+	 * file: it gives `undefined` for any other binary.
+	 */
+	storeWorkflowFile(
+		binary: IBinaryData,
+		source: SystemAgentWorkflowFileSource,
+		options?: { passedOnOnly?: boolean },
+	): Promise<SystemAgentStoredWorkflowFile | SystemAgentSkippedFile | undefined>;
+	/**
 	 * The sandbox files of project agents, for this turn. It is set only when
 	 * the sandbox files flag is on.
 	 */
@@ -138,10 +161,26 @@ export interface SystemAgentSandboxFiles {
 /** A file that a system-agent turn stored in its thread. */
 export type SystemAgentStoredFile = AgentToolOutputFile;
 
+/** A file that a workflow run returned. `passedOn` marks a file of the thread that the run passed on unchanged. */
+export type SystemAgentStoredWorkflowFile = SystemAgentStoredFile & { passedOn?: true };
+
+/** A file that a system-agent turn did not store, with the reason. */
+export type SystemAgentSkippedFile = AgentToolSkippedFile;
+
+/** The workflow run that returned a binary. */
+export interface SystemAgentWorkflowFileSource {
+	workflowId: string;
+	/** The stored binaries that the run had read access to without an owner check. */
+	grantedBinaryIds?: string[];
+}
+
 /** A file of a system-agent thread, as `listFiles` gives it. */
 export interface SystemAgentListedFile extends SystemAgentStoredFile {
-	/** `upload` for a file that the user attached, `sandbox` for a file that the agent stored. */
-	origin: 'upload' | 'sandbox';
+	/**
+	 * `upload` for a file that the user attached, `sandbox` for a file that the
+	 * agent stored from its sandbox, `workflow` for a file that a workflow run returned.
+	 */
+	origin: 'upload' | 'sandbox' | 'workflow';
 	/** ISO 8601 time when the file was stored. */
 	createdAt: string;
 }

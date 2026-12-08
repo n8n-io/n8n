@@ -4,6 +4,7 @@ import isEqual from 'lodash/isEqual';
 import { computed, nextTick, onMounted, ref, useCssModule, useTemplateRef, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { I18nT } from 'vue-i18n';
+import { useEventListener } from '@vueuse/core';
 import {
 	AGENT_SKILL_DESCRIPTION_MAX_LENGTH,
 	AGENT_SKILL_INSTRUCTIONS_MAX_LENGTH,
@@ -17,6 +18,7 @@ import {
 	type AgentSkillAvailability,
 	type ProjectIcon,
 	type SkillCreateMethod,
+	type SkillTelemetryContext,
 	type SkillDetail,
 	type SkillListItem,
 	type SkillSyncedFrom,
@@ -32,20 +34,27 @@ import {
 	N8nFormInput,
 	N8nIcon,
 	N8nIconButton,
-	N8nOption,
-	N8nSelect,
 	N8nSwitch,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import type { DropdownMenuItemProps, IconName, IconOrEmoji } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 
 import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
-import { preferenceUserName } from '@/features/settings/context/context.utils';
+import {
+	getSkillCatalogTargets,
+	preferenceUserName,
+} from '@/features/settings/context/context.utils';
 import SkillScopeBadge from '@/features/settings/context/components/SkillScopeBadge.vue';
+import { useSkillSyncEnabled } from '@/features/settings/context/composables/useSkillSyncFlag';
 import { parseScope } from '@/features/settings/context/skills.utils';
+import {
+	skillNavigationQuery,
+	useSkillTelemetry,
+} from '@/features/settings/context/skills.telemetry';
 import { sourceLineOf } from '@/features/settings/context/skillSourceReview.utils';
 import { useMessage } from '@/app/composables/useMessage';
 import { MODAL_CONFIRM, VIEWS } from '@/app/constants';
@@ -103,8 +112,14 @@ export type AgentSkillModalScopeOption = {
 /** What a failed `onConfirm` returns. The modal stays open and shows `nameError` on the name. */
 export type AgentSkillConfirmFailure = { saved: false; nameError?: string };
 
+/** What a create can return to name the new skill. The modal closes. */
+export type AgentSkillConfirmSuccess = { saved: true; skillId: string };
+
 /** `undefined` closes the modal. A callback without a `return` gives it. */
-export type AgentSkillConfirmResult = AgentSkillConfirmFailure | undefined;
+export type AgentSkillConfirmResult =
+	| AgentSkillConfirmFailure
+	| AgentSkillConfirmSuccess
+	| undefined;
 
 export type AgentSkillModalData = {
 	/** Set when opened from an agent. Absent when opened from Settings > Context > Skills. */
@@ -189,6 +204,7 @@ export type AgentSkillModalData = {
 		availableToMCP?: boolean;
 		/** Set on create only: whether the user typed the skill or uploaded it. */
 		method?: SkillCreateMethod;
+		telemetry?: SkillTelemetryContext;
 		/** Set when the save restores this older version. */
 		restoredFrom?: number;
 	}) => AgentSkillConfirmResult | Promise<AgentSkillConfirmResult>;
@@ -265,6 +281,8 @@ const selectedPath = ref(SKILL_FILE);
 const isEditing = computed(() => !!props.data.skillId);
 // An upload lands on the edit step like a saved skill does, so the step alone cannot tell.
 const createMethod = ref<SkillCreateMethod>(props.data.initialMethod ?? 'manual');
+const skillTelemetry = useSkillTelemetry('agent_picker');
+const createTelemetry = ref<SkillTelemetryContext>();
 const hasPicker = !props.data.skillId && !!props.data.skillRefsEnabled && !!props.data.onAttach;
 // The caller chose "Create manually", so there is no upload step to go back to.
 const startsManual =
@@ -335,6 +353,7 @@ async function refreshDefaultName() {
 }
 
 function onAddManually() {
+	recommendedSkillId.value = undefined;
 	createMethod.value = 'manual';
 	step.value = 'manual';
 	void refreshDefaultName();
@@ -385,9 +404,14 @@ const pickerItems = computed<SkillConnectionItem[]>(() =>
 
 const {
 	showRecommendedSkills,
+	showDiscovery,
 	trackCardsShown: trackRecommendedSkillsShown,
 	trackSkillAdded: trackRecommendedSkillAdded,
 } = useRecommendedSkillsExperiment();
+const skillSyncEnabled = useSkillSyncEnabled();
+const catalogEnabled = computed(
+	() => skillSyncEnabled.value && showDiscovery.value && getSkillCatalogTargets().length > 0,
+);
 const recommendedSkillId = ref<RecommendedSkillId>();
 const { loadRecommendedSkill } = useRecommendedSkillLoader();
 const pickerCategories = computed<ToolCategoryKey[]>(() =>
@@ -444,7 +468,7 @@ const footerPrimaryAction = computed<'add' | 'save' | 'useLatest' | 'viewing' | 
 	// A pinned skill shows Save skill disabled, as the design does.
 	if (isPinned.value) return 'save';
 	if (isOutdated.value) return props.data.onUseLatestVersion ? 'useLatest' : undefined;
-	return isReadOnly.value ? undefined : 'save';
+	return isReadOnly.value && !savesAvailabilityOnly.value ? undefined : 'save';
 });
 const modalTitle = computed(() => {
 	if (step.value === 'select') return i18n.baseText('agents.builder.skills.title');
@@ -505,6 +529,21 @@ const cannotEdit = computed(
 );
 /** Save sends a snapshot, so the editor is locked until the answer comes back. */
 const editorLocked = computed(() => isReadOnly.value || isSaving.value);
+/**
+ * The source holds the content of a synced skill, but availability is not content. The
+ * server sends `canStopSyncing` only to a user with the edit permission on the skill.
+ */
+const canEditSyncedAvailability = computed(
+	() => !!syncedFrom.value?.canStopSyncing && !isOutdated.value && !isPinned.value,
+);
+const canEditAvailability = computed(() => !cannotEdit.value || canEditSyncedAvailability.value);
+const availabilityLocked = computed(
+	() =>
+		!canEditAvailability.value ||
+		skillAccessLoading.value ||
+		skillAccessFailed.value ||
+		isSaving.value,
+);
 const savedTarget = computed<AgentSkillAvailability | undefined>(() => skillAccess.value?.scope);
 const showAvailabilitySelect = computed(() => {
 	if (!props.data.skillRefsEnabled || step.value === 'preview' || syncedFrom.value) return false;
@@ -712,7 +751,7 @@ const headerMenuItems = computed<Array<DropdownMenuItemProps<string>>>(() => {
 			checkbox: true,
 			checked: availableToAssistant.value,
 			keepOpen: true,
-			disabled: editorLocked.value,
+			disabled: availabilityLocked.value,
 			class: $style.menuItem,
 			testId: 'agent-skill-menu-assistant',
 		});
@@ -725,7 +764,7 @@ const headerMenuItems = computed<Array<DropdownMenuItemProps<string>>>(() => {
 			checkbox: true,
 			checked: availableToMCP.value,
 			keepOpen: true,
-			disabled: editorLocked.value,
+			disabled: availabilityLocked.value,
 			class: $style.menuItem,
 			testId: 'agent-skill-menu-mcp',
 		});
@@ -794,11 +833,11 @@ function onHeaderMenuSelect(action: string) {
 		void onStopSyncing();
 		return;
 	}
-	if (action === 'assistant' && showAssistantToggle.value && !editorLocked.value) {
+	if (action === 'assistant' && showAssistantToggle.value && !availabilityLocked.value) {
 		availableToAssistant.value = !availableToAssistant.value;
 		return;
 	}
-	if (action === 'mcp' && showMcpToggle.value && !editorLocked.value) {
+	if (action === 'mcp' && showMcpToggle.value && !availabilityLocked.value) {
 		availableToMCP.value = !availableToMCP.value;
 		return;
 	}
@@ -967,7 +1006,9 @@ const visibleNameError = computed(
 	() => (submitted.value ? validationErrors.value.name : undefined) ?? serverNameError.value,
 );
 const canSave = computed(
-	() => formIsValid.value && !validationErrors.value.name && !isReadOnly.value,
+	() =>
+		savesAvailabilityOnly.value ||
+		(formIsValid.value && !validationErrors.value.name && !isReadOnly.value),
 );
 const hasChanges = computed(
 	() =>
@@ -1007,11 +1048,25 @@ async function loadLibrarySkills() {
 	}
 }
 
+const canRefreshPicker = computed(
+	() => hasPicker && modalOpen.value && step.value === 'select' && catalogEnabled.value,
+);
+const refreshPending = ref(false);
+useEventListener(window, 'focus', () => {
+	refreshPending.value = canRefreshPicker.value;
+});
+watch([refreshPending, libraryLoading], ([pending, loading]) => {
+	if (!pending || loading) return;
+	refreshPending.value = false;
+	if (canRefreshPicker.value) void loadLibrarySkills();
+});
+
 function targetForPickerCategory(category: ToolCategoryKey): AgentSkillAvailability {
 	return category === 'global' && props.data.canCreateInstanceSkills ? 'instance' : 'project';
 }
 
 function onPickerCreate(category: ToolCategoryKey) {
+	createTelemetry.value = skillTelemetry.startAdding('agent_picker');
 	availableTo.value = targetForPickerCategory(category);
 	step.value = 'upload';
 }
@@ -1035,6 +1090,9 @@ async function selectRecommendedSkill(id: string) {
 	if (!recommended) return;
 	const loadedSkill = await loadRecommendedSkill(recommended);
 	if (!loadedSkill || step.value !== 'select') return;
+	createTelemetry.value = skillTelemetry.startAdding('agent_picker', {
+		recommended_skill_id: recommended.id,
+	});
 	onSkillUploaded(loadedSkill);
 	createMethod.value = 'manual';
 	recommendedSkillId.value = recommended.id;
@@ -1114,8 +1172,18 @@ async function attachLibrarySkill(skillId: string) {
 }
 
 /** Opens Settings > Context > Skills in a new tab, so the agent and the picker stay open. */
-function onManageSkills() {
-	window.open(router.resolve({ name: VIEWS.SETTINGS_CONTEXT_SKILLS }).href, '_blank', 'noopener');
+function onManageSkills(discover = false) {
+	window.open(
+		router.resolve({
+			name: VIEWS.SETTINGS_CONTEXT_SKILLS,
+			query: {
+				...skillNavigationQuery(discover ? 'agent_picker_discover' : 'agent_picker_manage'),
+				...(discover ? { view: 'discover' } : {}),
+			},
+		}).href,
+		'_blank',
+		'noopener',
+	);
 }
 
 function onPreviewAdd() {
@@ -1125,6 +1193,9 @@ function onPreviewAdd() {
 }
 
 onMounted(() => {
+	if (props.data.agentId && !isEditing.value && !hasPicker) {
+		createTelemetry.value = skillTelemetry.startAdding('agent_picker');
+	}
 	if (startsManual) void refreshDefaultName();
 	if (hasPicker) {
 		void loadLibrarySkills();
@@ -1144,10 +1215,19 @@ onMounted(() => {
 });
 
 const showAssistantToggle = computed(
-	() => showScope.value && showAssistantAvailability.value && !cannotEdit.value,
+	() => showScope.value && showAssistantAvailability.value && canEditAvailability.value,
 );
 const showMcpToggle = computed(
-	() => showScope.value && showAvailableToMCP.value && !cannotEdit.value,
+	() => showScope.value && showAvailableToMCP.value && canEditAvailability.value,
+);
+/** A synced skill saves only its availability, as its content stays read-only. */
+const savesAvailabilityOnly = computed(
+	() =>
+		isReadOnly.value &&
+		canEditSyncedAvailability.value &&
+		!skillAccessLoading.value &&
+		!skillAccessFailed.value &&
+		(showAssistantToggle.value || showMcpToggle.value),
 );
 
 const versionsOpen = ref(!props.inline && !!props.data.initialVersionsOpen);
@@ -1225,6 +1305,12 @@ async function onOpenVersion(version: number) {
 	await openVersion(version);
 }
 
+/** Done leaves version preview for the latest version, which the user can edit. */
+function leaveVersion() {
+	viewedVersion.value = null;
+	selectedPath.value = SKILL_FILE;
+}
+
 const versionOptions = computed(() =>
 	(versions.value ?? []).map(({ version }) => ({
 		value: version,
@@ -1292,6 +1378,7 @@ async function onCompare(a: number, b: number) {
 function leaveCompare() {
 	comparison.value = null;
 	viewedVersion.value = null;
+	selectedPath.value = SKILL_FILE;
 }
 
 /** Saves the content of an older version as the next version and keeps the editor open on it. */
@@ -1310,6 +1397,7 @@ async function restoreVersion(version: number) {
 }
 
 function onSkillUploaded(importedSkill: AgentSkill) {
+	recommendedSkillId.value = undefined;
 	createMethod.value = 'upload';
 	skill.value = normalizeSkill(importedSkill);
 	serverNameError.value = '';
@@ -1447,21 +1535,25 @@ async function onSave() {
 			: {}),
 		...(availableToMCPChanged.value ? { availableToMCP: availableToMCP.value } : {}),
 		...(isEditing.value ? {} : { method: createMethod.value }),
+		...(!isEditing.value && createTelemetry.value ? { telemetry: createTelemetry.value } : {}),
 	});
 	if (saved) {
 		if (recommendedSkillId.value) {
-			trackRecommendedSkillAdded(recommendedSkillId.value, undefined, 'agent_skill_modal');
+			trackRecommendedSkillAdded(recommendedSkillId.value, saved.skillId, 'agent_skill_modal');
 		}
 		if (props.inline) showSavedSkill(payload);
 		else closeModal();
 	}
 }
 
-/** Hands the skill to the caller. A refused save keeps the modal open with the user's edits. */
+/**
+ * Hands the skill to the caller. A refused save keeps the modal open with the user's edits.
+ * A save gives the created skill ID when the caller returns it.
+ */
 async function submit(
 	payload: AgentSkill,
 	extras: Omit<Parameters<AgentSkillModalData['onConfirm']>[0], 'id' | 'skill'>,
-): Promise<boolean> {
+): Promise<{ skillId?: string } | false> {
 	isSaving.value = true;
 	let result: AgentSkillConfirmResult;
 	try {
@@ -1479,7 +1571,7 @@ async function submit(
 		}
 		return false;
 	}
-	return true;
+	return result?.saved ? { skillId: result.skillId } : {};
 }
 
 const nameField = useTemplateRef<HTMLElement>('nameField');
@@ -1970,7 +2062,15 @@ function onRemove() {
 			</N8nButton>
 		</template>
 		<template v-else-if="step === 'select'" #footerLeft>
-			<N8nButton variant="ghost" data-testid="agent-skill-picker-manage" @click="onManageSkills">
+			<N8nButton
+				v-if="catalogEnabled"
+				variant="ghost"
+				icon="search"
+				data-testid="agent-skill-picker-discover"
+				@click="onManageSkills(true)"
+				>{{ i18n.baseText('settings.context.skills.catalog.discoverSkills') }}</N8nButton
+			>
+			<N8nButton variant="ghost" data-testid="agent-skill-picker-manage" @click="onManageSkills()">
 				<template #icon><N8nIcon icon="settings" :size="16" /></template>
 				{{ i18n.baseText('agents.builder.skills.picker.manage') }}
 			</N8nButton>
@@ -1995,11 +2095,7 @@ function onRemove() {
 				{{ i18n.baseText('agents.builder.skills.picker.add') }}
 			</N8nButton>
 			<template v-else-if="footerPrimaryAction === 'viewing' && viewedVersion">
-				<N8nButton
-					variant="outline"
-					data-testid="agent-skill-version-done"
-					@click="viewedVersion = null"
-				>
+				<N8nButton variant="outline" data-testid="agent-skill-version-done" @click="leaveVersion">
 					{{ i18n.baseText('agents.builder.skills.versions.done') }}
 				</N8nButton>
 				<N8nButton

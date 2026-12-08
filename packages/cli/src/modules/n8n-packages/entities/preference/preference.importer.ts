@@ -1,4 +1,4 @@
-import { serializedPreferenceSchema } from '@n8n/api-types';
+import { aiPreferenceScopeOf, serializedPreferenceSchema } from '@n8n/api-types';
 import {
 	AiPreferenceService,
 	SharedPreferenceApplyError,
@@ -6,7 +6,7 @@ import {
 	type SharedPreferenceChange,
 	type SharedPreferencePlan,
 } from '@n8n/backend-services';
-import type { OperationContext, User } from '@n8n/db';
+import type { AiPreference, OperationContext, User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError, ConflictError, NotFoundError } from '@n8n/errors';
 
@@ -20,6 +20,7 @@ import type { PackageReader } from '../../io/package-reader';
 import type {
 	BlockingIssue,
 	ImportedPreferenceSummary,
+	PackageImportSource,
 	ResolvedImportRequest,
 } from '../../n8n-packages.types';
 import type { PackageManifest } from '../../spec/manifest.schema';
@@ -42,6 +43,7 @@ export class PreferenceImporter {
 		reader: PackageReader,
 		manifest: PackageManifest,
 		newProjectIds: string[] = [],
+		importSource: PackageImportSource = 'package-import',
 	): Promise<PreferenceImportPlan> {
 		const deletedIds =
 			request.selection?.deletedPreferenceIds ?? request.deletedPreferenceIds ?? [];
@@ -63,6 +65,8 @@ export class PreferenceImporter {
 		}
 		const changes: SharedPreferenceChange[] = [];
 		for (const item of selected) {
+			if (item.scope === 'user' && importSource === 'git-pull')
+				throw new BadRequestError('Personal Preferences cannot be promoted.');
 			if (
 				request.selection &&
 				item.sourceProjectId &&
@@ -95,7 +99,10 @@ export class PreferenceImporter {
 				});
 				continue;
 			}
-			if (row.userId || row.project?.type === 'personal')
+			if (
+				(row.userId && (row.userId !== request.user.id || importSource === 'git-pull')) ||
+				(importSource === 'git-pull' && row.project?.type === 'personal')
+			)
 				throw new BadRequestError('Personal Preferences cannot be removed by a package.');
 			const allowedProjects = request.selection
 				? [request.selection.selectedProjectId]
@@ -106,7 +113,7 @@ export class PreferenceImporter {
 				throw new BadRequestError('The removed Preference belongs to another project.');
 			changes.push({
 				id,
-				scope: row.projectId ? 'project' : 'instance',
+				scope: aiPreferenceScopeOf(row),
 				...(row.projectId ? { projectId: row.projectId } : {}),
 			});
 		}
@@ -144,10 +151,17 @@ export class PreferenceImporter {
 		ctx: OperationContext = {},
 	): Promise<SharedPreferencePlan> {
 		const plan: SharedPreferencePlan = { items: [], issues: [], newProjectIds };
-		const existing = await this.preferences.findByIds(
-			changes.map(({ id }) => id),
-			ctx,
-		);
+		let existing: AiPreference[];
+		try {
+			existing = await this.preferences.findByIds(
+				user,
+				changes.map(({ id }) => id),
+				ctx,
+			);
+		} catch (error) {
+			plan.issues.push(toSharedPreferenceIssue(error));
+			return plan;
+		}
 		const byId = new Map(existing.map((row) => [row.id, row]));
 		const seen = new Set<string>();
 		for (let change of changes) {
@@ -164,9 +178,10 @@ export class PreferenceImporter {
 				change = { ...change, content: parsed.data.content };
 				const previous = byId.get(change.id) ?? null;
 				const projectId = change.scope === 'project' ? change.projectId : null;
+				const userId = change.scope === 'user' ? user.id : null;
 				if (change.scope === 'project' && !projectId)
 					throw new BadRequestError('A project Preference needs a destination project.');
-				if (previous && (previous.userId || previous.projectId !== projectId)) {
+				if (previous && (previous.userId !== userId || previous.projectId !== projectId)) {
 					throw new ConflictError('The Preference ID belongs to another scope.');
 				}
 				let action: SharedPreferencePlan['items'][number]['action'] = 'skip';
@@ -179,7 +194,12 @@ export class PreferenceImporter {
 						throw new ConflictError('Select replacement to change an existing Preference.');
 					action = 'update';
 				}
-				const item: SharedPreferencePlan['items'][number] = { ...change, action, previous };
+				const item: SharedPreferencePlan['items'][number] = {
+					...change,
+					...(userId ? { userId } : {}),
+					action,
+					previous,
+				};
 				plan.items.push(item);
 			} catch (error) {
 				plan.issues.push({ ...toSharedPreferenceIssue(error), preferenceId: change.id });

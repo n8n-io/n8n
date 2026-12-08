@@ -25,6 +25,7 @@ import type * as TerminalResponseGuardMod from './runtime/terminal-response-guar
 import type * as CloudBrowserAgentMod from './agent/cloud-browser-agent';
 import type * as SkillsMod from './skills/skills';
 import type * as StorageMod from './storage';
+import type * as AssistantUsageMod from './stream/assistant-usage';
 import type * as InstanceContextReachMod from './stream/instance-context-reach';
 import type * as MapChunkMod from './stream/map-chunk';
 import type * as UsageAccumulatorMod from './stream/usage-accumulator';
@@ -215,6 +216,9 @@ const loadWorkSummaryAccumulator = lazyModule<typeof WorkSummaryAccumulatorMod>(
 const loadInstanceContextReach = lazyModule<typeof InstanceContextReachMod>(() =>
 	require('./stream/instance-context-reach'),
 );
+const loadAssistantUsage = lazyModule<typeof AssistantUsageMod>(() =>
+	require('./stream/assistant-usage'),
+);
 const loadInstanceContextState = lazyModule<typeof InstanceContextStateMod>(() =>
 	require('./runtime/instance-context-state'),
 );
@@ -278,9 +282,13 @@ export { RESOURCE_EXPLORATION_UNAVAILABLE } from './constants/resource-explorati
 export { parseModelHeadersJson } from './utils/parse-model-headers';
 export { modelConfigId } from './utils/model-config-id';
 export { isEndpointModelConfig } from './utils/modal-session';
-export { resolveCustomModelExperimentDefaultsFromEnv } from './utils/custom-model-defaults';
+export {
+	hasCustomModelDefaults,
+	resolveCustomModelExperimentDefaultsFromEnv,
+} from './utils/custom-model-defaults';
 export {
 	AppNamespaceTakenError,
+	ApprovalJudgeError,
 	WorkflowSaveConflictError,
 	WorkflowNotFoundError,
 	WorkflowEditorLockedError,
@@ -288,7 +296,11 @@ export {
 	OutsideThreadProjectError,
 	formatRedactedError,
 } from './errors';
-export { deriveCredentialHosts } from './tools/workflows/credential-url-resolver';
+export {
+	buildCredentialHostIndex,
+	deriveCredentialHosts,
+	resolveCredentialByUrl,
+} from './tools/workflows/credential-url-resolver';
 export {
 	createSampleFile,
 	resolveSampleFileMarkers,
@@ -331,7 +343,11 @@ export const judgeApproval: typeof ApprovalJudgeMod.judgeApproval = lazyFunction
 );
 export const conversationForApprovalJudge: typeof ApprovalJudgeMod.conversationForApprovalJudge =
 	lazyFunction(() => loadApprovalJudge().conversationForApprovalJudge);
-export type { ApprovalJudgeMessage, ApprovalJudgeResult } from './approval-review/approval-judge';
+export type {
+	ApprovalJudgeFailure,
+	ApprovalJudgeMessage,
+	ApprovalJudgeResult,
+} from './approval-review/approval-judge';
 export type {
 	ApprovalReviewOutcome,
 	InstanceAiApprovalReviewer,
@@ -674,6 +690,11 @@ export const deriveInstanceContextReach: typeof InstanceContextReachMod.deriveIn
 	lazyFunction(() => loadInstanceContextReach().deriveInstanceContextReach);
 export const mergeInstanceContextReach: typeof InstanceContextReachMod.mergeInstanceContextReach =
 	lazyFunction(() => loadInstanceContextReach().mergeInstanceContextReach);
+export const deriveAssistantUsageTier: typeof AssistantUsageMod.deriveAssistantUsageTier =
+	lazyFunction(() => loadAssistantUsage().deriveAssistantUsageTier);
+export const listAssistantToolsUsed: typeof AssistantUsageMod.listAssistantToolsUsed = lazyFunction(
+	() => loadAssistantUsage().listAssistantToolsUsed,
+);
 export type { RunTokenUsage, BuilderUsageItem } from './stream/usage-accumulator';
 export const tokenUsageToBuilderUsageItems: typeof UsageAccumulatorMod.tokenUsageToBuilderUsageItems =
 	lazyFunction(() => loadUsageAccumulator().tokenUsageToBuilderUsageItems);
@@ -746,6 +767,8 @@ export const computeChangedNodeNames: typeof WorkflowNodeDiffMod.computeChangedN
 	lazyFunction(() => loadWorkflowNodeDiff().computeChangedNodeNames);
 export const computeChatModelValidationIssues: typeof ChatModelValidationMod.computeChatModelValidationIssues =
 	lazyFunction(() => loadChatModelValidation().computeChatModelValidationIssues);
+export const computeChatModelValidationWarnings: typeof ChatModelValidationMod.computeChatModelValidationWarnings =
+	lazyFunction(() => loadChatModelValidation().computeChatModelValidationWarnings);
 export const partitionWarnings: typeof WorkflowValidationWarningsMod.partitionWarnings =
 	lazyFunction(() => loadWorkflowValidationWarnings().partitionWarnings);
 export const planVerificationSimulation: typeof VerificationSimulationMod.planVerificationSimulation =
@@ -779,6 +802,7 @@ export type {
 	ExecuteNodeResult,
 	InstanceAiCredentialService,
 	InstanceAiNodeService,
+	InstanceAiApp,
 	InstanceAiAppService,
 	CustomMcpServerCandidatePage,
 	CustomMcpServerCandidateQuery,
@@ -811,6 +835,7 @@ export type {
 	ModelConfig,
 	EndpointModelConfig,
 	VertexAnthropicModelConfig,
+	GoogleVertexModelConfig,
 	HelperModelUsageReport,
 	HelperUsageHook,
 	InstanceAiMemoryConfig,
@@ -882,7 +907,12 @@ export type {
 	InstanceAiConversationFile,
 	InstanceAiImportedFile,
 	InstanceAiSandboxFiles,
+	InstanceAiSkippedFile,
+	InstanceAiSkippedFiles,
+	InstanceAiStoreWorkflowFile,
+	InstanceAiWorkflowFileSource,
 	InstanceAiStoredFile,
+	InstanceAiStoredWorkflowFile,
 	InstanceAiStoredFileReader,
 	InstanceAiSkillService,
 	BrowserUseState,

@@ -29,6 +29,11 @@ TEST_IMAGE_N8N=ghcr.io/n8n-io/n8n:nightly-pc \
 TEST_IMAGE_TASK_RUNNER=ghcr.io/n8n-io/runners:nightly-distroless \
 pnpm --filter n8n-playwright test:deployment tests/deployment/cloud-launch-settings.spec.ts
 
+# CRT-03: Cloud mode and external hooks (N8N_DEPLOYMENT_TYPE=cloud + EXTERNAL_HOOK_FILES)
+TEST_IMAGE_N8N=ghcr.io/n8n-io/n8n:nightly-pc \
+TEST_IMAGE_TASK_RUNNER=ghcr.io/n8n-io/runners:nightly-distroless \
+pnpm --filter n8n-playwright test:deployment tests/deployment/cloud-hooks.spec.ts
+
 # CRT-04: Cloud plan memory limits (768 MiB RAM, no swap, 0.5 CPU under large payload)
 TEST_IMAGE_N8N=ghcr.io/n8n-io/n8n:nightly-pc \
 TEST_IMAGE_TASK_RUNNER=ghcr.io/n8n-io/runners:nightly-distroless \
@@ -71,9 +76,19 @@ TEST_IMAGE_N8N=ghcr.io/n8n-io/n8n:nightly \
 TEST_IMAGE_TASK_RUNNER=ghcr.io/n8n-io/runners:nightly \
 pnpm --filter n8n-playwright test:deployment tests/deployment/redis-cluster.spec.ts
 
-# PLT-04: local standalone SQLite upgrade from pinned 2.x stable to 3.x nightly
-TEST_IMAGE_N8N=ghcr.io/n8n-io/n8n:v3-nightly \
-TEST_IMAGE_TASK_RUNNER=ghcr.io/n8n-io/runners:v3-nightly \
+# ENV-22: native HTTPS serving via N8N_PROTOCOL=https, N8N_SSL_KEY, and N8N_SSL_CERT
+TEST_IMAGE_N8N=ghcr.io/n8n-io/n8n:nightly \
+TEST_IMAGE_TASK_RUNNER=ghcr.io/n8n-io/runners:nightly \
+pnpm --filter n8n-playwright test:deployment tests/deployment/native-https.spec.ts
+
+# PLT-02: custom CA certificate trust via /opt/custom-certificates
+TEST_IMAGE_N8N=ghcr.io/n8n-io/n8n:nightly \
+TEST_IMAGE_TASK_RUNNER=ghcr.io/n8n-io/runners:nightly \
+pnpm --filter n8n-playwright test:deployment tests/deployment/custom-ca-certificates.spec.ts
+
+# PLT-04: standalone SQLite upgrade from pinned 2.x stable to 3.x nightly
+TEST_IMAGE_N8N=ghcr.io/n8n-io/n8n:nightly \
+TEST_IMAGE_TASK_RUNNER=ghcr.io/n8n-io/runners:nightly \
 pnpm --filter n8n-playwright test:deployment tests/deployment/upgrade-2x-to-3x.spec.ts
 ```
 
@@ -85,6 +100,7 @@ pnpm --filter n8n-playwright test:deployment tests/deployment/upgrade-2x-to-3x.s
 | `IMG-07` | `task-runner-distroless.spec.ts` | Standard image (for example `ghcr.io/n8n-io/n8n:nightly`) | Distroless runner (for example `ghcr.io/n8n-io/runners:nightly-distroless`) | `runCodeNodes({ python: true })` (JS + Python Code nodes), n8n image ref and architecture, distroless runner label, architecture, and nonroot user `65532:65532` |
 | `CRT-01` (`amd64`), `CRT-01`/`IMG-04`/`IMG-08` (`arm64`) | `cloud-image-pair.spec.ts` | Pointer-compressed `-pc` image (for example `ghcr.io/n8n-io/n8n:nightly-pc`) | Distroless runner (for example `ghcr.io/n8n-io/runners:nightly-distroless`) | `runCodeNodes({ python: true })` (JS + Python Code nodes), distroless runner, image architecture, V8 pointer compression enabled |
 | `CRT-02` | `cloud-launch-settings.spec.ts` | Pointer-compressed `-pc` image (for example `ghcr.io/n8n-io/n8n:nightly-pc`) | Distroless runner (for example `ghcr.io/n8n-io/runners:nightly-distroless`) | `runWebhook()` + `runCodeNodes({ python: true })`, user `1000:1000`, direct `/usr/local/bin/node` entrypoint with `/usr/local/bin/n8n` command (PID 1), `NODE_PATH=/usr/local/lib/node_modules`, distroless runner, V8 pointer compression enabled |
+| `CRT-03` | `cloud-hooks.spec.ts` | Pointer-compressed `-pc` image (for example `ghcr.io/n8n-io/n8n:nightly-pc`) | Distroless runner (for example `ghcr.io/n8n-io/runners:nightly-distroless`) | Cloud deployment mode (`N8N_DEPLOYMENT_TYPE=cloud`) with a synthetic CommonJS hook file mounted via `EXTERNAL_HOOK_FILES`, `/rest/settings` reports `deployment.type === 'cloud'` and includes the `frontend.settings` mutation, `runWebhook()` + `readExecution()`, hook events file confirms `frontend.settings`, `n8n.ready`, `workflow.afterCreate`, and `workflow.postExecute` fired on the `-pc` container, distroless runner, V8 pointer compression enabled |
 | `CRT-04` | `cloud-memory-limits.spec.ts` | Pointer-compressed `-pc` image (for example `ghcr.io/n8n-io/n8n:nightly-pc`) | Distroless runner (for example `ghcr.io/n8n-io/runners:nightly-distroless`) | 768 MiB container memory limit with swap disabled (`HostConfig.Memory` and `HostConfig.MemorySwap`), `0.5` CPU quota, cgroup memory limit and V8 heap cap active, V8 pointer compression and distroless runner, large-payload webhook workflow (~4.3 MiB, 4,000 items), zero OOM kills or restarts, follow-up `runWebhook()`, `/healthz`, and `signIn()` |
 | `DEP-05` | `redis-7.spec.ts` | Standard image (for example `ghcr.io/n8n-io/n8n:nightly`) | Standard runner (for example `ghcr.io/n8n-io/runners:nightly`) | Queue mode (`workers: 1`), `runWebhook()` + `runCodeNodes()`, `INFO server` reports engine `redis` and major version `7`, Bull job counter advances |
 | `DEP-06` | `valkey.spec.ts` | Standard image (for example `ghcr.io/n8n-io/n8n:nightly`) | Standard runner (for example `ghcr.io/n8n-io/runners:nightly`) | Queue mode (`workers: 1`) with `TEST_IMAGE_REDIS=valkey/valkey:9.2.1-alpine`, `runWebhook()` + `runCodeNodes()`, `INFO server` reports engine `valkey` and major version `9`, Bull job counter advances |
@@ -93,7 +109,9 @@ pnpm --filter n8n-playwright test:deployment tests/deployment/upgrade-2x-to-3x.s
 | `ENV-14` | `postgres-tls.spec.ts` | Standard image (for example `ghcr.io/n8n-io/n8n:nightly`) | Standard runner (for example `ghcr.io/n8n-io/runners:nightly`) | Standalone PostgreSQL with private-CA TLS (`postgres: true`, `postgresTls: true`), `runWebhook()` + `readExecution()`, `DB_POSTGRESDB_SSL_*` verified, `pg_stat_ssl` confirms encrypted TCP connections from n8n, and startup fails with a certificate verification error when given an untrusted CA |
 | `ENV-15` | `redis-tls-acl.spec.ts` | Standard image (for example `ghcr.io/n8n-io/n8n:nightly`) | Standard runner (for example `ghcr.io/n8n-io/runners:nightly`) | Queue mode (`workers: 1`, `redisTls: true`, `redisAcl: true`), `runWebhook()` + `readExecution()`, Redis plaintext port disabled (`0`) with `default` ACL user off, `CLIENT LIST` confirms main and worker clients authenticate as the ACL user on TLS port `6380`, Bull job counter advances |
 | `ENV-16` | `redis-cluster.spec.ts` | Standard image (for example `ghcr.io/n8n-io/n8n:nightly`) | Standard runner (for example `ghcr.io/n8n-io/runners:nightly`) | Queue mode (`workers: 1`, `services: ['redisCluster']`), `runWebhook()`, all 3 cluster nodes healthy across 16384 slots, `MOVED` redirect and cluster slot routing on `{bull}:jobs:id`, main and worker process execution via Redis cluster client |
-| `PLT-04` (local only) | `upgrade-2x-to-3x.spec.ts` | 3.x standard image (for example `ghcr.io/n8n-io/n8n:v3-nightly`) | Internal (`N8N_RUNNERS_MODE=internal`) | Boots standalone SQLite on `TEST_IMAGE_N8N_UPGRADE_FROM` (2.x stable), seeds workflow, credential, execution, active webhook, and filesystem binary file in `~/.n8n/binaryData`, upgrades via `replaceN8N()`, verifies `binaryData/` renamed to `storage/`, and confirms all seeded state and webhook still work |
+| `ENV-22` | `native-https.spec.ts` | Standard image (for example `ghcr.io/n8n-io/n8n:nightly`) | Standard runner (for example `ghcr.io/n8n-io/runners:nightly`) | Native HTTPS serving (`N8N_PROTOCOL=https`, `N8N_SSL_KEY`, `N8N_SSL_CERT` with private-CA leaf certificate), `runWebhook()` + `readExecution()` over HTTPS, verified TLS handshake confirms served certificate fingerprint, subject, issuer, SANs, and serial match the mounted fixture cert, plain HTTP fails on that port, and CA-verified HTTPS `/healthz` and webhook requests return 200 |
+| `PLT-02` | `custom-ca-certificates.spec.ts` | Standard image (for example `ghcr.io/n8n-io/n8n:nightly`) | Standard runner (for example `ghcr.io/n8n-io/runners:nightly`) | Standalone stack with a private-CA HTTPS target (`tlsProxy: { mountCaCert: true }`), verifies `/opt/custom-certificates` mount, `c_rehash` symlink, `SSL_CERT_DIR`, and `--use-openssl-ca`, executes an HTTP Request node workflow against the private-CA HTTPS endpoint, and confirms the same call fails TLS verification when `/opt/custom-certificates` is omitted |
+| `PLT-04` | `upgrade-2x-to-3x.spec.ts` | 3.x standard image (for example `ghcr.io/n8n-io/n8n:nightly`) | Internal (`N8N_RUNNERS_MODE=internal`) | Boots standalone SQLite on `TEST_IMAGE_N8N_UPGRADE_FROM` (2.x stable), seeds workflow, credential, execution, active webhook, and filesystem binary file in `~/.n8n/binaryData`, upgrades via `replaceN8N()`, verifies `binaryData/` renamed to `storage/`, and confirms all seeded state and webhook still work |
 
 ## Parameters
 
@@ -110,11 +128,12 @@ pnpm --filter n8n-playwright test:deployment tests/deployment/upgrade-2x-to-3x.s
 
 | File | Responsibility |
 | --- | --- |
-| `probe.ts` | Relative-path REST probe (`checkHealth`, `signIn`, `runWebhook`, `runCodeNodes`, `readExecution`, `roundTripBinary`), image, architecture, and runtime assertions, and the shared `runDeploymentCell()` runner |
+| `probe.ts` | Relative-path REST probe (`checkHealth`, `readSettings`, `signIn`, `runWebhook`, `runCodeNodes`, `readExecution`, `roundTripBinary`), image, architecture, and runtime assertions, and the shared `runDeploymentCell()` runner |
 | `standard-image-pair.spec.ts` | `@cell:IMG-01`/`@cell:IMG-05` (`amd64`) and `@cell:IMG-02`/`@cell:IMG-06` (`arm64`) spec for standard n8n with the standard task runner |
 | `task-runner-distroless.spec.ts` | `@cell:IMG-07` spec for standard n8n with the distroless task runner |
 | `cloud-image-pair.spec.ts` | `@cell:CRT-01` (`amd64`) and `@cell:CRT-01`/`@cell:IMG-04`/`@cell:IMG-08` (`arm64`) spec for `-pc` n8n with the distroless task runner |
 | `cloud-launch-settings.spec.ts` | `@cell:CRT-02` spec for Cloud container launch settings (`1000:1000`, `/usr/local/bin/node`, `/usr/local/bin/n8n`, `NODE_PATH`) |
+| `cloud-hooks.spec.ts` | `@cell:CRT-03` spec for Cloud deployment mode (`N8N_DEPLOYMENT_TYPE=cloud`) and external hooks (`EXTERNAL_HOOK_FILES`) |
 | `cloud-memory-limits.spec.ts` | `@cell:CRT-04` spec for Cloud starter memory limits (768 MiB RAM, no swap, 0.5 CPU) under a large-payload workflow |
 | `redis-7.spec.ts` | `@cell:DEP-05` spec for queue mode against pinned Redis 7 |
 | `valkey.spec.ts` | `@cell:DEP-06` spec for queue mode against pinned Valkey |
@@ -123,6 +142,8 @@ pnpm --filter n8n-playwright test:deployment tests/deployment/upgrade-2x-to-3x.s
 | `postgres-tls.spec.ts` | `@cell:ENV-14` spec for standalone PostgreSQL with verified private-CA TLS |
 | `redis-tls-acl.spec.ts` | `@cell:ENV-15` spec for queue mode against Redis over TLS with ACL authentication |
 | `redis-cluster.spec.ts` | `@cell:ENV-16` spec for queue mode against a 3-node Redis Cluster |
+| `native-https.spec.ts` | `@cell:ENV-22` spec for native HTTPS serving (`N8N_PROTOCOL=https`, `N8N_SSL_KEY`, `N8N_SSL_CERT`) |
+| `custom-ca-certificates.spec.ts` | `@cell:PLT-02` spec for custom CA certificate trust mounted into `/opt/custom-certificates` |
 | `upgrade-2x-to-3x.spec.ts` | `@cell:PLT-04` spec for standalone SQLite 2.x stable to 3.x nightly upgrade |
 
 ## CI

@@ -20,7 +20,7 @@ import {
 } from '@/features/workflows/canvas/canvas.types';
 import type { INodeUi } from '@/Interface';
 import type { INodeConnections, NodeConnectionType, NodeInputConnections } from 'n8n-workflow';
-import { NodeConnectionTypes } from 'n8n-workflow';
+import { getStronglyConnectedComponents, NodeConnectionTypes } from 'n8n-workflow';
 import { computed, toValue, type MaybeRefOrGetter } from 'vue';
 
 /**
@@ -110,66 +110,6 @@ function getMainOutgoingTargets(connections: INodeConnections): string[] {
 	}
 
 	return targets;
-}
-
-/**
- * Returns every strongly connected component that contains a Main cycle (Tarjan's algorithm).
- */
-function findCyclicStronglyConnectedComponents(
-	nodeNames: string[],
-	getOutgoingConnections: (nodeName: string) => INodeConnections,
-): Array<Set<string>> {
-	let nextIndex = 0;
-	const indexByNode = new Map<string, number>();
-	const onStack = new Set<string>();
-	const stack: string[] = [];
-	const cyclicComponents: Array<Set<string>> = [];
-
-	function strongConnect(nodeName: string): number {
-		const index = nextIndex++;
-		let lowLink = index;
-		indexByNode.set(nodeName, index);
-		const stackIndex = stack.length;
-		stack.push(nodeName);
-		onStack.add(nodeName);
-
-		let hasSelfLoop = false;
-
-		for (const next of getMainOutgoingTargets(getOutgoingConnections(nodeName))) {
-			if (next === nodeName) {
-				hasSelfLoop = true;
-			}
-
-			const nextIndexValue = indexByNode.get(next);
-			if (nextIndexValue === undefined) {
-				lowLink = Math.min(lowLink, strongConnect(next));
-			} else if (onStack.has(next)) {
-				lowLink = Math.min(lowLink, nextIndexValue);
-			}
-		}
-
-		if (lowLink === index) {
-			const component = new Set<string>();
-			for (const member of stack.splice(stackIndex)) {
-				onStack.delete(member);
-				component.add(member);
-			}
-
-			if (component.size > 1 || hasSelfLoop) {
-				cyclicComponents.push(component);
-			}
-		}
-
-		return lowLink;
-	}
-
-	for (const nodeName of nodeNames) {
-		if (!indexByNode.has(nodeName)) {
-			strongConnect(nodeName);
-		}
-	}
-
-	return cyclicComponents;
 }
 
 /**
@@ -350,9 +290,10 @@ export function useNodeDirtiness(workflowDocumentId: MaybeRefOrGetter<WorkflowDo
 
 	const loopEntryNodesByNodeName = computed(() => {
 		const allNodes = workflowDocumentStore.value.allNodes;
-		const cyclicComponents = findCyclicStronglyConnectedComponents(
+		const cyclicComponents = getStronglyConnectedComponents(
 			allNodes.map((node) => node.name),
-			getOutgoingConnections,
+			workflowDocumentStore.value.connectionsBySourceNode,
+			{ connectionType: NodeConnectionTypes.Main, cyclicOnly: true },
 		);
 
 		if (cyclicComponents.length === 0) {

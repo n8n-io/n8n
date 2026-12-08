@@ -11,8 +11,8 @@ import { useSelfHealingStore } from '../self-healing.store';
 import ProjectSelfHealingSection from './ProjectSelfHealingSection.vue';
 
 const { confirm } = vi.hoisted(() => ({ confirm: vi.fn() }));
-vi.mock('@n8n/design-system', async (importOriginal) => ({
-	...(await importOriginal<typeof import('@n8n/design-system')>()),
+vi.mock('@n8n/design-system/legacy', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@n8n/design-system/legacy')>()),
 	useMessage: () => ({ confirm }),
 }));
 

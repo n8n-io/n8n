@@ -19,6 +19,7 @@ import {
 	type AgentToolGuardrailConfig,
 	type SkillDetail,
 	type SkillListItem,
+	type SkillTelemetryContext,
 	type SkillVersionDetail,
 } from '@n8n/api-types';
 import { ResponseError } from '@n8n/rest-api-client';
@@ -86,6 +87,11 @@ function setup(
 ) {
 	setActivePinia(createTestingPinia({ stubActions: false }));
 	const uiStore = useUIStore();
+
+	// Tool guardrails ride the approvals module: on by default so the wiring
+	// tests exercise it. Individual tests stub the module check for the
+	// off-case, before the gate computed's first read.
+	vi.spyOn(useSettingsStore(), 'isAgentModuleActive').mockReturnValue(true);
 
 	const localConfig = ref<AgentJsonConfig | null>(makeConfig());
 	const scheduleConfigUpdate = vi.fn();
@@ -289,6 +295,35 @@ describe('useAgentCapabilitiesActions — tools modal host seam', () => {
 		});
 	});
 
+	it('withholds the guardrails wiring while the approvals module is off', () => {
+		const { uiStore, actions, localConfig } = setup();
+		// The gate computed has no reactive deps while the action is mocked,
+		// so the stub must be in place before the first read.
+		vi.spyOn(useSettingsStore(), 'isAgentModuleActive').mockReturnValue(false);
+		const nodeTool = {
+			type: 'node',
+			name: 'HTTP Request',
+			node: {
+				nodeType: 'n8n-nodes-base.httpRequest',
+				nodeTypeVersion: 4.2,
+				nodeParameters: { url: 'https://api.example.com' },
+			},
+		} as AgentJsonToolConfig;
+		localConfig.value = makeConfig({ tools: [nodeTool] });
+
+		actions.onOpenAddToolModal();
+		expect(
+			(uiStore.modalsById[AGENT_TOOLS_MODAL_KEY].data as unknown as { guardrails?: unknown })
+				.guardrails,
+		).toBeUndefined();
+
+		actions.onOpenToolFromList({ kind: 'tool', toolType: 'node', id: 'HTTP Request' });
+		expect(
+			(uiStore.modalsById[AGENT_TOOL_CONFIG_MODAL_KEY].data as unknown as { guardrails?: unknown })
+				.guardrails,
+		).toBeUndefined();
+	});
+
 	it('withholds the guardrail review context while the human-review module is off', () => {
 		const { uiStore, actions } = setup();
 		// The gate computed has no reactive deps while the action is mocked,
@@ -325,6 +360,7 @@ describe('useAgentCapabilitiesActions — tools modal host seam', () => {
 		const hostId = ref('inline:node-1');
 		setActivePinia(createTestingPinia({ stubActions: false }));
 		const uiStore = useUIStore();
+		vi.spyOn(useSettingsStore(), 'isAgentModuleActive').mockReturnValue(true);
 		const scheduleConfigUpdate = vi.fn();
 
 		const actions = useAgentCapabilitiesActions({
@@ -427,6 +463,7 @@ describe('useAgentCapabilitiesActions — tools modal host seam', () => {
 	it('gives inline agents no guardrails wiring: their config carries no guardrails', () => {
 		setActivePinia(createTestingPinia({ stubActions: false }));
 		const uiStore = useUIStore();
+		vi.spyOn(useSettingsStore(), 'isAgentModuleActive').mockReturnValue(true);
 
 		const actions = useAgentCapabilitiesActions({
 			localConfig: ref<AgentJsonConfig | null>(makeConfig()),
@@ -666,6 +703,7 @@ type SkillModalData = {
 		skill: AgentSkill;
 		availableTo?: 'project' | 'instance';
 		method?: 'manual' | 'upload';
+		telemetry?: SkillTelemetryContext;
 	}) => unknown;
 	onAttach?: (skill: SkillListItem) => Promise<void>;
 	onRemove?: (skillId: string) => void;
@@ -1217,6 +1255,20 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 		expect(showErrorSpy).not.toHaveBeenCalled();
 	});
 
+	it('returns the created skill id to the modal', async () => {
+		vi.mocked(createAgentSkill).mockResolvedValue({
+			id: 'skill_new',
+			skill: sqlHelper,
+			skillHash: 'hash-new',
+			versionId: 'v2',
+		});
+		const { modalData } = setupHub();
+
+		const result = await modalData.onConfirm({ skill: sqlHelper, availableTo: 'project' });
+
+		expect(result).toEqual({ saved: true, skillId: 'skill_new' });
+	});
+
 	it('keeps the modal open and reports any other failed create', async () => {
 		const error = new Error('Network down');
 		vi.mocked(createAgentSkill).mockRejectedValue(error);
@@ -1317,7 +1369,12 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 			});
 			const { modalData } = setupHub();
 
-			modalData.onConfirm({ skill: sqlHelper, availableTo, method: 'upload' });
+			const telemetry = {
+				navigation_source: 'agent_picker' as const,
+				flow_id: 'b23b6134-b7a7-4912-a635-6d38cbbe0ae8',
+				add_entry_point: 'agent_picker' as const,
+			};
+			modalData.onConfirm({ skill: sqlHelper, availableTo, method: 'upload', telemetry });
 			await flushPromises();
 
 			expect(createAgentSkill).toHaveBeenCalledWith(
@@ -1327,6 +1384,7 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 				sqlHelper,
 				availableTo,
 				'upload',
+				telemetry,
 			);
 		},
 	);

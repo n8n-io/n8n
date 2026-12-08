@@ -321,7 +321,7 @@ describe('LogStreamingEventRelay', () => {
 					tags: 1,
 				},
 				// Telemetry-only; must not appear in the audit payload below.
-				credentialExportPolicy: 'expression-values-only',
+				credentialExportPolicy: 'expressions-and-settings',
 				includeArchived: false,
 			};
 
@@ -2437,6 +2437,7 @@ describe('LogStreamingEventRelay', () => {
 				userEmail: 'user@example.com',
 				authenticationMethod: 'email',
 				reason: 'Invalid password',
+				reasonCode: 'wrong_credentials',
 			};
 
 			eventService.emit('user-login-failed', event);
@@ -2447,6 +2448,7 @@ describe('LogStreamingEventRelay', () => {
 					userEmail: 'user@example.com',
 					authenticationMethod: 'email',
 					reason: 'Invalid password',
+					reasonCode: 'wrong_credentials',
 				},
 			});
 		});
@@ -2476,6 +2478,99 @@ describe('LogStreamingEventRelay', () => {
 					globalRole: 'global:member',
 					authenticationMethod: 'saml',
 					_assertedEmail: 'asserted@example.com',
+				},
+			});
+		});
+
+		it('should log on `auth-request-rejected` event with the user the credential resolved to', () => {
+			const event: RelayEventMap['auth-request-rejected'] = {
+				user: {
+					id: 'user505',
+					email: 'member@example.com',
+					firstName: 'Mia',
+					lastName: 'Member',
+					role: { slug: 'global:member' },
+				},
+				apiKeyId: 'key-1',
+				method: 'GET',
+				endpoint: '/v1/workflows/:id',
+				reason: 'scope',
+				statusCode: 403,
+			};
+
+			eventService.emit('auth-request-rejected', event);
+
+			expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+				eventName: 'n8n.audit.auth.request.rejected',
+				payload: {
+					userId: 'user505',
+					_email: 'member@example.com',
+					_firstName: 'Mia',
+					_lastName: 'Member',
+					globalRole: 'global:member',
+					apiKeyId: 'key-1',
+					method: 'GET',
+					endpoint: '/v1/workflows/:id',
+					reason: 'scope',
+					statusCode: 403,
+				},
+			});
+		});
+
+		it('should read the user fields when the gate only had the user id', async () => {
+			userRepository.findByIdWithRole.mockResolvedValue(
+				mock<Person>({
+					id: 'user505',
+					email: 'member@example.com',
+					firstName: 'Mia',
+					lastName: 'Member',
+					role: { slug: 'global:member' },
+				}),
+			);
+
+			eventService.emit('auth-request-rejected', {
+				user: { id: 'user505' },
+				method: 'GET',
+				endpoint: '/rest/settings',
+				reason: 'session_expired',
+				statusCode: 401,
+			});
+
+			await vi.waitFor(() =>
+				expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+					eventName: 'n8n.audit.auth.request.rejected',
+					payload: {
+						userId: 'user505',
+						_email: 'member@example.com',
+						_firstName: 'Mia',
+						_lastName: 'Member',
+						globalRole: 'global:member',
+						method: 'GET',
+						endpoint: '/rest/settings',
+						reason: 'session_expired',
+						statusCode: 401,
+					},
+				}),
+			);
+			expect(userRepository.findByIdWithRole).toHaveBeenCalledWith('user505');
+		});
+
+		it('should log on `auth-request-rejected` event without a user', () => {
+			eventService.emit('auth-request-rejected', {
+				method: 'POST',
+				endpoint: '/v1/workflows',
+				reason: 'api_key_invalid',
+				statusCode: 401,
+			});
+
+			expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+				eventName: 'n8n.audit.auth.request.rejected',
+				payload: {
+					userId: null,
+					method: 'POST',
+					endpoint: '/v1/workflows',
+					reason: 'api_key_invalid',
+					statusCode: 401,
 				},
 			});
 		});
@@ -5134,6 +5229,17 @@ describe('LogStreamingEventRelay', () => {
 					payload: { updatedBy: 'sa-1', kind: 'node', policyId: 'policy-1', before: policy },
 				},
 				{
+					event: 'node-type-policy-scope-deleted',
+					auditName: 'n8n.audit.node-type-policy.scope.deleted',
+					payload: {
+						updatedBy: 'sa-1',
+						kind: 'node',
+						projectId: 'project-1',
+						scopeId: 'scope-1',
+						before: { defaultAction: 'deny', ...attachments },
+					},
+				},
+				{
 					event: 'node-type-policy-attachments-updated',
 					auditName: 'n8n.audit.node-type-policy.attachments.updated',
 					payload: {
@@ -5146,6 +5252,35 @@ describe('LogStreamingEventRelay', () => {
 					},
 				},
 			]);
+
+			it('should send the scope, its default action and its attachments on `node-type-policy-scope-deleted`', () => {
+				eventService.emit('node-type-policy-scope-deleted', {
+					updatedBy: 'user-1',
+					kind: 'node-types',
+					projectId: 'project-1',
+					scopeId: 'scope-1',
+					before: {
+						defaultAction: 'deny',
+						version: 3,
+						attachments: [{ policyId: 'policy-1', rules: [], priority: 0, isFloor: false }],
+					},
+				});
+
+				expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+					eventName: 'n8n.audit.node-type-policy.scope.deleted',
+					payload: {
+						updatedBy: 'user-1',
+						kind: 'node-types',
+						projectId: 'project-1',
+						scopeId: 'scope-1',
+						before: {
+							defaultAction: 'deny',
+							version: 3,
+							attachments: [{ policyId: 'policy-1', rules: [], priority: 0, isFloor: false }],
+						},
+					},
+				});
+			});
 		});
 
 		describe('execution limits', () => {
@@ -5232,7 +5367,7 @@ describe('LogStreamingEventRelay', () => {
 							variables: 0,
 							tags: 0,
 						},
-						credentialExportPolicy: 'expression-values-only',
+						credentialExportPolicy: 'expressions-and-settings',
 						includeArchived: false,
 					},
 				},

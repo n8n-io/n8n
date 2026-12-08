@@ -1,6 +1,6 @@
 {
   "name": "@n8n/imap",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "scripts": {
     "clean": "rimraf dist .turbo",
     "dev": "pnpm watch",
@@ -28,6 +28,7 @@
     "libmime": "5.4.2"
   },
   "devDependencies": {
+    "@n8n/eslint-config": "workspace:*",
     "@n8n/oxlint-config": "workspace:*",
     "@n8n/typescript-config": "workspace:*",
     "@n8n/vitest-config": "workspace:*",

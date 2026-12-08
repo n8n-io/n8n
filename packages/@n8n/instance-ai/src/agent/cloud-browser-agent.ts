@@ -15,6 +15,7 @@ import { Agent, Tool, type AgentDbMessage, type ExecutionOptions } from '@n8n/ag
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 
+import { applyAgentOutputLimit } from './apply-agent-output-limit';
 import { UNTRUSTED_CONTENT_DOCTRINE } from './shared-prompts';
 import { CLOUD_BROWSER_SUMMARY_MAX_LENGTH } from '../constants/cloud-browser';
 import { MAX_STEPS } from '../constants/max-steps';
@@ -147,6 +148,8 @@ You can get the user to sign in. When a site needs a login, call ${REQUEST_USER_
 - A site that needs its own sign-in needs its own session. Call browser_start_session again. It closes the current browser, so pages and sign-ins from before are gone.
 - The user can keep a login only for the site the session was opened on. When the task moves to another site that needs a sign-in, call browser_start_session with that site's URL first, then ask the user to sign in there.
 - browser_start_session returns \`browserLocation.regionCountry\`, the country the browser runs in, and \`browserLocation.proxyCountry\` when the session uses a proxy. Sites see the browser in the proxy country when there is one, otherwise in the region country. Prices, currency, language and search results can follow that country. When the goal needs another country, start a new session with proxyCountry. When you report prices or other local results, say which country they are for.
+- When browser_start_session returns \`savedLoginProfile\`, the session uses the user's saved login for \`savedLoginProfile.domain\`, so you may already be signed in. A session with a saved login always runs where the login was saved, so \`browserLocation\` can differ from the proxyCountry you asked for.
+- A saved login can expire. If the site still shows you as signed out or asks you to sign in, call ${REQUEST_USER_ACTION_TOOL_ID} with isLoginRequest true and a reason that says the saved login has expired.
 - When a site opens a new window, such as a sign-in popup, your browser tools move to it. Do not open its URL in another window. When it closes, the tools return to the previous window.
 - Do only what the goal asks. Do not submit forms, buy, send, delete or change settings unless the goal asks for it.
 
@@ -232,6 +235,8 @@ export interface RunCloudBrowserAgentOptions {
 	/** Hands the task's browser to the user, for `browser_request_user_action`. */
 	userActionHost: CloudBrowserUserActionHost;
 	modelId: ModelConfig;
+	/** Output token limit of each model call (`N8N_INSTANCE_AI_MAX_OUTPUT_TOKENS`). Zero is automatic. */
+	maxOutputTokens?: number;
 	threadId: string;
 	/** The orchestrator run that started the task. Events carry it, so the UI shows them under that turn. */
 	runId: string;
@@ -295,6 +300,7 @@ export async function runCloudBrowserAgent(
 		.tool(toolRegistryValues(tracedTools))
 		// The task waits for the user in this process, so its checkpoints stay in memory too.
 		.checkpoint('memory');
+	applyAgentOutputLimit(agent, options.modelId, options.maxOutputTokens);
 
 	const telemetry = tracing?.getTelemetry?.({
 		agentRole: CLOUD_BROWSER_AGENT_ROLE,

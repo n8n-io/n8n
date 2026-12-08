@@ -18,6 +18,7 @@ import type {
 	InstanceAiCloudBrowserLiveViewResponse,
 	InstanceAiCloudBrowserLoginToSaveResponse,
 	InstanceAiCloudBrowserReturnControlResponse,
+	InstanceAiSavedLoginsResponse,
 	InstanceAiEvent,
 	AssistantThreadTabsResponse,
 } from '@n8n/api-types';
@@ -690,12 +691,7 @@ export class InstanceAiController {
 	): Promise<InstanceAiCloudBrowserLoginToSaveResponse> {
 		this.requireInstanceAiEnabled();
 		await this.assertThreadAccess(req.user.id, threadId);
-		const domain = await this.cloudBrowserService.getLoginDomainToSave(
-			req.user.id,
-			threadId,
-			taskId,
-		);
-		return domain ? { domain } : {};
+		return await this.cloudBrowserService.getLoginToSave(req.user.id, threadId, taskId);
 	}
 
 	/** The user gives control of a cloud browser task's browser back to its agent. */
@@ -723,6 +719,27 @@ export class InstanceAiController {
 		} satisfies InstanceAiCloudBrowserReturnControlResponse;
 	}
 
+	/** The user's saved cloud browser logins, for the personal settings. */
+	@Get('/cloud-browser/saved-logins')
+	@GlobalScope('instanceAi:message')
+	async listSavedLogins(req: AuthenticatedRequest): Promise<InstanceAiSavedLoginsResponse> {
+		this.requireInstanceAiEnabled();
+		return { savedLogins: await this.cloudBrowserService.listSavedLogins(req.user.id) };
+	}
+
+	/** Deletes one of the user's saved cloud browser logins. */
+	@Delete('/cloud-browser/saved-logins/:savedLoginId')
+	@GlobalScope('instanceAi:message')
+	async deleteSavedLogin(
+		req: AuthenticatedRequest,
+		_res: Response,
+		@Param('savedLoginId') savedLoginId: string,
+	) {
+		this.requireInstanceAiEnabled();
+		await this.cloudBrowserService.deleteSavedLogin(req.user.id, savedLoginId);
+		return { ok: true };
+	}
+
 	@Post('/chat/:threadId/tasks/:taskId/correct')
 	@GlobalScope('instanceAi:message')
 	async correctTask(
@@ -735,6 +752,7 @@ export class InstanceAiController {
 		this.requireInstanceAiEnabled();
 		await this.assertThreadAccess(req.user.id, threadId);
 		await this.instanceAiService.routeCorrectionToTask(threadId, taskId, payload.message);
+		this.instanceAiService.recordMessage(req.user.id, threadId);
 		return { ok: true };
 	}
 

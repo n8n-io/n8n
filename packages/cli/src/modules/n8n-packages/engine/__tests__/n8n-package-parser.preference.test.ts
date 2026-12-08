@@ -46,6 +46,7 @@ it('derives project ownership from the project layout', async () => {
 
 it.each([
 	['instance', 'projects/team/preferences/rule'],
+	['user', 'projects/team/preferences/rule'],
 	['project', 'preferences/rule'],
 	['project', 'projects/team/preferences/nested/rule'],
 	['project', 'projects/other/preferences/rule'],
@@ -71,9 +72,16 @@ it('rejects a payload identity that differs from the manifest', async () => {
 	).rejects.toThrow('ID');
 });
 
-it('rejects personal scope and imported local metadata', async () => {
+it('reads personal Preferences at the package root', async () => {
+	const preference = { id, scope: 'user', content: 'Rule' };
+	await expect(parser.getPreferences(reader('preferences/rule', preference))).resolves.toEqual([
+		preference,
+	]);
+});
+
+it('rejects imported local metadata', async () => {
 	for (const data of [
-		{ id, scope: 'user', content: 'Rule' },
+		{ id, scope: 'user', content: 'Rule', userId: 'source-user' },
 		{ id, scope: 'instance', content: 'Rule', createdById: 'source-user' },
 	]) {
 		await expect(parser.getPreferences(reader('preferences/rule', data))).rejects.toThrow(

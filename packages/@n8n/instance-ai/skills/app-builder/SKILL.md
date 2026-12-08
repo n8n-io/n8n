@@ -235,3 +235,8 @@ app in a team project, the user adds them to that project. A personal project
 cannot have other members, so only its owner and the instance owners and admins
 can open its apps. To share such an app, build it in a team project. An app
 cannot be open to the whole instance.
+
+`create_app`, `get_app` and `list_apps` return `url`, the address of the app.
+Use it when a workflow, an agent or a message must link to the app. The link
+works only after the user publishes the app, so tell the user to publish it.
+If the user changes the namespace, the address changes and old links break.

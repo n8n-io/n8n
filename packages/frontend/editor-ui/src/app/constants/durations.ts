@@ -12,6 +12,9 @@ export const CANVAS_EXECUTION_DATA_THROTTLE_DURATION = 500;
  */
 export const CANVAS_GROUP_HEADER_TOGGLE_SUPPRESS_DURATION = 250;
 
+/** Duration of the canvas pan that brings selected nodes into view */
+export const CANVAS_PAN_INTO_VIEW_DURATION = 200;
+
 export const EXPRESSION_EDITOR_PARSER_TIMEOUT = 15_000; // ms
 
 export const CLOUD_TRIAL_CHECK_INTERVAL = 5000;

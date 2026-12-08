@@ -204,6 +204,95 @@ it('maps loose project Preferences to the requested destination project', async 
 	});
 });
 
+it('transfers personal-project Preferences to a selected personal project', async () => {
+	const sourceProject = await getPersonalProject(owner);
+	const destinationProject = await getPersonalProject(member);
+	const row = await preferences.create(
+		owner,
+		{ scope: 'project', projectId: sourceProject.id, content: 'Personal project rule' },
+		'ui',
+	);
+	const exported = await service.exportPackage({ user: owner, preferenceIds: [row.id] });
+	const buffer = await streamToBuffer(exported.stream);
+	const files = await unpackTar(buffer);
+	const manifestFile = files.find(({ name }) => name === 'manifest.json')!;
+	expect(JSON.parse(manifestFile.content.toString())).toMatchObject({ packageFormatVersion: '2' });
+	const file = files.find(({ name }) => name.endsWith('/preference.json'))!;
+	expect(JSON.parse(file.content.toString())).toEqual({
+		id: row.id,
+		scope: 'project',
+		content: row.content,
+	});
+	await repository.delete({ id: row.id });
+	Container.get(InstanceWriteAccessService).setReadOnly(true);
+	const options = { user: member, projectId: destinationProject.id };
+	const request = importPackageRequest({
+		...options,
+		packageBuffer: buffer,
+	});
+	const result = await service.importPackage(request);
+	expect(result.preferences).toEqual([
+		{ id: row.id, scope: 'project', projectId: destinationProject.id, status: 'created' },
+	]);
+	expect(await repository.findOneByOrFail({ id: row.id })).toMatchObject({
+		projectId: destinationProject.id,
+		userId: null,
+		createdById: member.id,
+	});
+	expect((await service.importPackage(request)).counts.preferences?.skipped).toBe(1);
+	const changed = [{ id: row.id, scope: 'project', content: 'Changed rule' }];
+	await expect(importItems(changed, options)).rejects.toThrow('Import blocked');
+	expect(
+		(await importItems(changed, { ...options, preferenceConflictPolicy: 'replace' })).counts
+			.preferences?.updated,
+	).toBe(1);
+	const removed = await importItems([], { ...options, deletedPreferenceIds: [row.id] });
+	expect(removed.counts.preferences?.removed).toBe(1);
+	expect(await repository.existsBy({ id: row.id })).toBe(false);
+});
+
+it('includes personal-project Preferences in project exports', async () => {
+	const project = await getPersonalProject(member);
+	const row = await preferences.create(
+		member,
+		{ scope: 'project', projectId: project.id, content: 'Project rule' },
+		'ui',
+	);
+	const exported = await service.exportPackage({
+		user: member,
+		projectIds: [project.id],
+		includePreferences: true,
+	});
+	expect(exported.counts.preferences).toBe(1);
+	const files = await unpackTar(await streamToBuffer(exported.stream));
+	const file = files.find(({ name }) => name.endsWith('/preference.json'))!;
+	expect(file.name).toMatch(/^projects\/.*\/preferences\//);
+	expect(JSON.parse(file.content.toString())).toEqual({
+		id: row.id,
+		scope: 'project',
+		content: row.content,
+	});
+});
+
+it('requires access to the personal project for Preference transfers', async () => {
+	const project = await getPersonalProject(owner);
+	const row = await preferences.create(
+		owner,
+		{ scope: 'project', projectId: project.id, content: 'Project rule' },
+		'ui',
+	);
+	await expect(service.exportPackage({ user: member, preferenceIds: [row.id] })).rejects.toThrow(
+		'not found',
+	);
+	await expect(
+		importItems([{ id: randomUUID(), scope: 'project', content: 'New rule' }], {
+			user: member,
+			projectId: project.id,
+		}),
+	).rejects.toThrow('Import blocked');
+	expect(await repository.count()).toBe(1);
+});
+
 it('imports instance Preferences without workflow API key scopes and skips an identical repeat', async () => {
 	const id = randomUUID();
 	const items = [{ id, scope: 'instance', content: 'Use short steps' }];
@@ -264,22 +353,27 @@ it('imports only explicitly selected Preferences and removes only selected desti
 	);
 });
 
-it('validates the final batch after selected removals at the scope limit', async () => {
-	const rows = [];
-	for (let i = 0; i < 50; i++)
-		rows.push(
-			await preferences.create(owner, { scope: 'instance', content: `Existing ${i}` }, 'ui'),
+it.each(['instance', 'user', 'project'] as const)(
+	'validates the final %s batch after selected removals at the scope limit',
+	async (scope) => {
+		const projectId = scope === 'project' ? (await getPersonalProject(owner)).id : undefined;
+		const rows = [];
+		for (let i = 0; i < 50; i++)
+			rows.push(
+				await preferences.create(owner, { scope, projectId, content: `Existing ${i}` }, 'ui'),
+			);
+		const id = randomUUID();
+		await expect(importItems([{ id, scope, content: 'New' }], { projectId })).rejects.toThrow(
+			'Import blocked',
 		);
-	const id = randomUUID();
-	await expect(importItems([{ id, scope: 'instance', content: 'New' }])).rejects.toThrow(
-		'Import blocked',
-	);
-	await importItems([{ id, scope: 'instance', content: 'New' }], {
-		deletedPreferenceIds: [rows[0].id],
-	});
-	expect(await repository.count()).toBe(50);
-	expect(await repository.existsBy({ id: rows[0].id })).toBe(false);
-});
+		await importItems([{ id, scope, content: 'New' }], {
+			projectId,
+			deletedPreferenceIds: [rows[0].id],
+		});
+		expect(await repository.count()).toBe(50);
+		expect(await repository.existsBy({ id: rows[0].id })).toBe(false);
+	},
+);
 
 it.each(['', '  ', 'x'.repeat(2001)])(
 	'rejects invalid content before any rows are written',
@@ -352,10 +446,10 @@ it.each([
 	['the unreleased format 3', { packageFormatVersion: '3' }],
 	['an unknown format 2 field', { unknownEntities: [] }],
 	[
-		'an explicit Skill selection',
+		'a Skill selection absent from the package',
 		{
 			skills: [{ id: 'skill-1', name: 'Skill', target: 'skills/skill-1' }],
-			selectedSkillIds: ['skill-1'],
+			selectedSkillIds: ['missing-skill'],
 		},
 	],
 ])('rejects %s before writing', async (_, manifest) => {
@@ -421,11 +515,163 @@ it('preserves destination rows when unavailable or the collection is absent', as
 	expect(await repository.count()).toBe(1);
 });
 
-it('does not export personal Preferences', async () => {
+it('round-trips personal Preferences to the importing user and supports repeat imports', async () => {
 	const row = await preferences.create(owner, { scope: 'user', content: 'Personal' }, 'ui');
-	await expect(service.exportPackage({ user: owner, preferenceIds: [row.id] })).rejects.toThrow(
-		'Personal',
+	const exported = await service.exportPackage({ user: owner, preferenceIds: [row.id] });
+	const buffer = await streamToBuffer(exported.stream);
+	const files = await unpackTar(buffer);
+	const manifestFile = files.find(({ name }) => name === 'manifest.json')!;
+	expect(JSON.parse(manifestFile.content.toString())).toMatchObject({ packageFormatVersion: '2' });
+	const file = files.find(({ name }) => name.endsWith('/preference.json'))!;
+	expect(JSON.parse(file.content.toString())).toEqual({
+		id: row.id,
+		scope: 'user',
+		content: row.content,
+	});
+	await repository.delete({ id: row.id });
+	const request = importPackageRequest({ user: member, packageBuffer: buffer });
+	const created = await service.importPackage(request);
+	expect(created.preferences).toEqual([{ id: row.id, scope: 'user', status: 'created' }]);
+	expect(await repository.findOneByOrFail({ id: row.id })).toMatchObject({
+		userId: member.id,
+		projectId: null,
+		createdById: member.id,
+		source: 'import',
+	});
+	const repeated = await service.importPackage(request);
+	expect(repeated.counts.preferences?.skipped).toBe(1);
+	expect(repeated.preferences).toEqual([{ id: row.id, scope: 'user', status: 'skipped' }]);
+	const changed = [{ id: row.id, scope: 'user', content: 'Changed personal' }];
+	await expect(importItems(changed, { user: member })).rejects.toThrow('Import blocked');
+	const replaced = await importItems(changed, {
+		user: member,
+		preferenceConflictPolicy: 'replace',
+	});
+	expect(replaced.preferences).toEqual([{ id: row.id, scope: 'user', status: 'updated' }]);
+	expect(await repository.findOneByOrFail({ id: row.id })).toMatchObject({
+		userId: member.id,
+		content: 'Changed personal',
+	});
+});
+
+describe.each(['user', 'project'] as const)('import lookup for %s Preferences', (scope) => {
+	it.each(['fail', 'skip', 'replace'] as const)(
+		'requires read access before applying the %s policy',
+		async (preferenceConflictPolicy) => {
+			const project = await createTeamProject('Import target', owner);
+			const row = await preferences.create(
+				owner,
+				{
+					scope,
+					content: 'Existing rule',
+					...(scope === 'project' ? { projectId: project.id } : {}),
+				},
+				'ui',
+			);
+			for (const content of [row.content, 'Changed rule']) {
+				await expect(
+					importItems([{ id: row.id, scope, content }], {
+						user: member,
+						projectId: project.id,
+						preferenceConflictPolicy,
+					}),
+				).rejects.toMatchObject({
+					httpStatusCode: 422,
+					meta: {
+						issues: [
+							{
+								type: 'preference-conflict',
+								kind: 'forbidden',
+								message: `Preference with id ${row.id} not found`,
+							},
+						],
+					},
+				});
+			}
+			expect(await repository.findOneByOrFail({ id: row.id })).toMatchObject({
+				content: row.content,
+				userId: row.userId,
+				projectId: row.projectId,
+			});
+		},
 	);
+});
+
+it('keeps personal Preferences out of automatic project exports', async () => {
+	const project = await createTeamProject('Shared export', owner);
+	await preferences.create(owner, { scope: 'user', content: 'Personal' }, 'ui');
+	const exported = await service.exportPackage({
+		user: owner,
+		projectIds: [project.id],
+		includePreferences: true,
+	});
+	expect(exported.counts.preferences).toBe(0);
+});
+
+it('keeps another user’s personal Preferences with their owner', async () => {
+	const row = await preferences.create(member, { scope: 'user', content: 'Member rule' }, 'ui');
+	await expect(service.exportPackage({ user: owner, preferenceIds: [row.id] })).rejects.toThrow(
+		'only your own personal Preferences',
+	);
+	await expect(
+		importItems([{ id: row.id, scope: 'user', content: 'Changed' }], {
+			preferenceConflictPolicy: 'replace',
+		}),
+	).rejects.toThrow('Import blocked');
+	await expect(importItems([], { deletedPreferenceIds: [row.id] })).rejects.toThrow(
+		'cannot be removed',
+	);
+	expect(await repository.findOneByOrFail({ id: row.id })).toMatchObject({
+		userId: member.id,
+		content: 'Member rule',
+	});
+});
+
+it('allows personal imports and removals in a protected environment', async () => {
+	Container.get(InstanceWriteAccessService).setReadOnly(true);
+	const id = randomUUID();
+	await importItems([{ id, scope: 'user', content: 'Personal' }], { user: member });
+	const removed = await importItems([], { user: member, deletedPreferenceIds: [id] });
+	expect(removed.preferences).toEqual([{ id, scope: 'user', status: 'deleted' }]);
+	expect(await repository.existsBy({ id })).toBe(false);
+});
+
+it('checks personal duplicates in the importing user’s scope', async () => {
+	await preferences.create(owner, { scope: 'user', content: 'Same text' }, 'ui');
+	await importItems([{ id: randomUUID(), scope: 'user', content: 'Same text' }], { user: member });
+	await expect(
+		importItems([{ id: randomUUID(), scope: 'user', content: 'Same text' }], { user: member }),
+	).rejects.toThrow('Import blocked');
+	expect(await repository.count()).toBe(2);
+});
+
+it('keeps a personal import plan bound to its destination user and saved version', async () => {
+	const row = await preferences.create(member, { scope: 'user', content: 'Original' }, 'ui');
+	const plan = await planItems([{ id: row.id, scope: 'user', content: 'Replacement' }], {
+		user: member,
+		preferenceConflictPolicy: 'replace',
+	});
+	await expect(preferences.applySharedChanges(owner, plan)).rejects.toThrow(
+		'only your own personal Preferences',
+	);
+	await preferences.update(member, row.id, { content: 'Newer edit' });
+	await expect(preferences.applySharedChanges(member, plan)).rejects.toThrow('changed');
+	expect((await repository.findOneByOrFail({ id: row.id })).content).toBe('Newer edit');
+});
+
+it('keeps personal Preferences out of Promotions plans', async () => {
+	const { buffer } = await bundle(
+		[{ id: randomUUID(), scope: 'user', content: 'Personal' }],
+		'new-project',
+	);
+	await expect(
+		service.planPackage(
+			importPackageRequest({ user: owner, packageBuffer: buffer }),
+			new TarPackageReader(buffer, Container.get(PackageImportConfig)),
+			'check',
+		),
+	).rejects.toThrow('cannot be promoted');
+	expect(await repository.count()).toBe(0);
 });
 
 it('repeats explicit removal without removing unrelated rows', async () => {
@@ -496,7 +742,7 @@ it.each(['update', 'delete'] as const)(
 		try {
 			await expect(preferences.applySharedChanges(owner, plan)).rejects.toMatchObject({
 				cause: { meta: { reason: 'stale' } },
-				completed: [{ id: firstId, scope: 'instance', status: 'create' }],
+				completed: [{ id: firstId, scope: 'instance', status: 'created' }],
 				preferenceId: lastId,
 			});
 			expect(insert).toHaveBeenCalledOnce();
@@ -529,7 +775,7 @@ it('reports the saved outcomes and counts when a later Preference write conflict
 			httpStatusCode: 409,
 			meta: {
 				issues: [{ type: 'preference-conflict', kind: 'conflict', preferenceId: secondId }],
-				preferences: [{ id: firstId, scope: 'instance', status: 'create' }],
+				preferences: [{ id: firstId, scope: 'instance', status: 'created' }],
 				counts: { preferences: { created: 1, updated: 0, removed: 0, skipped: 0 } },
 			},
 		});
@@ -627,7 +873,7 @@ it('requires project Preference access for a Preference-only import', async () =
 		apiKeyScopes: ['aiPreference:import', 'aiPreference:create'],
 	});
 	expect(result.preferences).toEqual([
-		{ id, scope: 'project', projectId: project.id, status: 'create' },
+		{ id, scope: 'project', projectId: project.id, status: 'created' },
 	]);
 });
 
@@ -840,7 +1086,7 @@ it.each([false, true])(
 				httpStatusCode: 403,
 				cause: failure,
 				meta: {
-					preferences: [{ id, scope: 'instance', status: 'create' }],
+					preferences: [{ id, scope: 'instance', status: 'created' }],
 					counts: { preferences: { created: 1, updated: 0, removed: 0, skipped: 0 } },
 				},
 			});

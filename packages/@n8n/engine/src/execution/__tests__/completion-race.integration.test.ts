@@ -14,6 +14,7 @@ import {
 import type { OrchestrationMessage, StepMessage, WorkQueuePublisher } from '../../queue';
 import { noopExecutionResponseSender } from '../../response-channel';
 import type { CancelExecutionService } from '../cancel-execution.service';
+import type { ErrorWorkflowStarter } from '../error-workflow-starter';
 import { stepKeyId, type StepSlots } from '../execution.types';
 import { StepSettledHandler } from '../step-settled-handler';
 
@@ -79,6 +80,7 @@ async function setup(dataSource: DataSource, graph: WorkflowGraph, queued: strin
 		noopExecutionResponseSender,
 		{ cancelSubExecutions: vi.fn() } as unknown as CancelExecutionService,
 		{ error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
+		{ startAfterFailure: vi.fn() } as unknown as ErrorWorkflowStarter,
 	);
 	const executionId = generateId();
 
@@ -114,7 +116,7 @@ async function setup(dataSource: DataSource, graph: WorkflowGraph, queued: strin
 		async complete(nodeId: string, { iteration = 0, outputs = items } = {}) {
 			const id = await stepId(nodeId, iteration);
 			expect(await stepStore.claimStep(id)).not.toBeNull();
-			expect(await stepStore.completeStep(id, outputs, null)).toBe(true);
+			expect(await stepStore.completeStep(id, 1, outputs, null)).toBe(true);
 		},
 		async settle(nodeId: string, iteration = 0) {
 			const id = await stepId(nodeId, iteration);

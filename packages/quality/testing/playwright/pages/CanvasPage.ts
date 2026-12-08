@@ -253,8 +253,19 @@ export class CanvasPage extends BasePage {
 	}
 
 	async setWorkflowName(name: string): Promise<void> {
-		await this.clickByTestId('inline-edit-preview');
-		await this.fillByTestId('inline-edit-input', name);
+		// A folder page already shows an inline edit for the folder name.
+		// A page-level preview click renames that folder.
+		// The workflow name input then stays hidden.
+		const nameField = this.page.getByTestId('workflow-name-input');
+		const input = nameField.getByTestId('inline-edit-input');
+		// A workflow id change cancels edit mode. Open the field again until the input stays visible.
+		await expect(async () => {
+			if (!(await input.isVisible())) {
+				await nameField.getByTestId('inline-edit-preview').click({ timeout: 2_000 });
+			}
+			await expect(input).toBeVisible({ timeout: 1_000 });
+		}).toPass({ timeout: 20_000 });
+		await input.fill(name);
 	}
 
 	async saveNewWorkflow(name = 'Test Workflow'): Promise<void> {
@@ -262,7 +273,10 @@ export class CanvasPage extends BasePage {
 		await this.waitForCanvasReady();
 		const saved = this.waitForSaveWorkflowCompleted();
 		await this.setWorkflowName(name);
-		await this.page.getByTestId('inline-edit-input').press('Enter');
+		await this.page
+			.getByTestId('workflow-name-input')
+			.getByTestId('inline-edit-input')
+			.press('Enter');
 		await saved;
 	}
 

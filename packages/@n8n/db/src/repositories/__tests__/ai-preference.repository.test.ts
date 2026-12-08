@@ -51,13 +51,33 @@ describe('AiPreferenceRepository', () => {
 			manager.find.mockResolvedValueOnce(rows);
 			const ctx = { trx: new TypeOrmTransaction(manager) };
 
-			await expect(repository.findByIdsWithRelations(['first', 'second'], ctx)).resolves.toBe(rows);
+			await expect(repository.findByIdsWithRelations(['first', 'second'], ctx)).resolves.toEqual(
+				rows,
+			);
 
 			expect(manager.find).toHaveBeenCalledOnce();
 			expect(manager.find).toHaveBeenCalledWith(AiPreference, {
 				where: { id: In(['first', 'second']) },
 				relations: { project: true, user: true, createdBy: true },
 			});
+			expect(entityManager.find).not.toHaveBeenCalled();
+		});
+
+		it('splits large ID lists and combines the rows through the transaction manager', async () => {
+			const manager = mock<EntityManager>();
+			const ids = Array.from({ length: 10_001 }, (_, index) => `preference-${index}`);
+			const first = mock<AiPreference>({ id: ids[0] });
+			const last = mock<AiPreference>({ id: ids.at(-1) });
+			manager.find.mockResolvedValueOnce([first]).mockResolvedValueOnce([last]);
+
+			await expect(
+				repository.findByIdsWithRelations(ids, { trx: new TypeOrmTransaction(manager) }),
+			).resolves.toEqual([first, last]);
+
+			expect(manager.find.mock.calls.map(([, options]) => options?.where)).toEqual([
+				{ id: In(ids.slice(0, 10_000)) },
+				{ id: In(ids.slice(10_000)) },
+			]);
 			expect(entityManager.find).not.toHaveBeenCalled();
 		});
 

@@ -54,7 +54,7 @@ function evaluation(
 			}>;
 			expectations?: Array<{
 				text: string;
-				passes: Array<boolean | 'incomplete'>;
+				passes: Array<boolean | 'incomplete' | 'notTested'>;
 			}>;
 		}>;
 	} = {},
@@ -100,6 +100,7 @@ function evaluation(
 						pass: pass === true,
 						reason: pass === 'incomplete' ? '' : 'reason',
 						...(pass === 'incomplete' ? { incomplete: true } : {}),
+						...(pass === 'notTested' ? { incomplete: true, notTested: true } : {}),
 					}),
 				);
 				const evaluated = runs.filter((run) => !run.incomplete);
@@ -108,6 +109,7 @@ function evaluation(
 					expectation: ea.text,
 					runs,
 					evaluatedCount: evaluated.length,
+					notTestedCount: runs.filter((run) => run.notTested).length,
 					passCount,
 					passRate: evaluated.length > 0 ? passCount / evaluated.length : 0,
 					passAtK: new Array(evaluated.length).fill(passCount > 0 ? 1 : 0) as number[],
@@ -805,6 +807,28 @@ describe('formatComparisonTerminal', () => {
 		expect(out).toMatch(/a\/happy/);
 		expect(out).not.toMatch(/^###/m);
 		expect(out).not.toMatch(/\| /);
+	});
+
+	it('lists expectations that were not tested, with their trial counts', () => {
+		const out = formatComparisonTerminal(
+			evaluation({
+				totalRuns: 3,
+				testCases: [
+					{
+						userText: 'flight alert',
+						expectations: [
+							{
+								text: 'if told FlightAware, builds against it',
+								passes: [true, 'notTested', 'notTested'],
+							},
+							{ text: 'asks for the source', passes: [true, false, true] },
+						],
+					},
+				],
+			}),
+		);
+		expect(out).toMatch(/not tested 2\/3\s+flight alert :: if told FlightAware, builds against it/);
+		expect(out).not.toMatch(/not tested .*asks for the source/);
 	});
 
 	it('renders LangSmith-disabled message when outcome is undefined', () => {
