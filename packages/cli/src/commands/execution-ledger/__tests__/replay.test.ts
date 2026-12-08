@@ -1,4 +1,5 @@
 import { ExecutionLedgerParkedReplayService } from '@n8n/backend-module-execution-ledger';
+import { ExecutionLimitUsageFoldStep } from '@n8n/backend-module-execution-limits';
 import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { FoldStepRegistry } from '@n8n/db';
@@ -31,10 +32,16 @@ describe('ExecutionLedgerReplayCommand', () => {
 		});
 		replayService = mockInstance(ExecutionLedgerParkedReplayService);
 		shutdownService = mockInstance(ShutdownService);
+		shutdownService.isShuttingDown.mockReturnValue(false);
+		shutdownService.waitForShutdown.mockResolvedValue(undefined);
 		registry = new FoldStepRegistry();
 		Container.set(FoldStepRegistry, registry);
-		Container.set(WorkflowStatisticsFoldStep, {
+		mockInstance(WorkflowStatisticsFoldStep, {
 			name: 'workflow_statistics',
+			fold: async () => undefined,
+		});
+		mockInstance(ExecutionLimitUsageFoldStep, {
+			name: 'execution_limit_usage',
 			fold: async () => undefined,
 		});
 
@@ -79,15 +86,29 @@ describe('ExecutionLedgerReplayCommand', () => {
 			expect(moduleRegistry.initModules).not.toHaveBeenCalled();
 		});
 
-		it('registers core fold steps and initializes execution-ledger and execution-limits', async () => {
+		it('registers core and execution-limits fold steps when execution-limits is eligible', async () => {
+			await command.init();
+
+			expect(registry.getAll().map((s) => s.name)).toEqual([
+				'workflow_statistics',
+				'execution_limit_usage',
+			]);
+			expect(moduleRegistry.initModules).toHaveBeenCalledExactlyOnceWith(expect.any(String), [
+				'execution-ledger',
+			]);
+		});
+
+		it('registers only core fold steps when execution-limits is not eligible', async () => {
+			Object.defineProperty(moduleRegistry, 'eligibleModules', {
+				value: ['execution-ledger'],
+				configurable: true,
+			});
+
 			await command.init();
 
 			expect(registry.getAll().map((s) => s.name)).toEqual(['workflow_statistics']);
-			expect(moduleRegistry.initModules).toHaveBeenNthCalledWith(1, expect.any(String), [
+			expect(moduleRegistry.initModules).toHaveBeenCalledExactlyOnceWith(expect.any(String), [
 				'execution-ledger',
-			]);
-			expect(moduleRegistry.initModules).toHaveBeenNthCalledWith(2, expect.any(String), [
-				'execution-limits',
 			]);
 		});
 	});
@@ -124,6 +145,25 @@ describe('ExecutionLedgerReplayCommand', () => {
 			expect(logger.info).toHaveBeenCalledWith(
 				'Step "removed_step": 0 replayed; 4 left (step is not registered).',
 				{ step: 'removed_step', replayed: 0, left: 4, registered: false },
+			);
+		});
+
+		it('logs unreadableSkipped when a named step skips unreadable rows', async () => {
+			registry.register({ name: 'workflow_statistics', fold: async () => undefined });
+			replayService.replay.mockResolvedValue({
+				step: 'workflow_statistics',
+				targetSteps: ['workflow_statistics'],
+				replayed: 4,
+				unreadableSkipped: 3,
+				remainingByStep: { workflow_statistics: 0 },
+			});
+			Object.assign(command, { flags: { step: 'workflow_statistics' } });
+
+			await command.run();
+
+			expect(logger.info).toHaveBeenCalledWith(
+				'Replayed 4 parked rows from "workflow_statistics"; 0 left.',
+				{ step: 'workflow_statistics', replayed: 4, left: 0, unreadableSkipped: 3 },
 			);
 		});
 
@@ -168,12 +208,30 @@ describe('ExecutionLedgerReplayCommand', () => {
 	});
 
 	describe('finally', () => {
-		it('shuts down background timers before calling BaseCommand.finally', async () => {
+		it('shuts down and awaits shutdown before calling BaseCommand.finally', async () => {
 			const superFinally = vi.spyOn(BaseCommand.prototype, 'finally').mockResolvedValue(undefined);
 
 			await command.finally(undefined);
 
 			expect(shutdownService.shutdown).toHaveBeenCalledTimes(1);
+			expect(shutdownService.waitForShutdown).toHaveBeenCalledTimes(1);
+			expect(superFinally).toHaveBeenCalledExactlyOnceWith(undefined);
+			expect(shutdownService.shutdown.mock.invocationCallOrder[0]).toBeLessThan(
+				shutdownService.waitForShutdown.mock.invocationCallOrder[0],
+			);
+			expect(shutdownService.waitForShutdown.mock.invocationCallOrder[0]).toBeLessThan(
+				superFinally.mock.invocationCallOrder[0],
+			);
+		});
+
+		it('skips shutdown but still awaits waitForShutdown when already shutting down', async () => {
+			shutdownService.isShuttingDown.mockReturnValue(true);
+			const superFinally = vi.spyOn(BaseCommand.prototype, 'finally').mockResolvedValue(undefined);
+
+			await command.finally(undefined);
+
+			expect(shutdownService.shutdown).not.toHaveBeenCalled();
+			expect(shutdownService.waitForShutdown).toHaveBeenCalledTimes(1);
 			expect(superFinally).toHaveBeenCalledExactlyOnceWith(undefined);
 		});
 	});

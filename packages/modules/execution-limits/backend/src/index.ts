@@ -4,5 +4,6 @@ export type { ExecutionLimitsMetricsEventMap } from './execution-limits-metrics.
 export { ExecutionLimitAssignmentService } from './execution-limit-assignment.service';
 export { ExecutionLimitPolicyService } from './execution-limit-policy.service';
 export { ExecutionLimitsService } from './execution-limits.service';
+export { ExecutionLimitUsageFoldStep } from './execution-limit-usage.fold-step';
 export type { UsagePeriod } from './execution-usage-period';
 export type { ExecutionUsage, UsageScope } from './execution-usage';

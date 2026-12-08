@@ -139,10 +139,11 @@ export class ExecutionLedgerParkedRepository {
 	}
 
 	/**
-	 * Deletes exact parked row IDs for `step` inside the replay transaction and returns the
-	 * affected row count so replay can roll back if a row disappeared mid-batch.
+	 * Deletes exact parked row IDs for `step` inside the caller's transaction and returns the
+	 * affected row count. Replay uses it to roll back if a row disappeared mid-batch. Pruning
+	 * uses it to delete expired rows.
 	 */
-	async deleteReplayedByIds(
+	async deleteByStepAndIds(
 		step: string,
 		ids: readonly number[],
 		ctx: OperationContext,
@@ -207,7 +208,7 @@ export class ExecutionLedgerParkedRepository {
 		}
 
 		for (const [step, ids] of idsByStep) {
-			const deleted = await this.deleteReplayedByIds(step, ids, ctx);
+			const deleted = await this.deleteByStepAndIds(step, ids, ctx);
 			if (deleted > 0) deletedByStep[step] = deleted;
 		}
 

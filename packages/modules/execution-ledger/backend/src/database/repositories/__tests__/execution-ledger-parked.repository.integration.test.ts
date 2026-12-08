@@ -216,7 +216,7 @@ describe('ExecutionLedgerParkedRepository', () => {
 		});
 	});
 
-	describe('deleteReplayedByIds', () => {
+	describe('deleteByStepAndIds', () => {
 		it('deletes only the specified ids for that step, including more than 500 ids', async () => {
 			const rows = Array.from({ length: 600 }, (_, i) => rawRow(i + 1));
 			await park('first', rows);
@@ -227,7 +227,7 @@ describe('ExecutionLedgerParkedRepository', () => {
 
 			const deleted = await txRunner.run(
 				{},
-				async (ctx) => await parked.deleteReplayedByIds('first', [...firstIds, secondId], ctx),
+				async (ctx) => await parked.deleteByStepAndIds('first', [...firstIds, secondId], ctx),
 			);
 
 			expect(deleted).toBe(600);
@@ -235,7 +235,7 @@ describe('ExecutionLedgerParkedRepository', () => {
 		});
 
 		it('throws UnexpectedError without a transaction', async () => {
-			await expect(parked.deleteReplayedByIds('first', [1], {})).rejects.toThrow(UnexpectedError);
+			await expect(parked.deleteByStepAndIds('first', [1], {})).rejects.toThrow(UnexpectedError);
 		});
 	});
 

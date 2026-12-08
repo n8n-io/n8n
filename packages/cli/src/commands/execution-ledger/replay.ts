@@ -37,7 +37,12 @@ export class ExecutionLedgerReplayCommand extends BaseCommand<z.infer<typeof fla
 
 		await this.registerCoreFoldSteps();
 		await this.initExecutionLedger();
-		await this.initExecutionLimits();
+
+		// Register the fold step directly: initializing the module would start the limits snapshot and usage cache (LicenseState queries, refresh timers) that replay does not need.
+		if (this.moduleRegistry.eligibleModules.includes('execution-limits')) {
+			const { ExecutionLimitUsageFoldStep } = await import('@n8n/backend-module-execution-limits');
+			Container.get(FoldStepRegistry).register(Container.get(ExecutionLimitUsageFoldStep));
+		}
 	}
 
 	async run(): Promise<void> {
@@ -57,8 +62,8 @@ export class ExecutionLedgerReplayCommand extends BaseCommand<z.infer<typeof fla
 				step: result.step,
 				replayed: result.replayed,
 				left: leftForStep,
-				...(isUnreadable && {
-					targetSteps: result.targetSteps,
+				...(isUnreadable && { targetSteps: result.targetSteps }),
+				...((isUnreadable || result.unreadableSkipped > 0) && {
 					unreadableSkipped: result.unreadableSkipped,
 				}),
 			},
@@ -87,7 +92,10 @@ export class ExecutionLedgerReplayCommand extends BaseCommand<z.infer<typeof fla
 	}
 
 	override async finally(error: Error | undefined): Promise<void> {
-		this.shutdownService.shutdown();
+		if (!this.shutdownService.isShuttingDown()) {
+			this.shutdownService.shutdown();
+		}
+		await this.shutdownService.waitForShutdown();
 		await super.finally(error);
 	}
 }

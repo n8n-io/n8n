@@ -204,7 +204,7 @@ export class ExecutionLedgerParkedReplayService {
 				if (work) afterCommit.push(work);
 			}
 
-			const deleted = await this.parkedRepository.deleteReplayedByIds(
+			const deleted = await this.parkedRepository.deleteByStepAndIds(
 				stepName,
 				readableParkedIds,
 				ctx,

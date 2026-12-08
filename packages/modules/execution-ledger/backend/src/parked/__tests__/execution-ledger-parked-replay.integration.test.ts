@@ -338,7 +338,7 @@ describe('ExecutionLedgerParkedReplayService', () => {
 					{ step: 'alpha', maxParkedId: 999_999, limit: 10 },
 					ctx,
 				);
-				await parkedRepository.deleteReplayedByIds('alpha', [all[0].parkedId], ctx);
+				await parkedRepository.deleteByStepAndIds('alpha', [all[0].parkedId], ctx);
 			}),
 		);
 		await park('alpha', [rawRow(1), rawRow(2)]);
