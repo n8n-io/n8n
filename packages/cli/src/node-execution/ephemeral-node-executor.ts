@@ -58,7 +58,12 @@ export type ModelEndpointChecks = {
 	readonly assertAllowedRequestUrl: (url: string) => void;
 };
 
-/** As for the OpenAI nodes: the URL of a credential is its pinned URL. */
+/**
+ * As for the OpenAI nodes: the URL of a credential is its pinned URL.
+ * The restriction "None" blocks only the HTTP Request and GraphQL nodes. A chat
+ * model node is the credential's own node, so a credential without a URL to pin
+ * stays usable in it, as it is in a workflow.
+ */
 function assertCredentialsAllowUrl(
 	node: INode,
 	credentialData: readonly ICredentialDataDecryptedObject[],
@@ -507,11 +512,12 @@ export class EphemeralNodeExecutor {
 		description: INodeTypeDescription,
 	): Promise<ICredentialDataDecryptedObject[]> {
 		// The same visibility check as the node's own credential read, on the same parameters.
+		const parameters = context.additionalData.currentNodeParameters ?? node.parameters;
 		const isShown = (type: string) => {
 			const slot = description.credentials?.find(({ name }) => name === type);
 			return (
 				slot !== undefined &&
-				NodeHelpers.displayParameter(node.parameters, slot, node, description, node.parameters)
+				NodeHelpers.displayParameter(parameters, slot, node, description, node.parameters)
 			);
 		};
 		const types = Object.entries(node.credentials ?? {})

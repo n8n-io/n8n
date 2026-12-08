@@ -1206,6 +1206,15 @@ describe('EphemeralNodeExecutor', () => {
 			});
 		});
 
+		it('allows any base URL when the credential has no URL to pin', async () => {
+			givenChatModelNode();
+			givenCredentialData({ apiKey: 'key', allowedHttpRequestDomains: 'none' });
+
+			await expect(
+				executor.supplyLanguageModel(request, checkUrl('https://other.example/v1')),
+			).resolves.toBeUndefined();
+		});
+
 		describe('with a credential that pins its URL', () => {
 			const pinnedUrl = 'https://api.eurouter.ai/v1';
 
@@ -1295,7 +1304,7 @@ describe('EphemeralNodeExecutor', () => {
 			});
 		});
 
-		it('does not read a credential that the node parameters hide', async () => {
+		describe('with a node that has a credential for each auth mode', () => {
 			const withTwoAuthModes: INodeTypeDescription = {
 				...chatModelDescription,
 				properties: [
@@ -1315,35 +1324,60 @@ describe('EphemeralNodeExecutor', () => {
 					{ name: 'eUrouterOAuth2Api', displayOptions: { show: { authentication: ['oAuth2'] } } },
 				],
 			};
-			nodeTypes.getByNameAndVersion.mockReturnValue(
-				mockNodeType({
-					description: withTwoAuthModes,
-					supplyData: vi.fn(async () => ({ response: { type: 'openai' } })),
-				}),
-			);
-			const storedCredentials = [
-				mock<CredentialsEntity>({ id: 'c1', name: 'EUrouter', type: 'eUrouterApi' }),
-				mock<CredentialsEntity>({ id: 'c2', name: 'EUrouter OAuth', type: 'eUrouterOAuth2Api' }),
-			];
-			credentialsRepository.findCredentialsUsableInProject.mockImplementation(
-				async (_projectId, ids = []) => storedCredentials.filter(({ id }) => ids.includes(id)),
-			);
-			const credentialsHelper = givenCredentialData({ apiKey: 'key' });
-
-			await executor.supplyLanguageModel(
-				{
-					...request,
-					nodeParameters: { authentication: 'apiKey' },
-					credentials: {
-						eUrouterApi: { id: 'c1', name: 'EUrouter' },
-						eUrouterOAuth2Api: { id: 'c2', name: 'EUrouter OAuth' },
-					},
+			const withBothCredentials = {
+				...request,
+				nodeParameters: { authentication: 'apiKey' },
+				credentials: {
+					eUrouterApi: { id: 'c1', name: 'EUrouter' },
+					eUrouterOAuth2Api: { id: 'c2', name: 'EUrouter OAuth' },
 				},
-				checkUrl('https://api.eurouter.ai/v1'),
-			);
+			};
 
-			expect(credentialsHelper.getDecrypted).toHaveBeenCalledTimes(1);
-			expect(credentialsHelper.getDecrypted.mock.lastCall?.[1]).toMatchObject({ id: 'c1' });
+			beforeEach(() => {
+				nodeTypes.getByNameAndVersion.mockReturnValue(
+					mockNodeType({
+						description: withTwoAuthModes,
+						supplyData: vi.fn(async () => ({ response: { type: 'openai' } })),
+					}),
+				);
+				const storedCredentials = [
+					mock<CredentialsEntity>({ id: 'c1', name: 'EUrouter', type: 'eUrouterApi' }),
+					mock<CredentialsEntity>({ id: 'c2', name: 'EUrouter OAuth', type: 'eUrouterOAuth2Api' }),
+				];
+				credentialsRepository.findCredentialsUsableInProject.mockImplementation(
+					async (_projectId, ids = []) => storedCredentials.filter(({ id }) => ids.includes(id)),
+				);
+			});
+
+			it('does not read a credential that the node parameters hide', async () => {
+				const credentialsHelper = givenCredentialData({ apiKey: 'key' });
+
+				await executor.supplyLanguageModel(
+					withBothCredentials,
+					checkUrl('https://api.eurouter.ai/v1'),
+				);
+
+				expect(credentialsHelper.getDecrypted).toHaveBeenCalledTimes(1);
+				expect(credentialsHelper.getDecrypted.mock.lastCall?.[1]).toMatchObject({ id: 'c1' });
+			});
+
+			it('reads the credential that the current node parameters show', async () => {
+				const credentialsHelper = mock<ICredentialsHelper>();
+				credentialsHelper.isCredentialUsableByNode.mockReturnValue(true);
+				credentialsHelper.getDecrypted.mockResolvedValue({ apiKey: 'key' });
+				mockGetBase.mockResolvedValue({
+					credentialsHelper,
+					currentNodeParameters: { authentication: 'oAuth2' },
+				});
+
+				await executor.supplyLanguageModel(
+					withBothCredentials,
+					checkUrl('https://api.eurouter.ai/v1'),
+				);
+
+				expect(credentialsHelper.getDecrypted).toHaveBeenCalledTimes(1);
+				expect(credentialsHelper.getDecrypted.mock.lastCall?.[1]).toMatchObject({ id: 'c2' });
+			});
 		});
 
 		it('does not read a Gateway credential for the URL checks', async () => {
