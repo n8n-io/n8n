@@ -931,6 +931,37 @@ describe('GET /workflows', () => {
 		expect(mismatchedLimitOnly.body.message).toBe('sortBy and sortOrder must match the cursor');
 	});
 
+	test.each([
+		['a value that is not an object', 5],
+		['an unknown sort field', { offset: 1, limit: 1, sortBy: 'nodes', sortOrder: 'asc' }],
+		['an unknown sort order', { offset: 1, limit: 1, sortBy: 'name', sortOrder: 'up' }],
+		['a sort field without a sort order', { offset: 1, limit: 1, sortBy: 'name' }],
+	])('should reject a cursor with %s', async (_, payload) => {
+		const cursor = Buffer.from(JSON.stringify(payload)).toString('base64');
+
+		const response = await authMemberAgent.get('/workflows').query({ cursor });
+
+		expect(response.statusCode).toBe(400);
+		expect(response.body.message).toBe('An invalid cursor was provided');
+	});
+
+	test('should reject a sort order that does not match the cursor', async () => {
+		const cursor = Buffer.from(
+			JSON.stringify({ offset: 1, limit: 1, sortBy: 'name', sortOrder: 'asc' }),
+		).toString('base64');
+
+		const sameField = await authMemberAgent
+			.get('/workflows')
+			.query({ cursor, sortBy: 'name', sortOrder: 'asc' });
+		expect(sameField.statusCode).toBe(200);
+
+		const otherOrder = await authMemberAgent
+			.get('/workflows')
+			.query({ cursor, sortBy: 'name', sortOrder: 'desc' });
+		expect(otherOrder.statusCode).toBe(400);
+		expect(otherOrder.body.message).toBe('sortBy and sortOrder must match the cursor');
+	});
+
 	test('should sort by any scalar workflow field and keep equal rows in id order', async () => {
 		const firstByField = await createWorkflowWithHistory(
 			{

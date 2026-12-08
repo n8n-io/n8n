@@ -492,11 +492,8 @@ export class WorkflowFinderService {
 			...(includeParentFolder && { parentFolder: true }),
 		};
 
-		const sortColumn = sortBy.split(':')[0];
-		if (sortColumn) {
-			// A page query rejects ORDER BY on a column it does not select.
-			select[sortColumn] = true;
-		}
+		// A page query rejects ORDER BY on a column it does not select.
+		select[sortBy.slice(0, sortBy.indexOf(':'))] = true;
 
 		const { workflows, count } = await this.workflowRepository.getManyAndCountWithSharingSubquery(
 			user,

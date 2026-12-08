@@ -1,4 +1,6 @@
 import {
+	isWorkflowListSortField,
+	isWorkflowListSortOrder,
 	ListWorkflowsQueryDto,
 	WORKFLOW_LIST_SORT_FIELDS,
 	WORKFLOW_LIST_SORT_ORDERS,
@@ -76,5 +78,23 @@ describe('ListWorkflowsQueryDto', () => {
 		if (!result.success) {
 			expect(result.error.issues[0]?.path).toEqual(['sortOrder']);
 		}
+	});
+
+	describe('sort type guards', () => {
+		test.each(WORKFLOW_LIST_SORT_FIELDS)('isWorkflowListSortField accepts %s', (field) => {
+			expect(isWorkflowListSortField(field)).toBe(true);
+		});
+
+		test.each(['nodes', 'NAME', ''])('isWorkflowListSortField rejects %s', (field) => {
+			expect(isWorkflowListSortField(field)).toBe(false);
+		});
+
+		test.each(WORKFLOW_LIST_SORT_ORDERS)('isWorkflowListSortOrder accepts %s', (order) => {
+			expect(isWorkflowListSortOrder(order)).toBe(true);
+		});
+
+		test.each(['ASC', 'descending', ''])('isWorkflowListSortOrder rejects %s', (order) => {
+			expect(isWorkflowListSortOrder(order)).toBe(false);
+		});
 	});
 });
