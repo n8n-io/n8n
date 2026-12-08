@@ -2694,8 +2694,10 @@ export class InstanceAiAdapterService {
 						workflowId: e.workflowId,
 						workflowName: e.workflowName ?? '',
 						status: e.status,
-						startedAt: String(e.startedAt ?? ''),
-						finishedAt: e.stoppedAt ? String(e.stoppedAt) : undefined,
+						startedAt:
+							e.startedAt instanceof Date ? e.startedAt.toISOString() : (e.startedAt ?? ''),
+						finishedAt:
+							e.stoppedAt instanceof Date ? e.stoppedAt.toISOString() : (e.stoppedAt ?? undefined),
 						mode: e.mode,
 						workflowVersionId: e.workflowVersionId ?? null,
 					}),
