@@ -317,13 +317,19 @@ export class ExecutionLimitAssignmentRepository {
 			.where((qb) => {
 				const scopeRow = qb
 					.subQuery()
-					.select('1')
+					.select(
+						// Stryker disable next-line StringLiteral: EXISTS ignores the select list.
+						'1',
+					)
 					.from(ExecutionLimitPolicyScopeAssignment, 'scope')
 					.where('scope.policyId = policy.id')
 					.getQuery();
 				const otherProjectRow = qb
 					.subQuery()
-					.select('1')
+					.select(
+						// Stryker disable next-line StringLiteral: EXISTS ignores the select list.
+						'1',
+					)
 					.from(ExecutionLimitPolicyAssignment, 'other')
 					.where('other.policyId = policy.id')
 					.andWhere('other.projectId <> assignment.projectId')

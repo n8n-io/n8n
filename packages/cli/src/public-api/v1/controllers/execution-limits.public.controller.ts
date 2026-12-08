@@ -13,7 +13,6 @@ import {
 	projectIdParamSchema,
 	toExecutionLimitScopePolicy,
 	toExecutionUsage,
-	toInstanceExecutionLimit,
 	toProjectExecutionLimit,
 	toProjectExecutionUsage,
 	toProjectExecutionUsageListItem,
@@ -103,9 +102,7 @@ export class ExecutionLimitsPublicController {
 	@ApiResponse(200, InstanceExecutionLimitDto)
 	@ApiErrorResponse(503)
 	async getInstanceExecutionLimit(): Promise<InstanceExecutionLimitDto> {
-		const settings = await (await this.service()).getSettings();
-
-		return toInstanceExecutionLimit(settings);
+		return await (await this.service()).getInstanceLimits();
 	}
 
 	@Get('/instance/usage')
@@ -188,16 +185,11 @@ export class ExecutionLimitsPublicController {
 		_res: Response,
 		@Body dto: PutInstanceExecutionLimitDto,
 	): Promise<InstanceExecutionLimitDto> {
-		const saved = await (await this.service()).updateSettings(
-			{
-				periodUnit: dto.periodUnit,
-				instanceMaxExecutions: dto.maxExecutions,
-			},
+		return await (await this.service()).updateInstanceLimits(
+			{ periodUnit: dto.periodUnit, maxExecutions: dto.maxExecutions },
 			req.user.id,
 			loginIdOf(req.ctx),
 		);
-
-		return toInstanceExecutionLimit(saved);
 	}
 
 	@Get('/projects/:projectId')

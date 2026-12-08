@@ -81,8 +81,8 @@ describe('ExecutionLimitPolicyCheck with a database', () => {
 
 	it('refuses a run from the loaded instance usage, after the usage rows are gone', async () => {
 		const project = await createTeamProject();
-		await Container.get(ExecutionLimitsService).updateSettings(
-			{ periodUnit: 'month', instanceMaxExecutions: 5 },
+		await Container.get(ExecutionLimitsService).updateInstanceLimits(
+			{ periodUnit: 'month', maxExecutions: 5 },
 			null,
 		);
 		const usageRows = Container.get(DataSource).getRepository(ExecutionLimitInstanceUsage);

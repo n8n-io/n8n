@@ -1030,7 +1030,6 @@ export {
 export {
 	InstanceExecutionLimitDto,
 	PutInstanceExecutionLimitDto,
-	toInstanceExecutionLimit,
 } from './execution-limits/instance-execution-limit.dto';
 export {
 	ProjectExecutionLimitDto,

@@ -118,9 +118,9 @@ export class ExecutionLimitAssignmentService {
 
 		return await this.notFoundIfProjectWasDeleted(
 			async () =>
-				await this.writer.commit(updatedBy, loginId, async (ctx, settings) => {
+				await this.writer.commit(updatedBy, loginId, async (ctx, instance) => {
 					const current = await this.assignmentRepository.findProjectSpecificLimits(projectId, ctx);
-					rejectAboveInstanceLimit(validLimits, settings, current);
+					rejectAboveInstanceLimit(validLimits, instance, current);
 					const policyId = await this.assignmentRepository.setProjectSpecificLimits(
 						projectId,
 						validLimits,

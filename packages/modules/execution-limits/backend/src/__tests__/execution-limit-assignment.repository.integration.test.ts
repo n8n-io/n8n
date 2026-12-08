@@ -522,7 +522,7 @@ describe('ExecutionLimitAssignmentRepository', () => {
 			});
 		});
 
-		it('leaves the policies of other scopes and projects as they are when it writes the instance limits', async () => {
+		it('leaves the policies of other scopes and projects as they are when it creates and when it changes the instance limits', async () => {
 			const project = await createTeamProject();
 			await repository.setProjectSpecificLimits(
 				project.id,
@@ -533,6 +533,7 @@ describe('ExecutionLimitAssignmentRepository', () => {
 			await assignPolicyToScope(scopePolicy, 'newProjects');
 
 			await repository.setInstanceLimits({ periodUnit: 'week', maxExecutions: 50 }, {});
+			await repository.setInstanceLimits({ periodUnit: 'month', maxExecutions: 60 }, {});
 
 			expect(await repository.findProjectSpecificLimits(project.id, {})).toEqual({
 				periodUnit: 'day',

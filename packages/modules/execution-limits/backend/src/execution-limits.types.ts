@@ -1,7 +1,6 @@
 import type {
 	ExecutionLimitPeriodUnit,
 	ExecutionLimitPolicyAssignableScope,
-	ExecutionLimitSettings,
 	ResolvedProjectLimit,
 } from '@n8n/api-types';
 
@@ -66,9 +65,8 @@ export type ApplicableLimits = {
 	project: ProjectLimits | null;
 };
 
-export type ExecutionLimitField =
-	| keyof Pick<ExecutionLimitSettings, 'periodUnit' | 'instanceMaxExecutions'>
-	| 'projectMaxExecutions';
+/** The audit keeps the field names of the settings row that held the instance limit. */
+export type ExecutionLimitField = 'periodUnit' | 'instanceMaxExecutions' | 'projectMaxExecutions';
 
 export type ExecutionLimitChange = {
 	projectId: string | null;

@@ -6,12 +6,7 @@ import { Service } from '@n8n/di';
 import { latestWins } from '@n8n/utils/promise/latest-wins';
 
 import { ExecutionLimitAssignmentRepository } from './execution-limit-assignment.repository';
-import {
-	instanceLimitsFrom,
-	resolveProjectPolicies,
-	toProjectLimits,
-} from './execution-limit-rules';
-import { ExecutionLimitSettingsStore } from './execution-limit-settings.store';
+import { resolveProjectPolicies, toProjectLimits } from './execution-limit-rules';
 import type { ApplicableLimits, ExecutionLimits, ProjectLimits } from './execution-limits.types';
 import type { UsageScope } from './execution-usage';
 
@@ -28,11 +23,12 @@ export class LoadedLimits {
 	readonly limitedScopes: ReadonlyArray<{ scope: UsageScope; limit: ExecutionLimits }>;
 
 	constructor(
-		private readonly instance: ExecutionLimits,
+		/** `null` when there is no instance policy. */
+		private readonly instance: ExecutionLimits | null,
 		private readonly projects: ReadonlyMap<string, ProjectLimits>,
 	) {
 		const scopes: Array<{ scope: UsageScope; limit: ExecutionLimits }> = [];
-		if (instance.maxExecutions !== null) {
+		if (instance && instance.maxExecutions !== null) {
 			scopes.push({ scope: { type: 'instance' }, limit: instance });
 		}
 		for (const [projectId, limit] of projects) {
@@ -46,7 +42,7 @@ export class LoadedLimits {
 	/** `null` when the scope has no maximum. */
 	limitOf(scope: UsageScope): ExecutionLimits | null {
 		if (scope.type === 'project') return this.projectLimitOf(scope.projectId);
-		return this.instance.maxExecutions === null ? null : this.instance;
+		return this.instance?.maxExecutions === null ? null : (this.instance ?? null);
 	}
 
 	/** `null` when the project has no maximum. */
@@ -73,7 +69,6 @@ export class ExecutionLimitsSnapshot {
 	private lastWarnedProjectIdsKey = '';
 
 	constructor(
-		private readonly settingsStore: ExecutionLimitSettingsStore,
 		private readonly assignmentRepository: ExecutionLimitAssignmentRepository,
 		private readonly publisher: Publisher,
 		private readonly licenseState: LicenseState,
@@ -140,8 +135,8 @@ export class ExecutionLimitsSnapshot {
 			return;
 		}
 
-		const [settings, assignments] = await Promise.all([
-			this.settingsStore.read({}),
+		const [instance, assignments] = await Promise.all([
+			this.assignmentRepository.findInstanceLimits({}),
 			this.assignmentRepository.findAllAssignments({}),
 		]);
 		const { byProject: projectPolicies, projectsWithMultiplePolicies } =
@@ -149,7 +144,7 @@ export class ExecutionLimitsSnapshot {
 		this.warnOfMultiplePolicies(projectsWithMultiplePolicies);
 
 		this.loaded = new LoadedLimits(
-			instanceLimitsFrom(settings),
+			instance,
 			new Map([...projectPolicies.values()].map((row) => [row.projectId, toProjectLimits(row)])),
 		);
 	});
