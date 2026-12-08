@@ -1333,7 +1333,7 @@ export type AssistantTracePayload = z.infer<typeof assistantTracePayloadSchema>;
 const instanceAiNodeVersionValueSchema = z.union([z.string(), z.boolean()]);
 
 /** What a node version change did to one setting. */
-export const instanceAiNodeVersionOutcomeSchema = z.object({
+const instanceAiNodeVersionOutcomeSchema = z.object({
 	kind: z.enum(['setAside', 'changedDefault', 'mapped']),
 	/** Parameter path, for example `options.compression`. Shortened. */
 	parameter: z.string(),

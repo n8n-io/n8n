@@ -467,7 +467,6 @@ export {
 	workflowsArchivedPayloadSchema,
 	ASSISTANT_TRACE_EVENT,
 	assistantTracePayloadSchema,
-	instanceAiNodeVersionOutcomeSchema,
 	instanceAiNodeVersionChangesResultSchema,
 	agentSpawnedPayloadSchema,
 	agentActivitySchema,
