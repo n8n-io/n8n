@@ -43,10 +43,14 @@ export function isEncryptedReasoningRejected(error: unknown): boolean {
 		.some(isRejectedReasoningDetail);
 }
 
-function hasEncryptedReasoning(options: Record<string, unknown> | undefined): boolean {
+function hasOpenAiEncryptedReasoning(options: Record<string, unknown> | undefined): boolean {
 	if (!options) return false;
 	const openai = options.openai;
-	if (isRecord(openai) && typeof openai.reasoningEncryptedContent === 'string') return true;
+	return isRecord(openai) && typeof openai.reasoningEncryptedContent === 'string';
+}
+
+function hasAnthropicSignedReasoning(options: Record<string, unknown> | undefined): boolean {
+	if (!options) return false;
 	const anthropic = options.anthropic;
 	return (
 		isRecord(anthropic) &&
@@ -54,13 +58,23 @@ function hasEncryptedReasoning(options: Record<string, unknown> | undefined): bo
 	);
 }
 
+function hasEncryptedReasoning(
+	options: Record<string, unknown> | undefined,
+	preserveAnthropic: boolean,
+): boolean {
+	if (hasOpenAiEncryptedReasoning(options)) return true;
+	return !preserveAnthropic && hasAnthropicSignedReasoning(options);
+}
+
 function withoutReplayKeys<T extends Record<string, unknown>>(
 	options: T | undefined,
+	preserveAnthropic: boolean,
 ): T | undefined {
 	if (!options) return options;
 	const updates: Record<string, Record<string, unknown>> = {};
 	let changed = false;
 	for (const [provider, replayKeys] of Object.entries(REPLAY_KEYS)) {
+		if (preserveAnthropic && provider === 'anthropic') continue;
 		const providerData = options[provider];
 		if (!isRecord(providerData)) continue;
 		updates[provider] = Object.fromEntries(
@@ -72,26 +86,58 @@ function withoutReplayKeys<T extends Record<string, unknown>>(
 }
 
 /**
+ * When a retry runs inside an open tool loop, Anthropic requires the final
+ * assistant `tool_use` message to keep its starting `thinking` block while
+ * thinking is enabled. Return that message's index, or `-1` otherwise.
+ */
+function openToolLoopAssistantIndex(messages: readonly AgentDbMessage[]): number {
+	let index = messages.length - 1;
+	while (index >= 0 && (!isLlmMessage(messages[index]) || messages[index].role === 'tool')) {
+		index -= 1;
+	}
+	const last = index >= 0 ? messages[index] : undefined;
+	if (!last || !isLlmMessage(last) || last.role !== 'assistant') return -1;
+	return last.content.some((block) => block.type === 'tool-call' && !block.providerExecuted)
+		? index
+		: -1;
+}
+
+function openToolLoopModelAssistantIndex(messages: readonly ModelMessage[]): number {
+	let index = messages.length - 1;
+	while (index >= 0 && messages[index].role === 'tool') {
+		index -= 1;
+	}
+	if (index === messages.length - 1 || index < 0) return -1;
+	const candidate = messages[index];
+	if (candidate.role !== 'assistant' || typeof candidate.content === 'string') return -1;
+	return candidate.content.some((part) => part.type === 'tool-call') ? index : -1;
+}
+
+/**
  * Remove provider replay data from every reasoning block, in place. The
  * blocks stay, so the reasoning text and block positions do not change, but
- * the next request no longer replays them. Returns the changed messages.
+ * the next request no longer replays them. Preserves Anthropic signatures on
+ * the final assistant `tool-call` message of an open tool loop so retries with
+ * thinking enabled remain valid. Returns the changed messages.
  */
 export function stripEncryptedReasoning(messages: readonly AgentDbMessage[]): AgentDbMessage[] {
-	return messages.filter((message) => {
+	const preserveAnthropicAt = openToolLoopAssistantIndex(messages);
+	return messages.filter((message, index) => {
 		if (!isLlmMessage(message) || message.role !== 'assistant') return false;
+		const preserveAnthropic = index === preserveAnthropicAt;
 		let changed = false;
 		const content = message.content.map((block) => {
 			if (
 				block.type !== 'reasoning' ||
-				(!hasEncryptedReasoning(block.providerMetadata) &&
-					!hasEncryptedReasoning(block.providerOptions))
+				(!hasEncryptedReasoning(block.providerMetadata, preserveAnthropic) &&
+					!hasEncryptedReasoning(block.providerOptions, preserveAnthropic))
 			)
 				return block;
 			changed = true;
 			return {
 				...block,
-				providerMetadata: withoutReplayKeys(block.providerMetadata),
-				providerOptions: withoutReplayKeys(block.providerOptions),
+				providerMetadata: withoutReplayKeys(block.providerMetadata, preserveAnthropic),
+				providerOptions: withoutReplayKeys(block.providerOptions, preserveAnthropic),
 			};
 		});
 		if (changed) message.content = content;
@@ -99,12 +145,16 @@ export function stripEncryptedReasoning(messages: readonly AgentDbMessage[]): Ag
 	});
 }
 
-/** Drop the reasoning parts that replay OpenAI encrypted content from a prepared request. */
+/** Drop the reasoning parts that replay encrypted or signed content from a prepared request. */
 export function withoutEncryptedReasoning(messages: ModelMessage[]): ModelMessage[] {
-	return messages.flatMap((message) => {
+	const preserveAnthropicAt = openToolLoopModelAssistantIndex(messages);
+	return messages.flatMap((message, index) => {
 		if (message.role !== 'assistant' || typeof message.content === 'string') return [message];
+		const preserveAnthropic = index === preserveAnthropicAt;
 		const content = message.content.filter(
-			(part) => part.type !== 'reasoning' || !hasEncryptedReasoning(part.providerOptions),
+			(part) =>
+				part.type !== 'reasoning' ||
+				!hasEncryptedReasoning(part.providerOptions, preserveAnthropic),
 		);
 		if (content.length === message.content.length) return [message];
 		return content.length > 0 ? [{ ...message, content }] : [];
