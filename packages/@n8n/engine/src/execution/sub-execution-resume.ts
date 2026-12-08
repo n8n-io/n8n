@@ -1,4 +1,4 @@
-import { deriveLoops, findTriggerNode, getDescendantNodeIds, type WorkflowGraph } from '../graph';
+import { deriveLoops, getTriggerReachableNodeIds, type WorkflowGraph } from '../graph';
 import type { StepMessage, WorkQueuePublisher } from '../queue';
 import type { ExecutionRecord, ExecutionStore } from './execution-store';
 import type { SubExecutionOutcome, SubExecutionResult } from './execution.types';
@@ -51,10 +51,7 @@ export function terminalNodeIds(graph: WorkflowGraph): string[] {
 			.filter((loop) => loop.exitEdges.length === 0)
 			.map((loop) => loop.batchNodeId),
 	);
-	const trigger = findTriggerNode(graph);
-	const reachable = new Set(
-		trigger ? [trigger.id, ...getDescendantNodeIds(graph, trigger.id)] : [],
-	);
+	const reachable = getTriggerReachableNodeIds(graph);
 	const sources = new Set(graph.edges.map((edge) => edge.from));
 	return graph.nodes
 		.filter((node) => reachable.has(node.id))
