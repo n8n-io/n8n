@@ -4460,7 +4460,7 @@
 	"projectRoles.promotions:promote": "Promote",
 	"projectRoles.promotions:promote.tooltip": "Preview and promote this project to the next environment. Also needs View reviews, Export on the project and workflows, and View on folders and data tables.",
 	"projectRoles.promotions:apply": "Apply",
-	"projectRoles.promotions:apply.tooltip": "Preview and apply changes from the branch into this project. Also needs Export on the project and workflows, and View on folders, data tables, and credentials. Each change also needs the folder and workflow permissions.",
+	"projectRoles.promotions:apply.tooltip": "Preview and apply changes from the branch into this project. Also needs Export on the project and workflows, and View on folders, data tables, and credentials. Each change also needs the folder and workflow permissions. A credential that uses expressions, or that has a changed name or description, also needs Edit on credentials.",
 	"projectRoles.promotions:readReviews": "View reviews",
 	"projectRoles.promotions:readReviews.tooltip": "See the promotion reviews of this project",
 	"projectRoles.promotions:approveReviews": "Approve reviews",
