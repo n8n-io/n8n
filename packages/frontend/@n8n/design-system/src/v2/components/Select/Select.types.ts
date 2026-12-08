@@ -225,18 +225,34 @@ export type SelectEmits<M extends boolean = false> = {
 	clear: [];
 };
 
-/** Classes and icon settings passed to an item slot. Bind `ui` onto a custom icon. */
+/** Classes and icon settings for a leading visual. Bind `ui` onto a custom icon. */
 export type SelectItemUi = {
-	/** CSS class for the leading or trailing visual. */
+	/** CSS class for the leading visual. */
 	class: string;
 	/** Icon stroke width for the current field size. */
 	strokeWidth?: number;
-	/** Icon size for this row. */
+	/**
+	 * Icon size for this row.
+	 * The select sets this from the field size.
+	 */
 	size?: IconSize;
 };
 
-/** Slot props for a custom leading or trailing visual. */
+/**
+ * Classes and icon stroke for a trailing visual.
+ * Bind `ui` onto custom trailing content.
+ * Trailing content does not receive `size`. The select sets a glyph size only on the leading visual.
+ */
+export type SelectItemTrailingUi = Omit<SelectItemUi, 'size'>;
+
+/** Slot props for a custom leading visual. */
 export type SelectItemSlotProps = (props: { item: SelectOptionBase; ui: SelectItemUi }) => unknown;
+
+/** Slot props for a custom trailing visual. */
+export type SelectItemTrailingSlotProps = (props: {
+	item: SelectOptionBase;
+	ui: SelectItemTrailingUi;
+}) => unknown;
 
 /** Slots that replace parts of one menu row. */
 export type SelectItemSlots = {
@@ -248,7 +264,7 @@ export type SelectItemSlots = {
 	/** Label for one menu row. This does not change the trigger text. */
 	'item-label'?: (props: { item: SelectOptionBase }) => unknown;
 	/** Trailing visual for one menu row. */
-	'item-trailing'?: SelectItemSlotProps;
+	'item-trailing'?: SelectItemTrailingSlotProps;
 };
 
 /** Slots for `N8nSelect2`. */
