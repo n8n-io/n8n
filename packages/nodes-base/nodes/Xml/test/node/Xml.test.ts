@@ -10,6 +10,74 @@ describe('Test XML Node', () => {
 	new NodeTestHarness().setupTests();
 });
 
+describe('Xml Node - per-item property names', () => {
+	const xmlNode = new Xml();
+	let executeFunctions: ReturnType<typeof mockDeep<IExecuteFunctions>>;
+
+	beforeEach(() => {
+		executeFunctions = mockDeep<IExecuteFunctions>();
+		executeFunctions.getNode.mockReturnValue({
+			id: 'xml-node',
+			name: 'XML',
+			type: 'n8n-nodes-base.xml',
+			typeVersion: 1,
+			position: [0, 0],
+			parameters: {},
+		});
+	});
+
+	it('parses the XML property selected by each item', async () => {
+		const items = [
+			{ json: { propertyName: 'firstXml', firstXml: '<first>one</first>' } },
+			{ json: { propertyName: 'secondXml', secondXml: '<second>two</second>' } },
+		];
+		executeFunctions.getInputData.mockReturnValue(items);
+		executeFunctions.getNodeParameter.mockImplementation((parameterName, itemIndex) => {
+			if (parameterName === 'mode') return 'xmlToJson';
+			if (parameterName === 'dataPropertyName') return items[itemIndex].json.propertyName;
+			return {};
+		});
+
+		const result = await xmlNode.execute.call(executeFunctions);
+
+		expect(result).toEqual([[{ json: { first: 'one' } }, { json: { second: 'two' } }]]);
+	});
+
+	it('writes XML to the property selected by each item', async () => {
+		const items = [
+			{ json: { propertyName: 'firstXml', value: 'one' } },
+			{ json: { propertyName: 'secondXml', value: 'two' } },
+		];
+		executeFunctions.getInputData.mockReturnValue(items);
+		executeFunctions.getNodeParameter.mockImplementation((parameterName, itemIndex) => {
+			if (parameterName === 'mode') return 'jsonToxml';
+			if (parameterName === 'dataPropertyName') return items[itemIndex].json.propertyName;
+			return { headless: true };
+		});
+
+		const result = await xmlNode.execute.call(executeFunctions);
+
+		expect(result).toEqual([
+			[
+				{
+					json: {
+						firstXml:
+							'<root>\n  <propertyName>firstXml</propertyName>\n  <value>one</value>\n</root>',
+					},
+					pairedItem: { item: 0 },
+				},
+				{
+					json: {
+						secondXml:
+							'<root>\n  <propertyName>secondXml</propertyName>\n  <value>two</value>\n</root>',
+					},
+					pairedItem: { item: 1 },
+				},
+			],
+		]);
+	});
+});
+
 describe('Xml Node - options validation', () => {
 	const FORBIDDEN_KEYS = ['__proto__', 'constructor', 'prototype'];
 

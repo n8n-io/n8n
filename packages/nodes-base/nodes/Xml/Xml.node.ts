@@ -232,7 +232,6 @@ export class Xml implements INodeType {
 		const items = this.getInputData();
 
 		const mode = this.getNodeParameter('mode', 0) as string;
-		const dataPropertyName = this.getNodeParameter('dataPropertyName', 0);
 		const options = this.getNodeParameter('options', 0, {});
 
 		const forbiddenKeys = ['__proto__', 'constructor', 'prototype'];
@@ -259,6 +258,7 @@ export class Xml implements INodeType {
 		const returnData: INodeExecutionData[] = [];
 		for (let itemIndex = 0; itemIndex < items.length; itemIndex++) {
 			try {
+				const dataPropertyName = this.getNodeParameter('dataPropertyName', itemIndex);
 				item = items[itemIndex];
 
 				if (mode === 'xmlToJson') {
