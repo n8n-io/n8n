@@ -40,6 +40,11 @@ const KNOWN_APP_NODE_TYPES: ReadonlyArray<{ pattern: RegExp; name: string; nodeT
 		name: 'Google Calendar',
 		nodeType: 'n8n-nodes-base.googleCalendar',
 	},
+	{
+		pattern: /\bgoogle ?drive\b/,
+		name: 'Google Drive',
+		nodeType: 'n8n-nodes-base.googleDrive',
+	},
 ];
 
 function normalizeToolName(toolName: string): string {
@@ -54,21 +59,12 @@ function inferKnownApp(toolName: string) {
 	return KNOWN_APP_NODE_TYPES.find(({ pattern }) => pattern.test(normalized));
 }
 
-function startsWithVerb(label: string): boolean {
-	return TITLE_VERBS.has(label.split(' ')[0]?.toLowerCase() ?? '');
+function isVerb(word: string): boolean {
+	return TITLE_VERBS.has(word.toLowerCase());
 }
 
-/**
- * The action of a tool whose app name has more than one word, such as
- * `google_sheets_append_row`: the split on `_` reads `Sheets append row`, so drop the app.
- */
-function actionWithoutAppName(toolName: string, appPattern: RegExp, actionLabel: string): string {
-	if (startsWithVerb(actionLabel)) return actionLabel;
-	const rest = normalizeToolName(toolName.replace(/^mcp_+(?=[^_])/i, ''))
-		.replace(appPattern, ' ')
-		.replace(/\s+/g, ' ')
-		.trim();
-	return rest && startsWithVerb(rest) ? sentenceCase(rest) : actionLabel;
+function startsWithVerb(label: string): boolean {
+	return isVerb(label.split(' ')[0] ?? '');
 }
 
 const TARGET_KEYS = [
@@ -147,6 +143,15 @@ function inferAppAndAction(fullToolName: string): { appName: string; actionLabel
 	// A name that starts with a verb, such as `edit_message`, has no app. Keep the verb.
 	if (parts.length >= 2 && ACTION_VERBS.has(parts[0].toLowerCase())) {
 		return { appName: titleCase(toolName), actionLabel: sentenceCase(toolName) };
+	}
+	// An app name can have more than one word, such as `microsoft_teams_send_message`.
+	// Every word before the first verb is the app.
+	const verbIndex = parts.findIndex((part, index) => index > 0 && isVerb(part));
+	if (verbIndex > 0) {
+		return {
+			appName: titleCase(parts.slice(0, verbIndex).join(' ')),
+			actionLabel: sentenceCase(parts.slice(verbIndex).join(' ')),
+		};
 	}
 	if (parts.length >= 2) {
 		const [app, ...rest] = parts;
@@ -233,14 +238,9 @@ export function isHeldWriteToolCall(toolCall: ToolCall): boolean {
 
 export function extractHeldActions(toolCalls: readonly ToolCall[]): AgentHeldAction[] {
 	return toolCalls.filter(isHeldWriteToolCall).map((toolCall) => {
-		const { appName: inferredAppName, actionLabel: inferredAction } = inferAppAndAction(
-			toolCall.tool,
-		);
+		const { appName: inferredAppName, actionLabel } = inferAppAndAction(toolCall.tool);
 		const knownApp = inferKnownApp(toolCall.tool);
 		const appName = knownApp?.name ?? inferredAppName;
-		const actionLabel = knownApp
-			? actionWithoutAppName(toolCall.tool, knownApp.pattern, inferredAction)
-			: inferredAction;
 		return {
 			actionId: toolCall.toolCallId,
 			toolName: toolCall.tool,

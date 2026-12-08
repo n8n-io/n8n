@@ -8,6 +8,7 @@ import {
 	type AgentTestRunCommitResponse,
 } from '../../composables/useAgentApi';
 import type { AgentHeldAction } from './heldActions';
+import { findFocusAfterHeldRun } from './heldActionsFocus';
 
 export interface UseAgentHeldActionsOptions {
 	projectId: Ref<string>;
@@ -48,6 +49,8 @@ export function useAgentHeldActions(options: UseAgentHeldActionsOptions) {
 	const commitError = ref<string | null>(null);
 	// The request that owns the busy state. A request for an earlier chat must not change it.
 	let activeRequest: symbol | null = null;
+	// The last run that the dialog confirmed. Its run button is gone when the dialog closes.
+	let lastRun: { replyId: string; actionIds: string[] } | null = null;
 
 	/** Actions of this chat that ran in the real apps. A failed action did not run. */
 	const sentCount = computed(() =>
@@ -71,6 +74,7 @@ export function useAgentHeldActions(options: UseAgentHeldActionsOptions) {
 
 	watch([options.projectId, options.agentId, options.sessionId], () => {
 		activeRequest = null;
+		lastRun = null;
 		committedByReply.value = {};
 		pendingReplyId.value = null;
 		pendingActions.value = [];
@@ -80,6 +84,7 @@ export function useAgentHeldActions(options: UseAgentHeldActionsOptions) {
 
 	function openConfirmModal(replyId: string, actions: AgentHeldAction[]) {
 		if (committingReplyId.value !== null || actions.length === 0) return;
+		lastRun = null;
 		pendingReplyId.value = replyId;
 		pendingActions.value = actions;
 		commitError.value = null;
@@ -133,6 +138,7 @@ export function useAgentHeldActions(options: UseAgentHeldActionsOptions) {
 				...committedByReply.value,
 				[replyId]: mergeCommitResponses(committedByReply.value[replyId], response),
 			};
+			lastRun = { replyId, actionIds: actions.map((action) => action.actionId) };
 			pendingReplyId.value = null;
 			pendingActions.value = [];
 			return true;
@@ -152,6 +158,20 @@ export function useAgentHeldActions(options: UseAgentHeldActionsOptions) {
 		}
 	}
 
+	/**
+	 * After a run, the button that opened the dialog is gone, so focus would fall to the page.
+	 * Move it to the next run button of the same reply. A cancel keeps the default focus return.
+	 */
+	function onConfirmModalCloseAutoFocus(event: Event) {
+		const run = lastRun;
+		lastRun = null;
+		if (!run) return;
+		const target = findFocusAfterHeldRun(document, run.replyId, run.actionIds);
+		if (!target) return;
+		event.preventDefault();
+		target.focus();
+	}
+
 	return {
 		committedByReply,
 		sentCount,
@@ -162,5 +182,6 @@ export function useAgentHeldActions(options: UseAgentHeldActionsOptions) {
 		openConfirmModal,
 		cancelConfirmModal,
 		confirmCommit,
+		onConfirmModalCloseAutoFocus,
 	};
 }

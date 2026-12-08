@@ -24,6 +24,8 @@ const emit = defineEmits<{
 	'update:open': [open: boolean];
 	confirm: [];
 	cancel: [];
+	/** Emitted after the dialog closes, so the caller can move focus. */
+	closeAutoFocus: [event: Event];
 }>();
 
 const i18n = useI18n();
@@ -59,6 +61,7 @@ function onConfirm() {
 		size="small"
 		data-testid="agent-run-held-actions-modal"
 		@update:open="onOpenChange"
+		@close-auto-focus="emit('closeAutoFocus', $event)"
 	>
 		<div :class="$style.body">
 			<p :class="$style.description" data-testid="agent-run-held-actions-description">

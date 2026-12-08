@@ -2,7 +2,7 @@ import { ResponseError } from '@n8n/rest-api-client/utils';
 import { createTestingPinia } from '@pinia/testing';
 import { configure, fireEvent, screen, waitFor, within } from '@testing-library/vue';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { nextTick, ref } from 'vue';
+import { defineComponent, nextTick, ref, type PropType } from 'vue';
 
 import { createComponentRenderer } from '@/__tests__/render';
 import type { ToolCall } from '@/features/ai/shared/agentsChat/types';
@@ -164,6 +164,36 @@ describe('heldActions helpers', () => {
 			expect(held.toolName).toBe(tool);
 		},
 	);
+
+	it.each([
+		['microsoft_teams_send_message', 'Microsoft Teams', 'Send message'],
+		['microsoft_outlook_send_email', 'Outlook', 'Send email'],
+		['google_sheets_append_row', 'Google Sheets', 'Append row'],
+		['google_calendar_create_event', 'Google Calendar', 'Create event'],
+		['google_drive_upload_file', 'Google Drive', 'Upload file'],
+		['mcp_microsoft_teams_send_message', 'Microsoft Teams', 'Send message'],
+	])('drops the whole app name of %s from its action', (tool, appName, actionLabel) => {
+		const [held] = extractHeldActions([heldCall(tool, {})]);
+
+		expect(held.appName).toBe(appName);
+		expect(held.actionLabel).toBe(actionLabel);
+		expect(heldActionRowLabel(held)).toBe(`${appName}: ${actionLabel}`);
+	});
+
+	it('reads every word before the verb as the app for an unknown multi-word app', () => {
+		const [held] = extractHeldActions([heldCall('zoho_crm_create_lead', {})]);
+
+		expect(held.appName).toBe('Zoho Crm');
+		expect(held.actionLabel).toBe('Create lead');
+		expect(held.nodeType).toBeUndefined();
+	});
+
+	it('keeps the first word as the app when the name has no known verb', () => {
+		const [held] = extractHeldActions([heldCall('zoho_crm_lead_upsert', {})]);
+
+		expect(held.appName).toBe('Zoho');
+		expect(held.actionLabel).toBe('Crm lead upsert');
+	});
 
 	it('formats committedAt timestamps as HH:MM', () => {
 		const date = new Date(2026, 10, 20, 9, 5, 0);
@@ -853,6 +883,130 @@ describe('useAgentHeldActions', () => {
 		state.openConfirmModal('reply-2', [{ ...sampleActions[0], actionId: 'call-3' }]);
 		await state.confirmCommit();
 		expect(state.sentCount.value).toBe(2);
+	});
+});
+
+describe('focus after a run of held actions', () => {
+	const thirdAction: AgentHeldAction = { ...sampleActions[0], actionId: 'call-3' };
+
+	/** The tray and the confirm dialog, wired as in the agent builder. */
+	const Harness = defineComponent({
+		components: { AgentHeldActionsTray, AgentRunHeldActionsModal },
+		props: { actions: { type: Array as PropType<AgentHeldAction[]>, required: true } },
+		setup() {
+			const state = useAgentHeldActions({
+				projectId: ref('p1'),
+				agentId: ref('a1'),
+				sessionId: ref('chat-1'),
+			});
+			return { state };
+		},
+		template: `
+			<div>
+				<AgentHeldActionsTray
+					reply-id="reply-1"
+					:actions="actions"
+					:committed="state.committedByReply.value['reply-1']"
+					:busy="state.committingReplyId.value === 'reply-1'"
+					@run-actions="state.openConfirmModal('reply-1', $event)"
+				/>
+				<AgentRunHeldActionsModal
+					v-model:open="state.confirmModalOpen.value"
+					:actions="state.pendingActions.value"
+					:busy="state.committingReplyId.value !== null"
+					@confirm="state.confirmCommit"
+					@cancel="state.cancelConfirmModal"
+					@close-auto-focus="state.onConfirmModalCloseAutoFocus"
+				/>
+			</div>
+		`,
+	});
+
+	const renderHarness = createComponentRenderer(Harness, {
+		pinia: createTestingPinia(),
+		global: { stubs: { AgentModal: AgentModalTestStub } },
+	});
+
+	function commitsAs(actionIds: string[]) {
+		commitAgentTestRunActionsMock.mockResolvedValueOnce({
+			committedAt: new Date(2026, 10, 20, 15, 30, 0).toISOString(),
+			results: actionIds.map((actionId) => ({ actionId, toolName: 'tool', status: 'done' })),
+		});
+	}
+
+	async function runAndConfirm(button: HTMLElement) {
+		button.focus();
+		await fireEvent.click(button);
+		await fireEvent.click(await screen.findByTestId('agent-run-held-actions-confirm'));
+		await waitFor(() =>
+			expect(screen.queryByTestId('agent-run-held-actions-confirm')).not.toBeInTheDocument(),
+		);
+	}
+
+	beforeEach(() => {
+		commitAgentTestRunActionsMock.mockReset();
+	});
+
+	it("moves focus to the next card's run button", async () => {
+		commitsAs(['call-1']);
+		const { getByTestId, getAllByTestId } = renderHarness({
+			props: { actions: [...sampleActions, thirdAction] },
+		});
+		await fireEvent.click(getByTestId('agent-held-actions-toggle'));
+		await waitFor(() => expect(getAllByTestId('agent-held-action-run-btn')).toHaveLength(3));
+
+		await runAndConfirm(getAllByTestId('agent-held-action-run-btn')[0]);
+
+		await waitFor(() =>
+			expect(document.activeElement).toHaveAttribute(
+				'aria-label',
+				'Run 1 action: Create issue ENG-123',
+			),
+		);
+	});
+
+	it('moves focus to the run-all button when no card button is left', async () => {
+		commitsAs(['call-1']);
+		const { getByTestId, getAllByTestId } = renderHarness({ props: { actions: sampleActions } });
+		await fireEvent.click(getByTestId('agent-held-actions-toggle'));
+		await waitFor(() => expect(getAllByTestId('agent-held-action-run-btn')).toHaveLength(2));
+
+		await runAndConfirm(getAllByTestId('agent-held-action-run-btn')[0]);
+
+		await waitFor(() =>
+			expect(document.activeElement).toBe(getByTestId('agent-held-actions-run-btn')),
+		);
+		expect(getByTestId('agent-held-actions-run-btn')).toHaveTextContent('Run 1 action');
+	});
+
+	it('moves focus to the tray toggle when every action ran', async () => {
+		commitsAs(['call-1', 'call-2']);
+		const { getByTestId } = renderHarness({ props: { actions: sampleActions } });
+		await fireEvent.click(getByTestId('agent-held-actions-toggle'));
+
+		await runAndConfirm(await waitFor(() => getByTestId('agent-held-actions-run-btn')));
+
+		await waitFor(() =>
+			expect(document.activeElement).toBe(getByTestId('agent-held-actions-toggle')),
+		);
+	});
+
+	it('leaves focus alone when the dialog is cancelled', async () => {
+		const { getByTestId, getAllByTestId } = renderHarness({ props: { actions: sampleActions } });
+		await fireEvent.click(getByTestId('agent-held-actions-toggle'));
+		await waitFor(() => expect(getAllByTestId('agent-held-action-run-btn')).toHaveLength(2));
+		const runOne = getAllByTestId('agent-held-action-run-btn')[0];
+		runOne.focus();
+
+		await fireEvent.click(runOne);
+		await fireEvent.click(await screen.findByTestId('agent-modal-cancel'));
+		await waitFor(() =>
+			expect(screen.queryByTestId('agent-run-held-actions-confirm')).not.toBeInTheDocument(),
+		);
+		await nextTick();
+
+		expect(commitAgentTestRunActionsMock).not.toHaveBeenCalled();
+		expect(document.activeElement).toBe(runOne);
 	});
 });
 

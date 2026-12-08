@@ -75,6 +75,8 @@ const emit = defineEmits<{
 	'update:title': [value: string];
 	back: [];
 	interactOutside: [event: Event];
+	/** Emitted after the dialog closes. Prevent it to move focus somewhere else than the opener. */
+	closeAutoFocus: [event: Event];
 }>();
 
 const slots = useSlots();
@@ -153,6 +155,7 @@ function onOpenAutoFocus(event: Event) {
 		@escape-key-down="onEscapeKeyDown"
 		@interact-outside="onInteractOutside"
 		@open-auto-focus="onOpenAutoFocus"
+		@close-auto-focus="emit('closeAutoFocus', $event)"
 		@update:open="onOpenChange"
 	>
 		<N8nDialogHeader

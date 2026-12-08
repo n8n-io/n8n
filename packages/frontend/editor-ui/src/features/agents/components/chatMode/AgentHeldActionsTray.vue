@@ -30,8 +30,11 @@ const props = withDefaults(
 		busy?: boolean;
 		/** True while the reply can still get more held actions. The run must wait for all of them. */
 		runDisabled?: boolean;
+		/** The reply of these actions. Focus finds the tray by it after a run. */
+		replyId?: string;
 	}>(),
 	{
+		replyId: undefined,
 		committed: undefined,
 		busy: false,
 		runDisabled: false,
@@ -198,6 +201,7 @@ function onRunOneClick(action: AgentHeldAction) {
 		:class="$style.tray"
 		data-testid="agent-held-actions-tray"
 		:data-state="isFullyCommitted ? 'committed' : 'on-hold'"
+		:data-held-actions-reply="props.replyId"
 	>
 		<CollapsibleRoot v-model:open="expanded">
 			<CollapsibleTrigger as-child>
@@ -208,6 +212,7 @@ function onRunOneClick(action: AgentHeldAction) {
 						isFullyCommitted && commitOutcome === 'done' && $style.triggerDone,
 					]"
 					data-testid="agent-held-actions-toggle"
+					data-held-actions-toggle
 				>
 					<template v-if="isFullyCommitted" #prefix>
 						<N8nIcon
@@ -269,6 +274,7 @@ function onRunOneClick(action: AgentHeldAction) {
 							v-for="action in props.actions"
 							:key="action.actionId"
 							:class="$style.item"
+							:data-held-action-id="action.actionId"
 							data-testid="agent-held-action-preview"
 						>
 							<CollapsibleRoot
@@ -328,6 +334,7 @@ function onRunOneClick(action: AgentHeldAction) {
 											:disabled="props.busy || props.runDisabled"
 											:aria-label="runOneAriaLabel(action)"
 											data-testid="agent-held-action-run-btn"
+											data-held-action-run
 											@click="onRunOneClick(action)"
 										>
 											{{ runOneLabel }}
@@ -370,6 +377,7 @@ function onRunOneClick(action: AgentHeldAction) {
 								:loading="props.busy"
 								:disabled="props.runDisabled"
 								data-testid="agent-held-actions-run-btn"
+								data-held-actions-run-all
 								@click="onRunClick"
 							>
 								{{ runButtonLabel }}
