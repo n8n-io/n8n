@@ -87,6 +87,7 @@ const TOOL_TIERS: Readonly<Record<BuiltInToolName, AssistantUsageTier | ActionTi
 	'leave-onboarding': 'none',
 	save_user_preference: 'none',
 	send_feedback: 'none',
+	render_card: 'none',
 	workflow_builder_task_control: 'none',
 	workflow_builder_verify_built_workflow: 'none',
 	workflow_builder_report_verification_verdict: 'none',
