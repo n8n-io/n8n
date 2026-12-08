@@ -44,11 +44,26 @@ describe('isValidSourceWorkflowId', () => {
 		'__proto__',
 		'constructor',
 		'prototype',
-		'con',
-		'NUL',
-		'Com1',
-		'lpt9',
 	])('rejects %s', (id) => {
+		expect(isValidSourceWorkflowId(id)).toBe(false);
+	});
+
+	const windowsReservedNames = [
+		'CON',
+		'PRN',
+		'AUX',
+		'NUL',
+		...Array.from({ length: 10 }, (_, i) => `COM${i}`),
+		...Array.from({ length: 10 }, (_, i) => `LPT${i}`),
+	];
+
+	test.each(
+		windowsReservedNames.flatMap((name) => [
+			name,
+			name.toLowerCase(),
+			`${name[0]}${name.slice(1).toLowerCase()}`,
+		]),
+	)('rejects the Windows reserved name %s', (id) => {
 		expect(isValidSourceWorkflowId(id)).toBe(false);
 	});
 });

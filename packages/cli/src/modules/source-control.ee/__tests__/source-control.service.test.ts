@@ -945,7 +945,7 @@ describe('SourceControlService', () => {
 					force: true,
 					autoPublish: 'none',
 				}),
-			).rejects.toThrow('Invalid workflow ids: -bad');
+			).rejects.toThrow(/^Invalid workflow ids: -bad$/);
 
 			expect(sourceControlImportService.importTeamProjectsFromWorkFolder).not.toHaveBeenCalled();
 			expect(sourceControlImportService.importWorkflowFromWorkFolder).not.toHaveBeenCalled();
