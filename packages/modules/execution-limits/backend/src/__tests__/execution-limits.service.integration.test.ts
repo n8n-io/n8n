@@ -979,7 +979,7 @@ describe('ExecutionLimitsService', () => {
 				expect(await newRows()).toEqual([]);
 			});
 
-			it('records no row and emits no event when the rows cannot be recorded', async () => {
+			it('keeps the project without the policy and emits no event when the rows cannot be recorded', async () => {
 				const project = await createTeamProject();
 				const policyId = await insertPolicy();
 				vi.spyOn(Container.get(ExecutionLimitAuditRepository), 'append').mockRejectedValueOnce(
