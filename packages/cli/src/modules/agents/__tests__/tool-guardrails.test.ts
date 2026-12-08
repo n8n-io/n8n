@@ -6,7 +6,7 @@ import type {
 } from '@n8n/agents';
 import { createKeywordsCheckFn, type GuardrailResult } from '@n8n/ai-utilities/guardrails';
 import { chargeModelSpend, createModel } from '@n8n/agents';
-import { GUARDRAIL_ROUTE_FAILURE_REASONS, type AgentToolGuardrailConfig } from '@n8n/api-types';
+import { GUARDRAIL_ROUTE_FAILURE_REASONS, TOOL_GUARDRAIL_STAGE_SCOPE, type AgentToolGuardrailConfig } from '@n8n/api-types';
 import type { LanguageModel } from 'ai';
 import { MockLanguageModelV3 } from 'ai/test';
 import { Container } from '@n8n/di';
@@ -332,6 +332,33 @@ describe('withToolGuardrails', () => {
 
 		const clean = await hooks[0].afterTool?.(ctx('read_file', {}), { content: 'All done' });
 		expect(clean).toEqual({ action: 'allow' });
+	});
+
+	it.each([
+		['keywords', { kind: 'keywords', id: 'g', keywords: ['a'] }],
+		['pii', { kind: 'pii', id: 'g', type: 'all' }],
+		['secretKeys', { kind: 'secretKeys', id: 'g', permissiveness: 'balanced' }],
+		['urls', { kind: 'urls', id: 'g' }],
+		['jailbreak', { kind: 'jailbreak', id: 'g' }],
+		['nsfw', { kind: 'nsfw', id: 'g' }],
+		['topicalAlignment', { kind: 'topicalAlignment', id: 'g' }],
+	] as const satisfies ReadonlyArray<
+		readonly [AgentToolGuardrailConfig['kind'], AgentToolGuardrailConfig]
+	>)('registers the %s preset stages when stage and response are absent', (kind, guardrail) => {
+		const [hook] = hooksFor([guardrail], mockModel('{"confidenceScore":0,"flagged":false}'));
+
+		const stages = TOOL_GUARDRAIL_STAGE_SCOPE[kind];
+		expect(hook.beforeTool !== undefined).toBe(stages.includes('before'));
+		expect(hook.afterTool !== undefined).toBe(stages.includes('after'));
+	});
+
+	it('covers a tool that is not in the registry when tools is absent', async () => {
+		const [hook] = hooksFor([{ kind: 'keywords', id: 'g1', keywords: ['secret'] }]);
+
+		// The tool joined the agent after the guardrail was written.
+		const stop = await hook.beforeTool?.(ctx('added_later', { note: 'a secret' }));
+
+		expect(stop).toEqual({ action: 'stop', code: 'guardrail.keywords.g1' });
 	});
 
 	it('runs only the kind preset stages when stage is absent', () => {
