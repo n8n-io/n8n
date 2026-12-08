@@ -9,6 +9,7 @@ import N8nInput from '../../../components/N8nInput';
 const meta = {
 	title: 'Core/Form/FormSection',
 	component: FormSection,
+	decorators: [() => ({ template: '<div style="width: 100%;"><story /></div>' })],
 	parameters: {
 		docs: {
 			source: { type: 'dynamic' },

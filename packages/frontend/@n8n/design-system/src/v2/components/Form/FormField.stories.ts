@@ -3,8 +3,12 @@ import type { StoryObj } from '@storybook/vue3-vite';
 import { ref } from 'vue';
 
 import FormField from './FormField.vue';
+import FormFieldGroup from './FormFieldGroup.vue';
+import Checkbox from '../Checkbox/Checkbox.vue';
+import Select from '../Select/Select.vue';
 import N8nInput from '../../../components/N8nInput';
 import N8nLink from '../../../components/N8nLink';
+import { N8nRadioGroup, N8nRadioGroupItem } from '../../../components/N8nRadioGroup';
 import N8nSwitch from '../../../components/N8nSwitch';
 import N8nText from '../../../components/N8nText';
 
@@ -61,7 +65,7 @@ export const WithError = {
 
 export const ErrorWithLink = {
 	render: () => ({
-		components: { FormField, N8nInput, N8nLink },
+		components: { FormField, N8nInput, N8nLink, N8nText },
 		setup() {
 			const apiKey = ref('');
 			return { apiKey };
@@ -70,12 +74,56 @@ export const ErrorWithLink = {
 			<FormField label="API key" required error="API key is not valid.">
 				<template #error>
 					API key is not valid.
-					<N8nLink href="https://docs.n8n.io" new-window theme="danger" size="xsmall">Find your API key</N8nLink>
+					<N8nLink href="https://docs.n8n.io" new-window theme="danger"><N8nText step="xs">Find your API key</N8nText></N8nLink>
 				</template>
 				<template #default="{ controlProps }">
 					<N8nInput v-model="apiKey" type="password" v-bind="controlProps" />
 				</template>
 			</FormField>
+		`,
+	}),
+} satisfies StoryObj;
+
+export const OtherControlsWithError = {
+	render: () => ({
+		components: {
+			FormField,
+			FormFieldGroup,
+			Select,
+			Checkbox,
+			N8nSwitch,
+			N8nRadioGroup,
+			N8nRadioGroupItem,
+		},
+		setup() {
+			const project = ref<string>();
+			const confirmed = ref(false);
+			const notifications = ref(false);
+			const frequency = ref('');
+			const projects = [
+				{ label: 'Personal', value: 'personal' },
+				{ label: 'Team', value: 'team' },
+			];
+			return { project, confirmed, notifications, frequency, projects };
+		},
+		template: `
+			<div style="display: grid; gap: var(--spacing--lg); width: 100%;">
+				<FormField label="Project" required error="Select a project" v-slot="{ controlProps }">
+					<Select v-model="project" :items="projects" v-bind="controlProps" />
+				</FormField>
+				<FormField label="Confirm settings" required error="Confirm the settings to continue" v-slot="{ controlProps }">
+					<Checkbox v-model="confirmed" v-bind="controlProps" />
+				</FormField>
+				<FormField label="Notifications" required error="Turn on notifications to continue" v-slot="{ controlProps }">
+					<N8nSwitch v-model="notifications" v-bind="controlProps" />
+				</FormField>
+				<FormFieldGroup label="Frequency" required error="Select a frequency" v-slot="{ controlProps }">
+					<N8nRadioGroup v-model="frequency" v-bind="controlProps">
+						<N8nRadioGroupItem value="daily" label="Daily" />
+						<N8nRadioGroupItem value="weekly" label="Weekly" />
+					</N8nRadioGroup>
+				</FormFieldGroup>
+			</div>
 		`,
 	}),
 } satisfies StoryObj;
