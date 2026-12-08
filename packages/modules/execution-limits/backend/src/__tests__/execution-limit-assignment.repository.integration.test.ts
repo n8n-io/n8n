@@ -447,7 +447,7 @@ describe('ExecutionLimitAssignmentRepository', () => {
 			const [first, second] = [await insertPolicy(), await insertPolicy()];
 			await assignPolicyToScope(first, 'newProjects');
 
-			await expect(assignPolicyToScope(second, 'newProjects')).rejects.toThrow();
+			await expect(assignPolicyToScope(second, 'newProjects')).rejects.toThrow(/unique/i);
 			expect(await repository.findScopePolicyId('newProjects', {})).toBe(first);
 		});
 
