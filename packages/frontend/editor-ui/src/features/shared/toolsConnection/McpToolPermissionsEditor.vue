@@ -111,13 +111,25 @@ async function updateCategory(category: McpToolCategory, permission: McpToolPerm
 		const writeToolCount = props.availableTools.filter(
 			(tool) => (tool.category ?? 'write') === 'write',
 		).length;
+		// The tools were blocked, not asking first, so the dialog offers to keep them blocked.
+		const blocked = categories.value.write === 'blocked';
 		const confirmed = await message.confirm(
-			i18n.baseText(writeConfirmationDescriptionKey.value, {
-				interpolate: { server: props.serverTitle, count: writeToolCount },
-			}),
+			i18n.baseText(
+				blocked
+					? 'tools.connection.permissions.write.confirm.description.blocked'
+					: writeConfirmationDescriptionKey.value,
+				{
+					adjustToNumber: writeToolCount,
+					interpolate: { server: props.serverTitle, count: writeToolCount },
+				},
+			),
 			{
 				title: i18n.baseText('tools.connection.permissions.write.confirm.title'),
-				confirmButtonText: i18n.baseText('tools.connection.permissions.write.confirm.keepAsk'),
+				confirmButtonText: i18n.baseText(
+					blocked
+						? 'tools.connection.permissions.write.confirm.keepBlocked'
+						: 'tools.connection.permissions.write.confirm.keepAsk',
+				),
 				cancelButtonText: i18n.baseText('tools.connection.permissions.write.confirm.allow'),
 			},
 		);

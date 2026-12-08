@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useAgentApprovalDestinationsEnabled } from '@/features/agents/composables/useAgentApprovalDestinationsEnabled';
-import { N8nInput, N8nSpinner, N8nText } from '@n8n/design-system';
+import { N8nCallout, N8nInput, N8nSpinner, N8nText } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import type { AgentApprovalRoute, McpToolPermissions } from '@n8n/api-types';
 import { computed, ref, watch } from 'vue';
@@ -120,10 +120,11 @@ const timeoutError = computed(() =>
 		: '',
 );
 const saveDisabled = computed(() => item.value?.status !== 'connected');
+const showTimeout = computed(() => props.data.supportsConnectionTimeout !== false);
 
 function confirm(): boolean {
 	submitted.value = true;
-	if (parsedTimeout.value === null) return false;
+	if (showTimeout.value && parsedTimeout.value === null) return false;
 	return config.save(draftSettings.value, approvalRoute.value);
 }
 
@@ -171,6 +172,14 @@ defineExpose({
 	</div>
 	<div v-else :class="$style.content">
 		<McpDetailBody :item="item" />
+		<!-- The Connect button of the header selects the account. -->
+		<N8nCallout v-if="item.status === 'none'" theme="info" data-testid="agent-mcp-sign-in">
+			{{
+				i18n.baseText('tools.connection.signIn.description', {
+					interpolate: { service: item.title },
+				})
+			}}
+		</N8nCallout>
 		<McpConnectionStatusCallout
 			v-if="item.status === 'disconnected'"
 			:failure-reason="item.connectionFailureReason"
@@ -204,7 +213,7 @@ defineExpose({
 					/>
 				</template>
 			</McpToolPermissionsEditor>
-			<div :class="$style.timeoutSection">
+			<div v-if="showTimeout" :class="$style.timeoutSection">
 				<N8nText tag="label" for="agent-mcp-connection-timeout" size="medium" bold>
 					{{ i18n.baseText('agents.toolConfig.mcp.timeout.label') }}
 				</N8nText>

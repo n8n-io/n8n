@@ -104,6 +104,7 @@ describe('useMcpServerConnectorSetup', () => {
 			kind: 'registryMcpServer',
 			isNew: true,
 			supportsToolApproval: false,
+			supportsConnectionTimeout: false,
 			mcpServer: {
 				name: 'Notion',
 				metadata: { nodeTypeName: '@n8n/mcp-registry.notion' },

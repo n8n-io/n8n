@@ -1,5 +1,6 @@
 import type {
 	AgentJsonMcpServerConfig,
+	McpRegistryServerResponse,
 	McpServerConnectorConnection,
 	McpServerToolResponse,
 } from '@n8n/api-types';
@@ -12,6 +13,7 @@ import {
 	isConnectionComplete,
 	NEW_CONNECTOR_PERMISSIONS,
 	nodeToConnection,
+	popularConnectorServers,
 	titleFromUrl,
 	toConnector,
 } from './connector-config';
@@ -182,5 +184,25 @@ describe('exposedToolCount', () => {
 
 	it('counts no tool of a connector without a saved tool list', () => {
 		expect(exposedToolCount([connectorTool({ connectorTools: undefined })])).toBe(0);
+	});
+});
+
+describe('popularConnectorServers', () => {
+	const server = (slug: string) => ({ slug }) as McpRegistryServerResponse;
+
+	it('offers the popular apps that the registry has, in their order, five at most', () => {
+		const servers = ['stripe', 'airtable', 'click-up', 'linear', 'atlassian', 'notion', 'git-hub'];
+
+		expect(popularConnectorServers(servers.map(server)).map(({ slug }) => slug)).toEqual([
+			'notion',
+			'linear',
+			'git-hub',
+			'atlassian',
+			'airtable',
+		]);
+	});
+
+	it('offers none when the registry has no popular app', () => {
+		expect(popularConnectorServers([server('stripe')])).toEqual([]);
 	});
 });

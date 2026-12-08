@@ -288,7 +288,7 @@ describe('useAgentRegistryMcpConfig', () => {
 		},
 	);
 
-	it('reports authentication failure without a selected credential', async () => {
+	it('asks for an account, and reports no failure, without a selected credential', async () => {
 		const modalData: AgentRegistryMcpModalData = {
 			kind: 'registryMcpServer',
 			projectId: 'project-1',
@@ -309,10 +309,8 @@ describe('useAgentRegistryMcpConfig', () => {
 		if (!config) throw new Error('Failed to create registry MCP config');
 		await flushPromises();
 
-		expect(config.item.value).toMatchObject({
-			status: 'disconnected',
-			connectionFailureReason: 'authentication',
-		});
+		expect(config.item.value).toMatchObject({ status: 'none' });
+		expect(config.item.value).not.toHaveProperty('connectionFailureReason');
 		expect(discoverRegistry).not.toHaveBeenCalled();
 		scope.stop();
 	});

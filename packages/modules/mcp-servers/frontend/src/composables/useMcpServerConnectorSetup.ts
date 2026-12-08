@@ -29,9 +29,6 @@ import {
  */
 export const CONNECTOR_SETUP_MODAL = 'agentToolConfigModal';
 
-/** The setup asks for a connection timeout. A connector does not keep it. */
-const SETUP_CONNECTION_TIMEOUT_MS = 60_000;
-
 export interface ConnectorSetupOptions {
 	projectId: () => string;
 	serverId: () => string;
@@ -51,13 +48,14 @@ export function useMcpServerConnectorSetup(options: ConnectorSetupOptions) {
 	const registryServers = ref<McpRegistryServerResponse[]>([]);
 	const registryLoading = ref(false);
 
-	async function loadRegistry() {
+	/** With `quiet`, a failed load shows no error, for a load that the user did not ask for. */
+	async function loadRegistry({ quiet = false }: { quiet?: boolean } = {}) {
 		registryLoading.value = true;
 		try {
 			const servers = await getMcpRegistryServers(rootStore.restApiContext);
 			registryServers.value = servers.filter((server) => server.status === 'active');
 		} catch (error) {
-			toast.showError(error, i18n.baseText('mcpServers.connectors.registryError'));
+			if (!quiet) toast.showError(error, i18n.baseText('mcpServers.connectors.registryError'));
 		} finally {
 			registryLoading.value = false;
 		}
@@ -76,11 +74,12 @@ export function useMcpServerConnectorSetup(options: ConnectorSetupOptions) {
 				authentication: defaultAuthentication(server),
 				metadata: { nodeTypeName: server.nodeTypeName },
 				toolPermissions: NEW_CONNECTOR_PERMISSIONS,
-				connectionTimeoutMs: SETUP_CONNECTION_TIMEOUT_MS,
 			},
 			projectId: options.projectId(),
 			isNew: true,
 			supportsToolApproval: false,
+			// A connector keeps no timeout of its own.
+			supportsConnectionTimeout: false,
 			onConfirm: async (config: AgentJsonMcpServerConfig) => await saveNew(config),
 		});
 	}
@@ -99,10 +98,10 @@ export function useMcpServerConnectorSetup(options: ConnectorSetupOptions) {
 				...(connector.credential && { credential: connector.credential }),
 				...(connector.metadata && { metadata: connector.metadata }),
 				toolPermissions: connector.toolPermissions,
-				connectionTimeoutMs: SETUP_CONNECTION_TIMEOUT_MS,
 			},
 			projectId: options.projectId(),
 			supportsToolApproval: false,
+			supportsConnectionTimeout: false,
 			onConfirm: async (config: AgentJsonMcpServerConfig) => await saveChanges(tool, config),
 			onRemove: async () => await remove(tool),
 		});

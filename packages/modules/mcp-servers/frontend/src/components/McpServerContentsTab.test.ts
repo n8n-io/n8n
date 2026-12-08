@@ -1,4 +1,5 @@
 import type {
+	McpRegistryServerResponse,
 	McpServerAgentToolCandidate,
 	McpServerDetailResponse,
 	McpServerSkillCandidate,
@@ -3293,7 +3294,7 @@ describe('McpServerContentsTab', () => {
 
 	describe('connectors', () => {
 		const openModalWithData = vi.fn();
-		const permissions = { categories: { read: 'always_allow', write: 'blocked' } } as const;
+		const toolPermissions = { categories: { read: 'always_allow', write: 'blocked' } } as const;
 		const registryConnector = tool({
 			id: 'connector-notion',
 			kind: 'connector',
@@ -3306,7 +3307,7 @@ describe('McpServerContentsTab', () => {
 				authentication: 'notionMcpOAuth2Api',
 				credential: 'cred-1',
 				metadata: { nodeTypeName: '@n8n/mcp-registry.notion' },
-				toolPermissions: permissions,
+				toolPermissions,
 			},
 		});
 		const urlConnector = tool({
@@ -3319,9 +3320,19 @@ describe('McpServerContentsTab', () => {
 				url: 'https://mcp.linear.app/mcp',
 				transport: 'streamableHttp',
 				authentication: 'none',
-				toolPermissions: permissions,
+				toolPermissions,
 			},
 		});
+
+		const notionServer = {
+			slug: 'notion',
+			nodeTypeName: '@n8n/mcp-registry.notion',
+			title: 'Notion',
+			description: 'Pages and databases',
+			tagline: 'Connect to Notion',
+			credentials: [{ credentialType: 'notionMcpOAuth2Api' }],
+			status: 'active',
+		} as McpRegistryServerResponse;
 
 		beforeEach(() => {
 			capabilityRegistry.provide(capabilities.modalOpeners, {
@@ -3403,13 +3414,51 @@ describe('McpServerContentsTab', () => {
 			);
 		});
 
+		it('offers the popular apps of the registry on a server without connectors', async () => {
+			api.getMcpRegistryServers.mockResolvedValue([
+				{ ...notionServer, slug: 'stripe', title: 'Stripe' },
+				notionServer,
+			]);
+			api.getMcpServer.mockResolvedValue(server([]));
+			const { findByTestId } = await render();
+
+			const picks = await findByTestId('mcp-connector-quick-picks');
+			expect(picks).toHaveTextContent('Bring your apps into this server');
+			await fireEvent.click(await within(picks).findByText('Notion'));
+
+			expect(within(picks).queryByText('Stripe')).not.toBeInTheDocument();
+			expect(openModalWithData).toHaveBeenCalledWith(
+				expect.objectContaining({
+					name: 'agentToolConfigModal',
+					data: expect.objectContaining({
+						isNew: true,
+						mcpServer: expect.objectContaining({
+							metadata: { nodeTypeName: '@n8n/mcp-registry.notion' },
+						}),
+					}),
+				}),
+			);
+		});
+
+		it('offers no popular apps on a server with a connector, or to a viewer', async () => {
+			api.getMcpServer.mockResolvedValue(server([urlConnector]));
+			const { findByTestId, queryByTestId, unmount } = await render();
+			await findByTestId('mcp-server-row-connectors');
+			expect(queryByTestId('mcp-connector-quick-picks')).not.toBeInTheDocument();
+			unmount();
+
+			permissions.canUpdate = false;
+			api.getMcpServer.mockResolvedValue(server([]));
+			const viewer = await render();
+			await viewer.findByTestId('mcp-server-capabilities-panel');
+			expect(viewer.queryByTestId('mcp-connector-quick-picks')).not.toBeInTheDocument();
+		});
+
 		it('opens an empty setup from the Custom MCP server row of the picker', async () => {
 			api.getMcpServer.mockResolvedValue(server([]));
 			const { findByTestId } = await render();
 
-			await fireEvent.click(
-				within(await findByTestId('mcp-server-row-connectors')).getByText('Add connector'),
-			);
+			await fireEvent.click(await findByTestId('mcp-connector-quick-picks-browse'));
 			await fireEvent.click(await screen.findByTestId('mcp-connector-picker-custom'));
 
 			const modal = await screen.findByTestId('mcp-custom-connector-modal');

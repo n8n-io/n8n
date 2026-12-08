@@ -37,13 +37,14 @@ import {
 import { useMcpServerConnectorSetup } from '../composables/useMcpServerConnectorSetup';
 import { MCP_SERVER_TOOL_COUNT_WARNING } from '../mcp-servers.constants';
 import { getMcpServerPermissions } from '../mcp-servers.permissions';
-import { exposedToolCount } from '../utils/connector-config';
+import { exposedToolCount, popularConnectorServers } from '../utils/connector-config';
 import { brokenReasonText } from '../utils/tool-broken-reason';
 import { CAPABILITY_ROW_ORDER, orderCapabilityRows, type CapabilityRowKind } from './capabilities';
 import McpAgentAddModal from './McpAgentAddModal.vue';
 import McpNodeToolModal from './McpNodeToolModal.vue';
 import McpServerChipRow from './McpServerChipRow.vue';
 import McpServerConnectorPicker from './McpServerConnectorPicker.vue';
+import McpServerConnectorQuickPicks from './McpServerConnectorQuickPicks.vue';
 import McpServerCustomConnectorModal from './McpServerCustomConnectorModal.vue';
 import McpServerDescriptionPanel from './McpServerDescriptionPanel.vue';
 import McpServerPanel from './McpServerPanel.vue';
@@ -216,6 +217,24 @@ const connectorSetup = useMcpServerConnectorSetup({
 });
 const { registryServers: connectorServers, registryLoading: connectorServersLoading } =
 	connectorSetup;
+/** A server without connectors offers the apps that builders add most, for an editor. */
+const showConnectorQuickPicks = computed(
+	() =>
+		server.value !== null &&
+		connectorSetup.available &&
+		canUpdate.value &&
+		connectorTools.value.length === 0,
+);
+const quickPickServers = computed(() => popularConnectorServers(connectorServers.value));
+watch(
+	showConnectorQuickPicks,
+	(show) => {
+		if (show && connectorServers.value.length === 0 && !connectorServersLoading.value) {
+			void connectorSetup.loadRegistry({ quiet: true });
+		}
+	},
+	{ immediate: true },
+);
 const orderedCapabilityRows = computed<CapabilityRowKind[]>(() =>
 	orderCapabilityRows(CAPABILITY_ROW_ORDER, {
 		tools: nodeTools.value.length,
@@ -886,7 +905,7 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 				:description="i18n.baseText('mcpServers.server.capabilities.hint')"
 				data-test-id="mcp-server-capabilities-panel"
 			>
-				<template #header-actions>
+				<template v-if="toolCount > 0" #header-actions>
 					<N8nText
 						size="small"
 						:color="tooManyTools ? 'warning' : 'text-light'"
@@ -965,8 +984,14 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 							</N8nText>
 						</template>
 						<template v-else-if="row === 'connectors'">
+							<McpServerConnectorQuickPicks
+								v-if="showConnectorQuickPicks"
+								:servers="quickPickServers"
+								@select="connectorSetup.add"
+								@browse="openConnectorPicker"
+							/>
 							<McpServerChipRow
-								v-if="connectorSetup.available && (connectorTools.length > 0 || canUpdate)"
+								v-else-if="connectorSetup.available && connectorTools.length > 0"
 								:label="i18n.baseText('mcpServers.tools.section.connectors')"
 								:item-count="connectorTools.length"
 								:add-label="i18n.baseText('mcpServers.connectors.add')"

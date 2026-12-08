@@ -207,3 +207,27 @@ export function exposedToolCount(tools: McpServerToolResponse[]): number {
 	}
 	return count;
 }
+
+/**
+ * The apps that the Connectors row of a server without connectors offers first, in this order.
+ * The MCP registry changes over time, so only the apps that it has now show.
+ */
+export const POPULAR_CONNECTOR_SLUGS = [
+	'notion',
+	'linear',
+	'git-hub',
+	'atlassian',
+	'airtable',
+	'click-up',
+] as const;
+
+const QUICK_PICK_COUNT = 5;
+
+export function popularConnectorServers(
+	servers: McpRegistryServerResponse[],
+): McpRegistryServerResponse[] {
+	return POPULAR_CONNECTOR_SLUGS.flatMap((slug) => {
+		const server = servers.find((candidate) => candidate.slug === slug);
+		return server ? [server] : [];
+	}).slice(0, QUICK_PICK_COUNT);
+}
