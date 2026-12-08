@@ -113,6 +113,44 @@ The editor requests the type files of the language of the user, or of the defaul
 English it requests the files without a code. The editor reads node text from the descriptions,
 as it does for English, and has no lookup of node translations.
 
+**Serving.** n8n never serves the locales folder itself. The folder stays private to the n8n
+process. At startup, the backend reads the files, checks them, and writes its own copies into the
+static cache folder (`<cache folder>/n8n/public`). This is the folder that already holds the
+English type files. The HTTP server of n8n serves the copies from there.
+
+The two kinds of files have different rules, because the editor needs them at different times:
+
+| | `ui.json` | Node and credential text |
+|---|---|---|
+| Copy in the static cache folder | `locales/<code>.<hash>.json` | `types/nodes.<code>.json`, `types/credentials.<code>.json` |
+| URL | `/locales/<code>.<hash>.json` | `/types/nodes.<code>.json`, `/types/credentials.<code>.json` |
+| Authentication | None | A signed-in user, as for the English type files |
+| Cache header | `immutable`, one year | `no-cache, must-revalidate` |
+| Served by | `express.static` on the `locales` folder | One exact route for each file |
+
+For `ui.json`, the steps are:
+
+1. The backend parses `<N8N_LOCALES_DIR>/<code>/ui.json` and removes each key with the `backend.`
+   prefix.
+2. It computes a hash of the content that stays. The hash is part of the file name of the copy.
+3. It deletes the `locales` folder in the static cache folder and writes the copies of this start.
+   So a file of an earlier start, or of a removed language, is not served.
+4. The server mounts `express.static` on this `locales` folder at the path `/locales`. A request
+   for a file that does not exist gets a 404 response and not the editor page. The folder has no
+   index and no redirect.
+5. The settings that the editor loads before sign-in list each available language with its code
+   and the URL of its copy. The editor requests the URL of the active language and adds the
+   messages to its i18n instance.
+
+The UI strings need no authentication because the sign-in page shows them. The file name changes
+when the content changes, so a browser can keep a copy for a long time and still gets a new file
+after an edit and a restart. The editor does not build the file name. It gets the current URL from
+the settings, which it loads on each page load and which the browser does not keep.
+
+The node and credential copies stay behind authentication, because the English type files are
+behind it. Their file names have no hash, so the browser checks them again on each load. The
+server accepts only the codes of the available languages.
+
 **Translations in a node package.** A node package can ship one file for each language at the
 fixed path `dist/translations/<locale>.json`. The file holds one entry for each node and each
 credential type of the package, in the format of the operator files. `package.json` has no field
@@ -171,6 +209,9 @@ must translate, and that n8n must support, small.
   the installed nodes and on the content of the folder.
 - Each place in the backend that writes, serves or protects the type files must use one list of
   the available languages.
+- Each user of the network can read the UI strings of the operator without sign-in. An operator
+  must not put confidential text in `ui.json`.
+- The mounted folder needs only read access for n8n. n8n writes only to its static cache folder.
 - Backend code that reads descriptions always gets English. The English type files do not change.
 - A new node gets its default name from the translated description. The name is workflow data, so
   the node keeps this name for users of each other language.
