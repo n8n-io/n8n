@@ -51,11 +51,10 @@ const EXPECTED_NPM_DUPLICATES: Record<string, ExpectedNpmDuplicate> = {
 		],
 	},
 	'form-data': {
-		reason: 'Legacy Zep SDKs pin form-data 4.0.0; remove with the deprecated Zep nodes.',
+		reason: 'ibm-cloud-sdk-core pins form-data 4.0.6. Remove when it accepts the catalog version.',
 		copies: [
 			{ requiredBy: null, range: null, section: null },
-			{ requiredBy: '@getzep/zep-cloud', range: '4.0.0', section: 'dependencies' },
-			{ requiredBy: '@getzep/zep-js', range: '4.0.0', section: 'dependencies' },
+			{ requiredBy: 'ibm-cloud-sdk-core', range: '4.0.6', section: 'dependencies' },
 		],
 	},
 	zod: {

@@ -38,29 +38,33 @@ describe('expectedNpmDuplicateReason', () => {
 		).toContain('MCP v2 requires Zod 4');
 	});
 
-	it('allows the exact known form-data origins', () => {
+	it('allows the exact IBM SDK form-data pin', () => {
 		expect(
 			expectedNpmDuplicateReason({
 				name: 'form-data',
-				copies: [
-					attributedCopy(null, null),
-					attributedCopy('@getzep/zep-cloud', '4.0.0'),
-					attributedCopy('@getzep/zep-js', '4.0.0'),
-				],
+				copies: [attributedCopy(null, null), attributedCopy('ibm-cloud-sdk-core', '4.0.6')],
 			}),
-		).toContain('Legacy Zep SDKs');
+		).toContain('ibm-cloud-sdk-core pins form-data 4.0.6');
 	});
 
-	it('rejects an additional origin', () => {
+	it('rejects an additional workspace copy of form-data', () => {
 		expect(
 			expectedNpmDuplicateReason({
 				name: 'form-data',
 				copies: [
 					attributedCopy(null, null),
-					attributedCopy('@getzep/zep-cloud', '4.0.0'),
-					attributedCopy('@getzep/zep-js', '4.0.0'),
-					attributedCopy('new-package', '^4.0.0'),
+					attributedCopy('ibm-cloud-sdk-core', '4.0.6'),
+					attributedCopy('n8n-core', '4.0.6'),
 				],
+			}),
+		).toBeUndefined();
+	});
+
+	it('rejects a workspace copy of form-data in place of the IBM SDK copy', () => {
+		expect(
+			expectedNpmDuplicateReason({
+				name: 'form-data',
+				copies: [attributedCopy(null, null), attributedCopy('n8n-core', '4.0.6')],
 			}),
 		).toBeUndefined();
 	});
