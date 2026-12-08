@@ -1,0 +1,23 @@
+packages/cli/src/public-api/v1/controllers/workflows.public.controller.ts
+  s_4fb66617078c08::t_2670d1460a22d7 129-132,135,137-140
+  s_4fb66617078c08::t_ec9e18f4b261e1 302-306,308-309
+packages/cli/test/integration/public-api/workflows.test.ts
+  s_4fb66617078c08::t_2e1cd83cacda70 890,892-933
+  s_4fb66617078c08::t_a6b2efd95dd5b6 891
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "48c5cd784836ffad4acd092cf1bc87181fb3807b",
+  "prompts": {},
+  "sessions": {
+    "s_4fb66617078c08": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "24e2a32d-270a-4e87-a61f-66f7a7e45627",
+        "model": "grok-4.7"
+      },
+      "human_author": "Ali Elkhateeb <ali.elkhateeb@n8n.io>"
+    }
+  }
+}

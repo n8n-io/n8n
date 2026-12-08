@@ -1,0 +1,120 @@
+packages/@n8n/cli/src/commands/promotion-environment/promote-selection.ts
+  s_801fe73b1b8ca2::t_50195cb817ec23 72-73
+  s_801fe73b1b8ca2::t_8c0ca62e2e7040 11,16,37-40,54-58
+packages/@n8n/cli/docs/commands/promotions.md
+  s_801fe73b1b8ca2::t_cb549502bb169f 428-434,436,803,815,869-875,1083-1085,1094,1102,1109-1116,1152
+packages/@n8n/cli/skills/n8n-cli/SKILL.md
+  s_801fe73b1b8ca2::t_aceb6de1dad461 266-269,272
+packages/@n8n/cli/src/__tests__/client.test.ts
+  s_801fe73b1b8ca2::t_b1a8149a101f98 228-237
+packages/@n8n/cli/src/__tests__/promotion-confirm-missing-dependencies.test.ts
+  s_801fe73b1b8ca2::t_bad973d2dbc569 326-331,339
+packages/@n8n/cli/src/client.ts
+  s_801fe73b1b8ca2::t_b800a3e7dd3a5d 159-160
+packages/@n8n/cli/src/commands/promotion-environment/apply-command.ts
+  s_801fe73b1b8ca2::t_9b3d074c3463ce 247,253
+packages/@n8n/cli/src/commands/promotion-environment/apply-selection-continue.ts
+  s_801fe73b1b8ca2::t_f3fc5d7a2236e9 18,38-41,57-61
+packages/@n8n/cli/src/commands/promotion-environment/apply-selection.ts
+  s_801fe73b1b8ca2::t_2432089f5996e6 17,22,40-43,50-54
+packages/@n8n/cli/src/commands/promotion-environment/list-changes.ts
+  s_801fe73b1b8ca2::t_598ecb34efd350 13,64-65
+packages/@n8n/instance-ai/docs/tools.md
+  s_801fe73b1b8ca2::t_8823839a060db2 36-39,42-45,76-79,576-578
+packages/@n8n/instance-ai/skills/agent-builder/SKILL.md
+  s_801fe73b1b8ca2::t_1e61a266a4c24c 216-222
+packages/@n8n/instance-ai/src/approval-review/__tests__/approval-judge.test.ts
+  s_801fe73b1b8ca2::t_ee13dd09967933 3,37-44,460,466-581,592-607
+packages/@n8n/instance-ai/src/approval-review/__tests__/approval-review.test.ts
+  s_801fe73b1b8ca2::t_b7a1887ea187c2 6,59-61,166-170
+packages/@n8n/instance-ai/src/approval-review/__tests__/approval-sites.test.ts
+  s_801fe73b1b8ca2::t_85b504348f09a9 122,129,136
+packages/@n8n/instance-ai/src/approval-review/approval-judge.ts
+  s_801fe73b1b8ca2::t_e4ec7cc85a4219 11,16,48-71,82,88-89,115-124,132,399-469,471-473,479-480,485-499,504-508,510-543,545
+packages/@n8n/instance-ai/src/approval-review/approval-review.ts
+  s_801fe73b1b8ca2::t_8773895f3802df 14,18,34-35,43-46,102,109
+packages/@n8n/instance-ai/src/errors/approval-judge.error.ts
+  s_801fe73b1b8ca2::t_20ce4d864ca3d9 1-13
+packages/@n8n/instance-ai/src/errors/index.ts
+  s_801fe73b1b8ca2::t_5329700888ee59 4
+packages/@n8n/instance-ai/src/index.ts
+  s_801fe73b1b8ca2::t_31ef3ba5aeaf30 291,346-350
+packages/@n8n/instance-ai/src/tracing/__tests__/approval-review-event.test.ts
+  s_801fe73b1b8ca2::t_42145eae15dc01 30-38,49-52
+packages/@n8n/instance-ai/src/tracing/approval-review-event.ts
+  s_801fe73b1b8ca2::t_c2b87c8cc5a114 24-31
+packages/@n8n/telemetry/src/events/instance-ai.ts
+  s_801fe73b1b8ca2::t_1aaa1c92b824fa 545-554
+packages/cli/src/modules/agents/__tests__/agent-test-run.service.test.ts
+  s_801fe73b1b8ca2::t_26e206d42d4034 847-952
+packages/cli/src/modules/agents/__tests__/agents-builder-tools.service.test.ts
+  s_801fe73b1b8ca2::t_23bb61e0a1f468 62,138-140,166,171,3163,3291,3301,3303,3305-3307,3311-3435,3439-3506,3537,3547-3549,3606-3663
+packages/cli/src/modules/agents/agent-test-run.service.ts
+  s_801fe73b1b8ca2::t_6f3e83c7a9d778 52,54,70-75,83,101-102,106-107,123-124,302,307,428,445,519,521,551,593-600,605,634-636
+packages/cli/src/modules/agents/builder/__tests__/assistant-test-run-result.test.ts
+  s_801fe73b1b8ca2::t_f6b4f1b787344c 1-238
+packages/cli/src/modules/agents/builder/agents-builder-tools.service.ts
+  s_801fe73b1b8ca2::t_e476c330e50f41 81,84,87-90,581,962-963,965-975,999-1006,1022,1065,1088,2038-2066,2071,2096-2099,2111-2123,2139,2147,2151-2154,2168,2183
+packages/cli/src/modules/agents/builder/assistant-test-run-result.ts
+  s_801fe73b1b8ca2::t_75f9f8005ff97f 1-377
+packages/cli/src/modules/agents/simulation/__tests__/simulation-session.test.ts
+  s_801fe73b1b8ca2::t_8a024bab250322 85-100
+packages/cli/src/modules/agents/simulation/simulation-session.ts
+  s_801fe73b1b8ca2::t_9bd6d14989db54 188-190,239-251,320-323
+packages/cli/src/modules/instance-ai/approval-review/__tests__/approval-reviewer.factory.test.ts
+  s_801fe73b1b8ca2::t_7acd04c03cfdff 225,264-267,293-299,301-304,480-482,492,501-503
+packages/cli/src/modules/instance-ai/approval-review/approval-reviewer.factory.ts
+  s_801fe73b1b8ca2::t_09992717d91622 6,14,112,118,120,150-151,167,242-245
+packages/cli/test/integration/data-table/data-table-csv.controller.integration.test.ts
+  s_801fe73b1b8ca2::t_3ffa71ca117349 106-107,138-144,146,186,233,270,304,323-324,339-340,362-363,369,377-379,397,420,444,480,511,580
+packages/frontend/editor-ui/src/features/ai/instanceAi/InstanceAiThreadView.vue
+  s_801fe73b1b8ca2::t_71fffb1571942e 398-401,408-411,550-559
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/AgentTimeline.assistantTestRun.test.ts
+  s_801fe73b1b8ca2::t_aa1a1388a70cd4 1-178
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/InstanceAiThreadView.test.ts
+  s_801fe73b1b8ca2::t_8883127a26f10d 274,330-337,1319-1341
+packages/frontend/editor-ui/src/features/ai/instanceAi/agentTimeline.utils.ts
+  s_801fe73b1b8ca2::t_216b92ca787c3b 14-18,74-79,91,118,279-291
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/AssistantAgentThreadView.vue
+  s_801fe73b1b8ca2::t_db05dd6c485e77 830-833,847-856,871,875-879
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/__tests__/AssistantAgentThreadView.test.ts
+  s_801fe73b1b8ca2::t_429aee02eedd07 100-102,327-328,729,2928-2983
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantTestRunCard.utils.ts
+  s_801fe73b1b8ca2::t_ef071509c38bd1 1-133
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/AgentTimeline.vue
+  s_801fe73b1b8ca2::t_4351b964c1c2a1 9,22,24,41,44-46,266-278,356-365
+packages/frontend/editor-ui/src/features/core/dataTable/dataTable.api.test.ts
+  s_801fe73b1b8ca2::t_1af36fe5a1cec2 1-5,10,51-93
+packages/frontend/editor-ui/src/features/core/dataTable/dataTable.api.ts
+  s_801fe73b1b8ca2::t_e542f3853ad9df 1,251-259,261-278,280
+packages/frontend/editor-ui/src/features/core/dataTable/dataTable.store.test.ts
+  s_801fe73b1b8ca2::t_07823942186460 773-813
+packages/frontend/editor-ui/src/features/core/dataTable/dataTable.store.ts
+  s_801fe73b1b8ca2::t_71bc3a9a7ee0c4 420,427
+packages/modules/data-table/backend/src/__tests__/data-table.service.integration.test.ts
+  s_801fe73b1b8ca2::t_80e4fd2ca417bc 63-190
+packages/modules/data-table/backend/src/__tests__/data-table.service.test.ts
+  s_801fe73b1b8ca2::t_7e859e64c5e9d4 18-19,932-1123
+packages/modules/data-table/backend/src/data-table-rows.repository.ts
+  s_801fe73b1b8ca2::t_bfdbb7090d0637 2-8,161-162,628-681
+packages/modules/data-table/backend/src/data-table.controller.ts
+  s_801fe73b1b8ca2::t_6c0f865fd77be4 30,306,312,318-324
+packages/modules/data-table/backend/src/data-table.service.ts
+  s_801fe73b1b8ca2::t_90d42a44d9bb4c 30,33,52,64-66,1104,1106,1108-1114,1118-1121,1126-1127,1129-1131,1137,1139-1155,1157-1163,1165-1173,1175-1181,1183-1185,1187-1189,1192
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f6228144ecce89c25fde81d0c8e17a9cca2014d4",
+  "prompts": {},
+  "sessions": {
+    "s_801fe73b1b8ca2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "bee30c86-fc97-4607-9554-e78b9302b5c3",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}

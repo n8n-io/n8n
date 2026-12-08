@@ -1,0 +1,19 @@
+packages/nodes-base/nodes/NextCloud/test/GenericFunctions.test.ts
+  s_79b72190f049ad::t_454d625e7b0c42 557,562,567,584
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6e892ebc038d355c6b204395981d3273b7b8d37d",
+  "prompts": {},
+  "sessions": {
+    "s_79b72190f049ad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a1fbc715-e523-4132-a9cd-3fcb124bd5fc",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ilfat Mindubaev <ilfat.mindubaev@n8n.io>"
+    }
+  }
+}

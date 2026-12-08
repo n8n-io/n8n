@@ -1,0 +1,18 @@
+.github/workflows/release-publish.yml
+  h_52a137d26d774c 94
+packages/packaging/README.md
+  h_52a137d26d774c 32
+packages/packaging/recipes/stage-assistant-volume.mjs
+  h_52a137d26d774c 1-4,6-8,48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9baf9b0a32dc77d4d523c840aef4aa41bc7a84b8",
+  "prompts": {},
+  "humans": {
+    "h_52a137d26d774c": {
+      "author": "Matsuuu <matias.huhta@n8n.io>"
+    }
+  }
+}

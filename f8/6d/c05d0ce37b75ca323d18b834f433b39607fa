@@ -1,0 +1,27 @@
+packages/@n8n/permissions/src/constants.ee.ts
+  s_bc8c702bc683f3::t_b6556a826d8c0f 212-217,219-299
+packages/@n8n/permissions/src/__tests__/service-account-scopes.test.ts
+  s_bc8c702bc683f3::t_5beb94eb2509b0 1-77
+packages/cli/test/integration/service-accounts/service-accounts.api.test.ts
+  s_bc8c702bc683f3::t_f382fb1772bc3e 116-123,145,158,168
+  s_bc8c702bc683f3::t_590800a7e102cf 157,159-167,169-170
+packages/cli/src/modules/service-accounts/service-account-management.service.ts
+  s_bc8c702bc683f3::t_65b7829788ee08 110-111,129-132,134
+  s_bc8c702bc683f3::t_b6556a826d8c0f 21,27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f86dc05d0ce37b75ca323d18b834f433b39607fa",
+  "prompts": {},
+  "sessions": {
+    "s_bc8c702bc683f3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a087ce62-0d73-438b-beff-a537416206c9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    }
+  }
+}

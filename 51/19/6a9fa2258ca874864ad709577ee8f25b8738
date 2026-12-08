@@ -1,0 +1,61 @@
+packages/frontend/editor-ui/src/app/composables/useCanvasOperations.test.ts
+  s_2102adeaac2a4d::t_fbf942f64a7518 110,3586,3599,3635,3780,4848,4862,4888,4983,11151-11152
+packages/frontend/editor-ui/src/app/utils/nodeViewUtils.test.ts
+  s_2102adeaac2a4d::t_85fdbfd3e212df 35,573,585,601
+packages/frontend/editor-ui/src/features/workflows/canvas/__tests__/utils.ts
+  s_2102adeaac2a4d::t_a5c80563bf5c58 2,28-29,341-384
+packages/frontend/editor-ui/src/features/workflows/canvas/components/Canvas.test.ts
+  s_2102adeaac2a4d::t_e0dcadc6cc7d12 3-13,31,183,185,307-309,1215,3433-3435
+packages/frontend/editor-ui/src/features/workflows/canvas/components/WorkflowCanvas.test.ts
+  s_2102adeaac2a4d::t_9953ab0ccc720c 2,22-23,43-48,129,134-136
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/background/CanvasBackground.test.ts
+  s_2102adeaac2a4d::t_dd83ab098b2c4f 3,5
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/background/__snapshots__/CanvasBackground.test.ts.snap
+  s_2102adeaac2a4d::t_530994f3b48932 4-6,8
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/buttons/CanvasControlButtons.test.ts
+  s_2102adeaac2a4d::t_63ed06de4c3a2f 3,7
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/buttons/__snapshots__/CanvasControlButtons.test.ts.snap
+  s_2102adeaac2a4d::t_633a72d5542ec8 4-7,9
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/edges/CanvasConnectionLine.test.ts
+  s_2102adeaac2a4d::t_ad124fb258b049 5-6,12-17,68-73,79-80,83,91-96
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/edges/CanvasEdge.test.ts
+  s_2102adeaac2a4d::t_74d8e587da1fec 9-14,17-18,31-38,193-194,197
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/groups/CanvasNodeGroupTitleBar.test.ts
+  s_2102adeaac2a4d::t_0d594bf97b66af 28,31,35-37,42-44
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/handles/CanvasHandleRenderer.test.ts
+  s_2102adeaac2a4d::t_799cc057eccfc3 45,47
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/nodes/render-types/CanvasNodeAgent.test.ts
+  s_2102adeaac2a4d::t_c3be9b24cef662 7-10,76
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/nodes/render-types/CanvasNodeStickyNote.test.ts
+  s_2102adeaac2a4d::t_1ccf8eba729f79 3-6,19
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/selection/CanvasSelectionToolbar.test.ts
+  s_2102adeaac2a4d::t_7d05294347c533 6,46-62,64-65,98
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/selection/__tests__/CanvasSelectionToolbar.nodeContext.test.ts
+  s_2102adeaac2a4d::t_5bf04a072a80f4 6-12,19-21,32,39,49-50,58,60,68
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasAgentNodeGeometry.test.ts
+  s_2102adeaac2a4d::t_b9a0860e897fb6 1,24,44-48
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasLayout.test.ts
+  s_2102adeaac2a4d::t_b68a67054d73c5 21
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasNodeHover.test.ts
+  s_2102adeaac2a4d::t_a44c68236c94f6 3,5,9,34-41,48-53,62,86-91,100
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasTraversal.test.ts
+  s_2102adeaac2a4d::t_dc649708dc44eb 2-3,6-17,19-22,36-37,40
+packages/frontend/editor-ui/src/features/workflows/workflowDiff/HighlightedEdge.test.ts
+  s_2102adeaac2a4d::t_11ca54e94972a0 5,23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "51196a9fa2258ca874864ad709577ee8f25b8738",
+  "prompts": {},
+  "sessions": {
+    "s_2102adeaac2a4d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f00699a8-d26a-442d-8d66-e2d3a621d20e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

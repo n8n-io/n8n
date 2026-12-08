@@ -1,0 +1,11 @@
+packages/@n8n/instance-ai/src/tracing/__tests__/langsmith-tracing.test.ts
+  ai_agent 1014,1026-1050
+packages/@n8n/instance-ai/src/tracing/trace-payloads.ts
+  ai_agent 83-85,89,91,96-105,116-121,133-153,252,274,282-284,290,325,328,338,340,344,347-348,1173
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "57e339220ec7937a214c01456af941d6089073b4",
+  "prompts": {}
+}

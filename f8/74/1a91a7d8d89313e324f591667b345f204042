@@ -1,0 +1,29 @@
+packages/modules/durable-leases/backend/src/__tests__/lease-claimer.test.ts
+  s_c94536ac7d60b9::t_bdd6c2a85dd34a 513-559
+packages/modules/durable-leases/backend/src/lease-claimer.ts
+  s_6d4a352f886bc3::t_f10520a1c60ebf 56-57,256,278,296-297
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f8741a91a7d8d89313e324f591667b345f204042",
+  "prompts": {},
+  "sessions": {
+    "s_6d4a352f886bc3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "08238af0-2858-4851-b128-3042fdeebdae",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    },
+    "s_c94536ac7d60b9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "62bd072e-ab66-4bef-877a-d952c2ef7c50",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

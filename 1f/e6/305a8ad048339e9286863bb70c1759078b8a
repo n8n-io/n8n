@@ -1,0 +1,23 @@
+packages/@n8n/instance-ai/src/types.ts
+  s_a9b07e4b2ca095::t_930d5827db84cf 2018-2022,2026,2430-2435,2437,2445
+packages/cli/src/modules/agents/system-agents/system-agent-execution.service.ts
+  s_a9b07e4b2ca095::t_930d5827db84cf 2-7,1251-1252,1256
+packages/cli/src/modules/agents/system-agents/__tests__/system-agent-execution.service.test.ts
+  s_a9b07e4b2ca095::t_930d5827db84cf 4,136-138,1277,1282-1295
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "1fe6305a8ad048339e9286863bb70c1759078b8a",
+  "prompts": {},
+  "sessions": {
+    "s_a9b07e4b2ca095": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "839b5d94-e705-4e6b-8416-60a1ba23524b",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,38 @@
+packages/quality/policy/code-health/src/index.ts
+  s_ca2b807727dc44::t_d42599281e6eaa 68
+packages/cli/docs/adr/ADR-20261203-use-the-access-token-id-as-the-sub-identity-of-a-service-account-login.md
+  s_1fcf783594800f::t_604bb1fa5334f9 59-60
+  s_1fcf783594800f::t_6a14ea1cbb711b 61-62
+  s_ca2b807727dc44::t_e2dd0be55dfec5 1-12,20,24-25,28,32,35,41,44-47,53,63-64,67,71-77,79,110-117
+  s_1fcf783594800f::t_a3ae03b10fc99a 55-56,58
+  s_1fcf783594800f::t_e0cb464866f946 78
+  s_1fcf783594800f::t_a45f026f05413b 37-40
+  s_1fcf783594800f::t_a5ee9cc2eca1f8 104-105
+  s_ca2b807727dc44::t_82c0f4b11d2e52 13-15,18-19,21-23,26-27,29-31,33-34,36,42-43,48-52,54,57,65,69-70,80-84,88-103,106,108-109
+  s_ca2b807727dc44::t_26eea6150ee915 16-17,66,68,107
+  s_1fcf783594800f::t_9aa9eaa1d3c531 85-87
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c11a6b1950892e86a155bf65a41dd8e1d7f39ee5",
+  "prompts": {},
+  "sessions": {
+    "s_1fcf783594800f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "240bb460-29d1-4084-8d7e-de00d959cb38",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    },
+    "s_ca2b807727dc44": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "78783edc-5853-49e5-9112-02d5a0a9d93f",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}
