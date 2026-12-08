@@ -2096,8 +2096,6 @@ export interface InstanceAiEngineSetup {
 }
 
 export interface InstanceAiContext {
-	/** Instance-wide gate for credential description output and guidance. */
-	credentialDescriptionsEnabled?: boolean;
 	userId: string;
 	/**
 	 * Trace handle for the current agent run, threaded in from the orchestration
@@ -2477,7 +2475,13 @@ export type EndpointModelConfig = {
 	url: string;
 	apiKey?: string;
 	headers?: Record<string, string>;
+	/** Signs each request in the transport, for a login that `apiKey` and `headers` cannot express. */
+	wrapFetch?: (fetch: FetchFn) => FetchFn;
 	supportsStructuredOutputs?: boolean;
+	/** Pins the API of an `openai/` model on a custom URL. Unset lets the endpoint decide. */
+	apiStyle?: 'responses' | 'chat';
+	/** A pinned /responses route gets full items, because a custom endpoint may store none. */
+	statelessResponses?: boolean;
 };
 
 /** Direct Google Vertex Claude (Anthropic Messages via `:rawPredict`). */
@@ -2777,6 +2781,8 @@ export interface CreateInstanceAgentOptions {
 	disableDeferredTools?: boolean;
 	/** When false, extended thinking / reasoning is not enabled. Defaults to true. */
 	thinkingEnabled?: boolean;
+	/** Output token limit of each model call (`N8N_INSTANCE_AI_MAX_OUTPUT_TOKENS`). Zero is automatic. */
+	maxOutputTokens?: number;
 	onMemoryTaskEvent?: (event: ScopedMemoryTaskEvent) => void;
 	/** Transport for the agent's model calls. Sub-agents and memory tasks inherit it. */
 	modelFetch?: FetchFn;

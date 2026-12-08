@@ -311,6 +311,42 @@ file a template drops is deleted on the next run while starter-only files
 survive. The run is skipped when `latest` already matches the lockfile; a
 `workflow_dispatch` with `force: true` regenerates anyway.
 
+The starter gates and merges that PR itself. Its `verify-scaffold.yml` re-runs
+`refresh-starter-scaffold.mjs` from this repo against the PR checkout and fails
+when the tree is not clean, so a PR is merged only when its files are the exact
+output of the CLI version in its lockfile. `automerge-scaffold.yml` approves
+the bot PR through the shared `approve-and-set-automerge` workflow and enables
+squash auto-merge, except when the PR changes workflow files, which a human
+merges. `notify-scaffold-failure.yml` posts to `#alerts-community-engineering`
+when a check fails on the `refresh-scaffold` branch or the PR stays open for
+more than a day. The `notify-on-failure` job in this workflow covers failures
+before a PR exists. The starter accepts PRs from collaborators only. This is
+a repository setting ("Pull requests: Collaborators only"), not a workflow.
+The refresh bot and Dependabot count as collaborators. These three
+starter-owned workflows are in the script's `PROTECTED` list, so a refresh
+never deletes them. `PROTECTED` does not stop a write: a template
+that emitted one of these paths would overwrite it.
+### Release volumes
+
+After npm and Docker publication, `release-build-volume-reusable.yml` stages
+the Assistant inputs from the published image digest for each architecture. It
+builds and smoke tests AMD64 and ARM64 archives on native runners.
+`release-upload-volume-reusable.yml` waits for the versioned release, attests
+each tested archive, and attaches it. Retry failed volume jobs without
+republishing npm packages or images. A retried upload reuses the same archive
+and never replaces an asset.
+
+Volume failures turn the release workflow red and notify the release Slack
+channel, but they do not block release creation or promotion. The automatic
+starter scaffold refresh waits for a successful workflow run.
+
+Run `release-preview-assistant-volume.yml` manually to download a tested archive
+without changing a GitHub Release. A release-tag preview uses the published
+image. A checkout-only preview does not verify parity with a published image.
+
+See [release volume recipes](../packages/packaging/README.md) for local builds and
+tests.
+
 ### On Merge Queue Removal
 
 | Event                              | Workflow                               | Effect |
