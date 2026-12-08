@@ -2,6 +2,7 @@
 import { onMounted } from 'vue';
 import { useI18n } from '@n8n/i18n';
 import { N8nButton, N8nCard, N8nIcon, N8nText } from '@n8n/design-system';
+import SkillAddedLabel from '@/features/shared/skills/SkillAddedLabel.vue';
 
 import {
 	RECOMMENDED_SKILLS,
@@ -46,16 +47,12 @@ onMounted(() => {
 						</span>
 						<N8nText bold color="text-dark">{{ recommended.name }}</N8nText>
 					</span>
-					<N8nText
+					<SkillAddedLabel
 						v-if="entryPoint === 'create_menu' && addedSkillIds.includes(recommended.id)"
-						:class="$style.added"
-						size="small"
-						color="success"
 						data-test-id="recommended-skill-added"
 					>
-						<N8nIcon icon="check" size="small" />
 						{{ i18n.baseText('tools.connection.action.added') }}
-					</N8nText>
+					</SkillAddedLabel>
 				</template>
 				<N8nText tag="p" size="small" color="text-base" :class="$style.cardText">
 					{{ i18n.baseText(recommended.cardTextKey) }}
@@ -110,13 +107,6 @@ onMounted(() => {
 	border-radius: var(--radius--3xs);
 	background-color: var(--background--subtle);
 	color: var(--text-color--subtle);
-}
-
-.added {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--4xs);
-	white-space: nowrap;
 }
 
 .cardText {
