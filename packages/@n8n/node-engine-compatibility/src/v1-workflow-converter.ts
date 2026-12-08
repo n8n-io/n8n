@@ -105,11 +105,11 @@ export class V1WorkflowConverter {
 		let edges = this.toEdges(rooted);
 
 		const mainNodes = rooted.nodes.filter((node) => node.disabled !== true);
-		// The trigger step and a batch step never run v1 node code, so their sub-nodes are dropped.
-		const roots = mainNodes.filter(
-			(node) => node.id !== trigger?.id && node.type !== SPLIT_IN_BATCHES_TYPE,
+		// Trigger node is not run in the engine, so its sub-nodes are not relevant.
+		const subNodeTrees = new SubNodeTrees(
+			workflow,
+			mainNodes.filter((node) => node.id !== trigger?.id),
 		);
-		const subNodeTrees = new SubNodeTrees(workflow, roots);
 
 		// In canvas order, top to bottom and then left to right, as v1 orders the
 		// branches it runs. Anything that reads the graph in node order sees the same order.

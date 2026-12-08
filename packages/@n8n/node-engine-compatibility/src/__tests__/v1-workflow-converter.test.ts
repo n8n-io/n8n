@@ -1346,21 +1346,6 @@ describe('V1WorkflowConverter', () => {
 			],
 		];
 
-		//  ┌───────┐   ┌────┐o1 ┌───────┐
-		//  │trigger├──►│Loop├──►│Respond│
-		//  └───────┘   └─▲──┘◄──┴───────┘
-		//    Calculator ─┘ (back)
-		const loop = subNode('Loop', 'n8n-nodes-base.splitInBatches', 200, 0, { typeVersion: 3 });
-		const batchWithTool = workflow({
-			nodes: [manualTrigger, loop, respond, calculator],
-			connections: {
-				[manualTrigger.name]: { main: [[main(loop.name)]] },
-				[loop.name]: { main: [[], [main(respond.name)]] },
-				[respond.name]: { main: [[main(loop.name)]] },
-				[calculator.name]: into(loop, 'ai_tool'),
-			},
-		});
-
 		const chatTrigger = subNode('Chat Trigger', langchain('chatTrigger'), 0, 0);
 		const rootCases: Array<
 			[string, IWorkflowBase, string, ConvertOptions, string[], WorkflowGraph['edges']]
@@ -1379,18 +1364,6 @@ describe('V1WorkflowConverter', () => {
 				{},
 				[chatTrigger.id, agent.id],
 				[{ from: chatTrigger.id, to: agent.id, outputIndex: 0, inputIndex: 0 }],
-			],
-			[
-				'a Split In Batches node',
-				batchWithTool,
-				manualTrigger.name,
-				{},
-				[manualTrigger.id, loop.id, respond.id],
-				[
-					{ from: manualTrigger.id, to: loop.id, outputIndex: 0, inputIndex: 0 },
-					{ from: loop.id, to: respond.id, outputIndex: 1, inputIndex: 0 },
-					{ from: respond.id, to: loop.id, outputIndex: 0, inputIndex: 0, isBackEdge: true },
-				],
 			],
 			[
 				'a non-trigger root',
