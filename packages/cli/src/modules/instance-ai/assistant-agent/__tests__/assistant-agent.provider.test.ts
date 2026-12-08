@@ -121,10 +121,11 @@ function setup() {
 	const turnEvents = mock<SystemAgentTurnEventsService>();
 	turnEvents.readRecentHostEvents.mockResolvedValue([]);
 	const usageService = mock<AssistantUsageService>();
+	const globalConfig = mock<GlobalConfig>({ ai: {}, agents: { tracingRecordAssistant: false } });
 	const eventService = mock<EventService>();
 	const provider = new AssistantAgentProvider(
 		logger,
-		mock<GlobalConfig>({ ai: {} }),
+		globalConfig,
 		workspace,
 		settingsService,
 		adapterService,
@@ -144,6 +145,7 @@ function setup() {
 		eventService,
 	);
 	return {
+		globalConfig,
 		eventService,
 		turnEvents,
 		userRepository,
@@ -263,6 +265,17 @@ describe('AssistantAgentProvider', () => {
 			runId: expect.stringMatching(/^run_/),
 			messageGroupId: expect.stringMatching(/^mg_/),
 			request: { timeZone: 'UTC' },
+		});
+	});
+
+	describe('recordsTraceContent', () => {
+		it('follows the Assistant record setting of agent tracing', () => {
+			const { provider, globalConfig } = setup();
+			expect(provider.recordsTraceContent()).toBe(false);
+
+			globalConfig.agents.tracingRecordAssistant = true;
+
+			expect(provider.recordsTraceContent()).toBe(true);
 		});
 	});
 

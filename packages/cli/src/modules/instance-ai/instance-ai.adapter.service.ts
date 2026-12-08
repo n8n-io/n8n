@@ -329,6 +329,7 @@ import { InstanceContextService } from './instance-context.service';
 import type { InstanceContextScope } from './instance-context.service';
 import { InstanceAiMcpRegistryService } from './mcp';
 import { listNodeDiscriminators } from './node-definition-resolver';
+import { recordStartedExecution } from './tracing/execution-span';
 import { fetchAndExtract, fetchCachedPage, LRUCache } from './web-research';
 import { toWorkflowJSON } from './workflow-json';
 import { WorkflowTemplatesService } from './workflow-templates.service';
@@ -2592,6 +2593,7 @@ export class InstanceAiAdapterService {
 			if (!Container.get(EngineV2Dispatcher).routesToEngineV2(runData)) {
 				const executionId = await runNodeRequests(async () => await workflowRunner.run(runData));
 				emitWorkflowExecuted(executionId);
+				recordStartedExecution(executionId, workflowId);
 				const waitOutcome = await waitForInstanceAiExecution({
 					activeExecutions,
 					executionId,
@@ -2610,7 +2612,10 @@ export class InstanceAiAdapterService {
 					await Container.get(EngineV2RunAwaiter).runAndWait(runData, {
 						timeoutMs,
 						abortSignal,
-						onStarted: emitWorkflowExecuted,
+						onStarted: (startedId) => {
+							emitWorkflowExecuted(startedId);
+							recordStartedExecution(startedId, workflowId);
+						},
 					}),
 			);
 			const waitOutcome = await settleEngineV2Wait(executionId, workflowId, outcome, timeoutMs);

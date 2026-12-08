@@ -14,6 +14,7 @@ import { userHasScopes } from '@/permissions.ee/check-access';
 
 import type { AgentChatAttachmentService } from '../../agent-chat-attachment.service';
 import type { AgentChatExecutionService } from '../../agent-chat-execution.service';
+import type { AgentRunTracingService } from '../../agent-run-tracing.service';
 import { AgentConversationStateService } from '../../agent-conversation-state.service';
 import { AgentFormattedTurnError } from '../../agent-formatted-turn.error';
 import type { AgentExecutionService } from '../../agent-execution.service';
@@ -168,6 +169,8 @@ function setup(
 
 	const txRunner = mock<TransactionRunner>();
 	const logger = mock<Logger>();
+	const agentRunTracing = mock<AgentRunTracingService>();
+	agentRunTracing.build.mockResolvedValue(undefined);
 	const service = new SystemAgentExecutionService(
 		logger,
 		registry,
@@ -187,11 +190,13 @@ function setup(
 		sandboxFiles,
 		fileBridge,
 		binaryDataAccess,
+		agentRunTracing,
 	);
 
 	return {
 		service,
 		logger,
+		agentRunTracing,
 		provider,
 		handle,
 		onChunk,
@@ -1350,6 +1355,82 @@ describe('SystemAgentExecutionService', () => {
 
 			expect(prepared[0].options).toMatchObject({
 				persistence: { threadId: 'thread-1', resourceId: 'system-chat:user-1' },
+			});
+		});
+
+		describe('tracing', () => {
+			const telemetry = { enabled: true } as never;
+
+			it('passes the OTel telemetry of the turn without inputs and outputs by default', async () => {
+				const { service, agentRunTracing, prepared } = setup([textChunk]);
+				agentRunTracing.build.mockResolvedValue(telemetry);
+
+				await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+
+				expect(agentRunTracing.build).toHaveBeenCalledWith({
+					agentId: AGENT_ID,
+					projectId: 'project-1',
+					threadId: 'thread-1',
+					userId: 'user-1',
+					source: 'system_chat',
+					modelId: undefined,
+					recordContent: false,
+				});
+				expect(prepared[0].options.telemetry).toBe(telemetry);
+			});
+
+			it('records inputs and outputs when the provider allows it', async () => {
+				const { service, agentRunTracing, provider } = setup([textChunk]);
+				Object.assign(provider, { recordsTraceContent: () => true });
+
+				await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+
+				expect(agentRunTracing.build).toHaveBeenCalledWith(
+					expect.objectContaining({ recordContent: true }),
+				);
+			});
+
+			it('keeps the telemetry that the provider sets in its run options', async () => {
+				const { service, agentRunTracing, handle, prepared } = setup([textChunk]);
+				agentRunTracing.build.mockResolvedValue(telemetry);
+				const ownTelemetry = { enabled: true, isLangSmith: true } as never;
+				handle.runOptions = { telemetry: ownTelemetry };
+
+				await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+
+				expect(prepared[0].options.telemetry).toBe(ownTelemetry);
+			});
+
+			it('runs the turn without telemetry when tracing setup fails', async () => {
+				const { service, agentRunTracing, logger, prepared } = setup([textChunk]);
+				agentRunTracing.build.mockRejectedValue(new Error('no tracer'));
+
+				await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+
+				expect(prepared[0].options.telemetry).toBeUndefined();
+				expect(logger.warn).toHaveBeenCalledWith(
+					'Failed to set up tracing for a system agent turn',
+					expect.objectContaining({ threadId: 'thread-1' }),
+				);
+			});
+
+			it('passes the OTel telemetry to a resumed turn', async () => {
+				const { service, agentRunTracing, checkpointStorage, prepared } = setup([textChunk]);
+				agentRunTracing.build.mockResolvedValue(telemetry);
+				checkpointStorage.findSuspendedForThread.mockResolvedValue(suspendedCheckpoint() as never);
+
+				const result = await service.resume({
+					agentId: AGENT_ID,
+					user,
+					threadId: 'thread-1',
+					resumeData: { approved: true },
+				});
+				await result.done;
+
+				expect(agentRunTracing.build).toHaveBeenCalledWith(
+					expect.objectContaining({ source: 'system_chat', recordContent: false }),
+				);
+				expect(prepared[0].options.telemetry).toBe(telemetry);
 			});
 		});
 
