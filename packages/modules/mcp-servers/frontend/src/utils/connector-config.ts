@@ -229,10 +229,6 @@ export function exposedToolGroups(tools: McpServerToolResponse[]): ExposedToolGr
 	return groups;
 }
 
-export function exposedToolCount(tools: McpServerToolResponse[]): number {
-	return exposedToolGroups(tools).reduce((count, group) => count + group.names.length, 0);
-}
-
 /**
  * The apps that the Connectors row of a server without connectors offers first, in this order.
  * The MCP registry changes over time, so only the apps that it has now show.

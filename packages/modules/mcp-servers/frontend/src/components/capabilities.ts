@@ -1,4 +1,4 @@
-export const CAPABILITY_ROW_ORDER = ['tools', 'workflows', 'agents', 'connectors'] as const;
+export const CAPABILITY_ROW_ORDER = ['tools', 'workflows', 'agents'] as const;
 export type CapabilityRowKind = (typeof CAPABILITY_ROW_ORDER)[number];
 
 /** Puts rows with items first and keeps the base order within each group. */

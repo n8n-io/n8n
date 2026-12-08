@@ -38,12 +38,9 @@ onMounted(() => {
 
 <template>
 	<div :class="$style.quickPicks" data-test-id="mcp-connector-quick-picks">
-		<div :class="$style.copy">
-			<N8nText bold>{{ i18n.baseText('mcpServers.connectors.quickPicks.title') }}</N8nText>
-			<N8nText size="small" color="text-light">
-				{{ i18n.baseText('mcpServers.connectors.quickPicks.description') }}
-			</N8nText>
-		</div>
+		<N8nText size="small" bold>{{
+			i18n.baseText('mcpServers.connectors.quickPicks.label')
+		}}</N8nText>
 		<div :class="$style.apps">
 			<N8nButton
 				v-for="{ server, nodeType } in apps"
@@ -81,12 +78,6 @@ onMounted(() => {
 	border: var(--border);
 	border-style: dashed;
 	border-radius: var(--radius);
-}
-
-.copy {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--4xs);
 }
 
 .apps {

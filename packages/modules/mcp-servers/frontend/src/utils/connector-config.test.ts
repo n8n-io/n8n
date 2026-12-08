@@ -9,7 +9,6 @@ import type { SlotNodeToolSettingsProps } from '@n8n/frontend-module-sdk';
 import {
 	connectionToNode,
 	connectorName,
-	exposedToolCount,
 	exposedToolGroups,
 	isConnectionComplete,
 	NEW_CONNECTOR_PERMISSIONS,
@@ -148,7 +147,10 @@ describe('isConnectionComplete', () => {
 	});
 });
 
-describe('exposedToolCount', () => {
+describe('exposedToolGroups counts', () => {
+	const exposedToolCount = (tools: McpServerToolResponse[]) =>
+		exposedToolGroups(tools).flatMap((group) => group.names).length;
+
 	const connectorTool = (overrides: Partial<McpServerToolResponse>) =>
 		({
 			kind: 'connector',

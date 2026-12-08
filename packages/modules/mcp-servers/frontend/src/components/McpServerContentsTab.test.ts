@@ -3358,7 +3358,7 @@ describe('McpServerContentsTab', () => {
 		it('opens the setup of the agent builder for a registry connector, and its own setup for a connector added by URL', async () => {
 			api.getMcpServer.mockResolvedValue(server([registryConnector, urlConnector]));
 			const { findByTestId } = await render();
-			const row = await findByTestId('mcp-server-row-connectors');
+			const row = await findByTestId('mcp-server-connectors-panel');
 
 			await fireEvent.click(row.querySelector('[data-tool-name="notion"]')!);
 			await waitFor(() =>
@@ -3406,8 +3406,14 @@ describe('McpServerContentsTab', () => {
 			const { findByTestId } = await render();
 
 			expect(await findByTestId('mcp-server-too-many-tools')).toHaveTextContent(
-				'AI clients see 41 tools.',
+				'AI clients see 41 tools, and 41 of them come from the linear connector.',
 			);
+			// The warning is about every tool, so it is not inside one of the panels.
+			expect(
+				within(await findByTestId('mcp-server-capabilities-panel')).queryByTestId(
+					'mcp-server-too-many-tools',
+				),
+			).not.toBeInTheDocument();
 			expect(await findByTestId('mcp-server-tool-count')).toHaveTextContent(
 				'41 tools for AI clients',
 			);
@@ -3422,7 +3428,7 @@ describe('McpServerContentsTab', () => {
 			const { findByTestId } = await render();
 
 			const picks = await findByTestId('mcp-connector-quick-picks');
-			expect(picks).toHaveTextContent('Bring your apps into this server');
+			expect(picks).toHaveTextContent('Start with a popular app');
 			await fireEvent.click(await within(picks).findByText('Notion'));
 
 			expect(within(picks).queryByText('Stripe')).not.toBeInTheDocument();
@@ -3442,7 +3448,7 @@ describe('McpServerContentsTab', () => {
 		it('offers no popular apps on a server with a connector, or to a viewer', async () => {
 			api.getMcpServer.mockResolvedValue(server([urlConnector]));
 			const { findByTestId, queryByTestId, unmount } = await render();
-			await findByTestId('mcp-server-row-connectors');
+			await findByTestId('mcp-server-connectors-panel');
 			expect(queryByTestId('mcp-connector-quick-picks')).not.toBeInTheDocument();
 			unmount();
 
@@ -3451,6 +3457,22 @@ describe('McpServerContentsTab', () => {
 			const viewer = await render();
 			await viewer.findByTestId('mcp-server-capabilities-panel');
 			expect(viewer.queryByTestId('mcp-connector-quick-picks')).not.toBeInTheDocument();
+		});
+
+		it('adds a connector from the Add connector card, which a viewer does not get', async () => {
+			api.getMcpServer.mockResolvedValue(server([urlConnector]));
+			const { findByTestId, unmount } = await render();
+
+			await fireEvent.click(await findByTestId('mcp-server-add-connector'));
+
+			expect(await screen.findByTestId('mcp-connector-picker')).toBeInTheDocument();
+			unmount();
+
+			permissions.canUpdate = false;
+			const viewer = await render();
+			const panel = await viewer.findByTestId('mcp-server-connectors-panel');
+			expect(within(panel).queryByTestId('mcp-server-add-connector')).not.toBeInTheDocument();
+			expect(within(panel).getByTestId('mcp-connector-card')).toBeDisabled();
 		});
 
 		it('opens an empty setup from the Custom MCP server row of the picker', async () => {

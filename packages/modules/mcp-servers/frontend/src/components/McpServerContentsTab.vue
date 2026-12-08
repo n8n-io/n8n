@@ -37,15 +37,14 @@ import {
 import { useMcpServerConnectorSetup } from '../composables/useMcpServerConnectorSetup';
 import { MCP_SERVER_TOOL_COUNT_WARNING } from '../mcp-servers.constants';
 import { getMcpServerPermissions } from '../mcp-servers.permissions';
-import { exposedToolCount, popularConnectorServers } from '../utils/connector-config';
+import { exposedToolGroups, popularConnectorServers } from '../utils/connector-config';
 import { brokenReasonText } from '../utils/tool-broken-reason';
 import { CAPABILITY_ROW_ORDER, orderCapabilityRows, type CapabilityRowKind } from './capabilities';
 import McpAgentAddModal from './McpAgentAddModal.vue';
 import McpNodeToolModal from './McpNodeToolModal.vue';
 import McpServerChipRow from './McpServerChipRow.vue';
-import McpServerConnectorCard from './McpServerConnectorCard.vue';
 import McpServerConnectorPicker from './McpServerConnectorPicker.vue';
-import McpServerConnectorQuickPicks from './McpServerConnectorQuickPicks.vue';
+import McpServerConnectorsPanel from './McpServerConnectorsPanel.vue';
 import McpServerCustomConnectorModal from './McpServerCustomConnectorModal.vue';
 import McpServerDescriptionPanel from './McpServerDescriptionPanel.vue';
 import McpServerPanel from './McpServerPanel.vue';
@@ -165,8 +164,29 @@ const connectorTools = computed(
 	() => server.value?.tools.filter((tool) => tool.kind === 'connector') ?? [],
 );
 /** The tools that AI clients see, with the allowed tools of each connector. */
-const toolCount = computed(() => exposedToolCount(server.value?.tools ?? []));
+const toolGroups = computed(() => exposedToolGroups(server.value?.tools ?? []));
+const toolCount = computed(() =>
+	toolGroups.value.reduce((count, group) => count + group.names.length, 0),
+);
 const tooManyTools = computed(() => toolCount.value > MCP_SERVER_TOOL_COUNT_WARNING);
+/** The warning names the connector that gives the most tools, where the user can block them. */
+const tooManyToolsText = computed(() => {
+	const count = String(toolCount.value);
+	const largest = toolGroups.value.reduce<(typeof toolGroups.value)[number] | undefined>(
+		(top, group) => (!top || group.names.length > top.names.length ? group : top),
+		undefined,
+	);
+	if (!largest?.connector) {
+		return i18n.baseText('mcpServers.server.toolSummary.tooMany', { interpolate: { count } });
+	}
+	return i18n.baseText('mcpServers.server.toolSummary.tooManyFromConnector', {
+		interpolate: {
+			count,
+			connector: largest.connector,
+			connectorCount: String(largest.names.length),
+		},
+	});
+});
 const visibleTools = computed(() => [
 	...nodeTools.value,
 	...workflowTools.value,
@@ -242,7 +262,6 @@ const orderedCapabilityRows = computed<CapabilityRowKind[]>(() =>
 		tools: nodeTools.value.length,
 		workflows: workflowTools.value.length,
 		agents: agentTools.value.length,
-		connectors: connectorTools.value.length,
 	}),
 );
 const selectedTool = computed(
@@ -896,21 +915,19 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 				@update:model-value="onDescription"
 			/>
 
+			<!-- The tools of Capabilities and of Connectors, as AI clients see them. -->
+			<div v-if="toolCount > 0" :class="$style.toolSummary" data-test-id="mcp-server-tool-summary">
+				<McpServerToolsPreview :tools="server?.tools ?? []" />
+				<N8nCallout v-if="tooManyTools" theme="warning" data-test-id="mcp-server-too-many-tools">
+					{{ tooManyToolsText }}
+				</N8nCallout>
+			</div>
+
 			<McpServerPanel
 				:header="i18n.baseText('mcpServers.server.capabilities.title')"
 				:description="i18n.baseText('mcpServers.server.capabilities.hint')"
 				data-test-id="mcp-server-capabilities-panel"
 			>
-				<template v-if="toolCount > 0" #header-actions>
-					<McpServerToolsPreview :tools="server?.tools ?? []" />
-				</template>
-				<N8nCallout v-if="tooManyTools" theme="warning" data-test-id="mcp-server-too-many-tools">
-					{{
-						i18n.baseText('mcpServers.server.capabilities.tooManyTools', {
-							interpolate: { count: String(toolCount) },
-						})
-					}}
-				</N8nCallout>
 				<div :class="$style.rows" data-test-id="mcp-server-capabilities-rows">
 					<template v-for="row in orderedCapabilityRows" :key="row">
 						<template v-if="row === 'tools'">
@@ -968,33 +985,6 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 								{{ i18n.baseText('mcpServers.tools.empty.workflows') }}
 							</N8nText>
 						</template>
-						<template v-else-if="row === 'connectors'">
-							<McpServerConnectorQuickPicks
-								v-if="showConnectorQuickPicks"
-								:servers="quickPickServers"
-								@select="connectorSetup.add"
-								@browse="openConnectorPicker"
-							/>
-							<McpServerChipRow
-								v-else-if="connectorSetup.available && connectorTools.length > 0"
-								:label="i18n.baseText('mcpServers.tools.section.connectors')"
-								:item-count="connectorTools.length"
-								:add-label="i18n.baseText('mcpServers.connectors.add')"
-								add-button-test-id="mcp-server-add-connector"
-								add-button-attr="mcp-server-add-connector"
-								:hide-add="!canUpdate"
-								data-test-id="mcp-server-row-connectors"
-								@add="openConnectorPicker"
-							>
-								<McpServerConnectorCard
-									v-for="tool in connectorTools"
-									:key="tool.id"
-									:tool="tool"
-									:disabled="!canUpdate"
-									@click="openConnector(tool)"
-								/>
-							</McpServerChipRow>
-						</template>
 						<template v-else-if="row === 'agents'">
 							<McpServerChipRow
 								v-if="agentTools.length > 0 || canAddAgents"
@@ -1028,6 +1018,17 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 					</template>
 				</div>
 			</McpServerPanel>
+
+			<McpServerConnectorsPanel
+				v-if="connectorSetup.available && (connectorTools.length > 0 || canUpdate)"
+				:connectors="connectorTools"
+				:quick-pick-servers="quickPickServers"
+				:show-quick-picks="showConnectorQuickPicks"
+				:can-update="canUpdate"
+				@open="openConnector"
+				@add="openConnectorPicker"
+				@select="connectorSetup.add"
+			/>
 
 			<McpServerPanel
 				v-if="skillsEnabled"
@@ -1199,6 +1200,18 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 	flex-direction: column;
 	gap: var(--spacing--sm);
 	width: 100%;
+}
+
+.toolSummary {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--spacing--2xs);
+	width: 100%;
+
+	> :last-child:not(:first-child) {
+		align-self: stretch;
+	}
 }
 
 .toastToolName {

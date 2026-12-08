@@ -47,6 +47,10 @@ const account = computed(() => {
 	const name = props.tool.connectorCredentialName;
 	return name ? i18n.baseText('mcpServers.connectors.card.runsAs', { interpolate: { name } }) : '';
 });
+/** The full second line, for a hover over a line that is cut off. */
+const accountLine = computed(() =>
+	account.value ? `${props.tool.toolName}_ · ${account.value}` : `${props.tool.toolName}_`,
+);
 const savedCount = computed(() => props.tool.connectorTools?.length ?? 0);
 const allowedCount = computed(() => allowedConnectorTools(props.tool).length);
 /** What needs the attention of a builder, if anything. */
@@ -85,7 +89,7 @@ onMounted(() => {
 		</span>
 		<span :class="$style.body">
 			<N8nText bold :class="$style.line">{{ title }}</N8nText>
-			<N8nText size="small" color="text-light" :class="$style.line">
+			<N8nText size="small" color="text-light" :class="$style.line" :title="accountLine">
 				<code :class="$style.prefix">{{ tool.toolName }}_</code>
 				<template v-if="account"> · {{ account }}</template>
 			</N8nText>

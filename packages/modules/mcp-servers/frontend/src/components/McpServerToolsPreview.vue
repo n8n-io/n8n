@@ -21,7 +21,7 @@ const tooMany = computed(() => count.value > MCP_SERVER_TOOL_COUNT_WARNING);
 </script>
 
 <template>
-	<N8nPopover v-model:open="open" width="320px" max-height="360px" align="end">
+	<N8nPopover v-model:open="open" width="320px" max-height="360px" align="start">
 		<template #trigger>
 			<N8nButton
 				variant="ghost"

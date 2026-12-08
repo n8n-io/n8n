@@ -226,9 +226,13 @@ watch(
 	{ immediate: true },
 );
 
-// A saved connector lists its tools as soon as the form shows its connection.
+// n8n lists the tools at once when the form shows a saved connector, and when the user picks
+// an account: both mean "use this connection".
 watch(connection, (value, previous) => {
-	if (isEdit.value && value && !previous && isConnectionComplete(value)) void discover();
+	if (!value || !isConnectionComplete(value)) return;
+	const savedConnectorShown = isEdit.value && !previous;
+	const accountPicked = previous !== null && value.credential !== previous.credential;
+	if (savedConnectorShown || accountPicked) void discover();
 });
 
 // The title of a new connector follows the URL until the user changes it.

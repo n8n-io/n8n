@@ -14,7 +14,7 @@ import {
 } from '@n8n/frontend-module-sdk';
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import { fireEvent, waitFor } from '@testing-library/vue';
-import { defineComponent, ref } from 'vue';
+import { defineComponent, nextTick, ref } from 'vue';
 
 import McpServerCustomConnectorModal from './McpServerCustomConnectorModal.vue';
 
@@ -131,14 +131,14 @@ function render(tool: McpServerToolResponse | null = null) {
 	});
 }
 
-/** The form after the user enters a URL and selects a credential. */
-function enterConnection(url: string, credential = 'cred-1') {
+/** The form after the user enters a URL and selects a credential, if any. */
+function enterConnection(url: string, credential: string | null = 'cred-1') {
 	const node = panel.props.value.initialNode;
 	if (!node) throw new Error('The form is not open');
 	panel.emit({
 		...node,
 		parameters: { ...node.parameters, endpointUrl: url, authentication: 'bearerAuth' },
-		credentials: { httpBearerAuth: { id: credential, name: 'Linear key' } },
+		...(credential && { credentials: { httpBearerAuth: { id: credential, name: 'Linear key' } } }),
 	});
 }
 
@@ -172,9 +172,13 @@ describe('McpServerCustomConnectorModal', () => {
 			hiddenParameters: ['include', 'includeTools', 'excludeTools', 'options'],
 		});
 
+		// The account first, then the URL: n8n waits for List tools.
+		enterConnection('', 'cred-1');
+		await nextTick();
 		enterConnection('https://mcp.linear.app/mcp');
 		await waitFor(() => expect(getByTestId('title')).toHaveTextContent('Linear'));
 		expect(getByTestId('mcp-custom-connector-save')).toBeDisabled();
+		expect(api.discoverConnector).not.toHaveBeenCalled();
 
 		await fireEvent.click(getByTestId('mcp-custom-connector-connect'));
 
@@ -246,11 +250,29 @@ describe('McpServerCustomConnectorModal', () => {
 		await fireEvent.click(getByTestId('mcp-custom-connector-connect'));
 		await waitFor(() => expect(getByTestId('mcp-custom-connector-save')).toBeEnabled());
 
-		enterConnection('https://mcp.linear.app/mcp', 'cred-2');
+		enterConnection('https://mcp.linear.app/v2/mcp');
 
 		await waitFor(() => expect(getByTestId('mcp-custom-connector-save')).toBeDisabled());
 		expect(getByTestId('mcp-custom-connector-permissions')).toHaveAttribute('data-status', 'none');
-		expect(getByTestId('mcp-custom-connector-connect')).toHaveTextContent('Connect');
+		expect(getByTestId('mcp-custom-connector-connect')).toHaveTextContent('List tools');
+	});
+
+	it('lists the tools at once when the user picks an account', async () => {
+		const { findByTestId, getByTestId } = render();
+		await findByTestId('panel');
+		enterConnection('https://mcp.linear.app/mcp', null);
+		await nextTick();
+		expect(api.discoverConnector).not.toHaveBeenCalled();
+
+		enterConnection('https://mcp.linear.app/mcp');
+
+		await waitFor(() =>
+			expect(getByTestId('mcp-custom-connector-permissions')).toHaveAttribute(
+				'data-status',
+				'connected',
+			),
+		);
+		expect(api.discoverConnector).toHaveBeenCalledTimes(1);
 	});
 
 	it('shows why n8n could not connect, and keeps Save disabled', async () => {
@@ -325,7 +347,7 @@ describe('McpServerCustomConnectorModal', () => {
 		const { findByTestId, getByTestId } = render(tool);
 		await findByTestId('mcp-custom-connector-error');
 
-		enterConnection('https://mcp.linear.app/mcp', 'cred-2');
+		enterConnection('https://mcp.linear.app/v2/mcp');
 
 		await waitFor(() =>
 			expect(getByTestId('mcp-custom-connector-permissions')).toHaveAttribute(
