@@ -1,0 +1,19 @@
+packages/quality/testing/playwright/tests/e2e/settings/environments/promotion-missing-dependencies.spec.ts
+  s_801fe73b1b8ca2::t_3aa657a8dd1d30 287
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "898e3e53c4e02fa4c56822442ed354f92cea3043",
+  "prompts": {},
+  "sessions": {
+    "s_801fe73b1b8ca2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "bee30c86-fc97-4607-9554-e78b9302b5c3",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}
