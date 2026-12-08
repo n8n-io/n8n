@@ -8689,7 +8689,8 @@ describe('useCanvasOperations', () => {
 			);
 			const [source, target] = [liveNode.name, otherName];
 			vi.spyOn(workflowDocumentStoreInstance, 'outgoingConnectionsByNodeName').mockImplementation(
-				(name) => (name === source ? { main: [[{ node: target, type: 'main', index: 0 }]] } : {}),
+				(name): INodeConnections =>
+					name === source ? { main: [[{ node: target, type: 'main', index: 0 }]] } : {},
 			);
 			vi.spyOn(workflowDocumentStoreInstance, 'incomingConnectionsByNodeName').mockReturnValue({});
 			return {
