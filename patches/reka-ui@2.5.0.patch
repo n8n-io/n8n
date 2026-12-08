@@ -146,6 +146,32 @@ index 704e2089dc284acc31de882d54276f2e7c822d8d..6e8063ba61aacae7979c839230b57cae
  		}, {
  			immediate: true,
  			deep: true
+diff --git a/dist/VisuallyHidden/VisuallyHidden.cjs b/dist/VisuallyHidden/VisuallyHidden.cjs
+index 15186a5787bf247f0a813a5f12deb71cbe7cb93d..7d56bf02de2ef683f92497bdfa0a6ec4ec806b9e 100644
+--- a/dist/VisuallyHidden/VisuallyHidden.cjs
++++ b/dist/VisuallyHidden/VisuallyHidden.cjs
+@@ -26,7 +26,7 @@ var VisuallyHidden_vue_vue_type_script_setup_true_lang_default = /* @__PURE__ */
+ 			return (0, vue.openBlock)(), (0, vue.createBlock)((0, vue.unref)(require_Primitive_Primitive.Primitive), {
+ 				as: _ctx.as,
+ 				"as-child": _ctx.asChild,
+-				"aria-hidden": _ctx.feature === "focusable" ? "true" : void 0,
++				"aria-hidden": _ctx.feature === "fully-hidden" ? "true" : void 0,
+ 				"data-hidden": _ctx.feature === "fully-hidden" ? "" : void 0,
+ 				tabindex: _ctx.feature === "fully-hidden" ? "-1" : void 0,
+ 				style: {
+diff --git a/dist/VisuallyHidden/VisuallyHidden.js b/dist/VisuallyHidden/VisuallyHidden.js
+index ff30c94b1bebd7468cf8e4d6bcbbff9d57d6c561..2d4f938719adb45d67bf8d291b7e58fc675d47ff 100644
+--- a/dist/VisuallyHidden/VisuallyHidden.js
++++ b/dist/VisuallyHidden/VisuallyHidden.js
+@@ -25,7 +25,7 @@ var VisuallyHidden_vue_vue_type_script_setup_true_lang_default = /* @__PURE__ */
+ 			return openBlock(), createBlock(unref(Primitive), {
+ 				as: _ctx.as,
+ 				"as-child": _ctx.asChild,
+-				"aria-hidden": _ctx.feature === "focusable" ? "true" : void 0,
++				"aria-hidden": _ctx.feature === "fully-hidden" ? "true" : void 0,
+ 				"data-hidden": _ctx.feature === "fully-hidden" ? "" : void 0,
+ 				tabindex: _ctx.feature === "fully-hidden" ? "-1" : void 0,
+ 				style: {
 diff --git a/src/Combobox/ComboboxRoot.vue b/src/Combobox/ComboboxRoot.vue
 index ad142f07d8110fbef8f8793c54540e48cfec456d..8e74b2144596ce3cd71475e704b6818360d64cb6 100644
 --- a/src/Combobox/ComboboxRoot.vue
@@ -241,3 +267,16 @@ index deabd228008359096191891043a2c9ccc46ca3d7..1c005ba65f5c21130464ff2468241e8a
      })
    }
  }, { immediate: true, deep: true })
+diff --git a/src/VisuallyHidden/VisuallyHidden.vue b/src/VisuallyHidden/VisuallyHidden.vue
+index 6b2c673cac79490b5a9ed4f7faa1c125d97bc156..2ed2fbba2399396e72cb1e00a59dccc8168ef5fa 100644
+--- a/src/VisuallyHidden/VisuallyHidden.vue
++++ b/src/VisuallyHidden/VisuallyHidden.vue
+@@ -16,7 +16,7 @@ withDefaults(defineProps<VisuallyHiddenProps>(), { as: 'span', feature: 'focusab
+   <Primitive
+     :as="as"
+     :as-child="asChild"
+-    :aria-hidden="feature === 'focusable' ? 'true' : undefined"
++    :aria-hidden="feature === 'fully-hidden' ? 'true' : undefined"
+     :data-hidden="feature === 'fully-hidden' ? '' : undefined"
+     :tabindex="feature === 'fully-hidden' ? '-1' : undefined"
+     :style="{

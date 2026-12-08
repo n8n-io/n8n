@@ -127,8 +127,9 @@ describe('v2/components/FormField', () => {
 	});
 
 	it('should keep the accessible name when the label is visually hidden', () => {
-		const { getByRole } = renderField({ labelVisibility: 'visually-hidden' });
+		const { getByRole, getByText } = renderField({ labelVisibility: 'visually-hidden' });
 		expect(getByRole('textbox', { name: 'Name' })).toBeInTheDocument();
+		expect(getByText('Name').closest('[aria-hidden="true"]')).toBeNull();
 	});
 
 	it('should render the label slots without changing the accessible name', () => {

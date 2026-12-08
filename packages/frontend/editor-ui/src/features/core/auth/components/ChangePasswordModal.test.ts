@@ -103,6 +103,11 @@ describe('ChangePasswordModal', () => {
 			await userEvent.clear(getNewPasswordInput());
 			await userEvent.type(getNewPasswordInput(), NEW_PASSWORD);
 			expect(['length', 'number', 'uppercase'].map(isMet)).toEqual([true, true, true]);
+			const doneLabels = screen.getAllByText('(done)');
+			expect(doneLabels).toHaveLength(3);
+			for (const label of doneLabels) {
+				expect(label.closest('[aria-hidden="true"]')).toBeNull();
+			}
 			expect(await screen.findByLabelText('Confirm new password')).toBeInTheDocument();
 		});
 

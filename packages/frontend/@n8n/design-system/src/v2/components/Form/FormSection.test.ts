@@ -23,7 +23,7 @@ describe('v2/components/FormSection', () => {
 	});
 
 	it('should keep the name and description when the header is visually hidden', () => {
-		const { getByRole } = render(FormSection, {
+		const { getByRole, getByText } = render(FormSection, {
 			props: {
 				title: 'General',
 				description: 'Basic details',
@@ -33,7 +33,9 @@ describe('v2/components/FormSection', () => {
 		const section = getByRole('group', { name: 'General' });
 		expect(section).toHaveAccessibleDescription('Basic details');
 		expect(section.querySelector('span h3, span p')).toBeNull();
-		expect(section.querySelector('h3')).toHaveTextContent('General');
+		const heading = getByRole('heading', { level: 3, name: 'General' });
+		expect(heading.closest('[aria-hidden="true"]')).toBeNull();
+		expect(getByText('Basic details').closest('[aria-hidden="true"]')).toBeNull();
 	});
 
 	it('should render the fields', () => {

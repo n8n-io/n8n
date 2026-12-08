@@ -194,7 +194,7 @@ describe('N8nDialog', () => {
 		it('should render fallback title for screen readers when ariaLabel is provided without DialogTitle', async () => {
 			const user = userEvent.setup();
 
-			const { getByTestId, getByRole, getByText } = render({
+			const { getByTestId, getByRole } = render({
 				components: {
 					N8nDialog,
 					N8nDialogBody,
@@ -215,15 +215,16 @@ describe('N8nDialog', () => {
 
 			await user.click(getByTestId('dialog-trigger'));
 
-			const dialog = getByRole('dialog');
+			const dialog = getByRole('dialog', { name: 'Fallback Title' });
 			expect(dialog).toBeInTheDocument();
 
-			// The fallback title should be rendered (visually hidden but in DOM)
-			const fallbackTitle = getByText('Fallback Title');
+			// The fallback title is visually hidden, but stays out of any aria-hidden subtree.
+			const fallbackTitle = getByRole('heading', { name: 'Fallback Title' });
 			expect(fallbackTitle).toBeInTheDocument();
+			expect(fallbackTitle.closest('[aria-hidden="true"]')).toBeNull();
 
 			// Dialog should have aria-labelledby pointing to the fallback title
-			expect(dialog).toHaveAttribute('aria-labelledby');
+			expect(dialog).toHaveAttribute('aria-labelledby', fallbackTitle.id);
 		});
 
 		it('should render fallback description for screen readers when ariaDescription is provided without DialogDescription', async () => {
@@ -258,12 +259,14 @@ describe('N8nDialog', () => {
 			const dialog = getByRole('dialog');
 			expect(dialog).toBeInTheDocument();
 
-			// The fallback description should be rendered (visually hidden but in DOM)
+			// The fallback description is visually hidden, but stays out of any aria-hidden subtree.
 			const fallbackDescription = getByText('Fallback Description');
 			expect(fallbackDescription).toBeInTheDocument();
+			expect(fallbackDescription.closest('[aria-hidden="true"]')).toBeNull();
 
 			// Dialog should have aria-describedby pointing to the fallback description
-			expect(dialog).toHaveAttribute('aria-describedby');
+			expect(dialog).toHaveAttribute('aria-describedby', fallbackDescription.id);
+			expect(dialog).toHaveAccessibleDescription('Fallback Description');
 		});
 
 		it('should warn in dev mode when dialog has no title or ariaLabel', async () => {

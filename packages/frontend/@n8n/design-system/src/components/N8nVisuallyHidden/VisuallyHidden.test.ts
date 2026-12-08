@@ -1,10 +1,12 @@
+import { VisuallyHidden } from 'reka-ui';
+
 import N8nVisuallyHidden from './VisuallyHidden.vue';
 import { createComponentRenderer } from '../../__tests__/render';
 
 const renderComponent = createComponentRenderer(N8nVisuallyHidden);
 
 describe('components/N8nVisuallyHidden', () => {
-	it('renders slot content inside a span by default', () => {
+	it('renders slot content inside a visually hidden span by default', () => {
 		const { getByText } = renderComponent({
 			slots: {
 				default: 'Done',
@@ -14,6 +16,12 @@ describe('components/N8nVisuallyHidden', () => {
 		const element = getByText('Done');
 		expect(element).toBeInTheDocument();
 		expect(element.tagName).toBe('SPAN');
+		expect(element).toHaveStyle({
+			position: 'absolute',
+			width: '1px',
+			height: '1px',
+			overflow: 'hidden',
+		});
 	});
 
 	it('renders the child element directly when asChild is true', () => {
@@ -57,5 +65,21 @@ describe('components/N8nVisuallyHidden', () => {
 
 		const heading = getByRole('heading', { level: 3, name: 'Settings' });
 		expect(heading.closest('[aria-hidden="true"]')).toBeNull();
+	});
+
+	it('still hides reka-ui VisuallyHidden from screen readers when feature is fully-hidden', () => {
+		const { getByText } = createComponentRenderer(VisuallyHidden)({
+			props: {
+				feature: 'fully-hidden',
+			},
+			slots: {
+				default: 'Hidden input',
+			},
+		});
+
+		const element = getByText('Hidden input');
+		expect(element).toHaveAttribute('aria-hidden', 'true');
+		expect(element).toHaveAttribute('data-hidden', '');
+		expect(element).toHaveAttribute('tabindex', '-1');
 	});
 });
