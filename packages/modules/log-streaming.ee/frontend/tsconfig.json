@@ -13,10 +13,8 @@
 	// them the consumer's problem — a built `dist` would have carried them. They are in `include`
 	// and not in `types`: `vize check` cannot resolve a relative `types` entry (TS2688).
 	//
-	// `vite.config.ts` is not in the program. Its types load `@vitest/browser`, which declares a
-	// `toHaveTextContent` that conflicts with the one from `@testing-library/jest-dom` that the
-	// tests use. The checker keeps the declaration that it reads first, and the order is different
-	// in `vize check` and `vue-tsc`. `pnpm test` loads the file, so an error in it still fails there.
+	// `vite.config.ts` is not in this program: `tsconfig.vite.json` checks it. The base of that file
+	// says why.
 	"include": [
 		"src/**/*.ts",
 		"src/**/*.vue",

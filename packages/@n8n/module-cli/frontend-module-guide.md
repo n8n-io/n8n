@@ -646,12 +646,13 @@ Keep them. If a module removes the `@n8n/design-system` dependency, remove the r
 Put the shims in `include`, not in `types`. `vize check` cannot resolve a relative path in
 `types`. It reports TS2688 and then no other error.
 
-### `vite.config.ts` is not in the program
+### `vite.config.ts` has a program of its own
 
 The types of `vite.config.ts` load `@vitest/browser`. Its `toHaveTextContent` conflicts with the
 one from `@testing-library/jest-dom` that your tests use. The type checker keeps the declaration
-that it reads first, and `vize check` and `vue-tsc` read them in a different order. Do not add
-`vite.config.ts` to `include`. `pnpm test` loads the file, so an error in it still fails there.
+that it reads first, and `vize check` and `vue-tsc` read them in a different order. So
+`tsconfig.json` does not include `vite.config.ts`. `tsconfig.vite.json` checks it instead, and the
+`typecheck` script runs both. Do not add `vite.config.ts` to the `include` of `tsconfig.json`.
 
 If your module imports an `.svg?component` file, add `vite-svg-loader` to `types`. The template
 does this. Without `vite.config.ts` in the program, no other file brings its declarations.
