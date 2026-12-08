@@ -1,4 +1,10 @@
-import type { ToolCallEvidence, ToolTestCapability, ToolTestKind } from '@n8n/api-types';
+import type {
+	AgentTestRunBackend,
+	ToolCallEvidence,
+	ToolCallFallbackReason,
+	ToolTestCapability,
+	ToolTestKind,
+} from '@n8n/api-types';
 import { OperationalError } from '@n8n/errors';
 
 import type { ToolActionMode } from './tool-action-classifier';
@@ -13,6 +19,12 @@ export interface SimulationBackend {
 
 	/** Which of the agent's tools this backend can serve. Called before a run. */
 	describeTools(agent: SimulatedAgent): Promise<ToolTestCapability[]>;
+
+	/**
+	 * The simulator that answers a new test chat, for the test panel. Optional: without it, n8n
+	 * reports `llm-mock` for the `llm-mock` backend and `gym` for any other.
+	 */
+	activeBackend?(): Promise<AgentTestRunBackend>;
 
 	/**
 	 * A test chat gets a new world after a restart or an expired cache. Throw
@@ -114,6 +126,8 @@ export type SimulatedReply =
 			source: 'world_state' | 'made_up';
 			/** What this request did. Optional: a backend that cannot tell leaves it out. */
 			evidence?: ToolCallEvidence[];
+			/** Set with `made_up` when the LLM mock answered in place of the AI Gym. */
+			fallbackReason?: ToolCallFallbackReason;
 			status: number;
 			/** A list keeps each value apart, for example one `set-cookie` value for each cookie. */
 			headers?: Record<string, string | string[]>;
