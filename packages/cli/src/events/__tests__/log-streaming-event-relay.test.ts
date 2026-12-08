@@ -5570,9 +5570,11 @@ describe('LogStreamingEventRelay', () => {
 		describe('execution limits', () => {
 			const payload = {
 				updatedBy: 'sa-1',
+				entity: 'execution_limit_policy_assignment',
 				projectId: 'project-1',
-				field: 'projectMaxExecutions',
-				oldValue: 100,
+				policyId: 'policy-1',
+				field: 'policyId',
+				oldValue: 'policy-1',
 				newValue: null,
 			} as const;
 

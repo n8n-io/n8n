@@ -66,7 +66,15 @@ describe('ExecutionLimitsService', () => {
 
 	async function readAuditRows() {
 		return await Container.get(DataSource).manager.find(ExecutionLimitAudit, {
-			select: { projectId: true, field: true, oldValue: true, newValue: true, updatedBy: true },
+			select: {
+				entity: true,
+				projectId: true,
+				policyId: true,
+				field: true,
+				oldValue: true,
+				newValue: true,
+				updatedBy: true,
+			},
 			order: { id: 'ASC' },
 		});
 	}
@@ -232,7 +240,7 @@ describe('ExecutionLimitsService', () => {
 			await service.updateSettings({ instanceMaxExecutions: 500 }, USER_ID);
 			await service.updateSettings({ instanceMaxExecutions: null }, null);
 
-			const instance = { projectId: null, updatedBy: USER_ID };
+			const instance = { entity: 'settings', projectId: null, policyId: null, updatedBy: USER_ID };
 			expect(events).toEqual([
 				{ ...instance, field: 'periodUnit', oldValue: 'month', newValue: 'week' },
 				{ ...instance, field: 'instanceMaxExecutions', oldValue: null, newValue: 1000 },
@@ -297,6 +305,23 @@ describe('ExecutionLimitsService', () => {
 			expect(events).toEqual([]);
 			expect(await readAuditRows()).toEqual([]);
 			expect(refreshSpy).toHaveBeenCalledTimes(10);
+		});
+
+		it('records 4,700 rows in one append', async () => {
+			const changes = Array.from({ length: 4_700 }, (_, i) => ({
+				entity: 'settings' as const,
+				projectId: null,
+				policyId: null,
+				field: 'instanceMaxExecutions' as const,
+				oldValue: i,
+				newValue: i + 1,
+				updatedBy: USER_ID,
+				loginId: 'login-1',
+			}));
+
+			await Container.get(ExecutionLimitAuditRepository).append(changes, {});
+
+			expect(await Container.get(DataSource).manager.count(ExecutionLimitAudit)).toBe(4_700);
 		});
 
 		it('adds the login of a service account to the event and the row', async () => {

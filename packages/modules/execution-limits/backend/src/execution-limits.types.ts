@@ -5,7 +5,12 @@ import type {
 	ResolvedProjectLimit,
 } from '@n8n/api-types';
 
-import type { ExecutionLimitPolicyScope } from './execution-limit-policy-scope-assignment.entity';
+import type { ExecutionLimitPolicyAssignment } from './execution-limit-policy-assignment.entity';
+import type {
+	ExecutionLimitPolicyScope,
+	ExecutionLimitPolicyScopeAssignment,
+} from './execution-limit-policy-scope-assignment.entity';
+import type { ExecutionLimitPolicy } from './execution-limit-policy.entity';
 import type { ExecutionUsage } from './execution-usage';
 
 /** The limits of a shared policy or of one project. A `null` maximum means no limit. */
@@ -66,16 +71,36 @@ export type ApplicableLimits = {
 	project: ProjectLimits | null;
 };
 
-export type ExecutionLimitField =
-	| keyof Pick<ExecutionLimitSettings, 'periodUnit' | 'instanceMaxExecutions'>
-	| 'projectMaxExecutions';
-
-export type ExecutionLimitChange = {
-	projectId: string | null;
-	field: ExecutionLimitField;
-	oldValue: ExecutionLimitPeriodUnit | number | null;
-	newValue: ExecutionLimitPeriodUnit | number | null;
+type AuditedColumns = {
+	settings: Pick<ExecutionLimitSettings, 'periodUnit' | 'instanceMaxExecutions'>;
+	execution_limit_policy: Pick<ExecutionLimitPolicy, 'name' | 'periodUnit' | 'maxExecutions'>;
+	execution_limit_policy_assignment: Pick<ExecutionLimitPolicyAssignment, 'policyId'>;
+	execution_limit_policy_scope_assignment: Pick<ExecutionLimitPolicyScopeAssignment, 'scope'>;
 };
+
+export type AuditedEntity = keyof AuditedColumns;
+
+/** One changed column of one row. The entity and the field must be a table and a column of it. */
+export type ExecutionLimitChange = {
+	[E in AuditedEntity]: {
+		[F in keyof AuditedColumns[E]]: {
+			entity: E;
+			field: F;
+			projectId: E extends 'execution_limit_policy_assignment' ? string : null;
+			policyId: E extends 'settings' ? null : string;
+			oldValue: AuditedColumns[E][F] | null;
+			newValue: AuditedColumns[E][F] | null;
+		};
+	}[keyof AuditedColumns[E]];
+}[AuditedEntity];
+
+/** Rows from before policies. The table keeps them, and no write adds them. */
+export type LegacyExecutionLimitChange =
+	| { entity: 'settings'; field: 'defaultProjectMaxExecutions' }
+	| { entity: 'project_execution_limit'; field: 'projectMaxExecutions' };
+
+/** The values of a policy that an audit row compares. A `null` name is a project's own limits. */
+export type PolicyValues = ExecutionLimits & { name: string | null };
 
 export type RecordedExecutionLimitChange = ExecutionLimitChange & {
 	updatedBy: string | null;

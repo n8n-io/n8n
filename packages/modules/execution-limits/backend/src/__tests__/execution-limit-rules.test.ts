@@ -1,5 +1,6 @@
 import type { ExecutionLimitPeriodUnit } from '@n8n/api-types';
 
+import type { ExecutionLimitChange } from '../execution-limits.types';
 import {
 	diffLimitSettings,
 	instanceLimitsFrom,
@@ -52,13 +53,42 @@ describe('diffLimitSettings', () => {
 		const after = { ...before, periodUnit: 'week' as const, instanceMaxExecutions: null };
 
 		expect(diffLimitSettings(before, after)).toEqual([
-			{ projectId: null, field: 'periodUnit', oldValue: 'month', newValue: 'week' },
-			{ projectId: null, field: 'instanceMaxExecutions', oldValue: 100, newValue: null },
+			{
+				entity: 'settings',
+				projectId: null,
+				policyId: null,
+				field: 'periodUnit',
+				oldValue: 'month',
+				newValue: 'week',
+			},
+			{
+				entity: 'settings',
+				projectId: null,
+				policyId: null,
+				field: 'instanceMaxExecutions',
+				oldValue: 100,
+				newValue: null,
+			},
 		]);
 	});
 
 	it('returns nothing when no setting has a new value', () => {
 		expect(diffLimitSettings(before, { ...before })).toEqual([]);
+	});
+
+	// The typecheck is the test: the line below must not compile.
+	it('does not type a field on a table that has no such column', () => {
+		// @ts-expect-error A policy has no scope column.
+		const change: ExecutionLimitChange = {
+			entity: 'execution_limit_policy',
+			projectId: null,
+			policyId: 'policy-1',
+			field: 'scope',
+			oldValue: null,
+			newValue: null,
+		};
+
+		expect(change.entity).toBe('execution_limit_policy');
 	});
 });
 

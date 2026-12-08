@@ -1221,7 +1221,9 @@ export class LogStreamingEventRelay extends EventRelay {
 			eventName: 'n8n.audit.execution-limit.updated',
 			payload: {
 				updatedBy: event.updatedBy,
+				entity: event.entity,
 				projectId: event.projectId,
+				policyId: event.policyId,
 				field: event.field,
 				oldValue: event.oldValue,
 				newValue: event.newValue,

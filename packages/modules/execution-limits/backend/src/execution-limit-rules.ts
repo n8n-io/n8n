@@ -1,8 +1,4 @@
-import {
-	executionLimitSettingsSchema,
-	type ExecutionLimitPeriodUnit,
-	type ExecutionLimitSettings,
-} from '@n8n/api-types';
+import type { ExecutionLimitPeriodUnit, ExecutionLimitSettings } from '@n8n/api-types';
 
 import type { PolicyAssignmentRow } from './execution-limit-assignment.repository';
 import type {
@@ -40,15 +36,26 @@ export function diffLimitSettings(
 	before: ExecutionLimitSettings,
 	after: ExecutionLimitSettings,
 ): ExecutionLimitChange[] {
-	return executionLimitSettingsSchema
-		.keyof()
-		.options.filter((field) => before[field] !== after[field])
-		.map((field) => ({
+	const changes: ExecutionLimitChange[] = [
+		{
+			entity: 'settings',
 			projectId: null,
-			field,
-			oldValue: before[field],
-			newValue: after[field],
-		}));
+			policyId: null,
+			field: 'periodUnit',
+			oldValue: before.periodUnit,
+			newValue: after.periodUnit,
+		},
+		{
+			entity: 'settings',
+			projectId: null,
+			policyId: null,
+			field: 'instanceMaxExecutions',
+			oldValue: before.instanceMaxExecutions,
+			newValue: after.instanceMaxExecutions,
+		},
+	];
+
+	return changes.filter(({ oldValue, newValue }) => oldValue !== newValue);
 }
 
 /** True when the name, the period and the maximum stay the same. */
