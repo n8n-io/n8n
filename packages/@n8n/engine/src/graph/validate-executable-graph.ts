@@ -1,4 +1,4 @@
-import { validateAttachments } from './attachments';
+import { validateActionTargets } from './action-targets';
 import { GraphValidationError } from './graph-validation.error';
 import { validateLoops } from './loops';
 import { MAX_SLOT_INDEX } from './slot-index';
@@ -38,15 +38,14 @@ export function validateExecutableGraph(graph: WorkflowGraph): void {
 		seenEdges.add(key);
 	}
 
+	// Before `validateLoops`, so an edge that links an action target gets the
+	// action-target error, not the missing-node error.
+	validateActionTargets(graph);
+
 	validateLoops(graph);
 
 	const [trigger] = triggers;
 	const reachable = new Set([trigger.id, ...getDescendantNodeIds(graph, trigger.id)]);
-
-	// Before the reachability rule below, so an edge out of an attached node gets the
-	// attachment error. Duplicate-edge and loop errors still come first.
-	validateAttachments(graph, reachable);
-
 	for (const edge of graph.edges) {
 		if (reachable.has(edge.to) && !reachable.has(edge.from)) {
 			throw new GraphValidationError(

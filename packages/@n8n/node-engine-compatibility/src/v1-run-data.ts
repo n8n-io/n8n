@@ -6,6 +6,7 @@
  */
 
 import {
+	allGraphNodes,
 	compareByConcatenationOrder,
 	deriveLoops,
 	type GraphEdge,
@@ -20,7 +21,7 @@ import type { INodeExecutionData, IPairedItemData, ISourceData, ITaskData } from
 import { MAIN_CONNECTION_TYPE } from './constants';
 
 export function nodeNamesById(graph: WorkflowGraph): Map<string, string> {
-	return new Map(graph.nodes.map((node) => [node.id, node.name]));
+	return new Map(allGraphNodes(graph).map((node) => [node.id, node.name]));
 }
 
 /** What a node's input lineage needs. */
