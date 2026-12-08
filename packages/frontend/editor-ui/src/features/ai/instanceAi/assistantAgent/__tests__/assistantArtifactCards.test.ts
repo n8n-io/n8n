@@ -17,6 +17,7 @@ import {
 } from '@/features/ai/instanceAi/artifactThread';
 import type { ArtifactToolCall, ArtifactTurn } from '@/features/ai/instanceAi/artifactTurns';
 import type { ResourceEntry } from '@/features/ai/instanceAi/useResourceRegistry';
+import type { AgentsChatInteractionExtension } from '@/features/ai/shared/agentsChat/interactionRegistry';
 import type { ChatMessage, ToolCall } from '@/features/ai/shared/agentsChat/types';
 
 import AssistantArtifactCard from '../AssistantArtifactCard.vue';
@@ -205,30 +206,38 @@ describe('AssistantArtifactCard', () => {
 });
 
 describe('provideAssistantArtifactCards', () => {
-	/** Mounts a chat host with the turns of a thread. The host draws the footer of `drawn`. */
+	/**
+	 * Mounts a chat host with the turns of a thread. The host draws the footer
+	 * component of the extension for `drawn`.
+	 */
 	function mountHost(artifactTurns: ArtifactTurn[], drawn?: ToolCall) {
-		let matchToolFooter: (call: ToolCall) => boolean | undefined = () => undefined;
+		let extension: AgentsChatInteractionExtension | undefined;
 		const Host = defineComponent({
 			setup() {
 				const thread = { artifactTurns, producedArtifacts: new Map() } as unknown as ArtifactThread;
 				provideArtifactThread(thread);
-				const extension = provideAssistantArtifactCards(thread);
-				matchToolFooter = (call) => extension.matchToolFooter?.(call);
-				return () => (drawn ? h(AssistantToolFooter, { toolCall: drawn }) : null);
+				extension = provideAssistantArtifactCards(thread);
+				const footer = extension.toolFooterComponent;
+				return () => (drawn && footer ? h(footer, { toolCall: drawn }) : null);
 			},
 		});
 		const rendered = createComponentRenderer(Host, { pinia: createTestingPinia() })();
-		return { ...rendered, matchToolFooter: (call: ToolCall) => matchToolFooter(call) };
+		return {
+			...rendered,
+			matchToolFooter: (call: ToolCall) => extension?.matchToolFooter?.(call),
+		};
 	}
 
-	it('gives a footer to a build with version changes in the full view, where no workflow card shows', () => {
-		const { matchToolFooter, getByTestId, queryByTestId } = mountHost(
+	it('gives a footer to a build with version changes in the full view, where no workflow card shows', async () => {
+		const { matchToolFooter, findByTestId, queryByTestId } = mountHost(
 			[turn('t1', [buildWithChanges('c1', [kafkaChange])])],
 			toolCall,
 		);
 
 		expect(matchToolFooter(toolCall)).toBe(true);
-		expect(getByTestId('assistant-node-version-changes')).toHaveTextContent('1 value mapped');
+		expect(await findByTestId('assistant-node-version-changes')).toHaveTextContent(
+			'1 value mapped',
+		);
 		expect(queryByTestId('instance-ai-artifact-card')).not.toBeInTheDocument();
 	});
 
