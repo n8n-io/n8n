@@ -12,6 +12,7 @@ import type {
 	INodeCredentialsDetails,
 	INodeExecutionData,
 	INodeParameters,
+	INodeTypeDescription,
 	ITaskDataConnections,
 	IWorkflowExecuteAdditionalData,
 	NodeEgressFilter,
@@ -24,6 +25,7 @@ import {
 	assertCredentialAllowsUrl,
 	createEmptyRunExecutionData,
 	DATA_TABLE_TOOL_NODE_TYPE,
+	NodeHelpers,
 	NodeConnectionTypes,
 } from 'n8n-workflow';
 import { UserError } from '@n8n/errors';
@@ -52,7 +54,7 @@ export type ModelEndpointChecks = {
 	 * URL that the node supplies.
 	 */
 	readonly assertAllowedUrl: (url: string) => void;
-	/** As `assertAllowedUrl`, but a request to a path below a pinned URL counts as that URL. */
+	/** Checks each request of the model. A request to a path below a pinned URL counts as that URL. */
 	readonly assertAllowedRequestUrl: (url: string) => void;
 };
 
@@ -76,17 +78,28 @@ function assertCredentialsAllowUrl(
 
 /**
  * The credential pins a base URL, and the model sends its requests to paths
- * below it, such as `/chat/completions`. Such a request counts as the pinned URL.
- * Any other URL stays as it is, so the check of the credential rejects it.
+ * below it, such as `/chat/completions`. Such a request counts as the pinned URL
+ * when it also keeps the query parameters of the pinned URL, which can select a
+ * deployment. Any other URL stays as it is, so the check of the credential rejects it.
  */
 function requestUrlWithinPinnedUrl(url: string, pinnedUrl: unknown): string {
-	if (typeof pinnedUrl !== 'string' || !URL.canParse(url) || !URL.canParse(pinnedUrl)) return url;
+	const canCompare = typeof pinnedUrl === 'string' && URL.canParse(url) && URL.canParse(pinnedUrl);
+	if (!canCompare) return url;
 	const request = new URL(url);
 	const pinned = new URL(pinnedUrl);
 	const basePath = pinned.pathname.endsWith('/') ? pinned.pathname : `${pinned.pathname}/`;
+	const keepsPinnedQuery = [...new Set(pinned.searchParams.keys())].every((name) => {
+		const pinnedValues = pinned.searchParams.getAll(name);
+		const requestValues = request.searchParams.getAll(name);
+		return (
+			requestValues.length === pinnedValues.length &&
+			requestValues.every((value, index) => value === pinnedValues[index])
+		);
+	});
 	const isWithin =
 		request.origin === pinned.origin &&
-		(request.pathname === pinned.pathname || request.pathname.startsWith(basePath));
+		(request.pathname === pinned.pathname || request.pathname.startsWith(basePath)) &&
+		keepsPinnedQuery;
 	return isWithin ? pinnedUrl : url;
 }
 
@@ -465,7 +478,11 @@ export class EphemeralNodeExecutor {
 			return await withExpressionIsolate(parts.workflow, async () => {
 				const { response, closeFunction } = await supplyData.call(context, 0);
 				if (closeFunction) closeFunctions.push(closeFunction);
-				const credentialData = await this.restrictableCredentialData(context, parts.node);
+				const credentialData = await this.restrictableCredentialData(
+					context,
+					context.getNode(),
+					nodeType.description,
+				);
 				return await onModel(response, {
 					egressFilter: context.helpers.getSecureEgressFilter(),
 					assertAllowedUrl: (url) => assertCredentialsAllowUrl(parts.node, credentialData, url),
@@ -481,17 +498,33 @@ export class EphemeralNodeExecutor {
 	/**
 	 * Reads the node's credentials once, so the model can check every request
 	 * against them. A Gateway credential is left out: it has no allowed domains,
-	 * and each read mints a new token.
+	 * and each read mints a new token. A credential that the node parameters hide
+	 * is left out too, because the node does not use it and cannot read it.
 	 */
-	private async restrictableCredentialData(context: SupplyDataContext, node: INode) {
+	private async restrictableCredentialData(
+		context: SupplyDataContext,
+		node: INode,
+		description: INodeTypeDescription,
+	): Promise<ICredentialDataDecryptedObject[]> {
+		// The same visibility check as the node's own credential read, on the same parameters.
+		const isShown = (type: string) => {
+			const slot = description.credentials?.find(({ name }) => name === type);
+			return (
+				slot !== undefined &&
+				NodeHelpers.displayParameter(node.parameters, slot, node, description, node.parameters)
+			);
+		};
 		const types = Object.entries(node.credentials ?? {})
-			.filter(([, details]) => !details.__aiGatewayManaged)
+			.filter(([type, details]) => isShown(type) && !details.__aiGatewayManaged)
 			.map(([type]) => type);
 		return await Promise.all(types.map(async (type) => await context.getCredentials(type, 0)));
 	}
 
 	/** Runs every close function, so one that fails does not keep the others open. */
-	private async closeAll(closeFunctions: readonly CloseFunction[], resource: 'model' | 'tool') {
+	private async closeAll(
+		closeFunctions: readonly CloseFunction[],
+		resource: 'model' | 'tool',
+	): Promise<void> {
 		for (const closeFunction of closeFunctions) {
 			try {
 				await closeFunction();
