@@ -98,7 +98,16 @@ export async function executeBatch(
 		);
 
 		// Run the agent with processed response
-		return await runAgent(ctx, executor, itemContext, model, memory, processedResponse, memoryHits);
+		return await runAgent(
+			ctx,
+			executor,
+			itemContext,
+			model,
+			memory,
+			processedResponse,
+			memoryHits,
+			fallbackModel,
+		);
 	});
 
 	const batchResults = await Promise.allSettled(batchPromises);

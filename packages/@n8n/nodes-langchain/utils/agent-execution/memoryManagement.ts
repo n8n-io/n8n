@@ -532,6 +532,11 @@ export async function loadMemory(
 	// Clean up any orphaned messages from previous trimming operations
 	chatHistory = cleanupOrphanedMessages(chatHistory);
 
+	// Convert tool-call turns before trimming so maxTokens bounds the text sent to the model.
+	if (options?.convertToolCallsToText) {
+		chatHistory = convertToolMessagesToText(chatHistory);
+	}
+
 	// Trim messages if token limit is specified and model is available
 	if (maxTokens && model) {
 		chatHistory = await trimMessages(chatHistory, {
@@ -545,10 +550,6 @@ export async function loadMemory(
 
 		// Clean up again after trimming, as it may create new orphans
 		chatHistory = cleanupOrphanedMessages(chatHistory);
-	}
-
-	if (options?.convertToolCallsToText) {
-		chatHistory = convertToolMessagesToText(chatHistory);
 	}
 
 	return chatHistory;

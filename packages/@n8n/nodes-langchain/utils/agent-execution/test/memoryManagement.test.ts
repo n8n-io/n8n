@@ -317,6 +317,45 @@ describe('memoryManagement', () => {
 				'[Tool call: Calculator({"input":"2+2"})]\n[Tool result (Calculator): 4]\n4',
 			);
 		});
+
+		it('should enforce maxTokens against converted plain-text tool history', async () => {
+			const { trimMessages: actualTrimMessages } = await vi.importActual<
+				typeof import('@langchain/core/messages')
+			>('@langchain/core/messages');
+			(trimMessages as Mock).mockImplementation(actualTrimMessages);
+			const countingModel = {
+				getNumTokens: async (content: unknown) => String(content).length,
+			} as unknown as BaseChatModel;
+
+			const chatHistory = [
+				new HumanMessage('Q1'),
+				new AIMessage({
+					content: '',
+					tool_calls: [
+						{
+							id: 'call-1',
+							name: 'Calculator',
+							args: { expression: '1234567890 + 1234567890' },
+							type: 'tool_call',
+						},
+					],
+				}),
+				new ToolMessage({ content: '2469135780', tool_call_id: 'call-1', name: 'Calculator' }),
+				new AIMessage('Answer 1'),
+				new HumanMessage('Q2'),
+				new AIMessage('Answer 2'),
+			];
+			mockMemory.loadMemoryVariables.mockResolvedValue({ chat_history: chatHistory });
+
+			const result = await loadMemory(mockMemory, countingModel, 40, {
+				convertToolCallsToText: true,
+			});
+
+			expect(result?.map((m) => m.getType())).toEqual(['human', 'ai']);
+			expect(result?.map((m) => m.content)).toEqual(['Q2', 'Answer 2']);
+			const totalTokens = (result ?? []).reduce((sum, m) => sum + String(m.content).length, 0);
+			expect(totalTokens).toBeLessThanOrEqual(40);
+		});
 	});
 
 	describe('convertToolMessagesToText', () => {

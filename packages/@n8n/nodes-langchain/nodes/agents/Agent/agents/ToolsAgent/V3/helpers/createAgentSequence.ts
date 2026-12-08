@@ -69,11 +69,9 @@ export function createAgentSequence(
 }
 
 /**
- * Uses provided tools and tried to get tools from model metadata
- * Some chat model nodes can define built-in tools in their metadata
+ * Combines connected tools with any model-native tools declared in model metadata.
  */
-function getAllTools(model: BaseChatModel, tools: Array<DynamicStructuredTool | Tool>) {
-	const modelTools = (model.metadata?.tools as Tool[]) ?? [];
-	const allTools = [...tools, ...modelTools];
-	return allTools;
+export function getAllTools(model: BaseChatModel, tools: Array<DynamicStructuredTool | Tool>) {
+	const modelTools = Array.isArray(model.metadata?.tools) ? (model.metadata.tools as Tool[]) : [];
+	return [...tools, ...modelTools];
 }
