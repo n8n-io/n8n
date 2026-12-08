@@ -634,13 +634,16 @@ describe('AgentSkillViewer', () => {
 		expect(wrapper.emitted('select:path')).toEqual([['references/labels.md']]);
 	});
 
-	it('does not open a link to a file that the skill does not have', () => {
+	it.each([
+		{ name: 'a file that the skill does not have', href: 'references/missing.md' },
+		{ name: 'a path with a malformed escape', href: 'references/%E0%A4.md' },
+	])('does not open a link to $name', ({ href }) => {
 		const wrapper = mountViewer({
 			readOnly: true,
 			skill: {
 				name: 'Triage',
 				description: 'Use for triage',
-				instructions: 'See [missing](references/missing.md).',
+				instructions: `See [the file](${href}).`,
 			},
 		});
 
@@ -650,20 +653,46 @@ describe('AgentSkillViewer', () => {
 		expect(wrapper.emitted('select:path')).toBeUndefined();
 	});
 
-	it('does not open a link with a malformed escape in its path', () => {
+	it('selects a sibling file in a folder with a reserved character in its name', () => {
+		const wrapper = mountViewer({
+			readOnly: true,
+			selectedPath: 'references/ops#v1/overview.md',
+			skill: {
+				name: 'Triage',
+				description: 'Use for triage',
+				instructions: 'Check the SLA first.',
+				references: [
+					{ path: 'references/ops#v1/overview.md', content: 'See [steps](steps.md).' },
+					{ path: 'references/ops#v1/steps.md', content: 'Step one.' },
+					{ path: 'references/steps.md', content: 'Other steps.' },
+				],
+			},
+		});
+
+		clickLink(wrapper);
+
+		expect(wrapper.emitted('select:path')).toEqual([['references/ops#v1/steps.md']]);
+	});
+
+	it('does not switch the file when the user selects the text of a link', () => {
 		const wrapper = mountViewer({
 			readOnly: true,
 			skill: {
 				name: 'Triage',
 				description: 'Use for triage',
-				instructions: 'See [labels](references/%E0%A4.md).',
+				instructions: 'See [labels](references/labels.md).',
+				references: [{ path: 'references/labels.md', content: 'Use needs-repro.' }],
 			},
 		});
+		document.body.appendChild(wrapper.element);
+		window.getSelection()?.selectAllChildren(wrapper.get('a').element);
 
 		const click = clickLink(wrapper);
 
 		expect(click.defaultPrevented).toBe(true);
 		expect(wrapper.emitted('select:path')).toBeUndefined();
+		window.getSelection()?.removeAllRanges();
+		wrapper.element.remove();
 	});
 
 	it('leaves a link to an external page to the browser', () => {

@@ -196,13 +196,17 @@ const referencesError = computed(() => {
 function onLinkClick(event: MouseEvent) {
 	if (!(event.target instanceof Element)) return;
 	const href = event.target.closest('a')?.getAttribute('href');
-	const openFileUrl = `${SKILL_LINK_ORIGIN}/${props.selectedPath}`;
-	if (!href || !URL.canParse(href, openFileUrl)) return;
+	if (!href) return;
+
+	const openFilePath = props.selectedPath.split('/').map(encodeURIComponent).join('/');
+	const openFileUrl = `${SKILL_LINK_ORIGIN}/${openFilePath}`;
+	if (!URL.canParse(href, openFileUrl)) return;
 
 	const linkUrl = new URL(href, openFileUrl);
 	if (linkUrl.origin !== SKILL_LINK_ORIGIN) return;
 
 	event.preventDefault();
+	if (window.getSelection()?.isCollapsed === false) return;
 	let linkedPath: string;
 	try {
 		linkedPath = decodeURIComponent(linkUrl.pathname.slice(1));
