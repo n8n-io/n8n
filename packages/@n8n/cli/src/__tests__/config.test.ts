@@ -70,8 +70,12 @@ describe('resolveConnection', () => {
 		expect(result).toEqual({ url: undefined, apiKey: undefined });
 	});
 
-	it('should skip reading config file when both flags are provided', () => {
-		resolveConnection({ url: 'https://flag.example.com', apiKey: 'flag_key' });
+	it('should skip reading config file when all connection flags are provided', () => {
+		resolveConnection({
+			url: 'https://flag.example.com',
+			apiKey: 'flag_key',
+			apiEndpoint: 'custom-api',
+		});
 
 		expect(mockedReadFileSync).not.toHaveBeenCalled();
 	});

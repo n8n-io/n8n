@@ -110,6 +110,35 @@ describe('N8nClient', () => {
 				message: 'Could not connect to n8n at https://n8n.example.com',
 			});
 		});
+
+		it.each([
+			['https://n8n.example.com', 'custom-api'],
+			['https://n8n.example.com/', '/custom-api/'],
+			['https://n8n.example.com/custom-api/v1', 'custom-api'],
+			['https://n8n.example.com/custom-api/v1/', '/custom-api'],
+		])('uses the API endpoint option with %s and %s', async (baseUrl, apiEndpoint) => {
+			const customClient = new N8nClient({ baseUrl, apiKey: 'test-key', apiEndpoint });
+
+			await customClient.getWorkflow('workflow-1');
+
+			expect(requestLines(fetchMock)).toEqual([
+				'GET https://n8n.example.com/custom-api/v1/workflows/workflow-1',
+			]);
+		});
+
+		it('keeps the instance path when it appends the API endpoint', async () => {
+			const customClient = new N8nClient({
+				baseUrl: 'https://example.com/n8n',
+				apiKey: 'test-key',
+				apiEndpoint: 'custom-api',
+			});
+
+			await customClient.getWorkflow('workflow-1');
+
+			expect(requestLines(fetchMock)).toEqual([
+				'GET https://example.com/n8n/custom-api/v1/workflows/workflow-1',
+			]);
+		});
 	});
 
 	describe('packages', () => {

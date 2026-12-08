@@ -1,4 +1,4 @@
-import { Command } from '@oclif/core';
+import { Command, Flags } from '@oclif/core';
 import * as readline from 'node:readline';
 
 import { N8nClient, ApiError } from '../client';
@@ -17,12 +17,25 @@ async function prompt(question: string): Promise<string> {
 export default class Login extends Command {
 	static override description = 'Connect to an n8n instance (saves URL and API key)';
 
-	static override examples = ['<%= config.bin %> login'];
+	static override examples = [
+		'<%= config.bin %> login',
+		'<%= config.bin %> login --api-endpoint=custom-api',
+	];
+
+	static override flags = {
+		apiEndpoint: Flags.string({
+			description:
+				'Public API path of the instance, without the version (or N8N_PUBLIC_API_ENDPOINT env var). Defaults to "api".',
+			env: 'N8N_PUBLIC_API_ENDPOINT',
+			aliases: ['api-endpoint'],
+		}),
+	};
 
 	async run(): Promise<void> {
-		await this.parse(Login);
+		const { flags } = await this.parse(Login);
 
 		const existing = readConfig();
+		const apiEndpoint = flags.apiEndpoint ?? existing.apiEndpoint;
 		const urlDefault = existing.url ? ` (${existing.url})` : '';
 		const keyHint = existing.apiKey
 			? ` (${existing.apiKey.slice(0, 12)}...${existing.apiKey.slice(-4)})`
@@ -42,7 +55,7 @@ export default class Login extends Command {
 		this.log('Verifying connection...');
 
 		try {
-			const client = new N8nClient({ baseUrl: url, apiKey });
+			const client = new N8nClient({ baseUrl: url, apiKey, apiEndpoint });
 			await client.listUsers();
 		} catch (error) {
 			if (error instanceof ApiError) {
@@ -52,7 +65,7 @@ export default class Login extends Command {
 			this.error(`Could not connect to ${url}: ${msg}`);
 		}
 
-		writeConfig({ url, apiKey });
+		writeConfig({ url, apiKey, apiEndpoint });
 		this.log('Logged in successfully. Config saved to ~/.n8n-cli/config.json');
 	}
 }

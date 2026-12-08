@@ -43,9 +43,22 @@ n8n-cli --url=https://my-n8n.app.n8n.cloud --api-key=n8n_api_xxxxx workflow list
 
 ### Resolution order
 
-1. Command-line flags (`--url`, `--api-key`)
-2. Environment variables (`N8N_URL`, `N8N_API_KEY`)
+1. Command-line flags (`--url`, `--api-key`, `--api-endpoint`)
+2. Environment variables (`N8N_URL`, `N8N_API_KEY`, `N8N_PUBLIC_API_ENDPOINT`)
 3. Config file (`~/.n8n-cli/config.json`)
+
+### Custom public API endpoint
+
+The CLI sends requests to `<url>/api/v1` by default. If the instance sets
+`N8N_PUBLIC_API_ENDPOINT`, give the CLI the same value:
+
+```bash
+n8n-cli config set-api-endpoint custom-api   # config file
+export N8N_PUBLIC_API_ENDPOINT=custom-api    # environment variable
+n8n-cli --api-endpoint=custom-api workflow list   # flag
+```
+
+You can also give the full API URL, for example `--url=https://n8n.example.com/custom-api/v1`.
 
 ## Commands
 
@@ -59,7 +72,7 @@ n8n-cli --url=https://my-n8n.app.n8n.cloud --api-key=n8n_api_xxxxx workflow list
 | `variable` | `list`, `create`, `update`, `delete` |
 | `data-table` | `list`, `get`, `create`, `delete`, `rows`, `add-rows`, `update-rows`, `upsert-rows`, `delete-rows` |
 | `user` | `list`, `get` |
-| `config` | `set-url`, `set-api-key`, `show` |
+| `config` | `set-url`, `set-api-key`, `set-api-endpoint`, `show` |
 | `promotion-provider` | `list`, `get`, `create`, `update`, `delete`, `list-repositories`, `list-branches` |
 | `promotion-environment` | `list`, `get`, `create`, `update`, `delete`, `connect`, `disconnect`, `list-changes`, `list-apply-changes`, `promote-check`, `promote`, `promote-selection`, `apply`, `apply-continue`, `apply-selection`, `apply-selection-continue`, `list-projects`, `list-missing-projects`, `create-missing-projects`, `add-project`, `remove-project` |
 | `promotion-review` | `list`, `get` |

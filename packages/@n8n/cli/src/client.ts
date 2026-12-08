@@ -27,8 +27,13 @@ export interface PaginatedResponse<T> {
 export interface ClientOptions {
 	baseUrl: string;
 	apiKey: string;
+	/** Path of the public API on the instance (N8N_PUBLIC_API_ENDPOINT). Defaults to `api`. */
+	apiEndpoint?: string;
 	debug?: (message: string) => void;
 }
+
+const DEFAULT_API_ENDPOINT = 'api';
+const API_VERSION = 'v1';
 
 export type ImportPackageFields = Pick<ImportPackageRequestDto, 'conflictPolicy'> &
 	Partial<Omit<ImportPackageRequestDto, 'package' | 'conflictPolicy' | 'bindings'>> & {
@@ -259,16 +264,28 @@ export class ApiError extends Error {
 export class N8nClient {
 	private readonly baseUrl: string;
 
+	private readonly instanceUrl: string;
+
 	private readonly headers: Headers;
 
 	private readonly debug?: (message: string) => void;
 
 	constructor(options: ClientOptions) {
-		let url = options.baseUrl.replace(/\/+$/, '');
-		if (!url.endsWith('/api/v1')) {
-			url = `${url}/api/v1`;
+		const url = options.baseUrl.replace(/\/+$/, '');
+		const endpoint = options.apiEndpoint?.replace(/^\/+|\/+$/g, '') || DEFAULT_API_ENDPOINT;
+		const suffix = `/${endpoint}/${API_VERSION}`;
+		// Without an explicit endpoint, a URL that ends in `/<segment>/v1` is a full API URL.
+		const fullApiUrlSuffix = options.apiEndpoint ? undefined : /\/[^/]+\/v1$/.exec(url)?.[0];
+		if (url.endsWith(suffix)) {
+			this.instanceUrl = url.slice(0, -suffix.length);
+			this.baseUrl = url;
+		} else if (fullApiUrlSuffix) {
+			this.instanceUrl = url.slice(0, -fullApiUrlSuffix.length);
+			this.baseUrl = url;
+		} else {
+			this.instanceUrl = url;
+			this.baseUrl = `${url}${suffix}`;
 		}
-		this.baseUrl = url;
 		this.headers = new Headers({
 			'X-N8N-API-KEY': options.apiKey,
 			'Content-Type': 'application/json',
@@ -319,7 +336,7 @@ export class N8nClient {
 			this.debug?.(`✗ Connection failed (${Date.now() - start}ms): ${msg}`);
 			throw new ApiError(
 				0,
-				`Could not connect to n8n at ${this.baseUrl.replace('/api/v1', '')}`,
+				`Could not connect to n8n at ${this.instanceUrl}`,
 				`Connection error: ${msg}. Check the URL and ensure the instance is running.`,
 			);
 		}

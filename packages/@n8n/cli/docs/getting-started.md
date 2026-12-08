@@ -43,9 +43,23 @@ n8n-cli --url=https://my-n8n.app.n8n.cloud --api-key=n8n_api_xxxxx workflow list
 
 The CLI resolves configuration in this priority order:
 
-1. Command-line flags (`--url`, `--api-key`)
-2. Environment variables (`N8N_URL`, `N8N_API_KEY`)
+1. Command-line flags (`--url`, `--api-key`, `--api-endpoint`)
+2. Environment variables (`N8N_URL`, `N8N_API_KEY`, `N8N_PUBLIC_API_ENDPOINT`)
 3. Config file (`~/.n8n-cli/config.json`)
+
+### Custom public API endpoint
+
+The CLI sends requests to `<url>/api/v1` by default. If the instance sets
+`N8N_PUBLIC_API_ENDPOINT` (for example `custom-api`), give the CLI the same value.
+Use one of these options:
+
+```bash
+n8n-cli config set-api-endpoint custom-api
+export N8N_PUBLIC_API_ENDPOINT=custom-api
+n8n-cli --api-endpoint=custom-api workflow list
+```
+
+You can also give the full API URL, for example `--url=https://n8n.example.com/custom-api/v1`.
 
 ## Your first commands
 
