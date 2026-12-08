@@ -1,0 +1,442 @@
+import type { CredentialTypes } from '@/credential-types';
+import { UserError } from '@n8n/errors';
+import type { InstanceSettings } from 'n8n-core';
+import type { INode } from 'n8n-workflow';
+import { mock } from 'vitest-mock-extended';
+
+import { WorkflowSerializer } from '@/modules/n8n-packages/entities/workflow/workflow.serializer';
+import type { WorkflowPackageContent } from '@/modules/n8n-packages/entities/workflow/workflow.serializer';
+import {
+	PackageDirectoryInventoryReader,
+	type PackageDirectoryInventory,
+	type InventoryWorkflow,
+} from '@/modules/n8n-packages/io/directory/package-directory-inventory-reader';
+import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schema';
+
+import {
+	canonicalizeManifest,
+	DerivedPackageReader,
+	derivePackage,
+	type DerivedPackageHeader,
+} from '../derived-package';
+import { GitCommitPackageReader } from '../git-commit-package-reader';
+
+const header: DerivedPackageHeader = {
+	packageFormatVersion: '1',
+	sourceN8nVersion: '1.99.0',
+	sourceId: 'inst-1',
+};
+
+function emptyInventory(
+	overrides: Partial<PackageDirectoryInventory> = {},
+): PackageDirectoryInventory {
+	return {
+		projects: [],
+		workflows: [],
+		folders: [],
+		credentials: [],
+		variables: [],
+		dataTables: [],
+		tags: [],
+		...overrides,
+	};
+}
+
+function workflowContent(
+	overrides: Partial<WorkflowPackageContent> & { nodes?: INode[] } = {},
+): WorkflowPackageContent {
+	return {
+		name: 'Workflow',
+		description: null,
+		nodes: [],
+		connections: {},
+		nodeGroups: [],
+		isArchived: false,
+		...overrides,
+	};
+}
+
+function inventoryWorkflow(
+	overrides: Partial<InventoryWorkflow> & Pick<InventoryWorkflow, 'id' | 'name' | 'path'>,
+): InventoryWorkflow {
+	return {
+		projectId: 'p1',
+		tagIds: [],
+		content: workflowContent({ name: overrides.name }),
+		...overrides,
+	};
+}
+
+function credentialNode(id: string, type = 'githubApi'): INode {
+	return {
+		id: `http-${id}`,
+		name: 'HTTP',
+		type: 'n8n-nodes-base.httpRequest',
+		typeVersion: 1,
+		position: [0, 0],
+		parameters: {},
+		credentials: { [type]: { id, name: 'stripped' } },
+	};
+}
+
+function dataTableNode(id: string): INode {
+	return {
+		id: `dt-${id}`,
+		name: 'Data table',
+		type: 'n8n-nodes-base.dataTable',
+		typeVersion: 1,
+		position: [0, 0],
+		parameters: {
+			dataTableId: { __rl: true, mode: 'id', value: id },
+		},
+	};
+}
+
+function executeWorkflowNode(workflowId: string): INode {
+	return {
+		id: `exec-${workflowId}`,
+		name: 'Execute Workflow',
+		type: 'n8n-nodes-base.executeWorkflow',
+		typeVersion: 1,
+		position: [0, 0],
+		parameters: {
+			workflowId: { __rl: true, mode: 'list', value: workflowId },
+		},
+	};
+}
+
+function filesOf(files: Record<string, unknown>): Map<string, Buffer> {
+	return new Map(
+		Object.entries(files).map(([filePath, content]) => [
+			filePath,
+			Buffer.from(typeof content === 'string' ? content : JSON.stringify(content)),
+		]),
+	);
+}
+
+function serializedWorkflow(
+	id: string,
+	name: string,
+	overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+	return {
+		id,
+		name,
+		nodes: [],
+		connections: {},
+		parentFolderId: null,
+		isArchived: false,
+		...overrides,
+	};
+}
+
+function makeReader(instanceId = 'inst-test'): DerivedPackageReader {
+	const credentialTypes = mock<CredentialTypes>();
+	credentialTypes.recognizes.mockReturnValue(false);
+	return new DerivedPackageReader(
+		new PackageDirectoryInventoryReader(new WorkflowSerializer(), credentialTypes),
+		mock<InstanceSettings>({ instanceId }),
+	);
+}
+
+describe('derivePackage', () => {
+	it('omits empty entity lists and requirements', () => {
+		expect(derivePackage(emptyInventory(), header)).toEqual({
+			packageFormatVersion: '1',
+			sourceN8nVersion: '1.99.0',
+			sourceId: 'inst-1',
+		});
+	});
+
+	it('builds list entries from inventory files', () => {
+		const manifest = derivePackage(
+			emptyInventory({
+				projects: [{ path: 'projects/alpha-p1', id: 'p1', name: 'Alpha' }],
+				folders: [
+					{
+						path: 'projects/alpha-p1/folders/ops-f1/folder.json',
+						projectId: 'p1',
+						folder: { id: 'f1', name: 'Ops', parentFolderId: null, resourceType: 'workflow' },
+					},
+				],
+				workflows: [
+					inventoryWorkflow({
+						id: 'w1',
+						name: 'Root',
+						path: 'projects/alpha-p1/workflows/root-w1/workflow.json',
+					}),
+				],
+				credentials: [
+					{
+						path: 'projects/alpha-p1/credentials/gh-c1/credential.json',
+						projectId: 'p1',
+						credential: { id: 'c1', name: 'GitHub', type: 'githubApi' },
+					},
+				],
+				dataTables: [
+					{
+						path: 'data-tables/orders-dt1/data-table.json',
+						dataTable: {
+							id: 'dt1',
+							name: 'Orders',
+							columns: [{ name: 'email', type: 'string', index: 0 }],
+						},
+					},
+				],
+				variables: [
+					{
+						path: 'variables/apiurl-var_g/variable.json',
+						projectId: null,
+						variable: { name: 'API_URL', type: 'string' },
+					},
+				],
+				tags: [{ path: 'tags/urgent-t1/tag.json', tag: { id: 't1', name: 'Urgent' } }],
+			}),
+			header,
+		);
+
+		expect(manifest.projects).toEqual([{ id: 'p1', name: 'Alpha', target: 'projects/alpha-p1' }]);
+		expect(manifest.folders).toEqual([
+			{ id: 'f1', name: 'Ops', target: 'projects/alpha-p1/folders/ops-f1' },
+		]);
+		expect(manifest.workflows).toEqual([
+			{
+				id: 'w1',
+				name: 'Root',
+				target: 'projects/alpha-p1/workflows/root-w1',
+				isArchived: false,
+			},
+		]);
+		expect(manifest.credentials).toEqual([
+			{ id: 'c1', name: 'GitHub', target: 'projects/alpha-p1/credentials/gh-c1' },
+		]);
+		expect(manifest.dataTables).toEqual([
+			{ id: 'dt1', name: 'Orders', target: 'data-tables/orders-dt1' },
+		]);
+		expect(manifest.variables).toEqual([
+			{ id: 'var_g', name: 'API_URL', target: 'variables/apiurl-var_g' },
+		]);
+		expect(manifest.tags).toEqual([{ id: 't1', name: 'Urgent', target: 'tags/urgent-t1' }]);
+	});
+
+	it('uses the directory id for two variable files that share a key', () => {
+		const manifest = derivePackage(
+			emptyInventory({
+				variables: [
+					{
+						path: 'variables/apiurl-var_g/variable.json',
+						projectId: null,
+						variable: { name: 'API_URL', type: 'string' },
+					},
+					{
+						path: 'projects/x/variables/apiurl-var_p/variable.json',
+						projectId: 'p1',
+						variable: { name: 'API_URL', type: 'string' },
+					},
+				],
+			}),
+			header,
+		);
+
+		expect(manifest.variables).toEqual([
+			{ id: 'var_p', name: 'API_URL', target: 'projects/x/variables/apiurl-var_p' },
+			{ id: 'var_g', name: 'API_URL', target: 'variables/apiurl-var_g' },
+		]);
+	});
+
+	it('groups a credential shared by two workflows and sorts usedBy', () => {
+		const manifest = derivePackage(
+			emptyInventory({
+				workflows: [
+					inventoryWorkflow({
+						id: 'w-b',
+						name: 'B',
+						path: 'projects/p1/workflows/b/workflow.json',
+						content: workflowContent({ nodes: [credentialNode('c1')] }),
+					}),
+					inventoryWorkflow({
+						id: 'w-a',
+						name: 'A',
+						path: 'projects/p1/workflows/a/workflow.json',
+						content: workflowContent({ nodes: [credentialNode('c1')] }),
+					}),
+				],
+				credentials: [
+					{
+						path: 'projects/p1/credentials/c1/credential.json',
+						projectId: 'p1',
+						credential: { id: 'c1', name: 'GitHub', type: 'githubApi' },
+					},
+				],
+			}),
+			header,
+		);
+
+		expect(manifest.requirements?.credentials).toEqual([
+			{
+				id: 'c1',
+				name: 'GitHub',
+				type: 'githubApi',
+				usedBy: [
+					{ kind: 'workflow', id: 'w-a' },
+					{ kind: 'workflow', id: 'w-b' },
+				],
+			},
+		]);
+	});
+
+	it('uses the id as the name when a required credential, data table or tag file is absent', () => {
+		const manifest = derivePackage(
+			emptyInventory({
+				workflows: [
+					inventoryWorkflow({
+						id: 'Y',
+						name: 'Y',
+						path: 'projects/p1/workflows/y/workflow.json',
+						tagIds: ['t-missing'],
+						content: workflowContent({
+							nodes: [credentialNode('c-missing'), dataTableNode('T')],
+						}),
+					}),
+				],
+			}),
+			header,
+		);
+
+		expect(manifest.requirements?.credentials).toEqual([
+			{
+				id: 'c-missing',
+				name: 'c-missing',
+				type: 'githubApi',
+				usedBy: [{ kind: 'workflow', id: 'Y' }],
+			},
+		]);
+		expect(manifest.requirements?.dataTables).toEqual([
+			{ id: 'T', name: 'T', usedBy: [{ kind: 'workflow', id: 'Y' }] },
+		]);
+		expect(manifest.requirements?.tags).toEqual([
+			{ id: 't-missing', name: 't-missing', usedBy: [{ kind: 'workflow', id: 'Y' }] },
+		]);
+	});
+
+	it('omits the name of a referenced workflow that has no file', () => {
+		const manifest = derivePackage(
+			emptyInventory({
+				workflows: [
+					inventoryWorkflow({
+						id: 'Y',
+						name: 'Y',
+						path: 'projects/p1/workflows/y/workflow.json',
+						content: workflowContent({ nodes: [executeWorkflowNode('sub-1')] }),
+					}),
+				],
+			}),
+			header,
+		);
+
+		expect(manifest.requirements?.workflows).toEqual([
+			{ id: 'sub-1', usedBy: [{ kind: 'workflow', id: 'Y' }] },
+		]);
+		expect(manifest.requirements?.workflows?.[0]).not.toHaveProperty('name');
+	});
+});
+
+describe('canonicalizeManifest', () => {
+	it('returns the same lists when the input order changes', () => {
+		const base = derivePackage(
+			emptyInventory({
+				projects: [
+					{ path: 'projects/b-p2', id: 'p2', name: 'B' },
+					{ path: 'projects/a-p1', id: 'p1', name: 'A' },
+				],
+			}),
+			header,
+		);
+		const reversed: PackageManifest = {
+			...base,
+			projects: [...(base.projects ?? [])].reverse(),
+		};
+
+		expect(canonicalizeManifest(reversed)).toEqual(base);
+	});
+});
+
+describe('DerivedPackageReader', () => {
+	const reader = makeReader();
+
+	it('returns null for an empty source', async () => {
+		expect(await reader.read(new GitCommitPackageReader(new Map()))).toBeNull();
+	});
+
+	it('throws when manifest.json is missing', async () => {
+		await expect(
+			reader.read(new GitCommitPackageReader(filesOf({ 'README.md': 'hi' }))),
+		).rejects.toThrow(UserError);
+		await expect(
+			reader.read(new GitCommitPackageReader(filesOf({ 'README.md': 'hi' }))),
+		).rejects.toThrow('manifest.json');
+	});
+
+	it('throws when manifest.json is not valid JSON', async () => {
+		await expect(
+			reader.read(new GitCommitPackageReader(filesOf({ 'manifest.json': 'not json {' }))),
+		).rejects.toThrow('manifest.json is not valid JSON');
+	});
+
+	it('throws when the package format version is not 1', async () => {
+		await expect(
+			reader.read(
+				new GitCommitPackageReader(filesOf({ 'manifest.json': { packageFormatVersion: '2' } })),
+			),
+		).rejects.toThrow('package format version "2"');
+	});
+
+	it('reads lists from entity files and ignores lists on the branch manifest', async () => {
+		const result = await reader.read(
+			new GitCommitPackageReader(
+				filesOf({
+					'manifest.json': {
+						packageFormatVersion: '1',
+						sourceN8nVersion: 'old',
+						sourceId: 'old-instance',
+						projects: [{ id: 'stale', name: 'Stale', target: 'projects/stale' }],
+						workflows: [{ id: 'stale-w', name: 'Stale', target: 'workflows/stale' }],
+					},
+					'projects/alpha-p1/project.json': { id: 'p1', name: 'Alpha' },
+					'projects/alpha-p1/workflows/root-w1/workflow.json': serializedWorkflow('w1', 'Root'),
+				}),
+			),
+		);
+
+		expect(result).not.toBeNull();
+		expect(result?.manifest.projects).toEqual([
+			{ id: 'p1', name: 'Alpha', target: 'projects/alpha-p1' },
+		]);
+		expect(result?.manifest.workflows).toEqual([
+			{ id: 'w1', name: 'Root', target: 'projects/alpha-p1/workflows/root-w1', isArchived: false },
+		]);
+		expect(result?.manifest.sourceId).toBe('inst-test');
+		expect(result?.manifest).not.toEqual(
+			expect.objectContaining({
+				projects: [{ id: 'stale', name: 'Stale', target: 'projects/stale' }],
+			}),
+		);
+	});
+
+	it('ignores an agent.json file on the branch', async () => {
+		const result = await reader.read(
+			new GitCommitPackageReader(
+				filesOf({
+					'manifest.json': { packageFormatVersion: '1' },
+					'projects/alpha-p1/project.json': { id: 'p1', name: 'Alpha' },
+					'agents/bot-a1/agent.json': { id: 'a1', name: 'Bot' },
+				}),
+			),
+		);
+
+		expect(result?.manifest.agents).toBeUndefined();
+		expect(result?.manifest.projects).toEqual([
+			{ id: 'p1', name: 'Alpha', target: 'projects/alpha-p1' },
+		]);
+	});
+});
