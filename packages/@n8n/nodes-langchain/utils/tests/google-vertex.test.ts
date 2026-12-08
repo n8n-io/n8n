@@ -1,3 +1,4 @@
+import { Container } from '@n8n/di';
 import { getGoogleAccessToken } from 'n8n-nodes-base/google-service-account';
 import {
 	NodeHelpers,
@@ -14,6 +15,7 @@ import { mock } from 'vitest-mock-extended';
 import { EmbeddingsGoogleVertex } from '../../nodes/embeddings/EmbeddingsGoogleVertex/EmbeddingsGoogleVertex.node';
 import { LmChatGoogleVertex } from '../../nodes/llms/LmChatGoogleVertex/LmChatGoogleVertex.node';
 import {
+	googleVertexAiAdcCredentialTest,
 	googleVertexAiCredentialTest,
 	resolveGoogleVertexCredentials,
 	searchGoogleProjects,
@@ -40,6 +42,20 @@ const { searchProjects, close, ProjectsClient } = vi.hoisted(() => {
 });
 
 vi.mock('@google-cloud/resource-manager', () => ({ ProjectsClient }));
+
+const { getAccessToken, GoogleAuth } = vi.hoisted(() => {
+	const getAccessToken = vi.fn();
+	return {
+		getAccessToken,
+		GoogleAuth: vi.fn(
+			class {
+				getAccessToken = getAccessToken;
+			},
+		),
+	};
+});
+
+vi.mock('google-auth-library', () => ({ GoogleAuth }));
 
 describe('Google Vertex credential project', () => {
 	it.each([
@@ -462,4 +478,113 @@ describe('Vertex region restrictions', () => {
 			});
 		},
 	);
+});
+
+describe('Google Vertex Application Default Credentials', () => {
+	const securityConfig = { gcpSystemCredentialsAccess: false };
+
+	const buildAdcContext = () => {
+		const context = mock<ISupplyDataFunctions>();
+		context.getCredentials.mockResolvedValue({ region: 'us-central1', projectId: ' adc-project ' });
+		context.getNodeParameter.mockImplementation((name) =>
+			name === 'authentication' ? 'googleVertexAiAdcApi' : '',
+		);
+		return context;
+	};
+
+	beforeEach(() => {
+		securityConfig.gcpSystemCredentialsAccess = false;
+		vi.mocked(Container.get).mockReturnValue(securityConfig);
+	});
+
+	it('resolves the project and region without explicit credentials', async () => {
+		securityConfig.gcpSystemCredentialsAccess = true;
+		const context = buildAdcContext();
+
+		await expect(resolveGoogleVertexCredentials(context, 0)).resolves.toEqual({
+			projectId: 'adc-project',
+			location: 'us-central1',
+			credentials: undefined,
+		});
+		expect(context.getCredentials).toHaveBeenCalledWith('googleVertexAiAdcApi');
+	});
+
+	it('refuses to resolve when access to system credentials is disabled', async () => {
+		const context = buildAdcContext();
+
+		await expect(resolveGoogleVertexCredentials(context, 0)).rejects.toThrow(/disabled/i);
+		expect(context.getCredentials).not.toHaveBeenCalled();
+	});
+
+	describe('googleVertexAiAdcCredentialTest', () => {
+		const request = vi.fn<ICredentialTestFunctions['helpers']['request']>();
+		const context = mock<ICredentialTestFunctions>({
+			helpers: mock<ICredentialTestFunctions['helpers']>({ request }),
+		});
+		const credential: ICredentialsDecrypted = {
+			id: 'vertex-adc-credential',
+			name: 'Google Vertex AI (ADC)',
+			type: 'googleVertexAiAdcApi',
+			data: { region: 'global', projectId: ' adc-project ' },
+		};
+
+		beforeEach(() => {
+			vi.clearAllMocks();
+			vi.mocked(Container.get).mockReturnValue(securityConfig);
+			securityConfig.gcpSystemCredentialsAccess = true;
+			getAccessToken.mockResolvedValue('adc-access-token');
+			request.mockResolvedValue({ locations: [] });
+		});
+
+		it('checks project access with the ADC access token', async () => {
+			const result = await googleVertexAiAdcCredentialTest.call(context, credential);
+
+			expect(result.status).toBe('OK');
+			expect(request).toHaveBeenCalledWith(
+				expect.objectContaining({
+					uri: requestUrl`https://aiplatform.googleapis.com/v1/projects/${'adc-project'}/locations`,
+					headers: { Authorization: 'Bearer adc-access-token' },
+				}),
+			);
+		});
+
+		it('fails without requesting a token when access is disabled', async () => {
+			securityConfig.gcpSystemCredentialsAccess = false;
+
+			const result = await googleVertexAiAdcCredentialTest.call(context, credential);
+
+			expect(result).toEqual({ status: 'Error', message: expect.stringMatching(/disabled/i) });
+			expect(getAccessToken).not.toHaveBeenCalled();
+		});
+
+		it('does not check the project when ADC returns no token', async () => {
+			getAccessToken.mockResolvedValue(null);
+
+			const result = await googleVertexAiAdcCredentialTest.call(context, credential);
+
+			expect(result.status).toBe('Error');
+			expect(request).not.toHaveBeenCalled();
+		});
+
+		it('reports the ADC error when no credentials are found', async () => {
+			getAccessToken.mockRejectedValue(new Error('Could not load the default credentials'));
+
+			const result = await googleVertexAiAdcCredentialTest.call(context, credential);
+
+			expect(result).toEqual({
+				status: 'Error',
+				message: expect.stringContaining('Could not load the default credentials'),
+			});
+		});
+
+		it('rejects an empty project ID', async () => {
+			const result = await googleVertexAiAdcCredentialTest.call(context, {
+				...credential,
+				data: { region: 'global', projectId: '  ' },
+			});
+
+			expect(result.status).toBe('Error');
+			expect(getAccessToken).not.toHaveBeenCalled();
+		});
+	});
 });
