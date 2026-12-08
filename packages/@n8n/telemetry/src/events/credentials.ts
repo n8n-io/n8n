@@ -36,6 +36,7 @@ export const CREDENTIALS_TELEMETRY = defineTelemetryEvents({
 					'settings_badge',
 					'editor_header',
 					'evaluation_run',
+					'production_checklist',
 					'canvas_chat',
 					'n8n_chat',
 					'agent_chat',

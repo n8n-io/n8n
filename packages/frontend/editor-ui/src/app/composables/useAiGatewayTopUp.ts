@@ -14,6 +14,7 @@ export type AiGatewayTopUpSource =
 	| 'canvas_run_toast'
 	| 'editor_header'
 	| 'evaluation_run'
+	| 'production_checklist'
 	| 'canvas_chat'
 	| 'n8n_chat'
 	| 'agent_chat';

@@ -297,6 +297,39 @@ describe('N8nSuggestedActions', () => {
 		expect(link.getAttribute('href')).toBe('https://docs.n8n.io/evaluations');
 	});
 
+	it('renders the action label as a link that emits action-click', async () => {
+		const wrapper = render(N8nSuggestedActions, {
+			props: {
+				actions: [
+					{ id: 'credits', title: 'Top up', description: 'Runs left.', actionLabel: 'Top up now' },
+				],
+				open: true,
+				title: 'Test Title',
+			},
+			global: { stubs },
+		});
+
+		await fireEvent.click(wrapper.getByText('Top up now'));
+
+		expect(wrapper.emitted('action-click')).toEqual([['credits']]);
+	});
+
+	it('shows a warning icon for a warning action', async () => {
+		const wrapper = render(N8nSuggestedActions, {
+			props: {
+				actions: [
+					{ id: 'credits', title: 'Top up', description: 'Runs left.', variant: 'warning' },
+					{ id: 'other', title: 'Other', description: 'Other action.' },
+				],
+				open: true,
+				title: 'Test Title',
+			},
+			global: { stubs },
+		});
+
+		expect(wrapper.getAllByTestId('suggested-action-warning-icon')).toHaveLength(1);
+	});
+
 	it('respects popoverAlignment prop', async () => {
 		const wrapper = render(N8nSuggestedActions, {
 			props: {

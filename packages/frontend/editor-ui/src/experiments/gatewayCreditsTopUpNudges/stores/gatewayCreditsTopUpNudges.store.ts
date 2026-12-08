@@ -17,6 +17,7 @@ export type TopUpNudgePlacement =
 	| 'settings_badge'
 	| 'editor_header'
 	| 'evaluation_run'
+	| 'production_checklist'
 	| ChatNudgePlacement;
 
 export type ChatNudgePlacement = 'canvas_chat' | 'n8n_chat' | 'agent_chat';
