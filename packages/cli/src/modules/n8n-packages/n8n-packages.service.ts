@@ -1,5 +1,6 @@
 import { getN8nVersion, ModuleRegistry } from '@n8n/backend-common';
 import { EventService, loginIdOf } from '@n8n/backend-services';
+import { GlobalConfig } from '@n8n/config';
 import { Container, Service } from '@n8n/di';
 import { InstanceSettings } from 'n8n-core';
 
@@ -170,6 +171,7 @@ export class N8nPackagesService {
 		private readonly autoIncludedWorkflowExporter: AutoIncludedWorkflowExporter,
 		private readonly agentSelectionExporter: AgentSelectionExporter,
 		private readonly moduleRegistry: ModuleRegistry,
+		private readonly globalConfig: GlobalConfig,
 	) {}
 
 	async exportPackage(request: ExportPackageRequest): Promise<ExportPackageResult> {
@@ -227,8 +229,13 @@ export class N8nPackagesService {
 
 	private async writeExport(
 		writer: PackageWriter,
-		request: ExportPackageRequest,
+		exportRequest: ExportPackageRequest,
 	): Promise<WrittenExport> {
+		const request = {
+			...exportRequest,
+			includeUserReferences:
+				exportRequest.includeUserReferences && this.globalConfig.workflows.ownersEnabled,
+		};
 		const dependencyPolicy = request.dependencyPolicy ?? ExportDependencyPolicy.Fail;
 		const isReferenceOnly = dependencyPolicy === ExportDependencyPolicy.ReferenceOnly;
 
@@ -318,6 +325,7 @@ export class N8nPackagesService {
 				existingFolderEntries: allFoldersBeforeAutoInclude,
 				existingProjectEntries: allProjectsBeforeAutoInclude,
 				includeTags,
+				includeUserReferences: request.includeUserReferences,
 				projectTargetsById: projectTargetsBeforeAutoInclude,
 			});
 		}
@@ -538,6 +546,7 @@ export class N8nPackagesService {
 						versionPolicy,
 						includeArchived,
 						includeAgentFolders: request.includeAgents !== false,
+						includeUserReferences: request.includeUserReferences,
 					})
 				: undefined;
 
@@ -554,6 +563,7 @@ export class N8nPackagesService {
 						writer,
 						includeTags,
 						versionPolicy,
+						includeUserReferences: request.includeUserReferences,
 					})
 				: undefined;
 
@@ -569,6 +579,7 @@ export class N8nPackagesService {
 						versionPolicy,
 						includeArchived,
 						includeAgentFolders: request.includeAgents !== false,
+						includeUserReferences: request.includeUserReferences,
 					})
 				: undefined;
 
@@ -585,6 +596,7 @@ export class N8nPackagesService {
 						versionPolicy,
 						dependencyPolicy,
 						includeArchived,
+						includeUserReferences: request.includeUserReferences,
 						projectTargetsById: projectExportResult?.projectTargetsById,
 						existingFolderEntries: [
 							...(projectExportResult?.folderEntries ?? []),

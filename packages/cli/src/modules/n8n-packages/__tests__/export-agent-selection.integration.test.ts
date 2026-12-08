@@ -8,6 +8,7 @@ import {
 } from '@n8n/backend-test-utils';
 import type { Project, User } from '@n8n/db';
 import { FolderFinderService } from '@n8n/backend-services';
+import { WorkflowsConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -48,6 +49,7 @@ let repository: AgentRepository;
 let exporter: AgentSelectionExporter;
 
 beforeAll(async () => {
+	Container.get(WorkflowsConfig).ownersEnabled = true;
 	await testModules.loadModules(['n8n-packages', 'agents']);
 	await testDb.init();
 	repository = Container.get(AgentRepository);
@@ -724,4 +726,18 @@ it('omits folder Agents when the caller has only folder access', async () => {
 	});
 
 	expect(result.agentIds).toEqual([]);
+});
+
+it('writes the Agent owner email when the request includes user references', async () => {
+	const member = await createMember();
+	await repository.save({ id: parent.id, ownerUserId: member.id });
+	const writer = new CapturingWriter();
+
+	await Container.get(N8nPackagesService).exportPackageToWriter(
+		{ user: owner, agentIds: [parent.id], includeUserReferences: true },
+		writer,
+	);
+
+	const metadata = writer.files.find(({ path }) => path.endsWith('/agent-metadata.json'));
+	expect(JSON.parse(metadata!.content)).toMatchObject({ ownerEmail: member.email });
 });

@@ -11,6 +11,7 @@ import {
 } from '@n8n/backend-test-utils';
 import type { OperationContext, User } from '@n8n/db';
 import { ProjectRepository, WorkflowRepository } from '@n8n/db';
+import { WorkflowsConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import type { SecurityContext } from '@n8n/permissions';
 import { jsonParse, type INode } from 'n8n-workflow';
@@ -36,6 +37,7 @@ import {
 } from './utils/test-builders';
 
 beforeAll(async () => {
+	Container.get(WorkflowsConfig).ownersEnabled = true;
 	await testModules.loadModules(['n8n-packages']);
 	await testDb.init();
 });
@@ -83,8 +85,16 @@ describe('workflow package export', () => {
 		service = Container.get(N8nPackagesService);
 	});
 
-	async function exportSingleWorkflow(user: User, workflowId: string) {
-		const { stream } = await service.exportPackage({ user, workflowIds: [workflowId] });
+	async function exportSingleWorkflow(
+		user: User,
+		workflowId: string,
+		includeUserReferences?: boolean,
+	) {
+		const { stream } = await service.exportPackage({
+			user,
+			workflowIds: [workflowId],
+			includeUserReferences,
+		});
 		return await readExport(stream);
 	}
 
@@ -165,6 +175,37 @@ describe('workflow package export', () => {
 				versionId: workflow.versionId,
 				publishedVersionId: workflow.versionId,
 			});
+		});
+
+		it('writes the owner email beside the workflow when asked, so a new owner does not change workflow.json', async () => {
+			const owner = await createOwner();
+			const project = await createTeamProject('Project A', owner);
+			const workflow = await createWorkflow({ name: 'My Workflow' }, project);
+			const before = await exportSingleWorkflow(owner, workflow.id, true);
+			const target = before.manifest.workflows![0].target;
+
+			await Container.get(WorkflowRepository).update(workflow.id, { ownerUserId: owner.id });
+			const after = await exportSingleWorkflow(owner, workflow.id, true);
+
+			expect(workflowMetadataJson(before.entries, target)).toHaveProperty('ownerEmail', null);
+			expect(workflowMetadataJson(after.entries, target)).toHaveProperty('ownerEmail', owner.email);
+			expect(workflowFile(after.entries, target)).toBe(workflowFile(before.entries, target));
+		});
+
+		it('writes no owner email when owners are off, also when asked', async () => {
+			const config = Container.get(WorkflowsConfig);
+			const owner = await createOwner();
+			const project = await createTeamProject('Project A', owner);
+			const workflow = await createWorkflow({ name: 'My Workflow' }, project);
+			await Container.get(WorkflowRepository).update(workflow.id, { ownerUserId: owner.id });
+
+			config.ownersEnabled = false;
+			const exported = await exportSingleWorkflow(owner, workflow.id, true).finally(() => {
+				config.ownersEnabled = true;
+			});
+
+			const target = exported.manifest.workflows![0].target;
+			expect(workflowMetadataJson(exported.entries, target)).not.toHaveProperty('ownerEmail');
 		});
 
 		it('exports an explicitly listed archived workflow under the default', async () => {

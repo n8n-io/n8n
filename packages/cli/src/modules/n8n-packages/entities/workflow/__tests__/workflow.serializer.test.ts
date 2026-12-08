@@ -184,10 +184,10 @@ describe('WorkflowSerializer.serializeForExport', () => {
 			isArchived: false,
 		});
 
-		expect(() => serializer.serializeForExport(workflow, { includeTags: false })).toThrow(
+		expect(() => serializer.serializeForExport(workflow, { includeTags: false }, null)).toThrow(
 			PackageWorkflowInvalidError,
 		);
-		expect(() => serializer.serializeForExport(workflow, { includeTags: false })).toThrow(
+		expect(() => serializer.serializeForExport(workflow, { includeTags: false }, null)).toThrow(
 			'nodes.0.credentials.someApi',
 		);
 	});

@@ -39,6 +39,7 @@ import {
 	WorkflowPublishHistoryRepository,
 	WorkflowRepository,
 } from '@n8n/db';
+import { WorkflowsConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import type { Scope } from '@n8n/permissions';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
@@ -150,7 +151,10 @@ import {
 	writeInstancePromotionPackage,
 } from './utils/promotion-fixtures';
 
-beforeAll(async () => await testModules.loadModules(['agents']));
+beforeAll(async () => {
+	Container.get(WorkflowsConfig).ownersEnabled = true;
+	await testModules.loadModules(['agents']);
+});
 const testServer = setupTestServer({
 	reuseServer: true,
 	endpointGroups: ['publicApi'],
@@ -890,6 +894,7 @@ describe('Promote and Apply', () => {
 			{ name: 'Process order', nodes: [], connections: {} },
 			project,
 		);
+		await Container.get(WorkflowRepository).update(workflow.id, { ownerUserId: owner.id });
 
 		const result = await service.promote(environments.promote.id, owner, {
 			commitMessage: 'Export orders',
@@ -931,6 +936,14 @@ describe('Promote and Apply', () => {
 		await expect(
 			readFile(path.join(inspectionDir, 'n8n', workflowEntry.target, 'workflow.json')),
 		).resolves.toBeDefined();
+		expect(
+			jsonParse(
+				await readFile(
+					path.join(inspectionDir, 'n8n', workflowEntry.target, 'workflow-metadata.json'),
+					'utf-8',
+				),
+			),
+		).toMatchObject({ ownerEmail: owner.email });
 		expect(result.git).toEqual({ commitSha: remoteHead, branchName: 'main' });
 		expect(result.counts.workflows).toBe(1);
 		expect(manifest.agents).toBeUndefined();

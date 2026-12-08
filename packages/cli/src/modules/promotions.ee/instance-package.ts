@@ -31,6 +31,7 @@ export const PROMOTION_EXPORT_DEFAULTS = {
 	includeTags: true,
 	// Archived workflows travel too, so the target archives them instead of removing them.
 	includeArchived: true,
+	includeUserReferences: true,
 	versionPolicy: ExportVersionPolicy.Latest,
 	credentialExportPolicy: CredentialExportPolicy.ExpressionsAndSettings,
 } as const satisfies Partial<ExportPackageRequest>;
