@@ -134,11 +134,11 @@ export class AssistantController {
 	@Post('/settings/verify/search')
 	@GlobalScope('instanceAi:manage')
 	async verifySearch(
-		_req: AuthenticatedRequest,
+		req: AuthenticatedRequest,
 		_res: Response,
 		@Body payload: InstanceAiVerifySearchRequest,
 	) {
-		return await Container.get(InstanceAiVerificationService).verifySearch(payload);
+		return await Container.get(InstanceAiVerificationService).verifySearch(req.user, payload);
 	}
 
 	@Get('/settings/service-credentials')

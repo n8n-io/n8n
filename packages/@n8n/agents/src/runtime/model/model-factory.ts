@@ -35,6 +35,7 @@ import type { BuiltTelemetry } from '../../types/telemetry';
 import { traceModelRequests } from '../telemetry/model-request-tracing';
 import type { ModelConfig } from '../../types/sdk/agent';
 import { getModelIdString } from '../../utils/model';
+import { resolveDefaultMaxOutputTokens } from './provider-quirks';
 
 /**
  * A `fetch`-compatible function. Callers may inject a proxy-aware `fetch` so
@@ -49,6 +50,16 @@ export type EmbeddingProviderOptions = {
 type CreateEmbeddingProviderFn = (opts?: EmbeddingProviderOptions) => {
 	embeddingModel(model: string): EmbeddingModel;
 };
+
+/**
+ * A model config can carry one as `wrapFetch`. The host uses it to sign each request in the
+ * transport, for a login that a fixed key or header cannot express, such as a token that expires.
+ */
+type FetchWrapper = (fetch: FetchFn) => FetchFn;
+
+function isFetchWrapper(value: unknown): value is FetchWrapper {
+	return typeof value === 'function';
+}
 
 function isLanguageModel(config: unknown): config is LanguageModel {
 	return typeof config === 'object' && config !== null && 'doGenerate' in config;
@@ -118,8 +129,7 @@ const AZURE_OPENAI_ENTRA_RESOURCE = 'https://cognitiveservices.azure.com/';
  * Builds a `() => Promise<string>` bearer-token provider for an Azure Entra
  * OAuth2 credential. Ports `N8nOAuth2TokenCredential.getToken` from the
  * LangChain Azure node: mints a fresh token on every call via
- * `@n8n/client-oauth2`'s client-credentials flow, gated on a stored
- * `oauthTokenData.access_token` (proof the credential was connected).
+ * `@n8n/client-oauth2`'s client-credentials flow. No stored token is needed.
  *
  * `@ai-sdk/azure`'s `createAzure` accepts this shape directly as `tokenProvider`;
  * it must not be paired with `apiKey`.
@@ -135,18 +145,9 @@ function createEntraTokenProvider(
 	},
 	options: { resource?: string; ssrfBridge?: ClientOAuth2Options['ssrfBridge'] } = {},
 ): () => Promise<string> {
-	const {
-		oauthClientId,
-		oauthClientSecret,
-		oauthAccessTokenUrl,
-		oauthScope,
-		oauthAuthentication,
-		oauthTokenData,
-	} = creds;
+	const { oauthClientId, oauthClientSecret, oauthAccessTokenUrl, oauthScope, oauthAuthentication } =
+		creds;
 	return async () => {
-		if (!oauthTokenData?.access_token) {
-			throw new Error('Azure Entra OAuth2 credential is not connected');
-		}
 		if (!oauthClientId || !oauthAccessTokenUrl) {
 			throw new Error('Azure Entra OAuth2 credential is missing clientId or accessTokenUrl');
 		}
@@ -364,6 +365,22 @@ export function usesOfficialAnthropicApi(model: ModelConfig): boolean {
 	return URL.canParse(baseURL) && new URL(baseURL).origin === 'https://api.anthropic.com';
 }
 
+/**
+ * Whether a model on the `anthropic` provider has a name that is not a Claude
+ * model id, for example a gateway alias, and no default limit in the runtime.
+ * The Anthropic SDK gives such a name an output limit of 4096 tokens. It reads
+ * a name with `claude-` in it (case-sensitive) as a Claude model, and uses the
+ * limit of that model family.
+ */
+export function usesAnthropicSdkOutputLimit(model: ModelConfig): boolean {
+	const modelId = getModelIdString(model);
+	return (
+		modelId.startsWith('anthropic/') &&
+		!modelId.includes('claude-') &&
+		resolveDefaultMaxOutputTokens(modelId) === undefined
+	);
+}
+
 /** Whether a model accepts the stable and volatile prompt sections as separate system messages. */
 export function supportsSplitSystemMessages(model: ModelConfig): boolean {
 	const modelId = getModelIdString(model);
@@ -498,7 +515,7 @@ const LANGUAGE_PROVIDERS: ProviderRegistry = {
 		toolDeferral: openAiToolDeferral,
 		build: (creds, model, fetch) => {
 			const { createOpenAI } = require('@ai-sdk/openai') as typeof import('@ai-sdk/openai');
-			const { apiStyle, ...providerCreds } = creds;
+			const { apiStyle, statelessResponses: isStateless, ...providerCreds } = creds;
 			const { baseURL } = providerCreds;
 			// The official API serves /responses, which the provider's default model
 			// targets. OpenAI credentials also carry that base URL. `isOpenAiCustomEndpoint`
@@ -517,7 +534,10 @@ const LANGUAGE_PROVIDERS: ProviderRegistry = {
 			// `apiStyle` is the explicit override and wins over the automatic choice:
 			// it pins the route, so a refusal on it surfaces instead of falling back.
 			if (apiStyle === 'chat') return buildOpenAiCompatibleChat(providerCreds, model, guardedFetch);
-			if (apiStyle === 'responses') return sendRequestedReasoning(guarded(model));
+			if (apiStyle === 'responses') {
+				const pinned = sendRequestedReasoning(guarded(model));
+				return isStateless ? statelessResponses(pinned) : pinned;
+			}
 			// Without it, only the endpoint knows whether it is a proxy for real
 			// OpenAI or an OpenAI-COMPATIBLE server, so both adapters share the
 			// transport and the first answer decides.
@@ -794,7 +814,11 @@ export function createModel(
 	}
 
 	// Caller-injected transport wins; fall back to the ambient env-proxy resolver.
-	const transport = fetch ?? getProxyFetch();
+	const baseTransport = fetch ?? getProxyFetch();
+	// The tracing below wraps this, so a trace never holds what the wrapper adds.
+	const transport = isFetchWrapper(credFields.wrapFetch)
+		? credFields.wrapFetch(baseTransport ?? globalFetch)
+		: baseTransport;
 	const resolvedFetch = telemetry?.traceModelRequests
 		? traceModelRequests(transport ?? globalFetch, telemetry, provider, modelName)
 		: transport;

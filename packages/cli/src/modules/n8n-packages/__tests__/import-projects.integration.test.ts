@@ -463,6 +463,44 @@ describe('project shell import', () => {
 			expect(await findWorkflow(packagedWorkflowId)).not.toBeNull();
 		});
 
+		// LIGO-1105
+		it('deletes archived workflows omitted from the package under hard-delete', async () => {
+			const archivedRoot = await createWorkflow(
+				{ name: 'Archived Root', isArchived: true },
+				project,
+			);
+			const archivedInFolder = await createWorkflow(
+				{ name: 'Archived In Folder', parentFolder: await findFolder('FA'), isArchived: true },
+				project,
+			);
+
+			const result = await reconcile('overwrite', 'hard-delete');
+
+			expect(result.removedWorkflows).toEqual(
+				expect.arrayContaining([
+					{
+						workflowId: archivedRoot.id,
+						name: 'Archived Root',
+						projectId: 'P1',
+						parentFolderId: null,
+						deletion: 'deleted',
+					},
+					{
+						workflowId: archivedInFolder.id,
+						name: 'Archived In Folder',
+						projectId: 'P1',
+						parentFolderId: 'FA',
+						deletion: 'deleted',
+					},
+				]),
+			);
+			expect(result.removedWorkflows).toHaveLength(2);
+			expect(await findWorkflow(archivedRoot.id)).toBeNull();
+			expect(await findWorkflow(archivedInFolder.id)).toBeNull();
+			expect(await findWorkflow(packagedWorkflowId)).not.toBeNull();
+			expect(await findFolder('FA')).not.toBeNull();
+		});
+
 		it('follows an explicit folder policy over the inherited one', async () => {
 			const stale = await createWorkflow({ name: 'Stale' }, project);
 
@@ -509,8 +547,8 @@ describe('project shell import', () => {
 
 			const result = await reconcile('overwrite', 'hard-delete');
 
-			// Pre-archived work is out of reconciliation's reach, so the folder holding it must
-			// survive too — deleting it would displace the archived workflow to the project root.
+			// Target-only folders are out of package-import reconciliation's reach, so the archived
+			// workflow stays and the folder holding it must survive too.
 			expect(result.removedWorkflows).toEqual([]);
 			expect(result.removedFolders).toEqual([]);
 			expect(await findFolder(shelved.id)).not.toBeNull();

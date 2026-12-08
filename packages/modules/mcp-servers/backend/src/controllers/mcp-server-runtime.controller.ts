@@ -151,6 +151,8 @@ export class McpServerRuntimeController {
 				{ legacy: 'stateless', onerror: (error) => this.logError(error) },
 			);
 			await toNodeHandler(handler)(req, res, req.body);
+			// The same rule as the instance MCP: a request that the server served is a use.
+			if (res.statusCode < 400) this.runtime.recordClientUse(server, req, admitted.context);
 			const outcome = responseOutcome(res.statusCode, rpc);
 			recordMetric(outcome, server.id, rpcCodeOf(rpc.errorCode));
 			if (outcome === 'ok') {

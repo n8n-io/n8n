@@ -1675,6 +1675,147 @@ describe('AgentValidationService — structured issues', () => {
 		expect(result.issues.filter((issue) => issue.capability.kind === 'guardrail')).toEqual([]);
 	});
 
+	describe('guardrail review destination', () => {
+		const approvalGuardrail = {
+			kind: 'keywords',
+			id: 'guard_review',
+			stage: 'before',
+			keywords: ['secret'],
+			response: 'approval',
+			approvalConfigurationId: 'review',
+		} as const;
+		const reviewPath = 'config.guardrails.tools.0.approvalConfigurationId';
+		const capability = { kind: 'guardrail', id: 'guard_review' } as const;
+
+		type ReviewState = 'missing' | 'archived' | 'unpublished' | 'wrong-trigger' | 'valid';
+
+		async function validateReview({
+			guardrail = approvalGuardrail,
+			hitlConfigurations = [
+				{ id: 'review', name: 'Review', method: 'workflow', workflowId: 'decision' },
+			],
+			state = 'valid',
+			scope = 'publish',
+		}: {
+			guardrail?: Record<string, unknown>;
+			hitlConfigurations?: unknown[];
+			state?: ReviewState;
+			scope?: 'publish' | 'runtime';
+		} = {}) {
+			setToolGuardrailsEnabled(true);
+			const { service, agentRepository, workflowRepository } = makeService();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(
+				makeAgent({
+					...runnableConfig,
+					hitlConfigurations,
+					config: { guardrails: { tools: [guardrail] } },
+				} as unknown as AgentJsonConfig),
+			);
+			workflowRepository.findOneByAgentToolReference.mockResolvedValue(
+				state === 'missing'
+					? null
+					: mockDeep<WorkflowEntity>({
+							id: 'decision',
+							isArchived: state === 'archived',
+							activeVersionId: state === 'unpublished' ? null : 'version',
+							nodes: [
+								{
+									disabled: false,
+									type:
+										state === 'wrong-trigger'
+											? 'n8n-nodes-base.manualTrigger'
+											: 'n8n-nodes-base.agentDecisionTrigger',
+								},
+							],
+							activeVersion: {
+								nodes: [
+									{
+										disabled: false,
+										type:
+											state === 'wrong-trigger'
+												? 'n8n-nodes-base.manualTrigger'
+												: 'n8n-nodes-base.agentDecisionTrigger',
+									},
+								],
+							},
+						}),
+			);
+			const result = await service.validateAgentConfiguration(
+				agentId,
+				projectId,
+				makeCredentialProvider([{ id: 'openai-main', type: 'openAiApi' }]),
+				scope,
+			);
+			return result.issues.filter((issue) => issue.path === reviewPath);
+		}
+
+		it.each([
+			['missing', { code: 'missing_reference' }],
+			['archived', { code: 'missing_reference' }],
+			['unpublished', { code: 'incompatible_reference', reason: 'review_not_published' }],
+			['wrong-trigger', { code: 'incompatible_reference', reason: 'review_no_decision_trigger' }],
+			['valid', undefined],
+		] as const)('checks the review workflow before publication: %s', async (state, expected) => {
+			const issues = await validateReview({ state });
+
+			expect(issues).toEqual(expected ? [{ ...expected, path: reviewPath, capability }] : []);
+		});
+
+		it('does not require a published review workflow at runtime scope', async () => {
+			await expect(validateReview({ state: 'unpublished', scope: 'runtime' })).resolves.toEqual([]);
+		});
+
+		it('reports a guardrail without a review configuration', async () => {
+			const { approvalConfigurationId: _unused, ...withoutConfiguration } = approvalGuardrail;
+
+			await expect(validateReview({ guardrail: withoutConfiguration })).resolves.toEqual([
+				{ code: 'missing_reference', path: reviewPath, capability },
+			]);
+		});
+
+		it('reports a review configuration that no longer exists', async () => {
+			await expect(validateReview({ hitlConfigurations: [] })).resolves.toEqual([
+				{ code: 'missing_reference', path: reviewPath, capability },
+			]);
+		});
+
+		it('reports a channel destination as unsupported for guardrail reviews', async () => {
+			const issues = await validateReview({
+				hitlConfigurations: [
+					{
+						id: 'review',
+						name: 'Review',
+						method: 'channel',
+						channel: 'slack',
+						credentialId: 'slack-cred',
+						recipient: { kind: 'channel', id: 'C123' },
+					},
+				],
+			});
+
+			expect(issues).toEqual([
+				{
+					code: 'incompatible_reference',
+					path: reviewPath,
+					capability,
+					reason: 'review_channel_unsupported',
+				},
+			]);
+		});
+
+		it.each(['block', undefined] as const)(
+			'skips a guardrail whose response is not a review request: %s',
+			async (response) => {
+				await expect(
+					validateReview({
+						guardrail: { ...approvalGuardrail, response, approvalConfigurationId: undefined },
+						state: 'missing',
+					}),
+				).resolves.toEqual([]);
+			},
+		);
+	});
+
 	it('flags an enabled task with an invalid schedule while keeping its body available, but ignores the same invalid body on a disabled task', async () => {
 		const { service, agentRepository, agentTaskRepository } = makeService();
 		agentTaskRepository.findByAgentId.mockResolvedValue([

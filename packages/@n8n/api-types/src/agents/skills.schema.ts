@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { optionalSkillTelemetry } from '../skills/skill-telemetry.schema';
 
 import {
 	AGENT_SKILL_NAME_MAX_LENGTH,
@@ -19,6 +20,19 @@ export const WORKFLOWS_IN_SKILLS_FLAG = '152_workflows_in_skills';
 export const WORKFLOWS_IN_SKILLS_ENABLED_VARIANT = 'variant';
 /** Per-user PostHog flag for Skill Sync. Force it on with `N8N_FEATURE_FLAG_OVERRIDES`. */
 export const SKILL_SYNC_FLAG = '136_skill_sync';
+export const RECOMMENDED_SKILLS_FLAG = '143_recommended_skills';
+export const RECOMMENDED_SKILLS_VARIANTS = {
+	control: 'control',
+	variant: 'variant',
+	discovery: 'recommended_skills_and_discovery',
+} as const;
+
+export function getRecommendedSkillsTreatment(variant: unknown) {
+	return variant === RECOMMENDED_SKILLS_VARIANTS.variant ||
+		variant === RECOMMENDED_SKILLS_VARIANTS.discovery
+		? variant
+		: undefined;
+}
 
 /** Optional on purpose: without `take` the caller gets every visible skill. */
 const optionalTake = z
@@ -285,6 +299,7 @@ export type SkillNewNameResponse = { name: string };
 export const SKILL_NAME_TAKEN_MESSAGE = 'That name is taken, choose another';
 
 export class CreateSkillDto extends Z.class({
+	telemetry: optionalSkillTelemetry,
 	scope: skillScopeSchema,
 	/** Required for a project skill, absent otherwise. */
 	projectId: z.string().max(36).optional(),

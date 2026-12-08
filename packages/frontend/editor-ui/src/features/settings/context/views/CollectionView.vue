@@ -13,7 +13,6 @@ import {
 	N8nBreadcrumbs,
 	N8nContextMenu,
 	N8nDropdownMenu,
-	N8nHeading,
 	N8nIconButton,
 	N8nInlineTextEdit,
 	N8nText,
@@ -26,7 +25,7 @@ import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue';
 import { useRouter } from 'vue-router';
 
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import AgentChipButton from '@/features/agents/components/AgentChipButton.vue';
 import AgentChipRow from '@/features/agents/components/AgentChipRow.vue';
 import AgentPanel from '@/features/agents/components/AgentPanel.vue';
@@ -393,7 +392,7 @@ async function removeFile(fileId: string) {
 			<div v-if="collection" :class="$style.column">
 				<div :class="$style.heading">
 					<!-- A user who cannot change the collection sees the name as plain text. -->
-					<N8nHeading tag="h1" size="xlarge">
+					<N8nText tag="h1" step="xl">
 						<!-- A new edit clears the error: the user may put back the saved name, which sends nothing. -->
 						<N8nInlineTextEdit
 							v-if="canEdit"
@@ -409,7 +408,7 @@ async function removeFile(fileId: string) {
 							@focusin="renameError = ''"
 						/>
 						<template v-else>{{ collection.name }}</template>
-					</N8nHeading>
+					</N8nText>
 					<N8nText
 						v-if="renameError"
 						role="alert"

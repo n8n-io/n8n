@@ -4,7 +4,6 @@ import { computed, ref } from 'vue';
 import { useI18n } from '../../composables/useI18n';
 import N8nBadge from '../N8nBadge';
 import N8nCallout from '../N8nCallout';
-import N8nHeading from '../N8nHeading';
 import N8nIcon from '../N8nIcon';
 import N8nLink from '../N8nLink';
 import N8nPopover from '../N8nPopover';
@@ -88,7 +87,7 @@ const handleIgnoreClick = (actionId: string) => {
 		<template #content>
 			<div :class="$style.popoverContent">
 				<div :class="$style.header">
-					<N8nHeading tag="h4">{{ title }}</N8nHeading>
+					<N8nText tag="h4" step="md">{{ title }}</N8nText>
 					<N8nLink
 						theme="text"
 						:title="t('generic.close')"

@@ -2,7 +2,7 @@ import { reactive } from 'vue';
 import userEvent from '@testing-library/user-event';
 import { createComponentRenderer } from '@/__tests__/render';
 import AgentView from '../views/AgentView.vue';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import type { AgentReturnContext } from '../agentReturnContext.store';
 
 const { push, routeLeaveGuards } = vi.hoisted(() => ({
