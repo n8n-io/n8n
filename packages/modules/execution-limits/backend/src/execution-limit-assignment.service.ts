@@ -12,7 +12,7 @@ import {
 	resolveProjectPolicies,
 	toProjectLimits,
 } from './execution-limit-rules';
-import { ExecutionLimitWriter, unaudited } from './execution-limit.writer';
+import { ExecutionLimitWriter } from './execution-limit.writer';
 import type {
 	AssignablePolicyScope,
 	ExecutionLimitChange,
@@ -259,9 +259,11 @@ export class ExecutionLimitAssignmentService {
 		if (rows.length === 0) return async () => {};
 
 		const { announce } = await this.writer.writeIn(ctx, updatedBy, loginId, async (ctx) => {
+			// Read again under the settings lock: the read above took none.
+			const assigned = await this.assignmentRepository.findAssignmentsOfProjects([projectId], ctx);
 			await this.assignmentRepository.removeProjectSpecificLimits([projectId], ctx);
 
-			return unaudited(undefined);
+			return { result: undefined, changes: diffProjectAssignments(assigned, []) };
 		});
 
 		return announce;
@@ -272,11 +274,11 @@ export class ExecutionLimitAssignmentService {
 
 		await this.writer.commit(null, undefined, async (ctx) => {
 			const policyId = await this.assignmentRepository.findScopePolicyId('newProjects', ctx);
-			if (policyId === null) return unaudited(undefined);
+			if (policyId === null) return { result: undefined, changes: [] };
 
-			await this.assignmentRepository.assignSharedPolicyToProjects(policyId, [projectId], ctx);
-
-			return unaudited(undefined);
+			return await this.auditProjects([projectId], ctx, async () => {
+				await this.assignmentRepository.assignSharedPolicyToProjects(policyId, [projectId], ctx);
+			});
 		});
 	}
 

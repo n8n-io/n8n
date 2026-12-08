@@ -1158,21 +1158,31 @@ describe('ExecutionLimitsService', () => {
 			const announce = await deleteProjectLimits(project.id);
 			await Container.get(ProjectRepository).delete({ id: project.id });
 			expect(service.getApplicableLimits(project.id)?.project?.maxExecutions).toBe(10);
+			expect(events).toEqual([]);
 			await announce();
 
 			expect(await policyIdsOf(project.id)).toEqual([]);
 			expect(service.getApplicableLimits(project.id)?.project).toBeNull();
-			expect(events).toEqual([]);
-			expect(await readAuditRows()).toEqual([]);
+			const expected = [assignmentRow(project.id, policyId, policyId, null)];
+			expect(events).toEqual(expected);
+			expect(await readAuditRows()).toEqual(expected);
 		});
 
 		it('deletes the project-specific limits of a deleted project', async () => {
 			const project = await createTeamProject();
 			const own = await setProjectSpecific(project.id, { periodUnit: 'week', maxExecutions: 10 });
+			const newRows = await startRecording();
 
 			await (await deleteProjectLimits(project.id))();
 
 			expect(await findPolicyRow(own)).toBeNull();
+			const expected = [
+				assignmentRow(project.id, own, own, null),
+				policyRow(own, 'periodUnit', 'week', null),
+				policyRow(own, 'maxExecutions', 10, null),
+			];
+			expect(events).toEqual(expected);
+			expect(await newRows()).toEqual(expected);
 		});
 
 		it('takes no settings lock for a deleted project with no policy', async () => {
@@ -2007,8 +2017,12 @@ describe('ExecutionLimitsService', () => {
 
 			expect(await policyIdsOf(project.id)).toEqual([policyId]);
 			expect(service.getApplicableLimits(project.id)?.project?.maxExecutions).toBe(10);
-			expect(events).toEqual([]);
-			expect(await readAuditRows()).toEqual([]);
+			// A change that n8n made has no user.
+			const expected = [
+				{ ...assignmentRow(project.id, policyId, null, policyId), updatedBy: null },
+			];
+			expect(events).toEqual(expected);
+			expect(await readAuditRows()).toEqual(expected);
 		});
 
 		it('assigns no policy and takes no settings lock when newProjects has no policy', async () => {

@@ -138,10 +138,22 @@ describe('ProjectService', () => {
 						.getRepository('ExecutionLimitPolicy')
 						.findOneBy({ id: policyId }),
 				).not.toBeNull();
-				expect(changes).toEqual([]);
+				expect(changes).toEqual([
+					{
+						entity: 'execution_limit_policy_assignment',
+						projectId: project.id,
+						policyId,
+						field: 'policyId',
+						oldValue: policyId,
+						newValue: null,
+						updatedBy: owner.id,
+					},
+				]);
 			});
 
 			it('keeps the policy when the project delete fails', async () => {
+				const auditRows = Container.get(DataSource).getRepository('ExecutionLimitAudit');
+				const rowsBefore = await auditRows.count();
 				vi.spyOn(
 					Container.get(ProjectRepository),
 					'removeProjectForDeletion',
@@ -153,6 +165,8 @@ describe('ProjectService', () => {
 
 				expect(await assignmentsOf(project.id)).toEqual([policyId]);
 				expect(changes).toEqual([]);
+				// The removal row is written in the transaction of the delete, so it rolls back.
+				expect(await auditRows.count()).toBe(rowsBefore);
 			});
 		});
 
@@ -170,10 +184,22 @@ describe('ProjectService', () => {
 			it('gives the new project the newProjects policy', async () => {
 				const policyId = await createPolicy('New projects');
 				await assignmentService.assignPolicyToScope(policyId, 'newProjects', owner.id);
+				changes.length = 0;
 
 				const project = await createProject('New');
 
 				expect(await assignmentsOf(project.id)).toEqual([policyId]);
+				expect(changes).toEqual([
+					{
+						entity: 'execution_limit_policy_assignment',
+						projectId: project.id,
+						policyId,
+						field: 'policyId',
+						oldValue: null,
+						newValue: policyId,
+						updatedBy: null,
+					},
+				]);
 				expect(
 					Container.get(ExecutionLimitsService).getApplicableLimits(project.id)?.project,
 				).toMatchObject({ policy: { id: policyId }, maxExecutions: 10 });

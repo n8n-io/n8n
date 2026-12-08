@@ -13,12 +13,6 @@ export type LimitWrite<T> = (
 	settings: ExecutionLimitSettings,
 ) => Promise<{ result: T; changes: ExecutionLimitChange[] }>;
 
-// Policy writes add no audit row on purpose. A follow-up change adds their audit, once the
-// audit table can hold policy changes.
-export function unaudited<T>(result: T): { result: T; changes: ExecutionLimitChange[] } {
-	return { result, changes: [] };
-}
-
 /**
  * Runs each execution limit write: it locks the settings row, records the audit rows, and
  * after the commit emits the events and reloads the limits in memory.
