@@ -20,6 +20,10 @@
       "types": "./dist/configs/vize.d.ts",
       "default": "./dist/configs/vize.js"
     },
+    "./vize-check": {
+      "types": "./dist/configs/vize-check.d.ts",
+      "default": "./dist/configs/vize-check.js"
+    },
     "./nodes": {
       "types": "./dist/configs/nodes.d.ts",
       "default": "./dist/configs/nodes.js"
@@ -51,6 +55,7 @@
     "@n8n/eslint-config": "workspace:*",
     "@n8n/eslint-plugin-design-system": "workspace:*",
     "@stylistic/eslint-plugin": "^5.0.0",
+    "@typescript/native": "catalog:typescript-tooling",
     "eslint-plugin-import-x": "^4.15.2",
     "eslint-plugin-n8n-nodes-base": "catalog:",
     "eslint-plugin-lodash": "^8.0.0",
