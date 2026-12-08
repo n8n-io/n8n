@@ -286,7 +286,7 @@ test.describe(
 			await test.step('list the missing workflow on the Issues tab', async () => {
 				await expect(preview.getIssuesTab()).toHaveText(/Issues\s*1$/);
 				await preview.getIssuesTab().click();
-				await expect(preview.getIssueRow(subWorkflow.name)).toContainText('Not on the branch');
+				await expect(preview.getIssueRow(subWorkflow.name)).toContainText('No access');
 			});
 
 			await test.step('keep the workflow that calls it selectable', async () => {
