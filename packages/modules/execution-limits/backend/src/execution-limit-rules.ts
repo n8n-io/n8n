@@ -152,6 +152,21 @@ export function diffProjectAssignments(
 	];
 }
 
+function scopeAssignmentChange(
+	policyId: string,
+	oldValue: ExecutionLimitPolicyScope | null,
+	newValue: ExecutionLimitPolicyScope | null,
+): ExecutionLimitChange {
+	return {
+		entity: 'execution_limit_policy_scope_assignment',
+		projectId: null,
+		policyId,
+		field: 'scope',
+		oldValue,
+		newValue,
+	};
+}
+
 /** The scope holds one policy, so a new policy is a removal of the old one and an addition. */
 export function diffScopeAssignment(
 	scope: ExecutionLimitPolicyScope,
@@ -161,26 +176,8 @@ export function diffScopeAssignment(
 	if (before === after) return [];
 
 	const changes: ExecutionLimitChange[] = [];
-	if (before !== null) {
-		changes.push({
-			entity: 'execution_limit_policy_scope_assignment',
-			projectId: null,
-			policyId: before,
-			field: 'scope',
-			oldValue: scope,
-			newValue: null,
-		});
-	}
-	if (after !== null) {
-		changes.push({
-			entity: 'execution_limit_policy_scope_assignment',
-			projectId: null,
-			policyId: after,
-			field: 'scope',
-			oldValue: null,
-			newValue: scope,
-		});
-	}
+	if (before !== null) changes.push(scopeAssignmentChange(before, scope, null));
+	if (after !== null) changes.push(scopeAssignmentChange(after, null, scope));
 
 	return changes;
 }
