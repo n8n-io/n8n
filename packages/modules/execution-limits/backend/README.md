@@ -39,8 +39,9 @@ of its policy.
 
 - A team project with no policy has no period to count over, so its usage and its limits are
   `null`.
-- An unknown project is not found. A personal project is rejected with 400, because it cannot
-  have a policy yet. The same check guards the policy writes.
+- An unknown project is not found. A personal project is rejected with 400, because it has no
+  assignment of its own (it uses the `personalProjects` scope instead). The same check guards
+  the policy writes.
 - `source` names where the limit comes from: `policy` (a named policy), `project` (the own
   limits of the project) or `none`. Only `policy` returns the policy ID and name.
 - The list pages over the projects that have a policy, sorted by project ID, and sums the
@@ -74,7 +75,8 @@ audit. Each policy write still reloads the limits in memory.
 - Project-specific limits and a named policy replace each other. When a project loses its
   project-specific limits, the assignment repository deletes that policy, so no policy with
   no name stays without its project.
-- Only a team project can get a policy. A personal project is rejected.
+- Only a team project can get a policy assignment of its own. Per-project writes reject a
+  personal project.
 - Every personal project takes the policy of the `personalProjects` scope. No assignment row
   is written: the limits in memory apply it, so a change reaches every personal project at
   the next reload. Each personal project counts its own executions.
@@ -98,7 +100,8 @@ it at boot, and it checks the licence on each call.
 - A run is refused when its project or the instance has reached its limit. The
   violation gives the scope, the limit, the usage and the reset time.
 - The check knows that a project is personal from `projectType` in the admission context.
-  With no type, it uses the assignments of the project, so a personal project has no limit.
+  With no type, it uses the assignments of the project, so a personal project with no
+  assignment has no project limit.
 - The check reads memory only. It writes nothing. A refused run gets no execution row,
   so it adds nothing to the usage.
 - The check fails open. If the limits or the usage are not loaded, or a read throws, it

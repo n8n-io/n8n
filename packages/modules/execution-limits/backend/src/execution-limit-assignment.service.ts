@@ -203,11 +203,8 @@ export class ExecutionLimitAssignmentService {
 	async getScopePolicy(
 		scope: AssignablePolicyScope,
 	): Promise<Pick<SharedPolicy, 'id' | 'name'> | null> {
-		const policyId = await this.assignmentRepository.findScopePolicyId(scope, {});
-		if (policyId === null) return null;
-
-		const policy = await this.policyRepository.findSharedPolicy(policyId, {});
-		return policy && { id: policy.id, name: policy.name };
+		const policy = await this.assignmentRepository.findScopePolicy(scope, {});
+		return policy?.name ? { id: policy.policyId, name: policy.name } : null;
 	}
 
 	async unassignPolicyFromScope(

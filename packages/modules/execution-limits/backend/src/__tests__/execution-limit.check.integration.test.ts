@@ -181,7 +181,13 @@ describe('ExecutionLimitPolicyCheck with a database', () => {
 			const check = Container.get(ExecutionLimitPolicyCheck);
 
 			expect(snapshot.read(project.id, 'team')).toBeNull();
-			expect(usageService.getCachedUsage({ type: 'project', projectId: project.id })).toBeNull();
+			expect(
+				usageService.getCachedUsage({
+					type: 'project',
+					projectId: project.id,
+					projectType: 'team',
+				}),
+			).toBeNull();
 			expect((await check.onExecutionAdmission(admissionOf(project.id))).violations).toEqual([]);
 
 			isLicensedSpy.mockReturnValue(true);
@@ -190,7 +196,11 @@ describe('ExecutionLimitPolicyCheck with a database', () => {
 			await vi.advanceTimersByTimeAsync(USAGE_REFRESH_INTERVAL_MS);
 			await vi.waitFor(() =>
 				expect(
-					usageService.getCachedUsage({ type: 'project', projectId: project.id }),
+					usageService.getCachedUsage({
+						type: 'project',
+						projectId: project.id,
+						projectType: 'team',
+					}),
 				).not.toBeNull(),
 			);
 

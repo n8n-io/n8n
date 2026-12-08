@@ -14,7 +14,7 @@ import {
 } from './execution-limit-rules';
 import { ExecutionLimitSettingsStore } from './execution-limit-settings.store';
 import type { ApplicableLimits, ExecutionLimits, ProjectLimits } from './execution-limits.types';
-import type { UsageScope } from './execution-usage';
+import type { CachedUsageScope, UsageScope } from './execution-usage';
 
 export const REFRESH_INTERVAL_MS = 60 * Time.seconds.toMilliseconds;
 
@@ -52,9 +52,9 @@ export class LoadedLimits {
 	}
 
 	/** `null` when the scope has no maximum. */
-	limitOf(scope: UsageScope): ExecutionLimits | null {
+	limitOf(scope: CachedUsageScope): ExecutionLimits | null {
 		if (scope.type === 'project') {
-			return this.projectLimitOf(scope.projectId, scope.projectType ?? null);
+			return this.projectLimitOf(scope.projectId, scope.projectType);
 		}
 		return this.instance.maxExecutions === null ? null : this.instance;
 	}

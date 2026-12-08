@@ -337,7 +337,9 @@ describe('ExecutionLimitsSnapshot', () => {
 			await snapshot.reload();
 
 			const loaded = snapshot.readLoaded();
-			expect(loaded?.limitOf({ type: 'project', projectId: 'open' })).toBeNull();
+			expect(
+				loaded?.limitOf({ type: 'project', projectId: 'open', projectType: 'team' }),
+			).toBeNull();
 			expect(scopesOf(loaded)?.map(({ scope }) => scope.type)).toEqual(['instance']);
 			expect(snapshot.read('open', 'team')?.project).toBeNull();
 		});
@@ -351,8 +353,12 @@ describe('ExecutionLimitsSnapshot', () => {
 			await snapshot.reload();
 
 			const loaded = snapshot.readLoaded();
-			expect(loaded?.limitOf({ type: 'project', projectId: 'daily' })?.periodUnit).toBe('day');
-			expect(loaded?.limitOf({ type: 'project', projectId: 'monthly' })?.periodUnit).toBe('month');
+			expect(
+				loaded?.limitOf({ type: 'project', projectId: 'daily', projectType: 'team' })?.periodUnit,
+			).toBe('day');
+			expect(
+				loaded?.limitOf({ type: 'project', projectId: 'monthly', projectType: 'team' })?.periodUnit,
+			).toBe('month');
 		});
 
 		it('gives a new object at each successful load only', async () => {

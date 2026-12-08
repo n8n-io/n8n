@@ -11,7 +11,7 @@ import { PolicyCheck } from '@n8n/decorators';
 import { ExecutionLimitsService } from './execution-limits.service';
 import type { LimitPolicyRef } from './execution-limits.types';
 import { ExecutionUsageService } from './execution-usage.service';
-import type { UsageScope } from './execution-usage';
+import type { CachedUsageScope } from './execution-usage';
 
 export const EXECUTION_LIMIT_CHECK_ID = 'execution-limit';
 
@@ -91,7 +91,7 @@ export class ExecutionLimitPolicyCheck implements RegisteredPolicyCheck {
 	}
 
 	private reachedLimit(
-		scope: UsageScope,
+		scope: CachedUsageScope,
 		max: number | null,
 		context: ExecutionAdmissionContext,
 		policy?: LimitPolicyRef,

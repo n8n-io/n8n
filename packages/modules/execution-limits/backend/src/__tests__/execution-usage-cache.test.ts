@@ -7,7 +7,7 @@ import { mock } from 'vitest-mock-extended';
 import type { ExecutionLimitUsageRepository } from '../execution-limit-usage.repository';
 import { ExecutionUsageCache, USAGE_REFRESH_INTERVAL_MS } from '../execution-usage-cache';
 import { LoadedLimits, type ExecutionLimitsSnapshot } from '../execution-limits-snapshot';
-import type { UsageScope, UsageTotals } from '../execution-usage';
+import type { CachedUsageScope, UsageTotals } from '../execution-usage';
 
 const NOW = new Date('2026-11-20T10:00:00.000Z');
 const TODAY = '2026-11-20';
@@ -46,8 +46,13 @@ const NO_LIMITS = loadedLimits({ instance: null, projects: [] });
 const totals = (startedCount: number, blockedCount = 0, lastCountedAt: Date | null = null) =>
 	({ startedCount, blockedCount, lastCountedAt }) satisfies UsageTotals;
 
-const INSTANCE: UsageScope = { type: 'instance' };
-const PROJECT: UsageScope = { type: 'project', projectId: 'p1' };
+const INSTANCE: CachedUsageScope = { type: 'instance' };
+const teamProject = (projectId: string): CachedUsageScope => ({
+	type: 'project',
+	projectId,
+	projectType: 'team',
+});
+const PROJECT: CachedUsageScope = teamProject('p1');
 
 describe('ExecutionUsageCache', () => {
 	const snapshot = mock<ExecutionLimitsSnapshot>();
@@ -308,7 +313,7 @@ describe('ExecutionUsageCache', () => {
 
 			expect(cache.read(INSTANCE, NOW)).toBeNull();
 			expect(cache.read(PROJECT, NOW)).toBeNull();
-			expect(cache.read({ type: 'project', projectId: 'p2' }, NOW)).not.toBeNull();
+			expect(cache.read(teamProject('p2'), NOW)).not.toBeNull();
 		});
 	});
 
@@ -318,11 +323,11 @@ describe('ExecutionUsageCache', () => {
 		});
 
 		it('returns null for a project without a limit', () => {
-			expect(cache.read({ type: 'project', projectId: 'unlimited' }, NOW)).toBeNull();
+			expect(cache.read(teamProject('unlimited'), NOW)).toBeNull();
 		});
 
 		it('returns zero usage for a limited project without rows', () => {
-			const usage = cache.read({ type: 'project', projectId: 'p2' }, NOW);
+			const usage = cache.read(teamProject('p2'), NOW);
 
 			expect(usage?.executions).toBe(0);
 			expect(usage?.lastCountedAt).toBeNull();
@@ -333,7 +338,7 @@ describe('ExecutionUsageCache', () => {
 				loadedLimits({ ...UNITS, projects: [...UNITS.projects, ['p3', 'month']] }),
 			);
 
-			expect(cache.read({ type: 'project', projectId: 'p3' }, NOW)).toBeNull();
+			expect(cache.read(teamProject('p3'), NOW)).toBeNull();
 		});
 
 		it('still returns the usage of a limited project after the limits were loaded again', () => {
@@ -346,7 +351,7 @@ describe('ExecutionUsageCache', () => {
 	describe('personal projects policy', () => {
 		const PERSONAL = { periodUnit: 'week', maxExecutions: 5 } as const;
 		const WEEK_START = '2026-11-16';
-		const personalProject = (projectId: string): UsageScope => ({
+		const personalProject = (projectId: string): CachedUsageScope => ({
 			type: 'project',
 			projectId,
 			projectType: 'personal',
@@ -393,7 +398,7 @@ describe('ExecutionUsageCache', () => {
 			await cache.refresh();
 
 			expect(cache.read(personalProject('mine'), NOW)?.executions).toBe(21);
-			expect(cache.read({ type: 'project', projectId: 'both' }, NOW)?.executions).toBe(102);
+			expect(cache.read(teamProject('both'), NOW)?.executions).toBe(102);
 		});
 
 		it('reads each period unit once when the personal policy and the team projects differ', async () => {
@@ -422,11 +427,13 @@ describe('ExecutionUsageCache', () => {
 		it('reads the same project id as a team project when the scope has no project type', async () => {
 			await cache.refresh();
 
-			expect(cache.read({ type: 'project', projectId: 'both' }, NOW)).toMatchObject({
+			expect(
+				cache.read({ type: 'project', projectId: 'both', projectType: null }, NOW),
+			).toMatchObject({
 				executions: 102,
 				period: { unit: 'month' },
 			});
-			expect(cache.read({ type: 'project', projectId: 'mine' }, NOW)).toBeNull();
+			expect(cache.read({ type: 'project', projectId: 'mine', projectType: null }, NOW)).toBeNull();
 		});
 
 		it('returns null for a personal project after its policy changes the unit, until the next refresh', async () => {
@@ -526,11 +533,11 @@ describe('ExecutionUsageCache', () => {
 				executions: 2,
 				period: { unit: 'day' },
 			});
-			expect(cache.read({ type: 'project', projectId: 'p2' }, NOW)).toMatchObject({
+			expect(cache.read(teamProject('p2'), NOW)).toMatchObject({
 				executions: 14,
 				period: { unit: 'week' },
 			});
-			expect(cache.read({ type: 'project', projectId: 'p3' }, NOW)).toMatchObject({
+			expect(cache.read(teamProject('p3'), NOW)).toMatchObject({
 				executions: 36,
 				period: { unit: 'month' },
 			});
@@ -545,8 +552,8 @@ describe('ExecutionUsageCache', () => {
 			const tomorrow = new Date('2026-11-21T00:00:00.000Z');
 
 			expect(cache.read(PROJECT, tomorrow)).toBeNull();
-			expect(cache.read({ type: 'project', projectId: 'p2' }, tomorrow)).not.toBeNull();
-			expect(cache.read({ type: 'project', projectId: 'p3' }, tomorrow)).not.toBeNull();
+			expect(cache.read(teamProject('p2'), tomorrow)).not.toBeNull();
+			expect(cache.read(teamProject('p3'), tomorrow)).not.toBeNull();
 		});
 	});
 

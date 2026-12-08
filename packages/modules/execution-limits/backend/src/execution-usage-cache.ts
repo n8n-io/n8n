@@ -12,8 +12,8 @@ import { addUtcDays, periodRange, toUtcDay, type UsagePeriod } from './execution
 import {
 	NO_USAGE,
 	toUsage,
+	type CachedUsageScope,
 	type ExecutionUsage,
-	type UsageScope,
 	type UsageTotals,
 } from './execution-usage';
 
@@ -87,7 +87,7 @@ export class ExecutionUsageCache {
 	 * `null` means the usage is not known: nothing is loaded, the scope had no limit at
 	 * the load, or its loaded period is over or has another unit than its limit now.
 	 */
-	read(scope: UsageScope, now: Date): ExecutionUsage | null {
+	read(scope: CachedUsageScope, now: Date): ExecutionUsage | null {
 		const { loaded } = this;
 		if (!loaded) return null;
 
@@ -105,7 +105,7 @@ export class ExecutionUsageCache {
 
 		const { projectId } = scope;
 		return toUsage(
-			scope,
+			{ type: 'project', projectId },
 			period,
 			closedDays.projects.get(projectId) ?? NO_USAGE,
 			todayTotals.projects.get(projectId) ?? NO_USAGE,
@@ -187,8 +187,17 @@ export class ExecutionUsageCache {
 		const personalProjects = scopes.includes('personalProjects')
 			? await this.repository.sumUsageOfPersonalProjects(firstDay, lastDay, {})
 			: NO_TOTALS.projects;
-		// A project id in both results has the same totals in both, so the merge loses nothing.
-		const projects = new Map([...teamProjects, ...personalProjects]);
+		// Avoid extra copies on each 5s refresh. An id in both maps has the same totals.
+		let projects: ReadonlyMap<string, UsageTotals>;
+		if (teamProjects.size === 0) {
+			projects = personalProjects;
+		} else if (personalProjects.size === 0) {
+			projects = teamProjects;
+		} else {
+			const merged = new Map(teamProjects);
+			for (const [projectId, totals] of personalProjects) merged.set(projectId, totals);
+			projects = merged;
+		}
 		const instance = scopes.includes('instance')
 			? await this.repository.sumInstanceUsage(firstDay, lastDay, {})
 			: NO_USAGE;

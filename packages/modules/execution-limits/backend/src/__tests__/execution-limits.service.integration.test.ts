@@ -675,6 +675,15 @@ describe('ExecutionLimitsService', () => {
 				expect(await scopePolicyIds('newProjects')).toEqual([policyId]);
 			});
 
+			it('rejects a policy that the personal-projects scope uses', async () => {
+				const policyId = await insertPolicy({ name: 'Personal cap', maxExecutions: 10 });
+				await assignPolicyToScope(policyId, 'personalProjects');
+
+				await expect(policyService.deletePolicy(policyId, USER_ID)).rejects.toThrow(ConflictError);
+
+				expect(await scopePolicyIds('personalProjects')).toEqual([policyId]);
+			});
+
 			it('rejects a policy that does not exist', async () => {
 				await expect(policyService.deletePolicy(UNKNOWN_POLICY_ID, USER_ID)).rejects.toThrow(
 					NotFoundError,
@@ -1549,6 +1558,23 @@ describe('ExecutionLimitsService', () => {
 			await assignmentService.unassignPolicyFromScope('personalProjects', USER_ID);
 
 			expect(service.getApplicableLimits(personal.id, 'personal')?.project).toBeNull();
+		});
+
+		it('updates the limit of personal projects when the assigned policy is updated', async () => {
+			const personal = await createPersonalProject();
+			const policyId = await insertPolicy({ name: 'Personal cap', maxExecutions: 5 });
+			await assignmentService.assignPolicyToScope(policyId, 'personalProjects', USER_ID);
+
+			await policyService.updatePolicy(
+				policyId,
+				{ name: 'Personal cap', periodUnit: 'month', maxExecutions: 12 },
+				USER_ID,
+			);
+
+			expect(service.getApplicableLimits(personal.id, 'personal')?.project).toMatchObject({
+				maxExecutions: 12,
+				policy: { id: policyId, name: 'Personal cap' },
+			});
 		});
 	});
 

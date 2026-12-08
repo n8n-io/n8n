@@ -2,10 +2,12 @@ import type { ProjectType } from '@n8n/api-types';
 
 import type { UsagePeriod } from './execution-usage-period';
 
-export type UsageScope =
+export type UsageScope = { type: 'instance' } | { type: 'project'; projectId: string };
+
+/** Scope for cached usage reads. `projectType` selects between the `personalProjects` policy and team assignments. */
+export type CachedUsageScope =
 	| { type: 'instance' }
-	/** A `personal` project takes the limit of the `personalProjects` policy. */
-	| { type: 'project'; projectId: string; projectType?: ProjectType | null };
+	| { type: 'project'; projectId: string; projectType: ProjectType | null };
 
 /** The sum of the usage rows of one scope over a range of days. */
 export type UsageTotals = {
