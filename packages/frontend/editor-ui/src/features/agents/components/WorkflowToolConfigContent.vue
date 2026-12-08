@@ -11,10 +11,10 @@ import {
 	N8nText,
 } from '@n8n/design-system';
 import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useI18n } from '@n8n/i18n';
 import { useRoute, useRouter } from 'vue-router';
 
-import { VIEWS } from '@/app/constants';
 import {
 	agentsEventBus,
 	WORKFLOW_PUBLISH_HELP_ACCEPTED_KEY,

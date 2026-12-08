@@ -11,7 +11,7 @@ import { mockRestrictedNodeTypes } from '@n8n/frontend-module-type-availability-
 import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore } from '@/__tests__/utils';
 import { getNewWorkflowData, getWorkflow } from '@/app/api/workflows';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { AI_MCP_TOOL_NODE_TYPE } from '@/app/constants/nodeTypes';
 import { SAMPLE_SUBWORKFLOW_TRIGGER_ID } from '@/app/constants/samples';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';

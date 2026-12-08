@@ -175,9 +175,7 @@ export interface ProxyFetchOptions {
 
 function assertOutgoingFetchHeaders(input: RequestInfo | URL, init?: RequestInit): void {
 	assertHeaderByteStrings(init?.headers);
-	if (typeof input !== 'string' && !(input instanceof URL)) {
-		assertHeaderByteStrings(input.headers);
-	}
+	if (isRequest(input)) assertHeaderByteStrings(input.headers);
 }
 
 /**
@@ -190,24 +188,52 @@ export async function proxyFetch({
 	timeoutOptions,
 	egressFilter,
 }: ProxyFetchOptions): Promise<Response> {
-	assertOutgoingFetchHeaders(input, init);
-	// Two Request classes exist at runtime (the global one and this package's
-	// undici), so detect a Request by exclusion instead of `instanceof`.
-	const isRequest = typeof input !== 'string' && !(input instanceof URL);
-	const targetUrl = isRequest ? input.url : input.toString();
-	const dispatcher = getProxyAgent(targetUrl, timeoutOptions, egressFilter);
+	const dispatcher = getProxyAgent(urlOf(input), timeoutOptions, egressFilter);
+	return await fetchThrough(dispatcher, input, init);
+}
 
+/**
+ * A fetch for the requests to one endpoint, such as the base URL of a model.
+ * It builds its dispatcher once, so the requests share a connection pool. The
+ * proxy applies as it does to `targetUrl`.
+ */
+export function createProxyFetch({
+	targetUrl,
+	timeoutOptions,
+	egressFilter,
+}: Omit<ProxyFetchOptions, 'input' | 'init'> & { targetUrl: string }) {
+	const dispatcher = getProxyAgent(targetUrl, timeoutOptions, egressFilter);
+	return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> =>
+		await fetchThrough(dispatcher, input, init);
+}
+
+// Two Request classes exist at runtime (the global one and this package's
+// undici), so a Request is detected by exclusion instead of `instanceof`.
+function isRequest(input: RequestInfo | URL): input is Request {
+	return typeof input !== 'string' && !(input instanceof URL);
+}
+
+function urlOf(input: RequestInfo | URL): string {
+	return isRequest(input) ? input.url : input.toString();
+}
+
+async function fetchThrough(
+	dispatcher: Dispatcher,
+	input: RequestInfo | URL,
+	init?: RequestInit,
+): Promise<Response> {
 	// `dispatchedFetch` runs the fetch of the undici the dispatcher was built
 	// from: the global fetch on Node >= 26 rejects a foreign dispatcher. That
 	// fetch only recognizes its own Request class and stringifies any other, so
 	// a Request (the Mistral SDK builds one with the global class) is passed
 	// as url + init instead.
+	assertOutgoingFetchHeaders(input, init);
 	try {
-		if (!isRequest) return await dispatchedFetch(dispatcher, input, init, responseSizeLimit);
+		if (!isRequest(input)) return await dispatchedFetch(dispatcher, input, init, responseSizeLimit);
 
 		return await dispatchedFetch(
 			dispatcher,
-			targetUrl,
+			input.url,
 			{
 				method: input.method,
 				headers: [...input.headers],
