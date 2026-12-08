@@ -1,0 +1,24 @@
+packages/@n8n/api-types/src/schemas/workflow-publication-status.schema.ts
+  s_fcc1e84c24c1b9::t_80033213bba385 44
+  s_fcc1e84c24c1b9::t_af6aeebee9dfc3 25-26
+packages/@n8n/api-types/src/dto/workflows/workflow-publication-status-public.dto.ts
+  s_fcc1e84c24c1b9::t_0a7cab4c1db187 39,44-51
+packages/cli/src/public-api/v1/handlers/workflows/spec/paths/getWorkflowPublicationStatus.generated.yml
+  s_fcc1e84c24c1b9::t_8bf43cb279f214 37,45
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d6488f1b6f907ab16ba1f483b864c3ea4a9dfb8c",
+  "prompts": {},
+  "sessions": {
+    "s_fcc1e84c24c1b9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "75fae084-7c01-4817-93d2-d21b10f6d495",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Sam Wooler <swooler592@gmail.com>"
+    }
+  }
+}

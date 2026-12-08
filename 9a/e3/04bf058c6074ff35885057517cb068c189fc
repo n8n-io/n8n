@@ -1,0 +1,19 @@
+packages/workflow/src/node-helpers.ts
+  s_4c22e36aea821c::t_c51b9317119ebb 1937
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9ae304bf058c6074ff35885057517cb068c189fc",
+  "prompts": {},
+  "sessions": {
+    "s_4c22e36aea821c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a48676df-db52-4f5f-9468-9f1f78fa9546",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}
