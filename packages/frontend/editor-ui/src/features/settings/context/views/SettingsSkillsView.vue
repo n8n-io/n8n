@@ -39,6 +39,7 @@ import { isRecord } from '@n8n/utils/is-record';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import {
 	N8nActionDropdown,
+	N8nCombobox2,
 	N8nButton,
 	N8nCheckbox,
 	N8nEnterpriseReadinessBadge,
@@ -234,6 +235,11 @@ const agentFilterOptions = computed(() =>
 	selectedAgent.value && !agentOptions.value.some((agent) => agent.id === selectedAgent.value?.id)
 		? [selectedAgent.value, ...agentOptions.value]
 		: agentOptions.value,
+);
+const agentFilterItems = computed(() =>
+	agentFilterOptions.value.flatMap((agent) =>
+		agent.id && agent.name ? [{ value: agent.id, label: agent.name }] : [],
+	),
 );
 const creators = ref<SkillUserDto[]>([]);
 const loadFailed = ref(false);
@@ -1260,25 +1266,18 @@ onMounted(async () => {
 						size="small"
 						color="text-base"
 					/>
-					<N8nSelect
-						:model-value="filters.agentId"
+					<N8nCombobox2
+						:model-value="filters.agentId || undefined"
+						:items="agentFilterItems"
 						size="medium"
-						filterable
 						remote
-						:remote-method="onAgentSearch"
 						:loading="agentsLoading"
 						clearable
 						:placeholder="i18n.baseText('settings.context.skills.filter.anyAgent')"
 						data-test-id="skills-filter-agent"
 						@update:model-value="onAgentFilter"
-					>
-						<N8nOption
-							v-for="agent in agentFilterOptions"
-							:key="agent.id"
-							:value="agent.id"
-							:label="agent.name"
-						/>
-					</N8nSelect>
+						@update:search-term="onAgentSearch"
+					/>
 				</div>
 				<div :class="$style.filter">
 					<N8nInputLabel

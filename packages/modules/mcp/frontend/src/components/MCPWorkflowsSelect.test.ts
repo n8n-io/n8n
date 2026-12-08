@@ -1,6 +1,6 @@
 import { nextTick } from 'vue';
 import { createTestingPinia } from '@pinia/testing';
-import { waitFor } from '@testing-library/vue';
+import { waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { createComponentRenderer, mockedStore, type MockedStore } from '@n8n/frontend-test-utils';
 import MCPWorkflowsSelect from './MCPWorkflowsSelect.vue';
@@ -68,7 +68,7 @@ describe('MCPWorkflowsSelect', () => {
 		});
 
 		it('should render as disabled when disabled prop is true', async () => {
-			const { container } = createComponent({
+			const { getByTestId } = createComponent({
 				pinia,
 				props: {
 					disabled: true,
@@ -76,9 +76,7 @@ describe('MCPWorkflowsSelect', () => {
 			});
 			await nextTick();
 
-			// The disabled class is applied to the inner el-select element
-			const elSelect = container.querySelector('.el-select');
-			expect(elSelect).toHaveClass('el-select--disabled');
+			expect(getByTestId('mcp-workflows-select')).toHaveAttribute('data-disabled');
 		});
 	});
 
@@ -141,10 +139,10 @@ describe('MCPWorkflowsSelect', () => {
 			});
 
 			const select = getByTestId('mcp-workflows-select');
-			await userEvent.click(select);
+			await userEvent.click(within(select).getByRole('combobox'));
 
 			await waitFor(() => {
-				const options = document.querySelectorAll('.el-select-dropdown__item');
+				const options = document.querySelectorAll('[role="option"]');
 				expect(options.length).toBe(2);
 			});
 		});
@@ -155,7 +153,7 @@ describe('MCPWorkflowsSelect', () => {
 				data: [],
 			});
 
-			const { getAllByRole, findByRole, emitted } = createComponent({ pinia });
+			const { getAllByRole, findByText, emitted } = createComponent({ pinia });
 
 			// The ready event follows the loading indicator delay.
 			await waitFor(() => {
@@ -172,9 +170,7 @@ describe('MCPWorkflowsSelect', () => {
 				expect(input).toHaveAttribute('aria-expanded', 'true');
 			});
 
-			const emptyOption = await findByRole('option', { name: 'No available workflows' });
-			expect(emptyOption).toBeVisible();
-			expect(emptyOption).toHaveAttribute('aria-disabled', 'true');
+			expect(await findByText('No available workflows')).toBeVisible();
 		});
 	});
 
@@ -236,14 +232,14 @@ describe('MCPWorkflowsSelect', () => {
 			});
 
 			const select = getByTestId('mcp-workflows-select');
-			await userEvent.click(select);
+			await userEvent.click(within(select).getByRole('combobox'));
 
 			await waitFor(() => {
-				const options = document.querySelectorAll('.el-select-dropdown__item');
+				const options = document.querySelectorAll('[role="option"]');
 				expect(options.length).toBe(2);
 			});
 
-			const options = document.querySelectorAll('.el-select-dropdown__item');
+			const options = document.querySelectorAll('[role="option"]');
 			await userEvent.click(options[0]);
 
 			await waitFor(() => {
@@ -251,7 +247,8 @@ describe('MCPWorkflowsSelect', () => {
 				expect(emitted('update:modelValue')[0]).toEqual([['wf-1']]);
 			});
 
-			await userEvent.click(options[1]);
+			const nextOptions = document.querySelectorAll('[role="option"]');
+			await userEvent.click(nextOptions[1]);
 
 			await waitFor(() => {
 				expect(emitted('update:modelValue')[1]).toEqual([['wf-1', 'wf-2']]);
@@ -290,7 +287,7 @@ describe('MCPWorkflowsSelect', () => {
 			});
 
 			const select = getByTestId('mcp-workflows-select');
-			await userEvent.click(select);
+			await userEvent.click(within(select).getByRole('combobox'));
 
 			await waitFor(() => {
 				const projectName = document.querySelector(
@@ -336,7 +333,7 @@ describe('MCPWorkflowsSelect', () => {
 			});
 
 			const select = getByTestId('mcp-workflows-select');
-			await userEvent.click(select);
+			await userEvent.click(within(select).getByRole('combobox'));
 
 			await waitFor(() => {
 				const folderName = document.querySelector('[data-test-id="workflow-location-folder-name"]');
@@ -375,7 +372,7 @@ describe('MCPWorkflowsSelect', () => {
 			});
 
 			const select = getByTestId('mcp-workflows-select');
-			await userEvent.click(select);
+			await userEvent.click(within(select).getByRole('combobox'));
 
 			await waitFor(() => {
 				const projectName = document.querySelector(

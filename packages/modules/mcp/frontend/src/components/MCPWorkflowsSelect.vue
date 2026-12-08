@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useMCPStore } from '../mcp.store';
 import { LOADING_INDICATOR_TIMEOUT } from '../mcp.constants';
-import { N8nSelect, N8nOption } from '@n8n/design-system/legacy';
+import { N8nCombobox2 } from '@n8n/design-system';
 import { computed, onMounted, ref, useCssModule } from 'vue';
 import type { McpWorkflow } from '../mcp.types';
 import WorkflowLocation from './WorkflowLocation.vue';
@@ -28,19 +28,31 @@ const mcpStore = useMCPStore();
 const isLoading = ref(false);
 const hasFetched = ref(false);
 const isDropdownVisible = ref(false);
-const selectRef = ref<InstanceType<typeof N8nSelect>>();
+const selectRef = ref<{ focusOnInput: () => void } | null>(null);
 const workflowOptions = ref<McpWorkflow[]>([]);
+const knownWorkflows = ref(new Map<string, McpWorkflow>());
 let loadingTimeoutId: ReturnType<typeof setTimeout> | null = null;
 
 const showEmptyState = computed(() => {
 	return !isLoading.value && hasFetched.value && workflowOptions.value.length === 0;
 });
 
+const items = computed(() => {
+	const listed = new Set(workflowOptions.value.map((workflow) => workflow.id));
+	const retained = modelValue.value.flatMap((id) => {
+		if (listed.has(id)) return [];
+		const workflow = knownWorkflows.value.get(id);
+		return workflow ? [workflow] : [];
+	});
+	return [...retained, ...workflowOptions.value].flatMap((workflow) => {
+		if (!workflow.id || !workflow.name) return [];
+		return [{ value: workflow.id, label: workflow.name }];
+	});
+});
+
 const $style = useCssModule();
 
-// `popper-class` is a string prop, so the classes are joined here rather than
-// passed as an object binding.
-const popperClass = computed(() =>
+const contentClass = computed(() =>
 	[
 		isLoading.value ? $style['mcp-workflows-select-loading'] : '',
 		showEmptyState.value ? $style['mcp-workflows-select-empty'] : '',
@@ -48,6 +60,14 @@ const popperClass = computed(() =>
 		.filter(Boolean)
 		.join(' '),
 );
+
+function rememberWorkflows(workflows: McpWorkflow[]) {
+	const next = new Map(knownWorkflows.value);
+	for (const workflow of workflows) {
+		if (workflow.id) next.set(workflow.id, workflow);
+	}
+	knownWorkflows.value = next;
+}
 
 async function searchWorkflows(query?: string) {
 	if (loadingTimeoutId) {
@@ -62,6 +82,7 @@ async function searchWorkflows(query?: string) {
 			query: query ?? undefined,
 		});
 		workflowOptions.value = response?.data ?? [];
+		rememberWorkflows(workflowOptions.value);
 	} catch (e) {
 		toast.showError(e, i18n.baseText('settings.mcp.connectWorkflows.error'));
 	} finally {
@@ -83,8 +104,8 @@ function focusOnInput() {
 	selectRef.value?.focusOnInput();
 }
 
-function onVisibleChange(visible: boolean) {
-	isDropdownVisible.value = visible;
+function onSearchTerm(value: string) {
+	void searchWorkflows(value.trim() ? value : undefined);
 }
 
 function onKeydownCapture(event: KeyboardEvent) {
@@ -107,39 +128,35 @@ defineExpose({
 
 <template>
 	<div @keydown.enter.capture="onKeydownCapture">
-		<N8nSelect
+		<N8nCombobox2
 			ref="selectRef"
 			v-model="modelValue"
+			v-model:open="isDropdownVisible"
 			data-test-id="mcp-workflows-select"
 			:placeholder="placeholder"
 			:disabled="disabled"
 			:loading="isLoading"
-			:multiple="true"
-			:filterable="true"
-			:remote="true"
-			:remote-method="searchWorkflows"
+			multiple
+			remote
+			:items="items"
+			:empty-text="
+				showEmptyState ? i18n.baseText('settings.mcp.connectWorkflows.emptyState') : undefined
+			"
 			size="medium"
-			:popper-class="popperClass"
+			:content-class="contentClass"
 			:teleported="false"
-			@visible-change="onVisibleChange"
+			@update:search-term="onSearchTerm"
 		>
-			<N8nOption v-if="showEmptyState" value="" disabled :class="$style['empty-option']">
-				{{ i18n.baseText('settings.mcp.connectWorkflows.emptyState') }}
-			</N8nOption>
-			<N8nOption
-				v-for="workflow in workflowOptions"
-				:key="workflow.id"
-				:value="workflow.id"
-				:label="workflow.name"
-			>
+			<template #item-label="{ item }">
 				<WorkflowLocation
-					:workflow-id="workflow.id"
-					:workflow-name="workflow.name"
-					:home-project="workflow.homeProject"
-					:parent-folder="workflow.parentFolder"
+					v-if="knownWorkflows.get(item.value)"
+					:workflow-id="item.value"
+					:workflow-name="knownWorkflows.get(item.value)?.name ?? item.label"
+					:home-project="knownWorkflows.get(item.value)?.homeProject"
+					:parent-folder="knownWorkflows.get(item.value)?.parentFolder"
 				/>
-			</N8nOption>
-		</N8nSelect>
+			</template>
+		</N8nCombobox2>
 	</div>
 </template>
 
@@ -150,10 +167,5 @@ defineExpose({
 	min-height: var(--spacing--5xl);
 	align-items: center;
 	justify-content: space-around;
-}
-
-.empty-option {
-	cursor: default !important;
-	color: var(--color--text) !important;
 }
 </style>

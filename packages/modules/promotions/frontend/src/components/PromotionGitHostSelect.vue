@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { PromotionRepository } from '@n8n/api-types';
-import { N8nButton, N8nNotice, N8nSpinner } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { N8nButton, N8nCombobox2, N8nNotice } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed, ref, useCssModule, watch } from 'vue';
 
@@ -58,15 +57,35 @@ const visibleOptions = computed(() => {
 			: { value: props.modelValue, label: props.selectedLabel ?? props.modelValue };
 	return [selected, ...options.value];
 });
+const items = computed(() =>
+	visibleOptions.value.flatMap((option) =>
+		option.value && option.label ? [{ value: option.value, label: option.label }] : [],
+	),
+);
 
 // Only the first load replaces the list with a loading message. Later loads keep the list at
 // its size and dim it, so the dropdown does not resize on every search.
 const refreshing = computed(() => loading.value && options.value.length > 0);
-const popperClass = computed(() =>
-	[$style.popper, refreshing.value && $style.refreshing].join(' '),
-);
 
-function select(value: string) {
+// Opening the menu asks for an empty query. After blur the field is blank, but retry still
+// uses the search that is already loaded.
+let skipEmptyOpenQuery = false;
+
+function onOpenChange(open: boolean) {
+	skipEmptyOpenQuery = open && search.value !== '';
+}
+
+function onSearchTerm(value: string) {
+	if (skipEmptyOpenQuery && value === '') {
+		skipEmptyOpenQuery = false;
+		return;
+	}
+	skipEmptyOpenQuery = false;
+	onSearch(value);
+}
+
+function select(value: string | string[] | undefined) {
+	if (typeof value !== 'string') return;
 	const option = visibleOptions.value.find((item) => item.value === value);
 	cancel();
 	onSearch('');
@@ -76,29 +95,19 @@ function select(value: string) {
 		emit('selected', option.repository);
 	}
 }
-
-// Without a remote method, Element Plus filters the loaded options by label on every keystroke.
-// That hides them before the server answers. The discovery composable does the search instead.
-function skipLocalFilter() {}
-
-function onInput(event: Event) {
-	// Dropdown close events must not clear the search used by retry.
-	if (event.target instanceof HTMLInputElement) onSearch(event.target.value);
-}
 </script>
 
 <template>
-	<div :class="$style.picker" @input="onInput">
-		<N8nSelect
+	<div :class="$style.picker">
+		<N8nCombobox2
 			:id="inputId"
-			:model-value="modelValue"
+			:model-value="modelValue || undefined"
+			:items="items"
 			:disabled="unavailable"
 			:loading="loading && !refreshing"
-			:popper-class="popperClass"
-			filterable
+			:content-class="refreshing ? $style.refreshing : undefined"
 			remote
-			:remote-method="skipLocalFilter"
-			remote-show-suffix
+			:empty-text="loading && !refreshing ? '' : emptyMessage"
 			:placeholder="
 				i18n.baseText(
 					kind === 'repository'
@@ -106,27 +115,17 @@ function onInput(event: Event) {
 						: 'settings.promotions.discovery.branch.placeholder',
 				)
 			"
-			:no-data-text="emptyMessage"
-			:no-match-text="emptyMessage"
+			@update:open="onOpenChange"
 			@update:model-value="select"
-		>
-			<template v-if="loading && !refreshing" #empty>
-				<div
-					:class="$style.loading"
-					role="status"
-					:aria-label="i18n.baseText('generic.loading')"
-					data-test-id="promotion-git-host-loading"
-				>
-					<N8nSpinner type="dots" />
-				</div>
-			</template>
-			<N8nOption
-				v-for="option in visibleOptions"
-				:key="`${option.value}:${option.label}`"
-				:value="option.value"
-				:label="option.label"
-			/>
-		</N8nSelect>
+			@update:search-term="onSearchTerm"
+		/>
+		<span
+			v-if="loading && !refreshing"
+			:class="$style.srOnly"
+			role="status"
+			:aria-label="i18n.baseText('generic.loading')"
+			data-test-id="promotion-git-host-loading"
+		/>
 		<span :class="$style.srOnly" role="status">
 			<span v-if="search">
 				{{ i18n.baseText('settings.promotions.discovery.searchHint', { interpolate: { search } }) }}
@@ -158,22 +157,7 @@ function onInput(event: Event) {
 	gap: var(--spacing--xs);
 }
 
-// The dropdown is teleported to the body, so these rules target the Element Plus class names.
-.popper {
-	// Open at full size instead of growing in.
-	&:global(.el-zoom-in-top-enter-active),
-	&:global(.el-zoom-in-top-leave-active) {
-		transition: none;
-	}
-}
-
-.loading {
-	display: flex;
-	justify-content: center;
-	padding-block: var(--spacing--xs);
-}
-
-.refreshing :global(.el-select-dropdown__item) {
+.refreshing :global([role='option']) {
 	opacity: 0.5;
 }
 

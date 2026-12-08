@@ -176,6 +176,14 @@ describe('SettingsSkillsView', () => {
 		]);
 	});
 
+	/** Labels of the filter menu that is open. */
+	function openFilterOptionLabels() {
+		const listbox = document.querySelector('[role="listbox"][data-state="open"]');
+		return [...(listbox?.querySelectorAll('[role="option"]') ?? [])].map((item) =>
+			item.textContent?.trim(),
+		);
+	}
+
 	/** Opens the filters popover and picks an option of one filter. */
 	async function pickFilter(
 		view: ReturnType<typeof renderView>,
@@ -608,17 +616,7 @@ describe('SettingsSkillsView', () => {
 		vi.useRealTimers();
 
 		// The dropdown is still open from the search, so read its options directly.
-		const trigger = view
-			.getByTestId('skills-filter-agent')
-			.querySelector('.select-trigger[aria-describedby]');
-		const dropdown = document.getElementById(trigger?.getAttribute('aria-describedby') ?? '');
-		await waitFor(() =>
-			expect(
-				[...(dropdown?.querySelectorAll('.el-select-dropdown__item') ?? [])].map((item) =>
-					item.textContent?.trim(),
-				),
-			).toEqual(['Support bot', 'Sales bot']),
-		);
+		await waitFor(() => expect(openFilterOptionLabels()).toEqual(['Support bot', 'Sales bot']));
 		expect(skillsStore.fetchSkills).toHaveBeenLastCalledWith(
 			expect.objectContaining({ agentId: 'agent-1' }),
 		);
@@ -647,17 +645,7 @@ describe('SettingsSkillsView', () => {
 		await vi.runAllTimersAsync();
 		vi.useRealTimers();
 
-		const trigger = view
-			.getByTestId('skills-filter-agent')
-			.querySelector('.select-trigger[aria-describedby]');
-		const dropdown = document.getElementById(trigger?.getAttribute('aria-describedby') ?? '');
-		await waitFor(() =>
-			expect(
-				[...(dropdown?.querySelectorAll('.el-select-dropdown__item') ?? [])].map((item) =>
-					item.textContent?.trim(),
-				),
-			).toEqual(['Sales bot']),
-		);
+		await waitFor(() => expect(openFilterOptionLabels()).toEqual(['Sales bot']));
 	});
 
 	it('still loads the list when the filter options fail to load', async () => {
