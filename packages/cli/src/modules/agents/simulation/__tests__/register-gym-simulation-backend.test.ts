@@ -64,6 +64,7 @@ describe('registerGymSimulationBackend', () => {
 
 		expect(registry.get()).toBeInstanceOf(GymSimulationBackend);
 		expect(gymProvider.get()).toBeInstanceOf(PackagedAiGym);
+		expect(loadAiGym).not.toHaveBeenCalled();
 	});
 
 	it.each(['worker', 'webhook'] as const)(
@@ -79,11 +80,12 @@ describe('registerGymSimulationBackend', () => {
 		},
 	);
 
-	it('starts to load the Gym on a main at startup, so a failure shows in the log', () => {
+	it('does not load the Gym package until a test chat needs it', () => {
 		setup('gym');
 
 		registerGymSimulationBackend();
 
-		expect(ready).toHaveBeenCalledTimes(1);
+		expect(ready).not.toHaveBeenCalled();
+		expect(loadAiGym).not.toHaveBeenCalled();
 	});
 });

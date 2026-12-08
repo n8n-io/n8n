@@ -14,15 +14,12 @@ import { PackagedAiGym } from './packaged-ai-gym';
  * for every call when the Gym is not bound or does not load.
  *
  * Only a main binds the Gym: test chats run on the main, and a tenant lives in the memory of the
- * process that opened it. The main starts to load the Gym package and its native addon at once,
- * so a load failure shows in the server log at startup, not at the first test chat.
+ * process that opened it. The Gym package and its native addon load on the first use, not here,
+ * so a main that runs no test chat does not hold the memory of a Gym.
  */
 export function registerGymSimulationBackend(): void {
 	if (Container.get(AgentsConfig).simulationBackend !== 'gym') return;
 	Container.get(SimulationBackendRegistry).register(Container.get(GymSimulationBackend));
 	if (Container.get(InstanceSettings).instanceType !== 'main') return;
-	const gym = Container.get(PackagedAiGym);
-	Container.get(AgentSimulationGymProvider).bind(gym);
-	// The Gym logs the cause of a failure itself. A failed load is final until a restart.
-	void gym.ready().catch(() => {});
+	Container.get(AgentSimulationGymProvider).bind(Container.get(PackagedAiGym));
 }

@@ -19,7 +19,7 @@ import type { ChatIntegrationRegistry } from '../../integrations/agent-chat-inte
 import type { AgentExecutionThreadRepository } from '../../repositories/agent-execution-thread.repository';
 import type { AgentExecutionRepository } from '../../repositories/agent-execution.repository';
 import type { AgentRepository } from '../../repositories/agent.repository';
-import { PackagedAiGym } from '../gym/packaged-ai-gym';
+import { GYM_LOAD_FAILED_MESSAGE } from '../gym/packaged-ai-gym';
 import { registerGymSimulationBackend } from '../gym/register-gym-simulation-backend';
 import type { SafeTestingFlagGate } from '../safe-testing-flag-gate';
 import { SimulationBackendRegistry } from '../simulation-backend-registry';
@@ -80,7 +80,7 @@ describe('a test chat when the addon of the AI Gym does not load', () => {
 	let service: SimulationSessionService;
 	let startupErrors: unknown[][];
 
-	beforeAll(async () => {
+	beforeAll(() => {
 		addonDir = mkdtempSync(path.join(tmpdir(), 'n8n-ai-gym-addon-'));
 		const addonPath = path.join(addonDir, 'aigym.node');
 		writeFileSync(addonPath, 'not a native addon');
@@ -95,11 +95,8 @@ describe('a test chat when the addon of the AI Gym does not load', () => {
 		// The instance AI module registers the LLM mock as the fallback of the Gym.
 		registry.registerFallback(llmMock);
 
-		// The instance starts: the module registers the backend, binds the Gym and starts to load it.
+		// The instance starts: the module registers the backend and binds the Gym, but does not load it.
 		registerGymSimulationBackend();
-		await Container.get(PackagedAiGym)
-			.ready()
-			.catch(() => {});
 		// Each test restores the mocks, so the startup log is kept here.
 		startupErrors = [...logger.error.mock.calls];
 
@@ -156,8 +153,19 @@ describe('a test chat when the addon of the AI Gym does not load', () => {
 		return session;
 	}
 
+	it('does not load the Gym at startup', () => {
+		expect(startupErrors).toEqual([]);
+	});
+
 	it('runs the test chat on the LLM mock and labels each reply as made up', async () => {
 		const session = await openTestChat('chat-1');
+
+		// The first test chat loads the Gym. The load fails, and the cause shows in the log one time.
+		expect(logger.error).toHaveBeenCalledTimes(1);
+		expect(logger.error).toHaveBeenCalledWith(GYM_LOAD_FAILED_MESSAGE, {
+			error: expect.stringContaining('aigym.node'),
+		});
+
 		const additionalData = mock<IWorkflowExecuteAdditionalData>();
 		session
 			.instrumentation()
@@ -186,20 +194,26 @@ describe('a test chat when the addon of the AI Gym does not load', () => {
 			fallbackReason: 'gym_not_loaded',
 			detail: FALLBACK_DETAIL,
 		});
+		await expect(
+			session.interceptor({ tool, toolCallId: 'tc-2', input: {} }, sendToSlack),
+		).resolves.toMatchObject({ statusCode: 200 });
+		expect(session.takeDecision('tc-2')).toMatchObject({ fallbackReason: 'gym_not_loaded' });
+
 		// The LLM mock answered: nothing went to Slack.
-		expect(llmMockWorld.handleRequest).toHaveBeenCalledTimes(1);
+		expect(llmMockWorld.handleRequest).toHaveBeenCalledTimes(2);
 		expect(session.worldId).toBe('llm-mock-world');
 		await expect(service.activeBackend()).resolves.toBe('llm-mock');
+		// One info line for the test chat, and the repeat at debug level.
+		const fallbackLog = (calls: unknown[][]) =>
+			calls.filter(([message]) => message === 'The LLM mock made up the reply of a test chat call');
+		expect(fallbackLog(logger.info.mock.calls)).toEqual([
+			[expect.any(String), expect.objectContaining({ reason: 'gym_not_loaded' })],
+		]);
+		expect(fallbackLog(logger.debug.mock.calls)).toHaveLength(1);
+		expect(logger.error).toHaveBeenCalledTimes(1);
 	});
 
-	it('logs the cause one time at startup, and not again when a later test chat opens', async () => {
-		expect(startupErrors).toEqual([
-			[
-				'The AI Gym did not load. Test chats use the LLM mock, if available.',
-				{ error: expect.stringContaining('aigym.node') },
-			],
-		]);
-
+	it('does not load the Gym again when a later test chat opens', async () => {
 		await openTestChat('chat-2');
 
 		// The failed load is final. A later test chat does not load the addon again.

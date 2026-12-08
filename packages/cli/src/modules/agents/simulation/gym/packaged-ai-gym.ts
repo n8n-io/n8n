@@ -71,6 +71,10 @@ interface VendorIndex {
 	byHostSuffix: Array<{ suffix: string; vendor: string }>;
 }
 
+/** Logged one time, on the first use after the process starts. A failed load is final. */
+export const GYM_LOAD_FAILED_MESSAGE =
+	'The AI Gym did not load. Until n8n restarts, the LLM mock answers the tool calls of agent test chats, if the instance has it.';
+
 interface LoadedGym {
 	gym: Gym;
 	vendors: VendorIndex;
@@ -156,7 +160,7 @@ export class PackagedAiGym implements AgentSimulationGym {
 				throw error;
 			}
 		} catch (error) {
-			this.logger.error('The AI Gym did not load. Test chats use the LLM mock, if available.', {
+			this.logger.error(GYM_LOAD_FAILED_MESSAGE, {
 				error: error instanceof Error ? error.message : String(error),
 			});
 			throw new OperationalError('The AI Gym did not load on this instance.', { cause: error });
