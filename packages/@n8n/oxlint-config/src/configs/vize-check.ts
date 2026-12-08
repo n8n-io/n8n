@@ -14,9 +14,10 @@
  * 'tsconfig.app.json' } })`. Without `tsconfig`, Vize follows the
  * `references` of `tsconfig.json`.
  *
- * Build the dependencies of the package before you run the check. Without
- * them, Vize stops with `Workspace package alias overlaps another package
- * link` and checks nothing. Turbo's `typecheck` task builds them first.
+ * Before you run the check, build `@n8n/oxlint-config` with its
+ * `build:lint-config` task, and build the dependencies of the package. Without
+ * the dependencies, Vize stops with `Workspace package alias overlaps another
+ * package link` and checks nothing. Turbo's `typecheck` task builds both first.
  *
  * Before you raise the `vize` pin, do the checks in
  * `scripts/lint-parity/OXLINT_MIGRATION_BLOCKERS.md`, "Raise the Vize pin".

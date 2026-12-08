@@ -92,8 +92,13 @@
 			"outputs": ["dist/**"],
 			"env": ["RELEASE"]
 		},
+		// Packages that run `vize check` load their config from `@n8n/oxlint-config/vize-check`.
 		"typecheck": {
-			"dependsOn": ["^build", "@n8n/vitest-config#build:test-tooling"]
+			"dependsOn": [
+				"^build",
+				"@n8n/vitest-config#build:test-tooling",
+				"@n8n/oxlint-config#build:lint-config"
+			]
 		},
 		"n8n-playwright#typecheck": {
 			"dependsOn": [
