@@ -18,12 +18,6 @@ const UI_CATALOG_FILE = 'ui.json';
 /** The English catalog has about 1 MB. A larger file is not a catalog of UI text. */
 const MAX_UI_CATALOG_SIZE_MB = 10;
 
-/** Keys in this namespace are for the backend. The browser must not get them. */
-const BACKEND_NAMESPACE = 'backend';
-
-const isBackendKey = (key: string) =>
-	key === BACKEND_NAMESPACE || key.startsWith(`${BACKEND_NAMESPACE}.`);
-
 type AvailableLocale = FrontendSettings['availableLocales'][number];
 
 type UiCatalog = { fileName: string; content: string };
@@ -284,9 +278,7 @@ export class LocalesService {
 
 		if (!isRecord(parsed)) return skip('it is not a JSON object');
 
-		const content = JSON.stringify(
-			Object.fromEntries(Object.entries(parsed).filter(([key]) => !isBackendKey(key))),
-		);
+		const content = JSON.stringify(parsed);
 		// The hash is in the file name, so a browser can keep a file until its content changes.
 		const hash = createHash('sha256').update(content).digest('hex').slice(0, 16);
 

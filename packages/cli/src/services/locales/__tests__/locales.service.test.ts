@@ -66,11 +66,8 @@ describe('LocalesService', () => {
 		expect(publishedFiles()).toEqual([]);
 	});
 
-	it('publishes the UI catalog of each language folder without the backend keys', async () => {
-		writeUiCatalog(
-			'de',
-			'{"generic.save":"Speichern","backend.error":"Fehler","backend":{"smtp":"Fehler"},"backendless":"Ohne"}',
-		);
+	it('publishes the UI catalog of each language folder', async () => {
+		writeUiCatalog('de', '{"generic.save":"Speichern"}');
 		writeUiCatalog('es', '{"generic.save":"Guardar"}');
 		const service = createService();
 
@@ -78,16 +75,16 @@ describe('LocalesService', () => {
 
 		expect(service.getAvailableLocales()).toEqual([
 			{ code: 'en' },
-			{ code: 'de', uiCatalogUrl: 'locales/de.def311feb4a68c62.json' },
+			{ code: 'de', uiCatalogUrl: 'locales/de.6fa8ce5ab2f85192.json' },
 			{ code: 'es', uiCatalogUrl: 'locales/es.db55cf118bb84659.json' },
 		]);
 		expect(
-			readFileSync(path.join(staticCacheDir, 'locales/de.def311feb4a68c62.json'), 'utf-8'),
-		).toBe('{"generic.save":"Speichern","backendless":"Ohne"}');
+			readFileSync(path.join(staticCacheDir, 'locales/de.6fa8ce5ab2f85192.json'), 'utf-8'),
+		).toBe('{"generic.save":"Speichern"}');
 		expect(warnings()).toEqual([]);
 	});
 
-	it('gives a catalog a new URL only when the text for the browser changes', async () => {
+	it('gives a catalog a new URL only when its content changes', async () => {
 		const urlOf = async (content: string) => {
 			writeUiCatalog('de', content);
 			const service = createService();
@@ -96,7 +93,7 @@ describe('LocalesService', () => {
 		};
 
 		expect(await urlOf('{"generic.save":"Speichern"}')).toBe('locales/de.6fa8ce5ab2f85192.json');
-		expect(await urlOf('{"generic.save":"Speichern","backend.error":"Fehler"}')).toBe(
+		expect(await urlOf('{\n\t"generic.save": "Speichern"\n}\n')).toBe(
 			'locales/de.6fa8ce5ab2f85192.json',
 		);
 		expect(await urlOf('{"generic.save":"Sichern"}')).not.toBe('locales/de.6fa8ce5ab2f85192.json');
