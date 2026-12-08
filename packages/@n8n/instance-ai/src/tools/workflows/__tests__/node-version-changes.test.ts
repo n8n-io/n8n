@@ -211,7 +211,7 @@ describe('collectNodeVersionChanges', () => {
 		});
 
 		it.each([
-			['absent', undefined],
+			['undefined', undefined],
 			['an empty text', ''],
 			['null', null],
 			['an empty object', {}],
@@ -701,6 +701,25 @@ describe('collectNodeVersionChanges', () => {
 			expect(upgrade(context, stored)?.[0].oldValue).toBe('[REDACTED]');
 		});
 
+		it('masks the written value of a row whose name is sensitive in the built node', () => {
+			const context = versions(
+				[headers(text('name'), text('value'))],
+				[headers(text('name'), numeric('value'))],
+			);
+			const stored = { headers: { parameter: [{ name: 'Content-Type', value: 'text' }] } };
+			const built = { headers: { parameter: [{ name: 'X-API-Key', value: 123 }] } };
+
+			expect(upgrade(context, stored, built)).toStrictEqual([
+				{
+					kind: 'mapped',
+					parameter: 'headers.parameter[0].value',
+					label: 'headers.parameter[0].value',
+					oldValue: 'text',
+					newValue: '[REDACTED]',
+				},
+			]);
+		});
+
 		it('does not read a top-level parameter with the name value as a row', () => {
 			const context = versions([text('key'), text('value')], [text('key')]);
 
@@ -909,6 +928,49 @@ describe('collectNodeVersionChanges', () => {
 
 			expect(oldValue).toBe('[REDACTED] abcxxxxxx');
 			expect(oldValue).not.toMatch(/\p{Surrogate}/u);
+		});
+
+		it('counts the total scan limit over all nodes of a save', () => {
+			const names = Array.from({ length: 5 }, (_name, index) => `p${index}`);
+			const values = Object.fromEntries(names.map((name) => [name, 'v'.repeat(16_000)]));
+			const result = collectNodeVersionChanges(
+				makeWorkflow(node(2, {}, { id: 'a', name: 'A' }), node(2, {}, { id: 'b', name: 'B' })),
+				makeWorkflow(
+					node(1, values, { id: 'a', name: 'A' }),
+					node(1, values, { id: 'b', name: 'B' }),
+				),
+				versions(
+					names.map((name) => text(name)),
+					[],
+				),
+			);
+
+			expect(
+				result.nodeVersionChanges?.map(({ outcomes, outcomesOmitted }) => [
+					outcomes.length,
+					outcomesOmitted,
+				]),
+			).toStrictEqual([
+				[5, undefined],
+				[2, 3],
+			]);
+		});
+
+		it('counts a written value against the total scan limit', () => {
+			const names = Array.from({ length: 10 }, (_name, index) => `p${index}`);
+			const values = (letter: string) =>
+				Object.fromEntries(names.map((name) => [name, letter.repeat(16_000)]));
+			const result = collectNodeVersionChanges(
+				makeWorkflow(node(2, values('w'))),
+				makeWorkflow(node(1, values('v'))),
+				versions(
+					names.map((name) => text(name)),
+					[],
+				),
+			);
+
+			expect(result.nodeVersionChanges?.[0].outcomes).toHaveLength(4);
+			expect(result.nodeVersionChanges?.[0].outcomesOmitted).toBe(6);
 		});
 
 		it('drops the text after the scan limit', () => {
