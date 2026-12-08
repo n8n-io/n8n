@@ -76,17 +76,6 @@ const unusedCredentials = computed(() => {
 
 const isDanger = computed(() => hasIssues.value || unusedCredentials.value.length > 0);
 
-// The message carries parameter values, so the button obeys the data sharing setting.
-// Before the Assistant setup is complete, the hand-off opens the setup and drops the message.
-const canFixWithAssistant = computed(
-	() =>
-		hasIssues.value &&
-		instanceAi.value &&
-		instanceAiReady.value &&
-		settingsStore.isAiDataSharingEnabled &&
-		!!instanceAiCapability.openWorkflow,
-);
-
 const oldType = computed(() =>
 	nodeTypesStore.getNodeType(props.node.type, props.change.fromVersion),
 );
@@ -131,6 +120,18 @@ const setAsideRows = computed(() => {
 			value: oldType.value ? format(value, path, oldProperties.value, passwordNames) : MASK,
 		}));
 });
+
+// The button helps with a field that needs a value and with values that did not carry over.
+// The message carries parameter values, so it obeys the data sharing setting.
+// Before the Assistant setup is complete, the hand-off opens the setup and drops the message.
+const canFixWithAssistant = computed(
+	() =>
+		(hasIssues.value || setAsideRows.value.length > 0) &&
+		instanceAi.value &&
+		instanceAiReady.value &&
+		settingsStore.isAiDataSharingEnabled &&
+		!!instanceAiCapability.openWorkflow,
+);
 
 const changedDefaultRows = computed(() => {
 	// A parameter that is a password in either version is masked on both sides.

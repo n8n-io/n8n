@@ -103,7 +103,8 @@ export function formatVersionChangeValue(
 
 /**
  * Returns the first message for the assistant after a node version change.
- * Pass only the texts that the version change banner shows, because they are masked.
+ * Pass only the texts that the version change banner shows. It masks password parameters only,
+ * so other values reach the assistant as typed.
  */
 export function buildVersionChangeAssistantMessage(summary: {
 	nodeName: string;

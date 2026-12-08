@@ -163,8 +163,8 @@ export function useInstanceAiHandoffCapability(): InstanceAiEditorCapability {
 				prepare,
 				{ newTab },
 			);
-			// The opener is lost when the thread does not start, so the panel and
-			// its version change banner open again, unless the user opened another node meanwhile.
+			// A failed start loses the opener, so the panel and its version change banner open
+			// again, unless the user opened another node meanwhile. A busy start does not reopen.
 			if (outcome === 'failed' && opener && openNodeName && !ndvStore.activeNode) {
 				ndvStore.nodeVersionChanges = nodeVersionChanges;
 				ndvStore.setActiveNodeName(openNodeName, 'other');

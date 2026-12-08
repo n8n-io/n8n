@@ -533,6 +533,26 @@ describe('NodeVersionChangeBanner', () => {
 			expect(queryByTestId(FIX_BUTTON)).not.toBeInTheDocument();
 		});
 
+		it('shows the button when values did not carry over and all parameters are set', () => {
+			const { getByTestId } = renderBanner(
+				{ setAside },
+				{},
+				{ capability: { openWorkflow: vi.fn() } },
+			);
+
+			expect(getByTestId(FIX_BUTTON)).toBeInTheDocument();
+		});
+
+		it('hides the button when only an empty value did not carry over', () => {
+			const { queryByTestId } = renderBanner(
+				{ setAside: [{ name: 'note', path: ['note'], displayName: 'Note', value: '' }] },
+				{},
+				{ capability: { openWorkflow: vi.fn() } },
+			);
+
+			expect(queryByTestId(FIX_BUTTON)).not.toBeInTheDocument();
+		});
+
 		it('hides the button when all parameters are set', () => {
 			const { queryByTestId } = renderBanner({}, {}, { capability: { openWorkflow: vi.fn() } });
 

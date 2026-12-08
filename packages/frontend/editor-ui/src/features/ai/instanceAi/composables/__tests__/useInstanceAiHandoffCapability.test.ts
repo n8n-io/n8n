@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => ({
 	telemetryTrack: vi.fn(),
 	unsetActiveNodeName: vi.fn(),
 	setActiveNodeName: vi.fn(),
-	nodeVersionChanges: {},
+	nodeVersionChanges: {} as Record<string, unknown>,
 	activeNode: null as { name: string } | null,
 	activeExecutionId: undefined as string | undefined,
 	displayedExecutionId: undefined as string | undefined,
@@ -87,7 +87,12 @@ vi.mock('@/features/ndv/shared/ndv.store', () => ({
 		},
 		unsetActiveNodeName: mocks.unsetActiveNodeName,
 		setActiveNodeName: mocks.setActiveNodeName,
-		nodeVersionChanges: mocks.nodeVersionChanges,
+		get nodeVersionChanges() {
+			return mocks.nodeVersionChanges;
+		},
+		set nodeVersionChanges(value: Record<string, unknown>) {
+			mocks.nodeVersionChanges = value;
+		},
 	}),
 }));
 
@@ -158,6 +163,12 @@ describe('useInstanceAiHandoffCapability', () => {
 		mocks.documentStore.value.name = 'My Workflow';
 		mocks.personalProject = { id: 'personal-project-id' };
 		mocks.activeNode = null;
+		mocks.nodeVersionChanges = {};
+		// Like the real store, closing the node also clears its version changes.
+		mocks.unsetActiveNodeName.mockImplementation(() => {
+			mocks.activeNode = null;
+			mocks.nodeVersionChanges = {};
+		});
 		mocks.activeExecutionId = undefined;
 		mocks.displayedExecutionId = undefined;
 		mocks.getExecutionSnapshot.mockReturnValue(null);
@@ -326,14 +337,14 @@ describe('useInstanceAiHandoffCapability', () => {
 		it('opens the node again when the thread does not start', async () => {
 			mocks.getWorkflowById.mockReturnValue({ id: 'temporary-workflow-id' });
 			mocks.activeNode = { name: 'HTTP Request' };
-			mocks.unsetActiveNodeName.mockImplementationOnce(() => {
-				mocks.activeNode = null;
-			});
+			const changes = { 'node-id': { fromVersion: 1 } };
+			mocks.nodeVersionChanges = changes;
 			mocks.startThread.mockResolvedValueOnce('failed');
 
 			await openWorkflowFromBanner();
 
 			expect(mocks.setActiveNodeName).toHaveBeenCalledWith('HTTP Request', 'other');
+			expect(mocks.nodeVersionChanges).toBe(changes);
 		});
 
 		it('leaves the node the user opened meanwhile when the thread does not start', async () => {
