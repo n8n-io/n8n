@@ -824,6 +824,9 @@ export class N8nPackagesService {
 			...(request.allowUnresolvedCredentialIds !== undefined
 				? { allowUnresolvedCredentialIds: request.allowUnresolvedCredentialIds }
 				: {}),
+			...(request.projectWriteScope !== undefined
+				? { projectWriteScope: request.projectWriteScope }
+				: {}),
 			publishingPolicy: request.publishingPolicy ?? WorkflowPublishingPolicy.MatchSource,
 			selection,
 		};

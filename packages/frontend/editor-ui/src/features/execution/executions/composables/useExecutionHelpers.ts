@@ -2,7 +2,7 @@ import type { ExecutionSummary, RelatedExecution } from 'n8n-workflow';
 import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
 import { useI18n } from '@n8n/i18n';
 import { useRouter } from 'vue-router';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import type { IRunDataDisplayMode } from '@/Interface';
 

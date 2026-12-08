@@ -1,5 +1,6 @@
 import type { SourceControlledFile } from '@n8n/api-types';
-import { ModuleRegistry } from '@n8n/backend-common';
+import { LicenseState, ModuleRegistry } from '@n8n/backend-common';
+import { ProjectMutationHooksProxy } from '@n8n/backend-services';
 import {
 	createTeamProject,
 	getPersonalProject,
@@ -31,6 +32,7 @@ import {
 import {
 	FolderRepository,
 	PersonRepository,
+	ProjectRelationRepository,
 	ProjectRepository,
 	SharedCredentialsRepository,
 	SharedWorkflowRepository,
@@ -60,6 +62,7 @@ import { WorkflowIndexService } from '@/modules/workflow-index/workflow-index.se
 import type { NodeTypes } from '@/node-types';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
+import { ProjectService } from '@/services/project.service.ee';
 import { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
 import { WorkflowPublicationNotifier } from '@/workflows/publication/workflow-publication-notifier';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
@@ -69,6 +72,7 @@ import { createAgent } from '@test-integration/db/agents';
 import { createFolder } from '@test-integration/db/folders';
 import { assignTagToWorkflow, createTag } from '@test-integration/db/tags';
 import { createVariable } from '@test-integration/db/variables';
+import { LicenseMocker } from '@test-integration/license';
 import { retryUntil } from '@test-integration/retry-until';
 import { initNodeTypes } from '@test-integration/utils';
 import { loadNodesFromDist } from '@test-integration/utils/node-types-data';
@@ -117,6 +121,11 @@ describe('SourceControlImportService', () => {
 	beforeAll(async () => {
 		await testModules.loadModules(['agents']);
 		await testDb.init();
+
+		const licenseMocker = new LicenseMocker();
+		licenseMocker.mockLicenseState(Container.get(LicenseState));
+		licenseMocker.setDefaults({ quotas: { 'quota:maxTeamProjects': -1 } });
+		licenseMocker.reset();
 
 		credentialsRepository = Container.get(CredentialsRepository);
 		projectRepository = Container.get(ProjectRepository);
@@ -197,6 +206,7 @@ describe('SourceControlImportService', () => {
 			),
 			Container.get(WorkflowIndexService),
 			Container.get(ModuleRegistry),
+			Container.get(ProjectService),
 		);
 	};
 
@@ -1727,6 +1737,10 @@ describe('SourceControlImportService', () => {
 			vi.spyOn(utils, 'jsonParse').mockReturnValue(stub);
 
 			cipher.encryptV2.mockResolvedValue('some-encrypted-data');
+			const afterTeamProjectCreated = vi.spyOn(
+				Container.get(ProjectMutationHooksProxy),
+				'afterTeamProjectCreated',
+			);
 
 			{
 				const project = await projectRepository.findOne({
@@ -1760,6 +1774,19 @@ describe('SourceControlImportService', () => {
 			expect(sharing?.project.type).toBe('team');
 
 			expect(sharing).toBeTruthy(); // original user missing, so importing user owns credential
+
+			expect(afterTeamProjectCreated).toHaveBeenCalledTimes(1);
+			expect(afterTeamProjectCreated).toHaveBeenCalledWith('1234-asdf');
+
+			const adminRelation = await Container.get(ProjectRelationRepository).findOne({
+				where: {
+					projectId: '1234-asdf',
+					userId: importingUser.id,
+					role: { slug: 'project:admin' },
+				},
+			});
+			expect(adminRelation).not.toBeNull();
+			afterTeamProjectCreated.mockRestore();
 		});
 	});
 

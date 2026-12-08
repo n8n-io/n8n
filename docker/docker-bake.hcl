@@ -34,7 +34,7 @@ variable "RUNTIME_IMAGE" {
   default = "n8nio/base:26.13.1-5a2083cbed85fb0715f7adbf1b8f855848057f29@sha256:9b98fef7dc786a6dc49af6ae08759e750afa381e9d0ec9d5d28820983c96e206"
 }
 variable "DEBIAN_RUNTIME_IMAGE" {
-  default = "n8nio/base:26.13.1-debian-5a2083cbed85fb0715f7adbf1b8f855848057f29@sha256:56b695a47c5df1d7b8e8670142b344bea582a8841a9cdda0281d2bb51b95ec03"
+  default = "n8nio/base:26.13.1-debian-3c9adfcdfbf49322e5b048473ab5a2675a59e534@sha256:65c9c1c2e332940225c81db3e6ae3422eaaebe535408aab5a1fa282701467dd5"
 }
 
 # Published by build-node-pc-image.yml on master. The n8n image compiles native

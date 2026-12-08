@@ -8,7 +8,8 @@ import ProjectHeader from './ProjectHeader.vue';
 import { useProjectsStore } from '../projects.store';
 import type { Project, ProjectListItem } from '../projects.types';
 import { ProjectTypes } from '../projects.types';
-import { EnterpriseEditionFeature, VIEWS } from '@/app/constants';
+import { EnterpriseEditionFeature } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import {
 	PERSONAL_SELF_HEALING_VIEW,
 	PERSONAL_SELF_HEALING_CONFIGURATION_VIEW,
@@ -23,6 +24,7 @@ import { useUsersStore } from '@n8n/stores/users.store';
 import { mock } from 'vitest-mock-extended';
 import type { IUser } from '@n8n/rest-api-client';
 import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
+import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 
 const mockPush = vi.fn();
 const createAppMock = vi.fn();
@@ -47,7 +49,7 @@ vi.mock('@/experiments/customMcpServers/customMcpServersEnabled', () => ({
 	customMcpServersEnabled: () => mcpServers.enabled,
 }));
 vi.mock('@n8n/frontend-module-mcp-servers', () => ({
-	openCreateMcpServerDialog: mcpServers.openCreateMcpServerDialog,
+	useOpenCreateMcpServerDialog: () => mcpServers.openCreateMcpServerDialog,
 }));
 
 const trackClickedNewAgent = vi.fn();
@@ -116,6 +118,7 @@ describe('ProjectHeader', () => {
 		projectPages = useProjectPages();
 
 		projectsStore.teamProjectsLimit = -1;
+		mcpServers.enabled = false;
 		settingsStore.settings.folders = { enabled: false };
 		settingsStore.isDataTableFeatureEnabled = true;
 
@@ -396,6 +399,80 @@ describe('ProjectHeader', () => {
 					},
 				}),
 			);
+		});
+	});
+
+	describe('Create MCP server in the dropdown', () => {
+		beforeEach(() => {
+			mcpServers.enabled = true;
+		});
+
+		it('shows the item on the workflows tab and opens the dialog in the project', async () => {
+			const project = createTestProject({ scopes: ['workflow:create', 'mcpServer:create'] });
+			projectsStore.currentProject = project;
+
+			const { getByTestId } = renderComponent();
+
+			const item = getByTestId('menu-mcpServer');
+			expect(item).toBeEnabled();
+			await userEvent.click(item);
+
+			expect(mcpServers.openCreateMcpServerDialog).toHaveBeenCalledWith(project.id);
+		});
+
+		it('opens the dialog without a project on Overview, so the builder picks one', async () => {
+			const spy = vi.spyOn(projectPages, 'isOverviewSubPage', 'get').mockReturnValue(true);
+			try {
+				projectsStore.personalProject = createTestProject({
+					type: ProjectTypes.Personal,
+					scopes: ['mcpServer:create'],
+				});
+
+				const { getByTestId } = renderComponent();
+				await userEvent.click(getByTestId('menu-mcpServer'));
+
+				expect(mcpServers.openCreateMcpServerDialog).toHaveBeenCalledWith(undefined);
+			} finally {
+				spy.mockRestore();
+			}
+		});
+
+		it('disables the item without the mcpServer:create scope', () => {
+			projectsStore.currentProject = createTestProject({ scopes: ['workflow:create'] });
+
+			const { getByTestId } = renderComponent();
+
+			expect(getByTestId('menu-mcpServer')).toBeDisabled();
+		});
+
+		it('disables the item on a read-only branch', () => {
+			mockedStore(useSourceControlStore).preferences.branchReadOnly = true;
+			projectsStore.currentProject = createTestProject({ scopes: ['mcpServer:create'] });
+
+			const { getByTestId } = renderComponent();
+
+			expect(getByTestId('menu-mcpServer')).toBeDisabled();
+		});
+
+		it('hides the item when custom MCP servers are off', () => {
+			mcpServers.enabled = false;
+			projectsStore.currentProject = createTestProject({ scopes: ['mcpServer:create'] });
+
+			const { queryByTestId } = renderComponent();
+
+			expect(queryByTestId('menu-mcpServer')).not.toBeInTheDocument();
+		});
+
+		it('does not repeat the item when it is the main button', () => {
+			projectsStore.currentProject = createTestProject({ scopes: ['mcpServer:create'] });
+
+			const { getByTestId, queryByTestId } = renderComponent({
+				props: { mainButton: 'mcpServer' },
+			});
+
+			expect(getByTestId('add-resource-mcpServer')).toBeInTheDocument();
+			expect(queryByTestId('menu-mcpServer')).not.toBeInTheDocument();
+			expect(getByTestId('menu-workflow')).toBeInTheDocument();
 		});
 	});
 
