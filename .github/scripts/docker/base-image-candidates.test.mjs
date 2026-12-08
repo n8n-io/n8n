@@ -26,6 +26,8 @@ import {
 	FALLBACK_STATUSES,
 	notPinnedReason,
 	withNotPinned,
+	alpineDistro,
+	scanProblem,
 } from './base-image-candidates.mjs';
 
 const digest = (char) => `sha256:${char.repeat(64)}`;
@@ -79,6 +81,41 @@ describe('readPin', () => {
 	it('reads every source from the bake file', () => {
 		const hcl = readFileSync(new URL('../../../docker/docker-bake.hcl', import.meta.url), 'utf8');
 		for (const name of SOURCES) assert.equal(readPin(hcl, name).name, name);
+	});
+});
+
+describe('alpineDistro', () => {
+	it('takes the Alpine version of the DHI_REF tag', () => {
+		const hcl = `variable "DHI_REF" {\n  default = "dhi.io/node:26.13.1-alpine3.24-dev@sha256:${'a'.repeat(64)}"\n}\n`;
+		assert.equal(alpineDistro(hcl), 'alpine/3.24');
+	});
+
+	it('fails when the tag has no Alpine version', () => {
+		const hcl = `variable "DHI_REF" {\n  default = "dhi.io/node:26.13.1-dev@sha256:${'a'.repeat(64)}"\n}\n`;
+		assert.throws(() => alpineDistro(hcl), /no Alpine version/);
+	});
+});
+
+describe('scanProblem', () => {
+	const report = (family, packages) => ({
+		Metadata: family === undefined ? {} : { OS: { Family: family, Name: '3.24' } },
+		Results:
+			packages === undefined
+				? []
+				: [{ Packages: Array.from({ length: packages }, (_, i) => ({ Name: `p${i}` })) }],
+	});
+
+	it('accepts a scan that read the OS packages, also without a finding', () => {
+		assert.equal(scanProblem(report('alpine', 48)), null);
+	});
+
+	it('rejects a scan without an OS, as Trivy gives for the DHI Alpine os-release', () => {
+		assert.equal(scanProblem(report('none')), 'Trivy detected no OS');
+		assert.equal(scanProblem(report(undefined)), 'Trivy detected no OS');
+	});
+
+	it('rejects a scan that read no OS package', () => {
+		assert.equal(scanProblem(report('alpine', 0)), 'Trivy read no alpine package');
 	});
 });
 
@@ -585,7 +622,10 @@ describe('notPinnedReason', () => {
 			notPinnedReason({ status: 'unverified', error: 'no signatures found' }),
 			'failed the publisher check (no signatures found)',
 		);
-		assert.equal(notPinnedReason({ status: 'unverified', error: null }), 'failed the publisher check');
+		assert.equal(
+			notPinnedReason({ status: 'unverified', error: null }),
+			'failed the publisher check',
+		);
 		assert.equal(notPinnedReason({ status: 'no-publish-time' }), 'has no publish time');
 	});
 

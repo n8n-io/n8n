@@ -400,9 +400,37 @@ function resolveDigest(repository, tag) {
 	return digest;
 }
 
-/** Scans an image for fixable OS findings on one platform. */
-export function scan(ref, platform, workDir) {
-	const output = path.join(workDir, 'trivy.json');
+/**
+ * The Trivy `--distro` for an image whose OS Trivy does not detect. Since Node
+ * 26.13.1, the DHI Alpine images set `ID="dhi"` and `ID_LIKE="alpine"` in
+ * /etc/os-release, and Trivy reads only `ID`. Our Alpine images use the Alpine
+ * of DHI_REF: dhi.io/node:26.13.1-alpine3.24-dev -> alpine/3.24.
+ */
+export function alpineDistro(hcl) {
+	const version = /-alpine(\d+\.\d+)/.exec(readPin(hcl, 'DHI_REF').tag)?.[1];
+	if (!version) throw new Error('The DHI_REF tag has no Alpine version');
+	return `alpine/${version}`;
+}
+
+/**
+ * Why a Trivy report did not read the OS packages, or null. Trivy gives no
+ * error for an OS that it does not detect: it reads no package and reports no
+ * finding, the same as for a clean image.
+ */
+const osFamily = (report) => {
+	const family = report.Metadata?.OS?.Family;
+	return family && family !== 'none' ? family : null;
+};
+
+export function scanProblem(report) {
+	const family = osFamily(report);
+	if (!family) return 'Trivy detected no OS';
+	const packages = (report.Results ?? []).reduce((sum, r) => sum + (r.Packages?.length ?? 0), 0);
+	if (packages === 0) return `Trivy read no ${family} package`;
+	return null;
+}
+
+function trivy(ref, platform, output, extra = []) {
 	execFileSync(
 		'trivy',
 		[
@@ -418,6 +446,7 @@ export function scan(ref, platform, workDir) {
 			'os',
 			'--ignore-unfixed',
 			'--list-all-pkgs',
+			...extra,
 			'--format',
 			'json',
 			'--output',
@@ -426,7 +455,26 @@ export function scan(ref, platform, workDir) {
 		],
 		{ stdio: ['ignore', 'inherit', 'inherit'] },
 	);
-	return summarizeReport(JSON.parse(readFileSync(output, 'utf8')));
+	return JSON.parse(readFileSync(output, 'utf8'));
+}
+
+/**
+ * Scans an image for fixable OS findings on one platform. When Trivy detects
+ * no OS, the scan runs again as the Alpine of DHI_REF. A scan that still reads
+ * no OS package stops with an error, so that the run alerts instead of
+ * counting 0 findings.
+ */
+export function scan(ref, platform, workDir) {
+	const output = path.join(workDir, 'trivy.json');
+	let report = trivy(ref, platform, output);
+	if (!osFamily(report)) {
+		const distro = alpineDistro(readFileSync(BAKE_FILE, 'utf8'));
+		console.log(`Trivy detected no OS in ${ref} (${platform}). Scan again as ${distro}.`);
+		report = trivy(ref, platform, output, ['--distro', distro]);
+	}
+	const problem = scanProblem(report);
+	if (problem) throw new Error(`${problem} in ${ref} (${platform})`);
+	return summarizeReport(report);
 }
 
 const count = (findings) => {
@@ -528,7 +576,8 @@ async function findFallback(result, seen, pinnedDigest) {
 		checked.push({ digest: earlier, publisher });
 	}
 	const fallback = pickFallback(checked, Date.now());
-	if (fallback) console.log(`${result.source}: ${digest} is ${result.status}, try ${fallback.digest}`);
+	if (fallback)
+		console.log(`${result.source}: ${digest} is ${result.status}, try ${fallback.digest}`);
 	return fallback;
 }
 
