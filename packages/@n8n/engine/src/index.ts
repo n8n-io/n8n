@@ -96,6 +96,7 @@ export type { JsonObject, JsonValue } from './common';
 export {
 	compareByConcatenationOrder,
 	deriveLoops,
+	GraphValidationError,
 	isBatchStepConfig,
 	validateExecutableGraph,
 } from './graph';

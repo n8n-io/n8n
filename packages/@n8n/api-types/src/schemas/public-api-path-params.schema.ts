@@ -2,6 +2,7 @@ import '../openapi-extend';
 import validator from 'validator';
 import { z } from 'zod';
 
+import { executionLimitPolicyIdSchema } from './execution-limit-settings.schema';
 import { promotionDirectionSchema } from '../dto/promotions/promotion-environment.dto';
 
 /**
@@ -18,7 +19,7 @@ const stringIdParamSchema = (description: string) => z.string().openapi({ param:
 
 const NANOID_REGEX = /^[A-Za-z0-9]{16}$/;
 
-export const executionIdParamSchema = numericIdParamSchema('The ID of the execution.');
+export const executionIdParamSchema = numericIdParamSchema('The ID of the execution');
 
 export const workflowIdParamSchema = stringIdParamSchema('The ID of the workflow');
 export const agentIdParamSchema = stringIdParamSchema('The ID of the agent.');
@@ -95,3 +96,15 @@ export const credentialTypePolicyIdParamSchema = stringIdParamSchema(
 export const credentialTypePolicyScopeIdParamSchema = stringIdParamSchema(
 	'The ID of the credential type policy scope.',
 );
+export const executionLimitPolicyIdParamSchema = executionLimitPolicyIdSchema.openapi({
+	format: 'uuid',
+	param: { description: 'The ID of the execution limit policy.' },
+});
+export const executionLimitPolicyScopeParamSchema = z.enum(['newProjects']).openapi({
+	param: {
+		description: 'The scope of the policy. `newProjects` holds the policy of new team projects.',
+	},
+});
+export type ExecutionLimitPolicyAssignableScope = z.infer<
+	typeof executionLimitPolicyScopeParamSchema
+>;

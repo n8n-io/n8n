@@ -273,6 +273,7 @@ export class AgentChatController {
 			projectId,
 			req.user,
 			agentId,
+			req.ctx,
 		);
 
 		await this.chatRelay.relayQueuedMessage(res, async (send, abortSignal) => {
@@ -348,6 +349,8 @@ export class AgentChatController {
 				errorMode: 'forward',
 				onChunk,
 				onBudgetNotice: (notice) => send({ type: 'budget-notice', ...notice }),
+				onGuardrailNotice: (notice) =>
+					send({ type: 'guardrail-notice', outcome: 'approval-failed', ...notice }),
 				onExecutionStarted,
 			});
 			if (result.status === 'completed') {

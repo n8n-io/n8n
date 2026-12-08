@@ -84,10 +84,14 @@ export type TypedModelConfig = {
 	[P in ProviderId]: { id: `${P}/${string}` } & ProviderCredentials<P>;
 }[ProviderId];
 
+type ModelFetchOptions = {
+	/** Host-supplied wrapper for this model's outbound requests. */
+	wrapFetch?: (baseFetch: typeof fetch) => typeof fetch;
+};
+
 export type ModelConfig =
 	| string
-	| TypedModelConfig
-	| { id: string; [k: string]: unknown }
+	| ((TypedModelConfig | { id: string; [k: string]: unknown }) & ModelFetchOptions)
 	// eslint-disable-next-line @typescript-eslint/no-redundant-type-constituents -- LanguageModel is semantically distinct from string
 	| LanguageModel;
 
@@ -325,6 +329,11 @@ export interface ExecutionOptions {
 	onThreadTitle?: (update: ThreadTitleUpdate) => void | Promise<void>;
 	/** Thread allowances supplied for this execution. Not stored in checkpoints. */
 	approvalContext?: ToolApprovalContext;
+	/**
+	 * Opaque value from the host for this run. The runtime passes it unchanged to
+	 * tool handlers as `ToolContext.hostContext`. It is not stored in checkpoints.
+	 */
+	hostContext?: unknown;
 	onStepStart?: (event: GenerateTextStepStartEvent) => void | Promise<void>;
 	onStepEnd?: (event: GenerateTextStepEndEvent) => void | Promise<void>;
 	/**
@@ -416,6 +425,7 @@ export interface ToolResultEntry {
 	output: unknown;
 	transformed?: boolean;
 	canceled?: boolean;
+	error?: string;
 }
 
 export interface GenerateResult {

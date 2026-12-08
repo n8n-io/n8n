@@ -7,9 +7,12 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { DEBUG_PAYWALL_MODAL_KEY } from '@/features/execution/executions/executions.constants';
 import WorkflowExecutionsPreview from './WorkflowExecutionsPreview.vue';
-import { EnterpriseEditionFeature, VIEWS } from '@/app/constants';
+import { EnterpriseEditionFeature } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { WorkflowIdKey } from '@/app/constants/injectionKeys';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
+import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
+import { useCollaborationStore } from '@/features/collaboration/collaboration/collaboration.store';
 import { useWorkflowHistoryStore } from '@/features/workflows/workflowHistory/workflowHistory.store';
 import type { IWorkflowDb } from '@/Interface';
 import { createExecutionDataId, useExecutionDataStore } from '@/app/stores/executionData.store';
@@ -202,6 +205,55 @@ describe('WorkflowExecutionsPreview.vue', () => {
 			expect(router.currentRoute.value.path).toBe('/');
 		}
 	});
+
+	test.each([
+		{
+			state: 'archived',
+			isArchived: true,
+			branchReadOnly: false,
+			collaborationReadOnly: false,
+			reason: 'This workflow is archived. Unarchive it to make changes.',
+		},
+		{
+			state: 'on a protected instance',
+			isArchived: false,
+			branchReadOnly: true,
+			collaborationReadOnly: false,
+			reason: 'Workflows are read-only in protected instances.',
+		},
+		{
+			state: 'open for editing elsewhere',
+			isArchived: false,
+			branchReadOnly: false,
+			collaborationReadOnly: true,
+			reason: 'Someone is editing this workflow. Try again when they finish.',
+		},
+	])(
+		'disables the debug button when the workflow is $state',
+		async ({ isArchived, branchReadOnly, collaborationReadOnly, reason }) => {
+			const settingsStore = mockedStore(useSettingsStore);
+			settingsStore.settings.enterprise = {
+				...settingsStore.settings.enterprise,
+				[EnterpriseEditionFeature.DebugInEditor]: true,
+			} as FrontendSettings['enterprise'];
+			mockedStore(useWorkflowsListStore).getWorkflowById.mockReturnValue({
+				scopes: ['workflow:update'],
+				isArchived,
+			} as IWorkflowDb);
+			mockedStore(useSourceControlStore).preferences.branchReadOnly = branchReadOnly;
+			mockedStore(useCollaborationStore).shouldBeReadOnly = collaborationReadOnly;
+			await router.push('/');
+
+			const { getByTestId } = renderComponent({ props: { execution: executionData } });
+			await userEvent.click(getByTestId('execution-debug-button'));
+
+			expect(router.currentRoute.value.path).toBe('/');
+			expect(getByTestId('execution-debug-button')).toHaveAttribute('aria-disabled', 'true');
+			expect(getByTestId('execution-debug-button').closest('a')).toBeNull();
+			const tooltip = getByTestId('execution-debug-button').closest('[data-tooltip-content]');
+			expect(tooltip).toHaveAttribute('data-tooltip-content', reason);
+		},
+	);
 
 	it('disables the stop execution button when the user cannot update', () => {
 		const { getByTestId } = renderComponent({
@@ -692,7 +744,7 @@ describe('WorkflowExecutionsPreview.vue', () => {
 
 			expect(
 				getByTestId('execution-debug-button')
-					.closest('[data-tooltip-content]')
+					.closest('[data-tooltip-disabled]')
 					?.getAttribute('data-tooltip-disabled'),
 			).toBe('true');
 

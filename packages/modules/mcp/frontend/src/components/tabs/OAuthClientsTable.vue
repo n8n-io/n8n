@@ -2,17 +2,10 @@
 import { useI18n } from '@n8n/i18n';
 import type { BaseTextKey } from '@n8n/i18n';
 import type { OAuthClientResponseDto } from '@n8n/api-types';
-import {
-	N8nButton,
-	N8nDataTableServer,
-	N8nIcon,
-	N8nInput,
-	N8nLoading,
-	N8nTabs,
-	N8nText,
-	N8nTimeAgo,
-} from '@n8n/design-system';
-import type { IUser, TabOptions, TableHeader } from '@n8n/design-system';
+import { N8nButton, N8nIcon, N8nInput, N8nTabs, N8nText, N8nTimeAgo } from '@n8n/design-system';
+import { N8nDataTableServer, N8nLoading } from '@n8n/design-system/legacy';
+import type { IUser, TabOptions } from '@n8n/design-system';
+import type { TableHeader } from '@n8n/design-system/legacy';
 import { computed, ref } from 'vue';
 import debounce from 'lodash/debounce';
 import { useMCPStore } from '../../mcp.store';
@@ -190,6 +183,15 @@ const tableHeaders = computed<Array<TableHeader<OAuthClientResponseDto>>>(() => 
 		},
 	},
 	{
+		title: i18n.baseText('settings.mcp.oAuthClients.table.lastUsed'),
+		key: 'lastUsedAt',
+		width: 150,
+		disableSort: true,
+		value() {
+			return;
+		},
+	},
+	{
 		title: '',
 		key: 'actions',
 		align: 'end',
@@ -334,6 +336,22 @@ function onRevoke(item: OAuthClientResponseDto) {
 							capitalize
 							:locale="rootStore.defaultLocale"
 						/>
+					</N8nText>
+				</template>
+				<template #[`item.lastUsedAt`]="{ item }">
+					<N8nText
+						data-test-id="mcp-client-last-used"
+						:color="item.lastUsedAt ? 'text-base' : 'text-light'"
+					>
+						<N8nTimeAgo
+							v-if="item.lastUsedAt"
+							:date="item.lastUsedAt"
+							capitalize
+							:locale="rootStore.defaultLocale"
+						/>
+						<template v-else>
+							{{ i18n.baseText('settings.mcp.oAuthClients.lastUsed.never') }}
+						</template>
 					</N8nText>
 				</template>
 				<template #[`item.actions`]="{ item }">

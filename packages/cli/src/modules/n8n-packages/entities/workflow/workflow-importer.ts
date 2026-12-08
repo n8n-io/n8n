@@ -3,6 +3,8 @@ import { Service } from '@n8n/di';
 
 import { ForbiddenError } from '@n8n/errors';
 import { PROJECT_ROOT } from 'n8n-workflow';
+
+import { ProjectService } from '@/services/project.service.ee';
 import {
 	WorkflowCreationService,
 	type WorkflowCreateBatchContext,
@@ -30,6 +32,7 @@ import type {
 	WorkflowImportPlan,
 	WorkflowPlanItem,
 	WorkflowImportDecision,
+	WorkflowWriteForbidden,
 } from './workflow-import.types';
 import { decidePlannedPublishingAction } from './workflow-publishing-policy';
 import { LayoutConflictPolicy } from '../../n8n-packages.types';
@@ -61,6 +64,7 @@ export class WorkflowImporter {
 		private readonly workflowCreationService: WorkflowCreationService,
 		private readonly workflowService: WorkflowService,
 		private readonly workflowFinderService: WorkflowFinderService,
+		private readonly projectService: ProjectService,
 	) {}
 
 	async plan(
@@ -70,7 +74,13 @@ export class WorkflowImporter {
 		{
 			checkRootPlacement,
 			layoutConflictPolicy,
-		}: { checkRootPlacement: boolean; layoutConflictPolicy?: LayoutConflictPolicy },
+			projectPendingCreation = false,
+		}: {
+			checkRootPlacement: boolean;
+			layoutConflictPolicy?: LayoutConflictPolicy;
+			/** The import creates the project, and its creator becomes project admin. */
+			projectPendingCreation?: boolean;
+		},
 	): Promise<WorkflowImportPlan> {
 		const { matches: existingBySourceWorkflowId, lineageConflicts } =
 			await this.workflowImportMatchService.findBySourceWorkflowIds(
@@ -146,9 +156,16 @@ export class WorkflowImporter {
 			}
 		}
 
-		const [idConflicts, archiveForbidden] = await Promise.all([
+		const blockedIds = new Set(conflicts.map(({ sourceWorkflowId }) => sourceWorkflowId));
+		const [idConflicts, archiveForbidden, writeForbidden] = await Promise.all([
 			this.collectIdConflicts(sourceCreateIds),
 			this.collectArchiveForbidden(context, archiveTransitionItems),
+			projectPendingCreation
+				? []
+				: this.collectWriteForbidden(
+						context,
+						items.filter(({ sourceWorkflowId }) => !blockedIds.has(sourceWorkflowId)),
+					),
 		]);
 
 		return {
@@ -158,7 +175,54 @@ export class WorkflowImporter {
 			idConflicts,
 			folderConflicts,
 			archiveForbidden,
+			writeForbidden,
 		};
+	}
+
+	/**
+	 * The workflow writes check `workflow:create` and `workflow:update` only when they run, after
+	 * the import has written tags, folders, credentials and data tables. Report the misses at plan
+	 * time, so a preview shows them and the import writes nothing.
+	 */
+	private async collectWriteForbidden(
+		context: ImportContext,
+		items: WorkflowPlanItem[],
+	): Promise<WorkflowWriteForbidden[]> {
+		const creates = items.filter((item) => item.action === 'create');
+		const updates = items.filter((item) => item.action === 'update');
+
+		const [canCreate, canUpdate] = await Promise.all([
+			creates.length === 0 ||
+				this.projectService.getProjectWithScope(context.user, context.projectId, [
+					'workflow:create',
+				]),
+			this.workflowFinderService.findWorkflowIdsWithScopeForUser(
+				updates.map(({ existing }) => existing.id),
+				context.user,
+				['workflow:update'],
+			),
+		]);
+
+		const { projectId } = context;
+		return [
+			...(canCreate
+				? []
+				: creates.map(({ sourceWorkflowId, entity }) => ({
+						sourceWorkflowId,
+						name: entity.name,
+						projectId,
+						action: 'create' as const,
+					}))),
+			...updates
+				.filter(({ existing }) => !canUpdate.has(existing.id))
+				.map(({ sourceWorkflowId, existing }) => ({
+					sourceWorkflowId,
+					existingWorkflowId: existing.id,
+					name: existing.name,
+					projectId,
+					action: 'update' as const,
+				})),
+		];
 	}
 
 	/**
@@ -243,6 +307,7 @@ export class WorkflowImporter {
 						}),
 						createItems.map(({ entity }) => entity),
 						resolvedBindings.credentials,
+						unresolvedCredentialIds(context),
 					);
 
 		const outcomes: PersistedWorkflowOutcome[] = [];
@@ -285,7 +350,7 @@ export class WorkflowImporter {
 			item.tagIds && [...new Set(item.tagIds)].filter((id) => !context.droppedTagIds.has(id));
 
 		if (item.action === 'create') {
-			const entity = prepareEntityForPersist(item.entity, bindings, item.decidedId);
+			const entity = prepareEntityForPersist(item.entity, bindings, context, item.decidedId);
 			return await this.workflowCreationService.createWorkflow(
 				context.user,
 				entity,
@@ -302,7 +367,8 @@ export class WorkflowImporter {
 			);
 		}
 
-		const entity = prepareEntityForPersist(item.entity, bindings);
+		const entity = prepareEntityForPersist(item.entity, bindings, context);
+		const allowMissingCredentialIds = unresolvedCredentialIds(context);
 
 		const updated = await this.workflowService.update(
 			context.user,
@@ -320,6 +386,7 @@ export class WorkflowImporter {
 				// unpublished until the package-wide sweep, so the write-time check on that
 				// reference cannot apply here.
 				allowUnresolvedErrorWorkflow: true,
+				...(allowMissingCredentialIds ? { allowMissingCredentialIds } : {}),
 				...(tagIds !== undefined ? { tagIds } : {}),
 			},
 			context.ctx,
@@ -384,6 +451,7 @@ export function collectPlannedWorkflowBindings(items: WorkflowPlanItem[]): Impor
 function prepareEntityForPersist(
 	source: WorkflowEntity,
 	bindings: PackageImportBindings,
+	{ unresolvedCredentials }: Pick<WorkflowImportContext, 'unresolvedCredentials'>,
 	decidedId?: string,
 ): WorkflowEntity {
 	const entity = Object.assign(new WorkflowEntity(), source, {
@@ -391,21 +459,38 @@ function prepareEntityForPersist(
 		...(source.settings ? { settings: structuredClone(source.settings) } : {}),
 		...(decidedId !== undefined ? { id: decidedId } : {}),
 	});
-	applyCredentialBindingsInPlace(entity, bindings.credentials);
+	applyCredentialBindingsInPlace(entity, bindings.credentials, unresolvedCredentials);
 	for (const reference of workflowReferences) reference.apply(entity, bindings);
 	return entity;
 }
 
-/** Mutates node credential ids on `entity` using the resolved import binding map. */
+function unresolvedCredentialIds({
+	unresolvedCredentials,
+}: Pick<WorkflowImportContext, 'unresolvedCredentials'>): ReadonlySet<string> | undefined {
+	return unresolvedCredentials && new Set(unresolvedCredentials.keys());
+}
+
+/**
+ * Mutates node credential ids on `entity` using the resolved import binding map. A package
+ * workflow holds no credential name, and a reference that stays unresolved has no credential to
+ * read the name from, so it takes the name of its requirement row.
+ */
 function applyCredentialBindingsInPlace(
 	entity: WorkflowEntity,
 	credentialBindings: ImportBindingMap,
+	unresolvedCredentials: ReadonlyMap<string, string | undefined> = new Map(),
 ): void {
 	visitWorkflowCredentials(entity.nodes, (_credentialType, details) => {
 		if (!details.id) return false;
 
 		const targetId = credentialBindings.get(details.id);
-		if (!targetId || targetId === details.id) return false;
+		if (!targetId) {
+			const name = unresolvedCredentials.get(details.id);
+			if (name === undefined) return false;
+			details.name = name;
+			return true;
+		}
+		if (targetId === details.id) return false;
 
 		details.id = targetId;
 		return true;

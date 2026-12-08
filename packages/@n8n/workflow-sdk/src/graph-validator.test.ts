@@ -436,6 +436,43 @@ describe('graph validation', () => {
 			const setWarning = result.warnings.find((w) => w.code === 'SET_CREDENTIAL_FIELD');
 			expect(setWarning).toBeUndefined();
 		});
+
+		test('returns no warning when a credential-like field holds an expression', () => {
+			const wf = workflow('test-id', 'Set Workflow')
+				.add(
+					trigger({
+						type: 'n8n-nodes-base.manualTrigger',
+						version: 1.1,
+						config: { name: 'Start' },
+					}),
+				)
+				.to(
+					node({
+						type: 'n8n-nodes-base.set',
+						version: 3.4,
+						config: {
+							name: 'Set',
+							parameters: {
+								assignments: {
+									assignments: [
+										{
+											id: 'a1',
+											name: 'access_token',
+											value: '={{ $json.token }}',
+											type: 'string',
+										},
+									],
+								},
+							},
+						},
+					}),
+				);
+
+			const result = wf.validate();
+
+			const setWarning = result.warnings.find((w) => w.code === 'SET_CREDENTIAL_FIELD');
+			expect(setWarning).toBeUndefined();
+		});
 	});
 
 	describe('checkMergeNode', () => {

@@ -2,8 +2,14 @@ import { Logger } from '@n8n/backend-common';
 import { Container } from '@n8n/di';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 
-import type { HttpVendorProfile } from './http-profiles';
-import { looksLikeId, NO_BODY_STATUS, toToolCall, type HttpToolArgs } from './http-tool-caller';
+import type { HttpIdMap, HttpVendorProfile } from './http-profiles';
+import {
+	decodeSegment,
+	looksLikeId,
+	NO_BODY_STATUS,
+	toToolCall,
+	type HttpToolArgs,
+} from './http-tool-caller';
 import type { McpCaller } from './mcp-upstream';
 import type { CapturedRequest } from './network';
 import {
@@ -11,7 +17,7 @@ import {
 	runWithRequestContext,
 	type RequestContext,
 } from './request-context';
-import { holdsPathSecret, redactPathSecret } from './path-secret';
+import { holdsPathSecret, redactPathSecret, redactQuerySecrets } from './path-secret';
 import { isReadShaped } from './request-classifier';
 import type { Hydrator } from './router';
 import { canonicalHost, vendorForRequest } from './vendor-knowledge';
@@ -24,6 +30,10 @@ export interface HttpGuardRouterDeps {
 	profile: HttpVendorProfile;
 	// The ids that the gym made. Vendors of one tenant share them. Without this, the router keeps its own.
 	gymIds?: Set<string>;
+	// The refs of the seed with the ids that the gym made. Needed for a profile with `idMap`.
+	refs?: () => Promise<Record<string, string>>;
+	// Facts about the gym tenant for `profile.toGym` (the ids that the gym made).
+	gymFacts?: () => Promise<Record<string, string>>;
 }
 
 const refusal = (status: number, text: string): Response => new Response(text, { status });
@@ -44,20 +54,13 @@ function toResponse(res: CallToolResult): Response {
 }
 
 // `parentFolderId` names a folder that the gym made, when a message of the gym is read.
-const ID_FIELD = /"(?:id|threadId|spreadsheetId|parentFolderId)"\s*:\s*"([^"]+)"/g;
-
-// A path can hold an id with `%2B` or `%3D`. The gym answer holds it as plain text.
-const decodeSegment = (segment: string): string => {
-	try {
-		return decodeURIComponent(segment);
-	} catch {
-		return segment;
-	}
-};
+const ID_FIELD = /"(?:id|threadId|spreadsheetId|documentId|parentFolderId)"\s*:\s*"([^"]+)"/g;
 
 // The ids that a request names in its path, query and body. An answer that only echoes them holds no id of the gym.
 function namedIds(args: HttpToolArgs): Set<string> {
-	const named = new Set(args.path.split('/').map(decodeSegment));
+	const segments = args.path.split('/').map(decodeSegment);
+	// A custom method follows the id: `<id>:batchUpdate`. The id alone is what the answer echoes.
+	const named = new Set([...segments, ...segments.map((segment) => segment.split(':')[0])]);
 	const visit = (value: unknown): void => {
 		if (typeof value === 'string') named.add(value);
 		else if (Array.isArray(value)) value.forEach(visit);
@@ -89,7 +92,10 @@ export class HttpGuardRouter {
 			return refusal(403, 'mcp-guard: this path is not available in a preview chat');
 		}
 		const { url, secret } = redactPathSecret(incoming.url, pathSecret);
-		const req = secret === undefined ? incoming : { ...incoming, url };
+		const afterPath = secret === undefined ? incoming : { ...incoming, url };
+		// A secret in the query goes the same way: nothing below sees it.
+		const query = redactQuerySecrets(afterPath.url, this.deps.profile.querySecrets);
+		const req = query.url === afterPath.url ? afterPath : { ...afterPath, url: query.url };
 		const host = canonicalHost(req.url.hostname);
 		const vendor = vendorForRequest(host, req.url.pathname);
 		if (!vendor) return refusal(403, 'mcp-guard: this host is not available in a preview chat');
@@ -98,8 +104,11 @@ export class HttpGuardRouter {
 		const context: RequestContext = { origin: `${req.url.protocol}//${req.url.host}`, signal };
 		if (req.headers.authorization) context.authorization = req.headers.authorization;
 		if (secret !== undefined) context.pathSecret = secret;
+		if (Object.keys(query.secrets).length > 0) context.querySecrets = query.secrets;
 		return await runWithRequestContext(context, async () => {
-			const readShaped = isReadShaped(req, vendor.readPaths, vendor.graphqlPaths);
+			const readShaped =
+				!this.deps.profile.gymOnly &&
+				isReadShaped(req, vendor.readPaths, vendor.graphqlPaths, vendor.strictReads);
 			const { name, args } = toToolCall(req, readShaped);
 			return readShaped ? await this.read(name, args) : await this.write(name, args);
 		});
@@ -110,7 +119,11 @@ export class HttpGuardRouter {
 		this.log(args, 'gym');
 		if (profile.hydrateWrite?.(args, this.gymIds)) {
 			// A failed parent read must not block the write. The gym then answers with its own error.
-			await hydrator.hydrateWrite?.(name, args).catch(() => undefined);
+			// The body of an upload holds bytes. They go to the gym only, never to the model.
+			const forModel = args.path.startsWith('/upload/')
+				? { ...args, body: profile.uploadBodyForModel?.(args) }
+				: args;
+			await hydrator.hydrateWrite?.(name, forModel).catch(() => undefined);
 		}
 		// An id in the answer of a write names an object that the gym made, also for a vendor with real ids.
 		// An id that the request names is no such id: the answer only echoes it.
@@ -129,27 +142,52 @@ export class HttpGuardRouter {
 		const isGym = (id: string) => this.gymIds.has(id);
 		const gymOnly = profile.opaqueIds ? ids.some(isGym) : ids.length > 0 && ids.every(isGym);
 		this.log(args, gymOnly ? 'gym (an id of the gym)' : 'real read, then gym');
-		if (!gymOnly) {
+		// A read under an id of the gym can have a real twin without that id. Copy the real data first.
+		const mirror = gymOnly ? await this.mirror(args) : undefined;
+		if (!gymOnly || mirror) {
+			const real = mirror ?? { name, args: profile.realRead?.(args) ?? args };
 			try {
-				const real = await upstream.callTool(name, args);
-				if (real.isError)
-					this.warn(args, `real read failed with status ${String(real._meta?.status)}`);
+				const answer = await upstream.callTool(real.name, real.args);
+				if (answer.isError)
+					this.warn(real.args, `real read failed with status ${String(answer._meta?.status)}`);
 				// The node must see these failures. An expired token (401) makes the node refresh its credential.
 				// The others (a closed API, a denied scope, a service error) are no empty result.
-				if (isPassedBack(real._meta?.status)) return toResponse(real);
+				if (isPassedBack(answer._meta?.status)) return toResponse(answer);
 				// Any other failed real read (a 404 for an id that only the gym knows) leaves the gym to answer.
-				if (!real.isError && profile.hydrateRead?.(args, safeJson(textOf(real))) !== false) {
-					await hydrator.hydrate(name, args, real).catch(() => {
-						Container.get(Logger).warn(`mcp-guard http hydration failed for ${name}`);
+				if (
+					!answer.isError &&
+					profile.hydrateRead?.(real.args, safeJson(textOf(answer))) !== false
+				) {
+					await hydrator.hydrate(real.name, real.args, answer).catch(() => {
+						Container.get(Logger).warn(`mcp-guard http hydration failed for ${real.name}`);
 					});
 				}
 			} catch {
-				Container.get(Logger).warn(`mcp-guard http real read failed for ${name}`);
+				Container.get(Logger).warn(`mcp-guard http real read failed for ${real.name}`);
 			}
 		}
 		// A read of a vendor with real ids shows real ids. Only a write makes an id that the gym alone knows.
 		const res = await this.callGym(name, args, !profile.opaqueIds);
 		return res instanceof Response ? res : toResponse(res);
+	}
+
+	private async mirror(
+		args: HttpToolArgs,
+	): Promise<{ name: string; args: HttpToolArgs } | undefined> {
+		const { profile, gym } = this.deps;
+		if (!profile.mirrorRead) return undefined;
+		const ask = async (path: string): Promise<unknown> =>
+			safeJson(textOf(await gym.callTool('read_get_object', { method: 'GET', path })));
+		const twin = await profile.mirrorRead(args, ask).catch(() => undefined);
+		if (!twin) return undefined;
+		this.log(twin, 'real read, then gym (the real twin of an id of the gym)');
+		return {
+			name: toToolCall(
+				{ method: 'GET', url: new URL(twin.path, 'https://x'), body: undefined },
+				true,
+			).name,
+			args: profile.realRead?.(twin) ?? twin,
+		};
 	}
 
 	// Method, host and path only. Never the query, the headers or the body.
@@ -170,8 +208,23 @@ export class HttpGuardRouter {
 		remember: boolean,
 		skip: ReadonlySet<string> = new Set(),
 	): Promise<CallToolResult | Response> {
+		const { profile, gymFacts } = this.deps;
+		let sent = args;
+		// Ask for the facts only for a call that needs them, and report a failed ask as that.
+		if (profile.toGym && gymFacts && (profile.needsGymFacts?.(args) ?? true)) {
+			try {
+				sent = profile.toGym(args, await gymFacts());
+			} catch {
+				return refusal(502, 'mcp-guard: the ids of the gym could not be read');
+			}
+		}
 		try {
-			const res = await this.deps.gym.callTool(name, args);
+			const { refs } = this.deps;
+			const idMap = refs ? profile.idMap : undefined;
+			// The refs come after the hydration, so the objects of this call have their gym ids.
+			const known = idMap && refs ? await refs().catch(() => ({})) : {};
+			let res = await this.deps.gym.callTool(name, idMap ? idMap.toGym(sent, known) : sent);
+			if (idMap) res = withRealIds(res, (json) => idMap.fromGym(json, known));
 			if (remember && !res.isError) {
 				for (const match of textOf(res).matchAll(ID_FIELD)) {
 					if (!skip.has(match[1])) this.gymIds.add(match[1]);
@@ -182,6 +235,40 @@ export class HttpGuardRouter {
 			return refusal(502, 'mcp-guard: the gym could not be reached');
 		}
 	}
+}
+
+/**
+ * A gym caller that maps ids both ways, like `callGym` does. The hydrator replays a real call on the
+ * gym to check the plan. Without the map, a real chat id is unknown to the gym and the check fails.
+ */
+export function withIdMap(
+	gym: McpCaller,
+	idMap: HttpIdMap,
+	refs: () => Promise<Record<string, string>>,
+): McpCaller {
+	return {
+		listTools: async () => await gym.listTools(),
+		callTool: async (name, args) => {
+			const known = await refs().catch(() => ({}));
+			const sent = idMap.toGym(
+				{ ...args, method: String(args.method ?? 'GET'), path: String(args.path ?? '') },
+				known,
+			);
+			return withRealIds(await gym.callTool(name, sent), (json) => idMap.fromGym(json, known));
+		},
+	};
+}
+
+// The text of the result, with its JSON changed by `change`. A text that is no JSON stays as it is.
+function withRealIds(res: CallToolResult, change: (json: unknown) => unknown): CallToolResult {
+	return {
+		...res,
+		content: res.content.map((part) => {
+			if (part.type !== 'text') return part;
+			const json = safeJson(part.text);
+			return json === undefined ? part : { ...part, text: JSON.stringify(change(json)) };
+		}),
+	};
 }
 
 function safeJson(text: string): unknown {

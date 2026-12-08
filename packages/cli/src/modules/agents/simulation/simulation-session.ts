@@ -29,6 +29,7 @@ import { nodeSimulationGap } from './non-http-node-types';
 import { redactOutboundRequest } from './outbound-redaction';
 import { TestRunCredentialsHelper } from './test-run-credentials-helper';
 import { classifyBuiltToolAction, classifyHttpMethod } from './tool-action-classifier';
+import type { ToolActionMode } from './tool-action-classifier';
 import type {
 	OutboundRequest,
 	SimulatedReply,
@@ -130,6 +131,7 @@ interface ActiveToolCall {
 	sources: ReplySource[];
 	/** Only known values, so nothing large a backend sends is kept until the call ends. */
 	evidence: Set<ToolCallEvidence>;
+	actionMode: ToolActionMode;
 	blocked?: ToolCallSimulation;
 	readThrough?: boolean;
 }
@@ -183,6 +185,9 @@ export class SimulationSession {
 
 	private readonly decisions = new Map<string, ToolCallSimulation>();
 
+	/** Calls of built-in local tools, kept apart so a call with no decision is never taken for one. */
+	private readonly localCalls = new Set<string>();
+
 	private readonly heldActions = new Map<string, HeldActionDescriptor>();
 
 	private readonly committingActions = new Set<string>();
@@ -229,6 +234,19 @@ export class SimulationSession {
 		const decision = this.decisions.get(toolCallId);
 		this.decisions.delete(toolCallId);
 		return decision;
+	}
+
+	private recordLocalCall(toolCallId: string): void {
+		this.localCalls.add(toolCallId);
+		if (this.localCalls.size > MAX_PENDING_DECISIONS) {
+			const oldest = this.localCalls.values().next().value;
+			if (oldest !== undefined) this.localCalls.delete(oldest);
+		}
+	}
+
+	/** True once for a call of a built-in local tool that this session let run. */
+	takeLocalCall(toolCallId: string): boolean {
+		return this.localCalls.delete(toolCallId);
 	}
 
 	private recordHeldAction(action: HeldActionDescriptor): void {
@@ -299,7 +317,10 @@ export class SimulationSession {
 
 	readonly interceptor: ToolCallInterceptor = async ({ tool, toolCallId, input }, run) => {
 		const classification = classifyTool(tool);
-		if (classification.type === 'local') return await run();
+		if (classification.type === 'local') {
+			this.recordLocalCall(toolCallId);
+			return await run();
+		}
 
 		const preflight = this.preflight(classification);
 		if (preflight) {
@@ -313,6 +334,7 @@ export class SimulationSession {
 			toolName: tool.name,
 			sources: [],
 			evidence: new Set(),
+			actionMode,
 			readThrough: this.allowReadThrough && actionMode === 'read_through',
 		};
 		let output: unknown;
@@ -327,6 +349,8 @@ export class SimulationSession {
 				this.recordDecision(toolCallId, active.blocked);
 				throw new SimulationBlockedError(active.blocked);
 			}
+			// A failed call has no held action to run later, so it must not show as held.
+			active.evidence.delete('world_write');
 			const decision = foldSources(active.sources, active.evidence);
 			if (decision) this.recordDecision(toolCallId, decision);
 			throw error;
@@ -404,6 +428,7 @@ export class SimulationSession {
 					await this.world.handleRequest(request, {
 						toolCallId: active?.toolCallId,
 						toolName: active?.toolName ?? 'unknown',
+						...(active ? { actionMode: active.actionMode } : {}),
 						...(nodeType ? { nodeType } : {}),
 						...(signal ? { signal } : {}),
 					}),
@@ -509,7 +534,7 @@ export class SimulationSession {
 			const payload = typeof reply.body === 'string' ? reply.body : JSON.stringify(reply.body);
 			return new Response(NULL_BODY_STATUSES.has(reply.status) ? null : payload, {
 				status: reply.status,
-				headers: { 'content-type': 'application/json', ...(reply.headers ?? {}) },
+				headers: responseHeaders(reply.headers),
 			});
 		};
 	}
@@ -614,6 +639,16 @@ function stringHeaders(headers: IHttpRequestOptions['headers']): Record<string, 
 		else if (typeof value === 'number' || typeof value === 'boolean') result[name] = `${value}`;
 		else if (Array.isArray(value))
 			result[name] = value.filter((part) => typeof part === 'string').join(', ');
+	}
+	return result;
+}
+
+/** Appends each value of a list, so `set-cookie` stays one header for each cookie. */
+function responseHeaders(headers: Record<string, string | string[]> = {}): Headers {
+	const result = new Headers({ 'content-type': 'application/json' });
+	for (const [name, value] of Object.entries(headers)) {
+		result.delete(name);
+		for (const item of Array.isArray(value) ? value : [value]) result.append(name, item);
 	}
 	return result;
 }

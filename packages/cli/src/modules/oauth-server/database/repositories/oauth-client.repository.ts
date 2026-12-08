@@ -1,6 +1,6 @@
 import { BaseRepository, type OperationContext, TransactionRunner } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { DataSource, type EntityManager, In, LessThan } from '@n8n/typeorm';
+import { DataSource, type EntityManager, In, IsNull, LessThan } from '@n8n/typeorm';
 
 import { OAuthClient } from '../entities/oauth-client.entity';
 import { UserConsent } from '../entities/oauth-user-consent.entity';
@@ -48,8 +48,13 @@ export class OAuthClientRepository {
 		await this.table.managerFor(ctx).insert(OAuthClient, client);
 	}
 
+	/**
+	 * Counts the registered clients. A client of a service account is not counted.
+	 */
 	async countRegistered(ctx: OperationContext): Promise<number> {
-		return await this.table.managerFor(ctx).countBy(OAuthClient, { isFirstParty: false });
+		return await this.table
+			.managerFor(ctx)
+			.countBy(OAuthClient, { isFirstParty: false, serviceAccountId: IsNull() });
 	}
 
 	/**
@@ -62,6 +67,7 @@ export class OAuthClientRepository {
 		return await manager
 			.createQueryBuilder(OAuthClient, 'client')
 			.where('client.isFirstParty = :isFirstParty', { isFirstParty: false })
+			.andWhere('client.serviceAccountId IS NULL')
 			.andWhere(`(client.createdAt >= :cutoff OR client.id IN ${consentedClientIds(manager)})`, {
 				cutoff,
 			})
@@ -79,7 +85,7 @@ export class OAuthClientRepository {
 			.createQueryBuilder()
 			.delete()
 			.from(OAuthClient)
-			.where({ isFirstParty: false, createdAt: LessThan(cutoff) })
+			.where({ isFirstParty: false, serviceAccountId: IsNull(), createdAt: LessThan(cutoff) })
 			.andWhere(`id NOT IN ${consentedClientIds(manager)}`)
 			.execute();
 		return result.affected ?? 0;
@@ -107,7 +113,7 @@ export class OAuthClientRepository {
 	): Promise<Array<Pick<OAuthClient, 'id' | 'name'>>> {
 		return await this.table.managerFor(ctx).find(OAuthClient, {
 			select: { id: true, name: true },
-			where: { isFirstParty: false },
+			where: { isFirstParty: false, serviceAccountId: IsNull() },
 		});
 	}
 
@@ -121,7 +127,7 @@ export class OAuthClientRepository {
 			.delete()
 			.from(OAuthClient)
 			.where(
-				`id = :clientId AND NOT EXISTS (SELECT 1 FROM ${consentsTable} WHERE "clientId" = :clientId)`,
+				`id = :clientId AND "serviceAccountId" IS NULL AND NOT EXISTS (SELECT 1 FROM ${consentsTable} WHERE "clientId" = :clientId)`,
 				{ clientId },
 			)
 			.execute();

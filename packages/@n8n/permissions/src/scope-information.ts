@@ -54,6 +54,10 @@ export const scopeInformation: Partial<Record<Scope, ScopeInformation>> = {
 		displayName: 'Connect to MCP server',
 		description: 'Connect an AI client to custom MCP servers of a project.',
 	},
+	'mcpServer:manage': {
+		displayName: 'Manage MCP servers',
+		description: 'Enable or disable custom MCP servers for the instance.',
+	},
 	'aiPreference:read': {
 		displayName: 'Read AI Preferences',
 		description:
@@ -250,7 +254,7 @@ export const scopeInformation: Partial<Record<Scope, ScopeInformation>> = {
 	'promotions:manageEnvironments': {
 		displayName: 'Manage promotion environments',
 		description:
-			'Allows creating, updating and deleting promotion environments, connecting this instance to them, and adding and removing their projects.',
+			'Allows creating, updating and deleting promotion environments, connecting this instance to them, and adding and removing their projects. Adding a project to a Promote environment can commit the removal of the project to the repository of the instance Promote environment.',
 	},
 	'promotions:readEnvironments': {
 		displayName: 'Read promotion environments',

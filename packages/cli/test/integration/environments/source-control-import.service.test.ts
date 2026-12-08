@@ -1,5 +1,6 @@
 import type { SourceControlledFile } from '@n8n/api-types';
-import { ModuleRegistry } from '@n8n/backend-common';
+import { LicenseState, ModuleRegistry } from '@n8n/backend-common';
+import { ProjectMutationHooksProxy } from '@n8n/backend-services';
 import {
 	createTeamProject,
 	getPersonalProject,
@@ -31,6 +32,7 @@ import {
 import {
 	FolderRepository,
 	PersonRepository,
+	ProjectRelationRepository,
 	ProjectRepository,
 	SharedCredentialsRepository,
 	SharedWorkflowRepository,
@@ -43,7 +45,7 @@ import * as fastGlob from 'fast-glob';
 import { Cipher } from 'n8n-core';
 import type { InstanceSettings } from 'n8n-core';
 import * as utils from 'n8n-workflow';
-import type { INodeType } from 'n8n-workflow';
+import { NodeConnectionTypes, type INode, type INodeType } from 'n8n-workflow';
 import { nanoid } from 'nanoid';
 import { readFile } from 'node:fs/promises';
 import type { Mock, Mocked } from 'vitest';
@@ -61,14 +63,20 @@ import { WorkflowIndexService } from '@/modules/workflow-index/workflow-index.se
 import type { NodeTypes } from '@/node-types';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
+import { ProjectService } from '@/services/project.service.ee';
 import { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
+import { WorkflowPublicationNotifier } from '@/workflows/publication/workflow-publication-notifier';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import { WorkflowHistoryService } from '@/workflows/workflow-history/workflow-history.service';
+import { WorkflowService } from '@/workflows/workflow.service';
 import { createAgent } from '@test-integration/db/agents';
 import { createFolder } from '@test-integration/db/folders';
 import { assignTagToWorkflow, createTag } from '@test-integration/db/tags';
 import { createVariable } from '@test-integration/db/variables';
+import { LicenseMocker } from '@test-integration/license';
 import { retryUntil } from '@test-integration/retry-until';
+import { initNodeTypes } from '@test-integration/utils';
+import { loadNodesFromDist } from '@test-integration/utils/node-types-data';
 
 import {
 	createCredentials,
@@ -107,11 +115,18 @@ describe('SourceControlImportService', () => {
 	let mockPolicyEnforcementService: Mocked<PolicyEnforcementService>;
 
 	const cipher = mockInstance(Cipher);
+	// Keep the publication outbox from draining in the background after a test publishes.
+	mockInstance(WorkflowPublicationNotifier);
 	const mockFileData = new Map<string, string>();
 
 	beforeAll(async () => {
 		await testModules.loadModules(['agents']);
 		await testDb.init();
+
+		const licenseMocker = new LicenseMocker();
+		licenseMocker.mockLicenseState(Container.get(LicenseState));
+		licenseMocker.setDefaults({ quotas: { 'quota:maxTeamProjects': -1 } });
+		licenseMocker.reset();
 
 		credentialsRepository = Container.get(CredentialsRepository);
 		projectRepository = Container.get(ProjectRepository);
@@ -138,7 +153,10 @@ describe('SourceControlImportService', () => {
 		service = createService(mock());
 	});
 
-	const createService = (credentialsService: CredentialsService) => {
+	const createService = (
+		credentialsService: CredentialsService,
+		workflowService: WorkflowService = mock(),
+	) => {
 		const nodeTypes = mock<NodeTypes>();
 		nodeTypes.getByNameAndVersion.mockImplementation((type) =>
 			Object.assign(mock<INodeType>(), {
@@ -163,7 +181,7 @@ describe('SourceControlImportService', () => {
 			variablesRepository,
 			workflowRepository,
 			workflowTagMappingRepository,
-			mock(),
+			workflowService,
 			credentialsService,
 			mock(),
 			folderRepository,
@@ -189,6 +207,7 @@ describe('SourceControlImportService', () => {
 			),
 			Container.get(WorkflowIndexService),
 			Container.get(ModuleRegistry),
+			Container.get(ProjectService),
 		);
 	};
 
@@ -1719,6 +1738,10 @@ describe('SourceControlImportService', () => {
 			vi.spyOn(utils, 'jsonParse').mockReturnValue(stub);
 
 			cipher.encryptV2.mockResolvedValue('some-encrypted-data');
+			const afterTeamProjectCreated = vi.spyOn(
+				Container.get(ProjectMutationHooksProxy),
+				'afterTeamProjectCreated',
+			);
 
 			{
 				const project = await projectRepository.findOne({
@@ -1752,6 +1775,19 @@ describe('SourceControlImportService', () => {
 			expect(sharing?.project.type).toBe('team');
 
 			expect(sharing).toBeTruthy(); // original user missing, so importing user owns credential
+
+			expect(afterTeamProjectCreated).toHaveBeenCalledTimes(1);
+			expect(afterTeamProjectCreated).toHaveBeenCalledWith('1234-asdf');
+
+			const adminRelation = await Container.get(ProjectRelationRepository).findOne({
+				where: {
+					projectId: '1234-asdf',
+					userId: importingUser.id,
+					role: { slug: 'project:admin' },
+				},
+			});
+			expect(adminRelation).not.toBeNull();
+			afterTeamProjectCreated.mockRestore();
 		});
 	});
 
@@ -2738,6 +2774,330 @@ describe('SourceControlImportService', () => {
 				await expect(
 					workflowRepository.findOne({ where: { id: workflow.id } }),
 				).resolves.toBeNull();
+			});
+		});
+
+		describe('auto-publish with sub-workflows', () => {
+			let pullService: SourceControlImportService;
+
+			const mainConnection = (from: string, to: string) => ({
+				[from]: {
+					main: [[{ node: to, type: NodeConnectionTypes.Main, index: 0 }]],
+				},
+			});
+
+			const makeWebhookNode = (webhookId: string): INode => ({
+				id: `webhook-${webhookId}`,
+				name: 'Webhook',
+				type: 'n8n-nodes-base.webhook',
+				typeVersion: 2,
+				position: [0, 0],
+				webhookId,
+				parameters: { httpMethod: 'GET', path: webhookId, options: {} },
+			});
+
+			const makeSubWorkflowTriggerNode = (id: string): INode => ({
+				id,
+				name: 'When Executed by Another Workflow',
+				type: 'n8n-nodes-base.executeWorkflowTrigger',
+				typeVersion: 1.1,
+				position: [0, 0],
+				parameters: { inputSource: 'passthrough' },
+			});
+
+			const makeExecuteSubWorkflowNode = (
+				id: string,
+				name: string,
+				targetWorkflowId: string,
+			): INode => ({
+				id,
+				name,
+				type: 'n8n-nodes-base.executeWorkflow',
+				typeVersion: 1.2,
+				position: [200, 0],
+				parameters: {
+					source: 'database',
+					workflowId: {
+						__rl: true,
+						mode: 'id',
+						value: targetWorkflowId,
+					},
+					options: {},
+				},
+			});
+
+			const makeNoOpNode = (id: string): INode => ({
+				id,
+				name: 'No Operation, do nothing',
+				type: 'n8n-nodes-base.noOp',
+				typeVersion: 1,
+				position: [200, 0],
+				parameters: {},
+			});
+
+			const buildSubWorkflowChain = () => {
+				const workflowCId = nanoid();
+				const workflowBId = nanoid();
+				const workflowAId = nanoid();
+
+				const workflowC = makeWorkflowImport({
+					id: workflowCId,
+					name: 'C',
+					nodes: [makeSubWorkflowTriggerNode('trigger-c'), makeNoOpNode('noop-c')],
+					connections: mainConnection(
+						'When Executed by Another Workflow',
+						'No Operation, do nothing',
+					),
+				});
+				const workflowB = makeWorkflowImport({
+					id: workflowBId,
+					name: 'B',
+					nodes: [
+						makeSubWorkflowTriggerNode('trigger-b'),
+						makeExecuteSubWorkflowNode('call-c', 'Call C', workflowCId),
+					],
+					connections: mainConnection('When Executed by Another Workflow', 'Call C'),
+				});
+				const workflowA = makeWorkflowImport({
+					id: workflowAId,
+					name: 'A',
+					nodes: [
+						makeWebhookNode(nanoid()),
+						makeExecuteSubWorkflowNode('call-b', 'Call B', workflowBId),
+					],
+					connections: mainConnection('Webhook', 'Call B'),
+				});
+
+				return { workflowA, workflowB, workflowC };
+			};
+
+			beforeAll(async () => {
+				await initNodeTypes(
+					loadNodesFromDist([
+						'n8n-nodes-base.webhook',
+						'n8n-nodes-base.executeWorkflow',
+						'n8n-nodes-base.executeWorkflowTrigger',
+						'n8n-nodes-base.noOp',
+					]),
+				);
+				pullService = createService(mock(), Container.get(WorkflowService));
+			});
+
+			// Clear activeVersionId and publication outbox rows before the shared afterEach
+			// truncates WorkflowHistory ahead of WorkflowEntity.
+			afterEach(async () => {
+				await workflowRepository
+					.createQueryBuilder()
+					.update()
+					.set({ activeVersionId: null })
+					.execute();
+				await testDb.truncate([
+					'WorkflowPublicationRetryState',
+					'WorkflowPublicationOutbox',
+					'WorkflowPublishedVersion',
+				]);
+			});
+
+			// LIGO-1362: Pulling a workflow chain A -> B -> C with autoPublish="all" must resolve
+			// sub-workflow dependencies before publishing, regardless of candidate order.
+			it.each([
+				[
+					'parent-first order (A, B, C)',
+					(chain: ReturnType<typeof buildSubWorkflowChain>) => [
+						chain.workflowA,
+						chain.workflowB,
+						chain.workflowC,
+					],
+				],
+				[
+					'interleaved order (B, A, C)',
+					(chain: ReturnType<typeof buildSubWorkflowChain>) => [
+						chain.workflowB,
+						chain.workflowA,
+						chain.workflowC,
+					],
+				],
+			])(
+				'should auto-publish a sub-workflow chain regardless of candidate order: %s',
+				async (_orderLabel, orderWorkflows) => {
+					const importingUser = await getGlobalOwner();
+					const chain = buildSubWorkflowChain();
+					const { workflowA, workflowB, workflowC } = chain;
+
+					const candidates = orderWorkflows(chain).map((workflow) =>
+						mock<SourceControlledFile>({
+							id: workflow.id,
+							file: putWorkflowFile(workflow.id, workflow),
+						}),
+					);
+
+					const result = await pullService.importWorkflowFromWorkFolder(
+						candidates,
+						importingUser.id,
+						'all',
+					);
+
+					expect(result).toHaveLength(3);
+					expect(result.filter((entry) => entry.publishingError !== undefined)).toEqual([]);
+
+					const [storedA, storedB, storedC] = await Promise.all([
+						workflowRepository.findOneByOrFail({ id: workflowA.id }),
+						workflowRepository.findOneByOrFail({ id: workflowB.id }),
+						workflowRepository.findOneByOrFail({ id: workflowC.id }),
+					]);
+					expect(storedA).toMatchObject({ active: true, activeVersionId: workflowA.versionId });
+					expect(storedB).toMatchObject({ active: true, activeVersionId: workflowB.versionId });
+					expect(storedC).toMatchObject({ active: true, activeVersionId: workflowC.versionId });
+				},
+			);
+
+			// LIGO-1362: Updating an already-published parent workflow to call a newly pulled
+			// sub-workflow must publish both instead of leaving the parent unpublished.
+			it('should keep an already-published parent published when pulling a new sub-workflow dependency', async () => {
+				const importingUser = await getGlobalOwner();
+				const parentId = nanoid();
+				const initialVersionId = nanoid();
+				const initialWebhook = makeWebhookNode(nanoid());
+
+				await createWorkflowWithHistory(
+					{
+						id: parentId,
+						name: 'Parent',
+						versionId: initialVersionId,
+						nodes: [initialWebhook],
+						connections: {},
+					},
+					importingUser,
+				);
+				await setActiveVersion(parentId, initialVersionId);
+
+				const childId = nanoid();
+				const remoteChild = makeWorkflowImport({
+					id: childId,
+					name: 'Child',
+					nodes: [makeSubWorkflowTriggerNode('trigger-child'), makeNoOpNode('noop-child')],
+					connections: mainConnection(
+						'When Executed by Another Workflow',
+						'No Operation, do nothing',
+					),
+				});
+				const remoteParent = makeWorkflowImport({
+					id: parentId,
+					name: 'Parent',
+					nodes: [
+						makeWebhookNode(nanoid()),
+						makeExecuteSubWorkflowNode('call-child', 'Call Child', childId),
+					],
+					connections: mainConnection('Webhook', 'Call Child'),
+				});
+
+				const candidates = [remoteParent, remoteChild].map((workflow) =>
+					mock<SourceControlledFile>({
+						id: workflow.id,
+						file: putWorkflowFile(workflow.id, workflow),
+					}),
+				);
+
+				const result = await pullService.importWorkflowFromWorkFolder(
+					candidates,
+					importingUser.id,
+					'all',
+				);
+
+				expect(result).toHaveLength(2);
+				expect(result.filter((entry) => entry.publishingError !== undefined)).toEqual([]);
+
+				const [storedParent, storedChild] = await Promise.all([
+					workflowRepository.findOneByOrFail({ id: parentId }),
+					workflowRepository.findOneByOrFail({ id: childId }),
+				]);
+				expect(storedParent).toMatchObject({
+					active: true,
+					activeVersionId: remoteParent.versionId,
+				});
+				expect(storedChild).toMatchObject({
+					active: true,
+					activeVersionId: remoteChild.versionId,
+				});
+			});
+
+			it('should publish acyclic workflows and report errors for circular sub-workflow references', async () => {
+				const importingUser = await getGlobalOwner();
+				const childId = nanoid();
+				const parentId = nanoid();
+				const cycleAId = nanoid();
+				const cycleBId = nanoid();
+
+				const child = makeWorkflowImport({
+					id: childId,
+					name: 'Child',
+					nodes: [makeSubWorkflowTriggerNode('trigger-child'), makeNoOpNode('noop-child')],
+					connections: mainConnection(
+						'When Executed by Another Workflow',
+						'No Operation, do nothing',
+					),
+				});
+				const parent = makeWorkflowImport({
+					id: parentId,
+					name: 'Parent',
+					nodes: [
+						makeWebhookNode(nanoid()),
+						makeExecuteSubWorkflowNode('call-child', 'Call Child', childId),
+					],
+					connections: mainConnection('Webhook', 'Call Child'),
+				});
+				const cycleA = makeWorkflowImport({
+					id: cycleAId,
+					name: 'Cycle A',
+					nodes: [
+						makeSubWorkflowTriggerNode('trigger-cycle-a'),
+						makeExecuteSubWorkflowNode('call-cycle-b', 'Call Cycle B', cycleBId),
+					],
+					connections: mainConnection('When Executed by Another Workflow', 'Call Cycle B'),
+				});
+				const cycleB = makeWorkflowImport({
+					id: cycleBId,
+					name: 'Cycle B',
+					nodes: [
+						makeSubWorkflowTriggerNode('trigger-cycle-b'),
+						makeExecuteSubWorkflowNode('call-cycle-a', 'Call Cycle A', cycleAId),
+					],
+					connections: mainConnection('When Executed by Another Workflow', 'Call Cycle A'),
+				});
+
+				const candidates = [parent, cycleA, cycleB, child].map((workflow) =>
+					mock<SourceControlledFile>({
+						id: workflow.id,
+						file: putWorkflowFile(workflow.id, workflow),
+					}),
+				);
+
+				const result = await pullService.importWorkflowFromWorkFolder(
+					candidates,
+					importingUser.id,
+					'all',
+				);
+
+				expect(result.map((entry) => entry.id)).toEqual([parentId, cycleAId, cycleBId, childId]);
+				expect(result.find((entry) => entry.id === parentId)?.publishingError).toBeUndefined();
+				expect(result.find((entry) => entry.id === childId)?.publishingError).toBeUndefined();
+				expect(result.find((entry) => entry.id === cycleAId)?.publishingError).toContain(
+					'not published',
+				);
+				expect(result.find((entry) => entry.id === cycleBId)?.publishingError).toContain(
+					'not published',
+				);
+
+				const [storedParent, storedChild, storedCycleA, storedCycleB] = await Promise.all([
+					workflowRepository.findOneByOrFail({ id: parentId }),
+					workflowRepository.findOneByOrFail({ id: childId }),
+					workflowRepository.findOneByOrFail({ id: cycleAId }),
+					workflowRepository.findOneByOrFail({ id: cycleBId }),
+				]);
+				expect(storedParent).toMatchObject({ active: true, activeVersionId: parent.versionId });
+				expect(storedChild).toMatchObject({ active: true, activeVersionId: child.versionId });
+				expect(storedCycleA).toMatchObject({ active: false, activeVersionId: null });
+				expect(storedCycleB).toMatchObject({ active: false, activeVersionId: null });
 			});
 		});
 	});

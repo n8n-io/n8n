@@ -224,6 +224,31 @@ describe('TypeORMAgentMemory', () => {
 		expect(threadRepo.save).toHaveBeenCalledTimes(1);
 	});
 
+	it('createThreadWithProject says whether it created the thread or reused the existing row', async () => {
+		const existing = {
+			id: 'thread-1',
+			resourceId: 'user-1',
+			title: '',
+			metadata: null,
+			projectId: 'project-1',
+			createdAt: new Date('2026-01-01T00:00:00.000Z'),
+			updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+		} as InstanceAiThread;
+		const threadRepo = mock<InstanceAiThreadRepository>();
+		threadRepo.findOneBy.mockResolvedValueOnce(null).mockResolvedValueOnce(existing);
+		threadRepo.create.mockImplementation((entity) => entity as InstanceAiThread);
+		threadRepo.save.mockResolvedValue(existing);
+		const { memory } = createMemory({ threadRepo });
+		const thread = { id: 'thread-1', resourceId: 'user-1', title: '' };
+
+		const first = await memory.createThreadWithProject(thread, 'project-1');
+		const second = await memory.createThreadWithProject(thread, 'project-1');
+
+		expect(first.created).toBe(true);
+		expect(second.created).toBe(false);
+		expect(threadRepo.save).toHaveBeenCalledTimes(1);
+	});
+
 	it('saveThreadWithProject rejects a conflicting project binding instead of rebinding', async () => {
 		const threadRepo = mock<InstanceAiThreadRepository>();
 		threadRepo.findOneBy.mockResolvedValueOnce({

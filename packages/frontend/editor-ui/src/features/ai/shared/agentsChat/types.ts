@@ -2,6 +2,7 @@ import {
 	type AgentMessageAuthor,
 	type APPROVAL_TOOL_NAME,
 	type AgentBackgroundJobSignal,
+	type GuardrailRouteFailureReason,
 	type InstanceAiApprovalAskReason,
 	type N8N_CHAT_ACTION_TOOL_NAME,
 	type ToolCallSimulation,
@@ -180,6 +181,12 @@ export interface AgentsChatMessage {
 	thinking?: string;
 	toolCalls?: ToolCall[];
 	status?: ChatMessageStatus;
+	/**
+	 * Set on the message that shows the error of a failed run. The chat shows
+	 * only this message in the error style. A reply that the failure cut off
+	 * also has the `error` status, but it keeps the normal style.
+	 */
+	errorNotice?: boolean;
 	interactives?: InteractivePayload[];
 	interactive?: InteractivePayload;
 	attachments?: ChatMessageAttachment[];
@@ -198,6 +205,12 @@ export interface AgentsChatMessage {
 		id: string;
 		code: 'budget.monthly' | 'budget.session' | 'budget.alert' | 'budget.credits';
 		agentId?: string;
+	}>;
+	/** Live preview only. Review requests of this turn that did not reach a reviewer. */
+	guardrailNotices?: Array<{
+		id: string;
+		code: string;
+		reason: GuardrailRouteFailureReason;
 	}>;
 	/** Host events of this turn, in arrival order. Host extensions render them. */
 	hostEvents?: AgentsChatHostEvent[];

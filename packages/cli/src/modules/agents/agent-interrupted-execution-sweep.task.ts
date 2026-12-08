@@ -1,6 +1,8 @@
 import { clusterTarget, intervalFromSeconds, SystemTask } from '@n8n/decorators';
 import type { SystemTaskSchedule } from '@n8n/decorators';
+import { Time } from '@n8n/constants';
 
+import { AGENT_EXECUTION_HEARTBEAT_INTERVAL_MS } from './agent-execution-liveness';
 import { AgentInterruptedExecutionSweeper } from './agent-interrupted-execution-sweeper';
 
 /**
@@ -11,8 +13,9 @@ import { AgentInterruptedExecutionSweeper } from './agent-interrupted-execution-
 export class AgentInterruptedExecutionSweepTask implements SystemTask {
 	readonly name = 'agent-interrupted-execution-sweep';
 
+	// Sweep once per heartbeat, so a dead execution settles soon after its grace ends.
 	readonly schedule: SystemTaskSchedule = intervalFromSeconds(
-		AgentInterruptedExecutionSweeper.LIVENESS_GRACE_SECONDS,
+		AGENT_EXECUTION_HEARTBEAT_INTERVAL_MS / Time.seconds.toMilliseconds,
 	);
 
 	readonly target = clusterTarget({

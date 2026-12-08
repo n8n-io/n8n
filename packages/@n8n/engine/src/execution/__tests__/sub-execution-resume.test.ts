@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { WorkflowGraph } from '../../graph';
 import type { StepSlots, StepStatus } from '../execution.types';
 import type { StepRecord } from '../step-store';
-import { collectSubExecutionResult } from '../sub-execution-resume';
+import { collectSubExecutionResult, terminalNodeIds } from '../sub-execution-resume';
 
 function row(
 	nodeId: string,
@@ -100,5 +100,29 @@ describe('collectSubExecutionResult', () => {
 		expect(result).toEqual([
 			{ nodeId: 'after', iteration: 0, outputs: [[{ json: { after: true } }]] },
 		]);
+	});
+});
+
+describe('terminalNodeIds', () => {
+	it('skips a node without edges that the trigger does not reach', () => {
+		const graph: WorkflowGraph = {
+			nodes: [
+				{ id: 'trigger', name: 'T', type: 'trigger' },
+				{ id: 'agent', name: 'Agent', type: 'v1-node' },
+				{ id: 'tool', name: 'Tool', type: 'v1-node' },
+			],
+			edges: [{ from: 'trigger', to: 'agent', outputIndex: 0, inputIndex: 0 }],
+		};
+
+		expect(terminalNodeIds(graph)).toEqual(['agent']);
+	});
+
+	it('counts a trigger that no edge leaves', () => {
+		const graph: WorkflowGraph = {
+			nodes: [{ id: 'trigger', name: 'T', type: 'trigger' }],
+			edges: [],
+		};
+
+		expect(terminalNodeIds(graph)).toEqual(['trigger']);
 	});
 });

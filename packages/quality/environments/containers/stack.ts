@@ -102,7 +102,7 @@ export interface N8NStack {
 	replaceN8N: (options: ReplaceN8NOptions) => Promise<void>;
 	/** The database engine v2 writes to. Present only when the stack runs engine v2. */
 	engineDatabase?: PostgresHelper;
-	/** Private-CA HTTPS target or TLS-re-signing reverse proxy. Present only when `tlsProxy` is enabled. */
+	/** Private-CA HTTPS target. Present only when `tlsProxy` is enabled. */
 	tlsProxy?: TlsProxyHelper;
 	/** Direct URLs to each main instance (bypasses load balancer). Index 0 = main-1, etc. */
 	mainUrls: string[];
