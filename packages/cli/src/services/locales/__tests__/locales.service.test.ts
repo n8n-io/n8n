@@ -58,7 +58,7 @@ describe('LocalesService', () => {
 	it('offers only English before a locales folder is loaded', async () => {
 		const service = createService();
 
-		await service.publish();
+		await service.removeCopies();
 
 		expect(service.getAvailableLocales()).toEqual([{ code: 'en' }]);
 		expect(service.isAvailable('en')).toBe(true);
@@ -75,7 +75,6 @@ describe('LocalesService', () => {
 		const service = createService();
 
 		await service.loadFromDir(localesDir);
-		await service.publish();
 
 		expect(service.getAvailableLocales()).toEqual([
 			{ code: 'en' },
@@ -93,7 +92,6 @@ describe('LocalesService', () => {
 			writeUiCatalog('de', content);
 			const service = createService();
 			await service.loadFromDir(localesDir);
-			await service.publish();
 			return service.getAvailableLocales()[1].uiCatalogUrl;
 		};
 
@@ -104,23 +102,13 @@ describe('LocalesService', () => {
 		expect(await urlOf('{"generic.save":"Sichern"}')).not.toBe('locales/de.6fa8ce5ab2f85192.json');
 	});
 
-	it('does not offer a catalog URL until the copy is written', async () => {
-		writeUiCatalog('de', '{"generic.save":"Speichern"}');
-		const service = createService();
-
-		await service.loadFromDir(localesDir);
-
-		expect(service.getAvailableLocales()).toEqual([{ code: 'en' }, { code: 'de' }]);
-	});
-
 	it('removes the copies of an earlier start', async () => {
 		writeUiCatalog('de', '{"generic.save":"Speichern"}');
 		const first = createService();
 		await first.loadFromDir(localesDir);
-		await first.publish();
 		expect(publishedFiles()).toEqual(['de.6fa8ce5ab2f85192.json']);
 
-		await createService().publish();
+		await createService().removeCopies();
 
 		expect(publishedFiles()).toEqual([]);
 	});
@@ -130,7 +118,6 @@ describe('LocalesService', () => {
 		const service = createService();
 
 		await service.loadFromDir(missingDir);
-		await service.publish();
 
 		expect(service.getAvailableLocales()).toEqual([{ code: 'en' }]);
 		expect(warnings()).toEqual([
@@ -157,7 +144,6 @@ describe('LocalesService', () => {
 		const service = createService('pt-br');
 
 		await service.loadFromDir(localesDir);
-		await service.publish();
 
 		expect(service.getAvailableLocales()).toEqual([
 			{ code: 'en' },
@@ -186,7 +172,6 @@ describe('LocalesService', () => {
 		const service = createService();
 
 		await service.loadFromDir(localesDir);
-		await service.publish();
 
 		expect(service.getAvailableLocales()).toEqual([{ code: 'en' }]);
 		expect(publishedFiles()).toEqual([]);
@@ -203,7 +188,6 @@ describe('LocalesService', () => {
 		const service = createService();
 
 		await service.loadFromDir(localesDir);
-		await service.publish();
 
 		expect(service.getAvailableLocales().map(({ code }) => code)).toEqual(['en', 'pt-BR']);
 		expect(readFileSync(path.join(staticCacheDir, 'locales', publishedFiles()[0]), 'utf-8')).toBe(
@@ -222,7 +206,6 @@ describe('LocalesService', () => {
 		const service = createService();
 
 		await service.loadFromDir(localesDir);
-		await service.publish();
 
 		expect(service.getAvailableLocales()).toEqual([
 			{ code: 'en' },
@@ -236,7 +219,6 @@ describe('LocalesService', () => {
 		const service = createService();
 
 		await service.loadFromDir(localesDir);
-		await service.publish();
 
 		expect(service.getAvailableLocales()).toEqual([{ code: 'en' }, { code: 'de' }]);
 		expect(warnings()).toEqual([]);
@@ -260,7 +242,6 @@ describe('LocalesService', () => {
 			const service = createService();
 
 			await service.loadFromDir(localesDir);
-			await service.publish();
 
 			expect(service.getAvailableLocales()).toEqual([{ code: 'en' }, { code: 'de' }]);
 			expect(warnings()).toEqual([warning.replace('%s', path.join(localesDir, 'de', 'ui.json'))]);
@@ -293,7 +274,6 @@ describe('LocalesService', () => {
 		const service = createService();
 
 		await service.loadFromDir(localesDir);
-		await service.publish();
 
 		expect(service.getAvailableLocales()).toEqual([{ code: 'en' }, { code: 'de' }]);
 		expect(publishedFiles()).toEqual([]);
@@ -310,7 +290,6 @@ describe('LocalesService', () => {
 		const service = createService();
 
 		await service.loadFromDir(localesDir);
-		await service.publish();
 
 		expect(service.getAvailableLocales()).toEqual([{ code: 'en' }, { code: 'de' }]);
 		expect(publishedFiles()).toEqual([]);
@@ -324,7 +303,6 @@ describe('LocalesService', () => {
 		const service = createService();
 
 		await service.loadFromDir(localesDir);
-		await service.publish();
 
 		expect(service.getAvailableLocales()).toEqual([
 			{ code: 'en' },
@@ -344,7 +322,6 @@ describe('LocalesService', () => {
 		const service = createService();
 
 		await service.loadFromDir(localesDir);
-		await service.publish();
 
 		expect(service.getAvailableLocales()).toEqual([{ code: 'en' }, { code: 'de' }]);
 		expect(warnings()).toEqual([
@@ -368,7 +345,6 @@ describe('LocalesService', () => {
 			const service = createService('de', overlappingDir);
 
 			await service.loadFromDir(overlappingDir);
-			await service.publish();
 
 			expect(readFileSync(operatorFile, 'utf-8')).toBe('{"generic.save":"Speichern"}');
 			expect(existsSync(fileOfEarlierStart)).toBe(true);
@@ -385,7 +361,7 @@ describe('LocalesService', () => {
 			mkdirSync(path.dirname(operatorFile), { recursive: true });
 			writeFileSync(operatorFile, '{"generic.save":"Speichern"}');
 
-			await createService('en', overlappingDir).publish();
+			await createService('en', overlappingDir).removeCopies();
 
 			expect(readFileSync(operatorFile, 'utf-8')).toBe('{"generic.save":"Speichern"}');
 		});

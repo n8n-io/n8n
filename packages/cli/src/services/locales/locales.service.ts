@@ -28,8 +28,6 @@ type AvailableLocale = FrontendSettings['availableLocales'][number];
 
 type UiCatalog = { fileName: string; content: string };
 
-type Locale = { code: string; uiCatalog?: UiCatalog; isPublished: boolean };
-
 const isFileNotFoundError = (error: unknown) =>
 	error instanceof Error && 'code' in error && error.code === 'ENOENT';
 
@@ -51,7 +49,7 @@ const isSameOrInside = (target: string, folder: string) =>
  */
 @Service()
 export class LocalesService {
-	private readonly locales = new Map<string, Locale>();
+	private readonly locales = new Map<string, AvailableLocale>();
 
 	private isLoaded = false;
 
@@ -61,7 +59,10 @@ export class LocalesService {
 		private readonly instanceSettings: InstanceSettings,
 	) {}
 
-	/** Reads the languages of a locales folder. A bad folder or file never throws. */
+	/**
+	 * Reads the languages of a locales folder and writes the copies that the server serves. A bad
+	 * folder or file never throws.
+	 */
 	async loadFromDir(localesDir: string): Promise<void> {
 		this.isLoaded = true;
 		this.locales.clear();
@@ -72,6 +73,8 @@ export class LocalesService {
 			);
 			return;
 		}
+
+		const canWriteCopies = await this.clearCatalogsDir();
 
 		let names: string[];
 		try {
@@ -104,69 +107,34 @@ export class LocalesService {
 				continue;
 			}
 
-			this.locales.set(code, {
+			const uiCatalog = await this.readUiCatalog(
 				code,
-				uiCatalog: await this.readUiCatalog(
-					code,
-					path.join(folder, UI_CATALOG_FILE),
-					realLocalesDir,
-				),
-				isPublished: false,
-			});
+				path.join(folder, UI_CATALOG_FILE),
+				realLocalesDir,
+			);
+			const uiCatalogUrl =
+				uiCatalog && canWriteCopies ? await this.writeCopy(code, uiCatalog) : undefined;
+
+			this.locales.set(code, uiCatalogUrl ? { code, uiCatalogUrl } : { code });
 		}
 
 		this.logger.debug(`Loaded locales from "${localesDir}"`, { codes: [...this.locales.keys()] });
 	}
 
 	/**
-	 * Writes the copies that the server serves. Removes the copies of an earlier start first, so
-	 * that a removed language or an old file is not served.
+	 * Removes the copies of an earlier start, so that the server does not serve them. For an
+	 * instance that does not use a locales folder.
 	 */
-	async publish(): Promise<void> {
-		const { catalogsDir } = this;
-
-		// The cleanup below must not delete the files of the operator. This applies also when the
-		// locales folder is not in use.
+	async removeCopies(): Promise<void> {
+		// The folder of the copies must not be deleted if it holds the files of the operator.
 		const { localesDir } = this.globalConfig.localization;
 		if (localesDir !== '' && (await this.overlapsCatalogsDir(localesDir))) return;
 
-		try {
-			await rm(catalogsDir, { recursive: true, force: true });
-		} catch (error) {
-			this.logger.warn(
-				`Could not remove the folder "${catalogsDir}" of the translation files. Each language shows English text.`,
-				{ error },
-			);
-			return;
-		}
-
-		for (const locale of this.locales.values()) {
-			if (!locale.uiCatalog) continue;
-
-			const file = path.join(catalogsDir, locale.uiCatalog.fileName);
-			try {
-				await mkdir(catalogsDir, { recursive: true });
-				await writeFile(file, locale.uiCatalog.content);
-				locale.isPublished = true;
-			} catch (error) {
-				// The other languages still get their files.
-				this.logger.warn(
-					`Could not write the translation file "${file}". The locale "${locale.code}" shows English text.`,
-					{ error },
-				);
-			}
-		}
+		await this.clearCatalogsDir();
 	}
 
 	getAvailableLocales(): AvailableLocale[] {
-		return [
-			{ code: 'en' },
-			...[...this.locales.values()].map(({ code, uiCatalog, isPublished }) =>
-				uiCatalog && isPublished
-					? { code, uiCatalogUrl: `${LOCALE_CATALOGS_PATH}/${uiCatalog.fileName}` }
-					: { code },
-			),
-		];
+		return [{ code: 'en' }, ...this.locales.values()];
 	}
 
 	/** Accepts a code in any letter case, for example `pt-br` for the locale `pt-BR`. */
@@ -205,6 +173,37 @@ export class LocalesService {
 		const output = await toRealPath(this.catalogsDir);
 
 		return isSameOrInside(source, output) || isSameOrInside(output, source);
+	}
+
+	/** Returns `false` if the folder of the copies cannot be emptied. */
+	private async clearCatalogsDir(): Promise<boolean> {
+		try {
+			await rm(this.catalogsDir, { recursive: true, force: true });
+			return true;
+		} catch (error) {
+			this.logger.warn(
+				`Could not remove the folder "${this.catalogsDir}" of the translation files. Each language shows English text.`,
+				{ error },
+			);
+			return false;
+		}
+	}
+
+	/** Returns the URL of the copy, relative to the n8n base URL, or nothing if the write fails. */
+	private async writeCopy(code: string, uiCatalog: UiCatalog): Promise<string | undefined> {
+		const file = path.join(this.catalogsDir, uiCatalog.fileName);
+		try {
+			await mkdir(this.catalogsDir, { recursive: true });
+			await writeFile(file, uiCatalog.content);
+			return `${LOCALE_CATALOGS_PATH}/${uiCatalog.fileName}`;
+		} catch (error) {
+			// The other languages still get their files.
+			this.logger.warn(
+				`Could not write the translation file "${file}". The locale "${code}" shows English text.`,
+				{ error },
+			);
+			return undefined;
+		}
 	}
 
 	/** Follows symlinks, because some volume mounts make each folder a symlink. */
