@@ -19,7 +19,7 @@ import {
 	TerminalTaskStatusList,
 } from '../entities/scheduled-task';
 import {
-	columnOrClockNowPlusMsLiteral,
+	columnOrTxNowPlusMsLiteral,
 	dbClockNowLiteral,
 	dbTxNowLiteral,
 	dbTxNowPlusMsLiteral,
@@ -310,11 +310,7 @@ export class ScheduledTaskRepository extends Repository<ScheduledTask> {
 			.update(ScheduledTask)
 			.set({
 				missedAfter: () =>
-					columnOrClockNowPlusMsLiteral(
-						this.isPostgres,
-						this.runAtColumn,
-						misfireGraceSeconds * 1000,
-					),
+					columnOrTxNowPlusMsLiteral(this.isPostgres, this.runAtColumn, misfireGraceSeconds * 1000),
 			})
 			.where({ jobId: In(jobIds), status: ScheduledTaskStatus.Pending, missedAfter: Not(IsNull()) })
 			// Clock time, so a deadline that passed during a row-lock wait is not extended.
