@@ -12,7 +12,7 @@ const NEW_KINDS = [...OLD_KINDS, 'collection'];
  * `withFKsDisabled`, so the rebuild keeps those links. The DSL has no single "replace check" step,
  * so each table is rebuilt twice, as in the other kind migrations.
  */
-export class AddCollectionMcpServerToolKind1796680014437 implements ReversibleMigration {
+export class AddCollectionMcpServerToolKind1796742683441 implements ReversibleMigration {
 	async up({ schemaBuilder: { dropEnumCheck, addEnumCheck } }: MigrationContext) {
 		await dropEnumCheck('mcp_server_tool', 'kind', { recreatesOnSqlite: true });
 		await addEnumCheck('mcp_server_tool', 'kind', NEW_KINDS, { recreatesOnSqlite: true });
