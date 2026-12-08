@@ -8,7 +8,8 @@ import ProjectHeader from './ProjectHeader.vue';
 import { useProjectsStore } from '../projects.store';
 import type { Project, ProjectListItem } from '../projects.types';
 import { ProjectTypes } from '../projects.types';
-import { EnterpriseEditionFeature, VIEWS } from '@/app/constants';
+import { EnterpriseEditionFeature } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import {
 	PERSONAL_SELF_HEALING_VIEW,
 	PERSONAL_SELF_HEALING_CONFIGURATION_VIEW,

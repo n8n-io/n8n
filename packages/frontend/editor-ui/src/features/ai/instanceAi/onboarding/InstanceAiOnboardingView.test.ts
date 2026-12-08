@@ -4,7 +4,8 @@ import { setActivePinia } from 'pinia';
 import { defineComponent } from 'vue';
 
 import { createComponentRenderer } from '@/__tests__/render';
-import { MODAL_CONFIRM, VIEWS } from '@/app/constants';
+import { MODAL_CONFIRM } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { useInstanceAiSettingsStore } from '../instanceAiSettings.store';
 
