@@ -257,7 +257,7 @@ catalog:
   moment-timezone: 0.6.5
   mqtt-packet: 9.0.0
   ms: 2.1.3
-  mysql2: 3.23.1
+  mysql2: 3.26.1
   nanoid: 3.3.18
   nock: 14.0.14
   nodemailer: 10.1.4
@@ -486,10 +486,11 @@ overrides:
   picomatch@2: 2.3.2
   picomatch@4: 4.0.4
   avsc: 5.7.9
-  brace-expansion@<2.1.7: 2.1.7
+  brace-expansion@<2.1.8: 2.1.8
   '@xmldom/xmldom@<0.9': 0.8.15
   yaml@<=2.8.3: 2.8.3
   axios: 'catalog:'
+  mysql2: 'catalog:'
   fast-xml-builder: 1.2.1
   fast-xml-parser: 5.7.2
   postcss@<=8.5.22: 8.5.23
@@ -502,7 +503,8 @@ overrides:
   adm-zip: 0.6.1
   ip-address@10: 10.7.6
   socks@2: 2.8.9
-  brace-expansion@5: 5.0.12
+  brace-expansion@5: 5.0.13
+  domutils@4: 4.1.0
   '@tootallnate/once@2': 2.0.1
   '@opentelemetry/exporter-prometheus@<=0.217.0': 0.217.0
   '@opentelemetry/sdk-node@<=0.217.0': 0.217.0
