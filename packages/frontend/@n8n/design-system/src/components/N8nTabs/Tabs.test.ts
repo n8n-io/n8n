@@ -1,5 +1,5 @@
 import userEvent from '@testing-library/user-event';
-import { fireEvent, render, within } from '@testing-library/vue';
+import { fireEvent, render, waitFor, within } from '@testing-library/vue';
 import { h } from 'vue';
 
 import N8nTabs from './Tabs.vue';
@@ -226,26 +226,45 @@ describe('N8nTabs', () => {
 		expect(secondTab.queryByTestId('tab-notification')).not.toBeInTheDocument();
 	});
 
-	it('observes tab items so slot content can reposition the active indicator', () => {
-		const observedElements: Element[] = [];
+	it('remounts the active indicator when an observed tab item resizes', async () => {
+		const observers: Array<{
+			onResize: ResizeObserverCallback;
+			observedElements: Element[];
+		}> = [];
 		vi.spyOn(window, 'ResizeObserver').mockImplementation(function MockResizeObserver(
 			this: ResizeObserver,
-			_callback,
+			onResize,
 		) {
+			const observedElements: Element[] = [];
+			observers.push({ onResize, observedElements });
 			this.observe = vi.fn((element) => observedElements.push(element));
 			this.unobserve = vi.fn();
 			this.disconnect = vi.fn();
 		});
 
-		const { getByTestId } = render(N8nTabs, {
-			props: { options: [{ value: 'first', label: 'First' }] },
+		const { getByRole, getByTestId } = render(N8nTabs, {
+			props: { defaultValue: 'first', options: [{ value: 'first', label: 'First' }] },
 			slots: {
 				trailing: () => h('span', 'Count'),
 			},
 		});
 		const tabItem = getByTestId('tab-first');
+		const tabList = getByRole('tablist');
+		expect(getByRole('tab', { name: /First/ })).toHaveAttribute('data-state', 'active');
+		const indicatorBeforeResize = await waitFor(() => {
+			const indicator = tabList.lastElementChild;
+			expect(indicator).toHaveClass('indicator');
+			return indicator;
+		});
 
-		expect(observedElements).toContain(tabItem);
+		const tabItemObserver = observers.find(({ observedElements }) =>
+			observedElements.includes(tabItem),
+		);
+		if (!tabItemObserver) throw new Error('No ResizeObserver watches the tab item');
+
+		tabItemObserver.onResize([{ target: tabItem } as ResizeObserverEntry], {} as ResizeObserver);
+
+		await waitFor(() => expect(tabList.lastElementChild).not.toBe(indicatorBeforeResize));
 	});
 
 	it('emits update:modelValue when an enabled tab is clicked', async () => {
