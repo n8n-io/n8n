@@ -311,8 +311,8 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 
 		Container.get(PushProxy).registerProvider(Container.get(Push));
 
-		// The step needs cli services, so cli registers it for the ledger module to run.
-		await this.registerCoreFoldSteps();
+		// Registered before the modules init, so the ledger module sees every fold step.
+		await this.registerFoldSteps();
 
 		await this.moduleRegistry.initModules(this.instanceSettings.instanceType);
 

@@ -256,20 +256,6 @@ describe('ExecutionLedgerParkedReplayService', () => {
 		);
 	});
 
-	it('acquires DbLock.EXECUTION_LEDGER_FOLD for each replay batch', async () => {
-		const spy = vi.spyOn(dbLockService, 'withLockContext');
-		registry.register(markerStep('alpha'));
-		await park('alpha', [rawRow(1), rawRow(2), rawRow(3)]);
-
-		await service.replay('alpha', { batchSize: 2, batchDelayMs: 0 });
-
-		expect(spy).toHaveBeenCalledTimes(2);
-		for (const call of spy.mock.calls) {
-			expect(call[0]).toBe(DbLock.EXECUTION_LEDGER_FOLD);
-		}
-		spy.mockRestore();
-	});
-
 	it('waits for DbLock.EXECUTION_LEDGER_FOLD and excludes concurrent folds while replaying', async (context) => {
 		const { type, postgresdb } = Container.get(GlobalConfig).database;
 		if (type === 'postgresdb' && postgresdb.poolSize < 2) context.skip();

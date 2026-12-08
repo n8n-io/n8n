@@ -35,14 +35,8 @@ export class ExecutionLedgerReplayCommand extends BaseCommand<z.infer<typeof fla
 			);
 		}
 
-		await this.registerCoreFoldSteps();
+		await this.registerFoldSteps();
 		await this.initExecutionLedger();
-
-		// Register the fold step directly: initializing the module would start the limits snapshot and usage cache (LicenseState queries, refresh timers) that replay does not need.
-		if (this.moduleRegistry.eligibleModules.includes('execution-limits')) {
-			const { ExecutionLimitUsageFoldStep } = await import('@n8n/backend-module-execution-limits');
-			Container.get(FoldStepRegistry).register(Container.get(ExecutionLimitUsageFoldStep));
-		}
 	}
 
 	async run(): Promise<void> {
@@ -83,12 +77,6 @@ export class ExecutionLedgerReplayCommand extends BaseCommand<z.infer<typeof fla
 				registered,
 			});
 		}
-	}
-
-	async catch(error: Error): Promise<void> {
-		// `BaseCommand.finally` logs `error.message` and exits with code 1.
-		if (error instanceof UserError) return;
-		this.logError(error, 'Error replaying parked execution ledger rows.');
 	}
 
 	override async finally(error: Error | undefined): Promise<void> {

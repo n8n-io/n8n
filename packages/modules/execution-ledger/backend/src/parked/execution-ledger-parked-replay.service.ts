@@ -134,13 +134,6 @@ export class ExecutionLedgerParkedReplayService {
 		}
 
 		const remainingByStep = await this.parkedRepository.countRowsByStep();
-		this.logger.info('Finished replay of parked execution ledger rows', {
-			step: stepName,
-			targetSteps,
-			replayed,
-			unreadableSkipped,
-			left: remainingByStep[stepName] ?? 0,
-		});
 
 		return {
 			step: stepName,

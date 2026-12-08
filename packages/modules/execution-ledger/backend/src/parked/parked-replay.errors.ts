@@ -3,9 +3,9 @@ import { OperationalError, UserError } from '@n8n/errors';
 /** Thrown when an operator asks to replay a step that is not registered in this process. */
 export class ParkedStepNotRegisteredError extends UserError {
 	constructor(
-		readonly step: string,
-		readonly registeredSteps: readonly string[],
-		readonly parkedCounts: Readonly<Record<string, number>>,
+		step: string,
+		registeredSteps: readonly string[],
+		parkedCounts: Readonly<Record<string, number>>,
 	) {
 		const registeredList =
 			registeredSteps.length > 0 ? registeredSteps.join(', ') : '(none registered)';

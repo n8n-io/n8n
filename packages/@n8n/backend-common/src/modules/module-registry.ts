@@ -1,6 +1,6 @@
 import type { InstanceType } from '@n8n/constants';
 import { ModuleMetadata, SystemTaskMetadata } from '@n8n/decorators';
-import type { EntityClass, ModuleContext, ModuleSettings } from '@n8n/decorators';
+import type { EntityClass, FoldStepClass, ModuleContext, ModuleSettings } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
 import { existsSync } from 'fs';
 import type { NodeLoader } from 'n8n-workflow';
@@ -29,6 +29,8 @@ export class ModuleRegistry {
 	readonly entities: EntityClass[] = [];
 
 	readonly nodeLoaders: NodeLoader[] = [];
+
+	readonly foldSteps: FoldStepClass[] = [];
 
 	readonly settings: Map<string, ModuleSettings> = new Map();
 
@@ -214,6 +216,10 @@ export class ModuleRegistry {
 			const loaders = await Container.get(ModuleClass).nodeLoaders?.();
 
 			if (loaders?.length) this.nodeLoaders.push(...loaders);
+
+			const foldSteps = await Container.get(ModuleClass).foldSteps?.();
+
+			if (foldSteps?.length) this.foldSteps.push(...foldSteps);
 
 			await Container.get(ModuleClass).commands?.();
 		}

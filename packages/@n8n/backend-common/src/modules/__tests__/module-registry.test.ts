@@ -760,3 +760,27 @@ describe('nodeLoaders', () => {
 		expect(moduleRegistry.nodeLoaders).toEqual([TEST_LOADER]);
 	});
 });
+
+describe('foldSteps', () => {
+	it('should collect fold step classes defined by modules', async () => {
+		const FoldStepClass = class TestFoldStep {
+			readonly name = 'test-fold-step';
+			async fold() {
+				return undefined;
+			}
+		};
+		const ModuleClass = {
+			foldSteps: vi.fn().mockResolvedValue([FoldStepClass]),
+		};
+		const moduleMetadata = mock<ModuleMetadata>({
+			getClasses: vi.fn().mockReturnValue([ModuleClass]),
+		});
+		Container.get = vi.fn().mockReturnValue(ModuleClass);
+		const moduleRegistry = new ModuleRegistry(moduleMetadata, mock(), mock(), mock(), mock());
+
+		await moduleRegistry.loadModules([]); // empty to skip dynamic imports
+
+		expect(ModuleClass.foldSteps).toHaveBeenCalled();
+		expect(moduleRegistry.foldSteps).toEqual([FoldStepClass]);
+	});
+});
