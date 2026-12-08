@@ -106,7 +106,7 @@ const setup = async ({
 
 	const rendered = renderComponent({ pinia });
 	// The cards show after the first read.
-	await screen.findByTestId('collection-files-upload-input');
+	await screen.findByRole('heading', { level: 1 });
 	return rendered;
 };
 
@@ -213,6 +213,7 @@ describe('CollectionView', () => {
 		await setup();
 
 		expect(screen.getByRole('button', { name: 'Upload file' })).toBeInTheDocument();
+		expect(screen.queryByTestId('collection-files-empty')).toBeNull();
 		expect(screen.getByTestId('collection-used-by-empty')).toHaveTextContent(
 			"No agents use this collection yet. Add it from an agent's Knowledge tab.",
 		);
@@ -327,6 +328,27 @@ describe('CollectionView', () => {
 
 		await waitFor(() => expect(showErrorMock).toHaveBeenCalledWith(error, expect.any(String)));
 		expect(pillNames()).toEqual(['Refund policy.pdf']);
+	});
+
+	it('offers no upload and no remove to a user without the scope', async () => {
+		await setup({ canEdit: false, files: [file('f1', 'Refund policy.pdf')] });
+
+		expect(pillNames()).toEqual(['Refund policy.pdf']);
+		expect(screen.queryByRole('button', { name: 'Upload file' })).toBeNull();
+		// A pill without a menu is not a button.
+		expect(screen.queryByRole('button', { name: 'Refund policy.pdf' })).toBeNull();
+
+		await fireEvent.contextMenu(filePills()[0]);
+		await flushPromises();
+
+		expect(screen.queryByRole('menuitem', { name: 'Remove from collection' })).toBeNull();
+	});
+
+	it('tells a user without the scope that the collection has no files', async () => {
+		await setup({ canEdit: false });
+
+		expect(screen.getByTestId('collection-files-empty')).toHaveTextContent('No files yet');
+		expect(screen.queryByRole('button', { name: 'Upload file' })).toBeNull();
 	});
 
 	it('shows each agent with the name of its project', async () => {
