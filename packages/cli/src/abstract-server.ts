@@ -395,7 +395,7 @@ export abstract class AbstractServer {
 		if (!inTest) {
 			this.logger.info(`Version: ${N8N_VERSION}`);
 
-			const { defaultLocale } = this.globalConfig;
+			const { defaultLocale } = this.globalConfig.localization;
 			if (defaultLocale !== 'en') {
 				this.logger.info(`Locale: ${defaultLocale}`);
 			}

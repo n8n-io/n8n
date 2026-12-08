@@ -273,7 +273,7 @@ export class FrontendService {
 			},
 			personalizationSurveyEnabled:
 				this.globalConfig.personalization.enabled && this.globalConfig.diagnostics.enabled,
-			defaultLocale: this.globalConfig.defaultLocale,
+			defaultLocale: this.globalConfig.localization.defaultLocale,
 			userManagement: {
 				// oxlint-disable-next-line typescript/no-deprecated
 				quota: this.license.getUsersLimit(),

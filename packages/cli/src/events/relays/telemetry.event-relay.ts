@@ -2858,7 +2858,7 @@ export class TelemetryEventRelay extends EventRelay {
 
 			// Location settings
 			timezone: this.globalConfig.generic.timezone,
-			default_locale: this.globalConfig.defaultLocale,
+			default_locale: this.globalConfig.localization.defaultLocale,
 
 			// Feature settings
 			personalization_enabled: this.globalConfig.personalization.enabled,

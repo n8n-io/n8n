@@ -36,7 +36,7 @@ export class NodeTypesController {
 	@Post('/')
 	async getNodeInfo(req: Request) {
 		const nodeInfos = get(req, 'body.nodeInfos', []) as INodeTypeNameVersion[];
-		const defaultLocale = this.globalConfig.defaultLocale;
+		const defaultLocale = this.globalConfig.localization.defaultLocale;
 
 		const descriptions = await Promise.all(
 			nodeInfos.map(async ({ name, version }) => {
@@ -56,7 +56,7 @@ export class NodeTypesController {
 		@Body payload: GetNodeTypesByIdentifierRequestDto,
 	): Promise<INodeTypeDescription[]> {
 		const { identifiers = [] } = payload;
-		const defaultLocale = this.globalConfig.defaultLocale;
+		const defaultLocale = this.globalConfig.localization.defaultLocale;
 		const nodeTypes: INodeTypeDescription[] = [];
 
 		for (const identifier of identifiers) {

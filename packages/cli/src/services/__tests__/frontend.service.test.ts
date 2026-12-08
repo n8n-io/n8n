@@ -56,7 +56,7 @@ describe('FrontendService', () => {
 			enabled: true,
 		},
 		personalization: { enabled: false },
-		defaultLocale: 'en',
+		localization: { defaultLocale: 'en' },
 		auth: { cookie: { secure: false } },
 		generic: { releaseChannel: 'stable', timezone: 'UTC' },
 		publicApi: { path: 'api', swaggerUiDisabled: false },
