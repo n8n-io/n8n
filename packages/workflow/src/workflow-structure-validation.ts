@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
 import { MAX_CONNECTION_INDEX } from './common/map-connections-by-destination';
 
@@ -96,12 +96,13 @@ export type WorkflowStructureValidationResult =
 	| WorkflowStructureValidationSuccess
 	| WorkflowStructureValidationFailure;
 
-export const formatWorkflowStructureIssuePath = (path: Array<string | number>): string => {
+export const formatWorkflowStructureIssuePath = (path: PropertyKey[]): string => {
 	if (path.length === 0) return 'workflow';
 
 	return path.reduce<string>((acc, segment) => {
 		if (typeof segment === 'number') return `${acc}[${segment}]`;
-		return acc ? `${acc}.${segment}` : segment;
+		const key = String(segment);
+		return acc ? `${acc}.${key}` : key;
 	}, '');
 };
 

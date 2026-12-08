@@ -113,8 +113,8 @@ describe('workflow-structure-validation', () => {
 
 		expect(result.issues).toContainEqual(
 			expect.objectContaining({
-				code: 'too_small',
-				path: ['nodes', 0, 'position'],
+				code: 'invalid_type',
+				path: ['nodes', 0, 'position', 1],
 			}),
 		);
 	});

@@ -1,5 +1,5 @@
 import { Time } from '@n8n/constants';
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
 import { Config, Env } from '../decorators';
 import { concurrencyLimitSchema, positiveIntSchema } from '../schemas';
@@ -23,14 +23,14 @@ const leasedTriggerNodeTypesSchema = z
 			const minVersion = versionText === '' ? NaN : Number(versionText);
 			if (nodeType === '' || !Number.isFinite(minVersion) || minVersion <= 0) {
 				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
+					code: 'custom',
 					message: `entry "${item}" must be <nodeType>@<minVersion> with a version above 0`,
 				});
 				return z.NEVER;
 			}
 			if (entries.some((entry) => entry.nodeType === nodeType)) {
 				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
+					code: 'custom',
 					message: `node type "${nodeType}" is listed twice`,
 				});
 				return z.NEVER;

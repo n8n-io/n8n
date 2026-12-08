@@ -1,5 +1,5 @@
 import { Time, AGENT_APPROVAL_MODULE } from '@n8n/constants';
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
 import { CommaSeparatedStringArray } from '../custom-types';
 import { Config, Env } from '../decorators';
