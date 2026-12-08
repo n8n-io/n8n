@@ -4,6 +4,7 @@ import {
 	type OperationContext,
 	type Transaction,
 	type User,
+	type WorkflowEntity,
 	type WorkflowPublicationOutbox,
 	type WorkflowPublicationOutboxRepository,
 	type WorkflowPublicationTriggerStatus,
@@ -652,11 +653,11 @@ describe('WorkflowPublicationStatusService', () => {
 
 	describe('getStatusForUser', () => {
 		const user = mock<User>();
-		const head = { versionId: 'v-2', activeVersionId: 'v-2', updatedAt: new Date() };
+		const workflow = mock<WorkflowEntity>({ activeVersion: null });
 
 		beforeEach(() => {
 			workflowsConfig.useWorkflowPublicationService = true;
-			workflowFinderService.findWorkflowHeadForUser.mockResolvedValue(head);
+			workflowFinderService.findWorkflowForUser.mockResolvedValue(workflow);
 		});
 
 		it('throws not found without reading the status when the publication service is off', async () => {
@@ -666,12 +667,12 @@ describe('WorkflowPublicationStatusService', () => {
 
 			await expect(result).rejects.toThrow(NotFoundError);
 			await expect(result).rejects.toThrow('Workflow publication status is not available');
-			expect(workflowFinderService.findWorkflowHeadForUser).not.toHaveBeenCalled();
+			expect(workflowFinderService.findWorkflowForUser).not.toHaveBeenCalled();
 			expect(outboxRepository.findLatestByWorkflowId).not.toHaveBeenCalled();
 		});
 
 		it('throws not found without reading the status when the user cannot read the workflow', async () => {
-			workflowFinderService.findWorkflowHeadForUser.mockResolvedValue(null);
+			workflowFinderService.findWorkflowForUser.mockResolvedValue(null);
 
 			const result = service.getStatusForUser(user, WORKFLOW_ID);
 
@@ -689,10 +690,11 @@ describe('WorkflowPublicationStatusService', () => {
 				errorMessage: null,
 				triggers: [],
 			});
-			expect(workflowFinderService.findWorkflowHeadForUser).toHaveBeenCalledExactlyOnceWith(
+			expect(workflowFinderService.findWorkflowForUser).toHaveBeenCalledExactlyOnceWith(
 				WORKFLOW_ID,
 				user,
 				['workflow:read'],
+				{ includeActiveVersion: true, publishHistory: 'none' },
 			);
 		});
 	});

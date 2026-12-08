@@ -53,19 +53,25 @@ export class WorkflowPublicationStatusService {
 			throw new NotFoundError('Workflow publication status is not available');
 		}
 
-		const workflow = await this.workflowFinderService.findWorkflowHeadForUser(workflowId, user, [
-			'workflow:read',
-		]);
+		const workflow = await this.workflowFinderService.findWorkflowForUser(
+			workflowId,
+			user,
+			['workflow:read'],
+			{ includeActiveVersion: true, publishHistory: 'none' },
+		);
 		if (!workflow) {
 			throw new NotFoundError(`Workflow with ID "${workflowId}" does not exist`);
 		}
 
-		return await this.getLatestStatus(workflowId);
+		return await this.getLatestStatus(workflowId, workflow.activeVersion?.nodes ?? []);
 	}
 
 	/** Include the request version and error for publication callers. */
-	async getLatestStatus(workflowId: string): Promise<WorkflowPublicationDetails> {
-		return await this.readStatus(workflowId);
+	async getLatestStatus(
+		workflowId: string,
+		nodes: Array<Pick<INode, 'id' | 'name'>> = [],
+	): Promise<WorkflowPublicationDetails> {
+		return await this.readStatus(workflowId, {}, nodes);
 	}
 
 	private async readStatus(

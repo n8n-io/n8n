@@ -34,7 +34,7 @@ responses:
             versionId:
               type: string
               nullable: true
-              description: ID of the version in the latest publication request.
+              description: ID of the version in the latest publication request. If the request record is gone, the version of the trigger rows. `null` after an unpublish.
             liveVersionId:
               type: string
               nullable: true

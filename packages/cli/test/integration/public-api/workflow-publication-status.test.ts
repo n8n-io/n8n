@@ -231,6 +231,33 @@ describe('GET /workflows/:workflowId/publication-status', () => {
 		}
 	});
 
+	test('names the failed triggers in the error message when the request record is gone', async () => {
+		const namedNode = (id: string, name: string) => ({
+			id,
+			name,
+			type: 'n8n-nodes-base.noOp',
+			typeVersion: 1,
+			position: [0, 0] as [number, number],
+			parameters: {},
+		});
+		const workflow = await createActiveWorkflow(
+			{
+				nodes: [namedNode('node-a', 'Morning Schedule'), namedNode('node-b', 'Evening Schedule')],
+			},
+			owner,
+		);
+		await seedTriggerStatuses(workflow.id, workflow.versionId, [
+			{ nodeId: 'node-a', status: 'failed', errorMessage: FAILURE_MESSAGE },
+			{ nodeId: 'node-b', status: 'failed', errorMessage: FAILURE_MESSAGE },
+		]);
+
+		const response = await ownerAgent.get(`/workflows/${workflow.id}/publication-status`);
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.errorMessage).toContain('Morning Schedule');
+		expect(response.body.errorMessage).toContain('Evening Schedule');
+	});
+
 	test('returns 401 without an API key', async () => {
 		const workflow = await createWorkflowWithHistory({}, owner);
 

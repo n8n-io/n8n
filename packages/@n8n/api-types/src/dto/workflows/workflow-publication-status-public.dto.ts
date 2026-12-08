@@ -27,9 +27,14 @@ const triggerPublicationStatusPublicSchema = z.object({
 
 export const workflowPublicationStatusPublicSchema = z.object({
 	status: publicationStatusPublicSchema,
-	versionId: z.string().nullable().openapi({
-		description: 'ID of the version in the latest publication request.',
-	}),
+	versionId: z
+		.string()
+		.nullable()
+		.openapi({
+			description:
+				'ID of the version in the latest publication request. If the request record is gone, the ' +
+				'version of the trigger rows. `null` after an unpublish.',
+		}),
 	liveVersionId: z.string().nullable().openapi({
 		description: 'ID of the version whose triggers are active. `null` when no trigger is active.',
 	}),

@@ -34,7 +34,12 @@ export const WorkflowPublicationStatusSchema = z.object({
 export type WorkflowPublicationStatus = z.infer<typeof WorkflowPublicationStatusSchema>;
 
 export const WorkflowPublicationDetailsSchema = WorkflowPublicationStatusSchema.extend({
-	versionId: z.string().nullable().describe('The version in the latest publication request'),
+	versionId: z
+		.string()
+		.nullable()
+		.describe(
+			'The version in the latest publication request. If the request record is gone, the version of the trigger rows. `null` after an unpublish.',
+		),
 	errorMessage: z.string().nullable().describe('The activation error, if publication failed'),
 });
 
