@@ -1154,7 +1154,7 @@ workflow checks out or runs PR code.
 
 All review events arrive through the `workflow_run` of
 `util-notify-pr-status.yml`. The dispatcher runs from the default branch,
-finds open PRs for the run's head repository and branch, and dispatches
+finds open PRs that match the run's head branch and commit SHA, and dispatches
 `ci-owners-required-reviews.yml` explicitly on `master`. This uses the current
 external workflow pin on `master` without a PR rebase. It handles both
 same-repository and fork PRs. It reads no artifacts from the triggering run.
