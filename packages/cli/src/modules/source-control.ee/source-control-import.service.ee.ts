@@ -2411,11 +2411,11 @@ export class SourceControlImportService {
 		team: PulledTeamProject,
 		pullingUserId: string,
 	): Promise<Project> {
-		return await this.teamProjectCreationQueue(async () => {
-			const project = await this.projectRepository.findOne({ where: { id: team.id } });
-			if (project) return project;
-			return await this.createTeamProject(team, pullingUserId);
-		});
+		const project = await this.projectRepository.findOne({ where: { id: team.id } });
+		if (project) return project;
+		return await this.teamProjectCreationQueue(
+			async () => await this.createTeamProject(team, pullingUserId),
+		);
 	}
 
 	private async createTeamProject(
