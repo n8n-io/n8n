@@ -1,7 +1,7 @@
 import type { ButtonSize } from '../../types/button';
 import type { IconSize } from '../../types/icon';
+import type { IconOrEmoji } from '../../utils/iconOrEmoji';
 import type { IconName } from '../N8nIcon/icons';
-import type { IconOrEmoji } from '../N8nIconPicker/types';
 
 /**
  * Extracted from the SFC: `<script setup>` types that reference the component's
