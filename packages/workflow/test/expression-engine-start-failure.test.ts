@@ -3,10 +3,13 @@ import { Expression } from '../src/expression';
 describe('Expression.initExpressionEngine', () => {
 	beforeEach(async () => {
 		await Expression.disposeExpressionEngine();
+		Expression.setNativeEvaluation(false);
 	});
 
 	afterAll(async () => {
 		await Expression.disposeExpressionEngine();
+		Expression.setNativeEvaluation(false);
+		Expression.setExpressionEngine('legacy');
 	});
 
 	it('leaves the legacy evaluator in place when the runtime bundle does not load', async () => {
@@ -26,6 +29,29 @@ describe('Expression.initExpressionEngine', () => {
 		// A half-started engine reports the selected engine as active while no
 		// bridge is acquired, which blocks both a retry and the legacy fallback.
 		expect(Expression.getActiveImplementation()).toBe('legacy');
+	});
+
+	it('keeps native evaluation on when the engine fails to start', async () => {
+		await expect(
+			Expression.initExpressionEngine({
+				engine: 'quickjs',
+				runtimeBundle: 'this is not javascript (((',
+				poolSize: 1,
+				maxCodeCacheSize: 1024,
+				bridgeTimeout: 5000,
+				bridgeMemoryLimit: 128,
+				nativeEvaluation: true,
+			}),
+		).rejects.toThrow();
+
+		expect(Expression.getActiveImplementation()).toBe('legacy');
+		expect(
+			new Expression('UTC').resolveSimpleParameterValue('={{ $json.email }}', {
+				$json: { email: 'alice@example.com' },
+				$thisRunIndex: 0,
+				$thisItemIndex: 0,
+			} as never),
+		).toBe('alice@example.com');
 	});
 
 	it('fails loudly on Node when an engine is recorded but never started', async () => {
