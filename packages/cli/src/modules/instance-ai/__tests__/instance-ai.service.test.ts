@@ -2744,6 +2744,29 @@ describe('InstanceAiService — resolveConfirmation', () => {
 		);
 	});
 
+	it('records the answer to a card with the run that raised it, not a newer run', async () => {
+		const service = createResolveConfirmationService();
+		service.revalidateActiveUser.mockResolvedValue({ id: 'user-1' } as unknown as User);
+		service.runState.getPendingConfirmation.mockReturnValue({
+			userId: 'user-1',
+			threadId: 'thread-1',
+			runId: 'run-1',
+		});
+		service.runState.resolvePendingConfirmation.mockReturnValue(true);
+		// The user sent another message before answering the card.
+		service.runState.getActiveRunId.mockReturnValue('run-2');
+
+		const result = await service.resolveConfirmation('user-1', 'req-1', approval);
+
+		expect(result).toEqual({ ok: true, runId: 'run-2' });
+		await vi.waitFor(() =>
+			expect(service.eventService.emit).toHaveBeenCalledWith(
+				'assistant-approval-decided',
+				expect.objectContaining({ threadId: 'thread-1', runId: 'run-1' }),
+			),
+		);
+	});
+
 	it('refuses a click on a confirmation whose row is already past its expiry', async () => {
 		const service = createResolveConfirmationService();
 		service.revalidateActiveUser.mockResolvedValue({ id: 'user-1' } as unknown as User);

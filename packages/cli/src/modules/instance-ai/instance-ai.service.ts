@@ -3542,7 +3542,12 @@ export class InstanceAiService {
 				approved: data.approved,
 			});
 			const runId = this.runState.getActiveRunId(pending.threadId);
-			this.recordCardAnswer(freshUser, { threadId: pending.threadId, runId }, data);
+			// The card keeps the run that raised it: the user can answer after a newer run started.
+			this.recordCardAnswer(
+				freshUser,
+				{ threadId: pending.threadId, runId: pending.runId ?? runId },
+				data,
+			);
 			return {
 				ok: true,
 				...(runId ? { runId } : {}),

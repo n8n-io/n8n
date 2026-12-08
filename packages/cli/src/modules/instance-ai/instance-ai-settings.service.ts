@@ -1882,20 +1882,30 @@ export class InstanceAiSettingsService {
 	 * or the sandbox wins over the saved choice.
 	 */
 	private withEnvironmentOverrides(settings: PersistedAdminSettings): PersistedAdminSettings {
-		const result = { ...settings };
-		if (this.isDirectSelfManaged() && this.hasEnvironmentSearchConnection()) {
-			result.searchDisabled = false;
-		}
-		if (
-			this.isCloud ||
+		const { sandboxProvider: _, ...result } = settings;
+		const searchDisabled = this.effectiveSearchDisabled(settings.searchDisabled);
+		const sandboxProvider = this.effectiveSandboxProvider(settings.sandboxProvider);
+		return {
+			...result,
+			...(searchDisabled !== undefined ? { searchDisabled } : {}),
+			...(sandboxProvider ? { sandboxProvider } : {}),
+		};
+	}
+
+	/** An env connection for web search on a direct self-managed instance keeps search on. */
+	private effectiveSearchDisabled<T extends boolean | undefined>(saved: T): T | false {
+		return this.isDirectSelfManaged() && this.hasEnvironmentSearchConnection() ? false : saved;
+	}
+
+	/** The saved sandbox provider, unless cloud or an env sandbox connection decides it. */
+	private effectiveSandboxProvider(
+		saved: string | undefined,
+	): InstanceAiSandboxProvider | undefined {
+		return this.isCloud ||
 			(this.isDirectSelfManaged() && this.hasEnvironmentSandboxConnection()) ||
-			!result.sandboxProvider
-		) {
-			delete result.sandboxProvider;
-		} else {
-			result.sandboxProvider = normalizeSandboxProvider(result.sandboxProvider);
-		}
-		return result;
+			!saved
+			? undefined
+			: normalizeSandboxProvider(saved);
 	}
 
 	private hasEnvironmentSandboxConnection(): boolean {
@@ -2070,20 +2080,12 @@ export class InstanceAiSettingsService {
 			const value = persisted[key];
 			if (value !== undefined && !this.isEnvManagedSetting(key)) c[key] = value;
 		}
-		this.sandboxProviderOverride =
-			this.isCloud ||
-			(this.isDirectSelfManaged() && this.hasEnvironmentSandboxConnection()) ||
-			!persisted.sandboxProvider
-				? undefined
-				: normalizeSandboxProvider(persisted.sandboxProvider);
+		this.sandboxProviderOverride = this.effectiveSandboxProvider(persisted.sandboxProvider);
 		c.sandboxProvider = this.sandboxProviderOverride ?? this.environmentSandboxProvider;
 		if (persisted.modelName !== undefined) this.adminModelName = persisted.modelName;
 		if (persisted.modelApiFormat !== undefined) this.adminModelApiFormat = persisted.modelApiFormat;
 		if (persisted.searchDisabled !== undefined)
-			this.searchDisabled =
-				this.isDirectSelfManaged() && this.hasEnvironmentSearchConnection()
-					? false
-					: persisted.searchDisabled;
+			this.searchDisabled = this.effectiveSearchDisabled(persisted.searchDisabled);
 		if (persisted.n8nSandboxServiceUrl !== undefined) {
 			this.adminN8nSandboxServiceUrl = persisted.n8nSandboxServiceUrl;
 			this.config.n8nSandboxServiceUrl =
