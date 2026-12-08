@@ -63,7 +63,10 @@ describe('remapToolAvailabilitySources', () => {
 			{ available: true },
 		]);
 		expect('sourceNodeId' in node.parameters.toolAvailability.rules[2]).toBe(false);
-		expect(parameters.toolAvailability.rules[0].sourceNodeId).toBe('copied-tool');
+		expect(parameters.toolAvailability.rules[0]).toEqual({
+			sourceNodeId: 'copied-tool',
+			available: '={{ $json.allowTool }}',
+		});
 	});
 
 	it('keeps nodes without rules and unrelated node parameters unchanged', () => {
