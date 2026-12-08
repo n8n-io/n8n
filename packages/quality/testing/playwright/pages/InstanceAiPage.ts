@@ -108,8 +108,9 @@ export class InstanceAiPage extends BasePage {
 		await this.page.goto(`/assistant/${threadId}`);
 	}
 
-	async gotoAgentChat(agentId: string): Promise<void> {
-		await this.page.goto(`/assistant/agents/${agentId}`);
+	async gotoAgentChat(agentId: string, threadId?: string): Promise<void> {
+		const path = `/assistant/agents/${agentId}`;
+		await this.page.goto(threadId ? `${path}/${threadId}` : path);
 	}
 
 	/** Thread id of the conversation currently open, read from the URL. */
@@ -145,6 +146,24 @@ export class InstanceAiPage extends BasePage {
 	}
 
 	// ── Messages ──────────────────────────────────────────────────────
+
+	private get agentChatMessages(): Locator {
+		return this.container.getByRole('region', { name: 'Messages', exact: true });
+	}
+
+	getAgentChatMessageText(text: string): Locator {
+		return this.agentChatMessages.getByText(text, { exact: true });
+	}
+
+	getAgentChatToolStepText(text: RegExp): Locator {
+		return this.agentChatMessages.getByTestId('ai-activity-tool').getByText(text);
+	}
+
+	getAgentChatTaskSummaryText(text: string): Locator {
+		return this.agentChatMessages
+			.locator('[data-testid="agent-chat-task-summary"]')
+			.getByText(text, { exact: true });
+	}
 
 	getChatInput(): Locator {
 		return this.container.getByRole('textbox').or(this.container.getByRole('combobox'));
