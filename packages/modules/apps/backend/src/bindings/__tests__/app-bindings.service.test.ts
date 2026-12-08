@@ -280,6 +280,23 @@ describe('AppBindingsService', () => {
 		expect(bindings).toEqual([expect.objectContaining({ key: 'support', name: 'Support' })]);
 	});
 
+	it('describes a binding that the user can grant', async () => {
+		const { service, dataTables } = setup();
+
+		const described = await service.describeBinding(user, 'p1', tableRead);
+
+		expect(dataTables.assertCanBind).toHaveBeenCalledWith(user, 'p1', tableRead);
+		expect(described).toMatchObject({ key: 'tasks', name: 'Table' });
+	});
+
+	it('does not describe a binding that the user cannot grant', async () => {
+		const { service, workflows } = setup();
+		workflows.assertCanBind.mockRejectedValue(new Error('no access'));
+
+		await expect(service.describeBinding(user, 'p1', workflow)).rejects.toThrow('no access');
+		expect(workflows.describe).not.toHaveBeenCalled();
+	});
+
 	it('warns about an unpublished workflow', async () => {
 		const { service, workflows } = setup({ bindings: [workflow] });
 		workflows.describe.mockResolvedValue({

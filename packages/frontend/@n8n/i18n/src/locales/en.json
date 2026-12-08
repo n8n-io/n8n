@@ -10421,6 +10421,8 @@
 	"instanceAi.tools.open_app": "Opening app",
 	"instanceAi.tools.list_app_bindings": "Listing app bindings",
 	"instanceAi.tools.bind_app_resource": "Adding app binding",
+	"instanceAi.tools.bind_app_resource.imperative": "connect a resource to an app",
+	"instanceAi.tools.bind_app_resource.imperativeWithResource": "connect a resource to",
 	"instanceAi.tools.unbind_app_resource": "Removing app binding",
 	"instanceAi.tools.commit_app": "Saving app changes",
 	"instanceAi.tools.discard_app_changes": "Discarding app changes",
