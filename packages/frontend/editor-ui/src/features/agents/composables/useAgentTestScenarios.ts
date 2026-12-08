@@ -76,6 +76,13 @@ export function useAgentTestScenarios(options: {
 
 		state.value = 'loading';
 		let key: string | undefined;
+		let request: Promise<AgentTestScenario[]> | undefined;
+
+		// A failed or empty generation is not cached, so the next open tries again.
+		// Another empty state can have cached a newer request under the same key: keep it.
+		const forget = () => {
+			if (key !== undefined && scenarioCache.get(key) === request) scenarioCache.delete(key);
+		};
 
 		try {
 			await options.beforeGenerate?.();
@@ -85,7 +92,7 @@ export function useAgentTestScenarios(options: {
 			const agentId = toValue(options.agentId);
 			key = cacheKey(projectId, agentId, toValue(options.versionKey) ?? '');
 
-			let request = scenarioCache.get(key);
+			request = scenarioCache.get(key);
 			if (!request) {
 				request = generateAgentTestScenarios(rootStore.restApiContext, projectId, agentId).then(
 					(response) => response.scenarios.filter((scenario) => scenario.prompt.trim()),
@@ -94,10 +101,10 @@ export function useAgentTestScenarios(options: {
 			}
 
 			const result = await request;
+			if (result.length === 0) forget();
 			if (currentRequest !== requestVersion) return;
 
 			if (result.length === 0) {
-				scenarioCache.delete(key);
 				scenarios.value = [];
 				state.value = 'failed';
 				return;
@@ -106,8 +113,7 @@ export function useAgentTestScenarios(options: {
 			scenarios.value = result;
 			state.value = 'ready';
 		} catch {
-			// A failed generation is not cached, so the next open tries again.
-			if (key !== undefined) scenarioCache.delete(key);
+			forget();
 			if (currentRequest !== requestVersion) return;
 			scenarios.value = [];
 			state.value = 'failed';

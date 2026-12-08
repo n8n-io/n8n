@@ -83,6 +83,8 @@ function onFirstUserMessage(text: string | undefined) {
 
 /** Sends an empty state's prompt without touching the user's composer draft. */
 function sendHostPrompt(prompt: string) {
+	// The empty state and its focused button go away when the chat starts, so keep focus in the chat.
+	chatPanel.value?.focusInput({ preventScroll: true });
 	void chatPanel.value?.sendHostMessage(prompt);
 }
 
@@ -150,8 +152,16 @@ defineExpose({ focusInput, getConversationMarkdown, clearBudgetStops });
 				@first-user-message="onFirstUserMessage"
 				@new-test-run="emit('new-session')"
 			>
-				<template v-if="$slots['empty-state'] || canShowTestScenarios" #empty-state>
-					<slot v-if="$slots['empty-state']" name="empty-state" :send-prompt="sendHostPrompt" />
+				<template
+					v-if="$slots['empty-state'] || canShowTestScenarios"
+					#empty-state="{ simulationBackend }"
+				>
+					<slot
+						v-if="$slots['empty-state']"
+						name="empty-state"
+						:send-prompt="sendHostPrompt"
+						:simulation-backend="simulationBackend"
+					/>
 					<AgentTestScenariosEmptyState
 						v-else
 						:project-id="projectId"

@@ -19,16 +19,17 @@ function makeLocalConfig(overrides: Partial<AgentJsonConfig> = {}): AgentJsonCon
 	};
 }
 
-const { sendHostMessageMock, sendMessageFromOutsideMock } = vi.hoisted(() => ({
+const { sendHostMessageMock, sendMessageFromOutsideMock, focusInputMock } = vi.hoisted(() => ({
 	sendHostMessageMock: vi.fn(),
 	sendMessageFromOutsideMock: vi.fn(),
+	focusInputMock: vi.fn(),
 }));
 
 const AgentChatPanelStub = defineComponent({
 	name: 'AgentChatPanel',
 	setup(_, { slots, expose }) {
 		expose({
-			focusInput: vi.fn(),
+			focusInput: focusInputMock,
 			getConversationMarkdown: vi.fn().mockResolvedValue(''),
 			clearBudgetStops: vi.fn(),
 			sendHostMessage: sendHostMessageMock,
@@ -38,7 +39,11 @@ const AgentChatPanelStub = defineComponent({
 		return () =>
 			h('div', { 'data-testid': 'chat-panel-stub' }, [
 				slots['empty-state']
-					? h('div', { 'data-testid': 'custom-empty-state-slot' }, slots['empty-state']())
+					? h(
+							'div',
+							{ 'data-testid': 'custom-empty-state-slot' },
+							slots['empty-state']({ simulationBackend: 'llm-mock' }),
+						)
 					: h('div', { 'data-testid': 'default-empty-state-fallback' }),
 			]);
 	},
@@ -105,6 +110,33 @@ describe('AgentTestChatPage', () => {
 		await wrapper.get('[data-testid="trigger-select"]').trigger('click');
 		expect(sendHostMessageMock).toHaveBeenCalledExactlyOnceWith('Run scenario 1');
 		expect(sendMessageFromOutsideMock).not.toHaveBeenCalled();
+	});
+
+	it('passes the simulator to a host empty state and keeps focus in the chat when it sends a prompt', async () => {
+		const wrapper = mount(AgentTestChatPage, {
+			props: {
+				initialized: true,
+				projectId: 'project-1',
+				agentId: 'agent-1',
+				agent: null,
+				localConfig: null,
+				connectedTriggers: [],
+				effectiveSessionId: 'session-1',
+			},
+			slots: {
+				'empty-state': `<template #empty-state="{ sendPrompt, simulationBackend }">
+					<button data-testid="host-empty-state" @click="sendPrompt('Host prompt')">{{ simulationBackend }}</button>
+				</template>`,
+			},
+			global: { stubs: { AgentChatPanel: AgentChatPanelStub } },
+		});
+
+		const hostEmptyState = wrapper.get('[data-testid="host-empty-state"]');
+		expect(hostEmptyState.text()).toBe('llm-mock');
+
+		await hostEmptyState.trigger('click');
+		expect(focusInputMock).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+		expect(sendHostMessageMock).toHaveBeenCalledExactlyOnceWith('Host prompt');
 	});
 
 	it('renders the suggested scenarios empty state for Gateway credits credentials', () => {

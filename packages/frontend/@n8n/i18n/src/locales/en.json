@@ -10986,6 +10986,8 @@
 	"agents.testRun.holdReplay.emptyState.intro.title": "Test your agent safely",
 	"agents.testRun.holdReplay.emptyState.intro.gym": "Uses a test copy of your apps. Holds every send and change for you to review.",
 	"agents.testRun.holdReplay.emptyState.intro.llmMock": "App replies are made up on this instance. Holds every send and change for you to review.",
+	"agents.testRun.holdReplay.emptyState.intro.none": "This instance can't simulate your apps, so the agent's app calls are blocked.",
+	"agents.testRun.holdReplay.emptyState.intro.unknown": "Holds every send and change for you to review.",
 	"agents.testRun.holdReplay.emptyState.scenarios.title": "Try a scenario or write your own",
 	"agents.testRun.holdReplay.emptyState.scenarios.loading": "Writing scenarios from the instructions…",
 	"agents.testRun.holdReplay.emptyState.defaultStarter.summarize": "Summarize what needs attention right now",

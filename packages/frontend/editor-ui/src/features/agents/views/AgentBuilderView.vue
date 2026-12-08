@@ -177,10 +177,6 @@ import AgentRunHeldActionsModal from '../components/chatMode/AgentRunHeldActions
 import AgentTestRunEmptyState from '../components/chatMode/AgentTestRunEmptyState.vue';
 import { extractHeldActions } from '../components/chatMode/heldActions';
 import { useAgentHeldActions } from '../components/chatMode/useAgentHeldActions';
-import {
-	DEFAULT_AGENT_TEST_SIMULATION_BACKEND,
-	type AgentTestSimulationBackend,
-} from '@/features/agents/components/chatMode/testSimulationBackend';
 import { useAgentSafeTestingFlag } from '../composables/useAgentSafeTestingFlag';
 import AgentVersionHistoryPanel from '../components/VersionHistory/AgentVersionHistoryPanel.vue';
 import {
@@ -1149,10 +1145,6 @@ const previewChatPage = useTemplateRef<InstanceType<typeof AgentTestChatPage>>('
 const isSafeTestingEnabled = useAgentSafeTestingFlag();
 const panelChatMode = computed<'test' | undefined>(() =>
 	isSafeTestingEnabled.value ? 'test' : undefined,
-);
-// TODO(TRUST-1522): read the simulation backend from the API when it reports it.
-const safeTestingSimulationBackend = computed<AgentTestSimulationBackend>(
-	() => DEFAULT_AGENT_TEST_SIMULATION_BACKEND,
 );
 /** Test scenarios are cached for each saved agent version. */
 const testScenariosVersionKey = computed(() => agent.value?.versionId ?? configHash.value ?? null);
@@ -3837,14 +3829,14 @@ useKeybindings({
 					@send-to-assistant="onSendPreviewToAssistant"
 					@initial-consumed="taskPreviewPrompt = undefined"
 				>
-					<template v-if="isSafeTestingEnabled" #empty-state="{ sendPrompt }">
+					<template v-if="isSafeTestingEnabled" #empty-state="{ sendPrompt, simulationBackend }">
 						<AgentTestRunEmptyState
 							:agent-config="localConfig"
 							:project-id="projectId"
 							:agent-id="agentId"
 							:version-key="testScenariosVersionKey"
 							:before-generate="beforeTestScenariosGenerate"
-							:simulation-backend="safeTestingSimulationBackend"
+							:simulation-backend="simulationBackend"
 							@select-prompt="sendPrompt"
 						/>
 					</template>
@@ -4022,14 +4014,17 @@ useKeybindings({
 							@open-build="!isArtifactMode && setChatMode('build')"
 							@initial-consumed="taskPreviewPrompt = undefined"
 						>
-							<template v-if="isSafeTestingEnabled" #empty-state="{ sendPrompt }">
+							<template
+								v-if="isSafeTestingEnabled"
+								#empty-state="{ sendPrompt, simulationBackend }"
+							>
 								<AgentTestRunEmptyState
 									:agent-config="localConfig"
 									:project-id="projectId"
 									:agent-id="agentId"
 									:version-key="testScenariosVersionKey"
 									:before-generate="beforeTestScenariosGenerate"
-									:simulation-backend="safeTestingSimulationBackend"
+									:simulation-backend="simulationBackend"
 									@select-prompt="sendPrompt"
 								/>
 							</template>

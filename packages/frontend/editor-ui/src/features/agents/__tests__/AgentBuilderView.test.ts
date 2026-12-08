@@ -8388,7 +8388,7 @@ describe('AgentBuilderView — safe testing Hold & Replay (V1)', () => {
 				AgentTestDock: {
 					...commonStubs.AgentTestDock,
 					template:
-						'<aside data-testid="stub-agent-preview-dock"><slot name="empty-state" :send-prompt="sendPrompt" /></aside>',
+						'<aside data-testid="stub-agent-preview-dock"><slot name="empty-state" :send-prompt="sendPrompt" simulation-backend="llm-mock" /></aside>',
 					setup: () => ({ sendPrompt }),
 				},
 			},
@@ -8399,15 +8399,15 @@ describe('AgentBuilderView — safe testing Hold & Replay (V1)', () => {
 		expect(wrapper.get('[data-testid="agent-test-run-intro"]').text()).toContain(
 			'agents.testRun.holdReplay.emptyState.intro.title',
 		);
-		// Until the API reports the backend (TRUST-1522), the intro describes the Gym.
+		// The dock passes the simulator that the test-run tools route reports.
 		expect(wrapper.get('[data-testid="agent-test-run-intro-description"]').text()).toBe(
-			'agents.testRun.holdReplay.emptyState.intro.gym',
+			'agents.testRun.holdReplay.emptyState.intro.llmMock',
 		);
 
 		// Scenario generation fails in this test, so the generic starters show.
 		await flushPromises();
 		const firstChip = wrapper.findAll('[data-testid="agent-test-run-starter-chip"]')[0];
-		expect(firstChip).toBeDefined();
+		expect(firstChip.text()).toBe('agents.testRun.holdReplay.emptyState.defaultStarter.summarize');
 		await firstChip.trigger('click');
 		await nextTick();
 		// Starters go through the host send, so the composer draft stays as it is.
@@ -8638,6 +8638,7 @@ describe('AgentBuilderView — safe testing Hold & Replay (V1)', () => {
 		routeState.name = AGENT_PREVIEW_VIEW;
 		const sendHostMessage = vi.fn().mockResolvedValue('accepted');
 		const sendMessageFromOutside = vi.fn();
+		const focusInput = vi.fn();
 		const wrapper = await renderView({
 			seedStores: () => {
 				usePostHog().overrides = { [AGENT_SAFE_TESTING_FLAG]: { value: true } };
@@ -8645,21 +8646,25 @@ describe('AgentBuilderView — safe testing Hold & Replay (V1)', () => {
 			stubs: {
 				AgentChatPanel: {
 					name: 'AgentChatPanel',
-					template: '<div><slot name="empty-state" /></div>',
-					methods: { sendHostMessage, sendMessageFromOutside },
+					template: '<div><slot name="empty-state" simulation-backend="gym" /></div>',
+					methods: { sendHostMessage, sendMessageFromOutside, focusInput },
 				},
 			},
 		});
 
 		const page = wrapper.getComponent({ name: 'AgentTestChatPage' });
+		expect(wrapper.get('[data-testid="agent-test-run-intro-description"]').text()).toBe(
+			'agents.testRun.holdReplay.emptyState.intro.gym',
+		);
 		// Scenario generation fails in this test, so the generic starters show.
 		await flushPromises();
 		const firstChip = wrapper.findAll('[data-testid="agent-test-run-starter-chip"]')[0];
-		expect(firstChip).toBeDefined();
+		expect(firstChip.text()).toBe('agents.testRun.holdReplay.emptyState.defaultStarter.summarize');
 		await firstChip.trigger('click');
 		await flushPromises();
 
-		// A host send leaves the user's composer draft alone.
+		// A host send leaves the user's composer draft alone, and focus moves to the composer.
+		expect(focusInput).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
 		expect(sendHostMessage).toHaveBeenCalledExactlyOnceWith(firstChip.text());
 		expect(sendMessageFromOutside).not.toHaveBeenCalled();
 		expect(page.props('initialPrompt')).toBeUndefined();

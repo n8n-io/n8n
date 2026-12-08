@@ -2,7 +2,7 @@
 import type { AgentTestScenario } from '@n8n/api-types';
 import { N8nIcon, N8nSpinner, N8nTag, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import { computed } from 'vue';
+import { computed, useId, watch } from 'vue';
 
 import {
 	canGenerateTestScenarios,
@@ -10,10 +10,7 @@ import {
 } from '@/features/agents/composables/useAgentTestScenarios';
 import type { AgentJsonConfig } from '@/features/agents/types';
 
-import {
-	DEFAULT_AGENT_TEST_SIMULATION_BACKEND,
-	type AgentTestSimulationBackend,
-} from './testSimulationBackend';
+import type { AgentTestSimulationBackend } from './testSimulationBackend';
 
 const props = withDefaults(
 	defineProps<{
@@ -23,13 +20,16 @@ const props = withDefaults(
 		/** Identifies the saved agent version. Scenarios are cached for each version. */
 		versionKey?: string | null;
 		beforeGenerate?: () => Promise<void> | void;
-		/** Selects the intro text. */
+		/**
+		 * Selects the intro text. `undefined` when the server does not report the
+		 * simulator: the intro then does not name one.
+		 */
 		simulationBackend?: AgentTestSimulationBackend;
 	}>(),
 	{
 		versionKey: null,
 		beforeGenerate: undefined,
-		simulationBackend: DEFAULT_AGENT_TEST_SIMULATION_BACKEND,
+		simulationBackend: undefined,
 	},
 );
 
@@ -39,22 +39,42 @@ const emit = defineEmits<{
 
 const i18n = useI18n();
 
+const introTitleId = useId();
+const scenariosTitleId = useId();
+
+const canGenerate = computed(() => canGenerateTestScenarios(props.agentConfig));
+
 const { state, scenarios, load } = useAgentTestScenarios({
 	projectId: () => props.projectId,
 	agentId: () => props.agentId,
 	versionKey: () => props.versionKey,
-	canGenerate: () => canGenerateTestScenarios(props.agentConfig),
+	canGenerate,
 	beforeGenerate: async () => await props.beforeGenerate?.(),
 });
 
 // Generate as soon as the empty state shows, so the cards are ready by the time the user reads the intro.
-void load();
-
-const introDescription = computed(() =>
-	props.simulationBackend === 'llm-mock'
-		? i18n.baseText('agents.testRun.holdReplay.emptyState.intro.llmMock')
-		: i18n.baseText('agents.testRun.holdReplay.emptyState.intro.gym'),
+// Load again when the agent becomes ready (or stops being ready) while the empty state shows,
+// for example after the user adds instructions or a credential.
+watch(
+	[canGenerate, () => props.projectId, () => props.agentId],
+	() => {
+		void load();
+	},
+	{ immediate: true },
 );
+
+const introDescription = computed(() => {
+	switch (props.simulationBackend) {
+		case 'gym':
+			return i18n.baseText('agents.testRun.holdReplay.emptyState.intro.gym');
+		case 'llm-mock':
+			return i18n.baseText('agents.testRun.holdReplay.emptyState.intro.llmMock');
+		case 'none':
+			return i18n.baseText('agents.testRun.holdReplay.emptyState.intro.none');
+		default:
+			return i18n.baseText('agents.testRun.holdReplay.emptyState.intro.unknown');
+	}
+});
 
 const starters = computed(() => [
 	i18n.baseText('agents.testRun.holdReplay.emptyState.defaultStarter.summarize'),
@@ -71,15 +91,26 @@ function channelLabel(scenario: AgentTestScenario): string | undefined {
 <template>
 	<div :class="$style.emptyState" data-testid="agent-test-run-empty-state">
 		<div :class="$style.content">
-			<section :class="$style.intro" data-testid="agent-test-run-intro">
+			<section
+				:class="$style.intro"
+				:aria-labelledby="introTitleId"
+				data-testid="agent-test-run-intro"
+			>
 				<N8nIcon icon="shield-check" size="medium" :class="$style.introIcon" aria-hidden="true" />
 				<div :class="$style.introText">
-					<N8nText tag="p" size="small" bold color="text-dark" :class="$style.introTitle">
+					<N8nText
+						:id="introTitleId"
+						tag="h3"
+						step="2xs"
+						bold
+						color="text-dark"
+						:class="$style.introTitle"
+					>
 						{{ i18n.baseText('agents.testRun.holdReplay.emptyState.intro.title') }}
 					</N8nText>
 					<N8nText
 						tag="p"
-						size="small"
+						step="2xs"
 						color="text-base"
 						:class="$style.introDescription"
 						data-testid="agent-test-run-intro-description"
@@ -89,7 +120,13 @@ function channelLabel(scenario: AgentTestScenario): string | undefined {
 				</div>
 			</section>
 
-			<N8nText tag="p" size="small" color="text-base" :class="$style.scenariosTitle">
+			<N8nText
+				:id="scenariosTitleId"
+				tag="h3"
+				step="2xs"
+				color="text-base"
+				:class="$style.scenariosTitle"
+			>
 				{{ i18n.baseText('agents.testRun.holdReplay.emptyState.scenarios.title') }}
 			</N8nText>
 
@@ -100,7 +137,7 @@ function channelLabel(scenario: AgentTestScenario): string | undefined {
 				data-testid="agent-test-run-scenarios-loading"
 			>
 				<N8nSpinner size="small" aria-hidden="true" />
-				<N8nText size="small" color="text-light">
+				<N8nText step="2xs" color="text-light">
 					{{ i18n.baseText('agents.testRun.holdReplay.emptyState.scenarios.loading') }}
 				</N8nText>
 			</div>
@@ -108,8 +145,11 @@ function channelLabel(scenario: AgentTestScenario): string | undefined {
 			<div
 				v-else-if="state === 'ready'"
 				:class="$style.cards"
+				role="group"
+				:aria-labelledby="scenariosTitleId"
 				data-testid="agent-test-run-scenario-cards"
 			>
+				<!-- A raw button: no design-system button holds a tag and wrapped multi-line text. -->
 				<button
 					v-for="(scenario, index) in scenarios"
 					:key="`${index}-${scenario.prompt}`"
@@ -133,8 +173,11 @@ function channelLabel(scenario: AgentTestScenario): string | undefined {
 			<div
 				v-else-if="showStarters"
 				:class="$style.chips"
+				role="group"
+				:aria-labelledby="scenariosTitleId"
 				data-testid="agent-test-run-starter-chips"
 			>
+				<!-- A raw button: the starter chip wraps long text, which N8nButton does not. -->
 				<button
 					v-for="(prompt, index) in starters"
 					:key="`${index}-${prompt}`"
@@ -219,7 +262,8 @@ function channelLabel(scenario: AgentTestScenario): string | undefined {
 
 .cards {
 	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+	/* Up to four scenarios fit a two-by-two grid. */
+	grid-template-columns: repeat(2, minmax(0, 1fr));
 	gap: var(--spacing--2xs);
 }
 

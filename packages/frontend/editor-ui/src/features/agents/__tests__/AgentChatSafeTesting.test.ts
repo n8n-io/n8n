@@ -1,5 +1,6 @@
 import { createTestingPinia } from '@pinia/testing';
 import { fireEvent, waitFor, within } from '@testing-library/vue';
+import { flushPromises } from '@vue/test-utils';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import {
 	AGENT_SAFE_TESTING_FLAG,
@@ -301,6 +302,49 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 		expect(
 			container.querySelector('[data-testid="agent-test-run-changes-note"]'),
 		).not.toBeInTheDocument();
+	});
+
+	it.each([
+		['the reported simulator', { tools: [], backend: 'gym' }, 'gym'],
+		['no simulator from a server without the field', { tools: [] }, 'unknown'],
+		['no simulator for an unknown value', { tools: [], backend: 'real' }, 'unknown'],
+	])('passes %s to a custom empty state', async (_, toolsResponse, expected) => {
+		// The `backend` field comes with n8n#46756, so the response type does not have it yet.
+		vi.mocked(getAgentTestRunTools).mockResolvedValue(toolsResponse);
+
+		const pinia = createTestingPinia();
+		const posthog = mockedStore(usePostHog);
+		posthog.isFeatureEnabled.mockImplementation((flag) => flag === AGENT_SAFE_TESTING_FLAG);
+		const pushStore = mockedStore(usePushConnectionStore);
+		pushStore.addEventListener.mockReturnValue(() => {});
+
+		const { getByTestId } = renderChatPanel({
+			props: {
+				projectId: 'project-1',
+				agentId: 'agent-1',
+				continueSessionId: 'session-1',
+				agentConfig: {
+					name: 'Support Agent',
+					model: 'anthropic/claude-sonnet-5-5',
+					instructions: 'Help users',
+				},
+				agentStatus: 'draft',
+				connectedTriggers: [],
+				visible: true,
+			},
+			slots: {
+				'empty-state': `<template #empty-state="{ simulationBackend }">
+					<div data-test-id="custom-empty-state">{{ simulationBackend ?? 'unknown' }}</div>
+				</template>`,
+			},
+			pinia,
+		});
+
+		await waitFor(() => {
+			expect(getAgentTestRunTools).toHaveBeenCalledWith(expect.anything(), 'project-1', 'agent-1');
+		});
+		await flushPromises();
+		expect(getByTestId('custom-empty-state').textContent?.trim()).toBe(expected);
 	});
 
 	it('does not start a new test run in a chat that the panel opened during the reset', async () => {

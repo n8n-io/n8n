@@ -2,6 +2,11 @@ import { ref, watch, type Ref } from 'vue';
 import type { ToolTestCapability } from '@n8n/api-types';
 import { useRootStore } from '@n8n/stores/useRootStore';
 
+import {
+	readAgentTestSimulationBackend,
+	type AgentTestSimulationBackend,
+} from '@/features/agents/components/chatMode/testSimulationBackend';
+
 import { getAgentTestRunTools } from './useAgentApi';
 
 export interface UseAgentTestRunToolsOptions {
@@ -19,6 +24,8 @@ export interface UseAgentTestRunToolsOptions {
 export function useAgentTestRunTools(options: UseAgentTestRunToolsOptions) {
 	const rootStore = useRootStore();
 	const tools = ref<ToolTestCapability[]>([]);
+	/** The active simulator. `undefined` while unknown, or when the server does not report it. */
+	const backend = ref<AgentTestSimulationBackend | undefined>(undefined);
 	const isLoading = ref(false);
 	let requestVersion = 0;
 
@@ -26,6 +33,7 @@ export function useAgentTestRunTools(options: UseAgentTestRunToolsOptions) {
 		const version = ++requestVersion;
 		if (!options.enabled.value || !options.projectId.value || !options.agentId.value) {
 			tools.value = [];
+			backend.value = undefined;
 			isLoading.value = false;
 			return;
 		}
@@ -39,9 +47,11 @@ export function useAgentTestRunTools(options: UseAgentTestRunToolsOptions) {
 			);
 			if (version !== requestVersion) return;
 			tools.value = Array.isArray(response.tools) ? response.tools : [];
+			backend.value = readAgentTestSimulationBackend(response);
 		} catch {
 			if (version !== requestVersion) return;
 			tools.value = [];
+			backend.value = undefined;
 		} finally {
 			if (version === requestVersion) {
 				isLoading.value = false;
@@ -59,6 +69,7 @@ export function useAgentTestRunTools(options: UseAgentTestRunToolsOptions) {
 
 	return {
 		tools,
+		backend,
 		isLoading,
 		refresh,
 	};

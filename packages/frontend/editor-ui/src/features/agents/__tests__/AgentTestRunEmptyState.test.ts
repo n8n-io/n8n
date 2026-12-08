@@ -51,21 +51,18 @@ describe('AgentTestRunEmptyState', () => {
 			'llm-mock',
 			'App replies are made up on this instance. Holds every send and change for you to review.',
 		],
+		['none', "This instance can't simulate your apps, so the agent's app calls are blocked."],
+		// A server without the `backend` field (before n8n#46756) must not get a wrong claim.
+		[undefined, 'Holds every send and change for you to review.'],
 	] as const)('describes the %s backend in the intro box', (simulationBackend, description) => {
-		const { getByTestId } = renderEmptyState({
+		const { getByRole, getByTestId } = renderEmptyState({
 			props: { agentConfig: null, simulationBackend },
 		});
 
-		expect(getByTestId('agent-test-run-intro')).toHaveTextContent('Test your agent safely');
-		expect(getByTestId('agent-test-run-intro-description')).toHaveTextContent(description);
-	});
-
-	it('uses the Gym text when no backend is given', () => {
-		const { getByTestId } = renderEmptyState({ props: { agentConfig: null } });
-
-		expect(getByTestId('agent-test-run-intro-description')).toHaveTextContent(
-			'Uses a test copy of your apps.',
+		expect(getByRole('region', { name: 'Test your agent safely' })).toBe(
+			getByTestId('agent-test-run-intro'),
 		);
+		expect(getByTestId('agent-test-run-intro-description').textContent?.trim()).toBe(description);
 	});
 
 	it('generates scenarios on open, shows them as cards, and sends the clicked one', async () => {
@@ -77,7 +74,7 @@ describe('AgentTestRunEmptyState', () => {
 		);
 		const beforeGenerate = vi.fn().mockResolvedValue(undefined);
 
-		const { getByTestId, getAllByTestId, queryByTestId, emitted } = renderEmptyState({
+		const { getByRole, getByTestId, getAllByTestId, queryByTestId, emitted } = renderEmptyState({
 			props: { beforeGenerate },
 		});
 
@@ -102,6 +99,9 @@ describe('AgentTestRunEmptyState', () => {
 
 		expect(queryByTestId('agent-test-run-scenarios-loading')).not.toBeInTheDocument();
 		expect(queryByTestId('agent-test-run-starter-chips')).not.toBeInTheDocument();
+		expect(getByRole('group', { name: 'Try a scenario or write your own' })).toBe(
+			getByTestId('agent-test-run-scenario-cards'),
+		);
 		const cards = getAllByTestId('agent-test-run-scenario-card');
 		expect(cards).toHaveLength(2);
 		expect(cards[0]).toHaveTextContent('I was charged twice for Pro');
@@ -161,6 +161,46 @@ describe('AgentTestRunEmptyState', () => {
 		expect(getAllByTestId('agent-test-run-starter-chip')).toHaveLength(2);
 		expect(beforeGenerate).not.toHaveBeenCalled();
 		expect(generateAgentTestScenariosMock).not.toHaveBeenCalled();
+	});
+
+	it('generates scenarios when the agent becomes ready while the empty state shows', async () => {
+		generateAgentTestScenariosMock.mockResolvedValueOnce(response([{ prompt: 'Ready scenario' }]));
+
+		const { getAllByTestId, getByTestId, rerender } = renderEmptyState({
+			props: { agentConfig: { ...readyConfig, credential: '' } },
+		});
+		await flushPromises();
+		expect(getAllByTestId('agent-test-run-starter-chip')).toHaveLength(2);
+		expect(generateAgentTestScenariosMock).not.toHaveBeenCalled();
+
+		await rerender({ agentConfig: readyConfig });
+		await flushPromises();
+
+		expect(generateAgentTestScenariosMock).toHaveBeenCalledTimes(1);
+		expect(getByTestId('agent-test-run-scenario-card')).toHaveTextContent('Ready scenario');
+	});
+
+	it('generates again on the next open when an empty result arrives after the empty state closed', async () => {
+		let resolve!: (value: GenerateAgentTestScenariosResponse) => void;
+		generateAgentTestScenariosMock
+			.mockReturnValueOnce(
+				new Promise((res) => {
+					resolve = res;
+				}),
+			)
+			.mockResolvedValueOnce(response([{ prompt: 'Second try' }]));
+
+		const first = renderEmptyState();
+		await waitFor(() => expect(generateAgentTestScenariosMock).toHaveBeenCalledTimes(1));
+		first.unmount();
+		resolve(response([]));
+		await flushPromises();
+
+		const second = renderEmptyState();
+		await flushPromises();
+
+		expect(generateAgentTestScenariosMock).toHaveBeenCalledTimes(2);
+		expect(second.getByTestId('agent-test-run-scenario-card')).toHaveTextContent('Second try');
 	});
 
 	it('reuses the scenarios of the same agent version and generates again for a new version', async () => {
