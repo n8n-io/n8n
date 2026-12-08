@@ -11,10 +11,13 @@ import {
 	FoldStepRegistry,
 	WorkflowStatisticsRepository,
 } from '@n8n/db';
+import { Time } from '@n8n/constants';
 import { Container } from '@n8n/di';
 import { InstanceSettings, BinaryDataConfig, ErrorReporter } from 'n8n-core';
 import http from 'node:http';
 import https from 'node:https';
+
+import { N8N_RELEASE_DATE, N8N_VERSION } from '@/constants';
 
 import { EncryptionBootstrapService } from '@/encryption/encryption-bootstrap.service';
 import { MultiMainSetup } from '@/scaling/multi-main-setup.ee';
@@ -654,6 +657,92 @@ describe('Start - AuthRolesService initialization', () => {
 			expect(http.globalAgent.constructor.name).toBe('Agent');
 			expect(https.globalAgent.constructor.name).toBe('Agent');
 		});
+	});
+
+	describe('generateConfigTags', () => {
+		const SIX_WEEKS_IN_MS = 6 * 7 * Time.days.toMilliseconds;
+
+		const decodeSentryMetaTag = (html: string): Record<string, unknown> => {
+			const match = html.match(/<meta name="n8n:config:sentry" content="([^"]+)">/);
+			if (!match) {
+				throw new Error('Expected n8n:config:sentry meta tag');
+			}
+			return JSON.parse(Buffer.from(match[1], 'base64').toString('utf8')) as Record<
+				string,
+				unknown
+			>;
+		};
+
+		beforeEach(() => {
+			vi.useFakeTimers();
+			start['globalConfig'].endpoints.rest = 'rest';
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+			vi.unstubAllEnvs();
+		});
+
+		it('reads environment and deploymentName from globalConfig.sentry instead of process.env and includes frontendDsn for active releases', () => {
+			vi.setSystemTime(new Date(N8N_RELEASE_DATE.getTime() + SIX_WEEKS_IN_MS - 1_000));
+			vi.stubEnv('ENVIRONMENT', 'env-ignored');
+			vi.stubEnv('DEPLOYMENT_NAME', 'env-deployment-ignored');
+			Object.assign(start['globalConfig'].sentry, {
+				frontendDsn: 'https://frontend@sentry.example.com/1',
+				environment: 'production',
+				deploymentName: 'cloud-acct-1',
+			});
+
+			const tags = start.generateConfigTags();
+
+			expect(decodeSentryMetaTag(tags)).toEqual({
+				dsn: 'https://frontend@sentry.example.com/1',
+				environment: 'production',
+				serverName: 'cloud-acct-1',
+				release: `n8n@${N8N_VERSION}`,
+			});
+		});
+
+		it('falls back to development environment and omits serverName when globalConfig.sentry values are empty', () => {
+			vi.setSystemTime(new Date(N8N_RELEASE_DATE.getTime() + 1_000));
+			vi.stubEnv('ENVIRONMENT', 'env-ignored');
+			vi.stubEnv('DEPLOYMENT_NAME', 'env-deployment-ignored');
+			Object.assign(start['globalConfig'].sentry, {
+				frontendDsn: 'https://frontend@sentry.example.com/1',
+				environment: '',
+				deploymentName: '',
+			});
+
+			const tags = start.generateConfigTags();
+
+			expect(decodeSentryMetaTag(tags)).toEqual({
+				dsn: 'https://frontend@sentry.example.com/1',
+				environment: 'development',
+				release: `n8n@${N8N_VERSION}`,
+			});
+		});
+
+		it.each([0, 1_000])(
+			'omits frontendDsn when N8N_RELEASE_DATE is at or past the 6-week expiration (+%i ms)',
+			(offsetMs) => {
+				vi.setSystemTime(new Date(N8N_RELEASE_DATE.getTime() + SIX_WEEKS_IN_MS + offsetMs));
+				Object.assign(start['globalConfig'].sentry, {
+					frontendDsn: 'https://frontend@sentry.example.com/1',
+					environment: 'production',
+					deploymentName: 'cloud-acct-1',
+				});
+
+				const tags = start.generateConfigTags();
+				const sentryConfig = decodeSentryMetaTag(tags);
+
+				expect(sentryConfig).toEqual({
+					environment: 'production',
+					serverName: 'cloud-acct-1',
+					release: `n8n@${N8N_VERSION}`,
+				});
+				expect(sentryConfig).not.toHaveProperty('dsn');
+			},
+		);
 	});
 });
 

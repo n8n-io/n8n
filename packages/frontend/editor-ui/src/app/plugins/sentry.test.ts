@@ -1,17 +1,304 @@
-import type * as Sentry from '@sentry/vue';
-import { beforeSend } from '@/app/plugins/sentry';
+import type { App } from 'vue';
+import * as Sentry from '@sentry/vue';
+import { beforeBreadcrumb, beforeSend, SentryPlugin } from '@/app/plugins/sentry';
 import { AxiosError } from 'axios';
-import { ResponseError } from '@n8n/rest-api-client';
+import { NO_NETWORK_ERROR_CODE, ResponseError } from '@n8n/rest-api-client';
+import { getAndParseConfigFromMetaTag } from '@n8n/stores/metaTagConfig';
 
-function createErrorEvent(): Sentry.ErrorEvent {
-	return {} as Sentry.ErrorEvent;
+vi.mock('@sentry/vue', async (importOriginal) => {
+	const actual = await importOriginal<typeof Sentry>();
+	return {
+		...actual,
+		init: vi.fn(),
+		setTag: vi.fn(),
+		setUser: vi.fn(),
+		captureConsoleIntegration: vi.fn(() => ({ name: 'CaptureConsole' })),
+		rewriteFramesIntegration: vi.fn(() => ({ name: 'RewriteFrames' })),
+	};
+});
+
+vi.mock('@n8n/stores/metaTagConfig', () => ({
+	getAndParseConfigFromMetaTag: vi.fn(),
+}));
+
+function createErrorEvent(overrides: Partial<Sentry.ErrorEvent> = {}): Sentry.ErrorEvent {
+	return { ...overrides } as Sentry.ErrorEvent;
 }
 
+describe('SentryPlugin.install', () => {
+	const app = {} as App;
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+	});
+
+	it('should not initialize Sentry when DSN is missing', () => {
+		vi.mocked(getAndParseConfigFromMetaTag).mockReturnValue({
+			environment: 'production',
+			release: 'n8n@2.0.0',
+		});
+
+		SentryPlugin.install?.(app);
+
+		expect(Sentry.init).not.toHaveBeenCalled();
+		expect(Sentry.setTag).not.toHaveBeenCalled();
+		expect(Sentry.setUser).not.toHaveBeenCalled();
+	});
+
+	it('should initialize Sentry with hardened options and without captureConsoleIntegration', () => {
+		vi.mocked(getAndParseConfigFromMetaTag).mockReturnValue({
+			dsn: 'https://key@sentry.example.com/123',
+			release: 'n8n@2.0.0',
+			environment: 'production',
+			serverName: 'cloud-instance-1',
+		});
+
+		SentryPlugin.install?.(app);
+
+		expect(Sentry.captureConsoleIntegration).not.toHaveBeenCalled();
+		expect(Sentry.rewriteFramesIntegration).toHaveBeenCalledWith({
+			prefix: '',
+			root: `${window.location.origin}/`,
+		});
+		expect(Sentry.init).toHaveBeenCalledWith(
+			expect.objectContaining({
+				app,
+				dsn: 'https://key@sentry.example.com/123',
+				release: 'n8n@2.0.0',
+				environment: 'production',
+				sendDefaultPii: false,
+				maxValueLength: 500,
+				maxBreadcrumbs: 30,
+				beforeBreadcrumb,
+				beforeSend,
+				integrations: [{ name: 'RewriteFrames' }],
+			}),
+		);
+
+		const initOptions = vi.mocked(Sentry.init).mock.calls[0]?.[0];
+		const denyUrls = initOptions?.denyUrls ?? [];
+		for (const extensionUrl of [
+			'chrome-extension://abcdef/content.js',
+			'moz-extension://123456/inject.js',
+			'safari-extension://com.example/script.js',
+			'safari-web-extension://uuid/background.js',
+		]) {
+			expect(
+				denyUrls.some((pattern) =>
+					pattern instanceof RegExp ? pattern.test(extensionUrl) : extensionUrl.includes(pattern),
+				),
+			).toBe(true);
+		}
+		expect(
+			denyUrls.some((pattern) =>
+				pattern instanceof RegExp
+					? pattern.test('https://app.n8n.cloud/assets/index.js')
+					: 'https://app.n8n.cloud/assets/index.js'.includes(pattern),
+			),
+		).toBe(false);
+
+		expect(Sentry.setTag).toHaveBeenCalledWith('server_name', 'cloud-instance-1');
+		expect(Sentry.setUser).toHaveBeenCalledWith({ id: 'cloud-instance-1' });
+	});
+
+	it('should not set server_name tag or user when serverName is omitted', () => {
+		vi.mocked(getAndParseConfigFromMetaTag).mockReturnValue({
+			dsn: 'https://key@sentry.example.com/123',
+			release: 'n8n@2.0.0',
+			environment: 'development',
+		});
+
+		SentryPlugin.install?.(app);
+
+		expect(Sentry.init).toHaveBeenCalledTimes(1);
+		expect(Sentry.setTag).not.toHaveBeenCalled();
+		expect(Sentry.setUser).not.toHaveBeenCalled();
+	});
+});
+
+describe('beforeBreadcrumb', () => {
+	it('should redact query values, userinfo, token segments, and fragments from full URLs', () => {
+		const breadcrumb: Sentry.Breadcrumb = {
+			category: 'fetch',
+			data: {
+				method: 'GET',
+				url: 'https://user:pass@app.n8n.cloud/webhook/a1b2c3d4e5f6g7h8/run?token=secret123&email=jane@example.com#section',
+			},
+		};
+
+		const result = beforeBreadcrumb(breadcrumb);
+
+		expect(result.data?.url).toBe(
+			'https://app.n8n.cloud/webhook/REDACTED/run?token=REDACTED&email=REDACTED',
+		);
+		expect(result.data?.method).toBe('GET');
+	});
+
+	it('should redact query values and fragments from relative navigation and XHR URLs', () => {
+		const breadcrumb: Sentry.Breadcrumb = {
+			category: 'navigation',
+			data: {
+				from: '/oauth2/callback?code=secret-code&state=opaque#frag',
+				to: '/workflow/42?invite=secret-token',
+				url: '//user:pass@cdn.example.com/file?apiKey=secret-key',
+			},
+		};
+
+		const result = beforeBreadcrumb(breadcrumb);
+
+		expect(result.data?.from).toBe('/oauth2/callback?code=REDACTED&state=REDACTED');
+		expect(result.data?.to).toBe('/workflow/42?invite=REDACTED');
+		expect(result.data?.url).toBe('//cdn.example.com/file?apiKey=REDACTED');
+	});
+
+	it('should fail closed on malformed protocol-relative URLs', () => {
+		const breadcrumb: Sentry.Breadcrumb = {
+			category: 'xhr',
+			data: {
+				url: '//%',
+			},
+		};
+
+		const result = beforeBreadcrumb(breadcrumb);
+
+		expect(result.data?.url).toBe('[REDACTED]');
+	});
+
+	it('should redact PII and secrets from breadcrumb messages without data', () => {
+		const breadcrumb: Sentry.Breadcrumb = {
+			category: 'console',
+			message: 'User jane@example.com clicked submit',
+		};
+
+		expect(beforeBreadcrumb(breadcrumb)).toEqual({
+			category: 'console',
+			message: 'User [REDACTED] clicked submit',
+		});
+	});
+
+	it('should redact PII and secrets from breadcrumb messages and sensitive data keys', () => {
+		const breadcrumb: Sentry.Breadcrumb = {
+			category: 'console',
+			message: 'Failed for jane@example.com with sk-ant-api03-aaaaaaaaaaaaaaaa',
+			data: {
+				apiKey: 'plain-secret',
+				safeCount: 3,
+			},
+		};
+
+		const result = beforeBreadcrumb(breadcrumb);
+
+		expect(result.message).toBe('Failed for [REDACTED] with [REDACTED]');
+		expect(result.data).toEqual({
+			apiKey: '[REDACTED]',
+			safeCount: 3,
+		});
+	});
+});
+
 describe('beforeSend', () => {
-	it('should return null when originalException is undefined', () => {
+	it('should return null when originalException is undefined and event.message is missing', () => {
 		const event = createErrorEvent();
 		const hint = { originalException: undefined };
 		expect(beforeSend(event, hint)).toBeNull();
+	});
+
+	it('should return null when originalException is undefined and event.message is whitespace only', () => {
+		const event = createErrorEvent({ message: '   ' });
+		expect(beforeSend(event, {})).toBeNull();
+	});
+
+	it('should allow valid captureMessage events and scrub PII/secrets', () => {
+		const event = createErrorEvent({
+			message: 'Invalid parameter options for jane@example.com',
+			extra: {
+				nodeType: 'n8n-nodes-base.httpRequest',
+				typeVersion: 4,
+				parameter: 'url',
+				apiKey: 'plain-secret',
+			},
+		});
+
+		const result = beforeSend(event, {});
+
+		expect(result).toEqual({
+			message: 'Invalid parameter options for [REDACTED]',
+			extra: {
+				nodeType: 'n8n-nodes-base.httpRequest',
+				typeVersion: 4,
+				parameter: 'url',
+				apiKey: '[REDACTED]',
+			},
+		});
+	});
+
+	it('should still drop ignored originalException even when event.message is populated', () => {
+		const event = createErrorEvent({ message: 'Client error' });
+		const hint = {
+			originalException: new ResponseError('Not Found', { httpStatusCode: 404 }),
+		};
+
+		expect(beforeSend(event, hint)).toBeNull();
+	});
+
+	it.each([400, 401, 403, 404, 429, 499])(
+		'should return null for ResponseError with 4xx httpStatusCode (%i)',
+		(httpStatusCode) => {
+			const event = createErrorEvent();
+			const hint = {
+				originalException: new ResponseError('Client error', { httpStatusCode }),
+			};
+			expect(beforeSend(event, hint)).toBeNull();
+		},
+	);
+
+	it('should return null for ResponseError with httpStatusCode === NO_NETWORK_ERROR_CODE', () => {
+		const event = createErrorEvent();
+		const hint = {
+			originalException: new ResponseError('Network unavailable', {
+				httpStatusCode: NO_NETWORK_ERROR_CODE,
+			}),
+		};
+		expect(beforeSend(event, hint)).toBeNull();
+	});
+
+	it('should return null for ResponseError with errorCode === NO_NETWORK_ERROR_CODE', () => {
+		const event = createErrorEvent();
+		const hint = {
+			originalException: new ResponseError('Offline', {
+				errorCode: NO_NETWORK_ERROR_CODE,
+			}),
+		};
+		expect(beforeSend(event, hint)).toBeNull();
+	});
+
+	it.each([500, 502, 503])(
+		'should report genuine ResponseError with 5xx httpStatusCode (%i)',
+		(httpStatusCode) => {
+			const event = createErrorEvent({
+				exception: { values: [{ type: 'ResponseError', value: 'Internal Server Error' }] },
+			});
+			const hint = {
+				originalException: new ResponseError('Internal Server Error', { httpStatusCode }),
+			};
+			expect(beforeSend(event, hint)).toEqual(event);
+		},
+	);
+
+	it('should report ResponseError with httpStatusCode below 400', () => {
+		const event = createErrorEvent();
+		const hint = {
+			originalException: new ResponseError('Unexpected redirect', { httpStatusCode: 399 }),
+		};
+		expect(beforeSend(event, hint)).toEqual(event);
+	});
+
+	it('should report ResponseError without httpStatusCode when not in ignoredErrors', () => {
+		const event = createErrorEvent();
+		const hint = {
+			originalException: new ResponseError('Unexpected server error'),
+		};
+		expect(beforeSend(event, hint)).toEqual(event);
 	});
 
 	it('should return null when originalException matches ignoredErrors by instance and message', () => {
@@ -32,9 +319,21 @@ describe('beforeSend', () => {
 		expect(beforeSend(event, hint)).toBeNull();
 	});
 
+	it('should not apply ResponseError status filtering to non-ResponseError exceptions', () => {
+		const event = createErrorEvent();
+		const error = Object.assign(new Error('Plain error with status'), { httpStatusCode: 404 });
+		expect(beforeSend(event, { originalException: error })).toEqual(event);
+	});
+
+	it('should handle errors with undefined message when matching regex ignoredErrors', () => {
+		const event = createErrorEvent();
+		const error = Object.assign(new Error(), { message: undefined });
+		expect(beforeSend(event, { originalException: error })).toEqual(event);
+	});
+
 	it('should return null when originalException matches ignoredErrors by instance only', () => {
 		const event = createErrorEvent();
-		const hint = { originalException: new AxiosError() };
+		const hint = { originalException: new AxiosError('Request failed with status code 500') };
 		expect(beforeSend(event, hint)).toBeNull();
 	});
 
@@ -54,9 +353,111 @@ describe('beforeSend', () => {
 		expect(beforeSend(event, hint)).toBeNull();
 	});
 
-	it('should return event when originalException does not match any ignoredErrors', () => {
-		const event = createErrorEvent();
-		const hint = { originalException: new Error('Some other error') };
+	it('should report uncaught Error when originalException does not match any ignoredErrors', () => {
+		const event = createErrorEvent({
+			exception: { values: [{ type: 'Error', value: 'Unexpected render failure' }] },
+		});
+		const hint = { originalException: new Error('Unexpected render failure') };
 		expect(beforeSend(event, hint)).toEqual(event);
+	});
+
+	it('should scrub PII and secrets from request URL, headers, breadcrumbs, extra, and exception messages', () => {
+		const event = createErrorEvent({
+			request: {
+				url: 'https://app.n8n.cloud/workflow/123?token=secret-token&email=jane@example.com#hash',
+				headers: {
+					Authorization: 'Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig',
+					'X-Csrf-Token': 'csrf-value',
+					'X-Custom': 'contact jane@example.com',
+					'Content-Type': 'application/json',
+				},
+			},
+			breadcrumbs: [
+				{
+					category: 'fetch',
+					message: 'Request by jane@example.com',
+					data: {
+						url: '/rest/oauth/callback?code=oauth-secret',
+						password: 'my-password',
+					},
+				},
+			],
+			extra: {
+				nodeType: 'n8n-nodes-base.slack',
+				contact: 'Reach jane@example.com or +1 (555) 123-4567',
+				nested: {
+					accessToken: 'raw-access-token',
+					endpoint: 'https://api.example.com/v1?key=secret-key',
+				},
+			},
+			exception: {
+				values: [
+					{
+						type: 'Error',
+						value:
+							'Auth failed for jane@example.com with sk-ant-api03-aaaaaaaaaaaaaaaa at https://api.example.com/hook?token=abc',
+					},
+				],
+			},
+		});
+
+		const result = beforeSend(event, { originalException: new Error('Auth failed') });
+
+		expect(result).toEqual({
+			request: {
+				url: 'https://app.n8n.cloud/workflow/123?token=REDACTED&email=REDACTED',
+				headers: {
+					Authorization: '[REDACTED]',
+					'X-Csrf-Token': '[REDACTED]',
+					'X-Custom': 'contact [REDACTED]',
+					'Content-Type': 'application/json',
+				},
+			},
+			breadcrumbs: [
+				{
+					category: 'fetch',
+					message: 'Request by [REDACTED]',
+					data: {
+						url: '/rest/oauth/callback?code=REDACTED',
+						password: '[REDACTED]',
+					},
+				},
+			],
+			extra: {
+				nodeType: 'n8n-nodes-base.slack',
+				contact: 'Reach [REDACTED] or [REDACTED]',
+				nested: {
+					accessToken: '[REDACTED]',
+					endpoint: 'https://api.example.com/v1?key=REDACTED',
+				},
+			},
+			exception: {
+				values: [
+					{
+						type: 'Error',
+						value:
+							'Auth failed for [REDACTED] with [REDACTED] at https://api.example.com/hook?token=REDACTED',
+					},
+				],
+			},
+		});
+	});
+
+	it('should handle partial request objects and exceptions without value strings', () => {
+		const urlOnlyEvent = createErrorEvent({
+			request: { url: 'https://app.n8n.cloud/workflow/1?token=secret' },
+			exception: { values: [{ type: 'Error' }] },
+		});
+		expect(beforeSend(urlOnlyEvent, { originalException: new Error('boom') })).toEqual({
+			request: { url: 'https://app.n8n.cloud/workflow/1?token=REDACTED' },
+			exception: { values: [{ type: 'Error' }] },
+		});
+
+		const headersOnlyEvent = createErrorEvent({
+			request: { headers: { Authorization: 'Bearer secret' } },
+		});
+		expect(beforeSend(headersOnlyEvent, { originalException: new Error('boom') })).toEqual({
+			request: { headers: { Authorization: '[REDACTED]' } },
+		});
 	});
 });

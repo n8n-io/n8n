@@ -6,7 +6,12 @@ import { setActivePinia } from 'pinia';
 import { type ComputedRef, ref } from 'vue';
 import type { PublicInstalledPackage } from 'n8n-workflow';
 import type { CommunityNodeDetails } from '@/features/shared/nodeCreator/composables/useViewStacks';
+import { captureException } from '@sentry/vue';
 import CommunityNodeInfo from './CommunityNodeInfo.vue';
+
+vi.mock('@sentry/vue', () => ({
+	captureException: vi.fn(),
+}));
 
 const defaultUseInstalledCommunityPackage = {
 	installedPackage: ref({
@@ -280,6 +285,34 @@ describe('CommunityNodeInfo', () => {
 
 		expect(wrapper.getByTestId('number-of-downloads').textContent).toEqual('60');
 		expect(wrapper.getByTestId('publisher-name').textContent).toEqual('testAuthor');
+	});
+
+	it('should not report to Sentry when npm registry metadata or downloads fetch fails', async () => {
+		const fetchMock = vi
+			.fn()
+			.mockResolvedValueOnce({ ok: false, json: async () => ({}) })
+			.mockResolvedValueOnce({
+				ok: true,
+				json: async () => ({ maintainers: [{ name: 'testAuthor' }] }),
+			})
+			.mockResolvedValueOnce({ ok: false, json: async () => ({}) })
+			.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+		vi.stubGlobal('fetch', fetchMock);
+		getCommunityNodeAttributes.mockResolvedValue(null);
+
+		const firstRender = renderComponent({ pinia });
+		await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+		expect(firstRender.queryByTestId('publisher-name')).not.toBeInTheDocument();
+
+		const secondRender = renderComponent({ pinia });
+		await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+		expect(secondRender.getByTestId('publisher-name').textContent).toEqual('testAuthor');
+		expect(secondRender.queryByTestId('number-of-downloads')).not.toBeInTheDocument();
+
+		renderComponent({ pinia });
+		await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
+
+		expect(captureException).not.toHaveBeenCalled();
 	});
 
 	describe('Quick connect', () => {

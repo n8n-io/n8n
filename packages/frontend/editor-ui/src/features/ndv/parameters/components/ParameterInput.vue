@@ -1546,15 +1546,15 @@ const unwatchParameterOptions = watch(
 	[remoteParameterOptions, () => props.parameter.options],
 	([remoteOptions, options]) => {
 		const allOptions = [...remoteOptions, ...(options ?? [])];
-		const invalidOptions = allOptions.filter((option) => !isValidParameterOption(option));
+		const hasInvalidOption = allOptions.some((option) => !isValidParameterOption(option));
 
-		if (invalidOptions.length > 0) {
+		if (hasInvalidOption) {
 			captureMessage('Invalid parameter options', {
 				level: 'error',
 				extra: {
-					invalidOptions,
+					nodeType: node.value?.type,
+					typeVersion: node.value?.typeVersion,
 					parameter: props.parameter.name,
-					node: node.value,
 				},
 			});
 			unwatchParameterOptions();
