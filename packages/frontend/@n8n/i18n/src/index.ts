@@ -454,6 +454,16 @@ export function addNodeTranslation(
 }
 
 /**
+ * Adds a catalog that can hold a part of the keys, and switches to its locale. A key that the
+ * catalog does not have shows the English text.
+ */
+export function loadPartialLanguage(locale: string, messages: Record<string, unknown>) {
+	i18nInstance.global.setLocaleMessage(locale, messages);
+
+	return setLanguage(locale);
+}
+
+/**
  * Dev/runtime helper to replace messages for a locale without import side-effects.
  * Used by editor UI HMR to apply updated translation JSON.
  */

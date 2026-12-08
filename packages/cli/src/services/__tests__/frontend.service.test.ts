@@ -21,6 +21,7 @@ import type { PushConfig } from '@/push/push.config';
 import type { AiPreferenceSettingsService } from '@/services/ai-preference-settings.service';
 import type { AiUsageService } from '@/services/ai-usage.service';
 import { FrontendService, type PublicFrontendSettings } from '@/services/frontend.service';
+import type { LocalesService } from '@/services/locales/locales.service';
 import type { UrlService } from '@n8n/backend-services';
 import type { WorkflowReviewPolicyService } from '@/services/workflow-review-policy.service';
 import type { UserManagementMailer } from '@/user-management/email';
@@ -214,6 +215,14 @@ describe('FrontendService', () => {
 		isManagedByEnv: false,
 	});
 
+	const localesService = mock<LocalesService>({
+		getDefaultLocale: () => 'de',
+		getAvailableLocales: () => [
+			{ code: 'en' },
+			{ code: 'de', uiCatalogUrl: 'locales/de.6fa8ce5ab2f85192.json' },
+		],
+	});
+
 	const createMockService = () => {
 		Container.set(
 			CommunityPackagesConfig,
@@ -254,6 +263,7 @@ describe('FrontendService', () => {
 					workflowReviewPolicyService,
 					inboxService,
 					aiPreferenceSettingsService,
+					localesService,
 				),
 				license,
 			};
@@ -715,7 +725,11 @@ describe('FrontendService', () => {
 		it('should return public settings', async () => {
 			const expectedPublicSettings: PublicFrontendSettings = {
 				settingsMode: 'public',
-				defaultLocale: 'en',
+				defaultLocale: 'de',
+				availableLocales: [
+					{ code: 'en' },
+					{ code: 'de', uiCatalogUrl: 'locales/de.6fa8ce5ab2f85192.json' },
+				],
 				userManagement: {
 					smtpSetup: false,
 					showSetupOnFirstLoad: true,
@@ -747,7 +761,11 @@ describe('FrontendService', () => {
 		it('should return public settings with mfa', async () => {
 			const expectedPublicSettings = {
 				settingsMode: 'public',
-				defaultLocale: 'en',
+				defaultLocale: 'de',
+				availableLocales: [
+					{ code: 'en' },
+					{ code: 'de', uiCatalogUrl: 'locales/de.6fa8ce5ab2f85192.json' },
+				],
 				userManagement: {
 					smtpSetup: false,
 					showSetupOnFirstLoad: true,

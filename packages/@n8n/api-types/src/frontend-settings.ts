@@ -152,6 +152,12 @@ export interface FrontendSettings {
 	};
 	personalizationSurveyEnabled: boolean;
 	defaultLocale: string;
+	/** The languages that the instance offers. English is always the first entry. */
+	availableLocales: Array<{
+		code: string;
+		/** URL of the UI translations, relative to the n8n base URL. Absent if the language has none. */
+		uiCatalogUrl?: string;
+	}>;
 	userManagement: IUserManagementSettings;
 	sso: {
 		managedByEnv: boolean;

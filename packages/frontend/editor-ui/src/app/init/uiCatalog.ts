@@ -1,0 +1,30 @@
+import { loadPartialLanguage } from '@n8n/i18n';
+import { useRootStore } from '@n8n/stores/useRootStore';
+import { useSettingsStore } from '@n8n/stores/settings.store';
+import { isRecord } from '@n8n/utils/is-record';
+
+/**
+ * Loads the UI translations that the instance offers for a locale, and switches to the locale.
+ * Without translations, or when the request fails, the editor shows English text.
+ */
+export async function loadUiCatalog(code: string): Promise<void> {
+	// The settings are empty if their request failed.
+	const availableLocales = useSettingsStore().settings.availableLocales ?? [];
+	const url = availableLocales.find((locale) => locale.code === code)?.uiCatalogUrl;
+	if (!url) return;
+
+	try {
+		// The URL is relative to the n8n base URL, which can be relative to the page.
+		const baseUrl = new URL(useRootStore().baseUrl, window.location.href);
+		// The file is public, so the request needs no credentials.
+		const response = await fetch(new URL(url, baseUrl), { credentials: 'omit' });
+		if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+		const messages: unknown = await response.json();
+		if (!isRecord(messages)) throw new Error('The response is not a JSON object');
+
+		loadPartialLanguage(code, messages);
+	} catch (error) {
+		console.error(`Failed to load the translations for the locale "${code}"`, error);
+	}
+}

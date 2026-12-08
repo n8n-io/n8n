@@ -48,6 +48,7 @@ import { DurableScheduler } from '@/scheduling/durable-scheduler';
 import { PollJobProvider } from '@/scheduling/poll-trigger-node/poll-job-provider';
 import { mainSystemTasks } from '@/scheduling/system-tasks/main-system-tasks';
 import { Server } from '@/server';
+import { CanvasOnlyLocalesService } from '@/services/locales/canvas-only-locales.service';
 
 import { WaitTracker } from '@/wait-tracker';
 
@@ -309,6 +310,7 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 		if (!this.globalConfig.endpoints.disableUi) {
 			await this.generateStaticAssets();
 		}
+		await Container.get(CanvasOnlyLocalesService).init();
 
 		Container.get(PushProxy).registerProvider(Container.get(Push));
 

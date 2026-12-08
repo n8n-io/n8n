@@ -4,6 +4,7 @@ import { useExternalHooks } from '@/app/composables/useExternalHooks';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
 import { registerToastNotifier } from '@/app/init/toastNotifier';
+import { loadUiCatalog } from '@/app/init/uiCatalog';
 import { registerExperimentModals } from '@/app/modals.manifest';
 import { EnterpriseEditionFeature } from '@/app/constants';
 import { VIEWS } from '@n8n/frontend-constants/views';
@@ -117,6 +118,9 @@ export async function initializeCore() {
 	).catch((error) => {
 		console.error('Failed to initialize the expression engine', error);
 	});
+
+	// Awaited, so that the first page, also the sign-in page, does not show English text first.
+	await loadUiCatalog(useRootStore().defaultLocale);
 
 	ssoStore.initialize({
 		authenticationMethod: settingsStore.userManagement.authenticationMethod as AuthenticationMethod,

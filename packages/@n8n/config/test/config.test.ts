@@ -66,6 +66,7 @@ describe('GlobalConfig', () => {
 		},
 		localization: {
 			defaultLocale: 'en',
+			localesDir: '',
 		},
 		hideUsagePage: false,
 		deployment: {

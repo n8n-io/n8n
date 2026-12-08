@@ -22,6 +22,7 @@ export const defaultSettings: FrontendSettings = {
 	unverifiedCommunityNodesEnabled: true,
 	communityNodesManagedByEnv: false,
 	defaultLocale: '',
+	availableLocales: [{ code: 'en' }],
 	endpointForm: '',
 	endpointFormTest: '',
 	endpointFormWaiting: '',
