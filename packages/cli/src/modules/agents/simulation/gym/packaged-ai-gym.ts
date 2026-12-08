@@ -35,12 +35,17 @@ const HEADER_NAME = /^[a-z0-9-]+$/i;
 /**
  * The first path segment of the routes that the Gym serves for its own management on each vendor
  * host. These routes are not a part of a vendor API, so a test chat tool gets no reply from them.
- * A tool does not use `/mcp` of a vendor either: the session sends MCP calls on a different path.
+ *
+ * Some vendors have an MCP server of their own on `/mcp`. A tool gets no reply from it either: an
+ * agent reaches an MCP server through the session, not through the HTTP requests of a node.
  */
 const SERVICE_ROUTES = new Set(['_sim', '_gym', 'mcp', 'readyz']);
 
 /** A path that still changes after this number of decode passes is not a path of a vendor API. */
 const MAX_DECODE_PASSES = 4;
+
+/** A percent sign that does not start an encoded byte. No decoder agrees on what it means. */
+const MALFORMED_ESCAPE = /%(?![0-9a-f]{2})/i;
 
 /**
  * A test chat sends nothing out of n8n, and the Gym is a part of the n8n process. Without these
@@ -222,7 +227,10 @@ class PackagedAiGymTenant implements AgentSimulationGymTenant {
 	}
 }
 
-/** Looks at the path as written and as a URL parser reads it. The Gym can use each of the two. */
+/**
+ * Looks at the path as written and as a URL parser reads it. The Gym can use each of the two.
+ * A URL that does not parse, or a path that does not decode, gets no reply.
+ */
 function isServiceRequest(url: string): boolean {
 	let parsed: URL;
 	try {
@@ -231,6 +239,7 @@ function isServiceRequest(url: string): boolean {
 		return true;
 	}
 	const written = url.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/\\?#]*/i, '').replace(/[?#].*$/s, '');
+	if (MALFORMED_ESCAPE.test(written)) return true;
 	return isServicePath(written) || isServicePath(parsed.pathname);
 }
 
@@ -238,6 +247,8 @@ function isServiceRequest(url: string): boolean {
  * Reads the path in the most lenient way, so each way to write a route gives the same answer:
  * percent-encoding, the case of the letters, back slashes, repeated slashes, dot segments, white
  * space and a trailing slash, `;`, `?` or `#`.
+ *
+ * The Gym is stricter: it reads the letters of a route as written. The check does not rely on that.
  */
 function isServicePath(path: string): boolean {
 	let decoded = path;
