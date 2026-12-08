@@ -3669,7 +3669,11 @@ describe('InstanceAiSettingsService', () => {
 	});
 
 	describe('assistant-admin-settings-saved event', () => {
-		const admin = mock<User>({ id: 'admin-1', role: { scopes: [] } });
+		// Saves that change a connection or the sandbox URL need this scope.
+		const admin = mock<User>({
+			id: 'admin-1',
+			role: { scopes: [{ slug: 'credential:manageInstance' }] },
+		});
 
 		beforeEach(() => {
 			aiService.isProxyEnabled.mockReturnValue(false);
@@ -3712,10 +3716,6 @@ describe('InstanceAiSettingsService', () => {
 		});
 
 		it('names the connection when a save only replaces its key', async () => {
-			const credentialAdmin = mock<User>({
-				id: 'admin-1',
-				role: { scopes: [{ slug: 'credential:manageInstance' }] },
-			});
 			persistedSettingsValue = JSON.stringify({ modelName: 'gpt-5' });
 			instanceCredentialBroker.getAssignedCredentialId.mockImplementation(async (policy) =>
 				policy.id === 'instance-ai:model' ? 'cred-1' : null,
@@ -3729,7 +3729,7 @@ describe('InstanceAiSettingsService', () => {
 
 			await service.updateAdminSettings(
 				{ modelConnection: { type: 'openAiApi', data: { apiKey: 'new-key' } }, modelName: 'gpt-5' },
-				credentialAdmin,
+				admin,
 			);
 
 			expect(eventService.emit).toHaveBeenCalledWith('assistant-admin-settings-saved', {
