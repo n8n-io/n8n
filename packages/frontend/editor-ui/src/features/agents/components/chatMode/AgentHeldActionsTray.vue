@@ -16,17 +16,25 @@ import type {
 	AgentTestRunCommitResult,
 } from '../../composables/useAgentApi';
 import AgentHeldActionIcon from './AgentHeldActionIcon.vue';
-import { formatCommitTime, formatPreviewEntries, type AgentHeldAction } from './heldActions';
+import {
+	formatCommitTime,
+	formatPreviewEntries,
+	heldActionRowLabel,
+	type AgentHeldAction,
+} from './heldActions';
 
 const props = withDefaults(
 	defineProps<{
 		actions: AgentHeldAction[];
 		committed?: AgentTestRunCommitResponse;
 		busy?: boolean;
+		/** True while the reply can still get more held actions. The run must wait for all of them. */
+		runDisabled?: boolean;
 	}>(),
 	{
 		committed: undefined,
 		busy: false,
+		runDisabled: false,
 	},
 );
 
@@ -120,18 +128,6 @@ const doneCountText = computed(() => {
 	return i18n.baseText(key, { adjustToNumber: count, interpolate: { count } });
 });
 
-/**
- * One row per action, with its verb so a delete reads apart from a create: `Linear: Delete issue`.
- * The status icon next to it says whether it ran.
- */
-function actionRowLabel(action: AgentHeldAction): string {
-	// A tool named after its app (`github`) or a verb alone (`edit_message`) has one name to show.
-	if (action.actionLabel.toLowerCase() === action.appName.toLowerCase()) return action.appName;
-	return i18n.baseText('agents.testRun.holdReplay.actionRow', {
-		interpolate: { app: action.appName, action: action.actionLabel },
-	});
-}
-
 const doneSummaryText = computed(() => {
 	if (commitOutcome.value === 'failed') {
 		return i18n.baseText('agents.testRun.holdReplay.failedSummary');
@@ -152,7 +148,7 @@ function actionStatus(actionId: string) {
 }
 
 function onRunClick() {
-	if (props.busy || props.committed) return;
+	if (props.busy || props.runDisabled || props.committed) return;
 	emit('run-actions', props.actions);
 }
 </script>
@@ -249,7 +245,7 @@ function onRunClick() {
 										<template #prefix>
 											<AgentHeldActionIcon :action="action" :size="16" />
 										</template>
-										<span :class="$style.itemLabel">{{ actionRowLabel(action) }}</span>
+										<span :class="$style.itemLabel">{{ heldActionRowLabel(action) }}</span>
 										<template #suffix>
 											<span
 												v-if="actionStatus(action.actionId) === 'failed'"
@@ -308,6 +304,7 @@ function onRunClick() {
 								size="small"
 								icon="play"
 								:loading="props.busy"
+								:disabled="props.runDisabled"
 								data-testid="agent-held-actions-run-btn"
 								@click="onRunClick"
 							>

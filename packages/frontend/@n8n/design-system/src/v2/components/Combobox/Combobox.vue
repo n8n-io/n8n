@@ -79,8 +79,6 @@ const anchorAttrs = computed(() =>
 const rootProps = useForwardPropsEmits(
 	reactivePick(
 		props,
-		'open',
-		'defaultOpen',
 		'disabled',
 		'required',
 		'multiple',
@@ -94,10 +92,13 @@ const rootProps = useForwardPropsEmits(
 
 const vnodeProps = getCurrentInstance()?.vnode.props ?? {};
 const isModelControlled = 'modelValue' in vnodeProps || 'model-value' in vnodeProps;
+const isOpenControlled = 'open' in vnodeProps;
 
 const internalValue = ref<ComboboxValue | ComboboxValue[] | undefined>(props.defaultValue);
+const internalOpen = ref(props.defaultOpen ?? false);
 
 const rootModelValue = computed(() => (isModelControlled ? props.modelValue : internalValue.value));
+const rootOpen = computed(() => (isOpenControlled ? props.open : internalOpen.value));
 
 const inputRef = useTemplateRef<
 	InstanceType<typeof ComboboxInput> | InstanceType<typeof TagsInputInput>
@@ -135,6 +136,13 @@ function onModelValueUpdate(value: ComboboxValue | ComboboxValue[] | undefined) 
 
 function onSearchTermUpdate(value: string) {
 	emit('update:searchTerm', value);
+}
+
+function onOpenUpdate(open: boolean) {
+	if (!isOpenControlled) {
+		internalOpen.value = open;
+	}
+	emit('update:open', open);
 }
 
 function setSelectedValue(value: ComboboxValue | ComboboxValue[] | undefined) {
@@ -338,6 +346,8 @@ function showClearButton(value: ComboboxValue | ComboboxValue[] | undefined): bo
 
 function onClear() {
 	setSelectedValue(props.multiple ? [] : undefined);
+	// Close the menu here. A bubbling Escape keydown also closes a parent dialog.
+	onOpenUpdate(false);
 
 	void nextTick(() => {
 		const element = getInputElement();
@@ -346,8 +356,11 @@ function onClear() {
 		}
 
 		element.value = '';
-		element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+		// Dispatch an InputEvent so reka-ui updates its internal search term state.
+		element.dispatchEvent(new InputEvent('input', { bubbles: true, data: null }));
+		// openOnFocus opens the menu when focus moves to the input. Close it again.
 		element.focus();
+		onOpenUpdate(false);
 	});
 }
 
@@ -405,9 +418,10 @@ function onInputBlur() {
 		v-bind="rootProps"
 		:model-value="rootModelValue"
 		:default-value="isModelControlled ? props.defaultValue : undefined"
+		:open="rootOpen"
 		:open-on-focus="true"
 		@update:model-value="onModelValueUpdate"
-		@update:open="emit('update:open', $event)"
+		@update:open="onOpenUpdate"
 		@highlight="emit('highlight', $event)"
 	>
 		<ComboboxAnchor

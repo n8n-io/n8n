@@ -1,6 +1,6 @@
 import { computed, onMounted, ref, toValue, watch, type MaybeRefOrGetter } from 'vue';
 
-import { useAgentsN8nChatFlag } from '@/features/agents/composables/useAgentsN8nChatFlag';
+import { useAgentsN8nChatAvailable } from '@/features/agents/composables/useAgentsN8nChatAvailable';
 import { ASSISTANT_AGENT_HISTORY_PAGE_SIZE } from '@/features/ai/instanceAi/assistantAgent/assistantAgentThreads.store';
 import { usePagedAssistantAgentThreads } from '@/features/ai/instanceAi/assistantAgent/usePagedAssistantAgentThreads';
 import { useInstanceAiThreadHistory } from '@/features/ai/instanceAi/composables/useInstanceAiThreadHistory';
@@ -15,9 +15,9 @@ import {
 import { usePagedN8nChatThreads } from './usePagedN8nChatThreads';
 
 export type UseMergedChatHistoryOptions = {
-	/** Gates agent-thread paging and merging. Defaults to the n8n Chat flag alone, which is
-	 * what the "All chats" view wants — a caller with a narrower condition (e.g. only while
-	 * searching) passes its own. */
+	/** Gates agent-thread paging and merging. Defaults to n8n Chat being available for this
+	 * user, which is what the "All chats" view wants. A caller with a narrower condition
+	 * (e.g. only while searching) passes its own. */
 	enabled?: MaybeRefOrGetter<boolean>;
 	/** Gates the n8n Assistant threads on the agents runtime. Defaults to whether the
 	 * Assistant agent is on. */
@@ -30,10 +30,11 @@ export type UseMergedChatHistoryOptions = {
  * agent paging is the shared {@link usePagedN8nChatThreads}.
  */
 export function useMergedChatHistory(options?: UseMergedChatHistoryOptions) {
-	const isAgentsN8nChatFlag = useAgentsN8nChatFlag();
+	// Off for variant C, and while the user cannot execute an agent.
+	const isAgentsN8nChatAvailable = useAgentsN8nChatAvailable();
 	// The committed search term lives in the store; both sources key off it.
 	const instanceAiStore = useInstanceAiStore();
-	const enabled = computed(() => toValue(options?.enabled ?? isAgentsN8nChatFlag));
+	const enabled = computed(() => toValue(options?.enabled ?? isAgentsN8nChatAvailable));
 	const instanceAiSettingsStore = useInstanceAiSettingsStore();
 	const assistantAgentEnabled = computed(() =>
 		toValue(options?.assistantAgentEnabled ?? instanceAiSettingsStore.isAssistantAgentEnabled),

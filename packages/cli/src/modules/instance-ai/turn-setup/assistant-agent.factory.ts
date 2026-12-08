@@ -10,6 +10,7 @@ import {
 	McpClientManager,
 	orchestratorAgentId,
 	resolveAgentPreviewSession,
+	tokenUsageToBuilderUsageItems,
 	type InstanceAiContext,
 	type InstanceAiMemoryConfig,
 	type McpServerConfig,
@@ -43,7 +44,7 @@ export type InstanceAgent = Awaited<ReturnType<typeof createInstanceAgent>>['age
 /** What agent creation needs from the runtime that runs the turn. */
 export type AssistantAgentRuntime = Pick<
 	AssistantTurnRuntime,
-	'eventBus' | 'checkpointStore' | 'onMemoryTaskEvent'
+	'eventBus' | 'checkpointStore' | 'onMemoryTaskEvent' | 'recordModelUsage'
 > & { turnState: Pick<AssistantTurnState, 'getObserverThresholdTokens'> };
 
 export interface AssistantAgentParams {
@@ -132,11 +133,13 @@ export class AssistantAgentFactory {
 				environment.utilityModelId,
 				runtime.turnState.getObserverThresholdTokens(),
 				generateTitle,
+				runtime.recordModelUsage,
 			),
 			memory: environment.memory,
 			checkpointStore: runtime.checkpointStore,
 			onMemoryTaskEvent: runtime.onMemoryTaskEvent,
 			thinkingEnabled: this.instanceAiConfig.thinkingEnabled,
+			maxOutputTokens: this.instanceAiConfig.maxOutputTokens,
 			modelFetch: this.modelService.getLabeledModelFetch({ runId, threadId }),
 			requestLabels: this.instanceAiConfig.modelRequestLabels,
 		});
@@ -309,6 +312,7 @@ export class AssistantAgentFactory {
 		utilityModelId: ModelConfig | undefined,
 		observerThresholdTokens: number | undefined,
 		generateTitle = false,
+		recordModelUsage?: AssistantTurnRuntime['recordModelUsage'],
 	): InstanceAiMemoryConfig {
 		return {
 			// Titles run on the utility model, like the observer and the reflector. The
@@ -327,9 +331,10 @@ export class AssistantAgentFactory {
 				midRunObservation: this.instanceAiConfig.midRunObservation,
 				policy: this.buildObservationPolicy(observerThresholdTokens !== undefined),
 				// Observer/reflector calls run in the background outside the run's
-				// finish-chunk usage, so they are claimed here per report. Best-effort:
-				// a billing failure must never block observation persistence.
+				// finish-chunk usage, so they are recorded and claimed here per report.
+				// Best-effort: a billing failure must never block observation persistence.
 				onTaskUsage: async (report: MemoryTaskUsageReport) => {
+					recordModelUsage?.(tokenUsageToBuilderUsageItems(report.model, report.usage));
 					await this.creditService.claimSideCallUsage(
 						user,
 						threadId,

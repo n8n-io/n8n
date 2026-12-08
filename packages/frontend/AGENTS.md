@@ -21,6 +21,8 @@ Skills are in `.agents/skills/<name>`. Load a skill when the task matches:
 - `experiments`: you add, change or remove an experiment or a PostHog feature flag in `editor-ui`.
 - `agent-design-language`: you change the Agent Builder UI.
 - `telemetry`: you add or change a telemetry event.
+- `unit-testing`: you fix a bug, or you add or change logic in a composable, store, component or API file.
+  Load it before you change the code, also when the request does not mention tests.
 
 `.agents/review-rules/frontend/*.md` lists the problems that code review flags.
 Read these files before you hand back the work.
@@ -58,6 +60,20 @@ Before you write a component or a composable, look for one that exists:
 If an existing component is almost correct, extend it. Do not make a copy.
 The lint rule `@n8n/design-system/no-direct-component-imports` stops most direct `element-plus` and `reka-ui` imports.
 Its message names the design-system component to use, or tells you to add one to `@n8n/design-system`.
+
+## Legacy components
+
+`@n8n/design-system/legacy` exports the components and composables that use Element Plus.
+Do not use them in new code. Use the alternative instead.
+When you change code that uses a legacy export, migrate it if the alternative supports the use case.
+
+- `N8nSelect`: use `N8nSelect2`. Use `N8nCombobox2` when the user must search the options.
+- `N8nOption`: use `N8nSelect2Item` or `N8nCombobox2Item`.
+- `N8nLoading`: use `N8nLoading2`.
+- `N8nDataTableServer`: no other component yet. It uses Element Plus only for its loading rows. It will move back to the root entry.
+- `N8nNodeCreatorNode`: no other component yet. It uses Element Plus only for its tags. It will move back to the root entry.
+- `useMessage`: use `N8nAlertDialog` for a confirmation.
+- `N8nColorPicker`: no alternative yet.
 
 ## Vue and Pinia
 
@@ -130,7 +146,7 @@ Run each check from the package folder, on the files that you changed:
 | `.scss`, `.vue` styles | `pnpm exec prettier --write <files>` | `pnpm exec stylelint <files>` |
 
 The lint configs load from `dist`. In a new checkout, build them first, from the repository root:
-`pnpm turbo run build --filter='@n8n/oxlint-config...' --filter='@n8n/stylelint-config...'`.
+`pnpm turbo run build:lint-config --filter='@n8n/oxlint-config...' --filter='@n8n/stylelint-config...'`.
 
 ## Local agent files
 

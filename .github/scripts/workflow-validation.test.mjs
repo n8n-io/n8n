@@ -5,7 +5,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { parse } from 'yaml';
-import { evaluateFilter, parseFilters } from '../actions/ci-filter/ci-filter.mjs';
+import {
+	evaluateFilter,
+	evaluatePolicy,
+	parsePolicyConfig,
+	parseSimplePolicyYaml,
+} from '../actions/ci-filter/ci-filter.mjs';
 
 /**
  * Validates the `.github/workflows` YAML that carries logic we cannot see in a
@@ -314,9 +319,13 @@ describe('automated release PR CI bypass', () => {
 		const quality = workflowFile('ci-pr-quality.yml');
 		assert.equal(quality.jobs['pr-policy'].uses, './.github/workflows/ci-pr-policy-reusable.yml');
 		assertUsesPrPolicy(quality.jobs.changes);
+		assertUsesPrPolicy(quality.jobs['check-n8n-node']);
 		assertUsesPrPolicy(quality.jobs['check-knip']);
 		assertUsesPrPolicy(quality.jobs['check-do-not-merge']);
-		assert.equal(quality.jobs['required-pr-quality-checks'].if, 'always()');
+		assert.equal(
+			quality.jobs['required-pr-quality-checks'].if,
+			"always() && needs.pr-policy.result != 'skipped'",
+		);
 		assertNeedsPrPolicy(quality.jobs['required-pr-quality-checks']);
 		assert.equal(
 			stepNamed(quality, 'required-pr-quality-checks', 'Validate required checks').if,
@@ -365,16 +374,51 @@ describe('draft and upper-stack draft PR CI gating', () => {
 	});
 
 	it('skips E2E jobs on draft PRs unless overridden by force labels', () => {
-		assert.match(
-			ci.jobs['install-and-build'].outputs.run_e2e,
-			/!github\.event\.pull_request\.draft/,
+		const rawPolicy = readFileSync(
+			new URL('../ci-filters/pull-requests.yml', import.meta.url),
+			'utf8',
 		);
-		assert.match(ci.jobs['install-and-build'].outputs.run_e2e, /'force-e2e'/);
-		assert.match(ci.jobs['prepare-docker'].if, /!github\.event\.pull_request\.draft/);
-		assert.match(ci.jobs['e2e-engine'].if, /!github\.event\.pull_request\.draft/);
-		assert.match(ci.jobs['e2e-engine'].if, /'force-engine-e2e'/);
-		assert.match(ci.jobs['e2e-performance'].if, /!github\.event\.pull_request\.draft/);
-		assert.match(ci.jobs['e2e-performance'].if, /'run-perf-tests'/);
+		const policy = parsePolicyConfig(rawPolicy);
+		const allE2eFiles = [
+			'packages/cli/src/workflow-runner.ts',
+			'packages/quality/efficiency/memory/idle/test.ts',
+		];
+		const prContext = {
+			eventName: 'pull_request',
+			repository: 'n8n-io/n8n',
+			isFork: false,
+			isDraft: false,
+			labels: [],
+		};
+
+		// Ready internal PR runs all E2E jobs + docker prep
+		const ready = evaluatePolicy(policy, allE2eFiles, prContext).results;
+		assert.equal(ready.e2e, true);
+		assert.equal(ready['engine-e2e'], true);
+		assert.equal(ready['e2e-performance'], true);
+		assert.equal(ready['prepare-docker'], true);
+
+		// Draft PR skips all E2E jobs + docker prep
+		const draft = evaluatePolicy(policy, allE2eFiles, { ...prContext, isDraft: true }).results;
+		assert.equal(draft.e2e, false);
+		assert.equal(draft['engine-e2e'], false);
+		assert.equal(draft['e2e-performance'], false);
+		assert.equal(draft['prepare-docker'], false);
+
+		// Force labels re-enable each E2E job and docker prep on drafts
+		for (const [label, filterName] of [
+			['force-e2e', 'e2e'],
+			['force-engine-e2e', 'engine-e2e'],
+			['run-perf-tests', 'e2e-performance'],
+		]) {
+			const forced = evaluatePolicy(policy, ['README.md'], {
+				...prContext,
+				isDraft: true,
+				labels: [label],
+			}).results;
+			assert.equal(forced[filterName], true, `${label} should enable ${filterName}`);
+			assert.equal(forced['prepare-docker'], true, `${label} should enable prepare-docker`);
+		}
 	});
 
 	it('grants issues: read to install-and-build for ready_for_review event lookups', () => {
@@ -382,13 +426,54 @@ describe('draft and upper-stack draft PR CI gating', () => {
 	});
 });
 
+describe('PR CI policy contract (.github/ci-filters/pull-requests.yml)', () => {
+	const rawWorkflow = readFileSync(
+		new URL('../workflows/ci-pull-requests.yml', import.meta.url),
+		'utf8',
+	);
+	const rawPolicy = readFileSync(
+		new URL('../ci-filters/pull-requests.yml', import.meta.url),
+		'utf8',
+	);
+	const policy = parsePolicyConfig(rawPolicy);
+
+	it('parses identically with standard YAML and the zero-dep ci-filter parser', () => {
+		assert.deepEqual(parseSimplePolicyYaml(rawPolicy), parse(rawPolicy));
+	});
+
+	it('matches every filter key read by ci-pull-requests.yml with zero orphans', () => {
+		const referenced = new Set();
+		for (const match of rawWorkflow.matchAll(
+			/fromJSON\(steps\.ci-filter\.outputs\.results\)(?:\.([a-zA-Z0-9_-]+)|\['([^']+)'\])/g,
+		)) {
+			referenced.add(match[1] ?? match[2]);
+		}
+		assert.deepEqual([...referenced].sort(), [...policy.filters.keys()].sort());
+	});
+
+	it('does not build Docker on forks for internal-only E2E labels', () => {
+		const res = evaluatePolicy(policy, ['README.md'], {
+			eventName: 'pull_request',
+			repository: 'n8n-io/n8n',
+			isFork: true,
+			isDraft: false,
+			labels: ['force-engine-e2e', 'run-perf-tests'],
+		}).results;
+		assert.equal(res['engine-e2e'], false);
+		assert.equal(res['e2e-performance'], false);
+		assert.equal(res['prepare-docker'], false);
+	});
+});
+
 describe('release SBOM validation in PR CI', () => {
 	const workflow = workflowFile('ci-pull-requests.yml');
 	const filterStep = stepNamed(workflow, 'install-and-build', 'Check for relevant changes');
-	const filters = parseFilters(filterStep.with.filters);
+	const policy = parsePolicyConfig(
+		readFileSync(new URL(`../../${filterStep.with.config}`, import.meta.url), 'utf8'),
+	);
 
 	it('runs live generation when the generator or license pipeline changes', () => {
-		const patterns = filters.get('sbom');
+		const patterns = policy.filters.get('sbom')?.paths;
 		assert.ok(patterns, 'PR CI has no SBOM path filter');
 		for (const file of [
 			'.github/scripts/package.json',
@@ -408,7 +493,7 @@ describe('release SBOM validation in PR CI', () => {
 
 	for (const file of ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml']) {
 		it(`runs live generation when ${file} changes`, () => {
-			const patterns = filters.get('sbom');
+			const patterns = policy.filters.get('sbom')?.paths;
 			assert.ok(patterns, 'PR CI has no SBOM path filter');
 			assert.equal(evaluateFilter([file], patterns), true, file);
 		});
@@ -481,10 +566,6 @@ describe('release PR verification gate', () => {
 		const verify = workflow.jobs['verify-single-instance-npm-full'];
 		const create = workflow.jobs['create-release-pr'];
 		assert.equal(resolve.outputs.sha, '${{ steps.resolve.outputs.sha }}');
-		assert.equal(
-			resolve.steps.find((step) => step.uses?.startsWith('actions/checkout@')).with.ref,
-			'${{ inputs.base-branch }}',
-		);
 		assert.ok(verify.needs.includes('resolve-release-base'));
 		assert.ok(create.needs.includes('resolve-release-base'));
 		for (const name of ['Switch to base commit', 'Push the base branch']) {
@@ -500,6 +581,10 @@ describe('release PR verification gate', () => {
 		t.after(() => rmSync(directory, { recursive: true, force: true }));
 		const env = {
 			...process.env,
+			PATH: `${directory}:${process.env.PATH}`,
+			BASE_REF: 'release-candidate/2.x',
+			GH_RESPONSE: '',
+			GITHUB_REPOSITORY: 'n8n-io/n8n',
 			GIT_AUTHOR_NAME: 'Test User',
 			GIT_AUTHOR_EMAIL: 'test@example.com',
 			GIT_COMMITTER_NAME: 'Test User',
@@ -520,22 +605,37 @@ describe('release PR verification gate', () => {
 				env,
 				stdio: 'pipe',
 			});
-		git('init', '--initial-branch=selected-base');
+		git('init', '--initial-branch=release-candidate/2.x');
 		git('commit', '--allow-empty', '-m', 'Verified base');
 		const verifiedSha = git('rev-parse', 'HEAD');
-		runStep(stepNamed(workflow, 'resolve-release-base', 'Resolve base commit'));
+		writeFileSync(
+			join(directory, 'gh'),
+			`#!/bin/sh
+[ "$*" = 'api repos/n8n-io/n8n/commits/release-candidate%2F2.x --jq .sha' ] || exit 1
+printf '%s\\n' "$GH_RESPONSE"
+`,
+			{ mode: 0o755 },
+		);
+		const resolve = stepNamed(workflow, 'resolve-release-base', 'Resolve base commit');
+		assert.throws(() => runStep(resolve), /did not resolve to a commit SHA/);
+		env.GH_RESPONSE = verifiedSha;
+		runStep(resolve);
 		env.BASE_SHA = readFileSync(env.GITHUB_OUTPUT, 'utf8').trim().replace(/^sha=/, '');
 		assert.equal(env.BASE_SHA, verifiedSha);
 
 		git('commit', '--allow-empty', '-m', 'Later base');
-		assert.notEqual(git('rev-parse', 'selected-base'), verifiedSha);
+		assert.notEqual(git('rev-parse', 'release-candidate/2.x'), verifiedSha);
 		runStep(stepNamed(workflow, 'create-release-pr', 'Switch to base commit'));
 		assert.equal(git('rev-parse', 'HEAD'), verifiedSha);
 
 		const remote = join(directory, 'remote.git');
 		git('init', '--bare', remote);
 		git('remote', 'add', 'origin', remote);
-		git('update-ref', 'refs/remotes/origin/selected-base', git('rev-parse', 'selected-base'));
+		git(
+			'update-ref',
+			'refs/remotes/origin/release-candidate/2.x',
+			git('rev-parse', 'release-candidate/2.x'),
+		);
 		writeFileSync(join(directory, 'version.txt'), '1.0.1');
 		runStep(stepNamed(workflow, 'create-release-pr', 'Push the base branch'));
 		assert.equal(git('--git-dir', remote, 'rev-parse', 'refs/heads/release/1.0.1'), verifiedSha);

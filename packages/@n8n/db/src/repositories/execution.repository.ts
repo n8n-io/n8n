@@ -1661,13 +1661,18 @@ export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 	}
 
 	/**
-	 * Retrieve a batch of execution IDs with `new` or `running` status, in most recent order.
+	 * Retrieve a batch of execution IDs with `new` or `running` status, newest first.
+	 * To get the next batch, pass the last ID of the previous batch as `beforeId`.
 	 */
-	async getInProgressExecutionIds(batchSize: number) {
+	async getInProgressExecutionIds(batchSize: number, beforeId?: string) {
 		const executions = await this.find({
 			select: ['id'],
-			where: { status: In(['new', 'running']) },
-			order: { startedAt: 'DESC' },
+			where: {
+				status: In(['new', 'running']),
+				...(beforeId === undefined ? {} : { id: LessThan(beforeId) }),
+			},
+			// Not `startedAt`: it is null on `new` rows, so it cannot order the pages.
+			order: { id: 'DESC' },
 			take: batchSize,
 		});
 

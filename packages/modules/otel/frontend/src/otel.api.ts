@@ -21,6 +21,7 @@ export type OtelSettings = {
 
 export type OtelSettingsResponse = OtelSettings & {
 	envManagedFields: Array<keyof OtelSettings>;
+	samplerUsesSampleRate: boolean;
 };
 
 export async function getOtelSettings(context: IRestApiContext): Promise<OtelSettingsResponse> {

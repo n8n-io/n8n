@@ -1,6 +1,6 @@
 {
   "name": "@n8n/frontend-module-mcp-servers",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "main": "src/index.ts",
   "exports": {
@@ -31,6 +31,7 @@
     "@n8n/rest-api-client": "workspace:*",
     "@n8n/stores": "workspace:*",
     "@n8n/telemetry": "workspace:*",
+    "@n8n/utils": "workspace:*",
     "vue": "catalog:frontend",
     "vue-i18n": "catalog:frontend",
     "vue-router": "catalog:frontend"

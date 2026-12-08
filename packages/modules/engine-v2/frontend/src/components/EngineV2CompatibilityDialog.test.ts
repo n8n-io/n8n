@@ -50,12 +50,6 @@ function reason(
 /** The codes whose text the editor has: `[code, kind, reason key, fix key]`. */
 const OWN_TEXT: Array<[Code, Kind, BaseTextKey, BaseTextKey]> = [
 	[
-		'ERROR_WORKFLOW',
-		'temporary',
-		'engineV2Compatibility.reason.errorWorkflow',
-		'engineV2Compatibility.fix.errorWorkflow',
-	],
-	[
 		'REDACTION_POLICY',
 		'temporary',
 		'engineV2Compatibility.reason.redactionPolicy',
@@ -267,7 +261,7 @@ describe('EngineV2CompatibilityDialog', () => {
 	// One pair of keys for these codes. Each finding names its setting as the node settings do.
 	it.each<[Code, string]>([
 		['RETRY_ON_FAIL', 'Retry On Fail'],
-		['ALWAYS_OUTPUT_DATA', 'Always Output Data'],
+		['SPLIT_IN_BATCHES_ALWAYS_OUTPUT_DATA', 'Always Output Data'],
 		['EXECUTE_ONCE', 'Execute Once'],
 	])('names the node setting of %s in what is not supported and in the fix', async (code, name) => {
 		const { getAllByTestId } = await renderDialog([reason(code, 'temporary')]);
@@ -331,7 +325,7 @@ describe('EngineV2CompatibilityDialog', () => {
 
 	it('names a finding with no node "Workflow settings", with no "Go to node"', async () => {
 		const { getAllByTestId, queryByTestId } = await renderDialog([
-			reason('ERROR_WORKFLOW', 'temporary'),
+			reason('END_USER_CREDENTIALS', 'temporary'),
 		]);
 
 		expect(groupTitles(getAllByTestId)).toEqual([
@@ -353,7 +347,9 @@ describe('EngineV2CompatibilityDialog', () => {
 	});
 
 	it('emits switch-to-v1 from the footer button', async () => {
-		const { getByTestId, emitted } = await renderDialog([reason('ERROR_WORKFLOW', 'temporary')]);
+		const { getByTestId, emitted } = await renderDialog([
+			reason('END_USER_CREDENTIALS', 'temporary'),
+		]);
 
 		const button = getByTestId('engine-v2-compatibility-switch-to-v1');
 		expect(button).toHaveTextContent(i18n.baseText('engineV2Compatibility.dialog.switchToV1'));
@@ -363,7 +359,9 @@ describe('EngineV2CompatibilityDialog', () => {
 	});
 
 	it('closes from "Got it", which has focus when the dialog opens', async () => {
-		const { getByTestId, emitted } = await renderDialog([reason('ERROR_WORKFLOW', 'temporary')]);
+		const { getByTestId, emitted } = await renderDialog([
+			reason('END_USER_CREDENTIALS', 'temporary'),
+		]);
 
 		const gotIt = getByTestId('engine-v2-compatibility-got-it');
 		expect(gotIt).toHaveTextContent('Got it');
@@ -376,7 +374,7 @@ describe('EngineV2CompatibilityDialog', () => {
 	});
 
 	it('keeps "Got it" on when the user cannot edit the workflow', async () => {
-		const { getByTestId } = await renderDialog([reason('ERROR_WORKFLOW', 'temporary')], {
+		const { getByTestId } = await renderDialog([reason('END_USER_CREDENTIALS', 'temporary')], {
 			canSwitchToV1: false,
 		});
 
@@ -384,7 +382,7 @@ describe('EngineV2CompatibilityDialog', () => {
 	});
 
 	it('turns off the switch to engine v1 when the user cannot edit the workflow', async () => {
-		const { getByTestId } = await renderDialog([reason('ERROR_WORKFLOW', 'temporary')], {
+		const { getByTestId } = await renderDialog([reason('END_USER_CREDENTIALS', 'temporary')], {
 			canSwitchToV1: false,
 		});
 
@@ -392,7 +390,7 @@ describe('EngineV2CompatibilityDialog', () => {
 	});
 
 	it('uses one title for blocking issues and for warnings', async () => {
-		const blocking = await renderDialog([reason('ERROR_WORKFLOW', 'temporary')]);
+		const blocking = await renderDialog([reason('END_USER_CREDENTIALS', 'temporary')]);
 		expect(blocking.getByTestId('engine-v2-compatibility-dialog')).toHaveTextContent(
 			i18n.baseText('engineV2Compatibility.dialog.title'),
 		);
@@ -409,7 +407,7 @@ describe('EngineV2CompatibilityDialog', () => {
 	it('explains the list, and how to publish, when a reason blocks', async () => {
 		const { getByTestId } = await renderDialog([
 			reason('REDACTION_POLICY', 'temporary', { severity: 'warning' }),
-			reason('ERROR_WORKFLOW', 'temporary'),
+			reason('END_USER_CREDENTIALS', 'temporary'),
 		]);
 
 		expect(getByTestId('engine-v2-compatibility-intro')).toHaveTextContent(
@@ -433,7 +431,7 @@ describe('EngineV2CompatibilityDialog', () => {
 
 	it('shows the introduction before the list', async () => {
 		const { getByTestId, getAllByTestId } = await renderDialog([
-			reason('ERROR_WORKFLOW', 'temporary'),
+			reason('END_USER_CREDENTIALS', 'temporary'),
 		]);
 
 		const [firstReason] = getAllByTestId('engine-v2-compatibility-reason');
@@ -445,7 +443,7 @@ describe('EngineV2CompatibilityDialog', () => {
 
 	it('gives each finding the icon of its severity', async () => {
 		const { getAllByTestId } = await renderDialog([
-			reason('ERROR_WORKFLOW', 'temporary'),
+			reason('END_USER_CREDENTIALS', 'temporary'),
 			reason('REDACTION_POLICY', 'temporary', { severity: 'warning' }),
 		]);
 

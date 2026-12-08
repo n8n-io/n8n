@@ -21,6 +21,14 @@ vi.mock('@n8n/design-system', async (importOriginal) => ({
 		props: ['steps'],
 		template: '<div><div v-for="step in steps" :key="step.id"><slot :step="step" /></div></div>',
 	},
+	N8nCopyInput: {
+		props: ['value'],
+		template: '<input data-testid="webhook-url" :value="value" />',
+	},
+}));
+
+vi.mock('@n8n/design-system/legacy', async (importOriginal) => ({
+	...(await importOriginal()),
 	N8nSelect: {
 		props: ['modelValue'],
 		emits: ['update:modelValue'],
@@ -28,10 +36,6 @@ vi.mock('@n8n/design-system', async (importOriginal) => ({
 			'<select data-testid="webhook-authentication" :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value)"><slot /></select>',
 	},
 	N8nOption: { props: ['value', 'label'], template: '<option :value="value">{{ label }}</option>' },
-	N8nCopyInput: {
-		props: ['value'],
-		template: '<input data-testid="webhook-url" :value="value" />',
-	},
 }));
 
 const stubs = {

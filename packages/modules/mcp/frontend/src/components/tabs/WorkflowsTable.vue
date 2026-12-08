@@ -2,18 +2,18 @@
 import { computed, ref, watch } from 'vue';
 import { useI18n } from '@n8n/i18n';
 import type { McpWorkflow } from '../../mcp.types';
-import type { TableHeader, TableOptions, UserAction } from '@n8n/design-system';
+import type { UserAction } from '@n8n/design-system';
+import type { TableHeader, TableOptions } from '@n8n/design-system/legacy';
 import {
 	N8nActionToggle,
 	N8nButton,
-	N8nDataTableServer,
 	N8nIcon,
 	N8nLink,
-	N8nLoading,
 	N8nSelectedItemsInfo,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
+import { N8nDataTableServer, N8nLoading } from '@n8n/design-system/legacy';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useRouter } from 'vue-router';
 import WorkflowLocation from '../WorkflowLocation.vue';
