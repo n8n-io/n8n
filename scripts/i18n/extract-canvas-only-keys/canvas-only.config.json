@@ -5,7 +5,11 @@
 		"packages/frontend/editor-ui/src/app/views/NodeView.vue",
 		"packages/frontend/editor-ui/src/app/views/ErrorView.vue",
 		"packages/frontend/editor-ui/src/app/views/EntityNotFound.vue",
-		"packages/frontend/editor-ui/src/app/views/EntityUnAuthorised.vue"
+		"packages/frontend/editor-ui/src/app/views/EntityUnAuthorised.vue",
+		"packages/frontend/editor-ui/src/features/core/auth/views/SigninView.vue",
+		"packages/frontend/editor-ui/src/features/core/auth/views/MfaView.vue",
+		"packages/frontend/editor-ui/src/features/core/auth/views/ForgotMyPasswordView.vue",
+		"packages/frontend/editor-ui/src/features/core/auth/views/ChangePasswordView.vue"
 	],
 	"packageRoots": [
 		"packages/frontend/@n8n/*",
