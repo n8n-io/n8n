@@ -7,6 +7,7 @@ import {
 	WAIT_MS,
 	findPublishedRun,
 	laggingPins,
+	withConflicts,
 	nodeMismatch,
 	planAlerts,
 	renderAlerts,
@@ -496,6 +497,17 @@ describe('planAlerts for the backports', () => {
 		assert.deepEqual(again.alerts, []);
 		const later = planAlerts([], first.state, { now: now + REPEAT_MS, backports: [backport({})] });
 		assert.equal(later.alerts.length, 1);
+	});
+});
+
+describe('withConflicts', () => {
+	it('adds the conflicts once', () => {
+		const entry = (number, copyNumber) => ({ pr: { number }, copy: { number: copyNumber } });
+		const result = withConflicts([entry(1, 10), entry(2, null)], [entry(1, 10), entry(3, 30)]);
+		assert.deepEqual(
+			result.map(({ copy }) => copy.number),
+			[10, null, 30],
+		);
 	});
 });
 

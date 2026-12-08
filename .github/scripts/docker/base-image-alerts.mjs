@@ -341,6 +341,12 @@ export async function collectPullRequests() {
 	);
 }
 
+/** The backports and the conflicts, without a backport PR twice. */
+export function withConflicts(backports, conflicts) {
+	const seen = new Set(backports.map(({ copy }) => copy?.number));
+	return [...backports, ...conflicts.filter(({ copy }) => !seen.has(copy.number))];
+}
+
 /** A refresh PR older than this has no alert for a branch without its pins. */
 export const BACKPORT_WINDOW_MS = 14 * DAY_MS;
 
@@ -352,9 +358,17 @@ const BACKPORT_BRANCH = /^backport-(\d+)-to-(.+)$/;
  * whose source is a refresh PR. They alert until a person resolves them, also
  * after BACKPORT_WINDOW_MS.
  */
-async function collectConflicts() {
+export async function collectConflicts() {
+	const issues = [];
+	for (let page = 1; ; page++) {
+		const batch = await json(
+			`issues?state=open&labels=automation%3Abackport&per_page=100&page=${page}`,
+		);
+		issues.push(...batch);
+		if (batch.length < 100) break;
+	}
 	const conflicts = [];
-	for (const issue of await json('issues?state=open&labels=automation%3Abackport&per_page=100')) {
+	for (const issue of issues) {
 		if (!issue.pull_request) continue;
 		const copy = await json(`pulls/${issue.number}`);
 		const match = BACKPORT_BRANCH.exec(copy.head.ref);
@@ -381,8 +395,7 @@ async function collectConflicts() {
  * For each refresh PR that merged in the last 14 days with a backport label:
  * the release branch of the label, the backport PR that backport.yml opened
  * (branch `backport-<number>-to-<branch>`), and the pins of the PR that the
- * branch does not have. Then the backport PRs with conflicts (see
- * collectConflicts).
+ * branch does not have.
  */
 export async function collectBackports(masterHcl, now) {
 	const owner = process.env.GITHUB_REPOSITORY.split('/')[0];
@@ -436,8 +449,6 @@ export async function collectBackports(masterHcl, now) {
 			}
 		}
 	}
-	const seen = new Set(backports.map(({ copy }) => copy?.number));
-	backports.push(...(await collectConflicts()).filter(({ copy }) => !seen.has(copy.number)));
 	return backports;
 }
 
@@ -533,7 +544,11 @@ async function main() {
 		prs: await collect('refresh PRs', collectPullRequests),
 		chains: await collect('chains', () => collectChains(hcl)),
 		node: await collect('Node pins', async () => nodeMismatch(hcl)),
-		backports: await collect('backports', () => collectBackports(hcl, Date.now())),
+		backports: withConflicts(
+			await collect('backports', () => collectBackports(hcl, Date.now())),
+			// A separate lookup, so that its failure keeps the other backport alerts.
+			await collect('backport conflicts', collectConflicts),
+		),
 	});
 	alerts.push(...failures);
 	writeFileSync(values['state-out'], `${JSON.stringify(next, null, 2)}\n`);
