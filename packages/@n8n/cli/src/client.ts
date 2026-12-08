@@ -32,8 +32,17 @@ export interface ClientOptions {
 	debug?: (message: string) => void;
 }
 
-const DEFAULT_API_ENDPOINT = 'api';
+export const DEFAULT_API_ENDPOINT = 'api';
 const API_VERSION = 'v1';
+
+/** The path of a URL, or the whole string if it is not a valid URL. */
+function urlPath(url: string): string {
+	try {
+		return new URL(url).pathname;
+	} catch {
+		return url;
+	}
+}
 
 export type ImportPackageFields = Pick<ImportPackageRequestDto, 'conflictPolicy'> &
 	Partial<Omit<ImportPackageRequestDto, 'package' | 'conflictPolicy' | 'bindings'>> & {
@@ -274,12 +283,13 @@ export class N8nClient {
 		const url = options.baseUrl.replace(/\/+$/, '');
 		const endpoint = options.apiEndpoint?.replace(/^\/+|\/+$/g, '') || DEFAULT_API_ENDPOINT;
 		const suffix = `/${endpoint}/${API_VERSION}`;
-		// Without an explicit endpoint, a URL that ends in `/<segment>/v1` is a full API URL.
-		const fullApiUrlSuffix = options.apiEndpoint ? undefined : /\/[^/]+\/v1$/.exec(url)?.[0];
-		if (url.endsWith(suffix)) {
-			this.instanceUrl = url.slice(0, -suffix.length);
-			this.baseUrl = url;
-		} else if (fullApiUrlSuffix) {
+		// A full API URL is used as is. The default `/api/v1` path is always accepted,
+		// so a saved custom endpoint does not break a full URL for another instance.
+		const path = urlPath(url);
+		const fullApiUrlSuffix = [suffix, `/${DEFAULT_API_ENDPOINT}/${API_VERSION}`].find(
+			(candidate) => path.endsWith(candidate) && url.endsWith(candidate),
+		);
+		if (fullApiUrlSuffix) {
 			this.instanceUrl = url.slice(0, -fullApiUrlSuffix.length);
 			this.baseUrl = url;
 		} else {

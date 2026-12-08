@@ -18,19 +18,19 @@ n8n-cli login
 # Or configure directly
 n8n-cli config set-url https://my-instance.n8n.cloud
 n8n-cli config set-api-key n8n_api_...
+# Only if the instance sets a custom N8N_PUBLIC_API_ENDPOINT (default: api)
+n8n-cli config set-api-endpoint custom-api
 
 # Or use environment variables (no config file needed)
 export N8N_URL=https://my-instance.n8n.cloud
 export N8N_API_KEY=n8n_api_...
-
 # Only if the instance sets a custom N8N_PUBLIC_API_ENDPOINT (default: api)
-n8n-cli config set-api-endpoint custom-api
 export N8N_PUBLIC_API_ENDPOINT=custom-api
 ```
 
 ## Global Flags
 
-Every command supports these flags:
+Every command except `login`, `logout`, `config` and `skill` supports these flags:
 
 | Flag | Short | Description |
 |------|-------|-------------|

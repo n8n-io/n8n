@@ -59,7 +59,12 @@ export N8N_PUBLIC_API_ENDPOINT=custom-api
 n8n-cli --api-endpoint=custom-api workflow list
 ```
 
-You can also give the full API URL, for example `--url=https://n8n.example.com/custom-api/v1`.
+`n8n-cli login` asks for the API endpoint and saves it with the URL and API key.
+
+If the URL already ends in the API path, the CLI uses it as is. For example,
+`--url=https://n8n.example.com/custom-api/v1 --api-endpoint=custom-api` sends
+requests to `https://n8n.example.com/custom-api/v1`. A URL that ends in
+`/api/v1` is always used as is.
 
 ## Your first commands
 
