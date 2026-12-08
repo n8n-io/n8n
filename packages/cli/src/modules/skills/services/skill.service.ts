@@ -742,6 +742,7 @@ export class SkillService {
 			[{ id, ...target }],
 			source,
 			createMethodOf(source, payload.method),
+			await this.skillsTelemetry.experimentContext(user, payload.telemetry),
 		);
 		return await this.getAfterWrite(user, id);
 	}
@@ -1165,12 +1166,19 @@ export class SkillService {
 	}
 
 	async trackCreated(
-		userId: string,
+		user: User,
 		refs: SkillTelemetryRef[],
 		source: SkillTelemetrySource,
 		method: SkillTelemetryMethod,
+		telemetry?: CreateSkillDto['telemetry'],
 	): Promise<void> {
-		await this.skillsTelemetry.created(userId, refs, source, method);
+		await this.skillsTelemetry.created(
+			user.id,
+			refs,
+			source,
+			method,
+			await this.skillsTelemetry.experimentContext(user, telemetry),
+		);
 	}
 
 	async trackUpdated(

@@ -46,8 +46,8 @@ import {
 	MESSAGE_AN_AGENT_NODE_TYPE,
 	NO_OP_NODE_TYPE,
 	STICKY_NODE_TYPE,
-	VIEWS,
 } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import {
 	AddConnectionCommand,
 	AddNodeCommand,

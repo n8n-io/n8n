@@ -14,7 +14,7 @@ import {
 } from '@n8n/design-system';
 
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useIsCollectionsEnabled } from '@/features/shared/knowledge/useIsCollectionsEnabled';
 
 import { useCollectionsStore } from '../collections.store';
@@ -25,6 +25,7 @@ import {
 	isContextSkillsEnabled,
 } from '../context.utils';
 import { useSkillsStore } from '../skills.store';
+import { skillNavigationQuery } from '@/features/settings/context/skills.telemetry';
 
 const i18n = useI18n();
 const router = useRouter();
@@ -60,7 +61,10 @@ const collectionCount = computed(() =>
 );
 
 async function openSkills() {
-	await router.push({ name: VIEWS.SETTINGS_CONTEXT_SKILLS });
+	await router.push({
+		name: VIEWS.SETTINGS_CONTEXT_SKILLS,
+		query: skillNavigationQuery('context_settings'),
+	});
 }
 
 async function openPreferences() {

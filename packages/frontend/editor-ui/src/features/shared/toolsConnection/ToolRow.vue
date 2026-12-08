@@ -611,6 +611,7 @@ function handleConnect() {
 
 .title {
 	font-weight: var(--font-weight--medium);
+	overflow-wrap: anywhere;
 }
 
 .verifiedIcon {

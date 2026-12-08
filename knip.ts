@@ -49,8 +49,6 @@ const config: KnipConfig = {
 		'.': {
 			entry: ['scripts/**/*.{mjs,js,ts}'],
 			ignoreDependencies: [
-				// Invoked by path in the n8n-module-sdk script.
-				'@n8n/module-cli',
 				// scripts/mutation-health runs stryker through a resolved binary path.
 				'@stryker-mutator/core',
 				'@stryker-mutator/vitest-runner',
@@ -121,7 +119,6 @@ const config: KnipConfig = {
 		'packages/@n8n/oxlint-config': pkg({
 			// The exported config names these plugins as strings.
 			ignoreDependencies: [
-				'@n8n/eslint-config',
 				'@n8n/eslint-plugin-design-system',
 				'@stylistic/eslint-plugin',
 				'eslint-plugin-lodash',

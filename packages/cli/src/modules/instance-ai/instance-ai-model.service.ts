@@ -307,6 +307,7 @@ export class InstanceAiModelService {
 		return createAnthropic({
 			apiKey,
 			baseURL: baseURL || undefined,
+			headers: endpoint?.headers,
 			// The pre-built client ignores the agent's `modelFetch`, so it gets the labeled transport here.
 			fetch: proxyContext ? this.getLabeledModelFetch(proxyContext) : this.getModelFetch(),
 		})(modelNameOverride ? modelNameForProvider(modelNameOverride, provider) : modelName);

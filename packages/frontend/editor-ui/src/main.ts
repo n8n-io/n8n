@@ -27,6 +27,7 @@ import { SentryPlugin } from '@/app/plugins/sentry';
 import { registerVitePreloadErrorHandler } from '@/app/plugins/vitePreloadError';
 import { registerModuleRoutes } from '@/app/moduleInitializer/moduleInitializer';
 import { registerEagerModals } from '@/app/modals.manifest';
+import { registerShellModalDefinitions } from '@/app/modalDefinitions.manifest';
 import { registerComponentSlots } from '@/app/componentSlots.manifest';
 import { registerShellCapabilities } from '@/app/capabilities.manifest';
 import { registerUpgradeRedirectGuard } from '@/app/upgradeRedirectGuard.manifest';
@@ -50,6 +51,9 @@ registerModuleRoutes(router);
 
 // Always-on modals, needed before login — see modals.manifest.ts
 registerEagerModals();
+
+// The modal definitions the modal store reads — see modalDefinitions.manifest.ts
+registerShellModalDefinitions();
 
 // Shell-hosted components modules render — see componentSlots.manifest.ts
 registerComponentSlots();
