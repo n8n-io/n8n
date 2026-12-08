@@ -36,9 +36,10 @@ test.describe(
 				await n8n.instanceAi.getExecutionsMenuButton().click();
 				await n8n.instanceAi.getExecutionsMenuItems().first().click();
 
-				const dialog = n8n.instanceAi.getExecutionPreviewDialog();
+				const { executionPreviewDialog } = n8n.instanceAi;
+				const dialog = executionPreviewDialog.container;
 				await expect(dialog).toBeVisible();
-				const dialogNode = n8n.instanceAi.getExecutionPreviewDialogNodeByName(setNodeName);
+				const dialogNode = executionPreviewDialog.getNodeByName(setNodeName);
 				await expect(dialogNode).toBeVisible();
 
 				await dialogNode.dblclick();

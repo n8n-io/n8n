@@ -13,6 +13,7 @@ import {
 	N8nDialogOverlay,
 	DIALOG_SIZES,
 	type DialogProps,
+	type DialogSize,
 } from './index';
 import { N8nAlertDialog } from '../N8nAlertDialog';
 import N8nButton from '../N8nButton/Button.vue';
