@@ -903,6 +903,61 @@ describe('ErrorReporter', () => {
 			});
 
 			it.each([
+				[
+					'https://host/rest/x?ids[]=1&state=OPAQUE',
+					'https://host/rest/x?ids%5B%5D=REDACTED&state=REDACTED',
+				],
+				['https://host/rest/x?x=(a)&state=OPAQUE', 'https://host/rest/x?x=REDACTED&state=REDACTED'],
+				[
+					"https://host/rest/x?filter={a:1}&q=o'reilly&state=OPAQUE#frag_secret",
+					'https://host/rest/x?filter=REDACTED&q=REDACTED&state=REDACTED',
+				],
+				[
+					'https://host/rest/items[1]/a1b2c3d4e5f6g7h8i9j0?alice@example.com=1&ids[]=2&state=OPAQUE',
+					'https://host/rest/items[1%5D/REDACTED?REDACTED=REDACTED&ids%5B%5D=REDACTED&state=REDACTED',
+				],
+				[
+					'http://[::1]:5678/rest/workflows/a1b2c3d4e5f6g7h8i9j0?ids[]=1&state=OPAQUE',
+					'http://[::1]:5678/rest/workflows/REDACTED?ids%5B%5D=REDACTED&state=REDACTED',
+				],
+				[
+					'/rest/workflows/2tUt1wbLX592XDdX/run?ids[]=1&state=OPAQUE#frag_secret',
+					'/rest/workflows/2tUt1wbLX592XDdX/run?ids%5B%5D=REDACTED&state=REDACTED',
+				],
+				['//host/rest/alice@example.com', '//host/rest/[REDACTED]'],
+				['http://[invalid]/path?token=secret&state=OPAQUE', '[REDACTED]'],
+				['bad https://[invalid]/path', 'bad [REDACTED]]/path'],
+				['mailto:alice@example.com', 'mailto:[REDACTED]'],
+				['not a url for alice@example.com', 'not a url for [REDACTED]'],
+				['', ''],
+			])(
+				'scrubs request.url and breadcrumb data.url without truncating at URL delimiters: %s',
+				async (inputUrl, expectedUrl) => {
+					const reporter = new ErrorReporter(mock(), mock());
+					const testEvent = {
+						request: { url: inputUrl },
+						breadcrumbs: [
+							{
+								category: 'http',
+								data: { url: inputUrl, status_code: 500 },
+							},
+						],
+					} as unknown as ErrorEvent;
+
+					const result = await reporter.beforeSend(testEvent, {
+						originalException: new UnexpectedError('url delimiter test'),
+					});
+
+					expect(result).not.toBeNull();
+					expect(result?.request?.url).toBe(expectedUrl);
+					expect(result?.breadcrumbs?.[0]?.data).toEqual({
+						url: expectedUrl,
+						status_code: 500,
+					});
+				},
+			);
+
+			it.each([
 				'Token verification failed',
 				'Access token verification failed',
 				'Changing the Git host URL requires token authentication.',

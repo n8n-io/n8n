@@ -167,7 +167,7 @@ describe('ErrorReporter with the real Sentry SDK', () => {
 		getIsolationScope().clearBreadcrumbs();
 		getIsolationScope().setSDKProcessingMetadata({
 			normalizedRequest: {
-				url: 'https://app.example.com/rest/oauth2/callback?code=oauth_code_secret&token=req_tok_secret&email=alice@example.com',
+				url: 'https://app.example.com/rest/oauth2/callback?ids[]=1&code=oauth_code_secret&token=req_tok_secret&email=alice@example.com&state=oauth_state_secret',
 				method: 'GET',
 				headers: {
 					authorization: 'Bearer sdk_req_bearer_secret',
@@ -179,7 +179,7 @@ describe('ErrorReporter with the real Sentry SDK', () => {
 			category: 'http',
 			message: 'Request for bob@example.com with Bearer crumb_bearer_secret_1234',
 			data: {
-				url: 'https://hooks.example.com/webhook/a1b2c3d4e5f6g7h8i9j0?api_key=crumb_key_secret&sig=crumb_sig_secret',
+				url: 'https://hooks.example.com/webhook/a1b2c3d4e5f6g7h8i9j0?x=(a)&api_key=crumb_key_secret&sig=crumb_sig_secret&state=crumb_state_secret',
 				headers: {
 					Authorization: 'Bearer crumb_header_secret_1234',
 					Cookie: 'session=crumb_cookie_secret',
@@ -222,12 +222,14 @@ describe('ErrorReporter with the real Sentry SDK', () => {
 			'dave@example.com',
 			'oauth_code_secret',
 			'req_tok_secret',
+			'oauth_state_secret',
 			'sdk_req_bearer_secret',
 			'sdk_req_cookie_secret',
 			'crumb_bearer_secret_1234',
 			'a1b2c3d4e5f6g7h8i9j0',
 			'crumb_key_secret',
 			'crumb_sig_secret',
+			'crumb_state_secret',
 			'crumb_header_secret_1234',
 			'crumb_cookie_secret',
 			'err_bearer_secret_1234',
@@ -243,7 +245,7 @@ describe('ErrorReporter with the real Sentry SDK', () => {
 		);
 		expect(event.exception?.values?.[0]?.stacktrace?.frames?.length).toBeGreaterThan(0);
 		expect(event.request?.url).toBe(
-			'https://app.example.com/rest/oauth2/callback?code=REDACTED&token=REDACTED&email=REDACTED',
+			'https://app.example.com/rest/oauth2/callback?ids%5B%5D=REDACTED&code=REDACTED&token=REDACTED&email=REDACTED&state=REDACTED',
 		);
 		expect(event.request?.headers).toBeUndefined();
 		expect(event.extra).toEqual({
@@ -258,7 +260,7 @@ describe('ErrorReporter with the real Sentry SDK', () => {
 			category: 'http',
 			message: 'Request for [REDACTED] with [REDACTED]',
 			data: {
-				url: 'https://hooks.example.com/webhook/REDACTED?api_key=REDACTED&sig=REDACTED',
+				url: 'https://hooks.example.com/webhook/REDACTED?x=REDACTED&api_key=REDACTED&sig=REDACTED&state=REDACTED',
 				headers: {
 					Authorization: '[REDACTED]',
 					Cookie: '[REDACTED]',

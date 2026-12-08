@@ -701,6 +701,50 @@ export class ErrorReporter {
 		return value;
 	}
 
+	private scrubUrl(rawUrl: string): string {
+		const isRelativePath = rawUrl.startsWith('/') && !rawUrl.startsWith('//') && !/\s/.test(rawUrl);
+		const syntheticOrigin = 'https://n8n-scrub.invalid';
+
+		let parsed: URL;
+		try {
+			parsed = isRelativePath ? new URL(rawUrl, syntheticOrigin) : new URL(rawUrl);
+		} catch {
+			if (/^https?:\/\//i.test(rawUrl)) {
+				return DEFAULT_PLACEHOLDER;
+			}
+			return redactText(rawUrl, EVENT_REDACTION_OPTIONS).text;
+		}
+
+		if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+			return redactText(rawUrl, EVENT_REDACTION_OPTIONS).text;
+		}
+
+		// Encode characters that terminate redactText's prose URL matcher so the
+		// entire pathname is scanned for token-like segments and embedded PII.
+		const safePath = parsed.pathname.replace(/[')\]}]/g, (char) => {
+			return `%${char.charCodeAt(0).toString(16).toUpperCase()}`;
+		});
+		const scrubbedPath = redactText(
+			`${syntheticOrigin}${safePath}`,
+			URL_QUERY_REDACTION_OPTIONS,
+		).text.slice(syntheticOrigin.length);
+		const base = isRelativePath ? scrubbedPath : `${parsed.origin}${scrubbedPath}`;
+
+		const queryNames = [...parsed.searchParams.keys()];
+		if (queryNames.length === 0) {
+			return base;
+		}
+
+		const query = queryNames
+			.map((name) => {
+				const redactedName = redactText(name, URL_QUERY_REDACTION_OPTIONS).text;
+				return `${encodeURIComponent(redactedName)}=REDACTED`;
+			})
+			.join('&');
+
+		return `${base}?${query}`;
+	}
+
 	private scrubStringRecord(record: Record<string, string>): Record<string, string> {
 		const scrubbed: Record<string, string> = {};
 		for (const [key, item] of Object.entries(record)) {
@@ -739,12 +783,7 @@ export class ErrorReporter {
 
 		if (event.request) {
 			if (typeof event.request.url === 'string') {
-				// Sentry's dataCollection uses `[Filtered]` for denied query values,
-				// whose brackets terminate `redactText`'s URL match before later params.
-				event.request.url = redactText(
-					event.request.url.replaceAll('[Filtered]', 'REDACTED'),
-					EVENT_REDACTION_OPTIONS,
-				).text;
+				event.request.url = this.scrubUrl(event.request.url);
 			}
 
 			if (isRecord(event.request.headers)) {
@@ -773,12 +812,11 @@ export class ErrorReporter {
 
 				if (isRecord(breadcrumb.data)) {
 					const { 'url.query': urlQuery, ...rest } = breadcrumb.data;
-					const data =
-						typeof rest.url === 'string' && rest.url.includes('[Filtered]')
-							? { ...rest, url: rest.url.replaceAll('[Filtered]', 'REDACTED') }
-							: rest;
-					const { value } = redactDeep(data, EVENT_REDACTION_OPTIONS);
+					const { value } = redactDeep(rest, EVENT_REDACTION_OPTIONS);
 					if (isRecord(value)) {
+						if (typeof rest.url === 'string') {
+							value.url = this.scrubUrl(rest.url);
+						}
 						if (typeof urlQuery === 'string') {
 							value['url.query'] = this.scrubQueryString(urlQuery);
 						} else if (urlQuery !== undefined) {
