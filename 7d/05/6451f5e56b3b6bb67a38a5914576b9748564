@@ -1,0 +1,28 @@
+packages/nodes-base/nodes/N8n/test/shared/WorkflowLocator.test.ts
+  s_6e024cf13b3d92::t_239ff1995a3bfb 43,50-51,54
+packages/nodes-base/nodes/N8n/test/GenericFunctions.test.ts
+  s_6e024cf13b3d92::t_239ff1995a3bfb 14,19-20,31,35
+packages/nodes-base/nodes/N8n/shared/GenericFunctions.ts
+  s_6e024cf13b3d92::t_a903f5e5740494 54,58,64
+packages/nodes-base/nodes/N8n/test/shared/ProjectRoles.test.ts
+  s_6e024cf13b3d92::t_239ff1995a3bfb 26,39,41,53,82
+packages/@n8n/n8n-node-codegen/src/resolve-operations.ts
+  s_6e024cf13b3d92::t_de5060ecd870a0 33
+  s_6e024cf13b3d92::t_cc65cfd711e451 31-32,36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "7d056451f5e56b3b6bb67a38a5914576b9748564",
+  "prompts": {},
+  "sessions": {
+    "s_6e024cf13b3d92": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6794a6e7-a9ac-4959-b386-4097c60a65e4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Dmitrii Kulikov <dmitrii.kulikov@n8n.io>"
+    }
+  }
+}
