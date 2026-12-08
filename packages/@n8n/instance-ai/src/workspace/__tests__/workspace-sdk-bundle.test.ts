@@ -124,10 +124,14 @@ describe('workspace-sdk-bundle', () => {
 			},
 		]);
 
-		const loaded = await loadWorkspaceSdkBundle(NOOP_LOGGER, join(dir, 'absent'));
+		const missingDir = join(dir, 'absent');
+		const first = await loadWorkspaceSdkBundle(NOOP_LOGGER, missingDir);
+		const second = await loadWorkspaceSdkBundle(NOOP_LOGGER, missingDir);
 
+		expect(packSnapshotWorkspacePackages).toHaveBeenCalledTimes(1);
 		expect(packSnapshotWorkspacePackages).toHaveBeenCalledWith(NOOP_LOGGER);
-		expect(loaded.packages).toHaveLength(1);
-		expect(loaded.packages[0]?.tarball).toEqual(Buffer.from([7, 8, 9]));
+		expect(second).toBe(first);
+		expect(first.packages).toHaveLength(1);
+		expect(first.packages[0]?.tarball).toEqual(Buffer.from([7, 8, 9]));
 	});
 });

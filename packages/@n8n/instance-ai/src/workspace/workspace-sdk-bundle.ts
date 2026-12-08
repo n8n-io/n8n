@@ -107,9 +107,26 @@ export function buildWorkspaceSdkBundleFiles(
 	return new Map(buildWorkspaceSdkBundle(packages).files);
 }
 
+const bundleCacheByDir = new Map<string, Promise<WorkspaceSdkBundle>>();
+
 export async function loadWorkspaceSdkBundle(
 	logger: Logger,
 	bundleDir = INSTANCE_AI_SDK_BUNDLE_DIR,
+): Promise<WorkspaceSdkBundle> {
+	const cached = bundleCacheByDir.get(bundleDir);
+	if (cached) return await cached;
+
+	const pending = loadWorkspaceSdkBundleUncached(logger, bundleDir).catch((error: unknown) => {
+		bundleCacheByDir.delete(bundleDir);
+		throw error;
+	});
+	bundleCacheByDir.set(bundleDir, pending);
+	return await pending;
+}
+
+async function loadWorkspaceSdkBundleUncached(
+	logger: Logger,
+	bundleDir: string,
 ): Promise<WorkspaceSdkBundle> {
 	let rawManifest: string;
 	try {

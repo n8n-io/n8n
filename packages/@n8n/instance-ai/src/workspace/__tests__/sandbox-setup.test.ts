@@ -1342,9 +1342,13 @@ describe('setupSandboxWorkspace', () => {
 		expect(String(files.get(`${PORTABLE_WORKSPACE_ROOT}/package.json`))).toContain(
 			'file:.n8n-packages/n8n-workflow-sdk-1.6.0.tgz',
 		);
-		expect(installCommandsFrom(runInSandbox)).toEqual([
-			'npm install --ignore-scripts --no-audit --no-fund --prefer-offline',
-		]);
+		expect(
+			runInSandbox.mock.calls.some(([, command]) =>
+				command.startsWith(
+					'rm -rf node_modules package-lock.json && npm install --ignore-scripts --no-audit --no-fund --prefer-offline',
+				),
+			),
+		).toBe(true);
 		expect(context.logger.warn).toHaveBeenCalledWith(
 			'Prebaked Daytona workspace manifest does not match; reinstalling from host bundle',
 			expect.objectContaining({ actual: 'stale0000000' }),

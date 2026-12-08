@@ -584,26 +584,26 @@ export const ASSISTANT_VOLUME_MANIFEST_SCHEMA_VERSION = 1;
 const initializedFreshSandboxes = new WeakSet<object>();
 const WRITE_MARKER_COMMAND = `date -u +%Y-%m-%dT%H:%M:%SZ > ${INITIALIZATION_MARKER}`;
 
-async function hasMatchingBakedWorkspace(
+async function checkBakedWorkspace(
 	workspace: SandboxWorkspace,
 	root: string,
 	expectedWorkspaceFilesHash: string,
 	logger: Logger,
-): Promise<boolean> {
+): Promise<'match' | 'mismatch' | 'absent'> {
 	const manifestPath = joinWorkspacePath(root, ASSISTANT_BUNDLE_MANIFEST_FILENAME);
 	let rawManifest: string | null;
 	try {
 		rawManifest = await readWorkspaceFile(workspace, manifestPath);
 	} catch {
-		return false;
+		return 'absent';
 	}
-	if (rawManifest === null) return false;
+	if (rawManifest === null) return 'absent';
 
 	const manifest = parseVersionedWorkspaceManifest(rawManifest, {
 		schemaVersion: ASSISTANT_VOLUME_MANIFEST_SCHEMA_VERSION,
 		hashField: 'workspaceFilesHash',
 	});
-	if (manifest?.hash === expectedWorkspaceFilesHash) return true;
+	if (manifest?.hash === expectedWorkspaceFilesHash) return 'match';
 
 	logger.warn('Prebaked Daytona workspace manifest does not match; reinstalling from host bundle', {
 		manifestPath,
@@ -611,7 +611,7 @@ async function hasMatchingBakedWorkspace(
 		expected: expectedWorkspaceFilesHash,
 		actual: manifest?.hash ?? null,
 	});
-	return false;
+	return 'mismatch';
 }
 
 async function uploadWorkspaceSdkTarballs(
@@ -685,16 +685,19 @@ async function installDependencies(
 	workspace: SandboxWorkspace,
 	root: string,
 	logger: Logger,
-	options: { writeMarker: boolean },
+	options: { writeMarker: boolean; cleanPreviousInstall?: boolean },
 ): Promise<void> {
 	await setupStep('install-dependencies', async () => {
 		// One deadline covers both attempts. The signal stops us waiting; it does not kill
 		// the remote command, which the sandbox collects at its own timeout.
 		const deadline = Date.now() + INSTALL_STEP_BUDGET_MS;
+		const cleanPrefix = options.cleanPreviousInstall
+			? 'rm -rf node_modules package-lock.json && '
+			: '';
 		const install = async (flags: string) =>
 			await runInSandbox(
 				workspace,
-				`npm install ${flags}${options.writeMarker ? ` && ${WRITE_MARKER_COMMAND}` : ''}`,
+				`${cleanPrefix}npm install ${flags}${options.writeMarker ? ` && ${WRITE_MARKER_COMMAND}` : ''}`,
 				{ cwd: root, abortSignal: AbortSignal.timeout(Math.max(1, deadline - Date.now())) },
 			);
 
@@ -846,11 +849,12 @@ export async function setupSandboxWorkspace(
 				return true;
 			}
 
-			if (
-				!linkSdk &&
-				sandbox?.provider === 'daytona' &&
-				(await hasMatchingBakedWorkspace(workspace, root, workspaceFilesHash, context.logger))
-			) {
+			const bakedWorkspaceState =
+				!linkSdk && sandbox?.provider === 'daytona'
+					? await checkBakedWorkspace(workspace, root, workspaceFilesHash, context.logger)
+					: 'absent';
+
+			if (bakedWorkspaceState === 'match' && sandbox) {
 				await setupStep('write-workspace-files', async () => {
 					if (workspace.filesystem) {
 						await writeWorkspaceFileBatch(
@@ -895,6 +899,7 @@ export async function setupSandboxWorkspace(
 			// after the SDK link when that runs; otherwise it rides on the install command.
 			await installDependencies(workspace, root, context.logger, {
 				writeMarker: !linkSdk,
+				cleanPreviousInstall: bakedWorkspaceState === 'mismatch',
 			});
 
 			if (linkSdk) {

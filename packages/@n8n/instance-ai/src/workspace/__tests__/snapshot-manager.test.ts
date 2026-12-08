@@ -228,7 +228,6 @@ describe('SnapshotManager.ensureImage', () => {
 		const image = await manager.ensureImage();
 		const stagingDir = image.contextList[0]?.sourcePath;
 
-		expect(packSnapshotWorkspacePackages).toHaveBeenCalledWith(NOOP_LOGGER);
 		expect(stagingDir).toBeDefined();
 		await expect(readFile(join(stagingDir, 'package.json'), 'utf8')).resolves.toContain(
 			'file:.n8n-packages/n8n-workflow-sdk-0.41.0.tgz',
