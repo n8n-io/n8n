@@ -136,7 +136,7 @@ watch(
 <style lang="scss" module>
 .title {
 	font-size: var(--font-size--2xs);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .categories {
@@ -170,7 +170,7 @@ watch(
 		position: relative;
 		font-size: var(--font-size--xs);
 		line-height: var(--line-height--lg);
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 		padding-left: var(--spacing--2xs);
 	}
 }

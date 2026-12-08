@@ -246,10 +246,10 @@ watch(sortBy, (newValue) => {
 }
 
 .link {
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	text-decoration: underline;
 	&:hover {
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 	}
 }
 
@@ -272,7 +272,7 @@ watch(sortBy, (newValue) => {
 		left: 0;
 		width: 100%;
 		height: 100%;
-		background: var(--color--foreground--tint-2);
+		background: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 		opacity: 0.5;
 		z-index: -1;
 	}

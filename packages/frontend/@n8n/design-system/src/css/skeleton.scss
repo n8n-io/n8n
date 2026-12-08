@@ -8,7 +8,7 @@
 	width: 100%;
 	height: 16px;
 	border-radius: var(--radius--lg);
-	background: var(--color--background--light-2);
+	background: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 	display: inline-block;
 }
 
@@ -48,7 +48,7 @@
 	-ms-flex-pack: center;
 	justify-content: center;
 	border-radius: 8px !important;
-	color: var(--color--foreground--shade-1);
+	color: light-dark(var(--color--neutral-250), var(--color--neutral-700));
 }
 
 .el-skeleton__image svg {
@@ -59,7 +59,7 @@
 
 .el-skeleton__first-line,
 .el-skeleton__paragraph {
-	background: var(--color--background);
+	background: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 }
 
 .el-skeleton.is-animated .el-skeleton__item {
@@ -67,15 +67,15 @@
 		linear,
 		left top,
 		right top,
-		color-stop(25%, var(--color--background--light-1)),
-		color-stop(37%, var(--color--background--light-2)),
-		color-stop(63%, var(--color--background--light-1))
+		color-stop(25%, var(--background--subtle)),
+		color-stop(37%, light-dark(var(--color--neutral-50), var(--color--neutral-950))),
+		color-stop(63%, var(--background--subtle))
 	);
 	background: linear-gradient(
 		90deg,
-		var(--color--background--light-1) 25%,
-		var(--color--background--light-2) 37%,
-		var(--color--background--light-1) 63%
+		var(--background--subtle) 25%,
+		light-dark(var(--color--neutral-50), var(--color--neutral-950)) 37%,
+		var(--background--subtle) 63%
 	);
 	background-size: 400% 100%;
 	-webkit-animation: el-skeleton-loading 1.4s ease infinite;

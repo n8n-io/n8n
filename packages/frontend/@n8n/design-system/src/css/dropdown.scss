@@ -6,7 +6,7 @@
 
 @include mixins.b(dropdown) {
 	position: relative;
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	font-size: var.$font-size-base;
 	display: inline-flex;
 	line-height: 1;
@@ -43,7 +43,7 @@
 			top: $gap;
 			bottom: $gap;
 			left: 0;
-			background: rgba(var.$color-white, 0.5);
+			background: color-mix(in srgb, #{var.$color-white} 50%, transparent);
 		}
 
 		&.button::before {
@@ -87,7 +87,7 @@
 	padding: 10px 0;
 	margin: 5px 0;
 	background-color: var.$color-white;
-	border: 1px solid var(--border-color--light);
+	border: 1px solid var(--border-color--subtle);
 	border-radius: var(--radius);
 	position: relative;
 	list-style: none;
@@ -99,7 +99,7 @@
 		margin: 0;
 		font-size: var.$font-size-base;
 		font-weight: var(--font-weight--regular);
-		color: var(--color--text);
+		color: var(--text-color--subtle);
 		cursor: pointer;
 		outline: none;
 		white-space: nowrap;
@@ -118,7 +118,7 @@
 
 			position: relative;
 			margin-top: $divided-offset;
-			border-top: 1px solid var(--border-color--light);
+			border-top: 1px solid var(--border-color--subtle);
 
 			&:before {
 				content: '';
@@ -130,7 +130,7 @@
 
 		@include mixins.when(disabled) {
 			cursor: default;
-			color: var(--color--text--tint-2);
+			color: var(--text-color--disabled);
 			pointer-events: none;
 		}
 	}

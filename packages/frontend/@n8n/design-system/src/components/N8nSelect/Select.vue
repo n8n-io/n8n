@@ -368,7 +368,7 @@ defineExpose<N8nSelectExposed>({
 	background-color: var(--input--color--background);
 	border-bottom-left-radius: var(--input--radius, var(--radius));
 	border-top-left-radius: var(--input--radius, var(--radius));
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	white-space: nowrap;
 }
 </style>

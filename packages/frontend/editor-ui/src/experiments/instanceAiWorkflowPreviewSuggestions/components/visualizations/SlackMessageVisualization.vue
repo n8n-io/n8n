@@ -76,7 +76,7 @@ onUnmounted(clearTimers);
 .card {
 	width: 280px;
 	padding: var(--spacing--sm) var(--spacing--md);
-	background: var(--color--background--light-3);
+	background: var(--background--surface);
 	border-radius: var(--radius--lg);
 	border: 1px solid
 		light-dark(
@@ -124,13 +124,13 @@ onUnmounted(clearTimers);
 .sender {
 	font-size: var(--font-size--sm);
 	font-weight: var(--font-weight--medium);
-	color: var(--color--text--base);
+	color: var(--text-color);
 }
 
 .message {
 	margin: 0;
 	font-size: var(--font-size--sm);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	line-height: 1.5;
 }
 </style>

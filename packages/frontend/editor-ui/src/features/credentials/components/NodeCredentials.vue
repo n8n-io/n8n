@@ -2181,7 +2181,7 @@ async function onQuickConnectSignIn(credentialTypeName: string) {
 	}
 
 	:global(.el-select-dropdown__item.selected) {
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 		font-weight: var(--font-weight--regular);
 	}
 
@@ -2202,19 +2202,19 @@ async function onQuickConnectSignIn(credentialTypeName: string) {
 
 .warning {
 	margin-left: var(--spacing--4xs);
-	color: var(--color--danger--tint-1);
+	color: var(--color--danger--accent--subtle);
 	font-size: var(--font-size--sm);
 }
 
 // A credential the user cannot use is a state to explain, not an error to fix.
 .unusableWarning {
-	color: var(--color--warning);
+	color: var(--color--warning--accent);
 }
 
 // Not selectable, but it is the current value, so its name stays readable.
 .unusableOption:global(.is-disabled) {
 	cursor: default;
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 }
 
 // The disabled row keeps the editor's readable disabled color, as in the predefined type list.
@@ -2230,7 +2230,7 @@ async function onQuickConnectSignIn(credentialTypeName: string) {
 	display: flex;
 	justify-content: center;
 	align-items: center;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	margin-left: var(--spacing--3xs);
 	font-size: var(--font-size--sm);
 
@@ -2255,7 +2255,7 @@ async function onQuickConnectSignIn(credentialTypeName: string) {
 	border-radius: var(--radius--3xs);
 	box-shadow: 0 0 0 1px var(--border-color);
 	background-color: light-dark(var(--color--neutral-white), var(--color--neutral-950));
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	cursor: default;
 }
 
@@ -2343,7 +2343,7 @@ async function onQuickConnectSignIn(credentialTypeName: string) {
 
 .hasIssues {
 	composes: input;
-	--input--border-color: var(--color--danger);
+	--input--border-color: var(--color--danger--accent);
 }
 
 .credentialOption {
@@ -2368,20 +2368,20 @@ async function onQuickConnectSignIn(credentialTypeName: string) {
 .checkIcon {
 	flex-shrink: 0;
 	margin-left: auto;
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 }
 
 .optionIcon {
 	display: flex;
 	align-items: center;
 	flex-shrink: 0;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .optionName {
 	font-size: var(--font-size--2xs);
 	font-weight: var(--font-weight--medium);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	white-space: nowrap;
 }
 
@@ -2419,7 +2419,7 @@ async function onQuickConnectSignIn(credentialTypeName: string) {
 
 .entrySubtitle {
 	font-size: var(--font-size--2xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	white-space: nowrap;
 }
 
@@ -2434,7 +2434,7 @@ async function onQuickConnectSignIn(credentialTypeName: string) {
 	border-radius: var(--radius);
 
 	&:not([disabled]):hover {
-		background-color: var(--color--background);
+		background-color: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 	}
 }
 
@@ -2533,7 +2533,7 @@ async function onQuickConnectSignIn(credentialTypeName: string) {
 	line-height: var(--line-height--md);
 	padding: var(--spacing--4xs) var(--spacing--2xs);
 	background-color: transparent;
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	border-radius: var(--radius);
 
 	border: 0;
@@ -2542,7 +2542,7 @@ async function onQuickConnectSignIn(credentialTypeName: string) {
 		cursor: pointer;
 		&:hover {
 			background-color: light-dark(
-				var(--color--background--light-2),
+				light-dark(var(--color--neutral-50), var(--color--neutral-950)),
 				var(--menu--color--background--hover)
 			);
 		}
@@ -2570,17 +2570,17 @@ async function onQuickConnectSignIn(credentialTypeName: string) {
 }
 
 .setupManuallyOr {
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .setupManuallyLink {
-	--link--color--secondary: var(--color--text);
+	--link--color--secondary: var(--text-color--subtle);
 
 	&:hover,
 	&:focus,
 	&:active {
 		:global(span) {
-			color: var(--color--text--shade-1);
+			color: var(--text-color);
 		}
 	}
 }
@@ -2688,7 +2688,7 @@ async function onQuickConnectSignIn(credentialTypeName: string) {
 		font-weight: var(--font-weight--medium);
 
 		&::placeholder {
-			color: var(--color--text--shade-1);
+			color: var(--text-color);
 			opacity: 1;
 		}
 	}

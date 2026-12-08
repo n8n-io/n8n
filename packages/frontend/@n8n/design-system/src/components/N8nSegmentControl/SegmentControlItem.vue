@@ -69,7 +69,7 @@ withDefaults(defineProps<SegmentControlItemProps>(), {
 
 	&[data-state='checked'] {
 		color: var(--text-color);
-		background-color: var(--color--foreground--tint-2);
+		background-color: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 	}
 
 	&[data-state='checked'][data-disabled] {
@@ -85,7 +85,7 @@ withDefaults(defineProps<SegmentControlItemProps>(), {
 @media (hover: hover) {
 	.item:hover:not([data-state='checked']):not([data-disabled]) {
 		color: var(--text-color);
-		background-color: var(--color--foreground--tint-1);
+		background-color: light-dark(var(--color--neutral-150), var(--color--neutral-850));
 	}
 
 	// Progressive enhancement: clear sticky hover while keyboard-navigating.

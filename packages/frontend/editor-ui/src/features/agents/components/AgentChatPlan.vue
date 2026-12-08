@@ -197,7 +197,7 @@ const summary = computed(() => {
 					type="dots"
 					:class="$style.running"
 					size="medium"
-					style="color: var(--color--text--tint-1)"
+					style="color: var(--text-color--subtler)"
 					aria-hidden="true"
 					data-testid="agent-chat-plan-indicator"
 				/>
@@ -267,7 +267,7 @@ const summary = computed(() => {
 									<N8nSpinner
 										v-if="item.status === 'in_progress'"
 										type="dots"
-										style="color: var(--color--text--tint-1)"
+										style="color: var(--text-color--subtler)"
 										size="medium"
 										aria-hidden="true"
 									/>
@@ -313,7 +313,7 @@ const summary = computed(() => {
 										<N8nSpinner
 											v-if="task.status === 'in_progress'"
 											type="dots"
-											style="color: var(--color--text--tint-1)"
+											style="color: var(--text-color--subtler)"
 											size="medium"
 											aria-hidden="true"
 										/>
@@ -536,18 +536,18 @@ const summary = computed(() => {
 	align-items: center;
 	height: calc(var(--font-size--2xs) * var(--line-height--lg));
 	flex-shrink: 0;
-	color: var(--color--foreground--shade-2);
+	color: light-dark(var(--color--neutral-500), var(--color--neutral-400));
 	--animation--spin--duration: var(--duration--slow);
 
 	&[data-status='in_progress'] {
 		color: var(--color--primary);
 	}
 	&[data-status='done'] {
-		color: var(--color--success);
+		color: var(--color--success--accent);
 		@include motion.fade-in;
 	}
 	&[data-status='failed'] {
-		color: var(--color--danger);
+		color: var(--color--danger--accent);
 	}
 }
 </style>

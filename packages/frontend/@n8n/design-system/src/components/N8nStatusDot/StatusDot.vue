@@ -29,7 +29,7 @@ const showPulse = computed(() => props.pulse && props.appearance === 'fill');
 // A single per-variant custom property drives both the fill and the pulse ring,
 // so the animation automatically picks up the variant color.
 .dot {
-	--status-dot--color: var(--color--success);
+	--status-dot--color: var(--color--success--accent);
 	display: inline-block;
 	flex: 0 0 auto;
 	width: var(--spacing--2xs);
@@ -44,17 +44,17 @@ const showPulse = computed(() => props.pulse && props.appearance === 'fill');
 
 .warning {
 	composes: dot;
-	--status-dot--color: var(--color--warning);
+	--status-dot--color: var(--color--warning--accent);
 }
 
 .danger {
 	composes: dot;
-	--status-dot--color: var(--color--danger);
+	--status-dot--color: var(--color--danger--accent);
 }
 
 .neutral {
 	composes: dot;
-	--status-dot--color: var(--color--text--tint-2);
+	--status-dot--color: var(--icon-color--subtle);
 }
 
 .outline {

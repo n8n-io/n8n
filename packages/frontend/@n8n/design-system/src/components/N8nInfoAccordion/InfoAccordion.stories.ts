@@ -13,7 +13,7 @@ export default {
 				component: 'A collapsible accordion for progressively disclosing informational sections.',
 			},
 		},
-		backgrounds: { default: '--color--background--light-2' },
+		backgrounds: { default: '--background--surface' },
 	},
 };
 

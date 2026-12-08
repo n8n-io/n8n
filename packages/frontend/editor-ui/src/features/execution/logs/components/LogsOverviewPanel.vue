@@ -176,11 +176,11 @@ function handleSwitchView(value: 'overview' | 'details') {
 	flex-direction: column;
 	align-items: stretch;
 	overflow: hidden;
-	background-color: var(--color--foreground--tint-2);
+	background-color: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 }
 
 .clearButton {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	gap: var(--spacing--5xs);
 }
 

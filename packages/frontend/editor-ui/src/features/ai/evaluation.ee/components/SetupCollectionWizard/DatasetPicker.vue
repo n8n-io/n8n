@@ -92,7 +92,7 @@ const i18n = useI18n();
 	width: 8px;
 	height: 8px;
 	border-radius: 50%;
-	background: var(--color--success);
+	background: var(--color--success--accent);
 	flex-shrink: 0;
 }
 </style>

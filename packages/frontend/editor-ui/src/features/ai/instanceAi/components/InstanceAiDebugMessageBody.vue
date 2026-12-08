@@ -107,7 +107,7 @@ function getWorkflowSnapshot(
 	line-height: var(--line-height--xl);
 	white-space: pre-wrap;
 	word-break: break-word;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .inlineBlock {
@@ -124,12 +124,12 @@ function getWorkflowSnapshot(
 
 .kindLabel {
 	font-size: var(--font-size--3xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .nameLabel {
 	font-size: var(--font-size--3xs);
 	font-family: monospace;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 </style>

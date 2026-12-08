@@ -62,23 +62,23 @@ const statusView = computed(() => STATUS_BY_STATE[props.state]);
 	padding: var(--spacing--xs) var(--spacing--sm);
 	border: var(--border);
 	border-radius: var(--radius);
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	font-size: var(--font-size--2xs);
 }
 
 .iconLoading {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .iconSuccess {
-	color: var(--color--success);
+	color: var(--color--success--accent);
 }
 
 .iconWarning {
-	color: var(--color--warning);
+	color: var(--color--warning--accent);
 }
 
 .iconMuted {
-	color: var(--color--text--tint-2);
+	color: var(--text-color--subtler);
 }
 </style>

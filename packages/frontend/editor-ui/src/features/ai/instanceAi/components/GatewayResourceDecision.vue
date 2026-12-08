@@ -147,7 +147,7 @@ function confirm(decision: InstanceGatewayResourceDecision) {
 	padding: 0;
 	border: 0;
 	border-radius: var(--radius--lg);
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	box-shadow: var(--shadow--sm), var(--shadow--outline);
 }
 

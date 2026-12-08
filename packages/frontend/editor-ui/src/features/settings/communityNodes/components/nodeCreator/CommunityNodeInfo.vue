@@ -215,7 +215,7 @@ onMounted(async () => {
 }
 .separator {
 	height: var(--border-width);
-	background: var(--color--foreground);
+	background: light-dark(var(--color--neutral-200), var(--color--neutral-800));
 	margin-bottom: var(--spacing--md);
 }
 .info {
@@ -233,7 +233,7 @@ onMounted(async () => {
 }
 
 .tooltipIcon {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	font-size: var(--font-size--2xs);
 	width: 12px;
 }
@@ -243,7 +243,7 @@ onMounted(async () => {
 	align-items: center;
 	gap: var(--spacing--sm);
 	padding: var(--spacing--xs);
-	border: var(--border-width) solid var(--color--foreground);
+	border: var(--border-width) solid var(--border-color);
 	border-radius: 0.25em;
 }
 </style>

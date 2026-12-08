@@ -435,7 +435,7 @@ function adjustTextAreaHeight() {
 	display: flex;
 	justify-content: center;
 	align-items: flex-end;
-	background: var(--chat--input--container--background, var(--color--background--light-2));
+	background: var(--chat--input--container--background, var(--chat--color-white));
 	border: var(--chat--input--container--border, 1px solid var(--color--foreground--tint-1));
 	border-radius: var(--chat--input--container--border-radius, 24px);
 	padding: var(--chat--input--container--padding, 12px);

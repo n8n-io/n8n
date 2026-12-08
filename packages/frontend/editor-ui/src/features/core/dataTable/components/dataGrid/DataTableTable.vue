@@ -279,34 +279,34 @@ defineExpose({
 <style module lang="scss">
 .wrapper {
 	// AG Grid style overrides
-	--ag-foreground-color: var(--color--text);
-	--ag-cell-text-color: var(--color--text--shade-1);
+	--ag-foreground-color: var(--text-color--subtle);
+	--ag-cell-text-color: var(--text-color);
 	--ag-accent-color: var(--color--purple-600);
-	--ag-row-hover-color: var(--color--background--light-1);
-	--ag-background-color: var(--color--background--light-2);
+	--ag-row-hover-color: var(--background--subtle);
+	--ag-background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 	--ag-border-color: var(--border-color);
 	--ag-border-radius: var(--radius);
 	--ag-wrapper-border-radius: 0;
 	--ag-font-family: var(--font-family);
 	--ag-font-size: var(--font-size--xs);
-	--ag-font-color: var(--color--text);
+	--ag-font-color: var(--text-color--subtle);
 	--ag-row-height: calc(var(--ag-grid-size) * 0.8 + 32px);
-	--ag-header-background-color: var(--color--foreground--tint-1);
+	--ag-header-background-color: light-dark(var(--color--neutral-150), var(--color--neutral-850));
 	--ag-header-font-size: var(--font-size--xs);
 	--ag-header-font-weight: var(--font-weight--medium);
-	--ag-header-foreground-color: var(--color--text--shade-1);
+	--ag-header-foreground-color: var(--text-color);
 	--ag-cell-horizontal-padding: var(--spacing--2xs);
 	--ag-header-height: calc(var(--ag-grid-size) * 0.8 + 32px);
 	--ag-header-column-border-height: 100%;
 	--ag-range-selection-border-color: var(--color--purple-600);
 	--ag-input-padding-start: var(--spacing--2xs);
-	--ag-input-background-color: var(--color--background--light-2);
+	--ag-input-background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 	--ag-focus-shadow: none;
 
 	// Theme-aware scrollbar styling (dark mode support)
 	:global(.ag-body-horizontal-scroll-viewport),
 	:global(.ag-body-vertical-scroll-viewport) {
-		scrollbar-color: var(--color--foreground--shade-1) transparent;
+		scrollbar-color: light-dark(var(--color--neutral-250), var(--color--neutral-700)) transparent;
 
 		@supports selector(::-webkit-scrollbar) {
 			&::-webkit-scrollbar {
@@ -320,7 +320,7 @@ defineExpose({
 
 			&::-webkit-scrollbar-thumb {
 				border-radius: var(--radius);
-				background: var(--color--foreground--shade-1);
+				background: light-dark(var(--color--neutral-250), var(--color--neutral-700));
 			}
 		}
 	}
@@ -357,12 +357,12 @@ defineExpose({
 	}
 
 	:global(.id-column) {
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 	}
 
 	:global(.system-column),
 	:global(.system-cell) {
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 	}
 
 	:global(.oversized-cell) {

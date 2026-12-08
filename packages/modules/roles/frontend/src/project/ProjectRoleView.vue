@@ -455,7 +455,7 @@ const editorLabels = computed<RoleEditorLabels>(() => ({
 	padding: 8px 16px;
 	border-radius: 4px;
 	border: var(--border);
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	:global(.el-skeleton__p) {
 		margin-bottom: 8px;
 		margin-top: 0;
@@ -488,7 +488,7 @@ const editorLabels = computed<RoleEditorLabels>(() => ({
 }
 
 .assignmentsLink {
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	cursor: pointer;
 	text-decoration: underline;
 }

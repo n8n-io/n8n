@@ -298,7 +298,7 @@ function isCategoryDisabled(tools: McpServerTool[]): boolean {
 }
 
 .fieldLabel {
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .permissionGroups {

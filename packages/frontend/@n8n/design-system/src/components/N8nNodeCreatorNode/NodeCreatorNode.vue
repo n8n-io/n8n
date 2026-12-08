@@ -112,7 +112,7 @@ const { t } = useI18n();
 	}
 }
 .creatorNode:hover .panelIcon {
-	color: var(--action--arrow--color--hover, var(--color--text--tint-1));
+	color: var(--action--arrow--color--hover, var(--text-color--subtler));
 }
 .disabled {
 	cursor: not-allowed;
@@ -130,7 +130,7 @@ const { t } = useI18n();
 	align-items: center;
 	margin-left: var(--spacing--2xs);
 	padding-right: var(--spacing--2xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 .previewBadge {
 	margin-left: var(--spacing--2xs);
@@ -152,14 +152,14 @@ const { t } = useI18n();
 	justify-content: flex-end;
 	align-items: center;
 	margin-left: var(--spacing--2xs);
-	color: var(--action--arrow--color, var(--color--text--tint-2));
+	color: var(--action--arrow--color, var(--text-color--subtler));
 	cursor: pointer;
 	background: transparent;
 	border: none;
 }
 .tooltipIcon {
 	margin-left: var(--spacing--3xs);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	font-size: var(--font-size--2xs);
 }
 .details {
@@ -181,11 +181,11 @@ const { t } = useI18n();
 	font-size: var(--font-size--2xs);
 	line-height: 1rem;
 	font-weight: var(--font-weight--regular);
-	color: var(--node-creator--description--color, var(--color--text));
+	color: var(--node-creator--description--color, var(--text-color--subtle));
 }
 
 .aiIcon {
-	color: var(--color--secondary);
+	color: var(--color--secondary--accent);
 }
 
 .triggerIcon {
@@ -195,6 +195,6 @@ const { t } = useI18n();
 
 <style lang="scss" scoped>
 .el-tooltip svg {
-	color: var(--color--foreground--shade-2);
+	color: light-dark(var(--color--neutral-500), var(--color--neutral-400));
 }
 </style>

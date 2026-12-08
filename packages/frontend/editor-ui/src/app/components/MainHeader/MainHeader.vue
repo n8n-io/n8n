@@ -295,10 +295,10 @@ async function onWorkflowDeactivated() {
 
 .main-header {
 	min-height: var(--navbar--height);
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	width: 100%;
 	box-sizing: border-box;
-	border-bottom: var(--border-width) var(--border-style) var(--color--foreground);
+	border-bottom: var(--border-width) var(--border-style) var(--border-color);
 }
 
 .canvas-only {

@@ -100,8 +100,8 @@ function barWidth(tokens: number): string {
 .card {
 	border-radius: var(--radius);
 	background: var(--background--surface);
-	border: 1px solid var(--color--foreground--tint-2);
-	border-left: 2px solid var(--color--foreground--tint-1);
+	border: 1px solid var(--border-color--subtle);
+	border-left: 2px solid var(--border-color--subtle);
 	overflow: hidden;
 }
 
@@ -109,13 +109,13 @@ function barWidth(tokens: number): string {
 	display: flex;
 	align-items: center;
 	padding: var(--spacing--3xs) var(--spacing--2xs);
-	background: var(--color--background--shade-1);
+	background: light-dark(var(--color--neutral-200), var(--color--neutral-600));
 }
 
 .roleLabel {
 	font-size: var(--font-size--3xs);
 	font-weight: var(--font-weight--medium);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	text-transform: lowercase;
 }
 
@@ -138,13 +138,13 @@ function barWidth(tokens: number): string {
 	max-width: 100%;
 	padding: var(--spacing--5xs) var(--spacing--3xs);
 	border-radius: var(--radius--xl);
-	background: var(--color--background--shade-1);
+	background: light-dark(var(--color--neutral-200), var(--color--neutral-600));
 	font-size: var(--font-size--3xs);
 }
 
 .settingLabel {
 	flex-shrink: 0;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .settingValue {
@@ -153,11 +153,11 @@ function barWidth(tokens: number): string {
 	text-overflow: ellipsis;
 	white-space: nowrap;
 	font-family: monospace;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .tools {
-	border: 1px solid var(--color--foreground--tint-2);
+	border: 1px solid var(--border-color--subtle);
 	border-radius: var(--radius);
 	overflow: hidden;
 }
@@ -180,16 +180,16 @@ function barWidth(tokens: number): string {
 	&::before {
 		content: '▸';
 		flex-shrink: 0;
-		color: var(--color--text--tint-2);
+		color: var(--text-color--subtler);
 		transition: transform var(--duration--fast) ease;
 	}
 }
 
 .toolsSummary {
 	padding-block: var(--spacing--3xs);
-	background: var(--color--background--shade-1);
+	background: light-dark(var(--color--neutral-200), var(--color--neutral-600));
 	font-weight: var(--font-weight--medium);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .toolsTotal {
@@ -207,12 +207,12 @@ function barWidth(tokens: number): string {
 	margin: 0;
 	padding: var(--spacing--5xs) 0;
 	list-style: none;
-	border-top: 1px solid var(--color--foreground--tint-2);
+	border-top: 1px solid var(--border-color--subtle);
 }
 
 .toolSummary:hover,
 .tool[open] > .toolSummary {
-	background: var(--color--background--shade-1);
+	background: light-dark(var(--color--neutral-200), var(--color--neutral-600));
 }
 
 .toolName {
@@ -222,7 +222,7 @@ function barWidth(tokens: number): string {
 	text-overflow: ellipsis;
 	white-space: nowrap;
 	font-family: monospace;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .toolBar {
@@ -230,7 +230,7 @@ function barWidth(tokens: number): string {
 	min-width: var(--spacing--xl);
 	height: var(--spacing--5xs);
 	border-radius: var(--radius--xl);
-	background: var(--color--foreground--tint-2);
+	background: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 	overflow: hidden;
 }
 
@@ -246,7 +246,7 @@ function barWidth(tokens: number): string {
 	min-width: var(--spacing--2xl);
 	text-align: right;
 	font-variant-numeric: tabular-nums;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .toolBody {
@@ -262,6 +262,6 @@ function barWidth(tokens: number): string {
 	line-height: var(--line-height--xl);
 	white-space: pre-wrap;
 	word-break: break-word;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 </style>

@@ -499,7 +499,7 @@ defineExpose({ focus, blur, select });
 	display: flex;
 	align-items: center;
 	flex-shrink: 0;
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	opacity: 0.7;
 
 	svg {
@@ -516,14 +516,14 @@ defineExpose({ focus, blur, select });
 	padding: 0;
 	border: none;
 	background: transparent;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	cursor: pointer;
 	border-radius: var(--radius--sm);
 	transition: color 0.2s;
 }
 
 .clearButton:hover {
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 }
 
 .clearButton:focus {
@@ -538,7 +538,7 @@ defineExpose({ focus, blur, select });
 	align-self: stretch;
 	padding: 0 var(--input--padding);
 	background-color: light-dark(var(--color--neutral-150), var(--color--neutral-800));
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	font-size: var(--input--font-size, var(--font-size--sm));
 	white-space: nowrap;
 }

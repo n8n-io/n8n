@@ -267,7 +267,7 @@ const onViewSelected = (selected: string) => {
 }
 
 .focusButton {
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 
 	&:hover {
 		color: var(--color--primary);
@@ -275,10 +275,10 @@ const onViewSelected = (selected: string) => {
 }
 
 .deleteButton {
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 
 	&:hover {
-		color: var(--color--danger);
+		color: var(--color--danger--accent);
 	}
 }
 

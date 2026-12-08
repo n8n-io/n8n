@@ -42,7 +42,7 @@ const props = withDefaults(defineProps<Props>(), {
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	border: var(--border-width) var(--border-style) var(--color--foreground--tint-1);
+	border: var(--border-width) var(--border-style) var(--border-color--subtle);
 	border-radius: var(--radius);
 
 	&.round {

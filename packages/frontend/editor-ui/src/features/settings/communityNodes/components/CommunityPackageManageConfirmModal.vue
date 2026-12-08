@@ -305,7 +305,7 @@ onMounted(async () => {
 
 .descriptionIcon {
 	align-self: center;
-	color: var(--color--text--tint-2);
+	color: var(--text-color--subtler);
 }
 
 .descriptionText {

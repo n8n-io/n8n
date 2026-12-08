@@ -11,7 +11,7 @@
 	border-radius: var(--radius--3xs);
 	font-size: var(--font-size--sm);
 	line-height: var(--line-height--xl);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--3xs);

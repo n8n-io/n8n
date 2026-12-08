@@ -787,13 +787,13 @@ function onInputBlur() {
 	cursor: pointer;
 
 	&:hover {
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 	}
 
 	&:focus {
 		outline: none;
 		background-color: var(--background--hover);
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 	}
 }
 
@@ -807,7 +807,7 @@ function onInputBlur() {
 }
 
 .comboboxAnchor:not([data-disabled])[data-empty] .comboboxTrigger:hover .trailingIcon {
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 }
 
 .comboboxAnchor[data-disabled][data-empty] .trailingIcon {

@@ -301,34 +301,34 @@ onMounted(() => {
 <style lang="scss" module>
 .container {
 	--resource-center--color--background--page: white;
-	--resource-center--color--text: var(--color--text--shade-1);
-	--resource-center--color--text--muted: var(--color--text--tint-1);
-	--resource-center--color--text--subtle: var(--color--text--tint-2);
+	--resource-center--color--text: var(--text-color);
+	--resource-center--color--text--muted: var(--text-color--subtler);
+	--resource-center--color--text--subtle: var(--text-color--disabled);
 	--resource-center--color--background--search: white;
 	--resource-center--border-color--search: color-mix(
 		in srgb,
-		var(--color--foreground--shade-1) 18%,
+		light-dark(var(--color--neutral-250), var(--color--neutral-700)) 18%,
 		transparent
 	);
-	--resource-center--icon-color--search: var(--color--text--tint-1);
-	--resource-center--color--text--placeholder: var(--color--text--tint-1);
+	--resource-center--icon-color--search: var(--text-color--subtler);
+	--resource-center--color--text--placeholder: var(--text-color--subtler);
 	--resource-center--shadow--search: 0 1px 2px -1px
-		color-mix(in srgb, var(--color--text--shade-1) 10%, transparent);
+		color-mix(in srgb, var(--text-color) 10%, transparent);
 	--resource-center--color--background--card: white;
 	--resource-center--border-color--card: rgba(0, 0, 0, 0.1);
 	--resource-center--shadow--card:
 		0 0 0 0.5px rgba(0, 0, 0, 0.1), 0 1px 3px -1px rgba(0, 0, 0, 0.1);
 	--resource-center--color--background--card-tag: color-mix(
 		in srgb,
-		var(--color--foreground--tint-2) 9%,
-		var(--color--background)
+		light-dark(var(--color--neutral-white), var(--color--neutral-950)) 9%,
+		light-dark(var(--color--neutral-125), var(--color--neutral-700))
 	);
 	--resource-center--border-color--card-tag: color-mix(
 		in srgb,
-		var(--color--foreground--shade-1) 10%,
+		light-dark(var(--color--neutral-250), var(--color--neutral-700)) 10%,
 		transparent
 	);
-	--resource-center--color--text--card-tag: var(--color--text--shade-1);
+	--resource-center--color--text--card-tag: var(--text-color);
 	--resource-center--color--background--icon-token: #ebebeb;
 	--resource-center--border-color--icon-token: white;
 	--resource-center--shadow--icon-token:

@@ -116,6 +116,6 @@ function getCredentialWithIcon(name: string | null): ICredentialType | null {
 
 <style lang="scss" module>
 .icon {
-	--node--icon--color: var(--color--foreground--shade-1);
+	--node--icon--color: light-dark(var(--color--neutral-250), var(--color--neutral-700));
 }
 </style>

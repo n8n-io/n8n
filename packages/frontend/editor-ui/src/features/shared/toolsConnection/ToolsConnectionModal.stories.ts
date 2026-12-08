@@ -30,9 +30,9 @@ import {
 const PlaceholderSettingsBody = {
 	props: ['title'],
 	template: `
-		<div style="padding: var(--spacing--md); border: 1px dashed var(--color--foreground); border-radius: var(--border-radius--base); display: flex; flex-direction: column; gap: var(--spacing--2xs);">
+		<div style="padding: var(--spacing--md); border: 1px dashed var(--border-color); border-radius: var(--radius); display: flex; flex-direction: column; gap: var(--spacing--2xs);">
 			<strong>{{ title }}</strong>
-			<span style="color: var(--color--text--tint-1); font-size: var(--font-size--xs);">
+			<span style="color: var(--text-color--subtler); font-size: var(--font-size--xs);">
 				Consumer-supplied settings body would render here (NodeToolSettingsContent,
 				WorkflowToolConfigContent, custom form, etc.).
 			</span>

@@ -59,7 +59,7 @@
 	h5:not(:where(.not-prose, .not-prose *)),
 	h6:not(:where(.not-prose, .not-prose *)) {
 		margin: 0;
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 		line-height: var(--line-height--md);
 		font-weight: var(--font-weight--medium);
 		scroll-margin-top: calc(var(--n8n-markdown--spacing) * 4);
@@ -102,12 +102,12 @@
 
 	strong:not(:where(.not-prose, .not-prose *)),
 	b:not(:where(.not-prose, .not-prose *)) {
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 		font-weight: var(--font-weight--medium);
 	}
 
 	a:not(:where(h1, h2, h3, h4, h5, h6) *):not(:where(.not-prose, .not-prose *)) {
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 		font-weight: var(--font-weight--medium);
 		text-decoration: underline;
 		text-underline-offset: 3px;
@@ -174,7 +174,7 @@
 			display: block;
 			overflow-x: auto;
 			background-color: transparent;
-			color: var(--color--text--shade-1);
+			color: var(--text-color);
 			font-family: var(--font-family--monospace);
 
 			&:not(:where(.not-prose, .not-prose *))::before,
@@ -219,10 +219,11 @@
 
 	blockquote:not(:where(.not-prose, .not-prose *)) {
 		font-style: italic;
-		border-left: calc(var(--n8n-markdown--spacing) * 0.5) solid var(--color--foreground--shade-1);
+		border-left: calc(var(--n8n-markdown--spacing) * 0.5) solid
+			var(--n8n-markdown--blockquote--border-color, var(--border-color));
 		padding-left: calc(var(--n8n-markdown--spacing) * 2);
 		margin: calc(var(--n8n-markdown--spacing) * 2) 0;
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 
 		p:first-of-type:not(:where(.not-prose, .not-prose *))::before {
 			content: open-quote;
@@ -235,7 +236,8 @@
 
 	hr:not(:where(.not-prose, .not-prose *)) {
 		border: none;
-		border-top: var(--border-width) var(--border-style) var(--color--foreground);
+		border-top: var(--border-width) var(--border-style)
+			var(--n8n-markdown--hr--border-color, var(--border-color));
 		margin: calc(var(--n8n-markdown--spacing) * 3) 0;
 
 		& + h2:not(:where(.not-prose, .not-prose *)) {
@@ -255,7 +257,7 @@
 
 		li:not(:where(.not-prose, .not-prose *))::marker {
 			font-family: var(--font-family--monospace);
-			color: var(--color--text);
+			color: var(--text-color--subtle);
 		}
 	}
 
@@ -270,7 +272,10 @@
 		}
 
 		li:not(:where(.not-prose, .not-prose *))::marker {
-			color: var(--color--foreground--shade-1);
+			color: var(
+				--n8n-markdown--list-marker--color,
+				light-dark(var(--color--neutral-250), var(--color--neutral-700))
+			);
 		}
 	}
 
@@ -308,8 +313,11 @@
 		display: inline-block;
 		font-size: calc(var(--n8n-markdown--font-size--base, var(--font-size--md)) * 0.625);
 		line-height: 1;
-		color: var(--color--text);
-		background: var(--color--foreground--tint-1);
+		color: var(--text-color--subtle);
+		background: var(
+			--n8n-markdown--footnote--background,
+			light-dark(var(--color--neutral-150), var(--color--neutral-850))
+		);
 		border-radius: var(--n8n-markdown--radius);
 		padding: var(--spacing--4xs) var(--spacing--2xs);
 		margin-inline: var(--spacing--5xs);
@@ -360,7 +368,7 @@
 	}
 
 	thead th:not(:where(.not-prose, .not-prose *)) {
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 		font-weight: var(--font-weight--medium);
 		vertical-align: bottom;
 		padding: var(--spacing--xs) var(--spacing--sm);
@@ -403,7 +411,7 @@
 		text-align: center;
 		font-size: calc(var(--n8n-markdown--font-size--base, var(--font-size--md)) * 0.875);
 		font-style: italic;
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 	}
 
 	img:not(:where(.not-prose, .not-prose *)) {
@@ -413,7 +421,7 @@
 	}
 
 	.label:not(:where(.not-prose, .not-prose *)) {
-		color: var(--color--text);
+		color: var(--text-color--subtle);
 	}
 
 	input[type='checkbox']:not(:where(.not-prose, .not-prose *)) {

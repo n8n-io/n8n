@@ -199,7 +199,7 @@ async function onCopyButtonClick(content: string, e: MouseEvent) {
 .codeSnippet {
 	position: relative;
 	border: var(--border);
-	background-color: var(--color--foreground--tint-2);
+	background-color: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 	border-radius: var(--radius);
 	font-family: var(--font-family--monospace);
 	font-size: var(--font-size--3xs);
@@ -313,7 +313,7 @@ async function onCopyButtonClick(content: string, e: MouseEvent) {
 
 .focusedNodesFallback {
 	font-size: var(--font-size--3xs);
-	color: var(--color--text--tint-2);
+	color: var(--text-color--subtler);
 	font-style: italic;
 }
 </style>

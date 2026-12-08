@@ -44,6 +44,6 @@ const i18n = useI18n();
 }
 
 .withTopBorder {
-	border-top: var(--border-width) var(--border-style) var(--color--foreground);
+	border-top: var(--border-width) var(--border-style) var(--border-color);
 }
 </style>

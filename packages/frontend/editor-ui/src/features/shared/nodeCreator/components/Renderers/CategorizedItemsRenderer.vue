@@ -163,7 +163,7 @@ registerKeyHook(`CategoryLeft_${props.category}`, {
 .mouseOverTooltip {
 	opacity: 0;
 	margin-left: var(--spacing--3xs);
-	color: var(--color--foreground--shade-2);
+	color: light-dark(var(--color--neutral-500), var(--color--neutral-400));
 	&:hover {
 		color: var(--color--primary);
 	}
@@ -190,7 +190,7 @@ registerKeyHook(`CategoryLeft_${props.category}`, {
 	padding-bottom: 0;
 }
 .separator {
-	border-bottom: 1px solid var(--color--foreground);
+	border-bottom: 1px solid var(--border-color);
 }
 .preview {
 	opacity: 0.7;

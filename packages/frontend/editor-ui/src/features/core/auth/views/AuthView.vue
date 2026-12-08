@@ -67,7 +67,7 @@ const {
 
 <style lang="scss" module>
 body {
-	background-color: var(--color--background--light-2);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 }
 
 .container {

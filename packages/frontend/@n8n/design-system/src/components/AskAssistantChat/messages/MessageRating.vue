@@ -181,7 +181,7 @@ function onCancelFeedback() {
 }
 
 .success {
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	font-size: var(--font-size--2xs);
 	margin: 0;
 }
@@ -196,14 +196,17 @@ function onCancelFeedback() {
 		border: var(--border);
 		border-radius: var(--radius--lg);
 		padding: var(--spacing--4xs);
-		background-color: var(--color--background--light-2);
+		background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 		width: fit-content;
 	}
 
 	.ratingButton {
-		--button--color--background--hover: var(--color--foreground--tint-1);
-		--button--color--text--hover: var(--color--text);
-		--button--color--text: var(--color--text);
+		--button--color--background--hover: light-dark(
+			var(--color--neutral-150),
+			var(--color--neutral-850)
+		);
+		--button--color--text--hover: var(--text-color--subtle);
+		--button--color--text: var(--text-color--subtle);
 	}
 
 	.feedbackContainer {

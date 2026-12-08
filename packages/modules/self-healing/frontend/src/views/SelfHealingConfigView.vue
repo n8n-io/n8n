@@ -732,7 +732,7 @@ onBeforeRouteUpdate(async (to, from) => {
 	top: 0;
 	z-index: 1;
 	padding: var(--spacing--2xs) var(--spacing--lg) var(--spacing--sm);
-	background-color: var(--color--background--light-2);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 }
 
 .backButton {

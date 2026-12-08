@@ -93,7 +93,7 @@ function replaceNode() {
 }
 
 .icon {
-	color: var(--color--text--tint-2);
+	color: var(--text-color--subtler);
 	font-size: var(--font-size--2xl);
 }
 

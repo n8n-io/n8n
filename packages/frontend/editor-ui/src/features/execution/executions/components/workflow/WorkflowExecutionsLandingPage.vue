@@ -66,7 +66,7 @@ function onSetupFirstStep(): void {
 	width: 100%;
 	height: 100%;
 	flex: 1;
-	background-color: var(--color--background--light-2);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 	display: flex;
 	flex-direction: column;
 	align-items: center;
@@ -74,7 +74,7 @@ function onSetupFirstStep(): void {
 }
 
 .messageContainer {
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 
 	div {
 		display: flex;
@@ -86,6 +86,6 @@ function onSetupFirstStep(): void {
 
 .icon {
 	font-size: 24px;
-	color: var(--color--foreground--shade-1);
+	color: light-dark(var(--color--neutral-250), var(--color--neutral-700));
 }
 </style>

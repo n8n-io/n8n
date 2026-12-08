@@ -285,7 +285,7 @@ onBeforeUnmount(() => {
 .infoIcon {
 	display: inline-flex;
 	align-items: center;
-	color: var(--color--text--tint-2);
+	color: var(--text-color--subtler);
 	cursor: help;
 
 	&:hover {

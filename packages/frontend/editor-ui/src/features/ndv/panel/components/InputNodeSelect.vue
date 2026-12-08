@@ -190,7 +190,7 @@ function onInputNodeChange(value: string) {
 }
 
 .title {
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	font-weight: var(--font-weight--regular);
 	max-width: var(--node-input--select--max-width);
 	overflow: hidden;
@@ -199,13 +199,13 @@ function onInputNodeChange(value: string) {
 }
 
 .disabled .title {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .subtitle {
 	margin-left: auto;
 	padding-left: var(--spacing--2xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	font-weight: var(--font-weight--regular);
 }
 </style>

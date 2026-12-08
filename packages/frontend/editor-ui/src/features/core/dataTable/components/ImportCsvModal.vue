@@ -333,8 +333,8 @@ onBeforeUnmount(() => {
 	:global(.el-upload-dragger) {
 		width: 100%;
 		padding: var(--spacing--2xl) var(--spacing--lg);
-		border: 1px solid var(--color--foreground);
-		background-color: var(--color--background);
+		border: 1px solid var(--border-color);
+		background-color: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 		border-radius: var(--radius--lg);
 		transition: all 0.2s ease;
 		display: flex;
@@ -343,7 +343,7 @@ onBeforeUnmount(() => {
 		justify-content: center;
 
 		&:hover {
-			background-color: var(--color--background);
+			background-color: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 		}
 	}
 
@@ -359,7 +359,7 @@ onBeforeUnmount(() => {
 .uploadingMessage {
 	padding: var(--spacing--lg);
 	text-align: center;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .columnResults {

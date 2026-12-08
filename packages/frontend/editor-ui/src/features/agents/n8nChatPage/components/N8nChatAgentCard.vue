@@ -83,7 +83,7 @@ function onClick(): void {
 	align-items: flex-start;
 	gap: var(--spacing--xs);
 	padding: var(--spacing--sm);
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	border: var(--border);
 	border-radius: var(--radius--lg);
 	text-decoration: none;
@@ -91,7 +91,7 @@ function onClick(): void {
 	transition: box-shadow 0.3s ease;
 
 	&:hover {
-		box-shadow: var(--shadow--card-hover);
+		box-shadow: var(--shadow--sm);
 	}
 
 	@include focus.focus-visible-ring;
@@ -106,7 +106,7 @@ function onClick(): void {
 
 .unavailable {
 	border-style: dashed;
-	background-color: var(--color--background--light-2);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 
 	&:hover {
 		box-shadow: none;

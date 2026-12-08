@@ -28,7 +28,7 @@ export default {
 					'A segmented single-choice control for switching between a small set of mutually exclusive options. Built on Reka UI RadioGroup with arrow-key navigation. Supports controlled (`v-model`) and uncontrolled (`defaultValue`) usage.',
 			},
 		},
-		backgrounds: { default: '--color--background--light-3' },
+		backgrounds: { default: '--background--surface' },
 	},
 };
 

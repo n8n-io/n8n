@@ -27,8 +27,7 @@ defineOptions({ name: 'N8nPulse' });
 	width: 74px;
 	height: 74px;
 	border-radius: 50%;
-	box-shadow: 0 0 0
-		hsla(var(--color--primary--h), var(--color--primary--s), var(--color--primary--l), 0.4);
+	box-shadow: 0 0 0 oklch(from var(--color--red-400) l c h / 0.4);
 	@include motion.pulse-glow;
 }
 
@@ -39,8 +38,7 @@ defineOptions({ name: 'N8nPulse' });
 	width: 74px;
 	height: 74px;
 	border-radius: 50%;
-	box-shadow: 0 0 0
-		hsla(var(--color--primary--h), var(--color--primary--s), var(--color--primary--l), 0.4);
+	box-shadow: 0 0 0 oklch(from var(--color--red-400) l c h / 0.4);
 	@include motion.pulse-glow-delayed;
 }
 </style>

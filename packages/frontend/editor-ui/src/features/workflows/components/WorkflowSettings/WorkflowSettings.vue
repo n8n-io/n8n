@@ -2283,7 +2283,7 @@ onBeforeUnmount(() => {
 }
 
 .caller-ids-connector {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	flex-shrink: 0;
 }
 
@@ -2376,13 +2376,13 @@ onBeforeUnmount(() => {
 
 .time-saved-content {
 	padding: var(--spacing--sm);
-	border: var(--border-width) var(--border-style) var(--color--foreground);
+	border: var(--border-width) var(--border-style) var(--border-color);
 	border-radius: var(--radius);
-	background-color: var(--color--background--light-2);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 }
 
 .time-saved-warning {
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	line-height: var(--line-height--xl);
 }
 
@@ -2403,11 +2403,11 @@ onBeforeUnmount(() => {
 
 .no-nodes-title {
 	font-weight: var(--font-weight--medium);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .no-nodes-hint {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	font-size: var(--font-size--sm);
 	line-height: var(--line-height--xl);
 }
@@ -2438,11 +2438,11 @@ onBeforeUnmount(() => {
 
 .nodes-active-title {
 	font-weight: var(--font-weight--medium);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .nodes-active-hint {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	font-size: var(--font-size--sm);
 }
 
@@ -2477,7 +2477,7 @@ onBeforeUnmount(() => {
 }
 
 .inactiveIcon {
-	color: var(--color--warning);
+	color: var(--color--warning--accent);
 }
 
 .credential-resolver-container {

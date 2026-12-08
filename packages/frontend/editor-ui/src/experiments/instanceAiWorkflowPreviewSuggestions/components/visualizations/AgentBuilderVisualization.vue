@@ -552,7 +552,7 @@ onUnmounted(clearTimers);
 }
 
 .indicatorPublishedText {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .chatSlot {
@@ -599,7 +599,7 @@ onUnmounted(clearTimers);
 	line-height: var(--height--lg);
 	font-size: var(--font-size--sm);
 	font-weight: var(--font-weight--medium);
-	color: var(--text-color, var(--color--text--base));
+	color: var(--text-color);
 }
 
 .channelsSection {
@@ -626,7 +626,7 @@ onUnmounted(clearTimers);
 }
 
 .channelIcon {
-	color: var(--text-color, var(--color--text--base));
+	color: var(--text-color);
 }
 
 .channelPlusIcon {
@@ -645,7 +645,7 @@ onUnmounted(clearTimers);
 .channelCardTitle {
 	font-size: var(--font-size--sm);
 	font-weight: var(--font-weight--medium);
-	color: var(--text-color, var(--color--text--base));
+	color: var(--text-color);
 }
 
 .channelCardSubtitle {
@@ -668,7 +668,7 @@ onUnmounted(clearTimers);
 	font-size: var(--font-size--sm);
 	font-weight: var(--font-weight--medium);
 	line-height: var(--height--md);
-	color: var(--text-color, var(--color--text--base));
+	color: var(--text-color);
 }
 
 .chips {
@@ -708,7 +708,7 @@ onUnmounted(clearTimers);
 	font-size: var(--font-size--sm);
 	font-weight: var(--font-weight--medium);
 	white-space: nowrap;
-	color: var(--text-color, var(--color--text--base));
+	color: var(--text-color);
 	padding-right: var(--spacing--4xs);
 }
 
@@ -761,7 +761,7 @@ onUnmounted(clearTimers);
 
 .modelName {
 	font-weight: var(--font-weight--medium);
-	color: var(--text-color, var(--color--text--base));
+	color: var(--text-color);
 }
 
 .modelCredential {
@@ -774,7 +774,7 @@ onUnmounted(clearTimers);
 }
 
 .modelPlaceholder {
-	color: var(--text-color, var(--color--text--base));
+	color: var(--text-color);
 }
 
 .modelChevron {
@@ -815,7 +815,7 @@ onUnmounted(clearTimers);
 	padding: var(--spacing--xs);
 	font-size: var(--font-size--sm);
 	line-height: var(--line-height--md);
-	color: var(--text-color, var(--color--text--base));
+	color: var(--text-color);
 }
 
 .caret {
@@ -824,7 +824,7 @@ onUnmounted(clearTimers);
 	height: 1em;
 	margin-left: 1px;
 	vertical-align: text-bottom;
-	background-color: var(--text-color, var(--color--text--base));
+	background-color: var(--text-color);
 	animation: agent-builder-caret-blink 1s step-end infinite;
 }
 

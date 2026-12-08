@@ -198,7 +198,7 @@ function formatDate(dateStr: string | null): string {
 }
 
 .projectLink {
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	text-decoration: underline;
 }
 
@@ -209,7 +209,7 @@ function formatDate(dateStr: string | null): string {
 .memberCountButton {
 	background: none;
 	border: none;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	text-decoration: underline;
 	cursor: pointer;
 	font-size: inherit;

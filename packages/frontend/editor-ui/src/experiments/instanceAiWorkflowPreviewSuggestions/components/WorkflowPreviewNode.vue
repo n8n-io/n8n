@@ -84,7 +84,7 @@ const iconLightInvert = computed(() => activeIcon.value.lightInvert === true);
 	width: 96px;
 	height: 96px;
 	border-radius: var(--radius--lg);
-	background: var(--node--color--background, var(--color--background--light-3));
+	background: var(--node--color--background, var(--background--surface));
 	border: 1.5px solid
 		var(
 			--node--border-color,
@@ -93,7 +93,7 @@ const iconLightInvert = computed(() => activeIcon.value.lightInvert === true);
 				oklch(from var(--color--neutral-white) l c h / 0.15)
 			)
 		);
-	color: var(--node--icon--color, var(--color--foreground--shade-1));
+	color: var(--node--icon--color, light-dark(var(--color--neutral-250), var(--color--neutral-700)));
 	transition: border-color 0.2s ease;
 
 	&::after {
@@ -135,7 +135,7 @@ const iconLightInvert = computed(() => activeIcon.value.lightInvert === true);
 
 .success .iconWrapper {
 	border-width: 2px;
-	border-color: var(--color--success);
+	border-color: var(--color--success--accent);
 }
 
 .iconImage {
@@ -169,7 +169,7 @@ const iconLightInvert = computed(() => activeIcon.value.lightInvert === true);
 	font-size: var(--font-size--md);
 	font-weight: var(--font-weight--medium);
 	line-height: var(--line-height--sm);
-	color: var(--color--text--base);
+	color: var(--text-color);
 	white-space: nowrap;
 	max-width: 192px;
 	overflow: hidden;

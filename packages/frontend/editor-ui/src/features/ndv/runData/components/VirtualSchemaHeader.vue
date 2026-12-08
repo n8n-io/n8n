@@ -105,7 +105,7 @@ const emit = defineEmits<{
 	display: flex;
 	justify-content: center;
 	align-items: center;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 .collapse-icon {
 	transition: transform 0.2s cubic-bezier(0.19, 1, 0.22, 1);
@@ -119,9 +119,9 @@ const emit = defineEmits<{
 	align-items: center;
 	justify-content: center;
 	padding: var(--spacing--3xs);
-	border: 1px solid var(--color--foreground--tint-1);
+	border: 1px solid var(--border-color--subtle);
 	border-radius: var(--radius);
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	margin-right: var(--spacing--2xs);
 }
 
@@ -131,12 +131,12 @@ const emit = defineEmits<{
 
 .title {
 	font-size: var(--font-size--2xs);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 }
 
 .info {
 	margin-left: var(--spacing--2xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	font-weight: var(--font-weight--regular);
 }
 
@@ -147,7 +147,7 @@ const emit = defineEmits<{
 
 .extra-info {
 	font-size: var(--font-size--2xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	margin-left: auto;
 	white-space: nowrap;
 }
@@ -156,7 +156,7 @@ const emit = defineEmits<{
 	margin-left: var(--spacing--2xl);
 	margin-top: var(--spacing--2xs);
 	padding-bottom: var(--spacing--2xs);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	font-size: var(--font-size--2xs);
 	line-height: var(--line-height--lg);
 }

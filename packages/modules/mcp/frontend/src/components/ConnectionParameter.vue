@@ -115,7 +115,7 @@ const handleCopy = async (value: string) => {
 
 .label {
 	font-size: var(--font-size--sm);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 }
 
 .parameter-value {
@@ -123,7 +123,7 @@ const handleCopy = async (value: string) => {
 	align-items: stretch;
 	justify-content: space-between;
 	font-size: var(--font-size--2xs);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	gap: var(--spacing--2xs);
 	border: var(--border);
 	border-radius: var(--radius);
@@ -158,7 +158,7 @@ const handleCopy = async (value: string) => {
 			font-family: monospace;
 			font-size: var(--font-size--2xs);
 			border: none;
-			color: var(--color--text);
+			color: var(--text-color--subtle);
 			min-height: var(--spacing--md);
 			height: var(--spacing--md);
 		}

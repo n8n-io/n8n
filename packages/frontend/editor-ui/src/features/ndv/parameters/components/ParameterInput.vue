@@ -2342,14 +2342,14 @@ onUpdated(async () => {
 }
 
 .activeDrop {
-	--input--border-color: var(--color--success);
-	--input--border-right-color: var(--color--success);
-	--input--color--background: var(--color--foreground--tint-2);
+	--input--border-color: var(--color--success--accent);
+	--input--border-right-color: var(--color--success--accent);
+	--input--color--background: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 	--input--border-style: solid;
 	--input--border-width: 1px;
 
 	:global(.n8n-input__wrapper) {
-		outline: 1px solid var(--color--success);
+		outline: 1px solid var(--color--success--accent);
 		outline-offset: -1px;
 		transition: none;
 	}
@@ -2362,7 +2362,7 @@ onUpdated(async () => {
 }
 
 .has-issues {
-	--input--border-color: var(--color--danger);
+	--input--border-color: var(--color--danger--accent);
 }
 
 .switch-droppable-input {
@@ -2467,11 +2467,11 @@ onUpdated(async () => {
 }
 
 .focused {
-	border-color: var(--color--secondary);
+	border-color: var(--color--secondary--accent);
 }
 
 .invalid {
-	border-color: var(--color--danger);
+	border-color: var(--color--danger--accent);
 }
 
 .code-edit-dialog {

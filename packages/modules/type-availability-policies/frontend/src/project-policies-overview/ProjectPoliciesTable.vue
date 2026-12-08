@@ -528,6 +528,6 @@ function clearSearchAndFilter() {
 	width: var(--height--xl);
 	height: var(--height--xl);
 	border-radius: var(--radius);
-	background: var(--color--background--light-1);
+	background: var(--background--subtle);
 }
 </style>

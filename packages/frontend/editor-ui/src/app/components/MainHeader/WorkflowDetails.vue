@@ -464,7 +464,7 @@ $--header-spacing: 20px;
 
 .path-separator {
 	font-size: var(--font-size--xl);
-	color: var(--color--foreground);
+	color: light-dark(var(--color--neutral-200), var(--color--neutral-800));
 	padding: var(--spacing--3xs) var(--spacing--4xs) var(--spacing--4xs);
 }
 

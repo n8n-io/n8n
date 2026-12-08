@@ -259,7 +259,7 @@ watch(
 
 /* The same color the thinking trace above it uses for its text (AiActivityThinkingStep.vue). */
 .text {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .link {

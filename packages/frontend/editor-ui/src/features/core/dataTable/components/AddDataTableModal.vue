@@ -576,7 +576,7 @@ function onDialogOpenUpdate(open: boolean) {
 .uploadingMessage {
 	padding: var(--spacing--lg);
 	text-align: center;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .importContent {
@@ -587,9 +587,9 @@ function onDialogOpenUpdate(open: boolean) {
 
 .successNotice {
 	padding: var(--spacing--sm) var(--spacing--md);
-	background-color: var(--color--success--tint-4);
+	background-color: var(--color--success--accent--faint);
 	border-radius: var(--radius);
-	color: var(--color--success--shade-1);
+	color: var(--color--success--accent--strong);
 	font-size: var(--font-size--sm);
 	line-height: var(--line-height--lg);
 }
@@ -605,7 +605,7 @@ function onDialogOpenUpdate(open: boolean) {
 .columnHeaderLabel {
 	font-size: var(--font-size--sm);
 	font-weight: var(--font-weight--regular);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .columnsContainer {
@@ -643,8 +643,8 @@ function onDialogOpenUpdate(open: boolean) {
 
 	:global(.column-type-excluded.n8n-select) {
 		/* stylelint-disable-next-line @n8n/css-var-naming */
-		--el-disabled-bg-color: var(--color--background--light-3);
-		--input--color--background--disabled: var(--color--background--light-3);
+		--el-disabled-bg-color: var(--background--surface);
+		--input--color--background--disabled: var(--background--surface);
 		pointer-events: none;
 		cursor: not-allowed;
 		opacity: 0.6;
@@ -652,16 +652,16 @@ function onDialogOpenUpdate(open: boolean) {
 }
 
 .inputError {
-	border-color: var(--color--danger) !important;
+	border-color: var(--color--danger--accent) !important;
 
 	&:focus {
-		box-shadow: 0 0 0 2px var(--color--danger--tint-3) !important;
+		box-shadow: 0 0 0 2px var(--color--danger--accent--subtlest) !important;
 	}
 }
 
 .columnErrorMessage {
 	font-size: var(--font-size--3xs);
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 	line-height: var(--line-height--sm);
 }
 
@@ -689,7 +689,7 @@ function onDialogOpenUpdate(open: boolean) {
 	:global(.el-upload-dragger) {
 		width: 100%;
 		padding: var(--spacing--2xl) var(--spacing--lg);
-		border: 1px solid var(--color--foreground);
+		border: 1px solid var(--border-color);
 		background-color: var(--color--background-base);
 		border-radius: var(--radius--lg);
 		transition: all 0.2s ease;
@@ -699,7 +699,7 @@ function onDialogOpenUpdate(open: boolean) {
 		justify-content: center;
 
 		&:hover {
-			background-color: var(--color--background);
+			background-color: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 		}
 	}
 

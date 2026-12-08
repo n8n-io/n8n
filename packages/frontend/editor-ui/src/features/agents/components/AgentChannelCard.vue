@@ -222,7 +222,7 @@ const statusTooltip = computed(() => {
 	border: 0;
 	border-radius: var(--radius--2xs);
 	background: none;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	font-family: inherit;
 	font-size: var(--font-size--2xs);
 	font-weight: var(--font-weight--regular);
@@ -230,7 +230,7 @@ const statusTooltip = computed(() => {
 	cursor: pointer;
 
 	&:hover {
-		background: var(--color--background--light-1);
+		background: var(--background--subtle);
 	}
 
 	@include focus.focus-visible-ring;
@@ -239,7 +239,7 @@ const statusTooltip = computed(() => {
 .connectedIcon {
 	display: inline-flex;
 	flex-shrink: 0;
-	color: var(--color--success);
+	color: var(--color--success--accent);
 }
 
 .notRunningIndicator {
@@ -247,7 +247,7 @@ const statusTooltip = computed(() => {
 	width: var(--spacing--3xs);
 	height: var(--spacing--3xs);
 	border-radius: var(--radius--full);
-	background: var(--color--danger);
+	background: var(--color--danger--accent);
 }
 
 .nameSkeleton {

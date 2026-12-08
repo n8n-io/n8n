@@ -89,7 +89,7 @@ function onRename(newNodeName: string) {
 	justify-content: space-between;
 	gap: var(--spacing--2xs);
 	padding: var(--spacing--4xs);
-	background: var(--color--background--light-3);
+	background: var(--background--surface);
 }
 
 .content {
@@ -106,7 +106,7 @@ function onRename(newNodeName: string) {
 }
 
 .actions button:hover {
-	background-color: var(--color--background);
+	background-color: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 }
 
 .actions > *:not(:last-child) {
@@ -115,7 +115,7 @@ function onRename(newNodeName: string) {
 }
 
 .title {
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	font-size: var(--font-size--sm);
 }
 

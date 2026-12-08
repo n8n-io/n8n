@@ -126,12 +126,12 @@ watchEffect(async () => {
 	justify-content: center;
 	gap: var(--spacing--xs);
 	padding: var(--spacing--lg);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .footerCard {
-	border: 1px solid var(--color--foreground);
-	background-color: var(--color--background--light-2);
+	border: 1px solid var(--border-color);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 	cursor: pointer;
 	transition: all 0.2s ease;
 
@@ -154,6 +154,6 @@ watchEffect(async () => {
 }
 
 .footerIcon {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 </style>

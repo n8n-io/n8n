@@ -2367,7 +2367,7 @@ defineExpose({ enterEditMode });
 
 <style lang="scss" module>
 .infoIcon {
-	color: var(--color--foreground--shade-1);
+	color: light-dark(var(--color--neutral-250), var(--color--neutral-700));
 }
 
 .center {
@@ -2685,12 +2685,12 @@ defineExpose({ enterEditMode });
 
 .executingMessage {
 	.compact & {
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 	}
 }
 
 .resetCollapseButton {
-	color: var(--color--foreground--shade-2);
+	color: light-dark(var(--color--neutral-500), var(--color--neutral-400));
 }
 
 @container (max-width: 240px) {
@@ -2736,7 +2736,7 @@ defineExpose({ enterEditMode });
 
 .redactedText {
 	font-size: var(--font-size--sm);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	line-height: var(--line-height--xl);
 
 	p {
@@ -2748,13 +2748,13 @@ defineExpose({ enterEditMode });
 	width: 100%;
 	border-collapse: collapse;
 	font-size: var(--font-size--2xs);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 
 	th,
 	td {
 		padding: var(--spacing--3xs) var(--spacing--xs);
 		text-align: left;
-		border-bottom: 1px solid var(--color--foreground);
+		border-bottom: 1px solid var(--border-color);
 	}
 
 	th {
@@ -2765,7 +2765,7 @@ defineExpose({ enterEditMode });
 .redactedJson {
 	font-family: var(--font-family--monospace, 'Courier New', monospace);
 	font-size: var(--font-size--2xs);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	line-height: var(--line-height--xl);
 	margin: 0;
 	white-space: pre;
@@ -2783,18 +2783,18 @@ defineExpose({ enterEditMode });
 	align-items: center;
 	gap: var(--spacing--xs);
 	padding: var(--spacing--3xs) var(--spacing--xs);
-	border-bottom: 1px solid var(--color--foreground);
+	border-bottom: 1px solid var(--border-color);
 }
 
 .redactedSchemaKey {
 	font-size: var(--font-size--sm);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	font-weight: var(--font-weight--medium);
 }
 
 .redactedSchemaType {
 	font-size: var(--font-size--2xs);
-	color: var(--color--text--tint-2);
+	color: var(--text-color--subtler);
 }
 
 .redactedOverlay {
@@ -2817,7 +2817,7 @@ defineExpose({ enterEditMode });
 		left: 0;
 		width: 100%;
 		height: 100%;
-		background: var(--color--foreground--tint-2);
+		background: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 		opacity: 0.5;
 		z-index: -1;
 	}

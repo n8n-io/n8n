@@ -231,7 +231,7 @@ const onConfirmProvisioningSetting = () => {
 }
 
 .card {
-	background-color: var(--color--background--light-1);
+	background-color: var(--background--subtle);
 }
 
 .icon {

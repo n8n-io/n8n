@@ -76,7 +76,7 @@ const canvasBottom = computed(() => `${logsStore.height}px`);
 	gap: var(--spacing--2xs);
 	height: var(--height--xl);
 	padding-inline: var(--spacing--sm);
-	border: var(--border-width) solid var(--color--danger);
+	border: var(--border-width) solid var(--color--danger--accent);
 	border-radius: var(--radius--full);
 	background: var(--color--neutral-black);
 	color: var(--color--neutral-white);

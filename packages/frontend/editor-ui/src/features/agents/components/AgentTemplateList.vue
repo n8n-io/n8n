@@ -67,7 +67,7 @@ const i18n = useI18n();
 	align-items: center;
 	width: 100%;
 	gap: var(--spacing--sm);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	text-align: left;
 	cursor: pointer;
 	padding: var(--spacing--2xs);

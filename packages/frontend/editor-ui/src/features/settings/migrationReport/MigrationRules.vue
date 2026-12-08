@@ -543,7 +543,7 @@ const sortedInstanceResults = computed(() => {
 	flex: 1;
 	height: var(--height--5xs);
 	border-radius: var(--radius--3xs);
-	background-color: var(--color--foreground--tint-1);
+	background-color: light-dark(var(--color--neutral-150), var(--color--neutral-850));
 	overflow: hidden;
 }
 
@@ -587,7 +587,7 @@ const sortedInstanceResults = computed(() => {
 	padding: var(--spacing--sm) var(--spacing--lg);
 	border: var(--border);
 	border-radius: var(--radius--lg);
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	text-align: center;
 }
 

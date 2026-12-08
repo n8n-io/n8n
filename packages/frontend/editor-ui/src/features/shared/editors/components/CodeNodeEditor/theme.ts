@@ -119,7 +119,7 @@ export const codeEditorTheme = ({ isReadOnly, minHeight, maxHeight, rows }: Them
 		},
 		'&.cm-editor.cm-focused': {
 			outline: 'none',
-			borderColor: 'var(--color--secondary)',
+			borderColor: 'var(--color--secondary--accent)',
 		},
 		'.cm-activeLine': {
 			backgroundColor: 'var(--code--line-highlight--color)',
@@ -187,19 +187,19 @@ export const codeEditorTheme = ({ isReadOnly, minHeight, maxHeight, rows }: Them
 		},
 		'.cm-diagnosticText': {
 			fontSize: 'var(--font-size--xs)',
-			color: 'var(--color--text)',
+			color: 'var(--text-color--subtle)',
 		},
 		'.cm-diagnosticDocs': {
 			fontSize: 'var(--font-size--2xs)',
 		},
 		'.cm-foldPlaceholder': {
-			color: 'var(--color--text)',
-			backgroundColor: 'var(--color--background)',
+			color: 'var(--text-color--subtle)',
+			backgroundColor: 'light-dark(var(--color--neutral-125), var(--color--neutral-700))',
 			border: 'var(--border)',
 		},
 		'.cm-lintRange-error': {
 			backgroundImage:
-				"url(\"data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' width='6' height='3'%3e%3cpath d='m0 2.5 l2 -1.5 l1 0 l2 1.5 l1 0' stroke='%23F56565' fill='none' stroke-width='.7'/%3e%3c/svg%3e\") !important", // #F56565 is --color--text--danger
+				"url(\"data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' width='6' height='3'%3e%3cpath d='m0 2.5 l2 -1.5 l1 0 l2 1.5 l1 0' stroke='%23F56565' fill='none' stroke-width='.7'/%3e%3c/svg%3e\") !important", // #F56565 is --color--danger--accent
 		},
 		'.cm-selectionMatch': {
 			background: 'var(--code--selection--color--highlight)',
@@ -222,25 +222,25 @@ export const codeEditorTheme = ({ isReadOnly, minHeight, maxHeight, rows }: Them
 			padding: 'var(--spacing--4xs) var(--spacing--2xs)',
 		},
 		'.cm-panels': {
-			background: 'var(--color--background--light-2)',
-			color: 'var(--color--text)',
+			background: 'light-dark(var(--color--neutral-50), var(--color--neutral-950))',
+			color: 'var(--text-color--subtle)',
 		},
 		'.cm-panels-bottom': {
 			borderTop: 'var(--border)',
 		},
 		'.cm-textfield': {
-			color: 'var(--color--text--shade-1)',
-			background: 'var(--color--foreground--tint-2)',
+			color: 'var(--text-color)',
+			background: 'light-dark(var(--color--neutral-white), var(--color--neutral-950))',
 			borderRadius: 'var(--radius)',
 			border: 'var(--border)',
 			fontSize: '90%',
 		},
 		'.cm-textfield:focus': {
 			outline: 'none',
-			borderColor: 'var(--color--secondary)',
+			borderColor: 'var(--color--secondary--accent)',
 		},
 		'.cm-panel button': {
-			color: 'var(--color--text)',
+			color: 'var(--text-color--subtle)',
 		},
 		'.cm-panel input[type="checkbox"]': {
 			border: 'var(--border)',
@@ -257,8 +257,8 @@ export const codeEditorTheme = ({ isReadOnly, minHeight, maxHeight, rows }: Them
 		'.cm-button': {
 			outline: 'none',
 			border: 'var(--border)',
-			color: 'var(--color--text--shade-1)',
-			backgroundColor: 'var(--color--foreground--tint-2)',
+			color: 'var(--text-color)',
+			backgroundColor: 'light-dark(var(--color--neutral-white), var(--color--neutral-950))',
 			backgroundImage: 'none',
 			borderRadius: 'var(--radius)',
 			fontSize: '90%',

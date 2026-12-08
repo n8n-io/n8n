@@ -320,11 +320,11 @@ onMounted(() => {
 
 .insightsContent {
 	padding: var(--spacing--lg) 0;
-	border: var(--border-width) var(--border-style) var(--color--foreground);
+	border: var(--border-width) var(--border-style) var(--border-color);
 	border-top: 0;
 	border-bottom-left-radius: 6px;
 	border-bottom-right-radius: 6px;
-	background: var(--color--background--light-3);
+	background: var(--background--surface);
 }
 
 .insightsContentWrapper {
@@ -377,7 +377,7 @@ onMounted(() => {
 		left: 0;
 		width: 100%;
 		height: 100%;
-		background-color: var(--color--background--light-3);
+		background-color: var(--background--surface);
 		opacity: 0.75;
 		z-index: 1;
 	}
@@ -416,10 +416,10 @@ onMounted(() => {
 	text-align: left;
 	font-size: 13px;
 	cursor: pointer;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	font-weight: 400;
 	&:hover {
-		background-color: var(--color--foreground--tint-1);
+		background-color: light-dark(var(--color--neutral-150), var(--color--neutral-850));
 	}
 }
 </style>

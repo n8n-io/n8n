@@ -1091,7 +1091,10 @@ watch(
 @use '@/app/css/variables' as *;
 
 .parameter-input-list-wrapper {
-	--input--color--background--disabled: var(--color--background);
+	--input--color--background--disabled: light-dark(
+		var(--color--neutral-125),
+		var(--color--neutral-700)
+	);
 	.icon-button {
 		position: absolute;
 		opacity: 0;
@@ -1130,7 +1133,7 @@ watch(
 	}
 
 	.parameter-notice {
-		background-color: var(--color--warning--tint-2);
+		background-color: var(--color--warning--accent--subtler);
 		color: $custom-font-black;
 		margin: 0.3em 0;
 		padding: 0.7em;

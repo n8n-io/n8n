@@ -12,7 +12,7 @@ export default {
 				component: 'A label element for form controls with optional helper and required markers.',
 			},
 		},
-		backgrounds: { default: '--color--background--light-2' },
+		backgrounds: { default: '--background--surface' },
 	},
 };
 

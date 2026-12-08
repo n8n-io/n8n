@@ -578,19 +578,19 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 }
 
 .running {
-	color: var(--color--warning);
+	color: var(--color--warning--accent);
 }
 
 .waiting {
-	color: var(--color--secondary);
+	color: var(--color--secondary--accent);
 }
 
 .success {
-	color: var(--color--success);
+	color: var(--color--success--accent);
 }
 
 .error {
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 }
 
 .newInfo,
@@ -637,7 +637,7 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 }
 
 .versionLink {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	text-decoration: none;
 
 	&:hover {

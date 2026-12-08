@@ -599,7 +599,7 @@ const setTextStyle = (value: string | number) => {
 }
 
 .invalidInput {
-	--input--border-color: var(--color--danger);
+	--input--border-color: var(--color--danger--accent);
 }
 
 .linkActions {
@@ -616,7 +616,7 @@ const setTextStyle = (value: string | number) => {
 .validationError {
 	margin: var(--spacing--2xs) 0 0;
 	font-size: var(--font-size--2xs);
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 }
 
 .toolbarGroup {

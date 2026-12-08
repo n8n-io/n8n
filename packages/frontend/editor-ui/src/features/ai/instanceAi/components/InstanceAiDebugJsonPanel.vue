@@ -33,9 +33,9 @@ const summaryLabel = computed(() => props.label ?? i18n.baseText('instanceAi.deb
 
 <style lang="scss" module>
 .root {
-	border: 1px solid var(--color--foreground--tint-2);
+	border: 1px solid var(--border-color--subtle);
 	border-radius: var(--radius);
-	background: var(--color--background--shade-1);
+	background: light-dark(var(--color--neutral-200), var(--color--neutral-600));
 	overflow: hidden;
 }
 
@@ -55,7 +55,7 @@ const summaryLabel = computed(() => props.label ?? i18n.baseText('instanceAi.deb
 	&::before {
 		content: '▸';
 		flex-shrink: 0;
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 		transition: transform var(--duration--fast) ease;
 	}
 }
@@ -68,7 +68,7 @@ const summaryLabel = computed(() => props.label ?? i18n.baseText('instanceAi.deb
 	flex-shrink: 0;
 	font-size: var(--font-size--3xs);
 	font-weight: var(--font-weight--medium);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .preview {
@@ -77,7 +77,7 @@ const summaryLabel = computed(() => props.label ?? i18n.baseText('instanceAi.deb
 	font-family: monospace;
 	font-size: var(--font-size--3xs);
 	line-height: var(--line-height--lg);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -86,14 +86,14 @@ const summaryLabel = computed(() => props.label ?? i18n.baseText('instanceAi.deb
 .json {
 	margin: 0;
 	padding: var(--spacing--3xs) var(--spacing--2xs);
-	border-top: 1px solid var(--color--foreground--tint-2);
+	border-top: 1px solid var(--border-color--subtle);
 	background: var(--background--surface);
 	font-family: monospace;
 	font-size: var(--font-size--3xs);
 	line-height: var(--line-height--xl);
 	white-space: pre-wrap;
 	word-break: break-word;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	max-height: 420px;
 	overflow-y: auto;
 }

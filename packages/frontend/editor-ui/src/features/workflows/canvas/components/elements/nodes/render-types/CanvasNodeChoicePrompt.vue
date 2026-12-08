@@ -203,8 +203,8 @@ async function onClickTemplatesLink() {
 }
 
 .button {
-	background: var(--color--foreground--tint-2);
-	border: 2px dashed var(--color--foreground--shade-2);
+	background: light-dark(var(--color--neutral-white), var(--color--neutral-950));
+	border: 2px dashed var(--border-color--stronger);
 	border-radius: var(--radius--lg);
 	padding: 0;
 
@@ -226,7 +226,7 @@ async function onClickTemplatesLink() {
 	font-weight: var(--font-weight--medium);
 	font-size: var(--font-size--md);
 	line-height: var(--line-height--xl);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	margin-top: var(--spacing--2xs);
 	text-align: center;
 	display: flex;
@@ -243,7 +243,7 @@ async function onClickTemplatesLink() {
 
 .orText {
 	font-size: var(--font-size--md);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	font-weight: var(--font-weight--regular);
 	padding: 0 var(--spacing--xs);
 }

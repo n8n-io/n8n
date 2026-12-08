@@ -75,7 +75,7 @@ const baseResultTextStyle = [
 	'white-space: pre-wrap',
 	'word-break: break-word',
 	'margin: 0',
-	'color: var(--color--text--tint-1)',
+	'color: var(--text-color--subtler)',
 ];
 
 const jsonTextStyle = [...baseResultTextStyle, 'font-size: var(--font-size--xs)'].join('; ');

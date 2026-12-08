@@ -17,6 +17,6 @@ const i18n = useI18n();
 <style lang="scss">
 .n8n-oversized-value {
 	font-style: italic;
-	color: var(--color--warning);
+	color: var(--color--warning--accent);
 }
 </style>

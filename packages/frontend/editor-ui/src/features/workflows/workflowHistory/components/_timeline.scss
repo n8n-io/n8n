@@ -14,7 +14,7 @@
 		right: 0;
 		margin-inline: auto;
 		width: var(--border-width);
-		background-color: var(--color--foreground);
+		background-color: light-dark(var(--color--neutral-200), var(--color--neutral-800));
 	}
 
 	&::before {

@@ -91,14 +91,14 @@
 	@include mixins.e(title) {
 		line-height: var(--line-height--sm);
 		font-size: var(--font-size--xl);
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 		font-weight: var(--font-weight--regular);
 	}
 
 	@include mixins.e(body) {
 		padding: var.$dialog-padding-primary;
 		padding-top: 0;
-		color: var(--color--text);
+		color: var(--text-color--subtle);
 	}
 
 	@include mixins.e(footer) {

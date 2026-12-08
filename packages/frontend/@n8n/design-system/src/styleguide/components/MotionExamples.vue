@@ -222,7 +222,7 @@ function refreshExample(example: ExampleKey) {
 	> div {
 		height: var(--spacing--sm);
 		border-radius: var(--radius--sm);
-		background: var(--color--foreground);
+		background: light-dark(var(--color--neutral-200), var(--color--neutral-800));
 		@include motion.skeleton-pulse;
 	}
 

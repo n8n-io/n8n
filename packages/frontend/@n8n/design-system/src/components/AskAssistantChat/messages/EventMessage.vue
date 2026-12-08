@@ -58,7 +58,7 @@ const eventMessages: Record<EventName, { part1: string; part2: string }> = {
 	margin-top: var(--spacing--lg);
 	padding-top: var(--spacing--3xs);
 	border-top: var(--border);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 
 	> button,
 	> span {

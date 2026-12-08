@@ -283,7 +283,10 @@ useKeybindings({
 	display: flex;
 	flex-direction: column;
 	border-right: var(--border);
-	background-color: var(--menu--color--background, var(--color--background--light-2));
+	background-color: var(
+		--menu--color--background,
+		light-dark(var(--color--neutral-50), var(--color--neutral-950))
+	);
 	transition: width var(--duration--snappy) var(--easing--ease-out);
 	will-change: width;
 

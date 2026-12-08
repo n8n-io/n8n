@@ -40,7 +40,7 @@ withDefaults(defineProps<ExternalLinkProps>(), {
 
 <style lang="scss" module>
 .link {
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	text-decoration: none;
 	display: inline-flex;
 	align-items: center;
@@ -53,12 +53,12 @@ withDefaults(defineProps<ExternalLinkProps>(), {
 	font-weight: var(--font-weight--regular);
 
 	svg {
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 	}
 
 	&:hover:not(:disabled) {
 		color: var(--color--primary);
-		background: var(--color--foreground--tint-1);
+		background: light-dark(var(--color--neutral-150), var(--color--neutral-850));
 
 		svg {
 			color: var(--color--primary);
@@ -66,7 +66,7 @@ withDefaults(defineProps<ExternalLinkProps>(), {
 	}
 
 	&:active {
-		color: var(--color--primary--shade-1);
+		color: var(--color--primary);
 	}
 
 	/* Rendered as a <button> without an href; disabled means inert, so no click affordance. */

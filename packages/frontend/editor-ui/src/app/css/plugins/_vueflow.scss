@@ -48,14 +48,14 @@
 	margin-bottom: calc(48px + 2 * var(--spacing--xs));
 	border: var(--border);
 	border-radius: var(--radius);
-	background: var(--color--background--light-2);
+	background: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 
 	.minimap-node-default {
-		fill: var(--color--foreground--shade-1);
+		fill: light-dark(var(--color--neutral-250), var(--color--neutral-700));
 	}
 
 	.minimap-node-n8n-nodes-base-stickyNote {
-		fill: var(--color--foreground--shade-1);
+		fill: light-dark(var(--color--neutral-250), var(--color--neutral-700));
 		opacity: 0.2;
 	}
 

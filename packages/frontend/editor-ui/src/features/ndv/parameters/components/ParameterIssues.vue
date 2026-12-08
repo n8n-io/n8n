@@ -24,7 +24,7 @@ const i18n = useI18n();
 .parameter-issues {
 	text-align: right;
 	float: right;
-	color: var(--color--danger--tint-1);
+	color: var(--color--danger--accent--subtle);
 	font-size: var(--font-size--sm);
 	padding-left: var(--spacing--3xs);
 }

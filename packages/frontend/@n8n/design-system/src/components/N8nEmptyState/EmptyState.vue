@@ -160,7 +160,7 @@ const resolvedButtonVariant = computed(
 }
 
 .description {
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	text-align: center;
 }
 

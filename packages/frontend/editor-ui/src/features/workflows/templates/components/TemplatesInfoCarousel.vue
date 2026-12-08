@@ -161,7 +161,7 @@ onBeforeMount(() => {
 		position: absolute;
 	}
 	svg {
-		color: var(--color--foreground--shade-2);
+		color: light-dark(var(--color--neutral-500), var(--color--neutral-400));
 	}
 }
 
@@ -173,8 +173,12 @@ onBeforeMount(() => {
 		left: 27px;
 		background: linear-gradient(
 			270deg,
-			color-mix(in srgb, transparent 50%, var(--color--background--light-2)),
-			var(--color--background--light-2)
+			color-mix(
+				in srgb,
+				transparent 50%,
+				light-dark(var(--color--neutral-50), var(--color--neutral-950))
+			),
+			light-dark(var(--color--neutral-50), var(--color--neutral-950))
 		);
 	}
 }
@@ -187,8 +191,12 @@ onBeforeMount(() => {
 		right: 27px;
 		background: linear-gradient(
 			90deg,
-			color-mix(in srgb, transparent 50%, var(--color--background--light-2)),
-			var(--color--background--light-2)
+			color-mix(
+				in srgb,
+				transparent 50%,
+				light-dark(var(--color--neutral-50), var(--color--neutral-950))
+			),
+			light-dark(var(--color--neutral-50), var(--color--neutral-950))
 		);
 	}
 }

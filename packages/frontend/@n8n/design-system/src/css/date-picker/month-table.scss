@@ -29,10 +29,10 @@
 		&.disabled .cell {
 			background-color: var.$background-color-base;
 			cursor: not-allowed;
-			color: var(--color--text--tint-2);
+			color: var(--text-color--disabled);
 
 			&:hover {
-				color: var(--color--text--tint-2);
+				color: var(--text-color--disabled);
 			}
 		}
 

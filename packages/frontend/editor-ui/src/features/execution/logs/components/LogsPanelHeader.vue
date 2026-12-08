@@ -33,7 +33,7 @@ function handleClick() {
 	/* Keep the height fixed even when a sibling flex item overflows the panel */
 	flex-shrink: 0;
 	padding-inline: var(--spacing--2xs);
-	background-color: var(--color--foreground--tint-2);
+	background-color: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 	display: flex;
 	justify-content: space-between;
 	align-items: center;
@@ -62,7 +62,7 @@ function handleClick() {
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--4xs);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	max-width: 70%;
 }
 </style>

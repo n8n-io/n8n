@@ -160,7 +160,7 @@ useEventListener(window, 'focus', reprobeExtension);
 	align-items: flex-start;
 	gap: var(--spacing--2xs);
 	padding: var(--spacing--xs) var(--spacing--sm);
-	background: var(--color--background--light-2);
+	background: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 	border-radius: var(--radius);
 }
 
@@ -183,6 +183,6 @@ useEventListener(window, 'focus', reprobeExtension);
 }
 
 .statusDotConnected {
-	background: var(--color--success);
+	background: var(--color--success--accent);
 }
 </style>

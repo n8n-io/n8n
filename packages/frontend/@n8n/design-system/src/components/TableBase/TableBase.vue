@@ -49,7 +49,7 @@ const scrollStyle = computed(() => {
 .n8nTable {
 	height: 100%;
 	border-radius: 8px;
-	border: 1px solid var(--color--foreground);
+	border: 1px solid var(--border-color);
 	overflow: hidden;
 	font-size: var(--font-size--sm);
 
@@ -72,15 +72,15 @@ const scrollStyle = computed(() => {
 	}
 
 	th {
-		background-color: var(--color--background--light-1);
-		color: var(--color--text);
+		background-color: var(--background--subtle);
+		color: var(--text-color--subtle);
 		font-weight: var(--font-weight--medium);
 		font-size: 12px;
 		padding: 0 8px;
 		text-transform: capitalize;
 		height: 36px;
 		white-space: nowrap;
-		border-bottom: 1px solid var(--color--foreground);
+		border-bottom: 1px solid var(--border-color);
 
 		&:first-child {
 			padding-left: 16px;
@@ -92,7 +92,7 @@ const scrollStyle = computed(() => {
 
 	tbody > tr {
 		&:hover {
-			background-color: var(--color--background--light-2);
+			background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 		}
 
 		&:last-child > td {
@@ -101,15 +101,15 @@ const scrollStyle = computed(() => {
 	}
 
 	tr {
-		background-color: var(--color--background--light-3);
+		background-color: var(--background--surface);
 	}
 
 	td {
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 		padding: 0 8px;
 		height: 48px;
 
-		border-bottom: 1px solid var(--color--foreground);
+		border-bottom: 1px solid var(--border-color);
 
 		&:first-child {
 			padding-left: 16px;

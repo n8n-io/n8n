@@ -44,7 +44,7 @@ const AVATAR_SIZE = 40;
 	width: 40px;
 	height: 40px;
 	border-radius: 50%;
-	background: var(--color--background--light-1);
+	background: var(--background--subtle);
 	display: flex;
 	align-items: center;
 	justify-content: center;
@@ -52,6 +52,6 @@ const AVATAR_SIZE = 40;
 }
 
 .fallback {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 </style>

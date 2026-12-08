@@ -60,7 +60,7 @@ const onClick = () => {
 				icon="n8n-assistant"
 				:size="size === 'small' ? 10 : 12"
 				:class="$style.icon"
-				:color="asked ? '--color--text--tint-1' : undefined"
+				:color="asked ? '--text-color--subtler' : undefined"
 			/>
 			<span v-if="asked">{{ t('inlineAskAssistantButton.asked') }}</span>
 			<AssistantText v-else :size="size" :text="label ?? t('askAssistantButton.askAssistant')" />
@@ -114,8 +114,8 @@ const onClick = () => {
 
 .asked {
 	cursor: not-allowed;
-	background: var(--color--foreground);
-	color: var(--color--text--tint-1);
+	background: var(--background--disabled);
+	color: var(--text-color--subtler);
 }
 
 .icon {

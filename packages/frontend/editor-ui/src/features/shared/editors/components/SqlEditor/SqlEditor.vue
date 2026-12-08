@@ -257,7 +257,7 @@ defineExpose({
 
 .codemirror.activeDrop {
 	:global(.cm-editor) {
-		border-color: var(--color--success);
+		border-color: var(--color--success--accent);
 		border-style: solid;
 		cursor: grabbing;
 		border-width: 1px;

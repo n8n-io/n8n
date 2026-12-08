@@ -114,7 +114,7 @@ const fileIcon = computed(() => {
 	border-style: solid;
 	border-radius: var(--radius);
 	border-width: 1px;
-	border-color: var(--color--foreground--shade-1);
+	border-color: var(--border-color);
 
 	&:hover {
 		.download {
@@ -164,7 +164,7 @@ const fileIcon = computed(() => {
 
 .filename {
 	font-size: var(--font-size--2xs);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	font-weight: var(--font-weight--medium);
 	overflow: hidden;
 	max-width: 300px;
@@ -194,7 +194,7 @@ const fileIcon = computed(() => {
 	flex-shrink: 0;
 	opacity: 0;
 	transition: all 0.2s ease-in-out;
-	color: var(--color--text--base);
+	color: var(--text-color);
 
 	&:hover {
 		color: var(--color--primary);

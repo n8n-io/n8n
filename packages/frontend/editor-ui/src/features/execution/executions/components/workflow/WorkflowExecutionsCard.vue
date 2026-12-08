@@ -217,7 +217,7 @@ function onRetryMenuItemSelect(action: string): void {
 
 .WorkflowExecutionsCard {
 	--execution-list-item--color--background: var(--execution-card--color--background);
-	--execution-list-item--color--background--highlight: var(--color--warning--tint-1);
+	--execution-list-item--color--background--highlight: var(--color--warning--accent--subtle);
 
 	display: flex;
 	flex-direction: column;
@@ -227,7 +227,7 @@ function onRetryMenuItemSelect(action: string): void {
 		border-left: var(--spacing--4xs) var(--border-style) transparent !important;
 
 		.executionStatus {
-			color: var(--color--text--shade-1) !important;
+			color: var(--text-color) !important;
 		}
 	}
 
@@ -251,7 +251,7 @@ function onRetryMenuItemSelect(action: string): void {
 		}
 		.statusLabel,
 		.spinner {
-			color: var(--color--warning);
+			color: var(--color--warning--accent);
 		}
 	}
 
@@ -281,7 +281,7 @@ function onRetryMenuItemSelect(action: string): void {
 				var(--execution-card--border-color--waiting);
 		}
 		.statusLabel {
-			color: var(--color--secondary);
+			color: var(--color--secondary--accent);
 		}
 	}
 
@@ -292,7 +292,7 @@ function onRetryMenuItemSelect(action: string): void {
 				var(--execution-card--border-color--error);
 		}
 		.statusLabel {
-			color: var(--color--danger);
+			color: var(--color--danger--accent);
 		}
 	}
 
@@ -313,10 +313,10 @@ function onRetryMenuItemSelect(action: string): void {
 
 		.ratingIcon {
 			.up {
-				color: var(--color--success);
+				color: var(--color--success--accent);
 			}
 			.down {
-				color: var(--color--danger);
+				color: var(--color--danger--accent);
 			}
 		}
 	}
@@ -328,7 +328,7 @@ function onRetryMenuItemSelect(action: string): void {
 	width: 100%;
 	align-items: center;
 	justify-content: space-between;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	font-size: var(--font-size--xs);
 	padding: var(--spacing--xs);
 	padding-right: var(--spacing--sm);
@@ -340,7 +340,7 @@ function onRetryMenuItemSelect(action: string): void {
 	&:active {
 		.icon,
 		.statusLabel {
-			color: var(--color--text);
+			color: var(--text-color--subtle);
 		}
 	}
 }
@@ -389,7 +389,7 @@ function onRetryMenuItemSelect(action: string): void {
 .showGap {
 	margin-bottom: var(--spacing--2xs);
 	.executionLink {
-		border-bottom: 1px solid var(--color--foreground--shade-1);
+		border-bottom: 1px solid var(--border-color);
 	}
 }
 </style>

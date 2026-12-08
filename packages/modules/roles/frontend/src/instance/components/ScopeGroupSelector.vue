@@ -170,7 +170,7 @@ function onToggle(option: InstanceScopeOption, groupOptions: InstanceScopeOption
 	padding: 0 var(--spacing--lg);
 	border-radius: var(--radius);
 	border: var(--border);
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 }
 
 .card {

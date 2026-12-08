@@ -842,7 +842,7 @@ const tags = computed(
 }
 
 .cardHeadingArchived {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .description-popper {
@@ -855,7 +855,7 @@ const tags = computed(
 	align-items: center;
 	padding: 0 0 var(--spacing--sm) var(--spacing--sm);
 	font-size: var(--font-size--2xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	gap: var(--spacing--2xs);
 }
 
@@ -891,7 +891,7 @@ const tags = computed(
 }
 
 .cardBadge {
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	border-radius: var(--radius--full);
 }
 
@@ -905,9 +905,9 @@ const tags = computed(
 }
 
 .cardArchived {
-	background-color: var(--color--background--light-2);
-	border-color: var(--color--foreground--tint-1);
-	color: var(--color--text);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
+	border-color: var(--border-color--subtle);
+	color: var(--text-color--subtle);
 }
 
 @include breakpoints.breakpoint('sm-and-down') {

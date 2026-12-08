@@ -317,7 +317,7 @@ $fade-size: var(--scroll-area--fade-size, var(--spacing--sm));
 	pointer-events: none;
 
 	&:hover {
-		background: var(--color--foreground--tint-1);
+		background: light-dark(var(--color--neutral-150), var(--color--neutral-850));
 	}
 
 	&[data-orientation='vertical'] {
@@ -332,35 +332,35 @@ $fade-size: var(--scroll-area--fade-size, var(--spacing--sm));
 
 .thumb {
 	flex: 1;
-	background: var(--color--foreground);
+	background: light-dark(var(--color--neutral-200), var(--color--neutral-800));
 	border-radius: 4px;
 	position: relative;
 	pointer-events: auto;
 
 	&:hover {
-		background: var(--color--foreground--shade-1);
+		background: light-dark(var(--color--neutral-250), var(--color--neutral-700));
 	}
 
 	&:active {
-		background: var(--color--foreground--shade-2);
+		background: light-dark(var(--color--neutral-500), var(--color--neutral-400));
 	}
 }
 
 // Style the scrollbar when type is 'always' to be more subtle
 .scrollAreaRoot[data-type='always'] {
 	.scrollbar {
-		background: var(--color--foreground--tint-2);
+		background: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 
 		&:hover {
-			background: var(--color--foreground--tint-1);
+			background: light-dark(var(--color--neutral-150), var(--color--neutral-850));
 		}
 	}
 
 	.thumb {
-		background: var(--color--foreground--tint-1);
+		background: light-dark(var(--color--neutral-150), var(--color--neutral-850));
 
 		&:hover {
-			background: var(--color--foreground);
+			background: light-dark(var(--color--neutral-200), var(--color--neutral-800));
 		}
 	}
 }

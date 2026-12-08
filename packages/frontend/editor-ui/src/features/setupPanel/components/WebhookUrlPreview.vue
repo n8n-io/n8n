@@ -100,15 +100,15 @@ function copyUrl(url: string) {
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--2xs);
-	background-color: var(--color--foreground--tint-2);
+	background-color: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 	border-radius: var(--radius--sm);
 	padding: var(--spacing--4xs) var(--spacing--2xs);
 	cursor: pointer;
 }
 
 .method-badge {
-	background-color: var(--color--foreground--shade-2);
-	color: var(--color--foreground--tint-2);
+	background-color: light-dark(var(--color--neutral-500), var(--color--neutral-400));
+	color: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 	font-size: var(--font-size--2xs);
 	font-weight: var(--font-weight--medium);
 	border-radius: var(--radius--sm);
@@ -120,7 +120,7 @@ function copyUrl(url: string) {
 
 .url-text {
 	font-size: var(--font-size--2xs);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	word-break: break-all;
 	line-height: var(--line-height--xl);
 	flex: 1;

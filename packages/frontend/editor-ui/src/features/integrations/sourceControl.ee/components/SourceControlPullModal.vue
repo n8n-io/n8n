@@ -901,7 +901,7 @@ onMounted(() => {
 
 .scroller {
 	max-height: 100%;
-	scrollbar-color: var(--color--foreground) transparent;
+	scrollbar-color: light-dark(var(--color--neutral-200), var(--color--neutral-800)) transparent;
 	outline: var(--border);
 }
 
@@ -1032,7 +1032,7 @@ onMounted(() => {
 }
 
 .tab {
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	background-color: transparent;
 	border: 1px solid transparent;
 	padding: var(--spacing--2xs);
@@ -1043,13 +1043,13 @@ onMounted(() => {
 	flex-direction: column;
 	gap: 2px;
 	&:hover {
-		border-color: var(--color--background);
+		border-color: var(--border-color--subtle);
 	}
 }
 
 .tabActive {
-	background-color: var(--color--background);
-	color: var(--color--text--shade-1);
+	background-color: light-dark(var(--color--neutral-125), var(--color--neutral-700));
+	color: var(--text-color);
 }
 
 .autoPublishSection {
@@ -1086,7 +1086,7 @@ onMounted(() => {
 .policyGroupRow {
 	padding: var(--spacing--xs) var(--spacing--sm) var(--spacing--2xs);
 	border-bottom: var(--border);
-	background-color: var(--color--background--light-2);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 }
 
 .policyCard {

@@ -323,7 +323,7 @@ $corner-size: 12px;
 	display: flex;
 	flex-direction: column;
 	border-radius: var(--radius--xl);
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	box-shadow:
 		0 2px 5px 0 rgba(0, 0, 0, 0.06),
 		0 10px 10px 0 rgba(0, 0, 0, 0.05),
@@ -345,7 +345,7 @@ $corner-size: 12px;
 	height: 48px;
 	flex-shrink: 0;
 	cursor: grab;
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	border-bottom: var(--border);
 
 	&:active {

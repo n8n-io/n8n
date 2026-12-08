@@ -444,7 +444,7 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 	border: 1px solid transparent;
 	border-radius: var(--radius);
 	background: none;
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	font: inherit;
 	text-align: left;
 	cursor: pointer;
@@ -454,10 +454,10 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 
 	&:hover,
 	&[data-state='open'] {
-		background-color: var(--color--background--light-1);
+		background-color: var(--background--subtle);
 
 		.chevron {
-			color: var(--color--text--shade-1);
+			color: var(--text-color);
 		}
 	}
 
@@ -516,7 +516,7 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 	width: var(--spacing--3xs);
 	height: var(--spacing--3xs);
 	border-radius: var(--radius--full);
-	background-color: var(--color--danger);
+	background-color: var(--color--danger--accent);
 }
 
 .unreadDot {
@@ -544,7 +544,7 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 
 .chevron {
 	flex: none;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	transition: color var(--duration--snappy) var(--easing--ease-out);
 }
 
@@ -593,7 +593,7 @@ useKeybindings({ ctrl_alt_o: () => onHelpSelect('about') });
 }
 
 .external {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 // The row's hover fill, in brand pink, flashes twice after the menu has settled: a pointer, not a state.

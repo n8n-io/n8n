@@ -572,7 +572,7 @@ onMounted(() => {
 		left: var(--spacing--xs);
 		right: var(--spacing--xs);
 		height: 1px;
-		background-color: var(--color--foreground);
+		background-color: light-dark(var(--color--neutral-200), var(--color--neutral-800));
 	}
 }
 </style>

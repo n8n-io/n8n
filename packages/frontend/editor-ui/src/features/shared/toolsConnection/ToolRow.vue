@@ -500,7 +500,7 @@ function handleConnect() {
 	transition: background-color 120ms ease;
 
 	&:hover {
-		background: var(--color--background--light-1);
+		background: var(--background--subtle);
 	}
 }
 
@@ -617,7 +617,7 @@ function handleConnect() {
 .verifiedIcon {
 	flex-shrink: 0;
 	vertical-align: middle;
-	color: var(--color--success);
+	color: var(--color--success--accent);
 }
 
 .description {
@@ -655,7 +655,7 @@ function handleConnect() {
 	align-items: center;
 	gap: var(--spacing--3xs);
 	padding: var(--spacing--4xs) var(--spacing--3xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	font-size: var(--font-size--2xs);
 	white-space: nowrap;
 }
@@ -669,14 +669,14 @@ function handleConnect() {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	color: var(--color--text--tint-2);
+	color: var(--text-color--subtler);
 }
 
 .statusIconConnected {
-	color: var(--color--success);
+	color: var(--color--success--accent);
 }
 
 .statusIconDisconnected {
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 }
 </style>

@@ -413,7 +413,7 @@ const callouts = computed<INodeCreateElement[]>(() => []);
 	font-weight: var(--font-weight--regular);
 	font-size: var(--font-size--2xs);
 	padding: var(--spacing--2xs) var(--spacing--sm) 0;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 
 	i {
 		font-weight: var(--font-weight--medium);
@@ -432,7 +432,7 @@ const callouts = computed<INodeCreateElement[]>(() => []);
 .apiHint {
 	padding: 0 var(--spacing--sm) var(--spacing--xl);
 	font-size: var(--font-size--2xs);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	line-height: var(--line-height--md);
 	z-index: 1;
 }

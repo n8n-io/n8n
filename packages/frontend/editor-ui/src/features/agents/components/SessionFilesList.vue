@@ -99,7 +99,7 @@ function baseName(fileName: string) {
 
 .icon {
 	flex-shrink: 0;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .name {
@@ -108,7 +108,7 @@ function baseName(fileName: string) {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .date {

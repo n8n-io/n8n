@@ -122,7 +122,7 @@ function onDropdownSelect(action: 'allow_once' | 'allow_all') {
 
 .prompt {
 	font-weight: 500;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .urlBox {
@@ -133,7 +133,7 @@ function onDropdownSelect(action: 'allow_once' | 'allow_all') {
 }
 
 .urlText {
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	overflow: hidden;
 	text-overflow: ellipsis;
 	display: block;

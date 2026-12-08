@@ -55,7 +55,7 @@ defineProps<{
 
 .iconNeutral {
 	background-color: var(--background--subtle);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .body {
@@ -77,7 +77,7 @@ defineProps<{
 	align-items: center;
 	gap: var(--spacing--5xs);
 	background-color: var(--background--subtle);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	border: none;
 	font-size: var(--font-size--3xs);
 	padding: var(--spacing--5xs) var(--spacing--3xs);

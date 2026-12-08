@@ -139,7 +139,7 @@ const resolvedIcon = computed(() => resolveToolItemNodeIcon(props.item));
 }
 
 .iconFallback {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .title {

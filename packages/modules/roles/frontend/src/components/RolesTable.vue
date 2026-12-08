@@ -164,7 +164,7 @@ function resolveCountRoute(row: RoleRow): RouteLocationRaw {
 
 <style lang="css" module>
 .paywallContainer {
-	border: 2px dashed var(--color--foreground);
+	border: 2px dashed var(--border-color);
 	border-radius: var(--radius--lg);
 	display: flex;
 	flex-direction: column;
@@ -185,8 +185,8 @@ function resolveCountRoute(row: RoleRow): RouteLocationRaw {
 	justify-content: center;
 	width: 40px;
 	height: 40px;
-	background: var(--color--foreground--tint-2);
-	border: 1px solid var(--color--foreground);
+	background: light-dark(var(--color--neutral-white), var(--color--neutral-950));
+	border: 1px solid var(--border-color);
 	border-radius: var(--radius);
 	box-shadow:
 		0 0 0.5px 0 light-dark(var(--color--black-alpha-200), var(--color--white-alpha-100)),
@@ -245,7 +245,7 @@ function resolveCountRoute(row: RoleRow): RouteLocationRaw {
 }
 
 .countLink {
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	text-decoration: underline;
 	font-weight: var(--font-weight--medium);
 }

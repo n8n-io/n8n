@@ -366,11 +366,11 @@ watch(
 	z-index: -1;
 
 	.selected & {
-		background-color: var(--color--foreground);
+		background-color: light-dark(var(--color--neutral-200), var(--color--neutral-800));
 	}
 
 	.container:hover:not(.selected) & {
-		background-color: var(--color--background--light-1);
+		background-color: light-dark(var(--background--subtle), var(--color--neutral-850));
 	}
 
 	.selected:not(:hover).error & {
@@ -492,7 +492,7 @@ watch(
 	flex-shrink: 0;
 	border: none;
 	background: transparent;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	align-items: center;
 	justify-content: center;
 
@@ -517,7 +517,7 @@ watch(
 }
 
 .statusIcon {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	flex-grow: 0;
 	flex-shrink: 0;
 	width: 26px;

@@ -19,11 +19,11 @@ export const generateLinearGradient = (ctx: CanvasRenderingContext2D, height: nu
 export const generateLineChartOptions = (
 	overrides: ChartOptions<'line'> = {},
 ): ChartOptions<'line'> => {
-	const colorTextDark = useCssVar('--color--text--shade-1', document.body);
-	const colorBackgroundLight = useCssVar('--color--background--light-3', document.body);
-	const colorForeGroundBase = useCssVar('--color--foreground', document.body);
+	const colorTextDark = useCssVar('--text-color', document.body);
+	const colorBackgroundLight = useCssVar('--background--surface', document.body);
+	const colorForeGroundBase = useCssVar('--border-color', document.body);
 
-	const colorTextLight = useCssVar('--color--text--tint-1', document.body);
+	const colorTextLight = useCssVar('--text-color--subtler', document.body);
 
 	return merge(
 		{
@@ -107,10 +107,10 @@ export const generateLineChartOptions = (
 export const generateBarChartOptions = (
 	overrides: ChartOptions<'bar'> = {},
 ): ChartOptions<'bar'> => {
-	const colorTextLight = useCssVar('--color--text--tint-1', document.body);
-	const colorTextDark = useCssVar('--color--text--shade-1', document.body);
-	const colorBackgroundLight = useCssVar('--color--background--light-3', document.body);
-	const colorForeGroundBase = useCssVar('--color--foreground', document.body);
+	const colorTextLight = useCssVar('--text-color--subtler', document.body);
+	const colorTextDark = useCssVar('--text-color', document.body);
+	const colorBackgroundLight = useCssVar('--background--surface', document.body);
+	const colorForeGroundBase = useCssVar('--border-color', document.body);
 
 	return merge(
 		{

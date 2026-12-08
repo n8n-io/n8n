@@ -251,6 +251,6 @@ watch(fieldsWithErrors, (fields) => emit('update:valid', fields.length === 0), {
 
 .descriptionLabel {
 	font-size: var(--font-size--2xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 </style>

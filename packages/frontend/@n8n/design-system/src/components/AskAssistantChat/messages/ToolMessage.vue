@@ -72,7 +72,7 @@ const statusColor = computed(() => {
 							<N8nSpinner
 								v-if="message.status === 'running'"
 								type="dots"
-								style="color: var(--color--secondary)"
+								style="color: var(--color--secondary--accent)"
 								size="large"
 							/>
 							<N8nIcon
@@ -120,11 +120,11 @@ const statusColor = computed(() => {
 	}
 
 	&.status-completed {
-		color: var(--color--success);
+		color: var(--color--success--accent);
 	}
 
 	&.status-error {
-		color: var(--color--text--danger);
+		color: var(--color--danger--accent);
 	}
 }
 
@@ -136,15 +136,15 @@ const statusColor = computed(() => {
 .sectionTitle {
 	font-weight: var(--font-weight--medium);
 	font-size: var(--font-size--2xs);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	margin-bottom: var(--spacing--3xs);
 }
 
 .errorContent {
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 	font-size: var(--font-size--2xs);
 	padding: var(--spacing--xs);
-	background-color: var(--color--danger--tint-4);
+	background-color: var(--color--danger--accent--faint);
 	border-radius: var(--radius);
 }
 </style>

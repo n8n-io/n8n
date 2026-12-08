@@ -317,7 +317,7 @@ const isUnavailableRoleItem = (item: SelectOptionBase) =>
 	color: var(--color--primary);
 
 	&:hover {
-		background-color: var(--color--background--light-1);
+		background-color: var(--background--subtle);
 	}
 }
 </style>

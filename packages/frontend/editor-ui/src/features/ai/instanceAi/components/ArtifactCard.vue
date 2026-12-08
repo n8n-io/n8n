@@ -135,7 +135,7 @@ function handleClick(e: MouseEvent) {
 .name {
 	font-size: var(--font-size--md);
 	font-weight: var(--font-weight--regular);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;

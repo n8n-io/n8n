@@ -77,7 +77,7 @@ defineExpose({
 		display: flex;
 		flex-direction: column;
 		justify-content: center;
-		color: var(--color--foreground--shade-1);
+		color: light-dark(var(--color--neutral-250), var(--color--neutral-700));
 	}
 
 	.el-input__inner {

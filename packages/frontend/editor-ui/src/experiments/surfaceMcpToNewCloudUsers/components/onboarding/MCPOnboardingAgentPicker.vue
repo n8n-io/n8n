@@ -75,7 +75,7 @@ function handleSelect(value: MCPOnboardingClient) {
 
 	&:hover:not(.tileActive) {
 		border-color: var(--border-color--strong);
-		box-shadow: var(--shadow--card-hover);
+		box-shadow: var(--shadow--sm);
 		transform: translateY(-1px);
 	}
 
@@ -96,7 +96,7 @@ function handleSelect(value: MCPOnboardingClient) {
 	&:hover {
 		box-shadow:
 			inset 0 0 0 1px var(--color--primary),
-			var(--shadow--card-hover);
+			var(--shadow--sm);
 	}
 
 	.tileLabel {

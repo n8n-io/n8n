@@ -122,8 +122,8 @@ const handleUseTemplate = async () => {
 }
 
 .remainingNodes {
-	color: var(--color--text);
-	border-color: var(--color--background--light-2);
+	color: var(--text-color--subtle);
+	border-color: var(--border-color--subtle);
 }
 
 .description {
@@ -133,7 +133,7 @@ const handleUseTemplate = async () => {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	line-height: var(--line-height--md);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .suggestion {
@@ -141,12 +141,12 @@ const handleUseTemplate = async () => {
 	flex-direction: column;
 	justify-content: space-between;
 	min-width: 200px;
-	background-color: var(--color--background--light-2);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 	cursor: pointer;
 	transition: all 0.2s ease;
 
 	&:hover {
-		background-color: var(--color--background);
+		background-color: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 		transform: translateY(-2px);
 		box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
 	}

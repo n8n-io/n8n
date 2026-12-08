@@ -160,39 +160,39 @@ const emit = defineEmits<{
 	justify-content: center;
 	cursor: pointer;
 	font-size: var(--font-size--sm);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .pill {
 	display: inline-flex;
 	height: 24px;
 	padding: 0 var(--spacing--3xs);
-	border: 1px solid var(--color--foreground--tint-1);
+	border: 1px solid var(--border-color--subtle);
 	border-radius: var(--radius);
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	font-size: var(--font-size--2xs);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	max-width: 50%;
 	align-items: center;
 
 	> *:not(:first-child) {
 		margin-left: var(--spacing--3xs);
 		padding-left: var(--spacing--3xs);
-		border-left: 1px solid var(--color--foreground--tint-1);
+		border-left: 1px solid var(--border-color--subtle);
 	}
 
 	&.pill--preview {
 		/* Cannot use CSS variable inside data URL, so instead switching based on data-theme and media query */
 		--schema-preview--border--dashed: url("data:image/svg+xml,%3csvg width='100%25' height='100%25' xmlns='http://www.w3.org/2000/svg'%3e%3crect width='100%25' height='100%25' viewBox='0 0 400 400' fill='none' rx='4' ry='4' stroke='%230000002A' stroke-width='2' stroke-dasharray='4%2c 4' stroke-dashoffset='0' stroke-linecap='square'/%3e%3c/svg%3e");
 		--schema-preview--border--dashed--dark: url("data:image/svg+xml,%3csvg width='100%25' height='100%25' xmlns='http://www.w3.org/2000/svg'%3e%3crect width='100%25' height='100%25' viewBox='0 0 400 400' fill='none' rx='4' ry='4' stroke='%23FFFFFF2A' stroke-width='2' stroke-dasharray='4%2c 4' stroke-dashoffset='0' stroke-linecap='square'/%3e%3c/svg%3e");
-		color: var(--color--text--tint-1);
-		background-color: var(--color--foreground--tint-1);
+		color: var(--text-color--subtler);
+		background-color: light-dark(var(--color--neutral-150), var(--color--neutral-850));
 		border: none;
 		max-width: calc(100% - var(--spacing--lg));
 		background-image: var(--schema-preview--border--dashed);
 
 		.title {
-			color: var(--color--text--tint-1);
+			color: var(--text-color--subtler);
 		}
 	}
 }
@@ -222,16 +222,16 @@ const emit = defineEmits<{
 }
 
 .draggable .pill:not(.pill--locked):hover {
-	background-color: var(--color--background--light-2);
-	border-color: var(--color--foreground);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
+	border-color: var(--border-color);
 }
 
 .type-icon {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .locked-icon {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	margin-left: var(--spacing--2xs);
 }
 

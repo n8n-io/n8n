@@ -125,7 +125,7 @@ $border: light-dark(
 .card {
 	width: 280px;
 	padding: 0;
-	background: var(--color--background--light-3);
+	background: var(--background--surface);
 	border-radius: var(--radius--lg);
 	border: 1px solid $border;
 	display: flex;
@@ -177,7 +177,7 @@ $border: light-dark(
 .cell {
 	font-size: var(--font-size--2xs);
 	line-height: 13px;
-	color: var(--color--text--base);
+	color: var(--text-color);
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -201,19 +201,19 @@ $border: light-dark(
 .th {
 	font-size: 10px;
 	font-weight: var(--font-weight--medium);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	text-transform: uppercase;
 	letter-spacing: 0.03em;
 }
 
 .tdMuted {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .tdDiscrepancy {
 	display: flex;
 	align-items: center;
-	color: var(--color--warning);
+	color: var(--color--warning--accent);
 }
 
 .checkIcon {

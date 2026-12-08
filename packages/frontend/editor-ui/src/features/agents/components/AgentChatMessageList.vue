@@ -1279,7 +1279,7 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 	align-items: center;
 	gap: var(--spacing--3xs);
 	font-size: var(--font-size--2xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 /* Stretches past the right-aligned user bubble it follows, and stacks the

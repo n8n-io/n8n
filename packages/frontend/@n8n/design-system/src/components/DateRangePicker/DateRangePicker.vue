@@ -132,7 +132,7 @@ const forwarded = useForwardPropsEmits(props, emit);
 
 <style lang="css" module>
 .DateFieldWrapper {
-	border-top: 1px solid var(--color--foreground);
+	border-top: 1px solid var(--border-color);
 	padding: 12px;
 }
 
@@ -141,7 +141,7 @@ const forwarded = useForwardPropsEmits(props, emit);
 }
 
 .DateFieldError {
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 	font-size: var(--font-size--sm);
 	line-height: var(--line-height--xl);
 	margin-top: 5px;
@@ -188,7 +188,7 @@ const forwarded = useForwardPropsEmits(props, emit);
 .CalendarHeadCell {
 	font-size: 0.75rem;
 	line-height: 1rem;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	font-weight: 400;
 }
 
@@ -218,7 +218,7 @@ const forwarded = useForwardPropsEmits(props, emit);
 	font-style: normal;
 	font-weight: 400;
 	line-height: normal;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	border-radius: 4px;
 }
 
@@ -229,12 +229,12 @@ const forwarded = useForwardPropsEmits(props, emit);
 .CalendarCellTrigger:hover:not([data-disabled]):not([data-selection-start='true']):not(
 		[data-selection-end='true']
 	) {
-	background-color: var(--color--foreground--tint-1);
+	background-color: light-dark(var(--color--neutral-150), var(--color--neutral-850));
 }
 
 .CalendarCellTrigger[data-disabled] {
 	cursor: not-allowed;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .CalendarCellTrigger:focus {
@@ -249,7 +249,7 @@ const forwarded = useForwardPropsEmits(props, emit);
 
 .CalendarCellTrigger[data-highlighted],
 .CalendarCellTrigger[data-selected] {
-	background: var(--color--foreground--tint-1);
+	background: light-dark(var(--color--neutral-150), var(--color--neutral-850));
 	border-radius: 0;
 }
 
@@ -285,7 +285,7 @@ const forwarded = useForwardPropsEmits(props, emit);
 .PopoverContent {
 	border-radius: 4px;
 	border: var(--border);
-	background: var(--color--foreground--tint-2);
+	background: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 	box-shadow: 0 6px 16px 0 rgba(68, 28, 23, 0.06);
 	animation-duration: 400ms;
 	animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
@@ -293,7 +293,7 @@ const forwarded = useForwardPropsEmits(props, emit);
 	z-index: 9999;
 }
 .PopoverContent:focus {
-	box-shadow: var(--shadow);
+	box-shadow: var(--shadow--sm);
 }
 .PopoverContent[data-state='open'][data-side='top'] {
 	animation-name: slideDownAndFade;

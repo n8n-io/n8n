@@ -410,9 +410,9 @@ const openCommunityRegisterModal = () => {
 	height: 54px;
 	padding: 0 var(--spacing--sm);
 	margin: 0 0 var(--spacing--xs);
-	background: var(--color--background--light-3);
+	background: var(--background--surface);
 	border-radius: var(--radius--lg);
-	border: 1px solid var(--color--foreground);
+	border: 1px solid var(--border-color);
 	white-space: nowrap;
 
 	.count {
@@ -453,14 +453,14 @@ const openCommunityRegisterModal = () => {
 	max-width: 260px;
 	margin: 0 var(--spacing--md);
 	border-radius: 10px;
-	background: var(--color--background);
+	background: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 }
 
 .chartBar {
 	float: left;
 	height: 100%;
 	max-width: 100%;
-	background: var(--color--secondary);
+	background: var(--color--secondary--accent);
 	border-radius: 10px;
 	transition: width 0.2s $ease-out-expo;
 }

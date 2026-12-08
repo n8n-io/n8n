@@ -309,11 +309,11 @@ function getIssues(index: number): string[] {
 	padding-right: var(--spacing--xs);
 }
 .ghost {
-	background-color: var(--color--background);
+	background-color: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 	opacity: 0.5;
 }
 .dragging {
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	opacity: 0.7;
 }
 .dragging > .combinator {

@@ -136,7 +136,7 @@ const parsed = computed(() => {
 }
 
 .message {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	margin-bottom: var(--spacing--3xs);
 }
 
@@ -146,7 +146,7 @@ const parsed = computed(() => {
 
 .divider {
 	border: none;
-	border-top: 1px solid var(--color--foreground);
+	border-top: 1px solid var(--border-color);
 	margin: var(--spacing--3xs) 0;
 }
 
@@ -160,8 +160,8 @@ const parsed = computed(() => {
 	display: inline-block;
 	padding: var(--spacing--5xs) var(--spacing--3xs);
 	border-radius: var(--radius);
-	background-color: var(--color--foreground);
-	color: var(--color--text--tint-1);
+	background-color: light-dark(var(--color--neutral-200), var(--color--neutral-800));
+	color: var(--text-color--subtler);
 	font-size: var(--font-size--3xs);
 }
 
@@ -191,7 +191,7 @@ const parsed = computed(() => {
 	width: var(--spacing--2xs);
 	height: var(--spacing--2xs);
 	border-radius: 50%;
-	border: var(--border-width) var(--border-style) var(--color--text--tint-2);
+	border: var(--border-width) var(--border-style) var(--text-color--subtler);
 	flex-shrink: 0;
 }
 
@@ -201,7 +201,7 @@ const parsed = computed(() => {
 }
 
 .optionDesc {
-	color: var(--color--text--tint-2);
+	color: var(--text-color--subtler);
 	font-size: var(--font-size--3xs);
 }
 
@@ -217,7 +217,7 @@ const parsed = computed(() => {
 
 .fieldLabel {
 	font-weight: var(--font-weight--medium);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .image {
@@ -229,9 +229,9 @@ const parsed = computed(() => {
 .response {
 	margin-top: var(--spacing--3xs);
 	padding: var(--spacing--4xs) var(--spacing--3xs);
-	background-color: var(--color--success--tint-4);
+	background-color: var(--color--success--accent--faint);
 	border-radius: var(--radius);
-	color: var(--color--success--shade-1);
+	color: var(--color--success--accent--strong);
 	font-size: var(--font-size--3xs);
 }
 </style>

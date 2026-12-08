@@ -13,8 +13,8 @@
 }
 
 #cm-tooltip-container .cm-tooltip-autocomplete {
-	background-color: var(--color--background--light-3) !important;
-	box-shadow: var(--shadow--light);
+	background-color: var(--background--surface) !important;
+	box-shadow: var(--shadow--sm);
 	border: none;
 	border-radius: var(--radius);
 
@@ -44,7 +44,7 @@
 			border-bottom-left-radius: 0;
 			border-top-right-radius: var(--radius);
 			border-bottom-right-radius: var(--radius);
-			background-color: var(--color--background--light-3);
+			background-color: var(--background--surface);
 		}
 
 		&:has(+ .cm-completionInfo) {
@@ -52,7 +52,7 @@
 		}
 
 		li[role='option'] {
-			color: var(--color--text);
+			color: var(--text-color--subtle);
 			display: flex;
 			line-height: var(--line-height--xl);
 			justify-content: space-between;
@@ -75,14 +75,14 @@
 		}
 
 		li .cm-completionDetail {
-			color: var(--color--text--tint-1);
+			color: var(--text-color--subtler);
 			font-size: var(--font-size--3xs);
 			margin-left: 0;
 			font-style: normal;
 		}
 
 		li[aria-selected] {
-			background-color: var(--color--background);
+			background-color: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 			color: var(--autocomplete--item--color--selected);
 		}
 
@@ -90,7 +90,7 @@
 		completion-section {
 			padding: var(--spacing--4xs) var(--spacing--3xs);
 			border-bottom: 1px solid var(--autocomplete--section-header--border-color);
-			background-color: var(--color--background--light-3);
+			background-color: var(--background--surface);
 			position: sticky;
 			top: 0;
 		}
@@ -101,7 +101,7 @@
 
 		.cm-section-title,
 		completion-section {
-			color: var(--color--text--shade-1);
+			color: var(--text-color);
 			font-family: var(--font-family);
 			font-weight: var(--font-weight--medium);
 			font-size: var(--font-size--3xs);
@@ -148,24 +148,24 @@
 	strong.autocomplete-info-arg-name {
 		font-weight: var(--font-weight--regular);
 		text-decoration: underline;
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 	}
 
 	.autocomplete-info-description {
 		padding: 0 var(--spacing--xs);
-		color: var(--color--text);
+		color: var(--text-color--subtle);
 		font-size: var(--font-size--2xs);
 
 		.autocomplete-info-example {
 			border-radius: var(--radius);
 			border: 1px solid var(--autocomplete--infobox--examples--border-color);
-			color: var(--color--text);
+			color: var(--text-color--subtle);
 			margin-top: var(--spacing--xs);
 		}
 
 		code {
 			padding: 0;
-			color: var(--color--text);
+			color: var(--text-color--subtle);
 			font-size: var(--font-size--2xs);
 			font-family: var(--font-family);
 			background-color: transparent;
@@ -177,7 +177,7 @@
 	}
 
 	a {
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 
 		&:hover,
 		&:active {
@@ -187,7 +187,7 @@
 
 	.autocomplete-info-header {
 		padding: 0 var(--spacing--xs);
-		color: var(--color--text);
+		color: var(--text-color--subtle);
 		font-size: var(--font-size--2xs);
 		font-family: var(--font-family--monospace);
 		line-height: var(--line-height--sm);
@@ -198,7 +198,7 @@
 	}
 
 	.autocomplete-info-arg {
-		color: var(--color--text);
+		color: var(--text-color--subtle);
 		font-weight: var(--font-weight--regular);
 		padding: 0;
 		display: inline-block;
@@ -229,17 +229,17 @@
 
 	.autocomplete-info-arg-name {
 		font-size: var(--font-size--2xs);
-		color: var(--color--text);
+		color: var(--text-color--subtle);
 	}
 
 	.autocomplete-info-arg-description {
-		color: var(--color--text);
+		color: var(--text-color--subtle);
 		margin-left: var(--spacing--4xs);
 		font-size: var(--font-size--2xs);
 
 		code {
 			padding: 0;
-			color: var(--color--text);
+			color: var(--text-color--subtle);
 			font-size: var(--font-size--2xs);
 			font-family: var(--font-family);
 			background-color: transparent;
@@ -263,11 +263,11 @@
 	}
 
 	.autocomplete-info-example {
-		color: var(--color--text);
+		color: var(--text-color--subtle);
 	}
 
 	.autocomplete-info-example code {
-		color: var(--color--text);
+		color: var(--text-color--subtle);
 		display: block;
 		padding: var(--spacing--3xs) var(--spacing--2xs);
 		font-size: 0.688rem; // Equals 11px. Add a new token in _tokens.scss if this size is needed elsewhere
@@ -279,7 +279,7 @@
 	}
 
 	.autocomplete-info-example-comment {
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 	}
 
 	.autocomplete-info-example + .autocomplete-info-example {
@@ -291,7 +291,7 @@
 		padding: 0 var(--spacing--xs) var(--spacing--3xs) var(--spacing--xs);
 		border-bottom: 1px solid var(--autocomplete--section-header--border-color);
 		text-transform: uppercase;
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 		font-size: var(--font-size--3xs);
 		font-weight: var(--font-weight--medium);
 	}
@@ -322,9 +322,9 @@
 }
 
 #cm-tooltip-container .cm-tooltip.cm-completionInfo {
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	border: var(--border);
-	box-shadow: var(--shadow--light);
+	box-shadow: var(--shadow--sm);
 	clip-path: inset(-12px -12px -12px 0); // Clip box-shadow on the left
 	border-left: none;
 	border-bottom-right-radius: var(--radius);
@@ -369,7 +369,7 @@
 #cm-tooltip-container .cm-tooltip-hover {
 	background-color: var(--autocomplete--infobox--color--background);
 	border: var(--border);
-	box-shadow: var(--shadow--light);
+	box-shadow: var(--shadow--sm);
 	border-radius: var(--radius);
 	line-height: var(--line-height--lg);
 	padding: 0;

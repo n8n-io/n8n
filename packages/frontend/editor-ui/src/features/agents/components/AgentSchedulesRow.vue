@@ -208,7 +208,7 @@ defineExpose({ openAddSchedule });
 }
 
 .error {
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 }
 
 @media (max-width: 768px) {

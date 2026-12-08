@@ -53,13 +53,13 @@ const i18n = useI18n();
 .ask-mode-coachmark {
 	width: 289px;
 	padding: var(--spacing--xs);
-	background: var(--color--background--shade-2);
-	color: var(--color--foreground--tint-2);
+	background: light-dark(var(--color--neutral-950), var(--color--neutral-150));
+	color: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 
 	// Style the popover arrow to match the dark background
 	svg {
-		fill: var(--color--background--shade-2);
-		stroke: var(--color--background--shade-2);
+		fill: light-dark(var(--color--neutral-950), var(--color--neutral-150));
+		stroke: light-dark(var(--color--neutral-950), var(--color--neutral-150));
 	}
 
 	&__header {
@@ -89,7 +89,7 @@ const i18n = useI18n();
 		background-color: var(--color--primary);
 
 		&:hover {
-			background-color: var(--color--primary--shade-1);
+			background-color: var(--color--primary);
 		}
 	}
 }

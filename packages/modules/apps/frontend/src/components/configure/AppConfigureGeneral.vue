@@ -223,7 +223,7 @@ watch(
 }
 
 .field .invalid {
-	--input--border-color: var(--color--danger);
+	--input--border-color: var(--color--danger--accent);
 }
 
 .input {
@@ -281,6 +281,6 @@ watch(
 
 .error {
 	font-size: var(--font-size--2xs);
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 }
 </style>

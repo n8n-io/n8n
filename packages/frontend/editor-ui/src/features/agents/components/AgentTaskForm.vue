@@ -646,15 +646,15 @@ defineExpose({ save, remove, previewObjective, saving, deleting, visibleNameErro
 
 .infoIcon {
 	display: inline-flex;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	cursor: help;
 }
 
 .help {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .error {
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 }
 </style>

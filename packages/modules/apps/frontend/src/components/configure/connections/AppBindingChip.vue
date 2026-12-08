@@ -80,9 +80,9 @@ const menuItems = computed<Array<ContextMenuNode<'remove'>>>(() => [
 
 /* Two classes so the warning border wins over the outline variant's own border. */
 .chip.warning {
-	--button--border--shadow: 0 0 0 1px var(--color--warning);
-	--button--border--shadow--hover: 0 0 0 1px var(--color--warning);
-	--button--border--shadow--active: 0 0 0 1px var(--color--warning);
+	--button--border--shadow: 0 0 0 1px var(--color--warning--accent);
+	--button--border--shadow--hover: 0 0 0 1px var(--color--warning--accent);
+	--button--border--shadow--active: 0 0 0 1px var(--color--warning--accent);
 }
 
 .icon {
@@ -99,6 +99,6 @@ const menuItems = computed<Array<ContextMenuNode<'remove'>>>(() => [
 
 .warningIcon {
 	flex-shrink: 0;
-	color: var(--color--warning);
+	color: var(--color--warning--accent);
 }
 </style>

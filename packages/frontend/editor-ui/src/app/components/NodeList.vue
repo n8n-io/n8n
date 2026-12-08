@@ -75,12 +75,12 @@ const countNodesToBeSliced = (nodes: ITemplatesNode[]): number => {
 	display: flex;
 	justify-content: center;
 	align-items: center;
-	background: var(--color--background--light-2);
-	border: 1px var(--color--foreground) solid;
+	background: light-dark(var(--color--neutral-50), var(--color--neutral-950));
+	border: 1px var(--border-color) solid;
 	border-radius: var(--radius);
 	font-size: 10px;
 	font-weight: var(--font-weight--medium);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 .buttonSm {
 	margin-left: var(--spacing--2xs);

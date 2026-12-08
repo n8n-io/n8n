@@ -601,7 +601,7 @@ const onCheckboxChange = (index: number) => {
 	// shifts wrap points and note heights must stay stable (ADO-5800).
 	// Links inside headings keep the heading style, like the shared skin.
 	a:not(:where(h1, h2, h3, h4, h5, h6) *):not(:where(:global(.not-prose), :global(.not-prose) *)) {
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 		text-decoration: underline;
 		text-underline-offset: 3px;
 		text-decoration-thickness: 1px;

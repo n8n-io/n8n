@@ -144,7 +144,7 @@ const diffs = computed(() => {
 <style lang="scss" module>
 .container {
 	border: var(--border);
-	background-color: var(--color--foreground--tint-2);
+	background-color: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 	border-radius: var(--radius);
 }
 
@@ -171,7 +171,7 @@ const diffs = computed(() => {
 	border-top: var(--border);
 	border-bottom: var(--border);
 	max-height: 218px; // 12 lines
-	background-color: var(--color--background);
+	background-color: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 	font-family: var(--font-family--monospace);
 }
 
@@ -204,7 +204,7 @@ const diffs = computed(() => {
 }
 
 .normal {
-	background-color: var(--color--background);
+	background-color: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 }
 
 .indicator {
@@ -225,7 +225,7 @@ const diffs = computed(() => {
 }
 
 .infoText {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	font-size: var(--font-size--xs);
 	margin-left: var(--spacing--4xs);
 }

@@ -92,7 +92,7 @@ const title = computed(() =>
 	border-radius: var(--radius--lg);
 	margin: var(--spacing--2xs) 0;
 	overflow: hidden;
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	max-width: 90%;
 }
 
@@ -106,7 +106,7 @@ const title = computed(() =>
 
 .headerIcon {
 	flex-shrink: 0;
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 }
 
 .title {
@@ -127,11 +127,11 @@ const title = computed(() =>
 	border: none;
 	background: transparent;
 	cursor: pointer;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	text-align: left;
 
 	&:hover {
-		color: var(--color--text);
+		color: var(--text-color--subtle);
 	}
 }
 
@@ -141,8 +141,11 @@ const title = computed(() =>
 	font-family: monospace;
 	font-size: var(--font-size--sm);
 	line-height: var(--line-height--lg);
-	color: var(--color--text);
-	background: light-dark(var(--color--background), var(--color--neutral-850));
+	color: var(--text-color--subtle);
+	background: light-dark(
+		light-dark(var(--color--neutral-125), var(--color--neutral-700)),
+		var(--color--neutral-850)
+	);
 	border: var(--border);
 	border-radius: var(--radius);
 	white-space: pre-wrap;

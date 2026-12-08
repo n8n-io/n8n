@@ -185,7 +185,7 @@ defineExpose({ forceFocus, forceCancel });
 	&[data-focused],
 	&:hover {
 		&::after {
-			border: 1px solid var(--color--foreground);
+			border: 1px solid var(--border-color);
 			opacity: 1;
 		}
 	}
@@ -193,7 +193,7 @@ defineExpose({ forceFocus, forceCancel });
 	&[data-focused] {
 		cursor: text;
 		&::after {
-			border: 1px solid var(--color--secondary);
+			border: 1px solid var(--color--secondary--accent);
 		}
 	}
 }

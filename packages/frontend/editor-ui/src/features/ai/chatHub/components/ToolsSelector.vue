@@ -351,9 +351,9 @@ onMounted(async () => {
 
 .icon {
 	padding: var(--spacing--4xs);
-	background-color: var(--color--background--light-2);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 	border-radius: 50%;
-	outline: 2px var(--color--background--light-3) solid;
+	outline: 2px var(--background--surface) solid;
 }
 
 .iconOverlap {
@@ -369,7 +369,7 @@ onMounted(async () => {
 	width: 20px;
 	height: 20px;
 	font-size: var(--font-size--3xs);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	box-sizing: border-box;
 }
 

@@ -197,7 +197,7 @@ watch(
 	--input--color--background: transparent;
 
 	.ioSearchIcon {
-		color: var(--color--foreground--shade-2);
+		color: light-dark(var(--color--neutral-500), var(--color--neutral-400));
 		cursor: pointer;
 		vertical-align: middle;
 	}
@@ -210,8 +210,8 @@ watch(
 
 .ioSearchOpened {
 	--input--border-color: var(--border-color);
-	--input--border-color--focus: var(--color--secondary);
-	--input--color--background: var(--color--foreground--tint-2);
+	--input--border-color--focus: var(--color--secondary--accent);
+	--input--color--background: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 
 	.ioSearchIcon {
 		cursor: default;

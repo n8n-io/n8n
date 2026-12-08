@@ -145,7 +145,7 @@ watch(
 	padding: var(--spacing--xs);
 	font-family: var(--font-family);
 	font-size: var(--font-size--sm);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--2xs);

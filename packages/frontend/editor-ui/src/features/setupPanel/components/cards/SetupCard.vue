@@ -210,7 +210,7 @@ defineExpose({ markInteracted });
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--xs);
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	border: var(--border);
 	border-radius: var(--radius);
 
@@ -256,7 +256,7 @@ defineExpose({ markInteracted });
 }
 
 .complete-icon {
-	color: var(--color--success);
+	color: var(--color--success--accent);
 
 	.header & {
 		display: flex;
@@ -266,7 +266,7 @@ defineExpose({ markInteracted });
 }
 
 .loading-icon {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	display: flex;
 	justify-content: center;
 	width: var(--spacing--sm);
@@ -291,7 +291,7 @@ defineExpose({ markInteracted });
 	}
 
 	.card-title {
-		color: var(--color--text);
+		color: var(--text-color--subtle);
 		overflow: hidden;
 		white-space: nowrap;
 		text-overflow: ellipsis;
@@ -299,12 +299,12 @@ defineExpose({ markInteracted });
 	}
 
 	&:hover .card-title {
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 	}
 }
 
 .card.completed {
-	border-color: var(--color--success);
+	border-color: var(--color--success--accent);
 
 	.footer {
 		justify-content: space-between;

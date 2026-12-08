@@ -172,7 +172,7 @@ const features: Feature[] = [
 }
 
 .featureIcon {
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	margin-bottom: var(--spacing--2xs);
 }
 

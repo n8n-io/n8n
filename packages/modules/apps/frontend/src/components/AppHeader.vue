@@ -299,6 +299,6 @@ watch(
 	width: var(--spacing--2xs);
 	height: var(--spacing--2xs);
 	border-radius: var(--radius--full);
-	background-color: var(--color--warning);
+	background-color: var(--color--warning--accent);
 }
 </style>

@@ -42,7 +42,7 @@ async function handleCopy() {
 .button {
 	& g,
 	& path {
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 		stroke-width: 2.5;
 	}
 }

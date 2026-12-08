@@ -117,13 +117,13 @@ defineEmits<{
 	border: none;
 	padding: var(--spacing--3xs);
 	margin: calc(-1 * var(--spacing--3xs));
-	border-radius: var(--border-radius--base);
-	color: var(--color--text--tint-1);
+	border-radius: var(--radius);
+	color: var(--text-color--subtler);
 	cursor: pointer;
 
 	&:hover,
 	&:focus-visible {
-		color: var(--color--danger);
+		color: var(--color--danger--accent);
 		background-color: var(--background--subtle);
 	}
 

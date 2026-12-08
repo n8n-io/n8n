@@ -262,7 +262,7 @@ const toggleLabel = computed(() =>
 	align-items: center;
 	justify-content: center;
 	padding: var(--spacing--3xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 
 	&:focus-visible {
 		outline: var(--focus--border-width) solid var(--focus--border-color);
@@ -296,7 +296,7 @@ const toggleLabel = computed(() =>
 .verifiedIcon {
 	flex-shrink: 0;
 	vertical-align: middle;
-	color: var(--color--success);
+	color: var(--color--success--accent);
 }
 
 .name {

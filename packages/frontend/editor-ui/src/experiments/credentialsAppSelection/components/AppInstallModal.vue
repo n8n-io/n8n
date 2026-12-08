@@ -325,7 +325,7 @@ watch(
 	display: inline-flex;
 	flex-shrink: 0;
 	margin-left: var(--spacing--3xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	width: 16px;
 }
 
@@ -336,7 +336,7 @@ watch(
 
 .separator {
 	height: var(--border-width);
-	background: var(--color--foreground);
+	background: var(--border-color);
 	margin-bottom: var(--spacing--lg);
 }
 
@@ -355,7 +355,7 @@ watch(
 }
 
 .infoIcon {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	font-size: var(--font-size--sm);
 	width: 16px;
 }

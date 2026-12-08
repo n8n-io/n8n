@@ -356,7 +356,7 @@ defineExpose({
 
 .overflowText {
 	font-size: var(--font-size--2xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	padding: var(--spacing--4xs) 0;
 }
 
@@ -415,23 +415,29 @@ defineExpose({
 	gap: var(--spacing--4xs);
 	height: 24px;
 	padding: 0 var(--spacing--2xs);
-	background-color: var(--color--background--light-3);
-	border: 1px dashed light-dark(var(--color--foreground--shade-2), var(--color--foreground));
+	background-color: var(--background--surface);
+	border: 1px dashed light-dark(var(--border-color--stronger), var(--border-color));
 	border-radius: var(--radius);
 	font-size: var(--font-size--2xs);
 	font-weight: var(--font-weight--regular);
 	font-style: italic;
-	color: light-dark(var(--color--foreground--shade-2), var(--color--text--tint-1));
+	color: light-dark(
+		light-dark(var(--color--neutral-500), var(--color--neutral-400)),
+		var(--text-color--subtler)
+	);
 	cursor: pointer;
 	white-space: nowrap;
 
 	&:hover {
-		background-color: var(--color--background--light-1);
+		background-color: var(--background--subtle);
 	}
 }
 
 .bundledUnconfirmedIcon {
-	color: light-dark(var(--color--foreground--shade-2), var(--color--text--tint-1));
+	color: light-dark(
+		light-dark(var(--color--neutral-500), var(--color--neutral-400)),
+		var(--text-color--subtler)
+	);
 }
 
 .expandedNodeList {
@@ -447,10 +453,10 @@ defineExpose({
 	padding: var(--spacing--4xs) var(--spacing--2xs);
 	border-radius: var(--radius);
 	font-size: var(--font-size--2xs);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 
 	&:hover {
-		background-color: var(--color--foreground--tint-2);
+		background-color: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 	}
 }
 
@@ -472,10 +478,10 @@ defineExpose({
 	background: none;
 	border: none;
 	cursor: pointer;
-	color: var(--color--text--tint-2);
+	color: var(--text-color--subtler);
 
 	&:hover {
-		color: var(--color--text);
+		color: var(--text-color--subtle);
 	}
 }
 </style>

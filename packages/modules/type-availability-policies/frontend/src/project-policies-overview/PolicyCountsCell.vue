@@ -35,6 +35,6 @@ const i18n = useI18n();
 
 .dot {
 	margin-inline: var(--spacing--4xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 </style>

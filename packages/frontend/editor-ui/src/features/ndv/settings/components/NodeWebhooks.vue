@@ -249,7 +249,7 @@ watch(
 .webhooks {
 	padding-bottom: var(--spacing--xs);
 	margin: var(--spacing--xs) 0;
-	border-bottom: 1px solid var(--color--text--tint-2);
+	border-bottom: var(--border);
 
 	.headline {
 		color: $color-primary;
@@ -263,14 +263,14 @@ watch(
 }
 
 .http-method {
-	background-color: var(--color--foreground--shade-2);
+	background-color: light-dark(var(--color--neutral-500), var(--color--neutral-400));
 	padding: 0 var(--spacing--4xs);
 	line-height: var(--height--3xs);
 	text-align: center;
 	border-radius: var(--radius--4xs);
 	font-size: var(--font-size--2xs);
 	font-weight: var(--font-weight--medium);
-	color: var(--color--foreground--tint-2);
+	color: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 }
 
 .minimize-icon {
@@ -320,7 +320,7 @@ watch(
 	white-space: normal;
 	overflow: visible;
 	text-overflow: initial;
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	text-align: left;
 	direction: ltr;
 	word-break: break-all;
@@ -333,7 +333,7 @@ watch(
 	padding: var(--spacing--4xs) var(--spacing--2xs);
 	line-height: 1.5;
 	margin-top: var(--spacing--xs);
-	background-color: var(--color--foreground--tint-2);
+	background-color: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 	border-radius: var(--radius--3xs);
 }
 </style>

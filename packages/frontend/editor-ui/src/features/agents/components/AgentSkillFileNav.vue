@@ -363,7 +363,7 @@ function testIdForPath(path: string) {
 	width: 240px;
 	box-sizing: border-box;
 	flex-shrink: 0;
-	border-right: var(--border-width) var(--border-style) var(--color--foreground);
+	border-right: var(--border-width) var(--border-style) var(--border-color);
 	padding: var(--spacing--sm);
 	display: flex;
 	flex-direction: column;
@@ -393,7 +393,7 @@ function testIdForPath(path: string) {
 	border: none;
 	background: transparent;
 	border-radius: var(--border-radius-base);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	padding: var(--spacing--2xs);
 	text-align: left;
 	cursor: pointer;
@@ -497,7 +497,7 @@ function testIdForPath(path: string) {
 }
 
 .invalidIcon {
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 }
 
 /* A translucent overlay, so the selected file stands out on a grey or a white list. A hover
@@ -520,7 +520,7 @@ function testIdForPath(path: string) {
 		width: 100%;
 		max-height: calc(var(--height--5xl) * 2);
 		border-right: 0;
-		border-bottom: var(--border-width) var(--border-style) var(--color--foreground);
+		border-bottom: var(--border-width) var(--border-style) var(--border-color);
 		overflow-y: auto;
 	}
 }

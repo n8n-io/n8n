@@ -380,7 +380,7 @@ function onOpenAutoFocus(event: Event) {
 .editIcon {
 	flex-shrink: 0;
 	opacity: 0;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	transition: opacity var(--duration--snappy) ease;
 }
 

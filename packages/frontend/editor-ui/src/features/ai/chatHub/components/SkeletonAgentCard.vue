@@ -23,7 +23,7 @@ withDefaults(defineProps<{ showActionButton?: boolean }>(), { showActionButton: 
 	align-items: center;
 	gap: var(--spacing--sm);
 	padding: var(--spacing--sm);
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	border: var(--border);
 	border-radius: var(--radius--lg);
 }
@@ -33,7 +33,7 @@ withDefaults(defineProps<{ showActionButton?: boolean }>(), { showActionButton: 
 	--animation--skeleton-pulse--opacity-start: 0.6;
 	--animation--skeleton-pulse--opacity-end: 0.3;
 
-	background: var(--color--foreground);
+	background: light-dark(var(--color--neutral-200), var(--color--neutral-800));
 	@include motion.skeleton-pulse;
 	border-radius: var(--radius--sm);
 }
@@ -47,7 +47,7 @@ withDefaults(defineProps<{ showActionButton?: boolean }>(), { showActionButton: 
 	height: var(--skeleton-agent-card-avatar-size, var(--spacing--lg));
 	border-radius: 50%;
 	flex-shrink: 0;
-	background: var(--color--foreground);
+	background: light-dark(var(--color--neutral-200), var(--color--neutral-800));
 	@include motion.skeleton-pulse;
 }
 

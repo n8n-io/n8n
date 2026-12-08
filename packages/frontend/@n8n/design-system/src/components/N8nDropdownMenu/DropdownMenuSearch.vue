@@ -80,7 +80,7 @@ defineExpose({ focus, inputRef });
 .search-prefix {
 	display: flex;
 	align-items: center;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	flex-shrink: 0;
 }
 
@@ -98,12 +98,12 @@ defineExpose({ focus, inputRef });
 	outline: none;
 	font-family: inherit;
 	font-size: var(--font-size--sm);
-	color: var(--color--text--base);
+	color: var(--text-color);
 	padding: 0 var(--spacing--3xs);
 	height: var(--height--sm);
 
 	&::placeholder {
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 	}
 }
 </style>

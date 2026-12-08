@@ -171,9 +171,9 @@ const nodeTypeForIcon = computed((): SimplifiedNodeType | null => {
 	justify-content: flex-start;
 	padding: var(--spacing--xs);
 	padding-top: var(--spacing--sm);
-	border: 2px solid var(--color--foreground);
+	border: 2px solid var(--border-color);
 	border-radius: var(--radius--lg);
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	width: 140px;
 	height: 110px;
 	transition: all 0.2s ease;
@@ -186,7 +186,7 @@ const nodeTypeForIcon = computed((): SimplifiedNodeType | null => {
 		&:hover,
 		&:focus-visible {
 			border-color: var(--color--primary);
-			background-color: var(--color--background--light-2);
+			background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 			transform: translateY(-2px);
 			box-shadow: 0 8px 25px rgba(0, 0, 0, 0.1);
 			outline: none;
@@ -194,13 +194,13 @@ const nodeTypeForIcon = computed((): SimplifiedNodeType | null => {
 	}
 
 	&.connected {
-		border: 2px solid var(--color--success);
+		border: 2px solid var(--color--success--accent);
 		cursor: pointer;
 
 		&:hover,
 		&:focus-visible {
 			border-color: var(--color--primary);
-			background-color: var(--color--background--light-2);
+			background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 			transform: translateY(-2px);
 			box-shadow: 0 8px 25px rgba(0, 0, 0, 0.1);
 			outline: none;
@@ -208,13 +208,13 @@ const nodeTypeForIcon = computed((): SimplifiedNodeType | null => {
 	}
 
 	&.warning {
-		border: 2px solid var(--color--warning);
+		border: 2px solid var(--color--warning--accent);
 		cursor: pointer;
 
 		&:hover,
 		&:focus-visible {
 			border-color: var(--color--primary);
-			background-color: var(--color--background--light-2);
+			background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 			transform: translateY(-2px);
 			box-shadow: 0 8px 25px rgba(0, 0, 0, 0.1);
 			outline: none;
@@ -222,11 +222,11 @@ const nodeTypeForIcon = computed((): SimplifiedNodeType | null => {
 	}
 
 	&.error {
-		border-color: var(--color--danger);
+		border-color: var(--color--danger--accent);
 
 		&:hover,
 		&:focus-visible {
-			background-color: var(--color--danger--tint-4);
+			background-color: var(--color--danger--accent--faint);
 			transform: translateY(-2px);
 			box-shadow: 0 8px 25px rgba(0, 0, 0, 0.1);
 		}
@@ -235,7 +235,7 @@ const nodeTypeForIcon = computed((): SimplifiedNodeType | null => {
 	&.loading {
 		cursor: wait;
 		border-color: var(--color--primary);
-		background-color: var(--color--background--light-2);
+		background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 	}
 
 	&.skeleton {
@@ -251,7 +251,7 @@ const nodeTypeForIcon = computed((): SimplifiedNodeType | null => {
 	width: 32px;
 	height: 32px;
 	border-radius: var(--radius);
-	background: var(--color--foreground);
+	background: light-dark(var(--color--neutral-200), var(--color--neutral-800));
 	@include motion.skeleton-pulse;
 }
 
@@ -263,7 +263,7 @@ const nodeTypeForIcon = computed((): SimplifiedNodeType | null => {
 	width: 80px;
 	height: 14px;
 	border-radius: var(--radius--sm);
-	background: var(--color--foreground);
+	background: light-dark(var(--color--neutral-200), var(--color--neutral-800));
 	@include motion.skeleton-pulse;
 }
 
@@ -297,7 +297,7 @@ const nodeTypeForIcon = computed((): SimplifiedNodeType | null => {
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	background: var(--color--success);
+	background: var(--color--success--accent);
 	border-radius: 50%;
 }
 
@@ -316,7 +316,7 @@ const nodeTypeForIcon = computed((): SimplifiedNodeType | null => {
 	justify-content: center;
 
 	.badgeIcon {
-		color: var(--color--warning);
+		color: var(--color--warning--accent);
 		font-size: 16px;
 	}
 }
@@ -351,12 +351,12 @@ const nodeTypeForIcon = computed((): SimplifiedNodeType | null => {
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	background: var(--color--foreground);
+	background: light-dark(var(--color--neutral-200), var(--color--neutral-800));
 	border-radius: 50%;
 }
 
 .installBadgeIcon {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	font-size: 10px;
 }
 </style>

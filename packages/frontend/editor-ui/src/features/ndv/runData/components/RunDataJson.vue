@@ -284,7 +284,7 @@ const getListItemName = (path: string) => {
 .vjs-key,
 .vjs-value {
 	> span {
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 		line-height: 1.7;
 		border-radius: var(--radius);
 	}

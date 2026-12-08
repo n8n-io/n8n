@@ -106,7 +106,7 @@ onBeforeUnmount(() => {
 	width: fit-content;
 	max-width: min(560px, 100%);
 	padding: var(--spacing--sm) var(--spacing--md);
-	background: var(--color--background--light-3);
+	background: var(--background--surface);
 	border-radius: var(--radius--3xs) var(--radius--xl) var(--radius--xl) var(--radius--xl);
 }
 
@@ -115,7 +115,7 @@ onBeforeUnmount(() => {
 	--animation--fade-in-up--translate: var(--spacing--5xs);
 
 	margin: 0;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	line-height: var(--line-height--xl);
 	white-space: pre-wrap;
 
@@ -134,7 +134,7 @@ onBeforeUnmount(() => {
 	width: var(--spacing--4xs);
 	height: var(--spacing--4xs);
 	border-radius: var(--radius--full);
-	background: var(--color--text--tint-1);
+	background: var(--text-color--subtler);
 	animation: typing-dot var(--duration--slow) ease-in-out infinite;
 
 	&:nth-child(2) {

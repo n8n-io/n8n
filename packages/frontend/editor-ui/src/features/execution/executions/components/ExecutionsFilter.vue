@@ -526,7 +526,7 @@ onBeforeMount(() => {
 		display: inline-block;
 		font-size: var(--font-size--2xs);
 		margin: var(--spacing--sm) 0 var(--spacing--3xs);
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 	}
 }
 
@@ -559,7 +559,7 @@ onBeforeMount(() => {
 
 .dates {
 	display: flex;
-	border: 1px solid var(--color--foreground);
+	border: 1px solid var(--border-color);
 	border-radius: var(--radius);
 	white-space: nowrap;
 	align-items: center;
@@ -576,7 +576,7 @@ onBeforeMount(() => {
 }
 
 .tooltipIcon {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .filterButton {
@@ -606,7 +606,7 @@ onBeforeMount(() => {
 	}
 
 	.el-input__prefix {
-		color: var(--color--foreground--shade-1);
+		color: light-dark(var(--color--neutral-250), var(--color--neutral-700));
 	}
 
 	&:last-of-type {
@@ -629,7 +629,7 @@ onBeforeMount(() => {
 		margin-right: 3px;
 		border-left-width: 6px;
 		border-top-width: 0;
-		border-bottom-color: var(--border-color--light);
+		border-bottom-color: var(--border-color--subtle);
 		border-right-color: transparent;
 
 		&::after {
@@ -639,7 +639,7 @@ onBeforeMount(() => {
 			margin-left: -6px;
 			border-left-width: 6px;
 			border-top-width: 0;
-			border-bottom-color: var(--color--foreground--tint-2);
+			border-bottom-color: var(--border-color--subtle);
 			border-right-color: transparent;
 		}
 	}

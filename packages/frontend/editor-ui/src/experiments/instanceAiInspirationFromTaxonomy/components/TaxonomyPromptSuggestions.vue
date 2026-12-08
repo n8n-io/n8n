@@ -197,7 +197,7 @@ function handleSuggestionClick(suggestion: TaxonomyDisplaySuggestion) {
 	padding: var(--spacing--2xs) var(--spacing--sm);
 	border: var(--border);
 	border-radius: var(--radius--lg);
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	color: var(--text-color);
 	text-align: left;
 	cursor: pointer;
@@ -252,7 +252,7 @@ function handleSuggestionClick(suggestion: TaxonomyDisplaySuggestion) {
 	width: var(--spacing--lg);
 	height: var(--spacing--lg);
 	border-radius: var(--radius--sm);
-	background-color: var(--color--foreground);
-	color: var(--color--text);
+	background-color: light-dark(var(--color--neutral-200), var(--color--neutral-800));
+	color: var(--text-color--subtle);
 }
 </style>

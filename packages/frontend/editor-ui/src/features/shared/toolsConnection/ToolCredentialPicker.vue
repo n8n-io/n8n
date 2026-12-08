@@ -395,11 +395,11 @@ function editCredential(credentialId: string) {
 }
 
 .statusIconConnected {
-	color: var(--color--success);
+	color: var(--color--success--accent);
 }
 
 .statusIconDisconnected {
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 }
 
 .searchWrapper {
@@ -430,12 +430,12 @@ function editCredential(credentialId: string) {
 	transition: background-color 80ms ease;
 
 	&:hover {
-		background: var(--color--background--light-1);
+		background: var(--background--subtle);
 
 		.rowEdit {
 			opacity: 1;
 			pointer-events: auto;
-			color: var(--color--text);
+			color: var(--text-color--subtle);
 		}
 	}
 }
@@ -459,7 +459,7 @@ function editCredential(credentialId: string) {
 }
 
 .authLabel {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	font-size: var(--font-size--3xs);
 }
 
@@ -475,7 +475,7 @@ function editCredential(credentialId: string) {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .rowEdit {
@@ -487,7 +487,7 @@ function editCredential(credentialId: string) {
 	opacity: 0;
 	background: none;
 	pointer-events: none;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	cursor: pointer;
 }
 
@@ -502,19 +502,19 @@ function editCredential(credentialId: string) {
 	gap: var(--spacing--3xs);
 	width: 100%;
 	padding: var(--spacing--xs);
-	border-top: 1px solid var(--color--foreground);
+	border-top: 1px solid var(--border-color);
 	background: none;
 	border-left: 0;
 	border-right: 0;
 	border-bottom: 0;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	border-bottom-left-radius: var(--radius--2xs);
 	border-bottom-right-radius: var(--radius--2xs);
 	cursor: pointer;
 	text-align: left;
 
 	&:hover {
-		background: var(--color--background--light-1);
+		background: var(--background--subtle);
 	}
 }
 </style>

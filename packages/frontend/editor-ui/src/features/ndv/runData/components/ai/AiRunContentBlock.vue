@@ -159,7 +159,7 @@ watch(
 <style lang="scss" module>
 .block {
 	padding: var(--spacing--sm) 0 var(--spacing--2xs) var(--spacing--2xs);
-	border: 1px solid var(--color--foreground--tint-1);
+	border: 1px solid var(--border-color--subtle);
 	margin-top: var(--spacing--sm);
 	border-radius: var(--radius);
 }
@@ -200,7 +200,7 @@ watch(
 
 .blockTitle {
 	font-size: var(--font-size--sm);
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 	margin: 0;
 	padding-bottom: var(--spacing--4xs);
 }
@@ -209,7 +209,7 @@ watch(
 	border: none;
 	background: none;
 	padding: 0;
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	margin-top: calc(-1 * var(--spacing--3xs));
 }
 

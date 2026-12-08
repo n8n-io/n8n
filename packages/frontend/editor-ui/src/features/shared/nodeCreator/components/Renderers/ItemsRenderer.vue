@@ -292,7 +292,7 @@ watch(
 			top: 0;
 			margin: auto;
 			bottom: 0;
-			border-top: 1px solid var(--color--foreground);
+			border-top: 1px solid var(--border-color);
 		}
 	}
 }
@@ -311,7 +311,7 @@ watch(
 			top: 0;
 			margin: auto;
 			bottom: 0;
-			border-bottom: 1px solid var(--color--foreground);
+			border-bottom: 1px solid var(--border-color);
 		}
 	}
 }

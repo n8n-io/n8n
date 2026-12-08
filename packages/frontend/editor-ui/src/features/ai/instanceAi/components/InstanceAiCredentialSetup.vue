@@ -846,7 +846,7 @@ async function handleSetupAutomatically() {
 	border: 0;
 	padding: 0;
 	border-radius: var(--radius--lg);
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	box-shadow: var(--shadow--sm), var(--shadow--outline);
 }
 
@@ -918,14 +918,14 @@ async function handleSetupAutomatically() {
 	align-items: center;
 	gap: var(--spacing--4xs);
 	font-size: var(--font-size--2xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .successIcon {
-	color: var(--color--success);
+	color: var(--color--success--accent);
 }
 
 .skippedIcon {
-	color: var(--color--text--tint-2);
+	color: var(--text-color--subtler);
 }
 </style>

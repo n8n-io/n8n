@@ -90,7 +90,7 @@ function goBack(): void {
 .divider {
 	width: var(--border-width);
 	height: var(--spacing--sm);
-	background-color: var(--color--foreground);
+	background-color: light-dark(var(--color--neutral-200), var(--color--neutral-800));
 }
 
 .content {

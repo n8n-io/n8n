@@ -760,8 +760,8 @@ async function onInstanceAiHandoffClick() {
 	&__header {
 		margin: 0 auto var(--spacing--sm) auto;
 		padding-bottom: var(--spacing--3xs);
-		background-color: var(--color--background--light-3);
-		border: 1px solid var(--color--foreground);
+		background-color: var(--background--surface);
+		border: 1px solid var(--border-color);
 		border-radius: var(--radius--lg);
 
 		.node-error-view_compact & {
@@ -772,12 +772,12 @@ async function onInstanceAiHandoffClick() {
 
 	&__header-title {
 		padding: var(--spacing--2xs) var(--spacing--sm);
-		border-bottom: 1px solid var(--color--danger--tint-3);
+		border-bottom: 1px solid var(--color--danger--accent--subtlest);
 		font-size: var(--font-size--3xs);
 		font-weight: var(--font-weight--medium);
-		background-color: var(--color--danger--tint-4);
+		background-color: var(--color--danger--accent--faint);
 		border-radius: var(--radius--lg) var(--radius--lg) 0 0;
-		color: var(--color--danger);
+		color: var(--color--danger--accent);
 
 		.node-error-view_compact & {
 			border-radius: var(--radius);
@@ -790,7 +790,7 @@ async function onInstanceAiHandoffClick() {
 		align-items: center;
 		gap: var(--spacing--xs);
 		padding: var(--spacing--xs) var(--spacing--sm) var(--spacing--3xs) var(--spacing--sm);
-		color: var(--color--danger);
+		color: var(--color--danger--accent);
 		font-weight: var(--font-weight--medium);
 		font-size: var(--font-size--sm);
 	}
@@ -807,8 +807,8 @@ async function onInstanceAiHandoffClick() {
 
 		code {
 			font-size: var(--font-size--xs);
-			color: var(--color--text);
-			background: var(--color--background);
+			color: var(--text-color--subtle);
+			background: light-dark(var(--color--neutral-125), var(--color--neutral-700));
 			padding: var(--spacing--5xs);
 			border-radius: var(--radius);
 		}
@@ -841,7 +841,7 @@ async function onInstanceAiHandoffClick() {
 			padding: var(--spacing--sm);
 			width: 100%;
 			overflow: auto;
-			background: var(--color--background--light-2);
+			background: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 
 			code {
 				font-size: var(--font-size--sm);
@@ -854,7 +854,7 @@ async function onInstanceAiHandoffClick() {
 		align-items: center;
 		margin-top: var(--spacing--sm);
 		padding-top: var(--spacing--3xs);
-		border-top: 1px solid var(--color--foreground);
+		border-top: 1px solid var(--border-color);
 	}
 
 	&__feedback-button {
@@ -872,7 +872,7 @@ async function onInstanceAiHandoffClick() {
 
 	&__info {
 		margin: 0 auto;
-		border: 1px solid var(--color--foreground);
+		border: 1px solid var(--border-color);
 		border-radius: var(--radius--lg);
 
 		.node-error-view_compact & {
@@ -885,13 +885,13 @@ async function onInstanceAiHandoffClick() {
 		align-items: center;
 		justify-content: space-between;
 		padding: var(--spacing--3xs) var(--spacing--3xs) var(--spacing--3xs) var(--spacing--sm);
-		border-bottom: 1px solid var(--color--foreground);
+		border-bottom: 1px solid var(--border-color);
 	}
 
 	&__info-title {
 		font-size: var(--font-size--2xs);
 		font-weight: var(--font-weight--medium);
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 	}
 
 	&__info-content {
@@ -914,7 +914,7 @@ async function onInstanceAiHandoffClick() {
 	&__details-summary {
 		padding: var(--spacing--5xs) 0;
 		font-size: var(--font-size--2xs);
-		color: var(--color--text--shade-1);
+		color: var(--text-color);
 		cursor: pointer;
 		list-style-type: none;
 		outline: none;
@@ -930,7 +930,7 @@ async function onInstanceAiHandoffClick() {
 	}
 
 	&__details-row:not(:first-child) {
-		border-top: 1px solid var(--color--foreground);
+		border-top: 1px solid var(--border-color);
 	}
 
 	&__details-icon {
@@ -941,7 +941,7 @@ async function onInstanceAiHandoffClick() {
 		flex-grow: 0;
 		flex-shrink: 0;
 		width: 120px;
-		color: var(--color--text);
+		color: var(--text-color--subtle);
 		font-size: var(--font-size--2xs);
 	}
 
@@ -949,7 +949,7 @@ async function onInstanceAiHandoffClick() {
 		flex: 1;
 		overflow: hidden;
 		margin-right: auto;
-		color: var(--color--text);
+		color: var(--text-color--subtle);
 		font-size: var(--font-size--2xs);
 		word-wrap: break-word;
 

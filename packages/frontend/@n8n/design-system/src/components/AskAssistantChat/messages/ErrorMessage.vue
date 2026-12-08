@@ -45,18 +45,18 @@ const { t } = useI18n();
 	align-items: center;
 	gap: var(--spacing--2xs);
 	padding: var(--spacing--2xs) var(--spacing--xs);
-	border: 1px solid var(--color--foreground);
+	border: 1px solid var(--border-color);
 	border-radius: var(--radius);
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 }
 
 .errorIcon {
 	margin-right: var(--spacing--5xs);
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 }
 
 .errorText {
-	color: var(--color--danger);
+	color: var(--color--danger--accent);
 	font-weight: var(--font-weight--regular);
 	line-height: var(--line-height--xs);
 	word-break: break-word;

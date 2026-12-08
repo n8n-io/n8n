@@ -525,7 +525,7 @@ const onPreferencesLinkClick = () => {
 	font-weight: var(--font-weight--medium);
 	letter-spacing: 0.06em;
 	text-transform: uppercase;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 /* Vertical settings rows hug the action to its content; the copy fields

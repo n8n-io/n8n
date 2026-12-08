@@ -151,7 +151,7 @@ const hasGrandparentFolder = computed(() => !!props.parentFolder?.parentFolderId
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--4xs);
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 	min-width: 0;
 	overflow: hidden;
 }
@@ -163,7 +163,7 @@ const hasGrandparentFolder = computed(() => !!props.parentFolder?.parentFolderId
 .ellipsis,
 .separator {
 	user-select: none;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 
 .grandparent {
@@ -189,10 +189,10 @@ const hasGrandparentFolder = computed(() => !!props.parentFolder?.parentFolderId
 }
 
 .location-link {
-	color: var(--color--text);
+	color: var(--text-color--subtle);
 }
 
 .workflow-name {
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
 }
 </style>

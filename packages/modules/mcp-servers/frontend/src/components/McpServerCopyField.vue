@@ -65,7 +65,7 @@ async function onCopy() {
 			font-family: monospace;
 			font-size: var(--font-size--2xs);
 			border: none;
-			color: var(--color--text);
+			color: var(--text-color--subtle);
 			min-height: var(--spacing--md);
 			height: var(--spacing--md);
 		}

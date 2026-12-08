@@ -22,7 +22,7 @@
 		left: 50%;
 		top: 50%;
 		transform: translate(-50%, -50%);
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 		font-size: var.$font-size-base;
 	}
 
@@ -48,7 +48,7 @@
 	@include mixins.when(drop-inner) {
 		> .el-tree-node__content .el-tree-node__label {
 			background-color: var(--color--primary);
-			color: var(--color--foreground--tint-2);
+			color: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 		}
 	}
 

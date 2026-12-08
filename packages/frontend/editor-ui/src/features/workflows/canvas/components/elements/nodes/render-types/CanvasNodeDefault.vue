@@ -282,7 +282,7 @@ function onActivate(event: MouseEvent) {
 	@include styles.canvas-node-border-defaults;
 	--trigger-node--radius: 36px;
 	--canvas-node--status-icons--margin: var(--spacing--3xs);
-	--node--icon--color: var(--color--foreground--shade-1);
+	--node--icon--color: light-dark(var(--color--neutral-250), var(--color--neutral-700));
 
 	position: relative;
 	height: var(--canvas-node--height);
@@ -416,13 +416,13 @@ function onActivate(event: MouseEvent) {
 
 	&.deprecated {
 		--canvas-node--border-width: 2px;
-		--canvas-node--border-color: var(--color--danger);
+		--canvas-node--border-color: var(--color--danger--accent);
 	}
 
 	&.disabled {
 		--canvas-node--border-color: var(
 			--color-canvas-node-disabled-border-color,
-			var(--color--foreground)
+			var(--border-color)
 		);
 	}
 
@@ -435,8 +435,8 @@ function onActivate(event: MouseEvent) {
 	}
 
 	&.placeholder {
-		background: var(--color--foreground--tint-2);
-		border: 2px dashed var(--color--foreground--shade-2);
+		background: light-dark(var(--color--neutral-white), var(--color--neutral-950));
+		border: 2px dashed var(--border-color--stronger);
 		cursor: pointer;
 
 		&:hover {
@@ -493,7 +493,7 @@ function onActivate(event: MouseEvent) {
 .subtitle {
 	width: 100%;
 	text-align: center;
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	font-size: var(--font-size--xs);
 	white-space: nowrap;
 	overflow: hidden;

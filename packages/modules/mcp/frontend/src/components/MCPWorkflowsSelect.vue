@@ -154,6 +154,6 @@ defineExpose({
 
 .empty-option {
 	cursor: default !important;
-	color: var(--color--text) !important;
+	color: var(--text-color--subtle) !important;
 }
 </style>

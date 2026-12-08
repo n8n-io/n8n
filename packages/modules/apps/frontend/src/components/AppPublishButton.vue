@@ -169,6 +169,6 @@ async function onMenuSelect(action: MenuAction) {
 }
 
 .published {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 }
 </style>

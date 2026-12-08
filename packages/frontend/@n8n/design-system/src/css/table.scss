@@ -30,7 +30,7 @@
 		// set empty text line height up to contrainer min-height as workaround.
 		line-height: 60px;
 		width: 50%;
-		color: var(--color--text--tint-1);
+		color: var(--text-color--subtler);
 	}
 
 	// 展开行
@@ -44,7 +44,7 @@
 	@include mixins.e(expand-icon) {
 		position: relative;
 		cursor: pointer;
-		color: var(--color--text);
+		color: var(--text-color--subtle);
 		font-size: 12px;
 		transition: transform 0.2s ease-in-out;
 		height: 20px;
@@ -324,7 +324,7 @@
 			bottom: 0;
 			width: 100%;
 			height: 1px;
-			background-color: var(--border-color--light);
+			background-color: var(--border-color--subtle);
 			z-index: 4;
 		}
 	}
@@ -461,12 +461,12 @@
 		left: 7px;
 
 		&.ascending {
-			border-bottom-color: var(--color--text--tint-1);
+			border-bottom-color: var(--text-color--subtler);
 			top: 5px;
 		}
 
 		&.descending {
-			border-top-color: var(--color--text--tint-1);
+			border-top-color: var(--text-color--subtler);
 			bottom: 7px;
 		}
 	}

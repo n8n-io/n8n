@@ -139,7 +139,7 @@ watchOnce(isVisible, (visible) => {
 	border-radius: var(--radius) !important;
 	overflow: hidden;
 
-	--canvas-node--border-color: var(--color--text--tint-2);
+	--canvas-node--border-color: var(--border-color);
 	--embedded-ndv--max-height--expanded: min(
 		calc(var(--canvas-node--height) * 2),
 		var(--input--max-height--focus),
@@ -192,11 +192,11 @@ watchOnce(isVisible, (visible) => {
 	gap: var(--spacing--4xs);
 	background-color: white;
 	padding: var(--spacing--2xs) var(--spacing--4xs) var(--spacing--2xs) var(--spacing--2xs);
-	background-color: var(--color--background--light-3);
+	background-color: var(--background--surface);
 	cursor: pointer;
 
 	.disabled & {
-		background-color: var(--color--foreground--tint-1);
+		background-color: light-dark(var(--color--neutral-150), var(--color--neutral-850));
 	}
 
 	& > * {

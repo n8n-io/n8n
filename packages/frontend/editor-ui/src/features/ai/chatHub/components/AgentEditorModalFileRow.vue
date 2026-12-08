@@ -100,7 +100,7 @@ const warningTooltip = computed<string | undefined>(() => {
 	gap: var(--spacing--sm);
 	padding: var(--spacing--xs) var(--spacing--sm);
 	border-bottom: var(--border);
-	background-color: var(--color--background--light-2);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 
 	&:last-child {
 		border-bottom: none;
@@ -125,7 +125,7 @@ const warningTooltip = computed<string | undefined>(() => {
 
 .createdAt {
 	font-size: var(--font-size--2xs);
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	line-height: var(--line-height--lg);
 }
 
@@ -137,11 +137,11 @@ const warningTooltip = computed<string | undefined>(() => {
 }
 
 .iconWarning {
-	color: var(--color--warning);
+	color: var(--color--warning--accent);
 }
 
 .iconIndexing {
-	color: var(--color--text--tint-1);
+	color: var(--text-color--subtler);
 	flex-shrink: 0;
 	@include motion.spin;
 }

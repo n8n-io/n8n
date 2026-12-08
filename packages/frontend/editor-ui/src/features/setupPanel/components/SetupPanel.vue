@@ -31,7 +31,7 @@ const showCompleted = ref(true);
 	width: 100%;
 	flex-direction: column;
 	justify-content: center;
-	background-color: var(--color--background--light-2);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 	position: relative;
 	top: calc(-1 * var(--spacing--5xs));
 }
@@ -52,7 +52,7 @@ const showCompleted = ref(true);
 	gap: var(--spacing--2xs);
 	padding: var(--spacing--xs);
 	margin-top: auto;
-	background-color: var(--color--background--light-2);
+	background-color: light-dark(var(--color--neutral-50), var(--color--neutral-950));
 	border-top: var(--border);
 }
 
