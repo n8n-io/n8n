@@ -18,7 +18,7 @@ import type {
 import { basename, dirname } from 'path';
 import ftpClient from 'promise-ftp';
 import sftpClient from 'ssh2-sftp-client';
-import { Readable } from 'stream';
+import type { Readable } from 'stream';
 import { pipeline } from 'stream/promises';
 import { file as tmpFile } from 'tmp-promise';
 
@@ -786,13 +786,7 @@ export class Ftp implements INodeType {
 								} else {
 									uploadData = Buffer.from(binaryData.data, BINARY_ENCODING);
 								}
-								try {
-									await sftp!.put(uploadData, remotePath);
-								} finally {
-									if (uploadData instanceof Readable) {
-										uploadData.destroy();
-									}
-								}
+								await sftp!.put(uploadData, remotePath);
 							} else {
 								// Is text file
 								const buffer = Buffer.from(
@@ -926,10 +920,6 @@ export class Ftp implements INodeType {
 										await ftp!.put(uploadData, remotePath);
 									} else {
 										throw new NodeApiError(this.getNode(), error as JsonObject);
-									}
-								} finally {
-									if (uploadData instanceof Readable) {
-										uploadData.destroy();
 									}
 								}
 							} else {

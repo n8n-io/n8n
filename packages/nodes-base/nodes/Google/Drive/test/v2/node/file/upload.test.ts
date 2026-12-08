@@ -163,29 +163,4 @@ describe('test GoogleDriveV2: file upload', () => {
 			},
 		);
 	});
-
-	it('should destroy the stream when resumable upload initiation fails', async () => {
-		const nodeParameters = {
-			name: 'newFile.jpg',
-			folderId: { __rl: true, value: 'folderIDxxxxxx', mode: 'list' },
-			options: { simplifyOutput: true },
-		};
-		const fakeExecuteFunction = createMockExecuteFunction(nodeParameters, driveNode);
-		const stream = createTestStream(1024);
-		vi.mocked(utils.getItemBinaryData).mockResolvedValueOnce({
-			mimeType: 'image/jpg',
-			originalFilename: 'test.jpg',
-			contentLength: 1024,
-			fileContent: stream,
-		});
-		vi.mocked(transport.googleApiRequest).mockRejectedValueOnce(
-			new Error('Resumable upload init failed'),
-		);
-
-		await expect(upload.execute.call(fakeExecuteFunction, 0)).rejects.toThrow(
-			'Resumable upload init failed',
-		);
-
-		expect(stream.destroyed).toBe(true);
-	});
 });

@@ -205,39 +205,33 @@ async function uploadStream(
 ): Promise<{ body: IDataObject }> {
 	const { endpoint, mimeType, body } = config;
 
-	try {
-		const uploadInitResponse = (await apiRequest.call(this, 'POST', endpoint, {
-			headers: {
-				'X-Goog-Upload-Protocol': 'resumable',
-				'X-Goog-Upload-Command': 'start',
-				'X-Goog-Upload-Header-Content-Type': mimeType,
-				'Content-Type': 'application/json',
-			},
-			body,
-			returnFullResponse: true,
-		})) as { headers: IDataObject };
+	const uploadInitResponse = (await apiRequest.call(this, 'POST', endpoint, {
+		headers: {
+			'X-Goog-Upload-Protocol': 'resumable',
+			'X-Goog-Upload-Command': 'start',
+			'X-Goog-Upload-Header-Content-Type': mimeType,
+			'Content-Type': 'application/json',
+		},
+		body,
+		returnFullResponse: true,
+	})) as { headers: IDataObject };
 
-		const uploadUrl = uploadInitResponse.headers['x-goog-upload-url'] as string;
-		if (!uploadUrl) {
-			throw new NodeOperationError(this.getNode(), 'Failed to get upload URL');
-		}
-
-		return (await this.helpers.httpRequest({
-			method: 'POST',
-			url: uploadUrl,
-			headers: {
-				'X-Goog-Upload-Offset': '0',
-				'X-Goog-Upload-Command': 'upload, finalize',
-				'Content-Type': mimeType,
-			},
-			body: stream,
-			returnFullResponse: true,
-		})) as { body: IDataObject };
-	} finally {
-		if (stream instanceof Readable) {
-			stream.destroy();
-		}
+	const uploadUrl = uploadInitResponse.headers['x-goog-upload-url'] as string;
+	if (!uploadUrl) {
+		throw new NodeOperationError(this.getNode(), 'Failed to get upload URL');
 	}
+
+	return (await this.helpers.httpRequest({
+		method: 'POST',
+		url: uploadUrl,
+		headers: {
+			'X-Goog-Upload-Offset': '0',
+			'X-Goog-Upload-Command': 'upload, finalize',
+			'Content-Type': mimeType,
+		},
+		body: stream,
+		returnFullResponse: true,
+	})) as { body: IDataObject };
 }
 
 export async function transferFile(
@@ -300,8 +294,6 @@ export async function uploadToFileSearchStore(
 	fallbackMimeType?: string,
 	qs?: IDataObject,
 ) {
-	const endpoint = requestPath`/upload/v1beta${fileSearchStorePath.call(this, fileSearchStoreName)}:uploadToFileSearchStore`;
-
 	const fileData = await getFileStreamFromUrlOrBinary.call(
 		this,
 		i,
@@ -322,7 +314,7 @@ export async function uploadToFileSearchStore(
 	}
 
 	const uploadResponse = (await uploadStream.call(this, stream, {
-		endpoint,
+		endpoint: requestPath`/upload/v1beta${fileSearchStorePath.call(this, fileSearchStoreName)}:uploadToFileSearchStore`,
 		mimeType,
 		body: { displayName, mimeType },
 	})) as { body: { name: string } };

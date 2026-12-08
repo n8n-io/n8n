@@ -8,7 +8,7 @@ import type {
 	INodeTypeDescription,
 } from 'n8n-workflow';
 import { BINARY_ENCODING, NodeConnectionTypes, requestPath } from 'n8n-workflow';
-import { Readable } from 'stream';
+import type { Readable } from 'stream';
 import { v4 as uuid } from 'uuid';
 
 import { oldVersionNotice } from '@utils/descriptions';
@@ -2460,11 +2460,11 @@ export class GoogleDriveV1 implements INodeType {
 							const binaryData = this.helpers.assertBinaryData(i, binaryPropertyName);
 							if (binaryData.id) {
 								// Stream data in 256KB chunks, and upload the via the resumable upload api
+								fileContent = await this.helpers.getBinaryStream(binaryData.id, UPLOAD_CHUNK_SIZE);
 								const metadata = await this.helpers.getBinaryMetadata(binaryData.id);
 								contentLength = metadata.fileSize;
 								originalFilename = metadata.fileName;
 								if (metadata.mimeType) mimeType = binaryData.mimeType;
-								fileContent = await this.helpers.getBinaryStream(binaryData.id, UPLOAD_CHUNK_SIZE);
 							} else {
 								fileContent = Buffer.from(binaryData.data, BINARY_ENCODING);
 								contentLength = fileContent.length;
@@ -2477,71 +2477,63 @@ export class GoogleDriveV1 implements INodeType {
 							contentLength = fileContent.byteLength;
 						}
 
-						let name: string;
-						let parents: string[];
+						const name = this.getNodeParameter('name', i) as string;
+						const parents = this.getNodeParameter('parents', i) as string[];
+
 						let uploadId;
-						try {
-							name = this.getNodeParameter('name', i) as string;
-							parents = this.getNodeParameter('parents', i) as string[];
-
-							if (Buffer.isBuffer(fileContent)) {
-								const response = await googleApiRequest.call(
-									this,
-									'POST',
-									requestPath`/upload/drive/v3/files`,
-									fileContent,
-									{
-										fields: queryFields,
-										uploadType: 'media',
+						if (Buffer.isBuffer(fileContent)) {
+							const response = await googleApiRequest.call(
+								this,
+								'POST',
+								requestPath`/upload/drive/v3/files`,
+								fileContent,
+								{
+									fields: queryFields,
+									uploadType: 'media',
+								},
+								undefined,
+								{
+									headers: {
+										'Content-Type': mimeType,
+										'Content-Length': contentLength,
 									},
-									undefined,
-									{
+									encoding: null,
+									json: false,
+								},
+							);
+							uploadId = JSON.parse(response as string).id;
+						} else {
+							const resumableUpload = await googleApiRequest.call(
+								this,
+								'POST',
+								requestPath`/upload/drive/v3/files`,
+								undefined,
+								{ uploadType: 'resumable' },
+								undefined,
+								{
+									resolveWithFullResponse: true,
+								},
+							);
+							const uploadUrl = resumableUpload.headers.location;
+
+							let offset = 0;
+							for await (const chunk of fileContent) {
+								const nextOffset = offset + Number(chunk.length);
+								try {
+									const response = await this.helpers.httpRequest({
+										method: 'PUT',
+										url: uploadUrl,
 										headers: {
-											'Content-Type': mimeType,
-											'Content-Length': contentLength,
+											'Content-Length': chunk.length,
+											'Content-Range': `bytes ${offset}-${nextOffset - 1}/${contentLength}`,
 										},
-										encoding: null,
-										json: false,
-									},
-								);
-								uploadId = JSON.parse(response as string).id;
-							} else {
-								const resumableUpload = await googleApiRequest.call(
-									this,
-									'POST',
-									requestPath`/upload/drive/v3/files`,
-									undefined,
-									{ uploadType: 'resumable' },
-									undefined,
-									{
-										resolveWithFullResponse: true,
-									},
-								);
-								const uploadUrl = resumableUpload.headers.location;
-
-								let offset = 0;
-								for await (const chunk of fileContent) {
-									const nextOffset = offset + Number(chunk.length);
-									try {
-										const response = await this.helpers.httpRequest({
-											method: 'PUT',
-											url: uploadUrl,
-											headers: {
-												'Content-Length': chunk.length,
-												'Content-Range': `bytes ${offset}-${nextOffset - 1}/${contentLength}`,
-											},
-											body: chunk,
-										});
-										uploadId = response.id;
-									} catch (error) {
-										if (error.response?.status !== 308) throw error;
-									}
-									offset = nextOffset;
+										body: chunk,
+									});
+									uploadId = response.id;
+								} catch (error) {
+									if (error.response?.status !== 308) throw error;
 								}
-							}
-						} finally {
-							if (fileContent instanceof Readable) {
-								fileContent.destroy();
+								offset = nextOffset;
 							}
 						}
 

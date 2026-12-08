@@ -14,7 +14,7 @@ import {
 	NodeConnectionTypes,
 	NodeOperationError,
 } from 'n8n-workflow';
-import { Readable } from 'stream';
+import type { Readable } from 'stream';
 
 import {
 	addAdditionalFields,
@@ -2501,30 +2501,24 @@ export class Telegram implements INodeType {
 						uploadData = Buffer.from(itemBinaryData.data, BINARY_ENCODING);
 					}
 
-					try {
-						const formData = {
-							...body,
-							[propertyName]: {
-								value: uploadData,
-								options: {
-									filename,
-									contentType: itemBinaryData.mimeType,
-								},
+					const formData = {
+						...body,
+						[propertyName]: {
+							value: uploadData,
+							options: {
+								filename,
+								contentType: itemBinaryData.mimeType,
 							},
-						};
+						},
+					};
 
-						if (formData.reply_markup) {
-							formData.reply_markup = JSON.stringify(formData.reply_markup);
-						}
-
-						responseData = await apiRequest.call(this, requestMethod, endpoint, {}, qs, {
-							formData,
-						});
-					} finally {
-						if (uploadData instanceof Readable) {
-							uploadData.destroy();
-						}
+					if (formData.reply_markup) {
+						formData.reply_markup = JSON.stringify(formData.reply_markup);
 					}
+
+					responseData = await apiRequest.call(this, requestMethod, endpoint, {}, qs, {
+						formData,
+					});
 				} else {
 					responseData = await apiRequest.call(this, requestMethod, endpoint, body, qs);
 				}

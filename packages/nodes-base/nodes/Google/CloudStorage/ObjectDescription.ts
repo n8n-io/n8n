@@ -237,25 +237,44 @@ export const objectOperations: INodeProperties[] = [
 								}
 
 								if (content instanceof Readable) {
-									try {
-										const bucketName = this.getNodeParameter('bucketName') as string;
-										const objectName = this.getNodeParameter('objectName') as string;
-										const uploadHeaders: IDataObject = {
-											...requestOptions.headers,
-											'Content-Type': 'application/json',
-											'X-Upload-Content-Type': contentType,
-										};
+									const bucketName = this.getNodeParameter('bucketName') as string;
+									const objectName = this.getNodeParameter('objectName') as string;
+									const uploadHeaders: IDataObject = {
+										...requestOptions.headers,
+										'Content-Type': 'application/json',
+										'X-Upload-Content-Type': contentType,
+									};
 
-										if (Number.isFinite(contentLength)) {
-											uploadHeaders['X-Upload-Content-Length'] = contentLength;
-										}
+									if (Number.isFinite(contentLength)) {
+										uploadHeaders['X-Upload-Content-Length'] = contentLength;
+									}
 
-										const authenticationMethod = this.getNodeParameter('authentication') as string;
+									const authenticationMethod = this.getNodeParameter('authentication') as string;
 
-										let uploadSessionResponse;
-										if (authenticationMethod === 'serviceAccount') {
-											const accessToken = await fetchServiceAccountToken.call(this);
-											uploadSessionResponse = await this.helpers.httpRequest({
+									let uploadSessionResponse;
+									if (authenticationMethod === 'serviceAccount') {
+										const accessToken = await fetchServiceAccountToken.call(this);
+										uploadSessionResponse = await this.helpers.httpRequest({
+											method: 'POST',
+											url: requestPath`/b/${bucketName}/o/`,
+											baseURL: 'https://storage.googleapis.com/upload/storage/v1',
+											qs: {
+												...requestOptions.qs,
+												uploadType: 'resumable',
+											},
+											headers: {
+												...uploadHeaders,
+												Authorization: `Bearer ${accessToken}`,
+											},
+											body: metadata,
+											json: true,
+											returnFullResponse: true,
+										});
+									} else {
+										uploadSessionResponse = await this.helpers.httpRequestWithAuthentication.call(
+											this,
+											'googleCloudStorageOAuth2Api',
+											{
 												method: 'POST',
 												url: requestPath`/b/${bucketName}/o/`,
 												baseURL: 'https://storage.googleapis.com/upload/storage/v1',
@@ -263,119 +282,96 @@ export const objectOperations: INodeProperties[] = [
 													...requestOptions.qs,
 													uploadType: 'resumable',
 												},
-												headers: {
-													...uploadHeaders,
-													Authorization: `Bearer ${accessToken}`,
-												},
+												headers: uploadHeaders,
 												body: metadata,
+												// Required so the IDataObject body is serialized as JSON.
+												// Without this, httpRequestWithAuthentication passes the object as-is
+												// and the GCS session initiation receives a malformed body.
 												json: true,
 												returnFullResponse: true,
-											});
-										} else {
-											uploadSessionResponse = await this.helpers.httpRequestWithAuthentication.call(
-												this,
-												'googleCloudStorageOAuth2Api',
-												{
-													method: 'POST',
-													url: requestPath`/b/${bucketName}/o/`,
-													baseURL: 'https://storage.googleapis.com/upload/storage/v1',
-													qs: {
-														...requestOptions.qs,
-														uploadType: 'resumable',
-													},
-													headers: uploadHeaders,
-													body: metadata,
-													// Required so the IDataObject body is serialized as JSON.
-													// Without this, httpRequestWithAuthentication passes the object as-is
-													// and the GCS session initiation receives a malformed body.
-													json: true,
-													returnFullResponse: true,
-												},
-											);
-										}
-
-										const uploadUrl = uploadSessionResponse.headers.location as string | undefined;
-										if (!uploadUrl) {
-											throw new NodeApiError(
-												this.getNode(),
-												uploadSessionResponse.body as JsonObject,
-											);
-										}
-
-										const uploadChunk = async (
-											chunk: Buffer,
-											offset: number,
-											totalSize: number | '*',
-										) => {
-											const response = await this.helpers.httpRequest({
-												method: 'PUT',
-												url: uploadUrl,
-												headers: {
-													...requestOptions.headers,
-													'Content-Length': chunk.length,
-													'Content-Range': `bytes ${offset}-${offset + chunk.length - 1}/${totalSize}`,
-												},
-												body: chunk,
-												returnFullResponse: true,
-												ignoreHttpStatusErrors: true,
-											});
-
-											if (response.statusCode !== 308 && response.statusCode >= 400) {
-												throw new NodeApiError(this.getNode(), response.body as JsonObject);
-											}
-										};
-
-										if (Number.isFinite(contentLength)) {
-											await processStreamInChunks(
-												content,
-												RESUMABLE_UPLOAD_CHUNK_SIZE,
-												async (chunk, offset) => await uploadChunk(chunk, offset, contentLength),
-											);
-										} else {
-											let pendingChunk: Buffer | undefined;
-											let pendingOffset = 0;
-
-											await processStreamInChunks(
-												content,
-												RESUMABLE_UPLOAD_CHUNK_SIZE,
-												async (chunk, currentOffset) => {
-													if (pendingChunk) {
-														await uploadChunk(pendingChunk, pendingOffset, '*');
-													}
-													pendingChunk = chunk;
-													pendingOffset = currentOffset;
-												},
-											);
-
-											if (pendingChunk) {
-												await uploadChunk(
-													pendingChunk,
-													pendingOffset,
-													pendingOffset + pendingChunk.length,
-												);
-											}
-										}
-
-										const projection = requestOptions.qs?.projection;
-
-										requestOptions.method = 'GET';
-										requestOptions.baseURL = 'https://storage.googleapis.com/storage/v1';
-										// GCS requires object names to be percent-encoded in the URL path.
-										// Without this, names containing '/', spaces, or '#' produce a 404.
-										requestOptions.url = requestPath`/b/${bucketName}/o/${objectName}`.value;
-										requestOptions.qs = projection ? { projection } : {};
-										// Merge rather than replace: the service-account preSend has already put the
-										// bearer token on these headers, and dropping it makes this request anonymous.
-										requestOptions.headers = {
-											...requestOptions.headers,
-											...(this.getNodeParameter('encryptionHeaders') as IDataObject),
-										};
-										delete requestOptions.body;
-
-										return requestOptions;
-									} finally {
-										content.destroy();
+											},
+										);
 									}
+
+									const uploadUrl = uploadSessionResponse.headers.location as string | undefined;
+									if (!uploadUrl) {
+										throw new NodeApiError(
+											this.getNode(),
+											uploadSessionResponse.body as JsonObject,
+										);
+									}
+
+									const uploadChunk = async (
+										chunk: Buffer,
+										offset: number,
+										totalSize: number | '*',
+									) => {
+										const response = await this.helpers.httpRequest({
+											method: 'PUT',
+											url: uploadUrl,
+											headers: {
+												...requestOptions.headers,
+												'Content-Length': chunk.length,
+												'Content-Range': `bytes ${offset}-${offset + chunk.length - 1}/${totalSize}`,
+											},
+											body: chunk,
+											returnFullResponse: true,
+											ignoreHttpStatusErrors: true,
+										});
+
+										if (response.statusCode !== 308 && response.statusCode >= 400) {
+											throw new NodeApiError(this.getNode(), response.body as JsonObject);
+										}
+									};
+
+									if (Number.isFinite(contentLength)) {
+										await processStreamInChunks(
+											content,
+											RESUMABLE_UPLOAD_CHUNK_SIZE,
+											async (chunk, offset) => await uploadChunk(chunk, offset, contentLength),
+										);
+									} else {
+										let pendingChunk: Buffer | undefined;
+										let pendingOffset = 0;
+
+										await processStreamInChunks(
+											content,
+											RESUMABLE_UPLOAD_CHUNK_SIZE,
+											async (chunk, currentOffset) => {
+												if (pendingChunk) {
+													await uploadChunk(pendingChunk, pendingOffset, '*');
+												}
+												pendingChunk = chunk;
+												pendingOffset = currentOffset;
+											},
+										);
+
+										if (pendingChunk) {
+											await uploadChunk(
+												pendingChunk,
+												pendingOffset,
+												pendingOffset + pendingChunk.length,
+											);
+										}
+									}
+
+									const projection = requestOptions.qs?.projection;
+
+									requestOptions.method = 'GET';
+									requestOptions.baseURL = 'https://storage.googleapis.com/storage/v1';
+									// GCS requires object names to be percent-encoded in the URL path.
+									// Without this, names containing '/', spaces, or '#' produce a 404.
+									requestOptions.url = requestPath`/b/${bucketName}/o/${objectName}`.value;
+									requestOptions.qs = projection ? { projection } : {};
+									// Merge rather than replace: the service-account preSend has already put the
+									// bearer token on these headers, and dropping it makes this request anonymous.
+									requestOptions.headers = {
+										...requestOptions.headers,
+										...(this.getNodeParameter('encryptionHeaders') as IDataObject),
+									};
+									delete requestOptions.body;
+
+									return requestOptions;
 								}
 
 								body.append('file', content, { contentType, knownLength: contentLength });

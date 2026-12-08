@@ -18,7 +18,7 @@ import {
 } from 'n8n-workflow';
 import type { Config } from 'node-ssh';
 import { NodeSSH } from 'node-ssh';
-import { Readable } from 'stream';
+import type { Readable } from 'stream';
 import { file as tmpFile } from 'tmp-promise';
 
 async function resolveHomeDir(
@@ -436,15 +436,15 @@ export class Ssh implements INodeType {
 							const binaryPropertyName = this.getNodeParameter('binaryPropertyName', i);
 							const binaryData = this.helpers.assertBinaryData(i, binaryPropertyName);
 
-							const binaryFile = await tmpFile({ prefix: 'n8n-ssh-' });
-							let uploadData: Buffer | Readable | undefined;
-							try {
-								if (binaryData.id) {
-									uploadData = await this.helpers.getBinaryStream(binaryData.id);
-								} else {
-									uploadData = Buffer.from(binaryData.data, BINARY_ENCODING);
-								}
+							let uploadData: Buffer | Readable;
+							if (binaryData.id) {
+								uploadData = await this.helpers.getBinaryStream(binaryData.id);
+							} else {
+								uploadData = Buffer.from(binaryData.data, BINARY_ENCODING);
+							}
 
+							const binaryFile = await tmpFile({ prefix: 'n8n-ssh-' });
+							try {
 								await writeFile(binaryFile.path, uploadData);
 
 								// eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
@@ -467,9 +467,6 @@ export class Ssh implements INodeType {
 									},
 								});
 							} finally {
-								if (uploadData instanceof Readable) {
-									uploadData.destroy();
-								}
 								await binaryFile.cleanup();
 							}
 						}
