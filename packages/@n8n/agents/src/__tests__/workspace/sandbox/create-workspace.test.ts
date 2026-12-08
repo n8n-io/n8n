@@ -200,6 +200,23 @@ describe('createSandbox', () => {
 		);
 	});
 
+	it('passes volumes through to the N8nSandboxServiceSandbox', async () => {
+		const volumes = [{ name: 'n8n-assistant-3.4.1', mountPath: '/mnt/assistant', optional: true }];
+		const config: SandboxConfig = {
+			enabled: true,
+			provider: 'n8n-sandbox',
+			serviceUrl: 'https://sandbox.example.com',
+			volumes,
+		};
+
+		const result = await createSandbox(config);
+
+		expect(result).toBeInstanceOf(N8nSandboxServiceSandbox);
+		expect((result as unknown as { options: { volumes?: unknown } }).options.volumes).toEqual(
+			volumes,
+		);
+	});
+
 	it('omits ephemeral from the N8nSandboxServiceSandbox when not configured', async () => {
 		const config: SandboxConfig = {
 			enabled: true,

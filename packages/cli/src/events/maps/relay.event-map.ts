@@ -363,7 +363,8 @@ export type RelayEventMap = ModuleEventMap & {
 			| 'cli'
 			| 'integrated'
 			| 'evaluation'
-			| 'chat';
+			| 'chat'
+			| 'assistant';
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
 	};

@@ -3,7 +3,8 @@ import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
-import { MODAL_CONFIRM, VIEWS } from '@/app/constants';
+import { MODAL_CONFIRM } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useMessage } from '@/app/composables/useMessage';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { useInstanceAiConfiguration } from '../composables/useInstanceAiConfiguration';
@@ -148,6 +149,7 @@ onMounted(async () => {
 			:incomplete="incomplete"
 			:connect-model-only="composeFastPath"
 			:return-visit="returnVisit"
+			:turn-off-locked="store.isEnvManagedSwitch('enabled')"
 			:model-value="modelValue"
 			:sandbox-value="sandboxValue"
 			:search-value="searchValue"

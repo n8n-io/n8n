@@ -86,6 +86,10 @@ export function plannedChanges(plan: PackageImportPlan): Map<string, PlannedChan
 		for (const sourceId of selected.missing) {
 			changes.set(resourceKey('credential', sourceId), { change: 'added' });
 		}
+		// Apply cannot update a credential that the user may not change, so it stays as it is.
+		for (const { sourceId } of scope.credentialPlan.forbidden) {
+			changes.set(resourceKey('credential', sourceId), { change: 'unchanged' });
+		}
 		for (const { reason, sourceId } of scope.credentialPlan.failures) {
 			if (reason === 'access-required' || reason === 'incompatible-usage-scope') {
 				changes.set(resourceKey('credential', sourceId), { change: 'unchanged' });
@@ -381,7 +385,17 @@ function describeIssue(
 			);
 		case 'workflow-conflict':
 		case 'workflow-archive-forbidden':
+		case 'workflow-write-forbidden':
 			return workflowConflict('workflow-forbidden', issue.type, ofWorkflow(issue.sourceWorkflowId));
+		case 'folder-write-forbidden':
+			return {
+				kind: 'folder',
+				code: 'folder-forbidden',
+				id: issue.sourceFolderId,
+				name: issue.name,
+				reason: issue.action,
+				consumers: consumersOfIds(issue.usedBy),
+			};
 		case 'credential-update-forbidden':
 			return workflowConflict('workflow-forbidden', issue.type, consumersOfIds(issue.usedBy));
 		case 'credential-policy-violation':

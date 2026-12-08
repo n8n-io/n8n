@@ -7,6 +7,7 @@ import {
 	N8nEmptyState,
 	N8nEnterpriseReadinessBadge,
 	N8nExternalLink,
+	N8nLink,
 	N8nSettingsEnableRow,
 	N8nSettingsLayout,
 	N8nSettingsPageHeader,
@@ -29,6 +30,7 @@ import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
 import { useAsyncState } from '@vueuse/core';
 import { MODAL_CONFIRM } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { useMessage } from '@/app/composables/useMessage';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -38,12 +40,14 @@ import DefaultEditorSetting from '@/experiments/openWorkflowInAssistant/componen
 import { useInstanceAiCloudBrowserExperiment } from '@/experiments/instanceAiCloudBrowser';
 import { isContextSkillsEnabled } from '@/features/settings/context/context.utils';
 import { customMcpServersEnabled } from '@/experiments/customMcpServers/customMcpServersEnabled';
+import { useEnvManagedSwitches } from '../composables/useEnvManagedSwitches';
 import { useInstanceAiConfiguration } from '../composables/useInstanceAiConfiguration';
 import { useInstanceCredentialTest } from '../composables/useInstanceCredentialTest';
 import { useInstanceAiSettingsStore } from '../instanceAiSettings.store';
 import { useSetupPageViewTelemetry } from '../instanceAiSetup.telemetry';
-import type { InstanceAiConnectionKind } from '../constants';
+import { INSTANCE_AI_SWITCH_ENV_VARS, type InstanceAiConnectionKind } from '../constants';
 import ConnectionDialog from '../components/settings/ConnectionDialog.vue';
+import LockableSwitchSettingsRow from '../components/settings/LockableSwitchSettingsRow.vue';
 import SandboxSettingsRow from '../components/settings/SandboxSettingsRow.vue';
 import SavedLoginsSettingsRows from '@/features/ai/instanceAi/components/settings/SavedLoginsSettingsRows.vue';
 
@@ -65,6 +69,8 @@ const {
 	searchState,
 } = useInstanceAiConfiguration();
 
+const { isEnvManaged, envManagedReason, isSandboxLockedOff } = useEnvManagedSwitches();
+
 const { isEnabled: isCloudBrowserExperimentEnabled } = useInstanceAiCloudBrowserExperiment();
 
 const DOCS_URL = 'https://docs.n8n.io/deploy/host-n8n/configure-n8n/set-up-n8n-assistant';
@@ -72,6 +78,10 @@ const DATA_SHARING_DOCS_URL =
 	'https://docs.n8n.io/build/ways-of-building-workflows/use-the-ai-assistant#ai-usage-settings';
 
 const isAdmin = computed(() => store.canManage);
+// The usage page is a tab of Insights.
+const showUsageInsights = computed(
+	() => store.canViewUsage && settingsStore.isModuleActive('insights'),
+);
 const isEnabled = computed(
 	() => store.settings?.enabled ?? settingsStore.moduleSettings?.['instance-ai']?.enabled ?? false,
 );
@@ -138,7 +148,8 @@ const isSetupComplete = computed(
 		(isModelConfigured.value && isSandboxConfigured.value && searchState.value !== 'notset'),
 );
 const neverConfigured = computed(() => {
-	if (isEnabled.value) return false;
+	// The empty state offers to turn it on, which an env var that keeps it off would refuse.
+	if (isEnabled.value || isEnvManaged('enabled')) return false;
 	if (!isSelfManaged.value || !store.settings) return true;
 	return !isModelConfigured.value && !isSandboxConfigured.value && searchState.value === 'notset';
 });
@@ -340,6 +351,7 @@ async function nextSetupDialog(): Promise<InstanceAiConnectionKind | null> {
 	if (
 		showSandboxRow.value &&
 		!isSandboxEnvManaged.value &&
+		!isSandboxLockedOff.value &&
 		(!isSandboxConfigured.value || !(await savedCredentialWorks('sandbox')))
 	) {
 		return 'sandbox';
@@ -397,6 +409,17 @@ onMounted(() => {
 });
 
 async function enable() {
+	// Setup needs a sandbox, so it can't finish while an env var keeps the sandbox off.
+	if (showCredentialsRows.value && isSandboxLockedOff.value) {
+		toast.showMessage({
+			title: i18n.baseText('settings.n8nAgent.envManaged.sandboxOff.title'),
+			message: i18n.baseText('settings.n8nAgent.envManaged.sandboxOff.description', {
+				interpolate: { envVar: INSTANCE_AI_SWITCH_ENV_VARS.sandboxEnabled },
+			}),
+			type: 'warning',
+		});
+		return;
+	}
 	credentialsToTest = new Set(
 		showCredentialsRows.value && store.canManageInstanceCredentials ? ['model', 'sandbox'] : [],
 	);
@@ -535,7 +558,10 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 						:title="i18n.baseText('settings.n8nAgent.enable.label')"
 						:description="i18n.baseText('settings.n8nAgent.enable.description')"
 						:enabled="isSwitchOn"
-						:disabled="store.isSaving || isEnabling || isTestingCredential"
+						:disabled="
+							store.isSaving || isEnabling || isTestingCredential || isEnvManaged('enabled')
+						"
+						:disabled-reason="envManagedReason('enabled')"
 						switch-test-id="n8n-agent-enable-toggle"
 						@update:enabled="onEnabledChange"
 					/>
@@ -646,37 +672,29 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 						</template>
 					</N8nSettingsRow>
 
-					<N8nSettingsRow
+					<LockableSwitchSettingsRow
 						:title="i18n.baseText('settings.n8nAgent.browserUse.label')"
 						:description="i18n.baseText('settings.n8nAgent.browserUse.description')"
-					>
-						<template #action>
-							<N8nSwitch
-								:model-value="!isOff && (store.settings?.browserUseEnabled ?? true)"
-								:disabled="store.isSaving || isOff"
-								:aria-label="i18n.baseText('settings.n8nAgent.browserUse.label')"
-								data-test-id="n8n-agent-browser-use-toggle"
-								@update:model-value="handleBrowserUseToggle"
-							/>
-						</template>
-					</N8nSettingsRow>
+						:enabled="!isOff && (store.settings?.browserUseEnabled ?? true)"
+						:disabled="store.isSaving || isOff"
+						:lock-reason="isOff ? undefined : envManagedReason('browserUseEnabled')"
+						switch-test-id="n8n-agent-browser-use-toggle"
+						reason-test-id="n8n-agent-browser-use-env-reason"
+						@update:enabled="handleBrowserUseToggle"
+					/>
 
-					<N8nSettingsRow
+					<LockableSwitchSettingsRow
 						v-if="showCloudBrowserRow"
 						:class="{ [$style.dim]: isOff }"
 						:title="i18n.baseText('settings.n8nAgent.cloudBrowser.label')"
 						:description="i18n.baseText('settings.n8nAgent.cloudBrowser.description')"
-					>
-						<template #action>
-							<N8nSwitch
-								:model-value="!isOff && (store.settings?.cloudBrowserEnabled ?? true)"
-								:disabled="store.isSaving || isOff"
-								:aria-label="i18n.baseText('settings.n8nAgent.cloudBrowser.label')"
-								data-test-id="n8n-agent-cloud-browser-toggle"
-								@update:model-value="handleCloudBrowserToggle"
-							/>
-						</template>
-					</N8nSettingsRow>
+						:enabled="!isOff && (store.settings?.cloudBrowserEnabled ?? true)"
+						:disabled="store.isSaving || isOff"
+						:lock-reason="isOff ? undefined : envManagedReason('cloudBrowserEnabled')"
+						switch-test-id="n8n-agent-cloud-browser-toggle"
+						reason-test-id="n8n-agent-cloud-browser-env-reason"
+						@update:enabled="handleCloudBrowserToggle"
+					/>
 
 					<SavedLoginsSettingsRows v-if="showCloudBrowserRow" :disabled="!isCloudBrowserOn" />
 				</N8nSettingsRowGroup>
@@ -854,6 +872,30 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 								data-test-id="n8n-agent-model-training-toggle"
 								@update:model-value="handleModelTrainingToggle"
 							/>
+						</template>
+					</N8nSettingsRow>
+				</N8nSettingsRowGroup>
+			</N8nSettingsSection>
+
+			<N8nSettingsSection
+				v-if="showUsageInsights"
+				:title="i18n.baseText('settings.n8nAgent.usageInsights.title')"
+				data-test-id="n8n-agent-usage-insights-section"
+			>
+				<N8nSettingsRowGroup>
+					<N8nSettingsRow
+						:title="i18n.baseText('settings.n8nAgent.usageInsights.label')"
+						:description="i18n.baseText('settings.n8nAgent.usageInsights.description')"
+					>
+						<template #action>
+							<N8nLink
+								:to="{ name: VIEWS.INSIGHTS_ASSISTANT }"
+								bold
+								data-test-id="n8n-agent-usage-insights-link"
+								data-attr="n8n-agent-usage-insights-link"
+							>
+								{{ i18n.baseText('settings.n8nAgent.usageInsights.link') }}
+							</N8nLink>
 						</template>
 					</N8nSettingsRow>
 				</N8nSettingsRowGroup>

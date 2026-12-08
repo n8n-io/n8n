@@ -26,6 +26,8 @@ import {
 	FALLBACK_STATUSES,
 	notPinnedReason,
 	withNotPinned,
+	distroOf,
+	scanProblem,
 } from './base-image-candidates.mjs';
 
 const digest = (char) => `sha256:${char.repeat(64)}`;
@@ -79,6 +81,54 @@ describe('readPin', () => {
 	it('reads every source from the bake file', () => {
 		const hcl = readFileSync(new URL('../../../docker/docker-bake.hcl', import.meta.url), 'utf8');
 		for (const name of SOURCES) assert.equal(readPin(hcl, name).name, name);
+	});
+});
+
+describe('distroOf', () => {
+	const at = `@sha256:${'a'.repeat(64)}`;
+
+	it('reads the Alpine version', () => {
+		assert.equal(distroOf(`dhi.io/node:26.13.1-alpine3.24-dev${at}`), 'alpine/3.24');
+		assert.equal(distroOf(`python:3.13.18-alpine3.24${at}`), 'alpine/3.24');
+		assert.equal(distroOf('node:26.13.1-alpine3.24'), 'alpine/3.24');
+	});
+
+	it('reads the Debian version from the number or the code name', () => {
+		assert.equal(distroOf(`dhi.io/node:26.13.1-debian13-dev${at}`), 'debian/13');
+		assert.equal(distroOf(`gcr.io/distroless/cc-debian13:latest${at}`), 'debian/13');
+		assert.equal(distroOf(`python:3.13.18-slim-trixie${at}`), 'debian/13');
+		assert.equal(distroOf(`node:26.13.1-trixie-slim${at}`), 'debian/13');
+		assert.equal(distroOf('python:3.12-slim-bookworm'), 'debian/12');
+	});
+
+	it('gives no distro when the name does not tell the OS', () => {
+		const sha = '5a2083cbed85fb0715f7adbf1b8f855848057f29';
+		assert.equal(distroOf(`n8nio/base:26.13.1-${sha}${at}`), null);
+		assert.equal(distroOf(`n8nio/base:26.13.1-debian-${sha}${at}`), null);
+		assert.equal(distroOf('n8nio/n8n:3.5.4'), null);
+	});
+});
+
+describe('scanProblem', () => {
+	const report = (family, packages) => ({
+		Metadata: family === undefined ? {} : { OS: { Family: family, Name: '3.24' } },
+		Results:
+			packages === undefined
+				? []
+				: [{ Packages: Array.from({ length: packages }, (_, i) => ({ Name: `p${i}` })) }],
+	});
+
+	it('accepts a scan that read the OS packages, also without a finding', () => {
+		assert.equal(scanProblem(report('alpine', 48)), null);
+	});
+
+	it('rejects a scan without an OS, as Trivy gives for the DHI Alpine os-release', () => {
+		assert.equal(scanProblem(report('none')), 'Trivy detected no OS');
+		assert.equal(scanProblem(report(undefined)), 'Trivy detected no OS');
+	});
+
+	it('rejects a scan that read no OS package', () => {
+		assert.equal(scanProblem(report('alpine', 0)), 'Trivy read no alpine package');
 	});
 });
 
@@ -585,7 +635,10 @@ describe('notPinnedReason', () => {
 			notPinnedReason({ status: 'unverified', error: 'no signatures found' }),
 			'failed the publisher check (no signatures found)',
 		);
-		assert.equal(notPinnedReason({ status: 'unverified', error: null }), 'failed the publisher check');
+		assert.equal(
+			notPinnedReason({ status: 'unverified', error: null }),
+			'failed the publisher check',
+		);
 		assert.equal(notPinnedReason({ status: 'no-publish-time' }), 'has no publish time');
 	});
 

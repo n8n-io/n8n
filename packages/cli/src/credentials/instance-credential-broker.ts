@@ -3,6 +3,7 @@ import {
 	CredentialsEntity,
 	InstanceCredentialAssignmentRepository,
 	type OperationContext,
+	type User,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
 import type { ICredentialDataDecryptedObject } from 'n8n-workflow';
@@ -98,6 +99,30 @@ export class InstanceCredentialBroker {
 			credentialId: credential.id,
 		});
 		return resolved;
+	}
+
+	/**
+	 * Reads a credential that the use accepts, whether or not it is the assigned one. The caller
+	 * sends its secret to the provider, so the credential policy of `user` applies.
+	 */
+	async resolveAvailableForUse(
+		credentialUse: InstanceCredentialUse,
+		credentialId: string,
+		user: User,
+	): Promise<ResolvedInstanceCredential> {
+		const registeredUse = this.useRegistry.get(credentialUse.id);
+		const credential = await this.assignmentRepository.findAvailableCredential(
+			credentialId,
+			registeredUse.credentialTypes,
+		);
+		if (!credential) throw this.invalidCredentialError(registeredUse.id, credentialId);
+		return {
+			id: credential.id,
+			name: credential.name,
+			type: credential.type,
+			// An instance credential has no owning project
+			data: await this.credentialsService.decryptForUse(credential, { kind: 'user', user }, null),
+		};
 	}
 
 	private invalidCredentialError(credentialUseId: string, credentialId: string) {

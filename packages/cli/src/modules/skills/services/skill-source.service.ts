@@ -1,4 +1,6 @@
 import {
+	SKILL_CATALOG,
+	type CatalogSkillFileQueryDto,
 	type AgentSkill,
 	type ConnectPublicSkillSource,
 	type ConnectSkillSourceDto,
@@ -6,6 +8,7 @@ import {
 	type DiscoverSkillSourceDto,
 	type DeleteSkillSourceQueryDto,
 	type DiscoveredSkill,
+	type SkillCatalogEntry,
 	type SkillSourceConnectResponse,
 	type SkillSourceDiscovery,
 	type SkillSourceDuplicate,
@@ -13,6 +16,7 @@ import {
 	type SkillSourceReason,
 	type ListSkillSourceCredentialsQueryDto,
 	type ListSkillSourceRepositoriesQueryDto,
+	type ListSkillSourcesQueryDto,
 	type SkillSourceCredentialOption,
 	type SkillSourceRepositoryList,
 	type SkillSourceListItem,
@@ -37,6 +41,7 @@ import { InstanceWriteAccessService, ProjectScopeService } from '@n8n/backend-se
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
 import { v7 as uuidv7, validate as isUuid } from 'uuid';
+import groupBy from 'lodash/groupBy';
 
 import type {
 	SkillSourceConnection,
@@ -75,6 +80,7 @@ import {
 	type SkillTarget,
 } from '../utils/skill-content';
 import { skillContentHash } from '../utils/skill-content-hash';
+import { SKILL_MD } from '../utils/skill-md';
 import { unreadableSkillHash } from '../utils/skill-unlinked';
 import { skillPreview } from '../utils/skill-preview';
 import { canTakeCredential, skillSourceHealth } from '../utils/skill-source-health';
@@ -88,6 +94,7 @@ import { SkillService } from './skill.service';
 import { publicAccessKey, SkillSourceBackoff } from './skill-source-backoff';
 import { SkillSourceToolBudget } from './skill-source-tool-budget';
 import { SkillSyncFlagGate } from './skill-sync-flag-gate';
+import { RecommendedSkillsFlagGate } from './recommended-skills-flag-gate';
 import { SkillUsageProxy } from './skill-usage-proxy.service';
 import {
 	flaggedCodes,
@@ -98,6 +105,10 @@ import {
 
 /** Skills fetched at the same time from one source. */
 const FETCH_CONCURRENCY = 8;
+const catalogByRepositoryBranch = groupBy(
+	SKILL_CATALOG,
+	({ repository, branch }) => `${repository.toLowerCase()}/${branch}`,
+);
 
 type ScopeType = 'global' | 'team' | 'personal';
 type SourceToolSurface = 'assistant' | 'mcp';
@@ -171,8 +182,35 @@ export class SkillSourceService {
 		private readonly projectScopeService: ProjectScopeService,
 		private readonly toolBudget: SkillSourceToolBudget,
 		private readonly backoff: SkillSourceBackoff,
+		private readonly recommendedSkillsGate: RecommendedSkillsFlagGate,
 		private readonly instanceWriteAccess: InstanceWriteAccessService,
 	) {}
+
+	async readCatalogFile(
+		user: User,
+		{ id, path }: CatalogSkillFileQueryDto,
+		projectId: string | null,
+	): Promise<string> {
+		await this.flagGate.assertEnabled(user);
+		if (!(await this.recommendedSkillsGate.isDiscoveryEnabled(user)))
+			throw new NotFoundError('Not found');
+		await this.skillAccess.assertCanCreate(user, { projectId });
+		const entry = SKILL_CATALOG.find((item) => item.id === id);
+		if (!entry || (path !== SKILL_MD && !entry.referenceFiles.includes(path))) {
+			throw new NotFoundError('Catalog file not found');
+		}
+		const client = this.clients.get('github');
+		if (!client?.readPublicFile) throw new NotFoundError('Source client unavailable');
+		try {
+			return await client.readPublicFile(
+				entry.url,
+				entry.reviewedRevision,
+				`${entry.location}/${path}`,
+			);
+		} catch (error) {
+			throw toSkillSourceRequestError(error);
+		}
+	}
 
 	/**
 	 * Reads a link and lists its skills for the picker. Writes nothing. The connect funnel
@@ -229,7 +267,10 @@ export class SkillSourceService {
 	) {
 		await this.flagGate.assertEnabled(user);
 		const { target, scopeType } = await this.resolveScope(user, payload);
-		const report = connectReport(scopeType, payload.credentialId, surface);
+		const report = {
+			...connectReport(scopeType, payload.credentialId, surface),
+			...(await this.skillsTelemetry.experimentContext(user, payload.telemetry)),
+		};
 		try {
 			if (surface) this.toolBudget.take(user.id);
 			const source = await this.parse(payload, user, target.projectId, surface !== undefined);
@@ -365,7 +406,11 @@ export class SkillSourceService {
 	): Promise<SkillSourceConnectResponse> {
 		await this.flagGate.assertEnabled(user);
 		const { target, scopeType } = await this.resolveScope(user, payload);
-		const report = connectReport(scopeType, payload.credentialId, preview?.surface);
+		const telemetry = await this.skillsTelemetry.experimentContext(user, payload.telemetry);
+		const report = {
+			...connectReport(scopeType, payload.credentialId, preview?.surface),
+			...telemetry,
+		};
 		try {
 			if (preview) this.toolBudget.take(user.id);
 			const source = await this.parse(payload, user, target.projectId, preview !== undefined);
@@ -376,6 +421,7 @@ export class SkillSourceService {
 			const { response, warning } = await this.importSkills(user, source, target, scopeType, {
 				skillKeys: payload.skillKeys,
 				reviewedSkillKeys: payload.reviewedSkillKeys ?? [],
+				telemetry,
 				preview,
 			});
 			await this.skillsTelemetry.connectedSource(
@@ -393,40 +439,66 @@ export class SkillSourceService {
 	}
 
 	/** Visible sources and pending update counts for the skills table. */
-	async list(user: User): Promise<SkillSourceListItem[]> {
+	async list(
+		user: User,
+		{ includeCatalogSkills }: ListSkillSourcesQueryDto = {},
+	): Promise<SkillSourceListItem[]> {
 		await this.flagGate.assertEnabled(user);
+		const showCatalog =
+			includeCatalogSkills && (await this.recommendedSkillsGate.isDiscoveryEnabled(user));
 		const writable = !this.instanceWriteAccess.isReadOnly();
 		const projectIds = await this.skillAccess.visibleSourceProjects(user);
 		const sources = await this.sourceRepository.findVisibleSources(projectIds);
 		const shown = sources.flatMap((source) => {
 			const client = this.clients.get(source.type);
-			return client ? [{ source, client }] : [];
+			if (!client) return [];
+			const description = client.describe(source.locator);
+			let entries: SkillCatalogEntry[] = [];
+			if (showCatalog && source.type === 'github') {
+				const { owner, repository } = client.identity(source.locator);
+				const repo = `${owner}/${repository}`.toLowerCase();
+				entries = catalogByRepositoryBranch[`${repo}/${description.ref}`] ?? [];
+			}
+			return [{ source, client, description, entries }];
 		});
-		const [counts, projects, canReview, canImport, canDelete] = await Promise.all([
+		const [counts, projects, canReview, canImport, canDelete, installed] = await Promise.all([
 			this.sourceRepository.countLinksBySource(shown.map(({ source }) => source.id)),
 			this.skillRepository.findProjects(shown.flatMap(({ source }) => source.projectId ?? [])),
 			this.skillAccess.accessCheck(user, 'update'),
 			this.skillAccess.accessCheck(user, 'create'),
 			this.skillAccess.accessCheck(user, 'delete'),
+			showCatalog
+				? this.sourceRepository.findInstalledSkills(
+						shown.flatMap(({ source, entries }) => (entries.length ? [source.id] : [])),
+					)
+				: [],
 		]);
+		const linksBySource = groupBy(installed, 'sourceId');
 		const missingLinks = await this.sourceRepository.findMissingLinks(
 			shown.map(({ source }) => source.id),
 		);
 		const missingNames = await this.skillRepository.findLatestSummaries(
 			missingLinks.map(({ skillId }) => skillId),
 		);
-		return shown.map(({ source, client }) => {
+		return shown.map(({ source, client, description, entries }) => {
 			const project = source.projectId ? projects.get(source.projectId) : undefined;
 			const count = counts.get(source.id) ?? { skills: 0, available: 0, blocked: 0 };
 			return {
 				id: source.id,
 				type: source.type,
-				...client.describe(source.locator),
+				...description,
 				webUrl: client.webUrl(source.locator),
 				projectId: source.projectId,
 				projectName: project?.name ?? null,
 				projectType: project ? (project.type === 'personal' ? 'personal' : 'team') : null,
 				projectIcon: project?.icon ?? null,
+				...(entries.length > 0 && {
+					catalogSkills: (linksBySource[source.id] ?? []).flatMap((link) => {
+						const path = client.location(link.remoteRef);
+						const entry = entries.find((item) => item.location === path);
+						return entry ? [{ id: link.skillId, catalogSkillId: entry.id }] : [];
+					}),
+				}),
 				skillCount: count.skills,
 				updatesAvailable: canReview(source) ? count.available : 0,
 				updatesBlocked: canReview(source) ? count.blocked : 0,
@@ -862,8 +934,14 @@ export class SkillSourceService {
 		{
 			skillKeys,
 			reviewedSkillKeys,
+			telemetry,
 			preview,
-		}: { skillKeys: string[]; reviewedSkillKeys: string[]; preview?: SourceToolPreview },
+		}: {
+			skillKeys: string[];
+			reviewedSkillKeys: string[];
+			telemetry?: ConnectSkillSourceDto['telemetry'];
+			preview?: SourceToolPreview;
+		},
 	): Promise<{ response: SkillSourceConnectResponse; warning?: SkillSourceReason }> {
 		const keys = [...new Set(skillKeys)];
 		const failed: SkillSourceConnectResponse['failed'] = [];
@@ -875,6 +953,7 @@ export class SkillSourceService {
 			const skipped = countSkippedFiles(skippedPaths);
 			await this.skillsTelemetry.importedFromSource(
 				{
+					...telemetry,
 					provider: source.type,
 					...(preview ? { surface: preview.surface } : {}),
 					access,
@@ -1019,7 +1098,7 @@ export class SkillSourceService {
 			imported.map(({ skillId }) => ({ id: skillId, ...target })),
 			source.type,
 			'sync',
-			{ source_provider: source.type, source_access: access },
+			{ source_provider: source.type, source_access: access, ...telemetry },
 		);
 		return { response: { sourceId, imported, failed }, warning: warningOf(discovered) };
 	}

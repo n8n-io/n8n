@@ -26,6 +26,7 @@ import { Logger } from '@n8n/backend-common';
 import { InstanceWriteAccessService, ProjectScopeService } from '@n8n/backend-services';
 import {
 	accountSummary,
+	SharedWorkflowRepository,
 	TransactionRunner,
 	UserRepository,
 	type OperationContext,
@@ -80,6 +81,7 @@ import {
 	addedWorkflowMentionIds,
 	hasWorkflowMentions,
 	INSTANCE_SKILL_WORKFLOWS_MESSAGE,
+	mentionedWorkflowIds,
 	skillWithWorkflowsMoveMessage,
 } from '../utils/skill-workflow-mentions';
 import { SkillAccessService } from './skill-access.service';
@@ -207,6 +209,7 @@ export class SkillService {
 		private readonly sourceClients: SkillSourceClientRegistry,
 		private readonly workflowsInSkillsFlagGate: WorkflowsInSkillsFlagGate,
 		private readonly instanceWriteAccess: InstanceWriteAccessService,
+		private readonly sharedWorkflowRepository: SharedWorkflowRepository,
 	) {}
 
 	assertWritable(): void {
@@ -739,6 +742,7 @@ export class SkillService {
 			[{ id, ...target }],
 			source,
 			createMethodOf(source, payload.method),
+			await this.skillsTelemetry.experimentContext(user, payload.telemetry),
 		);
 		return await this.getAfterWrite(user, id);
 	}
@@ -1162,12 +1166,19 @@ export class SkillService {
 	}
 
 	async trackCreated(
-		userId: string,
+		user: User,
 		refs: SkillTelemetryRef[],
 		source: SkillTelemetrySource,
 		method: SkillTelemetryMethod,
+		telemetry?: CreateSkillDto['telemetry'],
 	): Promise<void> {
-		await this.skillsTelemetry.created(userId, refs, source, method);
+		await this.skillsTelemetry.created(
+			user.id,
+			refs,
+			source,
+			method,
+			await this.skillsTelemetry.experimentContext(user, telemetry),
+		);
 	}
 
 	async trackUpdated(
@@ -1297,7 +1308,20 @@ export class SkillService {
 			references: contentAfterMove?.references ?? stored.references,
 		};
 		if (!hasWorkflowMentions(content)) return;
+		if (await this.areWorkflowsOwnedBy(mentionedWorkflowIds(content), target.projectId, ctx)) {
+			return;
+		}
 		throw new ConflictError(skillWithWorkflowsMoveMessage(target.projectId === null));
+	}
+
+	/** Whether the project owns every workflow. An instance target owns no workflow. */
+	private async areWorkflowsOwnedBy(
+		workflowIds: string[],
+		projectId: string | null,
+		ctx: OperationContext,
+	): Promise<boolean> {
+		if (projectId === null) return false;
+		return await this.sharedWorkflowRepository.isOwnerOfAllWorkflows(projectId, workflowIds, ctx);
 	}
 
 	/** Refuses a move that takes the skill away from one of `agentIds`. The rule is `findLosingAgents`. */
