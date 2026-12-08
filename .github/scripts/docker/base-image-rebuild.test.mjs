@@ -49,7 +49,7 @@ const dhi = (status = 'no-upstream-fix', remaining = [zlib], source = 'DHI_REF')
 
 /** Fake lookups: each scan returns the findings of its ref, for all platforms or by platform. */
 const fakes = (overrides = {}) => {
-	const calls = { available: [] };
+	const calls = { available: [], distros: [] };
 	const scans = {
 		[pinnedBase]: [openssh, tiff, zlib],
 		[rebuiltBase]: [zlib],
@@ -58,7 +58,8 @@ const fakes = (overrides = {}) => {
 	return {
 		calls,
 		deps: {
-			scan: (ref, platform) => {
+			scan: (ref, platform, distro) => {
+				calls.distros.push(distro);
 				const found = scans[ref];
 				return { findings: Array.isArray(found) ? found : found[platform], packages: [] };
 			},
@@ -126,6 +127,9 @@ describe('planTarget: find a rebuild', () => {
 			calls.available.map((call) => call.platform),
 			['linux/amd64', 'linux/arm64'],
 		);
+		// Trivy detects no OS in the DHI Alpine images, so the scan gets the Alpine of DHI_REF.
+		assert.ok(calls.distros.length > 0);
+		for (const distro of calls.distros) assert.match(distro, /^alpine\/\d+\.\d+$/);
 	});
 
 	it('rebuilds for a finding that only one platform has a fix for', async () => {
@@ -158,6 +162,8 @@ describe('planTarget: find a rebuild', () => {
 		assert.deepEqual(result.entry.keys, ['CVE-6 openssh-client']);
 		assert.equal(calls.available[0].distro, 'debian');
 		assert.equal(calls.available[0].ref, readPin(hcl, 'DEBIAN_DHI_REF').ref);
+		assert.ok(calls.distros.length > 0);
+		for (const distro of calls.distros) assert.match(distro, /^debian\/\d+$/);
 	});
 
 	it('does not rebuild when the DHI repository has no fix yet', async () => {
@@ -265,6 +271,17 @@ describe('planTarget: follow a rebuild', () => {
 		const result = await plan(deps, { entry: pending() });
 		assert.match(result.events[0], /did not reduce the findings/);
 		assert.equal(result.change, undefined);
+	});
+
+	it('scans each base with the Alpine of the DHI pin at the commit that built it', async () => {
+		const { deps, calls } = fakes({ run: run() });
+		// The pinned base was built before DHI_REF moved to a newer Alpine.
+		const builtFrom = /-([0-9a-f]{40})@/.exec(pin.ref)[1];
+		const older = hcl.replace(dhiPin.ref, dhiPin.ref.replace(/-alpine\d+\.\d+/, '-alpine3.1'));
+		deps.bakeFileAt = async (ref) => (ref === builtFrom ? older : hcl);
+		await plan(deps, { entry: pending() });
+		const current = `alpine/${/-alpine(\d+\.\d+)/.exec(dhiPin.tag)[1]}`;
+		assert.deepEqual(new Set(calls.distros), new Set(['alpine/3.1', current]));
 	});
 
 	it('pins the Debian base from its own tag', async () => {

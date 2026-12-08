@@ -128,7 +128,7 @@ vi.mock('../components/AgentModelSelector.vue', () => ({
 			'warnMissingCredentials',
 			'disabled',
 		],
-		emits: ['change', 'selectCredential'],
+		emits: ['change', 'selectCredential', 'close'],
 		template: '<div data-testid="agent-model-selector-stub" :data-disabled="disabled" />',
 		mounted(this: { $attrs: Record<string, unknown>; $emit: (...args: unknown[]) => void }) {
 			const testId = String(this.$attrs['data-testid'] ?? '');
@@ -579,6 +579,41 @@ describe('AgentSubAgentsPanel', () => {
 		});
 		expect(last.subAgents).not.toHaveProperty('modelsByDifficulty');
 		expect(wrapper.find('[data-testid="agent-sub-agents-inline-models"]').exists()).toBe(false);
+	});
+
+	it('saves the Ollama difficulty credential only with a model selection', async () => {
+		const wrapper = await mountPanel({
+			...defaultConfig,
+			subAgents: {
+				modelsByDifficulty: { low: { model: 'ollama/gemma4:latest', credential: 'ollama-1' } },
+			},
+		});
+		const testId = 'agent-sub-agents-difficulty-low-model';
+		const selector = wrapper
+			.findAllComponents({ name: 'AgentModelSelector' })
+			.find((component) => component.attributes('data-testid') === testId)!;
+
+		emitDifficultyCredentialChange(testId, 'ollama', 'ollama-2');
+		await flushPromises();
+		expect(selector.props('credentials')).toMatchObject({ ollama: 'ollama-2' });
+		expect(wrapper.emitted('update:config')).toBeUndefined();
+
+		selector.vm.$emit('close');
+		await flushPromises();
+		expect(selector.props('credentials')).toMatchObject({ ollama: 'ollama-1' });
+		expect(wrapper.emitted('update:config')).toBeUndefined();
+
+		emitDifficultyCredentialChange(testId, 'ollama', 'ollama-2');
+		emitDifficultyModelChange(testId, { provider: 'ollama', model: 'qwen3:8b' });
+		expect(wrapper.emitted('update:config')).toEqual([
+			[
+				{
+					subAgents: {
+						modelsByDifficulty: { low: { model: 'ollama/qwen3:8b', credential: 'ollama-2' } },
+					},
+				},
+			],
+		]);
 	});
 
 	it('updates only the matching difficulty credential when a credential is selected', async () => {

@@ -20,9 +20,9 @@ import type { IFormBoxConfig } from '@/Interface';
 import {
 	INTERNAL_AUTH_QUERY_PARAM,
 	MFA_AUTHENTICATION_REQUIRED_ERROR_CODE,
-	VIEWS,
 	MFA_FORM,
 } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import type { LoginRequestDto } from '@n8n/api-types';
 import {
 	SSO_ERROR_ACCESS_DENIED,

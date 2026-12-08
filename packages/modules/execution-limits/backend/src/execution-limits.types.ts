@@ -1,6 +1,12 @@
-import type { ExecutionLimitPeriodUnit, ExecutionLimitSettings } from '@n8n/api-types';
+import type {
+	ExecutionLimitPeriodUnit,
+	ExecutionLimitPolicyAssignableScope,
+	ExecutionLimitSettings,
+	ResolvedProjectLimit,
+} from '@n8n/api-types';
 
 import type { ExecutionLimitPolicyScope } from './execution-limit-policy-scope-assignment.entity';
+import type { ExecutionUsage } from './execution-usage';
 
 /** The limits of a shared policy or of one project. A `null` maximum means no limit. */
 export type ExecutionLimits = {
@@ -8,11 +14,26 @@ export type ExecutionLimits = {
 	maxExecutions: number | null;
 };
 
-/** The policy that sets a project limit. A `null` name means the own limits of the project. */
-export type LimitPolicyRef = { id: string; name: string | null };
-
 /** The limits of one project, with the policy that sets them. */
-export type ProjectLimits = ExecutionLimits & { policy: LimitPolicyRef };
+export type ProjectLimits = ResolvedProjectLimit;
+
+/** The policy that sets a project limit. A `null` name means the own limits of the project. */
+export type LimitPolicyRef = ResolvedProjectLimit['policy'];
+
+/** The usage of one team project that has a policy, with the limits of that policy. */
+export type ProjectUsageWithPolicy = {
+	projectId: string;
+	usage: ExecutionUsage;
+	limits: ProjectLimits;
+};
+
+/**
+ * The usage of one team project. A project with no policy has no period to count over, so
+ * its usage and its limits are `null`.
+ */
+export type ProjectUsage =
+	| ProjectUsageWithPolicy
+	| { projectId: string; usage: null; limits: null };
 
 /** What an admin sets on a shared policy. */
 export type SharedPolicyInput = ExecutionLimits & { name: string };
@@ -29,8 +50,11 @@ export type PageRequest = { offset: number; limit: number };
 /** One page of items, and the number of items on all pages. */
 export type Page<T> = { items: T[]; count: number };
 
-/** The scope that a write can assign a policy to. */
-export type AssignablePolicyScope = Extract<ExecutionLimitPolicyScope, 'newProjects'>;
+/** The scope that a write can assign a policy to. The public API param schema lists them. */
+export type AssignablePolicyScope = Extract<
+	ExecutionLimitPolicyScope,
+	ExecutionLimitPolicyAssignableScope
+>;
 
 /**
  * The limits that apply to a run of one project. `null` when that scope has no maximum.
@@ -43,10 +67,7 @@ export type ApplicableLimits = {
 };
 
 export type ExecutionLimitField =
-	| keyof Pick<
-			ExecutionLimitSettings,
-			'periodUnit' | 'instanceMaxExecutions' | 'defaultProjectMaxExecutions'
-	  >
+	| keyof Pick<ExecutionLimitSettings, 'periodUnit' | 'instanceMaxExecutions'>
 	| 'projectMaxExecutions';
 
 export type ExecutionLimitChange = {

@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import NodeIcon from '@/app/components/NodeIcon.vue';
-import { VIEWS } from '@/app/constants/navigation';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { formatTimelineTime } from '../../utils/timeline-time';
 import {

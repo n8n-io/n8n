@@ -8,20 +8,9 @@ import type { PolicyAssignmentRow } from './execution-limit-assignment.repositor
 import type {
 	ExecutionLimitChange,
 	ExecutionLimits,
+	ProjectLimits,
 	SharedPolicyInput,
 } from './execution-limits.types';
-
-/** A default limit for new projects equal to the instance limit is allowed. */
-export function isDefaultProjectLimitAboveInstanceLimit({
-	instanceMaxExecutions,
-	defaultProjectMaxExecutions,
-}: ExecutionLimitSettings): boolean {
-	return (
-		instanceMaxExecutions !== null &&
-		defaultProjectMaxExecutions !== null &&
-		defaultProjectMaxExecutions > instanceMaxExecutions
-	);
-}
 
 /** The instance limit will move out of the settings, so read it from the settings only here. */
 export function instanceLimitsFrom(settings: ExecutionLimitSettings): ExecutionLimits {
@@ -72,6 +61,11 @@ const PERIOD_DAYS: Record<ExecutionLimitPeriodUnit, number> = {
 	week: 7,
 	month: 30,
 };
+
+export function toProjectLimits(row: PolicyAssignmentRow): ProjectLimits {
+	const { policyId, name, periodUnit, maxExecutions } = row;
+	return { periodUnit, maxExecutions, policy: { id: policyId, name } };
+}
 
 /**
  * The policy that applies to each project: the lowest daily rate when a project has several.

@@ -400,9 +400,43 @@ function resolveDigest(repository, tag) {
 	return digest;
 }
 
-/** Scans an image for fixable OS findings on one platform. */
-export function scan(ref, platform, workDir) {
-	const output = path.join(workDir, 'trivy.json');
+/** The Debian versions of the Debian code names in the tags of the Docker Official Images. */
+const DEBIAN_CODENAMES = { bookworm: '12', trixie: '13', forky: '14' };
+
+/**
+ * The Trivy `--distro` of an image from its name, or null: alpine3.24 ->
+ * alpine/3.24, debian13 or trixie -> debian/13. The DHI images set `ID="dhi"`
+ * in /etc/os-release, and Trivy reads only `ID`. Trivy still detects DHI
+ * Debian from /etc/debian_version, but not DHI Alpine.
+ */
+export function distroOf(ref) {
+	const name = ref.split('@')[0];
+	const alpine = /-alpine(\d+\.\d+)/.exec(name)?.[1];
+	if (alpine) return `alpine/${alpine}`;
+	const codename = /-(bookworm|trixie|forky)(?:-|$)/.exec(name)?.[1];
+	const debian = /-debian(\d+)(?!\d)/.exec(name)?.[1] ?? DEBIAN_CODENAMES[codename];
+	return debian ? `debian/${debian}` : null;
+}
+
+/**
+ * Why a Trivy report did not read the OS packages, or null. Trivy gives no
+ * error for an OS that it does not detect: it reads no package and reports no
+ * finding, the same as for a clean image.
+ */
+const osFamily = (report) => {
+	const family = report.Metadata?.OS?.Family;
+	return family && family !== 'none' ? family : null;
+};
+
+export function scanProblem(report) {
+	const family = osFamily(report);
+	if (!family) return 'Trivy detected no OS';
+	const packages = (report.Results ?? []).reduce((sum, r) => sum + (r.Packages?.length ?? 0), 0);
+	if (packages === 0) return `Trivy read no ${family} package`;
+	return null;
+}
+
+function trivy(ref, platform, output, extra = []) {
 	execFileSync(
 		'trivy',
 		[
@@ -418,6 +452,7 @@ export function scan(ref, platform, workDir) {
 			'os',
 			'--ignore-unfixed',
 			'--list-all-pkgs',
+			...extra,
 			'--format',
 			'json',
 			'--output',
@@ -426,7 +461,27 @@ export function scan(ref, platform, workDir) {
 		],
 		{ stdio: ['ignore', 'inherit', 'inherit'] },
 	);
-	return summarizeReport(JSON.parse(readFileSync(output, 'utf8')));
+	return JSON.parse(readFileSync(output, 'utf8'));
+}
+
+/**
+ * Scans an image for fixable OS findings on one platform. `distro` is the OS
+ * of the image (see distroOf), when the caller knows it. When Trivy detects no
+ * OS, the scan runs again with that distro. A scan that still reads no OS
+ * package stops with an error, so that the run alerts instead of counting 0
+ * findings. The version must come from the image: the advisories of another
+ * version give wrong findings without an error.
+ */
+export function scan(ref, platform, workDir, distro = null) {
+	const output = path.join(workDir, 'trivy.json');
+	let report = trivy(ref, platform, output);
+	if (!osFamily(report) && distro) {
+		console.log(`Trivy detected no OS in ${ref} (${platform}). Scan again as ${distro}.`);
+		report = trivy(ref, platform, output, ['--distro', distro]);
+	}
+	const problem = scanProblem(report);
+	if (problem) throw new Error(`${problem} in ${ref} (${platform})`);
+	return summarizeReport(report);
 }
 
 const count = (findings) => {
@@ -528,7 +583,8 @@ async function findFallback(result, seen, pinnedDigest) {
 		checked.push({ digest: earlier, publisher });
 	}
 	const fallback = pickFallback(checked, Date.now());
-	if (fallback) console.log(`${result.source}: ${digest} is ${result.status}, try ${fallback.digest}`);
+	if (fallback)
+		console.log(`${result.source}: ${digest} is ${result.status}, try ${fallback.digest}`);
 	return fallback;
 }
 
@@ -550,13 +606,14 @@ async function main() {
 		const scansOf = new Map();
 		for (const name of SOURCES) {
 			const pin = readPin(hcl, name);
+			const distro = distroOf(pin.ref);
 			const newestDigest = resolveDigest(pin.repository, pin.tag);
 			const scans = PLATFORMS.map((platform) => {
-				const pinned = scan(`${pin.repository}@${pin.digest}`, platform, workDir);
+				const pinned = scan(`${pin.repository}@${pin.digest}`, platform, workDir, distro);
 				const newest =
 					newestDigest === pin.digest
 						? pinned
-						: scan(`${pin.repository}@${newestDigest}`, platform, workDir);
+						: scan(`${pin.repository}@${newestDigest}`, platform, workDir, distro);
 				return { platform, pinned, newest };
 			});
 			scansOf.set(name, scans);
@@ -577,7 +634,15 @@ async function main() {
 						ref: `${pin.repository}:${movingTag}@${movingDigest}`,
 						platforms: scans.map(({ platform, newest }) => ({
 							platform,
-							...compareScans(newest, scan(`${pin.repository}@${movingDigest}`, platform, workDir)),
+							...compareScans(
+								newest,
+								scan(
+									`${pin.repository}@${movingDigest}`,
+									platform,
+									workDir,
+									distroOf(`${pin.repository}:${movingTag}`),
+								),
+							),
 						})),
 					};
 				}
@@ -591,7 +656,7 @@ async function main() {
 					const fallbackScans = scans.map(({ platform, pinned }) => ({
 						platform,
 						pinned,
-						newest: scan(`${pin.repository}@${fallback.digest}`, platform, workDir),
+						newest: scan(`${pin.repository}@${fallback.digest}`, platform, workDir, distro),
 					}));
 					// The earlier digest must also remove a finding.
 					const earlier = evaluateSource(pin, fallback.digest, fallbackScans);
@@ -630,7 +695,12 @@ async function main() {
 							platform,
 							...compareScans(
 								pinned,
-								scan(`${pin.repository}@${candidateDigest}`, platform, workDir),
+								scan(
+									`${pin.repository}@${candidateDigest}`,
+									platform,
+									workDir,
+									distroOf(`${pin.repository}:${tag}`),
+								),
 							),
 						}))
 					: [],

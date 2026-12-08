@@ -152,6 +152,17 @@ type HardConflict = Exclude<
 
 const conflictRow = (conflict: HardConflict, index: number): BlockerRow => {
 	if (conflict.code === 'moved') return movedRow(conflict.kind, conflict);
+	if (conflict.code === 'folder-forbidden') {
+		return {
+			key: `conflict:${index}`,
+			icon: resourceIcon('folder'),
+			name: conflict.name,
+			type: 'folder',
+			usedBy: usedBy(conflict.consumers),
+			status: status('conflict'),
+			detail: i18n.baseText(`promotions.bindings.conflicts.folder-forbidden.${conflict.reason}`),
+		};
+	}
 	const row = {
 		key: `conflict:${index}`,
 		status: status('conflict'),
@@ -223,18 +234,25 @@ const blockerRows = computed<BlockerRow[]>(() => {
 	if (!props.check) return [];
 	const { accessRequirements, movedWorkflows, movedFolders } = props.check;
 	return [
-		...bindings.rows.value.map(({ key, binding, status: bindingStatus }) => ({
-			key,
-			icon: resourceIcon(binding.kind),
-			name: binding.name,
-			type: binding.kind,
-			usedBy: usedBy(binding.consumers),
-			status: status(bindingStatus === 'resolved' ? 'resolved' : 'missing'),
-			createLabel:
-				bindingStatus === 'missing'
+		...bindings.rows.value.map(({ key, binding, status: bindingStatus }) => {
+			const missing = bindingStatus === 'missing';
+			const canCreate = missing && creation?.canCreate(binding) === true;
+			return {
+				key,
+				icon: resourceIcon(binding.kind),
+				name: binding.name,
+				type: binding.kind,
+				usedBy: usedBy(binding.consumers),
+				status: status(bindingStatus === 'resolved' ? 'resolved' : 'missing'),
+				createLabel: canCreate
 					? i18n.baseText(`promotions.preview.blockers.create.${binding.kind}`)
 					: undefined,
-		})),
+				detail:
+					missing && !canCreate
+						? i18n.baseText(`promotions.preview.blockers.createDenied.${binding.kind}`)
+						: undefined,
+			};
+		}),
 		...accessRequirements.map((access) => ({
 			key: `access:${access.sourceId}`,
 			icon: resourceIcon('credential'),
@@ -592,6 +610,17 @@ const isCreateDisabled = computed(() => props.busy || bindings.isBusy.value);
 			data-test-id="promotion-preview-blockers-status"
 		>
 			{{ i18n.baseText('promotions.preview.blockers.none') }}
+		</N8nCallout>
+
+		<!-- Promote has no check. It has no issue when nothing is missing and nothing warns. -->
+		<N8nCallout
+			v-else-if="!check && missingDependencies.length === 0 && warningCount === 0"
+			theme="success"
+			slim
+			role="status"
+			data-test-id="promotion-preview-blockers-status"
+		>
+			{{ i18n.baseText('promotions.preview.blockers.none.promote') }}
 		</N8nCallout>
 
 		<N8nCallout v-if="bindings.error.value?.kind === 'creationMismatch'" theme="danger">

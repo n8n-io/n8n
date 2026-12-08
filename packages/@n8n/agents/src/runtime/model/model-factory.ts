@@ -51,6 +51,16 @@ type CreateEmbeddingProviderFn = (opts?: EmbeddingProviderOptions) => {
 	embeddingModel(model: string): EmbeddingModel;
 };
 
+/**
+ * A model config can carry one as `wrapFetch`. The host uses it to sign each request in the
+ * transport, for a login that a fixed key or header cannot express, such as a token that expires.
+ */
+type FetchWrapper = (fetch: FetchFn) => FetchFn;
+
+function isFetchWrapper(value: unknown): value is FetchWrapper {
+	return typeof value === 'function';
+}
+
 function isLanguageModel(config: unknown): config is LanguageModel {
 	return typeof config === 'object' && config !== null && 'doGenerate' in config;
 }
@@ -191,7 +201,7 @@ function withBearerAuth(fetch: FetchFn | undefined, tokenProvider: () => Promise
  * Shared builder for OpenAI-compatible HTTP providers. Prefer this over
  * `@ai-sdk/<provider>` packages that pull optional NAPI binaries or v4-only types.
  */
-function buildOpenAiCompatible(
+export function buildOpenAiCompatible(
 	name: string,
 	defaultBaseURL: string | undefined,
 	creds: OpenAiCompatibleCreds,
@@ -283,7 +293,7 @@ function buildOpenAiCompatibleChat(
  * the SDK sends full items, asks for encrypted reasoning, and drops replayed
  * reasoning that has no encrypted content, so broken sessions recover.
  */
-function statelessResponses(
+export function statelessResponses(
 	model: Parameters<typeof AiSdk.wrapLanguageModel>[0]['model'],
 ): ReturnType<typeof AiSdk.wrapLanguageModel> {
 	const { wrapLanguageModel, defaultSettingsMiddleware } = loadAi();
@@ -543,6 +553,20 @@ const LANGUAGE_PROVIDERS: ProviderRegistry = {
 			buildOpenAiCompatible('custom', undefined, creds, model, fetch, {
 				supportsStructuredOutputs: creds.supportsStructuredOutputs,
 			}),
+	},
+	ollama: {
+		build: (creds, model, fetch) =>
+			buildOpenAiCompatible(
+				'ollama',
+				undefined,
+				{
+					...creds,
+					baseURL: ensureUrlPathSuffix(creds.baseURL ?? 'http://localhost:11434', '/v1'),
+				},
+				model,
+				fetch,
+				{ includeUsage: true, supportsStructuredOutputs: true },
+			),
 	},
 	anthropic: {
 		toolDeferral: anthropicToolDeferral,
@@ -804,7 +828,11 @@ export function createModel(
 	}
 
 	// Caller-injected transport wins; fall back to the ambient env-proxy resolver.
-	const transport = fetch ?? getProxyFetch();
+	const baseTransport = fetch ?? getProxyFetch();
+	// The tracing below wraps this, so a trace never holds what the wrapper adds.
+	const transport = isFetchWrapper(credFields.wrapFetch)
+		? credFields.wrapFetch(baseTransport ?? globalFetch)
+		: baseTransport;
 	const resolvedFetch = telemetry?.traceModelRequests
 		? traceModelRequests(transport ?? globalFetch, telemetry, provider, modelName)
 		: transport;

@@ -25,6 +25,18 @@ export function buildPromotionBranchName(now: Date): string {
 const quoteShellArg = (value: string) => `'${value.replace(/'/g, "'\"'\"'")}'`;
 
 /**
+ * The config keys that `buildHttpsGitConfig` and `buildPromotionCaPathConfig` can set and that
+ * simple-git does not allow by default. Pass them to the `allowConfig` option.
+ */
+export const HTTPS_GIT_ALLOW_CONFIG = [
+	'credential.helper',
+	'credential.useHttpPath',
+	'http.proxy',
+	'http.sslCAInfo',
+	'http.sslCAPath',
+];
+
+/**
  * Build the Git configuration for an HTTP(S) remote.
  *
  * The credential helper serves every request from this Git process. Each
