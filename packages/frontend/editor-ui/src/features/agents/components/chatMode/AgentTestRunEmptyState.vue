@@ -130,7 +130,11 @@ function channelLabel(scenario: AgentTestScenario): string | undefined {
 				</button>
 			</div>
 
-			<div v-else-if="showStarters" :class="$style.chips" data-testid="agent-test-run-starter-chips">
+			<div
+				v-else-if="showStarters"
+				:class="$style.chips"
+				data-testid="agent-test-run-starter-chips"
+			>
 				<button
 					v-for="(prompt, index) in starters"
 					:key="`${index}-${prompt}`"
