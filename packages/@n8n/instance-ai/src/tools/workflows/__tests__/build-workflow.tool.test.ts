@@ -680,6 +680,7 @@ describe('createBuildWorkflowTool', () => {
 
 			const result = await run();
 
+			expect(resolveCredentials).toHaveBeenCalledTimes(1);
 			if (!isZodSchema(tool.outputSchema)) throw new Error('Expected an output schema');
 			expect(tool.outputSchema.parse(result)).toHaveProperty('nodeVersionChanges', [
 				{
