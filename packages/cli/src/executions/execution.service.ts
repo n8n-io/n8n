@@ -389,6 +389,10 @@ export class ExecutionService {
 
 		const { lastNodeExecuted } = data.executionData!.resultData;
 
+		if (!data.executionData!.executionData?.nodeExecutionStack.length) {
+			throw new ConflictError('The execution has no nodes left to run, so it cannot be retried.');
+		}
+
 		// The error belongs to the original run. A run that fails before a node
 		// starts (for example on node issues) records no last node, and a kept
 		// error would mark a successful retry as failed.
@@ -438,7 +442,7 @@ export class ExecutionService {
 			});
 
 			// Replace all of the nodes in the execution stack with the ones of the new workflow
-			for (const stack of data.executionData!.executionData!.nodeExecutionStack) {
+			for (const stack of data.executionData!.executionData.nodeExecutionStack) {
 				// Find the data of the last executed node in the new workflow
 				const node = workflowInstance.getNode(stack.node.name);
 				if (node === null) {

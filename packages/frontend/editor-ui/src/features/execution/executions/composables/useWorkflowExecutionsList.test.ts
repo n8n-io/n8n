@@ -255,6 +255,47 @@ describe('useWorkflowExecutionsList', () => {
 		expect(list.hasMore.value).toBe(false);
 	});
 
+	it('shows the loading state only for the first page of a filter', async () => {
+		const firstPage = deferred<IExecutionsListResponse>();
+		const refreshPage = deferred<IExecutionsListResponse>();
+		const filteredPage = deferred<IExecutionsListResponse>();
+		vi.mocked(makeRestApiRequest)
+			.mockReturnValueOnce(firstPage.promise)
+			.mockReturnValueOnce(refreshPage.promise)
+			.mockReturnValueOnce(filteredPage.promise);
+		const { list } = setup();
+
+		const load = list.load();
+		expect(list.isLoading.value).toBe(true);
+		firstPage.resolve(page([]));
+		await load;
+
+		const refresh = list.refresh();
+		expect(list.isLoading.value).toBe(false);
+		refreshPage.resolve(page([]));
+		await refresh;
+
+		const filterChange = list.setFilter({ status: ['error'] });
+		expect(list.isLoading.value).toBe(true);
+		filteredPage.resolve(page([]));
+		await filterChange;
+		expect(list.isLoading.value).toBe(false);
+	});
+
+	it('does not show the loading state on refresh after the first page fails', async () => {
+		const refreshPage = deferred<IExecutionsListResponse>();
+		vi.mocked(makeRestApiRequest)
+			.mockRejectedValueOnce(new Error('network'))
+			.mockReturnValueOnce(refreshPage.promise);
+		const { list } = setup();
+		await list.load();
+
+		const refresh = list.refresh();
+		expect(list.isLoading.value).toBe(false);
+		refreshPage.resolve(page([]));
+		await refresh;
+	});
+
 	it('clears the rows when the first page for a new filter fails', async () => {
 		vi.mocked(makeRestApiRequest)
 			.mockResolvedValueOnce(page([execution('1', 'success')]))
