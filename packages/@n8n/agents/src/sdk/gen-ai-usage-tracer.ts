@@ -16,30 +16,39 @@ function getGenAiUsageAttributes(attributes: Attributes): Attributes {
 	const result: Attributes = {};
 	for (const [aiSdkKey, genAiKey] of Object.entries(GEN_AI_USAGE_ATTRIBUTE_BY_AI_SDK_ATTRIBUTE)) {
 		const value = attributes[aiSdkKey];
-		// Stryker disable next-line ConditionalExpression: the type check only narrows for TS; `> 0` already rejects other values
 		if (typeof value === 'number' && value > 0) result[genAiKey] = value;
 	}
 	return result;
 }
 
-function bindToTarget(target: object, property: PropertyKey): unknown {
+/**
+ * Read a property of the wrapped object. Methods run on the wrapped object, so
+ * that `#private` fields work. Methods that return the wrapped object for
+ * chaining return the proxy, so that chained calls also go through it.
+ */
+function delegate(target: object, property: PropertyKey, receiver: unknown): unknown {
 	const value: unknown = Reflect.get(target, property, target);
-	// Binding keeps methods working on tracers and spans with `#private` fields. The OTel SDK has none, so tests cannot see the difference.
-	// Stryker disable next-line ConditionalExpression,StringLiteral: see the comment above
-	return typeof value === 'function' ? value.bind(target) : value;
+	if (typeof value !== 'function') return value;
+
+	return (...args: unknown[]): unknown => {
+		const result: unknown = Reflect.apply(value, target, args);
+		return result === target ? receiver : result;
+	};
 }
 
 /** The AI SDK sets token usage with `setAttributes` just before it ends the span. */
 function withGenAiUsageAttributes(span: Span): Span {
 	return new Proxy(span, {
 		get(target, property, receiver) {
-			if (property !== 'setAttributes') return bindToTarget(target, property);
+			if (property === 'setAttributes') {
+				return (attributes: Attributes) => {
+					// Attributes that the caller sets explicitly win over the derived ones.
+					target.setAttributes({ ...getGenAiUsageAttributes(attributes), ...attributes });
+					return receiver;
+				};
+			}
 
-			return (attributes: Attributes) => {
-				// Attributes that the caller sets explicitly win over the derived ones.
-				target.setAttributes({ ...getGenAiUsageAttributes(attributes), ...attributes });
-				return receiver;
-			};
+			return delegate(target, property, receiver);
 		},
 	});
 }
@@ -52,8 +61,8 @@ function withGenAiUsageAttributes(span: Span): Span {
  */
 export function createGenAiUsageTracer(tracer: Tracer): Tracer {
 	return new Proxy(tracer, {
-		get(target, property) {
-			if (property !== 'startSpan') return bindToTarget(target, property);
+		get(target, property, receiver) {
+			if (property !== 'startSpan') return delegate(target, property, receiver);
 
 			return (...args: Parameters<Tracer['startSpan']>) =>
 				withGenAiUsageAttributes(target.startSpan(...args));

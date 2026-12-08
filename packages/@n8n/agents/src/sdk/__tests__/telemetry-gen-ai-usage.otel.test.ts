@@ -1,3 +1,4 @@
+import type { Attributes, Tracer } from '@opentelemetry/api';
 import {
 	BasicTracerProvider,
 	InMemorySpanExporter,
@@ -77,6 +78,21 @@ async function runModelCall(
 	}
 }
 
+async function withWrappedTracer(
+	use: (tracer: ReturnType<typeof createGenAiUsageTracer>) => void,
+): Promise<ReadableSpan[]> {
+	const exporter = new InMemorySpanExporter();
+	const provider = new BasicTracerProvider({
+		spanProcessors: [new SimpleSpanProcessor(exporter)],
+	});
+	try {
+		use(createGenAiUsageTracer(provider.getTracer('test')));
+		return exporter.getFinishedSpans();
+	} finally {
+		await provider.shutdown();
+	}
+}
+
 function spanNamed(spans: ReadableSpan[], name: string): ReadableSpan {
 	const span = spans.find((s) => s.name === name);
 	if (!span) throw new Error(`Span ${name} not found in ${spans.map((s) => s.name).join(', ')}`);
@@ -130,22 +146,99 @@ describe('Telemetry — GenAI cache and reasoning usage attributes', () => {
 	});
 
 	it('passes other tracer calls through to the wrapped tracer', async () => {
-		const exporter = new InMemorySpanExporter();
-		const provider = new BasicTracerProvider({
-			spanProcessors: [new SimpleSpanProcessor(exporter)],
-		});
-		try {
-			const tracer = createGenAiUsageTracer(provider.getTracer('test'));
-
-			const result = tracer.startActiveSpan('active', (span) => {
+		let result: string | undefined;
+		const spans = await withWrappedTracer((tracer) => {
+			result = tracer.startActiveSpan('active', (span) => {
 				span.end();
 				return 'done';
 			});
+		});
 
-			expect(result).toBe('done');
-			expect(exporter.getFinishedSpans().map((span) => span.name)).toEqual(['active']);
-		} finally {
-			await provider.shutdown();
+		expect(result).toBe('done');
+		expect(spans.map((span) => span.name)).toEqual(['active']);
+	});
+
+	it('adds the semconv usage attributes when setAttributes is chained after another span method', async () => {
+		let isRecording: boolean | undefined;
+		const spans = await withWrappedTracer((tracer) => {
+			const span = tracer.startSpan('chained');
+			isRecording = span.isRecording();
+			span
+				.setAttribute('other', 1)
+				.setAttributes({ 'ai.usage.inputTokenDetails.cacheReadTokens': 5 })
+				.end();
+		});
+
+		expect(isRecording).toBe(true);
+		expect(attributesOf(spans, 'chained')).toMatchObject({
+			other: 1,
+			'gen_ai.usage.cache_read.input_tokens': 5,
+		});
+	});
+
+	it('keeps properties and methods of tracers and spans that use #private fields', () => {
+		class PrivateSpan {
+			readonly kind = 'private-span';
+
+			#attributes: Attributes = {};
+
+			setAttribute(key: string, value: number) {
+				this.#attributes[key] = value;
+				return this;
+			}
+
+			setAttributes(attributes: Attributes) {
+				this.#attributes = { ...this.#attributes, ...attributes };
+				return this;
+			}
+
+			attributes() {
+				return this.#attributes;
+			}
+		}
+		class PrivateTracer {
+			readonly kind = 'private-tracer';
+
+			#span = new PrivateSpan();
+
+			startSpan() {
+				return this.#span;
+			}
+
+			startActiveSpan(_name: string, fn: (span: PrivateSpan) => string) {
+				return fn(this.#span);
+			}
+		}
+		const tracer = createGenAiUsageTracer(new PrivateTracer() as unknown as Tracer);
+
+		const span = tracer.startSpan('private') as unknown as PrivateSpan;
+		span.setAttribute('other', 1).setAttributes({
+			'ai.usage.inputTokenDetails.cacheReadTokens': 5,
+		});
+
+		expect((tracer as unknown as PrivateTracer).kind).toBe('private-tracer');
+		expect(tracer.startActiveSpan('active', () => 'done')).toBe('done');
+		expect(span.kind).toBe('private-span');
+		expect(span.attributes()).toEqual({
+			other: 1,
+			'ai.usage.inputTokenDetails.cacheReadTokens': 5,
+			'gen_ai.usage.cache_read.input_tokens': 5,
+		});
+	});
+
+	it('does not add the semconv usage attributes when the values are not numbers', async () => {
+		const spans = await withWrappedTracer((tracer) => {
+			const span = tracer.startSpan('non-numeric');
+			span.setAttributes({
+				'ai.usage.inputTokenDetails.cacheReadTokens': '5',
+				'ai.usage.inputTokenDetails.cacheWriteTokens': true,
+			});
+			span.end();
+		});
+
+		const attributes = attributesOf(spans, 'non-numeric');
+		for (const key of GEN_AI_CACHE_AND_REASONING_KEYS) {
+			expect(attributes).not.toHaveProperty([key]);
 		}
 	});
 
