@@ -35,8 +35,10 @@ async function fetchNodeTypesJsonWithRetry(url: string, retries = 5, delay = 500
 	throw new Error('Could not fetch node types');
 }
 
-export async function getNodeTypes(baseUrl: string) {
-	return await fetchNodeTypesJsonWithRetry(baseUrl + 'types/nodes.json');
+export async function getNodeTypes(baseUrl: string, locale = 'en') {
+	// PoC: the backend writes one translated file for each language.
+	const file = locale === 'en' ? 'nodes.json' : `nodes.${locale}.json`;
+	return await fetchNodeTypesJsonWithRetry(baseUrl + 'types/' + file);
 }
 
 export async function getNodeTypeVersions(baseUrl: string): Promise<string[]> {

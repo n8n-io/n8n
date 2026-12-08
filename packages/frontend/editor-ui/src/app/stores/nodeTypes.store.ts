@@ -424,7 +424,7 @@ export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
 		const fetchedNodeTypes = isDataWorkerEnabled() ? await loadNodeTypesFromLocalDb() : [];
 		const nodeTypes = fetchedNodeTypes.length
 			? fetchedNodeTypes
-			: await nodeTypesApi.getNodeTypes(rootStore.baseUrl);
+			: await nodeTypesApi.getNodeTypes(rootStore.baseUrl, rootStore.defaultLocale);
 
 		if (nodeTypes.length) {
 			setNodeTypes(nodeTypes);

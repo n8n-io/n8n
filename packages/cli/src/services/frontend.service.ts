@@ -15,6 +15,11 @@ import { UrlService } from '@n8n/backend-services';
 
 import { AiPreferenceSettingsService } from './ai-preference-settings.service';
 import { AiUsageService } from './ai-usage.service';
+import {
+	listLocaleCodes,
+	readNodeTranslationFiles,
+	translateNodeDescriptions,
+} from './node-translation.poc';
 import { WorkflowReviewPolicyService } from './workflow-review-policy.service';
 
 import config from '@/config';
@@ -488,6 +493,19 @@ export class FrontendService {
 		const nodeVersionIdentifiers = this.getNodeVersionIdentifiers(nodes);
 		await this.writeStaticJSON('node-versions', nodeVersionIdentifiers);
 		await this.writeStaticJSON('credentials', credentials);
+
+		// PoC: one translated copy of the node types for each language folder.
+		for (const locale of listLocaleCodes()) {
+			const files = readNodeTranslationFiles(locale);
+			const { nodes: translated, reports } = translateNodeDescriptions(nodes, files);
+			await this.writeStaticJSON(`nodes.${locale}`, translated);
+			for (const report of reports) {
+				this.logger.info(
+					`[i18n PoC] ${locale} ${report.nodeType}: applied ${report.applied} of ${report.texts} texts`,
+					{ unapplied: report.unapplied },
+				);
+			}
+		}
 	}
 
 	async getSettings(): Promise<FrontendSettings> {

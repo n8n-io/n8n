@@ -150,6 +150,8 @@ export class AuthService {
 			'/types/nodes.json',
 			'/types/credentials.json',
 			'/types/node-versions.json',
+			// PoC: translated node types
+			/^\/types\/nodes\.[A-Za-z0-9-]+\.json$/,
 			'/mcp-oauth/authorize/',
 
 			// Skip browser ID check for chat hub attachments

@@ -16,6 +16,7 @@ import { InstanceSettings } from 'n8n-core';
 import { resolve } from 'path';
 
 import { AbstractServer } from '@/abstract-server';
+import { listLocaleCodes } from '@/services/node-translation.poc';
 import { AuthService } from '@/auth/auth.service';
 import { CLI_DIR, EDITOR_UI_DIST_DIR, EMBEDDED_SETTINGS_TIMEOUT_MS, inE2ETests } from '@/constants';
 import { ControllerRegistry } from '@/controller.registry';
@@ -577,7 +578,13 @@ export class Server extends AbstractServer {
 
 		// Match exact urls. We always expect them in this form, and only a matched route
 		// path can skip AuthService's browser-id check, which the editor's fetch needs.
-		const typeFiles = ['/types/nodes.json', '/types/credentials.json', '/types/node-versions.json'];
+		const typeFiles = [
+			'/types/nodes.json',
+			'/types/credentials.json',
+			'/types/node-versions.json',
+			// PoC: translated node types
+			...listLocaleCodes().map((locale) => `/types/nodes.${locale}.json`),
+		];
 		typeFiles.forEach((typeFile) => {
 			this.app.get(typeFile, authMiddleware, async (_, res: express.Response) => {
 				res.setHeader('Cache-Control', 'no-cache, must-revalidate');
