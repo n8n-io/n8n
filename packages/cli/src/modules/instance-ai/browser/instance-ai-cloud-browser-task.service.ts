@@ -509,6 +509,7 @@ export class InstanceAiCloudBrowserTaskService {
 				resolve,
 				threadId,
 				userId: user.id,
+				runId: run.runId,
 				createdAt: Date.now(),
 			});
 		});

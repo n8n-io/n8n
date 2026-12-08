@@ -3,6 +3,10 @@ import { fireEvent, render, waitFor, within } from '@testing-library/vue';
 import { defineComponent, nextTick, ref } from 'vue';
 
 import N8nSelect from './Select.vue';
+import {
+	getWebkitScrollbarDisplay,
+	mountDesignSystemThemeStyle,
+} from '../../__tests__/themeStyles';
 import { removeDynamicAttributes } from '../../utils';
 import { insideDialogBodyKey } from '../N8nDialog/dialogContext';
 import N8nOption from '../N8nOption/Option.vue';
@@ -330,6 +334,90 @@ describe('components', () => {
 
 			await userEvent.keyboard('{Enter}');
 			expect(getByTestId('selected').textContent).toBe('__create');
+		});
+
+		describe('dropdown scrollbar', () => {
+			// Regression tests for DS-745: N8nSelect renders its option list in ElScrollbar.
+			// ElScrollbar draws a custom overlay scrollbar and adds `el-scrollbar__wrap--hidden-default`.
+			// The theme stylesheet must hide the native scrollbar on that wrapper.
+			let themeStyle: HTMLStyleElement | null = null;
+
+			beforeAll(async () => {
+				themeStyle = await mountDesignSystemThemeStyle();
+			}, 60_000);
+
+			afterAll(() => {
+				themeStyle?.remove();
+				themeStyle = null;
+			});
+
+			async function renderOpenLongSelect() {
+				const options = Array.from({ length: 12 }, (_, index) => ({
+					value: `option-${index + 1}`,
+					label: `Option ${index + 1}`,
+				}));
+
+				const host = defineComponent({
+					components: { N8nSelect, N8nOption },
+					setup() {
+						const selected = ref('');
+						return { options, selected };
+					},
+					template: `
+						<N8nSelect v-model="selected" :teleported="false">
+							<N8nOption
+								v-for="option in options"
+								:key="option.value"
+								:value="option.value"
+								:label="option.label"
+							/>
+						</N8nSelect>
+					`,
+				});
+
+				const { container } = render(host);
+				await userEvent.click(container.querySelector('input')!);
+
+				const popper = await waitFor(() => {
+					const el = container.querySelector<HTMLElement>('.el-select__popper');
+					expect(el).not.toBeNull();
+					return el!;
+				});
+
+				const wrap = popper.querySelector<HTMLElement>('.el-scrollbar__wrap');
+				const verticalBar = popper.querySelector<HTMLElement>('.el-scrollbar__bar.is-vertical');
+				expect(wrap).not.toBeNull();
+				expect(verticalBar).not.toBeNull();
+
+				return { wrap: wrap!, verticalBar: verticalBar! };
+			}
+
+			it('styles the dropdown scroll area with the Element Plus custom scrollbar', async () => {
+				const { wrap, verticalBar } = await renderOpenLongSelect();
+
+				expect(wrap).toHaveClass('el-scrollbar__wrap--hidden-default');
+				expect(getComputedStyle(wrap).overflow).toBe('auto');
+				expect(getComputedStyle(verticalBar).position).toBe('absolute');
+			});
+
+			it('hides the native scrollbar via scrollbar-width on the dropdown list wrapper', async () => {
+				const { wrap } = await renderOpenLongSelect();
+
+				expect(
+					getComputedStyle(wrap).getPropertyValue('scrollbar-width').trim(),
+					'el-scrollbar__wrap--hidden-default must set scrollbar-width: none so the native scrollbar does not appear next to the Element Plus scrollbar',
+				).toBe('none');
+			});
+
+			it('hides the native WebKit scrollbar on the dropdown list wrapper', async () => {
+				const { wrap } = await renderOpenLongSelect();
+
+				expect(themeStyle?.sheet).not.toBeNull();
+				expect(
+					getWebkitScrollbarDisplay(wrap, themeStyle!.sheet!),
+					'el-scrollbar__wrap--hidden-default::-webkit-scrollbar must set display: none so WebKit browsers do not render a second scrollbar',
+				).toBe('none');
+			});
 		});
 	});
 });

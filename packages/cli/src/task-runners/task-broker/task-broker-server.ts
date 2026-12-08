@@ -262,12 +262,26 @@ export class TaskBrokerServer {
 				this.taskBrokerWsServer.add(runnerId, ws);
 			});
 		} catch (error) {
+			const requestPathname = this.getRequestPathname(request.url);
 			this.errorReporter.error(error, {
-				extra: { requestUrl: request.url },
+				extra: {
+					...(requestPathname !== undefined && { requestUrl: requestPathname }),
+				},
 			});
 			this.failUpgradeRequest(socket, 500);
 		}
 	};
+
+	private getRequestPathname(url: string | undefined): string | undefined {
+		if (!url) {
+			return undefined;
+		}
+		try {
+			return new URL(url, 'http://localhost').pathname;
+		} catch {
+			return undefined;
+		}
+	}
 
 	/**
 	 * Resolves the ID to register a connecting runner under.
