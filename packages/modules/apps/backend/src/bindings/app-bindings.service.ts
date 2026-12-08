@@ -96,6 +96,19 @@ export class AppBindingsService {
 	}
 
 	/**
+	 * Checks that the user can bind the resource, then describes it. Null when the
+	 * resource no longer exists in the project.
+	 */
+	async describeBinding(
+		user: User,
+		projectId: string,
+		binding: AppBinding,
+	): Promise<AppDescribedBinding | null> {
+		await this.assertCanBind(user, projectId, binding);
+		return await this.describeOne(projectId, binding);
+	}
+
+	/**
 	 * Saves the source of the draft with a new binding list as a new version, as a
 	 * source change does. The acting user must be able to use each resource now,
 	 * because the app later acts as its project without a user check.

@@ -24,6 +24,17 @@ describe('FoldStepRegistry', () => {
 		);
 	});
 
+	it('looks up registered steps by name', () => {
+		const registry = new FoldStepRegistry();
+		const insights = step('insights');
+		registry.register(insights);
+
+		expect(registry.get('insights')).toBe(insights);
+		expect(registry.has('insights')).toBe(true);
+		expect(registry.get('missing')).toBeUndefined();
+		expect(registry.has('missing')).toBe(false);
+	});
+
 	it.each(['Insights', '1step', 'a-b', 'a"; DROP', 'a'.repeat(49), ''])(
 		'rejects the invalid name %j',
 		(name) => {

@@ -17,7 +17,7 @@ import {
 	getGuardrailCheckWorkflowIncompatibilityReason,
 } from '@n8n/api-types';
 
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useAgentToolCatalog } from '../composables/useAgentToolCatalog';
 import { useCanCreateAgentWorkflow } from '../composables/useCanCreateAgentWorkflow';
 import { useCreateAgentSampleWorkflow } from '../composables/useCreateAgentSampleWorkflow';

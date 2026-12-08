@@ -86,7 +86,9 @@ const emit = defineEmits<{
 	'update:options': [payload: TableOptions];
 }>();
 
-const tableOptions = defineModel<TableOptions>('tableOptions', { default: () => ({}) });
+const tableOptions = defineModel<TableOptions>('tableOptions', {
+	default: () => ({ page: 0, itemsPerPage: 10, sortBy: [] }),
+});
 
 const i18n = useI18n();
 const $style = useCssModule();

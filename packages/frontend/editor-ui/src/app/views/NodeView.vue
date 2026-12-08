@@ -60,7 +60,6 @@ import {
 	NODE_CREATOR_OPEN_SOURCES,
 	NO_OP_NODE_TYPE,
 	STICKY_NODE_TYPE,
-	VIEWS,
 	WORKFLOW_SETTINGS_MODAL_KEY,
 	WORKFLOW_PUBLISH_MODAL_KEY,
 	WORKFLOW_SHARE_MODAL_KEY,
@@ -70,6 +69,7 @@ import {
 	HUMAN_IN_THE_LOOP_CATEGORY,
 	isNodeCreatorOpenFromConnection,
 } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useNodeCreatorStore } from '@/features/shared/nodeCreator/nodeCreator.store';

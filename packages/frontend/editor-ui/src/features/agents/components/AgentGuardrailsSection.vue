@@ -5,7 +5,7 @@ import type {
 	AgentToolGuardrailKind,
 } from '@n8n/api-types';
 import type { AgentHitlContext } from './agent-hitl.types';
-import { N8nIcon } from '@n8n/design-system';
+import { N8nCallout, N8nIcon } from '@n8n/design-system';
 import type { IconName } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed, ref } from 'vue';
@@ -237,6 +237,16 @@ function onModalRemove() {
 				/>
 			</div>
 		</AgentPanelDisclosure>
+
+		<!-- Saved guardrails stay inert while human review is off: no run applies them. -->
+		<N8nCallout
+			v-else-if="guardrails.length > 0"
+			theme="warning"
+			slim
+			data-testid="agent-guardrails-review-disabled"
+		>
+			{{ i18n.baseText('agents.builder.guardrails.reviewDisabled') }}
+		</N8nCallout>
 
 		<AgentPanelDisclosure
 			v-if="$slots.approval"

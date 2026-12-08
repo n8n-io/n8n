@@ -177,8 +177,8 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 			template:
 				'<textarea v-bind="$attrs" :value="modelValue" :rows="rows || 2" :placeholder="placeholder" :disabled="disabled" @input="$emit(\'update:modelValue\', $event.target.value)" />',
 		},
-		N8nSwitch2: {
-			name: 'N8nSwitch2',
+		N8nSwitch: {
+			name: 'N8nSwitch',
 			props: ['modelValue', 'disabled', 'size'],
 			emits: ['update:modelValue'],
 			template:

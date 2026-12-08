@@ -1,19 +1,11 @@
 import { getMcpInstructions } from '../tools/workflow-builder/mcp-instructions';
 
 describe('getMcpInstructions', () => {
-	test.each([true, false, undefined])(
-		'gates credential description guidance when the flag is %s',
-		(credentialDescriptionsEnabled) => {
-			const instructions = getMcpInstructions({
-				isBuilderEnabled: true,
-				credentialDescriptionsEnabled,
-			});
-			expect(instructions).toContain('list_credentials');
-			expect(instructions.includes('read their descriptions')).toBe(
-				credentialDescriptionsEnabled === true,
-			);
-		},
-	);
+	test('includes credential description guidance when builder is enabled', () => {
+		const instructions = getMcpInstructions({ isBuilderEnabled: true });
+		expect(instructions).toContain('list_credentials');
+		expect(instructions).toContain('read their descriptions');
+	});
 
 	test('returns intro-only string when builder is disabled', () => {
 		const instructions = getMcpInstructions({ isBuilderEnabled: false });
