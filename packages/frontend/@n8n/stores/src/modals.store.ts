@@ -188,10 +188,7 @@ export const useModalsStore = defineStore(STORES.MODALS, () => {
 
 	const closeAllModals = () => {
 		for (const name of modalStack.value) {
-			modalsById.value[name] = {
-				...modalsById.value[name],
-				open: false,
-			};
+			patchModalState(name, { open: false });
 		}
 		modalStack.value = [];
 	};

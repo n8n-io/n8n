@@ -51,6 +51,10 @@ try {
 type UiStore = ReturnType<typeof useUIStore>;
 
 // Tests import this store without running `main.ts`, so bind the definitions here too.
+// In the app this binds the same objects again, so nothing changes. Not in the test
+// setup file: the catalogue imports the `@/app/constants` barrel, which would load
+// into every test file and ignore the test files' `vi.mock` calls. Remove this when
+// callers stop importing this store.
 registerShellModalDefinitions();
 
 export const useUIStore = defineStore(STORES.UI, () => {

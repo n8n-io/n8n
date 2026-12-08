@@ -147,6 +147,19 @@ describe('modals.store', () => {
 			expect(store.modalStack).toEqual([]);
 			expect(store.isAnyModalOpen).toBe(false);
 		});
+
+		it('keeps the closed modals closed when the state changes again', () => {
+			const store = useModalsStore();
+			store.openModal(SHELL_KEY);
+			store.openModal(DATA_KEY);
+
+			store.closeAllModals();
+			store.setModalData({ name: DATA_KEY, data: { rows: { c: 3 } } });
+
+			expect(store.modalsById[SHELL_KEY].open).toBe(false);
+			expect(store.modalsById[DATA_KEY].open).toBe(false);
+			expect(store.modalStateById[SHELL_KEY].open).toBe(false);
+		});
 	});
 
 	describe('isModalActiveById', () => {
