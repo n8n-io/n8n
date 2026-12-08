@@ -9,5 +9,15 @@ export class SamlModule implements ModuleInterface {
 
 		const { SamlService } = await import('./saml.service.ee.js');
 		await Container.get(SamlService).init();
+
+		// Prototype: a deleted trusted source that held the SAML login clears these settings.
+		const { registerSsoLoginRemover } = await import(
+			'@/modules/inbound-auth-core/identity/register-sso-login-remover.js'
+		);
+		const { getCurrentAuthenticationMethod } = await import('@/sso.ee/sso-helpers.js');
+		registerSsoLoginRemover('saml', {
+			isActiveLogin: () => getCurrentAuthenticationMethod() === 'saml',
+			clearSettings: async () => await Container.get(SamlService).clearSettings(),
+		});
 	}
 }

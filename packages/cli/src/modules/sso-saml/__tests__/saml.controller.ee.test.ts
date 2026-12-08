@@ -156,7 +156,7 @@ describe('Test views', () => {
 		await controller.acsPost(req, res, { RelayState: RelayStateWithTestId });
 
 		expect(samlService.consumePendingTestConfig).toHaveBeenCalledWith(testId);
-		expect(samlService.handleSamlLogin).toHaveBeenCalledWith(req, 'post', metadata);
+		expect(samlService.handleSamlLogin).toHaveBeenCalledWith(req, 'post', metadata, true);
 		expect(res.render).toBeCalledWith('saml-connection-test-success', {
 			...attributes,
 			rawAttributesJson,
@@ -180,7 +180,7 @@ describe('Test views', () => {
 		await controller.acsPost(req, res, { RelayState });
 
 		expect(samlService.consumePendingTestConfig).not.toHaveBeenCalled();
-		expect(samlService.handleSamlLogin).toHaveBeenCalledWith(req, 'post', undefined);
+		expect(samlService.handleSamlLogin).toHaveBeenCalledWith(req, 'post', undefined, true);
 	});
 });
 
@@ -209,6 +209,7 @@ describe('configTestPost', () => {
 			'http://localhost:5678/config/test/return?t=tok12345',
 			undefined,
 			metadata,
+			true,
 		);
 	});
 
@@ -233,6 +234,7 @@ describe('configTestPost', () => {
 			'http://localhost:5678/config/test/return?t=tokXYZ',
 			undefined,
 			fetchedMetadata,
+			true,
 		);
 	});
 });

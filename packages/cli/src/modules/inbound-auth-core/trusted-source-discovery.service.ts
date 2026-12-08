@@ -88,6 +88,10 @@ export class TrustedSourceDiscoveryService {
 
 	/** A failed discovery becomes the source's `error` status; the previous metadata stays. */
 	private async discover(source: TrustedSource): Promise<DiscoveryResult> {
+		// A SAML source holds its metadata in the config: there is nothing to fetch.
+		if (source.config.authentication.type === 'saml') {
+			return { status: 'healthy', lastError: null };
+		}
 		try {
 			const documents = await this.collect(source);
 			const metadata = TrustedSourceMetadataSchema.parse({ version: 1, documents });
@@ -103,6 +107,7 @@ export class TrustedSourceDiscoveryService {
 	private async collect(source: TrustedSource): Promise<DiscoveryDocument[]> {
 		const { issuer, config } = source;
 		const { authentication } = config;
+		if (authentication.type !== 'oauth2') return [];
 		const fetchedAt = new Date().toISOString();
 
 		if (authentication.keys.kind === 'local-keystore') {

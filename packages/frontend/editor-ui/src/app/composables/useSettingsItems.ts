@@ -197,6 +197,16 @@ export function useSettingsItems() {
 					canUserAccessRouteByName(VIEWS.ENCRYPTION_KEYS_SETTINGS),
 				route: { to: { name: VIEWS.ENCRYPTION_KEYS_SETTINGS } },
 			},
+			{
+				id: 'settings-trusted-sources',
+				order: 50,
+				section: 'security',
+				icon: 'shield-check',
+				label: i18n.baseText('settings.trustedSources.title'),
+				position: 'top',
+				available: canUserAccessRouteByName(VIEWS.TRUSTED_SOURCES_SETTINGS),
+				route: { to: { name: VIEWS.TRUSTED_SOURCES_SETTINGS } },
+			},
 			// Operations (modules add Promotions at 20, Log streaming at 40 and OpenTelemetry at 50)
 			{
 				id: 'settings-source-control',

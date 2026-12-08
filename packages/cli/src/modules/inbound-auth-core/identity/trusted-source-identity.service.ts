@@ -1,5 +1,5 @@
 import { BLOCK_ACCESS_ASSIGNMENT } from '@n8n/api-types';
-import { Logger } from '@n8n/backend-common';
+import { isEnvFeatureEnabled, Logger } from '@n8n/backend-common';
 import { EventService, RoleService } from '@n8n/backend-services';
 import {
 	RoleMappingProxyService,
@@ -20,6 +20,7 @@ import {
 	type ExternalIdentity,
 	IdentityService,
 	type Result,
+	type SsoLoginSettings,
 	type TrustedSource,
 	type Verified,
 } from '@n8n/inbound-auth';
@@ -37,6 +38,7 @@ import {
 	TrustedSourceIdentityRepository,
 } from '../database/repositories/trusted-source-identity.repository';
 import { translateClaims } from './external-identity';
+import { SsoLoginIdentityProxy } from './sso-login-identity.proxy';
 
 // Stamp at most once a day so a busy caller does not write on every request.
 function isStale(lastSeenAt: Date | null): boolean {
@@ -100,6 +102,7 @@ export class TrustedSourceIdentityService extends IdentityService {
 		private readonly eventService: EventService,
 		private readonly roleService: RoleService,
 		private readonly roleMapping: RoleMappingProxyService,
+		private readonly ssoLoginIdentity: SsoLoginIdentityProxy,
 	) {
 		super();
 	}
@@ -397,6 +400,66 @@ export class TrustedSourceIdentityService extends IdentityService {
 		return result;
 	}
 
+	/** The SSO login a source holds, when its callers map to users the way the SSO login maps them. */
+	private ssoLoginOf(source: TrustedSource): SsoLoginSettings | undefined {
+		if (!isEnvFeatureEnabled('N8N_ENV_FEAT_SSO_TRUSTED_SOURCE')) return undefined;
+		const login = source.config.login;
+		return login?.oidc ? login : undefined;
+	}
+
+	/**
+	 * A source that holds the SSO login maps a new caller with the SSO login rules: the SSO auth
+	 * identity, then the email, else a new user. The binding it writes makes later calls, and the
+	 * sealed-identity check, take the binding path.
+	 */
+	private async resolveThroughSsoLogin(
+		source: TrustedSource,
+		external: ExternalIdentity,
+		login: SsoLoginSettings,
+	): Promise<Result<Principal>> {
+		const bound = await this.identities.findBinding(source.id, external.subject, {});
+		if (bound === null) {
+			const provider = this.ssoLoginIdentity.getProvider('oidc');
+			if (!provider) {
+				return {
+					ok: false,
+					reason: 'provision-refused',
+					detail: 'the SSO login is not available on this instance',
+				};
+			}
+			// Outside the identity transaction: the SSO rules write through their own repositories,
+			// and the pool may hold one connection.
+			const match = await provider.resolveUser(
+				{
+					subject: external.subject,
+					email: external.email,
+					emailVerified: external.emailVerified,
+					claims: external.raw,
+				},
+				login,
+			);
+			if (!match.ok) return match;
+			if (match.value.user.disabled) return { ok: false, reason: 'user-disabled' };
+
+			await this.identities.insertIfAbsent(
+				{
+					sourceId: source.id,
+					subject: external.subject,
+					userId: match.value.user.id,
+					provenance: match.value.outcome === 'provisioned' ? 'jit' : 'claim-match',
+					status: 'active',
+				},
+				{},
+			);
+			this.logger.debug('Bound an SSO caller to an n8n user', {
+				sourceId: source.id,
+				userId: match.value.user.id,
+				outcome: match.value.outcome,
+			});
+		}
+		return await this.resolveBinding(source, external);
+	}
+
 	async identify(verified: Verified): Promise<Result<SecurityContext>> {
 		const { source } = verified;
 		const identity = source.config.identity;
@@ -407,10 +470,14 @@ export class TrustedSourceIdentityService extends IdentityService {
 
 		const externalIdentity = translated.value;
 
+		const ssoLogin = identity.subject === 'binding' ? this.ssoLoginOf(source) : undefined;
+
 		const resolved =
 			identity.subject === 'n8n-user-id'
 				? await this.resolveByUserId(externalIdentity.subject)
-				: await this.resolveBinding(source, externalIdentity);
+				: ssoLogin
+					? await this.resolveThroughSsoLogin(source, externalIdentity, ssoLogin)
+					: await this.resolveBinding(source, externalIdentity);
 
 		if (!resolved.ok) return resolved;
 

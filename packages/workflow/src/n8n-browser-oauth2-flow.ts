@@ -166,11 +166,24 @@ export const n8nBrowserOAuth2Flow = async (
 				});
 				return redirect(res, location);
 			}
-			context.logger.warn('Webhook OAuth2 flow failed, restarting', { reason: result.reason });
+			const { reason } = result;
+			// An expired or reused state (refresh, back button) is fixed by a new flow.
+			// Any other failure would loop: the AS answers at once from its session.
+			if (reason !== 'invalid_state') {
+				context.logger.warn(`Webhook OAuth2 flow failed: ${reason}`, { reason });
+				res.status(401).send(`Sign-in failed (${reason}). Contact the workflow owner.`);
+				res.end();
+				return 'handled';
+			}
+			context.logger.warn(`Webhook OAuth2 flow failed: ${reason}, restarting`, { reason });
 		} catch (error) {
-			context.logger.warn('Webhook OAuth2 flow failed, restarting', { error });
+			const message = error instanceof Error ? error.message : String(error);
+			context.logger.warn(`Webhook OAuth2 flow failed: ${message}`, { error });
+			res.status(401).send('Sign-in failed (error). Contact the workflow owner.');
+			res.end();
+			return 'handled';
 		}
-		// Fall through to restart the flow.
+		// invalid_state: fall through to restart the flow.
 	} else if (cookieToken !== null) {
 		// Cleared at the path it was set for: this request *is* the redirect target.
 		res.clearCookie(BROWSER_OAUTH_COOKIE_NAME, cookieOptions(req, pathOf(req.originalUrl)));

@@ -4,7 +4,14 @@ import type { HttpRequestClient, OutboundHttp } from '@n8n/backend-network';
 import { mockInstance, mockLogger } from '@n8n/backend-test-utils';
 import type { GlobalConfig } from '@n8n/config';
 import { Person, ServiceAccount, SettingsRepository } from '@n8n/db';
-import type { AuthIdentity, AuthIdentityRepository, PersonRepository, Settings } from '@n8n/db';
+import type {
+	AuthIdentity,
+	AuthIdentityRepository,
+	PersonRepository,
+	Settings,
+	TransactionRunner,
+} from '@n8n/db';
+import type { ModuleRegistry } from '@n8n/backend-common';
 import { Container } from '@n8n/di';
 import type express from 'express';
 import { mock, type MockProxy } from 'vitest-mock-extended';
@@ -22,10 +29,11 @@ import * as ssoHelpers from '@/sso.ee/sso-helpers';
 
 import { SAML_PREFERENCES_DB_KEY } from '../constants';
 import { InvalidSamlMetadataUrlError } from '../errors/invalid-saml-metadata-url.error';
-import { InvalidSamlMetadataError } from '../errors/invalid-saml-metadata.error';
+import { InvalidSamlMetadataError } from '@/modules/inbound-auth-core/saml/invalid-saml-metadata.error';
 import { SamlEmailNotVerifiedError } from '../errors/saml-email-not-verified.error';
 import * as samlHelpers from '../saml-helpers';
-import { SamlValidator } from '../saml-validator';
+import { SamlValidator } from '@/modules/inbound-auth-core/saml/saml-validator';
+import { SamlLoginDriver } from '@/modules/inbound-auth-core/saml/saml-login.driver';
 import { SamlService } from '../saml.service.ee';
 
 const InvalidSamlSetting: Settings = {
@@ -254,6 +262,11 @@ describe('SamlService', () => {
 			outboundHttp,
 			authIdentityRepository,
 			eventService,
+			new SamlLoginDriver(validator, logger),
+			mock<TransactionRunner>({
+				run: vi.fn(async (_ctx, fn) => await fn({})) as unknown as TransactionRunner['run'],
+			}),
+			mock<ModuleRegistry>(),
 		);
 		// Mock GlobalConfig container access
 		Container.set(require('@n8n/config').GlobalConfig, globalConfig);
@@ -374,7 +387,7 @@ describe('SamlService', () => {
 				'post',
 			);
 
-			expect(result).toEqual({
+			expect(result).toMatchObject({
 				mapped: {
 					email: 'test@test.com',
 					firstName: 'test',

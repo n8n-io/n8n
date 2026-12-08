@@ -13,6 +13,7 @@ import {
 	TrustedSourceStore,
 	ResourceAdmission,
 	type Jwk,
+	type Oauth2Authentication,
 	type TrustedSource,
 	type TrustedSourceConfigInput,
 	type TrustedSourceMetadata,
@@ -248,7 +249,11 @@ const bindIdpSubject = async (sourceId: string, userId: string) => {
 };
 
 /** An access token as the external issuer would mint it for the trigger. */
-const signIdpToken = async (audience: string, claims: JWTPayload = {}) => {
+const signIdpToken = async (
+	audience: string,
+	claims: JWTPayload = {},
+	header: { typ?: string } = { typ: 'at+jwt' },
+) => {
 	const iat = Math.floor(Date.now() / 1000);
 	return await new SignJWT({
 		iss: IDP_ISSUER,
@@ -258,7 +263,7 @@ const signIdpToken = async (audience: string, claims: JWTPayload = {}) => {
 		exp: iat + 3600,
 		...claims,
 	})
-		.setProtectedHeader({ alg: 'ES256', kid: 'idp-k1', typ: 'at+jwt' })
+		.setProtectedHeader({ alg: 'ES256', kid: 'idp-k1', ...header })
 		.sign(idpPrivateKey);
 };
 
@@ -276,6 +281,8 @@ const flowWithTokenEndpoint = (routes: Route[]) => {
 		Container.get(ResourceAdmission),
 		outboundHttp,
 		Container.get(Logger),
+		Container.get(UrlService),
+		Container.get(GlobalConfig),
 	);
 	return { service, httpRequest };
 };
@@ -328,6 +335,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+	vi.restoreAllMocks();
 	await Container.get(CacheService).reset();
 	await testDb.truncate([
 		'AccessToken',
@@ -397,7 +405,7 @@ describe('begin', () => {
 		expect(Object.fromEntries(url.searchParams)).toMatchObject({
 			response_type: 'code',
 			client_id: 'n8n-client',
-			redirect_uri: resourceUrl,
+			redirect_uri: `${instanceBaseUrl}/${Container.get(GlobalConfig).endpoints.rest}/oauth2/trigger-callback`,
 			resource: resourceUrl,
 			scope: 'openid email',
 			code_challenge_method: 'S256',
@@ -638,13 +646,79 @@ describe('complete against a registered source', () => {
 			expect(Object.fromEntries(body)).toMatchObject({
 				grant_type: 'authorization_code',
 				code,
-				redirect_uri: resourceUrl,
+				redirect_uri: `${instanceBaseUrl}/${Container.get(GlobalConfig).endpoints.rest}/oauth2/trigger-callback`,
 				resource: resourceUrl,
 			});
 			expect(body.get('code_verifier')).toBeTruthy();
 			expectClientAuth(request.headers as Record<string, unknown>, body);
 		},
 	);
+
+	test('returns through the trigger callback and holds the ID token when the source borrows the SSO login client', async () => {
+		const { endpoints } = Container.get(GlobalConfig);
+		const ssoCallback = `${instanceBaseUrl}/${endpoints.rest}/oauth2/trigger-callback`;
+		// The SSO settings save writes `login`; the admin store refuses it, so add it on read.
+		const { source, resourceUrl } = await triggerAtIdp({
+			source: { authentication: { client: undefined, allowedTokenTypes: ['JWT', 'at+jwt'] } },
+		});
+		const trustedSources = Container.get(TrustedSourceStore);
+		const getById = trustedSources.getById.bind(trustedSources);
+		const withSsoLogin = async (id: string): Promise<TrustedSource | undefined> => {
+			const loaded = await getById(id);
+			if (!loaded || id !== source.id) return loaded;
+			return {
+				...loaded,
+				config: {
+					...loaded.config,
+					login: {
+						enabled: true,
+						oidc: {
+							discoveryEndpoint: `${IDP_ISSUER}/.well-known/openid-configuration`,
+							clientId: 'sso-client',
+							clientSecret: 'sso-secret',
+							prompt: 'select_account',
+							acrValues: [],
+							additionalScopes: '',
+							rpInitiatedLogoutEnabled: false,
+						},
+					},
+				},
+			};
+		};
+		vi.spyOn(trustedSources, 'getById').mockImplementation(withSsoLogin);
+		// The pipeline selects the source by the token's issuer.
+		vi.spyOn(trustedSources, 'getByIssuer').mockImplementation(
+			async () => await withSsoLogin(source.id),
+		);
+		// The access token targets the provider's own APIs; only the ID token names the client.
+		const accessToken = await signIdpToken(IDP_ISSUER);
+		const idToken = await signIdpToken('sso-client', {}, {});
+		const { service, httpRequest } = flowWithTokenEndpoint([
+			tokenRoute({
+				access_token: accessToken,
+				id_token: idToken,
+				token_type: 'Bearer',
+				expires_in: 1800,
+			}),
+		]);
+
+		const url = new URL(await service.begin(resourceUrl));
+		expect(url.searchParams.get('client_id')).toBe('sso-client');
+		expect(url.searchParams.get('redirect_uri')).toBe(ssoCallback);
+		const state = url.searchParams.get('state')!;
+		await expect(service.pendingFlowResourceUrl(state)).resolves.toBe(resourceUrl);
+
+		const result = await service.complete('idp-code', state);
+
+		expect(result).toMatchObject({ valid: true, token: idToken, user: { id: owner.id } });
+		if (result.valid) {
+			expect(result.expiresIn).toBeGreaterThan(3500);
+			expect(result.expiresIn).toBeLessThanOrEqual(3600);
+		}
+		const body = new URLSearchParams(httpRequest.mock.calls[0][0].body as string);
+		expect(body.get('redirect_uri')).toBe(ssoCallback);
+		await expect(service.pendingFlowResourceUrl(state)).resolves.toBeUndefined();
+	});
 
 	test('takes the lifetime from the token when the issuer omits expires_in', async () => {
 		const { resourceUrl } = await triggerAtIdp();
@@ -712,7 +786,10 @@ describe('complete against a registered source', () => {
 		await store.update(source.id, {
 			config: {
 				...source.config,
-				authentication: { ...source.config.authentication, client: undefined },
+				authentication: {
+					...(source.config.authentication as Oauth2Authentication),
+					client: undefined,
+				},
 			},
 		});
 
@@ -803,7 +880,10 @@ describe('complete against a registered source', () => {
 			await store.update(source.id, {
 				config: {
 					...source.config,
-					authentication: { ...source.config.authentication, client: undefined },
+					authentication: {
+						...(source.config.authentication as Oauth2Authentication),
+						client: undefined,
+					},
 				},
 			});
 

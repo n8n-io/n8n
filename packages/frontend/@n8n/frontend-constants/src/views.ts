@@ -61,6 +61,8 @@ export enum VIEWS {
 	SSO_SETTINGS = 'SSoSettings',
 	AUTHENTICATION_SETTINGS = 'AuthenticationSettings',
 	ENCRYPTION_KEYS_SETTINGS = 'EncryptionKeysSettings',
+	TRUSTED_SOURCES_SETTINGS = 'TrustedSourcesSettings',
+	TRUSTED_SOURCE_DETAIL = 'TrustedSourceDetail',
 	EXTERNAL_SECRETS_SETTINGS = 'ExternalSecretsSettings',
 	SAML_ONBOARDING = 'SamlOnboarding',
 	SOURCE_CONTROL = 'SourceControl',

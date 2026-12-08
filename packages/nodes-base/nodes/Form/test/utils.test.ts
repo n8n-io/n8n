@@ -974,7 +974,45 @@ describe('FormTrigger, formWebhook', () => {
 			expect(result).toEqual({ noWebhookResponse: true });
 		});
 
-		it('restarts the flow when the callback fails validation', async () => {
+		it('responds 401 with the reason without restarting when the callback fails', async () => {
+			const ctx = mock<IWebhookFunctions>();
+			const { status, send, writeHead } = setupContext(ctx, {
+				method: 'GET',
+				query: { code: 'the-code', state: 'the-state' },
+			});
+			ctx.completeN8nOAuth2Flow.mockResolvedValue({ valid: false, reason: 'audience-mismatch' });
+
+			const result = await formWebhook(ctx);
+
+			expect(status).toHaveBeenCalledWith(401);
+			expect(send).toHaveBeenCalledWith(
+				'Sign-in failed (audience-mismatch). Contact the workflow owner.',
+			);
+			expect(writeHead).not.toHaveBeenCalled();
+			expect(ctx.beginN8nOAuth2Flow).not.toHaveBeenCalled();
+			expect(ctx.logger.warn).toHaveBeenCalledWith(
+				'Form OAuth2 flow failed: audience-mismatch',
+				expect.anything(),
+			);
+			expect(result).toEqual({ noWebhookResponse: true });
+		});
+
+		it('responds 401 without restarting when completing the callback throws', async () => {
+			const ctx = mock<IWebhookFunctions>();
+			const { status } = setupContext(ctx, {
+				method: 'GET',
+				query: { code: 'the-code', state: 'the-state' },
+			});
+			ctx.completeN8nOAuth2Flow.mockRejectedValue(new Error('boom'));
+
+			const result = await formWebhook(ctx);
+
+			expect(status).toHaveBeenCalledWith(401);
+			expect(ctx.beginN8nOAuth2Flow).not.toHaveBeenCalled();
+			expect(result).toEqual({ noWebhookResponse: true });
+		});
+
+		it('restarts the flow when the callback state is invalid', async () => {
 			const ctx = mock<IWebhookFunctions>();
 			const { writeHead } = setupContext(ctx, {
 				method: 'GET',

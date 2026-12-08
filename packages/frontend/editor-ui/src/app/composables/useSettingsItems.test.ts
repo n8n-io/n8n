@@ -131,6 +131,7 @@ describe('useSettingsItems', () => {
 				'settings-external-secrets',
 				'settings-credential-resolvers',
 				'settings-encryption-keys',
+				'settings-trusted-sources',
 				'settings-promotions',
 				'settings-workersview',
 				'settings-log-streaming',
@@ -187,6 +188,7 @@ describe('useSettingsItems', () => {
 						'settings-external-secrets',
 						'settings-credential-resolvers',
 						'settings-encryption-keys',
+						'settings-trusted-sources',
 					],
 				},
 				{
@@ -256,7 +258,7 @@ describe('useSettingsItems', () => {
 
 			const ids = idsOf();
 
-			expect(ids.indexOf('settings-module')).toBe(ids.indexOf('settings-credential-resolvers') + 1);
+			expect(ids.indexOf('settings-module')).toBe(ids.indexOf('settings-trusted-sources') + 1);
 			expect(ids.indexOf('settings-module')).toBe(ids.indexOf('settings-source-control') - 1);
 		});
 

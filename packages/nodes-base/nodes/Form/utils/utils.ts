@@ -1085,6 +1085,11 @@ async function isSessionForDifferentUser(
 	}
 }
 
+function sendSignInFailed(res: ReturnType<IWebhookFunctions['getResponseObject']>, reason: string) {
+	res.status(401).send(`Sign-in failed (${reason}). Contact the workflow owner.`);
+	res.end();
+}
+
 /**
  * Authenticate an `n8nUserAuth` request via:
  * 1. the `n8n-auth` cookie (sent on top-level GET when the user is logged in), or
@@ -1144,15 +1149,21 @@ async function authenticateFormUserOrRespond(
 						res.end();
 						return null;
 					}
-					// We fall through to the redirect below to restart the OAuth2 flow if the callback is invalid.
-					context.logger.warn('Form OAuth2 flow failed, restarting', {
-						reason: authorizationResult.reason,
-					});
+					const { reason } = authorizationResult;
+					// An expired or reused state (refresh, back button) is fixed by a new flow.
+					// Any other failure would loop: the provider answers at once from its session.
+					if (reason === 'invalid_state') {
+						context.logger.warn(`Form OAuth2 flow failed: ${reason}, restarting`, { reason });
+					} else {
+						context.logger.warn(`Form OAuth2 flow failed: ${reason}`, { reason });
+						sendSignInFailed(res, reason);
+						return null;
+					}
 				} catch (error) {
-					// Ignore errors and fall through to the redirect below
-					context.logger.warn('Form OAuth2 flow failed, restarting', {
-						error,
-					});
+					const message = error instanceof Error ? error.message : String(error);
+					context.logger.warn(`Form OAuth2 flow failed: ${message}`, { error });
+					sendSignInFailed(res, 'error');
+					return null;
 				}
 			} else {
 				// Not a provider callback. If we just completed the flow, the token rides in a

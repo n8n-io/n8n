@@ -19,6 +19,14 @@ import RoleMappingRuleEditor from '../provisioning/components/RoleMappingRuleEdi
 import UserRoleProvisioningDropdown from '../provisioning/components/UserRoleProvisioningDropdown.vue';
 import { openSafeUrl } from '@/app/utils/htmlUtils';
 
+const props = defineProps<{
+	/**
+	 * Starting values for a provider that does not hold the SSO login yet. The stored settings
+	 * belong to another provider, so their client is cleared: the login uses the source client.
+	 */
+	prefill?: { discoveryEndpoint: string };
+}>();
+
 const i18n = useI18n();
 const ssoStore = useSSOStore();
 const telemetry = useTelemetry();
@@ -117,8 +125,8 @@ const cannotSaveOidcSettings = computed(() => {
 
 	return (
 		isAdditionalScopesInvalid.value ||
-		(ssoStore.oidcConfig?.clientId === clientId.value &&
-			ssoStore.oidcConfig?.clientSecret === clientSecret.value &&
+		((ssoStore.oidcConfig?.clientId ?? '') === clientId.value &&
+			(ssoStore.oidcConfig?.clientSecret ?? '') === clientSecret.value &&
 			ssoStore.oidcConfig?.discoveryEndpoint === discoveryEndpoint.value &&
 			ssoStore.oidcConfig?.loginEnabled === ssoStore.isOidcLoginEnabled &&
 			ssoStore.oidcConfig?.prompt === prompt.value &&
@@ -245,12 +253,11 @@ function sendTrackingEvent(config: OidcConfigDto) {
 }
 
 const isTestEnabled = computed(
-	() =>
-		!!ssoStore.oidcConfig?.discoveryEndpoint &&
-		ssoStore.oidcConfig.discoveryEndpoint !== '' &&
-		!!ssoStore.oidcConfig?.clientId &&
-		!!ssoStore.oidcConfig?.clientSecret,
+	() => !!ssoStore.oidcConfig?.discoveryEndpoint && ssoStore.oidcConfig.discoveryEndpoint !== '',
 );
+
+/** The SSO settings set their own client. Without one, the login uses the trusted source client. */
+const usesOwnClient = computed(() => clientId.value.trim() !== '');
 
 const onTest = async () => {
 	try {
@@ -278,10 +285,16 @@ defineExpose({
 	saving: savingForm,
 	isTestEnabled,
 	onTest,
+	usesOwnClient,
 });
 
 onMounted(async () => {
 	await loadOidcConfig();
+	if (props.prefill) {
+		discoveryEndpoint.value = props.prefill.discoveryEndpoint;
+		clientId.value = '';
+		clientSecret.value = '';
+	}
 });
 </script>
 <template>
@@ -318,9 +331,7 @@ onMounted(async () => {
 					data-test-id="oidc-client-id"
 					@update:model-value="(v: string) => (clientId = v)"
 				/>
-				<small
-					>The client ID you received when registering your application with your provider</small
-				>
+				<small>{{ i18n.baseText('settings.sso.settings.oidc.clientId.hint') }}</small>
 			</div>
 			<div :class="$style.group">
 				<label>Client Secret</label>
@@ -331,10 +342,7 @@ onMounted(async () => {
 					data-test-id="oidc-client-secret"
 					@update:model-value="(v: string) => (clientSecret = v)"
 				/>
-				<small
-					>The client Secret you received when registering your application with your
-					provider</small
-				>
+				<small>{{ i18n.baseText('settings.sso.settings.oidc.clientSecret.hint') }}</small>
 			</div>
 			<div :class="$style.group">
 				<label>Prompt</label>

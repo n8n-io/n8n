@@ -35,6 +35,9 @@ export class DynamicCredentialsModule implements ModuleInterface {
 			CredentialConnectionStatusService,
 		} = await import('./services/index.js');
 		await import('./workflow-status.controller.js');
+		if (isEnvFeatureEnabled('N8N_ENV_FEAT_SSO_TRUSTED_SOURCE')) {
+			await import('./prototype-user-credential.controller.js');
+		}
 
 		await Container.get(DynamicCredentialResolverRegistry).init();
 		await Container.get(N8nResolverSeeder).seed();

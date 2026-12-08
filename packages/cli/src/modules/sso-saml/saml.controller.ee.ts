@@ -21,6 +21,7 @@ import { isSamlLicensedAndEnabled } from '@/sso.ee/sso-helpers';
 import { getChangedFields } from '@/utils/changed-fields';
 
 import { SamlEmailNotVerifiedError } from './errors/saml-email-not-verified.error';
+import { SamlLoginDisabledError } from './errors/saml-login-disabled.error';
 import {
 	samlLicensedAndEnabledMiddleware,
 	samlLicensedMiddleware,
@@ -160,13 +161,19 @@ export class SamlController {
 	) {
 		try {
 			let metadataOverride: string | undefined;
-			if (isConnectionTestRequest(payload)) {
+			const connectionTest = isConnectionTestRequest(payload);
+			if (connectionTest) {
 				const testId = extractTestIdFromRelayState(payload.RelayState);
 				if (testId) {
 					metadataOverride = await this.samlService.consumePendingTestConfig(testId);
 				}
 			}
-			const loginResult = await this.samlService.handleSamlLogin(req, binding, metadataOverride);
+			const loginResult = await this.samlService.handleSamlLogin(
+				req,
+				binding,
+				metadataOverride,
+				connectionTest,
+			);
 			// if RelayState is set to the test connection Url, this is a test connection
 			if (isConnectionTestRequest(payload)) {
 				const rawAttributesJson = JSON.stringify(loginResult.rawAttributes ?? {}, null, 2);
@@ -227,6 +234,10 @@ export class SamlController {
 			if (error instanceof SsoAccessDeniedError) {
 				return res.redirect(this.urlService.getInstanceBaseUrl() + SSO_ACCESS_DENIED_REDIRECT_PATH);
 			}
+			// No trusted source holds an enabled SAML login: 401 as it is, no session.
+			if (error instanceof SamlLoginDisabledError) {
+				return sendErrorResponse(res, error);
+			}
 			// Need to manually send the error response since we're using templates
 			return sendErrorResponse(
 				res,
@@ -240,7 +251,10 @@ export class SamlController {
 	 * This endpoint is available if SAML is licensed and enabled
 	 */
 	@Get('/initsso', { middlewares: [samlLicensedAndEnabledMiddleware], skipAuth: true })
-	async initSsoGet(req: AuthlessRequest<{}, {}, {}, { redirect?: string }>, res: Response) {
+	async initSsoGet(
+		req: AuthlessRequest<{}, {}, {}, { redirect?: string; navigate?: string }>,
+		res: Response,
+	) {
 		let redirectUrl = req.query.redirect ?? '';
 		try {
 			const refererUrl = req.headers.referer;
@@ -258,7 +272,12 @@ export class SamlController {
 			// ignore
 		}
 
-		return await this.handleInitSSO(res, validateRedirectUrl(redirectUrl));
+		// A top-level navigation (from a trigger login) needs a 302, not the JSON the SPA fetches.
+		return await this.handleInitSSO(
+			res,
+			validateRedirectUrl(redirectUrl),
+			req.query.navigate === '1',
+		);
 	}
 
 	/**
@@ -290,6 +309,7 @@ export class SamlController {
 			relayState,
 			payload.loginBinding,
 			metadata,
+			true,
 		);
 		if (result?.binding === 'redirect') {
 			return result.context.context;
@@ -302,9 +322,10 @@ export class SamlController {
 		}
 	}
 
-	private async handleInitSSO(res: Response, relayState?: string) {
+	private async handleInitSSO(res: Response, relayState?: string, navigate = false) {
 		const result = await this.samlService.getLoginRequestUrl(relayState);
 		if (result?.binding === 'redirect') {
+			if (navigate) return res.redirect(result.context.context);
 			return result.context.context;
 		} else if (result?.binding === 'post') {
 			return res.send(

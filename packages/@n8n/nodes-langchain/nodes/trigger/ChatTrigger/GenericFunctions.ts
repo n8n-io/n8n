@@ -219,11 +219,22 @@ export async function establishChatSessionIdentity(
 				res.end();
 				return null;
 			}
-			// Fall through to restart the OAuth2 flow if the callback is invalid.
-			context.logger.warn('Chat OAuth2 flow failed, restarting', { reason: result.reason });
+			const { reason } = result;
+			// An expired or reused state (refresh, back button) is fixed by a new flow.
+			// Any other failure would loop: the AS answers at once from its session.
+			if (reason !== 'invalid_state') {
+				context.logger.warn(`Chat OAuth2 flow failed: ${reason}`, { reason });
+				res.status(401).send(`Sign-in failed (${reason}). Contact the workflow owner.`);
+				res.end();
+				return null;
+			}
+			context.logger.warn(`Chat OAuth2 flow failed: ${reason}, restarting`, { reason });
 		} catch (error) {
-			// Ignore errors and fall through to the redirect below.
-			context.logger.warn('Chat OAuth2 flow failed, restarting', { error });
+			const message = error instanceof Error ? error.message : String(error);
+			context.logger.warn(`Chat OAuth2 flow failed: ${message}`, { error });
+			res.status(401).send('Sign-in failed (error). Contact the workflow owner.');
+			res.end();
+			return null;
 		}
 	} else {
 		// Not an AS callback. If we just completed the flow, the token rides in the

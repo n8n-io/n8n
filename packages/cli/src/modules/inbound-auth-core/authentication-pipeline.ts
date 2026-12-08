@@ -52,7 +52,8 @@ export class InboundAuthPipeline extends AuthenticationPipeline {
 	}
 
 	private reject(extracted: Extracted, rejection: Reject, sourceId?: string): Reject {
-		this.logger.warn('Inbound authentication rejected', {
+		const detail = rejection.detail ? ` (${rejection.detail})` : '';
+		this.logger.warn(`Inbound authentication rejected: ${rejection.reason}${detail}`, {
 			surface: extracted.surface,
 			resource: extracted.resource.url,
 			reason: rejection.reason,

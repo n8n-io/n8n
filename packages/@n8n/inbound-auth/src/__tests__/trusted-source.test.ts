@@ -1,7 +1,10 @@
 import {
 	deriveCapabilities,
+	redirectLoginClientOf,
 	resolveOAuth2Endpoints,
 	TrustedSourceMetadataSchema,
+	ssoClientOf,
+	usesSsoLoginClient,
 	type Capability,
 	type DiscoveryDocument,
 	type OAuth2Endpoints,
@@ -381,5 +384,161 @@ describe('resolveOAuth2Endpoints', () => {
 		} as unknown as TrustedSourceConfigLatest;
 
 		expect(resolveOAuth2Endpoints(cfg, [allOidc])).toEqual({});
+	});
+});
+
+describe('redirectLoginClientOf', () => {
+	const oidcLogin = {
+		enabled: true,
+		oidc: {
+			discoveryEndpoint: `${issuer}/.well-known/openid-configuration`,
+			clientId: 'sso-client',
+			clientSecret: 'sso-secret',
+			prompt: 'select_account' as const,
+			acrValues: [],
+			additionalScopes: 'groups email',
+			rpInitiatedLogoutEnabled: false,
+		},
+	};
+	const withLogin = (authentication: Record<string, unknown>): TrustedSourceConfigLatest => ({
+		...config(authentication),
+		login: oidcLogin,
+	});
+
+	it('uses the client of the OIDC SSO login when the source has none', () => {
+		expect(redirectLoginClientOf(withLogin({}))).toEqual({
+			kind: 'registered',
+			clientId: 'sso-client',
+			clientSecret: 'sso-secret',
+			scopes: ['openid', 'email', 'profile', 'groups'],
+		});
+	});
+
+	it('grants redirect-login through the SSO client', () => {
+		expect([
+			...deriveCapabilities(
+				withLogin({}),
+				TrustedSourceMetadataSchema.parse({ version: 1, documents: [oidcDocument] }),
+			),
+		]).toEqual(['verify-jwt', 'redirect-login']);
+	});
+
+	it('prefers the source client, with the SSO scopes by default', () => {
+		const own = { kind: 'registered', clientId: 'trigger-client', clientSecret: 'own-secret' };
+		expect(redirectLoginClientOf(withLogin({ client: own }))).toEqual({
+			...own,
+			scopes: ['openid', 'email', 'profile', 'groups'],
+		});
+	});
+
+	it('does not take the SSO secret for a different client', () => {
+		const own = { kind: 'registered', clientId: 'trigger-client' };
+		expect(redirectLoginClientOf(withLogin({ client: own }))?.clientSecret).toBeUndefined();
+	});
+
+	it('defaults the scopes to openid without an OIDC login', () => {
+		const own = { kind: 'registered', clientId: 'trigger-client' };
+		expect(redirectLoginClientOf(config({ client: own }))).toEqual({ ...own, scopes: ['openid'] });
+	});
+
+	it('uses the source client when the SSO login has no client of its own', () => {
+		const own = { kind: 'registered', clientId: 'source-client', clientSecret: 's' };
+		const cfg = {
+			...config({ client: own }),
+			login: { ...oidcLogin, oidc: { ...oidcLogin.oidc, clientId: '', clientSecret: '' } },
+		};
+		expect(redirectLoginClientOf(cfg)).toMatchObject({
+			clientId: 'source-client',
+			clientSecret: 's',
+		});
+	});
+
+	it('fills in the SSO secret and scopes when the source names the SSO client without them', () => {
+		expect(
+			redirectLoginClientOf(withLogin({ client: { kind: 'registered', clientId: 'sso-client' } })),
+		).toEqual({
+			kind: 'registered',
+			clientId: 'sso-client',
+			clientSecret: 'sso-secret',
+			scopes: ['openid', 'email', 'profile', 'groups'],
+		});
+	});
+
+	it('returns nothing without a client or an OIDC login', () => {
+		expect(redirectLoginClientOf(config({}))).toBeUndefined();
+	});
+});
+
+describe('ssoClientOf', () => {
+	const oidc = {
+		discoveryEndpoint: `${issuer}/.well-known/openid-configuration`,
+		clientId: 'sso-client',
+		clientSecret: 'sso-secret',
+		prompt: 'select_account' as const,
+		acrValues: [],
+		additionalScopes: '',
+		rpInitiatedLogoutEnabled: false,
+	};
+	const own = { kind: 'registered', clientId: 'source-client', clientSecret: 'source-secret' };
+
+	it('uses the SSO login client when it is set', () => {
+		expect(ssoClientOf({ ...config({ client: own }), login: { enabled: true, oidc } })).toEqual({
+			clientId: 'sso-client',
+			clientSecret: 'sso-secret',
+		});
+	});
+
+	it('falls back to the source client when the SSO client is empty', () => {
+		const login = { enabled: true, oidc: { ...oidc, clientId: '', clientSecret: '' } };
+		expect(ssoClientOf({ ...config({ client: own }), login })).toEqual({
+			clientId: 'source-client',
+			clientSecret: 'source-secret',
+		});
+	});
+
+	it('returns nothing when neither has a client', () => {
+		const login = { enabled: true, oidc: { ...oidc, clientId: '', clientSecret: '' } };
+		expect(ssoClientOf({ ...config({}), login })).toBeUndefined();
+	});
+});
+
+describe('usesSsoLoginClient', () => {
+	const login = {
+		enabled: true,
+		oidc: {
+			discoveryEndpoint: `${issuer}/.well-known/openid-configuration`,
+			clientId: 'sso-client',
+			clientSecret: 'sso-secret',
+			prompt: 'select_account' as const,
+			acrValues: [],
+			additionalScopes: '',
+			rpInitiatedLogoutEnabled: false,
+		},
+	};
+	const withLogin = (authentication: Record<string, unknown>): TrustedSourceConfigLatest => ({
+		...config(authentication),
+		login,
+	});
+
+	it('is true when the source borrows the SSO client', () => {
+		expect(usesSsoLoginClient(withLogin({}))).toBe(true);
+	});
+
+	it('is true when the source names the SSO client', () => {
+		expect(
+			usesSsoLoginClient(withLogin({ client: { kind: 'registered', clientId: 'sso-client' } })),
+		).toBe(true);
+	});
+
+	it('is false for a client of its own', () => {
+		expect(
+			usesSsoLoginClient(withLogin({ client: { kind: 'registered', clientId: 'trigger-client' } })),
+		).toBe(false);
+	});
+
+	it('is false without an OIDC login', () => {
+		expect(
+			usesSsoLoginClient(config({ client: { kind: 'registered', clientId: 'sso-client' } })),
+		).toBe(false);
 	});
 });

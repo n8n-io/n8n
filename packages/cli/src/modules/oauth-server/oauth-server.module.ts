@@ -39,6 +39,7 @@ export class OAuthServerModule implements ModuleInterface {
 			await import('./oauth.controller.js');
 			await import('./oauth-consent.controller.js');
 			await import('./oauth-clients.controller.js');
+			await import('./oauth-trigger-callback.controller.js');
 		}
 
 		// Main and webhook processes mint access tokens (Form and Chat flows mint

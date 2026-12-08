@@ -31,12 +31,14 @@ export const RoleMappingRuleSchema = z.object({
 });
 export type RoleMappingRule = z.infer<typeof RoleMappingRuleSchema>;
 
+// `sso-login` is the n8n sign-in itself: only the SSO settings save writes it.
 export const SurfaceIdSchema = z.enum([
 	'public-api',
 	'instance-mcp',
 	'trigger',
 	'apps',
 	'mcp-servers',
+	'sso-login',
 ]);
 export type SurfaceId = z.infer<typeof SurfaceIdSchema>;
 
@@ -95,8 +97,38 @@ export const Oauth2AuthenticationSchema = z.object({
 });
 export type Oauth2Authentication = z.infer<typeof Oauth2AuthenticationSchema>;
 
+/**
+ * SAML is not OAuth2: no client, no token endpoint, no key URL. The source holds the identity
+ * provider metadata and the binding and signing settings the login needs. Only the SAML settings
+ * save writes it, and only the SSO login reads it.
+ */
+export const SamlAuthenticationSchema = z.object({
+	type: z.literal('saml'),
+	// Empty until the admin supplies it: the SSO page can save other settings before the metadata.
+	metadata: z.string().default(''),
+	metadataUrl: z.string().min(1).optional(),
+	loginBinding: z.enum(['redirect', 'post']).default('redirect'),
+	acsBinding: z.enum(['redirect', 'post']).default('post'),
+	authnRequestsSigned: z.boolean().default(false),
+	wantAssertionsSigned: z.boolean().default(true),
+	wantMessageSigned: z.boolean().default(true),
+	signatureConfig: z
+		.object({
+			prefix: z.string(),
+			location: z.object({
+				reference: z.string(),
+				action: z.enum(['before', 'after', 'prepend', 'append']),
+			}),
+		})
+		.optional(),
+});
+export type SamlAuthentication = z.infer<typeof SamlAuthenticationSchema>;
+
 /** Discriminated on `type`. A new authentication method is a new member here, not a new config version. */
-export const AuthenticationSchema = z.discriminatedUnion('type', [Oauth2AuthenticationSchema]);
+export const AuthenticationSchema = z.discriminatedUnion('type', [
+	Oauth2AuthenticationSchema,
+	SamlAuthenticationSchema,
+]);
 export type TrustedSourceAuthentication = z.infer<typeof AuthenticationSchema>;
 
 /**
@@ -150,6 +182,74 @@ export const IdentitySchema = IdentityV1Schema.extend({
 });
 export type TrustedSourceIdentity = z.infer<typeof IdentitySchema>;
 
+/** SAML attributes read into the user, as the SSO page names them. */
+export const SamlAttributeMappingSchema = z.object({
+	email: z.string(),
+	firstName: z.string(),
+	lastName: z.string(),
+	userPrincipalName: z.string(),
+	emailVerified: z.string().optional(),
+	n8nInstanceRole: z.string().optional(),
+	n8nProjectRoles: z.array(z.string()).optional(),
+});
+export type SamlAttributeMapping = z.infer<typeof SamlAttributeMappingSchema>;
+
+export const OidcPromptSchema = z.enum(['none', 'login', 'consent', 'select_account', 'create']);
+
+/**
+ * What only the n8n SSO login reads: the switch, and the OIDC settings the login uses. The source
+ * owns the provider's client (`authentication.client`); `oidc.clientId` overrides it for the SSO
+ * login only and is empty to use the source client (`ssoClientOf`). Only the SSO settings save
+ * writes this block.
+ */
+export const SsoLoginSettingsSchema = z.object({
+	enabled: z.boolean().default(false),
+	emailVerifiedRequired: z.boolean().optional(),
+	oidc: z
+		.object({
+			// As the admin entered it. Not `HttpsUrl`: the SSO page accepts an internal http IdP.
+			discoveryEndpoint: z.string().url(),
+			// Empty or absent: the login uses the source's client.
+			clientId: z.string().default(''),
+			// Plain text: the whole config document is encrypted at rest.
+			clientSecret: z.string().default(''),
+			prompt: OidcPromptSchema.default('select_account'),
+			acrValues: z.array(z.string()).default([]),
+			additionalScopes: z.string().default(''),
+			rpInitiatedLogoutEnabled: z.boolean().default(false),
+		})
+		.optional(),
+	// SAML keeps its own switch: the top-level `enabled` and `emailVerifiedRequired` are the OIDC
+	// login's, and one source can hold both when the SAML entity ID equals the OIDC issuer.
+	saml: z
+		.object({
+			enabled: z.boolean().default(false),
+			emailVerifiedRequired: z.boolean().optional(),
+			// The identity provider, when the source's `authentication` is not SAML (it is the
+			// OIDC provider with the same issuer). Otherwise `authentication` holds it.
+			provider: SamlAuthenticationSchema.optional(),
+			loginLabel: z.string().default('SAML'),
+			ignoreSSL: z.boolean().default(false),
+			relayState: z.string().default(''),
+			mapping: SamlAttributeMappingSchema.optional(),
+			// Plain PEM: the whole config document is encrypted at rest.
+			signingPrivateKey: z.string().optional(),
+			signingCertificate: z.string().optional(),
+		})
+		.optional(),
+});
+export type SsoLoginSettings = z.infer<typeof SsoLoginSettingsSchema>;
+
+/** The SAML identity provider a source holds for the SSO login, wherever it is stored. */
+export function samlProviderOf(config: {
+	authentication: TrustedSourceAuthentication;
+	login?: SsoLoginSettings;
+}): SamlAuthentication | undefined {
+	if (!config.login?.saml) return undefined;
+	if (config.authentication.type === 'saml') return config.authentication;
+	return config.login.saml.provider;
+}
+
 export const TrustedSourceConfigV1Schema = z.object({
 	version: z.literal(1),
 	// No default: the authentication method is an explicit choice.
@@ -165,9 +265,13 @@ export const TrustedSourceConfigV2Schema = TrustedSourceConfigV1Schema.extend({
 });
 export type TrustedSourceConfigV2 = z.infer<typeof TrustedSourceConfigV2Schema>;
 export type TrustedSourceConfigV2Input = z.input<typeof TrustedSourceConfigV2Schema>;
-/** Same document as v2. The version marks system rows that have the `mcp-servers` surface. */
+/**
+ * Same document as v2. The version marks system rows that have the `mcp-servers` surface. The
+ * optional `login` block needs no version: an older process strips it.
+ */
 export const TrustedSourceConfigV3Schema = TrustedSourceConfigV2Schema.extend({
 	version: z.literal(3),
+	login: SsoLoginSettingsSchema.optional(),
 });
 export type TrustedSourceConfigV3 = z.infer<typeof TrustedSourceConfigV3Schema>;
 export type TrustedSourceConfigV3Input = z.input<typeof TrustedSourceConfigV3Schema>;
@@ -199,6 +303,7 @@ export const TrustedSourceConfigSchema = z
 		const provisionPerson =
 			config.version === 1 ? config.identity.provision.human : config.identity.provision.person;
 		if (
+			authentication.type === 'oauth2' &&
 			authentication.discovery.mode === 'manual' &&
 			authentication.keys.kind === 'jwks-uri' &&
 			!authentication.discovery.jwksUri &&
@@ -264,6 +369,17 @@ export type TrustedSourceConfig = z.infer<typeof TrustedSourceConfigSchema>;
  */
 export const trustedSourceConfigSchemaFor = (managedBy: ManagedBy) =>
 	TrustedSourceConfigSchema.superRefine((config, ctx) => {
+		// A SAML source carries no tokens, so the n8n sign-in is the only surface it can serve.
+		if (config.authentication.type === 'saml') {
+			for (const surface of Object.keys(config.surfaces)) {
+				if (surface === 'sso-login') continue;
+				ctx.addIssue({
+					code: z.ZodIssueCode.custom,
+					message: `a saml source only serves the 'sso-login' surface`,
+					path: ['surfaces', surface],
+				});
+			}
+		}
 		if (managedBy === 'system') return;
 		if (config.identity.subject === 'n8n-user-id') {
 			ctx.addIssue({
@@ -291,6 +407,37 @@ export const trustedSourceConfigSchemaFor = (managedBy: ManagedBy) =>
 			}
 		}
 	});
+
+/**
+ * The config an admin may send through the trusted-sources API. The SSO login surface and
+ * settings are written only by the SSO settings save, so the API refuses them.
+ */
+export const apiTrustedSourceConfigSchema = trustedSourceConfigSchemaFor('admin').superRefine(
+	(config, ctx) => {
+		if (config.authentication.type === 'saml') {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				message:
+					"authentication type 'saml' is set from the SAML settings, not the trusted-sources API",
+				path: ['authentication', 'type'],
+			});
+		}
+		if (config.surfaces['sso-login'] !== undefined) {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				message: "surface 'sso-login' is set from the SSO settings, not the trusted-sources API",
+				path: ['surfaces', 'sso-login'],
+			});
+		}
+		if (config.version === 3 && config.login !== undefined) {
+			ctx.addIssue({
+				code: z.ZodIssueCode.custom,
+				message: "'login' is set from the SSO settings, not the trusted-sources API",
+				path: ['login'],
+			});
+		}
+	},
+);
 
 /** What a step knows about the row besides its document. */
 export type ConfigMigrationContext = { managedBy: ManagedBy };

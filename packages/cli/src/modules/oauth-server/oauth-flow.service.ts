@@ -4,25 +4,29 @@ import {
 } from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import { Logger } from '@n8n/backend-common';
 import { OutboundHttp, type HttpRequestClient } from '@n8n/backend-network';
-import { CacheService } from '@n8n/backend-services';
+import { CacheService, UrlService } from '@n8n/backend-services';
 import {
 	type N8nOAuth2Flow,
 	type OAuth2FlowRequest,
 	type ProtectedResource,
 	ProtectedResourceRegistry,
 } from '@n8n/backend-services/auth';
+import { GlobalConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
 import type { OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
 import {
 	deriveCapabilities,
 	ResourceAdmission,
+	redirectLoginClientOf,
 	resolveOAuth2Endpoints,
 	TrustedSourceStore,
 	type Capability,
 	type Oauth2Authentication,
+	type RedirectLoginClient,
 	type SurfaceId,
 	type TrustedSource,
+	usesSsoLoginClient,
 } from '@n8n/inbound-auth';
 import { getJwtExpiry } from '@n8n/utils/get-jwt-expiry';
 import { isRecord } from '@n8n/utils/is-record';
@@ -44,6 +48,8 @@ const REDIRECT_LOGIN: Capability = 'redirect-login';
 type FlowState = {
 	codeVerifier: string;
 	resourceUrl: string;
+	/** The `redirect_uri` sent at the authorization endpoint; the code exchange repeats it. */
+	redirectUri: string;
 	/** The source the flow began against. `complete` never takes it from the callback. */
 	sourceId: string;
 	metadata?: Record<string, string>;
@@ -108,7 +114,25 @@ type IssuedTokens = {
 	accessToken: string;
 	refreshToken?: string;
 	expiresIn?: number;
+	idToken?: string;
 };
+
+/**
+ * The token a trigger holds. A trigger that borrows the SSO login's client holds the ID token:
+ * a provider's access token for that client may target the provider's own APIs (an Okta org
+ * server), so its audience cannot be checked. The ID token's audience is the client id.
+ * `expiresIn` belongs to the access token, so the ID token's own `exp` sets the lifetime then.
+ */
+function triggerTokenOf(
+	source: TrustedSource,
+	tokens: IssuedTokens,
+): { token: string; expiresIn?: number } {
+	// With an OIDC login on the source, the ID token's audience (the client id) is accepted.
+	if (tokens.idToken && (usesSsoLoginClient(source.config) || source.config.login?.oidc)) {
+		return { token: tokens.idToken, expiresIn: secondsUntilExpiry(tokens.idToken) };
+	}
+	return { token: tokens.accessToken, expiresIn: tokens.expiresIn };
+}
 
 // RFC 6749 §5.1: `access_token` is the one field every issuer returns.
 const TokenResponseSchema = z
@@ -116,6 +140,7 @@ const TokenResponseSchema = z
 		access_token: z.string().min(1),
 		expires_in: z.number().int().positive().optional(),
 		refresh_token: z.string().min(1).optional(),
+		id_token: z.string().min(1).optional(),
 	})
 	.passthrough();
 
@@ -147,6 +172,8 @@ export class OAuth2FlowService implements N8nOAuth2Flow {
 		private readonly admission: ResourceAdmission,
 		outboundHttp: OutboundHttp,
 		logger: Logger,
+		private readonly urlService: UrlService,
+		private readonly globalConfig: GlobalConfig,
 	) {
 		// A token endpoint comes from an admin-supplied issuer: the guard runs even when the
 		// instance flag is off, as it does for discovery.
@@ -181,6 +208,7 @@ export class OAuth2FlowService implements N8nOAuth2Flow {
 		if (!login.ok) throw new UserError(login.reason);
 		const { source, authorizationEndpoint, client } = login.value;
 
+		const redirectUri = this.redirectUriOf(client, resourceUrl);
 		const { code_verifier, code_challenge } = await pkceChallenge();
 		const state = randomBytes(32).toString('hex');
 		await this.cacheService.set(
@@ -188,6 +216,7 @@ export class OAuth2FlowService implements N8nOAuth2Flow {
 			{
 				codeVerifier: code_verifier,
 				resourceUrl,
+				redirectUri,
 				sourceId: source.id,
 				metadata,
 			} satisfies FlowState,
@@ -197,7 +226,7 @@ export class OAuth2FlowService implements N8nOAuth2Flow {
 		const url = new URL(authorizationEndpoint);
 		url.searchParams.set('response_type', 'code');
 		url.searchParams.set('client_id', client.kind === 'virtual' ? resourceUrl : client.clientId);
-		url.searchParams.set('redirect_uri', resourceUrl);
+		url.searchParams.set('redirect_uri', redirectUri);
 		url.searchParams.set('resource', resourceUrl);
 		url.searchParams.set('code_challenge', code_challenge);
 		url.searchParams.set('code_challenge_method', 'S256');
@@ -228,7 +257,7 @@ export class OAuth2FlowService implements N8nOAuth2Flow {
 		if (!flow) return { valid: false, reason: 'invalid_state' };
 		await this.cacheService.delete(cacheKey); // consume-once
 
-		const { codeVerifier, resourceUrl, sourceId, metadata } = flow;
+		const { codeVerifier, resourceUrl, redirectUri, sourceId, metadata } = flow;
 
 		const resource = await this.resourceRegistry.getByResourceUrl(resourceUrl);
 		if (!resource?.isFirstParty) return { valid: false, reason: 'invalid_client' };
@@ -251,9 +280,16 @@ export class OAuth2FlowService implements N8nOAuth2Flow {
 		const issued =
 			login.value.client.kind === 'virtual'
 				? await this.exchangeWithVirtualClient(resourceUrl, code, codeVerifier)
-				: await this.exchangeWithRegisteredClient(login.value, resourceUrl, code, codeVerifier);
+				: await this.exchangeWithRegisteredClient(
+						login.value,
+						resourceUrl,
+						redirectUri,
+						code,
+						codeVerifier,
+					);
 		if (!issued.ok) return { valid: false, reason: issued.reason };
 		const tokens = issued.value;
+		const trigger = triggerTokenOf(login.value.source, tokens);
 
 		const admitted = await this.admission.admitBearer(
 			resource,
@@ -262,7 +298,7 @@ export class OAuth2FlowService implements N8nOAuth2Flow {
 				url: request?.url ?? resourceUrl,
 				ip: request?.ip ?? '',
 			},
-			tokens.accessToken,
+			trigger.token,
 		);
 		if (!admitted.ok) return { valid: false, reason: admitted.reason };
 		const { context } = admitted;
@@ -270,13 +306,13 @@ export class OAuth2FlowService implements N8nOAuth2Flow {
 		// The issuer reports the lifetime; the token's own `exp` stands in when it does not.
 		// Without either, a page could not schedule a refresh and would silently stop working,
 		// so restart the flow now instead.
-		const expiresIn = tokens.expiresIn ?? secondsUntilExpiry(tokens.accessToken);
+		const expiresIn = trigger.expiresIn ?? secondsUntilExpiry(trigger.token);
 		if (expiresIn === undefined) return { valid: false, reason: 'invalid_grant' };
 
 		const { subject } = context;
 		return {
 			valid: true,
-			token: tokens.accessToken,
+			token: trigger.token,
 			refreshToken:
 				tokens.refreshToken === undefined
 					? undefined
@@ -329,6 +365,27 @@ export class OAuth2FlowService implements N8nOAuth2Flow {
 				: await this.refreshWithRegisteredClient(login.value, issued.refreshToken, resourceUrl);
 		if (!refreshed.valid) return refreshed;
 		return { ...refreshed, refreshToken: encodeRefreshGrant(accepted, refreshed.refreshToken) };
+	}
+
+	/**
+	 * The resource URL of a pending flow, without consuming it. The SSO callback uses it to send
+	 * the browser on to the trigger that began the flow. The target only ever comes from the
+	 * cached state, never from the request.
+	 */
+	async pendingFlowResourceUrl(state: string): Promise<string | undefined> {
+		if (!/^[0-9a-f]{64}$/.test(state)) return undefined;
+		const flow = await this.cacheService.get<FlowState>(FLOW_STATE_PREFIX + state);
+		return flow?.resourceUrl;
+	}
+
+	/**
+	 * Where the source sends the browser back. n8n cannot register one URI per trigger at the
+	 * provider, so every registered client returns to one fixed trigger callback, which forwards
+	 * the flow on to the resource URL. A virtual client returns to the resource URL directly.
+	 */
+	private redirectUriOf(client: RedirectLoginClient, resourceUrl: string): string {
+		if (client.kind === 'virtual') return resourceUrl;
+		return `${this.urlService.getInstanceBaseUrl()}/${this.globalConfig.endpoints.rest}/oauth2/trigger-callback`;
 	}
 
 	/** The virtual client ID of a resource is its URL. */
@@ -389,13 +446,13 @@ export class OAuth2FlowService implements N8nOAuth2Flow {
 		const issued = await this.requestTokens(login, body, 'refresh token');
 		if (!issued.ok) return { valid: false, reason: issued.reason };
 
-		const { accessToken } = issued.value;
-		const expiresIn = issued.value.expiresIn ?? secondsUntilExpiry(accessToken);
+		const trigger = triggerTokenOf(login.source, issued.value);
+		const expiresIn = trigger.expiresIn ?? secondsUntilExpiry(trigger.token);
 		if (expiresIn === undefined) return { valid: false, reason: 'invalid_grant' };
 
 		return {
 			valid: true,
-			token: accessToken,
+			token: trigger.token,
 			refreshToken: issued.value.refreshToken ?? refreshToken,
 			expiresIn,
 		};
@@ -431,13 +488,9 @@ export class OAuth2FlowService implements N8nOAuth2Flow {
 			source.config,
 			source.metadata?.documents ?? [],
 		);
+		const client = redirectLoginClientOf(source.config);
 		// The capability holds only when all three exist; this narrows the types.
-		if (
-			authentication.type !== 'oauth2' ||
-			!authentication.client ||
-			!authorizationEndpoint ||
-			!tokenEndpoint
-		) {
+		if (authentication.type !== 'oauth2' || !client || !authorizationEndpoint || !tokenEndpoint) {
 			throw new UnexpectedError(
 				`Trusted source ${source.id} has ${REDIRECT_LOGIN} without its endpoints`,
 			);
@@ -445,7 +498,7 @@ export class OAuth2FlowService implements N8nOAuth2Flow {
 
 		return {
 			ok: true,
-			value: { source, authorizationEndpoint, tokenEndpoint, client: authentication.client },
+			value: { source, authorizationEndpoint, tokenEndpoint, client },
 		};
 	}
 
@@ -502,13 +555,14 @@ export class OAuth2FlowService implements N8nOAuth2Flow {
 	private async exchangeWithRegisteredClient(
 		login: RedirectLogin,
 		resourceUrl: string,
+		redirectUri: string,
 		code: string,
 		codeVerifier: string,
 	): Promise<{ ok: true; value: IssuedTokens } | Refused> {
 		const body = new URLSearchParams({
 			grant_type: 'authorization_code',
 			code,
-			redirect_uri: resourceUrl,
+			redirect_uri: redirectUri,
 			code_verifier: codeVerifier,
 			resource: resourceUrl,
 		});
@@ -573,6 +627,7 @@ export class OAuth2FlowService implements N8nOAuth2Flow {
 				accessToken: parsed.data.access_token,
 				refreshToken: parsed.data.refresh_token,
 				expiresIn: parsed.data.expires_in,
+				idToken: parsed.data.id_token,
 			},
 		};
 	}

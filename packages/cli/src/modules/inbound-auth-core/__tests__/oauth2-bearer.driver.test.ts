@@ -208,6 +208,13 @@ describe('Oauth2BearerDriver', () => {
 
 				expect(await verify(token)).toMatchObject({ ok: false, reason: 'not-an-access-token' });
 			});
+
+			it('reads an absent typ as JWT for a source that allows JWT', async () => {
+				const src = source({ authentication: { allowedTokenTypes: ['JWT', 'at+jwt'] } });
+				const token = await sign({}, { alg: 'ES256', kid: 'k1' });
+
+				expect(await verify(token, src)).toMatchObject({ ok: true });
+			});
 		});
 
 		describe('signature and key selection', () => {
@@ -328,6 +335,44 @@ describe('Oauth2BearerDriver', () => {
 
 				if (expected === 'ok') expect(result).toMatchObject({ ok: true });
 				else expect(result).toMatchObject({ ok: false, reason: expected });
+			});
+		});
+
+		describe('with an OIDC SSO login on the source', () => {
+			const withSsoLogin = (src: TrustedSource): TrustedSource => ({
+				...src,
+				config: {
+					...src.config,
+					login: {
+						enabled: true,
+						oidc: {
+							discoveryEndpoint: `${ISSUER}/.well-known/openid-configuration`,
+							clientId: 'sso-client',
+							clientSecret: 'sso-secret',
+							prompt: 'select_account',
+							acrValues: [],
+							additionalScopes: '',
+							rpInitiatedLogoutEnabled: false,
+						},
+					},
+				},
+			});
+
+			it('accepts the SSO client id as the audience', async () => {
+				const result = await verify(await sign({ aud: 'sso-client' }), withSsoLogin(source()));
+
+				expect(result).toMatchObject({ ok: true });
+			});
+
+			it('still accepts the resource URL as the audience', async () => {
+				expect(await verify(await sign(), withSsoLogin(source()))).toMatchObject({ ok: true });
+			});
+		});
+
+		it('refuses the SSO client id as the audience on a source without an SSO login', async () => {
+			expect(await verify(await sign({ aud: 'sso-client' }))).toMatchObject({
+				ok: false,
+				reason: 'audience-mismatch',
 			});
 		});
 

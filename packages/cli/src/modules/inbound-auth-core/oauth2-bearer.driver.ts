@@ -4,13 +4,15 @@ import {
 	LocalAuthorizationServer,
 	Reject,
 	TrustedSourceStore,
+	redirectLoginClientOf,
+	ssoClientOf,
 	type AdvertisedResource,
 	type Extracted,
 	type Result,
 	type TrustedSource,
 	type Verified,
 } from '@n8n/inbound-auth';
-import { decode, verify as verifyJwt, type Jwt } from 'jsonwebtoken';
+import { decode, verify as verifyJwt, type Algorithm, type Jwt } from 'jsonwebtoken';
 
 import { Logger } from '@n8n/backend-common';
 import { getPublicKeyFromJwk } from './key.utils';
@@ -79,6 +81,9 @@ export class Oauth2BearerDriver extends AuthenticationDriver {
 
 	async verify(extracted: Extracted, source: TrustedSource): Promise<Result<Verified>> {
 		const { authentication } = source.config;
+		if (authentication.type !== 'oauth2') {
+			return { ok: false, reason: 'source-unusable', detail: 'Not an OAuth2 source' };
+		}
 
 		const jwks = source.metadata?.documents.find((doc) => doc.kind === 'jwks');
 
@@ -90,8 +95,20 @@ export class Oauth2BearerDriver extends AuthenticationDriver {
 			};
 		}
 
-		const allowedAudiences =
-			source.config.surfaces[extracted.surface]?.audiences ?? extracted.resource.acceptedAudiences;
+		// A source with an OIDC login accepts ID tokens for n8n's own clients: their `aud` is the
+		// client id. That covers the SSO client and the client a trigger's browser sign-in uses.
+		const n8nClientIds = new Set<string>();
+		if (source.config.login?.oidc) {
+			const ssoClientId = ssoClientOf(source.config)?.clientId;
+			if (ssoClientId) n8nClientIds.add(ssoClientId);
+			const redirectClient = redirectLoginClientOf(source.config);
+			if (redirectClient?.kind === 'registered') n8nClientIds.add(redirectClient.clientId);
+		}
+		const allowedAudiences = [
+			...(source.config.surfaces[extracted.surface]?.audiences ??
+				extracted.resource.acceptedAudiences),
+			...n8nClientIds,
+		];
 
 		let token: Jwt;
 		try {
@@ -131,9 +148,10 @@ export class Oauth2BearerDriver extends AuthenticationDriver {
 			return this.reject(error);
 		}
 
-		const { typ } = token.header;
+		// RFC 7519 §5.1 makes `typ` optional; an absent one means a plain JWT.
+		const typ = token.header.typ ?? 'JWT';
 		const allowedTokenTypes = authentication.allowedTokenTypes;
-		if (!typ || !allowedTokenTypes.includes(typ)) {
+		if (!allowedTokenTypes.includes(typ)) {
 			return { ok: false, reason: 'not-an-access-token' };
 		}
 
@@ -188,6 +206,49 @@ export class Oauth2BearerDriver extends AuthenticationDriver {
 				expiresAt: new Date(exp * 1000),
 			},
 		};
+	}
+
+	/**
+	 * Verifies a JWT against `source` for a caller outside the pipeline: the SSO login verifies the
+	 * provider's ID token this way. Throws when the source has no keys or the token fails the
+	 * signature, issuer, algorithm, lifetime or audience check. An ID token from a provider with
+	 * one key may carry no `kid`; that key is used then.
+	 */
+	async verifyAgainstSource(
+		token: string,
+		source: TrustedSource,
+		options: { audience: string },
+	): Promise<Jwt> {
+		const { authentication } = source.config;
+		if (authentication.type !== 'oauth2') throw new Error('Not an OAuth2 source');
+		const jwks = source.metadata?.documents.find((doc) => doc.kind === 'jwks');
+		if (!jwks) throw new Error('JWKS document not found');
+		const keys = jwks.keys;
+		const algorithms: Algorithm[] = authentication.algorithms;
+		return await new Promise((resolve, reject) => {
+			verifyJwt(
+				token,
+				(header, keyCallback) => {
+					const kid = header.kid ?? (keys.length === 1 ? keys[0]?.kid : undefined);
+					if (!kid) return keyCallback(new Error('Missing kid in JWT header'));
+					const key = getPublicKeyFromJwk(keys, kid);
+					if (!key) return keyCallback(new Error('Public key not found for the given kid'));
+					keyCallback(null, key);
+				},
+				{
+					issuer: source.issuer,
+					audience: options.audience,
+					algorithms,
+					clockTolerance: authentication.clockSkewSeconds,
+					complete: true,
+				},
+				(jwtError, decoded) => {
+					if (jwtError) reject(jwtError);
+					else if (!decoded) reject(new Error('Decoded JWT is undefined'));
+					else resolve(decoded);
+				},
+			);
+		});
 	}
 
 	advertise(

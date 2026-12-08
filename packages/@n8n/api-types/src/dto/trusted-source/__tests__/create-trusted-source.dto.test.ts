@@ -31,6 +31,40 @@ describe('CreateTrustedSourceDto', () => {
 	});
 
 	test.each([
+		{
+			name: 'the sso-login surface',
+			config: { ...config, surfaces: { 'sso-login': {} } },
+			path: ['config', 'surfaces', 'sso-login'],
+		},
+		{
+			name: 'the login block',
+			config: {
+				...config,
+				version: 3,
+				login: {
+					enabled: true,
+					oidc: {
+						discoveryEndpoint: 'https://idp.example.com/.well-known/openid-configuration',
+						clientId: 'sso-client',
+						clientSecret: 'sso-secret',
+					},
+				},
+			},
+			path: ['config', 'login'],
+		},
+	])('refuses $name, which only the SSO settings write', ({ config: input, path }) => {
+		const result = CreateTrustedSourceDto.safeParse(request({ config: input }));
+
+		expect(result.success).toBe(false);
+		expect(result.error?.issues).toContainEqual(
+			expect.objectContaining({
+				path,
+				message: expect.stringContaining('not the trusted-sources API'),
+			}),
+		);
+	});
+
+	test.each([
 		{ name: 'at the top level', config: { ...config, typo: true }, path: ['config'] },
 		{
 			name: 'named like a prototype member',

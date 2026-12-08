@@ -22,3 +22,18 @@ describe('OAuth2FlowProxy.revokeClients', () => {
 		expect(provider.revokeClients).toHaveBeenCalledExactlyOnceWith(urls, ctx);
 	});
 });
+
+describe('OAuth2FlowProxy.pendingFlowResourceUrl', () => {
+	it('finds nothing without a provider', async () => {
+		await expect(new OAuth2FlowProxy().pendingFlowResourceUrl('s')).resolves.toBeUndefined();
+	});
+
+	it('asks the provider', async () => {
+		const proxy = new OAuth2FlowProxy();
+		const provider = mock<N8nOAuth2Flow>();
+		provider.pendingFlowResourceUrl.mockResolvedValue('https://n8n.example.com/form/x');
+		proxy.registerProvider(provider);
+
+		await expect(proxy.pendingFlowResourceUrl('s')).resolves.toBe('https://n8n.example.com/form/x');
+	});
+});

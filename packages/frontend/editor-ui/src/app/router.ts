@@ -12,6 +12,7 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useTemplatesStore } from '@/features/workflows/templates/templates.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useSSOStore } from '@/features/settings/sso/sso.store';
+import { useEnvFeatureFlag } from '@/features/shared/envFeatureFlag/useEnvFeatureFlag';
 import { EnterpriseEditionFeature, VIEWS, EDITABLE_CANVAS_VIEWS } from '@/app/constants';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { middleware } from '@/app/utils/rbac/middleware';
@@ -80,6 +81,10 @@ const SettingsUsageAndPlan = async () =>
 const SettingsSso = async () => await import('@/features/settings/sso/views/SettingsSso.vue');
 const SettingsAuthentication = async () =>
 	await import('@/features/settings/sso/views/SettingsAuthenticationView.vue');
+const SettingsTrustedSourcesList = async () =>
+	await import('@/features/settings/trusted-sources/TrustedSourcesList.vue');
+const SettingsTrustedSourceDetail = async () =>
+	await import('@/features/settings/trusted-sources/TrustedSourceDetail.vue');
 const SettingsEncryptionKeys = async () =>
 	await import('@/features/settings/encryption-keys/views/SettingsEncryptionKeys.vue');
 const SignoutView = async () => await import('@/features/core/auth/views/SignoutView.vue');
@@ -989,6 +994,42 @@ export const routes: RouteRecordRaw[] = [
 						getProperties() {
 							return {
 								feature: 'encryption-keys',
+							};
+						},
+					},
+				},
+			},
+			{
+				path: 'trusted-sources',
+				component: RouterView,
+				children: [
+					{
+						path: '',
+						name: VIEWS.TRUSTED_SOURCES_SETTINGS,
+						component: SettingsTrustedSourcesList,
+					},
+					{
+						path: ':id',
+						name: VIEWS.TRUSTED_SOURCE_DETAIL,
+						component: SettingsTrustedSourceDetail,
+						props: true,
+					},
+				],
+				meta: {
+					middleware: ['authenticated', 'rbac', 'custom'],
+					middlewareOptions: {
+						rbac: {
+							// The list needs `list` and each row reads its source in full.
+							scope: ['trustedSource:list', 'trustedSource:read'],
+							options: { mode: 'allOf' },
+						},
+						custom: () => useEnvFeatureFlag().check.value('TRUSTED_SOURCES_API_ENABLED'),
+					},
+					telemetry: {
+						pageCategory: 'settings',
+						getProperties() {
+							return {
+								feature: 'trusted-sources',
 							};
 						},
 					},

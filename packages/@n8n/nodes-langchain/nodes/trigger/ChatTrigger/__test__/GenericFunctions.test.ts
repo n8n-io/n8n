@@ -487,19 +487,62 @@ describe('establishChatSessionIdentity', () => {
 		});
 	});
 
-	it('restarts the flow when the callback is invalid', async () => {
+	it('restarts the flow when the callback state is invalid', async () => {
 		mockContext.getRequestObject.mockReturnValue({
 			query: { code: 'auth-code', state: 'stale-state' },
 			headers: {},
 			originalUrl: '/webhook/abc/chat?code=auth-code&state=stale-state',
 		} as never);
-		mockContext.completeN8nOAuth2Flow.mockResolvedValue({ valid: false, reason: 'expired' });
+		mockContext.completeN8nOAuth2Flow.mockResolvedValue({
+			valid: false,
+			reason: 'invalid_state',
+		});
 		mockContext.beginN8nOAuth2Flow.mockResolvedValue('https://as.example.com/authorize');
 
 		const result = await establishChatSessionIdentity(mockContext, resourceUrl);
 
 		expect(result).toBeNull();
 		expect(mockContext.beginN8nOAuth2Flow).toHaveBeenCalledWith(resourceUrl);
+	});
+
+	it('responds 401 with the reason without restarting when the callback fails', async () => {
+		mockContext.getRequestObject.mockReturnValue({
+			query: { code: 'auth-code', state: 'flow-state' },
+			headers: {},
+			originalUrl: '/webhook/abc/chat?code=auth-code&state=flow-state',
+		} as never);
+		mockContext.completeN8nOAuth2Flow.mockResolvedValue({
+			valid: false,
+			reason: 'audience-mismatch',
+		});
+
+		const result = await establishChatSessionIdentity(mockContext, resourceUrl);
+
+		expect(result).toBeNull();
+		expect(mockContext.beginN8nOAuth2Flow).not.toHaveBeenCalled();
+		expect(mockContext.getResponseObject().status).toHaveBeenCalledWith(401);
+		expect(mockContext.getResponseObject().send).toHaveBeenCalledWith(
+			'Sign-in failed (audience-mismatch). Contact the workflow owner.',
+		);
+		expect(mockContext.logger.warn).toHaveBeenCalledWith(
+			'Chat OAuth2 flow failed: audience-mismatch',
+			expect.anything(),
+		);
+	});
+
+	it('responds 401 without restarting when completing the callback throws', async () => {
+		mockContext.getRequestObject.mockReturnValue({
+			query: { code: 'auth-code', state: 'flow-state' },
+			headers: {},
+			originalUrl: '/webhook/abc/chat?code=auth-code&state=flow-state',
+		} as never);
+		mockContext.completeN8nOAuth2Flow.mockRejectedValue(new Error('boom'));
+
+		const result = await establishChatSessionIdentity(mockContext, resourceUrl);
+
+		expect(result).toBeNull();
+		expect(mockContext.beginN8nOAuth2Flow).not.toHaveBeenCalled();
+		expect(mockContext.getResponseObject().status).toHaveBeenCalledWith(401);
 	});
 
 	it('confirms readiness from the one-hop cookie without clearing it, leaving it for the frame', async () => {

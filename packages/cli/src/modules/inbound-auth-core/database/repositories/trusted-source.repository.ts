@@ -36,6 +36,7 @@ export type TrustedSourceRowChanges = Partial<
 		TrustedSourceEntity,
 		| 'name'
 		| 'issuer'
+		| 'type'
 		| 'configVersion'
 		| 'config'
 		| 'metadata'

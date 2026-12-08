@@ -24,8 +24,11 @@ import {
 import type { Response } from 'express';
 import { CREDENTIAL_BLANKING_VALUE } from 'n8n-workflow';
 
+import { SsoLoginRemovalProxy } from './identity/sso-login-removal.proxy';
 import { TrustedSourceDiscoveryService } from './trusted-source-discovery.service';
-import { TrustedSourceDbStore } from './trusted-source.store';
+import { TrustedSourceDbStore, type SsoProtocol } from './trusted-source.store';
+
+const SSO_PROTOCOL_LABEL: Record<SsoProtocol, string> = { oidc: 'OIDC', saml: 'SAML' };
 
 /** What every caller may see of a source: no issuer, no config, no status. */
 type TrustedSourceSummary = {
@@ -44,20 +47,45 @@ function toSummary(source: TrustedSource): TrustedSourceSummary {
 	};
 }
 
-/** The stored secret never leaves the instance; the response carries the blanking value instead. */
-function redact(source: TrustedSource): TrustedSource {
-	const { client } = source.config.authentication;
-	if (client?.kind !== 'registered' || client.clientSecret === undefined) return source;
-	return {
-		...source,
-		config: {
-			...source.config,
+/** Stored secrets never leave the instance; the response carries the blanking value instead. */
+export function redact(source: TrustedSource): TrustedSource {
+	let { config } = source;
+	const { authentication } = config;
+	const client = authentication.type === 'oauth2' ? authentication.client : undefined;
+	if (
+		authentication.type === 'oauth2' &&
+		client?.kind === 'registered' &&
+		client.clientSecret !== undefined
+	) {
+		config = {
+			...config,
 			authentication: {
-				...source.config.authentication,
+				...authentication,
 				client: { ...client, clientSecret: CREDENTIAL_BLANKING_VALUE },
 			},
-		},
-	};
+		};
+	}
+	const loginSaml = config.login?.saml;
+	if (config.login && loginSaml?.signingPrivateKey) {
+		config = {
+			...config,
+			login: {
+				...config.login,
+				saml: { ...loginSaml, signingPrivateKey: CREDENTIAL_BLANKING_VALUE },
+			},
+		};
+	}
+	const loginOidc = config.login?.oidc;
+	if (config.login && loginOidc) {
+		config = {
+			...config,
+			login: {
+				...config.login,
+				oidc: { ...loginOidc, clientSecret: CREDENTIAL_BLANKING_VALUE },
+			},
+		};
+	}
+	return config === source.config ? source : { ...source, config };
 }
 
 /**
@@ -68,11 +96,13 @@ function restoreSecret(
 	config: TrustedSourceConfigInput,
 	current: TrustedSourceConfigLatest,
 ): TrustedSourceConfigInput {
+	if (config.authentication.type !== 'oauth2') return config;
 	const { client } = config.authentication;
 	if (client?.kind !== 'registered' || client.clientSecret !== CREDENTIAL_BLANKING_VALUE) {
 		return config;
 	}
-	const storedClient = current.authentication.client;
+	const storedClient =
+		current.authentication.type === 'oauth2' ? current.authentication.client : undefined;
 	const { clientSecret: _, ...withoutSecret } = client;
 	const restored =
 		storedClient?.kind === 'registered' && storedClient.clientSecret !== undefined
@@ -98,6 +128,7 @@ export class TrustedSourceController {
 		private readonly store: TrustedSourceDbStore,
 		private readonly discovery: TrustedSourceDiscoveryService,
 		private readonly eventService: EventService,
+		private readonly ssoLoginRemoval: SsoLoginRemovalProxy,
 	) {}
 
 	@Get('/')
@@ -116,7 +147,8 @@ export class TrustedSourceController {
 	@Licensed('feat:trustedSourceManage')
 	@GlobalScope('trustedSource:create')
 	async create(req: AuthenticatedRequest, _res: Response, @Body dto: CreateTrustedSourceDto) {
-		const { client } = dto.config.authentication;
+		const { authentication } = dto.config;
+		const client = authentication.type === 'oauth2' ? authentication.client : undefined;
 		// The blanking value stands for a stored secret, and a new source has none to stand for.
 		if (client?.kind === 'registered' && client.clientSecret === CREDENTIAL_BLANKING_VALUE) {
 			throw new BadRequestError(
@@ -161,6 +193,10 @@ export class TrustedSourceController {
 					{ clearBindings },
 				),
 		);
+		// Prototype (workstream D): a new config resets the source to `unchecked`, which refuses
+		// every token. Discover it now instead of waiting up to a minute for the task.
+		// `refresh` never throws for one source: a failure is recorded as the source's status.
+		if (config !== undefined || rest.issuer !== undefined) await this.discovery.refresh(id);
 		const updated = await this.require(id);
 		this.eventService.emit('trusted-source-updated', {
 			user: req.user,
@@ -174,7 +210,21 @@ export class TrustedSourceController {
 	@Delete('/:id')
 	@GlobalScope('trustedSource:delete')
 	async delete(req: AuthenticatedRequest, _res: Response, @Param('id') id: string) {
-		const source = await this.store.delete(id);
+		// An active SSO login refuses the delete before any write, so no one is locked out.
+		const source = await this.store.delete(id, (protocols) => {
+			for (const protocol of protocols) {
+				if (this.ssoLoginRemoval.getRemover(protocol)?.isActiveLogin()) {
+					const label = SSO_PROTOCOL_LABEL[protocol];
+					throw new BadRequestError(
+						`Switch the ${label} login off before you delete this source. People sign in to n8n with it.`,
+					);
+				}
+			}
+		});
+		// The row is gone: the SSO settings must not point at it any more.
+		for (const protocol of source.ssoProtocols) {
+			await this.ssoLoginRemoval.getRemover(protocol)?.clearSettings();
+		}
 		this.eventService.emit('trusted-source-deleted', {
 			user: req.user,
 			sourceId: source.id,

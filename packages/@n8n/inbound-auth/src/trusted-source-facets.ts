@@ -4,8 +4,11 @@ import {
 	type TrustedSourceConfigLatest,
 } from './trusted-source-config';
 
+/** `none`: a source with nothing to discover, such as a SAML source. */
+export type DiscoveryModeFacet = 'auto' | 'manual' | 'none';
+
 export type TrustedSourceFacets = {
-	discoveryMode: TrustedSourceConfigLatest['authentication']['discovery']['mode'];
+	discoveryMode: DiscoveryModeFacet;
 	clientKind: 'registered' | 'virtual' | null;
 	surfaces: SurfaceId[];
 	identitySubject: TrustedSourceConfigLatest['identity']['subject'];
@@ -15,7 +18,7 @@ export type TrustedSourceFacets = {
 };
 
 export type TrustedSourceTelemetryFacets = {
-	discovery_mode: TrustedSourceConfigLatest['authentication']['discovery']['mode'];
+	discovery_mode: DiscoveryModeFacet;
 	client_kind: 'registered' | 'virtual' | null;
 	surfaces: SurfaceId[];
 	identity_subject: TrustedSourceConfigLatest['identity']['subject'];
@@ -43,10 +46,11 @@ export function toTrustedSourceTelemetryFacets(
 
 export function trustedSourceFacetsOf(config: TrustedSourceConfigLatest): TrustedSourceFacets {
 	const { authentication, identity, surfaces } = config;
+	const oauth2 = authentication.type === 'oauth2' ? authentication : undefined;
 
 	return {
-		discoveryMode: authentication.discovery.mode,
-		clientKind: authentication.client?.kind ?? null,
+		discoveryMode: oauth2?.discovery.mode ?? 'none',
+		clientKind: oauth2?.client?.kind ?? null,
 		surfaces: SurfaceIdSchema.options.filter((surface) => surfaces[surface] !== undefined),
 		identitySubject: identity.subject,
 		linkByEmail: identity.linkByEmail,

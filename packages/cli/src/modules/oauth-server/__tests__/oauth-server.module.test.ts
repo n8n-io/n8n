@@ -22,6 +22,7 @@ import {
 vi.mock('../oauth.controller', () => ({}));
 vi.mock('../oauth-consent.controller', () => ({}));
 vi.mock('../oauth-clients.controller', () => ({}));
+vi.mock('../oauth-trigger-callback.controller', () => ({}));
 vi.mock('../protected-resource-resolvers', () => ({ registerProtectedResourceResolvers: vi.fn() }));
 
 const grants = mockInstance(OAuthGrantRepository);

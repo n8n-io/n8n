@@ -266,6 +266,37 @@ describe('n8nBrowserOAuth2Flow', () => {
 		expect(response.writeHead).toHaveBeenCalledWith(302, { Location: AUTHORIZE_URL });
 	});
 
+	it('stops with 401 and the reason when the callback fails for another reason', async () => {
+		const { context, response } = buildContext({
+			query: { code: 'c1', state: 's1' },
+			originalUrl: '/webhook/abc?method=GET&code=c1&state=s1',
+		});
+		context.completeN8nOAuth2Flow.mockResolvedValue({
+			valid: false,
+			reason: 'audience-mismatch',
+		});
+
+		expect(await n8nBrowserOAuth2Flow(context, RESOURCE_URL)).toBe('handled');
+		expect(response.status).toHaveBeenCalledWith(401);
+		expect(response.send).toHaveBeenCalledWith(
+			'Sign-in failed (audience-mismatch). Contact the workflow owner.',
+		);
+		expect(context.beginN8nOAuth2Flow).not.toHaveBeenCalled();
+		expect(response.writeHead).not.toHaveBeenCalled();
+	});
+
+	it('stops with 401 when completing the callback throws', async () => {
+		const { context, response } = buildContext({
+			query: { code: 'c1', state: 's1' },
+			originalUrl: '/webhook/abc?method=GET&code=c1&state=s1',
+		});
+		context.completeN8nOAuth2Flow.mockRejectedValue(new Error('boom'));
+
+		expect(await n8nBrowserOAuth2Flow(context, RESOURCE_URL)).toBe('handled');
+		expect(response.status).toHaveBeenCalledWith(401);
+		expect(context.beginN8nOAuth2Flow).not.toHaveBeenCalled();
+	});
+
 	it('stops with 403 when the user denied consent, instead of looping', async () => {
 		const { context, response } = buildContext({
 			query: { error: 'access_denied', error_description: 'User denied the request' },
