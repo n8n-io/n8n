@@ -66,6 +66,11 @@ vi.mock('@n8n/stores/settings.store', () => ({
 	useSettingsStore: () => settingsStoreMock,
 }));
 
+// The card reads the agent's project for its ownership badge.
+vi.mock('@/features/collaboration/projects/projects.store', () => ({
+	useProjectsStore: () => ({ myProjects: [], personalProject: null }),
+}));
+
 const mcpStoreMock = {
 	toggleAgentMcpAccess: vi.fn().mockResolvedValue({ updatedCount: 1 }),
 };

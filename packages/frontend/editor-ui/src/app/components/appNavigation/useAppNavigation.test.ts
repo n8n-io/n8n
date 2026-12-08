@@ -570,6 +570,12 @@ describe('useAppNavigation', () => {
 							preview: true,
 							route: { to: { path: '/settings/users' } },
 						},
+						{
+							id: 'module-page',
+							label: 'Module page',
+							icon: { type: 'emoji', value: '🧩' },
+							route: { to: { path: '/settings/module-page' } },
+						},
 					],
 				} as SettingsSectionGroup,
 			];
@@ -591,7 +597,10 @@ describe('useAppNavigation', () => {
 			expect(panel?.sections[0].links.map(({ id, active }) => ({ id, active }))).toEqual([
 				{ id: 'personal', active: false },
 				{ id: 'users', active: true },
+				{ id: 'module-page', active: false },
 			]);
+			// A module's emoji icon reaches the link as it is.
+			expect(panel?.sections[0].links[2].icon).toEqual({ type: 'emoji', value: '🧩' });
 			// The settings page itself shows the Preview tag, so the link does not.
 			expect(panel?.sections[0].links[1].preview).toBeUndefined();
 		});

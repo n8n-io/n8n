@@ -1,6 +1,6 @@
 import { computed } from 'vue';
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router';
-import type { IconName, IconOrEmoji, TabOptions } from '@n8n/design-system';
+import type { IconName, IconOrEmoji, IMenuItem, TabOptions } from '@n8n/design-system';
 import { isIconOrEmoji } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { getResourcePermissions } from '@n8n/permissions';
@@ -77,8 +77,9 @@ export type AppNavRailItem = {
 export type AppNavLink = {
 	id: string;
 	label: string;
-	/** Left out on recent chats, which show their titles alone. */
-	icon?: IconName | (string & {});
+	/** Left out on recent chats, which show their titles alone. Settings links from modules can
+	 * carry an emoji or a colored icon. */
+	icon?: IMenuItem['icon'];
 	/** Where the link goes */
 	to?: RouteLocationRaw;
 	active: boolean;
@@ -567,7 +568,7 @@ export function useAppNavigation() {
 				links: section.items.map((item) => ({
 					id: item.id,
 					label: item.label,
-					icon: typeof item.icon === 'string' ? item.icon : item.icon?.value,
+					icon: item.icon,
 					to: item.route?.to,
 					active: isSettingsLinkActive(item.route?.to),
 					creditsTag: item.creditsTag,

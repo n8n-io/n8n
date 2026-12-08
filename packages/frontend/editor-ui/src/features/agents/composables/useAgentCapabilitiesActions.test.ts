@@ -276,6 +276,30 @@ describe('useAgentCapabilitiesActions', () => {
 		}).not.toThrow();
 	});
 
+	it("keeps a workflow picker draft for its own agent, also before the switch's update", () => {
+		type PickerData = {
+			data: {
+				takeWorkflowToolDraft: () => { draft: { workflow: string } } | undefined;
+				onWorkflowPublishHelpAccepted: (draft: { workflow: string }) => void;
+			};
+		};
+		const pickerData = () => (openModalWithData.mock.lastCall?.[0] as PickerData).data;
+		const draft = { type: 'workflow', workflow: 'wf-1' };
+		const { actions, agentId } = makeActions();
+
+		actions.onOpenAddToolModal('workflows');
+		pickerData().onWorkflowPublishHelpAccepted(draft);
+		actions.onOpenAddToolModal('workflows');
+		expect(pickerData().takeWorkflowToolDraft()?.draft).toEqual(draft);
+
+		actions.onOpenAddToolModal('workflows');
+		pickerData().onWorkflowPublishHelpAccepted(draft);
+		// No update runs between the switch and the next open.
+		agentId.value = 'agent-2';
+		actions.onOpenAddToolModal('workflows');
+		expect(pickerData().takeWorkflowToolDraft()).toBeUndefined();
+	});
+
 	it('drops registry MCP callbacks that land after an agent switch', () => {
 		const server: AgentJsonMcpServerConfig = {
 			name: 'github',
