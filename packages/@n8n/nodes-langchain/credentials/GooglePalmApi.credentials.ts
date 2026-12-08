@@ -8,7 +8,7 @@ import type {
 export class GooglePalmApi implements ICredentialType {
 	name = 'googlePalmApi';
 
-	displayName = 'Google Gemini(PaLM) Api';
+	displayName = 'Google Gemini API';
 
 	documentationUrl = 'google';
 

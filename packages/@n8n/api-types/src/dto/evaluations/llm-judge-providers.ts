@@ -31,7 +31,7 @@ export const LLM_JUDGE_PROVIDERS: LlmJudgeProvider[] = [
 	{
 		nodeType: '@n8n/n8n-nodes-langchain.lmChatGoogleGemini',
 		displayName: 'Google Gemini Chat Model',
-		credentialTypes: [{ name: 'googlePalmApi', displayName: 'Google Gemini (PaLM) API' }],
+		credentialTypes: [{ name: 'googlePalmApi', displayName: 'Google Gemini API' }],
 	},
 	{
 		nodeType: '@n8n/n8n-nodes-langchain.lmChatGoogleVertex',
