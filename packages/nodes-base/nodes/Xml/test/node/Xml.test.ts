@@ -282,6 +282,23 @@ describe('Xml Node - per-item dataPropertyName resolution', () => {
 		expect(result[0].map((item) => item.json)).toEqual([{ first: 'one' }, { second: 'two' }]);
 	});
 
+	test('should convert multiple items using a fixed dataPropertyName in jsonToxml mode', async () => {
+		setupGetNodeParameter('jsonToxml', 'data', { headless: true });
+		mockExecuteFunctions.getInputData.mockReturnValue([
+			{ json: { first: 'one' } },
+			{ json: { second: 'two' } },
+		]);
+
+		const result = await xmlNode.execute.call(mockExecuteFunctions);
+
+		expect(result).toEqual([
+			[
+				{ json: { data: '<first>one</first>' }, pairedItem: { item: 0 } },
+				{ json: { data: '<second>two</second>' }, pairedItem: { item: 1 } },
+			],
+		]);
+	});
+
 	test('should resolve dataPropertyName per item in xmlToJson mode', async () => {
 		const propertyNames = ['firstXml', 'secondXml'];
 		setupGetNodeParameter('xmlToJson', (itemIndex) => propertyNames[itemIndex]);
@@ -293,6 +310,23 @@ describe('Xml Node - per-item dataPropertyName resolution', () => {
 		const result = await xmlNode.execute.call(mockExecuteFunctions);
 
 		expect(result[0].map((item) => item.json)).toEqual([{ first: 'one' }, { second: 'two' }]);
+	});
+
+	test('should report the resolved dataPropertyName when missing on a later item in xmlToJson mode', async () => {
+		const propertyNames = ['firstXml', 'missingXml'];
+		setupGetNodeParameter('xmlToJson', (itemIndex) => propertyNames[itemIndex]);
+		mockExecuteFunctions.getInputData.mockReturnValue([
+			{ json: { propertyName: 'firstXml', firstXml: '<first>one</first>' } },
+			{ json: { propertyName: 'missingXml', secondXml: '<second>two</second>' } },
+		]);
+
+		const error = await xmlNode.execute.call(mockExecuteFunctions).catch((err: unknown) => err);
+
+		expect(error).toBeInstanceOf(NodeOperationError);
+		expect(error).toMatchObject({
+			message: 'Item has no JSON property called "missingXml"',
+			context: { itemIndex: 1 },
+		});
 	});
 
 	test('should resolve dataPropertyName per item in jsonToxml mode', async () => {
