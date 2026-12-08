@@ -215,6 +215,14 @@ describe('LeaseRepository', () => {
 			expect(await claimableKeys({ excludedKeys: ['a', 'c'] })).toEqual(['b']);
 		});
 
+		it('skips keys with unfinished holders beyond the bind parameter limit of the driver', async () => {
+			const excludedKeys = Array.from({ length: 70_000 }, (_, i) => `held-${i}`);
+			await insertLease('free');
+			await insertLease(excludedKeys[excludedKeys.length - 1]);
+
+			expect(await claimableKeys({ excludedKeys })).toEqual(['free']);
+		});
+
 		it('orders by next start attempt with nulls first, then by key', async () => {
 			const past = (ms: number) => new Date(Date.now() - ms);
 			await insertLease('c', { nextStartAttemptAt: past(60_000) });

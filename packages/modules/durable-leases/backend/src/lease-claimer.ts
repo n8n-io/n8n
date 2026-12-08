@@ -167,7 +167,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 		} catch (error) {
 			logger.warn('Failed to release lease', { kind, key: lease.key, error });
 		}
-		// A newer lease of the same key can replace this one before this holder finishes.
+		// Guards against a claim that returns a key whose holder has not finished.
 		if (this.heldLeasesByKey.get(lease.key) === lease) this.heldLeasesByKey.delete(lease.key);
 		// Remove the key only after the holder and its release settle, so this process never runs two holders for one key.
 		this.keysWithUnfinishedHolders.delete(lease.key);
