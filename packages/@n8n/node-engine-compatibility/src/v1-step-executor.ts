@@ -7,7 +7,7 @@ import type {
 } from '@n8n/engine';
 import { attachStepErrorDetails } from '@n8n/engine';
 import { UnrecognizedNodeTypeError } from 'n8n-core';
-import type { INode, INodeExecutionData, Workflow } from 'n8n-workflow';
+import type { INode, INodeExecutionData, INodeType, Workflow } from 'n8n-workflow';
 import {
 	CHAT_NODE_TYPE,
 	Expression,
@@ -38,6 +38,7 @@ import type {
 	ExecutableNodeType,
 	NodeRunResult,
 	RunNodeParams,
+	SubNode,
 	V1NodeStepConfig,
 	V1StepExecutorDeps,
 } from './types';
@@ -50,6 +51,7 @@ import {
 	toV1Node,
 	toV1Sources,
 	toV1Workflow,
+	withSubNodes,
 } from './v1-adapters';
 import { nodeNamesById } from './v1-run-data';
 
@@ -132,8 +134,8 @@ function countMainOutputs(workflow: Workflow, node: INode, nodeType: ExecutableN
  * Runs `v1-node` steps by adapting them to the v1 node runtime.
  *
  * A step is executable when its type is `v1-node`, its config is a valid
- * `V1NodeStepConfig`, and the config names a registered node type with an
- * `execute` method.
+ * `V1NodeStepConfig`, the config names a registered node type with an
+ * `execute` method, and each sub-node in its tree names a registered node type.
  */
 export class V1StepExecutor implements IStepExecutor {
 	constructor(private readonly deps: V1StepExecutorDeps) {}
@@ -142,6 +144,7 @@ export class V1StepExecutor implements IStepExecutor {
 		this.validateExpressionEngine();
 		const stepConfig = this.validateStepConfig(request.node);
 		const nodeType = this.resolveNodeType(stepConfig);
+		this.assertSubNodeTypesInstalled(stepConfig.subNodes);
 		const stepData = await this.deps.loadStepData(request.context);
 
 		const node = toV1Node(request.node, stepConfig);
@@ -151,12 +154,16 @@ export class V1StepExecutor implements IStepExecutor {
 			throw new UnsupportedWaitError(node.name, 'an approval');
 		}
 
-		const execution = toV1Execution(
-			stepData.graph,
-			stepData.outputsByNode,
-			request.node.id,
-			request.context.iteration,
-			stepData.outputSourcesByNode,
+		const execution = withSubNodes(
+			toV1Execution(
+				stepData.graph,
+				stepData.outputsByNode,
+				request.node.id,
+				request.context.iteration,
+				stepData.outputSourcesByNode,
+			),
+			node.name,
+			stepConfig.subNodes,
 		);
 		const workflow = toV1Workflow(request.context.workflowId, node, execution, this.deps.nodeTypes);
 
@@ -221,10 +228,22 @@ export class V1StepExecutor implements IStepExecutor {
 		return config;
 	}
 
-	private resolveNodeType({
-		nodeType: typeName,
-		typeVersion,
-	}: V1NodeStepConfig): ExecutableNodeType {
+	private resolveNodeType(config: V1NodeStepConfig): ExecutableNodeType {
+		const nodeType = this.installedNodeType(config);
+		if (typeof nodeType.execute !== 'function') throw new UnsupportedNodeTypeError(config.nodeType);
+
+		return nodeType as ExecutableNodeType;
+	}
+
+	// `tolerantNodeTypes` hides a missing type, so `getInputConnectionData` would fail with a TypeError.
+	private assertSubNodeTypesInstalled(subNodes: SubNode[] = []): void {
+		for (const subNode of subNodes) {
+			this.installedNodeType(subNode.config);
+			this.assertSubNodeTypesInstalled(subNode.config.subNodes);
+		}
+	}
+
+	private installedNodeType({ nodeType: typeName, typeVersion }: V1NodeStepConfig): INodeType {
 		const nodeType = this.deps.nodeTypes.getByNameAndVersion(typeName, typeVersion);
 
 		if (!nodeType) {
@@ -232,9 +251,7 @@ export class V1StepExecutor implements IStepExecutor {
 			throw new UnrecognizedNodeTypeError(packageName, name);
 		}
 
-		if (typeof nodeType.execute !== 'function') throw new UnsupportedNodeTypeError(typeName);
-
-		return nodeType as ExecutableNodeType;
+		return nodeType;
 	}
 
 	/**

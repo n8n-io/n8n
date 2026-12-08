@@ -26,7 +26,7 @@ import {
 	WAIT_INDEFINITELY,
 } from 'n8n-workflow';
 import { UserError } from '@n8n/errors';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
 	EngineRequestNotSupportedError,
@@ -54,6 +54,7 @@ import {
 	items,
 	noSubWorkflows,
 	stepRequest,
+	SuppliesMessage,
 	testAdditionalDataFactory,
 	testNodeTypes,
 	testStepExecutor,
@@ -1325,5 +1326,250 @@ describe('approval callback layout', () => {
 		const parsed = parseHitlCallbackReference(mintApprovalCallback('secret', stepId, 'd'));
 
 		expect(parsed).toMatchObject({ kind: 'step', stepId, decision: 'd' });
+	});
+});
+
+describe('sub-nodes', () => {
+	afterEach(() => {
+		SuppliesMessage.onSupply = undefined;
+	});
+
+	const credentials = { testApi: { id: 'cred-1', name: 'Test account' } };
+
+	const subNodeWorkflow = ({
+		rootParameters = {},
+		modelType = 'test.suppliesMessage',
+		innerType = 'test.suppliesMessage',
+		withModel = true,
+	}: {
+		rootParameters?: IDataObject;
+		modelType?: string;
+		innerType?: string;
+		withModel?: boolean;
+	} = {}) =>
+		converter.convert(
+			v1Workflow(
+				[
+					{ id: 't', name: 'Manual', type: 'n8n-nodes-base.manualTrigger' },
+					{ id: 'root', name: 'Root', type: 'test.readsSubNode', parameters: rootParameters },
+					...(withModel
+						? [
+								{
+									id: 'model',
+									name: 'Model',
+									type: modelType,
+									parameters: { message: "={{ $json.x }} {{ $('Manual').item.json.y }}" },
+									credentials,
+								},
+								{
+									id: 'inner',
+									name: 'Inner',
+									type: innerType,
+									parameters: { message: 'from-inner' },
+								},
+							]
+						: []),
+				],
+				{
+					...manualTriggerTo('Root'),
+					...(withModel
+						? {
+								Model: {
+									ai_languageModel: [[{ node: 'Root', type: 'ai_languageModel', index: 0 }]],
+								},
+								Inner: {
+									ai_languageModel: [[{ node: 'Model', type: 'ai_languageModel', index: 0 }]],
+								},
+							}
+						: {}),
+				},
+			),
+		);
+
+	const runStep = async (
+		graph: WorkflowGraph,
+		{
+			nodeId = 'root',
+			credentialsHelper,
+			manualOutputs = items({ x: 'from-json', y: 'from-manual' }),
+		}: {
+			nodeId?: string;
+			credentialsHelper?: Partial<IWorkflowExecuteAdditionalData['credentialsHelper']>;
+			manualOutputs?: ReturnType<typeof items>;
+		} = {},
+	) => {
+		const executor = new V1StepExecutor({
+			resolveSubWorkflow: noSubWorkflows,
+			nodeTypes: testNodeTypes,
+			additionalDataFactory: async (context) => ({
+				...(await testAdditionalDataFactory(context)),
+				credentialsHelper: credentialsHelper as IWorkflowExecuteAdditionalData['credentialsHelper'],
+			}),
+			loadStepData: async () =>
+				await Promise.resolve({ graph, outputsByNode: { t: { 0: manualOutputs } } }),
+		});
+		return await executor.execute(stepRequest(graph, nodeId, manualOutputs));
+	};
+
+	const getDecrypted = () => vi.fn(async () => await Promise.resolve({ apiKey: 'decrypted' }));
+	const credentialsHelper = (decrypt = getDecrypted()) => ({
+		getDecrypted: decrypt,
+		isCredentialUsableByNode: () => true,
+	});
+
+	it('gives the root node what its sub-node supplies, and what that sub-node reads from its own sub-node', async () => {
+		const result = await runStep(subNodeWorkflow(), { credentialsHelper: credentialsHelper() });
+
+		expect(result.outputs).toEqual([
+			[
+				{
+					json: {
+						response: {
+							message: 'from-json from-manual',
+							credential: { apiKey: 'decrypted' },
+							nested: { message: 'from-inner' },
+						},
+					},
+				},
+			],
+		]);
+	});
+
+	it('resolves a sub-node parameter for each item from $json and from an earlier node with $(...).item', async () => {
+		const result = await runStep(subNodeWorkflow(), {
+			credentialsHelper: credentialsHelper(),
+			manualOutputs: items({ x: 'json-0', y: 'manual-0' }, { x: 'json-1', y: 'manual-1' }),
+		});
+
+		expect(result.outputs).toEqual([
+			[
+				{ json: { response: expect.objectContaining({ message: 'json-0 manual-0' }) } },
+				{ json: { response: expect.objectContaining({ message: 'json-1 manual-1' }) } },
+			],
+		]);
+	});
+
+	it('decrypts the credential of a sub-node from its tree config, with the sub-node as the consuming node', async () => {
+		const decrypt = getDecrypted();
+
+		const result = await runStep(subNodeWorkflow(), {
+			credentialsHelper: credentialsHelper(decrypt),
+		});
+
+		expect(decrypt).toHaveBeenCalledExactlyOnceWith(
+			expect.anything(),
+			credentials.testApi,
+			'testApi',
+			expect.anything(),
+			expect.anything(),
+			false,
+			expect.objectContaining({ node: expect.objectContaining({ id: 'model', name: 'Model' }) }),
+			undefined,
+		);
+		expect(result.outputs).toEqual([
+			[{ json: { response: expect.objectContaining({ credential: { apiKey: 'decrypted' } }) } }],
+		]);
+	});
+
+	it("fails with v1's error when the root node asks for a sub-node type it has no input for", async () => {
+		const graph = subNodeWorkflow({ rootParameters: { connectionType: 'ai_memory' } });
+
+		const execution = runStep(graph);
+
+		await expect(execution).rejects.toThrow(UserError);
+		await expect(execution).rejects.toThrow('Node does not have input of type');
+	});
+
+	it("fails with v1's error when a required sub-node input has no sub-node", async () => {
+		const execution = runStep(subNodeWorkflow({ withModel: false }));
+
+		// n8n-core loads the CommonJS build of n8n-workflow and this test the ESM build, so `instanceof` cannot match.
+		await expect(execution).rejects.toMatchObject({
+			name: 'NodeOperationError',
+			message: 'A Model sub-node must be connected and enabled',
+		});
+	});
+
+	it.each([
+		['a sub-node', { modelType: 'test.missingModel' }, 'test.missingModel'],
+		['a nested sub-node', { innerType: 'test.missingInner' }, 'test.missingInner'],
+	])(
+		'fails with UnrecognizedNodeTypeError naming the type of %s when it is not installed',
+		async (_label, options, missingType) => {
+			const execution = runStep(subNodeWorkflow(options));
+
+			await expect(execution).rejects.toThrow(UnrecognizedNodeTypeError);
+			await expect(execution).rejects.toThrow(missingType);
+		},
+	);
+
+	it('calls the close function that a sub-node returns once', async () => {
+		const close = vi.fn(async () => {});
+		SuppliesMessage.onSupply = (node) => (node.name === 'Model' ? close : undefined);
+
+		await runStep(subNodeWorkflow(), { credentialsHelper: credentialsHelper() });
+
+		expect(close).toHaveBeenCalledOnce();
+	});
+
+	it("fails the step with v1's sub-node error when a sub-node throws", async () => {
+		SuppliesMessage.onSupply = () => {
+			throw new Error('model down');
+		};
+
+		const execution = runStep(subNodeWorkflow());
+
+		await expect(execution).rejects.toMatchObject({
+			name: 'NodeOperationError',
+			message: 'Error in sub-node Model',
+			description: 'model down',
+		});
+	});
+
+	describe('a tool with a model of its own', () => {
+		const toolWorkflow = (rootParameters: IDataObject = {}) =>
+			converter.convert(
+				v1Workflow(
+					[
+						{ id: 't', name: 'Manual', type: 'n8n-nodes-base.manualTrigger' },
+						{ id: 'root', name: 'Root', type: 'test.readsSubNode', parameters: rootParameters },
+						{ id: 'tool', name: 'Tool', type: 'test.readsSubNode' },
+						{
+							id: 'toolModel',
+							name: 'ToolModel',
+							type: 'test.suppliesMessage',
+							parameters: { message: 'from-tool-model' },
+						},
+						{
+							id: 'rootModel',
+							name: 'RootModel',
+							type: 'test.suppliesMessage',
+							parameters: { message: 'from-root-model' },
+						},
+					],
+					{
+						...manualTriggerTo('Root'),
+						Tool: { ai_tool: [[{ node: 'Root', type: 'ai_tool', index: 0 }]] },
+						ToolModel: {
+							ai_languageModel: [[{ node: 'Tool', type: 'ai_languageModel', index: 0 }]],
+						},
+						RootModel: {
+							ai_languageModel: [[{ node: 'Root', type: 'ai_languageModel', index: 0 }]],
+						},
+					},
+				),
+			);
+
+		it('gives the tool step what its own model supplies', async () => {
+			const result = await runStep(toolWorkflow(), { nodeId: 'tool' });
+
+			expect(result.outputs).toEqual([[{ json: { response: { message: 'from-tool-model' } } }]]);
+		});
+
+		it('gives the root step what the tool supplies from its own model', async () => {
+			const result = await runStep(toolWorkflow({ connectionType: 'ai_tool' }));
+
+			expect(result.outputs).toEqual([[{ json: { response: [{ message: 'from-tool-model' }] } }]]);
+		});
 	});
 });
