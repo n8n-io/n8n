@@ -175,6 +175,12 @@ export class EvalThreadRestoreService {
 		if (folderIssues.length > 0) {
 			throw new BadRequestError(folderIssues.join('; '));
 		}
+		const invalidWorkflowIds = workflows.flatMap(({ id }) =>
+			isValidSourceWorkflowId(id) ? [] : [id],
+		);
+		if (invalidWorkflowIds.length > 0) {
+			throw new BadRequestError(`Invalid seed workflow ids: ${invalidWorkflowIds.join(', ')}`);
+		}
 		if (agents.some((agent) => (agent.knowledgeFiles?.length ?? 0) > 0)) {
 			assertFileKnowledgeEnabled();
 		}
@@ -735,10 +741,6 @@ export class EvalThreadRestoreService {
 	): Promise<boolean> {
 		const remapDataTableIds = (value: unknown): unknown =>
 			this.remapDataTableIds(value, dataTableIdMap);
-
-		if (!isValidSourceWorkflowId(workflow.id)) {
-			throw new BadRequestError(`Seed workflow ${workflow.id} has an invalid id`);
-		}
 
 		// Resolved before any write, so a stale reference fails the restore
 		// instead of landing the workflow at the root of a case that grades

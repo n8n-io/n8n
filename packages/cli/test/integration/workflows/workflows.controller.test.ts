@@ -263,6 +263,12 @@ describe('POST /workflows', () => {
 		expect(response.body.message).toContain('Custom workflow ids are disabled');
 	});
 
+	test('rejects an empty `workflow.id`', async () => {
+		const payload = { id: '', name: 'name', nodes: [], connections: {} };
+
+		await authMemberAgent.post('/workflows').send(payload).expect(400);
+	});
+
 	test('accepts a custom `workflow.id` when custom ids are enabled', async () => {
 		workflowsConfig.allowCustomIds = true;
 		try {

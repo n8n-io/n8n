@@ -1,7 +1,8 @@
+import { isValidSourceWorkflowId } from '@n8n/api-types';
 import { WorkflowEntity } from '@n8n/db';
 import { Service } from '@n8n/di';
 
-import { ForbiddenError } from '@n8n/errors';
+import { BadRequestError, ForbiddenError } from '@n8n/errors';
 import { PROJECT_ROOT } from 'n8n-workflow';
 import {
 	WorkflowCreationService,
@@ -72,6 +73,15 @@ export class WorkflowImporter {
 			layoutConflictPolicy,
 		}: { checkRootPlacement: boolean; layoutConflictPolicy?: LayoutConflictPolicy },
 	): Promise<WorkflowImportPlan> {
+		// Every source id, not only creates: the lineage column stores it on any policy.
+		// Checked at plan time, so preview fails and apply stops before any write.
+		const invalidIds = prepared.flatMap(({ sourceWorkflowId }) =>
+			isValidSourceWorkflowId(sourceWorkflowId) ? [] : [sourceWorkflowId],
+		);
+		if (invalidIds.length > 0) {
+			throw new BadRequestError(`Invalid workflow ids in package: ${invalidIds.join(', ')}`);
+		}
+
 		const { matches: existingBySourceWorkflowId, lineageConflicts } =
 			await this.workflowImportMatchService.findBySourceWorkflowIds(
 				context.projectId,
