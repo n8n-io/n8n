@@ -58,20 +58,24 @@ Each warning gives the file and the line of the source code. The warning
 
 ### How it works
 
-The script starts at the entry points of the canvas and the error pages, and follows each import.
-It reads each string in each file that it reaches. Each string that is a key of `en.json` goes in
-the output. Then it adds the keys that the included keys link to with `@:key`.
+1. The script starts with a few files that a canvas-only user sees, such as the canvas and the
+   error pages.
+2. It reads each file, then the files that it imports, and so on.
+3. It does not read the files that canvas-only mode hides, such as the sidebar.
+4. When a file opens a modal, it also reads the files of the modal.
+5. It keeps each key of `en.json` that a text in quotes in these files names.
+6. It keeps the keys that the kept values link to with `@:key`.
 
-`canvas-only.config.json` controls the walk:
+`canvas-only.config.json` controls the steps:
 
 | Field | Purpose |
 |---|---|
-| `entries` | The files where the walk starts |
-| `packageRoots` | The workspace packages that the walk can enter. Other packages have no editor strings |
-| `modals` | Where the script finds each modal: `Modals.vue`, its lazy loaders, and the files that register modals with a `key` and a `component`. A modal enters the walk only when a reached file opens it with `openModal(KEY)` or `openModalWithData({ name: KEY })` |
+| `entries` | The files to start with |
+| `packageRoots` | The workspace packages that the script can read. Other packages have no editor strings |
+| `modals` | The files that list the modals: `Modals.vue`, its lazy loaders, and the files with `{ key, component }` modal entries. The script reads a modal only when a file opens it with `openModal(KEY)` or `openModalWithData({ name: KEY })` |
 | `extraModals` | Modal keys to add by hand, for a modal that the code opens from a variable |
-| `deadEnds` | Files whose strings count, but whose imports the walk does not follow. The router imports each page of the app |
-| `skip` | Files that canvas-only mode hides. The walk does not read them or follow their imports. Each entry gives the reason |
+| `doNotFollowImports` | Files to read without the files that they import. The router imports each page of the app |
+| `skip` | Files that canvas-only mode hides. The script does not read them or the files that only they import. Each entry gives the reason |
 
 When a change to the editor hides a component in canvas-only mode, add the component to `skip`.
 

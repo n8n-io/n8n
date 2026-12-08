@@ -37,7 +37,7 @@ function config(overrides = {}) {
 	return {
 		entries: [APP],
 		packageRoots: ['packages/frontend/@n8n/*', EDITOR, 'packages/modules/*/frontend'],
-		deadEnds: [],
+		doNotFollowImports: [],
 		skip: [],
 		modals: {},
 		extraModals: [],
@@ -91,7 +91,7 @@ describe('output', () => {
 	});
 });
 
-describe('import walk', () => {
+describe('reading imported files', () => {
 	it('follows relative, alias, index, package and dynamic imports', () => {
 		const catalog = {
 			'relative.key': '1',
@@ -197,7 +197,7 @@ describe('key collection', () => {
 	});
 });
 
-describe('skip list and dead ends', () => {
+describe('skip list and files without their imports', () => {
 	it('does not read a skipped file or the files that only it imports', () => {
 		const catalog = { 'sidebar.key': '1', 'sidebar.child.key': '2', 'canvas.key': '3' };
 		const { keys } = extract(
@@ -218,7 +218,7 @@ describe('skip list and dead ends', () => {
 		assert.deepEqual(Object.keys(keys), ['canvas.key']);
 	});
 
-	it('reads the keys of a dead end but not its imports', () => {
+	it('reads the keys of a doNotFollowImports file but not the files it imports', () => {
 		const catalog = { 'route.title': '1', 'page.key': '2' };
 		const { keys } = extract(
 			{
@@ -227,7 +227,7 @@ describe('skip list and dead ends', () => {
 				[`${EDITOR}/src/Page.vue`]: vue({ script: "const k = 'page.key';" }),
 			},
 			catalog,
-			{ deadEnds: ['**/router.ts'] },
+			{ doNotFollowImports: ['**/router.ts'] },
 		);
 
 		assert.deepEqual(Object.keys(keys), ['route.title']);

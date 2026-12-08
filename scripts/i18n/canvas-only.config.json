@@ -21,7 +21,7 @@
 		]
 	},
 	"extraModals": [],
-	"deadEnds": ["packages/frontend/editor-ui/src/app/router.ts", "**/*.routes.ts"],
+	"doNotFollowImports": ["packages/frontend/editor-ui/src/app/router.ts", "**/*.routes.ts"],
 	"skip": [
 		{
 			"path": "packages/frontend/editor-ui/src/app/components/app/AppSidebar.vue",
