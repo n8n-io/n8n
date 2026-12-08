@@ -14,7 +14,8 @@ import type {
 	ExecutionSummaryWithScopes,
 	IExecutionsListResponse,
 } from '@/features/execution/executions/executions.types';
-import { MODAL_CONFIRM, VIEWS } from '@/app/constants';
+import { MODAL_CONFIRM } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { createWorkflowDocumentId } from '@/app/stores/workflowDocument.store';
 import { useWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionState.store';
 import WorkflowExecutionsMenu from './WorkflowExecutionsMenu.vue';

@@ -57,10 +57,17 @@ function onKeyUp() {
 	</RadioGroupRoot>
 </template>
 
-<style module>
+<style lang="scss" module>
+@use '../../css/mixins/input' as input-mixin;
+
 .root {
 	display: flex;
 	gap: var(--spacing--xs);
+
+	/** Each item inherits the border and focus colors from the group root. */
+	&[aria-invalid='true'] {
+		@include input-mixin.invalid-variables;
+	}
 }
 
 .vertical {

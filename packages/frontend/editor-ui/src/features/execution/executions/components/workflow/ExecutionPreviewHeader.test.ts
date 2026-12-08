@@ -5,7 +5,8 @@ import type { ExecutionSummary } from 'n8n-workflow';
 import { createRouter, createWebHistory, RouterLink } from 'vue-router';
 
 import { createComponentRenderer } from '@/__tests__/render';
-import { MODAL_CONFIRM, VIEWS } from '@/app/constants';
+import { MODAL_CONFIRM } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import ExecutionPreviewHeader from './ExecutionPreviewHeader.vue';
 
 const confirmMock = vi.hoisted(() => vi.fn());
