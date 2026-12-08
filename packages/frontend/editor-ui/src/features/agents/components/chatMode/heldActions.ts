@@ -126,7 +126,21 @@ const ACTION_VERBS: ReadonlySet<string> = new Set([
 	'set',
 ]);
 
-function inferAppAndAction(fullToolName: string): { appName: string; actionLabel: string } {
+/**
+ * The number of leading words that name a known app, such as 2 for `microsoft teams`.
+ * Returns the full count when the app pattern does not match a leading run of words.
+ */
+function knownAppWordCount(words: readonly string[], appPattern: RegExp): number {
+	for (let count = 1; count <= words.length; count++) {
+		if (appPattern.test(words.slice(0, count).join(' ').toLowerCase())) return count;
+	}
+	return words.length;
+}
+
+function inferAppAndAction(
+	fullToolName: string,
+	knownAppPattern?: RegExp,
+): { appName: string; actionLabel: string } {
 	// MCP tools carry an `mcp_` prefix before the server name. It is not the app.
 	const toolName = fullToolName.replace(/^mcp_+(?=[^_])/i, '');
 	// MCP or prefixed names: e.g. "linear__create_issue", "slack:post_message", "gmail_send_email"
@@ -145,12 +159,18 @@ function inferAppAndAction(fullToolName: string): { appName: string; actionLabel
 		return { appName: titleCase(toolName), actionLabel: sentenceCase(toolName) };
 	}
 	// An app name can have more than one word, such as `microsoft_teams_send_message`.
-	// Every word before the first verb is the app.
+	// Every word before the first verb is the app, unless a known app covers fewer of them.
+	// The other words name the object, as in `hubspot_contact_create`: they go after the verb.
 	const verbIndex = parts.findIndex((part, index) => index > 0 && isVerb(part));
 	if (verbIndex > 0) {
+		const beforeVerb = parts.slice(0, verbIndex);
+		const appWordCount = knownAppPattern
+			? knownAppWordCount(beforeVerb, knownAppPattern)
+			: beforeVerb.length;
+		const [verb, ...afterVerb] = parts.slice(verbIndex);
 		return {
-			appName: titleCase(parts.slice(0, verbIndex).join(' ')),
-			actionLabel: sentenceCase(parts.slice(verbIndex).join(' ')),
+			appName: titleCase(beforeVerb.slice(0, appWordCount).join(' ')),
+			actionLabel: sentenceCase([verb, ...beforeVerb.slice(appWordCount), ...afterVerb].join(' ')),
 		};
 	}
 	if (parts.length >= 2) {
@@ -238,8 +258,11 @@ export function isHeldWriteToolCall(toolCall: ToolCall): boolean {
 
 export function extractHeldActions(toolCalls: readonly ToolCall[]): AgentHeldAction[] {
 	return toolCalls.filter(isHeldWriteToolCall).map((toolCall) => {
-		const { appName: inferredAppName, actionLabel } = inferAppAndAction(toolCall.tool);
 		const knownApp = inferKnownApp(toolCall.tool);
+		const { appName: inferredAppName, actionLabel } = inferAppAndAction(
+			toolCall.tool,
+			knownApp?.pattern,
+		);
 		const appName = knownApp?.name ?? inferredAppName;
 		return {
 			actionId: toolCall.toolCallId,

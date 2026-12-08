@@ -180,6 +180,18 @@ describe('heldActions helpers', () => {
 		expect(heldActionRowLabel(held)).toBe(`${appName}: ${actionLabel}`);
 	});
 
+	it.each([
+		['hubspot_contact_create', 'HubSpot', 'Create contact'],
+		['notion_page_archive', 'Notion', 'Archive page'],
+		['hubspot_deal_update_stage', 'HubSpot', 'Update deal stage'],
+		['microsoft_teams_channel_create', 'Microsoft Teams', 'Create channel'],
+	])('keeps the object word of %s after the verb', (tool, appName, actionLabel) => {
+		const [held] = extractHeldActions([heldCall(tool, {})]);
+
+		expect(held.appName).toBe(appName);
+		expect(held.actionLabel).toBe(actionLabel);
+	});
+
 	it('reads every word before the verb as the app for an unknown multi-word app', () => {
 		const [held] = extractHeldActions([heldCall('zoho_crm_create_lead', {})]);
 
