@@ -11,8 +11,12 @@ import type { ToolActionMode } from './tool-action-classifier';
 
 /**
  * Contract between n8n and a simulation backend. Each test chat gets one world; every request a
- * tool would send goes to it instead. A backend never sends anything real. When it cannot answer,
- * n8n blocks the call and never falls back to the real service.
+ * tool would send goes to it instead. A backend never sends anything real.
+ *
+ * A backend that cannot answer from its own state can answer with a `made_up` reply that carries
+ * a `fallbackReason`, for example the AI Gym when the LLM mock answers in its place. n8n blocks the
+ * call only when the reply is `unsupported` or `unavailable`. It never falls back to the real
+ * service.
  */
 export interface SimulationBackend {
 	readonly id: SimulationBackendId;

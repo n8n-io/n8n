@@ -493,21 +493,23 @@ export class GymSimulationBackend implements SimulationBackend {
 		input: OpenWorldInput,
 		request: OutboundRequest,
 		call: ToolCallContext,
-		outcome: {
-			servedBy: 'gym' | 'llm_mock';
-			fallbackReason?: ToolCallFallbackReason;
-			vendor?: string;
-		},
+		outcome:
+			| { servedBy: 'gym'; vendor: string }
+			| { servedBy: 'llm_mock'; fallbackReason: ToolCallFallbackReason; vendor?: string },
 	): void {
-		this.telemetry.track(TELEMETRY_EVENT.AGENTS.AGENT_TEST_REQUEST_SIMULATED, {
+		const common = {
 			agent_id: input.agent.agentId,
 			user_id: input.ownerId,
-			served_by: outcome.servedBy,
-			...(outcome.fallbackReason ? { fallback_reason: outcome.fallbackReason } : {}),
 			...(outcome.vendor ? { vendor: outcome.vendor } : {}),
 			...(call.nodeType ? { node_type: call.nodeType } : {}),
 			protocol: request.protocol,
-		});
+		};
+		this.telemetry.track(
+			TELEMETRY_EVENT.AGENTS.AGENT_TEST_REQUEST_SIMULATED,
+			outcome.servedBy === 'gym'
+				? { ...common, served_by: 'gym' }
+				: { ...common, served_by: 'llm_mock', fallback_reason: outcome.fallbackReason },
+		);
 	}
 }
 
