@@ -148,7 +148,8 @@ export interface CredentialSourceHint {
 }
 
 export interface SimCatalog {
-	serviceForHost(host: string): SimService | undefined;
+	/** The service of a host. Several services can share one (`graph.facebook.com`): one of `preferred` comes first. */
+	serviceForHost(host: string, preferred?: string[]): SimService | undefined;
 	credentialSource(type: string, hint?: CredentialSourceHint): CredentialSource | undefined;
 }
 
@@ -177,20 +178,20 @@ export function buildCatalog(services: SimService[]): SimCatalog {
 		}
 	}
 	return {
-		serviceForHost: (host) => {
+		serviceForHost: (host, preferred) => {
 			const h = host.toLowerCase();
-			return ranked.find((s) => s.hosts.some((pattern) => hostMatches(pattern, h)));
+			const matches = ranked.filter((s) => s.hosts.some((pattern) => hostMatches(pattern, h)));
+			return matches.find((s) => preferred?.includes(s.slug)) ?? matches[0];
 		},
 		// Several services can issue one type: every AWS service issues `aws`. The node says
 		// which one it calls. The fewest hosts alone would give an S3 node to another service.
 		credentialSource: (type, hint) => {
 			const list = sources.get(type) ?? [];
 			const nodeType = hint?.nodeType?.replace(/Tool$/, '');
-			return (
-				(nodeType ? list.find((s) => s.service.nodeTypes?.includes(nodeType)) : undefined) ??
-				(hint?.services ? list.find((s) => hint.services?.includes(s.service.slug)) : undefined) ??
-				list[0]
-			);
+			const preferred = (sources: CredentialSource[]) =>
+				sources.find((s) => hint?.services?.includes(s.service.slug));
+			const named = nodeType ? list.filter((s) => s.service.nodeTypes?.includes(nodeType)) : [];
+			return preferred(named) ?? named[0] ?? preferred(list) ?? list[0];
 		},
 	};
 }
@@ -277,6 +278,8 @@ export function classifyNode(
 	node: WorkflowNodeResponse,
 	nodeTypes: NodeTypeIndex,
 	catalog: SimCatalog,
+	/** The services that the case has data for: they come first when several services fit a node. */
+	withData: string[] = [],
 ): NodeCoverage {
 	// The eval instance answers the model calls of AI chains and agents itself.
 	if (/^@n8n\/n8n-nodes-langchain\.(lm|embeddings)/.test(node.type)) return { kind: 'internal' };
@@ -287,7 +290,7 @@ export function classifyNode(
 	// A computed URL: the run's request guard decides when the node sends the request.
 	if (host === null) return { kind: 'internal' };
 	if (host !== undefined) {
-		const service = catalog.serviceForHost(host);
+		const service = catalog.serviceForHost(host, withData);
 		if (!service) return { kind: 'mocked', reason: `no simulated service for ${host}` };
 		if (service.modelProvider) return { kind: 'mocked', reason: 'the eval answers AI model calls' };
 		if (params.authentication === 'predefinedCredentialType') {
@@ -331,7 +334,7 @@ export function classifyNode(
 			reason: `the simulation issues none of ${required.map((o) => o.type).join(', ')} (${node.type})`,
 		};
 	}
-	const source = catalog.credentialSource(pick.type, { nodeType: node.type });
+	const source = catalog.credentialSource(pick.type, { nodeType: node.type, services: withData });
 	if (!source) return { kind: 'mocked', reason: `no source for ${pick.type}` };
 	if (source.service.modelProvider) {
 		return { kind: 'mocked', reason: 'the eval answers AI model calls' };

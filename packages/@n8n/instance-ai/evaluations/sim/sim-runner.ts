@@ -192,9 +192,6 @@ export async function runScenarioInSim(input: {
 	const triggers = enabled.filter(isTrigger).map((n) => n.name);
 	const actions = enabled.filter((n) => !isTrigger(n));
 
-	const coverage = new Map<string, NodeCoverage>(
-		enabled.map((n) => [n.name, classifyNode(n, nodeTypes, context.catalog)]),
-	);
 	const reasons: string[] = [];
 	if (actions.some((n) => n.parameters?.operation === 'sendAndWait')) {
 		reasons.push('a send-and-wait node waits for a person to answer');
@@ -210,6 +207,9 @@ export async function runScenarioInSim(input: {
 	};
 	// Written from the case text alone and stored: the data never follows the workflow.
 	const stored = await scenarioDataFor(dataContext, caseInfo, scenario, logger);
+	const coverage = new Map<string, NodeCoverage>(
+		enabled.map((n) => [n.name, classifyNode(n, nodeTypes, context.catalog, stored.services)]),
+	);
 	// The workflow can call a service that the case text does not name: the build picked a
 	// provider for a part the user left open. Such a service gets the scenario's data now. The
 	// writer learns which services they are, and nothing else about the workflow.

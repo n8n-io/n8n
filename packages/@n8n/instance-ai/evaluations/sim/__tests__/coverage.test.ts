@@ -283,6 +283,32 @@ describe('a credential type that several services issue', () => {
 	});
 });
 
+describe('a host that several services serve', () => {
+	const graph = buildCatalog([
+		service('whatsapp', ['graph.facebook.com'], ['whatsAppApi']),
+		service('facebook', ['graph.facebook.com', 'www.facebook.com'], ['facebookGraphApi']),
+	]);
+	const http = {
+		name: 'Get Ad Insights',
+		type: 'n8n-nodes-base.httpRequest',
+		parameters: { url: 'https://graph.facebook.com/v23.0/act_1/insights' },
+	};
+
+	it('goes to the service that the case has data for', () => {
+		expect(classifyNode(http, nodeTypes, graph, ['facebook'])).toMatchObject({
+			kind: 'service',
+			service: { slug: 'facebook' },
+		});
+	});
+
+	it('goes to the service with the fewest hosts when the case has data for none of them', () => {
+		expect(classifyNode(http, nodeTypes, graph)).toMatchObject({
+			kind: 'service',
+			service: { slug: 'whatsapp' },
+		});
+	});
+});
+
 describe('staticHost', () => {
 	it('reads a static host, also from an expression, and gives up on a computed one', () => {
 		const node = (url: string) => ({
