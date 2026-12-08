@@ -1,4 +1,5 @@
 import FormData from 'form-data';
+import { Readable } from 'stream';
 
 import type {
 	IDataObject,
@@ -89,90 +90,100 @@ export async function execute(this: IExecuteFunctions, i: number): Promise<INode
 		i,
 	);
 
-	const name = (this.getNodeParameter('name', i) as string) || originalFilename;
-
-	const driveId = this.getNodeParameter('driveId', i, undefined, {
-		extractValue: true,
-	}) as string;
-
-	const folderId = this.getNodeParameter('folderId', i, undefined, {
-		extractValue: true,
-	}) as string;
-
+	let name: string | undefined;
+	let driveId: string;
+	let folderId: string;
 	let uploadId;
-	const metadata = {
-		name,
-		parents: [setParentFolder(folderId, driveId)],
-	};
-	if (Buffer.isBuffer(fileContent)) {
-		const multiPartBody = new FormData();
-		multiPartBody.append('metadata', JSON.stringify(metadata), {
-			contentType: 'application/json',
-		});
-		multiPartBody.append('data', fileContent, {
-			contentType: mimeType,
-			knownLength: contentLength,
-		});
 
-		const response = await googleApiRequest.call(
-			this,
-			'POST',
-			requestPath`/upload/drive/v3/files`,
-			multiPartBody.getBuffer(),
-			{
-				uploadType: 'multipart',
-				supportsAllDrives: true,
-			},
-			undefined,
-			{
-				headers: {
-					'Content-Type': `multipart/related; boundary=${multiPartBody.getBoundary()}`,
-					'Content-Length': multiPartBody.getLengthSync(),
+	try {
+		name = (this.getNodeParameter('name', i) as string) || originalFilename;
+
+		driveId = this.getNodeParameter('driveId', i, undefined, {
+			extractValue: true,
+		}) as string;
+
+		folderId = this.getNodeParameter('folderId', i, undefined, {
+			extractValue: true,
+		}) as string;
+
+		const metadata = {
+			name,
+			parents: [setParentFolder(folderId, driveId)],
+		};
+		if (Buffer.isBuffer(fileContent)) {
+			const multiPartBody = new FormData();
+			multiPartBody.append('metadata', JSON.stringify(metadata), {
+				contentType: 'application/json',
+			});
+			multiPartBody.append('data', fileContent, {
+				contentType: mimeType,
+				knownLength: contentLength,
+			});
+
+			const response = await googleApiRequest.call(
+				this,
+				'POST',
+				requestPath`/upload/drive/v3/files`,
+				multiPartBody.getBuffer(),
+				{
+					uploadType: 'multipart',
+					supportsAllDrives: true,
 				},
-			},
-		);
-
-		uploadId = response.id;
-	} else {
-		const resumableUpload = await googleApiRequest.call(
-			this,
-			'POST',
-			requestPath`/upload/drive/v3/files`,
-			metadata,
-			{
-				uploadType: 'resumable',
-				supportsAllDrives: true,
-			},
-			undefined,
-			{
-				returnFullResponse: true,
-				headers: {
-					'X-Upload-Content-Type': mimeType,
-				},
-			},
-		);
-
-		const uploadUrl = resumableUpload.headers.location;
-
-		// 2MB chunks, needs to be a multiple of 256kB for Google Drive API
-		const chunkSizeBytes = 2048 * 1024;
-
-		await processInChunks(fileContent, chunkSizeBytes, async (chunk, offset) => {
-			try {
-				const response = await this.helpers.httpRequest({
-					method: 'PUT',
-					url: uploadUrl,
+				undefined,
+				{
 					headers: {
-						'Content-Length': chunk.length,
-						'Content-Range': `bytes ${offset}-${offset + chunk.byteLength - 1}/${contentLength}`,
+						'Content-Type': `multipart/related; boundary=${multiPartBody.getBoundary()}`,
+						'Content-Length': multiPartBody.getLengthSync(),
 					},
-					body: chunk,
-				});
-				uploadId = response?.id;
-			} catch (error) {
-				if (error.response?.status !== 308) throw error;
-			}
-		});
+				},
+			);
+
+			uploadId = response.id;
+		} else {
+			const resumableUpload = await googleApiRequest.call(
+				this,
+				'POST',
+				requestPath`/upload/drive/v3/files`,
+				metadata,
+				{
+					uploadType: 'resumable',
+					supportsAllDrives: true,
+				},
+				undefined,
+				{
+					returnFullResponse: true,
+					headers: {
+						'X-Upload-Content-Type': mimeType,
+					},
+				},
+			);
+
+			const uploadUrl = resumableUpload.headers.location;
+
+			// 2MB chunks, needs to be a multiple of 256kB for Google Drive API
+			const chunkSizeBytes = 2048 * 1024;
+
+			await processInChunks(fileContent, chunkSizeBytes, async (chunk, offset) => {
+				try {
+					const response = await this.helpers.httpRequest({
+						method: 'PUT',
+						url: uploadUrl,
+						headers: {
+							'Content-Length': chunk.length,
+							'Content-Range': `bytes ${offset}-${offset + chunk.byteLength - 1}/${contentLength}`,
+						},
+						body: chunk,
+					});
+					uploadId = response?.id;
+				} catch (error) {
+					if (error.response?.status !== 308) throw error;
+				}
+			});
+		}
+	} finally {
+		if (fileContent instanceof Readable) {
+			fileContent.destroy();
+		}
 	}
 
 	const options = this.getNodeParameter('options', i, {});

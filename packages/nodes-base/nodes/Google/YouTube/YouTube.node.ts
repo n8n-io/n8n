@@ -866,10 +866,10 @@ export class YouTube implements INodeType {
 
 						if (binaryData.id) {
 							// Stream data in 256KB chunks, and upload the via the resumable upload api
-							fileContent = await this.helpers.getBinaryStream(binaryData.id, UPLOAD_CHUNK_SIZE);
 							const metadata = await this.helpers.getBinaryMetadata(binaryData.id);
 							contentLength = metadata.fileSize;
 							mimeType = metadata.mimeType ?? binaryData.mimeType;
+							fileContent = await this.helpers.getBinaryStream(binaryData.id, UPLOAD_CHUNK_SIZE);
 						} else {
 							const buffer = Buffer.from(binaryData.data, BINARY_ENCODING);
 							fileContent = Readable.from(buffer);
@@ -877,71 +877,75 @@ export class YouTube implements INodeType {
 							mimeType = binaryData.mimeType;
 						}
 
-						const payload = {
-							snippet: {
-								title,
-								categoryId,
-								description: options.description,
-								tags: (options.tags as string)?.split(','),
-								defaultLanguage: options.defaultLanguage,
-							},
-							status: {
-								privacyStatus: options.privacyStatus,
-								embeddable: options.embeddable,
-								publicStatsViewable: options.publicStatsViewable,
-								publishAt: options.publishAt,
-								selfDeclaredMadeForKids: options.selfDeclaredMadeForKids,
-								license: options.license,
-							},
-							recordingDetails: {
-								recordingDate: options.recordingDate,
-							},
-						};
-
-						const resumableUpload = await googleApiRequest.call(
-							this,
-							'POST',
-							requestPath`/upload/youtube/v3/videos`,
-							payload,
-							{
-								uploadType: 'resumable',
-								part: 'snippet,status,recordingDetails',
-								notifySubscribers: options.notifySubscribers ?? false,
-							},
-							{
-								headers: {
-									'X-Upload-Content-Length': contentLength,
-									'X-Upload-Content-Type': mimeType,
+						try {
+							const payload = {
+								snippet: {
+									title,
+									categoryId,
+									description: options.description,
+									tags: (options.tags as string)?.split(','),
+									defaultLanguage: options.defaultLanguage,
 								},
-								json: true,
-								resolveWithFullResponse: true,
-							},
-						);
+								status: {
+									privacyStatus: options.privacyStatus,
+									embeddable: options.embeddable,
+									publicStatsViewable: options.publicStatsViewable,
+									publishAt: options.publishAt,
+									selfDeclaredMadeForKids: options.selfDeclaredMadeForKids,
+									license: options.license,
+								},
+								recordingDetails: {
+									recordingDate: options.recordingDate,
+								},
+							};
 
-						const uploadUrl = resumableUpload.headers.location;
-
-						let uploadId;
-						let offset = 0;
-						for await (const chunk of fileContent) {
-							const nextOffset = offset + Number(chunk.length);
-							try {
-								const response = await this.helpers.httpRequest({
-									method: 'PUT',
-									url: uploadUrl,
+							const resumableUpload = await googleApiRequest.call(
+								this,
+								'POST',
+								requestPath`/upload/youtube/v3/videos`,
+								payload,
+								{
+									uploadType: 'resumable',
+									part: 'snippet,status,recordingDetails',
+									notifySubscribers: options.notifySubscribers ?? false,
+								},
+								{
 									headers: {
-										'Content-Length': chunk.length,
-										'Content-Range': `bytes ${offset}-${nextOffset - 1}/${contentLength}`,
+										'X-Upload-Content-Length': contentLength,
+										'X-Upload-Content-Type': mimeType,
 									},
-									body: chunk,
-								});
-								uploadId = response.id;
-							} catch (error) {
-								if (error.response?.status !== 308) throw error;
-							}
-							offset = nextOffset;
-						}
+									json: true,
+									resolveWithFullResponse: true,
+								},
+							);
 
-						responseData = { uploadId, ...resumableUpload.body };
+							const uploadUrl = resumableUpload.headers.location;
+
+							let uploadId;
+							let offset = 0;
+							for await (const chunk of fileContent) {
+								const nextOffset = offset + Number(chunk.length);
+								try {
+									const response = await this.helpers.httpRequest({
+										method: 'PUT',
+										url: uploadUrl,
+										headers: {
+											'Content-Length': chunk.length,
+											'Content-Range': `bytes ${offset}-${nextOffset - 1}/${contentLength}`,
+										},
+										body: chunk,
+									});
+									uploadId = response.id;
+								} catch (error) {
+									if (error.response?.status !== 308) throw error;
+								}
+								offset = nextOffset;
+							}
+
+							responseData = { uploadId, ...resumableUpload.body };
+						} finally {
+							fileContent.destroy();
+						}
 					}
 					//https://developers.google.com/youtube/v3/docs/playlists/update
 					if (operation === 'update') {

@@ -1,3 +1,5 @@
+import { Readable } from 'stream';
+
 import {
 	NodeOperationError,
 	type IDataObject,
@@ -48,8 +50,9 @@ export async function addFileToUpdate(
 	// to 500 MB, which must not be buffered in memory.
 	const upload = await resolveBinaryUpload(this, itemIndex, binaryPropertyName);
 
-	const data = await client.uploadFile(
-		`mutation ($file: File!) {
+	try {
+		const data = await client.uploadFile(
+			`mutation ($file: File!) {
 			add_file_to_update(update_id: ${updateId}, file: $file) {
 				id
 				name
@@ -59,16 +62,21 @@ export async function addFileToUpdate(
 				file_size
 			}
 		}`,
-		upload.body,
-		upload.fileName,
-		upload.mimeType,
-		upload.contentLength,
-	);
+			upload.body,
+			upload.fileName,
+			upload.mimeType,
+			upload.contentLength,
+		);
 
-	return {
-		json: (data.add_file_to_update ?? {}) as IDataObject,
-		pairedItem: { item: itemIndex },
-	};
+		return {
+			json: (data.add_file_to_update ?? {}) as IDataObject,
+			pairedItem: { item: itemIndex },
+		};
+	} finally {
+		if (upload.body instanceof Readable) {
+			upload.body.destroy();
+		}
+	}
 }
 
 /**

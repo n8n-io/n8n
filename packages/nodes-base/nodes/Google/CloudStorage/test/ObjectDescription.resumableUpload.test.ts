@@ -436,4 +436,32 @@ describe('Google Cloud Storage - Create object resumable upload (preSend)', () =
 			expect(result.url).toBe(expectedUrl);
 		});
 	});
+
+	describe('stream cleanup on error', () => {
+		it('destroys the binary stream when session initiation rejects', async () => {
+			setupParams();
+			const stream = Readable.from([Buffer.alloc(100, 'a')]);
+			assertBinaryData.mockReturnValue({ id: 'binary-id', mimeType: 'image/png' });
+			getBinaryMetadata.mockResolvedValue({ mimeType: 'image/png', fileSize: 100 });
+			getBinaryStream.mockResolvedValue(stream);
+			httpRequestWithAuthentication.mockRejectedValueOnce(new Error('Session init failed'));
+
+			await expect(bodySend.call(ctx, { ...baseOptions })).rejects.toThrow('Session init failed');
+
+			expect(stream.destroyed).toBe(true);
+		});
+
+		it('destroys the binary stream when session response has no location header', async () => {
+			setupParams();
+			const stream = Readable.from([Buffer.alloc(100, 'a')]);
+			assertBinaryData.mockReturnValue({ id: 'binary-id', mimeType: 'image/png' });
+			getBinaryMetadata.mockResolvedValue({ mimeType: 'image/png', fileSize: 100 });
+			getBinaryStream.mockResolvedValue(stream);
+			httpRequestWithAuthentication.mockResolvedValueOnce({ headers: {}, body: { error: 'bad' } });
+
+			await expect(bodySend.call(ctx, { ...baseOptions })).rejects.toThrow();
+
+			expect(stream.destroyed).toBe(true);
+		});
+	});
 });

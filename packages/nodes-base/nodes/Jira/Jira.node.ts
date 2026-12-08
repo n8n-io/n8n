@@ -17,7 +17,7 @@ import {
 	NodeOperationError,
 	requestPath,
 } from 'n8n-workflow';
-import type { Readable } from 'stream';
+import { Readable } from 'stream';
 
 import { searchAtlassianSites } from '@utils/atlassian';
 
@@ -1274,24 +1274,30 @@ export class Jira implements INodeType {
 							uploadData = Buffer.from(binaryData.data, BINARY_ENCODING);
 						}
 
-						responseData = await jiraSoftwareCloudApiRequest.call(
-							this,
-							requestPath`/api/${apiVersion}/issue/${issueKey}/attachments`,
-							'POST',
-							{},
-							{},
-							undefined,
-							{
-								formData: {
-									file: {
-										value: uploadData,
-										options: {
-											filename: binaryData.fileName,
+						try {
+							responseData = await jiraSoftwareCloudApiRequest.call(
+								this,
+								requestPath`/api/${apiVersion}/issue/${issueKey}/attachments`,
+								'POST',
+								{},
+								{},
+								undefined,
+								{
+									formData: {
+										file: {
+											value: uploadData,
+											options: {
+												filename: binaryData.fileName,
+											},
 										},
 									},
 								},
-							},
-						);
+							);
+						} finally {
+							if (uploadData instanceof Readable) {
+								uploadData.destroy();
+							}
+						}
 
 						const executionData = this.helpers.constructExecutionMetaData(
 							this.helpers.returnJsonArray(responseData as IDataObject[]),

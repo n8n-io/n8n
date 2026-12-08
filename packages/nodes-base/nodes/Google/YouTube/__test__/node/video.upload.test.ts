@@ -116,4 +116,69 @@ describe('Test YouTube, video => upload', () => {
 		});
 		expect(fromSpy).toHaveBeenCalledTimes(1);
 	});
+
+	it('should destroy the stream when resumable upload initiation fails', async () => {
+		const stream = Readable.from([Buffer.from('video-bytes')]);
+		mockExecuteFunctions.getInputData.mockReturnValue([{ json: {} }]);
+		mockExecuteFunctions.getNodeParameter.mockImplementation((key: string) => {
+			const params: Record<string, unknown> = {
+				resource: 'video',
+				operation: 'upload',
+				title: 'test',
+				categoryId: '11',
+				options: {},
+				binaryProperty: 'data',
+			};
+			return params[key] as never;
+		});
+		mockExecuteFunctions.helpers = {
+			constructExecutionMetaData: vi.fn((d) => d),
+			returnJsonArray: vi.fn((d) => [{ json: d }]),
+			assertBinaryData: vi.fn(() => ({ id: 'binary-id', data: '', mimeType: 'video/mp4' })),
+			getBinaryMetadata: vi.fn(async () => ({ fileSize: 11, mimeType: 'video/mp4' })),
+			getBinaryStream: vi.fn(async () => stream),
+			httpRequest: httpRequestMock,
+		} as any;
+		vi.mocked(genericFunctions.googleApiRequest).mockRejectedValueOnce(
+			new Error('YouTube init failed'),
+		);
+
+		await expect(youTube.execute.call(mockExecuteFunctions)).rejects.toThrow('YouTube init failed');
+
+		expect(stream.destroyed).toBe(true);
+	});
+
+	it('should read the full binary stream on upload success (control)', async () => {
+		const stream = Readable.from([Buffer.from('chunk1'), Buffer.from('chunk2')]);
+		const uploaded: Buffer[] = [];
+		const putMock = vi.fn(async (opts: { body: Buffer }) => {
+			uploaded.push(Buffer.from(opts.body));
+			return { id: 'video-99' };
+		});
+		mockExecuteFunctions.getInputData.mockReturnValue([{ json: {} }]);
+		mockExecuteFunctions.getNodeParameter.mockImplementation((key: string) => {
+			const params: Record<string, unknown> = {
+				resource: 'video',
+				operation: 'upload',
+				title: 'test',
+				categoryId: '11',
+				options: {},
+				binaryProperty: 'data',
+			};
+			return params[key] as never;
+		});
+		mockExecuteFunctions.helpers = {
+			constructExecutionMetaData: vi.fn((d) => d),
+			returnJsonArray: vi.fn((d) => [{ json: d }]),
+			assertBinaryData: vi.fn(() => ({ id: 'binary-id', data: '', mimeType: 'video/mp4' })),
+			getBinaryMetadata: vi.fn(async () => ({ fileSize: 12, mimeType: 'video/mp4' })),
+			getBinaryStream: vi.fn(async () => stream),
+			httpRequest: putMock,
+		} as any;
+
+		const result = await youTube.execute.call(mockExecuteFunctions);
+
+		expect(Buffer.concat(uploaded).toString()).toBe('chunk1chunk2');
+		expect(result[0][0].json).toEqual({ uploadId: 'video-99', id: '1234' });
+	});
 });
