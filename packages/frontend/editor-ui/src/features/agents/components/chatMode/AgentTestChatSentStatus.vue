@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { N8nIcon, N8nText, N8nTooltip, N8nVisuallyHidden } from '@n8n/design-system';
+import { N8nIcon, N8nText, N8nTooltip } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
 
@@ -38,13 +38,17 @@ const shortLabel = computed(() =>
 			>
 				<N8nIcon icon="check" size="xsmall" aria-hidden="true" />
 				<span aria-hidden="true">{{ shortLabel }}</span>
-				<N8nVisuallyHidden>{{ label }}</N8nVisuallyHidden>
+				<span :class="$style.srOnly" data-testid="agent-test-chat-sent-status-label">{{
+					label
+				}}</span>
 			</N8nText>
 		</N8nTooltip>
 	</span>
 </template>
 
-<style module>
+<style module lang="scss">
+@use '@n8n/design-system/css/mixins/utils';
+
 .region {
 	display: inline-flex;
 }
@@ -55,5 +59,9 @@ const shortLabel = computed(() =>
 	gap: var(--spacing--4xs);
 	padding-inline: var(--spacing--4xs);
 	white-space: nowrap;
+}
+
+.srOnly {
+	@include utils.utils-sr-only;
 }
 </style>

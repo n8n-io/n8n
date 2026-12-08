@@ -639,6 +639,9 @@ describe('AgentTestChatSentStatus', () => {
 		const status = getByTestId('agent-test-chat-sent-status');
 		expect(within(status).getByText('4 sent')).toHaveAttribute('aria-hidden', 'true');
 		expect(getByRole('status')).toHaveTextContent('4 actions sent to your apps');
+		// Screen readers must reach the full text: nothing above it is aria-hidden.
+		const fullText = within(status).getByText('4 actions sent to your apps');
+		expect(fullText.closest('[aria-hidden="true"]')).toBeNull();
 	});
 
 	it('uses the singular for one action', () => {
