@@ -1558,6 +1558,40 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			push_ref: pushRef,
 		}),
 	},
+	AGENT_TEST_REQUEST_SIMULATED: {
+		name: 'Agent test request simulated',
+		description:
+			'A tool of an agent test chat sent one request, and the AI Gym backend answered it with a reply from the Gym or with a made-up reply from the LLM mock. Fires once for each answered request, so one tool call can send more than one event. Every fallback to the LLM mock sends one event with served_by llm_mock and a fallback_reason. The fallback rate of a vendor or node type is the share of its events with served_by llm_mock. Not sent when the instance selects the LLM mock as its backend. Never carries the request, the reply, the URL or the host.',
+		properties: z.object({
+			agent_id: z.string(),
+			user_id: z.string().describe('The user who runs the test chat'),
+			served_by: z
+				.enum(['gym', 'llm_mock'])
+				.describe('gym: the reply comes from the Gym. llm_mock: the LLM mock made up the reply'),
+			fallback_reason: z
+				.enum([
+					'gym_unsupported_tool',
+					'gym_unknown_host',
+					'gym_auth_unsupported',
+					'gym_not_loaded',
+				])
+				.optional()
+				.describe(
+					'Only for llm_mock. gym_unsupported_tool: the Gym does not have the node, the tool kind or the route. gym_unknown_host: the Gym does not have the host. gym_auth_unsupported: the Gym did not accept the auth that n8n sent. gym_not_loaded: the Gym did not load on this instance',
+				),
+			vendor: z
+				.string()
+				.optional()
+				.describe(
+					'The Gym vendor that serves the request, for example slack. Absent when no vendor matched',
+				),
+			node_type: z
+				.string()
+				.optional()
+				.describe('The node that sent the request. Absent for MCP and web search requests'),
+			protocol: z.enum(['http', 'mcp', 'web_search']),
+		}),
+	},
 	AGENT_SESSION_STARTED: {
 		name: 'Agent session started',
 		description:
