@@ -42,7 +42,7 @@ export interface EventPayloadAudit extends AbstractEventPayload {
 	updatedBy?: string | null;
 	kind?: string;
 	scopeId?: string;
-	policyId?: string;
+	policyId?: string | null;
 	before?: JsonValue;
 	after?: JsonValue;
 }
