@@ -2,7 +2,7 @@ import type { BuiltTool } from '@n8n/agents';
 import type { AgentJsonConfig } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { mockInstance } from '@n8n/backend-test-utils';
-import type { CredentialsFinderService } from '@n8n/backend-services';
+import type { CredentialsFinderService, TelemetryProxy } from '@n8n/backend-services';
 import {
 	CredentialAccessRepository,
 	CredentialsRepository,
@@ -254,8 +254,11 @@ describe('a test chat on the packaged AI Gym', () => {
 		const gymProvider = new AgentSimulationGymProvider();
 		gym = new PackagedAiGym(logger);
 		gymProvider.bind(gym);
+		// No LLM mock here, so a call the Gym cannot serve is blocked.
 		const registry = new SimulationBackendRegistry();
-		registry.register(new GymSimulationBackend(gymProvider, logger));
+		registry.register(
+			new GymSimulationBackend(gymProvider, logger, registry, mock<TelemetryProxy>()),
+		);
 
 		const flagGate = mock<SafeTestingFlagGate>();
 		flagGate.isEnabled.mockResolvedValue(true);

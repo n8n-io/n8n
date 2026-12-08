@@ -55,6 +55,8 @@ export interface AgentSimulationGymTenant {
 	 * The Gym signals each outcome that is not a served reply as follows:
 	 * - `undefined`: the Gym does not simulate the host.
 	 * - status 501: the Gym does not support the route yet.
+	 * - status 401: the Gym did not accept the token the tenant minted, so the vendor uses an auth
+	 *   scheme that the binder does not sign yet. n8n removes the auth of the tool itself.
 	 * - status 507: the tenant is full.
 	 * - status 413: the request is too large.
 	 *

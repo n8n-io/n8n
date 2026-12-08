@@ -156,9 +156,12 @@ export class PackagedAiGym implements AgentSimulationGym {
 				throw error;
 			}
 		} catch (error) {
-			this.logger.error('The AI Gym did not load. Agent test chats cannot simulate tools.', {
-				error: error instanceof Error ? error.message : String(error),
-			});
+			this.logger.error(
+				'The AI Gym did not load. Agent test chats use the LLM mock, if available.',
+				{
+					error: error instanceof Error ? error.message : String(error),
+				},
+			);
 			throw new OperationalError('The AI Gym did not load on this instance.', { cause: error });
 		}
 	}

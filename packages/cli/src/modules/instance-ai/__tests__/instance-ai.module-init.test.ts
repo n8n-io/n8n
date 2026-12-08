@@ -485,19 +485,22 @@ describe('InstanceAiModule.init', () => {
 
 		await new InstanceAiModule().init();
 		expect(registry.register).toHaveBeenCalledWith(backend);
+		expect(registry.registerFallback).not.toHaveBeenCalled();
 
 		eligibleModules = ['instance-ai'];
 		registry.register.mockClear();
 		await new InstanceAiModule().init();
 		expect(registry.register).not.toHaveBeenCalled();
+		expect(registry.registerFallback).not.toHaveBeenCalled();
 	});
 
-	it('does not register the LLM mock when another simulation backend is selected', async () => {
+	it('registers the LLM mock as the fallback of the AI Gym when the Gym is selected', async () => {
 		setup();
 		const { SimulationBackendRegistry } = await import(
 			'@/modules/agents/simulation/simulation-backend-registry.js'
 		);
 		const registry = mockInstance(SimulationBackendRegistry);
+		const backend = mockInstance(LlmMockSimulationBackend);
 		const modules = mockInstance(ModuleRegistry);
 		Object.defineProperty(modules, 'eligibleModules', { get: () => ['instance-ai', 'agents'] });
 		mockInstance(AgentsConfig, { simulationBackend: 'gym' });
@@ -505,6 +508,7 @@ describe('InstanceAiModule.init', () => {
 		await new InstanceAiModule().init();
 
 		expect(registry.register).not.toHaveBeenCalled();
+		expect(registry.registerFallback).toHaveBeenCalledWith(backend);
 	});
 
 	afterEach(() => {

@@ -1,4 +1,7 @@
+import type { ToolTestCapability } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
+import type { TelemetryProxy } from '@n8n/backend-services';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { mock } from 'vitest-mock-extended';
 
 import {
@@ -9,10 +12,16 @@ import {
 	type GymResponse,
 } from '../gym/agent-simulation-gym';
 import { GYM_CALL_TIMEOUT_MS, GymSimulationBackend } from '../gym/gym-simulation-backend';
+import { SimulationBackendRegistry } from '../simulation-backend-registry';
 import {
+	type OpenWorldInput,
 	type OutboundRequest,
 	type SimulatedAgent,
+	type SimulatedReply,
+	type SimulationBackend,
+	type SimulationWorld,
 	SimulatorUnavailableError,
+	type ToolCallContext,
 } from '../tool-simulation.contracts';
 
 const VENDORS_BY_NODE: Record<string, string> = { 'n8n-nodes-base.slackTool': 'slack' };
@@ -35,6 +44,8 @@ function fakeTenant(id: string): AgentSimulationGymTenant & { closed: boolean } 
 				return { statusCode: 200, headers: {}, body: { messages } };
 			}
 			if (path === '/api/full') return { statusCode: 507, headers: {}, body: {} };
+			if (path === '/api/other-auth') return { statusCode: 401, headers: {}, body: {} };
+			if (path.startsWith('/_gym/')) return undefined;
 			if (path === '/api/too-large') return { statusCode: 413, headers: {}, body: {} };
 			if (path === '/api/broken') throw new Error('engine crashed');
 			return { statusCode: 501, headers: {}, body: {} };
@@ -48,7 +59,42 @@ function fakeTenant(id: string): AgentSimulationGymTenant & { closed: boolean } 
 	};
 }
 
-function setup({ bound = true, loads = true } = {}) {
+/** The LLM mock: it makes up a reply for every node, workflow, MCP and web search call. */
+function fakeLlmMock() {
+	const world = {
+		worldId: 'llm-mock-world-1',
+		backend: 'llm-mock' as const,
+		handleRequest: vi.fn(
+			async (_request: OutboundRequest, _call: ToolCallContext): Promise<SimulatedReply> => ({
+				outcome: 'served',
+				source: 'made_up',
+				status: 200,
+				body: { made: 'up' },
+			}),
+		),
+	};
+	const backend = {
+		id: 'llm-mock' as const,
+		describeTools: vi.fn(async (simulated: SimulatedAgent) =>
+			simulated.tools.map(
+				(tool): ToolTestCapability => ({
+					toolName: tool.toolName,
+					kind: tool.kind,
+					testability: 'simulated',
+				}),
+			),
+		),
+		openWorld: vi.fn(async (_input: OpenWorldInput): Promise<SimulationWorld> => world),
+		closeWorld: vi.fn(async (_worldId: string) => {}),
+	};
+	return { backend, world };
+}
+
+function setup({
+	bound = true,
+	loads = true,
+	fallback,
+}: { bound?: boolean; loads?: boolean; fallback?: SimulationBackend } = {}) {
 	const tenants: ReturnType<typeof fakeTenant>[] = [];
 	const gym: AgentSimulationGym = {
 		ready: vi.fn(async () => {
@@ -66,7 +112,16 @@ function setup({ bound = true, loads = true } = {}) {
 	if (bound) provider.bind(gym);
 	const logger = mock<Logger>();
 	logger.scoped.mockReturnValue(logger);
-	return { backend: new GymSimulationBackend(provider, logger), gym, tenants };
+	const registry = new SimulationBackendRegistry();
+	if (fallback) registry.registerFallback(fallback);
+	const telemetry = mock<TelemetryProxy>();
+	return {
+		backend: new GymSimulationBackend(provider, logger, registry, telemetry),
+		gym,
+		tenants,
+		telemetry,
+		logger,
+	};
 }
 
 const agent: SimulatedAgent = {
@@ -239,7 +294,7 @@ describe('GymSimulationBackend', () => {
 			'unsupported',
 		],
 	] as [string, OutboundRequest, string][])(
-		'blocks %s and never falls back',
+		'blocks %s when the instance has no LLM mock',
 		async (_name, request, outcome) => {
 			const { backend } = setup();
 			const world = await backend.openWorld(openInput);
@@ -561,6 +616,291 @@ describe('GymSimulationBackend', () => {
 			await expect(opening).rejects.toThrow(SimulatorUnavailableError);
 			await expect(opening).rejects.toThrow(detail);
 			expect(gym.openTenant).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('with the LLM mock as the fallback', () => {
+		const fallbackOf = (reply: SimulatedReply) =>
+			reply.outcome === 'served' ? reply.fallbackReason : undefined;
+
+		it('marks the tools the Gym does not have as simulated by the LLM mock', async () => {
+			const llmMock = fakeLlmMock();
+			const { backend } = setup({ fallback: llmMock.backend });
+
+			const capabilities = await backend.describeTools(agent);
+
+			expect(capabilities.every((tool) => tool.testability === 'simulated')).toBe(true);
+			// The LLM mock is asked only about the tools the Gym does not have.
+			expect(llmMock.backend.describeTools).toHaveBeenCalledWith(
+				expect.objectContaining({
+					tools: [
+						expect.objectContaining({ toolName: 'Send Email' }),
+						expect.objectContaining({ toolName: 'linear' }),
+						expect.objectContaining({ toolName: 'web_search' }),
+					],
+				}),
+			);
+		});
+
+		it('keeps the Gym capabilities when the LLM mock fails to describe its tools', async () => {
+			const llmMock = fakeLlmMock();
+			llmMock.backend.describeTools.mockRejectedValue(new Error('mock crashed'));
+			const { backend } = setup({ fallback: llmMock.backend });
+
+			const capabilities = await backend.describeTools(agent);
+
+			expect(capabilities).toContainEqual(
+				expect.objectContaining({ toolName: 'Send Email', reason: 'unsupported_by_simulator' }),
+			);
+		});
+
+		it.each([
+			{
+				name: 'a host the Gym does not have',
+				request: get('/v1/charges', 'api.stripe.com'),
+				nodeType: 'n8n-nodes-base.httpRequestTool',
+				reason: 'gym_unknown_host',
+				vendor: undefined,
+			},
+			{
+				name: 'a node the Gym does not have',
+				request: get('/v3/mail/send', 'api.sendgrid.com'),
+				nodeType: 'n8n-nodes-base.sendGridTool',
+				reason: 'gym_unsupported_tool',
+				vendor: undefined,
+			},
+			{
+				name: 'a route the Gym answers with 501',
+				request: get('/api/unknown.method'),
+				nodeType: 'n8n-nodes-base.slackTool',
+				reason: 'gym_unsupported_tool',
+				vendor: 'slack',
+			},
+			{
+				name: 'an auth scheme the Gym does not accept (401)',
+				request: get('/api/other-auth'),
+				nodeType: 'n8n-nodes-base.slackTool',
+				reason: 'gym_auth_unsupported',
+				vendor: 'slack',
+			},
+			{
+				name: 'an MCP request',
+				request: { protocol: 'mcp', server: 'linear', method: 'POST' },
+				nodeType: undefined,
+				reason: 'gym_unsupported_tool',
+				vendor: undefined,
+			},
+			{
+				name: 'a web search',
+				request: { protocol: 'web_search', args: { query: 'n8n' } },
+				nodeType: undefined,
+				reason: 'gym_unsupported_tool',
+				vendor: undefined,
+			},
+		] as Array<{
+			name: string;
+			request: OutboundRequest;
+			nodeType?: string;
+			reason: string;
+			vendor?: string;
+		}>)(
+			'makes up the reply for $name, labelled with the reason $reason',
+			async ({ request, nodeType, reason, vendor }) => {
+				const llmMock = fakeLlmMock();
+				const { backend, telemetry } = setup({ fallback: llmMock.backend });
+				const world = await backend.openWorld(openInput);
+				const toolCall = { ...writeCall, ...(nodeType ? { nodeType } : {}) };
+
+				const reply = await world.handleRequest(request, toolCall);
+
+				expect(reply).toEqual({
+					outcome: 'served',
+					source: 'made_up',
+					fallbackReason: reason,
+					status: 200,
+					body: { made: 'up' },
+				});
+				expect(llmMock.world.handleRequest).toHaveBeenCalledWith(request, toolCall);
+				expect(telemetry.track).toHaveBeenCalledTimes(1);
+				expect(telemetry.track).toHaveBeenCalledWith(
+					TELEMETRY_EVENT.AGENTS.AGENT_TEST_REQUEST_SIMULATED,
+					{
+						agent_id: 'agent-1',
+						user_id: 'user-1',
+						served_by: 'llm_mock',
+						fallback_reason: reason,
+						...(vendor ? { vendor } : {}),
+						...(nodeType ? { node_type: nodeType } : {}),
+						protocol: request.protocol,
+					},
+				);
+			},
+		);
+
+		it('opens one LLM mock world for a test chat, from the same agent and first message', async () => {
+			const llmMock = fakeLlmMock();
+			const { backend } = setup({ fallback: llmMock.backend });
+			const world = await backend.openWorld(openInput);
+
+			await world.handleRequest(get('/api/unknown.method'), call);
+			await world.handleRequest(get('/v1/charges', 'api.stripe.com'), call);
+
+			expect(llmMock.backend.openWorld).toHaveBeenCalledTimes(1);
+			expect(llmMock.backend.openWorld).toHaveBeenCalledWith(openInput);
+		});
+
+		it('does not open the LLM mock world while the Gym serves every call', async () => {
+			const llmMock = fakeLlmMock();
+			const { backend, telemetry } = setup({ fallback: llmMock.backend });
+			const world = await backend.openWorld(openInput);
+
+			const reply = await world.handleRequest(post('Deploy done'), {
+				...writeCall,
+				nodeType: 'n8n-nodes-base.slackTool',
+			});
+
+			expect(reply).toMatchObject({ outcome: 'served', source: 'world_state' });
+			expect(fallbackOf(reply)).toBeUndefined();
+			expect(llmMock.backend.openWorld).not.toHaveBeenCalled();
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.AGENTS.AGENT_TEST_REQUEST_SIMULATED,
+				{
+					agent_id: 'agent-1',
+					user_id: 'user-1',
+					served_by: 'gym',
+					vendor: 'slack',
+					node_type: 'n8n-nodes-base.slackTool',
+					protocol: 'http',
+				},
+			);
+		});
+
+		it.each([
+			['a full tenant', get('/api/full'), 'unavailable'],
+			['a failing engine', get('/api/broken'), 'unavailable'],
+			['a route of the Gym itself', get('/_gym/v1/tenants'), 'unsupported'],
+			[
+				'a URL that does not parse',
+				{ protocol: 'http', method: 'GET', url: 'nope' },
+				'unsupported',
+			],
+		] as Array<[string, OutboundRequest, string]>)(
+			'still blocks %s, because the Gym has the call',
+			async (_name, request, outcome) => {
+				const llmMock = fakeLlmMock();
+				const { backend } = setup({ fallback: llmMock.backend });
+				const world = await backend.openWorld(openInput);
+
+				const reply = await world.handleRequest(request, call);
+
+				expect(reply.outcome).toBe(outcome);
+				expect(llmMock.world.handleRequest).not.toHaveBeenCalled();
+			},
+		);
+
+		it('blocks the call when the LLM mock world does not open, and tries again later', async () => {
+			const llmMock = fakeLlmMock();
+			llmMock.backend.openWorld.mockRejectedValueOnce(new Error('no model credential'));
+			const { backend } = setup({ fallback: llmMock.backend });
+			const world = await backend.openWorld(openInput);
+
+			const first = await world.handleRequest(get('/api/unknown.method'), call);
+			const second = await world.handleRequest(get('/api/unknown.method'), call);
+
+			expect(first).toEqual({ outcome: 'unavailable', detail: 'The LLM mock could not start.' });
+			expect(second).toMatchObject({ outcome: 'served', fallbackReason: 'gym_unsupported_tool' });
+			expect(llmMock.backend.openWorld).toHaveBeenCalledTimes(2);
+		});
+
+		it('passes on a reply that the LLM mock could not make up, without a fallback reason', async () => {
+			const llmMock = fakeLlmMock();
+			llmMock.world.handleRequest.mockResolvedValue({ outcome: 'unavailable', detail: 'busy' });
+			const { backend, telemetry } = setup({ fallback: llmMock.backend });
+			const world = await backend.openWorld(openInput);
+
+			const reply = await world.handleRequest(get('/api/unknown.method'), call);
+
+			expect(reply).toEqual({ outcome: 'unavailable', detail: 'busy' });
+			expect(telemetry.track).not.toHaveBeenCalled();
+		});
+
+		it('closes the LLM mock world with the tenant', async () => {
+			const llmMock = fakeLlmMock();
+			const { backend, tenants } = setup({ fallback: llmMock.backend });
+			const world = await backend.openWorld(openInput);
+			await world.handleRequest(get('/api/unknown.method'), call);
+
+			await backend.closeWorld(world.worldId);
+
+			expect(tenants[0].closed).toBe(true);
+			await vi.waitFor(() =>
+				expect(llmMock.backend.closeWorld).toHaveBeenCalledWith('llm-mock-world-1'),
+			);
+		});
+
+		it('reports gym as the active backend', async () => {
+			const { backend } = setup({ fallback: fakeLlmMock().backend });
+
+			await expect(backend.activeBackend()).resolves.toBe('gym');
+		});
+	});
+
+	describe('with the LLM mock as the fallback, when the Gym does not load', () => {
+		it('lets the LLM mock describe every tool', async () => {
+			const llmMock = fakeLlmMock();
+			const { backend } = setup({ loads: false, fallback: llmMock.backend });
+
+			const capabilities = await backend.describeTools(agent);
+
+			expect(capabilities.every((tool) => tool.testability === 'simulated')).toBe(true);
+			expect(llmMock.backend.describeTools).toHaveBeenCalledWith(agent);
+		});
+
+		it('opens an LLM mock world in place of a tenant and labels each reply gym_not_loaded', async () => {
+			const llmMock = fakeLlmMock();
+			const { backend, gym, telemetry } = setup({ loads: false, fallback: llmMock.backend });
+
+			const world = await backend.openWorld(openInput);
+			const reply = await world.handleRequest(post('Deploy done'), {
+				...writeCall,
+				nodeType: 'n8n-nodes-base.slackTool',
+			});
+
+			expect(gym.openTenant).not.toHaveBeenCalled();
+			expect(world.worldId).toBe('llm-mock-world-1');
+			expect(reply).toMatchObject({
+				outcome: 'served',
+				source: 'made_up',
+				fallbackReason: 'gym_not_loaded',
+			});
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.AGENTS.AGENT_TEST_REQUEST_SIMULATED,
+				expect.objectContaining({ served_by: 'llm_mock', fallback_reason: 'gym_not_loaded' }),
+			);
+
+			await backend.closeWorld(world.worldId);
+			expect(llmMock.backend.closeWorld).toHaveBeenCalledWith('llm-mock-world-1');
+		});
+
+		it('also uses the LLM mock before a module binds the Gym', async () => {
+			const llmMock = fakeLlmMock();
+			const { backend } = setup({ bound: false, fallback: llmMock.backend });
+
+			const world = await backend.openWorld(openInput);
+
+			expect(world.worldId).toBe('llm-mock-world-1');
+		});
+
+		it('reports llm-mock as the active backend', async () => {
+			const { backend } = setup({ loads: false, fallback: fakeLlmMock().backend });
+
+			await expect(backend.activeBackend()).resolves.toBe('llm-mock');
+		});
+
+		it('reports none as the active backend when the instance has no LLM mock', async () => {
+			const { backend } = setup({ loads: false });
+
+			await expect(backend.activeBackend()).resolves.toBe('none');
 		});
 	});
 
