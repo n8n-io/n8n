@@ -296,10 +296,11 @@ export class SystemAgentExecutionService {
 		if (!projectId) throw new UserError('A new session needs a working project');
 		const provider = await this.assertCanUse(params.agentId, params.user, projectId);
 		if (owned) return { provider, thread: owned };
+		let isNew = false;
 		const thread = await this.txRunner.run({}, async (ctx) => {
 			let created: AgentExecutionThread;
 			try {
-				({ thread: created } = await this.threadRepository.findOrCreate(
+				({ thread: created, created: isNew } = await this.threadRepository.findOrCreate(
 					params.threadId ?? randomUUID(),
 					provider.agentId,
 					provider.name,
@@ -326,7 +327,27 @@ export class SystemAgentExecutionService {
 			}
 			return created;
 		});
+		if (isNew) await this.reportThreadEvent(provider, 'onThreadCreated', params.user, thread);
 		return { provider, thread };
+	}
+
+	/** Tell the provider that a user created or deleted a thread. A failure is logged. */
+	private async reportThreadEvent(
+		provider: SystemAgentProvider | undefined,
+		hook: 'onThreadCreated' | 'onThreadDeleted',
+		user: User,
+		thread: AgentExecutionThread,
+	): Promise<void> {
+		try {
+			await provider?.[hook]?.({ user, thread });
+		} catch (error) {
+			this.logger.warn('System agent thread callback failed', {
+				agentId: thread.agentId,
+				threadId: thread.id,
+				hook,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
 	}
 
 	/**
@@ -402,6 +423,7 @@ export class SystemAgentExecutionService {
 	async deleteThread(agentId: string, user: User, threadId: string): Promise<void> {
 		const thread = await this.getThread(agentId, user, threadId);
 		await this.deleteOwnedThread(thread, user.id);
+		await this.reportThreadEvent(this.registry.get(agentId), 'onThreadDeleted', user, thread);
 	}
 
 	/**
@@ -1490,6 +1512,14 @@ export class SystemAgentExecutionService {
 					: {}),
 				onExecutionStarted: (id, threadId, inputMessageIds) => {
 					executionId = id;
+					try {
+						handle.onExecutionStarted?.(id);
+					} catch (error) {
+						this.logger.warn('System agent execution-started hook failed', {
+							threadId: thread.id,
+							error,
+						});
+					}
 					onExecutionStarted?.(id, threadId, inputMessageIds);
 				},
 				onRecorderCreated: (recorder) => hostEvents.attach(recorder),

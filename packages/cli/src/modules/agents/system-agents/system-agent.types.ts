@@ -262,6 +262,13 @@ export interface SystemAgentTurnHandle {
 	>;
 	onChunk?: (chunk: AgentExecutionStreamChunk) => void;
 	/**
+	 * Called once when the runtime admits the turn and records its execution,
+	 * before the model runs. A turn that the runtime rejects, for example a
+	 * second answer to the same card, never calls it. A failing hook only logs
+	 * a warning.
+	 */
+	onExecutionStarted?: (executionId: string) => void;
+	/**
 	 * Runs the turn inside a context of the provider, such as the active span
 	 * of its trace. The runtime calls it once and runs the whole turn in `run`,
 	 * so model calls, tools and the settle hook see the same context. It must
@@ -335,6 +342,12 @@ export interface SystemAgentWorkspaceDestroyScope {
 	agentId: string;
 	threadId: string;
 	userId?: string;
+}
+
+/** A thread of a system agent and the user who acted on it. */
+export interface SystemAgentThreadScope {
+	user: User;
+	thread: AgentExecutionThread;
 }
 
 /** The thread that a user deletes, with the Agents memory that still holds its state. */
@@ -446,6 +459,17 @@ export interface SystemAgentProvider<TLease = unknown> {
 	 * the `input` of the turn handle. Return an empty list when there are none.
 	 */
 	readMessageReferences?(modelInput: AgentMessage): unknown[];
+	/**
+	 * Called after a user starts a new thread of this agent, once the thread is
+	 * stored. A failure is logged and does not change the result.
+	 */
+	onThreadCreated?(scope: SystemAgentThreadScope): void | Promise<void>;
+	/**
+	 * Called after a user deletes a thread of this agent through a chat route.
+	 * Account cleanup does not call it. A failure is logged and does not change
+	 * the result.
+	 */
+	onThreadDeleted?(scope: SystemAgentThreadScope): void | Promise<void>;
 	/**
 	 * Called before a user deletes a thread of this agent, while the thread
 	 * state can still be read. Do not change data here: the deletion can still

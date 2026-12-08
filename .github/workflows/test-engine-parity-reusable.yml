@@ -70,7 +70,7 @@ jobs:
       - name: Setup and Build
         uses: ./.github/actions/setup-nodejs
         with:
-          build-command: pnpm turbo run build --filter=@n8n/engine-parity...
+          build-command: pnpm turbo run build build:test-tooling --filter=@n8n/engine-parity...
 
       - name: Run engine parity
         working-directory: packages/quality/testing/engine-parity

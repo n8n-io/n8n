@@ -17,9 +17,10 @@ import type {
 	SystemAgentResumeTurn,
 	SystemAgentSandboxFiles,
 	SystemAgentStartTurn,
+	SystemAgentThreadScope,
 } from '@/modules/agents/system-agents/system-agent.types';
 import type { SystemAgentTurnEventsService } from '@/modules/agents/system-agents/system-agent-turn-events.service';
-import type { TelemetryProxy } from '@n8n/backend-services';
+import type { EventService, TelemetryProxy } from '@n8n/backend-services';
 
 import type { InstanceAiCreditService } from '../../instance-ai-credit.service';
 import { InstanceAiErrorReporterService } from '../../instance-ai-error-reporter.service';
@@ -121,6 +122,7 @@ function setup() {
 	turnEvents.readRecentHostEvents.mockResolvedValue([]);
 	const usageService = mock<AssistantUsageService>();
 	const globalConfig = mock<GlobalConfig>({ ai: {}, agents: { tracingRecordAssistant: false } });
+	const eventService = mock<EventService>();
 	const provider = new AssistantAgentProvider(
 		logger,
 		globalConfig,
@@ -140,9 +142,11 @@ function setup() {
 		runDebug,
 		turnEvents,
 		usageService,
+		eventService,
 	);
 	return {
 		globalConfig,
+		eventService,
 		turnEvents,
 		userRepository,
 		provider,
@@ -346,6 +350,37 @@ describe('AssistantAgentProvider', () => {
 		});
 	});
 
+	describe('thread audit events', () => {
+		const threadScope = (): SystemAgentThreadScope => ({
+			user,
+			thread: mock<SystemAgentThreadScope['thread']>({ id: 'thread-1', projectId: 'project-1' }),
+		});
+
+		it('emits an audit event when the user creates a thread', () => {
+			const { provider, eventService } = setup();
+
+			provider.onThreadCreated(threadScope());
+
+			expect(eventService.emit).toHaveBeenCalledWith('assistant-thread-created', {
+				user: expect.objectContaining({ id: 'user-1' }),
+				threadId: 'thread-1',
+				projectId: 'project-1',
+			});
+		});
+
+		it('emits an audit event when the user deletes a thread', () => {
+			const { provider, eventService } = setup();
+
+			provider.onThreadDeleted(threadScope());
+
+			expect(eventService.emit).toHaveBeenCalledWith('assistant-thread-deleted', {
+				user: expect.objectContaining({ id: 'user-1' }),
+				threadId: 'thread-1',
+				projectId: 'project-1',
+			});
+		});
+	});
+
 	describe('onBeforeThreadDeletion', () => {
 		function deletionScope(workflowIds?: string[]) {
 			const memory = mock<SystemAgentStartTurn['memory']>({
@@ -505,26 +540,56 @@ describe('AssistantAgentProvider', () => {
 		});
 
 		it('records the message of a start turn as Assistant usage when the turn starts', async () => {
-			const { provider, usageService } = setup();
+			const { provider, usageService, eventService } = setup();
 
-			await provider.prepareTurn(startTurn());
+			const handle = await provider.prepareTurn(startTurn());
 
 			expect(usageService.recordAction).toHaveBeenCalledWith(
 				{ userId: 'user-1', threadId: 'thread-1', projectId: 'project-1' },
 				{ type: 'message-sent' },
 			);
+			expect(eventService.emit).toHaveBeenCalledWith('assistant-message-sent', {
+				user: expect.objectContaining({ id: 'user-1' }),
+				threadId: 'thread-1',
+				runId: expect.any(String),
+				projectId: 'project-1',
+			});
+			// The runtime admission does not record the message a second time.
+			eventService.emit.mockClear();
+			handle.onExecutionStarted?.('exec-1');
+			expect(eventService.emit).not.toHaveBeenCalledWith(
+				'assistant-message-sent',
+				expect.anything(),
+			);
+		});
+
+		it('records the message of a start turn when the turn setup fails', async () => {
+			const { provider, turnEnvironment, eventService } = setup();
+			turnEnvironment.create.mockRejectedValue(new Error('No sandbox'));
+
+			await expect(provider.prepareTurn(startTurn())).rejects.toThrow('No sandbox');
+
+			expect(eventService.emit).toHaveBeenCalledWith(
+				'assistant-message-sent',
+				expect.objectContaining({ threadId: 'thread-1' }),
+			);
 		});
 
 		it('records a message that the user steers into the running turn', async () => {
-			const { provider, usageService } = setup();
+			const { provider, usageService, eventService } = setup();
 			const handle = await provider.prepareTurn(startTurn());
 			usageService.recordAction.mockClear();
+			eventService.emit.mockClear();
 
 			handle.onChunk?.({ type: 'message-steered', queueId: 'queue-1' } as never);
 
 			expect(usageService.recordAction).toHaveBeenCalledWith(
 				{ userId: 'user-1', threadId: 'thread-1', projectId: 'project-1' },
 				{ type: 'message-sent' },
+			);
+			expect(eventService.emit).toHaveBeenCalledWith(
+				'assistant-message-sent',
+				expect.objectContaining({ threadId: 'thread-1' }),
 			);
 		});
 
@@ -552,7 +617,7 @@ describe('AssistantAgentProvider', () => {
 		});
 
 		it('records an action that Auto mode approves as Assistant usage', async () => {
-			const { provider, turnEnvironment, usageService } = setup();
+			const { provider, turnEnvironment, usageService, eventService } = setup();
 			await provider.prepareTurn(startTurn());
 
 			const runtime: AssistantTurnRuntime = turnEnvironment.create.mock.calls[0][1];
@@ -562,6 +627,16 @@ describe('AssistantAgentProvider', () => {
 				{ userId: 'user-1', threadId: 'thread-1', projectId: 'project-1' },
 				{ toolName: 'workflows', decidedBy: 'rule' },
 			);
+			expect(eventService.emit).toHaveBeenCalledWith('assistant-approval-decided', {
+				user: expect.objectContaining({ id: 'user-1' }),
+				threadId: 'thread-1',
+				runId: expect.any(String),
+				projectId: 'project-1',
+				toolName: 'workflows',
+				approved: true,
+				scope: 'once',
+				decidedBy: 'rule',
+			});
 		});
 
 		it('logs and continues when the artifact tab cannot be stored', async () => {
@@ -1403,15 +1478,72 @@ describe('AssistantAgentProvider', () => {
 			}
 
 			it('records a resumed turn as the answer to its card, not as a new message', async () => {
-				const { provider, usageService } = setup();
+				const { provider, usageService, eventService } = setup();
 
 				const handle = await provider.prepareTurn(resumeTurn([open('tc-1', card('req-1'))]));
+				handle.onExecutionStarted?.('exec-1');
 				await handle.onSettled?.({ executionId: 'exec-1', status: 'completed' });
 
 				expect(usageService.recordAction).toHaveBeenCalledTimes(1);
 				expect(usageService.recordAction).toHaveBeenCalledWith(
 					{ userId: 'user-1', threadId: 'thread-1', projectId: 'project-1' },
 					{ type: 'card-answered', data: { toolName: 'workflows', approved: true } },
+				);
+				expect(eventService.emit).toHaveBeenCalledWith('assistant-approval-decided', {
+					user: expect.objectContaining({ id: 'user-1' }),
+					threadId: 'thread-1',
+					runId: 'run-1',
+					projectId: 'project-1',
+					toolName: 'workflows',
+					approved: true,
+					scope: 'once',
+					decidedBy: 'user',
+				});
+				expect(eventService.emit).not.toHaveBeenCalledWith(
+					'assistant-message-sent',
+					expect.anything(),
+				);
+			});
+
+			it('records an "always allow" answer as a session approval', async () => {
+				const { provider, eventService } = setup();
+
+				const handle = await provider.prepareTurn({
+					...resumeTurn([open('tc-1', card('req-1'))]),
+					resumeData: { approved: true, scope: 'session' },
+				});
+				handle.onExecutionStarted?.('exec-1');
+
+				expect(eventService.emit).toHaveBeenCalledWith(
+					'assistant-approval-decided',
+					expect.objectContaining({ approved: true, scope: 'session', decidedBy: 'user' }),
+				);
+			});
+
+			it('records no approval when the runtime does not admit the answer', async () => {
+				const { provider, eventService } = setup();
+
+				// The runtime rejects the turn, for example a second answer to the same card.
+				await provider.prepareTurn(resumeTurn([open('tc-1', card('req-1'))]));
+
+				expect(eventService.emit).not.toHaveBeenCalledWith(
+					'assistant-approval-decided',
+					expect.anything(),
+				);
+			});
+
+			it('records no approval for the answer to a card that collects input', async () => {
+				const { provider, eventService } = setup();
+
+				const handle = await provider.prepareTurn({
+					...resumeTurn([open('tc-1', { requestId: 'req-1', inputType: 'text' })]),
+					resumeData: { approved: false },
+				});
+				handle.onExecutionStarted?.('exec-1');
+
+				expect(eventService.emit).not.toHaveBeenCalledWith(
+					'assistant-approval-decided',
+					expect.anything(),
 				);
 			});
 

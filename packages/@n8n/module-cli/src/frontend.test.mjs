@@ -106,6 +106,7 @@ describe('createFrontend', () => {
 			const written = [
 				'package.json',
 				'tsconfig.json',
+				'tsconfig.vite.json',
 				'vite.config.ts',
 				'oxlint.config.mts',
 				'vize-lint.config.mjs',

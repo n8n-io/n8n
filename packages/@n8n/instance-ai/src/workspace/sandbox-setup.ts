@@ -734,15 +734,15 @@ export async function setupSandboxWorkspace(
 				async () => await context.nodeService.listSearchable(),
 			);
 			const catalogLines = nodeTypes.map(formatNodeCatalogLine);
-			files.set('node-types/index.txt', catalogLines.join('\n'));
+			const catalogContent = catalogLines.join('\n');
+			files.set('node-types/index.txt', catalogContent);
 
 			const linkSdk = isLinkWorkspaceSdkEnabled();
 			if (
 				!linkSdk &&
-				workspace.sandbox?.provider === 'n8n-sandbox' &&
+				sandbox?.provider === 'n8n-sandbox' &&
 				(await hasMatchingAssistantVolume(workspace, workspaceFilesHash, context.logger))
 			) {
-				const catalogContent = files.get('node-types/index.txt') ?? '';
 				await setupStep('write-workspace-files', async () => {
 					if (workspace.filesystem) {
 						await writeWorkspaceFileBatch(
@@ -779,7 +779,7 @@ export async function setupSandboxWorkspace(
 					mountPath: ASSISTANT_VOLUME_MOUNT_PATH,
 					workspaceFilesHash,
 				});
-				if (sandbox) initializedFreshSandboxes.add(sandbox);
+				initializedFreshSandboxes.add(sandbox);
 				return true;
 			}
 
