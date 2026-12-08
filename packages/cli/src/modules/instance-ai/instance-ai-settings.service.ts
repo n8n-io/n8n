@@ -923,10 +923,15 @@ export class InstanceAiSettingsService {
 			const storedPrevious = Object.fromEntries(
 				Object.entries(this.withEnvironmentOverrides(stored)).filter(([key]) => keys.has(key)),
 			);
+			// The snapshot leaves out the API format, and a missing format means `auto`.
 			this.emitAdminSettingsSaved(
 				user,
-				{ ...storedPrevious, ...previousSelection },
-				{ ...applied, ...credentialSelection },
+				{
+					...storedPrevious,
+					modelApiFormat: stored.modelApiFormat ?? 'auto',
+					...previousSelection,
+				},
+				{ ...applied, modelApiFormat: this.adminModelApiFormat, ...credentialSelection },
 				connectionsUpdated,
 			);
 		}
