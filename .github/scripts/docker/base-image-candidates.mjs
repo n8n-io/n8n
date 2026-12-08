@@ -400,14 +400,22 @@ function resolveDigest(repository, tag) {
 	return digest;
 }
 
+/** The Debian versions of the Debian code names in the tags of the Docker Official Images. */
+const DEBIAN_CODENAMES = { bookworm: '12', trixie: '13', forky: '14' };
+
 /**
- * The Trivy `--distro` of an Alpine tag (26.13.1-alpine3.24-dev -> alpine/3.24),
- * or null. Since Node 26.13.1, the DHI Alpine images set `ID="dhi"` and
- * `ID_LIKE="alpine"` in /etc/os-release, and Trivy reads only `ID`.
+ * The Trivy `--distro` of an image from its name, or null: alpine3.24 ->
+ * alpine/3.24, debian13 or trixie -> debian/13. The DHI images set `ID="dhi"`
+ * in /etc/os-release, and Trivy reads only `ID`. Trivy still detects DHI
+ * Debian from /etc/debian_version, but not DHI Alpine.
  */
-export function alpineDistroOf(tag) {
-	const version = /-alpine(\d+\.\d+)/.exec(tag)?.[1];
-	return version ? `alpine/${version}` : null;
+export function distroOf(ref) {
+	const name = ref.split('@')[0];
+	const alpine = /-alpine(\d+\.\d+)/.exec(name)?.[1];
+	if (alpine) return `alpine/${alpine}`;
+	const codename = /-(bookworm|trixie|forky)(?:-|$)/.exec(name)?.[1];
+	const debian = /-debian(\d+)(?!\d)/.exec(name)?.[1] ?? DEBIAN_CODENAMES[codename];
+	return debian ? `debian/${debian}` : null;
 }
 
 /**
@@ -457,12 +465,12 @@ function trivy(ref, platform, output, extra = []) {
 }
 
 /**
- * Scans an image for fixable OS findings on one platform. `distro` is the
- * Alpine of the image (see alpineDistroOf), when the caller knows it. When
- * Trivy detects no OS, the scan runs again with that distro. A scan that still
- * reads no OS package stops with an error, so that the run alerts instead of
- * counting 0 findings. The Alpine version must come from the image: the
- * advisories of another version give wrong findings without an error.
+ * Scans an image for fixable OS findings on one platform. `distro` is the OS
+ * of the image (see distroOf), when the caller knows it. When Trivy detects no
+ * OS, the scan runs again with that distro. A scan that still reads no OS
+ * package stops with an error, so that the run alerts instead of counting 0
+ * findings. The version must come from the image: the advisories of another
+ * version give wrong findings without an error.
  */
 export function scan(ref, platform, workDir, distro = null) {
 	const output = path.join(workDir, 'trivy.json');
@@ -598,7 +606,7 @@ async function main() {
 		const scansOf = new Map();
 		for (const name of SOURCES) {
 			const pin = readPin(hcl, name);
-			const distro = alpineDistroOf(pin.tag);
+			const distro = distroOf(pin.ref);
 			const newestDigest = resolveDigest(pin.repository, pin.tag);
 			const scans = PLATFORMS.map((platform) => {
 				const pinned = scan(`${pin.repository}@${pin.digest}`, platform, workDir, distro);
@@ -632,7 +640,7 @@ async function main() {
 									`${pin.repository}@${movingDigest}`,
 									platform,
 									workDir,
-									alpineDistroOf(movingTag),
+									distroOf(`${pin.repository}:${movingTag}`),
 								),
 							),
 						})),
@@ -691,7 +699,7 @@ async function main() {
 									`${pin.repository}@${candidateDigest}`,
 									platform,
 									workDir,
-									alpineDistroOf(tag),
+									distroOf(`${pin.repository}:${tag}`),
 								),
 							),
 						}))

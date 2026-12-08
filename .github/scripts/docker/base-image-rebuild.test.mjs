@@ -162,7 +162,8 @@ describe('planTarget: find a rebuild', () => {
 		assert.deepEqual(result.entry.keys, ['CVE-6 openssh-client']);
 		assert.equal(calls.available[0].distro, 'debian');
 		assert.equal(calls.available[0].ref, readPin(hcl, 'DEBIAN_DHI_REF').ref);
-		assert.ok(calls.distros.every((distro) => distro === null));
+		assert.ok(calls.distros.length > 0);
+		for (const distro of calls.distros) assert.match(distro, /^debian\/\d+$/);
 	});
 
 	it('does not rebuild when the DHI repository has no fix yet', async () => {

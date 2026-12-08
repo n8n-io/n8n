@@ -26,7 +26,7 @@ import {
 	FALLBACK_STATUSES,
 	notPinnedReason,
 	withNotPinned,
-	alpineDistroOf,
+	distroOf,
 	scanProblem,
 } from './base-image-candidates.mjs';
 
@@ -84,15 +84,28 @@ describe('readPin', () => {
 	});
 });
 
-describe('alpineDistroOf', () => {
-	it('takes the Alpine version of the tag', () => {
-		assert.equal(alpineDistroOf('26.13.1-alpine3.24-dev'), 'alpine/3.24');
-		assert.equal(alpineDistroOf('3.13.18-alpine3.24'), 'alpine/3.24');
+describe('distroOf', () => {
+	const at = `@sha256:${'a'.repeat(64)}`;
+
+	it('reads the Alpine version', () => {
+		assert.equal(distroOf(`dhi.io/node:26.13.1-alpine3.24-dev${at}`), 'alpine/3.24');
+		assert.equal(distroOf(`python:3.13.18-alpine3.24${at}`), 'alpine/3.24');
+		assert.equal(distroOf('node:26.13.1-alpine3.24'), 'alpine/3.24');
 	});
 
-	it('gives no distro for a tag without an Alpine version', () => {
-		assert.equal(alpineDistroOf('26.13.1-debian13-dev'), null);
-		assert.equal(alpineDistroOf('26.13.1-5a2083cbed85fb0715f7adbf1b8f855848057f29'), null);
+	it('reads the Debian version from the number or the code name', () => {
+		assert.equal(distroOf(`dhi.io/node:26.13.1-debian13-dev${at}`), 'debian/13');
+		assert.equal(distroOf(`gcr.io/distroless/cc-debian13:latest${at}`), 'debian/13');
+		assert.equal(distroOf(`python:3.13.18-slim-trixie${at}`), 'debian/13');
+		assert.equal(distroOf(`node:26.13.1-trixie-slim${at}`), 'debian/13');
+		assert.equal(distroOf('python:3.12-slim-bookworm'), 'debian/12');
+	});
+
+	it('gives no distro when the name does not tell the OS', () => {
+		const sha = '5a2083cbed85fb0715f7adbf1b8f855848057f29';
+		assert.equal(distroOf(`n8nio/base:26.13.1-${sha}${at}`), null);
+		assert.equal(distroOf(`n8nio/base:26.13.1-debian-${sha}${at}`), null);
+		assert.equal(distroOf('n8nio/n8n:3.5.4'), null);
 	});
 });
 
