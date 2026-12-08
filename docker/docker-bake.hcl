@@ -42,6 +42,9 @@ variable "DEBIAN_RUNTIME_IMAGE" {
 variable "N8N_BUILDER_IMAGE" {
   default = "n8nio/node-patched:26.13.1-5a2083cbed85fb0715f7adbf1b8f855848057f29-dev@sha256:2230e51db7466ee424020c2877aeaeb0699cba7e463910ecaf3b08e66669f8f8"
 }
+variable "N8N_DEBIAN_BUILDER_IMAGE" {
+  default = "n8nio/node-patched:26.13.1-debian-5a77469a2f8a5de378cb0a4a361168208cfc6aee-dev@sha256:bf87d668cd7564035fc9759fd5dd406a7ca694ad62e5f0d24ee53b841522c50e"
+}
 variable "PC_BUILDER_IMAGE" {
   default = "n8nio/node-pc:26.13.1-5a2083cbed85fb0715f7adbf1b8f855848057f29-dev@sha256:86bb45b9601c977cc56eadb08698d1f8639a01524b835151f396ff55cc746fde"
 }
@@ -66,7 +69,7 @@ variable "DEBIAN_PYTHON_IMAGE" {
   default = "python:3.13.18-slim-trixie@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50"
 }
 variable "DISTROLESS_BASE_IMAGE" {
-  default = "gcr.io/distroless/cc-debian13:latest@sha256:e8343d4a7da8bb210df0c3ea29de38bbadbba6c773bed0cd8bde506fca3a5c44"
+  default = "gcr.io/distroless/cc-debian13:latest@sha256:2ff50a5ca32d33e00b1889977ea63e1baec14ae20cc6e0d4eb7559cf788934a0"
 }
 
 variable "N8N_VERSION" { default = "snapshot" }
@@ -146,7 +149,7 @@ target "n8n-debian" {
   dockerfile = "docker/images/n8n/Dockerfile.debian"
   tags       = tags(N8N_DEBIAN_TAGS, "${IMAGE_BASE_NAME}:${IMAGE_TAG}-debian")
   args = {
-    BUILDER_IMAGE = DEBIAN_BUILDER_IMAGE
+    BUILDER_IMAGE = N8N_DEBIAN_BUILDER_IMAGE
     RUNTIME_IMAGE = DEBIAN_RUNTIME_IMAGE
   }
 }

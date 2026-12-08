@@ -13,6 +13,7 @@ import type {
 	AgentToolGuardrailConfig,
 	BudgetGuardrailConfig,
 	AgentBudgetNotice,
+	AgentGuardrailReviewNotice,
 } from '@n8n/api-types';
 import { N8N_CHAT_INTEGRATION_TYPE } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
@@ -80,7 +81,7 @@ import { AgentSkillRefsService } from './agent-skill-refs.service';
 import { buildAgentConfigurationTelemetry } from './agent-telemetry';
 import { AgentTurnExecutionService, type AgentTurnRequest } from './agent-turn-execution.service';
 import { budgetChargeOptions, withBudgetGuardrail } from './budget-guardrail';
-import { withToolGuardrails } from './tool-guardrails';
+import { toReviewFailureSink, withToolGuardrails } from './tool-guardrails';
 import type { ToolGuardrailApprovalContext } from './guardrail-approval';
 import type { WorkflowToolContext } from './tools/workflow-tool-factory';
 import { AgentExecutionRecordingError } from './agent-execution-recording.error';
@@ -182,6 +183,8 @@ export interface ExecuteForChatConfig extends ChatExecutionInput, ChatExecutionC
 	previewChat?: boolean;
 	/** Preview chat sends the approaching-budget card. The run continues. */
 	onBudgetNotice?: (notice: AgentBudgetNotice) => void;
+	/** Preview chat sends the review-failed callout. The run continues. */
+	onGuardrailNotice?: (notice: AgentGuardrailReviewNotice) => void;
 	abortSignal?: AbortSignal;
 	simulation?: DraftSimulationResolver;
 	/** False for a schedule test, which runs like a scheduled run. Defaults to true. */
@@ -263,6 +266,8 @@ export interface ResumeForChatConfig extends ChatExecutionCallbacks {
 	chatSurface?: AgentChatSurface;
 	/** Preview chat sends the approaching-budget card. The run continues. */
 	onBudgetNotice?: (notice: AgentBudgetNotice) => void;
+	/** Preview chat sends the review-failed callout. The run continues. */
+	onGuardrailNotice?: (notice: AgentGuardrailReviewNotice) => void;
 	/** Allows an automatic preview resume to overlap its predecessor's finalization. */
 	automaticPreviewContinuation?: boolean;
 	abortSignal?: AbortSignal;
@@ -350,6 +355,8 @@ export interface StreamChatResponseConfig extends ChatExecutionInput, ChatExecut
 	chatSurface?: AgentChatSurface;
 	/** Preview chat sends the approaching-budget card. The run continues. */
 	onBudgetNotice?: (notice: AgentBudgetNotice) => void;
+	/** Preview chat sends the review-failed callout. The run continues. */
+	onGuardrailNotice?: (notice: AgentGuardrailReviewNotice) => void;
 	abortSignal?: AbortSignal;
 	sandboxPrincipalHash: AgentSandboxPrincipalHash;
 	/** Hide the internal wake instruction from the execution transcript. */
@@ -1889,6 +1896,9 @@ export class AgentExecutionOrchestratorService {
 					budget: budgetChargeOptions(budgetInput),
 					guardrailWorkflowContext: runtime.guardrailWorkflowContext,
 					guardrailApproval: runtime.guardrailApproval,
+					onNotice: toReviewFailureSink(
+						config.chatSurface === 'preview' ? config.onGuardrailNotice : undefined,
+					),
 				},
 			),
 			recording: {
@@ -2312,6 +2322,7 @@ export class AgentExecutionOrchestratorService {
 			abortSignal,
 			chatSurface: setup.surface,
 			onBudgetNotice: config.onBudgetNotice,
+			onGuardrailNotice: config.onGuardrailNotice,
 			onExecutionStarted: config.onExecutionStarted,
 			sandboxPrincipalHash: setup.sandboxPrincipalHash,
 			sessionMode,
@@ -2433,6 +2444,9 @@ export class AgentExecutionOrchestratorService {
 					budget: budgetChargeOptions(budgetInput),
 					guardrailWorkflowContext: config.guardrailWorkflowContext,
 					guardrailApproval: config.guardrailApproval,
+					onNotice: toReviewFailureSink(
+						config.chatSurface === 'preview' ? config.onGuardrailNotice : undefined,
+					),
 				},
 			),
 			recording: this.createChatRecording(config),

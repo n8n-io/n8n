@@ -2009,6 +2009,136 @@ describe('useAgentChatStream — SDK-aligned event handling', () => {
 		expect(hook.isStreaming.value).toBe(false);
 	});
 
+	it('attaches a review-failed callout to the turn and dedupes the same failure', async () => {
+		const events: AgentSseEvent[] = [
+			{ type: 'text-delta', id: 't-1', delta: 'partial' },
+			{
+				type: 'guardrail-notice',
+				code: 'guardrail.keywords.g1',
+				outcome: 'approval-failed',
+				reason: 'no_trigger',
+			},
+			{
+				type: 'guardrail-notice',
+				code: 'guardrail.keywords.g1',
+				outcome: 'approval-failed',
+				reason: 'no_trigger',
+			},
+			{
+				type: 'guardrail-notice',
+				code: 'guardrail.keywords.g1',
+				outcome: 'approval-failed',
+				reason: 'workflow_unavailable',
+			},
+			{ type: 'done' },
+		];
+		globalThis.fetch = vi.fn(async () => makeSseResponse(events)) as typeof fetch;
+
+		const hook = buildHook(undefined, { budgetCards: true });
+		await hook.sendMessage('hi');
+		await flushPromises();
+
+		expect(
+			hook.messages.value[1]?.guardrailNotices?.map(({ code, reason }) => ({ code, reason })),
+		).toEqual([
+			{ code: 'guardrail.keywords.g1', reason: 'no_trigger' },
+			{ code: 'guardrail.keywords.g1', reason: 'workflow_unavailable' },
+		]);
+	});
+
+	it('attaches a review-failed callout to the tool-call message instead of minting a bubble', async () => {
+		// `finish-step` clears the stream cursor before the tool runs, so the
+		// notice arrives with no current message.
+		const events: AgentSseEvent[] = [
+			{ type: 'start-step' },
+			{ type: 'tool-call', toolCallId: 'tc-1', toolName: 'lookup', input: { query: 'a secret' } },
+			{ type: 'finish-step' },
+			{
+				type: 'guardrail-notice',
+				code: 'guardrail.keywords.g1',
+				outcome: 'approval-failed',
+				reason: 'no_trigger',
+			},
+			{ type: 'tool-result', toolCallId: 'tc-1', toolName: 'lookup', output: { hit: true } },
+			{ type: 'start-step' },
+			{ type: 'text-delta', id: 't-1', delta: 'final answer' },
+			{ type: 'finish-step' },
+			{ type: 'done' },
+		];
+		globalThis.fetch = vi.fn(async () => makeSseResponse(events)) as typeof fetch;
+
+		const hook = buildHook(undefined, { budgetCards: true });
+		await hook.sendMessage('hi');
+		await flushPromises();
+
+		const assistants = hook.messages.value.filter((message) => message.role === 'assistant');
+		expect(assistants).toHaveLength(2);
+		expect(assistants[0].toolCalls?.map((call) => call.toolCallId)).toEqual(['tc-1']);
+		expect(assistants[0].guardrailNotices?.map((notice) => notice.reason)).toEqual(['no_trigger']);
+		expect(assistants[1].content).toBe('final answer');
+		expect(assistants[1].guardrailNotices).toBeUndefined();
+	});
+
+	it('ignores a review-failed notice off the preview surface', async () => {
+		const events: AgentSseEvent[] = [
+			{ type: 'text-delta', id: 't-1', delta: 'partial' },
+			{
+				type: 'guardrail-notice',
+				code: 'guardrail.keywords.g1',
+				outcome: 'approval-failed',
+				reason: 'no_trigger',
+			},
+			{ type: 'done' },
+		];
+		globalThis.fetch = vi.fn(async () => makeSseResponse(events)) as typeof fetch;
+
+		const hook = buildHook();
+		await hook.sendMessage('hi');
+		await flushPromises();
+
+		expect(hook.messages.value[1]?.guardrailNotices).toBeUndefined();
+	});
+
+	it('keeps a review-failed callout across a history refresh', async () => {
+		const events: AgentSseEvent[] = [
+			{ type: 'text-delta', id: 't-1', delta: 'partial' },
+			{
+				type: 'guardrail-notice',
+				code: 'guardrail.keywords.g1',
+				outcome: 'approval-failed',
+				reason: 'review_disabled',
+			},
+			{ type: 'finish', finishReason: 'stop' },
+			{ type: 'done', executionId: 'exec-1' },
+		];
+		globalThis.fetch = vi.fn(async () => makeSseResponse(events)) as typeof fetch;
+		getTestChatMessagesMock.mockResolvedValueOnce({
+			messages: [
+				{
+					id: 'user-1',
+					role: 'user',
+					content: [{ type: 'text', text: 'hi' }],
+					executionId: 'exec-1',
+				},
+				{
+					id: 'assistant-1',
+					role: 'assistant',
+					content: [{ type: 'text', text: 'partial' }],
+					executionId: 'exec-1',
+				},
+			],
+			openSuspensions: [],
+		});
+
+		const hook = buildHook(undefined, { budgetCards: true });
+		await hook.sendMessage('hi');
+		await flushPromises();
+
+		const after = hook.messages.value.find((message) => message.role === 'assistant');
+		expect(after?.id).toBe('assistant-1');
+		expect(after?.guardrailNotices?.map((notice) => notice.reason)).toEqual(['review_disabled']);
+	});
+
 	it('collects streamed reasoning as a timed segment', async () => {
 		const events: AgentSseEvent[] = [
 			{ type: 'reasoning-start', id: 'reasoning-1' },

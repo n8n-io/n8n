@@ -1248,6 +1248,34 @@ describe('AgentChatController budget notice', () => {
 	});
 });
 
+describe('AgentChatController guardrail notice', () => {
+	it('emits a guardrail-notice event when the resumed preview run reports a failed review request', async () => {
+		const { controller, agentExecutionOrchestratorService } = makeController();
+		agentExecutionOrchestratorService.resumeForChat.mockImplementation(async function* (config) {
+			config.onGuardrailNotice?.({ code: 'guardrail.keywords.g1', reason: 'no_trigger' });
+			yield { type: 'finish', finishReason: 'stop' };
+		});
+
+		const writes: string[] = [];
+		await controller.chatResume(
+			{ params: { projectId: 'project-1' }, user: { id: 'user-1' } } as never,
+			makeSseResponse(writes),
+			'agent-1',
+			{ runId: 'run-1', toolCallId: 'tc-1', resumeData: { approved: true } } as never,
+		);
+
+		const events = writes
+			.filter((line) => line.startsWith('data: '))
+			.map((line) => JSON.parse(line.slice(6).trim()) as { type: string });
+		expect(events).toContainEqual({
+			type: 'guardrail-notice',
+			code: 'guardrail.keywords.g1',
+			outcome: 'approval-failed',
+			reason: 'no_trigger',
+		});
+	});
+});
+
 describe('AgentChatController execution cancellation', () => {
 	it.each([undefined, 'all', 'foreground'] as const)(
 		'forwards scope %s for the current preview execution',

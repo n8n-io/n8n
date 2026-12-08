@@ -10,7 +10,7 @@ import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { randomUUID } from 'node:crypto';
 
-const MIGRATION_NAME = 'AddTestTaskIdToAgentExecutionThreads1796396410000';
+const MIGRATION_NAME = 'AddTestTaskIdToAgentExecutionThreads1796729627000';
 
 describe('AddTestTaskIdToAgentExecutionThreads migration', () => {
 	let dataSource: DataSource;

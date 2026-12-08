@@ -200,6 +200,21 @@ describe('InstanceAiModelService', () => {
 			const headers = await headersSentByAnthropicClient();
 			expect(headers.get('x-n8n-feature')).toBeNull();
 		});
+
+		it('gives the client the headers of an endpoint config', async () => {
+			settingsService.resolveModelConfig.mockResolvedValue({
+				kind: 'endpoint',
+				id: 'anthropic/claude-x',
+				url: '',
+				headers: { 'x-team': 'platform' },
+			});
+
+			await service.resolveAgentModelConfig(fakeUser);
+
+			expect(createAnthropic).toHaveBeenCalledWith(
+				expect.objectContaining({ headers: { 'x-team': 'platform' } }),
+			);
+		});
 	});
 
 	describe('isProxyEnabled', () => {
