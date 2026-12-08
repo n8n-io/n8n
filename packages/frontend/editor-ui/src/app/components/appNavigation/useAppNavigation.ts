@@ -1,5 +1,5 @@
 import { computed } from 'vue';
-import { useRoute, type RouteLocationRaw } from 'vue-router';
+import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router';
 import type { IconName, IconOrEmoji, TabOptions } from '@n8n/design-system';
 import { isIconOrEmoji } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
@@ -64,11 +64,8 @@ export type AppNavRailItem = {
 	icon: IconOrEmoji;
 	/** Where the item goes. An item without a route opens its panel instead. */
 	to?: RouteLocationRaw;
-	/**
-	 * `main` items sit above the divider, `project` items below it, and `footer` items at the
-	 * bottom of the rail, above the account menu.
-	 */
-	group: 'main' | 'project' | 'footer';
+	/** `main` items sit above the divider and `project` items below it. */
+	group: 'main' | 'project';
 	testId: string;
 	/**
 	 * The item's page lists its own items, such as the Inbox, so the item opens no panel. The
@@ -80,7 +77,8 @@ export type AppNavRailItem = {
 export type AppNavLink = {
 	id: string;
 	label: string;
-	icon: IconName | (string & {});
+	/** Left out on recent chats, which show their titles alone. */
+	icon?: IconName | (string & {});
 	/** Where the link goes */
 	to?: RouteLocationRaw;
 	active: boolean;
@@ -88,12 +86,14 @@ export type AppNavLink = {
 	preview?: boolean;
 	/** Marks a project page as a preview. Its page title shows the tag, so the link does not. */
 	pagePreview?: boolean;
-	/** Set on recent chats, so the panel can show the chat's own icon. */
+	/** Set on recent chats, so a click can report which kind of chat opened. */
 	chat?: RecentChatItem;
 	/** Set on favorites, so the panel can offer to unstar them. */
 	favorite?: { resourceId: string; resourceType: FavoriteResourceType };
 	/** The link opens a set of pages that slides over the panel, so it shows a chevron. */
 	drillIn?: boolean;
+	/** Shows a credit balance after the label, such as on the Gateway credits settings link */
+	creditsTag?: string;
 };
 
 export type AppNavSection = {
@@ -103,6 +103,15 @@ export type AppNavSection = {
 	links: AppNavLink[];
 	/** Shown in place of the links while the section has none. */
 	emptyText?: string;
+};
+
+/**
+ * The settings pages, which the panel always shows while one is open. No rail item owns them:
+ * the account menu opens them.
+ */
+export type AppNavSettingsPanel = {
+	title: string;
+	sections: AppNavSection[];
 };
 
 /**
@@ -136,7 +145,6 @@ export type AppNavProject = {
 export const ASSISTANT_ITEM_ID = 'assistant';
 export const OVERVIEW_ITEM_ID = 'overview';
 export const INBOX_ITEM_ID = 'inbox';
-export const SETTINGS_ITEM_ID = 'settings';
 export const PROJECTS_ITEM_ID = 'projects';
 export const PROJECT_ITEM_PREFIX = 'project:';
 
@@ -230,9 +238,10 @@ export const projectItemId = (projectId: string) => `${PROJECT_ITEM_PREFIX}${pro
 export function useAppNavigation() {
 	const i18n = useI18n();
 	const route = useRoute();
+	const router = useRouter();
 	const uiStore = useUIStore();
 	const settingsStore = useSettingsStore();
-	const { settingsSections } = useSettingsItems();
+	const { settingsSections, handleSettingsItemSelect } = useSettingsItems();
 	const projectsStore = useProjectsStore();
 	const isAssistantAvailable = useInstanceAiAvailable();
 	const { recentChats } = useRecentChats();
@@ -312,7 +321,7 @@ export function useAppNavigation() {
 			items.push({
 				id: PROJECTS_ITEM_ID,
 				label: i18n.baseText('projects.menu.title'),
-				icon: { type: 'icon', value: 'box' },
+				icon: { type: 'icon', value: 'package' },
 				group: 'main',
 				testId: 'app-nav-projects',
 			});
@@ -339,18 +348,6 @@ export function useAppNavigation() {
 				testId: 'app-nav-project',
 			});
 		}
-		if (settingsSections.value.length > 0) {
-			items.push({
-				id: SETTINGS_ITEM_ID,
-				label: i18n.baseText('mainSidebar.settings'),
-				icon: { type: 'icon', value: 'settings' },
-				// `/settings` itself opens the usage page when the user can see it.
-				to: { name: VIEWS.PERSONAL_SETTINGS },
-				group: 'footer',
-				testId: 'app-nav-settings',
-				standalone: true,
-			});
-		}
 		return items;
 	});
 
@@ -364,11 +361,12 @@ export function useAppNavigation() {
 		() => route.meta?.layout === 'workflow' || FULL_VIEW_ROUTES.has(routeName.value),
 	);
 
-	/** `null` on a standalone or full-view page, which no rail item owns */
+	/** `null` on a standalone, settings or full-view page, which no rail item owns */
 	const activeItemId = computed<string | null>(() => {
 		const name = routeName.value;
 		if (STANDALONE_ROUTES.has(name) || isFullViewPage.value) return null;
-		if (route.meta?.layout === 'settings') return SETTINGS_ITEM_ID;
+		// The account menu opens the settings, so no rail item owns them.
+		if (route.meta?.layout === 'settings') return null;
 		if (ASSISTANT_ROUTES.has(name)) return ASSISTANT_ITEM_ID;
 		if (isInboxRoute(route)) return INBOX_ITEM_ID;
 
@@ -550,6 +548,34 @@ export function useAppNavigation() {
 		};
 	});
 
+	const isSettingsPage = computed(() => route.meta?.layout === 'settings');
+
+	/** A settings link is current on its page and on the pages under it. */
+	function isSettingsLinkActive(to: RouteLocationRaw | undefined): boolean {
+		if (!to) return false;
+		const { path } = router.resolve(to);
+		return route.path === path || route.path.startsWith(`${path}/`);
+	}
+
+	const settingsPanel = computed<AppNavSettingsPanel | null>(() => {
+		if (!isSettingsPage.value) return null;
+		return {
+			title: i18n.baseText('settings'),
+			sections: settingsSections.value.map((section) => ({
+				id: `settings-${section.id}`,
+				title: section.title,
+				links: section.items.map((item) => ({
+					id: item.id,
+					label: item.label,
+					icon: typeof item.icon === 'string' ? item.icon : item.icon?.value,
+					to: item.route?.to,
+					active: isSettingsLinkActive(item.route?.to),
+					creditsTag: item.creditsTag,
+				})),
+			})),
+		};
+	});
+
 	const openThreadId = computed(() => {
 		if (routeName.value === INSTANCE_AI_THREAD_VIEW) return route.params.threadId;
 		if (routeName.value === AGENT_N8N_CHAT_VIEW) return route.params.agentThreadId;
@@ -582,7 +608,6 @@ export function useAppNavigation() {
 				links: recentChats.value.map((chat) => ({
 					id: `chat-${chat.kind}-${chat.thread.id}`,
 					label: chatItemTitle(chat, i18n),
-					icon: 'message-circle',
 					to: chatItemRoute(chat),
 					active: openThreadId.value === chat.thread.id,
 					chat,
@@ -750,5 +775,7 @@ export function useAppNavigation() {
 		projects,
 		currentLocation,
 		panelOverride,
+		settingsPanel,
+		selectSettingsLink: handleSettingsItemSelect,
 	};
 }

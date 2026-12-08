@@ -68,6 +68,8 @@ const resourceListColumns = useResourceListColumns();
 
 const listColumns = computed<ResourceListColumn[]>(() => [
 	resourceListColumns.name(),
+	// The overview lists the agents of every project, so it names each agent's project.
+	...(projectId.value ? [] : [resourceListColumns.location()]),
 	resourceListColumns.updated(),
 	resourceListColumns.created(),
 	// Talk to the agent, a new test and the row menu
@@ -726,6 +728,7 @@ onMounted(async () => {
 					<AgentCard
 						:agent="data"
 						:show-folder-path="Boolean(filters.search)"
+						:show-ownership-badge="!projectId"
 						:project-id="data.projectId"
 						@select="onSelectAgent(data.id, data.projectId)"
 						@new-chat="onNewAgentChat"

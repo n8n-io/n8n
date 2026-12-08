@@ -1,7 +1,7 @@
 import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { computed, ref } from 'vue';
+import { computed, effectScope, ref } from 'vue';
 
 import type { SkillDetail, SkillListItem } from '@n8n/api-types';
 
@@ -258,6 +258,22 @@ describe('useAgentCapabilitiesActions', () => {
 
 		modalData.data.onRemove();
 		expect(scheduleConfigUpdate).toHaveBeenLastCalledWith({ mcpServers: [notion] });
+	});
+
+	it('lets its host unmount while an agent source throws', () => {
+		// The NDV's agent source throws once the workflow page drops its store.
+		const storeGone = ref(false);
+		const agentId = computed(() => {
+			if (storeGone.value) throw new Error('no workflow document store');
+			return 'agent-1';
+		});
+		const scope = effectScope();
+		scope.run(() => makeActions({}, undefined, { agentId }));
+
+		expect(() => {
+			storeGone.value = true;
+			scope.stop();
+		}).not.toThrow();
 	});
 
 	it('drops registry MCP callbacks that land after an agent switch', () => {

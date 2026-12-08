@@ -1320,7 +1320,6 @@ async function handleWorkflowPreviewExampleUse(
 	min-width: 0;
 	overflow: hidden;
 	position: relative;
-	background-color: var(--color--background--light-2);
 }
 
 .contentArea {

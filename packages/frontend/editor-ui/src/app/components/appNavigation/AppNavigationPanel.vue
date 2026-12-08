@@ -14,8 +14,6 @@ import type { IMenuItem } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import KeyboardShortcutTooltip from '@/app/components/KeyboardShortcutTooltip.vue';
-import RecentChatIcon from '@/features/agents/n8nChatPage/components/RecentChatIcon.vue';
-import { useAgentsN8nChatFlag } from '@/features/agents/composables/useAgentsN8nChatFlag';
 import type { AppNavLink, AppNavSection } from './useAppNavigation';
 
 const props = defineProps<{
@@ -29,6 +27,8 @@ const props = defineProps<{
 	back?: { label: string; to: RouteLocationRaw };
 	/** The rail item the panel shows. Pages slide only while it stays the same. */
 	owner?: string;
+	/** The panel stays open whatever the dock setting, so it offers no collapse button. */
+	fixed?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -40,13 +40,13 @@ const emit = defineEmits<{
 
 const i18n = useI18n();
 const settingsStore = useSettingsStore();
-const isAgentsN8nChatFlag = useAgentsN8nChatFlag();
 
 const toMenuItem = (link: AppNavLink): IMenuItem => ({
 	id: link.id,
 	label: link.label,
 	icon: link.icon,
 	preview: link.preview,
+	creditsTag: link.creditsTag,
 	route: link.to ? { to: link.to } : undefined,
 });
 
@@ -119,7 +119,7 @@ function restoreFocus(pane: Element) {
 								<span :class="$style.visuallyHidden">{{ title }}</span>
 							</RouterLink>
 						</h2>
-						<N8nText v-else tag="h2" size="large" bold color="text-dark" :class="$style.title">
+						<N8nText v-else tag="h2" step="lg" bold color="text-dark" :class="$style.title">
 							{{ title }}
 						</N8nText>
 					</div>
@@ -144,6 +144,7 @@ function restoreFocus(pane: Element) {
 				/>
 			</KeyboardShortcutTooltip>
 			<KeyboardShortcutTooltip
+				v-if="!fixed"
 				placement="bottom"
 				:show-after="500"
 				:label="
@@ -234,11 +235,7 @@ function restoreFocus(pane: Element) {
 										:active="link.active"
 										active-state="manual"
 										scroll-label-on-overflow
-									>
-										<template v-if="link.chat && isAgentsN8nChatFlag" #icon>
-											<RecentChatIcon :item="link.chat" />
-										</template>
-									</N8nMenuItem>
+									/>
 									<N8nIcon
 										v-if="link.drillIn"
 										icon="chevron-right"
@@ -270,6 +267,13 @@ function restoreFocus(pane: Element) {
 @use '@n8n/design-system/css/mixins/focus';
 
 .panel {
+	// The current row is one step quieter than elsewhere, so the panel reads as navigation.
+	--background--active: var(--background--hover);
+	// The icons step back from the labels, except on the current row.
+	--n8n-menu-item--icon-color: var(--text-color--subtler);
+	// The labels of the other rows take the secondary text color.
+	--n8n-menu-item--label-color: var(--text-color--subtle);
+
 	display: flex;
 	flex-direction: column;
 	width: 100%;
@@ -522,6 +526,11 @@ $slide-easing: var(--easing--ease-out-quint);
 // A router link is marked active on any route below its path; only our own state counts.
 .link {
 	position: relative;
+
+	// The section gap alone spaces the rows, so the menu item drops its own bottom margin.
+	> :first-child {
+		margin-block-end: 0;
+	}
 
 	// The unstar button shows on hover, over the end of the row.
 	&:hover .unfavorite,

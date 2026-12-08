@@ -31,11 +31,16 @@ import type { AgentListItem } from '../agent.types';
 import type { AgentResource } from '../types';
 import { hasAgentUnpublishedChanges } from '../utils/agentPublication';
 import { useFavoritesStore } from '@/app/stores/favorites.store';
+import ProjectCardBadge from '@/features/collaboration/projects/components/ProjectCardBadge.vue';
+import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
+import { ResourceType } from '@/features/collaboration/projects/projects.utils';
 
 const props = defineProps<{
 	agent: AgentListItem;
 	projectId: string;
 	showFolderPath?: boolean;
+	/** Shows the agent's project, on a list that spans projects */
+	showOwnershipBadge?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -54,6 +59,13 @@ const locale = useI18n();
 const toast = useToast();
 const rootStore = useRootStore();
 const settingsStore = useSettingsStore();
+const projectsStore = useProjectsStore();
+// The list row names its project; the store's copy adds the icon of a team project.
+const projectBadgeResource = computed(() => ({
+	resourceType: 'agent' as const,
+	project:
+		projectsStore.myProjects.find(({ id }) => id === props.agent.projectId) ?? props.agent.project,
+}));
 const mcpStore = useMCPStore();
 const mcp = useMcp();
 const { openAgentConfirmationModal } = useAgentConfirmationModal();
@@ -304,6 +316,17 @@ async function toggleMCPAccess(enabled: boolean) {
 					<N8nTooltip placement="right" :content="locale.baseText('agents.list.availableInMCP')">
 						<N8nIcon icon="mcp" size="medium" />
 					</N8nTooltip>
+				</span>
+			</template>
+			<template #location>
+				<span v-if="showOwnershipBadge" :class="$style.cellContent" @click.stop>
+					<ProjectCardBadge
+						:resource="projectBadgeResource"
+						:resource-type="ResourceType.Agent"
+						:resource-type-label="locale.baseText('generic.agent').toLowerCase()"
+						:personal-project="projectsStore.personalProject"
+						:show-badge-border="false"
+					/>
 				</span>
 			</template>
 			<template #updated>

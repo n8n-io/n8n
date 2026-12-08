@@ -73,6 +73,10 @@ const { fullWidth = false, pageScroll = false } = defineProps<{
 	top: 0;
 	// Keep the header above list rows that create their own stacking context.
 	z-index: var.$index-normal;
+	// Rows that reach past the page edge would show beside the header. The page sets how far
+	// they reach, and the header background reaches as far, with its content kept in place.
+	margin-inline: calc(-1 * var(--page-view-layout--header-bleed, 0));
+	padding-inline: var(--page-view-layout--header-bleed, 0);
 	padding-top: var(--spacing--lg);
 	background-color: var(--background--surface);
 

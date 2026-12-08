@@ -177,14 +177,12 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 		string,
 		{ original: WorkflowToolRef; draft: WorkflowToolRef }
 	>();
-	watch(
-		[projectId, agentId],
-		() => {
-			pickerWorkflowDraft = undefined;
-			workflowEditDrafts.clear();
-		},
-		{ flush: 'sync' },
-	);
+	// Not a sync watcher: a source can throw while its host unmounts, such as the
+	// NDV's store when the workflow page closes, and that throw aborts the route change.
+	watch([projectId, agentId], () => {
+		pickerWorkflowDraft = undefined;
+		workflowEditDrafts.clear();
+	});
 
 	// Agents keep their skills in the skills module. Inline agents keep them in the node.
 	const skillRefsEnabled = computed(() => !localSkills);

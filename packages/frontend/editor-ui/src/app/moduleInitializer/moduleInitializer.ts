@@ -52,7 +52,7 @@ export const registerModuleProjectTabs = () => {
 };
 
 /**
- * Initialize modules settings sidebar items (used in SettingsSidebar), done in init.ts
+ * Initialize modules settings sidebar items (listed in the navigation panel on settings pages), done in init.ts
  */
 export const registerModuleSettingsPages = () => {
 	const uiStore = useUIStore();

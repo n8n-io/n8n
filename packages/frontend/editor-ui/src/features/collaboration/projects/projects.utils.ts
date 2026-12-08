@@ -109,6 +109,7 @@ export const enum ResourceType {
 	Credential = 'credential',
 	Workflow = 'workflow',
 	DataTable = 'dataTable',
+	Agent = 'agent',
 }
 
 /**

@@ -103,10 +103,6 @@ export class SidebarPage extends BasePage {
 		else await this.clickProjectMenuItem(projectName);
 	}
 
-	getSettings(): Locator {
-		return this.container.getByTestId('app-nav-settings');
-	}
-
 	// The account row at the bottom opens a menu with the user's own links, help, and sign out.
 	getAccountMenuTrigger(): Locator {
 		return this.container.getByTestId('main-sidebar-account-trigger');

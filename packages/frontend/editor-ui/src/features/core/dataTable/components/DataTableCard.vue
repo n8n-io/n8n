@@ -10,7 +10,7 @@ import DependencyPill from '@/app/components/DependencyPill.vue';
 import ResourceListRow from '@/app/components/layouts/ResourceListRow.vue';
 import { formatResourceListDate } from '@/app/components/layouts/resourceListColumns';
 
-import { N8nCard, N8nIcon, N8nLink, N8nText } from '@n8n/design-system';
+import { N8nCard, N8nLink, N8nText } from '@n8n/design-system';
 import type { DataTableResource } from '../types';
 import { ResourceType } from '@/features/collaboration/projects/projects.utils';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
@@ -62,13 +62,6 @@ const dataTableHasDependents = computed(() => hasDependencies(props.dataTable.id
 			<N8nCard :class="$style.card" hoverable>
 				<ResourceListRow>
 					<template #name>
-						<N8nIcon
-							data-test-id="data-table-card-icon"
-							:class="$style['card-icon']"
-							icon="table"
-							size="large"
-							:stroke-width="1.5"
-						/>
 						<N8nText tag="h2" bold :class="$style.name" data-test-id="data-table-card-name">
 							{{ props.dataTable.name }}
 						</N8nText>
@@ -161,11 +154,6 @@ const dataTableHasDependents = computed(() => hasDependencies(props.dataTable.id
 <style lang="scss" module>
 .card {
 	cursor: pointer;
-}
-
-.card-icon {
-	flex-shrink: 0;
-	color: var(--icon-color);
 }
 
 .name {

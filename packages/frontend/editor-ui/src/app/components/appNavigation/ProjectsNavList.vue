@@ -115,10 +115,10 @@ function onDragStart(event: DragEvent, project: AppNavProject) {
 							:icon="project.icon"
 							size="small"
 							border-less
-							color="text-dark"
+							color="text-light"
 							:class="$style.projectIcon"
 						/>
-						<N8nText :class="$style.projectLabel" color="text-dark">{{ project.label }}</N8nText>
+						<N8nText :class="$style.projectLabel" color="text-base">{{ project.label }}</N8nText>
 						<N8nIcon
 							icon="chevron-right"
 							size="small"
@@ -231,6 +231,12 @@ function onDragStart(event: DragEvent, project: AppNavProject) {
 
 	&:hover {
 		background-color: var(--background--hover);
+	}
+
+	// A project row is a heading for its pages, never the current row, so it takes the
+	// secondary colors of the other rows. Hover brings the label up, like a menu item.
+	&:hover .projectLabel {
+		color: var(--text-color);
 	}
 
 	@include focus.focus-visible-ring-offset;

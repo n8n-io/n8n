@@ -18,6 +18,7 @@ import type {
 	AppNavProject,
 	AppNavRailItem,
 	AppNavSection,
+	AppNavSettingsPanel,
 } from './useAppNavigation';
 import { PROJECT_DRAG_TYPE } from './useProjectPinDrag';
 import { PEEK_CLOSE_DELAY, PEEK_OPEN_DELAY } from './useNavigationPeek';
@@ -81,10 +82,14 @@ vi.mock('./useAppNavigation', async (importOriginal) => ({
 		railItemById: (id: string | null | undefined) => railItems.find((item) => item.id === id),
 		projects: computed(() => navProjects.value),
 		panelOverride: computed(() => panelOverride.value),
+		settingsPanel: computed(() => settingsPanel.value),
+		selectSettingsLink,
 	}),
 }));
 
 const panelOverride = ref<AppNavPanelOverride | null>(null);
+const settingsPanel = ref<AppNavSettingsPanel | null>(null);
+const selectSettingsLink = vi.fn();
 const settingsOverride = (projectId: string): AppNavPanelOverride => ({
 	projectId,
 	back: { label: 'Back to project', to: `/projects/${projectId}/workflows` },
@@ -205,12 +210,14 @@ describe('AppNavigation', () => {
 		activeItemId.value = 'overview';
 		isFullViewPage.value = false;
 		panelOverride.value = null;
+		settingsPanel.value = null;
 	});
 
 	afterEach(() => {
 		vi.useRealTimers();
 		createProject.mockClear();
 		goToUpgrade.mockClear();
+		selectSettingsLink.mockClear();
 	});
 
 	it('shows the rail items with a divider before the projects, and the account menu', () => {
@@ -288,11 +295,15 @@ describe('AppNavigation', () => {
 			},
 		});
 		const insights = getByTestId('app-nav-insights');
+		const icon = () => within(insights).getByTestId('rail-icon').dataset.icon;
 		expect(insights).toHaveAttribute('aria-label', 'Insights');
 		expect(insights).not.toHaveAttribute('aria-current');
+		expect(icon()).toBe('chart-column-decreasing');
 
 		await router.push('/insights');
 		await waitFor(() => expect(insights).toHaveAttribute('aria-current', 'page'));
+		// The current item shows the solid twin of its icon, like the other rail items.
+		expect(icon()).toBe('chart-column-decreasing-filled');
 	});
 
 	it('marks the Inbox in the rail while it has open items', async () => {
@@ -340,7 +351,7 @@ describe('AppNavigation', () => {
 		const projectsItem: AppNavRailItem = {
 			id: 'projects',
 			label: 'Projects',
-			icon: { type: 'icon', value: 'box' },
+			icon: { type: 'icon', value: 'package' },
 			group: 'main',
 			testId: 'app-nav-projects',
 		};
@@ -463,7 +474,7 @@ describe('AppNavigation', () => {
 				expect(result.router.currentRoute.value.path).toBe('/projects/personal/workflows'),
 			);
 
-			expect(icon(result.getByTestId('app-nav-projects'))).toBe('box-filled');
+			expect(icon(result.getByTestId('app-nav-projects'))).toBe('package-filled');
 			expect(icon(result.getByTestId('app-nav-overview'))).toBe('house');
 		});
 
@@ -575,18 +586,18 @@ describe('AppNavigation', () => {
 			const icon = (item: HTMLElement) => within(item).getByTestId('rail-icon').dataset.icon;
 
 			await openProjects(result);
-			expect(icon(projects)).toBe('box-filled');
+			expect(icon(projects)).toBe('package-filled');
 			expect(icon(overview)).toBe('house');
 			// The open page is still the current page.
 			expect(overview).toHaveAttribute('aria-current', 'page');
 
 			await fireEvent.click(projects);
-			expect(icon(projects)).toBe('box-filled');
+			expect(icon(projects)).toBe('package-filled');
 
 			// The item of the open page brings back its own panel.
 			await fireEvent.click(overview);
 			await waitFor(() => expect(icon(overview)).toBe('house-filled'));
-			expect(icon(projects)).toBe('box');
+			expect(icon(projects)).toBe('package');
 			expect(panelTitle(result.getByTestId('app-nav-docked'))).toBe('Overview');
 		});
 
@@ -993,6 +1004,45 @@ describe('AppNavigation', () => {
 			activeItemId.value = 'project:p1';
 
 			await waitFor(() => expect(panelTitle(getByTestId('app-nav-panel'))).toBe('Marketing'));
+		});
+	});
+
+	describe('settings pages', () => {
+		const settings = (): AppNavSettingsPanel => ({
+			title: 'Settings',
+			sections: [
+				{
+					id: 'settings-general',
+					label: '',
+					links: [
+						{ id: 'personal', label: 'Personal', to: '/overview', active: true },
+						{ id: 'users', label: 'Users', to: '/workflows', active: false },
+					],
+				},
+			],
+		});
+
+		it('docks the settings list even when the navigation is collapsed', () => {
+			settingsPanel.value = settings();
+			const { getByTestId, getAllByTestId, queryByTestId } = setup({ collapsed: true });
+
+			expect(panelTitle(getByTestId('app-nav-panel'))).toBe('Settings');
+			expect(queryByTestId('app-nav-back')).not.toBeInTheDocument();
+			expect(getAllByTestId('app-nav-link').map((link) => link.textContent?.trim())).toEqual([
+				'Personal',
+				'Users',
+			]);
+			// The list always shows on these pages, so there is nothing to collapse.
+			expect(queryByTestId('app-nav-toggle')).not.toBeInTheDocument();
+		});
+
+		it('selects the clicked settings page', async () => {
+			settingsPanel.value = settings();
+			const { getAllByTestId } = setup({ collapsed: false });
+
+			await fireEvent.click(getAllByTestId('app-nav-link')[1]);
+
+			expect(selectSettingsLink).toHaveBeenCalledWith('users');
 		});
 	});
 

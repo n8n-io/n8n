@@ -30,7 +30,7 @@ test.describe(
 			await n8n.keycloakLogin.login(keycloak.testUser.email, keycloak.testUser.password);
 
 			await expect(n8n.page).toHaveURL(/\/(workflow|home)/);
-			await expect(n8n.sideBar.getSettings()).toBeVisible();
+			await expect(n8n.sideBar.getAccountMenuTrigger()).toBeVisible();
 		});
 
 		test('should return to the requested page after SSO login @auth:owner', async ({

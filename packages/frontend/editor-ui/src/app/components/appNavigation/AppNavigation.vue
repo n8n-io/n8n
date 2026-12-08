@@ -9,7 +9,7 @@ import {
 	useTemplateRef,
 	watch,
 } from 'vue';
-import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from 'vue-router';
+import { RouterLink, useRoute, useRouter } from 'vue-router';
 import { StorageSerializers, useEventListener, useLocalStorage } from '@vueuse/core';
 import {
 	N8nIcon,
@@ -123,7 +123,12 @@ const {
 	railItemById,
 	projects,
 	panelOverride,
+	settingsPanel,
+	selectSettingsLink,
 } = useAppNavigation();
+
+// The settings list has no rail item, so it docks under its own id.
+const SETTINGS_PANEL_ID = 'settings';
 
 const isExpanded = computed(() => !(uiStore.sidebarMenuCollapsed ?? false));
 const railLabelsShown = computed(() => uiStore.railLabelsShown);
@@ -152,6 +157,9 @@ watch(
 // A standalone page, such as Insights or the Inbox, docks no panel even when the panel is open.
 // The rail then works as if the panel were collapsed: hovering an item floats its panel.
 const dockedItemId = computed(() => {
+	// A settings page always docks the settings list, whatever the dock setting. A rail item
+	// that the user opens there docks in its place until the next navigation.
+	if (settingsPanel.value) return pinnedItemId.value ?? SETTINGS_PANEL_ID;
 	if (!isExpanded.value) return null;
 	if (pinnedItemId.value !== null) return pinnedItemId.value;
 	return railItemById(activeItemId.value)?.standalone ? null : activeItemId.value;
@@ -191,7 +199,10 @@ const pagelessItemId = computed(() => {
 	return item !== undefined && item.to === undefined ? item.id : null;
 });
 const selectedItemId = computed(() => pagelessItemId.value ?? activeItemId.value);
+// Insights is current on its page, unless a rail item without a page of its own is selected.
+const isInsightsSelected = computed(() => isInsightsActive.value && pagelessItemId.value === null);
 const panelItem = computed(() => railItemById(panelItemId.value));
+const showsSettings = computed(() => dockedItemId.value === SETTINGS_PANEL_ID);
 const panelSections = computed(() => sectionsFor(panelItem.value?.id));
 // A team project's settings slide over the panel that shows the project: the Projects panel,
 // or the project's own panel.
@@ -206,13 +217,6 @@ const panelSettings = computed(() => {
 
 const mainItems = computed(() => railItems.value.filter((item) => item.group === 'main'));
 const projectItems = computed(() => railItems.value.filter((item) => item.group === 'project'));
-// Footer items are pages, such as Settings.
-const footerItems = computed(() =>
-	railItems.value.filter(
-		(item): item is AppNavRailItem & { to: RouteLocationRaw } =>
-			item.group === 'footer' && item.to !== undefined,
-	),
-);
 
 /** The active item shows the solid twin of its icon, when the icon set has one */
 function railIcon(icon: IconOrEmoji, isActive: boolean): IconOrEmoji {
@@ -224,6 +228,8 @@ function railIcon(icon: IconOrEmoji, isActive: boolean): IconOrEmoji {
 }
 
 function toggle() {
+	// The settings list stays open, so the dock setting has nothing to change there.
+	if (settingsPanel.value) return;
 	if (isDocked.value) {
 		pinnedItemId.value = null;
 		// A floating panel that docked keeps its peek, which would float again once collapsed.
@@ -255,8 +261,9 @@ function onRailItemClick(item: AppNavRailItem) {
 	// panel is expanded, floating when the user collapsed it. A second click keeps the panel,
 	// like a second click on an item with a page.
 	if (item.id === PROJECTS_ITEM_ID) openProjectsPage();
-	// A collapsed panel only floats, but the item still counts as the selected one.
-	if (!isExpanded.value) {
+	// A collapsed panel only floats, but the item still counts as the selected one. A settings
+	// page docks every panel.
+	if (!isExpanded.value && !settingsPanel.value) {
 		pinnedItemId.value = item.id;
 		peek.open(item.id);
 		return;
@@ -383,6 +390,8 @@ function onLinkNavigate(link: AppNavLink, event?: Event) {
 		panelItemId.value === PROJECTS_ITEM_ID &&
 		link.to !== undefined &&
 		router.resolve(link.to).fullPath !== route.fullPath;
+	// A settings link can run its own action, such as the Gateway credits top-up.
+	if (showsSettings.value) void selectSettingsLink(link.id);
 	// A starred workflow can live in any project, so it opens without a current project.
 	if (link.favorite?.resourceType === 'workflow') projectsStore.setCurrentProject(null);
 	if (link.id === 'new-chat') {
@@ -578,7 +587,7 @@ onBeforeUnmount(() => {
 									:icon="railIcon(item.icon, item.id === selectedItemId)"
 									size="small"
 									border-less
-									color="text-dark"
+									:color="item.id === selectedItemId ? 'text-dark' : 'text-light'"
 								/>
 								<span
 									v-if="item.id === INBOX_ITEM_ID && hasOpenInboxItems"
@@ -630,10 +639,7 @@ onBeforeUnmount(() => {
 				>
 					<RouterLink
 						:to="{ name: VIEWS.INSIGHTS }"
-						:class="[
-							$style.railItem,
-							{ [$style.railItemActive]: isInsightsActive && pagelessItemId === null },
-						]"
+						:class="[$style.railItem, { [$style.railItemActive]: isInsightsSelected }]"
 						:aria-label="i18n.baseText('mainSidebar.insights')"
 						:aria-current="isInsightsActive ? 'page' : undefined"
 						data-test-id="app-nav-insights"
@@ -642,52 +648,16 @@ onBeforeUnmount(() => {
 					>
 						<span :class="$style.railIcon">
 							<ProjectIcon
-								:icon="{ type: 'icon', value: 'chart-column-decreasing' }"
+								:icon="
+									railIcon({ type: 'icon', value: 'chart-column-decreasing' }, isInsightsSelected)
+								"
 								size="small"
 								border-less
-								color="text-dark"
+								:color="isInsightsSelected ? 'text-dark' : 'text-light'"
 							/>
 						</span>
 						<span v-if="railLabelsShown" :class="$style.railLabel" aria-hidden="true">
 							{{ i18n.baseText('mainSidebar.insights') }}
-						</span>
-					</RouterLink>
-				</N8nTooltip>
-				<N8nTooltip
-					v-for="item in footerItems"
-					:key="item.id"
-					:content="item.label"
-					placement="right"
-					:disabled="(!isDocked && !item.standalone) || railLabelsShown"
-					:show-after="300"
-				>
-					<RouterLink
-						:to="item.to"
-						:class="[
-							$style.railItem,
-							{
-								[$style.railItemActive]: item.id === selectedItemId,
-								[$style.railItemPeeked]: !isDocked && item.id === peek.peekItemId.value,
-							},
-						]"
-						:aria-label="item.label"
-						:aria-current="item.id === activeItemId ? 'page' : undefined"
-						:data-test-id="item.testId"
-						:data-item-id="item.id"
-						@mouseenter="onRailItemEnter(item)"
-						@focus="onRailItemEnter(item)"
-						@click="onRailItemClick(item)"
-					>
-						<span :class="$style.railIcon">
-							<ProjectIcon
-								:icon="railIcon(item.icon, item.id === selectedItemId)"
-								size="small"
-								border-less
-								color="text-dark"
-							/>
-						</span>
-						<span v-if="railLabelsShown" :class="$style.railLabel" aria-hidden="true">
-							{{ item.label }}
 						</span>
 					</RouterLink>
 				</N8nTooltip>
@@ -720,8 +690,23 @@ onBeforeUnmount(() => {
 			</div>
 		</div>
 
-		<div v-if="isDocked && panelItem" :class="$style.docked" data-test-id="app-nav-docked">
+		<div
+			v-if="isDocked && (panelItem || showsSettings)"
+			:class="$style.docked"
+			data-test-id="app-nav-docked"
+		>
 			<AppNavigationPanel
+				v-if="showsSettings && settingsPanel"
+				:title="settingsPanel.title"
+				:sections="settingsPanel.sections"
+				:owner="SETTINGS_PANEL_ID"
+				:is-expanded="true"
+				fixed
+				@search="openCommandBar"
+				@navigate="onLinkNavigate"
+			/>
+			<AppNavigationPanel
+				v-else-if="panelItem"
 				:title="panelSettings?.title ?? panelItem.label"
 				:show-logo="panelItem.id === ASSISTANT_ITEM_ID"
 				:sections="panelSettings?.sections ?? panelSections"

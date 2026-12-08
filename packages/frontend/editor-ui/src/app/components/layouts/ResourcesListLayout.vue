@@ -898,6 +898,10 @@ defineExpose({
 // Column breakpoints follow the list width, not the window, because the sidebar takes space.
 .columnContainer {
 	container: resource-list / inline-size;
+	// The pinned header covers the rows, which reach out by the list inset.
+	--page-view-layout--header-bleed: calc(
+		var(--spacing--4xs) + var(--border-width, 1px) + var(--spacing--sm)
+	);
 }
 
 @container resource-list (width < 960px) {

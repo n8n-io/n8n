@@ -264,6 +264,7 @@
 		}
 	},
 	"generic.activate": "Activate",
+	"generic.agent": "Agent | {count} Agent | {count} Agents",
 	"generic.annotations": "Annotations",
 	"generic.annotationData": "Highlighted data",
 	"generic.any": "Any",

@@ -20,6 +20,7 @@ const props = withDefaults(defineProps<Props>(), {
 		:class="[
 			$style.container,
 			$style[props.size],
+			$style[props.color],
 			{ [$style.round]: props.round, [$style.borderless]: props.borderLess },
 		]"
 	>
@@ -36,6 +37,19 @@ const props = withDefaults(defineProps<Props>(), {
 </template>
 
 <style lang="scss" module>
+// The icon inherits this color when its saved color names a variable that no theme defines.
+.text-light {
+	color: var(--color--text--tint-1);
+}
+
+.text-base {
+	color: var(--color--text);
+}
+
+.text-dark {
+	color: var(--color--text--shade-1);
+}
+
 .container {
 	display: flex;
 	align-items: center;

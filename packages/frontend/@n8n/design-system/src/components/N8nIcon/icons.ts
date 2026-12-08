@@ -18,6 +18,8 @@ import Form from './custom/form.svg';
 import GripLinesVertical from './custom/grip-lines-vertical.svg';
 import FolderFilled from './custom/brand/folder--solid-16.svg';
 import BoxFilled from './custom/brand/cube--solid-16.svg';
+import PackageFilled from './custom/brand/package--solid-16.svg';
+import ChartColumnDecreasingFilled from './custom/brand/chart-bars--solid-16.svg';
 import GroupFilled from './custom/brand/group--solid-16.svg';
 import HourglassFilled from './custom/brand/hourglass--solid-16.svg';
 import HouseFilled from './custom/brand/home--solid-16.svg';
@@ -685,11 +687,13 @@ export const updatedIconSet = {
 	'star-filled': StarFilled,
 	// Solid twins of navigation icons, for the active or pinned item
 	'box-filled': BoxFilled,
+	'chart-column-decreasing-filled': ChartColumnDecreasingFilled,
 	'folder-filled': FolderFilled,
 	'house-filled': HouseFilled,
 	'inbox-filled': InboxFilled,
 	'layers-filled': LayersFilled,
 	'n8n-assistant-filled': N8nAssistantFilled,
+	'package-filled': PackageFilled,
 	'pin-filled': PinFilled,
 	'user-filled': UserFilled,
 	'vector-square': VectorSquare,
@@ -988,6 +992,7 @@ export const updatedIconSet = {
 	'mouse-pointer': BrandMousePointer,
 	network: IconLucideNetwork,
 	'notebook-pen': IconLucideNotebookPen,
+	package: BrandPackageOpen,
 	'package-open': BrandPackageOpen,
 	palette: BrandPalette,
 	'panel-left': BrandPanelLeft,

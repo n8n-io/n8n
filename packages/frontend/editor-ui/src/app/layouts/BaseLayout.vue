@@ -143,16 +143,53 @@ onMounted(() => {
 		box-shadow: var(--app-shell--surface--shadow);
 	}
 
+	// A page header, such as the workflow header, is the top of the same surface. One shape behind
+	// the header and the content casts the shadow, so the two parts show no seam.
+	&:has(> .header) {
+		&::before {
+			content: '';
+			grid-row: header-start / content-end;
+			grid-column: content;
+			position: relative;
+			z-index: var.$index-normal;
+			background-color: var(--app-shell--content--color--background);
+			border-radius: var(--app-shell--surface--radius) 0 0 var(--app-shell--surface--radius);
+			box-shadow: var(--app-shell--surface--shadow);
+		}
+
+		.header {
+			position: relative;
+			// Above the content, so the parts that hang over its bottom edge stay visible.
+			z-index: calc(var.$index-normal + 1);
+			// Round only the corner. Parts of the header, such as the workflow tabs, hang over its
+			// bottom edge, so the clip leaves the bottom open.
+			clip-path: inset(0 0 -100vh 0 round var(--app-shell--surface--radius) 0 0 0);
+		}
+
+		.content {
+			border-radius: 0 0 0 var(--app-shell--surface--radius);
+			box-shadow: none;
+		}
+	}
+
 	// A docked navigation panel starts the surface, so the content needs no corners of its own.
-	&:has(:global(#side-menu[data-docked='true'])) .content {
-		border-radius: 0;
-		box-shadow: none;
+	&:has(:global(#side-menu[data-docked='true'])) {
+		&::before,
+		.content {
+			border-radius: 0;
+			box-shadow: none;
+		}
+
+		.header {
+			clip-path: none;
+		}
 	}
 
 	// A thin thumb on a clear track, so the scrollbar blends into the panel.
 	// Always reserve the scrollbar space, so the page width stays the same on short
-	// pages and while a page loads.
-	.contentWrapper {
+	// pages and while a page loads. A page with a header, such as the canvas, fills the
+	// content and does not scroll it.
+	&:not(:has(> .header)) .contentWrapper {
 		@include mixins.scroll-bar;
 
 		scrollbar-gutter: stable;

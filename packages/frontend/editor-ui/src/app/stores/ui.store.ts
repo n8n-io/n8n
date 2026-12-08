@@ -125,7 +125,7 @@ export const useUIStore = defineStore(STORES.UI, () => {
 
 	/**
 	 * Settings sidebar items registry per module.
-	 * Modules can register items and SettingsSidebar will render them
+	 * Modules can register items, and the navigation panel lists them on settings pages
 	 * when the corresponding module is active.
 	 */
 	const registeredSettingsPages = ref<Record<string, IMenuSettingItem[]>>({});

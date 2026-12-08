@@ -93,8 +93,8 @@ describe('DataTableCard', () => {
 	});
 
 	it('should render data table info correctly', () => {
-		const { getByTestId } = renderComponent();
-		expect(getByTestId('data-table-card-icon')).toBeInTheDocument();
+		const { getByTestId, queryByTestId } = renderComponent();
+		expect(queryByTestId('data-table-card-icon')).not.toBeInTheDocument();
 		expect(getByTestId('data-table-card-name')).toHaveTextContent(DEFAULT_DATA_TABLE.name);
 		expect(getByTestId('data-table-card-column-count')).toBeInTheDocument();
 		expect(getByTestId('data-table-card-last-updated')).toHaveTextContent('just now');

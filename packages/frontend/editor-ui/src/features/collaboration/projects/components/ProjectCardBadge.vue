@@ -11,8 +11,19 @@ import ProjectIcon from './ProjectIcon.vue';
 import { N8nBadge, N8nTooltip } from '@n8n/design-system';
 import type { DataTableResource } from '@/features/core/dataTable/types';
 
+/** An agent row names its project, like a data table, without sharing data. */
+type AgentBadgeResource = {
+	resourceType: 'agent';
+	project: { id: string; name: string | null; type: string; icon?: Project['icon'] } | null;
+};
+
 type Props = {
-	resource: WorkflowResource | CredentialsResource | FolderResource | DataTableResource;
+	resource:
+		| WorkflowResource
+		| CredentialsResource
+		| FolderResource
+		| DataTableResource
+		| AgentBadgeResource;
 	resourceType: ResourceType;
 	resourceTypeLabel: string;
 	personalProject: Project | null;
@@ -35,7 +46,7 @@ const props = withDefaults(defineProps<Props>(), {
 });
 
 const homeProject = computed(() => {
-	if (props.resource.resourceType === 'dataTable') {
+	if (props.resource.resourceType === 'dataTable' || props.resource.resourceType === 'agent') {
 		return props.resource.project;
 	}
 	return props.resource.homeProject;

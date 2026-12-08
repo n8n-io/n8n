@@ -1,6 +1,5 @@
 import { createTestingPinia } from '@pinia/testing';
 import { createRouter, createWebHistory } from 'vue-router';
-import userEvent from '@testing-library/user-event';
 import { createComponentRenderer } from '@/__tests__/render';
 import SettingsLayout from './SettingsLayout.vue';
 import { VIEWS } from '@n8n/frontend-constants/views';
@@ -31,10 +30,6 @@ const renderComponent = createComponentRenderer(SettingsLayout, {
 		plugins: [router],
 		stubs: {
 			AppSidebar: { template: '<div data-test-id="app-sidebar" />' },
-			SettingsSidebar: {
-				template:
-					'<div data-test-id="settings-sidebar"><button data-test-id="back" @click="$emit(\'return\')">Back</button></div>',
-			},
 			LayoutRouterView: { template: '<div>Settings Content</div>' },
 		},
 	},
@@ -47,29 +42,15 @@ describe('SettingsLayout', () => {
 		expect(container.querySelector('aside#sidebar')).toContainElement(getByTestId('app-sidebar'));
 	});
 
-	it('lists the settings pages in the content area, beside the open page', () => {
-		const { getByTestId, getByText, container } = renderComponent();
-		const content = container.querySelector('main#content');
+	it('shows the open settings page in the content area', () => {
+		const { getByText, container } = renderComponent();
 
-		expect(content).toContainElement(getByTestId('settings-sidebar'));
-		expect(content).toContainElement(getByText('Settings Content'));
-		expect(container.querySelector('aside#sidebar')).not.toContainElement(
-			getByTestId('settings-sidebar'),
-		);
+		expect(container.querySelector('main#content')).toContainElement(getByText('Settings Content'));
 	});
 
 	it('shows no header', () => {
 		const { container } = renderComponent();
 
 		expect(container.querySelector('header#header')).not.toBeInTheDocument();
-	});
-
-	it('leaves the settings when the back link is clicked', async () => {
-		await router.push('/settings/api');
-		const { getByTestId } = renderComponent();
-
-		await userEvent.click(getByTestId('back'));
-
-		expect(router.currentRoute.value.path).not.toMatch(/^\/settings/);
 	});
 });

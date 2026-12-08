@@ -9,6 +9,7 @@ import { INBOX_VIEW } from '@n8n/frontend-module-inbox';
 import { mockedStore } from '@/__tests__/utils';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useUIStore } from '@/app/stores/ui.store';
+import type { SettingsSectionGroup } from '@/app/composables/useSettingsItems';
 import { useFavoritesStore } from '@/app/stores/favorites.store';
 import type { UserFavorite } from '@/app/api/favorites';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
@@ -22,7 +23,6 @@ import {
 	INBOX_ITEM_ID,
 	OVERVIEW_ITEM_ID,
 	PROJECTS_ITEM_ID,
-	SETTINGS_ITEM_ID,
 	projectItemId,
 	useAppNavigation,
 } from './useAppNavigation';
@@ -34,13 +34,25 @@ const route = vi.hoisted(() => ({
 		query: Record<string, string>;
 		meta?: Record<string, string>;
 		matched?: Array<{ name: string }>;
+		path?: string;
 	},
 }));
 
 vi.mock('vue-router', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('vue-router')>();
-	return { ...actual, useRoute: () => route.current };
+	return {
+		...actual,
+		useRoute: () => route.current,
+		useRouter: () => ({ resolve: (to: { path: string }) => ({ path: to.path }) }),
+	};
 });
+
+// The settings pages depend on many stores. The tests give the list by hand.
+const settingsSections = ref<SettingsSectionGroup[]>([]);
+const handleSettingsItemSelect = vi.fn();
+vi.mock('@/app/composables/useSettingsItems', () => ({
+	useSettingsItems: () => ({ settingsSections, handleSettingsItemSelect }),
+}));
 
 // The projects store loads the project of the route; the tests set it by hand.
 vi.mock('@/features/collaboration/projects/projects.api', () => ({
@@ -50,21 +62,6 @@ vi.mock('@/features/collaboration/projects/projects.api', () => ({
 const assistantAvailable = ref(true);
 vi.mock('@/features/ai/instanceAi/composables/useInstanceAiAvailability', () => ({
 	useInstanceAiAvailable: () => assistantAvailable,
-}));
-
-type SettingsSectionsMock = Array<{
-	id: string;
-	title?: string;
-	items: Array<{
-		id: string;
-		label: string;
-		icon?: string;
-		route?: { to: { name: string } };
-	}>;
-}>;
-const settingsSections = ref<SettingsSectionsMock>([]);
-vi.mock('@/app/composables/useSettingsItems', () => ({
-	useSettingsItems: () => ({ settingsSections }),
 }));
 
 const recentChats = ref<RecentChatItem[]>([]);
@@ -105,7 +102,6 @@ describe('useAppNavigation', () => {
 		route.current = reactive({ name: VIEWS.WORKFLOWS, params: {}, query: {} });
 		assistantAvailable.value = true;
 		recentChats.value = [];
-		settingsSections.value = [];
 
 		projectsStore = mockedStore(useProjectsStore);
 		projectsStore.isTeamProjectFeatureEnabled = true;
@@ -542,14 +538,7 @@ describe('useAppNavigation', () => {
 			expect(favorites.emptyText).toBeTruthy();
 		});
 
-		it('makes Settings and the Inbox standalone, because their pages list their own items', () => {
-			settingsSections.value = [
-				{
-					id: 'people',
-					title: 'People',
-					items: [{ id: 'users', label: 'Users', route: { to: { name: VIEWS.USERS_SETTINGS } } }],
-				},
-			];
+		it('gives the settings pages no rail item, because the account menu opens them', () => {
 			route.current = reactive({
 				name: VIEWS.USERS_SETTINGS,
 				params: {},
@@ -559,13 +548,58 @@ describe('useAppNavigation', () => {
 			});
 			const { nav } = setup();
 
-			expect(nav.activeItemId.value).toBe(SETTINGS_ITEM_ID);
-			expect(nav.railItemById(SETTINGS_ITEM_ID)).toMatchObject({
-				group: 'footer',
-				standalone: true,
+			expect(nav.activeItemId.value).toBeNull();
+			expect(nav.railItems.value.map((item) => item.id)).not.toContain('settings');
+		});
+
+		it('lists the settings pages on a settings page and marks the open one', () => {
+			settingsSections.value = [
+				{
+					id: 'general',
+					items: [
+						{
+							id: 'personal',
+							label: 'Personal',
+							icon: 'circle-user-round',
+							route: { to: { path: '/settings/personal' } },
+						},
+						{
+							id: 'users',
+							label: 'Users',
+							icon: 'user-round',
+							preview: true,
+							route: { to: { path: '/settings/users' } },
+						},
+					],
+				} as SettingsSectionGroup,
+			];
+			route.current = reactive({
+				name: 'workflows',
+				params: {},
+				query: {},
+				path: '/home/workflows',
 			});
+			const { nav } = setup();
+			expect(nav.settingsPanel.value).toBeNull();
+
+			route.current.name = VIEWS.USERS_SETTINGS;
+			route.current.meta = { layout: 'settings' };
+			route.current.path = '/settings/users/invite';
+			const panel = nav.settingsPanel.value;
+
+			expect(panel?.title).toBe('Settings');
+			expect(panel?.sections[0].links.map(({ id, active }) => ({ id, active }))).toEqual([
+				{ id: 'personal', active: false },
+				{ id: 'users', active: true },
+			]);
+			// The settings page itself shows the Preview tag, so the link does not.
+			expect(panel?.sections[0].links[1].preview).toBeUndefined();
+		});
+
+		it('makes the Inbox standalone, because its page lists its own items', () => {
+			const { nav } = setup();
+
 			expect(nav.railItemById(INBOX_ITEM_ID)?.standalone).toBe(true);
-			expect(nav.sectionsFor(SETTINGS_ITEM_ID)).toEqual([]);
 			expect(nav.sectionsFor(INBOX_ITEM_ID)).toEqual([]);
 		});
 	});
