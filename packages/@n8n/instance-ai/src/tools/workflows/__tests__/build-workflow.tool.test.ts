@@ -40,6 +40,7 @@ import { compileWorkflowSource } from '../workflow-source-compiler';
 import { appendWorkflowSourceDiagnostics } from '../workflow-source-diagnostics';
 import { partitionWarnings, type ValidationWarning } from '../workflow-validation-warnings';
 import { modelsDevCatalogFixture } from './fixtures/models-dev-catalog';
+import { KAFKA_TYPE, kafkaNodeTypes } from './fixtures/node-version-types';
 
 // Passthrough spy: real behavior (handle-fallback path in unit env), observable calls.
 vi.mock('../../../tracing/langsmith-tracing', async () => {
@@ -622,6 +623,113 @@ describe('createBuildWorkflowTool', () => {
 
 			expect(result.publishState?.live).toBe('current');
 			expect(result.publishStateNote).toBeUndefined();
+		});
+	});
+
+	describe('node version changes', () => {
+		const kafkaWorkflow = (typeVersion: number, compression: boolean | string): WorkflowJSON => ({
+			name: 'Kafka workflow',
+			nodes: [
+				{
+					id: 'kafka-1',
+					name: 'Kafka',
+					type: KAFKA_TYPE,
+					typeVersion,
+					position: [0, 0],
+					parameters: { topic: 'orders', options: { compression, acks: true } },
+				},
+			],
+			connections: {},
+		});
+
+		/** A stored Kafka node at version 1, and a build of the node at the given version. */
+		const buildKafka = (built: WorkflowJSON) => {
+			const { context, filePath } = makeContext({
+				overrides: { nodeTypesProvider: kafkaNodeTypes },
+			});
+			vi.mocked(context.workflowService.getAsWorkflowJSON).mockResolvedValue(
+				kafkaWorkflow(1, true),
+			);
+			vi.mocked(compileWorkflowSource).mockResolvedValue({
+				success: true,
+				workflow: built,
+				warnings: [],
+				compiler: 'sandbox-tsx',
+			});
+			const tool = createBuildWorkflowTool(context);
+			return {
+				context,
+				tool,
+				run: async () => await executeTool<BuildToolOutput>(tool, { filePath, workflowId: 'wf-1' }),
+			};
+		};
+
+		it('returns the change list when a node changed version', async () => {
+			const { tool, run } = buildKafka(kafkaWorkflow(2, 'gzip'));
+			// Credential resolution can write parameters again. The list holds what the model wrote.
+			vi.mocked(resolveCredentials).mockImplementationOnce(async (json) => {
+				json.nodes[0].parameters = { options: { compression: 'snappy' } };
+				return await Promise.resolve({
+					mockedNodeNames: [],
+					mockedCredentialTypes: [],
+					mockedCredentialsByNode: {},
+					heldForNewCredentialTypes: [],
+					resolvedCredentialsByNode: {},
+				});
+			});
+
+			const result = await run();
+
+			if (!isZodSchema(tool.outputSchema)) throw new Error('Expected an output schema');
+			expect(tool.outputSchema.parse(result)).toHaveProperty('nodeVersionChanges', [
+				{
+					nodeName: 'Kafka',
+					fromVersion: 1,
+					toVersion: 2,
+					outcomes: [
+						{
+							kind: 'mapped',
+							parameter: 'options.compression',
+							label: 'options.compression',
+							oldValue: true,
+							newValue: 'gzip',
+						},
+					],
+				},
+			]);
+		});
+
+		it('returns no change list when no node changed version', async () => {
+			const result = await buildKafka(kafkaWorkflow(1, true)).run();
+
+			expect(result.success).toBe(true);
+			expect(result).not.toHaveProperty('nodeVersionChanges');
+		});
+
+		it.each([
+			[
+				'the save fails',
+				(context: InstanceAiContext) =>
+					vi
+						.mocked(context.workflowService.updateFromWorkflowJSON)
+						.mockRejectedValue(new Error('save failed')),
+			],
+			[
+				'the validation blocks the save',
+				() =>
+					vi.mocked(partitionWarnings).mockReturnValue({
+						blocking: [{ code: 'INVALID_PARAMETER', message: 'Invalid value' }],
+						informational: [],
+					}),
+			],
+		])('returns no change list when %s', async (_, fail) => {
+			const { context, run } = buildKafka(kafkaWorkflow(2, 'gzip'));
+			fail(context);
+
+			const result = await run();
+
+			expect(result.success).toBe(false);
+			expect(result).not.toHaveProperty('nodeVersionChanges');
 		});
 	});
 

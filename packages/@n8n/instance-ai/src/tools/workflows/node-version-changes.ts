@@ -1,0 +1,242 @@
+import type { InstanceAiNodeVersionChange } from '@n8n/api-types';
+import { isRecord } from '@n8n/utils/is-record';
+import { DEFAULT_PLACEHOLDER, redactText } from '@n8n/utils/redaction/redact-text';
+import { isSensitiveKey } from '@n8n/utils/redaction/sensitive-key';
+import type { WorkflowJSON } from '@n8n/workflow-sdk';
+import { NodeHelpers, type INode, type INodeParameters } from 'n8n-workflow';
+import { isDeepStrictEqual } from 'node:util';
+
+import { counterpartFinder } from './workflow-node-diff';
+import type { InstanceAiContext } from '../../types';
+
+const MAX_TEXT_LENGTH = 120;
+/** Outcomes of one save, over all nodes. The save result goes to the model. */
+const MAX_OUTCOMES = 50;
+/** Bounds the cost of the secret scan of one value. */
+const MAX_SCAN_LENGTH = 16_000;
+
+type NodeJSON = WorkflowJSON['nodes'][number];
+type Outcome = InstanceAiNodeVersionChange['outcomes'][number];
+type ParameterPath = Array<string | number>;
+
+const isParameters = (value: unknown): value is INodeParameters => isRecord(value);
+
+// An empty value gives the user nothing to set again.
+const isBlank = (value: unknown) =>
+	value === '' ||
+	value === null ||
+	value === undefined ||
+	(typeof value === 'object' && Object.keys(value).length === 0);
+
+function shorten(text: string): string {
+	if (text.length <= MAX_TEXT_LENGTH) return text;
+	// Do not cut a surrogate pair.
+	const code = text.charCodeAt(MAX_TEXT_LENGTH - 1);
+	const end = code >= 0xd800 && code <= 0xdbff ? MAX_TEXT_LENGTH - 1 : MAX_TEXT_LENGTH;
+	return `${text.slice(0, end)}...`;
+}
+
+/** Reads each segment as one key, because a parameter name can contain a dot. */
+function valueAtPath(root: unknown, path: ParameterPath): unknown {
+	let current = root;
+	for (const segment of path) {
+		if (Array.isArray(current) && typeof segment === 'number') {
+			const items: unknown[] = current;
+			current = items[segment];
+		} else if (isRecord(current) && Object.hasOwn(current, segment)) {
+			current = current[segment];
+		} else {
+			return undefined;
+		}
+	}
+	return current;
+}
+
+/** A list row that holds a secret, for example the `X-API-Key` row of a header list. */
+const isSensitiveRow = (row: unknown) =>
+	isRecord(row) &&
+	[row.name, row.key].some((name) => typeof name === 'string' && isSensitiveKey(name));
+
+/**
+ * Returns a boolean, or the masked text of a value.
+ * `root` is the parameter object that holds the value at `path`.
+ */
+function formatValue(
+	value: unknown,
+	path: ParameterPath,
+	root: unknown,
+	passwordNames: Set<string>,
+): string | boolean {
+	// A path that ends in an index is an entry of a list, so the name before the index counts.
+	const leaf = path.findLast((segment): segment is string => typeof segment === 'string') ?? '';
+	const isNested = path.length > 1;
+
+	if (passwordNames.has(leaf)) return DEFAULT_PLACEHOLDER;
+	if (
+		isNested &&
+		leaf === 'value' &&
+		isSensitiveRow(valueAtPath(root, path.slice(0, path.lastIndexOf(leaf))))
+	) {
+		return DEFAULT_PLACEHOLDER;
+	}
+	if (typeof value === 'boolean') return value;
+	// A top-level secret has the password flag, and `nodeCredentialType` holds no secret.
+	if (isNested && isSensitiveKey(leaf)) return DEFAULT_PLACEHOLDER;
+
+	// `JSON.stringify` returns `undefined` for a value that is `undefined`.
+	const text =
+		typeof value === 'string'
+			? value
+			: String(
+					JSON.stringify(value, function (this: unknown, key: string, nested: unknown) {
+						const isSecret =
+							passwordNames.has(key) ||
+							(typeof nested !== 'boolean' && isSensitiveKey(key)) ||
+							(key === 'value' && isSensitiveRow(this));
+						return isSecret ? DEFAULT_PLACEHOLDER : nested;
+					}),
+				);
+
+	// The text after the limit is dropped. A masked span shrinks, so an unscanned tail could
+	// move into the visible part.
+	return shorten(redactText(text.slice(0, MAX_SCAN_LENGTH)).text);
+}
+
+/**
+ * Returns what a node version change did to each setting, for each node whose version changed
+ * in this save. The return value is the set of result fields, so it is empty when no node
+ * changed version.
+ */
+export function collectNodeVersionChanges(
+	workflow: WorkflowJSON,
+	savedWorkflow: WorkflowJSON | undefined,
+	context: Pick<InstanceAiContext, 'nodeTypesProvider' | 'logger'>,
+): { nodeVersionChanges?: InstanceAiNodeVersionChange[] } {
+	const nodeTypes = context.nodeTypesProvider;
+	if (!savedWorkflow || !nodeTypes) return {};
+
+	const findCounterpart = counterpartFinder(savedWorkflow);
+	const builtNodes = workflow.nodes ?? [];
+	const builtIds = new Set(builtNodes.map((node) => node.id));
+	const pairedSavedNodes = new Set<NodeJSON>();
+	const nodeVersionChanges: InstanceAiNodeVersionChange[] = [];
+	let outcomeCount = 0;
+
+	for (const node of builtNodes) {
+		const saved = findCounterpart(node);
+		if (!saved) continue;
+		// A new node can take the name of a renamed node. The save keeps the id on the renamed node.
+		if (saved.id !== node.id && builtIds.has(saved.id)) continue;
+		// Node ids are not unique yet. The save keeps the id on the first node.
+		if (pairedSavedNodes.has(saved)) continue;
+		pairedSavedNodes.add(saved);
+		if (saved.type !== node.type) continue;
+
+		// Some stored workflows hold the version as text.
+		const fromVersion = Number(saved.typeVersion ?? 1);
+		const toVersion = Number(node.typeVersion ?? 1);
+		if (fromVersion === toVersion) continue;
+
+		try {
+			const from = nodeTypes.getByNameAndVersion(node.type, fromVersion).description;
+			const to = nodeTypes.getByNameAndVersion(node.type, toVersion).description;
+			// A node type with one description returns it for a version that it does not have.
+			if (
+				![from.version].flat().includes(fromVersion) ||
+				![to.version].flat().includes(toVersion)
+			) {
+				continue;
+			}
+
+			const storedParameters = isParameters(saved.parameters) ? saved.parameters : {};
+			const stored: INode = {
+				id: saved.id,
+				name: saved.name ?? '',
+				type: saved.type,
+				typeVersion: fromVersion,
+				position: saved.position ?? [0, 0],
+				parameters: storedParameters,
+			};
+			// The helper reads each value as set by the user, so remove the default values first.
+			const parameters =
+				NodeHelpers.getNodeParameters(
+					from.properties,
+					storedParameters,
+					false,
+					false,
+					stored,
+					from,
+				) ?? {};
+			const { setAside, changedDefaults } = NodeHelpers.carryOverNodeParameters(
+				{ ...stored, parameters },
+				from,
+				to,
+				toVersion,
+			);
+
+			const passwordNames = NodeHelpers.collectPasswordNames([
+				...from.properties,
+				...to.properties,
+			]);
+			const builtParameters = isRecord(node.parameters) ? node.parameters : {};
+			const outcomes: Outcome[] = [];
+			let outcomesOmitted = 0;
+			// Past the limit, a row is counted and its values are not formatted.
+			const addOutcome = (makeOutcome: () => Outcome) => {
+				if (outcomeCount + outcomes.length < MAX_OUTCOMES) outcomes.push(makeOutcome());
+				else outcomesOmitted++;
+			};
+
+			for (const { name, path, displayName, value } of setAside) {
+				if (isBlank(value)) continue;
+				const written = valueAtPath(builtParameters, path);
+				addOutcome(() => ({
+					kind: isBlank(written) ? 'setAside' : 'mapped',
+					parameter: shorten(name),
+					// Two nested values can share a label, so a nested row shows its full name.
+					label: shorten(path.length === 1 ? displayName : name),
+					// The default strip can remove a row name, so read the row from the stored parameters.
+					oldValue: formatValue(value, path, storedParameters, passwordNames),
+					...(isBlank(written)
+						? {}
+						: { newValue: formatValue(written, path, builtParameters, passwordNames) }),
+				}));
+			}
+
+			for (const { name, displayName, oldDefault, newDefault } of changedDefaults) {
+				const written = Object.hasOwn(builtParameters, name) ? builtParameters[name] : undefined;
+				if (written !== undefined && isDeepStrictEqual(written, oldDefault)) continue;
+				addOutcome(() => ({
+					kind: 'changedDefault',
+					parameter: shorten(name),
+					label: shorten(displayName),
+					oldValue: formatValue(oldDefault, [name], storedParameters, passwordNames),
+					newValue: formatValue(
+						written === undefined ? newDefault : written,
+						[name],
+						builtParameters,
+						passwordNames,
+					),
+				}));
+			}
+
+			outcomeCount += outcomes.length;
+			nodeVersionChanges.push({
+				nodeName: shorten(node.name ?? saved.name ?? node.id),
+				fromVersion,
+				toVersion,
+				outcomes,
+				...(outcomesOmitted > 0 ? { outcomesOmitted } : {}),
+			});
+		} catch (error) {
+			context.logger.debug('Skipped the version change summary of a node', {
+				nodeType: node.type,
+				fromVersion,
+				toVersion,
+				errorName: error instanceof Error ? error.constructor.name : 'unknown',
+			});
+		}
+	}
+
+	return nodeVersionChanges.length > 0 ? { nodeVersionChanges } : {};
+}

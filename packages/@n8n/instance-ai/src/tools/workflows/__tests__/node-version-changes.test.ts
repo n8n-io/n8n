@@ -1,0 +1,817 @@
+import type { WorkflowJSON } from '@n8n/workflow-sdk';
+import type { INodeProperties, INodeTypeDescription, INodeTypes } from 'n8n-workflow';
+
+import {
+	KAFKA_TYPE,
+	createNodeTypes,
+	describeNodeType,
+	kafkaNodeTypes,
+	versionedNodeType,
+} from './fixtures/node-version-types';
+import { collectNodeVersionChanges } from '../node-version-changes';
+
+type NodeJSON = WorkflowJSON['nodes'][number];
+
+const TEST_TYPE = 'n8n-nodes-base.test';
+
+const makeWorkflow = (...nodes: NodeJSON[]): WorkflowJSON => ({
+	name: 'Test',
+	nodes,
+	connections: {},
+});
+
+const node = (
+	typeVersion: number,
+	parameters: NodeJSON['parameters'],
+	overrides: Partial<NodeJSON> = {},
+): NodeJSON => ({
+	id: 'node-1',
+	name: 'Node',
+	type: TEST_TYPE,
+	typeVersion,
+	position: [0, 0],
+	parameters,
+	...overrides,
+});
+
+const kafka = (
+	typeVersion: number,
+	parameters: NodeJSON['parameters'],
+	overrides: Partial<NodeJSON> = {},
+): NodeJSON => node(typeVersion, parameters, { name: 'Kafka', type: KAFKA_TYPE, ...overrides });
+
+const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
+
+const contextWith = (nodeTypesProvider: INodeTypes | undefined) => ({ nodeTypesProvider, logger });
+
+const kafkaContext = contextWith(kafkaNodeTypes);
+
+/** The context for a test node type with one description for each version. */
+const contextFor = (...descriptions: INodeTypeDescription[]) =>
+	contextWith(createNodeTypes({ [TEST_TYPE]: versionedNodeType(...descriptions) }));
+
+/** Version 1 and version 2 of a test node type, with the given parameters. */
+const versions = (v1: INodeProperties[], v2: INodeProperties[]) =>
+	contextFor(describeNodeType(1, v1), describeNodeType(2, v2));
+
+const text = (name: string, extra: Partial<INodeProperties> = {}): INodeProperties => ({
+	displayName: name.toUpperCase(),
+	name,
+	type: 'string',
+	default: '',
+	...extra,
+});
+
+const toggle = (name: string, defaultValue: boolean): INodeProperties => ({
+	displayName: name.toUpperCase(),
+	name,
+	type: 'boolean',
+	default: defaultValue,
+});
+
+const numeric = (name: string, extra: Partial<INodeProperties> = {}): INodeProperties => ({
+	displayName: name.toUpperCase(),
+	name,
+	type: 'number',
+	default: 0,
+	...extra,
+});
+
+const collection = (name: string, options: INodeProperties[]): INodeProperties => ({
+	displayName: name.toUpperCase(),
+	name,
+	type: 'collection',
+	default: {},
+	options,
+});
+
+/** A list of rows, as the header list of the HTTP Request node. */
+const headers = (...values: INodeProperties[]): INodeProperties => ({
+	displayName: 'Headers',
+	name: 'headers',
+	type: 'fixedCollection',
+	typeOptions: { multipleValues: true },
+	default: {},
+	options: [{ displayName: 'Parameter', name: 'parameter', values }],
+});
+
+const password = { typeOptions: { password: true } };
+
+/** The outcomes of the one node of the save. */
+const outcomesOf = (result: ReturnType<typeof collectNodeVersionChanges>) =>
+	result.nodeVersionChanges?.[0]?.outcomes;
+
+/** The outcomes of a test node that changes from version 1 to version 2. */
+const upgrade = (
+	context: ReturnType<typeof contextWith>,
+	stored: NodeJSON['parameters'],
+	built: NodeJSON['parameters'] = {},
+) =>
+	outcomesOf(
+		collectNodeVersionChanges(makeWorkflow(node(2, built)), makeWorkflow(node(1, stored)), context),
+	);
+
+describe('collectNodeVersionChanges', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+	});
+
+	describe('outcomes', () => {
+		it('reports a value that the model wrote in place of a set-aside value as mapped (Kafka 1 to 2)', () => {
+			const saved = makeWorkflow(
+				kafka(1, { topic: 'orders', options: { compression: true, acks: true } }),
+			);
+			const built = makeWorkflow(
+				kafka(2, { topic: 'orders', options: { compression: 'gzip', acks: true } }),
+			);
+
+			expect(collectNodeVersionChanges(built, saved, kafkaContext)).toEqual({
+				nodeVersionChanges: [
+					{
+						nodeName: 'Kafka',
+						fromVersion: 1,
+						toVersion: 2,
+						outcomes: [
+							{
+								kind: 'mapped',
+								parameter: 'options.compression',
+								label: 'options.compression',
+								oldValue: true,
+								newValue: 'gzip',
+							},
+						],
+					},
+				],
+			});
+		});
+
+		it('reports a mapped value on a downgrade (Kafka 2 to 1)', () => {
+			const saved = makeWorkflow(kafka(2, { options: { compression: 'gzip' } }));
+			const built = makeWorkflow(kafka(1, { options: { compression: false } }));
+
+			expect(collectNodeVersionChanges(built, saved, kafkaContext)).toEqual({
+				nodeVersionChanges: [
+					{
+						nodeName: 'Kafka',
+						fromVersion: 2,
+						toVersion: 1,
+						outcomes: [
+							{
+								kind: 'mapped',
+								parameter: 'options.compression',
+								label: 'options.compression',
+								oldValue: 'gzip',
+								newValue: false,
+							},
+						],
+					},
+				],
+			});
+		});
+
+		it('reports a value that the model wrote again without a change as mapped', () => {
+			const parameters = { options: { compression: true } };
+			const result = collectNodeVersionChanges(
+				makeWorkflow(kafka(2, parameters)),
+				makeWorkflow(kafka(1, parameters)),
+				kafkaContext,
+			);
+
+			expect(outcomesOf(result)).toEqual([
+				{
+					kind: 'mapped',
+					parameter: 'options.compression',
+					label: 'options.compression',
+					oldValue: true,
+					newValue: true,
+				},
+			]);
+		});
+
+		it('returns an entry with no outcomes when every value carries over', () => {
+			const parameters = { topic: 'orders', options: { acks: true } };
+
+			expect(
+				collectNodeVersionChanges(
+					makeWorkflow(kafka(2, parameters)),
+					makeWorkflow(kafka(1, parameters)),
+					kafkaContext,
+				),
+			).toStrictEqual({
+				nodeVersionChanges: [{ nodeName: 'Kafka', fromVersion: 1, toVersion: 2, outcomes: [] }],
+			});
+		});
+
+		it('reports a set-aside value that the model did not write again', () => {
+			const result = collectNodeVersionChanges(
+				makeWorkflow(kafka(2, { options: { acks: true } })),
+				makeWorkflow(kafka(1, { options: { compression: true, acks: true } })),
+				kafkaContext,
+			);
+
+			expect(outcomesOf(result)).toStrictEqual([
+				{
+					kind: 'setAside',
+					parameter: 'options.compression',
+					label: 'options.compression',
+					oldValue: true,
+				},
+			]);
+		});
+
+		it('omits a blank set-aside value', () => {
+			const result = collectNodeVersionChanges(
+				makeWorkflow(node(2, {})),
+				makeWorkflow(node(1, { legacy: '' })),
+				versions([text('legacy', { default: 'x' })], []),
+			);
+
+			expect(outcomesOf(result)).toEqual([]);
+		});
+
+		it.each([
+			['an empty text', ''],
+			['null', null],
+			['an empty object', {}],
+		])('reports a written value that is %s as set aside', (_, written) => {
+			const result = collectNodeVersionChanges(
+				makeWorkflow(kafka(2, { options: { compression: written } })),
+				makeWorkflow(kafka(1, { options: { compression: true } })),
+				kafkaContext,
+			);
+
+			expect(outcomesOf(result)).toStrictEqual([
+				{
+					kind: 'setAside',
+					parameter: 'options.compression',
+					label: 'options.compression',
+					oldValue: true,
+				},
+			]);
+		});
+
+		describe('changed default', () => {
+			const context = versions([toggle('b', false)], [toggle('b', true)]);
+			const changedDefault = {
+				kind: 'changedDefault',
+				parameter: 'b',
+				label: 'B',
+				oldValue: false,
+				newValue: true,
+			};
+
+			it.each([
+				['holds no value', {}],
+				['holds the old default', { b: false }],
+			])('reports a changed default when the stored node %s', (_, stored) => {
+				const result = collectNodeVersionChanges(
+					makeWorkflow(node(2, {})),
+					makeWorkflow(node(1, stored)),
+					context,
+				);
+
+				expect(outcomesOf(result)).toEqual([changedDefault]);
+			});
+
+			it('omits a changed default when the built node keeps the old default', () => {
+				const result = collectNodeVersionChanges(
+					makeWorkflow(node(2, { b: false })),
+					makeWorkflow(node(1, {})),
+					context,
+				);
+
+				expect(outcomesOf(result)).toEqual([]);
+			});
+
+			it('reads a built parameter that is undefined as not set', () => {
+				const result = collectNodeVersionChanges(
+					makeWorkflow(node(2, { b: undefined })),
+					makeWorkflow(node(1, {})),
+					context,
+				);
+
+				expect(outcomesOf(result)).toEqual([changedDefault]);
+			});
+
+			it('reports the written value when the built node sets a different value for a changed default', () => {
+				const result = collectNodeVersionChanges(
+					makeWorkflow(node(2, { mode: 'c' })),
+					makeWorkflow(node(1, {})),
+					versions([text('mode', { default: 'a' })], [text('mode', { default: 'b' })]),
+				);
+
+				expect(outcomesOf(result)).toEqual([
+					{
+						kind: 'changedDefault',
+						parameter: 'mode',
+						label: 'MODE',
+						oldValue: 'a',
+						newValue: 'c',
+					},
+				]);
+			});
+		});
+
+		it('reports a set-aside value for a node type with one description for both versions', () => {
+			const description = describeNodeType(
+				[1, 2],
+				[text('legacy', { displayOptions: { show: { '@version': [1] } } })],
+			);
+			const result = collectNodeVersionChanges(
+				makeWorkflow(node(2, {})),
+				makeWorkflow(node(1, { legacy: 'x' })),
+				contextWith(createNodeTypes({ [TEST_TYPE]: { description } })),
+			);
+
+			expect(result).toStrictEqual({
+				nodeVersionChanges: [
+					{
+						nodeName: 'Node',
+						fromVersion: 1,
+						toVersion: 2,
+						outcomes: [{ kind: 'setAside', parameter: 'legacy', label: 'LEGACY', oldValue: 'x' }],
+					},
+				],
+			});
+		});
+
+		it('reports a mapped value in a fixedCollection row', () => {
+			const rules = (...kinds: string[]): INodeProperties => ({
+				displayName: 'Rules',
+				name: 'rules',
+				type: 'fixedCollection',
+				typeOptions: { multipleValues: true },
+				default: {},
+				options: [
+					{
+						displayName: 'Values',
+						name: 'values',
+						values: [
+							{
+								displayName: 'Kind',
+								name: 'kind',
+								type: 'options',
+								options: kinds.map((value) => ({ name: value, value })),
+								default: kinds[0],
+							},
+						],
+					},
+				],
+			});
+			const result = collectNodeVersionChanges(
+				makeWorkflow(node(2, { rules: { values: [{ kind: 'c' }] } })),
+				makeWorkflow(node(1, { rules: { values: [{ kind: 'b' }] } })),
+				versions([rules('a', 'b')], [rules('c', 'd')]),
+			);
+
+			expect(outcomesOf(result)).toEqual([
+				{
+					kind: 'mapped',
+					parameter: 'rules.values[0].kind',
+					label: 'rules.values[0].kind',
+					oldValue: 'b',
+					newValue: 'c',
+				},
+			]);
+		});
+
+		it('reads a parameter name that contains a dot as one key', () => {
+			const result = collectNodeVersionChanges(
+				makeWorkflow(node(2, { a: { b: 'x' } })),
+				makeWorkflow(node(1, { 'a.b': 'legacy' })),
+				versions(
+					[text('a.b')],
+					[
+						{
+							displayName: 'A',
+							name: 'a',
+							type: 'collection',
+							default: {},
+							options: [text('b')],
+						},
+					],
+				),
+			);
+
+			expect(outcomesOf(result)).toStrictEqual([
+				{ kind: 'setAside', parameter: 'a.b', label: 'A.B', oldValue: 'legacy' },
+			]);
+		});
+
+		it('does not read an object method as a written value', () => {
+			expect(upgrade(versions([text('toString')], []), { toString: 'x' })).toStrictEqual([
+				{ kind: 'setAside', parameter: 'toString', label: 'TOSTRING', oldValue: 'x' },
+			]);
+		});
+	});
+
+	describe('node pairing and versions', () => {
+		const kafkaChange = (nodeName: string) => ({
+			nodeVersionChanges: [{ nodeName, fromVersion: 1, toVersion: 2, outcomes: [] }],
+		});
+
+		it('pairs a node by name when its id changed', () => {
+			expect(
+				collectNodeVersionChanges(
+					makeWorkflow(kafka(2, {}, { id: 'node-9' })),
+					makeWorkflow(kafka(1, {})),
+					kafkaContext,
+				),
+			).toEqual(kafkaChange('Kafka'));
+		});
+
+		it('reports a renamed node under its new name', () => {
+			expect(
+				collectNodeVersionChanges(
+					makeWorkflow(kafka(2, {}, { name: 'Kafka Producer' })),
+					makeWorkflow(kafka(1, {})),
+					kafkaContext,
+				),
+			).toEqual(kafkaChange('Kafka Producer'));
+		});
+
+		it('gives no entry to a new node that takes the name of a renamed node', () => {
+			expect(
+				collectNodeVersionChanges(
+					makeWorkflow(
+						kafka(2, {}, { id: '2', name: 'Kafka' }),
+						kafka(1, {}, { id: '1', name: 'Kafka Old' }),
+					),
+					makeWorkflow(kafka(1, {}, { id: '1', name: 'Kafka' })),
+					kafkaContext,
+				),
+			).toEqual({});
+		});
+
+		it('pairs a saved node with the first built node only', () => {
+			expect(
+				collectNodeVersionChanges(
+					makeWorkflow(kafka(1, {}), kafka(2, {}, { name: 'Kafka Copy' })),
+					makeWorkflow(kafka(1, {})),
+					kafkaContext,
+				),
+			).toEqual({});
+		});
+
+		it.each([
+			['absent', undefined],
+			['the text 1', '1'],
+		])('reads a stored typeVersion that is %s as version 1', (_, typeVersion) => {
+			const saved = makeWorkflow(kafka(1, {}, { typeVersion: typeVersion as unknown as number }));
+
+			expect(collectNodeVersionChanges(makeWorkflow(kafka(2, {})), saved, kafkaContext)).toEqual(
+				kafkaChange('Kafka'),
+			);
+		});
+
+		it.each<[string, WorkflowJSON | undefined, NodeJSON, INodeTypes | undefined]>([
+			['there is no saved workflow', undefined, kafka(2, {}), kafkaNodeTypes],
+			['there is no node types provider', makeWorkflow(kafka(1, {})), kafka(2, {}), undefined],
+			[
+				'the stored version is not installed',
+				makeWorkflow(kafka(3, {})),
+				kafka(2, {}),
+				kafkaNodeTypes,
+			],
+			[
+				'the description does not include the stored version',
+				makeWorkflow(node(1, {})),
+				node(2, {}),
+				createNodeTypes({ [TEST_TYPE]: { description: describeNodeType(2, []) } }),
+			],
+			[
+				'the description does not include the target version',
+				makeWorkflow(node(2, {})),
+				node(1, {}),
+				createNodeTypes({ [TEST_TYPE]: { description: describeNodeType(2, []) } }),
+			],
+			[
+				'the node type changed',
+				makeWorkflow(node(1, {})),
+				kafka(2, {}, { name: 'Node' }),
+				kafkaNodeTypes,
+			],
+			['the version did not change', makeWorkflow(kafka(1, {})), kafka(1, {}), kafkaNodeTypes],
+			[
+				'the node has no counterpart',
+				makeWorkflow(kafka(1, {}, { id: 'node-9', name: 'Other' })),
+				kafka(2, {}),
+				kafkaNodeTypes,
+			],
+		])('returns no changes when %s', (_, saved, built, nodeTypesProvider) => {
+			expect(
+				collectNodeVersionChanges(makeWorkflow(built), saved, contextWith(nodeTypesProvider)),
+			).toEqual({});
+		});
+
+		it('keeps the changes of the other nodes when the lookup throws for one node', () => {
+			const brokenType = 'n8n-nodes-base.broken';
+			const nodeTypesProvider: INodeTypes = {
+				...kafkaNodeTypes,
+				getByNameAndVersion: (type, version) => {
+					if (type === brokenType) throw new RangeError('sentinel-text');
+					return kafkaNodeTypes.getByNameAndVersion(type, version);
+				},
+			};
+			const broken = (typeVersion: number) =>
+				node(typeVersion, { secret: 'sentinel-text' }, { id: 'node-2', type: brokenType });
+
+			expect(
+				collectNodeVersionChanges(
+					makeWorkflow(broken(2), kafka(2, {})),
+					makeWorkflow(broken(1), kafka(1, {})),
+					contextWith(nodeTypesProvider),
+				),
+			).toEqual(kafkaChange('Kafka'));
+			expect(logger.debug.mock.calls.map(([, metadata]) => metadata)).toStrictEqual([
+				{ nodeType: brokenType, fromVersion: 1, toVersion: 2, errorName: 'RangeError' },
+			]);
+			expect(JSON.stringify(Object.values(logger).flatMap((log) => log.mock.calls))).not.toContain(
+				'sentinel-text',
+			);
+		});
+	});
+
+	describe('masks', () => {
+		it.each<
+			[
+				string,
+				INodeProperties[],
+				INodeProperties[],
+				NodeJSON['parameters'],
+				NodeJSON['parameters'],
+				object,
+			]
+		>([
+			[
+				'a top-level password value',
+				[text('pin', password)],
+				[],
+				{ pin: 'opaque123' },
+				{},
+				{ kind: 'setAside', parameter: 'pin', label: 'PIN', oldValue: '[REDACTED]' },
+			],
+			[
+				'the new value of a mapped value',
+				[text('pin', password)],
+				[numeric('pin', password)],
+				{ pin: 'opaque123' },
+				{ pin: 456 },
+				{
+					kind: 'mapped',
+					parameter: 'pin',
+					label: 'PIN',
+					oldValue: '[REDACTED]',
+					newValue: '[REDACTED]',
+				},
+			],
+			[
+				'both sides of a changed default',
+				[text('pin', { ...password, default: 'old' })],
+				[text('pin', { ...password, default: 'new' })],
+				{},
+				{},
+				{
+					kind: 'changedDefault',
+					parameter: 'pin',
+					label: 'PIN',
+					oldValue: '[REDACTED]',
+					newValue: '[REDACTED]',
+				},
+			],
+			[
+				'a nested leaf',
+				[collection('options', [text('pin', password)])],
+				[collection('options', [])],
+				{ options: { pin: 'opaque123' } },
+				{},
+				{
+					kind: 'setAside',
+					parameter: 'options.pin',
+					label: 'options.pin',
+					oldValue: '[REDACTED]',
+				},
+			],
+			[
+				'a password parameter that only the target version has',
+				[text('pin', { default: 'old' })],
+				[text('pin', { ...password, default: 'new' })],
+				{},
+				{},
+				{
+					kind: 'changedDefault',
+					parameter: 'pin',
+					label: 'PIN',
+					oldValue: '[REDACTED]',
+					newValue: '[REDACTED]',
+				},
+			],
+			[
+				'a password key inside an object value',
+				[collection('auth', [text('pin', password), text('user')])],
+				[],
+				{ auth: { pin: 'opaque123', user: 'u' } },
+				{},
+				{
+					kind: 'setAside',
+					parameter: 'auth',
+					label: 'AUTH',
+					oldValue: '{"pin":"[REDACTED]","user":"u"}',
+				},
+			],
+		])('masks %s', (_, v1, v2, stored, built, outcome) => {
+			expect(upgrade(versions(v1, v2), stored, built)).toStrictEqual([outcome]);
+		});
+
+		it.each([
+			['name', 'X-API-Key', '{"parameter":[{"name":"X-API-Key","value":"[REDACTED]"}]}'],
+			['key', 'api-key', '{"parameter":[{"key":"api-key","value":"[REDACTED]"}]}'],
+		])('masks the value of a row whose %s is sensitive', (field, name, oldValue) => {
+			const context = versions([headers(text(field), text('value'))], []);
+
+			expect(
+				upgrade(context, { headers: { parameter: [{ [field]: name, value: 'opaque123' }] } }),
+			).toStrictEqual([{ kind: 'setAside', parameter: 'headers', label: 'Headers', oldValue }]);
+		});
+
+		it('masks a row value when only the value is set aside', () => {
+			// The stored name is equal to its default, as a name that the node type fills in.
+			const name = text('name', { default: 'X-API-Key' });
+			const context = versions([headers(name, text('value'))], [headers(name, numeric('value'))]);
+
+			expect(
+				upgrade(context, { headers: { parameter: [{ name: 'X-API-Key', value: 'opaque123' }] } }),
+			).toStrictEqual([
+				{
+					kind: 'setAside',
+					parameter: 'headers.parameter[0].value',
+					label: 'headers.parameter[0].value',
+					oldValue: '[REDACTED]',
+				},
+			]);
+		});
+
+		it('masks an object in the value of a sensitive row', () => {
+			const context = versions(
+				[headers(text('name'), text('value', { type: 'json' }))],
+				[headers(text('name'), text('value'))],
+			);
+			const stored = {
+				headers: { parameter: [{ name: 'X-API-Key', value: { inner: 'opaque123' } }] },
+			};
+
+			expect(upgrade(context, stored)?.[0].oldValue).toBe('[REDACTED]');
+		});
+
+		it('does not read a top-level parameter with the name value as a row', () => {
+			const context = versions([text('key'), text('value')], [text('key')]);
+
+			expect(upgrade(context, { key: 'api-key', value: 'plain' })?.[0].oldValue).toBe('plain');
+		});
+
+		it.each([
+			[
+				'in an object',
+				[],
+				'headers',
+				'{"parameter":[{"name":"Content-Type","value":"application/json"}]}',
+			],
+			[
+				'as a leaf',
+				[headers(text('name'), numeric('value'))],
+				'headers.parameter[0].value',
+				'application/json',
+			],
+		])(
+			'shows the value of a row whose name is not sensitive (%s)',
+			(_, v2, parameter, oldValue) => {
+				const context = versions([headers(text('name'), text('value'))], v2);
+				const stored = {
+					headers: { parameter: [{ name: 'Content-Type', value: 'application/json' }] },
+				};
+
+				expect(upgrade(context, stored)).toMatchObject([{ parameter, oldValue }]);
+			},
+		);
+
+		it.each([
+			['a Bearer value', 'Bearer abcdefghijkl123456', '[REDACTED]'],
+			[
+				'a URL with user info',
+				'https://user:hunter2@example.com/path',
+				'https://[REDACTED]@example.com/path',
+			],
+		])('masks %s in a parameter without a password flag', (_, value, oldValue) => {
+			expect(upgrade(versions([text('note')], []), { note: value })?.[0].oldValue).toBe(oldValue);
+		});
+
+		it('masks a long value under a secret-named key in an object value', () => {
+			const context = versions([collection('auth', [text('apiKey')])], []);
+
+			expect(upgrade(context, { auth: { apiKey: 'a'.repeat(17_000) } })?.[0].oldValue).toBe(
+				'{"apiKey":"[REDACTED]"}',
+			);
+		});
+
+		it('masks a nested leaf whose name is a secret name, without a password flag', () => {
+			const context = versions(
+				[collection('auth', [text('accessToken')])],
+				[collection('auth', [numeric('accessToken')])],
+			);
+
+			expect(upgrade(context, { auth: { accessToken: 'opaque123' } })?.[0].oldValue).toBe(
+				'[REDACTED]',
+			);
+		});
+
+		it.each([
+			['as a leaf', [collection('options', [text('other')])], true],
+			['in an object', [], '{"sendCredentialsOnCrossOriginRedirect":true}'],
+		])('shows a nested boolean whose name is a secret name (%s)', (_, v2, oldValue) => {
+			const context = versions(
+				[collection('options', [toggle('sendCredentialsOnCrossOriginRedirect', false)])],
+				v2,
+			);
+
+			expect(
+				upgrade(context, { options: { sendCredentialsOnCrossOriginRedirect: true } })?.[0].oldValue,
+			).toBe(oldValue);
+		});
+	});
+
+	describe('size', () => {
+		it('shortens a value, a node name, a parameter and a label that are longer than 120 characters', () => {
+			const longName = 'p'.repeat(130);
+			const result = collectNodeVersionChanges(
+				makeWorkflow(node(2, {}, { name: 'n'.repeat(130) })),
+				makeWorkflow(node(1, { options: { [longName]: 'v'.repeat(130) } })),
+				versions([collection('options', [text(longName)])], [collection('options', [])]),
+			);
+
+			expect(result).toStrictEqual({
+				nodeVersionChanges: [
+					{
+						nodeName: `${'n'.repeat(120)}...`,
+						fromVersion: 1,
+						toVersion: 2,
+						outcomes: [
+							{
+								kind: 'setAside',
+								parameter: `options.${'p'.repeat(112)}...`,
+								label: `options.${'p'.repeat(112)}...`,
+								oldValue: `${'v'.repeat(120)}...`,
+							},
+						],
+					},
+				],
+			});
+		});
+
+		it('does not cut a surrogate pair', () => {
+			const oldValue = upgrade(versions([text('note')], []), {
+				note: `${'a'.repeat(119)}😀tail`,
+			})?.[0].oldValue;
+
+			expect(oldValue).toBe(`${'a'.repeat(119)}...`);
+			expect(oldValue).not.toMatch(/\p{Surrogate}/u);
+		});
+
+		it('keeps the first 50 outcomes and counts the others on their node', () => {
+			const names = Array.from({ length: 30 }, (_, index) => `p${index}`);
+			const context = versions(
+				[...names.map((name) => text(name)), text('blank', { default: 'x' })],
+				[],
+			);
+			const values = (count: number) =>
+				Object.fromEntries(names.slice(0, count).map((name) => [name, 'v']));
+			const nodes = (typeVersion: number) => [
+				node(typeVersion, values(30), { id: 'a', name: 'A' }),
+				node(typeVersion, values(30), { id: 'b', name: 'B' }),
+				node(typeVersion, { ...values(5), blank: '' }, { id: 'c', name: 'C' }),
+			];
+			const result = collectNodeVersionChanges(
+				makeWorkflow(...nodes(2).map((built) => ({ ...built, parameters: {} }))),
+				makeWorkflow(...nodes(1)),
+				context,
+			);
+
+			expect(
+				result.nodeVersionChanges?.map(({ outcomes, ...entry }) => ({
+					...entry,
+					outcomes: outcomes.length,
+				})),
+			).toStrictEqual([
+				{ nodeName: 'A', fromVersion: 1, toVersion: 2, outcomes: 30 },
+				{ nodeName: 'B', fromVersion: 1, toVersion: 2, outcomes: 20, outcomesOmitted: 10 },
+				{ nodeName: 'C', fromVersion: 1, toVersion: 2, outcomes: 0, outcomesOmitted: 5 },
+			]);
+		});
+
+		it('drops the text after the scan limit', () => {
+			expect(
+				upgrade(versions([text('note')], []), { note: `Bearer ${'a'.repeat(15_993)} tail` })?.[0]
+					.oldValue,
+			).toBe('[REDACTED]');
+		});
+	});
+});

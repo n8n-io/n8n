@@ -413,8 +413,9 @@ There is deliberately **no `projectId`**: a build writes to the project the
 conversation is bound to, and nothing can redirect it. The field used to exist and
 the adapter ignored it, so a build could report a project it had not written to.
 
-**Returns**: `{ success, workflowId?, workflowName?, workItemId?, filePath, sourceHash?, folder?, remediation?, errors?, warnings? }`
+**Returns**: `{ success, workflowId?, workflowName?, workItemId?, filePath, sourceHash?, folder?, nodeVersionChanges?, remediation?, errors?, warnings? }`
 — `folder` is `{ id, name, path }` when the workflow was created inside a folder.
+`nodeVersionChanges` has one entry for each node whose `typeVersion` changed in a successful save, with the outcome of each setting.
 
 **Behavior**: Reads the source file from the runtime workspace, compiles
 TypeScript sources through the sandbox `tsx` runner or parses WorkflowJSON
