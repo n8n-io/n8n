@@ -1344,14 +1344,19 @@ export const instanceAiNodeVersionOutcomeSchema = z.object({
 	/** Absent for `setAside`. */
 	newValue: instanceAiNodeVersionValueSchema.optional(),
 });
+export type InstanceAiNodeVersionOutcome = z.infer<typeof instanceAiNodeVersionOutcomeSchema>;
 
-/** One node whose version changed in a save of the Assistant, also when `outcomes` is empty. */
-export const instanceAiNodeVersionChangeSchema = z.object({
+/**
+ * One node whose version changed in a save of the Assistant, when the save can compare the two
+ * versions (same node type, both versions installed). `outcomes` lists the values that did not
+ * carry over, the defaults that changed and the values that the model mapped. It can be empty.
+ */
+const instanceAiNodeVersionChangeSchema = z.object({
 	nodeName: z.string(),
 	fromVersion: z.number(),
 	toVersion: z.number(),
 	outcomes: z.array(instanceAiNodeVersionOutcomeSchema),
-	/** Number of outcomes of this node left out because of the size limit of the save. */
+	/** Past the limits of a save, the number of rows of this node that are not listed. */
 	outcomesOmitted: z.number().optional(),
 });
 export type InstanceAiNodeVersionChange = z.infer<typeof instanceAiNodeVersionChangeSchema>;
@@ -1359,6 +1364,9 @@ export type InstanceAiNodeVersionChange = z.infer<typeof instanceAiNodeVersionCh
 export const instanceAiNodeVersionChangesResultSchema = z.object({
 	nodeVersionChanges: z.array(instanceAiNodeVersionChangeSchema).optional(),
 });
+export type InstanceAiNodeVersionChangesResult = z.infer<
+	typeof instanceAiNodeVersionChangesResultSchema
+>;
 
 /**
  * One entry of the setup panel checklist. Service-keyed (one row per
