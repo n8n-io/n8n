@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 
 import {
@@ -52,16 +52,21 @@ function readFilesForCanvasOnly(root, config, warnings) {
 	const modals = readModalList(root, config.modals, packages);
 	const findConstantsWithValue = createConstantLookup(packages);
 
-	// A skip entry is a file, or a pattern such as `src/features/agents/**/*` for a folder
+	// A skip entry is a file, a folder, or a pattern such as `src/features/agents/**`
 	const skipped = new Set();
 	const skippedPatterns = [];
 	for (const { path } of config.skip ?? []) {
-		const exists = path.includes('*')
-			? listMatchingPaths(root, path).length > 0
-			: existsSync(resolve(root, path));
-		if (!exists) warnings.add(resolve(root, path), 0, 'skip path does not exist');
-		else if (path.includes('*')) skippedPatterns.push(path);
-		else skipped.add(resolve(root, path));
+		const fullPath = resolve(root, path);
+		if (path.includes('*')) {
+			if (listMatchingPaths(root, path).length > 0) skippedPatterns.push(path);
+			else warnings.add(fullPath, 0, 'skip path does not exist');
+		} else if (!existsSync(fullPath)) {
+			warnings.add(fullPath, 0, 'skip path does not exist');
+		} else if (statSync(fullPath).isDirectory()) {
+			skippedPatterns.push(`${path.replace(/\/$/, '')}/**`);
+		} else {
+			skipped.add(fullPath);
+		}
 	}
 	const isSkipped = (file) =>
 		skipped.has(file) ||

@@ -79,15 +79,17 @@ function packageFolderOf(packages, file) {
 		.sort((a, b) => b.length - a.length)[0];
 }
 
-// `true` if the path matches a pattern such as `**/router.ts` or `packages/*/src`
+// `true` if the path matches a pattern such as `**/router.ts` or `src/agents/**`
 export function matchesPattern(path, pattern) {
+	// `**` stands for any folders. At the end, it stands for everything below the folder.
 	const regex = pattern
 		.split('/')
-		.map((segment) =>
-			segment === '**' ? '(?:.*/)?' : `${escapeForRegex(segment).replace(/\*/g, '[^/]*')}/`,
-		)
-		.join('')
-		.replace(/\/$/, '');
+		.map((segment, index, segments) => {
+			const isLast = index === segments.length - 1;
+			if (segment === '**') return isLast ? '.*' : '(?:.*/)?';
+			return `${escapeForRegex(segment).replace(/\*/g, '[^/]*')}${isLast ? '' : '/'}`;
+		})
+		.join('');
 	return new RegExp(`^${regex}$`).test(path);
 }
 

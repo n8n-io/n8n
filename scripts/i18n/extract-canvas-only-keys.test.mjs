@@ -254,6 +254,32 @@ describe('skip list and files without their imports', () => {
 		assert.deepEqual(warnings, []);
 	});
 
+	for (const [form, path] of [
+		['a folder path', `${EDITOR}/src/agents`],
+		['a pattern that ends with **', `${EDITOR}/src/agents/**`],
+	]) {
+		it(`skips a folder given as ${form}`, () => {
+			const catalog = { 'agent.key': '1', 'agent.child.key': '2', 'canvas.key': '3' };
+			const { keys, warnings } = extract(
+				{
+					[APP]: vue({
+						script: "import Agent from './agents/Agent.vue';\nimport Canvas from './Canvas.vue';",
+					}),
+					[`${EDITOR}/src/agents/Agent.vue`]: vue({
+						script: "import Child from './parts/Child.vue';\nconst k = 'agent.key';",
+					}),
+					[`${EDITOR}/src/agents/parts/Child.vue`]: vue({ script: "const k = 'agent.child.key';" }),
+					[`${EDITOR}/src/Canvas.vue`]: vue({ script: "const k = 'canvas.key';" }),
+				},
+				catalog,
+				{ skip: [{ path, reason: 'Not in this product' }] },
+			);
+
+			assert.deepEqual(Object.keys(keys), ['canvas.key']);
+			assert.deepEqual(warnings, []);
+		});
+	}
+
 	it('warns about a skip pattern that matches no file', () => {
 		const { warnings } = extract(
 			{ [APP]: vue({}) },

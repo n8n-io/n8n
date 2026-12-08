@@ -40,15 +40,15 @@
 			"reason": "Opens the AI Assistant. The canvas-only translations do not cover the AI Assistant"
 		},
 		{
-			"path": "packages/frontend/editor-ui/src/features/ai/assistant/**/*",
+			"path": "packages/frontend/editor-ui/src/features/ai/assistant",
 			"reason": "The AI Assistant. The canvas-only translations do not cover it"
 		},
 		{
-			"path": "packages/frontend/editor-ui/src/features/ndv/agents/**/*",
+			"path": "packages/frontend/editor-ui/src/features/ndv/agents",
 			"reason": "The n8n Agents settings in the node details view. The canvas-only translations do not cover n8n Agents"
 		},
 		{
-			"path": "packages/frontend/editor-ui/src/features/agents/**/*",
+			"path": "packages/frontend/editor-ui/src/features/agents",
 			"reason": "n8n Agents. The canvas-only translations do not cover them"
 		}
 	]
