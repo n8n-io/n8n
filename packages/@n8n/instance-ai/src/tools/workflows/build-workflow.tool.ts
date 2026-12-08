@@ -1260,7 +1260,9 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 				};
 			}
 
-			// Credential resolution can write parameters again, so read what the model wrote here.
+			// The list shows what the model wrote, so read it here. Two later steps can change a
+			// parameter: credential resolution, and `prepareWorkflowForSave`, which puts a stored
+			// setup value back over a placeholder.
 			const versionChanges = collectNodeVersionChanges(json, savedWorkflowSnapshot, context);
 
 			const credentialMap = await buildCredentialMap(context.credentialService);
