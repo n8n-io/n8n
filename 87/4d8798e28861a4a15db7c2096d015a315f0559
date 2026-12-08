@@ -1,0 +1,26 @@
+packages/cli/src/modules/agents/simulation/__tests__/packaged-ai-gym-auth-schemes.test.ts
+  h_8a472ace01776f 399,404,486-534
+packages/cli/src/modules/agents/simulation/__tests__/packaged-ai-gym.test.ts
+  h_8a472ace01776f 6,399-489,579-612
+packages/cli/src/modules/agents/simulation/gym/AUTH-SCHEMES.md
+  h_8a472ace01776f 15-17,24-52,186,299-300
+packages/cli/src/modules/agents/simulation/gym/agent-simulation-gym.ts
+  h_8a472ace01776f 27-31
+packages/cli/src/modules/agents/simulation/gym/packaged-ai-gym.ts
+  h_8a472ace01776f 1-2,127,202-212,306-326,356,359-360,364,367,369,371,376-383,389,392-393,397-399,404-425,528-531,535-550
+packages/core/src/execution-engine/__tests__/eval-mock-helpers.test.ts
+  h_8a472ace01776f 653-664
+packages/core/src/execution-engine/eval-mock-helpers.ts
+  h_8a472ace01776f 188-189,194
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "874d8798e28861a4a15db7c2096d015a315f0559",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
