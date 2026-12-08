@@ -1,7 +1,13 @@
-import { AGENT_BUILDER_TOOL_NAMES, WORKFLOW_BUILDER_TOOL_NAMES } from '@n8n/api-types';
+import {
+	AGENT_BUILDER_TOOL_NAMES,
+	TOOL_CATALOG_CALL_TOOL_NAME,
+	WORKFLOW_BUILDER_TOOL_NAMES,
+	type InstanceAiNodeVersionChange,
+} from '@n8n/api-types';
 import { createTestingPinia } from '@pinia/testing';
+import { within } from '@testing-library/vue';
 import { describe, expect, it } from 'vitest';
-import { computed, defineComponent, h, provide } from 'vue';
+import { computed, defineComponent, h, provide, readonly, type Component } from 'vue';
 
 import { createComponentRenderer } from '@/__tests__/render';
 import type { ArtifactInfo } from '@/features/ai/instanceAi/agentTimeline.utils';
@@ -11,10 +17,17 @@ import {
 } from '@/features/ai/instanceAi/artifactThread';
 import type { ArtifactToolCall, ArtifactTurn } from '@/features/ai/instanceAi/artifactTurns';
 import type { ResourceEntry } from '@/features/ai/instanceAi/useResourceRegistry';
-import type { ToolCall } from '@/features/ai/shared/agentsChat/types';
+import type { ChatMessage, ToolCall } from '@/features/ai/shared/agentsChat/types';
 
 import AssistantArtifactCard from '../AssistantArtifactCard.vue';
-import { ASSISTANT_ARTIFACT_CARDS, findAssistantArtifactCards } from '../assistantArtifactCards';
+import {
+	ASSISTANT_ARTIFACT_CARDS,
+	ASSISTANT_NODE_VERSION_CHANGES,
+	findAssistantArtifactCards,
+	provideAssistantArtifactCards,
+} from '../assistantArtifactCards';
+import { toAssistantArtifactTurns } from '../assistantArtifactTurns';
+import AssistantToolFooter from '../AssistantToolFooter.vue';
 
 function build(toolCallId: string, workflowId: string, success = true): ArtifactToolCall {
 	return {
@@ -25,6 +38,27 @@ function build(toolCallId: string, workflowId: string, success = true): Artifact
 		isLoading: false,
 	};
 }
+
+/** A build whose result has a change list. `nodeVersionChanges` is unknown, to hold a malformed list. */
+function buildWithChanges(toolCallId: string, nodeVersionChanges: unknown): ArtifactToolCall {
+	const call = build(toolCallId, 'w1');
+	return { ...call, result: { success: true, workflowId: 'w1', nodeVersionChanges } };
+}
+
+const kafkaChange: InstanceAiNodeVersionChange = {
+	nodeName: 'Kafka',
+	fromVersion: 1,
+	toVersion: 2,
+	outcomes: [
+		{
+			kind: 'mapped',
+			parameter: 'options.compression',
+			label: 'options.compression',
+			oldValue: true,
+			newValue: 'gzip',
+		},
+	],
+};
 
 function selectAgent(toolCallId: string, agentId: string): ArtifactToolCall {
 	return {
@@ -106,29 +140,46 @@ describe('findAssistantArtifactCards', () => {
 	});
 });
 
-describe('AssistantArtifactCard', () => {
-	const toolCall: ToolCall = {
-		tool: WORKFLOW_BUILDER_TOOL_NAMES.BUILD_WORKFLOW,
-		toolCallId: 'c1',
-		state: 'done',
-		output: {},
-	};
-	const artifact: ArtifactInfo = { type: 'workflow', resourceId: 'w1', name: 'Built name' };
+const toolCall: ToolCall = {
+	tool: WORKFLOW_BUILDER_TOOL_NAMES.BUILD_WORKFLOW,
+	toolCallId: 'c1',
+	state: 'done',
+	output: {},
+};
+const artifact: ArtifactInfo = { type: 'workflow', resourceId: 'w1', name: 'Built name' };
 
+/** Draws a footer component of the call `c1` with the cards and the change lists of a thread. */
+function renderFooter(
+	component: Component,
+	provided: {
+		cards?: Map<string, ArtifactInfo>;
+		changes?: Map<string, InstanceAiNodeVersionChange[]>;
+		entry?: ResourceEntry;
+	},
+) {
+	const { cards = new Map(), changes = new Map(), entry } = provided;
+	const Host = defineComponent({
+		setup() {
+			provideArtifactThread({
+				producedArtifacts: new Map(entry ? [[entry.id, entry]] : []),
+			} as unknown as ArtifactThread);
+			provide(
+				ASSISTANT_ARTIFACT_CARDS,
+				computed(() => cards),
+			);
+			provide(
+				ASSISTANT_NODE_VERSION_CHANGES,
+				computed(() => changes),
+			);
+			return () => h(component, { toolCall });
+		},
+	});
+	return createComponentRenderer(Host, { pinia: createTestingPinia() })();
+}
+
+describe('AssistantArtifactCard', () => {
 	function renderCard(entry: ResourceEntry | undefined) {
-		const Host = defineComponent({
-			setup() {
-				provideArtifactThread({
-					producedArtifacts: new Map(entry ? [[entry.id, entry]] : []),
-				} as unknown as ArtifactThread);
-				provide(
-					ASSISTANT_ARTIFACT_CARDS,
-					computed(() => new Map([['c1', artifact]])),
-				);
-				return () => h(AssistantArtifactCard, { toolCall });
-			},
-		});
-		return createComponentRenderer(Host, { pinia: createTestingPinia() })();
+		return renderFooter(AssistantArtifactCard, { cards: new Map([['c1', artifact]]), entry });
 	}
 
 	it('shows the latest name and the archived badge from the thread registry', () => {
@@ -150,5 +201,235 @@ describe('AssistantArtifactCard', () => {
 		const card = getByTestId('instance-ai-artifact-card');
 		expect(card).toHaveTextContent('Built name');
 		expect(card).not.toHaveTextContent('Archived');
+	});
+});
+
+describe('provideAssistantArtifactCards', () => {
+	/** Mounts a chat host with the turns of a thread. The host draws the footer of `drawn`. */
+	function mountHost(artifactTurns: ArtifactTurn[], drawn?: ToolCall) {
+		let matchToolFooter: (call: ToolCall) => boolean | undefined = () => undefined;
+		const Host = defineComponent({
+			setup() {
+				const thread = { artifactTurns, producedArtifacts: new Map() } as unknown as ArtifactThread;
+				provideArtifactThread(thread);
+				const extension = provideAssistantArtifactCards(thread);
+				matchToolFooter = (call) => extension.matchToolFooter?.(call);
+				return () => (drawn ? h(AssistantToolFooter, { toolCall: drawn }) : null);
+			},
+		});
+		const rendered = createComponentRenderer(Host, { pinia: createTestingPinia() })();
+		return { ...rendered, matchToolFooter: (call: ToolCall) => matchToolFooter(call) };
+	}
+
+	it('gives a footer to a build with version changes in the full view, where no workflow card shows', () => {
+		const { matchToolFooter, getByTestId, queryByTestId } = mountHost(
+			[turn('t1', [buildWithChanges('c1', [kafkaChange])])],
+			toolCall,
+		);
+
+		expect(matchToolFooter(toolCall)).toBe(true);
+		expect(getByTestId('assistant-node-version-changes')).toHaveTextContent('1 value mapped');
+		expect(queryByTestId('instance-ai-artifact-card')).not.toBeInTheDocument();
+	});
+
+	it('gives a footer to a build whose resolved copy has no input', () => {
+		const catalogCall = (overrides: Partial<ToolCall>): ToolCall => ({
+			tool: TOOL_CATALOG_CALL_TOOL_NAME,
+			toolCallId: 'c1',
+			state: 'done',
+			...overrides,
+		});
+		const resolved = catalogCall({
+			input: undefined,
+			output: { success: true, workflowId: 'w1', nodeVersionChanges: [kafkaChange] },
+		});
+		const messages: ChatMessage[] = [
+			{ id: 'u1', role: 'user', content: 'Upgrade the Kafka node' },
+			{
+				id: 'a1',
+				role: 'assistant',
+				content: '',
+				toolCalls: [
+					catalogCall({
+						input: {
+							tool: WORKFLOW_BUILDER_TOOL_NAMES.BUILD_WORKFLOW,
+							arguments: { name: 'Kafka' },
+						},
+						output: undefined,
+						state: 'suspended',
+					}),
+				],
+			},
+			{ id: 'a2', role: 'assistant', content: 'Done', toolCalls: [resolved] },
+		];
+
+		const { matchToolFooter } = mountHost(toAssistantArtifactTurns(readonly(messages), false));
+
+		expect(matchToolFooter(resolved)).toBe(true);
+	});
+
+	it('gives no footer to another tool whose result has a nodeVersionChanges key', () => {
+		const other = { ...buildWithChanges('c1', [kafkaChange]), toolName: 'external_tool' };
+
+		expect(mountHost([turn('t1', [other])]).matchToolFooter(toolCall)).toBe(false);
+	});
+
+	it.each([
+		['a malformed change list', buildWithChanges('c1', [{ nodeName: 'Kafka' }])],
+		['an empty change list', buildWithChanges('c1', [])],
+		['no change list', build('c1', 'w1')],
+		['an empty call id', buildWithChanges('', [kafkaChange])],
+	])('gives no footer to a build with %s and without a card', (_, call) => {
+		const { matchToolFooter } = mountHost([turn('t1', [call])]);
+
+		expect(matchToolFooter({ ...toolCall, toolCallId: call.toolCallId })).toBe(false);
+	});
+});
+
+describe('AssistantToolFooter', () => {
+	const renderChanges = (changes: InstanceAiNodeVersionChange[], withCard = false) =>
+		renderFooter(AssistantToolFooter, {
+			changes: new Map([['c1', changes]]),
+			cards: withCard ? new Map([['c1', artifact]]) : undefined,
+		});
+
+	const behavior = 'This version can also change how the node behaves.';
+
+	it('shows the change block without a workflow card', () => {
+		const { getByTestId, queryByTestId } = renderChanges([kafkaChange]);
+
+		const block = getByTestId('assistant-node-version-changes');
+		expect(block).toHaveTextContent('Kafka');
+		expect(block).toHaveTextContent('Updated to version 2.');
+		expect(block).toHaveTextContent(behavior);
+		const bucket = getByTestId('assistant-node-version-mapped');
+		expect(bucket).toHaveTextContent('1 value mapped');
+		expect(bucket).toHaveTextContent('options.compression');
+		expect(bucket).toHaveTextContent('On');
+		expect(bucket).toHaveTextContent('gzip');
+		expect(bucket).not.toHaveAttribute('open');
+		expect(queryByTestId('instance-ai-artifact-card')).not.toBeInTheDocument();
+	});
+
+	it('shows the card and the change block together', () => {
+		const { getByTestId } = renderChanges([kafkaChange], true);
+
+		expect(getByTestId('instance-ai-artifact-card')).toHaveTextContent('Built name');
+		expect(getByTestId('assistant-node-version-changes')).toHaveTextContent('1 value mapped');
+	});
+
+	it('shows only the card for a build without a change list', () => {
+		const { getByTestId, queryByTestId } = renderFooter(AssistantToolFooter, {
+			cards: new Map([['c1', artifact]]),
+		});
+
+		expect(getByTestId('instance-ai-artifact-card')).toHaveTextContent('Built name');
+		expect(queryByTestId('assistant-node-version-changes')).not.toBeInTheDocument();
+	});
+
+	it('groups the outcomes by node and by kind', () => {
+		const { getAllByTestId } = renderChanges([
+			{
+				nodeName: 'Kafka',
+				fromVersion: 1,
+				toVersion: 2,
+				outcomes: [
+					{ kind: 'mapped', parameter: 'a', label: 'Mapped A', oldValue: 'm1', newValue: 'm2' },
+					{ kind: 'setAside', parameter: 'b', label: 'Aside B', oldValue: 's1' },
+					{
+						kind: 'changedDefault',
+						parameter: 'c',
+						label: 'Default C',
+						oldValue: 'd1',
+						newValue: 'd2',
+					},
+					{ kind: 'setAside', parameter: 'd', label: 'Aside D', oldValue: 's2' },
+				],
+			},
+			{
+				nodeName: 'HTTP Request',
+				fromVersion: 1,
+				toVersion: 3,
+				outcomes: [{ kind: 'setAside', parameter: 'e', label: 'Aside E', oldValue: 's3' }],
+			},
+		]);
+
+		const [kafka, http] = getAllByTestId('assistant-node-version-change');
+		expect(kafka).toHaveTextContent('Kafka');
+		expect(kafka).toHaveTextContent('Updated to version 2.');
+		expect(kafka).toHaveTextContent(behavior);
+		expect([...kafka.querySelectorAll('details')].map((bucket) => bucket.dataset.testId)).toEqual([
+			'assistant-node-version-set-aside',
+			'assistant-node-version-defaults',
+			'assistant-node-version-mapped',
+		]);
+		const setAside = within(kafka).getByTestId('assistant-node-version-set-aside');
+		expect(setAside).toHaveTextContent("2 values didn't carry over");
+		expect(
+			within(setAside)
+				.getAllByRole('listitem')
+				.map((row) => row.textContent),
+		).toEqual(['Aside Bs1', 'Aside Ds2']);
+		expect(within(setAside).queryByRole('img')).not.toBeInTheDocument();
+		expect(within(kafka).getByTestId('assistant-node-version-defaults')).toHaveTextContent(
+			'1 default changed',
+		);
+		expect(within(kafka).getByTestId('assistant-node-version-mapped')).toHaveTextContent(
+			'1 value mapped',
+		);
+
+		expect(http).toHaveTextContent('HTTP Request');
+		expect(http).toHaveTextContent('Updated to version 3.');
+		expect(http).toHaveTextContent(behavior);
+		expect(within(http).getByTestId('assistant-node-version-set-aside')).toHaveTextContent(
+			"1 value didn't carry over",
+		);
+		expect(within(http).queryByTestId('assistant-node-version-mapped')).not.toBeInTheDocument();
+	});
+
+	it('shows a node with no outcomes without a bucket', () => {
+		const { getByTestId } = renderChanges([{ ...kafkaChange, outcomes: [] }]);
+
+		const entry = getByTestId('assistant-node-version-change');
+		expect(entry).toHaveTextContent('Kafka');
+		expect(entry).toHaveTextContent('Updated to version 2.');
+		expect(entry).toHaveTextContent(behavior);
+		expect(entry.querySelector('details')).not.toBeInTheDocument();
+	});
+
+	it('shows a boolean as On or Off', () => {
+		const { getByTestId } = renderChanges([
+			{
+				...kafkaChange,
+				outcomes: [{ kind: 'mapped', parameter: 'a', label: 'A', oldValue: true, newValue: false }],
+			},
+		]);
+
+		const row = within(getByTestId('assistant-node-version-mapped')).getByRole('listitem');
+		expect(row).toHaveTextContent('AOnOff');
+		expect(within(row).getByRole('img', { name: 'changed to' })).toBeInTheDocument();
+	});
+
+	it('shows a value with markup as text', () => {
+		const { getByTestId, container } = renderChanges([
+			{
+				...kafkaChange,
+				outcomes: [{ kind: 'setAside', parameter: 'a', label: 'A', oldValue: '<img src=x>' }],
+			},
+		]);
+
+		expect(getByTestId('assistant-node-version-set-aside')).toHaveTextContent('<img src=x>');
+		expect(container.querySelector('img')).not.toBeInTheDocument();
+	});
+
+	it('shows the count of omitted outcomes under their node', () => {
+		const { getAllByTestId } = renderChanges([
+			kafkaChange,
+			{ ...kafkaChange, nodeName: 'Kafka 2', outcomes: [], outcomesOmitted: 3 },
+		]);
+
+		const [first, second] = getAllByTestId('assistant-node-version-change');
+		expect(second).toHaveTextContent('3 more changes not shown');
+		expect(first).not.toHaveTextContent('not shown');
 	});
 });
