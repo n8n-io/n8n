@@ -1,0 +1,19 @@
+packages/cli/src/modules/n8n-packages/entities/credential/credential-requirements.extractor.ts
+  s_db46c628b45151::t_815aa3a6200614 12-14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "3488f88eb0a64116484b60c39f58300a915cb4a6",
+  "prompts": {},
+  "sessions": {
+    "s_db46c628b45151": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "0dac0961-2739-4360-9efc-6d09ccd808b8",
+        "model": "grok-4.6"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}
