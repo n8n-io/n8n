@@ -114,9 +114,13 @@ export function buildVersionChangeAssistantMessage(summary: {
 	setAside: Array<{ name: string; label: string; value: string }>;
 	changedDefaults: Array<{ label: string; oldValue: string; newValue: string }>;
 }): string {
+	const ask =
+		summary.needsAttention.length > 0
+			? 'Help me set the parameters that still need a value.'
+			: 'Help me decide what to do with the values that did not carry over.';
 	// JSON.stringify escapes line breaks, so a multi-line value stays on one row.
 	const sections = [
-		`I updated the ${JSON.stringify(summary.nodeName)} node from version ${summary.fromVersion} to version ${summary.toVersion}. Help me set the parameters that still need a value.`,
+		`I updated the ${JSON.stringify(summary.nodeName)} node from version ${summary.fromVersion} to version ${summary.toVersion}. ${ask}`,
 	];
 
 	if (summary.needsAttention.length > 0) {

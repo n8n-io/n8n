@@ -90,10 +90,10 @@ export function useInstanceAiHandoffCapability(): InstanceAiEditorCapability {
 
 	/**
 	 * Hand the editor's (persisted) workflow off to a new thread: attach it (+ the
-	 * shown execution), seed both for the artifact, and — when there is a real
-	 * ask — send the opener message, or the failed-execution ask, as the opening turn. A plain hand-
-	 * off opens the thread without an LLM greeting; the workflow rides the user's
-	 * first prompt.
+	 * shown execution, except with an opener), seed both for the artifact, and —
+	 * when there is a real ask — send the opener message, or the failed-execution
+	 * ask, as the opening turn. A plain hand-off opens the thread without an LLM
+	 * greeting; the workflow rides the user's first prompt.
 	 */
 	async function handOffWorkflow(
 		opener: InstanceAiWorkflowOpener | undefined,
@@ -103,7 +103,7 @@ export function useInstanceAiHandoffCapability(): InstanceAiEditorCapability {
 		newTab = false,
 	): Promise<void> {
 		const doc = documentStore.value;
-		// A version change hand-off carries its own context, and a run on the canvas may predate it.
+		// A hand-off with an opener carries its own context, and a run on the canvas may predate it.
 		const executionId = opener ? undefined : resolveEditorExecutionId();
 		const attachment: InstanceAiWorkflowAttachment = {
 			type: 'workflow',

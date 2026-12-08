@@ -10,7 +10,11 @@ export type InstanceAiEditorActionSource =
 	| 'node_version_banner'
 	| 'workflow_error_nudge';
 
-/** A first message that n8n wrote for a workflow hand-off. */
+/**
+ * A first message that n8n wrote for a workflow hand-off. With an opener, the host
+ * saves unsaved changes first, does not attach the run on the canvas, and opens the
+ * node panel again if the thread fails to start.
+ */
 export interface InstanceAiWorkflowOpener {
 	message: string;
 	prefillType: InstanceAiPrefillType;
@@ -64,8 +68,8 @@ export type InstanceAiCredentialHelpHandler = (
  */
 export interface InstanceAiEditorCapability {
 	/**
-	 * Open Instance AI about the editor's current workflow. An `opener` is sent as
-	 * the first message, and the workflow is saved before the hand-off.
+	 * Open Instance AI about the editor's current workflow. With an `opener`, the host
+	 * first saves unsaved changes, then sends the opener as the first message.
 	 */
 	openWorkflow?(
 		source: InstanceAiEditorActionSource,

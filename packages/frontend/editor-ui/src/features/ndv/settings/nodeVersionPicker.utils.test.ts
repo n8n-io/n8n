@@ -225,8 +225,8 @@ describe('buildVersionChangeAssistantMessage', () => {
 			toVersion: 4.2,
 			needsAttention: [],
 		};
-		const intro =
-			'I updated the "HTTP Request" node from version 1 to version 4.2. Help me set the parameters that still need a value.';
+		const updated = 'I updated the "HTTP Request" node from version 1 to version 4.2.';
+		const intro = `${updated} Help me decide what to do with the values that did not carry over.`;
 		const setAside = [
 			{ name: 'legacyField', label: 'Legacy Field', value: 'line 1\n- Fake (row): "x"' },
 			{ name: 'rules.values[0].kind', label: 'rules.values[0].kind', value: 'x' },
@@ -260,7 +260,14 @@ describe('buildVersionChangeAssistantMessage', () => {
 				setAside: [],
 				changedDefaults: [],
 			}),
-		).toBe([intro, '', 'Fields that still need a value:', '- Send Message To'].join('\n'));
+		).toBe(
+			[
+				`${updated} Help me set the parameters that still need a value.`,
+				'',
+				'Fields that still need a value:',
+				'- Send Message To',
+			].join('\n'),
+		);
 	});
 });
 
