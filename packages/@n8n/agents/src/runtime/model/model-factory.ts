@@ -353,17 +353,6 @@ function getConfigBaseUrl(model: unknown): string | undefined {
 	return typeof baseURL === 'string' && baseURL !== '' ? baseURL : undefined;
 }
 
-/**
- * Whether the model calls Anthropic's own API. A pre-built model hides its base
- * URL, and n8n builds one only for a proxy, so it counts as not official.
- */
-export function usesOfficialAnthropicApi(model: ModelConfig): boolean {
-	if (isLanguageModel(model)) return false;
-	const baseURL = getConfigBaseUrl(model);
-	if (baseURL === undefined) return true;
-	return URL.canParse(baseURL) && new URL(baseURL).origin === 'https://api.anthropic.com';
-}
-
 /** Whether a model accepts the stable and volatile prompt sections as separate system messages. */
 export function supportsSplitSystemMessages(model: ModelConfig): boolean {
 	const modelId = getModelIdString(model);

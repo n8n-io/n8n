@@ -41,14 +41,7 @@ export interface ProviderQuirks {
 	thinkingToProviderOptions?: (
 		thinking: ThinkingConfig,
 		modelId: string,
-		endpoint: ThinkingEndpoint,
 	) => Record<string, Record<string, unknown>>;
-}
-
-/** Where the model's requests go, for options that only the provider's own API accepts. */
-export interface ThinkingEndpoint {
-	/** The model calls the provider's own API, not a proxy, gateway, or custom base URL. */
-	isOfficialApi: boolean;
 }
 
 /**
@@ -58,7 +51,6 @@ export interface ThinkingEndpoint {
 function anthropicThinkingToProviderOptions(
 	thinking: ThinkingConfig,
 	modelId: string,
-	blockBinding?: { prefixMismatchBehavior: 'drop_block' },
 ): Record<string, Record<string, unknown>> {
 	const cfg = thinking as AnthropicThinkingConfig;
 	const adaptive = cfg.mode === 'adaptive' ? cfg : undefined;
@@ -68,7 +60,7 @@ function anthropicThinkingToProviderOptions(
 				thinking: {
 					type: 'adaptive',
 					display: adaptive?.display ?? 'summarized',
-					...(blockBinding !== undefined ? { blockBinding } : {}),
+					blockBinding: { prefixMismatchBehavior: 'drop_block' },
 				},
 				effort: adaptive?.effort ?? 'medium',
 			},
@@ -146,15 +138,8 @@ export const PROVIDER_QUIRKS: Partial<Record<ProviderId, ProviderQuirks>> = {
 		// QUIRK(anthropic): Anthropic binds signed thinking to the content before
 		// it. The runtime rewrites that content on purpose (mid-run observation,
 		// deferred tool and skill instructions), so ask Anthropic to drop stale
-		// thinking blocks instead of rejecting the request. Skip it for proxied
-		// `anthropic` endpoints because proxies that strip the `anthropic-beta`
-		// header cause upstream endpoints to reject `block_binding` with 400.
-		thinkingToProviderOptions: (thinking, modelId, { isOfficialApi }) =>
-			anthropicThinkingToProviderOptions(
-				thinking,
-				modelId,
-				isOfficialApi ? { prefixMismatchBehavior: 'drop_block' } : undefined,
-			),
+		// thinking blocks instead of rejecting the request.
+		thinkingToProviderOptions: anthropicThinkingToProviderOptions,
 	},
 	// Vertex Claude uses AnthropicLanguageModel under the hood — providerOptions
 	// stay under the `anthropic` namespace even though the model id prefix differs.
@@ -162,10 +147,7 @@ export const PROVIDER_QUIRKS: Partial<Record<ProviderId, ProviderQuirks>> = {
 	'google-vertex-anthropic': {
 		providerOptionsNamespace: 'anthropic',
 		toolProviderOptionDefaults: { eagerInputStreaming: false },
-		thinkingToProviderOptions: (thinking, modelId) =>
-			anthropicThinkingToProviderOptions(thinking, modelId, {
-				prefixMismatchBehavior: 'drop_block',
-			}),
+		thinkingToProviderOptions: anthropicThinkingToProviderOptions,
 	},
 	openai: {
 		// QUIRK(openai): OpenAI-compatible gateways can store data in the
