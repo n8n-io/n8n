@@ -5448,6 +5448,12 @@ describe('Promote a project selection — branch effects', () => {
 			reviewed.git.commitSha,
 		);
 		expect((await remoteGit.revparse(['main'])).trim()).toBe(direct.git.commitSha);
+		expect(reviewed.counts.workflows).toBe(1);
+
+		const { dir: reviewedDir } = await inspectBranch(remote.bareDir, reviewed.git.branchName);
+		const reviewedIds = (await readBranchEntities(reviewedDir, 'workflow.json')).map((w) => w.id);
+		expect(reviewedIds).toContain(w4.id);
+		expect(reviewedIds).toContain(w3.id);
 	});
 
 	it('updates only the selected workflow, leaving others untouched', async () => {
