@@ -13,7 +13,7 @@ import type { AiPreferenceDto, AiPreferenceScope } from './ai-preference.schema'
 import { aiPreferenceScopeSchema } from './ai-preference.schema';
 import { assistantArtifactTypeSchema } from './assistant-thread-tabs.schema';
 import { appNameSchema, appNamespaceSchema, appPreviewElementSchema } from './app.schema';
-import { MAX_APP_BINDINGS } from './app-binding.schema';
+import { MAX_APP_BINDINGS, type AppBinding } from './app-binding.schema';
 import { folderNameSchema } from './folder.schema';
 import type { McpRegistryServerIconResponse } from './mcp-registry.schema';
 import { StrictTimeZoneSchema, TimeZoneSchema } from './timezone.schema';
@@ -188,6 +188,24 @@ export function buildDataTablesSessionGrantKey(action: string): string {
 /** Thread grant for a table the Assistant created in this thread. */
 export function buildOwnedDataTableGrantKey(dataTableId: string): string {
 	return `data-tables:owned:${encodeURIComponent(dataTableId)}`;
+}
+
+/**
+ * Builds the thread-level "always allow" grant key for binding one resource to
+ * one app. The permissions are part of the key, so approving read access never
+ * approves write access to the same resource.
+ */
+export function buildAppBindSessionGrantKey(appId: string, binding: AppBinding): string {
+	const resourceId =
+		binding.kind === 'workflow'
+			? binding.workflowId
+			: binding.kind === 'dataTable'
+				? binding.dataTableId
+				: binding.agentId;
+	const permissions = binding.kind === 'workflow' ? [] : [...binding.permissions].sort();
+	return `apps:bind:${[appId, binding.kind, resourceId, permissions.join(',')]
+		.map(encodeURIComponent)
+		.join(':')}`;
 }
 
 // --- Workflow-setup skips ---

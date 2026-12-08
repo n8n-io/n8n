@@ -1,7 +1,7 @@
 import type { Locator } from '@playwright/test';
 
 import { BasePage } from './BasePage';
-import { ActionToggle } from './components/ActionToggle';
+import { ActionDropdown } from './components/action-dropdown';
 import { AddResource } from './components/AddResource';
 import { ProjectHeader } from './components/ProjectHeader';
 import { ResourceCards } from './components/ResourceCards';
@@ -14,7 +14,7 @@ export class WorkflowsPage extends BasePage {
 
 	readonly addResource = new AddResource(this.page);
 	readonly cards = new ResourceCards(this.page);
-	readonly actionToggle = new ActionToggle(this.page);
+	readonly actionDropdown = new ActionDropdown(this.page);
 	readonly resourceMoveModal = new ResourceMoveModal(this.page);
 	readonly projectHeader = new ProjectHeader(this.page);
 
@@ -57,7 +57,7 @@ export class WorkflowsPage extends BasePage {
 
 	async deleteWorkflow(workflowItem: Locator) {
 		await this.openWorkflowCardActions(workflowItem);
-		await this.actionToggle.getAction('delete').click();
+		await this.actionDropdown.getAction('delete').click();
 		await this.page.getByRole('button', { name: 'delete' }).click();
 	}
 
@@ -128,12 +128,13 @@ export class WorkflowsPage extends BasePage {
 		return this.page.getByTestId('project-header-actions');
 	}
 
-	getFolderBreadcrumbsActionToggle() {
+	/** The open menu of the folder actions in the page header */
+	getFolderBreadcrumbsActionDropdown() {
 		return this.page.getByTestId('project-header-actions-dropdown');
 	}
 
 	getFolderBreadcrumbsAction(actionName: string) {
-		return this.getFolderBreadcrumbsActionToggle().getByTestId(`action-${actionName}`);
+		return this.getFolderBreadcrumbsActionDropdown().getByTestId(`action-${actionName}`);
 	}
 
 	// Add region for actions

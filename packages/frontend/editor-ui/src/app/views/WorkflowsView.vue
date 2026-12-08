@@ -2815,7 +2815,7 @@ const onNameSubmit = async (name: string) => {
 }
 
 .drag-active *,
-.drag-active :global(.action-toggle) {
+.drag-active :global(.action-dropdown-container) {
 	cursor: grabbing !important;
 }
 

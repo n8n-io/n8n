@@ -39,6 +39,7 @@ class PatchedMouseEvent extends OriginalMouseEvent {
 		super(type, eventInit);
 		Object.defineProperty(this, 'defaultPrevented', {
 			get: () => false,
+			configurable: true,
 		});
 	}
 }
@@ -48,6 +49,7 @@ class PatchedPointerEvent extends OriginalPointerEvent {
 		super(type, eventInit);
 		Object.defineProperty(this, 'defaultPrevented', {
 			get: () => false,
+			configurable: true,
 		});
 	}
 }

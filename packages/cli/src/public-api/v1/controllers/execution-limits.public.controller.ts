@@ -1,18 +1,23 @@
 import {
+	ExecutionLimitScopePolicyDto,
 	ExecutionUsageDto,
 	InstanceExecutionLimitDto,
 	ListProjectExecutionUsageQueryDto,
 	ProjectExecutionLimitDto,
 	ProjectExecutionUsageDto,
 	ProjectExecutionUsageListDto,
+	PutExecutionLimitScopePolicyDto,
 	PutInstanceExecutionLimitDto,
 	PutProjectExecutionLimitDto,
+	executionLimitPolicyScopeParamSchema,
 	projectIdParamSchema,
+	toExecutionLimitScopePolicy,
 	toExecutionUsage,
 	toInstanceExecutionLimit,
 	toProjectExecutionLimit,
 	toProjectExecutionUsage,
 	toProjectExecutionUsageListItem,
+	type ExecutionLimitPolicyAssignableScope,
 } from '@n8n/api-types';
 import { ModuleRegistry } from '@n8n/backend-common';
 import type { ExecutionLimitAssignmentService } from '@n8n/backend-module-execution-limits';
@@ -92,7 +97,7 @@ export class ExecutionLimitsPublicController {
 	@GlobalScope('executionLimit:read')
 	@ApiSummary('Preview: Retrieve the instance execution limit')
 	@ApiDescription(
-		`${PREVIEW}Returns the instance execution limit, the period unit, and the default limit for new team projects. A fresh instance returns \`periodUnit: month\`, \`maxExecutions: null\`, and \`defaultProjectMaxExecutions: null\`.`,
+		`${PREVIEW}Returns the instance execution limit and the period unit. A fresh instance returns \`periodUnit: month\` and \`maxExecutions: null\`.`,
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, InstanceExecutionLimitDto)
@@ -173,7 +178,7 @@ export class ExecutionLimitsPublicController {
 	@GlobalScope('executionLimit:update')
 	@ApiSummary('Preview: Replace the instance execution limit')
 	@ApiDescription(
-		`${PREVIEW}Replaces the instance execution limit settings. All three fields are required, and a \`GET\` response is a valid \`PUT\` body. \`defaultProjectMaxExecutions\` cannot be above \`maxExecutions\`.`,
+		`${PREVIEW}Replaces the instance execution limit settings. Both fields are required, and a \`GET\` response is a valid \`PUT\` body.`,
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, InstanceExecutionLimitDto)
@@ -187,7 +192,6 @@ export class ExecutionLimitsPublicController {
 			{
 				periodUnit: dto.periodUnit,
 				instanceMaxExecutions: dto.maxExecutions,
-				defaultProjectMaxExecutions: dto.defaultProjectMaxExecutions,
 			},
 			req.user.id,
 			loginIdOf(req.ctx),
@@ -268,6 +272,57 @@ export class ExecutionLimitsPublicController {
 			projectId,
 			req.user.id,
 			loginIdOf(req.ctx),
+		);
+	}
+
+	@Get('/scopes/:scope')
+	@Licensed(LICENSE_FEATURES.EXECUTION_LIMITS)
+	@ApiKeyScope('executionLimit:read')
+	@GlobalScope('executionLimit:read')
+	@ApiSummary('Preview: Retrieve the execution limit policy of a scope')
+	@ApiDescription(
+		`${PREVIEW}Returns the ID and name of the named policy of the scope. When the scope has no policy, both values are \`null\`. Only the \`newProjects\` scope is supported. Another scope returns 400.`,
+	)
+	@ApiTags(tags)
+	@ApiResponse(200, ExecutionLimitScopePolicyDto)
+	@ApiErrorResponse(400)
+	@ApiErrorResponse(503)
+	async getExecutionLimitScopePolicy(
+		_req: AuthenticatedRequest,
+		_res: Response,
+		@Param('scope', executionLimitPolicyScopeParamSchema)
+		scope: ExecutionLimitPolicyAssignableScope,
+	): Promise<ExecutionLimitScopePolicyDto> {
+		return toExecutionLimitScopePolicy(await (await this.assignments()).getScopePolicy(scope));
+	}
+
+	@Put('/scopes/:scope')
+	@Licensed(LICENSE_FEATURES.EXECUTION_LIMITS)
+	@ApiKeyScope('executionLimit:update')
+	@GlobalScope('executionLimit:update')
+	@ApiSummary('Preview: Replace the execution limit policy of a scope')
+	@ApiDescription(
+		`${PREVIEW}Gives the scope a named policy, or removes its policy when \`policyId\` is \`null\`. Each new team project then gets the policy of the \`newProjects\` scope. Projects that exist keep their policy. Only the \`newProjects\` scope is supported. Another scope returns 400. An unknown policy returns 404. The policy of the project-specific limits of a project returns 400. A \`GET\` response is not a valid \`PUT\` body: send \`policyId\` only.`,
+	)
+	@ApiTags(tags)
+	@ApiResponse(200, ExecutionLimitScopePolicyDto)
+	@ApiErrorResponse(404)
+	@ApiErrorResponse(503)
+	async putExecutionLimitScopePolicy(
+		req: AuthenticatedRequest,
+		_res: Response,
+		@Param('scope', executionLimitPolicyScopeParamSchema)
+		scope: ExecutionLimitPolicyAssignableScope,
+		@Body dto: PutExecutionLimitScopePolicyDto,
+	): Promise<ExecutionLimitScopePolicyDto> {
+		const assignments = await this.assignments();
+		if (dto.policyId === null) {
+			await assignments.unassignPolicyFromScope(scope, req.user.id, loginIdOf(req.ctx));
+			return toExecutionLimitScopePolicy(null);
+		}
+
+		return toExecutionLimitScopePolicy(
+			await assignments.assignPolicyToScope(dto.policyId, scope, req.user.id, loginIdOf(req.ctx)),
 		);
 	}
 }

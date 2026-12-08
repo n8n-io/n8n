@@ -572,7 +572,11 @@ const {
 	previewPanelWidth,
 	isPreviewResizeEnabled,
 	handlePreviewResize,
-} = usePreviewPanelWidth({ threadAreaWidth, isExpanded: () => isPreviewExpanded.value });
+} = usePreviewPanelWidth({
+	threadAreaWidth,
+	isExpanded: () => isPreviewExpanded.value,
+	isAppPreview: () => !!preview.activeApp.value,
+});
 const shouldAnimatePreviewLayout = computed(
 	() =>
 		isPreviewPanelTransitionEnabled.value &&

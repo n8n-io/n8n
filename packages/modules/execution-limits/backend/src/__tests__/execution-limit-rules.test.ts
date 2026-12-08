@@ -4,32 +4,11 @@ import {
 	diffLimitSettings,
 	instanceLimitsFrom,
 	isAboveInstanceLimit,
-	isDefaultProjectLimitAboveInstanceLimit,
 	isSamePolicy,
 	isStricterPolicy,
 	resolveProjectPolicies,
 } from '../execution-limit-rules';
 import type { PolicyAssignmentRow } from '../execution-limit-assignment.repository';
-
-describe('isDefaultProjectLimitAboveInstanceLimit', () => {
-	it.each([
-		[100, 101, true],
-		[100, 100, false],
-		[null, 101, false],
-		[100, null, false],
-	])(
-		'with instance limit %s and default %s returns %s',
-		(instanceMaxExecutions, defaultProjectMaxExecutions, expected) => {
-			const settings = {
-				periodUnit: 'month' as const,
-				instanceMaxExecutions,
-				defaultProjectMaxExecutions,
-			};
-
-			expect(isDefaultProjectLimitAboveInstanceLimit(settings)).toBe(expected);
-		},
-	);
-});
 
 describe('instanceLimitsFrom', () => {
 	it('reads the period and the maximum of the instance from the settings', () => {
@@ -37,7 +16,6 @@ describe('instanceLimitsFrom', () => {
 			instanceLimitsFrom({
 				periodUnit: 'week',
 				instanceMaxExecutions: 100,
-				defaultProjectMaxExecutions: 50,
 			}),
 		).toEqual({ periodUnit: 'week', maxExecutions: 100 });
 	});
@@ -68,7 +46,6 @@ describe('diffLimitSettings', () => {
 	const before = {
 		periodUnit: 'month' as const,
 		instanceMaxExecutions: 100,
-		defaultProjectMaxExecutions: null,
 	};
 
 	it('returns one change for each setting with a new value', () => {

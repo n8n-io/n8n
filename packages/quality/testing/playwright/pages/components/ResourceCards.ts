@@ -42,10 +42,11 @@ export class ResourceCards {
 	}
 
 	/** The row menu shows on hover; a click hovers the row first. */
-	getCardActionToggle(card: Locator): Locator {
+	getCardActions(card: Locator): Locator {
 		return card
 			.locator('[data-row-menu]')
-			.locator('[class*="action-toggle"]')
+			.locator('.action-dropdown-container, [data-test-id="folder-card-actions"]')
+			.getByRole('button')
 			.filter({ visible: true });
 	}
 
@@ -54,7 +55,7 @@ export class ResourceCards {
 	}
 
 	async openCardActions(card: Locator): Promise<void> {
-		await this.getCardActionToggle(card).click();
+		await this.getCardActions(card).click();
 	}
 
 	async clickCardAction(card: Locator, actionName: string): Promise<void> {

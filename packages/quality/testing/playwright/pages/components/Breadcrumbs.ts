@@ -40,13 +40,13 @@ export class Breadcrumbs {
 		return this.page.getByTestId('folder-header-path-page');
 	}
 
-	getActionToggleDropdown(actionName: string) {
+	getActionDropdownItem(actionName: string) {
 		return this.page
 			.getByTestId('project-header-actions-dropdown')
 			.getByTestId(`action-${actionName}`);
 	}
 
-	getFolderBreadcrumbsActionToggle() {
+	getFolderBreadcrumbsActions() {
 		return this.page.getByTestId('project-header-actions');
 	}
 

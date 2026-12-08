@@ -27,7 +27,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { ResourceType } from '@/features/collaboration/projects/projects.utils';
 import type { EventBus } from '@n8n/utils/event-bus';
-import type { UserAction, WorkflowResource } from '@/Interface';
+import type { WorkflowResource } from '@/Interface';
 import type { IUser } from 'n8n-workflow';
 import {
 	type ProjectSharingData,
@@ -38,7 +38,7 @@ import { useFoldersStore } from '@/features/core/folders/folders.store';
 import { useFavoritesStore } from '@/app/stores/favorites.store';
 
 import {
-	N8nActionToggle,
+	N8nActionDropdown,
 	N8nBadge,
 	N8nBreadcrumbs,
 	N8nCard,
@@ -46,6 +46,7 @@ import {
 	N8nTags,
 	N8nText,
 	N8nTooltip,
+	type ActionDropdownItem,
 } from '@n8n/design-system';
 // Experiment cleanup: remove with openWorkflowInAssistant.
 import OpenInAssistantCardButton from '@/experiments/openWorkflowInAssistant/components/OpenInAssistantCardButton.vue';
@@ -190,17 +191,17 @@ const cardBreadcrumbs = computed<PathItem[]>(() => {
 });
 
 const actions = computed(() => {
-	const items: Array<UserAction<IUser>> = [
+	const items: Array<ActionDropdownItem<string>> = [
 		{
 			label: locale.baseText('workflows.item.open'),
-			value: WORKFLOW_LIST_ITEM_ACTIONS.OPEN,
+			id: WORKFLOW_LIST_ITEM_ACTIONS.OPEN,
 		},
 	];
 
 	if (workflowPermissions.value.share) {
 		items.push({
 			label: locale.baseText('workflows.item.share'),
-			value: WORKFLOW_LIST_ITEM_ACTIONS.SHARE,
+			id: WORKFLOW_LIST_ITEM_ACTIONS.SHARE,
 		});
 	}
 
@@ -208,7 +209,7 @@ const actions = computed(() => {
 		label: favoritesStore.isFavorite(props.data.id, 'workflow')
 			? locale.baseText('favorites.remove')
 			: locale.baseText('favorites.add'),
-		value: WORKFLOW_LIST_ITEM_ACTIONS.TOGGLE_FAVORITE,
+		id: WORKFLOW_LIST_ITEM_ACTIONS.TOGGLE_FAVORITE,
 	});
 
 	if (
@@ -219,7 +220,7 @@ const actions = computed(() => {
 	) {
 		items.push({
 			label: locale.baseText('workflows.item.duplicate'),
-			value: WORKFLOW_LIST_ITEM_ACTIONS.DUPLICATE,
+			id: WORKFLOW_LIST_ITEM_ACTIONS.DUPLICATE,
 		});
 	}
 
@@ -233,7 +234,7 @@ const actions = computed(() => {
 	) {
 		items.push({
 			label: locale.baseText('folders.actions.moveToFolder'),
-			value: WORKFLOW_LIST_ITEM_ACTIONS.MOVE_TO_FOLDER,
+			id: WORKFLOW_LIST_ITEM_ACTIONS.MOVE_TO_FOLDER,
 		});
 	}
 
@@ -245,7 +246,7 @@ const actions = computed(() => {
 	) {
 		items.push({
 			label: locale.baseText('menuActions.publish'),
-			value: WORKFLOW_LIST_ITEM_ACTIONS.PUBLISH,
+			id: WORKFLOW_LIST_ITEM_ACTIONS.PUBLISH,
 		});
 	}
 
@@ -257,7 +258,7 @@ const actions = computed(() => {
 	) {
 		items.push({
 			label: locale.baseText('menuActions.unpublish'),
-			value: WORKFLOW_LIST_ITEM_ACTIONS.UNPUBLISH,
+			id: WORKFLOW_LIST_ITEM_ACTIONS.UNPUBLISH,
 		});
 	}
 
@@ -271,13 +272,13 @@ const actions = computed(() => {
 		if (isAvailableInMCP.value) {
 			items.push({
 				label: locale.baseText('workflows.item.disableMCPAccess'),
-				value: WORKFLOW_LIST_ITEM_ACTIONS.REMOVE_MCP_ACCESS,
+				id: WORKFLOW_LIST_ITEM_ACTIONS.REMOVE_MCP_ACCESS,
 				divided: true,
 			});
 		} else {
 			items.push({
 				label: locale.baseText('workflows.item.enableMCPAccess'),
-				value: WORKFLOW_LIST_ITEM_ACTIONS.ENABLE_MCP_ACCESS,
+				id: WORKFLOW_LIST_ITEM_ACTIONS.ENABLE_MCP_ACCESS,
 				divided: true,
 			});
 		}
@@ -287,18 +288,18 @@ const actions = computed(() => {
 		if (!props.data.isArchived) {
 			items.push({
 				label: locale.baseText('workflows.item.archive'),
-				value: WORKFLOW_LIST_ITEM_ACTIONS.ARCHIVE,
+				id: WORKFLOW_LIST_ITEM_ACTIONS.ARCHIVE,
 				divided: true,
 			});
 		} else {
 			items.push({
 				label: locale.baseText('workflows.item.delete'),
-				value: WORKFLOW_LIST_ITEM_ACTIONS.DELETE,
+				id: WORKFLOW_LIST_ITEM_ACTIONS.DELETE,
 				divided: true,
 			});
 			items.push({
 				label: locale.baseText('workflows.item.unarchive'),
-				value: WORKFLOW_LIST_ITEM_ACTIONS.UNARCHIVE,
+				id: WORKFLOW_LIST_ITEM_ACTIONS.UNARCHIVE,
 			});
 		}
 	}
@@ -824,14 +825,12 @@ const tags = computed(
 				<span :class="$style.cellContent" @click.stop>
 					<!-- Experiment cleanup: remove with openWorkflowInAssistant. -->
 					<OpenInAssistantCardButton :workflow="data" :read-only="readOnly" />
-					<span data-row-menu>
-						<N8nActionToggle
-							:actions="actions"
+					<span data-row-menu data-test-id="workflow-card-actions">
+						<N8nActionDropdown
+							:items="actions"
 							placement="bottom-end"
-							theme="dark"
-							icon-size="medium"
-							data-test-id="workflow-card-actions"
-							@action="onAction"
+							activator-icon-size="medium"
+							@select="onAction"
 						/>
 					</span>
 				</span>

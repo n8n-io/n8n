@@ -118,12 +118,11 @@ describe('ExecutionLimitsService', () => {
 		it('keeps the settings that a change does not name', async () => {
 			await service.updateSettings({ periodUnit: 'week', instanceMaxExecutions: 1000 }, USER_ID);
 
-			await service.updateSettings({ defaultProjectMaxExecutions: 50 }, USER_ID);
+			await service.updateSettings({ periodUnit: 'day' }, USER_ID);
 
 			expect(await service.getSettings()).toEqual({
-				periodUnit: 'week',
+				periodUnit: 'day',
 				instanceMaxExecutions: 1000,
-				defaultProjectMaxExecutions: 50,
 			});
 		});
 
@@ -147,26 +146,32 @@ describe('ExecutionLimitsService', () => {
 			expect(await readAuditRows()).toHaveLength(1);
 		});
 
-		it('rejects a default limit for new projects above the instance limit', async () => {
-			await service.updateSettings(
-				{
+		it('reads an old settings row, then writes and audits it without the removed field', async () => {
+			const settingsRepository = Container.get(SettingsRepository);
+			await settingsRepository.upsertByKey(
+				'features.executionLimits',
+				JSON.stringify({
+					periodUnit: 'week',
 					instanceMaxExecutions: 100,
-					defaultProjectMaxExecutions: 100,
-				},
-				USER_ID,
+					defaultProjectMaxExecutions: 50,
+				}),
+				false,
+				{},
 			);
 
-			await expect(
-				service.updateSettings({ defaultProjectMaxExecutions: 101 }, USER_ID),
-			).rejects.toThrow(BadRequestError);
-			await expect(service.updateSettings({ instanceMaxExecutions: 99 }, USER_ID)).rejects.toThrow(
-				BadRequestError,
-			);
-
-			expect(await service.getSettings()).toMatchObject({
+			expect(await service.getSettings()).toEqual({
+				periodUnit: 'week',
 				instanceMaxExecutions: 100,
-				defaultProjectMaxExecutions: 100,
 			});
+
+			await service.updateSettings({ instanceMaxExecutions: 200 }, USER_ID);
+
+			const row = await settingsRepository.findByKey('features.executionLimits');
+			expect(JSON.parse(row!.value)).toEqual({ periodUnit: 'week', instanceMaxExecutions: 200 });
+			expect(await readAuditRows()).toEqual([
+				expect.objectContaining({ field: 'instanceMaxExecutions' }),
+			]);
+			expect(events).toEqual([expect.objectContaining({ field: 'instanceMaxExecutions' })]);
 		});
 	});
 
@@ -592,9 +597,6 @@ describe('ExecutionLimitsService', () => {
 					NotFoundError,
 				);
 				await expect(policyService.deletePolicy(own, USER_ID)).rejects.toThrow(NotFoundError);
-				await expect(
-					assignmentService.assignPolicyToScope(own, 'newProjects', USER_ID),
-				).rejects.toThrow(NotFoundError);
 			});
 		});
 
@@ -1471,10 +1473,39 @@ describe('ExecutionLimitsService', () => {
 			expect(await scopePolicy()).toEqual([]);
 		});
 
+		it('returns the id and name of the policy it assigns', async () => {
+			const policyId = await insertPolicy({ name: 'Standard' });
+
+			expect(await assignmentService.assignPolicyToScope(policyId, 'newProjects', USER_ID)).toEqual(
+				{ id: policyId, name: 'Standard' },
+			);
+		});
+
 		it('rejects a policy that does not exist', async () => {
 			await expect(
 				assignmentService.assignPolicyToScope(UNKNOWN_POLICY_ID, 'newProjects', USER_ID),
 			).rejects.toThrow(NotFoundError);
+		});
+
+		it('rejects the project-specific limits of a project and keeps the scope policy', async () => {
+			const project = await createTeamProject();
+			const own = await setProjectSpecific(project.id, { periodUnit: 'month', maxExecutions: 10 });
+
+			await expect(
+				assignmentService.assignPolicyToScope(own, 'newProjects', USER_ID),
+			).rejects.toThrow(BadRequestError);
+			expect(await scopePolicy()).toEqual([]);
+		});
+
+		it('reads the id and name of the scope policy, and null when the scope has none', async () => {
+			const policyId = await insertPolicy({ name: 'Standard' });
+
+			expect(await assignmentService.getScopePolicy('newProjects')).toBeNull();
+			await assignmentService.assignPolicyToScope(policyId, 'newProjects', USER_ID);
+			expect(await assignmentService.getScopePolicy('newProjects')).toEqual({
+				id: policyId,
+				name: 'Standard',
+			});
 		});
 
 		it('leaves the projects that already have the policy as they are', async () => {
