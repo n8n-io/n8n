@@ -1,40 +1,39 @@
 <script setup lang="ts">
-import type { InstanceAiNodeVersionChange } from '@n8n/api-types';
+import type { InstanceAiNodeVersionChange, InstanceAiNodeVersionOutcome } from '@n8n/api-types';
 import { N8nCard, N8nIcon, N8nText } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { computed } from 'vue';
 
-type Outcome = InstanceAiNodeVersionChange['outcomes'][number];
+type Kind = InstanceAiNodeVersionOutcome['kind'];
 
 const props = defineProps<{ changes: InstanceAiNodeVersionChange[] }>();
 
 const i18n = useI18n();
 
 // The order and the wording of the node version change banner.
-const BUCKETS: Array<{ kind: Outcome['kind']; summaryKey: BaseTextKey; testId: string }> = [
-	{
-		kind: 'setAside',
+const KINDS: Kind[] = ['setAside', 'changedDefault', 'mapped'];
+const BUCKETS = {
+	setAside: {
 		summaryKey: 'nodeSettings.versionChange.setAside.summary',
 		testId: 'assistant-node-version-set-aside',
 	},
-	{
-		kind: 'changedDefault',
+	changedDefault: {
 		summaryKey: 'nodeSettings.versionChange.changedDefaults.summary',
 		testId: 'assistant-node-version-defaults',
 	},
-	{
-		kind: 'mapped',
+	mapped: {
 		summaryKey: 'nodeSettings.versionChange.mapped.summary',
 		testId: 'assistant-node-version-mapped',
 	},
-];
+} satisfies Record<Kind, { summaryKey: BaseTextKey; testId: string }>;
 
 const entries = computed(() =>
 	props.changes.map((change) => ({
 		...change,
-		buckets: BUCKETS.map((bucket) => ({
-			...bucket,
-			rows: change.outcomes.filter((outcome) => outcome.kind === bucket.kind),
+		buckets: KINDS.map((kind) => ({
+			kind,
+			...BUCKETS[kind],
+			rows: change.outcomes.filter((outcome) => outcome.kind === kind),
 		})).filter((bucket) => bucket.rows.length > 0),
 	})),
 );
@@ -84,14 +83,9 @@ function formatValue(value: string | boolean) {
 						<!-- N8nBadge does not wrap its text, and a value can have 120 characters. -->
 						<span :class="$style.chip">{{ formatValue(row.oldValue) }}</span>
 						<template v-if="row.newValue !== undefined">
-							<!-- N8nIcon hides its root from assistive technology, so the wrapper has the label. -->
-							<span
-								role="img"
-								:aria-label="i18n.baseText('nodeSettings.versionChange.changedTo')"
-								:class="$style.arrow"
+							<span role="img" :aria-label="i18n.baseText('nodeSettings.versionChange.changedTo')"
+								>→</span
 							>
-								<N8nIcon icon="arrow-right" size="small" />
-							</span>
 							<span :class="$style.chip">{{ formatValue(row.newValue) }}</span>
 						</template>
 					</li>
@@ -119,8 +113,8 @@ function formatValue(value: string | boolean) {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--3xs);
-	min-width: 0;
 	line-height: var(--line-height--md);
+	overflow-wrap: anywhere;
 }
 
 .header {
@@ -166,11 +160,6 @@ function formatValue(value: string | boolean) {
 	flex-wrap: wrap;
 	align-items: center;
 	gap: var(--spacing--2xs);
-	overflow-wrap: anywhere;
-}
-
-.arrow {
-	display: inline-flex;
 }
 
 .chip {
@@ -179,6 +168,5 @@ function formatValue(value: string | boolean) {
 	border-radius: var(--radius);
 	font-family: var(--font-family--monospace);
 	font-size: var(--font-size--2xs);
-	overflow-wrap: anywhere;
 }
 </style>

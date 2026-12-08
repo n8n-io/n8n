@@ -415,7 +415,7 @@ describe('AssistantToolFooter', () => {
 		]);
 
 		const row = within(getByTestId('assistant-node-version-mapped')).getByRole('listitem');
-		expect(row).toHaveTextContent('AOnOff');
+		expect(row).toHaveTextContent('AOn→Off');
 		expect(within(row).getByRole('img', { name: 'changed to' })).toBeInTheDocument();
 	});
 
