@@ -144,9 +144,10 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 	 */
 	generateConfigTags() {
 		const { frontendDsn, environment, deploymentName } = this.globalConfig.sentry;
-		const isReleaseExpired = N8N_RELEASE_DATE.getTime() + SIX_WEEKS_IN_MS <= Date.now();
+		const releaseExpiresAt = N8N_RELEASE_DATE.getTime() + SIX_WEEKS_IN_MS;
+		const isReleaseExpired = releaseExpiresAt <= Date.now();
 		const frontendSentryConfig = JSON.stringify({
-			...(isReleaseExpired ? {} : { dsn: frontendDsn }),
+			...(isReleaseExpired ? {} : { dsn: frontendDsn, releaseExpiresAt }),
 			environment: environment || 'development',
 			serverName: deploymentName || undefined,
 			release: `n8n@${N8N_VERSION}`,

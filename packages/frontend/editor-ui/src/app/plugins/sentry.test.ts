@@ -1,6 +1,11 @@
 import type { App } from 'vue';
 import * as Sentry from '@sentry/vue';
-import { beforeBreadcrumb, beforeSend, SentryPlugin } from '@/app/plugins/sentry';
+import {
+	beforeBreadcrumb,
+	beforeSend,
+	SentryPlugin,
+	shouldReportError,
+} from '@/app/plugins/sentry';
 import { AxiosError } from 'axios';
 import { NO_NETWORK_ERROR_CODE, ResponseError } from '@n8n/rest-api-client';
 import { getAndParseConfigFromMetaTag } from '@n8n/stores/metaTagConfig';
@@ -30,6 +35,12 @@ describe('SentryPlugin.install', () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.mocked(getAndParseConfigFromMetaTag).mockReturnValue(null);
+		SentryPlugin.install?.(app);
 	});
 
 	it('should not initialize Sentry when DSN is missing', () => {
@@ -66,6 +77,7 @@ describe('SentryPlugin.install', () => {
 				dsn: 'https://key@sentry.example.com/123',
 				release: 'n8n@2.0.0',
 				environment: 'production',
+				attachProps: false,
 				sendDefaultPii: false,
 				maxValueLength: 500,
 				maxBreadcrumbs: 30,
@@ -113,6 +125,88 @@ describe('SentryPlugin.install', () => {
 		expect(Sentry.init).toHaveBeenCalledTimes(1);
 		expect(Sentry.setTag).not.toHaveBeenCalled();
 		expect(Sentry.setUser).not.toHaveBeenCalled();
+	});
+
+	it.each([0, 1_000])(
+		'should not initialize Sentry when releaseExpiresAt is at or past now (+%i ms)',
+		(offsetMs) => {
+			vi.useFakeTimers();
+			const now = Date.parse('2026-12-08T00:00:00Z');
+			vi.setSystemTime(now);
+			vi.mocked(getAndParseConfigFromMetaTag).mockReturnValue({
+				dsn: 'https://key@sentry.example.com/123',
+				release: 'n8n@2.0.0',
+				environment: 'production',
+				releaseExpiresAt: now - offsetMs,
+			});
+
+			SentryPlugin.install?.(app);
+
+			expect(Sentry.init).not.toHaveBeenCalled();
+		},
+	);
+
+	it('should ignore non-numeric releaseExpiresAt values in meta tag config', () => {
+		vi.mocked(getAndParseConfigFromMetaTag).mockReturnValue({
+			dsn: 'https://key@sentry.example.com/123',
+			release: 'n8n@2.0.0',
+			environment: 'production',
+			releaseExpiresAt: null,
+		});
+
+		SentryPlugin.install?.(app);
+
+		expect(Sentry.init).toHaveBeenCalledTimes(1);
+	});
+
+	it('should disable error reporting once an active release passes releaseExpiresAt', () => {
+		vi.useFakeTimers();
+		const now = Date.parse('2026-12-08T00:00:00Z');
+		const releaseExpiresAt = now + 10_000;
+		vi.setSystemTime(now);
+		vi.mocked(getAndParseConfigFromMetaTag).mockReturnValue({
+			dsn: 'https://key@sentry.example.com/123',
+			release: 'n8n@2.0.0',
+			environment: 'production',
+			releaseExpiresAt,
+		});
+
+		SentryPlugin.install?.(app);
+
+		expect(Sentry.init).toHaveBeenCalledTimes(1);
+		const error = new Error('Unexpected failure');
+		expect(shouldReportError(error)).toBe(true);
+		expect(beforeSend(createErrorEvent({ message: 'Valid message' }), {})).toEqual({
+			message: 'Valid message',
+		});
+
+		vi.setSystemTime(releaseExpiresAt);
+
+		expect(shouldReportError(error)).toBe(false);
+		expect(beforeSend(createErrorEvent({ message: 'Valid message' }), {})).toBeNull();
+		expect(beforeSend(createErrorEvent(), { originalException: error })).toBeNull();
+	});
+});
+
+describe('shouldReportError', () => {
+	it.each([
+		['401 ResponseError', new ResponseError('Unauthorized', { httpStatusCode: 401 })],
+		['404 ResponseError', new ResponseError('Not Found', { httpStatusCode: 404 })],
+		[
+			'offline ResponseError',
+			new ResponseError('Network unavailable', { httpStatusCode: NO_NETWORK_ERROR_CODE }),
+		],
+		['AxiosError', new AxiosError('Network Error')],
+		['ResizeObserver error', new Error('ResizeObserver loop limit exceeded')],
+	])('returns false for %s', (_, error) => {
+		expect(shouldReportError(error)).toBe(false);
+	});
+
+	it.each([
+		['500 ResponseError', new ResponseError('Internal Server Error', { httpStatusCode: 500 })],
+		['unexpected Error', new Error('Unexpected render failure')],
+	])('returns true for %s', (_, error) => {
+		expect(shouldReportError(error)).toBe(true);
 	});
 });
 
@@ -192,6 +286,65 @@ describe('beforeBreadcrumb', () => {
 		expect(result.data).toEqual({
 			apiKey: '[REDACTED]',
 			safeCount: 3,
+		});
+	});
+
+	it('should format logged Error objects and non-Error values in console data.arguments as redacted strings', () => {
+		const loggedError = new TypeError('Auth failed for jane@example.com');
+		const emptyError = new Error();
+		const hugeObject = { apiKey: 'raw-secret', nested: { secret: 'hidden' } };
+		const callback = () => 'secret';
+		const breadcrumb: Sentry.Breadcrumb = {
+			category: 'console',
+			message: '[ai-builder]',
+			data: {
+				logger: 'console',
+				arguments: [
+					loggedError,
+					emptyError,
+					'Token sk-ant-api03-aaaaaaaaaaaaaaaa',
+					hugeObject,
+					['nested-secret'],
+					callback,
+					42,
+					null,
+					undefined,
+					true,
+				],
+			},
+		};
+
+		const result = beforeBreadcrumb(breadcrumb);
+
+		expect(result.data).toEqual({
+			logger: 'console',
+			arguments: [
+				'TypeError: Auth failed for [REDACTED]',
+				'Error',
+				'[REDACTED]',
+				'[object Object]',
+				'[object Array]',
+				'[object Function]',
+				'42',
+				'null',
+				'undefined',
+				'true',
+			],
+		});
+		// Idempotent when beforeSend scrubs event.breadcrumbs again
+		expect(beforeBreadcrumb(result)).toEqual(result);
+	});
+
+	it('should redact non-array data.arguments as a string', () => {
+		const breadcrumb: Sentry.Breadcrumb = {
+			category: 'console',
+			data: {
+				arguments: new Error('Failure for jane@example.com'),
+			},
+		};
+
+		expect(beforeBreadcrumb(breadcrumb).data).toEqual({
+			arguments: 'Error: Failure for [REDACTED]',
 		});
 	});
 });
@@ -448,10 +601,12 @@ describe('beforeSend', () => {
 			request: { url: 'https://app.n8n.cloud/workflow/1?token=secret' },
 			exception: { values: [{ type: 'Error' }] },
 		});
-		expect(beforeSend(urlOnlyEvent, { originalException: new Error('boom') })).toEqual({
+		const urlOnlyResult = beforeSend(urlOnlyEvent, { originalException: new Error('boom') });
+		expect(urlOnlyResult).toEqual({
 			request: { url: 'https://app.n8n.cloud/workflow/1?token=REDACTED' },
 			exception: { values: [{ type: 'Error' }] },
 		});
+		expect(urlOnlyResult?.request).not.toHaveProperty('data');
 
 		const headersOnlyEvent = createErrorEvent({
 			request: { headers: { Authorization: 'Bearer secret' } },
@@ -459,5 +614,109 @@ describe('beforeSend', () => {
 		expect(beforeSend(headersOnlyEvent, { originalException: new Error('boom') })).toEqual({
 			request: { headers: { Authorization: '[REDACTED]' } },
 		});
+	});
+
+	it('should scrub PII and secrets from event.tags while preserving non-string primitives', () => {
+		const event = createErrorEvent({
+			tags: {
+				source: 'ai-builder',
+				context: 'Failed for jane@example.com with sk-ant-api03-aaaaaaaaaaaaaaaa',
+				apiKey: 'plain-api-key',
+				retryCount: 2,
+				asyncLoadingError: true,
+			},
+		});
+
+		const result = beforeSend(event, { originalException: new Error('boom') });
+
+		expect(result?.tags).toEqual({
+			source: 'ai-builder',
+			context: 'Failed for [REDACTED] with [REDACTED]',
+			apiKey: '[REDACTED]',
+			retryCount: 2,
+			asyncLoadingError: true,
+		});
+	});
+
+	it('should scrub request data, strip request cookies, and redact query_string variants', () => {
+		const objectBodyEvent = createErrorEvent({
+			request: {
+				url: 'https://app.n8n.cloud/rest/workflows',
+				query_string: 'token=secret-token&email=jane@example.com',
+				cookies: { 'n8n-auth': 'jwt-cookie-value' },
+				data: {
+					password: 'my-password',
+					owner: 'jane@example.com',
+					safeFlag: true,
+				},
+			},
+		});
+
+		const objectBodyResult = beforeSend(objectBodyEvent, {
+			originalException: new Error('boom'),
+		});
+
+		expect(objectBodyResult?.request).toEqual({
+			url: 'https://app.n8n.cloud/rest/workflows',
+			query_string: 'token=REDACTED&email=REDACTED',
+			data: {
+				password: '[REDACTED]',
+				owner: '[REDACTED]',
+				safeFlag: true,
+			},
+		});
+		expect(objectBodyResult?.request).not.toHaveProperty('cookies');
+
+		const leadingQuestionMarkEvent = createErrorEvent({
+			request: {
+				query_string: '?code=oauth-secret&state=opaque',
+				data: 'Bearer sk-ant-api03-aaaaaaaaaaaaaaaa for jane@example.com',
+			},
+		});
+		expect(
+			beforeSend(leadingQuestionMarkEvent, { originalException: new Error('boom') })?.request,
+		).toEqual({
+			query_string: '?code=REDACTED&state=REDACTED',
+			data: '[REDACTED] for [REDACTED]',
+		});
+
+		const emptyQueryEvent = createErrorEvent({
+			request: { query_string: '' },
+		});
+		expect(beforeSend(emptyQueryEvent, { originalException: new Error('boom') })?.request).toEqual({
+			query_string: '',
+		});
+
+		const tupleQueryEvent = createErrorEvent({
+			request: {
+				query_string: [
+					['token', 'secret-token'],
+					['email', 'jane@example.com'],
+				],
+			},
+		});
+		expect(beforeSend(tupleQueryEvent, { originalException: new Error('boom') })?.request).toEqual({
+			query_string: [
+				['token', '[REDACTED]'],
+				['email', '[REDACTED]'],
+			],
+		});
+
+		const recordQueryEvent = createErrorEvent({
+			request: {
+				query_string: {
+					token: 'secret-token',
+					email: 'jane@example.com',
+				},
+			},
+		});
+		expect(beforeSend(recordQueryEvent, { originalException: new Error('boom') })?.request).toEqual(
+			{
+				query_string: {
+					token: '[REDACTED]',
+					email: '[REDACTED]',
+				},
+			},
+		);
 	});
 });

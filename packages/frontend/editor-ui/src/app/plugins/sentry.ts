@@ -8,6 +8,7 @@ import { SUPPORTED_PII_CATEGORIES } from '@n8n/utils/redaction/pii-patterns';
 import { DEFAULT_PLACEHOLDER, redactDeep, redactText } from '@n8n/utils/redaction/redact-text';
 import type { RedactionOptions } from '@n8n/utils/redaction/redact-text';
 import { ALWAYS_SENSITIVE_HEADERS } from '@n8n/utils/redaction/sensitive-headers';
+import { isSensitiveKey } from '@n8n/utils/redaction/sensitive-key';
 
 const SENTRY_MAX_VALUE_LENGTH = 500;
 const SENTRY_MAX_BREADCRUMBS = 30;
@@ -55,7 +56,16 @@ type SentryConfig = {
 	environment?: string;
 	serverName?: string;
 	release?: string;
+	releaseExpiresAt?: number;
 };
+
+type SentryQueryParams = NonNullable<NonNullable<Sentry.ErrorEvent['request']>['query_string']>;
+
+let activeReleaseExpiresAt: number | undefined;
+
+function isReleaseExpired(releaseExpiresAt: number | undefined): boolean {
+	return typeof releaseExpiresAt === 'number' && Date.now() >= releaseExpiresAt;
+}
 
 function isNonReportableResponseError(error: unknown): boolean {
 	if (!(error instanceof ResponseError)) {
@@ -93,6 +103,14 @@ function isIgnoredError(error: unknown): boolean {
 	});
 }
 
+export function shouldReportError(error: unknown): boolean {
+	if (isReleaseExpired(activeReleaseExpiresAt)) {
+		return false;
+	}
+
+	return !isNonReportableResponseError(error) && !isIgnoredError(error);
+}
+
 function redactUrl(url: string): string {
 	if (url.startsWith('/')) {
 		const prefix = url.startsWith('//') ? 'https:' : RELATIVE_URL_ORIGIN;
@@ -109,6 +127,40 @@ function redactRecord(record: Record<string, unknown>): Record<string, unknown> 
 	return isRecord(redacted) ? redacted : {};
 }
 
+function formatBreadcrumbArgument(arg: unknown): string {
+	if (arg instanceof Error) {
+		const formatted = arg.message ? `${arg.name}: ${arg.message}` : arg.name;
+		return redactText(formatted, REDACTION_OPTIONS).text;
+	}
+
+	if ((arg !== null && typeof arg === 'object') || typeof arg === 'function') {
+		return Object.prototype.toString.call(arg);
+	}
+
+	return redactText(String(arg), REDACTION_OPTIONS).text;
+}
+
+function redactQueryString(queryString: SentryQueryParams): SentryQueryParams {
+	if (typeof queryString === 'string') {
+		const hasLeadingQuestionMark = queryString.startsWith('?');
+		const params = new URLSearchParams(queryString);
+		const redacted = [...params.keys()]
+			.map((key) => `${encodeURIComponent(key)}=REDACTED`)
+			.join('&');
+		return hasLeadingQuestionMark ? `?${redacted}` : redacted;
+	}
+
+	if (Array.isArray(queryString)) {
+		return queryString.map(([key]): [string, string] => [key, DEFAULT_PLACEHOLDER]);
+	}
+
+	const redactedParams: Record<string, string> = {};
+	for (const key of Object.keys(queryString)) {
+		redactedParams[key] = DEFAULT_PLACEHOLDER;
+	}
+	return redactedParams;
+}
+
 export function beforeBreadcrumb(breadcrumb: Sentry.Breadcrumb): Sentry.Breadcrumb {
 	const scrubbed: Sentry.Breadcrumb = { ...breadcrumb };
 
@@ -116,10 +168,17 @@ export function beforeBreadcrumb(breadcrumb: Sentry.Breadcrumb): Sentry.Breadcru
 		scrubbed.message = redactText(scrubbed.message, REDACTION_OPTIONS).text;
 	}
 
-	if (scrubbed.data) {
-		const redactedData = redactRecord(scrubbed.data);
+	const data = breadcrumb.data;
+	if (data) {
+		const { arguments: rawArguments, ...restData } = data;
+		const redactedData = redactRecord(restData);
+		if ('arguments' in data) {
+			redactedData.arguments = Array.isArray(rawArguments)
+				? rawArguments.map(formatBreadcrumbArgument)
+				: formatBreadcrumbArgument(rawArguments);
+		}
 		for (const key of BREADCRUMB_URL_KEYS) {
-			const rawValue = breadcrumb.data[key];
+			const rawValue = data[key];
 			if (typeof rawValue === 'string') {
 				redactedData[key] = redactUrl(rawValue);
 			}
@@ -150,10 +209,31 @@ function scrubEvent(event: Sentry.ErrorEvent): Sentry.ErrorEvent {
 			}
 			event.request.headers = redactedHeaders;
 		}
+		if (event.request.query_string !== undefined) {
+			event.request.query_string = redactQueryString(event.request.query_string);
+		}
+		delete event.request.cookies;
+		if (event.request.data !== undefined) {
+			event.request.data = redactDeep(event.request.data, REDACTION_OPTIONS).value;
+		}
 	}
 
 	if (event.breadcrumbs) {
 		event.breadcrumbs = event.breadcrumbs.map(beforeBreadcrumb);
+	}
+
+	if (event.tags) {
+		const redactedTags: NonNullable<Sentry.ErrorEvent['tags']> = {};
+		for (const [key, value] of Object.entries(event.tags)) {
+			if (isSensitiveKey(key)) {
+				redactedTags[key] = DEFAULT_PLACEHOLDER;
+			} else if (typeof value === 'string') {
+				redactedTags[key] = redactText(value, REDACTION_OPTIONS).text;
+			} else {
+				redactedTags[key] = value;
+			}
+		}
+		event.tags = redactedTags;
 	}
 
 	if (event.extra) {
@@ -175,11 +255,15 @@ export function beforeSend(
 	event: Sentry.ErrorEvent,
 	{ originalException }: Sentry.EventHint = {},
 ): Sentry.ErrorEvent | null {
+	if (isReleaseExpired(activeReleaseExpiresAt)) {
+		return null;
+	}
+
 	if (!originalException) {
 		if (!event.message?.trim()) {
 			return null;
 		}
-	} else if (isNonReportableResponseError(originalException) || isIgnoredError(originalException)) {
+	} else if (!shouldReportError(originalException)) {
 		return null;
 	}
 
@@ -188,11 +272,13 @@ export function beforeSend(
 
 export const SentryPlugin: Plugin = {
 	install: (app) => {
+		activeReleaseExpiresAt = undefined;
 		const sentryConfig = getAndParseConfigFromMetaTag<SentryConfig>('sentry');
-		if (!sentryConfig?.dsn) {
+		if (!sentryConfig?.dsn || isReleaseExpired(sentryConfig.releaseExpiresAt)) {
 			return;
 		}
 
+		activeReleaseExpiresAt = sentryConfig.releaseExpiresAt;
 		const { dsn, release, environment, serverName } = sentryConfig;
 
 		Sentry.init({
@@ -200,6 +286,7 @@ export const SentryPlugin: Plugin = {
 			dsn,
 			release,
 			environment,
+			attachProps: false,
 			sendDefaultPii: false,
 			maxValueLength: SENTRY_MAX_VALUE_LENGTH,
 			maxBreadcrumbs: SENTRY_MAX_BREADCRUMBS,

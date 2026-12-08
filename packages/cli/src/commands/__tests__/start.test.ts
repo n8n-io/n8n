@@ -697,6 +697,7 @@ describe('Start - AuthRolesService initialization', () => {
 
 			expect(decodeSentryMetaTag(tags)).toEqual({
 				dsn: 'https://frontend@sentry.example.com/1',
+				releaseExpiresAt: N8N_RELEASE_DATE.getTime() + SIX_WEEKS_IN_MS,
 				environment: 'production',
 				serverName: 'cloud-acct-1',
 				release: `n8n@${N8N_VERSION}`,
@@ -717,6 +718,7 @@ describe('Start - AuthRolesService initialization', () => {
 
 			expect(decodeSentryMetaTag(tags)).toEqual({
 				dsn: 'https://frontend@sentry.example.com/1',
+				releaseExpiresAt: N8N_RELEASE_DATE.getTime() + SIX_WEEKS_IN_MS,
 				environment: 'development',
 				release: `n8n@${N8N_VERSION}`,
 			});
@@ -741,6 +743,7 @@ describe('Start - AuthRolesService initialization', () => {
 					release: `n8n@${N8N_VERSION}`,
 				});
 				expect(sentryConfig).not.toHaveProperty('dsn');
+				expect(sentryConfig).not.toHaveProperty('releaseExpiresAt');
 			},
 		);
 	});
