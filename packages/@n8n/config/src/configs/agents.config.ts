@@ -82,10 +82,11 @@ export class AgentsConfig {
 	tracingRecordOutputs: boolean = true;
 
 	/**
-	 * Whether n8n Assistant traces record inputs and outputs, such as prompts,
-	 * tool arguments and responses. Assistant traces can hold workflow and
-	 * execution data from the whole instance. When enabled, the input and output
-	 * settings for agent tracing still apply.
+	 * Whether OpenTelemetry traces of n8n Assistant turns include prompts,
+	 * responses, and tool inputs and outputs. These can hold workflow and
+	 * execution data from the whole instance. When enabled,
+	 * `N8N_AGENTS_TRACING_RECORD_INPUTS` and `N8N_AGENTS_TRACING_RECORD_OUTPUTS`
+	 * still decide which of them n8n records.
 	 */
 	@Env('N8N_AGENTS_TRACING_RECORD_ASSISTANT')
 	tracingRecordAssistant: boolean = false;
