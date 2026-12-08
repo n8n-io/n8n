@@ -396,6 +396,10 @@ export {
 	WorkflowPublishForbiddenErrorPublicDto,
 	workflowPublishForbiddenErrorPublicSchema,
 } from './workflows/workflow-publish-forbidden-error-public.dto';
+export {
+	WorkflowPublicationStatusPublicDto,
+	workflowPublicationStatusPublicSchema,
+} from './workflows/workflow-publication-status-public.dto';
 
 export { CreateOrUpdateTagRequestDto } from './tag/create-or-update-tag-request.dto';
 export { RetrieveTagQueryDto } from './tag/retrieve-tag-query.dto';

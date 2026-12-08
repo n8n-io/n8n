@@ -1,0 +1,51 @@
+import '../../openapi-extend';
+
+import { z } from 'zod';
+
+import { Z } from '../../zod-class';
+
+const publicationStatusPublicSchema = z
+	.enum(['in_progress', 'published', 'partial', 'failed', 'not_published'])
+	.openapi({
+		description:
+			'`in_progress`: n8n is registering the triggers. `published`: all triggers are active. ' +
+			'`partial`: some triggers failed. `failed`: no trigger is active. ' +
+			'`not_published`: no version is live.',
+	});
+
+const triggerPublicationStatusPublicSchema = z.object({
+	nodeId: z.string().openapi({
+		description: 'ID of the trigger node.',
+	}),
+	status: z.enum(['activated', 'failed']).openapi({
+		description:
+			'`activated`: the trigger is active. `failed`: n8n could not activate the trigger.',
+	}),
+	errorMessage: z.string().nullable().openapi({
+		description: 'Why the trigger failed. `null` when the trigger is active.',
+	}),
+});
+
+export const workflowPublicationStatusPublicSchema = z.object({
+	status: publicationStatusPublicSchema,
+	versionId: z.string().nullable().openapi({
+		description: 'ID of the version in the latest publication request.',
+	}),
+	liveVersionId: z.string().nullable().openapi({
+		description: 'ID of the version whose triggers are active. `null` when no trigger is active.',
+	}),
+	pendingVersionId: z.string().nullable().openapi({
+		description:
+			'ID of the version that n8n is publishing now. `null` unless `status` is `in_progress`.',
+	}),
+	errorMessage: z.string().nullable().openapi({
+		description: 'Why the publication failed or is partial. `null` otherwise.',
+	}),
+	triggers: z.array(triggerPublicationStatusPublicSchema).openapi({
+		description: 'The status of each trigger in the workflow.',
+	}),
+});
+
+export class WorkflowPublicationStatusPublicDto extends Z.class(
+	workflowPublicationStatusPublicSchema.shape,
+) {}

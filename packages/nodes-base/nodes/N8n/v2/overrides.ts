@@ -155,6 +155,7 @@ export const overrides = {
 	getVariables: { exclude: 'Not reviewed yet' },
 	getWorkflowDependencies: { exclude: 'Not reviewed yet' },
 	getWorkflowHistory: { exclude: 'Not reviewed yet' },
+	getWorkflowPublicationStatus: { exclude: 'Not reviewed yet' },
 	getWorkflowTags: { exclude: 'Not reviewed yet' },
 	getWorkflows: { default: true },
 	importPackage: { exclude: 'Not reviewed yet' },
