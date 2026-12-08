@@ -249,16 +249,33 @@ try {
 	// cdxgen inventories only that level for the release SBOM.
 	echo(chalk.yellow('INFO: Adding musl bindings for @napi-rs/canvas and @napi-rs/image...'));
 	// pnpm-lock.yaml holds two documents: pnpm's own install, then the workspace.
-	const lockfilePackages = Object.assign(
-		{},
-		...YAML.parseAllDocuments(
-			await fs.readFile(path.join(config.rootDir, 'pnpm-lock.yaml'), 'utf8'),
-		).map((doc) => doc.toJS()?.packages),
-	);
+	const lockfileDocuments = YAML.parseAllDocuments(
+		await fs.readFile(path.join(config.rootDir, 'pnpm-lock.yaml'), 'utf8'),
+	).map((doc) => doc.toJS());
+	const lockfilePackages = Object.assign({}, ...lockfileDocuments.map((doc) => doc?.packages));
 	const virtualStoreDir = path.join(config.compiledAppDir, 'node_modules/.pnpm');
 	const bindingTarballDir = await fs.mkdtemp(path.join(os.tmpdir(), 'n8n-napi-bindings-'));
-	/** Adds the Linux bindings of `wrapper` for both image architectures. */
-	const addLinuxBindings = async (wrapper, bindingName) => {
+	/**
+	 * Adds `name@version` to the top-level node_modules of the closure. The tarball must
+	 * match the integrity that pnpm-lock.yaml records for that version.
+	 */
+	const addPackage = async (name, version) => {
+		const expected = lockfilePackages[`${name}@${version}`]?.resolution?.integrity;
+		if (!expected) throw new Error(`pnpm-lock.yaml has no integrity for ${name}@${version}`);
+
+		const [{ filename, integrity }] = JSON.parse(
+			(await $`npm pack ${name}@${version} --pack-destination ${bindingTarballDir} --json`).stdout,
+		);
+		if (integrity !== expected) {
+			throw new Error(`${name}@${version} does not match the pnpm-lock.yaml integrity`);
+		}
+		const packageDir = path.join(config.compiledAppDir, 'node_modules', name);
+		await fs.ensureDir(packageDir);
+		await $`tar -xzf ${path.join(bindingTarballDir, filename)} -C ${packageDir} --strip-components=1`;
+		return packageDir;
+	};
+	/** Finds the directory of `wrapper` in the virtual store of the closure. */
+	const wrapperDirInStore = async (wrapper) => {
 		const entries = (await fs.readdir(virtualStoreDir)).filter((e) =>
 			e.startsWith(`${wrapper.replace('/', '+')}@`),
 		);
@@ -266,27 +283,18 @@ try {
 		if (entries.length !== 1) {
 			throw new Error(`Expected one ${wrapper} in the closure, found ${entries.length}`);
 		}
+		return path.join(virtualStoreDir, entries[0], 'node_modules', wrapper);
+	};
+	/** Adds the Linux bindings of `wrapper` for both image architectures. */
+	const addLinuxBindings = async (wrapper, bindingName, wrapperDir) => {
 		const { optionalDependencies } = await fs.readJson(
-			path.join(virtualStoreDir, entries[0], 'node_modules', wrapper, 'package.json'),
+			path.join(wrapperDir ?? (await wrapperDirInStore(wrapper)), 'package.json'),
 		);
 		for (const arch of ['x64', 'arm64']) {
 			const binding = bindingName(arch);
 			const version = optionalDependencies[binding];
 			if (!version) throw new Error(`${wrapper} does not list ${binding}`);
-
-			const expected = lockfilePackages[`${binding}@${version}`]?.resolution?.integrity;
-			if (!expected) throw new Error(`pnpm-lock.yaml has no integrity for ${binding}@${version}`);
-
-			const [{ filename, integrity }] = JSON.parse(
-				(await $`npm pack ${binding}@${version} --pack-destination ${bindingTarballDir} --json`)
-					.stdout,
-			);
-			if (integrity !== expected) {
-				throw new Error(`${binding}@${version} does not match the pnpm-lock.yaml integrity`);
-			}
-			const bindingDir = path.join(config.compiledAppDir, 'node_modules', binding);
-			await fs.ensureDir(bindingDir);
-			await $`tar -xzf ${path.join(bindingTarballDir, filename)} -C ${bindingDir} --strip-components=1`;
+			await addPackage(binding, version);
 		}
 	};
 	for (const name of ['canvas', 'image']) {
@@ -297,8 +305,16 @@ try {
 	// The AI Gym has the same shape: its native addon is an optional dependency for each
 	// platform. One Linux addon runs on glibc and on musl. Without the addon, an instance
 	// with `N8N_AGENTS_SIMULATION_BACKEND=gym` cannot simulate tools in agent test chats.
-	echo(chalk.yellow('INFO: Adding Linux addons for @n8n/ai-gym...'));
-	await addLinuxBindings('@n8n/ai-gym', (arch) => `@n8n/ai-gym-linux-${arch}`);
+	// The Gym itself is an optional dependency of n8n too: its `os` and `cpu` fields make
+	// npm reject it on other platforms. So `--no-optional` drops it, and it is added here.
+	echo(chalk.yellow('INFO: Adding @n8n/ai-gym and its Linux addons...'));
+	const cliImporter = lockfileDocuments.find((doc) => doc?.importers?.['packages/cli'])?.importers[
+		'packages/cli'
+	];
+	const aiGymVersion = cliImporter?.optionalDependencies?.['@n8n/ai-gym']?.version;
+	if (!aiGymVersion) throw new Error('pnpm-lock.yaml has no optional @n8n/ai-gym for packages/cli');
+	const aiGymDir = await addPackage('@n8n/ai-gym', aiGymVersion);
+	await addLinuxBindings('@n8n/ai-gym', (arch) => `@n8n/ai-gym-linux-${arch}`, aiGymDir);
 	await fs.remove(bindingTarballDir);
 	echo(chalk.green('✅ AI Gym addons added'));
 

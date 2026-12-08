@@ -5213,9 +5213,6 @@ importers:
       '@n8n/agents':
         specifier: workspace:*
         version: link:../@n8n/agents
-      '@n8n/ai-gym':
-        specifier: 'catalog:'
-        version: 0.2.0
       '@n8n/ai-node-sdk':
         specifier: workspace:*
         version: link:../@n8n/ai-node-sdk
@@ -5850,6 +5847,10 @@ importers:
       vitest-mock-extended:
         specifier: 'catalog:'
         version: 3.1.0(@typescript/typescript6@6.0.2)(vitest@5.0.1)
+    optionalDependencies:
+      '@n8n/ai-gym':
+        specifier: 'catalog:'
+        version: 0.2.0
 
   packages/core:
     dependencies:
@@ -33422,6 +33423,7 @@ snapshots:
       '@n8n/ai-gym-linux-x64': 0.2.0
       '@n8n/ai-gym-win32-arm64': 0.2.0
       '@n8n/ai-gym-win32-x64': 0.2.0
+    optional: true
 
   '@n8n/sandbox-client@1.5.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)':
     dependencies:
