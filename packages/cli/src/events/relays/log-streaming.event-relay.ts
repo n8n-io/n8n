@@ -261,6 +261,15 @@ export class LogStreamingEventRelay extends EventRelay {
 			'mcp-oauth-completed': (event) => this.mcpOauthCompleted(event),
 			'mcp-tool-called': (event) => this.mcpToolCalled(event),
 			'mcp-access-updated': (event) => this.mcpAccessUpdated(event),
+			'assistant-admin-settings-saved': (event) => this.assistantSettingsUpdated(event),
+			'assistant-approval-mode-updated': (event) => this.assistantPreferencesUpdated(event),
+			'assistant-approval-decided': (event) => this.assistantApprovalDecided(event),
+			'assistant-thread-created': (event) => this.assistantThreadCreated(event),
+			'assistant-thread-deleted': (event) => this.assistantThreadDeleted(event),
+			'assistant-message-sent': (event) => this.assistantMessageSent(event),
+			'assistant-mcp-connection-created': (event) => this.assistantMcpConnectionCreated(event),
+			'assistant-mcp-connection-deleted': (event) => this.assistantMcpConnectionDeleted(event),
+			'assistant-mcp-connection-updated': (event) => this.assistantMcpConnectionUpdated(event),
 			'instance-report-delivered': () => this.instanceReportDelivered(),
 			'instance-report-failed': () => this.instanceReportFailed(),
 		});
@@ -2380,6 +2389,111 @@ export class LogStreamingEventRelay extends EventRelay {
 	private mcpAccessUpdated({ user, ...rest }: RelayEventMap['mcp-access-updated']) {
 		void this.eventBus.sendMcpEvent({
 			eventName: 'n8n.audit.mcp.access.updated',
+			payload: { ...user, ...rest },
+		});
+	}
+
+	// #endregion
+
+	// #region Assistant
+
+	@Redactable()
+	private assistantSettingsUpdated({
+		user,
+		settingsChanged,
+		connectionsUpdated,
+	}: RelayEventMap['assistant-admin-settings-saved']) {
+		void this.eventBus.sendAuditEvent({
+			eventName: 'n8n.audit.assistant.settings.updated',
+			payload: { ...user, settingsChanged, connectionsUpdated },
+		});
+	}
+
+	@Redactable()
+	private assistantPreferencesUpdated({
+		user,
+		from,
+		to,
+	}: RelayEventMap['assistant-approval-mode-updated']) {
+		void this.eventBus.sendAuditEvent({
+			eventName: 'n8n.audit.assistant.preferences.updated',
+			payload: { ...user, settingsChanged: { approvalMode: { from, to } } },
+		});
+	}
+
+	@Redactable()
+	private assistantApprovalDecided({
+		user,
+		approved,
+		...rest
+	}: RelayEventMap['assistant-approval-decided']) {
+		void this.eventBus.sendAuditEvent({
+			eventName: approved
+				? 'n8n.audit.assistant.approval.granted'
+				: 'n8n.audit.assistant.approval.denied',
+			payload: { ...user, ...rest },
+		});
+	}
+
+	@Redactable()
+	private assistantThreadCreated({ user, ...rest }: RelayEventMap['assistant-thread-created']) {
+		void this.eventBus.sendAuditEvent({
+			eventName: 'n8n.audit.assistant.thread.created',
+			payload: { ...user, ...rest },
+		});
+	}
+
+	@Redactable()
+	private assistantThreadDeleted({ user, ...rest }: RelayEventMap['assistant-thread-deleted']) {
+		void this.eventBus.sendAuditEvent({
+			eventName: 'n8n.audit.assistant.thread.deleted',
+			payload: { ...user, ...rest },
+		});
+	}
+
+	@Redactable()
+	private assistantMessageSent({
+		user,
+		threadId,
+		runId,
+		projectId,
+	}: RelayEventMap['assistant-message-sent']) {
+		// Named fields only, so the message text can never reach the audit log.
+		void this.eventBus.sendAuditEvent({
+			eventName: 'n8n.audit.assistant.message.sent',
+			payload: { ...user, threadId, runId, projectId },
+		});
+	}
+
+	@Redactable()
+	private assistantMcpConnectionCreated({
+		user,
+		...rest
+	}: RelayEventMap['assistant-mcp-connection-created']) {
+		void this.eventBus.sendAuditEvent({
+			eventName: 'n8n.audit.assistant.mcp-connection.created',
+			payload: { ...user, ...rest },
+		});
+	}
+
+	@Redactable()
+	private assistantMcpConnectionDeleted({
+		user,
+		...rest
+	}: RelayEventMap['assistant-mcp-connection-deleted']) {
+		void this.eventBus.sendAuditEvent({
+			eventName: 'n8n.audit.assistant.mcp-connection.deleted',
+			payload: { ...user, ...rest },
+		});
+	}
+
+	@Redactable()
+	private assistantMcpConnectionUpdated({
+		user,
+		...rest
+	}: RelayEventMap['assistant-mcp-connection-updated']) {
+		void this.eventBus.sendAuditEvent({
+			eventName: 'n8n.audit.assistant.mcp-connection.updated',
 			payload: { ...user, ...rest },
 		});
 	}
