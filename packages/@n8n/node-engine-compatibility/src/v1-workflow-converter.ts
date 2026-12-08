@@ -43,7 +43,7 @@ const UNSUPPORTED_EXECUTION_SETTINGS: Array<
  * trigger fired. With no name we take the sole trigger, and reject a workflow
  * with several, because guessing would run the wrong branch. The graph is
  * rooted at that trigger, so nodes it cannot reach are left out, except the
- * tools of the nodes it reaches.
+ * spawnable sub-nodes of the nodes it reaches.
  *
  * Branching is purely structural, so an edge records which output slot feeds
  * which input slot, nothing more. Branches leaving the same node are
@@ -67,12 +67,13 @@ const UNSUPPORTED_EXECUTION_SETTINGS: Array<
  * loops entered mid-body, and loops with more than one candidate entry are
  * all rejected.
  *
- * AI sub-nodes, such as the chat model or the tools of an AI Agent, connect to
+ * Sub-nodes, such as the chat model or the tools of an AI Agent, connect to
  * their root node over a connection other than `main`. The engine does not
  * know them: the config of the root node holds the tree of its sub-nodes. A
- * tool (`ai_tool`) can run as a step of its own, so it is also a graph node,
- * without edges. Every other sub-node runs inside its root node and is not in
- * the graph. A node that the trigger reaches over `main` cannot also be a
+ * Certain sub-nodes can run as spawned steps in the engine (e.g. `ai_tool`).
+ * These spawnable nodes are also in the node list of the graph but without
+ * edges. Every other sub-node runs inside its root node and is not in the
+ * graph. A node that the trigger reaches over `main` cannot also be a
  * sub-node.
  */
 export interface ConvertOptions {
@@ -199,7 +200,7 @@ export class V1WorkflowConverter {
 			return { id: node.id, name: node.name, type: 'batch', config: toBatchConfig(node) };
 		}
 
-		const config = toV1NodeStepConfig(node, subNodes.treeOf(node), { isSubNode: isTool });
+		const config = toV1NodeStepConfig(node, subNodes.treeOf(node));
 		const graphNode: GraphNode = { id: node.id, name: node.name, type: 'v1-node', config };
 		// Set only when true, so every other node serializes without the key.
 		if (isIdempotent?.(node) === true) graphNode.idempotent = true;
@@ -459,11 +460,7 @@ export class V1WorkflowConverter {
 	}
 }
 
-function toV1NodeStepConfig(
-	node: INode,
-	subNodes: SubNode[],
-	{ isSubNode }: { isSubNode: boolean },
-): V1NodeStepConfig {
+function toV1NodeStepConfig(node: INode, subNodes: SubNode[]): V1NodeStepConfig {
 	const config: V1NodeStepConfig = {
 		nodeType: node.type,
 		typeVersion: node.typeVersion,
@@ -474,7 +471,6 @@ function toV1NodeStepConfig(
 	if (node.alwaysOutputData === true) config.alwaysOutputData = true;
 	if (node.credentials !== undefined) config.credentials = node.credentials;
 	if (subNodes.length > 0) config.subNodes = subNodes;
-	if (isSubNode && node.onError !== undefined) config.onError = node.onError;
 	return config;
 }
 
@@ -573,7 +569,7 @@ class SubNodeTrees {
 				name: source.name,
 				connectionType: type,
 				connectionIndex: index,
-				config: toV1NodeStepConfig(source, this.readTree(source, path), { isSubNode: true }),
+				config: toV1NodeStepConfig(source, this.readTree(source, path)),
 			});
 		}
 
