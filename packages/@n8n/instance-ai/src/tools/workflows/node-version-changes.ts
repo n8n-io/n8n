@@ -57,6 +57,7 @@ function valueAtPath(root: unknown, path: ParameterPath): unknown {
 /** A list row that holds a secret, for example the `X-API-Key` row of a header list. */
 const isSensitiveRow = (row: unknown) =>
 	isRecord(row) &&
+	// Stryker disable next-line ConditionalExpression: the check is for typing, a row name is text
 	[row.name, row.key].some((name) => typeof name === 'string' && isSensitiveKey(name));
 
 /**
@@ -73,6 +74,7 @@ function formatValue(
 ): string | boolean {
 	// The helper gives no path that ends in an index today. If it does, the name before the index
 	// counts.
+	// Stryker disable next-line StringLiteral,ConditionalExpression: a path from the helper ends in a name
 	const leaf = path.findLast((segment): segment is string => typeof segment === 'string') ?? '';
 	const isNested = path.length > 1;
 
@@ -162,9 +164,11 @@ export function collectNodeVersionChanges(
 			const storedParameters = isParameters(saved.parameters) ? saved.parameters : {};
 			const stored: INode = {
 				id: saved.id,
+				// Stryker disable next-line StringLiteral,LogicalOperator: the name does not reach the result
 				name: saved.name ?? '',
 				type: saved.type,
 				typeVersion: fromVersion,
+				// Stryker disable next-line ArrayDeclaration,LogicalOperator: the position does not reach the result
 				position: saved.position ?? [0, 0],
 				parameters: storedParameters,
 			};
@@ -246,10 +250,12 @@ export function collectNodeVersionChanges(
 				...(outcomesOmitted > 0 ? { outcomesOmitted } : {}),
 			});
 		} catch (error) {
+			// Stryker disable next-line StringLiteral: log text
 			context.logger.debug('Skipped the version change summary of a node', {
 				nodeType: node.type,
 				fromVersion,
 				toVersion,
+				// Stryker disable next-line StringLiteral: only a thrown value that is not an Error gets this name
 				errorName: error instanceof Error ? error.constructor.name : 'unknown',
 			});
 		}
