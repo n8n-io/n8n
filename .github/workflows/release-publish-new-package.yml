@@ -10,7 +10,7 @@ on:
         type: string
 
 concurrency:
-  group: release-new-npm-package
+  group: release-new-npm-package-${{ inputs['package-path'] }}
   cancel-in-progress: false
 
 permissions:
@@ -48,11 +48,12 @@ jobs:
         run: |
           PACKAGE_NAME=$(node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
-          import { resolve } from 'node:path';
+          import { relative } from 'node:path';
           import { getMonorepoProjects } from './.github/scripts/pnpm-utils.mjs';
           import allowlist from './.github/scripts/npm-package-release.json' with { type: 'json' };
 
-          const pkg = (await getMonorepoProjects()).find(({ path }) => path === resolve(process.env.PACKAGE_PATH));
+          // Reject path aliases so each package uses one concurrency group.
+          const pkg = (await getMonorepoProjects()).find(({ path }) => relative(process.cwd(), path) === process.env.PACKAGE_PATH);
           assert(pkg && !pkg.private && allowlist.includes(pkg.name), 'Select a workspace that opts in to npm publishing.');
           console.log(pkg.name);
           NODE

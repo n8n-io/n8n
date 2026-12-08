@@ -753,6 +753,12 @@ describe('unpublished package handling', () => {
 		const publish = stepNamed(setup, 'publish-to-npm', 'Publish bootstrap version');
 
 		assert.equal(publish.if, "steps.registry.outputs.exists == 'false'");
-		assert.match(publish.run, /pnpm publish .*--tag bootstrap\b/);
+		const commands = publish.run
+			.split('\n')
+			.map((line) => line.trimStart())
+			.filter((line) => line.startsWith('pnpm publish '));
+		assert.equal(commands.length, 1, 'Expected exactly one pnpm publish command');
+		const tags = [...commands[0].matchAll(/\s--tag(?:\s+|=)([^\s]+)/g)].map((match) => match[1]);
+		assert.deepEqual(tags, ['bootstrap']);
 	});
 });
