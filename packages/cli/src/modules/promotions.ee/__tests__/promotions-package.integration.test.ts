@@ -1625,6 +1625,85 @@ describe('Promote and Apply', () => {
 		});
 	});
 
+	it('deletes a previously archived workflow and its now-empty folder on apply once removed from the branch', async () => {
+		const remote = await createRemote();
+		const environments = await createInstanceEnvironments(remote.bareDir);
+		await service.clone(environments.promote.id, owner);
+		await service.clone(environments.apply.id, owner);
+
+		const project = await createTeamProject('Orders', owner);
+		const kept = await createWorkflow({ name: 'Kept', nodes: [], connections: {} }, project);
+		const legacyFolder = await createFolder(project, { name: 'Legacy' });
+		const archived = await createWorkflow(
+			{
+				name: 'Archived order',
+				nodes: [],
+				connections: {},
+				parentFolder: legacyFolder,
+				isArchived: true,
+			},
+			project,
+		);
+		const workflowRepository = Container.get(WorkflowRepository);
+		const folderRepository = Container.get(FolderRepository);
+
+		// Source archives the workflow and promotes; target applies and archives it.
+		await service.promote(environments.promote.id, owner, { commitMessage: 'Archive order flow' });
+		await workflowRepository.update(archived.id, { isArchived: false });
+		const firstApply = await service.apply(environments.apply.id, owner);
+		assert(firstApply.status === 'applied');
+		expect((await workflowRepository.findOneBy({ id: archived.id }))?.isArchived).toBe(true);
+
+		// Source deletes the archived workflow and folder and promotes.
+		await workflowRepository.delete({ id: archived.id });
+		await folderRepository.delete({ id: legacyFolder.id });
+		await service.promote(environments.promote.id, owner, {
+			commitMessage: 'Delete archived order flow',
+		});
+
+		// Target still holds the archived workflow and folder that the first apply wrote.
+		const targetFolder = await folderRepository.save(
+			folderRepository.create({
+				id: legacyFolder.id,
+				name: 'Legacy',
+				resourceType: 'workflow',
+				homeProject: project,
+				parentFolder: null,
+			}),
+		);
+		const targetArchived = await createWorkflow(
+			{
+				id: archived.id,
+				name: 'Archived order',
+				nodes: [],
+				connections: {},
+				parentFolder: targetFolder,
+				isArchived: true,
+			},
+			project,
+		);
+
+		const preview = await changeService().getInstanceApplyPreview(owner, environments.apply.id);
+		expect(
+			preview.resources
+				.filter(({ change }) => change === 'deleted')
+				.map(({ key }) => key)
+				.sort(),
+		).toEqual([`folder:${targetFolder.id}`, `workflow:${targetArchived.id}`].sort());
+
+		const secondApply = await service.apply(environments.apply.id, owner);
+		assert(secondApply.status === 'applied');
+
+		expect(secondApply.counts.workflows).toMatchObject({ deleted: 1, archived: 0 });
+		expect(secondApply.counts.folders).toMatchObject({ removed: 1 });
+		expect(await workflowRepository.findOneBy({ id: targetArchived.id })).toBeNull();
+		expect(await folderRepository.findOneBy({ id: targetFolder.id })).toBeNull();
+		expect(await workflowRepository.findOneBy({ id: kept.id })).not.toBeNull();
+
+		const converged = await changeService().getInstanceApplyPreview(owner, environments.apply.id);
+		expect(converged.resources.filter(({ change }) => change !== 'unchanged')).toEqual([]);
+	});
+
 	it('promotes to its base branch and applies from a different branch', async () => {
 		const remote = await createRemote();
 		await createRemoteBranches(remote, ['staging', 'dev']);

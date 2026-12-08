@@ -1,6 +1,6 @@
 {
   "name": "@n8n/ai-utilities",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Utilities for building AI nodes in n8n",
   "types": "dist/esm/index.d.ts",
   "module": "dist/esm/index.js",
@@ -157,23 +157,24 @@
     "dist"
   ],
   "devDependencies": {
+    "@n8n/eslint-config": "workspace:*",
     "@n8n/oxlint-config": "workspace:*",
-    "@types/json-schema": "catalog:",
     "@n8n/vitest-config": "workspace:*",
-    "@vitest/coverage-v8": "catalog:",
-    "vite": "catalog:",
-    "vitest": "catalog:",
-    "vitest-mock-extended": "catalog:",
+    "@types/json-schema": "catalog:",
     "@types/lodash": "catalog:",
-    "fast-check": "catalog:",
-    "fast-glob": "catalog:",
-    "tsx": "catalog:",
-    "typescript": "catalog:typescript",
+    "@vitest/coverage-v8": "catalog:",
     "ai": "catalog:",
     "axios": "catalog:",
+    "fast-check": "catalog:",
+    "fast-glob": "catalog:",
     "nock": "catalog:",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:"
+    "oxlint-tsgolint": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:typescript",
+    "vite": "catalog:",
+    "vitest": "catalog:",
+    "vitest-mock-extended": "catalog:"
   },
   "dependencies": {
     "@ai-sdk/provider": "catalog:",

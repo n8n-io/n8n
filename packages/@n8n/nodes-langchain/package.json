@@ -1,6 +1,6 @@
 {
   "name": "@n8n/n8n-nodes-langchain",
-  "version": "3.5.0",
+  "version": "3.6.0",
   "description": "",
   "main": "index.js",
   "exports": {
@@ -13,6 +13,11 @@
       "types": "./dist/nodes/mcp/McpTrigger/index.d.ts",
       "import": "./dist/nodes/mcp/McpTrigger/index.js",
       "require": "./dist/nodes/mcp/McpTrigger/index.js"
+    },
+    "./custom-model-endpoint": {
+      "types": "./dist/utils/custom-model-endpoint/index.d.ts",
+      "import": "./dist/utils/custom-model-endpoint/index.js",
+      "require": "./dist/utils/custom-model-endpoint/index.js"
     },
     "./package.json": "./package.json"
   },
@@ -195,22 +200,23 @@
     ]
   },
   "devDependencies": {
+    "@n8n/eslint-config": "workspace:*",
     "@n8n/eslint-plugin-community-nodes": "workspace:*",
     "@n8n/vitest-config": "workspace:*",
-    "@typescript-eslint/typescript-estree": "catalog:",
     "@types/basic-auth": "catalog:",
     "@types/express": "catalog:",
     "@types/html-to-text": "^9.0.1",
-    "@types/json-schema": "catalog:",
     "@types/jsdom": "catalog:",
+    "@types/json-schema": "catalog:",
     "@types/jsonwebtoken": "catalog:",
     "@types/lodash": "catalog:",
     "@types/mime-types": "catalog:",
     "@types/oracledb": "catalog:",
     "@types/pg": "^8.15.6",
     "@types/sanitize-html": "catalog:",
-    "@vitest/coverage-v8": "catalog:",
+    "@typescript-eslint/typescript-estree": "catalog:",
     "@typescript/native": "catalog:typescript-tooling",
+    "@vitest/coverage-v8": "catalog:",
     "fast-check": "catalog:",
     "nock": "catalog:",
     "typescript": "catalog:typescript-tooling",
