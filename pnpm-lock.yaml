@@ -4413,6 +4413,9 @@ importers:
       form-data:
         specifier: 4.0.6
         version: 4.0.6
+      google-auth-library:
+        specifier: 'catalog:'
+        version: 11.3.4(supports-color@8.1.1)
       html-to-text:
         specifier: 9.0.5
         version: 9.0.5

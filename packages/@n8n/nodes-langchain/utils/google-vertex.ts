@@ -1,3 +1,5 @@
+import { SecurityConfig } from '@n8n/config';
+import { Container } from '@n8n/di';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import {
 	getGoogleAccessToken,
@@ -37,6 +39,12 @@ export const googleVertexCredentials: INodeCredentialDescription[] = [
 		testedBy: 'googleVertexAiCredentialTest',
 		displayOptions: { show: { authentication: ['googleVertexAiApi'] } },
 	},
+	{
+		name: 'googleVertexAiAdcApi',
+		required: true,
+		testedBy: 'googleVertexAiAdcCredentialTest',
+		displayOptions: { show: { authentication: ['googleVertexAiAdcApi'] } },
+	},
 ];
 
 export const googleVertexAuthentication: INodeProperties = {
@@ -47,9 +55,26 @@ export const googleVertexAuthentication: INodeProperties = {
 	options: [
 		{ name: 'Google Service Account', value: 'googleApi' },
 		{ name: 'Google Vertex AI', value: 'googleVertexAiApi' },
+		{ name: 'Application Default Credentials', value: 'googleVertexAiAdcApi' },
 	],
 	default: 'googleApi',
 };
+
+type GoogleVertexCredentialType = 'googleApi' | 'googleVertexAiApi' | 'googleVertexAiAdcApi';
+
+const ADC_ACCESS_DISABLED_MESSAGE =
+	'Access to Google Cloud Application Default Credentials is disabled. Contact your administrator.';
+
+function isAdcAccessEnabled() {
+	return Container.get(SecurityConfig).gcpSystemCredentialsAccess;
+}
+
+function getCredentialType(authentication: unknown): GoogleVertexCredentialType {
+	if (authentication === 'googleVertexAiApi' || authentication === 'googleVertexAiAdcApi') {
+		return authentication;
+	}
+	return 'googleApi';
+}
 
 function getGoogleVertexProjectId(credentials: ICredentialDataDecryptedObject) {
 	const project = credentials.project ?? GOOGLE_VERTEX_CUSTOM_PROJECT;
@@ -99,12 +124,18 @@ export async function resolveGoogleVertexCredentials(
 	context: ISupplyDataFunctions,
 	itemIndex: number,
 ) {
-	const authentication = context.getNodeParameter('authentication', itemIndex, 'googleApi');
-	const credentialType = authentication === 'googleVertexAiApi' ? 'googleVertexAiApi' : 'googleApi';
+	const credentialType = getCredentialType(
+		context.getNodeParameter('authentication', itemIndex, 'googleApi'),
+	);
+	if (credentialType === 'googleVertexAiAdcApi' && !isAdcAccessEnabled()) {
+		throw new NodeOperationError(context.getNode(), ADC_ACCESS_DISABLED_MESSAGE);
+	}
 	const credentials = await context.getCredentials(credentialType);
 	let projectId: unknown;
 	if (credentialType === 'googleVertexAiApi') {
 		projectId = getGoogleVertexProjectId(credentials);
+	} else if (credentialType === 'googleVertexAiAdcApi') {
+		projectId = credentials.projectId;
 	} else {
 		projectId = context.getNodeParameter('projectId', itemIndex, '', { extractValue: true });
 	}
@@ -124,7 +155,10 @@ export async function resolveGoogleVertexCredentials(
 	return {
 		projectId: projectId.trim(),
 		location,
-		credentials: getGoogleServiceAccountCredentials(credentials),
+		credentials:
+			credentialType === 'googleVertexAiAdcApi'
+				? undefined
+				: getGoogleServiceAccountCredentials(credentials),
 	};
 }
 
@@ -167,6 +201,47 @@ export async function googleVertexAiCredentialTest(
 		return {
 			status: 'Error',
 			message: `Could not connect to Vertex AI. Check the service account details, project ID, and Vertex AI permissions. ${getErrorMessage(error)}`,
+		};
+	}
+}
+
+export async function googleVertexAiAdcCredentialTest(
+	this: ICredentialTestFunctions,
+	credential: ICredentialsDecrypted,
+): Promise<INodeCredentialTestResult> {
+	if (!isAdcAccessEnabled()) {
+		return { status: 'Error', message: ADC_ACCESS_DISABLED_MESSAGE };
+	}
+	const projectId = credential.data?.projectId;
+	if (typeof projectId !== 'string' || !projectId.trim()) {
+		return { status: 'Error', message: 'Enter a Google Cloud project ID.' };
+	}
+
+	try {
+		const { GoogleAuth } = await import('google-auth-library');
+		const auth = new GoogleAuth({ scopes: 'https://www.googleapis.com/auth/cloud-platform' });
+		const token = await auth.getAccessToken();
+		if (!token) {
+			return {
+				status: 'Error',
+				message: 'Could not get an access token from Application Default Credentials.',
+			};
+		}
+
+		await this.helpers.request({
+			method: 'GET',
+			uri: requestUrl`https://aiplatform.googleapis.com/v1/projects/${projectId.trim()}/locations`,
+			headers: { Authorization: `Bearer ${token}` },
+			qs: { pageSize: 1 },
+			json: true,
+			timeout: 10000,
+		});
+
+		return { status: 'OK', message: 'Connection successful' };
+	} catch (error) {
+		return {
+			status: 'Error',
+			message: `Could not connect to Vertex AI with Application Default Credentials. Check the host identity, project ID, and Vertex AI permissions. ${getErrorMessage(error)}`,
 		};
 	}
 }
