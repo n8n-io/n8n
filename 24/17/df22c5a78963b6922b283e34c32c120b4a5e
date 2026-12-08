@@ -1,0 +1,30 @@
+packages/cli/src/modules/n8n-packages/io/__tests__/package-directory-inventory-reader.test.ts
+  s_db46c628b45151::t_ba20c5fd36af90 299-352
+  s_db46c628b45151::t_7c47768ca9651e 107,114
+  s_db46c628b45151::t_8ec330ba307d9e 179
+  s_db46c628b45151::t_a47846636d2dcc 203
+packages/cli/src/modules/n8n-packages/io/directory/package-directory-inventory-reader.ts
+  s_db46c628b45151::t_2c51aff3be7e73 129-130
+  s_db46c628b45151::t_40689842f06c8f 75-79,87,90-97,106,116
+  s_db46c628b45151::t_7780f506d80573 10-11
+  s_db46c628b45151::t_04c00254be4668 45-46
+  s_db46c628b45151::t_964635cdd55974 165
+  s_db46c628b45151::t_b88b640570a916 210
+  s_db46c628b45151::t_d3f3c1a2df78e0 310-326
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "2417df22c5a78963b6922b283e34c32c120b4a5e",
+  "prompts": {},
+  "sessions": {
+    "s_db46c628b45151": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "0dac0961-2739-4360-9efc-6d09ccd808b8",
+        "model": "grok-4.6"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}
