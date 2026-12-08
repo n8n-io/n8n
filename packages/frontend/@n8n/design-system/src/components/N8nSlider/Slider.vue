@@ -283,6 +283,7 @@ function handleDragEnd(event: PointerEvent) {
 <style lang="scss" module>
 @use '../../css/mixins/motion';
 @use '../../css/mixins/focus';
+@use '../../css/mixins/input' as input-mixin;
 
 .wrapper {
 	display: flex;
@@ -311,8 +312,8 @@ function handleDragEnd(event: PointerEvent) {
 	overflow: hidden;
 
 	&:has(> [aria-invalid='true']) {
-		@include focus.invalid-focus-variables;
-		border-color: var(--focus--border-color--danger);
+		@include input-mixin.invalid-variables;
+		border-color: var(--input--border-color);
 	}
 
 	&:focus-within {

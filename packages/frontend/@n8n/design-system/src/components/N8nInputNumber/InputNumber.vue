@@ -281,10 +281,7 @@ const sizeClass = computed(() => sizes[props.size ?? 'medium']);
 	@include focus.focus-within-ring;
 
 	&:has(> [aria-invalid='true']) {
-		@include focus.invalid-focus-variables;
-		--input--border--shadow: 0 0 0 1px var(--focus--border-color--danger);
-		--input--border--shadow--hover: 0 0 0 1px var(--focus--border-color--danger);
-		--input--border--shadow--focus: 0 0 0 1px var(--focus--border-color--danger);
+		@include input-mixin.invalid-variables;
 	}
 
 	&:hover:not(.isDisabled):not(:focus-within) {
@@ -364,34 +361,34 @@ const sizeClass = computed(() => sizes[props.size ?? 'medium']);
 
 .buttonDecrement {
 	width: var(--input--height);
-	border-right: var(--border-width, 1px) solid var(--input--border-color);
+	border-right: var(--border-width, 1px) solid var(--border-color);
 	border-radius: var(--input--radius) 0 0 var(--input--radius);
 
 	&:hover:not(:disabled):not([data-disabled]) {
-		border-right-color: var(--input--border-color--hover);
+		border-right-color: var(--border-color--strong);
 	}
 }
 
 .buttonIncrement {
 	width: var(--input--height);
-	border-left: var(--border-width, 1px) solid var(--input--border-color);
+	border-left: var(--border-width, 1px) solid var(--border-color);
 	border-radius: 0 var(--input--radius) var(--input--radius) 0;
 
 	&:hover:not(:disabled):not([data-disabled]) {
-		border-left-color: var(--input--border-color--hover);
+		border-left-color: var(--border-color--strong);
 	}
 }
 
 .controlsWrapper {
 	display: flex;
 	flex-direction: column;
-	border-left: var(--border-width, 1px) solid var(--input--border-color);
+	border-left: var(--border-width, 1px) solid var(--border-color);
 
 	&:hover:has(button:not(:disabled):not([data-disabled])) {
-		border-left-color: var(--input--border-color--hover);
+		border-left-color: var(--border-color--strong);
 
 		.buttonUp {
-			border-bottom-color: var(--input--border-color--hover);
+			border-bottom-color: var(--border-color--strong);
 		}
 	}
 }
@@ -402,7 +399,7 @@ const sizeClass = computed(() => sizes[props.size ?? 'medium']);
 }
 
 .buttonUp {
-	border-bottom: var(--border-width, 1px) solid var(--input--border-color);
+	border-bottom: var(--border-width, 1px) solid var(--border-color);
 	border-radius: 0 var(--input--radius) 0 0;
 }
 

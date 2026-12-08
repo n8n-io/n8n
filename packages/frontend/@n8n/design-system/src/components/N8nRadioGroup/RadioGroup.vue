@@ -58,15 +58,15 @@ function onKeyUp() {
 </template>
 
 <style lang="scss" module>
-@use '../../css/mixins/focus';
+@use '../../css/mixins/input' as input-mixin;
 
 .root {
 	display: flex;
 	gap: var(--spacing--xs);
 
-	/** Each item inherits the ring color from the group root. */
+	/** Each item inherits the border and focus colors from the group root. */
 	&[aria-invalid='true'] {
-		@include focus.invalid-focus-variables;
+		@include input-mixin.invalid-variables;
 	}
 }
 

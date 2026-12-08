@@ -328,7 +328,7 @@ defineExpose<N8nSelectExposed>({
 </template>
 
 <style lang="scss" module>
-@use '../../css/mixins/focus';
+@use '../../css/mixins/input' as input-mixin;
 
 .xlarge {
 	--input--font-size: var(--font-size--md);
@@ -343,8 +343,8 @@ defineExpose<N8nSelectExposed>({
 	--input--color--background: light-dark(var(--color--neutral-white), var(--color--neutral-950));
 
 	.control[aria-invalid='true'] {
-		@include focus.invalid-focus-variables;
-		border-color: var(--focus--border-color--danger);
+		@include input-mixin.invalid-variables;
+		border-color: var(--input--border-color);
 	}
 }
 

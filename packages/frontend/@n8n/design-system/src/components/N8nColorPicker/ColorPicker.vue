@@ -120,14 +120,18 @@ const onColorSelect = (value: string | null) => {
 </template>
 
 <style lang="scss" module>
+@use '../../css/mixins/input' as input-mixin;
+
 .component {
 	display: inline-flex;
 	align-items: center;
 }
 
 .picker[aria-invalid='true'] {
+	@include input-mixin.invalid-variables;
+
 	:global(.el-color-picker__trigger) {
-		border-color: var(--focus--border-color--danger);
+		border-color: var(--input--border-color);
 	}
 }
 
