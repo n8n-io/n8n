@@ -1,6 +1,6 @@
 import { UserError } from '@n8n/errors';
 import { randomUUID } from 'node:crypto';
-import { z } from 'zod/v4';
+import { z } from 'zod';
 
 import type { MigrationContext, ReversibleMigration } from '../migration-types';
 
@@ -16,12 +16,12 @@ const inputSchema = z.object({
 	attachments: z.array(attachmentSchema).optional(),
 });
 const payloadSchema = z.discriminatedUnion('kind', [
-	inputSchema.extend({ kind: z.literal('preview') }).loose(),
+	inputSchema.extend({ kind: z.literal('preview') }).passthrough(),
 	inputSchema
 		.extend({
 			kind: z.literal('integration'),
 			modelMessage: z.string(),
-			author: z.record(z.string(), z.unknown()),
+			author: z.record(z.unknown()),
 			platformThreadId: z.string().min(1),
 			messageContext: z
 				.object({
@@ -29,9 +29,9 @@ const payloadSchema = z.discriminatedUnion('kind', [
 					integrationConnectionId: z.string().min(1),
 					messageId: z.string().optional(),
 				})
-				.loose(),
+				.passthrough(),
 		})
-		.loose(),
+		.passthrough(),
 ]);
 type QueuePayload = z.infer<typeof payloadSchema>;
 
