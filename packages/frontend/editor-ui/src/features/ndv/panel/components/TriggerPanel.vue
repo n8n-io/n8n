@@ -3,11 +3,11 @@ import { computed, ref } from 'vue';
 import { computedAsync } from '@vueuse/core';
 import {
 	CHAT_TRIGGER_NODE_TYPE,
-	VIEWS,
 	WEBHOOK_NODE_TYPE,
 	WORKFLOW_SETTINGS_MODAL_KEY,
 	FORM_TRIGGER_NODE_TYPE,
 } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import type { INodeUi } from '@/Interface';
 import type { INodeTypeDescription } from 'n8n-workflow';
 import { getTriggerNodeServiceName } from '@/app/utils/nodeTypesUtils';

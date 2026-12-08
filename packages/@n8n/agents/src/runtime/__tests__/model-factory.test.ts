@@ -574,6 +574,24 @@ describe('createModel', () => {
 			expect(paths).toEqual(['/v1/responses']);
 		});
 
+		it.each([
+			[true, { openai: { store: false } }],
+			[undefined, undefined],
+		])(
+			'sends pinned Responses calls with store disabled only when statelessResponses is %s',
+			async (statelessResponses, providerOptions) => {
+				const { fetchFn } = fakeEndpoint({ '/v1/responses': 200 });
+				const model = build(
+					{ url: 'https://gateway.example/v1', apiStyle: 'responses', statelessResponses },
+					fetchFn,
+				);
+
+				const result = await model.doGenerate({ prompt: [] });
+
+				expect(result.providerOptions).toEqual(providerOptions);
+			},
+		);
+
 		it('keeps the official API on /responses without a probe', async () => {
 			const { fetchFn, paths } = fakeEndpoint({ '/v1/chat/completions': 200 });
 			const model = build({}, fetchFn);
@@ -655,6 +673,20 @@ describe('createModel', () => {
 			'x-proxy-auth': 'Bearer abc',
 			'anthropic-beta': 'tools-2024',
 		});
+	});
+
+	it('should build the model on the transport that the config wraps', () => {
+		const injected = vi.fn<typeof globalThis.fetch>();
+		const wrapped = vi.fn<typeof globalThis.fetch>();
+		const wrapFetch = vi.fn(() => wrapped);
+
+		const model = createModel(
+			{ id: 'anthropic/claude-sonnet-5-5', apiKey: 'sk-test', wrapFetch },
+			injected,
+		) as unknown as Record<string, unknown>;
+
+		expect(wrapFetch).toHaveBeenCalledWith(injected);
+		expect(model.fetch).toBe(wrapped);
 	});
 
 	it('should prefer HTTPS_PROXY over HTTP_PROXY', () => {
@@ -1154,6 +1186,19 @@ describe('createModel', () => {
 			const token = await model.tokenProvider();
 			expect(token).toBe('minted-bearer');
 			expect(mockClientOAuth2.credentials.getToken).toHaveBeenCalledTimes(1);
+		});
+
+		it('mints a bearer token when the credential has no stored token', async () => {
+			const { oauthTokenData: _omit, ...withoutToken } = entraCreds;
+			const model = createModel({
+				id: 'azure-openai/gpt-4o',
+				resourceName: 'my-resource',
+				apiVersion: '2024-02-01',
+				endpointType: 'classic',
+				...withoutToken,
+			}) as unknown as { tokenProvider: () => Promise<string> };
+
+			await expect(model.tokenProvider()).resolves.toBe('minted-bearer');
 		});
 
 		it('calls the Responses API with a minted bearer for Foundry Entra', async () => {
