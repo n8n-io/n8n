@@ -173,11 +173,11 @@ describe('createWorkflowGuardrailCheck', () => {
 		);
 	});
 
-	it.each(['blockToolCall', 'blocktoolcall'])(
-		'stops the call when any output item sets %s to true',
+	it.each(['allowToolCall', 'allowtoolcall'])(
+		'stops the call when any output item sets %s to false',
 		async (field) => {
 			const loader = loaderWith(workflow);
-			executeResult({ data: { 'Decision Node': [{ ok: true }, { [field]: true }] } });
+			executeResult({ data: { 'Decision Node': [{ ok: true }, { [field]: false }] } });
 
 			const check = createWorkflowGuardrailCheck(guardrail, contextWith(loader));
 			const result = await check(toolCall.toolName, toolCall.input);
@@ -187,14 +187,14 @@ describe('createWorkflowGuardrailCheck', () => {
 		},
 	);
 
-	it('lets the call through when blockToolCall is not true', async () => {
+	it('lets the call through when allowToolCall is not false', async () => {
 		const loader = loaderWith(workflow);
 		executeResult({
 			data: {
 				'Decision Node': [
-					{ blockToolCall: false },
-					{ blockToolCall: 'true' },
-					{ blocked: true },
+					{ allowToolCall: true },
+					{ allowToolCall: 'false' },
+					{ blockToolCall: true },
 					{ reason: 'ok' },
 				],
 			},

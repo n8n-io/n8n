@@ -3,7 +3,7 @@ import { useRouter } from 'vue-router';
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { SAMPLE_SUBWORKFLOW_TRIGGER_ID } from '@/app/constants/samples';
 import { createSampleSubworkflowInProject } from '@/app/utils/sampleSubworkflow';
 
@@ -29,6 +29,9 @@ export function useCreateAgentSampleWorkflow() {
 		onCreated?: (workflow: SampleWorkflow) => void,
 	): Promise<SampleWorkflow | undefined> {
 		isCreating.value = true;
+		// Browsers only allow a new tab during the click. Open it now, before the
+		// create request, and point it at the workflow when the request is done.
+		const tab = window.open('', '_blank');
 		try {
 			const workflow = await createSampleSubworkflowInProject(projectId);
 			onCreated?.(workflow);
@@ -37,9 +40,15 @@ export function useCreateAgentSampleWorkflow() {
 				name: VIEWS.WORKFLOW,
 				params: { workflowId: workflow.id, nodeId: SAMPLE_SUBWORKFLOW_TRIGGER_ID },
 			});
-			window.open(href, '_blank');
+			if (tab) {
+				tab.opener = null;
+				tab.location.href = href;
+			} else {
+				window.open(href, '_blank');
+			}
 			return workflow;
 		} catch (error) {
+			tab?.close();
 			toast.showError(error, i18n.baseText('agents.tools.workflow.createFailed.title'), {
 				message: i18n.baseText('agents.tools.workflow.createFailed.message'),
 			});

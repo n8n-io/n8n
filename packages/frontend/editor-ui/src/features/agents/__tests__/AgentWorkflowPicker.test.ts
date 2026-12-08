@@ -186,10 +186,13 @@ describe('AgentWorkflowPicker', () => {
 
 		it('creates a sample workflow, selects it and opens it in a new tab', async () => {
 			mocks.createSampleSubworkflowInProject.mockResolvedValue({ id: 'wf-new' });
-			const open = vi.spyOn(window, 'open').mockReturnValue(null);
+			// The tab opens during the click, before the create request resolves.
+			const tab = { location: { href: '' }, opener: {}, close: vi.fn() };
+			const open = vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window);
 			const wrapper = mountPicker();
 
 			await wrapper.get('[data-testid="agent-workflow-picker-create"]').trigger('click');
+			expect(open).toHaveBeenCalledWith('', '_blank');
 			await flushPromises();
 
 			expect(mocks.createSampleSubworkflowInProject).toHaveBeenCalledWith('project-1');
@@ -199,15 +202,32 @@ describe('AgentWorkflowPicker', () => {
 				name: VIEWS.WORKFLOW,
 				params: { workflowId: 'wf-new', nodeId: SAMPLE_SUBWORKFLOW_TRIGGER_ID },
 			});
-			expect(open).toHaveBeenCalledWith('/workflow/wf-new', '_blank');
+			expect(tab.location.href).toBe('/workflow/wf-new');
+			expect(tab.opener).toBeNull();
+			expect(tab.close).not.toHaveBeenCalled();
+			expect(open).toHaveBeenCalledTimes(1);
 			// Initial load plus the reload that lists the new workflow.
 			expect(mocks.loadWorkflows).toHaveBeenCalledTimes(2);
 			open.mockRestore();
 		});
 
-		it('shows an error and keeps the selection when creation fails', async () => {
-			mocks.createSampleSubworkflowInProject.mockRejectedValue(new Error('boom'));
+		it('opens the workflow in a new tab when the browser blocked the reserved tab', async () => {
+			mocks.createSampleSubworkflowInProject.mockResolvedValue({ id: 'wf-new' });
 			const open = vi.spyOn(window, 'open').mockReturnValue(null);
+			const wrapper = mountPicker();
+
+			await wrapper.get('[data-testid="agent-workflow-picker-create"]').trigger('click');
+			await flushPromises();
+
+			expect(open).toHaveBeenNthCalledWith(1, '', '_blank');
+			expect(open).toHaveBeenNthCalledWith(2, '/workflow/wf-new', '_blank');
+			open.mockRestore();
+		});
+
+		it('shows an error, closes the reserved tab and keeps the selection when creation fails', async () => {
+			mocks.createSampleSubworkflowInProject.mockRejectedValue(new Error('boom'));
+			const tab = { location: { href: '' }, opener: {}, close: vi.fn() };
+			const open = vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window);
 			const wrapper = mountPicker();
 
 			await wrapper.get('[data-testid="agent-workflow-picker-create"]').trigger('click');
@@ -220,7 +240,9 @@ describe('AgentWorkflowPicker', () => {
 			);
 			expect(wrapper.emitted('update:modelValue')).toBeUndefined();
 			expect(wrapper.emitted('created')).toBeUndefined();
-			expect(open).not.toHaveBeenCalled();
+			expect(tab.close).toHaveBeenCalledTimes(1);
+			expect(tab.location.href).toBe('');
+			expect(open).toHaveBeenCalledTimes(1);
 			open.mockRestore();
 		});
 

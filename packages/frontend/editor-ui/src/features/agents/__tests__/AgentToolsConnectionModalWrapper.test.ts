@@ -1078,6 +1078,9 @@ describe('AgentToolsConnectionModalWrapper', () => {
 			const error = new Error('network down');
 			const onConfirm = vi.fn();
 			workflowsStore.createNewWorkflow.mockRejectedValueOnce(error);
+			// The tab opens during the click, so a failed create must close it again.
+			const tab = { location: { href: '' }, opener: {}, close: vi.fn() };
+			windowOpenMock.mockReturnValueOnce(tab as unknown as Window);
 
 			render([], onConfirm, [], PROJECT_ID, 'workflows');
 			await flushPromises();
@@ -1085,7 +1088,9 @@ describe('AgentToolsConnectionModalWrapper', () => {
 			await flushPromises();
 
 			expect(onConfirm).not.toHaveBeenCalled();
-			expect(windowOpenMock).not.toHaveBeenCalled();
+			expect(windowOpenMock).toHaveBeenCalledTimes(1);
+			expect(tab.close).toHaveBeenCalledTimes(1);
+			expect(tab.location.href).toBe('');
 			expect(showErrorMock).toHaveBeenCalledWith(error, expect.any(String), {
 				message: expect.any(String),
 			});

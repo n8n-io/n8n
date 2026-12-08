@@ -130,8 +130,8 @@ export function createWorkflowGuardrailCheck(
 
 			return {
 				guardrailName,
-				// Any output item that blocks the call stops it. `blockToolCall` is the
-				// plain-language field (lowercase accepted too); `tripwireTriggered` is
+				// Any output item that blocks the call stops it. `allowToolCall: false` is
+				// the plain-language field (lowercase accepted too); `tripwireTriggered` is
 				// the Guardrails-node convention and stays supported. A decision-trigger
 				// check answers with the approval contract's terminal item, so
 				// `{ approved: false }` is a refusal too.
@@ -141,8 +141,8 @@ export function createWorkflowGuardrailCheck(
 						items.some(
 							(item) =>
 								isRecord(item) &&
-								(item.blockToolCall === true ||
-									item.blocktoolcall === true ||
+								(item.allowToolCall === false ||
+									item.allowtoolcall === false ||
 									item.tripwireTriggered === true ||
 									item.approved === false),
 						),
