@@ -8,7 +8,7 @@ import { useToast } from '@n8n/composables/useToast';
 import { N8nButton, N8nSettingsLayout, N8nSettingsPageHeader, N8nText } from '@n8n/design-system';
 
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import CollectionModal from '@/features/settings/context/components/CollectionModal.vue';
 import CollectionsTable from '@/features/settings/context/components/CollectionsTable.vue';
 import DeleteCollectionDialog from '@/features/settings/context/components/DeleteCollectionDialog.vue';
