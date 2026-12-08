@@ -442,6 +442,22 @@ jobs:
           author: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
           committer: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
 
+      # create-pull-request only adds labels, so an update keeps a label that an earlier run set.
+      - name: Remove the dropped backport labels
+        if: steps.rebuild-pr.outputs.pull-request-number != '' && steps.rebuild-labels.outputs.dropped-labels != ''
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PR_NUMBER: ${{ steps.rebuild-pr.outputs.pull-request-number }}
+          DROPPED_LABELS: ${{ steps.rebuild-labels.outputs.dropped-labels }}
+        run: |
+          current=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json labels --jq '.labels[].name')
+          IFS=',' read -ra dropped <<< "$DROPPED_LABELS"
+          for label in "${dropped[@]}"; do
+            if grep -qxF "$label" <<< "$current"; then
+              gh pr edit "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --remove-label "$label"
+            fi
+          done
+
       - name: Alert on a dropped backport label
         if: steps.rebuild-pr.outputs.pull-request-url != '' && steps.rebuild-labels.outputs.dropped != ''
         env:
@@ -554,6 +570,22 @@ jobs:
           delete-branch: true
           author: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
           committer: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
+
+      # create-pull-request only adds labels, so an update keeps a label that an earlier run set.
+      - name: Remove the dropped backport labels
+        if: steps.chain-pr.outputs.pull-request-number != '' && steps.chain-labels.outputs.dropped-labels != ''
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PR_NUMBER: ${{ steps.chain-pr.outputs.pull-request-number }}
+          DROPPED_LABELS: ${{ steps.chain-labels.outputs.dropped-labels }}
+        run: |
+          current=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json labels --jq '.labels[].name')
+          IFS=',' read -ra dropped <<< "$DROPPED_LABELS"
+          for label in "${dropped[@]}"; do
+            if grep -qxF "$label" <<< "$current"; then
+              gh pr edit "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --remove-label "$label"
+            fi
+          done
 
       - name: Alert on a dropped backport label
         if: steps.chain-pr.outputs.pull-request-url != '' && steps.chain-labels.outputs.dropped != ''

@@ -341,58 +341,103 @@ export async function collectPullRequests() {
 	);
 }
 
-/** A refresh PR older than this has no backport alert. */
+/** A refresh PR older than this has no alert for a branch without its pins. */
 export const BACKPORT_WINDOW_MS = 14 * DAY_MS;
+
+/** The branch of a backport PR that backport.yml opened. */
+const BACKPORT_BRANCH = /^backport-(\d+)-to-(.+)$/;
+
+/**
+ * The backport PRs with conflicts: drafts with the `automation:backport` label
+ * whose source is a refresh PR. They alert until a person resolves them, also
+ * after BACKPORT_WINDOW_MS.
+ */
+async function collectConflicts() {
+	const conflicts = [];
+	for (const issue of await json('issues?state=open&labels=automation%3Abackport&per_page=100')) {
+		if (!issue.pull_request) continue;
+		const copy = await json(`pulls/${issue.number}`);
+		const match = BACKPORT_BRANCH.exec(copy.head.ref);
+		if (!copy.draft || !match) continue;
+		const source = await json(`pulls/${match[1]}`);
+		if (!source.head.ref.startsWith(REFRESH_BRANCH)) continue;
+		conflicts.push({
+			pr: { number: source.number, url: source.html_url, mergedAt: source.merged_at },
+			branch: match[2],
+			lagging: [],
+			copy: {
+				number: copy.number,
+				url: copy.html_url,
+				state: 'open',
+				draft: true,
+				failedChecks: [],
+			},
+		});
+	}
+	return conflicts;
+}
 
 /**
  * For each refresh PR that merged in the last 14 days with a backport label:
  * the release branch of the label, the backport PR that backport.yml opened
  * (branch `backport-<number>-to-<branch>`), and the pins of the PR that the
- * branch does not have.
+ * branch does not have. Then the backport PRs with conflicts (see
+ * collectConflicts).
  */
-async function collectBackports(masterHcl, now) {
+export async function collectBackports(masterHcl, now) {
 	const owner = process.env.GITHUB_REPOSITORY.split('/')[0];
+	// Many PRs close each hour, so read the closed PRs of each refresh branch.
 	const merged = (
-		await json('pulls?state=closed&base=master&sort=updated&direction=desc&per_page=100')
-	).filter(
-		(pr) =>
-			pr.merged_at &&
-			pr.head.ref.startsWith(REFRESH_BRANCH) &&
-			now - Date.parse(pr.merged_at) < BACKPORT_WINDOW_MS &&
-			pr.labels.some(({ name }) => Object.hasOwn(BACKPORT_TRACKS, name)),
-	);
-	if (merged.length === 0) return [];
-
-	const tagToSha = listRemoteTagsWithCommits();
-	if (tagToSha.size === 0) throw new Error('git ls-remote --tags origin returned no tags');
-	const branches = releaseBranches(tagToSha);
-	const branchHcl = new Map();
-	const backports = [];
-	for (const pr of merged) {
-		const { parents } = await json(`commits/${pr.merge_commit_sha}`);
-		const changes = changedPins(
-			await bakeFileAt(parents[0].sha),
-			await bakeFileAt(pr.merge_commit_sha),
+		await Promise.all(
+			REFRESH_BRANCHES.map((branch) =>
+				json(`pulls?state=closed&head=${owner}:${branch}&per_page=30`),
+			),
+		)
+	)
+		.flat()
+		.filter(
+			(pr) =>
+				pr.merged_at &&
+				now - Date.parse(pr.merged_at) < BACKPORT_WINDOW_MS &&
+				pr.labels.some(({ name }) => Object.hasOwn(BACKPORT_TRACKS, name)),
 		);
-		for (const { name } of pr.labels) {
-			const branch = Object.hasOwn(BACKPORT_TRACKS, name) && branches[BACKPORT_TRACKS[name]];
-			if (!branch) continue;
-			if (!branchHcl.has(branch)) branchHcl.set(branch, await bakeFileAt(branch));
-			const [copy] = await json(`pulls?state=all&head=${owner}:backport-${pr.number}-to-${branch}`);
-			backports.push({
-				pr: { number: pr.number, url: pr.html_url, mergedAt: pr.merged_at },
-				branch,
-				lagging: laggingPins(changes, masterHcl, branchHcl.get(branch)),
-				copy: copy && {
-					number: copy.number,
-					url: copy.html_url,
-					state: copy.merged_at ? 'merged' : copy.state,
-					draft: copy.draft,
-					failedChecks: copy.state === 'open' ? await failedChecksOf(copy.head.sha) : [],
-				},
-			});
+
+	const backports = [];
+	if (merged.length > 0) {
+		const tagToSha = listRemoteTagsWithCommits();
+		if (tagToSha.size === 0) throw new Error('git ls-remote --tags origin returned no tags');
+		const branches = releaseBranches(tagToSha);
+		const branchHcl = new Map();
+		for (const pr of merged) {
+			const { parents } = await json(`commits/${pr.merge_commit_sha}`);
+			const changes = changedPins(
+				await bakeFileAt(parents[0].sha),
+				await bakeFileAt(pr.merge_commit_sha),
+			);
+			for (const { name } of pr.labels) {
+				const branch = Object.hasOwn(BACKPORT_TRACKS, name) && branches[BACKPORT_TRACKS[name]];
+				if (!branch) continue;
+				if (!branchHcl.has(branch)) branchHcl.set(branch, await bakeFileAt(branch));
+				const [copy] = await json(
+					`pulls?state=all&head=${owner}:backport-${pr.number}-to-${branch}`,
+				);
+				backports.push({
+					pr: { number: pr.number, url: pr.html_url, mergedAt: pr.merged_at },
+					branch,
+					lagging: laggingPins(changes, masterHcl, branchHcl.get(branch)),
+					copy: copy && {
+						number: copy.number,
+						url: copy.html_url,
+						state: copy.merged_at ? 'merged' : copy.state,
+						draft: copy.draft,
+						failedChecks: copy.state === 'open' ? await failedChecksOf(copy.head.sha) : [],
+					},
+				});
+			}
 		}
 	}
+	const seen = new Set(backports.map(({ copy }) => copy?.number));
+	backports.push(...(await collectConflicts()).filter(({ copy }) => !seen.has(copy.number)));
 	return backports;
 }
 

@@ -70,7 +70,24 @@ describe('releaseBranches', () => {
 		});
 	});
 
-	it('gives no branch when a track tag has no release tag', () => {
+	it('takes the newest minor when one commit has release tags of two minors', () => {
+		const tags = new Map([
+			['beta', sha('b')],
+			['n8n@3.4.10', sha('b')],
+			['n8n@3.5.0', sha('b')],
+		]);
+		assert.equal(releaseBranches(tags).beta, 'release-candidate/3.5.x');
+	});
+
+	it('gives no branch when the track tag points to a commit without a release tag', () => {
+		const tags = new Map([
+			['beta', sha('b')],
+			['n8n@3.5.4', sha('a')],
+		]);
+		assert.deepEqual(releaseBranches(tags), { beta: null, stable: null });
+	});
+
+	it('gives no branch when the track tag does not exist', () => {
 		assert.deepEqual(releaseBranches(new Map([['n8n@3.5.4', sha('b')]])), {
 			beta: null,
 			stable: null,
@@ -103,9 +120,13 @@ describe('backportLabels', () => {
 		assert.deepEqual(backportLabels(labels, [], { branches, sameDir }).kept, labels);
 	});
 
-	it('keeps a label whose track has no release branch', () => {
-		const sameDir = () => false;
-		const result = backportLabels(['Backport to Beta'], builds, { branches: {}, sameDir });
-		assert.deepEqual(result.kept, ['Backport to Beta']);
+	it('drops a label whose track has no release branch', () => {
+		const sameDir = () => assert.fail('no comparison expected');
+		const result = backportLabels(['Backport to Beta', 'other'], builds, { branches: {}, sameDir });
+		assert.deepEqual(result.kept, ['other']);
+		assert.equal(
+			renderDropped(result.dropped),
+			'No `Backport to Beta`: the `beta` tag gives no release branch, so the Dockerfiles cannot be compared.',
+		);
 	});
 });

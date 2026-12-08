@@ -13,7 +13,8 @@
  *
  * Usage: node base-image-backport.mjs --labels <comma-separated> [--body <file>]
  * Compares docker/docker-bake.hcl in the working tree with HEAD. Writes
- * labels=<comma-separated> and dropped=<sentence> to $GITHUB_OUTPUT, and adds a
+ * labels=<comma-separated>, dropped-labels=<comma-separated> and
+ * dropped=<sentence> to $GITHUB_OUTPUT, and adds a
  * note to the body file when it drops a label.
  */
 
@@ -97,17 +98,25 @@ export function releaseBranches(tagToSha) {
 /**
  * Splits `labels` into the labels that the PR keeps and the labels that it
  * drops. A backport label drops when a build in `builds` used other Dockerfiles
- * than its release branch has. `sameDir(commit, branch, dir)` compares them. A
- * label without a release branch stays: backport.yml then skips it.
+ * than its release branch has. `sameDir(commit, branch, dir)` compares them.
+ * Without a release branch, nothing can be compared, so the label also drops:
+ * backport.yml reads the tags in another way and can still find a branch.
  */
 export function backportLabels(labels, builds, { branches, sameDir }) {
 	const kept = [];
 	const dropped = [];
 	for (const label of labels) {
-		const branch = Object.hasOwn(BACKPORT_TRACKS, label) && branches[BACKPORT_TRACKS[label]];
-		const differ = branch ? builds.filter(({ commit, dir }) => !sameDir(commit, branch, dir)) : [];
+		if (!Object.hasOwn(BACKPORT_TRACKS, label) || builds.length === 0) {
+			kept.push(label);
+			continue;
+		}
+		const track = BACKPORT_TRACKS[label];
+		const branch = branches[track];
+		const differ = branch
+			? builds.filter(({ commit, dir }) => !sameDir(commit, branch, dir))
+			: builds;
 		if (differ.length === 0) kept.push(label);
-		else dropped.push({ label, branch, builds: differ });
+		else dropped.push({ label, track, branch, builds: differ });
 	}
 	return { kept, dropped };
 }
@@ -115,7 +124,10 @@ export function backportLabels(labels, builds, { branches, sameDir }) {
 /** One sentence for each dropped label. */
 export function renderDropped(dropped) {
 	return dropped
-		.map(({ label, branch, builds }) => {
+		.map(({ label, track, branch, builds }) => {
+			if (!branch) {
+				return `No \`${label}\`: the \`${track}\` tag gives no release branch, so the Dockerfiles cannot be compared.`;
+			}
 			const dirs = [...new Set(builds.map(({ dir }) => `\`${dir}\``))].join(' and ');
 			const commits = [...new Set(builds.map(({ commit }) => `\`${commit.slice(0, 7)}\``))];
 			return `No \`${label}\`: ${dirs} on \`${branch}\` is not the same as at ${commits.join(' and ')}, where master built the pinned images.`;
@@ -176,7 +188,11 @@ async function main() {
 		}
 	}
 	if (process.env.GITHUB_OUTPUT) {
-		appendFileSync(process.env.GITHUB_OUTPUT, `labels=${kept.join(',')}\ndropped=${text}\n`);
+		const droppedLabels = dropped.map(({ label }) => label).join(',');
+		appendFileSync(
+			process.env.GITHUB_OUTPUT,
+			`labels=${kept.join(',')}\ndropped-labels=${droppedLabels}\ndropped=${text}\n`,
+		);
 	}
 }
 
