@@ -1,0 +1,44 @@
+packages/cli/src/modules/promotions.ee/__tests__/requirement-reasons.test.ts
+  s_00b64de34f4882::t_4d19d3370d6a4a 2,44-55,57,67,71,77-78,80,84,91-139
+packages/cli/src/modules/promotions.ee/requirement-reasons.ts
+  s_00b64de34f4882::t_29f540c0b7af4e 52
+  s_9a732051317303::t_4e6dd6766ec852 91,100-101,104,111-112,120-121,125,127-128,132-136
+  s_00b64de34f4882::t_3cec5b8c0a114b 108-109
+  s_00b64de34f4882::t_ea2b025609aba7 13-14,63-74,76-80,84,86-90,92-99,106-107,110,113-119,122-124,126,129-131,137-141,143
+packages/cli/src/modules/promotions.ee/promotions.service.ts
+  s_00b64de34f4882::t_2a1c595e918be0 331
+packages/cli/src/modules/promotions.ee/__tests__/derived-package.parity.integration.test.ts
+  s_00b64de34f4882::t_97dd64e5edcf14 187
+packages/cli/src/modules/promotions.ee/__tests__/promote-dependency-check.integration.test.ts
+  s_00b64de34f4882::t_729e4eb84a0428 42-46,156-171,564-592
+packages/cli/src/modules/promotions.ee/import-manifest-bridge.ts
+  s_9a732051317303::t_e97f9738b96cd3 127
+  s_9a732051317303::t_941e518ee84618 101
+packages/cli/src/modules/promotions.ee/working-copy-updater.ts
+  s_00b64de34f4882::t_2a1c595e918be0 467-468,476
+  s_9a732051317303::t_8551fb521943b3 469
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "7124c5faebc049b71d34601be26791702420ae20",
+  "prompts": {},
+  "sessions": {
+    "s_00b64de34f4882": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a95e4453-c3ae-4749-bb67-16b8a40b762f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    },
+    "s_9a732051317303": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "5fe6f2f8-9518-4f0d-a8d9-ed8f3e1f94c0",
+        "model": "grok-4.7"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}
