@@ -68,16 +68,17 @@ async function generate(different: boolean) {
 
 		if (currentRequest !== requestVersion) return;
 
-		if (response.scenarios.length === 0) {
+		const prompts = response.scenarios.map((scenario) => scenario.prompt);
+		if (prompts.length === 0) {
 			state.value = 'error';
 			return;
 		}
 
-		scenarios.value = response.scenarios;
+		scenarios.value = prompts;
 		seenScenarios.value = [
 			...new Set([
-				...seenScenarios.value.filter((scenario) => !response.scenarios.includes(scenario)),
-				...response.scenarios,
+				...seenScenarios.value.filter((scenario) => !prompts.includes(scenario)),
+				...prompts,
 			]),
 		].slice(-MAX_SEEN_SCENARIOS);
 		state.value = 'ready';

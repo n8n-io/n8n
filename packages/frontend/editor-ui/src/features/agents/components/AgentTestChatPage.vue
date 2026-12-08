@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { MANAGED_CREDENTIAL_TOKEN, type AgentChatMode } from '@n8n/api-types';
+import type { AgentChatMode } from '@n8n/api-types';
 import { computed, inject, ref, useTemplateRef, watch } from 'vue';
 
 import { deriveAgentStatus } from '@/features/agents/composables/agentTelemetry.utils';
+import { canGenerateTestScenarios } from '@/features/agents/composables/useAgentTestScenarios';
 import type {
 	AgentContinueLoadedEvent,
 	AgentUsageUpdate,
@@ -71,16 +72,9 @@ const emit = defineEmits<{
 const inputDraft = ref('');
 const chatPanel = useTemplateRef<InstanceType<typeof AgentChatPanel>>('chatPanel');
 
-const canShowTestScenarios = computed(() => {
-	if (!props.showTestScenarios || !props.localConfig) return false;
-
-	return Boolean(
-		props.localConfig.instructions?.trim() &&
-			props.localConfig.model?.trim() &&
-			props.localConfig.credential?.trim() &&
-			props.localConfig.credential !== MANAGED_CREDENTIAL_TOKEN,
-	);
-});
+const canShowTestScenarios = computed(
+	() => props.showTestScenarios && canGenerateTestScenarios(props.localConfig),
+);
 
 function onFirstUserMessage(text: string | undefined) {
 	emit('first-user-message', text);

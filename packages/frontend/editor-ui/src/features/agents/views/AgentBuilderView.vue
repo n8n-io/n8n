@@ -177,6 +177,10 @@ import AgentRunHeldActionsModal from '../components/chatMode/AgentRunHeldActions
 import AgentTestRunEmptyState from '../components/chatMode/AgentTestRunEmptyState.vue';
 import { extractHeldActions } from '../components/chatMode/heldActions';
 import { useAgentHeldActions } from '../components/chatMode/useAgentHeldActions';
+import {
+	DEFAULT_AGENT_TEST_SIMULATION_BACKEND,
+	type AgentTestSimulationBackend,
+} from '@/features/agents/components/chatMode/testSimulationBackend';
 import { useAgentSafeTestingFlag } from '../composables/useAgentSafeTestingFlag';
 import AgentVersionHistoryPanel from '../components/VersionHistory/AgentVersionHistoryPanel.vue';
 import {
@@ -1146,6 +1150,12 @@ const isSafeTestingEnabled = useAgentSafeTestingFlag();
 const panelChatMode = computed<'test' | undefined>(() =>
 	isSafeTestingEnabled.value ? 'test' : undefined,
 );
+// TODO(TRUST-1522): read the simulation backend from the API when it reports it.
+const safeTestingSimulationBackend = computed<AgentTestSimulationBackend>(
+	() => DEFAULT_AGENT_TEST_SIMULATION_BACKEND,
+);
+/** Test scenarios are cached for each saved agent version. */
+const testScenariosVersionKey = computed(() => agent.value?.versionId ?? configHash.value ?? null);
 const heldActionsState = useAgentHeldActions({
 	projectId,
 	agentId,
@@ -3830,7 +3840,11 @@ useKeybindings({
 					<template v-if="isSafeTestingEnabled" #empty-state="{ sendPrompt }">
 						<AgentTestRunEmptyState
 							:agent-config="localConfig"
-							:agent-name="localConfig?.name || agentName"
+							:project-id="projectId"
+							:agent-id="agentId"
+							:version-key="testScenariosVersionKey"
+							:before-generate="beforeTestScenariosGenerate"
+							:simulation-backend="safeTestingSimulationBackend"
 							@select-prompt="sendPrompt"
 						/>
 					</template>
@@ -4011,7 +4025,11 @@ useKeybindings({
 							<template v-if="isSafeTestingEnabled" #empty-state="{ sendPrompt }">
 								<AgentTestRunEmptyState
 									:agent-config="localConfig"
-									:agent-name="localConfig?.name || agentName"
+									:project-id="projectId"
+									:agent-id="agentId"
+									:version-key="testScenariosVersionKey"
+									:before-generate="beforeTestScenariosGenerate"
+									:simulation-backend="safeTestingSimulationBackend"
 									@select-prompt="sendPrompt"
 								/>
 							</template>

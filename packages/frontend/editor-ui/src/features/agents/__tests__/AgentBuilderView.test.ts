@@ -309,6 +309,7 @@ vi.mock('../composables/useAgentApi', () => ({
 	archiveAgent: archiveAgentMock,
 	publishAgent: publishAgentMock,
 	commitAgentTestRunActions: commitAgentTestRunActionsMock,
+	generateAgentTestScenarios: vi.fn().mockRejectedValue(new Error('Not configured in this test')),
 	getIntegrationStatus: getIntegrationStatusMock,
 	getModelCatalog: vi.fn().mockResolvedValue({}),
 	getAgentConfigValidation: getAgentConfigValidationMock,
@@ -8395,16 +8396,16 @@ describe('AgentBuilderView — safe testing Hold & Replay (V1)', () => {
 
 		const dock = wrapper.getComponent({ name: 'AgentTestDock' });
 		expect(dock.props('chatMode')).toBe('test');
-		expect(wrapper.get('[data-testid="agent-test-run-empty-title"]').text()).toBe(
-			'agents.testRun.holdReplay.emptyState.title',
+		expect(wrapper.get('[data-testid="agent-test-run-intro"]').text()).toContain(
+			'agents.testRun.holdReplay.emptyState.intro.title',
 		);
-		expect(wrapper.get('[data-testid="agent-test-run-empty-bullets"]').text()).toContain(
-			'agents.testRun.holdReplay.emptyState.bulletReads',
-		);
-		expect(wrapper.get('[data-testid="agent-test-run-empty-bullets"]').text()).toContain(
-			'agents.testRun.holdReplay.emptyState.bulletHolds',
+		// Until the API reports the backend (TRUST-1522), the intro describes the Gym.
+		expect(wrapper.get('[data-testid="agent-test-run-intro-description"]').text()).toBe(
+			'agents.testRun.holdReplay.emptyState.intro.gym',
 		);
 
+		// Scenario generation fails in this test, so the generic starters show.
+		await flushPromises();
 		const firstChip = wrapper.findAll('[data-testid="agent-test-run-starter-chip"]')[0];
 		expect(firstChip).toBeDefined();
 		await firstChip.trigger('click');
@@ -8651,6 +8652,8 @@ describe('AgentBuilderView — safe testing Hold & Replay (V1)', () => {
 		});
 
 		const page = wrapper.getComponent({ name: 'AgentTestChatPage' });
+		// Scenario generation fails in this test, so the generic starters show.
+		await flushPromises();
 		const firstChip = wrapper.findAll('[data-testid="agent-test-run-starter-chip"]')[0];
 		expect(firstChip).toBeDefined();
 		await firstChip.trigger('click');

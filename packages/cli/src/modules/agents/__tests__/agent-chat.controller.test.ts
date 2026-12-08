@@ -250,9 +250,11 @@ describe('AgentChatController route access scopes', () => {
 describe('AgentChatController.generateTestScenarios', () => {
 	it('delegates to AgentTestScenariosService with params, user, and payload', async () => {
 		const { controller, agentTestScenariosService } = makeController();
-		agentTestScenariosService.generateTestScenarios.mockResolvedValue({
-			scenarios: ['Scenario A', 'Scenario B'],
-		});
+		const scenarios = [
+			{ prompt: 'Scenario A', source: { type: 'chat' as const } },
+			{ prompt: 'Scenario B', source: { type: 'chat' as const } },
+		];
+		agentTestScenariosService.generateTestScenarios.mockResolvedValue({ scenarios });
 
 		const result = await controller.generateTestScenarios(
 			{
@@ -263,7 +265,7 @@ describe('AgentChatController.generateTestScenarios', () => {
 			{ previousScenarios: ['Old scenario'] },
 		);
 
-		expect(result).toEqual({ scenarios: ['Scenario A', 'Scenario B'] });
+		expect(result).toEqual({ scenarios });
 		expect(agentTestScenariosService.generateTestScenarios).toHaveBeenCalledWith(
 			{ id: 'user-1' },
 			'project-1',

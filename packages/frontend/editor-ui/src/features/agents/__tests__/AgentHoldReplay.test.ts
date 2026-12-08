@@ -10,7 +10,6 @@ import type { ToolCall } from '@/features/ai/shared/agentsChat/types';
 import AgentHeldActionsTray from '../components/chatMode/AgentHeldActionsTray.vue';
 import AgentTestChatSubHeader from '../components/chatMode/AgentTestChatSubHeader.vue';
 import AgentRunHeldActionsModal from '../components/chatMode/AgentRunHeldActionsModal.vue';
-import AgentTestRunEmptyState from '../components/chatMode/AgentTestRunEmptyState.vue';
 import {
 	extractHeldActions,
 	formatCommitTime,
@@ -152,42 +151,6 @@ describe('heldActions helpers', () => {
 		const date = new Date(2026, 10, 20, 9, 5, 0);
 		expect(formatCommitTime(date.toISOString())).toBe('09:05');
 		expect(formatCommitTime('not-a-date')).toBe('');
-	});
-});
-
-describe('AgentTestRunEmptyState', () => {
-	const renderEmptyState = createComponentRenderer(AgentTestRunEmptyState);
-
-	it('renders the safe-testing title, two bullets, and clickable starter chips', async () => {
-		const { getByTestId, getAllByTestId, emitted } = renderEmptyState({
-			props: {
-				agentConfig: { name: 'Support Agent', instructions: '', model: 'openai/gpt-4o' },
-				starterPrompts: ['Check open tickets', 'Draft a weekly summary'],
-			},
-		});
-
-		expect(getByTestId('agent-test-run-empty-title')).toHaveTextContent(
-			'Test Support Agent safely',
-		);
-		expect(getByTestId('agent-test-run-empty-bullets')).toHaveTextContent(
-			'Makes up app replies instead of reading your real data',
-		);
-		expect(getByTestId('agent-test-run-empty-bullets')).toHaveTextContent(
-			'Holds every send and change for you to review',
-		);
-
-		const chips = getAllByTestId('agent-test-run-starter-chip');
-		expect(chips).toHaveLength(2);
-		await fireEvent.click(chips[0]);
-		expect(emitted('select-prompt')).toEqual([['Check open tickets']]);
-	});
-
-	it('falls back to a generic title when the agent has no name', () => {
-		const { getByTestId } = renderEmptyState({
-			props: { agentConfig: null },
-		});
-
-		expect(getByTestId('agent-test-run-empty-title')).toHaveTextContent('Test this agent safely');
 	});
 });
 

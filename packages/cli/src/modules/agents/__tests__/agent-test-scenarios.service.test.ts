@@ -3,6 +3,7 @@ import {
 	AI_GATEWAY_MANAGED_TAG,
 	MANAGED_CREDENTIAL_TOKEN,
 	type AgentJsonConfig,
+	type GenerateAgentTestScenariosResponse,
 } from '@n8n/api-types';
 import type { OutboundHttp } from '@n8n/backend-network';
 import type { User } from '@n8n/db';
@@ -125,6 +126,10 @@ function makeService() {
 	return { service, agentConfigService, credentialsService, agentsSettingsService, outboundHttp };
 }
 
+function prompts(result: GenerateAgentTestScenariosResponse): string[] {
+	return result.scenarios.map((scenario) => scenario.prompt);
+}
+
 const user = mock<User>({ id: 'user-1' });
 const guardedFetch = vi.fn();
 const wrappedFetch = vi.fn();
@@ -161,10 +166,19 @@ describe('AgentTestScenariosService', () => {
 
 		expect(result).toEqual({
 			scenarios: [
-				'Summarise the tickets that came in this morning',
-				'What are people complaining about most this week?',
-				'Post today’s ticket summary to #customer-support',
-				'Which tickets has nobody replied to yet?',
+				{
+					prompt: 'Summarise the tickets that came in this morning',
+					source: { type: 'chat' },
+				},
+				{
+					prompt: 'What are people complaining about most this week?',
+					source: { type: 'chat' },
+				},
+				{
+					prompt: 'Post today’s ticket summary to #customer-support',
+					source: { type: 'chat' },
+				},
+				{ prompt: 'Which tickets has nobody replied to yet?', source: { type: 'chat' } },
 			],
 		});
 		expect(agentsSettingsService.assertEnabledFor).toHaveBeenCalledWith('agent-1');
@@ -241,7 +255,7 @@ describe('AgentTestScenariosService', () => {
 
 		const result = await service.generateTestScenarios(user, 'project-1', 'agent-1');
 
-		expect(result.scenarios).toEqual(['One', 'Two', 'Three', 'Four']);
+		expect(prompts(result)).toEqual(['One', 'Two', 'Three', 'Four']);
 		expect(resolveModelMock).toHaveBeenCalledWith(
 			'openai/gpt-4.1',
 			AI_GATEWAY_MANAGED_TAG,
@@ -270,7 +284,7 @@ describe('AgentTestScenariosService', () => {
 			previousScenarios: ['Old scenario'],
 		});
 
-		expect(result.scenarios).toEqual([
+		expect(prompts(result)).toEqual([
 			'New scenario 1',
 			'New scenario 2',
 			'New scenario 3',
@@ -294,7 +308,7 @@ describe('AgentTestScenariosService', () => {
 		const result = await service.generateTestScenarios(user, 'project-1', 'agent-1');
 
 		expect(generateMock).toHaveBeenCalledTimes(1);
-		expect(result.scenarios).toEqual(['Hello world', 'Convert this sentence to uppercase']);
+		expect(prompts(result)).toEqual(['Hello world', 'Convert this sentence to uppercase']);
 	});
 
 	it('retries once when the first generation returns no valid scenarios', async () => {
@@ -311,7 +325,7 @@ describe('AgentTestScenariosService', () => {
 		const result = await service.generateTestScenarios(user, 'project-1', 'agent-1');
 
 		expect(generateMock).toHaveBeenCalledTimes(2);
-		expect(result.scenarios).toEqual(['Retry 1', 'Retry 2']);
+		expect(prompts(result)).toEqual(['Retry 1', 'Retry 2']);
 	});
 
 	it('fails fast with a sanitized UserError without retrying when agent.generate returns an error result', async () => {

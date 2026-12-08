@@ -1,20 +1,35 @@
 <script setup lang="ts">
-import { N8nIcon, N8nText } from '@n8n/design-system';
+import type { AgentTestScenario } from '@n8n/api-types';
+import { N8nIcon, N8nSpinner, N8nTag, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
 
-import type { AgentJsonConfig } from '../../types';
-import AgentPersonalisationIcon from '../AgentPersonalisationIcon.vue';
+import {
+	canGenerateTestScenarios,
+	useAgentTestScenarios,
+} from '@/features/agents/composables/useAgentTestScenarios';
+import type { AgentJsonConfig } from '@/features/agents/types';
+
+import {
+	DEFAULT_AGENT_TEST_SIMULATION_BACKEND,
+	type AgentTestSimulationBackend,
+} from './testSimulationBackend';
 
 const props = withDefaults(
 	defineProps<{
 		agentConfig: AgentJsonConfig | null;
-		agentName?: string;
-		starterPrompts?: string[];
+		projectId: string;
+		agentId: string;
+		/** Identifies the saved agent version. Scenarios are cached for each version. */
+		versionKey?: string | null;
+		beforeGenerate?: () => Promise<void> | void;
+		/** Selects the intro text. */
+		simulationBackend?: AgentTestSimulationBackend;
 	}>(),
 	{
-		agentName: undefined,
-		starterPrompts: undefined,
+		versionKey: null,
+		beforeGenerate: undefined,
+		simulationBackend: DEFAULT_AGENT_TEST_SIMULATION_BACKEND,
 	},
 );
 
@@ -24,64 +39,110 @@ const emit = defineEmits<{
 
 const i18n = useI18n();
 
-const resolvedName = computed(() => (props.agentConfig?.name || props.agentName || '').trim());
+const { state, scenarios, load } = useAgentTestScenarios({
+	projectId: () => props.projectId,
+	agentId: () => props.agentId,
+	versionKey: () => props.versionKey,
+	canGenerate: () => canGenerateTestScenarios(props.agentConfig),
+	beforeGenerate: async () => await props.beforeGenerate?.(),
+});
 
-const title = computed(() =>
-	resolvedName.value
-		? i18n.baseText('agents.testRun.holdReplay.emptyState.title', {
-				interpolate: { agentName: resolvedName.value },
-			})
-		: i18n.baseText('agents.testRun.holdReplay.emptyState.titleFallback'),
+// Generate as soon as the empty state shows, so the cards are ready by the time the user reads the intro.
+void load();
+
+const introDescription = computed(() =>
+	props.simulationBackend === 'llm-mock'
+		? i18n.baseText('agents.testRun.holdReplay.emptyState.intro.llmMock')
+		: i18n.baseText('agents.testRun.holdReplay.emptyState.intro.gym'),
 );
 
-const chips = computed<string[]>(() => {
-	if (props.starterPrompts && props.starterPrompts.length > 0) {
-		return props.starterPrompts;
-	}
-	return [
-		i18n.baseText('agents.testRun.holdReplay.emptyState.defaultStarter.summarize'),
-		i18n.baseText('agents.testRun.holdReplay.emptyState.defaultStarter.draft'),
-	];
-});
+const starters = computed(() => [
+	i18n.baseText('agents.testRun.holdReplay.emptyState.defaultStarter.summarize'),
+	i18n.baseText('agents.testRun.holdReplay.emptyState.defaultStarter.draft'),
+]);
+
+const showStarters = computed(() => state.value === 'failed' || state.value === 'unavailable');
+
+function channelLabel(scenario: AgentTestScenario): string | undefined {
+	return scenario.source?.type === 'channel' ? scenario.source.label : undefined;
+}
 </script>
 
 <template>
 	<div :class="$style.emptyState" data-testid="agent-test-run-empty-state">
-		<div :class="$style.hero">
-			<AgentPersonalisationIcon
-				:personalisation="props.agentConfig?.personalisation"
-				:class="$style.icon"
-				:size="56"
-			/>
-			<N8nText tag="h3" step="xl" :class="$style.title" data-testid="agent-test-run-empty-title">
-				{{ title }}
+		<div :class="$style.content">
+			<section :class="$style.intro" data-testid="agent-test-run-intro">
+				<N8nIcon icon="shield-check" size="medium" :class="$style.introIcon" aria-hidden="true" />
+				<div :class="$style.introText">
+					<N8nText tag="p" size="small" bold color="text-dark" :class="$style.introTitle">
+						{{ i18n.baseText('agents.testRun.holdReplay.emptyState.intro.title') }}
+					</N8nText>
+					<N8nText
+						tag="p"
+						size="small"
+						color="text-base"
+						:class="$style.introDescription"
+						data-testid="agent-test-run-intro-description"
+					>
+						{{ introDescription }}
+					</N8nText>
+				</div>
+			</section>
+
+			<N8nText tag="p" size="small" color="text-base" :class="$style.scenariosTitle">
+				{{ i18n.baseText('agents.testRun.holdReplay.emptyState.scenarios.title') }}
 			</N8nText>
-			<ul :class="$style.bullets" data-testid="agent-test-run-empty-bullets">
-				<li :class="$style.bullet">
-					<span :class="$style.bulletIcon" aria-hidden="true">
-						<N8nIcon icon="check" :size="12" />
-					</span>
-					<span>{{ i18n.baseText('agents.testRun.holdReplay.emptyState.bulletReads') }}</span>
-				</li>
-				<li :class="$style.bullet">
-					<span :class="$style.bulletIcon" aria-hidden="true">
-						<N8nIcon icon="pause" :size="12" />
-					</span>
-					<span>{{ i18n.baseText('agents.testRun.holdReplay.emptyState.bulletHolds') }}</span>
-				</li>
-			</ul>
-		</div>
-		<div v-if="chips.length > 0" :class="$style.chips" data-testid="agent-test-run-starter-chips">
-			<button
-				v-for="(prompt, index) in chips"
-				:key="`${index}-${prompt}`"
-				type="button"
-				:class="$style.chip"
-				data-testid="agent-test-run-starter-chip"
-				@click="emit('select-prompt', prompt)"
+
+			<div
+				v-if="state === 'idle' || state === 'loading'"
+				:class="$style.loading"
+				role="status"
+				data-testid="agent-test-run-scenarios-loading"
 			>
-				{{ prompt }}
-			</button>
+				<N8nSpinner size="small" aria-hidden="true" />
+				<N8nText size="small" color="text-light">
+					{{ i18n.baseText('agents.testRun.holdReplay.emptyState.scenarios.loading') }}
+				</N8nText>
+			</div>
+
+			<div
+				v-else-if="state === 'ready'"
+				:class="$style.cards"
+				data-testid="agent-test-run-scenario-cards"
+			>
+				<button
+					v-for="(scenario, index) in scenarios"
+					:key="`${index}-${scenario.prompt}`"
+					type="button"
+					:class="$style.card"
+					data-testid="agent-test-run-scenario-card"
+					data-attr="agent-test-run-scenario-card"
+					@click="emit('select-prompt', scenario.prompt)"
+				>
+					<N8nTag
+						v-if="channelLabel(scenario)"
+						:text="channelLabel(scenario) ?? ''"
+						:clickable="false"
+						:class="$style.cardSource"
+						data-testid="agent-test-run-scenario-source"
+					/>
+					<span :class="$style.cardPrompt">{{ scenario.prompt }}</span>
+				</button>
+			</div>
+
+			<div v-else-if="showStarters" :class="$style.chips" data-testid="agent-test-run-starter-chips">
+				<button
+					v-for="(prompt, index) in starters"
+					:key="`${index}-${prompt}`"
+					type="button"
+					:class="$style.chip"
+					data-testid="agent-test-run-starter-chip"
+					data-attr="agent-test-run-starter-chip"
+					@click="emit('select-prompt', prompt)"
+				>
+					{{ prompt }}
+				</button>
+			</div>
 		</div>
 	</div>
 </template>
@@ -90,84 +151,115 @@ const chips = computed<string[]>(() => {
 @use '@n8n/design-system/css/mixins/focus';
 @use '@n8n/design-system/css/mixins/motion';
 
-/* The hero sits in the middle of the free space. The starters stay by the composer. */
+/* The free space stays above. The intro and the scenarios sit by the composer. */
 .emptyState {
 	display: flex;
 	flex: 1;
 	flex-direction: column;
+	justify-content: flex-end;
 	min-height: 100%;
 	padding: var(--spacing--lg) var(--spacing--sm) var(--spacing--xs);
 	box-sizing: border-box;
 }
 
-.hero {
+.content {
 	display: flex;
-	flex: 1;
 	flex-direction: column;
-	align-items: center;
-	justify-content: center;
-	text-align: center;
+	gap: var(--spacing--xs);
 
 	> * {
 		@include motion.fade-in-up;
 		animation-fill-mode: backwards;
 	}
-
-	> :nth-child(2) {
-		animation-delay: 0.1s;
-	}
-
-	> :nth-child(3) {
-		animation-delay: 0.2s;
-	}
 }
 
-.icon {
-	margin-bottom: var(--spacing--sm);
+.intro {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--spacing--2xs);
+	padding: var(--spacing--xs) var(--spacing--sm);
+	border: var(--border);
+	border-radius: var(--radius--sm);
+	background: var(--background--subtle);
 }
 
-.title {
-	margin: 0 0 var(--spacing--xs);
-	font-weight: var(--font-weight--medium);
-	text-wrap: balance;
+.introIcon {
+	flex-shrink: 0;
+	margin-top: var(--spacing--5xs);
+	color: var(--text-color--subtle);
 }
 
-.bullets {
+.introText {
 	display: flex;
 	flex-direction: column;
-	gap: var(--spacing--3xs);
-	margin: 0;
-	padding: 0;
-	list-style: none;
-	text-align: start;
+	gap: var(--spacing--5xs);
+	min-width: 0;
 }
 
-.bullet {
+.introTitle,
+.introDescription,
+.scenariosTitle {
+	margin: 0;
+}
+
+.scenariosTitle {
+	padding-top: var(--spacing--2xs);
+}
+
+.loading {
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--2xs);
-	color: var(--text-color--subtle);
-	font-size: var(--font-size--sm);
-	line-height: var(--line-height--md);
+	min-height: var(--height--md);
 }
 
-.bulletIcon {
-	display: inline-flex;
-	flex-shrink: 0;
-	align-items: center;
-	justify-content: center;
-	width: var(--spacing--md);
-	height: var(--spacing--md);
-	border-radius: var(--radius--full);
-	background: var(--background--subtle);
-	color: var(--text-color--subtle);
+.cards {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+	gap: var(--spacing--2xs);
+}
+
+.card {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--spacing--3xs);
+	min-width: 0;
+	padding: var(--spacing--xs) var(--spacing--sm);
+	border: var(--border);
+	border-radius: var(--radius--sm);
+	background: var(--background--surface);
+	color: var(--text-color);
+	font: inherit;
+	font-size: var(--font-size--sm);
+	line-height: var(--line-height--lg);
+	text-align: start;
+	cursor: pointer;
+	transition: background-color var(--duration--snappy) var(--easing--ease-out);
+
+	&:hover {
+		background: var(--background--hover);
+	}
+
+	&:active {
+		background: var(--background--active);
+	}
+
+	@include focus.focus-visible-ring-offset;
+}
+
+.cardSource {
+	max-width: 100%;
+}
+
+.cardPrompt {
+	overflow-wrap: anywhere;
 }
 
 .chips {
 	display: flex;
 	flex-wrap: wrap;
 	gap: var(--spacing--2xs);
-	padding-top: var(--spacing--md);
 }
 
 .chip {
@@ -196,10 +288,11 @@ const chips = computed<string[]>(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.hero > * {
+	.content > * {
 		animation: none;
 	}
 
+	.card,
 	.chip {
 		transition: none;
 	}
