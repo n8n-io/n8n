@@ -389,8 +389,11 @@ jobs:
         with:
           node-version: ${{ inputs.nodeVersion }}
 
+      # --concurrency=2 bounds how many suites turbo runs at once. The default
+      # of 10 concurrent vitest suites pegs the 4 vCPU runner at 100% CPU and
+      # can exhaust memory, which causes test timeouts and OOM kills.
       - name: Test
-        run: node packages/quality/testing/janitor/dist/cli.js test-run --full-task=test --scoped-task=test:changed --continue --filter='./packages/frontend/**' --filter='./packages/modules/*/frontend' --only --summarize -- --shard=${{ matrix.shard }}/4
+        run: node packages/quality/testing/janitor/dist/cli.js test-run --full-task=test --scoped-task=test:changed --continue --concurrency=2 --filter='./packages/frontend/**' --filter='./packages/modules/*/frontend' --only --summarize -- --shard=${{ matrix.shard }}/4
 
       - name: Send Test Stats
         if: ${{ !cancelled() }}
