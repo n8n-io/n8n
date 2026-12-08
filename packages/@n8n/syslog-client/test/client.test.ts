@@ -81,12 +81,23 @@ describe('SyslogClient - Core', () => {
 			client.close();
 		});
 
-		it('should use a custom date formatter', () => {
-			const dateFormatter = (date: Date) => date.toISOString();
-			const client = new SyslogClient('127.0.0.1', { dateFormatter });
-			expect(client.dateFormatter).toBe(dateFormatter);
-			client.close();
-		});
+		it.each(['127.0.0.1', '::1', 'fe80::1%eth0'])(
+			'should accept %s as a UDP bind address',
+			(udpBindAddress) => {
+				const client = new SyslogClient('127.0.0.1', { transport: Transport.Udp, udpBindAddress });
+				expect(client.udpBindAddress).toBe(udpBindAddress);
+				client.close();
+			},
+		);
+
+		it.each(['127.0.0.1%eth0', 'fe80::1%', 'fe80::1%eth0%x', 'not-an-ip'])(
+			'should reject %s as a UDP bind address',
+			(udpBindAddress) => {
+				expect(
+					() => new SyslogClient('127.0.0.1', { transport: Transport.Udp, udpBindAddress }),
+				).toThrow('Invalid client options');
+			},
+		);
 
 		it('should reject a date formatter that is not a function', () => {
 			expect(

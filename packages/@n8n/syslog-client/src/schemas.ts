@@ -13,6 +13,21 @@ const createEnumSchema = (enumObject: object, name: string) => {
 	});
 };
 
+const ipv4Schema = z.ipv4();
+const ipv6Schema = z.ipv6();
+
+/** An IPv4 or IPv6 address. An IPv6 address can have a zone ID, such as `fe80::1%eth0`. */
+const ipAddressSchema = z.string().refine(
+	(value) => {
+		const [address, zone, ...rest] = value.split('%');
+		if (zone === undefined) {
+			return ipv4Schema.safeParse(address).success || ipv6Schema.safeParse(address).success;
+		}
+		return rest.length === 0 && zone.length > 0 && ipv6Schema.safeParse(address).success;
+	},
+	{ message: 'Invalid IP address' },
+);
+
 /**
  * Zod schema for validating ClientOptions.
  */
@@ -27,7 +42,7 @@ export const clientOptionsSchema = z.object({
 	dateFormatter: z
 		.custom<(date: Date) => string>((value) => typeof value === 'function')
 		.optional(),
-	udpBindAddress: z.union([z.ipv4(), z.ipv6()]).optional(),
+	udpBindAddress: ipAddressSchema.optional(),
 	transport: createEnumSchema(Transport, 'transport').optional(),
 	tlsCA: z
 		.union([z.string(), z.array(z.string()), z.instanceof(Buffer), z.array(z.instanceof(Buffer))])

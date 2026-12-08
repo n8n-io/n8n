@@ -30,12 +30,18 @@ describe('buildIpRangeList', () => {
 	});
 
 	it('should report issues for invalid entries with structured error and entry', () => {
-		const { issues } = buildIpRangeList(['not-an-ip', '10.0.0.0/abc', '999.999.999.999/8']);
+		const { issues } = buildIpRangeList([
+			'not-an-ip',
+			'10.0.0.0/abc',
+			'999.999.999.999/8',
+			'fc00::/7/junk',
+		]);
 
-		expect(issues).toHaveLength(3);
+		expect(issues).toHaveLength(4);
 		expect(issues[0]).toEqual({ entry: 'not-an-ip', error: 'Invalid CIDR notation' });
 		expect(issues[1]).toEqual({ entry: '10.0.0.0/abc', error: 'Invalid CIDR notation' });
 		expect(issues[2]).toEqual({ entry: '999.999.999.999/8', error: 'Invalid CIDR notation' });
+		expect(issues[3]).toEqual({ entry: 'fc00::/7/junk', error: 'Invalid CIDR notation' });
 	});
 
 	it('should report issues for out-of-range prefixes', () => {

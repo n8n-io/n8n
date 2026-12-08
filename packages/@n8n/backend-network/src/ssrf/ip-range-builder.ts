@@ -50,6 +50,9 @@ export function buildIpRangeList(cidrRanges: readonly string[]): IpRangeBuildRes
 function parseCidr(
 	entry: string,
 ): { network: string; prefix: number; family: 'ipv4' | 'ipv6' } | null {
+	// zod 4's `cidrv6` ignores text after a second `/`, so `fc00::/7/junk` would pass.
+	if (entry.split('/').length !== 2) return null;
+
 	const result = cidrSchema.safeParse(entry);
 	if (!result.success) {
 		return null;
