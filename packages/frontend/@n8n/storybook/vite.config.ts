@@ -7,6 +7,9 @@ import { lucideIconsPlugin } from '../design-system/src/icons/lucide/vite';
 
 // https://vite.dev/config/
 export default defineConfig({
+	define: {
+		'process.env': {},
+	},
 	plugins: [
 		vue(),
 		lucideIconsPlugin(),
@@ -88,6 +91,29 @@ export default defineConfig({
 			{
 				find: /^@n8n\/utils\/(.*)$/,
 				replacement: path.resolve(__dirname, '../../../@n8n/utils/src/$1'),
+			},
+			{
+				find: /^@n8n\/tournament$/,
+				replacement: path.resolve(__dirname, '../../../@n8n/tournament/src/index.ts'),
+			},
+			{
+				find: '@n8n/expression-runtime/native-evaluation',
+				replacement: path.resolve(
+					__dirname,
+					'../../../@n8n/expression-runtime/src/native-evaluation/index.ts',
+				),
+			},
+			{
+				find: '@n8n/expression-runtime',
+				replacement: path.resolve(__dirname, '../../editor-ui/vite/expression-runtime-stub.ts'),
+			},
+			{
+				find: /^node:fs$/,
+				replacement: path.resolve(__dirname, '../../editor-ui/vite/node-fs-shim.ts'),
+			},
+			{
+				find: 'stream',
+				replacement: path.resolve(__dirname, '../../editor-ui/node_modules/stream-browserify'),
 			},
 		],
 	},

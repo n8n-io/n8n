@@ -5,9 +5,9 @@ import N8nChatActionCard from '@/features/agents/components/interactive/N8nChatA
 import type { N8nChatResumeValue } from '@/features/ai/shared/agentsChat/n8nChatInteraction';
 import type { ToolCall } from '@/features/ai/shared/agentsChat/types';
 
-import { useArtifactThread } from '../artifactThread';
-import { INSTANCE_AI_PREFILL_TYPE_FALLBACK } from '../prefills';
-import { parseRenderCard, renderCardActionToPrompt } from '../richCard.utils';
+import { useArtifactThread } from '@/features/ai/instanceAi/artifactThread';
+import { INSTANCE_AI_PREFILL_TYPE_FALLBACK } from '@/features/ai/instanceAi/prefills';
+import { parseRenderCard, renderCardActionToPrompt } from '@/features/ai/instanceAi/richCard.utils';
 
 const props = defineProps<{
 	toolCall: ToolCall;

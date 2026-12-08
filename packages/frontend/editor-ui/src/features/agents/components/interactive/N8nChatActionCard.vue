@@ -7,6 +7,7 @@ import {
 	N8nCallout,
 	N8nRadioGroup,
 	N8nRadioGroupItem,
+	N8nScrollArea,
 	N8nText,
 	type BadgeVariant,
 } from '@n8n/design-system';
@@ -129,11 +130,11 @@ function badgeVariant(tone?: RichCardBadgeTone): BadgeVariant {
 <template>
 	<div :class="$style.card" data-testid="n8n-chat-action-card">
 		<div v-if="input.card.title || input.card.message || fallbackSummary" :class="$style.header">
-			<N8nText v-if="input.card.title" size="medium" bold>{{ input.card.title }}</N8nText>
+			<N8nText v-if="input.card.title" step="sm" bold>{{ input.card.title }}</N8nText>
 			<div v-if="input.card.message" :class="$style.message">
 				<AgentMarkdownChunk :source="input.card.message" :class="$style.markdownText" />
 			</div>
-			<N8nText v-else-if="fallbackSummary" size="medium" bold>
+			<N8nText v-else-if="fallbackSummary" step="sm" bold>
 				{{ fallbackSummary }}
 			</N8nText>
 		</div>
@@ -189,7 +190,7 @@ function badgeVariant(tone?: RichCardBadgeTone): BadgeVariant {
 				<hr v-else-if="block.component.type === 'divider'" :class="$style.divider" />
 
 				<div v-else-if="block.component.type === 'radio_select'" :class="$style.selectGroup">
-					<N8nText v-if="block.component.label" :class="$style.selectLabel" bold>
+					<N8nText v-if="block.component.label" :class="$style.selectLabel" step="sm" bold>
 						{{ block.component.label }}
 					</N8nText>
 					<N8nRadioGroup
@@ -209,7 +210,7 @@ function badgeVariant(tone?: RichCardBadgeTone): BadgeVariant {
 				</div>
 
 				<div v-else-if="block.component.type === 'select'" :class="$style.selectGroup">
-					<N8nText v-if="block.component.label" :class="$style.selectLabel" bold>
+					<N8nText v-if="block.component.label" :class="$style.selectLabel" step="sm" bold>
 						{{ block.component.label }}
 					</N8nText>
 					<N8nSelect
@@ -235,7 +236,7 @@ function badgeVariant(tone?: RichCardBadgeTone): BadgeVariant {
 						:key="field.label"
 						:class="$style.fieldRow"
 					>
-						<N8nText size="small" color="text-light" :class="$style.fieldLabel">
+						<N8nText step="sm" color="text-light" :class="$style.fieldLabel">
 							{{ field.label }}
 						</N8nText>
 						<div :class="$style.fieldValue">
@@ -251,8 +252,12 @@ function badgeVariant(tone?: RichCardBadgeTone): BadgeVariant {
 					:class="$style.image"
 				/>
 
-				<div
+				<!-- Lightweight semantic table for inline chat summaries (N8nDatatable is a full-page paginated grid). -->
+				<N8nScrollArea
 					v-else-if="block.component.type === 'table'"
+					enable-horizontal-scroll
+					:enable-vertical-scroll="false"
+					edge-fade="x"
 					:class="$style.tableWrapper"
 					data-testid="n8n-chat-card-table"
 				>
@@ -262,6 +267,7 @@ function badgeVariant(tone?: RichCardBadgeTone): BadgeVariant {
 								<th
 									v-for="(column, colIdx) in block.component.columns"
 									:key="colIdx"
+									scope="col"
 									:class="$style.tableHeaderCell"
 								>
 									{{ column }}
@@ -291,7 +297,7 @@ function badgeVariant(tone?: RichCardBadgeTone): BadgeVariant {
 							</tr>
 						</tbody>
 					</table>
-				</div>
+				</N8nScrollArea>
 
 				<N8nCallout
 					v-else-if="block.component.type === 'callout'"
@@ -301,10 +307,10 @@ function badgeVariant(tone?: RichCardBadgeTone): BadgeVariant {
 					data-testid="n8n-chat-card-callout"
 				>
 					<div :class="$style.calloutBody">
-						<N8nText v-if="block.component.title" size="small" bold>
+						<N8nText v-if="block.component.title" step="xs" bold>
 							{{ block.component.title }}
 						</N8nText>
-						<AgentMarkdownChunk :source="block.component.text" :class="$style.markdownText" />
+						<AgentMarkdownChunk :source="block.component.text" :class="$style.calloutText" />
 					</div>
 				</N8nCallout>
 			</template>
@@ -316,11 +322,14 @@ function badgeVariant(tone?: RichCardBadgeTone): BadgeVariant {
 .card {
 	display: flex;
 	flex-direction: column;
-	gap: var(--spacing--sm);
-	padding: var(--spacing--sm) var(--spacing--md);
-	background-color: var(--color--background--light-3);
-	border: var(--border-width, 1px) var(--border-style, solid) var(--border-color);
-	border-radius: var(--radius--lg);
+	gap: var(--spacing--md);
+	padding: var(--spacing--md);
+	color: var(--text-color);
+	background-color: var(--background--surface);
+	background-clip: padding-box;
+	border: var(--border);
+	border-radius: var(--radius--md);
+	box-shadow: var(--shadow--xs);
 }
 
 .header {
@@ -330,21 +339,14 @@ function badgeVariant(tone?: RichCardBadgeTone): BadgeVariant {
 }
 
 .message {
-	color: var(--color--text--tint-1);
-	font-size: var(--font-size--sm);
+	color: var(--text-color--subtler);
 }
 
 .markdownText {
-	font-size: var(--font-size--sm);
-	line-height: var(--line-height--lg);
-
-	:global(p) {
-		margin: 0;
-	}
-
-	:global(p + p) {
-		margin-top: var(--spacing--3xs);
-	}
+	--n8n-markdown--font-size--base: var(--font-size--sm);
+	--n8n-markdown--line-height: var(--line-height--lg);
+	--n8n-markdown--color: currentColor;
+	--n8n-markdown--spacing: var(--spacing--3xs);
 }
 
 .section {
@@ -359,7 +361,7 @@ function badgeVariant(tone?: RichCardBadgeTone): BadgeVariant {
 
 .divider {
 	border: none;
-	border-top: var(--border-width, 1px) var(--border-style, solid) var(--border-color);
+	border-top: var(--border-width, 1px) var(--border-style, solid) var(--border-color--subtle);
 	margin: 0;
 }
 
@@ -381,8 +383,8 @@ function badgeVariant(tone?: RichCardBadgeTone): BadgeVariant {
 
 .fieldsGroup {
 	display: grid;
-	grid-template-columns: minmax(90px, auto) minmax(0, 1fr);
-	gap: var(--spacing--2xs) var(--spacing--md);
+	grid-template-columns: minmax(var(--height--5xl), auto) minmax(0, 1fr);
+	gap: var(--spacing--3xs) var(--spacing--md);
 	align-items: baseline;
 }
 
@@ -396,6 +398,7 @@ function badgeVariant(tone?: RichCardBadgeTone): BadgeVariant {
 
 .fieldValue {
 	min-width: 0;
+	color: var(--text-color);
 }
 
 .image {
@@ -405,11 +408,12 @@ function badgeVariant(tone?: RichCardBadgeTone): BadgeVariant {
 	max-width: 100%;
 	height: auto;
 	border-radius: var(--radius--sm);
+	outline: 1px solid var(--shadow-color--outline);
+	outline-offset: -1px;
 }
 
 .tableWrapper {
 	width: 100%;
-	overflow-x: auto;
 }
 
 .table {
@@ -420,17 +424,22 @@ function badgeVariant(tone?: RichCardBadgeTone): BadgeVariant {
 }
 
 .tableHeaderCell {
-	padding: var(--spacing--3xs) var(--spacing--sm) var(--spacing--3xs) 0;
-	text-align: left;
-	font-size: var(--font-size--2xs);
-	font-weight: var(--font-weight--bold);
-	color: var(--color--text--tint-1);
-	border-bottom: var(--border-width, 1px) var(--border-style, solid) var(--border-color);
+	padding-block: var(--spacing--3xs);
+	padding-inline: 0 var(--spacing--sm);
+	text-align: start;
+	font-size: var(--font-size--xs);
+	font-weight: var(--font-weight--medium);
+	color: var(--text-color--subtler);
+	border-bottom: var(--border);
 	white-space: nowrap;
+
+	&:last-child {
+		padding-inline-end: 0;
+	}
 }
 
 .tableRow {
-	border-bottom: var(--border-width, 1px) var(--border-style, solid) var(--border-color--light);
+	border-bottom: var(--border-width, 1px) var(--border-style, solid) var(--border-color--subtle);
 
 	&:last-child {
 		border-bottom: none;
@@ -438,13 +447,18 @@ function badgeVariant(tone?: RichCardBadgeTone): BadgeVariant {
 }
 
 .tableCell {
-	padding: var(--spacing--2xs) var(--spacing--sm) var(--spacing--2xs) 0;
+	padding-block: var(--spacing--2xs);
+	padding-inline: 0 var(--spacing--sm);
 	vertical-align: top;
-	color: var(--color--text--shade-1);
+	color: var(--text-color);
+
+	&:last-child {
+		padding-inline-end: 0;
+	}
 }
 
 .tableKeyCell {
-	font-weight: var(--font-weight--bold);
+	font-weight: var(--font-weight--medium);
 	white-space: nowrap;
 }
 
@@ -456,5 +470,12 @@ function badgeVariant(tone?: RichCardBadgeTone): BadgeVariant {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--5xs);
+}
+
+.calloutText {
+	--n8n-markdown--font-size--base: var(--font-size--xs);
+	--n8n-markdown--line-height: var(--line-height--md);
+	--n8n-markdown--color: currentColor;
+	--n8n-markdown--spacing: var(--spacing--4xs);
 }
 </style>
