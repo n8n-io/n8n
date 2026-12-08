@@ -299,7 +299,7 @@ export class McpServerToolsService {
 					batch.map(async (tool) =>
 						tool.kind === 'skill'
 							? toSkillResponse(tool, skillChecks.get(tool.targetId ?? ''))
-							: toToolResponse(tool, await this.brokenReason(projectId, tool)),
+							: await this.toolResponse(projectId, tool),
 					),
 				)),
 			);
@@ -444,7 +444,18 @@ export class McpServerToolsService {
 				(await this.checkSkills(projectId, [tool])).get(tool.targetId ?? ''),
 			);
 		}
-		return toToolResponse(tool, await this.brokenReason(projectId, tool));
+		return await this.toolResponse(projectId, tool);
+	}
+
+	/** A tool that is not a skill. A connector also gets the name of its credential. */
+	private async toolResponse(
+		projectId: string,
+		tool: McpServerTool,
+	): Promise<McpServerToolResponse> {
+		const response = toToolResponse(tool, await this.brokenReason(projectId, tool));
+		if (!response.connector) return response;
+		const credentialName = await this.connectors.credentialName(projectId, response.connector);
+		return credentialName ? { ...response, connectorCredentialName: credentialName } : response;
 	}
 
 	/**

@@ -303,6 +303,31 @@ describe('ConnectorToolAdapter', () => {
 		});
 	});
 
+	describe('credentialName', () => {
+		it('names a credential that the project can use', async () => {
+			const { adapter, credentialsRepository } = track(setup());
+			credentialsRepository.findCredentialsUsableInProject.mockResolvedValue([
+				{ id: 'cred-1', name: 'Notion account', type: 'notionMcpOAuth2Api' },
+			]);
+
+			await expect(adapter.credentialName(PROJECT_ID, notion())).resolves.toBe('Notion account');
+			expect(credentialsRepository.findCredentialsUsableInProject).toHaveBeenCalledWith(
+				PROJECT_ID,
+				['cred-1'],
+			);
+		});
+
+		it('names no credential that the project cannot use, and none for Gateway credits', async () => {
+			const { adapter, credentialsRepository } = track(setup());
+			credentialsRepository.findCredentialsUsableInProject.mockResolvedValue([]);
+
+			await expect(adapter.credentialName(PROJECT_ID, notion())).resolves.toBeNull();
+			await expect(
+				adapter.credentialName(PROJECT_ID, notion({ credential: AI_GATEWAY_MANAGED_TAG })),
+			).resolves.toBeNull();
+		});
+	});
+
 	describe('unavailableReason', () => {
 		it('reports a credential that resolves per person, because calls run without a person', async () => {
 			const { adapter, credentialsRepository } = track(setup());

@@ -10,6 +10,7 @@ import {
 	connectionToNode,
 	connectorName,
 	exposedToolCount,
+	exposedToolGroups,
 	isConnectionComplete,
 	NEW_CONNECTOR_PERMISSIONS,
 	nodeToConnection,
@@ -204,5 +205,43 @@ describe('popularConnectorServers', () => {
 
 	it('offers none when the registry has no popular app', () => {
 		expect(popularConnectorServers([server('stripe')])).toEqual([]);
+	});
+});
+
+describe('exposedToolGroups', () => {
+	const connector = (name: string, tools: string[], blocked: string[] = []) =>
+		({
+			kind: 'connector',
+			toolName: name,
+			connector: {
+				name,
+				url: 'https://example.com/mcp',
+				transport: 'streamableHttp',
+				authentication: 'none',
+				toolPermissions: {
+					categories: { read: 'always_allow', write: 'always_allow' },
+					tools: Object.fromEntries(blocked.map((tool) => [tool, 'blocked'])),
+				},
+			},
+			connectorTools: tools.map((tool) => ({ name: tool, description: '', category: 'read' })),
+		}) as McpServerToolResponse;
+
+	it('names the tools as tools/list does: prefix, kept once, and a suffix for a taken name', () => {
+		const tools = [
+			{ kind: 'workflow', toolName: 'linear_list_issues' },
+			{ kind: 'skill', toolName: 'style_guide' },
+			connector('linear', ['list_issues', 'create_issue'], ['create_issue']),
+			connector('notion', ['notion-search', 'notion-fetch']),
+		] as McpServerToolResponse[];
+
+		expect(exposedToolGroups(tools)).toEqual([
+			{ names: ['linear_list_issues'] },
+			{ connector: 'linear', names: ['linear_list_issues_2'] },
+			{ connector: 'notion', names: ['notion_search', 'notion_fetch'] },
+		]);
+	});
+
+	it('leaves out a connector whose tools are all blocked', () => {
+		expect(exposedToolGroups([connector('linear', ['list_issues'], ['list_issues'])])).toEqual([]);
 	});
 });

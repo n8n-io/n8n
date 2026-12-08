@@ -461,6 +461,8 @@ export const mcpServerToolSchema = z.object({
 	connectorTools: z.array(mcpServerConnectorToolSchema).optional(),
 	/** Only for a connector: the instructions of its MCP server when a builder last saved it. */
 	connectorInstructions: z.string().optional(),
+	/** Only for a connector: the name of its credential, if the project can use it. */
+	connectorCredentialName: z.string().optional(),
 	createdAt: z.string().datetime(),
 	updatedAt: z.string().datetime(),
 });

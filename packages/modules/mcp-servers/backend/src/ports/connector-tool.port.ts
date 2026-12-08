@@ -55,6 +55,9 @@ export abstract class ConnectorToolPort {
 		connector: McpServerConnector,
 	): Promise<ConnectorToolRefusal | null>;
 
+	/** The name of the credential of the connector, if the project can use it. */
+	abstract credentialName(projectId: string, connector: McpServerConnector): Promise<string | null>;
+
 	/**
 	 * Connects once and lists every tool of the MCP server, with the instructions that the server
 	 * sends to AI clients. `user` must be able to use the credential. The connection does not stay

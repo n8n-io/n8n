@@ -43,6 +43,7 @@ import { CAPABILITY_ROW_ORDER, orderCapabilityRows, type CapabilityRowKind } fro
 import McpAgentAddModal from './McpAgentAddModal.vue';
 import McpNodeToolModal from './McpNodeToolModal.vue';
 import McpServerChipRow from './McpServerChipRow.vue';
+import McpServerConnectorCard from './McpServerConnectorCard.vue';
 import McpServerConnectorPicker from './McpServerConnectorPicker.vue';
 import McpServerConnectorQuickPicks from './McpServerConnectorQuickPicks.vue';
 import McpServerCustomConnectorModal from './McpServerCustomConnectorModal.vue';
@@ -51,6 +52,7 @@ import McpServerPanel from './McpServerPanel.vue';
 import McpServerSkillDialog from './McpServerSkillDialog.vue';
 import McpServerToolChip from './McpServerToolChip.vue';
 import McpServerToolDialog from './McpServerToolDialog.vue';
+import McpServerToolsPreview from './McpServerToolsPreview.vue';
 import McpSkillAddModal from './McpSkillAddModal.vue';
 import McpWorkflowAddModal from './McpWorkflowAddModal.vue';
 
@@ -832,12 +834,6 @@ async function onRemoveCustomConnector() {
 	if (!server.value?.tools.some(({ id }) => id === tool.id)) customConnectorOpen.value = false;
 }
 
-/** A connector takes the tool text of its MCP server, so only a broken connection needs a warning. */
-function connectorWarningReasons(tool: McpServerToolResponse): string[] {
-	const broken = brokenReasonText(tool);
-	return broken ? [broken] : [];
-}
-
 async function onRemove(tool: McpServerToolResponse) {
 	if (removingToolId.value === tool.id) return;
 	removingToolId.value = tool.id;
@@ -906,18 +902,7 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 				data-test-id="mcp-server-capabilities-panel"
 			>
 				<template v-if="toolCount > 0" #header-actions>
-					<N8nText
-						size="small"
-						:color="tooManyTools ? 'warning' : 'text-light'"
-						data-test-id="mcp-server-tool-count"
-					>
-						{{
-							i18n.baseText('mcpServers.server.capabilities.toolCount', {
-								adjustToNumber: toolCount,
-								interpolate: { count: String(toolCount) },
-							})
-						}}
-					</N8nText>
+					<McpServerToolsPreview :tools="server?.tools ?? []" />
 				</template>
 				<N8nCallout v-if="tooManyTools" theme="warning" data-test-id="mcp-server-too-many-tools">
 					{{
@@ -1001,11 +986,11 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 								data-test-id="mcp-server-row-connectors"
 								@add="openConnectorPicker"
 							>
-								<McpServerToolChip
+								<McpServerConnectorCard
 									v-for="tool in connectorTools"
 									:key="tool.id"
 									:tool="tool"
-									:warning-reasons="connectorWarningReasons(tool)"
+									:disabled="!canUpdate"
 									@click="openConnector(tool)"
 								/>
 							</McpServerChipRow>

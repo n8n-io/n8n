@@ -1,7 +1,9 @@
 import {
 	isReservedMcpServerToolName,
 	MCP_SERVER_CONNECTOR_NAME_MAX_LENGTH,
+	mcpServerConnectorToolName,
 	mcpServerToolNameFromTitle,
+	uniqueMcpServerToolName,
 	type AgentJsonMcpServerConfig,
 	type McpRegistryServerResponse,
 	type McpServerConnector,
@@ -187,25 +189,48 @@ export function isConnectorToolAllowed(
 	return (own ?? permissions.categories[tool.category]) === 'always_allow';
 }
 
+/** The tools of a connector that its permissions allow, from the tool list of its last save. */
+export function allowedConnectorTools(tool: McpServerToolResponse): McpServerConnectorTool[] {
+	const permissions = tool.connector?.toolPermissions;
+	if (!permissions) return [];
+	return (tool.connectorTools ?? []).filter((item) => isConnectorToolAllowed(permissions, item));
+}
+
+/** The names of a group of tools that AI clients see. A group without `connector` is the server's. */
+export interface ExposedToolGroup {
+	connector?: string;
+	names: string[];
+}
+
 /**
- * How many tools AI clients see: each tool of the server, and each allowed tool of each
- * connector, from the tool list that a builder saved. Skills are resources, not tools.
+ * The names of the tools that AI clients see: the tools of the server, then the allowed tools of
+ * each connector. The names follow the rules of `tools/list`, so a taken name gets a suffix.
+ * Skills are resources, not tools.
  */
-export function exposedToolCount(tools: McpServerToolResponse[]): number {
-	let count = 0;
+export function exposedToolGroups(tools: McpServerToolResponse[]): ExposedToolGroup[] {
+	const ownNames = tools
+		.filter((tool) => tool.kind !== 'skill' && tool.kind !== 'connector')
+		.map((tool) => tool.toolName);
+	const taken = new Set(ownNames);
+	const groups: ExposedToolGroup[] = ownNames.length > 0 ? [{ names: ownNames }] : [];
 	for (const tool of tools) {
-		if (tool.kind === 'skill') continue;
-		if (tool.kind !== 'connector') {
-			count++;
-			continue;
-		}
-		const permissions = tool.connector?.toolPermissions;
-		if (!permissions) continue;
-		count += (tool.connectorTools ?? []).filter((item) =>
-			isConnectorToolAllowed(permissions, item),
-		).length;
+		const connector = tool.connector;
+		if (tool.kind !== 'connector' || !connector) continue;
+		const names = allowedConnectorTools(tool).map((item) => {
+			const name = uniqueMcpServerToolName(
+				mcpServerConnectorToolName(connector.name, item.name),
+				taken,
+			);
+			taken.add(name);
+			return name;
+		});
+		if (names.length > 0) groups.push({ connector: connector.name, names });
 	}
-	return count;
+	return groups;
+}
+
+export function exposedToolCount(tools: McpServerToolResponse[]): number {
+	return exposedToolGroups(tools).reduce((count, group) => count + group.names.length, 0);
 }
 
 /**

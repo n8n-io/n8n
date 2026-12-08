@@ -84,6 +84,7 @@ function setup(existing: McpServerTool[] = []) {
 	);
 	ports.connectors.check.mockResolvedValue({ ok: true });
 	ports.connectors.unavailableReason.mockResolvedValue(null);
+	ports.connectors.credentialName.mockResolvedValue(null);
 	ports.connectors.discover.mockResolvedValue({
 		status: 'connected',
 		tools: [SEARCH, CREATE_PAGES],
@@ -326,6 +327,16 @@ describe('McpServerToolsService with a connector', () => {
 			service.updateTool(PROJECT_ID, SERVER_ID, TOOL_ID, { toolName: 'docs' }, ACTOR),
 		).rejects.toThrow(BadRequestError);
 		expect(tools.updateInServer).not.toHaveBeenCalled();
+	});
+
+	it('names the credential that the connector runs as', async () => {
+		const { service, connectors } = setup([toolRow()]);
+		connectors.credentialName.mockResolvedValue('Notion account');
+
+		const [response] = await service.listTools(PROJECT_ID, SERVER_ID);
+
+		expect(connectors.credentialName).toHaveBeenCalledWith(PROJECT_ID, notion());
+		expect(response).toMatchObject({ connectorCredentialName: 'Notion account' });
 	});
 
 	it('marks the connector broken when the project can no longer use its credential', async () => {

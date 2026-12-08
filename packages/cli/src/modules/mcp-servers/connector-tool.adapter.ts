@@ -164,6 +164,16 @@ export class ConnectorToolAdapter extends ConnectorToolPort {
 			: 'credential_unavailable';
 	}
 
+	async credentialName(projectId: string, connector: McpServerConnector): Promise<string | null> {
+		const credentialId = connector.credential;
+		if (!credentialId || credentialId === AI_GATEWAY_MANAGED_TAG) return null;
+		const [credential] = await this.credentialsRepository.findCredentialsUsableInProject(
+			projectId,
+			[credentialId],
+		);
+		return credential?.name ?? null;
+	}
+
 	async discover(
 		user: User,
 		projectId: string,

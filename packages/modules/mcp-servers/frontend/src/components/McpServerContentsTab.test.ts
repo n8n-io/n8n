@@ -3360,7 +3360,7 @@ describe('McpServerContentsTab', () => {
 			const { findByTestId } = await render();
 			const row = await findByTestId('mcp-server-row-connectors');
 
-			await fireEvent.click(within(row).getByText('notion'));
+			await fireEvent.click(row.querySelector('[data-tool-name="notion"]')!);
 			await waitFor(() =>
 				expect(openModalWithData).toHaveBeenCalledWith(
 					expect.objectContaining({ name: 'agentToolConfigModal' }),
@@ -3369,12 +3369,11 @@ describe('McpServerContentsTab', () => {
 			expect(screen.queryByTestId('mcp-custom-connector-modal')).not.toBeInTheDocument();
 
 			openModalWithData.mockClear();
-			await fireEvent.click(within(row).getByText('linear'));
+			await fireEvent.click(row.querySelector('[data-tool-name="linear"]')!);
 
 			const modal = await screen.findByTestId('mcp-custom-connector-modal');
 			expect(within(modal).getByTestId('agent-modal-title')).toHaveTextContent('linear');
 			expect(openModalWithData).not.toHaveBeenCalled();
-			expect(within(row).queryByTestId('mcp-tool-chip-warning')).not.toBeInTheDocument();
 		});
 
 		it('shows how many tools AI clients see, with the allowed tools of each connector', async () => {
