@@ -303,6 +303,36 @@ describe('dynamic keys', () => {
 		assert.deepEqual(warnings, [`${APP}:3: key "state.gone" is not in the input`]);
 	});
 
+	it('resolves ternary branches that are template literals or follow a condition with quotes', () => {
+		const catalog = {
+			'readOnlyEnv.title': 'A',
+			'readOnly.title': 'B',
+			'cta.connect': 'C',
+			'cta.build': 'D',
+			'nested.one': 'E',
+			'nested.two': 'F',
+			'nested.three': 'G',
+		};
+		const { keys, warnings } = extract(
+			{
+				[APP]: vue({
+					script: [
+						"i18n.baseText(isReadOnly.value ? `readOnlyEnv.${context}` : 'readOnly.title');",
+						"i18n.baseText(stage === 'connect' ? 'cta.connect' : 'cta.build');",
+						"i18n.baseText(a?.b ? 'nested.one' : c ?? d ? 'nested.two' : 'nested.three');",
+						"i18n.baseText(scope ? LABELS[scope] : 'cta.build');",
+					].join('\n'),
+				}),
+			},
+			catalog,
+		);
+
+		assert.deepEqual(Object.keys(keys), Object.keys(catalog));
+		assert.deepEqual(warnings, [
+			`${APP}:5: cannot resolve the key of baseText(scope ? LABELS[scope] : 'cta.build')`,
+		]);
+	});
+
 	it('warns about a key that the code uses but the input does not contain', () => {
 		const { warnings } = extract(
 			{

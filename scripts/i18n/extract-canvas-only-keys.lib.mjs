@@ -51,11 +51,7 @@ export function extractCanvasOnlyKeys({ root: rootPath, catalog, config }) {
 		if (context.usedKeys.has(key)) keys[key] = value;
 	}
 
-	return {
-		keys,
-		warnings: sortWarnings(context.warnings),
-		stats: { files: context.visited.size, modals: context.openedModals.size },
-	};
+	return { keys, warnings: sortWarnings(context.warnings) };
 }
 
 function createContext(root, catalog, config) {
@@ -144,12 +140,12 @@ function checkTranslateCalls(context, scan, warn) {
 			const argument = readArgument(scan, offset);
 			// A declaration such as `baseText(key: BaseTextKey)` is not a call.
 			if (/^[\w$]+\??\s*:/.test(argument)) continue;
-			const ternary = /^[^?'"`]+\?\s*(['"])([^'"]*)\1\s*:\s*(['"])([^'"]*)\3$/.exec(argument);
-			if (!ternary) {
+			const { resolved, keys } = resolveKeyArgument(context, argument);
+			if (!resolved) {
 				warn(offset, `cannot resolve the key of baseText(${argument})`);
 				continue;
 			}
-			for (const key of [ternary[2], ternary[4]]) {
+			for (const key of keys) {
 				if (!Object.hasOwn(context.catalog, key)) warn(offset, `key "${key}" is not in the input`);
 			}
 		}
@@ -159,6 +155,60 @@ function checkTranslateCalls(context, scan, warn) {
 			warn(token.start, `key "${token.value}" is not in the input`);
 		}
 	}
+}
+
+/** Resolves a key argument that is a string, a template literal with a known prefix, or a ternary of these. */
+function resolveKeyArgument(context, argument) {
+	const branches = splitTernary(argument);
+	if (branches) {
+		const results = branches.map((branch) => resolveKeyArgument(context, branch));
+		return {
+			resolved: results.every((result) => result.resolved),
+			keys: results.flatMap((result) => result.keys),
+		};
+	}
+	const literal = /^(['"])((?:\\.|(?!\1).)*)\1$/.exec(argument);
+	if (literal) return { resolved: true, keys: [unescape(literal[2])] };
+	const template = /^`([^`$\\]*)(\$\{)?[^`]*`$/.exec(argument);
+	if (template && !template[2]) return { resolved: true, keys: [template[1]] };
+	if (template) return { resolved: keysWithPrefix(context, template[1]).length > 0, keys: [] };
+	return { resolved: false, keys: [] };
+}
+
+/** The two branches of a top-level `condition ? a : b`, or `null`. Skips `?.` and `??`. */
+function splitTernary(text) {
+	let question = -1;
+	let depth = 0;
+	let nested = 0;
+	let index = 0;
+	while (index < text.length) {
+		const char = text[index];
+		if (char === "'" || char === '"') {
+			index = skipQuoted(text, index, text.length);
+			continue;
+		}
+		if (char === '`') {
+			index = skipTemplate(text, index);
+			continue;
+		}
+		if ('([{'.includes(char)) depth++;
+		else if (')]}'.includes(char)) depth--;
+		else if (depth === 0 && char === '?') {
+			const isOperator =
+				text[index + 1] === '.' || text[index + 1] === '?' || text[index - 1] === '?';
+			if (!isOperator) {
+				if (question === -1) question = index;
+				else nested++;
+			}
+		} else if (depth === 0 && char === ':' && question !== -1) {
+			if (nested === 0) {
+				return [text.slice(question + 1, index).trim(), text.slice(index + 1).trim()];
+			}
+			nested--;
+		}
+		index++;
+	}
+	return null;
 }
 
 function checkModalCalls(context, modals, scan, warn) {
