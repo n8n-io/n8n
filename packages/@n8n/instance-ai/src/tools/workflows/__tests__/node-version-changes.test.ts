@@ -403,6 +403,18 @@ describe('collectNodeVersionChanges', () => {
 				{ kind: 'setAside', parameter: 'toString', label: 'TOSTRING', oldValue: 'x' },
 			]);
 		});
+
+		it('omits a stored value of a parameter that the stored version does not show', () => {
+			const context = versions(
+				[
+					text('mode', { default: 'a' }),
+					text('extra', { displayOptions: { show: { mode: ['b'] } } }),
+				],
+				[text('mode', { default: 'a' })],
+			);
+
+			expect(upgrade(context, { mode: 'a', extra: 'stale' })).toEqual([]);
+		});
 	});
 
 	describe('node pairing and versions', () => {
@@ -669,6 +681,16 @@ describe('collectNodeVersionChanges', () => {
 			expect(upgrade(context, { key: 'api-key', value: 'plain' })?.[0].oldValue).toBe('plain');
 		});
 
+		it('shows another field of a sensitive row', () => {
+			const context = versions(
+				[headers(text('name'), text('note'))],
+				[headers(text('name'), numeric('note'))],
+			);
+			const stored = { headers: { parameter: [{ name: 'X-API-Key', note: 'plain' }] } };
+
+			expect(upgrade(context, stored)?.[0].oldValue).toBe('plain');
+		});
+
 		it.each([
 			[
 				'in an object',
@@ -767,9 +789,19 @@ describe('collectNodeVersionChanges', () => {
 			});
 		});
 
-		it('does not cut a surrogate pair', () => {
+		it('keeps a value of 120 characters as it is', () => {
+			expect(upgrade(versions([text('note')], []), { note: 'v'.repeat(120) })?.[0].oldValue).toBe(
+				'v'.repeat(120),
+			);
+		});
+
+		it.each([
+			['an emoji', '😀'],
+			['the first pair', '\u{10000}'],
+			['the last pair', '\u{10FFFF}'],
+		])('does not cut a surrogate pair (%s)', (_, pair) => {
 			const oldValue = upgrade(versions([text('note')], []), {
-				note: `${'a'.repeat(119)}😀tail`,
+				note: `${'a'.repeat(119)}${pair}tail`,
 			})?.[0].oldValue;
 
 			expect(oldValue).toBe(`${'a'.repeat(119)}...`);
