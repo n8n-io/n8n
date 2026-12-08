@@ -11,6 +11,7 @@ const isAiAssistantEnabled = ref(false);
 const isPublicApiEnabled = ref(false);
 const isQueueModeEnabled = ref(false);
 const balance = ref<number>();
+const balanceBadgeVariant = ref<'success' | 'warning' | 'danger'>('success');
 const moduleSettings = ref<Record<string, unknown>>({});
 // `ui.store` stamps `available: true` onto every module item before exposing it.
 const settingsSidebarItems = ref<
@@ -27,6 +28,9 @@ vi.mock('./useUserHelpers', () => ({
 }));
 vi.mock('./useAiGateway', () => ({
 	useAiGateway: vi.fn(() => ({ balance: computed(() => balance.value) })),
+}));
+vi.mock('@/experiments/gatewayCreditsTopUpNudges/composables/useBalanceBadgeVariant', () => ({
+	useBalanceBadgeVariant: vi.fn(() => ({ variant: computed(() => balanceBadgeVariant.value) })),
 }));
 vi.mock('./useAiGatewayTopUp', () => ({
 	useAiGatewayTopUp: vi.fn(() => ({ openTopUp: openTopUpMock })),
@@ -80,6 +84,7 @@ describe('useSettingsItems', () => {
 		isPublicApiEnabled.value = false;
 		isQueueModeEnabled.value = false;
 		balance.value = undefined;
+		balanceBadgeVariant.value = 'success';
 		moduleSettings.value = {};
 		settingsSidebarItems.value = [];
 		activeModules.value = [];
@@ -444,6 +449,17 @@ describe('useSettingsItems', () => {
 			creditsTag: 'aiGateway.wallet.balanceRemaining',
 		});
 		expect(item?.route).toBeUndefined();
+	});
+
+	it('colors the credits tag with the balance badge variant', () => {
+		balance.value = 0.2;
+		balanceBadgeVariant.value = 'warning';
+
+		const item = useSettingsItems().settingsItems.value.find(
+			({ id }) => id === 'settings-n8n-connect',
+		);
+
+		expect(item?.creditsTagVariant).toBe('warning');
 	});
 
 	it('hides n8n credits when AI Gateway is disabled', () => {

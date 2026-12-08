@@ -11,6 +11,7 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { hasPermission } from '../utils/rbac/permissions';
 import { MIGRATION_REPORT_TARGET_VERSION } from '@n8n/api-types';
 import { usePromotionsEnabled } from '@/features/shared/promotions/usePromotionsEnabled';
+import { useBalanceBadgeVariant } from '@/experiments/gatewayCreditsTopUpNudges/composables/useBalanceBadgeVariant';
 
 type ShellSettingsItem = IMenuSettingItem & { order: number };
 
@@ -54,6 +55,7 @@ export function useSettingsItems() {
 	const { canUserAccessRouteByName } = useUserHelpers(router);
 	const { isEnabled: isPromotionsEnabled } = usePromotionsEnabled();
 	const { balance } = useAiGateway();
+	const { variant: balanceBadgeVariant } = useBalanceBadgeVariant();
 	const { openTopUp } = useAiGatewayTopUp();
 
 	const settingsItems = computed<IMenuSettingItem[]>(() => {
@@ -255,6 +257,7 @@ export function useSettingsItems() {
 								interpolate: { balance: `$${Number(balance.value).toFixed(2)}` },
 							})
 						: undefined,
+				creditsTagVariant: balanceBadgeVariant.value,
 			},
 			{
 				id: 'settings-usage-and-plan',

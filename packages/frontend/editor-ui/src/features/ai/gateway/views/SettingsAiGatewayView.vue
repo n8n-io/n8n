@@ -10,12 +10,15 @@ import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { useAiGatewayTopUp } from '@/app/composables/useAiGatewayTopUp';
 import { VIEWS } from '@/app/constants';
+import { useBalanceBadgeVariant } from '@/experiments/gatewayCreditsTopUpNudges/composables/useBalanceBadgeVariant';
 
 const i18n = useI18n();
 const router = useRouter();
 const documentTitle = useDocumentTitle();
 const aiGatewayStore = useAiGatewayStore();
 const { openTopUp } = useAiGatewayTopUp();
+// The Settings sidebar next to this page tracks the exposure.
+const { variant: balanceBadgeVariant } = useBalanceBadgeVariant();
 
 const isLoading = ref(false);
 const isAppending = ref(false);
@@ -165,7 +168,7 @@ onMounted(async () => {
 					<N8nBadge
 						v-if="walletBadgeText"
 						size="xsmall"
-						variant="success"
+						:variant="balanceBadgeVariant"
 						data-test-id="ai-gateway-header-credits-badge"
 					>
 						{{ walletBadgeText }}

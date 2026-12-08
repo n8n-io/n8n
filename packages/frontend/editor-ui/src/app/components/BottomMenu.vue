@@ -140,7 +140,7 @@ function onLogout() {
 										<N8nBadge
 											v-if="row.data?.creditsTag"
 											size="xxsmall"
-											variant="success"
+											:variant="row.data.creditsTagVariant ?? 'success'"
 											:class="ui.class"
 										>
 											{{ row.data.creditsTag }}
