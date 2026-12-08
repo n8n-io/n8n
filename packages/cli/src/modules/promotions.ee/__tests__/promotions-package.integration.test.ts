@@ -1645,10 +1645,19 @@ describe('Promote and Apply', () => {
 			commitMessage: 'Delete archived order flow',
 		});
 
-		// Target still holds the archived workflow and folder before the next apply.
-		const targetFolder = await createFolder(project, { name: 'Legacy' });
+		// Target still holds the archived workflow and folder that the first apply wrote.
+		const targetFolder = await folderRepository.save(
+			folderRepository.create({
+				id: legacyFolder.id,
+				name: 'Legacy',
+				resourceType: 'workflow',
+				homeProject: project,
+				parentFolder: null,
+			}),
+		);
 		const targetArchived = await createWorkflow(
 			{
+				id: archived.id,
 				name: 'Archived order',
 				nodes: [],
 				connections: {},
