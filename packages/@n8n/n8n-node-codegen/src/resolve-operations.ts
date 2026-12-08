@@ -28,13 +28,12 @@ function flattened(operation: SpecOperation, field: string | undefined): SpecOpe
 	const parameters = operation.parameters.flatMap((parameter) => {
 		const { type, items } = parameter.schema;
 		const isList = type === 'array';
-		if (
-			parameter.name !== field ||
-			parameter.location !== 'body' ||
-			!(isList || type === 'object')
-		) {
+		const isObject = type === 'object';
+
+		if (parameter.name !== field || parameter.location !== 'body' || !(isList || isObject)) {
 			return [parameter];
 		}
+
 		const object = isList ? items : parameter.schema;
 		const prefix = isList ? `${field}[0]` : field;
 		const fields = Object.entries(object?.properties ?? {}).filter(

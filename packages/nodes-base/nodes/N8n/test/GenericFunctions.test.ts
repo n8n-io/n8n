@@ -11,13 +11,13 @@ describe('apiRequest', () => {
 			apiKey: 'key123',
 			baseUrl: 'https://test.app.n8n.cloud/api/v1',
 		});
-		context.helpers.requestWithAuthentication.mockResolvedValue({});
+		context.helpers.httpRequestWithAuthentication.mockResolvedValue({});
 
 		const workflowId = 'abc/def?x=1';
 		await apiRequest.call(context, 'GET', requestPath`workflows/${workflowId}`, {});
 
-		const [, options] = context.helpers.requestWithAuthentication.mock.calls[0];
-		expect(String(options.uri)).toBe('https://test.app.n8n.cloud/api/v1/workflows/abc%2Fdef%3Fx=1');
+		const [, options] = context.helpers.httpRequestWithAuthentication.mock.calls[0];
+		expect(String(options.url)).toBe('https://test.app.n8n.cloud/api/v1/workflows/abc%2Fdef%3Fx=1');
 		expect(options.headers).toEqual({ 'x-n8n-client': 'n8n-node' });
 	});
 
@@ -28,11 +28,11 @@ describe('apiRequest', () => {
 			baseUrl: 'https://test.app.n8n.cloud/api/v1',
 			...restriction,
 		});
-		context.helpers.requestWithAuthentication.mockResolvedValue({});
+		context.helpers.httpRequestWithAuthentication.mockResolvedValue({});
 
 		await apiRequest.call(context, 'GET', requestPath`workflows`, {});
 
-		const [, options] = context.helpers.requestWithAuthentication.mock.calls[0];
+		const [, options] = context.helpers.httpRequestWithAuthentication.mock.calls[0];
 		return options;
 	};
 

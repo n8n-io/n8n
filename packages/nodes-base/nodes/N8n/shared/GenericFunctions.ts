@@ -9,7 +9,6 @@ import type {
 	IHttpRequestOptions,
 	ILoadOptionsFunctions,
 	INodeExecutionData,
-	IRequestOptions,
 	JsonObject,
 	PreSendAction,
 	RequestPath,
@@ -52,17 +51,17 @@ export async function apiRequest(
 	});
 
 	try {
-		const options: WithRequestTarget<IRequestOptions, 'uri'> = {
+		const options: WithRequestTarget<IHttpRequestOptions> = {
 			method,
 			body,
 			qs: query,
-			uri: requestUrl`${normalizedBaseUrl}/${endpoint}`,
+			url: requestUrl`${normalizedBaseUrl}/${endpoint}`,
 			json: true,
 			headers: { [N8N_CLIENT_HEADER]: N8N_CLIENT_N8N_NODE },
 			allowedDomains,
 		};
 
-		return await this.helpers.requestWithAuthentication.call(this, 'n8nApi', options);
+		return await this.helpers.httpRequestWithAuthentication.call(this, 'n8nApi', options);
 	} catch (error) {
 		if (error instanceof NodeApiError) {
 			throw error;

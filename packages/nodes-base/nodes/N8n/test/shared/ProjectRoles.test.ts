@@ -23,7 +23,7 @@ const loadOptionsContext = () => {
 describe('getProjectRoles', () => {
 	it('should list the licensed project roles that can be assigned, sorted by name', async () => {
 		const context = loadOptionsContext();
-		context.helpers.requestWithAuthentication.mockResolvedValue({
+		context.helpers.httpRequestWithAuthentication.mockResolvedValue({
 			global: [role('global:member', 'Member')],
 			project: [
 				role('project:viewer', 'Project Viewer'),
@@ -36,9 +36,9 @@ describe('getProjectRoles', () => {
 
 		const result = await getProjectRoles.call(context);
 
-		const [, options] = context.helpers.requestWithAuthentication.mock.calls[0];
+		const [, options] = context.helpers.httpRequestWithAuthentication.mock.calls[0];
 		expect(options.method).toBe('GET');
-		expect(String(options.uri)).toBe('http://localhost:5678/api/v1/roles');
+		expect(String(options.url)).toBe('http://localhost:5678/api/v1/roles');
 		expect(result).toEqual([
 			{ name: 'Auditor', value: 'auditor-1a2b', description: 'Reads all workflows' },
 			{ name: 'Project Admin', value: 'project:admin', description: undefined },
@@ -50,7 +50,7 @@ describe('getProjectRoles', () => {
 		'should list the system project roles when the roles request fails with %s',
 		async (httpCode) => {
 			const context = loadOptionsContext();
-			context.helpers.requestWithAuthentication.mockRejectedValue(
+			context.helpers.httpRequestWithAuthentication.mockRejectedValue(
 				new NodeApiError(mock<INode>(), {}, { httpCode }),
 			);
 
@@ -79,7 +79,7 @@ describe('getProjectRoles', () => {
 	it('should throw the error of a roles request that fails with another status', async () => {
 		const context = loadOptionsContext();
 		const error = new NodeApiError(mock<INode>(), {}, { httpCode: '401' });
-		context.helpers.requestWithAuthentication.mockRejectedValue(error);
+		context.helpers.httpRequestWithAuthentication.mockRejectedValue(error);
 
 		await expect(getProjectRoles.call(context)).rejects.toBe(error);
 	});
