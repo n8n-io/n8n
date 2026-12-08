@@ -1,5 +1,5 @@
 /* eslint-disable id-denylist */
-import { I18nClass, loadLanguage, i18nInstance } from './index';
+import { I18nClass, loadLanguage, loadPartialLanguage, i18nInstance } from './index';
 import type { LocaleMessages } from './types';
 
 // Store original state for cleanup
@@ -58,6 +58,21 @@ describe(I18nClass, () => {
 			expect(new I18nClass().displayTimer(3600000, true)).toBe('1h 0m 0s');
 			expect(new I18nClass().displayTimer(3601234, true)).toBe('1h 0m 1.234s');
 		});
+	});
+});
+
+describe('autocompleteUIValues', () => {
+	afterEach(() => {
+		i18nInstance.global.locale.value = 'en';
+		document.querySelector('html')?.setAttribute('lang', 'en');
+	});
+
+	it('shows the documentation link label in a locale that loads after the instance exists', () => {
+		const i18n = new I18nClass();
+
+		loadPartialLanguage('nl', { 'expressionEdit.learnMore': 'Meer informatie' });
+
+		expect(i18n.autocompleteUIValues.docLinkLabel).toBe('Meer informatie');
 	});
 });
 

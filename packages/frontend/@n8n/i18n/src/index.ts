@@ -402,9 +402,12 @@ export class I18nClass {
 		});
 	}
 
-	autocompleteUIValues: Record<string, string | undefined> = {
-		docLinkLabel: this.baseText('expressionEdit.learnMore'),
-	};
+	// A getter, so that the text follows a change of the locale.
+	get autocompleteUIValues(): Record<string, string | undefined> {
+		return {
+			docLinkLabel: this.baseText('expressionEdit.learnMore'),
+		};
+	}
 }
 
 const loadedLanguages: string[] = [];
