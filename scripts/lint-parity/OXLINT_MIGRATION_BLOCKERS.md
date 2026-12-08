@@ -105,7 +105,7 @@ Do these checks for each package that runs `vize lint`, before you change the `v
 3. Run `oxlint-parity.mjs` with `--vize`, as above. It must pass.
 4. Try `vue/valid-attribute-name` and `vue/valid-template-root` the same way. If the new version reports them, turn them on in `@n8n/oxlint-config/vize` and remove their entries from `oxlint-gap.json`.
 
-Then do these checks for `vize check`, the type check that `@n8n/oxlint-config/vize-check` configures. Read memory as the maximum resident set size of `/usr/bin/time -l` (macOS, in bytes) or `/usr/bin/time -v` (Linux, in kilobytes). Time the `node_modules/.bin/vize` binary directly, not `pnpm`, because pnpm reports its own process. In a package that does not run `vize check` yet, run `vize check --no-config` instead, with `CORSA_PATH` set to the `corsaPath` that `vizeCheckConfig()` returns.
+Then do these checks for `vize check`, the type check that `@n8n/oxlint-config/vize-check` configures. Read memory as the maximum resident set size of `/usr/bin/time -l` (macOS, in bytes) or `/usr/bin/time -v` (Linux, in kilobytes). Time the `node_modules/.bin/vize` binary directly, not `pnpm`, because pnpm reports its own process. In a package that does not run `vize check` yet, run `vize check --no-config` instead, with `CORSA_PATH` set to `vizeCheckConfig().vue.typeChecker.corsaPath`.
 
 5. Run the type-error probes. In `src/__probe__/` of a package that depends on `@n8n/design-system`, add one file for each case below. Each file has one type error. Run the check. It must fail and name each file. Then delete the directory.
    - In `<script setup lang="ts">`: a wrong type (`const n: number = 'x'`), a missing module, and an implicit `any` parameter.
