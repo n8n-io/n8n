@@ -1,0 +1,18 @@
+docker/AGENTS.md
+  h_52a137d26d774c 35,52-55
+docker/docker-bake.hcl
+  h_52a137d26d774c 44-46,160
+docker/images/n8n/Dockerfile.debian
+  h_52a137d26d774c 11-12,15,61,74-82,84
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d20aed1c2338791c7d7ffcc5e75022866931207d",
+  "prompts": {},
+  "humans": {
+    "h_52a137d26d774c": {
+      "author": "Matsuuu <matias.huhta@n8n.io>"
+    }
+  }
+}
