@@ -14,6 +14,7 @@ import type { Project, ProjectRelation, ProjectMemberData } from '../projects.ty
 import { ProjectTypes } from '@/features/collaboration/projects/projects.types';
 import { useToast } from '@n8n/composables/useToast';
 import { getDebounceTime } from '@n8n/composables/useDebounce';
+import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import { DEBOUNCE_TIME, MODAL_CANCEL, MODAL_CONFIRM } from '@/app/constants';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useMessage } from '@/app/composables/useMessage';
@@ -498,6 +499,7 @@ const onIconUpdated = async () => {
 const isWorkerPoolsEnabled = computed(() => settingsStore.isWorkerPoolsEnabled);
 
 const isLoadingPoolSettings = ref(false);
+const { next: nextPoolSettingsFetch } = useLatestFetch();
 
 const resetPoolSettingsFormData = () => {
 	formData.value.defaultPool = projectsStore.currentProjectPoolSettings?.defaultPool ?? null;
@@ -590,13 +592,14 @@ watch(
 		}
 		if (canUpdateProject.value && projectId && isWorkerPoolsEnabled.value) {
 			isLoadingPoolSettings.value = true;
+			const isLatestPoolSettingsFetch = nextPoolSettingsFetch();
 			await projectsStore
 				.fetchProjectPoolSettings(projectId)
 				.catch(() => {
 					// Non-fatal; store has been cleared, fall back to defaults below.
 				})
 				.finally(() => {
-					if (projectsStore.currentProjectId !== projectId) return;
+					if (!isLatestPoolSettingsFetch()) return;
 					resetPoolSettingsFormData();
 					isLoadingPoolSettings.value = false;
 				});

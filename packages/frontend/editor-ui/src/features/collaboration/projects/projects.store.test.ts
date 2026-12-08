@@ -9,11 +9,12 @@ import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import type { Project, ProjectListItem, ProjectType } from './projects.types';
 import { ProjectTypes } from './projects.types';
 import type { ProjectRole, Scope } from '@n8n/permissions';
-import type { FrontendSettings } from '@n8n/api-types';
+import type { FrontendSettings, ProjectPoolSettingsResponse } from '@n8n/api-types';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import * as workflowReviewsApi from '@/features/workflow-reviews/workflowReviews.api';
 import * as restApiClient from '@n8n/rest-api-client';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 
 type MockRoute = {
 	params: Record<string, string>;
@@ -538,5 +539,23 @@ describe('useProjectsStore pool settings', () => {
 		await fetch;
 
 		expect(store.currentProjectPoolSettings).toBeNull();
+	});
+
+	it('drops a response from an older fetch for the same project', async () => {
+		const olderFetch = createDeferredPromise<ProjectPoolSettingsResponse>();
+		vi.mocked(restApiClient.getProjectPoolSettings)
+			.mockReturnValueOnce(olderFetch.promise)
+			.mockResolvedValueOnce({ defaultPool: 'pool-b', availablePools: ['pool-a', 'pool-b'] });
+		const store = useProjectsStore();
+		const olderFetchDone = store.fetchProjectPoolSettings('p1');
+		await store.fetchProjectPoolSettings('p1');
+
+		olderFetch.resolve({ defaultPool: 'pool-a', availablePools: ['pool-a'] });
+		await olderFetchDone;
+
+		expect(store.currentProjectPoolSettings).toEqual({
+			defaultPool: 'pool-b',
+			availablePools: ['pool-a', 'pool-b'],
+		});
 	});
 });

@@ -2,6 +2,7 @@ import { defineStore } from 'pinia';
 import { ref, watch, computed } from 'vue';
 import { useRoute } from 'vue-router';
 import { useRootStore } from '@n8n/stores/useRootStore';
+import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import * as dataTableApi from '@/features/core/dataTable/dataTable.api';
 import * as projectsApi from './projects.api';
 import * as workflowsApi from '@/app/api/workflows';
@@ -59,6 +60,7 @@ export const useProjectsStore = defineStore(STORES.PROJECTS, () => {
 	const personalProject = ref<Project | null>(null);
 	const currentProject = ref<Project | null>(null);
 	const currentProjectPoolSettings = ref<ProjectPoolSettingsResponse | null>(null);
+	const { next: nextPoolSettingsFetch } = useLatestFetch();
 	const currentProjectWorkflowReviewSettings = ref<ProjectWorkflowReviewSettingsResponse | null>(
 		null,
 	);
@@ -214,9 +216,10 @@ export const useProjectsStore = defineStore(STORES.PROJECTS, () => {
 	};
 
 	const fetchProjectPoolSettings = async (projectId: string): Promise<void> => {
+		const isLatestPoolSettingsFetch = nextPoolSettingsFetch();
 		currentProjectPoolSettings.value = null;
 		const settings = await getProjectPoolSettings(rootStore.restApiContext, projectId);
-		if (currentProjectId.value === projectId) {
+		if (isLatestPoolSettingsFetch() && currentProjectId.value === projectId) {
 			currentProjectPoolSettings.value = settings;
 		}
 	};
