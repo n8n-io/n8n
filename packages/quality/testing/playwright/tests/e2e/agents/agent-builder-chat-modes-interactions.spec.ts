@@ -286,18 +286,17 @@ test.describe(
 					return first > 0 && first === second;
 				})
 				.toBe(true);
-			const referenceInset = await builder.getComposerTextInset('build');
-			expect(referenceInset.top).toBeGreaterThan(0);
-			expect(referenceInset.left).toBeGreaterThan(0);
 			await builder.getComposer('build').fill('Add a project knowledge tool');
 			await expect(builder.getDisclaimer('build')).toBeVisible();
 			const buildDisclaimerBounds = await builder.getDisclaimer('build').boundingBox();
 			await builder.getModeButton('test').click();
 			await expect(builder.getComposer('test')).toBeVisible();
 			await expect(builder.getComposer('test')).toBeEmpty();
-			await expect
-				.poll(async () => await builder.getComposerTextInset('test'))
-				.toEqual(referenceInset);
+			// The Test composer has no attachment row yet, so its inset is the baseline. The Build
+			// composer shows the handoff chip row until it is dismissed, so it cannot be the reference.
+			const referenceInset = await builder.getComposerTextInset('test');
+			expect(referenceInset.top).toBeGreaterThan(0);
+			expect(referenceInset.left).toBeGreaterThan(0);
 			await builder.getComposer('test').fill(longPrompt);
 			await expect.poll(async () => await builder.isComposerScrollable('test')).toBe(true);
 			await expect.poll(async () => await frameHeight('test')).toBe(cappedHeight);
