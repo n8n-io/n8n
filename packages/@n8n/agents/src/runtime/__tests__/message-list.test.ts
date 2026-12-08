@@ -624,6 +624,50 @@ describe('AgentMessageList — observation masking', () => {
 		expect(list.serialize().messages.map((m) => m.id)).toEqual(['m1', 'm2', 'm3']);
 	});
 
+	it('does not replay Anthropic signatures from earlier turns once the mask hides what precedes them', () => {
+		const signed = (id: string, createdAt: Date, text: string): AgentDbMessage => ({
+			id,
+			createdAt,
+			role: 'assistant',
+			content: [
+				{
+					type: 'reasoning',
+					text: 'thinking',
+					providerMetadata: { anthropic: { signature: `sig-${id}` } },
+				},
+				{ type: 'text', text },
+			],
+		});
+		const list = new AgentMessageList();
+		list.addHistory([
+			dbMsgWithId('m1', 'observed question', at(1)),
+			signed('m2', at(2), 'unobserved answer'),
+		]);
+		list.addInput([
+			{
+				id: 'm3',
+				createdAt: at(3),
+				role: 'user',
+				content: [{ type: 'text', text: 'follow-up' }],
+			},
+		]);
+		list.addResponse([signed('m4', at(4), 'current answer')]);
+
+		const unmasked = JSON.stringify(
+			list.forLlm('base', undefined, undefined, true, 'anthropic').messages,
+		);
+		expect(unmasked).toContain('sig-m2');
+
+		list.maskObservedMessages({ lastObservedAt: at(1), lastObservedMessageId: 'm1' });
+		const masked = JSON.stringify(
+			list.forLlm('base', undefined, undefined, true, 'anthropic').messages,
+		);
+		expect(masked).toContain('unobserved answer');
+		expect(masked).not.toContain('sig-m2');
+		// The current turn keeps its own signed block.
+		expect(masked).toContain('sig-m4');
+	});
+
 	it('refreshes history and preserves the resumed tool context through an observation mask and checkpoint', () => {
 		const list = new AgentMessageList();
 		list.addHistory([dbMsgWithId('deleted', 'Deleted input', at(1))]);

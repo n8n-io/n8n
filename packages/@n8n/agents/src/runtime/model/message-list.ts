@@ -15,6 +15,7 @@ import type { ReasoningReplayScope } from '../../types/sdk/provider';
 import type { JSONValue } from '../../types/utils/json';
 import { stringifyError } from '../loop/runtime-helpers';
 import { compareKeyset } from '../memory/memory-store';
+import { withoutSignedReasoningBefore } from './encrypted-reasoning';
 import { stripOrphanedToolMessages } from '../memory/strip-orphaned-tool-messages';
 
 export type { SerializedMessageList };
@@ -397,11 +398,20 @@ export class AgentMessageList {
 		providerId?: string,
 		replayReasoning?: ReasoningReplayScope,
 	): LlmContext {
-		const messages = toAiMessages(
+		let messages = toAiMessages(
 			filterLlmMessages(stripOrphanedToolMessages(this.llmVisibleMessages())),
 			providerId,
 			replayReasoning,
 		);
+		if (this.observationMaskBoundary) {
+			// Anthropic binds signed thinking to the content before it. Masking
+			// removed that content, so earlier turns cannot replay their signatures.
+			// The current turn (after the last user message) keeps its own.
+			messages = withoutSignedReasoningBefore(
+				messages,
+				messages.map((message) => message.role).lastIndexOf('user'),
+			);
+		}
 		// A masked window may be empty or start mid-exchange; anchor it with a
 		// synthetic user message so the model call stays valid.
 		if (this.observationMaskBoundary && messages[0]?.role !== 'user') {

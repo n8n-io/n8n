@@ -50,6 +50,7 @@ import {
 	moveCallCacheControlToLastMessage,
 } from '../model/prompt-cache';
 import {
+	anthropicBlockBindingOptions,
 	fitThinkingBudgetIntoOutputLimit,
 	getProviderQuirks,
 	PROVIDER_QUIRKS,
@@ -523,10 +524,17 @@ export class RuntimeContextBuilder {
 
 	/** Build the providerOptions object for provider-specific thinking config. */
 	private buildThinkingProviderOptions(): Record<string, Record<string, unknown>> | undefined {
-		if (!this.config.thinking) return undefined;
-
 		const { provider, model } = splitModelId(this.modelId);
 		const modelConfig = this.config.model;
+		if (!this.config.thinking) {
+			// No thinking config and no reasoning level: ask Anthropic's own API to drop
+			// stale signed blocks instead of rejecting a continued conversation.
+			return provider === 'anthropic' &&
+				this.config.reasoning === undefined &&
+				usesOfficialAnthropicApi(modelConfig)
+				? anthropicBlockBindingOptions(this.modelId)
+				: undefined;
+		}
 		const sdk =
 			typeof modelConfig === 'object' && 'sdk' in modelConfig && typeof modelConfig.sdk === 'string'
 				? modelConfig.sdk
