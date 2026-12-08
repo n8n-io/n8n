@@ -376,7 +376,7 @@ describe('N8nBinaryLoader', () => {
 			vi.mocked(createWriteStream).mockImplementationOnce(
 				() =>
 					new Writable({
-						write: (_chunk, _encoding, callback) => callback(new Error('Disk full')),
+						write: (_chunk, _encoding, done) => done(new Error('Disk full')),
 					}) as ReturnType<typeof createWriteStream>,
 			);
 
