@@ -6,8 +6,8 @@ import { v7 as uuidv7 } from 'uuid';
 
 import { rejectAboveInstanceLimit, toValidPolicyInput } from './execution-limit-policy-input';
 import { ExecutionLimitPolicyRepository } from './execution-limit-policy.repository';
-import { isSamePolicy } from './execution-limit-rules';
-import { ExecutionLimitWriter, unaudited } from './execution-limit.writer';
+import { diffPolicy, isSamePolicy } from './execution-limit-rules';
+import { ExecutionLimitWriter } from './execution-limit.writer';
 import type {
 	Page,
 	PageRequest,
@@ -40,7 +40,9 @@ export class ExecutionLimitPolicyService {
 		const validValues = toValidPolicyInput(values);
 
 		return await this.writer.commit(updatedBy, loginId, async (ctx, settings) => {
-			return unaudited(await this.insertPolicy(validValues, settings, ctx));
+			const policy = await this.insertPolicy(validValues, settings, ctx);
+
+			return { result: policy, changes: diffPolicy(policy.id, null, policy) };
 		});
 	}
 
@@ -70,7 +72,10 @@ export class ExecutionLimitPolicyService {
 				await this.policyRepository.updateSharedPolicy(current.id, next, ctx);
 			}
 
-			return unaudited({ id: current.id, ...next, projectCount: current.projectCount });
+			return {
+				result: { id: current.id, ...next, projectCount: current.projectCount },
+				changes: diffPolicy(current.id, current, next),
+			};
 		});
 	}
 
@@ -85,18 +90,20 @@ export class ExecutionLimitPolicyService {
 			const { periodUnit, maxExecutions } = await this.getPolicyOrFail(policyId, ctx);
 			const values = toValidPolicyInput({ name, periodUnit, maxExecutions });
 
-			return unaudited(await this.insertPolicy(values, settings, ctx));
+			const policy = await this.insertPolicy(values, settings, ctx);
+
+			return { result: policy, changes: diffPolicy(policy.id, null, policy) };
 		});
 	}
 
 	/** A policy that a project or a scope uses cannot be deleted, so no limit goes away silently. */
 	async deletePolicy(policyId: string, updatedBy: string | null, loginId?: string): Promise<void> {
 		await this.writer.commit(updatedBy, loginId, async (ctx) => {
-			const { id } = await this.getPolicyOrFail(policyId, ctx);
-			await this.rejectUsedPolicy(id, ctx);
-			await this.policyRepository.deleteSharedPolicies([id], ctx);
+			const current = await this.getPolicyOrFail(policyId, ctx);
+			await this.rejectUsedPolicy(current.id, ctx);
+			await this.policyRepository.deleteSharedPolicies([current.id], ctx);
 
-			return unaudited(undefined);
+			return { result: undefined, changes: diffPolicy(current.id, current, null) };
 		});
 	}
 

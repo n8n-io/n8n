@@ -280,7 +280,7 @@ describe('ExecutionLimitsService', () => {
 			expect(events).toEqual([]);
 		});
 
-		it('records and emits nothing for a policy write, and reloads the limits in memory', async () => {
+		it('reloads the limits in memory after each write', async () => {
 			const project = await createTeamProject();
 			const refreshSpy = vi.spyOn(Container.get(ExecutionLimitsSnapshot), 'refreshAfterWrite');
 
@@ -302,8 +302,6 @@ describe('ExecutionLimitsService', () => {
 			await assignmentService.unassignPolicyFromScope('newProjects', USER_ID);
 			await policyService.deletePolicy(id, USER_ID);
 
-			expect(events).toEqual([]);
-			expect(await readAuditRows()).toEqual([]);
 			expect(refreshSpy).toHaveBeenCalledTimes(10);
 		});
 
@@ -670,6 +668,145 @@ describe('ExecutionLimitsService', () => {
 				);
 
 				expect(await policyRows()).toHaveLength(1);
+			});
+		});
+
+		describe('audit', () => {
+			const policyRow = (
+				policyId: string,
+				field: 'name' | 'periodUnit' | 'maxExecutions',
+				oldValue: string | number | null,
+				newValue: string | number | null,
+			) => ({
+				entity: 'execution_limit_policy',
+				projectId: null,
+				policyId,
+				field,
+				oldValue,
+				newValue,
+				updatedBy: USER_ID,
+			});
+
+			it('records a new policy as one row for each column, and emits each row', async () => {
+				const { id } = await policyService.createPolicy(
+					{ name: 'Free tier', periodUnit: 'month', maxExecutions: 10 },
+					USER_ID,
+				);
+
+				const expected = [
+					policyRow(id, 'name', null, 'Free tier'),
+					policyRow(id, 'periodUnit', null, 'month'),
+					policyRow(id, 'maxExecutions', null, 10),
+				];
+				expect(events).toEqual(expected);
+				expect(await readAuditRows()).toEqual(expected);
+			});
+
+			it('records the name that the policy stores, with no space around it', async () => {
+				const { id } = await policyService.createPolicy(
+					{ name: '  Team A  ', periodUnit: 'month', maxExecutions: 10 },
+					USER_ID,
+				);
+
+				expect(await readAuditRows()).toContainEqual(policyRow(id, 'name', null, 'Team A'));
+			});
+
+			it('records no row for a maximum that a new policy does not have', async () => {
+				const { id } = await policyService.createPolicy(
+					{ name: 'Unlimited', periodUnit: 'week', maxExecutions: null },
+					USER_ID,
+				);
+
+				const expected = [
+					policyRow(id, 'name', null, 'Unlimited'),
+					policyRow(id, 'periodUnit', null, 'week'),
+				];
+				expect(events).toEqual(expected);
+				expect(await readAuditRows()).toEqual(expected);
+			});
+
+			it('records one row for each column that an update changes', async () => {
+				const policyId = await insertPolicy({ name: 'Free tier', maxExecutions: 10 });
+
+				await policyService.updatePolicy(policyId, { maxExecutions: 20 }, USER_ID);
+
+				const expected = [policyRow(policyId, 'maxExecutions', 10, 20)];
+				expect(events).toEqual(expected);
+				expect(await readAuditRows()).toEqual(expected);
+			});
+
+			it('records the login of a service account on each row of a new policy', async () => {
+				await policyService.createPolicy(
+					{ name: 'Free tier', periodUnit: 'month', maxExecutions: 10 },
+					USER_ID,
+					'login-1',
+				);
+
+				const stored = await Container.get(DataSource).manager.find(ExecutionLimitAudit);
+				expect(stored).toHaveLength(3);
+				expect(stored.map(({ loginId }) => loginId)).toEqual(['login-1', 'login-1', 'login-1']);
+				expect(events.map(({ loginId }) => loginId)).toEqual(['login-1', 'login-1', 'login-1']);
+			});
+
+			it('records no row and emits no event for an update with the same values', async () => {
+				const policyId = await insertPolicy({ name: 'Same', maxExecutions: 10 });
+
+				await policyService.updatePolicy(policyId, { name: ' Same ', maxExecutions: 10 }, USER_ID);
+
+				expect(events).toEqual([]);
+				expect(await readAuditRows()).toEqual([]);
+			});
+
+			it('records a copy as one row for each column, with the id of the copy', async () => {
+				const source = await insertPolicy({ name: 'Source', maxExecutions: 40 });
+
+				const copy = await policyService.duplicatePolicy(source, 'Copy', USER_ID);
+
+				const expected = [
+					policyRow(copy.id, 'name', null, 'Copy'),
+					policyRow(copy.id, 'periodUnit', null, 'month'),
+					policyRow(copy.id, 'maxExecutions', null, 40),
+				];
+				expect(events).toEqual(expected);
+				expect(await readAuditRows()).toEqual(expected);
+			});
+
+			it('records a deleted policy as one row for each column, with no new value', async () => {
+				const policyId = await insertPolicy({ name: 'Free tier', maxExecutions: 10 });
+
+				await policyService.deletePolicy(policyId, USER_ID);
+
+				const expected = [
+					policyRow(policyId, 'name', 'Free tier', null),
+					policyRow(policyId, 'periodUnit', 'month', null),
+					policyRow(policyId, 'maxExecutions', 10, null),
+				];
+				expect(events).toEqual(expected);
+				expect(await readAuditRows()).toEqual(expected);
+			});
+
+			it('records no row for the delete of a policy that a project uses', async () => {
+				const policyId = await insertPolicy({ name: 'Free tier' });
+				await assignPolicyToProject(policyId, (await createTeamProject()).id);
+
+				await expect(policyService.deletePolicy(policyId, USER_ID)).rejects.toThrow(ConflictError);
+
+				expect(events).toEqual([]);
+				expect(await readAuditRows()).toEqual([]);
+			});
+
+			it('keeps the policy and emits no event when the rows cannot be recorded', async () => {
+				const policyId = await insertPolicy({ name: 'Free tier', maxExecutions: 10 });
+				vi.spyOn(Container.get(ExecutionLimitAuditRepository), 'append').mockRejectedValueOnce(
+					new Error('The audit table is not available'),
+				);
+
+				await expect(
+					policyService.updatePolicy(policyId, { maxExecutions: 20 }, USER_ID),
+				).rejects.toThrow('The audit table is not available');
+
+				expect((await findPolicyRow(policyId))?.maxExecutions).toBe(10);
+				expect(events).toEqual([]);
 			});
 		});
 
