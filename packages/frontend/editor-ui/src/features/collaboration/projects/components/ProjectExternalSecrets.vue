@@ -6,7 +6,8 @@ import { useProjectsStore } from '../projects.store';
 import { useSecretsProvidersList } from '@/features/integrations/secretsProviders.ee/composables/useSecretsProvidersList.ee';
 import type { SecretProviderConnection } from '@n8n/api-types';
 import { useUIStore } from '@/app/stores/ui.store';
-import { SECRETS_PROVIDER_CONNECTION_MODAL_KEY, VIEWS } from '@/app/constants';
+import { SECRETS_PROVIDER_CONNECTION_MODAL_KEY } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRouter } from 'vue-router';
 

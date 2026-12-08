@@ -9,7 +9,7 @@ import {
 	N8nScrollArea,
 	N8nText,
 } from '@n8n/design-system';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import type { IMenuItem } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';

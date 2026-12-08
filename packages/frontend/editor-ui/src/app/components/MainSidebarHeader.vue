@@ -3,7 +3,7 @@ import { I18nT } from 'vue-i18n';
 import { RouterLink } from 'vue-router';
 import { N8nLogo, N8nTooltip, N8nLink, N8nIcon, N8nIconButton } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { PROTECTED_INSTANCE_DOCS_URL } from '@/features/integrations/sourceControl.ee/sourceControl.constants';
 import KeyboardShortcutTooltip from '@/app/components/KeyboardShortcutTooltip.vue';

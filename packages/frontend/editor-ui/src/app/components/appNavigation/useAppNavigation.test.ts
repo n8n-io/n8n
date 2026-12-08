@@ -7,7 +7,7 @@ import { useUsersStore } from '@n8n/stores/users.store';
 import { PERSONAL_SELF_HEALING_VIEW } from '@n8n/frontend-constants/self-healing';
 import { INBOX_VIEW } from '@n8n/frontend-module-inbox';
 import { mockedStore } from '@/__tests__/utils';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useFavoritesStore } from '@/app/stores/favorites.store';
 import type { UserFavorite } from '@/app/api/favorites';

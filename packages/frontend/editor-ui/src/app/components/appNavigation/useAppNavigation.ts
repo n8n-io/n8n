@@ -7,7 +7,7 @@ import { getResourcePermissions } from '@n8n/permissions';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { INBOX_VIEW, isInboxRoute } from '@n8n/frontend-module-inbox';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useSettingsItems } from '@/app/composables/useSettingsItems';
 import { processDynamicTabs } from '@/app/utils/modules/tabUtils';

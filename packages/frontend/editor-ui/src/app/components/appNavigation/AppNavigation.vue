@@ -25,7 +25,7 @@ import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { hasPermission } from '@/app/utils/rbac/permissions';
 import { useGlobalEntityCreation } from '@/app/composables/useGlobalEntityCreation';
 import { promotionEventBus } from '@n8n/frontend-module-promotions';

@@ -3,7 +3,7 @@ import type { IconName } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { getResourcePermissions, type Scope } from '@n8n/permissions';
 import { useSettingsStore } from '@n8n/stores/settings.store';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useWorkflowReviewsFeature } from '@/features/workflow-reviews/composables/useWorkflowReviewsFeature';
 import { isSelfHealingEnabled } from '../projects.utils';
 import { useProjectsStore } from '../projects.store';

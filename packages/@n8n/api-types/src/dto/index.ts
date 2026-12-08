@@ -87,6 +87,12 @@ export {
 	AssistantPreferenceCardEditRequestDto,
 } from './assistant/assistant-preference-card-request.dto';
 export {
+	ASSISTANT_USAGE_USERS_SORT_OPTIONS,
+	AssistantUsageQueryDto,
+	AssistantUsageUsersQueryDto,
+	type AssistantUsageUsersSortBy,
+} from './assistant/assistant-usage-query.dto';
+export {
 	InstanceAiPreferenceCardUndoRequestDto,
 	InstanceAiPreferenceCardEditRequestDto,
 } from './instance-ai/instance-ai-preference-card-request.dto';
@@ -215,6 +221,15 @@ export {
 	toExecutionUsage,
 	type ExecutionUsageSource,
 } from './execution-limits/execution-usage.dto';
+export {
+	ListProjectExecutionUsageQueryDto,
+	ProjectExecutionUsageDto,
+	ProjectExecutionUsageListDto,
+	ProjectExecutionUsageListItemDto,
+	toProjectExecutionUsage,
+	toProjectExecutionUsageListItem,
+	type ProjectExecutionUsagePage,
+} from './execution-limits/project-execution-usage.dto';
 
 export { CommunityRegisteredRequestDto } from './license/community-registered-request.dto';
 
@@ -333,7 +348,17 @@ export { GetWorkflowQueryDto } from './workflows/get-workflow-query.dto';
 export { UpdateWorkflowPublicDto } from './workflows/update-workflow-public.dto';
 export { PUBLIC_API_IGNORED_NODE_FIELDS } from './workflows/base-workflow-public.dto';
 export { UpdateWorkflowQueryDto } from './workflows/update-workflow-query.dto';
-export { ListWorkflowsQueryDto } from './workflows/list-workflows-query.dto';
+export {
+	DEFAULT_WORKFLOW_LIST_SORT_FIELD,
+	DEFAULT_WORKFLOW_LIST_SORT_ORDER,
+	isWorkflowListSortField,
+	isWorkflowListSortOrder,
+	ListWorkflowsQueryDto,
+	WORKFLOW_LIST_SORT_FIELDS,
+	WORKFLOW_LIST_SORT_ORDERS,
+	type WorkflowListSortField,
+	type WorkflowListSortOrder,
+} from './workflows/list-workflows-query.dto';
 export {
 	ListCallableSubworkflowsQueryDto,
 	type CallableSubworkflow,
@@ -1004,5 +1029,11 @@ export {
 	PutInstanceExecutionLimitDto,
 	toInstanceExecutionLimit,
 } from './execution-limits/instance-execution-limit.dto';
+export {
+	ProjectExecutionLimitDto,
+	PutProjectExecutionLimitDto,
+	toProjectExecutionLimit,
+	type ResolvedProjectLimit,
+} from './execution-limits/project-execution-limit.dto';
 export { CreateTrustedSourceDto } from './trusted-source/create-trusted-source.dto';
 export { UpdateTrustedSourceDto } from './trusted-source/update-trusted-source.dto';

@@ -3,7 +3,7 @@ import BaseLayout from './BaseLayout.vue';
 import LayoutRouterView from '@/app/components/app/LayoutRouterView.vue';
 import AppSidebar from '@/app/components/app/AppSidebar.vue';
 import SettingsSidebar from '@/app/components/SettingsSidebar.vue';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { isRouteLocationRaw } from '@/app/utils/typeGuards';
 import { onMounted, ref } from 'vue';
 import type { HistoryState } from 'vue-router';

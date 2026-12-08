@@ -18,8 +18,8 @@ import {
 	MODAL_CANCEL,
 	MODAL_CLOSE,
 	MODAL_CONFIRM,
-	VIEWS,
 } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import type { Project } from '../projects.types';
 import { ProjectTypes } from '../projects.types';
 import type { ProjectSettingsPageId } from '../composables/useProjectSettingsPages';

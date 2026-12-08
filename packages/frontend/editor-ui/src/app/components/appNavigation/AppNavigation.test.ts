@@ -10,7 +10,7 @@ import { useFavoritesStore } from '@/app/stores/favorites.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useInboxStore } from '@n8n/frontend-module-inbox';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import AppNavigation from './AppNavigation.vue';
 import type {
