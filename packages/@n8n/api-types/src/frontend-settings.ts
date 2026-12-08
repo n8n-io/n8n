@@ -159,6 +159,9 @@ export interface FrontendSettings {
 		 * URL of the UI translations, relative to the n8n base URL. Absent for English, which is
 		 * built in, and for a language whose folder has no usable `ui.json`. Such a language shows
 		 * English text.
+		 *
+		 * @see `Server.serveLocaleCatalogs` in `packages/cli/src/server.ts`, which serves the file
+		 * that this URL points to.
 		 */
 		uiCatalogUrl?: string;
 	}>;
