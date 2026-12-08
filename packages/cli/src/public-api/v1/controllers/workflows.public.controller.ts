@@ -27,7 +27,7 @@ import {
 	UpdateWorkflowQueryDto,
 	WorkflowListPublicDto,
 	WorkflowPublicDto,
-	type WorkflowPublicationStatus,
+	type WorkflowPublicationDetails,
 	WorkflowPublicationStatusPublicDto,
 	WorkflowPublishBlockedErrorPublicDto,
 	WorkflowPublishForbiddenErrorPublicDto,
@@ -260,11 +260,13 @@ function toPublicUpdatedActiveVersion(activeVersion: WorkflowHistory) {
 		: toPublicActiveVersionWithoutHistory(activeVersion);
 }
 
-function toPublicPublicationStatus(publication: WorkflowPublicationStatus) {
+function toPublicPublicationStatus(publication: WorkflowPublicationDetails) {
 	return {
 		status: publication.status,
+		versionId: publication.versionId,
 		liveVersionId: publication.liveVersionId,
 		pendingVersionId: publication.pendingVersionId,
+		errorMessage: publication.errorMessage,
 		triggers: publication.triggers.map(({ nodeId, status, errorMessage }) => ({
 			nodeId,
 			status,

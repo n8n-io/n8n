@@ -1,4 +1,5 @@
 import {
+	type WorkflowPublicationDetails,
 	type WorkflowPublishBlockedDetails,
 	type WorkflowPublishBlockedReason,
 	workflowPublishBlockedDetailsShape,
@@ -13,10 +14,7 @@ import z from 'zod';
 
 import type { CollaborationService } from '@/collaboration/collaboration.service';
 import { WorkflowPublishBlockedError } from '@/errors/response-errors/workflow-publish-blocked.error';
-import type {
-	WorkflowPublicationStatusService,
-	WorkflowPublicationStatusWithDetails,
-} from '@/workflows/publication/workflow-publication-status.service';
+import type { WorkflowPublicationStatusService } from '@/workflows/publication/workflow-publication-status.service';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import type { WorkflowService } from '@/workflows/workflow.service';
 
@@ -50,7 +48,7 @@ type PublishWorkflowOutput = {
 	success: boolean;
 	workflowId: string;
 	activeVersionId: string | null;
-	publicationStatus?: WorkflowPublicationStatusWithDetails;
+	publicationStatus?: WorkflowPublicationDetails;
 	error?: string;
 } & Partial<WorkflowPublishBlockedDetails>;
 

@@ -27,12 +27,18 @@ const triggerPublicationStatusPublicSchema = z.object({
 
 export const workflowPublicationStatusPublicSchema = z.object({
 	status: publicationStatusPublicSchema,
+	versionId: z.string().nullable().openapi({
+		description: 'ID of the version in the latest publication request.',
+	}),
 	liveVersionId: z.string().nullable().openapi({
 		description: 'ID of the version whose triggers are active. `null` when no trigger is active.',
 	}),
 	pendingVersionId: z.string().nullable().openapi({
 		description:
 			'ID of the version that n8n is publishing now. `null` unless `status` is `in_progress`.',
+	}),
+	errorMessage: z.string().nullable().openapi({
+		description: 'Why the publication failed or is partial. `null` otherwise.',
 	}),
 	triggers: z.array(triggerPublicationStatusPublicSchema).openapi({
 		description: 'The status of each trigger in the workflow.',

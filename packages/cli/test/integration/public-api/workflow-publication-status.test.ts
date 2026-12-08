@@ -105,8 +105,10 @@ describe('GET /workflows/:workflowId/publication-status', () => {
 		expect(response.statusCode).toBe(200);
 		expect(response.body).toStrictEqual({
 			status: 'failed',
+			versionId: workflow.versionId,
 			liveVersionId: null,
 			pendingVersionId: null,
+			errorMessage: FAILURE_MESSAGE,
 			triggers: [{ nodeId: 'schedule-trigger', status: 'failed', errorMessage: FAILURE_MESSAGE }],
 		});
 		// A failed publication stays recoverable, so the workflow still reports itself as active.
@@ -122,8 +124,10 @@ describe('GET /workflows/:workflowId/publication-status', () => {
 		expect(response.statusCode).toBe(200);
 		expect(response.body).toStrictEqual({
 			status: 'failed',
+			versionId: workflow.versionId,
 			liveVersionId: null,
 			pendingVersionId: null,
+			errorMessage: FAILURE_MESSAGE,
 			triggers: [],
 		});
 	});
@@ -141,8 +145,10 @@ describe('GET /workflows/:workflowId/publication-status', () => {
 		expect(response.statusCode).toBe(200);
 		expect(response.body).toStrictEqual({
 			status: 'in_progress',
+			versionId: workflow.versionId,
 			liveVersionId: null,
 			pendingVersionId: workflow.versionId,
+			errorMessage: null,
 			triggers: [],
 		});
 	});
@@ -159,8 +165,10 @@ describe('GET /workflows/:workflowId/publication-status', () => {
 		expect(response.statusCode).toBe(200);
 		expect(response.body).toStrictEqual({
 			status: 'partial',
+			versionId: workflow.versionId,
 			liveVersionId: workflow.versionId,
 			pendingVersionId: null,
+			errorMessage: FAILURE_MESSAGE,
 			triggers: expect.arrayContaining([
 				{ nodeId: 'webhook-trigger', status: 'activated', errorMessage: null },
 				{ nodeId: 'schedule-trigger', status: 'failed', errorMessage: FAILURE_MESSAGE },
@@ -177,7 +185,9 @@ describe('GET /workflows/:workflowId/publication-status', () => {
 		expect(response.statusCode).toBe(200);
 		expect(response.body).toStrictEqual({
 			status: 'not_published',
+			versionId: null,
 			liveVersionId: null,
+			errorMessage: null,
 			pendingVersionId: null,
 			triggers: [],
 		});

@@ -1,4 +1,4 @@
-import { WorkflowPublicationStatusSchema, folderResourceTypeSchema } from '@n8n/api-types';
+import { WorkflowPublicationDetailsSchema, folderResourceTypeSchema } from '@n8n/api-types';
 import type {
 	IConnections,
 	INode,
@@ -183,10 +183,7 @@ export const toNodeGroupSummary = (
 
 const FULL_DETAIL_ONLY_NOTE = "Only included when detailLevel is 'full'.";
 
-export const workflowPublicationStatusOutputSchema = WorkflowPublicationStatusSchema.extend({
-	versionId: z.string().nullable().describe('The version in the latest publication request'),
-	errorMessage: z.string().nullable().describe('The activation error, if publication failed'),
-});
+export const workflowPublicationStatusOutputSchema = WorkflowPublicationDetailsSchema;
 
 export const workflowDetailsOutputSchema = z.object({
 	workflow: z

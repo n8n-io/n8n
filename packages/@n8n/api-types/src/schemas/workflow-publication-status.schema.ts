@@ -33,6 +33,13 @@ export const WorkflowPublicationStatusSchema = z.object({
 
 export type WorkflowPublicationStatus = z.infer<typeof WorkflowPublicationStatusSchema>;
 
+export const WorkflowPublicationDetailsSchema = WorkflowPublicationStatusSchema.extend({
+	versionId: z.string().nullable().describe('The version in the latest publication request'),
+	errorMessage: z.string().nullable().describe('The activation error, if publication failed'),
+});
+
+export type WorkflowPublicationDetails = z.infer<typeof WorkflowPublicationDetailsSchema>;
+
 // The list page surfaces only settled/terminal states (no in_progress, no not_published):
 // a workflow with no live/failed triggers simply shows no indicator.
 export const WorkflowListPublicationStatusSchema = workflowPublicationStatusValueSchema.extract([

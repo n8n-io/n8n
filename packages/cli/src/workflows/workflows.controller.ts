@@ -10,7 +10,7 @@ import {
 	TransferWorkflowBodyDto,
 	UpdateWorkflowDto,
 	type CallableSubworkflowsResponse,
-	type WorkflowPublicationStatus,
+	type WorkflowPublicationDetails,
 	type WorkflowTransferPreview,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
@@ -643,7 +643,7 @@ export class WorkflowsController {
 		req: AuthenticatedRequest,
 		_res: unknown,
 		@Param('workflowId') workflowId: string,
-	): Promise<WorkflowPublicationStatus> {
+	): Promise<WorkflowPublicationDetails> {
 		return await this.workflowPublicationStatusService.getStatusForUser(req.user, workflowId);
 	}
 

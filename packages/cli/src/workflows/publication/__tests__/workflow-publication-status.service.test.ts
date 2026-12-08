@@ -680,11 +680,13 @@ describe('WorkflowPublicationStatusService', () => {
 			expect(outboxRepository.findLatestByWorkflowId).not.toHaveBeenCalled();
 		});
 
-		it('checks the workflow:read scope and returns the status without the request details', async () => {
+		it('checks the workflow:read scope and returns the status with the request details', async () => {
 			await expect(service.getStatusForUser(user, WORKFLOW_ID)).resolves.toStrictEqual({
 				status: 'not_published',
+				versionId: null,
 				liveVersionId: null,
 				pendingVersionId: null,
+				errorMessage: null,
 				triggers: [],
 			});
 			expect(workflowFinderService.findWorkflowHeadForUser).toHaveBeenCalledExactlyOnceWith(
