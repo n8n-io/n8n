@@ -315,7 +315,7 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 				supportsToolApproval,
 				approvalContext: hitlContext(),
 				takeWorkflowToolDraft: () => {
-					if (!isCurrent()) return;
+					if (mode !== 'workflows' || !isCurrent()) return;
 					const draft = pickerWorkflowDraft;
 					pickerWorkflowDraft = undefined;
 					return draft;

@@ -153,7 +153,7 @@ describe('useAgentCapabilitiesActions — tools modal host seam', () => {
 		requireApproval: true,
 	};
 
-	it('restores a new workflow tool draft once when the picker reopens', () => {
+	it('restores a workflow draft once in Add workflow after opening Add tool', () => {
 		const { uiStore, actions, scheduleConfigUpdate } = setup();
 		const modalData = () =>
 			uiStore.modalsById[AGENT_TOOLS_MODAL_KEY].data as unknown as ToolsModalData;
@@ -163,6 +163,10 @@ describe('useAgentCapabilitiesActions — tools modal host seam', () => {
 		uiStore.closeModal(AGENT_TOOLS_MODAL_KEY);
 
 		actions.onOpenAddToolModal();
+		expect(modalData().takeWorkflowToolDraft()).toBeUndefined();
+		uiStore.closeModal(AGENT_TOOLS_MODAL_KEY);
+
+		actions.onOpenAddToolModal('workflows');
 		expect(modalData().takeWorkflowToolDraft()).toEqual({ draft: workflowToolDraft });
 		expect(modalData().takeWorkflowToolDraft()).toBeUndefined();
 		expect(scheduleConfigUpdate).not.toHaveBeenCalled();
@@ -200,12 +204,12 @@ describe('useAgentCapabilitiesActions — tools modal host seam', () => {
 		const modalData = () =>
 			uiStore.modalsById[AGENT_TOOLS_MODAL_KEY].data as unknown as ToolsModalData;
 
-		actions.onOpenAddToolModal();
+		actions.onOpenAddToolModal('workflows');
 		modalData().onWorkflowPublishHelpAccepted(workflowToolDraft);
 		uiStore.closeModal(AGENT_TOOLS_MODAL_KEY);
 		agentId.value = 'second-agent';
 
-		actions.onOpenAddToolModal();
+		actions.onOpenAddToolModal('workflows');
 		expect(modalData().takeWorkflowToolDraft()).toBeUndefined();
 	});
 
