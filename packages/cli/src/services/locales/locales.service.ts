@@ -14,6 +14,9 @@ export const LOCALE_CATALOGS_PATH = 'locales';
 
 const UI_CATALOG_FILE = 'ui.json';
 
+/** The English catalog has about 1 MB. A larger file is not a catalog of UI text. */
+const MAX_UI_CATALOG_SIZE_MB = 10;
+
 /** Keys in this namespace are for the backend. The browser must not get them. */
 const BACKEND_NAMESPACE = 'backend';
 
@@ -84,6 +87,8 @@ export class LocalesService {
 			return;
 		}
 
+		const realLocalesDir = await toRealPath(localesDir);
+
 		// Sort, so that each main instance gets the same result.
 		for (const name of names.sort()) {
 			// Volume mounts add hidden entries, for example `..data` of a Kubernetes ConfigMap.
@@ -104,7 +109,11 @@ export class LocalesService {
 
 			this.locales.set(code, {
 				code,
-				uiCatalog: await this.readUiCatalog(code, path.join(folder, UI_CATALOG_FILE)),
+				uiCatalog: await this.readUiCatalog(
+					code,
+					path.join(folder, UI_CATALOG_FILE),
+					realLocalesDir,
+				),
 				isPublished: false,
 			});
 		}
@@ -232,26 +241,41 @@ export class LocalesService {
 	}
 
 	/** Returns nothing for a missing or bad file. The language then shows English text. */
-	private async readUiCatalog(code: string, file: string): Promise<UiCatalog | undefined> {
+	private async readUiCatalog(
+		code: string,
+		file: string,
+		realLocalesDir: string,
+	): Promise<UiCatalog | undefined> {
+		const skip = (reason: string, error?: unknown) => {
+			this.logger.warn(
+				`Skipped the translation file "${file}", because ${reason}. The locale "${code}" shows English text.`,
+				error === undefined ? undefined : { error },
+			);
+			return undefined;
+		};
+
 		let parsed: unknown;
 		try {
-			parsed = JSON.parse(await readFile(file, 'utf-8'));
+			// A link in the locales folder must not make n8n serve a file from a different place.
+			const realFile = await realpath(file);
+			if (!isSameOrInside(realFile, realLocalesDir)) {
+				return skip('it is outside the locales folder');
+			}
+
+			const stats = await stat(realFile);
+			if (!stats.isFile()) return skip('it is not a file');
+			if (stats.size > MAX_UI_CATALOG_SIZE_MB * 1024 * 1024) {
+				return skip(`it is larger than ${MAX_UI_CATALOG_SIZE_MB} MB`);
+			}
+
+			parsed = JSON.parse(await readFile(realFile, 'utf-8'));
 		} catch (error) {
 			if (isFileNotFoundError(error)) return undefined;
 
-			this.logger.warn(
-				`Could not read the translation file "${file}". The locale "${code}" shows English text.`,
-				{ error },
-			);
-			return undefined;
+			return skip('n8n could not read it', error);
 		}
 
-		if (!isRecord(parsed)) {
-			this.logger.warn(
-				`The translation file "${file}" is not a JSON object. The locale "${code}" shows English text.`,
-			);
-			return undefined;
-		}
+		if (!isRecord(parsed)) return skip('it is not a JSON object');
 
 		const content = JSON.stringify(
 			Object.fromEntries(Object.entries(parsed).filter(([key]) => !isBackendKey(key))),

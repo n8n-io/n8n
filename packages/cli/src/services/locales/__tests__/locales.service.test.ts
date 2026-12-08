@@ -9,6 +9,7 @@ import {
 	readFileSync,
 	rmSync,
 	symlinkSync,
+	truncateSync,
 	writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -213,7 +214,8 @@ describe('LocalesService', () => {
 	it('skips files and hidden entries without a warning, and follows a symlink to a folder', async () => {
 		writeFileSync(path.join(localesDir, 'README.md'), 'notes');
 		mkdirSync(path.join(localesDir, '..data'));
-		const target = path.join(rootDir, 'target-de');
+		// A volume mount can make each folder a link to a hidden folder of the same mount.
+		const target = path.join(localesDir, '..data', 'de');
 		mkdirSync(target);
 		writeFileSync(path.join(target, 'ui.json'), '{"generic.save":"Speichern"}');
 		symlinkSync(target, path.join(localesDir, 'de'));
@@ -244,12 +246,12 @@ describe('LocalesService', () => {
 		[
 			'not valid JSON',
 			'{"generic.save":',
-			'Could not read the translation file "%s". The locale "de" shows English text.',
+			'Skipped the translation file "%s", because n8n could not read it. The locale "de" shows English text.',
 		],
 		[
 			'a JSON array',
 			'["Speichern"]',
-			'The translation file "%s" is not a JSON object. The locale "de" shows English text.',
+			'Skipped the translation file "%s", because it is not a JSON object. The locale "de" shows English text.',
 		],
 	])(
 		'offers a language with no catalog and names the file when ui.json is %s',
@@ -264,6 +266,55 @@ describe('LocalesService', () => {
 			expect(warnings()).toEqual([warning.replace('%s', path.join(localesDir, 'de', 'ui.json'))]);
 		},
 	);
+
+	it.each([
+		[
+			'a link to a file outside the locales folder',
+			(file: string) => {
+				const outsideFile = path.join(rootDir, 'outside.json');
+				writeFileSync(outsideFile, '{"generic.save":"Speichern"}');
+				symlinkSync(outsideFile, file);
+			},
+			'it is outside the locales folder',
+		],
+		['a folder', (file: string) => mkdirSync(file), 'it is not a file'],
+		[
+			'larger than the size limit',
+			(file: string) => {
+				writeFileSync(file, '{}');
+				truncateSync(file, 10 * 1024 * 1024 + 1);
+			},
+			'it is larger than 10 MB',
+		],
+	])('does not publish a ui.json that is %s', async (_, createUiJson, reason) => {
+		const file = path.join(localesDir, 'de', 'ui.json');
+		mkdirSync(path.dirname(file));
+		createUiJson(file);
+		const service = createService();
+
+		await service.loadFromDir(localesDir);
+		await service.publish();
+
+		expect(service.getAvailableLocales()).toEqual([{ code: 'en' }, { code: 'de' }]);
+		expect(publishedFiles()).toEqual([]);
+		expect(warnings()).toEqual([
+			`Skipped the translation file "${file}", because ${reason}. The locale "de" shows English text.`,
+		]);
+	});
+
+	it('does not publish the ui.json of a language folder that links outside the locales folder', async () => {
+		const outsideFolder = path.join(rootDir, 'outside-de');
+		mkdirSync(outsideFolder);
+		writeFileSync(path.join(outsideFolder, 'ui.json'), '{"generic.save":"Speichern"}');
+		symlinkSync(outsideFolder, path.join(localesDir, 'de'));
+		const service = createService();
+
+		await service.loadFromDir(localesDir);
+		await service.publish();
+
+		expect(service.getAvailableLocales()).toEqual([{ code: 'en' }, { code: 'de' }]);
+		expect(publishedFiles()).toEqual([]);
+	});
 
 	it('offers the languages with no catalog URL when the copies cannot be written', async () => {
 		writeUiCatalog('de', '{"generic.save":"Speichern"}');
