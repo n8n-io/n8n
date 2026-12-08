@@ -1,6 +1,6 @@
 import { ResponseError } from '@n8n/rest-api-client/utils';
 import { createTestingPinia } from '@pinia/testing';
-import { configure, fireEvent, screen, waitFor } from '@testing-library/vue';
+import { configure, fireEvent, screen, waitFor, within } from '@testing-library/vue';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { nextTick, ref } from 'vue';
 
@@ -19,11 +19,11 @@ import {
 	heldActionTitle,
 	isHeldWriteToolCall,
 	type AgentHeldAction,
-} from '../components/chatMode/heldActions';
+} from '@/features/agents/components/chatMode/heldActions';
 import {
 	mergeCommitResponses,
 	useAgentHeldActions,
-} from '../components/chatMode/useAgentHeldActions';
+} from '@/features/agents/components/chatMode/useAgentHeldActions';
 import { TOOL_CALL_STATE } from '../constants';
 import { AgentModalTestStub } from './utils/AgentModalTestStub';
 
@@ -63,6 +63,17 @@ const sampleActions: AgentHeldAction[] = [
 		icon: 'check-square',
 	},
 ];
+
+/** A simulated tool call that the backend holds as a write. */
+function heldCall(tool: string, input: Record<string, unknown>, toolCallId = 'call-1'): ToolCall {
+	return {
+		tool,
+		toolCallId,
+		input,
+		state: TOOL_CALL_STATE.DONE,
+		simulation: { route: 'simulated', reason: 'served_from_world', evidence: ['world_write'] },
+	};
+}
 
 describe('heldActions helpers', () => {
 	it('selects only simulated tool calls with world_write evidence', () => {
@@ -163,15 +174,7 @@ describe('heldActions helpers', () => {
 
 describe('heldActionTitle', () => {
 	function heldFrom(tool: string, input: Record<string, unknown>) {
-		const [held] = extractHeldActions([
-			{
-				tool,
-				toolCallId: 'call-1',
-				input,
-				state: TOOL_CALL_STATE.DONE,
-				simulation: { route: 'simulated', reason: 'served_from_world', evidence: ['world_write'] },
-			},
-		]);
+		const [held] = extractHeldActions([heldCall(tool, input)]);
 		return held;
 	}
 
@@ -188,6 +191,11 @@ describe('heldActionTitle', () => {
 			'slack__post_message',
 			{ channel: { __rl: true, value: 'C0BRF4PSMGD', cachedResultName: '#billing' } },
 			'Post message in #billing',
+		],
+		[
+			'discord_send_message',
+			{ channelId: '1234567890', content: 'On it' },
+			'Send message in 1234567890',
 		],
 		['gmail_send_email', { to: 'ana@acme.com', subject: 'Refund' }, 'Send email to ana@acme.com'],
 		[
@@ -210,6 +218,12 @@ describe('heldActionTitle', () => {
 		expect(heldActionTarget(held.input)).toBeUndefined();
 		expect(heldActionTitle(held)).toBe(heldActionRowLabel(held));
 		expect(heldActionTitle(held)).toBe('Linear: Update issue');
+	});
+
+	it('does not read a phone number as an issue number', () => {
+		const held = heldFrom('twilio_send_sms', { number: '15551234567', message: 'Hi' });
+		expect(heldActionTarget(held.input)).toBeUndefined();
+		expect(heldActionTitle(held)).toBe('Twilio: Send sms');
 	});
 
 	it('falls back when the tool name has no verb', () => {
@@ -304,6 +318,12 @@ describe('AgentHeldActionsTray', () => {
 		await waitFor(() => expect(getAllByTestId('agent-held-action-run-btn')).toHaveLength(2));
 		const runOne = getAllByTestId('agent-held-action-run-btn')[1];
 		expect(runOne).toHaveTextContent('Run 1 action');
+		// Each card's button names its own action for screen readers.
+		expect(
+			getAllByTestId('agent-held-action-run-btn').map((button) =>
+				button.getAttribute('aria-label'),
+			),
+		).toEqual(['Run 1 action: Post message in #ops', 'Run 1 action: Create issue ENG-123']);
 
 		await fireEvent.click(runOne);
 		expect(emitted('run-actions')).toEqual([[[sampleActions[1]]]]);
@@ -330,6 +350,11 @@ describe('AgentHeldActionsTray', () => {
 		);
 		const rows = getAllByTestId('agent-held-action-preview');
 		expect(rows[1].querySelector('[data-icon="check"]')).toBeInTheDocument();
+		// Screen readers hear which action ran, not only sighted users.
+		expect(
+			within(rows[1]).getByRole('button', { name: 'Create issue ENG-123 Done' }),
+		).toBeInTheDocument();
+		expect(within(rows[0]).queryByTestId('agent-held-action-done')).not.toBeInTheDocument();
 		expect(queryAllByTestId('agent-held-action-run-btn')).toHaveLength(2);
 		expect(rows[1].querySelector('[data-testid="agent-held-action-run-btn"]')).toBeNull();
 
@@ -545,6 +570,29 @@ describe('AgentRunHeldActionsModal', () => {
 
 		await fireEvent.click(screen.getByTestId('agent-run-held-actions-confirm'));
 		expect(emitted('confirm')).toHaveLength(1);
+	});
+
+	it('uses the singular for one action', () => {
+		renderModal({ props: { open: true, actions: [sampleActions[1]] } });
+
+		expect(screen.getByRole('heading', { name: 'Run this action for real?' })).toBeInTheDocument();
+		expect(screen.getByTestId('agent-run-held-actions-description')).toHaveTextContent(
+			"This action from this test will run in your real app. This can't be undone.",
+		);
+		expect(screen.getByTestId('agent-run-held-actions-confirm')).toHaveTextContent('Run 1 action');
+	});
+
+	it('shows the target under the title only when the title does not name it', () => {
+		const [named] = extractHeldActions([heldCall('linear__update_issue', { issueId: 'BILL-482' })]);
+		const [unnamed] = extractHeldActions([
+			heldCall('linear__update_issue', { issueId: '2f1c6c9e-uuid', title: 'Hi' }, 'call-2'),
+		]);
+		renderModal({ props: { open: true, actions: [named, unnamed] } });
+
+		const items = screen.getAllByTestId('agent-run-held-actions-item');
+		expect(items[0]).toHaveTextContent(/^Update issue BILL-482$/);
+		expect(items[1]).toHaveTextContent('Linear: Update issue');
+		expect(items[1]).toHaveTextContent('2f1c6c9e-uuid');
 	});
 });
 

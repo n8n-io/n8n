@@ -122,12 +122,25 @@ const runButtonLabel = computed(() =>
 	}),
 );
 
+const runButtonTooltip = computed(() =>
+	i18n.baseText('agents.testRun.holdReplay.runActionsTooltip', {
+		adjustToNumber: heldActions.value.length,
+	}),
+);
+
 const runOneLabel = computed(() =>
 	i18n.baseText('agents.testRun.holdReplay.runActions', {
 		adjustToNumber: 1,
 		interpolate: { count: 1 },
 	}),
 );
+
+/** Every card has the same visible label, so its accessible name also names the action. */
+function runOneAriaLabel(action: AgentHeldAction) {
+	return i18n.baseText('agents.testRun.holdReplay.runOneAriaLabel', {
+		interpolate: { title: heldActionTitle(action) },
+	});
+}
 
 const doneCountText = computed(() => {
 	const done = committedSucceededCount.value;
@@ -284,13 +297,18 @@ function onRunOneClick(action: AgentHeldAction) {
 												>
 													{{ i18n.baseText('agents.testRun.holdReplay.actionFailed') }}
 												</span>
-												<N8nIcon
-													v-else-if="actionStatus(action.actionId)"
-													icon="check"
-													size="xsmall"
-													:class="$style.doneIcon"
-													aria-hidden="true"
-												/>
+												<template v-else-if="actionStatus(action.actionId)">
+													<N8nIcon
+														icon="check"
+														size="xsmall"
+														:class="$style.doneIcon"
+														aria-hidden="true"
+													/>
+													<!-- Some actions of a reply can run while others stay on hold. -->
+													<span :class="$style.srOnly" data-testid="agent-held-action-done">{{
+														i18n.baseText('agents.testRun.holdReplay.actionDone')
+													}}</span>
+												</template>
 												<N8nAiActivityStepChevron
 													:open="Boolean(expandedActionIds[action.actionId])"
 												/>
@@ -308,6 +326,7 @@ function onRunOneClick(action: AgentHeldAction) {
 											icon="play"
 											:class="$style.runOne"
 											:disabled="props.busy || props.runDisabled"
+											:aria-label="runOneAriaLabel(action)"
 											data-testid="agent-held-action-run-btn"
 											@click="onRunOneClick(action)"
 										>
@@ -343,10 +362,7 @@ function onRunOneClick(action: AgentHeldAction) {
 					</ul>
 
 					<div v-if="heldActions.length > 0" :class="$style.footer">
-						<N8nTooltip
-							:content="i18n.baseText('agents.testRun.holdReplay.runActionsTooltip')"
-							placement="top"
-						>
+						<N8nTooltip :content="runButtonTooltip" placement="top">
 							<N8nButton
 								variant="outline"
 								size="small"
@@ -367,6 +383,8 @@ function onRunOneClick(action: AgentHeldAction) {
 </template>
 
 <style module lang="scss">
+@use '@n8n/design-system/css/mixins/utils';
+
 /* Reads as one more step of the reply, like the tool calls line above it. */
 .tray {
 	display: flex;
@@ -439,6 +457,10 @@ function onRunOneClick(action: AgentHeldAction) {
 
 .runOne {
 	flex-shrink: 0;
+}
+
+.srOnly {
+	@include utils.utils-sr-only;
 }
 
 .itemTrigger {

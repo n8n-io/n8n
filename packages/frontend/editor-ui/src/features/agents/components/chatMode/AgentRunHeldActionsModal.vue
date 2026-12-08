@@ -5,7 +5,7 @@ import { computed } from 'vue';
 
 import AgentModal from '../modals/AgentModal.vue';
 import AgentHeldActionIcon from './AgentHeldActionIcon.vue';
-import { heldActionTarget, heldActionTitle, type AgentHeldAction } from './heldActions';
+import { heldActionTitle, heldActionTitleNamesTarget, type AgentHeldAction } from './heldActions';
 
 const props = withDefaults(
 	defineProps<{
@@ -50,7 +50,11 @@ function onConfirm() {
 <template>
 	<AgentModal
 		:open="props.open"
-		:title="i18n.baseText('agents.testRun.holdReplay.confirmModal.title')"
+		:title="
+			i18n.baseText('agents.testRun.holdReplay.confirmModal.title', {
+				adjustToNumber: props.actions.length,
+			})
+		"
 		:busy="props.busy"
 		size="small"
 		data-testid="agent-run-held-actions-modal"
@@ -58,7 +62,11 @@ function onConfirm() {
 	>
 		<div :class="$style.body">
 			<p :class="$style.description" data-testid="agent-run-held-actions-description">
-				{{ i18n.baseText('agents.testRun.holdReplay.confirmModal.description') }}
+				{{
+					i18n.baseText('agents.testRun.holdReplay.confirmModal.description', {
+						adjustToNumber: props.actions.length,
+					})
+				}}
 			</p>
 			<ul :class="$style.list" data-testid="agent-run-held-actions-list">
 				<li
@@ -72,7 +80,7 @@ function onConfirm() {
 						<span :class="$style.itemLabel">{{ heldActionTitle(action) }}</span>
 						<!-- A title with a target already names it. -->
 						<span
-							v-if="action.target && !heldActionTarget(action.input)"
+							v-if="action.target && !heldActionTitleNamesTarget(action)"
 							:class="$style.itemMeta"
 							>{{ action.target }}</span
 						>

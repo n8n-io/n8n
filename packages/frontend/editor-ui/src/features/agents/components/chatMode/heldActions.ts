@@ -292,15 +292,19 @@ const TITLE_VERBS: ReadonlySet<string> = new Set([
 ]);
 
 const ISSUE_KEY_KEYS = ['issueKey', 'issueId', 'issue', 'identifier', 'key', 'ticket', 'ticketId'];
-const ISSUE_NUMBER_KEYS = ['issueNumber', 'number'];
+// Not `number`: SMS and phone tools use it for a phone number.
+const ISSUE_NUMBER_KEYS = ['issueNumber'];
 const CHANNEL_KEYS = ['channel', 'channelName', 'channelId'];
 const RECIPIENT_KEYS = ['to', 'recipient', 'recipients', 'sendTo', 'toEmail'];
 const SHEET_KEYS = ['sheetName', 'sheet', 'tab', 'tableName', 'table'];
 const ROW_KEYS = ['rowNumber', 'row', 'rowIndex', 'rowId'];
 
 const ISSUE_KEY_PATTERN = /^[A-Z][A-Z0-9]+-\d+$/;
-/** Slack channel names are lowercase. Channel IDs, such as `C0123ABC`, are not. */
-const CHANNEL_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]*$/;
+/**
+ * Slack channel names are lowercase and have a letter. Channel IDs, such as `C0123ABC`
+ * in Slack or `1234567890` in Discord, do not get a `#`.
+ */
+const CHANNEL_NAME_PATTERN = /^(?=[a-z0-9._-]*[a-z])[a-z0-9][a-z0-9._-]*$/;
 
 /** A plain value, or the shown value of a resource locator, such as `{ value, cachedResultName }`. */
 function readText(value: unknown): string | undefined {
@@ -370,13 +374,24 @@ export function heldActionTarget(input: unknown): HeldActionTarget | undefined {
 	return undefined;
 }
 
+/** The target that the title names. A title needs a verb to put the target after. */
+function titleTarget(action: AgentHeldAction): HeldActionTarget | undefined {
+	if (!startsWithVerb(action.actionLabel)) return undefined;
+	return heldActionTarget(action.input);
+}
+
+/** True when `heldActionTitle` names the target, so a caller need not show it again. */
+export function heldActionTitleNamesTarget(action: AgentHeldAction): boolean {
+	return titleTarget(action) !== undefined;
+}
+
 /**
  * Names an action by its verb, object and target, such as `Update issue BILL-482`.
  * Falls back to `heldActionRowLabel` when the action has no verb or no known target.
  */
 export function heldActionTitle(action: AgentHeldAction): string {
-	const target = heldActionTarget(action.input);
-	if (!target || !startsWithVerb(action.actionLabel)) return heldActionRowLabel(action);
+	const target = titleTarget(action);
+	if (!target) return heldActionRowLabel(action);
 
 	const interpolate = { action: action.actionLabel, target: target.text };
 	switch (target.kind) {
