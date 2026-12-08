@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils';
-import { defineComponent } from 'vue';
+import { defineComponent, nextTick } from 'vue';
 
 import Tooltip from './Tooltip.vue';
 import TooltipProvider from './TooltipProvider.vue';
@@ -16,6 +16,47 @@ describe('N8nTooltipProvider', () => {
 	afterEach(() => {
 		vi.useRealTimers();
 	});
+
+	it.each([false, true])(
+		'replaces an enterable tooltip on the first sibling hover (asChild: %s)',
+		async (asChild) => {
+			vi.useFakeTimers();
+			const wrapper = mount(TooltipProvider, {
+				attachTo: document.body,
+				slots: {
+					default: defineComponent({
+						components: { Tooltip },
+						setup: () => ({ asChild }),
+						template: `
+							<Tooltip content="First" :as-child="asChild" :teleported="false"><button>First</button></Tooltip>
+							<Tooltip content="Second" :as-child="asChild" :teleported="false"><button>Second</button></Tooltip>
+						`,
+					}),
+				},
+			});
+
+			try {
+				// Vue ignores bubbling events with the same timestamp as their listeners.
+				await vi.advanceTimersByTimeAsync(1);
+				const [first, second] = wrapper.findAll('[data-grace-area-trigger]');
+				hover(first.element);
+				await vi.advanceTimersByTimeAsync(700);
+				expect(first.attributes('data-state')).toBe('delayed-open');
+
+				leave(first.element);
+				await nextTick();
+				hover(second.element);
+				await vi.advanceTimersByTimeAsync(0);
+
+				expect(second.attributes('data-state')).toBe('instant-open');
+				expect(first.attributes('data-state')).toBe('closed');
+				expect(wrapper.findAll('.n8n-tooltip')).toHaveLength(1);
+				expect(wrapper.find('.n8n-tooltip').text()).toContain('Second');
+			} finally {
+				wrapper.unmount();
+			}
+		},
+	);
 
 	it.each([undefined, 500])(
 		'shares the skip delay window (%s) across tooltips',
@@ -35,6 +76,7 @@ describe('N8nTooltipProvider', () => {
 			});
 
 			try {
+				await vi.advanceTimersByTimeAsync(1);
 				const [first, second] = wrapper.findAll('[data-grace-area-trigger]');
 				hover(first.element);
 				await vi.advanceTimersByTimeAsync(699);

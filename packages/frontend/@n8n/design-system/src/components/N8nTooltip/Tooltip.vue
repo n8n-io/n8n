@@ -116,6 +116,13 @@ const isControlled = computed(() => props.visible !== undefined);
 const handleOpenChange = (open: boolean) => {
 	isOpen.value = open;
 };
+
+const handleTriggerPointerMove = (event: PointerEvent) => {
+	if (parentProvider && !props.disabled && !isOpen.value && event.pointerType !== 'touch') {
+		// A sibling trigger ends pointer transit before reka checks it in the bubble phase.
+		parentProvider.isPointerInTransitRef.value = false;
+	}
+};
 </script>
 
 <template>
@@ -132,10 +139,16 @@ const handleOpenChange = (open: boolean) => {
 				as-child
 				v-bind="attrs"
 				:class="{ [$style.disabledTrigger]: disabled && !asChild }"
+				@pointermove.capture="handleTriggerPointerMove"
 			>
 				<slot />
 			</TooltipTrigger>
-			<TooltipTrigger v-else as="span" :class="{ [$style.disabledTrigger]: disabled }">
+			<TooltipTrigger
+				v-else
+				as="span"
+				:class="{ [$style.disabledTrigger]: disabled }"
+				@pointermove.capture="handleTriggerPointerMove"
+			>
 				<slot />
 			</TooltipTrigger>
 			<TooltipPortal :to="teleported ? appendTo : undefined" :disabled="!teleported">

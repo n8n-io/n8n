@@ -170,13 +170,10 @@ export class WorkflowSettingsModal extends BasePage {
 	}
 
 	async hoverRedactProductionSelect(): Promise<void> {
-		// Move within the trigger after entry so the shared tooltip grace state can clear.
-		await this.getRedactProductionSelect().hover({ position: { x: 2, y: 2 } });
 		await this.getRedactProductionSelect().hover();
 	}
 
 	async hoverRedactManualSelect(): Promise<void> {
-		await this.getRedactManualSelect().hover({ position: { x: 2, y: 2 } });
 		await this.getRedactManualSelect().hover();
 	}
 
