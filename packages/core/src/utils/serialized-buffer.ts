@@ -83,8 +83,12 @@ function walkNested(
 	if (transformed !== value) return { value: transformed, truncated: false };
 
 	// A container reached here may reappear shallower, where its children are reachable, so a
-	// walk that stopped at the cutoff is not a result that any other path may reuse.
-	if (depth >= MAX_BUFFER_NESTING_DEPTH) return { value, truncated: true };
+	// walk that stopped at the cutoff is not a result that any other path may reuse. A leaf has
+	// nothing below it, so stopping there is a complete result and may still be cached.
+	if (depth >= MAX_BUFFER_NESTING_DEPTH) {
+		const isContainer = Array.isArray(value) || isObjectLiteral(value);
+		return { value, truncated: isContainer };
+	}
 
 	// A payload that shares one subobject between many parents is walked once per parent,
 	// which is exponential in the number of sharing levels. Remember what each container
@@ -138,7 +142,6 @@ export function serializeBuffers(value: unknown): unknown {
 		0,
 		(candidate) => (Buffer.isBuffer(candidate) ? serializeBuffer(candidate) : candidate),
 		new WeakMap(),
-		{ truncated: false },
 	);
 }
 
@@ -157,6 +160,5 @@ export function reviveBuffers(value: unknown): unknown {
 		0,
 		(candidate) => (isSerializedBuffer(candidate) ? toBuffer(candidate) : candidate),
 		new WeakMap(),
-		{ truncated: false },
 	);
 }
