@@ -193,9 +193,6 @@ export async function runScenarioInSim(input: {
 	const actions = enabled.filter((n) => !isTrigger(n));
 
 	const reasons: string[] = [];
-	if (actions.some((n) => n.parameters?.operation === 'sendAndWait')) {
-		reasons.push('a send-and-wait node waits for a person to answer');
-	}
 	if (triggers.length === 0) reasons.push('the workflow has no trigger node to start from');
 	if (reasons.length > 0) return { kind: 'not-covered', reasons };
 
@@ -210,6 +207,16 @@ export async function runScenarioInSim(input: {
 	const coverage = new Map<string, NodeCoverage>(
 		enabled.map((n) => [n.name, classifyNode(n, nodeTypes, context.catalog, stored.services)]),
 	);
+	// No person is there to answer a send-and-wait node, so the eval instance gives its answer.
+	// Only that node: the other nodes of the workflow still run on the services.
+	for (const node of actions) {
+		if (node.parameters?.operation === 'sendAndWait') {
+			coverage.set(node.name, {
+				kind: 'mocked',
+				reason: 'a send-and-wait node waits for a person to answer',
+			});
+		}
+	}
 	// The workflow can call a service that the case text does not name: the build picked a
 	// provider for a part the user left open. Such a service gets the scenario's data now. The
 	// writer learns which services they are, and nothing else about the workflow.
@@ -298,6 +305,13 @@ export async function runScenarioInSim(input: {
 	const withData = candidates.filter((s) => data.services.includes(s.slug));
 	const called = candidates.filter((s) => !withData.includes(s));
 	const pollService = pollTrigger ? coverage.get(pollTrigger) : undefined;
+	// The trigger would poll with another sign-in than its own, for example a service account
+	// in place of the user: the user's records refuse that identity.
+	if (pollService?.kind === 'service' && pollService.signIn) {
+		return nothingSimulated(
+			`the simulation does not issue the credential type of the polling trigger "${pollTrigger}"`,
+		);
+	}
 	if (pollService?.kind === 'service' && !withData.includes(pollService.service)) {
 		return nothingSimulated(`the polling trigger "${pollTrigger}" has no seeded data to poll`);
 	}
