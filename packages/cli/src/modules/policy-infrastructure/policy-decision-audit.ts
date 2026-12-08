@@ -61,7 +61,6 @@ export type PolicyDecisionAudit = {
 	credentialType?: string;
 	consumerNodeType?: string;
 	projectId: string | null;
-	/** `executionAdmission` only, and absent when the run does not know it. */
 	projectType?: ProjectType;
 };
 

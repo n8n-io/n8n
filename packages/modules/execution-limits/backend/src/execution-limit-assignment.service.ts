@@ -10,7 +10,7 @@ import {
 import { rejectAboveInstanceLimit, toValidLimits } from './execution-limit-policy-input';
 import { ExecutionLimitPolicyRepository } from './execution-limit-policy.repository';
 import { resolveProjectPolicies, toProjectLimits } from './execution-limit-rules';
-import { ExecutionLimitWriter, policySavedReport, unaudited } from './execution-limit.writer';
+import { ExecutionLimitWriter, unaudited } from './execution-limit.writer';
 import type {
 	AssignablePolicyScope,
 	ExecutionLimits,
@@ -182,10 +182,9 @@ export class ExecutionLimitAssignmentService {
 		if (rows.length === 0) return;
 
 		await this.writer.commit(actor, async (ctx) => {
-			const current = await this.assignmentRepository.findAssignmentsOfProjects([projectId], ctx);
 			await this.assignmentRepository.removeAllAssignmentsOfProject(projectId, ctx);
 
-			return unaudited(undefined, removedLimitsReport(current));
+			return unaudited(undefined, removedLimitsReport(rows));
 		});
 	}
 
@@ -332,15 +331,17 @@ function ownLimitsReport(
 	action: LimitPolicySaved['action'],
 	{ periodUnit, maxExecutions }: ExecutionLimits,
 ): LimitPolicySaved {
-	return policySavedReport(action, 'project', {
+	return {
+		kind: 'policySaved',
+		action,
+		policyScope: 'project',
 		policyId: null,
 		periodUnit,
 		maxExecutions,
 		projectCount: action === 'deleted' ? 0 : 1,
-	});
+	};
 }
 
-// Assigning one kind of limit replaces the other, so a project has one kind to report.
 function removedLimitsReport(rows: PolicyAssignmentRow[]): LimitWriteReport | undefined {
 	const own = rows.find(({ name }) => name === null);
 	if (own) return ownLimitsReport('deleted', own);

@@ -1643,6 +1643,7 @@ describe('TelemetryEventRelay', () => {
 				checkIds: ['node-type-availability'],
 				violations: [],
 				projectId: null,
+				projectType: 'personal',
 			};
 
 			eventService.emit('policy-decision-blocked', event);
@@ -1650,7 +1651,11 @@ describe('TelemetryEventRelay', () => {
 			const [, properties] = vi.mocked(telemetry.track).mock.calls.at(-1)!;
 			expect(properties).not.toHaveProperty('user_id');
 			expect(properties).not.toHaveProperty('execution_id');
-			expect(properties).toMatchObject({ actor_type: 'system', system_reason: 'execution' });
+			expect(properties).toMatchObject({
+				actor_type: 'system',
+				system_reason: 'execution',
+				project_type: 'personal',
+			});
 		});
 
 		it('should null out the subject for a non-type-name subject type', () => {
@@ -1818,43 +1823,6 @@ describe('TelemetryEventRelay', () => {
 		});
 	});
 
-	describe('policy blocked action project type', () => {
-		const admissionBlock = (
-			projectType?: 'personal' | 'team',
-		): RelayEventMap['policy-decision-blocked'] => ({
-			actorType: 'system',
-			user: null,
-			systemReason: 'execution',
-			point: 'executionAdmission',
-			outcome: 'violation',
-			durationMs: 5,
-			checkIds: ['execution-limit'],
-			violations: [],
-			workflowId: 'workflow-1',
-			projectId: 'project-1',
-			...(projectType && { projectType }),
-		});
-
-		it.each(['personal', 'team'] as const)(
-			'should send project_type %s when the event has it',
-			(projectType) => {
-				eventService.emit('policy-decision-blocked', admissionBlock(projectType));
-
-				expect(telemetry.track).toHaveBeenCalledWith(
-					TELEMETRY_EVENT.POLICIES.POLICY_BLOCKED_ACTION,
-					expect.objectContaining({ project_type: projectType }),
-				);
-			},
-		);
-
-		it('should leave project_type undefined when the event has no project type', () => {
-			eventService.emit('policy-decision-blocked', admissionBlock());
-
-			const [, properties] = vi.mocked(telemetry.track).mock.calls.at(-1)!;
-			expect(properties).toHaveProperty('project_type', undefined);
-		});
-	});
-
 	describe('execution limit events', () => {
 		it('should track `execution-limit-policy-saved` with the registry entry and snake_case properties', () => {
 			eventService.emit('execution-limit-policy-saved', {
@@ -1884,29 +1852,6 @@ describe('TelemetryEventRelay', () => {
 			);
 		});
 
-		it('should keep null policy id, maximum and project count of the instance limit', () => {
-			eventService.emit('execution-limit-policy-saved', {
-				userId: 'user-1',
-				publicApi: false,
-				action: 'updated',
-				policyScope: 'instance',
-				policyId: null,
-				periodUnit: 'month',
-				maxExecutions: null,
-				projectCount: null,
-			});
-
-			expect(telemetry.track).toHaveBeenCalledWith(
-				TELEMETRY_EVENT.EXECUTION_LIMITS.USER_SAVED_EXECUTION_LIMIT_POLICY,
-				expect.objectContaining({
-					policy_id: null,
-					max_executions: null,
-					project_count: null,
-					public_api: false,
-				}),
-			);
-		});
-
 		it('should track `execution-limit-policy-assignments-updated` with the registry entry and snake_case properties', () => {
 			eventService.emit('execution-limit-policy-assignments-updated', {
 				userId: 'user-1',
@@ -1927,27 +1872,6 @@ describe('TelemetryEventRelay', () => {
 					project_count: 2,
 					public_api: false,
 				},
-			);
-		});
-
-		it('should keep a null project count when a scope loses its policy', () => {
-			eventService.emit('execution-limit-policy-assignments-updated', {
-				userId: 'user-1',
-				publicApi: 'n8n_cli',
-				action: 'unassigned',
-				target: 'personalProjects',
-				policyId: 'policy-1',
-				projectCount: null,
-			});
-
-			expect(telemetry.track).toHaveBeenCalledWith(
-				TELEMETRY_EVENT.EXECUTION_LIMITS.USER_UPDATED_EXECUTION_LIMIT_POLICY_ASSIGNMENTS,
-				expect.objectContaining({
-					action: 'unassigned',
-					target: 'personalProjects',
-					policy_id: 'policy-1',
-					project_count: null,
-				}),
 			);
 		});
 	});

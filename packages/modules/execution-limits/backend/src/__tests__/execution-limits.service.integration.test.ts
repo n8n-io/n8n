@@ -1958,15 +1958,6 @@ describe('ExecutionLimitsService', () => {
 			]);
 		});
 
-		it('reports nothing when only the default limit for new projects changes', async () => {
-			await service.updateSettings({ instanceMaxExecutions: 1000 }, ACTOR);
-			clearReports();
-
-			await service.updateSettings({ defaultProjectMaxExecutions: 50 }, ACTOR);
-
-			expect(saved).toEqual([]);
-		});
-
 		it('passes the public API client through to the report', async () => {
 			const policy = await policyService.createPolicy(
 				{ name: 'Public', periodUnit: 'month', maxExecutions: 10 },

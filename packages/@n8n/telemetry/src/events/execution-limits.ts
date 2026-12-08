@@ -9,8 +9,6 @@ const publicApi = {
 	public_api_client: publicApiClientSchema.optional(),
 };
 
-const maxExecutions = z.number().nullable().describe('Null when the policy has no maximum');
-
 export const EXECUTION_LIMITS_TELEMETRY = defineTelemetryEvents({
 	USER_SAVED_EXECUTION_LIMIT_POLICY: {
 		name: 'User saved execution limit policy',
@@ -31,7 +29,7 @@ export const EXECUTION_LIMITS_TELEMETRY = defineTelemetryEvents({
 					'The shared policy id. Null for the own limits of a project and the instance limit',
 				),
 			period_unit: z.enum(EXECUTION_LIMIT_PERIOD_UNITS),
-			max_executions: maxExecutions,
+			max_executions: z.number().nullable().describe('Null when the policy has no maximum'),
 			project_count: z
 				.number()
 				.nullable()

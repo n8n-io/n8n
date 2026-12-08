@@ -10,7 +10,7 @@ import {
 	isDefaultProjectLimitAboveInstanceLimit,
 } from './execution-limit-rules';
 import { ExecutionLimitSettingsStore } from './execution-limit-settings.store';
-import { ExecutionLimitWriter, policySavedReport } from './execution-limit.writer';
+import { ExecutionLimitWriter } from './execution-limit.writer';
 import { ExecutionLimitsSnapshot } from './execution-limits-snapshot';
 import type { ExecutionUsage } from './execution-usage';
 import { ExecutionUsageService } from './execution-usage.service';
@@ -135,20 +135,19 @@ export class ExecutionLimitsService {
 			await this.settingsStore.write(merged.data, ctx);
 
 			const { periodUnit, maxExecutions } = instanceLimitsFrom(merged.data);
-			const savesInstanceLimit =
-				changes.periodUnit !== undefined || changes.instanceMaxExecutions !== undefined;
 
 			return {
 				result: merged.data,
 				changes: diffLimitSettings(current, merged.data),
-				...(savesInstanceLimit && {
-					report: policySavedReport('updated', 'instance', {
-						policyId: null,
-						periodUnit,
-						maxExecutions,
-						projectCount: null,
-					}),
-				}),
+				report: {
+					kind: 'policySaved',
+					action: 'updated',
+					policyScope: 'instance',
+					policyId: null,
+					periodUnit,
+					maxExecutions,
+					projectCount: null,
+				},
 			};
 		});
 	}

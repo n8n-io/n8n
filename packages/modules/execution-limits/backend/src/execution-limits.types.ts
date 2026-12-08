@@ -85,19 +85,12 @@ export type RecordedExecutionLimitChange = ExecutionLimitChange & {
 	loginId?: string;
 };
 
-/**
- * The public API client behind a write, or `false` for the editor's REST API. The same values
- * as `PublicApiCaller` in cli, which a module cannot import.
- */
 export type LimitWritePublicApi = 'editor_ui' | 'n8n_node' | 'n8n_cli' | 'other' | false;
 
-/** The user who made a write, and the API they called. */
 export type LimitWriteActor = { userId: string; loginId?: string; publicApi: LimitWritePublicApi };
 
-/** Who caused a write that a system action makes, such as a project delete. */
 export type SystemWriteOrigin = { userId: string | null; loginId?: string };
 
-/** A policy save. `policyId` is null for the own limits of a project and the instance limit. */
 export type LimitPolicySaved = {
 	kind: 'policySaved';
 	action: 'created' | 'updated' | 'duplicated' | 'deleted';
@@ -108,7 +101,6 @@ export type LimitPolicySaved = {
 	projectCount: number | null;
 };
 
-/** A change of the projects or the scope that use a policy. `projectCount` is null for a scope. */
 export type LimitAssignmentsUpdated = {
 	kind: 'assignmentsUpdated';
 	action: 'assigned' | 'unassigned';
@@ -117,7 +109,6 @@ export type LimitAssignmentsUpdated = {
 	projectCount: number | null;
 };
 
-/** What a write tells telemetry after it commits. */
 export type LimitWriteReport = LimitPolicySaved | LimitAssignmentsUpdated;
 
 type ReportedBy = Pick<LimitWriteActor, 'userId' | 'publicApi'>;

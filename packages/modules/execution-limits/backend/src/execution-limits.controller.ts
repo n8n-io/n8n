@@ -10,6 +10,7 @@ import {
 	type ProjectExecutionUsageDto,
 	type ProjectExecutionUsagePage,
 } from '@n8n/api-types';
+import { loginIdOf } from '@n8n/backend-services';
 import { LICENSE_FEATURES } from '@n8n/constants';
 import type { AuthenticatedRequest } from '@n8n/db';
 import {
@@ -24,7 +25,6 @@ import {
 	RestController,
 } from '@n8n/decorators';
 
-import { internalApiActor } from './execution-limit-write-actor';
 import { ExecutionLimitsService } from './execution-limits.service';
 
 @RestController('/execution-limits')
@@ -92,7 +92,7 @@ export class ExecutionLimitsController {
 				instanceMaxExecutions: dto.maxExecutions,
 				defaultProjectMaxExecutions: dto.defaultProjectMaxExecutions,
 			},
-			internalApiActor(req),
+			{ userId: req.user.id, loginId: loginIdOf(req.ctx), publicApi: false },
 		);
 
 		return toInstanceExecutionLimit(saved);

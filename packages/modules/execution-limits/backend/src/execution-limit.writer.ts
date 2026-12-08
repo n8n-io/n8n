@@ -8,7 +8,6 @@ import { ExecutionLimitSettingsStore } from './execution-limit-settings.store';
 import { ExecutionLimitsSnapshot } from './execution-limits-snapshot';
 import type {
 	ExecutionLimitChange,
-	LimitPolicySaved,
 	LimitWriteActor,
 	LimitWriteReport,
 	RecordedExecutionLimitChange,
@@ -26,7 +25,6 @@ export type LimitWrite<T> = (
 	settings: ExecutionLimitSettings,
 ) => Promise<LimitWriteResult<T>>;
 
-/** A write that no user asked for, so it has nothing to report to telemetry. */
 export type SystemLimitWrite<T> = (
 	ctx: OperationContext,
 	settings: ExecutionLimitSettings,
@@ -36,14 +34,6 @@ export type SystemLimitWrite<T> = (
 // audit table can hold policy changes.
 export function unaudited<T>(result: T, report?: LimitWriteReport): LimitWriteResult<T> {
 	return { result, changes: [], report };
-}
-
-export function policySavedReport(
-	action: LimitPolicySaved['action'],
-	policyScope: LimitPolicySaved['policyScope'],
-	values: Pick<LimitPolicySaved, 'policyId' | 'periodUnit' | 'maxExecutions' | 'projectCount'>,
-): LimitPolicySaved {
-	return { kind: 'policySaved', action, policyScope, ...values };
 }
 
 /**

@@ -7,7 +7,7 @@ import { v7 as uuidv7 } from 'uuid';
 import { rejectAboveInstanceLimit, toValidPolicyInput } from './execution-limit-policy-input';
 import { ExecutionLimitPolicyRepository } from './execution-limit-policy.repository';
 import { isSamePolicy } from './execution-limit-rules';
-import { ExecutionLimitWriter, policySavedReport, unaudited } from './execution-limit.writer';
+import { ExecutionLimitWriter, unaudited } from './execution-limit.writer';
 import type {
 	LimitPolicySaved,
 	LimitWriteActor,
@@ -151,10 +151,13 @@ function savedReport(
 	action: LimitPolicySaved['action'],
 	{ id, periodUnit, maxExecutions, projectCount }: SharedPolicyWithProjectCount,
 ): LimitPolicySaved {
-	return policySavedReport(action, 'shared', {
+	return {
+		kind: 'policySaved',
+		action,
+		policyScope: 'shared',
 		policyId: id,
 		periodUnit,
 		maxExecutions,
 		projectCount,
-	});
+	};
 }
