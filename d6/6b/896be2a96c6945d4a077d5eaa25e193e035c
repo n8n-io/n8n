@@ -1,0 +1,21 @@
+packages/cli/test/integration/credentials/credential-access-consistency.test.ts
+  s_4ea71e2ba1183f::t_0568ac5b0470f6 72-74
+packages/cli/src/modules/redaction/executions/execution-redaction.service.ts
+  s_4ea71e2ba1183f::t_4fffc7120629c7 353-354
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d66b896be2a96c6945d4a077d5eaa25e193e035c",
+  "prompts": {},
+  "sessions": {
+    "s_4ea71e2ba1183f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "79c66528-1553-4a0f-a9b2-b8474eca94f5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    }
+  }
+}

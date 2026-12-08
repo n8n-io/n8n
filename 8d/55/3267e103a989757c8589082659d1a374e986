@@ -1,0 +1,33 @@
+packages/@n8n/db/src/repositories/workflow-publication-outbox.repository.ts
+  s_2832b2a6f3e91c::t_6e3649cbf0b916 175-179,181-182
+  s_bc361d9d6c0744::t_c7214d9e890741 180,187,191-207,209-211,213,215-218,224,246,250,260,278,282
+  s_2832b2a6f3e91c::t_b96df3fda1b62a 267-268
+packages/cli/test/integration/database/repositories/workflow-publication-outbox.repository.test.ts
+  s_bc361d9d6c0744::t_5a4bad0a4885ec 700-734
+packages/cli/test/integration/workflows/workflow-publication-outbox-consumer.test.ts
+  s_2832b2a6f3e91c::t_bd114e5e42f2bc 10,47,91-99
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8d553267e103a989757c8589082659d1a374e986",
+  "prompts": {},
+  "sessions": {
+    "s_2832b2a6f3e91c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9003072b-9168-4b2e-8656-0ed25fa526a5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": null
+    },
+    "s_bc361d9d6c0744": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6480b4a0-d3d2-4d24-a9bd-2dc7e311dd31",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

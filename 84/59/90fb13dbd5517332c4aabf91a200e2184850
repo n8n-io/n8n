@@ -1,0 +1,25 @@
+packages/cli/src/executions/pre-execution-checks/__tests__/credentials-permission-checker.test.ts
+  s_2832b2a6f3e91c::t_1bcebdf356180b 9,35-36,46-47,170-184
+packages/cli/src/executions/pre-execution-checks/credentials-permission-checker.ts
+  s_2832b2a6f3e91c::t_ae14f5fc265b53 5,91,343,356,405,523-554
+packages/cli/src/services/__tests__/ownership.service.test.ts
+  s_2832b2a6f3e91c::t_bb9c7b4408aab9 178-181
+packages/cli/src/services/ownership.service.ts
+  s_2832b2a6f3e91c::t_e9ab05299b15c9 9,123-124,128,151-152
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "845990fb13dbd5517332c4aabf91a200e2184850",
+  "prompts": {},
+  "sessions": {
+    "s_2832b2a6f3e91c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9003072b-9168-4b2e-8656-0ed25fa526a5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

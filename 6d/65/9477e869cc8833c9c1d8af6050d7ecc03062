@@ -1,0 +1,19 @@
+packages/cli/src/workflows/__tests__/workflow.service.ee.test.ts
+  s_2832b2a6f3e91c::t_50ea09ac731c46 1576-1586
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6d659477e869cc8833c9c1d8af6050d7ecc03062",
+  "prompts": {},
+  "sessions": {
+    "s_2832b2a6f3e91c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9003072b-9168-4b2e-8656-0ed25fa526a5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

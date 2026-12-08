@@ -1,0 +1,24 @@
+packages/cli/src/__tests__/spike-managed-credential-types.test.ts
+  s_f93f6dff9520ae::t_b64200df3c2a3c 104,106-129
+packages/cli/src/spike-managed-credential-types.ts
+  s_f93f6dff9520ae::t_35ae51e8f995bd 44-59
+packages/cli/src/workflows/__tests__/workflow-validation.service.test.ts
+  s_f93f6dff9520ae::t_a77533f3f63a1c 679-688,701-703,705-743
+  s_f93f6dff9520ae::t_c40f4c176a6567 689-700,704
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "4b330e14b694e14a79a51b7332af2ab75c30821a",
+  "prompts": {},
+  "sessions": {
+    "s_f93f6dff9520ae": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "00622748-5e28-4f20-9f3f-2a773a82a768",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Uddish Verma <uddish.verma@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,50 @@
+.github/scripts/github-helpers.mjs
+  s_f5b6971a0ab7f6::t_ec20d0db095235 440-465
+.github/scripts/quality/check-pr-size.test.mjs
+  s_f5b6971a0ab7f6::t_51645b2978376f 1,6,9,11
+.github/scripts/quality/check-n8n-node.test.mjs
+  s_f5b6971a0ab7f6::t_e8feab61c03487 2
+  s_f5b6971a0ab7f6::t_53c5353ec9e423 3-8,12,15,17-20,23,25-27,29-53,56-65,67-70,72-75,77-79,82-105,108-111,115-119,124-129,131,134-159,161
+  s_f5b6971a0ab7f6::t_95717dc814da2a 16
+  s_f5b6971a0ab7f6::t_0cc4030220ddfd 28
+  s_f5b6971a0ab7f6::t_b3b97adf164818 71
+  s_f5b6971a0ab7f6::t_5d93117138384f 21-22,24
+packages/@n8n/n8n-node-codegen/src/cli.ts
+  s_f5b6971a0ab7f6::t_bd505483669ae7 9-16,25-26,31,35-36,38,56,70-87
+.github/workflows/ci-pull-requests.yml
+  s_f5b6971a0ab7f6::t_c7ac146b6460bf 674,688
+  s_f5b6971a0ab7f6::t_2a4ff27ae6bd38 701,704,706-707,709-710,712
+.github/scripts/github-helpers.test.mjs
+  s_f5b6971a0ab7f6::t_71636a9899c973 23,33-36
+  s_f5b6971a0ab7f6::t_db6e38da396b7f 250-337
+packages/@n8n/n8n-node-codegen/README.md
+  s_f5b6971a0ab7f6::t_86afcd7e4c8281 19
+.github/scripts/quality/check-n8n-node.mjs
+  s_f5b6971a0ab7f6::t_8a5389da016620 2,4-6,10
+  s_f5b6971a0ab7f6::t_2240f56c6ac8fd 73-77
+  s_f5b6971a0ab7f6::t_601fa8b1d30d0b 9,13-21,24,26,44-72,78-91,100-104,115-130,134-139
+  s_f5b6971a0ab7f6::t_1848edbfa0fad3 92-96
+.github/scripts/quality/check-pr-size.mjs
+  s_f5b6971a0ab7f6::t_feddeee8486922 15
+  s_f5b6971a0ab7f6::t_c3cae95dc8bdf7 71
+.github/WORKFLOWS.md
+  s_f5b6971a0ab7f6::t_cf0e1bd7a454d0 956
+.github/scripts/workflow-validation.test.mjs
+  s_f5b6971a0ab7f6::t_dcd57c231d87c4 459-470,472-475
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "9246f57430dc82a776515289b1cfb49629896e76",
+  "prompts": {},
+  "sessions": {
+    "s_f5b6971a0ab7f6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "34345f33-68d5-4c0e-9308-7e63f21dd4db",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Dmitrii Kulikov <dmitrii.kulikov@n8n.io>"
+    }
+  }
+}
