@@ -5,6 +5,7 @@ import {
 	mapCredentialForProvider,
 } from '@n8n/agents';
 import type { AgentCredentialProvider } from '../agent-credential-provider.contracts';
+import { limitAiResponseBody } from '@n8n/ai-utilities';
 import { splitModelId } from '@n8n/ai-utilities/agent-config';
 import { AI_GATEWAY_MANAGED_TAG, isAzureFoundryAnthropicModel } from '@n8n/api-types';
 import { OutboundHttp, SsrfProtectionService } from '@n8n/backend-network';
@@ -13,6 +14,7 @@ import { Container } from '@n8n/di';
 import { UserError } from '@n8n/errors';
 
 import { createAiProxyFetch } from '@/utils/ai-proxy-fetch';
+import { createAuthFetch, resolveAllowedDomains } from '@/utils/auth-fetch';
 import { AzureFoundryDeploymentsService } from '../azure-foundry-deployments.service';
 
 export async function resolveCredentialAwareModelConfig(
@@ -53,6 +55,17 @@ export async function resolveCredentialAwareModelConfig(
 
 	const raw = await credentialProvider.resolve(credential);
 	const mapped = mapCredentialForProvider(provider, raw);
+	if (provider === 'ollama') {
+		const allowedDomains = resolveAllowedDomains(raw);
+		return {
+			id: model,
+			...mapped,
+			wrapFetch: (baseFetch) => {
+				const fetch = createAuthFetch({ baseFetch, initialHeaders: {}, allowedDomains });
+				return async (input, init) => limitAiResponseBody(await fetch(input, init));
+			},
+		};
+	}
 	if (provider === 'google-vertex') {
 		const { getCachedCatalog } = await import('@n8n/agents/catalog');
 		const catalog = await getCachedCatalog({

@@ -32,6 +32,7 @@ import { useExposeAllWorkflowsToMcpStore } from '@/experiments/exposeAllWorkflow
 import { useSelfHealingChatHandoff } from '@/features/ai/instanceAi/composables/useSelfHealingChatHandoff';
 import { useAppAssistantHandoff } from '@/features/ai/instanceAi/composables/useAppAssistantHandoff';
 import { useMcpServerAssistantHandoff } from '@/features/ai/instanceAi/composables/useMcpServerAssistantHandoff';
+import { useInstanceAiSettingsStore } from '@/features/ai/instanceAi/instanceAiSettings.store';
 // Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 import { mcpDiscoverySettings } from '@/experiments/surfaceMcpToClaudeTrialUsers/mcpDiscoverySettings';
 // EOF Experiment cleanup
@@ -226,6 +227,8 @@ const createSampleSubworkflow: CreateSampleSubworkflow = async ({ projectId }) =
 	};
 };
 
+const assistantUsageAvailable = () => useInstanceAiSettingsStore().canViewUsage;
+
 export const registerShellCapabilities = () => {
 	capabilityRegistry.provide(capabilities.modalOpeners, modalOpeners);
 	capabilityRegistry.provide(capabilities.modalCloser, modalCloser);
@@ -249,6 +252,7 @@ export const registerShellCapabilities = () => {
 	capabilityRegistry.provide(capabilities.appsFeedbackFormUrl, appsFeedbackFormUrl);
 	capabilityRegistry.provide(capabilities.customMcpServersEnabled, customMcpServersFlagEnabled);
 	capabilityRegistry.provide(capabilities.knowledgeCollectionsEnabled, knowledgeCollectionsEnabled);
+	capabilityRegistry.provide(capabilities.assistantUsageAvailable, assistantUsageAvailable);
 	// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 	capabilityRegistry.provide(capabilities.mcpDiscoverySettings, mcpDiscoverySettings);
 	// EOF Experiment cleanup

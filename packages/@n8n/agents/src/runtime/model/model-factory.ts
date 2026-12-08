@@ -201,7 +201,7 @@ function withBearerAuth(fetch: FetchFn | undefined, tokenProvider: () => Promise
  * Shared builder for OpenAI-compatible HTTP providers. Prefer this over
  * `@ai-sdk/<provider>` packages that pull optional NAPI binaries or v4-only types.
  */
-function buildOpenAiCompatible(
+export function buildOpenAiCompatible(
 	name: string,
 	defaultBaseURL: string | undefined,
 	creds: OpenAiCompatibleCreds,
@@ -293,7 +293,7 @@ function buildOpenAiCompatibleChat(
  * the SDK sends full items, asks for encrypted reasoning, and drops replayed
  * reasoning that has no encrypted content, so broken sessions recover.
  */
-function statelessResponses(
+export function statelessResponses(
 	model: Parameters<typeof AiSdk.wrapLanguageModel>[0]['model'],
 ): ReturnType<typeof AiSdk.wrapLanguageModel> {
 	const { wrapLanguageModel, defaultSettingsMiddleware } = loadAi();
@@ -553,6 +553,20 @@ const LANGUAGE_PROVIDERS: ProviderRegistry = {
 			buildOpenAiCompatible('custom', undefined, creds, model, fetch, {
 				supportsStructuredOutputs: creds.supportsStructuredOutputs,
 			}),
+	},
+	ollama: {
+		build: (creds, model, fetch) =>
+			buildOpenAiCompatible(
+				'ollama',
+				undefined,
+				{
+					...creds,
+					baseURL: ensureUrlPathSuffix(creds.baseURL ?? 'http://localhost:11434', '/v1'),
+				},
+				model,
+				fetch,
+				{ includeUsage: true, supportsStructuredOutputs: true },
+			),
 	},
 	anthropic: {
 		toolDeferral: anthropicToolDeferral,

@@ -14,6 +14,7 @@ import { userHasScopes } from '@/permissions.ee/check-access';
 
 import type { AgentChatAttachmentService } from '../../agent-chat-attachment.service';
 import type { AgentChatExecutionService } from '../../agent-chat-execution.service';
+import type { AgentRunTracingService } from '../../agent-run-tracing.service';
 import { AgentConversationStateService } from '../../agent-conversation-state.service';
 import { AgentFormattedTurnError } from '../../agent-formatted-turn.error';
 import type { AgentExecutionService } from '../../agent-execution.service';
@@ -168,6 +169,8 @@ function setup(
 
 	const txRunner = mock<TransactionRunner>();
 	const logger = mock<Logger>();
+	const agentRunTracing = mock<AgentRunTracingService>();
+	agentRunTracing.build.mockResolvedValue(undefined);
 	const service = new SystemAgentExecutionService(
 		logger,
 		registry,
@@ -187,11 +190,13 @@ function setup(
 		sandboxFiles,
 		fileBridge,
 		binaryDataAccess,
+		agentRunTracing,
 	);
 
 	return {
 		service,
 		logger,
+		agentRunTracing,
 		provider,
 		handle,
 		onChunk,
@@ -1353,6 +1358,82 @@ describe('SystemAgentExecutionService', () => {
 			});
 		});
 
+		describe('tracing', () => {
+			const telemetry = { enabled: true } as never;
+
+			it('passes the OTel telemetry of the turn without inputs and outputs by default', async () => {
+				const { service, agentRunTracing, prepared } = setup([textChunk]);
+				agentRunTracing.build.mockResolvedValue(telemetry);
+
+				await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+
+				expect(agentRunTracing.build).toHaveBeenCalledWith({
+					agentId: AGENT_ID,
+					projectId: 'project-1',
+					threadId: 'thread-1',
+					userId: 'user-1',
+					source: 'system_chat',
+					modelId: undefined,
+					recordContent: false,
+				});
+				expect(prepared[0].options.telemetry).toBe(telemetry);
+			});
+
+			it('records inputs and outputs when the provider allows it', async () => {
+				const { service, agentRunTracing, provider } = setup([textChunk]);
+				Object.assign(provider, { recordsTraceContent: () => true });
+
+				await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+
+				expect(agentRunTracing.build).toHaveBeenCalledWith(
+					expect.objectContaining({ recordContent: true }),
+				);
+			});
+
+			it('keeps the telemetry that the provider sets in its run options', async () => {
+				const { service, agentRunTracing, handle, prepared } = setup([textChunk]);
+				agentRunTracing.build.mockResolvedValue(telemetry);
+				const ownTelemetry = { enabled: true, isLangSmith: true } as never;
+				handle.runOptions = { telemetry: ownTelemetry };
+
+				await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+
+				expect(prepared[0].options.telemetry).toBe(ownTelemetry);
+			});
+
+			it('runs the turn without telemetry when tracing setup fails', async () => {
+				const { service, agentRunTracing, logger, prepared } = setup([textChunk]);
+				agentRunTracing.build.mockRejectedValue(new Error('no tracer'));
+
+				await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+
+				expect(prepared[0].options.telemetry).toBeUndefined();
+				expect(logger.warn).toHaveBeenCalledWith(
+					'Failed to set up tracing for a system agent turn',
+					expect.objectContaining({ threadId: 'thread-1' }),
+				);
+			});
+
+			it('passes the OTel telemetry to a resumed turn', async () => {
+				const { service, agentRunTracing, checkpointStorage, prepared } = setup([textChunk]);
+				agentRunTracing.build.mockResolvedValue(telemetry);
+				checkpointStorage.findSuspendedForThread.mockResolvedValue(suspendedCheckpoint() as never);
+
+				const result = await service.resume({
+					agentId: AGENT_ID,
+					user,
+					threadId: 'thread-1',
+					resumeData: { approved: true },
+				});
+				await result.done;
+
+				expect(agentRunTracing.build).toHaveBeenCalledWith(
+					expect.objectContaining({ source: 'system_chat', recordContent: false }),
+				);
+				expect(prepared[0].options.telemetry).toBe(telemetry);
+			});
+		});
+
 		it("passes the handle's side-call usage callback to the turn", async () => {
 			const { service, handle, prepared } = setup([textChunk]);
 			handle.onSideCallUsage = vi.fn();
@@ -1893,6 +1974,37 @@ describe('SystemAgentExecutionService', () => {
 					resumeData: { normalized: { kind: 'approval', approved: true } },
 				}),
 			);
+		});
+
+		it('tells the provider when the runtime admits the turn, and survives a failing hook', async () => {
+			const { service, checkpointStorage, turnExecutionService, handle } = setup([textChunk]);
+			checkpointStorage.load.mockResolvedValue({
+				persistence: { threadId: 'thread-1' },
+			} as never);
+			checkpointStorage.findSuspendedForThread.mockResolvedValue(suspendedCheckpoint() as never);
+			turnExecutionService.execute.mockImplementation(async function* (config) {
+				await config.prepare();
+				config.onExecutionStarted?.('exec-resume', 'thread-1', []);
+				yield textChunk;
+				await config.onBeforeFinalize?.({ executionId: 'exec-resume', status: 'completed' });
+			});
+			handle.onExecutionStarted = vi.fn(() => {
+				throw new Error('hook failed');
+			});
+			const onExecutionStarted = vi.fn();
+
+			await service.resumeRun({
+				agentId: AGENT_ID,
+				user,
+				runId: 'run-1',
+				toolCallId: 'tc-1',
+				resumeData: {},
+				send: vi.fn(),
+				onExecutionStarted,
+			});
+
+			expect(handle.onExecutionStarted).toHaveBeenCalledWith('exec-resume');
+			expect(onExecutionStarted).toHaveBeenCalledWith('exec-resume', 'thread-1', []);
 		});
 
 		it('reports the admitted execution and does not tie the resumed turn to the request', async () => {
@@ -2936,6 +3048,79 @@ describe('SystemAgentExecutionService', () => {
 				expect.objectContaining({ threadId: 'thread-1', userId: 'user-1' }),
 			);
 			expect(afterDeletion).toHaveBeenCalledTimes(1);
+		});
+	});
+
+	describe('thread callbacks', () => {
+		function setupWithCallbacks() {
+			const context = setup();
+			const onThreadCreated = vi.fn();
+			const onThreadDeleted = vi.fn();
+			Object.assign(context.provider, { onThreadCreated, onThreadDeleted });
+			context.txRunner.run.mockImplementation(async (_ctx, fn) => await fn({}));
+			return { ...context, onThreadCreated, onThreadDeleted };
+		}
+
+		it('tells the provider about a new thread after it is stored', async () => {
+			const { service, threadRepository, onThreadCreated } = setupWithCallbacks();
+			threadRepository.findOwnedById.mockResolvedValue(null);
+			threadRepository.findOrCreate.mockResolvedValue({
+				thread: { ...thread, id: 'thread-new' },
+				created: true,
+			} as never);
+
+			await service.createThread({ agentId: AGENT_ID, user, projectId: 'project-1' });
+
+			expect(onThreadCreated).toHaveBeenCalledWith({
+				user,
+				thread: expect.objectContaining({ id: 'thread-new' }),
+			});
+		});
+
+		it('does not report a thread that already existed', async () => {
+			const { service, threadRepository, onThreadCreated } = setupWithCallbacks();
+			threadRepository.findOwnedById.mockResolvedValue(null);
+			threadRepository.findOrCreate.mockResolvedValue({ thread, created: false } as never);
+
+			await service.createThread({ agentId: AGENT_ID, user, projectId: 'project-1' });
+
+			expect(onThreadCreated).not.toHaveBeenCalled();
+		});
+
+		it('tells the provider about a deleted thread after the deletion', async () => {
+			const { service, executionService, onThreadDeleted } = setupWithCallbacks();
+			executionService.deleteThread.mockResolvedValue(true);
+
+			await service.deleteThread(AGENT_ID, user, 'thread-1');
+
+			expect(onThreadDeleted).toHaveBeenCalledWith({
+				user,
+				thread: expect.objectContaining({ id: 'thread-1' }),
+			});
+		});
+
+		it('does not report a deletion that failed', async () => {
+			const { service, executionService, onThreadDeleted } = setupWithCallbacks();
+			executionService.deleteThread.mockRejectedValue(
+				new ConflictError('The session has active work and cannot be deleted'),
+			);
+
+			await expect(service.deleteThread(AGENT_ID, user, 'thread-1')).rejects.toThrow(ConflictError);
+			expect(onThreadDeleted).not.toHaveBeenCalled();
+		});
+
+		it('keeps the deletion when the callback fails', async () => {
+			const { service, executionService, onThreadDeleted, logger } = setupWithCallbacks();
+			onThreadDeleted.mockImplementation(() => {
+				throw new Error('relay down');
+			});
+			executionService.deleteThread.mockResolvedValue(true);
+
+			await expect(service.deleteThread(AGENT_ID, user, 'thread-1')).resolves.toBeUndefined();
+			expect(logger.warn).toHaveBeenCalledWith(
+				'System agent thread callback failed',
+				expect.objectContaining({ threadId: 'thread-1', hook: 'onThreadDeleted' }),
+			);
 		});
 	});
 

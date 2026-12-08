@@ -329,6 +329,7 @@ import { InstanceContextService } from './instance-context.service';
 import type { InstanceContextScope } from './instance-context.service';
 import { InstanceAiMcpRegistryService } from './mcp';
 import { listNodeDiscriminators } from './node-definition-resolver';
+import { recordStartedExecution } from './tracing/execution-span';
 import { fetchAndExtract, fetchCachedPage, LRUCache } from './web-research';
 import { toWorkflowJSON } from './workflow-json';
 import { WorkflowTemplatesService } from './workflow-templates.service';
@@ -2592,6 +2593,7 @@ export class InstanceAiAdapterService {
 			if (!Container.get(EngineV2Dispatcher).routesToEngineV2(runData)) {
 				const executionId = await runNodeRequests(async () => await workflowRunner.run(runData));
 				emitWorkflowExecuted(executionId);
+				recordStartedExecution(executionId, workflowId);
 				const waitOutcome = await waitForInstanceAiExecution({
 					activeExecutions,
 					executionId,
@@ -2610,7 +2612,10 @@ export class InstanceAiAdapterService {
 					await Container.get(EngineV2RunAwaiter).runAndWait(runData, {
 						timeoutMs,
 						abortSignal,
-						onStarted: emitWorkflowExecuted,
+						onStarted: (startedId) => {
+							emitWorkflowExecuted(startedId);
+							recordStartedExecution(startedId, workflowId);
+						},
 					}),
 			);
 			const waitOutcome = await settleEngineV2Wait(executionId, workflowId, outcome, timeoutMs);
@@ -2689,8 +2694,10 @@ export class InstanceAiAdapterService {
 						workflowId: e.workflowId,
 						workflowName: e.workflowName ?? '',
 						status: e.status,
-						startedAt: String(e.startedAt ?? ''),
-						finishedAt: e.stoppedAt ? String(e.stoppedAt) : undefined,
+						startedAt:
+							e.startedAt instanceof Date ? e.startedAt.toISOString() : (e.startedAt ?? ''),
+						finishedAt:
+							e.stoppedAt instanceof Date ? e.stoppedAt.toISOString() : (e.stoppedAt ?? undefined),
 						mode: e.mode,
 						workflowVersionId: e.workflowVersionId ?? null,
 					}),
@@ -4123,6 +4130,11 @@ export class InstanceAiAdapterService {
 				const { bindings, renderBindingTypes } = await services('app:read');
 				const result = await bindings().getBindings(projectId, appId);
 				return { ...result, types: renderBindingTypes(result.bindings) };
+			},
+			describeBinding: async (binding) => {
+				const { bindings } = await services('app:update');
+				const described = await bindings().describeBinding(user, projectId, binding);
+				return described ? { name: described.name } : null;
 			},
 			setBindings: async (appId, baseVersionId, next) => {
 				const { bindings, renderBindingTypes } = await services('app:update');

@@ -14,8 +14,7 @@
     }
   },
   "scripts": {
-    "build": "tsc",
-    "build:unchecked": "tsc --noCheck",
+    "build:lint-config": "tsc",
     "clean": "rimraf dist .turbo",
     "dev": "pnpm watch",
     "format": "biome format --write .",
