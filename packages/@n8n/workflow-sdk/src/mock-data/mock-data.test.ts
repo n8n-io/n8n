@@ -827,7 +827,6 @@ describe('ai-root shapes', () => {
 			'@n8n/n8n-nodes-langchain.alibabaCloud',
 			'@n8n/n8n-nodes-langchain.miniMax',
 			'@n8n/n8n-nodes-langchain.moonshot',
-			'@n8n/n8n-nodes-langchain.customModelEndpoint',
 		]) {
 			expect(isAiRootNodeType(type)).toBe(true);
 		}
@@ -843,6 +842,18 @@ describe('ai-root shapes', () => {
 		expect(buildAiRootPlaceholder('@n8n/n8n-nodes-langchain.databricksAiAgent', 'x')).toEqual({
 			output: 'x',
 		});
+	});
+
+	it('describes the Custom Model Endpoint by its `text` item, not as a vendor response', async () => {
+		const { isAiRootNodeType, describeAiRootShape, buildAiRootPlaceholder } = await import(
+			'./ai-root-shapes.js'
+		);
+		const type = '@n8n/n8n-nodes-langchain.customModelEndpoint';
+
+		expect(isAiRootNodeType(type)).toBe(true);
+		expect(describeAiRootShape(type)).toContain('"text"');
+		expect(describeAiRootShape(type)).not.toContain('vendor API response');
+		expect(buildAiRootPlaceholder(type, 'x')).toEqual({ text: 'x' });
 	});
 });
 
