@@ -1,11 +1,21 @@
 import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
-import { nextTick, ref } from 'vue';
+import {
+	computed,
+	nextTick,
+	ref,
+	toValue,
+	type ComponentPublicInstance,
+	type Ref,
+	type ShallowRef,
+} from 'vue';
+import { useElementVisibility } from '@vueuse/core';
+import { mock } from 'vitest-mock-extended';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { mockedStore } from '@/__tests__/utils';
 import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { usePostHog } from '@/app/stores/posthog.store';
-import { useBalanceBadgeVariant } from './useBalanceBadgeVariant';
+import { GATEWAY_CREDITS_SETTINGS_ITEM_ID, useBalanceBadgeVariant } from './useBalanceBadgeVariant';
 
 const trackMock = vi.hoisted(() => vi.fn());
 
@@ -13,9 +23,23 @@ vi.mock('@n8n/composables/useTelemetry', () => ({
 	useTelemetry: () => ({ track: trackMock }),
 }));
 
+vi.mock('@vueuse/core', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@vueuse/core')>()),
+	useElementVisibility: vi.fn(),
+}));
+
+const itemComponent = mock<ComponentPublicInstance>();
+let isRowVisible: Ref<boolean>;
+
 describe('useBalanceBadgeVariant', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		isRowVisible = ref(true);
+		// Like the real one: a row that is not rendered is not visible.
+		vi.mocked(useElementVisibility).mockImplementation(
+			(target) =>
+				computed(() => !!toValue(target) && isRowVisible.value) as unknown as ShallowRef<boolean>,
+		);
 		setActivePinia(createTestingPinia({ stubActions: false }));
 		mockedStore(usePostHog).getVariant.mockReturnValue('variant');
 	});
@@ -43,7 +67,10 @@ describe('useBalanceBadgeVariant', () => {
 	it('tracks the exposure when the balance becomes low', async () => {
 		const aiGatewayStore = mockedStore(useAiGatewayStore);
 		aiGatewayStore.balance = undefined;
-		useBalanceBadgeVariant().trackExposureWhenLow(() => true);
+		useBalanceBadgeVariant().trackExposureWhenLow()(
+			GATEWAY_CREDITS_SETTINGS_ITEM_ID,
+			itemComponent,
+		);
 		expect(trackMock).not.toHaveBeenCalled();
 
 		aiGatewayStore.balance = 0.2;
@@ -55,14 +82,17 @@ describe('useBalanceBadgeVariant', () => {
 		);
 	});
 
-	it('tracks the exposure only once the badge is visible', async () => {
+	it('tracks the exposure only once the Gateway credits row is on screen', async () => {
 		mockedStore(useAiGatewayStore).balance = 0;
-		const isVisible = ref(false);
+		isRowVisible.value = false;
 
-		useBalanceBadgeVariant().trackExposureWhenLow(() => isVisible.value);
+		useBalanceBadgeVariant().trackExposureWhenLow()(
+			GATEWAY_CREDITS_SETTINGS_ITEM_ID,
+			itemComponent,
+		);
 		expect(trackMock).not.toHaveBeenCalled();
 
-		isVisible.value = true;
+		isRowVisible.value = true;
 		await nextTick();
 
 		expect(trackMock).toHaveBeenCalledWith(
@@ -71,10 +101,21 @@ describe('useBalanceBadgeVariant', () => {
 		);
 	});
 
+	it('does not track the exposure for another settings row', () => {
+		mockedStore(useAiGatewayStore).balance = 0;
+
+		useBalanceBadgeVariant().trackExposureWhenLow()('settings-users', itemComponent);
+
+		expect(trackMock).not.toHaveBeenCalled();
+	});
+
 	it('does not track the exposure while the balance is fine', () => {
 		mockedStore(useAiGatewayStore).balance = 3;
 
-		useBalanceBadgeVariant().trackExposureWhenLow(() => true);
+		useBalanceBadgeVariant().trackExposureWhenLow()(
+			GATEWAY_CREDITS_SETTINGS_ITEM_ID,
+			itemComponent,
+		);
 
 		expect(trackMock).not.toHaveBeenCalled();
 	});

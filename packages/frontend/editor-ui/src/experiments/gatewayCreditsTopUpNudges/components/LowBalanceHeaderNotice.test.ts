@@ -105,6 +105,26 @@ describe('LowBalanceHeaderNotice', () => {
 		);
 	});
 
+	it('ignores the run costs of a workflow that the user left', async () => {
+		let resolveUsage: (value: { entries: AiGatewayUsageEntry[]; total: number }) => void = () => {};
+		vi.mocked(getGatewayUsage).mockReturnValueOnce(
+			new Promise((resolve) => {
+				resolveUsage = resolve;
+			}),
+		);
+		const { rerender, findByText, queryByText } = setUp();
+		const secondWorkflow = useWorkflowDocumentStore(createWorkflowDocumentId('wf-2'));
+		secondWorkflow.setNodes([gatewayNode]);
+		secondWorkflow.setActiveState({ activeVersionId: 'version-1', activeVersion: null });
+
+		await rerender({ workflowId: 'wf-2' });
+		resolveUsage({ entries: [usage('exec-1', 0.1), usage('exec-2', 0.1)], total: 2 });
+		await flushPromises();
+
+		expect(await findByText('$0.35 left')).toBeInTheDocument();
+		expect(queryByText(/runs left/)).not.toBeInTheDocument();
+	});
+
 	it('shows the balance when the workflow has no usage yet', async () => {
 		const { getByText } = setUp();
 		await flushPromises();

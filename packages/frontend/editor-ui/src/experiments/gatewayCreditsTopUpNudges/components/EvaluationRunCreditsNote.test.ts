@@ -185,6 +185,24 @@ describe('EvaluationRunCreditsNote', () => {
 		});
 	});
 
+	it('ignores the cost of a run that the user left', async () => {
+		let resolveUsage: (value: { entries: AiGatewayUsageEntry[]; total: number }) => void = () => {};
+		vi.mocked(getGatewayUsage).mockReturnValueOnce(
+			new Promise((resolve) => {
+				resolveUsage = resolve;
+			}),
+		);
+		const { rerender, queryByTestId } = setUp({ balance: 1 });
+
+		vi.mocked(getGatewayUsage).mockResolvedValue({ entries: [], total: 0 });
+		await rerender({ executionIds: ['exec-3'] });
+		resolveUsage({ entries: runUsage, total: runUsage.length });
+		await flushPromises();
+
+		// Without the cost of the first run, a $1 balance is not low enough for a note.
+		expect(queryByTestId('ai-gateway-evaluation-run-note')).not.toBeInTheDocument();
+	});
+
 	it('does not read the usage while the run is in progress', async () => {
 		setUp({ isFinished: false });
 		await flushPromises();

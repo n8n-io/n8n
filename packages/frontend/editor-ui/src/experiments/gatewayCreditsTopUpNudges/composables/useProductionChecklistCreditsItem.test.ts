@@ -2,7 +2,7 @@ import type { AiGatewayUsageEntry } from '@n8n/api-types';
 import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
 import { flushPromises } from '@vue/test-utils';
-import { defineComponent, h } from 'vue';
+import { defineComponent, h, ref, type Ref } from 'vue';
 import { render } from '@testing-library/vue';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -48,11 +48,13 @@ async function setUp({
 	isPublished = true,
 	nodes = [gatewayNode],
 	variant = 'variant',
+	workflowId = ref('wf-1'),
 }: {
 	balance?: number;
 	isPublished?: boolean;
 	nodes?: Array<ReturnType<typeof createTestNode>>;
 	variant?: string;
+	workflowId?: Ref<string>;
 } = {}) {
 	mockedStore(usePostHog).getVariant.mockReturnValue(variant);
 	const aiGatewayStore = mockedStore(useAiGatewayStore);
@@ -64,7 +66,7 @@ async function setUp({
 		defineComponent({
 			setup() {
 				result = useProductionChecklistCreditsItem({
-					workflowId: () => 'wf-1',
+					workflowId: () => workflowId.value,
 					nodes: () => nodes,
 					isPublished: () => isPublished,
 				});
@@ -104,6 +106,24 @@ describe('useProductionChecklistCreditsItem', () => {
 			TELEMETRY_EVENT.CREDENTIALS.GATEWAY_CREDITS_TOP_UP_NUDGE_EXPOSED,
 			expect.objectContaining({ placement: 'production_checklist', variant: 'variant' }),
 		);
+	});
+
+	it('ignores the run costs of a workflow that the user left', async () => {
+		let resolveUsage: (value: { entries: AiGatewayUsageEntry[]; total: number }) => void = () => {};
+		vi.mocked(getGatewayUsage).mockReturnValueOnce(
+			new Promise((resolve) => {
+				resolveUsage = resolve;
+			}),
+		);
+		const workflowId = ref('wf-1');
+		const { item } = await setUp({ workflowId });
+
+		workflowId.value = 'wf-2';
+		await flushPromises();
+		resolveUsage({ entries: [usage('exec-1', 0.01), usage('exec-2', 0.01)], total: 2 });
+		await flushPromises();
+
+		expect(item.value?.description).toBe('$0.35 left. Production runs stop when credits run out.');
 	});
 
 	it.each([

@@ -44,10 +44,22 @@ describe('LowBalanceChatCard', () => {
 			message: '$0.35 left before this agent stops.',
 		},
 		{
+			nudge: { level: 'low', balance: 0.35, runsLeft: 0 } as const,
+			subject: 'automation' as const,
+			title: 'Your Gateway credits are running low.',
+			message: '$0.35 left before your automation stops.',
+		},
+		{
 			nudge: { level: 'empty', balance: 0, runsLeft: 0 } as const,
 			subject: 'agent' as const,
 			title: 'Your Gateway credits are empty.',
 			message: 'This run stopped. Top up to keep your agents running.',
+		},
+		{
+			nudge: { level: 'empty', balance: 0, runsLeft: 0 } as const,
+			subject: 'automation' as const,
+			title: 'Your Gateway credits are empty.',
+			message: 'This run stopped. Top up to keep your automations running.',
 		},
 	])('shows "$message"', ({ nudge, subject, title, message }) => {
 		const { getByText } = render(nudge, subject);

@@ -1,6 +1,7 @@
 import type { AiGatewayUsageEntry } from '@n8n/api-types';
 import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
+import { ref } from 'vue';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { mockedStore } from '@/__tests__/utils';
@@ -157,6 +158,58 @@ describe('useLowBalanceChatNudge', () => {
 
 		await checkAfterReply({ chatKey: 'chat-2', usesGatewayCredits: true });
 		expect(nudge.value).toBeDefined();
+	});
+
+	it('shows the card only in the chat that it belongs to', async () => {
+		setBalance(0.2);
+		const openChat = ref('chat-1');
+		const { nudge, checkAfterReply } = useLowBalanceChatNudge('canvas_chat', {
+			currentChatKey: () => openChat.value,
+		});
+
+		await checkAfterReply({ chatKey: 'chat-1', usesGatewayCredits: true });
+		expect(nudge.value).toBeDefined();
+
+		openChat.value = 'chat-2';
+		expect(nudge.value).toBeUndefined();
+
+		openChat.value = 'chat-1';
+		expect(nudge.value).toBeDefined();
+	});
+
+	it('makes no requests for a chat that already showed the card', async () => {
+		setBalance(0.2);
+		const { checkAfterReply } = useLowBalanceChatNudge('canvas_chat');
+		await checkAfterReply({ chatKey: 'chat-1', workflowId: 'wf-1' });
+		vi.clearAllMocks();
+
+		await checkAfterReply({ chatKey: 'chat-1', workflowId: 'wf-1' });
+
+		expect(useAiGatewayStore().fetchWallet).not.toHaveBeenCalled();
+		expect(getWorkflow).not.toHaveBeenCalled();
+	});
+
+	it('counts one exposure when two replies of the same chat end together', async () => {
+		setBalance(0.2);
+		const { nudge, checkAfterReply } = useLowBalanceChatNudge('canvas_chat');
+
+		await Promise.all([
+			checkAfterReply({ chatKey: 'chat-1', usesGatewayCredits: true }),
+			checkAfterReply({ chatKey: 'chat-1', usesGatewayCredits: true }),
+		]);
+
+		expect(nudge.value).toBeDefined();
+		expect(trackMock).toHaveBeenCalledTimes(1);
+	});
+
+	it('does not read the run costs when the balance is empty', async () => {
+		setBalance(0);
+		const { nudge, checkAfterReply } = useLowBalanceChatNudge('canvas_chat');
+
+		await checkAfterReply({ chatKey: 'chat-1', workflowId: 'wf-1' });
+
+		expect(nudge.value).toEqual({ level: 'empty', balance: 0, runsLeft: 0 });
+		expect(getGatewayUsage).not.toHaveBeenCalled();
 	});
 
 	it('counts the control group as exposed but shows it nothing', async () => {

@@ -14,10 +14,7 @@ import {
 	type IMenuItem,
 } from '@n8n/design-system';
 import type { SettingsSectionGroup } from '@/app/composables/useSettingsItems';
-import {
-	GATEWAY_CREDITS_SETTINGS_ITEM_ID,
-	useBalanceBadgeVariant,
-} from '@/experiments/gatewayCreditsTopUpNudges/composables/useBalanceBadgeVariant';
+import { useBalanceBadgeVariant } from '@/experiments/gatewayCreditsTopUpNudges/composables/useBalanceBadgeVariant';
 
 import { useI18n } from '@n8n/i18n';
 
@@ -72,12 +69,7 @@ const settingsEntries = computed<SettingsMenuEntry[]>(() => {
 		.map(toSettingsEntry);
 });
 
-// The Gateway credits badge is only seen while the settings menu is open.
-useBalanceBadgeVariant().trackExposureWhenLow(
-	() =>
-		isSettingsOpen.value &&
-		settingsEntries.value.some((entry) => entry.id === GATEWAY_CREDITS_SETTINGS_ITEM_ID),
-);
+const setSettingsItemRef = useBalanceBadgeVariant().trackExposureWhenLow();
 
 // A menu row is not a link, so the row's route is followed here.
 function handleSettingsSelect(key: string) {
@@ -142,6 +134,7 @@ function onLogout() {
 								<N8nDropdownMenuItem
 									v-for="entry in settingsEntries"
 									:key="entry.id"
+									:ref="(el) => setSettingsItemRef(entry.id, el)"
 									v-bind="entry"
 									@select="handleSettingsSelect"
 								>

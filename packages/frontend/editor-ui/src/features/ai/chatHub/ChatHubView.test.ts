@@ -20,11 +20,15 @@ import ChatHubView from './ChatHubView.vue';
 
 // Mock external stores and modules
 const checkLowBalanceAfterReplyMock = vi.hoisted(() => vi.fn());
+// Read once at render, so set it before rendering.
+const lowBalanceNudgeMock = vi.hoisted(() => ({
+	value: undefined as { level: 'low' | 'empty'; balance: number; runsLeft: number } | undefined,
+}));
 vi.mock('@/experiments/gatewayCreditsTopUpNudges/composables/useLowBalanceChatNudge', async () => {
 	const { computed } = await import('vue');
 	return {
 		useLowBalanceChatNudge: () => ({
-			nudge: computed(() => undefined),
+			nudge: computed(() => lowBalanceNudgeMock.value),
 			checkAfterReply: checkLowBalanceAfterReplyMock,
 			dismiss: vi.fn(),
 		}),
@@ -590,6 +594,22 @@ describe('ChatHubView', () => {
 
 		beforeEach(() => {
 			checkLowBalanceAfterReplyMock.mockClear();
+		});
+
+		afterEach(() => {
+			lowBalanceNudgeMock.value = undefined;
+		});
+
+		it('shows the card above the prompt of the conversation', async () => {
+			lowBalanceNudgeMock.value = { level: 'low', balance: 0.2, runsLeft: 0 };
+			useWorkflowAgent(['workflow:read', 'workflow:update']);
+			const rendered = renderComponent({ pinia });
+
+			await sendAndFinishReply(rendered);
+
+			expect(
+				await rendered.findByText('Your Gateway credits are running low.'),
+			).toBeInTheDocument();
 		});
 
 		it('checks the balance after a reply from a workflow agent that the user can edit', async () => {
