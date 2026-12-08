@@ -27,7 +27,7 @@ import { mock } from 'vitest-mock-extended';
 
 import { createAgent } from '@test-integration/db/agents';
 
-import { AgentRuntimeCacheService } from '@/modules/agents/agent-runtime-cache.service';
+import type { AgentRuntimeCacheService } from '@/modules/agents/agent-runtime-cache.service';
 import { AgentSkillRefsService } from '@/modules/agents/agent-skill-refs.service';
 import { ChatIntegrationRegistry } from '@/modules/agents/integrations/agent-chat-integration';
 import { AgentExecutionRepository } from '@/modules/agents/repositories/agent-execution.repository';
@@ -48,7 +48,7 @@ import type { DeprecatedNodesValidationService } from '@/workflows/deprecated-no
 
 import { createOwner } from '../shared/db/users';
 
-const mockGetBase = vi.fn();
+const mockGetBase = vi.fn<(...args: unknown[]) => unknown>();
 vi.mock('@/workflow-execute-additional-data', () => ({
 	getBase: (...args: unknown[]) => mockGetBase(...args),
 }));
@@ -151,8 +151,14 @@ interface Main {
  * test chat (`AgentMessageQueueConsumer`). The world of the chat stays in the process memory of
  * the main that ran the first turn. These tests show what the other main sees.
  *
- * The tests marked with `it.fails` show the gap and fail today as expected. When a fix keeps the
- * world across mains, they pass, so Vitest reports them. Then change them to `it`.
+ * This file pins a known bug until the fix lands. The fix pins each test chat to the main that
+ * opened it (TRUST-1526).
+ * - The tests that end with "(today, TRUST-1526)" assert the current, wrong behaviour exactly.
+ *   Delete them with the fix.
+ * - The tests that start with "TRUST-1526 known bug" use `it.fails`. They assert the correct
+ *   behaviour, so they fail today. When the fix lands, Vitest reports them as failed because
+ *   they pass. Then change them to `it` and remove the prefix.
+ * `it.fails` accepts any failure, so the "(today, TRUST-1526)" tests pin the exact error.
  */
 describe('a Gym test chat across two mains', () => {
 	const logger = mock<Logger>();
@@ -248,11 +254,23 @@ describe('a Gym test chat across two mains', () => {
 	});
 
 	afterAll(async () => {
-		for (const main of [mainA, mainB]) {
-			await main?.sessions.shutdown();
-			await main?.gym.shutdown();
+		try {
+			// Close the worlds of a main before its Gym, in the shutdown order of a process.
+			// One main that fails to close does not keep the other main or the database open.
+			await Promise.allSettled(
+				[mainA, mainB]
+					.filter((main): main is Main => main !== undefined)
+					.map(async (main) => {
+						try {
+							await main.sessions.shutdown();
+						} finally {
+							await main.gym.shutdown();
+						}
+					}),
+			);
+		} finally {
+			await testDb.terminate();
 		}
-		await testDb.terminate();
 	});
 
 	beforeEach((context) => {
@@ -370,7 +388,7 @@ describe('a Gym test chat across two mains', () => {
 	});
 
 	describe('when another main runs the next turn', () => {
-		it('gives that main a new, empty world (today)', async () => {
+		it('gives that main a new, empty world (today, TRUST-1526)', async () => {
 			const testChatId = await newTestChat();
 			const turn1 = await startTurn(mainA, testChatId);
 			await callTool(turn1, 'Send_Slack');
@@ -384,7 +402,7 @@ describe('a Gym test chat across two mains', () => {
 			expect(turn2.listHeldActions()).toEqual([]);
 		});
 
-		it('cannot run the held actions of turn 1 from that main (today)', async () => {
+		it('cannot run the held actions of turn 1 from that main (today, TRUST-1526)', async () => {
 			const testChatId = await newTestChat();
 			const turn1 = await startTurn(mainA, testChatId);
 			const post = await callTool(turn1, 'Send_Slack');
@@ -394,41 +412,53 @@ describe('a Gym test chat across two mains', () => {
 			);
 		});
 
-		it.fails('shows the write of turn 1 to turn 2 on the other main', async () => {
-			const testChatId = await newTestChat();
-			const turn1 = await startTurn(mainA, testChatId);
-			await callTool(turn1, 'Send_Slack');
+		// TRUST-1526: known bug. Change `it.fails` to `it` with the fix.
+		it.fails(
+			'TRUST-1526 known bug: shows the write of turn 1 to turn 2 on the other main',
+			async () => {
+				const testChatId = await newTestChat();
+				const turn1 = await startTurn(mainA, testChatId);
+				await callTool(turn1, 'Send_Slack');
 
-			const turn2 = await startTurn(mainB, testChatId);
-			const read = await callTool(turn2, 'Read_Slack');
+				const turn2 = await startTurn(mainB, testChatId);
+				const read = await callTool(turn2, 'Read_Slack');
 
-			expect(messageTexts(read.output)).toContain(MESSAGE);
-		});
+				expect(messageTexts(read.output)).toContain(MESSAGE);
+			},
+		);
 
-		it.fails('shows the write of turn 1 to turn 3, whichever main runs each turn', async () => {
-			const testChatId = await newTestChat();
-			const turn1 = await startTurn(mainA, testChatId);
-			await callTool(turn1, 'Send_Slack');
-			// Turn 2 on the other main opens its own world.
-			await startTurn(mainB, testChatId);
+		// TRUST-1526: known bug. Change `it.fails` to `it` with the fix.
+		it.fails(
+			'TRUST-1526 known bug: shows the write of turn 1 to turn 3, whichever main runs each turn',
+			async () => {
+				const testChatId = await newTestChat();
+				const turn1 = await startTurn(mainA, testChatId);
+				await callTool(turn1, 'Send_Slack');
+				// Turn 2 on the other main opens its own world.
+				await startTurn(mainB, testChatId);
 
-			const turn3 = await startTurn(mainB, testChatId);
-			const read = await callTool(turn3, 'Read_Slack');
+				const turn3 = await startTurn(mainB, testChatId);
+				const read = await callTool(turn3, 'Read_Slack');
 
-			expect(messageTexts(read.output)).toContain(MESSAGE);
-		});
+				expect(messageTexts(read.output)).toContain(MESSAGE);
+			},
+		);
 
-		it.fails('runs the held actions of turn 1 from the other main', async () => {
-			const testChatId = await newTestChat();
-			const turn1 = await startTurn(mainA, testChatId);
-			const post = await callTool(turn1, 'Send_Slack');
+		// TRUST-1526: known bug. Change `it.fails` to `it` with the fix.
+		it.fails(
+			'TRUST-1526 known bug: runs the held actions of turn 1 from the other main',
+			async () => {
+				const testChatId = await newTestChat();
+				const turn1 = await startTurn(mainA, testChatId);
+				const post = await callTool(turn1, 'Send_Slack');
 
-			const result = await commitOn(mainB, testChatId, [post.toolCallId]);
+				const result = await commitOn(mainB, testChatId, [post.toolCallId]);
 
-			expect(result.results).toEqual([
-				{ actionId: post.toolCallId, toolName: 'Send_Slack', status: 'done' },
-			]);
-		});
+				expect(result.results).toEqual([
+					{ actionId: post.toolCallId, toolName: 'Send_Slack', status: 'done' },
+				]);
+			},
+		);
 	});
 
 	it('clears the world on each main when a reset is relayed over pub/sub', async () => {
