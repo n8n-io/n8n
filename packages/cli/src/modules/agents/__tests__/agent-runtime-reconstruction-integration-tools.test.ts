@@ -446,6 +446,7 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			mock<AgentServiceAccountService>(),
 			mock<AgentsConfig>({ allowReportingTraces: false }),
 			skillVersionTelemetry,
+			mock(),
 		);
 		service = agentExecutionOrchestratorService;
 		markSharedTestSetupAsUsed(

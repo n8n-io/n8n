@@ -232,6 +232,7 @@ describe('AgentRepository', () => {
 				Container.get(AgentServiceAccountService),
 				mock<AgentsConfig>({ allowReportingTraces: false }),
 				mock<AgentSkillVersionTelemetryService>(),
+				mock(),
 			);
 			const person = Object.assign(new Person(), { firstName: 'Test', lastName: 'User' });
 			const id = uuid();

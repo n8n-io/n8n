@@ -121,4 +121,12 @@ export class WorkflowsConfig {
 	 */
 	@Env('N8N_WORKFLOW_LEASED_TRIGGER_NODE_TYPES', leasedTriggerNodeTypesSchema)
 	leasedTriggerNodeTypes: LeasedTriggerNodeEntry[] = [];
+
+	/**
+	 * Whether n8n shows workflow and agent owners in the public API, in log streaming events, and
+	 * in exported files, and uses the owner in imported files. n8n keeps owners up to date when
+	 * this is off.
+	 */
+	@Env('N8N_WORKFLOWS_OWNERS_ENABLED')
+	ownersEnabled: boolean = false;
 }

@@ -48,7 +48,7 @@ import { Telemetry } from '@/telemetry';
 import { createCredentials, shareCredentialWithProjects } from '../shared/db/credentials';
 import { createMember, createOwner } from '../shared/db/users';
 
-const actor = { kind: 'user', user: { id: 'user-1' } } as const;
+let actor: { kind: 'user'; user: { id: string } };
 
 describe('Agent service accounts', () => {
 	let agentsService: AgentsService;
@@ -65,6 +65,7 @@ describe('Agent service accounts', () => {
 		await testModules.loadModules(['agents']);
 		await testDb.init();
 		await Container.get(AgentsSettingsService).setEnabled(true);
+		actor = { kind: 'user', user: await createOwner() };
 		agentsService = Container.get(AgentsService);
 		agentRepo = Container.get(AgentRepository);
 		agentsConfig = Container.get(AgentsConfig);

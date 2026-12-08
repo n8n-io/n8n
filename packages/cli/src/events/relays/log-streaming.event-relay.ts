@@ -123,6 +123,8 @@ export class LogStreamingEventRelay extends EventRelay {
 			'agent-unarchived': (event) => this.agentUnarchived(event),
 			'agent-service-account-created': (event) => this.agentServiceAccountCreated(event),
 			'agent-service-account-deleted': (event) => this.agentServiceAccountDeleted(event),
+			'workflow-owner-changed': (event) => this.workflowOwnerChanged(event),
+			'agent-owner-changed': (event) => this.agentOwnerChanged(event),
 			'workflow-activated': (event) => this.workflowActivated(event),
 			'workflow-deactivated': (event) => this.workflowDeactivated(event),
 			'workflow-deactivated-by-system': (event) => this.workflowDeactivatedBySystem(event),
@@ -405,6 +407,14 @@ export class LogStreamingEventRelay extends EventRelay {
 	}
 
 	@Redactable()
+	private workflowOwnerChanged({ user, ...change }: RelayEventMap['workflow-owner-changed']) {
+		void this.eventBus.sendAuditEvent({
+			eventName: 'n8n.audit.workflow.owner.changed',
+			payload: { ...(user ?? { userId: null }), ...change },
+		});
+	}
+
+	@Redactable()
 	private agentServiceAccountDeleted({
 		user,
 		source,
@@ -421,6 +431,14 @@ export class LogStreamingEventRelay extends EventRelay {
 						...(loginId !== undefined && { loginId }),
 					}
 				: { userId: null, source, ...target },
+		});
+	}
+
+	@Redactable()
+	private agentOwnerChanged({ user, ...change }: RelayEventMap['agent-owner-changed']) {
+		void this.eventBus.sendAuditEvent({
+			eventName: 'n8n.audit.agent.owner.changed',
+			payload: { ...(user ?? { userId: null }), ...change },
 		});
 	}
 
