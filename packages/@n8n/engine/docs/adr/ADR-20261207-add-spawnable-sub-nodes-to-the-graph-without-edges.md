@@ -45,9 +45,8 @@ The engine stays free of the sub-node concept. The converter and the shim carry 
    node of the graph. The converter and the shim are the guard. Engine v1 does not check the target
    either.
 8. **The converter validates the sub-node tree.** It drops disabled sub-nodes. It rejects a
-   sub-node that the trigger also reaches over `main`, a sub-node that is a trigger, a cycle, a
-   connection type that the two nodes do not allow, and a tool type that engine v2 does not
-   support.
+   sub-node that the trigger also reaches over `main`, a sub-node that is a trigger, a cycle,
+   and a tool type that engine v2 does not support.
 
 The converter turns this v1 workflow:
 
