@@ -124,7 +124,7 @@ export class PromotionsPublicController {
 	@ApiSummary('Beta: Update the promotion settings')
 	@ApiDescription(
 		BETA_NOTE +
-			'Changes who can promote, approve, and apply in their own projects, whether every promote needs a review, and whether project environments are on. Send only the settings to change. A setting that you leave out keeps its value. Each who-can setting gives its scopes to the project admin and project editor roles. Custom project roles keep their own scopes. When requireApproval is alwaysRequired, every promote pushes a new branch. With a gitlab provider, it also opens a merge request. With a git provider, n8n cannot see the review and cannot stop direct pushes. To turn project environments off, delete the project environments first. Otherwise the request returns 409 and saves nothing.',
+			'Changes who can promote, approve, and apply in their own projects, whether every promote needs a review, and whether project environments are on. Send only the settings to change. A setting that you leave out keeps its value. Each who-can setting gives its scopes to the project admin and project editor roles. Custom project roles keep their own scopes. When reviewsEnabled is false, every promote pushes to the base branch, whatever the Promote environment and requireApproval say. When requireApproval is alwaysRequired, every promote pushes a new branch. With a gitlab provider, it also opens a merge request. With a git provider, n8n cannot see the review and cannot stop direct pushes. To turn project environments off, delete the project environments first. Otherwise the request returns 409 and saves nothing.',
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, PromotionSettingsPublicDto)

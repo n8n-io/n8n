@@ -58,6 +58,8 @@ beforeEach(async () => {
 	await providerRepository.delete({});
 	await testDb.truncate(['SharedWorkflow', 'ProjectRelation', 'Project']);
 	await Container.get(SettingsRepository).delete({ key: 'promotions.projectEnvironments' });
+	await Container.get(SettingsRepository).delete({ key: 'promotions.reviewsEnabled' });
+	await Container.get(SettingsRepository).delete({ key: 'promotions.requireApproval' });
 	owner = await createOwner();
 });
 
@@ -66,13 +68,18 @@ async function createEnvironment(options: {
 	scope: 'instance' | 'projects';
 	direction?: PromotionDirection;
 	settings?: PromotionEnvironmentSettings;
+	providerType?: 'git' | 'gitlab';
 }) {
 	const direction = options.direction ?? 'apply';
+	const providerType = options.providerType ?? 'git';
 	const provider = await providerRepository.insertProvider({
 		name: options.name,
-		type: 'git',
+		type: providerType,
 		authType: 'token',
-		config: { schemaVersion: 1 },
+		config:
+			providerType === 'gitlab'
+				? { schemaVersion: 1, baseUrl: 'https://example.com' }
+				: { schemaVersion: 1 },
 		auth: `encrypted-${options.name}`,
 	});
 	const environment = await environmentRepository.insertEnvironment({
@@ -124,6 +131,73 @@ describe('PromotionEnvironmentResolver', () => {
 				BadRequestError,
 			);
 		});
+
+		it.each([
+			{
+				provider: 'gitlab',
+				reviewsEnabled: true,
+				requireApproval: 'whenConfigured',
+				own: true,
+				expected: true,
+			},
+			{
+				provider: 'gitlab',
+				reviewsEnabled: true,
+				requireApproval: 'whenConfigured',
+				own: false,
+				expected: false,
+			},
+			{
+				provider: 'gitlab',
+				reviewsEnabled: true,
+				requireApproval: 'alwaysRequired',
+				own: false,
+				expected: true,
+			},
+			{
+				provider: 'git',
+				reviewsEnabled: true,
+				requireApproval: 'alwaysRequired',
+				own: false,
+				expected: false,
+			},
+			{
+				provider: 'git',
+				reviewsEnabled: true,
+				requireApproval: 'alwaysRequired',
+				own: true,
+				expected: true,
+			},
+			{
+				provider: 'gitlab',
+				reviewsEnabled: false,
+				requireApproval: 'alwaysRequired',
+				own: true,
+				expected: false,
+			},
+		] as const)(
+			'applies the review policy to a Promote environment ($provider, reviews on: $reviewsEnabled, approval: $requireApproval, environment: $own)',
+			async ({ provider, reviewsEnabled, requireApproval, own, expected }) => {
+				const { environment } = await createEnvironment({
+					name: 'instancePromote',
+					scope: 'instance',
+					direction: 'promote',
+					providerType: provider,
+					settings: { ...PROMOTE_SETTINGS, createBranchOnPromotion: own },
+				});
+				await Container.get(PromotionSettingsService).update(owner, {
+					reviewsEnabled,
+					requireApproval,
+				});
+
+				const input = await resolver.resolveForEnvironment(environment.id, 'promote');
+
+				expect(input.config).toMatchObject({
+					direction: 'promote',
+					settings: { createBranchOnPromotion: expected },
+				});
+			},
+		);
 	});
 
 	describe('resolveForProject', () => {

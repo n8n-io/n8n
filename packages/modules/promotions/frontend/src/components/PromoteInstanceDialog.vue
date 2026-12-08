@@ -43,7 +43,7 @@ const emit = defineEmits<{
 const i18n = useI18n();
 const toast = useToast();
 const rootStore = useRootStore();
-const { isAlwaysRequired } = usePromotionRequireApproval();
+const { isAlwaysRequired, isReviewsOff } = usePromotionRequireApproval();
 
 const commitMessage = ref('');
 const isSubmitting = ref(false);
@@ -111,11 +111,13 @@ const ariaDescription = computed(() => {
 	return unresolved.value.length > 0 ? `${text} ${lead.value}` : text;
 });
 
-// The server pushes a new branch when "Require approval" is "Always required", whatever the
-// environment setting is. Undefined while that setting is unknown.
-const createsBranch = computed(() =>
-	props.createBranchOnPromotion ? true : isAlwaysRequired.value,
-);
+// The server overrides the environment setting: no branch while reviews are off, and a new
+// branch when "Require approval" is "Always required". Undefined while the policy is unknown.
+const createsBranch = computed(() => {
+	if (isReviewsOff.value) return false;
+	if (props.createBranchOnPromotion) return true;
+	return props.providerType === 'gitlab' ? isAlwaysRequired.value : false;
+});
 
 const bodyText = computed(() => {
 	if (createsBranch.value === undefined) {

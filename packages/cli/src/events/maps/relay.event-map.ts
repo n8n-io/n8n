@@ -1630,6 +1630,7 @@ export type RelayEventMap = ModuleEventMap & {
 					| 'promotions_who_can_promote'
 					| 'promotions_who_can_approve'
 					| 'promotions_who_can_apply'
+					| 'promotions_reviews_enabled'
 					| 'promotions_require_approval'
 					| 'promotions_project_environments';
 				value: PromotionSettings[keyof PromotionSettings];

@@ -23,7 +23,7 @@ const api = vi.hoisted(() => ({
 
 vi.mock('../promotionsSettings.api', () => api);
 vi.mock('../promotions.api', () => ({
-	getPromotionSettings: async () => ({ requireApproval: 'whenConfigured' }),
+	getPromotionSettings: async () => ({ reviewsEnabled: true, requireApproval: 'whenConfigured' }),
 }));
 
 const mockShowError = vi.fn();

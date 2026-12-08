@@ -21,6 +21,9 @@ properties:
       - projectAdmins
       - projectAdminsAndEditors
     description: 'Who can apply changes into a project. `instanceAdmins`: only instance owners and admins. `projectAdmins`: also project admins, in their projects. `projectAdminsAndEditors`: also project admins and editors, in their projects.'
+  reviewsEnabled:
+    type: boolean
+    description: 'Whether promotion reviews are on. `false`: every promote pushes to the base branch, whatever the Promote environment and `requireApproval` say. The default is `true`.'
   requireApproval:
     type: string
     enum:
@@ -34,5 +37,6 @@ required:
   - whoCanPromote
   - whoCanApprove
   - whoCanApply
+  - reviewsEnabled
   - requireApproval
   - projectEnvironments

@@ -74,7 +74,7 @@ const documentTitle = useDocumentTitle({
 });
 const { canConnect, connect, connectErrors } = usePromotionCheckout();
 // The form still saves the environment's own setting, so it applies again when the lock goes.
-const { isAlwaysRequired: isReviewLocked } = usePromotionRequireApproval();
+const { isAlwaysRequired, isReviewsOff } = usePromotionRequireApproval();
 
 const isProjectEnvironment = props.scope === 'projects';
 const overview = {
@@ -117,6 +117,10 @@ const pageTitle = computed(() =>
 watch(pageTitle, (title) => documentTitle.set(title), { immediate: true });
 const providerId = computed(() => sharedProvider.value?.id ?? createdProviderId.value);
 const providerType = computed(() => sharedProvider.value?.type ?? pickedType.value);
+// "Always required" applies only to GitLab: a Generic Git provider can't enforce a review.
+const isReviewLocked = computed(() =>
+	providerType.value === 'gitlab' ? isAlwaysRequired.value : false,
+);
 const hasHostApi = computed(
 	() => !!providerType.value && isPromotionGitHostType(providerType.value),
 );
@@ -525,7 +529,7 @@ onBeforeRouteLeave(() => {
 							/>
 
 							<N8nCheckbox
-								v-if="direction === 'promote'"
+								v-if="direction === 'promote' && !isReviewsOff"
 								:model-value="isReviewLocked === true || form.createBranchOnPromotion"
 								:disabled="isSaving || isReviewLocked === true"
 								data-test-id="promotion-environment-create-branch"
