@@ -119,8 +119,12 @@ export async function initializeCore() {
 		console.error('Failed to initialize the expression engine', error);
 	});
 
-	// Awaited, so that the first page, also the sign-in page, does not show English text first.
-	await loadUiCatalog(useRootStore().defaultLocale);
+	// English is in the bundle. Each other language is a file that the instance serves.
+	const { defaultLocale } = useRootStore();
+	if (defaultLocale !== 'en') {
+		// Awaited, so that the first page, also the sign-in page, does not show English text first.
+		await loadUiCatalog(defaultLocale);
+	}
 
 	ssoStore.initialize({
 		authenticationMethod: settingsStore.userManagement.authenticationMethod as AuthenticationMethod,

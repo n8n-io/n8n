@@ -6,6 +6,9 @@ import { isRecord } from '@n8n/utils/is-record';
 /**
  * Loads the UI translations that the instance offers for a locale, and switches to the locale.
  * Without translations, or when the request fails, the editor shows English text.
+ *
+ * The instance offers translations only in canvas-only mode with a locales folder. In each
+ * other case no language has a catalog URL, and this function sends no request.
  */
 export async function loadUiCatalog(code: string): Promise<void> {
 	// The settings are empty if their request failed.
