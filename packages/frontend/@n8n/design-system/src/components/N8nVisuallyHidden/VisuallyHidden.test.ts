@@ -1,4 +1,14 @@
-import { VisuallyHidden } from 'reka-ui';
+import {
+	// oxlint-disable-next-line @n8n/design-system/no-direct-component-imports -- Verify patched reka-ui primitive directly
+	DateFieldRoot,
+	// oxlint-disable-next-line @n8n/design-system/no-direct-component-imports -- Verify patched reka-ui primitive directly
+	DateRangeFieldRoot,
+	// oxlint-disable-next-line @n8n/design-system/no-direct-component-imports -- Verify patched reka-ui primitive directly
+	PinInputRoot,
+	// oxlint-disable-next-line @n8n/design-system/no-direct-component-imports -- Verify patched reka-ui primitive directly
+	TimeFieldRoot,
+	VisuallyHidden,
+} from 'reka-ui';
 
 import N8nVisuallyHidden from './VisuallyHidden.vue';
 import { createComponentRenderer } from '../../__tests__/render';
@@ -81,5 +91,20 @@ describe('components/N8nVisuallyHidden', () => {
 		expect(element).toHaveAttribute('aria-hidden', 'true');
 		expect(element).toHaveAttribute('data-hidden', '');
 		expect(element).toHaveAttribute('tabindex', '-1');
+	});
+
+	it.each([
+		['DateFieldRoot', DateFieldRoot],
+		['DateRangeFieldRoot', DateRangeFieldRoot],
+		['TimeFieldRoot', TimeFieldRoot],
+		['PinInputRoot', PinInputRoot],
+	])('keeps the hidden form input of reka-ui %s out of the accessibility tree', (_, Component) => {
+		const { container, queryByRole } = createComponentRenderer(Component)({});
+
+		const hiddenInput = container.querySelector('input');
+		expect(hiddenInput).toBeInTheDocument();
+		expect(hiddenInput).toHaveAttribute('aria-hidden', 'true');
+		expect(hiddenInput).toHaveAttribute('tabindex', '-1');
+		expect(queryByRole('textbox')).toBeNull();
 	});
 });

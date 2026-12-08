@@ -46,6 +46,54 @@ index ab18626e4d2e4de85df95dc2cc348ec2fea15271..de5b9c3bb3f95fe2bc6249a49363d5de
  		}
  		const resetSearchTerm = createEventHook();
  		const isUserInputted = ref(false);
+diff --git a/dist/DateField/DateFieldRoot.cjs b/dist/DateField/DateFieldRoot.cjs
+index 20cec71466f5951d5835e3f218aff5e32cf716d1..b6ba315e1fed34a4651edf20b6572723342e296f 100644
+--- a/dist/DateField/DateFieldRoot.cjs
++++ b/dist/DateField/DateFieldRoot.cjs
+@@ -246,6 +246,7 @@ var DateFieldRoot_vue_vue_type_script_setup_true_lang_default = /* @__PURE__ */
+ 					id: _ctx.id,
+ 					as: "input",
+ 					feature: "focusable",
++					"aria-hidden": "true",
+ 					tabindex: "-1",
+ 					value: (0, vue.unref)(modelValue) ? (0, vue.unref)(modelValue).toString() : "",
+ 					name: _ctx.name,
+diff --git a/dist/DateField/DateFieldRoot.js b/dist/DateField/DateFieldRoot.js
+index 4bf18a4930338bda3633fdd89bdc9572ed577a32..38e5e7fe659ecf87f091ac0d091e82a6ba8adbfb 100644
+--- a/dist/DateField/DateFieldRoot.js
++++ b/dist/DateField/DateFieldRoot.js
+@@ -245,6 +245,7 @@ var DateFieldRoot_vue_vue_type_script_setup_true_lang_default = /* @__PURE__ */
+ 					id: _ctx.id,
+ 					as: "input",
+ 					feature: "focusable",
++					"aria-hidden": "true",
+ 					tabindex: "-1",
+ 					value: unref(modelValue) ? unref(modelValue).toString() : "",
+ 					name: _ctx.name,
+diff --git a/dist/DateRangeField/DateRangeFieldRoot.cjs b/dist/DateRangeField/DateRangeFieldRoot.cjs
+index 522455ec46994b3bb7f19975a0ab045017c719f8..d4be136f8b85ffa0608d67730258d1e9bcde0888 100644
+--- a/dist/DateRangeField/DateRangeFieldRoot.cjs
++++ b/dist/DateRangeField/DateRangeFieldRoot.cjs
+@@ -308,6 +308,7 @@ var DateRangeFieldRoot_vue_vue_type_script_setup_true_lang_default = /* @__PURE_
+ 					id: _ctx.id,
+ 					as: "input",
+ 					feature: "focusable",
++					"aria-hidden": "true",
+ 					tabindex: "-1",
+ 					value: `${(0, vue.unref)(modelValue)?.start?.toString()} - ${(0, vue.unref)(modelValue)?.end?.toString()}`,
+ 					name: _ctx.name,
+diff --git a/dist/DateRangeField/DateRangeFieldRoot.js b/dist/DateRangeField/DateRangeFieldRoot.js
+index a1de37cf8a74f5f320d7b55e4407b33187666267..2426f67be8fa0f6cc93520daee70df0ae53930c9 100644
+--- a/dist/DateRangeField/DateRangeFieldRoot.js
++++ b/dist/DateRangeField/DateRangeFieldRoot.js
+@@ -307,6 +307,7 @@ var DateRangeFieldRoot_vue_vue_type_script_setup_true_lang_default = /* @__PURE_
+ 					id: _ctx.id,
+ 					as: "input",
+ 					feature: "focusable",
++					"aria-hidden": "true",
+ 					tabindex: "-1",
+ 					value: `${unref(modelValue)?.start?.toString()} - ${unref(modelValue)?.end?.toString()}`,
+ 					name: _ctx.name,
 diff --git a/dist/Listbox/ListboxRoot.cjs b/dist/Listbox/ListboxRoot.cjs
 index 6fa8ee47b39fe294075a37a4b9760a076496e141..94850b416c1e2139787a272324dedf50d5d0525c 100644
 --- a/dist/Listbox/ListboxRoot.cjs
@@ -146,6 +194,54 @@ index 704e2089dc284acc31de882d54276f2e7c822d8d..6e8063ba61aacae7979c839230b57cae
  		}, {
  			immediate: true,
  			deep: true
+diff --git a/dist/PinInput/PinInputRoot.cjs b/dist/PinInput/PinInputRoot.cjs
+index e2621933796fff489e83c8782f0acc94f5712fbd..5013938bd00b42e1af7491851abc34aa512e7803 100644
+--- a/dist/PinInput/PinInputRoot.cjs
++++ b/dist/PinInput/PinInputRoot.cjs
+@@ -117,6 +117,7 @@ var PinInputRoot_vue_vue_type_script_setup_true_lang_default = /* @__PURE__ */ (
+ 					id: _ctx.id,
+ 					as: "input",
+ 					feature: "focusable",
++					"aria-hidden": "true",
+ 					tabindex: "-1",
+ 					value: currentModelValue.value.join(""),
+ 					name: _ctx.name ?? "",
+diff --git a/dist/PinInput/PinInputRoot.js b/dist/PinInput/PinInputRoot.js
+index d260c0133b5a32f1066de45211aa8793371d8b2b..ce991f0b78a573ada3599ec99547cef22cf4d325 100644
+--- a/dist/PinInput/PinInputRoot.js
++++ b/dist/PinInput/PinInputRoot.js
+@@ -116,6 +116,7 @@ var PinInputRoot_vue_vue_type_script_setup_true_lang_default = /* @__PURE__ */ d
+ 					id: _ctx.id,
+ 					as: "input",
+ 					feature: "focusable",
++					"aria-hidden": "true",
+ 					tabindex: "-1",
+ 					value: currentModelValue.value.join(""),
+ 					name: _ctx.name ?? "",
+diff --git a/dist/TimeField/TimeFieldRoot.cjs b/dist/TimeField/TimeFieldRoot.cjs
+index 559732e222adfcd9cda274d3374b7cd96b413c63..99fad5da10c1d9092aaa59d351e5b50607b206f0 100644
+--- a/dist/TimeField/TimeFieldRoot.cjs
++++ b/dist/TimeField/TimeFieldRoot.cjs
+@@ -265,6 +265,7 @@ var TimeFieldRoot_vue_vue_type_script_setup_true_lang_default = /* @__PURE__ */
+ 					id: _ctx.id,
+ 					as: "input",
+ 					feature: "focusable",
++					"aria-hidden": "true",
+ 					tabindex: "-1",
+ 					value: (0, vue.unref)(modelValue) ? (0, vue.unref)(modelValue).toString() : "",
+ 					name: _ctx.name,
+diff --git a/dist/TimeField/TimeFieldRoot.js b/dist/TimeField/TimeFieldRoot.js
+index b5143cb58a040c0ab5f9451473370218c188d645..f76ef44e860bbb0570cd8c4f7e31b3a0ab189c9e 100644
+--- a/dist/TimeField/TimeFieldRoot.js
++++ b/dist/TimeField/TimeFieldRoot.js
+@@ -264,6 +264,7 @@ var TimeFieldRoot_vue_vue_type_script_setup_true_lang_default = /* @__PURE__ */
+ 					id: _ctx.id,
+ 					as: "input",
+ 					feature: "focusable",
++					"aria-hidden": "true",
+ 					tabindex: "-1",
+ 					value: unref(modelValue) ? unref(modelValue).toString() : "",
+ 					name: _ctx.name,
 diff --git a/dist/VisuallyHidden/VisuallyHidden.cjs b/dist/VisuallyHidden/VisuallyHidden.cjs
 index 15186a5787bf247f0a813a5f12deb71cbe7cb93d..7d56bf02de2ef683f92497bdfa0a6ec4ec806b9e 100644
 --- a/dist/VisuallyHidden/VisuallyHidden.cjs
@@ -199,6 +295,30 @@ index ad142f07d8110fbef8f8793c54540e48cfec456d..8e74b2144596ce3cd71475e704b68183
  }
  
  const resetSearchTerm = createEventHook()
+diff --git a/src/DateField/DateFieldRoot.vue b/src/DateField/DateFieldRoot.vue
+index a62393a74039c0a1024f572459e96e95d51f6bc3..d82c24dafa5de2af5986a0dfcc6d54f2ee37dc30 100644
+--- a/src/DateField/DateFieldRoot.vue
++++ b/src/DateField/DateFieldRoot.vue
+@@ -304,6 +304,7 @@ defineExpose({
+       :id="id"
+       as="input"
+       feature="focusable"
++      aria-hidden="true"
+       tabindex="-1"
+       :value="modelValue ? modelValue.toString() : ''"
+       :name="name"
+diff --git a/src/DateRangeField/DateRangeFieldRoot.vue b/src/DateRangeField/DateRangeFieldRoot.vue
+index a5056eebcb28363e9bfeeb4d1268dc783579e4bf..23f2513682d8c8fb4d49930598612058983ad651 100644
+--- a/src/DateRangeField/DateRangeFieldRoot.vue
++++ b/src/DateRangeField/DateRangeFieldRoot.vue
+@@ -389,6 +389,7 @@ defineExpose({
+       :id="id"
+       as="input"
+       feature="focusable"
++      aria-hidden="true"
+       tabindex="-1"
+       :value="`${modelValue?.start?.toString()} - ${modelValue?.end?.toString()}`"
+       :name="name"
 diff --git a/src/Listbox/ListboxRoot.vue b/src/Listbox/ListboxRoot.vue
 index deabd228008359096191891043a2c9ccc46ca3d7..1c005ba65f5c21130464ff2468241e8a666860c4 100644
 --- a/src/Listbox/ListboxRoot.vue
@@ -267,6 +387,30 @@ index deabd228008359096191891043a2c9ccc46ca3d7..1c005ba65f5c21130464ff2468241e8a
      })
    }
  }, { immediate: true, deep: true })
+diff --git a/src/PinInput/PinInputRoot.vue b/src/PinInput/PinInputRoot.vue
+index 8d13ef564c5533d6ad2e1a4871913d1f4ce09f23..fc9f6243d95b6baa86b545f29337959206fd6e25 100644
+--- a/src/PinInput/PinInputRoot.vue
++++ b/src/PinInput/PinInputRoot.vue
+@@ -143,6 +143,7 @@ providePinInputRootContext({
+       :id="id"
+       as="input"
+       feature="focusable"
++      aria-hidden="true"
+       tabindex="-1"
+       :value="currentModelValue.join('')"
+       :name="name ?? ''"
+diff --git a/src/TimeField/TimeFieldRoot.vue b/src/TimeField/TimeFieldRoot.vue
+index 571191c2a73edf79f4087198608df0e10f9da9eb..bca062fcd8a75221d64f26683ad0173546880a8b 100644
+--- a/src/TimeField/TimeFieldRoot.vue
++++ b/src/TimeField/TimeFieldRoot.vue
+@@ -337,6 +337,7 @@ defineExpose({
+       :id="id"
+       as="input"
+       feature="focusable"
++      aria-hidden="true"
+       tabindex="-1"
+       :value="modelValue ? modelValue.toString() : ''"
+       :name="name"
 diff --git a/src/VisuallyHidden/VisuallyHidden.vue b/src/VisuallyHidden/VisuallyHidden.vue
 index 6b2c673cac79490b5a9ed4f7faa1c125d97bc156..2ed2fbba2399396e72cb1e00a59dccc8168ef5fa 100644
 --- a/src/VisuallyHidden/VisuallyHidden.vue

@@ -1,5 +1,6 @@
 import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
+import { screen } from '@testing-library/vue';
 import { mockedStore } from '@/__tests__/utils';
 import { createComponentRenderer } from '@/__tests__/render';
 import CommunityPlusEnrollmentModal from './CommunityPlusEnrollmentModal.vue';
@@ -232,5 +233,36 @@ describe('CommunityPlusEnrollmentModal', () => {
 		expect(getByRole('button', { name: buttonLabel })).toBeDisabled();
 		expect(usageStore.registerCommunityEdition).toHaveBeenCalledWith('test@ema.il');
 		expect(usageStore.registerCommunityEdition).toHaveBeenCalledTimes(1);
+	});
+
+	it('renders a single dialog heading for screen readers', async () => {
+		const pinia = createTestingPinia({
+			initialState: {
+				[STORES.UI]: {
+					modalStateById: {
+						[COMMUNITY_PLUS_ENROLLMENT_MODAL]: { open: true },
+					},
+					modalStack: [COMMUNITY_PLUS_ENROLLMENT_MODAL],
+				},
+			},
+		});
+
+		createComponentRenderer(CommunityPlusEnrollmentModal)({
+			pinia,
+			props: {
+				modalName: COMMUNITY_PLUS_ENROLLMENT_MODAL,
+			},
+		});
+
+		const dialog = await screen.findByRole('dialog', {
+			name: 'Get paid features for free (forever)',
+		});
+		expect(dialog).toBeInTheDocument();
+
+		const headings = screen.getAllByRole('heading', {
+			name: 'Get paid features for free (forever)',
+		});
+		expect(headings).toHaveLength(1);
+		expect(dialog).toHaveAttribute('aria-labelledby', headings[0].id);
 	});
 });

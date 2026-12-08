@@ -5,7 +5,7 @@ import {
 	today,
 } from '@internationalized/date';
 import userEvent from '@testing-library/user-event';
-import { render } from '@testing-library/vue';
+import { render, within } from '@testing-library/vue';
 
 import DateRangePicker from './DateRangePicker.vue';
 
@@ -71,6 +71,23 @@ describe('N8nDateRangePicker', () => {
 			calendar.querySelectorAll('[data-reka-date-field-segment]:not([data-segment="literal"])')
 				.length,
 		).toBe(10);
+	});
+
+	it('should keep the hidden range input out of the accessibility tree', async () => {
+		const { container } = render(DateRangePicker, {
+			props: {
+				modelValue: {
+					start: new CalendarDateTime(2023, 1, 1, 12, 0, 0),
+					end: new CalendarDateTime(2023, 1, 7, 12, 0, 0),
+				},
+			},
+		});
+		const calendar = await openCalendarPopover(container);
+
+		const hiddenInput = calendar.querySelector('input');
+		expect(hiddenInput).toBeInTheDocument();
+		expect(hiddenInput).toHaveAttribute('aria-hidden', 'true');
+		expect(within(calendar).queryByRole('textbox')).toBeNull();
 	});
 
 	describe('selected range', () => {

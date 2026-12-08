@@ -103,7 +103,6 @@ const confirm = async () => {
 	<N8nDialog
 		:open="modalOpen"
 		size="medium"
-		:aria-label="data?.customHeading ?? i18n.baseText('communityPlusModal.title')"
 		:show-close-button="false"
 		:close-on-overlay-click="false"
 		:close-on-escape="false"
