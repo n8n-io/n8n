@@ -335,6 +335,7 @@ describe('Promotions in Public API', () => {
 				whoCanPromote: 'projectAdmins',
 				whoCanApprove: 'projectAdminsAndEditors',
 				whoCanApply: 'instanceAdmins',
+				reviewsEnabled: true,
 				requireApproval: 'alwaysRequired',
 				projectEnvironments: true,
 			});
