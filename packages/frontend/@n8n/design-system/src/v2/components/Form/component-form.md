@@ -86,7 +86,29 @@ interface FormSectionProps {
 **Layout**
 
 - `stacked` (default): one field on each row.
-- `column`: two columns. There are only two columns. On narrow containers, the fields go back to one column.
+- `column`: two equal columns with no gap when the section is at least 480px wide. On narrower containers, the fields go back to one column and use `--n8n-form-section--field-gap`.
+
+**Column CSS variables**
+
+Set these variables on `N8nFormSection` to adjust the column layout. They apply when the section is at least 480px wide.
+
+| Variable                           | Default                     | Purpose                                                                                   |
+| ---------------------------------- | --------------------------- | ----------------------------------------------------------------------------------------- |
+| `--n8n-form-section--column-split` | `repeat(2, minmax(0, 1fr))` | Sets the column widths. Use `minmax(0, 1fr) minmax(0, 2fr)` for a 1:2 split.              |
+| `--n8n-form-section--column-gap`   | `0`                         | Sets the gaps between rows and columns. Use spacing tokens, such as `var(--spacing--md)`. |
+
+```vue
+<N8nFormSection
+	title="General"
+	layout="column"
+	style="
+		--n8n-form-section--column-split: minmax(0, 1fr) minmax(0, 2fr);
+		--n8n-form-section--column-gap: var(--spacing--md);
+	"
+>
+	<!-- Fields -->
+</N8nFormSection>
+```
 
 **Accessibility**
 
