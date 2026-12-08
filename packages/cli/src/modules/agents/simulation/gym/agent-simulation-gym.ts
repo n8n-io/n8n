@@ -24,6 +24,12 @@ export interface AgentSimulationGym {
 	 */
 	vendorForHost(host: string, nodeType?: string): Promise<string | undefined>;
 
+	/**
+	 * The MCP server that the Gym simulates for the vendor of a host, for example the Linear MCP
+	 * server for `mcp.linear.app`. `undefined` when the Gym has no MCP server for the host.
+	 */
+	mcpServerForHost(host: string): Promise<GymMcpServer | undefined>;
+
 	/** Opens an empty tenant. Each test chat world gets its own. */
 	openTenant(id: string): Promise<AgentSimulationGymTenant>;
 }
@@ -75,6 +81,13 @@ export interface AgentSimulationGymTenant {
 
 	/** Frees the tenant. Safe to call more than once. */
 	close(): Promise<void>;
+}
+
+/** An MCP server of a Gym vendor. It shares the tenant, and so the data, with the vendor API. */
+export interface GymMcpServer {
+	vendor: string;
+	/** The URL of the streamable HTTP endpoint of the server in the Gym. */
+	url: string;
 }
 
 /** The subset of n8n's request options the Gym request handler reads. */

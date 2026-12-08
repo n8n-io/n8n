@@ -7,6 +7,7 @@ import { OperationalError } from '@n8n/errors';
 import type {
 	AgentSimulationGym,
 	AgentSimulationGymTenant,
+	GymMcpServer,
 	GymRequest,
 	GymResponse,
 } from './agent-simulation-gym';
@@ -35,16 +36,67 @@ const HEADER_NAME = /^[a-z0-9-]+$/i;
 /**
  * The first path segment of the routes that the Gym serves for its own management on each vendor
  * host. These routes are not a part of a vendor API, so a test chat tool gets no reply from them.
- *
- * `mcp` is a temporary entry. Some vendors have an MCP server of their own on `/mcp`, and this
- * entry stops a request to that server too. Test chats do not serve vendor MCP servers yet: the
- * backend answers an MCP call before the call gets to the Gym, and no node calls `/mcp` on a
- * vendor host. Remove the entry when the pinned Gym no longer needs it.
  */
-const SERVICE_ROUTES = new Set(['_sim', '_gym', 'mcp', 'readyz']);
+const SERVICE_ROUTES = new Set(['_sim', '_gym', 'readyz']);
+
+/**
+ * The Gym serves its own management MCP server on `/mcp` of each vendor host, so a test chat tool
+ * gets no reply from that route. The hosts in `MCP_SERVERS` are the exception.
+ */
+const MCP_ROUTE = 'mcp';
+
+const MCP_SERVER_PATH = '/mcp';
+
+/**
+ * The host of the official MCP server of a vendor, and the Gym vendor that serves it. On these
+ * hosts `/mcp` is the simulated MCP server of the vendor, which uses the data of the tenant. The
+ * real-Gym tests check each entry against the pinned Gym.
+ */
+const MCP_SERVERS: Readonly<Record<string, string>> = {
+	'ai.todoist.net': 'todoist',
+	'analysis.mcp.cloudinary.com': 'cloudinary',
+	'api.eu.typeform.com': 'typeform',
+	'api.fireflies.ai': 'fireflies',
+	'api.githubcopilot.com': 'github',
+	'api.typeform.com': 'typeform',
+	'asset-management.mcp.cloudinary.com': 'cloudinary',
+	'environment-config.mcp.cloudinary.com': 'cloudinary',
+	'gitlab.com': 'gitlab',
+	'mcp.airtable.com': 'airtable',
+	'mcp.apify.com': 'apify',
+	'mcp.atlassian.com': 'jira',
+	'mcp.blotato.com': 'blotato',
+	'mcp.box.com': 'box',
+	'mcp.clickup.com': 'clickup',
+	'mcp.cloudinary.com': 'cloudinary',
+	'mcp.fireflies.ai': 'fireflies',
+	'mcp.intercom.com': 'intercom',
+	'mcp.jina.ai': 'jina_ai',
+	'mcp.linear.app': 'linear',
+	'mcp.monday.com': 'mondaycom',
+	'mcp.notion.com': 'notion',
+	'mcp.openweathermap.org': 'openweathermap',
+	'mcp.pdf.co': 'pdfco',
+	'mcp.phantombuster.com': 'phantombuster',
+	'mcp.pipedrive.com': 'pipedrive',
+	'mcp.qdrant.io': 'qdrant',
+	'mcp.resend.com': 'resend',
+	'mcp.respond.io': 'respond_io',
+	'mcp.serpapi.com': 'serpapi',
+	'mcp.tavily.com': 'tavily',
+	'mcp.trello.com': 'trello',
+	'mcp.webflow.com': 'webflow',
+	'services.leadconnectorhq.com': 'highlevel',
+};
+
+/** The hosts of the MCP servers that test chats can use. The real-Gym tests read it. */
+export const GYM_MCP_SERVER_HOSTS: readonly string[] = Object.keys(MCP_SERVERS);
 
 /** A path that still changes after this number of decode passes is not a path of a vendor API. */
 const MAX_DECODE_PASSES = 4;
+
+/** A path that does not settle after the decode passes. */
+const UNREADABLE_PATH = Symbol('unreadable path');
 
 /** A percent sign that does not start an encoded byte. No decoder agrees on what it means. */
 const MALFORMED_ESCAPE = /%(?![0-9a-f]{2})/i;
@@ -102,7 +154,7 @@ export class PackagedAiGym implements AgentSimulationGym {
 
 	async vendorForHost(host: string, nodeType?: string): Promise<string | undefined> {
 		const { vendors } = await this.load();
-		const name = host.toLowerCase().replace(/:\d+$/, '');
+		const name = hostName(host);
 		const wildcard = vendors.byHostSuffix.find(
 			({ suffix }) => name.length > suffix.length && name.endsWith(suffix),
 		);
@@ -118,6 +170,15 @@ export class PackagedAiGym implements AgentSimulationGym {
 		// The world of a different vendor must not answer for the node.
 		const own = nodeType ? await this.vendorForNodeType(nodeType) : undefined;
 		return own && candidates.includes(own) ? own : undefined;
+	}
+
+	async mcpServerForHost(host: string): Promise<GymMcpServer | undefined> {
+		const { vendors } = await this.load();
+		const name = hostName(host);
+		const vendor = Object.hasOwn(MCP_SERVERS, name) ? MCP_SERVERS[name] : undefined;
+		// A vendor that the pinned Gym no longer has cannot serve the MCP server.
+		if (!vendor || vendors.bySlug.get(normalize(vendor)) !== vendor) return undefined;
+		return { vendor, url: `https://${name}${MCP_SERVER_PATH}` };
 	}
 
 	async openTenant(id: string): Promise<AgentSimulationGymTenant> {
@@ -242,24 +303,38 @@ function isServiceRequest(url: string): boolean {
 	}
 	const written = url.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/\\?#]*/i, '').replace(/[?#].*$/s, '');
 	if (MALFORMED_ESCAPE.test(written)) return true;
-	return isServicePath(written) || isServicePath(parsed.pathname);
+	const routes = [routeOf(written), routeOf(parsed.pathname)];
+	const isServiceRoute = (route: (typeof routes)[number]) =>
+		route === UNREADABLE_PATH || (typeof route === 'string' && SERVICE_ROUTES.has(route));
+	if (routes.some(isServiceRoute)) return true;
+	return routes.includes(MCP_ROUTE) && !isVendorMcpRequest(parsed, written);
 }
 
 /**
- * Reads the path in the most lenient way, so each way to write a route gives the same answer:
- * percent-encoding, the case of the letters, back slashes, repeated slashes, dot segments, white
- * space and a trailing slash, `;`, `?` or `#`.
+ * A request to the MCP server of a vendor, written in the one way that each reader of the URL
+ * agrees on: no user info, and the path exactly as the Gym serves it.
+ */
+function isVendorMcpRequest(url: URL, writtenPath: string): boolean {
+	if (url.username !== '' || url.password !== '' || url.port !== '') return false;
+	if (writtenPath !== MCP_SERVER_PATH || url.pathname !== MCP_SERVER_PATH) return false;
+	return Object.hasOwn(MCP_SERVERS, url.hostname);
+}
+
+/**
+ * The first path segment, read in the most lenient way, so each way to write a route gives the
+ * same answer: percent-encoding, the case of the letters, back slashes, repeated slashes, dot
+ * segments, white space and a trailing slash, `;`, `?` or `#`.
  *
  * The Gym is stricter: it reads the letters of a route as written. The check does not rely on that.
  */
-function isServicePath(path: string): boolean {
+function routeOf(path: string): string | typeof UNREADABLE_PATH | undefined {
 	let decoded = path;
 	for (let pass = 0; ; pass++) {
 		const next = decoded.replace(/%([0-9a-f]{2})/gi, (_match, hex: string) =>
 			String.fromCharCode(parseInt(hex, 16)),
 		);
 		if (next === decoded) break;
-		if (pass === MAX_DECODE_PASSES) return true;
+		if (pass === MAX_DECODE_PASSES) return UNREADABLE_PATH;
 		decoded = next;
 	}
 	// A URL parser removes control characters and white space.
@@ -270,8 +345,7 @@ function isServicePath(path: string): boolean {
 		if (segment === '..') segments.pop();
 		else segments.push(segment);
 	}
-	const first = segments[0]?.split(/[;?#]/)[0].toLowerCase();
-	return first !== undefined && SERVICE_ROUTES.has(first);
+	return segments[0]?.split(/[;?#]/)[0].toLowerCase();
 }
 
 /** A reply of the Gym must not send the tool to a route that the tool cannot ask for. */
@@ -286,6 +360,10 @@ function redirectsToServiceRoute(response: GymResponse, requestUrl: string): boo
 	} catch {
 		return true;
 	}
+}
+
+function hostName(host: string): string {
+	return host.toLowerCase().replace(/:\d+$/, '');
 }
 
 function normalize(name: string): string {
