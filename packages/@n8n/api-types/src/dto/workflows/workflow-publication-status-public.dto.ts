@@ -2,7 +2,10 @@ import '../../openapi-extend';
 
 import { z } from 'zod';
 
-import { workflowPublicationStatusValueSchema } from '../../schemas/workflow-publication-status.schema';
+import {
+	workflowPublicationStatusValueSchema,
+	workflowPublicationTriggerStatusValueSchema,
+} from '../../schemas/workflow-publication-status.schema';
 import { Z } from '../../zod-class';
 
 const publicationStatusPublicSchema = workflowPublicationStatusValueSchema.openapi({
@@ -16,7 +19,7 @@ const triggerPublicationStatusPublicSchema = z.object({
 	nodeId: z.string().openapi({
 		description: 'ID of the trigger node.',
 	}),
-	status: z.enum(['activated', 'failed']).openapi({
+	status: workflowPublicationTriggerStatusValueSchema.openapi({
 		description:
 			'`activated`: the trigger is active. `failed`: n8n could not activate the trigger.',
 	}),

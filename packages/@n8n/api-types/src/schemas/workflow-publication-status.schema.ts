@@ -13,6 +13,8 @@ export const workflowPublicationStatusValueSchema = z.enum([
 	'not_published',
 ]);
 
+export const workflowPublicationTriggerStatusValueSchema = z.enum(['activated', 'failed']);
+
 export const WorkflowPublicationStatusSchema = z.object({
 	// overall status of the workflow publication process
 	// NOTE: the trigger statuses are finalized at the end of the publication process,
@@ -25,7 +27,7 @@ export const WorkflowPublicationStatusSchema = z.object({
 	triggers: z.array(
 		z.object({
 			nodeId: z.string(),
-			status: z.enum(['activated', 'failed']),
+			status: workflowPublicationTriggerStatusValueSchema,
 			errorMessage: z.string().nullable(),
 		}),
 	),
