@@ -1,0 +1,19 @@
+packages/cli/src/modules/promotions.ee/__tests__/derived-package.parity.integration.test.ts
+  s_00b64de34f4882::t_0feabebaa9afe2 13,15,188-191,193
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "3b05bd6cfcbb83818b8a3cf4c9298615b2e46d18",
+  "prompts": {},
+  "sessions": {
+    "s_00b64de34f4882": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a95e4453-c3ae-4749-bb67-16b8a40b762f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}
