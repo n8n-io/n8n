@@ -77,6 +77,12 @@ async function gymLoadFailure(): Promise<string | undefined> {
 /** Values of a minted credential that name the site of a tenant that has a site of its own. */
 const SITE_FIELDS = ['api_url', 'baseUrl', 'base_url', 'dc', 'domain', 'host'];
 
+/** State that a vendor needs before its probe URL can answer with a 2xx. */
+const seedFor: Record<string, Record<string, unknown>> = {
+	// A new DHL tenant has no shipment, and an unknown tracking number gets 404.
+	dhl: { shipments: [{ id: 'TRACK1', trackingNumber: 'TRACK1' }] },
+};
+
 /** The Telegram group that each new tenant of the Gym has. */
 const TELEGRAM_GROUP = '-1001000001000';
 
@@ -496,14 +502,18 @@ describe('auth schemes of a test chat on the packaged AI Gym', () => {
 			// The Gym names the site after the tenant, so the tenant ID must be a host name label.
 			expect(tenant.id).toMatch(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/);
 			expect(new URL(String(minted.domain)).hostname).toBe(`${tenant.id}.atlassian.net`);
-			const lookUp = async (path: string) =>
-				(
-					await tenant.requestHandler({ services: ['jira'] })({
-						method: 'GET',
-						url: `${String(minted.domain)}/rest/api/2/${path}`,
-						headers: { authorization: `Bearer ${minted.token}` },
-					})
-				)?.body as Array<{ id: string; subtask?: boolean }>;
+			const basic = Buffer.from(`${String(minted.email)}:${String(minted.apiToken)}`).toString(
+				'base64',
+			);
+			const lookUp = async (path: string) => {
+				const reply = await tenant.requestHandler({ services: ['jira'] })({
+					method: 'GET',
+					url: `${String(minted.domain)}/rest/api/2/${path}`,
+					headers: { authorization: `Basic ${basic}` },
+				});
+				expect(reply?.statusCode).toBe(200);
+				return reply?.body as Array<{ id: string; subtask?: boolean }>;
+			};
 			const [project] = await lookUp('project');
 			const issueType = (await lookUp('issuetype')).find(({ subtask }) => !subtask);
 			gymCalls.length = 0;
@@ -523,9 +533,6 @@ describe('auth schemes of a test chat on the packaged AI Gym', () => {
 				fields: { summary: 'Fix the login page' },
 			});
 			expectServedByGym();
-			const basic = Buffer.from(`${String(minted.email)}:${String(minted.apiToken)}`).toString(
-				'base64',
-			);
 			for (const call of gymCalls) {
 				expect(new URL(call.url).origin).toBe(minted.domain);
 				expect(call.headers.authorization).toBe(`Basic ${basic}`);
@@ -586,10 +593,12 @@ describe('auth schemes of a test chat on the packaged AI Gym', () => {
 		['clockify', () => 'https://api.clockify.me/api/v1/workspaces'],
 		['cloudflare', () => 'https://api.cloudflare.com/client/v4/user/tokens/verify'],
 		['deepl', () => 'https://api.deepl.com/v2/usage'],
-		['dhl', () => 'https://api-eu.dhl.com/track/shipments?trackingNumber=1'],
+		// The tenant has a seeded shipment with this number. See `seedFor`.
+		['dhl', () => 'https://api-eu.dhl.com/track/shipments?trackingNumber=TRACK1'],
 		['discord', () => 'https://discord.com/api/v10/users/@me/guilds'],
 		['dropcontact', () => 'https://api.dropcontact.io/batch'],
-		['freshworks_crm', ({ baseUrl }) => `${baseUrl}/api/contacts/filters`],
+		// The minted `baseUrl` ends in `/crm/sales/api`, as the URL of the n8n node does.
+		['freshworks_crm', ({ baseUrl }) => `${baseUrl}/contacts/filters`],
 		['getresponse', () => 'https://api.getresponse.com/v3/campaigns'],
 		['github', () => 'https://api.github.com/user'],
 		['gitlab', () => 'https://gitlab.com/api/v4/user'],
@@ -607,6 +616,8 @@ describe('auth schemes of a test chat on the packaged AI Gym', () => {
 		const tenant = await gym.openTenant(`header-${vendor}-${++chats}`);
 		const raw = tenants.find(({ id }) => id === tenant.id);
 		const url = urlOf(await tenant.mintedValues(vendor, SITE_FIELDS));
+		const seed = seedFor[vendor];
+		if (seed) await raw?.seed(vendor, seed);
 
 		const unsigned = await raw?.requestHandler({ services: [vendor] })({ method: 'GET', url });
 		const signed = await tenant.handle(vendor, { method: 'GET', url });
@@ -614,7 +625,7 @@ describe('auth schemes of a test chat on the packaged AI Gym', () => {
 
 		expect([401, 403]).toContain(unsigned?.statusCode);
 		expect(signed?.statusCode).toBeGreaterThanOrEqual(200);
-		expect([401, 403]).not.toContain(signed?.statusCode);
+		expect(signed?.statusCode).toBeLessThan(300);
 	});
 
 	it('sends the Stripe secret key as a Bearer token', async () => {

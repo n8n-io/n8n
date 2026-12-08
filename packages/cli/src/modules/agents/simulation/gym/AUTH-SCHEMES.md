@@ -34,6 +34,10 @@ the URL of a Telegram request holds the bot token.
 
 ## Known limits
 
+- **One scheme for each vendor**: the binder does not know the credential type
+  of the node. A vendor in `AUTH_SCHEMES` gets the same scheme for each
+  credential type, so its OAuth2 or other credential types get the scheme of
+  the default type. The rows of these vendors say "partly".
 - **Linear OAuth2**: the binder sends the minted API key without `Bearer` for
   each Linear credential. That is correct for `linearApi`. A node with
   `linearOAuth2Api` sends `Bearer <access_token>`, but gets the raw key. The
@@ -68,11 +72,14 @@ vendors) on 2026-12-08:
   auth. "(test)" marks a vendor that a test covers.
 - **Handled**: "yes" when the binder sends the token where each credential
   type of the node sends it. "Partly" names the credential types that match.
+  The binder has one scheme for each vendor, so a node with an OAuth2 or
+  other credential type that sends its token in another place gets "partly".
+  "(node test)" or "(Gym test)" marks the credential type that a test covers.
 
-Summary: 5 vendors with a node test, 24 with a Gym test, 49 more that match,
-23 that match for some credential types, 45 that do not match, 14 where the
-node applies auth itself and the Gym accepts the binder, and 54 with no
-`n8n-nodes-base` node or no HTTP API.
+Summary: 2 vendors that match with a node test and 17 with a Gym test, 49
+more that match, 33 that match for some credential types (10 of them with a
+test), 45 that do not match, 14 where the node applies auth itself and the Gym
+accepts the binder, and 54 with no `n8n-nodes-base` node or no HTTP API.
 
 | Vendor | n8n node | n8n credential: where the secret goes | Binder sends | Gym | Handled |
 | --- | --- | --- | --- | --- | --- |
@@ -114,7 +121,7 @@ node applies auth itself and the Gym accepts the binder, and 54 with no
 | `chargebee` | chargebee | `chargebeeApi`: none in credential (node applies it) | authorization: Bearer token | refuses | no: node applies it, Gym refuses the binder |
 | `cisco_webex` | ciscoWebex | `ciscoWebexOAuth2Api`: OAuth2, header Authorization: Bearer &lt;access_token&gt; | authorization: Bearer token | accepts | yes |
 | `clearbit` | clearbit | `clearbitApi`: header Authorization: Bearer &lt;apiKey&gt; | authorization: Bearer token | accepts | yes |
-| `clickup` | clickUp | `clickUpApi`: header Authorization: &lt;accessToken&gt;<br>`clickUpOAuth2Api`: OAuth2, header Authorization: Bearer &lt;access_token&gt; | authorization: token | accepts (test) | yes (Gym test) |
+| `clickup` | clickUp | `clickUpApi`: header Authorization: &lt;accessToken&gt;<br>`clickUpOAuth2Api`: OAuth2, header Authorization: Bearer &lt;access_token&gt; | authorization: token | accepts (test) | partly (Gym test): `clickUpApi` |
 | `clockify` | clockify | `clockifyApi`: header X-Api-Key: &lt;apiKey&gt; | x-api-key: token | accepts (test) | yes (Gym test) |
 | `cloudflare` | cloudflare | `cloudflareApi`: header Authorization: Bearer &lt;apiToken&gt; | authorization: Bearer token | accepts (test) | yes (Gym test) |
 | `cloudinary` |  |  | authorization: Bearer token | not checked | n/a: no node |
@@ -131,7 +138,7 @@ node applies auth itself and the Gym accepts the binder, and 54 with no
 | `deepl` | deepL | `deepLApi`: header Authorization: {{ "DeepL-Auth-Key " + $credentials.apiKey }} | authorization: token | accepts (test) | yes (Gym test) |
 | `demio` | demio | `demioApi`: none in credential (node applies it) | nothing | refuses | no: sends nothing |
 | `dhl` | dhl | `dhlApi`: none in credential (node applies it) | dhl-api-key: token | accepts (test) | yes (Gym test) |
-| `discord` | discord | `discordBotApi`: header Authorization: Bot &lt;botToken&gt;<br>`discordOAuth2Api`: OAuth2, header Authorization: Bearer &lt;access_token&gt;<br>`discordWebhookApi`: none in credential (node applies it) | authorization: token | accepts (test) | yes (Gym test) |
+| `discord` | discord | `discordBotApi`: header Authorization: Bot &lt;botToken&gt;<br>`discordOAuth2Api`: OAuth2, header Authorization: Bearer &lt;access_token&gt;<br>`discordWebhookApi`: none in credential (node applies it) | authorization: token | accepts (test) | partly (Gym test): `discordBotApi` |
 | `dropbox` | dropbox | `dropboxApi`: header Authorization: Bearer &lt;accessToken&gt;<br>`dropboxOAuth2Api`: OAuth2, header Authorization: Bearer &lt;access_token&gt; | authorization: Bearer token | accepts | yes |
 | `dropcontact` | dropcontact | `dropcontactApi`: header X-Access-Token: &lt;apiKey&gt; | x-access-token: token | accepts (test) | yes (Gym test) |
 | `egoi` | egoi | `egoiApi`: none in credential (node applies it) | nothing | refuses | no: sends nothing |
@@ -151,10 +158,10 @@ node applies auth itself and the Gym accepts the binder, and 54 with no
 | `freshworks_crm` | freshworksCrm | `freshworksCrmApi`: header Authorization: Token token={{$credentials?.apiKey}} | authorization: token | accepts (test) | yes (Gym test) |
 | `ftp` | ftp | `ftp`: none in credential (node applies it)<br>`sftp`: none in credential (node applies it) | nothing | not checked | n/a: not HTTP |
 | `gemini` |  |  | x-goog-api-key: token | not checked | n/a: no node |
-| `getresponse` | getResponse | `getResponseApi`: header X-Auth-Token: api-key &lt;apiKey&gt;<br>`getResponseOAuth2Api`: OAuth2, header Authorization: Bearer &lt;access_token&gt; | x-auth-token: token | accepts (test) | yes (Gym test) |
+| `getresponse` | getResponse | `getResponseApi`: header X-Auth-Token: api-key &lt;apiKey&gt;<br>`getResponseOAuth2Api`: OAuth2, header Authorization: Bearer &lt;access_token&gt; | x-auth-token: token | accepts (test) | partly (Gym test): `getResponseApi` |
 | `ghost` | ghost | `ghostAdminApi`: (could not run: The first argument must be of type strin)<br>`ghostContentApi`: query key | nothing | refuses | no: sends nothing |
-| `github` | github | `githubApi`: header Authorization: token {{$credentials?.accessToken}}<br>`githubOAuth2Api`: OAuth2, header Authorization: Bearer &lt;access_token&gt;<br>`githubAppApi`: header Authorization: Bearer &lt;accessToken&gt; | authorization: token | accepts (test) | yes (Gym test) |
-| `gitlab` | gitlab | `gitlabApi`: header Private-Token: &lt;accessToken&gt;<br>`gitlabOAuth2Api`: OAuth2, header Authorization: Bearer &lt;access_token&gt; | private-token: token | accepts (test) | yes (Gym test) |
+| `github` | github | `githubApi`: header Authorization: token {{$credentials?.accessToken}}<br>`githubOAuth2Api`: OAuth2, header Authorization: Bearer &lt;access_token&gt;<br>`githubAppApi`: header Authorization: Bearer &lt;accessToken&gt; | authorization: token | accepts (test) | partly (Gym test): `githubApi` |
+| `gitlab` | gitlab | `gitlabApi`: header Private-Token: &lt;accessToken&gt;<br>`gitlabOAuth2Api`: OAuth2, header Authorization: Bearer &lt;access_token&gt; | private-token: token | accepts (test) | partly (Gym test): `gitlabApi` |
 | `gmail` | gmail | `googleApi`: (could not run: secretOrPrivateKey must be an asymmetric)<br>`gmailOAuth2`: OAuth2, header Authorization: Bearer &lt;access_token&gt; | nothing | not checked | via `google`, which serves its host |
 | `gong` | gong | `gongApi`: basic auth<br>`gongOAuth2Api`: OAuth2, header Authorization: Bearer &lt;access_token&gt; | authorization: Bearer token | accepts | partly: `gongOAuth2Api` |
 | `google` |  |  | authorization: Bearer token | not checked | n/a: no node |
@@ -177,17 +184,17 @@ node applies auth itself and the Gym accepts the binder, and 54 with no
 | `invoiceninja` | invoiceNinja | `invoiceNinjaApi`: header X-Ninja-Token: &lt;apiToken&gt; | x-ninja-token: token | accepts (test) | yes (Gym test) |
 | `iterable` | iterable | `iterableApi`: header Api_Key: &lt;apiKey&gt; | api_key: token | accepts (test) | yes (Gym test) |
 | `jina_ai` | jinaAi | `jinaAiApi`: header Authorization: Bearer {{ $credentials?.apiKey }} | authorization: Bearer token | accepts | yes |
-| `jira` | jira | `jiraSoftwareCloudApi`: basic auth<br>`jiraSoftwareServerApi`: basic auth<br>`jiraSoftwareServerPatApi`: header Authorization: Bearer &lt;personalAccessToken&gt;<br>`jiraSoftwareCloudOAuth2Api`: OAuth2, header Authorization: Bearer &lt;access_token&gt;<br>`atlassianServiceAccountApi`: header Authorization: Bearer &lt;accessToken&gt; | authorization: Basic email:token | accepts (test) | yes (node test) |
+| `jira` | jira | `jiraSoftwareCloudApi`: basic auth<br>`jiraSoftwareServerApi`: basic auth<br>`jiraSoftwareServerPatApi`: header Authorization: Bearer &lt;personalAccessToken&gt;<br>`jiraSoftwareCloudOAuth2Api`: OAuth2, header Authorization: Bearer &lt;access_token&gt;<br>`atlassianServiceAccountApi`: header Authorization: Bearer &lt;accessToken&gt; | authorization: Basic email:token | accepts (test) | partly (node test): `jiraSoftwareCloudApi`, `jiraSoftwareServerApi` |
 | `jotform` |  |  | apikey: token | accepts | n/a: no node |
 | `kafka` | kafka | `kafka`: none in credential (node applies it)<br>`schemaRegistryApi`: (no change) | nothing | refuses | n/a: not HTTP |
 | `keap` | keap | `keapOAuth2Api`: OAuth2, header Authorization: Bearer &lt;access_token&gt; | authorization: Bearer token | accepts | yes |
 | `lemlist` | lemlist | `lemlistApi`: header Authorization: Basic OjxhcGlLZXk+ | nothing | not checked | no: sends nothing |
 | `line` | line | `lineNotifyOAuth2Api`: OAuth2, header Authorization: Bearer &lt;access_token&gt; | authorization: Bearer token | not checked | yes |
-| `linear` | linear | `linearApi`: header Authorization: &lt;apiKey&gt;<br>`linearOAuth2Api`: OAuth2, header Authorization: Bearer &lt;access_token&gt; | authorization: token | accepts (test) | yes (node test), for `linearApi`. Known limit: `linearOAuth2Api` also gets the raw key |
+| `linear` | linear | `linearApi`: header Authorization: &lt;apiKey&gt;<br>`linearOAuth2Api`: OAuth2, header Authorization: Bearer &lt;access_token&gt; | authorization: token | accepts (test) | partly (node test): `linearApi`. Known limit: `linearOAuth2Api` also gets the raw key |
 | `linkedin` | linkedIn | `linkedInOAuth2Api`: OAuth2, header Authorization: Bearer &lt;access_token&gt;<br>`linkedInCommunityManagementOAuth2Api`: OAuth2, header Authorization: Bearer &lt;access_token&gt; | authorization: Bearer token | not checked | yes |
 | `llm-compat` |  |  | authorization: Bearer token | not checked | n/a: no node |
 | `magento2` | magento2 | `magento2Api`: header Authorization: Bearer &lt;accessToken&gt; | authorization: Bearer token | accepts | yes |
-| `mailchimp` | mailchimp | `mailchimpApi`: header Authorization: apikey &lt;apiKey&gt;<br>`mailchimpOAuth2Api`: OAuth2, header Authorization: Bearer &lt;access_token&gt; | authorization: token | accepts (test) | yes (Gym test) |
+| `mailchimp` | mailchimp | `mailchimpApi`: header Authorization: apikey &lt;apiKey&gt;<br>`mailchimpOAuth2Api`: OAuth2, header Authorization: Bearer &lt;access_token&gt; | authorization: token | accepts (test) | partly (Gym test): `mailchimpApi` |
 | `mailerlite` | mailerLite | `mailerLiteApi`: header Authorization: Bearer &lt;apiKey&gt; | authorization: Bearer token | accepts (test) | yes (Gym test) |
 | `mailgun` | mailgun | `mailgunApi`: basic auth | nothing | refuses | no: sends nothing |
 | `mailjet` | mailjet | `mailjetEmailApi`: basic auth<br>`mailjetSmsApi`: header Authorization: Bearer &lt;token&gt; | authorization: Bearer token | refuses | partly: `mailjetSmsApi` |
@@ -260,15 +267,15 @@ node applies auth itself and the Gym accepts the binder, and 54 with no
 | `strapi` | strapi | `strapiApi`: none in credential (node applies it)<br>`strapiTokenApi`: header Authorization: Bearer &lt;apiToken&gt; | authorization: Bearer token | accepts | partly: `strapiTokenApi` |
 | `strava` | strava | `stravaOAuth2Api`: OAuth2, header Authorization: Bearer &lt;access_token&gt; | authorization: Bearer token | accepts | yes |
 | `stripe` | stripe | `stripeApi`: header Authorization: Bearer &lt;secretKey&gt; | authorization: Bearer token | accepts (test) | yes (node test) |
-| `supabase` | supabase | `supabaseApi`: header apikey: &lt;serviceRole&gt;; header Authorization: Bearer &lt;serviceRole&gt;<br>`supabaseOAuth2Api`: OAuth2, header Authorization: Bearer &lt;access_token&gt; | apikey: token; authorization: Bearer token | accepts (test) | yes (Gym test) |
+| `supabase` | supabase | `supabaseApi`: header apikey: &lt;serviceRole&gt;; header Authorization: Bearer &lt;serviceRole&gt;<br>`supabaseOAuth2Api`: OAuth2, header Authorization: Bearer &lt;access_token&gt; | apikey: token; authorization: Bearer token | accepts (test) | partly (Gym test): `supabaseApi` |
 | `syncromsp` | syncroMsp | `syncroMspApi`: none in credential (node applies it) | nothing | refuses | no: sends nothing |
 | `tavily` |  |  | authorization: Bearer token | not checked | n/a: no node |
-| `telegram` | telegram | `telegramApi`: none in credential (node applies it) | nothing | accepts (test) | yes (node test) |
+| `telegram` | telegram | `telegramApi`: none in credential (node applies it) | path: /bot&lt;token&gt;/ | accepts (test) | yes (node test) |
 | `testbed` |  |  | authorization: Bearer token | not checked | n/a: no node |
 | `thehive_project` | theHiveProject | `theHiveProjectApi`: header Authorization: Bearer {{$credentials?.ApiKey}} | authorization: Bearer token | accepts | yes |
 | `todoist` | todoist | `todoistApi`: header Authorization: Bearer &lt;apiKey&gt;<br>`todoistOAuth2Api`: OAuth2, header Authorization: Bearer &lt;access_token&gt; | authorization: Bearer token | accepts | yes |
 | `toggl` |  |  | nothing | refuses | n/a: no node |
-| `trello` | trello | `trelloApi`: query key; query token<br>`trelloOAuth1Api`: oauth1: signed Authorization header | query key; query token | accepts (test) | yes (node test) |
+| `trello` | trello | `trelloApi`: query key; query token<br>`trelloOAuth1Api`: oauth1: signed Authorization header | query key; query token | accepts (test) | partly (node test): `trelloApi` |
 | `twilio` | twilio | `twilioApi`: basic auth | authorization: Bearer token | not checked | no |
 | `twist` | twist | `twistOAuth2Api`: OAuth2, header Authorization: Bearer &lt;access_token&gt; | authorization: Bearer token | accepts | yes |
 | `twitter` | twitter | `twitterOAuth1Api`: oauth1: signed Authorization header<br>`twitterOAuth2Api`: OAuth2, header Authorization: Bearer &lt;access_token&gt; | authorization: Bearer token | accepts | partly: `twitterOAuth2Api` |

@@ -650,6 +650,19 @@ describe('eval-mock-helpers', () => {
 			expect(multipart.headers).toBeUndefined();
 		});
 
+		it('adds no form content type when `body` and `form` hold the same value', () => {
+			const shared = { a: '1' };
+			const result = normalizeLegacyRequest({
+				uri: 'https://api.example.com',
+				method: 'POST',
+				body: shared,
+				form: shared,
+			});
+
+			expect(result.body).toBe(shared);
+			expect(result.headers).toBeUndefined();
+		});
+
 		it('adds the form content type whenever the `form` slot gives the body', () => {
 			const result = normalizeLegacyRequest({
 				uri: 'https://api.example.com',

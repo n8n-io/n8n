@@ -185,8 +185,8 @@ export function normalizeLegacyRequest(
 ): IHttpRequestOptions {
 	const request = typeof uriOrObject === 'string' ? (options ?? {}) : uriOrObject;
 	const url = typeof uriOrObject === 'string' ? uriOrObject : (request.url ?? request.uri ?? '');
+	const isForm = isAbsent(request.body) && isAbsent(request.formData) && !isAbsent(request.form);
 	const body = request.body ?? request.formData ?? request.form;
-	const isForm = body !== undefined && body !== null && body === request.form;
 	return {
 		url,
 		method: request.method,
@@ -195,6 +195,11 @@ export function normalizeLegacyRequest(
 		qs: request.qs,
 		...(request.simple === false ? { ignoreHttpStatusErrors: true } : {}),
 	};
+}
+
+/** The `??` above skips a slot with this value. */
+function isAbsent(value: unknown): value is null | undefined {
+	return value === undefined || value === null;
 }
 
 function withFormContentType(headers: IDataObject | undefined): IDataObject {
