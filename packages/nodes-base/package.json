@@ -973,7 +973,7 @@
     "@napi-rs/canvas": "catalog:",
     "@napi-rs/image": "catalog:",
     "@thednp/dommatrix": "^3.1.1",
-    "alasql": "4.4.0",
+    "alasql": "4.4.3",
     "amqplib": "0.10.6",
     "aws4": "1.11.0",
     "basic-auth": "catalog:",
