@@ -154,6 +154,14 @@ const capabilityVariantSchema = z.object({
 	capabilities: capabilitiesSchema,
 });
 
+/**
+ * A string, not an enum: a status that this reader does not know becomes `undefined` (unknown),
+ * so a new status value does not reject the catalog. A value that is not a string still fails.
+ */
+const status = z
+	.string()
+	.pipe(z.enum(['active', 'deprecated', 'retired']).optional().catch(undefined));
+
 /** One model on one host. Every field is optional: unknown values are left out. */
 const modelSchema = z.object({
 	name: z.string().optional(),
@@ -162,7 +170,7 @@ const modelSchema = z.object({
 	contextWindowTokens: positiveSafeInt.optional(),
 	pricing: pricingSchema.optional(),
 	releaseDate: releaseDate.optional(),
-	status: z.enum(['active', 'deprecated', 'retired']).optional(),
+	status: status.optional(),
 	deprecationDate: lifecycleDate.optional(),
 	retirementDate: lifecycleDate.optional(),
 });

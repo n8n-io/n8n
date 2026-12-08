@@ -77,6 +77,13 @@ describe('catalogV1Schema', () => {
 				true,
 			);
 		});
+
+		it('reads a status that it does not know as unknown', () => {
+			const result = catalogV1Schema.parse(catalogWith({ name: 'GPT X', status: 'preview' }));
+
+			expect(result.providers.openai.models['gpt-x'].status).toBeUndefined();
+			expect(result.providers.openai.models['gpt-x'].name).toBe('GPT X');
+		});
 	});
 
 	it.each([
@@ -95,7 +102,7 @@ describe('catalogV1Schema', () => {
 		['a negative price', { pricing: { input: -1 } }],
 		['a fractional context window', { contextWindowTokens: 1.5 }],
 		['a context window above the safe integer range', { contextWindowTokens: 2 ** 53 }],
-		['a status outside the contract', { status: 'beta' }],
+		['a status that is not a string', { status: 1 }],
 		['a lifecycle date that does not exist', { retirementDate: '2026-02-30' }],
 		['a lifecycle time without Z', { retirementDate: '2026-02-01T12:00:00' }],
 		['a release date with a month that does not exist', { releaseDate: '2026-13' }],

@@ -55,18 +55,18 @@ describe('parseCatalog', () => {
 
 	it('names the first schema problem by code and path, without values from the body', () => {
 		const result = parseCatalog(
-			catalogText({ providers: { openai: { models: { m: { status: 'secret-value' } } } } }),
+			catalogText({ providers: { openai: { models: { m: { releaseDate: 'secret-value' } } } } }),
 		);
 
 		expect(result.ok).toBe(false);
-		expect(!result.ok && result.reason).toContain('providers.openai.models.m.status');
+		expect(!result.ok && result.reason).toContain('providers.openai.models.m.releaseDate');
 		expect(!result.ok && result.reason).not.toContain('secret-value');
 	});
 
 	it('cuts and escapes a long ID in the reason', () => {
 		const longId = `x\n${'y'.repeat(1000)}`;
 		const result = parseCatalog(
-			catalogText({ providers: { openai: { models: { [longId]: { status: 'beta' } } } } }),
+			catalogText({ providers: { openai: { models: { [longId]: { releaseDate: 'x' } } } } }),
 		);
 
 		expect(!result.ok && result.reason.length).toBeLessThan(300);
