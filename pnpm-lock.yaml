@@ -1148,7 +1148,6 @@ overrides:
   linkify-it@<=5.0.1: 5.0.2
   highlight.js@11: 11.12.0
   jose@<6.2.9: 6.2.9
-  node-rsa: 2.0.0
   '@turbo/darwin-64@<=2.9.18': 2.9.18
   '@turbo/linux-64@<=2.9.18': 2.9.18
   '@turbo/windows-64@<=2.9.18': 2.9.18
