@@ -1,31 +1,35 @@
 // @ts-check
 
-export function buildDistributionGroups(report) {
-	if (typeof report !== 'object' || report === null || !Array.isArray(report.profiles)) {
-		throw new Error('Playwright returned invalid profile data');
+function isStringArray(value) {
+	return Array.isArray(value) && value.every((item) => typeof item === 'string');
+}
+
+export function buildDistributionSpecs(report) {
+	if (typeof report !== 'object' || report === null || !Array.isArray(report.specs)) {
+		throw new Error('Playwright returned invalid spec data');
 	}
 
-	const bySpec = new Map();
-	for (const profile of report.profiles) {
-		if (
-			typeof profile !== 'object' ||
-			profile === null ||
-			typeof profile.poolDigest !== 'string' ||
-			!Array.isArray(profile.specs)
-		) {
-			throw new Error('Playwright returned an invalid fixture-pool profile');
-		}
-		for (const spec of profile.specs) {
-			if (typeof spec !== 'string') throw new Error('Playwright returned an invalid spec path');
-			const digests = bySpec.get(spec) ?? new Set();
-			digests.add(profile.poolDigest);
-			bySpec.set(spec, digests);
-		}
-	}
-
-	return Object.fromEntries(
-		[...bySpec.entries()].map(([spec, digests]) => [spec, [...digests].sort()]),
-	);
+	return report.specs
+		.map((spec) => {
+			if (
+				typeof spec !== 'object' ||
+				spec === null ||
+				typeof spec.path !== 'string' ||
+				!isStringArray(spec.capabilities) ||
+				!isStringArray(spec.services) ||
+				!isStringArray(spec.fixturePools) ||
+				spec.fixturePools.length === 0
+			) {
+				throw new Error('Playwright returned an invalid spec entry');
+			}
+			return {
+				path: spec.path,
+				capabilities: [...spec.capabilities].sort(),
+				services: [...spec.services].sort(),
+				fixturePools: [...spec.fixturePools].sort(),
+			};
+		})
+		.sort((a, b) => a.path.localeCompare(b.path));
 }
 
 export function filterDistributionSpecs(specs, runnableSpecs, quarantinedSpecs) {

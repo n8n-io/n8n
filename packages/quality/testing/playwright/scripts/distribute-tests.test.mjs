@@ -1,4 +1,5 @@
 import { execFileSync } from 'child_process';
+import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -162,7 +163,7 @@ describe('E2E coverage warning', () => {
 		expect(stdout).toHaveBeenCalledWith(output);
 	});
 
-	it('skips playwright --list and janitor distribute when impact matches 0 specs', async () => {
+	it('skips playwright --list when impact matches 0 specs', async () => {
 		const log = vi.spyOn(console, 'log').mockImplementation(() => {});
 		process.argv = [
 			'node',
@@ -179,5 +180,156 @@ describe('E2E coverage warning', () => {
 		expect(log).toHaveBeenCalledWith(
 			JSON.stringify([{ shard: 1, specs: '', images: '', skip: true }]),
 		);
+	});
+});
+
+describe('Direct shard orchestration', () => {
+	const originalArgv = process.argv;
+	let log;
+
+	beforeEach(() => {
+		vi.resetModules();
+		execFileSync.mockReset();
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		log = vi.spyOn(console, 'log').mockImplementation(() => {});
+	});
+
+	afterEach(() => {
+		process.argv = originalArgv;
+		vi.restoreAllMocks();
+	});
+
+	function mockPlaywrightList(specs) {
+		execFileSync.mockImplementation((_command, _args, options) => {
+			writeFileSync(
+				options.env.DISTRIBUTION_COUNTER_OUTPUT,
+				JSON.stringify({
+					runnableTests: specs.length,
+					runnableSpecs: specs.length,
+					profiles: [],
+					specs,
+				}),
+			);
+			return '';
+		});
+	}
+
+	it('orchestrates from one playwright --list pass without calling janitor distribute', async () => {
+		mockPlaywrightList([
+			{
+				path: 'tests/e2e/z-proxy.spec.ts',
+				capabilities: ['proxy'],
+				services: [],
+				fixturePools: ['pool-proxy'],
+			},
+			{
+				path: 'tests/e2e/a-basic.spec.ts',
+				capabilities: [],
+				services: ['vault'],
+				fixturePools: ['pool-vault'],
+			},
+			{
+				path: 'tests/infrastructure/ignored.spec.ts',
+				capabilities: [],
+				services: [],
+				fixturePools: ['pool-infra'],
+			},
+			{
+				path: 'tests/e2e/ai/hitl-for-tools.spec.ts',
+				capabilities: [],
+				services: [],
+				fixturePools: ['pool-quarantined'],
+			},
+		]);
+
+		process.argv = [
+			'node',
+			'distribute-tests.mjs',
+			'--matrix',
+			'2',
+			'--orchestrate',
+			'--include-metadata',
+			'--project=multi-main:e2e',
+		];
+		await import('./distribute-tests.mjs');
+
+		expect(execFileSync).toHaveBeenCalledTimes(1);
+		expect(execFileSync).toHaveBeenCalledWith(
+			process.execPath,
+			expect.arrayContaining(['test', '--list', '--project=multi-main:e2e']),
+			expect.any(Object),
+		);
+
+		const matrix = JSON.parse(log.mock.calls[0][0]);
+		expect(matrix).toEqual([
+			{
+				shard: 1,
+				specs: 'tests/e2e/a-basic.spec.ts',
+				images: 'caddy n8n postgres redis taskRunner vault',
+				capabilities: [],
+				services: ['vault'],
+				fixturePools: ['pool-vault'],
+				fixtureCount: 1,
+				testTime: 60000,
+			},
+			{
+				shard: 2,
+				specs: 'tests/e2e/z-proxy.spec.ts',
+				images: 'caddy mockserver n8n postgres redis taskRunner',
+				capabilities: ['proxy'],
+				services: [],
+				fixturePools: ['pool-proxy'],
+				fixtureCount: 1,
+				testTime: 60000,
+			},
+		]);
+	});
+
+	it('emits skip sentinel when all discovered specs are filtered out', async () => {
+		mockPlaywrightList([
+			{
+				path: 'tests/infrastructure/ignored.spec.ts',
+				capabilities: [],
+				services: [],
+				fixturePools: ['pool-infra'],
+			},
+			{
+				path: 'tests/e2e/ai/hitl-for-tools.spec.ts',
+				capabilities: [],
+				services: [],
+				fixturePools: ['pool-quarantined'],
+			},
+		]);
+
+		process.argv = ['node', 'distribute-tests.mjs', '--matrix', '2', '--orchestrate'];
+		await import('./distribute-tests.mjs');
+
+		expect(execFileSync).toHaveBeenCalledTimes(1);
+		expect(log).toHaveBeenCalledWith(
+			JSON.stringify([{ shard: 1, specs: '', images: '', skip: true }]),
+		);
+	});
+
+	it('outputs newline-separated specs in single-shard mode', async () => {
+		mockPlaywrightList([
+			{
+				path: 'tests/e2e/b.spec.ts',
+				capabilities: [],
+				services: [],
+				fixturePools: ['pool-a'],
+			},
+			{
+				path: 'tests/e2e/a.spec.ts',
+				capabilities: [],
+				services: [],
+				fixturePools: ['pool-a'],
+			},
+		]);
+
+		process.argv = ['node', 'distribute-tests.mjs', '2', '0', '--project=multi-main:e2e'];
+		await import('./distribute-tests.mjs');
+
+		expect(execFileSync).toHaveBeenCalledTimes(1);
+		expect(log).toHaveBeenCalledWith('tests/e2e/a.spec.ts\ntests/e2e/b.spec.ts');
 	});
 });

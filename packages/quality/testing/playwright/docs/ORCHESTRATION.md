@@ -170,25 +170,28 @@ absolute predictions. `targetShardDuration` uses these same units.
 ## Architecture
 
 ```
-janitor orchestrate (generic)          distribute-tests.mjs (n8n CI adapter)
-┌──────────────────────────┐          ┌──────────────────────────┐
-│ AST discovery            │          │ Calls janitor orchestrate│
-│ Metrics loading          │   JSON   │ Maps capabilities →      │
-│ Fixture-pool grouping    │ ──────→  │   Docker images          │
-│ Group splitting          │          │ Adds container overhead  │
-│ Greedy bin-packing       │          │ Outputs GH Actions matrix│
-└──────────────────────────┘          └──────────────────────────┘
+playwright test --list                @n8n/test-impact              distribute-tests.mjs
+┌───────────────────────────┐        ┌──────────────────────────┐   ┌──────────────────────────┐
+│ Runnable specs            │        │ Fixture-pool grouping    │   │ Loads janitor.config.mjs │
+│ Fixture pools             │ ─────→ │ Group splitting          │ → │ Loads metrics JSON       │
+│ Capabilities and services │        │ Greedy bin-packing       │   │ Maps capabilities →      │
+│ (reporter JSON)           │        │ (distributeShards)       │   │   Docker images          │
+└───────────────────────────┘        └──────────────────────────┘   │ Outputs GH Actions matrix│
+                                                                    └──────────────────────────┘
 ```
 
-The janitor handles generic orchestration. `distribute-tests.mjs` asks Playwright to resolve
-each spec's worker fixture pool. It passes those generated groups to the janitor. It uses
-capabilities only to select the Docker images for each shard.
+`distribute-tests.mjs` runs one `playwright test --list` pass with
+`distribution-counter-reporter.ts`. The reporter writes each runnable spec's fixture pools,
+capabilities, and services. `distribute-tests.mjs` reads `orchestration` settings from
+`janitor.config.mjs` and spec durations from the metrics file, filters the specs, and calls
+`distributeShards` from `@n8n/test-impact` directly. It uses capabilities and services only
+to select the Docker images for each shard.
 
 ## Scripts
 
 | Script | Purpose |
 |--------|---------|
-| `scripts/distribute-tests.mjs` | CI adapter — calls janitor, maps images, outputs matrix |
+| `scripts/distribute-tests.mjs` | CI adapter — discovers specs via Playwright, calls `@n8n/test-impact`, maps images, outputs matrix |
 | `scripts/fetch-currents-metrics.mjs` | Fetches metrics from Currents API |
 
 ### Testing Locally

@@ -1,33 +1,65 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildDistributionGroups, filterDistributionSpecs } from './distribution-groups.mjs';
+import { buildDistributionSpecs, filterDistributionSpecs } from './distribution-groups.mjs';
 
-describe('buildDistributionGroups', () => {
-	it('maps specs to sorted fixture-pool digests', () => {
+describe('buildDistributionSpecs', () => {
+	it('normalizes and sorts discovered specs by path', () => {
 		expect(
-			buildDistributionGroups({
-				profiles: [
-					{ poolDigest: 'pool-b', specs: ['mixed.spec.ts', 'b.spec.ts'] },
-					{ poolDigest: 'pool-a', specs: ['mixed.spec.ts', 'a.spec.ts'] },
+			buildDistributionSpecs({
+				specs: [
+					{
+						path: 'tests/e2e/b.spec.ts',
+						capabilities: ['proxy', 'email'],
+						services: ['vault', 'gitea'],
+						fixturePools: ['pool-b', 'pool-a'],
+					},
+					{
+						path: 'tests/e2e/a.spec.ts',
+						capabilities: [],
+						services: [],
+						fixturePools: ['pool-a'],
+					},
 				],
 			}),
-		).toEqual({
-			'a.spec.ts': ['pool-a'],
-			'b.spec.ts': ['pool-b'],
-			'mixed.spec.ts': ['pool-a', 'pool-b'],
-		});
+		).toEqual([
+			{
+				path: 'tests/e2e/a.spec.ts',
+				capabilities: [],
+				services: [],
+				fixturePools: ['pool-a'],
+			},
+			{
+				path: 'tests/e2e/b.spec.ts',
+				capabilities: ['email', 'proxy'],
+				services: ['gitea', 'vault'],
+				fixturePools: ['pool-a', 'pool-b'],
+			},
+		]);
 	});
 
 	it.each([
-		[null, 'Playwright returned invalid profile data'],
-		[{}, 'Playwright returned invalid profile data'],
-		[{ profiles: [{}] }, 'Playwright returned an invalid fixture-pool profile'],
+		[null, 'Playwright returned invalid spec data'],
+		[{}, 'Playwright returned invalid spec data'],
+		[{ specs: [null] }, 'Playwright returned an invalid spec entry'],
+		[{ specs: [{}] }, 'Playwright returned an invalid spec entry'],
 		[
-			{ profiles: [{ poolDigest: 'pool-a', specs: [42] }] },
-			'Playwright returned an invalid spec path',
+			{ specs: [{ path: 'a.spec.ts', capabilities: [42], services: [], fixturePools: ['p'] }] },
+			'Playwright returned an invalid spec entry',
 		],
-	])('rejects invalid reporter data', (report, message) => {
-		expect(() => buildDistributionGroups(report)).toThrow(message);
+		[
+			{ specs: [{ path: 'a.spec.ts', capabilities: [], services: [42], fixturePools: ['p'] }] },
+			'Playwright returned an invalid spec entry',
+		],
+		[
+			{ specs: [{ path: 'a.spec.ts', capabilities: [], services: [], fixturePools: [] }] },
+			'Playwright returned an invalid spec entry',
+		],
+		[
+			{ specs: [{ path: 'a.spec.ts', capabilities: [], services: [], fixturePools: [42] }] },
+			'Playwright returned an invalid spec entry',
+		],
+	])('rejects invalid reporter data: %j', (report, message) => {
+		expect(() => buildDistributionSpecs(report)).toThrow(message);
 	});
 });
 
