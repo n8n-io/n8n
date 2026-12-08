@@ -435,26 +435,6 @@ export function loadLanguage(locale: string, messages: Record<string, unknown>) 
 
 	i18nInstance.global.setLocaleMessage(locale, rest);
 
-	// A message with a syntax error throws each time that it is shown. Remove it, so that its
-	// key shows the English text.
-	const invalidKeys = Object.keys(rest).filter((key) => {
-		try {
-			i18nInstance.global.t(key, {}, { locale });
-			return false;
-		} catch {
-			return true;
-		}
-	});
-	if (invalidKeys.length > 0) {
-		console.warn(
-			`Ignored ${invalidKeys.length} messages of the locale "${locale}" that have a syntax error: ${invalidKeys.join(', ')}`,
-		);
-		i18nInstance.global.setLocaleMessage(
-			locale,
-			Object.fromEntries(Object.entries(rest).filter(([key]) => !invalidKeys.includes(key))),
-		);
-	}
-
 	if (numberFormats) {
 		i18nInstance.global.setNumberFormat(locale, numberFormats);
 	}

@@ -61,36 +61,6 @@ describe(I18nClass, () => {
 	});
 });
 
-describe('loadLanguage with messages that have a syntax error', () => {
-	afterEach(() => {
-		i18nInstance.global.locale.value = 'en';
-		document.querySelector('html')?.setAttribute('lang', 'en');
-		vi.restoreAllMocks();
-	});
-
-	it('shows the English text for each message that cannot be compiled', () => {
-		const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-		i18nInstance.global.mergeLocaleMessage('en', {
-			validKey: 'Valid',
-			atKey: 'Contact',
-			braceKey: 'Count',
-		});
-
-		loadLanguage('sv', {
-			validKey: 'Giltig',
-			atKey: 'Kontakt: support@example.com',
-			braceKey: 'Antal {count',
-		});
-
-		expect(i18nInstance.global.t('validKey')).toBe('Giltig');
-		expect(i18nInstance.global.t('atKey')).toBe('Contact');
-		expect(i18nInstance.global.t('braceKey')).toBe('Count');
-		expect(consoleWarn).toHaveBeenCalledWith(
-			'Ignored 2 messages of the locale "sv" that have a syntax error: atKey, braceKey',
-		);
-	});
-});
-
 describe('autocompleteUIValues', () => {
 	afterEach(() => {
 		i18nInstance.global.locale.value = 'en';
