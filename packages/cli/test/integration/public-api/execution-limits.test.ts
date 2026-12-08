@@ -304,6 +304,7 @@ describe('Public API /api/v1/execution-limits/instance/usage', () => {
 });
 
 describe('Public API /api/v1/execution-limits/projects/.../usage', () => {
+	const PROJECT_LIST_PATH = '/execution-limits/projects/usage';
 	const projectUsagePath = (projectId: string) => `/execution-limits/projects/${projectId}/usage`;
 
 	const dataSource = () => Container.get(DataSource);
@@ -326,6 +327,9 @@ describe('Public API /api/v1/execution-limits/projects/.../usage', () => {
 			.insert({ policyId: id, projectId });
 		return id;
 	};
+
+	const projectIdsOf = (items: Array<{ projectId: string }>) =>
+		items.map(({ projectId }) => projectId);
 
 	// A frozen clock keeps the inserted day and the queried period in the same period.
 	beforeEach(() => {
@@ -368,12 +372,28 @@ describe('Public API /api/v1/execution-limits/projects/.../usage', () => {
 				maxExecutions: 50,
 				workflowExecutions: 10,
 				remaining: 40,
+				source: 'policy',
 				policyId,
 				policyName: 'Team',
 			});
 		});
 
-		test('returns 200 with the project ID and null for every other field for a project with no policy', async () => {
+		test('returns source project with a null policy ID and name for a project with its own limits', async () => {
+			const project = await createTeamProject();
+			await givePolicy(project.id, { name: null, periodUnit: 'day', maxExecutions: 5 });
+
+			const response = await testServer.publicApiAgentFor(owner).get(projectUsagePath(project.id));
+
+			expect(response.statusCode).toBe(200);
+			expect(response.body).toMatchObject({
+				source: 'project',
+				policyId: null,
+				policyName: null,
+				maxExecutions: 5,
+			});
+		});
+
+		test('returns 200 with source none, the project ID and null for every other field for a project with no policy', async () => {
 			const project = await createTeamProject();
 
 			const response = await testServer.publicApiAgentFor(owner).get(projectUsagePath(project.id));
@@ -387,19 +407,20 @@ describe('Public API /api/v1/execution-limits/projects/.../usage', () => {
 				workflowExecutions: null,
 				remaining: null,
 				projectId: project.id,
+				source: 'none',
 				policyId: null,
 				policyName: null,
 			});
 		});
 
-		test('returns 404 for an unknown project and for a personal project', async () => {
+		test('returns 404 for an unknown project and 400 for a personal project', async () => {
 			const unknown = await testServer.publicApiAgentFor(owner).get(projectUsagePath('unknown'));
 			const personal = await testServer
 				.publicApiAgentFor(owner)
 				.get(projectUsagePath((await getPersonalProject(owner)).id));
 
 			expect(unknown.statusCode).toBe(404);
-			expect(personal.statusCode).toBe(404);
+			expect(personal.statusCode).toBe(400);
 		});
 
 		test('allows a key with the read scope and rejects a missing API key or RBAC scope with 403', async () => {
@@ -423,6 +444,105 @@ describe('Public API /api/v1/execution-limits/projects/.../usage', () => {
 
 			vi.spyOn(Container.get(ModuleRegistry), 'isActive').mockReturnValue(false);
 			expect((await testServer.publicApiAgentFor(owner).get(path)).statusCode).toBe(503);
+		});
+	});
+
+	describe('GET /projects/usage', () => {
+		test('lists only projects with a policy, including an unlimited policy, sorted by project ID', async () => {
+			const [limited, unlimited] = [await createTeamProject(), await createTeamProject()];
+			await createTeamProject();
+			await givePolicy(limited.id, { name: null, periodUnit: 'week', maxExecutions: 50 });
+			await givePolicy(unlimited.id, {
+				name: 'Unlimited',
+				periodUnit: 'month',
+				maxExecutions: null,
+			});
+
+			const response = await testServer.publicApiAgentFor(owner).get(PROJECT_LIST_PATH);
+
+			expect(response.statusCode).toBe(200);
+			expect(response.body.nextCursor).toBeNull();
+			const items: Array<{ projectId: string }> = response.body.data;
+			expect(projectIdsOf(items)).toEqual([limited.id, unlimited.id].sort());
+			expect(items.find(({ projectId }) => projectId === unlimited.id)).toMatchObject({
+				periodUnit: 'month',
+				maxExecutions: null,
+				remaining: null,
+				workflowExecutions: 0,
+				source: 'policy',
+				policyName: 'Unlimited',
+			});
+			expect(items.find(({ projectId }) => projectId === limited.id)).toMatchObject({
+				periodUnit: 'week',
+				maxExecutions: 50,
+				source: 'project',
+				policyId: null,
+				policyName: null,
+			});
+		});
+
+		test('pages with a cursor and returns a null cursor on the last page', async () => {
+			const projects = [
+				await createTeamProject(),
+				await createTeamProject(),
+				await createTeamProject(),
+			];
+			for (const project of projects) {
+				await givePolicy(project.id, { name: null, periodUnit: 'month', maxExecutions: 10 });
+			}
+			const sortedIds = projects.map(({ id }) => id).sort();
+			const agent = testServer.publicApiAgentFor(owner);
+
+			const first = await agent.get(PROJECT_LIST_PATH).query({ limit: 2 });
+			const second = await agent.get(PROJECT_LIST_PATH).query({ cursor: first.body.nextCursor });
+
+			expect(first.statusCode).toBe(200);
+			expect(projectIdsOf(first.body.data)).toEqual(sortedIds.slice(0, 2));
+			expect(first.body.nextCursor).toEqual(expect.any(String));
+			expect(second.statusCode).toBe(200);
+			expect(projectIdsOf(second.body.data)).toEqual(sortedIds.slice(2));
+			expect(second.body.nextCursor).toBeNull();
+		});
+
+		test('returns an empty list when no project has a policy', async () => {
+			const response = await testServer.publicApiAgentFor(owner).get(PROJECT_LIST_PATH);
+
+			expect(response.statusCode).toBe(200);
+			expect(response.body).toEqual({ data: [], nextCursor: null });
+		});
+
+		test('rejects an invalid cursor with 400', async () => {
+			const response = await testServer
+				.publicApiAgentFor(owner)
+				.get(PROJECT_LIST_PATH)
+				.query({ cursor: 'not-a-cursor' });
+
+			expect(response.statusCode).toBe(400);
+		});
+
+		test('allows a key with the read scope and rejects a missing API key or RBAC scope with 403', async () => {
+			const agentFor = (user: User) => testServer.publicApiAgentFor(user).get(PROJECT_LIST_PATH);
+
+			expect((await agentFor(readOnlyOwner)).statusCode).toBe(200);
+			expect((await agentFor(unscopedOwner)).statusCode).toBe(403);
+			expect((await agentFor(member)).statusCode).toBe(403);
+		});
+
+		test('rejects with 401 without an API key, 403 without the license feature, and 503 without the module', async () => {
+			expect(
+				(await testServer.publicApiAgentWithoutApiKey().get(PROJECT_LIST_PATH)).statusCode,
+			).toBe(401);
+
+			testServer.license.disable(LICENSE_FEATURES.EXECUTION_LIMITS);
+			expect((await testServer.publicApiAgentFor(owner).get(PROJECT_LIST_PATH)).statusCode).toBe(
+				403,
+			);
+			testServer.license.enable(LICENSE_FEATURES.EXECUTION_LIMITS);
+
+			vi.spyOn(Container.get(ModuleRegistry), 'isActive').mockReturnValue(false);
+			expect((await testServer.publicApiAgentFor(owner).get(PROJECT_LIST_PATH)).statusCode).toBe(
+				503,
+			);
 		});
 	});
 });

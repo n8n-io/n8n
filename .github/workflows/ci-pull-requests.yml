@@ -373,9 +373,9 @@ jobs:
   # Engine v2 parity: runs the `@engine:*` specs against a main that routes
   # every workflow to the new engine, which runs as one container per role.
   # Runs, and blocks, when engine code changes or when the PR carries the
-  # `force-engine-e2e` label; skipped otherwise. One shard is enough while the
-  # tagged set is small. Internal PRs only: this project has no fork variant
-  # yet.
+  # `force-engine-e2e` label; skipped otherwise. Four shards keep the suite
+  # around ~6 min p50 (vs ~22 min on a single shard). Internal PRs only: this
+  # project has no fork variant yet.
   e2e-engine:
     name: E2E on engine v2
     needs: [install-and-build, prepare-docker]
@@ -391,7 +391,9 @@ jobs:
       test-mode: docker-artifact
       test-command: pnpm --filter=n8n-playwright test:container:engine-v2:e2e
       workers: '1'
+      pre-generated-matrix: '[{"shard":1,"images":""},{"shard":2,"images":""},{"shard":3,"images":""},{"shard":4,"images":""}]'
       artifact-prefix: e2e-engine
+      skip-shard-upload-when-recording: true
     secrets: inherit
 
   # Engine parity: generated workflows run on engine v1 and engine v2 in one
