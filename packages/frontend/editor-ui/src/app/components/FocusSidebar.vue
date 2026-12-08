@@ -9,8 +9,11 @@ import { useTelemetryContext } from '@/app/composables/useTelemetryContext';
 import { computed, onMounted, watch, useTemplateRef, onBeforeUnmount } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useActiveElement, useThrottleFn } from '@vueuse/core';
-import { CanvasNodeRenderType, isCanvasGroupNode } from '@/features/workflows/canvas/canvas.types';
-import { useCanvasStore } from '@/app/stores/canvas.store';
+import {
+	CanvasNodeRenderType,
+	isCanvasGroupNode,
+	type CanvasNodeOrGroup,
+} from '@/features/workflows/canvas/canvas.types';
 import { type ContextMenuAction } from '@/features/shared/contextMenu/composables/useContextMenuItems';
 import type { INodeUi, ResizeData } from '@/Interface';
 import { N8nResizeWrapper } from '@n8n/design-system';
@@ -24,8 +27,9 @@ import { useEvaluationsLicense } from '@/features/ai/evaluation.ee/composables/u
 
 defineOptions({ name: 'FocusSidebar' });
 
-defineProps<{
+const props = defineProps<{
 	isCanvasReadOnly: boolean;
+	selectedNodes: CanvasNodeOrGroup[];
 }>();
 
 const emit = defineEmits<{
@@ -40,7 +44,6 @@ const experimentalNdvStore = useExperimentalNdvStore();
 const setupPanelStore = useSetupPanelStore();
 const telemetry = useTelemetry();
 const deviceSupport = useDeviceSupport();
-const canvasStore = useCanvasStore();
 const activeElement = useActiveElement();
 
 useTelemetryContext({ view_shown: 'focus_panel' });
@@ -87,7 +90,7 @@ const node = computed<INodeUi | undefined>(() => {
 		return resolvedParameter.value?.node;
 	}
 
-	const selected = canvasStore.selectedNodes[0];
+	const selected = props.selectedNodes[0];
 
 	return selected &&
 		!isCanvasGroupNode(selected) &&
@@ -205,6 +208,7 @@ onBeforeUnmount(() => {
 				<FocusPanel
 					v-else
 					:is-canvas-read-only="isCanvasReadOnly"
+					:selected-nodes="selectedNodes"
 					@context-menu-action="onContextMenuAction"
 				/>
 			</div>

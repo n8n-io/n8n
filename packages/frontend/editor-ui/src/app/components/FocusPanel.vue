@@ -44,8 +44,11 @@ import { useExperimentalNdvStore } from '@/features/workflows/canvas/experimenta
 import { injectNDVStore } from '@/features/ndv/shared/ndv.store';
 import ExperimentalFocusPanelHeader from '@/features/workflows/canvas/experimental/components/ExperimentalFocusPanelHeader.vue';
 import { type ContextMenuAction } from '@/features/shared/contextMenu/composables/useContextMenuItems';
-import { CanvasNodeRenderType, isCanvasGroupNode } from '@/features/workflows/canvas/canvas.types';
-import { useCanvasStore } from '@/app/stores/canvas.store';
+import {
+	CanvasNodeRenderType,
+	isCanvasGroupNode,
+	type CanvasNodeOrGroup,
+} from '@/features/workflows/canvas/canvas.types';
 import { useCanvasOperations } from '@/app/composables/useCanvasOperations';
 import { useSetupPanelStore } from '@/features/setupPanel/setupPanel.store';
 
@@ -54,6 +57,8 @@ defineOptions({ name: 'FocusPanel' });
 
 const props = defineProps<{
 	isCanvasReadOnly: boolean;
+	/** Selected nodes and groups of the canvas that shows this panel */
+	selectedNodes: CanvasNodeOrGroup[];
 }>();
 
 const emit = defineEmits<{
@@ -80,7 +85,6 @@ const nodeSettingsParameters = useNodeSettingsParameters();
 const environmentsStore = useEnvironmentsStore();
 const experimentalNdvStore = useExperimentalNdvStore();
 const ndvStore = injectNDVStore();
-const canvasStore = useCanvasStore();
 const { renameNode } = useCanvasOperations();
 
 const resolvedParameter = computed(() => focusPanelStore.resolvedParameter);
@@ -128,7 +132,7 @@ const node = computed<INodeUi | undefined>(() => {
 		return resolvedParameter.value?.node;
 	}
 
-	const selected = canvasStore.selectedNodes[0];
+	const selected = props.selectedNodes[0];
 
 	return selected &&
 		!isCanvasGroupNode(selected) &&
@@ -136,7 +140,7 @@ const node = computed<INodeUi | undefined>(() => {
 		? (workflowDocumentStore?.value?.allNodes ?? []).find((n) => n.id === selected.id)
 		: undefined;
 });
-const multipleNodesSelected = computed(() => canvasStore.selectedNodes.length > 1);
+const multipleNodesSelected = computed(() => props.selectedNodes.length > 1);
 
 const isDeprecated = computed(() => !!node.value && nodeTypesStore.isNodeDeprecated(node.value));
 
@@ -227,7 +231,7 @@ const isNodeExecuting = computed(() =>
 	workflowExecutionStateStore.value.executingNode.isNodeExecuting(node.value?.name ?? ''),
 );
 
-const selectedNodeIds = computed(() => canvasStore.selectedNodes.map((n) => n.id));
+const selectedNodeIds = computed(() => props.selectedNodes.map((n) => n.id));
 
 const emptyTitle = computed(() =>
 	experimentalNdvStore.isNdvInFocusPanelEnabled

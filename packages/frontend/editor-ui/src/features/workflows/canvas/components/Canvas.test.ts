@@ -61,7 +61,6 @@ import {
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useContextMenu } from '@/features/shared/contextMenu/composables/useContextMenu';
 import { useUIStore } from '@/app/stores/ui.store';
-import { useCanvasStore } from '@/app/stores/canvas.store';
 import { createTestNode } from '@/__tests__/mocks';
 import { MESSAGE_AN_AGENT_NODE_TYPE } from '@/app/constants/nodeTypes';
 import { useAgentNodeCanvasGeometryStore } from '@/features/agents/agentNodeCanvasGeometry.store';
@@ -3591,7 +3590,7 @@ describe('Canvas', () => {
 			expect(container.querySelector('[data-test-id="canvas-node"]')).toBe(nodeElement);
 		});
 
-		it('emits its selection and does not write it to the canvas store', async () => {
+		it('emits its selection', async () => {
 			const node = createCanvasNodeElement({ id: 'node-1' });
 			const { container, emitted } = renderComponent({ props: { nodes: [node] } });
 			await waitFor(() =>
@@ -3606,8 +3605,6 @@ describe('Canvas', () => {
 					expect.objectContaining({ id: 'node-1' }),
 				]),
 			);
-			// Only NodeView passes the selection of the main canvas to the store, for the focus panel
-			expect(useCanvasStore().selectedNodes).toEqual([]);
 		});
 	});
 });
