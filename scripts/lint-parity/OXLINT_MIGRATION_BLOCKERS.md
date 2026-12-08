@@ -198,7 +198,7 @@ node scripts/lint-parity/majority.mjs
 Before changing the config, create the baseline snapshot. After the change, create the second snapshot and compare them:
 
 ```sh
-pnpm turbo run build --filter=@n8n/eslint-config
+pnpm turbo run build:lint-config --filter=@n8n/eslint-config
 node scripts/lint-parity/snapshot.mjs --out /tmp/lint-before.json
 # Change the config.
 node scripts/lint-parity/snapshot.mjs --out /tmp/lint-after.json
