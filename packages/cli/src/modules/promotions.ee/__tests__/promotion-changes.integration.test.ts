@@ -23,7 +23,6 @@ import {
 	WorkflowRepository,
 	WorkflowTagMappingRepository,
 } from '@n8n/db';
-import { GlobalConfig } from '@n8n/config';
 import { GLOBAL_MEMBER_SCOPES } from '@n8n/permissions';
 import { Container } from '@n8n/di';
 import type { InstanceSettings } from 'n8n-core';
@@ -72,11 +71,7 @@ import { PromotionsService } from '../promotions.service';
 import { PromotionWorkingDirectoryService } from '../promotion-working-directory.service';
 import { storedAgentConfig } from '@/modules/agents/__tests__/test-utils/stored-agent-config';
 import { createFixtureGit } from './utils/git-remote-fixture';
-import {
-	createPromotingProjectAdmin,
-	insertTokenProvider,
-	writeInstancePromotionPackage,
-} from './utils/promotion-fixtures';
+import { insertTokenProvider, writeInstancePromotionPackage } from './utils/promotion-fixtures';
 
 const instanceFolder = mkdtempSync(path.join(tmpdir(), 'promotion-preview-'));
 const emptyRemoteSeed = path.join(instanceFolder, 'empty-remote.git');
