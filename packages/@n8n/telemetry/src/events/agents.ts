@@ -1616,13 +1616,23 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 		properties: z.object({
 			...agentActorIdentity,
 			backend: safeTestingBackend,
-			requested_count: z.number().int(),
-			done_count: z.number().int(),
-			failed_count: z.number().int(),
+			requested_count: z
+				.number()
+				.int()
+				.describe('All action ids of the request, also ids that the test chat does not have'),
+			done_count: z.number().int().describe('Actions of this request that ran'),
+			failed_count: z
+				.number()
+				.int()
+				.describe('Actions of this request that failed. Earlier failures are not included'),
 			already_committed_count: z
 				.number()
 				.int()
 				.describe('Actions that ran in an earlier request and did not run again'),
+			already_failed_count: z
+				.number()
+				.int()
+				.describe('Actions that failed in an earlier request and did not run again'),
 		}),
 	},
 	AGENT_HELD_ACTIONS_SHOWN: {

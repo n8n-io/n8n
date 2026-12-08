@@ -22,7 +22,7 @@ import { AgentRuntimeCacheService } from '../agent-runtime-cache.service';
 import { hashAgentSandboxPrincipal } from '../agent-sandbox-principal';
 import { withToolGuardrails } from '../tool-guardrails';
 import { draftChatMemoryResourceId } from '../utils/agent-memory-scope';
-import { countBy, safeTrack, telemetryBackend } from './safe-testing-telemetry';
+import { safeTrack, telemetryBackend } from './safe-testing-telemetry';
 import type { HeldActionDescriptor } from './simulation-session';
 import { SimulationSessionService } from './simulation-session.service';
 
@@ -83,10 +83,13 @@ export class HeldActionCommitService {
 			() => undefined,
 		);
 		const pending: PendingCommitItem[] = [];
+		let alreadyCommittedCount = 0;
+		let alreadyFailedCount = 0;
 
 		for (const [index, actionId] of input.actionIds.entries()) {
 			const claim = session.beginCommitAction(actionId);
 			if (claim.status === 'already_committed') {
+				alreadyCommittedCount += 1;
 				results[index] = {
 					actionId,
 					toolName: claim.action.toolName,
@@ -95,6 +98,7 @@ export class HeldActionCommitService {
 				continue;
 			}
 			if (claim.status === 'already_failed') {
+				alreadyFailedCount += 1;
 				results[index] = {
 					actionId,
 					toolName: claim.action.toolName,
@@ -262,22 +266,22 @@ export class HeldActionCommitService {
 		const reported = results.filter(
 			(result): result is AgentTestRunCommitActionResult => result !== undefined,
 		);
-		const counts = countBy(
-			{ done: 0, failed: 0, already_committed: 0 },
-			reported.map((result) => result.status),
-		);
 		// A double submit or a retry of actions that all ran or failed before replays nothing, so it
 		// has no event. Only a newly claimed action counts as a replay.
 		if (pending.length > 0) {
+			// Every claimed action ends as done or failed. Earlier failures and unknown ids are
+			// reported as failed in the response, but did not run in this request.
+			const doneCount = pending.filter(({ index }) => results[index]?.status === 'done').length;
 			safeTrack(this.telemetry, this.logger, TELEMETRY_EVENT.AGENTS.USER_RAN_HELD_AGENT_ACTIONS, {
 				agent_id: input.agentId,
 				project_id: input.projectId,
 				user_id: input.user.id,
 				backend: telemetryBackend(session.backend),
 				requested_count: input.actionIds.length,
-				done_count: counts.done,
-				failed_count: counts.failed,
-				already_committed_count: counts.already_committed,
+				done_count: doneCount,
+				failed_count: pending.length - doneCount,
+				already_committed_count: alreadyCommittedCount,
+				already_failed_count: alreadyFailedCount,
 			});
 		}
 
