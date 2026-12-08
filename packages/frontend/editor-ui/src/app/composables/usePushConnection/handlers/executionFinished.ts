@@ -21,10 +21,10 @@ import {
 } from '@/app/stores/workflowDocument.store';
 import { useWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionState.store';
 import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
-import { useAiGatewayLowBalanceToast } from '@/app/composables/useAiGatewayLowBalanceToast';
 import { createExecutionDataId, useExecutionDataStore } from '@/app/stores/executionData.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useBuilderStore } from '@/features/ai/assistant/builder.store';
+import { useLowBalanceRunToast } from '@/experiments/gatewayCreditsTopUpNudges/composables/useLowBalanceRunToast';
 import {
 	WORKFLOW_ERROR_NUDGE_TOAST_CUSTOM_CLASS,
 	dismissWorkflowErrorNudge,
@@ -172,7 +172,8 @@ export async function executionFinished({ data }: ExecutionFinished, options: Pu
 
 		// Not awaited, so a slow wallet request does not hold back the run data.
 		if (walletRefresh && !suppressExecutionSuccessToasts) {
-			void walletRefresh.then(() => useAiGatewayLowBalanceToast().showIfLowBalance());
+			const run = { executionId: data.executionId, workflowId: data.workflowId };
+			void walletRefresh.then(async () => await useLowBalanceRunToast().showIfLowBalance(run));
 		}
 	}
 

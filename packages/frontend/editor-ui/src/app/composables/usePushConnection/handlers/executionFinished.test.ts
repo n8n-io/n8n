@@ -40,6 +40,7 @@ import { useReadyToRunStore } from '@/features/workflows/readyToRun/stores/ready
 import { useBuilderStore } from '@/features/ai/assistant/builder.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
+import { usePostHog } from '@/app/stores/posthog.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRunWorkflow } from '@/app/composables/useRunWorkflow';
 import type { PushHandlerOptions } from './types';
@@ -85,6 +86,10 @@ vi.mock('@/app/composables/useRunWorkflow', () => ({
 	useRunWorkflow: vi.fn(() => ({
 		runWorkflow,
 	})),
+}));
+
+vi.mock('@/features/ai/assistant/assistant.api', () => ({
+	getGatewayUsage: vi.fn(async () => ({ entries: [], total: 0 })),
 }));
 
 // Workflow error nudge
@@ -1223,6 +1228,7 @@ describe('low Gateway credits balance toast', () => {
 		aiGatewayStore.fetchWallet.mockImplementation(async () => {
 			aiGatewayStore.balance = balanceAfterRun;
 		});
+		mockedStore(usePostHog).getVariant.mockReturnValue('variant');
 	}
 
 	function finish(options: Partial<PushHandlerOptions> = {}) {
