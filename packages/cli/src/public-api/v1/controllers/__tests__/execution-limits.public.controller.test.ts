@@ -25,17 +25,29 @@ describe('ExecutionLimitsPublicController route metadata', () => {
 
 	const isWrite = (handlerName: string) => /^(put|delete)/.test(handlerName);
 
-	it('mounts at /execution-limits with the instance and project routes', () => {
+	it('mounts at /execution-limits with the instance, project and scope policy routes', () => {
 		expect(metadata.basePath).toBe('/execution-limits');
 		expect(routeCases.map(({ handlerName }) => handlerName).sort()).toEqual([
 			'deleteProjectExecutionLimit',
+			'getExecutionLimitScopePolicy',
 			'getInstanceExecutionLimit',
 			'getInstanceExecutionUsage',
 			'getProjectExecutionLimit',
 			'getProjectExecutionUsage',
+			'listProjectExecutionUsage',
+			'putExecutionLimitScopePolicy',
 			'putInstanceExecutionLimit',
 			'putProjectExecutionLimit',
 		]);
+	});
+
+	it('registers the project usage list before any /projects/:projectId route that would match it', () => {
+		const paths = routeCases.map(({ route }) => route.path);
+		const listIndex = paths.indexOf('/projects/usage');
+		const firstMatchingIndex = paths.findIndex((path) => /^\/projects\/:[^/]+$/.test(path));
+
+		expect(listIndex).toBeGreaterThanOrEqual(0);
+		expect(firstMatchingIndex === -1 || listIndex < firstMatchingIndex).toBe(true);
 	});
 
 	it('documents 404 for the usage route of one project', () => {
@@ -110,8 +122,17 @@ describe('ExecutionLimitsPublicController with the module disabled', () => {
 		await expect(controller.getProjectExecutionUsage(req, res, 'p1')).rejects.toThrow(
 			ServiceUnavailableError,
 		);
+		await expect(controller.listProjectExecutionUsage(req, res, { limit: 10 })).rejects.toThrow(
+			ServiceUnavailableError,
+		);
 		await expect(
 			controller.putInstanceExecutionLimit(req, res, {} as PutInstanceExecutionLimitDto),
+		).rejects.toThrow(ServiceUnavailableError);
+		await expect(controller.getExecutionLimitScopePolicy(req, res, 'newProjects')).rejects.toThrow(
+			ServiceUnavailableError,
+		);
+		await expect(
+			controller.putExecutionLimitScopePolicy(req, res, 'newProjects', { policyId: null }),
 		).rejects.toThrow(ServiceUnavailableError);
 
 		expect(moduleRegistry.isActive).toHaveBeenCalledWith('execution-limits');
@@ -220,8 +241,26 @@ describe('ExecutionLimitsPublicController handler bodies', () => {
 			maxExecutions: 10,
 			workflowExecutions: 3,
 			remaining: 7,
+			source: 'policy',
 			policyId: 'policy-1',
 			policyName: 'Team',
+		});
+	});
+
+	it('listProjectExecutionUsage reads the page that the cursor selects and returns the next cursor', async () => {
+		service.listProjectUsage.mockResolvedValue({ items: [projectUsage('p2')], count: 3 });
+		const cursor = Buffer.from(JSON.stringify({ offset: 1, limit: 1 })).toString('base64');
+
+		const result = await controller.listProjectExecutionUsage(mock<AuthenticatedRequest>(), res, {
+			limit: 100,
+			cursor,
+		});
+
+		expect(service.listProjectUsage).toHaveBeenCalledExactlyOnceWith({ offset: 1, limit: 1 });
+		expect(result.data.map(({ projectId }) => projectId)).toEqual(['p2']);
+		expect(JSON.parse(Buffer.from(result.nextCursor ?? '', 'base64').toString())).toEqual({
+			offset: 2,
+			limit: 1,
 		});
 	});
 

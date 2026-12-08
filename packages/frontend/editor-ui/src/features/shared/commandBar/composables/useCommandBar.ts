@@ -7,7 +7,8 @@ import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { getDebounceTime } from '@n8n/composables/useDebounce';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
-import { DEBOUNCE_TIME, VIEWS } from '@/app/constants';
+import { DEBOUNCE_TIME } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { PROJECT_DATA_TABLES, DATA_TABLE_VIEW } from '@/features/core/dataTable/constants';
 import {
 	CHAT_CONVERSATION_VIEW,

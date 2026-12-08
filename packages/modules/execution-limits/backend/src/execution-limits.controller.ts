@@ -1,11 +1,14 @@
 import {
+	PaginationDto,
 	PutInstanceExecutionLimitDto,
 	toExecutionUsage,
 	toInstanceExecutionLimit,
 	toProjectExecutionUsage,
+	toProjectExecutionUsageListItem,
 	type ExecutionUsageDto,
 	type InstanceExecutionLimitDto,
 	type ProjectExecutionUsageDto,
+	type ProjectExecutionUsagePage,
 } from '@n8n/api-types';
 import { loginIdOf } from '@n8n/backend-services';
 import { LICENSE_FEATURES } from '@n8n/constants';
@@ -18,6 +21,7 @@ import {
 	Param,
 	ProjectScope,
 	Put,
+	Query,
 	RestController,
 } from '@n8n/decorators';
 
@@ -41,6 +45,26 @@ export class ExecutionLimitsController {
 		const { usage, maxExecutions } = await this.executionLimitsService.getInstanceUsage();
 
 		return toExecutionUsage(usage, maxExecutions);
+	}
+
+	// Routes register in declaration order, so this route must stay above any `/projects/:projectId` route.
+	@Get('/projects/usage')
+	@Licensed(LICENSE_FEATURES.EXECUTION_LIMITS)
+	@GlobalScope('executionLimit:read')
+	async listProjectUsage(
+		_req: AuthenticatedRequest,
+		_res: unknown,
+		@Query query: PaginationDto,
+	): Promise<ProjectExecutionUsagePage> {
+		const { items, count } = await this.executionLimitsService.listProjectUsage({
+			offset: query.skip,
+			limit: query.take,
+		});
+
+		return {
+			count,
+			data: items.map((item) => toProjectExecutionUsageListItem(item)),
+		};
 	}
 
 	@Get('/projects/:projectId/usage')
