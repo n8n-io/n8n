@@ -22,6 +22,7 @@ import type {
 	ISourceData,
 	IWorkflowBase,
 	IWorkflowExecuteAdditionalData,
+	NodeConnectionType,
 	Workflow,
 	WorkflowExecuteMode,
 } from 'n8n-workflow';
@@ -52,7 +53,7 @@ export interface V1NodeStepConfig {
 export interface SubNode {
 	id: string;
 	name: string;
-	connectionType: string;
+	connectionType: NodeConnectionType;
 	/** The input slot of that type on the parent node. */
 	connectionIndex: number;
 	config: V1NodeStepConfig;

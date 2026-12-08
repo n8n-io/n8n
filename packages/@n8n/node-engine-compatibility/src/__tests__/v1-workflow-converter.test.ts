@@ -1178,7 +1178,7 @@ describe('V1WorkflowConverter', () => {
 
 		const entry = (
 			source: INode,
-			connectionType: string,
+			connectionType: NodeConnectionType,
 			{ connectionIndex = 0, subNodes }: { connectionIndex?: number; subNodes?: SubNode[] } = {},
 		): SubNode => ({
 			id: source.id,

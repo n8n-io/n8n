@@ -489,9 +489,8 @@ function assertSupportedExecutionSettings(node: INode): void {
 }
 
 /**
- * Holds the sub-node trees of the given root nodes. Root nodes are the enabled
- * nodes that the trigger reaches over `main`, except the trigger itself.
- * Sub-nodes can have their own sub-nodes.
+ * Holds the sub-node trees of the given root nodes.
+ * Sub-nodes can have their own sub-nodes recursively.
  */
 class SubNodeTrees {
 	private readonly nodesByName: Map<string, INode>;
