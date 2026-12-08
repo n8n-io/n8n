@@ -555,8 +555,12 @@ export {
 	GATEWAY_CONFIRMATION_REQUIRED_PREFIX,
 	InstanceAiSendMessageRequest,
 	InstanceAiEvalExecutionRequest,
+	InstanceAiEvalSimAdminRequest,
+	InstanceAiEvalSimRequestRequest,
+	InstanceAiEvalSimPollRequest,
 	InstanceAiEvalAgentExecutionRequest,
 	InstanceAiEvalCredentialAllowlistRequest,
+	InstanceAiEvalThreadSimRequest,
 	InstanceAiEvalCredentialTestTargetRequest,
 	InstanceAiAssistantEvalCreateThreadRequest,
 	InstanceAiAssistantEvalThreadOverridesRequest,
@@ -575,6 +579,7 @@ export {
 	type InstanceAiCloudBrowserReturnControlResponse,
 	type InstanceAiSavedLogin,
 	type InstanceAiSavedLoginsMode,
+	type InstanceAiModelApiFormat,
 	type InstanceAiSavedLoginsResponse,
 	type InstanceAiCloudBrowserLoginToSaveResponse,
 	InstanceAiEnsureThreadRequest,
@@ -825,6 +830,9 @@ export type {
 	InstanceAiEvalRewrittenCredential,
 	InstanceAiEvalLlmUsage,
 	InstanceAiEvalExecutionResult,
+	InstanceAiEvalSimAdminResult,
+	InstanceAiEvalSimRequestResult,
+	InstanceAiEvalSimPollResult,
 	InstanceAiEvalAgentToolCallRecord,
 	InstanceAiEvalAgentModelTurnRecord,
 	InstanceAiEvalAgentScenarioSeed,
@@ -874,6 +882,14 @@ export type {
 	AssistantPreferenceCardUndoResponse,
 	AssistantPreferenceCardEditResponse,
 } from './schemas/assistant-preference-cards.schema';
+
+export type {
+	AssistantUsageSummary,
+	AssistantUsageDay,
+	AssistantUsageResponse,
+	AssistantUsageUser,
+	AssistantUsageUsersResponse,
+} from './schemas/assistant-usage.schema';
 
 export {
 	assistantAgentTargetSchema,
@@ -1111,6 +1127,8 @@ export {
 	MOONSHOTAI_KIMI_K3_MODEL_ID,
 	MOONSHOTAI_KIMI_K3_MODEL_NAME,
 	MOONSHOTAI_KIMI_K3_PROVIDER,
+	findCustomModelDefaults,
+	hasCustomModelDefaults,
 	isMoonshotaiKimiK3ModelId,
 } from './constants/instance-ai-models';
 export {

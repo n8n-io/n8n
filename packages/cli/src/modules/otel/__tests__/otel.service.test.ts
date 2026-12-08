@@ -141,6 +141,15 @@ vi.mock('@grpc/grpc-js', () => ({
 
 vi.mock('@opentelemetry/sdk-trace-base', () => ({
 	AlwaysOffSampler: vi.fn(),
+	AlwaysOnSampler: vi.fn().mockImplementation(function () {
+		return {};
+	}),
+	ParentBasedSampler: vi.fn().mockImplementation(function () {
+		return {};
+	}),
+	TraceIdRatioBasedSampler: vi.fn().mockImplementation(function () {
+		return {};
+	}),
 	BatchSpanProcessor: vi.fn(),
 	BasicTracerProvider: vi.fn().mockImplementation(function (config: {
 		spanProcessors?: unknown[];
@@ -168,9 +177,6 @@ vi.mock('@opentelemetry/resources', () => ({
 
 vi.mock('@opentelemetry/sdk-trace-node', () => ({
 	TraceIdRatioBasedSampler: vi.fn().mockImplementation(function () {
-		return {};
-	}),
-	ParentBasedSampler: vi.fn().mockImplementation(function () {
 		return {};
 	}),
 }));
@@ -662,6 +668,86 @@ describe('OtelService', () => {
 				expect(warnings).toEqual([
 					[expect.stringContaining('OTEL_PROPAGATORS'), { unknown: ['b3'] }],
 				]);
+			});
+		});
+
+		describe('when OTEL_TRACES_SAMPLER is set', () => {
+			const clearSamplerEnv = () => {
+				delete process.env.OTEL_TRACES_SAMPLER;
+				delete process.env.OTEL_TRACES_SAMPLER_ARG;
+			};
+			beforeEach(clearSamplerEnv);
+			afterEach(clearSamplerEnv);
+
+			const UNKNOWN_SAMPLER =
+				'Ignored the value of OTEL_TRACES_SAMPLER, because n8n does not support it. Write the sampler name in lower case. n8n uses the default sampler parentbased_traceidratio.';
+			const NO_SAMPLE_RATE =
+				'The sampler from OTEL_TRACES_SAMPLER does not use a sample rate, so the trace sample rate has no effect.';
+
+			const samplerLogs = (calls: Array<[message: string, ...rest: unknown[]]>) =>
+				calls.filter(([message]) => message.includes('OTEL_TRACES_SAMPLER'));
+
+			const startWithSampler = async (value: string | undefined) => {
+				if (value !== undefined) process.env.OTEL_TRACES_SAMPLER = value;
+				otelSettingsService.loadSettings.mockResolvedValue(enabledSettings);
+				const started = createService(otelSdk);
+
+				await started.init();
+				await started.applySavedSettings();
+			};
+
+			it('warns once about a value n8n does not support, and not again on a reload', async () => {
+				await startWithSampler('jaeger_remote');
+
+				expect(samplerLogs(logger.warn.mock.calls)).toEqual([
+					[UNKNOWN_SAMPLER, { unknown: 'jaeger_remote' }],
+				]);
+			});
+
+			it.each(['always_on', 'always_off', 'parentbased_always_on', 'parentbased_always_off'])(
+				'logs once that the sample rate has no effect for %s',
+				async (value) => {
+					await startWithSampler(value);
+
+					expect(samplerLogs(logger.info.mock.calls)).toEqual([
+						[NO_SAMPLE_RATE, { sampler: value }],
+					]);
+					expect(samplerLogs(logger.warn.mock.calls)).toEqual([]);
+				},
+			);
+
+			it.each([undefined, 'traceidratio', 'parentbased_traceidratio'])(
+				'logs nothing about the sampler for %s',
+				async (value) => {
+					await startWithSampler(value);
+
+					expect(samplerLogs(logger.info.mock.calls)).toEqual([]);
+					expect(samplerLogs(logger.warn.mock.calls)).toEqual([]);
+				},
+			);
+
+			it('warns once that the export ignores OTEL_TRACES_SAMPLER_ARG', async () => {
+				process.env.OTEL_TRACES_SAMPLER_ARG = '0.1';
+
+				await startWithSampler(undefined);
+
+				expect(samplerLogs(logger.warn.mock.calls)).toEqual([
+					[
+						'The n8n OpenTelemetry export ignores OTEL_TRACES_SAMPLER_ARG. It takes the sample rate from N8N_OTEL_TRACES_SAMPLE_RATE or from the OpenTelemetry settings.',
+						{ value: '0.1' },
+					],
+				]);
+			});
+
+			it('logs nothing about the sampler when the OpenTelemetry setup does not run', async () => {
+				process.env.OTEL_TRACES_SAMPLER = 'jaeger_remote';
+				process.env.OTEL_TRACES_SAMPLER_ARG = '0.1';
+				otelSettingsService.loadSettings.mockResolvedValue(enabledSettings);
+
+				await createService(mock<OtelSdk>({ isRunning: false })).init();
+
+				expect(samplerLogs(logger.info.mock.calls)).toEqual([]);
+				expect(samplerLogs(logger.warn.mock.calls)).toEqual([]);
 			});
 		});
 

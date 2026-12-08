@@ -344,7 +344,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 			this.trackRunEnd(
 				{ threadId: turn.thread.id, userId: turn.user.id, runId: options.runId },
 				aborted ? 'cancelled' : 'errored',
-				{ error, errorSource: 'exception' },
+				{ errorSource: 'exception' },
 			);
 			this.errorReporter.endRun(options.runId, errorReporting);
 			await trace?.finish({ status: aborted ? 'cancelled' : 'errored', error });
@@ -707,13 +707,14 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 
 	/**
 	 * Sends the events of a settled turn segment, as the current runtime does.
-	 * A suspended segment reports only the text before its card. Only a start
-	 * turn has preferences, so a resume does not report them again.
+	 * A suspended segment sends the message event only when it wrote text before
+	 * its card. Only a start turn has preferences, so a resume does not report
+	 * them again.
 	 */
 	private trackSettledTurn(
 		turn: SystemAgentTurn<AssistantSandboxLease>,
 		runId: string,
-		{ status, error }: SystemAgentTurnOutcome,
+		{ status }: SystemAgentTurnOutcome,
 		segment: {
 			errorSource: 'stream' | 'exception';
 			modelId: ModelConfig;
@@ -749,13 +750,12 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		if (status === 'completed' || (status === 'suspended' && segment.replyText)) {
 			this.telemetry.track('Builder sent message', {
 				...scope,
-				...this.settingsService.telemetryContent('message', segment.replyText),
 				...(status === 'suspended' ? { is_intermediate: true } : {}),
 			});
 		}
 		if (status === 'completed') this.telemetry.track('Builder satisfied user intent', scope);
 		if (status !== 'suspended') {
-			this.trackRunEnd({ threadId, userId, runId }, status, { ...segment, error });
+			this.trackRunEnd({ threadId, userId, runId }, status, segment);
 		}
 	}
 
@@ -766,7 +766,6 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		details: {
 			promptVersion?: string;
 			modelId?: ModelConfig;
-			error?: unknown;
 			errorSource?: 'stream' | 'exception';
 		} = {},
 	): void {
@@ -786,10 +785,6 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		if (status !== 'errored') return;
 		this.telemetry.track('Builder generation errored', {
 			...props,
-			...this.settingsService.telemetryContent(
-				'error_message',
-				details.error === undefined ? 'unknown' : getErrorMessage(details.error),
-			),
 			error_source: details.errorSource,
 		});
 	}

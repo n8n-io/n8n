@@ -5,7 +5,6 @@ import {
 	N8nButton,
 	N8nCallout,
 	N8nEmptyState,
-	N8nHeading,
 	N8nIcon,
 	N8nLink,
 	N8nResizeWrapper,
@@ -30,6 +29,7 @@ import PromotionResourceTree from '../components/preview/PromotionResourceTree.v
 import PromotionReviewBlocker from '../components/preview/PromotionReviewBlocker.vue';
 import ApplyUnresolvedDialog from '../components/ApplyUnresolvedDialog.vue';
 import PromoteSelectionDialog from '../components/PromoteSelectionDialog.vue';
+import { usePromotionAppliedState } from '../composables/usePromotionAppliedState';
 import { usePromotionOperation, type OperationRequest } from '../composables/usePromotionOperation';
 import { usePromotionResourceDetails } from '../composables/usePromotionResourceDetails';
 import { usePromotionPreview } from '../composables/usePromotionPreview';
@@ -397,12 +397,23 @@ const submitLabel = computed(() =>
 const promoteDialogOpen = ref(false);
 // Lives here, not in the dialog, so the typed message survives a failed promote.
 const promoteCommitMessage = ref('');
-// The router reuses this view across projects and directions, so neither a draft nor an open
-// dialog may carry over.
+const appliedState = usePromotionAppliedState({
+	direction,
+	commitSha: computed(() => preview.value?.commitSha ?? null),
+});
+
+async function onBindingCreated() {
+	appliedState.recordBinding();
+	await refresh();
+}
+
+// The router reuses this view across projects and directions, so neither a draft, an open
+// dialog nor a count of created bindings may carry over.
 watch([projectId, direction], () => {
 	promoteCommitMessage.value = '';
 	promoteDialogOpen.value = false;
 	unresolvedAnswer.value?.(false);
+	appliedState.reset();
 });
 
 async function onSubmit() {
@@ -430,12 +441,11 @@ const blockerCount = computed(() =>
 				.length
 		: missingDependencies.value.length,
 );
-// Apply always has the tab. Promote has it only when the selection has issues.
+// Both directions always have the tab, so it does not appear and disappear when the selection
+// changes. The count says how many issues there are, also when there is none.
 const showBlockersTab = computed(() => {
 	if (state.value !== 'ready') return false;
-	return props.direction === 'apply'
-		? !!scopedCheck.value
-		: missingDependencies.value.length + dependencyWarnings.value.length > 0;
+	return props.direction === 'apply' ? !!scopedCheck.value : true;
 });
 watch(showBlockersTab, (show) => {
 	if (!show) activeTab.value = 'changes';
@@ -451,7 +461,7 @@ const tabs = computed(() => [
 				{
 					value: 'blockers' as const,
 					label: i18n.baseText('promotions.preview.tab.blockers'),
-					tag: blockerCount.value > 0 ? String(blockerCount.value) : undefined,
+					tag: String(blockerCount.value),
 				},
 			]
 		: []),
@@ -495,7 +505,7 @@ const treeResizer = useResizablePanel({
 				<span :class="$style.back"><N8nIcon icon="arrow-left" size="small" />{{ backLabel }}</span>
 			</N8nLink>
 			<div :class="$style.titleRow" data-test-id="promotion-preview-title-row">
-				<N8nHeading tag="h1" size="xlarge" :class="$style.title">{{ title }}</N8nHeading>
+				<N8nText tag="h1" step="xl" :class="$style.title">{{ title }}</N8nText>
 				<div :class="$style.actions">
 					<N8nButton
 						variant="outline"
@@ -575,9 +585,9 @@ const treeResizer = useResizablePanel({
 			v-else-if="state === 'empty'"
 			:class="$style.state"
 			:icon="{ type: 'icon', value: 'check' }"
-			:heading="i18n.baseText(`promotions.preview.state.empty.${direction}.title`)"
-			:description="i18n.baseText('promotions.preview.state.empty.description')"
-			data-test-id="promotion-preview-empty"
+			:heading="appliedState.emptyState.value.heading"
+			:description="appliedState.emptyState.value.description"
+			:data-test-id="appliedState.emptyState.value.testId"
 		/>
 		<template v-else-if="graph">
 			<div v-if="operation.error.value || operation.notice.value" :class="$style.operationNotices">
@@ -686,7 +696,7 @@ const treeResizer = useResizablePanel({
 				:missing-dependencies="missingDependencies"
 				:dependency-warnings="dependencyWarnings"
 				:busy="operation.isBusy.value"
-				@refresh="refresh"
+				@refresh="onBindingCreated"
 				@inspect="inspectFromBlockers"
 			>
 				<N8nCallout v-if="submitBlockedReason && !operation.error.value" theme="warning" slim>

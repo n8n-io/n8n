@@ -287,6 +287,8 @@ export class Agent implements BuiltAgent, AgentBuilder {
 
 	private reasoningLevel?: ReasoningLevel;
 
+	private maxOutputTokensLimit?: number;
+
 	private promptCachingConfig?: PromptCachingConfig;
 
 	private concurrencyValue?: number;
@@ -663,6 +665,18 @@ export class Agent implements BuiltAgent, AgentBuilder {
 	 */
 	reasoning(level: ReasoningLevel = 'medium'): this {
 		this.reasoningLevel = level;
+		return this;
+	}
+
+	/**
+	 * Set the output token limit of each model call. A sub-agent can run another
+	 * model, so it does not inherit the limit.
+	 */
+	maxOutputTokens(limit: number): this {
+		if (!Number.isInteger(limit) || limit < 1) {
+			throw new Error('maxOutputTokens must be a positive integer');
+		}
+		this.maxOutputTokensLimit = limit;
 		return this;
 	}
 
@@ -1403,6 +1417,7 @@ export class Agent implements BuiltAgent, AgentBuilder {
 			checkpointStorage: this.checkpointStore,
 			thinking: this.thinkingConfig,
 			reasoning: this.reasoningLevel,
+			maxOutputTokens: this.maxOutputTokensLimit,
 			promptCaching: this.promptCachingConfig,
 			nativeToolDeferral: this.nativeToolDeferralConfig,
 			toolDeferral: this.toolDeferralConfig,
