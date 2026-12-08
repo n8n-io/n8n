@@ -28,32 +28,39 @@ vi.mock('../../../composables/useSetupPanelTelemetry', () => ({
 	}),
 }));
 
-const { actionsMock, showMessageMock, testCredentialMock, oauthMock, credentialsMock } = vi.hoisted(
-	() => ({
-		oauthMock: {
-			isOAuthCredentialType: vi.fn(() => false),
-			canOAuthCredentialQuickConnect: vi.fn(() => false),
-			createAndAuthorize: vi.fn(),
-			cancelAuthorize: vi.fn(),
-		},
-		credentialsMock: {
-			getCredentialById: vi.fn(),
-			getUsableCredentialById: vi.fn(),
-			hasUsableCredentialsForScope: vi.fn(() => false),
-			getUsableCredentialByType: vi.fn<() => Array<{ id: string; name: string }>>(() => []),
-		},
-		actionsMock: {
-			bindCredential: vi.fn(),
-			applyParameterValues: vi.fn(),
-			executeWorkflow: vi.fn(),
-			flushPendingApplies: vi.fn(),
-			getPendingCredential: vi.fn(),
-			getPendingParameterChanges: vi.fn(() => []),
-		},
-		showMessageMock: vi.fn(),
-		testCredentialMock: vi.fn(),
-	}),
-);
+const {
+	actionsMock,
+	showMessageMock,
+	testCredentialMock,
+	oauthMock,
+	credentialsMock,
+	usableCredentialsMock,
+} = vi.hoisted(() => ({
+	oauthMock: {
+		isOAuthCredentialType: vi.fn(() => false),
+		canOAuthCredentialQuickConnect: vi.fn(() => false),
+		createAndAuthorize: vi.fn(),
+		cancelAuthorize: vi.fn(),
+	},
+	credentialsMock: {
+		getCredentialById: vi.fn(),
+		getUsableCredentialsForScope: vi.fn(),
+	},
+	usableCredentialsMock: {
+		getUsableCredential: vi.fn(),
+		getUsableCredentialsByType: vi.fn<() => Array<{ id: string; name: string }>>(() => []),
+	},
+	actionsMock: {
+		bindCredential: vi.fn(),
+		applyParameterValues: vi.fn(),
+		executeWorkflow: vi.fn(),
+		flushPendingApplies: vi.fn(),
+		getPendingCredential: vi.fn(),
+		getPendingParameterChanges: vi.fn(() => []),
+	},
+	showMessageMock: vi.fn(),
+	testCredentialMock: vi.fn(),
+}));
 
 vi.mock('@/features/credentials/composables/useCredentialOAuth', () => ({
 	useCredentialOAuth: () => oauthMock,
@@ -96,6 +103,8 @@ vi.mock('../../../composables/useSetupPanelState', async () => {
 			isAwaitingFirstBuild: computed(() => stateMock.isAwaitingFirstBuild),
 			getNodeByName: (name: string) => stateMock.nodesByName[name],
 			refreshWorkflow: stateMock.refreshWorkflow,
+			getUsableCredentialsByType: usableCredentialsMock.getUsableCredentialsByType,
+			getUsableCredential: usableCredentialsMock.getUsableCredential,
 		}),
 	};
 });
@@ -406,7 +415,7 @@ describe('InstanceAiSetupPanel', () => {
 		stateMock.nodesByName = {};
 		oauthMock.isOAuthCredentialType.mockReturnValue(false);
 		oauthMock.canOAuthCredentialQuickConnect.mockReturnValue(false);
-		credentialsMock.getUsableCredentialByType.mockReturnValue([]);
+		usableCredentialsMock.getUsableCredentialsByType.mockReturnValue([]);
 	});
 
 	it('shows the early setup coachmark once per user in this browser', async () => {
@@ -705,6 +714,7 @@ describe('InstanceAiSetupPanel', () => {
 		expect(oauthMock.createAndAuthorize).toHaveBeenCalledWith('notionApi', undefined, {
 			projectId: 'p1',
 			workflowId: 'wf1',
+			credentialFetchScope: { workflowId: 'wf1', forAssistant: true },
 			onAuthorizationStarted: expect.any(Function),
 		});
 		expect(actionsMock.bindCredential).not.toHaveBeenCalled();
@@ -721,7 +731,9 @@ describe('InstanceAiSetupPanel', () => {
 	it('opens the credential picker instead of a direct OAuth action when an account is available', async () => {
 		oauthMock.isOAuthCredentialType.mockReturnValue(true);
 		oauthMock.canOAuthCredentialQuickConnect.mockReturnValue(true);
-		credentialsMock.getUsableCredentialByType.mockReturnValue([{ id: 'cred-1', name: 'Account' }]);
+		usableCredentialsMock.getUsableCredentialsByType.mockReturnValue([
+			{ id: 'cred-1', name: 'Account' },
+		]);
 		stateMock.rows = [{ item: credentialItem, isDone: false }];
 		const { getByRole, queryByRole } = renderComponent();
 		expect(queryByRole('button', { name: 'Connect' })).toBeNull();

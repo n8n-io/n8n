@@ -1,3 +1,4 @@
+import type { AgentImportOutcome } from '../entities/agent/agent-import.types';
 import type { CredentialApplyResult } from '../entities/credential/credential.types';
 import type { TagImportPlan } from '../entities/tag/tag.types';
 import type { VariableApplyResult, VariableImportPlan } from '../entities/variable/variable.types';
@@ -6,7 +7,7 @@ import type {
 	PreparedWorkflow,
 } from '../entities/workflow/workflow-import.types';
 import type { PackagePublishingResults } from '../entities/workflow/workflow-publisher';
-import { serializeBindings } from '../n8n-packages.types';
+import { serializeBindings, createBindings } from '../n8n-packages.types';
 import type {
 	RemovedFolderSummary,
 	RemovedWorkflowSummary,
@@ -18,6 +19,8 @@ import type {
 	ImportedWorkflowSummary,
 	ImportPackageSummary,
 	ImportResult,
+	ImportStatusCounts,
+	ImportedAgentSummary,
 	ImportTagSummary,
 	ImportVariableSummary,
 	PackageImportBindings,
@@ -32,7 +35,6 @@ export function toPackageSummary(manifest: PackageManifest): ImportPackageSummar
 	return {
 		sourceN8nVersion: manifest.sourceN8nVersion,
 		sourceId: manifest.sourceId,
-		exportedAt: manifest.exportedAt,
 	};
 }
 
@@ -74,7 +76,9 @@ export function toImportedWorkflowSummaries(
 }
 
 export function buildImportResult(input: {
+	preferences?: ImportResult['preferences'];
 	package: ImportPackageSummary;
+	agentOutcomes: AgentImportOutcome[];
 	workflows: ImportedWorkflowSummary[];
 	removedWorkflows: RemovedWorkflowSummary[];
 	removedFolders: RemovedFolderSummary[];
@@ -88,6 +92,16 @@ export function buildImportResult(input: {
 }): ImportResult {
 	return {
 		package: input.package,
+		agents: input.agentOutcomes.map(toImportedAgentSummary),
+		...(input.preferences ? { preferences: input.preferences } : {}),
+		counts: {
+			agents: countImportStatuses(input.agentOutcomes),
+			...(input.preferences
+				? {
+						preferences: countPreferenceStatuses(input.preferences),
+					}
+				: {}),
+		},
 		workflows: input.workflows,
 		removedWorkflows: input.removedWorkflows,
 		removedFolders: input.removedFolders,
@@ -141,6 +155,33 @@ export function reconcileCredentialSummary(input: {
 	};
 }
 
+function toImportedAgentSummary({
+	sourceAgentId,
+	agent,
+	status,
+	publishing,
+	channels,
+}: AgentImportOutcome): ImportedAgentSummary {
+	return {
+		sourceAgentId,
+		localId: agent.id,
+		name: agent.name,
+		projectId: agent.projectId,
+		activeVersionId: agent.activeVersionId ?? null,
+		status,
+		publishing,
+		channels,
+	};
+}
+
+export function countImportStatuses(
+	outcomes: Array<{ status: keyof ImportStatusCounts }>,
+): ImportStatusCounts {
+	const counts: ImportStatusCounts = { created: 0, updated: 0, skipped: 0 };
+	for (const { status } of outcomes) counts[status]++;
+	return counts;
+}
+
 export function reconcileVariableSummary(input: {
 	matched: Iterable<string>;
 	missing: Iterable<string>;
@@ -181,7 +222,7 @@ export function toVariableSummary(
 	result: VariableApplyResult,
 ): ImportVariableSummary {
 	return reconcileVariableSummary({
-		matched: plan.matched,
+		matched: plan.matched.map(({ name }) => name),
 		missing: plan.missing.map(({ name }) => name),
 		created: result.created,
 		stubbed: result.stubbed,
@@ -217,16 +258,18 @@ export function unionTagSummaries(summaries: ImportTagSummary[]): ImportTagSumma
  */
 export function identifyRequirements<T extends { usedBy: PackageRequirementConsumer[] }>(
 	requirements: T[] | undefined,
-	workflows: PreparedWorkflow[],
+	workflows: Array<Pick<PreparedWorkflow, 'sourceWorkflowId'>>,
+	agents: Array<{ sourceAgentId: string }> = [],
 ): T[] | undefined {
 	if (!requirements) return undefined;
 
 	const importedIds = new Set(workflows.map((workflow) => workflow.sourceWorkflowId));
+	const agentIds = new Set(agents.map((agent) => agent.sourceAgentId));
 	return requirements
 		.map((requirement) => ({
 			...requirement,
-			usedBy: requirement.usedBy.filter(
-				({ kind, id }) => kind === 'workflow' && importedIds.has(id),
+			usedBy: requirement.usedBy.filter(({ kind, id }) =>
+				kind === 'workflow' ? importedIds.has(id) : agentIds.has(id),
 			),
 		}))
 		.filter((requirement) => requirement.usedBy.length > 0);
@@ -245,4 +288,34 @@ export function scopeCredentialBindingsToRequirements(
 
 	const requirementIds = new Set((requirements ?? []).map((requirement) => requirement.id));
 	return new Map([...bindings].filter(([sourceId]) => requirementIds.has(sourceId)));
+}
+
+export function emptyImportResult(
+	manifest: PackageManifest,
+	preferences?: ImportResult['preferences'],
+): ImportResult {
+	return buildImportResult({
+		package: toPackageSummary(manifest),
+		preferences,
+		agentOutcomes: [],
+		workflows: [],
+		removedWorkflows: [],
+		removedFolders: [],
+		folders: [],
+		projects: [],
+		bindings: createBindings(),
+		credentials: { matched: [], stubbed: [], seeded: [], incomplete: [], updated: [] },
+		dataTables: { matched: 0, created: 0, updated: 0 },
+		variables: { matched: [], created: [], stubbed: [], updated: [], missing: [] },
+		tags: { matched: [], created: [], renamed: [], reconciled: [], skipped: [] },
+	});
+}
+
+export function countPreferenceStatuses(preferences: NonNullable<ImportResult['preferences']>) {
+	return {
+		created: preferences.filter(({ status }) => status === 'created').length,
+		updated: preferences.filter(({ status }) => status === 'updated').length,
+		removed: preferences.filter(({ status }) => status === 'deleted').length,
+		skipped: preferences.filter(({ status }) => status === 'skipped').length,
+	};
 }

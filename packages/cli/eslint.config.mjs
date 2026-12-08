@@ -70,28 +70,49 @@ const engineV2ModuleOnlyImport = {
 		'Only src/modules/engine-v2/** may import @n8n/engine at runtime. Use a type import, or reach the engine through EngineDataPlaneProxyService.',
 };
 
-// The skills module serves agents, MCP and n8n Assistant, so it does not depend on them.
-// The agents module registers what the skills module needs on `SkillAgentsProxy`.
-const skillsModuleBoundary = {
+// Code outside the skills module imports only its public API, `@/modules/skills`.
+// These patterns match import strings only. The code-health rule `skills-module-boundary`
+// resolves imports to files, so it also catches relative imports.
+const skillsModuleEntry = {
+	group: ['@/modules/skills/**'],
+	message: 'Import the skills module from @/modules/skills, its public API.',
+};
+
+// Only tests import the fixtures of the custom MCP servers module. `clearMcpServerTables`
+// deletes every row of the module tables.
+const mcpServersTestingImport = {
+	name: '@n8n/backend-module-mcp-servers/testing',
+	message: 'Only test files may import @n8n/backend-module-mcp-servers/testing.',
+};
+
+// Tests outside the skills module may also use its fixtures.
+const skillsModuleEntryForTests = {
+	group: ['@/modules/skills/**', '!@/modules/skills/testing'],
+	message:
+		'Import the skills module from @/modules/skills, or its test fixtures from @/modules/skills/testing.',
+};
+
+// The skills module imports nothing else from cli, so it can move into its own package. The
+// allowlist only shrinks. It does not import the modules that use skills either: the agents
+// module registers what the skills module needs on `SkillUsageProxy`.
+const skillsModuleIsolation = {
 	group: [
-		'@/modules/agents/**',
-		'@/modules/instance-ai/**',
-		'@/modules/mcp/**',
+		'@/*',
+		'@/*/**',
 		// Any depth, so files in subfolders of the skills module are covered too.
 		'../**/agents/**',
 		'../**/instance-ai/**',
 		'../**/mcp/**',
 	],
 	message:
-		'The skills module must not import the modules that use skills. Ask for what you need through SkillAgentsProxy.',
+		'The skills module imports nothing from the rest of cli except its allowlist. Ask the agents module through SkillUsageProxy.',
 };
 
 // `no-restricted-imports` does not check `import()` in ESLint (oxlint's rule does), so this
-// selector applies the same boundary to dynamic imports.
+// selector applies the same boundary to dynamic imports. No dynamic import needs the allowlist.
 const skillsModuleDynamicImportBoundary = {
-	selector:
-		'ImportExpression[source.value=/^(@\\/modules\\/|\\.\\.\\/(.*\\/)?)(agents|instance-ai|mcp)\\//]',
-	message: skillsModuleBoundary.message,
+	selector: 'ImportExpression[source.value=/^(@\\/|\\.\\.\\/(.*\\/)?(agents|instance-ai|mcp)\\/)/]',
+	message: skillsModuleIsolation.message,
 };
 
 const METRICS_DATABASE_IMPORT_MESSAGE =
@@ -121,6 +142,10 @@ export default defineConfig(
 						{
 							rule: 'no-unsealed-credentials-entity-write',
 							message: 'Route the write through a token-gated `CredentialsRepository` method.',
+						},
+						{
+							rule: 'no-unsealed-execution-entity-write',
+							message: 'Create the row through a sealed `ExecutionPersistence` method.',
 						},
 					],
 				},
@@ -184,10 +209,11 @@ export default defineConfig(
 				{
 					paths: [
 						POLICY_INTERNAL_RESTRICTION,
+						mcpServersTestingImport,
 						engineV2ModuleOnlyImport,
 						jsonwebtokenSigningRestriction,
 					],
-					patterns: [jsonwebtokenSubpathRestriction],
+					patterns: [jsonwebtokenSubpathRestriction, skillsModuleEntry],
 				},
 			],
 		},
@@ -203,11 +229,12 @@ export default defineConfig(
 				{
 					paths: [
 						POLICY_INTERNAL_RESTRICTION,
+						mcpServersTestingImport,
 						...instanceAiLazyRuntimeImports,
 						engineV2ModuleOnlyImport,
 						jsonwebtokenSigningRestriction,
 					],
-					patterns: [jsonwebtokenSubpathRestriction],
+					patterns: [jsonwebtokenSubpathRestriction, skillsModuleEntry],
 				},
 			],
 		},
@@ -223,10 +250,11 @@ export default defineConfig(
 				{
 					paths: [
 						POLICY_INTERNAL_RESTRICTION,
+						mcpServersTestingImport,
 						engineV2ModuleOnlyImport,
 						jsonwebtokenSigningRestriction,
 					],
-					patterns: [jsonwebtokenSubpathRestriction, skillsModuleBoundary],
+					patterns: [jsonwebtokenSubpathRestriction, skillsModuleIsolation],
 				},
 			],
 			'no-restricted-syntax': ['error', skillsModuleDynamicImportBoundary],
@@ -241,8 +269,12 @@ export default defineConfig(
 			'@typescript-eslint/no-restricted-imports': [
 				'error',
 				{
-					paths: [POLICY_INTERNAL_RESTRICTION, jsonwebtokenSigningRestriction],
-					patterns: [jsonwebtokenSubpathRestriction],
+					paths: [
+						POLICY_INTERNAL_RESTRICTION,
+						mcpServersTestingImport,
+						jsonwebtokenSigningRestriction,
+					],
+					patterns: [jsonwebtokenSubpathRestriction, skillsModuleEntry],
 				},
 			],
 		},
@@ -259,24 +291,33 @@ export default defineConfig(
 		rules: {
 			'@typescript-eslint/no-restricted-imports': [
 				'error',
-				{ paths: [POLICY_INTERNAL_RESTRICTION, engineV2ModuleOnlyImport] },
+				{
+					paths: [POLICY_INTERNAL_RESTRICTION, mcpServersTestingImport, engineV2ModuleOnlyImport],
+					patterns: [skillsModuleEntry],
+				},
 			],
 		},
 	},
 	{
-		// Verifies bearer tokens with the JWKS discovered for a trusted source. Only
-		// `decode` and `verify` are admitted; signing stays with JwtService.
-		files: ['./src/modules/inbound-auth-core/oauth2-bearer.driver.ts'],
+		// Verify tokens signed by a key that n8n does not hold. Only `decode` and
+		// `verify` are admitted; signing stays with JwtService.
+		files: [
+			// Bearer tokens, with the JWKS discovered for a trusted source.
+			'./src/modules/inbound-auth-core/oauth2-bearer.driver.ts',
+			// Webhook channel callers, with the secret or public key of the channel's JWT credential.
+			'./src/modules/agents/integrations/platforms/webhook/webhook-auth.ts',
+		],
 		rules: {
 			'@typescript-eslint/no-restricted-imports': [
 				'error',
 				{
 					paths: [
 						POLICY_INTERNAL_RESTRICTION,
+						mcpServersTestingImport,
 						engineV2ModuleOnlyImport,
 						jsonwebtokenVerifyOnlyRestriction,
 					],
-					patterns: [jsonwebtokenSubpathRestriction],
+					patterns: [jsonwebtokenSubpathRestriction, skillsModuleEntry],
 				},
 			],
 		},
@@ -287,7 +328,10 @@ export default defineConfig(
 		rules: {
 			'@typescript-eslint/no-restricted-imports': [
 				'error',
-				{ paths: [POLICY_INTERNAL_RESTRICTION, engineV2ModuleOnlyImport] },
+				{
+					paths: [POLICY_INTERNAL_RESTRICTION, engineV2ModuleOnlyImport],
+					patterns: [skillsModuleEntryForTests],
+				},
 			],
 		},
 	},
@@ -298,7 +342,17 @@ export default defineConfig(
 		rules: {
 			'@typescript-eslint/no-restricted-imports': [
 				'error',
-				{ paths: [POLICY_INTERNAL_RESTRICTION] },
+				{ paths: [POLICY_INTERNAL_RESTRICTION], patterns: [skillsModuleEntryForTests] },
+			],
+		},
+	},
+	{
+		// Integration tests reach the skills module like the tests in src do.
+		files: ['./test/**/*.ts'],
+		rules: {
+			'@typescript-eslint/no-restricted-imports': [
+				'error',
+				{ paths: [POLICY_INTERNAL_RESTRICTION], patterns: [skillsModuleEntryForTests] },
 			],
 		},
 	},
@@ -392,6 +446,7 @@ export default defineConfig(
 					paths: [
 						// Keep the package restrictions: rule options replace earlier options.
 						POLICY_INTERNAL_RESTRICTION,
+						mcpServersTestingImport,
 						engineV2ModuleOnlyImport,
 						jsonwebtokenSigningRestriction,
 						{
@@ -448,6 +503,8 @@ export default defineConfig(
 								'!@/events/maps/',
 								'!@/events/maps/system-task-metrics.event-map',
 								'!@/modules/',
+								'!@/modules/agents/',
+								'!@/modules/agents/agent-execution-probe',
 								'!@/modules/instance-ai/',
 								'!@/modules/instance-ai/instance-ai-run-probe',
 								'!@/services/',

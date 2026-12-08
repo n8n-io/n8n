@@ -1,8 +1,8 @@
 operationId: exportPackage
 tags:
   - N8nPackage
-summary: 'Beta: Export agents, workflows, folders, or projects as an n8n package'
-description: |
+summary: 'Beta: Export agents, workflows, Skills, folders, projects, or Preferences as an n8n package'
+description: |-
   **Beta** — breaking changes may still occur without major version bump.
 
   Export agents, workflows, and folders, or whole projects, as a gzipped tar
@@ -26,9 +26,13 @@ description: |
   do not need it.
 
   Agent definitions include referenced skills, custom tools, and schedules.
-  Knowledge base files and runtime data are excluded. Agent package imports
-  remain unavailable.
-x-required-scope: project:export,workflow:export,agent:export
+  Knowledge base files and runtime data are excluded.
+
+  Select Preferences with `preferenceIds`, or include project Preferences with `includePreferences=true`. Personal Preferences require explicit IDs and must belong to the caller. Project Preferences can belong to team or personal projects. Preference export also needs `aiPreference:export`. Packages with Preferences use format 2 and require a destination that supports this format. Older readers reject them. Packages without Preferences or explicit Skill selections keep format 1.
+  Use `skillIds` for selected project or instance Skills. Use `includeSkills` with `projectIds` to include all project Skills. These options require `skill:export`. Skills always export their latest saved content, frontmatter, and supported reference files. Source connections and credentials do not travel. Explicit selection uses package format 2. Older destinations reject that format.
+
+  Requires one of these API key scopes: `project:export`, `workflow:export`, `agent:export`, `aiPreference:export`, `skill:export`.
+x-required-scope: project:export,workflow:export,agent:export,aiPreference:export,skill:export
 parameters:
   - $ref: ../../../../shared/spec/parameters/idempotencyKey.yml
 requestBody:
@@ -38,6 +42,28 @@ requestBody:
       schema:
         type: object
         properties:
+          preferenceIds:
+            type: array
+            items:
+              type: string
+              format: uuid
+            minItems: 1
+            maxItems: 300
+            description: Preference IDs to export. Personal Preferences must belong to the caller. Project Preferences can belong to team or personal projects and require project access. Requires aiPreference:export.
+          includePreferences:
+            type: boolean
+            description: Include the Preferences of selected team or personal projects. Requires projectIds. Defaults to false. Instance and user-scoped Preferences require explicit preferenceIds. Requires package format 2 support on the destination.
+          skillIds:
+            type: array
+            items:
+              type: string
+              minLength: 1
+            minItems: 1
+            maxItems: 300
+            description: Project or instance Skill IDs to export at their latest saved version. No Agent is required.
+          includeSkills:
+            type: boolean
+            description: Include all Skills owned by the selected projects. Requires projectIds and Skill read access.
           agentIds:
             type: array
             items:
@@ -103,20 +129,21 @@ requestBody:
               - ignore-unpublished
               - latest
             default: latest
-            description: Which version of each workflow and agent travels in the package. `latest` exports the current draft. `published-strict` requires a published version. `prefer-published` uses the published version when available and the draft otherwise. `ignore-unpublished` skips unpublished selections. Dependencies that cannot be included cause the export to fail only when `dependencyPolicy` is `fail` or `include-in-package`. With `reference-only`, the export records them as external requirements. The selected version supplies the definition and its references. Workflow names, settings, and tags always use their current values. Agent IDs, names, and MCP availability always use their current values.
+            description: Which version of each workflow and agent travels in the package. `latest` exports the current draft. `published-strict` requires a published version. `prefer-published` uses the published version when available and the draft otherwise. `ignore-unpublished` skips unpublished selections. Dependencies that cannot be included cause the export to fail only when `dependencyPolicy` is `fail` or `include-in-package`. With `reference-only`, the export records them as external requirements. The selected version supplies the definition and its references. Workflow names, settings, and tags always use their current values. Agent IDs, names, and MCP availability always use their current values. Skills have no published versions. The package always contains the latest saved version of each skill, also under `published-strict`. The package does not pin skill versions.
             example: latest
           credentialExportPolicy:
             type: string
             enum:
               - expression-values-only
+              - expressions-and-settings
               - no-values
             default: expression-values-only
-            description: Whether expression values from credential data are bundled into the package. `expression-values-only` includes credential fields whose value is an n8n expression (for example `={{ $secrets.apiKey }}`); literal values never travel either way. `no-values` keeps credential data out of the package entirely, so each credential file carries only its id, name and type.
+            description: 'Which credential data travels in the package. `expression-values-only` (the default) includes credential fields whose value is an n8n expression (for example `={{ $secrets.apiKey }}`). A literal value travels only when it decides whether another credential field shows and an exported expression sits in that field. Packages that use it stay readable by older n8n versions. `expressions-and-settings` also includes settings: the values of toggle, dropdown, multi-select and number fields that the credential type declares, that are not password fields, and that hold a valid value for the field. The allowed domains list travels together with its mode. Secrets and other text stay out of the package, and the file lists the names of those fields in `omittedFields`, never their values. Older n8n versions cannot read files with `omittedFields`. `no-values` keeps credential data out of the package entirely, so each credential file carries only its id, name, type and description.'
             example: expression-values-only
-          includeArchivedWorkflows:
+          includeArchived:
             type: boolean
             default: false
-            description: 'Whether folder and project exports include their archived workflows. When `false` (default) they are left out. When `true` they travel with `isArchived: true` and are archived on import. Workflows listed in `workflowIds` always export, also when archived.'
+            description: 'Whether folder exports include archived workflows and project exports include archived workflows and agents. When `false` (default) they are left out. When `true` they travel with `isArchived: true` and are archived on import. Workflows listed in `workflowIds` and agents listed in `agentIds` always export, also when archived.'
             example: false
         additionalProperties: false
 responses:
@@ -149,4 +176,6 @@ responses:
   '415':
     $ref: ../../../../shared/spec/responses/unsupportedMediaType.yml
   '422':
-    $ref: ../../../../shared/spec/responses/unprocessableEntity.yml
+    description: A requested workflow cannot be exported because its stored data is invalid. The message names the workflow and the invalid fields.
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml

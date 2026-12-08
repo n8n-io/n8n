@@ -768,7 +768,7 @@ describe('workflow_builder_verify_built_workflow tool', () => {
 			shouldEdit: false,
 			reason: 'verify_budget_exhausted',
 		});
-		expect(result.error).toContain('workflow_builder_executions(action="run")');
+		expect(result.error).toContain('run_workflow');
 		expect(ctx.domainContext.executionService.run).not.toHaveBeenCalled();
 		expect(updateBuildOutcome).not.toHaveBeenCalled();
 	});
@@ -1553,7 +1553,7 @@ describe('workflow_builder_verify_built_workflow tool — node simulation plan',
 				{
 					nodeName: 'geocode_city',
 					message:
-						'The node "@n8n/n8n-nodes-langchain.toolHttpRequest" has a "supplyData" method but no "execute" method.',
+						'The node "@n8n/n8n-nodes-langchain.toolCalculator" has a "supplyData" method but no "execute" method.',
 				},
 			],
 			lastNodeExecuted: 'Return Brief',

@@ -12,9 +12,12 @@
 | id | uuid |  | false | [public.agent_skill_dependency](public.agent_skill_dependency.md) [public.agent_version_skill_dependency](public.agent_version_skill_dependency.md) [public.skill_file](public.skill_file.md) |  |  |
 | instructions | text |  | false |  |  |  |
 | name | varchar(128) |  | false |  |  | Free-text skill name, as it was when this version was saved |
+| originVersionId | uuid |  | true |  |  | Original snapshot UUID retained across imports. NULL for native versions and preservation copies. This ID can belong to another instance |
 | skillId | varchar(36) |  | false |  | [public.skill](public.skill.md) |  |
+| sourceRevision | varchar(255) |  | true |  |  | Source revision that this version came from, set by Skill Sync. NULL for a version made in n8n |
 | updatedAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
 | version | integer |  | false |  |  | 1..n per skill. A Save that changes the content adds one; none ever changes |
+| versionNote | json |  | true |  |  | Optional user text and a typed system explanation. Both can coexist. Excluded from content identity |
 
 ## Constraints
 
@@ -39,6 +42,7 @@
 
 | Name | Definition |
 | ---- | ---------- |
+| IDX_skill_version_snapshot_identity | CREATE UNIQUE INDEX "IDX_skill_version_snapshot_identity" ON public.skill_version USING btree ("skillId", COALESCE("originVersionId", id)) |
 | PK_05167d59ac7599128e22400172d | CREATE UNIQUE INDEX "PK_05167d59ac7599128e22400172d" ON public.skill_version USING btree (id) |
 | UQ_93bb78a1eb4e0890fac6b69df95 | CREATE UNIQUE INDEX "UQ_93bb78a1eb4e0890fac6b69df95" ON public.skill_version USING btree ("skillId", version) |
 
@@ -62,9 +66,12 @@ erDiagram
   uuid id
   text instructions
   varchar_128_ name
+  uuid originVersionId
   varchar_36_ skillId FK
+  varchar_255_ sourceRevision
   timestamp_3__with_time_zone updatedAt
   integer version
+  json versionNote
 }
 "public.user" {
   timestamp_3__with_time_zone createdAt
@@ -81,6 +88,7 @@ erDiagram
   varchar_255_ password
   json personalizationAnswers
   varchar_128_ roleSlug FK
+  integer sessionGeneration
   json settings
   timestamp_3__with_time_zone updatedAt
 }
@@ -99,12 +107,12 @@ erDiagram
 "public.skill_file" {
   text content
   timestamp_3__with_time_zone createdAt
+  boolean isBinary
   varchar_512_ path
   uuid skillVersionId FK
   timestamp_3__with_time_zone updatedAt
 }
 "public.skill" {
-  varchar_36_ agentId FK
   boolean availableToAssistant
   boolean availableToMCP
   timestamp_3__with_time_zone createdAt

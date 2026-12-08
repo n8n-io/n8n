@@ -1,3 +1,4 @@
+import { TEAMS_ADMIN_APPROVAL_REQUIRED_ERROR_CODE } from '@n8n/api-types';
 import { OutboundHttp } from '@n8n/backend-network';
 import { Logger } from '@n8n/backend-common';
 import { type CredentialsEntity, CredentialsRepository } from '@n8n/db';
@@ -7,8 +8,8 @@ import type { ICredentialDataDecryptedObject } from 'n8n-workflow';
 
 import { CredentialsService } from '@/credentials/credentials.service';
 import { CredentialsOverwrites } from '@/credentials-overwrites';
-import { BadRequestError } from '@n8n/errors';
-import { OperationalError } from 'n8n-workflow';
+import { ManagedAppUnavailableError } from '@/errors/managed-app-unavailable.error';
+import { BadRequestError, OperationalError } from '@n8n/errors';
 
 import { TEAMS_MANAGER_CREDENTIAL_TYPE } from './teams-managed-setup.service';
 import { withTeamsFailure } from './teams-setup-telemetry.service';
@@ -130,7 +131,7 @@ export class TeamsManagerTokenService {
 			);
 		}
 
-		const client = this.clientCredentials();
+		const client = this.clientCredentials(rawData);
 		const response = await this.outboundHttp
 			// Fixed public vendor host, not user-controllable.
 			.requests({ useDefaultSsrfPolicy: 'unsafe' })
@@ -164,6 +165,19 @@ export class TeamsManagerTokenService {
 				suberror: stringProperty(body, 'suberror'),
 				errorDescription: stringProperty(body, 'error_description'),
 			});
+			const errorCodes: unknown = isRecord(body) ? body.error_codes : undefined;
+			if (
+				Array.isArray(errorCodes) &&
+				errorCodes.includes(TEAMS_ADMIN_APPROVAL_REQUIRED_ERROR_CODE)
+			) {
+				throw withTeamsFailure(
+					new BadRequestError(
+						`Your organization hasn't approved n8n for ${resourceName(resource)} yet. An admin needs to approve it once. Then try again.`,
+						TEAMS_ADMIN_APPROVAL_REQUIRED_ERROR_CODE,
+					),
+					'admin_approval_required',
+				);
+			}
 			// `invalid_grant` is what Entra answers once the stored consent no longer
 			// matches the app registration — which is exactly what changing its
 			// permissions does. It is not a transient failure; only a fresh sign-in
@@ -240,8 +254,24 @@ export class TeamsManagerTokenService {
 		return isRecord(tokenData) ? tokenData : {};
 	}
 
-	private clientCredentials(): { clientId: string; clientSecret: string } {
-		const overwrite = this.credentialsOverwrites.getOverwrites(TEAMS_MANAGER_CREDENTIAL_TYPE);
+	/** The client of the app that issued the stored refresh token: the version stored on the credential. */
+	private clientCredentials(rawData: ICredentialDataDecryptedObject): {
+		clientId: string;
+		clientSecret: string;
+	} {
+		let overwrite: ICredentialDataDecryptedObject | undefined;
+		try {
+			overwrite = this.credentialsOverwrites.getOverwrites(
+				TEAMS_MANAGER_CREDENTIAL_TYPE,
+				this.credentialsOverwrites.resolveBoundVersion(TEAMS_MANAGER_CREDENTIAL_TYPE, rawData),
+			);
+		} catch (error) {
+			// A stored version that matches no app. The overwrites of this instance no longer list it.
+			if (!(error instanceof ManagedAppUnavailableError)) throw error;
+			throw new BadRequestError(
+				'Reconnect the Microsoft Teams credential to use the recommended setup.',
+			);
+		}
 		const clientId = typeof overwrite?.clientId === 'string' ? overwrite.clientId.trim() : '';
 		const clientSecret =
 			typeof overwrite?.clientSecret === 'string' ? overwrite.clientSecret.trim() : '';

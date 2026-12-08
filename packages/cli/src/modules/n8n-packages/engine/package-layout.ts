@@ -1,8 +1,7 @@
 import type { SerializedCredential, SerializedVariable } from '@n8n/api-types';
-import { UserError } from 'n8n-workflow';
+import { UserError } from '@n8n/errors';
 
 import { resolveCredentialConflictPolicy } from '../entities/credential/credential-conflict-policy';
-import { credentialMissingModeUsesPackageData } from '../entities/credential/credential-missing-mode';
 import type { PlacedCredentialRequirement } from '../entities/credential/credential.types';
 import { variableMissingModeUsesPackageValue } from '../entities/variable/variable-missing-mode';
 import type { PlacedVariableRequirement } from '../entities/variable/variable.types';
@@ -12,11 +11,28 @@ import {
 	VariableParentPolicy,
 } from '../n8n-packages.types';
 import type { ImportCredentialProperties, ImportVariableProperties } from '../n8n-packages.types';
-import type { ManifestEntry } from '../spec/manifest.schema';
+import type { ManifestEntry, PackageManifest } from '../spec/manifest.schema';
 import type {
 	PackageCredentialRequirement,
 	PackageVariableRequirement,
 } from '../spec/requirements.schema';
+
+export function isSkillsOnlyPackage(manifest: PackageManifest): boolean {
+	return (
+		manifest.skills !== undefined &&
+		!Object.values(manifest.requirements ?? {}).some((entries) => entries?.length) &&
+		![
+			manifest.projects,
+			manifest.workflows,
+			manifest.agents,
+			manifest.folders,
+			manifest.credentials,
+			manifest.dataTables,
+			manifest.variables,
+			manifest.tags,
+		].some((entries) => entries?.length)
+	);
+}
 
 export function foldersInScope(
 	entries: ManifestEntry[] | undefined,
@@ -34,13 +50,6 @@ export function workflowsInScope(
 			entry.target.startsWith(`${basePrefix}workflows/`) ||
 			entry.target.startsWith(`${basePrefix}folders/`),
 	);
-}
-
-export function needsBundledCredentialData(
-	request: ImportCredentialProperties,
-	hasRequirements: boolean,
-): boolean {
-	return hasRequirements && credentialMissingModeUsesPackageData(request.credentialMissingMode);
 }
 
 /**
@@ -63,6 +72,9 @@ export function placeCredentialData({
 		return {
 			...requirement,
 			...(packageData !== undefined ? { packageData } : {}),
+			...(credential?.description !== undefined
+				? { packageDescription: credential.description }
+				: {}),
 			...(credential?.dataIsComplete !== undefined
 				? { packageDataIsComplete: credential.dataIsComplete }
 				: {}),
@@ -159,19 +171,20 @@ export function placeByLayout(
 }
 
 export function deriveParentFolderId(
-	workflowTarget: string,
+	resourceTarget: string,
 	folderTargetToId: Map<string, string>,
+	collection: 'workflows' | 'agents' = 'workflows',
 ): string | null {
-	const idx = workflowTarget.lastIndexOf('/workflows/');
+	const idx = resourceTarget.lastIndexOf(`/${collection}/`);
 	if (idx === -1) return null;
 
-	const containerTarget = workflowTarget.slice(0, idx);
+	const containerTarget = resourceTarget.slice(0, idx);
 
 	if (!containerTarget.includes('folders/')) return null;
 	const folderId = folderTargetToId.get(containerTarget);
 	if (folderId === undefined) {
 		throw new UserError(
-			`Package workflow at "${workflowTarget}" is nested under folder "${containerTarget}", which is missing from the manifest.`,
+			`Package ${collection} entry at "${resourceTarget}" is nested under folder "${containerTarget}", which is missing from the manifest.`,
 		);
 	}
 	return folderId;

@@ -1,6 +1,12 @@
 import type { CreateCredentialDto, CredentialConnectionStatus } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { EventService, RoleService, CredentialsFinderService } from '@n8n/backend-services';
+import {
+	CredentialRestrictionsProviderProxy,
+	CredentialsFinderService,
+	EventService,
+	loginIdOf,
+	RoleService,
+} from '@n8n/backend-services';
 import { Time } from '@n8n/constants';
 import {
 	Project,
@@ -17,6 +23,7 @@ import {
 	UserRepository,
 } from '@n8n/db';
 import type {
+	CredentialUsageScope,
 	ListQueryDb,
 	SlimProject,
 	User,
@@ -28,13 +35,11 @@ import type {
 } from '@n8n/db';
 import type { PolicyCleared } from '@n8n/decorators';
 import { Service } from '@n8n/di';
-import { hasGlobalScope, PROJECT_OWNER_ROLE_SLUG, type Scope } from '@n8n/permissions';
-import {
-	In,
-	type EntityManager,
-	type FindOptionsRelations,
-	type FindOptionsWhere,
-} from '@n8n/typeorm';
+import { hasGlobalScope, type Scope } from '@n8n/permissions';
+import { In, type EntityManager } from '@n8n/typeorm';
+import { ensureError } from '@n8n/utils/errors/ensure-error';
+import cloneDeep from 'lodash/cloneDeep';
+import isEqual from 'lodash/isEqual';
 import { CredentialDataError, Credentials, ErrorReporter } from 'n8n-core';
 import type {
 	ICredentialDataDecryptedObject,
@@ -60,6 +65,7 @@ import {
 import { CredentialTypes } from '@/credential-types';
 import { createCredentialsFromCredentialsEntity, CredentialsHelper } from '@/credentials-helper';
 import { CredentialNotFoundError } from '@/errors/credential-not-found.error';
+import { CredentialsPermissionChecker } from '@/executions/pre-execution-checks/credentials-permission-checker';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '@n8n/errors';
 import { ExternalHooks } from '@/external-hooks';
 import { validateEntity } from '@/generic-helpers';
@@ -77,7 +83,6 @@ import { OwnershipService } from '@/services/ownership.service';
 import { ProjectService } from '@/services/project.service.ee';
 
 import { CredentialConnectionStatusProxy } from './credential-connection-status-proxy';
-import { CredentialDescriptionsService } from './credential-descriptions.service';
 import {
 	CredentialDependencyService,
 	type CredentialDependencyFilter,
@@ -159,6 +164,7 @@ type GetManyOptions = {
 	includeData?: boolean;
 	onlySharedWithMe?: boolean;
 	includeGlobal?: boolean;
+	includeRestrictions?: boolean;
 	filters?: {
 		externalSecretsStore?: string;
 	};
@@ -276,7 +282,8 @@ export class CredentialsService {
 		private readonly eventService: EventService,
 		private readonly transactionRunner: TransactionRunner,
 		private readonly policyEnforcementService: PolicyEnforcementService,
-		private readonly credentialDescriptions: CredentialDescriptionsService,
+		private readonly credentialsPermissionChecker: CredentialsPermissionChecker,
+		private readonly credentialRestrictions: CredentialRestrictionsProviderProxy,
 	) {}
 
 	async countConnectedUsers(credentialId: string): Promise<number> {
@@ -339,15 +346,12 @@ export class CredentialsService {
 			includeData = false,
 			onlySharedWithMe = false,
 			includeGlobal = false,
+			includeRestrictions = false,
 			filters = {},
 		}: GetManyOptions = {},
 	): Promise<
 		CredentialsWithCount<ICredentialsDecrypted<ICredentialDataDecryptedObject> | CredentialsEntity>
 	> {
-		if (listQueryOptions.select?.description && !(await this.credentialDescriptions.isEnabled())) {
-			delete listQueryOptions.select.description;
-			if (Object.keys(listQueryOptions.select).length === 0) delete listQueryOptions.select;
-		}
 		const { externalSecretsStore } = filters;
 		const returnAll = hasGlobalScope(user, 'credential:list');
 		const isDefaultSelect = !listQueryOptions.select;
@@ -387,8 +391,39 @@ export class CredentialsService {
 			listQueryOptions,
 			onlySharedWithMe,
 		);
+		// A custom select can leave out the home project, so the verdicts would be wrong.
+		if (includeRestrictions && isDefaultSelect) {
+			const { projectId } = listQueryOptions.filter ?? {};
+			await this.addRestrictions(enriched, typeof projectId === 'string' ? projectId : undefined);
+		}
 
 		return { credentials: enriched, count };
+	}
+
+	/**
+	 * Workflows of the listed project use its credentials, shared ones too, so a project list is
+	 * judged by that project. Other lists judge each credential by its home project.
+	 */
+	private async addRestrictions(
+		credentials: Array<{ type: string; homeProject?: { id: string } | null }>,
+		listedProjectId?: string,
+	): Promise<void> {
+		try {
+			const restrictions = await this.credentialRestrictions.findRestrictions(
+				credentials.map(({ type, homeProject }) => ({
+					type,
+					projectId: listedProjectId ?? homeProject?.id ?? null,
+				})),
+			);
+			credentials.forEach((credential, index) => {
+				const restriction = restrictions[index];
+				if (restriction) Object.assign(credential, { restriction });
+			});
+		} catch (error) {
+			this.logger.warn('Failed to resolve credential restrictions for the credentials list', {
+				error: ensureError(error),
+			});
+		}
 	}
 
 	private async getManyForAdminUser(
@@ -536,7 +571,6 @@ export class CredentialsService {
 		listQueryOptions: ListQuery.Options,
 		onlySharedWithMe: boolean,
 	): Promise<Array<ICredentialsDecrypted<ICredentialDataDecryptedObject>> | CredentialsEntity[]> {
-		await this.credentialDescriptions.stripIfDisabled(credentials);
 		if (isDefaultSelect) {
 			// Since we're filtering using project ID as part of the relation,
 			// we end up filtering out all the other relations, meaning that if
@@ -617,6 +651,17 @@ export class CredentialsService {
 		);
 	}
 
+	/** The usage scope of each credential in `ids` that exists. Does not check access. */
+	async findUsageScopes(ids: string[]): Promise<Map<string, CredentialUsageScope>> {
+		if (ids.length === 0) return new Map();
+		const [existingIds, nonProject] = await Promise.all([
+			this.credentialsRepository.findExistingIds(ids),
+			this.credentialsRepository.findNonProjectCredentialsByIds(ids),
+		]);
+		const instanceIds = new Set(nonProject.map(({ id }) => id));
+		return new Map(existingIds.map((id) => [id, instanceIds.has(id) ? 'instance' : 'project']));
+	}
+
 	/**
 	 * Returns credentials the user can use in this workflow or project: shared
 	 * with it directly, global, or owned by the user's own personal project while
@@ -689,12 +734,11 @@ export class CredentialsService {
 			ListQueryDb.Credentials.WithOwnedByAndSharedWith & ScopesField
 		>;
 
-		const descriptionsEnabled = await this.credentialDescriptions.isEnabled();
 		const result = enriched.map((c) => ({
 			id: c.id,
 			name: c.name,
 			type: c.type,
-			...(descriptionsEnabled && { description: c.description }),
+			description: c.description,
 			createdAt: c.createdAt.toISOString(),
 			updatedAt: c.updatedAt.toISOString(),
 			scopes: c.scopes,
@@ -709,6 +753,20 @@ export class CredentialsService {
 
 		await this.populateConnectedByMe(result, user);
 		return result;
+	}
+
+	/**
+	 * The credentials the user can use in this workflow or project through their
+	 * own access. The n8n Assistant offers only these.
+	 */
+	async getCredentialsAUserCanUseThemselves(
+		user: User,
+		options: Parameters<CredentialsService['getCredentialsAUserCanUseInAWorkflow']>[1],
+	): Promise<WorkflowCredentialResult[]> {
+		return await this.credentialsPermissionChecker.filterUsableThroughOwnAccess(
+			user,
+			await this.getCredentialsAUserCanUseInAWorkflow(user, options),
+		);
 	}
 
 	/**
@@ -779,40 +837,6 @@ export class CredentialsService {
 		return await this.credentialsRepository.findAllCredentialsForProject(projectId);
 	}
 
-	/**
-	 * Retrieve the sharing that matches a user and a credential.
-	 */
-	// TODO: move to SharedCredentialsService
-	async getSharing(
-		user: User,
-		credentialId: string,
-		globalScopes: Scope[],
-		relations: FindOptionsRelations<SharedCredentials> = { credentials: true },
-	): Promise<SharedCredentials | null> {
-		let where: FindOptionsWhere<SharedCredentials> = {
-			credentialsId: credentialId,
-			credentials: { usageScope: 'project' },
-		};
-
-		if (!hasGlobalScope(user, globalScopes, { mode: 'allOf' })) {
-			where = {
-				...where,
-				role: 'credential:owner',
-				project: {
-					projectRelations: {
-						role: { slug: PROJECT_OWNER_ROLE_SLUG },
-						userId: user.id,
-					},
-				},
-			};
-		}
-
-		return await this.sharedCredentialsRepository.findOne({
-			where,
-			relations,
-		});
-	}
-
 	private applyDataMerge(
 		incomingData: ICredentialDataDecryptedObject,
 		decryptedData: ICredentialDataDecryptedObject,
@@ -841,7 +865,6 @@ export class CredentialsService {
 		const dataMerge = options?.dataMerge ?? 'unredact';
 
 		const mergedData = deepCopy(data);
-		await this.credentialDescriptions.stripIfDisabled(mergedData);
 		if (mergedData.description !== undefined) {
 			mergedData.description = parseCredentialDescription(mergedData.description);
 		}
@@ -901,12 +924,11 @@ export class CredentialsService {
 				updateData.data as unknown as ICredentialDataDecryptedObject,
 				decryptedData,
 			);
+			const dataToSave = updateData.data as unknown as ICredentialDataDecryptedObject;
 			if (
 				decryptedData.oauthTokenData &&
-				!this.reissuesClientCredentialsToken(
-					updateData.data as unknown as ICredentialDataDecryptedObject,
-					decryptedData,
-				)
+				!this.reissuesClientCredentialsToken(dataToSave, decryptedData) &&
+				!this.changesOAuthApp(dataToSave, decryptedData)
 			) {
 				// @ts-expect-error data is typed as encrypted string
 				updateData.data.oauthTokenData = decryptedData.oauthTokenData;
@@ -947,6 +969,21 @@ export class CredentialsService {
 			(field) =>
 				comparableCredentialField(dataToSave[field]) !==
 				comparableCredentialField(storedData[field]),
+		);
+	}
+
+	/**
+	 * Whether the update points the credential at another OAuth app, for example
+	 * from a custom app to the managed one. The stored token does not refresh with
+	 * another app, so the user must connect again. A new secret alone keeps the app.
+	 */
+	private changesOAuthApp(
+		dataToSave: ICredentialDataDecryptedObject,
+		storedData: ICredentialDataDecryptedObject,
+	): boolean {
+		return (
+			comparableCredentialField(dataToSave.clientId) !==
+			comparableCredentialField(storedData.clientId)
 		);
 	}
 
@@ -1102,6 +1139,69 @@ export class CredentialsService {
 		return await createCredentialsFromCredentialsEntity(credential).getData();
 	}
 
+	async updateDescription(
+		user: User,
+		credentialId: string,
+		description: string | null,
+		ctx: OperationContext = {},
+	): Promise<void> {
+		const normalizedDescription = parseCredentialDescription(description);
+		const credential = await this.credentialsFinderService.findCredentialForUser(
+			credentialId,
+			user,
+			['credential:update'],
+			{ includeInstanceCredentials: true },
+		);
+		if (!credential) throw new CredentialNotFoundError(credentialId);
+
+		const owningProject =
+			await this.sharedCredentialsRepository.findCredentialOwningProject(credentialId);
+		const policyCleared = await this.policyEnforcementService.enforceCredentialSave(
+			{
+				credential: { id: credentialId, type: credential.type },
+				storedCredential: { id: credentialId, type: credential.type },
+				projectId: owningProject?.id ?? null,
+			},
+			{ kind: 'user', user },
+		);
+
+		// Keep the encrypted hook contract without allowing a metadata edit to change other fields.
+		const hookPayload: ICredentialsDb = {
+			...cloneDeep(credential),
+			description: normalizedDescription,
+		};
+		const baseline = { ...credential, description: undefined };
+		await this.externalHooks.run('credentials.update', [hookPayload]);
+		if (!isEqual({ ...hookPayload, description: undefined }, baseline)) {
+			throw new BadRequestError(
+				'Credential update hooks can only change the description for this operation',
+			);
+		}
+		if (hookPayload.description === undefined) {
+			throw new BadRequestError(
+				'Credential update hooks must keep the description field. Use null to clear it.',
+			);
+		}
+		const savedDescription = parseCredentialDescription(hookPayload.description);
+		const updated = await this.credentialsRepository.updateDescription(
+			credentialId,
+			savedDescription,
+			{ policyCleared },
+		);
+		if (!updated) throw new CredentialNotFoundError(credentialId);
+
+		this.eventService.emit('credentials-updated', {
+			user,
+			credentialId,
+			credentialName: credential.name,
+			credentialType: credential.type,
+			credentialDescriptionLength: savedDescription?.length ?? 0,
+			isDynamic: credential.isResolvable,
+			descriptionOnly: true,
+			loginId: loginIdOf(ctx),
+		});
+	}
+
 	async update(
 		credentialId: string,
 		newCredentialData: ICredentialsDb,
@@ -1109,9 +1209,7 @@ export class CredentialsService {
 		decryptedCredentialData?: ICredentialDataDecryptedObject,
 		options?: UpdateOptions,
 	) {
-		await this.credentialDescriptions.stripIfDisabled(newCredentialData);
 		await this.externalHooks.run('credentials.update', [newCredentialData]);
-		await this.credentialDescriptions.stripIfDisabled(newCredentialData);
 
 		const cleared = await this.enforceCredentialUpdate(credentialId, newCredentialData.type, actor);
 		if (cleared === null) return null;
@@ -1164,7 +1262,6 @@ export class CredentialsService {
 		}
 
 		// Reflect connections cleared above by deleteUserEntries, not a stale pre-update value.
-		if (result) await this.credentialDescriptions.stripIfDisabled(result);
 		const enriched: (CredentialsEntity & CredentialConnectionStatus) | null = result;
 		if (enriched && options?.user) {
 			await this.populateConnectedByMe([enriched], options.user);
@@ -1236,7 +1333,6 @@ export class CredentialsService {
 		if (!options.skipExternalHooks) {
 			await this.externalHooks.run('credentials.update', [encrypted]);
 		}
-		await this.credentialDescriptions.stripIfDisabled(encrypted);
 		const hookedData = await this.getValidatedInstanceCredentialHookData(
 			encrypted,
 			credential.id,
@@ -1260,7 +1356,6 @@ export class CredentialsService {
 		if (!updated) {
 			throw new NotFoundError(`Credential with ID "${credentialId}" could not be found.`);
 		}
-		await this.credentialDescriptions.stripIfDisabled(updated);
 		return updated;
 	}
 
@@ -1292,9 +1387,7 @@ export class CredentialsService {
 		const newCredential = new CredentialsEntity();
 		Object.assign(newCredential, credential, encryptedData);
 
-		await this.credentialDescriptions.stripIfDisabled(encryptedData);
 		await this.externalHooks.run('credentials.create', [encryptedData]);
-		await this.credentialDescriptions.stripIfDisabled(newCredential);
 
 		// Authorize first: a caller without access to the project must not learn its policy verdict.
 		await this.assertCanCreateInProject(user, projectId);
@@ -1335,7 +1428,6 @@ export class CredentialsService {
 			credentialId: newCredential.id,
 			ownerId: user.id,
 		});
-		await this.credentialDescriptions.stripIfDisabled(result);
 		return result;
 	}
 
@@ -1394,9 +1486,7 @@ export class CredentialsService {
 		decryptedCredentialData: ICredentialDataDecryptedObject,
 	) {
 		const newCredential = this.credentialsRepository.create({ ...credential, ...encryptedData });
-		await this.credentialDescriptions.stripIfDisabled(encryptedData);
 		await this.externalHooks.run('credentials.create', [encryptedData]);
-		await this.credentialDescriptions.stripIfDisabled(newCredential);
 		const externalSecretProviderIds =
 			await this.credentialDependencyService.resolveProviderIdsFromCredentialData(
 				decryptedCredentialData,
@@ -1411,7 +1501,6 @@ export class CredentialsService {
 				ctx,
 			);
 		});
-		await this.credentialDescriptions.stripIfDisabled(saved);
 		return saved;
 	}
 
@@ -1429,6 +1518,7 @@ export class CredentialsService {
 		user: User,
 		credentialId: string,
 		options: { includeInstanceCredentials?: boolean } = {},
+		ctx: OperationContext = {},
 	): Promise<boolean> {
 		const credential = await this.credentialsFinderService.findCredentialForUser(
 			credentialId,
@@ -1476,13 +1566,13 @@ export class CredentialsService {
 				);
 			}
 			if (result.status === 'deleted') {
-				this.emitCredentialDeleted(user, credential, owningProject?.id);
+				this.emitCredentialDeleted(user, credential, owningProject?.id, ctx);
 			}
 			return result.status === 'deleted';
 		}
 
 		await this.credentialsRepository.remove(credential);
-		this.emitCredentialDeleted(user, credential, owningProject?.id);
+		this.emitCredentialDeleted(user, credential, owningProject?.id, ctx);
 		return true;
 	}
 
@@ -1509,6 +1599,7 @@ export class CredentialsService {
 		user: User,
 		credential: CredentialsEntity,
 		projectId: string | undefined,
+		ctx: OperationContext = {},
 	) {
 		this.eventService.emit('credentials-deleted', {
 			user,
@@ -1516,6 +1607,7 @@ export class CredentialsService {
 			credentialId: credential.id,
 			credentialName: credential.name,
 			projectId,
+			loginId: loginIdOf(ctx),
 		});
 
 		if (credential.isResolvable) {
@@ -1540,13 +1632,15 @@ export class CredentialsService {
 	 * Tests a stored credential by id. Takes the user rather than a user id: testing
 	 * makes a live call with the secret, so it has to go through the finder, which
 	 * requires `credential:use` for a caller who is not a member of the credential's
-	 * project. The route's `credential:read` scope decorator cannot express that.
+	 * project and drops project or sharing roles that only hold see-rights. The
+	 * route's `credential:read` scope decorator cannot express either.
 	 */
 	async testById(user: User, credentialId: string) {
 		const storedCredential = await this.credentialsFinderService.findCredentialForUser(
 			credentialId,
 			user,
 			['credential:read'],
+			{ excludeSeeOnlyRoles: true },
 		);
 
 		// Dynamic-credential flows only; admins test instance credentials via testWithCredentials
@@ -1563,7 +1657,7 @@ export class CredentialsService {
 			credentials.id,
 			user,
 			['credential:read'],
-			{ includeInstanceCredentials: true },
+			{ includeInstanceCredentials: true, excludeSeeOnlyRoles: true },
 		);
 
 		if (!storedCredential) {
@@ -1596,6 +1690,7 @@ export class CredentialsService {
 			credentialId,
 			user,
 			['credential:read'],
+			{ excludeSeeOnlyRoles: true },
 		);
 
 		if (!storedCredential) {
@@ -1874,7 +1969,6 @@ export class CredentialsService {
 			});
 			if (instanceCredential) {
 				const { data: _, ...rest } = instanceCredential;
-				await this.credentialDescriptions.stripIfDisabled(rest);
 				if (includeDecryptedData) {
 					const decryptedData = await this.decrypt(instanceCredential);
 					// We never want to expose the oauthTokenData to the frontend, but it
@@ -1888,13 +1982,13 @@ export class CredentialsService {
 			}
 		}
 
-		let sharing: SharedCredentials | null = null;
+		// Resolve access with the same rules as the access middleware, the
+		// credential list and the pre-execution check. Team project membership and
+		// shares created while sharing was licensed stay valid after a downgrade.
 		let decryptedData: ICredentialDataDecryptedObject | null = null;
 
-		sharing = includeDecryptedData
-			? // Try to get the credential with `credential:update` scope, which
-				// are required for decrypting the data.
-				await this.getSharing(user, credentialId, [
+		let credential = includeDecryptedData
+			? await this.credentialsFinderService.findCredentialForUser(credentialId, user, [
 					'credential:read',
 					// Decryption needs edit rights, exactly as the enterprise path requires.
 					// A see-only instance role holds read but not update, so it falls
@@ -1905,24 +1999,24 @@ export class CredentialsService {
 				])
 			: null;
 
-		if (sharing) {
-			// Decrypt the data if we found the credential with the `credential:update`
-			// scope.
-			decryptedData = await this.decrypt(sharing.credentials);
+		if (credential) {
+			decryptedData = await this.decrypt(credential);
 		} else {
-			// Otherwise try to find them with only the `credential:read` scope. In
-			// that case we return them without the decrypted data.
-			sharing = await this.getSharing(user, credentialId, ['credential:read']);
+			// Metadata only: no `data` is returned on this branch, so seeing the
+			// credential is enough.
+			credential = await this.credentialsFinderService.findCredentialForUser(
+				credentialId,
+				user,
+				['credential:read'],
+				{ visibilityOnly: true },
+			);
 		}
 
-		if (!sharing) {
+		if (!credential) {
 			throw new NotFoundError(`Credential with ID "${credentialId}" could not be found.`);
 		}
 
-		const { credentials: credential } = sharing;
-
 		const { data: _, ...rest } = credential;
-		await this.credentialDescriptions.stripIfDisabled(rest);
 
 		const enriched: typeof rest & CredentialConnectionStatus = rest;
 		await this.populateConnectedByMe([enriched], user);
@@ -2070,6 +2164,7 @@ export class CredentialsService {
 			type: string;
 			projectId: string;
 			data?: ICredentialDataDecryptedObject;
+			description?: string | null;
 		},
 		user: User,
 	): Promise<CredentialsEntity> {
@@ -2081,6 +2176,9 @@ export class CredentialsService {
 			type: opts.type,
 			data,
 		});
+		if (opts.description !== undefined) {
+			encryptedCredential.description = parseCredentialDescription(opts.description);
+		}
 
 		const credentialEntity = this.credentialsRepository.create({
 			...encryptedCredential,
@@ -2293,9 +2391,7 @@ export class CredentialsService {
 			data: opts.data as ICredentialDataDecryptedObject,
 		});
 
-		if (await this.credentialDescriptions.isEnabled()) {
-			encryptedCredential.description = parseCredentialDescription(opts.description);
-		}
+		encryptedCredential.description = parseCredentialDescription(opts.description);
 
 		// Set isGlobal if provided in the payload and user has permission
 		const isGlobal = opts.isGlobal;
@@ -2335,7 +2431,6 @@ export class CredentialsService {
 
 		const scopes = await this.getCredentialScopes(user, credential.id);
 
-		await this.credentialDescriptions.stripIfDisabled(credential);
 		return { ...credential, scopes };
 	}
 
@@ -2377,12 +2472,9 @@ export class CredentialsService {
 		);
 		this.validateInstanceCredentialData(hookedData);
 		this.validateCredentialData(opts.type, hookedData);
-		await this.credentialDescriptions.stripIfDisabled(encryptedCredential);
 		const credentialEntity = this.credentialsRepository.create({
 			...encryptedCredential,
-			...((await this.credentialDescriptions.isEnabled()) && {
-				description: parseCredentialDescription(opts.description),
-			}),
+			description: parseCredentialDescription(opts.description),
 			isManaged: false,
 			isResolvable: false,
 			usageScope: 'instance' as const,
@@ -2400,7 +2492,6 @@ export class CredentialsService {
 			ownerId: user.id,
 		});
 
-		await this.credentialDescriptions.stripIfDisabled(savedCredential);
 		return savedCredential;
 	}
 

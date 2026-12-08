@@ -1,11 +1,18 @@
 /* eslint-disable import-x/no-extraneous-dependencies -- test-only pattern: @vue/test-utils is a transitive devDep */
 import { defineComponent, ref } from 'vue';
 import { mount } from '@vue/test-utils';
-import { setActivePinia, createPinia } from 'pinia';
+import { setActivePinia } from 'pinia';
+import { createTestingPinia } from '@pinia/testing';
+import { AGENTS_N8N_CHAT_FLAG } from '@n8n/api-types';
+import { useUsersStore } from '@n8n/stores/users.store';
 
+import { usePostHog } from '@/app/stores/posthog.store';
+
+import { mockedStore } from '@/__tests__/utils';
+import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useMergedChatHistory, type UseMergedChatHistoryOptions } from './useMergedChatHistory';
 
-// A real ref, not a plain object — the composable's `watch(isAgentsN8nChatFlag, ...)` must
+// A real ref, not a plain object — the composable's `watch` on availability must
 // react to this changing after mount, which a plain `{ value }` object cannot trigger.
 const n8nChatFlag = ref(true);
 vi.mock('@/features/agents/composables/useAgentsN8nChatFlag', () => ({
@@ -17,8 +24,10 @@ vi.mock('@n8n/stores/useRootStore', () => ({
 }));
 
 const listN8nChatThreadsMock = vi.fn();
+const listSystemAgentThreadsMock = vi.fn();
 vi.mock('../composables/useAgentApi', () => ({
 	listN8nChatThreads: (...args: unknown[]) => listN8nChatThreadsMock(...args),
+	listSystemAgentThreads: (...args: unknown[]) => listSystemAgentThreadsMock(...args),
 }));
 
 const assistantLoadMore = vi.fn();
@@ -58,6 +67,16 @@ vi.mock('@/features/ai/instanceAi/instanceAi.store', () => ({
 	}),
 }));
 
+const assistantAgentThread = (id: string, updatedAt: string) => ({
+	id,
+	title: `Assistant agent ${id}`,
+	updatedAt,
+	projectId: 'project-1',
+});
+
+const itemIds = (items: Array<{ kind: string; thread: { id: string } }>) =>
+	items.map((item) => `${item.kind}:${item.thread.id}`);
+
 const agentThread = (id: string, updatedAt: string) => ({
 	id,
 	title: `Agent ${id}`,
@@ -84,7 +103,9 @@ function mountComposable(options?: UseMergedChatHistoryOptions) {
 
 describe('useMergedChatHistory', () => {
 	beforeEach(() => {
-		setActivePinia(createPinia());
+		setActivePinia(createTestingPinia({ stubActions: false }));
+		mockedStore(useUsersStore).currentUser = { globalScopes: ['agent:execute'] } as never;
+		mockedStore(useProjectsStore).myProjects = [];
 		vi.clearAllMocks();
 		n8nChatFlag.value = true;
 		capturedSentinelLoadMore = undefined;
@@ -98,11 +119,126 @@ describe('useMergedChatHistory', () => {
 		// nextCursor non-null by default — hasMore stays true so a follow-up loadMore has
 		// something to do; tests that need the source exhausted override this.
 		listN8nChatThreadsMock.mockResolvedValue({ data: [], nextCursor: 'cursor-1' });
+		listSystemAgentThreadsMock.mockResolvedValue({ data: [], nextCursor: null });
 	});
 
 	afterEach(() => {
 		mountedWrappers.forEach((wrapper) => wrapper.unmount());
 		mountedWrappers = [];
+	});
+
+	describe('n8n Chat variant C', () => {
+		const assistantThread = {
+			id: 'a1',
+			title: 'Assistant chat',
+			createdAt: '2026-01-01T00:00:00.000Z',
+			updatedAt: '2026-01-01T00:00:00.000Z',
+		};
+
+		it('keeps agent threads out of the merged history, and does not request them', async () => {
+			usePostHog().overrides = { [AGENTS_N8N_CHAT_FLAG]: { value: 'variant-c' } };
+			assistantHistory.value = { ...assistantHistory.value, threads: [assistantThread] };
+			listN8nChatThreadsMock.mockResolvedValue({
+				data: [agentThread('ag1', '2026-01-05T00:00:00.000Z')],
+				nextCursor: null,
+			});
+
+			const wrapper = mountComposable();
+			await wrapper.vm.$nextTick();
+
+			expect(itemIds(wrapper.vm.items)).toEqual(['assistant:a1']);
+			expect(listN8nChatThreadsMock).not.toHaveBeenCalled();
+		});
+
+		it('merges agent threads in for variant A', async () => {
+			usePostHog().overrides = { [AGENTS_N8N_CHAT_FLAG]: { value: 'variant-a' } };
+			assistantHistory.value = { ...assistantHistory.value, threads: [assistantThread] };
+			listN8nChatThreadsMock.mockResolvedValue({
+				data: [agentThread('ag1', '2026-01-05T00:00:00.000Z')],
+				nextCursor: null,
+			});
+
+			const wrapper = mountComposable();
+			await vi.waitFor(() => expect(itemIds(wrapper.vm.items)).toContain('agent:ag1'));
+		});
+	});
+
+	describe('Assistant agent threads', () => {
+		it('makes no Assistant agent request while the Assistant agent is off', async () => {
+			const wrapper = mountComposable();
+			await vi.waitFor(() => expect(listN8nChatThreadsMock).toHaveBeenCalledTimes(1));
+			await wrapper.vm.$nextTick();
+
+			expect(listSystemAgentThreadsMock).not.toHaveBeenCalled();
+		});
+
+		it('merges its first page by update time, and loads the next page from its cursor', async () => {
+			assistantHistory.value = {
+				...assistantHistory.value,
+				threads: [
+					{
+						id: 'a1',
+						title: 'Assistant chat',
+						createdAt: '2026-01-01T00:00:00.000Z',
+						updatedAt: '2026-01-01T00:00:00.000Z',
+					},
+				],
+			};
+			listSystemAgentThreadsMock
+				.mockResolvedValueOnce({
+					data: [assistantAgentThread('aa1', '2026-01-03T00:00:00.000Z')],
+					nextCursor: 'cursor-aa1',
+				})
+				.mockResolvedValueOnce({
+					data: [assistantAgentThread('aa2', '2026-01-02T00:00:00.000Z')],
+					nextCursor: null,
+				});
+
+			const wrapper = mountComposable({ enabled: false, assistantAgentEnabled: true });
+			await vi.waitFor(() => expect(itemIds(wrapper.vm.items)).toContain('assistant-agent:aa1'));
+			expect(listSystemAgentThreadsMock).toHaveBeenCalledWith(
+				{ baseUrl: '/rest', pushRef: 'push-1' },
+				'assistant',
+				{ limit: 30, cursor: undefined, search: undefined },
+			);
+			// The older current Assistant thread waits until the Assistant agent pages reach it.
+			expect(itemIds(wrapper.vm.items)).not.toContain('assistant:a1');
+
+			wrapper.vm.loadMore();
+
+			await vi.waitFor(() =>
+				expect(itemIds(wrapper.vm.items)).toEqual([
+					'assistant-agent:aa1',
+					'assistant-agent:aa2',
+					'assistant:a1',
+				]),
+			);
+			expect(listSystemAgentThreadsMock).toHaveBeenLastCalledWith(expect.anything(), 'assistant', {
+				limit: 30,
+				cursor: 'cursor-aa1',
+				search: undefined,
+			});
+			expect(wrapper.vm.hasMore).toBe(false);
+			expect(listN8nChatThreadsMock).not.toHaveBeenCalled();
+		});
+
+		it('reports its page as loading so the sentinel re-arms after it', async () => {
+			let resolveFetch: (() => void) | undefined;
+			listSystemAgentThreadsMock.mockImplementationOnce(
+				async () =>
+					await new Promise((resolve) => {
+						resolveFetch = () => resolve({ data: [], nextCursor: null });
+					}),
+			);
+
+			const wrapper = mountComposable({ enabled: false, assistantAgentEnabled: true });
+			await vi.waitFor(() => expect(capturedIsExtraSourceLoading?.()).toBe(true));
+			expect(wrapper.vm.isLoading).toBe(true);
+
+			resolveFetch?.();
+			await vi.waitFor(() => expect(capturedIsExtraSourceLoading?.()).toBe(false));
+			expect(wrapper.vm.isLoading).toBe(false);
+		});
 	});
 
 	it('fetches the first agent page on mount', async () => {
@@ -112,6 +248,13 @@ describe('useMergedChatHistory', () => {
 			{ baseUrl: '/rest', pushRef: 'push-1' },
 			{ limit: 30, cursor: undefined },
 		);
+	});
+
+	it('makes no agent request when the user cannot execute an agent', async () => {
+		mockedStore(useUsersStore).currentUser = { globalScopes: [] } as never;
+		const wrapper = mountComposable();
+		await wrapper.vm.$nextTick();
+		expect(listN8nChatThreadsMock).not.toHaveBeenCalled();
 	});
 
 	it('makes no agent request when disabled, regardless of the flag', async () => {

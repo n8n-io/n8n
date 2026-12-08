@@ -7,10 +7,11 @@ import {
 	sqliteMigrations,
 	wrapMigration,
 } from '@n8n/db';
-import { DataSource, type MigrationInterface } from '@n8n/typeorm';
+import { DataSource } from '@n8n/typeorm';
 import { Container } from '@n8n/di';
 import { randomUUID } from 'node:crypto';
 
+import { hasTable, runMigration } from '@test-integration/db/schema';
 import { createUser } from '@test-integration/db/users';
 
 import { SelfHealingInvestigationRepository } from '../database/self-healing-investigation.repository';
@@ -75,7 +76,9 @@ it('allows one concurrent investigation claim per workflow', async () => {
 
 it('releases technical failures while retaining the original execution identity', async () => {
 	const first = await createInvestigation();
-	await investigations.finishWithoutResult(first.id);
+	expect(await investigations.finishWithoutResult(first.id)).toBe(true);
+	// A repeat changes nothing. The caller uses this to send one telemetry event.
+	expect(await investigations.finishWithoutResult(first.id)).toBe(false);
 	expect(await investigations.getUnfinishedForWorkflow(baseline.workflowId)).toBeNull();
 	expect(await investigations.getForExecution(baseline.workflowId, first.executionId)).toEqual({
 		id: first.id,
@@ -102,33 +105,22 @@ it('reverts and reapplies the investigation schemas', async () => {
 		'CreateSelfHealingInvestigationTable1792578704944',
 		'CreateSelfHealingConfigurations1792742505678',
 		'ReplaceSelfHealingInvestigationBaseline1792750863544',
+		'AddIncludeAllProjectMembersToSelfHealingConfiguration1793106080688',
+		'AddIncludeSubWorkflowsToSelfHealingConfiguration1794320824000',
+		'LinkWorkflowSuggestionsToSelfHealingResult1794320825000',
+		'IndexSelfHealingInvestigationActivity1794320826000',
 	].map((name) => {
 		const migration = db.migrations.find(({ constructor }) => constructor.name === name);
 		if (!migration) throw new Error(`${name} is not registered.`);
 		return migration;
 	});
-	async function runMigration(migration: MigrationInterface, direction: 'up' | 'down') {
-		// Table rebuilds can leave stale schema metadata on a reused query runner.
-		const runner = db.createQueryRunner();
-		try {
-			await migration[direction](runner);
-		} finally {
-			await runner.release();
-		}
-	}
-
 	const reverted: typeof migrations = [];
 	try {
 		for (const migration of [...migrations].reverse()) {
 			await runMigration(migration, 'down');
 			reverted.unshift(migration);
 		}
-		const runner = db.createQueryRunner();
-		try {
-			expect(await runner.hasTable(investigations.metadata.tablePath)).toBe(false);
-		} finally {
-			await runner.release();
-		}
+		expect(await hasTable(investigations.metadata.tablePath)).toBe(false);
 	} finally {
 		for (const migration of reverted) await runMigration(migration, 'up');
 	}

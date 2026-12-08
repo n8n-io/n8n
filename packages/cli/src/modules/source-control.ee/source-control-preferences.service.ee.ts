@@ -5,7 +5,8 @@ import type { ValidationError } from 'class-validator';
 import { validate } from 'class-validator';
 import { rm as fsRm } from 'fs/promises';
 import { Cipher, InstanceSettings } from 'n8n-core';
-import { jsonParse, UnexpectedError } from 'n8n-workflow';
+import { jsonParse } from 'n8n-workflow';
+import { UnexpectedError } from '@n8n/errors';
 import { readFile, writeFile } from 'node:fs/promises';
 import * as path from 'path';
 
@@ -13,6 +14,7 @@ import { InstanceWriteAccessService } from '@n8n/backend-services';
 
 import {
 	SOURCE_CONTROL_GIT_FOLDER,
+	SOURCE_CONTROL_LAST_SYNCED_COMMIT_DB_KEY,
 	SOURCE_CONTROL_PREFERENCES_DB_KEY,
 	SOURCE_CONTROL_SSH_FOLDER,
 	SOURCE_CONTROL_SSH_KEY_NAME,
@@ -21,6 +23,9 @@ import { generateSshKeyPair, isSourceControlLicensed } from './source-control-he
 import { SourceControlConfig } from './source-control.config';
 import type { KeyPairType } from './types/key-pair-type';
 import { SourceControlPreferences } from './types/source-control-preferences';
+
+// A full SHA-1 or SHA-256 commit hash. The value reaches git arguments.
+const COMMIT_HASH_PATTERN = /^([0-9a-f]{40}|[0-9a-f]{64})$/;
 
 @Service()
 export class SourceControlPreferencesService {
@@ -216,14 +221,16 @@ export class SourceControlPreferencesService {
 		const keyPair = await generateSshKeyPair(keyPairType);
 
 		try {
-			await this.settingsRepository.save({
-				key: 'features.sourceControl.sshKeys',
-				value: JSON.stringify({
+			// Upsert is atomic, so mains that start at the same time do not fail on a duplicate key
+			await this.settingsRepository.upsertByKey(
+				'features.sourceControl.sshKeys',
+				JSON.stringify({
 					encryptedPrivateKey: await this.cipher.encryptV2(keyPair.privateKey),
 					publicKey: keyPair.publicKey,
 				}),
-				loadOnStartup: true,
-			});
+				true,
+				{},
+			);
 		} catch (error) {
 			throw new UnexpectedError('Failed to write key pair to database', { cause: error });
 		}
@@ -304,13 +311,11 @@ export class SourceControlPreferencesService {
 		if (saveToDb) {
 			const settingsValue = JSON.stringify(this._sourceControlPreferences);
 			try {
-				await this.settingsRepository.save(
-					{
-						key: SOURCE_CONTROL_PREFERENCES_DB_KEY,
-						value: settingsValue,
-						loadOnStartup: true,
-					},
-					{ transaction: false },
+				await this.settingsRepository.upsertByKey(
+					SOURCE_CONTROL_PREFERENCES_DB_KEY,
+					settingsValue,
+					true,
+					{},
 				);
 			} catch (error) {
 				throw new UnexpectedError('Failed to save source control preferences', { cause: error });
@@ -324,12 +329,51 @@ export class SourceControlPreferencesService {
 	}
 
 	/**
+	 * Stores the commit that the database last synced with, in a row of its own. A separate row
+	 * is one atomic write that cannot overwrite a preference change from another main instance.
+	 * It needs no reload broadcast either: a reload resets the git service of the other mains,
+	 * which can break a sync that runs there. All mains read the row from the database.
+	 */
+	async setLastSyncedCommit(commit: string): Promise<void> {
+		if (!COMMIT_HASH_PATTERN.test(commit)) {
+			throw new UnexpectedError('The last synced commit must be a full commit hash');
+		}
+		try {
+			await this.settingsRepository.upsertByKey(
+				SOURCE_CONTROL_LAST_SYNCED_COMMIT_DB_KEY,
+				commit,
+				false,
+				{},
+			);
+		} catch (error) {
+			throw new UnexpectedError('Failed to save the last synced commit', { cause: error });
+		}
+	}
+
+	/**
+	 * Returns the stored commit, or undefined when there is none. A failed read or a stored value
+	 * that is not a commit hash throws. The caller must then refuse the push, not allow it.
+	 */
+	async getLastSyncedCommit(): Promise<string | undefined> {
+		const row = await this.settingsRepository.findByKey(SOURCE_CONTROL_LAST_SYNCED_COMMIT_DB_KEY);
+		if (!row?.value) return undefined;
+		if (!COMMIT_HASH_PATTERN.test(row.value)) {
+			throw new UnexpectedError('The stored last synced commit is not a commit hash');
+		}
+		return row.value;
+	}
+
+	async clearLastSyncedCommit(): Promise<void> {
+		await this.settingsRepository.delete({ key: SOURCE_CONTROL_LAST_SYNCED_COMMIT_DB_KEY });
+	}
+
+	/**
 	 * Broadcasts a reload event to other main instances in multi-main deployments.
 	 * Used to notify other instances when source control configuration changes.
 	 */
 	private async broadcastReloadSourceControlConfiguration(): Promise<void> {
 		if (this.instanceSettings.isMultiMain) {
-			const { Publisher } = await import('@/scaling/pubsub/publisher.service.js');
+			const { Publisher } = await import('@n8n/backend-services');
 			await Container.get(Publisher).publishCommand({ command: 'reload-source-control-config' });
 			this.logger.debug('Broadcasting source control configuration reload to other main instances');
 		}

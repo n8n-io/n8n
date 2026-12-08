@@ -3,16 +3,15 @@ import type { Logger } from '@n8n/backend-common';
 import { mockLogger } from '@n8n/backend-test-utils';
 import type { GlobalConfig } from '@n8n/config';
 import type { CredentialsEntity } from '@n8n/db';
-import { ShutdownMetadata } from '@n8n/decorators';
+import { LOWEST_SHUTDOWN_PRIORITY, ShutdownMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { mock } from 'vitest-mock-extended';
 import type { InstanceSettings } from 'n8n-core';
 import type { StateAdapter } from 'chat';
 
-import { LOWEST_SHUTDOWN_PRIORITY } from '@/constants';
+import type { CredentialsHelper } from '@/credentials-helper';
 import type { CredentialsService } from '@/credentials/credentials.service';
-import type { Publisher } from '@/scaling/pubsub/publisher.service';
-import type { UrlService } from '@n8n/backend-services';
+import type { UrlService, Publisher } from '@n8n/backend-services';
 
 import { AgentChangePublisher } from '../../agent-change-publisher.service';
 import { AgentExecutionOrchestratorService } from '../../agent-execution-orchestrator.service';
@@ -126,6 +125,11 @@ const telegramIntegration: AgentIntegrationConfig = {
 	},
 };
 
+const getBaseMock = vi.fn<(...args: unknown[]) => Promise<object>>();
+vi.mock('@/workflow-execute-additional-data', () => ({
+	getBase: async (...args: unknown[]) => await getBaseMock(...args),
+}));
+
 /** Configures a CredentialsService mock so `decryptCredentialForProject` finds `cred`. */
 function mockProjectCredential(
 	credentialsService: ReturnType<typeof mock<CredentialsService>>,
@@ -133,7 +137,6 @@ function mockProjectCredential(
 ) {
 	credentialsService.findAllCredentialIdsForProject.mockResolvedValue([cred]);
 	credentialsService.findAllGlobalCredentialIds.mockResolvedValue([]);
-	credentialsService.decryptForUse.mockResolvedValue({});
 }
 
 function buildServiceWith(
@@ -143,6 +146,7 @@ function buildServiceWith(
 		registry?: ChatIntegrationRegistry;
 		agentRepository?: ReturnType<typeof mock<AgentRepository>>;
 		credentialsService?: ReturnType<typeof mock<CredentialsService>>;
+		credentialsHelper?: ReturnType<typeof mock<CredentialsHelper>>;
 		publisher?: ReturnType<typeof mock<Publisher>>;
 		urlService?: ReturnType<typeof mock<UrlService>>;
 		chatSubscriptionStateService?: ReturnType<typeof mock<AgentChatSubscriptionStateService>>;
@@ -153,6 +157,9 @@ function buildServiceWith(
 	const registry = opts.registry ?? new ChatIntegrationRegistry();
 	const agentRepository = opts.agentRepository ?? mock<AgentRepository>();
 	const credentialsService = opts.credentialsService ?? mock<CredentialsService>();
+	const credentialsHelper = opts.credentialsHelper ?? mock<CredentialsHelper>();
+	if (!opts.credentialsHelper) credentialsHelper.getDecrypted.mockResolvedValue({});
+	getBaseMock.mockResolvedValue({});
 	const publisher = opts.publisher ?? mock<Publisher>();
 	const urlService = opts.urlService ?? mock<UrlService>();
 	const chatSubscriptionStateService =
@@ -177,6 +184,7 @@ function buildServiceWith(
 		chatSubscriptionStateService,
 		statusReporter,
 		leaderChannelRelay,
+		credentialsHelper,
 	);
 
 	return {
@@ -184,6 +192,7 @@ function buildServiceWith(
 		registry,
 		agentRepository,
 		credentialsService,
+		credentialsHelper,
 		publisher,
 		urlService,
 		chatSubscriptionStateService,
@@ -225,6 +234,14 @@ describe('ChatIntegrationService.syncToConfig — publish gate', () => {
 		const agent = makeAgent({ activeVersionId: null });
 
 		await service.syncToConfig(agent, [], [slackIntegration]);
+
+		expect(connectSpy).not.toHaveBeenCalled();
+	});
+
+	it('does not connect a draft channel on a published agent', async () => {
+		const agent = makeAgent({ activeVersionId: 'published-version-1' });
+
+		await service.syncToConfig(agent, [], [{ type: 'slack', credentialId: '' }]);
 
 		expect(connectSpy).not.toHaveBeenCalled();
 	});
@@ -313,6 +330,7 @@ describe('ChatIntegrationService', () => {
 			mock<AgentChatSubscriptionStateService>(),
 			mock<AgentChannelStatusReporter>(),
 			mock<LeaderChannelRelayService>(),
+			mock<CredentialsHelper>(),
 		);
 
 	it('disconnects subscription state when setup fails before chat initialization starts', async () => {
@@ -450,7 +468,7 @@ describe('ChatIntegrationService', () => {
 			} as never);
 
 			try {
-				const { service } = buildServiceWith({
+				const { service, credentialsHelper } = buildServiceWith({
 					registry,
 					credentialsService,
 					urlService,
@@ -462,11 +480,20 @@ describe('ChatIntegrationService', () => {
 				);
 
 				expect(credentialsService.findAllCredentialIdsForProject).toHaveBeenCalledWith('project-1');
-				expect(credentialsService.decryptForUse).toHaveBeenCalledWith(
-					cred,
-					{ kind: 'system', reason: 'integration' },
-					'project-1',
+				// Decrypted as a workflow node's credential is, so expressions such as
+				// an external secret resolve before the platform sees them.
+				expect(getBaseMock).toHaveBeenCalledWith({ projectId: 'project-1' });
+				expect(credentialsHelper.getDecrypted).toHaveBeenCalledWith(
+					{},
+					{ id: cred.id, name: cred.name },
+					cred.type,
+					'internal',
+					undefined,
+					undefined,
+					undefined,
+					{ actor: { kind: 'system', reason: 'integration' } },
 				);
+				expect(credentialsService.decryptForUse).not.toHaveBeenCalled();
 			} finally {
 				loadMemoryStateSpy.mockRestore();
 				loadChatSdkSpy.mockRestore();
@@ -489,18 +516,24 @@ describe('ChatIntegrationService', () => {
 				scope === 'global' ? [credential] : [],
 			);
 			const refusal = new Error('Credential type is not available');
-			credentialsService.decryptForUse.mockRejectedValue(refusal);
-			const { service } = buildServiceWith({ registry, credentialsService });
+			const credentialsHelper = mock<CredentialsHelper>();
+			credentialsHelper.getDecrypted.mockRejectedValue(refusal);
+			const { service } = buildServiceWith({ registry, credentialsService, credentialsHelper });
 
 			await expect(
 				service.validateBeforeConnect('agent-1', slackIntegration, 'project-1'),
 			).rejects.toBe(refusal);
 			await expect(service.connect('agent-1', slackIntegration, 'project-1')).rejects.toBe(refusal);
 
-			expect(credentialsService.decryptForUse).toHaveBeenCalledWith(
-				credential,
-				{ kind: 'system', reason: 'integration' },
-				'project-1',
+			expect(credentialsHelper.getDecrypted).toHaveBeenCalledWith(
+				{},
+				{ id: credential.id, name: credential.name },
+				credential.type,
+				'internal',
+				undefined,
+				undefined,
+				undefined,
+				{ actor: { kind: 'system', reason: 'integration' } },
 			);
 			expect(credentialsService.decrypt).not.toHaveBeenCalled();
 			expect(onBeforeConnect).not.toHaveBeenCalled();
@@ -605,7 +638,7 @@ describe('ChatIntegrationService', () => {
 		it('refuses connects that arrive after the drain', async () => {
 			const registry = new ChatIntegrationRegistry();
 			registry.register(new FakeIntegration('slack', false));
-			const { service, credentialsService } = buildServiceWith({ registry });
+			const { service, credentialsHelper } = buildServiceWith({ registry });
 
 			await service.disconnectAll();
 
@@ -614,7 +647,7 @@ describe('ChatIntegrationService', () => {
 			await expect(service.connect('agent-1', slackIntegration, 'project-1')).rejects.toThrow(
 				'shutting down',
 			);
-			expect(credentialsService.decryptForUse).not.toHaveBeenCalled();
+			expect(credentialsHelper.getDecrypted).not.toHaveBeenCalled();
 			expect(service.getChatInstance('agent-1', slackIntegration)).toBeUndefined();
 		});
 
@@ -818,13 +851,13 @@ describe('ChatIntegrationService — outbound Preview connections', () => {
 		agentRepository.findOne.mockResolvedValue(
 			makeAgent({ integrations: [slackIntegration], activeVersionId: 'version-1' }),
 		);
-		const { service, credentialsService } = buildServiceWith({ agentRepository });
+		const { service, credentialsHelper } = buildServiceWith({ agentRepository });
 
 		await expect(
 			service.getChatInstanceForTools('agent-1', slackIntegration),
 		).resolves.toBeUndefined();
 
-		expect(credentialsService.decryptForUse).not.toHaveBeenCalled();
+		expect(credentialsHelper.getDecrypted).not.toHaveBeenCalled();
 	});
 
 	it('disposes a stale outbound connection when the agent is published', async () => {
@@ -1027,7 +1060,7 @@ describe('ChatIntegrationService — outbound Preview connections', () => {
 		);
 		// Leader: the channel runs here, so an absent connection means not running,
 		// not "runs elsewhere".
-		const { service, credentialsService } = buildServiceWith({
+		const { service, credentialsHelper } = buildServiceWith({
 			registry,
 			agentRepository,
 			isLeader: true,
@@ -1038,7 +1071,7 @@ describe('ChatIntegrationService — outbound Preview connections', () => {
 			service.getChatInstanceForTools('agent-1', telegramIntegration),
 		).resolves.toBeUndefined();
 
-		expect(credentialsService.decryptForUse).not.toHaveBeenCalled();
+		expect(credentialsHelper.getDecrypted).not.toHaveBeenCalled();
 	});
 
 	it('does not create an outbound fallback on a follower for a published webhook channel', async () => {
@@ -1050,7 +1083,7 @@ describe('ChatIntegrationService — outbound Preview connections', () => {
 		agentRepository.findOne.mockResolvedValue(
 			makeAgent({ integrations: [slackIntegration], activeVersionId: 'version-1' }),
 		);
-		const { service, credentialsService } = buildServiceWith({
+		const { service, credentialsHelper } = buildServiceWith({
 			registry,
 			agentRepository,
 			isLeader: false,
@@ -1061,7 +1094,7 @@ describe('ChatIntegrationService — outbound Preview connections', () => {
 			service.getChatInstanceForTools('agent-1', slackIntegration),
 		).resolves.toBeUndefined();
 
-		expect(credentialsService.decryptForUse).not.toHaveBeenCalled();
+		expect(credentialsHelper.getDecrypted).not.toHaveBeenCalled();
 	});
 });
 

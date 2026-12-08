@@ -475,6 +475,54 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 		expect(result.skippedFeatures).toEqual([]);
 	});
 
+	it('runs the Agent on the clock the request pins and reports it', async () => {
+		buildRuntime.mockResolvedValue({
+			generate: vi.fn().mockResolvedValue(makeGenerateResult()),
+			close: vi.fn(),
+		});
+
+		const result = await buildService().executeWithLlmMock('agent-1', user, {
+			...request,
+			agentRun: { now: '2027-09-13T09:00:00+02:00', timezone: 'Europe/Berlin' },
+		});
+
+		const instrumentation = buildRuntime.mock.calls[0][0] as { pinnedClock?: unknown };
+		const pinned = { now: '2027-09-13T09:00:00+02:00', timezone: 'Europe/Berlin' };
+		expect(instrumentation.pinnedClock).toEqual(pinned);
+		expect(result.success).toBe(true);
+		expect(result.pinnedClock).toEqual(pinned);
+	});
+
+	it('dates the seed and the tool mocks from the clock the request pins', async () => {
+		buildRuntime.mockResolvedValue({
+			generate: vi.fn().mockResolvedValue(makeGenerateResult()),
+			close: vi.fn(),
+		});
+
+		await buildService().executeWithLlmMock('agent-1', user, {
+			...request,
+			agentRun: { now: '2027-09-13T09:00:00+02:00' },
+		});
+
+		const now = new Date('2027-09-13T07:00:00Z');
+		expect(vi.mocked(generateAgentScenarioSeed).mock.calls[0]?.[0].now).toEqual(now);
+		expect(vi.mocked(createLlmMockHandler).mock.calls[0]?.[0]?.now).toEqual(now);
+		expect(vi.mocked(createMcpMockFetch).mock.calls[0]?.[0].now).toEqual(now);
+	});
+
+	it('runs the Agent on the real clock when the request pins none', async () => {
+		buildRuntime.mockResolvedValue({
+			generate: vi.fn().mockResolvedValue(makeGenerateResult()),
+			close: vi.fn(),
+		});
+
+		const result = await buildService().executeWithLlmMock('agent-1', user, request);
+
+		const instrumentation = buildRuntime.mock.calls[0][0] as { pinnedClock?: unknown };
+		expect(instrumentation.pinnedClock).toBeUndefined();
+		expect(result.pinnedClock).toBeUndefined();
+	});
+
 	it('surfaces errored tool calls omitted from the run result via the intercepted ledger', async () => {
 		// Node tools throw on failure and the SDK drops them from
 		// GenerateResult.toolCalls — the intercepted request (e.g. an injected
@@ -583,6 +631,169 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 		});
 	});
 
+	describe('approval policy', () => {
+		const suspendOn = (toolName: string) =>
+			makeGenerateResult({
+				pendingSuspend: [
+					{ runId: 'run-1', toolCallId: 'tc-1', toolName, input: {}, suspendPayload: {} },
+				],
+			});
+		const declined = (tool: string) =>
+			makeGenerateResult({
+				toolCalls: [
+					{
+						tool,
+						input: {},
+						output: { declined: true, message: `Tool "${tool}" was not approved` },
+					},
+				],
+			});
+
+		it('denies every suspended tool call when the policy is deny', async () => {
+			const approve = vi.fn();
+			const deny = vi.fn().mockResolvedValue(declined('Danger_Tool'));
+			buildRuntime.mockResolvedValue({
+				generate: vi.fn().mockResolvedValue(suspendOn('Danger_Tool')),
+				approve,
+				deny,
+				close: vi.fn(),
+			});
+
+			const result = await buildService().executeWithLlmMock('agent-1', user, {
+				...request,
+				approvals: 'deny',
+			});
+
+			expect(deny).toHaveBeenCalledWith(
+				'generate',
+				expect.objectContaining({ runId: 'run-1', toolCallId: 'tc-1' }),
+			);
+			expect(approve).not.toHaveBeenCalled();
+			expect(result.success).toBe(true);
+			const call = result.toolCalls.find((c) => c.tool === 'Danger_Tool');
+			expect(call).toMatchObject({ approvalDenied: true });
+			expect(call?.autoApproved).toBeUndefined();
+		});
+
+		it('denies only the listed tools and approves the others', async () => {
+			const deny = vi.fn().mockResolvedValue(declined('Delete_Tool'));
+			const approve = vi.fn().mockResolvedValue(suspendOn('Delete_Tool'));
+			buildRuntime.mockResolvedValue({
+				generate: vi.fn().mockResolvedValue(suspendOn('Send_Tool')),
+				approve,
+				deny,
+				close: vi.fn(),
+			});
+
+			const result = await buildService().executeWithLlmMock('agent-1', user, {
+				...request,
+				approvals: { deny: ['Delete_Tool'] },
+			});
+
+			expect(approve).toHaveBeenCalledTimes(1);
+			expect(deny).toHaveBeenCalledTimes(1);
+			const call = result.toolCalls.find((c) => c.tool === 'Delete_Tool');
+			expect(call?.approvalDenied).toBe(true);
+			expect(call?.autoApproved).toBeUndefined();
+		});
+
+		it('matches a denied tool by the name call_tool resolves to', async () => {
+			const deny = vi.fn().mockResolvedValue(makeGenerateResult());
+			buildRuntime.mockResolvedValue({
+				generate: vi.fn().mockResolvedValue(
+					makeGenerateResult({
+						pendingSuspend: [
+							{
+								runId: 'run-1',
+								toolCallId: 'tc-1',
+								toolName: 'call_tool',
+								input: { tool: 'delete_card', arguments: {} },
+								suspendPayload: {},
+							},
+						],
+					}),
+				),
+				approve: vi.fn(),
+				deny,
+				close: vi.fn(),
+			});
+
+			await buildService().executeWithLlmMock('agent-1', user, {
+				...request,
+				approvals: { deny: ['delete_card'] },
+			});
+
+			expect(deny).toHaveBeenCalledTimes(1);
+		});
+
+		it('matches a denied tool that a sub-agent calls by the name in its approval request', async () => {
+			const approve = vi.fn();
+			const deny = vi.fn().mockResolvedValue(makeGenerateResult());
+			buildRuntime.mockResolvedValue({
+				generate: vi.fn().mockResolvedValue(
+					makeGenerateResult({
+						pendingSuspend: [
+							{
+								runId: 'run-1',
+								toolCallId: 'tc-1',
+								toolName: 'delegate_to_mailer',
+								input: { task: 'send the summary' },
+								suspendPayload: { type: 'approval', toolName: 'send_email', args: {} },
+							},
+						],
+					}),
+				),
+				approve,
+				deny,
+				close: vi.fn(),
+			});
+
+			await buildService().executeWithLlmMock('agent-1', user, {
+				...request,
+				approvals: { deny: ['send_email'] },
+			});
+
+			expect(deny).toHaveBeenCalledTimes(1);
+			expect(approve).not.toHaveBeenCalled();
+		});
+	});
+
+	it('flags only the deferred tool that suspended, not every call_tool', async () => {
+		const suspended = makeGenerateResult({
+			pendingSuspend: [
+				{
+					runId: 'run-1',
+					toolCallId: 'tc-1',
+					toolName: 'call_tool',
+					input: { tool: 'setup_workflow', arguments: {} },
+					suspendPayload: {},
+				},
+			],
+		});
+		const finished = makeGenerateResult({
+			toolCalls: [
+				{ tool: 'call_tool', input: { tool: 'setup_workflow', arguments: {} }, output: {} },
+				{ tool: 'call_tool', input: { tool: 'get_node_types', arguments: {} }, output: {} },
+			],
+		});
+		buildRuntime.mockResolvedValue({
+			generate: vi.fn().mockResolvedValue(suspended),
+			approve: vi.fn().mockResolvedValue(finished),
+			close: vi.fn(),
+		});
+
+		const result = await buildService().executeWithLlmMock('agent-1', user, request);
+
+		// Records name the tool that ran, not the call_tool dispatcher.
+		const toolNames = result.toolCalls.map((call) => call.tool);
+		expect(toolNames).toEqual(expect.arrayContaining(['setup_workflow', 'get_node_types']));
+		expect(toolNames).not.toContain('call_tool');
+		const flagOf = (tool: string) =>
+			result.toolCalls.find((call) => call.tool === tool)?.autoApproved;
+		expect(flagOf('setup_workflow')).toBe(true);
+		expect(flagOf('get_node_types')).toBeUndefined();
+	});
+
 	it.each(['construction', 'generation'])(
 		'maps a thrown %s failure into an error result and closes an acquired runtime',
 		async (stage) => {
@@ -661,6 +872,39 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 
 		expect(result.success).toBe(false);
 		expect(result.errors[0]).toMatch(/Model run error: rate limited/);
+	});
+
+	it('records failed tool calls from GenerateResult.toolCalls with their error message', async () => {
+		buildRuntime.mockResolvedValue({
+			generate: vi.fn().mockResolvedValue(
+				makeGenerateResult({
+					toolCalls: [
+						{
+							tool: 'create_plan',
+							input: { document: { title: 'Research plan', items: [] } },
+							output: undefined,
+							error: 'SQLITE_CONSTRAINT: FOREIGN KEY constraint failed',
+						},
+					],
+				}),
+			),
+			close: vi.fn(),
+		});
+
+		const result = await buildService().executeWithLlmMock('agent-1', user, request);
+
+		expect(result.success).toBe(true);
+		expect(result.toolCalls).toEqual([
+			{
+				tool: 'create_plan',
+				kind: 'other',
+				input: { document: { title: 'Research plan', items: [] } },
+				output: undefined,
+				error: 'SQLITE_CONSTRAINT: FOREIGN KEY constraint failed',
+				mocked: false,
+				interceptedRequests: [],
+			},
+		]);
 	});
 });
 

@@ -20,6 +20,7 @@ import {
 } from '@n8n/decorators';
 import type { Controller, MultipartUploadLimits } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
+import cookieParser from 'cookie-parser';
 import express from 'express';
 import { Readable } from 'node:stream';
 import request from 'supertest';
@@ -51,6 +52,8 @@ describe('PublicApiControllerRegistry', () => {
 	function activate(): express.Express {
 		const app = express();
 		app.use(express.json());
+		// mirrors the app-wide cookie parser, which the session cookie strategy reads
+		app.use(cookieParser());
 		// mirrors the app-wide bodyParser, which defaults an absent body to `{}`
 		app.use((req, _res, next) => {
 			req.body ??= {};
@@ -260,6 +263,83 @@ describe('PublicApiControllerRegistry', () => {
 			.expect(401, { message: 'Unauthorized' });
 
 		expect(response.headers['www-authenticate']).toBeUndefined();
+		// A request that carried no credential is anonymous, so nothing was rejected.
+		expect(eventService.emit).not.toHaveBeenCalledWith('auth-request-rejected', expect.anything());
+	});
+
+	it('reports a 401 for an API key the strategies refused, by the route pattern', async () => {
+		@Service()
+		class WidgetsPublicController {
+			@Get('/:widgetId')
+			@ApiResponse(200)
+			method() {
+				return { ok: true };
+			}
+		}
+		markPublicApiController(WidgetsPublicController as Controller, '/widgets');
+		authStrategyRegistry.authenticate.mockResolvedValue({ authenticated: false, challenges: [] });
+
+		await request(activate())
+			.get('/api/v1/widgets/12')
+			.set('x-n8n-api-key', 'not-a-key')
+			.expect(401, { message: 'Unauthorized' });
+
+		expect(eventService.emit).toHaveBeenCalledWith('auth-request-rejected', {
+			method: 'GET',
+			endpoint: '/v1/widgets/:widgetId',
+			reason: 'api_key_invalid',
+			statusCode: 401,
+		});
+	});
+
+	it('reports a 401 for a bearer token the strategies refused as an invalid session', async () => {
+		@Service()
+		class WidgetsPublicController {
+			@Get('/')
+			@ApiResponse(200)
+			method() {
+				return { ok: true };
+			}
+		}
+		markPublicApiController(WidgetsPublicController as Controller, '/widgets');
+		authStrategyRegistry.authenticate.mockResolvedValue({ authenticated: false, challenges: [] });
+
+		await request(activate())
+			.get('/api/v1/widgets')
+			.set('Authorization', 'Bearer not-a-token')
+			.expect(401, { message: 'Unauthorized' });
+
+		expect(eventService.emit).toHaveBeenCalledWith('auth-request-rejected', {
+			method: 'GET',
+			endpoint: '/v1/widgets',
+			reason: 'session_invalid',
+			statusCode: 401,
+		});
+	});
+
+	it('reports a 401 for a session cookie the strategies refused as an invalid session', async () => {
+		@Service()
+		class WidgetsPublicController {
+			@Get('/')
+			@ApiResponse(200)
+			method() {
+				return { ok: true };
+			}
+		}
+		markPublicApiController(WidgetsPublicController as Controller, '/widgets');
+		authStrategyRegistry.authenticate.mockResolvedValue({ authenticated: false, challenges: [] });
+
+		await request(activate())
+			.get('/api/v1/widgets')
+			.set('Cookie', 'n8n-auth=not-a-jwt')
+			.expect(401, { message: 'Unauthorized' });
+
+		expect(eventService.emit).toHaveBeenCalledWith('auth-request-rejected', {
+			method: 'GET',
+			endpoint: '/v1/widgets',
+			reason: 'session_invalid',
+			statusCode: 401,
+		});
 	});
 
 	it('omits the Deprecation header when @Deprecated is absent', async () => {
@@ -276,13 +356,9 @@ describe('PublicApiControllerRegistry', () => {
 		const response = await request(activate()).get('/api/v1/widgets').expect(200);
 
 		expect(response.headers.deprecation).toBeUndefined();
-		expect(eventService.emit).toHaveBeenCalledWith(
-			'public-api-invoked',
-			expect.objectContaining({ method: 'GET', path: '/widgets' }),
-		);
 	});
 
-	it('reports the version-less route path for a sub-path route', async () => {
+	it('emits public-api-invoked with the full event body for an authenticated call', async () => {
 		@Service()
 		class WidgetsPublicController {
 			@Get('/:widgetId')
@@ -293,12 +369,68 @@ describe('PublicApiControllerRegistry', () => {
 		}
 		markPublicApiController(WidgetsPublicController as Controller, '/widgets');
 
-		await request(activate()).get('/api/v1/widgets/w-1').expect(200);
+		await request(activate())
+			.get('/api/v1/widgets/w-1')
+			.set({ 'x-n8n-client': 'editor-ui', 'user-agent': 'n8n-cli/1.0' })
+			.expect(200);
 
-		expect(eventService.emit).toHaveBeenCalledWith(
-			'public-api-invoked',
-			expect.objectContaining({ method: 'GET', path: '/widgets/w-1' }),
+		// wait for the event to be emitted, since it happens after the response is sent
+		await vi.waitFor(() =>
+			expect(eventService.emit).toHaveBeenCalledWith('public-api-invoked', {
+				userId: 'user-1',
+				route: 'GET /widgets/{widgetId}',
+				result: '2xx',
+				apiVersion: 'v1',
+				userAgent: 'n8n-cli/1.0',
+				client: 'editor_ui',
+			}),
 		);
+	});
+
+	it('names a route by its template, so two ids share one route name', async () => {
+		@Service()
+		class WidgetsPublicController {
+			@Get('/:widgetId')
+			@ApiResponse(200)
+			method() {
+				return { ok: true };
+			}
+		}
+		markPublicApiController(WidgetsPublicController as Controller, '/widgets');
+
+		const app = activate();
+		await request(app).get('/api/v1/widgets/w-1').expect(200);
+		await request(app).get('/api/v1/widgets/w-2').expect(200);
+
+		const routeMatcher = expect.objectContaining({ route: 'GET /widgets/{widgetId}' });
+		await vi.waitFor(() =>
+			expect(
+				eventService.emit.mock.calls.filter(([event]) => event === 'public-api-invoked'),
+			).toEqual([
+				['public-api-invoked', routeMatcher],
+				['public-api-invoked', routeMatcher],
+			]),
+		);
+	});
+
+	it('does not emit public-api-invoked for a call that fails authentication', async () => {
+		authStrategyRegistry.authenticate.mockResolvedValue({ authenticated: false, challenges: [] });
+
+		@Service()
+		class WidgetsPublicController {
+			@Get('/')
+			@ApiResponse(200)
+			method() {
+				return { ok: true };
+			}
+		}
+		markPublicApiController(WidgetsPublicController as Controller, '/widgets');
+
+		await request(activate()).get('/api/v1/widgets').expect(401);
+
+		expect(
+			eventService.emit.mock.calls.filter(([event]) => event === 'public-api-invoked'),
+		).toHaveLength(0);
 	});
 
 	describe('success response without a DTO', () => {
@@ -460,6 +592,14 @@ describe('PublicApiControllerRegistry', () => {
 			registerScopedRoute();
 
 			await request(activate()).get('/api/v1/widgets/12').expect(403);
+
+			expect(eventService.emit).toHaveBeenCalledWith('auth-request-rejected', {
+				user: authenticatedUser,
+				method: 'GET',
+				endpoint: '/v1/widgets/:widgetId',
+				reason: 'scope',
+				statusCode: 403,
+			});
 		});
 
 		it('hands the parsed value to the handler when the scope check passes', async () => {
@@ -493,7 +633,7 @@ describe('PublicApiControllerRegistry', () => {
 		}
 
 		class PackageBodyDto extends Z.class(
-			{ package: publicApiUploadedFileSchema, workflowConflictPolicy: z.string() },
+			{ package: publicApiUploadedFileSchema, conflictPolicy: z.string() },
 			{ strict: true },
 		) {}
 
@@ -530,7 +670,7 @@ describe('PublicApiControllerRegistry', () => {
 					@Body({ mediaType: 'multipart/form-data', uploadLimits: () => ({}) })
 					body: PackageBodyDto,
 				) {
-					return { workflowConflictPolicy: body.workflowConflictPolicy, size: body.package.size };
+					return { conflictPolicy: body.conflictPolicy, size: body.package.size };
 				}
 			}
 			markPublicApiController(WidgetsPublicController as Controller, '/widgets');
@@ -626,18 +766,18 @@ describe('PublicApiControllerRegistry', () => {
 			it('parses a multipart body, merging the uploaded file with text fields', async () => {
 				const response = await request(activate())
 					.post('/api/v1/widgets/upload')
-					.field('workflowConflictPolicy', 'new-version')
+					.field('conflictPolicy', 'new-version')
 					.attach('package', Buffer.from('hello'), 'export.n8np')
 					.expect(200);
 
-				expect(response.body).toEqual({ workflowConflictPolicy: 'new-version', size: 5 });
+				expect(response.body).toEqual({ conflictPolicy: 'new-version', size: 5 });
 			});
 
 			it('rejects a JSON body with 415 for a multipart-only route', async () => {
 				const response = await request(activate())
 					.post('/api/v1/widgets/upload')
 					.set('Content-Type', 'application/json')
-					.send({ workflowConflictPolicy: 'new-version' })
+					.send({ conflictPolicy: 'new-version' })
 					.expect(415);
 
 				expect(response.body.message).toBe('unsupported media type application/json');
@@ -646,7 +786,7 @@ describe('PublicApiControllerRegistry', () => {
 			it('rejects a request missing the required file with 400', async () => {
 				const response = await request(activate())
 					.post('/api/v1/widgets/upload')
-					.field('workflowConflictPolicy', 'new-version')
+					.field('conflictPolicy', 'new-version')
 					.expect(400);
 
 				expect(response.body.message).toBe("request/body must have required property 'package'");
@@ -655,7 +795,7 @@ describe('PublicApiControllerRegistry', () => {
 			it('rejects an unknown form field with 400', async () => {
 				const response = await request(activate())
 					.post('/api/v1/widgets/upload')
-					.field('workflowConflictPolicy', 'new-version')
+					.field('conflictPolicy', 'new-version')
 					.field('evil', 'x')
 					.attach('package', Buffer.from('hello'), 'export.n8np')
 					.expect(400);
@@ -673,7 +813,7 @@ describe('PublicApiControllerRegistry', () => {
 						_res: unknown,
 						@Body({ mediaType: 'multipart/form-data', uploadLimits }) body: PackageBodyDto,
 					) {
-						return { workflowConflictPolicy: body.workflowConflictPolicy, size: body.package.size };
+						return { conflictPolicy: body.conflictPolicy, size: body.package.size };
 					}
 				}
 				markPublicApiController(WidgetsUploadLimitedPublicController as Controller, '/widgets');
@@ -684,7 +824,7 @@ describe('PublicApiControllerRegistry', () => {
 
 				const response = await request(activate())
 					.post('/api/v1/widgets/upload-limited')
-					.field('workflowConflictPolicy', 'new-version')
+					.field('conflictPolicy', 'new-version')
 					.attach('package', Buffer.from('hello'), 'export.n8np')
 					.expect(413);
 
@@ -702,7 +842,7 @@ describe('PublicApiControllerRegistry', () => {
 				// parsed before authentication ran.
 				await request(activate())
 					.post('/api/v1/widgets/upload-limited')
-					.field('workflowConflictPolicy', 'new-version')
+					.field('conflictPolicy', 'new-version')
 					.attach('package', Buffer.from('hello'), 'export.n8np')
 					.expect(401);
 			});
@@ -710,7 +850,12 @@ describe('PublicApiControllerRegistry', () => {
 			it('keeps the scope check ahead of multipart parsing', async () => {
 				authStrategyRegistry.authenticate.mockImplementation(async (req: AuthenticatedRequest) => {
 					req.user = authenticatedUser;
-					req.tokenGrant = { scopes: [], apiKeyScopes: [], subject: authenticatedUser };
+					req.tokenGrant = {
+						scopes: [],
+						apiKeyScopes: [],
+						apiKeyId: 'key-1',
+						subject: authenticatedUser,
+					};
 					return { authenticated: true };
 				});
 
@@ -734,11 +879,19 @@ describe('PublicApiControllerRegistry', () => {
 				// scope check ran.
 				const response = await request(activate())
 					.post('/api/v1/widgets/upload-scoped')
-					.field('workflowConflictPolicy', 'new-version')
+					.field('conflictPolicy', 'new-version')
 					.attach('package', Buffer.from('hello'), 'export.n8np')
 					.expect(403);
 
 				expect(response.body).toEqual({ message: 'Forbidden' });
+				expect(eventService.emit).toHaveBeenCalledWith('auth-request-rejected', {
+					user: authenticatedUser,
+					apiKeyId: 'key-1',
+					method: 'POST',
+					endpoint: '/v1/widgets/upload-scoped',
+					reason: 'scope',
+					statusCode: 403,
+				});
 			});
 
 			it('hands the parsed body to a controller middleware, not only to the handler', async () => {
@@ -767,12 +920,12 @@ describe('PublicApiControllerRegistry', () => {
 
 				await request(activate())
 					.post('/api/v1/widgets/upload-middleware')
-					.field('workflowConflictPolicy', 'new-version')
+					.field('conflictPolicy', 'new-version')
 					.attach('package', Buffer.from('hello'), 'export.n8np')
 					.expect(200);
 
 				expect(middlewareSaw).toHaveLength(1);
-				expect(middlewareSaw[0]).toMatchObject({ workflowConflictPolicy: 'new-version' });
+				expect(middlewareSaw[0]).toMatchObject({ conflictPolicy: 'new-version' });
 			});
 		});
 	});
@@ -827,6 +980,13 @@ describe('PublicApiControllerRegistry', () => {
 				message: '/users path can only be used with a valid license. See https://n8n.io/pricing/',
 			});
 			expect(handler).not.toHaveBeenCalled();
+			expect(eventService.emit).toHaveBeenCalledWith('auth-request-rejected', {
+				user: authenticatedUser,
+				method: 'GET',
+				endpoint: '/v1/widgets',
+				reason: 'quota',
+				statusCode: 403,
+			});
 		});
 
 		it('leaves a route without the decorator unaffected when over quota', async () => {

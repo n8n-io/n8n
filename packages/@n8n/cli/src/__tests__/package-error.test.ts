@@ -4,6 +4,125 @@ import { ApiError } from '../client';
 import { toPackagesError } from '../commands/package/package-error';
 
 describe('toPackagesError', () => {
+	it.each([409, 500])('shows completed Preference results after HTTP %i', (status) => {
+		const details = {
+			preferences: [
+				{ id: 'preference-id', scope: 'project', projectId: 'team', status: 'created' },
+			],
+			counts: { preferences: { created: 1, updated: 0, removed: 0, skipped: 0 } },
+			...(status === 409 ? { issues: [{ type: 'preference-conflict', kind: 'conflict' }] } : {}),
+		};
+		const result = toPackagesError(new ApiError(status, 'Import failed', undefined, details));
+		if (!(result instanceof ApiError)) throw new Error('Expected an API error');
+		expect(result.details).toBe(details);
+		expect(result.statusCode).toBe(status);
+		expect(result.hint).toContain('changes remain saved');
+		expect(result.hint).toContain('created: preference-id (project team)');
+		expect(result.hint).toContain('"created":1');
+		if (status === 409) expect(result.hint).toContain('Blocking issues:');
+	});
+
+	it('omits completed results when no Preference result is available', () => {
+		const error = new ApiError(500, 'Import failed', undefined, {
+			preferences: [],
+			counts: { preferences: { created: 0, updated: 0, removed: 0, skipped: 0 } },
+		});
+		expect(toPackagesError(error)).toBe(error);
+		expect(error.hint).toBeUndefined();
+	});
+
+	it('explains Skill conflicts and preserves the original guidance and saved results', () => {
+		const details = {
+			issues: [{ type: 'skill-conflict', skillId: 'guide', message: 'The name is already used.' }],
+			skills: [{ localId: 'saved-skill', status: 'created' }],
+			counts: { skills: { created: 1 } },
+		};
+		const result = toPackagesError(
+			new ApiError(409, 'Import blocked', 'Review the selection.', details),
+		);
+		expect(result).toMatchObject({
+			details,
+			hint: expect.stringContaining('Skill guide: The name is already used.'),
+		});
+		expect(result).toMatchObject({ hint: expect.stringContaining('Review the selection.') });
+		expect(result).toMatchObject({ hint: expect.stringContaining('saved-skill') });
+	});
+
+	it('shows saved Skill IDs, statuses, and counts when no blocking issues exist', () => {
+		const details = {
+			issues: [],
+			skills: [{ localId: 'saved-skill', status: 'created' }],
+			counts: { skills: { created: 1 } },
+		};
+		const error = toPackagesError(new ApiError(500, 'Import failed', undefined, details));
+		expect(error).toMatchObject({
+			statusCode: 500,
+			message: 'Import failed',
+			details,
+			hint: expect.stringContaining('saved-skill'),
+		});
+		expect(error).toMatchObject({ hint: expect.stringContaining('"created": 1') });
+	});
+	it('explains Agent blockers and retains their structured details', () => {
+		const details = {
+			issues: [
+				{
+					type: 'agent-conflict',
+					kind: 'task-id',
+					sourceAgentId: 'agent',
+					sourceTaskId: 'task',
+					projectId: 'project',
+					targetIds: ['first', 'second'],
+				},
+				{
+					type: 'agent-invalid',
+					sourceAgentId: 'agent',
+					path: 'config.model',
+					message: 'Invalid model',
+				},
+				{
+					type: 'agent-dependency-unresolved',
+					sourceAgentId: 'agent',
+					projectId: 'project',
+					dependencyType: 'workflow',
+					referenceId: 'tool',
+					path: 'config.workflows[0]',
+					reason: 'inaccessible',
+				},
+				{
+					type: 'agent-policy-violation',
+					sourceAgentId: 'agent',
+					name: 'Reviewer',
+					violations: [{ message: 'Model is not allowed' }],
+				},
+				{
+					type: 'credential-unresolved',
+					kind: 'missing',
+					sourceId: 'credential',
+					usedBy: [
+						{ kind: 'agent', id: 'agent' },
+						{ kind: 'workflow', id: 'workflow' },
+					],
+				},
+				{ type: 'future-issue', reason: 'Retain this detail' },
+			],
+		};
+		const error = toPackagesError(new ApiError(422, 'Import blocked', undefined, details));
+		expect(error).toBeInstanceOf(ApiError);
+		if (!(error instanceof ApiError)) throw new Error('Expected an API error');
+		expect(error.details).toBe(details);
+		expect(error.hint).toContain(
+			'Agent agent, task task conflicts in project project (task-id; targets: first, second)',
+		);
+		expect(error.hint).toContain('Agent agent at config.model: Invalid model');
+		expect(error.hint).toContain('workflow tool is inaccessible at config.workflows[0]');
+		expect(error.hint).toContain(
+			'Agent "Reviewer" (agent) refused by policy: Model is not allowed',
+		);
+		expect(error.hint).toContain('used by agent agent, workflow workflow');
+		expect(error.hint).toContain('{"type":"future-issue","reason":"Retain this detail"}');
+	});
+
 	it('explains a conflict between import and deletion', () => {
 		const result = toPackagesError(
 			new ApiError(409, 'Import blocked', undefined, {

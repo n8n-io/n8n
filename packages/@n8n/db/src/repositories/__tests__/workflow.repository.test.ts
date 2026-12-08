@@ -1,5 +1,12 @@
 import { GlobalConfig } from '@n8n/config';
-import { In, IsNull, MoreThan, Not, type SelectQueryBuilder } from '@n8n/typeorm';
+import {
+	In,
+	IsNull,
+	MoreThan,
+	Not,
+	type EntityMetadata,
+	type SelectQueryBuilder,
+} from '@n8n/typeorm';
 import type { IWorkflowSettings } from 'n8n-workflow';
 import type { Mock, Mocked } from 'vitest';
 import { mock } from 'vitest-mock-extended';
@@ -10,7 +17,6 @@ import { mockEntityManager } from '../../utils/test-utils/mock-entity-manager';
 import { mockInstance } from '../../utils/test-utils/mock-instance';
 import { FolderRepository } from '../folder.repository';
 import { SharedWorkflowRepository } from '../shared-workflow.repository';
-import { WorkflowHistoryRepository } from '../workflow-history.repository';
 import { WorkflowRepository } from '../workflow.repository';
 
 describe('WorkflowRepository', () => {
@@ -20,14 +26,12 @@ describe('WorkflowRepository', () => {
 	});
 	const folderRepository = mockInstance(FolderRepository);
 	const sharedWorkflowRepository = mockInstance(SharedWorkflowRepository);
-	const workflowHistoryRepository = mockInstance(WorkflowHistoryRepository);
 	const transactionRunner = mock<TransactionRunner>();
 	const workflowRepository = new WorkflowRepository(
 		entityManager.connection,
 		globalConfig,
 		folderRepository,
 		sharedWorkflowRepository,
-		workflowHistoryRepository,
 		transactionRunner,
 	);
 
@@ -155,7 +159,6 @@ describe('WorkflowRepository', () => {
 				sqliteConfig,
 				folderRepository,
 				sharedWorkflowRepository,
-				workflowHistoryRepository,
 				transactionRunner,
 			);
 			vi.spyOn(sqliteWorkflowRepository, 'createQueryBuilder').mockReturnValue(queryBuilder);
@@ -309,6 +312,67 @@ describe('WorkflowRepository', () => {
 		});
 	});
 
+	describe('applySorting', () => {
+		const nullableColumns = new Set(['description', 'activeVersionId', 'sourceWorkflowId']);
+
+		beforeEach(() => {
+			vi.spyOn(workflowRepository, 'metadata', 'get').mockReturnValue(
+				mock<EntityMetadata>({
+					findColumnWithPropertyPath: (path: string) =>
+						path === 'unknown'
+							? undefined
+							: mock<NonNullable<ReturnType<EntityMetadata['findColumnWithPropertyPath']>>>({
+									isNullable: nullableColumns.has(path),
+								}),
+				}),
+			);
+		});
+
+		it('should put NULL last through a selected alias for a nullable column', async () => {
+			await workflowRepository.getMany(['workflow1'], { sortBy: 'description:desc' });
+
+			expect(queryBuilder.addSelect).toHaveBeenCalledWith(
+				'CASE WHEN workflow.description IS NULL THEN 1 ELSE 0 END',
+				'workflow_null_sort',
+			);
+			expect(queryBuilder.orderBy).toHaveBeenCalledWith('workflow_null_sort', 'ASC');
+			expect(queryBuilder.addOrderBy).toHaveBeenCalledWith('workflow.description', 'DESC');
+			expect(queryBuilder.addOrderBy).toHaveBeenLastCalledWith('workflow.id', 'ASC');
+		});
+
+		it.each(['createdAt', 'unknown'])(
+			'should order %s by the column alone when it cannot be NULL',
+			async (column) => {
+				await workflowRepository.getMany(['workflow1'], { sortBy: `${column}:desc` });
+
+				expect(queryBuilder.addSelect).not.toHaveBeenCalledWith(
+					expect.stringContaining('CASE WHEN'),
+					'workflow_null_sort',
+				);
+				expect(queryBuilder.orderBy).toHaveBeenCalledWith(`workflow.${column}`, 'DESC');
+				expect(queryBuilder.addOrderBy).toHaveBeenLastCalledWith('workflow.id', 'ASC');
+			},
+		);
+
+		it('should order by name without letter case and break ties by id', async () => {
+			await workflowRepository.getMany(['workflow1'], { sortBy: 'name:asc' });
+
+			expect(queryBuilder.addSelect).toHaveBeenCalledWith(
+				'LOWER(workflow.name)',
+				'workflow_name_lower',
+			);
+			expect(queryBuilder.orderBy).toHaveBeenCalledWith('workflow_name_lower', 'ASC');
+			expect(queryBuilder.addOrderBy).toHaveBeenLastCalledWith('workflow.id', 'ASC');
+		});
+
+		it('should not add an id tie-breaker when sorting by id', async () => {
+			await workflowRepository.getMany(['workflow1'], { sortBy: 'id:desc' });
+
+			expect(queryBuilder.orderBy).toHaveBeenCalledWith('workflow.id', 'DESC');
+			expect(queryBuilder.addOrderBy).not.toHaveBeenCalledWith('workflow.id', 'ASC');
+		});
+	});
+
 	describe('applyActiveVersionRelation', () => {
 		it('should join activeVersion with the shared list columns when select.activeVersion is true', async () => {
 			const workflowIds = ['workflow1'];
@@ -416,7 +480,6 @@ describe('WorkflowRepository', () => {
 				sqliteConfig,
 				folderRepository,
 				sharedWorkflowRepository,
-				workflowHistoryRepository,
 				transactionRunner,
 			);
 			vi.spyOn(sqliteWorkflowRepository, 'createQueryBuilder').mockReturnValue(queryBuilder);
@@ -446,7 +509,6 @@ describe('WorkflowRepository', () => {
 				sqliteConfig,
 				folderRepository,
 				sharedWorkflowRepository,
-				workflowHistoryRepository,
 				transactionRunner,
 			);
 			vi.spyOn(sqliteWorkflowRepository, 'createQueryBuilder').mockReturnValue(queryBuilder);
@@ -606,28 +668,6 @@ describe('WorkflowRepository', () => {
 		});
 	});
 
-	describe('findSettings', () => {
-		it('selects only the settings column', async () => {
-			const settings: IWorkflowSettings = { engineType: 'v2' };
-			const findOneSpy = vi
-				.spyOn(workflowRepository, 'findOne')
-				.mockResolvedValue(Object.assign(new WorkflowEntity(), { settings }));
-
-			await expect(workflowRepository.findSettings('workflow1')).resolves.toEqual(settings);
-
-			expect(findOneSpy).toHaveBeenCalledWith({
-				select: ['settings'],
-				where: { id: 'workflow1' },
-			});
-		});
-
-		it('returns undefined for a workflow that does not exist', async () => {
-			vi.spyOn(workflowRepository, 'findOne').mockResolvedValue(null);
-
-			await expect(workflowRepository.findSettings('missing')).resolves.toBeUndefined();
-		});
-	});
-
 	describe('getIdsAfter', () => {
 		it('should return the first ids when no cursor is given', async () => {
 			const findSpy = vi
@@ -661,6 +701,63 @@ describe('WorkflowRepository', () => {
 				where: { id: MoreThan('a') },
 				take: 100,
 				order: { id: 'ASC' },
+			});
+		});
+	});
+
+	describe('findMigrationScanPage', () => {
+		it('should return the scan fields of the workflows after the cursor', async () => {
+			const page = [Object.assign(new WorkflowEntity(), { id: 'b', name: 'B' })];
+			const findSpy = vi.spyOn(workflowRepository, 'find').mockResolvedValue(page);
+			const select = ['id', 'name', 'active', 'activeVersionId', 'versionId', 'nodes', 'updatedAt'];
+
+			const first = await workflowRepository.findMigrationScanPage(undefined, 100);
+			const next = await workflowRepository.findMigrationScanPage('a', 100);
+
+			expect(first).toBe(page);
+			expect(next).toBe(page);
+			expect(findSpy).toHaveBeenNthCalledWith(1, {
+				select,
+				where: {},
+				take: 100,
+				order: { id: 'ASC' },
+			});
+			expect(findSpy).toHaveBeenNthCalledWith(2, {
+				select,
+				where: { id: MoreThan('a') },
+				take: 100,
+				order: { id: 'ASC' },
+			});
+		});
+	});
+
+	describe('findMigrationScanWorkflow', () => {
+		it('should return the workflow with the scan fields', async () => {
+			const workflow = Object.assign(new WorkflowEntity(), { id: 'a' });
+			const findOneSpy = vi.spyOn(workflowRepository, 'findOne').mockResolvedValue(workflow);
+
+			expect(await workflowRepository.findMigrationScanWorkflow('a')).toBe(workflow);
+			expect(findOneSpy).toHaveBeenCalledWith({
+				select: ['id', 'name', 'active', 'activeVersionId', 'versionId', 'nodes', 'updatedAt'],
+				where: { id: 'a' },
+			});
+		});
+	});
+
+	describe('countUnarchived', () => {
+		it('should count only the workflows that are not archived', async () => {
+			const countSpy = vi.spyOn(workflowRepository, 'count').mockResolvedValue(3);
+
+			expect(await workflowRepository.countUnarchived()).toBe(3);
+			expect(countSpy).toHaveBeenCalledWith({ where: { isArchived: false } });
+		});
+
+		it('should count only the given workflows that are not archived', async () => {
+			const countSpy = vi.spyOn(workflowRepository, 'count').mockResolvedValue(1);
+
+			expect(await workflowRepository.countUnarchived(['a', 'b'])).toBe(1);
+			expect(countSpy).toHaveBeenCalledWith({
+				where: { id: In(['a', 'b']), isArchived: false },
 			});
 		});
 	});
@@ -783,7 +880,6 @@ describe('WorkflowRepository', () => {
 				sqliteConfig,
 				folderRepository,
 				sharedWorkflowRepository,
-				workflowHistoryRepository,
 				transactionRunner,
 			);
 			vi.spyOn(sqliteWorkflowRepository, 'createQueryBuilder').mockReturnValue(queryBuilder);
@@ -845,7 +941,6 @@ describe('WorkflowRepository', () => {
 				sqliteConfig,
 				folderRepository,
 				sharedWorkflowRepository,
-				workflowHistoryRepository,
 				transactionRunner,
 			);
 			vi.spyOn(sqliteWorkflowRepository, 'createQueryBuilder').mockReturnValue(updateQb);

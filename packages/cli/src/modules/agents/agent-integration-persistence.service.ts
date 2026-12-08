@@ -1,3 +1,4 @@
+import { TransactionRunner } from '@n8n/db';
 import {
 	AgentIntegrationConfigSchema,
 	N8N_CHAT_INTEGRATION_TYPE,
@@ -5,10 +6,10 @@ import {
 	type AgentIntegrationConfig,
 	type ChatIntegrationDescriptor,
 } from '@n8n/api-types';
-import { EventService } from '@n8n/backend-services';
+import { EventService, UrlService } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { OperationalError, UserError } from 'n8n-workflow';
+import { OperationalError, UserError } from '@n8n/errors';
 import { v4 as uuid } from 'uuid';
 
 import { CredentialsService } from '@/credentials/credentials.service';
@@ -18,9 +19,11 @@ import {
 	diffAgentConfigParts,
 	type AgentActor,
 } from './agent-modification-telemetry.service';
+import { AgentDefinitionService } from './agent-definition.service';
 import { AgentRuntimeCacheService } from './agent-runtime-cache.service';
 import { AgentSetupCompletionService } from './agent-setup-completion.service';
 import { AgentSkillRefsService } from './agent-skill-refs.service';
+import { AgentSkillVersionTelemetryService } from './agent-skill-version-telemetry.service';
 import type { Agent, ProjectAgent } from './entities/agent.entity';
 import { toAgentDocument, type AgentSkillRefs } from './json-config/agent-document';
 import {
@@ -28,6 +31,7 @@ import {
 	type AgentChatIntegration,
 } from './integrations/agent-chat-integration';
 import { N8nChatFlagService } from './integrations/platforms/n8n-chat/n8n-chat-flag.service';
+import { isPublicWebhookBaseUrl, publicWebhookUrlWarning } from './integrations/public-webhook-url';
 import { assertSingleConnections } from './integrations/single-connection';
 import { AgentRepository } from './repositories/agent.repository';
 import { createAgentCredentialProvider } from './utils/agent-credential-provider';
@@ -112,6 +116,18 @@ function toChatIntegrationDescriptor(i: AgentChatIntegration): ChatIntegrationDe
 	};
 }
 
+function toBuilderChatIntegrationDescriptor(
+	i: AgentChatIntegration,
+	webhookUrlWarning: string | undefined,
+): ChatIntegrationDescriptor {
+	const setupSteps = i.builderGuidance?.setupSteps;
+	return {
+		...toChatIntegrationDescriptor(i),
+		...(setupSteps ? { setupSteps } : {}),
+		...(webhookUrlWarning ? { webhookUrlWarning } : {}),
+	};
+}
+
 @Service()
 export class AgentIntegrationPersistenceService {
 	constructor(
@@ -124,6 +140,10 @@ export class AgentIntegrationPersistenceService {
 		private readonly setupCompletionService: AgentSetupCompletionService,
 		private readonly agentSkillRefs: AgentSkillRefsService,
 		private readonly n8nChatFlag: N8nChatFlagService,
+		private readonly definitionService: AgentDefinitionService,
+		private readonly transactionRunner: TransactionRunner,
+		private readonly urlService: UrlService,
+		private readonly skillVersionTelemetry: AgentSkillVersionTelemetryService,
 	) {}
 
 	/**
@@ -139,10 +159,34 @@ export class AgentIntegrationPersistenceService {
 	 * catalog, plus n8n Chat while the user is in an active arm of its experiment.
 	 */
 	async listBuilderChatIntegrations(user: User): Promise<ChatIntegrationDescriptor[]> {
-		const integrations = this.listChatIntegrations();
+		const toDescriptor = (i: AgentChatIntegration) =>
+			toBuilderChatIntegrationDescriptor(i, this.webhookUrlWarning(i));
+		const integrations = this.chatIntegrationRegistry.listPublic().map(toDescriptor);
 		const n8nChat = this.chatIntegrationRegistry.get(N8N_CHAT_INTEGRATION_TYPE);
 		if (!n8nChat || !(await this.n8nChatFlag.isEnabledFor(user))) return integrations;
-		return [...integrations, toChatIntegrationDescriptor(n8nChat)];
+		return [...integrations, toDescriptor(n8nChat)];
+	}
+
+	/**
+	 * Warnings for the given channel types that cannot get messages at this
+	 * instance's webhook URL, so the Agent Builder can tell the user after a
+	 * publish. Unknown types are skipped.
+	 */
+	webhookUrlWarnings(types: Iterable<string>): string[] {
+		const warnings = new Set<string>();
+		for (const type of types) {
+			const integration = this.chatIntegrationRegistry.get(type);
+			const warning = integration && this.webhookUrlWarning(integration);
+			if (warning) warnings.add(warning);
+		}
+		return [...warnings];
+	}
+
+	private webhookUrlWarning(integration: AgentChatIntegration): string | undefined {
+		if (!integration.needsPublicWebhookUrl) return undefined;
+		const webhookBaseUrl = this.urlService.getWebhookBaseUrl();
+		if (isPublicWebhookBaseUrl(webhookBaseUrl)) return undefined;
+		return publicWebhookUrlWarning(integration.displayLabel, webhookBaseUrl);
 	}
 
 	/**
@@ -200,13 +244,15 @@ export class AgentIntegrationPersistenceService {
 		return parseResult.data;
 	}
 
-	private recordIntegrationMutation(
+	private async recordIntegrationMutation(
 		agent: ProjectAgent,
 		skillRefs: AgentSkillRefs,
 		previousIntegrations: AgentIntegrationConfig[],
 		context: CredentialIntegrationMutationContext,
-	): void {
+	): Promise<void> {
 		const config = agent.schema ? toAgentDocument(agent.schema, skillRefs) : null;
+		const draftSkillPinState =
+			await this.skillVersionTelemetry.collectDraftSkillPinState(skillRefs);
 		this.modificationTelemetry.record({
 			agent,
 			config,
@@ -219,6 +265,7 @@ export class AgentIntegrationPersistenceService {
 				previousIntegrations,
 				agent.integrations ?? [],
 			),
+			draftSkillPinState,
 		});
 	}
 	private async applyIntegrationAttempt(
@@ -261,7 +308,7 @@ export class AgentIntegrationPersistenceService {
 		this.runtimeCacheService.clearRuntimes(agent.id);
 		this.eventService.emit('agent-saved', { agentId: agent.id });
 		await written.emitSetupCompleted?.();
-		this.recordIntegrationMutation(agent, skillRefs, current, context);
+		await this.recordIntegrationMutation(agent, skillRefs, current, context);
 
 		return { agent, changed: true, published, ...(removed ? { removed } : {}) };
 	}
@@ -274,6 +321,7 @@ export class AgentIntegrationPersistenceService {
 		context: CredentialIntegrationMutationContext,
 		credentialProvider: ReturnType<typeof createAgentCredentialProvider>,
 	) {
+		if (agent.isArchived) throw new UserError('Cannot update an archived agent');
 		// Keep each channel change distinct from the published version.
 		const versionId = uuid();
 
@@ -288,20 +336,26 @@ export class AgentIntegrationPersistenceService {
 			context.user,
 		);
 
-		const written = await this.agentRepository.updateIntegrations(
-			agent.id,
-			integrations,
-			{
-				revision: state.revision,
-				versionId: state.versionId,
-				activeVersionId: state.activeVersionId,
-			},
-			versionId,
-		);
+		const written = await this.transactionRunner.run({}, async (ctx) => {
+			const saved = await this.agentRepository.updateIntegrations(
+				agent.id,
+				integrations,
+				{
+					revision: state.revision,
+					versionId: state.versionId,
+					activeVersionId: state.activeVersionId,
+				},
+				versionId,
+				ctx,
+			);
+			if (!saved) return false;
+			agent.versionId = versionId;
+			agent.revision = state.revision + 1;
+			await this.definitionService.captureVersion(agent, context.user, ctx, context.modifiedBy);
+			return true;
+		});
 		if (!written) return undefined;
 
-		agent.versionId = versionId;
-		agent.revision = state.revision + 1;
 		return { emitSetupCompleted };
 	}
 }

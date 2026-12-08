@@ -1,4 +1,4 @@
-import { skillContentHash, type SkillContent } from '../skill-content-hash';
+import { skillContentHash, type SkillContent } from '../utils/skill-content-hash';
 
 const content: SkillContent = {
 	name: 'Brand voice',
@@ -68,5 +68,13 @@ describe('skillContentHash', () => {
 		const files = [{ path: 'references/a.md', content: 'changed' }, content.files[0]];
 
 		expect(skillContentHash({ ...content, files })).not.toBe(skillContentHash(content));
+	});
+
+	it('distinguishes text from binary data with the same stored content', () => {
+		const file = { path: 'assets/logo.png', content: 'AP8=' };
+		const text = skillContentHash({ ...content, files: [file] });
+		const binary = skillContentHash({ ...content, files: [{ ...file, isBinary: true }] });
+
+		expect(binary).not.toBe(text);
 	});
 });

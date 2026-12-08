@@ -2,6 +2,8 @@ import { setActivePinia } from 'pinia';
 import type {
 	IConnection,
 	IConnections,
+	INode,
+	INodeTypes,
 	INodeTypeDescription,
 	IPinData,
 	IWebhookDescription,
@@ -10,8 +12,19 @@ import type {
 	Workflow,
 	IWorkflowGroup,
 } from 'n8n-workflow';
-import { NodeConnectionTypes, NodeHelpers, UserError, TelemetryHelpers } from 'n8n-workflow';
-import type { CanvasConnection, CanvasNode } from '@/features/workflows/canvas/canvas.types';
+import {
+	NodeConnectionTypes,
+	NodeHelpers,
+	TelemetryHelpers,
+	deepCopy,
+	mapConnectionsByDestination,
+} from 'n8n-workflow';
+import { UserError } from '@n8n/errors';
+import type {
+	CanvasConnection,
+	CanvasNode,
+	ViewportBoundaries,
+} from '@/features/workflows/canvas/canvas.types';
 import { CanvasConnectionMode } from '@/features/workflows/canvas/canvas.types';
 import type {
 	AddedNode,
@@ -32,11 +45,14 @@ import {
 	AddNodeCommand,
 	AddNodeGroupCommand,
 	BulkCommand,
+	historyBus,
+	MoveNodeCommand,
 	RemoveNodeCommand,
 	RemoveNodeGroupCommand,
 	ReplaceNodeParametersCommand,
 	UpdateNodeGroupCommand,
 } from '@/app/models/history';
+import type { Command } from '@/app/models/history';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionState.store';
 import { useUIStore } from '@/app/stores/ui.store';
@@ -68,20 +84,26 @@ import { createTestingPinia } from '@pinia/testing';
 import { mockedStore } from '@/__tests__/utils';
 import {
 	AGENT_NODE_TYPE,
+	CHAT_TRIGGER_NODE_TYPE,
 	EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
+	FORM_NODE_TYPE,
 	FORM_TRIGGER_NODE_TYPE,
 	HTTP_REQUEST_NODE_TYPE,
+	IF_NODE_TYPE,
 	MCP_TRIGGER_NODE_TYPE,
+	MERGE_NODE_TYPE,
 	MESSAGE_AN_AGENT_NODE_TYPE,
 	NO_OP_NODE_TYPE,
 	OPEN_AI_CHAT_MODEL_NODE_TYPE,
 	SET_NODE_TYPE,
+	SLACK_NODE_TYPE,
 	STICKY_NODE_TYPE,
-	UPDATE_WEBHOOK_ID_NODE_TYPES,
-	VIEWS,
+	SWITCH_NODE_TYPE,
+	WAIT_NODE_TYPE,
 	WEBHOOK_NODE_TYPE,
 	EnterpriseEditionFeature,
 } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { STORES } from '@n8n/stores';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -99,6 +121,8 @@ import {
 	useWorkflowDocumentStore,
 	createWorkflowDocumentId,
 } from '@/app/stores/workflowDocument.store';
+import { useWorkflowDocumentConnections } from '@/app/stores/workflowDocument/useWorkflowDocumentConnections';
+import { useWorkflowDocumentGraph } from '@/app/stores/workflowDocument/useWorkflowDocumentGraph';
 
 import { useRouter } from 'vue-router';
 import { useTemplatesStore } from '@/features/workflows/templates/templates.store';
@@ -143,8 +167,27 @@ vi.mock('@n8n/rest-api-client/api/workflowHistory', () => ({
 import { useCanvasOperations } from '@/app/composables/useCanvasOperations';
 import * as workflowHelpersModule from '@/app/composables/useWorkflowHelpers';
 import * as nodeGroupOperationGuards from '@/features/workflows/canvas/composables/useCanvasNodeGroupOperationGuards';
-import { DEFAULT_NODE_SIZE, GRID_SIZE, HORIZONTAL_NODE_STEP } from '@/app/utils/nodeViewUtils';
-import { AGENT_NODE_SIZE } from '@/features/agents/utils/agentNode';
+import {
+	DEFAULT_NODE_SIZE,
+	GRID_SIZE,
+	HORIZONTAL_NODE_STEP,
+	isPositionBlocked,
+} from '@/app/utils/nodeViewUtils';
+import { DEFAULT_AGENT_HEIGHT, DEFAULT_AGENT_WIDTH } from '@/features/agents/utils/agentNode';
+
+/** Merge v3 computes its main inputs from the `numberInputs` parameter. */
+function createMergeNodeTypeDescription() {
+	return mockNodeTypeDescription({
+		name: MERGE_NODE_TYPE,
+		version: 3,
+		inputs: "={{ Array.from({ length: $parameter.numberInputs || 2 }, () => 'main') }}",
+	});
+}
+
+/** Its node types are unknown, so the workflow object keeps the node parameters as they are. */
+function createWorkflowObjectKeepingParameters(nodes: INode[]) {
+	return createTestWorkflowObject({ nodes, nodeTypes: mock<INodeTypes>() });
+}
 
 vi.mock('n8n-workflow', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('n8n-workflow')>();
@@ -271,6 +314,7 @@ describe('useCanvasOperations', () => {
 		allowMultipleBoundaryNodes.value = false;
 		// These actions are stubbed by createTestingPinia, so provide safe defaults.
 		// Tests that need custom behavior can override via vi.spyOn.
+		mockGraphTraversalDefaults();
 		vi.mocked(workflowDocumentStoreInstance.getParentNodesByDepth).mockReturnValue([]);
 		vi.mocked(workflowDocumentStoreInstance.getConnectedNodes).mockReturnValue([]);
 		vi.mocked(workflowDocumentStoreInstance.getWorkflowObjectAccessorSnapshot).mockReturnValue({
@@ -287,6 +331,20 @@ describe('useCanvasOperations', () => {
 			getParentNodesByDepth: workflowDocumentStoreInstance.getParentNodesByDepth,
 		});
 	});
+
+	// createTestingPinia stubs the traversal actions to return undefined, so the
+	// port maps never fill. Tests that need a real graph override these defaults.
+	function mockGraphTraversalDefaults() {
+		vi.mocked(workflowDocumentStoreInstance.getParentNodes).mockReturnValue([]);
+		vi.mocked(workflowDocumentStoreInstance.getChildNodes).mockReturnValue([]);
+	}
+
+	// Mock: createWorkflowObject is stubbed, so build a test Workflow from the given data.
+	function mockCreateWorkflowObject() {
+		vi.mocked(workflowDocumentStoreInstance.createWorkflowObject).mockImplementation(
+			(nodes, connections) => createTestWorkflowObject({ nodes, connections }),
+		);
+	}
 
 	function mockStoreNodePositions(positionsByNodeId: Record<string, XYPosition>) {
 		const nodesById = new Map(
@@ -405,8 +463,28 @@ describe('useCanvasOperations', () => {
 			expect(geometryStore.setPendingCenterY).toHaveBeenCalledWith(
 				workflowDocumentStoreInstance.workflowId,
 				result.id,
-				result.position[1] + AGENT_NODE_SIZE[1] / 2,
+				result.position[1] + DEFAULT_AGENT_HEIGHT / 2,
 			);
+		});
+
+		it('places an agent card added at the last click clear of a node and keeps its top-left', () => {
+			const geometryStore = mockedStore(useAgentNodeCanvasGeometryStore);
+			workflowDocumentStoreInstance.allNodes = [
+				createTestNode({ id: 'E', name: 'E', type: SET_NODE_TYPE, position: [400, 0] }),
+			];
+
+			const { addNode, lastClickPosition } = useCanvasOperations();
+			lastClickPosition.value = [250, 10];
+			const result = addNode(
+				{ type: MESSAGE_AN_AGENT_NODE_TYPE, typeVersion: 2 },
+				mockNodeTypeDescription({ name: MESSAGE_AN_AGENT_NODE_TYPE, version: 2 }),
+			);
+
+			// The 320 × 128 card at the snapped click [256, 16] touches E, so it moves diagonally
+			expect(result.position).toEqual([352, 112]);
+			// No pending center: when the card measures (for example 206 px), it grows down
+			// from this top-left and does not move back onto E
+			expect(geometryStore.setPendingCenterY).not.toHaveBeenCalled();
 		});
 
 		it('should not assign credentials when multiple credentials are available', () => {
@@ -664,6 +742,25 @@ describe('useCanvasOperations', () => {
 			expect(uiStore.lastCancelledConnectionPosition).toBeUndefined();
 		});
 
+		it('should snap a main output connection drop to the nearest grid line', () => {
+			const uiStore = mockedStore(useUIStore);
+			const nodeTypesStore = mockedStore(useNodeTypesStore);
+			const node = createTestNode({ id: '0' });
+			const nodeTypeDescription = mockNodeTypeDescription();
+
+			uiStore.lastInteractedWithNodeId = node.id;
+			vi.spyOn(workflowDocumentStoreInstance, 'getNodeById').mockReturnValue(node as INodeUi);
+			nodeTypesStore.getNodeType = vi.fn().mockReturnValue(nodeTypeDescription);
+
+			uiStore.lastInteractedWithNodeHandle = 'outputs/main/0';
+			uiStore.lastCancelledConnectionPosition = [1000, 163];
+
+			const { resolveNodePosition } = useCanvasOperations();
+			const position = resolveNodePosition({ ...node, position: undefined }, nodeTypeDescription);
+
+			expect(position).toEqual([1008, 112]);
+		});
+
 		it('should place the node to the right of the last interacted with node', () => {
 			const uiStore = mockedStore(useUIStore);
 			const nodeTypesStore = mockedStore(useNodeTypesStore);
@@ -690,6 +787,44 @@ describe('useCanvasOperations', () => {
 
 			// 112 + HORIZONTAL_NODE_STEP (224) = 336, matching the auto-layout step
 			expect(position).toEqual([336, 112]);
+		});
+
+		it('should place the node clear of a tall agent card next to the last interacted with node', () => {
+			const uiStore = mockedStore(useUIStore);
+			const nodeTypesStore = mockedStore(useNodeTypesStore);
+			const geometryStore = mockedStore(useAgentNodeCanvasGeometryStore);
+
+			const nodeA = createTestNode({ id: 'A', name: 'A', type: SET_NODE_TYPE, position: [0, 0] });
+			const agent = createTestNode({
+				id: 'agent',
+				name: 'Agent',
+				type: MESSAGE_AN_AGENT_NODE_TYPE,
+				typeVersion: 2,
+				position: [224, -64],
+			});
+			const nodeTypeDescription = mockNodeTypeDescription({ name: SET_NODE_TYPE });
+			const nodesById = new Map([nodeA, agent].map((n) => [n.id, n as INodeUi]));
+
+			workflowDocumentStoreInstance.allNodes = [nodeA, agent];
+			uiStore.lastInteractedWithNodeId = nodeA.id;
+			vi.spyOn(workflowDocumentStoreInstance, 'getNodeById').mockImplementation((id: string) =>
+				nodesById.get(id),
+			);
+			vi.spyOn(workflowDocumentStoreInstance, 'getNodeByName').mockReturnValue(nodeA as INodeUi);
+			nodeTypesStore.getNodeType = vi.fn().mockReturnValue(nodeTypeDescription);
+			geometryStore.getNodeHeight.mockImplementation((_canvasId, nodeId) =>
+				nodeId === agent.id ? 224 : undefined,
+			);
+
+			const { resolveNodePosition } = useCanvasOperations();
+			const position = resolveNodePosition(
+				{ ...createTestNode({ id: 'new', type: SET_NODE_TYPE }), position: undefined },
+				nodeTypeDescription,
+			);
+
+			// The slot [224, 0] is inside the 320 × 224 card, so the node moves diagonally
+			// until it is one grid cell below the card
+			expect(position).toEqual([416, 192]);
 		});
 
 		it('should place the node clear of the agent card when added after a message an agent node', () => {
@@ -723,7 +858,7 @@ describe('useCanvasOperations', () => {
 			expect(position).toEqual([
 				lastInteracted.position[0] +
 					HORIZONTAL_NODE_STEP +
-					(AGENT_NODE_SIZE[0] - DEFAULT_NODE_SIZE[0]),
+					(DEFAULT_AGENT_WIDTH - DEFAULT_NODE_SIZE[0]),
 				lastInteracted.position[1],
 			]);
 		});
@@ -761,38 +896,209 @@ describe('useCanvasOperations', () => {
 			},
 		);
 
-		it('should place the node below the last interacted with node if it has non-main outputs', () => {
+		it('should place the node one gap past the rendered width of a node with non-main inputs', () => {
 			const uiStore = mockedStore(useUIStore);
 			const nodeTypesStore = mockedStore(useNodeTypesStore);
 
 			const node = createTestNode({ id: '0' });
 			const nodeTypeDescription = mockNodeTypeDescription();
+			const lastInteractedTypeDescription = mockNodeTypeDescription({
+				name: 'test',
+				inputs: [NodeConnectionTypes.Main, NodeConnectionTypes.AiTool],
+			});
 
 			const lastInteracted = createTestNode({
 				position: [96, 96],
 				type: 'test',
 				typeVersion: 1,
 			});
-			uiStore.lastInteractedWithNodeId = lastInteracted.id;
-			vi.spyOn(workflowDocumentStoreInstance, 'getNodeById').mockReturnValue(
-				lastInteracted as INodeUi,
+			vi.mocked(workflowDocumentStoreInstance.getExpressionHandler).mockReturnValue(
+				createWorkflowObjectKeepingParameters([lastInteracted]).expression,
 			);
-			nodeTypesStore.getNodeType = vi.fn().mockReturnValue(nodeTypeDescription);
+			uiStore.lastInteractedWithNodeId = lastInteracted.id;
+			vi.spyOn(workflowDocumentStoreInstance, 'getNodeById').mockImplementation((id) =>
+				id === lastInteracted.id ? (lastInteracted as INodeUi) : undefined,
+			);
+			nodeTypesStore.getNodeType = vi.fn((type: string) =>
+				type === 'test' ? lastInteractedTypeDescription : nodeTypeDescription,
+			);
 			vi.spyOn(workflowDocumentStoreInstance, 'getNodeByName').mockReturnValue(
 				lastInteracted as INodeUi,
 			);
 
-			vi.spyOn(NodeHelpers, 'getNodeOutputs').mockReturnValueOnce([
-				{ type: NodeConnectionTypes.AiTool },
-			]);
-			vi.spyOn(NodeHelpers, 'getConnectionTypes')
-				.mockReturnValueOnce([NodeConnectionTypes.AiTool])
-				.mockReturnValueOnce([NodeConnectionTypes.AiTool]);
-
 			const { resolveNodePosition } = useCanvasOperations();
 			const position = resolveNodePosition({ ...node, position: undefined }, nodeTypeDescription);
 
-			expect(position).toEqual([464, 96]);
+			// 96 + 224 (configurable width) + NODE_X_SPACING (128)
+			expect(position).toEqual([448, 96]);
+		});
+
+		describe('next-node slot', () => {
+			const setNodeType = mockNodeTypeDescription({ name: SET_NODE_TYPE });
+
+			function resolvePositionAfter(
+				sourceTypeDescription: INodeTypeDescription,
+				newNodeTypeDescription: INodeTypeDescription,
+				{
+					handle,
+					typeVersion = 1,
+					sourcePosition = [0, 0],
+					viewport,
+				}: {
+					handle?: string;
+					typeVersion?: number;
+					sourcePosition?: XYPosition;
+					viewport?: ViewportBoundaries;
+				} = {},
+			) {
+				const uiStore = mockedStore(useUIStore);
+				const nodeTypesStore = mockedStore(useNodeTypesStore);
+				const source = createTestNode({
+					id: 'source',
+					name: 'Source',
+					type: sourceTypeDescription.name,
+					typeVersion,
+					position: sourcePosition,
+				}) as INodeUi;
+
+				vi.mocked(workflowDocumentStoreInstance.getExpressionHandler).mockReturnValue(
+					createWorkflowObjectKeepingParameters([source]).expression,
+				);
+				uiStore.lastInteractedWithNodeId = source.id;
+				uiStore.lastInteractedWithNodeHandle = handle ?? null;
+				vi.spyOn(workflowDocumentStoreInstance, 'getNodeById').mockImplementation((id) =>
+					id === source.id ? source : undefined,
+				);
+				vi.spyOn(workflowDocumentStoreInstance, 'getNodeByName').mockReturnValue(source);
+				nodeTypesStore.getNodeType = vi.fn((type: string) =>
+					type === source.type ? sourceTypeDescription : newNodeTypeDescription,
+				);
+
+				const { resolveNodePosition } = useCanvasOperations();
+				return resolveNodePosition(
+					{
+						...createTestNode({ id: 'new', name: 'New', type: newNodeTypeDescription.name }),
+						position: undefined,
+					},
+					newNodeTypeDescription,
+					{ viewport },
+				);
+			}
+
+			it.each([
+				['4 ports', 3, [352, 0]],
+				['5 ports', 5, [400, 0]],
+			])(
+				'should place a node after an AI Agent v1 with %s from its rendered width',
+				(_description, nonMainInputCount, expected) => {
+					const agentV1Type = mockNodeTypeDescription({
+						name: AGENT_NODE_TYPE,
+						inputs: [
+							NodeConnectionTypes.Main,
+							...Array.from({ length: nonMainInputCount }, () => NodeConnectionTypes.AiTool),
+						],
+					});
+
+					expect(resolvePositionAfter(agentV1Type, setNodeType)).toEqual(expected);
+				},
+			);
+
+			it('should line up the main handles after a 4-input Merge node', () => {
+				const mergeType = mockNodeTypeDescription({
+					name: MERGE_NODE_TYPE,
+					inputs: Array.from({ length: 4 }, () => NodeConnectionTypes.Main),
+				});
+
+				// The Merge node is 160 high, so its output handle is at 80. The Set handle is at 48.
+				expect(resolvePositionAfter(mergeType, setNodeType)).toEqual([224, 32]);
+			});
+
+			describe('near the edge of the viewport', () => {
+				const viewport: ViewportBoundaries = { xMin: 0, yMin: 0, xMax: 1000, yMax: 800 };
+
+				it('should keep the next-node slot when it is past the right edge of the viewport', () => {
+					// 800 + 96 (Set width) + NODE_X_SPACING (128). The canvas pans to the node.
+					expect(
+						resolvePositionAfter(setNodeType, setNodeType, {
+							sourcePosition: [800, 400],
+							viewport,
+						}),
+					).toEqual([1024, 400]);
+				});
+
+				it('should keep the next-node slot after a 4-input Merge node on the grid near the top edge of the viewport', () => {
+					const mergeType = mockNodeTypeDescription({
+						name: MERGE_NODE_TYPE,
+						inputs: Array.from({ length: 4 }, () => NodeConnectionTypes.Main),
+					});
+
+					expect(
+						resolvePositionAfter(mergeType, setNodeType, {
+							viewport: { ...viewport, yMin: 0.4 },
+						}),
+					).toEqual([224, 32]);
+				});
+			});
+
+			it('should line up the main handles of a new Sentiment Analysis node', () => {
+				const sentimentType = mockNodeTypeDescription({
+					name: '@n8n/n8n-nodes-langchain.sentimentAnalysis',
+					inputs: [NodeConnectionTypes.Main, NodeConnectionTypes.AiLanguageModel],
+					outputs: Array.from({ length: 3 }, () => NodeConnectionTypes.Main),
+				});
+
+				// The new node is 128 high, so its input handle is at 64. The source handle is at 48.
+				expect(resolvePositionAfter(setNodeType, sentimentType)).toEqual([224, -16]);
+			});
+
+			it('should fan the nodes after a Switch node with 3 outputs one node and one NODE_Y_SPACING apart', () => {
+				const switchType = mockNodeTypeDescription({
+					name: SWITCH_NODE_TYPE,
+					outputs: Array.from({ length: 3 }, () => NodeConnectionTypes.Main),
+				});
+
+				const positions = [0, 1, 2].map((index) =>
+					resolvePositionAfter(switchType, setNodeType, { handle: `outputs/main/${index}` }),
+				);
+
+				expect(positions).toEqual([
+					[224, -176],
+					[224, 16],
+					[224, 208],
+				]);
+			});
+
+			it('should put a node inserted on an edge of a Switch node on the row of its output', () => {
+				const switchType = mockNodeTypeDescription({
+					name: SWITCH_NODE_TYPE,
+					outputs: Array.from({ length: 3 }, () => NodeConnectionTypes.Main),
+				});
+				mockedStore(useUIStore).lastInteractedWithNodeConnection = {
+					source: 'source',
+					sourceHandle: 'outputs/main/2',
+					target: 'target',
+					targetHandle: 'inputs/main/0',
+				};
+
+				// The target is not in the workflow, so the node takes the fan row of output 2
+				expect(resolvePositionAfter(switchType, setNodeType)).toEqual([224, 208]);
+			});
+
+			it('should keep the nodes after an IF node 96 above and below its handle line', () => {
+				const ifType = mockNodeTypeDescription({
+					name: IF_NODE_TYPE,
+					outputs: [NodeConnectionTypes.Main, NodeConnectionTypes.Main],
+				});
+
+				const positions = [0, 1].map((index) =>
+					resolvePositionAfter(ifType, setNodeType, { handle: `outputs/main/${index}` }),
+				);
+
+				expect(positions).toEqual([
+					[224, -96],
+					[224, 96],
+				]);
+			});
 		});
 
 		it('should place the node at the last clicked position if no other position is set', () => {
@@ -809,6 +1115,34 @@ describe('useCanvasOperations', () => {
 			const position = resolveNodePosition({ ...node, position: undefined }, nodeTypeDescription);
 
 			expect(position).toEqual([304, 304]); // Snapped to grid
+		});
+
+		describe('last click and the viewport', () => {
+			const viewport: ViewportBoundaries = { xMin: 0, yMin: 0, xMax: 1000, yMax: 800 };
+
+			function resolvePositionAfterClick(clickPosition: XYPosition) {
+				const node = createTestNode({ id: '0' });
+				const nodeTypeDescription = mockNodeTypeDescription();
+				workflowDocumentStoreInstance.workflowTriggerNodes = [
+					createTestNode({ id: 'trigger', position: [96, 96] }),
+				];
+
+				const { resolveNodePosition, lastClickPosition } = useCanvasOperations();
+				lastClickPosition.value = clickPosition;
+
+				return resolveNodePosition({ ...node, position: undefined }, nodeTypeDescription, {
+					viewport,
+				});
+			}
+
+			it('should place the node in the center of the viewport if the last click is outside it', () => {
+				// The 96 x 96 node is centered on [500, 400], then snapped to the grid
+				expect(resolvePositionAfterClick([2000, 2000])).toEqual([448, 352]);
+			});
+
+			it('should place the node at the last click if it is inside the viewport (guard)', () => {
+				expect(resolvePositionAfterClick([300, 300])).toEqual([304, 304]);
+			});
 		});
 
 		it('should place the trigger node at the root if it is the first trigger node', () => {
@@ -855,9 +1189,9 @@ describe('useCanvasOperations', () => {
 			const position = resolveNodePosition({ ...node, position: undefined }, nodeTypeDescription);
 
 			// Configuration node size is [200, 80], so customOffset = 200 * 2 = 400
-			// Expected position: [100 + (200/1) * 1 - 200/2 - 400, 100 + 220] = [-200, 320]
+			// Expected position: [100 + (200/1) * 1 - 200/2 - 400, 100 + 208] = [-200, 308], y snaps to 304
 			expect(position[0]).toBeLessThan(100); // Node should be moved left due to custom offset
-			expect(position[1]).toEqual(320); // Standard Y position for configuration nodes
+			expect(position[1]).toEqual(304); // Standard Y position for configuration nodes
 		});
 
 		it('should apply custom Y offset for AI Memory connection type', () => {
@@ -894,7 +1228,7 @@ describe('useCanvasOperations', () => {
 			const position = resolveNodePosition({ ...node, position: undefined }, nodeTypeDescription);
 
 			expect(position[0]).toBeLessThan(100); // Node should be moved left due to custom offset
-			expect(position[1]).toEqual(320); // Standard Y position for configuration nodes
+			expect(position[1]).toEqual(304); // Standard Y position for configuration nodes
 		});
 
 		it('should not apply custom offset for regular connection types', () => {
@@ -933,7 +1267,7 @@ describe('useCanvasOperations', () => {
 			// No custom offset applied, allowing for some wiggle room when tests are run on different environments
 			expect(position[0]).toBeGreaterThanOrEqual(40);
 			expect(position[0]).toBeLessThanOrEqual(80);
-			expect(position[1]).toBe(320);
+			expect(position[1]).toBe(304);
 		});
 
 		it('should handle missing connection type gracefully', () => {
@@ -972,7 +1306,7 @@ describe('useCanvasOperations', () => {
 			// No custom offset applied, allowing for some wiggle room when tests are run on different environments
 			expect(position[0]).toBeGreaterThanOrEqual(40);
 			expect(position[0]).toBeLessThanOrEqual(80);
-			expect(position[1]).toBe(320);
+			expect(position[1]).toBe(304);
 		});
 
 		it('should position HITL node vertically between main node and tool node when inserted via connection', () => {
@@ -1789,6 +2123,92 @@ describe('useCanvasOperations', () => {
 				position: [32 + HORIZONTAL_NODE_STEP + 2 * GRID_SIZE, 32 + GRID_SIZE],
 				parameters: {},
 			});
+		});
+
+		it('should place the next node from the rendered width of a configurable node', async () => {
+			const nodeTypesStore = useNodeTypesStore();
+			const llmChainType = '@n8n/n8n-nodes-langchain.chainLlm';
+			nodeTypesStore.nodeTypes = {
+				[llmChainType]: {
+					1: mockNodeTypeDescription({
+						name: llmChainType,
+						inputs: [NodeConnectionTypes.Main, NodeConnectionTypes.AiLanguageModel],
+					}),
+				},
+				[SET_NODE_TYPE]: { 1: mockNodeTypeDescription({ name: SET_NODE_TYPE }) },
+			};
+
+			const addNodeSpy = vi.spyOn(workflowDocumentStoreInstance, 'addNode');
+
+			const { addNodes } = useCanvasOperations();
+			await addNodes(
+				[
+					{ name: 'LLM Chain', type: llmChainType },
+					{ name: 'Set', type: SET_NODE_TYPE },
+				],
+				{ position: [0, 0] },
+			);
+
+			// 224 (configurable width) + NODE_X_SPACING (128)
+			expect(addNodeSpy.mock.calls[1][0].position).toEqual([352, 0]);
+		});
+
+		it('should place the next node from the evaluated inputs of a Merge node', async () => {
+			const nodeTypesStore = useNodeTypesStore();
+			nodeTypesStore.nodeTypes = {
+				[MERGE_NODE_TYPE]: { 3: createMergeNodeTypeDescription() },
+				[SET_NODE_TYPE]: { 1: mockNodeTypeDescription({ name: SET_NODE_TYPE }) },
+			};
+			vi.mocked(workflowDocumentStoreInstance.createWorkflowObject).mockImplementation((nodes) =>
+				createWorkflowObjectKeepingParameters(nodes),
+			);
+
+			const addNodeSpy = vi.spyOn(workflowDocumentStoreInstance, 'addNode');
+
+			const { addNodes } = useCanvasOperations();
+			await addNodes(
+				[
+					{ name: 'Merge', type: MERGE_NODE_TYPE, typeVersion: 3 },
+					{ name: 'Set', type: SET_NODE_TYPE },
+				],
+				{ position: [0, 0] },
+			);
+
+			// 96 (two main inputs) + NODE_X_SPACING (128)
+			expect(addNodeSpy.mock.calls[1][0].position).toEqual([224, 0]);
+		});
+		it('should line up the main handle of an agent card added after a Chat Trigger', async () => {
+			const nodeTypesStore = useNodeTypesStore();
+			const geometryStore = mockedStore(useAgentNodeCanvasGeometryStore);
+			nodeTypesStore.nodeTypes = {
+				[CHAT_TRIGGER_NODE_TYPE]: {
+					1: mockNodeTypeDescription({ name: CHAT_TRIGGER_NODE_TYPE, inputs: [] }),
+				},
+				[MESSAGE_AN_AGENT_NODE_TYPE]: {
+					2: mockNodeTypeDescription({ name: MESSAGE_AN_AGENT_NODE_TYPE, version: 2 }),
+				},
+			};
+			geometryStore.getNodeHeight.mockReturnValue(undefined);
+
+			const addNodeSpy = vi.spyOn(workflowDocumentStoreInstance, 'addNode');
+
+			const { addNodes } = useCanvasOperations();
+			await addNodes(
+				[
+					{ name: 'Chat Trigger', type: CHAT_TRIGGER_NODE_TYPE, typeVersion: 1 },
+					{ name: 'Message an Agent', type: MESSAGE_AN_AGENT_NODE_TYPE, typeVersion: 2 },
+				],
+				{ position: [0, 0] },
+			);
+
+			// 96 + NODE_X_SPACING, and the card handle (64) on the trigger handle line (48)
+			const card = addNodeSpy.mock.calls[1][0];
+			expect(card.position).toEqual([224, -16]);
+			expect(geometryStore.setPendingCenterY).toHaveBeenCalledWith(
+				workflowDocumentStoreInstance.workflowId,
+				card.id,
+				-16 + DEFAULT_AGENT_HEIGHT / 2,
+			);
 		});
 	});
 
@@ -6422,6 +6842,33 @@ describe('useCanvasOperations', () => {
 	});
 
 	describe('importWorkflowData', () => {
+		const WEBHOOK_BEARING_NODE_TYPES = [
+			WEBHOOK_NODE_TYPE,
+			FORM_TRIGGER_NODE_TYPE,
+			FORM_NODE_TYPE,
+			WAIT_NODE_TYPE,
+			MCP_TRIGGER_NODE_TYPE,
+		];
+
+		function registerWebhookBearingNodeTypes() {
+			const webhooks: IWebhookDescription[] = [
+				{ name: 'default', httpMethod: 'GET', responseMode: 'onReceived', path: '' },
+			];
+			const nodeTypesStore = useNodeTypesStore();
+			nodeTypesStore.nodeTypes = {
+				...nodeTypesStore.nodeTypes,
+				...Object.fromEntries(
+					WEBHOOK_BEARING_NODE_TYPES.map((name) => [
+						name,
+						{
+							1: mockNodeTypeDescription({ name, version: 1, webhooks }),
+							2: mockNodeTypeDescription({ name, version: 2, webhooks }),
+						},
+					]),
+				),
+			};
+		}
+
 		const workflowData = {
 			nodes: [], //buildImportNodes(),
 			connections: {},
@@ -6442,7 +6889,7 @@ describe('useCanvasOperations', () => {
 				{ viewport: { xMin: 0, yMin: 0, xMax: 1000, yMax: 1000 }, trackEvents: false },
 			);
 
-			expect(result.nodes?.[0].position).toEqual([464, 464]);
+			expect(result.nodes?.[0].position).toEqual([448, 448]);
 		});
 
 		it('centers the bounding box when pasting nodes with different leftmost and topmost nodes', async () => {
@@ -6467,6 +6914,148 @@ describe('useCanvasOperations', () => {
 				[656, 352],
 				[256, 552],
 			]);
+		});
+
+		it('keeps a pasted wide group in place when no node is in its rectangle', async () => {
+			workflowDocumentStoreInstance.allNodes = [
+				createTestNode({ id: 'E', name: 'E', position: [0, 0] }),
+			];
+			const nodes = [
+				createTestNode({ name: 'First', position: [0, 0] }),
+				createTestNode({ name: 'Last', position: [1344, 0] }),
+			];
+			vi.mocked(workflowDocumentStoreInstance.createWorkflowObject).mockImplementation(
+				(importedNodes, connections) =>
+					createTestWorkflowObject({ nodes: importedNodes, connections }),
+			);
+
+			const canvasOperations = useCanvasOperations();
+			canvasOperations.lastClickPosition.value = [784, -48];
+			const result = await canvasOperations.importWorkflowData(
+				{ nodes, connections: {} },
+				'paste',
+				{ trackEvents: false },
+			);
+
+			// The 1440 × 96 group starts right of E, so it does not move
+			expect(result.nodes?.map((node) => node.position)).toEqual([
+				[784, -48],
+				[2128, -48],
+			]);
+		});
+
+		it('centers a pasted agent card in the viewport by its rendered size', async () => {
+			const nodes = [
+				createTestNode({
+					name: 'Agent',
+					type: MESSAGE_AN_AGENT_NODE_TYPE,
+					typeVersion: 2,
+					position: [100, 100],
+				}),
+			];
+			const nodeTypes = createMockNodeTypes({
+				[MESSAGE_AN_AGENT_NODE_TYPE]: mockLoadedNodeType(MESSAGE_AN_AGENT_NODE_TYPE),
+			});
+			vi.mocked(workflowDocumentStoreInstance.createWorkflowObject).mockImplementation(
+				(importedNodes, connections) =>
+					createTestWorkflowObject({ nodes: importedNodes, connections, nodeTypes }),
+			);
+
+			const canvasOperations = useCanvasOperations();
+			const result = await canvasOperations.importWorkflowData(
+				{ nodes, connections: {} },
+				'paste',
+				{ viewport: { xMin: 0, yMin: 0, xMax: 1000, yMax: 1000 }, trackEvents: false },
+			);
+
+			// (1000 - 320) / 2 = 340 and (1000 - 128) / 2 = 436, snapped to the grid
+			expect(result.nodes?.[0].position).toEqual([336, 432]);
+		});
+
+		it('moves a pasted sticky clear of an agent card in the viewport center', async () => {
+			workflowDocumentStoreInstance.allNodes = [
+				createTestNode({
+					id: 'agent',
+					name: 'Agent',
+					type: MESSAGE_AN_AGENT_NODE_TYPE,
+					typeVersion: 2,
+					position: [336, 432],
+				}),
+			];
+			const nodes = [
+				createTestNode({
+					name: 'Sticky',
+					type: STICKY_NODE_TYPE,
+					position: [0, 0],
+					parameters: { width: 600, height: 400 },
+				}),
+			];
+			vi.mocked(workflowDocumentStoreInstance.createWorkflowObject).mockImplementation(
+				(importedNodes, connections) =>
+					createTestWorkflowObject({ nodes: importedNodes, connections }),
+			);
+
+			const canvasOperations = useCanvasOperations();
+			const result = await canvasOperations.importWorkflowData(
+				{ nodes, connections: {} },
+				'paste',
+				{ viewport: { xMin: 0, yMin: 0, xMax: 1000, yMax: 1000 }, trackEvents: false },
+			);
+
+			// The centered 600 × 400 sticky at [208, 304] covers the 320 × 128 card at
+			// [336, 432], so it moves diagonally until it is one grid cell below the card
+			expect(result.nodes?.[0].position).toEqual([496, 592]);
+		});
+
+		describe('restricted node types', () => {
+			const RESTRICTED_NODE_TYPE = 'n8n-nodes-base.code';
+			const toast = useToast();
+
+			beforeEach(() => {
+				vi.mocked(toast.showMessage).mockClear();
+				vi.mocked(workflowDocumentStoreInstance.createWorkflowObject).mockImplementation(
+					(importedNodes, connections) =>
+						createTestWorkflowObject({ nodes: importedNodes, connections }),
+				);
+				mockedStore(useTypeAvailabilityPoliciesStore).getNodeTypeAvailability.mockImplementation(
+					(name) =>
+						name === RESTRICTED_NODE_TYPE
+							? { name, available: false, scope: 'instance' }
+							: { name, available: true },
+				);
+			});
+
+			function importedNodes() {
+				return [
+					createTestNode({ name: 'Code', type: RESTRICTED_NODE_TYPE }),
+					createTestNode({ name: 'Set', type: SET_NODE_TYPE }),
+				];
+			}
+
+			it('imports the nodes and warns once when the caller opts in', async () => {
+				const result = await useCanvasOperations().importWorkflowData(
+					{ nodes: importedNodes(), connections: {} },
+					'paste',
+					{ trackEvents: false, warnRestrictedNodes: true },
+				);
+
+				expect(result.nodes?.map((node) => node.name)).toEqual(['Code', 'Set']);
+				expect(toast.showMessage).toHaveBeenCalledTimes(1);
+				expect(toast.showMessage).toHaveBeenCalledWith(
+					expect.objectContaining({ customClass: 'content-toast restricted-import-toast' }),
+					false,
+				);
+			});
+
+			it('does not warn when the caller does not opt in', async () => {
+				await useCanvasOperations().importWorkflowData(
+					{ nodes: importedNodes(), connections: {} },
+					'file',
+					{ trackEvents: false },
+				);
+
+				expect(toast.showMessage).not.toHaveBeenCalled();
+			});
 		});
 
 		it.each(['paste', 'file', 'url'] as const)(
@@ -6508,9 +7097,7 @@ describe('useCanvasOperations', () => {
 					nodeGroups: [{ id: 'group', name: 'Group 2', nodeIds: [anchorNode.id] }],
 				};
 
-				vi.mocked(workflowDocumentStoreInstance.createWorkflowObject).mockImplementation(
-					(nodes, connections) => createTestWorkflowObject({ nodes, connections }),
-				);
+				mockCreateWorkflowObject();
 
 				const canvasOperations = useCanvasOperations();
 				const result = await canvasOperations.importWorkflowData(
@@ -6899,9 +7486,11 @@ describe('useCanvasOperations', () => {
 			});
 		});
 
-		it.each(UPDATE_WEBHOOK_ID_NODE_TYPES)(
+		it.each(WEBHOOK_BEARING_NODE_TYPES)(
 			'should regenerate webhook ids for node type "%s" on pasting into canvas and sync default paths',
 			async (type) => {
+				registerWebhookBearingNodeTypes();
+
 				// This mock is needed for addImportedNodesToWorkflow to work
 				vi.mocked(workflowDocumentStoreInstance.createWorkflowObject).mockReturnValue({
 					nodes: {},
@@ -6913,7 +7502,7 @@ describe('useCanvasOperations', () => {
 				const nodesToImport = [
 					{
 						id: 'import-1',
-						name: 'Execute Workflow Trigger 1',
+						name: 'Webhook Node 1',
 						type,
 						typeVersion: 1,
 						position: [200, 200] as [number, number],
@@ -6924,7 +7513,7 @@ describe('useCanvasOperations', () => {
 					},
 					{
 						id: 'import-2',
-						name: 'Execute Workflow Trigger 2',
+						name: 'Webhook Node 2',
 						type,
 						typeVersion: 1,
 						position: [300, 300] as [number, number],
@@ -6941,8 +7530,8 @@ describe('useCanvasOperations', () => {
 					nodes: nodesToImport,
 					connections: {},
 					pinData: {
-						'Execute Workflow Trigger 1': [{ json: { test: 'data1' } }],
-						'Execute Workflow Trigger 2': [{ json: { test: 'data2' } }],
+						'Webhook Node 1': [{ json: { test: 'data1' } }],
+						'Webhook Node 2': [{ json: { test: 'data2' } }],
 					},
 				};
 
@@ -6951,10 +7540,10 @@ describe('useCanvasOperations', () => {
 				const workflow = await canvasOperations.importWorkflowData(workflowDataToImport, 'paste');
 
 				expect(workflow.nodes).toHaveLength(2);
-				expect(workflow.nodes![0].name).toBe('Execute Workflow Trigger 1');
+				expect(workflow.nodes![0].name).toBe('Webhook Node 1');
 				expect(workflow.nodes![0].webhookId).not.toBe('first-webhook');
 				expect(workflow.nodes![0].parameters.path).toBe(workflow.nodes![0].webhookId);
-				expect(workflow.nodes![1].name).toBe('Execute Workflow Trigger 2');
+				expect(workflow.nodes![1].name).toBe('Webhook Node 2');
 				expect(workflow.nodes![1].webhookId).not.toBe('second-webhook');
 				expect((workflow.nodes![1].parameters.options as { path: string }).path).toBe(
 					workflow.nodes![1].webhookId,
@@ -6962,9 +7551,80 @@ describe('useCanvasOperations', () => {
 			},
 		);
 
-		it.each(UPDATE_WEBHOOK_ID_NODE_TYPES)(
+		it('should regenerate the webhook id of a pasted node that carries no parameters', async () => {
+			registerWebhookBearingNodeTypes();
+
+			vi.mocked(workflowDocumentStoreInstance.createWorkflowObject).mockReturnValue({
+				nodes: {},
+				connections: {},
+				connectionsBySourceNode: {},
+				renameNode: vi.fn(),
+			} as unknown as Workflow);
+
+			const workflowDataToImport = {
+				nodes: [
+					{
+						id: 'import-1',
+						name: 'Webhook',
+						type: WEBHOOK_NODE_TYPE,
+						typeVersion: 1,
+						position: [200, 200] as [number, number],
+						webhookId: 'first-webhook',
+					},
+				],
+				connections: {},
+			} as unknown as WorkflowDataUpdate;
+
+			const canvasOperations = useCanvasOperations();
+
+			const workflow = await canvasOperations.importWorkflowData(workflowDataToImport, 'paste');
+
+			expect(workflow.nodes).toHaveLength(1);
+			expect(workflow.nodes![0].webhookId).not.toBe('first-webhook');
+		});
+
+		it('should keep the webhook id of an imported node when the node ids are kept', async () => {
+			registerWebhookBearingNodeTypes();
+
+			vi.mocked(workflowDocumentStoreInstance.createWorkflowObject).mockReturnValue({
+				nodes: {},
+				connections: {},
+				connectionsBySourceNode: {},
+				renameNode: vi.fn(),
+			} as unknown as Workflow);
+
+			const workflowDataToImport = {
+				nodes: [
+					{
+						id: 'import-1',
+						name: 'Webhook',
+						type: WEBHOOK_NODE_TYPE,
+						typeVersion: 1,
+						position: [200, 200] as [number, number],
+						webhookId: 'first-webhook',
+						parameters: { path: 'first-webhook' },
+					},
+				],
+				connections: {},
+			} as unknown as WorkflowDataUpdate;
+
+			const canvasOperations = useCanvasOperations();
+
+			const workflow = await canvasOperations.importWorkflowData(workflowDataToImport, 'file', {
+				regenerateIds: false,
+			});
+
+			expect(workflow.nodes).toHaveLength(1);
+			expect(workflow.nodes![0].id).toBe('import-1');
+			expect(workflow.nodes![0].webhookId).toBe('first-webhook');
+			expect(workflow.nodes![0].parameters.path).toBe('first-webhook');
+		});
+
+		it.each(WEBHOOK_BEARING_NODE_TYPES)(
 			'should preserve user-defined paths for node type "%s" on importing into canvas',
 			async (type) => {
+				registerWebhookBearingNodeTypes();
+
 				// This mock is needed for addImportedNodesToWorkflow to work
 				vi.mocked(workflowDocumentStoreInstance.createWorkflowObject).mockReturnValue({
 					nodes: {},
@@ -6976,7 +7636,7 @@ describe('useCanvasOperations', () => {
 				const nodesToImport = [
 					{
 						id: 'import-1',
-						name: 'Execute Workflow Trigger 1',
+						name: 'Webhook Node 1',
 						type,
 						typeVersion: 1,
 						position: [200, 200] as [number, number],
@@ -6987,7 +7647,7 @@ describe('useCanvasOperations', () => {
 					},
 					{
 						id: 'import-2',
-						name: 'Execute Workflow Trigger 2',
+						name: 'Webhook Node 2',
 						type,
 						typeVersion: 1,
 						position: [300, 300] as [number, number],
@@ -7019,9 +7679,11 @@ describe('useCanvasOperations', () => {
 			},
 		);
 
-		it.each(UPDATE_WEBHOOK_ID_NODE_TYPES)(
+		it.each(WEBHOOK_BEARING_NODE_TYPES)(
 			'should preserve user-defined paths for node type "%s" on pasting into canvas',
 			async (type) => {
+				registerWebhookBearingNodeTypes();
+
 				vi.mocked(workflowDocumentStoreInstance.createWorkflowObject).mockReturnValue({
 					nodes: {},
 					connections: {},
@@ -7032,7 +7694,7 @@ describe('useCanvasOperations', () => {
 				const nodesToImport = [
 					{
 						id: 'import-1',
-						name: 'Execute Workflow Trigger 1',
+						name: 'Webhook Node 1',
 						type,
 						typeVersion: 1,
 						position: [200, 200] as [number, number],
@@ -7062,9 +7724,11 @@ describe('useCanvasOperations', () => {
 			},
 		);
 
-		it.each(UPDATE_WEBHOOK_ID_NODE_TYPES)(
+		it.each(WEBHOOK_BEARING_NODE_TYPES)(
 			'should regenerate webhook id for node type "%s" when no path is defined',
 			async (type) => {
+				registerWebhookBearingNodeTypes();
+
 				vi.mocked(workflowDocumentStoreInstance.createWorkflowObject).mockReturnValue({
 					nodes: {},
 					connections: {},
@@ -7075,7 +7739,7 @@ describe('useCanvasOperations', () => {
 				const nodesToImport = [
 					{
 						id: 'import-1',
-						name: 'Execute Workflow Trigger 1',
+						name: 'Webhook Node 1',
 						type,
 						typeVersion: 1,
 						position: [200, 200] as [number, number],
@@ -7100,9 +7764,11 @@ describe('useCanvasOperations', () => {
 			},
 		);
 
-		it.each(UPDATE_WEBHOOK_ID_NODE_TYPES)(
+		it.each(WEBHOOK_BEARING_NODE_TYPES)(
 			'should preserve user-defined parameters.path even when it equals the empty string for node type "%s"',
 			async (type) => {
+				registerWebhookBearingNodeTypes();
+
 				vi.mocked(workflowDocumentStoreInstance.createWorkflowObject).mockReturnValue({
 					nodes: {},
 					connections: {},
@@ -7113,7 +7779,7 @@ describe('useCanvasOperations', () => {
 				const nodesToImport = [
 					{
 						id: 'import-1',
-						name: 'Execute Workflow Trigger 1',
+						name: 'Webhook Node 1',
 						type,
 						typeVersion: 1,
 						position: [200, 200] as [number, number],
@@ -7142,9 +7808,14 @@ describe('useCanvasOperations', () => {
 			},
 		);
 
-		it.each([WEBHOOK_NODE_TYPE, MCP_TRIGGER_NODE_TYPE])(
+		it.each([SET_NODE_TYPE, EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE])(
 			'should not regenerate webhook ids for node type "%s" on pasting into canvas',
 			async (type) => {
+				const nodeTypesStore = useNodeTypesStore();
+				nodeTypesStore.nodeTypes = {
+					[type]: { 1: mockNodeTypeDescription({ name: type }) },
+				};
+
 				// This mock is needed for addImportedNodesToWorkflow to work
 				vi.mocked(workflowDocumentStoreInstance.createWorkflowObject).mockReturnValue({
 					nodes: {},
@@ -7203,6 +7874,78 @@ describe('useCanvasOperations', () => {
 				expect((workflow.nodes![1].parameters.options as { path: string }).path).toBe('some-path');
 			},
 		);
+
+		it('keeps the webhook id of a node type the store does not know', async () => {
+			const nodeTypesStore = useNodeTypesStore();
+			nodeTypesStore.nodeTypes = {};
+
+			vi.mocked(workflowDocumentStoreInstance.createWorkflowObject).mockReturnValue({
+				nodes: {},
+				connections: {},
+				connectionsBySourceNode: {},
+				renameNode: vi.fn(),
+			} as unknown as Workflow);
+
+			const workflowDataToImport = {
+				nodes: [
+					{
+						id: 'import-1',
+						name: 'Unknown',
+						type: 'n8n-nodes-community.notInstalled',
+						typeVersion: 1,
+						position: [200, 200] as [number, number],
+						webhookId: 'copied-webhook-id',
+						parameters: {},
+					},
+				],
+				connections: {},
+			};
+
+			const canvasOperations = useCanvasOperations();
+			const workflow = await canvasOperations.importWorkflowData(workflowDataToImport, 'paste');
+
+			expect(workflow.nodes![0].webhookId).toBe('copied-webhook-id');
+		});
+
+		it('regenerates the webhook id when only another version of the type is loaded', async () => {
+			const webhooks: IWebhookDescription[] = [
+				{ name: 'default', httpMethod: 'GET', responseMode: 'onReceived', path: '' },
+			];
+			const nodeTypesStore = useNodeTypesStore();
+			nodeTypesStore.nodeTypes = {
+				[WEBHOOK_NODE_TYPE]: {
+					1: mockNodeTypeDescription({ name: WEBHOOK_NODE_TYPE, version: 1, webhooks }),
+				},
+			};
+
+			vi.mocked(workflowDocumentStoreInstance.createWorkflowObject).mockReturnValue({
+				nodes: {},
+				connections: {},
+				connectionsBySourceNode: {},
+				renameNode: vi.fn(),
+			} as unknown as Workflow);
+
+			const workflowDataToImport = {
+				nodes: [
+					{
+						id: 'import-1',
+						name: 'Webhook',
+						type: WEBHOOK_NODE_TYPE,
+						typeVersion: 2,
+						position: [200, 200] as [number, number],
+						webhookId: 'copied-webhook-id',
+						parameters: {},
+					},
+				],
+				connections: {},
+			};
+
+			const canvasOperations = useCanvasOperations();
+			const workflow = await canvasOperations.importWorkflowData(workflowDataToImport, 'paste');
+
+			expect(workflow.nodes![0].webhookId).toEqual(expect.any(String));
+			expect(workflow.nodes![0].webhookId).not.toBe('copied-webhook-id');
+		});
 
 		it('should remap nodeGroups nodeIds when regenerating IDs', async () => {
 			const oldId1 = 'old-node-id-1';
@@ -7411,9 +8154,7 @@ describe('useCanvasOperations', () => {
 				],
 			};
 
-			vi.mocked(workflowDocumentStoreInstance.createWorkflowObject).mockImplementation(
-				(nodes, connections) => createTestWorkflowObject({ nodes, connections }),
-			);
+			mockCreateWorkflowObject();
 			vi.mocked(workflowDocumentStoreInstance.getNextDefaultName).mockImplementation(
 				(name) => name,
 			);
@@ -7532,6 +8273,52 @@ describe('useCanvasOperations', () => {
 			expect(duplicatedNodeIds.length).toBe(2);
 			expect(duplicatedNodeIds).not.toContain('1');
 			expect(duplicatedNodeIds).not.toContain('2');
+		});
+
+		it('places a duplicated node clear of the agent card under the last click', async () => {
+			const nodeTypesStore = useNodeTypesStore();
+			nodeTypesStore.nodeTypes = {
+				[SET_NODE_TYPE]: { 1: mockNodeTypeDescription({ name: SET_NODE_TYPE }) },
+			};
+
+			const agent = createTestNode({
+				id: 'agent',
+				name: 'Agent',
+				type: MESSAGE_AN_AGENT_NODE_TYPE,
+				typeVersion: 2,
+				position: [0, 0],
+			});
+			const setNode = createTestNode({
+				id: 'set',
+				name: 'Edit Fields',
+				type: SET_NODE_TYPE,
+				position: [-400, 400],
+			});
+			workflowDocumentStoreInstance.allNodes = [agent, setNode];
+			vi.spyOn(workflowDocumentStoreInstance, 'getNodesByIds').mockReturnValue([setNode]);
+			vi.mocked(workflowDocumentStoreInstance.outgoingConnectionsByNodeName).mockReturnValue({});
+			vi.mocked(workflowDocumentStoreInstance.createWorkflowObject).mockImplementation(
+				(importedNodes, connections) =>
+					createTestWorkflowObject({ nodes: importedNodes, connections }),
+			);
+
+			const canvasOperations = useCanvasOperations();
+			// The last canvas click is on the 320 × 128 card
+			canvasOperations.lastClickPosition.value = [200, 50];
+			await canvasOperations.duplicateNodes([setNode.id]);
+
+			const copy = vi
+				.mocked(workflowDocumentStoreInstance.addNode)
+				.mock.calls.map(([node]) => node)
+				.find((node) => node.type === SET_NODE_TYPE);
+			expect(copy?.position).toEqual([304, 144]);
+			const [x, y] = copy?.position ?? [0, 0];
+			expect(
+				isPositionBlocked(
+					{ x, y, width: DEFAULT_NODE_SIZE[0], height: DEFAULT_NODE_SIZE[1] },
+					{ x: 0, y: 0, width: DEFAULT_AGENT_WIDTH, height: DEFAULT_AGENT_HEIGHT },
+				),
+			).toBe(false);
 		});
 
 		it('should not duplicate empty groups when the feature is disabled', async () => {
@@ -8337,6 +9124,43 @@ describe('useCanvasOperations', () => {
 			// Mock cleanup handled automatically by test isolation
 		});
 
+		it('aligns the main handle of a new agent card with the node it replaces', () => {
+			const geometryStore = mockedStore(useAgentNodeCanvasGeometryStore);
+			const previous = createTestNode({
+				id: 'previous',
+				name: 'Previous',
+				type: SET_NODE_TYPE,
+				position: [400, 96],
+			});
+			const card = createTestNode({
+				id: 'card',
+				name: 'Agent',
+				type: MESSAGE_AN_AGENT_NODE_TYPE,
+				typeVersion: 2,
+				position: [800, 800],
+			});
+			const nodesById = new Map([previous, card].map((n) => [n.id, n as INodeUi]));
+			workflowDocumentStoreInstance.allNodes = [previous, card];
+			vi.spyOn(workflowDocumentStoreInstance, 'getNodeById').mockImplementation((id: string) =>
+				nodesById.get(id),
+			);
+			vi.mocked(workflowDocumentStoreInstance.incomingConnectionsByNodeName).mockReturnValue({});
+			vi.mocked(workflowDocumentStoreInstance.outgoingConnectionsByNodeName).mockReturnValue({});
+			nodeTypesStore.getNodeType = vi
+				.fn()
+				.mockReturnValue(mockNodeTypeDescription({ name: SET_NODE_TYPE }));
+
+			const { replaceNode } = useCanvasOperations();
+			replaceNode(previous.id, card.id, { trackHistory: false });
+
+			// The handle of the 96 px node sits 48 px below its top
+			expect(geometryStore.setPendingCenterY).toHaveBeenCalledWith(
+				workflowDocumentStoreInstance.workflowId,
+				card.id,
+				96 + DEFAULT_NODE_SIZE[1] / 2,
+			);
+		});
+
 		describe('common cases', () => {
 			beforeEach(() => {
 				workflowDocumentStoreInstance.allNodes = [
@@ -8736,6 +9560,7 @@ describe('useCanvasOperations', () => {
 			workflowDocumentStoreInstance = useWorkflowDocumentStore(
 				createWorkflowDocumentId(useWorkflowsStore().workflowId),
 			) as WritableDocumentStore;
+			mockGraphTraversalDefaults();
 			workflowDocumentStoreInstance.allNodes = [nodeA, nodeB, nodeC];
 			workflowDocumentStoreInstance.connectionsBySourceNode = {
 				[nodeA.name]: {
@@ -8800,6 +9625,7 @@ describe('useCanvasOperations', () => {
 			workflowDocumentStoreInstance = useWorkflowDocumentStore(
 				createWorkflowDocumentId(useWorkflowsStore().workflowId),
 			) as WritableDocumentStore;
+			mockGraphTraversalDefaults();
 			workflowDocumentStoreInstance.allNodes = [sourceNode, targetNode, stickyNote];
 			workflowDocumentStoreInstance.connectionsBySourceNode = {
 				[sourceNode.name]: {
@@ -8862,6 +9688,7 @@ describe('useCanvasOperations', () => {
 			workflowDocumentStoreInstance = useWorkflowDocumentStore(
 				createWorkflowDocumentId(useWorkflowsStore().workflowId),
 			) as WritableDocumentStore;
+			mockGraphTraversalDefaults();
 			workflowDocumentStoreInstance.allNodes = [sourceNode, targetNode, stickyNote];
 			workflowDocumentStoreInstance.connectionsBySourceNode = {
 				[sourceNode.name]: {
@@ -8928,6 +9755,7 @@ describe('useCanvasOperations', () => {
 			workflowDocumentStoreInstance = useWorkflowDocumentStore(
 				createWorkflowDocumentId(useWorkflowsStore().workflowId),
 			) as WritableDocumentStore;
+			mockGraphTraversalDefaults();
 			workflowDocumentStoreInstance.allNodes = [sourceNode, targetNode, stickyNote];
 			workflowDocumentStoreInstance.connectionsBySourceNode = {
 				[sourceNode.name]: {
@@ -8990,6 +9818,7 @@ describe('useCanvasOperations', () => {
 			workflowDocumentStoreInstance = useWorkflowDocumentStore(
 				createWorkflowDocumentId(useWorkflowsStore().workflowId),
 			) as WritableDocumentStore;
+			mockGraphTraversalDefaults();
 			workflowDocumentStoreInstance.allNodes = [sourceNode, targetNode, stickyNote];
 			workflowDocumentStoreInstance.connectionsBySourceNode = {
 				[sourceNode.name]: {
@@ -9068,6 +9897,7 @@ describe('useCanvasOperations', () => {
 			workflowDocumentStoreInstance = useWorkflowDocumentStore(
 				createWorkflowDocumentId(useWorkflowsStore().workflowId),
 			) as WritableDocumentStore;
+			mockGraphTraversalDefaults();
 			workflowDocumentStoreInstance.allNodes = [
 				sourceNode,
 				targetNode,
@@ -9142,6 +9972,7 @@ describe('useCanvasOperations', () => {
 			workflowDocumentStoreInstance = useWorkflowDocumentStore(
 				createWorkflowDocumentId(useWorkflowsStore().workflowId),
 			) as WritableDocumentStore;
+			mockGraphTraversalDefaults();
 			workflowDocumentStoreInstance.allNodes = [sourceNode, targetNode, stickyNote];
 			workflowDocumentStoreInstance.connectionsBySourceNode = {
 				[sourceNode.name]: {
@@ -9218,6 +10049,7 @@ describe('useCanvasOperations', () => {
 			workflowDocumentStoreInstance = useWorkflowDocumentStore(
 				createWorkflowDocumentId(useWorkflowsStore().workflowId),
 			) as WritableDocumentStore;
+			mockGraphTraversalDefaults();
 			workflowDocumentStoreInstance.allNodes = [sourceNode, targetNode1, targetNode2, stickyNote];
 			workflowDocumentStoreInstance.connectionsBySourceNode = {
 				[sourceNode.name]: {
@@ -9249,6 +10081,975 @@ describe('useCanvasOperations', () => {
 			expect(associatedNodes).toBeDefined();
 			expect(associatedNodes).toHaveLength(2);
 			expect(associatedNodes?.map((n) => n.id).sort()).toEqual(['target1', 'target2']);
+		});
+	});
+
+	describe('getNodePlacementSize', () => {
+		it.each([
+			['unmeasured', undefined, [320, 128]],
+			['measured', 206, [320, 206]],
+		])(
+			'should return the agent card size for a %s Message an Agent node',
+			(_measurement, measuredHeight, expectedSize) => {
+				const geometryStore = mockedStore(useAgentNodeCanvasGeometryStore);
+				geometryStore.getNodeHeight.mockReturnValue(measuredHeight);
+				const agent = createTestNode({
+					id: 'agent',
+					type: MESSAGE_AN_AGENT_NODE_TYPE,
+					typeVersion: 3.1,
+				}) as INodeUi;
+
+				const { getNodePlacementSize } = useCanvasOperations();
+
+				expect(
+					getNodePlacementSize(
+						agent,
+						mockNodeTypeDescription({ name: MESSAGE_AN_AGENT_NODE_TYPE, version: 3.1 }),
+					),
+				).toEqual(expectedSize);
+			},
+		);
+
+		it('should make a node wider for each non-main output at the top above four', () => {
+			const codeNode = createTestNode({
+				id: 'code',
+				name: 'LangChain Code',
+				type: '@n8n/n8n-nodes-langchain.code',
+			}) as INodeUi;
+			vi.mocked(workflowDocumentStoreInstance.getNodeById).mockReturnValue(codeNode);
+
+			const { getNodePlacementSize } = useCanvasOperations();
+
+			expect(
+				getNodePlacementSize(
+					codeNode,
+					mockNodeTypeDescription({
+						name: codeNode.type,
+						inputs: [NodeConnectionTypes.Main, NodeConnectionTypes.AiLanguageModel],
+						outputs: [
+							NodeConnectionTypes.AiLanguageModel,
+							NodeConnectionTypes.AiMemory,
+							NodeConnectionTypes.AiTool,
+							NodeConnectionTypes.AiRetriever,
+							NodeConnectionTypes.AiOutputParser,
+							NodeConnectionTypes.AiTool,
+						],
+					}),
+				),
+			).toEqual([336, 80]);
+		});
+
+		it.each([
+			['a sized sticky note', { width: 600, height: 400 }, [600, 400]],
+			['a sticky note without a size', {}, [240, 160]],
+		])('should return the size of %s', (_description, parameters, expectedSize) => {
+			const sticky = createTestNode({ type: STICKY_NODE_TYPE, parameters }) as INodeUi;
+
+			const { getNodePlacementSize } = useCanvasOperations();
+
+			expect(
+				getNodePlacementSize(sticky, mockNodeTypeDescription({ name: STICKY_NODE_TYPE })),
+			).toEqual(expectedSize);
+		});
+
+		it.each([
+			['the default inputs', {}, [96, 96]],
+			['four inputs', { numberInputs: 4 }, [96, 160]],
+		])(
+			'should evaluate the inputs of a new Merge node with %s',
+			(_description, parameters, expectedSize) => {
+				vi.mocked(workflowDocumentStoreInstance.createWorkflowObject).mockImplementation((nodes) =>
+					createWorkflowObjectKeepingParameters(nodes),
+				);
+				const draft = createTestNode({
+					id: 'draft',
+					name: 'Merge',
+					type: MERGE_NODE_TYPE,
+					typeVersion: 3,
+					parameters,
+				}) as INodeUi;
+
+				const { getNodePlacementSize } = useCanvasOperations();
+
+				expect(getNodePlacementSize(draft, createMergeNodeTypeDescription())).toEqual(expectedSize);
+			},
+		);
+
+		it('should not read the parameters of an existing node with the same name for a new node', () => {
+			const existingMerge = createTestNode({
+				id: 'existing',
+				name: 'Merge',
+				type: MERGE_NODE_TYPE,
+				typeVersion: 3,
+				parameters: { numberInputs: 4 },
+			}) as INodeUi;
+			const documentWorkflow = createWorkflowObjectKeepingParameters([existingMerge]);
+			vi.mocked(workflowDocumentStoreInstance.getExpressionHandler).mockReturnValue(
+				documentWorkflow.expression,
+			);
+			vi.mocked(workflowDocumentStoreInstance.getNodeById).mockImplementation((id) =>
+				id === existingMerge.id ? existingMerge : undefined,
+			);
+			vi.mocked(workflowDocumentStoreInstance.createWorkflowObject).mockImplementation((nodes) =>
+				createWorkflowObjectKeepingParameters(nodes),
+			);
+			const draft = createTestNode({
+				id: 'draft',
+				name: 'Merge',
+				type: MERGE_NODE_TYPE,
+				typeVersion: 3,
+				parameters: {},
+			}) as INodeUi;
+
+			const { getNodePlacementSize } = useCanvasOperations();
+
+			expect(getNodePlacementSize(existingMerge, createMergeNodeTypeDescription())).toEqual([
+				96, 160,
+			]);
+			expect(getNodePlacementSize(draft, createMergeNodeTypeDescription())).toEqual([96, 96]);
+		});
+	});
+
+	describe('insert on a connection', () => {
+		const configurableNodeType = mockNodeTypeDescription({
+			name: '@n8n/n8n-nodes-langchain.agent',
+			inputs: [NodeConnectionTypes.Main, NodeConnectionTypes.AiLanguageModel],
+		});
+		const setNodeType = mockNodeTypeDescription({ name: SET_NODE_TYPE });
+		const ifNodeType = mockNodeTypeDescription({
+			name: IF_NODE_TYPE,
+			outputs: [NodeConnectionTypes.Main, NodeConnectionTypes.Main],
+		});
+		const agentCardNodeType = mockNodeTypeDescription({
+			name: MESSAGE_AN_AGENT_NODE_TYPE,
+			version: 3.1,
+		});
+		// 10 main outputs make the node 96 + 8 * 32 = 352 high
+		const tallSwitchNodeType = mockNodeTypeDescription({
+			name: SWITCH_NODE_TYPE,
+			outputs: Array.from({ length: 10 }, () => NodeConnectionTypes.Main),
+		});
+
+		/**
+		 * Inserts a node on the connection from output `sourceIndex` of `source` to
+		 * `target`, and returns the position of the new node. The new node is a Set
+		 * node by default. `connections` are the connections of the workflow. By
+		 * default, the workflow has only the connection that the node is inserted on.
+		 */
+		function insertOnConnection(
+			source: INodeUi,
+			target: INodeUi,
+			nodes: INodeUi[],
+			{
+				nodeType = setNodeType,
+				sourceIndex = 0,
+				connections = createConnectionsBySource(
+					workflowConnection(source, target, { sourceIndex }),
+				),
+			}: {
+				nodeType?: INodeTypeDescription;
+				sourceIndex?: number;
+				connections?: IConnections;
+			} = {},
+		) {
+			const uiStore = mockedStore(useUIStore);
+			const nodeTypesStore = mockedStore(useNodeTypesStore);
+			const nodeTypes = [
+				nodeType,
+				configurableNodeType,
+				setNodeType,
+				ifNodeType,
+				agentCardNodeType,
+				tallSwitchNodeType,
+				createMergeNodeTypeDescription(),
+			];
+			const connectionsByDestination = mapConnectionsByDestination(connections);
+
+			workflowDocumentStoreInstance.allNodes = nodes;
+			vi.mocked(workflowDocumentStoreInstance.getExpressionHandler).mockReturnValue(
+				createWorkflowObjectKeepingParameters(nodes).expression,
+			);
+			vi.mocked(workflowDocumentStoreInstance.incomingConnectionsByNodeName).mockImplementation(
+				(name) => connectionsByDestination[name] ?? {},
+			);
+			vi.mocked(workflowDocumentStoreInstance.createWorkflowObject).mockImplementation(
+				(workflowNodes) => createWorkflowObjectKeepingParameters(workflowNodes),
+			);
+			vi.mocked(workflowDocumentStoreInstance.getNodeById).mockImplementation((id) =>
+				nodes.find((node) => node.id === id),
+			);
+			vi.mocked(workflowDocumentStoreInstance.getNodeByName).mockImplementation(
+				(name) => nodes.find((node) => node.name === name) ?? null,
+			);
+			vi.mocked(workflowDocumentStoreInstance.setNodePositionById).mockImplementation(
+				(id, position) => {
+					const node = nodes.find((n) => n.id === id);
+					if (node) node.position = position;
+				},
+			);
+			vi.mocked(workflowDocumentStoreInstance.setNodeParameters).mockImplementation(
+				({ name, value }) => {
+					const node = nodes.find((n) => n.name === name);
+					if (node) node.parameters = value as INodeUi['parameters'];
+				},
+			);
+			nodeTypesStore.getNodeType = vi.fn(
+				(type: string) => nodeTypes.find((nodeType) => nodeType.name === type) ?? null,
+			);
+			uiStore.lastInteractedWithNodeId = source.id;
+			uiStore.lastInteractedWithNodeConnection = canvasConnection(source, target, { sourceIndex });
+
+			const { resolveNodePosition } = useCanvasOperations();
+			return resolveNodePosition(
+				{
+					...createTestNode({
+						id: 'new',
+						name: 'New',
+						type: nodeType.name,
+						typeVersion: Array.isArray(nodeType.version) ? nodeType.version[0] : nodeType.version,
+					}),
+					position: undefined,
+				},
+				nodeType,
+			);
+		}
+
+		it('should make room for the new node after an AI Agent', () => {
+			const agent = createTestNode({
+				id: 'agent',
+				name: 'AI Agent',
+				type: configurableNodeType.name,
+				position: [0, 0],
+			});
+			const target = createTestNode({
+				id: 't',
+				name: 'T',
+				type: SET_NODE_TYPE,
+				position: [368, 0],
+			});
+
+			const position = insertOnConnection(agent, target, [agent, target]);
+
+			// The AI Agent is 224 wide: 0 + 224 + NODE_X_SPACING (128)
+			expect(position).toEqual([352, 0]);
+			// T moves by the new node width (96) plus NODE_X_SPACING (128)
+			expect(target.position).toEqual([592, 0]);
+		});
+
+		it('should make room for the full size of an agent card', () => {
+			const source = createTestNode({ id: 's', name: 'S', type: SET_NODE_TYPE, position: [0, 0] });
+			const target = createTestNode({
+				id: 't',
+				name: 'T',
+				type: SET_NODE_TYPE,
+				position: [224, 0],
+			});
+
+			const position = insertOnConnection(source, target, [source, target], {
+				nodeType: agentCardNodeType,
+			});
+
+			// The card is 128 high, so its handle is at 64. The handle line of T is at 48.
+			expect(position).toEqual([224, -16]);
+			// T moves by the card width (320) plus NODE_X_SPACING (128)
+			expect(target.position).toEqual([672, 0]);
+		});
+
+		it('should keep a node inserted on an IF branch on the row of the branch', () => {
+			const ifNode = createTestNode({ id: 'if', name: 'If', type: IF_NODE_TYPE, position: [0, 0] });
+			const trueBranch = createTestNode({
+				id: 't0',
+				name: 'T0',
+				type: SET_NODE_TYPE,
+				position: [224, -96],
+			});
+			const falseBranch = createTestNode({
+				id: 't1',
+				name: 'T1',
+				type: SET_NODE_TYPE,
+				position: [224, 96],
+			});
+
+			const position = insertOnConnection(ifNode, falseBranch, [ifNode, trueBranch, falseBranch], {
+				sourceIndex: 1,
+				connections: createConnectionsBySource(
+					workflowConnection(ifNode, trueBranch),
+					workflowConnection(ifNode, falseBranch, { sourceIndex: 1 }),
+				),
+			});
+
+			expect(position).toEqual([224, 96]);
+			expect(falseBranch.position).toEqual([448, 96]);
+			// T0 is in the band of 192 above the new node, so it moves too
+			expect(trueBranch.position).toEqual([448, -96]);
+		});
+
+		it('should move the target by the rendered width of an inserted AI Agent', () => {
+			const source = createTestNode({ id: 's', name: 'S', type: SET_NODE_TYPE, position: [0, 0] });
+			const target = createTestNode({
+				id: 't',
+				name: 'T',
+				type: SET_NODE_TYPE,
+				position: [224, 0],
+			});
+
+			const position = insertOnConnection(source, target, [source, target], {
+				nodeType: configurableNodeType,
+			});
+
+			expect(position).toEqual([224, 0]);
+			// The AI Agent width (224) plus NODE_X_SPACING (128)
+			expect(target.position).toEqual([576, 0]);
+		});
+
+		it('should not move the target when an inserted Merge node fits before it', () => {
+			const source = createTestNode({ id: 'a', name: 'A', type: SET_NODE_TYPE, position: [0, 0] });
+			const target = createTestNode({
+				id: 'b',
+				name: 'B',
+				type: SET_NODE_TYPE,
+				position: [448, 0],
+			});
+
+			const position = insertOnConnection(source, target, [source, target], {
+				nodeType: createMergeNodeTypeDescription(),
+			});
+
+			// The Merge node is 96 wide, so it ends 128 before B
+			expect(position).toEqual([224, 0]);
+			expect(target.position).toEqual([448, 0]);
+		});
+
+		it('should keep a node inserted on a back edge on the line of the source', () => {
+			const loop = createTestNode({ id: 'l', name: 'Loop', type: SET_NODE_TYPE, position: [0, 0] });
+			const step = createTestNode({
+				id: 's',
+				name: 'Step',
+				type: SET_NODE_TYPE,
+				position: [224, 192],
+			});
+
+			const position = insertOnConnection(step, loop, [loop, step]);
+
+			expect(position).toEqual([448, 192]);
+			expect(loop.position).toEqual([0, 0]);
+		});
+
+		it('should move a node that blocks the new node from outside the band of similar rows', () => {
+			const source = createTestNode({ id: 's', name: 'S', type: SET_NODE_TYPE, position: [0, 0] });
+			const target = createTestNode({
+				id: 't',
+				name: 'T',
+				type: SET_NODE_TYPE,
+				position: [448, 0],
+			});
+			// Its top is 336 above the new node, but its bottom edge reaches y 16
+			const tall = createTestNode({
+				id: 'tall',
+				name: 'Tall',
+				type: SWITCH_NODE_TYPE,
+				position: [224, -336],
+			});
+
+			const position = insertOnConnection(source, target, [source, target, tall]);
+
+			expect(position).toEqual([224, 0]);
+			expect(tall.position).toEqual([448, -336]);
+			expect(target.position).toEqual([672, 0]);
+		});
+
+		it('should not move a node left of the new node into its slot', () => {
+			const ifNode = createTestNode({ id: 'if', name: 'If', type: IF_NODE_TYPE, position: [0, 0] });
+			const t0 = createTestNode({
+				id: 't0',
+				name: 'T0',
+				type: SET_NODE_TYPE,
+				position: [224, -96],
+			});
+			const t1 = createTestNode({ id: 't1', name: 'T1', type: SET_NODE_TYPE, position: [224, 96] });
+			// The AI Agent under the If ends at x 224, where the slot starts. It touches only the
+			// grid-cell gap around the slot.
+			const agent = createTestNode({
+				id: 'agent',
+				name: 'AI Agent',
+				type: configurableNodeType.name,
+				position: [0, 192],
+			});
+
+			const position = insertOnConnection(ifNode, t1, [ifNode, t0, t1, agent], {
+				sourceIndex: 1,
+				connections: createConnectionsBySource(
+					workflowConnection(ifNode, t0),
+					workflowConnection(ifNode, t1, { sourceIndex: 1 }),
+				),
+			});
+
+			expect(agent.position).toEqual([0, 192]);
+			// The final collision check moves the new node clear of the grid-cell gap
+			expect(position).toEqual([272, 144]);
+		});
+
+		it('should keep a node inserted before the second input of a Merge node on the source row', () => {
+			const source = createTestNode({ id: 's', name: 'S', type: SET_NODE_TYPE, position: [0, 0] });
+			// The Merge node is 96 high, so its second input is on the line of S (48)
+			const merge = createTestNode({
+				id: 'm',
+				name: 'M',
+				type: MERGE_NODE_TYPE,
+				typeVersion: 3,
+				position: [448, -16],
+			});
+
+			const position = insertOnConnection(source, merge, [source, merge], {
+				connections: createConnectionsBySource(
+					workflowConnection(source, merge, { targetIndex: 1 }),
+				),
+			});
+
+			expect(position).toEqual([224, 0]);
+			expect(merge.position).toEqual([448, -16]);
+		});
+
+		it('should keep a node inserted before a node on another row on the source row', () => {
+			const source = createTestNode({ id: 's', name: 'S', type: SET_NODE_TYPE, position: [0, 0] });
+			const other = createTestNode({
+				id: 'a',
+				name: 'A',
+				type: SET_NODE_TYPE,
+				position: [224, 256],
+			});
+			const target = createTestNode({
+				id: 'b',
+				name: 'B',
+				type: SET_NODE_TYPE,
+				position: [448, 256],
+			});
+
+			const position = insertOnConnection(source, target, [source, other, target]);
+
+			expect(position).toEqual([224, 0]);
+			expect(other.position).toEqual([224, 256]);
+			expect(target.position).toEqual([448, 256]);
+		});
+
+		it('should keep the nodes inserted on two branches into one node on the rows of the branches', () => {
+			const ifNode = createTestNode({ id: 'if', name: 'If', type: IF_NODE_TYPE, position: [0, 0] });
+			const t0 = createTestNode({
+				id: 't0',
+				name: 'T0',
+				type: SET_NODE_TYPE,
+				position: [224, -96],
+			});
+			const t1 = createTestNode({ id: 't1', name: 'T1', type: SET_NODE_TYPE, position: [224, 96] });
+			const merge = createTestNode({ id: 'm', name: 'M', type: SET_NODE_TYPE, position: [448, 0] });
+			const nodes = [ifNode, t0, t1, merge];
+			const ifToBranches = [
+				workflowConnection(ifNode, t0),
+				workflowConnection(ifNode, t1, { sourceIndex: 1 }),
+			];
+
+			const n1Position = insertOnConnection(t1, merge, nodes, {
+				connections: createConnectionsBySource(
+					...ifToBranches,
+					workflowConnection(t0, merge),
+					workflowConnection(t1, merge, { targetIndex: 1 }),
+				),
+			});
+
+			expect(n1Position).toEqual([448, 96]);
+			expect(merge.position).toEqual([672, 0]);
+
+			// The insert replaces T1 → M with T1 → N1 → M
+			const n1 = createTestNode({
+				id: 'n1',
+				name: 'N1',
+				type: SET_NODE_TYPE,
+				position: [...n1Position],
+			});
+			nodes.push(n1);
+			const n2Position = insertOnConnection(t0, merge, nodes, {
+				connections: createConnectionsBySource(
+					...ifToBranches,
+					workflowConnection(t0, merge),
+					workflowConnection(t1, n1),
+					workflowConnection(n1, merge, { targetIndex: 1 }),
+				),
+			});
+
+			expect(n2Position).toEqual([448, -96]);
+			expect(n1.position).toEqual([448, 96]);
+			expect(merge.position).toEqual([672, 0]);
+		});
+
+		it('should put a node inserted on an edge into a node with two inputs on the row of the output', () => {
+			const ifNode = createTestNode({ id: 'if', name: 'If', type: IF_NODE_TYPE, position: [0, 0] });
+			const merge = createTestNode({ id: 'm', name: 'M', type: SET_NODE_TYPE, position: [448, 0] });
+
+			const position = insertOnConnection(ifNode, merge, [ifNode, merge], {
+				sourceIndex: 1,
+				connections: createConnectionsBySource(
+					workflowConnection(ifNode, merge),
+					workflowConnection(ifNode, merge, { sourceIndex: 1, targetIndex: 1 }),
+				),
+			});
+
+			// The fan row of output 1 of 2: 48 + 96 - 48
+			expect(position).toEqual([224, 96]);
+			expect(merge.position).toEqual([448, 0]);
+		});
+
+		it('should keep the line of the source when the target is left of the new node', () => {
+			const source = createTestNode({ id: 's', name: 'S', type: SET_NODE_TYPE, position: [0, 0] });
+			const target = createTestNode({
+				id: 't',
+				name: 'T',
+				type: SET_NODE_TYPE,
+				position: [112, 200],
+			});
+
+			const position = insertOnConnection(source, target, [source, target]);
+
+			// T is left of the slot x (224)
+			expect(position).toEqual([224, 0]);
+			expect(target.position).toEqual([112, 200]);
+		});
+
+		it('should move a wide target that a default-size check misses', () => {
+			const source = createTestNode({ id: 's', name: 'S', type: SET_NODE_TYPE, position: [0, 0] });
+			const target = createTestNode({
+				id: 't',
+				name: 'T',
+				type: configurableNodeType.name,
+				position: [112, 0],
+			});
+
+			insertOnConnection(source, target, [source, target]);
+
+			expect(target.position).toEqual([336, 0]);
+		});
+
+		it('should make room when a node touches the new node from below', () => {
+			const source = createTestNode({ id: 's', name: 'S', type: SET_NODE_TYPE, position: [0, 0] });
+			const target = createTestNode({
+				id: 't',
+				name: 'T',
+				type: SET_NODE_TYPE,
+				position: [448, 0],
+			});
+			const below = createTestNode({
+				id: 'b',
+				name: 'B',
+				type: SET_NODE_TYPE,
+				position: [224, 96],
+			});
+
+			insertOnConnection(source, target, [source, target, below]);
+
+			// The new node at [224, 0] has no gap to B, so the space check fails
+			expect(target.position).toEqual([672, 0]);
+		});
+
+		it('should stretch a sticky note to the grid with a padding of two grid cells', () => {
+			const source = createTestNode({ id: 's', name: 'S', type: SET_NODE_TYPE, position: [0, 0] });
+			const target = createTestNode({
+				id: 't',
+				name: 'T',
+				type: SET_NODE_TYPE,
+				position: [224, 0],
+			});
+			const sticky = createTestNode({
+				id: 'sticky',
+				name: 'Sticky',
+				type: STICKY_NODE_TYPE,
+				position: [-48, -48],
+				parameters: { width: 400, height: 208 },
+			});
+
+			insertOnConnection(source, target, [source, target, sticky]);
+
+			expect(target.position).toEqual([448, 0]);
+			// T right edge (448 + 96) + padding (32) - sticky left edge (-48)
+			expect(sticky.parameters.width).toBe(624);
+			expect(sticky.position).toEqual([-48, -48]);
+		});
+
+		it('should stretch a sticky note around the full width of an agent card', () => {
+			const source = createTestNode({ id: 's', name: 'S', type: SET_NODE_TYPE, position: [0, 0] });
+			const agent = createTestNode({
+				id: 'agent',
+				name: 'Agent',
+				type: MESSAGE_AN_AGENT_NODE_TYPE,
+				typeVersion: 2,
+				position: [224, 0],
+			});
+			const sticky = createTestNode({
+				id: 'sticky',
+				name: 'Sticky',
+				type: STICKY_NODE_TYPE,
+				position: [-32, -32],
+				parameters: { width: 608, height: 224 },
+			});
+
+			insertOnConnection(source, agent, [source, agent, sticky]);
+
+			expect(agent.position).toEqual([448, 0]);
+			// Agent right edge (448 + 320) + padding (32) - sticky left edge (-32)
+			expect(sticky.parameters.width).toBe(832);
+		});
+	});
+
+	describe('edge insert before a node with sub-nodes', () => {
+		const MEMORY_NODE_TYPE = '@n8n/n8n-nodes-langchain.memoryBufferWindow';
+		const TOOL_NODE_TYPE = '@n8n/n8n-nodes-langchain.toolCalculator';
+
+		const mainNodeTypeDescription = mockNodeTypeDescription({
+			name: SET_NODE_TYPE,
+			inputs: [NodeConnectionTypes.Main],
+			outputs: [NodeConnectionTypes.Main],
+		});
+
+		/**
+		 * Prepares an insert on the source → target edge. The traversal actions
+		 * run on a test Workflow, so `getConnectedNodes` is the real one. The
+		 * connection actions run on the store's own connections composable. The
+		 * history mocks copy the store's bulk recording into `undoStack`.
+		 */
+		function setupEdgeInsert({
+			nodes,
+			connections,
+			source,
+			target,
+		}: {
+			nodes: TestNode[];
+			connections: IConnections;
+			source: TestNode;
+			target: TestNode;
+		}) {
+			const historyStore = mockedStore(useHistoryStore);
+			const uiStore = mockedStore(useUIStore);
+			const nodeTypesStore = mockedStore(useNodeTypesStore);
+			const nodesById = new Map(nodes.map((node) => [node.id, node]));
+			const undoStack: Array<Command | BulkCommand> = [];
+
+			nodeTypesStore.nodeTypes = { [SET_NODE_TYPE]: { 1: mainNodeTypeDescription } };
+			nodeTypesStore.getNodeType = vi.fn().mockReturnValue(mainNodeTypeDescription);
+			workflowDocumentStoreInstance.allNodes = nodes;
+			vi.spyOn(workflowDocumentStoreInstance, 'getNodeById').mockImplementation((id) =>
+				nodesById.get(id),
+			);
+			vi.spyOn(workflowDocumentStoreInstance, 'getNodeByName').mockImplementation(
+				(name) => [...nodesById.values()].find((node) => node.name === name) ?? null,
+			);
+
+			const documentConnections = useWorkflowDocumentConnections({
+				getNodeById: (id) => nodesById.get(id),
+				syncWorkflowObject: () => {},
+			});
+			documentConnections.setConnections(deepCopy(connections));
+			vi.spyOn(workflowDocumentStoreInstance, 'connectionsBySourceNode', 'get').mockImplementation(
+				() => documentConnections.connectionsBySourceNode.value,
+			);
+			vi.mocked(workflowDocumentStoreInstance.hasConnection).mockImplementation(
+				documentConnections.hasConnection,
+			);
+			vi.mocked(workflowDocumentStoreInstance.addConnection).mockImplementation(
+				documentConnections.addConnection,
+			);
+			vi.mocked(workflowDocumentStoreInstance.removeConnection).mockImplementation(
+				documentConnections.removeConnection,
+			);
+			vi.mocked(workflowDocumentStoreInstance.incomingConnectionsByNodeName).mockImplementation(
+				documentConnections.incomingConnectionsByNodeName,
+			);
+			vi.mocked(workflowDocumentStoreInstance.outgoingConnectionsByNodeName).mockImplementation(
+				documentConnections.outgoingConnectionsByNodeName,
+			);
+
+			vi.spyOn(workflowDocumentStoreInstance, 'addNode').mockImplementation((addedNode) => {
+				nodesById.set(addedNode.id, addedNode);
+			});
+			vi.spyOn(workflowDocumentStoreInstance, 'removeNodeById').mockImplementation((id) => {
+				nodesById.delete(id);
+			});
+			vi.spyOn(workflowDocumentStoreInstance, 'setNodePositionById').mockImplementation(
+				(id, position) => {
+					const node = nodesById.get(id);
+					if (node) node.position = position;
+				},
+			);
+
+			const nodeTypes = createMockNodeTypes(
+				Object.fromEntries(nodes.map((node) => [node.type, mockLoadedNodeType(node.type)])),
+			);
+			const graph = useWorkflowDocumentGraph(
+				shallowRef(createTestWorkflowObject({ nodes, connections, nodeTypes })),
+			);
+			vi.mocked(workflowDocumentStoreInstance.getParentNodes).mockImplementation(
+				graph.getParentNodes,
+			);
+			vi.mocked(workflowDocumentStoreInstance.getChildNodes).mockImplementation(
+				graph.getChildNodes,
+			);
+			vi.mocked(workflowDocumentStoreInstance.getConnectedNodes).mockImplementation(
+				graph.getConnectedNodes,
+			);
+
+			historyStore.startRecordingUndo.mockImplementation(() => {
+				historyStore.currentBulkAction = new BulkCommand([]);
+			});
+			historyStore.pushCommandToUndo.mockImplementation((command) => {
+				if (historyStore.currentBulkAction) {
+					historyStore.currentBulkAction.commands.push(command);
+				} else {
+					undoStack.push(command);
+				}
+			});
+			historyStore.stopRecordingUndo.mockImplementation(() => {
+				if (historyStore.currentBulkAction?.commands.length) {
+					undoStack.push(historyStore.currentBulkAction);
+				}
+				historyStore.currentBulkAction = null;
+			});
+
+			uiStore.lastInteractedWithNodeId = source.id;
+			uiStore.lastInteractedWithNodeConnection = canvasConnection(source, target);
+			uiStore.lastInteractedWithNodeHandle = `outputs/${NodeConnectionTypes.Main}/0`;
+
+			const positionOf = (node: TestNode) => nodesById.get(node.id)?.position;
+			const hasNode = (id: string) => nodesById.has(id);
+			const edges = () => listEdges(documentConnections.connectionsBySourceNode.value);
+
+			return { positionOf, hasNode, edges, undoStack };
+		}
+
+		/** Lists each connection as `source → target (type)`, in a stable order. */
+		function listEdges(connectionsBySource: IConnections) {
+			return Object.entries(connectionsBySource)
+				.flatMap(([sourceName, connectionsByType]) =>
+					Object.entries(connectionsByType).flatMap(([type, outputs]) =>
+						outputs.flatMap((output) =>
+							(output ?? []).map((target) => `${sourceName} → ${target.node} (${type})`),
+						),
+					),
+				)
+				.sort();
+		}
+
+		function createAgentWithSubNodes() {
+			const trigger = createTestNode({
+				id: 'trigger',
+				name: 'Chat Trigger',
+				type: CHAT_TRIGGER_NODE_TYPE,
+				position: [0, 0],
+			});
+			const agent = createTestNode({
+				id: 'agent',
+				name: 'AI Agent',
+				type: AGENT_NODE_TYPE,
+				position: [224, 0],
+			});
+			const slack = createTestNode({
+				id: 'slack',
+				name: 'Slack',
+				type: SLACK_NODE_TYPE,
+				position: [576, 0],
+			});
+			const model = createTestNode({
+				id: 'model',
+				name: 'Model',
+				type: OPEN_AI_CHAT_MODEL_NODE_TYPE,
+				position: [96, 208],
+			});
+			const memory = createTestNode({
+				id: 'memory',
+				name: 'Memory',
+				type: MEMORY_NODE_TYPE,
+				position: [240, 208],
+			});
+			const tool = createTestNode({
+				id: 'tool',
+				name: 'Tool',
+				type: TOOL_NODE_TYPE,
+				position: [384, 208],
+			});
+			const connections = createConnectionsBySource(
+				workflowConnection(trigger, agent),
+				workflowConnection(agent, slack),
+				workflowConnection(model, agent, { sourceType: NodeConnectionTypes.AiLanguageModel }),
+				workflowConnection(memory, agent, { sourceType: NodeConnectionTypes.AiMemory }),
+				workflowConnection(tool, agent, { sourceType: NodeConnectionTypes.AiTool }),
+			);
+
+			return {
+				trigger,
+				agent,
+				slack,
+				model,
+				memory,
+				tool,
+				nodes: [trigger, agent, slack, model, memory, tool],
+				connections,
+			};
+		}
+
+		it('should move the sub-nodes of an AI Agent with it when an insert shifts the agent', async () => {
+			const { trigger, agent, slack, model, memory, tool, nodes, connections } =
+				createAgentWithSubNodes();
+			const { positionOf } = setupEdgeInsert({
+				nodes,
+				connections,
+				source: trigger,
+				target: agent,
+			});
+
+			const { addNodesAndConnections } = useCanvasOperations();
+			await addNodesAndConnections([{ type: SET_NODE_TYPE }], [], {});
+
+			expect(positionOf(agent)).toEqual([448, 0]);
+			expect(positionOf(slack)).toEqual([800, 0]);
+			expect(positionOf(model)).toEqual([320, 208]);
+			expect(positionOf(memory)).toEqual([464, 208]);
+			expect(positionOf(tool)).toEqual([608, 208]);
+		});
+
+		it('should record the insert and every shift in one undo step', async () => {
+			const { trigger, agent, slack, model, memory, tool, nodes, connections } =
+				createAgentWithSubNodes();
+			const { positionOf, hasNode, edges, undoStack } = setupEdgeInsert({
+				nodes,
+				connections,
+				source: trigger,
+				target: agent,
+			});
+
+			const {
+				addNodesAndConnections,
+				revertAddNode,
+				revertCreateConnection,
+				revertDeleteConnection,
+				revertUpdateNodePosition,
+			} = useCanvasOperations();
+			const { addedNodes } = await addNodesAndConnections([{ type: SET_NODE_TYPE }], [], {});
+
+			expect(undoStack).toHaveLength(1);
+			const bulk = undoStack[0];
+			expect(bulk).toBeInstanceOf(BulkCommand);
+			const commands = bulk instanceof BulkCommand ? bulk.commands : [];
+
+			const addCommands = commands.filter((command) => command instanceof AddNodeCommand);
+			expect(addCommands).toEqual([
+				expect.objectContaining({ node: expect.objectContaining({ id: addedNodes[0].id }) }),
+			]);
+
+			const oldPositionByName = Object.fromEntries(
+				commands
+					.filter((command) => command instanceof MoveNodeCommand)
+					.map((command) => [command.nodeName, command.oldPosition]),
+			);
+			expect(oldPositionByName).toEqual({
+				'AI Agent': [224, 0],
+				Slack: [576, 0],
+				Model: [96, 208],
+				Memory: [240, 208],
+				Tool: [384, 208],
+			});
+
+			const insertedName = addedNodes[0].name;
+			expect(edges()).toEqual(
+				[
+					`Chat Trigger → ${insertedName} (main)`,
+					`${insertedName} → AI Agent (main)`,
+					'AI Agent → Slack (main)',
+					'Model → AI Agent (ai_languageModel)',
+					'Memory → AI Agent (ai_memory)',
+					'Tool → AI Agent (ai_tool)',
+				].sort(),
+			);
+
+			// Undo the bulk as useHistoryHelper does, with the history bus handlers that NodeView registers
+			const onNodeMove = ({ nodeName, position }: { nodeName: string; position: XYPosition }) =>
+				revertUpdateNodePosition(nodeName, { x: position[0], y: position[1] });
+			const onRevertAddNode = async ({ node }: { node: INodeUi }) => await revertAddNode(node.name);
+			const onRevertAddConnection = ({ connection }: { connection: [IConnection, IConnection] }) =>
+				revertCreateConnection(connection);
+			const onRevertRemoveConnection = ({
+				connection,
+			}: {
+				connection: [IConnection, IConnection];
+			}) => revertDeleteConnection(connection);
+			historyBus.on('nodeMove', onNodeMove);
+			historyBus.on('revertAddNode', onRevertAddNode);
+			historyBus.on('revertAddConnection', onRevertAddConnection);
+			historyBus.on('revertRemoveConnection', onRevertRemoveConnection);
+			for (const command of [...commands].reverse()) {
+				await command.revert();
+			}
+			historyBus.off('nodeMove', onNodeMove);
+			historyBus.off('revertAddNode', onRevertAddNode);
+			historyBus.off('revertAddConnection', onRevertAddConnection);
+			historyBus.off('revertRemoveConnection', onRevertRemoveConnection);
+
+			expect(hasNode(addedNodes[0].id)).toBe(false);
+			expect(edges()).toEqual(listEdges(connections));
+			expect(positionOf(agent)).toEqual([224, 0]);
+			expect(positionOf(slack)).toEqual([576, 0]);
+			expect(positionOf(model)).toEqual([96, 208]);
+			expect(positionOf(memory)).toEqual([240, 208]);
+			expect(positionOf(tool)).toEqual([384, 208]);
+		});
+
+		it('should keep a sub-node in place when it also feeds a root node that stays', async () => {
+			const trigger = createTestNode({
+				id: 'trigger',
+				name: 'Trigger',
+				type: CHAT_TRIGGER_NODE_TYPE,
+				position: [0, 0],
+			});
+			const set1 = createTestNode({
+				id: 'set1',
+				name: 'Set1',
+				type: SET_NODE_TYPE,
+				position: [224, 0],
+			});
+			const agentA = createTestNode({
+				id: 'agent-a',
+				name: 'Agent A',
+				type: AGENT_NODE_TYPE,
+				position: [448, 0],
+			});
+			const agentB = createTestNode({
+				id: 'agent-b',
+				name: 'Agent B',
+				type: AGENT_NODE_TYPE,
+				position: [448, 400],
+			});
+			const model = createTestNode({
+				id: 'model',
+				name: 'Model',
+				type: OPEN_AI_CHAT_MODEL_NODE_TYPE,
+				position: [448, 208],
+			});
+			const aiLanguageModel = { sourceType: NodeConnectionTypes.AiLanguageModel };
+			const connections = createConnectionsBySource(
+				workflowConnection(trigger, set1),
+				workflowConnection(set1, agentA),
+				workflowConnection(model, agentA, aiLanguageModel),
+				workflowConnection(model, agentB, aiLanguageModel),
+			);
+			const { positionOf } = setupEdgeInsert({
+				nodes: [trigger, set1, agentA, agentB, model],
+				connections,
+				source: trigger,
+				target: set1,
+			});
+
+			const { addNodesAndConnections } = useCanvasOperations();
+			await addNodesAndConnections([{ type: SET_NODE_TYPE }], [], {});
+
+			expect(positionOf(set1)).toEqual([448, 0]);
+			expect(positionOf(agentA)).toEqual([672, 0]);
+			expect(positionOf(model)).toEqual([448, 208]);
+			expect(positionOf(agentB)).toEqual([448, 400]);
 		});
 	});
 

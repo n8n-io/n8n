@@ -2,6 +2,7 @@ import { AGENTS_N8N_CHAT_FLAG } from '@n8n/api-types';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { setActivePinia, createPinia } from 'pinia';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { useAgentTelemetry } from '../composables/useAgentTelemetry';
 
@@ -49,6 +50,7 @@ describe('useAgentTelemetry', () => {
 		'suspension',
 		'hitl-response',
 		'background-task-signal',
+		'background-task',
 	] as const)('tracks %s trace selection without trace content', (itemType) => {
 		useAgentTelemetry().trackClickedTraceItem({ agentId: 'ag-1', itemType });
 		expect(trackMock).toHaveBeenCalledExactlyOnceWith(
@@ -175,14 +177,10 @@ describe('useAgentTelemetry', () => {
 
 	it('trackSubmittedMessage includes mode, status, agent_config (no raw message)', () => {
 		const fingerprint = {
-			instructions: 'hello',
-			tools: ['a'],
 			skills: [],
 			tasks: [],
 			triggers: [],
-			vector_stores: [],
 			memory: null,
-			model: 'gpt-4',
 			config_version: 'v1',
 		};
 		useAgentTelemetry().trackSubmittedMessage({
@@ -362,7 +360,7 @@ describe('useAgentTelemetry', () => {
 	});
 
 	it('trackSentMessageToN8nChatAgent fires with agent_id, thread_id, is_new_thread, and variant', () => {
-		usePostHog().overrides = { [AGENTS_N8N_CHAT_FLAG]: { value: 'variant-b' } };
+		usePostHog().overrides = { [AGENTS_N8N_CHAT_FLAG]: { value: 'variant-a' } };
 
 		useAgentTelemetry().trackSentMessageToN8nChatAgent({
 			agentId: 'agent-1',
@@ -376,13 +374,14 @@ describe('useAgentTelemetry', () => {
 				agent_id: 'agent-1',
 				thread_id: 'thread-1',
 				is_new_thread: true,
-				variant: 'variant-b',
+				variant: 'variant-a',
 				push_ref: 'session-xyz',
 			},
 		);
 	});
 
 	it('trackClickedSidebarItem fires "new_chat" with no chat_type and the current variant', () => {
+		useSettingsStore().settings.activeModules = ['agents'];
 		usePostHog().overrides = { [AGENTS_N8N_CHAT_FLAG]: { value: 'variant-a' } };
 
 		useAgentTelemetry().trackClickedSidebarItem({ item: 'new_chat' });
@@ -398,6 +397,7 @@ describe('useAgentTelemetry', () => {
 	});
 
 	it('trackClickedSidebarItem fires "chat" with chat_type and the current variant', () => {
+		useSettingsStore().settings.activeModules = ['agents'];
 		usePostHog().overrides = { [AGENTS_N8N_CHAT_FLAG]: { value: 'variant-a' } };
 
 		useAgentTelemetry().trackClickedSidebarItem({ item: 'chat', chatType: 'agent' });
@@ -417,5 +417,42 @@ describe('useAgentTelemetry', () => {
 		useAgentTelemetry().trackClickedSidebarItem({ item: 'new_chat' });
 
 		expect(trackMock).not.toHaveBeenCalled();
+	});
+
+	it('trackClickedFinishSetup tracks with and without agentId and stays best-effort', () => {
+		const telemetry = useAgentTelemetry();
+		telemetry.trackClickedFinishSetup({ agentId: 'ag-1' });
+		expect(trackMock).toHaveBeenCalledExactlyOnceWith(
+			TELEMETRY_EVENT.AGENTS.USER_CLICKED_FINISH_SETUP,
+			{ agent_id: 'ag-1', push_ref: 'session-xyz' },
+		);
+
+		trackMock.mockReset();
+		telemetry.trackClickedFinishSetup();
+		expect(trackMock).toHaveBeenCalledExactlyOnceWith(
+			TELEMETRY_EVENT.AGENTS.USER_CLICKED_FINISH_SETUP,
+			{ push_ref: 'session-xyz' },
+		);
+
+		trackMock.mockImplementationOnce(() => {
+			throw new Error('telemetry unavailable');
+		});
+		expect(() => telemetry.trackClickedFinishSetup({ agentId: 'ag-1' })).not.toThrow();
+	});
+
+	it.each([
+		'choose-model',
+		'add-tool',
+		'add-instructions',
+		'test-agent',
+		'add-trigger',
+		'publish-agent',
+	] as const)('trackClickedSetupListItem tracks %s with item_name and agentId', (itemName) => {
+		const telemetry = useAgentTelemetry();
+		telemetry.trackClickedSetupListItem({ agentId: 'ag-1', itemName });
+		expect(trackMock).toHaveBeenCalledExactlyOnceWith(
+			TELEMETRY_EVENT.AGENTS.USER_CLICKED_SETUP_LIST_ITEM,
+			{ agent_id: 'ag-1', item_name: itemName, push_ref: 'session-xyz' },
+		);
 	});
 });

@@ -69,7 +69,7 @@ jobs:
   validate-image-sboms:
     name: Validate nightly image SBOMs
     needs: resolve-nightly-build
-    runs-on: blacksmith-4vcpu-ubuntu-2204
+    runs-on: ${{ github.event_name == 'schedule' && 'blacksmith-4vcpu-ubuntu-2204;scheduling=flex' || 'blacksmith-4vcpu-ubuntu-2204' }}
     timeout-minutes: 30
     permissions:
       contents: read

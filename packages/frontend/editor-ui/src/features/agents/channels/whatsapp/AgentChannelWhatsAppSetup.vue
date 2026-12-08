@@ -1,6 +1,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
-import { N8nButton, N8nCopyInput, N8nIcon, N8nLink, N8nStepper, N8nText } from '@n8n/design-system';
+import {
+	N8nSpinner,
+	N8nButton,
+	N8nCopyInput,
+	N8nIcon,
+	N8nLink,
+	N8nStepper,
+	N8nText,
+} from '@n8n/design-system';
 import {
 	resolveWhatsAppSettings,
 	type AgentJsonConfig,
@@ -19,6 +27,7 @@ import {
 } from '@/features/credentials/credentials.store';
 import { TIME } from '@/app/constants';
 import { getWhatsAppVerifyToken } from '../../composables/useAgentApi';
+import { useAgentTelemetry } from '../../composables/useAgentTelemetry';
 import AgentIntegrationCredentialConnection from '../../components/AgentIntegrationCredentialConnection.vue';
 import type { AgentCredentialOption } from '../../components/AgentCredentialSelect.vue';
 import AgentChannelWhatsAppIdentityCard from './AgentChannelWhatsAppIdentityCard.vue';
@@ -74,6 +83,7 @@ const emit = defineEmits<{
 const i18n = useI18n();
 const rootStore = useRootStore();
 const toast = useToast();
+const agentTelemetry = useAgentTelemetry();
 
 const META_APP_DASHBOARD_URL = 'https://developers.facebook.com/apps';
 
@@ -83,6 +93,8 @@ const WEBHOOK_POLL_MS = 3 * TIME.SECOND;
 const verifyToken = shallowRef('');
 
 const webhookVerified = ref(false);
+// The handshake arrived, but from a Meta app other than the credential's.
+const webhookAppMismatch = ref(false);
 let pollTimer: ReturnType<typeof setTimeout> | undefined;
 let unmounted = false;
 // Set when the status check found no saved agent. Picking a credential saves it.
@@ -140,7 +152,39 @@ const profile = computed(() =>
 	credentialCheck.value?.status === 'ok' ? credentialCheck.value.profile : null,
 );
 
-async function runCredentialCheck() {
+type CredentialCheckFailure = Extract<CredentialCheckResult, { status: 'failed' }>['reason'];
+
+/** The names the warehouse knows the reasons by, apart from how the view words them. */
+const CHECK_FAILURE_REASON = {
+	incomplete: 'incomplete',
+	temporaryToken: 'temporary_token',
+	employeeSystemUser: 'employee_system_user',
+	missingPermissions: 'missing_permissions',
+	insufficientAccess: 'insufficient_access',
+	mismatch: 'mismatch',
+	unreachable: 'unreachable',
+	notFound: 'not_found',
+} as const satisfies Record<CredentialCheckFailure, string>;
+
+/** Only the setup is measured: the settings check the credential again on every open. */
+function trackCredentialCheck(
+	trigger: 'auto' | 'recheck',
+	result: CredentialCheckResult,
+	// Set when the check never reached Meta. The result then shows `unreachable` anyway.
+	notReached?: 'request_failed' | 'save_failed',
+) {
+	if (props.mode !== 'setup') return;
+	agentTelemetry.trackCheckedWhatsAppCredential({
+		agentId: props.agentId,
+		trigger,
+		status: result.status,
+		...(result.status === 'failed'
+			? { reason: notReached ?? CHECK_FAILURE_REASON[result.reason] }
+			: {}),
+	});
+}
+
+async function runCredentialCheck(trigger: 'auto' | 'recheck' = 'auto') {
 	const request = ++latestCheck;
 	const id = credentialId.value;
 	// A result for the credential just replaced says nothing about this one.
@@ -157,6 +201,7 @@ async function runCredentialCheck() {
 			if (request !== latestCheck || unmounted) return;
 			checking.value = false;
 			credentialCheck.value = { status: 'failed', reason: 'unreachable' };
+			trackCredentialCheck(trigger, credentialCheck.value, 'save_failed');
 			toast.showError(error, i18n.baseText('agents.channels.modal.saveChannelError'));
 			return;
 		}
@@ -166,6 +211,9 @@ async function runCredentialCheck() {
 	}
 
 	let result: CredentialCheckResult;
+	// Shown as unreachable, but kept apart in telemetry: a failed request to n8n says
+	// nothing about whether Meta accepts the credential.
+	let notReached: 'request_failed' | undefined;
 	try {
 		result = await checkWhatsAppCredential(
 			rootStore.restApiContext,
@@ -176,13 +224,15 @@ async function runCredentialCheck() {
 	} catch (error) {
 		const notFound = error instanceof ResponseError && error.httpStatusCode === 404;
 		result = { status: 'failed', reason: notFound ? 'notFound' : 'unreachable' };
+		notReached = notFound ? undefined : 'request_failed';
 	}
 	if (request !== latestCheck) return;
 	credentialCheck.value = result;
 	checking.value = false;
+	trackCredentialCheck(trigger, result, notReached);
 }
 
-watch(credentialId, runCredentialCheck, { immediate: true });
+watch(credentialId, () => runCredentialCheck(), { immediate: true });
 
 // Saving the picked credential keeps its ID, so the watch above does not see the edit.
 // Pinia removes this listener when the component unmounts.
@@ -215,9 +265,11 @@ async function pollWebhookStatus(run: number) {
 			rootStore.restApiContext,
 			props.projectId,
 			props.agentId,
+			credentialId.value || undefined,
 		);
 		if (isWebhookRunStale(run)) return;
-		webhookVerified.value = status.verified;
+		webhookAppMismatch.value = status.appMismatch === true;
+		webhookVerified.value = status.verified && !webhookAppMismatch.value;
 	} catch (error) {
 		if (isWebhookRunStale(run)) return;
 		if (isAgentMissing(error)) {
@@ -283,17 +335,29 @@ function restartWebhookCheck() {
 	clearTimeout(pollTimer);
 	waitingForAgent = false;
 	webhookVerified.value = false;
+	webhookAppMismatch.value = false;
 	void resetThenPollWebhookStatus(++webhookRun);
 }
 
 // Another credential can belong to another Meta app, and the handshake from the
 // previous app says nothing about the new one.
 let previousCredentialId = credentialId.value;
+let credentialCleared = false;
 watch(credentialId, (id) => {
-	if (!id) return;
+	if (!id) {
+		// Drop the old credential's result. The new run also makes any poll in flight stale.
+		clearTimeout(pollTimer);
+		webhookRun++;
+		webhookVerified.value = false;
+		webhookAppMismatch.value = false;
+		credentialCleared = props.mode === 'setup' && !!previousCredentialId;
+		return;
+	}
 	const previous = previousCredentialId;
 	previousCredentialId = id;
-	if (props.mode === 'setup' && previous && previous !== id) restartWebhookCheck();
+	const restart = credentialCleared || (!!previous && previous !== id);
+	credentialCleared = false;
+	if (props.mode === 'setup' && restart) restartWebhookCheck();
 });
 
 onMounted(() => {
@@ -411,6 +475,9 @@ defineExpose({ credentialId, currentSettings, validationError: null, afterSave }
 							size="medium"
 							icon="meta"
 							data-testid="whatsapp-meta-dashboard-link"
+							@click="
+								agentTelemetry.trackClickedWhatsAppLink({ agentId, target: 'meta_dashboard' })
+							"
 						>
 							{{ i18n.baseText('agents.channels.whatsapp.setup.createApp.button') }}
 						</N8nButton>
@@ -463,7 +530,7 @@ defineExpose({ credentialId, currentSettings, validationError: null, afterSave }
 										variant="ghost"
 										size="small"
 										data-testid="whatsapp-credential-recheck"
-										@click="runCredentialCheck"
+										@click="runCredentialCheck('recheck')"
 									>
 										{{ i18n.baseText('agents.channels.whatsapp.setup.credential.recheck') }}
 									</N8nButton>
@@ -539,12 +606,20 @@ defineExpose({ credentialId, currentSettings, validationError: null, afterSave }
 							{{ i18n.baseText('agents.channels.whatsapp.setup.verify.verified') }}
 						</N8nText>
 						<N8nText
+							v-else-if="webhookAppMismatch"
+							size="small"
+							:class="$style.error"
+							data-testid="whatsapp-webhook-app-mismatch"
+						>
+							{{ i18n.baseText('agents.channels.whatsapp.setup.verify.failed.appMismatch') }}
+						</N8nText>
+						<N8nText
 							v-else-if="credentialId"
 							size="small"
 							:class="[$style.hint, $style.verified]"
 							data-testid="whatsapp-webhook-waiting"
 						>
-							<N8nIcon icon="loader-circle" size="small" spin />
+							<N8nSpinner type="dots" size="small" />
 							{{ i18n.baseText('agents.channels.whatsapp.setup.verify.waiting') }}
 						</N8nText>
 					</div>
@@ -589,6 +664,9 @@ defineExpose({ credentialId, currentSettings, validationError: null, afterSave }
 					:personalisation="personalisation"
 					:ready="credentialVerified"
 					show-manager-link
+					@open-manager="
+						agentTelemetry.trackClickedWhatsAppLink({ agentId, target: 'whatsapp_manager' })
+					"
 				/>
 				<N8nText
 					v-if="credentialProblem"
@@ -608,6 +686,7 @@ defineExpose({ credentialId, currentSettings, validationError: null, afterSave }
 				rel="noopener noreferrer"
 				size="small"
 				data-testid="whatsapp-find-meta-app"
+				@click="agentTelemetry.trackClickedWhatsAppLink({ agentId, target: 'meta_app' })"
 			>
 				<span :class="$style.linkContent">
 					{{ i18n.baseText('agents.channels.whatsapp.settings.findMetaApp') }}

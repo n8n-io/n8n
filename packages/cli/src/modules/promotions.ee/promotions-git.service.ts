@@ -1,27 +1,54 @@
 import type { PromotionProviderAuthType, PromotionSshKeyType } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
-import { chmod, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
+import type { Dirent } from 'node:fs';
+import {
+	chmod,
+	mkdir,
+	mkdtemp,
+	readdir,
+	rename,
+	rm,
+	stat,
+	unlink,
+	writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { UnexpectedError } from 'n8n-workflow';
 import pLimit from 'p-limit';
 import {
 	CheckRepoActions,
+	GitError,
 	GitPluginError,
 	simpleGit,
 	type SimpleGit,
 	type SimpleGitOptions,
 } from 'simple-git';
 
-import { BadRequestError, ServiceUnavailableError } from '@n8n/errors';
+import { BadRequestError, ServiceUnavailableError, UnexpectedError } from '@n8n/errors';
 
 import {
 	GIT_COMMAND_STALL_TIMEOUT_MS,
 	GIT_READ_CONCURRENCY,
+	PACKAGE_SUBFOLDER,
 	PROMOTION_KEY_COMMENT,
+	STALE_GIT_LOCK_AGE_MS,
 } from './constants';
-import { buildHttpsGitConfig, buildSshCommand, generateSshKeyPair } from './promotions-git.utils';
+import { PromotionReviewCommitsMissingError } from './promotion-review-commits-missing.error';
+import { deleteTrash, isMissing, moveToTrash } from './promotion-working-directory.service';
+import {
+	PromotionGitError,
+	PromotionLocalGitError,
+	PromotionPushRejectedError,
+	PromotionRemoteBranchMissingError,
+} from './promotions-git.error';
+import {
+	buildHttpsGitConfig,
+	buildPromotionCaPathConfig,
+	HTTPS_GIT_ALLOW_CONFIG,
+	buildSshCommand,
+	generateSshKeyPair,
+} from './promotions-git.utils';
 import type { PromotionGitCredentials } from './promotions.types';
 
 /** Where one environment keeps its checkout and its pinned host keys. */
@@ -30,6 +57,8 @@ type PromotionGitPaths = {
 	repositoryFolder: string;
 	nextRepositoryFolder: string;
 	sshDir: string;
+	/** Where removed checkouts go before they are deleted. */
+	trashFolder: string;
 };
 
 type GitOperation = {
@@ -53,6 +82,9 @@ type TreeEntry = { path: string; objectName: string; size: number };
 /** A full SHA-1 or SHA-256 object name, as `rev-parse` prints it. */
 const COMMIT_SHA = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
 
+/** Lock files directly in `.git`. Every `*.lock` file under `.git/refs` is a lock file too. */
+const TOP_LEVEL_LOCK_FILES = ['index.lock', 'HEAD.lock', 'packed-refs.lock'];
+
 const BASE_GIT_OPTIONS = {
 	binary: 'git',
 	maxConcurrentProcesses: 1,
@@ -74,13 +106,49 @@ export class PromotionsGitService {
 		this.logger = this.logger.scoped('promotions');
 	}
 
-	private async lockCheckout<T>(repositoryFolder: string, operation: () => Promise<T>) {
+	/** Runs every Git command on a checkout. It removes stale lock files before `operation`. */
+	private async lockCheckout<T>(
+		repositoryFolder: string,
+		environmentId: string,
+		operation: () => Promise<T>,
+	) {
 		let lock = this.checkoutLocks.get(repositoryFolder);
 		if (!lock) {
 			lock = pLimit(1);
 			this.checkoutLocks.set(repositoryFolder, lock);
 		}
-		return await lock(operation);
+		return await lock(async () => {
+			await this.removeStaleLockFiles(repositoryFolder, environmentId);
+			return await operation();
+		});
+	}
+
+	/**
+	 * Removes the Git lock files that a stopped Git process left. Git cannot remove them after
+	 * a crash or a SIGKILL, and a leftover file makes every later command that needs it fail.
+	 *
+	 * The checkout lock stops all Git commands of this process on the checkout. But mains can
+	 * share one checkout on a shared volume, so a lock file can belong to a running command on
+	 * another main. Thus only lock files older than `STALE_GIT_LOCK_AGE_MS` are removed.
+	 *
+	 * A failure is only logged. When the lock file stays, Git reports it.
+	 */
+	private async removeStaleLockFiles(repositoryFolder: string, environmentId: string) {
+		const gitDir = path.join(repositoryFolder, '.git');
+		try {
+			for (const lockFile of await listLockFiles(gitDir)) {
+				if (!(await removeIfStale(path.join(gitDir, lockFile)))) continue;
+				this.logger.debug('Removed a leftover Git lock file from the promotion checkout', {
+					environmentId,
+					lockFile,
+				});
+			}
+		} catch (error) {
+			this.logger.warn('Failed to remove leftover Git lock files from the promotion checkout', {
+				environmentId,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
 	}
 
 	/** The provider's auth method decides which remote URL forms are accepted. */
@@ -158,13 +226,22 @@ export class PromotionsGitService {
 		return await generateSshKeyPair(keyType, PROMOTION_KEY_COMMENT);
 	}
 
-	async clone({ remoteUrl, credentials, paths, branchName, environmentId }: GitOperation) {
+	/** `beforeSwap` runs just before the new clone replaces the checkout, and can stop it by throwing. */
+	async clone({
+		remoteUrl,
+		credentials,
+		paths,
+		branchName,
+		environmentId,
+		beforeSwap,
+	}: GitOperation & { beforeSwap?: () => void }) {
 		await this.validateBranchName(branchName);
 		await mkdir(paths.rootFolder, { recursive: true });
 		const { repositoryFolder, nextRepositoryFolder, sshDir } = paths;
+		let trashed: string | undefined;
 
 		try {
-			await this.lockCheckout(repositoryFolder, async () => {
+			await this.lockCheckout(repositoryFolder, environmentId, async () => {
 				await rm(nextRepositoryFolder, { recursive: true, force: true });
 				try {
 					// Clone from the root so repository-next sits beside the checkout.
@@ -180,7 +257,7 @@ export class PromotionsGitService {
 								// Bootstrap only an empty remote; otherwise the requested branch is missing.
 								const anyRefs = await git.listRemote([remoteUrl]);
 								if (anyRefs.trim()) {
-									throw new BadRequestError(`Remote branch does not exist: ${branchName}`);
+									throw new PromotionRemoteBranchMissingError(branchName);
 								}
 								// branchName is check-ref-format validated and passed without a shell.
 								await git.raw(['init', `--initial-branch=${branchName}`, nextRepositoryFolder]);
@@ -199,7 +276,9 @@ export class PromotionsGitService {
 									'--progress',
 								]);
 							}
-							await rm(repositoryFolder, { recursive: true, force: true });
+							beforeSwap?.();
+							// A rename to trash, so the old checkout leaves its path at once.
+							trashed = await moveToTrash(repositoryFolder, paths.trashFolder);
 							await rename(nextRepositoryFolder, repositoryFolder);
 						},
 					);
@@ -210,6 +289,21 @@ export class PromotionsGitService {
 			});
 		} catch (error) {
 			throw this.mapGitError(error, { environmentId, branchName });
+		} finally {
+			// After the swap, or after a failed rename. Either way the old checkout is not in use.
+			if (trashed) await this.deleteTrashAfterSwap(trashed, environmentId);
+		}
+	}
+
+	/** A failed deletion only leaves disk in use. */
+	private async deleteTrashAfterSwap(trashed: string, environmentId: string) {
+		try {
+			await deleteTrash([trashed]);
+		} catch (error) {
+			this.logger.warn('Failed to delete the old promotion checkout in the trash', {
+				environmentId,
+				error: error instanceof Error ? error.message : String(error),
+			});
 		}
 	}
 
@@ -239,6 +333,7 @@ export class PromotionsGitService {
 		stagePathspec,
 		onCheckoutRestored,
 		rollbackOnFailure = false,
+		beforePush,
 	}: GitOperation & {
 		/** Push to this new branch instead of the configured base branch. */
 		targetBranchName?: string;
@@ -249,10 +344,13 @@ export class PromotionsGitService {
 		/** Called only after the checkout returns to its base commit. */
 		onCheckoutRestored: () => Promise<void>;
 		rollbackOnFailure?: boolean;
+		/** Runs just before the push. A throw stops the push, and the usual recovery runs. */
+		beforePush?: () => void;
 	}): Promise<{ commitSha: string }> {
 		try {
 			return await this.lockCheckout(
 				paths.repositoryFolder,
+				environmentId,
 				async () =>
 					await this.withGit(
 						{
@@ -271,6 +369,7 @@ export class PromotionsGitService {
 									commitMessage,
 									stagePathspec,
 									onCheckoutRestored,
+									beforePush,
 								});
 							}
 
@@ -285,11 +384,10 @@ export class PromotionsGitService {
 									).trim()
 								: undefined;
 							try {
-								// Scope staging to the package while including removed entities.
-								await git.add(['--all', '--', stagePathspec]);
-								await git.commit(commitMessage);
+								await this.commitPackage(git, stagePathspec, commitMessage);
 								const commitSha = (await git.revparse(['HEAD'])).trim();
 
+								beforePush?.();
 								if (force) {
 									await git.push('origin', branchName, ['-f']);
 								} else {
@@ -333,7 +431,7 @@ export class PromotionsGitService {
 		const { remoteUrl, credentials, paths, branchName, environmentId } = operation;
 		try {
 			// The lock also covers SSH, which can write known_hosts in sshDir.
-			return await this.lockCheckout(paths.repositoryFolder, async () => {
+			return await this.lockCheckout(paths.repositoryFolder, environmentId, async () => {
 				const refs = await this.withGit(
 					{ remoteUrl, credentials, repoDir: paths.repositoryFolder, sshDir: paths.sshDir },
 					async (git) => await git.listRemote(['--heads', 'origin', `refs/heads/${branchName}`]),
@@ -346,13 +444,13 @@ export class PromotionsGitService {
 	}
 
 	/**
-	 * Reset the checkout to the latest base branch before one branched promotion. Returns the commit
-	 * it reset to, so later reads of the base need no second fetch.
+	 * Reset the checkout to the latest base branch before one promotion. Returns the commit it
+	 * reset to, so later reads of the base need no second fetch.
 	 */
 	async prepareCheckoutForPromotion(operation: GitOperation): Promise<{ commitSha: string }> {
 		const { remoteUrl, credentials, paths, branchName, environmentId } = operation;
 		try {
-			return await this.lockCheckout(paths.repositoryFolder, async () => {
+			return await this.lockCheckout(paths.repositoryFolder, environmentId, async () => {
 				return await this.withGit(
 					{ remoteUrl, credentials, repoDir: paths.repositoryFolder, sshDir: paths.sshDir },
 					async (git) => {
@@ -362,7 +460,7 @@ export class PromotionsGitService {
 							`refs/heads/${branchName}`,
 						]);
 						if (!branchRefs.trim()) {
-							throw new BadRequestError(`Remote branch does not exist: ${branchName}`);
+							throw new PromotionRemoteBranchMissingError(branchName);
 						}
 
 						await git.fetch(
@@ -371,6 +469,8 @@ export class PromotionsGitService {
 							['--progress'],
 						);
 						await git.raw(['reset', '--hard', `origin/${branchName}`]);
+						// `reset --hard` keeps untracked files, and a crashed promotion can leave some in the package.
+						await git.raw(['clean', '-ffdx', '--', PACKAGE_SUBFOLDER]);
 						return { commitSha: (await git.revparse(['HEAD'])).trim() };
 					},
 				);
@@ -378,6 +478,51 @@ export class PromotionsGitService {
 		} catch (error) {
 			throw this.mapGitError(error, { environmentId, branchName });
 		}
+	}
+
+	/**
+	 * Empties the local base branch before the first push of a branch that the remote does not hold.
+	 * Without a remote-tracking ref, this checkout never saw the branch on the remote, so a local
+	 * commit or package file is left from an earlier attempt that was never pushed. A remote-tracking
+	 * ref means the branch was deleted on the remote, so the local branch stays as it is.
+	 */
+	async prepareCheckoutForFirstPush({
+		paths,
+		branchName,
+		environmentId,
+	}: Pick<GitOperation, 'paths' | 'branchName' | 'environmentId'>): Promise<void> {
+		try {
+			await this.lockCheckout(paths.repositoryFolder, environmentId, async () => {
+				const git = simpleGit({ ...BASE_GIT_OPTIONS, baseDir: paths.repositoryFolder });
+				const trackingRef = `refs/remotes/origin/${branchName}`;
+				const tracked = (
+					await git.raw(['for-each-ref', '--format=%(objectname)', trackingRef])
+				).trim();
+				if (tracked) return;
+
+				const localBranch = `refs/heads/${branchName}`;
+				const head = (
+					await git.raw(['for-each-ref', '--format=%(objectname)', localBranch])
+				).trim();
+				if (head) await git.raw(['update-ref', '-d', localBranch]);
+				await git.raw(['read-tree', '--empty']);
+				// The files of a removed commit are now untracked, so this also removes them.
+				await git.raw(['clean', '-ffdx', '--', PACKAGE_SUBFOLDER]);
+			});
+		} catch (error) {
+			throw this.mapGitError(error, { environmentId, branchName });
+		}
+	}
+
+	/** Stages the package, including removed files, and commits it. */
+	private async commitPackage(git: SimpleGit, stagePathspec: string, commitMessage: string) {
+		await git.add(['--all', '--', stagePathspec]);
+		// `git commit` fails when nothing is staged. Report that as a user error, not a Git failure.
+		const staged = await git.diff(['--cached', '--name-only', '--', stagePathspec]);
+		if (!staged.trim()) {
+			throw new BadRequestError('Nothing to promote. The branch already matches the selection.');
+		}
+		await git.commit(commitMessage);
 	}
 
 	/** Push one commit to a new branch and restore the local base branch. */
@@ -389,12 +534,14 @@ export class PromotionsGitService {
 			commitMessage,
 			stagePathspec,
 			onCheckoutRestored,
+			beforePush,
 		}: {
 			branchName: string;
 			targetBranchName: string;
 			commitMessage: string;
 			stagePathspec: string;
 			onCheckoutRestored: () => Promise<void>;
+			beforePush?: () => void;
 		},
 	): Promise<{ commitSha: string }> {
 		const preCommitHead = (
@@ -405,9 +552,9 @@ export class PromotionsGitService {
 		}
 
 		try {
-			await git.add(['--all', '--', stagePathspec]);
-			await git.commit(commitMessage);
+			await this.commitPackage(git, stagePathspec, commitMessage);
 			const commitSha = (await git.revparse(['HEAD'])).trim();
+			beforePush?.();
 			await git.push('origin', `HEAD:refs/heads/${targetBranchName}`);
 			return { commitSha };
 		} finally {
@@ -475,7 +622,7 @@ export class PromotionsGitService {
 	async refreshCheckout(operation: GitOperation): Promise<{ commitSha: string }> {
 		const { paths, branchName, environmentId } = operation;
 		try {
-			return await this.lockCheckout(paths.repositoryFolder, async () => {
+			return await this.lockCheckout(paths.repositoryFolder, environmentId, async () => {
 				await this.fetchBranch(operation);
 				const git = simpleGit({ ...BASE_GIT_OPTIONS, baseDir: paths.repositoryFolder });
 				await git.raw(['reset', '--hard', `origin/${branchName}`]);
@@ -495,7 +642,7 @@ export class PromotionsGitService {
 	}> {
 		const { remoteUrl, credentials, paths, branchName, environmentId } = operation;
 		try {
-			return await this.lockCheckout(paths.repositoryFolder, async () => {
+			return await this.lockCheckout(paths.repositoryFolder, environmentId, async () => {
 				const git = simpleGit({ ...BASE_GIT_OPTIONS, baseDir: paths.repositoryFolder });
 				try {
 					await this.fetchBranch(operation);
@@ -529,7 +676,7 @@ export class PromotionsGitService {
 		pathspec: string;
 	}): Promise<boolean> {
 		try {
-			return await this.lockCheckout(paths.repositoryFolder, async () => {
+			return await this.lockCheckout(paths.repositoryFolder, environmentId, async () => {
 				const git = simpleGit({ ...BASE_GIT_OPTIONS, baseDir: paths.repositoryFolder });
 				const head = (
 					await git.raw(['for-each-ref', '--format=%(objectname)', `refs/heads/${branchName}`])
@@ -558,7 +705,7 @@ export class PromotionsGitService {
 		}
 		if (filePaths.length === 0) return new Set();
 		try {
-			return await this.lockCheckout(paths.repositoryFolder, async () => {
+			return await this.lockCheckout(paths.repositoryFolder, environmentId, async () => {
 				const git = simpleGit({ ...BASE_GIT_OPTIONS, baseDir: paths.repositoryFolder });
 				const output = await git.raw([
 					'ls-tree',
@@ -591,7 +738,7 @@ export class PromotionsGitService {
 		}
 		if (filePaths.length === 0) return new Map();
 		try {
-			return await this.lockCheckout(paths.repositoryFolder, async () => {
+			return await this.lockCheckout(paths.repositoryFolder, environmentId, async () => {
 				const git = simpleGit({
 					...BASE_GIT_OPTIONS,
 					baseDir: paths.repositoryFolder,
@@ -624,7 +771,7 @@ export class PromotionsGitService {
 			throw new UnexpectedError('The commit SHA is not a Git object name');
 		}
 		try {
-			return await this.lockCheckout(paths.repositoryFolder, async () => {
+			return await this.lockCheckout(paths.repositoryFolder, environmentId, async () => {
 				const git = simpleGit({ ...BASE_GIT_OPTIONS, baseDir: paths.repositoryFolder });
 				const tree = await git.raw(['ls-tree', '-r', '-l', '-z', commitSha, '--', `${directory}/`]);
 				return new Map(
@@ -663,11 +810,9 @@ export class PromotionsGitService {
 			throw new UnexpectedError('The commit SHA is not a Git object name');
 		}
 		if (baseline.targetBranchName) await this.validateBranchName(baseline.targetBranchName);
-		const missingCommits = new BadRequestError(
-			'The remote no longer has the commits of this review. Open the review on the Git host.',
-		);
+		const missingCommits = new PromotionReviewCommitsMissingError();
 		try {
-			return await this.lockCheckout(paths.repositoryFolder, async () => {
+			return await this.lockCheckout(paths.repositoryFolder, environmentId, async () => {
 				const git = simpleGit({ ...BASE_GIT_OPTIONS, baseDir: paths.repositoryFolder });
 				const hasCommits = async () => {
 					for (const sha of commitShas) if (!(await hasCommit(git, sha))) return false;
@@ -739,6 +884,39 @@ export class PromotionsGitService {
 	}
 
 	/**
+	 * Fetches the branch when this checkout lacks the commit. The fetch changes only refs and
+	 * objects, so a read path can call this without the environment lock.
+	 */
+	async ensureCommit({ commitSha, ...operation }: GitOperation & { commitSha: string }) {
+		const { paths, branchName, environmentId } = operation;
+		if (!COMMIT_SHA.test(commitSha)) {
+			throw new UnexpectedError('The commit SHA is not a Git object name');
+		}
+		try {
+			await this.lockCheckout(
+				paths.repositoryFolder,
+				environmentId,
+				async () => await this.fetchMissingCommit(operation, commitSha),
+			);
+		} catch (error) {
+			throw this.mapGitError(error, { environmentId, branchName });
+		}
+	}
+
+	/** Run under the checkout lock. */
+	private async fetchMissingCommit(operation: GitOperation, commitSha: string) {
+		const git = simpleGit({ ...BASE_GIT_OPTIONS, baseDir: operation.paths.repositoryFolder });
+		// Another main may have served the preview, so this checkout can lack its commit.
+		if (await hasCommit(git, commitSha)) return;
+		await this.fetchBranch(operation);
+		if (!(await hasCommit(git, commitSha))) {
+			throw new BadRequestError(
+				'The branch no longer has the commit of the preview. Load the preview again.',
+			);
+		}
+	}
+
+	/**
 	 * Reads every file under `directory` at the commit, keyed by its path inside `directory`.
 	 * One `cat-file --batch` reads all files: a `git show` per file takes seconds for a large package.
 	 * The limits are checked on the listed sizes, before any content is read.
@@ -758,17 +936,9 @@ export class PromotionsGitService {
 			throw new UnexpectedError('The commit SHA is not a Git object name');
 		}
 		try {
-			return await this.lockCheckout(paths.repositoryFolder, async () => {
+			return await this.lockCheckout(paths.repositoryFolder, environmentId, async () => {
 				const options = { ...BASE_GIT_OPTIONS, baseDir: paths.repositoryFolder };
-				// Another main may have served the preview, so this checkout can lack its commit.
-				if (!(await hasCommit(simpleGit(options), commitSha))) {
-					await this.fetchBranch(operation);
-					if (!(await hasCommit(simpleGit(options), commitSha))) {
-						throw new BadRequestError(
-							'The branch no longer has the commit of the preview. Load the preview again.',
-						);
-					}
-				}
+				await this.fetchMissingCommit(operation, commitSha);
 				const tree = await simpleGit(options).raw([
 					'ls-tree',
 					'-r',
@@ -822,15 +992,21 @@ export class PromotionsGitService {
 		try {
 			let git: SimpleGit;
 			if (credentials.authType === 'token') {
-				const config = [...options.config, ...buildHttpsGitConfig({ repositoryUrl: remoteUrl })];
+				const config = [
+					...options.config,
+					...buildHttpsGitConfig({ repositoryUrl: remoteUrl }),
+					...buildPromotionCaPathConfig(),
+				];
 
 				git = simpleGit({
 					...options,
 					config,
-					unsafe: { allowUnsafeCredentialHelper: true },
+					allowConfig: HTTPS_GIT_ALLOW_CONFIG,
 					allowEnvironment: ['GIT_TERMINAL_PROMPT'],
 				})
 					.env('GIT_TERMINAL_PROMPT', '0')
+					// Git translates its messages. The failure explanations match the English text.
+					.env('LC_ALL', 'C')
 					.env('N8N_GIT_USERNAME', credentials.username)
 					.env('N8N_GIT_PASSWORD', credentials.password);
 			} else {
@@ -846,11 +1022,11 @@ export class PromotionsGitService {
 				});
 				git = simpleGit({
 					...options,
-					unsafe: { allowUnsafeSshCommand: true },
 					allowEnvironment: ['GIT_SSH_COMMAND', 'GIT_TERMINAL_PROMPT'],
 				})
 					.env('GIT_SSH_COMMAND', sshCommand)
-					.env('GIT_TERMINAL_PROMPT', '0');
+					.env('GIT_TERMINAL_PROMPT', '0')
+					.env('LC_ALL', 'C');
 			}
 			return await operation(git);
 		} finally {
@@ -858,7 +1034,7 @@ export class PromotionsGitService {
 		}
 	}
 
-	// Timeouts are retryable; all other Git errors are redacted because output may contain secrets.
+	// Git output can hold text from the Git host, so the response and the log get fixed text only.
 	private mapGitError(error: unknown, ctx: { environmentId: string; branchName: string }): Error {
 		if (error instanceof BadRequestError || error instanceof ServiceUnavailableError) return error;
 
@@ -867,8 +1043,271 @@ export class PromotionsGitService {
 			return new ServiceUnavailableError('The Git operation timed out. Please try again.');
 		}
 
-		this.logger.warn('Git operation failed', ctx);
-		return new BadRequestError('Could not complete the Git operation');
+		const output = error instanceof GitError ? error.message : '';
+		const remote = isRemoteGitError(error);
+		// A remote command can also stop for a local cause, for example a clone into a full disk.
+		const failure = explainGitFailure(
+			output,
+			remote ? [...CLIENT_GIT_FAILURES, ...REMOTE_GIT_FAILURES] : LOCAL_GIT_FAILURES,
+		);
+		const cause = failure?.cause ?? 'unknown';
+		const httpStatus = failure ? undefined : findHttpStatus(output);
+		// The text console prints only the message, so the message carries the cause.
+		this.logger.warn(
+			httpStatus
+				? `Git operation failed (${cause}, HTTP ${httpStatus})`
+				: `Git operation failed (${cause})`,
+			{ ...ctx, cause, ...(httpStatus && { httpStatus }) },
+		);
+		const message = failure?.message ?? GIT_FAILURE_MESSAGE;
+		if (!remote) return new PromotionLocalGitError(message);
+		return cause === 'push_rejected'
+			? new PromotionPushRejectedError(message)
+			: new PromotionGitError(message);
+	}
+}
+
+const GIT_FAILURE_MESSAGE =
+	'Could not complete the Git operation. If it keeps failing, check the n8n server logs.';
+
+type GitFailures = ReadonlyArray<{ cause: string; message: string; lines: RegExp[] }>;
+
+// Each pattern matches a whole line that Git or OpenSSH prints, so `remote:` lines and text
+// inside a URL cannot match. SSH server text has no prefix, so it is not filtered.
+// Checked with Git 2.55, OpenSSH 10.3, and libcurl 8.5, 8.7, 8.14, and 8.21 (wording differs).
+const REMOTE_GIT_FAILURES: GitFailures = [
+	{
+		cause: 'http_authentication',
+		message: 'Git authentication failed. Check the provider credentials.',
+		// Git: HTTP 401 after the credentials were sent
+		lines: [/^fatal: Authentication failed for '.*'$/],
+	},
+	{
+		cause: 'ssh_authentication',
+		message: "SSH authentication failed. Check that the Git host has the provider's public key.",
+		// OpenSSH: the server rejected every offered method
+		lines: [/^(?:\S+@\S+: )?Permission denied \([\w,-]+\)\.$/],
+	},
+	{
+		cause: 'repository_unavailable',
+		message:
+			"The Git repository is unavailable or access was denied. Check the repository URL and the provider's permissions.",
+		// Git: HTTP 404, then HTTP 403 through libcurl
+		lines: [
+			/^fatal: repository '.*' not found$/,
+			/^fatal: unable to access '.*': The requested URL returned error: 403$/,
+		],
+	},
+	{
+		cause: 'host_unreachable',
+		message: 'Could not reach the Git host. Check the repository hostname and network connection.',
+		// libcurl, then OpenSSH: DNS lookup or connection failed, also through a proxy
+		lines: [
+			/^fatal: unable to access '.*': Could not resolve host: \S+(?: \([^()]*\))?$/,
+			/^fatal: unable to access '.*': Failed to connect to \S+(?: port \d+)?(?: over proxy \S+)?(?: after \d+ ms)?: [^:]+$/,
+			/^ssh: Could not resolve hostname \S+: .+$/,
+			/^ssh: connect to host \S+ port \d+: .+$/,
+		],
+	},
+	{
+		cause: 'ssh_host_key',
+		message:
+			"Could not verify the Git host's SSH key. Ask your administrator to check the trusted host key.",
+		// OpenSSH: the host key is not the pinned one
+		lines: [/^Host key verification failed\.$/],
+	},
+	{
+		cause: 'certificate_untrusted',
+		message:
+			"Could not verify the Git host's certificate. If the Git host uses a private certificate authority, add its certificate to /opt/custom-certificates or set GIT_SSL_CAINFO on the n8n server.",
+		// libcurl with LibreSSL or OpenSSL, then GnuTLS: the issuer is not trusted
+		lines: [
+			/^fatal: unable to access '.*': SSL certificate (?:problem|OpenSSL verify result): (?:unable to get local issuer certificate|self[- ]signed certificate(?: in certificate chain)?)(?: \(\d+\))?$/,
+			/^fatal: unable to access '.*': server verification failed: certificate signer not trusted\. \(CAfile: .+\)$/,
+		],
+	},
+	{
+		cause: 'certificate_unverified',
+		message:
+			"Could not verify the Git host's certificate. Check that it is valid and has not expired. If the Git host uses a private certificate authority, add its certificate to /opt/custom-certificates or set GIT_SSL_CAINFO on the n8n server.",
+		// libcurl 8.5 with GnuTLS prints this for an untrusted and for an expired certificate
+		lines: [/^fatal: unable to access '.*': server certificate verification failed\. CAfile: .+$/],
+	},
+	{
+		cause: 'certificate_expired',
+		message:
+			"The Git host's certificate has expired. Ask the Git host's administrator to renew it.",
+		lines: [
+			/^fatal: unable to access '.*': SSL certificate (?:problem|OpenSSL verify result): certificate has expired(?: \(\d+\))?$/,
+			/^fatal: unable to access '.*': server verification failed: certificate has expired\. \(CAfile: .+\)$/,
+		],
+	},
+	{
+		cause: 'certificate_hostname',
+		message:
+			"The Git host's certificate does not match the hostname in the repository URL. Check the repository URL.",
+		lines: [
+			/^fatal: unable to access '.*': SSL: no alternative certificate subject name matches target (?:host ?name|ipv4 address) '[^']*'$/,
+			/^fatal: unable to access '.*': SSL: certificate subject name \(.+\) does not match target host ?name '[^']*'$/,
+			// libcurl 8.7 and 8.21, for a certificate without alternative names
+			/^fatal: unable to access '.*': SSL: certificate subject name '[^']*' does not match target host ?name '[^']*'$/,
+		],
+	},
+	{
+		cause: 'tls_handshake',
+		message:
+			'Could not open a secure connection to the Git host. Check the protocol (http or https) and port in the repository URL, and any proxy between n8n and the Git host.',
+		// libcurl: the TLS handshake failed, for example https on a plain http port
+		lines: [
+			/^fatal: unable to access '.*': TLS connect error: .+$/,
+			/^fatal: unable to access '.*': (?:GnuTLS, handshake failed|gnutls_handshake\(\) failed): .+$/,
+			/^fatal: unable to access '.*': LibreSSL\/[\d.]+: error:[\dA-F]+:SSL routines:.+$/,
+		],
+	},
+	{
+		cause: 'server_error',
+		message:
+			'The Git host returned a server error. Try again later. If it keeps failing, check that the Git host is available.',
+		lines: [/^fatal: unable to access '.*': The requested URL returned error: 5\d\d$/],
+	},
+	{
+		cause: 'proxy_authentication',
+		message:
+			'The proxy server asked for authentication. Check the user name and password in the proxy URL of the n8n server.',
+		lines: [/^fatal: unable to access '.*': CONNECT tunnel failed, response 407$/],
+	},
+	{
+		cause: 'proxy_refused',
+		message:
+			'The proxy server refused the connection to the Git host. Ask your network administrator to allow the Git host.',
+		lines: [/^fatal: unable to access '.*': CONNECT tunnel failed, response 403$/],
+	},
+	{
+		cause: 'push_rejected',
+		message:
+			'The Git host rejected the push. Check the branch protection and push rules of the branch on the Git host.',
+		// simple-git pushes with --porcelain. A server hook declined it, for example branch protection.
+		lines: [/^!\t\S+:\S+\t\[remote rejected\] \((?:pre-receive|protected branch) hook declined\)$/],
+	},
+	{
+		cause: 'branch_behind',
+		message:
+			'The branch on the Git host has changes that n8n does not have yet. Try again to include them.',
+		lines: [/^!\t\S+:\S+\t\[rejected\] \((?:fetch first|non-fast-forward)\)$/],
+	},
+];
+
+/** Returns a failure only for one clear cause. Several causes mean the evidence is unclear. */
+function explainGitFailure(output: string, failures: GitFailures) {
+	const lines = output.split(/\r?\n|\r/);
+	const matches = failures.filter((failure) =>
+		lines.some((line) => failure.lines.some((pattern) => pattern.test(line))),
+	);
+	return matches.length === 1 ? matches[0] : undefined;
+}
+
+const HTTP_STATUS =
+	/^fatal: unable to access '[^'\n]*': The requested URL returned error: (\d{3})$/m;
+
+/** Only the status number, because other text in Git's output can come from the Git host. */
+function findHttpStatus(output: string): number | undefined {
+	const status = HTTP_STATUS.exec(output)?.[1];
+	return status ? Number(status) : undefined;
+}
+
+const REMOTE_GIT_COMMANDS = new Set(['clone', 'fetch', 'push', 'pull', 'ls-remote']);
+
+/** The subcommand decides remote or local. The message is read only to pick fixed text. */
+function isRemoteGitError(error: unknown): error is GitError {
+	if (!(error instanceof GitError)) return false;
+	const commands = error.task?.commands ?? [];
+	for (let index = 0; index < commands.length; index++) {
+		// `-c key=value` passes config before the subcommand.
+		if (commands[index] === '-c') {
+			index++;
+			continue;
+		}
+		if (commands[index].startsWith('-')) continue;
+		return REMOTE_GIT_COMMANDS.has(commands[index]);
+	}
+	return false;
+}
+
+/**
+ * Git's own line for a lock file that already exists, for example
+ * `error: cannot lock ref '<ref>': Unable to create '<path>.lock': File exists.`
+ * Lines from the remote start with `remote:`, so they cannot match.
+ */
+const LOCK_FILE_EXISTS =
+	/^(?:error|fatal): (?:cannot lock ref '[^'\n]*': )?Unable to create '([^'\n]+\.lock)': File exists\.$/m;
+
+// n8n removes a lock file when it is older than STALE_GIT_LOCK_AGE_MS.
+const CHECKOUT_LOCKED = {
+	cause: 'checkout_locked',
+	message: 'A Git lock file blocks the n8n checkout. Try again in a few minutes.',
+};
+
+// Git says this for a failed read and for a failed write.
+const CHECKOUT_PERMISSION_DENIED = {
+	cause: 'checkout_permission_denied',
+	message:
+		"n8n can't read or write its Git checkout. Check that the n8n process can read and write the n8n user folder.",
+};
+
+const DISK_FULL = {
+	cause: 'disk_full',
+	message: 'The n8n server is out of disk space. Free up disk space and try again.',
+};
+
+// Failures of a local Git command. Only the n8n server prints these.
+const LOCAL_GIT_FAILURES: GitFailures = [
+	{ ...CHECKOUT_LOCKED, lines: [LOCK_FILE_EXISTS] },
+	{ ...CHECKOUT_PERMISSION_DENIED, lines: [/^(?:fatal|error): .+: Permission denied$/] },
+	{ ...DISK_FULL, lines: [/^fatal: .+: No space left on device$/] },
+];
+
+// Over SSH, Git relays Git host errors without a prefix, so remote commands get client-only lines.
+const CLIENT_GIT_FAILURES: GitFailures = [
+	{ ...CHECKOUT_LOCKED, lines: [LOCK_FILE_EXISTS] },
+	{
+		...CHECKOUT_PERMISSION_DENIED,
+		lines: [
+			/^fatal: could not create work tree dir '[^']*': Permission denied$/,
+			/^error: cannot open '[^']*FETCH_HEAD': Permission denied$/,
+		],
+	},
+	{ ...DISK_FULL, lines: [/^fatal: write error: No space left on device$/] },
+];
+
+/**
+ * The lock files that can exist, as paths inside `gitDir`. Ref names can contain `/`, so a
+ * ref lock file can sit in a subfolder of `refs`. A missing `.git` gives only files that do
+ * not exist.
+ */
+async function listLockFiles(gitDir: string): Promise<string[]> {
+	const refEntries = await readdir(path.join(gitDir, 'refs'), {
+		recursive: true,
+		withFileTypes: true,
+	}).catch((error: unknown): Dirent[] => {
+		if (isMissing(error)) return [];
+		throw error;
+	});
+	const refLockFiles = refEntries
+		.filter((entry) => entry.isFile() && entry.name.endsWith('.lock'))
+		.map((entry) => path.relative(gitDir, path.join(entry.parentPath, entry.name)));
+	return [...TOP_LEVEL_LOCK_FILES, ...refLockFiles];
+}
+
+/** Returns whether it removed the file. A missing file is not an error. */
+async function removeIfStale(lockFile: string): Promise<boolean> {
+	try {
+		const { mtimeMs } = await stat(lockFile);
+		if (Date.now() - mtimeMs < STALE_GIT_LOCK_AGE_MS) return false;
+		await unlink(lockFile);
+		return true;
+	} catch (error) {
+		if (isMissing(error)) return false;
+		throw error;
 	}
 }
 

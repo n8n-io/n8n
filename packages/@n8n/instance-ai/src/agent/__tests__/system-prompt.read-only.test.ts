@@ -7,11 +7,29 @@ describe('getSystemPrompt — read-only instance', () => {
 	});
 
 	it.each([undefined, false, true])(
-		'only mentions the skills hub when skill management is enabled: %s',
+		'blocks skill changes when skill management is enabled: %s',
 		(skillManagementEnabled) => {
 			const prompt = getSystemPrompt({ branchReadOnly: true, skillManagementEnabled });
-			if (skillManagementEnabled) expect(prompt).toContain('skills in the skills hub');
-			else expect(prompt).not.toContain('skills hub');
+			const [blocked, available] = prompt
+				.slice(prompt.indexOf('## Read-Only Instance'))
+				.split('The following operations remain available:');
+			if (skillManagementEnabled)
+				expect(blocked).toContain('Creating, editing, and deleting skills');
+			else expect(prompt).not.toContain('deleting skills');
+			expect(available).not.toContain('deleting skills');
+		},
+	);
+
+	it.each([undefined, false, true])(
+		'only mentions custom MCP server changes when the tool is wired: %s',
+		(customMcpServersEnabled) => {
+			const prompt = getSystemPrompt({ branchReadOnly: true, customMcpServersEnabled });
+			const available = prompt.split('The following operations remain available:')[1];
+			if (customMcpServersEnabled)
+				expect(available).toContain(
+					'Creating, editing, and deleting custom MCP servers and their tools',
+				);
+			else expect(prompt).not.toContain('custom MCP servers');
 		},
 	);
 

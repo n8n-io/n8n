@@ -6,10 +6,12 @@ import {
 	type AgentProviderModelsResponse,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
+import { OutboundHttp } from '@n8n/backend-network';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
 
 import { isModelDiscoveryProvider } from '@n8n/ai-utilities/model-discovery';
+import { createAiProxyFetch } from '@/utils/ai-proxy-fetch';
 
 import {
 	BuilderModelLiveLookupService,
@@ -55,6 +57,7 @@ export class AgentModelCatalogService {
 		private readonly logger: Logger,
 		private readonly builderModelLiveLookupService: BuilderModelLiveLookupService,
 		private readonly agentDefaultModelResolverService: AgentDefaultModelResolverService,
+		private readonly outboundHttp: OutboundHttp,
 	) {}
 
 	/** Returns the provider's models according to the live lookup's catalog policy. */
@@ -115,6 +118,7 @@ export class AgentModelCatalogService {
 	}
 
 	private async unverifiedCatalog(provider: string): Promise<AgentProviderModelsResponse> {
+		if (provider === 'ollama') return { provider, verified: false, models: [] };
 		const models = await this.getCatalogModels(provider);
 		return { provider, verified: false, models: Object.values(models) };
 	}
@@ -130,6 +134,7 @@ export class AgentModelCatalogService {
 		if (error !== undefined) this.logLiveLookupFailure(provider, error);
 		// Managed and custom endpoint lists are authoritative. Do not use a static fallback.
 		if (
+			provider === 'ollama' ||
 			policy === 'managed' ||
 			policy === 'endpoint-only' ||
 			credentialId === AI_GATEWAY_MANAGED_TAG
@@ -166,7 +171,8 @@ export class AgentModelCatalogService {
 				models: lookup.models.map((live) => ({
 					id: live.value,
 					name: live.name || live.value,
-					toolCall: true,
+					...live.metadata,
+					toolCall: live.metadata?.toolCall ?? provider !== 'ollama',
 				})),
 			});
 		}
@@ -255,7 +261,7 @@ export class AgentModelCatalogService {
 	private async getCatalogModels(provider: string): Promise<Record<string, AgentCatalogModel>> {
 		try {
 			const { fetchProviderCatalog } = await import('@n8n/agents');
-			const catalog = await fetchProviderCatalog();
+			const catalog = await fetchProviderCatalog({ fetch: createAiProxyFetch(this.outboundHttp) });
 			return catalog[provider]?.models ?? {};
 		} catch (error) {
 			this.logger.warn('Model catalog fetch failed', {

@@ -16,6 +16,7 @@ type ExecutionTranscript = Pick<
 	| 'error'
 	| 'createdAt'
 	| 'inputMessages'
+	| 'stopReport'
 >;
 
 type ToolCallTimelineEvent = Extract<TimelineEvent, { type: 'tool-call' }>;
@@ -60,6 +61,7 @@ function mergeTerminalToolCallPart(
 		startTime: previous.startTime ?? terminal.startTime,
 		endTime: terminal.endTime ?? previous.endTime,
 		canceled: terminal.canceled ?? previous.canceled,
+		simulation: terminal.simulation ?? previous.simulation,
 	};
 }
 
@@ -94,6 +96,7 @@ function timelineToolCallToPart(event: ToolCallTimelineEvent): AgentPersistedMes
 		...(event.startTime > 0 ? { startTime: event.startTime } : {}),
 		...(event.endTime > 0 ? { endTime: event.endTime } : {}),
 		...(event.childTrace ? { childTrace: event.childTrace } : {}),
+		...(event.simulation ? { simulation: event.simulation } : {}),
 	};
 
 	if (state === undefined) return base;
@@ -247,11 +250,19 @@ function executionSegmentToMessagesDto(execution: ExecutionTranscript): AgentPer
 		!isFatalSessionOutcomeError(execution.error, execution.timeline)
 			? execution.error
 			: undefined;
-	if (backgroundJobSignal || assistantContent.length > 0 || executionError !== undefined) {
+
+	if (
+		execution.stopReport ||
+		backgroundJobSignal ||
+		assistantContent.length > 0 ||
+		executionError !== undefined ||
+		execution.status === 'cancelled'
+	) {
 		messages.push({
 			id: `${execution.id}:assistant`,
 			role: 'assistant',
 			content: assistantContent,
+			...(execution.stopReport ? { stopReport: true } : {}),
 			...(backgroundJobSignal ? { backgroundTaskSignal: backgroundJobSignal } : {}),
 			executionId: execution.id,
 			...(execution.status ? { executionStatus: execution.status } : {}),
@@ -304,8 +315,10 @@ export function executionsToMessagesDto(
 
 	return messages.filter(
 		(message) =>
+			message.stopReport ||
 			message.backgroundTaskSignal ||
 			message.content.length > 0 ||
-			message.executionError !== undefined,
+			message.executionError !== undefined ||
+			message.executionStatus === 'cancelled',
 	);
 }

@@ -18,7 +18,7 @@
 
 import '@testing-library/jest-dom/vitest';
 import { configure } from '@testing-library/vue';
-import { beforeAll, vi } from 'vitest';
+import { afterEach, beforeAll, vi } from 'vitest';
 
 // Avoid tests failing because of difference between local and GitHub actions timezone
 process.env.TZ = 'UTC';
@@ -458,4 +458,12 @@ process.on('unhandledRejection', (reason) => {
 		return;
 	}
 	throw reason;
+});
+
+// DEVP-1912: `@vue/devtools-api` pushes `{ pluginDescriptor: { app }, setupFn, proxy }`
+// onto `window.__VUE_DEVTOOLS_PLUGINS__` whenever `vue-i18n` or `pinia` installs without
+// a devtools hook, and never removes entries on unmount. Each entry retains the unmounted
+// Vue app and its DOM subtree for the rest of the worker's life. Clear it after each test.
+afterEach(() => {
+	delete (globalThis as Record<string, unknown>).__VUE_DEVTOOLS_PLUGINS__;
 });

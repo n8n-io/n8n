@@ -13,10 +13,9 @@ import {
 	N8nFormInput,
 	N8nIcon,
 	N8nInputLabel,
-	N8nOption,
-	N8nSelect,
 	N8nText,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import type { IconOrEmoji } from '@n8n/design-system';
 import { useUsersStore } from '@n8n/stores/users.store';
 import type { Rule, RuleGroup } from '@/Interface';
@@ -93,12 +92,15 @@ function initialScopeValue() {
 
 const initialScope = ref(initialScopeValue());
 
+const expectedUpdatedAt = ref(preference.value?.updatedAt);
+
 const form = reactive({
 	content: preference.value?.content ?? '',
 	scope: initialScope.value,
 });
 
 function resetForm() {
+	expectedUpdatedAt.value = preference.value?.updatedAt;
 	initialScope.value = initialScopeValue();
 	form.content = preference.value?.content ?? props.example?.content ?? '';
 	form.scope = initialScope.value;
@@ -263,7 +265,10 @@ async function handleSubmit() {
 				...(props.example ? { example_id: props.example.id } : {}),
 			});
 		} else if (preference.value) {
-			await contextStore.updatePreference(preference.value.id, payload);
+			await contextStore.updatePreference(preference.value.id, {
+				...payload,
+				expectedUpdatedAt: expectedUpdatedAt.value,
+			});
 			telemetry.track(TELEMETRY_EVENT.CONTEXT.USER_UPDATED_PREFERENCE, {
 				scope_type: scope,
 				text_length: content.length,
@@ -315,7 +320,7 @@ watch(
 				? i18n.baseText('experiments.preferencesEmptyState.examples.modalDescription')
 				: undefined
 		"
-		size="medium"
+		size="xlarge"
 		:disable-outside-pointer-events="true"
 		data-test-id="preference-modal"
 		@update:open="emit('update:open', $event)"
@@ -329,7 +334,7 @@ watch(
 				required
 				:label="i18n.baseText('settings.context.preferences.modal.text.label')"
 				:placeholder="i18n.baseText('settings.context.preferences.modal.text.placeholder')"
-				:autosize="{ minRows: 3, maxRows: 8 }"
+				:autosize="{ minRows: 6, maxRows: 16 }"
 				:maxlength="PREFERENCE_TEXT_MAX_LENGTH"
 				:validate-on-blur="false"
 				:validation-rules="contentValidationRules"

@@ -1,4 +1,4 @@
-import { ref, reactive, computed, watch, onScopeDispose, type Ref } from 'vue';
+import { ref, reactive, computed, watch, onScopeDispose, shallowRef, toRaw, type Ref } from 'vue';
 import { useDocumentVisibility } from '@vueuse/core';
 import { usePushConnectionStore } from '@/app/stores/pushConnection.store';
 import { TIME } from '@/app/constants/durations';
@@ -7,17 +7,21 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { isRecord } from '@n8n/utils/is-record';
 import type {
 	AgentBuilderOpenSuspension,
+	AgentChatMessagesResponse,
+	AgentChatMode,
 	AgentChatQueueItem,
 	AgentPersistedMessageDto,
 	AgentSseEvent,
 	AgentTokenUsage,
 	CancellationResumeData,
+	GuardrailRouteFailureReason,
 } from '@n8n/api-types';
 import {
 	AGENT_CHAT_ERROR_CODES,
 	applyForwardedChildChunk,
 	APPROVAL_TOOL_NAME,
 	emptyChildTrace,
+	toolCallSimulationSchema,
 } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
 import { convertFileToBinaryData, resolveFileMimeType } from '@/app/utils/fileUtils';
@@ -39,6 +43,7 @@ import {
 import {
 	applyOpenSuspensions,
 	convertDbMessages,
+	createStoppedMessage,
 	findOpenInteractive,
 	findTailOpenInteractive,
 	findTailSteerableInteractive,
@@ -55,6 +60,11 @@ import type { ChatMessage, ThinkingSegment, ToolCall } from '@/features/ai/share
 import { CHAT_MESSAGE_ROLE, CHAT_MESSAGE_STATUS, TOOL_CALL_STATE } from '../constants';
 import { summariseToolCall } from '@/features/ai/shared/agentsChat/interactiveSummary';
 import { isPolicyRefusedToolOutput } from '@/features/ai/shared/agentsChat/toolPolicyRefusal';
+import {
+	readStreamedToolCatalogTarget,
+	resolveToolCatalogCall,
+} from '@/features/ai/shared/agentsChat/toolCatalogCall';
+import { addReplyAttachments } from '@/features/ai/shared/agentsChat/replyFiles';
 import { isBudgetStopCode, type BudgetNoticeCode } from '../utils/budget-config';
 import { isFailedDelegateOutput } from '../utils/delegate-tool';
 import { useAgentExecutionUpdates } from './useAgentExecutionUpdates';
@@ -83,19 +93,36 @@ export interface UseAgentChatStreamParams {
 	newSession?: Ref<boolean>;
 	/**
 	 * `'chat'` (default) talks to the builder's draft/test chat; `'n8n-chat'`
-	 * talks to the published n8n Chat channel. See `capabilities` for the
-	 * differences between channels.
+	 * talks to the published n8n Chat channel; `'system'` talks to a system
+	 * agent, such as the n8n Assistant. See `capabilities` for the differences
+	 * between channels.
 	 */
 	channel?: Ref<AgentChatChannel>;
+	/**
+	 * Preview chat execution mode when safe testing is enabled (`'test'` runs
+	 * simulated; `'live'` runs against real services). Omitted when safe testing
+	 * is disabled so the request body stays unchanged.
+	 */
+	chatMode?: Ref<AgentChatMode | undefined>;
 	onHistoryLoaded?: (count: number) => void;
 	onSessionCreated?: (sessionId: string) => void;
 	onUsageUpdated?: (update: AgentUsageUpdate) => void;
 	/** The agent is no longer available in n8n Chat (unpublished before send, or mid-run/resume). */
 	onAgentUnavailable?: () => void;
-	/** Builder preview shows the budget stop and alert cards. Other chats ignore them. */
+	/**
+	 * Builder preview shows the budget stop and alert cards, and the callout of a
+	 * guardrail review that did not reach a reviewer. Other chats ignore them.
+	 */
 	budgetCards?: boolean;
 	/** Card types of the chat host. The stream maps suspended tool calls with them. */
 	interactionExtensions?: readonly AgentsChatInteractionExtension[];
+	/** Called with each event of the chat stream, as received. */
+	onStreamEvent?: (event: AgentSseEvent) => void;
+	/**
+	 * The `references` of a sent message, from the client context that it sends.
+	 * The history gives the same references after a reload.
+	 */
+	messageReferences?: (clientContext: Record<string, unknown> | undefined) => unknown[];
 }
 
 type ResumePayload =
@@ -112,6 +139,8 @@ type ResumePayload =
 	  };
 
 const STOP_ACCEPTANCE_TIMEOUT_MS = 30 * TIME.SECOND;
+/** Turns in one page of a thread's history. */
+const HISTORY_PAGE_SIZE = 20;
 const MAX_WAITING_STREAMS = 2;
 const MAX_START_VALIDATION_ATTEMPTS = 3;
 
@@ -136,9 +165,9 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 	 * that fallback.
 	 */
 	const capabilities = computed(() => ({
-		previewHistory: channel.value !== 'n8n-chat',
-		/** n8n Chat has no session detail view to link a background job's trace to. */
-		traceLinks: channel.value !== 'n8n-chat',
+		previewHistory: channel.value === 'chat',
+		/** Only the builder chat has a session detail view to link a background job's trace to. */
+		traceLinks: channel.value === 'chat',
 	}));
 
 	const messages = ref<ChatMessage[]>([]);
@@ -149,6 +178,14 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 	const steeringQueueIds = ref(new Set<string>());
 	const isReorderingQueue = ref(false);
 	const consumedQueueIds = new Set<string>();
+	/**
+	 * The first send of a new session shows its message before the run starts, so the
+	 * chat does not flash empty. The run takes the message over, or the send removes it.
+	 */
+	const earlySend = shallowRef<{ message: ChatMessage; queueId?: string }>();
+	// A list rebuilt with `map` or `filter` holds proxies, which `indexOf` does not match.
+	const indexOfMessage = (message: ChatMessage) =>
+		messages.value.findIndex((item) => toRaw(item) === toRaw(message));
 	const steerableExecutionId = ref<string | null>(null);
 	const streams = new Map<AbortController, StreamSession>();
 	/**
@@ -185,6 +222,13 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 	const streamSettlements = new WeakMap<AbortController, Promise<void>>();
 	const historyLoaded = ref(false);
 	const isLoadingHistory = ref(false);
+	/** Cursor of the next older page of the thread. `null` when no older turns exist. */
+	const olderMessagesCursor = ref<string | null>(null);
+	/** Whether `messages` starts with turns from older pages, which a refresh must keep. */
+	let hasLoadedOlderPages = false;
+	/** Stops a second load of the same page while one runs. */
+	let isLoadingOlderMessages = false;
+	const hasOlderMessages = computed(() => olderMessagesCursor.value !== null);
 	const pushStore = usePushConnectionStore();
 	const visibility = useDocumentVisibility();
 	let disposed = false;
@@ -210,6 +254,11 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 		acknowledgedSessionId = sessionId;
 		params.onSessionCreated?.(sessionId);
 	}
+	/** The server creates a client-minted session with its first message. Before that, any read gets a 404. */
+	function isUncreatedNewSession(): boolean {
+		const sessionId = params.continueSessionId?.value;
+		return params.newSession?.value === true && !!sessionId && sessionId !== acknowledgedSessionId;
+	}
 	/**
 	 * Set when the backend rejects the stream because the agent itself is
 	 * misconfigured (missing instructions / model / credential). Cleared when the
@@ -226,7 +275,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 	const dismissedWarningKeys = new Set<string>();
 
 	const messagingState = computed<'idle' | 'waitingFirstChunk' | 'receiving'>(() => {
-		if (!isStreaming.value) return 'idle';
+		if (!isStreaming.value && !earlySend.value) return 'idle';
 		const lastMsg = messages.value[messages.value.length - 1];
 		if (!lastMsg || lastMsg.role === CHAT_MESSAGE_ROLE.USER) return 'waitingFirstChunk';
 		return 'receiving';
@@ -250,6 +299,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			let dbMessages: AgentPersistedMessageDto[];
 			let openSuspensions: AgentBuilderOpenSuspension[] = [];
 			let runningExecutionId: string | null | undefined;
+			let nextCursor: string | null = null;
 			if (continueId) {
 				const envelope = await getChatMessages(
 					rootStore.restApiContext,
@@ -257,10 +307,12 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 					params.agentId.value,
 					continueId,
 					channel.value,
+					{ limit: HISTORY_PAGE_SIZE },
 				);
 				dbMessages = envelope.messages;
 				openSuspensions = envelope.openSuspensions;
 				runningExecutionId = envelope.activeExecutionId;
+				nextCursor = envelope.nextCursor ?? null;
 			} else if (!capabilities.value.previewHistory) {
 				// A fresh n8n Chat has no default thread to fall back to (unlike the
 				// builder's single test chat) — nothing to load until the first
@@ -282,13 +334,29 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			retryCount = 0;
 			clearTimeout(retryTimer);
 			if (!isStreamOpen.value && streamAtStart === streamVersion) {
-				messages.value = restoreBudgetNotices(
-					applyOpenSuspensions(
-						convertDbMessages(dbMessages, extensions),
-						openSuspensions,
-						extensions,
+				const history = restoreBudgetNotices(
+					restoreGuardrailNotices(
+						applyOpenSuspensions(
+							convertDbMessages(dbMessages, extensions),
+							openSuspensions,
+							extensions,
+						),
 					),
 				);
+				// A new session's history holds its first message only after its run starts.
+				const early = earlySend.value?.message;
+				const hasRun = history.some((message) => message.role === CHAT_MESSAGE_ROLE.USER);
+				const newestPage = early && !hasRun ? [...history, early] : history;
+				const olderTurns = hasLoadedOlderPages ? turnsBefore(newestPage) : undefined;
+				if (olderTurns) {
+					// Keep the older pages that the user loaded. Their cursor stays valid.
+					messages.value = [...olderTurns, ...newestPage];
+				} else {
+					messages.value = newestPage;
+					olderMessagesCursor.value = nextCursor;
+					hasLoadedOlderPages = false;
+				}
+				if (hasRun) earlySend.value = undefined;
 				isRecovering.value = false;
 				if (runningExecutionId !== undefined) activeExecutionId.value = runningExecutionId;
 				if (isCancelling.value) reconcileStop();
@@ -313,6 +381,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 					streamAtStart === streamVersion
 				) {
 					messages.value = [];
+					resetOlderMessages();
 				}
 				return clearOnNotFound;
 			} else if (!silent) {
@@ -327,8 +396,102 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 		}
 	}
 
+	/**
+	 * The loaded messages of the turns before `newestPage`. `undefined` when the
+	 * loaded messages and the page have no turn in common, so that a gap could
+	 * exist between them.
+	 */
+	function turnsBefore(newestPage: ChatMessage[]): ChatMessage[] | undefined {
+		const pageExecutionIds = new Set(newestPage.map((message) => message.executionId));
+		const firstShared = messages.value.findIndex(
+			(message) => message.executionId !== undefined && pageExecutionIds.has(message.executionId),
+		);
+		return firstShared === -1 ? undefined : messages.value.slice(0, firstShared);
+	}
+
+	/**
+	 * The chat messages of a response that holds older turns. Open suspensions
+	 * belong to the newest turn, so these turns settle their tool calls.
+	 */
+	function toOlderMessages(envelope: AgentChatMessagesResponse): ChatMessage[] {
+		return applyOpenSuspensions(convertDbMessages(envelope.messages, extensions), [], extensions);
+	}
+
+	function resetOlderMessages(): void {
+		olderMessagesCursor.value = null;
+		hasLoadedOlderPages = false;
+		isLoadingOlderMessages = false;
+	}
+
+	/**
+	 * Load the next older page of the thread and add it before the loaded
+	 * messages. Rejects when the request fails, so the caller can offer a retry.
+	 */
+	async function loadOlderMessages(): Promise<void> {
+		const cursor = olderMessagesCursor.value;
+		const threadId = params.continueSessionId?.value ?? acceptedSessionId.value;
+		if (cursor === null || !threadId || disposed || isLoadingOlderMessages) return;
+		const target = targetKey();
+		// A refresh that drops the older pages, or a new target, makes this page stale.
+		const isCurrent = () =>
+			!disposed && target === targetKey() && olderMessagesCursor.value === cursor;
+		isLoadingOlderMessages = true;
+		try {
+			const envelope = await getChatMessages(
+				rootStore.restApiContext,
+				params.projectId.value,
+				params.agentId.value,
+				threadId,
+				channel.value,
+				{ limit: HISTORY_PAGE_SIZE, cursor },
+			);
+			if (!isCurrent()) return;
+			const loadedIds = new Set(messages.value.map((message) => message.id));
+			const older = toOlderMessages(envelope).filter((message) => !loadedIds.has(message.id));
+			// Hosts with sync watchers, such as the Assistant preview, skip turns that load as
+			// history. Mark the older turns as history only while they are added.
+			const wasLoadingHistory = isLoadingHistory.value;
+			isLoadingHistory.value = true;
+			messages.value = [...older, ...messages.value];
+			isLoadingHistory.value = wasLoadingHistory;
+			olderMessagesCursor.value = envelope.nextCursor ?? null;
+			hasLoadedOlderPages = true;
+		} finally {
+			if (target === targetKey()) isLoadingOlderMessages = false;
+		}
+	}
+
+	/**
+	 * Every message of the thread, also the older turns that are not loaded.
+	 * Fetches the whole thread only when older turns exist. Leaves `messages`
+	 * as it is.
+	 */
+	async function getFullHistory(): Promise<ChatMessage[]> {
+		const threadId = params.continueSessionId?.value ?? acceptedSessionId.value;
+		if (olderMessagesCursor.value === null || !threadId) return messages.value;
+		const envelope = await getChatMessages(
+			rootStore.restApiContext,
+			params.projectId.value,
+			params.agentId.value,
+			threadId,
+			channel.value,
+		);
+		const thread = toOlderMessages(envelope);
+		// The loaded messages can be newer than the response, for example a live reply.
+		const loadedExecutionIds = new Set(messages.value.map((message) => message.executionId));
+		const firstLoaded = thread.findIndex(
+			(message) => message.executionId !== undefined && loadedExecutionIds.has(message.executionId),
+		);
+		return firstLoaded === -1 ? thread : [...thread.slice(0, firstLoaded), ...messages.value];
+	}
+
 	async function loadHistory(): Promise<void> {
 		if (historyLoaded.value) return;
+		if (isUncreatedNewSession()) {
+			historyLoaded.value = true;
+			params.onHistoryLoaded?.(0);
+			return;
+		}
 		isLoadingHistory.value = true;
 		isRecovering.value = true;
 		const queue = refreshQueue();
@@ -382,13 +545,14 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				channel.value,
 			);
 			if (!disposed && target === targetKey() && version === queueVersion) {
-				queuedMessages.value = result.items.filter((item) => !consumedQueueIds.has(item.id));
+				queuedMessages.value = result.items.filter(
+					(item) => !consumedQueueIds.has(item.id) && item.id !== earlySend.value?.queueId,
+				);
 				steerableExecutionId.value = result.steerableExecutionId ?? null;
 			}
-		} catch (error) {
-			if (!disposed && target === targetKey() && version === queueVersion) {
-				showError(error, locale.baseText('agents.chat.queue.loadError'));
-			}
+		} catch {
+			// Background refresh: keep the last known queue. The next push event or reconnect
+			// retries, and a toast on every failed poll floods the UI while n8n is unreachable.
 		}
 	}
 
@@ -543,6 +707,11 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 	function refresh() {
 		retryCount = 0;
 		clearTimeout(retryTimer);
+		// Push updates still refresh: they prove that the session exists.
+		if (isUncreatedNewSession()) {
+			isRecovering.value = false;
+			return;
+		}
 		refreshHistoryFromPush();
 	}
 	watch(
@@ -564,6 +733,8 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 	watch(targetKey, () => {
 		detachStream();
 		messages.value = [];
+		resetOlderMessages();
+		earlySend.value = undefined;
 		queuedMessages.value = [];
 		removingQueueIds.value.clear();
 		steeringQueueIds.value.clear();
@@ -596,6 +767,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				params.agentId.value,
 			);
 			messages.value = [];
+			resetOlderMessages();
 		} catch (error) {
 			showError(error, locale.baseText('agents.chat.clearHistory.error'));
 		}
@@ -606,6 +778,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 	// -------------------------------------------------------------------------
 
 	interface StreamSession {
+		stopReport?: boolean;
 		target: string;
 		controller: AbortController;
 		queueId?: string;
@@ -614,6 +787,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 		sessionId?: string;
 		usageComplete?: boolean;
 		needsStartValidation?: boolean;
+		silentBeforeStart?: boolean;
 		busy?: boolean;
 		/** Gets the queue item id when the message was queued rather than started. */
 		onAccepted?: (queueId?: string) => void;
@@ -636,6 +810,8 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 		minted: Set<ChatMessage>;
 		reasoningStartedAt: Map<string, number>;
 		openReasoning: Map<string, ThinkingSegment>;
+		/** The streamed input of each call_tool call, until it names the tool that the call runs. */
+		toolCatalogInputPrefixes: Map<string, string>;
 	}
 
 	/**
@@ -645,6 +821,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 	 */
 	function ensureCurrent(session: StreamSession): ChatMessage {
 		if (session.current) return session.current;
+
 		const msg = reactive<ChatMessage>({
 			id: crypto.randomUUID(),
 			role: 'assistant',
@@ -652,6 +829,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			toolCalls: [],
 			status: CHAT_MESSAGE_STATUS.STREAMING,
 			executionId: session.executionId,
+			...(session.stopReport ? { stopReport: true } : {}),
 		});
 		messages.value.push(msg);
 		session.current = msg;
@@ -669,7 +847,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 
 	function attachBudgetNotice(
 		session: StreamSession,
-		code: 'budget.monthly' | 'budget.session' | 'budget.alert',
+		code: 'budget.monthly' | 'budget.session' | 'budget.alert' | 'budget.credits',
 		agentId?: string,
 	): void {
 		const msg = ensureCurrent(session);
@@ -697,6 +875,67 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			});
 		}
 		forTarget.set(key, entry);
+	}
+
+	/**
+	 * The last assistant message of the running turn: the cursor, or else the
+	 * last assistant message after the most recent user message. Undefined when
+	 * the turn has no assistant message yet.
+	 */
+	function findLastAssistantOfTurn(session: StreamSession): ChatMessage | undefined {
+		if (session.current) return session.current;
+		for (let index = messages.value.length - 1; index >= 0; index--) {
+			const message = messages.value[index];
+			if (message.role === CHAT_MESSAGE_ROLE.USER) return undefined;
+			if (message.role === CHAT_MESSAGE_ROLE.ASSISTANT) return message;
+		}
+		return undefined;
+	}
+
+	function attachGuardrailNotice(
+		session: StreamSession,
+		code: string,
+		reason: GuardrailRouteFailureReason,
+	): void {
+		// The notice arrives while a tool runs, after `finish-step` cleared the cursor.
+		// Minting a bubble here would split the tool run and the final answer.
+		const msg = findLastAssistantOfTurn(session) ?? ensureCurrent(session);
+		const notices = msg.guardrailNotices ?? [];
+		if (notices.some((notice) => notice.code === code && notice.reason === reason)) return;
+		msg.guardrailNotices = [...notices, { id: crypto.randomUUID(), code, reason }];
+	}
+
+	/**
+	 * Review-failed callouts are live-stream only, like budget cards, and a
+	 * history read replaces the transcript. Carry them from the messages being
+	 * replaced onto the persisted message of the same execution. A callout whose
+	 * turn has no persisted assistant message yet is dropped.
+	 */
+	function restoreGuardrailNotices(next: ChatMessage[]): ChatMessage[] {
+		const byExecution = new Map<string, NonNullable<ChatMessage['guardrailNotices']>>();
+		for (const message of messages.value) {
+			if (!message.guardrailNotices?.length || message.executionId === undefined) continue;
+			const merged = byExecution.get(message.executionId) ?? [];
+			for (const notice of message.guardrailNotices) {
+				if (!merged.some((item) => item.code === notice.code && item.reason === notice.reason)) {
+					merged.push(notice);
+				}
+			}
+			byExecution.set(message.executionId, merged);
+		}
+		if (byExecution.size === 0) return next;
+
+		const restored = next.map((message) => ({ ...message }));
+		for (let index = restored.length - 1; index >= 0; index--) {
+			const message = restored[index];
+			if (message.role !== CHAT_MESSAGE_ROLE.ASSISTANT || message.executionId === undefined)
+				continue;
+			const notices = byExecution.get(message.executionId);
+			if (!notices) continue;
+			message.guardrailNotices = notices;
+			byExecution.delete(message.executionId);
+		}
+		return restored;
 	}
 
 	/**
@@ -825,6 +1064,24 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 	 * iterations after the tool-call message has been closed by `finish-step`,
 	 * so we cannot rely on the cursor — only the natural id.
 	 */
+	function nameStreamedToolCatalogCall(
+		session: StreamSession,
+		toolCallId: string,
+		delta: string,
+	): void {
+		const found = findToolCallById(toolCallId);
+		if (!found) return;
+		const prefixes = session.toolCatalogInputPrefixes;
+		const prefix = (prefixes.get(toolCallId) ?? '') + delta;
+		const target = readStreamedToolCatalogTarget(found.tc.tool, prefix);
+		if (target === undefined) {
+			prefixes.set(toolCallId, prefix);
+			return;
+		}
+		prefixes.delete(toolCallId);
+		if (target) found.tc.tool = target;
+	}
+
 	function findToolCallById(toolCallId: string): { msg: ChatMessage; tc: ToolCall } | null {
 		for (let i = messages.value.length - 1; i >= 0; i--) {
 			const m = messages.value[i];
@@ -880,20 +1137,23 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			let changed = false;
 			for (const toolCall of message.toolCalls ?? []) {
 				if (toolCall.runId !== runId && !isToolCallInFlight(toolCall)) continue;
-				toolCall.state = TOOL_CALL_STATE.CANCELLED;
-				toolCall.canceled = true;
+				markToolCallCancelled(message, toolCall);
 				changed = true;
-
-				const interactive = getMessageInteractive(message, toolCall.toolCallId);
-				if (interactive) {
-					upsertMessageInteractive(message, {
-						...interactive,
-						resolvedAt: Date.now(),
-						cancelled: true,
-					});
-				}
 			}
 			if (changed) markMessageSuccessIfSettled(message);
+		}
+	}
+
+	function markToolCallCancelled(message: ChatMessage, toolCall: ToolCall): void {
+		toolCall.state = TOOL_CALL_STATE.CANCELLED;
+		toolCall.canceled = true;
+		const interactive = getMessageInteractive(message, toolCall.toolCallId);
+		if (interactive) {
+			upsertMessageInteractive(message, {
+				...interactive,
+				resolvedAt: Date.now(),
+				cancelled: true,
+			});
 		}
 	}
 
@@ -919,9 +1179,21 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 		return false;
 	}
 
+	function holdsOnlyHostEvents(msg: ChatMessage): boolean {
+		return (
+			!!msg.hostEvents?.length &&
+			!msg.content &&
+			(msg.toolCalls?.length ?? 0) === 0 &&
+			getMessageThinkingSegments(msg).length === 0 &&
+			!msg.budgetNotices?.length &&
+			!msg.guardrailNotices?.length
+		);
+	}
+
 	function dropOrphanMintedBubbles(session: StreamSession): void {
 		for (const msg of session.minted) {
 			if (
+				!msg.stopReport &&
 				!msg.content &&
 				(msg.toolCalls?.length ?? 0) === 0 &&
 				getMessageThinkingSegments(msg).length === 0 &&
@@ -1008,9 +1280,12 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 		// Controller validation failures only emit `error`. Any other event proves
 		// that the backend admitted and persisted this turn.
 		if (event.type !== 'error') acknowledgeSessionCreation();
+
 		switch (event.type) {
 			case 'message-queued':
 				session.queueId = event.queueId;
+				if (session.userMessage && earlySend.value?.message === session.userMessage)
+					earlySend.value.queueId = event.queueId;
 				acceptedSessionId.value = event.sessionId;
 				detachExcessWaitingStreams();
 				session.onAccepted?.(event.queueId);
@@ -1046,18 +1321,23 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				fatalError.value = null;
 				warnings.value = [];
 				if (session.userMessage) {
-					if (
-						!messages.value.some(
-							(message) =>
-								message.role === CHAT_MESSAGE_ROLE.USER &&
-								message.executionId === event.executionId,
-						)
-					) {
-						messages.value.push({
-							...session.userMessage,
-							content: event.message ?? session.userMessage.content,
-							executionId: event.executionId,
-						});
+					const started = messages.value.some(
+						(message) =>
+							message.role === CHAT_MESSAGE_ROLE.USER && message.executionId === event.executionId,
+					);
+					const startedMessage = {
+						...session.userMessage,
+						content: event.message ?? session.userMessage.content,
+						executionId: event.executionId,
+					};
+					// The run takes the place of the message that its send showed early.
+					const isEarly = earlySend.value?.message === session.userMessage;
+					if (isEarly) earlySend.value = undefined;
+					const earlyIndex = isEarly ? indexOfMessage(session.userMessage) : -1;
+					if (earlyIndex >= 0) {
+						messages.value.splice(earlyIndex, 1, ...(started ? [] : [startedMessage]));
+					} else if (!started) {
+						messages.value.push(startedMessage);
 					}
 				}
 				queueVersion++;
@@ -1067,6 +1347,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				session.executionId = event.executionId;
 				session.sessionId = event.sessionId;
 				notifyUsage(session);
+				session.stopReport = event.stopReport;
 				activeExecutionId.value = event.executionId;
 				acceptedSessionId.value = event.sessionId;
 				session.onAccepted?.();
@@ -1077,8 +1358,12 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			case 'finish-step':
 				// LLM iteration boundary — the next text/tool event mints a
 				// fresh ChatMessage. We don't flip status here; `done` is what
-				// finalizes the message at the end of the stream.
-				session.current = undefined;
+				// finalizes the message at the end of the stream. A message with
+				// only host events, such as the turn setup sends before the first
+				// step, takes the next step too, as the history shows it.
+				if (!session.stopReport && !(session.current && holdsOnlyHostEvents(session.current))) {
+					session.current = undefined;
+				}
 				break;
 			case 'text-start':
 			case 'text-end':
@@ -1117,24 +1402,29 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			}
 			case 'tool-input-delta':
 				// Streaming tool input isn't rendered incrementally; the full
-				// input arrives on `tool-call`. No ToolCall state mutation here.
+				// input arrives on `tool-call`. Only a call_tool call reads it, for its tool name.
+				nameStreamedToolCatalogCall(session, event.toolCallId, event.delta);
 				break;
 			case 'tool-call': {
 				// LLM finalized the call. Update input on the existing entry,
 				// or push one if `tool-input-start` was missing.
 				const msg = ensureCurrent(session);
 				msg.toolCalls = msg.toolCalls ?? [];
+				// `tool-input-start` names a tool catalog call `call_tool`. The full input names the real tool.
+				session.toolCatalogInputPrefixes.delete(event.toolCallId);
+				const call = resolveToolCatalogCall(event.toolName, event.input);
 				const existing = msg.toolCalls.find((t) => t.toolCallId === event.toolCallId);
 				if (!existing) {
 					msg.toolCalls.push({
-						tool: event.toolName,
+						tool: call.tool,
 						toolCallId: event.toolCallId,
-						input: event.input,
+						input: call.input,
 						state: TOOL_CALL_STATE.PENDING,
-						displaySummary: summariseToolCall(event.toolName, undefined, event.input),
+						displaySummary: summariseToolCall(call.tool, undefined, call.input),
 					});
 				} else {
-					existing.input = event.input;
+					existing.tool = call.tool;
+					existing.input = call.input;
 					existing.displaySummary = summariseToolCall(
 						existing.tool,
 						existing.output,
@@ -1200,7 +1490,14 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 							? TOOL_CALL_STATE.CANCELLED
 							: TOOL_CALL_STATE.DONE;
 					found.tc.canceled = toolResultEvent.canceled === true;
+					if (event.simulation !== undefined) {
+						const parsedSimulation = toolCallSimulationSchema.safeParse(event.simulation);
+						if (parsedSimulation.success) {
+							found.tc.simulation = parsedSimulation.data;
+						}
+					}
 					found.tc.displaySummary = summariseToolCall(found.tc.tool, event.output, found.tc.input);
+					addReplyAttachments(found.msg, found.tc);
 					const currentInteractive = getMessageInteractive(found.msg, event.toolCallId);
 					const updated = rebuildInteractiveFromHistory(found.tc, extensions);
 					if (updated && currentInteractive?.resolvedAt === undefined) {
@@ -1241,6 +1538,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 					};
 					msg.toolCalls = [...(msg.toolCalls ?? []), tc];
 				}
+				addReplyAttachments(msg, tc);
 				const interactive = rebuildInteractiveFromHistory({ ...tc, output: undefined }, extensions);
 				if (interactive) {
 					interactive.runId = payload.runId;
@@ -1284,6 +1582,17 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				break;
 			case 'finish': {
 				if (event.usage) notifyUsage(session, event.usage);
+				if (event.finishReason === 'cancelled' && session.executionId) {
+					settleOpenReasoning(session);
+					for (const message of session.minted) {
+						for (const toolCall of message.toolCalls ?? []) {
+							if (isToolCallInFlight(toolCall)) markToolCallCancelled(message, toolCall);
+						}
+						markMessageSuccessIfSettled(message);
+					}
+					const notice = createStoppedMessage(session.executionId);
+					if (!messages.value.some(({ id }) => id === notice.id)) messages.value.push(notice);
+				}
 				if (!params.budgetCards || event.finishReason !== 'guardrail') break;
 				const code = event.guardrail?.code;
 				if (code !== undefined && isBudgetStopCode(code)) attachBudgetNotice(session, code);
@@ -1292,6 +1601,12 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			case 'budget-notice': {
 				if (params.budgetCards) {
 					attachBudgetNotice(session, event.code, event.agentId);
+				}
+				break;
+			}
+			case 'guardrail-notice': {
+				if (params.budgetCards) {
+					attachGuardrailNotice(session, event.code, event.reason);
 				}
 				break;
 			}
@@ -1310,6 +1625,13 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			}
 			case 'error': {
 				session.errorEmitted = true;
+
+				if (session.silentBeforeStart && !session.executionId) {
+					session.terminalEventReceived = true;
+
+					break;
+				}
+
 				if (event.errorCode === AGENT_CHAT_ERROR_CODES.turnAlreadyRunning) {
 					session.busy = true;
 					isCancelling.value = false;
@@ -1317,6 +1639,9 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 					isRecovering.value = true;
 					return { done: true };
 				}
+
+				if (session.stopReport && session.minted.size === 0) ensureCurrent(session);
+
 				settleOpenReasoning(session);
 				dropOrphanMintedBubbles(session);
 				markInFlightStateFailed(session);
@@ -1334,6 +1659,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 							content: event.message,
 							toolCalls: [],
 							status: CHAT_MESSAGE_STATUS.ERROR,
+							errorNotice: true,
 						}),
 					);
 				}
@@ -1343,6 +1669,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			}
 			case 'done':
 				notifyUsage(session, undefined, true);
+				if (session.stopReport && session.minted.size === 0) ensureCurrent(session);
 				if (event.executionId === activeExecutionId.value) activeExecutionId.value = null;
 				settleOpenReasoning(session);
 				if (event.executionId) {
@@ -1366,6 +1693,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			default:
 				break;
 		}
+
 		return undefined;
 	}
 
@@ -1398,11 +1726,14 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			!disposed && !session.controller.signal.aborted && session.target === targetKey();
 		for (let attempt = 0; attempt < MAX_START_VALIDATION_ATTEMPTS && isCurrent(); attempt++) {
 			const ownershipAtStart = ownershipVersion;
+			// The running execution is the newest turn, so the newest page is enough.
 			const history = await getChatMessages(
 				rootStore.restApiContext,
 				params.projectId.value,
 				params.agentId.value,
 				event.sessionId,
+				channel.value,
+				{ limit: 1 },
 			).catch(() => undefined);
 			if (!isCurrent()) break;
 			// Timeline updates do not invalidate execution ownership.
@@ -1445,6 +1776,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 					} catch {
 						continue;
 					}
+					params.onStreamEvent?.(event);
 					const result =
 						event.type === 'execution-started' && session.needsStartValidation
 							? await handleDelayedExecutionStart(event, session)
@@ -1483,11 +1815,13 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 		body: Record<string, unknown>,
 		onAccepted?: (queueId?: string) => void,
 		userMessage?: ChatMessage,
+		waitForStart = false,
 	): Promise<{ outcome: StreamOutcome }> {
 		const controller = new AbortController();
 		const session: StreamSession = {
 			controller,
 			userMessage,
+			silentBeforeStart: waitForStart,
 			target: targetKey(),
 			onAccepted,
 			errorEmitted: false,
@@ -1495,13 +1829,16 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			minted: new Set(),
 			reasoningStartedAt: new Map(),
 			openReasoning: new Map(),
+			toolCatalogInputPrefixes: new Map(),
 		};
 		streams.set(controller, session);
-		if (!userMessage) {
+
+		if (!userMessage && !waitForStart) {
 			isStreamOpen.value = true;
 			streamVersion++;
 			abortController.value = controller;
 		}
+
 		let settleStream: (() => void) | undefined;
 		streamSettlements.set(
 			controller,
@@ -1579,6 +1916,20 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 		}
 	}
 
+	async function requestTaskStop(planId: string | null): Promise<void> {
+		const threadId = params.continueSessionId?.value ?? acceptedSessionId.value;
+
+		if (!threadId) throw new Error('Session not found');
+
+		const url = `${agentChatBaseUrl(rootStore.restApiContext, params.projectId.value, params.agentId.value, channel.value)}/${encodeURIComponent(threadId)}/task-cancellation/stream`;
+		await new Promise<void>((resolve, reject) => {
+			void postAndConsume(url, { planId }, () => resolve(), undefined, true).then(({ outcome }) => {
+				if (outcome === 'completed') resolve();
+				else reject(new Error('Could not confirm the stop request'));
+			}, reject);
+		});
+	}
+
 	async function streamChat(
 		message: string,
 		files?: File[],
@@ -1587,7 +1938,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 		clientContext?: Record<string, unknown>,
 	) {
 		const target = targetKey();
-		const url = agentChatBaseUrl(
+		const baseUrl = agentChatBaseUrl(
 			rootStore.restApiContext,
 			params.projectId.value,
 			params.agentId.value,
@@ -1596,10 +1947,19 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 		const body: Record<string, unknown> = { message };
 		const sessionId = params.continueSessionId?.value ?? acceptedSessionId.value;
 		const newSession = params.newSession?.value === true && sessionId !== acknowledgedSessionId;
+		// The backend rejects a `projectId` that differs from an existing thread's project
+		// (e.g. after a move), so send it only when this request creates the session.
+		const url =
+			channel.value === 'system' && (!sessionId || newSession)
+				? `${baseUrl}?projectId=${encodeURIComponent(params.projectId.value)}`
+				: baseUrl;
 		if (sessionId) {
 			body.sessionId = sessionId;
 			body.messageId = userMessage?.id;
 			if (newSession) body.newSession = true;
+		}
+		if (channel.value === 'chat' && params.chatMode?.value) {
+			body.mode = params.chatMode.value;
 		}
 		if (clientContext) body.clientContext = clientContext;
 		if (files?.length) {
@@ -1640,7 +2000,14 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 	 * the resume fails, falling back to the previous card state if history is unavailable.
 	 */
 	async function resume(payload: ResumePayload, onAccepted?: () => void): Promise<'sent' | 'busy'> {
-		if (isStreaming.value || isCancelling.value) return 'busy';
+		// A card shows when its tool suspends, a moment before the server ends the
+		// response of that turn. An answer in that moment waits for the response to end.
+		const controller = abortController.value;
+		const endedTurn =
+			controller && streams.get(controller)?.terminalEventReceived
+				? streamSettlements.get(controller)
+				: undefined;
+		if ((isStreaming.value && !endedTurn) || isCancelling.value) return 'busy';
 
 		const isCancellation = 'cancelled' in payload;
 		const text = isCancellation ? payload.text.trim() : '';
@@ -1712,12 +2079,25 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			});
 		}
 
+		let taken = false;
+		if (endedTurn) {
+			const target = targetKey();
+			await endedTurn;
+			if (disposed || target !== targetKey()) return 'busy';
+			// Another answer or a stop can take the turn during the wait.
+			taken = isStreaming.value || isCancelling.value;
+		}
+
 		const url = `${agentChatBaseUrl(rootStore.restApiContext, params.projectId.value, params.agentId.value, channel.value)}/resume`;
-		const { outcome } = await postAndConsume(
-			url,
-			{ runId: payload.runId, toolCallId: payload.toolCallId, resumeData },
-			onAccepted,
-		);
+		const outcome = taken
+			? 'busy'
+			: (
+					await postAndConsume(
+						url,
+						{ runId: payload.runId, toolCallId: payload.toolCallId, resumeData },
+						onAccepted,
+					)
+				).outcome;
 		let reconciled = false;
 		if (outcome === 'failed' || outcome === 'busy') {
 			reconciled = await refreshHistory();
@@ -1784,6 +2164,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 		isSubmitting.value = true;
 		const submission = ++submissionVersion;
 		const target = targetKey();
+		const references = params.messageReferences?.(clientContext);
 		const userMessage: ChatMessage = {
 			id: crypto.randomUUID(),
 			role: 'user',
@@ -1796,9 +2177,17 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				sizeBytes: file.size,
 				file,
 			})),
+			...(references?.length ? { references } : {}),
 		};
+		// Nothing waits ahead of the first message of a new session, so its run starts
+		// right away. The message shows now, not when the run starts.
+		if (params.newSession?.value === true && messages.value.length === 0) {
+			earlySend.value = { message: userMessage };
+			messages.value.push(userMessage);
+		}
 		return await new Promise<'sent' | 'busy'>((resolve) => {
 			let released = false;
+			let detached = false;
 			const release = (outcome: 'sent' | 'busy' = 'sent') => {
 				if (released) return;
 				released = true;
@@ -1816,13 +2205,27 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				clientContext,
 			)
 				.then(({ outcome }) => {
+					detached = outcome === 'detached';
 					release(outcome === 'busy' ? 'busy' : 'sent');
 				})
 				.catch((error: unknown) => {
 					if (!disposed && target === targetKey())
 						showError(error, locale.baseText('agents.chat.queue.sendError'));
 				})
-				.finally(release);
+				.finally(() => {
+					// A send that did not start a run shows what history and the queue hold.
+					// An accepted message whose stream dropped still runs, so it stays until
+					// history holds it.
+					const early = earlySend.value;
+					if (early?.message === userMessage && !(detached && early.queueId)) {
+						earlySend.value = undefined;
+						const index = indexOfMessage(userMessage);
+						if (index >= 0) messages.value.splice(index, 1);
+						// The queue list hid the accepted message while the chat showed it.
+						if (early.queueId) void refreshQueue();
+					}
+					release();
+				});
 		});
 	}
 
@@ -1951,8 +2354,12 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 		reorderQueuedMessage,
 		isSubmitting,
 		isLoadingHistory,
+		hasOlderMessages,
+		loadOlderMessages,
+		getFullHistory,
 		messages,
 		isStreaming,
+		isStreamAttached: computed(() => isStreamOpen.value),
 		activeExecutionId,
 		isCancelling,
 		messagingState,
@@ -1963,6 +2370,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 		clearHistory,
 		clearBudgetNotices,
 		sendMessage,
+		requestTaskStop,
 		stopGenerating,
 		detachStream,
 		resume,

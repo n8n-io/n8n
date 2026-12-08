@@ -3,7 +3,7 @@
 import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
 import userEvent from '@testing-library/user-event';
-import { waitFor } from '@testing-library/vue';
+import { fireEvent, waitFor } from '@testing-library/vue';
 import AgentSelectorParameterInput, { type Props } from './AgentSelectorParameterInput.vue';
 import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore, type MockedStore } from '@/__tests__/utils';
@@ -124,6 +124,132 @@ describe('AgentSelectorParameterInput', () => {
 		expect(await view.findByText('Agent option')).toBeVisible();
 	});
 
+	it('toggles the list from the chevron and leaves outside dismissal available', async () => {
+		listAgentsPage.mockResolvedValue({
+			count: 1,
+			data: [{ id: 'agent-chevron', name: 'Chevron agent', projectId: 'proj-1' }],
+		});
+
+		const view = renderComponent({ props: makeProps() });
+		await flushPromises();
+
+		const trigger = view.getByRole('button', { name: 'Show options' });
+		const icon = trigger.querySelector('svg');
+		if (!icon) throw new Error('Chevron icon was not rendered');
+
+		// Click the nested SVG to exercise the click-outside exclusion.
+		await userEvent.click(icon);
+
+		expect(trigger).toHaveAttribute('aria-expanded', 'true');
+		expect(await view.findByText('Chevron agent')).toBeVisible();
+
+		// A second chevron click closes the list.
+		const expandedIcon = trigger.querySelector('svg');
+		if (!expandedIcon) throw new Error('Chevron icon was not rendered');
+		await userEvent.click(expandedIcon);
+
+		await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'));
+
+		// Reopen before checking dismissal from outside the control.
+		const closedIcon = trigger.querySelector('svg');
+		if (!closedIcon) throw new Error('Chevron icon was not rendered');
+		await userEvent.click(closedIcon);
+
+		expect(trigger).toHaveAttribute('aria-expanded', 'true');
+		expect(await view.findByText('Chevron agent')).toBeVisible();
+
+		await userEvent.click(document.body);
+
+		await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'));
+	});
+
+	it.each(['{Enter}', ' '])('opens from the chevron with keyboard input %s', async (key) => {
+		const view = renderComponent({ props: makeProps() });
+		await flushPromises();
+
+		const trigger = view.getByRole('button', { name: 'Show options' });
+
+		trigger.focus();
+		await userEvent.keyboard(key);
+
+		expect(trigger).toHaveAttribute('aria-expanded', 'true');
+
+		// Searchable lists move focus to the search field when they open.
+		trigger.focus();
+		await userEvent.keyboard(' ');
+
+		await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'));
+	});
+
+	describe('keyboard and focus handling', () => {
+		const renderOpenable = async (props: Partial<Props> = {}) => {
+			listAgentsPage.mockResolvedValue({
+				count: 1,
+				data: [{ id: 'agent-key', name: 'Keyboard agent', projectId: 'proj-1' }],
+			});
+			const view = renderComponent({ props: makeProps(props) });
+			await flushPromises();
+			return view;
+		};
+
+		it.each([
+			['Enter', '{Enter}'],
+			['ArrowDown', '{ArrowDown}'],
+			['Space', ' '],
+		])('opens the list with %s on the focused input', async (_name, key) => {
+			const view = await renderOpenable();
+			const trigger = view.getByRole('button', { name: 'Show options' });
+
+			view.getByTestId('rlc-input').focus();
+			expect(trigger).toHaveAttribute('aria-expanded', 'false');
+			await userEvent.keyboard(key);
+
+			await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'true'));
+			expect(await view.findByText('Keyboard agent')).toBeVisible();
+		});
+
+		it('keeps the list open after Enter on the focused chevron', async () => {
+			const view = await renderOpenable();
+			const trigger = view.getByRole('button', { name: 'Show options' });
+
+			trigger.focus();
+			await userEvent.keyboard('{Enter}');
+
+			expect(await view.findByText('Keyboard agent')).toBeVisible();
+			await waitFor(() => expect(view.getByTestId('rlc-search')).toHaveFocus());
+			await flushPromises();
+			expect(trigger).toHaveAttribute('aria-expanded', 'true');
+		});
+
+		it('does not open the list with Enter on a read-only input', async () => {
+			const view = await renderOpenable({ isReadOnly: true });
+			const trigger = view.getByRole('button', { name: 'Show options' });
+
+			await fireEvent.keyDown(view.getByTestId('rlc-input'), { key: 'Enter' });
+			await flushPromises();
+
+			expect(trigger).toHaveAttribute('aria-expanded', 'false');
+			expect(view.queryByText('Keyboard agent')).toBeNull();
+		});
+
+		it('keeps the default action of Space in ID mode', async () => {
+			const view = await renderOpenable({
+				modelValue: { __rl: true, mode: 'id', value: '' },
+			});
+
+			const event = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true });
+			view.getByTestId('rlc-input').dispatchEvent(event);
+
+			expect(event.defaultPrevented).toBe(false);
+		});
+	});
+
+	it('disables the chevron on read-only selectors', async () => {
+		const view = renderComponent({ props: makeProps({ isReadOnly: true }) });
+		await flushPromises();
+		expect(view.getByRole('button', { name: 'Show options' })).toBeDisabled();
+	});
+
 	it('fetches the first project-scoped page on mount', async () => {
 		renderComponent({ props: makeProps() });
 		await flushPromises();
@@ -131,7 +257,7 @@ describe('AgentSelectorParameterInput', () => {
 		expect(listAgentsPage).toHaveBeenCalledWith(
 			expect.anything(),
 			'proj-1',
-			expect.objectContaining({ skip: 0, take: 40, sortBy: 'updatedAt:desc' }),
+			expect.objectContaining({ offset: 0, limit: 40, sortBy: 'updatedAt:desc' }),
 		);
 		expect(listAgentsPageGlobal).not.toHaveBeenCalled();
 	});
@@ -146,7 +272,7 @@ describe('AgentSelectorParameterInput', () => {
 		expect(listAgentsPage).toHaveBeenCalledWith(
 			expect.anything(),
 			'personal-1',
-			expect.objectContaining({ skip: 0, take: 40 }),
+			expect.objectContaining({ offset: 0, limit: 40 }),
 		);
 		expect(listAgentsPageGlobal).not.toHaveBeenCalled();
 	});
@@ -189,7 +315,7 @@ describe('AgentSelectorParameterInput', () => {
 		expect(listAgentsPage).toHaveBeenLastCalledWith(
 			expect.anything(),
 			'proj-1',
-			expect.objectContaining({ skip: 0, filter: { query: 'support' } }),
+			expect.objectContaining({ offset: 0, filter: { query: 'support' } }),
 		);
 	});
 
@@ -250,6 +376,35 @@ describe('AgentSelectorParameterInput', () => {
 		await flushPromises();
 
 		expect(emitted()['update:modelValue']).toBeUndefined();
+	});
+
+	it('lists the selected archived agent after a switch from ID mode to list mode', async () => {
+		getAgent.mockResolvedValue({
+			id: 'agent-1',
+			name: 'Archived Agent',
+			projectId: 'proj-1',
+			isArchived: true,
+		});
+
+		const { getByTestId, getAllByTestId, rerender } = renderComponent({
+			props: makeProps({ modelValue: { __rl: true, value: 'agent-1', mode: 'id' } }),
+		});
+		await flushPromises();
+		expect(getAgent).not.toHaveBeenCalled();
+
+		await rerender({ modelValue: { __rl: true, value: 'agent-1', mode: 'list' } });
+		await flushPromises();
+
+		expect(getAgent).toHaveBeenCalledWith(expect.anything(), 'proj-1', 'agent-1');
+		await userEvent.click(getByTestId('rlc-input'));
+		await flushPromises();
+		const archivedItem = getAllByTestId('rlc-item').find((el) =>
+			el.textContent?.includes('Archived Agent'),
+		);
+		expect(archivedItem).toBeDefined();
+		expect(archivedItem?.querySelector('[data-test-id="workflow-archived-tag"]')).toHaveTextContent(
+			'Archived',
+		);
 	});
 
 	it('shows an error with retry that re-fetches the catalog', async () => {

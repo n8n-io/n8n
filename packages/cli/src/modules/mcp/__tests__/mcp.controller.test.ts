@@ -1,13 +1,13 @@
 import { Logger } from '@n8n/backend-common';
-import { ApiKeyRepository, type AuthenticatedRequest } from '@n8n/db';
+import { TelemetryProxy } from '@n8n/backend-services';
+import { ApiKeyRepository, type AuthenticatedRequest, type OperationContext } from '@n8n/db';
+import type { SecurityContext } from '@n8n/permissions';
 import { ControllerRegistryMetadata, type Controller } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import type { Request } from 'express';
 import { ErrorReporter } from 'n8n-core';
 import type { Mock } from 'vitest';
 import { mock, mockDeep } from 'vitest-mock-extended';
-
-import { Telemetry } from '@/telemetry';
 
 import { McpProtectedResource } from '../mcp-protected-resource';
 import { McpServerMiddlewareService } from '../mcp-server-middleware.service';
@@ -95,7 +95,7 @@ describe('McpController', () => {
 	let controller: McpControllerType;
 	const logger = mock<Logger>();
 	const errorReporter = mock<ErrorReporter>();
-	const telemetry = { track: vi.fn() } as unknown as Telemetry;
+	const telemetry = { track: vi.fn() } as unknown as TelemetryProxy;
 	const mcpService = {
 		getServer: vi.fn(),
 		resolveFeatureFlags: vi.fn(),
@@ -119,13 +119,11 @@ describe('McpController', () => {
 		// every request, so tests that don't care about them still need a sane
 		// default. Individual tests override this with `mockResolvedValue`
 		// when a flag matters.
-		(mcpService.resolveFeatureFlags as Mock).mockResolvedValue({
-			mcpApps: { enabled: false, variant: 'unassigned' },
-		});
+		(mcpService.resolveFeatureFlags as Mock).mockResolvedValue({});
 
 		Container.set(Logger, logger);
 		Container.set(ErrorReporter, errorReporter);
-		Container.set(Telemetry, telemetry);
+		Container.set(TelemetryProxy, telemetry);
 		Container.set(McpService, mcpService);
 		Container.set(McpSettingsService, mcpSettingsService);
 		Container.set(McpProtectedResource, mcpProtectedResource);
@@ -172,7 +170,7 @@ describe('McpController', () => {
 			close: vi.fn().mockResolvedValue(undefined),
 		});
 		(mcpService.resolveFeatureFlags as Mock).mockResolvedValue({
-			mcpApps: { enabled: true, variant: 'variant' },
+			preferencesNoteVariant: 'control',
 		});
 		const res = createRes();
 
@@ -200,8 +198,7 @@ describe('McpController', () => {
 			client_version: '1.0.0',
 			auth_type: 'oauth',
 			mcp_connection_status: 'success',
-			mcp_apps_enabled: true,
-			mcp_apps_variant: 'variant',
+			'$feature/140_mcp_empty_preferences_note': 'control',
 		});
 	});
 
@@ -210,9 +207,6 @@ describe('McpController', () => {
 		(mcpService.getServer as unknown as Mock).mockReturnValue({
 			connect: vi.fn().mockResolvedValue(undefined),
 			close: vi.fn().mockResolvedValue(undefined),
-		});
-		(mcpService.resolveFeatureFlags as Mock).mockResolvedValue({
-			mcpApps: { enabled: false, variant: 'unassigned' },
 		});
 		const res = createRes();
 
@@ -243,8 +237,6 @@ describe('McpController', () => {
 			protocol_version: '2026-07-28',
 			auth_type: 'oauth',
 			mcp_connection_status: 'success',
-			mcp_apps_enabled: false,
-			mcp_apps_variant: 'unassigned',
 		});
 	});
 
@@ -353,37 +345,6 @@ describe('McpController', () => {
 		);
 	});
 
-	test('reports the env_override variant when the flag is forced on by an operator', async () => {
-		(mcpSettingsService.getEnabled as Mock).mockResolvedValue(true);
-		(mcpService.getServer as unknown as Mock).mockReturnValue({
-			connect: vi.fn().mockResolvedValue(undefined),
-			close: vi.fn().mockResolvedValue(undefined),
-		});
-		(mcpService.resolveFeatureFlags as Mock).mockResolvedValue({
-			mcpApps: { enabled: true, variant: 'env_override' },
-		});
-		const res = createRes();
-
-		await controller.build(
-			createReq({
-				body: {
-					jsonrpc: '2.0',
-					method: 'initialize',
-					params: { clientInfo: { name: 'Claude', version: '1.0.0' } },
-				},
-			}),
-			res,
-		);
-
-		expect(telemetry.track).toHaveBeenCalledWith(
-			'User connected to MCP server',
-			expect.objectContaining({
-				mcp_apps_enabled: true,
-				mcp_apps_variant: 'env_override',
-			}),
-		);
-	});
-
 	test('resolves the feature flags once and forwards the resolution to getServer on initialize', async () => {
 		(mcpSettingsService.getEnabled as Mock).mockResolvedValue(true);
 		(mcpService.getServer as unknown as Mock).mockReturnValue({
@@ -391,7 +352,7 @@ describe('McpController', () => {
 			close: vi.fn().mockResolvedValue(undefined),
 		});
 		(mcpService.resolveFeatureFlags as Mock).mockResolvedValue({
-			mcpApps: { enabled: true, variant: 'variant' },
+			instanceContextEnabled: true,
 		});
 		const res = createRes();
 
@@ -409,9 +370,10 @@ describe('McpController', () => {
 		expect(mcpService.resolveFeatureFlags as Mock).toHaveBeenCalledTimes(1);
 		expect(mcpService.getServer as unknown as Mock).toHaveBeenCalledWith(
 			expect.objectContaining({ id: 'user-1' }),
-			{ mcpApps: { enabled: true, variant: 'variant' } },
+			{ instanceContextEnabled: true },
 			{ name: 'Claude', version: '1.0.0' },
 			{ caller: undefined, grantedScopes: undefined },
+			{},
 		);
 	});
 
@@ -425,8 +387,7 @@ describe('McpController', () => {
 			close: vi.fn().mockResolvedValue(undefined),
 		});
 		(mcpService.resolveFeatureFlags as Mock).mockResolvedValue({
-			mcpApps: { enabled: false, variant: 'unassigned' },
-			aiPreferencesEnabled: true,
+			instanceContextEnabled: true,
 		});
 		const res = createRes();
 
@@ -449,9 +410,10 @@ describe('McpController', () => {
 
 		expect(mcpService.getServer as unknown as Mock).toHaveBeenCalledWith(
 			expect.objectContaining({ id: 'user-1' }),
-			expect.objectContaining({ aiPreferencesEnabled: true }),
+			expect.objectContaining({ instanceContextEnabled: true }),
 			{ name: 'Claude', version: '1.0.0' },
 			{ caller: undefined, grantedScopes: undefined },
+			{},
 		);
 	});
 
@@ -462,7 +424,7 @@ describe('McpController', () => {
 			close: vi.fn().mockResolvedValue(undefined),
 		});
 		(mcpService.resolveFeatureFlags as Mock).mockResolvedValue({
-			mcpApps: { enabled: false, variant: 'control' },
+			skillsExtensionEnabled: true,
 		});
 		const res = createRes();
 
@@ -481,9 +443,10 @@ describe('McpController', () => {
 		expect(mcpService.resolveFeatureFlags as Mock).toHaveBeenCalledTimes(1);
 		expect(mcpService.getServer as unknown as Mock).toHaveBeenCalledWith(
 			expect.objectContaining({ id: 'user-1' }),
-			{ mcpApps: { enabled: false, variant: 'control' } },
+			{ skillsExtensionEnabled: true },
 			undefined,
 			{ caller: undefined, grantedScopes: undefined },
+			{},
 		);
 		// Non-initialize requests still skip telemetry tracking.
 		expect(telemetry.track).not.toHaveBeenCalled();
@@ -517,7 +480,25 @@ describe('McpController', () => {
 				caller: { authType: 'oauth', clientId: 'client-abc' },
 				grantedScopes: ['workflow:read'],
 			},
+			{},
 		);
+	});
+
+	test('forwards the operation context of the request to getServer', async () => {
+		(mcpSettingsService.getEnabled as Mock).mockResolvedValue(true);
+		(mcpService.getServer as unknown as Mock).mockReturnValue({
+			connect: vi.fn().mockResolvedValue(undefined),
+			close: vi.fn().mockResolvedValue(undefined),
+		});
+		const ctx: OperationContext = { security: mock<SecurityContext>({ subIdentityId: 'login-1' }) };
+
+		await controller.build(
+			createReq({ body: { jsonrpc: '2.0', method: 'tools/call' }, ctx }),
+			createRes(),
+		);
+
+		const forwardedCtx = (mcpService.getServer as unknown as Mock).mock.calls[0][4];
+		expect(forwardedCtx).toBe(ctx);
 	});
 
 	test('HEAD /http returns 401 with WWW-Authenticate header for auth scheme discovery', async () => {

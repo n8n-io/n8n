@@ -5,6 +5,7 @@ import type { MockInstance } from 'vitest';
 
 import type { DatabaseConfig } from '../src/index';
 import {
+	AgentsConfig,
 	DEFAULT_CONTENT_SECURITY_POLICY,
 	GlobalConfig,
 	SSRF_DEFAULT_BLOCKED_IP_RANGES,
@@ -60,6 +61,8 @@ describe('GlobalConfig', () => {
 				secure: true,
 			},
 			oauthBrowserBinding: false,
+			oauthCimdEnabled: false,
+			oauthClientMetadataUrl: '',
 		},
 		defaultLocale: 'en',
 		hideUsagePage: false,
@@ -85,6 +88,7 @@ describe('GlobalConfig', () => {
 		},
 		editorBaseUrl: '',
 		webhookUrl: '',
+		agentWebhookUrl: '',
 		dataTable: {
 			maxSize: 200 * 1024 * 1024,
 			sizeCheckCacheDuration: 5 * 1000,
@@ -109,6 +113,7 @@ describe('GlobalConfig', () => {
 				destroyTimeoutMs: 10_000,
 				idleTimeoutMs: 30_000,
 				statementTimeoutMs: 5 * 60 * 1000,
+				sessionSettingsMode: 'per-query',
 				maxConnectionLifetimeMs: 60 * 60 * 1000,
 				keepAlive: true,
 				keepAliveInitialDelayMs: 10_000,
@@ -207,6 +212,7 @@ describe('GlobalConfig', () => {
 			override: {},
 		},
 		activityLog: {
+			enabled: true,
 			retentionDays: 0,
 			maxEntries: 1_000,
 		},
@@ -263,9 +269,11 @@ describe('GlobalConfig', () => {
 			publicationOutboxCleanupIntervalSeconds: 1200,
 			publicationOutboxCleanupBatchSize: 1000,
 			publicationReconcileIntervalSeconds: 10,
+			callableMaxConcurrentRuns: 20,
 			autosaveDisabled: false,
 			groupsWithTriggersEnabled: false,
 			groupsWithManyBoundariesEnabled: false,
+			leasedTriggerNodeTypes: [],
 		},
 		endpoints: {
 			metrics: {
@@ -289,6 +297,7 @@ describe('GlobalConfig', () => {
 				schedulerMetricsInterval: 20,
 				includePollTriggerMetrics: false,
 				includeSystemTaskMetrics: false,
+				includeAgentMetrics: false,
 				activeWorkflowCountInterval: 60,
 				includeWorkflowStatistics: false,
 				workflowStatisticsInterval: 300,
@@ -304,15 +313,18 @@ describe('GlobalConfig', () => {
 				includeWorkflowPublicationMetrics: false,
 				includeMcpPostSaveMetrics: false,
 				workflowPublicationMetricInterval: 60,
+				includeExecutionLedgerMetrics: false,
+				includeExecutionLimitsMetrics: false,
 			},
 			additionalNonUIRoutes: '',
+			agentWebhook: 'agent-webhook',
 			disableProductionWebhooksOnMainProcess: false,
 			disableUi: false,
 			form: 'form',
 			formTest: 'form-test',
 			formWaiting: 'form-waiting',
 			mcp: 'mcp',
-			mcpAppsEnabled: false,
+			mcpAppsEnabled: true,
 			mcpBuilderEnabled: true,
 			mcpMaxRegisteredClients: 5000,
 			mcpTest: 'mcp-test',
@@ -340,8 +352,8 @@ describe('GlobalConfig', () => {
 			disablePublicChat: false,
 		},
 		compressionNode: {
-			maxDecompressedSize: 2 * 1024 * 1024 * 1024,
-			maxZipEntries: 5000,
+			maxDecompressedSize: 256 * 1024 * 1024,
+			maxZipEntries: 1000,
 		},
 		mcpClient: {
 			cacheTtl: 300000,
@@ -357,19 +369,24 @@ describe('GlobalConfig', () => {
 			streamStateTtl: 300,
 		},
 		instanceAi: {
-			workflowSuggestionsEnabled: false,
-			model: 'anthropic/claude-opus-4-8',
+			workflowSuggestionsEnabled: true,
+			assistantAgentEnabled: true,
+			model: 'anthropic/claude-opus-5-5',
 			modelUrl: '',
+			modelRequestLabels: false,
 			modelApiKey: '',
+			modelHeaders: '',
+			modelApiFormat: 'auto',
 			vertexProjectId: '',
 			vertexLocation: '',
 			vertexServiceAccountJson: '',
 			mcpServers: '',
 			browserUseEnabled: true,
+			cloudBrowserEnabled: true,
 			observerMessageTokens: 30_000,
-			memoryModel: '',
-			reflectorObservationTokens: 40_000,
-			midRunObservation: false,
+			utilityModel: '',
+			approvalJudgeModel: '',
+			midRunObservation: true,
 			sandboxEnabled: false,
 			sandboxProvider: 'n8n-sandbox',
 			sandboxImage: 'daytonaio/sandbox:0.5.0',
@@ -381,6 +398,7 @@ describe('GlobalConfig', () => {
 			sandboxTimeout: 300000,
 			sandboxNamePrefix: '',
 			sandboxEphemeral: false,
+			sandboxSharedVolumeEnabled: false,
 			evalInstance: false,
 			sandboxAutoStopMinutes: 15,
 			sandboxAutoArchiveMinutes: 60,
@@ -390,19 +408,26 @@ describe('GlobalConfig', () => {
 			braveSearchApiKey: '',
 			searxngUrl: '',
 			threadTtlDays: 30,
+			usageMaxAgeDays: 365,
 			pruneInterval: 3_600_000,
 			snapshotRetention: 86_400_000,
 			checkpointGcRetention: 604_800_000,
 			confirmationTimeout: 86_400_000,
 			runDebugEnabled: false,
 			thinkingEnabled: true,
-			canvasNodeContextEnabled: false,
+			maxOutputTokens: 0,
 			promptVersion: '',
 			nodeUsageEnabled: false,
-			folderExplorationEnabled: false,
 			maxConcurrentRuns: -1,
 			maxConcurrentRunsPerUser: -1,
 			maxConcurrentSubAgents: -1,
+			unpublishedWorkflowsReminderIntervalMinutes: 4320,
+			observationMaxWindowTokens: 200_000,
+			observationLogPlacement: 'message',
+			observationFailurePolicy: 'retry',
+			observerMaxBatches: 5,
+			reflectionMode: 'background',
+			historyRecall: true,
 		},
 		queue: {
 			health: {
@@ -456,19 +481,28 @@ describe('GlobalConfig', () => {
 			port: 5679,
 			maxOldSpaceSize: '',
 			maxConcurrency: 10,
-			taskTimeout: 300,
+			taskTimeout: 60,
 			taskRequestTimeout: 60,
 			taskAcceptTimeout: 2,
 			heartbeatInterval: 30,
 			grantTokenTtl: 30,
 			insecureMode: false,
 		},
+		codeExecution: {
+			backend: 'task-runners',
+			sandbox: {
+				url: '',
+				apiKey: '',
+				scope: 'execution',
+				taskTimeoutSeconds: 60,
+			},
+		},
 		sentry: {
 			backendDsn: '',
 			frontendDsn: '',
 			environment: '',
 			deploymentName: '',
-			profilesSampleRate: 0,
+			profilingEnabled: false,
 			tracesSampleRate: 0,
 			tracesSlowSpanThresholdMs: 1000,
 			webhookTracesSampleRate: 0.05,
@@ -514,13 +548,13 @@ describe('GlobalConfig', () => {
 			jitterRatio: 0.1,
 			maxConcurrentPasses: 10,
 			triggerNodeMode: 'new',
-			enabledForPollTriggers: false,
+			enabledForPollTriggers: true,
 			pollTimeoutSeconds: 45,
 			maxAttempts: 5,
 			taskTimeoutSeconds: 300,
 			misfireGraceSeconds: 60,
-			durableCursorsEnabled: false,
-			enabledForSystemTasks: false,
+			durableCursorsEnabled: true,
+			enabledForSystemTasks: true,
 			enabledForAgentTasks: false,
 			ownerReconciliationEnabled: true,
 			ownerReconciliationIntervalSeconds: 900,
@@ -528,6 +562,18 @@ describe('GlobalConfig', () => {
 			ownerReconciliationBatchSize: 500,
 			ownerQuarantineGraceSeconds: 86400,
 			ownerSettleSeconds: 300,
+		},
+		leases: {
+			leaseSeconds: 20,
+			renewSeconds: 5,
+			renewJitterRatio: 0.1,
+			marginSeconds: 5,
+			claimPollMs: 2000,
+			claimPollJitterRatio: 0.2,
+			claimBatch: 25,
+			heldLeaseCheckTimeoutMs: 4500,
+			backoffBaseSeconds: 5,
+			backoffMaxSeconds: 300,
 		},
 		evaluation: {
 			collectionsEnabled: false,
@@ -552,10 +598,10 @@ describe('GlobalConfig', () => {
 		security: {
 			restrictFileAccessTo: '~/.n8n-files',
 			blockFileAccessToN8nFiles: true,
-			blockFilePatterns: '^(?:[^/]*/)*\\.git(?:/.*)?$',
+			blockFilePatterns: '(?:^|/)\\.git(?:/|$)',
 			daysAbandonedWorkflow: 90,
-			contentSecurityPolicy: undefined,
-			contentSecurityPolicyReportOnly: DEFAULT_CONTENT_SECURITY_POLICY,
+			contentSecurityPolicy: DEFAULT_CONTENT_SECURITY_POLICY,
+			contentSecurityPolicyReportOnly: undefined,
 			crossOriginOpenerPolicy: 'same-origin-allow-popups',
 			disableWebhookHtmlSandboxing: false,
 			disableFormHtmlSandboxing: false,
@@ -594,6 +640,7 @@ describe('GlobalConfig', () => {
 			recovery: {
 				maxLastExecutions: 3,
 				workflowDeactivationEnabled: false,
+				maxResumeAttempts: 2,
 			},
 			saveDataOnError: 'all',
 			saveDataOnSuccess: 'all',
@@ -602,7 +649,6 @@ describe('GlobalConfig', () => {
 			maxDisplaySize: 100 * 1024 * 1024,
 			webhookResponseRelaySizeMaxMiB: 64,
 			webhookResponseRelayOffloadEnabled: false,
-			preExecuteErrorCreatesExecution: false,
 		},
 		memoryGuard: {
 			enabled: false,
@@ -632,9 +678,6 @@ describe('GlobalConfig', () => {
 		},
 		collaboration: {
 			crdt: 'off',
-		},
-		tags: {
-			disabled: false,
 		},
 		workflowHistory: {
 			pruneTime: -1,
@@ -699,7 +742,7 @@ describe('GlobalConfig', () => {
 		},
 		expressionEngine: {
 			engine: 'vm',
-			frontendEngine: 'legacy',
+			frontendEngine: 'quickjs',
 			poolSize: 1,
 			maxCodeCacheSize: 1024,
 			bridgeTimeout: 5000,
@@ -709,9 +752,9 @@ describe('GlobalConfig', () => {
 			slowEvaluationThresholdMs: 50,
 			tracesSampleRate: 0.0,
 			allowWebhookIsolateSkip: true,
-			lazyAcquire: false,
-			compileCache: false,
-			nativeEvaluation: false,
+			lazyAcquire: true,
+			compileCache: true,
+			nativeEvaluation: true,
 			nativeEvaluationVerifySample: 0,
 		},
 		instanceSettingsLoader: {
@@ -734,6 +777,9 @@ describe('GlobalConfig', () => {
 			mfaEnforcedEnabled: false,
 			personalSpacePublishingEnabled: true,
 			personalSpaceSharingEnabled: true,
+			workflowReviewsEnabled: false,
+			workflowReviewsAlwaysRequired: false,
+			dataRedactionEnforcementScope: 'none',
 			samlMetadata: '',
 			samlMetadataUrl: '',
 			samlLoginEnabled: false,
@@ -741,6 +787,10 @@ describe('GlobalConfig', () => {
 			logStreamingDestinations: '',
 			mcpManagedByEnv: false,
 			mcpAccessEnabled: false,
+			skillSyncManagedByEnv: false,
+			skillSyncEnabled: false,
+			preferencesManagedByEnv: false,
+			preferencesEnabled: false,
 			communityPackagesManagedByEnv: false,
 			communityPackages: '',
 		},
@@ -750,14 +800,26 @@ describe('GlobalConfig', () => {
 			tracingEnabled: true,
 			tracingRecordInputs: true,
 			tracingRecordOutputs: true,
+			tracingRecordAssistant: false,
+			allowReportingTraces: false,
 			modules: [],
+			humanReviewEnabled: false,
 			backgroundTasksEnabled: false,
+			serviceAccountsEnabled: false,
+			simulationBackend: 'llm-mock',
 			sandboxEnabled: false,
 			sandboxImage: 'daytonaio/sandbox:0.5.0',
 			sandboxSnapshot: 'daytonaio/sandbox:0.8.0',
 			sandboxTimeout: 300000,
 			sandboxEphemeral: false,
+			sandboxEgressPolicy: 'opt-in',
+			maxGeneratedFileSizeMb: 50,
+			maxGeneratedFileCount: 100,
+			maxGeneratedTotalMb: 500,
+			maxTotalMb: 1536,
+			maxImportMb: 200,
 			channelReconcileIntervalSeconds: 60,
+			webhookChannelRateLimit: 300,
 			whatsAppAllowTemporaryToken: false,
 		},
 	} satisfies GlobalConfigShape;
@@ -783,11 +845,11 @@ describe('GlobalConfig', () => {
 
 	it('should parse N8N_POLLER_DURABLE_CURSORS_ENABLED from env variables', () => {
 		process.env = {
-			N8N_POLLER_DURABLE_CURSORS_ENABLED: 'true',
+			N8N_POLLER_DURABLE_CURSORS_ENABLED: 'false',
 		};
 		const config = Container.get(GlobalConfig);
 
-		expect(config.scheduler.durableCursorsEnabled).toBe(true);
+		expect(config.scheduler.durableCursorsEnabled).toBe(false);
 	});
 
 	it('should parse N8N_AGENTS_TRACING_RECORD_INPUTS from env variables', () => {
@@ -808,6 +870,24 @@ describe('GlobalConfig', () => {
 		expect(config.agents.tracingRecordOutputs).toBe(false);
 	});
 
+	it('should parse N8N_AGENTS_TRACING_RECORD_ASSISTANT from env variables', () => {
+		process.env = {
+			N8N_AGENTS_TRACING_RECORD_ASSISTANT: 'true',
+		};
+		const config = Container.get(GlobalConfig);
+
+		expect(config.agents.tracingRecordAssistant).toBe(true);
+	});
+
+	it('should parse N8N_AGENTS_ALLOW_REPORTING_TRACES from env variables', () => {
+		process.env = {
+			N8N_AGENTS_ALLOW_REPORTING_TRACES: 'true',
+		};
+		const config = Container.get(GlobalConfig);
+
+		expect(config.agents.allowReportingTraces).toBe(true);
+	});
+
 	it('should parse N8N_AGENTS_AI_SANDBOX_SNAPSHOT from env variables', () => {
 		process.env = {
 			N8N_AGENTS_AI_SANDBOX_SNAPSHOT: 'n8n/agent-knowledge:1.2.3',
@@ -824,6 +904,16 @@ describe('GlobalConfig', () => {
 		process.env = { N8N_INSTANCE_AI_WORKFLOW_SUGGESTIONS_ENABLED: value };
 
 		expect(Container.get(GlobalConfig).instanceAi.workflowSuggestionsEnabled).toBe(expected);
+	});
+
+	it.each([
+		['chat', 'chat', 0],
+		['chat-completions', 'auto', 1],
+	])('should read the Assistant model API format %s as %s', (value, expected, warnings) => {
+		process.env = { N8N_INSTANCE_AI_MODEL_API_FORMAT: value };
+
+		expect(Container.get(GlobalConfig).instanceAi.modelApiFormat).toBe(expected);
+		expect(consoleWarnMock).toHaveBeenCalledTimes(warnings);
 	});
 
 	it('should parse N8N_MANAGED_OAUTH_SHOW_SCOPES from env variables', () => {
@@ -856,9 +946,13 @@ describe('GlobalConfig', () => {
 			N8N_GLOBAL_USER_AGENT_VALUE: 'AcmeCorp/1.0',
 			N8N_AGENTS_AI_SANDBOX_EPHEMERAL: 'true',
 			N8N_AGENTS_AI_SANDBOX_SNAPSHOT: 'n8n/agent-knowledge:1.2.3',
+			N8N_WORKFLOW_REVIEWS_ENABLED: 'true',
+			N8N_WORKFLOW_REVIEWS_ALWAYS_REQUIRED: 'true',
 		};
 		const config = Container.get(GlobalConfig);
 
+		// structuredClone omits prototype getters.
+		const { humanReviewEnabled: _humanReviewEnabled, ...agentDefaults } = defaultConfig.agents;
 		expect(structuredClone(config)).toEqual({
 			...defaultConfig,
 			database: {
@@ -911,9 +1005,14 @@ describe('GlobalConfig', () => {
 				responseBodyReadTimeout: 300000,
 			},
 			agents: {
-				...defaultConfig.agents,
+				...agentDefaults,
 				sandboxEphemeral: true,
 				sandboxSnapshot: 'n8n/agent-knowledge:1.2.3',
+			},
+			instanceSettingsLoader: {
+				...defaultConfig.instanceSettingsLoader,
+				workflowReviewsEnabled: true,
+				workflowReviewsAlwaysRequired: true,
 			},
 		});
 		expect(readFileSyncMock).not.toHaveBeenCalled();
@@ -1215,6 +1314,81 @@ describe('GlobalConfig', () => {
 		});
 	});
 
+	describe('lease claim settings', () => {
+		const settings = [
+			['N8N_LEASES_CLAIM_POLL_MS', 'claimPollMs', 2000, 1_000_000_000],
+			['N8N_LEASES_CLAIM_BATCH', 'claimBatch', 25, 1000],
+			['N8N_LEASES_BACKOFF_BASE_SECONDS', 'backoffBaseSeconds', 5, 2_147_483],
+			['N8N_LEASES_BACKOFF_MAX_SECONDS', 'backoffMaxSeconds', 300, 2_147_483],
+		] as const;
+
+		describe.each(settings)('%s', (envName, key, defaultValue, bound) => {
+			it('should default to the documented value', () => {
+				process.env = {};
+				expect(Container.get(GlobalConfig).leases[key]).toBe(defaultValue);
+			});
+
+			it('should accept the upper bound', () => {
+				process.env = { [envName]: String(bound) };
+				expect(Container.get(GlobalConfig).leases[key]).toBe(bound);
+			});
+
+			it.each(['0', '-1', '1.5', 'abc', String(bound + 1)])(
+				'should reject %s and fall back to the default',
+				(value) => {
+					process.env = { [envName]: value };
+					expect(Container.get(GlobalConfig).leases[key]).toBe(defaultValue);
+					expect(consoleWarnMock).toHaveBeenCalledWith(expect.stringContaining(envName));
+				},
+			);
+		});
+
+		describe.each([
+			['N8N_LEASES_RENEW_JITTER_RATIO', 'renewJitterRatio', 0.1],
+			['N8N_LEASES_CLAIM_POLL_JITTER_RATIO', 'claimPollJitterRatio', 0.2],
+		] as const)('%s', (envName, key, defaultValue) => {
+			it('should default to the documented value', () => {
+				process.env = {};
+				expect(Container.get(GlobalConfig).leases[key]).toBe(defaultValue);
+			});
+
+			it.each([
+				['0', 0],
+				['0.5', 0.5],
+				['0.99', 0.99],
+			])('should accept %s', (value, expected) => {
+				process.env = { [envName]: value };
+				expect(Container.get(GlobalConfig).leases[key]).toBe(expected);
+			});
+
+			it.each(['-0.1', '1', '1.5', 'abc'])(
+				'should reject %s and fall back to the default',
+				(value) => {
+					process.env = { [envName]: value };
+					expect(Container.get(GlobalConfig).leases[key]).toBe(defaultValue);
+					expect(consoleWarnMock).toHaveBeenCalledWith(expect.stringContaining(envName));
+				},
+			);
+		});
+	});
+
+	describe('N8N_LEASES_HELD_CHECK_TIMEOUT_MS', () => {
+		it.each([
+			[{}, 4500],
+			[{ N8N_LEASES_RENEW_SECONDS: '4' }, 3600],
+			[{ N8N_LEASES_RENEW_SECONDS: '4', N8N_LEASES_RENEW_JITTER_RATIO: '0' }, 4000],
+			[{ N8N_LEASES_RENEW_SECONDS: '4', N8N_LEASES_HELD_CHECK_TIMEOUT_MS: '0' }, 3600],
+		])('should default to the shortest renewal wait with %o', (env, expected) => {
+			process.env = env;
+			expect(Container.get(GlobalConfig).leases.heldLeaseCheckTimeoutMs).toBe(expected);
+		});
+
+		it('should keep an explicit value', () => {
+			process.env = { N8N_LEASES_RENEW_SECONDS: '4', N8N_LEASES_HELD_CHECK_TIMEOUT_MS: '1000' };
+			expect(Container.get(GlobalConfig).leases.heldLeaseCheckTimeoutMs).toBe(1000);
+		});
+	});
+
 	it('should clamp password min length to valid range', () => {
 		process.env = { N8N_PASSWORD_MIN_LENGTH: '100' };
 		const config = Container.get(GlobalConfig);
@@ -1262,6 +1436,65 @@ describe('GlobalConfig', () => {
 			const globalConfig = Container.get(GlobalConfig);
 			expect(globalConfig.security.crossOriginOpenerPolicy).toEqual('same-origin-allow-popups');
 		});
+	});
+
+	describe('leased trigger node types', () => {
+		const parse = (value: string) => {
+			process.env = { N8N_WORKFLOW_LEASED_TRIGGER_NODE_TYPES: value };
+			return Container.get(GlobalConfig).workflows.leasedTriggerNodeTypes;
+		};
+
+		it('should parse comma-separated entries and ignore whitespace and empty entries', () => {
+			expect(parse(' a@1 , ,b @ 1.1,')).toEqual([
+				{ nodeType: 'a', minVersion: 1 },
+				{ nodeType: 'b', minVersion: 1.1 },
+			]);
+		});
+
+		it('should split a scoped type at the last @', () => {
+			expect(parse('@scope/pkg.node@2')).toEqual([{ nodeType: '@scope/pkg.node', minVersion: 2 }]);
+		});
+
+		it('should return an empty list for a blank value', () => {
+			expect(parse('  , ')).toEqual([]);
+		});
+
+		it.each([
+			['an empty version', 'a@'],
+			['an infinite version', 'a@Infinity'],
+			['a non-numeric version', 'a@x'],
+			['a zero version', 'a@0'],
+			['a duplicate type with different spacing', 'a@1, a @2'],
+			['an empty type', '@1'],
+		])('should warn and fall back to an empty list for %s', (_, value) => {
+			expect(parse(value)).toEqual([]);
+			expect(consoleWarnMock).toHaveBeenCalledWith(
+				expect.stringContaining('N8N_WORKFLOW_LEASED_TRIGGER_NODE_TYPES'),
+			);
+		});
+	});
+
+	it('falls back to the default for a negative or infinite agent file cap', () => {
+		process.env = {
+			N8N_AGENTS_FILES_MAX_TOTAL_MB: '-1',
+			N8N_AGENTS_FILES_MAX_IMPORT_MB: 'Infinity',
+			N8N_AGENTS_FILES_MAX_GENERATED_COUNT: '20',
+		};
+
+		const config = Container.get(AgentsConfig);
+		expect(config.maxTotalMb).toEqual(1536);
+		expect(config.maxImportMb).toEqual(200);
+		expect(config.maxGeneratedFileCount).toEqual(20);
+	});
+
+	it.each([
+		{ value: '64000', expected: 64_000 },
+		{ value: '1500.5', expected: 0 },
+		{ value: '-1', expected: 0 },
+	])('reads the Assistant output token limit $value as $expected', ({ value, expected }) => {
+		process.env = { N8N_INSTANCE_AI_MAX_OUTPUT_TOKENS: value };
+
+		expect(Container.get(GlobalConfig).instanceAi.maxOutputTokens).toEqual(expected);
 	});
 
 	describe('health endpoint transformation', () => {

@@ -1,9 +1,14 @@
 operationId: promotePackage
 tags:
   - Promotions
-summary: Promote all team projects
-description: Exports every team project, commits it, and pushes to the configured base branch or a new timestamped branch. The response reports the target branch in `git.branchName`. Personal projects are ignored. A workflow on the branch that moved to a personal project is refused with 400, because the destination would delete it. A workflow or folder on the branch that moved to another team project is refused with 400 while its old project still exists, because Apply can't move it between projects. Requires a connected Promote environment with instance scope. The API key also needs variable:list when the workflows reference variables.
-x-required-scope: gitConnection:push
+summary: 'Beta: Promote all team projects'
+description: |-
+  **Beta** — breaking changes may still occur without major version bump.
+
+  Exports every team project, commits it, and pushes to the configured base branch or a new timestamped branch. When the requireApproval setting is alwaysRequired, it always pushes a new branch, whatever the environment setting is. While project environments are on, each team project that promotes to its own environment is left out. The response reports the target branch in `git.branchName`. Personal projects are ignored. A workflow on the branch that moved to a personal project is refused with 400, because the destination would delete it. A workflow or folder on the branch that moved to another team project is refused with 400 while its old project still exists, because Apply can't move it between projects. Promote does not write a credential of a personal project to the branch. A credential, sub-workflow or error workflow of a personal project that a promoted workflow uses is a missing dependency: the branch does not hold it after the Promote. When the Promote has missing dependencies, send confirmMissingDependencies to promote without them. Without it, status `missing-dependencies` returns them in `missingDependencies`, and nothing is pushed. Optionally send expectedPreviewRevision with the `revision` of the Promote check, so that the confirmation covers exactly the reviewed lists. Status `preview-changed` means the lists changed since that check, and nothing was pushed. Status `promoted` includes counts and git, and lists the confirmed entries in `missingDependencies`. Inspect status before reading counts. Requires a Promote environment with instance scope. Only instance owners and admins can promote all team projects. Another operation on the same environment returns 423.
+
+  Requires the `promotions:promote` API key scope.
+x-required-scope: promotions:promote
 parameters:
   - $ref: ../../../../shared/spec/parameters/idempotencyKey.yml
   - schema:
@@ -26,6 +31,13 @@ requestBody:
             description: Message for the promotion commit. If you omit it, the commit uses a generated message.
           force:
             type: boolean
+          expectedPreviewRevision:
+            type: string
+            pattern: ^[0-9a-f]{64}$
+            description: The `revision` of the reviewed Promote check. The Promote reads the check again. When it differs, the Promote returns status `preview-changed` and pushes nothing.
+          confirmMissingDependencies:
+            type: boolean
+            description: Promotes without the dependencies in `missingDependencies`. Without it, a Promote that has missing dependencies returns status `missing-dependencies` and pushes nothing. Without `expectedPreviewRevision`, it covers every missing dependency when the Promote runs, including those that are not in the reviewed result.
         additionalProperties: false
 responses:
   '200':
@@ -48,5 +60,9 @@ responses:
     $ref: ../../../../shared/spec/responses/unsupportedMediaType.yml
   '422':
     $ref: ../../../../shared/spec/responses/unprocessableEntity.yml
+  '423':
+    $ref: ../../../../shared/spec/responses/locked.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml
   '503':
     $ref: ../../../../shared/spec/responses/serviceUnavailable.yml

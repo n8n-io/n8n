@@ -26,8 +26,26 @@ export class AppRepository extends BaseRepository<App> {
 		return await this.managerFor(ctx).findOneBy(App, { id: appId, projectId });
 	}
 
-	async findById(appId: string, ctx: OperationContext) {
+	async findById(appId: string, ctx: OperationContext = {}) {
 		return await this.managerFor(ctx).findOneBy(App, { id: appId });
+	}
+
+	async findByNamespace(namespace: string, ctx: OperationContext = {}) {
+		return await this.managerFor(ctx).findOneBy(App, { namespace });
+	}
+
+	async setPublishedVersion(
+		projectId: string,
+		appId: string,
+		versionId: string | null,
+		ctx: OperationContext,
+	) {
+		await this.managerFor(ctx).update(
+			App,
+			{ id: appId, projectId },
+			{ publishedVersionId: versionId },
+		);
+		return await this.findInProject(projectId, appId, ctx);
 	}
 
 	async advanceDraft(
@@ -62,19 +80,37 @@ export class AppRepository extends BaseRepository<App> {
 		return result.affected === 1;
 	}
 
+	async findHostsInProjects(
+		projectIds: readonly string[],
+		ctx: OperationContext,
+	): Promise<Array<Pick<App, 'id' | 'namespace'>>> {
+		if (projectIds.length === 0) return [];
+		return await this.managerFor(ctx).find(App, {
+			select: { id: true, namespace: true },
+			where: { projectId: In([...projectIds]) },
+		});
+	}
+
 	async projectExists(projectId: string, ctx: OperationContext = {}) {
 		return await this.managerFor(ctx).existsBy(Project, { id: projectId });
 	}
 
-	async createApp(projectId: string, dto: CreateAppDto, ctx: OperationContext = {}): Promise<App> {
+	async createApp(
+		projectId: string,
+		dto: CreateAppDto & { id?: string },
+		ctx: OperationContext = {},
+	): Promise<App> {
 		try {
-			return await this.managerFor(ctx).save(App, {
+			const manager = this.managerFor(ctx);
+			const app = manager.create(App, {
 				...dto,
-				id: uuidv7(),
+				id: dto.id ?? uuidv7(),
 				projectId,
 				draftVersionId: null,
 				publishedVersionId: null,
 			});
+			await manager.insert(App, app);
+			return app;
 		} catch (error) {
 			if (isUniqueConstraintError(error)) {
 				throw new ConflictError('An app already uses this namespace. Choose another namespace.');

@@ -6,7 +6,8 @@ import { executeTool } from '../../__tests__/tool-test-utils';
 import { OutsideThreadProjectError } from '../../errors/outside-thread-project.error';
 import type { InstanceAiContext, ExecutionResult } from '../../types';
 import type { VerificationClaim } from '../../workflow-loop/workflow-loop-state';
-import { createExecutionsTool } from '../executions.tool';
+import { createExecutionTool } from '../executions.tool';
+import { createExecutionToolRouter } from './execution-tools-test-utils';
 import { recordLiveRunVerification } from '../orchestration/verification/record-live-run';
 
 vi.mock('../orchestration/verification/record-live-run', () => ({
@@ -58,7 +59,7 @@ function createAgentCtx(opts: { resumeData?: unknown; suspend?: Mock } = {}) {
 
 // ── Tests ──────────────────────────────────────────────────────────────────────
 
-describe('executions tool', () => {
+describe('execution tools', () => {
 	it.each([true, false])(
 		'resumes a saved execution without a summary when approved=%s',
 		async (approved) => {
@@ -67,8 +68,8 @@ describe('executions tool', () => {
 				executionId: 'exec-1',
 				status: 'success',
 			});
-			const tool = createExecutionsTool(context);
-			const savedInput = { action: 'run', workflowId: 'wf-1', inputData: { orderId: 'order-1' } };
+			const tool = createExecutionTool(context, 'run');
+			const savedInput = { workflowId: 'wf-1', inputData: { orderId: 'order-1' } };
 			const input: unknown = (tool.inputSchema as z.ZodType).parse(savedInput);
 			const suspend = vi.fn();
 			const result = await executeTool(tool, input, { resumeData: { approved }, suspend });
@@ -90,9 +91,8 @@ describe('executions tool', () => {
 	it('preserves a live execution summary through input validation', async () => {
 		const context = createMockContext();
 		vi.mocked(context.workflowService.get).mockResolvedValue({ name: 'Orders' } as never);
-		const tool = createExecutionsTool(context);
+		const tool = createExecutionTool(context, 'run');
 		const input: unknown = (tool.inputSchema as z.ZodType).parse({
-			action: 'run',
 			workflowId: 'wf-1',
 			approvalSummary: 'Send a Slack notification for order 42',
 		});
@@ -125,7 +125,7 @@ describe('executions tool', () => {
 			const context = createMockContext();
 			(context.executionService.list as Mock).mockResolvedValue(executions);
 
-			const tool = createExecutionsTool(context);
+			const tool = createExecutionToolRouter(context);
 			const result = await executeTool(tool, { action: 'list' as const }, {} as never);
 
 			expect(context.executionService.list).toHaveBeenCalledWith({
@@ -140,7 +140,7 @@ describe('executions tool', () => {
 			const context = createMockContext();
 			(context.executionService.list as Mock).mockResolvedValue([]);
 
-			const tool = createExecutionsTool(context);
+			const tool = createExecutionToolRouter(context);
 			await executeTool(
 				tool,
 				{
@@ -187,7 +187,7 @@ describe('executions tool', () => {
 				},
 			]);
 
-			const tool = createExecutionsTool(context);
+			const tool = createExecutionToolRouter(context);
 			const result = await executeTool<{
 				executions: Array<{ id: string; workflowVersionId?: string | null }>;
 				workflow?: { activeVersionId: string | null; draftVersionId: string };
@@ -211,7 +211,7 @@ describe('executions tool', () => {
 			const context = createMockContext();
 			(context.executionService.list as Mock).mockResolvedValue([]);
 
-			const tool = createExecutionsTool(context);
+			const tool = createExecutionToolRouter(context);
 			const result = await executeTool<{
 				workflow?: { activeVersionId: string | null; draftVersionId: string };
 			}>(tool, { action: 'list' as const, workflowId: 'wf-1' }, {} as never);
@@ -223,7 +223,7 @@ describe('executions tool', () => {
 			const context = createMockContext();
 			(context.executionService.list as Mock).mockResolvedValue([]);
 
-			const tool = createExecutionsTool(context);
+			const tool = createExecutionToolRouter(context);
 			const result = await executeTool(tool, { action: 'list' as const }, {} as never);
 
 			expect(context.workflowService.getWorkflowHead).not.toHaveBeenCalled();
@@ -235,7 +235,7 @@ describe('executions tool', () => {
 			(context.workflowService.getWorkflowHead as Mock).mockRejectedValue(new Error('no access'));
 			(context.executionService.list as Mock).mockResolvedValue([]);
 
-			const tool = createExecutionsTool(context);
+			const tool = createExecutionToolRouter(context);
 			const result = await executeTool(
 				tool,
 				{ action: 'list' as const, workflowId: 'wf-1' },
@@ -258,7 +258,7 @@ describe('executions tool', () => {
 			const context = createMockContext();
 			(context.executionService.getStatus as Mock).mockResolvedValue(executionStatus);
 
-			const tool = createExecutionsTool(context);
+			const tool = createExecutionToolRouter(context);
 			const result = await executeTool(
 				tool,
 				{ action: 'get' as const, executionId: 'exec-1' },
@@ -278,7 +278,7 @@ describe('executions tool', () => {
 				permissions: { runWorkflow: 'blocked' },
 			});
 
-			const tool = createExecutionsTool(context);
+			const tool = createExecutionToolRouter(context);
 			const result = await executeTool(
 				tool,
 				{ action: 'run' as const, workflowId: 'wf-1' },
@@ -304,7 +304,7 @@ describe('executions tool', () => {
 				name: 'My Workflow',
 			});
 
-			const tool = createExecutionsTool(context);
+			const tool = createExecutionToolRouter(context);
 			await executeTool(
 				tool,
 				{
@@ -332,7 +332,7 @@ describe('executions tool', () => {
 			const context = createMockContext({ permissions: {} });
 			(context.workflowService.get as Mock).mockRejectedValue(new Error('not found'));
 
-			const tool = createExecutionsTool(context);
+			const tool = createExecutionToolRouter(context);
 			await executeTool(
 				tool,
 				{ action: 'run' as const, workflowId: 'wf-42' },
@@ -352,7 +352,7 @@ describe('executions tool', () => {
 		it('should return denied when resumed with approval=false', async () => {
 			const context = createMockContext({ permissions: {} });
 
-			const tool = createExecutionsTool(context);
+			const tool = createExecutionToolRouter(context);
 			const result = await executeTool(
 				tool,
 				{ action: 'run' as const, workflowId: 'wf-1' },
@@ -376,7 +376,7 @@ describe('executions tool', () => {
 			const context = createMockContext({ permissions: {} });
 			(context.executionService.run as Mock).mockResolvedValue(executionResult);
 
-			const tool = createExecutionsTool(context);
+			const tool = createExecutionToolRouter(context);
 			const result = await executeTool(
 				tool,
 				{
@@ -408,7 +408,7 @@ describe('executions tool', () => {
 			(context.executionService.run as Mock).mockResolvedValue(executionResult);
 
 			const suspendFn = vi.fn();
-			const tool = createExecutionsTool(context);
+			const tool = createExecutionToolRouter(context);
 			const result = await executeTool(
 				tool,
 				{ action: 'run' as const, workflowId: 'wf-1' },
@@ -432,7 +432,7 @@ describe('executions tool', () => {
 				status: 'success',
 			});
 
-			const tool = createExecutionsTool(context);
+			const tool = createExecutionToolRouter(context);
 			await executeTool(
 				tool,
 				{ action: 'run' as const, workflowId: 'wf-1' },
@@ -454,7 +454,7 @@ describe('executions tool', () => {
 				status: 'success',
 			});
 
-			const tool = createExecutionsTool(context);
+			const tool = createExecutionToolRouter(context);
 			await executeTool(
 				tool,
 				{ action: 'run' as const, workflowId: 'wf-1', triggerNodeName: 'Weekly 5pm' },
@@ -495,7 +495,7 @@ describe('executions tool', () => {
 				};
 				vi.mocked(recordLiveRunVerification).mockResolvedValueOnce(claim);
 
-				const tool = createExecutionsTool(context);
+				const tool = createExecutionToolRouter(context);
 				const result = await executeTool(
 					tool,
 					{ action: 'run' as const, workflowId: 'wf-1', triggerNodeName: 'Every Morning' },
@@ -514,7 +514,7 @@ describe('executions tool', () => {
 			it('returns the plain run result when no claim was recorded', async () => {
 				const context = createAllowedContext();
 
-				const tool = createExecutionsTool(context);
+				const tool = createExecutionToolRouter(context);
 				const result = await executeTool(
 					tool,
 					{ action: 'run' as const, workflowId: 'wf-1' },
@@ -537,7 +537,7 @@ describe('executions tool', () => {
 				});
 
 				const suspendFn = vi.fn();
-				const tool = createExecutionsTool(context);
+				const tool = createExecutionToolRouter(context);
 				await executeTool(
 					tool,
 					{ action: 'run' as const, workflowId: 'wf-1' },
@@ -555,7 +555,7 @@ describe('executions tool', () => {
 				});
 
 				const suspendFn = vi.fn();
-				const tool = createExecutionsTool(context);
+				const tool = createExecutionToolRouter(context);
 				await executeTool(
 					tool,
 					{ action: 'run' as const, workflowId: 'wf-2' },
@@ -573,7 +573,7 @@ describe('executions tool', () => {
 					status: 'success',
 				});
 
-				const tool = createExecutionsTool(context);
+				const tool = createExecutionToolRouter(context);
 				await executeTool(
 					tool,
 					{ action: 'run' as const, workflowId: 'wf-1' },
@@ -592,7 +592,7 @@ describe('executions tool', () => {
 					status: 'success',
 				});
 
-				const tool = createExecutionsTool(context);
+				const tool = createExecutionToolRouter(context);
 				await executeTool(
 					tool,
 					{ action: 'run' as const, workflowId: 'wf-1' },
@@ -618,7 +618,7 @@ describe('executions tool', () => {
 					executionId: 'exec-1',
 					status: 'success',
 				});
-				const tool = createExecutionsTool(context);
+				const tool = createExecutionToolRouter(context);
 
 				await executeTool(
 					tool,
@@ -649,7 +649,7 @@ describe('executions tool', () => {
 				});
 				const suspendFn = vi.fn();
 
-				const tool = createExecutionsTool(context);
+				const tool = createExecutionToolRouter(context);
 				await executeTool(
 					tool,
 					{ action: 'run' as const, workflowId: 'wf-built' },
@@ -670,7 +670,7 @@ describe('executions tool', () => {
 				(context.workflowService.get as Mock).mockResolvedValue({ name: 'Pre-existing WF' });
 				const suspendFn = vi.fn();
 
-				const tool = createExecutionsTool(context);
+				const tool = createExecutionToolRouter(context);
 				const result = await executeTool(
 					tool,
 					{ action: 'run' as const, workflowId: 'wf-preexisting' },
@@ -689,7 +689,7 @@ describe('executions tool', () => {
 				(context.workflowService.get as Mock).mockResolvedValue({ name: 'Some WF' });
 				const suspendFn = vi.fn();
 
-				const tool = createExecutionsTool(context);
+				const tool = createExecutionToolRouter(context);
 				await executeTool(
 					tool,
 					{ action: 'run' as const, workflowId: 'wf-1' },
@@ -714,7 +714,7 @@ describe('executions tool', () => {
 		const suspendFn = vi.fn();
 		const context = createMockContext({ permissions: {}, assertInThreadProject });
 
-		const tool = createExecutionsTool(context);
+		const tool = createExecutionToolRouter(context);
 		await expect(
 			executeTool(tool, input, createAgentCtx({ suspend: suspendFn }) as never),
 		).rejects.toThrow(OutsideThreadProjectError);
@@ -735,7 +735,7 @@ describe('executions tool', () => {
 		it('returns denied when the admin blocked workflow runs', async () => {
 			const context = createMockContext({ permissions: { runWorkflow: 'blocked' } });
 
-			const tool = createExecutionsTool(context);
+			const tool = createExecutionToolRouter(context);
 			const result = await executeTool(tool, stepInput, createAgentCtx() as never);
 
 			expect(result).toEqual({
@@ -751,7 +751,7 @@ describe('executions tool', () => {
 			const context = createMockContext({ permissions: {} });
 			delete (context.executionService as { runStep?: unknown }).runStep;
 
-			const tool = createExecutionsTool(context);
+			const tool = createExecutionToolRouter(context);
 			const result = await executeTool(tool, stepInput, createAgentCtx() as never);
 
 			expect(result).toEqual({
@@ -767,7 +767,7 @@ describe('executions tool', () => {
 			const context = createMockContext({ permissions: {} });
 			(context.workflowService.get as Mock).mockResolvedValue({ id: 'wf-1', name: 'My Workflow' });
 
-			const tool = createExecutionsTool(context);
+			const tool = createExecutionToolRouter(context);
 			await executeTool(tool, stepInput, createAgentCtx({ suspend: suspendFn }) as never);
 
 			expect(suspendFn).toHaveBeenCalled();
@@ -783,7 +783,7 @@ describe('executions tool', () => {
 		it('returns denied when the user rejects the prompt', async () => {
 			const context = createMockContext({ permissions: {} });
 
-			const tool = createExecutionsTool(context);
+			const tool = createExecutionToolRouter(context);
 			const result = await executeTool(
 				tool,
 				stepInput,
@@ -802,13 +802,13 @@ describe('executions tool', () => {
 		it('passes every input option through once approved', async () => {
 			const context = createMockContext({ permissions: {} });
 
-			const tool = createExecutionsTool(context);
+			const tool = createExecutionToolRouter(context);
 			await executeTool(
 				tool,
 				{
 					...stepInput,
 					reuseExecutionId: 'exec-9',
-					mockInput: [{ text: 'hi' }],
+					mockInput: [{ json: { text: 'hi' } }],
 					toolArguments: { title: 'Login fails' },
 					versionId: 'v-2',
 					timeout: 30_000,
@@ -821,7 +821,7 @@ describe('executions tool', () => {
 				'Send Slack message',
 				expect.objectContaining({
 					reuseExecutionId: 'exec-9',
-					mockInput: [{ text: 'hi' }],
+					mockInput: [{ json: { text: 'hi' } }],
 					toolArguments: { title: 'Login fails' },
 					versionId: 'v-2',
 					timeout: 30_000,
@@ -832,7 +832,7 @@ describe('executions tool', () => {
 		it('accepts a bare string as the tool arguments', async () => {
 			const context = createMockContext({ permissions: {} });
 
-			const tool = createExecutionsTool(context);
+			const tool = createExecutionToolRouter(context);
 			await executeTool(
 				tool,
 				{ ...stepInput, toolArguments: 'Napoleon' },
@@ -851,7 +851,7 @@ describe('executions tool', () => {
 			const grantSessionToolApproval = vi.fn();
 			const context = createMockContext({ permissions: {}, grantSessionToolApproval });
 
-			const tool = createExecutionsTool(context);
+			const tool = createExecutionToolRouter(context);
 			await executeTool(
 				tool,
 				stepInput,
@@ -870,7 +870,7 @@ describe('executions tool', () => {
 				sessionApprovedToolKeys: new Set(['executions:run-step:wf-1:Send Slack message']),
 			});
 
-			const tool = createExecutionsTool(context);
+			const tool = createExecutionToolRouter(context);
 			await executeTool(tool, stepInput, createAgentCtx({ suspend: suspendFn }) as never);
 
 			expect(suspendFn).not.toHaveBeenCalled();
@@ -884,7 +884,7 @@ describe('executions tool', () => {
 				sessionApprovedToolKeys: new Set(['executions:run-step:wf-1:Other node']),
 			});
 
-			const tool = createExecutionsTool(context);
+			const tool = createExecutionToolRouter(context);
 			await executeTool(tool, stepInput, createAgentCtx({ suspend: suspendFn }) as never);
 
 			expect(suspendFn).toHaveBeenCalled();
@@ -898,7 +898,7 @@ describe('executions tool', () => {
 				sessionApprovedToolKeys: new Set(['executions:run:wf-1']),
 			});
 
-			const tool = createExecutionsTool(context);
+			const tool = createExecutionToolRouter(context);
 			await executeTool(tool, stepInput, createAgentCtx({ suspend: suspendFn }) as never);
 
 			expect(suspendFn).not.toHaveBeenCalled();
@@ -912,7 +912,7 @@ describe('executions tool', () => {
 				aiCreatedWorkflowIds: new Set(['wf-1']),
 			});
 
-			const tool = createExecutionsTool(context);
+			const tool = createExecutionToolRouter(context);
 			await executeTool(tool, stepInput, createAgentCtx({ suspend: suspendFn }) as never);
 
 			expect(suspendFn).not.toHaveBeenCalled();
@@ -926,7 +926,7 @@ describe('executions tool', () => {
 				aiCreatedWorkflowIds: new Set(['wf-other']),
 			});
 
-			const tool = createExecutionsTool(context);
+			const tool = createExecutionToolRouter(context);
 			await executeTool(tool, stepInput, createAgentCtx({ suspend: suspendFn }) as never);
 
 			expect(suspendFn).toHaveBeenCalled();
@@ -954,7 +954,7 @@ describe('executions tool', () => {
 			const context = createMockContext();
 			(context.executionService.getDebugInfo as Mock).mockResolvedValue(debugInfo);
 
-			const tool = createExecutionsTool(context);
+			const tool = createExecutionToolRouter(context);
 			const result = await executeTool(
 				tool,
 				{ action: 'debug' as const, executionId: 'exec-fail' },
@@ -979,7 +979,7 @@ describe('executions tool', () => {
 			const context = createMockContext();
 			(context.executionService.getNodeOutput as Mock).mockResolvedValue(nodeOutput);
 
-			const tool = createExecutionsTool(context);
+			const tool = createExecutionToolRouter(context);
 			const result = await executeTool(
 				tool,
 				{
@@ -1008,7 +1008,7 @@ describe('executions tool', () => {
 				returned: { from: 0, to: 0 },
 			});
 
-			const tool = createExecutionsTool(context);
+			const tool = createExecutionToolRouter(context);
 			await executeTool(
 				tool,
 				{
@@ -1042,7 +1042,7 @@ describe('executions tool', () => {
 			const context = createMockContext();
 			(context.executionService.getResolvedNodeParameters as Mock).mockResolvedValue(resolution);
 
-			const tool = createExecutionsTool(context);
+			const tool = createExecutionToolRouter(context);
 			const result = await executeTool(
 				tool,
 				{
@@ -1075,7 +1075,7 @@ describe('executions tool', () => {
 				emptyResolutions: [],
 			});
 
-			const tool = createExecutionsTool(context);
+			const tool = createExecutionToolRouter(context);
 			await executeTool(
 				tool,
 				{
@@ -1107,7 +1107,7 @@ describe('executions tool', () => {
 			const context = createMockContext();
 			(context.executionService.getResolvedNodeParameters as Mock).mockResolvedValue(suppressed);
 
-			const tool = createExecutionsTool(context);
+			const tool = createExecutionToolRouter(context);
 			const result = await executeTool(
 				tool,
 				{
@@ -1130,7 +1130,7 @@ describe('executions tool', () => {
 			const context = createMockContext();
 			(context.executionService.stop as Mock).mockResolvedValue(stopResult);
 
-			const tool = createExecutionsTool(context);
+			const tool = createExecutionToolRouter(context);
 			const result = await executeTool(
 				tool,
 				{ action: 'stop' as const, executionId: 'exec-running' },
@@ -1139,6 +1139,436 @@ describe('executions tool', () => {
 
 			expect(context.executionService.stop).toHaveBeenCalledWith('exec-running');
 			expect(result).toEqual(stopResult);
+		});
+	});
+
+	describe('files of a run', () => {
+		const pngBinary = {
+			id: 'filesystem-v2:a',
+			data: 'filesystem-v2',
+			mimeType: 'image/png',
+			fileName: 'a.png',
+		};
+
+		function contextWithFiles(overrides: Parameters<typeof createMockContext>[0] = {}) {
+			const storedFiles = {
+				read: vi.fn(),
+				readBinary: vi.fn(async (fileId: string) => (fileId === 'file-1' ? pngBinary : undefined)),
+				storeWorkflowFile: vi.fn(),
+			};
+			const context = createMockContext({ permissions: {}, storedFiles, ...overrides });
+			vi.mocked(context.executionService.run).mockResolvedValue({
+				executionId: 'exec-1',
+				status: 'success',
+			});
+			return { context, storedFiles };
+		}
+
+		const inputShape = (context: InstanceAiContext) =>
+			(createExecutionTool(context, 'run').inputSchema as z.AnyZodObject).shape;
+
+		it('takes files only when the host can pass files to workflow runs', () => {
+			expect(inputShape(createMockContext())).not.toHaveProperty('files');
+			expect(inputShape(createMockContext({ storedFiles: { read: vi.fn() } }))).not.toHaveProperty(
+				'files',
+			);
+			expect(inputShape(contextWithFiles().context)).toHaveProperty('files');
+		});
+
+		it('gives the files to the trigger as binary data and stores the output files', async () => {
+			const { context, storedFiles } = contextWithFiles();
+
+			await executeTool(
+				createExecutionToolRouter(context),
+				{ action: 'run' as const, workflowId: 'wf-1', files: { image: 'file-1' } },
+				createAgentCtx({ resumeData: { approved: true } }) as never,
+			);
+
+			expect(storedFiles.readBinary).toHaveBeenCalledWith('file-1');
+			expect(context.executionService.run).toHaveBeenCalledWith(
+				'wf-1',
+				undefined,
+				expect.objectContaining({
+					binary: { image: pngBinary },
+					storeOutputFile: expect.any(Function),
+				}),
+			);
+
+			// The run stores each output file through the host.
+			const stored = { fileId: 'out-1', fileName: 'a.png', mimeType: 'image/png', sizeBytes: 3 };
+			storedFiles.storeWorkflowFile.mockResolvedValue(stored);
+			const { storeOutputFile } = vi.mocked(context.executionService.run).mock.calls[0][2] ?? {};
+			const source = { workflowId: 'wf-1' };
+			await expect(storeOutputFile?.(pngBinary, source)).resolves.toBe(stored);
+			expect(storedFiles.storeWorkflowFile).toHaveBeenCalledWith(pngBinary, source);
+		});
+
+		it.each(['__proto__', 'constructor', 'prototype'])(
+			'does not let a "%s" key change the prototype of the binary data',
+			async (name) => {
+				const { context } = contextWithFiles();
+				// JSON.parse keeps `__proto__` as an own key, as the arguments of a model tool call do.
+				// The schema drops it, so the handler gets the raw arguments here to check its own guard.
+				const raw = JSON.parse(
+					`{"workflowId":"wf-1","files":{"${name}":"file-1","data":"file-1"}}`,
+				) as { workflowId: string; files: Record<string, string> };
+
+				await executeTool(
+					createExecutionToolRouter(context),
+					{ action: 'run' as const, ...raw },
+					createAgentCtx({ resumeData: { approved: true } }) as never,
+				);
+
+				const { binary } = vi.mocked(context.executionService.run).mock.calls[0][2] ?? {};
+				expect(Object.getPrototypeOf(binary)).toBe(Object.prototype);
+				expect(binary?.data).toEqual(pngBinary);
+				// Any key that remains is an own data property, never the prototype.
+				for (const key of Object.keys(binary ?? {})) {
+					expect(Object.getOwnPropertyDescriptor(binary, key)?.value).toEqual(pngBinary);
+				}
+			},
+		);
+
+		describe('approval', () => {
+			const namedFile = (id: string, fileName: string) => ({ ...pngBinary, id, fileName });
+
+			it.each([
+				[
+					'a session grant for the workflow',
+					{ sessionApprovedToolKeys: new Set(['executions:run:wf-1']) },
+				],
+				[
+					'always_allow on a workflow the agent created',
+					{
+						permissions: { runWorkflow: 'always_allow' as const },
+						aiCreatedWorkflowIds: new Set(['wf-1']),
+					},
+				],
+			])('asks for every run with files, also with %s', async (_, overrides) => {
+				const { context } = contextWithFiles(overrides);
+				const suspend = vi.fn();
+
+				await executeTool(
+					createExecutionToolRouter(context),
+					{ action: 'run' as const, workflowId: 'wf-1', files: { data: 'file-1' } },
+					createAgentCtx({ suspend }) as never,
+				);
+
+				expect(suspend).toHaveBeenCalled();
+				expect(context.executionService.run).not.toHaveBeenCalled();
+			});
+
+			it('names the stored files on the card, each file one time', async () => {
+				const { context, storedFiles } = contextWithFiles();
+				const files = Array.from({ length: 7 }, (_, i) => namedFile(`bin-${i}`, `f${i}.png`));
+				storedFiles.readBinary.mockImplementation(async (fileId: string) =>
+					fileId === 'dup' ? files[0] : files[Number(fileId)],
+				);
+				const suspend = vi.fn();
+
+				await executeTool(
+					createExecutionToolRouter(context),
+					{
+						action: 'run' as const,
+						workflowId: 'wf-1',
+						files: {
+							...Object.fromEntries(files.map((_, i) => [`k${i}`, String(i)])),
+							again: 'dup',
+						},
+					},
+					createAgentCtx({ suspend }) as never,
+				);
+
+				const payload = suspend.mock.calls[0][0];
+				expect(payload.approvalDetails).toMatchObject({
+					action: 'run-workflow',
+					files: ['f0.png', 'f1.png', 'f2.png', 'f3.png', 'f4.png'],
+					moreFiles: 2,
+				});
+				expect(payload.message).toContain('with the files f0.png, f1.png');
+			});
+
+			it('does not store a grant when the user approves a run with files for the session', async () => {
+				const grantSessionToolApproval = vi.fn();
+				const { context } = contextWithFiles({ grantSessionToolApproval });
+
+				await executeTool(
+					createExecutionToolRouter(context),
+					{ action: 'run' as const, workflowId: 'wf-1', files: { data: 'file-1' } },
+					createAgentCtx({ resumeData: { approved: true, scope: 'session' } }) as never,
+				);
+
+				expect(grantSessionToolApproval).not.toHaveBeenCalled();
+				expect(context.executionService.run).toHaveBeenCalled();
+			});
+		});
+
+		it('names the input files in the approval prompt', async () => {
+			const { context } = contextWithFiles();
+			const suspend = vi.fn();
+
+			await executeTool(
+				createExecutionToolRouter(context),
+				{ action: 'run' as const, workflowId: 'wf-1', files: { image: 'file-1' } },
+				createAgentCtx({ suspend }) as never,
+			);
+
+			expect(suspend.mock.calls[0][0].message).toContain(
+				'Run this workflow live with the file a.png',
+			);
+		});
+
+		it('does not read the files when the user denied the run', async () => {
+			const { context, storedFiles } = contextWithFiles();
+
+			const result = await executeTool(
+				createExecutionToolRouter(context),
+				{ action: 'run' as const, workflowId: 'wf-1', files: { data: 'other' } },
+				createAgentCtx({ resumeData: { approved: false } }) as never,
+			);
+
+			expect(result).toMatchObject({ status: 'error', denied: true });
+			expect(storedFiles.readBinary).not.toHaveBeenCalled();
+			expect(context.executionService.run).not.toHaveBeenCalled();
+		});
+
+		it('does not ask for approval or run the workflow with a file that the conversation does not have', async () => {
+			const { context } = contextWithFiles();
+			const suspend = vi.fn();
+
+			const result = await executeTool(
+				createExecutionToolRouter(context),
+				{ action: 'run' as const, workflowId: 'wf-1', files: { data: 'other' } },
+				createAgentCtx({ suspend }) as never,
+			);
+
+			expect(suspend).not.toHaveBeenCalled();
+			expect(result).toEqual({
+				executionId: '',
+				status: 'error',
+				error: 'File "other" not found in this conversation',
+			});
+			expect(context.executionService.run).not.toHaveBeenCalled();
+		});
+
+		describe('files of a step run', () => {
+			const mockItemShape = (context: InstanceAiContext) =>
+				(
+					(
+						(createExecutionTool(context, 'run-step').inputSchema as z.AnyZodObject).shape
+							.mockInput as z.ZodOptional<z.ZodArray<z.AnyZodObject>>
+					).unwrap().element as z.AnyZodObject
+				).shape;
+
+			it('takes item files only when the host can pass files to runs', () => {
+				expect(mockItemShape(createMockContext())).toHaveProperty('json');
+				expect(mockItemShape(createMockContext())).not.toHaveProperty('files');
+				expect(mockItemShape(contextWithFiles().context)).toHaveProperty('files');
+			});
+
+			it('gives each mock item its files as binary data', async () => {
+				const { context, storedFiles } = contextWithFiles();
+
+				await executeTool(
+					createExecutionToolRouter(context),
+					{
+						action: 'run-step' as const,
+						workflowId: 'wf-1',
+						nodeName: 'Edit Image',
+						mockInput: [{ json: { n: 1 } }, { json: { n: 2 }, files: { data: 'file-1' } }],
+					},
+					createAgentCtx({ resumeData: { approved: true } }) as never,
+				);
+
+				expect(storedFiles.readBinary).toHaveBeenCalledWith('file-1');
+				expect(context.executionService.runStep).toHaveBeenCalledWith(
+					'wf-1',
+					'Edit Image',
+					expect.objectContaining({
+						mockInput: [{ json: { n: 1 } }, { json: { n: 2 }, binary: { data: pngBinary } }],
+					}),
+				);
+			});
+
+			it('reads a file that several mock items get one time, and names it one time', async () => {
+				const { context, storedFiles } = contextWithFiles();
+				const suspend = vi.fn();
+
+				await executeTool(
+					createExecutionToolRouter(context),
+					{
+						action: 'run-step' as const,
+						workflowId: 'wf-1',
+						nodeName: 'Edit Image',
+						mockInput: [
+							{ json: {}, files: { data: 'file-1' } },
+							{ json: {}, files: { data: 'file-1' } },
+						],
+					},
+					createAgentCtx({ suspend }) as never,
+				);
+
+				expect(storedFiles.readBinary).toHaveBeenCalledTimes(1);
+				expect(suspend.mock.calls[0][0].message).toMatch(/ with the file a\.png$/);
+			});
+
+			it('does not read the files when the user denied the step run', async () => {
+				const { context, storedFiles } = contextWithFiles();
+
+				const result = await executeTool(
+					createExecutionToolRouter(context),
+					{
+						action: 'run-step' as const,
+						workflowId: 'wf-1',
+						nodeName: 'Edit Image',
+						mockInput: [{ json: {}, files: { data: 'other' } }],
+					},
+					createAgentCtx({ resumeData: { approved: false } }) as never,
+				);
+
+				expect(result).toMatchObject({ status: 'error', denied: true });
+				expect(storedFiles.readBinary).not.toHaveBeenCalled();
+				expect(context.executionService.runStep).not.toHaveBeenCalled();
+			});
+
+			it('names the mock input files in the approval prompt', async () => {
+				const { context } = contextWithFiles();
+				const suspend = vi.fn();
+
+				await executeTool(
+					createExecutionToolRouter(context),
+					{
+						action: 'run-step' as const,
+						workflowId: 'wf-1',
+						nodeName: 'Edit Image',
+						mockInput: [{ json: {}, files: { data: 'file-1' } }],
+					},
+					createAgentCtx({ suspend }) as never,
+				);
+
+				expect(suspend.mock.calls[0][0].message).toContain('with the file a.png');
+			});
+
+			const stepWithFile = {
+				action: 'run-step' as const,
+				workflowId: 'wf-1',
+				nodeName: 'Edit Image',
+				mockInput: [{ json: {}, files: { data: 'file-1' } }],
+			};
+
+			it.each([
+				[
+					'a session grant for the step',
+					{ sessionApprovedToolKeys: new Set(['executions:run-step:wf-1:Edit Image']) },
+				],
+				[
+					'a session grant for the workflow',
+					{ sessionApprovedToolKeys: new Set(['executions:run:wf-1']) },
+				],
+				[
+					'always_allow on a workflow the agent created',
+					{
+						permissions: { runWorkflow: 'always_allow' as const },
+						aiCreatedWorkflowIds: new Set(['wf-1']),
+					},
+				],
+			])('asks for every step run with files, also with %s', async (_, overrides) => {
+				const { context } = contextWithFiles(overrides);
+				const suspend = vi.fn();
+
+				await executeTool(
+					createExecutionToolRouter(context),
+					stepWithFile,
+					createAgentCtx({ suspend }) as never,
+				);
+
+				expect(suspend).toHaveBeenCalled();
+				expect(context.executionService.runStep).not.toHaveBeenCalled();
+			});
+
+			it('does not store a grant when the user approves a step run with files for the session', async () => {
+				const grantSessionToolApproval = vi.fn();
+				const { context } = contextWithFiles({ grantSessionToolApproval });
+
+				await executeTool(
+					createExecutionToolRouter(context),
+					stepWithFile,
+					createAgentCtx({ resumeData: { approved: true, scope: 'session' } }) as never,
+				);
+
+				expect(grantSessionToolApproval).not.toHaveBeenCalled();
+				expect(context.executionService.runStep).toHaveBeenCalled();
+			});
+
+			it('does not ask for approval or run the step with a file that the conversation does not have', async () => {
+				const { context } = contextWithFiles();
+				const suspend = vi.fn();
+
+				const result = await executeTool(
+					createExecutionToolRouter(context),
+					{
+						action: 'run-step' as const,
+						workflowId: 'wf-1',
+						nodeName: 'Edit Image',
+						mockInput: [{ json: {}, files: { data: 'other' } }],
+					},
+					createAgentCtx({ suspend }) as never,
+				);
+
+				expect(suspend).not.toHaveBeenCalled();
+				expect(result).toEqual({
+					executionId: '',
+					status: 'error',
+					error: 'File "other" not found in this conversation',
+				});
+				expect(context.executionService.runStep).not.toHaveBeenCalled();
+			});
+		});
+
+		describe('files of a node output', () => {
+			const nodeOutputShape = (context: InstanceAiContext) =>
+				(createExecutionTool(context, 'get-node-output').inputSchema as z.AnyZodObject).shape;
+
+			it('offers to store files only when the host can store them', () => {
+				expect(nodeOutputShape(createMockContext())).not.toHaveProperty('storeFiles');
+				expect(nodeOutputShape(contextWithFiles().context)).toHaveProperty('storeFiles');
+			});
+
+			it('stores the files of the returned items when asked', async () => {
+				const { context, storedFiles } = contextWithFiles();
+
+				await executeTool(
+					createExecutionToolRouter(context),
+					{
+						action: 'get-node-output' as const,
+						executionId: 'exec-1',
+						nodeName: 'Edit Image',
+						storeFiles: true,
+					},
+					{} as never,
+				);
+
+				const options = vi.mocked(context.executionService.getNodeOutput).mock.calls[0][2];
+				const source = { workflowId: 'wf-1' };
+				await options?.storeFile?.(pngBinary, source);
+				expect(storedFiles.storeWorkflowFile).toHaveBeenCalledWith(pngBinary, source);
+			});
+
+			it('stores nothing without storeFiles', async () => {
+				const { context } = contextWithFiles();
+
+				await executeTool(
+					createExecutionToolRouter(context),
+					{ action: 'get-node-output' as const, executionId: 'exec-1', nodeName: 'Edit Image' },
+					{} as never,
+				);
+
+				expect(context.executionService.getNodeOutput).toHaveBeenCalledWith(
+					'exec-1',
+					'Edit Image',
+					{ startIndex: undefined, maxItems: undefined },
+				);
+			});
 		});
 	});
 });

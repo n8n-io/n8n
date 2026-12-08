@@ -142,7 +142,8 @@ describe('AssistantAtMentionPicker', () => {
 			props: { modelValue: false, query: '', disabled: true },
 		});
 
-		expect(getByTestId('instance-ai-mention-button')).toBeDisabled();
+		expect(getByTestId('instance-ai-mention-button')).not.toBeDisabled();
+		expect(getByTestId('instance-ai-mention-button')).toHaveAttribute('aria-disabled', 'true');
 	});
 
 	it('shows the empty state without section headers when nothing is mentionable', async () => {
@@ -155,7 +156,7 @@ describe('AssistantAtMentionPicker', () => {
 		expect(queryByText('Artifacts')).toBeNull();
 	});
 
-	it('hides the workflows section when only artifacts are available', async () => {
+	it('shows open workflows without a section header', async () => {
 		const { findByText, queryByText } = renderComponent({
 			props: {
 				modelValue: true,
@@ -166,12 +167,12 @@ describe('AssistantAtMentionPicker', () => {
 		});
 
 		expect(await findByText('Orders')).toBeVisible();
-		expect(await findByText('Artifacts')).toBeVisible();
+		expect(queryByText('Artifacts')).toBeNull();
 		expect(queryByText('Workflows')).toBeNull();
 		expect(queryByText('No recent workflows')).toBeNull();
 	});
 
-	it('renders ten skeleton rows while workflows load', async () => {
+	it('shows a spinner while workflows load', async () => {
 		setActivePinia(createTestingPinia());
 		const { useRecentWorkflowsStore } = await import('@/app/stores/recentWorkflows.store');
 		const { useWorkflowsListStore } = await import('@/app/stores/workflowsList.store');
@@ -182,7 +183,8 @@ describe('AssistantAtMentionPicker', () => {
 			props: { modelValue: true, query: '', projectId: 'project-1' },
 		});
 
-		await waitFor(() => expect(document.querySelectorAll('.n8n-loading')).toHaveLength(10));
+		await waitFor(() => expect(document.querySelector('.n8n-spinner')).toBeVisible());
+		expect(document.querySelectorAll('.n8n-loading')).toHaveLength(0);
 		expect(document.body).not.toHaveTextContent('Loading workflows');
 		response.resolve([]);
 	});
@@ -231,8 +233,8 @@ describe('AssistantAtMentionPicker', () => {
 		expect(groupResult.querySelector('[data-icon="group"]')).toBeVisible();
 		expect(nodeResult.querySelector('.n8n-node-icon')).toBeVisible();
 		expect(
-			[...nodeResult.querySelectorAll('[class*="breadcrumbAncestor"]')].map((element) =>
-				element.textContent?.trim(),
+			[...nodeResult.querySelectorAll('[class*="breadcrumbAncestor"]')].map(
+				(element) => element.getAttribute('aria-label')?.trim() || element.textContent?.trim(),
 			),
 		).toEqual(['Orders', '>', 'If checks', '>']);
 		expect(getNodeType).toHaveBeenCalledWith('n8n-nodes-base.if', 2.2);
@@ -438,7 +440,7 @@ describe('AssistantAtMentionPicker', () => {
 		vi.mocked(recentWorkflowsStore.resolveRecentWorkflows).mockRejectedValue(
 			new Error('Request failed'),
 		);
-		const { findByText, getByRole } = renderComponent({
+		const { findByText, getByRole, queryByText } = renderComponent({
 			props: {
 				modelValue: true,
 				query: '',
@@ -449,6 +451,8 @@ describe('AssistantAtMentionPicker', () => {
 
 		expect(await findByText('Orders')).toBeVisible();
 		expect(await findByText("Workflows couldn't load. Try again.")).toBeVisible();
+		expect(queryByText('Workflows')).toBeNull();
+		expect(queryByText('Artifacts')).toBeNull();
 		await userEvent.click(getByRole('menuitem', { name: 'Retry' }));
 		expect(recentWorkflowsStore.resolveRecentWorkflows).toHaveBeenCalledTimes(2);
 	});
@@ -499,6 +503,55 @@ describe('AssistantAtMentionPicker', () => {
 			await rerender({ modelValue: false });
 
 			expect(emitted()['empty-search']).toEqual([['zzz']]);
+		});
+	});
+
+	describe('menu placement', () => {
+		// Keeps the anchor that the picker gives the menu, and renders the @ button.
+		let menuReference: { getBoundingClientRect: () => DOMRect } | undefined;
+		const DropdownMenuStub = defineComponent({
+			name: 'N8nDropdownMenu',
+			props: { reference: { type: Object, default: undefined } },
+			setup(props, { slots }) {
+				return () => {
+					menuReference = props.reference as typeof menuReference;
+					return h('div', slots.trigger?.());
+				};
+			},
+		});
+		const renderPlaced = createComponentRenderer(AssistantAtMentionPicker, {
+			// The design-system component has no explicit name, so Vue knows it by its file name.
+			global: { stubs: { DropdownMenu: DropdownMenuStub } },
+		});
+
+		beforeEach(() => {
+			menuReference = undefined;
+		});
+
+		it('opens at the @ button without a reference', () => {
+			const { getByTestId } = renderPlaced({
+				props: { modelValue: false, query: '', projectId: undefined, artifacts: [] },
+			});
+			const buttonRect = new DOMRect(700, 600, 32, 32);
+			vi.spyOn(getByTestId('instance-ai-mention-button'), 'getBoundingClientRect').mockReturnValue(
+				buttonRect,
+			);
+
+			expect(menuReference?.getBoundingClientRect()).toBe(buttonRect);
+		});
+
+		it('follows a reference that arrives after the first render', async () => {
+			const { rerender } = renderPlaced({
+				props: { modelValue: false, query: '', projectId: undefined, artifacts: [] },
+			});
+			const firstAnchor = menuReference;
+			const typedAt = new DOMRect(220, 680, 0, 20);
+
+			await rerender({ modelValue: true, reference: { getBoundingClientRect: () => typedAt } });
+
+			// The menu keeps one anchor object, which reka-ui forwards from the first render.
+			expect(menuReference).toBe(firstAnchor);
+			expect(menuReference?.getBoundingClientRect()).toBe(typedAt);
 		});
 	});
 });

@@ -1,39 +1,37 @@
-import type { Logger, ModuleRegistry } from '@n8n/backend-common';
-import type {
-	CredentialsRepository,
-	Role,
-	Scope as DbScope,
-	SharedWorkflowRepository,
-	User,
-	VariablesRepository,
-	WorkflowRepository,
-} from '@n8n/db';
+import type { SharedWorkflowRepository, User } from '@n8n/db';
 import { ForbiddenError } from '@n8n/errors';
-import type { Scope } from '@n8n/permissions';
 import { mock } from 'vitest-mock-extended';
 
-import type { DataTableService } from '@/modules/data-table/data-table.service';
-import type { DataTableSerializer } from '@/modules/n8n-packages/entities/data-table/data-table.serializer';
-import type { TagImporter } from '@/modules/n8n-packages/entities/tag/tag-importer';
 import type { N8nPackagesService } from '@/modules/n8n-packages/n8n-packages.service';
+import { userHasScopes } from '@/permissions.ee/check-access';
 
+import type { ApplyPreviewService } from '../apply-preview.service';
+import type { LocalPackageEntities } from '../local-package-entities.service';
+import type { PromoteDependencyCheckService } from '../promote-dependency-check.service';
+import type { PromotionCredentialSelectionService } from '../promotion-credential-selection.service';
+import { PromotePreviewService } from '../promote-preview.service';
 import { PromotionChangeService } from '../promotion-change.service';
 import type { PromotionEnvironmentResolver } from '../promotion-environment.resolver';
 import type { PromotionReviewGateService } from '../promotion-review-gate.service';
 import type { PromotionsService } from '../promotions.service';
 import type { PromotionOperationInput } from '../promotions.types';
 
-const userWith = (...scopes: Scope[]) =>
-	mock<User>({
-		role: mock<Role>({ scopes: scopes.map((slug) => mock<DbScope>({ slug })) }),
-	});
-const pusher = userWith('gitConnection:push');
-const puller = userWith('gitConnection:pull');
-const nobody = userWith();
+vi.mock('@/modules/n8n-packages/n8n-packages.service', () => ({
+	N8nPackagesService: class {},
+}));
+vi.mock('@/services/folder.service', () => ({ FolderService: class {} }));
+vi.mock('@/permissions.ee/check-access', () => ({
+	userHasScopes: vi.fn().mockResolvedValue(true),
+}));
+
+// The mocked role check decides access, so one user serves every case.
+const user = mock<User>();
 
 const branched = (createBranchOnPromotion: boolean) =>
 	mock<PromotionOperationInput>({
 		environmentId: 'env-1',
+		environmentName: 'Staging',
+		providerType: 'gitlab',
 		config: {
 			direction: 'promote',
 			settings: { schemaVersion: 1, baseBranchName: 'staging', createBranchOnPromotion },
@@ -44,25 +42,23 @@ describe('PromotionChangeService.getPreview review gate', () => {
 	const promotionsService = mock<PromotionsService>();
 	const environmentResolver = mock<PromotionEnvironmentResolver>();
 	const reviewGate = mock<PromotionReviewGateService>();
-	const logger = mock<Logger>();
-	logger.scoped.mockReturnValue(logger);
 
 	const service = new PromotionChangeService(
 		promotionsService,
 		mock<N8nPackagesService>(),
-		mock<WorkflowRepository>(),
-		mock<SharedWorkflowRepository>(),
-		mock<VariablesRepository>(),
-		mock<CredentialsRepository>(),
-		mock<TagImporter>(),
-		mock<DataTableService>(),
-		mock<DataTableSerializer>(),
-		mock<ModuleRegistry>(),
+		mock<ApplyPreviewService>(),
+		new PromotePreviewService(
+			mock<N8nPackagesService>(),
+			mock<SharedWorkflowRepository>(),
+			reviewGate,
+			mock<PromotionCredentialSelectionService>(),
+			mock<PromoteDependencyCheckService>(),
+		),
+		mock<LocalPackageEntities>(),
 		environmentResolver,
-		reviewGate,
-		logger,
+		mock(),
+		mock<PromotionCredentialSelectionService>(),
 	);
-	const query = { sort: 'name', order: 'asc' } as const;
 
 	beforeEach(() => {
 		// The Git work starts with this read, so a test that expects no Git work asserts it is not called.
@@ -74,46 +70,52 @@ describe('PromotionChangeService.getPreview review gate', () => {
 	});
 
 	it('returns an empty preview with the blocker and skips the git work', async () => {
-		reviewGate.findPromoteBlocker.mockResolvedValue({ code: 'reviewOpen', reviewId: 'review-1' });
+		reviewGate.findPromoteBlocker.mockResolvedValue({
+			code: 'reviewOpen',
+			reviewId: 'review-1',
+			viewerCanRead: true,
+		});
 
-		const preview = await service.getPreview(pusher, 'project-1', 'promote', query);
+		const preview = await service.getPreview(user, 'project-1', 'promote');
 
 		expect(preview).toEqual({
 			commitSha: null,
 			source: { environmentId: 'env-1', branchName: 'staging' },
-			changes: [],
+			environment: { name: 'Staging', providerType: 'gitlab', createBranchOnPromotion: true },
 			resources: [],
 			dependencies: [],
-			blocker: { code: 'reviewOpen', reviewId: 'review-1' },
+			blocker: { code: 'reviewOpen', reviewId: 'review-1', viewerCanRead: true },
+			revision: expect.any(String),
 		});
-		expect(reviewGate.findPromoteBlocker).toHaveBeenCalledWith('project-1', 'env-1');
+		expect(reviewGate.findPromoteBlocker).toHaveBeenCalledWith(user, 'project-1', 'env-1');
 		expect(promotionsService.readBranchPackage).not.toHaveBeenCalled();
 	});
 
 	it('does not run the gate when the promote pushes directly', async () => {
 		environmentResolver.resolveForProject.mockResolvedValue(branched(false));
 
-		await expect(service.getPreview(pusher, 'project-1', 'promote', query)).rejects.toThrow(
-			'compare ran',
-		);
+		await expect(service.getPreview(user, 'project-1', 'promote')).rejects.toThrow('compare ran');
 
 		expect(reviewGate.findPromoteBlocker).not.toHaveBeenCalled();
 	});
 
 	it('does not run the gate for an apply preview', async () => {
-		await expect(service.getPreview(puller, 'project-1', 'apply', query)).rejects.toThrow(
-			'compare ran',
-		);
+		await expect(service.getPreview(user, 'project-1', 'apply')).rejects.toThrow('compare ran');
 
 		expect(environmentResolver.resolveForProject).not.toHaveBeenCalled();
 		expect(reviewGate.findPromoteBlocker).not.toHaveBeenCalled();
 	});
 
-	it('checks the permission before the gate', async () => {
-		await expect(service.getPreview(nobody, 'project-1', 'promote', query)).rejects.toThrow(
-			ForbiddenError,
-		);
+	it('checks the role in the project before the gate', async () => {
+		vi.mocked(userHasScopes).mockResolvedValueOnce(false);
 
+		const preview = service.getPreview(user, 'project-1', 'promote');
+
+		await expect(preview).rejects.toThrow(ForbiddenError);
+		await expect(preview).rejects.toThrow('requires the promotions:promote scope');
+		expect(userHasScopes).toHaveBeenCalledWith(user, ['promotions:promote'], false, {
+			projectId: 'project-1',
+		});
 		expect(environmentResolver.resolveForProject).not.toHaveBeenCalled();
 		expect(reviewGate.findPromoteBlocker).not.toHaveBeenCalled();
 		expect(promotionsService.readBranchPackage).not.toHaveBeenCalled();

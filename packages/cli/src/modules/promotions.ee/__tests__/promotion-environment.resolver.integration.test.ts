@@ -1,3 +1,4 @@
+import { onTestFinished } from 'vitest';
 import type { PromotionDirection, PromotionEnvironmentSettings } from '@n8n/api-types';
 import {
 	createTeamProject,
@@ -6,7 +7,7 @@ import {
 	testModules,
 } from '@n8n/backend-test-utils';
 import type { User } from '@n8n/db';
-import { ProjectRepository } from '@n8n/db';
+import { ProjectRepository, SettingsRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 
 import { BadRequestError } from '@n8n/errors';
@@ -16,6 +17,7 @@ import { PromotionEnvironmentProjectRepository } from '../database/repositories/
 import { PromotionEnvironmentRepository } from '../database/repositories/promotion-environment.repository';
 import { PromotionProviderRepository } from '../database/repositories/promotion-provider.repository';
 import { PromotionEnvironmentResolver } from '../promotion-environment.resolver';
+import { PromotionSettingsService } from '../promotion-settings.service';
 
 let providerRepository: PromotionProviderRepository;
 let environmentRepository: PromotionEnvironmentRepository;
@@ -41,6 +43,7 @@ beforeAll(async () => {
 		environmentRepository,
 		linkRepository,
 		Container.get(ProjectRepository),
+		Container.get(PromotionSettingsService),
 	);
 });
 
@@ -54,6 +57,7 @@ beforeEach(async () => {
 	await environmentRepository.delete({});
 	await providerRepository.delete({});
 	await testDb.truncate(['SharedWorkflow', 'ProjectRelation', 'Project']);
+	await Container.get(SettingsRepository).delete({ key: 'promotions.projectEnvironments' });
 	owner = await createOwner();
 });
 
@@ -123,6 +127,15 @@ describe('PromotionEnvironmentResolver', () => {
 	});
 
 	describe('resolveForProject', () => {
+		beforeEach(async () => {
+			vi.stubEnv('N8N_PROMOTIONS_PROJECT_ENVIRONMENTS_ENABLED', 'true');
+			await Container.get(PromotionSettingsService).update(owner, { projectEnvironments: true });
+		});
+
+		afterEach(() => {
+			vi.unstubAllEnvs();
+		});
+
 		it("uses the project's environment for that direction over the instance one", async () => {
 			await createEnvironment({ name: 'instanceRepo', scope: 'instance' });
 			const { environment: projectEnvironment } = await createEnvironment({
@@ -163,5 +176,38 @@ describe('PromotionEnvironmentResolver', () => {
 				BadRequestError,
 			);
 		});
+	});
+
+	describe('findInstanceEnvironmentProjectIds', () => {
+		it.each([{ enabled: false }, { enabled: true }])(
+			'leaves out the projects with their own Promote environment only while project environments are on (on: $enabled)',
+			async ({ enabled }) => {
+				const { environment: projectPromote } = await createEnvironment({
+					name: 'teamPromote',
+					scope: 'projects',
+					direction: 'promote',
+				});
+				const { environment: projectApply } = await createEnvironment({
+					name: 'teamApply',
+					scope: 'projects',
+				});
+				const promoteLinked = await createTeamProject('Orders', owner);
+				const applyLinked = await createTeamProject('Billing', owner);
+				await linkRepository.linkProject(promoteLinked.id, projectPromote.id, 'promote');
+				await linkRepository.linkProject(applyLinked.id, projectApply.id, 'apply');
+				vi.stubEnv('N8N_PROMOTIONS_PROJECT_ENVIRONMENTS_ENABLED', 'true');
+				onTestFinished(() => {
+					vi.unstubAllEnvs();
+				});
+				await Container.get(PromotionSettingsService).update(owner, {
+					projectEnvironments: enabled,
+				});
+
+				const covered = await resolver.findInstanceEnvironmentProjectIds('promote');
+
+				const expected = enabled ? [applyLinked.id] : [promoteLinked.id, applyLinked.id];
+				expect(covered).toEqual(expected.sort());
+			},
+		);
 	});
 });

@@ -1,10 +1,26 @@
 import type { ZodOpenAPIMetadata } from '@asteasolutions/zod-to-openapi';
 
 export const importPackageRequestFieldDocs = {
+	preferenceConflictPolicy: {
+		description:
+			'For Preferences with changed content: fail blocks import, skip keeps the destination, and replace explicitly replaces its content. Identical content is always skipped. Defaults to fail. Source and creator stay unchanged on replacement. Personal Preferences belong to the importing user.',
+	},
+	deletedPreferenceIds: {
+		description:
+			'JSON array of destination Preference UUIDs to remove. Personal Preferences must belong to the caller. Other Preferences remain unchanged. Requires a Preferences collection. Project IDs must belong to the destination project or package projects.',
+	},
+	skillIds: {
+		description:
+			'Import only these Skills. Send a JSON array. An empty array selects none. Omit to use the package selection.',
+	},
+	deletedSkillIds: {
+		description:
+			'Explicit destination Skill removals as a JSON array. Consumers and source-managed Skills prevent removal.',
+	},
 	package: { description: 'Gzip-compressed tar package (`.n8np`).' },
 	projectId: {
 		description:
-			"Target project id. Omit or send empty to import into the caller's personal project.",
+			"Target project id. Omit or send empty to import workflows and Agents into the caller's personal project. Standalone project Preferences require an explicit projectId, which can name a team or personal project.",
 	},
 	folderId: {
 		description: 'Optional folder within the target project. Omit or send empty for project root.',
@@ -30,8 +46,8 @@ export const importPackageRequestFieldDocs = {
 			'was retained. ' +
 			'Otherwise, also when the package has no completeness flag, it is listed under ' +
 			'`credentials.incomplete` and blocks workflow publishing with `incomplete-credential`. ' +
-			'`create-with-values` requires the `credential:create` scope when the import creates ' +
-			'a credential. ' +
+			'`create-stub` and `create-with-values` require the `credential:create` scope when the ' +
+			'import creates a credential. ' +
 			'`must-preexist` requires every referenced credential to already exist.',
 	},
 	credentialConflictPolicy: {
@@ -62,43 +78,49 @@ export const importPackageRequestFieldDocs = {
 			'the target instance. These explicit bindings are validated on type and applied before ' +
 			'`credentialMatchingMode` resolution runs.',
 	},
-	workflowConflictPolicy: {
+	conflictPolicy: {
 		description:
-			'`new-version` updates matching workflows and creates a new version; the archived state ' +
-			'follows the package, so a matching workflow is archived or unarchived to match it. ' +
-			'`fail` rejects the import when any matching workflow exists, and `skip` leaves matching ' +
-			'workflows unchanged. Archived workflows in the target project match like any other. An ' +
-			'archive state change also needs the `workflow:delete` scope.',
+			'Applies to Agents, workflows, and Skills. `new-version` replaces ' +
+			'matched definitions and saves a changed skill as a new version. ' +
+			'`fail` rejects the import when an Agent or workflow matches, or when a matched skill ' +
+			'has other content. A matched skill with the same content is kept. ' +
+			'`skip` leaves matched definitions and skills unchanged. ' +
+			'All policies create entities and skills that have no match. ' +
+			'A new version of a project or instance skill applies to all Agents on the instance that ' +
+			'follow the skill, also Agents that are not in the package. ' +
+			'A standalone Skill conflict returns 409 with a `skill-conflict` issue. An Agent Skill dependency conflict returns 422 with an `agent-invalid` issue. ' +
+			'Matched workflows also follow the package ' +
+			'archive state under `new-version`; this change needs `workflow:delete`. ' +
+			'This required field replaces `workflowConflictPolicy`. The old field is rejected.',
 	},
-	workflowPublishingPolicy: {
+	publishingPolicy: {
 		description:
-			'Controls whether imported workflows are published after content is written. ' +
-			'`preserve-published-state` (default) keeps new workflows inactive, and republishes an ' +
-			'updated workflow only when it was already published and the package carries the ' +
-			'version the source publishes — so drafts are never published. `match-source` publishes ' +
-			'the version the package carries when the source publishes it, and unpublishes when the ' +
-			'source publishes nothing; when the source publishes a version the package does not carry, ' +
-			'the target keeps its published version. `publish-all` publishes every imported workflow. ' +
-			'`unpublish-all` leaves new workflows inactive and unpublishes updated workflows that ' +
-			'were published.',
+			'Controls publication of imported Agents and workflows after definitions are saved. ' +
+			'`preserve-published-state` (default) keeps new entities unpublished. It republishes an ' +
+			'updated entity only if it was published and the package contains the version published ' +
+			'at the source. `match-source` publishes the imported definition when the source publishes ' +
+			'it. It unpublishes the destination when the source has no published version. Both policies ' +
+			'leave publication unchanged when the source publishes a version absent from the package. ' +
+			'`publish-all` requests publication of imported entities. `unpublish-all` leaves new ' +
+			'entities unpublished and unpublishes updated entities. Skipped entities remain unchanged. ' +
+			'Archived workflows remain unpublished. Publication failures do not undo saved definitions. ' +
+			'Only the Agent revision saved by the import can be published or unpublished. ' +
+			'This field replaces `workflowPublishingPolicy` and `agentPublishingPolicy`. The old fields are rejected.',
 	},
-	workflowIdPolicy: {
+	idPolicy: {
 		description:
-			'Controls the id each newly created workflow receives. `source` (default) reuses the ' +
-			"package's own workflow id on the target instance, which best fits promotion use cases " +
-			'where the same workflow moves between environments. `new` mints a fresh id and records ' +
-			'the package id as `sourceWorkflowId`, so the same package can be imported repeatedly ' +
-			'without id collisions — best suited to marketplace imports. Workflows matched to an ' +
-			'existing workflow in the target project (status `updated` or `skipped`) always keep that ' +
-			"workflow's current id, regardless of policy.",
+			'Controls IDs for newly created Agents and workflows. Only `source` is supported. ' +
+			'It uses the package ID. An ID already used by an unmatched Agent or workflow, in any project, ' +
+			'blocks the import. ' +
+			'Matched entities keep their destination ID. Agent and workflow identity maps remain separate. ' +
+			'This field replaces `workflowIdPolicy` and `agentIdPolicy`. The old fields are rejected.',
 	},
 	missingNodeTypeMode: {
 		description:
-			'What to do when a workflow in the package uses a node type — or a version of a node ' +
-			'type — this instance does not have. `fail` (default) rejects the import before anything ' +
-			'is written, listing every missing `(nodeType, typeVersion)` pair and the workflows that ' +
-			'use it. `import-anyway` imports the package; workflows containing missing node types are ' +
-			'never published by this import, regardless of `workflowPublishingPolicy`.',
+			'Controls missing node types and versions in workflow nodes and Agent node tools. ' +
+			'`fail` (default) rejects the import before writes. The issues identify the affected ' +
+			'consumers. `import-anyway` saves the definitions but blocks their publication. ' +
+			'This applies to both Agents and workflows.',
 	},
 	projectConflictPolicy: {
 		description:
@@ -109,8 +131,9 @@ export const importPackageRequestFieldDocs = {
 			"those details with the package's; a detail the package omits is left as it is, not " +
 			'cleared. `fail` rejects the import before anything is written, with one `project-conflict` ' +
 			'issue per existing project. A package project id belonging to a personal project, or to ' +
-			'a team project the caller cannot update, always rejects the import. Ignored for workflow ' +
-			'packages.',
+			'a team project the caller cannot update, always rejects the import. A new project needs ' +
+			'the `project:create` scope. `overwrite` needs `project:update` only when it changes a ' +
+			'detail. Ignored for workflow packages.',
 	},
 	folderConflictPolicy: {
 		description:
@@ -124,10 +147,12 @@ export const importPackageRequestFieldDocs = {
 			'then removed too, but only once nothing is left inside them. Removals are listed under ' +
 			'`removedWorkflows` and `removedFolders`; see `overwriteDeletionPolicy`. A folder whose ' +
 			'id sits under a different parent, or belongs to another project, always blocks the ' +
-			'import. `overwrite` is project-packages-only, needs the `workflow:delete` and ' +
-			'`folder:delete` scopes, is rejected against a `projectConflictPolicy` other than ' +
-			'`overwrite`, and blocks up front if the caller cannot delete something it would remove. ' +
-			'Folders need the `folder:create` scope and a folders-enabled licence.',
+			'import. `overwrite` is project-packages-only. When it removes a workflow, it needs the ' +
+			'`workflow:delete` scope. When it removes a folder, it needs `folder:delete`. ' +
+			'It is rejected against a `projectConflictPolicy` other than `overwrite`, and blocks ' +
+			'up front if the caller cannot delete something it would remove. ' +
+			'The import needs the `folder:create` scope only when it creates a folder, and a ' +
+			'folders-enabled license only when it creates, changes or removes a folder.',
 	},
 	overwriteDeletionPolicy: {
 		description:
@@ -151,7 +176,8 @@ export const importPackageRequestFieldDocs = {
 		description:
 			'Controls what happens when a referenced data table has no match in the target ' +
 			'project. `create` (default) creates it from the package schema, keeping the source ' +
-			'id, with no rows; requires the `dataTable:create` scope. `must-preexist` rejects the ' +
+			'id, with no rows. It requires the `dataTable:create` scope only when it creates a ' +
+			'table. A table that already exists needs no scope. `must-preexist` rejects the ' +
 			'import. `do-nothing` skips creation of missing tables. Under the `keep-existing`, ' +
 			'`fail`, and `overwrite-non-destructive` schema conflict policies, matched tables are ' +
 			'still validated for schema compatibility and can still block the import. The import ' +
@@ -249,6 +275,18 @@ export const importPackageRequestFieldDocs = {
 } as const satisfies Record<string, ZodOpenAPIMetadata>;
 
 export const importPackageSelectionRequestFieldDocs = {
+	selectedPreferenceIds: {
+		description:
+			'JSON array of Preference UUIDs to import. Omit to import no Preferences. Project Preferences must belong to selectedProjectId. Instance and personal Preferences can be selected explicitly.',
+	},
+	selectedSkillIds: {
+		description:
+			'Source Skill IDs to import as a JSON array. Omit or send an empty array to leave Skills unselected.',
+	},
+	deletedSkillIds: {
+		description:
+			'Destination Skill IDs to remove as a JSON array. Consumer references and source-managed destinations block removal.',
+	},
 	selectedProjectId: {
 		description:
 			'Id of the single source project the selection is scoped to, as it appears in the package.',
@@ -269,19 +307,18 @@ export const importPackageSelectionRequestFieldDocs = {
 			'is a no-op unless it is also a selected destination. Must not contain a selected ' +
 			"workflow's destination id. Needs the `workflow:delete` scope.",
 	},
-	workflowConflictPolicy: {
+	conflictPolicy: {
 		description:
 			'What happens when a selected workflow matches an existing workflow by source id in the ' +
 			'target project. `new-version` (default) updates it and creates a new version; `fail` ' +
 			'rejects the import when any matching workflow exists; `skip` leaves matching workflows ' +
 			'unchanged. An archive state change also needs the `workflow:delete` scope.',
 	},
-	workflowIdPolicy: {
+	idPolicy: {
 		description:
-			'Controls the id each newly created workflow receives. `source` (default) reuses the ' +
-			"package's own workflow id on the target instance; `new` mints a fresh id and records " +
-			'the package id as `sourceWorkflowId`. Workflows matched to an existing workflow keep ' +
-			"that workflow's current id, regardless of policy.",
+			'Controls IDs for newly created workflows. Only `source` is supported. It uses the package ID. ' +
+			'An ID already used by an unmatched workflow, in any project, blocks the import. ' +
+			'Matched workflows keep their destination ID.',
 	},
 	overwriteDeletionPolicy: {
 		description:

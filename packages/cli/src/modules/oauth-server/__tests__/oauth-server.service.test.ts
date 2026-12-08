@@ -7,13 +7,21 @@ import { type EventService, type UrlService } from '@n8n/backend-services';
 import { ProtectedResourceRegistry } from '@n8n/backend-services/auth';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
-import type { User } from '@n8n/db';
+import type { TransactionRunner } from '@n8n/db';
+import {
+	GLOBAL_MEMBER_ROLE,
+	GLOBAL_OWNER_ROLE,
+	Person,
+	ServiceAccount,
+	ServiceAccountDetails,
+	type User,
+	type OperationContext,
+} from '@n8n/db';
 import type { Response } from 'express';
 import type { Mock, Mocked } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import { AuthService } from '@/auth/auth.service';
-import type { PostHogClient } from '@/posthog';
 import { McpProtectedResource } from '@/modules/mcp/mcp-protected-resource';
 import type { McpConfig } from '@/modules/mcp/mcp.config';
 import type { McpSettingsService } from '@/modules/mcp/mcp.settings.service';
@@ -21,8 +29,11 @@ import { UserManagementMailer } from '@/user-management/email';
 
 import type { AuthorizationCode } from '../database/entities/oauth-authorization-code.entity';
 import type { OAuthClient } from '../database/entities/oauth-client.entity';
+import type { UserConsent } from '../database/entities/oauth-user-consent.entity';
 import { OAuthClientRepository } from '../database/repositories/oauth-client.repository';
 import { UserConsentRepository } from '../database/repositories/oauth-user-consent.repository';
+import type { OAuthGrantRepository } from '../database/repositories/oauth-grant.repository';
+import { OAuthGrantService } from '../oauth-grant.service';
 import { OAuthAuthorizationCodeService } from '../oauth-authorization-code.service';
 import { OAuthConsentService } from '../oauth-consent.service';
 import { OAuthServerService } from '../oauth-server.service';
@@ -50,6 +61,19 @@ let oauthConsentService: Mocked<OAuthConsentService>;
 
 // Shared, immutable across tests: the base URLs gate the first-party client_id guard.
 const urlServiceMock = mock<UrlService>();
+
+const activeGrantUser = mock<User>({ disabled: false });
+const grantRepository = mock<OAuthGrantRepository>();
+const grantTransactionRunner = mock<TransactionRunner>();
+const grantService = new OAuthGrantService(grantTransactionRunner, grantRepository);
+
+beforeEach(() => {
+	grantRepository.lockUserForGrant.mockReset().mockResolvedValue(activeGrantUser);
+	grantTransactionRunner.run.mockImplementation(
+		async <T>(ctx: OperationContext, work: (ctx: OperationContext) => Promise<T>) =>
+			await work(ctx),
+	);
+});
 
 describe('OAuthServerService', () => {
 	beforeAll(() => {
@@ -95,6 +119,7 @@ describe('OAuthServerService', () => {
 			eventService,
 			authService,
 			oauthConsentService,
+			grantService,
 		);
 	});
 
@@ -118,7 +143,7 @@ describe('OAuthServerService', () => {
 					clientSecretExpiresAt: null,
 				} as OAuthClient;
 
-				oauthClientRepository.findOneBy.mockResolvedValue(client);
+				oauthClientRepository.findById.mockResolvedValue(client);
 
 				const result = await service.clientsStore.getClient('client-123');
 
@@ -146,7 +171,7 @@ describe('OAuthServerService', () => {
 					clientSecretExpiresAt: 1234567890,
 				} as OAuthClient;
 
-				oauthClientRepository.findOneBy.mockResolvedValue(client);
+				oauthClientRepository.findById.mockResolvedValue(client);
 
 				const result = await service.clientsStore.getClient('client-123');
 
@@ -157,7 +182,7 @@ describe('OAuthServerService', () => {
 			});
 
 			it('should return undefined when client not found', async () => {
-				oauthClientRepository.findOneBy.mockResolvedValue(null);
+				oauthClientRepository.findById.mockResolvedValue(null);
 
 				const result = await service.clientsStore.getClient('nonexistent');
 
@@ -223,15 +248,16 @@ describe('OAuthServerService', () => {
 					mock<EventService>(),
 					mock<AuthService>(),
 					mock<OAuthConsentService>(),
+					grantService,
 				);
 			});
 
 			it('lazily upserts and returns a virtual client on a DB miss for a first-party resource', async () => {
-				oauthClientRepository.findOneBy.mockResolvedValue(null);
+				oauthClientRepository.findById.mockResolvedValue(null);
 
 				const result = await firstPartyService.clientsStore.getClient(FIRST_PARTY_URL);
 
-				expect(oauthClientRepository.upsert).toHaveBeenCalledWith(
+				expect(oauthClientRepository.upsertVirtualClient).toHaveBeenCalledWith(
 					{
 						id: FIRST_PARTY_URL,
 						name: 'My Form',
@@ -244,7 +270,7 @@ describe('OAuthServerService', () => {
 						clientSecretExpiresAt: null,
 						isFirstParty: true,
 					},
-					['id'],
+					{},
 				);
 				expect(result).toEqual({
 					client_id: FIRST_PARTY_URL,
@@ -259,11 +285,11 @@ describe('OAuthServerService', () => {
 			});
 
 			it('lazily upserts and returns a virtual client for a chat trigger resource URL', async () => {
-				oauthClientRepository.findOneBy.mockResolvedValue(null);
+				oauthClientRepository.findById.mockResolvedValue(null);
 
 				const result = await firstPartyService.clientsStore.getClient(CHAT_FIRST_PARTY_URL);
 
-				expect(oauthClientRepository.upsert).toHaveBeenCalledWith(
+				expect(oauthClientRepository.upsertVirtualClient).toHaveBeenCalledWith(
 					{
 						id: CHAT_FIRST_PARTY_URL,
 						name: 'My Chat',
@@ -274,7 +300,7 @@ describe('OAuthServerService', () => {
 						clientSecretExpiresAt: null,
 						isFirstParty: true,
 					},
-					['id'],
+					{},
 				);
 				expect(result).toMatchObject({
 					client_id: CHAT_FIRST_PARTY_URL,
@@ -286,16 +312,16 @@ describe('OAuthServerService', () => {
 			// The persisted row is only an FK placeholder; the live resource decides. Covers
 			// a webhook switched to bearer-only after its virtual client was already created.
 			it('returns undefined for a persisted first-party row whose resource is no longer first-party', async () => {
-				oauthClientRepository.findOneBy.mockResolvedValue(firstPartyRow(NON_FIRST_PARTY_URL));
+				oauthClientRepository.findById.mockResolvedValue(firstPartyRow(NON_FIRST_PARTY_URL));
 
 				const result = await firstPartyService.clientsStore.getClient(NON_FIRST_PARTY_URL);
 
 				expect(result).toBeUndefined();
-				expect(oauthClientRepository.upsert).not.toHaveBeenCalled();
+				expect(oauthClientRepository.upsertVirtualClient).not.toHaveBeenCalled();
 			});
 
 			it('returns a persisted first-party row while its resource is still first-party', async () => {
-				oauthClientRepository.findOneBy.mockResolvedValue(firstPartyRow(FIRST_PARTY_URL));
+				oauthClientRepository.findById.mockResolvedValue(firstPartyRow(FIRST_PARTY_URL));
 
 				const result = await firstPartyService.clientsStore.getClient(FIRST_PARTY_URL);
 
@@ -340,6 +366,7 @@ describe('OAuthServerService', () => {
 					mock<EventService>(),
 					mock<AuthService>(),
 					mock<OAuthConsentService>(),
+					grantService,
 				);
 			};
 
@@ -350,51 +377,51 @@ describe('OAuthServerService', () => {
 			])(
 				'returns undefined and does not upsert when the client_id is the resource URL with %s',
 				async (_, clientId) => {
-					oauthClientRepository.findOneBy.mockResolvedValue(null);
+					oauthClientRepository.findById.mockResolvedValue(null);
 
 					const result =
 						await buildServiceWithQueryIgnoringResolver().clientsStore.getClient(clientId);
 
 					expect(result).toBeUndefined();
-					expect(oauthClientRepository.upsert).not.toHaveBeenCalled();
+					expect(oauthClientRepository.upsertVirtualClient).not.toHaveBeenCalled();
 				},
 			);
 
 			it('upserts the virtual client when the client_id is the canonical resource URL', async () => {
-				oauthClientRepository.findOneBy.mockResolvedValue(null);
+				oauthClientRepository.findById.mockResolvedValue(null);
 
 				const result =
 					await buildServiceWithQueryIgnoringResolver().clientsStore.getClient(FIRST_PARTY_URL);
 
 				expect(result).toMatchObject({ client_id: FIRST_PARTY_URL });
-				expect(oauthClientRepository.upsert).toHaveBeenCalledWith(
+				expect(oauthClientRepository.upsertVirtualClient).toHaveBeenCalledWith(
 					expect.objectContaining({ id: FIRST_PARTY_URL, redirectUris: [FIRST_PARTY_URL] }),
-					['id'],
+					{},
 				);
 			});
 
 			it('returns undefined and does not upsert when the resolved resource is not first-party', async () => {
-				oauthClientRepository.findOneBy.mockResolvedValue(null);
+				oauthClientRepository.findById.mockResolvedValue(null);
 
 				const result = await firstPartyService.clientsStore.getClient(NON_FIRST_PARTY_URL);
 
 				expect(result).toBeUndefined();
-				expect(oauthClientRepository.upsert).not.toHaveBeenCalled();
+				expect(oauthClientRepository.upsertVirtualClient).not.toHaveBeenCalled();
 			});
 
 			it('returns undefined and does not upsert when no resource resolves', async () => {
-				oauthClientRepository.findOneBy.mockResolvedValue(null);
+				oauthClientRepository.findById.mockResolvedValue(null);
 
 				const result = await firstPartyService.clientsStore.getClient(
 					'https://n8n.example.com/form/unknown',
 				);
 
 				expect(result).toBeUndefined();
-				expect(oauthClientRepository.upsert).not.toHaveBeenCalled();
+				expect(oauthClientRepository.upsertVirtualClient).not.toHaveBeenCalled();
 			});
 
 			it('short-circuits without consulting the resolver registry for a non-webhook client_id', async () => {
-				oauthClientRepository.findOneBy.mockResolvedValue(null);
+				oauthClientRepository.findById.mockResolvedValue(null);
 				const registry = new ProtectedResourceRegistry(mock<Logger>());
 				const getByResourceUrl = vi.spyOn(registry, 'getByResourceUrl');
 				const svc = new OAuthServerService(
@@ -411,31 +438,123 @@ describe('OAuthServerService', () => {
 					mock<EventService>(),
 					mock<AuthService>(),
 					mock<OAuthConsentService>(),
+					grantService,
 				);
 
 				const result = await svc.clientsStore.getClient('https://evil.example.com/form/abc');
 
 				expect(result).toBeUndefined();
 				expect(getByResourceUrl).not.toHaveBeenCalled();
-				expect(oauthClientRepository.upsert).not.toHaveBeenCalled();
+				expect(oauthClientRepository.upsertVirtualClient).not.toHaveBeenCalled();
 			});
 		});
 
-		describe('registered-client cap excludes first-party clients', () => {
-			it('counts only non-first-party clients for the limit check', async () => {
-				oauthClientRepository.countBy.mockResolvedValue(0);
+		describe('registered-client cap', () => {
+			const limit = 2;
+			const now = new Date('2026-11-24T12:00:00.000Z');
+			/** The session length (10 minutes) plus the 5-minute margin. */
+			const cutoff = new Date('2026-11-24T11:45:00.000Z');
+			let cappedService: OAuthServerService;
 
-				await service.isClientLimitReached();
-
-				expect(oauthClientRepository.countBy).toHaveBeenCalledWith({ isFirstParty: false });
+			beforeEach(() => {
+				vi.useFakeTimers({ now, toFake: ['Date'] });
+				oauthClientRepository.countRegistered.mockReset();
+				oauthClientRepository.countRegisteredInUse.mockReset();
+				oauthClientRepository.deleteUnconsentedCreatedBefore.mockReset();
+				cappedService = new OAuthServerService(
+					logger,
+					mock<GlobalConfig>({ endpoints: { mcpMaxRegisteredClients: limit } }),
+					oauthSessionService,
+					oauthClientRepository,
+					tokenService,
+					authorizationCodeService,
+					userConsentRepository,
+					mock<ProtectedResourceRegistry>(),
+					mailer,
+					urlServiceMock,
+					eventService,
+					authService,
+					oauthConsentService,
+					grantService,
+				);
 			});
 
-			it('counts only non-first-party clients for the instance stats', async () => {
-				oauthClientRepository.countBy.mockResolvedValue(0);
+			afterEach(() => {
+				vi.useRealTimers();
+			});
 
-				await service.getInstanceClientStats();
+			it('has room below the cap without deleting any client', async () => {
+				oauthClientRepository.countRegistered.mockResolvedValue(limit - 1);
 
-				expect(oauthClientRepository.countBy).toHaveBeenCalledWith({ isFirstParty: false });
+				await expect(cappedService.hasRoomForNewClient()).resolves.toBe(true);
+
+				expect(oauthClientRepository.countRegistered).toHaveBeenCalledWith({});
+				expect(oauthClientRepository.deleteUnconsentedCreatedBefore).not.toHaveBeenCalled();
+			});
+
+			it('deletes clients that never received consent at the cap, then counts again', async () => {
+				oauthClientRepository.countRegistered
+					.mockResolvedValueOnce(limit)
+					.mockResolvedValueOnce(limit - 1);
+				oauthClientRepository.deleteUnconsentedCreatedBefore.mockResolvedValue(1);
+
+				await expect(cappedService.hasRoomForNewClient()).resolves.toBe(true);
+
+				expect(oauthClientRepository.deleteUnconsentedCreatedBefore).toHaveBeenCalledWith(
+					cutoff,
+					{},
+				);
+				expect(logger.info).toHaveBeenCalledWith(expect.any(String), { deleted: 1, limit });
+			});
+
+			it('has no room when no client can be deleted', async () => {
+				oauthClientRepository.countRegistered.mockResolvedValue(limit);
+				oauthClientRepository.deleteUnconsentedCreatedBefore.mockResolvedValue(0);
+
+				await expect(cappedService.hasRoomForNewClient()).resolves.toBe(false);
+
+				expect(logger.info).not.toHaveBeenCalled();
+			});
+
+			it('counts again after deleting nothing, because a concurrent request can free slots', async () => {
+				oauthClientRepository.countRegistered
+					.mockResolvedValueOnce(limit)
+					.mockResolvedValueOnce(limit - 1);
+				oauthClientRepository.deleteUnconsentedCreatedBefore.mockResolvedValue(0);
+
+				await expect(cappedService.hasRoomForNewClient()).resolves.toBe(true);
+			});
+
+			it('has no room when the deleted clients do not bring the count under the cap', async () => {
+				oauthClientRepository.countRegistered
+					.mockResolvedValueOnce(limit + 2)
+					.mockResolvedValueOnce(limit + 1);
+				oauthClientRepository.deleteUnconsentedCreatedBefore.mockResolvedValue(1);
+
+				await expect(cappedService.hasRoomForNewClient()).resolves.toBe(false);
+			});
+
+			it('has no room when deleting the clients fails', async () => {
+				const error = new Error('Database is locked');
+				oauthClientRepository.countRegistered.mockResolvedValue(limit);
+				oauthClientRepository.deleteUnconsentedCreatedBefore.mockRejectedValue(error);
+
+				await expect(cappedService.hasRoomForNewClient()).resolves.toBe(false);
+
+				expect(logger.error).toHaveBeenCalledWith(expect.any(String), { error });
+			});
+
+			it('leaves the clients that a registration would delete out of the instance stats', async () => {
+				oauthClientRepository.countRegisteredInUse.mockResolvedValue(limit - 1);
+
+				await expect(cappedService.getInstanceClientStats()).resolves.toEqual({
+					count: limit - 1,
+					limit,
+					atCapacity: false,
+				});
+
+				expect(oauthClientRepository.countRegisteredInUse).toHaveBeenCalledWith(cutoff, {});
+				expect(oauthClientRepository.countRegistered).not.toHaveBeenCalled();
 			});
 		});
 
@@ -453,20 +572,23 @@ describe('OAuthServerService', () => {
 					tos_uri: undefined,
 				};
 
-				oauthClientRepository.insert.mockResolvedValue({} as any);
+				oauthClientRepository.registerClient.mockResolvedValue(undefined);
 
 				const result = await service.clientsStore.registerClient!(clientInfo);
 
-				expect(oauthClientRepository.insert).toHaveBeenCalledWith({
-					id: 'new-client-123',
-					name: 'New Client',
-					redirectUris: ['https://example.com/callback'],
-					grantTypes: ['authorization_code', 'refresh_token'],
-					clientSecret: null,
-					clientSecretExpiresAt: null,
-					tokenEndpointAuthMethod: 'none',
-					isFirstParty: false,
-				});
+				expect(oauthClientRepository.registerClient).toHaveBeenCalledWith(
+					{
+						id: 'new-client-123',
+						name: 'New Client',
+						redirectUris: ['https://example.com/callback'],
+						grantTypes: ['authorization_code', 'refresh_token'],
+						clientSecret: null,
+						clientSecretExpiresAt: null,
+						tokenEndpointAuthMethod: 'none',
+						isFirstParty: false,
+					},
+					{},
+				);
 				expect(result).toEqual(clientInfo);
 			});
 
@@ -485,20 +607,23 @@ describe('OAuthServerService', () => {
 					tos_uri: undefined,
 				};
 
-				oauthClientRepository.insert.mockResolvedValue({} as any);
+				oauthClientRepository.registerClient.mockResolvedValue(undefined);
 
 				await service.clientsStore.registerClient!(clientInfo);
 
-				expect(oauthClientRepository.insert).toHaveBeenCalledWith({
-					id: 'new-client-123',
-					name: 'New Client',
-					redirectUris: ['https://example.com/callback'],
-					grantTypes: ['authorization_code'],
-					clientSecret: 'secret-123',
-					clientSecretExpiresAt: 1234567890,
-					tokenEndpointAuthMethod: 'client_secret_post',
-					isFirstParty: false,
-				});
+				expect(oauthClientRepository.registerClient).toHaveBeenCalledWith(
+					{
+						id: 'new-client-123',
+						name: 'New Client',
+						redirectUris: ['https://example.com/callback'],
+						grantTypes: ['authorization_code'],
+						clientSecret: 'secret-123',
+						clientSecretExpiresAt: 1234567890,
+						tokenEndpointAuthMethod: 'client_secret_post',
+						isFirstParty: false,
+					},
+					{},
+				);
 			});
 
 			it('should handle save errors gracefully', async () => {
@@ -515,7 +640,7 @@ describe('OAuthServerService', () => {
 				};
 
 				const error = new Error('Database error');
-				oauthClientRepository.insert.mockRejectedValue(error);
+				oauthClientRepository.registerClient.mockRejectedValue(error);
 
 				await expect(service.clientsStore.registerClient!(clientInfo)).rejects.toThrow(
 					'Database error',
@@ -536,7 +661,7 @@ describe('OAuthServerService', () => {
 				};
 
 				beforeEach(() => {
-					oauthClientRepository.insert.mockResolvedValue({} as any);
+					oauthClientRepository.registerClient.mockResolvedValue(undefined);
 				});
 
 				it('accepts a client_name at the maximum length', async () => {
@@ -773,7 +898,7 @@ describe('OAuthServerService', () => {
 			beforeEach(() => {
 				getAllowedRedirectUris.mockResolvedValue(['https://example.com/callback']);
 				authService.getCookieToken.mockReturnValue('valid-cookie');
-				authService.authenticateUserByCookie.mockResolvedValue(mock<User>({ id: 'user-1' }));
+				authService.authenticateUserByCookie.mockResolvedValue(mock<Person>({ id: 'user-1' }));
 			});
 
 			it('mints a code and skips the consent screen when a grant is reused', async () => {
@@ -1144,6 +1269,22 @@ describe('OAuthServerService', () => {
 	});
 
 	describe('exchangeAuthorizationCode', () => {
+		it.each([null, mock<User>({ disabled: true })])(
+			'requires an active code owner (%#)',
+			async (user) => {
+				authorizationCodeService.findAuthorizationCode.mockResolvedValueOnce(
+					mock<AuthorizationCode>({ userId: 'user-123', resource: null, scope: [] }),
+				);
+				grantRepository.lockUserForGrant.mockResolvedValueOnce(user);
+				await expect(
+					service.exchangeAuthorizationCode(mock({ client_id: 'client-123' }), 'code'),
+				).rejects.toBeInstanceOf(InvalidGrantError);
+				expect(authorizationCodeService.markAuthorizationCodeAsUsed).not.toHaveBeenCalled();
+				expect(tokenService.generateTokenPair).not.toHaveBeenCalled();
+				expect(tokenService.saveTokenPair).not.toHaveBeenCalled();
+			},
+		);
+
 		it('should validate code and return token pair', async () => {
 			const client = {
 				client_id: 'client-123',
@@ -1187,6 +1328,7 @@ describe('OAuthServerService', () => {
 			);
 			expect(authorizationCodeService.markAuthorizationCodeAsUsed).toHaveBeenCalledWith(
 				'auth-code-123',
+				{},
 			);
 			expect(tokenService.generateTokenPair).toHaveBeenCalledWith(
 				'user-456',
@@ -1201,6 +1343,7 @@ describe('OAuthServerService', () => {
 				'user-456',
 				['workflow:read'],
 				TEST_RESOURCE_URL,
+				{},
 			);
 			expect(result).toEqual({
 				access_token: 'access-token-123',
@@ -1253,6 +1396,7 @@ describe('OAuthServerService', () => {
 				eventService,
 				mock<AuthService>(),
 				mock<OAuthConsentService>(),
+				grantService,
 			);
 
 			const client = {
@@ -1289,7 +1433,13 @@ describe('OAuthServerService', () => {
 				'https://example.com/callback',
 			);
 
-			expect(eventService.emit).not.toHaveBeenCalled();
+			expect(eventService.emit).not.toHaveBeenCalledWith('mcp-oauth-completed', expect.anything());
+			expect(eventService.emit).toHaveBeenCalledWith('oauth-flow-step', {
+				step: 'token',
+				outcome: 'ok',
+				resourceUrl: formResourceUrl,
+				surface: 'trigger',
+			});
 		});
 
 		it('should handle authorization code exchange without redirect URI', async () => {
@@ -1328,6 +1478,7 @@ describe('OAuthServerService', () => {
 			);
 			expect(authorizationCodeService.markAuthorizationCodeAsUsed).toHaveBeenCalledWith(
 				'auth-code-123',
+				{},
 			);
 			// A code carrying no resource was approved against the default resource,
 			// so that is what the token is minted for.
@@ -1390,6 +1541,7 @@ describe('OAuthServerService', () => {
 					eventService,
 					mock<AuthService>(),
 					mock<OAuthConsentService>(),
+					grantService,
 				);
 
 				tokenService.generateTokenPair.mockReturnValue({
@@ -1527,6 +1679,7 @@ describe('OAuthServerService', () => {
 				'old-refresh-token',
 				'client-123',
 				'https://n8n.example.com/mcp-server/http',
+				expect.any(Function),
 			);
 			expect(result).toEqual(newTokens);
 		});
@@ -1557,6 +1710,7 @@ describe('OAuthServerService', () => {
 				'old-refresh-token',
 				'client-123',
 				undefined,
+				expect.any(Function),
 			);
 		});
 
@@ -1615,7 +1769,205 @@ describe('OAuthServerService', () => {
 				'old-refresh-token',
 				'client-123',
 				'https://n8n.example.com/mcp-server/http', // slash stripped
+				expect.any(Function),
 			);
+			expect(eventService.emit).toHaveBeenCalledWith('oauth-flow-step', {
+				step: 'refresh',
+				outcome: 'ok',
+				resourceUrl: 'https://n8n.example.com/mcp-server/http',
+			});
+		});
+
+		it('should record the granted resource of a refresh when the request names none', async () => {
+			urlServiceMock.getInstanceBaseUrl.mockReturnValue('https://n8n.example.com');
+			const client = {
+				client_id: 'client-123',
+				client_name: 'Test Client',
+				redirect_uris: ['https://example.com/callback'],
+				grant_types: ['refresh_token'],
+				token_endpoint_auth_method: 'none',
+				response_types: ['code'],
+				scope: 'read',
+				logo_uri: undefined,
+				tos_uri: undefined,
+			};
+
+			tokenService.validateAndRotateRefreshToken.mockImplementation(
+				async (_token, _clientId, _resource, onResourceResolved) => {
+					onResourceResolved?.('https://n8n.example.com/mcp-servers/sales-tools');
+					return {
+						access_token: 'new-access-token',
+						token_type: 'Bearer',
+						expires_in: 3600,
+						refresh_token: 'new-refresh-token',
+					};
+				},
+			);
+
+			await service.exchangeRefreshToken(client, 'old-refresh-token');
+
+			expect(eventService.emit).toHaveBeenCalledWith('oauth-flow-step', {
+				step: 'refresh',
+				outcome: 'ok',
+				resourceUrl: 'https://n8n.example.com/mcp-servers/sales-tools',
+			});
+		});
+
+		it('should record a failed refresh with its outcome and rethrow the error', async () => {
+			urlServiceMock.getInstanceBaseUrl.mockReturnValue('https://n8n.example.com');
+			const client = {
+				client_id: 'client-123',
+				client_name: 'Test Client',
+				redirect_uris: ['https://example.com/callback'],
+				grant_types: ['refresh_token'],
+				token_endpoint_auth_method: 'none',
+				response_types: ['code'],
+				scope: 'read',
+				logo_uri: undefined,
+				tos_uri: undefined,
+			};
+
+			await expect(
+				service.exchangeRefreshToken(
+					client,
+					'old-refresh-token',
+					undefined,
+					new URL('https://n8n.example.com/mcp-servers/deleted-server'),
+				),
+			).rejects.toThrow(InvalidTargetError);
+
+			expect(eventService.emit).toHaveBeenCalledWith('oauth-flow-step', {
+				step: 'refresh',
+				outcome: 'invalid_target',
+				resourceUrl: 'https://n8n.example.com/mcp-servers/deleted-server',
+			});
+		});
+	});
+
+	describe('OAuth flow steps', () => {
+		const client = {
+			client_id: 'client-123',
+			client_name: 'Test Client',
+			redirect_uris: ['https://example.com/callback'],
+			grant_types: ['authorization_code'],
+			token_endpoint_auth_method: 'none',
+			response_types: ['code'],
+			scope: 'read',
+			logo_uri: undefined,
+			tos_uri: undefined,
+		};
+		const params = {
+			redirectUri: 'https://example.com/callback',
+			codeChallenge: 'challenge-123',
+			resource: new URL(TEST_RESOURCE_URL),
+		};
+
+		function authorizeResponse() {
+			const res = mock<Response>();
+			res.status.mockReturnThis();
+			res.json.mockReturnThis();
+			return res;
+		}
+
+		it('records a started authorization as ok', async () => {
+			getAllowedRedirectUris.mockResolvedValue(['https://example.com/callback']);
+
+			await service.authorize(client, params, authorizeResponse());
+
+			expect(eventService.emit).toHaveBeenCalledWith(
+				'oauth-flow-step',
+				expect.objectContaining({
+					step: 'authorize',
+					outcome: 'ok',
+					resourceUrl: TEST_RESOURCE_URL,
+				}),
+			);
+		});
+
+		it('records an unavailable resource', async () => {
+			isResourceAvailable.mockResolvedValue(false);
+
+			await service.authorize(client, params, authorizeResponse());
+
+			expect(eventService.emit).toHaveBeenCalledWith(
+				'oauth-flow-step',
+				expect.objectContaining({ step: 'authorize', outcome: 'unavailable' }),
+			);
+		});
+
+		it('records a redirect URI that is not allowed', async () => {
+			getAllowedRedirectUris.mockResolvedValue(['https://other.example.com/callback']);
+
+			await service.authorize(client, params, authorizeResponse());
+
+			expect(eventService.emit).toHaveBeenCalledWith(
+				'oauth-flow-step',
+				expect.objectContaining({ step: 'authorize', outcome: 'invalid_request' }),
+			);
+		});
+
+		it('records an unknown resource indicator', async () => {
+			const unknown = 'https://n8n.example.com/not-a-resource';
+
+			await service.authorize(
+				client,
+				{ ...params, resource: new URL(unknown) },
+				authorizeResponse(),
+			);
+
+			expect(eventService.emit).toHaveBeenCalledWith('oauth-flow-step', {
+				step: 'authorize',
+				outcome: 'invalid_target',
+				resourceUrl: unknown,
+			});
+		});
+
+		it('records an unknown authorization code and rethrows the error', async () => {
+			authorizationCodeService.findAuthorizationCode.mockResolvedValue(null);
+
+			await expect(
+				service.exchangeAuthorizationCode(
+					client,
+					'unknown-code',
+					undefined,
+					undefined,
+					new URL(TEST_RESOURCE_URL),
+				),
+			).rejects.toBeInstanceOf(InvalidGrantError);
+
+			expect(eventService.emit).toHaveBeenCalledWith('oauth-flow-step', {
+				step: 'token',
+				outcome: 'invalid_grant',
+				resourceUrl: TEST_RESOURCE_URL,
+			});
+		});
+
+		it('still returns the tokens when a listener of the step throws', async () => {
+			authorizationCodeService.findAuthorizationCode.mockResolvedValue({
+				userId: 'user-456',
+				clientId: 'client-123',
+				resource: TEST_RESOURCE_URL,
+				scope: ['workflow:read'],
+			} as AuthorizationCode);
+			tokenService.generateTokenPair.mockReturnValue({
+				accessToken: 'access-token-123',
+				refreshToken: 'refresh-token-456',
+				audience: TEST_RESOURCE_URL,
+			});
+			tokenService.saveTokenPair.mockResolvedValue();
+			tokenService.getAccessTokenExpirySeconds.mockReturnValue(3600);
+			authorizationCodeService.markAuthorizationCodeAsUsed.mockResolvedValue();
+			eventService.emit.mockImplementation((name) => {
+				if (name === 'oauth-flow-step') throw new Error('listener failed');
+				return true;
+			});
+
+			const result = await service.exchangeAuthorizationCode(client, 'auth-code-123');
+
+			expect(result.access_token).toBe('access-token-123');
+			expect(logger.warn).toHaveBeenCalledWith('Could not record an OAuth flow step', {
+				error: 'listener failed',
+			});
 		});
 	});
 
@@ -1637,34 +1989,86 @@ describe('OAuthServerService', () => {
 		});
 	});
 
-	describe('deleteClient', () => {
-		// The GC step deletes the client through a single conditional query
-		// (`DELETE ... WHERE id = :clientId AND NOT EXISTS (<remaining consents>)`),
-		// so both repositories are driven via query builders rather than the
-		// repository `delete()` shortcut. `affected` decides whether the client
-		// row was actually removed.
-		const mockGarbageCollect = (affected: number) => {
-			(userConsentRepository as any).metadata = { tableName: 'oauth_user_consents' };
-			const execute = vi.fn().mockResolvedValue({ affected });
-			(oauthClientRepository.createQueryBuilder as unknown as Mock).mockReturnValue({
-				delete: () => ({ from: () => ({ where: () => ({ execute }) }) }),
-			});
-			return execute;
-		};
+	const serviceAccount = Object.assign(new ServiceAccount(), {
+		id: 'sa-1',
+		role: GLOBAL_MEMBER_ROLE,
+		details: Object.assign(new ServiceAccountDetails(), { name: 'Deploy bot' }),
+	});
 
+	describe('getAllClients', () => {
+		it('shows a service account owner by its name and with an empty email', async () => {
+			const manager = Object.assign(new Person(), { id: 'owner-1', role: GLOBAL_OWNER_ROLE });
+			userConsentRepository.findConnectedClients.mockResolvedValue({
+				rows: [
+					{
+						userId: 'sa-1',
+						clientId: 'client-123',
+						grantedAt: 1000,
+						scope: [],
+						client: { id: 'client-123', name: 'Test Client' },
+						user: serviceAccount,
+					} as unknown as UserConsent,
+				],
+				total: 1,
+			});
+			userConsentRepository.findConsentOwners.mockResolvedValue([]);
+			userConsentRepository.countConnectedConsents.mockResolvedValue(1);
+
+			const result = await service.getAllClients(manager, { ownership: 'all' });
+
+			expect(result.clients[0].owner).toEqual({
+				id: 'sa-1',
+				firstName: 'Deploy bot',
+				lastName: null,
+				email: '',
+			});
+		});
+
+		it('leaves out the secret and the owner columns of a client', async () => {
+			const manager = Object.assign(new Person(), { id: 'owner-1', role: GLOBAL_OWNER_ROLE });
+			userConsentRepository.findConnectedClients.mockResolvedValue({
+				rows: [
+					{
+						userId: 'owner-1',
+						clientId: 'client-123',
+						grantedAt: 1000,
+						scope: [],
+						client: {
+							id: 'client-123',
+							name: 'Test Client',
+							clientSecret: 'secret',
+							clientSecretExpiresAt: 123,
+							serviceAccountId: null,
+						},
+						user: manager,
+					} as unknown as UserConsent,
+				],
+				total: 1,
+			});
+			userConsentRepository.countConnectedConsents.mockResolvedValue(1);
+
+			const result = await service.getAllClients(manager, {});
+
+			expect(result.clients).toEqual([
+				{ id: 'client-123', name: 'Test Client', grantedAt: 1000, scopes: [], lastUsedAt: null },
+			]);
+		});
+	});
+
+	describe('deleteClient', () => {
 		it("should revoke only the user's grant and keep the client while other consents remain", async () => {
 			const client = {
 				id: 'client-123',
 				name: 'Test Client',
 			} as OAuthClient;
 
-			oauthClientRepository.findOne.mockResolvedValue(client);
+			oauthClientRepository.findById.mockResolvedValue(client);
 			userConsentRepository.findOne.mockResolvedValue({
 				userId: 'user-456',
 				clientId: 'client-123',
 				user: { id: 'user-456', email: 'owner@n8n.io', firstName: 'Owner' },
 			} as any);
-			const execute = mockGarbageCollect(0);
+			oauthClientRepository.deleteIfUnused.mockResolvedValue(false);
 
 			await service.deleteClient('client-123', 'user-456');
 
@@ -1677,7 +2081,11 @@ describe('OAuthServerService', () => {
 				clientId: 'client-123',
 				userId: 'user-456',
 			});
-			expect(execute).toHaveBeenCalled();
+			expect(oauthClientRepository.deleteIfUnused).toHaveBeenCalledWith('client-123', {});
+			expect(logger.info).not.toHaveBeenCalledWith(
+				'OAuth client deleted after last consent was revoked',
+				expect.anything(),
+			);
 		});
 
 		it('should garbage-collect the client when the last consent is revoked', async () => {
@@ -1686,13 +2094,13 @@ describe('OAuthServerService', () => {
 				name: 'Test Client',
 			} as OAuthClient;
 
-			oauthClientRepository.findOne.mockResolvedValue(client);
+			oauthClientRepository.findById.mockResolvedValue(client);
 			userConsentRepository.findOne.mockResolvedValue({
 				userId: 'user-456',
 				clientId: 'client-123',
 				user: { id: 'user-456', email: 'owner@n8n.io', firstName: 'Owner' },
 			} as any);
-			const execute = mockGarbageCollect(1);
+			oauthClientRepository.deleteIfUnused.mockResolvedValue(true);
 
 			await service.deleteClient('client-123', 'user-456');
 
@@ -1700,7 +2108,11 @@ describe('OAuthServerService', () => {
 				clientId: 'client-123',
 				userId: 'user-456',
 			});
-			expect(execute).toHaveBeenCalled();
+			expect(oauthClientRepository.deleteIfUnused).toHaveBeenCalledWith('client-123', {});
+			expect(logger.info).toHaveBeenCalledWith(
+				'OAuth client deleted after last consent was revoked',
+				{ clientId: 'client-123', clientName: 'Test Client' },
+			);
 		});
 
 		it('should notify the grant owner by email when someone else revokes their client', async () => {
@@ -1709,11 +2121,16 @@ describe('OAuthServerService', () => {
 				name: 'Test Client',
 			} as OAuthClient;
 
-			oauthClientRepository.findOne.mockResolvedValue(client);
+			const owner = Object.assign(new Person(), {
+				id: 'user-456',
+				email: 'owner@n8n.io',
+				firstName: 'Owner',
+			});
+			oauthClientRepository.findById.mockResolvedValue(client);
 			userConsentRepository.findOne.mockResolvedValue({
 				userId: 'user-456',
 				clientId: 'client-123',
-				user: { id: 'user-456', email: 'owner@n8n.io', firstName: 'Owner' },
+				user: owner,
 			} as any);
 			userConsentRepository.countBy.mockResolvedValue(1);
 			mailer.notifyMcpClientRevoked.mockResolvedValue({ emailSent: true });
@@ -1723,7 +2140,7 @@ describe('OAuthServerService', () => {
 
 			expect(mailer.notifyMcpClientRevoked).toHaveBeenCalledWith({
 				clientName: 'Test Client',
-				owner: { id: 'user-456', email: 'owner@n8n.io', firstName: 'Owner' },
+				owner,
 				revoker,
 			});
 		});
@@ -1734,7 +2151,7 @@ describe('OAuthServerService', () => {
 				name: 'Test Client',
 			} as OAuthClient;
 
-			oauthClientRepository.findOne.mockResolvedValue(client);
+			oauthClientRepository.findById.mockResolvedValue(client);
 			userConsentRepository.findOne.mockResolvedValue({
 				userId: 'user-456',
 				clientId: 'client-123',
@@ -1748,14 +2165,39 @@ describe('OAuthServerService', () => {
 			expect(mailer.notifyMcpClientRevoked).not.toHaveBeenCalled();
 		});
 
+		it('should not send an email when the grant owner is a service account', async () => {
+			const client = {
+				id: 'client-123',
+				name: 'Test Client',
+			} as OAuthClient;
+
+			oauthClientRepository.findById.mockResolvedValue(client);
+			userConsentRepository.findOne.mockResolvedValue({
+				userId: 'sa-1',
+				clientId: 'client-123',
+				user: serviceAccount,
+			} as unknown as UserConsent);
+			userConsentRepository.countBy.mockResolvedValue(1);
+			oauthClientRepository.deleteIfUnused.mockResolvedValue(false);
+
+			const revoker = Object.assign(new Person(), { id: 'admin-1', email: 'admin@n8n.io' });
+			await service.deleteClient('client-123', 'sa-1', revoker);
+
+			expect(userConsentRepository.delete).toHaveBeenCalledWith({
+				clientId: 'client-123',
+				userId: 'sa-1',
+			});
+			expect(mailer.notifyMcpClientRevoked).not.toHaveBeenCalled();
+		});
+
 		it('should throw when client does not exist', async () => {
-			oauthClientRepository.findOne.mockResolvedValue(null);
+			oauthClientRepository.findById.mockResolvedValue(null);
 
 			await expect(service.deleteClient('nonexistent', 'user-456')).rejects.toThrow(
 				'OAuth client with ID nonexistent not found',
 			);
 
-			expect(oauthClientRepository.delete).not.toHaveBeenCalled();
+			expect(oauthClientRepository.deleteIfUnused).not.toHaveBeenCalled();
 		});
 
 		it('should throw when user has no consent for the client', async () => {
@@ -1764,14 +2206,36 @@ describe('OAuthServerService', () => {
 				name: 'Test Client',
 			} as OAuthClient;
 
-			oauthClientRepository.findOne.mockResolvedValue(client);
+			oauthClientRepository.findById.mockResolvedValue(client);
 			userConsentRepository.findOne.mockResolvedValue(null);
 
 			await expect(service.deleteClient('client-123', 'other-user')).rejects.toThrow(
 				'OAuth client with ID client-123 not found',
 			);
 
-			expect(oauthClientRepository.delete).not.toHaveBeenCalled();
+			expect(oauthClientRepository.deleteIfUnused).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('revokeVirtualClients', () => {
+		it('passes the client IDs and the context to the repository', async () => {
+			const ctx = mock<OperationContext>();
+			const clientIds = ['https://sales.apps.example.com/_n8n/auth/app-1/callback'];
+			oauthClientRepository.removeVirtualClients.mockResolvedValue(1);
+
+			await service.revokeVirtualClients(clientIds, ctx);
+
+			expect(oauthClientRepository.removeVirtualClients).toHaveBeenCalledExactlyOnceWith(
+				clientIds,
+				ctx,
+			);
+		});
+
+		it('propagates a repository failure', async () => {
+			const error = new Error('Database unavailable');
+			oauthClientRepository.removeVirtualClients.mockRejectedValue(error);
+
+			await expect(service.revokeVirtualClients(['client'], {})).rejects.toBe(error);
 		});
 	});
 
@@ -1933,6 +2397,7 @@ describe('OAuthServerService', () => {
 				mock<EventService>(),
 				mock<AuthService>(),
 				mock<OAuthConsentService>(),
+				grantService,
 			);
 
 			expect(
@@ -1964,7 +2429,6 @@ describe('OAuthServerService', () => {
 				mock<GlobalConfig>(),
 				mock<ModuleRegistry>(),
 				mock<LicenseState>(),
-				mock<PostHogClient>(),
 			);
 			expect(mcpResource.getResourceUrl()).toBe('https://n8n-mcp.example.com/mcp-server/http');
 
@@ -1985,6 +2449,7 @@ describe('OAuthServerService', () => {
 				mock<EventService>(),
 				mock<AuthService>(),
 				mock<OAuthConsentService>(),
+				grantService,
 			);
 		};
 

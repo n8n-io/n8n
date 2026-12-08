@@ -10,20 +10,18 @@ import {
 import {
 	AGENT_SKILL_REFERENCE_MAX_COUNT,
 	agentSkillReferencePathSchema,
+	hasSkillInstructions,
 	skillNameKey,
-	type InstanceAiEvent,
 } from '@n8n/api-types';
+import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
+import { createHash } from 'node:crypto';
+
 import type {
 	AssistantSkillContent,
 	AssistantSkillContext,
 	AssistantSkillFileContent,
-	AssistantSkillProvider,
 	AssistantSkillSummary,
-} from '@n8n/backend-services';
-import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
-import { createHash } from 'node:crypto';
-
-import { createHubSkillDisplayMapper } from './instance-ai-skill-display';
+} from '@/modules/skills';
 
 const HUB_SKILL_DIRECTORY = '.n8n/skills/hub';
 const HUB_SKILL_ID_PREFIX = 'hub-';
@@ -31,33 +29,49 @@ const HUB_UNAVAILABLE_NOTICE = 'Hub skills are temporarily unavailable. Do not u
 
 export interface HubRunSkills {
 	source: RuntimeSkillSource;
-	availabilityNotice?: string;
-	mapSkillEventForDisplay?: (event: InstanceAiEvent) => InstanceAiEvent;
+}
+
+/** The skill reads of one Assistant run. Every read checks availability and the user's access. */
+export interface AssistantSkillReader {
+	isEnabled(): Promise<boolean>;
+	listSkills(context: AssistantSkillContext): Promise<AssistantSkillSummary[]>;
+	/** Reads the requested version, or the latest saved version when omitted. */
+	readSkill(
+		context: AssistantSkillContext,
+		skillId: string,
+		versionId?: string,
+	): Promise<AssistantSkillContent | null>;
+	readFile(
+		context: AssistantSkillContext,
+		skillId: string,
+		versionId: string,
+		path: string,
+	): Promise<AssistantSkillFileContent | null>;
 }
 
 type LoadedHubSkill = RuntimeSkillContent & Pick<RuntimeSkillRegistryEntry, 'hash' | 'linkedFiles'>;
 
 export async function loadHubRunSkills(
 	builtIns: RuntimeSkillSource,
-	provider: AssistantSkillProvider,
+	provider: AssistantSkillReader,
 	context: AssistantSkillContext,
 ): Promise<HubRunSkills> {
-	const enabled = await provider.isEnabled().catch(() => false);
-	if (!enabled) return { source: builtIns };
+	const enabled = await provider.isEnabled().catch(() => null);
+	if (!enabled)
+		return createDeferredHubSource(builtIns, provider, context, enabled === null ? null : []);
 	const summaries = await provider.listSkills(context).catch(() => null);
 	return createDeferredHubSource(builtIns, provider, context, summaries);
 }
 
 function createDeferredHubSource(
 	builtIns: RuntimeSkillSource,
-	provider: AssistantSkillProvider,
+	provider: AssistantSkillReader,
 	context: AssistantSkillContext,
 	summaries: AssistantSkillSummary[] | null,
 ): HubRunSkills {
 	const hubSkills = createHubCatalog(builtIns, summaries ?? []);
 	const entries = [...hubSkills.values()].map(({ entry }) => entry);
 	const pending = new Map<string, Promise<LoadedHubSkill | null>>();
-	const loaded = new Map<string, LoadedHubSkill>();
 	const errors = new Map<string, RuntimeSkillLoadError>();
 	const load = async (id: string) => {
 		const selected = hubSkills.get(id);
@@ -73,7 +87,6 @@ function createDeferredHubSource(
 				}
 				errors.delete(id);
 				entry.linkedFiles = skill.linkedFiles;
-				loaded.set(id, skill);
 				return skill;
 			});
 			pending.set(id, result);
@@ -89,15 +102,36 @@ function createDeferredHubSource(
 	const source: RuntimeSkillSource = {
 		...builtIns,
 		registry: mergedRegistry(),
+		dynamicCatalog:
+			entries.length > 0 || summaries === null
+				? {
+						skillIds: entries.map(({ id }) => id),
+						notice:
+							summaries === null
+								? HUB_UNAVAILABLE_NOTICE
+								: 'Hub skill labels include their scope. Paths under .n8n/skills/hub are virtual skill identifiers, not workspace files. Load by exact skillId. Read references with load_skill and a relative filePath from linkedFiles. If multiple available skills match the request and the intended skill is unclear, ask which skill to use.',
+					}
+				: undefined,
+		// Hub skills can change or be revoked while a thread is open. Skip the check
+		// when the Hub list failed: the catalog notice covers that case.
+		shouldAppendSkillUpdates: (id) =>
+			summaries !== null &&
+			id.startsWith(HUB_SKILL_ID_PREFIX) &&
+			!builtIns.registry.skills.some((entry) => entry.id === id),
 		loadSkill: async (id) => (hubSkills.has(id) ? await load(id) : await builtIns.loadSkill(id)),
-		loadFile: async (id, path) => {
+		loadFile: async (id, path, onError) => {
 			const selected = hubSkills.get(id);
-			if (!selected) return (await builtIns.loadFile?.(id, path)) ?? null;
+			if (!selected) return (await builtIns.loadFile?.(id, path, onError)) ?? null;
 			const skill = await load(id);
-			if (!skill?.linkedFiles.references.some((file) => file.path === path)) return null;
+			if (!skill?.linkedFiles.references.some((file) => file.path === path)) {
+				const error = errors.get(id);
+				if (error) onError?.(error);
+				return null;
+			}
 			const file = await readHubReference(provider, context, selected.summary, id, path);
 			if ('message' in file) {
 				errors.set(id, file);
+				onError?.(file);
 				return null;
 			}
 			errors.delete(id);
@@ -121,16 +155,7 @@ function createDeferredHubSource(
 		};
 	}
 
-	return {
-		source,
-		mapSkillEventForDisplay: createHubSkillDisplayMapper(loaded),
-		availabilityNotice:
-			summaries === null
-				? HUB_UNAVAILABLE_NOTICE
-				: entries.length > 0
-					? 'Hub skill labels include their scope. Paths under .n8n/skills/hub are virtual skill identifiers, not workspace files. Load by exact skillId. Read references with load_skill and a relative filePath from linkedFiles. If multiple available skills match the request and the intended skill is unclear, ask which skill to use.'
-					: undefined,
-	};
+	return { source };
 }
 
 function createHubCatalog(builtIns: RuntimeSkillSource, summaries: AssistantSkillSummary[]) {
@@ -159,7 +184,7 @@ function createHubCatalog(builtIns: RuntimeSkillSource, summaries: AssistantSkil
 }
 
 async function readHubSkill(
-	provider: AssistantSkillProvider,
+	provider: AssistantSkillReader,
 	context: AssistantSkillContext,
 	summary: AssistantSkillSummary,
 	entry: RuntimeSkillRegistryEntry,
@@ -188,7 +213,7 @@ async function readHubSkill(
 }
 
 async function readHubReference(
-	provider: AssistantSkillProvider,
+	provider: AssistantSkillReader,
 	context: AssistantSkillContext,
 	summary: AssistantSkillSummary,
 	skillId: string,
@@ -217,13 +242,6 @@ async function readHubReference(
 	}
 	const content = scrubSecretsInText(file.content);
 	const bytes = Buffer.byteLength(content, 'utf8');
-	if (bytes === 0) return { message: 'This Hub reference is empty.', retryable: false };
-	if (bytes > RUNTIME_SKILL_MAX_OUTPUT_BYTES) {
-		return {
-			message: `This reference exceeds ${RUNTIME_SKILL_MAX_OUTPUT_BYTES} UTF-8 bytes.`,
-			retryable: false,
-		};
-	}
 	return { skillId, filePath: path, content, bytes, sha256: hash(content) };
 }
 
@@ -260,20 +278,21 @@ function prepareSkill(
 	entry: RuntimeSkillRegistryEntry,
 	content: AssistantSkillContent,
 ): LoadedHubSkill | RuntimeSkillLoadError {
-	if (!content.name.trim() || !content.description.trim() || !content.instructions.trim()) {
+	if (
+		!content.name.trim() ||
+		!content.description.trim() ||
+		!hasSkillInstructions(content.instructions)
+	) {
 		return { message: 'This Hub skill has invalid instructions or metadata.', retryable: false };
 	}
 	const paths = content.files.map(({ path }) => path);
 	if (
 		paths.length > AGENT_SKILL_REFERENCE_MAX_COUNT ||
 		new Set(paths).size !== paths.length ||
-		paths.some(
-			(path) => !agentSkillReferencePathSchema.safeParse(path).success || path.includes('\0'),
-		)
+		paths.some((path) => !agentSkillReferencePathSchema.safeParse(path).success)
 	) {
 		return {
-			message:
-				'Unsupported or invalid references. Use Markdown files under references/ within the custom Agent reference limits.',
+			message: 'The skill has invalid file paths or too many files.',
 			retryable: false,
 		};
 	}

@@ -1,9 +1,14 @@
 operationId: getPromotionEnvironments
 tags:
   - Promotions
-summary: List promotion environments
-description: Returns a cursor-paginated list of environments. Filter by `scope` and `direction` for the instance environments, or by `providerId` to see which environments a provider edit affects.
-x-required-scope: gitConnection:list
+summary: 'Beta: List promotion environments'
+description: |-
+  **Beta** — breaking changes may still occur without major version bump.
+
+  Returns a cursor-paginated list of environments. Filter by `scope` and `direction` for the instance environments, or by `providerId` to see which environments a provider edit affects. Each environment lists its linked team projects in `projects`.
+
+  Requires the `promotions:readEnvironments` API key scope.
+x-required-scope: promotions:readEnvironments
 parameters:
   - $ref: ../../../../shared/spec/parameters/limit.yml
   - $ref: ../../../../shared/spec/parameters/cursor.yml
@@ -104,6 +109,21 @@ responses:
                           - authType
                           - createdAt
                           - updatedAt
+                      projects:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            id:
+                              type: string
+                              minLength: 1
+                              maxLength: 36
+                            name:
+                              type: string
+                          required:
+                            - id
+                            - name
+                        description: The linked team projects with their names, ordered by project ID. Always empty for scope instance.
                       createdAt:
                         type: string
                         format: date-time
@@ -135,6 +155,7 @@ responses:
                       - scope
                       - remote
                       - provider
+                      - projects
                       - createdAt
                       - updatedAt
                       - direction
@@ -201,6 +222,21 @@ responses:
                           - authType
                           - createdAt
                           - updatedAt
+                      projects:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            id:
+                              type: string
+                              minLength: 1
+                              maxLength: 36
+                            name:
+                              type: string
+                          required:
+                            - id
+                            - name
+                        description: The linked team projects with their names, ordered by project ID. Always empty for scope instance.
                       createdAt:
                         type: string
                         format: date-time
@@ -235,6 +271,7 @@ responses:
                       - scope
                       - remote
                       - provider
+                      - projects
                       - createdAt
                       - updatedAt
                       - direction
@@ -252,5 +289,7 @@ responses:
     $ref: ../../../../shared/spec/responses/unauthorized.yml
   '403':
     $ref: ../../../../shared/spec/responses/forbidden.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml
   '503':
     $ref: ../../../../shared/spec/responses/serviceUnavailable.yml

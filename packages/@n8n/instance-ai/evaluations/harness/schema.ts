@@ -1,10 +1,12 @@
 import {
 	credentialDescriptionSchema,
 	findSeedFolderIssues,
+	instanceAiEvalFailedExecutionEnvelopeSchema,
 	instanceAiEvalSeedDataTableSchema,
 } from '@n8n/api-types';
 import { z } from 'zod';
 
+import { agentScenarioFields, AgentRunSchema, findAgentRunIssues } from './agent-run-schema';
 import {
 	ConversationSeedSchema,
 	SeedMessageSchema,
@@ -59,7 +61,10 @@ const ExecutionScenarioSchema = z.object({
 	name: z.string().min(1),
 	description: z.string(),
 	dataSetup: z.string(),
-	successCriteria: z.string(),
+	/** Required outside direct mode (checked at case level, where the mode is
+	 *  known). In direct mode it is an ungraded summary; `expectations` are graded.
+	 *  Omitted ⇒ '' after parsing, so every consumer still reads a string. */
+	successCriteria: z.string().optional(),
 	requires: z.string().optional(),
 	/** Typed data tables to seed before this scenario executes (TRUST-311).
 	 *  Unlike free-text `dataSetup`, this declares each column's type, so a string
@@ -67,6 +72,7 @@ const ExecutionScenarioSchema = z.object({
 	 *  rejected by a `number` column. Reuses the api-types seed-table schema
 	 *  (extended with optional `rows`). */
 	seedDataTables: z.array(instanceAiEvalSeedDataTableSchema).max(20).optional(),
+	...agentScenarioFields,
 });
 
 /** Prior messages for an inline seed. Accepts a full envelope or the `{role, text}`
@@ -134,6 +140,21 @@ export const CaseSeedSchema = z.discriminatedUnion('mode', [
 					.strict(),
 			)
 			.optional(),
+		/**
+		 * Failed runs recorded on another instance (`/eval/export-execution`) and RESTORED
+		 * before the graded turn, in declared order and before `priorRuns`. Nothing runs, so
+		 * every eval sees the same failure. `workflow` is the seed workflow's id, as above.
+		 */
+		recordedRuns: z
+			.array(
+				z
+					.object({
+						workflow: z.string().min(1),
+						envelope: instanceAiEvalFailedExecutionEnvelopeSchema,
+					})
+					.strict(),
+			)
+			.optional(),
 	}).strict(),
 	/** Reproduce a real conversation from its LangSmith trace at run time (seed =
 	 *  before the live turn, live = that turn). Commits only the thread id;
@@ -170,8 +191,6 @@ const evalTestCaseObjectSchema = z
 		triggerType: z.enum(['manual', 'webhook', 'schedule', 'form']).optional(),
 		executionScenarios: z.array(ExecutionScenarioSchema).optional(),
 		messageBudget: z.number().int().positive().optional(),
-		/** Optional case override. Unset cases use the suite mode or control. */
-		buildMode: z.enum(['progressive', 'default']).optional(),
 		promptVersion: z.string().trim().min(1).max(128).optional(),
 		allowUserExecution: z.boolean().optional(),
 		/** Harness lowers the observer threshold for this thread, and reports the case
@@ -239,6 +258,16 @@ const evalTestCaseObjectSchema = z
 		/** History restored before the live turn — one slot, `mode` says where it
 		 *  comes from. See `CaseSeedSchema`. */
 		seed: CaseSeedSchema.optional(),
+		/** How the seeded Agent is run. Omitted: an assistant build.
+		 *  See `harness/agent-run-schema.ts`. */
+		agentRun: AgentRunSchema.optional(),
+		/**
+		 * The setup of the simulated services for this case: the user's accounts and, for each
+		 * scenario, what changes in them, what arrives and what fails. `pnpm eval:sim-setup`
+		 * writes it and a `--mocking sim` run reads it. Other runs ignore it.
+		 * See evaluations/sim/README.md.
+		 */
+		simSetup: z.record(z.string(), z.unknown()).optional(),
 		/**
 		 * Logical groupings this case belongs to (e.g. `['pr', 'full']`). Used by
 		 * the eval CLI's `--tier` flag and propagated to LangSmith as example
@@ -262,9 +291,19 @@ export const WORKFLOW_TEST_CASE_KEYS = Object.keys(evalTestCaseObjectSchema.shap
 // `seed` union — so the old two-refine pair is down to this one rule, keyed off
 // the discriminant: only `replay` brings its own live turn.)
 export const EvalTestCaseSchema = evalTestCaseObjectSchema
-	.refine((c) => c.seed?.mode === 'replay' || c.conversation !== undefined, {
-		message:
-			'a case needs a conversation, or a seed with mode: replay (which supplies the live turn from the trace)',
+	.refine(
+		(c) => c.seed?.mode === 'replay' || c.conversation !== undefined || c.agentRun !== undefined,
+		{
+			message:
+				'a case needs a conversation, or a seed with mode: replay (which supplies the live turn from the trace) — or agentRun, which has none',
+		},
+	)
+	// A direct Agent run skips the assistant turn, so every assistant-only field
+	// would be silently ignored — fail at load instead.
+	.superRefine((c, ctx) => {
+		for (const issue of findAgentRunIssues(c)) {
+			ctx.addIssue({ code: z.ZodIssueCode.custom, ...issue });
+		}
 	})
 	// An inline seed that carries nothing restores nothing, and the case then grades
 	// as an unseeded build — green for the wrong reason. `messages` is optional (a
@@ -359,15 +398,17 @@ export const EvalTestCaseSchema = evalTestCaseObjectSchema
 		//
 		// A prior run needs a workflow to run. Catching the typo at authoring time beats a
 		// mid-build failure, which reads like an infrastructure fault rather than a typo.
-		if (c.seed?.mode === 'inline' && c.seed.priorRuns?.length) {
+		if (c.seed?.mode === 'inline') {
 			const declared = new Set(c.seed.workflows.map((workflow) => workflow.id));
-			for (const [index, priorRun] of c.seed.priorRuns.entries()) {
-				if (!declared.has(priorRun.workflow)) {
-					ctx.addIssue({
-						code: z.ZodIssueCode.custom,
-						path: ['seed', 'priorRuns', index, 'workflow'],
-						message: `priorRuns names workflow id "${priorRun.workflow}", which this seed does not declare. Seeded workflow ids: ${[...declared].join(', ') || '(none)'}`,
-					});
+			for (const field of ['priorRuns', 'recordedRuns'] as const) {
+				for (const [index, run] of (c.seed[field] ?? []).entries()) {
+					if (!declared.has(run.workflow)) {
+						ctx.addIssue({
+							code: z.ZodIssueCode.custom,
+							path: ['seed', field, index, 'workflow'],
+							message: `${field} names workflow id "${run.workflow}", which this seed does not declare. Seeded workflow ids: ${[...declared].join(', ') || '(none)'}`,
+						});
+					}
 				}
 			}
 		}
@@ -385,7 +426,29 @@ export const EvalTestCaseSchema = evalTestCaseObjectSchema
 					'a case needs at least one executionScenario, or a process/outcome expectation to grade it',
 			});
 		}
-	});
+	})
+	// Last, after every check has seen the raw case: an omitted `successCriteria`
+	// (allowed in direct mode only) becomes '', so consumers keep reading a string.
+	.transform(withSuccessCriteriaDefaults);
+
+type ParsedScenario = NonNullable<EvalTestCaseInput['executionScenarios']>[number];
+
+/** The case after parsing: every scenario carries a `successCriteria` string. */
+type ParsedEvalTestCase = Omit<EvalTestCaseInput, 'executionScenarios'> & {
+	executionScenarios?: Array<ParsedScenario & { successCriteria: string }>;
+};
+
+function withSuccessCriteriaDefaults(c: EvalTestCaseInput): ParsedEvalTestCase {
+	const { executionScenarios, ...rest } = c;
+	if (!executionScenarios) return rest;
+	return {
+		...c,
+		executionScenarios: executionScenarios.map((scenario) => ({
+			...scenario,
+			successCriteria: scenario.successCriteria ?? '',
+		})),
+	};
+}
 
 // Inferred from the pre-`.refine()` object schema, not `EvalTestCaseSchema`.
 // `.refine()` doesn't alter the inferred type, so this is identical — but resolving

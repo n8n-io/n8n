@@ -36,6 +36,18 @@ describe('eligibleModules', () => {
 	it('should not include opt-in modules by default', () => {
 		const eligible = Container.get(ModuleRegistry).eligibleModules;
 		expect(eligible).not.toContain('engine-v2');
+		expect(eligible).not.toContain('execution-ledger');
+		expect(eligible).not.toContain('durable-leases');
+	});
+
+	it('should include execution-ledger when N8N_ENABLED_MODULES names it', () => {
+		process.env.N8N_ENABLED_MODULES = 'execution-ledger';
+		expect(Container.get(ModuleRegistry).eligibleModules).toContain('execution-ledger');
+	});
+
+	it('should include durable-leases when N8N_ENABLED_MODULES names it', () => {
+		process.env.N8N_ENABLED_MODULES = 'durable-leases';
+		expect(Container.get(ModuleRegistry).eligibleModules).toContain('durable-leases');
 	});
 
 	it('should include policy-infrastructure by default', () => {
@@ -58,6 +70,15 @@ describe('eligibleModules', () => {
 		expect(Container.get(ModuleRegistry).eligibleModules).not.toContain('policy-infrastructure');
 	});
 
+	it('should not include the deprecated chat-hub module by default', () => {
+		expect(Container.get(ModuleRegistry).eligibleModules).not.toContain('chat-hub');
+	});
+
+	it('should allow opting back into chat-hub via env var', () => {
+		process.env.N8N_ENABLED_MODULES = 'chat-hub';
+		expect(Container.get(ModuleRegistry).eligibleModules).toContain('chat-hub');
+	});
+
 	it.each([
 		'skills',
 		'instance-ai',
@@ -65,6 +86,7 @@ describe('eligibleModules', () => {
 		'agents',
 		'agent-evals',
 		'inbox',
+		'promotions',
 		'type-availability-policies',
 	])('should include %s by default', (moduleName) => {
 		expect(Container.get(ModuleRegistry).eligibleModules).toContain(moduleName);
@@ -76,6 +98,7 @@ describe('eligibleModules', () => {
 		'agents',
 		'agent-evals',
 		'inbox',
+		'promotions',
 		'type-availability-policies',
 	])('should allow opting out of the default %s module via env var', (moduleName) => {
 		process.env.N8N_DISABLED_MODULES = moduleName;
@@ -120,6 +143,18 @@ describe('eligibleModules', () => {
 		});
 	});
 
+	it('should initialize custom MCP servers by default, after the OAuth server', () => {
+		const eligible = Container.get(ModuleRegistry).eligibleModules;
+		expect(eligible).toContain('mcp-servers');
+		expect(eligible.indexOf('oauth-server')).toBeLessThan(eligible.indexOf('mcp-servers'));
+		expect(eligible.indexOf('inbound-auth-core')).toBeLessThan(eligible.indexOf('mcp-servers'));
+	});
+
+	it('should not initialize custom MCP servers when they are disabled via env var', () => {
+		process.env.N8N_DISABLED_MODULES = 'mcp-servers';
+		expect(Container.get(ModuleRegistry).eligibleModules).not.toContain('mcp-servers');
+	});
+
 	it('should initialize knowledge before agents', () => {
 		const eligible = Container.get(ModuleRegistry).eligibleModules;
 		expect(eligible.indexOf('knowledge')).toBeLessThan(eligible.indexOf('agents'));
@@ -135,6 +170,7 @@ describe('eligibleModules', () => {
 			'data-table',
 			'oauth-server',
 			'mcp',
+			'mcp-servers',
 			// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 			'mcp-discovery',
 			// EOF Experiment cleanup
@@ -142,7 +178,6 @@ describe('eligibleModules', () => {
 			'breaking-changes',
 			'source-control',
 			'dynamic-credentials',
-			'chat-hub',
 			'sso-oidc',
 			'sso-saml',
 			'log-streaming',
@@ -160,8 +195,10 @@ describe('eligibleModules', () => {
 			'n8n-packages',
 			'runtime-credentials',
 			'mcp-registry',
+			'mcp-guard',
 			'workflow-reviews',
 			'inbox',
+			'promotions',
 			'skills',
 			'instance-ai',
 			'knowledge',
@@ -183,6 +220,7 @@ describe('eligibleModules', () => {
 			'data-table',
 			'oauth-server',
 			'mcp',
+			'mcp-servers',
 			// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 			'mcp-discovery',
 			// EOF Experiment cleanup
@@ -190,7 +228,6 @@ describe('eligibleModules', () => {
 			'breaking-changes',
 			'source-control',
 			'dynamic-credentials',
-			'chat-hub',
 			'sso-oidc',
 			'sso-saml',
 			'log-streaming',
@@ -208,8 +245,10 @@ describe('eligibleModules', () => {
 			'n8n-packages',
 			'runtime-credentials',
 			'mcp-registry',
+			'mcp-guard',
 			'workflow-reviews',
 			'inbox',
+			'promotions',
 			'skills',
 			'instance-ai',
 			'knowledge',

@@ -13,7 +13,9 @@ import {
 	formatRemediation,
 	formatStepSummary,
 } from './explain-duplicates.js';
+import type { AttributedCopy, ExplainedDuplicate } from './explain-duplicates.js';
 import { isPeerRuleExempt, PUBLISHED_SECTIONS } from './libs.js';
+import { parseOverrides } from '../utils/overrides-parser.js';
 import type { PackageJsonInfo } from '../utils/package-json-scanner.js';
 import { parsePackageJson, relativeDir } from '../utils/package-json-scanner.js';
 
@@ -26,6 +28,59 @@ const ROOT_TRIGGERS = [
 ];
 
 const CLOSURE_SECTIONS = new Set<string>(PUBLISHED_SECTIONS);
+
+const NPM_INSTALL_ALLOWLIST_FILE =
+	'packages/quality/policy/code-health/src/single-instance/verify-npm-install.ts';
+const NPM_INSTALL_ALLOWLIST_NAME = 'EXPECTED_NPM_DUPLICATES';
+
+interface ExpectedNpmDuplicate {
+	reason: string;
+	copies: Array<Pick<AttributedCopy, 'requiredBy' | 'range' | 'section'>>;
+}
+
+const EXPECTED_NPM_DUPLICATES: Record<string, ExpectedNpmDuplicate> = {
+	'@langchain/core': {
+		reason: 'Legacy Zep Cloud metadata requests LangChain 0.1 peers; remove with the Zep nodes.',
+		copies: [
+			{ requiredBy: null, range: null, section: null },
+			{ requiredBy: 'langchain', range: '~0.1.60', section: 'dependencies' },
+			{
+				requiredBy: '@langchain/textsplitters',
+				range: '>0.2.0 <0.3.0',
+				section: 'dependencies',
+			},
+		],
+	},
+	zod: {
+		reason:
+			'Microsoft Agents pins Zod 3.25.75 and MCP v2 requires Zod 4. Remove these exceptions when each dependency aligns with the catalog.',
+		copies: [
+			{ requiredBy: null, range: null, section: null },
+			{ requiredBy: '@microsoft/agents-activity', range: '3.25.75', section: 'dependencies' },
+			{ requiredBy: '@microsoft/agents-hosting', range: '3.25.75', section: 'dependencies' },
+			{ requiredBy: '@modelcontextprotocol/core', range: '^4.2.0', section: 'dependencies' },
+			{ requiredBy: '@modelcontextprotocol/server', range: '^4.2.0', section: 'dependencies' },
+		],
+	},
+};
+
+export function expectedNpmDuplicateReason(duplicate: ExplainedDuplicate): string | undefined {
+	const expected = EXPECTED_NPM_DUPLICATES[duplicate.name];
+	if (!expected || duplicate.copies.length !== expected.copies.length) return undefined;
+
+	const remaining = [...duplicate.copies];
+	for (const expectedCopy of expected.copies) {
+		const index = remaining.findIndex(
+			(copy) =>
+				copy.requiredBy === expectedCopy.requiredBy &&
+				copy.range === expectedCopy.range &&
+				copy.section === expectedCopy.section,
+		);
+		if (index === -1) return undefined;
+		remaining.splice(index, 1);
+	}
+	return expected.reason;
+}
 
 /** True when a changed file can shift dependency resolution repo-wide, forcing a full check. */
 export function filesTriggerFullRun(files: string[]): boolean {
@@ -300,13 +355,26 @@ function packWorkspacePackages(
 	return tarballByName;
 }
 
-/**
- * Reproduce the `npm install` graph for the targeted publishable packages and run the closure
- * verifier against it. Local pnpm dev and the `pnpm deploy` closure both apply root
- * `pnpm.overrides`, which hide duplication; those don't travel in published tarballs, so
- * `npm install` can resolve a second copy. Packs with `pnpm pack` (resolving `catalog:`/
- * `workspace:` like publishing does), installs into a scratch dir with npm, then verifies.
- */
+export function buildNpmInstallManifest(
+	rootDir: string,
+	targets: string[],
+	tarballByName: Record<string, string>,
+) {
+	const overrides = Object.fromEntries(
+		Object.entries(tarballByName).map(([name, filename]) => [name, `file:${filename}`]),
+	);
+	// Keep the form-data pin without importing unrelated pnpm overrides.
+	const pin = parseOverrides(rootDir).find(({ rawKey }) => rawKey === 'form-data');
+	if (pin) overrides['form-data'] = pin.targetVersion;
+	return {
+		name: 'single-instance-scratch',
+		private: true,
+		dependencies: Object.fromEntries(targets.map((name) => [name, overrides[name]])),
+		overrides,
+	};
+}
+
+/** Pack the publishable packages and verify their npm closure with the workspace form-data pin. */
 export async function runVerifyNpmInstall(args: string[], rootDir: string): Promise<number> {
 	const reportOnly = args.includes('--report-only');
 	const byName = loadWorkspace(rootDir);
@@ -342,18 +410,9 @@ export async function runVerifyNpmInstall(args: string[], rootDir: string): Prom
 		console.log(`Packing ${toPack.length} workspace package(s) (targets: ${targets.length})...`);
 		const tarballByName = packWorkspacePackages(toPack, tarballs, rootDir);
 
-		// Scratch project: install targets as file: deps, force ALL packed workspace deps to their
-		// local tarballs. Third-party deps resolve from the real npm registry.
-		const fileDep = (n: string): [string, string] => [n, `file:${tarballByName[n]}`];
-		const overrides = Object.fromEntries(toPack.map(fileDep));
-		const deps = Object.fromEntries(targets.map(fileDep));
 		writeFileSync(
 			join(scratch, 'package.json'),
-			JSON.stringify(
-				{ name: 'single-instance-scratch', private: true, dependencies: deps, overrides },
-				null,
-				2,
-			),
+			JSON.stringify(buildNpmInstallManifest(rootDir, targets, tarballByName), null, 2),
 		);
 
 		console.log(`Packed in ${seconds(packStartedAt)}. Installing into scratch dir with npm...`);
@@ -373,10 +432,24 @@ export async function runVerifyNpmInstall(args: string[], rootDir: string): Prom
 		console.log(`Installed in ${seconds(installStartedAt)}.`);
 
 		const found = collectCopies(scratch);
-		const { duplicates, failures } = analyze(found);
+		const { duplicates } = analyze(found);
 		const workspaceNames = new Set(byName.keys());
 		const curatedDuplicates = duplicates.filter((d) => d.isCurated);
 		const attributed = explainDuplicates(scratch, curatedDuplicates, workspaceNames);
+		const expectedReasons = new Map(
+			attributed.flatMap((duplicate) => {
+				const reason = expectedNpmDuplicateReason(duplicate);
+				return reason ? [[duplicate.name, reason]] : [];
+			}),
+		);
+		for (const duplicate of curatedDuplicates) {
+			const reason = expectedReasons.get(duplicate.name);
+			if (reason) {
+				duplicate.allowed = true;
+				duplicate.reason = reason;
+			}
+		}
+		const failures = curatedDuplicates.filter((duplicate) => !duplicate.allowed);
 		const explained = attributed.filter((dup) => failures.some((f) => f.name === dup.name));
 
 		const nonCurated = duplicates.filter((d) => !d.isCurated);
@@ -408,7 +481,12 @@ export async function runVerifyNpmInstall(args: string[], rootDir: string): Prom
 		if (failures.length > 0) {
 			keepScratch = !reportOnly;
 			const scratchHint = keepScratch ? scratch : undefined;
-			const remediationOptions = { exemptPackages: exemptPackages(byName), scratch: scratchHint };
+			const remediationOptions = {
+				exemptPackages: exemptPackages(byName),
+				scratch: scratchHint,
+				allowlistFile: NPM_INSTALL_ALLOWLIST_FILE,
+				allowlistName: NPM_INSTALL_ALLOWLIST_NAME,
+			};
 			console.log('\nHow to fix\n');
 			for (const line of formatRemediation(explained, remediationOptions)) console.log(line);
 			writeStepSummary(formatStepSummary(explained, { reportOnly, ...remediationOptions }));
@@ -425,7 +503,7 @@ export async function runVerifyNpmInstall(args: string[], rootDir: string): Prom
 			);
 			return reportOnly ? 0 : 1;
 		}
-		console.log('\nOK: no curated duplicates in the npm-install graph.');
+		console.log('\nOK: no unexpected curated duplicates in the npm-install graph.');
 		return 0;
 	} finally {
 		// The kept tree is already pointed at from the remediation block, which is the only path

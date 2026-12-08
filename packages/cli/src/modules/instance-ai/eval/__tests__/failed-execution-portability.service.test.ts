@@ -17,6 +17,15 @@ import type { WorkflowFinderService } from '@/workflows/workflow-finder.service'
 
 import { FailedExecutionPortabilityService } from '../failed-execution-portability.service';
 
+const { loadExecutionForViewer } = vi.hoisted(() => ({ loadExecutionForViewer: vi.fn() }));
+vi.mock('@/executions/execution-viewer-reader', () => ({ loadExecutionForViewer }));
+
+/** The execution as `loadExecutionForViewer` returns it: run data unflattened. */
+function viewedExecution(data = makeRunData()) {
+	const { data: _serialized, ...rest } = makeSourceExecution(data);
+	return { ...rest, data };
+}
+
 const user = mock<User>({ id: 'user-1' });
 const projectId = 'project-1';
 const sourceWorkflowId = 'source-workflow';
@@ -180,6 +189,7 @@ describe('FailedExecutionPortabilityService', () => {
 		vi.useFakeTimers();
 		vi.setSystemTime(importTime);
 		activeExecutions.has.mockReturnValue(false);
+		loadExecutionForViewer.mockImplementation(async () => viewedExecution());
 		workflowFinderService.findWorkflowForUser.mockResolvedValue(mock());
 		sharedWorkflowRepository.getWorkflowOwningProject.mockResolvedValue({ id: projectId } as never);
 	});
@@ -223,8 +233,8 @@ describe('FailedExecutionPortabilityService', () => {
 
 	it('restores a fresh native row and verifies the exact transformed readback', async () => {
 		const envelope = makeEnvelope();
-		let createdPayload: Parameters<ExecutionPersistence['create']>[0] | undefined;
-		executionPersistence.create.mockImplementation(async (payload) => {
+		let createdPayload: Parameters<ExecutionPersistence['createRecordWithoutRun']>[0] | undefined;
+		executionPersistence.createRecordWithoutRun.mockImplementation(async (payload) => {
 			createdPayload = payload;
 			return '34';
 		});
@@ -286,10 +296,16 @@ describe('FailedExecutionPortabilityService', () => {
 			sourceStartedAt.getTime() - 10 + offset,
 		);
 		expect(restoredData.resultData.runData.Prepare[0].executionTime).toBe(5);
+		// A restored run is a copy, not a run of this instance.
+		expect(executionPersistence.createRecordWithoutRun).toHaveBeenCalledWith(
+			expect.anything(),
+			{},
+			{ skipLedger: true },
+		);
 	});
 
 	it('compensates the native row and blob when exact readback differs', async () => {
-		executionPersistence.create.mockResolvedValue('34');
+		executionPersistence.createRecordWithoutRun.mockResolvedValue('34');
 		executionPersistence.findSingleExecution.mockResolvedValue({
 			...makeSourceExecution(),
 			id: '34',
@@ -308,7 +324,7 @@ describe('FailedExecutionPortabilityService', () => {
 		await expect(
 			service.restoreExecution(user, projectId, targetWorkflowId, makeEnvelope()),
 		).rejects.toThrow('Workflow not found');
-		expect(executionPersistence.create).not.toHaveBeenCalled();
+		expect(executionPersistence.createRecordWithoutRun).not.toHaveBeenCalled();
 	});
 
 	it.each([
@@ -373,7 +389,7 @@ describe('FailedExecutionPortabilityService', () => {
 		await expect(
 			service.restoreExecution(user, projectId, targetWorkflowId, envelope),
 		).rejects.toThrow();
-		expect(executionPersistence.create).not.toHaveBeenCalled();
+		expect(executionPersistence.createRecordWithoutRun).not.toHaveBeenCalled();
 	});
 
 	it('rejects an engine v2 execution id without reading the execution table', async () => {
@@ -401,7 +417,7 @@ describe('FailedExecutionPortabilityService', () => {
 		await expect(
 			service.restoreExecution(user, projectId, targetWorkflowId, envelope),
 		).rejects.toThrow('runData.Fail.0 must be an object');
-		expect(executionPersistence.create).not.toHaveBeenCalled();
+		expect(executionPersistence.createRecordWithoutRun).not.toHaveBeenCalled();
 	});
 
 	it('rejects a retry-mode envelope before writing', async () => {
@@ -411,7 +427,7 @@ describe('FailedExecutionPortabilityService', () => {
 		await expect(
 			service.restoreExecution(user, projectId, targetWorkflowId, envelope),
 		).rejects.toThrow('A retry execution cannot be restored');
-		expect(executionPersistence.create).not.toHaveBeenCalled();
+		expect(executionPersistence.createRecordWithoutRun).not.toHaveBeenCalled();
 	});
 
 	it('rejects run data that belongs to a parent agent run', async () => {
@@ -423,6 +439,33 @@ describe('FailedExecutionPortabilityService', () => {
 		await expect(
 			service.restoreExecution(user, projectId, targetWorkflowId, envelope),
 		).rejects.toThrow('run data has a parent agent run');
-		expect(executionPersistence.create).not.toHaveBeenCalled();
+		expect(executionPersistence.createRecordWithoutRun).not.toHaveBeenCalled();
+	});
+
+	it('requires execution:read to export run data', async () => {
+		executionPersistence.findSingleExecution.mockResolvedValue(makeSourceExecution());
+
+		await service.exportExecution(user, projectId, sourceExecutionId);
+
+		expect(workflowFinderService.findWorkflowForUser).toHaveBeenCalledWith(sourceWorkflowId, user, [
+			'workflow:read',
+			'execution:read',
+		]);
+		expect(loadExecutionForViewer).toHaveBeenCalledWith(sourceExecutionId, user);
+	});
+
+	it('refuses a run that is redacted for the user', async () => {
+		executionPersistence.findSingleExecution.mockResolvedValue(makeSourceExecution());
+		const redacted = makeRunData();
+		redacted.redactionInfo = {
+			isRedacted: true,
+			reason: 'workflow_redaction_policy',
+			canReveal: true,
+		} as never;
+		loadExecutionForViewer.mockResolvedValue(viewedExecution(redacted));
+
+		await expect(service.exportExecution(user, projectId, sourceExecutionId)).rejects.toThrow(
+			'run data is redacted',
+		);
 	});
 });

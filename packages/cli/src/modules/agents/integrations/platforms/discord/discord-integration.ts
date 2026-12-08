@@ -1,3 +1,4 @@
+import { discordHitl } from './discord-hitl';
 import type { AgentMessageIntegrationOrigin, RichCardComponentType } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { type HttpRequestClient, OutboundHttp } from '@n8n/backend-network';
@@ -39,6 +40,7 @@ import {
 import { DiscordGateway, type DiscordConnection } from './discord-gateway';
 import {
 	executeDiscordContextQuery,
+	fetchDiscordAccount,
 	fetchDiscordApplicationMetadata,
 	settleDiscordActionMessage,
 } from './discord-operations';
@@ -75,6 +77,7 @@ const DISCORD_API_URL = 'https://discord.com/api/v10';
  */
 @Service()
 export class DiscordIntegration extends AgentChatIntegration {
+	readonly hitl = discordHitl;
 	readonly type = 'discord';
 
 	readonly credentialTypes = ['discordBotApi'];
@@ -100,6 +103,15 @@ export class DiscordIntegration extends AgentChatIntegration {
 		useNodeToolWhen: [
 			'Discord is only a backend API step and the agent does not need to be connected as a Discord chat surface.',
 			'The Discord operation is performed by a non-Agent workflow, or the exact operation is not listed in the Agent integration capabilities.',
+		],
+		setupSteps: [
+			'Each Agent needs its own Discord application and bot, so setup always creates a new credential. A bot that a workflow or another Agent uses does not work here.',
+			'The user needs the Manage Server permission on the Discord server.',
+			'Click Open Discord Developer Portal and create a new application. On General Information, copy the Application ID and Public Key.',
+			'Open the Bot section and copy the bot token. If it is hidden, click Reset Token first. Turn on Message Content Intent.',
+			'Open OAuth2, then URL Generator. Select the bot scope and the permissions View Channels, Send Messages, Send Messages in Threads, Create Public Threads, Embed Links, Add Reactions and Read Message History. Open the generated URL to invite the bot to the server.',
+			'In the card, click New credential, enter the bot token, Application ID and Public Key, then connect. After the Agent is published, paste the interactions endpoint URL from the card into Interactions Endpoint URL on General Information, so that approval buttons work.',
+			'Messages reach the Agent also when this n8n instance runs on localhost. Approval buttons work only when Discord can reach the instance from the internet over HTTPS.',
 		],
 	};
 
@@ -136,6 +148,9 @@ export class DiscordIntegration extends AgentChatIntegration {
 		'For send_channel_message, channelId must be shaped "discord:<guildId>:<channelId>" — pass the value returned by search_channels or get_current_message_context. A bare Discord channel ID copied from the Discord app is rejected.',
 		'A Discord mention is answered inside a thread created off that message. Use send_channel_message when the reply belongs in the channel itself rather than that thread.',
 	];
+
+	// A bot can attach up to 10 files of 10 MiB each in a server without boosts.
+	readonly fileUploadLimits = { maxFiles: 10, maxFileBytes: 10 * 1024 * 1024 };
 
 	readonly needsShortCallbackData = true;
 
@@ -226,6 +241,14 @@ export class DiscordIntegration extends AgentChatIntegration {
 
 	async fetchOriginNames(input: OriginInput, origin: AgentMessageIntegrationOrigin) {
 		return await fetchDiscordOriginNames(input, origin);
+	}
+
+	async describeAccount(credential: Record<string, unknown>) {
+		return await fetchDiscordAccount({
+			httpClient: this.httpClient,
+			apiUrl: DISCORD_API_URL,
+			botToken: this.extractBotToken(credential),
+		});
 	}
 
 	/** Episodic memory stays off until this channel defines its ownership policy. */

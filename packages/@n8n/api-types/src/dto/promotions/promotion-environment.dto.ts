@@ -2,7 +2,9 @@ import '../../openapi-extend';
 
 import { z } from 'zod';
 
+import { promotionMissingProjectSchema } from './promotion-apply-check.dto';
 import { promotionDisplayNameSchema } from './promotion-common.dto';
+import { promotionGitResultSchema } from './promotion-operations.dto';
 import { promotionProviderSummarySchema } from './promotion-provider.dto';
 import { n8nIdSchema } from '../../schemas/id.schema';
 import { Z } from '../../zod-class';
@@ -192,6 +194,10 @@ const promotionEnvironmentFields = {
 	scope: promotionEnvironmentScopeSchema,
 	remote: promotionEnvironmentRemotePublicSchema,
 	provider: promotionProviderSummarySchema,
+	projects: z.array(z.object({ id: n8nIdSchema, name: z.string() })).openapi({
+		description:
+			'The linked team projects with their names, ordered by project ID. Always empty for scope instance.',
+	}),
 	createdAt: z.string().datetime(),
 	updatedAt: z.string().datetime(),
 };
@@ -246,4 +252,12 @@ export class PromotionEnvironmentProjectPublicDto extends Z.class(
 
 export class PromotionEnvironmentProjectListPublicDto extends Z.class({
 	projectIds: z.array(n8nIdSchema),
+}) {}
+
+/** Projects in the Apply package whose IDs do not exist on this instance. */
+export class PromotionMissingProjectListPublicDto extends Z.class({
+	environmentId: n8nIdSchema,
+	/** `null` when the branch has no package yet. */
+	git: promotionGitResultSchema.nullable(),
+	data: z.array(promotionMissingProjectSchema),
 }) {}

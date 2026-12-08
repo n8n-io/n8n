@@ -1,5 +1,6 @@
 import {
 	instanceAiApprovalResumeSchema,
+	appBlueprintResumeSchema,
 	mcpConnectResumeSchema,
 	type InstanceAiConfirmRequest,
 	type InstanceAiConfirmRequestKind,
@@ -69,7 +70,7 @@ describe('confirmation payload → tool resume schema contract', () => {
 	const wizardSchemas: Array<[string, ZodType]> = [
 		['workflows (setup wizard)', workflowsResumeSchema],
 		['credentials', credentialsResumeSchema],
-		['workflow_builder_ask_user', askUserResumeSchema],
+		['ask_user', askUserResumeSchema],
 		['Browser Use MCP', gatewayConfirmationResumeSchema],
 		['domain gating', domainGatingResumeSchema],
 		['mcp-servers', mcpConnectResumeSchema],
@@ -105,7 +106,7 @@ describe('confirmation payload → tool resume schema contract', () => {
 					{ questionId: 'q3', selectedOptions: [], skipped: true },
 				],
 			},
-			targets: [['workflow_builder_ask_user', askUserResumeSchema]],
+			targets: [['ask_user', askUserResumeSchema]],
 		},
 		{
 			label: 'credential selection',
@@ -152,19 +153,33 @@ describe('confirmation payload → tool resume schema contract', () => {
 			targets: [['workflows (setup wizard)', workflowsResumeSchema]],
 		},
 		{
-			label: 'setup wizard test trigger',
-			request: {
-				kind: 'setupWorkflowTestTrigger',
-				testTriggerNode: 'Webhook',
-				nodeCredentials: { Webhook: { httpHeaderAuth: 'cred-3' } },
-				nodeParameters: { Webhook: { path: '/trigger' } },
-			},
-			targets: [['workflows (setup wizard)', workflowsResumeSchema]],
-		},
-		{
 			label: 'mcp server connection',
 			request: { kind: 'mcpConnect', approved: true, connectedSlugs: ['brave'] },
 			targets: [['mcp-servers', mcpConnectResumeSchema]],
+		},
+		{
+			label: 'app blueprint approval',
+			request: {
+				kind: 'appBlueprint',
+				approved: true,
+				blueprint: {
+					name: 'Planner',
+					namespace: 'planner',
+					description: 'Plan weekly tasks.',
+					theme: 'both',
+					bindings: [
+						{
+							kind: 'workflow',
+							name: 'Weekly summary',
+							description: 'Creates a summary for the app.',
+							status: 'existing',
+							resourceId: 'workflow-1',
+						},
+					],
+					additionalInstructions: 'Use compact cards.',
+				},
+			},
+			targets: [['apps create', appBlueprintResumeSchema]],
 		},
 	];
 
@@ -198,8 +213,8 @@ describe('confirmation payload → tool resume schema contract', () => {
 		domainAccessDeny: true,
 		resourceDecision: true,
 		setupWorkflowApply: true,
-		setupWorkflowTestTrigger: true,
 		mcpConnect: true,
+		appBlueprint: true,
 	} satisfies Record<InstanceAiConfirmRequestKind, true>;
 
 	it('covers every confirmation kind the API accepts', () => {

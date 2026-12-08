@@ -1,9 +1,9 @@
 import { AGENT_CHAT_ERROR_CODES, type AgentSseEvent } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { UserRepository, type User } from '@n8n/db';
+import { UserRepository, type OperationContext, type User } from '@n8n/db';
 import { OnShutdown } from '@n8n/decorators';
 import { Service } from '@n8n/di';
-import { OperationalError, UnexpectedError, UserError } from 'n8n-workflow';
+import { OperationalError, UnexpectedError, UserError } from '@n8n/errors';
 
 import { CredentialsService } from '@/credentials/credentials.service';
 import { userHasScopes } from '@/permissions.ee/check-access';
@@ -13,7 +13,7 @@ import { AgentChatExecutionService } from './agent-chat-execution.service';
 import { AgentExecutionOrchestratorService } from './agent-execution-orchestrator.service';
 import { AgentExecutionService } from './agent-execution.service';
 import { AgentMessageQueueService, type ClaimedAgentMessage } from './agent-message-queue.service';
-import { AgentQueuedPreviewStreamService } from './agent-queued-preview-stream.service';
+import { AgentQueuedTestStreamService } from './agent-queued-test-stream.service';
 import { emitChunkEvents, toChatErrorEvent } from './agent-sse-stream';
 import { AgentTestRunService } from './agent-test-run.service';
 import type { AgentExecutionThread } from './entities/agent-execution-thread.entity';
@@ -24,6 +24,7 @@ import { canUseSystemAgent } from './system-agents/system-agent-access';
 import { SystemAgentExecutionService } from './system-agents/system-agent-execution.service';
 import { SystemAgentRegistry } from './system-agents/system-agent-registry';
 import { chatSurfaceForKind, type AgentChatSurface } from './utils/agent-thread-access';
+import { createRunOperationContext } from './utils/run-operation-context';
 
 @Service()
 export class AgentMessageQueueConsumer {
@@ -36,7 +37,7 @@ export class AgentMessageQueueConsumer {
 		private readonly queue: AgentMessageQueueService,
 		private readonly repository: AgentMessageQueueRepository,
 		private readonly executionService: AgentExecutionService,
-		private readonly previewStreams: AgentQueuedPreviewStreamService,
+		private readonly previewStreams: AgentQueuedTestStreamService,
 		private readonly testRunService: AgentTestRunService,
 		private readonly userRepository: UserRepository,
 		private readonly credentialsService: CredentialsService,
@@ -185,21 +186,24 @@ export class AgentMessageQueueConsumer {
 		try {
 			if (surface && sender) {
 				const user = await this.getThreadOwner(thread, surface);
+				// One `ctx` for the whole run. Later changes put the identity of the run in `security`.
+				const ctx = createRunOperationContext(user);
 				sender.send({
 					type: 'execution-started',
+					...(payload.kind !== 'integration' && payload.stopReportId ? { stopReport: true } : {}),
 					executionId: admission.executionId,
 					sessionId: thread.id,
 					inputMessageIds: admission.inputMessageIds,
-					message: payload.message,
+					...(payload.kind !== 'integration' && payload.hidden ? {} : { message: payload.message }),
 				});
 				signal.throwIfAborted();
 
 				if (payload.kind === 'system') {
 					await this.systemAgentExecution.consume(claim, user, signal, sender.send);
 				} else if (payload.kind === 'n8n_chat') {
-					await this.consumeN8nChat(claim, user, signal, sender.send);
+					await this.consumeN8nChat(claim, user, signal, sender.send, ctx);
 				} else {
-					await this.consumePreview(claim, user, signal, sender.send);
+					await this.consumePreview(claim, user, signal, sender.send, ctx);
 				}
 			} else {
 				signal.throwIfAborted();
@@ -262,6 +266,7 @@ export class AgentMessageQueueConsumer {
 		user: User,
 		signal: AbortSignal,
 		send: (event: AgentSseEvent) => void,
+		ctx: OperationContext,
 	): Promise<void> {
 		const { thread, admission, payload } = claim;
 		if (payload.kind !== 'preview') return;
@@ -279,6 +284,7 @@ export class AgentMessageQueueConsumer {
 				thread.projectId,
 				user,
 				thread.agentId,
+				ctx,
 			),
 		});
 
@@ -299,10 +305,13 @@ export class AgentMessageQueueConsumer {
 		}
 
 		const result = await this.testRunService.executePreparedDraftRun({
+			ctx,
 			agentId: thread.agentId,
 			projectId: thread.projectId,
 			user,
 			message: payload.message,
+			pauseReport: Boolean(payload.stopReportId),
+			hideUserMessageFromTranscript: payload.hidden,
 			attachments: payload.attachments,
 			sessionId: thread.id,
 			sessionMode: 'existing',
@@ -313,6 +322,9 @@ export class AgentMessageQueueConsumer {
 			errorMode: 'forward',
 			onChunk: (chunk) => emitChunkEvents(chunk, send),
 			onBudgetNotice: (notice) => send({ type: 'budget-notice', ...notice }),
+			onGuardrailNotice: (notice) =>
+				send({ type: 'guardrail-notice', outcome: 'approval-failed', ...notice }),
+			...(payload.mode ? { chatMode: payload.mode } : {}),
 		});
 
 		if (result.status === 'completed')
@@ -324,15 +336,20 @@ export class AgentMessageQueueConsumer {
 		user: User,
 		signal: AbortSignal,
 		send: (event: AgentSseEvent) => void,
+		ctx: OperationContext,
 	): Promise<void> {
 		const { thread, admission, payload } = claim;
+		if (payload.kind !== 'n8n_chat') return;
 		const stream = this.orchestrator.executeForN8nChatPublished({
+			ctx,
 			agentId: thread.agentId,
 			projectId: thread.projectId,
 			user,
 			message: payload.message,
 			memory: { threadId: thread.id, resourceId: payload.resourceId },
 			attachments: payload.attachments,
+			pauseReport: Boolean(payload.stopReportId),
+			hideUserMessageFromTranscript: payload.hidden,
 			sessionMode: 'existing',
 			admittedExecution: admission,
 			abortSignal: signal,

@@ -1,5 +1,6 @@
-import { WorkflowEntity, type User } from '@n8n/db';
-import { jsonParse } from 'n8n-workflow';
+import { WorkflowEntity, type OperationContext, type Project, type User } from '@n8n/db';
+import type { SecurityContext } from '@n8n/permissions';
+import { jsonParse, type INode } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import type {
@@ -7,6 +8,7 @@ import type {
 	WorkflowCreationService,
 } from '@/workflows/workflow-creation.service';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
+import type { ProjectService } from '@/services/project.service.ee';
 import type { WorkflowService } from '@/workflows/workflow.service';
 
 import type { PackageImportBindings } from '../../../n8n-packages.types';
@@ -28,17 +30,29 @@ const makeWorkflow = (id: string): WorkflowEntity =>
 	});
 
 const bindings: PackageImportBindings = {
+	agents: new Map(),
 	credentials: new Map(),
 	workflows: new Map(),
 };
 
 const user = mock<User>({ id: 'user-1' });
+const ctx: OperationContext = { security: mock<SecurityContext>({ subIdentityId: 'login-1' }) };
 const context = {
 	user,
+	ctx,
 	projectId: 'project-1',
 	folderId: 'fallback-folder',
 	droppedTagIds: new Set<string>(),
+	publicApi: false,
 } as WorkflowImportContext;
+
+// The user's project role allows every workflow write unless a test says otherwise.
+const projectService = mock<ProjectService>();
+projectService.getProjectWithScope.mockResolvedValue(mock<Project>());
+const allowWrites = (finder = mock<WorkflowFinderService>()) => {
+	finder.findWorkflowIdsWithScopeForUser.mockImplementation(async (ids) => new Set(ids));
+	return finder;
+};
 
 describe('WorkflowImporter.apply', () => {
 	it('prepares one batch context and passes it only to created workflows', async () => {
@@ -55,6 +69,7 @@ describe('WorkflowImporter.apply', () => {
 			workflowCreationService,
 			workflowService,
 			mock<WorkflowFinderService>(),
+			projectService,
 		);
 		const batchContext = mock<WorkflowCreateBatchContext>();
 		const createEntity = makeWorkflow('source-create');
@@ -72,6 +87,7 @@ describe('WorkflowImporter.apply', () => {
 				parentFolderId: 'folder-1',
 				sourcePublished: false,
 				sourceArchived: false,
+				publishingAction: 'noop',
 			},
 			{
 				action: 'update',
@@ -82,6 +98,7 @@ describe('WorkflowImporter.apply', () => {
 				parentFolderId: null,
 				sourcePublished: false,
 				sourceArchived: false,
+				publishingAction: 'noop',
 			},
 			{
 				action: 'skip',
@@ -91,6 +108,7 @@ describe('WorkflowImporter.apply', () => {
 				parentFolderId: null,
 				sourcePublished: false,
 				sourceArchived: false,
+				publishingAction: 'noop',
 			},
 		] satisfies WorkflowPlanItem[];
 		const plan: WorkflowImportPlan = {
@@ -100,6 +118,7 @@ describe('WorkflowImporter.apply', () => {
 			idConflicts: [],
 			folderConflicts: [],
 			archiveForbidden: [],
+			writeForbidden: [],
 		};
 		prepareBatchContext.mockResolvedValue(batchContext);
 		createWorkflow.mockResolvedValue(created);
@@ -113,22 +132,26 @@ describe('WorkflowImporter.apply', () => {
 			['folder-1'],
 			[createEntity],
 			bindings.credentials,
+			// The import leaves no credential unresolved.
+			undefined,
 		);
 		expect(createWorkflow).toHaveBeenCalledWith(
 			user,
 			expect.any(WorkflowEntity),
-			expect.objectContaining({ batchContext }),
+			expect.objectContaining({ batchContext, publicApi: false }),
+			ctx,
 		);
 		expect(updateWorkflow).toHaveBeenCalledWith(
 			user,
 			expect.any(WorkflowEntity),
 			'existing-update',
 			{
-				publicApi: true,
+				publicApi: false,
 				source: 'import',
 				allowArchivedUpdate: false,
 				allowUnresolvedErrorWorkflow: true,
 			},
+			ctx,
 		);
 	});
 
@@ -142,6 +165,7 @@ describe('WorkflowImporter.apply', () => {
 			workflowCreationService,
 			workflowService,
 			mock<WorkflowFinderService>(),
+			projectService,
 		);
 		const existing = makeWorkflow('existing');
 		const plan: WorkflowImportPlan = {
@@ -155,6 +179,7 @@ describe('WorkflowImporter.apply', () => {
 					parentFolderId: null,
 					sourcePublished: false,
 					sourceArchived: false,
+					publishingAction: 'noop',
 				},
 			] satisfies WorkflowPlanItem[],
 			conflicts: [],
@@ -162,12 +187,106 @@ describe('WorkflowImporter.apply', () => {
 			idConflicts: [],
 			folderConflicts: [],
 			archiveForbidden: [],
+			writeForbidden: [],
 		};
 		updateWorkflow.mockResolvedValue(existing);
 
 		await importer.apply(context, plan, bindings);
 
 		expect(prepareBatchContext).not.toHaveBeenCalled();
+	});
+
+	it('gives the credentials that the import leaves unresolved to each workflow write, and keeps their references', async () => {
+		const prepareBatchContext = vi.fn<WorkflowCreationService['prepareBatchContext']>();
+		const createWorkflow = vi.fn<WorkflowCreationService['createWorkflow']>();
+		const updateWorkflow = vi.fn<WorkflowService['update']>();
+		const importer = new WorkflowImporter(
+			mock<WorkflowImportMatchService>(),
+			mock<WorkflowCreationService>({ prepareBatchContext, createWorkflow }),
+			mock<WorkflowService>({ update: updateWorkflow }),
+			mock<WorkflowFinderService>(),
+			projectService,
+		);
+		const usesCredentials = (id: string) => {
+			const workflow = makeWorkflow(id);
+			workflow.nodes = [
+				{
+					id: 'http',
+					name: 'HTTP',
+					type: 'n8n-nodes-base.httpRequest',
+					typeVersion: 1,
+					position: [0, 0],
+					parameters: {},
+					// A package workflow holds a credential reference without its name.
+					credentials: {
+						httpHeaderAuth: { id: 'unresolved' },
+						httpBasicAuth: { id: 'matched' },
+					} as unknown as INode['credentials'],
+				},
+			];
+			return workflow;
+		};
+		const existing = makeWorkflow('existing');
+		const item = {
+			parentFolderId: null,
+			sourcePublished: false,
+			sourceArchived: false,
+			publishingAction: 'noop',
+		} as const;
+		const plan: WorkflowImportPlan = {
+			items: [
+				{
+					...item,
+					action: 'create',
+					sourceWorkflowId: 'source-create',
+					entity: usesCredentials('source-create'),
+					decidedId: 'source-create',
+				},
+				{
+					...item,
+					action: 'update',
+					archiveTransition: null,
+					sourceWorkflowId: 'source-update',
+					entity: usesCredentials('source-update'),
+					existing,
+				},
+			] satisfies WorkflowPlanItem[],
+			conflicts: [],
+			lineageConflicts: [],
+			idConflicts: [],
+			folderConflicts: [],
+			archiveForbidden: [],
+			writeForbidden: [],
+		};
+		const unresolvedCredentials = new Map([['unresolved', 'Name on the source']]);
+		const unresolvedCredentialIds = new Set(['unresolved']);
+		const credentials = new Map([['matched', 'target']]);
+		createWorkflow.mockResolvedValue(makeWorkflow('created'));
+		updateWorkflow.mockResolvedValue(existing);
+
+		await importer.apply({ ...context, unresolvedCredentials }, plan, {
+			...bindings,
+			credentials,
+		});
+
+		expect(prepareBatchContext).toHaveBeenCalledExactlyOnceWith(
+			user,
+			'project-1',
+			['fallback-folder'],
+			[plan.items[0].entity],
+			credentials,
+			unresolvedCredentialIds,
+		);
+		expect(updateWorkflow.mock.calls[0][3]).toMatchObject({
+			allowMissingCredentialIds: unresolvedCredentialIds,
+		});
+		for (const written of [createWorkflow.mock.calls[0][1], updateWorkflow.mock.calls[0][1]]) {
+			// The reference keeps its id and takes the name of its requirement row.
+			expect(written.nodes[0].credentials).toEqual({
+				httpHeaderAuth: { id: 'unresolved', name: 'Name on the source' },
+				httpBasicAuth: { id: 'target' },
+			});
+		}
 	});
 
 	it('applies credential bindings recursively to inline workflows', async () => {
@@ -182,6 +301,7 @@ describe('WorkflowImporter.apply', () => {
 			workflowCreationService,
 			mock<WorkflowService>(),
 			mock<WorkflowFinderService>(),
+			projectService,
 		);
 		const source = makeWorkflow('source');
 		const deepestWorkflow = JSON.stringify({
@@ -225,6 +345,7 @@ describe('WorkflowImporter.apply', () => {
 					parentFolderId: null,
 					sourcePublished: false,
 					sourceArchived: false,
+					publishingAction: 'noop',
 				},
 			],
 			conflicts: [],
@@ -232,12 +353,14 @@ describe('WorkflowImporter.apply', () => {
 			idConflicts: [],
 			folderConflicts: [],
 			archiveForbidden: [],
+			writeForbidden: [],
 		};
 		const batchContext = mock<WorkflowCreateBatchContext>();
 		prepareBatchContext.mockResolvedValue(batchContext);
 		createWorkflow.mockResolvedValue(makeWorkflow('created'));
 
 		await importer.apply(context, plan, {
+			agents: new Map(),
 			credentials: new Map([['source-credential', 'target-credential']]),
 			workflows: new Map(),
 		});
@@ -262,6 +385,7 @@ describe('WorkflowImporter.apply', () => {
 			mock<WorkflowCreationService>(),
 			workflowService,
 			mock<WorkflowFinderService>(),
+			projectService,
 		);
 		const existing = Object.assign(makeWorkflow('existing'), { isArchived: true });
 		const entity = Object.assign(makeWorkflow('source'), { isArchived: true, name: 'New name' });
@@ -280,6 +404,7 @@ describe('WorkflowImporter.apply', () => {
 					parentFolderId: null,
 					sourcePublished: false,
 					sourceArchived: true,
+					publishingAction: 'noop',
 				},
 			],
 			conflicts: [],
@@ -287,61 +412,81 @@ describe('WorkflowImporter.apply', () => {
 			idConflicts: [],
 			folderConflicts: [],
 			archiveForbidden: [],
+			writeForbidden: [],
 		};
 		update.mockResolvedValue(updated);
 
 		const result = await importer.apply(context, plan, bindings);
 
-		expect(update).toHaveBeenCalledWith(user, expect.any(WorkflowEntity), 'existing', {
-			publicApi: true,
-			source: 'import',
-			allowArchivedUpdate: true,
-			allowUnresolvedErrorWorkflow: true,
-		});
+		expect(update).toHaveBeenCalledWith(
+			user,
+			expect.any(WorkflowEntity),
+			'existing',
+			{
+				publicApi: false,
+				source: 'import',
+				allowArchivedUpdate: true,
+				allowUnresolvedErrorWorkflow: true,
+			},
+			ctx,
+		);
 		expect(archive).not.toHaveBeenCalled();
 		expect(unarchive).not.toHaveBeenCalled();
 		expect(result.outcomes[0]?.workflow).toBe(updated);
 	});
 
-	it('archives only after the content update succeeds', async () => {
-		const update = vi.fn<WorkflowService['update']>();
-		const archive = vi.fn<WorkflowService['archive']>();
-		const workflowService = mock<WorkflowService>({ update, archive });
-		const importer = new WorkflowImporter(
-			mock<WorkflowImportMatchService>(),
-			mock<WorkflowCreationService>(),
-			workflowService,
-			mock<WorkflowFinderService>(),
-		);
-		const existing = Object.assign(makeWorkflow('existing'), { isArchived: false });
-		const archived = Object.assign(makeWorkflow('existing'), { isArchived: true });
-		const plan: WorkflowImportPlan = {
-			items: [
-				{
-					action: 'update',
-					archiveTransition: 'archive',
-					sourceWorkflowId: 'source',
-					entity: Object.assign(makeWorkflow('source'), { isArchived: true }),
-					existing,
-					parentFolderId: null,
-					sourcePublished: false,
-					sourceArchived: true,
-				},
-			],
-			conflicts: [],
-			lineageConflicts: [],
-			idConflicts: [],
-			folderConflicts: [],
-			archiveForbidden: [],
-		};
-		update.mockResolvedValue(existing);
-		archive.mockResolvedValue(archived);
+	it.each([
+		{ transition: 'archive', options: { skipArchived: true, publicApi: 'editor_ui' } },
+		{ transition: 'unarchive', options: { publicApi: 'editor_ui' } },
+	] as const)(
+		'runs $transition only after the content update succeeds',
+		async ({ transition, options }) => {
+			const update = vi.fn<WorkflowService['update']>();
+			const transitionArchive = vi.fn<WorkflowService['archive']>();
+			const workflowService = mock<WorkflowService>({ update, [transition]: transitionArchive });
+			const importer = new WorkflowImporter(
+				mock<WorkflowImportMatchService>(),
+				mock<WorkflowCreationService>(),
+				workflowService,
+				mock<WorkflowFinderService>(),
+				projectService,
+			);
+			const archive = transition === 'archive';
+			const existing = Object.assign(makeWorkflow('existing'), { isArchived: !archive });
+			const transitioned = Object.assign(makeWorkflow('existing'), { isArchived: archive });
+			const plan: WorkflowImportPlan = {
+				items: [
+					{
+						action: 'update',
+						archiveTransition: transition,
+						sourceWorkflowId: 'source',
+						entity: Object.assign(makeWorkflow('source'), { isArchived: archive }),
+						existing,
+						parentFolderId: null,
+						sourcePublished: false,
+						sourceArchived: archive,
+						publishingAction: 'noop',
+					},
+				],
+				conflicts: [],
+				lineageConflicts: [],
+				idConflicts: [],
+				folderConflicts: [],
+				archiveForbidden: [],
+				writeForbidden: [],
+			};
+			update.mockResolvedValue(existing);
+			transitionArchive.mockResolvedValue(transitioned);
 
-		const result = await importer.apply(context, plan, bindings);
+			const result = await importer.apply({ ...context, publicApi: 'editor_ui' }, plan, bindings);
 
-		expect(update.mock.invocationCallOrder[0]).toBeLessThan(archive.mock.invocationCallOrder[0]);
-		expect(result.outcomes[0]?.workflow).toBe(archived);
-	});
+			expect(update.mock.invocationCallOrder[0]).toBeLessThan(
+				transitionArchive.mock.invocationCallOrder[0],
+			);
+			expect(transitionArchive).toHaveBeenCalledWith(user, 'existing', options, ctx);
+			expect(result.outcomes[0]?.workflow).toBe(transitioned);
+		},
+	);
 
 	it('does not unarchive when the content update fails', async () => {
 		const update = vi.fn<WorkflowService['update']>();
@@ -352,6 +497,7 @@ describe('WorkflowImporter.apply', () => {
 			mock<WorkflowCreationService>(),
 			workflowService,
 			mock<WorkflowFinderService>(),
+			projectService,
 		);
 		const existing = Object.assign(makeWorkflow('existing'), { isArchived: true });
 		const plan: WorkflowImportPlan = {
@@ -365,6 +511,7 @@ describe('WorkflowImporter.apply', () => {
 					parentFolderId: null,
 					sourcePublished: false,
 					sourceArchived: false,
+					publishingAction: 'noop',
 				},
 			],
 			conflicts: [],
@@ -372,6 +519,7 @@ describe('WorkflowImporter.apply', () => {
 			idConflicts: [],
 			folderConflicts: [],
 			archiveForbidden: [],
+			writeForbidden: [],
 		};
 		update.mockRejectedValue(new Error('Update failed'));
 
@@ -383,12 +531,13 @@ describe('WorkflowImporter.apply', () => {
 describe('WorkflowImporter.plan', () => {
 	it('plans a content update when both workflows are archived', async () => {
 		const matchService = mock<WorkflowImportMatchService>();
-		const finder = mock<WorkflowFinderService>();
+		const finder = allowWrites();
 		const importer = new WorkflowImporter(
 			matchService,
 			mock<WorkflowCreationService>(),
 			mock<WorkflowService>(),
 			finder,
+			projectService,
 		);
 		const existing = Object.assign(makeWorkflow('existing'), { isArchived: true });
 		const entity = Object.assign(makeWorkflow('source'), { isArchived: true });
@@ -410,16 +559,20 @@ describe('WorkflowImporter.plan', () => {
 				},
 			],
 			{
-				workflowConflictPolicy: 'new-version',
-				workflowIdPolicy: 'source',
-				workflowPublishingPolicy: 'preserve-published-state',
+				conflictPolicy: 'new-version',
+				idPolicy: 'source',
+				publishingPolicy: 'preserve-published-state',
 				missingNodeTypeMode: 'fail',
 			},
 			{ checkRootPlacement: false },
 		);
 
 		expect(plan.items[0]).toMatchObject({ action: 'update', archiveTransition: null });
-		expect(finder.findWorkflowIdsWithScopeForUser).not.toHaveBeenCalled();
+		expect(finder.findWorkflowIdsWithScopeForUser).not.toHaveBeenCalledWith(
+			expect.anything(),
+			expect.anything(),
+			['workflow:delete'],
+		);
 	});
 
 	it('reports an archive transition when the user cannot delete the workflow', async () => {
@@ -430,6 +583,7 @@ describe('WorkflowImporter.plan', () => {
 			mock<WorkflowCreationService>(),
 			mock<WorkflowService>(),
 			finder,
+			projectService,
 		);
 		const existing = Object.assign(makeWorkflow('existing'), { isArchived: false });
 		const entity = Object.assign(makeWorkflow('source'), { isArchived: true });
@@ -452,9 +606,9 @@ describe('WorkflowImporter.plan', () => {
 				},
 			],
 			{
-				workflowConflictPolicy: 'new-version',
-				workflowIdPolicy: 'source',
-				workflowPublishingPolicy: 'preserve-published-state',
+				conflictPolicy: 'new-version',
+				idPolicy: 'source',
+				publishingPolicy: 'preserve-published-state',
 				missingNodeTypeMode: 'fail',
 			},
 			{ checkRootPlacement: false },
@@ -470,11 +624,71 @@ describe('WorkflowImporter.plan', () => {
 			},
 		]);
 	});
+
+	it('reports each workflow create and update that the project role does not allow', async () => {
+		const matchService = mock<WorkflowImportMatchService>();
+		const finder = mock<WorkflowFinderService>();
+		// The role can update one of the two matched workflows, for example through a share.
+		finder.findWorkflowIdsWithScopeForUser.mockResolvedValue(new Set(['editable']));
+		const denyingProjectService = mock<ProjectService>();
+		denyingProjectService.getProjectWithScope.mockResolvedValue(null);
+		const importer = new WorkflowImporter(
+			matchService,
+			mock<WorkflowCreationService>(),
+			mock<WorkflowService>(),
+			finder,
+			denyingProjectService,
+		);
+		matchService.findBySourceWorkflowIds.mockResolvedValue({
+			matches: new Map([
+				['changed', makeWorkflow('existing')],
+				['shared', makeWorkflow('editable')],
+			]),
+			lineageConflicts: [],
+		});
+		matchService.findOwningProjectsByWorkflowId.mockResolvedValue(new Map());
+		const prepared = (sourceWorkflowId: string) => ({
+			sourceWorkflowId,
+			entity: makeWorkflow(sourceWorkflowId),
+			parentFolderId: null,
+			sourcePublished: false,
+			sourceArchived: false,
+		});
+
+		const plan = await importer.plan(
+			context,
+			[prepared('new'), prepared('changed'), prepared('shared')],
+			{
+				conflictPolicy: 'new-version',
+				idPolicy: 'source',
+				publishingPolicy: 'preserve-published-state',
+				missingNodeTypeMode: 'fail',
+			},
+			{ checkRootPlacement: false },
+		);
+
+		expect(plan.writeForbidden).toEqual([
+			{ sourceWorkflowId: 'new', name: 'new', projectId: 'project-1', action: 'create' },
+			{
+				sourceWorkflowId: 'changed',
+				existingWorkflowId: 'existing',
+				name: 'existing',
+				projectId: 'project-1',
+				action: 'update',
+			},
+		]);
+		expect(finder.findWorkflowIdsWithScopeForUser).toHaveBeenCalledWith(
+			['existing', 'editable'],
+			user,
+			['workflow:update'],
+		);
+	});
+
 	describe('placement of a matched workflow', () => {
 		const options = {
-			workflowConflictPolicy: 'new-version',
-			workflowIdPolicy: 'source',
-			workflowPublishingPolicy: 'preserve-published-state',
+			conflictPolicy: 'new-version',
+			idPolicy: 'source',
+			publishingPolicy: 'preserve-published-state',
 			missingNodeTypeMode: 'fail',
 		} as const;
 
@@ -488,7 +702,8 @@ describe('WorkflowImporter.plan', () => {
 				matchService,
 				mock<WorkflowCreationService>(),
 				mock<WorkflowService>(),
-				mock<WorkflowFinderService>(),
+				allowWrites(),
+				projectService,
 			);
 			const existing = Object.assign(makeWorkflow('existing'), {
 				parentFolder: { id: 'old-folder' },

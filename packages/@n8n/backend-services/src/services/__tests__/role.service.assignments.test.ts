@@ -1,10 +1,11 @@
 import type { LicenseState } from '@n8n/backend-common';
 import { Logger } from '@n8n/backend-common';
+import { CredentialConnectionCleanupProxy } from '../../credentials/credential-connection-cleanup-proxy.service';
 import { EventService } from '../../events/event.service';
 import { RoleCacheService } from '../role-cache.service';
 import { RoleDeletionCheckProxy } from '../role-deletion-check-proxy.service';
 import { RoleService } from '../role.service';
-import { RoleRepository, ScopeRepository } from '@n8n/db';
+import { RoleRepository, ScopeRepository, TransactionRunner } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
 import { NotFoundError } from '@n8n/errors';
@@ -17,6 +18,8 @@ describe('RoleService.getRoleAssignments and getRoleProjectMembers', () => {
 	const logger = mock<Logger>();
 	const roleDeletionCheckProxy = mock<RoleDeletionCheckProxy>();
 	const eventService = mock<EventService>();
+	const transactionRunner = mock<TransactionRunner>();
+	const credentialConnectionCleanupProxy = mock<CredentialConnectionCleanupProxy>();
 
 	const roleService = new RoleService(
 		licenseState,
@@ -26,6 +29,8 @@ describe('RoleService.getRoleAssignments and getRoleProjectMembers', () => {
 		logger,
 		roleDeletionCheckProxy,
 		eventService,
+		transactionRunner,
+		credentialConnectionCleanupProxy,
 	);
 
 	beforeEach(() => {
@@ -173,6 +178,7 @@ describe('RoleService.getRoleAssignments and getRoleProjectMembers', () => {
 					lastName: 'Smith',
 					email: 'alice@example.com',
 					role: 'project:editor',
+					kind: 'person' as const,
 				},
 				{
 					userId: 'user-2',
@@ -180,6 +186,7 @@ describe('RoleService.getRoleAssignments and getRoleProjectMembers', () => {
 					lastName: null,
 					email: 'bob@example.com',
 					role: 'project:editor',
+					kind: 'person' as const,
 				},
 			];
 

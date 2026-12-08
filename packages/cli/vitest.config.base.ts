@@ -4,6 +4,7 @@ import path from 'node:path';
 import { mergeConfig } from 'vite';
 import { configDefaults } from 'vitest/config';
 
+import { mcpToolConformance } from './vitest.mcp-tool-conformance';
 import { workspaceDistExternals } from './vitest.workspace-externals';
 
 /**
@@ -12,6 +13,18 @@ import { workspaceDistExternals } from './vitest.workspace-externals';
  * `@n8n/...` or `@test/...`. The entries are therefore non-overlapping.
  */
 const alias = {
+	'@n8n/backend-module-data-table/testing': path.resolve(
+		__dirname,
+		'../modules/data-table/backend/src/testing.ts',
+	),
+	'@n8n/backend-module-data-table/module': path.resolve(
+		__dirname,
+		'../modules/data-table/backend/src/data-table.module.ts',
+	),
+	'@n8n/backend-module-data-table': path.resolve(
+		__dirname,
+		'../modules/data-table/backend/src/index.ts',
+	),
 	'@test-integration': path.resolve(__dirname, 'test/integration/shared'),
 	'@test': path.resolve(__dirname, 'test/shared'),
 	'@n8n/backend-module-insights/testing': path.resolve(
@@ -30,6 +43,22 @@ const alias = {
 		__dirname,
 		'../modules/insights/backend/src/index.ts',
 	),
+	'@n8n/backend-module-execution-ledger/testing': path.resolve(
+		__dirname,
+		'../modules/execution-ledger/backend/src/testing.ts',
+	),
+	'@n8n/backend-module-execution-ledger/module': path.resolve(
+		__dirname,
+		'../modules/execution-ledger/backend/src/execution-ledger.module.ts',
+	),
+	'@n8n/backend-module-execution-limits/module': path.resolve(
+		__dirname,
+		'../modules/execution-limits/backend/src/execution-limits.module.ts',
+	),
+	'@n8n/backend-module-execution-limits': path.resolve(
+		__dirname,
+		'../modules/execution-limits/backend/src/index.ts',
+	),
 	'@n8n/backend-module-workflow-builder/module': path.resolve(
 		__dirname,
 		'../modules/workflow-builder/backend/src/workflow-builder.module.ts',
@@ -38,6 +67,27 @@ const alias = {
 		__dirname,
 		'../modules/workflow-builder/backend/src/index.ts',
 	),
+	'@n8n/backend-module-mcp-servers/testing': path.resolve(
+		__dirname,
+		'../modules/mcp-servers/backend/src/testing/index.ts',
+	),
+	'@n8n/backend-module-mcp-servers/module': path.resolve(
+		__dirname,
+		'../modules/mcp-servers/backend/src/mcp-servers.module.ts',
+	),
+	'@n8n/backend-module-mcp-servers': path.resolve(
+		__dirname,
+		'../modules/mcp-servers/backend/src/index.ts',
+	),
+	'@n8n/backend-module-apps/hosting': path.resolve(
+		__dirname,
+		'../modules/apps/backend/src/serving/apps-hosting.service.ts',
+	),
+	'@n8n/backend-module-apps/module': path.resolve(
+		__dirname,
+		'../modules/apps/backend/src/apps.module.ts',
+	),
+	'@n8n/backend-module-apps': path.resolve(__dirname, '../modules/apps/backend/src/index.ts'),
 	'@n8n/mcp-apps/server': path.resolve(__dirname, '../@n8n/mcp-apps/src/server/index.ts'),
 	'@n8n/telemetry': path.resolve(__dirname, '../@n8n/telemetry/src'),
 	'@': path.resolve(__dirname, 'src'),
@@ -55,6 +105,7 @@ export const baseConfig = mergeConfig(createVitestConfigWithDecorators(), {
 	plugins: [
 		workspaceDistExternals(),
 		tscDecoratorTransform({ filePredicate: (fileName) => /\.(entity|config)\.ts$/.test(fileName) }),
+		mcpToolConformance(),
 	],
 	resolve: { alias },
 	test: {

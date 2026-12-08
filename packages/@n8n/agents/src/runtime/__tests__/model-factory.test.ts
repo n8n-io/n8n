@@ -1,3 +1,4 @@
+import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogleVertex } from '@ai-sdk/google-vertex';
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import type { LanguageModel } from 'ai';
@@ -7,6 +8,7 @@ import {
 	createEmbeddingModel,
 	createModel,
 	supportsSplitSystemMessages,
+	usesOfficialAnthropicApi,
 } from '../model/model-factory';
 import { forgetEndpointApiStyles } from '../model/openai-api-style';
 
@@ -223,17 +225,43 @@ vi.mock('@n8n/client-oauth2', () => ({
 }));
 
 vi.mock('@ai-sdk/openai-compatible', () => ({
-	createOpenAICompatible: (opts: ProviderOpts & { name: string }) => (model: string) => ({
-		provider: opts.name,
-		modelId: model,
-		apiKey: opts.apiKey,
-		baseURL: opts.baseURL,
-		headers: opts.headers,
-		fetch: opts.fetch,
-		includeUsage: opts.includeUsage,
-		supportsStructuredOutputs: opts.supportsStructuredOutputs,
-		specificationVersion: 'v3',
-	}),
+	createOpenAICompatible:
+		(opts: ProviderOpts & { name: string; supportedUrls?: () => unknown }) => (model: string) => {
+			// Like the OpenAI stub: a call really POSTs to /chat/completions through the
+			// injected fetch, and reports what the adapter was built with.
+			const callEndpoint = async (options?: { providerOptions?: unknown }) => {
+				const url = `${(opts.baseURL ?? '').replace(/\/+$/, '')}/chat/completions`;
+				const response = await (opts.fetch ?? globalThis.fetch)(url, { method: 'POST' });
+				if (!response.ok) {
+					throw Object.assign(new Error(`Endpoint returned ${response.status}`), {
+						statusCode: response.status,
+						url,
+					});
+				}
+				return {
+					api: 'chat-completions',
+					adapter: opts.name,
+					url,
+					includeUsage: opts.includeUsage,
+					supportsStructuredOutputs: opts.supportsStructuredOutputs,
+					providerOptions: options?.providerOptions,
+				};
+			};
+			return {
+				provider: opts.name,
+				modelId: model,
+				apiKey: opts.apiKey,
+				baseURL: opts.baseURL,
+				headers: opts.headers,
+				fetch: opts.fetch,
+				includeUsage: opts.includeUsage,
+				supportsStructuredOutputs: opts.supportsStructuredOutputs,
+				specificationVersion: 'v4',
+				supportedUrls: opts.supportedUrls?.() ?? {},
+				doGenerate: callEndpoint,
+				doStream: callEndpoint,
+			};
+		},
 }));
 
 vi.mock('@ai-sdk/moonshotai', () => ({
@@ -356,30 +384,41 @@ describe('createModel', () => {
 		expect(model.modelId).toBe('claude-opus-5');
 	});
 
-	it('uses the Responses API when a baseURL explicitly serves it', () => {
+	it('uses the Responses API when a baseURL explicitly serves it', async () => {
 		// The n8n Connect gateway proxies real OpenAI, so it sets a baseURL but does
 		// serve /responses. An explicit `apiStyle` pins that and skips the probe.
-		const model = createModel({
-			id: 'openai/gpt-5-mini',
-			apiKey: 'gateway-jwt',
-			baseURL: 'https://gw.example/v1/gateway/openai/v1',
-			apiStyle: 'responses',
-		}) as unknown as Record<string, unknown>;
-		expect(model.baseURL).toBe('https://gw.example/v1/gateway/openai/v1');
-		expect(model.api).toBeUndefined();
+		const { fetchFn, paths } = fakeEndpoint({ '/v1/gateway/openai/v1/responses': 200 });
+		const model = createModel(
+			{
+				id: 'openai/gpt-5-mini',
+				apiKey: 'gateway-jwt',
+				baseURL: 'https://gw.example/v1/gateway/openai/v1',
+				apiStyle: 'responses',
+			},
+			fetchFn,
+		) as unknown as EndpointModel;
+		await expect(model.doGenerate({ prompt: [] })).resolves.toMatchObject({
+			api: undefined,
+			url: 'https://gw.example/v1/gateway/openai/v1/responses',
+		});
+		expect(paths).toEqual(['/v1/gateway/openai/v1/responses']);
 	});
 
-	it('accepts `url` as an alias for baseURL (host configs like Instance AI)', () => {
-		const model = createModel({
-			id: 'openai/mock-model',
-			apiKey: 'sk-test',
-			url: 'http://127.0.0.1:1234/v1',
-			// Pinned, so the alias is asserted on the adapter itself instead of on the
-			// wrapper the automatic choice returns.
-			apiStyle: 'chat',
-		}) as unknown as Record<string, unknown>;
-		expect(model.baseURL).toBe('http://127.0.0.1:1234/v1');
-		expect(model.api).toBe('chat-completions');
+	it('accepts `url` as an alias for baseURL (host configs like Instance AI)', async () => {
+		const { fetchFn } = fakeEndpoint({ '/v1/responses': 200 });
+		const model = createModel(
+			{
+				id: 'openai/mock-model',
+				apiKey: 'sk-test',
+				url: 'http://127.0.0.1:1234/v1',
+				apiStyle: 'responses',
+			},
+			fetchFn,
+		) as unknown as EndpointModel;
+		await expect(model.doGenerate({ prompt: [] })).resolves.toMatchObject({
+			api: undefined,
+			url: 'http://127.0.0.1:1234/v1/responses',
+		});
 	});
 
 	it('treats an empty url as no custom endpoint (api-key-only host config)', () => {
@@ -434,8 +473,9 @@ describe('createModel', () => {
 				prompt: [],
 				providerOptions: { openai: { reasoningEffort: 'low' } },
 			});
+			// A requested effort is forced through, as the SDK cannot tell from a proxy's model id.
 			expect(result.providerOptions).toEqual({
-				openai: { store: false, reasoningEffort: 'low' },
+				openai: { store: false, reasoningEffort: 'low', forceReasoning: true },
 			});
 		});
 
@@ -446,9 +486,34 @@ describe('createModel', () => {
 
 			await expect(model.doGenerate({ prompt: [] })).resolves.toMatchObject({
 				api: 'chat-completions',
+				adapter: 'openai',
 				url: 'http://127.0.0.1:1234/v1/chat/completions',
+				includeUsage: true,
+				supportsStructuredOutputs: true,
 			});
 			expect(paths).toEqual(['/v1/responses', '/v1/chat/completions']);
+		});
+
+		it('passes the openai options the chat adapter reads, and drops the others', async () => {
+			const { fetchFn } = fakeEndpoint({ '/v1/chat/completions': 200 });
+			const model = build({ url: 'http://127.0.0.1:1234/v1', apiStyle: 'chat' }, fetchFn);
+
+			const result = await model.doGenerate({
+				prompt: [],
+				providerOptions: {
+					openai: {
+						reasoningEffort: 'high',
+						reasoningSummary: null,
+						promptCacheKey: 'agent-key',
+						strictJsonSchema: false,
+					},
+					other: { kept: true },
+				},
+			});
+			expect(result.providerOptions).toEqual({
+				openai: { reasoningEffort: 'high', strictJsonSchema: false },
+				other: { kept: true },
+			});
 		});
 
 		it('moves to chat completions on a streaming call too', async () => {
@@ -497,7 +562,9 @@ describe('createModel', () => {
 			const { fetchFn, paths } = fakeEndpoint({ '/v1/chat/completions': 200 });
 			const model = build({ url: 'https://proxy.example/v1', apiStyle: 'chat' }, fetchFn);
 
-			await model.doGenerate({ prompt: [] });
+			await expect(model.doGenerate({ prompt: [] })).resolves.toMatchObject({
+				adapter: 'openai',
+			});
 			expect(paths).toEqual(['/v1/chat/completions']);
 		});
 
@@ -508,6 +575,24 @@ describe('createModel', () => {
 			await expect(model.doGenerate({ prompt: [] })).rejects.toThrow('Endpoint returned 404');
 			expect(paths).toEqual(['/v1/responses']);
 		});
+
+		it.each([
+			[true, { openai: { store: false } }],
+			[undefined, undefined],
+		])(
+			'sends pinned Responses calls with store disabled only when statelessResponses is %s',
+			async (statelessResponses, providerOptions) => {
+				const { fetchFn } = fakeEndpoint({ '/v1/responses': 200 });
+				const model = build(
+					{ url: 'https://gateway.example/v1', apiStyle: 'responses', statelessResponses },
+					fetchFn,
+				);
+
+				const result = await model.doGenerate({ prompt: [] });
+
+				expect(result.providerOptions).toEqual(providerOptions);
+			},
+		);
 
 		it('keeps the official API on /responses without a probe', async () => {
 			const { fetchFn, paths } = fakeEndpoint({ '/v1/chat/completions': 200 });
@@ -548,36 +633,41 @@ describe('createModel', () => {
 	});
 
 	it('passes credential headers to the OpenAI provider', () => {
+		// The chat style skips the Responses wrapper, so the provider stub is visible.
 		const model = createModel({
 			id: 'openai/gpt-5-mini',
 			apiKey: 'key',
+			apiStyle: 'chat',
 			headers: { 'x-custom-header': 'value' },
 		}) as unknown as Record<string, unknown>;
 		expect(model.headers).toEqual({ 'x-custom-header': 'value' });
 	});
 
 	it('should not pass fetch when no proxy env vars are set', () => {
-		const model = createModel('anthropic/claude-sonnet-4-5') as unknown as Record<string, unknown>;
+		const model = createModel('anthropic/claude-sonnet-5-5') as unknown as Record<string, unknown>;
 		expect(model.fetch).toBeUndefined();
 	});
 
 	it('should pass proxy-aware fetch when HTTPS_PROXY is set', () => {
 		process.env.HTTPS_PROXY = 'http://proxy:8080';
-		const model = createModel('anthropic/claude-sonnet-4-5') as unknown as Record<string, unknown>;
+		const model = createModel('anthropic/claude-sonnet-5-5') as unknown as Record<string, unknown>;
 		expect(model.fetch).toBeInstanceOf(Function);
 		expect(mockProxyAgent).toHaveBeenCalledWith('http://proxy:8080');
 	});
 
 	it('should pass proxy-aware fetch when HTTP_PROXY is set', () => {
 		process.env.HTTP_PROXY = 'http://proxy:9090';
-		const model = createModel('openai/gpt-4o') as unknown as Record<string, unknown>;
+		const model = createModel({ id: 'openai/gpt-4o', apiStyle: 'chat' }) as unknown as Record<
+			string,
+			unknown
+		>;
 		expect(model.fetch).toBeInstanceOf(Function);
 		expect(mockProxyAgent).toHaveBeenCalledWith('http://proxy:9090');
 	});
 
 	it('should forward custom headers to the provider factory', () => {
 		const model = createModel({
-			id: 'anthropic/claude-sonnet-4-5',
+			id: 'anthropic/claude-sonnet-5-5',
 			apiKey: 'sk-test',
 			headers: { 'x-proxy-auth': 'Bearer abc', 'anthropic-beta': 'tools-2024' },
 		}) as unknown as Record<string, unknown>;
@@ -587,10 +677,24 @@ describe('createModel', () => {
 		});
 	});
 
+	it('should build the model on the transport that the config wraps', () => {
+		const injected = vi.fn<typeof globalThis.fetch>();
+		const wrapped = vi.fn<typeof globalThis.fetch>();
+		const wrapFetch = vi.fn(() => wrapped);
+
+		const model = createModel(
+			{ id: 'anthropic/claude-sonnet-5-5', apiKey: 'sk-test', wrapFetch },
+			injected,
+		) as unknown as Record<string, unknown>;
+
+		expect(wrapFetch).toHaveBeenCalledWith(injected);
+		expect(model.fetch).toBe(wrapped);
+	});
+
 	it('should prefer HTTPS_PROXY over HTTP_PROXY', () => {
 		process.env.HTTPS_PROXY = 'http://https-proxy:8080';
 		process.env.HTTP_PROXY = 'http://http-proxy:9090';
-		createModel('anthropic/claude-sonnet-4-5');
+		createModel('anthropic/claude-sonnet-5-5');
 		expect(mockProxyAgent).toHaveBeenCalledWith('http://https-proxy:8080');
 	});
 
@@ -720,7 +824,7 @@ describe('createModel', () => {
 		});
 
 		it('leaves baseURL undefined when none is provided', () => {
-			const model = createModel('anthropic/claude-sonnet-4-5') as unknown as Record<
+			const model = createModel('anthropic/claude-sonnet-5-5') as unknown as Record<
 				string,
 				unknown
 			>;
@@ -978,6 +1082,53 @@ describe('createModel', () => {
 			).toThrow('Claude deployments need a Microsoft Foundry credential');
 		});
 
+		it('calls the Responses API for a Foundry deployment when apiStyle is responses', async () => {
+			const foundryURL = 'https://my-resource.services.ai.azure.com/openai/v1';
+			const { fetchFn, paths } = fakeEndpoint({ '/openai/v1/responses': 200 });
+			const model = createModel(
+				{
+					id: 'azure-openai/gpt-6-luna',
+					apiKey: 'az-key',
+					endpointType: 'foundry',
+					baseURL: foundryURL,
+					apiStyle: 'responses',
+				},
+				fetchFn,
+			) as unknown as EndpointModel;
+
+			await expect(model.doGenerate({ prompt: [] })).resolves.toMatchObject({
+				url: `${foundryURL}/responses`,
+			});
+			expect(paths).toEqual(['/openai/v1/responses']);
+		});
+
+		it('keeps the Anthropic endpoint when a Claude deployment sets apiStyle to responses', () => {
+			const model = createModel({
+				id: 'azure-openai/anthropic/my-claude',
+				apiKey: 'az-key',
+				endpointType: 'foundry',
+				baseURL: 'https://my-resource.services.ai.azure.com/openai/v1',
+				apiStyle: 'responses',
+			}) as unknown as Record<string, unknown>;
+
+			expect(model.provider).toBe('anthropic');
+			expect(model.baseURL).toBe('https://my-resource.services.ai.azure.com/anthropic/v1');
+		});
+
+		it('keeps classic chat completions when apiStyle is responses', () => {
+			const model = createModel({
+				id: 'azure-openai/gpt-4o',
+				apiKey: 'az-key',
+				resourceName: 'my-resource',
+				apiVersion: '2024-02-01',
+				endpointType: 'classic',
+				apiStyle: 'responses',
+			}) as unknown as Record<string, unknown>;
+
+			expect(model.builder).toBe('chat');
+			expect(model.useDeploymentBasedUrls).toBe(true);
+		});
+
 		it('should throw if a foundry endpoint is missing baseURL', () => {
 			expect(() =>
 				createModel({
@@ -1037,6 +1188,46 @@ describe('createModel', () => {
 			const token = await model.tokenProvider();
 			expect(token).toBe('minted-bearer');
 			expect(mockClientOAuth2.credentials.getToken).toHaveBeenCalledTimes(1);
+		});
+
+		it('mints a bearer token when the credential has no stored token', async () => {
+			const { oauthTokenData: _omit, ...withoutToken } = entraCreds;
+			const model = createModel({
+				id: 'azure-openai/gpt-4o',
+				resourceName: 'my-resource',
+				apiVersion: '2024-02-01',
+				endpointType: 'classic',
+				...withoutToken,
+			}) as unknown as { tokenProvider: () => Promise<string> };
+
+			await expect(model.tokenProvider()).resolves.toBe('minted-bearer');
+		});
+
+		it('calls the Responses API with a minted bearer for Foundry Entra', async () => {
+			const foundryURL = 'https://my-resource.services.ai.azure.com/openai/v1';
+			let capturedHeaders: Headers | undefined;
+			const baseFetch = vi.fn(async (input: unknown, init?: RequestInit) => {
+				capturedHeaders = new Headers(init?.headers);
+				const { pathname } = new URL(String(input));
+				return new Response('{}', { status: pathname.endsWith('/responses') ? 200 : 404 });
+			}) as unknown as typeof globalThis.fetch;
+
+			const model = createModel(
+				{
+					id: 'azure-openai/gpt-6-luna',
+					endpointType: 'foundry',
+					baseURL: foundryURL,
+					apiStyle: 'responses',
+					...entraCreds,
+				},
+				baseFetch,
+			) as unknown as EndpointModel;
+
+			await expect(model.doGenerate({ prompt: [] })).resolves.toMatchObject({
+				url: `${foundryURL}/responses`,
+			});
+			expect(capturedHeaders?.get('Authorization')).toBe('Bearer minted-bearer');
+			expect(capturedHeaders?.get('Authorization')).not.toBe('Bearer entra-id');
 		});
 
 		it('wraps fetch with a Bearer header for Foundry Entra', async () => {
@@ -1365,13 +1556,42 @@ describe('createModel', () => {
 					project: 'my-project',
 					googleCredentials: 'not-json',
 				}),
-			).toThrow(/googleCredentials must be valid JSON/);
+			).toThrow(/googleCredentials must be a valid JSON object/);
 		});
 	});
 
+	describe('ollama', () => {
+		it('uses the local chat endpoint without requiring an API key', () => {
+			expect(createModel('ollama/gemma4:latest')).toMatchObject({
+				provider: 'ollama',
+				modelId: 'gemma4:latest',
+				baseURL: 'http://localhost:11434/v1',
+				apiKey: undefined,
+				includeUsage: true,
+				supportsStructuredOutputs: true,
+			});
+		});
+
+		it.each(['https://models.example.com/ollama/', 'https://models.example.com/ollama/v1'])(
+			'preserves proxy paths and credentials for %s',
+			(baseURL) => {
+				const fetch = vi.fn();
+				expect(
+					createModel({ id: 'ollama/team/gemma4:latest', baseURL, apiKey: 'proxy-key' }, fetch),
+				).toMatchObject({
+					provider: 'ollama',
+					modelId: 'team/gemma4:latest',
+					baseURL: 'https://models.example.com/ollama/v1',
+					apiKey: 'proxy-key',
+					fetch,
+				});
+			},
+		);
+	});
+
 	describe('unsupported provider', () => {
-		it('should throw for ollama', () => {
-			expect(() => createModel('ollama/llama3')).toThrow(/Unsupported provider: "ollama"/);
+		it('should throw for an unknown provider', () => {
+			expect(() => createModel('unknown/llama3')).toThrow(/Unsupported provider: "unknown"/);
 		});
 
 		it('should include supported providers in the error message', () => {
@@ -1390,9 +1610,9 @@ describe('createModel', () => {
 
 describe('supportsSplitSystemMessages', () => {
 	it.each([
-		['anthropic/claude-sonnet-4-5', true],
+		['anthropic/claude-sonnet-5-5', true],
 		['google-vertex-anthropic/claude-opus-4-8', true],
-		['google-vertex/claude-sonnet-4-5', true],
+		['google-vertex/claude-sonnet-5-5', true],
 		['google-vertex/claude-opus-5@default', true],
 		['google-vertex/gemini-3-flash-preview', false],
 		['google-vertex/mistral-large-2411', false],
@@ -1401,6 +1621,43 @@ describe('supportsSplitSystemMessages', () => {
 		['azure-openai/my-chat', false],
 	] as const)('checks split system messages for %s', (model, expected) => {
 		expect(supportsSplitSystemMessages(model)).toBe(expected);
+	});
+});
+
+describe('usesOfficialAnthropicApi', () => {
+	it.each([
+		['a model id string', 'anthropic/claude-sonnet-5', true],
+		['a config with no base URL', { id: 'anthropic/claude-sonnet-5', apiKey: 'k' }, true],
+		[
+			'a config with the Anthropic base URL',
+			{ id: 'anthropic/claude-sonnet-5', apiKey: 'k', baseURL: 'https://api.anthropic.com' },
+			true,
+		],
+		[
+			'a config with a custom base URL',
+			{ id: 'anthropic/claude-sonnet-5', apiKey: 'k', baseURL: 'https://gateway.example.com/v1' },
+			false,
+		],
+		[
+			'a config with a custom url alias',
+			{ id: 'anthropic/claude-sonnet-5', apiKey: 'k', url: 'https://gateway.example.com' },
+			false,
+		],
+		['a config with an empty url', { id: 'anthropic/claude-sonnet-5', apiKey: 'k', url: '' }, true],
+		[
+			'a config with an unparsable base URL',
+			{ id: 'anthropic/claude-sonnet-5', apiKey: 'k', baseURL: 'not a url' },
+			false,
+		],
+		[
+			'a pre-built model',
+			createAnthropic({ apiKey: 'k', baseURL: 'https://proxy.example.com/anthropic/v1' })(
+				'claude-haiku-5-5',
+			),
+			false,
+		],
+	] as const)('returns the expected value for %s', (_name, model, expected) => {
+		expect(usesOfficialAnthropicApi(model)).toBe(expected);
 	});
 });
 
