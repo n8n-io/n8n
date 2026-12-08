@@ -57,6 +57,12 @@ export class InstanceAiConfig {
 	modelApiKey: string = '';
 
 	/**
+	 * Extra HTTP headers that n8n sends with every request to the Assistant's model when you set the model with environment variables, as a JSON object of header names and values, for example `{"x-team":"platform","x-env":"prod"}`. Use it when a gateway in front of the model needs headers to accept or route a request. n8n doesn't send them for Google Vertex or OpenRouter models, or for a model connection saved in Settings, and it ignores a value that isn't a JSON object and an entry that isn't a valid HTTP header.
+	 */
+	@Env('N8N_INSTANCE_AI_MODEL_HEADERS')
+	modelHeaders: string = '';
+
+	/**
 	 * API format that the n8n Assistant uses for an OpenAI-format model on a custom base URL, such as a model gateway.
 	 * One of `auto`, which uses the format from Settings > Assistant and by default tries the Responses API before Chat Completions, `responses`, which uses the Responses API with no fallback, or `chat`, which uses Chat Completions.
 	 * Models that n8n always sends to Chat Completions, such as a model name with no provider prefix, stay there with every value.

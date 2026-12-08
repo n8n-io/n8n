@@ -374,6 +374,7 @@ describe('GlobalConfig', () => {
 			modelUrl: '',
 			modelRequestLabels: false,
 			modelApiKey: '',
+			modelHeaders: '',
 			modelApiFormat: 'auto',
 			vertexProjectId: '',
 			vertexLocation: '',

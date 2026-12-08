@@ -7,6 +7,7 @@ import type {
 	SkillSourceConnectResponse,
 	SkillSourceCredentialOption,
 	SkillSourceDiscovery,
+	SkillSourceListItem,
 	SkillSourceRepositoryList,
 } from '@n8n/api-types';
 import { ResponseError } from '@n8n/rest-api-client';
@@ -1169,6 +1170,144 @@ describe('SkillSourceConnectDialog', () => {
 
 			expect(view.getByTestId(testId)).toBeInTheDocument();
 		});
+	});
+
+	describe('catalog selection', () => {
+		const preset = {
+			name: 'Brand voice',
+			description: 'Write copy in a consistent voice.',
+			url: 'https://github.com/acme/skills/tree/main/skills/brand-voice',
+			location: 'skills/brand-voice',
+		};
+
+		it('shows the selected skill summary with the save scope as the main choice', async () => {
+			skillsStore.discoverSource.mockResolvedValue(discovery());
+			const view = renderDialog({ props: { open: true, scopeOptions: SCOPES, preset } });
+			const summary = within(view.getByTestId('skill-source-catalog-selection'));
+			expect(summary.getByRole('heading', { name: 'Brand voice' })).toBeVisible();
+			expect(summary.getByText(preset.description)).toBeVisible();
+			expect(view.getAllByRole('dialog')).toHaveLength(1);
+			expect(summary.queryByRole('link')).not.toBeInTheDocument();
+			expect(view.queryByTestId('skill-source-repository-select')).not.toBeInTheDocument();
+			expect(view.getByTestId('skill-source-credential-select')).not.toBeVisible();
+			expect(view.getByLabelText('Save to')).toBeVisible();
+
+			await selectScope(view, 'project:team-1');
+			expect(skillsStore.fetchSourceCredentials).not.toHaveBeenCalled();
+			await userEvent.click(view.getByRole('button', { name: 'Review skill' }));
+			await view.findByTestId('skill-source-review');
+			expect(view.getByRole('heading', { name: 'Review skill' })).toBeVisible();
+			expect(skillsStore.discoverSource).toHaveBeenCalledWith({
+				url: preset.url,
+				scope: 'project',
+				projectId: 'team-1',
+			});
+			await userEvent.click(view.getByTestId('skill-source-back'));
+			expect(view.getByRole('heading', { name: 'Add skill from GitHub' })).toBeVisible();
+			expect(view.getByRole('heading', { name: preset.name })).toBeVisible();
+			expect(view.getByTestId('skill-source-scope-select')).toHaveTextContent('Marketing');
+		});
+
+		it('disables review if access to the selected destination is lost', async () => {
+			const view = renderDialog({ props: { open: true, scopeOptions: SCOPES, preset } });
+			await view.rerender({ scopeOptions: [] });
+			expect(view.getByRole('heading', { name: preset.name })).toBeVisible();
+			expect(view.getByText(/permission/)).toBeVisible();
+			expect(view.getByRole('button', { name: 'Review skill' })).toBeDisabled();
+			expect(view.queryByTestId('skill-source-scope-select')).not.toBeInTheDocument();
+			expect(skillsStore.fetchSourceCredentials).not.toHaveBeenCalled();
+			expect(skillsStore.discoverSource).not.toHaveBeenCalled();
+		});
+
+		it('uses the optional credential for the preset without listing repositories', async () => {
+			skillsStore.fetchSourceCredentials.mockResolvedValue([TOKEN]);
+			skillsStore.discoverSource.mockResolvedValue(discovery());
+			const view = renderDialog({ props: { open: true, scopeOptions: SCOPES, preset } });
+			await userEvent.click(view.getByRole('button', { name: 'GitHub credential (optional)' }));
+			expect(view.getByTestId('skill-source-credential-select')).toBeVisible();
+			await selectCredential(view, 'Ada token');
+			await next(view);
+			await view.findByTestId('skill-source-review');
+			expect(skillsStore.discoverSource).toHaveBeenCalledWith({
+				url: preset.url,
+				scope: 'instance',
+				credentialId: TOKEN.id,
+			});
+			expect(skillsStore.fetchSourceRepositories).not.toHaveBeenCalled();
+		});
+
+		it('imports the selected folder into the chosen scope with its telemetry', async () => {
+			skillsStore.discoverSource.mockResolvedValue(discovery());
+			skillsStore.connectSource.mockResolvedValue({ sourceId: 'src-1', imported: [], failed: [] });
+			const telemetryContext = {
+				navigation_source: 'agent_picker_discover' as const,
+				flow_id: 'b23b6134-b7a7-4912-a635-6d38cbbe0ae8',
+				add_entry_point: 'discover_detail' as const,
+				catalog_skill_id: 'n8n-workflow-lifecycle-official',
+			};
+			const view = renderDialog({
+				props: { open: true, scopeOptions: SCOPES, preset, telemetryContext },
+			});
+			await selectScope(view, 'project:team-1');
+			await next(view);
+			await view.findByTestId('skill-source-review');
+			expect(skillsStore.discoverSource).toHaveBeenCalledWith(
+				expect.objectContaining({ telemetry: telemetryContext }),
+			);
+			await view.rerender({ telemetryContext: undefined });
+			await userEvent.click(view.getByTestId('skill-source-import'));
+			expect(skillsStore.connectSource).toHaveBeenCalledWith(
+				expect.objectContaining({
+					url: preset.url,
+					scope: 'project',
+					projectId: 'team-1',
+					skillKeys: ['skills/brand-voice'],
+					telemetry: telemetryContext,
+				}),
+			);
+		});
+
+		it.each([undefined, 'skills/brand-voice/examples'])(
+			'falls back to View source for %s',
+			async (path) => {
+				if (path)
+					skillsStore.sources = [
+						{ id: 'src-1', path, canReview: true, canImport: true } as SkillSourceListItem,
+					];
+				skillsStore.discoverSource.mockResolvedValue(
+					discovery({ duplicate: { kind: 'blocked', where: 'scope', sourceId: 'src-1' } }),
+				);
+				const view = renderDialog({ props: { open: true, scopeOptions: SCOPES, preset } });
+				await next(view);
+				await userEvent.click(await view.findByText('View source'));
+				expect(view.emitted('openSource')).toEqual([['src-1']]);
+				expect(skillsStore.connectSource).not.toHaveBeenCalled();
+			},
+		);
+
+		it.each([
+			{ sourceId: 'src-1', canReview: true, canImport: false },
+			{ sourceId: 'src-1', canReview: false, canImport: true },
+			{ sourceId: null, canReview: true, canImport: true },
+		])(
+			'explains who can add the skill when source access is limited (%o)',
+			async ({ sourceId, ...permissions }) => {
+				skillsStore.sources = [{ id: 'src-1', path: '', ...permissions } as SkillSourceListItem];
+				skillsStore.discoverSource.mockResolvedValue(
+					discovery({
+						duplicate: { kind: 'blocked', where: sourceId ? 'scope' : 'global', sourceId },
+					}),
+				);
+				const view = renderDialog({ props: { open: true, scopeOptions: SCOPES, preset } });
+				await selectScope(view, 'project:team-1');
+				await next(view);
+
+				expect(await view.findByRole('status')).toHaveTextContent(
+					`already connected in ${sourceId ? 'Marketing' : 'Global'}. Ask someone who manages that source to add this skill.`,
+				);
+				expect(view.queryByRole('button', { name: 'Review skills' })).not.toBeInTheDocument();
+			},
+		);
 	});
 
 	describe('the import', () => {
