@@ -1,0 +1,29 @@
+packages/nodes-base/nodes/N8n/v2/N8nV2.node.ts
+  s_77adb3c1dad32d::t_4018ba3b71e6a3 3,11,14-17
+  s_77adb3c1dad32d::t_d7a3f4072b2757 48
+  s_77adb3c1dad32d::t_e27df3b9ae3667 18
+packages/nodes-base/nodes/N8n/test/v2/node/N8nV2.test.ts
+  s_77adb3c1dad32d::t_991f64161ed186 229-360
+  s_77adb3c1dad32d::t_bc2fd48fa6c000 47-51
+packages/nodes-base/nodes/N8n/v2/PublicApiError.ts
+  s_77adb3c1dad32d::t_c898540725f123 31
+  s_77adb3c1dad32d::t_83affe24edd5b1 1-23,25-30,32-41,43-61
+  s_77adb3c1dad32d::t_d12869e253123c 42
+  s_77adb3c1dad32d::t_00ea48735aa85f 24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e7c991d4e1b2a4161c985a0291d57dfb4f8300c4",
+  "prompts": {},
+  "sessions": {
+    "s_77adb3c1dad32d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbd56318-8a02-443c-bedf-eb74af5e8bdd",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Sam Wooler <swooler592@gmail.com>"
+    }
+  }
+}
