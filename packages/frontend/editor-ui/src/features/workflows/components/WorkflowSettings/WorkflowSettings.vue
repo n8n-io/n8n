@@ -2303,6 +2303,7 @@ onBeforeUnmount(() => {
 
 <style module lang="scss">
 @use '@/app/css/variables' as *;
+@use './settingsRow' as *;
 
 .workflow-settings {
 	font-size: var(--font-size--sm);
@@ -2327,13 +2328,7 @@ onBeforeUnmount(() => {
 }
 
 .row {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-	column-gap: var(--spacing--2xs);
-	align-items: center;
-	box-sizing: border-box;
-	min-height: var(--height--3xl);
-	padding-block: var(--spacing--xs);
+	@include settings-row;
 }
 
 .hint-row {

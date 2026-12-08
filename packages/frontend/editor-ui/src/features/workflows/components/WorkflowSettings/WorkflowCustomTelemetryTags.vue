@@ -388,6 +388,8 @@ const onModalOpenChange = (open: boolean) => {
 </template>
 
 <style module lang="scss">
+@use './settingsRow' as *;
+
 .body {
 	max-height: 400px;
 }
@@ -396,15 +398,8 @@ const onModalOpenChange = (open: boolean) => {
 	display: contents;
 }
 
-// Same grid and height as a settings row in WorkflowSettings.vue.
 .customTelemetryTags {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-	column-gap: var(--spacing--2xs);
-	align-items: center;
-	box-sizing: border-box;
-	min-height: var(--height--3xl);
-	padding-block: var(--spacing--xs);
+	@include settings-row;
 }
 
 .settingName {

@@ -1,0 +1,12 @@
+// Shared row layout for the workflow settings dialog and its child components.
+
+// One setting: a label column and a control column of equal width, 56px high.
+@mixin settings-row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+	column-gap: var(--spacing--2xs);
+	align-items: center;
+	box-sizing: border-box;
+	min-height: var(--height--3xl);
+	padding-block: var(--spacing--xs);
+}
