@@ -164,14 +164,7 @@ export class ExecutionLimitAssignmentRepository {
 	): Promise<string> {
 		const manager = this.table.managerFor(ctx);
 		const [currentId, ...extraIds] = await this.findProjectSpecificPolicyIds([projectId], ctx);
-		const policyId = currentId ?? uuidv7();
-		const values = { name: null, ...limits };
-
-		if (currentId) {
-			await manager.update(ExecutionLimitPolicy, { id: policyId }, values);
-		} else {
-			await manager.insert(ExecutionLimitPolicy, { id: policyId, ...values });
-		}
+		const policyId = await this.writePolicyWithNoName(currentId ?? null, limits, ctx);
 		await this.deletePolicies(extraIds, ctx);
 		await manager.delete(ExecutionLimitPolicyAssignment, { projectId, policyId: Not(policyId) });
 		if (!currentId) await manager.insert(ExecutionLimitPolicyAssignment, { policyId, projectId });
@@ -216,32 +209,27 @@ export class ExecutionLimitAssignmentRepository {
 
 	/** `null` when no policy has the instance scope. */
 	async findInstanceLimits(ctx: OperationContext): Promise<ExecutionLimits | null> {
-		return (await this.findInstancePolicy(ctx))?.limits ?? null;
+		const row = await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(ExecutionLimitPolicyScopeAssignment, 'scope')
+			.innerJoin(ExecutionLimitPolicy, 'policy', 'policy.id = scope.policyId')
+			.select('policy.periodUnit', 'periodUnit')
+			.addSelect('policy.maxExecutions', 'maxExecutions')
+			.where('scope.scope = :scope', { scope: 'instance' })
+			.getRawOne<ExecutionLimits>();
+
+		return row ? { periodUnit: row.periodUnit, maxExecutions: row.maxExecutions } : null;
 	}
 
 	/**
 	 * Writes the period and the maximum of the instance policy, a policy with no name. Creates the
-	 * policy when the instance has none. Returns the limits before the write.
+	 * policy when the instance has none.
 	 */
-	async setInstanceLimits(
-		limits: ExecutionLimits,
-		ctx: OperationContext,
-	): Promise<ExecutionLimits | null> {
-		const manager = this.table.managerFor(ctx);
-		const current = await this.findInstancePolicy(ctx);
-
-		if (current) {
-			await manager.update(ExecutionLimitPolicy, { id: current.id }, { ...limits });
-		} else {
-			const id = uuidv7();
-			await manager.insert(ExecutionLimitPolicy, { id, name: null, ...limits });
-			await manager.insert(ExecutionLimitPolicyScopeAssignment, {
-				policyId: id,
-				scope: 'instance',
-			});
-		}
-
-		return current?.limits ?? null;
+	async setInstanceLimits(limits: ExecutionLimits, ctx: OperationContext): Promise<void> {
+		const currentId = await this.findScopePolicyId('instance', ctx);
+		const policyId = await this.writePolicyWithNoName(currentId, limits, ctx);
+		// Stryker disable next-line ConditionalExpression: a second replace writes the same scope row.
+		if (!currentId) await this.replaceScopeAssignment(policyId, 'instance', ctx);
 	}
 
 	/** Reads a shared policy or the project-specific limits of a project: a `null` name. */
@@ -278,29 +266,24 @@ export class ExecutionLimitAssignmentRepository {
 		}
 	}
 
-	private async findInstancePolicy(
+	/** Changes the policy with no name, or creates it when `currentId` is `null`. Returns its id. */
+	private async writePolicyWithNoName(
+		currentId: string | null,
+		limits: ExecutionLimits,
 		ctx: OperationContext,
-	): Promise<{ id: string; limits: ExecutionLimits } | null> {
-		const row = await this.table
-			.managerFor(ctx)
-			.createQueryBuilder(ExecutionLimitPolicyScopeAssignment, 'scope')
-			.innerJoin(ExecutionLimitPolicy, 'policy', 'policy.id = scope.policyId')
-			.select('policy.id', 'id')
-			.addSelect('policy.periodUnit', 'periodUnit')
-			.addSelect('policy.maxExecutions', 'maxExecutions')
-			.where('scope.scope = :scope', { scope: 'instance' })
-			.getRawOne<{ id: string } & ExecutionLimits>();
-		if (!row) return null;
+	): Promise<string> {
+		const manager = this.table.managerFor(ctx);
+		const values = { name: null, ...limits };
+		if (currentId) {
+			await manager.update(ExecutionLimitPolicy, { id: currentId }, values);
+			return currentId;
+		}
 
-		const { id, periodUnit, maxExecutions } = row;
-		return { id, limits: { periodUnit, maxExecutions } };
+		const policyId = uuidv7();
+		await manager.insert(ExecutionLimitPolicy, { id: policyId, ...values });
+		return policyId;
 	}
 
-	/**
-	 * A policy with no name is the own limits of a project only when it has no scope and no
-	 * other project. Other policies with no name, such as the instance policy, are left out,
-	 * so no project reads them as its own limits and no project write deletes them.
-	 */
 	private async queryAssignments(
 		ctx: OperationContext,
 		projectIds?: string[],
@@ -314,31 +297,9 @@ export class ExecutionLimitAssignmentRepository {
 			.addSelect('policy.name', 'name')
 			.addSelect('policy.periodUnit', 'periodUnit')
 			.addSelect('policy.maxExecutions', 'maxExecutions')
-			.where((qb) => {
-				const scopeRow = qb
-					.subQuery()
-					.select(
-						// Stryker disable next-line StringLiteral: EXISTS ignores the select list.
-						'1',
-					)
-					.from(ExecutionLimitPolicyScopeAssignment, 'scope')
-					.where('scope.policyId = policy.id')
-					.getQuery();
-				const otherProjectRow = qb
-					.subQuery()
-					.select(
-						// Stryker disable next-line StringLiteral: EXISTS ignores the select list.
-						'1',
-					)
-					.from(ExecutionLimitPolicyAssignment, 'other')
-					.where('other.policyId = policy.id')
-					.andWhere('other.projectId <> assignment.projectId')
-					.getQuery();
-				return `(policy.name IS NOT NULL OR (NOT EXISTS ${scopeRow} AND NOT EXISTS ${otherProjectRow}))`;
-			})
 			.orderBy('assignment.projectId', 'ASC')
 			.addOrderBy('policy.id', 'ASC');
-		if (projectIds) query.andWhere('assignment.projectId IN (:...projectIds)', { projectIds });
+		if (projectIds) query.where('assignment.projectId IN (:...projectIds)', { projectIds });
 
 		return await query.getRawMany<PolicyAssignmentRow>();
 	}

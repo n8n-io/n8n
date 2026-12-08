@@ -4,13 +4,12 @@ import { v7 as uuidv7 } from 'uuid';
 
 import type { MigrationContext, ReversibleMigration } from '../migration-types';
 
-const SETTINGS_KEY = 'features.executionLimits';
-const POLICY_TABLE = 'execution_limit_policy';
-const SCOPE_ASSIGNMENT_TABLE = 'execution_limit_policy_scope_assignment';
+const policyTable = 'execution_limit_policy';
+const scopeAssignmentTable = 'execution_limit_policy_scope_assignment';
 // The derived name `IDX_<prefix>execution_limit_policy_scope_assignment_scope` is too long for Postgres.
-const SCOPE_INDEX_NAME = 'execution_limit_scope';
+const scopeIndexSuffix = 'execution_limit_scope';
 
-const PERIOD_UNITS = ['day', 'week', 'month'];
+const periodUnits = ['day', 'week', 'month'];
 
 type InstanceLimits = { periodUnit: string; maxExecutions: number | null };
 
@@ -30,7 +29,7 @@ export class MoveInstanceExecutionLimitIntoPolicy1796740000128 implements Revers
 		} = context;
 
 		await this.keepOnePolicyForEachScope(context);
-		await createIndex(SCOPE_ASSIGNMENT_TABLE, ['scope'], true, this.scopeIndexName(tablePrefix));
+		await createIndex(scopeAssignmentTable, ['scope'], true, this.scopeIndexName(tablePrefix));
 		await this.moveSettingsIntoInstancePolicy(context);
 	}
 
@@ -41,18 +40,19 @@ export class MoveInstanceExecutionLimitIntoPolicy1796740000128 implements Revers
 		} = context;
 
 		await this.moveInstancePolicyIntoSettings(context);
-		await dropIndex(SCOPE_ASSIGNMENT_TABLE, ['scope'], {
+		await dropIndex(scopeAssignmentTable, ['scope'], {
 			customIndexName: this.scopeIndexName(tablePrefix),
 		});
 	}
 
 	private scopeIndexName(tablePrefix: string) {
-		return `IDX_${tablePrefix}${SCOPE_INDEX_NAME}`;
+		return `IDX_${tablePrefix}${scopeIndexSuffix}`;
 	}
 
 	/**
 	 * Every write replaces the policy of a scope, so a scope has one policy. If a scope has
 	 * several, the lowest policy id applies today, so the other assignments are deleted.
+	 * This loses those assignments: `down()` does not restore them.
 	 */
 	private async keepOnePolicyForEachScope({
 		escape,
@@ -60,7 +60,7 @@ export class MoveInstanceExecutionLimitIntoPolicy1796740000128 implements Revers
 		logger,
 		migrationName,
 	}: MigrationContext) {
-		const table = escape.tableName(SCOPE_ASSIGNMENT_TABLE);
+		const table = escape.tableName(scopeAssignmentTable);
 		const scope = escape.columnName('scope');
 		const policyId = escape.columnName('policyId');
 		const extraAssignments = `FROM ${table} WHERE EXISTS (SELECT 1 FROM ${table} other WHERE other.${scope} = ${table}.${scope} AND other.${policyId} < ${table}.${policyId})`;
@@ -103,7 +103,7 @@ export class MoveInstanceExecutionLimitIntoPolicy1796740000128 implements Revers
 
 	/** Throws on a row that the application could not read, so no limit is lost in silence. */
 	private toInstanceLimits(periodUnit: unknown, maxExecutions: unknown): InstanceLimits {
-		const validPeriod = typeof periodUnit === 'string' && PERIOD_UNITS.includes(periodUnit);
+		const validPeriod = typeof periodUnit === 'string' && periodUnits.includes(periodUnit);
 		// `null` is no maximum. The application never stored a number above the `int` range.
 		const validMax =
 			maxExecutions === null ||
@@ -123,8 +123,7 @@ export class MoveInstanceExecutionLimitIntoPolicy1796740000128 implements Revers
 		parseJson,
 	}: MigrationContext): Promise<StoredSettings | null> {
 		const rows = await runQuery<Array<{ value: string }>>(
-			`SELECT ${escape.columnName('value')} AS value FROM ${escape.tableName('settings')} WHERE ${escape.columnName('key')} = :key`,
-			{ key: SETTINGS_KEY },
+			`SELECT ${escape.columnName('value')} AS value FROM ${escape.tableName('settings')} WHERE ${escape.columnName('key')} = 'features.executionLimits'`,
 		);
 		if (rows.length === 0) return null;
 
@@ -142,8 +141,8 @@ export class MoveInstanceExecutionLimitIntoPolicy1796740000128 implements Revers
 		const value = escape.columnName('value');
 
 		await runQuery(
-			`INSERT INTO ${table} (${key}, ${value}, ${escape.columnName('loadOnStartup')}) VALUES (:key, :value, :loadOnStartup) ON CONFLICT (${key}) DO UPDATE SET ${value} = :value`,
-			{ key: SETTINGS_KEY, value: JSON.stringify(settings), loadOnStartup: false },
+			`INSERT INTO ${table} (${key}, ${value}, ${escape.columnName('loadOnStartup')}) VALUES ('features.executionLimits', :value, false) ON CONFLICT (${key}) DO UPDATE SET ${value} = :value`,
+			{ value: JSON.stringify(settings) },
 		);
 	}
 
@@ -154,11 +153,11 @@ export class MoveInstanceExecutionLimitIntoPolicy1796740000128 implements Revers
 		const id = uuidv7();
 
 		await runQuery(
-			`INSERT INTO ${escape.tableName(POLICY_TABLE)} (${escape.columnName('id')}, ${escape.columnName('name')}, ${escape.columnName('periodUnit')}, ${escape.columnName('maxExecutions')}) VALUES (:id, NULL, :periodUnit, :maxExecutions)`,
+			`INSERT INTO ${escape.tableName(policyTable)} (${escape.columnName('id')}, ${escape.columnName('name')}, ${escape.columnName('periodUnit')}, ${escape.columnName('maxExecutions')}) VALUES (:id, NULL, :periodUnit, :maxExecutions)`,
 			{ id, periodUnit, maxExecutions },
 		);
 		await runQuery(
-			`INSERT INTO ${escape.tableName(SCOPE_ASSIGNMENT_TABLE)} (${escape.columnName('policyId')}, ${escape.columnName('scope')}) VALUES (:id, 'instance')`,
+			`INSERT INTO ${escape.tableName(scopeAssignmentTable)} (${escape.columnName('policyId')}, ${escape.columnName('scope')}) VALUES (:id, 'instance')`,
 			{ id },
 		);
 	}
@@ -173,7 +172,7 @@ export class MoveInstanceExecutionLimitIntoPolicy1796740000128 implements Revers
 		const maxExecutions = escape.columnName('maxExecutions');
 
 		const rows = await runQuery<Array<InstanceLimits & { id: string }>>(
-			`SELECT policy.${id} AS ${id}, policy.${periodUnit} AS ${periodUnit}, policy.${maxExecutions} AS ${maxExecutions} FROM ${escape.tableName(POLICY_TABLE)} policy INNER JOIN ${escape.tableName(SCOPE_ASSIGNMENT_TABLE)} assignment ON assignment.${policyId} = policy.${id} WHERE assignment.${escape.columnName('scope')} = 'instance'`,
+			`SELECT policy.${id} AS ${id}, policy.${periodUnit} AS ${periodUnit}, policy.${maxExecutions} AS ${maxExecutions} FROM ${escape.tableName(policyTable)} policy INNER JOIN ${escape.tableName(scopeAssignmentTable)} assignment ON assignment.${policyId} = policy.${id} WHERE assignment.${escape.columnName('scope')} = 'instance'`,
 		);
 
 		return rows[0] ?? null;
@@ -181,11 +180,11 @@ export class MoveInstanceExecutionLimitIntoPolicy1796740000128 implements Revers
 
 	private async deleteInstancePolicy({ escape, runQuery }: MigrationContext, policyId: string) {
 		await runQuery(
-			`DELETE FROM ${escape.tableName(SCOPE_ASSIGNMENT_TABLE)} WHERE ${escape.columnName('policyId')} = :policyId`,
+			`DELETE FROM ${escape.tableName(scopeAssignmentTable)} WHERE ${escape.columnName('policyId')} = :policyId`,
 			{ policyId },
 		);
 		await runQuery(
-			`DELETE FROM ${escape.tableName(POLICY_TABLE)} WHERE ${escape.columnName('id')} = :policyId`,
+			`DELETE FROM ${escape.tableName(policyTable)} WHERE ${escape.columnName('id')} = :policyId`,
 			{ policyId },
 		);
 	}

@@ -1,10 +1,9 @@
 import { EventService } from '@n8n/backend-services';
-import { TransactionRunner, type OperationContext } from '@n8n/db';
+import { SettingsRepository, TransactionRunner, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
 
 import { ExecutionLimitAssignmentRepository } from './execution-limit-assignment.repository';
 import { ExecutionLimitAuditRepository } from './execution-limit-audit.repository';
-import { ExecutionLimitSettingsStore } from './execution-limit-settings.store';
 import { ExecutionLimitsSnapshot } from './execution-limits-snapshot';
 import type {
 	ExecutionLimitChange,
@@ -24,15 +23,17 @@ export function unaudited<T>(result: T): { result: T; changes: ExecutionLimitCha
 	return { result, changes: [] };
 }
 
+// Every write locks this row, so two writes run one after the other. It holds no limits.
+const LOCK_SETTINGS_KEY = 'features.executionLimits';
+
 /**
- * Runs each execution limit write: it locks the settings row, reads the instance limits,
- * records the audit rows, and
- * after the commit emits the events and reloads the limits in memory.
+ * Runs each execution limit write. It locks the settings row, reads the instance limits and
+ * records the audit rows. After the commit it emits the events and reloads the limits in memory.
  */
 @Service()
 export class ExecutionLimitWriter {
 	constructor(
-		private readonly settingsStore: ExecutionLimitSettingsStore,
+		private readonly settingsRepository: SettingsRepository,
 		private readonly assignmentRepository: ExecutionLimitAssignmentRepository,
 		private readonly transactionRunner: TransactionRunner,
 		private readonly snapshot: ExecutionLimitsSnapshot,
@@ -61,7 +62,8 @@ export class ExecutionLimitWriter {
 		loginId: string | undefined,
 		write: LimitWrite<T>,
 	): Promise<{ result: T; announce: () => Promise<void> }> {
-		await this.settingsStore.lock(ctx);
+		// A lock needs a row, so this creates an empty row when none exists.
+		await this.settingsRepository.getOrCreateWithWriteLock(LOCK_SETTINGS_KEY, '{}', false, ctx);
 		const instance = await this.assignmentRepository.findInstanceLimits(ctx);
 		const { result, changes } = await write(ctx, instance);
 		const recorded: RecordedExecutionLimitChange[] = changes.map((change) => ({
