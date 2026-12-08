@@ -5,7 +5,7 @@ import N8nActionDropdown from './ActionDropdown.vue';
 import type { ActionDropdownItem } from '../../types';
 
 type GenericMeta<C> = Omit<Meta<C>, 'component'> & {
-	component: Partial<Record<keyof C, unknown>>;
+	component: Record<keyof C, unknown>;
 };
 
 const meta = {

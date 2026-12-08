@@ -11,11 +11,15 @@
 		"moduleResolution": "bundler",
 		"noEmit": true,
 		"rootDirs": [".", "../design-system/src"],
+		// `~icons/*` and `markdown-it-task-lists` are ambient declarations that design-system's
+		// source needs. Consuming that package from source rather than from a built `dist` is what
+		// makes them this package's problem.
 		"types": [
 			"vite/client",
 			"vitest/globals",
 			"@testing-library/jest-dom",
-			"unplugin-icons/types/vue"
+			"unplugin-icons/types/vue",
+			"../design-system/src/shims-modules.d.ts"
 		],
 		"paths": {
 			"@n8n/api-types": ["../../../@n8n/api-types/src/index.ts"],
@@ -23,37 +27,10 @@
 			"@n8n/design-system": ["../design-system/src/index.ts"],
 			"@n8n/design-system/*": ["../design-system/src/*"],
 			"@n8n/i18n": ["../i18n/src/index.ts"],
-			"@n8n/i18n/*": ["../i18n/src/*"],
-			// `vize check` walks the runtime modules of `element-plus` and needs about 16 GB for them.
-			// These entries point it at the declaration files that the `types` conditions of the
-			// package name, so TypeScript resolves the same files. Remove them when Vize stops the walk
-			// or the repository no longer uses `element-plus`.
-			"element-plus": ["../design-system/node_modules/element-plus/es/index.d.ts"],
-			"element-plus/es/*": [
-				"../design-system/node_modules/element-plus/es/*.d.ts",
-				"../design-system/node_modules/element-plus/es/*/index.d.ts"
-			],
-			"element-plus/lib/*": [
-				"../design-system/node_modules/element-plus/lib/*.d.ts",
-				"../design-system/node_modules/element-plus/lib/*/index.d.ts"
-			]
+			"@n8n/i18n/*": ["../i18n/src/*"]
 		},
 		// The cost of consuming L1 packages from source; the same waiver every module package takes.
 		"useUnknownInCatchVariables": false
 	},
-	// `~icons/*` and `markdown-it-task-lists` are ambient declarations that design-system's source
-	// needs. Consuming that package from source rather than from a built `dist` is what makes them
-	// this package's problem. They are in `include` and not in `types`: `vize check` cannot
-	// resolve a relative `types` entry (TS2688).
-	//
-	// `vize check` copies the program into a directory whose root is the common parent of the
-	// `include` entries. A workspace package outside that root has no `node_modules` there, so
-	// the source of `@n8n/api-types` cannot resolve `zod` or `n8n-workflow`. The entry for its
-	// `index.ts` moves the root up to `packages/`. It adds no file: `src/` imports the package.
-	"include": [
-		"src/**/*.ts",
-		"vite.config.ts",
-		"../design-system/src/shims-modules.d.ts",
-		"../../../@n8n/api-types/src/index.ts"
-	]
+	"include": ["src/**/*.ts", "vite.config.ts"]
 }

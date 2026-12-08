@@ -10,7 +10,7 @@ import N8nAiModelSelectorDropdown from './AiModelSelectorDropdown.vue';
 import { useDropdownSearch } from '../N8nDropdownMenu/composables/useDropdownSearch';
 
 type GenericMeta<C> = Omit<Meta<C>, 'component'> & {
-	component: Partial<Record<keyof C, unknown>>;
+	component: Record<keyof C, unknown>;
 };
 
 function findItemById(

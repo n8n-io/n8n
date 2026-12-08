@@ -192,6 +192,9 @@ defineExpose({ inputRef });
 		:required="required && showRequiredAsterisk"
 		:size="labelSize"
 	>
+		<template #content>
+			{{ tooltipText }}
+		</template>
 		<N8nSwitch
 			:id="name"
 			size="large"

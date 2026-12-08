@@ -10,7 +10,7 @@ import N8nIcon from '../N8nIcon/Icon.vue';
 import N8nKeyboardShortcut from '../N8nKeyboardShortcut/N8nKeyboardShortcut.vue';
 
 type GenericMeta<C> = Omit<Meta<C>, 'component'> & {
-	component: Partial<Record<keyof C, unknown>>;
+	component: Record<keyof C, unknown>;
 };
 
 const exampleItems: Array<ContextMenuNode<string>> = [

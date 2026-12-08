@@ -29,7 +29,7 @@ const { renderMarkdown } = useMarkdown();
 const { t } = useI18n();
 
 const isClipboardSupported = computed(() => {
-	return Boolean(navigator.clipboard?.writeText);
+	return navigator.clipboard?.writeText;
 });
 
 // User message expand/collapse functionality

@@ -56,6 +56,7 @@ const totalCount = computed(() => props.skills.length);
 					data-testid="agent-skills-add"
 					@click="emit('add-skill')"
 				>
+					<template #prefix><N8nIcon icon="plus" :size="14" /></template>
 					{{ i18n.baseText('agents.builder.skills.add') }}
 				</N8nButton>
 			</template>

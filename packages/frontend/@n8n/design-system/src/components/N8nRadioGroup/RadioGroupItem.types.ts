@@ -14,5 +14,5 @@ export type RadioGroupItemSlots = {
 	 * The component renders them under the label and outside the labeling element.
 	 * The radio name stays the option text.
 	 */
-	content?(): unknown;
+	content(): unknown;
 };

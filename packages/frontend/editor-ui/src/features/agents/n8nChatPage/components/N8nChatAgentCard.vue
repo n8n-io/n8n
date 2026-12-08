@@ -25,8 +25,6 @@ const agentTelemetry = useAgentTelemetry();
 const to = computed(() => ({ name: AGENT_N8N_CHAT_VIEW, params: { agentId: props.agent.id } }));
 // An agent the user owns that is not in n8n Chat yet: no link, only the "Make available" action.
 const isUnavailable = computed(() => !props.agent.availableInChat);
-// A `div` gets no `to`, so it renders no `to` attribute.
-const linkProps = computed(() => (isUnavailable.value ? {} : { to: to.value }));
 
 function onClick(): void {
 	if (isUnavailable.value) return;
@@ -37,7 +35,7 @@ function onClick(): void {
 <template>
 	<component
 		:is="isUnavailable ? 'div' : RouterLink"
-		v-bind="linkProps"
+		:to="isUnavailable ? undefined : to"
 		:class="[$style.card, { [$style.unavailable]: isUnavailable }]"
 		data-test-id="n8n-chat-agent-card"
 		@click="onClick"

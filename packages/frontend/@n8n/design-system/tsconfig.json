@@ -9,20 +9,7 @@
 			"@n8n/design-system*": ["./src*"],
 			"@n8n/composables*": ["../composables/src*"],
 			"@n8n/frontend-utils*": ["../frontend-utils/src*"],
-			"@n8n/utils*": ["../../../@n8n/utils/src*"],
-			// `vize check` walks the runtime modules of `element-plus` and needs about 16 GB for them.
-			// These entries point it at the declaration files that the `types` conditions of the
-			// package name, so TypeScript resolves the same files. Remove them when Vize stops the walk
-			// or the repository no longer uses `element-plus`.
-			"element-plus": ["./node_modules/element-plus/es/index.d.ts"],
-			"element-plus/es/*": [
-				"./node_modules/element-plus/es/*.d.ts",
-				"./node_modules/element-plus/es/*/index.d.ts"
-			],
-			"element-plus/lib/*": [
-				"./node_modules/element-plus/lib/*.d.ts",
-				"./node_modules/element-plus/lib/*/index.d.ts"
-			]
+			"@n8n/utils*": ["../../../@n8n/utils/src*"]
 		}
 	},
 	"include": ["src/**/*.ts", "src/**/*.vue"]

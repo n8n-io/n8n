@@ -4,22 +4,7 @@
 		"moduleResolution": "bundler",
 		"outDir": "dist",
 		"types": ["vite/client", "vitest/globals", "@testing-library/jest-dom"],
-		"isolatedModules": true,
-		"paths": {
-			// `vize check` walks the runtime modules of `element-plus` and needs about 16 GB for them.
-			// These entries point it at the declaration files that the `types` conditions of the
-			// package name, so TypeScript resolves the same files. Remove them when Vize stops the walk
-			// or the repository no longer uses `element-plus`.
-			"element-plus": ["./node_modules/element-plus/es/index.d.ts"],
-			"element-plus/es/*": [
-				"./node_modules/element-plus/es/*.d.ts",
-				"./node_modules/element-plus/es/*/index.d.ts"
-			],
-			"element-plus/lib/*": [
-				"./node_modules/element-plus/lib/*.d.ts",
-				"./node_modules/element-plus/lib/*/index.d.ts"
-			]
-		}
+		"isolatedModules": true
 	},
 	"include": ["src/**/*.ts", "src/**/*.vue", "vite.config.ts", "tsdown.config.ts"]
 }

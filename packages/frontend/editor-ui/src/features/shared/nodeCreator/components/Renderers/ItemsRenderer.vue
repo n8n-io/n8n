@@ -103,6 +103,22 @@ function wrappedEmit(
 	}
 }
 
+function beforeEnter(el: HTMLElement) {
+	el.style.height = '0';
+}
+
+function enter(el: HTMLElement) {
+	el.style.height = `${el.scrollHeight}px`;
+}
+
+function beforeLeave(el: HTMLElement) {
+	el.style.height = `${el.scrollHeight}px`;
+}
+
+function leave(el: HTMLElement) {
+	el.style.height = '0';
+}
+
 onMounted(() => {
 	renderItems();
 });
@@ -125,7 +141,15 @@ watch(
 </script>
 
 <template>
-	<div v-if="elements.length > 0" :class="$style.itemsRenderer" name="accordion">
+	<div
+		v-if="elements.length > 0"
+		:class="$style.itemsRenderer"
+		name="accordion"
+		@before-enter="beforeEnter"
+		@enter="enter"
+		@before-leave="beforeLeave"
+		@leave="leave"
+	>
 		<slot />
 		<div v-for="(item, index) in elements" :key="item.uuid">
 			<div v-if="renderedItems.includes(item)">

@@ -17,7 +17,7 @@ const icon = computed(() => {
 
 <template>
 	<NodeViewWrapper as="span" :class="$style.wrapper" contenteditable="false">
-		<N8nChatToken :label="label" :icon="icon" :selected="props.selected" />
+		<N8nChatToken :label="label" :icon="icon" :selected="selected" />
 	</NodeViewWrapper>
 </template>
 

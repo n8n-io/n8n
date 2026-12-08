@@ -3,6 +3,7 @@ import { computed, shallowRef, watch } from 'vue';
 import {
 	N8nButton,
 	N8nCollapsiblePanel,
+	N8nIcon,
 	N8nIconButton,
 	N8nInput,
 	N8nStepper,
@@ -329,6 +330,9 @@ defineExpose({ credentialId, currentSettings, validationError: null, loading: se
 							data-testid="slack-copy-manifest"
 							@click="copyManifest"
 						>
+							<template #prefix>
+								<N8nIcon :icon="manifestCopied ? 'check' : 'copy'" size="xsmall" />
+							</template>
 							{{
 								manifestCopied
 									? i18n.baseText('agents.builder.addTrigger.copied')

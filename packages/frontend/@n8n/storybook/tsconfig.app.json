@@ -6,7 +6,12 @@
 		"noEmit": true,
 		"moduleResolution": "bundler",
 
-		"types": ["vite/client", "vitest/globals", "unplugin-icons/types/vue"],
+		"types": [
+			"vite/client",
+			"vitest/globals",
+			"unplugin-icons/types/vue",
+			"../design-system/src/shims-modules.d.ts"
+		],
 		"paths": {
 			"@n8n/chat*": ["../chat/src*"],
 			"@n8n/design-system": ["../design-system/src/index.ts"],
@@ -15,30 +20,14 @@
 			"@n8n/i18n*": ["../i18n/src*"],
 			"@n8n/stores*": ["../stores/src*"],
 			"@n8n/utils*": ["../../../@n8n/utils/src*"],
-			"@/*": ["../../editor-ui/src/*"],
-			// `vize check` walks the runtime modules of `element-plus` and needs about 16 GB for them.
-			// These entries point it at the declaration files that the `types` conditions of the
-			// package name, so TypeScript resolves the same files. Remove them when Vize stops the walk
-			// or the repository no longer uses `element-plus`.
-			"element-plus": ["./node_modules/element-plus/es/index.d.ts"],
-			"element-plus/es/*": [
-				"./node_modules/element-plus/es/*.d.ts",
-				"./node_modules/element-plus/es/*/index.d.ts"
-			],
-			"element-plus/lib/*": [
-				"./node_modules/element-plus/lib/*.d.ts",
-				"./node_modules/element-plus/lib/*/index.d.ts"
-			]
+			"@/*": ["../../editor-ui/src/*"]
 		}
 	},
-	// design-system's ambient shims are in `include` and not in `types`: `vize check` cannot
-	// resolve a relative `types` entry (TS2688).
 	"include": [
 		"src/**/*.ts",
 		"src/**/*.tsx",
 		"src/**/*.vue",
 		".storybook/**/*.ts",
-		"../design-system/src/**/*.stories.ts",
-		"../design-system/src/shims-modules.d.ts"
+		"../design-system/src/**/*.stories.ts"
 	]
 }
