@@ -1272,6 +1272,33 @@ describe('Promote and Apply', () => {
 		expect(await projectRepository.findOneBy({ id: unlisted.id })).not.toBeNull();
 	});
 
+	it('ignores a tag file that is not valid JSON', async () => {
+		const remote = await createRemote();
+		const environments = await createInstanceEnvironments(remote.bareDir);
+		await service.clone(environments.apply.id, owner);
+		const sourceProject = await createTeamProject('Orders', owner);
+		const exportDir = path.join(remote.workingDir, 'n8n');
+		await packagesService.exportPackageToDirectory(
+			{
+				user: owner,
+				projectIds: [sourceProject.id],
+				includeVariableValues: true,
+				includeTags: true,
+				dependencyPolicy: ExportDependencyPolicy.Fail,
+				versionPolicy: ExportVersionPolicy.Latest,
+			},
+			{ targetDir: exportDir },
+		);
+		// Apply reads tags from the manifest. Only the derived package reads tag files.
+		await mkdir(path.join(exportDir, 'tags', 'broken-t1'), { recursive: true });
+		await writeFile(path.join(exportDir, 'tags', 'broken-t1', 'tag.json'), 'not json');
+		await commitAndPushRemote(remote, 'Add a broken tag file');
+
+		const result = await service.apply(environments.apply.id, owner);
+
+		assert(result.status === 'applied', JSON.stringify(result));
+	});
+
 	it('applies a package whose workflow sits two folders deep', async () => {
 		const remote = await createRemote();
 		const environments = await createInstanceEnvironments(remote.bareDir);

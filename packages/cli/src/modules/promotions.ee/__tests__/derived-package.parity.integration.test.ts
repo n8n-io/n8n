@@ -75,6 +75,11 @@ function idsInFiles(files: Map<string, Buffer>, fileName: string): Set<string> {
 	return ids;
 }
 
+/**
+ * The accepted known gap: without an entity file the reader cannot know a name.
+ * Credentials fall back to the id. Workflows get no name, also when the exporter
+ * could read the name of a workflow outside the package.
+ */
 function applyNamedNameException(
 	manifest: PackageManifest,
 	files: Map<string, Buffer>,

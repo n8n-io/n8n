@@ -74,13 +74,13 @@ import {
 	type ResolvedImportPackageRequest,
 	type ResolvedImportRequest,
 } from './n8n-packages.types';
+import { compactRequirements } from './spec/compact-requirements';
 import { EXTENDED_FORMAT_VERSION, FORMAT_VERSION } from './spec/constants';
 import {
 	packageManifestSchema,
 	type ManifestEntry,
 	type PackageManifest,
 } from './spec/manifest.schema';
-import type { PackageRequirements } from './spec/requirements.schema';
 
 interface WrittenExport {
 	manifest: PackageManifest;
@@ -404,7 +404,7 @@ export class N8nPackagesService {
 			writer,
 		});
 
-		const manifestRequirements = this.buildManifestRequirements({
+		const manifestRequirements = compactRequirements({
 			agents: agentExportResult?.agentRequirements,
 			credentials: credentialExportResult.requirements,
 			dataTables: dataTableExportResult.requirements,
@@ -879,29 +879,6 @@ export class N8nPackagesService {
 			}
 		}
 		return [...byId.values()];
-	}
-
-	private buildManifestRequirements(input: {
-		agents: PackageRequirements['agents'];
-		credentials: PackageRequirements['credentials'];
-		dataTables: PackageRequirements['dataTables'];
-		workflows: PackageRequirements['workflows'];
-		variables: PackageRequirements['variables'];
-		tags: PackageRequirements['tags'];
-		nodeTypes: PackageRequirements['nodeTypes'];
-	}): PackageRequirements | undefined {
-		const { agents, credentials, dataTables, workflows, variables, tags, nodeTypes } = input;
-
-		const requirements: PackageRequirements = {
-			...(agents?.length ? { agents } : {}),
-			...(credentials?.length ? { credentials } : {}),
-			...(dataTables?.length ? { dataTables } : {}),
-			...(workflows?.length ? { workflows } : {}),
-			...(variables?.length ? { variables } : {}),
-			...(tags?.length ? { tags } : {}),
-			...(nodeTypes?.length ? { nodeTypes } : {}),
-		};
-		return Object.keys(requirements).length > 0 ? requirements : undefined;
 	}
 }
 

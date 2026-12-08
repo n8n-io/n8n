@@ -22,6 +22,7 @@ import {
 	DerivedPackageReader,
 	derivePackage,
 	type DerivedPackageHeader,
+	type RequirementExtractors,
 } from '../derived-package';
 import { GitCommitPackageReader } from '../git-commit-package-reader';
 
@@ -29,6 +30,13 @@ const header: DerivedPackageHeader = {
 	packageFormatVersion: '1',
 	sourceN8nVersion: '1.99.0',
 	sourceId: 'inst-1',
+};
+
+const extractors: RequirementExtractors = {
+	credential: new CredentialRequirementsExtractor(),
+	dataTable: new DataTableRequirementsExtractor(),
+	variable: new VariableRequirementsExtractor(),
+	tag: new TagRequirementsExtractor(),
 };
 
 function emptyInventory(
@@ -149,7 +157,7 @@ function makeReader(instanceId = 'inst-test'): DerivedPackageReader {
 
 describe('derivePackage', () => {
 	it('omits empty entity lists and requirements', () => {
-		expect(derivePackage(emptyInventory(), header)).toEqual({
+		expect(derivePackage(emptyInventory(), header, extractors)).toEqual({
 			packageFormatVersion: '1',
 			sourceN8nVersion: '1.99.0',
 			sourceId: 'inst-1',
@@ -201,6 +209,7 @@ describe('derivePackage', () => {
 				tags: [{ path: 'tags/urgent-t1/tag.json', tag: { id: 't1', name: 'Urgent' } }],
 			}),
 			header,
+			extractors,
 		);
 
 		expect(manifest.projects).toEqual([{ id: 'p1', name: 'Alpha', target: 'projects/alpha-p1' }]);
@@ -244,6 +253,7 @@ describe('derivePackage', () => {
 				],
 			}),
 			header,
+			extractors,
 		);
 
 		expect(manifest.variables).toEqual([
@@ -268,8 +278,8 @@ describe('derivePackage', () => {
 			],
 		});
 
-		expect(() => derivePackage(inventory, header)).toThrow(UserError);
-		expect(() => derivePackage(inventory, header)).toThrow('have the same id "var_1"');
+		expect(() => derivePackage(inventory, header, extractors)).toThrow(UserError);
+		expect(() => derivePackage(inventory, header, extractors)).toThrow('have the same id "var_1"');
 	});
 
 	it('uses the first credential type when the credential file is absent', () => {
@@ -291,6 +301,7 @@ describe('derivePackage', () => {
 				],
 			}),
 			header,
+			extractors,
 		);
 
 		expect(manifest.requirements?.credentials).toEqual([
@@ -324,6 +335,7 @@ describe('derivePackage', () => {
 				],
 			}),
 			header,
+			extractors,
 		);
 
 		expect(manifest.requirements?.credentials).toEqual([
@@ -355,6 +367,7 @@ describe('derivePackage', () => {
 				],
 			}),
 			header,
+			extractors,
 		);
 
 		expect(manifest.requirements?.credentials).toEqual([
@@ -386,6 +399,7 @@ describe('derivePackage', () => {
 				],
 			}),
 			header,
+			extractors,
 		);
 
 		expect(manifest.requirements?.workflows).toEqual([
@@ -405,6 +419,7 @@ describe('canonicalizeManifest', () => {
 				],
 			}),
 			header,
+			extractors,
 		);
 		const reversed: PackageManifest = {
 			...base,
@@ -412,6 +427,21 @@ describe('canonicalizeManifest', () => {
 		};
 
 		expect(canonicalizeManifest(reversed)).toEqual(base);
+	});
+
+	it('adds no keys that the input does not have', () => {
+		const input: PackageManifest = {
+			packageFormatVersion: '1',
+			sourceN8nVersion: '1.99.0',
+			sourceId: 'inst-1',
+			workflows: [{ id: 'w1', name: 'A', target: 'workflows/a-w1', isArchived: false }],
+			requirements: { variables: [{ name: 'X', usedBy: [{ kind: 'workflow', id: 'w1' }] }] },
+		};
+
+		const output = canonicalizeManifest(input);
+
+		expect(Object.keys(output).sort()).toEqual(Object.keys(input).sort());
+		expect(Object.keys(output.requirements ?? {})).toEqual(['variables']);
 	});
 });
 
@@ -440,6 +470,21 @@ describe('DerivedPackageReader', () => {
 		await expect(
 			reader.read(new GitCommitPackageReader(filesOf({ 'manifest.json': 'not json {' }))),
 		).rejects.toThrow('manifest.json is not valid JSON');
+	});
+
+	it('throws a UserError when a node credential has an empty type key', async () => {
+		const files = filesOf({
+			'manifest.json': { packageFormatVersion: '1' },
+			'projects/alpha-p1/project.json': { id: 'p1', name: 'Alpha' },
+			'projects/alpha-p1/workflows/a-w1/workflow.json': serializedWorkflow('w1', 'A', {
+				nodes: [{ ...credentialNode('c1'), credentials: { '': { id: 'c1' } } }],
+			}),
+		});
+
+		await expect(reader.read(new GitCommitPackageReader(files))).rejects.toThrow(UserError);
+		await expect(reader.read(new GitCommitPackageReader(files))).rejects.toThrow(
+			'Package files do not form a valid package',
+		);
 	});
 
 	it('throws when the package format version is not 1', async () => {

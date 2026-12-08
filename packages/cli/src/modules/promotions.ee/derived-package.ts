@@ -1,5 +1,5 @@
 import { getN8nVersion } from '@n8n/backend-common';
-import { Container, Service } from '@n8n/di';
+import { Service } from '@n8n/di';
 import { UserError } from '@n8n/errors';
 import { InstanceSettings } from 'n8n-core';
 import { jsonParse } from 'n8n-workflow';
@@ -26,6 +26,7 @@ import {
 	type PackageManifest,
 	type WorkflowManifestEntry,
 } from '@/modules/n8n-packages/spec/manifest.schema';
+import { compactRequirements } from '@/modules/n8n-packages/spec/compact-requirements';
 import { mergeRequirementConsumers } from '@/modules/n8n-packages/spec/requirement-consumers';
 import type {
 	PackageCredentialRequirement,
@@ -50,15 +51,6 @@ export interface RequirementExtractors {
 	dataTable: DataTableRequirementsExtractor;
 	variable: VariableRequirementsExtractor;
 	tag: TagRequirementsExtractor;
-}
-
-function containerExtractors(): RequirementExtractors {
-	return {
-		credential: Container.get(CredentialRequirementsExtractor),
-		dataTable: Container.get(DataTableRequirementsExtractor),
-		variable: Container.get(VariableRequirementsExtractor),
-		tag: Container.get(TagRequirementsExtractor),
-	};
 }
 
 const branchManifestVersionSchema = z.object({
@@ -96,77 +88,72 @@ function assertUniqueVariableIds(inventory: PackageDirectoryInventory): void {
 	}
 }
 
-function sortEntries<T extends { target: string; id: string }>(
-	entries: T[] | undefined,
-): T[] | undefined {
-	if (!entries) return undefined;
+function sortEntries<T extends { target: string; id: string }>(entries: T[]): T[] {
 	return [...entries].sort(
 		(a, b) => compareStrings(a.target, b.target) || compareStrings(a.id, b.id),
 	);
 }
 
-function sortRequirementRows<T extends { usedBy: PackageRequirementConsumer[] }>(
-	rows: T[] | undefined,
-	keyOf: (row: T) => string,
-): T[] | undefined {
-	if (!rows) return undefined;
+function sortRows<T extends { usedBy: PackageRequirementConsumer[] }>(
+	rows: T[],
+	keyOf: (row: NoInfer<T>) => string,
+): T[] {
 	return [...rows]
 		.map((row) => ({ ...row, usedBy: mergeRequirementConsumers(row.usedBy) }))
 		.sort((a, b) => compareStrings(keyOf(a), keyOf(b)));
 }
 
+/** Sorts only the lists that are present, so the output keeps the input's keys. */
 export function canonicalizeManifest(manifest: PackageManifest): PackageManifest {
-	const { requirements } = manifest;
-	return {
-		...manifest,
-		preferences: sortEntries(manifest.preferences),
-		projects: sortEntries(manifest.projects),
-		folders: sortEntries(manifest.folders),
-		workflows: sortEntries(manifest.workflows),
-		agents: sortEntries(manifest.agents),
-		skills: sortEntries(manifest.skills),
-		credentials: sortEntries(manifest.credentials),
-		dataTables: sortEntries(manifest.dataTables),
-		variables: sortEntries(manifest.variables),
-		tags: sortEntries(manifest.tags),
-		...(requirements
+	const { requirements: req } = manifest;
+	const byId = ({ id }: { id: string }) => id;
+	const lists: Pick<
+		PackageManifest,
+		| 'preferences'
+		| 'projects'
+		| 'folders'
+		| 'workflows'
+		| 'agents'
+		| 'skills'
+		| 'credentials'
+		| 'dataTables'
+		| 'variables'
+		| 'tags'
+		| 'requirements'
+	> = {
+		...(manifest.preferences ? { preferences: sortEntries(manifest.preferences) } : {}),
+		...(manifest.projects ? { projects: sortEntries(manifest.projects) } : {}),
+		...(manifest.folders ? { folders: sortEntries(manifest.folders) } : {}),
+		...(manifest.workflows ? { workflows: sortEntries(manifest.workflows) } : {}),
+		...(manifest.agents ? { agents: sortEntries(manifest.agents) } : {}),
+		...(manifest.skills ? { skills: sortEntries(manifest.skills) } : {}),
+		...(manifest.credentials ? { credentials: sortEntries(manifest.credentials) } : {}),
+		...(manifest.dataTables ? { dataTables: sortEntries(manifest.dataTables) } : {}),
+		...(manifest.variables ? { variables: sortEntries(manifest.variables) } : {}),
+		...(manifest.tags ? { tags: sortEntries(manifest.tags) } : {}),
+		...(req
 			? {
 					requirements: {
-						...requirements,
-						credentials: sortRequirementRows(requirements.credentials, ({ id }) => id),
-						dataTables: sortRequirementRows(requirements.dataTables, ({ id }) => id),
-						workflows: sortRequirementRows(requirements.workflows, ({ id }) => id),
-						agents: sortRequirementRows(requirements.agents, ({ id }) => id),
-						tags: sortRequirementRows(requirements.tags, ({ id }) => id),
-						variables: sortRequirementRows(requirements.variables, ({ name }) => name),
-						nodeTypes: sortRequirementRows(
-							requirements.nodeTypes,
-							({ type, typeVersion }) => `${type}@${typeVersion}`,
-						),
+						...req,
+						...(req.credentials ? { credentials: sortRows(req.credentials, byId) } : {}),
+						...(req.dataTables ? { dataTables: sortRows(req.dataTables, byId) } : {}),
+						...(req.workflows ? { workflows: sortRows(req.workflows, byId) } : {}),
+						...(req.agents ? { agents: sortRows(req.agents, byId) } : {}),
+						...(req.tags ? { tags: sortRows(req.tags, byId) } : {}),
+						...(req.variables ? { variables: sortRows(req.variables, ({ name }) => name) } : {}),
+						...(req.nodeTypes
+							? {
+									nodeTypes: sortRows(
+										req.nodeTypes,
+										({ type, typeVersion }) => `${type}@${typeVersion}`,
+									),
+								}
+							: {}),
 					},
 				}
 			: {}),
 	};
-}
-
-function compactRequirements(input: PackageRequirements): PackageRequirements | undefined {
-	const agents = omitEmpty(input.agents ?? []);
-	const credentials = omitEmpty(input.credentials ?? []);
-	const dataTables = omitEmpty(input.dataTables ?? []);
-	const workflows = omitEmpty(input.workflows ?? []);
-	const variables = omitEmpty(input.variables ?? []);
-	const tags = omitEmpty(input.tags ?? []);
-	const nodeTypes = omitEmpty(input.nodeTypes ?? []);
-	const requirements: PackageRequirements = {
-		...(agents ? { agents } : {}),
-		...(credentials ? { credentials } : {}),
-		...(dataTables ? { dataTables } : {}),
-		...(workflows ? { workflows } : {}),
-		...(variables ? { variables } : {}),
-		...(tags ? { tags } : {}),
-		...(nodeTypes ? { nodeTypes } : {}),
-	};
-	return Object.keys(requirements).length > 0 ? requirements : undefined;
+	return { ...manifest, ...lists };
 }
 
 function deriveRequirements(
@@ -245,22 +232,19 @@ function deriveRequirements(
 		};
 	});
 
-	const tagExtracted = inventory.workflows.flatMap((workflow) =>
-		extractors.tag.extract({
+	const tagRowsById = new Map<string, PackageTagRequirement>();
+	for (const workflow of inventory.workflows) {
+		const usages = extractors.tag.extract({
 			id: workflow.id,
 			tags: workflow.tagIds.map((id) => ({ id, name: tagsById.get(id)?.name ?? id })),
-		}),
-	);
-	const tags: PackageTagRequirement[] = [
-		...groupRequirementUsage(tagExtracted, ({ tag }) => tag.id),
-	].map(([id, { usedBy }]) => ({
-		id,
-		name: tagsById.get(id)?.name ?? id,
-		// Only workflows carry tags.
-		usedBy: usedBy.flatMap((consumer) =>
-			consumer.kind === 'workflow' ? [{ kind: consumer.kind, id: consumer.id }] : [],
-		),
-	}));
+		});
+		for (const { workflowId, tag } of usages) {
+			const row = tagRowsById.get(tag.id) ?? { ...tag, usedBy: [] };
+			row.usedBy.push({ kind: 'workflow', id: workflowId });
+			tagRowsById.set(tag.id, row);
+		}
+	}
+	const tags = [...tagRowsById.values()];
 
 	const nodeTypes: PackageNodeTypeRequirement[] = collectNodeTypeUsage(
 		inventory.workflows.map((workflow) => ({
@@ -282,7 +266,7 @@ function deriveRequirements(
 export function derivePackage(
 	inventory: PackageDirectoryInventory,
 	header: DerivedPackageHeader,
-	extractors: RequirementExtractors = containerExtractors(),
+	extractors: RequirementExtractors,
 ): PackageManifest {
 	assertUniqueVariableIds(inventory);
 
@@ -423,6 +407,8 @@ export class DerivedPackageReader {
 				tag: this.tagExtractor,
 			});
 		} catch (cause) {
+			// The entity schemas are looser than the manifest schema, for example a node
+			// credential with an empty type key passes `workflow.json` but not the requirement row.
 			if (!(cause instanceof ZodError)) throw cause;
 			const issues = cause.issues.map(({ message }) => message).join('; ');
 			throw new UserError(`Package files do not form a valid package: ${issues}`, { cause });
@@ -433,5 +419,13 @@ export class DerivedPackageReader {
 }
 
 function isEmptyInventory(inventory: PackageDirectoryInventory): boolean {
-	return Object.values(inventory).every((entities: unknown[]) => entities.length === 0);
+	return [
+		inventory.projects,
+		inventory.workflows,
+		inventory.folders,
+		inventory.credentials,
+		inventory.variables,
+		inventory.dataTables,
+		inventory.tags,
+	].every((entities) => entities.length === 0);
 }
