@@ -23,15 +23,14 @@ import type {
 	ProjectOfPolicy,
 } from './execution-limits.types';
 
-/** One assignment of a policy to a project, with the values of the policy. */
-export type PolicyAssignmentRow = ExecutionLimits & {
-	projectId: string;
+/** A policy with its values. */
+export type PolicyLimitsRow = ExecutionLimits & {
 	policyId: string;
 	name: string | null;
 };
 
-/** The policy of a scope, with its values. */
-export type ScopePolicyRow = Omit<PolicyAssignmentRow, 'projectId'>;
+/** One assignment of a policy to a project, with the values of the policy. */
+export type PolicyAssignmentRow = PolicyLimitsRow & { projectId: string };
 
 class AssignmentTable extends BaseRepository<ExecutionLimitPolicyAssignment> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
@@ -216,7 +215,7 @@ export class ExecutionLimitAssignmentRepository {
 	async findScopePolicy(
 		scope: ExecutionLimitPolicyScope,
 		ctx: OperationContext,
-	): Promise<ScopePolicyRow | null> {
+	): Promise<PolicyLimitsRow | null> {
 		const row = await this.table
 			.managerFor(ctx)
 			.createQueryBuilder(ExecutionLimitPolicyScopeAssignment, 'assignment')
@@ -228,7 +227,7 @@ export class ExecutionLimitAssignmentRepository {
 			.where('assignment.scope = :scope', { scope })
 			.orderBy('policy.id', 'ASC')
 			.limit(1)
-			.getRawOne<ScopePolicyRow>();
+			.getRawOne<PolicyLimitsRow>();
 
 		return row ?? null;
 	}

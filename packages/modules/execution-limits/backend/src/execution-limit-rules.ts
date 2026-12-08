@@ -4,7 +4,7 @@ import {
 	type ExecutionLimitSettings,
 } from '@n8n/api-types';
 
-import type { PolicyAssignmentRow, ScopePolicyRow } from './execution-limit-assignment.repository';
+import type { PolicyAssignmentRow, PolicyLimitsRow } from './execution-limit-assignment.repository';
 import type {
 	ExecutionLimitChange,
 	ExecutionLimits,
@@ -74,7 +74,7 @@ const PERIOD_DAYS: Record<ExecutionLimitPeriodUnit, number> = {
 	month: 30,
 };
 
-export function toProjectLimits(row: ScopePolicyRow): ProjectLimits {
+export function toProjectLimits(row: PolicyLimitsRow): ProjectLimits {
 	const { policyId, name, periodUnit, maxExecutions } = row;
 	return { periodUnit, maxExecutions, policy: { id: policyId, name } };
 }
