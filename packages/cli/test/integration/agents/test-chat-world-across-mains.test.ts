@@ -1,9 +1,17 @@
 import type { BuiltTool } from '@n8n/agents';
-import type { StoredAgentConfig } from '@n8n/api-types';
+import { AgentTestRunResetDto, type StoredAgentConfig } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
-import { CredentialsFinderService } from '@n8n/backend-services';
-import { testDb, testModules } from '@n8n/backend-test-utils';
 import {
+	CredentialsFinderService,
+	Publisher,
+	PubSubEventBus,
+	type RedisClientService,
+	Subscriber,
+} from '@n8n/backend-services';
+import { testDb, testModules } from '@n8n/backend-test-utils';
+import type { ExecutionsConfig, GlobalConfig } from '@n8n/config';
+import {
+	type AuthenticatedRequest,
 	type CredentialAccessRepository,
 	type CredentialsEntity,
 	type CredentialsRepository,
@@ -11,7 +19,10 @@ import {
 	type User,
 	WorkflowRepository,
 } from '@n8n/db';
+import { PubSubMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
+import type { Response } from 'express';
+import type { InstanceSettings } from 'n8n-core';
 import { HttpRequest } from 'n8n-nodes-base/dist/nodes/HttpRequest/HttpRequest.node';
 import { Slack } from 'n8n-nodes-base/dist/nodes/Slack/Slack.node';
 import type {
@@ -27,6 +38,7 @@ import { mock } from 'vitest-mock-extended';
 
 import { createAgent } from '@test-integration/db/agents';
 
+import { AgentTestRunController } from '@/modules/agents/agent-test-run.controller';
 import type { AgentRuntimeCacheService } from '@/modules/agents/agent-runtime-cache.service';
 import { AgentSkillRefsService } from '@/modules/agents/agent-skill-refs.service';
 import { ChatIntegrationRegistry } from '@/modules/agents/integrations/agent-chat-integration';
@@ -133,12 +145,57 @@ const slackCredentialProperties: INodeProperties[] = [
 	},
 ];
 
-/** One n8n main process: its own Gym, its own simulation sessions, and its own commit service. */
+/**
+ * Stands in for the Redis server of a multi-main setup. A publish reaches each client that
+ * subscribed to the channel, also the client of the sender, as in Redis. Delivery is async.
+ */
+class InMemoryRedis {
+	private readonly clients = new Set<{
+		channels: Set<string>;
+		listeners: Array<(channel: string, message: string) => void>;
+	}>();
+
+	createClient() {
+		const client = {
+			channels: new Set<string>(),
+			listeners: [] as Array<(channel: string, message: string) => void>,
+		};
+		this.clients.add(client);
+		return {
+			on: (event: string, listener: (channel: string, message: string) => void) => {
+				if (event === 'message') client.listeners.push(listener);
+			},
+			subscribe: async (...args: unknown[]) => {
+				for (const arg of args) if (typeof arg === 'string') client.channels.add(arg);
+				return client.channels.size;
+			},
+			publish: async (channel: string, message: string) => {
+				const receivers = [...this.clients].filter((other) => other.channels.has(channel));
+				await new Promise((resolve) => setImmediate(resolve));
+				for (const receiver of receivers) {
+					for (const listener of receiver.listeners) listener(channel, message);
+				}
+				return receivers.length;
+			},
+			disconnect: () => {
+				this.clients.delete(client);
+			},
+		};
+	}
+}
+
+/**
+ * One n8n main process: its own Gym, simulation sessions, commit service and reset route, and
+ * its own pub/sub publisher and subscriber.
+ */
 interface Main {
 	name: string;
 	gym: PackagedAiGym;
 	sessions: SimulationSessionService;
 	commit: HeldActionCommitService;
+	testRuns: AgentTestRunController;
+	publisher: Publisher;
+	subscriber: Subscriber;
 }
 
 /**
@@ -150,6 +207,10 @@ interface Main {
  * The message queue claims each turn in the database, so any main can run the next turn of a
  * test chat (`AgentMessageQueueConsumer`). The world of the chat stays in the process memory of
  * the main that ran the first turn. These tests show what the other main sees.
+ *
+ * A reset goes through the real reset route, `Publisher` and `Subscriber` of each main. Only the
+ * Redis server is an in-memory double. Each main binds the `@OnPubSubEvent` handlers of its own
+ * session service, as `PubSubRegistry` does for the one instance of a process.
  *
  * This file pins a known bug until the fix lands. The fix pins each test chat to the main that
  * opened it (TRUST-1526).
@@ -184,7 +245,13 @@ describe('a Gym test chat across two mains', () => {
 	let loadFailure: string | undefined;
 	let toolCalls = 0;
 
-	function buildMain(name: string): Main {
+	const redis = new InMemoryRedis();
+	const redisClients = mock<RedisClientService>();
+	redisClients.createClient.mockImplementation(() => redis.createClient() as never);
+	const executionsConfig = { mode: 'queue' } as ExecutionsConfig;
+	const globalConfig = { redis: { prefix: 'n8n' } } as GlobalConfig;
+
+	async function buildMain(name: string): Promise<Main> {
 		const gym = new PackagedAiGym(logger);
 		const provider = new AgentSimulationGymProvider();
 		provider.bind(gym);
@@ -215,13 +282,49 @@ describe('a Gym test chat across two mains', () => {
 			toolRegistry: {},
 		} as never);
 		const commit = new HeldActionCommitService(logger, sessions, runtimeCache);
-		return { name, gym, sessions, commit };
+
+		const instanceSettings = { hostId: name, instanceType: 'main' } as InstanceSettings;
+		const publisher = new Publisher(
+			logger,
+			redisClients,
+			instanceSettings,
+			executionsConfig,
+			globalConfig,
+		);
+		const eventBus = new PubSubEventBus();
+		const subscriber = new Subscriber(
+			logger,
+			instanceSettings,
+			eventBus,
+			redisClients,
+			executionsConfig,
+			globalConfig,
+		);
+		await subscriber.subscribe(subscriber.getCommandChannel());
+		const handlers = Container.get(PubSubMetadata)
+			.getHandlers()
+			.filter(
+				({ eventHandlerClass, filter }) =>
+					Object.is(eventHandlerClass, SimulationSessionService) && filter?.instanceType === 'main',
+			);
+		if (handlers.length === 0) throw new Error('SimulationSessionService has no pub/sub handler');
+		const bound = sessions as unknown as Record<string, (payload: unknown) => unknown>;
+		for (const { eventName, methodName } of handlers) {
+			eventBus.on(eventName, async (payload: unknown) => await bound[methodName](payload));
+		}
+		const testRuns = new AgentTestRunController(flagGate, sessions, commit, publisher, logger);
+		return { name, gym, sessions, commit, testRuns, publisher, subscriber };
 	}
 
-	/** The reset route on one main, and its relay over pub/sub to each main. */
-	function resetEverywhere(testChatId: string) {
-		const chat = { userId: owner.id, projectId, agentId, testChatId };
-		for (const main of [mainA, mainB]) main.sessions.resetForTestChat(chat);
+	/** A user resets the test chat through the reset route of one main. */
+	async function resetOn(main: Main, testChatId: string) {
+		await main.testRuns.resetTestRun(
+			{ user: owner } as AuthenticatedRequest<{ projectId: string }>,
+			{} as Response,
+			projectId,
+			agentId,
+			AgentTestRunResetDto.parse({ sessionId: testChatId }),
+		);
 	}
 
 	beforeAll(async () => {
@@ -249,8 +352,8 @@ describe('a Gym test chat across two mains', () => {
 				version,
 			),
 		);
-		mainA = buildMain('main-a');
-		mainB = buildMain('main-b');
+		mainA = await buildMain('main-a');
+		mainB = await buildMain('main-b');
 	});
 
 	afterAll(async () => {
@@ -262,6 +365,8 @@ describe('a Gym test chat across two mains', () => {
 					.filter((main): main is Main => main !== undefined)
 					.map(async (main) => {
 						try {
+							main.subscriber.shutdown();
+							main.publisher.shutdown();
 							await main.sessions.shutdown();
 						} finally {
 							await main.gym.shutdown();
@@ -461,21 +566,22 @@ describe('a Gym test chat across two mains', () => {
 		);
 	});
 
-	it('clears the world on each main when a reset is relayed over pub/sub', async () => {
+	it('clears the world on each main when one main relays a reset over pub/sub', async () => {
 		const testChatId = await newTestChat();
 		const onA = await startTurn(mainA, testChatId);
 		await callTool(onA, 'Send_Slack');
 		const onB = await startTurn(mainB, testChatId);
 		await callTool(onB, 'Send_Slack');
 
-		resetEverywhere(testChatId);
+		// Main A clears its own world and publishes the reset. Main B clears its world on receipt.
+		await resetOn(mainA, testChatId);
 
 		for (const [main, before] of [
 			[mainA, onA],
 			[mainB, onB],
 		] as const) {
 			const after = await startTurn(main, testChatId);
-			expect(after.worldId).not.toBe(before.worldId);
+			expect(after.worldId, main.name).not.toBe(before.worldId);
 			expect(messageTexts((await callTool(after, 'Read_Slack')).output)).not.toContain(MESSAGE);
 		}
 	});
