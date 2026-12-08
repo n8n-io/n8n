@@ -90,6 +90,7 @@ defineExpose<SlotNodeToolSettingsInstance>({
 			:project-id="props.projectId"
 			:parameter-issues="props.parameterIssues"
 			:from-ai-disabled-parameters="props.fromAiDisabledParameters"
+			:hidden-parameters="props.hiddenParameters"
 			:read-only="props.readOnly || isRestricted"
 			@update:valid="emit('update:valid', $event)"
 			@update:node-name="emit('update:node-name', $event)"

@@ -1,0 +1,186 @@
+import type {
+	AgentJsonMcpServerConfig,
+	McpServerConnectorConnection,
+	McpServerToolResponse,
+} from '@n8n/api-types';
+import type { SlotNodeToolSettingsProps } from '@n8n/frontend-module-sdk';
+
+import {
+	connectionToNode,
+	connectorName,
+	exposedToolCount,
+	isConnectionComplete,
+	NEW_CONNECTOR_PERMISSIONS,
+	nodeToConnection,
+	titleFromUrl,
+	toConnector,
+} from './connector-config';
+
+type INode = SlotNodeToolSettingsProps['initialNode'];
+
+describe('connectorName', () => {
+	it.each([
+		['Notion', [], 'notion'],
+		['Notion', ['notion'], 'notion_2'],
+		['Notion', ['notion', 'notion_2'], 'notion_3'],
+		['Google Drive', [], 'google_drive'],
+		['List skills', [], 'list_skills_2'],
+	])('names %j with %j taken as %j', (title, taken, name) => {
+		expect(connectorName(title, new Set(taken))).toBe(name);
+	});
+
+	it('keeps a long name within the connector name length, also with a suffix', () => {
+		const title = 'A very long name for an MCP server of a company';
+		const first = connectorName(title, new Set());
+
+		expect(first.length).toBeLessThanOrEqual(32);
+		expect(connectorName(title, new Set([first])).length).toBeLessThanOrEqual(32);
+	});
+});
+
+describe('toConnector', () => {
+	it('keeps the connection and the permissions, and drops the fields of an agent', () => {
+		const server: AgentJsonMcpServerConfig = {
+			name: 'Linear',
+			description: 'Issues',
+			url: 'https://mcp.linear.app/mcp',
+			transport: 'streamableHttp',
+			authentication: 'linearMcpOAuth2Api',
+			credential: 'cred-1',
+			metadata: { nodeTypeName: '@n8n/mcp-registry.linear' },
+			connectionTimeoutMs: 60_000,
+		};
+
+		expect(toConnector('linear', server)).toEqual({
+			name: 'linear',
+			url: 'https://mcp.linear.app/mcp',
+			transport: 'streamableHttp',
+			authentication: 'linearMcpOAuth2Api',
+			credential: 'cred-1',
+			metadata: { nodeTypeName: '@n8n/mcp-registry.linear' },
+			toolPermissions: NEW_CONNECTOR_PERMISSIONS,
+		});
+	});
+});
+
+describe('titleFromUrl', () => {
+	it.each([
+		['https://mcp.linear.app/mcp', 'Linear'],
+		['https://mcp.notion.com/mcp', 'Notion'],
+		['https://www.example.com/sse', 'Example'],
+		['https://api.githubcopilot.com/mcp/', 'Githubcopilot'],
+		['http://localhost:7801/mcp', 'Localhost'],
+		['http://127.0.0.1:7801/mcp', ''],
+		['http://[::1]:7801/mcp', ''],
+		['not a url', ''],
+		['', ''],
+	])('titles %j as %j', (url, title) => {
+		expect(titleFromUrl(url)).toBe(title);
+	});
+});
+
+describe('connectionToNode and nodeToConnection', () => {
+	it.each<McpServerConnectorConnection>([
+		{ url: 'https://mcp.linear.app/mcp', transport: 'streamableHttp', authentication: 'none' },
+		{ url: 'https://example.com/sse', transport: 'sse', authentication: 'none' },
+		{
+			url: 'https://example.com/mcp',
+			transport: 'streamableHttp',
+			authentication: 'bearerAuth',
+			credential: 'cred-1',
+		},
+		{
+			url: 'https://example.com/mcp',
+			transport: 'streamableHttp',
+			authentication: 'mcpOAuth2Api',
+			credential: 'cred-2',
+		},
+	])('keeps the connection %j through the form', (connection) => {
+		expect(nodeToConnection(connectionToNode(connection, 'Example', 1.4))).toEqual(connection);
+	});
+
+	it('takes the credential of the selected authentication only', () => {
+		// The form keeps the credential of an authentication that the user selected before.
+		const node: INode = {
+			...connectionToNode(
+				{ url: ' https://example.com/mcp ', transport: 'streamableHttp', authentication: 'none' },
+				'Example',
+				1.4,
+			),
+			credentials: {
+				httpBearerAuth: { id: 'bearer-1', name: 'Bearer' },
+				httpHeaderAuth: { id: 'header-1', name: 'Header' },
+			},
+		};
+		node.parameters.authentication = 'headerAuth';
+
+		expect(nodeToConnection(node)).toEqual({
+			url: 'https://example.com/mcp',
+			transport: 'streamableHttp',
+			authentication: 'headerAuth',
+			credential: 'header-1',
+		});
+	});
+});
+
+describe('isConnectionComplete', () => {
+	const base: McpServerConnectorConnection = {
+		url: 'https://example.com/mcp',
+		transport: 'streamableHttp',
+		authentication: 'none',
+	};
+
+	it.each<[string, McpServerConnectorConnection, boolean]>([
+		['a URL without sign-in', base, true],
+		['no URL', { ...base, url: '' }, false],
+		['a URL from an expression', { ...base, url: '={{ $json.url }}' }, false],
+		['a sign-in without a credential', { ...base, authentication: 'bearerAuth' }, false],
+		[
+			'a sign-in with a credential',
+			{ ...base, authentication: 'oAuth2Api', credential: 'cred-1' },
+			true,
+		],
+	])('is %s complete: %j', (_name, connection, complete) => {
+		expect(isConnectionComplete(connection)).toBe(complete);
+	});
+});
+
+describe('exposedToolCount', () => {
+	const connectorTool = (overrides: Partial<McpServerToolResponse>) =>
+		({
+			kind: 'connector',
+			connector: {
+				name: 'notion',
+				url: 'https://mcp.notion.com/mcp',
+				transport: 'streamableHttp',
+				authentication: 'none',
+				toolPermissions: {
+					categories: { read: 'always_allow', write: 'blocked' },
+					tools: { 'notion-create-pages': 'always_allow', 'notion-fetch': 'blocked' },
+				},
+			},
+			connectorTools: [
+				{ name: 'notion-search', description: '', category: 'read' },
+				{ name: 'notion-fetch', description: '', category: 'read' },
+				{ name: 'notion-create-pages', description: '', category: 'write' },
+				{ name: 'notion-delete-pages', description: '', category: 'write' },
+			],
+			...overrides,
+		}) as McpServerToolResponse;
+
+	it('counts each tool and each allowed connector tool, and no skill', () => {
+		const tools = [
+			{ kind: 'workflow' },
+			{ kind: 'node' },
+			{ kind: 'skill' },
+			connectorTool({}),
+		] as McpServerToolResponse[];
+
+		// notion-search by its category, notion-create-pages by its own permission.
+		expect(exposedToolCount(tools)).toBe(4);
+	});
+
+	it('counts no tool of a connector without a saved tool list', () => {
+		expect(exposedToolCount([connectorTool({ connectorTools: undefined })])).toBe(0);
+	});
+});

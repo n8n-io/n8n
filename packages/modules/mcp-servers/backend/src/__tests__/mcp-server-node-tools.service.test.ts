@@ -4,6 +4,7 @@ import type { EventService } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
 import { BadRequestError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
+import type { ConnectorToolPort } from '../ports/connector-tool.port';
 
 import type { McpServerTool } from '../database/entities/mcp-server-tool.entity';
 import type { McpServer } from '../database/entities/mcp-server.entity';
@@ -74,6 +75,7 @@ function setup(existing: McpServerTool[] = []) {
 		ports.agents,
 		ports.nodes,
 		ports.skills,
+		mock<ConnectorToolPort>(),
 	);
 	return { service, tools, nodes: ports.nodes, events };
 }

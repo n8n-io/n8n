@@ -31,19 +31,24 @@ const KIND_ICONS: Record<McpServerToolKind, IconName> = {
 	node: 'wrench',
 	agent: 'bot',
 	skill: 'book-open',
+	connector: 'mcp',
 };
 
 const icon = computed<IconName>(() => KIND_ICONS[props.tool.kind]);
 const NodeTypeIcon = computed(() => componentRegistry.get('node-type-icon'));
+// A connector shows the icon of its MCP registry node, for example Notion.
+const nodeTypeName = computed(
+	() => props.tool.nodeType ?? props.tool.connector?.metadata?.nodeTypeName,
+);
 const nodeTypeDescription = computed(() => {
-	const name = props.tool.nodeType;
+	const name = nodeTypeName.value;
 	if (!name) return null;
 	const types = capabilityRegistry.tryUse(capabilities.typeDescriptions);
 	return types?.nodeTypes().find((nodeType) => nodeType.name === name) ?? null;
 });
 
 onMounted(() => {
-	if (!props.tool.nodeType) return;
+	if (!nodeTypeName.value) return;
 	void capabilityRegistry
 		.tryUse(capabilities.typeDescriptions)
 		?.load()

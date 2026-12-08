@@ -1,0 +1,209 @@
+import {
+	isReservedMcpServerToolName,
+	MCP_SERVER_CONNECTOR_NAME_MAX_LENGTH,
+	mcpServerToolNameFromTitle,
+	type AgentJsonMcpServerConfig,
+	type McpRegistryServerResponse,
+	type McpServerConnector,
+	type McpServerConnectorConnection,
+	type McpServerConnectorTool,
+	type McpServerToolResponse,
+	type McpToolPermissions,
+} from '@n8n/api-types';
+import type {
+	SlotMcpToolPermissionsTool,
+	SlotNodeToolSettingsProps,
+} from '@n8n/frontend-module-sdk';
+
+type INode = SlotNodeToolSettingsProps['initialNode'];
+
+/** A new connector allows its read-only tools and blocks the tools that can change data. */
+export const NEW_CONNECTOR_PERMISSIONS: McpToolPermissions = {
+	categories: { read: 'always_allow', write: 'blocked' },
+};
+
+const FALLBACK_CONNECTOR_NAME = 'connector';
+
+/**
+ * The connector name for a title, for example `notion` for "Notion". AI clients see it in front
+ * of each tool of the connector. A taken name gets `_2`, `_3`, and so on.
+ */
+export function connectorName(title: string, taken: ReadonlySet<string>): string {
+	const base =
+		mcpServerToolNameFromTitle(title)
+			.slice(0, MCP_SERVER_CONNECTOR_NAME_MAX_LENGTH)
+			.replace(/_+$/, '') || FALLBACK_CONNECTOR_NAME;
+	const isTaken = (name: string) => taken.has(name) || isReservedMcpServerToolName(name);
+	if (!isTaken(base)) return base;
+	for (let n = 2; ; n++) {
+		const suffix = `_${n}`;
+		const candidate = `${base.slice(0, MCP_SERVER_CONNECTOR_NAME_MAX_LENGTH - suffix.length)}${suffix}`;
+		if (!isTaken(candidate)) return candidate;
+	}
+}
+
+/**
+ * The connector of an MCP server from the connector setup of the agent builder. The setup also
+ * sends fields of an agent, such as a connection timeout. A connector does not keep them.
+ */
+export function toConnector(name: string, server: AgentJsonMcpServerConfig): McpServerConnector {
+	const nodeTypeName = server.metadata?.nodeTypeName;
+	return {
+		name,
+		url: server.url,
+		transport: server.transport,
+		authentication: server.authentication,
+		...(server.credential && { credential: server.credential }),
+		...(nodeTypeName && { metadata: { nodeTypeName } }),
+		toolPermissions: server.toolPermissions ?? NEW_CONNECTOR_PERMISSIONS,
+	};
+}
+
+/** The first credential type of the server. The connector setup asks for the credential itself. */
+export function defaultAuthentication(server: McpRegistryServerResponse): string {
+	return server.credentials[0]?.credentialType ?? 'none';
+}
+
+/** The MCP Client node. Its form sets the connection of a connector that is not in the registry. */
+export const MCP_CLIENT_NODE_TYPE = '@n8n/n8n-nodes-langchain.mcpClientTool';
+
+/** The connector keeps the tool permissions and the timeout itself, so the form does not show them. */
+export const MCP_CLIENT_HIDDEN_PARAMETERS = ['include', 'includeTools', 'excludeTools', 'options'];
+
+/** The credential type of each authentication of the MCP Client node. */
+const CREDENTIAL_TYPES: Record<string, string> = {
+	bearerAuth: 'httpBearerAuth',
+	headerAuth: 'httpHeaderAuth',
+	multipleHeadersAuth: 'httpMultipleHeadersAuth',
+	mcpOAuth2Api: 'mcpOAuth2Api',
+	oAuth2Api: 'oAuth2Api',
+};
+
+function credentialType(authentication: string): string | undefined {
+	return CREDENTIAL_TYPES[authentication];
+}
+
+function stringParameter(node: INode, name: string): string {
+	const value = node.parameters[name];
+	return typeof value === 'string' ? value.trim() : '';
+}
+
+/** The MCP Client node that the form of a connector shows. */
+export function connectionToNode(
+	connection: McpServerConnectorConnection,
+	name: string,
+	typeVersion: number,
+): INode {
+	const type = credentialType(connection.authentication);
+	return {
+		id: name,
+		name,
+		type: MCP_CLIENT_NODE_TYPE,
+		typeVersion,
+		position: [0, 0],
+		parameters: {
+			endpointUrl: connection.url,
+			serverTransport: connection.transport === 'sse' ? 'sse' : 'httpStreamable',
+			authentication: connection.authentication,
+		},
+		...(type &&
+			connection.credential && {
+				credentials: { [type]: { id: connection.credential, name: connection.credential } },
+			}),
+	};
+}
+
+/** The connection of the MCP Client node. Only the credential of the selected authentication counts. */
+export function nodeToConnection(node: INode): McpServerConnectorConnection {
+	const authentication = stringParameter(node, 'authentication') || 'none';
+	const type = credentialType(authentication);
+	const credential = type ? node.credentials?.[type]?.id : undefined;
+	return {
+		url: stringParameter(node, 'endpointUrl'),
+		transport: node.parameters.serverTransport === 'sse' ? 'sse' : 'streamableHttp',
+		authentication,
+		...(credential && { credential }),
+	};
+}
+
+/** Whether the connection has what n8n needs to connect: a fixed URL, and a credential if needed. */
+export function isConnectionComplete(connection: McpServerConnectorConnection): boolean {
+	if (!connection.url || connection.url.startsWith('=')) return false;
+	return credentialType(connection.authentication) === undefined || Boolean(connection.credential);
+}
+
+export function sameConnection(
+	a: McpServerConnectorConnection,
+	b: McpServerConnectorConnection,
+): boolean {
+	return (
+		a.url === b.url &&
+		a.transport === b.transport &&
+		a.authentication === b.authentication &&
+		(a.credential ?? null) === (b.credential ?? null)
+	);
+}
+
+/**
+ * A title for the MCP server at `url`, from its host name without the `www`, `mcp` and `api`
+ * labels: "Linear" for `https://mcp.linear.app/mcp`.
+ */
+export function titleFromUrl(url: string): string {
+	let hostname: string;
+	try {
+		hostname = new URL(url).hostname;
+	} catch {
+		return '';
+	}
+	// An IP address names no service.
+	if (/^[\d.]+$/.test(hostname) || hostname.startsWith('[')) return '';
+	const labels = hostname.split('.');
+	const label = labels.find((part, index) =>
+		index < labels.length - 1 ? !['www', 'mcp', 'api'].includes(part) : true,
+	);
+	if (!label) return '';
+	return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
+/** The tools of the MCP server, as the tool permission editor lists them. */
+export function toPermissionTools(tools: McpServerConnectorTool[]): SlotMcpToolPermissionsTool[] {
+	return tools.map(({ name, description, category }) => ({
+		id: name,
+		name,
+		description,
+		category,
+	}));
+}
+
+/** Whether the permissions allow a tool: its own permission, or else the one of its category. */
+export function isConnectorToolAllowed(
+	permissions: McpToolPermissions,
+	tool: McpServerConnectorTool,
+): boolean {
+	const own =
+		permissions.tools && Object.hasOwn(permissions.tools, tool.name)
+			? permissions.tools[tool.name]
+			: undefined;
+	return (own ?? permissions.categories[tool.category]) === 'always_allow';
+}
+
+/**
+ * How many tools AI clients see: each tool of the server, and each allowed tool of each
+ * connector, from the tool list that a builder saved. Skills are resources, not tools.
+ */
+export function exposedToolCount(tools: McpServerToolResponse[]): number {
+	let count = 0;
+	for (const tool of tools) {
+		if (tool.kind === 'skill') continue;
+		if (tool.kind !== 'connector') {
+			count++;
+			continue;
+		}
+		const permissions = tool.connector?.toolPermissions;
+		if (!permissions) continue;
+		count += (tool.connectorTools ?? []).filter((item) =>
+			isConnectorToolAllowed(permissions, item),
+		).length;
+	}
+	return count;
+}

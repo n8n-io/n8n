@@ -1,3 +1,4 @@
+import type { McpServerConnector } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import type { EventService } from '@n8n/backend-services';
 import {
@@ -12,12 +13,16 @@ import type { McpServerTool } from '../database/entities/mcp-server-tool.entity'
 import type { McpServer } from '../database/entities/mcp-server.entity';
 import type { McpServerToolCallRepository } from '../database/repositories/mcp-server-tool-call.repository';
 import type { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
+import { McpServerConnectorsService } from '../services/mcp-server-connectors.service';
 import type { McpServerProtectedResource } from '../services/mcp-server-protected-resource.service';
 import type { McpServerRunCap } from '../services/mcp-server-run-cap.service';
 import {
+	composeInstructions,
+	CONNECTOR_RESULT_MAX_BYTES,
 	McpServerRuntimeService,
 	parseInitializeParams,
 } from '../services/mcp-server-runtime.service';
+import type { ConnectorTool } from '../ports/connector-tool.port';
 import type { WorkflowToolDescription } from '../ports/workflow-tool.port';
 import { mockMcpServerPorts } from './test-utils/ports';
 
@@ -53,6 +58,8 @@ function setup() {
 	const resources = mock<McpServerProtectedResource>();
 	const admission = mock<ResourceAdmission>();
 	const tools = mock<McpServerToolRepository>();
+	// A server without rows: the connectors of the server read this list on an unknown tool.
+	tools.listByServer.mockResolvedValue([]);
 	const toolCalls = mock<McpServerToolCallRepository>();
 	const runCap = mock<McpServerRunCap>();
 	const events = mock<EventService>();
@@ -78,8 +85,14 @@ function setup() {
 		ports.skills,
 		logger,
 		ports.clientUsage,
+		new McpServerConnectorsService(ports.connectors, tools),
 	);
 	return { service, tools, toolCalls, runCap, events, ports };
+}
+
+/** The instructions that the SDK server sends in its answer to `initialize`. */
+function instructionsOf(mcp: unknown): string | undefined {
+	return (mcp as { _instructions?: string })._instructions;
 }
 
 async function callViaServer(
@@ -533,6 +546,324 @@ describe('McpServerRuntimeService JSON-RPC error signals', () => {
 		).rejects.toThrow('Unknown tool');
 
 		expect(onUnknownTool).toHaveBeenCalled();
+	});
+});
+
+describe('McpServerRuntimeService connectors', () => {
+	const CONNECTOR_ID = '0190a8d6-4a2e-7000-8000-0000000000c1';
+	const CALLER = { userId: 'creator-1', clientId: 'c1' };
+	const connector: McpServerConnector = {
+		name: 'linear',
+		url: 'https://mcp.linear.app/mcp',
+		transport: 'streamableHttp',
+		authentication: 'linearMcpOAuth2Api',
+		credential: 'cred-1',
+		metadata: { nodeTypeName: '@n8n/mcp-registry.linear' },
+		toolPermissions: { categories: { read: 'always_allow', write: 'blocked' } },
+	};
+	const listIssues: ConnectorTool = {
+		name: 'list_issues',
+		description: 'List issues',
+		inputSchema: {
+			type: 'object',
+			properties: { query: { $ref: '#/$defs/query' } },
+			required: ['query'],
+			$defs: { query: { type: 'string' } },
+		},
+		annotations: { readOnlyHint: true, vendorHint: 'dropped' },
+		category: 'read',
+	};
+	const createIssue: ConnectorTool = {
+		name: 'create_issue',
+		description: 'Create an issue',
+		inputSchema: { type: 'object' },
+		annotations: { readOnlyHint: false },
+		category: 'write',
+	};
+
+	function connectorRow(instructions?: string) {
+		const row = makeTool({
+			id: CONNECTOR_ID,
+			kind: 'connector',
+			targetId: null,
+			toolName: 'linear',
+			description: '',
+		});
+		// Plain JSON, as the column holds it. The strict connector schema rejects a mock proxy.
+		row.toolData = structuredClone({
+			connector,
+			tools: [listIssues, createIssue],
+			...(instructions && { instructions }),
+		});
+		return row;
+	}
+
+	async function listViaServer(service: McpServerRuntimeService) {
+		const mcp = await service.createServer(makeServer(), CALLER);
+		const handlers = (
+			mcp as unknown as {
+				_requestHandlers: Map<string, (req: unknown, extra: unknown) => Promise<unknown>>;
+			}
+		)._requestHandlers;
+		return await handlers.get('tools/list')!(
+			{ method: 'tools/list', params: {} },
+			{ mcpReq: { envelope: {}, requestState: () => undefined } },
+		);
+	}
+
+	function setupWithConnector(instructions?: string) {
+		const context = setup();
+		context.tools.findByName.mockResolvedValue(null);
+		context.tools.listByServer.mockResolvedValue([connectorRow(instructions)]);
+		context.ports.connectors.unavailableReason.mockResolvedValue(null);
+		return context;
+	}
+
+	it('lists the allowed tools from the saved tool list, without a connection to the MCP server', async () => {
+		const { service, ports } = setupWithConnector();
+
+		await expect(listViaServer(service)).resolves.toEqual({
+			tools: [
+				{
+					name: 'linear_list_issues',
+					description: 'List issues',
+					inputSchema: listIssues.inputSchema,
+					annotations: { readOnlyHint: true },
+				},
+			],
+		});
+		expect(ports.connectors.discover).not.toHaveBeenCalled();
+		expect(ports.connectors.callTool).not.toHaveBeenCalled();
+	});
+
+	it('gives a connector tool a suffix when another tool of the server has its name', async () => {
+		const { service, tools } = setup();
+		tools.listByServer.mockResolvedValue([
+			makeTool({ kind: 'agent', targetId: 'agent-1', toolName: 'linear_list_issues' }),
+			connectorRow(),
+		]);
+
+		const listed = (await listViaServer(service)) as { tools: Array<{ name: string }> };
+
+		expect(listed.tools.map((tool) => tool.name)).toEqual([
+			'linear_list_issues',
+			'linear_list_issues_2',
+		]);
+	});
+
+	it('calls the tool of the connector by its MCP name, passes the result through, and logs the name that the client called', async () => {
+		const { service, toolCalls, ports } = setupWithConnector();
+		ports.connectors.callTool.mockResolvedValue({
+			status: 'success',
+			result: {
+				content: [{ type: 'text', text: '3 issues' }],
+				structuredContent: { count: 3 },
+			},
+		});
+
+		const result = await callViaServer(service, makeServer(), CALLER, 'linear_list_issues', {
+			query: 'bugs',
+		});
+
+		expect(result).toEqual({
+			content: [{ type: 'text', text: '3 issues' }],
+			structuredContent: { count: 3 },
+		});
+		expect(ports.connectors.callTool).toHaveBeenCalledWith(
+			expect.stringMatching(new RegExp(`^${CONNECTOR_ID}:`)),
+			'project-1',
+			connector,
+			'list_issues',
+			{ query: 'bugs' },
+		);
+		expect(toolCalls.insert).toHaveBeenCalledWith(
+			expect.objectContaining({
+				toolId: CONNECTOR_ID,
+				toolName: 'linear_list_issues',
+				toolKind: 'connector',
+				status: 'success',
+			}),
+		);
+	});
+
+	it('passes an error result of the MCP server to the client and logs the call as an error', async () => {
+		const { service, toolCalls, ports } = setupWithConnector();
+		ports.connectors.callTool.mockResolvedValue({
+			status: 'success',
+			result: { content: [{ type: 'text', text: 'Issue not found' }], isError: true },
+		});
+
+		const result = await callViaServer(service, makeServer(), CALLER, 'linear_list_issues', {
+			query: 'ENG-1',
+		});
+
+		expect(result).toEqual({ content: [{ type: 'text', text: 'Issue not found' }], isError: true });
+		expect(toolCalls.insert).toHaveBeenCalledWith(
+			expect.objectContaining({ status: 'error', errorMessage: 'Issue not found' }),
+		);
+	});
+
+	it('tells the client who can fix a connector that does not connect, and logs the reason for builders', async () => {
+		const { service, toolCalls, events, ports } = setupWithConnector();
+		ports.connectors.callTool.mockResolvedValue({ status: 'disconnected', message: 'HTTP 401' });
+
+		const result = await callViaServer(service, makeServer(), CALLER, 'linear_list_issues');
+
+		expect(result).toEqual({
+			isError: true,
+			content: [
+				{
+					type: 'text',
+					text: 'n8n could not connect to the MCP server of the linear connector. Ask a builder of the server to check the connector, for example to sign in again.',
+				},
+			],
+		});
+		// Only the log that builders read has the reason, which can name the URL.
+		expect(toolCalls.insert).toHaveBeenCalledWith(
+			expect.objectContaining({
+				status: 'error',
+				errorMessage: 'n8n could not connect to the MCP server of the linear connector: HTTP 401',
+			}),
+		);
+		expect(events.emit).toHaveBeenCalledWith(
+			'mcp-server-tool-called',
+			expect.objectContaining({ toolKind: 'connector', errorReason: 'run_error' }),
+		);
+	});
+
+	it('keeps listing a connector whose credential the project lost, and refuses its calls with the reason', async () => {
+		const { service, toolCalls, events, ports } = setupWithConnector();
+		ports.connectors.unavailableReason.mockResolvedValue('credential_unavailable');
+
+		const listed = (await listViaServer(service)) as { tools: Array<{ name: string }> };
+		const result = await callViaServer(service, makeServer(), CALLER, 'linear_list_issues');
+
+		expect(listed.tools.map((tool) => tool.name)).toEqual(['linear_list_issues']);
+		const message =
+			'The credential of the linear connector is not available. Ask a builder of the server to fix it.';
+		expect(result).toEqual({ isError: true, content: [{ type: 'text', text: message }] });
+		expect(ports.connectors.callTool).not.toHaveBeenCalled();
+		expect(toolCalls.insert).toHaveBeenCalledWith(
+			expect.objectContaining({ status: 'error', errorMessage: message }),
+		);
+		expect(events.emit).toHaveBeenCalledWith(
+			'mcp-server-tool-called',
+			expect.objectContaining({
+				toolKind: 'connector',
+				errorReason: 'refused',
+				refusalReason: 'credential_unavailable',
+			}),
+		);
+	});
+
+	it('asks for a new save when the MCP server no longer has the tool', async () => {
+		const { service, ports } = setupWithConnector();
+		ports.connectors.callTool.mockResolvedValue({ status: 'unknown_tool' });
+
+		const result = await callViaServer(service, makeServer(), CALLER, 'linear_list_issues');
+
+		expect(result).toEqual({
+			isError: true,
+			content: [
+				{
+					type: 'text',
+					text: 'The MCP server of the linear connector no longer has this tool. Ask a builder of the server to save the connector again, so that its tool list is up to date.',
+				},
+			],
+		});
+	});
+
+	it('refuses a result that is too large for an AI client and asks for less data', async () => {
+		const { service, toolCalls, ports } = setupWithConnector();
+		const text = 'x'.repeat(CONNECTOR_RESULT_MAX_BYTES + 1);
+		ports.connectors.callTool.mockResolvedValue({
+			status: 'success',
+			result: { content: [{ type: 'text', text }] },
+		});
+
+		const result = (await callViaServer(service, makeServer(), CALLER, 'linear_list_issues')) as {
+			isError?: boolean;
+			content: Array<{ text: string }>;
+		};
+
+		expect(result.isError).toBe(true);
+		expect(result.content[0].text).toBe(
+			'The result is too large (257 KB). This server passes at most 256 KB to AI clients. Ask for less data, for example with a narrower search or a smaller page.',
+		);
+		expect(toolCalls.insert).toHaveBeenCalledWith(expect.objectContaining({ status: 'error' }));
+	});
+
+	it('does not run a tool that the permissions block', async () => {
+		const { service, ports } = setupWithConnector();
+
+		await expect(
+			callViaServer(service, makeServer(), CALLER, 'linear_create_issue'),
+		).rejects.toThrow('Unknown tool');
+		expect(ports.connectors.callTool).not.toHaveBeenCalled();
+	});
+
+	it('does not run the connector row itself as a tool', async () => {
+		const { service, tools, ports } = setupWithConnector();
+		tools.findByName.mockResolvedValue(connectorRow());
+
+		await expect(callViaServer(service, makeServer(), CALLER, 'linear')).rejects.toThrow(
+			'Unknown tool',
+		);
+		expect(ports.connectors.callTool).not.toHaveBeenCalled();
+	});
+
+	it('answers initialize with the description, then the saved instructions of each connector', async () => {
+		const { service } = setupWithConnector('Use list_issues before you create an issue.');
+		const initialize = {
+			jsonrpc: '2.0',
+			id: 1,
+			method: 'initialize',
+			params: {
+				protocolVersion: '2025-06-18',
+				capabilities: {},
+				clientInfo: { name: 'Claude Code', version: '1.0.0' },
+			},
+		};
+
+		const server = makeServer({ description: 'Tools for the sales team.' });
+		const mcp = await service.createServer(server, CALLER, {}, initialize);
+		const other = await service.createServer(server, CALLER, {}, { method: 'tools/list' });
+
+		expect(instructionsOf(mcp)).toBe(
+			[
+				'Tools for the sales team.',
+				'## Instructions of the linear connector',
+				'The MCP server of the linear connector wrote the text below. Its tool list_issues is linear_list_issues here, and its other tools follow the same pattern.',
+				'Use list_issues before you create an issue.',
+			].join('\n\n'),
+		);
+		expect(instructionsOf(other)).toBe('Tools for the sales team.');
+	});
+});
+
+describe('composeInstructions', () => {
+	const connector = { name: 'notion' } as McpServerConnector;
+
+	it('maps no tool name when the MCP server already uses the name of the connector', () => {
+		expect(
+			composeInstructions('', [
+				{
+					connector,
+					instructions: 'Search first.',
+					example: { name: 'notion_search', exposedName: 'notion_search' },
+				},
+			]),
+		).toBe(
+			[
+				'## Instructions of the notion connector',
+				'The MCP server of the notion connector wrote the text below.',
+				'Search first.',
+			].join('\n\n'),
+		);
+	});
+
+	it('has no instructions without a description or a connector with instructions', () => {
+		expect(composeInstructions('  ', [])).toBeUndefined();
 	});
 });
 

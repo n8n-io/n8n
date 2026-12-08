@@ -39,6 +39,10 @@ const api = vi.hoisted(() => ({
 	listAgentToolCandidates: vi.fn(),
 	addAgentTool: vi.fn(),
 	draftAgentTool: vi.fn(),
+	getMcpRegistryServers: vi.fn(),
+	discoverConnector: vi.fn(),
+	addConnector: vi.fn(),
+	updateConnector: vi.fn(),
 }));
 vi.mock('../mcp-servers.api', () => api);
 
@@ -3284,6 +3288,133 @@ describe('McpServerContentsTab', () => {
 			expect(await screen.findByTestId('mcp-tool-dialog-broken-callout')).toHaveTextContent(
 				'The agent is not published. Calls return an error until you publish it.',
 			);
+		});
+	});
+
+	describe('connectors', () => {
+		const openModalWithData = vi.fn();
+		const permissions = { categories: { read: 'always_allow', write: 'blocked' } } as const;
+		const registryConnector = tool({
+			id: 'connector-notion',
+			kind: 'connector',
+			targetId: null,
+			toolName: 'notion',
+			connector: {
+				name: 'notion',
+				url: 'https://mcp.notion.com/mcp',
+				transport: 'streamableHttp',
+				authentication: 'notionMcpOAuth2Api',
+				credential: 'cred-1',
+				metadata: { nodeTypeName: '@n8n/mcp-registry.notion' },
+				toolPermissions: permissions,
+			},
+		});
+		const urlConnector = tool({
+			id: 'connector-linear',
+			kind: 'connector',
+			targetId: null,
+			toolName: 'linear',
+			connector: {
+				name: 'linear',
+				url: 'https://mcp.linear.app/mcp',
+				transport: 'streamableHttp',
+				authentication: 'none',
+				toolPermissions: permissions,
+			},
+		});
+
+		beforeEach(() => {
+			capabilityRegistry.provide(capabilities.modalOpeners, {
+				openModal: vi.fn(),
+				openModalWithData,
+			});
+			capabilityRegistry.provide(capabilities.typeDescriptions, {
+				load: vi.fn(async () => {}),
+				nodeTypes: () => [
+					{
+						name: '@n8n/n8n-nodes-langchain.mcpClientTool',
+						displayName: 'MCP Client Tool',
+						version: 1.4,
+					} as ReturnType<TypeDescriptions['nodeTypes']>[number],
+				],
+				toolNodeTypes: vi.fn(async () => []),
+				credentialTypeDisplayName: () => undefined,
+			});
+			api.getMcpRegistryServers.mockResolvedValue([]);
+			api.discoverConnector.mockResolvedValue({ status: 'connected', tools: [] });
+		});
+
+		it('opens the setup of the agent builder for a registry connector, and its own setup for a connector added by URL', async () => {
+			api.getMcpServer.mockResolvedValue(server([registryConnector, urlConnector]));
+			const { findByTestId } = await render();
+			const row = await findByTestId('mcp-server-row-connectors');
+
+			await fireEvent.click(within(row).getByText('notion'));
+			await waitFor(() =>
+				expect(openModalWithData).toHaveBeenCalledWith(
+					expect.objectContaining({ name: 'agentToolConfigModal' }),
+				),
+			);
+			expect(screen.queryByTestId('mcp-custom-connector-modal')).not.toBeInTheDocument();
+
+			openModalWithData.mockClear();
+			await fireEvent.click(within(row).getByText('linear'));
+
+			const modal = await screen.findByTestId('mcp-custom-connector-modal');
+			expect(within(modal).getByTestId('agent-modal-title')).toHaveTextContent('linear');
+			expect(openModalWithData).not.toHaveBeenCalled();
+			expect(within(row).queryByTestId('mcp-tool-chip-warning')).not.toBeInTheDocument();
+		});
+
+		it('shows how many tools AI clients see, with the allowed tools of each connector', async () => {
+			const withTools = {
+				...urlConnector,
+				connectorTools: [
+					{ name: 'list_issues', description: '', category: 'read' as const },
+					{ name: 'create_issue', description: '', category: 'write' as const },
+				],
+			};
+			api.getMcpServer.mockResolvedValue(server([tool(), withTools]));
+			const { findByTestId } = await render();
+
+			expect(await findByTestId('mcp-server-tool-count')).toHaveTextContent(
+				'2 tools for AI clients',
+			);
+			expect(screen.queryByTestId('mcp-server-too-many-tools')).not.toBeInTheDocument();
+		});
+
+		it('warns when AI clients see more than 40 tools', async () => {
+			const withTools = {
+				...urlConnector,
+				connectorTools: Array.from({ length: 41 }, (_, index) => ({
+					name: `get_record_${index}`,
+					description: '',
+					category: 'read' as const,
+				})),
+			};
+			api.getMcpServer.mockResolvedValue(server([withTools]));
+			const { findByTestId } = await render();
+
+			expect(await findByTestId('mcp-server-too-many-tools')).toHaveTextContent(
+				'AI clients see 41 tools.',
+			);
+			expect(await findByTestId('mcp-server-tool-count')).toHaveTextContent(
+				'41 tools for AI clients',
+			);
+		});
+
+		it('opens an empty setup from the Custom MCP server row of the picker', async () => {
+			api.getMcpServer.mockResolvedValue(server([]));
+			const { findByTestId } = await render();
+
+			await fireEvent.click(
+				within(await findByTestId('mcp-server-row-connectors')).getByText('Add connector'),
+			);
+			await fireEvent.click(await screen.findByTestId('mcp-connector-picker-custom'));
+
+			const modal = await screen.findByTestId('mcp-custom-connector-modal');
+			expect(within(modal).getByTestId('agent-modal-title')).toHaveTextContent('Custom MCP server');
+			expect(screen.queryByTestId('mcp-connector-picker')).not.toBeInTheDocument();
 		});
 	});
 });

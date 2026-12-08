@@ -17,6 +17,7 @@ export class McpServersModule implements ModuleInterface {
 		const { WorkflowToolPort } = await import('./ports/workflow-tool.port.js');
 		const { AgentToolPort } = await import('./ports/agent-tool.port.js');
 		const { NodeToolPort } = await import('./ports/node-tool.port.js');
+		const { ConnectorToolPort } = await import('./ports/connector-tool.port.js');
 		const { TextDraftPort } = await import('./ports/text-draft.port.js');
 		const { OAuthClientNamePort } = await import('./ports/oauth-client-name.port.js');
 		const { OAuthClientUsagePort } = await import('./ports/oauth-client-usage.port.js');
@@ -26,6 +27,7 @@ export class McpServersModule implements ModuleInterface {
 		Container.set(WorkflowToolPort, adapters.workflows);
 		Container.set(AgentToolPort, adapters.agents);
 		Container.set(NodeToolPort, adapters.nodes);
+		Container.set(ConnectorToolPort, adapters.connectors);
 		Container.set(TextDraftPort, adapters.textDrafts);
 		Container.set(OAuthClientNamePort, adapters.clients);
 		Container.set(OAuthClientUsagePort, adapters.clientUsage);

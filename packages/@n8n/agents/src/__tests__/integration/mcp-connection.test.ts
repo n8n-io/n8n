@@ -11,6 +11,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 
 import { startSseServer, type TestServer } from './mcp-server-helpers';
 import { McpConnection } from '../../runtime/mcp/mcp-connection';
+import { McpClient } from '../../sdk/mcp-client';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -240,5 +241,37 @@ describe('McpConnection.disconnect() — idempotency', () => {
 		await Promise.all([conn.disconnect(), conn.disconnect()]);
 
 		expect(clientClose).toHaveBeenCalledTimes(1);
+	});
+});
+
+// ---------------------------------------------------------------------------
+// Server instructions
+// ---------------------------------------------------------------------------
+
+describe('McpClient.getServerInstructions()', () => {
+	let server: TestServer;
+	let plain: TestServer;
+
+	beforeAll(async () => {
+		server = await startSseServer({ instructions: 'Search before you create a page.' });
+		plain = await startSseServer();
+	});
+
+	afterAll(async () => {
+		await server.close();
+		await plain.close();
+	});
+
+	it('returns the instructions of each connected server that sent them', async () => {
+		const client = new McpClient([
+			{ name: 'docs', url: server.url },
+			{ name: 'tools', url: plain.url },
+		]);
+		expect(client.getServerInstructions()).toEqual({});
+
+		await client.listTools();
+
+		expect(client.getServerInstructions()).toEqual({ docs: 'Search before you create a page.' });
+		await client.close();
 	});
 });

@@ -10,6 +10,7 @@ import { Service } from '@n8n/di';
 
 import type { McpServer } from '../database/entities/mcp-server.entity';
 import { McpServerRepository } from '../database/repositories/mcp-server.repository';
+import { McpServerConnectorsService } from './mcp-server-connectors.service';
 import { McpServerToolsService } from './mcp-server-tools.service';
 import { McpServerProtectedResource } from './mcp-server-protected-resource.service';
 
@@ -25,6 +26,7 @@ export class McpServerShareService {
 		private readonly tools: McpServerToolsService,
 		private readonly users: UserRepository,
 		private readonly events: EventService,
+		private readonly connectorTools: McpServerConnectorsService,
 	) {}
 
 	/** `null` for an unknown server, and for every server when the flag is off. */
@@ -66,15 +68,28 @@ export class McpServerShareService {
 		if (!share || !(await this.resources.canConnect(server, user))) return share;
 
 		// A broken tool fails on each call, so the page does not offer it.
-		const tools = await this.tools.listTools(server.projectId, server.id);
+		const [tools, connectorTools] = await Promise.all([
+			this.tools.listTools(server.projectId, server.id),
+			this.connectorTools.exposedToolsOfServer(server),
+		]);
 		return {
 			...share,
 			canConnect: true,
 			description: server.description,
-			// Skills are not tools. Clients read them as resources.
-			tools: tools
-				.filter((tool) => tool.kind !== 'skill' && tool.brokenReason === null)
-				.map(({ toolName, description }) => ({ toolName, description })),
+			// Skills are not tools. Clients read them as resources. A connector row only names its
+			// connector: the page lists the tools of the connector, under the names that clients see.
+			tools: [
+				...tools
+					.filter(
+						(tool) =>
+							tool.kind !== 'skill' && tool.kind !== 'connector' && tool.brokenReason === null,
+					)
+					.map(({ toolName, description }) => ({ toolName, description })),
+				...connectorTools.map(({ exposedName, description }) => ({
+					toolName: exposedName,
+					description,
+				})),
+			],
 		};
 	}
 

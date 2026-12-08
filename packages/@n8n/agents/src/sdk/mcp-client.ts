@@ -221,6 +221,19 @@ export class McpClient {
 		return this.connectionFailures;
 	}
 
+	/**
+	 * The instructions that each server sent when it connected, by server name. A server
+	 * that sent none, or that is not connected, is not in the result.
+	 */
+	getServerInstructions(): Record<string, string> {
+		const instructions: Record<string, string> = {};
+		for (const connection of this.connections) {
+			const text = connection.getInstructions();
+			if (text) instructions[connection.name] = text;
+		}
+		return instructions;
+	}
+
 	private async doListTools(): Promise<BuiltTool[]> {
 		const connectedConnections: McpConnection[] = [];
 

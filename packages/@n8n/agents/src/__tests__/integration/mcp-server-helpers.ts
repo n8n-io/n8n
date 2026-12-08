@@ -20,8 +20,8 @@ export interface TestServer {
 }
 
 /** Create an in-process MCP Server with three test tools: echo, add, and image. */
-export function createTestMcpServer(): McpServer {
-	const server = new McpServer({ name: 'test-mcp-server', version: '1.0.0' });
+export function createTestMcpServer(options: { instructions?: string } = {}): McpServer {
+	const server = new McpServer({ name: 'test-mcp-server', version: '1.0.0' }, options);
 	server.registerTool(
 		'echo',
 		{
@@ -59,7 +59,7 @@ export function createTestMcpServer(): McpServer {
 }
 
 /** Start an SSE MCP server on a random port. Returns the SSE endpoint URL and a close function. */
-export async function startSseServer(): Promise<TestServer> {
+export async function startSseServer(options: { instructions?: string } = {}): Promise<TestServer> {
 	// oxlint-disable-next-line typescript/no-deprecated -- Test the supported SSE compatibility path.
 	const transports = new Map<string, SSEServerTransport>();
 
@@ -69,7 +69,7 @@ export async function startSseServer(): Promise<TestServer> {
 				// Create a fresh McpServer per client connection — the Server class holds
 				// a single active transport reference and rejects a second connect() call
 				// if the first transport hasn't been fully torn down yet.
-				const mcpServer = createTestMcpServer();
+				const mcpServer = createTestMcpServer(options);
 				// oxlint-disable-next-line typescript/no-deprecated -- Test the supported SSE compatibility path.
 				const transport = new SSEServerTransport('/message', res);
 				transports.set(transport.sessionId, transport);

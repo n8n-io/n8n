@@ -4,6 +4,7 @@ import { mock } from 'vitest-mock-extended';
 
 import type { McpServer } from '../database/entities/mcp-server.entity';
 import type { McpServerRepository } from '../database/repositories/mcp-server.repository';
+import type { McpServerConnectorsService } from '../services/mcp-server-connectors.service';
 import type { McpServerProtectedResource } from '../services/mcp-server-protected-resource.service';
 import { McpServerShareService } from '../services/mcp-server-share.service';
 import type { McpServerToolsService } from '../services/mcp-server-tools.service';
@@ -15,7 +16,16 @@ describe('McpServerShareService.trackPublicClick', () => {
 		const tools = mock<McpServerToolsService>();
 		const users = mock<UserRepository>();
 		const events = mock<EventService>();
-		const service = new McpServerShareService(resources, servers, tools, users, events);
+		const connectorTools = mock<McpServerConnectorsService>();
+		connectorTools.exposedToolsOfServer.mockResolvedValue([]);
+		const service = new McpServerShareService(
+			resources,
+			servers,
+			tools,
+			users,
+			events,
+			connectorTools,
+		);
 		return { service, resources, events };
 	}
 

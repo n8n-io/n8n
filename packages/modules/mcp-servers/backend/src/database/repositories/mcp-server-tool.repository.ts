@@ -16,6 +16,7 @@ import type { QueryDeepPartialEntity } from '@n8n/typeorm/query-builder/QueryPar
 import { v7 as uuidv7 } from 'uuid';
 
 import { McpServerToolNameTakenError } from '../../errors/mcp-server-tool-name-taken.error';
+import type { ConnectorToolData } from '../../utils/mcp-server-connector';
 import { McpServerTool } from '../entities/mcp-server-tool.entity';
 import { McpServer } from '../entities/mcp-server.entity';
 
@@ -74,7 +75,10 @@ export type McpServerToolChanges = Partial<
 	Pick<McpServerTool, 'toolName' | 'description'> & {
 		draftSource: McpServerToolDraftSource;
 		/** The settings of the trigger inputs of a workflow tool, by input name. */
-		toolData: { inputs: Record<string, McpServerToolInputSettings> } | { node: McpServerNodeTool };
+		toolData:
+			| { inputs: Record<string, McpServerToolInputSettings> }
+			| { node: McpServerNodeTool }
+			| ConnectorToolData;
 	}
 >;
 
@@ -209,6 +213,21 @@ export class McpServerToolRepository {
 			serverId,
 			'node',
 			[{ targetId: null, ...tool, toolData: { node } }],
+			ctx,
+		);
+		return saved;
+	}
+
+	/** Appends a connector after the last position. Its name column holds the connector name. */
+	async addConnector(
+		serverId: string,
+		toolData: ConnectorToolData,
+		ctx: OperationContext = {},
+	): Promise<McpServerTool> {
+		const [saved] = await this.appendTools(
+			serverId,
+			'connector',
+			[{ targetId: null, toolName: toolData.connector.name, description: '', toolData }],
 			ctx,
 		);
 		return saved;

@@ -28,7 +28,7 @@ const toolId = z.string().describe('ID of the tool on the custom MCP server');
 const userId = z.string().describe('The person who did the action or made the call');
 const toolKind = z
 	.enum(mcpServerToolKindSchema.options)
-	.describe('Kind of item on the custom MCP server: workflow, node, agent, or skill');
+	.describe('Kind of item on the custom MCP server: workflow, node, agent, skill, or connector');
 const toolDraftSource = z
 	.enum(mcpServerToolDraftSourceSchema.options)
 	.describe('Origin of the tool text: ai, defaults, or edited');
@@ -164,7 +164,7 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 			tool_id: toolId,
 			tool_kind: toolKind,
 			fields: z
-				.array(z.enum(['tool_name', 'description', 'inputs']))
+				.array(z.enum(['tool_name', 'description', 'inputs', 'tool_permissions', 'connection']))
 				.min(1)
 				.describe('Tool fields changed in this save'),
 			draft_source: toolDraftSource.describe(

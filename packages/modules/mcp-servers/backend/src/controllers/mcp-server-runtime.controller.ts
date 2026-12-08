@@ -140,14 +140,19 @@ export class McpServerRuntimeController {
 			const rpc: RpcSignals = { unknownTool: false };
 			const handler = createMcpHandler(
 				async () =>
-					await this.runtime.createServer(server, caller, {
-						onUnknownTool: () => {
-							rpc.unknownTool = true;
+					await this.runtime.createServer(
+						server,
+						caller,
+						{
+							onUnknownTool: () => {
+								rpc.unknownTool = true;
+							},
+							onRpcErrorCode: (code) => {
+								rpc.errorCode ??= code;
+							},
 						},
-						onRpcErrorCode: (code) => {
-							rpc.errorCode ??= code;
-						},
-					}),
+						req.body,
+					),
 				{ legacy: 'stateless', onerror: (error) => this.logError(error) },
 			);
 			await toNodeHandler(handler)(req, res, req.body);

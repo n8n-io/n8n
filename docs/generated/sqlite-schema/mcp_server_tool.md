@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "mcp_server_tool" ("id" varchar PRIMARY KEY NOT NULL, "serverId" varchar NOT NULL, "kind" varchar(16) NOT NULL, "targetId" varchar(36), "toolName" varchar(64) NOT NULL, "description" text NOT NULL DEFAULT (''), "draftSource" varchar(16) NOT NULL DEFAULT ('defaults'), "toolData" text, "position" integer NOT NULL DEFAULT (0), "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), CONSTRAINT "CHK_mcp_server_tool_kind" CHECK ("kind" IN ('workflow', 'node', 'agent', 'skill')), CONSTRAINT "CHK_mcp_server_tool_draftSource" CHECK ("draftSource" IN ('ai', 'defaults', 'edited')), CONSTRAINT "FK_7b01d158967aa247f8d3b3b89dd" FOREIGN KEY ("serverId") REFERENCES "mcp_server" ("id") ON DELETE CASCADE)
+CREATE TABLE "mcp_server_tool" ("id" varchar PRIMARY KEY NOT NULL, "serverId" varchar NOT NULL, "kind" varchar(16) NOT NULL, "targetId" varchar(36), "toolName" varchar(64) NOT NULL, "description" text NOT NULL DEFAULT (''), "draftSource" varchar(16) NOT NULL DEFAULT ('defaults'), "toolData" text, "position" integer NOT NULL DEFAULT (0), "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), CONSTRAINT "CHK_mcp_server_tool_draftSource" CHECK (("draftSource" IN ('ai', 'defaults', 'edited'))), CONSTRAINT "CHK_mcp_server_tool_kind" CHECK ("kind" IN ('workflow', 'node', 'agent', 'skill', 'connector')), CONSTRAINT "FK_7b01d158967aa247f8d3b3b89dd" FOREIGN KEY ("serverId") REFERENCES "mcp_server" ("id") ON DELETE CASCADE ON UPDATE NO ACTION)
 ```
 
 </details>
@@ -31,8 +31,8 @@ CREATE TABLE "mcp_server_tool" ("id" varchar PRIMARY KEY NOT NULL, "serverId" va
 
 | Name | Type | Definition |
 | ---- | ---- | ---------- |
-| - | CHECK | CHECK ("kind" IN ('workflow', 'node', 'agent', 'skill')) |
-| - | CHECK | CHECK ("draftSource" IN ('ai', 'defaults', 'edited')) |
+| - | CHECK | CHECK (("draftSource" IN ('ai', 'defaults', 'edited'))) |
+| - | CHECK | CHECK ("kind" IN ('workflow', 'node', 'agent', 'skill', 'connector')) |
 | - (Foreign key ID: 0) | FOREIGN KEY | FOREIGN KEY (serverId) REFERENCES mcp_server (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE |
 | id | PRIMARY KEY | PRIMARY KEY (id) |
 | sqlite_autoindex_mcp_server_tool_1 | PRIMARY KEY | PRIMARY KEY (id) |

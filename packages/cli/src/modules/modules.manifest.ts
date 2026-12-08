@@ -33,6 +33,7 @@ export const packagedModules: PackagedModules = {
 		const { WorkflowToolAdapter } = await import('./mcp-servers/workflow-tool.adapter.js');
 		const { AgentToolAdapter } = await import('./mcp-servers/agent-tool.adapter.js');
 		const { NodeToolAdapter } = await import('./mcp-servers/node-tool.adapter.js');
+		const { ConnectorToolAdapter } = await import('./mcp-servers/connector-tool.adapter.js');
 		const { TextDraftAdapter } = await import('./mcp-servers/text-draft.adapter.js');
 		const { OAuthClientNameAdapter } = await import('./mcp-servers/oauth-client-name.adapter.js');
 		const { OAuthClientUsageAdapter } = await import('./mcp-servers/oauth-client-usage.adapter.js');
@@ -44,6 +45,7 @@ export const packagedModules: PackagedModules = {
 				workflows: Container.get(WorkflowToolAdapter),
 				agents: Container.get(AgentToolAdapter),
 				nodes: Container.get(NodeToolAdapter),
+				connectors: Container.get(ConnectorToolAdapter),
 				textDrafts: Container.get(TextDraftAdapter),
 				clients: Container.get(OAuthClientNameAdapter),
 				clientUsage: Container.get(OAuthClientUsageAdapter),

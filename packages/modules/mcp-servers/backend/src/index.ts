@@ -39,6 +39,16 @@ export {
 	type NodeToolRunOptions,
 	type NodeToolRunResult,
 } from './ports/node-tool.port';
+export {
+	ConnectorToolPort,
+	type ConnectorDiscovery,
+	type ConnectorTool,
+	type ConnectorToolCallResult,
+	type ConnectorToolCheck,
+	type ConnectorToolInputSchema,
+	type ConnectorToolRefusal,
+	type ConnectorToolResult,
+} from './ports/connector-tool.port';
 export { TextDraftPort, type TextDraftResult } from './ports/text-draft.port';
 export { OAuthClientNamePort } from './ports/oauth-client-name.port';
 export { OAuthClientUsagePort, type OAuthClientUse } from './ports/oauth-client-usage.port';

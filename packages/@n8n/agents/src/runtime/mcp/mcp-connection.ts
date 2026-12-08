@@ -308,6 +308,11 @@ export class McpConnection {
 		return this.config.name;
 	}
 
+	/** The instructions that the server sent when it connected. Undefined before it connects. */
+	getInstructions(): string | undefined {
+		return this.client?.getInstructions();
+	}
+
 	/**
 	 * Returns true when this server's config declares per-server approval requirements
 	 * without requiring a network connection.

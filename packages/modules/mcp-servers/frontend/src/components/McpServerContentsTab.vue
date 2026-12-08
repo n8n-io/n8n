@@ -12,7 +12,7 @@ import type {
 } from '@n8n/api-types';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import { useToast } from '@n8n/composables/useToast';
-import { N8nButton, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nCallout, N8nText } from '@n8n/design-system';
 import { N8nLoading } from '@n8n/design-system/legacy';
 import { AGENT_BUILDER_VIEW } from '@n8n/frontend-constants/agents';
 import { VIEWS } from '@n8n/frontend-constants/views';
@@ -34,12 +34,17 @@ import {
 	updateMcpServer,
 	updateTool,
 } from '../mcp-servers.api';
+import { useMcpServerConnectorSetup } from '../composables/useMcpServerConnectorSetup';
+import { MCP_SERVER_TOOL_COUNT_WARNING } from '../mcp-servers.constants';
 import { getMcpServerPermissions } from '../mcp-servers.permissions';
+import { exposedToolCount } from '../utils/connector-config';
 import { brokenReasonText } from '../utils/tool-broken-reason';
 import { CAPABILITY_ROW_ORDER, orderCapabilityRows, type CapabilityRowKind } from './capabilities';
 import McpAgentAddModal from './McpAgentAddModal.vue';
 import McpNodeToolModal from './McpNodeToolModal.vue';
 import McpServerChipRow from './McpServerChipRow.vue';
+import McpServerConnectorPicker from './McpServerConnectorPicker.vue';
+import McpServerCustomConnectorModal from './McpServerCustomConnectorModal.vue';
 import McpServerDescriptionPanel from './McpServerDescriptionPanel.vue';
 import McpServerPanel from './McpServerPanel.vue';
 import McpServerSkillDialog from './McpServerSkillDialog.vue';
@@ -153,6 +158,12 @@ const agentTools = computed(
 	() => server.value?.tools.filter((tool) => tool.kind === 'agent') ?? [],
 );
 const nodeTools = computed(() => server.value?.tools.filter((tool) => tool.kind === 'node') ?? []);
+const connectorTools = computed(
+	() => server.value?.tools.filter((tool) => tool.kind === 'connector') ?? [],
+);
+/** The tools that AI clients see, with the allowed tools of each connector. */
+const toolCount = computed(() => exposedToolCount(server.value?.tools ?? []));
+const tooManyTools = computed(() => toolCount.value > MCP_SERVER_TOOL_COUNT_WARNING);
 const visibleTools = computed(() => [
 	...nodeTools.value,
 	...workflowTools.value,
@@ -168,11 +179,49 @@ const selectedSkill = computed(
 const existingToolNames = computed(() => new Set(visibleTools.value.map((tool) => tool.toolName)));
 /** The backend serves no skill while skills are off, so the panel is hidden. */
 const skillsEnabled = computed(() => settingsStore.isSkillsEnabled);
+const connectorPickerOpen = ref(false);
+/** The connector to an MCP server that is not in the registry. `null` adds one. */
+const customConnectorTool = ref<McpServerToolResponse | null>(null);
+const customConnectorOpen = ref(false);
+/** A new connector cannot take the name of a tool or a connector of the server. */
+const takenToolNames = computed(
+	() =>
+		new Set(
+			server.value?.tools.filter((tool) => tool.kind !== 'skill').map((tool) => tool.toolName) ??
+				[],
+		),
+);
+function onConnectorAdded(tool: McpServerToolResponse) {
+	if (server.value) server.value.tools = [...server.value.tools, tool];
+	toast.showMessage({
+		type: 'success',
+		title: i18n.baseText('mcpServers.connectors.added'),
+		message: h('span', { class: style.toastToolName }, tool.toolName),
+	});
+}
+const connectorSetup = useMcpServerConnectorSetup({
+	projectId: () => props.projectId,
+	serverId: () => props.serverId,
+	takenNames: () => takenToolNames.value,
+	onAdded: onConnectorAdded,
+	onUpdated: (tool) => replaceTool(tool),
+	onRemoved: (tool) => {
+		if (server.value) server.value.tools = server.value.tools.filter(({ id }) => id !== tool.id);
+		toast.showMessage({
+			type: 'success',
+			title: i18n.baseText('mcpServers.tools.removed'),
+			message: h('span', { class: style.toastToolName }, tool.toolName),
+		});
+	},
+});
+const { registryServers: connectorServers, registryLoading: connectorServersLoading } =
+	connectorSetup;
 const orderedCapabilityRows = computed<CapabilityRowKind[]>(() =>
 	orderCapabilityRows(CAPABILITY_ROW_ORDER, {
 		tools: nodeTools.value.length,
 		workflows: workflowTools.value.length,
 		agents: agentTools.value.length,
+		connectors: connectorTools.value.length,
 	}),
 );
 const selectedTool = computed(
@@ -727,6 +776,49 @@ async function onSave(tool: McpServerToolResponse, changes: UpdateMcpServerToolD
 	}
 }
 
+async function openConnectorPicker() {
+	connectorPickerOpen.value = true;
+	if (connectorServers.value.length === 0) await connectorSetup.loadRegistry();
+}
+
+function openCustomConnector(tool: McpServerToolResponse | null) {
+	customConnectorTool.value = tool;
+	customConnectorOpen.value = true;
+}
+
+/** The setup of the connector, to change its tools or its account, or to remove it. */
+async function openConnector(tool: McpServerToolResponse) {
+	if (!canUpdate.value || !tool.connector) return;
+	// Only a connector from the MCP registry has a setup in the agent builder.
+	if (!tool.connector.metadata?.nodeTypeName) {
+		openCustomConnector(tool);
+		return;
+	}
+	if (connectorServers.value.length === 0) await connectorSetup.loadRegistry();
+	connectorSetup.edit(tool);
+}
+
+function onCustomConnectorSaved(saved: McpServerToolResponse) {
+	if (customConnectorTool.value) {
+		replaceTool(saved);
+		return;
+	}
+	onConnectorAdded(saved);
+}
+
+async function onRemoveCustomConnector() {
+	const tool = customConnectorTool.value;
+	if (!tool) return;
+	await onRemove(tool);
+	if (!server.value?.tools.some(({ id }) => id === tool.id)) customConnectorOpen.value = false;
+}
+
+/** A connector takes the tool text of its MCP server, so only a broken connection needs a warning. */
+function connectorWarningReasons(tool: McpServerToolResponse): string[] {
+	const broken = brokenReasonText(tool);
+	return broken ? [broken] : [];
+}
+
 async function onRemove(tool: McpServerToolResponse) {
 	if (removingToolId.value === tool.id) return;
 	removingToolId.value = tool.id;
@@ -794,6 +886,27 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 				:description="i18n.baseText('mcpServers.server.capabilities.hint')"
 				data-test-id="mcp-server-capabilities-panel"
 			>
+				<template #header-actions>
+					<N8nText
+						size="small"
+						:color="tooManyTools ? 'warning' : 'text-light'"
+						data-test-id="mcp-server-tool-count"
+					>
+						{{
+							i18n.baseText('mcpServers.server.capabilities.toolCount', {
+								adjustToNumber: toolCount,
+								interpolate: { count: String(toolCount) },
+							})
+						}}
+					</N8nText>
+				</template>
+				<N8nCallout v-if="tooManyTools" theme="warning" data-test-id="mcp-server-too-many-tools">
+					{{
+						i18n.baseText('mcpServers.server.capabilities.tooManyTools', {
+							interpolate: { count: String(toolCount) },
+						})
+					}}
+				</N8nCallout>
 				<div :class="$style.rows" data-test-id="mcp-server-capabilities-rows">
 					<template v-for="row in orderedCapabilityRows" :key="row">
 						<template v-if="row === 'tools'">
@@ -850,6 +963,27 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 							>
 								{{ i18n.baseText('mcpServers.tools.empty.workflows') }}
 							</N8nText>
+						</template>
+						<template v-else-if="row === 'connectors'">
+							<McpServerChipRow
+								v-if="connectorSetup.available && (connectorTools.length > 0 || canUpdate)"
+								:label="i18n.baseText('mcpServers.tools.section.connectors')"
+								:item-count="connectorTools.length"
+								:add-label="i18n.baseText('mcpServers.connectors.add')"
+								add-button-test-id="mcp-server-add-connector"
+								add-button-attr="mcp-server-add-connector"
+								:hide-add="!canUpdate"
+								data-test-id="mcp-server-row-connectors"
+								@add="openConnectorPicker"
+							>
+								<McpServerToolChip
+									v-for="tool in connectorTools"
+									:key="tool.id"
+									:tool="tool"
+									:warning-reasons="connectorWarningReasons(tool)"
+									@click="openConnector(tool)"
+								/>
+							</McpServerChipRow>
 						</template>
 						<template v-else-if="row === 'agents'">
 							<McpServerChipRow
@@ -965,6 +1099,24 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 				@retry-detail="selectedTool && loadToolDetail(selectedTool.id)"
 			/>
 
+			<McpServerConnectorPicker
+				v-model:open="connectorPickerOpen"
+				:servers="connectorServers"
+				:loading="connectorServersLoading"
+				@select="connectorSetup.add"
+				@create="openCustomConnector(null)"
+			/>
+			<McpServerCustomConnectorModal
+				v-model:open="customConnectorOpen"
+				:project-id="projectId"
+				:server-id="serverId"
+				:tool="customConnectorTool"
+				:taken-names="takenToolNames"
+				:can-update="canUpdate"
+				:removing="customConnectorTool ? removingToolId === customConnectorTool.id : false"
+				@saved="onCustomConnectorSaved"
+				@remove="onRemoveCustomConnector"
+			/>
 			<McpNodeToolModal
 				v-model:open="nodePickerOpen"
 				:project-id="projectId"

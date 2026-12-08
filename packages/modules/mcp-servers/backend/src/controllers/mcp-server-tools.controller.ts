@@ -1,13 +1,16 @@
 import {
 	AddMcpServerAgentToolDto,
+	AddMcpServerConnectorDto,
 	AddMcpServerNodeToolDto,
 	AddMcpServerSkillsDto,
 	AddMcpServerToolsDto,
+	DiscoverMcpServerConnectorDto,
 	DraftMcpServerAgentToolDto,
 	DraftMcpServerToolDto,
 	DraftMcpServerWorkflowToolDto,
 	MCP_SERVER_ACTION_SCOPES,
 	McpServerSkillCandidatesQueryDto,
+	UpdateMcpServerConnectorDto,
 	UpdateMcpServerNodeToolDto,
 	UpdateMcpServerToolDto,
 } from '@n8n/api-types';
@@ -141,6 +144,49 @@ export class McpServerToolsController {
 			req.params.serverId,
 			req.params.toolId,
 			dto.node,
+			{ userId: req.user.id, source: 'ui' },
+		);
+	}
+
+	@Post('/connectors')
+	@ProjectScope(MCP_SERVER_ACTION_SCOPES.addTools)
+	async addConnector(req: ToolsRequest, _res: unknown, @Body dto: AddMcpServerConnectorDto) {
+		await this.gate.assertEnabled();
+		return await this.toolsService.addConnectorTool(
+			req.user,
+			req.params.projectId,
+			req.params.serverId,
+			dto.connector,
+			{ userId: req.user.id, source: 'ui' },
+		);
+	}
+
+	@Post('/connectors/discover')
+	@ProjectScope(MCP_SERVER_ACTION_SCOPES.addTools)
+	async discoverConnector(
+		req: ToolsRequest,
+		_res: unknown,
+		@Body dto: DiscoverMcpServerConnectorDto,
+	) {
+		await this.gate.assertEnabled();
+		return await this.toolsService.discoverConnector(
+			req.user,
+			req.params.projectId,
+			req.params.serverId,
+			dto.connection,
+		);
+	}
+
+	@Put('/connectors/:toolId')
+	@ProjectScope(MCP_SERVER_ACTION_SCOPES.updateTool)
+	async updateConnector(req: ToolRequest, _res: unknown, @Body dto: UpdateMcpServerConnectorDto) {
+		await this.gate.assertEnabled();
+		return await this.toolsService.updateConnectorTool(
+			req.user,
+			req.params.projectId,
+			req.params.serverId,
+			req.params.toolId,
+			dto.connector,
 			{ userId: req.user.id, source: 'ui' },
 		);
 	}

@@ -17,3 +17,9 @@ export const MCP_SETTINGS_ROUTE = 'McpSettings';
 
 /** Per-user callout key for the dismissible built-in n8n MCP banner on the MCP list. */
 export const BUILT_IN_MCP_BANNER_CALLOUT = 'mcpServersBuiltInBanner';
+
+/**
+ * Above this many tools, the Build tab warns: models pick the wrong tool more often in a long
+ * list, and some AI clients load only part of it.
+ */
+export const MCP_SERVER_TOOL_COUNT_WARNING = 40;
