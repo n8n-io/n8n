@@ -1,0 +1,20 @@
+packages/cli/package.json
+  h_8a472ace01776f 313-315
+packages/cli/src/modules/agents/simulation/__tests__/packaged-ai-gym-missing-package.test.ts
+  h_8a472ace01776f 1-59
+pnpm-lock.yaml
+  h_8a472ace01776f 5850-5853,33426
+scripts/build-n8n.mjs
+  h_8a472ace01776f 252-255,258-278,286-289,291,297,308-317
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d0d7784e1c3ffd4b70adef666531b716be2e9d15",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
