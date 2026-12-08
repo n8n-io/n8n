@@ -1,9 +1,11 @@
 import type { ExecutionLimitPeriodUnit, ExecutionLimitSettings } from '@n8n/api-types';
 
 import type { PolicyAssignmentRow } from './execution-limit-assignment.repository';
+import type { ExecutionLimitPolicyScope } from './execution-limit-policy-scope-assignment.entity';
 import type {
 	ExecutionLimitChange,
 	ExecutionLimits,
+	PolicyValues,
 	ProjectLimits,
 	SharedPolicyInput,
 } from './execution-limits.types';
@@ -32,11 +34,16 @@ export function isAboveInstanceLimit(
 	);
 }
 
+/** The audit keeps no row for a column that has the same value before and after. */
+function onlyChanged(changes: ExecutionLimitChange[]): ExecutionLimitChange[] {
+	return changes.filter(({ oldValue, newValue }) => oldValue !== newValue);
+}
+
 export function diffLimitSettings(
 	before: ExecutionLimitSettings,
 	after: ExecutionLimitSettings,
 ): ExecutionLimitChange[] {
-	const changes: ExecutionLimitChange[] = [
+	return onlyChanged([
 		{
 			entity: 'settings',
 			projectId: null,
@@ -53,9 +60,129 @@ export function diffLimitSettings(
 			oldValue: before.instanceMaxExecutions,
 			newValue: after.instanceMaxExecutions,
 		},
-	];
+	]);
+}
 
-	return changes.filter(({ oldValue, newValue }) => oldValue !== newValue);
+/** A `null` policy does not exist: the policy is new or deleted. */
+export function diffPolicy(
+	policyId: string,
+	before: PolicyValues | null,
+	after: PolicyValues | null,
+): ExecutionLimitChange[] {
+	return onlyChanged([
+		{
+			entity: 'execution_limit_policy',
+			projectId: null,
+			policyId,
+			field: 'name',
+			oldValue: before?.name ?? null,
+			newValue: after?.name ?? null,
+		},
+		{
+			entity: 'execution_limit_policy',
+			projectId: null,
+			policyId,
+			field: 'periodUnit',
+			oldValue: before?.periodUnit ?? null,
+			newValue: after?.periodUnit ?? null,
+		},
+		{
+			entity: 'execution_limit_policy',
+			projectId: null,
+			policyId,
+			field: 'maxExecutions',
+			oldValue: before?.maxExecutions ?? null,
+			newValue: after?.maxExecutions ?? null,
+		},
+	]);
+}
+
+function policyValuesById(rows: PolicyAssignmentRow[]): Map<string, PolicyValues> {
+	return new Map(
+		rows.map(({ policyId, name, periodUnit, maxExecutions }) => [
+			policyId,
+			{ name, periodUnit, maxExecutions },
+		]),
+	);
+}
+
+function projectAssignmentChange(
+	{ projectId, policyId }: PolicyAssignmentRow,
+	oldValue: string | null,
+	newValue: string | null,
+): ExecutionLimitChange {
+	return {
+		entity: 'execution_limit_policy_assignment',
+		projectId,
+		policyId,
+		field: 'policyId',
+		oldValue,
+		newValue,
+	};
+}
+
+/**
+ * The rows for a write that changes the policies of projects: the removed policies, the columns
+ * of the project-specific policies that go away or change, then the added policies. A named
+ * policy has no column rows here, because only a policy write changes it.
+ */
+export function diffProjectAssignments(
+	before: PolicyAssignmentRow[],
+	after: PolicyAssignmentRow[],
+): ExecutionLimitChange[] {
+	const pairOf = ({ projectId, policyId }: PolicyAssignmentRow) => `${projectId}/${policyId}`;
+	const beforePairs = new Set(before.map(pairOf));
+	const afterPairs = new Set(after.map(pairOf));
+	const beforePolicies = policyValuesById(before);
+	const afterPolicies = policyValuesById(after);
+
+	return [
+		...before
+			.filter((row) => !afterPairs.has(pairOf(row)))
+			.map((row) => projectAssignmentChange(row, row.policyId, null)),
+		...[...beforePolicies]
+			.filter(([id, { name }]) => name === null && !afterPolicies.has(id))
+			.flatMap(([id, values]) => diffPolicy(id, values, null)),
+		...[...afterPolicies]
+			.filter(([, { name }]) => name === null)
+			.flatMap(([id, values]) => diffPolicy(id, beforePolicies.get(id) ?? null, values)),
+		...after
+			.filter((row) => !beforePairs.has(pairOf(row)))
+			.map((row) => projectAssignmentChange(row, null, row.policyId)),
+	];
+}
+
+/** The scope holds one policy, so a new policy is a removal of the old one and an addition. */
+export function diffScopeAssignment(
+	scope: ExecutionLimitPolicyScope,
+	before: string | null,
+	after: string | null,
+): ExecutionLimitChange[] {
+	if (before === after) return [];
+
+	const changes: ExecutionLimitChange[] = [];
+	if (before !== null) {
+		changes.push({
+			entity: 'execution_limit_policy_scope_assignment',
+			projectId: null,
+			policyId: before,
+			field: 'scope',
+			oldValue: scope,
+			newValue: null,
+		});
+	}
+	if (after !== null) {
+		changes.push({
+			entity: 'execution_limit_policy_scope_assignment',
+			projectId: null,
+			policyId: after,
+			field: 'scope',
+			oldValue: null,
+			newValue: scope,
+		});
+	}
+
+	return changes;
 }
 
 /** True when the name, the period and the maximum stay the same. */

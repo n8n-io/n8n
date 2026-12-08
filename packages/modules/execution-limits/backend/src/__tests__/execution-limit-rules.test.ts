@@ -1,8 +1,12 @@
 import type { ExecutionLimitPeriodUnit } from '@n8n/api-types';
 
+import type { ExecutionLimitPolicyScope } from '../execution-limit-policy-scope-assignment.entity';
 import type { ExecutionLimitChange } from '../execution-limits.types';
 import {
 	diffLimitSettings,
+	diffPolicy,
+	diffProjectAssignments,
+	diffScopeAssignment,
 	instanceLimitsFrom,
 	isAboveInstanceLimit,
 	isSamePolicy,
@@ -89,6 +93,199 @@ describe('diffLimitSettings', () => {
 		};
 
 		expect(change.entity).toBe('execution_limit_policy');
+	});
+});
+
+const policyChange = (
+	policyId: string,
+	field: 'name' | 'periodUnit' | 'maxExecutions',
+	oldValue: string | number | null,
+	newValue: string | number | null,
+) => ({
+	entity: 'execution_limit_policy',
+	projectId: null,
+	policyId,
+	field,
+	oldValue,
+	newValue,
+});
+
+const assignmentChange = (
+	projectId: string,
+	policyId: string,
+	oldValue: string | null,
+	newValue: string | null,
+) => ({
+	entity: 'execution_limit_policy_assignment',
+	projectId,
+	policyId,
+	field: 'policyId',
+	oldValue,
+	newValue,
+});
+
+describe('diffPolicy', () => {
+	const free = { name: 'Free', periodUnit: 'month' as const, maxExecutions: 10 as number | null };
+
+	it('returns a row for the name, the period and the maximum of a new policy', () => {
+		expect(diffPolicy('p1', null, free)).toEqual([
+			policyChange('p1', 'name', null, 'Free'),
+			policyChange('p1', 'periodUnit', null, 'month'),
+			policyChange('p1', 'maxExecutions', null, 10),
+		]);
+	});
+
+	it('returns no row for the maximum of a new policy that has none', () => {
+		expect(diffPolicy('p1', null, { ...free, maxExecutions: null })).toEqual([
+			policyChange('p1', 'name', null, 'Free'),
+			policyChange('p1', 'periodUnit', null, 'month'),
+		]);
+	});
+
+	it('returns no row for the name of a new policy that has none', () => {
+		expect(diffPolicy('p1', null, { ...free, name: null })).toEqual([
+			policyChange('p1', 'periodUnit', null, 'month'),
+			policyChange('p1', 'maxExecutions', null, 10),
+		]);
+	});
+
+	it('returns one row for the one column that changed', () => {
+		expect(diffPolicy('p1', free, { ...free, maxExecutions: 20 })).toEqual([
+			policyChange('p1', 'maxExecutions', 10, 20),
+		]);
+	});
+
+	it('returns a row for a maximum that is removed', () => {
+		expect(diffPolicy('p1', free, { ...free, maxExecutions: null })).toEqual([
+			policyChange('p1', 'maxExecutions', 10, null),
+		]);
+	});
+
+	it('returns nothing when no column changed', () => {
+		expect(diffPolicy('p1', free, { ...free })).toEqual([]);
+	});
+
+	it('returns a row for each column of a deleted policy, with no new value', () => {
+		expect(diffPolicy('p1', free, null)).toEqual([
+			policyChange('p1', 'name', 'Free', null),
+			policyChange('p1', 'periodUnit', 'month', null),
+			policyChange('p1', 'maxExecutions', 10, null),
+		]);
+	});
+});
+
+describe('diffProjectAssignments', () => {
+	const row = (
+		projectId: string,
+		policyId: string,
+		name: string | null,
+		periodUnit: ExecutionLimitPeriodUnit = 'month',
+		maxExecutions: number | null = 10,
+	): PolicyAssignmentRow => ({ projectId, policyId, name, periodUnit, maxExecutions });
+	const shared = (projectId: string, policyId: string) => row(projectId, policyId, policyId);
+	const own = (
+		projectId: string,
+		policyId: string,
+		periodUnit: ExecutionLimitPeriodUnit = 'week',
+		maxExecutions: number | null = 5,
+	) => row(projectId, policyId, null, periodUnit, maxExecutions);
+
+	it('returns an added row for a project that gets its first policy', () => {
+		expect(diffProjectAssignments([], [shared('proj', 'A')])).toEqual([
+			assignmentChange('proj', 'A', null, 'A'),
+		]);
+	});
+
+	it('returns the removed policy, then the added policy', () => {
+		expect(diffProjectAssignments([shared('proj', 'A')], [shared('proj', 'B')])).toEqual([
+			assignmentChange('proj', 'A', 'A', null),
+			assignmentChange('proj', 'B', null, 'B'),
+		]);
+	});
+
+	it('returns the columns of the own limits that go away, between the removal and the addition', () => {
+		expect(diffProjectAssignments([own('proj', 'X')], [shared('proj', 'A')])).toEqual([
+			assignmentChange('proj', 'X', 'X', null),
+			policyChange('X', 'periodUnit', 'week', null),
+			policyChange('X', 'maxExecutions', 5, null),
+			assignmentChange('proj', 'A', null, 'A'),
+		]);
+	});
+
+	it('returns the columns of new own limits, between the removal and the addition', () => {
+		expect(diffProjectAssignments([shared('proj', 'A')], [own('proj', 'X')])).toEqual([
+			assignmentChange('proj', 'A', 'A', null),
+			policyChange('X', 'periodUnit', null, 'week'),
+			policyChange('X', 'maxExecutions', null, 5),
+			assignmentChange('proj', 'X', null, 'X'),
+		]);
+	});
+
+	it('returns only the changed columns of own limits that change in place', () => {
+		expect(diffProjectAssignments([own('proj', 'X')], [own('proj', 'X', 'week', 10)])).toEqual([
+			policyChange('X', 'maxExecutions', 5, 10),
+		]);
+	});
+
+	it('returns a removed row for each project that loses the policy', () => {
+		const before = [shared('p1', 'A'), shared('p2', 'A'), shared('p3', 'B')];
+		const after = [shared('p3', 'B')];
+
+		expect(diffProjectAssignments(before, after)).toEqual([
+			assignmentChange('p1', 'A', 'A', null),
+			assignmentChange('p2', 'A', 'A', null),
+		]);
+	});
+
+	it('returns nothing for two equal lists', () => {
+		const rows = [shared('p1', 'A'), own('p2', 'X')];
+
+		expect(diffProjectAssignments(rows, [...rows])).toEqual([]);
+	});
+
+	it('returns nothing for two empty lists', () => {
+		expect(diffProjectAssignments([], [])).toEqual([]);
+	});
+});
+
+describe('diffScopeAssignment', () => {
+	const scopeChange = (
+		policyId: string,
+		oldValue: ExecutionLimitPolicyScope | null,
+		newValue: ExecutionLimitPolicyScope | null,
+	) => ({
+		entity: 'execution_limit_policy_scope_assignment',
+		projectId: null,
+		policyId,
+		field: 'scope',
+		oldValue,
+		newValue,
+	});
+
+	it('returns an added row for a scope that gets a policy', () => {
+		expect(diffScopeAssignment('newProjects', null, 'A')).toEqual([
+			scopeChange('A', null, 'newProjects'),
+		]);
+	});
+
+	it('returns the removed policy, then the added policy', () => {
+		expect(diffScopeAssignment('newProjects', 'A', 'B')).toEqual([
+			scopeChange('A', 'newProjects', null),
+			scopeChange('B', null, 'newProjects'),
+		]);
+	});
+
+	it('returns a removed row for a scope that loses its policy', () => {
+		expect(diffScopeAssignment('newProjects', 'A', null)).toEqual([
+			scopeChange('A', 'newProjects', null),
+		]);
+	});
+
+	it.each([
+		['the same policy', 'A', 'A'],
+		['no policy', null, null],
+	])('returns nothing for %s before and after', (_, before, after) => {
+		expect(diffScopeAssignment('newProjects', before, after)).toEqual([]);
 	});
 });
 
