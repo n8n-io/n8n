@@ -34,6 +34,22 @@
 		{
 			"path": "packages/frontend/editor-ui/src/features/ai/chatHub/components/CanvasChatOverlay.vue",
 			"reason": "WorkflowLayout.vue renders the overlays only when isCanvasOnly is false"
+		},
+		{
+			"path": "packages/frontend/editor-ui/src/app/components/app/AppChatPanel.vue",
+			"reason": "Opens the AI Assistant. The canvas-only translations do not cover the AI Assistant"
+		},
+		{
+			"path": "packages/frontend/editor-ui/src/features/ai/assistant/**/*",
+			"reason": "The AI Assistant. The canvas-only translations do not cover it"
+		},
+		{
+			"path": "packages/frontend/editor-ui/src/features/ndv/agents/**/*",
+			"reason": "The n8n Agents settings in the node details view. The canvas-only translations do not cover n8n Agents"
+		},
+		{
+			"path": "packages/frontend/editor-ui/src/features/agents/**/*",
+			"reason": "n8n Agents. The canvas-only translations do not cover them"
 		}
 	]
 }

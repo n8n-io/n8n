@@ -4,6 +4,7 @@ import { relative, resolve } from 'node:path';
 import {
 	findImports,
 	findPackages,
+	listMatchingPaths,
 	matchesPattern,
 	resolveImport,
 	toPosix,
@@ -17,7 +18,7 @@ import { readSourceFile } from './read-source.mjs';
  *
  * 1. Start with the files in `config.entries`, such as the canvas and the error pages.
  * 2. Read each file. Then read the files that it imports, and so on.
- * 3. Do not read the files in `config.skip`: canvas-only mode hides them. For the files in
+ * 3. Do not read the files in `config.skip`, such as the parts that canvas-only mode hides. For the files in
  *    `config.doNotFollowImports`, read the file but not the files that it imports.
  * 4. When a file opens a modal with `openModal(KEY)`, read the files of that modal too.
  * 5. Keep each key of `en.json` that a text in quotes in these files names.
@@ -51,12 +52,20 @@ function readFilesForCanvasOnly(root, config, warnings) {
 	const modals = readModalList(root, config.modals, packages);
 	const findConstantsWithValue = createConstantLookup(packages);
 
+	// A skip entry is a file, or a pattern such as `src/features/agents/**/*` for a folder
 	const skipped = new Set();
+	const skippedPatterns = [];
 	for (const { path } of config.skip ?? []) {
-		const file = resolve(root, path);
-		if (existsSync(file)) skipped.add(file);
-		else warnings.add(file, 0, 'skip path does not exist');
+		const exists = path.includes('*')
+			? listMatchingPaths(root, path).length > 0
+			: existsSync(resolve(root, path));
+		if (!exists) warnings.add(resolve(root, path), 0, 'skip path does not exist');
+		else if (path.includes('*')) skippedPatterns.push(path);
+		else skipped.add(resolve(root, path));
 	}
+	const isSkipped = (file) =>
+		skipped.has(file) ||
+		skippedPatterns.some((pattern) => matchesPattern(toPosix(relative(root, file)), pattern));
 	// These files list every modal. A modal is read only when a file opens it.
 	for (const path of [config.modals?.registry, config.modals?.loaders]) {
 		if (path) skipped.add(resolve(root, path));
@@ -80,7 +89,7 @@ function readFilesForCanvasOnly(root, config, warnings) {
 	const sources = new Map();
 	while (toRead.length > 0) {
 		const file = toRead.pop();
-		if (sources.has(file) || skipped.has(file)) continue;
+		if (sources.has(file) || isSkipped(file)) continue;
 
 		const source = readSourceFile(file);
 		sources.set(file, source);

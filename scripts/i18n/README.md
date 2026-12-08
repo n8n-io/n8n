@@ -75,7 +75,7 @@ Each warning gives the file and the line of the source code. The warning
 | `modals` | The files that list the modals: `Modals.vue`, its lazy loaders, and the files with `{ key, component }` modal entries. The script reads a modal only when a file opens it with `openModal(KEY)` or `openModalWithData({ name: KEY })` |
 | `extraModals` | Modal keys to add by hand, for a modal that the code opens from a variable |
 | `doNotFollowImports` | Files to read without the files that they import. The router imports each page of the app |
-| `skip` | Files that canvas-only mode hides. The script does not read them or the files that only they import. Each entry gives the reason |
+| `skip` | Files or folders to leave out, such as the parts that canvas-only mode hides. A folder is a pattern such as `src/features/agents/**/*`. The script does not read them or the files that only they import. Each entry gives the reason |
 
 When a change to the editor hides a component in canvas-only mode, add the component to `skip`.
 

@@ -233,6 +233,39 @@ describe('skip list and files without their imports', () => {
 		assert.deepEqual(Object.keys(keys), ['route.title']);
 	});
 
+	it('does not read the files in a skipped folder', () => {
+		const catalog = { 'agent.key': '1', 'agent.child.key': '2', 'canvas.key': '3' };
+		const { keys, warnings } = extract(
+			{
+				[APP]: vue({
+					script: "import Agent from './agents/Agent.vue';\nimport Canvas from './Canvas.vue';",
+				}),
+				[`${EDITOR}/src/agents/Agent.vue`]: vue({
+					script: "import Child from './parts/Child.vue';\nconst k = 'agent.key';",
+				}),
+				[`${EDITOR}/src/agents/parts/Child.vue`]: vue({ script: "const k = 'agent.child.key';" }),
+				[`${EDITOR}/src/Canvas.vue`]: vue({ script: "const k = 'canvas.key';" }),
+			},
+			catalog,
+			{ skip: [{ path: `${EDITOR}/src/agents/**/*`, reason: 'Not in this product' }] },
+		);
+
+		assert.deepEqual(Object.keys(keys), ['canvas.key']);
+		assert.deepEqual(warnings, []);
+	});
+
+	it('warns about a skip pattern that matches no file', () => {
+		const { warnings } = extract(
+			{ [APP]: vue({}) },
+			{},
+			{
+				skip: [{ path: `${EDITOR}/src/gone/**/*`, reason: 'Removed' }],
+			},
+		);
+
+		assert.deepEqual(warnings, [`${EDITOR}/src/gone/**/*: skip path does not exist`]);
+	});
+
 	it('warns about a skip path that does not exist', () => {
 		const { warnings } = extract(
 			{ [APP]: vue({}) },
