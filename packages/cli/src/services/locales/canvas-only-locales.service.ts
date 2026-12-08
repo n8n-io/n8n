@@ -16,24 +16,28 @@ export class CanvasOnlyLocalesService {
 	async init(): Promise<void> {
 		const { localesDir, defaultLocale } = this.globalConfig.localization;
 
-		if (localesDir !== '' && this.globalConfig.canvasOnly.enabled) {
-			await this.localesService.loadFromDir(localesDir);
-
-			if (!this.localesService.isAvailable(defaultLocale)) {
-				const codes = this.localesService.getAvailableLocales().map(({ code }) => code);
+		if (!this.globalConfig.canvasOnly.enabled) {
+			if (localesDir !== '') {
 				this.logger.warn(
-					`The default locale "${defaultLocale}" is not available. The editor shows English. Available locales: ${codes.join(', ')}.`,
+					'Ignored N8N_LOCALES_DIR, because it has an effect only when N8N_CANVAS_ONLY is true.',
 				);
 			}
+			await this.localesService.removeCopies();
 			return;
 		}
 
-		if (localesDir !== '') {
-			this.logger.warn(
-				'Ignored N8N_LOCALES_DIR, because it has an effect only when N8N_CANVAS_ONLY is true.',
-			);
+		if (localesDir === '') {
+			await this.localesService.removeCopies();
+			return;
 		}
 
-		await this.localesService.removeCopies();
+		await this.localesService.loadFromDir(localesDir);
+
+		if (!this.localesService.isAvailable(defaultLocale)) {
+			const codes = this.localesService.getAvailableLocales().map(({ code }) => code);
+			this.logger.warn(
+				`The default locale "${defaultLocale}" is not available. The editor shows English. Available locales: ${codes.join(', ')}.`,
+			);
+		}
 	}
 }
