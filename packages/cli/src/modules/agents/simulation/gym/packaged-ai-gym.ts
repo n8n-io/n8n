@@ -51,6 +51,9 @@ const MCP_SERVER_PATH = '/mcp';
  * The host of the official MCP server of a vendor, and the Gym vendor that serves it. On these
  * hosts `/mcp` is the simulated MCP server of the vendor, which uses the data of the tenant. The
  * real-Gym tests check each entry against the pinned Gym.
+ *
+ * The Gym manifest does not list these hosts, so this list is kept by hand. It is the only list.
+ * TODO(TRUST-1538): read the hosts from the Gym when it publishes them, and remove this list.
  */
 const MCP_SERVERS: Readonly<Record<string, string>> = {
 	'ai.todoist.net': 'todoist',

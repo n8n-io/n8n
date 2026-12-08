@@ -133,6 +133,7 @@ describe('a test chat with MCP servers on the packaged AI Gym', () => {
 	let gym: PackagedAiGym;
 	let loadFailure: string | undefined;
 	let toolCalls = 0;
+	let seedLinearWorkspace = true;
 	const clients: McpClient[] = [];
 
 	beforeAll(async () => {
@@ -197,7 +198,9 @@ describe('a test chat with MCP servers on the packaged AI Gym', () => {
 			context.skip(reason);
 		}
 		// A new Linear tenant has no team, and an issue needs one. Each tenant gets the default
-		// Linear workspace of the Gym, with one team.
+		// Linear workspace of the Gym, with one team, unless the test turns that off.
+		// TODO(TRUST-1538): remove the seed when the Gym seeds a default Linear team itself.
+		seedLinearWorkspace = true;
 		const { Gym } = await import('@n8n/ai-gym');
 		const createTenant = Gym.prototype.createTenant;
 		vi.spyOn(Gym.prototype, 'createTenant').mockImplementation(async function (
@@ -205,7 +208,7 @@ describe('a test chat with MCP servers on the packaged AI Gym', () => {
 			options,
 		) {
 			const tenant = await createTenant.call(this, options);
-			await tenant.seed('linear', {});
+			if (seedLinearWorkspace) await tenant.seed('linear', {});
 			return tenant;
 		});
 		nock.cleanAll();
@@ -373,6 +376,28 @@ describe('a test chat with MCP servers on the packaged AI Gym', () => {
 		// Only the create is held, and the real Linear received nothing.
 		expect(session.listHeldActions()).toHaveLength(1);
 		expect(realLinear.isDone()).toBe(false);
+	});
+
+	// TODO(TRUST-1538): n8n does not seed a Linear team. When the Gym seeds a default team, an
+	// issue create without a team succeeds, and this test changes.
+	it('returns a tool error, and holds nothing, when the Linear tenant has no team', async () => {
+		seedLinearWorkspace = false;
+		const session = await openTestChat('chat-mcp-no-team');
+		const { tools } = await mcpTools(session, 'linear', LINEAR_MCP_URL);
+
+		const created = await callTool(session, toolNamed(tools, 'save_issue'), {
+			title: ISSUE_TITLE,
+		});
+
+		expect(created.output).toEqual({
+			isError: true,
+			content: [{ type: 'text', text: expect.stringContaining('team is required') }],
+		});
+		expect(session.takeDecision(created.toolCallId)).toEqual({
+			route: 'simulated',
+			reason: 'served_from_world',
+		});
+		expect(session.listHeldActions()).toEqual([]);
 	});
 
 	it('keeps the MCP data of two test chats apart', async () => {
