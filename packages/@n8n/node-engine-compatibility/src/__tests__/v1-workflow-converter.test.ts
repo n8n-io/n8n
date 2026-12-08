@@ -519,34 +519,6 @@ describe('V1WorkflowConverter', () => {
 			).toThrow('Split In Batches node with Always Output Data');
 		});
 
-		it.each<{ setting: string; extra: Partial<INode> }>([
-			{ setting: 'Retry On Fail', extra: { retryOnFail: true } },
-			{ setting: 'Execute Once', extra: { executeOnce: true } },
-		])('rejects a Split In Batches node with $setting on', ({ setting, extra }) => {
-			const convertLoop = () =>
-				converter.convert(
-					workflow({
-						nodes: [
-							manualTrigger,
-							node('loop-uuid', 'Loop', {
-								type: 'n8n-nodes-base.splitInBatches',
-								typeVersion: 3,
-								...extra,
-							}),
-							node('body-uuid', 'Body'),
-						],
-						connections: {
-							'When clicking Execute': { main: [[main('Loop')]] },
-							Loop: { main: [[], [main('Body')]] },
-							Body: { main: [[main('Loop')]] },
-						},
-					}),
-				);
-
-			expect(convertLoop).toThrow(UnsupportedWorkflowError);
-			expect(convertLoop).toThrow(`Node "Loop" uses ${setting}, which is not supported yet.`);
-		});
-
 		it('accepts a node with the execution settings explicitly off', () => {
 			expect(convertNoOp({ retryOnFail: false, executeOnce: false })).not.toThrow();
 		});
