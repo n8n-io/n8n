@@ -348,7 +348,7 @@ describe('LocalesService', () => {
 
 		expect(service.getAvailableLocales()).toEqual([{ code: 'en' }, { code: 'de' }]);
 		expect(warnings()).toEqual([
-			`Could not prepare the folder "${path.join(staticCacheDir, 'locales')}" for the translation files. Each language shows English text.`,
+			`Could not remove the folder "${path.join(staticCacheDir, 'locales')}" of the translation files. Each language shows English text.`,
 		]);
 	});
 

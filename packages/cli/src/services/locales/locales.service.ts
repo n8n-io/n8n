@@ -1,3 +1,4 @@
+import type { FrontendSettings } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { GlobalConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
@@ -23,11 +24,7 @@ const BACKEND_NAMESPACE = 'backend';
 const isBackendKey = (key: string) =>
 	key === BACKEND_NAMESPACE || key.startsWith(`${BACKEND_NAMESPACE}.`);
 
-export type AvailableLocale = {
-	code: string;
-	/** URL of the UI catalog, relative to the n8n base URL. A locale without a catalog has none. */
-	uiCatalogUrl?: string;
-};
+type AvailableLocale = FrontendSettings['availableLocales'][number];
 
 type UiCatalog = { fileName: string; content: string };
 
@@ -133,24 +130,22 @@ export class LocalesService {
 		const { localesDir } = this.globalConfig.localization;
 		if (localesDir !== '' && (await this.overlapsCatalogsDir(localesDir))) return;
 
-		const locales = [...this.locales.values()].filter(({ uiCatalog }) => uiCatalog);
-
 		try {
 			await rm(catalogsDir, { recursive: true, force: true });
-			if (locales.length > 0) await mkdir(catalogsDir, { recursive: true });
 		} catch (error) {
 			this.logger.warn(
-				`Could not prepare the folder "${catalogsDir}" for the translation files. Each language shows English text.`,
+				`Could not remove the folder "${catalogsDir}" of the translation files. Each language shows English text.`,
 				{ error },
 			);
 			return;
 		}
 
-		for (const locale of locales) {
+		for (const locale of this.locales.values()) {
 			if (!locale.uiCatalog) continue;
 
 			const file = path.join(catalogsDir, locale.uiCatalog.fileName);
 			try {
+				await mkdir(catalogsDir, { recursive: true });
 				await writeFile(file, locale.uiCatalog.content);
 				locale.isPublished = true;
 			} catch (error) {
@@ -176,10 +171,7 @@ export class LocalesService {
 
 	/** Accepts a code in any letter case, for example `pt-br` for the locale `pt-BR`. */
 	isAvailable(code: string): boolean {
-		const canonicalCode = toLocaleCode(code);
-		return (
-			canonicalCode === 'en' || (canonicalCode !== undefined && this.locales.has(canonicalCode))
-		);
+		return this.toAvailableCode(code) !== undefined;
 	}
 
 	/**
@@ -192,7 +184,16 @@ export class LocalesService {
 		// No locales folder is in use, so the configured value keeps its earlier behavior.
 		if (!this.isLoaded) return defaultLocale;
 
-		return this.isAvailable(defaultLocale) ? (toLocaleCode(defaultLocale) ?? 'en') : 'en';
+		return this.toAvailableCode(defaultLocale) ?? 'en';
+	}
+
+	/** Returns the canonical code of an available language. */
+	private toAvailableCode(code: string): string | undefined {
+		const canonicalCode = toLocaleCode(code);
+		const isAvailable =
+			canonicalCode === 'en' || (canonicalCode !== undefined && this.locales.has(canonicalCode));
+
+		return isAvailable ? canonicalCode : undefined;
 	}
 
 	private get catalogsDir(): string {
