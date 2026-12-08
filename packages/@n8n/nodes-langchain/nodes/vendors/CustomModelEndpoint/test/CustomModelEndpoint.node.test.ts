@@ -439,38 +439,46 @@ describe('CustomModelEndpoint', () => {
 			new Error('Connection error.', { cause: new TypeError('fetch failed', { cause }) });
 		const refused = coded('connect ECONNREFUSED 127.0.0.1:1234', 'ECONNREFUSED');
 
+		const REFUSED = 'The service refused the connection - perhaps it is offline';
+
 		it.each([
-			['a refused port', refused, 'connect ECONNREFUSED 127.0.0.1:1234'],
+			['a refused port', refused, REFUSED],
 			[
 				'localhost, where Node leaves the message empty',
 				Object.assign(new AggregateError([refused], ''), { code: 'ECONNREFUSED' }),
-				'ECONNREFUSED',
+				REFUSED,
 			],
 			[
 				'a host that does not resolve',
 				coded('getaddrinfo ENOTFOUND no-such-host.invalid', 'ENOTFOUND'),
-				'getaddrinfo ENOTFOUND no-such-host.invalid',
+				'The connection cannot be established, this usually occurs due to an incorrect host (domain) value',
 			],
 			[
 				'a certificate the client does not trust',
 				coded('self-signed certificate', 'DEPTH_ZERO_SELF_SIGNED_CERT'),
 				'self-signed certificate',
 			],
-		])("names %s, not 'fetch failed'", async (_name, cause, expected) => {
-			create.mockRejectedValueOnce(unreachable(cause));
-			const ctx = contextWith();
-			ctx.continueOnFail = vi.fn().mockReturnValue(true);
+		])(
+			"names %s, not 'fetch failed', in the same words with Continue On Fail",
+			async (_name, cause, expected) => {
+				create.mockRejectedValueOnce(unreachable(cause));
+				await expect(run()).rejects.toMatchObject({ message: expected });
 
-			const [item] = (await new CustomModelEndpoint().execute.call(ctx))[0];
+				create.mockRejectedValueOnce(unreachable(cause));
+				const ctx = contextWith();
+				ctx.continueOnFail = vi.fn().mockReturnValue(true);
 
-			expect(item.json).toEqual({ error: expected });
-		});
+				const [item] = (await new CustomModelEndpoint().execute.call(ctx))[0];
+
+				expect(item.json).toEqual({ error: expected });
+			},
+		);
 
 		it('throws the reason in the words n8n uses for it', async () => {
 			create.mockRejectedValueOnce(unreachable(refused));
 
 			await expect(run()).rejects.toMatchObject({
-				message: 'The service refused the connection - perhaps it is offline',
+				message: REFUSED,
 				messages: ['connect ECONNREFUSED 127.0.0.1:1234'],
 			});
 		});

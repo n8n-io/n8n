@@ -316,18 +316,16 @@ export class CustomModelEndpoint implements INodeType {
 						: isRecord(error) && error.cause instanceof Error
 							? error.cause
 							: error;
-				const message = transportFailureMessage(reason);
+				const nodeError = new NodeOperationError(this.getNode(), reason as Error, {
+					itemIndex,
+					message: transportFailureMessage(reason),
+					description: isRecord(reason) ? (reason.description as string | undefined) : undefined,
+				});
 
-				if (!this.continueOnFail()) {
-					throw new NodeOperationError(this.getNode(), reason as Error, {
-						itemIndex,
-						message,
-						description: isRecord(reason) ? (reason.description as string | undefined) : undefined,
-					});
-				}
+				if (!this.continueOnFail()) throw nodeError;
 
 				returnData.push({
-					json: { error: message },
+					json: { error: nodeError.message },
 					pairedItem: { item: itemIndex },
 				});
 			}
