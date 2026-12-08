@@ -113,6 +113,8 @@ export interface BuildFromJsonOptions {
 	/** Executes custom tool handlers inside isolates. */
 	toolExecutor: ToolExecutor;
 	credentialProvider: CredentialProvider;
+	/** The model of the agent. It replaces the model and the credential of the config. */
+	model?: ModelConfig;
 	/** Resolves workflow/node tool refs into BuiltTool instances. */
 	resolveTool?: ToolResolver;
 	/** Stored skill bodies keyed by skill id. Only refs present in config.skills are attached. */
@@ -215,7 +217,8 @@ export async function buildFromJson(
 	const { Agent, createRuntimeSkillRegistry } = await import('@n8n/agents');
 	const agent = new Agent(config.name);
 
-	const resolvedModelConfig = await resolveModelConfig(config, options.credentialProvider);
+	const resolvedModelConfig =
+		options.model ?? (await resolveModelConfig(config, options.credentialProvider));
 	agent.model(resolvedModelConfig);
 	if (options.modelFetch) {
 		agent.modelFetch(options.modelFetch);

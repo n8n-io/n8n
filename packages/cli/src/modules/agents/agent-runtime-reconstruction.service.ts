@@ -207,6 +207,8 @@ export interface ReconstructAgentRuntimeParams extends AgentRuntimeAssets {
 	memoryOwnerAgentId: string;
 	projectId: string;
 	credentialProvider: AgentCredentialProvider;
+	/** The model of the agent. It replaces the model and the credential of the config. */
+	model?: ModelConfig;
 	/**
 	 * The `ctx` of the run that builds this runtime. A cached runtime outlives the
 	 * run, so tool handlers read the `ctx` of their own run from the run options.
@@ -1067,6 +1069,7 @@ export class AgentRuntimeReconstructionService {
 			wrapApproval: (tool, ref) => wrapApproval(tool, ref.approvalRoute),
 			toolExecutor,
 			credentialProvider,
+			model: options.model,
 			resolveTool: async (ref) => {
 				const resolved = await toolResolver(ref);
 				if (resolved) resolvedTools.push(resolved);

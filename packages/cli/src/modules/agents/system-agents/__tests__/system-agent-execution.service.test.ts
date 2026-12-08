@@ -10,6 +10,7 @@ import { FileNotFoundError } from 'n8n-core';
 import { Readable } from 'node:stream';
 
 import type { BinaryDataAccessService } from '@/binary-data/binary-data-access.service';
+import type { CredentialsService } from '@/credentials/credentials.service';
 import { userHasScopes } from '@/permissions.ee/check-access';
 
 import type { AgentChatAttachmentService } from '../../agent-chat-attachment.service';
@@ -20,6 +21,7 @@ import type { AgentExecutionService } from '../../agent-execution.service';
 import type { AgentFileBridge } from '../../agent-file-bridge.service';
 import type { AgentSandboxFilesService } from '../../agent-sandbox-files.service';
 import { toChatErrorEvent } from '../../agent-sse-stream';
+import { hashAgentSandboxPrincipal } from '../../agent-sandbox-principal';
 import { AgentTurnAlreadyRunningError } from '../../agent-turn-already-running.error';
 import type {
 	AgentMessageQueueService,
@@ -29,11 +31,15 @@ import type {
 	AgentTurnExecutionService,
 	AgentTurnRequest,
 } from '../../agent-turn-execution.service';
+import { AgentsCredentialProvider } from '../../adapters/agents-credential-provider';
+import type { SubAgentBackgroundRunner } from '../../background/sub-agent-background-runner';
+import type { Agent } from '../../entities/agent.entity';
 import type { AgentChatAttachment } from '../../entities/agent-chat-attachment.entity';
 import type { AgentExecutionThread } from '../../entities/agent-execution-thread.entity';
 import { ExecutionRecorder, type TimelineEvent } from '../../execution-recorder';
 import type { N8NCheckpointStorage } from '../../integrations/n8n-checkpoint-storage';
 import type { N8nMemory, N8nMemoryImpl } from '../../integrations/n8n-memory';
+import type { AgentRepository } from '../../repositories/agent.repository';
 import type { AgentThreadGrantRepository } from '../../repositories/agent-thread-grant.repository';
 import type {
 	AgentExecutionRepository,
@@ -125,6 +131,9 @@ function setup(
 	const fileBridge = mock<AgentFileBridge>();
 	const binaryDataAccess = mock<BinaryDataAccessService>();
 	binaryDataAccess.assertIsAllowed.mockRejectedValue(new Error('not allowed'));
+	const backgroundRunner = mock<SubAgentBackgroundRunner>();
+	const agentRepository = mock<AgentRepository>();
+	const credentialsService = mock<CredentialsService>();
 	attachmentService.findSystemAgentThreadFileByBinary.mockResolvedValue(null);
 
 	const onChunk = vi.fn();
@@ -187,6 +196,9 @@ function setup(
 		sandboxFiles,
 		fileBridge,
 		binaryDataAccess,
+		backgroundRunner,
+		agentRepository,
+		credentialsService,
 	);
 
 	return {
@@ -214,6 +226,8 @@ function setup(
 		sandboxFiles,
 		fileBridge,
 		binaryDataAccess,
+		backgroundRunner,
+		agentRepository,
 	};
 }
 
@@ -569,6 +583,88 @@ describe('SystemAgentExecutionService', () => {
 			expect(logger.debug).toHaveBeenCalledWith(
 				expect.stringContaining('dropped'),
 				expect.objectContaining({ name: 'test.late' }),
+			);
+		});
+	});
+
+	describe('startBackgroundJob', () => {
+		const request = { subAgentId: 'sub-agent-1', title: 'Find the price', goal: 'Open the page' };
+
+		it('starts a job for an instance sub-agent under the turn', async () => {
+			const { service, provider, backgroundRunner, agentRepository } = setup([textChunk]);
+			agentRepository.findInstanceAgentById.mockResolvedValue(mock<Agent>());
+			backgroundRunner.spawn.mockResolvedValue({ status: 'started', jobId: 'job-1' });
+			await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+			const turn = provider.prepareTurn.mock.calls[0][0];
+
+			const receipt = await turn.startBackgroundJob({ ...request, context: 'Use EUR' });
+
+			expect(receipt).toEqual({ status: 'started', jobId: 'job-1' });
+			expect(agentRepository.findInstanceAgentById).toHaveBeenCalledWith('sub-agent-1');
+			expect(backgroundRunner.spawn).toHaveBeenCalledWith(
+				{
+					subAgentId: 'sub-agent-1',
+					source: { agentId: 'sub-agent-1' },
+					taskName: 'Find the price',
+					goal: 'Open the page',
+					context: 'Use EUR',
+					parentThreadId: 'thread-1',
+					parentResourceId: 'system-chat:user-1',
+					parentSandboxPrincipalHash: hashAgentSandboxPrincipal({
+						type: 'project-session',
+						projectId: 'project-1',
+						sessionId: 'thread-1',
+					}),
+					sourceExecutionId: 'exec-1',
+					parentExecutionId: 'exec-1',
+				},
+				{
+					projectId: 'project-1',
+					parentAgentId: AGENT_ID,
+					credentialProvider: expect.any(AgentsCredentialProvider),
+					runType: 'production',
+					user,
+				},
+			);
+		});
+
+		it('refuses a sub-agent that is not an instance agent', async () => {
+			const { service, provider, backgroundRunner, agentRepository } = setup([textChunk]);
+			agentRepository.findInstanceAgentById.mockResolvedValue(null);
+			await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+			const turn = provider.prepareTurn.mock.calls[0][0];
+
+			await expect(turn.startBackgroundJob(request)).rejects.toThrow(NotFoundError);
+			expect(backgroundRunner.spawn).not.toHaveBeenCalled();
+		});
+
+		it('links a job of a resume turn to the execution of that turn', async () => {
+			const context = setup([textChunk]);
+			const { service, provider, backgroundRunner, agentRepository } = context;
+			context.checkpointStorage.findSuspendedForThread.mockResolvedValue(
+				suspendedCheckpoint() as never,
+			);
+			context.turnExecutionService.execute.mockImplementation(async function* (config) {
+				await config.prepare();
+				config.onExecutionStarted?.('exec-2', 'thread-1', []);
+				yield textChunk;
+			});
+			agentRepository.findInstanceAgentById.mockResolvedValue(mock<Agent>());
+			backgroundRunner.spawn.mockResolvedValue({ status: 'started', jobId: 'job-1' });
+			const { done } = await service.resume({
+				agentId: AGENT_ID,
+				user,
+				threadId: 'thread-1',
+				resumeData: { approved: true },
+			});
+			await done;
+			const turn = provider.prepareTurn.mock.calls[0][0];
+
+			await turn.startBackgroundJob(request);
+
+			expect(backgroundRunner.spawn).toHaveBeenCalledWith(
+				expect.objectContaining({ sourceExecutionId: 'exec-2', parentExecutionId: 'exec-2' }),
+				expect.anything(),
 			);
 		});
 	});

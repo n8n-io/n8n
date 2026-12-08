@@ -572,6 +572,7 @@ describe('AgentExecutionRepository', () => {
 						mock<SystemAgentUsageRelay>(),
 						mock<AgentChatAttachmentService>({ returnToParent: async () => [] }),
 						mock<AgentSandboxFilesService>(),
+						new SystemAgentRegistry(),
 					),
 					service,
 					mockLogger(),
