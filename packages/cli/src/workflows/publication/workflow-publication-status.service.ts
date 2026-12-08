@@ -47,7 +47,7 @@ export class WorkflowPublicationStatusService {
 		return { status, liveVersionId, pendingVersionId, triggers };
 	}
 
-	/** Return the status to a user who can read the workflow. The tables are empty when the service is off. */
+	/** Return the status to a user who can read the workflow. */
 	async getStatusForUser(user: User, workflowId: string): Promise<WorkflowPublicationDetails> {
 		if (!this.workflowsConfig.useWorkflowPublicationService) {
 			throw new NotFoundError('Workflow publication status is not available');
