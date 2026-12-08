@@ -428,6 +428,23 @@ describe('collectNodeVersionChanges', () => {
 			nodeVersionChanges: [{ nodeName, fromVersion: 1, toVersion: 2, outcomes: [] }],
 		});
 
+		it('pairs a built node with the first saved node of a duplicated id', () => {
+			const result = collectNodeVersionChanges(
+				makeWorkflow(kafka(2, {}), kafka(1, {}, { id: 'node-2', name: 'Copy' })),
+				makeWorkflow(kafka(1, { options: { compression: true } }), kafka(1, {}, { name: 'Copy' })),
+				kafkaContext,
+			);
+
+			expect(outcomesOf(result)).toStrictEqual([
+				{
+					kind: 'setAside',
+					parameter: 'options.compression',
+					label: 'options.compression',
+					oldValue: true,
+				},
+			]);
+		});
+
 		it('pairs a node by name when its id changed', () => {
 			expect(
 				collectNodeVersionChanges(
@@ -778,6 +795,13 @@ describe('collectNodeVersionChanges', () => {
 			expect(upgrade(context, { auth: { apiKey: 'a'.repeat(17_000) } })?.[0].oldValue).toBe(
 				'{"apiKey":"[REDACTED]"}',
 			);
+		});
+
+		it('masks a secret after a line break in an object value', () => {
+			const context = versions([collection('options', [text('note')])], []);
+			const stored = { options: { note: 'first line\nBearer abcdefghijklmnop1234' } };
+
+			expect(upgrade(context, stored)?.[0].oldValue).toBe('{"note":"first line [REDACTED]"}');
 		});
 
 		it('shows a top-level value whose name is a secret name', () => {

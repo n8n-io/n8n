@@ -105,7 +105,10 @@ function formatValue(
 							passwordNames.has(key) ||
 							(typeof nested !== 'boolean' && isSensitiveKey(key)) ||
 							(key === 'value' && isSensitiveRow(this));
-						return isSecret ? DEFAULT_PLACEHOLDER : nested;
+						if (isSecret) return DEFAULT_PLACEHOLDER;
+						// JSON writes a line break as `\n`, and the scan then does not find a secret at the
+						// start of a line.
+						return typeof nested === 'string' ? nested.replace(/\s+/g, ' ') : nested;
 					}),
 				);
 

@@ -28,14 +28,17 @@ import type { ValidationWarning } from './workflow-validation-warnings';
 
 type NodeJSON = WorkflowJSON['nodes'][number];
 
-/** Pair a built node with its saved counterpart: by id first, then by name. */
+/**
+ * Pair a built node with its saved counterpart: by id first, then by name. The first saved node
+ * owns a duplicated id, as in the SDK code generator.
+ */
 export function counterpartFinder(
 	savedWorkflow: WorkflowJSON,
 ): (node: NodeJSON) => NodeJSON | undefined {
 	const byId = new Map<string, NodeJSON>();
 	const byName = new Map<string, NodeJSON>();
 	for (const node of savedWorkflow.nodes ?? []) {
-		if (node.id) byId.set(node.id, node);
+		if (node.id && !byId.has(node.id)) byId.set(node.id, node);
 		if (node.name) byName.set(node.name, node);
 	}
 	return (node) =>
