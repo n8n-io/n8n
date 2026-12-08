@@ -59,7 +59,6 @@ function createSetupFactory() {
 				setupPanelEnabled: false,
 				setupPanelVariant: 'control',
 				folderExplorationEnabled: false,
-				credentialDescriptionsEnabled: false,
 				approvalModesEnabled: false,
 				instanceContextEnabled: false,
 				nodeUsageEnabled: false,

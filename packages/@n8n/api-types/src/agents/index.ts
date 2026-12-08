@@ -37,13 +37,20 @@ export type {
 	AgentBudgetNotice,
 	AgentBudgetNoticeCode,
 	AgentChatErrorCode,
+	AgentGuardrailReviewNotice,
 	AgentSseEvent,
 	AgentSseMessage,
 	AgentTokenUsage,
 	ForwardedChildChunkWire,
+	GuardrailRouteFailureReason,
 	ToolSuspendedPayload,
 } from '../agent-sse';
-export { AGENT_CHAT_ERROR_CODES, isAgentBudgetNoticeCode } from '../agent-sse';
+export {
+	AGENT_CHAT_ERROR_CODES,
+	GUARDRAIL_ROUTE_FAILURE_REASONS,
+	isAgentBudgetNoticeCode,
+	isGuardrailRouteFailureReason,
+} from '../agent-sse';
 export {
 	AGENT_BUILDER_HIDDEN_AVAILABLE_TOOL_NODE_TYPES,
 	isAgentToolNodeType,

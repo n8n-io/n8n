@@ -131,6 +131,8 @@ export function classifyModelTurnError(turn: {
 	aiFinishReason: string;
 	newMessages: AgentMessage[];
 	providerError?: RawProviderError;
+	/** The output token limit set on the agent, if any. */
+	outputLimit?: number;
 }): ModelTurnError | undefined {
 	if (hasActionableContent(turn.newMessages)) return undefined;
 	if (!EMPTY_RESPONSE_ERROR_FINISH_REASONS.has(turn.aiFinishReason)) return undefined;
@@ -138,10 +140,13 @@ export function classifyModelTurnError(turn: {
 	const guidance =
 		'This can be a provider-side false positive — try rephrasing the message, clearing the chat history, or switching models.';
 	if (turn.aiFinishReason === 'length') {
+		const reached =
+			turn.outputLimit === undefined
+				? 'its output token limit'
+				: `the limit of ${turn.outputLimit} output tokens`;
 		return {
 			type: 'no_output',
-			message:
-				'The model reached its output token limit before it returned an answer. Reduce the request scope or use another model.',
+			message: `The model reached ${reached} before it returned an answer. Reduce the request scope or use another model.`,
 		};
 	}
 	if (turn.providerError) {
