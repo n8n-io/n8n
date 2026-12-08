@@ -14,10 +14,16 @@ import AgentTestRunEmptyState from '../components/chatMode/AgentTestRunEmptyStat
 import {
 	extractHeldActions,
 	formatCommitTime,
+	heldActionRowLabel,
+	heldActionTarget,
+	heldActionTitle,
 	isHeldWriteToolCall,
 	type AgentHeldAction,
 } from '../components/chatMode/heldActions';
-import { useAgentHeldActions } from '../components/chatMode/useAgentHeldActions';
+import {
+	mergeCommitResponses,
+	useAgentHeldActions,
+} from '../components/chatMode/useAgentHeldActions';
 import { TOOL_CALL_STATE } from '../constants';
 import { AgentModalTestStub } from './utils/AgentModalTestStub';
 
@@ -155,6 +161,63 @@ describe('heldActions helpers', () => {
 	});
 });
 
+describe('heldActionTitle', () => {
+	function heldFrom(tool: string, input: Record<string, unknown>) {
+		const [held] = extractHeldActions([
+			{
+				tool,
+				toolCallId: 'call-1',
+				input,
+				state: TOOL_CALL_STATE.DONE,
+				simulation: { route: 'simulated', reason: 'served_from_world', evidence: ['world_write'] },
+			},
+		]);
+		return held;
+	}
+
+	it.each([
+		['linear__update_issue', { issueId: 'BILL-482', priority: 1 }, 'Update issue BILL-482'],
+		['github_close_issue', { issueNumber: 42 }, 'Close issue #42'],
+		['slack__post_message', { channel: 'support', text: 'On it' }, 'Post message in #support'],
+		[
+			'slack__post_message',
+			{ channel: 'C0BRF4PSMGD', text: 'On it' },
+			'Post message in C0BRF4PSMGD',
+		],
+		[
+			'slack__post_message',
+			{ channel: { __rl: true, value: 'C0BRF4PSMGD', cachedResultName: '#billing' } },
+			'Post message in #billing',
+		],
+		['gmail_send_email', { to: 'ana@acme.com', subject: 'Refund' }, 'Send email to ana@acme.com'],
+		[
+			'gmail_send_email',
+			{ to: ['ana@acme.com', 'bo@acme.com', 'cy@acme.com'] },
+			'Send email to ana@acme.com and 2 more',
+		],
+		['google_sheets_append_row', { sheetName: 'Refunds', values: ['a'] }, 'Append row in Refunds'],
+		[
+			'google_sheets_update_row',
+			{ sheetName: 'Refunds', rowNumber: 12 },
+			'Update row 12 in Refunds',
+		],
+	])('names %s by its action and target', (tool, input, title) => {
+		expect(heldActionTitle(heldFrom(tool, input))).toBe(title);
+	});
+
+	it('falls back to the app and verb when the arguments name no target', () => {
+		const held = heldFrom('linear__update_issue', { issueId: '2f1c6c9e-uuid', title: 'Hi' });
+		expect(heldActionTarget(held.input)).toBeUndefined();
+		expect(heldActionTitle(held)).toBe(heldActionRowLabel(held));
+		expect(heldActionTitle(held)).toBe('Linear: Update issue');
+	});
+
+	it('falls back when the tool name has no verb', () => {
+		const held = heldFrom('github', { issueNumber: 7 });
+		expect(heldActionTitle(held)).toBe('GitHub');
+	});
+});
+
 describe('AgentTestRunEmptyState', () => {
 	const renderEmptyState = createComponentRenderer(AgentTestRunEmptyState);
 
@@ -212,8 +275,8 @@ describe('AgentHeldActionsTray', () => {
 		expect(
 			getAllByTestId('agent-held-action-preview-toggle').map((row) => row.textContent),
 		).toEqual([
-			expect.stringContaining('Slack: Post message'),
-			expect.stringContaining('Linear: Create issue'),
+			expect.stringContaining('Post message in #ops'),
+			expect.stringContaining('Create issue ENG-123'),
 		]);
 
 		// Expand first per-app preview
@@ -230,6 +293,69 @@ describe('AgentHeldActionsTray', () => {
 		expect(runBtn).toHaveTextContent('Run 2 actions');
 		await fireEvent.click(runBtn);
 		expect(emitted('run-actions')).toEqual([[sampleActions]]);
+	});
+
+	it('runs one action from its card', async () => {
+		const { getByTestId, getAllByTestId, emitted } = renderTray({
+			props: { actions: sampleActions },
+		});
+
+		await fireEvent.click(getByTestId('agent-held-actions-toggle'));
+		await waitFor(() => expect(getAllByTestId('agent-held-action-run-btn')).toHaveLength(2));
+		const runOne = getAllByTestId('agent-held-action-run-btn')[1];
+		expect(runOne).toHaveTextContent('Run 1 action');
+
+		await fireEvent.click(runOne);
+		expect(emitted('run-actions')).toEqual([[[sampleActions[1]]]]);
+	});
+
+	it('keeps the other actions on hold after one ran', async () => {
+		const { getByTestId, getAllByTestId, queryAllByTestId, emitted } = renderTray({
+			props: {
+				actions: [...sampleActions, { ...sampleActions[0], actionId: 'call-3' }],
+				committed: {
+					committedAt: new Date(2026, 10, 20, 14, 7, 0).toISOString(),
+					results: [{ actionId: 'call-2', toolName: 'linear__create_issue', status: 'done' }],
+				},
+			},
+		});
+
+		const tray = getByTestId('agent-held-actions-tray');
+		expect(tray).toHaveAttribute('data-state', 'on-hold');
+		expect(getByTestId('agent-held-actions-count')).toHaveTextContent('2 actions on hold');
+		await waitFor(() =>
+			expect(getByTestId('agent-held-actions-done-summary')).toHaveTextContent(
+				'Done in your real apps at 14:07.',
+			),
+		);
+		const rows = getAllByTestId('agent-held-action-preview');
+		expect(rows[1].querySelector('[data-icon="check"]')).toBeInTheDocument();
+		expect(queryAllByTestId('agent-held-action-run-btn')).toHaveLength(2);
+		expect(rows[1].querySelector('[data-testid="agent-held-action-run-btn"]')).toBeNull();
+
+		const runBtn = getByTestId('agent-held-actions-run-btn');
+		expect(runBtn).toHaveTextContent('Run 2 actions');
+		await fireEvent.click(runBtn);
+		expect(emitted('run-actions')).toEqual([
+			[[sampleActions[0], { ...sampleActions[0], actionId: 'call-3' }]],
+		]);
+	});
+
+	it('shows no run button on the card when only one action is on hold', async () => {
+		const { getByTestId, queryAllByTestId } = renderTray({
+			props: {
+				actions: sampleActions,
+				committed: {
+					committedAt: new Date(2026, 10, 20, 14, 7, 0).toISOString(),
+					results: [{ actionId: 'call-1', toolName: 'slack__post_message', status: 'done' }],
+				},
+			},
+		});
+
+		await waitFor(() =>
+			expect(getByTestId('agent-held-actions-run-btn')).toHaveTextContent('Run 1 action'),
+		);
+		expect(queryAllByTestId('agent-held-action-run-btn')).toHaveLength(0);
 	});
 
 	it('does not emit run-actions while the run is disabled', async () => {
@@ -299,9 +425,9 @@ describe('AgentHeldActionsTray', () => {
 			'Some actions failed. The rest ran in your real apps at 14:07.',
 		);
 		const rows = getAllByTestId('agent-held-action-preview-toggle');
-		expect(rows[0]).toHaveTextContent('Slack: Post message');
+		expect(rows[0]).toHaveTextContent('Post message in #ops');
 		expect(rows[0].querySelector('[data-icon="check"]')).toBeInTheDocument();
-		expect(rows[1]).toHaveTextContent('Linear: Create issue');
+		expect(rows[1]).toHaveTextContent('Create issue ENG-123');
 		expect(rows[1].querySelector('[data-icon="check"]')).not.toBeInTheDocument();
 		expect(getByTestId('agent-held-action-failed')).toHaveTextContent('Failed');
 		expect(getByTestId('agent-held-actions-committed-banner')).toHaveTextContent(
@@ -363,7 +489,8 @@ describe('AgentHeldActionsTray', () => {
 
 		await waitFor(() => expect(getAllByTestId('agent-held-action-preview-toggle')).toHaveLength(2));
 		const rows = getAllByTestId('agent-held-action-preview-toggle');
-		expect(rows[0]).toHaveTextContent('Linear: Create issue');
+		expect(rows[0]).toHaveTextContent('Create issue ENG-123');
+		// No target in the arguments, so the row keeps the app and the verb.
 		expect(rows[1]).toHaveTextContent('Linear: Delete issue');
 		for (const row of rows) {
 			expect(row).not.toHaveTextContent(/saved|sent/);
@@ -413,10 +540,8 @@ describe('AgentRunHeldActionsModal', () => {
 		expect(screen.getByTestId('agent-run-held-actions-description')).toHaveTextContent(
 			"These actions from this test will run in your real apps. This can't be undone.",
 		);
-		expect(items[0]).toHaveTextContent('Slack: Post message');
-		expect(items[0]).toHaveTextContent('#ops');
-		expect(items[1]).toHaveTextContent('Linear: Create issue');
-		expect(items[1]).toHaveTextContent('ENG-123');
+		expect(items[0]).toHaveTextContent('Post message in #ops');
+		expect(items[1]).toHaveTextContent('Create issue ENG-123');
 
 		await fireEvent.click(screen.getByTestId('agent-run-held-actions-confirm'));
 		expect(emitted('confirm')).toHaveLength(1);
@@ -460,6 +585,66 @@ describe('useAgentHeldActions', () => {
 		);
 		expect(state.confirmModalOpen.value).toBe(false);
 		expect(state.committedByReply.value['reply-1']).toEqual(response);
+	});
+
+	it('runs one action of a reply, then the rest, and keeps both results', async () => {
+		commitAgentTestRunActionsMock
+			.mockResolvedValueOnce({
+				committedAt: new Date(2026, 10, 20, 15, 30, 0).toISOString(),
+				results: [{ actionId: 'call-2', toolName: 'linear__create_issue', status: 'done' }],
+			})
+			.mockResolvedValueOnce({
+				committedAt: new Date(2026, 10, 20, 15, 31, 0).toISOString(),
+				results: [{ actionId: 'call-1', toolName: 'slack__post_message', status: 'done' }],
+			});
+
+		const state = useAgentHeldActions({
+			projectId: ref('p1'),
+			agentId: ref('a1'),
+			sessionId: ref('chat-1'),
+		});
+
+		state.openConfirmModal('reply-1', [sampleActions[1]]);
+		expect(await state.confirmCommit()).toBe(true);
+		expect(commitAgentTestRunActionsMock).toHaveBeenLastCalledWith(expect.anything(), 'p1', 'a1', {
+			testChatId: 'chat-1',
+			actionIds: ['call-2'],
+		});
+		expect(state.committedByReply.value['reply-1'].results.map((r) => r.actionId)).toEqual([
+			'call-2',
+		]);
+
+		state.openConfirmModal('reply-1', [sampleActions[0]]);
+		expect(await state.confirmCommit()).toBe(true);
+		expect(state.committedByReply.value['reply-1'].results.map((r) => r.actionId)).toEqual([
+			'call-2',
+			'call-1',
+		]);
+		expect(state.sentCount.value).toBe(2);
+	});
+
+	it('keeps the first result of an action that a later run reports as already committed', () => {
+		const merged = mergeCommitResponses(
+			{
+				committedAt: 'first',
+				results: [{ actionId: 'call-1', toolName: 'slack__post_message', status: 'done' }],
+			},
+			{
+				committedAt: 'second',
+				results: [
+					{ actionId: 'call-1', toolName: 'slack__post_message', status: 'already_committed' },
+					{ actionId: 'call-2', toolName: 'linear__create_issue', status: 'failed' },
+				],
+			},
+		);
+
+		expect(merged).toEqual({
+			committedAt: 'second',
+			results: [
+				{ actionId: 'call-1', toolName: 'slack__post_message', status: 'done' },
+				{ actionId: 'call-2', toolName: 'linear__create_issue', status: 'failed' },
+			],
+		});
 	});
 
 	it('keeps the busy state of a new commit when a commit for an earlier chat settles', async () => {

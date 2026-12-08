@@ -5,7 +5,7 @@ import { computed } from 'vue';
 
 import AgentModal from '../modals/AgentModal.vue';
 import AgentHeldActionIcon from './AgentHeldActionIcon.vue';
-import { heldActionRowLabel, type AgentHeldAction } from './heldActions';
+import { heldActionTarget, heldActionTitle, type AgentHeldAction } from './heldActions';
 
 const props = withDefaults(
 	defineProps<{
@@ -69,8 +69,13 @@ function onConfirm() {
 				>
 					<AgentHeldActionIcon :action="action" :size="18" :class="$style.itemIcon" />
 					<span :class="$style.itemText">
-						<span :class="$style.itemLabel">{{ heldActionRowLabel(action) }}</span>
-						<span v-if="action.target" :class="$style.itemMeta">{{ action.target }}</span>
+						<span :class="$style.itemLabel">{{ heldActionTitle(action) }}</span>
+						<!-- A title with a target already names it. -->
+						<span
+							v-if="action.target && !heldActionTarget(action.input)"
+							:class="$style.itemMeta"
+							>{{ action.target }}</span
+						>
 					</span>
 				</li>
 			</ul>

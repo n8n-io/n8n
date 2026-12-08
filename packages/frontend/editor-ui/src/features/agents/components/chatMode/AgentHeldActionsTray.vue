@@ -19,7 +19,7 @@ import AgentHeldActionIcon from './AgentHeldActionIcon.vue';
 import {
 	formatCommitTime,
 	formatPreviewEntries,
-	heldActionRowLabel,
+	heldActionTitle,
 	type AgentHeldAction,
 } from './heldActions';
 
@@ -78,6 +78,16 @@ const resultByActionId = computed(() => {
 	return map;
 });
 
+/** Actions that have not run yet. A reply can run its actions one at a time. */
+const heldActions = computed(() =>
+	props.actions.filter((action) => !resultByActionId.value.has(action.actionId)),
+);
+
+const isFullyCommitted = computed(() => Boolean(props.committed) && heldActions.value.length === 0);
+
+/** Run buttons on the cards only help when more than one action is still on hold. */
+const showRunOnCards = computed(() => heldActions.value.length > 1);
+
 const committedSucceededCount = computed(() => {
 	if (!props.committed) return 0;
 	return props.committed.results.filter((item) => item.status !== 'failed').length;
@@ -100,15 +110,22 @@ const committedTime = computed(() =>
 
 const onHoldLabel = computed(() =>
 	i18n.baseText('agents.testRun.holdReplay.onHold', {
-		adjustToNumber: props.actions.length,
-		interpolate: { count: props.actions.length },
+		adjustToNumber: heldActions.value.length,
+		interpolate: { count: heldActions.value.length },
 	}),
 );
 
 const runButtonLabel = computed(() =>
 	i18n.baseText('agents.testRun.holdReplay.runActions', {
-		adjustToNumber: props.actions.length,
-		interpolate: { count: props.actions.length },
+		adjustToNumber: heldActions.value.length,
+		interpolate: { count: heldActions.value.length },
+	}),
+);
+
+const runOneLabel = computed(() =>
+	i18n.baseText('agents.testRun.holdReplay.runActions', {
+		adjustToNumber: 1,
+		interpolate: { count: 1 },
 	}),
 );
 
@@ -147,9 +164,18 @@ function actionStatus(actionId: string) {
 	return resultByActionId.value.get(actionId)?.status;
 }
 
+function isHeld(action: AgentHeldAction) {
+	return !resultByActionId.value.has(action.actionId);
+}
+
 function onRunClick() {
-	if (props.busy || props.runDisabled || props.committed) return;
-	emit('run-actions', props.actions);
+	if (props.busy || props.runDisabled || heldActions.value.length === 0) return;
+	emit('run-actions', heldActions.value);
+}
+
+function onRunOneClick(action: AgentHeldAction) {
+	if (props.busy || props.runDisabled || !isHeld(action)) return;
+	emit('run-actions', [action]);
 }
 </script>
 
@@ -158,7 +184,7 @@ function onRunClick() {
 		v-if="props.actions.length > 0"
 		:class="$style.tray"
 		data-testid="agent-held-actions-tray"
-		:data-state="props.committed ? 'committed' : 'on-hold'"
+		:data-state="isFullyCommitted ? 'committed' : 'on-hold'"
 	>
 		<CollapsibleRoot v-model:open="expanded">
 			<CollapsibleTrigger as-child>
@@ -166,11 +192,11 @@ function onRunClick() {
 					size="medium"
 					:class="[
 						$style.trigger,
-						props.committed && commitOutcome === 'done' && $style.triggerDone,
+						isFullyCommitted && commitOutcome === 'done' && $style.triggerDone,
 					]"
 					data-testid="agent-held-actions-toggle"
 				>
-					<template v-if="props.committed" #prefix>
+					<template v-if="isFullyCommitted" #prefix>
 						<N8nIcon
 							v-if="commitOutcome === 'done'"
 							icon="check"
@@ -190,10 +216,10 @@ function onRunClick() {
 						aria-live="polite"
 						aria-atomic="true"
 						:data-testid="
-							props.committed ? 'agent-held-actions-committed-banner' : 'agent-held-actions-count'
+							isFullyCommitted ? 'agent-held-actions-committed-banner' : 'agent-held-actions-count'
 						"
 					>
-						{{ props.committed ? doneCountText : onHoldLabel }}
+						{{ isFullyCommitted ? doneCountText : onHoldLabel }}
 					</span>
 					<template #suffix>
 						<span :class="$style.appIcons">
@@ -211,6 +237,7 @@ function onRunClick() {
 
 			<N8nAnimatedCollapsibleContent>
 				<div :class="$style.body" data-testid="agent-held-actions-body">
+					<!-- After a partial run, the summary covers the actions that ran. The rest show a run button. -->
 					<p
 						:class="$style.note"
 						:data-testid="
@@ -235,38 +262,59 @@ function onRunClick() {
 								:open="Boolean(expandedActionIds[action.actionId])"
 								@update:open="setActionPreviewOpen(action.actionId, $event)"
 							>
-								<CollapsibleTrigger as-child>
-									<N8nAiActivityStepButton
-										size="small"
-										full-width
-										:class="$style.itemTrigger"
-										data-testid="agent-held-action-preview-toggle"
+								<div :class="$style.itemHeader">
+									<CollapsibleTrigger as-child>
+										<N8nAiActivityStepButton
+											size="small"
+											full-width
+											:class="$style.itemTrigger"
+											data-testid="agent-held-action-preview-toggle"
+										>
+											<template #prefix>
+												<AgentHeldActionIcon :action="action" :size="16" />
+											</template>
+											<span :class="$style.itemLabel" data-testid="agent-held-action-title">{{
+												heldActionTitle(action)
+											}}</span>
+											<template #suffix>
+												<span
+													v-if="actionStatus(action.actionId) === 'failed'"
+													:class="$style.failedTag"
+													data-testid="agent-held-action-failed"
+												>
+													{{ i18n.baseText('agents.testRun.holdReplay.actionFailed') }}
+												</span>
+												<N8nIcon
+													v-else-if="actionStatus(action.actionId)"
+													icon="check"
+													size="xsmall"
+													:class="$style.doneIcon"
+													aria-hidden="true"
+												/>
+												<N8nAiActivityStepChevron
+													:open="Boolean(expandedActionIds[action.actionId])"
+												/>
+											</template>
+										</N8nAiActivityStepButton>
+									</CollapsibleTrigger>
+									<N8nTooltip
+										v-if="showRunOnCards && isHeld(action)"
+										:content="i18n.baseText('agents.testRun.holdReplay.runOneTooltip')"
+										placement="top"
 									>
-										<template #prefix>
-											<AgentHeldActionIcon :action="action" :size="16" />
-										</template>
-										<span :class="$style.itemLabel">{{ heldActionRowLabel(action) }}</span>
-										<template #suffix>
-											<span
-												v-if="actionStatus(action.actionId) === 'failed'"
-												:class="$style.failedTag"
-												data-testid="agent-held-action-failed"
-											>
-												{{ i18n.baseText('agents.testRun.holdReplay.actionFailed') }}
-											</span>
-											<N8nIcon
-												v-else-if="actionStatus(action.actionId)"
-												icon="check"
-												size="xsmall"
-												:class="$style.doneIcon"
-												aria-hidden="true"
-											/>
-											<N8nAiActivityStepChevron
-												:open="Boolean(expandedActionIds[action.actionId])"
-											/>
-										</template>
-									</N8nAiActivityStepButton>
-								</CollapsibleTrigger>
+										<N8nButton
+											variant="ghost"
+											size="small"
+											icon="play"
+											:class="$style.runOne"
+											:disabled="props.busy || props.runDisabled"
+											data-testid="agent-held-action-run-btn"
+											@click="onRunOneClick(action)"
+										>
+											{{ runOneLabel }}
+										</N8nButton>
+									</N8nTooltip>
+								</div>
 
 								<N8nAnimatedCollapsibleContent>
 									<div :class="$style.preview" data-testid="agent-held-action-preview-body">
@@ -294,7 +342,7 @@ function onRunClick() {
 						</li>
 					</ul>
 
-					<div v-if="!props.committed" :class="$style.footer">
+					<div v-if="heldActions.length > 0" :class="$style.footer">
 						<N8nTooltip
 							:content="i18n.baseText('agents.testRun.holdReplay.runActionsTooltip')"
 							placement="top"
@@ -382,6 +430,17 @@ function onRunClick() {
 	min-width: 0;
 }
 
+.itemHeader {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--4xs);
+	min-width: 0;
+}
+
+.runOne {
+	flex-shrink: 0;
+}
+
 .itemTrigger {
 	--ai-activity-step--padding: var(--spacing--4xs) var(--spacing--2xs);
 	--ai-activity-step--height: auto;
@@ -389,6 +448,8 @@ function onRunClick() {
 	/* An open row stays quiet. The button would keep it filled. */
 	--button--color--background-active: transparent;
 
+	flex: 1 1 auto;
+	min-width: 0;
 	gap: var(--spacing--2xs);
 	/* The hover fill lines its text up with the note above. */
 	margin-inline-start: calc(-1 * var(--spacing--2xs));

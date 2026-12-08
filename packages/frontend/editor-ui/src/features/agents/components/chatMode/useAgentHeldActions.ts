@@ -16,6 +16,24 @@ export interface UseAgentHeldActionsOptions {
 }
 
 /**
+ * Adds the results of a later run to the earlier runs of the same reply.
+ * A reply can run its actions one at a time, so each run returns only some of them.
+ */
+export function mergeCommitResponses(
+	previous: AgentTestRunCommitResponse | undefined,
+	next: AgentTestRunCommitResponse,
+): AgentTestRunCommitResponse {
+	if (!previous) return next;
+	const results = new Map(previous.results.map((result) => [result.actionId, result]));
+	for (const result of next.results) {
+		// A repeat run of an action returns `already_committed`. Keep its first result.
+		if (result.status === 'already_committed' && results.has(result.actionId)) continue;
+		results.set(result.actionId, result);
+	}
+	return { committedAt: next.committedAt, results: [...results.values()] };
+}
+
+/**
  * Manages the V1 Hold & Replay commit modal and per-reply committed state
  * for held write actions in an agent test chat.
  */
@@ -113,7 +131,7 @@ export function useAgentHeldActions(options: UseAgentHeldActionsOptions) {
 			}
 			committedByReply.value = {
 				...committedByReply.value,
-				[replyId]: response,
+				[replyId]: mergeCommitResponses(committedByReply.value[replyId], response),
 			};
 			pendingReplyId.value = null;
 			pendingActions.value = [];

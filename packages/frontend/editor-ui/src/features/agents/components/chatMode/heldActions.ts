@@ -42,12 +42,33 @@ const KNOWN_APP_NODE_TYPES: ReadonlyArray<{ pattern: RegExp; name: string; nodeT
 	},
 ];
 
-function inferKnownApp(toolName: string) {
-	const normalized = toolName
+function normalizeToolName(toolName: string): string {
+	return toolName
 		.replace(/([a-z])([A-Z])/g, '$1 $2')
 		.replace(/[_:-]+/g, ' ')
 		.toLowerCase();
+}
+
+function inferKnownApp(toolName: string) {
+	const normalized = normalizeToolName(toolName);
 	return KNOWN_APP_NODE_TYPES.find(({ pattern }) => pattern.test(normalized));
+}
+
+function startsWithVerb(label: string): boolean {
+	return TITLE_VERBS.has(label.split(' ')[0]?.toLowerCase() ?? '');
+}
+
+/**
+ * The action of a tool whose app name has more than one word, such as
+ * `google_sheets_append_row`: the split on `_` reads `Sheets append row`, so drop the app.
+ */
+function actionWithoutAppName(toolName: string, appPattern: RegExp, actionLabel: string): string {
+	if (startsWithVerb(actionLabel)) return actionLabel;
+	const rest = normalizeToolName(toolName.replace(/^mcp_+(?=[^_])/i, ''))
+		.replace(appPattern, ' ')
+		.replace(/\s+/g, ' ')
+		.trim();
+	return rest && startsWithVerb(rest) ? sentenceCase(rest) : actionLabel;
 }
 
 const TARGET_KEYS = [
@@ -212,9 +233,14 @@ export function isHeldWriteToolCall(toolCall: ToolCall): boolean {
 
 export function extractHeldActions(toolCalls: readonly ToolCall[]): AgentHeldAction[] {
 	return toolCalls.filter(isHeldWriteToolCall).map((toolCall) => {
-		const { appName: inferredAppName, actionLabel } = inferAppAndAction(toolCall.tool);
+		const { appName: inferredAppName, actionLabel: inferredAction } = inferAppAndAction(
+			toolCall.tool,
+		);
 		const knownApp = inferKnownApp(toolCall.tool);
 		const appName = knownApp?.name ?? inferredAppName;
+		const actionLabel = knownApp
+			? actionWithoutAppName(toolCall.tool, knownApp.pattern, inferredAction)
+			: inferredAction;
 		return {
 			actionId: toolCall.toolCallId,
 			toolName: toolCall.tool,
@@ -237,6 +263,136 @@ export function heldActionRowLabel(action: AgentHeldAction): string {
 	return i18n.baseText('agents.testRun.holdReplay.actionRow', {
 		interpolate: { app: action.appName, action: action.actionLabel },
 	});
+}
+
+export type HeldActionTargetKind = 'issue' | 'channel' | 'recipient' | 'sheet';
+
+export interface HeldActionTarget {
+	kind: HeldActionTargetKind;
+	text: string;
+	/** The row of a sheet target, when the action names one. */
+	row?: string;
+}
+
+const TITLE_VERBS: ReadonlySet<string> = new Set([
+	...ACTION_VERBS,
+	'assign',
+	'cancel',
+	'close',
+	'comment',
+	'complete',
+	'invite',
+	'move',
+	'publish',
+	'reopen',
+	'schedule',
+	'share',
+	'submit',
+	'upload',
+]);
+
+const ISSUE_KEY_KEYS = ['issueKey', 'issueId', 'issue', 'identifier', 'key', 'ticket', 'ticketId'];
+const ISSUE_NUMBER_KEYS = ['issueNumber', 'number'];
+const CHANNEL_KEYS = ['channel', 'channelName', 'channelId'];
+const RECIPIENT_KEYS = ['to', 'recipient', 'recipients', 'sendTo', 'toEmail'];
+const SHEET_KEYS = ['sheetName', 'sheet', 'tab', 'tableName', 'table'];
+const ROW_KEYS = ['rowNumber', 'row', 'rowIndex', 'rowId'];
+
+const ISSUE_KEY_PATTERN = /^[A-Z][A-Z0-9]+-\d+$/;
+/** Slack channel names are lowercase. Channel IDs, such as `C0123ABC`, are not. */
+const CHANNEL_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]*$/;
+
+/** A plain value, or the shown value of a resource locator, such as `{ value, cachedResultName }`. */
+function readText(value: unknown): string | undefined {
+	if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+	if (typeof value === 'string') return value.trim() || undefined;
+	if (isRecord(value)) {
+		return readText(value.cachedResultName) ?? readText(value.value);
+	}
+	return undefined;
+}
+
+function firstText(input: Record<string, unknown>, keys: readonly string[]): string | undefined {
+	for (const key of keys) {
+		const text = readText(input[key]);
+		if (text) return text;
+	}
+	return undefined;
+}
+
+function readRecipients(input: Record<string, unknown>): string | undefined {
+	for (const key of RECIPIENT_KEYS) {
+		const value = input[key];
+		const list = Array.isArray(value)
+			? value.map(readText).filter((item): item is string => Boolean(item))
+			: (readText(value)
+					?.split(',')
+					.map((item) => item.trim())
+					.filter(Boolean) ?? []);
+		if (list.length === 0) continue;
+		if (list.length === 1) return list[0];
+		return i18n.baseText('agents.testRun.holdReplay.targetMore', {
+			interpolate: { first: list[0], count: String(list.length - 1) },
+		});
+	}
+	return undefined;
+}
+
+/**
+ * The object that an action changes, from the tool arguments: an issue key, a channel,
+ * a recipient, or a sheet and row. Returns nothing when the arguments name none of these.
+ */
+export function heldActionTarget(input: unknown): HeldActionTarget | undefined {
+	if (!isRecord(input)) return undefined;
+
+	for (const key of ISSUE_KEY_KEYS) {
+		const text = readText(input[key]);
+		if (text && ISSUE_KEY_PATTERN.test(text)) return { kind: 'issue', text };
+	}
+	const issueNumber = firstText(input, ISSUE_NUMBER_KEYS);
+	if (issueNumber && /^\d+$/.test(issueNumber)) return { kind: 'issue', text: `#${issueNumber}` };
+
+	const channel = firstText(input, CHANNEL_KEYS);
+	if (channel) {
+		const text = CHANNEL_NAME_PATTERN.test(channel) ? `#${channel}` : channel;
+		return { kind: 'channel', text };
+	}
+
+	const recipients = readRecipients(input);
+	if (recipients) return { kind: 'recipient', text: recipients };
+
+	const sheet = firstText(input, SHEET_KEYS);
+	if (sheet) {
+		const row = firstText(input, ROW_KEYS);
+		return row ? { kind: 'sheet', text: sheet, row } : { kind: 'sheet', text: sheet };
+	}
+
+	return undefined;
+}
+
+/**
+ * Names an action by its verb, object and target, such as `Update issue BILL-482`.
+ * Falls back to `heldActionRowLabel` when the action has no verb or no known target.
+ */
+export function heldActionTitle(action: AgentHeldAction): string {
+	const target = heldActionTarget(action.input);
+	if (!target || !startsWithVerb(action.actionLabel)) return heldActionRowLabel(action);
+
+	const interpolate = { action: action.actionLabel, target: target.text };
+	switch (target.kind) {
+		case 'issue':
+			return i18n.baseText('agents.testRun.holdReplay.actionTitle.issue', { interpolate });
+		case 'channel':
+			return i18n.baseText('agents.testRun.holdReplay.actionTitle.channel', { interpolate });
+		case 'recipient':
+			return i18n.baseText('agents.testRun.holdReplay.actionTitle.recipient', { interpolate });
+		case 'sheet':
+			return target.row
+				? i18n.baseText('agents.testRun.holdReplay.actionTitle.sheetRow', {
+						interpolate: { ...interpolate, row: target.row },
+					})
+				: i18n.baseText('agents.testRun.holdReplay.actionTitle.sheet', { interpolate });
+	}
 }
 
 export function formatPreviewEntries(input: unknown): Array<{ key: string; value: string }> {
