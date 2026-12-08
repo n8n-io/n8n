@@ -266,9 +266,17 @@ export class LeaseRepository {
 			});
 		}
 		if (filter.excludedKeys.length > 0) {
-			query.andWhere('l.key NOT IN (:...excludedKeys)', {
-				excludedKeys: [...filter.excludedKeys],
-			});
+			// One bound parameter for the whole list, so its length is not limited by the driver.
+			query.andWhere(
+				this.isPostgres
+					? 'l.key <> ALL(CAST(:excludedKeys AS TEXT[]))'
+					: 'l.key NOT IN (SELECT value FROM json_each(:excludedKeys))',
+				{
+					excludedKeys: this.isPostgres
+						? [...filter.excludedKeys]
+						: JSON.stringify(filter.excludedKeys),
+				},
+			);
 		}
 	}
 }

@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, h } from 'vue';
+import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, h, useTemplateRef } from 'vue';
 import { useToast } from '@n8n/composables/useToast';
 import { usePostHog } from '@/app/stores/posthog.store';
-import type { ITimeoutHMS, IWorkflowSettings, IWorkflowShortResponse } from '@/Interface';
+import type { ITimeoutHMS, IWorkflowSettings } from '@/Interface';
 import type { WorkflowDataUpdate } from '@n8n/rest-api-client/api/workflows';
 import { useUIStore } from '@/app/stores/ui.store';
 import {
@@ -20,6 +20,7 @@ import {
 	N8nBadge,
 	N8nButton,
 	N8nCombobox2,
+	N8nCombobox2Item,
 	N8nDialog,
 	N8nDialogBody,
 	N8nDialogFooter,
@@ -36,7 +37,6 @@ import {
 	N8nTooltip,
 	type ComboboxOptionBase,
 } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import type {
 	ICustomTelemetryTag,
 	WorkflowSettings,
@@ -63,7 +63,6 @@ import { ProjectTypes } from '@/features/collaboration/projects/projects.types';
 import { getResourcePermissions } from '@n8n/permissions';
 import { useI18n } from '@n8n/i18n';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
-import { useDebounce } from '@n8n/composables/useDebounce';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import { useMcp } from '@n8n/frontend-module-mcp';
 import RedactionMembersModal from '@/features/workflows/components/WorkflowSettings/RedactionMembersModal.vue';
@@ -76,6 +75,7 @@ import * as securitySettingsApi from '@n8n/rest-api-client/api/security-settings
 import type { RedactionFloor } from '@n8n/api-types';
 import { hasPermission } from '@/app/utils/rbac/permissions';
 import WorkflowCustomTelemetryTags from '@/features/workflows/components/WorkflowSettings/WorkflowCustomTelemetryTags.vue';
+import { useRemoteSearch } from '@n8n/composables/useRemoteSearch';
 import {
 	confirmEngineV2Switch,
 	findEngineV2Issues,
@@ -154,8 +154,11 @@ const executionLogicAllOptions = ref<Array<{ key: string; value: string; descrip
 ]);
 const timezones = ref<ComboboxOptionBase[]>([]);
 const workflowSettings = ref<IWorkflowSettings>({} as IWorkflowSettings);
-const workflows = ref<IWorkflowShortResponse[]>([]);
-const credentialResolverSelectRef = ref<InstanceType<typeof N8nSelect> | null>(null);
+const credentialResolverOpen = ref(false);
+const credentialResolverFieldKey = ref(0);
+const credentialResolverSearchTerm = ref('');
+const credentialResolverField = useTemplateRef('credentialResolverField');
+const CREATE_CREDENTIAL_RESOLVER = '__create_credential_resolver__';
 const originalBinaryMode = ref<undefined | WorkflowSettingsBinaryMode>(undefined);
 
 const {
@@ -193,6 +196,10 @@ const selectedResolverId = computed({
 			: undefined;
 	},
 	set(value: string | undefined) {
+		if (value === CREATE_CREDENTIAL_RESOLVER) return;
+		// A clear empties the input, but the getter falls back to the system resolver.
+		// Remount the field so it shows the label of that fallback.
+		if (value === undefined) void remountCredentialResolverFieldAfterClear();
 		// Don't persist when the user (re)selects the system resolver — it's the
 		// implicit fallback already, and storing the id would tie the workflow to
 		// a specific seeded row.
@@ -818,33 +825,96 @@ const loadTimezones = async () => {
 	}
 };
 
-const loadWorkflows = async (searchTerm?: string) => {
-	const workflowsData = (await workflowsListStore.searchWorkflows({
-		query: searchTerm,
-		isArchived: false,
-		triggerNodeTypes: ['n8n-nodes-base.errorTrigger'],
-	})) as IWorkflowShortResponse[];
-	workflowsData.sort((a, b) => {
-		if (a.name.toLowerCase() < b.name.toLowerCase()) {
-			return -1;
-		}
-		if (a.name.toLowerCase() > b.name.toLowerCase()) {
-			return 1;
-		}
-		return 0;
-	});
-
-	workflowsData.unshift({
-		id: 'DEFAULT',
-		name: i18n.baseText('workflowSettings.noWorkflow'),
-	} as IWorkflowShortResponse);
-
-	workflows.value = workflowsData;
+type ErrorWorkflowChoice = {
+	id: string;
+	name: string;
+	active?: boolean;
 };
 
+async function fetchErrorWorkflows(query: string): Promise<ErrorWorkflowChoice[]> {
+	const matches = await workflowsListStore.searchWorkflows({
+		query: query || undefined,
+		isArchived: false,
+		triggerNodeTypes: ['n8n-nodes-base.errorTrigger'],
+	});
+	const choices: ErrorWorkflowChoice[] = matches.map((workflow) => ({
+		id: workflow.id,
+		name: workflow.name,
+		active: workflow.active,
+	}));
+	choices.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+	return choices;
+}
+
+function showErrorWorkflowsLoadError(error: unknown) {
+	toast.showError(error, i18n.baseText('workflowSettings.errorWorkflow.loadError.title'), {
+		message: i18n.baseText('workflowSettings.errorWorkflow.loadError.message'),
+	});
+}
+
+const {
+	results: errorWorkflows,
+	loading: errorWorkflowsLoading,
+	load: loadErrorWorkflows,
+	search: searchErrorWorkflows,
+} = useRemoteSearch<ErrorWorkflowChoice>({
+	fetch: fetchErrorWorkflows,
+	onError: showErrorWorkflowsLoadError,
+});
+
+// The combobox also emits the text that it writes itself (the selected label, or the raw id),
+// and it shows the raw id when the selected item leaves `items`.
+const selectedErrorWorkflow = ref<ErrorWorkflowChoice>();
+let requestedErrorWorkflowQuery = '';
+
+watch([errorWorkflows, () => workflowSettings.value.errorWorkflow], ([workflows, id]) => {
+	selectedErrorWorkflow.value =
+		workflows.find((workflow) => workflow.id === id) ??
+		(selectedErrorWorkflow.value?.id === id ? selectedErrorWorkflow.value : undefined);
+});
+
+const errorWorkflowItems = computed(() => {
+	const selected = selectedErrorWorkflow.value;
+	const workflows =
+		selected && !errorWorkflows.value.some((workflow) => workflow.id === selected.id)
+			? [...errorWorkflows.value, selected]
+			: errorWorkflows.value;
+	return workflows.map((workflow) => ({
+		value: workflow.id,
+		label: workflow.name ?? '',
+		disabled: workflow.active === false,
+	}));
+});
+
+function onErrorWorkflowSearchTerm(term: string) {
+	const selectedId = workflowSettings.value.errorWorkflow;
+	const selectedName = errorWorkflowItems.value.find((item) => item.value === selectedId)?.label;
+	const query = term === selectedId || term === selectedName ? '' : term;
+	if (query === requestedErrorWorkflowQuery) return;
+	requestedErrorWorkflowQuery = query;
+	searchErrorWorkflows(query);
+}
+
+function remountCredentialResolverField() {
+	credentialResolverFieldKey.value += 1;
+	credentialResolverSearchTerm.value = '';
+}
+
+// The remount drops the old input before the clear handler of the field can focus it.
+// Focus the new input, so keyboard users stay in the field.
+async function remountCredentialResolverFieldAfterClear() {
+	remountCredentialResolverField();
+	await nextTick();
+	credentialResolverField.value?.focusOnInput();
+	// The field opens its list on focus. A clear must leave the list closed.
+	credentialResolverOpen.value = false;
+}
+
 const handleCreateNewResolver = async () => {
-	// Close the dropdown first
-	credentialResolverSelectRef.value?.blur();
+	credentialResolverOpen.value = false;
+	// Closing through `open` skips the close step of the field. Remount it, so it drops
+	// the search text and shows the label of the resolver that onSave selects.
+	remountCredentialResolverField();
 	await nextTick();
 
 	openCreateModal({
@@ -871,8 +941,31 @@ const handleEditResolver = async () => {
 	});
 };
 
-const { debounce } = useDebounce();
-const debouncedLoadWorkflows = debounce(loadWorkflows, { debounceTime: 300, trailing: true });
+const credentialResolverItems = computed(() => {
+	const items: Array<{
+		value: string;
+		label: string;
+		icon?: 'plus';
+		onSelect?: (event: Event) => void;
+	}> = credentialResolvers.value.map((resolver) => ({
+		value: resolver.id,
+		label: resolver.name,
+	}));
+
+	if (canCreateCredentialResolver) {
+		items.push({
+			value: CREATE_CREDENTIAL_RESOLVER,
+			label: i18n.baseText('workflowSettings.credentialResolver.createNew'),
+			icon: 'plus',
+			onSelect: (event: Event) => {
+				event.preventDefault();
+				void handleCreateNewResolver();
+			},
+		});
+	}
+
+	return items;
+});
 
 const convertToHMS = (num: number): ITimeoutHMS => {
 	if (num > 0) {
@@ -973,6 +1066,12 @@ const saveSettings = async (): Promise<boolean> => {
 	}
 	delete data.settings.maxExecutionTimeout;
 
+	// No selection means no error workflow. The field stays empty so the placeholder shows,
+	// and the save sends the marker the backend already accepts.
+	if (!data.settings.errorWorkflow) {
+		data.settings.errorWorkflow = 'DEFAULT';
+	}
+
 	// `credentialResolverId` is `undefined` in-memory when the n8n system resolver is
 	// selected. The backend merges settings for partial updates, so an absent key keeps
 	// the previously-saved id. Send an explicit empty string so the merge clears it
@@ -1020,7 +1119,7 @@ const saveSettings = async (): Promise<boolean> => {
 		workflow_id: workflowDocumentStore.value.workflowId,
 		// null and undefined values are removed from the object, but we need the keys to be there
 		time_saved: workflowSettings.value.timeSavedPerExecution ?? '',
-		error_workflow: workflowSettings.value.errorWorkflow ?? '',
+		error_workflow: data.settings.errorWorkflow ?? '',
 	});
 
 	if (isMCPEnabled.value && workflowSettings.value.availableInMCP) {
@@ -1116,7 +1215,7 @@ onMounted(async () => {
 	try {
 		const promises: Array<Promise<unknown>> = [
 			workflowsListStore.fetchWorkflow(workflowId.value),
-			loadWorkflows(),
+			loadErrorWorkflows(),
 			loadSaveDataErrorExecutionOptions(),
 			loadSaveDataSuccessExecutionOptions(),
 			loadSaveExecutionProgressOptions(),
@@ -1147,8 +1246,9 @@ onMounted(async () => {
 	if (workflowSettingsData.timeSavedMode === undefined) {
 		workflowSettingsData.timeSavedMode = 'fixed';
 	}
-	if (workflowSettingsData.errorWorkflow === undefined) {
-		workflowSettingsData.errorWorkflow = 'DEFAULT';
+	// Leave the field empty so its placeholder shows.
+	if (!workflowSettingsData.errorWorkflow || workflowSettingsData.errorWorkflow === 'DEFAULT') {
+		workflowSettingsData.errorWorkflow = undefined;
 	}
 	if (workflowSettingsData.timezone === undefined) {
 		workflowSettingsData.timezone = 'DEFAULT';
@@ -1222,6 +1322,8 @@ onMounted(async () => {
 		!credentialResolvers.value.some((r) => r.id === workflowSettingsData.credentialResolverId)
 	) {
 		workflowSettings.value.credentialResolverId = undefined;
+		// The field already rendered the missing id. Remount it so it shows the fallback label.
+		remountCredentialResolverField();
 	}
 
 	timeoutHMS.value = convertToHMS(workflowSettingsData.executionTimeout);
@@ -1250,7 +1352,6 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
-	debouncedLoadWorkflows.cancel?.();
 	unregisterCustomAction('openSavedTimeNodeCreator');
 });
 </script>
@@ -1354,36 +1455,35 @@ onBeforeUnmount(() => {
 							</N8nTooltip>
 						</ElCol>
 						<ElCol :span="14" class="ignore-key-press-canvas">
-							<N8nSelect
+							<N8nCombobox2
 								v-model="workflowSettings.errorWorkflow"
+								size="medium"
+								clearable
+								:items="errorWorkflowItems"
+								:loading="errorWorkflowsLoading"
 								:placeholder="i18n.baseText('workflowSettings.errorWorkflow.placeholder')"
-								filterable
-								remote
-								:remote-method="debouncedLoadWorkflows"
-								remote-show-suffix
+								ignore-filter
 								:disabled="readOnlyEnv || !workflowPermissions.update"
-								:limit-popper-width="true"
 								data-test-id="workflow-settings-error-workflow"
+								@update:search-term="onErrorWorkflowSearchTerm"
 							>
-								<N8nOption
-									v-for="item in workflows"
-									:key="item.id"
-									:label="item.name"
-									:value="item.id"
-									:disabled="item.active === false"
-								>
-									<div :class="$style.optionContent">
-										<span>{{ item.name }}</span>
-										<N8nTooltip
-											v-if="item.active === false"
-											:content="i18n.baseText('resourceLocator.workflow.inactive.tooltip')"
-											placement="top"
-										>
-											<N8nIcon icon="triangle-alert" size="small" :class="$style.inactiveIcon" />
-										</N8nTooltip>
-									</div>
-								</N8nOption>
-							</N8nSelect>
+								<template #item-trailing="{ item, ui }">
+									<N8nTooltip
+										v-if="item.disabled"
+										as-child
+										:content="i18n.baseText('resourceLocator.workflow.inactive.tooltip')"
+										placement="top"
+									>
+										<N8nIcon
+											v-bind="ui"
+											icon="triangle-alert"
+											size="small"
+											:class="$style.inactiveIcon"
+											data-test-id="error-workflow-disabled"
+										/>
+									</N8nTooltip>
+								</template>
+							</N8nCombobox2>
 						</ElCol>
 					</ElRow>
 					<ElRow v-if="isCredentialResolverEnabled" data-test-id="credential-resolver">
@@ -1398,38 +1498,39 @@ onBeforeUnmount(() => {
 						</ElCol>
 						<ElCol :span="14" class="ignore-key-press-canvas">
 							<div :class="$style['credential-resolver-container']">
-								<N8nSelect
-									ref="credentialResolverSelectRef"
+								<N8nCombobox2
+									ref="credentialResolverField"
+									:key="credentialResolverFieldKey"
 									v-model="selectedResolverId"
+									v-model:open="credentialResolverOpen"
+									:items="credentialResolverItems"
 									:placeholder="i18n.baseText('workflowSettings.credentialResolver.placeholder')"
-									filterable
+									size="medium"
 									clearable
 									:disabled="
 										readOnlyEnv || !workflowPermissions.update || !canListCredentialResolvers
 									"
-									:limit-popper-width="true"
 									data-test-id="workflow-settings-credential-resolver"
+									@update:search-term="credentialResolverSearchTerm = $event"
 								>
-									<N8nOption
-										v-for="resolver in credentialResolvers"
-										:key="resolver.id"
-										:label="resolver.name"
-										:value="resolver.id"
-									>
-									</N8nOption>
-									<template v-if="canCreateCredentialResolver" #footer>
-										<button
-											type="button"
-											:class="$style['create-new-button']"
-											:disabled="readOnlyEnv || !workflowPermissions.update"
-											data-test-id="workflow-settings-credential-resolver-create-new"
-											@click="handleCreateNewResolver"
+									<template #item="{ item }">
+										<!-- Reka reads the filter text of an item only on mount. Remount the create
+										item for each search, so its keyword matches the search and it stays visible. -->
+										<N8nCombobox2Item
+											v-if="item.value === CREATE_CREDENTIAL_RESOLVER"
+											:key="credentialResolverSearchTerm"
+											v-bind="item"
+											:keywords="[credentialResolverSearchTerm]"
 										>
-											<N8nIcon size="xsmall" icon="plus" />
-											{{ i18n.baseText('workflowSettings.credentialResolver.createNew') }}
-										</button>
+											<template #item-label>
+												<span data-test-id="workflow-settings-credential-resolver-create-new">
+													{{ item.label }}
+												</span>
+											</template>
+										</N8nCombobox2Item>
+										<N8nCombobox2Item v-else v-bind="item" />
 									</template>
-								</N8nSelect>
+								</N8nCombobox2>
 								<N8nIconButton
 									v-if="isSelectedResolverEditable && canUpdateCredentialResolver"
 									variant="ghost"
@@ -2375,53 +2476,17 @@ onBeforeUnmount(() => {
 	}
 }
 
-.optionContent {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	width: 100%;
-}
-
-.c {
+.inactiveIcon {
 	color: var(--color--warning);
-	opacity: 0;
-	transition: opacity 0.2s ease;
-
-	:global(.el-select-dropdown__item):hover & {
-		opacity: 1;
-	}
 }
 
 .credential-resolver-container {
 	display: flex;
 	align-items: center;
-}
 
-.create-new-button {
-	display: flex;
-	width: 100%;
-	gap: var(--spacing--3xs);
-	align-items: center;
-	font-weight: var(--font-weight--medium);
-	padding: var(--spacing--xs) var(--spacing--md);
-	background-color: var(--color--background--light-2);
-	color: var(--color--text--shade-1);
-
-	border: 0;
-	border-top: var(--border);
-	box-shadow: var(--shadow--light);
-	clip-path: inset(-12px 0 0 0);
-
-	&:not([disabled]) {
-		cursor: pointer;
-		&:hover {
-			color: var(--color--primary);
-		}
-	}
-
-	&[disabled] {
-		opacity: 0.5;
-		cursor: not-allowed;
+	> :first-child {
+		flex: 1;
+		min-width: 0;
 	}
 }
 </style>

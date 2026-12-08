@@ -5,7 +5,7 @@ import { ref, shallowRef } from 'vue';
 import { flushPromises } from '@vue/test-utils';
 import { useRoute } from 'vue-router';
 import ActionsDropdownMenu from '@/app/components/MainHeader/ActionsDropdownMenu.vue';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { WorkflowDocumentStoreKey } from '@/app/constants/injectionKeys';
 import {
 	useWorkflowDocumentStore,
