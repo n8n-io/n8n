@@ -1,0 +1,23 @@
+packages/modules/code-sandbox/backend/src/code-sandbox-client.ts
+  s_5a164b83ed0191::t_4ad3cba6a76766 26-29
+packages/modules/code-sandbox/backend/src/__tests__/scope-client.test.ts
+  s_5a164b83ed0191::t_6100ae06d146d1 49-75
+packages/modules/code-sandbox/backend/src/scope-client.ts
+  s_5a164b83ed0191::t_4ad3cba6a76766 49-61,88-102
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "aa5e6a9efea552de0b90485eeeaddc498884cc98",
+  "prompts": {},
+  "sessions": {
+    "s_5a164b83ed0191": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9f03c930-53c1-4578-a5c7-da6410840c4b",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

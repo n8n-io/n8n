@@ -1,0 +1,44 @@
+.github/WORKFLOWS.md
+  h_52a137d26d774c 310-320
+.github/workflows/ci-pull-requests.yml
+  h_52a137d26d774c 183,186,188
+.github/workflows/release-build-volume-reusable.yml
+  h_52a137d26d774c 1-57
+.github/workflows/release-publish.yml
+  h_52a137d26d774c 54-55,93-108,128-138,152-163
+.github/workflows/release-upload-volume-reusable.yml
+  h_52a137d26d774c 1-57
+.github/workflows/test-workflow-scripts-reusable.yml
+  h_52a137d26d774c 40-42
+packages/packaging/README.md
+  h_52a137d26d774c 1-43
+packages/packaging/cli.mjs
+  h_52a137d26d774c 1-31
+packages/packaging/pack-volume.mjs
+  h_52a137d26d774c 1-94
+packages/packaging/pack-volume.test.mjs
+  h_52a137d26d774c 1-107
+packages/packaging/package.json
+  h_52a137d26d774c 1-9
+packages/packaging/recipes/assistant-smoke-workflow.ts.fixture
+  h_52a137d26d774c 1-9
+packages/packaging/recipes/assistant.mjs
+  h_52a137d26d774c 1-83
+packages/packaging/recipes/stage-assistant-volume.cjs
+  h_52a137d26d774c 1-49
+packages/packaging/validate-volume.py
+  h_52a137d26d774c 1-34
+pnpm-lock.yaml
+  h_52a137d26d774c 10409-10410
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e3a913d8c7e5f9a672e6c46558f18ebacb6f4481",
+  "prompts": {},
+  "humans": {
+    "h_52a137d26d774c": {
+      "author": "Matsuuu <matias.huhta@n8n.io>"
+    }
+  }
+}

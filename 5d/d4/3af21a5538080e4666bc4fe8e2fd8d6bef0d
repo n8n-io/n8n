@@ -1,0 +1,42 @@
+packages/frontend/editor-ui/src/app/composables/useCanvasOperations.ts
+  s_c0a50978ccb780::t_8993b240e6c992 1186
+  s_c0a50978ccb780::t_074fe7086e514f 1701-1702
+  s_c0a50978ccb780::t_d44ade73621964 1945-1957
+packages/frontend/editor-ui/src/features/workflows/canvas/components/Canvas.test.ts
+  s_c0a50978ccb780::t_c430c343e38a35 3031-3039,3041-3046,3049,3052-3103
+  s_c0a50978ccb780::t_c215b32930ec6c 3040,3047-3048,3050-3051
+packages/frontend/editor-ui/src/app/constants/durations.ts
+  s_c0a50978ccb780::t_be28e5e43b167d 15-17
+packages/frontend/editor-ui/src/app/views/NodeView.vue
+  s_c0a50978ccb780::t_7052efe14b27f8 1062-1063,1765-1766
+packages/frontend/editor-ui/src/features/workflows/canvas/components/WorkflowCanvas.vue
+  s_c0a50978ccb780::t_977212d652b8f3 254-255
+packages/frontend/editor-ui/src/features/workflows/canvas/components/WorkflowCanvas.test.ts
+  s_c0a50978ccb780::t_ca9133daee4d4a 2,8-12,76-90
+packages/frontend/editor-ui/src/app/composables/useCanvasOperations.test.ts
+  s_c0a50978ccb780::t_887a834563b1af 942-952,961,984,1016-1042,1120-1145
+  s_c0a50978ccb780::t_d3d8740e9e4662 23-27
+  s_c0a50978ccb780::t_9c08fec25091cb 1146-1147
+packages/frontend/editor-ui/src/app/utils/nodeViewUtils.ts
+  s_c0a50978ccb780::t_627168c4e62a49 228-229
+packages/frontend/editor-ui/src/features/workflows/canvas/components/Canvas.vue
+  s_c0a50978ccb780::t_be28e5e43b167d 13,1322
+  s_c0a50978ccb780::t_204eed98585866 1288-1290,1292-1293,1314-1315,1321,1323,1327-1333,1649-1650
+  s_c0a50978ccb780::t_f8753b3375be9c 1651
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5dd43af21a5538080e4666bc4fe8e2fd8d6bef0d",
+  "prompts": {},
+  "sessions": {
+    "s_c0a50978ccb780": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6afc68ed-7d2e-4984-b43e-ea64fe508354",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

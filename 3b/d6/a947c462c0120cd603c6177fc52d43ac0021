@@ -1,0 +1,25 @@
+packages/frontend/editor-ui/src/features/agents/views/AgentBuilderView.vue
+  s_d8cd488fd53511::t_28d0e3cbe4a03d 996,3459-3462
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentBuilderView.test.ts
+  s_d8cd488fd53511::t_3ad32f45c0323d 3491-3520
+packages/frontend/editor-ui/src/features/agents/composables/useAgentBuilderSession.ts
+  s_d8cd488fd53511::t_28d0e3cbe4a03d 83-84,93-98,132
+packages/quality/testing/playwright/tests/e2e/agents/agent-builder-chat-modes.spec.ts
+  s_d8cd488fd53511::t_e358ee9c24ba73 222-255
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3bd6a947c462c0120cd603c6177fc52d43ac0021",
+  "prompts": {},
+  "sessions": {
+    "s_d8cd488fd53511": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d4d603fb-fbfe-4d96-9bd0-718bb874f57b",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}

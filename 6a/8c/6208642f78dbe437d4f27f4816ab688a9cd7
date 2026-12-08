@@ -1,0 +1,20 @@
+.github/WORKFLOWS.md
+  h_52a137d26d774c 318-321
+.github/workflows/release-preview-assistant-volume.yml
+  h_52a137d26d774c 1-89
+packages/packaging/README.md
+  h_52a137d26d774c 45-61
+packages/packaging/recipes/assistant/stage-input.mjs
+  h_52a137d26d774c 4,6,10-21,54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6a8c6208642f78dbe437d4f27f4816ab688a9cd7",
+  "prompts": {},
+  "humans": {
+    "h_52a137d26d774c": {
+      "author": "Matsuuu <matias.huhta@n8n.io>"
+    }
+  }
+}

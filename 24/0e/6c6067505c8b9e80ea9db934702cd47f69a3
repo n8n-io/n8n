@@ -1,0 +1,18 @@
+.github/WORKFLOWS.md
+  h_52a137d26d774c 1248-1249,1253-1258,1271,1281-1283
+.github/workflows/ci-restrict-private-merges.yml
+  h_52a137d26d774c 8,26,29-36,45-46,58-59,91-92,94
+.github/workflows/sec-publish-fix.yml
+  h_52a137d26d774c 6,10-14,38-43,45-47,54,60
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "240e6c6067505c8b9e80ea9db934702cd47f69a3",
+  "prompts": {},
+  "humans": {
+    "h_52a137d26d774c": {
+      "author": "Matsuuu <matias.huhta@n8n.io>"
+    }
+  }
+}

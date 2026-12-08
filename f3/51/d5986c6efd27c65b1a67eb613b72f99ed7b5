@@ -1,0 +1,29 @@
+packages/nodes-base/nodes/Microsoft/Teams/MicrosoftTeamsTrigger.node.ts
+  s_19d0075c8a53f6::t_9611642c23d6de 15,425,671-674
+packages/nodes-base/nodes/Microsoft/Teams/test/trigger/message-filters.test.ts
+  s_19d0075c8a53f6::t_2d3715e26cb6ce 4,17,177-182,209-212,328,331-348,352-369,641-671,673-724
+  s_19d0075c8a53f6::t_9a64587c862c50 349-351,370
+packages/nodes-base/nodes/Microsoft/Teams/v2/helpers/message-filters.ts
+  s_19d0075c8a53f6::t_9611642c23d6de 5-6,72-92,103-105,126-128,130,135-137,140-144,147-151,153,155-178,183-184,250-251,311-314,320,339,359-362,364-369,393-397
+packages/nodes-base/nodes/Microsoft/Teams/test/v2/servicePrincipalDisplayOptions.test.ts
+  s_19d0075c8a53f6::t_2d3715e26cb6ce 420-424
+packages/nodes-base/nodes/Microsoft/Teams/test/trigger/MicrosoftTeamTrigger.test.ts
+  s_19d0075c8a53f6::t_2d3715e26cb6ce 484-501,2247,2254,2257-2261
+  s_19d0075c8a53f6::t_9a64587c862c50 14-18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f351d5986c6efd27c65b1a67eb613b72f99ed7b5",
+  "prompts": {},
+  "sessions": {
+    "s_19d0075c8a53f6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "26141c98-b309-4f29-9b08-56b2cc676f66",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}

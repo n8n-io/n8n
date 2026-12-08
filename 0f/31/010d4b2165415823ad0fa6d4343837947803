@@ -1,0 +1,37 @@
+packages/frontend/editor-ui/src/app/components/TypesLoadErrorState.test.ts
+  s_dc41d2fa387efc::t_140edb42fb06f6 17,19
+  s_dc41d2fa387efc::t_2cd6888f6c4588 1-16,18,20-43
+packages/frontend/editor-ui/src/app/layouts/WorkflowLayout.vue
+  s_dc41d2fa387efc::t_eb363bd448a368 2,19,53-68,83-84,88-94,98,139-145
+packages/frontend/editor-ui/src/app/layouts/documentStoreNullWindow.test.ts
+  s_dc41d2fa387efc::t_f57a1fdd3fe590 60-61
+packages/frontend/editor-ui/src/features/credentials/views/CredentialsView.test.ts
+  s_dc41d2fa387efc::t_cd3943676a872c 160,164
+  s_dc41d2fa387efc::t_bfa195d384f74b 24-25,140-159,161-163,165-212
+  s_dc41d2fa387efc::t_7cf15a5b11e23f 213-214
+packages/frontend/editor-ui/src/features/credentials/views/CredentialsView.vue
+  s_dc41d2fa387efc::t_42aeea010fc4e6 6,18,33,55,106-120,323-325,411-416
+  s_dc41d2fa387efc::t_a2609587fb292f 417
+packages/frontend/editor-ui/src/app/layouts/WorkflowLayout.test.ts
+  s_dc41d2fa387efc::t_22472e3e5542a8 279,282,287,292,314,316,341,343
+  s_dc41d2fa387efc::t_f57a1fdd3fe590 2-3,52-53,272-278,280-281,283-286,288-291,293-313,315,317-340,342,344-350
+  s_dc41d2fa387efc::t_149486bd94154f 351
+packages/frontend/editor-ui/src/app/components/TypesLoadErrorState.vue
+  s_dc41d2fa387efc::t_1dfc1317842d12 1-59
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0f31010d4b2165415823ad0fa6d4343837947803",
+  "prompts": {},
+  "sessions": {
+    "s_dc41d2fa387efc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b41209fc-53b5-4d0f-9eba-1e654c355ce6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

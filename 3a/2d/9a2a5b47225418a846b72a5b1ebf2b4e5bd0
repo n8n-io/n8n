@@ -1,0 +1,48 @@
+packages/modules/promotions/frontend/src/components/PromoteInstanceDialog.vue
+  s_962052f884c77a::t_34aaad8246c25a 248
+packages/quality/testing/playwright/tests/e2e/settings/environments/promotion-missing-dependencies.spec.ts
+  s_962052f884c77a::t_34aaad8246c25a 168-169,174,178,188-189,203-204,207-219,221-223,273-274,279,281,295,299-300,303-312
+packages/modules/promotions/frontend/src/components/PromotionUnresolvedSummary.vue
+  s_962052f884c77a::t_34aaad8246c25a 1-68
+packages/modules/promotions/frontend/src/components/PromotionMissingDependencyList.test.ts
+  s_962052f884c77a::t_34aaad8246c25a 37-38,40-44,53-54,65,67,73,85
+packages/modules/promotions/frontend/src/components/ApplyUnresolvedDialog.vue
+  s_962052f884c77a::t_34aaad8246c25a 13-14,17-18,20-25,30,32-33,35-36,44,49,52,64
+packages/modules/promotions/frontend/src/components/PromoteSelectionDialog.test.ts
+  s_962052f884c77a::t_34aaad8246c25a 40,44,62-65,67,70-72,74-76,78-88,93-132
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.test.ts
+  s_962052f884c77a::t_7bf343afb4207f 1591
+  s_962052f884c77a::t_34aaad8246c25a 208-213,1581,1588-1589,1595,1597-1599,1601-1608,1610-1612,1614-1619,1621-1644,1647,1649,1659-1660,1664-1671,1674-1676,1678,1680,1682,1733,1788-1793,1819,1838-1839,2070,2193,2208,2216,2228,2230-2232,2242-2246,2427,2469,2477-2478,2480-2488,2494-2504,2506-2513,2515,2517-2520,2523,2537-2539,2541-2543,2545,2548,2674,2676-2678,2688,2729,2872-2873,2876,2895,2897-2899,3057-3060,3214,3268-3269,3273-3278,3357-3358
+packages/quality/testing/playwright/pages/promotion-preview-page.ts
+  s_962052f884c77a::t_34aaad8246c25a 74,87-94,98-99,101,103
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.vue
+  s_962052f884c77a::t_34aaad8246c25a 157-158,388,390-393,708
+packages/modules/promotions/frontend/src/components/PromotionMissingDependencyList.vue
+  s_962052f884c77a::t_34aaad8246c25a 13,15,17,27
+packages/modules/promotions/frontend/src/composables/usePromotionUnresolvedSummary.test.ts
+  s_962052f884c77a::t_34aaad8246c25a 1-125
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_962052f884c77a::t_34aaad8246c25a 12336-12342
+packages/modules/promotions/frontend/src/components/ApplyUnresolvedDialog.test.ts
+  s_962052f884c77a::t_34aaad8246c25a 4,13,15,18-22,28-37,39-45,48-49,52,54-57,62-64,66-78,80,87,109-110
+packages/modules/promotions/frontend/src/composables/usePromotionUnresolvedSummary.ts
+  s_962052f884c77a::t_34aaad8246c25a 1-79
+packages/modules/promotions/frontend/src/components/PromoteSelectionDialog.vue
+  s_962052f884c77a::t_34aaad8246c25a 15,17,26-29,47-51,54-55,58-62,92,98,101-107,121,133-136
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3a2d9a2a5b47225418a846b72a5b1ebf2b4e5bd0",
+  "prompts": {},
+  "sessions": {
+    "s_962052f884c77a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "695472ea-f527-480a-b718-5761fb29d0c9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}
