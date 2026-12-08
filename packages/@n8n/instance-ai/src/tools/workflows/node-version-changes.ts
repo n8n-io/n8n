@@ -18,7 +18,10 @@ const MAX_TEXT_LENGTH = 120;
 const MAX_OUTCOMES = 50;
 /** Bounds the cost of the secret scan of one value. */
 const MAX_SCAN_LENGTH = 16_000;
-/** Characters that the secret scan reads in one save. Bounds the scan time of one save. */
+/**
+ * Scan budget of one save, in characters. Bounds the scan time of one save. The function checks
+ * it before each row, so the last row can pass it by 2 values of `MAX_SCAN_LENGTH`.
+ */
 const MAX_SCAN_TOTAL = 100_000;
 
 type ParameterPath = Array<string | number>;
@@ -57,13 +60,13 @@ function valueAtPath(root: unknown, path: ParameterPath): unknown {
 /** A list row that holds a secret, for example the `X-API-Key` row of a header list. */
 const isSensitiveRow = (row: unknown) =>
 	isRecord(row) &&
-	// Stryker disable next-line ConditionalExpression: the check is for typing, a row name is text
+	// Stryker disable next-line ConditionalExpression: the check is for typing, the pattern does not match a name that is absent
 	[row.name, row.key].some((name) => typeof name === 'string' && isSensitiveKey(name));
 
 /**
  * Returns a boolean, or the masked text of a value.
  * `root` holds the row of a nested value. The function reads it only for a path of 2 or more
- * segments.
+ * segments. The function takes the scanned length from `scanBudget`.
  */
 function formatValue(
 	value: unknown,
@@ -90,8 +93,8 @@ function formatValue(
 	// A top-level secret has the password flag, and `nodeCredentialType` holds no secret.
 	if (isNested && isSensitiveKey(leaf)) return DEFAULT_PLACEHOLDER;
 
-	// `redactDeep` from `@n8n/utils` does not fit: it also masks a boolean, and it has no rule for
-	// password names or rows.
+	// `redactDeep` from `@n8n/utils` does not fit: it also masks a boolean under a secret name,
+	// and it has no rule for password names or rows.
 	// `JSON.stringify` returns `undefined` for a value that is `undefined`.
 	const text =
 		typeof value === 'string'
