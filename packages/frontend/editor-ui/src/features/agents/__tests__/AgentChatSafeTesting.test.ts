@@ -236,6 +236,10 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 			expect(notice).toHaveTextContent('run_custom_code');
 			expect(notice).not.toHaveTextContent('gmail_send');
 		});
+		// The changes note is gone from the default empty state too.
+		expect(
+			container.querySelector('[data-testid="agent-test-run-changes-note"]'),
+		).not.toBeInTheDocument();
 
 		const newTestRunBtn = container.querySelector('[data-testid="agent-new-test-run-button"]');
 		expect(newTestRunBtn).toBeInTheDocument();
@@ -294,6 +298,9 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 			expect(container.querySelector('[data-testid="agent-test-run-tools"]')).toBeInTheDocument();
 		});
 		expect(getByTestId('custom-empty-state')).toBeInTheDocument();
+		expect(
+			container.querySelector('[data-testid="agent-test-run-changes-note"]'),
+		).not.toBeInTheDocument();
 	});
 
 	it('does not start a new test run in a chat that the panel opened during the reset', async () => {

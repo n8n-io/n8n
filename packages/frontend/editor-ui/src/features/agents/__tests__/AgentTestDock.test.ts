@@ -202,9 +202,13 @@ describe('AgentTestDock', () => {
 	it('renders header actions inside the header, with no band under it', () => {
 		const wrapper = mountDock({}, undefined, {
 			'header-actions': '<span data-testid="dock-header-status">2 sent</span>',
+			// The dock has no sub-header slot any more. A caller that still fills it gets no band.
+			'sub-header': '<div data-testid="dock-sub-header">Test chat</div>',
 		});
 		const header = wrapper.get('[data-testid="agent-preview-dock-header"]');
 		expect(header.get('[data-testid="dock-header-status"]').text()).toBe('2 sent');
+		expect(wrapper.find('[data-testid="dock-sub-header"]').exists()).toBe(false);
+		expect(wrapper.find('[data-testid="agent-test-chat-sub-header"]').exists()).toBe(false);
 	});
 
 	it('keeps inline test chat in the shared column regardless of the saved dock layout', () => {
