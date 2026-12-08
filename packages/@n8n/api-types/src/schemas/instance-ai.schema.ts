@@ -1330,6 +1330,36 @@ export const assistantTracePayloadSchema = z.object({
 
 export type AssistantTracePayload = z.infer<typeof assistantTracePayloadSchema>;
 
+const instanceAiNodeVersionValueSchema = z.union([z.string(), z.boolean()]);
+
+/** What a node version change did to one setting. */
+export const instanceAiNodeVersionOutcomeSchema = z.object({
+	kind: z.enum(['setAside', 'changedDefault', 'mapped']),
+	/** Parameter path, for example `options.compression`. Shortened. */
+	parameter: z.string(),
+	/** UI label: the display name of a top-level parameter, or the path of a nested one. Shortened. */
+	label: z.string(),
+	/** A boolean, or masked and shortened text. */
+	oldValue: instanceAiNodeVersionValueSchema,
+	/** Absent for `setAside`. */
+	newValue: instanceAiNodeVersionValueSchema.optional(),
+});
+
+/** One node whose version changed in a save of the Assistant, also when `outcomes` is empty. */
+export const instanceAiNodeVersionChangeSchema = z.object({
+	nodeName: z.string(),
+	fromVersion: z.number(),
+	toVersion: z.number(),
+	outcomes: z.array(instanceAiNodeVersionOutcomeSchema),
+	/** Number of outcomes of this node left out because of the size limit of the save. */
+	outcomesOmitted: z.number().optional(),
+});
+export type InstanceAiNodeVersionChange = z.infer<typeof instanceAiNodeVersionChangeSchema>;
+
+export const instanceAiNodeVersionChangesResultSchema = z.object({
+	nodeVersionChanges: z.array(instanceAiNodeVersionChangeSchema).optional(),
+});
+
 /**
  * One entry of the setup panel checklist. Service-keyed (one row per
  * credential type, fanned out to all nodes that use it via `nodeBindings`),
