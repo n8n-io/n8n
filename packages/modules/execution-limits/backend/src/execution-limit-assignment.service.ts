@@ -139,10 +139,22 @@ export class ExecutionLimitAssignmentService {
 	async getProjectLimits(projectId: string): Promise<ProjectLimits | null> {
 		await this.rejectUnlessTeamProjects([projectId]);
 
-		const rows = await this.assignmentRepository.findAssignmentsOfProjects([projectId], {});
-		const row = resolveProjectPolicies(rows).byProject.get(projectId);
+		const [limits] = await this.findLimitsOfProjects([projectId]);
+		return limits;
+	}
 
-		return row ? toProjectLimits(row) : null;
+	/**
+	 * The limit of each project, in the order of `projectIds`, from the same rule as the limit
+	 * check. `null` means that the project has no limit. Does not check the project type.
+	 */
+	async findLimitsOfProjects(projectIds: string[]): Promise<Array<ProjectLimits | null>> {
+		const rows = await this.assignmentRepository.findAssignmentsOfProjects(projectIds, {});
+		const { byProject } = resolveProjectPolicies(rows);
+
+		return projectIds.map((projectId) => {
+			const row = byProject.get(projectId);
+			return row ? toProjectLimits(row) : null;
+		});
 	}
 
 	/** Removes the shared policy or the project-specific limits of a team project. */

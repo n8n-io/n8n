@@ -1046,7 +1046,7 @@ interface ImpactResult {
 
 ```bash
 pnpm install
-pnpm build
+pnpm build:test-tooling
 pnpm test
 ```
 

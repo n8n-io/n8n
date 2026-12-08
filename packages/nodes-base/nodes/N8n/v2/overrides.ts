@@ -171,6 +171,7 @@ export const overrides = {
 	listExecutionLimitPolicyProjects: { exclude: 'Not reviewed yet' },
 	listFolders: { exclude: 'Not reviewed yet' },
 	listNodeTypePolicyDocuments: { exclude: 'Not reviewed yet' },
+	listProjectExecutionUsage: { exclude: 'Not reviewed yet' },
 	listSkills: { exclude: 'Not reviewed yet' },
 	moveRoleMappingRule: { exclude: 'Not reviewed yet' },
 	promotePackage: { exclude: 'Not reviewed yet' },

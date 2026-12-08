@@ -1,6 +1,6 @@
 import type { LocationQuery, RouteLocationRaw } from 'vue-router';
 
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import {
 	ensurePersonalProjectId,
