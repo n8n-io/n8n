@@ -160,6 +160,7 @@ function formatValue(value: string | boolean) {
 	flex-wrap: wrap;
 	align-items: center;
 	gap: var(--spacing--2xs);
+	font-size: var(--font-size--2xs);
 }
 
 .chip {
@@ -167,6 +168,5 @@ function formatValue(value: string | boolean) {
 	border: var(--border);
 	border-radius: var(--radius);
 	font-family: var(--font-family--monospace);
-	font-size: var(--font-size--2xs);
 }
 </style>
