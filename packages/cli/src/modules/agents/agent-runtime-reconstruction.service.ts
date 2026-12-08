@@ -206,7 +206,10 @@ export interface ReconstructAgentRuntimeParams extends AgentRuntimeAssets {
 	memoryOwnerAgentId: string;
 	projectId: string;
 	credentialProvider: AgentCredentialProvider;
-	/** The model of the agent. It replaces the model and the credential of the config. */
+	/**
+	 * The model of the agent, for the run and for model-based guardrails. It
+	 * replaces the model that the config and its credential give.
+	 */
 	model?: ModelConfig;
 	/**
 	 * The `ctx` of the run that builds this runtime. A cached runtime outlives the
@@ -1063,7 +1066,12 @@ export class AgentRuntimeReconstructionService {
 			wrapApproval,
 		);
 		const modelFetch = instrumentation?.modelFetch ?? aiProxyFetch;
-		const guardrail = await this.resolveGuardrailModel(config, credentialProvider, modelFetch);
+		const guardrail = await this.resolveGuardrailModel(
+			config,
+			credentialProvider,
+			modelFetch,
+			options.model,
+		);
 		const reconstructed = await buildFromJson(config, toolDescriptors, {
 			wrapApproval: (tool, ref) => wrapApproval(tool, ref.approvalRoute),
 			toolExecutor,
@@ -1106,19 +1114,22 @@ export class AgentRuntimeReconstructionService {
 		config: AgentJsonConfig,
 		credentialProvider: AgentCredentialProvider,
 		modelFetch: ReturnType<typeof createAiProxyFetch>,
+		model?: ModelConfig,
 	): Promise<{ model: LanguageModel; modelId: string } | undefined> {
 		const guardrails = config.config?.guardrails?.tools;
 		if (!guardrails?.some(isModelBasedKind) || config.model.trim() === '') return undefined;
 
 		try {
-			const modelConfig = config.credential
-				? await resolveCredentialAwareModelConfig(
-						config.model,
-						config.credential,
-						credentialProvider,
-						{ responsesApiEnabled: config.config?.responsesApiEnabled },
-					)
-				: config.model;
+			const modelConfig =
+				model ??
+				(config.credential
+					? await resolveCredentialAwareModelConfig(
+							config.model,
+							config.credential,
+							credentialProvider,
+							{ responsesApiEnabled: config.config?.responsesApiEnabled },
+						)
+					: config.model);
 			return {
 				model: createModel(
 					modelConfig,

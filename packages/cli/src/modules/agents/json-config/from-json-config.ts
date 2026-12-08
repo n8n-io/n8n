@@ -113,7 +113,7 @@ export interface BuildFromJsonOptions {
 	/** Executes custom tool handlers inside isolates. */
 	toolExecutor: ToolExecutor;
 	credentialProvider: CredentialProvider;
-	/** The model of the agent. It replaces the model and the credential of the config. */
+	/** The model of the agent. It replaces the model that the config and its credential give. */
 	model?: ModelConfig;
 	/** Resolves workflow/node tool refs into BuiltTool instances. */
 	resolveTool?: ToolResolver;
