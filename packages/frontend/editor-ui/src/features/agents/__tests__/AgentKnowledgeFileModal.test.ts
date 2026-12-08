@@ -109,6 +109,18 @@ describe('AgentKnowledgeFileModal', () => {
 		expect(screen.queryByTestId('agent-knowledge-file-content')).not.toBeInTheDocument();
 	});
 
+	it('does not call a long file empty when its first part has only spaces', async () => {
+		renderViewer({ loadContent: vi.fn().mockResolvedValue({ content: ' \n', truncated: true }) });
+
+		expect(await contentText()).toBe(' \n');
+		expect(
+			screen.getByText('Showing the first 1 MB. Agents search the whole file.'),
+		).toBeInTheDocument();
+		expect(
+			screen.queryByText('This file is empty. Agents can’t find anything in it.'),
+		).not.toBeInTheDocument();
+	});
+
 	it('shows a loading state until the text arrives', async () => {
 		const request = Promise.withResolvers<KnowledgeFileContentDto>();
 		renderViewer({ loadContent: vi.fn().mockReturnValue(request.promise) });

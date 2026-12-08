@@ -201,6 +201,9 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 	async function deleteFile(file: AgentFileDto) {
 		if (deletingAgentFileId.value !== null) return;
 
+		// The confirmation stays open when the route changes, so delete from the agent that the user saw.
+		const targetProjectId = deps.projectId.value;
+		const targetAgentId = deps.agentId.value;
 		const confirmed = await openAgentConfirmationModal({
 			title: locale.baseText('agents.builder.files.deleteModal.title', {
 				interpolate: { name: file.fileName },
@@ -213,8 +216,6 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 		});
 		if (confirmed !== MODAL_CONFIRM) return;
 
-		const targetProjectId = deps.projectId.value;
-		const targetAgentId = deps.agentId.value;
 		deletingAgentFileId.value = file.id;
 		try {
 			await deleteAgentFile(rootStore.restApiContext, targetProjectId, targetAgentId, file.id);

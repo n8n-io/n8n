@@ -860,6 +860,27 @@ describe('CollectionView', () => {
 			expect(pushMock).not.toHaveBeenCalled();
 		});
 
+		it('deletes the confirmed file from the old collection and keeps the pills of the new one', async () => {
+			const rendered = await setup({ files: [file('f1', 'Refund policy.pdf')] });
+			const confirmation = Promise.withResolvers<typeof MODAL_CONFIRM>();
+			openAgentConfirmationModal.mockReturnValue(confirmation.promise);
+			collectionsStore.deleteCollectionFile.mockResolvedValue();
+			await fireEvent.contextMenu(screen.getByRole('button', { name: 'Refund policy.pdf' }));
+			await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete file' }));
+
+			collectionsStore.listCollectionFiles.mockResolvedValue({
+				count: 1,
+				totalSizeBytes: 0,
+				data: [file('f1', 'Refund policy.pdf')],
+			});
+			await openLegal(rendered);
+			confirmation.resolve(MODAL_CONFIRM);
+			await flushPromises();
+
+			expect(collectionsStore.deleteCollectionFile).toHaveBeenCalledWith('p1', 'c1', 'f1');
+			expect(pillNames()).toEqual(['Refund policy.pdf']);
+		});
+
 		it('does not change the new collection when a rename of the old one ends', async () => {
 			const rendered = await setup();
 			const rename = Promise.withResolvers<KnowledgeCollectionDto>();

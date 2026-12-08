@@ -49,7 +49,10 @@ const fileSize = computed(() =>
 	props.file ? formatKnowledgeFileSize(props.file.fileSizeBytes, i18n) : '',
 );
 const fileKind = computed(() => (props.file ? getKnowledgeFileKind(props.file) : 'other'));
-const isEmpty = computed(() => content.value !== null && content.value.content.trim() === '');
+// A cut text that starts with blank lines still has text after the cut.
+const isEmpty = computed(
+	() => content.value !== null && !content.value.truncated && content.value.content.trim() === '',
+);
 
 async function load() {
 	const file = props.file;

@@ -352,6 +352,8 @@ async function deleteFile(file: KnowledgeCollectionFileDto) {
 		return;
 	}
 
+	// The confirmation stays open when the route changes, so delete from the collection that the user saw.
+	const { projectId, collectionId } = props;
 	const confirmed = await openAgentConfirmationModal({
 		title: i18n.baseText('agents.builder.files.deleteModal.title', {
 			interpolate: { name: file.fileName },
@@ -366,7 +368,6 @@ async function deleteFile(file: KnowledgeCollectionFileDto) {
 		return;
 	}
 
-	const { projectId, collectionId } = props;
 	deletingFileId.value = file.id;
 	try {
 		await collectionsStore.deleteCollectionFile(projectId, collectionId, file.id);

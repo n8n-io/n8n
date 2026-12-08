@@ -496,6 +496,22 @@ describe('useAgentKnowledge', () => {
 			expect(knowledge.agentFiles.value).toEqual([file]);
 		});
 
+		it('deletes the confirmed file from the old agent when the page opens another agent', async () => {
+			const confirmation = Promise.withResolvers<typeof MODAL_CONFIRM>();
+			openAgentConfirmationModalSpy.mockReturnValue(confirmation.promise);
+			const { knowledge, agentId } = setup();
+			const file = makeAgentFile();
+			knowledge.agentFiles.value = [file];
+
+			const deleting = knowledge.deleteFile(file);
+			agentId.value = 'a2';
+			confirmation.resolve(MODAL_CONFIRM);
+			await deleting;
+
+			expect(deleteAgentFileMock).toHaveBeenCalledWith(expect.anything(), 'p1', 'a1', 'file-1');
+			expect(knowledge.agentFiles.value).toEqual([file]);
+		});
+
 		it('ignores a second delete while one is running', async () => {
 			const { knowledge } = setup();
 			knowledge.deletingAgentFileId.value = 'other';
