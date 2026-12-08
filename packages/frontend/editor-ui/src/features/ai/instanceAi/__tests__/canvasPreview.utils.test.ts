@@ -42,8 +42,7 @@ const getLatestSkillArtifactResult = (node: InstanceAiAgentNode) =>
 	utils.getLatestSkillArtifactResult(turns(node));
 const getLatestAppPreviewResult = (node: InstanceAiAgentNode) =>
 	utils.getLatestAppPreviewResult(turns(node));
-const getAppWriteVersionIds = (node: InstanceAiAgentNode) =>
-	utils.getAppWriteVersionIds(turns(node));
+const getAppVersionWrites = (node: InstanceAiAgentNode) => utils.getAppVersionWrites(turns(node));
 
 function makeToolCall(overrides: Partial<InstanceAiToolCallState>): InstanceAiToolCallState {
 	return {
@@ -1635,12 +1634,18 @@ describe('getAppArtifactFromToolCall', () => {
 	});
 });
 
-describe('getAppWriteVersionIds', () => {
-	test('returns the versions of app commits and binding changes, also from a child agent', () => {
+describe('getAppVersionWrites', () => {
+	test('returns the versions of app commits and binding changes with their bases, also from a child agent', () => {
 		const root = makeAgentNode({
 			toolCalls: [
-				makeToolCall({ toolName: 'commit_app', result: { app: { id: 'app-1' }, versionId: 'v1' } }),
-				makeToolCall({ toolName: 'bind_app_resource', result: { versionId: 'v2', bindings: [] } }),
+				makeToolCall({
+					toolName: 'commit_app',
+					result: { app: { id: 'app-1' }, baseVersionId: null, versionId: 'v1' },
+				}),
+				makeToolCall({
+					toolName: 'bind_app_resource',
+					result: { baseVersionId: 'v1', versionId: 'v2', bindings: [] },
+				}),
 			],
 			children: [
 				makeAgentNode({
@@ -1652,7 +1657,11 @@ describe('getAppWriteVersionIds', () => {
 			],
 		});
 
-		expect(getAppWriteVersionIds(root)).toEqual(['v1', 'v2', 'v3']);
+		expect(getAppVersionWrites(root)).toEqual([
+			{ versionId: 'v1', baseVersionId: null },
+			{ versionId: 'v2', baseVersionId: 'v1' },
+			{ versionId: 'v3', baseVersionId: undefined },
+		]);
 	});
 
 	test('ignores other tools, failed writes and running calls', () => {
@@ -1664,7 +1673,7 @@ describe('getAppWriteVersionIds', () => {
 			],
 		});
 
-		expect(getAppWriteVersionIds(root)).toEqual([]);
+		expect(getAppVersionWrites(root)).toEqual([]);
 	});
 });
 

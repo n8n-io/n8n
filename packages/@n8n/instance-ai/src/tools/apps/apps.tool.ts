@@ -216,6 +216,7 @@ async function commit(
 	});
 	return {
 		app: app ? { id: app.id, name: app.name, projectId: app.projectId } : { id: appId },
+		baseVersionId,
 		...commitResult(build),
 	};
 }
@@ -247,7 +248,7 @@ async function changeBindings(
 		});
 	}
 	await reportChangedApp(context, appId, async () => await apps.getApp(appId));
-	return result;
+	return { ...result, baseVersionId: current.versionId };
 }
 
 async function handle(

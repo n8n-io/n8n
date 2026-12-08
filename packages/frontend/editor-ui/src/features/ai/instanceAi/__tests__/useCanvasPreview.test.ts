@@ -1527,33 +1527,75 @@ describe('useCanvasPreview', () => {
 			expect(ctx.appRefreshKey.value).toBe(initialKey + 1);
 		});
 
-		test('marks the app versions that the assistant wrote as seen', async () => {
-			useUsersStore().currentUserId = 'user-1';
+		const bindAppCall = (toolCallId: string, result: Record<string, unknown>) =>
+			appCall(toolCallId, 'bind_app_resource', { appId: app.id }, { bindings: [], ...result });
+
+		test('marks the app versions that the assistant wrote on a new app as seen', async () => {
+			useUsersStore().currentUserId = 'user-new-app';
 			const ctx = setup();
 			registerApp(ctx.thread);
 			const { hasSeen } = useSeenAppPreviewVersions();
 
-			ctx.thread.messages = [appCall('tc-commit', 'commit_app', { appId: 'app-1' })];
+			ctx.thread.messages = [
+				appCall(
+					'tc-commit',
+					'commit_app',
+					{ appId: app.id },
+					{ app, baseVersionId: null, versionId: 'v1' },
+				),
+			];
 			await nextTick();
 			expect(hasSeen('v1')).toBe(true);
 
 			ctx.thread.messages = [
 				...ctx.thread.messages,
-				makeMessage({
-					agentTree: makeAgentNode({
-						toolCalls: [
-							makeToolCall({
-								toolCallId: 'tc-bind',
-								toolName: 'bind_app_resource',
-								args: { appId: 'app-1' },
-								result: { versionId: 'v2', bindings: [] },
-							}),
-						],
-					}),
-				}),
+				bindAppCall('tc-bind', { baseVersionId: 'v1', versionId: 'v2' }),
 			];
 			await nextTick();
 			expect(hasSeen('v2')).toBe(true);
+		});
+
+		test('marks a version that the assistant wrote on a seen version as seen', async () => {
+			useUsersStore().currentUserId = 'user-seen-base';
+			const { hasSeen, markSeen } = useSeenAppPreviewVersions();
+			markSeen('v1');
+			const ctx = setup();
+			registerApp(ctx.thread);
+
+			ctx.thread.messages = [
+				appCall(
+					'tc-commit',
+					'commit_app',
+					{ appId: app.id },
+					{ app, baseVersionId: 'v1', versionId: 'v2' },
+				),
+			];
+			await nextTick();
+
+			expect(hasSeen('v2')).toBe(true);
+		});
+
+		test('does not mark a version as seen when its base was not seen or is unknown', async () => {
+			useUsersStore().currentUserId = 'user-unseen-base';
+			const ctx = setup();
+			registerApp(ctx.thread);
+			const { hasSeen } = useSeenAppPreviewVersions();
+
+			ctx.thread.messages = [
+				appCall(
+					'tc-commit',
+					'commit_app',
+					{ appId: app.id },
+					{ app, baseVersionId: 'v1', versionId: 'v2' },
+				),
+				bindAppCall('tc-bind', { baseVersionId: 'v2', versionId: 'v3' }),
+				appCall('tc-old', 'commit_app', { appId: app.id }, { app, versionId: 'v4' }),
+			];
+			await nextTick();
+
+			expect(hasSeen('v2')).toBe(false);
+			expect(hasSeen('v3')).toBe(false);
+			expect(hasSeen('v4')).toBe(false);
 		});
 
 		test('does not open an app the assistant only read', async () => {

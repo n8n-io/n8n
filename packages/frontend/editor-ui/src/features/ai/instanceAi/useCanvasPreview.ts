@@ -14,7 +14,7 @@ import {
 	getLatestAgentArtifactResult,
 	getLatestSkillArtifactResult,
 	getLatestAppPreviewResult,
-	getAppWriteVersionIds,
+	getAppVersionWrites,
 	getMcpServerMutationEvents,
 	getExecutionResultsByWorkflow,
 	isAppInLiveTurn,
@@ -870,11 +870,18 @@ export function useCanvasPreview({
 		},
 	);
 
-	// The user caused the versions that their assistant wrote, so their preview is marked as seen`
-	const { markSeen: markAppVersionSeen } = useSeenAppPreviewVersions();
+	// A version that the assistant wrote contains the draft it started from. It is
+	// marked as seen only when the user saw that draft, or when there was no draft.
+	const { hasSeen: hasSeenAppVersion, markSeen: markAppVersionSeen } = useSeenAppPreviewVersions();
 	watch(
-		() => getAppWriteVersionIds(thread.artifactTurns),
-		(versionIds) => versionIds.forEach(markAppVersionSeen),
+		() => getAppVersionWrites(thread.artifactTurns),
+		(writes) => {
+			for (const { versionId, baseVersionId } of writes) {
+				if (baseVersionId === null || (baseVersionId && hasSeenAppVersion(baseVersionId))) {
+					markAppVersionSeen(versionId);
+				}
+			}
+		},
 		{ immediate: true, flush: 'sync' },
 	);
 

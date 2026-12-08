@@ -505,14 +505,24 @@ const APP_VERSION_TOOL_NAMES = new Set<string>([
 	SHARED_BUILDER_TOOL_NAMES.UNBIND_APP_RESOURCE,
 ]);
 
-export function getAppWriteVersionIds(turns: readonly ArtifactTurn[]): string[] {
-	const ids: string[] = [];
+export interface AppVersionWrite {
+	versionId: string;
+	baseVersionId: string | null | undefined;
+}
+
+export function getAppVersionWrites(turns: readonly ArtifactTurn[]): AppVersionWrite[] {
+	const writes: AppVersionWrite[] = [];
 	for (const tc of artifactToolCalls(turns)) {
 		if (!APP_VERSION_TOOL_NAMES.has(tc.toolName) || tc.isLoading) continue;
 		const result = unwrapUntrustedToolResult(tc.result);
-		if (isRecord(result) && typeof result.versionId === 'string') ids.push(result.versionId);
+		if (!isRecord(result) || typeof result.versionId !== 'string') continue;
+		const base = result.baseVersionId;
+		writes.push({
+			versionId: result.versionId,
+			baseVersionId: typeof base === 'string' || base === null ? base : undefined,
+		});
 	}
-	return ids;
+	return writes;
 }
 
 const APP_TARGET_TOOL_NAMES = new Set<string>([
