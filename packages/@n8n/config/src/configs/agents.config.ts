@@ -82,6 +82,15 @@ export class AgentsConfig {
 	tracingRecordOutputs: boolean = true;
 
 	/**
+	 * Whether n8n Assistant traces record inputs and outputs, such as prompts,
+	 * tool arguments and responses. Assistant traces can hold workflow and
+	 * execution data from the whole instance. When enabled, the input and output
+	 * settings for agent tracing still apply.
+	 */
+	@Env('N8N_AGENTS_TRACING_RECORD_ASSISTANT')
+	tracingRecordAssistant: boolean = false;
+
+	/**
 	 * Whether users can share agent traces with the n8n team. When enabled, each
 	 * agent shows a setting to collect its traces. New agents start with collection
 	 * on, and existing agents start with it off. Only works when Gateway credits are

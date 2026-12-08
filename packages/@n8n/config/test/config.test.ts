@@ -799,6 +799,7 @@ describe('GlobalConfig', () => {
 			tracingEnabled: true,
 			tracingRecordInputs: true,
 			tracingRecordOutputs: true,
+			tracingRecordAssistant: false,
 			allowReportingTraces: false,
 			modules: [],
 			humanReviewEnabled: false,
@@ -866,6 +867,15 @@ describe('GlobalConfig', () => {
 		const config = Container.get(GlobalConfig);
 
 		expect(config.agents.tracingRecordOutputs).toBe(false);
+	});
+
+	it('should parse N8N_AGENTS_TRACING_RECORD_ASSISTANT from env variables', () => {
+		process.env = {
+			N8N_AGENTS_TRACING_RECORD_ASSISTANT: 'true',
+		};
+		const config = Container.get(GlobalConfig);
+
+		expect(config.agents.tracingRecordAssistant).toBe(true);
 	});
 
 	it('should parse N8N_AGENTS_ALLOW_REPORTING_TRACES from env variables', () => {

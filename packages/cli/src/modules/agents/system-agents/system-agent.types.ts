@@ -414,6 +414,13 @@ export interface SystemAgentProvider<TLease = unknown> {
 	 * runtime calls this only after its floor check and `authorizeUser` passed.
 	 */
 	authorize(user: User, projectId: string): Promise<boolean>;
+	/**
+	 * Whether the OTel spans of the turns record inputs and outputs. The agent
+	 * tracing record settings still apply. Without it, the spans record none:
+	 * a system agent sees data from the whole instance. A provider that sets
+	 * its own `telemetry` in the run options replaces these spans.
+	 */
+	recordsTraceContent?(): boolean;
 	prepareTurn(turn: SystemAgentTurn<TLease>): Promise<SystemAgentTurnHandle>;
 	/**
 	 * The user-facing text and code of an error that `prepareTurn` threw. The

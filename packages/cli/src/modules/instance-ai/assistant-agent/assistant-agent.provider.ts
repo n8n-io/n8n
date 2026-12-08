@@ -23,7 +23,7 @@ import {
 	resolveModelCapabilities,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { GlobalConfig, type AiConfig } from '@n8n/config';
+import { GlobalConfig, type AgentsConfig, type AiConfig } from '@n8n/config';
 import { UserRepository, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { UserError } from '@n8n/errors';
@@ -188,6 +188,8 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 
 	private readonly aiConfig: AiConfig;
 
+	private readonly agentsConfig: AgentsConfig;
+
 	constructor(
 		logger: Logger,
 		globalConfig: GlobalConfig,
@@ -210,6 +212,12 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 	) {
 		this.logger = logger.scoped('instance-ai');
 		this.aiConfig = globalConfig.ai;
+		this.agentsConfig = globalConfig.agents;
+	}
+
+	/** The OTel spans of a turn record inputs and outputs only when the operator opts in. */
+	recordsTraceContent(): boolean {
+		return this.agentsConfig.tracingRecordAssistant;
 	}
 
 	/**
