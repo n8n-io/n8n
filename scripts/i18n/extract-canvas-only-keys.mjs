@@ -1,11 +1,4 @@
 #!/usr/bin/env node
-/**
- * Prints the keys of an `en.json` catalog that a user of the canvas-only editor can see.
- *
- * Usage: node scripts/i18n/extract-canvas-only-keys.mjs <en.json> > ui.json
- *
- * See README.md in this folder.
- */
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';

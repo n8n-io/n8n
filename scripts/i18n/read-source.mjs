@@ -1,10 +1,7 @@
 import { readFileSync } from 'node:fs';
 
-// <script setup lang="ts"> … </script>
 const SCRIPT_BLOCK = /<script\b[^>]*>([\s\S]*?)<\/script>/g;
-// The <template> line that starts the template of a .vue file
 const TEMPLATE_START = /^<template\b[^>]*>/m;
-// <!-- a comment -->
 const HTML_COMMENT = /<!--[\s\S]*?-->/g;
 // {{ i18n.baseText('a.b') }}
 const INTERPOLATION = /\{\{([\s\S]*?)\}\}/g;
@@ -13,7 +10,6 @@ const ATTRIBUTE = /\s([:@#]?[\w.:@#\-[\]]+)\s*=\s*"([^"]*)"/g;
 // An attribute whose value is code: :label, @click, #default, v-if
 const CODE_ATTRIBUTE_NAME = /^[:@#]|^v-/;
 
-// A `/` after one of these words starts a regular expression, not a division
 const WORDS_BEFORE_REGEX = new Set([
 	'return',
 	'typeof',
@@ -28,15 +24,10 @@ const WORDS_BEFORE_REGEX = new Set([
 ]);
 
 /**
- * Reads a source file and finds the text in quotes in it.
- *
- * Returns:
- * - `strings`: each text in quotes, with its position. A template literal such as
- *   `generic.${type}` gives its fixed start, `generic.`, and `hasVariables: true`.
- * - `code`: the source with the same positions, but with comments, HTML and the text of template
- *   literals replaced by spaces. Search `code` for calls such as `openModal(`, so that a comment
- *   or a text does not count as a call.
- * - `lineOf(position)`: the line number of a position.
+ * `strings`: each text in quotes. For `generic.${type}`, `text` is `generic.` and `hasVariables`
+ * is `true`.
+ * `code`: the source with comments, HTML and the text in template literals replaced by spaces, at
+ * the same positions. Search `code` for calls, so that a comment or a text does not count.
  */
 export function readSourceFile(path) {
 	return readSource(readFileSync(path, 'utf8'), path.endsWith('.vue'));
@@ -48,10 +39,7 @@ export function readSource(text, isVue) {
 	return source;
 }
 
-/**
- * In a .vue file, the script blocks, the {{ }} parts and the values of code attributes are code.
- * The value of a plain attribute is text, so `keypath="a.b"` counts as a string.
- */
+// The value of a plain attribute is text, so `keypath="a.b"` counts as a string
 function readVue(text) {
 	const source = createSource(text, { startBlank: true });
 
@@ -113,7 +101,6 @@ function addString(source, string) {
 	source.stringAt.set(string.start, string);
 }
 
-/** Reads JavaScript or TypeScript code from `start` to `end`. */
 function readCode(text, start, end, source) {
 	let index = start;
 	while (index < end) {
@@ -148,7 +135,6 @@ function readCode(text, start, end, source) {
 	}
 }
 
-/** Reads `text ${variable} text`. The fixed text before the first `${` is the `text` of the string. */
 function readTemplateLiteral(text, start, end, source) {
 	let index = start + 1;
 	let fixedStart = '';
@@ -183,7 +169,6 @@ function readTemplateLiteral(text, start, end, source) {
 	return index;
 }
 
-/** The position of the bracket that closes the bracket at `open`. Brackets in strings do not count. */
 export function findClosingBracket(text, open) {
 	const pairs = { '{': '}', '(': ')', '[': ']' };
 	const expected = [pairs[text[open]]];
@@ -205,7 +190,6 @@ export function findClosingBracket(text, open) {
 	return index - 1;
 }
 
-/** The position after the template literal that starts at `start`. */
 export function skipTemplateLiteral(text, start) {
 	let index = start + 1;
 	while (index < text.length) {
@@ -219,7 +203,6 @@ export function skipTemplateLiteral(text, start) {
 	return index;
 }
 
-/** The position after the 'string' or "string" that starts at `start`. Stops at a line end. */
 export function skipQuoted(text, start, end) {
 	const quote = text[start];
 	let index = start + 1;
@@ -233,7 +216,6 @@ export function skipQuoted(text, start, end) {
 	return end;
 }
 
-/** The text of the first argument of a call, from `position` to the next `,` or `)`. */
 export function readArgument(source, position) {
 	const { code } = source;
 	let depth = 0;
@@ -258,7 +240,7 @@ export function readArgument(source, position) {
 	return source.text.slice(position, index).replace(/\s+/g, ' ').trim();
 }
 
-/** A `/` starts a regular expression after an operator or a keyword, and a division otherwise. */
+// A `/` starts a regular expression after an operator or a keyword, and a division otherwise
 function startsRegularExpression(text, index, start) {
 	let before = index - 1;
 	while (before >= start && /\s/.test(text[before])) before--;

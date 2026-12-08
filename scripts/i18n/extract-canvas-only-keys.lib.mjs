@@ -18,8 +18,8 @@ import { readSourceFile } from './read-source.mjs';
  *
  * 1. Start with the files in `config.entries`, such as the canvas and the error pages.
  * 2. Read each file. Then read the files that it imports, and so on.
- * 3. Do not read the files in `config.skip`, such as the parts that canvas-only mode hides. For the files in
- *    `config.doNotFollowImports`, read the file but not the files that it imports.
+ * 3. Do not read the files in `config.skip`, such as the parts that canvas-only mode hides.
+ *    For the files in `config.doNotFollowImports`, read the file but not the files it imports.
  * 4. When a file opens a modal with `openModal(KEY)`, read the files of that modal too.
  * 5. Keep each key of `en.json` that a text in quotes in these files names.
  * 6. Keep the keys that the kept values link to with `@:key`.
@@ -46,13 +46,11 @@ export function extractCanvasOnlyKeys({ root: rootPath, catalog, config }) {
 	return { keys: keysInCatalogOrder, warnings: warnings.list() };
 }
 
-/** Steps 1 to 4: reads the files that the canvas-only editor uses. Returns file → source. */
 function readFilesForCanvasOnly(root, config, warnings) {
 	const packages = findPackages(root, config.packageRoots ?? []);
 	const modals = readModalList(root, config.modals, packages);
 	const findConstantsWithValue = createConstantLookup(packages);
 
-	// A skip entry is a file, a folder, or a pattern such as `src/features/agents/**`
 	const skipped = new Set();
 	const skippedPatterns = [];
 	for (const { path } of config.skip ?? []) {
@@ -122,7 +120,6 @@ function readFilesForCanvasOnly(root, config, warnings) {
 	return sources;
 }
 
-/** Collects warnings as `path:line: message`, sorted by file and line, without duplicates. */
 function createWarnings(root) {
 	const warnings = [];
 	return {
