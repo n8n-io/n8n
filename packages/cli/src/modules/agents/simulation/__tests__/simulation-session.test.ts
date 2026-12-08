@@ -340,6 +340,41 @@ describe('SimulationSession', () => {
 		expect(session.takeDecision('tc-1')).toMatchObject({ route: 'simulated_made_up' });
 	});
 
+	it.each([
+		[
+			'an error result',
+			{ isError: true, content: [{ type: 'text', text: 'team is required' }] },
+			0,
+		],
+		['a result', { content: [{ type: 'text', text: 'created' }] }, 1],
+	])('holds an MCP write that returns %s only when it succeeds', async (_label, output, held) => {
+		const world = makeWorld({ outcome: 'served', source: 'world_state', status: 200, body: {} });
+		const session = new SimulationSession({
+			testChatId: 't',
+			world,
+			capabilities: [{ toolName: 'linear', kind: 'mcp', testability: 'simulated' }],
+		});
+		const mcpFetch = session.instrumentation().mcpFetch!('linear');
+		const tool: BuiltTool = {
+			name: 'linear_create_issue',
+			description: '',
+			mcpTool: true,
+			mcpServerName: 'linear',
+			mcpToolName: 'create_issue',
+			handler: async () => {
+				await mcpFetch('https://mcp.linear.app/mcp', { method: 'POST', body: '{}' });
+				return output;
+			},
+		};
+
+		await expect(runTool(session, tool)).resolves.toEqual(output);
+		expect(session.listHeldActions()).toHaveLength(held);
+		expect(session.takeDecision('tc-1')).toEqual({
+			route: 'simulated',
+			reason: 'served_from_world',
+		});
+	});
+
 	it('never sends an MCP server URL, so a key in it stays out, also for two servers on one endpoint', async () => {
 		const world = makeWorld({ outcome: 'served', source: 'made_up', status: 200, body: {} });
 		const session = new SimulationSession({

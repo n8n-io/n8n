@@ -360,9 +360,12 @@ export class SimulationSession {
 			this.recordDecision(toolCallId, active.blocked);
 			throw new SimulationBlockedError(active.blocked);
 		}
+		// An MCP tool returns its error as a result, so the agent reads it. It is still a failed call.
+		const failed = classification.kind === 'mcp' && isMcpToolError(output);
+		if (failed) active.evidence.delete('world_write');
 		const decision = foldSources(active.sources, active.evidence);
 		if (decision) this.recordDecision(toolCallId, decision);
-		if (actionMode === 'write_hold') {
+		if (actionMode === 'write_hold' && !failed) {
 			this.recordHeldAction({
 				actionId: toolCallId,
 				toolName: tool.name,
@@ -571,6 +574,11 @@ function classifyTool(tool: BuiltTool): ToolClassification {
 	if (LOCAL_TOOL_NAMES.has(tool.name)) return { type: 'local' };
 	// Memory, shell commands and anything new: blocked.
 	return { type: 'simulated', key: `unknown:${tool.name}`, kind: 'other' };
+}
+
+/** A result of an MCP `tools/call` that reports an error of the tool. */
+function isMcpToolError(output: unknown): boolean {
+	return isRecord(output) && output.isError === true;
 }
 
 function isToolCallEvidence(value: unknown): value is ToolCallEvidence {
