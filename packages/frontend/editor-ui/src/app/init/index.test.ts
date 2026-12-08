@@ -33,6 +33,7 @@ import {
 	stopQuickJsExpressionShadow,
 } from '@/experiments/quickjsExpressionShadow/init';
 import { flushPromises } from '@vue/test-utils';
+import { setLanguage } from '@n8n/i18n';
 
 const showMessage = vi.fn();
 const showToast = vi.fn();
@@ -273,6 +274,8 @@ describe('Init', () => {
 					await initializeCore();
 				} finally {
 					vi.unstubAllGlobals();
+					// The i18n instance is shared, so the locale would stay for the later tests.
+					setLanguage('en');
 				}
 
 				expect(fetchMock).toHaveBeenCalledTimes(requestCount);
