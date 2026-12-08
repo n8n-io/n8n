@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, h } from 'vue';
+import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, h, useTemplateRef } from 'vue';
 import { useToast } from '@n8n/composables/useToast';
 import { usePostHog } from '@/app/stores/posthog.store';
 import type { ITimeoutHMS, IWorkflowSettings } from '@/Interface';
@@ -20,6 +20,7 @@ import {
 	N8nBadge,
 	N8nButton,
 	N8nCombobox2,
+	N8nCombobox2Item,
 	N8nDialog,
 	N8nDialogBody,
 	N8nDialogFooter,
@@ -36,7 +37,6 @@ import {
 	N8nTooltip,
 	type ComboboxOptionBase,
 } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import type {
 	ICustomTelemetryTag,
 	WorkflowSettings,
@@ -154,7 +154,11 @@ const executionLogicAllOptions = ref<Array<{ key: string; value: string; descrip
 ]);
 const timezones = ref<ComboboxOptionBase[]>([]);
 const workflowSettings = ref<IWorkflowSettings>({} as IWorkflowSettings);
-const credentialResolverSelectRef = ref<InstanceType<typeof N8nSelect> | null>(null);
+const credentialResolverOpen = ref(false);
+const credentialResolverFieldKey = ref(0);
+const credentialResolverSearchTerm = ref('');
+const credentialResolverField = useTemplateRef('credentialResolverField');
+const CREATE_CREDENTIAL_RESOLVER = '__create_credential_resolver__';
 const originalBinaryMode = ref<undefined | WorkflowSettingsBinaryMode>(undefined);
 
 const {
@@ -192,6 +196,10 @@ const selectedResolverId = computed({
 			: undefined;
 	},
 	set(value: string | undefined) {
+		if (value === CREATE_CREDENTIAL_RESOLVER) return;
+		// A clear empties the input, but the getter falls back to the system resolver.
+		// Remount the field so it shows the label of that fallback.
+		if (value === undefined) void remountCredentialResolverFieldAfterClear();
 		// Don't persist when the user (re)selects the system resolver — it's the
 		// implicit fallback already, and storing the id would tie the workflow to
 		// a specific seeded row.
@@ -887,9 +895,26 @@ function onErrorWorkflowSearchTerm(term: string) {
 	searchErrorWorkflows(query);
 }
 
+function remountCredentialResolverField() {
+	credentialResolverFieldKey.value += 1;
+	credentialResolverSearchTerm.value = '';
+}
+
+// The remount drops the old input before the clear handler of the field can focus it.
+// Focus the new input, so keyboard users stay in the field.
+async function remountCredentialResolverFieldAfterClear() {
+	remountCredentialResolverField();
+	await nextTick();
+	credentialResolverField.value?.focusOnInput();
+	// The field opens its list on focus. A clear must leave the list closed.
+	credentialResolverOpen.value = false;
+}
+
 const handleCreateNewResolver = async () => {
-	// Close the dropdown first
-	credentialResolverSelectRef.value?.blur();
+	credentialResolverOpen.value = false;
+	// Closing through `open` skips the close step of the field. Remount it, so it drops
+	// the search text and shows the label of the resolver that onSave selects.
+	remountCredentialResolverField();
 	await nextTick();
 
 	openCreateModal({
@@ -915,6 +940,32 @@ const handleEditResolver = async () => {
 		},
 	});
 };
+
+const credentialResolverItems = computed(() => {
+	const items: Array<{
+		value: string;
+		label: string;
+		icon?: 'plus';
+		onSelect?: (event: Event) => void;
+	}> = credentialResolvers.value.map((resolver) => ({
+		value: resolver.id,
+		label: resolver.name,
+	}));
+
+	if (canCreateCredentialResolver) {
+		items.push({
+			value: CREATE_CREDENTIAL_RESOLVER,
+			label: i18n.baseText('workflowSettings.credentialResolver.createNew'),
+			icon: 'plus',
+			onSelect: (event: Event) => {
+				event.preventDefault();
+				void handleCreateNewResolver();
+			},
+		});
+	}
+
+	return items;
+});
 
 const convertToHMS = (num: number): ITimeoutHMS => {
 	if (num > 0) {
@@ -1271,6 +1322,8 @@ onMounted(async () => {
 		!credentialResolvers.value.some((r) => r.id === workflowSettingsData.credentialResolverId)
 	) {
 		workflowSettings.value.credentialResolverId = undefined;
+		// The field already rendered the missing id. Remount it so it shows the fallback label.
+		remountCredentialResolverField();
 	}
 
 	timeoutHMS.value = convertToHMS(workflowSettingsData.executionTimeout);
@@ -1445,38 +1498,39 @@ onBeforeUnmount(() => {
 						</ElCol>
 						<ElCol :span="14" class="ignore-key-press-canvas">
 							<div :class="$style['credential-resolver-container']">
-								<N8nSelect
-									ref="credentialResolverSelectRef"
+								<N8nCombobox2
+									ref="credentialResolverField"
+									:key="credentialResolverFieldKey"
 									v-model="selectedResolverId"
+									v-model:open="credentialResolverOpen"
+									:items="credentialResolverItems"
 									:placeholder="i18n.baseText('workflowSettings.credentialResolver.placeholder')"
-									filterable
+									size="medium"
 									clearable
 									:disabled="
 										readOnlyEnv || !workflowPermissions.update || !canListCredentialResolvers
 									"
-									:limit-popper-width="true"
 									data-test-id="workflow-settings-credential-resolver"
+									@update:search-term="credentialResolverSearchTerm = $event"
 								>
-									<N8nOption
-										v-for="resolver in credentialResolvers"
-										:key="resolver.id"
-										:label="resolver.name"
-										:value="resolver.id"
-									>
-									</N8nOption>
-									<template v-if="canCreateCredentialResolver" #footer>
-										<button
-											type="button"
-											:class="$style['create-new-button']"
-											:disabled="readOnlyEnv || !workflowPermissions.update"
-											data-test-id="workflow-settings-credential-resolver-create-new"
-											@click="handleCreateNewResolver"
+									<template #item="{ item }">
+										<!-- Reka reads the filter text of an item only on mount. Remount the create
+										item for each search, so its keyword matches the search and it stays visible. -->
+										<N8nCombobox2Item
+											v-if="item.value === CREATE_CREDENTIAL_RESOLVER"
+											:key="credentialResolverSearchTerm"
+											v-bind="item"
+											:keywords="[credentialResolverSearchTerm]"
 										>
-											<N8nIcon size="xsmall" icon="plus" />
-											{{ i18n.baseText('workflowSettings.credentialResolver.createNew') }}
-										</button>
+											<template #item-label>
+												<span data-test-id="workflow-settings-credential-resolver-create-new">
+													{{ item.label }}
+												</span>
+											</template>
+										</N8nCombobox2Item>
+										<N8nCombobox2Item v-else v-bind="item" />
 									</template>
-								</N8nSelect>
+								</N8nCombobox2>
 								<N8nIconButton
 									v-if="isSelectedResolverEditable && canUpdateCredentialResolver"
 									variant="ghost"
@@ -2429,33 +2483,10 @@ onBeforeUnmount(() => {
 .credential-resolver-container {
 	display: flex;
 	align-items: center;
-}
 
-.create-new-button {
-	display: flex;
-	width: 100%;
-	gap: var(--spacing--3xs);
-	align-items: center;
-	font-weight: var(--font-weight--medium);
-	padding: var(--spacing--xs) var(--spacing--md);
-	background-color: var(--color--background--light-2);
-	color: var(--color--text--shade-1);
-
-	border: 0;
-	border-top: var(--border);
-	box-shadow: var(--shadow--light);
-	clip-path: inset(-12px 0 0 0);
-
-	&:not([disabled]) {
-		cursor: pointer;
-		&:hover {
-			color: var(--color--primary);
-		}
-	}
-
-	&[disabled] {
-		opacity: 0.5;
-		cursor: not-allowed;
+	> :first-child {
+		flex: 1;
+		min-width: 0;
 	}
 }
 </style>

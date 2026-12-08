@@ -60,6 +60,7 @@ export { makeN8nLlmFailedAttemptHandler } from './utils/failed-attempt-handler/n
 export {
 	getProxyAgent,
 	aiClientFetch,
+	limitAiResponseBody,
 	getNodeProxyAgent,
 	proxyFetch,
 	type AgentTimeoutOptions,

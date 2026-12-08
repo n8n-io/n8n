@@ -8,11 +8,7 @@ import { BadRequestError } from '@n8n/errors';
 
 import { ExecutionLimitAssignmentRepository } from './execution-limit-assignment.repository';
 import { ExecutionLimitAssignmentService } from './execution-limit-assignment.service';
-import {
-	diffLimitSettings,
-	instanceLimitsFrom,
-	isDefaultProjectLimitAboveInstanceLimit,
-} from './execution-limit-rules';
+import { diffLimitSettings, instanceLimitsFrom } from './execution-limit-rules';
 import { ExecutionLimitSettingsStore } from './execution-limit-settings.store';
 import { ExecutionLimitWriter } from './execution-limit.writer';
 import { ExecutionLimitsSnapshot } from './execution-limits-snapshot';
@@ -49,7 +45,7 @@ export class ExecutionLimitsService {
 		return this.snapshot.read(projectId, projectType);
 	}
 
-	/** The period, the instance limit and the default limit for new projects. */
+	/** The period and the instance limit. */
 	async getSettings(): Promise<ExecutionLimitSettings> {
 		return await this.settingsStore.read({});
 	}
@@ -121,7 +117,6 @@ export class ExecutionLimitsService {
 	/**
 	 * Changes the given settings and keeps the others. A `null` maximum removes that limit.
 	 * An instance limit below the maximum of a policy is accepted. The policy stays as it is.
-	 * The default limit for new projects cannot be above the instance limit.
 	 */
 	async updateSettings(
 		changes: Partial<ExecutionLimitSettings>,
@@ -132,11 +127,6 @@ export class ExecutionLimitsService {
 			const merged = executionLimitSettingsSchema.safeParse({ ...current, ...changes });
 			if (!merged.success) {
 				throw BadRequestError.wrap('The execution limit settings are not valid', merged.error);
-			}
-			if (isDefaultProjectLimitAboveInstanceLimit(merged.data)) {
-				throw new BadRequestError(
-					'The default limit for new projects cannot be above the instance limit',
-				);
 			}
 
 			await this.settingsStore.write(merged.data, ctx);

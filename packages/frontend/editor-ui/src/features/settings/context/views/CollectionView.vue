@@ -432,22 +432,27 @@ async function removeFile(fileId: string) {
 					:header="i18n.baseText('settings.context.collections.contents.title')"
 					:description="i18n.baseText('settings.context.collections.contents.description')"
 				>
+					<!-- For a user who can change the collection, the upload button is the empty state. -->
 					<AgentChipRow
+						v-if="canEdit || files.length > 0"
 						:label="i18n.baseText('settings.context.collections.files.label')"
 						:item-count="files.length"
 						:add-label="i18n.baseText('agents.builder.files.upload')"
 						:disabled="uploading"
+						:hide-add="!canEdit"
 						@add="fileInput?.click()"
 					>
 						<N8nContextMenu
 							v-for="file in files"
 							:key="file.id"
 							:items="fileMenuItems"
+							:disabled="!canEdit"
 							@select="removeFile(file.id)"
 						>
 							<template #trigger>
 								<AgentChipButton
 									icon="file"
+									:clickable="canEdit"
 									:class="$style.filePill"
 									data-test-id="collection-file-pill"
 								>
@@ -456,7 +461,11 @@ async function removeFile(fileId: string) {
 							</template>
 						</N8nContextMenu>
 					</AgentChipRow>
+					<N8nText v-else size="small" color="text-light" data-test-id="collection-files-empty">
+						{{ i18n.baseText('settings.context.collections.files.empty') }}
+					</N8nText>
 					<input
+						v-if="canEdit"
 						ref="fileInput"
 						type="file"
 						multiple

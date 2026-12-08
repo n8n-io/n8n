@@ -282,7 +282,7 @@ describe('Public API /api/v1/execution-limits/projects/:projectId', () => {
 		const project = await createTeamProject();
 		const instance = await agent()
 			.put('/execution-limits/instance')
-			.send({ periodUnit: 'month', maxExecutions: 100, defaultProjectMaxExecutions: null });
+			.send({ periodUnit: 'month', maxExecutions: 100 });
 		expect(instance.statusCode).toBe(200);
 		await putLimit(project.id, { source: 'project', periodUnit: 'month', maxExecutions: 50 });
 
@@ -304,7 +304,7 @@ describe('Public API /api/v1/execution-limits/projects/:projectId', () => {
 		const project = await createTeamProject();
 		await agent()
 			.put('/execution-limits/instance')
-			.send({ periodUnit: 'month', maxExecutions: 100, defaultProjectMaxExecutions: null });
+			.send({ periodUnit: 'month', maxExecutions: 100 });
 
 		const response = await putLimit(project.id, {
 			source: 'project',

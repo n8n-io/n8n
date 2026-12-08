@@ -17,7 +17,6 @@ import {
 const SETTINGS: ExecutionLimitSettings = {
 	periodUnit: 'week',
 	instanceMaxExecutions: 1000,
-	defaultProjectMaxExecutions: null,
 };
 
 const POLICY = { id: 'policy-1', name: 'Free tier' };

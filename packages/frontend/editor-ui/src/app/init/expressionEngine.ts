@@ -60,5 +60,6 @@ async function startQuickJsEngine(): Promise<void> {
 		// first expression. This only lets the synchronous evaluate() path build
 		// one itself if the pool is empty by then.
 		lazyAcquire: true,
+		nativeEvaluation: true,
 	});
 }

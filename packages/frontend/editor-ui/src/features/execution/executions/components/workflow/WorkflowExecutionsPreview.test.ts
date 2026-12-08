@@ -763,4 +763,37 @@ describe('WorkflowExecutionsPreview.vue', () => {
 			expect(router.currentRoute.value.path).toBe(debugPath);
 		});
 	});
+
+	describe('execution start timestamp time zone', () => {
+		beforeEach(() => {
+			vi.stubEnv('TZ', 'Europe/Berlin');
+			vi.useFakeTimers({
+				now: new Date('2026-10-27T12:00:00.000Z'),
+				toFake: ['Date'],
+			});
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+			vi.unstubAllEnvs();
+		});
+
+		it('renders the execution header start time with the local time zone label and run duration', () => {
+			const { getByTestId } = renderComponent({
+				props: {
+					execution: {
+						...executionData,
+						status: 'error',
+						createdAt: new Date('2026-10-27T10:20:28.000Z'),
+						startedAt: new Date('2026-10-27T10:20:28.000Z'),
+						stoppedAt: new Date('2026-10-27T10:23:12.000Z'),
+					},
+				},
+			});
+
+			expect(getByTestId('execution-time').textContent?.trim()).toBe('Oct 27, 11:20:28 GMT+1');
+			expect(getByTestId('execution-preview-label').textContent?.trim()).toBe('Error');
+			expect(getByTestId('execution-preview-id').textContent).toContain('2m 44s');
+		});
+	});
 });

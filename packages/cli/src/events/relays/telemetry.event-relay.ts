@@ -414,9 +414,9 @@ export class TelemetryEventRelay extends EventRelay {
 			'custom-role-created': (event) => this.customRoleCreated(event),
 			'custom-role-updated': (event) => this.customRoleUpdated(event),
 			'custom-role-deleted': (event) => this.customRoleDeleted(event),
-			'instance-ai-mcp-registry-connection-created': (event) =>
+			'assistant-mcp-connection-created': (event) =>
 				this.instanceAiMcpRegistryConnectionCreated(event),
-			'instance-ai-mcp-registry-connection-deleted': (event) =>
+			'assistant-mcp-connection-deleted': (event) =>
 				this.instanceAiMcpRegistryConnectionDeleted(event),
 			'hitl-response-actioned': (event) => this.hitlResponseActioned(event),
 			'runner-disconnected': (event) => this.runnerDisconnected(event),
@@ -477,21 +477,21 @@ export class TelemetryEventRelay extends EventRelay {
 	// #region Instance AI MCP
 
 	private instanceAiMcpRegistryConnectionCreated({
-		userId,
+		user,
 		serverSlug,
-	}: RelayEventMap['instance-ai-mcp-registry-connection-created']) {
+	}: RelayEventMap['assistant-mcp-connection-created']) {
 		this.telemetry.track('Instance AI mcp connected', {
-			user_id: userId,
+			user_id: user.id,
 			server_slug: serverSlug,
 		});
 	}
 
 	private instanceAiMcpRegistryConnectionDeleted({
-		userId,
+		user,
 		serverSlug,
-	}: RelayEventMap['instance-ai-mcp-registry-connection-deleted']) {
+	}: RelayEventMap['assistant-mcp-connection-deleted']) {
 		this.telemetry.track('Instance AI mcp disconnected', {
-			user_id: userId,
+			user_id: user.id,
 			server_slug: serverSlug,
 		});
 	}
