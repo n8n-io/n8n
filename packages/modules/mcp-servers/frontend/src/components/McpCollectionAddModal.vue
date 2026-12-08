@@ -19,12 +19,15 @@ const props = defineProps<{
 	serverId: string;
 	candidates: McpServerCollectionCandidate[];
 	loading: boolean;
+	/**
+	 * Removes the collection from the server, for Remove on an added row. Resolves `true` when
+	 * the remove succeeded. The row stays added until then.
+	 */
+	removeCollection: (collectionId: string) => Promise<boolean>;
 }>();
 
 const emit = defineEmits<{
 	added: [collection: McpServerToolResponse];
-	/** Remove on an added row. The parent removes the collection and updates `candidates`. */
-	remove: [collectionId: string];
 }>();
 
 const open = defineModel<boolean>('open', { required: true });
@@ -35,6 +38,7 @@ const rootStore = useRootStore();
 
 const addedIds = ref(new Set<string>());
 const addingIds = ref(new Set<string>());
+const removingIds = ref(new Set<string>());
 
 watch(open, (isOpen) => {
 	if (isOpen) addedIds.value = new Set();
@@ -45,6 +49,7 @@ const items = computed<SlotCollectionConnectionItem[]>(() =>
 		const added =
 			candidate.reason === 'already_added' || addedIds.value.has(candidate.collectionId);
 		const adding = addingIds.value.has(candidate.collectionId);
+		const removing = removingIds.value.has(candidate.collectionId);
 		return {
 			id: `collection:${candidate.collectionId}`,
 			kind: 'collection',
@@ -52,7 +57,7 @@ const items = computed<SlotCollectionConnectionItem[]>(() =>
 			title: candidate.name,
 			description: candidate.description ?? undefined,
 			category: 'project',
-			status: added ? 'connected' : adding ? 'connecting' : 'none',
+			status: adding || removing ? 'connecting' : added ? 'connected' : 'none',
 			attached: added || adding,
 			summary: i18n.baseText('mcpServers.files.fileCount', {
 				interpolate: { count: candidate.fileCount },
@@ -84,13 +89,22 @@ async function onSelect(item: SlotToolConnectionItem) {
 	}
 }
 
-function onRemove(item: SlotToolConnectionItem) {
-	if (item.kind !== 'collection') return;
-	// A collection added in this opening stays marked until the parent reports the removal.
-	const next = new Set(addedIds.value);
-	next.delete(item.collectionId);
-	addedIds.value = next;
-	emit('remove', item.collectionId);
+/** The row stays added and busy until the remove succeeds, so a quick Add cannot race it. */
+async function onRemove(item: SlotToolConnectionItem) {
+	if (item.kind !== 'collection' || removingIds.value.has(item.collectionId)) return;
+	const { collectionId } = item;
+	removingIds.value = new Set(removingIds.value).add(collectionId);
+	try {
+		if (await props.removeCollection(collectionId)) {
+			const next = new Set(addedIds.value);
+			next.delete(collectionId);
+			addedIds.value = next;
+		}
+	} finally {
+		const next = new Set(removingIds.value);
+		next.delete(collectionId);
+		removingIds.value = next;
+	}
 }
 
 function connectAriaLabel(item: SlotToolConnectionItem): string {

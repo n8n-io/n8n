@@ -431,15 +431,17 @@ function collectionWarningReasons(collection: McpServerToolResponse): string[] {
 	];
 }
 
-/** Remove in the picker: the same remove as the dialog, then the picker row offers Add again. */
-async function onPickerRemoveCollection(collectionId: string) {
+/**
+ * Remove in the picker: the same remove as the dialog. Only after it succeeds does the picker row
+ * offer Add again. Resolves whether the remove succeeded.
+ */
+async function onPickerRemoveCollection(collectionId: string): Promise<boolean> {
 	const tool = collectionTools.value.find(({ targetId }) => targetId === collectionId);
-	if (!tool) return;
-	const removed = await onRemove(tool);
-	if (!removed) return;
+	if (!tool || !(await onRemove(tool))) return false;
 	collectionCandidates.value = collectionCandidates.value.map((candidate) =>
 		candidate.collectionId === collectionId ? { ...candidate, reason: null } : candidate,
 	);
+	return true;
 }
 
 async function openCollectionPicker() {
@@ -1081,8 +1083,8 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 				:server-id="serverId"
 				:candidates="collectionCandidates"
 				:loading="collectionCandidatesLoading"
+				:remove-collection="onPickerRemoveCollection"
 				@added="onToolAdded"
-				@remove="onPickerRemoveCollection"
 			/>
 
 			<McpServerSkillDialog

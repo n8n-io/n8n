@@ -10,18 +10,19 @@ import McpCollectionAddModal from './McpCollectionAddModal.vue';
 vi.mock('../mcp-servers.api', () => ({ addCollections: vi.fn() }));
 vi.mock('@n8n/stores/useRootStore', () => ({ useRootStore: () => ({ restApiContext: {} }) }));
 
-/** Renders one Remove button per row, as the shell picker does for an added collection. */
+/** Renders an Add and a Remove button per row, as the shell picker does for collections. */
 const PickerStub = defineComponent({
 	props: { items: { type: Array as PropType<SlotToolConnectionItem[]>, required: true } },
 	emits: ['remove', 'select'],
 	template: `<div>
-		<button
-			v-for="item in items"
-			:key="item.id"
-			:data-test-id="'remove-' + item.id"
-			:data-status="item.status"
-			@click="$emit('remove', item)"
-		>{{ item.title }}</button>
+		<div v-for="item in items" :key="item.id">
+			<button :data-test-id="'select-' + item.id" @click="$emit('select', item)">Add</button>
+			<button
+				:data-test-id="'remove-' + item.id"
+				:data-status="item.status"
+				@click="$emit('remove', item)"
+			>{{ item.title }}</button>
+		</div>
 	</div>`,
 });
 
@@ -39,21 +40,47 @@ function candidate(collectionId: string, added: boolean): McpServerCollectionCan
 	};
 }
 
-describe('McpCollectionAddModal', () => {
-	it('passes the Remove of an added row to the parent with the collection id', async () => {
-		const { emitted } = renderComponent({
-			props: {
-				open: true,
-				projectId: 'project-1',
-				serverId: 'server-1',
-				candidates: [candidate('c1', true), candidate('c2', false)],
-				loading: false,
-			},
-		});
+function setup(candidates: McpServerCollectionCandidate[], removeCollection = vi.fn()) {
+	return renderComponent({
+		props: {
+			open: true,
+			projectId: 'project-1',
+			serverId: 'server-1',
+			candidates,
+			loading: false,
+			removeCollection,
+		},
+	});
+}
 
-		expect(screen.getByTestId('remove-collection:c1')).toHaveAttribute('data-status', 'connected');
+const status = (id: string) => screen.getByTestId(`remove-collection:${id}`).dataset.status;
+
+describe('McpCollectionAddModal', () => {
+	it('keeps the row added and busy while the remove runs, and added when it fails', async () => {
+		let finish: (removed: boolean) => void = () => {};
+		const removeCollection = vi.fn(
+			async () => await new Promise<boolean>((resolve) => (finish = resolve)),
+		);
+		setup([candidate('c1', true)], removeCollection);
+
 		await userEvent.click(screen.getByTestId('remove-collection:c1'));
 
-		expect(emitted('remove')).toEqual([['c1']]);
+		expect(removeCollection).toHaveBeenCalledWith('c1');
+		expect(status('c1')).toBe('connecting');
+		finish(false);
+		await vi.waitFor(() => expect(status('c1')).toBe('connected'));
+	});
+
+	it('offers Add again for a collection added in this opening once the remove succeeds', async () => {
+		const { addCollections } = await import('../mcp-servers.api');
+		vi.mocked(addCollections).mockResolvedValue([]);
+		const removeCollection = vi.fn(async () => await Promise.resolve(true));
+		setup([candidate('c2', false)], removeCollection);
+
+		await userEvent.click(screen.getByTestId('select-collection:c2'));
+		await vi.waitFor(() => expect(status('c2')).toBe('connected'));
+		await userEvent.click(screen.getByTestId('remove-collection:c2'));
+
+		await vi.waitFor(() => expect(status('c2')).toBe('none'));
 	});
 });
