@@ -29,6 +29,8 @@ import { DataSource, In, IsNull, Not, type SelectQueryBuilder } from '@n8n/typeo
 import { randomUUID } from 'node:crypto';
 import type { QueryDeepPartialEntity } from '@n8n/typeorm/query-builder/QueryPartialEntity';
 
+import { AgentKnowledgeDependency } from '@/modules/knowledge/entities';
+
 import {
 	Agent,
 	isProjectAgent,
@@ -887,14 +889,44 @@ export class AgentRepository extends BaseRepository<Agent> {
 
 	async findSummariesByIds(
 		ids: string[],
+		{ includeArchived = true }: { includeArchived?: boolean } = {},
 	): Promise<Array<ProjectScoped<Pick<Agent, 'id' | 'name' | 'projectId'>>>> {
 		if (ids.length === 0) return [];
 
 		const agents = await this.find({
 			select: ['id', 'name', 'projectId'],
-			where: { id: In(ids), scope: projectScope },
+			where: {
+				id: In(ids),
+				scope: projectScope,
+				...(includeArchived ? {} : { isArchived: false }),
+			},
 		});
 		return agents.filter(isProjectAgent);
+	}
+
+	/**
+	 * Unarchived agents per knowledge collection. Collections nobody uses are left out.
+	 */
+	async countUnarchivedByKnowledgeCollection(
+		collectionIds: string[],
+	): Promise<Map<string, number>> {
+		const rows = await this.manager
+			.createQueryBuilder(AgentKnowledgeDependency, 'dependency')
+			.innerJoin(Agent, 'agent', 'agent.id = dependency.agentId')
+			.select('dependency.knowledgeCollectionId', 'collectionId')
+			.addSelect('COUNT(*)', 'agentCount')
+			.where('dependency.knowledgeCollectionId IN (:...collectionIds)', { collectionIds })
+			.andWhere('agent.isArchived = :isArchived', { isArchived: false })
+			.andWhere(projectScopeSql)
+			.groupBy('dependency.knowledgeCollectionId')
+			.getRawMany<{ collectionId: string; agentCount: number | string }>();
+
+		return new Map(
+			rows.map((row) => [
+				row.collectionId,
+				Number(row.agentCount), // PostgreSQL returns COUNT as a string.
+			]),
+		);
 	}
 
 	async findByIdInProjects(id: string, projectIds: string[]): Promise<ProjectAgent | null> {
