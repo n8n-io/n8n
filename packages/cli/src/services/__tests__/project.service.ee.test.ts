@@ -1,5 +1,5 @@
 import type { AgentsConfig } from '@n8n/config';
-import type { OperationContext, ServiceAccountRepository, TransactionRunner } from '@n8n/db';
+import type { OperationContext, TransactionRunner } from '@n8n/db';
 import type { AgentProjectDeletionRepository } from '@/modules/agents/repositories/agent-project-deletion.repository';
 import type { AgentSessionStopService } from '@/modules/agents/agent-session-stop.service';
 import type { AgentExecutionRepository } from '@/modules/agents/repositories/agent-execution.repository';
@@ -78,7 +78,6 @@ describe('ProjectService', () => {
 	const projectMutationHooks = mock<ProjectMutationHooksProxy>();
 	projectMutationHooks.beforeProjectDeleted.mockResolvedValue(async () => {});
 	const transactions = mock<TransactionRunner>();
-	const serviceAccountRepository = mock<ServiceAccountRepository>();
 	const agentsConfig = mock<AgentsConfig>({ serviceAccountsEnabled: false });
 	const serviceAccountProjects = mock<ServiceAccountProjects>();
 	transactions.run.mockImplementation(async (ctx, fn) => await fn(ctx));
@@ -105,7 +104,6 @@ describe('ProjectService', () => {
 		projectMutationHooks,
 		workflowFinderService,
 		credentialsFinderService,
-		serviceAccountRepository,
 	);
 
 	beforeEach(() => {
@@ -171,8 +169,6 @@ describe('ProjectService', () => {
 			projectRelationRepository.findAllByUser.mockResolvedValue([
 				mock<ProjectRelationEntity>({ projectId: 'team-1' }),
 			]);
-			serviceAccountRepository.findStandaloneAccountIds.mockResolvedValue(['admin-made']);
-			serviceAccountRepository.findAgentAccountIds.mockResolvedValue(['agent-any']);
 			serviceAccountProjects.findAccountIdsInProjects.mockResolvedValue(['agent-in-team']);
 		});
 
@@ -192,18 +188,24 @@ describe('ProjectService', () => {
 				includeServiceAccounts: true,
 			});
 
-			expect(listed()).toEqual({ ...options, serviceAccountIds: [] });
+			expect(listed()).toEqual({
+				...options,
+				serviceAccounts: { agents: false, standalone: false },
+			});
 		});
 
-		it('offers the accounts that admins create, like people, without being asked', async () => {
+		it('offers standalone accounts, like people, without being asked', async () => {
 			vi.stubEnv('N8N_ENV_FEAT_SERVICE_ACCOUNTS', 'true');
 
 			await projectService.getShareableProjectsAndCount(member, options);
 
-			expect(listed()).toEqual({ ...options, serviceAccountIds: ['admin-made'] });
+			expect(listed()).toEqual({
+				...options,
+				serviceAccounts: { agents: false, standalone: true },
+			});
 		});
 
-		it('offers a member the agents of their own projects next to the admin-made accounts', async () => {
+		it('offers a member the agents of their own projects next to the standalone accounts', async () => {
 			vi.stubEnv('N8N_ENV_FEAT_SERVICE_ACCOUNTS', 'true');
 			agentsConfig.serviceAccountsEnabled = true;
 
@@ -214,11 +216,11 @@ describe('ProjectService', () => {
 
 			expect(listed()).toEqual({
 				...options,
-				serviceAccountIds: ['agent-in-team', 'admin-made'],
+				serviceAccounts: { agents: false, standalone: true, accountIds: ['agent-in-team'] },
 			});
 		});
 
-		it('offers an admin every account without loading any ID when both kinds are shareable', async () => {
+		it('offers an admin every account when both kinds are shareable', async () => {
 			vi.stubEnv('N8N_ENV_FEAT_SERVICE_ACCOUNTS', 'true');
 			agentsConfig.serviceAccountsEnabled = true;
 
@@ -227,9 +229,8 @@ describe('ProjectService', () => {
 				includeServiceAccounts: true,
 			});
 
-			expect(listed()).toEqual({ ...options, serviceAccountIds: undefined });
-			expect(serviceAccountRepository.findStandaloneAccountIds).not.toHaveBeenCalled();
-			expect(serviceAccountRepository.findAgentAccountIds).not.toHaveBeenCalled();
+			expect(listed()).toEqual({ ...options, serviceAccounts: undefined });
+			expect(projectRelationRepository.findAllByUser).not.toHaveBeenCalled();
 		});
 
 		it('offers an admin only the agent accounts with the service accounts flag off', async () => {
@@ -240,8 +241,12 @@ describe('ProjectService', () => {
 				includeServiceAccounts: true,
 			});
 
-			expect(listed()).toEqual({ ...options, serviceAccountIds: ['agent-any'] });
-			expect(serviceAccountRepository.findStandaloneAccountIds).not.toHaveBeenCalled();
+			// A filter on the kind, not a list of every agent account.
+			expect(listed()).toEqual({
+				...options,
+				serviceAccounts: { agents: true, standalone: false },
+			});
+			expect(projectRelationRepository.findAllByUser).not.toHaveBeenCalled();
 		});
 	});
 
@@ -262,7 +267,7 @@ describe('ProjectService', () => {
 			// With both service account switches off, no personal project of an account shows.
 			expect(projectRepository.findAllProjectsAndCount).toHaveBeenCalledWith({
 				...options,
-				serviceAccountIds: [],
+				serviceAccounts: { agents: false, standalone: false },
 			});
 			expect(result).toEqual({ projects: expected[0], count: expected[1] });
 		});
@@ -280,7 +285,7 @@ describe('ProjectService', () => {
 
 			expect(projectRepository.getAccessibleProjectsAndCount).toHaveBeenCalledWith('member-user', {
 				...options,
-				serviceAccountIds: [],
+				serviceAccounts: { agents: false, standalone: false },
 			});
 			expect(result).toEqual({ projects: expected[0], count: expected[1] });
 		});

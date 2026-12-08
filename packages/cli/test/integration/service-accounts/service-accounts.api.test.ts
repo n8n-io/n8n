@@ -34,6 +34,14 @@ let member: User;
 let emit: MockInstance;
 let runHook: MockInstance;
 
+async function countStandaloneAccounts() {
+	const [, count] = await Container.get(ServiceAccountRepository).findStandaloneAccountsAndCount({
+		skip: 0,
+		take: 1,
+	});
+	return count;
+}
+
 async function create(by: User, body: Record<string, unknown>) {
 	return await testServer.authAgentFor(by).post('/service-accounts').send(body);
 }
@@ -133,7 +141,7 @@ describe('POST /service-accounts', () => {
 			const response = await create(owner, { name: 'Bot', role });
 
 			expect(response.statusCode).toBe(400);
-			expect(await Container.get(ServiceAccountRepository).findStandaloneAccountIds()).toEqual([]);
+			expect(await countStandaloneAccounts()).toBe(0);
 		},
 	);
 
@@ -185,7 +193,7 @@ describe('POST /service-accounts', () => {
 		const response = await create(owner, { name: 'Bot', role: 'global:member' });
 
 		expect(response.statusCode).toBe(500);
-		expect(await Container.get(ServiceAccountRepository).findStandaloneAccountIds()).toEqual([]);
+		expect(await countStandaloneAccounts()).toBe(0);
 		expect(emit).not.toHaveBeenCalledWith('service-account-created', expect.anything());
 	});
 

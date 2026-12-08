@@ -1,6 +1,6 @@
 import { Service } from '@n8n/di';
 import { GLOBAL_AGENT_ROLE_SLUG, PROJECT_OWNER_ROLE_SLUG } from '@n8n/permissions';
-import { DataSource, type FindOptionsWhere, Not } from '@n8n/typeorm';
+import { DataSource, Not } from '@n8n/typeorm';
 import { UnexpectedError } from '@n8n/errors';
 
 import { BaseRepository } from './base-repository';
@@ -109,27 +109,6 @@ export class ServiceAccountRepository {
 			where: { id, ...standaloneAccount },
 			relations: { details: { createdBy: true }, role: true },
 		});
-	}
-
-	/** The IDs of every standalone account. */
-	async findStandaloneAccountIds(ctx: OperationContext = {}): Promise<string[]> {
-		return await this.findIds(standaloneAccount, ctx);
-	}
-
-	/** The IDs of every service account of an agent. */
-	async findAgentAccountIds(ctx: OperationContext = {}): Promise<string[]> {
-		return await this.findIds({ role: { slug: GLOBAL_AGENT_ROLE_SLUG } }, ctx);
-	}
-
-	private async findIds(
-		where: FindOptionsWhere<ServiceAccount>,
-		ctx: OperationContext,
-	): Promise<string[]> {
-		const accounts = await this.table.managerFor(ctx).find(ServiceAccount, {
-			select: { id: true },
-			where,
-		});
-		return accounts.map(({ id }) => id);
 	}
 
 	/**
