@@ -1,0 +1,24 @@
+turbo.json
+  s_8936adb71e1c2d::t_a8fa10d53a5945 95,97-101
+packages/@n8n/oxlint-config/src/configs/vize-check.ts
+  s_8936adb71e1c2d::t_61fc8bccf677ec 17-20
+scripts/lint-parity/OXLINT_MIGRATION_BLOCKERS.md
+  s_8936adb71e1c2d::t_813deac2c4752e 117
+  s_8936adb71e1c2d::t_6ce833753419ab 108,110,118
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2fc0dcec917e66bebf45266d9afc42a5a9d1d452",
+  "prompts": {},
+  "sessions": {
+    "s_8936adb71e1c2d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "55baa970-caee-4f55-9c75-4760db2f6ef5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}
