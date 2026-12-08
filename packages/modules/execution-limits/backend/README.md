@@ -65,8 +65,8 @@ limit and its period are in the `features.executionLimits` settings row.
 Write shared policies through `ExecutionLimitPolicyService`, and assignments and
 project-specific limits through `ExecutionLimitAssignmentService`. Each has its own
 repository. Every write runs through `ExecutionLimitWriter`, which locks the settings row.
-Policy writes add no audit row and emit no event, on purpose: a follow-up change adds their
-audit. Each policy write still reloads the limits in memory.
+Each write records one audit row for each changed column, and emits `execution-limit-updated`
+for each row after the commit. Each write also reloads the limits in memory.
 
 - A project and a scope have one policy. An assignment replaces the policy that is there.
 - Unassigning a named policy from a project leaves a different policy or project-specific
