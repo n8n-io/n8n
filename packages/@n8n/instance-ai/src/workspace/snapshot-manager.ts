@@ -22,9 +22,10 @@ import {
 	type KnowledgeBaseWorkspaceBundle,
 } from '../knowledge-base/materialize-knowledge-base';
 import type { Logger } from '../logger';
-import { packSnapshotWorkspacePackages } from './pack-workspace-sdk';
+import { computeWorkspaceContentHash } from './compute-workspace-content-hash';
 import {
-	PACKAGE_JSON,
+	ASSISTANT_BUNDLE_MANIFEST_FILENAME,
+	ASSISTANT_VOLUME_MANIFEST_SCHEMA_VERSION,
 	TSCONFIG_JSON,
 	BUILD_MJS,
 	NPM_INSTALL_FLAGS,
@@ -32,6 +33,7 @@ import {
 } from './sandbox-setup';
 import { loadWorkflowDiagnosticsWorker, WORKFLOW_DIAGNOSTICS_FILENAME } from './sandbox-typescript';
 import { stageWorkspaceFilesForImage } from './snapshot-image-context';
+import { loadWorkspaceSdkBundle, WORKSPACE_SDK_BUNDLE_MANIFEST_PATH } from './workspace-sdk-bundle';
 
 export interface CreateSnapshotOptions {
 	timeout?: number;
@@ -209,32 +211,43 @@ export class SnapshotManager {
 	private async prepareImage(): Promise<Image> {
 		const base = this.baseImage ?? 'daytonaio/sandbox:0.5.0';
 		const knowledgeBaseBundle = await this.knowledgeBaseBundle();
-		const cacheKey = this.n8nVersion ?? knowledgeBaseBundle.contentHash;
+		const cacheNamespace = this.n8nVersion ?? 'unversioned';
+		const sdkBundle = await loadWorkspaceSdkBundle(this.logger);
+		const packageJson = buildSnapshotPackageJson(sdkBundle.packages);
+		const diagnosticsWorker = await loadWorkflowDiagnosticsWorker();
+
+		const configFiles = new Map<string, string>([
+			['package.json', packageJson],
+			['tsconfig.json', TSCONFIG_JSON],
+			['build.mjs', BUILD_MJS],
+			[WORKFLOW_DIAGNOSTICS_FILENAME, diagnosticsWorker],
+			[WORKSPACE_SDK_BUNDLE_MANIFEST_PATH, sdkBundle.manifestJson],
+		]);
+		const workspaceFilesHash = computeWorkspaceContentHash(configFiles);
 
 		const workspaceFiles = new Map<string, string | Buffer>(knowledgeBaseBundle.files);
-		if (this.options.packWorkspacePackages) {
-			const packedPackages = await packSnapshotWorkspacePackages(this.logger);
-			workspaceFiles.set(
-				`${PORTABLE_WORKSPACE_ROOT}/package.json`,
-				buildSnapshotPackageJson(packedPackages),
-			);
-			for (const { filename, tarball } of packedPackages) {
-				workspaceFiles.set(`${PORTABLE_WORKSPACE_ROOT}/.n8n-packages/${filename}`, tarball);
-			}
-		} else {
-			workspaceFiles.set(`${PORTABLE_WORKSPACE_ROOT}/package.json`, PACKAGE_JSON);
+		for (const [path, content] of sdkBundle.files) {
+			workspaceFiles.set(`${PORTABLE_WORKSPACE_ROOT}/${path}`, content);
 		}
+		workspaceFiles.set(`${PORTABLE_WORKSPACE_ROOT}/package.json`, packageJson);
 		workspaceFiles.set(`${PORTABLE_WORKSPACE_ROOT}/tsconfig.json`, TSCONFIG_JSON);
 		workspaceFiles.set(`${PORTABLE_WORKSPACE_ROOT}/build.mjs`, BUILD_MJS);
 		workspaceFiles.set(
 			`${PORTABLE_WORKSPACE_ROOT}/${WORKFLOW_DIAGNOSTICS_FILENAME}`,
-			await loadWorkflowDiagnosticsWorker(),
+			diagnosticsWorker,
+		);
+		workspaceFiles.set(
+			`${PORTABLE_WORKSPACE_ROOT}/${ASSISTANT_BUNDLE_MANIFEST_FILENAME}`,
+			`${JSON.stringify({
+				schemaVersion: ASSISTANT_VOLUME_MANIFEST_SCHEMA_VERSION,
+				workspaceFilesHash,
+			})}\n`,
 		);
 
 		const { stagingDir } = await stageWorkspaceFilesForImage(
 			workspaceFiles,
 			PORTABLE_WORKSPACE_ROOT,
-			cacheKey,
+			cacheNamespace,
 		);
 
 		const { Image } = loadDaytona();

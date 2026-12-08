@@ -138,6 +138,20 @@ function mockGetActiveOnlyFor(daytona: FakeDaytona, name: string): void {
 	});
 }
 
+const DEFAULT_PACKED_PACKAGES = [
+	{
+		filename: 'n8n-workflow-sdk-0.41.0.tgz',
+		packageName: '@n8n/workflow-sdk',
+		packagePath: '/repo/packages/@n8n/workflow-sdk',
+		tarball: Buffer.from([0, 1, 2, 255]),
+		version: '0.41.0',
+	},
+];
+
+beforeEach(() => {
+	packSnapshotWorkspacePackages.mockResolvedValue(DEFAULT_PACKED_PACKAGES);
+});
+
 describe('SnapshotManager.ensureImage', () => {
 	afterEach(() => {
 		packSnapshotWorkspacePackages.mockReset();
@@ -167,6 +181,14 @@ describe('SnapshotManager.ensureImage', () => {
 			'typescript/unstable/async',
 		);
 		expect(stagingDir).toContain('n8n-snapshot-context-1.123.0');
+		await expect(readFile(join(stagingDir, 'package.json'), 'utf8')).resolves.toContain(
+			'file:.n8n-packages/n8n-workflow-sdk-0.41.0.tgz',
+		);
+		const bakedManifest = JSON.parse(
+			await readFile(join(stagingDir, '.assistant-bundle-manifest.json'), 'utf8'),
+		) as { schemaVersion: number; workspaceFilesHash: string };
+		expect(bakedManifest.schemaVersion).toBe(1);
+		expect(bakedManifest.workspaceFilesHash).toMatch(/^[a-f0-9]{12}$/);
 		await expect(
 			readFile(join(stagingDir, 'knowledge-base/best-practices/scheduling.md'), 'utf-8'),
 		).resolves.toBeDefined();
@@ -178,15 +200,15 @@ describe('SnapshotManager.ensureImage', () => {
 		).resolves.toBeDefined();
 	});
 
-	it('uses a content-hash cache key when no n8n version is configured', async () => {
+	it('stages a reusable image context when no n8n version is configured', async () => {
 		const manager = new SnapshotManager(undefined, NOOP_LOGGER, undefined);
 
 		const image = await manager.ensureImage();
 		const stagingDir = image.contextList[0]?.sourcePath;
 
-		expect(stagingDir).toBeDefined();
-		expect(stagingDir).not.toContain('n8n-snapshot-context-temp-');
-		expect(stagingDir).toMatch(/n8n-snapshot-context-[0-9a-f]+$/);
+		const other = new SnapshotManager(undefined, NOOP_LOGGER, undefined);
+		expect(stagingDir).toMatch(/n8n-snapshot-context-unversioned-[0-9a-f]{64}$/);
+		expect((await other.ensureImage()).contextList[0]?.sourcePath).toBe(stagingDir);
 	});
 
 	it('bakes local workspace package tarballs into release snapshots', async () => {
@@ -214,6 +236,17 @@ describe('SnapshotManager.ensureImage', () => {
 		await expect(
 			readFile(join(stagingDir, '.n8n-packages/n8n-workflow-sdk-0.41.0.tgz')),
 		).resolves.toEqual(Buffer.from([0, 1, 2, 255]));
+		const manifest = await readFile(join(stagingDir, '.n8n-packages/manifest.json'), 'utf8');
+		expect(JSON.parse(manifest)).toEqual({
+			schemaVersion: 1,
+			packages: [
+				{
+					packageName: '@n8n/workflow-sdk',
+					filename: 'n8n-workflow-sdk-0.41.0.tgz',
+					sha256: '3d1f57c984978ef98a18378c8166c1cb8ede02c03eeb6aee7e2f121dfeee3e56',
+				},
+			],
+		});
 	});
 
 	it('keeps the snapshot name stable when the base image changes', async () => {
