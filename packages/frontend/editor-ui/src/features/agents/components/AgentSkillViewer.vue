@@ -81,6 +81,16 @@ function onReadOnlyLinkClick(link: HTMLAnchorElement, event: MouseEvent) {
 	event.preventDefault();
 	if (path !== undefined) emit('select:path', path);
 }
+
+function onEditorLinkClick(event: MouseEvent) {
+	if (props.readOnly || !(event.target instanceof Element)) return;
+	if (window.getSelection()?.isCollapsed === false) return;
+	const href = event.target.closest('a')?.getAttribute('href');
+	if (!href) return;
+	const paths = (props.skill.references ?? []).map((reference) => reference.path);
+	const path = resolveSkillFileLink(href, props.selectedPath, paths);
+	if (path !== undefined) emit('select:path', path);
+}
 const telemetry = useTelemetry();
 const router = useRouter();
 const posthog = usePostHog();
@@ -377,7 +387,7 @@ function onDiagramRenderEnd(outcome: SkillMermaidResult['outcome']) {
 </script>
 
 <template>
-	<div :class="$style.panel" data-testid="agent-skill-viewer">
+	<div :class="$style.panel" data-testid="agent-skill-viewer" @click="onEditorLinkClick">
 		<template v-if="props.readOnly && isSkillFileSelected">
 			<N8nInputLabel
 				:class="$style.readOnlyField"
