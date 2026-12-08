@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { until } from '@vueuse/core';
 import WorkflowExecutionsList from '../components/workflow/WorkflowExecutionsList.vue';
 import { useExecutionsStore } from '../executions.store';
 import { useI18n } from '@n8n/i18n';
@@ -339,9 +340,12 @@ provideExecutionNavigation({
 	currentExecutionId: executionId,
 	hasMore,
 	loadMore: async () => {
-		if (!loadingMore.value) {
-			await loadMore();
+		// The sidebar can already load the next page. Wait for it, do not load a second page.
+		if (loadingMore.value) {
+			await until(loadingMore).toBe(false);
+			return;
 		}
+		await loadMore();
 	},
 	openExecution: async (id, nodeId) => {
 		await router

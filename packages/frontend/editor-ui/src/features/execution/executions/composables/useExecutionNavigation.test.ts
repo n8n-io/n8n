@@ -67,10 +67,10 @@ describe('useExecutionNavigation', () => {
 		expect(navigation.getAdjacentExecution('newer')?.id).toBe('3');
 		expect(navigation.getAdjacentExecution('older')?.id).toBe('1');
 
-		await navigation.navigate('newer', 'node-1');
+		await navigation.navigate('newer', { nodeId: 'node-1' });
 		expect(openExecution).toHaveBeenLastCalledWith('3', 'node-1');
 
-		await navigation.navigate('older', 'node-1');
+		await navigation.navigate('older', { nodeId: 'node-1' });
 		expect(openExecution).toHaveBeenLastCalledWith('1', 'node-1');
 	});
 
@@ -112,7 +112,7 @@ describe('useExecutionNavigation', () => {
 			executions.value = [...executions.value, ...createExecutions('0')];
 		});
 
-		await navigation.navigate('older', 'node-1');
+		await navigation.navigate('older', { nodeId: 'node-1' });
 
 		expect(loadMore).toHaveBeenCalledTimes(1);
 		expect(openExecution).toHaveBeenCalledWith('0', 'node-1');
@@ -126,6 +126,22 @@ describe('useExecutionNavigation', () => {
 		await navigation.navigate('older');
 
 		expect(loadMore).toHaveBeenCalledTimes(1);
+		expect(openExecution).not.toHaveBeenCalled();
+	});
+
+	it('does not open an execution if the NDV closed while the page loaded', async () => {
+		const { navigation, executions, currentExecutionId, hasMore, loadMore, openExecution } =
+			setup();
+		currentExecutionId.value = '1';
+		hasMore.value = true;
+		let isNdvOpen = true;
+		loadMore.mockImplementation(async () => {
+			executions.value = [...executions.value, ...createExecutions('0')];
+			isNdvOpen = false;
+		});
+
+		await navigation.navigate('older', { nodeId: 'node-1', isCancelled: () => !isNdvOpen });
+
 		expect(openExecution).not.toHaveBeenCalled();
 	});
 

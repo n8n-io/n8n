@@ -69,9 +69,10 @@ vi.mock('@/features/execution/executions/composables/useExecutionPreviewDocument
 }));
 
 vi.mock('@/features/ndv/shared/ndv.store', () => ({
-	useNDVStore: vi.fn(() => ({
+	// One store for each document, so a test can tell which document's NDV closed.
+	useNDVStore: vi.fn((documentId: string) => ({
 		setActiveNodeName: mockSetActiveNodeName,
-		unsetActiveNodeName: mockUnsetActiveNodeName,
+		unsetActiveNodeName: () => mockUnsetActiveNodeName(documentId),
 		get activeNode() {
 			return mockNdvState.activeNode;
 		},
@@ -256,6 +257,8 @@ describe('ExecutionPreviewHost', () => {
 
 		await waitFor(() => expect(mockLoad).toHaveBeenCalledTimes(2));
 		await waitFor(() => expect(mockUnsetActiveNodeName).toHaveBeenCalledTimes(1));
+		expect(mockUnsetActiveNodeName).toHaveBeenCalledWith('test-workflow@execution-preview/v1');
+		expect(mockUnsetActiveNodeName).not.toHaveBeenCalledWith('test-workflow@execution-preview/v2');
 	});
 
 	it('opens the deep-linked node in the NDV after loading', async () => {

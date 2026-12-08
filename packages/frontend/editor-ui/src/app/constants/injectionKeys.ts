@@ -154,8 +154,17 @@ export interface ExecutionNavigation {
 	getAdjacentExecution: (direction: ExecutionNavigationDirection) => ExecutionSummary | undefined;
 	/** True if no older execution is loaded, but the next page of the list can have one. */
 	canLoadOlder: () => boolean;
-	/** Opens the adjacent execution. If `nodeId` is set, the NDV stays open on that node. */
-	navigate: (direction: ExecutionNavigationDirection, nodeId?: string) => Promise<void>;
+	/** Opens the adjacent execution. */
+	navigate: (
+		direction: ExecutionNavigationDirection,
+		options?: ExecutionNavigationOptions,
+	) => Promise<void>;
+}
+export interface ExecutionNavigationOptions {
+	/** The NDV stays open on this node. */
+	nodeId?: string;
+	/** Stops the navigation if it returns true after the next page loads, e.g. when the NDV closed. */
+	isCancelled?: () => boolean;
 }
 export const ExecutionNavigationKey: InjectionKey<ExecutionNavigation> =
 	Symbol('ExecutionNavigation');

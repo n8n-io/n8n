@@ -4,6 +4,7 @@ import {
 	ExecutionNavigationKey,
 	type ExecutionNavigation,
 	type ExecutionNavigationDirection,
+	type ExecutionNavigationOptions,
 } from '@/app/constants/injectionKeys';
 
 export interface ProvideExecutionNavigationOptions {
@@ -12,6 +13,7 @@ export interface ProvideExecutionNavigationOptions {
 	currentExecutionId: MaybeRefOrGetter<string | undefined>;
 	/** True if the server has older executions that the list did not load yet. */
 	hasMore: MaybeRefOrGetter<boolean>;
+	/** Resolves when the next page is in the list, also if a load was already in progress. */
 	loadMore: () => Promise<void>;
 	openExecution: (executionId: string, nodeId?: string) => Promise<void>;
 }
@@ -50,21 +52,27 @@ export function provideExecutionNavigation(
 		);
 	}
 
-	async function navigate(direction: ExecutionNavigationDirection, nodeId?: string) {
+	async function navigate(
+		direction: ExecutionNavigationDirection,
+		navigationOptions: ExecutionNavigationOptions = {},
+	) {
 		let execution = findAdjacentExecution(direction);
 
 		if (execution === undefined && direction === 'older' && canLoadOlder()) {
 			const startExecutionId = toValue(options.currentExecutionId);
 			await options.loadMore();
-			// The user can open a different execution while the page loads.
-			if (toValue(options.currentExecutionId) !== startExecutionId) {
+			// The user can open a different execution or close the NDV while the page loads.
+			if (
+				toValue(options.currentExecutionId) !== startExecutionId ||
+				navigationOptions.isCancelled?.()
+			) {
 				return;
 			}
 			execution = findAdjacentExecution(direction);
 		}
 
 		if (execution !== undefined) {
-			await options.openExecution(execution.id, nodeId);
+			await options.openExecution(execution.id, navigationOptions.nodeId);
 		}
 	}
 

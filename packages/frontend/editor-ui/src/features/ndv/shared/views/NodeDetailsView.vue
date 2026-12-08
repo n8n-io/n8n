@@ -511,7 +511,13 @@ const onNavigateExecution = async (direction: ExecutionNavigationDirection) => {
 		return;
 	}
 
-	await executionNavigation?.navigate(direction, activeNode.value.id);
+	const nodeId = activeNode.value.id;
+	// Read the store, not this component: the NDV can unmount while older executions load.
+	const store = ndvStore.value;
+	await executionNavigation?.navigate(direction, {
+		nodeId,
+		isCancelled: () => store.activeNode?.id !== nodeId,
+	});
 };
 
 const onSwitchSelectedNode = (nodeTypeName: string) => {
