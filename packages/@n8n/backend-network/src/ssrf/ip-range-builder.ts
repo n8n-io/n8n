@@ -1,6 +1,6 @@
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { BlockList, isIP } from 'node:net';
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
 export interface IpRangeIssue {
 	entry: string;
@@ -65,7 +65,7 @@ function parseCidr(
 	return { network, prefix, family };
 }
 
-const cidrSchema = z.string().cidr();
+const cidrSchema = z.union([z.cidrv4(), z.cidrv6()]);
 
 function validateIp(ip: string): 'ipv4' | 'ipv6' | null {
 	const version = isIP(ip);

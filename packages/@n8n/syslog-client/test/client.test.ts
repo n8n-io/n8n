@@ -80,5 +80,21 @@ describe('SyslogClient - Core', () => {
 			expect(client.rfc3164).toBe(false);
 			client.close();
 		});
+
+		it('should use a custom date formatter', () => {
+			const dateFormatter = (date: Date) => date.toISOString();
+			const client = new SyslogClient('127.0.0.1', { dateFormatter });
+			expect(client.dateFormatter).toBe(dateFormatter);
+			client.close();
+		});
+
+		it('should reject a date formatter that is not a function', () => {
+			expect(
+				() =>
+					new SyslogClient('127.0.0.1', {
+						dateFormatter: 'iso' as unknown as (date: Date) => string,
+					}),
+			).toThrow('Invalid client options');
+		});
 	});
 });
