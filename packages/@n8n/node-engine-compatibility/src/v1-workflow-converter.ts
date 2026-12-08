@@ -69,8 +69,9 @@ const UNSUPPORTED_EXECUTION_SETTINGS: Array<
  *
  * Sub-nodes, such as the chat model or the tools of an AI Agent, connect to
  * their root node over a connection other than `main`. The engine does not
- * know them: the config of the root node holds the tree of its sub-nodes. A
- * Certain sub-nodes can run as spawned steps in the engine (e.g. `ai_tool`).
+ * know them: the config of the root node holds the tree of its sub-nodes.
+ * Certain sub-nodes can run as spawned steps in the engine (e.g. ones
+ * connected via `ai_tool` connections).
  * These spawnable nodes are also in the node list of the graph but without
  * edges. Every other sub-node runs inside its root node and is not in the
  * graph. A node that the trigger reaches over `main` cannot also be a
@@ -488,8 +489,9 @@ function assertSupportedExecutionSettings(node: INode): void {
 }
 
 /**
- * Reads sub-nodes from the whole workflow, because the trigger does not reach
- * them over `main`. The tree of each node keeps the v1 connection order.
+ * Holds the sub-node trees of the given root nodes. Root nodes are the enabled
+ * nodes that the trigger reaches over `main`, except the trigger itself.
+ * Sub-nodes can have their own sub-nodes.
  */
 class SubNodeTrees {
 	private readonly nodesByName: Map<string, INode>;
@@ -522,6 +524,10 @@ class SubNodeTrees {
 		for (const root of roots) this.readSubNodes(root, []);
 	}
 
+	/**
+	 * Spawnable sub-nodes are nodes that can run as spawned steps in the engine.
+	 * For example, nodes connected via `ai_tool` connections.
+	 */
 	get spawnable(): INode[] {
 		return [...this.spawnableByName.values()];
 	}
