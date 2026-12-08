@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "execution_limit_audit" ("id" integer PRIMARY KEY NOT NULL, "projectId" varchar(36), "field" varchar(32) NOT NULL, "oldValue" text, "newValue" text, "updatedBy" varchar, "loginId" varchar(255), "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), CONSTRAINT "CHK_execution_limit_audit_project_field" CHECK (("field" = 'projectMaxExecutions' AND "projectId" IS NOT NULL) OR ("field" <> 'projectMaxExecutions' AND "projectId" IS NULL)), CONSTRAINT "CHK_execution_limit_audit_field" CHECK ("field" IN ('periodUnit', 'instanceMaxExecutions', 'defaultProjectMaxExecutions', 'projectMaxExecutions')))
+CREATE TABLE "execution_limit_audit" ("id" integer PRIMARY KEY NOT NULL, "entity" varchar(64) NOT NULL DEFAULT ('settings'), "projectId" varchar(36), "field" varchar(32) NOT NULL, "oldValue" text, "newValue" text, "updatedBy" varchar, "loginId" varchar(255), "policyId" varchar, "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), CONSTRAINT "CHK_execution_limit_audit_field" CHECK (("entity" = 'settings' AND "field" IN ('periodUnit', 'instanceMaxExecutions', 'defaultProjectMaxExecutions')) OR ("entity" = 'project_execution_limit' AND "field" IN ('projectMaxExecutions')) OR ("entity" = 'execution_limit_policy' AND "field" IN ('name', 'periodUnit', 'maxExecutions')) OR ("entity" = 'execution_limit_policy_assignment' AND "field" IN ('policyId')) OR ("entity" = 'execution_limit_policy_scope_assignment' AND "field" IN ('scope'))), CONSTRAINT "CHK_execution_limit_audit_project_field" CHECK (("entity" IN ('project_execution_limit', 'execution_limit_policy_assignment') AND "projectId" IS NOT NULL) OR (NOT "entity" IN ('project_execution_limit', 'execution_limit_policy_assignment') AND "projectId" IS NULL)), CONSTRAINT "CHK_execution_limit_audit_policy_field" CHECK (("entity" IN ('execution_limit_policy', 'execution_limit_policy_assignment', 'execution_limit_policy_scope_assignment') AND "policyId" IS NOT NULL) OR (NOT "entity" IN ('execution_limit_policy', 'execution_limit_policy_assignment', 'execution_limit_policy_scope_assignment') AND "policyId" IS NULL)))
 ```
 
 </details>
@@ -16,11 +16,13 @@ CREATE TABLE "execution_limit_audit" ("id" integer PRIMARY KEY NOT NULL, "projec
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
 | createdAt | datetime(3) | STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW') | false |  |  |  |
+| entity | varchar(64) | 'settings' | false |  |  |  |
 | field | varchar(32) |  | false |  |  |  |
 | id | INTEGER |  | false |  |  |  |
 | loginId | varchar(255) |  | true |  |  |  |
 | newValue | TEXT |  | true |  |  |  |
 | oldValue | TEXT |  | true |  |  |  |
+| policyId | varchar |  | true |  |  |  |
 | projectId | varchar(36) |  | true |  |  |  |
 | updatedBy | varchar |  | true |  |  |  |
 
@@ -28,9 +30,17 @@ CREATE TABLE "execution_limit_audit" ("id" integer PRIMARY KEY NOT NULL, "projec
 
 | Name | Type | Definition |
 | ---- | ---- | ---------- |
-| - | CHECK | CHECK (("field" = 'projectMaxExecutions' AND "projectId" IS NOT NULL) OR ("field" <> 'projectMaxExecutions' AND "projectId" IS NULL)) |
-| - | CHECK | CHECK ("field" IN ('periodUnit', 'instanceMaxExecutions', 'defaultProjectMaxExecutions', 'projectMaxExecutions')) |
+| - | CHECK | CHECK (("entity" = 'settings' AND "field" IN ('periodUnit', 'instanceMaxExecutions', 'defaultProjectMaxExecutions')) OR ("entity" = 'project_execution_limit' AND "field" IN ('projectMaxExecutions')) OR ("entity" = 'execution_limit_policy' AND "field" IN ('name', 'periodUnit', 'maxExecutions')) OR ("entity" = 'execution_limit_policy_assignment' AND "field" IN ('policyId')) OR ("entity" = 'execution_limit_policy_scope_assignment' AND "field" IN ('scope'))) |
+| - | CHECK | CHECK (("entity" IN ('project_execution_limit', 'execution_limit_policy_assignment') AND "projectId" IS NOT NULL) OR (NOT "entity" IN ('project_execution_limit', 'execution_limit_policy_assignment') AND "projectId" IS NULL)) |
+| - | CHECK | CHECK (("entity" IN ('execution_limit_policy', 'execution_limit_policy_assignment', 'execution_limit_policy_scope_assignment') AND "policyId" IS NOT NULL) OR (NOT "entity" IN ('execution_limit_policy', 'execution_limit_policy_assignment', 'execution_limit_policy_scope_assignment') AND "policyId" IS NULL)) |
 | id | PRIMARY KEY | PRIMARY KEY (id) |
+
+## Indexes
+
+| Name | Definition |
+| ---- | ---------- |
+| IDX_09049b4b5a3fb0abcbbdb8f586 | CREATE INDEX "IDX_09049b4b5a3fb0abcbbdb8f586" ON "execution_limit_audit" ("projectId", "createdAt")  |
+| IDX_aa0734c03b80ceb7c1abb84db1 | CREATE INDEX "IDX_aa0734c03b80ceb7c1abb84db1" ON "execution_limit_audit" ("policyId", "createdAt")  |
 
 ## Relations
 
@@ -40,11 +50,13 @@ erDiagram
 
 "execution_limit_audit" {
   datetime_3_ createdAt
+  varchar_64_ entity
   varchar_32_ field
   INTEGER id
   varchar_255_ loginId
   TEXT newValue
   TEXT oldValue
+  varchar policyId
   varchar_36_ projectId
   varchar updatedBy
 }

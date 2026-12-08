@@ -5,22 +5,26 @@
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
 | createdAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
-| field | varchar(32) |  | false |  |  | What changed. periodUnit, instanceMaxExecutions and defaultProjectMaxExecutions are the instance settings in features.executionLimits. projectMaxExecutions is the limit of the project in projectId |
+| entity | varchar(64) | 'settings'::character varying | false |  |  | Table that the row is about. settings is features.executionLimits. Defaults to settings until the instance limit is a policy |
+| field | varchar(32) |  | false |  |  | The column of the table in entity that changed. projectMaxExecutions is the limit of the project in projectId, from before policies |
 | id | integer |  | false |  |  |  |
 | loginId | varchar(255) |  | true |  |  | Login that a service account used to make the change. NULL for a person and for a change that n8n made. No foreign key, so the row stays when the login is deleted |
-| newValue | json |  | true |  |  | Value after the change: a period unit or a maximum number of executions. NULL for no limit |
-| oldValue | json |  | true |  |  | Value before the change: a period unit or a maximum number of executions. NULL for no limit |
-| projectId | varchar(36) |  | true |  |  | Project whose execution limit changed. NULL for a change to the instance settings. No foreign key, so the row stays when the project is deleted |
+| newValue | json |  | true |  |  | Value of the column after the change. NULL for no value |
+| oldValue | json |  | true |  |  | Value of the column before the change. NULL for no value |
+| policyId | uuid |  | true |  |  | Policy that the row is about. NULL for settings and project_execution_limit. No foreign key, so the row stays when the policy is deleted |
+| projectId | varchar(36) |  | true |  |  | Project of the row in project_execution_limit or execution_limit_policy_assignment. NULL for the other tables. No foreign key, so the row stays when the project is deleted |
 | updatedBy | uuid |  | true |  |  | User who made the change. NULL for a change that n8n made. No foreign key, so the row stays when the user is deleted |
 
 ## Constraints
 
 | Name | Type | Definition |
 | ---- | ---- | ---------- |
-| CHK_execution_limit_audit_field | CHECK | CHECK (((field)::text = ANY ((ARRAY['periodUnit'::character varying, 'instanceMaxExecutions'::character varying, 'defaultProjectMaxExecutions'::character varying, 'projectMaxExecutions'::character varying])::text[]))) |
-| CHK_execution_limit_audit_project_field | CHECK | CHECK (((((field)::text = 'projectMaxExecutions'::text) AND ("projectId" IS NOT NULL)) OR (((field)::text <> 'projectMaxExecutions'::text) AND ("projectId" IS NULL)))) |
+| CHK_execution_limit_audit_field | CHECK | CHECK (((((entity)::text = 'settings'::text) AND ((field)::text = ANY ((ARRAY['periodUnit'::character varying, 'instanceMaxExecutions'::character varying, 'defaultProjectMaxExecutions'::character varying])::text[]))) OR (((entity)::text = 'project_execution_limit'::text) AND ((field)::text = 'projectMaxExecutions'::text)) OR (((entity)::text = 'execution_limit_policy'::text) AND ((field)::text = ANY ((ARRAY['name'::character varying, 'periodUnit'::character varying, 'maxExecutions'::character varying])::text[]))) OR (((entity)::text = 'execution_limit_policy_assignment'::text) AND ((field)::text = 'policyId'::text)) OR (((entity)::text = 'execution_limit_policy_scope_assignment'::text) AND ((field)::text = 'scope'::text)))) |
+| CHK_execution_limit_audit_policy_field | CHECK | CHECK (((((entity)::text = ANY ((ARRAY['execution_limit_policy'::character varying, 'execution_limit_policy_assignment'::character varying, 'execution_limit_policy_scope_assignment'::character varying])::text[])) AND ("policyId" IS NOT NULL)) OR ((NOT ((entity)::text = ANY ((ARRAY['execution_limit_policy'::character varying, 'execution_limit_policy_assignment'::character varying, 'execution_limit_policy_scope_assignment'::character varying])::text[]))) AND ("policyId" IS NULL)))) |
+| CHK_execution_limit_audit_project_field | CHECK | CHECK (((((entity)::text = ANY ((ARRAY['project_execution_limit'::character varying, 'execution_limit_policy_assignment'::character varying])::text[])) AND ("projectId" IS NOT NULL)) OR ((NOT ((entity)::text = ANY ((ARRAY['project_execution_limit'::character varying, 'execution_limit_policy_assignment'::character varying])::text[]))) AND ("projectId" IS NULL)))) |
 | PK_eaff1c6bc11b40a5e2310811cc6 | PRIMARY KEY | PRIMARY KEY (id) |
 | execution_limit_audit_createdAt_not_null | n | NOT NULL "createdAt" |
+| execution_limit_audit_entity_not_null | n | NOT NULL entity |
 | execution_limit_audit_field_not_null | n | NOT NULL field |
 | execution_limit_audit_id_not_null | n | NOT NULL id |
 
@@ -28,6 +32,8 @@
 
 | Name | Definition |
 | ---- | ---------- |
+| IDX_execution_limit_audit_policyId_createdAt | CREATE INDEX "IDX_execution_limit_audit_policyId_createdAt" ON public.execution_limit_audit USING btree ("policyId", "createdAt") |
+| IDX_execution_limit_audit_projectId_createdAt | CREATE INDEX "IDX_execution_limit_audit_projectId_createdAt" ON public.execution_limit_audit USING btree ("projectId", "createdAt") |
 | PK_eaff1c6bc11b40a5e2310811cc6 | CREATE UNIQUE INDEX "PK_eaff1c6bc11b40a5e2310811cc6" ON public.execution_limit_audit USING btree (id) |
 
 ## Relations
@@ -38,11 +44,13 @@ erDiagram
 
 "public.execution_limit_audit" {
   timestamp_3__with_time_zone createdAt
+  varchar_64_ entity
   varchar_32_ field
   integer id
   varchar_255_ loginId
   json newValue
   json oldValue
+  uuid policyId
   varchar_36_ projectId
   uuid updatedBy
 }
