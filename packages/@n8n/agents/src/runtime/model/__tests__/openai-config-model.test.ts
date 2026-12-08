@@ -929,80 +929,26 @@ describe('createOpenAiConfigModel', () => {
 		});
 	});
 
-	it('sends the provider tools of the config through the Responses endpoint', async () => {
-		responders.push(json(responsesReply));
+	it('skips the provider tools of the config and reports their names', async () => {
+		responders.push(json(completion({ content: 'Hello' })));
+		const onSkippedProviderTools = vi.fn();
 		const model = await createOpenAiConfigModel(
 			{
 				...integratorConfig(),
 				providerTools: [
 					{ type: 'provider', name: 'web_search', args: { search_context_size: 'low' } },
+					{ type: 'provider', name: 'x_search' },
 				],
 			},
 			allowAll,
+			{ onSkippedProviderTools },
 		);
 
 		await generateText({ model, prompt: 'Latest news?' });
 
-		expect(requests[0].url).toBe('/v1/responses');
-		expect(requests[0].body.tools).toEqual([{ type: 'web_search', search_context_size: 'low' }]);
-	});
-
-	it('converts nested tool arguments but keeps the header names of an MCP server', async () => {
-		responders.push(json(responsesReply));
-		const model = await createOpenAiConfigModel(
-			{
-				...integratorConfig(),
-				providerTools: [
-					{
-						type: 'provider',
-						name: 'mcp',
-						args: {
-							server_label: 'docs',
-							server_url: 'https://mcp.example.com',
-							allowed_tools: { read_only: true },
-							headers: { 'X-API-Key': 'mcp-key' },
-						},
-					},
-				],
-			},
-			allowAll,
-		);
-
-		await generateText({ model, prompt: 'Search the docs' });
-
-		expect(requests[0].body.tools).toEqual([
-			expect.objectContaining({
-				type: 'mcp',
-				server_label: 'docs',
-				allowed_tools: { read_only: true },
-				headers: { 'X-API-Key': 'mcp-key' },
-			}),
-		]);
-	});
-
-	it('keeps the property names of the JSON Schema of a tool search', async () => {
-		responders.push(json(responsesReply));
-		const parameters = { type: 'object', properties: { search_term: { type: 'string' } } };
-		const model = await createOpenAiConfigModel(
-			{
-				...integratorConfig(),
-				providerTools: [{ type: 'provider', name: 'tool_search', args: { parameters } }],
-			},
-			allowAll,
-		);
-
-		await generateText({ model, prompt: 'Find a tool' });
-
-		expect(requests[0].body.tools).toEqual([expect.objectContaining({ parameters })]);
-	});
-
-	it('does not build a model with a provider tool that the AI SDK would drop', async () => {
-		await expect(
-			createOpenAiConfigModel(
-				{ ...integratorConfig(), providerTools: [{ type: 'provider', name: 'x_search' }] },
-				allowAll,
-			),
-		).rejects.toThrow('x_search');
+		expect(requests[0].url).toBe('/v1/chat/completions');
+		expect(requests[0].body.tools).toBeUndefined();
+		expect(onSkippedProviderTools).toHaveBeenCalledWith(['web_search', 'x_search']);
 	});
 
 	it('switches to the Responses endpoint for a reasoning summary and sends reasoning there', async () => {
@@ -1017,31 +963,5 @@ describe('createOpenAiConfigModel', () => {
 
 		expect(requests[0].url).toBe('/v1/responses');
 		expect(requests[0].body).toMatchObject({ reasoning, prompt_cache_key: 'cache-1' });
-	});
-
-	it('keeps a tool of the agent that has the name of a provider tool', async () => {
-		responders.push(json(responsesReply));
-		const model = await createOpenAiConfigModel(
-			{
-				...integratorConfig(),
-				providerTools: [{ type: 'provider', name: 'web_search' }],
-			},
-			allowAll,
-		);
-
-		await generateText({
-			model,
-			prompt: 'Latest news?',
-			tools: {
-				web_search: tool({
-					description: 'Search the web',
-					inputSchema: z.object({ query: z.string() }),
-				}),
-			},
-		});
-
-		expect(requests[0].body.tools).toEqual([
-			expect.objectContaining({ type: 'function', name: 'web_search' }),
-		]);
 	});
 });
