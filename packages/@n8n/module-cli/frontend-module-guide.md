@@ -628,10 +628,9 @@ tsconfig template.
 ### Each module keeps its own ambient `.d.ts` shims, for the same reason
 
 ```jsonc
-"types": [
-	"vite/client",
-	"vitest/globals",
-	"unplugin-icons/types/vue",
+"include": [
+	"src/**/*.ts",
+	"src/**/*.vue",
 	"../../../frontend/@n8n/design-system/src/shims-modules.d.ts",  // ~icons/*, markdown-it-task-lists
 	"../../../frontend/@n8n/stores/src/shims.d.ts"                  // window.BASE_PATH
 ]
@@ -643,6 +642,19 @@ here because your module reads `@n8n/design-system` and `@n8n/stores` **from sou
 resolution rule above stops a move of these entries into the shared base.
 
 Keep them. If a module removes the `@n8n/design-system` dependency, remove the related shim also.
+
+Put the shims in `include`, not in `types`. `vize check` cannot resolve a relative path in
+`types`. It reports TS2688 and then no other error.
+
+### `vite.config.ts` is not in the program
+
+The types of `vite.config.ts` load `@vitest/browser`. Its `toHaveTextContent` conflicts with the
+one from `@testing-library/jest-dom` that your tests use. The type checker keeps the declaration
+that it reads first, and `vize check` and `vue-tsc` read them in a different order. Do not add
+`vite.config.ts` to `include`. `pnpm test` loads the file, so an error in it still fails there.
+
+If your module imports an `.svg?component` file, add `vite-svg-loader` to `types`. The template
+does this. Without `vite.config.ts` in the program, no other file brings its declarations.
 
 ### `useUnknownInCatchVariables: false`
 
