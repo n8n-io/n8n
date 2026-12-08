@@ -11,7 +11,7 @@ import { TelemetryProxy } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { ForbiddenError, NotFoundError } from '@n8n/errors';
-import { TELEMETRY_EVENT } from '@n8n/telemetry';
+import { TELEMETRY_EVENT, type InferTelemetryProps } from '@n8n/telemetry';
 import { isRecord } from '@n8n/utils/is-record';
 import { redactText } from '@n8n/utils/redaction/redact-text';
 
@@ -46,6 +46,11 @@ interface PendingCommitItem {
 	index: number;
 	action: HeldActionDescriptor;
 }
+
+type RunOutcome = Pick<
+	InferTelemetryProps<typeof TELEMETRY_EVENT.AGENTS.USER_RAN_HELD_AGENT_ACTIONS>,
+	'done_count' | 'failed_count' | 'error_stage'
+>;
 
 /**
  * Replays held write actions from a test chat once against the agent's real built tools.
@@ -119,6 +124,26 @@ export class HeldActionCommitService {
 			pending.push({ index, action: claim.action });
 		}
 
+		const trackRun = (outcome: RunOutcome) =>
+			safeTrack(this.telemetry, this.logger, TELEMETRY_EVENT.AGENTS.USER_RAN_HELD_AGENT_ACTIONS, {
+				agent_id: input.agentId,
+				project_id: input.projectId,
+				user_id: input.user.id,
+				backend: telemetryBackend(session.backend),
+				requested_count: input.actionIds.length,
+				already_committed_count: alreadyCommittedCount,
+				already_failed_count: alreadyFailedCount,
+				...outcome,
+			});
+
+		// The replay did not start, so nothing was sent: hold the claimed actions again.
+		const abortPending = (errorStage: NonNullable<RunOutcome['error_stage']>) => {
+			for (const item of pending) {
+				session.abortCommitAction(item.action.actionId);
+			}
+			trackRun({ done_count: 0, failed_count: pending.length, error_stage: errorStage });
+		};
+
 		if (pending.length > 0) {
 			let runtime;
 			try {
@@ -136,9 +161,7 @@ export class HeldActionCommitService {
 					}),
 				});
 			} catch (error) {
-				for (const item of pending) {
-					session.abortCommitAction(item.action.actionId);
-				}
+				abortPending('runtime');
 				throw error;
 			}
 
@@ -151,9 +174,7 @@ export class HeldActionCommitService {
 						[...runtime.agent.declaredTools, ...mcpTools].map((tool) => [tool.name, tool]),
 					);
 				} catch (error) {
-					for (const item of pending) {
-						session.abortCommitAction(item.action.actionId);
-					}
+					abortPending('tools');
 					throw error;
 				}
 
@@ -272,17 +293,7 @@ export class HeldActionCommitService {
 			// Every claimed action ends as done or failed. Earlier failures and unknown ids are
 			// reported as failed in the response, but did not run in this request.
 			const doneCount = pending.filter(({ index }) => results[index]?.status === 'done').length;
-			safeTrack(this.telemetry, this.logger, TELEMETRY_EVENT.AGENTS.USER_RAN_HELD_AGENT_ACTIONS, {
-				agent_id: input.agentId,
-				project_id: input.projectId,
-				user_id: input.user.id,
-				backend: telemetryBackend(session.backend),
-				requested_count: input.actionIds.length,
-				done_count: doneCount,
-				failed_count: pending.length - doneCount,
-				already_committed_count: alreadyCommittedCount,
-				already_failed_count: alreadyFailedCount,
-			});
+			trackRun({ done_count: doneCount, failed_count: pending.length - doneCount });
 		}
 
 		return { committedAt, results: reported };

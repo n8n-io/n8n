@@ -616,6 +616,151 @@ describe('HeldActionCommitService', () => {
 		expect(realSlack).toHaveBeenCalledTimes(1);
 	});
 
+	it('tracks the claimed actions as failed when the runtime does not build', async () => {
+		const { session } = createSimulatedSession();
+		const realSlack = vi.fn().mockResolvedValue({ ok: true });
+		const realGmail = vi.fn().mockRejectedValue(new Error('Gmail is down'));
+		await captureHeldWrite(session, 'slack_post_message', 'tc-1', { text: 'Hi' }, realSlack);
+		await captureHeldWrite(session, 'gmail_send_email', 'tc-2', { to: 'a@b.com' }, realGmail);
+		const simulationSessions = mock<SimulationSessionService>();
+		simulationSessions.getSession.mockResolvedValue(session);
+		const { runtimeCache } = makeRuntime([
+			{ name: 'slack_post_message', description: 'Slack', handler: realSlack },
+			{ name: 'gmail_send_email', description: 'Gmail', handler: realGmail },
+		]);
+		const telemetry = mock<TelemetryProxy>();
+		const service = new HeldActionCommitService(
+			mock<Logger>(),
+			simulationSessions,
+			runtimeCache,
+			telemetry,
+		);
+		const input = {
+			agentId: 'agent-1',
+			projectId: 'project-1',
+			user,
+			testChatId: 'chat-1',
+			actionIds: ['tc-1', 'tc-2'],
+		};
+		await service.commitHeldActions(input);
+
+		await captureHeldWrite(session, 'slack_post_message', 'tc-3', { text: 'Again' }, realSlack);
+		await captureHeldWrite(session, 'slack_post_message', 'tc-4', { text: 'More' }, realSlack);
+		const buildError = new Error('Runtime build failed');
+		runtimeCache.getRuntime.mockRejectedValueOnce(buildError);
+		telemetry.track.mockClear();
+
+		await expect(
+			service.commitHeldActions({ ...input, actionIds: ['tc-1', 'tc-2', 'tc-3', 'tc-4'] }),
+		).rejects.toBe(buildError);
+
+		expect(telemetry.track).toHaveBeenCalledTimes(1);
+		expect(telemetry.track).toHaveBeenCalledWith(
+			TELEMETRY_EVENT.AGENTS.USER_RAN_HELD_AGENT_ACTIONS,
+			{
+				agent_id: 'agent-1',
+				project_id: 'project-1',
+				user_id: 'user-1',
+				backend: 'llm-mock',
+				requested_count: 4,
+				done_count: 0,
+				failed_count: 2,
+				already_committed_count: 1,
+				already_failed_count: 1,
+				error_stage: 'runtime',
+			},
+		);
+		expect(realSlack).toHaveBeenCalledTimes(1);
+		// The replay did not start, so the actions are held again and can run later.
+		expect(session.getHeldAction('tc-3')?.failedAt).toBeUndefined();
+		expect(session.beginCommitAction('tc-3').status).toBe('ready');
+		expect(session.beginCommitAction('tc-4').status).toBe('ready');
+	});
+
+	it('tracks the claimed actions as failed when the MCP tools do not load', async () => {
+		const { session } = createSimulatedSession();
+		const realSlack = vi.fn().mockResolvedValue({ ok: true });
+		await captureHeldWrite(session, 'slack_post_message', 'tc-1', { text: 'Hi' }, realSlack);
+		const simulationSessions = mock<SimulationSessionService>();
+		simulationSessions.getSession.mockResolvedValue(session);
+		const { agent, runtimeCache } = makeRuntime([
+			{ name: 'slack_post_message', description: 'Slack', handler: realSlack },
+		]);
+		const toolsError = new Error('MCP server unreachable');
+		vi.mocked(agent.listMcpTools).mockRejectedValueOnce(toolsError);
+		const telemetry = mock<TelemetryProxy>();
+		const service = new HeldActionCommitService(
+			mock<Logger>(),
+			simulationSessions,
+			runtimeCache,
+			telemetry,
+		);
+
+		await expect(
+			service.commitHeldActions({
+				agentId: 'agent-1',
+				projectId: 'project-1',
+				user,
+				testChatId: 'chat-1',
+				actionIds: ['tc-1'],
+			}),
+		).rejects.toBe(toolsError);
+
+		expect(telemetry.track).toHaveBeenCalledTimes(1);
+		expect(telemetry.track).toHaveBeenCalledWith(
+			TELEMETRY_EVENT.AGENTS.USER_RAN_HELD_AGENT_ACTIONS,
+			expect.objectContaining({
+				requested_count: 1,
+				done_count: 0,
+				failed_count: 1,
+				already_committed_count: 0,
+				already_failed_count: 0,
+				error_stage: 'tools',
+			}),
+		);
+		expect(runtimeCache.releaseRuntimeLease).toHaveBeenCalledWith(agent);
+		expect(realSlack).not.toHaveBeenCalled();
+		expect(session.beginCommitAction('tc-1').status).toBe('ready');
+	});
+
+	it('rethrows the runtime error when telemetry also throws', async () => {
+		const { session } = createSimulatedSession();
+		await captureHeldWrite(session, 'slack_post_message', 'tc-1', { text: 'Hi' }, vi.fn());
+		const simulationSessions = mock<SimulationSessionService>();
+		simulationSessions.getSession.mockResolvedValue(session);
+		const runtimeCache = mock<AgentRuntimeCacheService>();
+		const buildError = new Error('Runtime build failed');
+		runtimeCache.getRuntime.mockRejectedValue(buildError);
+		const telemetry = mock<TelemetryProxy>();
+		telemetry.track.mockImplementation(() => {
+			throw new Error('telemetry down');
+		});
+		const logger = mock<Logger>();
+		const service = new HeldActionCommitService(
+			logger,
+			simulationSessions,
+			runtimeCache,
+			telemetry,
+		);
+
+		await expect(
+			service.commitHeldActions({
+				agentId: 'agent-1',
+				projectId: 'project-1',
+				user,
+				testChatId: 'chat-1',
+				actionIds: ['tc-1'],
+			}),
+		).rejects.toBe(buildError);
+
+		expect(telemetry.track).toHaveBeenCalledTimes(1);
+		expect(logger.warn).toHaveBeenCalledWith(
+			'[SafeTesting] Could not track a telemetry event',
+			expect.objectContaining({ error: 'telemetry down' }),
+		);
+		expect(session.beginCommitAction('tc-1').status).toBe('ready');
+	});
+
 	it('replays a held action of an MCP tool', async () => {
 		const { session } = createSimulatedSession();
 		const realMcp = vi.fn().mockResolvedValue({ ok: true });

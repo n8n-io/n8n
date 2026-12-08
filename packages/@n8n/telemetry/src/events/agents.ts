@@ -1612,7 +1612,7 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 	USER_RAN_HELD_AGENT_ACTIONS: {
 		name: 'User ran held agent actions',
 		description:
-			'The backend replayed held write actions of a test chat against the real apps, after the user confirmed "Run N actions". A request that replays no action, for example one in which every action ran or failed before, does not fire it.',
+			'The backend replayed held write actions of a test chat against the real apps, after the user confirmed "Run N actions". It also fires when the replay could not start, with `error_stage` set. A request that replays no action, for example one in which every action ran or failed before, does not fire it.',
 		properties: z.object({
 			...agentActorIdentity,
 			backend: safeTestingBackend,
@@ -1633,6 +1633,12 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 				.number()
 				.int()
 				.describe('Actions that failed in an earlier request and did not run again'),
+			error_stage: z
+				.enum(['runtime', 'tools'])
+				.optional()
+				.describe(
+					'Set when the replay did not start because the agent runtime or its tools did not load. Then failed_count counts the actions of this request, which did not run and are held again',
+				),
 		}),
 	},
 	AGENT_HELD_ACTIONS_SHOWN: {
