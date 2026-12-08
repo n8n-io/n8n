@@ -93,9 +93,6 @@ catalogs:
     mime-types:
       specifier: 3.0.2
       version: 3.0.2
-    mysql2:
-      specifier: 3.23.1
-      version: 3.23.1
     nanoid:
       specifier: 3.3.18
       version: 3.3.18
@@ -188,8 +185,8 @@ catalogs:
       specifier: 11.4.14
       version: 11.4.14
     vue-markdown-render:
-      specifier: ^2.2.1
-      version: 2.2.1
+      specifier: ^2.3.1
+      version: 2.3.1
     vue-router:
       specifier: ^4.5.0
       version: 4.5.0
@@ -269,8 +266,9 @@ overrides:
   openai: 6.21.0
   uuid@<=11.1.1: 11.1.1
   langsmith@<=0.6.0: 0.6.0
-  brace-expansion@<2.1.7: 2.1.7
-  brace-expansion@5: 5.0.12
+  brace-expansion@<2.1.8: 2.1.8
+  brace-expansion@5: 5.0.13
+  domutils@4: 4.1.0
   qs@<=6.15.2: 6.15.2
   tar: 7.5.21
   '@tootallnate/once@<=2.0.1': 2.0.1
@@ -283,6 +281,7 @@ overrides:
   tmp: 0.2.7
   ws: 8.23.0
   axios: 1.20.0
+  mysql2: 3.26.1
   pg@<8.21.0: 8.21.0
   hono@<=4.13.5: 4.13.16
   vue-i18n@<=11.4.4: 11.4.4
@@ -606,7 +605,7 @@ importers:
         version: link:../permissions
       '@n8n/typeorm':
         specifier: 'catalog:'
-        version: 0.3.20-15(patch_hash=37f419f0131db0144f884c16822af8f1c9a9fe27277afe10ffe785a3180079bf)(@sentry/node@9.42.1)(mysql2@3.23.1(@types/node@20.19.21))(pg@8.21.0)(sqlite3@5.1.7)
+        version: 0.3.20-15(patch_hash=37f419f0131db0144f884c16822af8f1c9a9fe27277afe10ffe785a3180079bf)(@sentry/node@9.42.1)(mysql2@3.26.1(@types/node@20.19.21))(pg@8.21.0)(sqlite3@5.1.7)
       jest-mock-extended:
         specifier: ^3.0.4
         version: 3.0.4(jest@29.7.0(@types/node@20.19.21)(ts-node@10.9.2(@types/node@20.19.21)(typescript@5.9.2)))(typescript@5.9.2)
@@ -769,7 +768,7 @@ importers:
         version: link:../permissions
       '@n8n/typeorm':
         specifier: 'catalog:'
-        version: 0.3.20-15(patch_hash=37f419f0131db0144f884c16822af8f1c9a9fe27277afe10ffe785a3180079bf)(@sentry/node@9.42.1)(mysql2@3.23.1(@types/node@20.19.21))(pg@8.21.0)(sqlite3@5.1.7)
+        version: 0.3.20-15(patch_hash=37f419f0131db0144f884c16822af8f1c9a9fe27277afe10ffe785a3180079bf)(@sentry/node@9.42.1)(mysql2@3.26.1(@types/node@20.19.21))(pg@8.21.0)(sqlite3@5.1.7)
       class-validator:
         specifier: 0.14.0
         version: 0.14.0
@@ -1241,7 +1240,7 @@ importers:
         version: 1.0.1(@langchain/core@1.1.49(@opentelemetry/api@1.9.0)(@opentelemetry/sdk-trace-base@1.30.1(@opentelemetry/api@1.9.0))(openai@6.21.0(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.67))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10)))(encoding@0.1.13)
       '@langchain/community':
         specifier: 'catalog:'
-        version: 1.1.18(034256f061cc4c8ba2128d5f7431946e)
+        version: 1.1.18(c29f9ce464acd73e4dab92b8adf2d113)
       '@langchain/core':
         specifier: 'catalog:'
         version: 1.1.49(@opentelemetry/api@1.9.0)(@opentelemetry/sdk-trace-base@1.30.1(@opentelemetry/api@1.9.0))(openai@6.21.0(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.67))(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
@@ -1304,7 +1303,7 @@ importers:
         version: link:../json-schema-to-zod
       '@n8n/typeorm':
         specifier: 'catalog:'
-        version: 0.3.20-15(patch_hash=37f419f0131db0144f884c16822af8f1c9a9fe27277afe10ffe785a3180079bf)(@sentry/node@9.42.1)(mysql2@3.23.1(@types/node@20.19.21))(pg@8.21.0)(sqlite3@5.1.7)
+        version: 0.3.20-15(patch_hash=37f419f0131db0144f884c16822af8f1c9a9fe27277afe10ffe785a3180079bf)(@sentry/node@9.42.1)(mysql2@3.26.1(@types/node@20.19.21))(pg@8.21.0)(sqlite3@5.1.7)
       '@n8n/typescript-config':
         specifier: workspace:*
         version: link:../typescript-config
@@ -1458,7 +1457,7 @@ importers:
         version: link:../../core
       tsup:
         specifier: ^8.5.1
-        version: 8.5.1(@microsoft/api-extractor@7.58.1(@types/node@20.19.21))(jiti@2.6.1)(postcss@8.5.6)(tsx@4.19.3)(typescript@5.9.2)(yaml@2.8.3)
+        version: 8.5.1(@microsoft/api-extractor@7.58.1(@types/node@20.19.21))(jiti@2.6.1)(postcss@8.5.32)(tsx@4.19.3)(typescript@5.9.2)(yaml@2.8.3)
 
   packages/@n8n/permissions:
     dependencies:
@@ -1498,13 +1497,13 @@ importers:
         version: 1.8.0
       postcss-scss:
         specifier: ^4.0.9
-        version: 4.0.9(postcss@8.5.6)
+        version: 4.0.9(postcss@8.5.32)
       stylelint:
         specifier: ^16.23.0
         version: 16.23.0(typescript@5.9.2)
       stylelint-config-standard-scss:
         specifier: ^15.0.1
-        version: 15.0.1(postcss@8.5.6)(stylelint@16.23.0(typescript@5.9.2))
+        version: 15.0.1(postcss@8.5.32)(stylelint@16.23.0(typescript@5.9.2))
       stylelint-scss:
         specifier: ^6.12.1
         version: 6.12.1(stylelint@16.23.0(typescript@5.9.2))
@@ -1667,7 +1666,7 @@ importers:
         version: link:../@n8n/task-runner
       '@n8n/typeorm':
         specifier: 'catalog:'
-        version: 0.3.20-15(patch_hash=37f419f0131db0144f884c16822af8f1c9a9fe27277afe10ffe785a3180079bf)(@sentry/node@9.42.1)(mysql2@3.23.1(@types/node@20.19.21))(pg@8.21.0)(sqlite3@5.1.7)
+        version: 0.3.20-15(patch_hash=37f419f0131db0144f884c16822af8f1c9a9fe27277afe10ffe785a3180079bf)(@sentry/node@9.42.1)(mysql2@3.26.1(@types/node@20.19.21))(pg@8.21.0)(sqlite3@5.1.7)
       '@n8n/utils':
         specifier: workspace:*
         version: link:../@n8n/utils
@@ -1792,8 +1791,8 @@ importers:
         specifier: 'catalog:'
         version: 3.4.4
       mysql2:
-        specifier: 'catalog:'
-        version: 3.23.1(@types/node@20.19.21)
+        specifier: 3.26.1
+        version: 3.26.1(@types/node@20.19.21)
       n8n-core:
         specifier: workspace:*
         version: link:../core
@@ -2225,7 +2224,7 @@ importers:
         version: 3.5.13(typescript@5.9.2)
       vue-markdown-render:
         specifier: catalog:frontend
-        version: 2.2.1(vue@3.5.13(typescript@5.9.2))
+        version: 2.3.1(vue@3.5.13(typescript@5.9.2))
     devDependencies:
       '@iconify-json/mdi':
         specifier: ^1.1.54
@@ -2342,8 +2341,8 @@ importers:
         specifier: 4.18.1
         version: 4.18.1(patch_hash=42e39291d27723b4da915343203386bf2d0a1595ca756db7e981e00e754af5b8)
       markdown-it:
-        specifier: ^13.0.2
-        version: 13.0.2
+        specifier: ^14.3.3
+        version: 14.3.3
       markdown-it-emoji:
         specifier: ^2.0.2
         version: 2.0.2
@@ -2403,8 +2402,8 @@ importers:
         specifier: 'catalog:'
         version: 4.17.17
       '@types/markdown-it':
-        specifier: ^13.0.9
-        version: 13.0.9
+        specifier: ^14.2.0
+        version: 14.2.0
       '@types/markdown-it-emoji':
         specifier: ^2.0.2
         version: 2.0.5
@@ -2893,7 +2892,7 @@ importers:
         version: 2.6.0(vue@3.5.13(typescript@5.9.2))
       vue-markdown-render:
         specifier: catalog:frontend
-        version: 2.2.1(vue@3.5.13(typescript@5.9.2))
+        version: 2.3.1(vue@3.5.13(typescript@5.9.2))
       vue-router:
         specifier: catalog:frontend
         version: 4.5.0(vue@3.5.13(typescript@5.9.2))
@@ -3071,8 +3070,8 @@ importers:
         specifier: workspace:*
         version: link:../@n8n/imap
       alasql:
-        specifier: 4.4.0
-        version: 4.4.0(encoding@0.1.13)
+        specifier: 4.4.3
+        version: 4.4.3(encoding@0.1.13)
       amqplib:
         specifier: 0.10.6
         version: 0.10.6
@@ -3179,8 +3178,8 @@ importers:
         specifier: 10.0.2
         version: 10.0.2
       mysql2:
-        specifier: 'catalog:'
-        version: 3.23.1(@types/node@20.19.21)
+        specifier: 3.26.1
+        version: 3.26.1(@types/node@20.19.21)
       n8n-workflow:
         specifier: workspace:*
         version: link:../workflow
@@ -5987,7 +5986,7 @@ packages:
       mariadb: ^3.4.0
       mem0ai: ^2.1.8
       mongodb: '*'
-      mysql2: ^3.17.2
+      mysql2: 3.26.1
       neo4j-driver: '*'
       node-llama-cpp: '>=3.0.0'
       notion-to-md: ^3.1.0
@@ -6494,7 +6493,7 @@ packages:
     engines: {node: '>=16.13.0'}
     peerDependencies:
       '@sentry/node': ^9.42.1
-      mysql2: ^3.11.0
+      mysql2: 3.26.1
       pg: 8.21.0
       pg-native: ^3.5.2
       pg-query-stream: ^4.10.3
@@ -8658,8 +8657,8 @@ packages:
   '@types/k6@0.52.0':
     resolution: {integrity: sha512-yaw2wg61nKQtToDML+nngzgXVjZ6wNA4R0Q3jKDTeadG5EqfZgis5a1Q2hwY7kjuGuXmu8eM6gHg3tgnOj4vNw==}
 
-  '@types/linkify-it@3.0.5':
-    resolution: {integrity: sha512-yg6E+u0/+Zjva+buc3EIb+29XEg4wltq7cSmd4Uc2EE/1nUVmxyzpX6gUXD0V8jIrG0r7YeOGVIbYRkxeooCtw==}
+  '@types/linkify-it@5.0.0':
+    resolution: {integrity: sha512-sVDA58zAw4eWAffKOaQH5/5j3XeayukzDk+ewSsnv3p4yJEZHCCzMDiZM8e0OUrRvmpGZ85jf4yDHkHsgBNr9Q==}
 
   '@types/lodash-es@4.17.12':
     resolution: {integrity: sha512-0NgftHUcV4v34VhXm8QBSftKVXtbkBG3ViCjs6+eJ5a6y6Mi/jiFGPc1sC7QK+9BFhWrURE3EOggmWaSxL9OzQ==}
@@ -8688,14 +8687,14 @@ packages:
   '@types/markdown-it-link-attributes@3.0.5':
     resolution: {integrity: sha512-VZ2BGN3ywUg7mBD8W6PwR8ChpOxaQSBDbLqPgvNI+uIra3zY2af1eG/3XzWTKjEraTWskMKnZqZd6m1fDF67Bg==}
 
-  '@types/markdown-it@13.0.9':
-    resolution: {integrity: sha512-1XPwR0+MgXLWfTn9gCsZ55AHOKW1WN+P9vr0PaQh5aerR9LLQXUbjfEAFhjmEmyoYFWAyuN2Mqkn40MZ4ukjBw==}
+  '@types/markdown-it@14.2.0':
+    resolution: {integrity: sha512-NoQ2yGlLWj4wpxMs+TYmRKk3thDrQ97agr7sFqfLsAlvoS8SNQuTrlObhFqG9iugdTtgOE9jpJ6FNM4ZGsa5xQ==}
 
   '@types/md5@2.3.5':
     resolution: {integrity: sha512-/i42wjYNgE6wf0j2bcTX6kuowmdL/6PE4IVitMpm2eYKBUuYCprdcWVK+xEF0gcV6ufMCRhtxmReGfc6hIK7Jw==}
 
-  '@types/mdurl@1.0.5':
-    resolution: {integrity: sha512-6L6VymKTzYSrEf4Nev4Xa1LCHKrlTlYCBMTlQKFuddo1CvQcE52I0mwfOJayueUC7MJuXOeHTcIU683lzd0cUA==}
+  '@types/mdurl@2.0.0':
+    resolution: {integrity: sha512-RGdgjQUZba5p6QEFAVx2OGb8rQDL/cPRG7GiedRzMcJ1tYnUANBncjbSB1NRGwbvjcPeikRABz2nshyPk1bhWg==}
 
   '@types/mdx@2.0.3':
     resolution: {integrity: sha512-IgHxcT3RC8LzFLhKwP3gbMPeaK7BM9eBH46OdapPA7yvuIUJ8H6zHZV53J8hGZcTSnt95jANt+rTBNUUc22ACQ==}
@@ -9509,8 +9508,8 @@ packages:
   ajv@8.18.0:
     resolution: {integrity: sha512-PlXPeEWMXMZ7sPYOHqmDyCJzcfNrUr3fGNKtezX14ykXOEIvyK81d+qydx89KY5O71FKMPaQ2vBfBFI5NHR63A==}
 
-  alasql@4.4.0:
-    resolution: {integrity: sha512-EQOk3NEvKcQxoYeY0d4ePF0VHAcljx3pn5ZkEowMPRThjWXyDc/VHYqC8Sg+6BH2ZhKZBdeRqlvlgZmhfGBtDA==}
+  alasql@4.4.3:
+    resolution: {integrity: sha512-ztlrps9Nfyd1PJI1R0I8SpluI1+KLeQJ7FWGUUA9ahPn4pcp1clkGBX+xuQUxogl7hxIz6Yx5gBkjvSOTr+38w==}
     engines: {node: '>=15'}
     hasBin: true
 
@@ -9969,11 +9968,11 @@ packages:
   bowser@2.11.0:
     resolution: {integrity: sha512-AlcaJBi/pqqJBIQ8U9Mcpc9i8Aqxn88Skv5d+xBX006BY5u8N3mGLHa5Lgppa7L/HfwgwLgZ6NYs+Ag6uUmJRA==}
 
-  brace-expansion@2.1.7:
-    resolution: {integrity: sha512-uZbew1NqdmPDTMJ8ah1y+b+9QEJrfkXFk3RcTQw3X0jW/xRUvFKsg1CfQdSYGdTbXZWExtU3J3ccxtnfw1Fi0g==}
+  brace-expansion@2.1.8:
+    resolution: {integrity: sha512-BnlDzDYQoplTsZSvPi86CNzmbcb07X8ufR8fk1zivaiEJlXJkiq1MQyDCVmlWcsWbj6aWXqHnrwwevbrm/Saig==}
 
-  brace-expansion@5.0.12:
-    resolution: {integrity: sha512-YovQ3rzhaLMIrDjNDMkNS01tea93qhEhG5xy8f6+R0l+dw3Ki+5sCoIoI942iuLZTHWogWktgwVDhU09iNEimQ==}
+  brace-expansion@5.0.13:
+    resolution: {integrity: sha512-Vh3dmFbc4wZeox7M9I/0L9GfFd83Su4+yCck/OF9Gi/P/dAHn0RT7X4K9R7gMNMhDck3DvhR6QXsnQdjjgwNvQ==}
     engines: {node: 20 || >=22}
 
   braces@3.0.3:
@@ -11232,8 +11231,8 @@ packages:
   domutils@3.2.2:
     resolution: {integrity: sha512-6kZKyUajlDuqlHKVX1w7gyslj9MPIXzIFiz/rGu35uC1wMi+kMhQwGhl4lt9unC9Vb9INnY9Z3/ZA3+FhASLaw==}
 
-  domutils@4.0.2:
-    resolution: {integrity: sha512-qI4JLRKnSzqFqr7hAlS5xQDusBCjKSEG4t4+7aNrIQMHBcsC2TGEhuyABJdYkgSewL57PNLYEiibY2iPKhKpaA==}
+  domutils@4.1.0:
+    resolution: {integrity: sha512-2j2Mg7u7z5tx9Ib2er82239ScSssxVTk5xcRpjXUoohgWuroi7azJ7w7DmBaFlEUmKRX1OGHFei2aym+EO5l6g==}
     engines: {node: '>=20.19.0'}
 
   dot-case@3.0.4:
@@ -11362,10 +11361,6 @@ packages:
 
   entities@2.2.0:
     resolution: {integrity: sha512-p92if5Nz619I0w+akJrLZH0MX0Pb5DX39XOwQTtXSdQQOaYH03S1uIQp4mhOZtAXrxq4ViO67YTiLBo2638o9A==}
-
-  entities@3.0.1:
-    resolution: {integrity: sha512-WiyBqoomrwMdFG1e0kqvASYfnlb0lp8M5o5Fw2OFq1hNZxxcNk8Ik0Xm7LxzBhuidnZB/UtBqVCgUz3kBOP51Q==}
-    engines: {node: '>=0.12'}
 
   entities@4.5.0:
     resolution: {integrity: sha512-V0hjH4dGPh9Ao5p0MoRY6BVqtwCjhz6vI5LT8AJ55H+4g9/4vbHx1I54fS0XuclLhDHArPQCiMjDxjaL8fPxhw==}
@@ -13971,8 +13966,8 @@ packages:
     resolution: {integrity: sha512-ERJq3FOzJTxBbFjZ7iDs+NiK4VI9Wz+RdrrAB8dio1oV+YvdPzUEE4QNiT2VD51DkIbCYRUUzCRkssXCHqSnKQ==}
     engines: {node: 14 || >=16.14}
 
-  lru.min@1.1.4:
-    resolution: {integrity: sha512-DqC6n3QQ77zdFpCMASA1a3Jlb64Hv2N2DciFGkO/4L9+q/IpIAuRlKOvCXabtRW6cQf8usbmM6BE/TOPysCdIA==}
+  lru.min@1.1.5:
+    resolution: {integrity: sha512-5J9ysMYUpYIg9RF2vJpy9SinEmSviFSe0GyPpCQ4L5QSkLAgeLXlTAOu2ZwWUU5m+0SBl6gUU1R1ZQB3aKypfA==}
     engines: {bun: '>=1.0.0', deno: '>=1.30.0', node: '>=8.0.0'}
 
   lunr@2.3.9:
@@ -14059,8 +14054,8 @@ packages:
   markdown-it-task-lists@2.1.1:
     resolution: {integrity: sha512-TxFAc76Jnhb2OUu+n3yz9RMu4CwGfaT788br6HhEDlvWfdeJcLUsxk1Hgw2yJio0OXsxv7pyIPmvECY7bMbluA==}
 
-  markdown-it@13.0.2:
-    resolution: {integrity: sha512-FtwnEuuK+2yVU7goGn/MJ0WBZMM9ZPgU9spqlFs7/A/pDIUNSOQZhUgOqYCficIuR2QaFnrt8LHqBWsbTAoI5w==}
+  markdown-it@14.3.3:
+    resolution: {integrity: sha512-L//tDAkjTjJCU6pBUSBTgs3Kg4InVaZuUZog/b6V12UKhcDQ7S78877ibbCanRExwPuYP1CZD7Gd2dxSy1GXRg==}
     hasBin: true
 
   markdown-table@3.0.4:
@@ -14099,8 +14094,8 @@ packages:
   mdn-data@2.23.0:
     resolution: {integrity: sha512-786vq1+4079JSeu2XdcDjrhi/Ry7BWtjDl9WtGPWLiIHb2T66GvIVflZTBoSNZ5JqTtJGYEVMuFA/lbQlMOyDQ==}
 
-  mdurl@1.0.1:
-    resolution: {integrity: sha512-/sKlQJCBYVY9Ers9hqzKou4H6V5UWc/M59TH2dvkt+84itfnq7uFOMLpOiOS4ujvHP4etln18fmIxA5R5fll0g==}
+  mdurl@2.1.0:
+    resolution: {integrity: sha512-1+HBaOx0zi/dQWht8rNv9MYf9qqpqL/kxI0hXImU6Y547zM6Sni8BQibt7ifgMcYtQg41ao3Ivd6cnSM86inpg==}
 
   media-typer@0.3.0:
     resolution: {integrity: sha512-dq+qelQ9akHpcOl/gUVRTxVIOkAJ1wR3QAvb4RsVjS8oVoFjDGTc679wJYmUmknUF5HwMLOgb5O+a3KxfWapPQ==}
@@ -14559,18 +14554,14 @@ packages:
     resolution: {integrity: sha512-+MrqnJRtxdF+xngFfUUkIMQrUUL0KsxbADUkn23Z/4ibGg192Q+z+CQyiYwvWTsYjJygmMR8+w3ZDa98Zh6ESg==}
     engines: {node: '>=12.0.0'}
 
-  mysql2@3.23.1:
-    resolution: {integrity: sha512-tTuRnC7qCet2IOfSNMYZ5SwXuBnfvBPAcIA28P0gtruXyZlU1LMxA6uha32kYypoFgyYklMqhLWwt4laYwXR/Q==}
+  mysql2@3.26.1:
+    resolution: {integrity: sha512-oaKGziozCVXn3/UQyGIvtSqdWyjbPx04+7/p9QAWOmPkUVSirQpzYaiT6stQys2dOeakrHvM4q46YUXpmUkt8w==}
     engines: {node: '>= 8.0'}
     peerDependencies:
       '@types/node': ^20.17.50
 
   mz@2.7.0:
     resolution: {integrity: sha512-z81GNO7nnYMEhrGh9LeymoE4+Yr0Wn5McHIZMK5cfQCl+NDX08sCZgUc9/6MHni9IWuFLm1Z3HTCXu2z9fN62Q==}
-
-  named-placeholders@1.1.6:
-    resolution: {integrity: sha512-Tz09sEL2EEuv5fFowm419c1+a/jSMiBjI9gHxVLrVdbUkkNUUfjsVYs9pVZu5oCon/kmRh9TfLEObFtkVxmY0w==}
-    engines: {node: '>=8.0.0'}
 
   nan@2.20.0:
     resolution: {integrity: sha512-bk3gXBZDGILuuo/6sKtr0DQmSThYHLtNCdSdXk9YkxD/jK6X2vmCyyXBBxyqZ4XcnzTyYEAThfX3DCEnLf6igw==}
@@ -16666,8 +16657,8 @@ packages:
   sprintf-js@1.1.3:
     resolution: {integrity: sha512-Oo+0REFV59/rz3gfJNKQiBlwfHaSESl1pcGyABQsnnIfWOFt6JNj5gCog2U6MLZ//IGYD+nA8nI+mTShREReaA==}
 
-  sql-escaper@1.5.1:
-    resolution: {integrity: sha512-4toX5E1fQbBrpfXidaHnF0669nkAdETeIPTs2SUjxxD7RRIs9ICG4gtpmfc68JCEKehsdwLFqBu9VlQqZ1P1gg==}
+  sql-escaper@1.10.3:
+    resolution: {integrity: sha512-X0fuDP95fXheQgq5AH0QwMQi8gQzcxioWIYft3SJLvJaCdSNAHkHQ6pPEKYQc/F6BnJpz+ybPYMNBSFEM7V7sw==}
     engines: {bun: '>=1.0.0', deno: '>=2.0.0', node: '>=12.0.0'}
 
   sqlite3@5.1.7:
@@ -17557,9 +17548,6 @@ packages:
     engines: {node: '>=14.17'}
     hasBin: true
 
-  uc.micro@1.0.6:
-    resolution: {integrity: sha512-8Y75pvTYkLJW2hWQHXxoqRgV7qb9B+9vFEtidML+7koHUFapnVJAZ6cKs+Qjz5Aw3aZWHMC6u0wJE3At+nSGwA==}
-
   uc.micro@2.1.0:
     resolution: {integrity: sha512-ARDJmphmdvUk6Glw7y9DQ2bFkKBHwQHLi2lsaH6PPmz/Ka9sFOBsBluozhDltWmnv9u/cF6Rt87znRTPV+yp/A==}
 
@@ -17985,8 +17973,8 @@ packages:
   vue-component-type-helpers@2.2.12:
     resolution: {integrity: sha512-YbGqHZ5/eW4SnkPNR44mKVc6ZKQoRs/Rux1sxC6rdwXb4qpbOSYfDr9DsTHolOTGmIKgM9j141mZbBeg05R1pw==}
 
-  vue-component-type-helpers@3.3.13:
-    resolution: {integrity: sha512-02KCxSmKDhIITjKyJ4QT5csP6L0WoRborLqY/34a40+S9uvMvdNgMV0yVjO3p2Gkz3ZoPmFz/0JsGHacwJYTxw==}
+  vue-component-type-helpers@3.3.14:
+    resolution: {integrity: sha512-Pq3+OnbCiPCHk0R7KSZrx+j/XXaUn2kSQ1epxq60w8CPbByLjC1EJgV51n4WY851sTXUVzsNMuitywdkdVyKjA==}
 
   vue-demi@0.14.10:
     resolution: {integrity: sha512-nMZBOwuzabUO0nLgIcc6rycZEebF6eeUfaiQx9+WSk8e29IbLvPU9feI6tqW4kTo3hvoYAJkMh8n8D0fuISphg==}
@@ -18030,8 +18018,8 @@ packages:
     peerDependencies:
       vue: '>=3.0.0'
 
-  vue-markdown-render@2.2.1:
-    resolution: {integrity: sha512-XkYnC0PMdbs6Vy6j/gZXSvCuOS0787Se5COwXlepRqiqPiunyCIeTPQAO2XnB4Yl04EOHXwLx5y6IuszMWSgyQ==}
+  vue-markdown-render@2.3.1:
+    resolution: {integrity: sha512-NzQfxEYLlSx+IYlb/p7ATucPrZb8BTfQWG8fEqa2V3DjLdu/0BjYoiEL5ar9nM6FjGv30c3geYoF8pitbENMnw==}
     peerDependencies:
       vue: ^3.3.4
 
@@ -22560,7 +22548,7 @@ snapshots:
       - aws-crt
       - encoding
 
-  '@langchain/community@1.1.18(034256f061cc4c8ba2128d5f7431946e)':
+  '@langchain/community@1.1.18(c29f9ce464acd73e4dab92b8adf2d113)':
     dependencies:
       '@browserbasehq/stagehand': 1.9.0(@playwright/test@1.56.0)(@types/node@20.19.21)(bufferutil@4.0.9)(deepmerge@4.3.1)(dotenv@16.6.1)(encoding@0.1.13)(openai@6.21.0(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))(zod@3.25.67))(utf-8-validate@5.0.10)(zod@3.25.67)
       '@ibm-cloud/watsonx-ai': 1.1.2
@@ -22609,7 +22597,7 @@ snapshots:
       lodash: 4.18.1(patch_hash=42e39291d27723b4da915343203386bf2d0a1595ca756db7e981e00e754af5b8)
       mammoth: 1.12.1
       mongodb: 6.21.0(@aws-sdk/credential-providers@3.808.0)(gcp-metadata@5.3.0)(socks@2.8.10)
-      mysql2: 3.23.1(@types/node@20.19.21)
+      mysql2: 3.26.1(@types/node@20.19.21)
       pdf-parse: 1.1.1
       pg: 8.21.0
       redis: 4.6.14
@@ -22933,7 +22921,7 @@ snapshots:
       esprima-next: 5.8.4
       recast: 0.22.0
 
-  '@n8n/typeorm@0.3.20-15(patch_hash=37f419f0131db0144f884c16822af8f1c9a9fe27277afe10ffe785a3180079bf)(@sentry/node@9.42.1)(mysql2@3.23.1(@types/node@20.19.21))(pg@8.21.0)(sqlite3@5.1.7)':
+  '@n8n/typeorm@0.3.20-15(patch_hash=37f419f0131db0144f884c16822af8f1c9a9fe27277afe10ffe785a3180079bf)(@sentry/node@9.42.1)(mysql2@3.26.1(@types/node@20.19.21))(pg@8.21.0)(sqlite3@5.1.7)':
     dependencies:
       app-root-path: 3.1.0
       async-mutex: 0.5.0
@@ -22950,7 +22938,7 @@ snapshots:
       uuid: 11.1.1
     optionalDependencies:
       '@sentry/node': 9.42.1
-      mysql2: 3.23.1(@types/node@20.19.21)
+      mysql2: 3.26.1(@types/node@20.19.21)
       pg: 8.21.0
       sqlite3: 5.1.7
     transitivePeerDependencies:
@@ -25091,7 +25079,7 @@ snapshots:
       storybook: 9.1.7(@testing-library/dom@10.4.0)(bufferutil@4.0.9)(prettier@3.6.2)(utf-8-validate@5.0.10)(vite@7.0.0(@types/node@20.19.21)(jiti@2.6.1)(lightningcss@1.30.2)(sass@1.89.2)(terser@5.16.1)(tsx@4.19.3)(yaml@2.8.3))
       type-fest: 2.19.0
       vue: 3.5.13(typescript@5.9.2)
-      vue-component-type-helpers: 3.3.13
+      vue-component-type-helpers: 3.3.14
 
   '@stylistic/eslint-plugin@5.0.0(eslint@9.29.0(jiti@2.6.1))':
     dependencies:
@@ -25525,7 +25513,7 @@ snapshots:
 
   '@types/k6@0.52.0': {}
 
-  '@types/linkify-it@3.0.5': {}
+  '@types/linkify-it@5.0.0': {}
 
   '@types/lodash-es@4.17.12':
     dependencies:
@@ -25548,20 +25536,20 @@ snapshots:
 
   '@types/markdown-it-emoji@2.0.5':
     dependencies:
-      '@types/markdown-it': 13.0.9
+      '@types/markdown-it': 14.2.0
 
   '@types/markdown-it-link-attributes@3.0.5':
     dependencies:
-      '@types/markdown-it': 13.0.9
+      '@types/markdown-it': 14.2.0
 
-  '@types/markdown-it@13.0.9':
+  '@types/markdown-it@14.2.0':
     dependencies:
-      '@types/linkify-it': 3.0.5
-      '@types/mdurl': 1.0.5
+      '@types/linkify-it': 5.0.0
+      '@types/mdurl': 2.0.0
 
   '@types/md5@2.3.5': {}
 
-  '@types/mdurl@1.0.5': {}
+  '@types/mdurl@2.0.0': {}
 
   '@types/mdx@2.0.3': {}
 
@@ -26561,7 +26549,7 @@ snapshots:
       json-schema-traverse: 1.0.0
       require-from-string: 2.0.2
 
-  alasql@4.4.0(encoding@0.1.13):
+  alasql@4.4.3(encoding@0.1.13):
     dependencies:
       cross-fetch: 4.0.0(encoding@0.1.13)
       yargs: 16.2.0
@@ -27118,11 +27106,11 @@ snapshots:
 
   bowser@2.11.0: {}
 
-  brace-expansion@2.1.7:
+  brace-expansion@2.1.8:
     dependencies:
       balanced-match: 1.0.2
 
-  brace-expansion@5.0.12:
+  brace-expansion@5.0.13:
     dependencies:
       balanced-match: 4.0.4
 
@@ -28518,7 +28506,7 @@ snapshots:
       domelementtype: 2.3.0
       domhandler: 5.0.3
 
-  domutils@4.0.2:
+  domutils@4.1.0:
     dependencies:
       dom-serializer: 3.1.1
       domelementtype: 3.0.0
@@ -28664,8 +28652,6 @@ snapshots:
       tapable: 2.2.2
 
   entities@2.2.0: {}
-
-  entities@3.0.1: {}
 
   entities@4.5.0: {}
 
@@ -30234,7 +30220,7 @@ snapshots:
     dependencies:
       domelementtype: 3.0.0
       domhandler: 6.0.1
-      domutils: 4.0.2
+      domutils: 4.1.0
       entities: 8.1.0
 
   htmlparser2@5.0.1:
@@ -32197,7 +32183,7 @@ snapshots:
 
   lru-cache@9.1.2: {}
 
-  lru.min@1.1.4: {}
+  lru.min@1.1.5: {}
 
   lunr@2.3.9: {}
 
@@ -32321,13 +32307,14 @@ snapshots:
 
   markdown-it-task-lists@2.1.1: {}
 
-  markdown-it@13.0.2:
+  markdown-it@14.3.3:
     dependencies:
       argparse: 2.0.1
-      entities: 3.0.1
+      entities: 4.5.0
       linkify-it: 5.0.2
-      mdurl: 1.0.1
-      uc.micro: 1.0.6
+      mdurl: 2.1.0
+      punycode.js: 2.3.1
+      uc.micro: 2.1.0
 
   markdown-table@3.0.4: {}
 
@@ -32359,7 +32346,7 @@ snapshots:
 
   mdn-data@2.23.0: {}
 
-  mdurl@1.0.1: {}
+  mdurl@2.1.0: {}
 
   media-typer@0.3.0: {}
 
@@ -32436,31 +32423,31 @@ snapshots:
 
   minimatch@10.0.1:
     dependencies:
-      brace-expansion: 2.1.7
+      brace-expansion: 2.1.8
 
   minimatch@10.2.1:
     dependencies:
-      brace-expansion: 5.0.12
+      brace-expansion: 5.0.13
 
   minimatch@10.2.3:
     dependencies:
-      brace-expansion: 5.0.12
+      brace-expansion: 5.0.13
 
   minimatch@5.1.8:
     dependencies:
-      brace-expansion: 2.1.7
+      brace-expansion: 2.1.8
 
   minimatch@9.0.1:
     dependencies:
-      brace-expansion: 2.1.7
+      brace-expansion: 2.1.8
 
   minimatch@9.0.3:
     dependencies:
-      brace-expansion: 2.1.7
+      brace-expansion: 2.1.8
 
   minimatch@9.0.9:
     dependencies:
-      brace-expansion: 2.1.7
+      brace-expansion: 2.1.8
 
   minimist@1.2.8: {}
 
@@ -32988,27 +32975,21 @@ snapshots:
 
   mylas@2.1.13: {}
 
-  mysql2@3.23.1(@types/node@20.19.21):
+  mysql2@3.26.1(@types/node@20.19.21):
     dependencies:
       '@types/node': 20.19.21
       aws-ssl-profiles: 1.1.2
-      denque: 2.1.0
       generate-function: 2.3.1
-      iconv-lite: 0.7.2
+      iconv-lite: 0.7.3
       long: 5.3.2
-      lru.min: 1.1.4
-      named-placeholders: 1.1.6
-      sql-escaper: 1.5.1
+      lru.min: 1.1.5
+      sql-escaper: 1.10.3
 
   mz@2.7.0:
     dependencies:
       any-promise: 1.3.0
       object-assign: 4.1.1
       thenify-all: 1.6.0
-
-  named-placeholders@1.1.6:
-    dependencies:
-      lru.min: 1.1.4
 
   nan@2.20.0:
     optional: true
@@ -33944,12 +33925,12 @@ snapshots:
       postcss: 8.5.6
       ts-node: 10.9.2(@types/node@20.19.21)(typescript@5.9.2)
 
-  postcss-load-config@6.0.1(jiti@2.6.1)(postcss@8.5.6)(tsx@4.19.3)(yaml@2.8.3):
+  postcss-load-config@6.0.1(jiti@2.6.1)(postcss@8.5.32)(tsx@4.19.3)(yaml@2.8.3):
     dependencies:
       lilconfig: 3.1.3
     optionalDependencies:
       jiti: 2.6.1
-      postcss: 8.5.6
+      postcss: 8.5.32
       tsx: 4.19.3
       yaml: 2.8.3
 
@@ -33970,9 +33951,9 @@ snapshots:
     dependencies:
       postcss: 8.5.6
 
-  postcss-scss@4.0.9(postcss@8.5.6):
+  postcss-scss@4.0.9(postcss@8.5.32):
     dependencies:
-      postcss: 8.5.6
+      postcss: 8.5.32
 
   postcss-selector-parser@6.1.2:
     dependencies:
@@ -35498,7 +35479,7 @@ snapshots:
 
   sprintf-js@1.1.3: {}
 
-  sql-escaper@1.5.1: {}
+  sql-escaper@1.10.3: {}
 
   sqlite3@5.1.7:
     dependencies:
@@ -35804,26 +35785,26 @@ snapshots:
       stylis: 4.3.1
       tslib: 2.8.1
 
-  stylelint-config-recommended-scss@15.0.1(postcss@8.5.6)(stylelint@16.23.0(typescript@5.9.2)):
+  stylelint-config-recommended-scss@15.0.1(postcss@8.5.32)(stylelint@16.23.0(typescript@5.9.2)):
     dependencies:
-      postcss-scss: 4.0.9(postcss@8.5.6)
+      postcss-scss: 4.0.9(postcss@8.5.32)
       stylelint: 16.23.0(typescript@5.9.2)
       stylelint-config-recommended: 16.0.0(stylelint@16.23.0(typescript@5.9.2))
       stylelint-scss: 6.12.1(stylelint@16.23.0(typescript@5.9.2))
     optionalDependencies:
-      postcss: 8.5.6
+      postcss: 8.5.32
 
   stylelint-config-recommended@16.0.0(stylelint@16.23.0(typescript@5.9.2)):
     dependencies:
       stylelint: 16.23.0(typescript@5.9.2)
 
-  stylelint-config-standard-scss@15.0.1(postcss@8.5.6)(stylelint@16.23.0(typescript@5.9.2)):
+  stylelint-config-standard-scss@15.0.1(postcss@8.5.32)(stylelint@16.23.0(typescript@5.9.2)):
     dependencies:
       stylelint: 16.23.0(typescript@5.9.2)
-      stylelint-config-recommended-scss: 15.0.1(postcss@8.5.6)(stylelint@16.23.0(typescript@5.9.2))
+      stylelint-config-recommended-scss: 15.0.1(postcss@8.5.32)(stylelint@16.23.0(typescript@5.9.2))
       stylelint-config-standard: 38.0.0(stylelint@16.23.0(typescript@5.9.2))
     optionalDependencies:
-      postcss: 8.5.6
+      postcss: 8.5.32
 
   stylelint-config-standard@38.0.0(stylelint@16.23.0(typescript@5.9.2)):
     dependencies:
@@ -36440,7 +36421,7 @@ snapshots:
 
   tsscmp@1.0.6: {}
 
-  tsup@8.5.1(@microsoft/api-extractor@7.58.1(@types/node@20.19.21))(jiti@2.6.1)(postcss@8.5.6)(tsx@4.19.3)(typescript@5.9.2)(yaml@2.8.3):
+  tsup@8.5.1(@microsoft/api-extractor@7.58.1(@types/node@20.19.21))(jiti@2.6.1)(postcss@8.5.32)(tsx@4.19.3)(typescript@5.9.2)(yaml@2.8.3):
     dependencies:
       bundle-require: 5.1.0(esbuild@0.28.1)
       cac: 6.7.14
@@ -36451,7 +36432,7 @@ snapshots:
       fix-dts-default-cjs-exports: 1.0.1
       joycon: 3.1.1
       picocolors: 1.1.1
-      postcss-load-config: 6.0.1(jiti@2.6.1)(postcss@8.5.6)(tsx@4.19.3)(yaml@2.8.3)
+      postcss-load-config: 6.0.1(jiti@2.6.1)(postcss@8.5.32)(tsx@4.19.3)(yaml@2.8.3)
       resolve-from: 5.0.0
       rollup: 4.52.4
       source-map: 0.7.6
@@ -36461,7 +36442,7 @@ snapshots:
       tree-kill: 1.2.2
     optionalDependencies:
       '@microsoft/api-extractor': 7.58.1(@types/node@20.19.21)
-      postcss: 8.5.6
+      postcss: 8.5.32
       typescript: 5.9.2
     transitivePeerDependencies:
       - jiti
@@ -36642,8 +36623,6 @@ snapshots:
       - supports-color
 
   typescript@5.9.2: {}
-
-  uc.micro@1.0.6: {}
 
   uc.micro@2.1.0: {}
 
@@ -36971,7 +36950,7 @@ snapshots:
       esbuild: 0.28.1
       fdir: 6.5.0(picomatch@4.0.4)
       picomatch: 4.0.4
-      postcss: 8.5.6
+      postcss: 8.5.32
       rollup: 4.52.4
       tinyglobby: 0.2.15
     optionalDependencies:
@@ -37071,7 +37050,7 @@ snapshots:
 
   vue-component-type-helpers@2.2.12: {}
 
-  vue-component-type-helpers@3.3.13: {}
+  vue-component-type-helpers@3.3.14: {}
 
   vue-demi@0.14.10(vue@3.5.13(typescript@5.9.2)):
     dependencies:
@@ -37126,9 +37105,9 @@ snapshots:
     dependencies:
       vue: 3.5.13(typescript@5.9.2)
 
-  vue-markdown-render@2.2.1(vue@3.5.13(typescript@5.9.2)):
+  vue-markdown-render@2.3.1(vue@3.5.13(typescript@5.9.2)):
     dependencies:
-      markdown-it: 13.0.2
+      markdown-it: 14.3.3
       vue: 3.5.13(typescript@5.9.2)
 
   vue-observe-visibility@2.0.0-alpha.1(vue@3.5.13(typescript@5.9.2)):
