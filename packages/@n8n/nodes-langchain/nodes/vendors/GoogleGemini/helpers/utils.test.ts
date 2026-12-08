@@ -1181,4 +1181,107 @@ describe('GoogleGemini -> utils', () => {
 			);
 		});
 	});
+
+	describe('stream cleanup on upload failure', () => {
+		it('should destroy the binary stream when upload initiation fails in transferFile', async () => {
+			const { Readable } = await import('node:stream');
+			const stream = Readable.from([Buffer.from('gemini-payload')]);
+			mockExecuteFunctions.getNodeParameter.mockReturnValue('data');
+			mockExecuteFunctions.helpers.assertBinaryData.mockReturnValue({
+				id: 'bin-1',
+				data: '',
+				mimeType: 'application/pdf',
+			});
+			mockExecuteFunctions.helpers.getBinaryStream.mockResolvedValueOnce(stream);
+			apiRequestMock.mockRejectedValueOnce(new Error('Upload start rejected'));
+
+			await expect(
+				transferFile.call(mockExecuteFunctions, 0, undefined, 'application/octet-stream'),
+			).rejects.toThrow('Upload start rejected');
+
+			expect(stream.destroyed).toBe(true);
+		});
+
+		it('should destroy the binary stream when upload initiation returns no upload URL', async () => {
+			const { Readable } = await import('node:stream');
+			const stream = Readable.from([Buffer.from('gemini-payload')]);
+			mockExecuteFunctions.getNodeParameter.mockReturnValue('data');
+			mockExecuteFunctions.helpers.assertBinaryData.mockReturnValue({
+				id: 'bin-1',
+				data: '',
+				mimeType: 'application/pdf',
+			});
+			mockExecuteFunctions.helpers.getBinaryStream.mockResolvedValueOnce(stream);
+			apiRequestMock.mockResolvedValueOnce({ headers: {} });
+
+			await expect(
+				transferFile.call(mockExecuteFunctions, 0, undefined, 'application/octet-stream'),
+			).rejects.toThrow('Failed to get upload URL');
+
+			expect(stream.destroyed).toBe(true);
+		});
+
+		it('should read the full binary stream on transferFile success (control)', async () => {
+			const { Readable } = await import('node:stream');
+			const stream = Readable.from([Buffer.from('gemini-'), Buffer.from('ok')]);
+			const received: Buffer[] = [];
+			mockExecuteFunctions.getNodeParameter.mockReturnValue('data');
+			mockExecuteFunctions.helpers.assertBinaryData.mockReturnValue({
+				id: 'bin-1',
+				data: '',
+				mimeType: 'application/pdf',
+			});
+			mockExecuteFunctions.helpers.getBinaryStream.mockResolvedValueOnce(stream);
+			apiRequestMock.mockResolvedValueOnce({
+				headers: { 'x-goog-upload-url': 'https://upload.googleapis.com/upload/123' },
+			});
+			mockExecuteFunctions.helpers.httpRequest.mockImplementationOnce(async (opts) => {
+				for await (const chunk of opts.body as import('node:stream').Readable) {
+					received.push(Buffer.from(chunk as Buffer));
+				}
+				return {
+					body: {
+						file: {
+							name: 'files/abc123',
+							uri: 'https://generativelanguage.googleapis.com/v1/files/abc123',
+							mimeType: 'application/pdf',
+							state: 'ACTIVE',
+						},
+					},
+				};
+			});
+
+			const result = await transferFile.call(
+				mockExecuteFunctions,
+				0,
+				undefined,
+				'application/octet-stream',
+			);
+
+			expect(Buffer.concat(received).toString()).toBe('gemini-ok');
+			expect(result).toEqual({
+				fileUri: 'https://generativelanguage.googleapis.com/v1/files/abc123',
+				mimeType: 'application/pdf',
+			});
+		});
+
+		it('should destroy the binary stream when uploadToFileSearchStore init fails', async () => {
+			const { Readable } = await import('node:stream');
+			const stream = Readable.from([Buffer.from('store-payload')]);
+			mockExecuteFunctions.getNodeParameter.mockReturnValue('data');
+			mockExecuteFunctions.helpers.assertBinaryData.mockReturnValue({
+				id: 'bin-1',
+				data: '',
+				mimeType: 'text/plain',
+			});
+			mockExecuteFunctions.helpers.getBinaryStream.mockResolvedValueOnce(stream);
+			apiRequestMock.mockRejectedValueOnce(new Error('Store init failed'));
+
+			await expect(
+				uploadToFileSearchStore.call(mockExecuteFunctions, 0, 'fileSearchStores/store1', 'doc.txt'),
+			).rejects.toThrow('Store init failed');
+
+			expect(stream.destroyed).toBe(true);
+		});
+	});
 });

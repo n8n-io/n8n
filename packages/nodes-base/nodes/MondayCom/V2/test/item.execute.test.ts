@@ -745,3 +745,96 @@ describe('item input mode for item-only operations', () => {
 		}
 	});
 });
+
+describe('bulkImportItems stream cleanup', () => {
+	it('destroys the CSV stream when starting the import job fails', async () => {
+		const { Readable } = await import('stream');
+		const { bulkImportItems } = await import('../actions/item/item.execute');
+		const stream = Readable.from([Buffer.from('name\nItem 1\n')]);
+		const params: Record<string, unknown> = {
+			boardId: '123',
+			bulkImportGroupId: 'group-1',
+			bulkImportType: 'backfill',
+			bulkImportSource: 'file',
+			bulkImportBinaryPropertyName: 'data',
+			bulkImportWait: false,
+			bulkImportOptions: {},
+		};
+		const context = {
+			getNode: () => ({ name: 'monday.com', type: 'n8n-nodes-base.mondayCom' }),
+			getNodeParameter: (name: string, _idx: number, fallback?: unknown) =>
+				name in params ? params[name] : fallback,
+			helpers: {
+				assertBinaryData: () => ({
+					id: 'filesystem:csv',
+					data: '',
+					fileName: 'items.csv',
+					mimeType: 'text/csv',
+				}),
+				getBinaryMetadata: async () => ({ fileSize: 12, mimeType: 'text/csv' }),
+				getBinaryStream: async () => stream,
+				httpRequest: vi.fn(),
+			},
+		} as unknown as import('n8n-workflow').IExecuteFunctions;
+		const client = {
+			execute: vi.fn().mockRejectedValueOnce(new Error('GraphQL mutation failed')),
+		} as unknown as import('../transport/MondayGraphQLClient').MondayGraphQLClient;
+
+		await expect(bulkImportItems.call(context, client, 1)).rejects.toThrow(
+			'GraphQL mutation failed',
+		);
+
+		expect(stream.destroyed).toBe(true);
+		expect(context.helpers.httpRequest).not.toHaveBeenCalled();
+	});
+
+	it('reads the full CSV stream on pre-signed upload success (control)', async () => {
+		const { Readable } = await import('stream');
+		const { bulkImportItems } = await import('../actions/item/item.execute');
+		const stream = Readable.from([Buffer.from('name\n'), Buffer.from('Item 1\n')]);
+		const received: Buffer[] = [];
+		const params: Record<string, unknown> = {
+			boardId: '123',
+			bulkImportGroupId: 'group-1',
+			bulkImportType: 'backfill',
+			bulkImportSource: 'file',
+			bulkImportBinaryPropertyName: 'data',
+			bulkImportWait: false,
+			bulkImportOptions: {},
+		};
+		const context = {
+			getNode: () => ({ name: 'monday.com', type: 'n8n-nodes-base.mondayCom' }),
+			getNodeParameter: (name: string, _idx: number, fallback?: unknown) =>
+				name in params ? params[name] : fallback,
+			helpers: {
+				assertBinaryData: () => ({
+					id: 'filesystem:csv',
+					data: '',
+					fileName: 'items.csv',
+					mimeType: 'text/csv',
+				}),
+				getBinaryMetadata: async () => ({ fileSize: 12, mimeType: 'text/csv' }),
+				getBinaryStream: async () => stream,
+				httpRequest: vi.fn(async (opts: { body: import('stream').Readable }) => {
+					for await (const chunk of opts.body) {
+						received.push(Buffer.from(chunk as Buffer));
+					}
+					return {};
+				}),
+			},
+		} as unknown as import('n8n-workflow').IExecuteFunctions;
+		const client = {
+			execute: vi.fn().mockResolvedValueOnce({
+				backfill_items: {
+					job_id: 'job-1',
+					upload_url: 'https://bulk-import-use1.monday.com/jobs/1.csv',
+				},
+			}),
+		} as unknown as import('../transport/MondayGraphQLClient').MondayGraphQLClient;
+
+		const result = await bulkImportItems.call(context, client, 1);
+
+		expect(Buffer.concat(received).toString()).toBe('name\nItem 1\n');
+		expect(result[0].json).toEqual(expect.objectContaining({ jobId: 'job-1' }));
+	});
+});

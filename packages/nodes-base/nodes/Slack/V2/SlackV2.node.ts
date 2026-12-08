@@ -20,7 +20,7 @@ import {
 	requestPath,
 	SEND_AND_WAIT_OPERATION,
 } from 'n8n-workflow';
-import type { Readable } from 'stream';
+import { Readable } from 'stream';
 
 import { channelFields, channelOperations } from './ChannelDescription';
 import { fileFields, fileOperations } from './FileDescription';
@@ -1395,74 +1395,80 @@ export class SlackV2 implements INodeType {
 							let fileSize: number;
 							let uploadData: Buffer | Readable;
 							if (binaryData.id) {
-								uploadData = await this.helpers.getBinaryStream(binaryData.id);
 								const metadata = await this.helpers.getBinaryMetadata(binaryData.id);
 								fileSize = metadata.fileSize;
+								uploadData = await this.helpers.getBinaryStream(binaryData.id);
 							} else {
 								uploadData = Buffer.from(binaryData.data, BINARY_ENCODING);
 								fileSize = uploadData.length;
 							}
 
-							if (nodeVersion <= 2.1) {
-								body.file = {
-									value: uploadData,
-									options: {
-										filename: binaryData.fileName,
-										contentType: binaryData.mimeType,
-									},
-								};
+							try {
+								if (nodeVersion <= 2.1) {
+									body.file = {
+										value: uploadData,
+										options: {
+											filename: binaryData.fileName,
+											contentType: binaryData.mimeType,
+										},
+									};
 
-								responseData = await slackApiRequest.call(
-									this,
-									'POST',
-									requestPath`/files.upload`,
-									{},
-									qs,
-									{ 'Content-Type': 'multipart/form-data' },
-									{ formData: body },
-								);
-								responseData = responseData.file;
-							} else {
-								fileBody.file = {
-									value: uploadData,
-									options: {
-										filename: binaryData.fileName,
-										contentType: binaryData.mimeType,
-									},
-								};
+									responseData = await slackApiRequest.call(
+										this,
+										'POST',
+										requestPath`/files.upload`,
+										{},
+										qs,
+										{ 'Content-Type': 'multipart/form-data' },
+										{ formData: body },
+									);
+									responseData = responseData.file;
+								} else {
+									fileBody.file = {
+										value: uploadData,
+										options: {
+											filename: binaryData.fileName,
+											contentType: binaryData.mimeType,
+										},
+									};
 
-								const uploadUrl = await slackApiRequest.call(
-									this,
-									'GET',
-									requestPath`/files.getUploadURLExternal`,
-									{},
-									{
-										filename: options.fileName ? options.fileName : binaryData.fileName,
-										length: fileSize,
-									},
-								);
-								await slackApiRequest.call(
-									this,
-									'POST',
-									uploadUrl.upload_url,
-									{},
-									qs,
-									{ 'Content-Type': 'multipart/form-data' },
-									{ formData: fileBody },
-								);
-								body.files = [
-									{
-										id: uploadUrl.file_id,
-										title: options.title ? options.title : binaryData.fileName,
-									},
-								];
-								responseData = await slackApiRequest.call(
-									this,
-									'POST',
-									requestPath`/files.completeUploadExternal`,
-									body,
-								);
-								responseData = responseData.files;
+									const uploadUrl = await slackApiRequest.call(
+										this,
+										'GET',
+										requestPath`/files.getUploadURLExternal`,
+										{},
+										{
+											filename: options.fileName ? options.fileName : binaryData.fileName,
+											length: fileSize,
+										},
+									);
+									await slackApiRequest.call(
+										this,
+										'POST',
+										uploadUrl.upload_url,
+										{},
+										qs,
+										{ 'Content-Type': 'multipart/form-data' },
+										{ formData: fileBody },
+									);
+									body.files = [
+										{
+											id: uploadUrl.file_id,
+											title: options.title ? options.title : binaryData.fileName,
+										},
+									];
+									responseData = await slackApiRequest.call(
+										this,
+										'POST',
+										requestPath`/files.completeUploadExternal`,
+										body,
+									);
+									responseData = responseData.files;
+								}
+							} finally {
+								if (uploadData instanceof Readable) {
+									uploadData.destroy();
+								}
 							}
 						} else {
 							const fileContent = this.getNodeParameter('fileContent', i) as string;

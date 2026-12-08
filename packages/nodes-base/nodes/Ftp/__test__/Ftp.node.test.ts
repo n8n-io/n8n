@@ -13,6 +13,7 @@ import * as ftpModule from 'promise-ftp';
 import type sftp from 'ssh2-sftp-client';
 import * as sftpModule from 'ssh2-sftp-client';
 import { finished } from 'stream/promises';
+import { Readable } from 'stream';
 
 import { Ftp } from '../Ftp.node';
 
@@ -387,5 +388,135 @@ describe('Ftp', () => {
 				readyTimeout: 12345,
 			}),
 		);
+	});
+
+	describe('upload binary stream cleanup', () => {
+		const setupUpload = (protocol: 'ftp' | 'sftp') => {
+			executeFunctions.getCredentials.mockResolvedValue({
+				host: 'test.com',
+				port: protocol === 'ftp' ? 21 : 22,
+				user: 'test',
+				password: 'test',
+			});
+			executeFunctions.helpers.assertBinaryData.mockReturnValue({
+				id: 'bin-1',
+				data: '',
+				fileName: 'file.txt',
+				mimeType: 'text/plain',
+			});
+			executeFunctions.helpers.returnJsonArray.mockImplementation((d) => [{ json: d as never }]);
+			executeFunctions.getNodeParameter.mockImplementation((parameterName, _idx, defaultValue) => {
+				const params: Record<string, unknown> = {
+					operation: 'upload',
+					protocol,
+					path: '/remote/dir/file.txt',
+					binaryData: true,
+					binaryPropertyName: 'data',
+					options: {},
+					'options.timeout': 10000,
+				};
+				return parameterName in params ? params[parameterName] : defaultValue;
+			});
+		};
+
+		it('should destroy the stream when sftp.put fails', async () => {
+			setupUpload('sftp');
+			const stream = Readable.from([Buffer.from('sftp-payload')]);
+			executeFunctions.helpers.getBinaryStream.mockResolvedValueOnce(stream);
+			vi.spyOn(sftpModule, 'default').mockImplementation(function () {
+				return {
+					connect: vi.fn(),
+					exists: vi.fn().mockResolvedValue('d'),
+					put: vi.fn().mockRejectedValueOnce(new Error('SFTP put failed')),
+					end: vi.fn(),
+				} as unknown as sftp;
+			});
+
+			await expect(new Ftp().execute.call(executeFunctions)).rejects.toThrow('SFTP put failed');
+
+			expect(stream.destroyed).toBe(true);
+		});
+
+		it('should read the full stream on sftp upload success (control)', async () => {
+			setupUpload('sftp');
+			const stream = Readable.from([Buffer.from('sftp-'), Buffer.from('ok')]);
+			executeFunctions.helpers.getBinaryStream.mockResolvedValueOnce(stream);
+			const received: Buffer[] = [];
+			vi.spyOn(sftpModule, 'default').mockImplementation(function () {
+				return {
+					connect: vi.fn(),
+					exists: vi.fn().mockResolvedValue('d'),
+					put: vi.fn(async (data: Readable) => {
+						for await (const chunk of data) {
+							received.push(Buffer.from(chunk as Buffer));
+						}
+					}),
+					end: vi.fn(),
+				} as unknown as sftp;
+			});
+
+			await new Ftp().execute.call(executeFunctions);
+
+			expect(Buffer.concat(received).toString()).toBe('sftp-ok');
+		});
+
+		it('should destroy the stream when ftp.put fails', async () => {
+			setupUpload('ftp');
+			const stream = Readable.from([Buffer.from('ftp-payload')]);
+			executeFunctions.helpers.getBinaryStream.mockResolvedValueOnce(stream);
+			vi.spyOn(ftpModule, 'default').mockImplementation(function () {
+				return {
+					connect: vi.fn(),
+					put: vi
+						.fn()
+						.mockRejectedValueOnce(Object.assign(new Error('Permission denied'), { code: 550 })),
+					end: vi.fn(),
+				} as unknown as PromiseFtp;
+			});
+
+			await expect(new Ftp().execute.call(executeFunctions)).rejects.toThrow();
+
+			expect(stream.destroyed).toBe(true);
+		});
+
+		it('should destroy the stream when ftp.mkdir fails during 553 retry', async () => {
+			setupUpload('ftp');
+			const stream = Readable.from([Buffer.from('ftp-payload')]);
+			executeFunctions.helpers.getBinaryStream.mockResolvedValueOnce(stream);
+			vi.spyOn(ftpModule, 'default').mockImplementation(function () {
+				return {
+					connect: vi.fn(),
+					put: vi.fn().mockRejectedValueOnce(Object.assign(new Error('No dir'), { code: 553 })),
+					mkdir: vi.fn().mockRejectedValueOnce(new Error('mkdir failed')),
+					end: vi.fn(),
+				} as unknown as PromiseFtp;
+			});
+
+			await expect(new Ftp().execute.call(executeFunctions)).rejects.toThrow('mkdir failed');
+
+			expect(stream.destroyed).toBe(true);
+		});
+
+		it('should read the full stream on ftp upload success (control)', async () => {
+			setupUpload('ftp');
+			const stream = Readable.from([Buffer.from('ftp-'), Buffer.from('ok')]);
+			executeFunctions.helpers.getBinaryStream.mockResolvedValueOnce(stream);
+			const received: Buffer[] = [];
+			vi.spyOn(ftpModule, 'default').mockImplementation(function () {
+				return {
+					connect: vi.fn(),
+					put: vi.fn(async (data: Readable) => {
+						for await (const chunk of data) {
+							received.push(Buffer.from(chunk as Buffer));
+						}
+					}),
+					end: vi.fn(),
+				} as unknown as PromiseFtp;
+			});
+
+			await new Ftp().execute.call(executeFunctions);
+
+			expect(Buffer.concat(received).toString()).toBe('ftp-ok');
+		});
 	});
 });
