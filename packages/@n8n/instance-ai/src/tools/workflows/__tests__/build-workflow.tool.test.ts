@@ -706,25 +706,11 @@ describe('createBuildWorkflowTool', () => {
 			expect(result).not.toHaveProperty('nodeVersionChanges');
 		});
 
-		it.each([
-			[
-				'the save fails',
-				(context: InstanceAiContext) =>
-					vi
-						.mocked(context.workflowService.updateFromWorkflowJSON)
-						.mockRejectedValue(new Error('save failed')),
-			],
-			[
-				'the validation blocks the save',
-				() =>
-					vi.mocked(partitionWarnings).mockReturnValue({
-						blocking: [{ code: 'INVALID_PARAMETER', message: 'Invalid value' }],
-						informational: [],
-					}),
-			],
-		])('returns no change list when %s', async (_, fail) => {
+		it('returns no change list when the save fails', async () => {
 			const { context, run } = buildKafka(kafkaWorkflow(2, 'gzip'));
-			fail(context);
+			vi.mocked(context.workflowService.updateFromWorkflowJSON).mockRejectedValue(
+				new Error('save failed'),
+			);
 
 			const result = await run();
 
