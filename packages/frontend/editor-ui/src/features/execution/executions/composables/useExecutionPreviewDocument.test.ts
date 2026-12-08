@@ -289,15 +289,18 @@ describe('useExecutionPreviewDocument', () => {
 		});
 
 		it('does not show the error toast of a load that a newer load replaced', async () => {
+			const failedFetch = createDeferred<IExecutionResponse>();
 			const executionId = ref('execution-failed');
 			workflowsStore.getExecution = vi.fn(async (id: string) =>
-				id === 'execution-failed' ? createFailedExecution(id) : createExecution({ id }),
+				id === 'execution-failed' ? await failedFetch.promise : createExecution({ id }),
 			);
 
 			const preview = useExecutionPreviewDocument({ executionId });
-			await preview.load();
+			const replacedLoad = preview.load();
 			executionId.value = 'execution-succeeded';
 			await preview.load();
+			failedFetch.resolve(createFailedExecution('execution-failed'));
+			await replacedLoad;
 			preview.showExecutionErrorToast();
 
 			expect(showMessage).not.toHaveBeenCalled();

@@ -96,7 +96,7 @@ async function loadExecution() {
 
 	await preview.load();
 
-	if (!preview.documentStore.value) {
+	if (loadRequest !== latestLoadRequest || !preview.documentStore.value) {
 		return;
 	}
 

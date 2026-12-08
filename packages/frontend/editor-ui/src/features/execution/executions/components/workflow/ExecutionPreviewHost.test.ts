@@ -228,6 +228,30 @@ describe('ExecutionPreviewHost', () => {
 		expect(mockDocumentStore.getNodeById).toHaveBeenCalledWith('node-123');
 	});
 
+	it('opens the deep-linked node only for the latest load', async () => {
+		mockDocumentStore.getNodeById.mockReturnValue({ name: 'Deep Linked Node' });
+		const pendingLoads: Array<() => void> = [];
+		const { rerender } = renderComponent({
+			props: { workflowId: 'test-workflow', executionId: 'execution-1', nodeId: 'node-123' },
+		});
+		await waitFor(() => expect(mockSetActiveNodeName).toHaveBeenCalledTimes(1));
+		mockLoad.mockImplementation(
+			async () => await new Promise<void>((resolve) => pendingLoads.push(resolve)),
+		);
+
+		await rerender({ executionId: 'execution-2' });
+		await rerender({ executionId: 'execution-3' });
+		pendingLoads[0]();
+		await flushPromises();
+
+		expect(mockSetActiveNodeName).toHaveBeenCalledTimes(1);
+
+		pendingLoads[1]();
+		await flushPromises();
+
+		expect(mockSetActiveNodeName).toHaveBeenCalledTimes(2);
+	});
+
 	it('disposes the preview stores on unmount', async () => {
 		const { unmount } = renderComponent({
 			props: { workflowId: 'test-workflow', executionId: 'execution-1' },
