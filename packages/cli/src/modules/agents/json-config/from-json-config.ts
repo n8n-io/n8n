@@ -28,7 +28,6 @@ import {
 import {
 	AI_GATEWAY_MANAGED_TAG,
 	type AgentModelCredentialConfig,
-	type AgentModelNodeConfig,
 	type AgentSkill,
 	type AgentJsonConfig,
 	type AgentJsonMcpServerConfig,
@@ -36,7 +35,7 @@ import {
 	type AgentJsonToolConfig,
 	type AgentJsonSkillConfig,
 } from '@n8n/api-types';
-import { UserError } from '@n8n/errors';
+import { UnexpectedError, UserError } from '@n8n/errors';
 import { createHash } from 'crypto';
 import { z } from 'zod';
 
@@ -109,9 +108,8 @@ export type MemoryFactory = (params: AgentJsonMemoryConfig) => BuiltMemory | Pro
 export type McpClientBuilder = (server: AgentJsonMcpServerConfig) => Promise<McpClient>;
 
 /** The part of an agent config that runs a chat model node as its model. */
-export type ModelNodeConfig = Pick<AgentJsonConfig, 'model' | 'credential'> & {
-	modelNode: AgentModelNodeConfig;
-};
+export type ModelNodeConfig = Pick<AgentJsonConfig, 'model' | 'credential'> &
+	Required<Pick<AgentJsonConfig, 'modelNode'>>;
 
 export type ModelNodeResolver = (config: ModelNodeConfig) => Promise<ModelConfig>;
 
@@ -743,24 +741,21 @@ export async function resolveModelConfig(
 		resolveModelNode,
 	}: Pick<BuildFromJsonOptions, 'credentialProvider' | 'resolveModelNode'>,
 ): Promise<ModelConfig> {
+	const { modelNode, credential } = config;
+	const hasCredential = typeof credential === 'string' && credential !== '';
 	switch (true) {
-		case config.modelNode !== undefined && resolveModelNode === undefined:
+		case modelNode !== undefined && resolveModelNode === undefined:
 			throw new UserError('This agent runtime cannot run a model from a node');
-		case config.modelNode !== undefined && resolveModelNode !== undefined:
-			return await resolveModelNode({
-				model: config.model,
-				credential: config.credential,
-				modelNode: config.modelNode,
-			});
-		case !config.credential:
+		case modelNode !== undefined && resolveModelNode !== undefined:
+			return await resolveModelNode({ model: config.model, credential, modelNode });
+		case modelNode === undefined && !hasCredential:
 			return config.model;
+		case modelNode === undefined && typeof credential === 'string' && hasCredential:
+			return await resolveCredentialAwareModelConfig(config.model, credential, credentialProvider, {
+				responsesApiEnabled: config.config?.responsesApiEnabled,
+			});
 		default:
-			return await resolveCredentialAwareModelConfig(
-				config.model,
-				config.credential,
-				credentialProvider,
-				{ responsesApiEnabled: config.config?.responsesApiEnabled },
-			);
+			throw new UnexpectedError('Unhandled model and credential combination');
 	}
 }
 

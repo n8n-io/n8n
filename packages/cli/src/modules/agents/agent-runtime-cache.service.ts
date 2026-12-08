@@ -394,6 +394,7 @@ export class AgentRuntimeCacheService {
 			guardrailModelId,
 			guardrailWorkflowContext,
 			guardrailApproval,
+			assertModelNodeMayRun,
 		} = await reconstruction;
 
 		return {
@@ -407,6 +408,7 @@ export class AgentRuntimeCacheService {
 			...(guardrailModelId !== undefined ? { guardrailModelId } : {}),
 			...(guardrailWorkflowContext !== undefined ? { guardrailWorkflowContext } : {}),
 			...(guardrailApproval !== undefined ? { guardrailApproval } : {}),
+			...(assertModelNodeMayRun !== undefined ? { assertModelNodeMayRun } : {}),
 			projectId,
 			telemetryConfiguration: buildAgentConfigurationTelemetry(runSource),
 			...(userToolAccessSnapshot !== undefined ? { userToolAccessSnapshot } : {}),
@@ -419,7 +421,9 @@ export class AgentRuntimeCacheService {
 		cached: AgentRuntime,
 		params: GetRuntimeParams,
 	): Promise<AgentRuntime | undefined> {
-		const accessStillCurrent = await this.toolAccessStillCurrent(cached, params);
+		const accessStillCurrent =
+			(await this.toolAccessStillCurrent(cached, params)) &&
+			(await this.modelNodeMayStillRun(cached, params.agentId));
 		const current = this.runtimes.get(cacheKey);
 		// The access check can race with cache invalidation or replacement.
 		if (current !== cached) {
@@ -430,10 +434,26 @@ export class AgentRuntimeCacheService {
 			this.runtimes.touch(cacheKey);
 			return this.acquireRuntimeLease(cached);
 		}
-		// Rebuild the tool list after a grant is revoked.
+		// Rebuild after a grant is revoked or a policy blocks the model node. The
+		// rebuild reports the policy error to the caller.
 		this.runtimes.delete(cacheKey);
 		this.closeAgentResources(cached.agent, params.agentId);
 		return undefined;
+	}
+
+	/** A policy can block the model node after the build, and the cached model would keep running. */
+	private async modelNodeMayStillRun(runtime: AgentRuntime, agentId: string): Promise<boolean> {
+		if (!runtime.assertModelNodeMayRun) return true;
+		try {
+			await runtime.assertModelNodeMayRun();
+			return true;
+		} catch (error) {
+			this.logger.debug('Agent model node may no longer run; rebuilding the runtime', {
+				agentId,
+				error: error instanceof Error ? error.message : String(error),
+			});
+			return false;
+		}
 	}
 
 	private initializeRuntime(

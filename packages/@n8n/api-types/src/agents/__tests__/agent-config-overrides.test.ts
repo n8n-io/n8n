@@ -194,6 +194,11 @@ describe('restore-bound keys, as lang-tracer checks them', () => {
 			'subAgents.modelsByDifficulty',
 		],
 		[
+			'the chat model node that supplies the model',
+			{ modelNode: { nodeType: 'n8n-nodes-eurouter.eUrouterChatModel', nodeTypeVersion: 1 } },
+			'modelNode',
+		],
+		[
 			'a credential inside an array',
 			{ tools: [{ type: 'node', CredentialId: 'cred-9' }] },
 			'tools[0].CredentialId',

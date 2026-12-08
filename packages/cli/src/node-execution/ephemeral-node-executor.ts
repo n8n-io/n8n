@@ -6,6 +6,7 @@ import { Tool as LangChainTool, type Tool as LangChainToolType } from '@langchai
 import { ExecuteContext, StructuredToolkit, SupplyDataContext } from 'n8n-core';
 import type {
 	CloseFunction,
+	ICredentialDataDecryptedObject,
 	IExecuteData,
 	INode,
 	INodeCredentialsDetails,
@@ -44,10 +45,50 @@ import {
 
 /** What a model built from a chat model node must respect when it sends a request. */
 export type ModelEndpointChecks = {
-	egressFilter: NodeEgressFilter;
-	/** Throws when the allowed domains of the node's credential exclude the URL. */
-	assertAllowedUrl: (url: string) => void;
+	readonly egressFilter: NodeEgressFilter;
+	/**
+	 * Throws when the allowed domains of the node's credential exclude the URL.
+	 * A credential that pins its URL allows only that exact URL, as for the base
+	 * URL that the node supplies.
+	 */
+	readonly assertAllowedUrl: (url: string) => void;
+	/** As `assertAllowedUrl`, but a request to a path below a pinned URL counts as that URL. */
+	readonly assertAllowedRequestUrl: (url: string) => void;
 };
+
+/** As for the OpenAI nodes: the URL of a credential is its pinned URL. */
+function assertCredentialsAllowUrl(
+	node: INode,
+	credentialData: readonly ICredentialDataDecryptedObject[],
+	url: string,
+	toCheckedUrl: (url: string, pinnedUrl: unknown) => string = (requestUrl) => requestUrl,
+): void {
+	for (const data of credentialData) {
+		assertCredentialAllowsUrl({
+			node,
+			credentialData: data,
+			url: toCheckedUrl(url, data.url),
+			pinnedUrl: typeof data.url === 'string' ? data.url : undefined,
+			surface: 'chat model',
+		});
+	}
+}
+
+/**
+ * The credential pins a base URL, and the model sends its requests to paths
+ * below it, such as `/chat/completions`. Such a request counts as the pinned URL.
+ * Any other URL stays as it is, so the check of the credential rejects it.
+ */
+export function requestUrlWithinPinnedUrl(url: string, pinnedUrl: unknown): string {
+	if (typeof pinnedUrl !== 'string' || !URL.canParse(url) || !URL.canParse(pinnedUrl)) return url;
+	const request = new URL(url);
+	const pinned = new URL(pinnedUrl);
+	const basePath = pinned.pathname.endsWith('/') ? pinned.pathname : `${pinned.pathname}/`;
+	const isWithin =
+		request.origin === pinned.origin &&
+		(request.pathname === pinned.pathname || request.pathname.startsWith(basePath));
+	return isWithin ? pinnedUrl : url;
+}
 
 /** Minimal tool shape for constructing an in-memory single-node execution. */
 export type EphemeralWorkflowToolLike = {
@@ -384,10 +425,37 @@ export class EphemeralNodeExecutor {
 	}
 
 	/**
+	 * Throws when the policy no longer lets the chat model node run. A model
+	 * that an agent built earlier keeps running without a new `supplyData` call,
+	 * so the agent checks the node again before each run.
+	 */
+	async assertLanguageModelMayRun(
+		tool: Pick<
+			EphemeralWorkflowToolLike,
+			'projectId' | 'nodeType' | 'nodeTypeVersion' | 'nodeParameters' | 'credentials'
+		>,
+	): Promise<void> {
+		const credentials = await this.verifyCredentialDetailsForProject(
+			tool.projectId,
+			tool.credentials ?? {},
+		);
+		const node: INode = {
+			id: uuid(),
+			name: 'Target Node',
+			type: tool.nodeType,
+			typeVersion: tool.nodeTypeVersion,
+			position: [0, 0],
+			parameters: tool.nodeParameters,
+			credentials,
+		};
+		await this.enforceRunPolicy(node, tool.projectId);
+	}
+
+	/**
 	 * Calls `supplyData` of a chat model node outside a workflow and passes the
-	 * response to `onModel`, with the egress filter of the node's context that the
-	 * model must send its requests through. The resources of the node close when
-	 * `onModel` returns, so `onModel` must not keep the response.
+	 * response to the callback, with the checks that the model must send its
+	 * requests through. The resources of the node close when the callback
+	 * returns, so the callback must not keep the response.
 	 */
 	async supplyLanguageModel<T>(
 		tool: EphemeralWorkflowToolLike,
@@ -427,18 +495,9 @@ export class EphemeralNodeExecutor {
 				const credentialData = await this.restrictableCredentialData(context, parts.node);
 				return await onModel(response, {
 					egressFilter: context.helpers.getSecureEgressFilter(),
-					assertAllowedUrl: (url) => {
-						for (const data of credentialData) {
-							// As for the OpenAI nodes: the URL of the credential is the pinned URL.
-							assertCredentialAllowsUrl({
-								node: parts.node,
-								credentialData: data,
-								url,
-								pinnedUrl: typeof data.url === 'string' ? data.url : undefined,
-								surface: 'chat model',
-							});
-						}
-					},
+					assertAllowedUrl: (url) => assertCredentialsAllowUrl(parts.node, credentialData, url),
+					assertAllowedRequestUrl: (url) =>
+						assertCredentialsAllowUrl(parts.node, credentialData, url, requestUrlWithinPinnedUrl),
 				});
 			});
 		} finally {

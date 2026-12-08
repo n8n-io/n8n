@@ -10,6 +10,7 @@ import { createKnowledgeTelemetryHmac } from '@/modules/knowledge/telemetry/help
 import { buildVectorStoreFingerprints } from '../agent-knowledge-telemetry';
 import {
 	AgentModificationTelemetryService,
+	diffAgentConfigParts,
 	type AgentModificationEvent,
 } from '../agent-modification-telemetry.service';
 import type { Agent } from '../entities/agent.entity';
@@ -225,5 +226,29 @@ describe('draft skill pin telemetry', () => {
 		expect(thirdPayload).not.toHaveProperty('draft_skill_count');
 		expect(thirdPayload).not.toHaveProperty('draft_pinned_skill_count');
 		expect(thirdPayload).not.toHaveProperty('draft_outdated_pinned_skill_count');
+	});
+});
+
+describe('diffAgentConfigParts', () => {
+	const modelNode = {
+		nodeType: 'n8n-nodes-eurouter.eUrouterChatModel',
+		nodeTypeVersion: 1,
+		nodeParameters: { model: 'mistral-small' },
+	};
+	const config = {
+		name: 'Agent',
+		model: 'eurouter/mistral-small',
+		instructions: 'Help',
+		modelNode,
+	};
+
+	it('counts a change to only the chat model node as a model change', () => {
+		const next = { ...config, modelNode: { ...modelNode, nodeParameters: { temperature: 0.2 } } };
+
+		expect(diffAgentConfigParts(config, next, [], [])).toEqual(['model']);
+	});
+
+	it('counts no change for the same chat model node', () => {
+		expect(diffAgentConfigParts(config, structuredClone(config), [], [])).toEqual([]);
 	});
 });

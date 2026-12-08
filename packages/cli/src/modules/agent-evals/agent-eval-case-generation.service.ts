@@ -34,6 +34,7 @@ import {
 	type CaseRevisionContext,
 } from './case-generation/case-generation-prompt';
 import { sampleDimensionTuples } from './case-generation/dimensions';
+import { assertModelWithoutNode } from '../agents/json-config/assert-model-without-node';
 import { resolveCredentialAwareModelConfig } from '../agents/json-config/model-config';
 import { createAgentCredentialProvider } from '../agents/utils/agent-credential-provider';
 import { DataTableService, DataTableNameConflictError } from '@n8n/backend-module-data-table';
@@ -307,6 +308,7 @@ export class AgentEvalCaseGenerationService {
 	 * since generation calls the provider directly with that credential.
 	 */
 	private async resolveAgentModel(config: AgentJsonConfig, projectId: string, user: User) {
+		assertModelWithoutNode(config);
 		const { model, credential } = config;
 		if (!model || !credential || credential === MANAGED_CREDENTIAL_TOKEN) {
 			throw new UserError(

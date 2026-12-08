@@ -2,14 +2,20 @@ import type { AgentJsonConfig } from '@n8n/api-types';
 import type { PolicedWorkflow, PolicyDecision } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 
-import { toPolicedNodes } from '@/policy/policed-agent-nodes';
+import { toPolicedModelNode, toPolicedNodes } from '@/policy/policed-agent-nodes';
 import type { PolicyActor } from '@/policy/policy-enforcement-backend';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 
 /** The part of an agent config the policy reads. */
-export type PolicedAgentContent = Pick<AgentJsonConfig, 'name' | 'tools' | 'mcpServers'>;
+export type PolicedAgentContent = Pick<
+	AgentJsonConfig,
+	'name' | 'tools' | 'mcpServers' | 'modelNode'
+>;
 
-/** Agents reuse the workflow policy points, so an agent is policed as a workflow of its node tools. */
+/**
+ * Agents reuse the workflow policy points, so an agent is policed as a workflow
+ * of its node tools and its chat model node.
+ */
 function policedWorkflowForAgent(
 	agentId: string | null,
 	content: PolicedAgentContent,
@@ -17,7 +23,10 @@ function policedWorkflowForAgent(
 	return {
 		id: agentId,
 		name: content.name,
-		nodes: toPolicedNodes(content.tools, content.mcpServers),
+		nodes: [
+			...toPolicedNodes(content.tools, content.mcpServers),
+			...toPolicedModelNode(content.modelNode),
+		],
 		artifactKind: 'agent',
 	};
 }
