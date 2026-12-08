@@ -2,11 +2,14 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { getGatewayUsage } from '@/features/ai/assistant/assistant.api';
 import {
 	summarizeRunCosts,
+	sumExecutionCosts,
 	type RunCostSummary,
 } from '@/experiments/gatewayCreditsTopUpNudges/utils/runCosts';
 
 // Enough recent usage to average the last few runs of an active workflow.
 const USAGE_SAMPLE_SIZE = 100;
+// An evaluation runs many executions at once. 250 is the largest page the API allows.
+const EVALUATION_USAGE_SAMPLE_SIZE = 250;
 
 /**
  * Reads the recent Gateway usage for the nudges. Each function returns no costs
@@ -31,5 +34,10 @@ export function useWorkflowRunCosts() {
 		return summarizeRunCosts(await fetchUsageEntries(USAGE_SAMPLE_SIZE), run);
 	}
 
-	return { fetchRunCosts };
+	/** Total cost of the executions of one evaluation run. */
+	async function fetchEvaluationRunCost(executionIds: string[]): Promise<number | undefined> {
+		return sumExecutionCosts(await fetchUsageEntries(EVALUATION_USAGE_SAMPLE_SIZE), executionIds);
+	}
+
+	return { fetchRunCosts, fetchEvaluationRunCost };
 }

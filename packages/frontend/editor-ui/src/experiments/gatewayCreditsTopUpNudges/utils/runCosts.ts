@@ -35,3 +35,15 @@ export function estimateRunsLeft(balance: number, averageRunCost: number | undef
 	if (!averageRunCost || balance <= 0) return 0;
 	return Math.floor(balance / averageRunCost);
 }
+
+/** Total Gateway cost of the given executions. Undefined when none has usage. */
+export function sumExecutionCosts(
+	entries: AiGatewayUsageEntry[],
+	executionIds: string[],
+): number | undefined {
+	const ids = new Set(executionIds);
+	const costs = entries
+		.filter(({ metadata }) => metadata?.executionId && ids.has(metadata.executionId))
+		.map(({ cost }) => cost);
+	return costs.length > 0 ? costs.reduce((sum, cost) => sum + cost, 0) : undefined;
+}

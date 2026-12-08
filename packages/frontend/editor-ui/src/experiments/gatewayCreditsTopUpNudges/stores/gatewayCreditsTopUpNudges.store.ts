@@ -12,7 +12,11 @@ type ExperimentVariant =
 	| typeof GATEWAY_CREDITS_TOP_UP_NUDGES_EXPERIMENT.control
 	| typeof GATEWAY_CREDITS_TOP_UP_NUDGES_EXPERIMENT.variant;
 
-export type TopUpNudgePlacement = 'canvas_run_toast' | 'settings_badge' | 'editor_header';
+export type TopUpNudgePlacement =
+	| 'canvas_run_toast'
+	| 'settings_badge'
+	| 'editor_header'
+	| 'evaluation_run';
 
 export const useGatewayCreditsTopUpNudgesStore = defineStore(
 	STORES.EXPERIMENT_GATEWAY_CREDITS_TOP_UP_NUDGES,
