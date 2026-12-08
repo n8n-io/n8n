@@ -295,6 +295,50 @@ baseline. A new business-logic import fails CI.
   you load or type an account, read "Account kinds" in
   [packages/@n8n/db/AGENTS.md](packages/@n8n/db/AGENTS.md).
 
+### Module boundaries
+
+Code outside a backend module must not import the internal files of that
+module. This applies to core code in `packages/cli` and to other modules. The
+module registry loads a module. It does not give you access to its code.
+
+- **Prefer no import:** a module can be disabled, so its services may not exist
+  at run time. Use an event, a registration point, or `settings()` first.
+- **If a call is unavoidable:** import only the public entry of the module. For
+  a module in `packages/cli/src/modules/<name>/`, this is `index.ts`
+  (`@/modules/<name>`). For a package in `packages/modules/<name>/backend`, this
+  is the package root. Check that the module is active before you call it.
+  `skills` is the reference example.
+- **Never import from outside the module:** controllers, the module class,
+  the `@n8n/backend-module-<name>/module` entry, repositories, entities, or
+  register files. Only `modules.manifest.ts` imports a module entry. An
+  import of a controller or module class runs its decorators.
+- **Module has no `index.ts`:** most older modules have none. Read the
+  `AGENTS.md` of the module first. Do not add a new deep import when a
+  facade service, an event, or a registration point can do the job.
+- **New module:** add the public entry first. Export types, constants, config
+  classes, and the facade services that other code calls. Do not export
+  entities or repositories.
+- **Reverse direction:** core code that a module needs must not call the module.
+  Define an interface and a proxy in core. The module registers on it at init
+  (for example `SkillUsageProxy`).
+- **Shared code:** pure helpers and schemas that two modules use belong in a
+  shared package (`@n8n/utils`, `n8n-workflow`, or a new package), not in one
+  module.
+- **Frontend settings:** return them from the `settings()` method of the
+  module. Do not import module config in core.
+- **Events:** declare the event type in the module and merge it into
+  `EventMap`. Do not add it to `relay.event-map.ts`. See
+  `modules/knowledge/knowledge-events.ts`.
+- **Known exceptions:** these may import module files today.
+  - Public API controllers in `packages/cli/src/public-api` call module
+    services. Keep each import to the service or type that the endpoint needs.
+  - Instance settings loaders in `packages/cli/src/instance-settings-loader`
+    import module config. They write settings before the modules start.
+  - `modules.manifest.ts` imports module entries.
+  - Tests import a module through its `testing/` path when it has one.
+- **Do not copy:** a nearby deep import is not a precedent. Other existing
+  ones are legacy.
+
 ### ESLint configuration layers
 
 Rule policy lives in four shared configs in `@n8n/eslint-config`, and a package
