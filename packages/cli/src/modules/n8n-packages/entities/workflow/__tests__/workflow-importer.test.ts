@@ -205,6 +205,7 @@ describe('WorkflowImporter.apply', () => {
 			mock<WorkflowCreationService>({ prepareBatchContext, createWorkflow }),
 			mock<WorkflowService>({ update: updateWorkflow }),
 			mock<WorkflowFinderService>(),
+			projectService,
 		);
 		const usesCredentials = (id: string) => {
 			const workflow = makeWorkflow(id);
@@ -255,6 +256,7 @@ describe('WorkflowImporter.apply', () => {
 			idConflicts: [],
 			folderConflicts: [],
 			archiveForbidden: [],
+			writeForbidden: [],
 		};
 		const unresolvedCredentials = new Map([['unresolved', 'Name on the source']]);
 		const unresolvedCredentialIds = new Set(['unresolved']);

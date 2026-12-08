@@ -15,6 +15,7 @@ import {
 import {
 	CredentialsRepository,
 	FolderRepository,
+	type Project,
 	ProjectRepository,
 	SharedWorkflowRepository,
 	TagRepository,
