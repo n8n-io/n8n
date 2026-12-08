@@ -68,7 +68,7 @@ description = "Run fast repository and agent-config hygiene checks"
 run = [
   "pnpm check:skill-links",
   "pnpm check:dependencies",
-  "node .github/scripts/quality/check-cubic-config.mjs",
+  "pnpm check:cubic-config",
 ]
 
 [tasks.smoke]
@@ -107,8 +107,8 @@ PORT="${PORT:-3000}"
 curl -fsS "http://127.0.0.1:${PORT}/healthz/readiness" > /dev/null
 SHOW_SETUP=$(curl -fsS "http://127.0.0.1:${PORT}/rest/settings" | node -e "const d = JSON.parse(require('fs').readFileSync(0,'utf8')); process.stdout.write(String(d?.data?.userManagement?.showSetupOnFirstLoad ?? ''));")
 if [ "$SHOW_SETUP" = "true" ]; then
-  curl -fsS -X POST "http://127.0.0.1:${PORT}/rest/owner/setup" \
-    -H 'content-type: application/json' \
-    -d "{\"email\":\"${PREVIEW_OWNER_EMAIL:-preview@n8n.io}\",\"firstName\":\"Preview\",\"lastName\":\"User\",\"password\":\"${PREVIEW_OWNER_PASSWORD:-PreviewInstance1}\"}" > /dev/null
+  node -e "process.stdout.write(JSON.stringify({ email: process.env.PREVIEW_OWNER_EMAIL || 'preview@n8n.io', firstName: 'Preview', lastName: 'User', password: process.env.PREVIEW_OWNER_PASSWORD || 'PreviewInstance1' }))" \
+    | curl -fsS -X POST "http://127.0.0.1:${PORT}/rest/owner/setup" \
+      -H 'content-type: application/json' --data-binary @- > /dev/null
 fi
 '''
