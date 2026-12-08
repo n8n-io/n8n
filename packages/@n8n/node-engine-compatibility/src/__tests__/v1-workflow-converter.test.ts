@@ -1646,14 +1646,14 @@ describe('V1WorkflowConverter', () => {
 			};
 			const calculatorAs = (extra: Partial<INode>) =>
 				change(agentWithAllKinds, { [calculator.name]: extra });
-			const connectionError = 'is in the main flow and has a "ai_tool" connection';
+			const connectionError = 'has a "ai_tool" connection, which is not supported';
 
 			it.each([
 				{
 					title: 'a node in the main flow that is also a sub-node of the agent',
 					input: change(agentWithAllKinds, {}, calculatorInMainFlow),
 					error: UnsupportedConnectionTypeError,
-					message: `Node "${calculator.name}" ${connectionError}. A node in the main flow cannot also be a sub-node.`,
+					message: `Node "${calculator.name}" ${connectionError}. A node reached over a "main" connection cannot also be a sub-node.`,
 				},
 				{
 					title: 'a node in the main flow that is also a sub-node and uses Retry On Fail',

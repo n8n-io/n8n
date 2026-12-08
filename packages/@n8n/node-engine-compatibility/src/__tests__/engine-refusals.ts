@@ -122,7 +122,7 @@ export const engineRefusals: EngineRefusal[] = [
 			[TRIGGER.name]: mainTo('Tool'),
 			Tool: { ai_tool: [[{ node: 'Agent', type: 'ai_tool', index: 0 }]] },
 		}),
-		engineError: 'A node in the main flow cannot also be a sub-node',
+		engineError: 'A node reached over a "main" connection cannot also be a sub-node',
 		check: { code: 'NON_MAIN_CONNECTION' },
 	},
 	{
