@@ -1,5 +1,7 @@
+import { computed } from 'vue';
 import { mount } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
+import { INSTANCE_AI_EMBED_SUBJECT_KEY } from '@/features/ai/instanceAi/embed/instanceAiEmbed.types';
 import ChatResourceLink from './ChatResourceLink.vue';
 
 function click(element: Element, init: MouseEventInit = {}) {
@@ -219,6 +221,50 @@ describe('ChatResourceLink', () => {
 		});
 		expect(click(wrapper.element).defaultPrevented).toBe(true);
 		expect(preview).toHaveBeenCalledWith('abc', 'p1');
+	});
+
+	it.each([
+		'/projects/project-1/agents/agent-1/preview',
+		'/projects/project-1/agents/agent-1?openPreview=true',
+	])('renders agent Preview links as Test inside an embedded agent panel for %s', (href) => {
+		const wrapper = mount(ChatResourceLink, {
+			props: { href, label: 'Preview' },
+			global: {
+				provide: {
+					[INSTANCE_AI_EMBED_SUBJECT_KEY]: computed(() => ({
+						type: 'agent' as const,
+						id: 'agent-1',
+						projectId: 'project-1',
+					})),
+				},
+			},
+		});
+
+		expect(wrapper.text()).toBe('Test');
+	});
+
+	it('keeps the original label for non-agent-preview links and custom agent preview labels', () => {
+		const agentPageLink = mount(ChatResourceLink, {
+			props: { href: '/projects/project-1/agents/agent-1', label: 'Preview' },
+		});
+		expect(agentPageLink.text()).toBe('Preview');
+
+		const customLabelLink = mount(ChatResourceLink, {
+			props: { href: '/projects/project-1/agents/agent-1?openPreview=true', label: 'Try agent' },
+		});
+		expect(customLabelLink.text()).toBe('Try agent');
+	});
+
+	// AGENT-1818: Standalone AIA conversations render agent Preview links without an embedded agent subject.
+	it.each([
+		'/projects/project-1/agents/agent-1/preview',
+		'/projects/project-1/agents/agent-1?openPreview=true',
+	])('renders agent Preview links as Test outside embedded agent panels for %s', (href) => {
+		const wrapper = mount(ChatResourceLink, {
+			props: { href, label: 'Preview' },
+		});
+
+		expect(wrapper.text()).toBe('Test');
 	});
 
 	it.each([

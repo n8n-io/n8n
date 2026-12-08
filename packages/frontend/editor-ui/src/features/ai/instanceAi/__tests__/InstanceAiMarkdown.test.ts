@@ -100,6 +100,26 @@ describe('InstanceAiMarkdown with the shared renderer', () => {
 		expect(openAgentChatPreview).not.toHaveBeenCalled();
 	});
 
+	// AGENT-1818: Standalone AIA conversations render agent test links as "Test", matching InstanceAiChatPanel.
+	it.each([
+		'/projects/project-1/agents/agent-1/preview',
+		'/projects/project-1/agents/agent-1?openPreview=true',
+	])('renders agent Preview links as Test in standalone AIA conversations for %s', async (href) => {
+		const openAgentChatPreview = vi.fn(() => true);
+		const { container } = renderComponent({
+			props: { content: `Try it in [Preview](${href}).` },
+			global: {
+				provide: {
+					openAgentChatPreview,
+				},
+			},
+		});
+		await flushPromises();
+		const link = container.querySelector('a');
+		expect(link?.textContent).toBe('Test');
+		expect(container.textContent).toContain('Try it in Test.');
+	});
+
 	it('passes the artifact Preview target to the shared resource link', async () => {
 		const openAgentChatPreview = vi.fn(() => true);
 		const { container } = renderComponent({
