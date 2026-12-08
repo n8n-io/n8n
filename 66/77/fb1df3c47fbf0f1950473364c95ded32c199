@@ -1,0 +1,31 @@
+packages/frontend/editor-ui/src/app/composables/canvasConnectionReplacement.utils.ts
+  s_e877da2f371797::t_d55cfa64c29299 1,26-28,33-34,40,49,106,145-146,185,263,278
+packages/frontend/editor-ui/src/app/composables/useCanvasOperations.ts
+  s_e877da2f371797::t_ff4332fd64f566 85,122,1466,1473,2493,2673
+packages/frontend/editor-ui/src/app/stores/ui.store.ts
+  s_e877da2f371797::t_18479ccc0dde61 32,136
+packages/frontend/editor-ui/src/features/workflows/canvas/canvas.types.ts
+  s_e877da2f371797::t_094b2751a74b05 242-250,257
+packages/frontend/editor-ui/src/features/workflows/canvas/canvas.utils.test.ts
+  s_e877da2f371797::t_a6cbd390c0eb00 867-877
+packages/frontend/editor-ui/src/features/workflows/canvas/canvas.utils.ts
+  s_e877da2f371797::t_74512f953d4b85 10,302,314,322-323,333
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasMapping.ts
+  s_e877da2f371797::t_a4a401b0cf572a 13,235-237,273
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6677fb1df3c47fbf0f1950473364c95ded32c199",
+  "prompts": {},
+  "sessions": {
+    "s_e877da2f371797": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6ee5b959-4fbf-4a53-a26a-c087eddc9b34",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

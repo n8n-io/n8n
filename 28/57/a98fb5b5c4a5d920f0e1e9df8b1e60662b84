@@ -1,0 +1,14 @@
+packages/@n8n/telemetry/src/events/agents.ts
+  h_8a472ace01776f 1561-1594
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2857a98fb5b5c4a5d920f0e1e9df8b1e60662b84",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
