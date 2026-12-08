@@ -1,6 +1,6 @@
 import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
-import { nextTick } from 'vue';
+import { nextTick, ref } from 'vue';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { mockedStore } from '@/__tests__/utils';
 import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
@@ -43,7 +43,7 @@ describe('useBalanceBadgeVariant', () => {
 	it('tracks the exposure when the balance becomes low', async () => {
 		const aiGatewayStore = mockedStore(useAiGatewayStore);
 		aiGatewayStore.balance = undefined;
-		useBalanceBadgeVariant().trackExposureWhenLow();
+		useBalanceBadgeVariant().trackExposureWhenLow(() => true);
 		expect(trackMock).not.toHaveBeenCalled();
 
 		aiGatewayStore.balance = 0.2;
@@ -55,10 +55,26 @@ describe('useBalanceBadgeVariant', () => {
 		);
 	});
 
+	it('tracks the exposure only once the badge is visible', async () => {
+		mockedStore(useAiGatewayStore).balance = 0;
+		const isVisible = ref(false);
+
+		useBalanceBadgeVariant().trackExposureWhenLow(() => isVisible.value);
+		expect(trackMock).not.toHaveBeenCalled();
+
+		isVisible.value = true;
+		await nextTick();
+
+		expect(trackMock).toHaveBeenCalledWith(
+			TELEMETRY_EVENT.CREDENTIALS.GATEWAY_CREDITS_TOP_UP_NUDGE_EXPOSED,
+			expect.objectContaining({ placement: 'settings_badge' }),
+		);
+	});
+
 	it('does not track the exposure while the balance is fine', () => {
 		mockedStore(useAiGatewayStore).balance = 3;
 
-		useBalanceBadgeVariant().trackExposureWhenLow();
+		useBalanceBadgeVariant().trackExposureWhenLow(() => true);
 
 		expect(trackMock).not.toHaveBeenCalled();
 	});

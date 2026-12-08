@@ -11,7 +11,10 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { hasPermission } from '../utils/rbac/permissions';
 import { MIGRATION_REPORT_TARGET_VERSION } from '@n8n/api-types';
 import { usePromotionsEnabled } from '@/features/shared/promotions/usePromotionsEnabled';
-import { useBalanceBadgeVariant } from '@/experiments/gatewayCreditsTopUpNudges/composables/useBalanceBadgeVariant';
+import {
+	GATEWAY_CREDITS_SETTINGS_ITEM_ID,
+	useBalanceBadgeVariant,
+} from '@/experiments/gatewayCreditsTopUpNudges/composables/useBalanceBadgeVariant';
 
 type ShellSettingsItem = IMenuSettingItem & { order: number };
 
@@ -236,7 +239,7 @@ export function useSettingsItems() {
 			// Billing. Gateway credits is a wallet with a top-up flow, so it lives with
 			// the money pages, not with the AI feature controls.
 			{
-				id: 'settings-n8n-connect',
+				id: GATEWAY_CREDITS_SETTINGS_ITEM_ID,
 				order: 10,
 				section: 'billing',
 				icon: 'circles',
@@ -307,7 +310,7 @@ export function useSettingsItems() {
 	});
 
 	const handleSettingsItemSelect = async (itemId: string) => {
-		if (itemId === 'settings-n8n-connect' && settingsStore.isAiGatewayCloudUbbEnabled) {
+		if (itemId === GATEWAY_CREDITS_SETTINGS_ITEM_ID && settingsStore.isAiGatewayCloudUbbEnabled) {
 			await openTopUp({ source: 'settings_page' });
 		}
 	};

@@ -30,6 +30,7 @@ vi.mock('./useAiGateway', () => ({
 	useAiGateway: vi.fn(() => ({ balance: computed(() => balance.value) })),
 }));
 vi.mock('@/experiments/gatewayCreditsTopUpNudges/composables/useBalanceBadgeVariant', () => ({
+	GATEWAY_CREDITS_SETTINGS_ITEM_ID: 'settings-n8n-connect',
 	useBalanceBadgeVariant: vi.fn(() => ({ variant: computed(() => balanceBadgeVariant.value) })),
 }));
 vi.mock('./useAiGatewayTopUp', () => ({

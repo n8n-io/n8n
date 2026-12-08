@@ -60,12 +60,10 @@ const {
 
 let chatApp: App | null = null;
 
-const lowBalanceNudge = useLowBalanceChatNudge('canvas_chat');
-// A new session starts a new chat, so the card of the old one goes away.
-watch(
-	() => props.sessionId,
-	() => lowBalanceNudge.dismiss(),
-);
+// A new session starts a new chat, which does not show the card of the old one.
+const lowBalanceNudge = useLowBalanceChatNudge('canvas_chat', {
+	currentChatKey: () => props.sessionId,
+});
 
 const sessionIdText = computed(() =>
 	locale.baseText('chat.window.session.id', {

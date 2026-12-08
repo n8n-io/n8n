@@ -124,6 +124,7 @@ import {
 } from '../composables/useAgentApi';
 import { useAgentTestRunTools } from '@/features/agents/composables/useAgentTestRunTools';
 import { useAgentSafeTestingFlag } from '@/features/agents/composables/useAgentSafeTestingFlag';
+import { useAgentPermissions } from '@/features/agents/composables/useAgentPermissions';
 import { AGENT_ATTACHMENT_URL_KEY } from './agentChatInjectionKeys';
 import ToolApprovalCard from '@/features/ai/shared/components/ToolApprovalCard.vue';
 
@@ -1397,9 +1398,20 @@ watch(isStreaming, (v) => emit('update:streaming', v));
 const lowBalancePlacement = props.channel === 'n8n-chat' ? 'n8n_chat' : 'agent_chat';
 // The credits stop notice already covers an empty balance, so the card only warns early.
 const lowBalanceNudge = useLowBalanceChatNudge(lowBalancePlacement, { includeEmpty: false });
-// The builder chat is for editors. In n8n Chat, the budget controls mark an editor.
+// Only editors of the agent can act on the card. The builder chat is only for editors.
+const { canUpdate: canUpdateAgent } = useAgentPermissions(() => props.projectId);
 const canActOnLowBalance = computed(
-	() => props.channel === 'chat' || (props.channel === 'n8n-chat' && canIncreaseBudget.value),
+	() => props.channel === 'chat' || (props.channel === 'n8n-chat' && canUpdateAgent.value),
+);
+// Opening another chat hides the card of the previous one. A new chat gets its id
+// with the first message, so that change keeps the card.
+watch(
+	() => props.continueSessionId,
+	(sessionId, previousSessionId) => {
+		if (previousSessionId !== undefined && sessionId !== previousSessionId) {
+			lowBalanceNudge.dismiss();
+		}
+	},
 );
 watch(isStreaming, (streaming, wasStreaming) => {
 	if (streaming || !wasStreaming || !canActOnLowBalance.value) return;

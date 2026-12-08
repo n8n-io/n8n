@@ -14,6 +14,10 @@ import {
 	type IMenuItem,
 } from '@n8n/design-system';
 import type { SettingsSectionGroup } from '@/app/composables/useSettingsItems';
+import {
+	GATEWAY_CREDITS_SETTINGS_ITEM_ID,
+	useBalanceBadgeVariant,
+} from '@/experiments/gatewayCreditsTopUpNudges/composables/useBalanceBadgeVariant';
 
 import { useI18n } from '@n8n/i18n';
 
@@ -67,6 +71,13 @@ const settingsEntries = computed<SettingsMenuEntry[]>(() => {
 		.filter((child): child is IMenuItem => !isCustomMenuItem(child))
 		.map(toSettingsEntry);
 });
+
+// The Gateway credits badge is only seen while the settings menu is open.
+useBalanceBadgeVariant().trackExposureWhenLow(
+	() =>
+		isSettingsOpen.value &&
+		settingsEntries.value.some((entry) => entry.id === GATEWAY_CREDITS_SETTINGS_ITEM_ID),
+);
 
 // A menu row is not a link, so the row's route is followed here.
 function handleSettingsSelect(key: string) {

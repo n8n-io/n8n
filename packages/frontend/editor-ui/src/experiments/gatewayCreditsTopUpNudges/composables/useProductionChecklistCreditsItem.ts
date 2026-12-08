@@ -4,6 +4,7 @@ import { useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { useWorkflowRunCosts } from '@/experiments/gatewayCreditsTopUpNudges/composables/useWorkflowRunCosts';
+import { useRunsOnGatewayCredits } from '@/experiments/gatewayCreditsTopUpNudges/composables/useRunsOnGatewayCredits';
 import { useGatewayCreditsTopUpNudgesStore } from '@/experiments/gatewayCreditsTopUpNudges/stores/gatewayCreditsTopUpNudges.store';
 import { formatUsd, getBalanceLevel } from '@/experiments/gatewayCreditsTopUpNudges/utils/balance';
 import { estimateRunsLeft } from '@/experiments/gatewayCreditsTopUpNudges/utils/runCosts';
@@ -31,6 +32,7 @@ export function useProductionChecklistCreditsItem(workflow: {
 	const aiGatewayStore = useAiGatewayStore();
 	const experimentStore = useGatewayCreditsTopUpNudgesStore();
 	const { fetchRunCosts } = useWorkflowRunCosts();
+	const { runsOnGatewayCredits } = useRunsOnGatewayCredits();
 
 	const averageRunCost = ref<number>();
 	const level = computed(() => getBalanceLevel(aiGatewayStore.balance));
@@ -40,7 +42,7 @@ export function useProductionChecklistCreditsItem(workflow: {
 			settingsStore.isAiGatewayEnabled &&
 			workflow.isPublished() &&
 			(level.value === 'low' || level.value === 'empty') &&
-			workflow.nodes().some((node) => aiGatewayStore.hasGatewayManagedCredential(node)),
+			runsOnGatewayCredits(workflow.nodes()),
 	);
 
 	const isVisible = computed(() => applies.value && experimentStore.shouldShowNudges);
@@ -81,11 +83,12 @@ export function useProductionChecklistCreditsItem(workflow: {
 		{ immediate: true },
 	);
 
+	// An empty balance shows no estimate, so it needs no run costs.
 	watch(
-		[isVisible, workflow.workflowId],
-		async ([visible, workflowId]) => {
+		[isVisible, workflow.workflowId, () => level.value === 'low'],
+		async ([visible, workflowId, isLow]) => {
 			averageRunCost.value = undefined;
-			if (!visible || !workflowId) return;
+			if (!visible || !workflowId || !isLow) return;
 
 			const costs = await fetchRunCosts({ workflowId });
 			// The user can open another workflow while the request runs.

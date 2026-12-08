@@ -2,7 +2,7 @@ import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { STORES } from '@n8n/stores';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { defineStore } from 'pinia';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 import { GATEWAY_CREDITS_TOP_UP_NUDGES_EXPERIMENT } from '@/app/constants/experiments';
 import { usePostHog } from '@/app/stores/posthog.store';
@@ -25,6 +25,9 @@ export type ChatNudgePlacement = 'canvas_chat' | 'n8n_chat' | 'agent_chat';
 /** A low-balance card for one chat. `runsLeft` is 0 when there is no estimate. */
 export type ChatNudge = { level: 'low' | 'empty'; balance: number; runsLeft: number };
 
+/** A chat card and the chat that it belongs to. */
+export type StoredChatNudge = ChatNudge & { chatKey: string };
+
 export const useGatewayCreditsTopUpNudgesStore = defineStore(
 	STORES.EXPERIMENT_GATEWAY_CREDITS_TOP_UP_NUDGES,
 	() => {
@@ -33,9 +36,11 @@ export const useGatewayCreditsTopUpNudgesStore = defineStore(
 
 		// One exposure per placement per page load is enough for the analysis.
 		const exposedPlacements = new Set<TopUpNudgePlacement>();
+		// Placements that applied before PostHog returned the variant.
+		const pendingPlacements = new Set<TopUpNudgePlacement>();
 
-		/** The visible chat card of each chat placement. */
-		const chatNudges = ref<Partial<Record<ChatNudgePlacement, ChatNudge>>>({});
+		/** The chat card of each chat placement. */
+		const chatNudges = ref<Partial<Record<ChatNudgePlacement, StoredChatNudge>>>({});
 		// A chat shows its card once per page load, so that each reply does not repeat it.
 		const nudgedChats = new Set<string>();
 
@@ -57,7 +62,11 @@ export const useGatewayCreditsTopUpNudgesStore = defineStore(
 		 */
 		function trackExposure(placement: TopUpNudgePlacement) {
 			const variant = experimentVariant.value;
-			if (!variant || exposedPlacements.has(placement)) return;
+			if (exposedPlacements.has(placement)) return;
+			if (!variant) {
+				pendingPlacements.add(placement);
+				return;
+			}
 
 			exposedPlacements.add(placement);
 			telemetry.track(
@@ -68,15 +77,25 @@ export const useGatewayCreditsTopUpNudgesStore = defineStore(
 			);
 		}
 
+		watch(experimentVariant, (variant) => {
+			if (!variant) return;
+			const placements = [...pendingPlacements];
+			pendingPlacements.clear();
+			placements.forEach(trackExposure);
+		});
+
+		function isChatNudgeClaimed(placement: ChatNudgePlacement, chatKey: string): boolean {
+			return nudgedChats.has(`${placement}:${chatKey}`);
+		}
+
 		/** Marks the chat as nudged. Returns false when it already was. */
 		function claimChatNudge(placement: ChatNudgePlacement, chatKey: string): boolean {
-			const key = `${placement}:${chatKey}`;
-			if (nudgedChats.has(key)) return false;
-			nudgedChats.add(key);
+			if (isChatNudgeClaimed(placement, chatKey)) return false;
+			nudgedChats.add(`${placement}:${chatKey}`);
 			return true;
 		}
 
-		function setChatNudge(placement: ChatNudgePlacement, nudge: ChatNudge | undefined) {
+		function setChatNudge(placement: ChatNudgePlacement, nudge: StoredChatNudge | undefined) {
 			chatNudges.value = { ...chatNudges.value, [placement]: nudge };
 		}
 
@@ -84,6 +103,7 @@ export const useGatewayCreditsTopUpNudgesStore = defineStore(
 			shouldShowNudges,
 			trackExposure,
 			chatNudges,
+			isChatNudgeClaimed,
 			claimChatNudge,
 			setChatNudge,
 		};

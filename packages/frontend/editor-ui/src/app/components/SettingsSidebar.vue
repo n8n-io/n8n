@@ -8,7 +8,10 @@ import { useAiGateway } from '../composables/useAiGateway';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useUIStore } from '../stores/ui.store';
-import { useBalanceBadgeVariant } from '@/experiments/gatewayCreditsTopUpNudges/composables/useBalanceBadgeVariant';
+import {
+	GATEWAY_CREDITS_SETTINGS_ITEM_ID,
+	useBalanceBadgeVariant,
+} from '@/experiments/gatewayCreditsTopUpNudges/composables/useBalanceBadgeVariant';
 
 const emit = defineEmits<{
 	return: [];
@@ -20,7 +23,11 @@ const uiStore = useUIStore();
 
 const { settingsSections, handleSettingsItemSelect } = useSettingsItems();
 const { fetchWallet, isEnabled } = useAiGateway();
-useBalanceBadgeVariant().trackExposureWhenLow();
+useBalanceBadgeVariant().trackExposureWhenLow(() =>
+	settingsSections.value.some((section) =>
+		section.items.some((item) => item.id === GATEWAY_CREDITS_SETTINGS_ITEM_ID),
+	),
+);
 
 onMounted(() => {
 	if (isEnabled.value) void fetchWallet();

@@ -68,6 +68,7 @@ vi.mock('@n8n/composables/useToast', () => ({
 	useToast: () => ({
 		showMessage: mockShowMessage,
 	}),
+	isDroppedNotification: () => false,
 }));
 
 const mockShowPolicyViolationToast = vi.hoisted(() => vi.fn());
@@ -1260,15 +1261,33 @@ describe('low Gateway credits balance toast', () => {
 		return experimentStore;
 	}
 
-	it('shows the top-up toast when a billed run leaves less than $0.50', async () => {
+	it('replaces the success toast with the top-up toast when a billed run leaves less than $0.50', async () => {
 		setUpBilledRun({ balanceAfterRun: 0.3 });
+		const successToast = { close: vi.fn() };
+		mockShowMessage.mockReturnValueOnce(successToast).mockReturnValue({ close: vi.fn() });
 
 		await finish();
 		await flushPromises();
 
+		expect(mockShowMessage).toHaveBeenNthCalledWith(
+			1,
+			expect.objectContaining({ type: 'success' }),
+		);
 		expect(mockShowMessage).toHaveBeenCalledWith(
 			expect.objectContaining({ type: 'warning', title: 'Running low on Gateway credits' }),
 		);
+		expect(successToast.close).toHaveBeenCalled();
+	});
+
+	it('keeps the success toast when the balance is not low', async () => {
+		setUpBilledRun({ balanceAfterRun: 8 });
+		const successToast = { close: vi.fn() };
+		mockShowMessage.mockReturnValueOnce(successToast);
+
+		await finish();
+		await flushPromises();
+
+		expect(successToast.close).not.toHaveBeenCalled();
 	});
 
 	it.each(['success', 'error'] as const)(

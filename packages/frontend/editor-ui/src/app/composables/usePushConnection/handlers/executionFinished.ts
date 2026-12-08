@@ -3,7 +3,7 @@ import type { IExecutionResponse } from '@/features/execution/executions/executi
 import { useExternalHooks } from '@/app/composables/useExternalHooks';
 import { useRunWorkflow } from '@/app/composables/useRunWorkflow';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
-import { useToast } from '@n8n/composables/useToast';
+import { useToast, type NotificationHandle } from '@n8n/composables/useToast';
 import { useWorkflowHelpers } from '@/app/composables/useWorkflowHelpers';
 import { useWorkflowSaving } from '@/app/composables/useWorkflowSaving';
 import { CHAT_TRIGGER_NODE_TYPE, WORKFLOW_SETTINGS_MODAL_KEY } from '@/app/constants';
@@ -177,7 +177,7 @@ export async function executionFinished({ data }: ExecutionFinished, options: Pu
 	}
 
 	if (data.status === 'success') {
-		handleExecutionFinishedWithSuccessOrOther(
+		const successToast = handleExecutionFinishedWithSuccessOrOther(
 			documentId,
 			data.status,
 			successToastAlreadyShown,
@@ -186,9 +186,12 @@ export async function executionFinished({ data }: ExecutionFinished, options: Pu
 		successToastAlreadyShown = true;
 
 		// Not awaited, so a slow wallet request does not hold back the run data.
+		// The low-balance toast replaces the success toast.
 		if (walletRefresh && !isCanvasChatRun && !suppressExecutionSuccessToasts) {
 			const run = { executionId: data.executionId, workflowId: data.workflowId };
-			void walletRefresh.then(async () => await useLowBalanceRunToast().showIfLowBalance(run));
+			void walletRefresh.then(async () => {
+				if (await useLowBalanceRunToast().showIfLowBalance(run)) successToast?.close();
+			});
 		}
 	}
 
@@ -523,28 +526,29 @@ function handleExecutionFinishedSuccessfully(
 	message: string,
 	documentId: WorkflowDocumentId,
 	suppressToasts = false,
-) {
+): NotificationHandle | undefined {
 	const toast = useToast();
 
 	useDocumentTitle().setDocumentTitle(workflowName, 'IDLE');
 	useWorkflowExecutionStateStore(documentId).setActiveExecutionId(undefined);
-	if (!suppressToasts) {
-		toast.showMessage({
-			title: message,
-			type: 'success',
-		});
-	}
+	if (suppressToasts) return undefined;
+	return toast.showMessage({
+		title: message,
+		type: 'success',
+	});
 }
 
 /**
  * Handle the case when the workflow execution finished successfully.
+ * Returns the success toast when it shows one.
  */
 export function handleExecutionFinishedWithSuccessOrOther(
 	documentId: WorkflowDocumentId,
 	executionStatus: ExecutionStatus,
 	successToastAlreadyShown: boolean,
 	suppressToasts = false,
-) {
+): NotificationHandle | undefined {
+	let successToast: NotificationHandle | undefined;
 	const toast = useToast();
 	const i18n = useI18n();
 	const nodeTypesStore = useNodeTypesStore();
@@ -586,7 +590,7 @@ export function handleExecutionFinishedWithSuccessOrOther(
 				});
 			}
 		} else if (!successToastAlreadyShown) {
-			handleExecutionFinishedSuccessfully(
+			successToast = handleExecutionFinishedSuccessfully(
 				workflowName,
 				i18n.baseText('pushConnection.nodeExecutedSuccessfully'),
 				documentId,
@@ -594,7 +598,7 @@ export function handleExecutionFinishedWithSuccessOrOther(
 			);
 		}
 	} else if (!successToastAlreadyShown) {
-		handleExecutionFinishedSuccessfully(
+		successToast = handleExecutionFinishedSuccessfully(
 			workflowName,
 			i18n.baseText('pushConnection.workflowExecutedSuccessfully'),
 			documentId,
@@ -607,6 +611,8 @@ export function handleExecutionFinishedWithSuccessOrOther(
 	if (executionStatus === 'success' && !successToastAlreadyShown) {
 		useBuilderStore().incrementManualExecutionStats('success');
 	}
+
+	return successToast;
 }
 
 export function setRunExecutionData(

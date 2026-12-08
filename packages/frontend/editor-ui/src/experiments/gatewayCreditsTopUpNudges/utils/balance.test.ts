@@ -18,6 +18,7 @@ describe('formatUsd', () => {
 	it.each([
 		{ amount: 1.5, text: '$1.50' },
 		{ amount: 0.0042, text: '$0.004' },
+		{ amount: 0.0004, text: '<$0.001' },
 		{ amount: 0, text: '$0.00' },
 		{ amount: -0.2, text: '$0.00' },
 	])('formats $amount as $text', ({ amount, text }) => {

@@ -5,6 +5,9 @@ import { getBalanceLevel } from '@/experiments/gatewayCreditsTopUpNudges/utils/b
 
 export type BalanceBadgeVariant = 'success' | 'warning' | 'danger';
 
+/** The id of the Gateway credits settings item, which shows the badge. */
+export const GATEWAY_CREDITS_SETTINGS_ITEM_ID = 'settings-n8n-connect';
+
 /** Badge color of the Gateway credits balance: warning when low, danger when empty. */
 export function useBalanceBadgeVariant() {
 	const aiGatewayStore = useAiGatewayStore();
@@ -20,14 +23,14 @@ export function useBalanceBadgeVariant() {
 	});
 
 	/**
-	 * Tracks the exposure when the balance is or becomes low. Call it from the
-	 * setup of a view that shows the badge, so that a hidden badge does not count.
+	 * Tracks the exposure when the balance is low while the badge is visible.
+	 * Call it from the setup of a view that can show the badge.
 	 */
-	function trackExposureWhenLow() {
+	function trackExposureWhenLow(isBadgeVisible: () => boolean) {
 		watch(
-			level,
-			(value) => {
-				if (value === 'low' || value === 'empty') {
+			[level, isBadgeVisible],
+			([value, visible]) => {
+				if (visible && (value === 'low' || value === 'empty')) {
 					experimentStore.trackExposure('settings_badge');
 				}
 			},

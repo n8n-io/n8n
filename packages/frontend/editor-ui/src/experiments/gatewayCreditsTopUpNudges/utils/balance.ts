@@ -14,7 +14,9 @@ export function getBalanceLevel(balance: number | undefined): BalanceLevel | und
 }
 
 export function formatUsd(amount: number): string {
+	const clamped = Math.max(amount, 0);
 	// A cheap run costs a fraction of a cent, which two decimals would show as $0.00.
-	const decimals = amount > 0 && amount < 0.01 ? 3 : 2;
-	return `$${Math.max(amount, 0).toFixed(decimals)}`;
+	if (clamped > 0 && clamped < 0.001) return '<$0.001';
+	const decimals = clamped > 0 && clamped < 0.01 ? 3 : 2;
+	return `$${clamped.toFixed(decimals)}`;
 }

@@ -9,6 +9,7 @@ import {
 	createWorkflowDocumentId,
 	useWorkflowDocumentStore,
 } from '@/app/stores/workflowDocument.store';
+import { useRunsOnGatewayCredits } from '@/experiments/gatewayCreditsTopUpNudges/composables/useRunsOnGatewayCredits';
 import { useWorkflowRunCosts } from '@/experiments/gatewayCreditsTopUpNudges/composables/useWorkflowRunCosts';
 import { useGatewayCreditsTopUpNudgesStore } from '@/experiments/gatewayCreditsTopUpNudges/stores/gatewayCreditsTopUpNudges.store';
 import { formatUsd, getBalanceLevel } from '@/experiments/gatewayCreditsTopUpNudges/utils/balance';
@@ -22,6 +23,7 @@ const aiGatewayStore = useAiGatewayStore();
 const experimentStore = useGatewayCreditsTopUpNudgesStore();
 const { openTopUp } = useAiGatewayTopUp();
 const { fetchRunCosts } = useWorkflowRunCosts();
+const { runsOnGatewayCredits } = useRunsOnGatewayCredits();
 
 const workflowDocumentStore = computed(() =>
 	useWorkflowDocumentStore(createWorkflowDocumentId(props.workflowId)),
@@ -35,9 +37,7 @@ const applies = computed(
 		settingsStore.isAiGatewayEnabled &&
 		workflowDocumentStore.value.active &&
 		(level.value === 'low' || level.value === 'empty') &&
-		workflowDocumentStore.value.allNodes.some((node) =>
-			aiGatewayStore.hasGatewayManagedCredential(node),
-		),
+		runsOnGatewayCredits(workflowDocumentStore.value.allNodes),
 );
 
 const isVisible = computed(() => applies.value && experimentStore.shouldShowNudges);
@@ -70,11 +70,12 @@ watch(
 	{ immediate: true },
 );
 
+// An empty balance shows no estimate, so it needs no run costs.
 watch(
-	[isVisible, () => props.workflowId],
-	async ([visible, workflowId]) => {
+	[isVisible, () => props.workflowId, () => level.value === 'low'],
+	async ([visible, workflowId, isLow]) => {
 		averageRunCost.value = undefined;
-		if (!visible) return;
+		if (!visible || !isLow) return;
 
 		const costs = await fetchRunCosts({ workflowId });
 		// The user can open another workflow while the request runs.

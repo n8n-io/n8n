@@ -82,6 +82,10 @@ const clearBudgetNoticesMock = vi.fn((codes: ReadonlySet<string>) => {
 const isStreamingMock = ref(false);
 const lowBalanceNudgeMock = ref<{ level: 'low'; balance: number; runsLeft: number }>();
 const checkLowBalanceAfterReplyMock = vi.fn();
+const canUpdateAgentMock = ref(false);
+vi.mock('@/features/agents/composables/useAgentPermissions', () => ({
+	useAgentPermissions: () => ({ canUpdate: computed(() => canUpdateAgentMock.value) }),
+}));
 vi.mock('@/experiments/gatewayCreditsTopUpNudges/composables/useLowBalanceChatNudge', () => ({
 	useLowBalanceChatNudge: () => ({
 		nudge: computed(() => lowBalanceNudgeMock.value),
@@ -465,6 +469,7 @@ describe('AgentChatPanel', () => {
 		messagesMock.value = [];
 		isStreamingMock.value = false;
 		lowBalanceNudgeMock.value = undefined;
+		canUpdateAgentMock.value = false;
 		isSubmittingMock.value = false;
 		isLoadingHistoryMock.value = false;
 		queuedMessagesMock.value = [];
@@ -5675,6 +5680,38 @@ describe('AgentChatPanel', () => {
 			await finishReply();
 
 			expect(checkLowBalanceAfterReplyMock).not.toHaveBeenCalled();
+		});
+
+		it('checks the balance in n8n Chat for a user who can edit the agent', async () => {
+			canUpdateAgentMock.value = true;
+			mountPanel({ agentConfig: managedAgentConfig, channel: 'n8n-chat' });
+
+			await finishReply();
+
+			expect(checkLowBalanceAfterReplyMock).toHaveBeenCalledWith(
+				expect.objectContaining({ usesGatewayCredits: true }),
+			);
+		});
+
+		it('hides the card when the user opens another chat', async () => {
+			lowBalanceNudgeMock.value = { level: 'low', balance: 0.2, runsLeft: 0 };
+			const wrapper = mountPanel({
+				agentConfig: managedAgentConfig,
+				continueSessionId: 'session-1',
+			});
+
+			await wrapper.setProps({ continueSessionId: 'session-2' });
+
+			expect(lowBalanceNudgeMock.value).toBeUndefined();
+		});
+
+		it('keeps the card when a new chat gets its id', async () => {
+			lowBalanceNudgeMock.value = { level: 'low', balance: 0.2, runsLeft: 0 };
+			const wrapper = mountPanel({ agentConfig: managedAgentConfig });
+
+			await wrapper.setProps({ continueSessionId: 'session-1' });
+
+			expect(lowBalanceNudgeMock.value).toBeDefined();
 		});
 
 		it('shows the card at the end of the last reply and keeps it while the next reply streams', async () => {

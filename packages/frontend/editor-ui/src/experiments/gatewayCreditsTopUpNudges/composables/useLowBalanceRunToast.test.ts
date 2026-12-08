@@ -14,9 +14,11 @@ import { useLowBalanceRunToast } from './useLowBalanceRunToast';
 const showMessageMock = vi.hoisted(() => vi.fn());
 const openTopUpMock = vi.hoisted(() => vi.fn());
 const trackMock = vi.hoisted(() => vi.fn());
+const isDroppedMock = vi.hoisted(() => vi.fn(() => false));
 
 vi.mock('@n8n/composables/useToast', () => ({
 	useToast: () => ({ showMessage: showMessageMock }),
+	isDroppedNotification: isDroppedMock,
 }));
 
 vi.mock('@n8n/composables/useTelemetry', () => ({
@@ -156,6 +158,18 @@ describe('useLowBalanceRunToast', () => {
 		expect(shown).toBe(false);
 		expect(trackMock).not.toHaveBeenCalled();
 		expect(showMessageMock).not.toHaveBeenCalled();
+	});
+
+	it('reports a toast that the toast system dropped as not shown', async () => {
+		mockedStore(useAiGatewayStore).balance = 0.2;
+		isDroppedMock.mockReturnValueOnce(true);
+		const { showIfLowBalance } = useLowBalanceRunToast();
+
+		expect(await showIfLowBalance(run)).toBe(false);
+		await showIfLowBalance(run);
+
+		// The dropped toast is not the active toast, so the next toast does not close it.
+		expect(handles[0].close).not.toHaveBeenCalled();
 	});
 
 	it('replaces the previous toast instead of stacking a second one', async () => {

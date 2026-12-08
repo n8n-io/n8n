@@ -1,7 +1,11 @@
 import { h } from 'vue';
 import { N8nLink } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import { useToast, type NotificationHandle } from '@n8n/composables/useToast';
+import {
+	isDroppedNotification,
+	useToast,
+	type NotificationHandle,
+} from '@n8n/composables/useToast';
 import { useAiGatewayTopUp } from '@/app/composables/useAiGatewayTopUp';
 import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { useWorkflowRunCosts } from '@/experiments/gatewayCreditsTopUpNudges/composables/useWorkflowRunCosts';
@@ -95,6 +99,7 @@ export function useLowBalanceRunToast() {
 				if (activeToast === handle) activeToast = null;
 			},
 		});
+		if (isDroppedNotification(handle)) return false;
 		activeToast = handle;
 
 		return true;

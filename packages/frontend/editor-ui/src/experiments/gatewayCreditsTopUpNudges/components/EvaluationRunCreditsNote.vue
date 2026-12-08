@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { N8nIcon, N8nLink, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -9,6 +9,7 @@ import {
 	createWorkflowDocumentId,
 	useWorkflowDocumentStore,
 } from '@/app/stores/workflowDocument.store';
+import { useRunsOnGatewayCredits } from '@/experiments/gatewayCreditsTopUpNudges/composables/useRunsOnGatewayCredits';
 import { useWorkflowRunCosts } from '@/experiments/gatewayCreditsTopUpNudges/composables/useWorkflowRunCosts';
 import { useGatewayCreditsTopUpNudgesStore } from '@/experiments/gatewayCreditsTopUpNudges/stores/gatewayCreditsTopUpNudges.store';
 import { formatUsd, getBalanceLevel } from '@/experiments/gatewayCreditsTopUpNudges/utils/balance';
@@ -28,6 +29,7 @@ const aiGatewayStore = useAiGatewayStore();
 const experimentStore = useGatewayCreditsTopUpNudgesStore();
 const { openTopUp } = useAiGatewayTopUp();
 const { fetchEvaluationRunCost } = useWorkflowRunCosts();
+const { runsOnGatewayCredits } = useRunsOnGatewayCredits();
 
 const runCost = ref<number>();
 const isCostChecked = ref(false);
@@ -36,8 +38,8 @@ const level = computed(() => getBalanceLevel(aiGatewayStore.balance));
 const runsLeft = computed(() => estimateRunsLeft(aiGatewayStore.balance ?? 0, runCost.value));
 
 const usesGatewayCredits = computed(() =>
-	useWorkflowDocumentStore(createWorkflowDocumentId(props.workflowId)).allNodes.some((node) =>
-		aiGatewayStore.hasGatewayManagedCredential(node),
+	runsOnGatewayCredits(
+		useWorkflowDocumentStore(createWorkflowDocumentId(props.workflowId)).allNodes,
 	),
 );
 
@@ -88,7 +90,11 @@ watch(
 			return;
 		}
 		const executionIds = props.executionIds;
-		const cost = await fetchEvaluationRunCost(executionIds);
+		// The run has just spent credits, so the cached balance can be out of date.
+		const [cost] = await Promise.all([
+			fetchEvaluationRunCost(executionIds),
+			aiGatewayStore.fetchWallet({ force: true }),
+		]);
 		// The user can open another run while the request runs.
 		if (executionIds !== props.executionIds) return;
 		runCost.value = cost;
@@ -96,11 +102,6 @@ watch(
 	},
 	{ immediate: true },
 );
-
-onMounted(() => {
-	// The run has just spent credits, so the cached balance can be out of date.
-	if (settingsStore.isAiGatewayEnabled) void aiGatewayStore.fetchWallet({ force: true });
-});
 </script>
 
 <template>

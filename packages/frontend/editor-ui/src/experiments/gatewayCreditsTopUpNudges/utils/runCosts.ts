@@ -33,7 +33,8 @@ export function summarizeRunCosts(
 /** Whole runs that the balance still pays for. 0 when there is no average. */
 export function estimateRunsLeft(balance: number, averageRunCost: number | undefined): number {
 	if (!averageRunCost || balance <= 0) return 0;
-	return Math.floor(balance / averageRunCost);
+	// Floating-point division can land just below a whole number, for example 0.3 / 0.1.
+	return Math.floor(balance / averageRunCost + 1e-9);
 }
 
 /** Total Gateway cost of the given executions. Undefined when none has usage. */

@@ -1,5 +1,6 @@
 import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
+import { nextTick, ref } from 'vue';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { mockedStore } from '@/__tests__/utils';
 import { usePostHog } from '@/app/stores/posthog.store';
@@ -34,6 +35,33 @@ describe('useGatewayCreditsTopUpNudgesStore', () => {
 				'$feature/163_gateway_credits_top_up_nudges': 'variant',
 			},
 		);
+	});
+
+	it('tracks an exposure from before the flag loaded once the variant arrives', async () => {
+		const flagValue = ref<string | undefined>();
+		mockedStore(usePostHog).getVariant.mockImplementation(() => flagValue.value);
+		const store = useGatewayCreditsTopUpNudgesStore();
+
+		store.trackExposure('editor_header');
+		expect(trackMock).not.toHaveBeenCalled();
+
+		flagValue.value = 'control';
+		await nextTick();
+
+		expect(trackMock).toHaveBeenCalledExactlyOnceWith(
+			TELEMETRY_EVENT.CREDENTIALS.GATEWAY_CREDITS_TOP_UP_NUDGE_EXPOSED,
+			expect.objectContaining({ placement: 'editor_header', variant: 'control' }),
+		);
+	});
+
+	it('remembers which chats showed their card', () => {
+		const store = useGatewayCreditsTopUpNudgesStore();
+
+		expect(store.isChatNudgeClaimed('agent_chat', 'chat-1')).toBe(false);
+		expect(store.claimChatNudge('agent_chat', 'chat-1')).toBe(true);
+		expect(store.isChatNudgeClaimed('agent_chat', 'chat-1')).toBe(true);
+		expect(store.claimChatNudge('agent_chat', 'chat-1')).toBe(false);
+		expect(store.isChatNudgeClaimed('canvas_chat', 'chat-1')).toBe(false);
 	});
 
 	it.each([undefined, false, 'unknown-variant'])(

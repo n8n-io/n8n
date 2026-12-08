@@ -462,7 +462,9 @@ watch(
 	{ immediate: true },
 );
 
-const lowBalanceNudge = useLowBalanceChatNudge('n8n_chat');
+const lowBalanceNudge = useLowBalanceChatNudge('n8n_chat', {
+	currentChatKey: () => sessionId.value,
+});
 
 /** Only a workflow agent runs on Gateway credits, and only its editors can act on the card. */
 const canEditAgentWorkflow = computed(
@@ -471,15 +473,19 @@ const canEditAgentWorkflow = computed(
 		!!selectedModel.value.metadata.scopes?.includes('workflow:update'),
 );
 
-watch(isResponding, (responding, wasResponding) => {
-	const model = selectedModel.value?.model;
-	if (responding || !wasResponding || !canEditAgentWorkflow.value || model?.provider !== 'n8n') {
-		return;
-	}
-	void lowBalanceNudge.checkAfterReply({ chatKey: sessionId.value, workflowId: model.workflowId });
-});
-
-watch(sessionId, () => lowBalanceNudge.dismiss());
+watch(
+	() => [sessionId.value, isResponding.value] as const,
+	([currentSessionId, responding], [previousSessionId, wasResponding]) => {
+		// Opening another chat also flips isResponding. Only a reply that ended in this chat counts.
+		if (responding || !wasResponding || currentSessionId !== previousSessionId) return;
+		const model = selectedModel.value?.model;
+		if (!canEditAgentWorkflow.value || model?.provider !== 'n8n') return;
+		void lowBalanceNudge.checkAfterReply({
+			chatKey: currentSessionId,
+			workflowId: model.workflowId,
+		});
+	},
+);
 
 // Hide credits callout when user sends their first message
 watch(chatMessages, (messages) => {
