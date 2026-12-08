@@ -1,0 +1,19 @@
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_2f9914805875c7::t_c3f6cdc141fcb9 4463
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "e5b2935b5628e22d25db6d945b0741e903fe6704",
+  "prompts": {},
+  "sessions": {
+    "s_2f9914805875c7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "211c5733-200b-4c5d-9ddb-be628b77dadc",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}
