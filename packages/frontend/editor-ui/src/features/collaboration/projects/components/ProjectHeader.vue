@@ -392,6 +392,14 @@ const menu = computed(() => {
 		});
 	}
 
+	if (settingsStore.isAgentsEnabled && selectedMainButtonType.value !== ACTION_TYPES.AGENT) {
+		items.push({
+			value: ACTION_TYPES.AGENT,
+			label: i18n.baseText('projects.menu.create.agent'),
+			disabled: createAgentButton.value.disabled,
+		});
+	}
+
 	// Add credential to menu if it's not the main button
 	if (selectedMainButtonType.value !== ACTION_TYPES.CREDENTIAL) {
 		items.push({
@@ -437,14 +445,6 @@ const menu = computed(() => {
 			disabled:
 				sourceControlStore.preferences.branchReadOnly ||
 				!getResourcePermissions(homeProject.value?.scopes)?.dataTable?.create,
-		});
-	}
-
-	if (settingsStore.isAgentsEnabled && selectedMainButtonType.value !== ACTION_TYPES.AGENT) {
-		items.push({
-			value: ACTION_TYPES.AGENT,
-			label: i18n.baseText('projects.menu.create.agent'),
-			disabled: createAgentButton.value.disabled,
 		});
 	}
 

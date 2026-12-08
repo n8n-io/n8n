@@ -14,7 +14,7 @@ import {
 import type { EventNamesAuditType } from '@/eventbus/event-message-classes';
 import { EventMessageGeneric } from '@/eventbus/event-message-classes/event-message-generic';
 import { MessageEventBus } from '@/eventbus/message-event-bus/message-event-bus';
-import type { RelayEventMap, UserLike } from '@/events/maps/relay.event-map';
+import type { RelayEventMap, UserLike, WorkflowActionSource } from '@/events/maps/relay.event-map';
 import type {
 	PolicyAttachment,
 	PolicyRule,
@@ -48,6 +48,15 @@ function withoutExecutionMetadata(
 	delete trimmed.parentAgentRun;
 
 	return trimmed;
+}
+
+/**
+ * The workflow action source for the audit payload. Internally the Assistant still uses the
+ * legacy `n8n-ai`; log streaming uses `assistant`, as on `n8n.audit.workflow.executed`.
+ */
+function auditWorkflowSource(source: WorkflowActionSource | undefined) {
+	if (source === undefined) return {};
+	return { source: source === 'n8n-ai' ? 'assistant' : source };
 }
 
 /** Rebuilds a `readonly PolicyRule[]` as plain mutable JSON, for the audit payload. */
@@ -340,13 +349,14 @@ export class LogStreamingEventRelay extends EventRelay {
 	}
 
 	@Redactable()
-	private workflowCreated({ user, workflow, loginId }: RelayEventMap['workflow-created']) {
+	private workflowCreated({ user, workflow, source, loginId }: RelayEventMap['workflow-created']) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.workflow.created',
 			payload: {
 				...user,
 				workflowId: workflow.id,
 				workflowName: workflow.name,
+				...auditWorkflowSource(source),
 				...(loginId !== undefined && { loginId }),
 			},
 		});
@@ -361,18 +371,38 @@ export class LogStreamingEventRelay extends EventRelay {
 	}
 
 	@Redactable()
-	private workflowArchived({ user, workflowId, loginId }: RelayEventMap['workflow-archived']) {
+	private workflowArchived({
+		user,
+		workflowId,
+		source,
+		loginId,
+	}: RelayEventMap['workflow-archived']) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.workflow.archived',
-			payload: { ...user, workflowId, ...(loginId !== undefined && { loginId }) },
+			payload: {
+				...user,
+				workflowId,
+				...auditWorkflowSource(source),
+				...(loginId !== undefined && { loginId }),
+			},
 		});
 	}
 
 	@Redactable()
-	private workflowUnarchived({ user, workflowId, loginId }: RelayEventMap['workflow-unarchived']) {
+	private workflowUnarchived({
+		user,
+		workflowId,
+		source,
+		loginId,
+	}: RelayEventMap['workflow-unarchived']) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.workflow.unarchived',
-			payload: { ...user, workflowId, ...(loginId !== undefined && { loginId }) },
+			payload: {
+				...user,
+				workflowId,
+				...auditWorkflowSource(source),
+				...(loginId !== undefined && { loginId }),
+			},
 		});
 	}
 
@@ -438,6 +468,7 @@ export class LogStreamingEventRelay extends EventRelay {
 		user,
 		workflowId,
 		workflow,
+		source,
 		loginId,
 	}: RelayEventMap['workflow-activated']) {
 		void this.eventBus.sendAuditEvent({
@@ -447,6 +478,7 @@ export class LogStreamingEventRelay extends EventRelay {
 				workflowId,
 				workflowName: workflow.name,
 				activeVersionId: workflow.activeVersionId,
+				...auditWorkflowSource(source),
 				...(loginId !== undefined && { loginId }),
 			},
 		});
@@ -458,6 +490,7 @@ export class LogStreamingEventRelay extends EventRelay {
 		workflowId,
 		workflow,
 		deactivatedVersionId,
+		source,
 		loginId,
 	}: RelayEventMap['workflow-deactivated']) {
 		void this.eventBus.sendAuditEvent({
@@ -467,6 +500,7 @@ export class LogStreamingEventRelay extends EventRelay {
 				workflowId,
 				workflowName: workflow.name,
 				deactivatedVersionId,
+				...auditWorkflowSource(source),
 				...(loginId !== undefined && { loginId }),
 			},
 		});
@@ -495,6 +529,7 @@ export class LogStreamingEventRelay extends EventRelay {
 		user,
 		workflow,
 		settingsChanged,
+		source,
 		loginId,
 	}: RelayEventMap['workflow-saved']) {
 		void this.eventBus.sendAuditEvent({
@@ -504,6 +539,7 @@ export class LogStreamingEventRelay extends EventRelay {
 				workflowId: workflow.id,
 				workflowName: workflow.name,
 				...(settingsChanged && { settingsChanged }),
+				...auditWorkflowSource(source),
 				...(loginId !== undefined && { loginId }),
 			},
 		});
@@ -517,6 +553,7 @@ export class LogStreamingEventRelay extends EventRelay {
 		versionId,
 		versionName,
 		versionDescription,
+		source,
 	}: RelayEventMap['workflow-version-updated']) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.workflow.version.updated',
@@ -527,6 +564,7 @@ export class LogStreamingEventRelay extends EventRelay {
 				versionId,
 				...(versionName !== undefined && { versionName }),
 				...(versionDescription !== undefined && { versionDescription }),
+				...auditWorkflowSource(source),
 			},
 		});
 	}

@@ -412,9 +412,21 @@ export class WorkflowIndexService {
 		) {
 			return node.parameters['workflowId']['value'];
 		}
+		const workflowIdParam = node.parameters['workflowId'];
+		const workflowIdValueType =
+			workflowIdParam === null
+				? 'null'
+				: Array.isArray(workflowIdParam)
+					? 'array'
+					: typeof workflowIdParam;
 		this.errorReporter.warn(
 			`While indexing, could not determine called workflow ID from ${node.type} node ${node.id}`,
-			{ extra: node.parameters },
+			{
+				extra: {
+					nodeType: node.type,
+					workflowIdValueType,
+				},
+			},
 		);
 		return undefined;
 	}

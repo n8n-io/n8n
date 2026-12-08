@@ -162,6 +162,101 @@ describe('LogStreamingEventRelay', () => {
 			);
 		});
 
+		describe('source on workflow lifecycle events', () => {
+			const user = { id: '123' };
+			const workflow = mock<IWorkflowDb>({ id: 'wf123', name: 'Test Workflow' });
+
+			const cases = [
+				{
+					event: 'workflow-created',
+					auditName: 'n8n.audit.workflow.created',
+					payload: {
+						user,
+						workflow,
+						publicApi: false,
+						projectId: 'proj123',
+						projectType: 'personal',
+					},
+				},
+				{
+					event: 'workflow-saved',
+					auditName: 'n8n.audit.workflow.updated',
+					payload: { user, workflow, publicApi: false },
+				},
+				{
+					event: 'workflow-activated',
+					auditName: 'n8n.audit.workflow.activated',
+					payload: { user, workflowId: 'wf123', workflow, publicApi: false },
+				},
+				{
+					event: 'workflow-deactivated',
+					auditName: 'n8n.audit.workflow.deactivated',
+					payload: {
+						user,
+						workflowId: 'wf123',
+						workflow,
+						publicApi: false,
+						deactivatedVersionId: 'v1',
+					},
+				},
+				{
+					event: 'workflow-archived',
+					auditName: 'n8n.audit.workflow.archived',
+					payload: { user, workflowId: 'wf123', publicApi: false },
+				},
+				{
+					event: 'workflow-unarchived',
+					auditName: 'n8n.audit.workflow.unarchived',
+					payload: { user, workflowId: 'wf123', publicApi: false },
+				},
+				{
+					event: 'workflow-version-updated',
+					auditName: 'n8n.audit.workflow.version.updated',
+					payload: {
+						user,
+						workflowId: 'wf123',
+						workflowName: 'Test Workflow',
+						versionId: 'v1',
+						versionName: 'Release',
+					},
+				},
+			] as const;
+
+			it.each(cases)(
+				'should report an Assistant change on `$event` as source `assistant`',
+				({ event, auditName, payload }) => {
+					eventService.emit(event, { ...payload, source: 'n8n-ai' });
+
+					expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+						eventName: auditName,
+						payload: expect.objectContaining({ userId: '123', source: 'assistant' }),
+					});
+				},
+			);
+
+			it.each(cases)(
+				'should pass other sources through unchanged on `$event`',
+				({ event, auditName, payload }) => {
+					eventService.emit(event, { ...payload, source: 'n8n-mcp' });
+
+					expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+						eventName: auditName,
+						payload: expect.objectContaining({ userId: '123', source: 'n8n-mcp' }),
+					});
+				},
+			);
+
+			it.each(cases)(
+				'should omit the source key on `$event` when none is set',
+				({ event, payload }) => {
+					eventService.emit(event, payload);
+
+					const [{ payload: sent }] = eventBus.sendAuditEvent.mock.calls[0];
+					expect(sent).not.toHaveProperty('source');
+				},
+			);
+		});
+
 		it('should log on `n8n-package-imported` event', () => {
 			const event: RelayEventMap['n8n-package-imported'] = {
 				user: {

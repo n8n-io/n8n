@@ -793,6 +793,68 @@ describe('ProjectHeader', () => {
 			expect(actionsContainer).toBeInTheDocument();
 			expect(actionsContainer.children).toHaveLength(1);
 		});
+
+		// Regression test for AGENT-1825
+		it('should place Create agent first in the dropdown when Create workflow is the primary action', () => {
+			settingsStore.isAgentsEnabled = true;
+			settingsStore.isEnterpriseFeatureEnabled[EnterpriseEditionFeature.Variables] = true;
+			settingsStore.isDataTableFeatureEnabled = true;
+			const project = createTestProject({
+				scopes: [
+					'workflow:create',
+					'agent:create',
+					'credential:create',
+					'projectVariable:create',
+					'dataTable:create',
+				],
+			});
+			projectsStore.currentProject = project;
+			projectsStore.myProjects = [project] as unknown as ProjectListItem[];
+
+			const { getByTestId } = renderComponent();
+
+			expect(getByTestId('add-resource-workflow')).toBeInTheDocument();
+			const menuTestIds = Array.from(getByTestId('add-resource-actions').children).map((el) =>
+				el.getAttribute('data-test-id'),
+			);
+			expect(menuTestIds).toEqual([
+				'menu-agent',
+				'menu-credential',
+				'menu-variable',
+				'menu-dataTable',
+			]);
+		});
+
+		// Regression test for AGENT-1825
+		it('should place Create agent directly after Create workflow in the dropdown when another action is primary', () => {
+			settingsStore.isAgentsEnabled = true;
+			settingsStore.isEnterpriseFeatureEnabled[EnterpriseEditionFeature.Variables] = true;
+			settingsStore.isDataTableFeatureEnabled = true;
+			const project = createTestProject({
+				scopes: [
+					'workflow:create',
+					'agent:create',
+					'credential:create',
+					'projectVariable:create',
+					'dataTable:create',
+				],
+			});
+			projectsStore.currentProject = project;
+			projectsStore.myProjects = [project] as unknown as ProjectListItem[];
+
+			const { getByTestId } = renderComponent({ props: { mainButton: 'credential' } });
+
+			expect(getByTestId('add-resource-credential')).toBeInTheDocument();
+			const menuTestIds = Array.from(getByTestId('add-resource-actions').children).map((el) =>
+				el.getAttribute('data-test-id'),
+			);
+			expect(menuTestIds).toEqual([
+				'menu-workflow',
+				'menu-agent',
+				'menu-variable',
+				'menu-dataTable',
+			]);
+		});
 	});
 
 	describe('mainButton prop', () => {
