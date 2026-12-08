@@ -183,6 +183,8 @@ export {
 	dataTableIdParamSchema,
 	executionIdParamSchema,
 	executionLimitPolicyIdParamSchema,
+	executionLimitPolicyScopeParamSchema,
+	type ExecutionLimitPolicyAssignableScope,
 	nodeTypePolicyIdParamSchema,
 	nodeTypePolicyScopeIdParamSchema,
 	folderIdParamSchema,
@@ -435,6 +437,7 @@ export {
 	buildCredentialDestinationGrantKey,
 	buildDataTablesSessionGrantKey,
 	buildOwnedDataTableGrantKey,
+	buildAppBindSessionGrantKey,
 	buildWorkflowActionSessionGrantKey,
 	buildWorkspaceSessionGrantKey,
 	buildCleanupTestExecutionsSessionGrantKey,
@@ -579,6 +582,7 @@ export {
 	type InstanceAiCloudBrowserReturnControlResponse,
 	type InstanceAiSavedLogin,
 	type InstanceAiSavedLoginsMode,
+	type InstanceAiModelApiFormat,
 	type InstanceAiSavedLoginsResponse,
 	type InstanceAiCloudBrowserLoginToSaveResponse,
 	InstanceAiEnsureThreadRequest,
@@ -882,6 +886,14 @@ export type {
 	AssistantPreferenceCardEditResponse,
 } from './schemas/assistant-preference-cards.schema';
 
+export type {
+	AssistantUsageSummary,
+	AssistantUsageDay,
+	AssistantUsageResponse,
+	AssistantUsageUser,
+	AssistantUsageUsersResponse,
+} from './schemas/assistant-usage.schema';
+
 export {
 	assistantAgentTargetSchema,
 	assistantAgentPreviewSessionSchema,
@@ -1118,6 +1130,8 @@ export {
 	MOONSHOTAI_KIMI_K3_MODEL_ID,
 	MOONSHOTAI_KIMI_K3_MODEL_NAME,
 	MOONSHOTAI_KIMI_K3_PROVIDER,
+	findCustomModelDefaults,
+	hasCustomModelDefaults,
 	isMoonshotaiKimiK3ModelId,
 } from './constants/instance-ai-models';
 export {

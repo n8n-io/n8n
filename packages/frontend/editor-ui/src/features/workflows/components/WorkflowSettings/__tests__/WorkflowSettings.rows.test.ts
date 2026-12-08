@@ -1,13 +1,15 @@
 import { reactive } from 'vue';
 import { flushPromises } from '@vue/test-utils';
-import type { RenderResult } from '@testing-library/vue';
+import { waitFor, within, type RenderResult } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import type { WorkflowHistory } from '@n8n/rest-api-client';
 import { mock } from 'vitest-mock-extended';
 import { createTestNode, createTestWorkflow } from '@/__tests__/mocks';
+import type { IWorkflowDb } from '@/Interface';
 import { createComponentRenderer } from '@/__tests__/render';
-import { getDropdownItems, mockedStore } from '@/__tests__/utils';
+import { getDropdownItems, getTooltip, hoverTooltipTrigger, mockedStore } from '@/__tests__/utils';
 import { TIME_SAVED_NODE_TYPE } from '@/app/constants';
+import { DEBOUNCE_TIME } from '@n8n/frontend-constants/durations';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { useNodeCreatorStore } from '@/features/shared/nodeCreator/nodeCreator.store';
 import WorkflowSettingsVue from '@/features/workflows/components/WorkflowSettings/WorkflowSettings.vue';
@@ -179,6 +181,11 @@ describe('WorkflowSettings rows', () => {
 		});
 	});
 
+	function setErrorWorkflowQuery(input: HTMLInputElement, query: string) {
+		input.value = query;
+		input.dispatchEvent(new InputEvent('input', { bubbles: true, data: query }));
+	}
+
 	describe('error workflow', () => {
 		it('asks only for workflows that are not archived and have an error trigger', async () => {
 			await renderSettings();
@@ -190,7 +197,47 @@ describe('WorkflowSettings rows', () => {
 			});
 		});
 
-		it('lists "no workflow" first, then the workflows by name without regard to case', async () => {
+		it('shows an error when the list fails to load, and loads it again on the next search', async () => {
+			const error = new Error('Network error');
+			context.workflowsListStore.searchWorkflows.mockRejectedValueOnce(error);
+			const rendered = await renderSettings();
+
+			expect(toast.showError).toHaveBeenCalledTimes(1);
+			expect(toast.showError).toHaveBeenCalledWith(error, "Couldn't load error workflows", {
+				message: 'Type in the field to try again.',
+			});
+			// The rest of the dialog still loads.
+			expect(rendered.getByTestId('workflow-settings-timezone')).toBeInTheDocument();
+
+			const row = rendered.getByTestId('error-workflow');
+			const input = within(row).getByRole('combobox');
+			context.workflowsListStore.searchWorkflows.mockResolvedValue([
+				createTestWorkflow({ id: 'wf-a', name: 'alpha alerts' }),
+			]);
+
+			// The dialog locks the body. Restore pointer events so the field accepts typing.
+			const previousPointerEvents = document.body.style.pointerEvents;
+			document.body.style.pointerEvents = 'auto';
+			try {
+				await userEvent.type(input, 'alpha');
+			} finally {
+				document.body.style.pointerEvents = previousPointerEvents;
+			}
+
+			await waitFor(() => {
+				expect(context.workflowsListStore.searchWorkflows).toHaveBeenLastCalledWith({
+					query: 'alpha',
+					isArchived: false,
+					triggerNodeTypes: ['n8n-nodes-base.errorTrigger'],
+				});
+			});
+			await flushPromises();
+
+			expect(await getOptionLabels(row)).toEqual(['alpha alerts']);
+			expect(toast.showError).toHaveBeenCalledTimes(1);
+		});
+
+		it('lists the workflows by name without regard to case', async () => {
 			context.workflowsListStore.searchWorkflows.mockResolvedValue([
 				createTestWorkflow({ id: 'wf-z', name: 'Zebra alerts' }),
 				createTestWorkflow({ id: 'wf-a', name: 'alpha alerts' }),
@@ -200,26 +247,284 @@ describe('WorkflowSettings rows', () => {
 			const rendered = await renderSettings();
 
 			expect(await getOptionLabels(rendered.getByTestId('error-workflow'))).toEqual([
-				'- No Workflow -',
 				'alpha alerts',
 				'Monitor',
 				'Zebra alerts',
 			]);
 		});
 
-		it('does not let the user pick a workflow that is not published', async () => {
+		it('searches for the typed name and shows the matching workflows', async () => {
+			context.workflowsListStore.searchWorkflows.mockResolvedValue([
+				createTestWorkflow({ id: 'wf-z', name: 'Zebra alerts' }),
+				createTestWorkflow({ id: 'wf-a', name: 'alpha alerts' }),
+				createTestWorkflow({ id: 'wf-m', name: 'Monitor' }),
+			]);
+			const rendered = await renderSettings();
+			const row = rendered.getByTestId('error-workflow');
+			const input = within(row).getByRole('combobox');
+			if (!(input instanceof HTMLInputElement)) {
+				throw new Error('Error workflow field is not an input');
+			}
+
+			context.workflowsListStore.searchWorkflows.mockResolvedValue([
+				createTestWorkflow({ id: 'wf-a', name: 'alpha alerts' }),
+			]);
+
+			// The dialog locks the body. Restore pointer events so the field accepts typing.
+			const previousPointerEvents = document.body.style.pointerEvents;
+			document.body.style.pointerEvents = 'auto';
+			try {
+				await userEvent.type(input, 'alpha', {
+					initialSelectionStart: 0,
+					initialSelectionEnd: input.value.length,
+				});
+			} finally {
+				document.body.style.pointerEvents = previousPointerEvents;
+			}
+
+			await waitFor(() => {
+				expect(context.workflowsListStore.searchWorkflows).toHaveBeenLastCalledWith({
+					query: 'alpha',
+					isArchived: false,
+					triggerNodeTypes: ['n8n-nodes-base.errorTrigger'],
+				});
+			});
+			await flushPromises();
+
+			expect(await getOptionLabels(row)).toEqual(['alpha alerts']);
+		});
+
+		it('shows that the error workflow search is running', async () => {
+			const rendered = await renderSettings();
+			const row = rendered.getByTestId('error-workflow');
+			const input = row.querySelector('input');
+			if (!(input instanceof HTMLInputElement)) {
+				throw new Error('Error workflow input was not found');
+			}
+
+			vi.useFakeTimers();
+			try {
+				let resolveSearch: (workflows: IWorkflowDb[]) => void = () => {};
+				context.workflowsListStore.searchWorkflows.mockImplementationOnce(
+					() =>
+						new Promise((resolve) => {
+							resolveSearch = resolve;
+						}),
+				);
+
+				setErrorWorkflowQuery(input, 'alpha');
+				await vi.advanceTimersByTimeAsync(DEBOUNCE_TIME.INPUT.SEARCH);
+				await flushPromises();
+
+				expect(within(row).getByRole('status', { name: 'Searching' })).toBeInTheDocument();
+
+				resolveSearch([createTestWorkflow({ id: 'wf-a', name: 'Alpha alerts' })]);
+				await flushPromises();
+
+				expect(within(row).queryByRole('status', { name: 'Searching' })).not.toBeInTheDocument();
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it('shows the id of a stored workflow that is not in the list and does not search for it', async () => {
+			context.workflowDocumentStore.setSettings({
+				executionOrder: 'v1',
+				errorWorkflow: 'wf-missing',
+			});
+			context.workflowsListStore.searchWorkflows.mockResolvedValue([
+				createTestWorkflow({ id: 'wf-a', name: 'Alpha alerts' }),
+			]);
+
+			const rendered = await renderSettings();
+			const row = rendered.getByTestId('error-workflow');
+
+			expect(within(row).getByRole('combobox')).toHaveValue('wf-missing');
+			expect(await getOptionLabels(row)).toEqual(['Alpha alerts']);
+			// Wait longer than the search debounce, so a search started on mount has run.
+			await new Promise((resolve) => setTimeout(resolve, DEBOUNCE_TIME.INPUT.SEARCH + 50));
+			await flushPromises();
+
+			expect(context.workflowsListStore.searchWorkflows.mock.calls).toEqual([
+				[
+					{
+						query: undefined,
+						isArchived: false,
+						triggerNodeTypes: ['n8n-nodes-base.errorTrigger'],
+					},
+				],
+			]);
+		});
+
+		it('shows the selected search result and the full list on the next open', async () => {
+			context.workflowsListStore.searchWorkflows.mockImplementation(async ({ query }) =>
+				query === 'alpha'
+					? [createTestWorkflow({ id: 'wf-a', name: 'alpha alerts', active: true })]
+					: [
+							createTestWorkflow({ id: 'wf-a', name: 'alpha alerts', active: true }),
+							createTestWorkflow({ id: 'wf-m', name: 'Monitor', active: true }),
+						],
+			);
+			const rendered = await renderSettings();
+			const row = rendered.getByTestId('error-workflow');
+			const input = within(row).getByRole('combobox');
+
+			// The dialog locks the body. Restore pointer events so the field accepts typing.
+			const previousPointerEvents = document.body.style.pointerEvents;
+			document.body.style.pointerEvents = 'auto';
+			try {
+				await userEvent.type(input, 'alpha');
+			} finally {
+				document.body.style.pointerEvents = previousPointerEvents;
+			}
+			await waitFor(() => {
+				expect(context.workflowsListStore.searchWorkflows).toHaveBeenCalledTimes(2);
+			});
+			await flushPromises();
+
+			expect(context.workflowsListStore.searchWorkflows).toHaveBeenLastCalledWith({
+				query: 'alpha',
+				isArchived: false,
+				triggerNodeTypes: ['n8n-nodes-base.errorTrigger'],
+			});
+			const contentId = input.getAttribute('aria-controls');
+			const content = contentId ? document.getElementById(contentId) : null;
+			if (!content) throw new Error('Error workflow menu is not open');
+			const options = within(content).getAllByRole('option');
+			expect(options.map((option) => option.textContent?.trim())).toEqual(['alpha alerts']);
+
+			content.style.pointerEvents = 'auto';
+			await userEvent.click(options[0]);
+			expect(input).toHaveValue('alpha alerts');
+
+			// The closed menu ends the search. The field loads the full list again.
+			await waitFor(() => {
+				expect(context.workflowsListStore.searchWorkflows).toHaveBeenCalledTimes(3);
+			});
+			expect(context.workflowsListStore.searchWorkflows).toHaveBeenLastCalledWith({
+				query: undefined,
+				isArchived: false,
+				triggerNodeTypes: ['n8n-nodes-base.errorTrigger'],
+			});
+			await flushPromises();
+			// Move focus away, as the user does before the next open.
+			input.blur();
+
+			expect(await getOptionLabels(row)).toEqual(['alpha alerts', 'Monitor']);
+			expect(input).toHaveValue('alpha alerts');
+		});
+
+		// The combobox emits the selected name on mount. That name is not a search.
+		it('shows the name of a stored workflow from the list and loads the list once', async () => {
+			context.workflowDocumentStore.setSettings({
+				executionOrder: 'v1',
+				errorWorkflow: 'wf-a',
+			});
+			context.workflowsListStore.searchWorkflows.mockResolvedValue([
+				createTestWorkflow({ id: 'wf-a', name: 'Alpha alerts' }),
+				createTestWorkflow({ id: 'wf-m', name: 'Monitor' }),
+			]);
+
+			const rendered = await renderSettings();
+			const row = rendered.getByTestId('error-workflow');
+			// Wait longer than the search debounce, so a search started on mount has run.
+			await new Promise((resolve) => setTimeout(resolve, DEBOUNCE_TIME.INPUT.SEARCH + 50));
+			await flushPromises();
+
+			expect(within(row).getByRole('combobox')).toHaveValue('Alpha alerts');
+			expect(context.workflowsListStore.searchWorkflows.mock.calls).toEqual([
+				[
+					{
+						query: undefined,
+						isArchived: false,
+						triggerNodeTypes: ['n8n-nodes-base.errorTrigger'],
+					},
+				],
+			]);
+		});
+
+		// A search result without the selected workflow must not turn its name into the id.
+		it('keeps the name of the selected workflow when a search does not return it', async () => {
+			context.workflowsListStore.searchWorkflows.mockImplementation(async ({ query }) =>
+				query === 'mon'
+					? [createTestWorkflow({ id: 'wf-m', name: 'Monitor', active: true })]
+					: [
+							createTestWorkflow({ id: 'wf-a', name: 'Alpha alerts', active: true }),
+							createTestWorkflow({ id: 'wf-m', name: 'Monitor', active: true }),
+						],
+			);
+			const rendered = await renderSettings();
+			const row = rendered.getByTestId('error-workflow');
+			const input = within(row).getByRole('combobox');
+			if (!(input instanceof HTMLInputElement)) {
+				throw new Error('Error workflow field is not an input');
+			}
+
+			// The dialog locks the body. Restore pointer events so the field accepts typing.
+			const previousPointerEvents = document.body.style.pointerEvents;
+			document.body.style.pointerEvents = 'auto';
+			try {
+				await selectOption(row, 'Alpha alerts');
+				expect(input).toHaveValue('Alpha alerts');
+
+				await userEvent.type(input, 'mon', {
+					initialSelectionStart: 0,
+					initialSelectionEnd: input.value.length,
+				});
+				await waitFor(() => {
+					expect(context.workflowsListStore.searchWorkflows).toHaveBeenLastCalledWith({
+						query: 'mon',
+						isArchived: false,
+						triggerNodeTypes: ['n8n-nodes-base.errorTrigger'],
+					});
+				});
+				await flushPromises();
+				await userEvent.keyboard('{Escape}');
+			} finally {
+				document.body.style.pointerEvents = previousPointerEvents;
+			}
+			await flushPromises();
+
+			expect(input).toHaveValue('Alpha alerts');
+		});
+
+		it('warns about a workflow that is not published and does not select it', async () => {
 			context.workflowsListStore.searchWorkflows.mockResolvedValue([
 				createTestWorkflow({ id: 'wf-off', name: 'Draft handler', active: false }),
 				createTestWorkflow({ id: 'wf-on', name: 'Live handler', active: true }),
 			]);
 			const rendered = await renderSettings();
+			const row = rendered.getByTestId('error-workflow');
 
-			const options = Array.from(await getDropdownItems(rendered.getByTestId('error-workflow')));
+			const options = Array.from(await getDropdownItems(row));
 			const draft = options.find((option) => option.textContent?.includes('Draft handler'));
 			const live = options.find((option) => option.textContent?.includes('Live handler'));
+			if (!(draft instanceof HTMLElement) || !(live instanceof HTMLElement)) {
+				throw new Error('Expected both workflows in the error workflow list');
+			}
 
-			expect(draft).toHaveClass('is-disabled');
-			expect(live).not.toHaveClass('is-disabled');
+			expect(draft).toHaveAttribute('data-disabled');
+			expect(live).not.toHaveAttribute('data-disabled');
+
+			const warning = within(draft).getByTestId('error-workflow-disabled');
+			expect(within(live).queryByTestId('error-workflow-disabled')).not.toBeInTheDocument();
+			await hoverTooltipTrigger(warning);
+			await waitFor(() => {
+				expect(getTooltip()).toHaveTextContent(
+					'Not published. Can be used for manual testing, but must be published before running in production.',
+				);
+			});
+
+			const input = within(row).getByRole('combobox');
+			await userEvent.click(draft);
+			expect(input).toHaveValue('');
+
+			// A click on the unpublished row leaves the menu open. Close it before the next open.
+			if (input.getAttribute('aria-expanded') === 'true') {
+				await userEvent.click(input);
+			}
+			await selectOption(row, 'Live handler');
+			expect(input).toHaveValue('Live handler');
 		});
 	});
 

@@ -369,8 +369,13 @@ export type {
 	VectorFilter,
 } from './types';
 
-export { createModel, mintAzureFoundryDeploymentsToken } from './runtime/model/model-factory';
+export {
+	createModel,
+	usesAnthropicSdkOutputLimit,
+	mintAzureFoundryDeploymentsToken,
+} from './runtime/model/model-factory';
 export type { FetchFn, EmbeddingProviderOptions } from './runtime/model/model-factory';
+export { createOpenAiConfigModel } from './runtime/model/openai-config-model';
 export {
 	hasAzureApiKey,
 	hasAzureEntraToken,
@@ -428,6 +433,7 @@ export type { CreatePlannerTodosToolOptions } from './runtime/tools/planner-todo
 export type { CreateWriteTodosToolOptions } from './runtime/tools/write-todos-tool';
 export { isAttachmentValidationError } from './runtime/model/attachment-validation-error';
 export { PromptCacheParamsError } from './runtime/model/prompt-cache-params-error';
+export { OutputLimitReachedError } from './runtime/model/output-limit-reached-error';
 export { createEmbeddingModel } from './runtime/model/model-factory';
 export { generateTitleFromMessage } from './runtime/memory/title-generation';
 export {

@@ -369,41 +369,55 @@ function resolveDisplayValue(value: unknown): string | undefined {
 		@update:model-value="handleModelValueUpdate"
 		@update:open="emit('update:open', $event)"
 	>
-		<SelectTrigger
-			:id="id"
-			ref="trigger"
-			as="div"
-			data-test-id="select-trigger"
-			v-bind="triggerAttrs()"
-			:tabindex="disabled ? undefined : 0"
-			:class="[$style.selectTrigger, variantClasses[variant], size, triggerClass()]"
-		>
-			<template
-				v-for="selectedItem in [getSelectedItem(selectedValue)]"
-				:key="selectedItem?.value ?? 'none'"
+		<div :class="[$style.triggerWrapper, size, { [$style.flushWrapper]: variant === 'flush' }]">
+			<SelectTrigger
+				:id="id"
+				ref="trigger"
+				as="button"
+				data-test-id="select-trigger"
+				v-bind="triggerAttrs()"
+				:tabindex="disabled ? undefined : 0"
+				:class="[$style.selectTrigger, variantClasses[variant], size, triggerClass()]"
 			>
-				<span
-					v-if="!multiple && selectedItem && (selectedItem.icon || $slots['item-leading'])"
-					:class="$style.selectedIcon"
+				<template
+					v-for="selectedItem in [getSelectedItem(selectedValue)]"
+					:key="selectedItem?.value ?? 'none'"
 				>
-					<slot name="item-leading" :item="selectedItem" :ui="selectedIconUi()">
-						<IconOrEmojiGlyph
-							v-if="selectedItem.icon"
-							:icon="selectedItem.icon"
-							color="text-base"
-							v-bind="selectedIconUi()"
-						/>
+					<span
+						v-if="!multiple && selectedItem && (selectedItem.icon || $slots['item-leading'])"
+						:class="$style.selectedIcon"
+					>
+						<slot name="item-leading" :item="selectedItem" :ui="selectedIconUi()">
+							<IconOrEmojiGlyph
+								v-if="selectedItem.icon"
+								:icon="selectedItem.icon"
+								color="text-base"
+								v-bind="selectedIconUi()"
+							/>
+						</slot>
+					</span>
+					<span v-else-if="icon" :class="$style.selectedIcon">
+						<IconOrEmojiGlyph :icon="icon" color="text-base" v-bind="selectedIconUi()" />
+					</span>
+				</template>
+				<RSelectValue :placeholder="resolvedPlaceholder()" :class="$style.selectValue">
+					<slot :model-value="slotModelValue(selectedValue)" :open="isMenuOpen">
+						{{ resolveDisplayValue(selectedValue) ?? resolvedPlaceholder() }}
 					</slot>
-				</span>
-				<span v-else-if="icon" :class="$style.selectedIcon">
-					<IconOrEmojiGlyph :icon="icon" color="text-base" v-bind="selectedIconUi()" />
-				</span>
-			</template>
-			<RSelectValue :placeholder="resolvedPlaceholder()" :class="$style.selectValue">
-				<slot :model-value="slotModelValue(selectedValue)" :open="isMenuOpen">
-					{{ resolveDisplayValue(selectedValue) ?? resolvedPlaceholder() }}
-				</slot>
-			</RSelectValue>
+				</RSelectValue>
+				<span
+					v-if="showClearButton(selectedValue)"
+					:class="$style.clearPlaceholder"
+					aria-hidden="true"
+				/>
+				<Icon
+					icon="chevron-down"
+					:class="$style.trailingIcon"
+					color="text-light"
+					:size="controlIconSize"
+					aria-hidden="true"
+				/>
+			</SelectTrigger>
 			<button
 				v-if="showClearButton(selectedValue)"
 				type="button"
@@ -416,14 +430,7 @@ function resolveDisplayValue(value: unknown): string | undefined {
 			>
 				<Icon icon="x" :size="controlIconSize" />
 			</button>
-			<Icon
-				icon="chevron-down"
-				:class="$style.trailingIcon"
-				color="text-light"
-				:size="controlIconSize"
-				aria-hidden="true"
-			/>
-		</SelectTrigger>
+		</div>
 
 		<SelectPortal>
 			<SelectContent
@@ -526,6 +533,21 @@ function resolveDisplayValue(value: unknown): string | undefined {
 @use '../../../css/mixins/focus';
 @use '../../../css/mixins/input' as input-mixin;
 
+.triggerWrapper {
+	--select--clear-offset: calc(
+		var(--input--padding) + var(--spacing--sm) + var(--spacing--4xs) + var(--border-width, 1px)
+	);
+
+	display: inline-flex;
+	align-items: center;
+	width: 100%;
+	min-width: 0;
+}
+
+.flushWrapper {
+	--select--clear-offset: calc(var(--spacing--sm) + var(--spacing--4xs) + var(--border-width, 1px));
+}
+
 .selectTrigger {
 	@include input-mixin.theme-variables(var(--border-color));
 
@@ -533,9 +555,12 @@ function resolveDisplayValue(value: unknown): string | undefined {
 	align-items: center;
 	gap: var(--spacing--4xs);
 	width: 100%;
+	min-width: 0;
 	min-height: var(--input--height);
 	padding: 0 var(--input--padding);
 	border-radius: var(--input--radius);
+	font-family: inherit;
+	text-align: start;
 	font-size: var(--input--font-size);
 	font-weight: var(--font-weight--regular);
 	line-height: var(--line-height--md);
@@ -546,7 +571,11 @@ function resolveDisplayValue(value: unknown): string | undefined {
 	outline: none;
 	box-shadow: var(--input--shadow);
 
-	&:hover:not([data-disabled]):not(:focus-visible):not(:has(.clearButton:hover)) {
+	&[aria-invalid='true'] {
+		@include input-mixin.invalid-variables;
+	}
+
+	&:hover:not([data-disabled]):not(:focus-visible) {
 		border-color: var(--input--border-color--hover);
 		box-shadow: var(--input--shadow--hover);
 		cursor: pointer;
@@ -645,7 +674,17 @@ function resolveDisplayValue(value: unknown): string | undefined {
 	flex-shrink: 0;
 }
 
+.clearPlaceholder {
+	width: var(--spacing--sm);
+	flex-shrink: 0;
+}
+
 .clearButton {
+	// Overlay the placeholder while keeping the two buttons as siblings.
+	position: relative;
+	z-index: 2;
+	margin-inline-start: calc(-1 * (var(--select--clear-offset) + var(--spacing--sm)));
+	margin-inline-end: var(--select--clear-offset);
 	display: flex;
 	align-items: center;
 	justify-content: center;

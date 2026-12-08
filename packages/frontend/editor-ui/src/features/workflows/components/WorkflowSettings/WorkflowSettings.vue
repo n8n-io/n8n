@@ -2,7 +2,7 @@
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, h } from 'vue';
 import { useToast } from '@n8n/composables/useToast';
 import { usePostHog } from '@/app/stores/posthog.store';
-import type { ITimeoutHMS, IWorkflowSettings, IWorkflowShortResponse } from '@/Interface';
+import type { ITimeoutHMS, IWorkflowSettings } from '@/Interface';
 import type { WorkflowDataUpdate } from '@n8n/rest-api-client/api/workflows';
 import { useUIStore } from '@/app/stores/ui.store';
 import {
@@ -63,7 +63,6 @@ import { ProjectTypes } from '@/features/collaboration/projects/projects.types';
 import { getResourcePermissions } from '@n8n/permissions';
 import { useI18n } from '@n8n/i18n';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
-import { useDebounce } from '@n8n/composables/useDebounce';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import { useMcp } from '@n8n/frontend-module-mcp';
 import RedactionMembersModal from '@/features/workflows/components/WorkflowSettings/RedactionMembersModal.vue';
@@ -76,6 +75,7 @@ import * as securitySettingsApi from '@n8n/rest-api-client/api/security-settings
 import type { RedactionFloor } from '@n8n/api-types';
 import { hasPermission } from '@/app/utils/rbac/permissions';
 import WorkflowCustomTelemetryTags from '@/features/workflows/components/WorkflowSettings/WorkflowCustomTelemetryTags.vue';
+import { useRemoteSearch } from '@n8n/composables/useRemoteSearch';
 import {
 	confirmEngineV2Switch,
 	findEngineV2Issues,
@@ -154,7 +154,6 @@ const executionLogicAllOptions = ref<Array<{ key: string; value: string; descrip
 ]);
 const timezones = ref<ComboboxOptionBase[]>([]);
 const workflowSettings = ref<IWorkflowSettings>({} as IWorkflowSettings);
-const workflows = ref<IWorkflowShortResponse[]>([]);
 const credentialResolverSelectRef = ref<InstanceType<typeof N8nSelect> | null>(null);
 const originalBinaryMode = ref<undefined | WorkflowSettingsBinaryMode>(undefined);
 
@@ -818,29 +817,75 @@ const loadTimezones = async () => {
 	}
 };
 
-const loadWorkflows = async (searchTerm?: string) => {
-	const workflowsData = (await workflowsListStore.searchWorkflows({
-		query: searchTerm,
+type ErrorWorkflowChoice = {
+	id: string;
+	name: string;
+	active?: boolean;
+};
+
+async function fetchErrorWorkflows(query: string): Promise<ErrorWorkflowChoice[]> {
+	const matches = await workflowsListStore.searchWorkflows({
+		query: query || undefined,
 		isArchived: false,
 		triggerNodeTypes: ['n8n-nodes-base.errorTrigger'],
-	})) as IWorkflowShortResponse[];
-	workflowsData.sort((a, b) => {
-		if (a.name.toLowerCase() < b.name.toLowerCase()) {
-			return -1;
-		}
-		if (a.name.toLowerCase() > b.name.toLowerCase()) {
-			return 1;
-		}
-		return 0;
 	});
+	const choices: ErrorWorkflowChoice[] = matches.map((workflow) => ({
+		id: workflow.id,
+		name: workflow.name,
+		active: workflow.active,
+	}));
+	choices.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+	return choices;
+}
 
-	workflowsData.unshift({
-		id: 'DEFAULT',
-		name: i18n.baseText('workflowSettings.noWorkflow'),
-	} as IWorkflowShortResponse);
+function showErrorWorkflowsLoadError(error: unknown) {
+	toast.showError(error, i18n.baseText('workflowSettings.errorWorkflow.loadError.title'), {
+		message: i18n.baseText('workflowSettings.errorWorkflow.loadError.message'),
+	});
+}
 
-	workflows.value = workflowsData;
-};
+const {
+	results: errorWorkflows,
+	loading: errorWorkflowsLoading,
+	load: loadErrorWorkflows,
+	search: searchErrorWorkflows,
+} = useRemoteSearch<ErrorWorkflowChoice>({
+	fetch: fetchErrorWorkflows,
+	onError: showErrorWorkflowsLoadError,
+});
+
+// The combobox also emits the text that it writes itself (the selected label, or the raw id),
+// and it shows the raw id when the selected item leaves `items`.
+const selectedErrorWorkflow = ref<ErrorWorkflowChoice>();
+let requestedErrorWorkflowQuery = '';
+
+watch([errorWorkflows, () => workflowSettings.value.errorWorkflow], ([workflows, id]) => {
+	selectedErrorWorkflow.value =
+		workflows.find((workflow) => workflow.id === id) ??
+		(selectedErrorWorkflow.value?.id === id ? selectedErrorWorkflow.value : undefined);
+});
+
+const errorWorkflowItems = computed(() => {
+	const selected = selectedErrorWorkflow.value;
+	const workflows =
+		selected && !errorWorkflows.value.some((workflow) => workflow.id === selected.id)
+			? [...errorWorkflows.value, selected]
+			: errorWorkflows.value;
+	return workflows.map((workflow) => ({
+		value: workflow.id,
+		label: workflow.name ?? '',
+		disabled: workflow.active === false,
+	}));
+});
+
+function onErrorWorkflowSearchTerm(term: string) {
+	const selectedId = workflowSettings.value.errorWorkflow;
+	const selectedName = errorWorkflowItems.value.find((item) => item.value === selectedId)?.label;
+	const query = term === selectedId || term === selectedName ? '' : term;
+	if (query === requestedErrorWorkflowQuery) return;
+	requestedErrorWorkflowQuery = query;
+	searchErrorWorkflows(query);
+}
 
 const handleCreateNewResolver = async () => {
 	// Close the dropdown first
@@ -870,9 +915,6 @@ const handleEditResolver = async () => {
 		},
 	});
 };
-
-const { debounce } = useDebounce();
-const debouncedLoadWorkflows = debounce(loadWorkflows, { debounceTime: 300, trailing: true });
 
 const convertToHMS = (num: number): ITimeoutHMS => {
 	if (num > 0) {
@@ -973,6 +1015,12 @@ const saveSettings = async (): Promise<boolean> => {
 	}
 	delete data.settings.maxExecutionTimeout;
 
+	// No selection means no error workflow. The field stays empty so the placeholder shows,
+	// and the save sends the marker the backend already accepts.
+	if (!data.settings.errorWorkflow) {
+		data.settings.errorWorkflow = 'DEFAULT';
+	}
+
 	// `credentialResolverId` is `undefined` in-memory when the n8n system resolver is
 	// selected. The backend merges settings for partial updates, so an absent key keeps
 	// the previously-saved id. Send an explicit empty string so the merge clears it
@@ -1020,7 +1068,7 @@ const saveSettings = async (): Promise<boolean> => {
 		workflow_id: workflowDocumentStore.value.workflowId,
 		// null and undefined values are removed from the object, but we need the keys to be there
 		time_saved: workflowSettings.value.timeSavedPerExecution ?? '',
-		error_workflow: workflowSettings.value.errorWorkflow ?? '',
+		error_workflow: data.settings.errorWorkflow ?? '',
 	});
 
 	if (isMCPEnabled.value && workflowSettings.value.availableInMCP) {
@@ -1116,7 +1164,7 @@ onMounted(async () => {
 	try {
 		const promises: Array<Promise<unknown>> = [
 			workflowsListStore.fetchWorkflow(workflowId.value),
-			loadWorkflows(),
+			loadErrorWorkflows(),
 			loadSaveDataErrorExecutionOptions(),
 			loadSaveDataSuccessExecutionOptions(),
 			loadSaveExecutionProgressOptions(),
@@ -1147,8 +1195,9 @@ onMounted(async () => {
 	if (workflowSettingsData.timeSavedMode === undefined) {
 		workflowSettingsData.timeSavedMode = 'fixed';
 	}
-	if (workflowSettingsData.errorWorkflow === undefined) {
-		workflowSettingsData.errorWorkflow = 'DEFAULT';
+	// Leave the field empty so its placeholder shows.
+	if (!workflowSettingsData.errorWorkflow || workflowSettingsData.errorWorkflow === 'DEFAULT') {
+		workflowSettingsData.errorWorkflow = undefined;
 	}
 	if (workflowSettingsData.timezone === undefined) {
 		workflowSettingsData.timezone = 'DEFAULT';
@@ -1250,7 +1299,6 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
-	debouncedLoadWorkflows.cancel?.();
 	unregisterCustomAction('openSavedTimeNodeCreator');
 });
 </script>
@@ -1354,36 +1402,35 @@ onBeforeUnmount(() => {
 							</N8nTooltip>
 						</ElCol>
 						<ElCol :span="14" class="ignore-key-press-canvas">
-							<N8nSelect
+							<N8nCombobox2
 								v-model="workflowSettings.errorWorkflow"
+								size="medium"
+								clearable
+								:items="errorWorkflowItems"
+								:loading="errorWorkflowsLoading"
 								:placeholder="i18n.baseText('workflowSettings.errorWorkflow.placeholder')"
-								filterable
-								remote
-								:remote-method="debouncedLoadWorkflows"
-								remote-show-suffix
+								ignore-filter
 								:disabled="readOnlyEnv || !workflowPermissions.update"
-								:limit-popper-width="true"
 								data-test-id="workflow-settings-error-workflow"
+								@update:search-term="onErrorWorkflowSearchTerm"
 							>
-								<N8nOption
-									v-for="item in workflows"
-									:key="item.id"
-									:label="item.name"
-									:value="item.id"
-									:disabled="item.active === false"
-								>
-									<div :class="$style.optionContent">
-										<span>{{ item.name }}</span>
-										<N8nTooltip
-											v-if="item.active === false"
-											:content="i18n.baseText('resourceLocator.workflow.inactive.tooltip')"
-											placement="top"
-										>
-											<N8nIcon icon="triangle-alert" size="small" :class="$style.inactiveIcon" />
-										</N8nTooltip>
-									</div>
-								</N8nOption>
-							</N8nSelect>
+								<template #item-trailing="{ item, ui }">
+									<N8nTooltip
+										v-if="item.disabled"
+										as-child
+										:content="i18n.baseText('resourceLocator.workflow.inactive.tooltip')"
+										placement="top"
+									>
+										<N8nIcon
+											v-bind="ui"
+											icon="triangle-alert"
+											size="small"
+											:class="$style.inactiveIcon"
+											data-test-id="error-workflow-disabled"
+										/>
+									</N8nTooltip>
+								</template>
+							</N8nCombobox2>
 						</ElCol>
 					</ElRow>
 					<ElRow v-if="isCredentialResolverEnabled" data-test-id="credential-resolver">
@@ -2375,21 +2422,8 @@ onBeforeUnmount(() => {
 	}
 }
 
-.optionContent {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	width: 100%;
-}
-
-.c {
+.inactiveIcon {
 	color: var(--color--warning);
-	opacity: 0;
-	transition: opacity 0.2s ease;
-
-	:global(.el-select-dropdown__item):hover & {
-		opacity: 1;
-	}
 }
 
 .credential-resolver-container {

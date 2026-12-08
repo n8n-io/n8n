@@ -34,8 +34,23 @@ registered, the fold does not claim rows.
 - The park is in the fold transaction. If the transaction is lost, or the park fails, nothing
   is parked and the rows stay in the ledger.
 
-Parked rows stay in the table until a replay gives them to the step again. Do not delete them
-by hand: no step has counted them.
+Parked rows stay in `execution_ledger_parked` until a replay gives them to the step again
+or the daily pruning task removes expired rows. Do not delete rows by hand: the failed step
+has not counted them.
+
+## Pruning parked rows
+
+The `execution-ledger-parked-pruning` system task runs once a day on the cluster (and on
+leader takeover) in batches of 1,000 rows:
+
+- Deletes rows whose `occurredAt` is before the start of the UTC day
+  `N8N_EXECUTION_LEDGER_PARKED_RETENTION_DAYS` ago (default 430 days). Note that
+  `workflow_statistics` holds cumulative counters with no age filter, so pruning expired
+  `workflow_statistics` or `_unreadable` rows permanently leaves those cumulative counters
+  low.
+- Logs a `warn` message with the deleted count and cutoff for every step that had rows
+  deleted. Pruning is never silent.
+- Logs a `warn` message for every parked step that is not registered.
 
 ## Writing a fold step
 

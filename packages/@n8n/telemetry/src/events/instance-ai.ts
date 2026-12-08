@@ -542,6 +542,16 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 			decision: z.enum(['approve', 'ask']).describe('approve ran the action without a card'),
 			decided_by: z.enum(instanceAiAutoApprovalDeciderSchema.options),
 			judge_failed: z.boolean().describe('The judge model failed or timed out, so the card showed'),
+			judge_failure_reason: z
+				.enum(['timeout', 'stopped', 'invalid_output', 'http_error', 'network_error', 'unknown'])
+				.optional()
+				.describe(
+					'Why the judge failed. timeout: the review deadline ended the call. stopped: the run stopped during the review. invalid_output: the model answered without a valid verdict. http_error: the provider answered with an error status (see judge_http_status). network_error: the provider did not answer. Absent when the judge did not fail',
+				),
+			judge_http_status: z
+				.number()
+				.optional()
+				.describe('The HTTP status of the provider answer when judge_failure_reason is http_error'),
 			judge_duration_ms: z.number().optional().describe('The judge model call alone'),
 			review_duration_ms: z
 				.number()

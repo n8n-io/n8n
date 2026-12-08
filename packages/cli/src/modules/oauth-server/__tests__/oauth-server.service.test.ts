@@ -2050,7 +2050,7 @@ describe('OAuthServerService', () => {
 			const result = await service.getAllClients(manager, {});
 
 			expect(result.clients).toEqual([
-				{ id: 'client-123', name: 'Test Client', grantedAt: 1000, scopes: [] },
+				{ id: 'client-123', name: 'Test Client', grantedAt: 1000, scopes: [], lastUsedAt: null },
 			]);
 		});
 	});

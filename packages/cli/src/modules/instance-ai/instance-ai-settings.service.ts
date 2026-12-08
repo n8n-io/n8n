@@ -16,6 +16,7 @@ import type {
 	InstanceAiAdminSettingsResponse,
 	InstanceAiAdminSettingsUpdateRequest,
 	InstanceAiConnectionUpdate,
+	InstanceAiModelApiFormat,
 	InstanceAiProviderConnection,
 	InstanceAiPermissions,
 	McpToolPermissions,
@@ -31,7 +32,9 @@ import type { CredentialsEntity, ICredentialsDb, OperationContext, User } from '
 import { Container, Service } from '@n8n/di';
 import {
 	hasCustomModelDefaults,
+	parseModelHeadersJson,
 	resolveCustomModelExperimentDefaultsFromEnv,
+	type EndpointModelConfig,
 	type GoogleVertexModelConfig,
 	type ModelConfig,
 	type VertexAnthropicModelConfig,
@@ -67,6 +70,10 @@ import {
 export { INSTANCE_AI_DAYTONA_CREDENTIAL_POLICY, INSTANCE_AI_N8N_SANDBOX_CREDENTIAL_POLICY };
 
 import { InstanceAiCloudBrowserService } from './browser/instance-ai-cloud-browser.service';
+import {
+	CustomModelEndpointConnection,
+	readCustomModelEndpoint,
+} from './custom-model-endpoint-connection';
 import {
 	type SavedLoginPolicy,
 	toSavedLoginSite,
@@ -143,11 +150,12 @@ const URL_FIELD_MAP: Record<string, string> = {
 	openAiApi: 'url',
 	anthropicApi: 'url',
 	googlePalmApi: 'host',
+	customModelEndpointApi: 'url',
 };
 
 function requireConnectionValue(
 	type: string,
-	data: ICredentialDataDecryptedObject,
+	data: Record<string, unknown>,
 	field: string,
 ): string {
 	const value = data[field];
@@ -159,7 +167,7 @@ function requireConnectionValue(
 	return value.trim();
 }
 
-function requireHttpUrl(type: string, data: ICredentialDataDecryptedObject, field: string): void {
+function requireHttpUrl(type: string, data: Record<string, unknown>, field: string): void {
 	const value = requireConnectionValue(type, data, field);
 	try {
 		const url = new URL(value);
@@ -177,6 +185,16 @@ function validateModelCredential({
 	type: string;
 	data: Record<string, unknown>;
 }): void {
+	// This type signs in with more than a key, so the URL is the one field that every login needs
+	if (type === 'customModelEndpointApi') {
+		requireHttpUrl(type, data, 'url');
+		try {
+			readCustomModelEndpoint(data);
+		} catch (error) {
+			throw new UnprocessableRequestError(ensureError(error).message);
+		}
+		return;
+	}
 	const apiKey = data.apiKey;
 	if (typeof apiKey === 'string' && apiKey.trim().length > 0) return;
 	const urlField = URL_FIELD_MAP[type];
@@ -275,6 +293,7 @@ interface PersistedAdminSettings {
 	sandboxEnabled?: boolean;
 	sandboxProvider?: string;
 	modelName?: string | null;
+	modelApiFormat?: InstanceAiModelApiFormat;
 	searchDisabled?: boolean;
 	n8nSandboxServiceUrl?: string | null;
 	browserUseEnabled?: boolean;
@@ -336,6 +355,8 @@ export class InstanceAiSettingsService {
 
 	private adminModelName: string | null = null;
 
+	private adminModelApiFormat: InstanceAiModelApiFormat = 'auto';
+
 	private searchDisabled = false;
 
 	/** Off until an admin turns saved logins on. */
@@ -349,6 +370,8 @@ export class InstanceAiSettingsService {
 	private readonly environmentN8nSandboxServiceUrl: string;
 
 	private warnedInvalidVertexServiceAccount = false;
+
+	private warnedInvalidModelHeaders = false;
 
 	constructor(
 		globalConfig: GlobalConfig,
@@ -364,6 +387,7 @@ export class InstanceAiSettingsService {
 		private readonly threadRepository: InstanceAiThreadRepository,
 		private readonly cloudBrowserService: InstanceAiCloudBrowserService,
 		private readonly credentialsOverwrites: CredentialsOverwrites,
+		private readonly customModelEndpointConnection: CustomModelEndpointConnection,
 	) {
 		this.config = globalConfig.instanceAi;
 		this.deploymentConfig = globalConfig.deployment;
@@ -518,6 +542,7 @@ export class InstanceAiSettingsService {
 					? null
 					: credentialSelection.modelCredentialId,
 			modelName: isManaged || this.hasEnvironmentModelName() ? null : credentialSelection.modelName,
+			modelApiFormat: this.adminModelApiFormat,
 			modelEnvConfigured: modelConnectionEnvConfigured,
 			sandboxEnvConfigured,
 			searchEnvConfigured,
@@ -531,6 +556,7 @@ export class InstanceAiSettingsService {
 					apiKey: Boolean(c.modelApiKey.trim() || providerModelApiKeyConfigured),
 					baseUrl: Boolean(c.modelUrl.trim()),
 					model: this.hasEnvironmentModelName(),
+					apiFormat: this.environmentModelApiFormat !== undefined,
 				},
 				sandbox: {
 					provider: Boolean(readEnvValue('N8N_INSTANCE_AI_SANDBOX_PROVIDER')?.trim()),
@@ -577,6 +603,7 @@ export class InstanceAiSettingsService {
 				update,
 				[
 					'modelName',
+					'modelApiFormat',
 					'sandboxProvider',
 					'sandboxEnabled',
 					'n8nSandboxServiceUrl',
@@ -592,7 +619,7 @@ export class InstanceAiSettingsService {
 			);
 			this.rejectManagedFields(
 				update,
-				['modelName', 'sandboxEnabled', 'n8nSandboxServiceUrl', 'searchDisabled'],
+				['modelName', 'modelApiFormat', 'sandboxEnabled', 'n8nSandboxServiceUrl', 'searchDisabled'],
 				this.deploymentLabel(),
 			);
 			if (update.daytonaCredentialId !== null) {
@@ -637,10 +664,15 @@ export class InstanceAiSettingsService {
 		}
 		this.rejectConnectionConflicts(update);
 
+		// The service URL is a part of the n8n Sandbox connection
+		const changesSandboxServiceUrl =
+			update.n8nSandboxServiceUrl !== undefined &&
+			update.n8nSandboxServiceUrl !== this.adminN8nSandboxServiceUrl;
 		if (
 			modelConnection !== undefined ||
 			sandboxConnection !== undefined ||
-			searchConnection !== undefined
+			searchConnection !== undefined ||
+			changesSandboxServiceUrl
 		) {
 			if (!user || !hasGlobalScope(user, 'credential:manageInstance')) {
 				throw new ForbiddenError('You do not have permission to manage provider connections');
@@ -1498,6 +1530,7 @@ export class InstanceAiSettingsService {
 	buildModelConfigForConnection(
 		connection: InstanceAiConnectionUpdate,
 		modelName: string,
+		apiFormat?: InstanceAiModelApiFormat,
 	): ModelConfig {
 		if (!INSTANCE_AI_MODEL_CREDENTIAL_POLICY.credentialTypes.includes(connection.type)) {
 			throw new UnprocessableRequestError(
@@ -1505,11 +1538,26 @@ export class InstanceAiSettingsService {
 			);
 		}
 		validateModelCredential({ type: connection.type, data: connection.data });
-		const config = this.buildModelConfig(connection.type, connection.data, modelName);
+		const config = this.buildModelConfig(connection.type, connection.data, modelName, apiFormat);
 		if (!config) {
 			throw new UnprocessableRequestError('The model connection is incomplete');
 		}
 		return config;
+	}
+
+	/** The model config of an instance credential, for the check that runs before it is assigned. */
+	async buildModelConfigForCredential(
+		user: User,
+		credentialId: string,
+		modelName: string,
+		apiFormat?: InstanceAiModelApiFormat,
+	): Promise<ModelConfig> {
+		const { type, data } = await this.instanceCredentialBroker.resolveAvailableForUse(
+			INSTANCE_AI_MODEL_CREDENTIAL_POLICY,
+			credentialId,
+			user,
+		);
+		return this.buildModelConfigForConnection({ type, data }, modelName, apiFormat);
 	}
 
 	/** `modelName` replaces the saved admin model name. Without a saved name, no admin config applies. */
@@ -1535,6 +1583,7 @@ export class InstanceAiSettingsService {
 				resolved.type,
 				resolved.data,
 				modelName ?? persisted.modelName,
+				persisted.modelApiFormat,
 			);
 			if (!config) {
 				this.warnCredentialFallback(
@@ -1559,19 +1608,30 @@ export class InstanceAiSettingsService {
 		credentialType: string,
 		data: Record<string, unknown>,
 		modelName: string,
+		savedApiFormat?: InstanceAiModelApiFormat,
 	): ModelConfig | null {
 		const credentialProvider = CREDENTIAL_TO_MODEL_PROVIDER[credentialType];
 		if (!credentialProvider) {
 			return null;
 		}
 
-		const apiKey = typeof data.apiKey === 'string' ? data.apiKey : '';
 		const urlField = URL_FIELD_MAP[credentialType];
 		const rawUrl = urlField ? data[urlField] : undefined;
 		const baseUrl = typeof rawUrl === 'string' ? rawUrl : '';
 		const provider =
 			this.customProviderFor(credentialType, baseUrl, modelName) ?? credentialProvider;
 		const id: `${string}/${string}` = `${provider}/${modelName}`;
+		if (credentialType === 'customModelEndpointApi') {
+			if (!baseUrl) return null;
+			return {
+				kind: 'endpoint',
+				id,
+				...this.customModelEndpointConnection.fromCredential(data),
+				...this.customModelOptionsFor(id),
+				...this.pinnedApiStyleFor(id, baseUrl, savedApiFormat),
+			};
+		}
+		const apiKey = typeof data.apiKey === 'string' ? data.apiKey : '';
 		if (!baseUrl && !apiKey) return null;
 		const headers = modelCredentialHeaders(credentialType, data);
 		return {
@@ -1581,6 +1641,7 @@ export class InstanceAiSettingsService {
 			...(apiKey ? { apiKey } : {}),
 			...(headers ? { headers } : {}),
 			...this.customModelOptionsFor(id),
+			...this.pinnedApiStyleFor(id, baseUrl, savedApiFormat),
 		};
 	}
 
@@ -1598,9 +1659,35 @@ export class InstanceAiSettingsService {
 		baseUrl: string,
 		modelName: string,
 	): 'custom' | undefined {
-		if (credentialType !== 'openAiApi' || !baseUrl || !isOpenAiCustomEndpoint(baseUrl))
+		if (
+			CREDENTIAL_TO_MODEL_PROVIDER[credentialType] !== 'openai' ||
+			!baseUrl ||
+			!isOpenAiCustomEndpoint(baseUrl)
+		)
 			return undefined;
 		return hasCustomModelDefaults(modelName) ? 'custom' : undefined;
+	}
+
+	/** The API format from the environment. `undefined` leaves the choice to Settings. */
+	private get environmentModelApiFormat(): 'responses' | 'chat' | undefined {
+		const format = this.config.modelApiFormat;
+		return format === 'responses' || format === 'chat' ? format : undefined;
+	}
+
+	/**
+	 * The API format that an admin pinned, in the environment or else in Settings.
+	 * It replaces only the automatic choice, which only an `openai/` model on a
+	 * custom URL has.
+	 */
+	private pinnedApiStyleFor(
+		id: string,
+		url: string,
+		savedFormat?: InstanceAiModelApiFormat,
+	): Pick<EndpointModelConfig, 'apiStyle' | 'statelessResponses'> {
+		if (!id.startsWith('openai/') || !url || !isOpenAiCustomEndpoint(url)) return {};
+		const format = this.environmentModelApiFormat ?? savedFormat;
+		if (format === 'responses') return { apiStyle: format, statelessResponses: true };
+		return format === 'chat' ? { apiStyle: format } : {};
 	}
 
 	/**
@@ -1641,6 +1728,7 @@ export class InstanceAiSettingsService {
 			managedFields.push('modelCredentialId', 'modelConnection');
 		}
 		if (this.hasEnvironmentModelName()) managedFields.push('modelName');
+		if (this.environmentModelApiFormat) managedFields.push('modelApiFormat');
 		if (this.hasEnvironmentSandboxConnection()) {
 			managedFields.push(
 				'sandboxProvider',
@@ -1796,27 +1884,37 @@ export class InstanceAiSettingsService {
 		const vertexConfig = this.vertexModelConfig(id);
 		if (vertexConfig) return vertexConfig;
 
-		if (modelUrl) {
+		const headers = this.environmentModelHeaders();
+		if (modelUrl || modelApiKey || headers) {
 			return {
 				kind: 'endpoint',
 				id,
 				url: modelUrl,
 				...(modelApiKey ? { apiKey: modelApiKey } : {}),
-				...customOptions,
-			};
-		}
-
-		if (modelApiKey) {
-			return {
-				kind: 'endpoint',
-				id,
-				url: '',
-				apiKey: modelApiKey,
+				...(headers ? { headers } : {}),
+				...this.pinnedApiStyleFor(id, modelUrl),
 				...customOptions,
 			};
 		}
 
 		return model;
+	}
+
+	private environmentModelHeaders(): Record<string, string> | undefined {
+		const raw = this.config.modelHeaders;
+		const invalidNames: string[] = [];
+		const headers = parseModelHeadersJson(raw, (name) => invalidNames.push(name));
+		const unusable = raw.trim() && (!headers || invalidNames.length > 0);
+		if (unusable && !this.warnedInvalidModelHeaders) {
+			this.warnedInvalidModelHeaders = true;
+			const ignored = invalidNames.length > 0 ? `the entries ${invalidNames.join(', ')}` : 'it';
+			Container.get(Logger)
+				.scoped('instance-ai')
+				.warn(
+					`N8N_INSTANCE_AI_MODEL_HEADERS is not a JSON object of valid HTTP headers; ignoring ${ignored}`,
+				);
+		}
+		return headers;
 	}
 
 	private hasVertexEnvironmentConnection(provider: string): boolean {
@@ -1940,6 +2038,7 @@ export class InstanceAiSettingsService {
 				: normalizeSandboxProvider(persisted.sandboxProvider);
 		c.sandboxProvider = this.sandboxProviderOverride ?? this.environmentSandboxProvider;
 		if (persisted.modelName !== undefined) this.adminModelName = persisted.modelName;
+		if (persisted.modelApiFormat !== undefined) this.adminModelApiFormat = persisted.modelApiFormat;
 		if (persisted.searchDisabled !== undefined)
 			this.searchDisabled =
 				this.isDirectSelfManaged() && this.hasEnvironmentSearchConnection()
