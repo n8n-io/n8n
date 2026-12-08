@@ -1,4 +1,4 @@
-import { DEFAULT_INSTANCE_AI_PERMISSIONS } from '@n8n/api-types';
+import { ALLOWED_DOMAINS, DEFAULT_INSTANCE_AI_PERMISSIONS } from '@n8n/api-types';
 import type { InstanceAiPermissions } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import type { OutboundHttp } from '@n8n/backend-network';
@@ -130,6 +130,8 @@ describe('InstanceAiSettingsService', () => {
 			cloudBrowserEnabled: true,
 			utilityModel: '',
 			approvalJudgeModel: '',
+			defaultTrustedDomainsEnabled: true,
+			trustedDomains: [],
 		});
 		globalConfig.deployment.type = 'default';
 		license.isEnterprisePlan.mockReturnValue(false);
@@ -3475,6 +3477,41 @@ describe('InstanceAiSettingsService', () => {
 			expect(instanceCredentialBroker.listForUse).toHaveBeenCalledWith(
 				INSTANCE_AI_N8N_SANDBOX_CREDENTIAL_POLICY,
 			);
+		});
+	});
+
+	describe('getTrustedDomains', () => {
+		const setTrustedDomainsConfig = (
+			defaultTrustedDomainsEnabled: boolean,
+			trustedDomains: string[],
+		) => {
+			Object.assign(globalConfig.instanceAi, { defaultTrustedDomainsEnabled, trustedDomains });
+			service = createService();
+		};
+
+		it('returns the built-in list by default', () => {
+			expect(service.getTrustedDomains()).toEqual(ALLOWED_DOMAINS);
+		});
+
+		it('adds the configured domains to the built-in list', () => {
+			setTrustedDomainsConfig(true, ['wiki.example.com']);
+
+			const domains = service.getTrustedDomains();
+
+			expect(domains.has('wiki.example.com')).toBe(true);
+			expect(domains.size).toBe(ALLOWED_DOMAINS.size + 1);
+		});
+
+		it('uses only the configured domains when the built-in list is off', () => {
+			setTrustedDomainsConfig(false, [' *.Example.com ', 'https://docs.acme.io/guide']);
+
+			expect(service.getTrustedDomains()).toEqual(new Set(['example.com', 'docs.acme.io']));
+		});
+
+		it('trusts no domain when the built-in list is off and no domains are configured', () => {
+			setTrustedDomainsConfig(false, []);
+
+			expect(service.getTrustedDomains().size).toBe(0);
 		});
 	});
 

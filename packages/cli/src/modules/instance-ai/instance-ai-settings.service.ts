@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 
 import {
+	buildTrustedDomains,
 	DEFAULT_INSTANCE_AI_PERMISSIONS,
 	deriveInstanceAiSetupState,
 	INSTANCE_AI_MODEL_CREDENTIAL_TYPES,
@@ -374,6 +375,8 @@ export class InstanceAiSettingsService {
 	private warnedInvalidVertexServiceAccount = false;
 
 	private warnedInvalidModelHeaders = false;
+
+	private trustedDomains?: ReadonlySet<string>;
 
 	constructor(
 		globalConfig: GlobalConfig,
@@ -1417,6 +1420,18 @@ export class InstanceAiSettingsService {
 		const mode = this.cloudBrowserSavedLoginsMode;
 		// "Listed sites only" with no sites allows no site.
 		return mode !== 'off' && !(mode === 'only' && this.cloudBrowserSavedLoginSites.length === 0);
+	}
+
+	/**
+	 * Domains that web fetch and the browser open without approval, subdomains included.
+	 * Built from the env config once, because it can't change at runtime.
+	 */
+	getTrustedDomains(): ReadonlySet<string> {
+		this.trustedDomains ??= buildTrustedDomains({
+			includeDefaults: this.config.defaultTrustedDomainsEnabled,
+			customDomains: this.config.trustedDomains,
+		});
+		return this.trustedDomains;
 	}
 
 	/** The admin's current rules for saved cloud browser logins. */

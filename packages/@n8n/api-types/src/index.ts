@@ -1108,7 +1108,12 @@ export {
 	type GenerateInsightsPayload,
 } from './schemas/eval-insights.schema';
 
-export { ALLOWED_DOMAINS, isAllowedDomain } from './utils/allowed-domains';
+export {
+	ALLOWED_DOMAINS,
+	buildTrustedDomains,
+	isAllowedDomain,
+	normalizeTrustedDomain,
+} from './utils/allowed-domains';
 
 export type { PublishTimelineEvent } from './schemas/workflow-publish-timeline.schema';
 export {

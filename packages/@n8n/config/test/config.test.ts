@@ -407,6 +407,8 @@ describe('GlobalConfig', () => {
 			builderSandboxTtlMs: 900_000,
 			braveSearchApiKey: '',
 			searxngUrl: '',
+			defaultTrustedDomainsEnabled: true,
+			trustedDomains: [],
 			threadTtlDays: 30,
 			usageMaxAgeDays: 365,
 			pruneInterval: 3_600_000,

@@ -220,12 +220,49 @@ export const ALLOWED_DOMAINS: ReadonlySet<string> = new Set([
  * Matches the exact domain or any subdomain of it
  * (e.g. `docs.redis.io` matches the `redis.io` entry).
  */
-export function isAllowedDomain(host: string): boolean {
-	if (ALLOWED_DOMAINS.has(host)) return true;
+export function isAllowedDomain(
+	host: string,
+	domains: ReadonlySet<string> = ALLOWED_DOMAINS,
+): boolean {
+	if (domains.has(host)) return true;
 
-	for (const domain of ALLOWED_DOMAINS) {
+	for (const domain of domains) {
 		if (host.endsWith(`.${domain}`)) return true;
 	}
 
 	return false;
+}
+
+/**
+ * Turn an admin-entered domain into the bare hostname that `isAllowedDomain()` matches.
+ * Accepts `example.com`, `*.example.com`, `.example.com` and pasted URLs such as
+ * `https://example.com/docs`. Returns `undefined` for an entry that is not a hostname.
+ */
+export function normalizeTrustedDomain(entry: string): string | undefined {
+	const trimmed = entry.trim().replace(/^\*?\./, '');
+	if (!trimmed) return undefined;
+
+	try {
+		const url = new URL(trimmed.includes('://') ? trimmed : `http://${trimmed}`);
+		const host = url.hostname.replace(/\.$/, '');
+		return host || undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * Build the set of trusted domains from the built-in list and the admin's own entries.
+ * Without the built-in list and without entries, the set is empty, so no domain is trusted.
+ */
+export function buildTrustedDomains(options: {
+	includeDefaults: boolean;
+	customDomains: readonly string[];
+}): ReadonlySet<string> {
+	const domains = new Set<string>(options.includeDefaults ? ALLOWED_DOMAINS : []);
+	for (const entry of options.customDomains) {
+		const host = normalizeTrustedDomain(entry);
+		if (host) domains.add(host);
+	}
+	return domains;
 }
