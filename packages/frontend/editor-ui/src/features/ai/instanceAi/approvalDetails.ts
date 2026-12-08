@@ -114,6 +114,10 @@ export function formatApprovalDetails(details: InstanceAiApprovalDetails): strin
 					interpolate: { filter: filterText(details.filter) },
 				},
 			);
+		case 'archive-agent':
+			return t('instanceAi.approval.archiveAgent', {
+				interpolate: { name: details.name, id: details.id },
+			});
 		case 'archive-workflow':
 			return t('instanceAi.approval.archiveWorkflow', {
 				interpolate: { name: details.name, id: details.id },
@@ -160,16 +164,29 @@ export function formatApprovalDetails(details: InstanceAiApprovalDetails): strin
 				},
 			});
 		}
-		case 'run-workflow':
-			return (
+		case 'run-workflow': {
+			const lines = [
 				details.summary?.replace(/\s+/g, ' ').trim() ||
-				t(
-					details.trigger
-						? 'instanceAi.approval.runFromTrigger'
-						: 'instanceAi.approval.runWorkflow',
-					{ interpolate: { trigger: details.trigger ?? '' } },
-				)
-			);
+					t(
+						details.trigger
+							? 'instanceAi.approval.runFromTrigger'
+							: 'instanceAi.approval.runWorkflow',
+						{ interpolate: { trigger: details.trigger ?? '' } },
+					),
+			];
+			if (details.files?.length) {
+				const names = [...details.files];
+				if (details.moreFiles)
+					names.push(
+						t('instanceAi.approval.moreFiles', {
+							adjustToNumber: details.moreFiles,
+							interpolate: { count: details.moreFiles },
+						}),
+					);
+				lines.push(t('instanceAi.approval.inputFiles', { interpolate: { files: join(names) } }));
+			}
+			return lines.join('\n\n');
+		}
 		case 'publish-workflow': {
 			const lines = [
 				details.summary?.replace(/\s+/g, ' ').trim() ||
@@ -233,7 +250,73 @@ export function formatApprovalDetails(details: InstanceAiApprovalDetails): strin
 		}
 		case 'data-table-changes':
 			return formatDataTableChanges(details.changes, t, preview);
+		case 'publish-agent':
+			return formatPublishAgent(details, t);
 	}
+}
+
+type PublishAgentDetails = Extract<InstanceAiApprovalDetails, { action: 'publish-agent' }>;
+
+/**
+ * The go live confirmation: what goes live, then what might get sent for real.
+ */
+function formatPublishAgent(details: PublishAgentDetails, t: Translate): string {
+	const lines = [
+		...(details.changedSinceAsked ? [t('instanceAi.approval.publishAgent.changedSinceAsked')] : []),
+		t(
+			details.selectedVersion
+				? 'instanceAi.approval.publishAgent.version'
+				: 'instanceAi.approval.publishAgent.draft',
+		),
+	];
+	if (details.liveAvailability === 'changed')
+		lines.push(t('instanceAi.approval.publishAgent.replacesLive'));
+
+	if (details.sendTargets.length === 0) {
+		lines.push(t('agents.testRun.mode.confirm.noList'));
+		return lines.join('\n\n');
+	}
+	const targets = details.sendTargets.map((target) => {
+		switch (target.kind) {
+			case 'channel':
+				return t('instanceAi.approval.publishAgent.target.channel', {
+					interpolate: { name: target.name },
+				});
+			case 'task':
+				return t('instanceAi.approval.publishAgent.target.task', {
+					interpolate: { name: target.name },
+				});
+			case 'mcp-server':
+				return t('instanceAi.approval.publishAgent.target.mcpServer', {
+					interpolate: { name: target.name },
+				});
+			case 'tools':
+				return t('instanceAi.approval.publishAgent.target.tools', {
+					adjustToNumber: target.count,
+					interpolate: { count: target.count },
+				});
+		}
+	});
+	if (details.moreSendTargets) {
+		// The overflow counts channels, tasks and servers, so it goes before the tool count.
+		const toolsLast = details.sendTargets.at(-1)?.kind === 'tools';
+		targets.splice(
+			toolsLast ? targets.length - 1 : targets.length,
+			0,
+			t('instanceAi.approval.publishAgent.target.more', {
+				interpolate: { count: details.moreSendTargets },
+			}),
+		);
+	}
+	lines.push(
+		[
+			t('agents.testRun.mode.confirm.listLabel'),
+			...targets.map((target) =>
+				t('instanceAi.approval.publishAgent.listItem', { interpolate: { item: target } }),
+			),
+		].join('\n'),
+	);
+	return lines.join('\n\n');
 }
 
 type Translate = ReturnType<typeof useI18n>['baseText'];
@@ -390,6 +473,8 @@ function formatDataTableChangesTitle(changes: DataTableChanges): string {
 const approvalTitleKeys = new Map<string, BaseTextKey>(
 	(
 		[
+			'instanceAi.tools.archive_agent.imperative',
+			'instanceAi.tools.archive_agent.imperativeWithResource',
 			'instanceAi.tools.archive_workflow.imperative',
 			'instanceAi.tools.archive_workflow.imperativeWithResource',
 			'instanceAi.tools.unarchive_workflow.imperative',
@@ -434,6 +519,28 @@ const approvalTitleKeys = new Map<string, BaseTextKey>(
 			'instanceAi.tools.skills.delete.imperativeWithResource',
 			'instanceAi.tools.skills.import-from-source.imperative',
 			'instanceAi.tools.skills.import-from-source.imperativeWithResource',
+			'instanceAi.tools.custom-mcp-servers.create.imperative',
+			'instanceAi.tools.custom-mcp-servers.create.imperativeWithResource',
+			'instanceAi.tools.custom-mcp-servers.update.imperative',
+			'instanceAi.tools.custom-mcp-servers.update.imperativeWithResource',
+			'instanceAi.tools.custom-mcp-servers.delete.imperative',
+			'instanceAi.tools.custom-mcp-servers.delete.imperativeWithResource',
+			'instanceAi.tools.custom-mcp-servers.add-tools.imperative',
+			'instanceAi.tools.custom-mcp-servers.add-tools.imperativeWithResource',
+			'instanceAi.tools.custom-mcp-servers.add-agent-tool.imperative',
+			'instanceAi.tools.custom-mcp-servers.add-agent-tool.imperativeWithResource',
+			'instanceAi.tools.custom-mcp-servers.add-node-tool.imperative',
+			'instanceAi.tools.custom-mcp-servers.add-node-tool.imperativeWithResource',
+			'instanceAi.tools.custom-mcp-servers.update-node-tool.imperative',
+			'instanceAi.tools.custom-mcp-servers.update-node-tool.imperativeWithResource',
+			'instanceAi.tools.custom-mcp-servers.update-tool.imperative',
+			'instanceAi.tools.custom-mcp-servers.update-tool.imperativeWithResource',
+			'instanceAi.tools.custom-mcp-servers.generate.imperative',
+			'instanceAi.tools.custom-mcp-servers.generate.imperativeWithResource',
+			'instanceAi.tools.custom-mcp-servers.remove-tool.imperative',
+			'instanceAi.tools.custom-mcp-servers.remove-tool.imperativeWithResource',
+			'instanceAi.tools.custom-mcp-servers.add-skills.imperative',
+			'instanceAi.tools.custom-mcp-servers.add-skills.imperativeWithResource',
 			'instanceAi.tools.workspace.tag-workflow.imperative',
 			'instanceAi.tools.workspace.cleanup-test-executions.imperative',
 			'instanceAi.tools.workspace.create-folder.imperative',
@@ -464,6 +571,16 @@ export function formatApprovalTitle(params: {
 	const { args, resourceName, approvalDetails } = params;
 	if (approvalDetails?.action === 'data-table-changes') {
 		return formatDataTableChangesTitle(approvalDetails.changes);
+	}
+	if (approvalDetails?.action === 'publish-agent') {
+		return i18n.baseText(
+			`instanceAi.approval.publishAgent.title.${approvalDetails.liveAvailability}`,
+			{
+				interpolate: {
+					name: resourceName ?? i18n.baseText('instanceAi.approval.publishAgent.unnamed'),
+				},
+			},
+		);
 	}
 	const toolName = resolveBuilderToolName(params.toolName, args?.action);
 	// A former multi-action tool resolves to a single-action tool, which takes no action suffix.

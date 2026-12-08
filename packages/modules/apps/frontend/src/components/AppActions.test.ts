@@ -12,7 +12,7 @@ import AppActions from './AppActions.vue';
 vi.mock('../apps.api');
 
 const { confirm, showError } = vi.hoisted(() => ({ confirm: vi.fn(), showError: vi.fn() }));
-vi.mock('@n8n/design-system', async (importOriginal) => ({
+vi.mock('@n8n/design-system/legacy', async (importOriginal) => ({
 	...(await importOriginal()),
 	useMessage: () => ({ confirm }),
 }));
@@ -23,7 +23,6 @@ const app: AppResponse = {
 	projectId: 'project-1',
 	name: 'Expense tracker',
 	namespace: 'expenses',
-	visibility: 'project',
 	draftVersionId: null,
 	publishedVersionId: null,
 	publishedUrl: null,

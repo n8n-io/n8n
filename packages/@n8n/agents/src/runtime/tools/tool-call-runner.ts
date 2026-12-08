@@ -24,6 +24,7 @@ import { isCancellation } from '../../sdk/cancellation';
 import { isLlmMessage } from '../../sdk/message';
 import type { BuiltTool, ToolSuspendOptions } from '../../types';
 import { AgentEvent } from '../../types/runtime/event';
+import { GuardrailStopError } from '../guardrails/guardrail-stop-error';
 import type {
 	ProcessToolCallParams,
 	ToolCallExecutorDeps,
@@ -36,6 +37,7 @@ import { isZodSchema } from '../../utils/zod';
 import { GuardrailRunner } from '../guardrails/guardrail-runner';
 import { incrementToolCallCount } from '../loop/execution-counter';
 import { stringifyError } from '../loop/runtime-helpers';
+import { withMcpHttpStatus } from '../mcp/http-error';
 import type { AgentMessageList } from '../model/message-list';
 import type { AgentEventBus } from '../state/event-bus';
 import type { RuntimeTelemetry } from '../telemetry/runtime-telemetry';
@@ -157,7 +159,12 @@ export class ToolCallRunner {
 			incrementToolCallCount(params.executionCounter);
 		}
 
-		const validation = await this.validateToolInput(params, builtTool, !!target.dispatchedBy);
+		// A checkpointed input that a guardrail redacted was validated before
+		// the redaction: re-running validation would reject the mask, which is
+		// the guardrail working as configured, not a bad input.
+		const validation = params.inputRedacted
+			? { ok: true as const, input: params.input }
+			: await this.validateToolInput(params, builtTool, !!target.dispatchedBy);
 		if (!validation.ok) return validation.outcome;
 		const input = validation.input;
 
@@ -174,29 +181,40 @@ export class ToolCallRunner {
 		if (guardrails && guardCtx && !params.previouslySuspended) {
 			const stop = await guardrails.beforeTool(guardCtx);
 			if (stop) {
-				return await this.toolError(
-					params,
-					new Error(`Tool call stopped by guardrail: ${stop.code}`),
-				);
+				return await this.toolError(params, new GuardrailStopError('before', stop.code));
 			}
 		}
+		// A before-stage redact rewrote the input inside the context. The
+		// context wins whenever it exists, so a redaction to `null` or
+		// `undefined` is preserved instead of falling back to the original.
+		const effectiveInput = (guardCtx !== undefined ? guardCtx.input : input) as typeof input;
+		const inputRedacted =
+			params.inputRedacted === true || (guardCtx !== undefined && guardCtx.input !== input);
 
 		if (shouldEmitToolExecutionStart(builtTool, resumeData)) {
 			this.eventBus.emit({
 				type: AgentEvent.ToolExecutionStart,
 				toolCallId,
 				toolName,
-				args: input,
+				args: effectiveInput,
 			});
 		}
 
-		return await this.executeValidatedToolCall(params, builtTool, input, guardrails, guardCtx);
+		return await this.executeValidatedToolCall(
+			params,
+			builtTool,
+			effectiveInput,
+			inputRedacted,
+			guardrails,
+			guardCtx,
+		);
 	}
 
 	private async executeValidatedToolCall(
 		params: ProcessToolCallParams,
 		builtTool: BuiltTool,
 		input: JSONValue,
+		inputRedacted: boolean,
 		guardrails: GuardrailRunner | undefined,
 		guardCtx: ReturnType<GuardrailRunner['toolCallContext']> | undefined,
 	): Promise<ToolCallOutcome> {
@@ -233,11 +251,16 @@ export class ToolCallRunner {
 					'[Tool call canceled because the run stopped]',
 				);
 			}
+			// A guardrail refusal is runtime-authored text: it reaches the model
+			// plainly even for untrusted tools, matching the before-stage stop.
+			if (error instanceof GuardrailStopError) {
+				return await this.toolError(params, error);
+			}
 			return await this.toolError(params, error, builtTool);
 		}
 
 		if (isSuspendedToolResult(toolResult)) {
-			return await this.buildSuspendedOutcome(params, builtTool, toolResult);
+			return await this.buildSuspendedOutcome(params, builtTool, toolResult, input, inputRedacted);
 		}
 
 		return await this.buildSuccessOutcome(params, builtTool, input, toolResult);
@@ -298,6 +321,7 @@ export class ToolCallRunner {
 			abortSignal: params.abortSignal,
 			executionCounter: params.executionCounter,
 			approvalContext: params.approvalContext,
+			hostContext: params.hostContext,
 			suspendPayload: params.suspendPayload,
 			continuation: params.continuation,
 			resumeSchema: params.resumeSchema,
@@ -323,7 +347,9 @@ export class ToolCallRunner {
 			result: error,
 			isError: true,
 		});
-		const errorText = stringifyError(error);
+		const errorText = builtTool?.mcpTool
+			? await withMcpHttpStatus(error, stringifyError(error))
+			: stringifyError(error);
 		const guardedError = await guardToolErrorForModel(
 			builtTool?.outputTrust === 'untrusted'
 				? protectUntrustedToolError(errorText, builtTool)
@@ -449,6 +475,7 @@ export class ToolCallRunner {
 			resolvedTelemetry,
 			executionCounter,
 			approvalContext,
+			hostContext,
 			abortSignal,
 			suspendPayload,
 			continuation,
@@ -462,34 +489,41 @@ export class ToolCallRunner {
 			resolvedTelemetry,
 			async () =>
 				await raceWithAbort(async () => {
-					const result = await executeTool(
-						input,
-						builtTool,
-						resumeData,
-						resolvedTelemetry,
-						toolCallId,
-						{
+					const run = async () => {
+						// An interceptor can await before it calls `run`; the run may be aborted by then.
+						abortSignal?.throwIfAborted();
+						return await executeTool(input, builtTool, resumeData, resolvedTelemetry, toolCallId, {
 							runId,
 							persistence,
 							emitEvent: (event) => this.eventBus.emit(event),
 							abortSignal,
 							executionCounter,
 							approvalContext,
+							hostContext,
 							suspendPayload,
 							continuation,
 							resumeSchema,
 							onSuspend,
 							onGuardrailNotice: params.guardrails?.onNotice,
-						},
-					);
+						});
+					};
+					const interceptor = this.deps.toolCallInterceptor;
+					// Guard the result the model receives, also when an interceptor replaces it.
+					const result = interceptor
+						? await interceptor({ tool: builtTool, toolCallId, input }, run)
+						: await run();
 					// Final result only: a call that suspended reports once,
 					// after resume. The after-stage check runs inside the span
 					// so a refused result is recorded as the refusal, never as
-					// span output; the throw becomes a tool error upstream.
+					// span output; the throw becomes a tool error upstream. An
+					// after-stage redact returns the rewritten result instead.
 					if (guardrails && guardCtx && !isSuspendedToolResult(result)) {
-						const stop = await guardrails.afterTool(guardCtx, result);
-						if (stop) {
-							throw new Error(`Tool result blocked by guardrail: ${stop.code}`);
+						const outcome = await guardrails.afterTool(guardCtx, result);
+						if (outcome && 'stop' in outcome) {
+							throw new GuardrailStopError('after', outcome.stop.code);
+						}
+						if (outcome && 'redacted' in outcome) {
+							return outcome.redacted;
 						}
 					}
 					return result;
@@ -502,6 +536,8 @@ export class ToolCallRunner {
 		params: ProcessToolCallParams,
 		builtTool: BuiltTool,
 		toolResult: SuspendedToolResult,
+		input: JSONValue,
+		inputRedacted: boolean,
 	): Promise<ToolCallOutcome> {
 		if (builtTool.suspendSchema) {
 			const parseResult = await parseWithSchema(builtTool.suspendSchema, toolResult.payload);
@@ -522,6 +558,10 @@ export class ToolCallRunner {
 		}
 		return {
 			outcome: 'suspended',
+			// The input the tool received, redactions included, so the
+			// executor can persist the redacted input instead of the original.
+			input,
+			inputRedacted,
 			payload: toolResult.payload,
 			resumeSchema,
 			...(toolResult.continuation !== undefined ? { continuation: toolResult.continuation } : {}),

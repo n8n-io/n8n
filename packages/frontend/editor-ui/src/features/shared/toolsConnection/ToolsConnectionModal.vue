@@ -47,6 +47,11 @@ const props = withDefaults(
 		hideEmptyCategories?: boolean;
 		/** The rows have no leading icon, so the create row drops its icon slot to match. */
 		iconlessRows?: boolean;
+		/**
+		 * Keep "All" in the order of `items`. Without it, connected rows move to the top, so a row
+		 * that the user adds leaves its place and the list looks unchanged.
+		 */
+		keepItemOrder?: boolean;
 		title?: string;
 		searchPlaceholder?: string;
 		detailItem?: ToolConnectionItem | null;
@@ -90,6 +95,7 @@ const props = withDefaults(
 		persistentScrollbar: false,
 		hideEmptyCategories: false,
 		iconlessRows: false,
+		keepItemOrder: false,
 	},
 );
 
@@ -252,9 +258,12 @@ function isGatewayDuplicate(item: ToolConnectionItem): boolean {
 function itemsForCategory(category: ToolCategoryKey): ToolConnectionItem[] {
 	// Stable sort keeps each bucket in its original order (Array.sort is stable).
 	if (category === 'all') {
-		return props.items
-			.filter((item) => !isGatewayDuplicate(item) && categoryOf(item) !== 'recommended')
-			.sort((a, b) => allSortRank(a) - allSortRank(b));
+		const allItems = props.items.filter(
+			(item) => !isGatewayDuplicate(item) && categoryOf(item) !== 'recommended',
+		);
+		return props.keepItemOrder
+			? allItems
+			: allItems.sort((a, b) => allSortRank(a) - allSortRank(b));
 	}
 	if (category === 'connected') return props.items.filter((item) => hasToolConnection(item.status));
 	const categoryItems = props.items.filter(
@@ -512,8 +521,8 @@ function handleOpenChange(value: boolean) {
 						:model-value="activeCategory"
 						:options="tabOptions"
 						size="small"
-						variant="modern"
 						justified
+						show-border
 						:class="$style.tabs"
 						data-test-id="tools-connection-tabs"
 						@update:model-value="selectCategory"
@@ -579,8 +588,10 @@ function handleOpenChange(value: boolean) {
 									:connect-label="props.connectLabel?.(row.item)"
 									:connect-aria-label="props.connectAriaLabel?.(row.item)"
 									:connected-label="props.connectedLabel?.(row.item)"
+									:iconless="props.iconlessRows"
 									@open-detail="openDetail($event)"
 									@connect="emit('connect', $event)"
+									@disconnect="emit('disconnect', $event)"
 									@select-credential="
 										(item, authType, credentialId) =>
 											emit('select-credential', item, authType, credentialId)
@@ -655,11 +666,10 @@ function handleOpenChange(value: boolean) {
 	margin-block-end: var(--spacing--sm);
 }
 
-// N8nTabs owns the tab styling, and the justified strip gives every tab an equal
-// slot, so it cannot overflow at this tab count; this only supplies the divider
-// and stops the strip shrinking.
+// N8nTabs owns the tab styling and divider, and the justified strip gives every
+// tab an equal slot, so it cannot overflow at this tab count; this only stops
+// the strip shrinking.
 .tabs {
-	border-bottom: 1px solid var(--border-color);
 	flex-shrink: 0;
 }
 

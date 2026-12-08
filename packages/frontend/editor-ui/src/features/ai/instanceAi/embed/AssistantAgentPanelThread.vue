@@ -7,13 +7,15 @@
  * same calls as `InstanceAiConversation`, so the panel treats both runtimes
  * the same.
  */
-import type {
-	AgentJsonConfig,
-	InstanceAiAgentAttachment,
-	InstanceAiAttachment,
-	InstanceAiHandoffContext,
-	InstanceAiPrefillPayload,
+import {
+	EXTENDED_PROMPT_MAX_LENGTH,
+	type AgentJsonConfig,
+	type InstanceAiAgentAttachment,
+	type InstanceAiAttachment,
+	type InstanceAiHandoffContext,
+	type InstanceAiPrefillPayload,
 } from '@n8n/api-types';
+import { N8nChatRating } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, provide, ref, useTemplateRef, watch, type Ref } from 'vue';
@@ -29,8 +31,17 @@ import {
 	ASSISTANT_AGENT_THREAD_ID,
 } from '../assistantAgent/assistantAgentThreads';
 import { useAssistantAgentThreadsStore } from '../assistantAgent/assistantAgentThreads.store';
+import { assistantAnsweredQuestionsExtension } from '@/features/ai/instanceAi/assistantAgent/assistantAnsweredQuestions';
+import { assistantAutoApprovalExtension } from '@/features/ai/instanceAi/assistantAgent/assistantAutoApproval';
 import { assistantConfirmationExtension } from '../assistantAgent/assistantConfirmation';
+import {
+	ASSISTANT_PREFERENCE_CARDS,
+	assistantPreferenceCardExtension,
+	useAssistantPreferenceCards,
+} from '../assistantAgent/assistantPreferenceCards';
 import { assistantSharedFilesExtension } from '../assistantAgent/assistantSharedFiles';
+import { provideAssistantArtifactCards } from '@/features/ai/instanceAi/assistantAgent/assistantArtifactCards';
+import { useAssistantAgentFeedback } from '../assistantAgent/useAssistantAgentFeedback';
 import {
 	useAssistantAgentMessageTelemetry,
 	type AssistantAgentSendingMessage,
@@ -41,6 +52,7 @@ import {
 	useAssistantAgentSetupSavedTelemetry,
 } from '../assistantAgent/useAssistantAgentSetupSavedTelemetry';
 import { useAssistantArtifactThread } from '../assistantAgent/useAssistantArtifactThread';
+import ApprovalModeSelector from '@/features/ai/instanceAi/components/ApprovalModeSelector.vue';
 import type { SuggestionSelectionPayload } from '../components/InstanceAiInput.vue';
 import InstanceAiResourceChip from '../components/InstanceAiResourceChip.vue';
 import { useAgentMutationRefresh } from '../composables/useAgentMutationRefresh';
@@ -61,6 +73,7 @@ import {
 } from '../instanceAi.handoffContext';
 import { useInstanceAiSettingsStore } from '../instanceAiSettings.store';
 import { resolveAuthorship } from '../prefills';
+import { useBuiltWorkflowViewedTelemetry } from '@/features/ai/instanceAi/useBuiltWorkflowViewedTelemetry';
 
 const props = withDefaults(
 	defineProps<{
@@ -87,7 +100,7 @@ const emit = defineEmits<{
 
 const slots = defineSlots<{
 	empty?: () => unknown;
-	'composer-start'?: () => unknown;
+	'composer-header'?: () => unknown;
 	'composer-footer'?: () => unknown;
 }>();
 
@@ -166,6 +179,11 @@ const handoffChip = computed(() => {
 
 const panel = useTemplateRef<InstanceType<typeof AgentChatPanel>>('panel');
 
+const feedback = useAssistantAgentFeedback({
+	threadId: props.threadId,
+	messages: () => panel.value?.messages ?? [],
+});
+
 const turnTelemetry = useAssistantAgentTurnTelemetry({
 	threadId: props.threadId,
 	isStreaming: () => panel.value?.isStreaming ?? false,
@@ -195,7 +213,8 @@ function setPrefill(prefill: InstanceAiPrefillPayload): void {
 
 function onSessionCreated(): void {
 	isNewSession.value = false;
-	void threadsStore.loadThread(props.threadId);
+	const firstMessage = panel.value?.messages.find((message) => message.role === 'user')?.content;
+	void threadsStore.loadThread(props.threadId, firstMessage || undefined);
 	emit('session-created');
 }
 
@@ -225,6 +244,12 @@ const thread = useAssistantArtifactThread({
 	},
 });
 provideArtifactThread(thread);
+useBuiltWorkflowViewedTelemetry({
+	threadId: props.threadId,
+	artifactTurns: () => thread.artifactTurns,
+	isHydratingThread: () => thread.isHydratingThread,
+	runtime: 'agents',
+});
 useAgentMutationRefresh(thread);
 const buildingArtifactIds = useBuildingArtifactIds(thread);
 watch(
@@ -240,7 +265,23 @@ watch(
 	{ immediate: true },
 );
 
-const interactionExtensions = [assistantConfirmationExtension, assistantSharedFilesExtension];
+const interactionExtensions = [
+	assistantConfirmationExtension,
+	assistantAnsweredQuestionsExtension,
+	assistantAutoApprovalExtension,
+	assistantPreferenceCardExtension,
+	assistantSharedFilesExtension,
+	provideAssistantArtifactCards(thread),
+];
+
+provide(
+	ASSISTANT_PREFERENCE_CARDS,
+	useAssistantPreferenceCards({
+		threadId: props.threadId,
+		projectId: props.subject.projectId,
+		messages: () => panel.value?.messages ?? [],
+	}),
+);
 
 defineExpose({
 	focus: () => panel.value?.focusInput(),
@@ -282,12 +323,14 @@ defineExpose({
 		channel="system"
 		:client-context="clientContext"
 		:interaction-extensions="interactionExtensions"
+		:steer-open-cards="false"
 		:before-send="props.beforeSend"
 		:placeholder="props.placeholder"
 		:placeholder-preview="props.placeholderPreview"
 		:visible="props.visible"
 		autofocus
 		:composer-height="props.composerHeight"
+		:max-length="EXTENDED_PROMPT_MAX_LENGTH"
 		data-test-id="instance-ai-embed-assistant-agent-thread"
 		@content-change="emit('content-change', $event)"
 		@session-created="onSessionCreated"
@@ -302,7 +345,14 @@ defineExpose({
 				<slot name="empty" />
 			</div>
 		</template>
-		<template v-if="handoffChip" #composer-attachments="{ chips, removeChip }">
+		<template #message-actions="{ executionId }">
+			<N8nChatRating
+				v-if="feedback.isRateable(executionId)"
+				:rating="feedback.ratingOf(executionId)"
+				@rate="feedback.rate(executionId, $event)"
+			/>
+		</template>
+		<template v-if="handoffChip" #composer-attachments>
 			<InstanceAiResourceChip
 				:label="handoffChip.label"
 				:icon="handoffChip.icon"
@@ -312,23 +362,12 @@ defineExpose({
 				removable
 				@remove="dismissHandoff"
 			/>
-			<!-- The slot replaces the default chips, so render them too. -->
-			<InstanceAiResourceChip
-				v-for="chip in chips"
-				:key="chip.id"
-				:label="chip.label"
-				:icon="chip.icon"
-				removable
-				:remove-label="
-					i18n.baseText('agents.chat.composer.removeChip', { interpolate: { label: chip.label } })
-				"
-				test-id="agent-chat-composer-chip"
-				remove-test-id="agent-chat-composer-chip-remove"
-				@remove="removeChip(chip.id)"
-			/>
 		</template>
-		<template v-if="slots['composer-start']" #composer-start>
-			<slot name="composer-start" />
+		<template v-if="slots['composer-header']" #composer-header>
+			<slot name="composer-header" />
+		</template>
+		<template #footer-start>
+			<ApprovalModeSelector :thread-id="props.threadId" />
 		</template>
 		<template v-if="slots['composer-footer']" #composer-footer>
 			<slot name="composer-footer" />

@@ -16,8 +16,10 @@ import { useI18n } from '@n8n/i18n';
 import { computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 
+import ProjectPoliciesSection from './ProjectPoliciesSection.vue';
 import { useInstancePolicyCounts } from './useInstancePolicyCounts';
 import { usePolicyAdminAccess } from '../composables/usePolicyAdminAccess';
+import { useProjectPolicies } from '../composables/useProjectPolicies';
 import {
 	INSTANCE_POLICY_DOCS_URL,
 	INSTANCE_POLICY_VIEW,
@@ -27,22 +29,33 @@ import {
 const i18n = useI18n();
 const router = useRouter();
 const documentTitle = useDocumentTitle();
-const { entryRouteName } = usePolicyAdminAccess();
+const { entryRouteName, canManageProjectPolicies } = usePolicyAdminAccess();
 const { counts, load: loadCounts } = useInstancePolicyCounts();
+const { projects, load: loadProjects } = useProjectPolicies();
 
 const countsText = computed(() => {
 	const loaded = counts.value;
 	if (!loaded) return null;
 	return (['node', 'credential'] as const)
 		.map((kind) => {
-			const { restricted, total } = loaded[kind];
-			return i18n.baseText(`typeAvailabilityPolicies.landing.${kind}Count`, {
+			const { restricted, optIn, total } = loaded[kind];
+			const suffix = optIn > 0 ? 'CountWithOptIn' : 'Count';
+			return i18n.baseText(`typeAvailabilityPolicies.landing.${kind}${suffix}`, {
 				adjustToNumber: total,
-				interpolate: { restricted, total },
+				interpolate: { restricted, optIn, total },
 			});
 		})
 		.join(' · ');
 });
+
+// With project policies off, the page has no project part, so the description names only the instance.
+const description = computed(() =>
+	i18n.baseText(
+		canManageProjectPolicies.value
+			? 'typeAvailabilityPolicies.landing.description'
+			: 'typeAvailabilityPolicies.landing.description.instanceOnly',
+	),
+);
 
 function onBack() {
 	void router.push({ name: VIEWS.SECURITY_SETTINGS });
@@ -60,6 +73,7 @@ onMounted(() => {
 	}
 	documentTitle.set(i18n.baseText('typeAvailabilityPolicies.landing.title'));
 	void loadCounts();
+	if (canManageProjectPolicies.value) void loadProjects();
 });
 </script>
 
@@ -73,7 +87,7 @@ onMounted(() => {
 	>
 		<N8nSettingsPageHeader
 			:title="i18n.baseText('typeAvailabilityPolicies.landing.title')"
-			:description="i18n.baseText('typeAvailabilityPolicies.landing.description')"
+			:description="description"
 			:docs-url="INSTANCE_POLICY_DOCS_URL"
 		>
 			<template #titleTrailing>
@@ -118,6 +132,11 @@ onMounted(() => {
 				</N8nSettingsRow>
 			</N8nSettingsRowGroup>
 		</N8nSettingsSection>
+		<ProjectPoliciesSection
+			v-if="canManageProjectPolicies && projects"
+			:projects="projects"
+			@reload="loadProjects"
+		/>
 	</N8nSettingsLayout>
 </template>
 

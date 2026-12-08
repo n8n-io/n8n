@@ -1,15 +1,20 @@
-import { Time } from '@n8n/constants';
+import { Time, AGENT_APPROVAL_MODULE } from '@n8n/constants';
+import { z } from 'zod';
 
 import { CommaSeparatedStringArray } from '../custom-types';
 import { Config, Env } from '../decorators';
 import { nonnegativeIntSchema } from '../schemas';
+
+export const AGENT_SANDBOX_EGRESS_POLICIES = ['disabled', 'opt-in', 'opt-out'] as const;
+export type AgentSandboxEgressPolicy = (typeof AGENT_SANDBOX_EGRESS_POLICIES)[number];
+const agentSandboxEgressPolicySchema = z.enum(AGENT_SANDBOX_EGRESS_POLICIES);
 
 /**
  * Known agent sub-feature modules. Add a token here to make it valid in
  * `N8N_AGENTS_MODULES`. The backend fails fast on unknown tokens so typos
  * surface at startup instead of silently disabling a feature.
  */
-export const AGENTS_MODULE_NAMES = [] as const;
+export const AGENTS_MODULE_NAMES = [AGENT_APPROVAL_MODULE] as const;
 
 export type AgentsModuleName = (typeof AGENTS_MODULE_NAMES)[number];
 
@@ -17,8 +22,12 @@ class AgentsModuleArray extends CommaSeparatedStringArray<AgentsModuleName> {
 	constructor(str: string) {
 		super(str);
 
-		for (const name of this) {
+		for (const [index, name] of this.entries()) {
 			const moduleName: string = name;
+			if (moduleName === 'human-review') {
+				this[index] = AGENT_APPROVAL_MODULE;
+				continue;
+			}
 			if (!AGENTS_MODULE_NAMES.includes(name)) {
 				const validTokens = AGENTS_MODULE_NAMES.join(', ');
 				throw new Error(
@@ -33,12 +42,17 @@ class AgentsModuleArray extends CommaSeparatedStringArray<AgentsModuleName> {
 	}
 }
 
+const simulationBackendSchema = z.enum(['llm-mock', 'gym']);
+
 @Config
 export class AgentsConfig {
 	@Env('N8N_AGENTS_PLAN_TOOLS_ENABLED')
 	planToolsEnabled: boolean = false;
 
-	/** TTL in seconds for agent checkpoint records. Stale checkpoints older than this are pruned. */
+	/**
+	 * Time in seconds to retain Agent checkpoints. Pending human review requests
+	 * keep their checkpoints until the Agent consumes the result or the request is cancelled.
+	 */
 	@Env('N8N_AGENTS_CHECKPOINT_TTL')
 	checkpointTtlSeconds: number = 96 * Time.hours.toSeconds;
 
@@ -68,12 +82,26 @@ export class AgentsConfig {
 	tracingRecordOutputs: boolean = true;
 
 	/**
-	 * Comma-separated list of agent sub-feature modules to enable. Each entry
-	 * gates a specific frontend/runtime capability inside the agents module.
-	 * Add supported module tokens to `AGENTS_MODULE_NAMES`.
+	 * Whether users can share agent traces with the n8n team. When enabled, each
+	 * agent shows a setting to collect its traces. New agents start with collection
+	 * on, and existing agents start with it off. Only works when Gateway credits are
+	 * available on the instance.
+	 */
+	@Env('N8N_AGENTS_ALLOW_REPORTING_TRACES')
+	allowReportingTraces: boolean = false;
+
+	/**
+	 * Comma-separated list of optional Agent features to enable. Set `approval`
+	 * to route tool approvals through workflows or connected channels, and to
+	 * turn on tool guardrails, for example `N8N_AGENTS_MODULES=approval`.
+	 * Existing configurations can still use `human-review` for this feature.
 	 */
 	@Env('N8N_AGENTS_MODULES')
 	modules: AgentsModuleArray = [];
+
+	get humanReviewEnabled(): boolean {
+		return this.modules.includes(AGENT_APPROVAL_MODULE);
+	}
 
 	/**
 	 * Enable durable background jobs for agents: spawning sub-agents that outlive
@@ -84,16 +112,32 @@ export class AgentsConfig {
 	backgroundTasksEnabled: boolean = false;
 
 	/**
-	 * Whether users can share credentials and other resources with agents, and
-	 * see agent projects in project lists. Each agent has its own service account
-	 * either way. Set the same value on every main instance.
+	 * Whether agents act as their own service account. When enabled, users can
+	 * share credentials and other resources with agents, agent projects appear in
+	 * project lists, and log events name the agent. Set the same value on every
+	 * main instance.
 	 */
 	@Env('N8N_AGENTS_SERVICE_ACCOUNTS_ENABLED')
 	serviceAccountsEnabled: boolean = false;
 
+	/**
+	 * Which simulator answers the tools of an agent test chat. `llm-mock` invents each reply.
+	 * `gym` serves it from the in-process AI Gym, so a later read sees an earlier write; it needs
+	 * a module that binds the Gym, and without one every simulated call is blocked.
+	 */
+	@Env('N8N_AGENTS_SIMULATION_BACKEND', simulationBackendSchema)
+	simulationBackend: 'llm-mock' | 'gym' = 'llm-mock';
+
 	/** Enable sandbox-backed agent knowledge base operations. */
 	@Env('N8N_AGENTS_AI_SANDBOX_ENABLED')
 	sandboxEnabled: boolean = false;
+
+	/**
+	 * Outbound internet access policy for Agent sandboxes. One of `disabled`, `opt-in`, or `opt-out`.
+	 * Use `disabled` to block outbound internet access for all Agent sandboxes, `opt-in` to require enabling it per Agent in Advanced settings, or `opt-out` to allow it by default. Doesn't affect n8n Assistant.
+	 */
+	@Env('N8N_AGENTS_AI_SANDBOX_EGRESS_POLICY', agentSandboxEgressPolicySchema)
+	sandboxEgressPolicy: AgentSandboxEgressPolicy = 'opt-in';
 
 	/** Docker image for the Daytona sandbox (default: daytonaio/sandbox:0.5.0). */
 	@Env('N8N_AGENTS_AI_SANDBOX_IMAGE')

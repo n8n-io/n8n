@@ -1,5 +1,8 @@
 import {
+	INSTANCE_AI_AGENT_FEEDBACK_CATEGORIES,
+	INSTANCE_AI_AGENT_FEEDBACK_SEVERITIES,
 	INSTANCE_AI_PREFILL_TYPES,
+	assistantUsageTierSchema,
 	instanceAiApprovalModeSchema,
 	instanceAiAutoApprovalDeciderSchema,
 	instanceAiConfirmationSeveritySchema,
@@ -69,6 +72,18 @@ export { ASSISTANT_RUNTIMES, type AssistantRuntime } from '../schemas';
 const freeNudgeVariant = z.enum(['control', 'variant-1', 'variant-2']);
 const freeNudgeTreatmentVariant = z.enum(['variant-1', 'variant-2']);
 const workflowPreviewsAboveAssistantVariant = z.enum(['control', 'variant']);
+const draftWorkflowPreviewVariant = z.enum(['control', 'variant']);
+const draftWorkflowPreviewProps = {
+	thread_id: z.string(),
+	run_id: z.string(),
+	variant: draftWorkflowPreviewVariant.describe(
+		'Variant of the 137_instance_ai_draft_workflow_preview feature flag the user saw',
+	),
+	// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
+	'$feature/137_instance_ai_draft_workflow_preview': draftWorkflowPreviewVariant,
+	// Optional so the events of the current runtime stay as they are.
+	runtime: assistantRuntime.optional(),
+};
 const taxonomyInspirationVariant = z.enum(['control', 'variant']);
 const assistantMentionKind = z.enum(['workflow', 'node', 'group', 'agent']);
 const assistantMentionTriggerSource = z.enum(['typed', 'button']);
@@ -125,6 +140,20 @@ const threadActionSource = z.enum([
 	INSTANCE_AI_THREAD_SOURCE_FALLBACK,
 ]);
 const prefillType = z.enum([...INSTANCE_AI_PREFILL_TYPES, INSTANCE_AI_PREFILL_TYPE_FALLBACK]);
+
+// Experiment cleanup (162_onboarding_builds_prompt)
+const onboardingPromptVariant = z.literal('variant');
+const onboardingPromptProperties = {
+	variant: onboardingPromptVariant,
+	// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
+	'$feature/162_onboarding_builds_prompt': onboardingPromptVariant,
+	onboarding_action: z
+		.enum(['build', 'edit'])
+		.describe(
+			'The action the editor received from Cloud. A build can fall back to manual submission.',
+		),
+};
+// EOF Experiment cleanup
 
 const instanceContextTurnSchema = z.object({
 	hub_skill_snapshot_sequence: z
@@ -229,6 +258,16 @@ const instanceContextTurnSchema = z.object({
 		.boolean()
 		.describe('This segment asked for missing information. Combine segments with OR.'),
 	tool_calls: z.number().int().describe('Total tool calls in this segment'),
+	usage_tier: z
+		.enum(assistantUsageTierSchema.options)
+		.describe(
+			'How much this segment used the Assistant, from tools that returned a result and were not denied. strict: built, changed or ran something. broad: only read the instance, debugged, or searched the docs or the web. none: only questions, node lookups or internal steps. Take the highest tier per run_id. The broad metric counts broad and strict.',
+		),
+	tools_used: z
+		.array(z.string())
+		.describe(
+			'The tools that usage_tier counts, each once and sorted. skills and eval-config add the action, for example skills:list. MCP tools and other tools that are not built in show as other, the Browser Use tools as browser, and the agent sandbox tools as workspace.',
+		),
 	turn_prompt_tokens: z
 		.number()
 		.int()
@@ -245,6 +284,15 @@ const instanceContextTurnSchema = z.object({
 		.enum(['completed', 'cancelled', 'errored', 'suspended'])
 		.describe('How this segment ended'),
 });
+
+// Experiment cleanup (158_build_manually_by_default)
+const buildManuallyVariant = z.enum(['control', 'canvas', 'canvas-composer']);
+const buildManuallyComposerVariant = z.literal('canvas-composer');
+const buildManuallyComposerProps = {
+	variant: buildManuallyComposerVariant,
+	'$feature/158_build_manually_by_default': buildManuallyComposerVariant,
+};
+// EOF Experiment cleanup
 
 export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 	SETUP_PANEL_STATE_OBSERVED: {
@@ -307,6 +355,57 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 			'$feature/105_instance_ai_free_nudge': freeNudgeVariant,
 		}),
 	},
+	// Experiment cleanup (137_instance_ai_draft_workflow_preview)
+	DRAFT_WORKFLOW_PREVIEW_EXPOSED: {
+		name: 'AI Assistant draft workflow preview exposed',
+		description:
+			'A user assigned to the draft workflow preview experiment (137), including the control variant, sent a message that made the n8n Assistant start work on a workflow. Fires once per run, when the first workflow builder or the first workflow draft of the run appears. This is the denominator for the canvas render and abandon events.',
+		properties: z.object({
+			...draftWorkflowPreviewProps,
+			is_new_workflow: z
+				.boolean()
+				.describe('True when the run builds a workflow that was not saved before'),
+		}),
+	},
+	WORKFLOW_CANVAS_FIRST_RENDERED: {
+		name: 'AI Assistant workflow canvas first rendered',
+		description:
+			'The n8n Assistant preview first showed a workflow canvas during a run of the draft workflow preview experiment (137). Fires at most once per run for each canvas kind: once for the staging canvas of a new workflow, once for the first unsaved draft, once for the first saved workflow. A staging render before exposure is sent at exposure, with the time of the render.',
+		properties: z.object({
+			...draftWorkflowPreviewProps,
+			canvas_kind: z
+				.enum(['staging', 'draft', 'saved'])
+				.describe(
+					'staging: the canvas of a new workflow with the node types the agent read, before the first compile. draft: the unsaved workflow compiled from the agent source. saved: the workflow after the build saved it',
+				),
+			ms_since_message: z
+				.number()
+				.int()
+				.describe('Milliseconds from the user message that started the run to the render'),
+			is_new_workflow: z.boolean(),
+		}),
+	},
+	RUN_ABANDONED: {
+		name: 'AI Assistant run abandoned',
+		description:
+			'The user stopped or left an n8n Assistant run while the agent was responding, in a run that fired "AI Assistant draft workflow preview exposed". Fires at most once per run. A tab close is sent on page hide and can be lost.',
+		properties: z.object({
+			...draftWorkflowPreviewProps,
+			reason: z
+				.enum(['stopped', 'left'])
+				.describe(
+					'stopped: the user pressed stop. left: the user left the thread or closed the page',
+				),
+			ms_since_message: z
+				.number()
+				.int()
+				.describe('Milliseconds from the user message that started the run to the abandon'),
+			canvas_state: z
+				.enum(['none', 'staging', 'draft', 'saved'])
+				.describe('The most complete canvas the user saw in this run before abandoning it'),
+		}),
+	},
+	// EOF Experiment cleanup
 	// Experiment cleanup (124_workflow_previews_above_assistant)
 	WORKFLOW_PREVIEWS_ABOVE_ASSISTANT_EXPOSED: {
 		name: 'AI Assistant workflow previews above assistant exposed',
@@ -373,6 +472,26 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 			thread_id: z.string().optional(),
 		}),
 	},
+	ASSISTANT_SENT_FEEDBACK: {
+		name: 'AI Assistant sent feedback',
+		description:
+			'The n8n Assistant called send_feedback because it was not sure how to do something, a tool or n8n behaved wrong, or n8n could not do what the user needed. Not sent when the instance does not share data.',
+		properties: z.object({
+			user_id: z.string(),
+			thread_id: z.string().optional(),
+			run_id: z.string().optional(),
+			category: z.enum(INSTANCE_AI_AGENT_FEEDBACK_CATEGORIES),
+			severity: z
+				.enum(INSTANCE_AI_AGENT_FEEDBACK_SEVERITIES)
+				.describe(
+					'blocked: the task could not finish. workaround: the agent continued another way',
+				),
+			summary: z
+				.string()
+				.describe('Written by the agent. Secrets and personal data are removed before sending'),
+			tool_name: z.string().optional().describe('The tool that the feedback is about'),
+		}),
+	},
 	BUILDER_ASKED_FOR_INPUT: {
 		name: 'Builder asked for input',
 		description:
@@ -423,6 +542,16 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 			decision: z.enum(['approve', 'ask']).describe('approve ran the action without a card'),
 			decided_by: z.enum(instanceAiAutoApprovalDeciderSchema.options),
 			judge_failed: z.boolean().describe('The judge model failed or timed out, so the card showed'),
+			judge_failure_reason: z
+				.enum(['timeout', 'stopped', 'invalid_output', 'http_error', 'network_error', 'unknown'])
+				.optional()
+				.describe(
+					'Why the judge failed. timeout: the review deadline ended the call. stopped: the run stopped during the review. invalid_output: the model answered without a valid verdict. http_error: the provider answered with an error status (see judge_http_status). network_error: the provider did not answer. Absent when the judge did not fail',
+				),
+			judge_http_status: z
+				.number()
+				.optional()
+				.describe('The HTTP status of the provider answer when judge_failure_reason is http_error'),
 			judge_duration_ms: z.number().optional().describe('The judge model call alone'),
 			review_duration_ms: z
 				.number()
@@ -855,6 +984,29 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 			kind: assistantMentionKind,
 		}),
 	},
+	// Experiment cleanup (162_onboarding_builds_prompt)
+	USER_LOADED_ONBOARDING_PROMPT_IN_ASSISTANT: {
+		name: 'User loaded onboarding prompt in Assistant',
+		description: 'The editor filled the Assistant composer with the Cloud onboarding prompt.',
+		properties: z.object(onboardingPromptProperties),
+	},
+	ASSISTANT_ACCEPTED_ONBOARDING_PROMPT: {
+		name: 'Assistant accepted onboarding prompt',
+		description:
+			'The Assistant accepted the first message from a composer that Cloud onboarding filled.',
+		properties: z.object({
+			...onboardingPromptProperties,
+			submission_mode: z
+				.enum(['auto', 'manual'])
+				.describe('How the editor submitted this message.'),
+			prompt_change: z
+				.enum(['unchanged', 'edited', 'replaced'])
+				.describe(
+					'Compares the submitted text with the Cloud prompt. Replaced means the user cleared or replaced the whole prompt and submitted different text.',
+				),
+		}),
+	},
+	// EOF Experiment cleanup
 	USER_SENT_BUILDER_MESSAGE: {
 		name: 'User sent builder message',
 		description:
@@ -922,6 +1074,38 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 			has_query: z.boolean().describe('Whether a name filter was also passed'),
 			result_count: z.number().int().describe('Rows returned on this page'),
 			total: z.number().int().describe('Rows matching every filter, ignoring limit'),
+		}),
+	},
+	BUILDER_EXECUTED_WORKFLOW: {
+		name: 'Builder executed workflow',
+		description:
+			'The n8n Assistant ran a workflow or a single node. Fires once per run when the run ends, fails to start, or is refused. Fires only in a conversation thread. run_kind tells the runs that a user or the agent asked for from the verification runs of the builder.',
+		properties: z.object({
+			user_id: z.string(),
+			thread_id: z.string(),
+			workflow_id: z.string(),
+			executed_by: z.literal('ai'),
+			pinned_node_count: z.number().int().describe('Nodes whose output came from pin data'),
+			exec_type: z
+				.string()
+				.describe(
+					"The execution mode of the run, for example 'manual', 'trigger' or 'webhook'. 'step' for a single-node run",
+				),
+			run_kind: z
+				.enum(['execution', 'verification', 'step'])
+				.describe(
+					"Why the run happened. 'execution': the user or the agent asked to run the workflow. 'verification': the builder tested its own work. 'step': a single-node run",
+				),
+			input_mode: z
+				.enum(['chain', 'reused-execution', 'mocked'])
+				.optional()
+				.describe('Where the input of a single-node run came from. Only on step runs'),
+			status: z.enum(['running', 'success', 'error', 'waiting', 'unknown']),
+			error: z
+				.string()
+				.optional()
+				.meta({ deprecated: true })
+				.describe('Deprecated: the error message of the run. No longer emitted.'),
 		}),
 	},
 	USER_STARTED_AI_ASSISTANT_ONBOARDING: {
@@ -1073,4 +1257,48 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 				.strict(),
 		]),
 	},
+	// Experiment cleanup (158_build_manually_by_default)
+	FIRST_EDITOR_LANDING_REACHED: {
+		name: 'User reached first editor landing',
+		description:
+			'A user on the build-manually track of experiment 158 reached their first landing in the editor, on `/` or on the n8n Cloud onboarding link. Fires in all three arms, one time for each user in each browser. The canvas arms open a new workflow there; control keeps the Assistant. Users whose first page is another link, such as a template or a workflow, do not send it until they open one of these two routes.',
+		properties: z.object({
+			variant: buildManuallyVariant,
+			'$feature/158_build_manually_by_default': buildManuallyVariant,
+			entry_point: z
+				.enum(['root', 'onboarding_link'])
+				.describe('The route of the landing: `/`, or `/assistant?source=onboarding`'),
+			destination: z
+				.enum(['canvas', 'assistant'])
+				.describe('Where the landing went: a new workflow, or the Assistant as today'),
+		}),
+	},
+	EMPTY_CANVAS_COMPOSER_SHOWN: {
+		name: 'Empty canvas composer shown',
+		description:
+			'The Assistant composer appeared on an empty canvas for a user in the canvas-composer variant of experiment 158. Fires each time the canvas becomes empty and the composer shows, including after all nodes are removed.',
+		properties: z.object(buildManuallyComposerProps),
+	},
+	EMPTY_CANVAS_COMPOSER_PROMPT_SENT: {
+		name: 'User sent prompt from empty canvas composer',
+		description:
+			'A user in the canvas-composer variant of experiment 158 sent a prompt from the empty canvas composer. n8n then opens the Assistant view and starts a new thread with the prompt.',
+		properties: z.object({
+			...buildManuallyComposerProps,
+			prompt_length: z.number().int().describe('Number of characters in the sent prompt'),
+		}),
+	},
+	EMPTY_CANVAS_COMPOSER_MINIMIZED: {
+		name: 'Empty canvas composer minimized',
+		description:
+			'The empty canvas composer hid and moved into the canvas Assistant button because the canvas got its first node. Fires for users in the canvas-composer variant of experiment 158. The node can come from any source: the user adds it by hand, pastes or imports it, or the Assistant builds it. It also fires when the user opens a workflow with nodes after an empty one.',
+		properties: z.object(buildManuallyComposerProps),
+	},
+	CANVAS_ASSISTANT_BUTTON_TIP_SHOWN: {
+		name: 'Canvas Assistant button tip shown',
+		description:
+			'The tip "Ask the Assistant anytime" appeared next to the canvas Assistant button after the empty canvas composer minimized. Fires for users in the canvas-composer variant of experiment 158, once for each minimize.',
+		properties: z.object(buildManuallyComposerProps),
+	},
+	// EOF Experiment cleanup
 });

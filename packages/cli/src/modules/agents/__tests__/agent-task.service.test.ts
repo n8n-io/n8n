@@ -13,6 +13,7 @@ import { AgentChangePublisher } from '../agent-change-publisher.service';
 import type { AgentExecutionOrchestratorService } from '../agent-execution-orchestrator.service';
 import type { AgentModificationTelemetryService } from '../agent-modification-telemetry.service';
 import { AgentSaveCompletionService } from '../agent-save-completion.service';
+import type { AgentSkillVersionTelemetryService } from '../agent-skill-version-telemetry.service';
 import { AgentTaskService } from '../agent-task.service';
 import type { AgentUpdateBroadcaster } from '../agent-update-broadcaster';
 import type { AgentsSettingsService } from '../agents-settings.service';
@@ -167,6 +168,7 @@ describe('AgentTaskService', () => {
 				mock<EventService>(),
 				mock<AgentUpdateBroadcaster>(),
 				modificationTelemetry,
+				mock<AgentSkillVersionTelemetryService>(),
 			),
 			settingsService,
 			transactionRunner,
@@ -507,6 +509,24 @@ describe('AgentTaskService', () => {
 
 			expect(first).toMatchObject({ task: { name: 'Renamed task' }, changed: true });
 			expect(second).toMatchObject({ task: { name: 'Renamed task' }, changed: false });
+		});
+
+		it('gives the draft a new version when a task changes', async () => {
+			// The go live card shows task names and is re-asked when the draft version changes.
+			const task = makeTask();
+			const agent = makeAgent();
+			(taskRepository.findByIdAndAgentId as Mock).mockResolvedValue(task);
+			(agentRepository.findByIdAndProjectId as Mock).mockResolvedValue(agent);
+
+			await service.updateWithChange(
+				AGENT_ID,
+				PROJECT_ID,
+				'task-1',
+				{ name: 'Renamed task' },
+				telemetryContext,
+			);
+
+			expect(agent.versionId).not.toBe('ver-1');
 		});
 
 		it('moves the schedule to another timezone', async () => {

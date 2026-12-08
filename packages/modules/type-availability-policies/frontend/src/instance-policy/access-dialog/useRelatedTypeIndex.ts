@@ -11,9 +11,13 @@ import {
 	type RelatedTypes,
 } from '../../related-types/relatedTypes';
 import type { RestrictedTypeKind } from '../../type-availability-policies.constants';
-import { useInstancePolicy } from '../useInstancePolicy';
+import { useAppliedTheme } from '../../composables/useAppliedTheme';
+import { catalogNodeIcon } from '../../policy-access/communityNode';
+import type { TypeAccessScope } from '../../policy-access/typeAccessScope';
+import type { TypeIcon } from '../../policy-access/typeAccessTable.types';
 
-export type RelatedTypeItem = { name: string; label: string };
+/** `icon` replaces the icon of the shell, which knows only the installed node types. */
+export type RelatedTypeItem = { name: string; label: string; icon?: TypeIcon };
 
 export type RelatedTypeSection = {
 	kind: RestrictedTypeKind;
@@ -34,20 +38,19 @@ function indexOf(nodeTypes: readonly INodeTypeDescription[]): CredentialTypeInde
 }
 
 /**
- * Loads the node and credential type descriptions and the access of the types for an access
- * dialog, and turns related types into the sections that the dialog shows.
+ * Loads the node and credential type descriptions and the access and usage of the types for an
+ * access dialog, and turns related types into the sections that the dialog shows.
  */
-export function useRelatedTypeIndex() {
+export function useRelatedTypeIndex(scope: TypeAccessScope) {
 	const i18n = useI18n();
 	const toast = useToast();
 	const typeDescriptions = capabilityRegistry.use(capabilities.typeDescriptions);
-	const instancePolicy = useInstancePolicy();
+	const theme = useAppliedTheme();
 
 	// Until the types load, the index is empty and every type would look unrelated.
 	const typesLoaded = ref(false);
 	onMounted(async () => {
-		// A failed earlier read leaves the dropdowns disabled, so each open tries again.
-		void instancePolicy.loadAccess();
+		scope.reload();
 		try {
 			await typeDescriptions.load();
 			typesLoaded.value = true;
@@ -58,7 +61,12 @@ export function useRelatedTypeIndex() {
 
 	const index = computed(() => indexOf(typeDescriptions.nodeTypes()));
 	const nodeTypeOf = (name: string) => index.value.latestNodeTypes.get(name);
-	const nodeLabel = (name: string) => nodeTypeOf(name)?.displayName ?? name;
+	const nodeLabel = (name: string) =>
+		nodeTypeOf(name)?.displayName ?? scope.catalogNodeOf(name)?.displayName ?? name;
+	const catalogIconOf = (name: string) => {
+		const catalogNode = scope.catalogNodeOf(name);
+		return catalogNode ? catalogNodeIcon(catalogNode, theme.value) : undefined;
+	};
 	const credentialLabel = (name: string) =>
 		typeDescriptions.credentialTypeDisplayName(name) ?? name;
 
@@ -85,5 +93,13 @@ export function useRelatedTypeIndex() {
 		return sections.filter((section) => section.items.length > 0);
 	}
 
-	return { typesLoaded, index, nodeTypeOf, nodeLabel, credentialLabel, toSections };
+	return {
+		typesLoaded,
+		index,
+		nodeTypeOf,
+		catalogIconOf,
+		nodeLabel,
+		credentialLabel,
+		toSections,
+	};
 }

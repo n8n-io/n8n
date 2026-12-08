@@ -7,10 +7,8 @@ The descriptor `id` must match the backend module id
 (`packages/cli/src/modules/type-availability-policies`). Both `settings.activeModules` and
 `/rest/module-settings` are keyed by that string, and a mismatch fails silently.
 
-The module is license-gated on `feat:typeAvailabilityPolicies` and is a default module. The policy
-pages under Settings > Security stay hidden until
-`N8N_ENV_FEAT_NODE_AND_CREDENTIAL_POLICIES_SETTINGS=true`. The shell checks this flag in
-`useTypePoliciesSettingsFlag`, because a module cannot import `useEnvFeatureFlag`.
+The module is license-gated on `feat:typeAvailabilityPolicies` and is not a default module. Enable it
+in a dev instance with `N8N_ENABLED_MODULES=type-availability-policies`.
 
 `useTypeAvailabilityPoliciesStore` answers whether a project may use a node type or a credential
 type. The store is passive: it does not watch the route, because the projects store lives in the
@@ -35,14 +33,81 @@ generated name and refuses a node type rule on it; the credential type rule is t
 
 The admin pages read and write the instance policy through `useInstancePolicy()`. It loads only
 the kinds the user can manage, from `/node-type-policies/instance` and
-`/credential-type-policies/instance`. `save(kind, update)` takes a function from the current policy
-to the new rules and default action. Saves of one kind run in order, and each one sends the version
-that the previous one returned. When the server answers 409 and the policy has a new version, the
-page loads the new policy, saves nothing and tells the admin. Saves queued behind it are dropped.
+`/credential-type-policies/instance`. `setAccessMany(kind, typeNames, action)` sends
+`{ changes, version }` to `PATCH …/instance/access`, so either all the types change or none does.
+The server places the rules, and the client never sends the rule list. `setAccess` calls it with one
+name. Saves of one kind run in order, and each one sends the version that the previous one
+returned. When the server answers 409 and the policy has a new version, the page loads the new
+policy, saves nothing and tells the admin. Saves queued behind it are dropped.
 A 409 with no new version means the server refuses to edit the policy in place, because it has
 several attached documents or shares one. The save returns `notEditable`, the page says so once,
 and the store sets `notEditable` for that kind. Later saves of that kind are not sent until a load
 finds a newer version.
+
+The Projects column of the instance tables shows, for each type, the team projects whose own
+policy restricts it. Each tab reads `GET /node-type-policies/projects` or
+`GET /credential-type-policies/projects` when it opens, so a project policy that changed elsewhere
+shows on the next visit. The store reads the lists of a kind again when the instance policy of that
+kind changes, because the server lists an opt-in only for a type that projects decide. The server
+asks only for the manage scope of the kind. The column shows only with both manage scopes
+(`canManageProjectPolicies`), because the dialog links to the project policy pages, which need
+both. For a type that projects decide, each team project that
+does not opt in to it counts as restricting it. With no team project, such a type shows no value,
+because personal projects follow the instance, which restricts it. A type that the instance
+restricts shows no value, because no project policy changes it. A click opens `TypeProjectsDialog`, which reads the
+access of that one type in every team project from `…/project-access` and takes the project names
+from the lists the tab read. A project that follows the default of a type that projects decide is
+"Restricted by default" there.
+
+The landing page lists the team projects from `GET /project-policies` through
+`useProjectPolicies()`. Each entry covers both kinds, so a project policy is one card. "Add project
+policy" calls `POST /project-policies`, which gives the project both kinds in one write. The page
+reads the list again after each add, also when the admin closed the dialog before the add ended. A
+409 means another admin added the policy first: the dialog keeps its error and the page reads the
+list again. If the first list read fails, the page shows the Global section only. A later read that
+fails keeps the last list, and a read that ends after a newer one is ignored.
+
+The project policy pages show only when the env feature flag `N8N_ENV_FEAT_PROJECT_POLICIES` is
+`true`. The backend sends it in `envFeatureFlags` with the other `N8N_ENV_FEAT_` flags, and
+`canManageProjectPolicies` reads it. When it is off, the landing page shows the Global section
+only, the instance policy page has no Projects column, and the project pages send the admin back to
+the entry page. Project policies that exist still apply, and the restriction callouts still name
+them.
+
+The "All projects" row of the landing page opens the Project policies overview at
+`security/node-and-credential-policies/project-policies`. It lists the instance row and every team
+project from the same `GET /project-policies` response, with the effective counts of each. Each
+entry carries the version of its node and credential policies. A delete sends them to
+`DELETE /project-policies/:projectId`, so the server answers 409 when another admin changed the
+policy after the page loaded. A bulk delete sends one request for each project, because the server
+has no bulk route. The page reports the projects that failed and keeps them selected.
+
+"Check access to a node or credential" on the overview offers the types that
+`GET /{node,credential}-type-policies/instance/access` lists, so it skips the generated tool
+variants and the hidden types that no rule names, as the instance policy page does. A pick reads
+`GET /{node,credential}-type-policies/project-access?name=` and adds an access column after Set by.
+The search and the filter of the projects keep the column. Each reload of the list reads the
+access again, and a read that ends after a newer one is ignored.
+
+The tables of the admin page let the admin select rows and act on them with
+`PolicySelectionBar`. The bar does not know the scope of the policy, so the project page can use it
+too. A selection stays in its tab and is kept across a page change, a search and a filter. The
+table draws its own checkbox column, because the select column of `N8nDataTableServer` has no
+accessible names. The checkbox in the header of that column selects the rows of the current page.
+The "Select all" button above the table selects the rows of every page that the search and the
+filter show.
+`useInstanceTypeAccess(kind).changeAccessMany` leaves out the read-only types and the types that
+already have the access. A bulk restriction asks once, through the review store, for all the types
+that workflows use.
+
+The project policy page reads the version and the rules of each kind when it opens. "Delete
+policy" in the page menu says how many rules the delete removes, and sends the versions to
+`DELETE /project-policies/:projectId`. A 409 means another admin changed the policy: nothing is
+deleted, and the page reads the policy, the versions and the rules again. A 404 means another
+admin deleted it first: the page opens the landing page. If the admin left the page while the
+delete ran, the page still shows the result, but it does not navigate or read again. The action
+is off while the versions are not read, while a delete runs, and when the project has no policy.
+A policy without rules can still be deleted, so an admin can remove a policy added by mistake.
 
 ```bash
 pnpm turbo typecheck lint test --filter=@n8n/frontend-module-type-availability-policies

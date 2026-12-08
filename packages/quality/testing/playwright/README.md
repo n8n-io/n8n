@@ -12,6 +12,9 @@ Commands in this table run from the repository root. Container-backed tests need
 | --- | --- | --- | --- |
 | Test a product UI or API journey | `e2e` (local) or `<mode>:e2e` (container) | `pnpm --filter n8n-playwright test:local` | [E2E tests](tests/e2e/) |
 | Test PostgreSQL, queue mode, multi-main, or process lifecycle | `<mode>:infrastructure` | `pnpm --filter n8n-playwright exec playwright test --project=postgres:infrastructure` | [Infrastructure tests](tests/infrastructure/) |
+| Test published images with API-only deployment compatibility cells | `deployment` | `TEST_IMAGE_N8N=<n8n-image> TEST_IMAGE_TASK_RUNNER=<runners-image> pnpm --filter n8n-playwright test:deployment <spec>` | [Deployment cells](tests/deployment/README.md) |
+| Run external-URL browser smoke journeys against a running instance | `smoke` | `N8N_BASE_URL=http://localhost:5678 pnpm --filter n8n-playwright test:smoke` | [Smoke suite](tests/smoke/README.md) |
+| Test unreleased n8n builds and topology behavior on the Helm chart in K3s | `helm` | `pnpm --filter n8n-playwright test:helm <spec>` | [Helm testing](../../environments/containers/HELM-TESTING.md) |
 | Check accessibility within a product journey | E2E project with the `a11y` fixture | `pnpm --filter n8n-playwright test:local` | [Accessibility checks](docs/ACCESSIBILITY.md) |
 | Measure memory retention or canvas performance | `performance` | `pnpm --filter n8n-playwright test:performance` | [Performance guide](tests/performance/README.md) |
 | Measure idle memory | `@n8n/efficiency` memory project | `pnpm --filter @n8n/efficiency test:memory` | [Idle memory baselines](../../efficiency/memory/idle/README.md) |
@@ -22,7 +25,7 @@ Commands in this table run from the repository root. Container-backed tests need
 | Check fixture, reporter, or helper code without a browser | Vitest | `pnpm --filter n8n-playwright test:unit` | [Test-writing patterns](docs/TESTING_PATTERNS.md) |
 | Run evaluation scenarios | `eval` | `pnpm --filter n8n-playwright test:evals` | [Evaluation tests](tests/evals/) |
 
-The Playwright package owns shared test tooling and product suites. Efficiency suites can reuse its exports from the [efficiency workspace](../../efficiency/README.md). Read [AGENTS.md](AGENTS.md) before you change a test. The examples below run from this package unless noted.
+The Playwright package owns shared test tooling and product suites. Efficiency suites can reuse its exports from the [efficiency workspace](../../efficiency/README.md). Nightly deployment cells (`test-deployment-cells.yml`) and release smoke runs (`test-release-smoke.yml`) report to Currents project `n8n-nightly-compatibility` (`tlfUav`). Read [AGENTS.md](AGENTS.md) before you change a test. The examples below run from this package unless noted.
 
 ## Shared setup exports
 
@@ -260,14 +263,22 @@ test('enterprise feature @licensed', ...)           // Requires enterprise licen
 ### Engine v2 parity
 
 The `engine-v2:e2e` project runs the regular `tests/e2e` specs against a stack
-that runs engine v2 in its own container (`containerConfig.engine:
-'container'`, Postgres, single main). The main runs the `engine-v2` module in
-remote mode and dials the engine over the stack network. The engine container
-runs `n8n engine`, has no `DB_*` env and no encryption key, resolves
-credentials through the main's control plane server, and keeps its own
-`n8n_engine` database on the dedicated `engine-postgres` service. Execution
-responses travel back to the main over the stack's Redis, and the engine keeps
-its work queues there too. Under that stack
+that runs engine v2 in its own containers (`containerConfig.engine:
+'container'`, Postgres, two mains in multi-main, one worker). With
+`containerConfig.splitEngineRoles: true`, the engine runs as one container per
+role: `api` serves the mains, `orchestrator` runs the orchestration queue, and
+`step-worker` runs the nodes and hosts the task broker. Each main runs the
+`engine-v2` module in remote mode and dials the `api` container over the stack
+network.
+The worker runs only what stays on the legacy engine, because the mains send
+manual runs to workers in multi-main.
+The engine container runs `n8n engine`, has no `DB_*` env and no encryption
+key, resolves credentials through the control plane server of main 1, and
+keeps its own `n8n_engine` database on the dedicated `engine-postgres`
+service. Execution responses and lifecycle events travel back to the mains
+over the stack's Redis, and the engine keeps its work queues there too.
+Multi-main needs a license: set
+`N8N_LICENSE_ACTIVATION_KEY` or `N8N_LICENSE_CERT`. Under that stack
 every workflow the API helpers create gets `settings.engineType = 'v2'`, so a
 spec proves parity without changes.
 
@@ -296,7 +307,10 @@ specs that engine v2 does not run yet:
 pnpm --filter=n8n-playwright test:container:engine-v2:e2e tests/e2e/api/manual-run-outcome.spec.ts
 ```
 
-For a local stack with the engine: `pnpm --filter n8n-containers stack --engine`.
+For a local stack with one engine container per role:
+`pnpm --filter n8n-containers stack --split-engine-roles`. Add
+`--mains 2 --workers 1` for the topology of the project. For one engine
+container with every role, use `--engine` instead.
 
 ### Worker Isolation (Fresh Database)
 

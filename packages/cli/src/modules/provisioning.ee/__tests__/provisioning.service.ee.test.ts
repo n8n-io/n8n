@@ -642,7 +642,7 @@ describe('ProvisioningService', () => {
 	});
 
 	describe('provisionProjectRolesForUser', () => {
-		it('should do nothing if the projectIdToRole is not an array', async () => {
+		it('should do nothing if the projectIdToRole is not an array or non-empty string', async () => {
 			const userId = 'user-id-123';
 			const projectIdToRole = { not: 'an array' };
 
@@ -654,14 +654,14 @@ describe('ProvisioningService', () => {
 			expect(entityManager.delete).not.toHaveBeenCalled();
 			expect(logger.warn).toHaveBeenCalledTimes(1);
 			expect(logger.warn).toHaveBeenCalledWith(
-				'Skipping project role provisioning. Invalid projectIdToRole type: expected array, received object',
+				'Skipping project role provisioning. Invalid projectIdToRole type: expected array or non-empty string, received object',
 				{ userId, projectIdToRoles: projectIdToRole },
 			);
 		});
 
-		it('should do nothing if projectIdToRole is not an array', async () => {
+		it('should do nothing if projectIdToRole is an empty string', async () => {
 			const userId = 'user-id-123';
-			const projectIdToRole = 'invalid-json-string';
+			const projectIdToRole = '';
 
 			provisioningService['isProjectRolesProvisioningEnabled'] = vi.fn().mockResolvedValue(true);
 
@@ -671,8 +671,26 @@ describe('ProvisioningService', () => {
 			expect(entityManager.delete).not.toHaveBeenCalled();
 			expect(logger.warn).toHaveBeenCalledTimes(1);
 			expect(logger.warn).toHaveBeenCalledWith(
-				'Skipping project role provisioning. Invalid projectIdToRole type: expected array, received string',
+				'Skipping project role provisioning. Invalid projectIdToRole type: expected array or non-empty string, received string',
 				{ userId, projectIdToRoles: projectIdToRole },
+			);
+		});
+
+		it('should do nothing if projectIdToRole is a malformed string', async () => {
+			const userId = 'user-id-123';
+			const projectIdToRole = 'invalid-json-string';
+
+			provisioningService['isProjectRolesProvisioningEnabled'] = vi.fn().mockResolvedValue(true);
+
+			await provisioningService.provisionProjectRolesForUser(userId, projectIdToRole);
+
+			expect(projectService.addUser).not.toHaveBeenCalled();
+			expect(entityManager.delete).not.toHaveBeenCalled();
+			expect(eventService.emit).not.toHaveBeenCalled();
+			expect(logger.warn).toHaveBeenCalledTimes(1);
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Skipping invalid project role mapping entry. Expected format "projectId:displayName", received "invalid-json-string".',
+				{ userId, entry: projectIdToRole },
 			);
 		});
 
@@ -901,6 +919,73 @@ describe('ProvisioningService', () => {
 				entityManager,
 			);
 		});
+
+		// IAM-1938: Some IdPs send a single project role claim as a plain string instead of an array.
+		it('should provision a project role when the claim is a single non-empty string', async () => {
+			onTestFinished(() => {
+				projectRepository.find.mockReset();
+			});
+
+			const userId = 'user-id-123';
+			const projectIdToRole = 'project-1:editor';
+			// Mocks query to find existing projects
+			projectRepository.find.mockResolvedValueOnce([mock<Project>({ id: 'project-1' })]);
+			// Mocks query to find currently accessible projects
+			projectRepository.find.mockResolvedValueOnce([]);
+			roleRepository.find.mockResolvedValue([
+				mock<Role>({ displayName: 'editor', slug: 'project:editor' }),
+			]);
+
+			provisioningService['isProjectRolesProvisioningEnabled'] = vi.fn().mockResolvedValue(true);
+
+			await provisioningService.provisionProjectRolesForUser(userId, projectIdToRole);
+
+			expect(projectService.addUser).toHaveBeenCalledTimes(1);
+			expect(projectService.addUser).toHaveBeenCalledWith(
+				'project-1',
+				{ userId, role: 'project:editor' },
+				entityManager,
+			);
+			expect(eventService.emit).toHaveBeenCalledWith('sso-user-project-access-updated', {
+				projectsAdded: 1,
+				projectsRemoved: 0,
+				userId,
+			});
+			expect(logger.warn).not.toHaveBeenCalled();
+		});
+
+		it('should remove stale project access when the claim is a single non-empty string', async () => {
+			const userId = 'user-id-123';
+			const projectIdToRole = 'project-1:editor';
+			projectRepository.find.mockResolvedValueOnce([mock<Project>({ id: 'project-1' })]);
+			projectRepository.find.mockResolvedValueOnce([
+				mock<Project>({ id: 'project-1', type: 'team' }),
+				mock<Project>({ id: 'project-2', type: 'team' }),
+			]);
+			roleRepository.find.mockResolvedValue([
+				mock<Role>({ displayName: 'editor', slug: 'project:editor' }),
+			]);
+
+			provisioningService['isProjectRolesProvisioningEnabled'] = vi.fn().mockResolvedValue(true);
+
+			await provisioningService.provisionProjectRolesForUser(userId, projectIdToRole);
+
+			expect(entityManager.delete).toHaveBeenCalledWith(ProjectRelation, {
+				projectId: 'project-2',
+				userId,
+			});
+			expect(projectService.addUser).toHaveBeenCalledWith(
+				'project-1',
+				{ userId, role: 'project:editor' },
+				entityManager,
+			);
+			expect(eventService.emit).toHaveBeenCalledWith('sso-user-project-access-updated', {
+				projectsAdded: 1,
+				projectsRemoved: 1,
+				userId,
+			});
+		});
+
 		it('should filter out non-project roles', async () => {
 			const userId = 'user-id-123';
 			const projectIdToRole = ['project1:admin'];

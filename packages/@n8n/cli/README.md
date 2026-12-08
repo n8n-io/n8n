@@ -61,7 +61,8 @@ n8n-cli --url=https://my-n8n.app.n8n.cloud --api-key=n8n_api_xxxxx workflow list
 | `user` | `list`, `get` |
 | `config` | `set-url`, `set-api-key`, `show` |
 | `promotion-provider` | `list`, `get`, `create`, `update`, `delete`, `list-repositories`, `list-branches` |
-| `promotion-environment` | `list`, `get`, `create`, `update`, `delete`, `connect`, `disconnect`, `list-changes`, `list-apply-changes`, `promote`, `promote-selection`, `apply`, `apply-continue`, `apply-selection`, `apply-selection-continue`, `list-projects`, `list-missing-projects`, `create-missing-projects`, `add-project`, `remove-project` |
+| `promotion-environment` | `list`, `get`, `create`, `update`, `delete`, `connect`, `disconnect`, `list-changes`, `list-apply-changes`, `promote-check`, `promote`, `promote-selection`, `apply`, `apply-continue`, `apply-selection`, `apply-selection-continue`, `list-projects`, `list-missing-projects`, `create-missing-projects`, `add-project`, `remove-project` |
+| `promotion-review` | `list`, `get` |
 | `source-control` | `pull` |
 | `package` | `export`, `import` _(beta)_, `import-selection` _(beta)_ |
 | `skill` | `install` |
@@ -76,8 +77,20 @@ Import the archive with `package import --file=<file.n8np>`. The shared
 `--conflict-policy`, `--id-policy`, and `--publishing-policy` settings apply to
 both Agents and workflows. `--conflict-policy` also applies to the skills of
 imported Agents. Only `source` is supported for `--id-policy`.
+Use `package export --skill-id=<id>` for selected project or instance Skills.
+Use `--include-skills` with `--project-id` to include all project Skills.
+Import with `package import --file=<file.n8np>`. Use `--skill-id` to select Skills
+and `--delete-skill-id` for explicit removals. `package import-selection` accepts
+`--selected-skill-ids` and `--deleted-skill-ids`. Skill updates use
+`--conflict-policy`. Published pins remain unchanged.
 See [package commands](docs/commands/package.md)
 for scopes, defaults, and examples. Agent packages use the ordinary import command.
+
+`promotion-environment promote`, `promote-selection`, `apply-continue`, and
+`apply-selection-continue` stop with exit code `4` when workflows have missing
+dependencies that need a confirmation. They list the dependencies and change
+nothing. Pass `--confirm-missing-dependencies` to continue without them. See
+[Confirm missing dependencies](docs/commands/promotions.md#confirm-missing-dependencies).
 
 ## Output formats
 
@@ -138,3 +151,16 @@ pnpm typecheck
 ## License
 
 See [LICENSE.md](LICENSE.md) for details.
+
+Project Preferences, including those in personal projects, instance Preferences,
+and your own personal Preferences can travel in packages.
+See [Preferences](docs/commands/package.md#preferences) for scope,
+permission, protection, and format requirements.
+
+| Package flag | Purpose |
+| --- | --- |
+| `export --preference-id=<uuid>` | Export a selected shared or personal Preference. Personal Preferences must belong to you. Repeat for more IDs. |
+| `export --project-id=<id> --include-preferences=true` | Include Preferences from a team or personal project. |
+| `import --preference-conflict-policy=replace` | Explicitly replace changed content for matching IDs. |
+| `import-selection --selected-preference-ids=<uuid>` | Import only selected Preferences. |
+| `import --deleted-preference-ids=<uuid>` | Remove explicit destination rows. Also works with `import-selection`. |

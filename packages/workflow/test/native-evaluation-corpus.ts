@@ -124,6 +124,9 @@ export const HANDLED_CORPUS: string[] = [
 	'={{ $json.item.name.toUpperCase($json.item.count) }}',
 	// Optional-call form (`?.()` marks the call, not the member).
 	'={{ $json.item.name.toUpperCase?.() }}',
+	"={{ $json.item.missing.toUpperCase?.() ?? 'fallback' }}",
+	"={{ $json.item.nothing.toUpperCase?.() ?? 'fallback' }}",
+	"={{ $json.item.missing?.toUpperCase?.() ?? 'fallback' }}",
 	// Optional computed members (`?.[...]`).
 	"={{ $json.item?.['name'] }}",
 	'={{ $json.item.names?.[0] }}',
@@ -217,6 +220,9 @@ export const HANDLED_CORPUS: string[] = [
 	"={{ $json.item.names.map(n => n.missing?.deep ?? 'd') }}",
 	'={{ $json.item.missing?.map(n => n) }}',
 	'={{ $json.item.names?.map(n => n) }}',
+	"={{ $json.item.missing.map?.(n => n) ?? 'fallback' }}",
+	"={{ $json.item.nothing.map?.(n => n) ?? 'fallback' }}",
+	"={{ $json.item.missing?.map?.(n => n) ?? 'fallback' }}",
 	"={{ [1, 'a'].map(x => x + 1) }}",
 	// Empty receivers. (Sparse ones are pinned per engine in the parity test.)
 	'={{ $json.item.empty.some(n => true) }}',
@@ -252,6 +258,17 @@ export const HANDLED_CORPUS: string[] = [
 	"={{ $json.item.my_object.hasField('addresses') }}",
 	'={{ $json.item.count.round(1) }}',
 	'={{ $json.item.count.isEven() }}',
+	'={{ $json.item.count.format() }}',
+	"={{ $json.item.count.format('') }}",
+	'={{ $json.item.when.format() }}',
+	'={{ $json.item.name.urlEncode() }}',
+	'={{ $json.item.name.base64Decode() }}',
+	"={{ $json.item.count.format('not a locale') }}",
+	'={{ $json.item.my_object.urlEncode() }}',
+	"={{ '\\uD800'.urlEncode() }}",
+	"={{ 'a\\uD83Db'.urlEncode() }}",
+	"={{ '7aCA'.base64Decode() }}",
+	"={{ 'a@b.com'.base64Decode() }}",
 	'={{ $json.item.active.toInt() }}',
 	'={{ $json.item.when.isEmpty() }}',
 	'={{ $json.item.names.map(n => n.toTitleCase()) }}',
@@ -480,11 +497,7 @@ export const DECLINED_CORPUS: string[] = [
 	// A comment hides the call from the extendSyntax regex.
 	'={{ $json.item.names.first /* c */ () }}',
 	'={{ $json.item.names.first // c\n () }}',
-	'={{ $json.item.count.format() }}',
-	'={{ $json.item.when.format() }}',
 	'={{ $json.item.name.extractUrlPath() }}',
-	'={{ $json.item.name.urlEncode() }}',
-	'={{ $json.item.name.base64Decode() }}',
 	'={{ $json.item.name.padStart(8) }}',
 	// sort()/fill() mutate the receiver in place; only immutable variants are
 	// allowlisted. A callback makes any call non-simple.

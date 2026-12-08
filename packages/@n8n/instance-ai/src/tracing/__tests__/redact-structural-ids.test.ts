@@ -70,6 +70,6 @@ describe('redactLangSmithTelemetrySpan structural id preservation', () => {
 		expect(redacted.attributes['langsmith.span.parent_id']).toBe(
 			'00000000-0000-0000-1d18-3fc2f08b306f',
 		);
-		expect(redacted.attributes.authorization).toBe('[redacted]');
+		expect(redacted.attributes.authorization).toBe('[REDACTED:secret]');
 	});
 });

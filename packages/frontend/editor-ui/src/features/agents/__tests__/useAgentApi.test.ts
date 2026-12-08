@@ -5,13 +5,18 @@ import { getFullApiResponse, makeRestApiRequest, request } from '@n8n/rest-api-c
 import {
 	cancelAgentChatExecution,
 	cancelAgentChatRun,
+	commitAgentTestRunActions,
 	createAgent,
 	deleteN8nChatThread,
 	deleteSystemAgentThread,
+	generateAgentTestScenarios,
 	getAgentBackgroundJobs,
 	getAgentBudgetSpend,
 	getAgentChatQueue,
 	getAgentTaskCancellation,
+	getAgentHitlChannels,
+	getAgentHitlChannelOptions,
+	getIntegrationAccount,
 	getN8nChatAgent,
 	getN8nChatThread,
 	removeAgentQueuedMessage,
@@ -33,6 +38,9 @@ import {
 	createAgentSkill,
 	getSkillDetail,
 	updateAgentSkill,
+	getAgentTestRunTools,
+	resetAgentTestRun,
+	setAgentTraceCollection,
 } from '../composables/useAgentApi';
 import type { SkillListItem } from '@n8n/api-types';
 import type { AgentResource, AgentJsonConfig } from '../types';
@@ -48,6 +56,70 @@ const restApiContext = { baseUrl: '/rest', pushRef: 'push-ref' };
 describe('useAgentApi', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+	});
+
+	describe('test run', () => {
+		it('reads the test run tools of an agent', async () => {
+			const response = {
+				tools: [{ toolName: 'gmail_send', kind: 'node', testability: 'simulated' }],
+			};
+			vi.mocked(makeRestApiRequest).mockResolvedValue(response);
+
+			await expect(getAgentTestRunTools(restApiContext, 'project/1', 'agent/1')).resolves.toEqual(
+				response,
+			);
+
+			expect(makeRestApiRequest).toHaveBeenCalledExactlyOnceWith(
+				restApiContext,
+				'GET',
+				'/projects/project%2F1/agents/v2/agent%2F1/test-run/tools',
+			);
+		});
+
+		it('resets the test run of one chat session', async () => {
+			vi.mocked(makeRestApiRequest).mockResolvedValue({ reset: true });
+
+			await expect(
+				resetAgentTestRun(restApiContext, 'project/1', 'agent/1', 'session-1'),
+			).resolves.toEqual({ reset: true });
+
+			expect(makeRestApiRequest).toHaveBeenCalledExactlyOnceWith(
+				restApiContext,
+				'POST',
+				'/projects/project%2F1/agents/v2/agent%2F1/test-run/reset',
+				{ sessionId: 'session-1' },
+			);
+		});
+	});
+
+	describe('setAgentTraceCollection', () => {
+		it('saves the trace collection choice of the agent with PATCH', async () => {
+			vi.mocked(makeRestApiRequest).mockResolvedValueOnce({ collectTraces: true });
+
+			await setAgentTraceCollection(restApiContext, 'project/1', 'agent/1', true);
+
+			expect(makeRestApiRequest).toHaveBeenCalledExactlyOnceWith(
+				restApiContext,
+				'PATCH',
+				'/projects/project%2F1/agents/v2/agent%2F1/trace-collection',
+				{ collectTraces: true },
+			);
+		});
+	});
+
+	describe('getIntegrationAccount', () => {
+		it('requests the account of the integration type with GET', async () => {
+			vi.mocked(makeRestApiRequest).mockResolvedValueOnce({ botName: 'bot' });
+
+			await expect(
+				getIntegrationAccount(restApiContext, 'project-1', 'agent-1', 'slack/x'),
+			).resolves.toEqual({ botName: 'bot' });
+			expect(makeRestApiRequest).toHaveBeenCalledWith(
+				restApiContext,
+				'GET',
+				'/projects/project-1/agents/v2/agent-1/integrations/slack%2Fx/account',
+			);
+		});
 	});
 
 	describe('listAttachableSkills', () => {
@@ -98,13 +170,26 @@ describe('useAgentApi', () => {
 		});
 
 		it('sends how the user made the skill with the create request', async () => {
-			await createAgentSkill(restApiContext, 'project-1', 'agent-1', skill, undefined, 'upload');
+			const telemetry = {
+				navigation_source: 'agent_picker' as const,
+				flow_id: 'b23b6134-b7a7-4912-a635-6d38cbbe0ae8',
+				add_entry_point: 'agent_picker' as const,
+			};
+			await createAgentSkill(
+				restApiContext,
+				'project-1',
+				'agent-1',
+				skill,
+				undefined,
+				'upload',
+				telemetry,
+			);
 
 			expect(makeRestApiRequest).toHaveBeenCalledWith(
 				restApiContext,
 				'POST',
 				'/projects/project-1/agents/v2/agent-1/skills',
-				{ ...skill, method: 'upload' },
+				{ ...skill, method: 'upload', telemetry },
 			);
 		});
 
@@ -427,6 +512,24 @@ describe('useAgentApi', () => {
 		});
 	});
 
+	describe('generateAgentTestScenarios', () => {
+		it('posts to the test-scenarios endpoint with encoded identifiers and optional previousScenarios', async () => {
+			vi.mocked(makeRestApiRequest).mockResolvedValueOnce({ scenarios: ['Scenario 1'] });
+
+			const result = await generateAgentTestScenarios(restApiContext, 'project/1', 'agent/1', {
+				previousScenarios: ['Old scenario'],
+			});
+
+			expect(result).toEqual({ scenarios: ['Scenario 1'] });
+			expect(makeRestApiRequest).toHaveBeenCalledWith(
+				restApiContext,
+				'POST',
+				'/projects/project%2F1/agents/v2/agent%2F1/chat/test-scenarios',
+				{ previousScenarios: ['Old scenario'] },
+			);
+		});
+	});
+
 	it('encodes the Stop route identifiers', async () => {
 		vi.mocked(makeRestApiRequest).mockResolvedValueOnce({ cancelRequested: true });
 
@@ -730,6 +833,60 @@ describe('useAgentApi', () => {
 				{ type: 'slack', credentialId: '', settings: { channel: 'C1' } },
 				{ type: 'n8n_chat', credentialId: '' },
 			]);
+		});
+	});
+
+	describe('commitAgentTestRunActions', () => {
+		it('posts testChatId and actionIds to the test-run commit endpoint', async () => {
+			const response = {
+				committedAt: '2026-11-20T14:05:00.000Z',
+				results: [{ actionId: 'call-1', toolName: 'slack__post_message', status: 'done' }],
+			};
+			vi.mocked(makeRestApiRequest).mockResolvedValueOnce(response);
+
+			const result = await commitAgentTestRunActions(restApiContext, 'project-1', 'agent-1', {
+				testChatId: 'chat-1',
+				actionIds: ['call-1'],
+			});
+
+			expect(makeRestApiRequest).toHaveBeenCalledWith(
+				restApiContext,
+				'POST',
+				'/projects/project-1/agents/v2/agent-1/test-run/commit',
+				{ testChatId: 'chat-1', actionIds: ['call-1'] },
+			);
+			expect(result).toEqual(response);
+		});
+	});
+
+	describe('Human review channels', () => {
+		it('lists the review channels of an agent', async () => {
+			vi.mocked(makeRestApiRequest).mockResolvedValue([]);
+			await getAgentHitlChannels(restApiContext, 'project 1', 'agent/1');
+			expect(makeRestApiRequest).toHaveBeenCalledWith(
+				restApiContext,
+				'GET',
+				'/projects/project%201/agents/v2/agent%2F1/hitl/channels',
+			);
+		});
+
+		it('sends the destination search as query options', async () => {
+			vi.mocked(makeRestApiRequest).mockResolvedValue({ options: [] });
+			const query = {
+				channel: 'discord' as const,
+				credentialId: 'bot',
+				field: 'recipient' as const,
+				query: 'approvals',
+				cursor: 'next',
+				guildId: '123',
+			};
+			await getAgentHitlChannelOptions(restApiContext, 'project-1', 'agent-1', query);
+			expect(makeRestApiRequest).toHaveBeenCalledWith(
+				restApiContext,
+				'GET',
+				'/projects/project-1/agents/v2/agent-1/hitl/channel-options',
+				query,
+			);
 		});
 	});
 });

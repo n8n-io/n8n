@@ -98,7 +98,7 @@ A rule of this kind is written on `/credential-type-policies` and
 `/projects/:projectId/credential-type-policies`, behind `credentialTypePolicy:manage` — its
 own permission, because blocking `oAuth2Api` is a wider lever than blocking one node.
 
-It implements all eight points:
+It implements every point except `executionAdmission`:
 
 | Point                    | What it reads                                         |
 | ------------------------ | ----------------------------------------------------- |
@@ -216,7 +216,11 @@ A policy lives in three tables:
 
 `projectId: null` is the instance scope. An unwritten scope has no row: it allows everything and
 reports version `0`, so a first write sends `expectedVersion: 0`. One accepted write moves the
-version by exactly one, whatever it changed.
+version by exactly one, whatever it changed. An access write that changes no rule writes nothing
+(see [Setting the access of a type](#setting-the-access-of-a-type)).
+
+Only a team project can have a scope row. A personal project always follows the instance policy.
+A write for a personal project fails with 400, and a write for an unknown project fails with 404.
 
 Evaluation is `instance ∩ project`, and a project can only restrict further. `delegate` is the
 one exception: an instance `delegate` is satisfied only by an explicit project `allow` rule,
@@ -248,6 +252,25 @@ policy. An installed node that `NODES_EXCLUDE` or `NODES_INCLUDE` filters out is
 either. The policy still enforces its rule, because evaluation matches type names, but a policy
 cannot make a filtered-out node available. One exception: a write rejects a `package` rule on `n8n-creds-base`, because no package
 can ever provide it.
+
+A project `allow` rule can also be useless. When the instance policy denies every type for which
+the rule is the first match, the project policy cannot re-allow them. The write returns a
+`blockedByInstance` warning for that rule. The warning applies to project scope only, because
+the instance has no higher scope. A rule that the instance cuts in part gets no warning. An
+instance `delegate` gets no warning either. The check uses the same type resolution as the
+evaluator, including tool variants. It also checks each type that an instance rule names, so a
+project `allow` of a base node gets no warning when the instance delegates or allows its tool
+variant by name. The warning has no instance rule id, because a project admin
+cannot read the instance policy. It shows what `GET .../project/access` already shows: whether
+the instance denies a type. Nothing is stored. Every request computes the warning from the
+current instance policy. A policy document write has no project, so it never returns
+`blockedByInstance`.
+
+Every admin policy `GET` returns the same `warnings` as the matching `PUT`, for both kinds. The
+`GET` lints the flattened rules of the scope in evaluation order. A `PUT` edits a scope that has
+one attached document, so both lists agree for every policy that a `PUT` can edit. A `GET` does
+not validate the stored rules, and so it never rejects them. The public API reads return no
+`warnings`. A public project `PUT` returns `blockedByInstance`, because it shares the write path.
 
 ### Reading it on the execution path
 
@@ -283,9 +306,10 @@ The module loads the snapshot in `init()`, before the process takes work. If tha
 fails, the process still boots: decisions read the database directly, under the same deadline,
 and the poll retries the load.
 
-The admin reads (`getEffectivePolicy`, behind the `GET` routes) read the database on purpose:
-the `version` they report is what the editor sends back as `expectedVersion`, so a stale read
-there would surface as a write conflict.
+The admin reads (`getEffectivePolicy`, behind the `GET` routes through
+`getEffectivePolicyWithWarnings`) read the database on purpose: the `version` they report is what
+the editor sends back as `expectedVersion`, so a stale read there would surface as a write
+conflict. The instance policy that the `blockedByInstance` check needs is read the same way.
 
 ### The access of each type at instance scope
 
@@ -301,10 +325,182 @@ write between them can return newer rules under the older `version`. A write tha
 `version` back then fails with a conflict, so no change is lost.
 
 The credential route lists the type names of `available-credential-types`. The node route lists
-the type names of `available-types`, but it leaves out a generated tool variant when the same rule,
-or the default action, decides the variant and its base type. Such a variant has the access of its
-base. When a different rule decides the variant, for example an earlier `name` rule for the
-variant (see the rule order above), the variant keeps its row so that the admin can see that rule.
+the type names of `available-types`, and it decides which node types the admin pages list. It
+leaves out two kinds of type:
+
+- A generated tool variant that the same rule, or the default action, decides as its base type.
+  Such a variant has the access of its base. When a different rule decides the variant, for
+  example an earlier `name` rule for the variant (see the rule order above), the variant keeps its
+  row so that the admin can see that rule.
+- A hidden node type, unless an instance `name` rule decides it, for the same reason. The `hidden`
+  flag comes from the static `types/nodes.json`, because a main process releases the node
+  descriptions from memory after startup. The route fails when it cannot read that file.
+
+### The access of each type in one project
+
+`GET /projects/:projectId/node-type-policies/project/access` and
+`GET /projects/:projectId/credential-type-policies/project/access` return, for every listed type,
+the composed verdict (`allow` or `deny`), the scope that decides it, the matched rule,
+`optInAvailable` and `blockedAllow`. They also return `instanceVersion` and `projectVersion`. The
+project policy page uses them for its "Set by" column, and sends `projectVersion` back with a write.
+
+- `blockedAllow` is `true` when the instance denies the type and the first project rule that
+  matches it is an `allow`. That rule cannot apply to this type. The flag works for every
+  selector, and it is set for each type, so a project `allow` rule that the instance cuts in part
+  sets it for the denied types only. The `blockedByInstance` warning is for each rule, and only for
+  a rule that the instance cuts in full.
+
+- The routes read both scopes through `getEffectivePolicy`, not the snapshot, for the reason given
+  for the instance access route.
+- The rows are the types that the instance access route lists, plus the types that the same rule
+  lists for the project policy alone. So a project `name` rule on a hidden type, or a project rule
+  that decides a tool variant and not its base, keeps a row, and the project admin can undo it.
+  Each scope is listed with its own rules, because a rule id is unique only in one scope.
+- These extra rows are not in the counts below, so the page can show more rows than the counts.
+- A user with the global scope passes the project check for any id, so the routes return 404 for a
+  project id that does not exist. Other users get 403 from the project check first.
+
+### The policy state of each team project
+
+`GET /project-policies` returns one entry for each team project, for both kinds. A personal project
+has no entry. The route needs `nodeTypePolicy:manage` and `credentialTypePolicy:manage`, so it
+checks the second scope in the handler.
+
+`hasPolicy` is `true` when the project has a scope row of either kind. `updatedAt` is the later
+`updatedAt` of those rows. Every write moves the scope's version, and so its `updatedAt`. A
+project that resets to allow-all keeps its rows, and so keeps `hasPolicy: true`.
+
+`DELETE /project-policies/:projectId?nodeTypesVersion=&credentialTypesVersion=` deletes the
+project's rows of both kinds in one transaction, with the same two permission scopes. The project
+then follows the instance policy. Each version must match the current version of its kind, and a
+kind with no row is at version 0. A stale version fails with 409 and deletes nothing. A project
+with no row of either kind fails with 404. The attachments of the rows go with them. The attached
+documents stay, also a document that no other scope uses: only `DELETE /policies/:policyId`
+deletes a document.
+
+The counts are counts of types, not of rules, over the types the instance policy page lists:
+
+- Credential types: every known credential type.
+- Node types: the types that the node access route lists.
+
+Each project's verdicts are compared with the verdicts of a project that has no policy:
+
+- `effective` counts the composed verdicts. An unsatisfied `delegate` counts as restricted, as
+  enforcement treats it. A project with no scope row gets the totals of a project without a
+  policy.
+- `restricted` counts the types that the instance allows and the project blocks.
+- `optedIn` counts the types that the instance delegates and the project allows.
+
+A project rule on a hidden type, or on a tool variant that follows its base, adds nothing to the
+counts. The counts compare each project with the same list of types, type by type.
+
+### The access of one type in every team project
+
+`GET /node-type-policies/project-access?name=` and
+`GET /credential-type-policies/project-access?name=` return the access of one type in each team
+project, and the instance access of that type. The type name is a query parameter, because node
+type names can contain `/`. Each route needs the policy scope of its own kind only.
+
+The service checks the name first. A name that no loaded type of that kind has returns 404. This
+is the check that rule writes use for `notLoaded`, so a tool variant passes through its base.
+
+`projects` holds one entry for each team project, and no personal project. The service iterates
+the team project IDs, so a deleted project that the snapshot still holds is not in the list. A team
+project with no scope row gets the result of a project without a policy. Each entry has a `source`:
+
+- `instance-lock`: the instance denies the type. A project rule cannot change that.
+- `project`: the project policy decides.
+- `instance`: the project follows the instance result. An unsatisfied `delegate` is here too,
+  because the project can still opt in.
+
+`instance` is the access of the instance policy alone, so it can be `delegate`.
+
+The route reads the snapshot, as enforcement does, so the result shows what n8n enforces. On
+another main, the result can lag a write for a short time, until the reload command arrives or
+the fingerprint poll runs. The counts of `GET /project-policies` read the database, so for that
+short time the two can disagree.
+
+### Which projects restrict each type
+
+`GET /node-type-policies/projects` and `GET /credential-type-policies/projects` return, for each
+type, the team projects that restrict it and the team projects that opt in to it. The Projects
+column on the instance policy page reads it in one call. Each route needs the `manage` scope of its
+own kind only.
+
+The response is `{ projects, types }`. `types` has an entry only for a type that at least one
+project restricts or opts in to. Only the types that the instance access route of that kind lists
+can have an entry. That page has no row for a hidden type or for a tool variant that follows its
+base, so a project rule on one of them adds no entry, the same as for the counts above.
+
+A project with a deny default restricts each listed type that it does not allow by a rule, so
+`types` can cover almost every listed type. Each entry therefore holds only project ids, and
+`projects` holds every team project once, in name order, with its name and icon. A project with no
+entry in `types` is still in `projects`.
+
+- `restrictedBy` lists the projects whose own policy denies the type, by a rule or by its default
+  action.
+- `optedInBy` lists the projects with an `allow` rule that matches the type, when the instance
+  delegates the type. An allow default does not opt in, the same as for a `delegate` at
+  enforcement. This is the same opt-in as the `optedIn` count of `GET /project-policies`.
+
+The `restricted` count of `GET /project-policies` compares composed verdicts, so it leaves out a
+project deny on a type that the instance denies too. This route lists that project, because an
+admin must see it before the admin allows the type at instance scope. An `allow` rule on a type
+that the instance allows or denies changes nothing, so it is not an opt-in.
+
+Personal projects are left out. Each list is in project name order. The route reads the database,
+not the snapshot, so a project policy shows right after it is saved.
+
+### Give a team project its own policy
+
+`POST /project-policies` with the body `{ projectId }` gives a team project a policy of both kinds.
+It needs the same two scopes as the list. It returns the new entry, in the same shape as the list.
+
+- The call creates a scope row for each kind that has none, in one transaction. If one write
+  fails, the call saves nothing.
+- A new row has no rules and `defaultAction: 'allow'`, so the project gets the access that the
+  instance policy gives. A type that the instance delegates stays blocked, because only an
+  explicit project `allow` rule satisfies `delegate`.
+- A kind that already has a row does not change.
+- If the project already has a row of both kinds, the call returns 409.
+- A personal project returns 400. A project that does not exist returns 404.
+
+For each created kind, the call emits `node-type-policy-scope-updated` for the audit log, and
+`node-type-policy-saved` with `origin: 'add-project-policy'` for telemetry.
+
+### Setting the access of a type
+
+`PATCH /{node,credential}-type-policies/instance/access` and
+`PATCH /projects/:projectId/{node,credential}-type-policies/project/access` take
+`{ version, changes: [{ type, access }] }`. `access` is `allow`, `deny`, `delegate` (instance
+only) or `inherit`. The client does not send the rule list, so the order of the rules stays a
+server decision. `policy-access-changes.ts` places the rules:
+
+- `allow`, `deny` and `delegate` write a `name` rule at the position of the rule that decides
+  the type today, or at the end when the default action decides, and removes the other `name`
+  rules for the type. No earlier rule matches the type, so the new rule decides it and is never
+  shadowed. Every other type keeps its access. A generated tool variant that followed its base
+  follows the new rule.
+- `inherit` removes the `name` rules for the type. It also removes a `name` rule for a tool
+  variant that comes after the base rule: that rule never matched, and it would decide the
+  variant once the base rule is gone. It keeps `package` and `extends` rules, because those
+  decide other types too.
+
+The write goes through the same path as `PUT`, so the same version check, warnings and `409`
+for several attachments or a shared document apply. One call changes either all types or none.
+
+Unlike `PUT`, a call that leaves the rules as they are writes nothing and keeps the version, so
+it does not fail the next write of another admin. A stale `version` still fails with `409`, but
+the `409` for several attachments or a shared document does not apply, because the call changes
+no document.
+
+The response holds the policy that the call left, and `access`: the access of each type under that
+version, in the shape of the matching `GET .../access`. The node instance route takes the same
+`includeUninstalledCommunityTypes` query as its read. The server evaluates the access from the
+rules that it wrote, not from a new read, so `access` always has the version of the response and
+the client needs no second read. The inputs that can fail (the instance policy of a project write,
+the hidden types, the community node catalog) are read before the write, so that a saved change
+does not return an error.
 
 ### Usage counts of each credential type
 
@@ -381,12 +577,24 @@ through a sealed repository method, and the lint rule that guards that has no al
   asking — an OAuth authorize or revoke, the agents adapter, a log-streaming destination. There
   is no node type to evaluate there, and the credential's type is deliberately not a stand-in,
   so the decryption goes through.
+- **A project read with an `allow` rule costs one more read.** It reads the instance policy
+  without a cache and checks every known type against the project's rules. A project with no
+  `allow` rule skips both.
+- **`blockedByInstance` does not show a partial block.** A package `allow` that the instance cuts
+  in part gets no warning.
+- **A read of a scope with several attached documents can return a warning that points at
+  itself.** A rule id is unique in one document only. When two attached documents use the same
+  id, a `shadowed` warning can name that id as the rule and as the rule that shadows it. A `PUT`
+  cannot cause this, because it edits a scope that has one document.
 - **A policy change reaches other processes after the pubsub command, or within 30
   seconds.** The command normally takes effect about 300 ms after the last write. If a process
   misses it, the fingerprint poll finds the change on its next run.
 - **A row edited outside the service is picked up by the poll only.** A migration or manual
   SQL publishes no command. The poll sees the change if it moves a version, the row count or
   the newest `createdAt`.
+- **A version can repeat after a project policy delete.** A scope created again starts at
+  version 1. A client that read a version before the delete can match the new scope by chance,
+  and its write then passes the version check.
 - **Type-level policy is not a data boundary.** Blocking a node does not block the API behind
   it, because HTTP Request and Code remain available. Load-time exclusion
   (`NODES_EXCLUDE`) is the stronger tool for the types that must never load.
@@ -408,18 +616,22 @@ through a sealed repository method, and the lint rule that guards that has no al
 | File                                              | Role                                                                            |
 | ------------------------------------------------- | ------------------------------------------------------------------------------- |
 | `node-type-policy.check.ts`                       | Node types: the six points, the save diff, the violations                       |
-| `credential-type-policy.check.ts`                 | Credential types: all eight points, including `credentialSave`                  |
+| `credential-type-policy.check.ts`                 | Credential types: every point but `executionAdmission`, incl. `credentialSave` |
 | `policy-evaluator.ts`                             | Pure evaluation: first match per scope, then the instance ∩ project composition |
 | `policy-shadow-lint.ts`                           | Warns at write time about rules an earlier rule already covers                  |
-| `policy-rule-lint.ts`                             | Adds `notLoaded` warnings and merges all write-time warnings in rule order      |
+| `policy-access-changes.ts`                        | Places the rules for an access write, so that only the changed types move       |
+| `policy-rule-lint.ts`                             | Adds `notLoaded` and `blockedByInstance` warnings, merges all in rule order     |
 | `package-resolver.ts`                             | Resolves a type's package per `kind`, for the `package` selector                |
 | `type-availability-policy.service.ts`             | Reads and writes the store, with versioning and row locks                       |
 | `type-availability-policy-snapshot.ts`            | Holds every scope in memory for decisions, and keeps it fresh                   |
 | `effective-policy.ts`                             | The composed policy of one scope, and its allow-all default                     |
-| `type-availability-policy-instance.controller.ts` | Instance scope, documents, attachments and access of each type, `node-types`    |
-| `type-availability-policy-project.controller.ts`  | A project's own scope, for project admins, `node-types`                         |
-| `credential-type-policy-instance.controller.ts`   | Instance scope, documents, attachments and access of each type, `credential-types` |
-| `credential-type-policy-project.controller.ts`    | A project's own scope, for project admins, `credential-types`                   |
+| `type-availability-policy-instance.controller.ts` | Instance scope, documents, attachments, access and projects of each type, and access of one type in each team project, `node-types` |
+| `type-availability-policy-project.controller.ts`  | A project's own scope and access of each type, for project admins, `node-types` |
+| `credential-type-policy-instance.controller.ts`   | Instance scope, documents, attachments, access and projects of each type, and access of one type in each team project, `credential-types` |
+| `credential-type-policy-project.controller.ts`    | A project's own scope and access of each type, for project admins, `credential-types` |
+| `project-policies.controller.ts`                  | List and create the project policies of team projects, for both kinds           |
+| `listed-node-types.ts`                            | The node types the policy pages list, for the access routes and counts          |
+| `hidden-node-types.ts`                            | The hidden node types, read from the static node types file                     |
 | `available-types.controller.ts`                   | The effective type set for one project, for the builder                         |
 | `sub-workflow-policy-check.controller.ts`         | The start violations a parent's call to a sub-workflow would hit                |
 | `sub-workflow-policy-check.service.ts`            | Caller policy, draft and published evaluation, and project name disclosure      |

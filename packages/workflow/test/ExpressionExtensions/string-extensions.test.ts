@@ -71,8 +71,54 @@ describe('Data Transformation Functions', () => {
 			);
 		});
 
-		test('.removeTags should work correctly on a string', () => {
-			expect(evaluate('={{ "<html><head>test</head></html>".removeTags() }}')).toEqual('test');
+		describe('.removeTags', () => {
+			test('should work correctly on a string', () => {
+				expect(evaluate('={{ "<html><head>test</head></html>".removeTags() }}')).toEqual('test');
+			});
+
+			test.each([
+				['<b>bold</b>, <a>link</a>', 'bold, link'],
+				['<p class="x">Hi</p><br/>there', 'Hithere'],
+				['<!-- note -->text', 'text'],
+				['<?xml version="1.0"?><a>x</a>', 'x'],
+				['<élan>x</élan>', 'x'],
+				['<_id>idhere</_id>', 'idhere'],
+				['<:x>y</:x>', 'y'],
+				['<ns:tag>y</ns:tag>', 'y'],
+				['trailing <b', 'trailing '],
+			])('should remove the tags from %s', (input, expected) => {
+				expect(evaluate('={{ $json.value.removeTags() }}', [{ value: input }])).toEqual(expected);
+			});
+
+			test.each([
+				['price < 100 USD', 'price  100 USD'],
+				['a<2 and b>1', 'a2 and b>1'],
+				['x <= y', 'x = y'],
+				['I <3 you', 'I 3 you'],
+				['a < b and c > d', 'a  b and c > d'],
+				['<< 3', ' 3'],
+				['<>', '>'],
+				['<%= name %>', '%= name %>'],
+				['price <€50 today', 'price €50 today'],
+				['<b>bold</b> < 100', 'bold  100'],
+			])('should keep the text after a less-than sign in %s', (input, expected) => {
+				expect(evaluate('={{ $json.value.removeTags() }}', [{ value: input }])).toEqual(expected);
+			});
+
+			test.each([
+				['<<b>script>alert(1)<</b>/script>', 'script>alert(1)/script>'],
+				['<<img>img src=x onerror=alert(1)>', 'img src=x onerror=alert(1)>'],
+			])('should not leave a tag in the output of %s', (input, expected) => {
+				expect(evaluate('={{ $json.value.removeTags() }}', [{ value: input }])).toEqual(expected);
+			});
+
+			test('should not form a tag when two outputs are joined', () => {
+				expect(
+					evaluate('={{ $json.code.removeTags() + $json.phone.removeTags() }}', [
+						{ code: '+49 <', phone: 'a href=https://example.com>Call' },
+					]),
+				).toEqual('+49 a href=https://example.com>Call');
+			});
 		});
 
 		test('.removeMarkdown should work correctly on a string', () => {
@@ -222,6 +268,33 @@ describe('Data Transformation Functions', () => {
 			expect(
 				evaluate('={{ "IP URL: http://192.168.1.1:8000/path?q=value#frag".extractUrl() }}'),
 			).toEqual('http://192.168.1.1:8000/path?q=value#frag');
+		});
+
+		test.each([
+			['Docs: https://docs.n8n.io.', 'https://docs.n8n.io'],
+			['Visit https://example.com, then come back', 'https://example.com'],
+			['File at https://example.com/data.csv;', 'https://example.com/data.csv'],
+			['Search https://example.com/search?q=n8n!', 'https://example.com/search?q=n8n'],
+			['See (https://example.com) for details', 'https://example.com'],
+			['(see https://example.com/docs).', 'https://example.com/docs'],
+			['Wiki (https://example.com/C_(lang))', 'https://example.com/C_(lang)'],
+			['Go to <https://example.com/a> now', 'https://example.com/a'],
+			['Go to "https://example.com/a" now', 'https://example.com/a'],
+		])('.extractUrl should stop where the URL stops in %j', (text, url) => {
+			expect(evaluate('={{ $json.text.extractUrl() }}', [{ text }])).toEqual(url);
+		});
+
+		test.each([
+			'https://example.com/',
+			'https://example.com/a.b,c;d:e!f',
+			'https://example.com/?time=12:30',
+			'https://example.com/?q=:)&page=2',
+			'https://en.wikipedia.org/wiki/C_(programming_language)',
+			"https://en.wikipedia.org/wiki/Kids'_Choice_Awards",
+		])('.extractUrl should keep all characters of %j', (url) => {
+			expect(evaluate('={{ $json.text.extractUrl() }}', [{ text: `Go to ${url} now` }])).toEqual(
+				url,
+			);
 		});
 
 		test('.extractDomain should work on a string', () => {
@@ -386,6 +459,29 @@ describe('Data Transformation Functions', () => {
 			expect(evaluate('={{ "hi".extractUrlPath() }}')).toBeUndefined();
 		});
 
+		test.each([
+			['https://de.wikipedia.org/wiki/Käse', '/wiki/K%C3%A4se'],
+			['https://example.com/my report.pdf', '/my%20report.pdf'],
+			['https://example.com/a<b>c', '/a%3Cb%3Ec'],
+			['https://example.com/v1/../v2/users', '/v2/users'],
+			['https://example.com/a/./b', '/a/b'],
+			['https://example.com/a/b/..', '/a/'],
+			['https://example.com/a%2fb', '/a%2fb'],
+			['https://example.com/a+b;c=d', '/a+b;c=d'],
+			['http:example.com/path', '/path'],
+			['mailto:me@example.com', 'me@example.com'],
+			['https://exa mple.com/path', undefined],
+			['https://example.com:port/path', undefined],
+		])('.extractUrlPath should give the path of `new URL()` for %j', (url, path) => {
+			expect(evaluate('={{ $json.url.extractUrlPath() }}', [{ url }])).toEqual(path);
+		});
+
+		test('.extractUrlPath should replace a lone surrogate in the path', () => {
+			expect(
+				evaluate('={{ ("https://example.com/" + "😀".substring(0, 1)).extractUrlPath() }}'),
+			).toEqual('/%EF%BF%BD');
+		});
+
 		test('.parseJson should work on a string', () => {
 			expect(evaluate('={{ \'{"test1":1,"test2":"2"}\'.parseJson() }}')).toEqual({
 				test1: 1,
@@ -424,5 +520,33 @@ describe('Data Transformation Functions', () => {
 		test('.base64Decode should work on a string', () => {
 			expect(evaluate('={{ "bjhuIHRlc3Q=".base64Decode() }}')).toBe('n8n test');
 		});
+
+		test.each([
+			["'😀'.substring(0, 1)", '77+9'],
+			["'𐀀'[0]", '77+9'],
+			["'é😀'", 'w6nwn5iA'],
+		])(
+			'.base64Encode should encode %s as UTF-8 with U+FFFD for lone surrogates',
+			(value, expected) => {
+				expect(evaluate(`={{ ${value}.base64Encode() }}`)).toBe(expected);
+				expect(evaluate(`={{ ${value}.hash('base64') }}`)).toBe(expected);
+			},
+		);
+
+		test.each([
+			['/w==', '\uFFFD'],
+			['wA==', '\uFFFD'],
+			['7aCA', '\uFFFD\uFFFD\uFFFD'],
+			['w6nwn5iA', 'é😀'],
+			['a@b.com', 'i\uFFFD('],
+			['a-b_c', 'k\uFFFD\uFFFD'],
+			['aGVs bG8=', 'hello'],
+			['!!!', ''],
+		])(
+			'.base64Decode should decode %s, skip non-base64 characters and give U+FFFD for invalid UTF-8',
+			(value, expected) => {
+				expect(evaluate(`={{ "${value}".base64Decode() }}`)).toBe(expected);
+			},
+		);
 	});
 });

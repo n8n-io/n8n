@@ -33,8 +33,11 @@ import { MfaLoginPage } from './MfaLoginPage';
 import { MfaSetupModal } from './MfaSetupModal';
 import { NodeDetailsViewPage } from './NodeDetailsViewPage';
 import { NpsSurveyPage } from './NpsSurveyPage';
+import { InstancePolicyPage } from './instance-policy-page';
 import { OAuthConsentPage } from './OAuthConsentPage';
 import { ProjectSettingsPage } from './ProjectSettingsPage';
+import { PromotionPreviewPage } from './promotion-preview-page';
+import { UnpublishedWorkflowsReminderModal } from './unpublished-workflows-reminder-modal';
 import { SecretsProviderSettingsPage } from './SecretsProviderSettingsPage';
 import { SecuritySettingsPage } from './SecuritySettingsPage';
 import { SettingsEnvironmentPage } from './SettingsEnvironmentPage';
@@ -102,6 +105,7 @@ export class n8nPage {
 	readonly npsSurvey: NpsSurveyPage;
 	readonly oauthConsent: OAuthConsentPage;
 	readonly projectSettings: ProjectSettingsPage;
+	readonly promotionPreview: PromotionPreviewPage;
 	readonly settingsPersonal: SettingsPersonalPage;
 	readonly settingsMcp: SettingsMcpPage;
 	readonly settingsSkills: SettingsSkillsPage;
@@ -135,9 +139,11 @@ export class n8nPage {
 	readonly settingsEnvironment: SettingsEnvironmentPage;
 	readonly secretsProviderSettings: SecretsProviderSettingsPage;
 	readonly securitySettings: SecuritySettingsPage;
+	readonly instancePolicy: InstancePolicyPage;
 
 	// Modals
 	readonly workflowActivationModal: WorkflowActivationModal;
+	readonly unpublishedWorkflowsReminderModal: UnpublishedWorkflowsReminderModal;
 	readonly workflowCredentialSetupModal: WorkflowCredentialSetupModal;
 	readonly workflowSettingsModal: WorkflowSettingsModal;
 	readonly workflowSharingModal: WorkflowSharingModal;
@@ -193,6 +199,7 @@ export class n8nPage {
 		this.npsSurvey = new NpsSurveyPage(page);
 		this.oauthConsent = new OAuthConsentPage(page);
 		this.projectSettings = new ProjectSettingsPage(page);
+		this.promotionPreview = new PromotionPreviewPage(page);
 		this.settingsPersonal = new SettingsPersonalPage(page);
 		this.settingsMcp = new SettingsMcpPage(page);
 		this.settingsSkills = new SettingsSkillsPage(page);
@@ -217,6 +224,7 @@ export class n8nPage {
 		this.settingsEnvironment = new SettingsEnvironmentPage(page);
 		this.secretsProviderSettings = new SecretsProviderSettingsPage(page);
 		this.securitySettings = new SecuritySettingsPage(page);
+		this.instancePolicy = new InstancePolicyPage(page);
 
 		this.settingsUsers = new SettingsUsersPage(page);
 		this.settingsSso = new SettingsSsoPage(page);
@@ -229,6 +237,7 @@ export class n8nPage {
 
 		// Modals
 		this.workflowActivationModal = new WorkflowActivationModal(page);
+		this.unpublishedWorkflowsReminderModal = new UnpublishedWorkflowsReminderModal(page);
 		this.workflowCredentialSetupModal = new WorkflowCredentialSetupModal(page);
 		this.workflowSettingsModal = new WorkflowSettingsModal(page);
 		this.sourceControlPushModal = new SourceControlPushModal(page);

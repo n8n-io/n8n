@@ -5,7 +5,7 @@ import type { EventService, ProjectScopeService } from '@n8n/backend-services';
 import { mockLogger } from '@n8n/backend-test-utils';
 import { GLOBAL_MEMBER_ROLE, type TransactionRunner, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
-import { ConflictError, ForbiddenError, NotFoundError } from '@n8n/errors';
+import { ConflictError, ForbiddenError, NotFoundError, UserError } from '@n8n/errors';
 import type { Mocked } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
@@ -13,6 +13,7 @@ import type { AgentModificationTelemetryService } from '../agent-modification-te
 import { AgentRuntimeCacheService } from '../agent-runtime-cache.service';
 import { AgentSaveCompletionService } from '../agent-save-completion.service';
 import { AgentSkillsService } from '../agent-skills.service';
+import type { AgentSkillVersionTelemetryService } from '../agent-skill-version-telemetry.service';
 import type { AgentUpdateBroadcaster } from '../agent-update-broadcaster';
 import type { ProjectAgent } from '../entities/agent.entity';
 import { composeJsonConfig } from '../json-config/agent-config-composition';
@@ -79,6 +80,7 @@ describe('AgentSkillsService', () => {
 	let modificationTelemetry: Mocked<AgentModificationTelemetryService>;
 	let agentUpdateBroadcaster: Mocked<AgentUpdateBroadcaster>;
 	let projectScopeService: Mocked<ProjectScopeService>;
+	let skillVersionTelemetry: Mocked<AgentSkillVersionTelemetryService>;
 
 	function givenAgent(overrides: AgentFixtureOverrides = {}) {
 		const agent = makeAgent(overrides);
@@ -105,13 +107,14 @@ describe('AgentSkillsService', () => {
 		projectScopeService.getProjectIds.mockResolvedValue([projectId]);
 		skillAccess = mock<SkillAccessService>();
 		// The real rule, on top of the mocked permission checks.
-		const realAccess = new SkillAccessService(mock(), projectScopeService);
+		const realAccess = new SkillAccessService(mock(), projectScopeService, mock(), mock(), mock());
 		skillAccess.canCreate.mockImplementation(
 			async (...args) => await realAccess.canCreate(...args),
 		);
 		skillAccess.assertCanCreate.mockImplementation(
 			async (...args) => await realAccess.assertCanCreate(...args),
 		);
+		skillVersionTelemetry = mock<AgentSkillVersionTelemetryService>();
 		service = new AgentSkillsService(
 			mockLogger(),
 			agentRepository,
@@ -119,6 +122,7 @@ describe('AgentSkillsService', () => {
 				mock<EventService>(),
 				agentUpdateBroadcaster,
 				modificationTelemetry,
+				skillVersionTelemetry,
 			),
 			skillRefs,
 			skillService,
@@ -126,6 +130,7 @@ describe('AgentSkillsService', () => {
 			transactionRunner,
 			projectScopeService,
 			mock<AgentDefinitionService>(),
+			skillVersionTelemetry,
 		);
 	});
 
@@ -180,14 +185,28 @@ describe('AgentSkillsService', () => {
 
 		it('reports a skill that a person made in the agent builder, with the method sent', async () => {
 			givenAgent({ schema: baseConfig });
-
-			await service.createAndAttachSkill(agentId, projectId, skill, context, 'project', 'upload');
+			const attribution = {
+				navigation_source: 'agent_picker' as const,
+				flow_id: 'b23b6134-b7a7-4912-a635-6d38cbbe0ae8',
+				add_entry_point: 'agent_picker' as const,
+				recommended_skill_id: 'research' as const,
+			};
+			await service.createAndAttachSkill(
+				agentId,
+				projectId,
+				skill,
+				context,
+				'project',
+				'upload',
+				attribution,
+			);
 
 			expect(skillService.trackCreated).toHaveBeenCalledWith(
-				'user-1',
+				user,
 				['skill_new1'],
 				'agent',
 				'upload',
+				attribution,
 			);
 		});
 
@@ -200,10 +219,11 @@ describe('AgentSkillsService', () => {
 			await service.createAndAttachSkills(agentId, projectId, [skill], { user, modifiedBy });
 
 			expect(skillService.trackCreated).toHaveBeenCalledWith(
-				'user-1',
+				user,
 				['skill_new1'],
 				source,
 				'ai',
+				undefined,
 			);
 		});
 
@@ -269,6 +289,18 @@ describe('AgentSkillsService', () => {
 			await expect(
 				service.createAndAttachSkills(agentId, projectId, [skill], context),
 			).rejects.toThrow('Agent has no JSON config yet.');
+			expect(skillRefs.createSkills).not.toHaveBeenCalled();
+		});
+
+		it('refuses a batch that mentions a workflow the user cannot read', async () => {
+			givenAgent({ schema: baseConfig });
+			skillAccess.assertCanReadMentionedWorkflows.mockRejectedValue(new UserError('No access'));
+			const mentioning = { ...skill, instructions: 'Run [Report](n8n://workflow/wf1).' };
+
+			await expect(
+				service.createAndAttachSkills(agentId, projectId, [mentioning], context),
+			).rejects.toThrow('No access');
+			expect(skillAccess.assertCanReadMentionedWorkflows).toHaveBeenCalledWith(user, mentioning);
 			expect(skillRefs.createSkills).not.toHaveBeenCalled();
 		});
 
@@ -396,6 +428,36 @@ describe('AgentSkillsService', () => {
 			expect(skillService.saveTrusted).not.toHaveBeenCalled();
 		});
 
+		it('checks the content of the same save when it moves the skill', async () => {
+			const agent = givenAgent({
+				schema: { ...baseConfig, skills: [{ type: 'skill', id: 'skill_a' }] },
+				skills: { skill_a: skill },
+			});
+			skillRefs.availabilityOf.mockResolvedValue('instance');
+			skillAccess.assertCanMove.mockResolvedValue({ projectId: null });
+
+			await service.updateSkill(
+				agentId,
+				projectId,
+				'skill_a',
+				{ instructions: 'Plain.' },
+				context,
+				undefined,
+				undefined,
+				'project',
+			);
+
+			expect(skillRefs.setAvailability).toHaveBeenCalledWith(
+				agent,
+				'skill_a',
+				'project',
+				expect.anything(),
+				expect.objectContaining({
+					contentAfterMove: { instructions: 'Plain.', references: [] },
+				}),
+			);
+		});
+
 		it('refuses to change where the skill can be added without the delete permission', async () => {
 			givenAgent({
 				schema: { ...baseConfig, skills: [{ type: 'skill', id: 'skill_a' }] },
@@ -439,6 +501,98 @@ describe('AgentSkillsService', () => {
 
 			expect(skillRefs.setAvailability).not.toHaveBeenCalled();
 			expect(skillService.saveTrusted).not.toHaveBeenCalled();
+		});
+
+		describe('files of an update', () => {
+			const guide = { path: 'references/guide.md', content: 'Old.' };
+			const script = { path: 'scripts/run.py', content: 'print(1)' };
+			const logo = { path: 'assets/logo.png', content: 'AP8=', isBinary: true as const };
+			const newGuide = { ...guide, content: 'New.' };
+
+			// A model reads no binary content, and the builder prompt says to send Markdown only.
+			it.each([
+				['builder', [logo, newGuide, script]],
+				['mcp', [logo, newGuide]],
+				['user', [newGuide]],
+			] as const)('from %s saves the files %j', async (modifiedBy, references) => {
+				const stored = { ...skill, references: [logo, guide, script] };
+				skillRefs.bodies.skill_a = stored;
+				givenAgent({
+					schema: { ...baseConfig, skills: [{ type: 'skill', id: 'skill_a' }] },
+					skills: { skill_a: stored },
+				});
+
+				await service.updateSkill(
+					agentId,
+					projectId,
+					'skill_a',
+					{ references: [newGuide] },
+					{ user, modifiedBy },
+				);
+
+				expect(skillService.saveTrusted).toHaveBeenCalledWith(
+					'skill_a',
+					expect.objectContaining({ references }),
+					'user-1',
+					{},
+				);
+			});
+
+			it('keeps the files that are not Markdown when the builder sends no files', async () => {
+				const stored = { ...skill, references: [logo, guide, script] };
+				skillRefs.bodies.skill_a = stored;
+				givenAgent({
+					schema: { ...baseConfig, skills: [{ type: 'skill', id: 'skill_a' }] },
+					skills: { skill_a: stored },
+				});
+
+				await service.updateSkill(
+					agentId,
+					projectId,
+					'skill_a',
+					{ references: undefined },
+					{ user, modifiedBy: 'builder' },
+				);
+
+				expect(skillService.saveTrusted).toHaveBeenCalledWith(
+					'skill_a',
+					expect.objectContaining({ references: [logo, script] }),
+					'user-1',
+					{},
+				);
+			});
+
+			it.each([
+				['builder', [guide]],
+				['mcp', [guide, script]],
+			] as const)(
+				'does not unpin a pinned skill on a no-op %s update that omits binary or non-Markdown files',
+				async (modifiedBy, sentReferences) => {
+					const pinId = 'skill-version-1';
+					// Stored references are in path order: assets/logo.png < references/guide.md < scripts/run.py.
+					const stored = { ...skill, references: [logo, guide, script] };
+					skillRefs.bodies.skill_a = stored;
+					givenAgent({
+						schema: {
+							...baseConfig,
+							skills: [{ type: 'skill', id: 'skill_a', versionId: pinId }],
+						},
+						skills: { skill_a: stored },
+					});
+
+					const result = await service.updateSkill(
+						agentId,
+						projectId,
+						'skill_a',
+						{ references: [...sentReferences] },
+						{ user, modifiedBy },
+					);
+
+					expect(result.skill).toEqual(stored);
+					expect(skillRefs.unpinDraftRef).not.toHaveBeenCalled();
+					expect(skillService.saveTrusted).not.toHaveBeenCalled();
+				},
+			);
 		});
 
 		it('saves the next version with the skill edit permission, then refreshes the agents that follow it', async () => {
@@ -532,6 +686,12 @@ describe('AgentSkillsService', () => {
 			const agent = givenAgent({
 				schema: { ...baseConfig, skills: [{ type: 'skill', id: 'skill_a', versionId: pinId }] },
 			});
+			const draftPinState = {
+				draft_skill_count: 1,
+				draft_pinned_skill_count: 0,
+				draft_outdated_pinned_skill_count: 0,
+			};
+			skillVersionTelemetry.recordVersionChanges.mockResolvedValueOnce(draftPinState);
 
 			await service.updateSkill(
 				agentId,
@@ -554,6 +714,19 @@ describe('AgentSkillsService', () => {
 				expect.objectContaining({ baseSkillHash: getAgentSkillHash(skill) }),
 				'user-1',
 				{},
+			);
+			expect(skillVersionTelemetry.recordVersionChanges).toHaveBeenCalledWith({
+				agentId,
+				projectId,
+				userId: 'user-1',
+				surface: 'user',
+				origin: 'skill_edit_unpin',
+				previousSkillRefs: [{ type: 'skill', id: 'skill_a', versionId: pinId }],
+				nextSkillRefs: [{ type: 'skill', id: 'skill_a' }],
+			});
+			expect(skillVersionTelemetry.collectDraftSkillPinState).not.toHaveBeenCalled();
+			expect(modificationTelemetry.record).toHaveBeenCalledWith(
+				expect.objectContaining({ draftSkillPinState: draftPinState }),
 			);
 		});
 
@@ -578,6 +751,7 @@ describe('AgentSkillsService', () => {
 			);
 			expect(skillRefs.unpinDraftRef).not.toHaveBeenCalled();
 			expect(skillService.saveTrusted).not.toHaveBeenCalled();
+			expect(skillVersionTelemetry.recordVersionChanges).not.toHaveBeenCalled();
 		});
 
 		it('rejects a stale base hash without saving', async () => {
@@ -603,6 +777,22 @@ describe('AgentSkillsService', () => {
 			await expect(
 				service.updateSkill(agentId, projectId, 'skill_a', { instructions: 'New.' }, context),
 			).rejects.toThrow(ForbiddenError);
+			expect(skillService.saveTrusted).not.toHaveBeenCalled();
+		});
+
+		it('refuses a save that mentions a workflow the user cannot read, and checks it against the shown version', async () => {
+			givenAgent({ schema: { ...baseConfig, skills: [{ type: 'skill', id: 'skill_a' }] } });
+			skillAccess.assertCanReadMentionedWorkflows.mockRejectedValue(new UserError('No access'));
+			const instructions = 'Use [A](n8n://workflow/a).';
+
+			await expect(
+				service.updateSkill(agentId, projectId, 'skill_a', { instructions }, context),
+			).rejects.toThrow('No access');
+			expect(skillAccess.assertCanReadMentionedWorkflows).toHaveBeenCalledWith(
+				user,
+				{ ...skill, instructions },
+				skill,
+			);
 			expect(skillService.saveTrusted).not.toHaveBeenCalled();
 		});
 

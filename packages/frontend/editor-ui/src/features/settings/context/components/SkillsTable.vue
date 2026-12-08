@@ -9,8 +9,6 @@ import type {
 import {
 	N8nActionToggle,
 	N8nBadge,
-	N8nButton,
-	N8nDataTableServer,
 	N8nIcon,
 	N8nSpinner,
 	N8nStatusDot,
@@ -18,7 +16,9 @@ import {
 	N8nTooltip,
 	N8nUserInfo,
 } from '@n8n/design-system';
-import type { IconName, TableHeader, TableOptions } from '@n8n/design-system';
+import { N8nDataTableServer } from '@n8n/design-system/legacy';
+import type { IconName } from '@n8n/design-system';
+import type { TableHeader, TableOptions } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { useUsersStore } from '@n8n/stores/users.store';
 
@@ -75,7 +75,10 @@ const emit = defineEmits<{
 	toggleSource: [sourceId: string];
 	checkSource: [source: SkillSourceListItem];
 	moveSource: [source: SkillSourceListItem];
+	/** Open the review of the updates of a source. */
 	reviewSource: [source: SkillSourceListItem];
+	/** Open the import of the skills of a source that are not imported yet. */
+	importNewSkills: [source: SkillSourceListItem];
 	deleteSource: [source: SkillSourceListItem];
 	replaceCredential: [source: SkillSourceListItem];
 	stopSyncing: [skill: SkillListItem];
@@ -83,7 +86,9 @@ const emit = defineEmits<{
 	'update:options': [payload: TableOptions];
 }>();
 
-const tableOptions = defineModel<TableOptions>('tableOptions', { default: () => ({}) });
+const tableOptions = defineModel<TableOptions>('tableOptions', {
+	default: () => ({ page: 0, itemsPerPage: 10, sortBy: [] }),
+});
 
 const i18n = useI18n();
 const $style = useCssModule();
@@ -278,7 +283,8 @@ function sourceActions(source: SkillSourceListItem) {
 
 function onSourceAction(source: SkillSourceListItem, action: SourceAction) {
 	if (action === 'checkNow') emit('checkSource', source);
-	else if (action === 'reviewSkills') emit('reviewSource', source);
+	// The skills of the source that are not imported, with those taken out of the "N new" count.
+	else if (action === 'reviewSkills') emit('importNewSkills', source);
 	else if (action === 'changeScope') emit('moveSource', source);
 	else if (action === 'deleteSource') emit('deleteSource', source);
 	else if (action === 'replaceCredential') emit('replaceCredential', source);
@@ -330,7 +336,8 @@ const headers = computed<Array<TableHeader<SkillListItem>>>(() => [
 	{
 		title: i18n.baseText('settings.context.skills.columns.updatedAt'),
 		key: 'updatedAt',
-		width: props.sources ? 180 : 130,
+		// Wide enough for the health icon, "N new" and "N updates" in one row.
+		width: props.sources ? 240 : 130,
 	},
 	{
 		title: '',
@@ -452,7 +459,7 @@ const headers = computed<Array<TableHeader<SkillListItem>>>(() => [
 						:class="$style.updateButton"
 						data-test-id="skill-group-review-new"
 						data-attr="skill-group-review-new"
-						@click.stop="emit('reviewSource', sourcesById.get(group)!)"
+						@click.stop="emit('importNewSkills', sourcesById.get(group)!)"
 					>
 						<N8nBadge variant="outline" data-test-id="skill-group-new">
 							<template #leading>
@@ -465,36 +472,38 @@ const headers = computed<Array<TableHeader<SkillListItem>>>(() => [
 							}}
 						</N8nBadge>
 					</button>
-					<N8nButton
+					<button
 						v-if="
 							!props.checkingSourceIds?.includes(group) && updateCount(sourcesById.get(group)!) > 0
 						"
-						variant="outline"
-						size="small"
+						type="button"
+						:class="$style.updateButton"
 						data-test-id="skill-group-review-updates"
 						data-attr="skill-group-review-updates"
 						@click.stop="emit('reviewSource', sourcesById.get(group)!)"
 					>
-						<template #icon>
-							<N8nStatusDot
-								:variant="sourcesById.get(group)!.updatesAvailable > 0 ? 'warning' : 'danger'"
-								data-test-id="skill-group-update-status"
-							/>
-						</template>
-						<span data-test-id="skill-group-updates">
-							{{
-								i18n.baseText(
-									sourcesById.get(group)!.updatesAvailable > 0
-										? 'settings.context.skills.sources.updates'
-										: 'settings.context.skills.sources.updatesBlocked',
-									{
-										interpolate: { count: updateCount(sourcesById.get(group)!) },
-										adjustToNumber: updateCount(sourcesById.get(group)!),
-									},
-								)
-							}}
-						</span>
-					</N8nButton>
+						<N8nBadge variant="outline">
+							<template #leading>
+								<N8nStatusDot
+									:variant="sourcesById.get(group)!.updatesAvailable > 0 ? 'warning' : 'danger'"
+									data-test-id="skill-group-update-status"
+								/>
+							</template>
+							<span data-test-id="skill-group-updates">
+								{{
+									i18n.baseText(
+										sourcesById.get(group)!.updatesAvailable > 0
+											? 'settings.context.skills.sources.updates'
+											: 'settings.context.skills.sources.updatesBlocked',
+										{
+											interpolate: { count: updateCount(sourcesById.get(group)!) },
+											adjustToNumber: updateCount(sourcesById.get(group)!),
+										},
+									)
+								}}
+							</span>
+						</N8nBadge>
+					</button>
 				</div>
 			</template>
 
@@ -693,16 +702,12 @@ const headers = computed<Array<TableHeader<SkillListItem>>>(() => [
 	cursor: pointer;
 }
 
+/* One row of same-size badges, which wraps only when the column is too narrow. */
 .sourceStatus {
-	display: grid;
-	grid-template-columns: auto 1fr;
+	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
-	gap: var(--spacing--5xs) var(--spacing--2xs);
+	gap: var(--spacing--4xs) var(--spacing--2xs);
 	padding-block: var(--spacing--5xs);
-
-	> button {
-		grid-column: 2;
-		justify-self: start;
-	}
 }
 </style>

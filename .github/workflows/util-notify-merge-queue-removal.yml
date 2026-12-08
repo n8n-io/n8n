@@ -1,9 +1,8 @@
 name: 'Util: Notify Merge Queue Removal'
 
-# pull_request_target runs without approval for fork and bot PRs and gets a write token.
-# Safe because no step checks out or runs PR code.
+# GitHub rejects pull_request_target for the dequeued type at startup.
 on:
-  pull_request_target:
+  pull_request:
     types: [dequeued]
 
 permissions: {}
@@ -16,37 +15,33 @@ concurrency:
 jobs:
   notify:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
+      contents: read
+      actions: read
+      checks: write
+      issues: write
       pull-requests: write
-    # MERGE/ALREADY_MERGED are successful exits, MANUAL is the author's own doing
-    if: ${{ !contains(fromJSON('["MERGE", "ALREADY_MERGED", "MANUAL"]'), github.event.reason) }}
+    # MERGE/ALREADY_MERGED are successful exits, MANUAL is the author's own doing.
+    # Fork PRs have a read-only token on `pull_request` and no repo secrets.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !contains(fromJSON('["MERGE", "ALREADY_MERGED", "MANUAL"]'), github.event.reason)
     steps:
-      # A failing PR can dequeue others behind it, so the reason may not be this PR's fault
-      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
-        env:
-          REASON: ${{ github.event.reason }}
+      # Check out `.github` from the default branch — never execute PR head code.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          script: |
-            const { owner, repo } = context.repo;
-            const issue_number = context.payload.pull_request.number;
-            const marker = '<!-- merge-queue-removal -->';
-            const body =
-              `${marker}\n` +
-              `This PR was removed from the merge queue (reason: \`${process.env.REASON}\`, last at ${new Date().toISOString()}). ` +
-              `Check the merge-queue run's failing checks and re-queue when ready.`;
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github
 
-            const comments = await github.paginate(github.rest.issues.listComments, {
-              owner,
-              repo,
-              issue_number,
-              per_page: 100,
-            });
-            const existing = comments.find(
-              (c) => c.user?.login === 'github-actions[bot]' && c.body?.includes(marker),
-            );
-
-            if (existing) {
-              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
-            } else {
-              await github.rest.issues.createComment({ owner, repo, issue_number, body });
-            }
+      - name: Diagnose removal and update PR comment
+        uses: ./.github/actions/run-workflow-script
+        env:
+          MERGE_QUEUE_GUARD_MODE: notify
+          REASON: ${{ github.event.reason }}
+          STRIKE_WEBHOOK_URL: ${{ secrets.N8N_MERGE_QUEUE_STRIKE_WEBHOOK_URL }}
+          STRIKE_WEBHOOK_TOKEN: ${{ secrets.N8N_MERGE_QUEUE_STRIKE_WEBHOOK_TOKEN }}
+        with:
+          script: .github/scripts/quality/merge-queue-guard.mjs
+          github-token: ${{ secrets.GITHUB_TOKEN }}

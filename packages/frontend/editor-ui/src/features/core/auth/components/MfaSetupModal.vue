@@ -24,10 +24,10 @@ import {
 	N8nIcon,
 	N8nInput,
 	N8nInputLabel,
-	N8nLoading,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 
 // DynamicModalLoader's modal-state props must not reach the dialog root.
 defineOptions({ inheritAttrs: false });

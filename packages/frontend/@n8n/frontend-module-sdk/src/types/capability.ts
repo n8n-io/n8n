@@ -1,11 +1,18 @@
 import type {
 	CreateCredentialDto,
 	EnvironmentsVersion,
+	InstanceAiPrefillPayload,
 	SelfHealingResultDetail,
 } from '@n8n/api-types';
 import type { Scope } from '@n8n/permissions';
 import type { Project } from '@n8n/rest-api-client';
-import type { ICredentialsDecrypted, INodeTypeDescription } from 'n8n-workflow';
+import type {
+	ICredentialsDecrypted,
+	INode,
+	INodeCredentials,
+	INodeParameters,
+	INodeTypeDescription,
+} from 'n8n-workflow';
 import type { ComputedRef, Ref } from 'vue';
 
 /**
@@ -31,6 +38,26 @@ export interface ModalOpeners {
 	openModalWithData(payload: { name: string; data: Record<string, unknown> }): void;
 }
 
+/**
+ * Method syntax keeps the parameter bivariant, so the shell can provide a closer
+ * typed with the narrower `ModalKey` union without a cast.
+ */
+export interface ModalCloser {
+	closeModal(name: string): void;
+}
+
+/**
+ * Prefetches the code of the given modals, in list order, after the calling
+ * component mounts. A key with no lazy loader does nothing.
+ *
+ * `enabled` tells if the page can open the modals now. The prefetch starts when it
+ * first returns true.
+ */
+export type ModalPrefetch = (
+	keys: readonly string[],
+	options?: { enabled?: () => boolean },
+) => void;
+
 export interface ProjectPermissions {
 	/** The user's global scopes plus their scopes in the project. Reads reactive state, so call it in a `computed`. */
 	scopesFor(projectId: string): Scope[];
@@ -38,6 +65,20 @@ export interface ProjectPermissions {
 	defaultProjectId?(): string | undefined;
 	/** Whether the instance blocks writes (source control read-only branch). Reads reactive state. */
 	isReadOnly(): boolean;
+}
+
+export type McpPreferencesEntryPoint = 'banner' | 'connection_row';
+
+export type McpPreferencesEntrySource = McpPreferencesEntryPoint | 'connect_dialog';
+
+export interface McpPreferencesEntryPoints {
+	entryPoint(): McpPreferencesEntryPoint | undefined;
+	trackExposure(): void;
+	fetchPreferenceCount(): Promise<number>;
+	isBannerDismissed(): boolean;
+	dismissBanner(): void;
+	trackEntryPointClicked(source: McpPreferencesEntrySource): void;
+	trackPromptCopied(client: string): void;
 }
 
 export interface McpExposeAllOffer {
@@ -177,6 +218,7 @@ export interface TypeDescriptions {
 	load(): Promise<void>;
 	/** Every loaded version of every node type, with the generated tool variants. Reads reactive state. */
 	nodeTypes(): INodeTypeDescription[];
+	toolNodeTypes(): Promise<INodeTypeDescription[]>;
 	/** `undefined` when the type is unknown or not loaded. Reads reactive state. */
 	credentialTypeDisplayName(name: string): string | undefined;
 }
@@ -189,6 +231,18 @@ export interface TagNames {
 	nameOf(id: string): string | undefined;
 }
 
+export interface McpServerAssistantHandoff {
+	/** Whether the Assistant is ready to open a thread on a custom MCP server. */
+	available: ComputedRef<boolean>;
+	/** Opens the Assistant on a new thread with the server as a tab. */
+	openServer(input: {
+		serverId: string;
+		projectId: string;
+		serverName?: string;
+		prefill?: InstanceAiPrefillPayload;
+	}): Promise<boolean>;
+}
+
 export interface AppAssistantHandoff {
 	/** Whether the Assistant is ready to open an App thread. */
 	available: ComputedRef<boolean>;
@@ -197,3 +251,53 @@ export interface AppAssistantHandoff {
 	/** Opens the Assistant empty state for a new App. */
 	createApp(input: { appId: string; projectId: string }): Promise<void>;
 }
+
+export interface CreateSampleSubworkflowInput {
+	projectId: string;
+}
+
+export interface CreatedSampleSubworkflow {
+	id: string;
+	name: string;
+	/** ID of the Execute Workflow trigger node, so the caller can open the editor on it. */
+	triggerNodeId: string;
+}
+
+/** Creates a new unpublished workflow from the sample sub-workflow template in the project. */
+export type CreateSampleSubworkflow = (
+	input: CreateSampleSubworkflowInput,
+) => Promise<CreatedSampleSubworkflow>;
+
+/**
+ * A narrow view of the workflow document of the shell, and of the active node of its node
+ * details view (NDV). The `parameter-input-list` slot reads its node from both. A module that
+ * edits values outside a workflow, such as a settings form, uses a temporary node here.
+ *
+ * Add a method only when a module needs it. This view must not copy the whole
+ * `workflowDocument.store`.
+ */
+export interface WorkflowDocument {
+	/** Removes a node with the same name, makes `node` the active NDV node, and adds `node`. */
+	setActiveNode(node: INode): void;
+	/** Writes `parameters` and the position [0, 0] to the node. */
+	updateNodeParameters(nodeName: string, parameters: INodeParameters): void;
+	/** Removes the node. Does nothing when the node does not exist. */
+	removeNode(nodeName: string): void;
+	/** Removes all nodes of the document. */
+	removeAllNodes(): void;
+	/** The credentials of the node, as the credential picker sets them. Reads reactive state, so call it in a `computed`. */
+	nodeCredentials(nodeName: string): INodeCredentials | undefined;
+	/** Clears the active NDV node. */
+	clearActiveNode(): void;
+	/** Loads the credential types and all credentials for the credential picker. */
+	prepare(): Promise<void>;
+	/** Marks the editor state as saved. */
+	markStateClean(): void;
+}
+
+/**
+ * Call during component setup. With `provide: true`, the component also provides the workflow
+ * document to its children, so a `parameter-input-list` slot in it finds the document. Without
+ * it, the component uses the document that it injects.
+ */
+export type UseWorkflowDocument = (options?: { provide?: boolean }) => WorkflowDocument;

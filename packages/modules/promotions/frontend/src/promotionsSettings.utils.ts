@@ -9,7 +9,7 @@ import type {
 import { promotionProviderTypeCapabilities } from '@n8n/api-types';
 import type { IconName } from '@n8n/design-system';
 
-import type { PromotionEnvironment, PromotionProvider } from './promotionsSettings.api';
+import type { PromotionEnvironmentSummary, PromotionProvider } from './promotionsSettings.api';
 
 export type ProviderFormState = {
 	name: string;
@@ -28,10 +28,55 @@ export const promotionProviderIcon = {
 	gitlab: 'gitlab',
 } satisfies Record<PromotionProviderType, IconName>;
 
-export const promotionEnvironmentBranch = (environment: PromotionEnvironment): string =>
+export const promotionDirectionIcon = {
+	apply: 'arrow-down',
+	promote: 'arrow-up',
+} satisfies Record<PromotionDirection, IconName>;
+
+export const promotionEnvironmentBranch = (environment: PromotionEnvironmentSummary): string =>
 	environment.direction === 'apply'
 		? environment.settings.branchName
 		: environment.settings.baseBranchName;
+
+/** The part of a remote that tells repositories apart. SCP-style remotes are not URLs. */
+export const promotionRepositoryLabel = (remote: PromotionEnvironmentSummary['remote']): string => {
+	if (remote.repositoryPath) return remote.repositoryPath;
+	let path: string;
+	try {
+		path = new URL(remote.remoteUrl).pathname;
+	} catch {
+		path = remote.remoteUrl.slice(remote.remoteUrl.indexOf(':') + 1);
+	}
+	return path.replace(/^\/+/, '').replace(/\.git$/, '') || remote.remoteUrl;
+};
+
+// `URL.pathname` keeps percent-escapes, so `%2Egit` would hide a `.git` suffix.
+const decodedPath = (pathname: string): string => {
+	try {
+		return decodeURIComponent(pathname);
+	} catch {
+		return pathname;
+	}
+};
+
+/**
+ * Flags values that are clearly a repository address, not a GitLab server address.
+ * Self-managed GitLab can live under a path, so a path alone is not enough.
+ */
+export const isLikelyRepositoryUrl = (value: string): boolean => {
+	const trimmed = value.trim();
+	if (/^(git@|ssh:\/\/)/i.test(trimmed)) return true;
+	let url: URL;
+	try {
+		url = new URL(trimmed);
+	} catch {
+		return false;
+	}
+	const path = decodedPath(url.pathname).replace(/\/+$/, '').toLowerCase();
+	if (path.endsWith('.git') || path.includes('/-/')) return true;
+	// GitLab.com never runs under a path, so any path there is a repository or group.
+	return url.hostname.toLowerCase() === 'gitlab.com' && path !== '';
+};
 
 export const promotionEnvironmentDirectionFields = (
 	direction: PromotionDirection,

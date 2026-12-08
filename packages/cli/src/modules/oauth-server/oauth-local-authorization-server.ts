@@ -37,7 +37,7 @@ export class OAuthServerLocalAuthorizationServer extends LocalAuthorizationServe
 	 */
 	async getMetadata(): Promise<AuthorizationServerMetadata> {
 		const baseUrl = this.urlService.getInstanceBaseUrl();
-		const allScopes = this.resourceRegistry.getAllScopes();
+		const allScopes = await this.resourceRegistry.getAllAdvertisedScopes();
 		const metadata: AuthorizationServerMetadata = {
 			issuer: baseUrl,
 			authorization_endpoint: `${baseUrl}/mcp-oauth/authorize`,

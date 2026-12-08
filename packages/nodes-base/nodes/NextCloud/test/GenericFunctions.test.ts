@@ -3,12 +3,22 @@ import type {
 	IExecuteFunctions,
 	IHookFunctions,
 	IHttpRequestMethods,
+	ILoadOptionsFunctions,
 	INode,
+	IPollFunctions,
+	IWebhookFunctions,
 } from 'n8n-workflow';
 import { NodeOperationError, requestPath, requestUrl } from 'n8n-workflow';
 import type { Mock } from 'vitest';
 
-import { nextCloudApiRequest, webDavPath } from '../GenericFunctions';
+import {
+	nextCloudApiRequest,
+	nextCloudRootUrl,
+	nextCloudUserId,
+	outputPath,
+	parseFolderList,
+	webDavPath,
+} from '../GenericFunctions';
 
 const webDavUrl = 'https://nextcloud.example.com/remote.php/webdav';
 const baseUrl = 'https://nextcloud.example.com';
@@ -17,7 +27,7 @@ type Authentication = 'accessToken' | 'oAuth2';
 
 function buildFunctions(authentication: Authentication = 'accessToken') {
 	const requestWithAuthentication = vi.fn();
-	const getCredentials = vi.fn(async () => ({ webDavUrl }));
+	const getCredentials = vi.fn(async (): Promise<IDataObject> => ({ webDavUrl }));
 	const getNodeParameter = vi.fn((parameterName: string) => {
 		if (parameterName === 'authentication') return authentication;
 		return undefined;
@@ -45,10 +55,25 @@ function buildFunctions(authentication: Authentication = 'accessToken') {
 	return { functions, getCredentials, getNodeParameter, requestWithAuthentication };
 }
 
+function ocsUser(id: unknown) {
+	return JSON.stringify({ ocs: { meta: { status: 'ok', statuscode: 200 }, data: { id } } });
+}
+
 function requestOptions(requestWithAuthentication: Mock, callIndex = 0): IDataObject {
 	const options = requestWithAuthentication.mock.calls[callIndex][1] as IDataObject;
 	return { ...options, uri: String(options.uri) };
 }
+
+describe('outputPath', () => {
+	it.each([
+		['docs/a.txt', '/docs/a.txt'],
+		['/docs/sub/', '/docs/sub'],
+		['//docs//a.txt', '/docs/a.txt'],
+		['', '/'],
+	])('turns "%s" into "%s"', (path, expected) => {
+		expect(outputPath(path)).toBe(expected);
+	});
+});
 
 describe('NextCloud GenericFunctions', () => {
 	beforeEach(() => {
@@ -99,7 +124,7 @@ describe('NextCloud GenericFunctions', () => {
 				undefined,
 				undefined,
 				undefined,
-				true,
+				'webdav',
 			);
 
 			expect(requestOptions(requestWithAuthentication).uri).toBe(`${customUrl}//test.txt`);
@@ -136,7 +161,7 @@ describe('NextCloud GenericFunctions', () => {
 				{ 'OCS-APIRequest': true },
 				undefined,
 				undefined,
-				false,
+				'ocs',
 			);
 
 			expect(requestOptions(requestWithAuthentication)).toMatchObject({
@@ -166,12 +191,37 @@ describe('NextCloud GenericFunctions', () => {
 				{},
 				undefined,
 				undefined,
-				false,
+				'ocs',
 			);
 
 			expect(requestOptions(requestWithAuthentication).uri).toBe(
 				'https://custom.example.com/nextcloud/ocs/v1.php/cloud/users',
 			);
+		});
+
+		it.each([
+			['https://nc.example.com/remote.php/dav/files/alice', 'https://nc.example.com'],
+			[
+				'https://nc.example.com/nextcloud/remote.php/dav/files/alice@example.com/',
+				'https://nc.example.com/nextcloud',
+			],
+		])('strips the dav/files path of %s for OCS requests', async (davUrl, root) => {
+			const { functions, getCredentials, requestWithAuthentication } = buildFunctions();
+			getCredentials.mockResolvedValue({ webDavUrl: davUrl });
+			requestWithAuthentication.mockResolvedValue('<ocs />');
+
+			await nextCloudApiRequest.call(
+				functions,
+				'POST',
+				requestPath`ocs/v1.php/cloud/users`,
+				'',
+				{},
+				undefined,
+				undefined,
+				'ocs',
+			);
+
+			expect(requestOptions(requestWithAuthentication).uri).toBe(`${root}/ocs/v1.php/cloud/users`);
 		});
 
 		it('passes body, headers, query, and null encoding to requestWithAuthentication', async () => {
@@ -189,7 +239,7 @@ describe('NextCloud GenericFunctions', () => {
 				headers,
 				null,
 				query,
-				true,
+				'webdav',
 			);
 
 			expect(requestOptions(requestWithAuthentication)).toMatchObject({
@@ -242,7 +292,7 @@ describe('NextCloud GenericFunctions', () => {
 				{},
 				undefined,
 				undefined,
-				false,
+				'ocs',
 			);
 
 			expect(requestOptions(requestWithAuthentication).uri).toBe(
@@ -262,7 +312,7 @@ describe('NextCloud GenericFunctions', () => {
 				{},
 				undefined,
 				undefined,
-				false,
+				'ocs',
 			);
 
 			expect(requestOptions(requestWithAuthentication).uri).toBe(
@@ -284,12 +334,172 @@ describe('NextCloud GenericFunctions', () => {
 				undefined,
 				undefined,
 				undefined,
-				true,
+				'webdav',
 			);
 
 			expect(requestOptions(requestWithAuthentication).uri).toBe(`${customUrl}//test.txt`);
 			expect(requestOptions(requestWithAuthentication).uri).toEqual(
 				expect.stringContaining('/dav'),
+			);
+		});
+	});
+
+	describe('dav endpoint mode', () => {
+		it.each([
+			'https://nc.example.com/remote.php/webdav',
+			'https://nc.example.com/remote.php/webdav/',
+			'https://nc.example.com/remote.php/webdav//',
+			'https://nc.example.com/remote.php/dav/files/alice',
+			'https://nc.example.com/remote.php/dav/files/alice/',
+		])('builds the same dav files URL from %s', async (credentialUrl) => {
+			const { functions, getCredentials, requestWithAuthentication } = buildFunctions();
+			getCredentials.mockResolvedValue({ webDavUrl: credentialUrl });
+			requestWithAuthentication.mockResolvedValue('<d:multistatus />');
+
+			await nextCloudApiRequest.call(
+				functions,
+				'PROPFIND',
+				requestPath`files/${'alice'}/`,
+				'',
+				{ Depth: '0' },
+				undefined,
+				undefined,
+				'dav',
+			);
+
+			expect(requestOptions(requestWithAuthentication)).toMatchObject({
+				method: 'PROPFIND',
+				uri: 'https://nc.example.com/remote.php/dav/files/alice/',
+			});
+		});
+
+		it('keeps a sub-path and builds the dav root', async () => {
+			const { functions, getCredentials, requestWithAuthentication } = buildFunctions();
+			getCredentials.mockResolvedValue({
+				webDavUrl: 'https://nc.example.com/nextcloud/remote.php/webdav',
+			});
+			requestWithAuthentication.mockResolvedValue('<d:multistatus />');
+
+			await nextCloudApiRequest.call(
+				functions,
+				'SEARCH',
+				requestPath``,
+				'<d:searchrequest />',
+				undefined,
+				undefined,
+				undefined,
+				'dav',
+			);
+
+			expect(requestOptions(requestWithAuthentication).uri).toBe(
+				'https://nc.example.com/nextcloud/remote.php/dav/',
+			);
+		});
+	});
+
+	describe('Context types', () => {
+		it('accepts poll, webhook and load-options contexts', () => {
+			type Context = ThisParameterType<typeof nextCloudApiRequest>;
+			expectTypeOf<IPollFunctions>().toExtend<Context>();
+			expectTypeOf<IWebhookFunctions>().toExtend<Context>();
+			expectTypeOf<ILoadOptionsFunctions>().toExtend<Context>();
+		});
+	});
+
+	describe('nextCloudUserId', () => {
+		it('looks up the uid on the OCS user endpoint', async () => {
+			const { functions, requestWithAuthentication } = buildFunctions();
+			requestWithAuthentication.mockResolvedValue(ocsUser('alice'));
+
+			await expect(nextCloudUserId.call(functions)).resolves.toBe('alice');
+			expect(requestWithAuthentication).toHaveBeenCalledWith('nextCloudApi', expect.anything());
+			expect(requestOptions(requestWithAuthentication)).toMatchObject({
+				method: 'GET',
+				uri: `${baseUrl}/ocs/v2.php/cloud/user`,
+				headers: { 'OCS-APIRequest': true },
+				qs: { format: 'json' },
+			});
+		});
+
+		it('resolves the uid for an OAuth2 credential', async () => {
+			const { functions, requestWithAuthentication } = buildFunctions('oAuth2');
+			requestWithAuthentication.mockResolvedValue(ocsUser('alice'));
+
+			await expect(nextCloudUserId.call(functions)).resolves.toBe('alice');
+			expect(requestWithAuthentication).toHaveBeenCalledWith(
+				'nextCloudOAuth2Api',
+				expect.anything(),
+			);
+		});
+
+		it('looks up the uid once per execution', async () => {
+			const { functions, requestWithAuthentication } = buildFunctions();
+			requestWithAuthentication.mockResolvedValue(ocsUser('alice'));
+
+			await nextCloudUserId.call(functions);
+			await nextCloudUserId.call(functions);
+
+			expect(requestWithAuthentication).toHaveBeenCalledTimes(1);
+		});
+
+		it('looks up the uid again in a new execution', async () => {
+			const first = buildFunctions();
+			const second = buildFunctions();
+			first.requestWithAuthentication.mockResolvedValue(ocsUser('alice'));
+			second.requestWithAuthentication.mockResolvedValue(ocsUser('bob'));
+
+			await expect(nextCloudUserId.call(first.functions)).resolves.toBe('alice');
+			await expect(nextCloudUserId.call(second.functions)).resolves.toBe('bob');
+		});
+
+		it.each<[Authentication, IDataObject, IDataObject]>([
+			['accessToken', { webDavUrl, user: 'alice' }, { webDavUrl, user: 'bob' }],
+			[
+				'oAuth2',
+				{ webDavUrl, oauthTokenData: { access_token: 'token-alice' } },
+				{ webDavUrl, oauthTokenData: { access_token: 'token-bob' } },
+			],
+		])(
+			'looks up the uid again after the %s credential is edited',
+			async (authentication, before, after) => {
+				const { functions, getCredentials, requestWithAuthentication } =
+					buildFunctions(authentication);
+				requestWithAuthentication
+					.mockResolvedValueOnce(ocsUser('alice'))
+					.mockResolvedValueOnce(ocsUser('bob'));
+
+				getCredentials.mockResolvedValue(before);
+				await expect(nextCloudUserId.call(functions)).resolves.toBe('alice');
+				await expect(nextCloudUserId.call(functions)).resolves.toBe('alice');
+				getCredentials.mockResolvedValue(after);
+				await expect(nextCloudUserId.call(functions)).resolves.toBe('bob');
+
+				expect(requestWithAuthentication).toHaveBeenCalledTimes(2);
+			},
+		);
+
+		it('does not keep a failed lookup', async () => {
+			const { functions, requestWithAuthentication } = buildFunctions();
+			requestWithAuthentication
+				.mockRejectedValueOnce(new Error('Request timed out'))
+				.mockResolvedValueOnce(ocsUser('alice'));
+
+			await expect(nextCloudUserId.call(functions)).rejects.toThrow('Request timed out');
+			await expect(nextCloudUserId.call(functions)).resolves.toBe('alice');
+		});
+
+		it.each([
+			['no uid', ocsUser(undefined)],
+			['an empty uid', ocsUser('')],
+			['XML', '<ocs />'],
+			['JSON that is not an object', 'null'],
+			['no body', undefined],
+		])('throws when the response has %s', async (_, response) => {
+			const { functions, requestWithAuthentication } = buildFunctions();
+			requestWithAuthentication.mockResolvedValue(response);
+
+			await expect(nextCloudUserId.call(functions)).rejects.toThrow(
+				'Could not resolve the Nextcloud user ID',
 			);
 		});
 	});
@@ -314,6 +524,110 @@ describe('NextCloud GenericFunctions', () => {
 
 		it.each(['a/../../ocs/x', 'a/./b', '../ocs'])('rejects a relative segment in "%s"', (path) => {
 			expect(() => webDavPath(path)).toThrow('Invalid identifier');
+		});
+	});
+
+	describe('parseFolderList', () => {
+		const fileProps =
+			'<d:getlastmodified>Tue, 02 Jan 2024</d:getlastmodified><d:getcontentlength>1024</d:getcontentlength><d:getcontenttype>text/plain</d:getcontenttype><d:resourcetype></d:resourcetype><d:getetag>"file-etag"</d:getetag>';
+		const folderProps =
+			'<d:getlastmodified>Mon, 01 Jan 2024</d:getlastmodified><d:resourcetype><d:collection /></d:resourcetype><d:getetag>"folder-etag"</d:getetag>';
+		const file = {
+			lastModified: 'Tue, 02 Jan 2024',
+			contentLength: '1024',
+			contentType: 'text/plain',
+			type: 'file',
+			eTag: 'file-etag',
+		};
+		const folder = { lastModified: 'Mon, 01 Jan 2024', type: 'folder', eTag: 'folder-etag' };
+
+		const response = (href: string, props: string) => `
+  <d:response>
+    <d:href>${href}</d:href>
+    <d:propstat><d:prop>${props}</d:prop></d:propstat>
+  </d:response>`;
+
+		const multistatus = (children: string[]) => `<?xml version="1.0"?>
+<d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">${response('/remote.php/webdav/projects/', folderProps)}${children.join('')}
+</d:multistatus>`;
+
+		it.each([
+			[
+				'a standard WebDAV URL',
+				[response('/remote.php/webdav/projects/file1.txt', fileProps)],
+				[{ path: '/projects/file1.txt', ...file }],
+				[{ path: 'projects/file1.txt', ...file }],
+			],
+			[
+				'a sub-path install',
+				[response('/nextcloud/remote.php/webdav/projects/file1.txt', fileProps)],
+				[{ path: '/projects/file1.txt', ...file }],
+				[{ path: 'projects/file1.txt', ...file }],
+			],
+			[
+				'a per-user dav URL',
+				[response('/remote.php/dav/files/alice/projects/file1.txt', fileProps)],
+				[{ path: '/projects/file1.txt', ...file }],
+				[{ path: 'projects/file1.txt', ...file }],
+			],
+			[
+				'a folder entry',
+				[response('/remote.php/webdav/projects/archive/', folderProps)],
+				[{ path: '/projects/archive', ...folder }],
+				[{ path: 'projects/archive/', ...folder }],
+			],
+			[
+				'an encoded name',
+				[response('/remote.php/webdav/My%20Folder/a%20b%23c%3F%25d%C3%A9.txt', fileProps)],
+				[{ path: '/My Folder/a b#c?%dé.txt', ...file }],
+				[{ path: 'My Folder/a b#c?%dé.txt', ...file }],
+			],
+			[
+				'an href without a WebDAV root',
+				[response('/other/a%20b.txt', fileProps)],
+				[{ path: '/other/a b.txt', ...file }],
+				[{ path: '/other/a b.txt', ...file }],
+			],
+			['an empty folder', [], [], []],
+		])('parses the folder list for %s', async (_, children, expected, expectedV11) => {
+			expect(await parseFolderList(multistatus(children), 1.2)).toEqual(expected);
+			expect(await parseFolderList(multistatus(children), 1.1)).toEqual(expectedV11);
+		});
+
+		it('returns the file ID and upload time only from version 1.2', async () => {
+			const list = multistatus([
+				response(
+					'/remote.php/webdav/projects/file1.txt',
+					`${fileProps}<oc:fileid>42</oc:fileid><nc:upload_time>1704153600</nc:upload_time>`,
+				),
+			]);
+
+			expect(await parseFolderList(list, 1.2)).toEqual([
+				{
+					path: '/projects/file1.txt',
+					...file,
+					fileId: '42',
+					uploadTime: 'Tue, 02 Jan 2024 00:00:00 GMT',
+				},
+			]);
+			expect(await parseFolderList(list, 1.1)).toEqual([{ path: 'projects/file1.txt', ...file }]);
+		});
+
+		it.each([
+			['https://nc.example.com/remote.php/webdav', 'https://nc.example.com'],
+			['https://nc.example.com/nextcloud/remote.php/webdav/', 'https://nc.example.com/nextcloud'],
+			['https://nc.example.com/remote.php/dav/files/alice', 'https://nc.example.com'],
+			[
+				'https://nc.example.com/nextcloud/remote.php/dav/files/alice@example.com/',
+				'https://nc.example.com/nextcloud',
+			],
+		])('strips the same WebDAV root from %s and from its hrefs', async (url, root) => {
+			const href = `${new URL(url).pathname.replace(/\/*$/, '')}/a.txt`;
+			const list = multistatus([response(href, fileProps)]);
+
+			expect(nextCloudRootUrl(url)).toBe(root);
+			expect(await parseFolderList(list, 1.2)).toEqual([{ path: '/a.txt', ...file }]);
+			expect(await parseFolderList(list, 1.1)).toEqual([{ path: 'a.txt', ...file }]);
 		});
 	});
 

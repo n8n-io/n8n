@@ -26,12 +26,14 @@ import { ActiveExecutions } from '@/active-executions';
 import type { ConcurrencyControlService } from '@/concurrency/concurrency-control.service';
 import { CredentialsOverwrites } from '@/credentials-overwrites';
 import { DeprecationService } from '@/deprecation/deprecation.service';
+import { EncryptionBootstrapService } from '@/encryption/encryption-bootstrap.service';
 import { MessageEventBus } from '@/eventbus/message-event-bus/message-event-bus';
 import { ActivityEventRelay } from '@/events/relays/activity.event-relay';
 import { TelemetryEventRelay } from '@/events/relays/telemetry.event-relay';
 import { WorkflowFailureNotificationEventRelay } from '@/events/relays/workflow-failure-notification.event-relay';
 import type { UnsavedManualExecutionService } from '@/execution-lifecycle/unsaved-manual-execution.service';
 import type { ExecutionPersistence } from '@/executions/execution-persistence';
+import { HooksApiService } from '@/hooks-api/hooks-api.service';
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import { CommunityPackagesConfig } from '@/modules/community-packages/community-packages.config';
 import { OtelService } from '@/modules/otel/otel.service';
@@ -42,6 +44,7 @@ import { WorkerServer } from '@/scaling/worker-server';
 import { WorkerStatusService } from '@/scaling/worker-status.service.ee';
 import { SystemTaskRunner } from '@/scheduling/system-tasks/system-task-runner';
 import { ShutdownService } from '@/shutdown/shutdown.service';
+import type { PolicyCleared } from '@n8n/decorators';
 import { TaskRunnerModule } from '@/task-runners/task-runner-module';
 
 import { Worker } from '../worker';
@@ -63,6 +66,9 @@ dbConnection.migrate.mockResolvedValue(undefined);
 const deploymentKeyRepository = mockInstance(DeploymentKeyRepository);
 deploymentKeyRepository.findActiveIdentifier.mockResolvedValue(null);
 deploymentKeyRepository.seedActiveIdentifier.mockResolvedValue(undefined);
+
+const encryptionBootstrapService = mockInstance(EncryptionBootstrapService);
+encryptionBootstrapService.run.mockResolvedValue(undefined);
 
 mockInstance(RedisClientService);
 mockInstance(PubSubRegistry);
@@ -257,7 +263,7 @@ describe('Worker', () => {
 			// Execute Workflow are tracked in `ActiveExecutions`, not as Bull
 			// jobs; use a real instance with one in-flight execution.
 			const executionPersistence = mock<ExecutionPersistence>();
-			executionPersistence.create.mockResolvedValue('test');
+			executionPersistence.createForAdmittedRun.mockResolvedValue('test');
 			const realActiveExecutions = new ActiveExecutions(
 				mock<Logger>(),
 				mock<ExecutionRepository>(),
@@ -274,7 +280,10 @@ describe('Worker', () => {
 
 			Container.set(ActiveExecutions, realActiveExecutions);
 
-			const executionId = await realActiveExecutions.add(mock<IWorkflowExecutionDataProcess>());
+			const executionId = await realActiveExecutions.addNewRun(
+				mock<IWorkflowExecutionDataProcess>(),
+				mock<PolicyCleared<'executionAdmission'>>(),
+			);
 
 			const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
 
@@ -355,6 +364,22 @@ describe('Worker', () => {
 			expect(mockWorkerServer.markAsReady).not.toHaveBeenCalled();
 			// The job processor is registered regardless of whether endpoints are enabled.
 			expect(mockScalingService.setupWorker).toHaveBeenCalledWith(10);
+		});
+
+		it('should register hook files before taking jobs when the worker server is not started', async () => {
+			const hooksApi = mock<HooksApiService>();
+			hooksApi.register.mockResolvedValue(undefined);
+			Container.set(HooksApiService, hooksApi);
+			const worker = createWorkerForRun();
+			Object.assign(worker, { externalHooks: { registerFunctions: [vi.fn()] } });
+
+			await worker.run();
+
+			expect(mockWorkerServer.init).not.toHaveBeenCalled();
+			expect(hooksApi.register).toHaveBeenCalledTimes(1);
+			expect(hooksApi.register.mock.invocationCallOrder[0]).toBeLessThan(
+				mockScalingService.setupWorker.mock.invocationCallOrder[0],
+			);
 		});
 
 		it('should initialize WorkerServer for E2E diagnostics when no other endpoints are enabled', async () => {

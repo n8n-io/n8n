@@ -24,6 +24,10 @@ pnpm stack --queue
 # Multi-main cluster
 pnpm stack --mains 2 --workers 1
 
+# Engine v2 in its own container, or one container per engine role
+pnpm stack --engine
+pnpm stack --split-engine-roles
+
 # Cloud plan simulation
 pnpm stack --plan starter
 
@@ -32,6 +36,24 @@ pnpm stack --tunnel
 ```
 
 When started, you'll see the URL: `http://localhost:[port]`
+
+To run a persistent topology from your checkout as local processes, with
+env vars for each component, use [`rig`](../../../../scripts/experimental/rig/README.md).
+
+## Capabilities
+
+| Capability | Config or API | What it provides |
+| --- | --- | --- |
+| LocalStack S3 + auto bucket | `services: ['localstack']`, `env.N8N_EXTERNAL_STORAGE_S3_BUCKET_NAME` | Emulates S3 and Secrets Manager, auto-creates the configured bucket, and exposes `services.localstack.s3` (`S3Client`) |
+| Azurite (Azure Blob) | `services: ['azurite']`, `env.N8N_EXTERNAL_STORAGE_AZURE_CONTAINER_NAME` | Emulates Azure Blob storage for binary and execution data, auto-creates the configured container, and exposes `services.azurite` (`AzuriteHelper`) with `services.azurite.blob` (`AzureBlobClient`) |
+| Shared storage | `sharedStorage: true` | Mounts one writable storage directory (`N8N_STORAGE_PATH`) across mains, workers, and webhooks ([details](#shared-storage)) |
+| Redis 7 / Valkey / Redis Cluster | Queue mode (`mains > 1`, `workers`, or `webhooks`), `engine: 'container'`, `redisTls`/`redisAcl`, `services: ['redis']`, or `services: ['redisCluster']` | Defaults to pinned Redis 7 (`redis:7.4.12-alpine`), swaps to Valkey via `TEST_IMAGE_REDIS`, or starts a 3-node Redis Cluster (`QUEUE_BULL_REDIS_CLUSTER_NODES`) |
+| Private-CA TLS & Redis ACL | `postgresTls`, `redisTls`, `redisAcl`, `N8N_PROTOCOL=https`, `tlsProxy`, `customCaCerts` | Generates ephemeral private CAs for Postgres TLS, Redis TLS + ACL, native HTTPS readiness, private-CA HTTPS proxy, and `/opt/custom-certificates` trust ([details](#private-ca-tls-and-redis-acl)) |
+| File config and env removal | `files`, `unsetEnv` | Copies files into n8n containers and removes merged env keys for `_FILE` config tests ([details](#file-based-configuration)) |
+| Subpath routing | `pathPrefix: '/n8n/'` | Serves n8n under an absolute subpath behind Caddy ([details](#path-prefix)) |
+| Container hardening, limits, platform | `user`, `n8nContainer` | Configures `readOnlyRootfs`, `tmpfs`, `platform`, `entrypoint`, `command`, `memoryBytes`, and `memorySwapBytes` ([details](#container-hardening)) |
+| In-place image swap | `stack.replaceN8N()`, `image`, `userHomeHostDir` | Replaces a single-main container image on the same network, port, and persisted data (Postgres or `userHomeHostDir`) for upgrade and rotation tests |
+| K3s Helm profiles | `createHelmStack()`, `upgradeHelmRelease()`, `pnpm stack:helm` | Deploys `n8n-io/n8n-hosting` chart profiles (`standalone`, `minimal`, `multi-main`, `webhook-processor`, `s3`, `upgrade`) in K3s ([Helm guide](HELM-TESTING.md)) |
 
 ## Using in Playwright Tests
 
@@ -157,6 +179,14 @@ Set `platform` to select a Docker image platform, such as `linux/arm64`.
 Set `image` to a platform-specific tag or digest that is available on the Docker daemon.
 The stack does not pull the image when `platform` is set, because that pull can change a tag that other stacks use.
 
+Set `entrypoint` and `command` to override the image `ENTRYPOINT` and `CMD`.
+Worker and webhook containers append their subcommand (`worker`, `webhook`) to `command`.
+
+Set `memoryBytes` and `memorySwapBytes` to enforce exact byte limits on `HostConfig.Memory` and `HostConfig.MemorySwap`.
+`memoryBytes` overrides `resourceQuota.memory` (in GiB).
+To disable swap, set `memorySwapBytes` equal to `memoryBytes`, or to the byte equivalent of `resourceQuota.memory` (`Math.ceil(resourceQuota.memory * 1024 ** 3)`).
+Set `memorySwapBytes` to `-1` for unlimited swap.
+
 ```typescript
 test.use({
   capability: {
@@ -186,6 +216,18 @@ import { test } from 'n8n-playwright/containers';
 
 test.use({ capability: { pathPrefix: '/n8n/' } });
 ```
+
+### Private-CA TLS and Redis ACL
+
+All TLS and Redis ACL options are off by default.
+
+- `createPrivateCa()` and `createUntrustedCa()` generate ephemeral root CAs and leaf certificates with container hostname SANs. Call `cleanup()` when you create a CA directly.
+- `postgresTls`: Pass `true` or `{ ca, subjectAltNames, requireTls }` to run PostgreSQL with `ssl=on` and `DB_POSTGRESDB_SSL_*` pointing at the private CA. Incompatible with `postgres: false`. When `requireTls` is `true` (default), it also installs a `pg_hba.conf` that requires `hostssl` (rejecting plaintext TCP) and is incompatible with `postgresExporter` and with `engine: 'in-process'` unless you provide `env.N8N_ENGINE_DATABASE_URL`. Set `requireTls: false` to allow plaintext TCP alongside TLS.
+- `redisTls`: Pass `true` or `{ ca, subjectAltNames, port }` to run standalone Redis on TLS only (`--port 0 --tls-port 6380`) with `QUEUE_BULL_REDIS_TLS=true` and `NODE_EXTRA_CA_CERTS`. Incompatible with `redisCluster`, `keycloak` (both set `NODE_EXTRA_CA_CERTS`), and `external: true`. On single-main non-queue stacks without `engine: 'container'`, this configures only the Redis cache; enable queue mode (`workers >= 1`, `mains > 1`, or `webhooks > 0`) to exercise Bull queue connections.
+- `redisAcl`: Pass `true` or `{ username, password }` to disable the `default` Redis user and configure `QUEUE_BULL_REDIS_USERNAME` and `QUEUE_BULL_REDIS_PASSWORD`. Incompatible with `redisCluster`. On single-main non-queue stacks without `engine: 'container'`, this configures only the Redis cache; enable queue mode to exercise Bull queue connections.
+- Native HTTPS readiness: When `env` sets `N8N_PROTOCOL=https` together with `N8N_SSL_KEY` and `N8N_SSL_CERT`, the stack builds `https://` URLs (`baseUrl`, `WEBHOOK_URL`, `mainUrls`, `internalMainUrls`, and main/webhook `processUrls`) and probes `/healthz/readiness` over HTTPS while accepting the test private CA. Worker readiness stays HTTP. Incompatible with the Caddy load balancer (`mains > 1`, `webhooks > 0`, `pathPrefix`, or `services: ['loadBalancer']`) and HTTP-only sidecars (`victoriaMetrics`, `ngrok`, `cloudflared`). Because main listens only on HTTPS when native HTTPS is active, pass `customCaCerts` if in-stack callers (such as HTTP Request nodes dialing `internalMainUrls`) must verify a private-CA server certificate.
+- `tlsProxy`: Pass `true` or `{ ca, hostname, subjectAltNames, port, mountCaCert }` to start a private-CA HTTPS target on `stack.tlsProxy` (Caddy, default `https://tls-proxy:8443`). Does not set `NODE_EXTRA_CA_CERTS` or `NODE_TLS_REJECT_UNAUTHORIZED`. Set `mountCaCert: true` or pass `customCaCerts` to mount PEM certificates into `/opt/custom-certificates` from an ephemeral container-writable directory so `c_rehash` trusts the CA at startup.
+- When the stack generates an ephemeral CA (`postgresTls: true`, `redisTls: true`, `tlsProxy: true`) or mounts `/opt/custom-certificates`, `stack.stop()` removes the temporary certificate directories automatically.
 
 ## Architecture
 
@@ -420,8 +462,9 @@ Now usable as `test.use({ capability: 'my-capability' })`.
 
 | Service | Helper | Description |
 |---------|--------|-------------|
-| `postgres` | - | PostgreSQL database (version from `postgres-versions.json`) |
-| `redis` | - | Redis for queue mode |
+| `postgres` | ✓ | PostgreSQL database (version from `postgres-versions.json`, opt-in `postgresTls`) |
+| `redis` | ✓ | Standalone Redis 7 (override via `TEST_IMAGE_REDIS`, for example Valkey; opt-in `redisTls` and `redisAcl`) |
+| `redisCluster` | ✓ | 3-node Redis Cluster for queue mode (`QUEUE_BULL_REDIS_CLUSTER_NODES`) |
 | `mailpit` | ✓ | Email testing (SMTP + UI) |
 | `gitea` | ✓ | Git server for source control |
 | `keycloak` | ✓ | OIDC/SSO provider |
@@ -430,9 +473,11 @@ Now usable as `test.use({ capability: 'my-capability' })`.
 | `vector` | - | Vector log collector (depends on victoriaLogs) |
 | `tracing` | ✓ | Jaeger for distributed tracing |
 | `kafka` | ✓ | Kafka broker for message queue testing |
+| `localstack` | ✓ | AWS emulator for Secrets Manager and S3 (auto-creates `N8N_EXTERNAL_STORAGE_S3_BUCKET_NAME`) |
+| `azurite` | ✓ | Azure Blob Storage emulator (auto-creates `N8N_EXTERNAL_STORAGE_AZURE_CONTAINER_NAME`) |
 | `proxy` | - | HTTP proxy (MockServer) |
 | `taskRunner` | - | External task runner |
-| `engineTaskRunner` | - | External task runner for the engine container (auto-starts with `engine: 'container'`) |
+| `engineTaskRunner` | - | External task runner for the engine container, or the `step-worker` container with `splitEngineRoles` (auto-starts with `engine: 'container'`) |
 | `loadBalancer` | - | Caddy for multi-main, webhook processors, or a path prefix |
 | `cloudflared` | - | Cloudflare Tunnel for public webhook URLs |
 | `litellm` | - | OpenAI-compatible AI gateway (LiteLLM) with four logins |

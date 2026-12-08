@@ -1,12 +1,7 @@
 <script setup lang="ts">
 import type { AppPublishPreviewResource } from '@n8n/api-types';
-import {
-	N8nDataTableServer,
-	N8nIcon,
-	N8nText,
-	N8nTooltip,
-	type TableHeader,
-} from '@n8n/design-system';
+import { N8nIcon, N8nText, N8nTooltip } from '@n8n/design-system';
+import { N8nDataTableServer, type TableHeader } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 
 import { BINDING_KINDS } from '../configure/connections/bindingKinds';

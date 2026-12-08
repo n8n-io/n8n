@@ -50,13 +50,12 @@ export class PrometheusExecutionLedgerMetricsService implements PrometheusMetric
 
 		new promClient.Gauge({
 			name: `${prefix}execution_ledger_backlog_oldest_row_age_seconds`,
-			help: 'Age in seconds of the oldest execution ledger row that no fold has claimed yet. 0 when the ledger is empty.',
+			help: 'Age in seconds, at the last refresh, of the oldest execution ledger row that no fold has claimed yet. 0 when the ledger is empty.',
 			async collect() {
-				const backlog = await query.get();
-				const now = Date.now();
+				// Measured at query time, so the cache TTL does not add to the age.
 				this.set(
-					toGaugeValue(backlog, ({ oldestMs }) =>
-						oldestMs === null ? 0 : Math.max(0, now - oldestMs) * Time.milliseconds.toSeconds,
+					toGaugeValue(await query.get(), ({ oldestMs, takenAtMs }) =>
+						oldestMs === null ? 0 : Math.max(0, takenAtMs - oldestMs) * Time.milliseconds.toSeconds,
 					),
 				);
 			},
@@ -73,7 +72,7 @@ export class PrometheusExecutionLedgerMetricsService implements PrometheusMetric
 
 		const foldedRows = new promClient.Counter({
 			name: `${prefix}execution_ledger_fold_rows_total`,
-			help: 'Total number of execution ledger rows folded.',
+			help: 'Total number of execution ledger rows claimed by the fold.',
 		});
 
 		const stepFailures = new promClient.Counter({
