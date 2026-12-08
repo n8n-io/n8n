@@ -1,17 +1,15 @@
 # UI translation scripts
 
-Scripts for operators who translate the n8n editor. n8n ships English text only.
+Scripts for operators who translate the n8n editor.
 
 ## List the strings to translate for canvas-only mode
 
 `extract-canvas-only-keys.mjs` reads the English catalog of the editor (`en.json`) and prints
-only the strings that a user can see when n8n runs with `N8N_CANVAS_ONLY=true`. The full catalog
-has more than 13,000 strings. The output has about a third of them.
+only the strings that a user can see when n8n runs with `N8N_CANVAS_ONLY=true`.
 
 ### Run the script
 
-You need Node.js 24 or later and Git. The script has no dependencies, so `pnpm install` is not
-necessary.
+You need Node.js 24 or later and Git.
 
 1. Get the n8n source code at the version of your instance:
 
@@ -54,16 +52,9 @@ Each warning gives the file and the line of the source code. The warning
 
 ### Limits
 
-- **The output has more strings than necessary.** The script keeps each string of each file that
-  the canvas can load, also when a condition in the file hides the string in canvas-only mode. So
-  you translate some strings that your users never see.
-- **The script can miss a string** that the code builds from a variable, or a modal that the code
-  opens from a variable. The warnings show these places. A missed string shows in English.
-- **Node text is not in the output.** Node names, parameters and descriptions come from the node
+- The output has more strings than necessary. Your users do not see all of them.
+- Node text is not in the output. Node names, parameters and descriptions come from the node
   files, not from `en.json`.
-- **Text of the design system is not in the output.** Buttons, dialogs and form messages of the
-  shared UI components have their own catalog.
-- **Error messages of the backend are not in the output.**
 
 ### How it works
 
