@@ -6,7 +6,7 @@ Fixture-pool-aware test distribution across CI shards.
 
 | Step | What Happens |
 |------|--------------|
-| 1. Discovery | `pnpm janitor discover` (AST-based, detects `test.fixme()`/`test.skip()` automatically) |
+| 1. Discovery | `playwright test --list` with `distribution-counter-reporter.ts` collects runnable specs (excluding `test.fixme()`/`test.skip()`), fixture pools, capabilities, and services |
 | 2. Metrics | Get `avgDuration` per spec from Currents (last 7 days) |
 | 3. Default | Missing specs get **60s** default (accounts for container startup) |
 | 4. Group | Group specs by their resolved Playwright worker fixture pools |
@@ -113,7 +113,7 @@ Service-backed capability tests and `@mode:X` tests skip local mode by default.
 
 ## Temporarily Disabling Tests
 
-Use `test.fixme()` to mark tests that need fixing. The janitor's `discover` command detects `test.fixme()` and `test.skip()` calls via AST analysis and automatically excludes them from CI distribution.
+Use `test.fixme()` to mark tests that need fixing. Playwright marks `test.fixme()` and `test.skip()` tests as skipped during `playwright test --list`. The distribution reporter excludes specs with no runnable tests from CI distribution.
 
 ```typescript
 // Individual test
@@ -211,6 +211,6 @@ node scripts/distribute-tests.mjs 14 0
 
 | Problem | Solution |
 |---------|----------|
-| Specs not running | Check path matches janitor test patterns in `janitor.config.mjs` |
+| Specs not running | Check that the spec matches the Playwright project and `orchestration.specFilter` in `janitor.config.mjs` |
 | Unbalanced shards | Refresh metrics - durations may have drifted |
 | Worker not reused | Reuse the same capability constant for equivalent worker configurations |
