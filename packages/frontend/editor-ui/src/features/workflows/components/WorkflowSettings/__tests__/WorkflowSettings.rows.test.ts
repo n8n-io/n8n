@@ -179,6 +179,44 @@ describe('WorkflowSettings rows', () => {
 			]);
 		});
 
+		// The panel draws a divider between its direct children. Returns the child that holds the element.
+		function panelCellOf(element: HTMLElement): HTMLElement {
+			let cell = element;
+			while (cell.parentElement?.getAttribute('data-test-id') !== 'settings-row-group') {
+				if (!cell.parentElement) throw new Error('The element is not in a settings panel');
+				cell = cell.parentElement;
+			}
+			return cell;
+		}
+
+		it.each([
+			['workflow-caller-policy-select', 'workflow-caller-policy-workflow-ids'],
+			['workflow-settings-timeout-workflow', 'workflow-settings-timeout-hours'],
+			['workflow-settings-time-saved-mode', 'workflow-settings-time-saved-per-execution'],
+		])('shows no divider between %s and its dependent row %s', async (parent, dependent) => {
+			setupSections();
+
+			const rendered = await renderSettings();
+
+			expect(panelCellOf(rendered.getByTestId(dependent))).toBe(
+				panelCellOf(rendered.getByTestId(parent)),
+			);
+		});
+
+		it.each([
+			['workflow-settings-timezone', 'workflow-settings-timeout-workflow'],
+			['workflow-caller-policy-select', 'workflow-settings-available-in-mcp'],
+			['workflow-settings-redact-production-select', 'workflow-settings-redact-manual-select'],
+		])('shows a divider between %s and %s', async (first, second) => {
+			setupSections();
+
+			const rendered = await renderSettings();
+
+			const [firstControl] = rendered.getAllByTestId(first);
+			const [secondControl] = rendered.getAllByTestId(second);
+			expect(panelCellOf(secondControl)).not.toBe(panelCellOf(firstControl));
+		});
+
 		it.each([
 			{ flags: { sharing: true, mcp: false }, shown: true },
 			{ flags: { sharing: false, mcp: true }, shown: true },
