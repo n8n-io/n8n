@@ -259,6 +259,10 @@ describe('useExecutionPreviewDocument', () => {
 
 			const preview = useExecutionPreviewDocument({ executionId: () => EXECUTION_ID });
 			await preview.load();
+			expect(showMessage).not.toHaveBeenCalled();
+
+			preview.showExecutionErrorToast();
+			preview.showExecutionErrorToast();
 
 			expect(showMessage).toHaveBeenCalledTimes(1);
 			expect(showMessage).toHaveBeenCalledWith(
@@ -275,11 +279,28 @@ describe('useExecutionPreviewDocument', () => {
 
 			const preview = useExecutionPreviewDocument({ executionId });
 			await preview.load();
+			preview.showExecutionErrorToast();
 			executionId.value = 'execution-next';
 			await preview.load();
+			preview.showExecutionErrorToast();
 
 			expect(previousToast.close).toHaveBeenCalled();
 			expect(nextToast.close).not.toHaveBeenCalled();
+		});
+
+		it('does not show the error toast of a load that a newer load replaced', async () => {
+			const executionId = ref('execution-failed');
+			workflowsStore.getExecution = vi.fn(async (id: string) =>
+				id === 'execution-failed' ? createFailedExecution(id) : createExecution({ id }),
+			);
+
+			const preview = useExecutionPreviewDocument({ executionId });
+			await preview.load();
+			executionId.value = 'execution-succeeded';
+			await preview.load();
+			preview.showExecutionErrorToast();
+
+			expect(showMessage).not.toHaveBeenCalled();
 		});
 
 		it('closes the error toast when the preview is disposed', async () => {
@@ -289,6 +310,7 @@ describe('useExecutionPreviewDocument', () => {
 
 			const preview = useExecutionPreviewDocument({ executionId: () => EXECUTION_ID });
 			await preview.load();
+			preview.showExecutionErrorToast();
 			preview.dispose();
 
 			expect(toast.close).toHaveBeenCalled();

@@ -102,6 +102,8 @@ export function useExecutionPreviewDocument(options: UseExecutionPreviewDocument
 	/** The error toast this preview showed last. */
 	let executionErrorToast: NotificationHandle | undefined;
 
+	let pendingExecutionErrorToast: (() => void) | undefined;
+
 	/**
 	 * Marks an execution as most-recently-used. `Set` preserves insertion order
 	 * but `add()` is a no-op for an existing key, so re-add it to move it to the
@@ -175,7 +177,17 @@ export function useExecutionPreviewDocument(options: UseExecutionPreviewDocument
 		return snapshot && isTerminalExecutionStatus(snapshot.status) ? snapshot : null;
 	}
 
-	function showExecutionErrorToast(
+	function queueExecutionErrorToast(
+		executionId: string,
+		workflowId: string,
+		title: string,
+		message: Parameters<typeof toast.showMessage>[0]['message'],
+	) {
+		pendingExecutionErrorToast = () =>
+			openExecutionErrorToast(executionId, workflowId, title, message);
+	}
+
+	function openExecutionErrorToast(
 		executionId: string,
 		workflowId: string,
 		title: string,
@@ -192,6 +204,12 @@ export function useExecutionPreviewDocument(options: UseExecutionPreviewDocument
 		triggerOnWorkflowError(executionId, workflowId, { reopen: true });
 	}
 
+	function showExecutionErrorToast() {
+		const show = pendingExecutionErrorToast;
+		pendingExecutionErrorToast = undefined;
+		show?.();
+	}
+
 	async function load(): Promise<void> {
 		const executionId = toValue(options.executionId);
 		const requestId = ++latestLoadRequestId;
@@ -200,6 +218,7 @@ export function useExecutionPreviewDocument(options: UseExecutionPreviewDocument
 		loadError.value = null;
 		dismissWorkflowErrorNudge();
 		executionErrorToast?.close();
+		pendingExecutionErrorToast = undefined;
 
 		try {
 			const data =
@@ -218,21 +237,21 @@ export function useExecutionPreviewDocument(options: UseExecutionPreviewDocument
 			// the iframe loaded it: openExecution() for node-level errors, and
 			// NodeView's `open:execution` handler for workflow-level errors on
 			// unfinished executions (crashed / out-of-memory). The native preview no
-			// longer drives the canvas event bus, so we toast both here.
+			// longer drives the canvas event bus, so we queue a toast for both here.
 			const resultData = data.data?.resultData;
 			if (data.status === 'error' && resultData?.error) {
 				const { title, message } = getExecutionErrorToastConfiguration({
 					error: resultData.error,
 					lastNodeExecuted: resultData.lastNodeExecuted,
 				});
-				showExecutionErrorToast(executionId, data.workflowData.id, title, message);
+				queueExecutionErrorToast(executionId, data.workflowData.id, title, message);
 			} else if (!data.finished && resultData?.error) {
 				// Skip when a node already captured the error — it shows on the node.
 				const nodeErrorFound = Object.values(resultData.runData ?? {}).some((tasks) =>
 					tasks.some((task) => task.error),
 				);
 				if (!nodeErrorFound) {
-					showExecutionErrorToast(
+					queueExecutionErrorToast(
 						executionId,
 						data.workflowData.id,
 						i18n.baseText('nodeView.showError.workflowError'),
@@ -340,6 +359,7 @@ export function useExecutionPreviewDocument(options: UseExecutionPreviewDocument
 		// The toast has no duration, so it would stay after the preview closes.
 		executionErrorToast?.close();
 		executionErrorToast = undefined;
+		pendingExecutionErrorToast = undefined;
 
 		// Every preview document shares the executions-tab workflow id. Use the
 		// tracked id rather than `documentStore.value` — the latter is nulled by a
@@ -379,6 +399,7 @@ export function useExecutionPreviewDocument(options: UseExecutionPreviewDocument
 		loadError,
 		isProductionExecutionPreview,
 		load,
+		showExecutionErrorToast,
 		dispose,
 	};
 }

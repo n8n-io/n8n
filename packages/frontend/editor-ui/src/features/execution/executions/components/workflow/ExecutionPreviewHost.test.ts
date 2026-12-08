@@ -29,21 +29,26 @@ import ExecutionPreviewHost from './ExecutionPreviewHost.vue';
 const {
 	mockDocumentStore,
 	mockLoad,
+	mockShowExecutionErrorToast,
 	mockDispose,
 	mockSetActiveNodeName,
 	mockUnsetActiveNodeName,
 	injected,
 	nodeViewMounts,
+	events,
 } = vi.hoisted(() => ({
 	nodeViewMounts: { count: 0 },
+	events: [] as string[],
 	mockDocumentStore: {
 		documentId: 'test-workflow@execution-preview',
 		workflowId: 'test-workflow',
 		getNodeById: vi.fn(),
 		connectionsBySourceNode: {},
 		setConnections: vi.fn(),
+		setViewport: vi.fn(),
 	},
 	mockLoad: vi.fn(),
+	mockShowExecutionErrorToast: vi.fn(),
 	mockDispose: vi.fn(),
 	mockSetActiveNodeName: vi.fn(),
 	mockUnsetActiveNodeName: vi.fn(),
@@ -70,6 +75,7 @@ vi.mock('@/features/execution/executions/composables/useExecutionPreviewDocument
 	useExecutionPreviewDocument: vi.fn(() => ({
 		...mockPreview,
 		load: mockLoad,
+		showExecutionErrorToast: mockShowExecutionErrorToast,
 		dispose: mockDispose,
 	})),
 }));
@@ -92,6 +98,8 @@ vi.mock('@/app/views/NodeView.vue', () => ({
 			injected.canvasEventBus = injectCanvasEventBus();
 			onBeforeUnmount(() => {
 				injected.documentStoreOnBeforeUnmount = injected.documentStore?.value;
+				events.push('nodeView:unmount');
+				injected.documentStore?.value?.setViewport({ x: 10, y: 20, zoom: 2 });
 			});
 			return () => h('div', { 'data-test-id': 'node-view-stub' });
 		},
@@ -127,6 +135,8 @@ describe('ExecutionPreviewHost', () => {
 		mockPreview.loadError.value = null;
 		injected.documentStoreOnBeforeUnmount = undefined;
 		injected.canvasEventBus = undefined;
+		events.length = 0;
+		mockShowExecutionErrorToast.mockImplementation(() => events.push('toast:show'));
 		mockDispose.mockImplementation(() => {});
 		mockLoad.mockImplementation(async () => {
 			mockPreview.documentStore.value = mockDocumentStore;
@@ -282,11 +292,14 @@ describe('ExecutionPreviewHost', () => {
 		emitSpy.mockClear();
 		const mountsBeforeSwitch = nodeViewMounts.count;
 
+		events.length = 0;
 		await rerender({ executionId: 'execution-2' });
 
-		await waitFor(() => expect(emitSpy).toHaveBeenCalledWith('fitView'));
+		await waitFor(() => expect(emitSpy).toHaveBeenCalledWith('fitView:onNodesInit'));
 		expect(nodeViewMounts.count).toBe(mountsBeforeSwitch + 1);
 		expect(injected.documentStore?.value?.documentId).toBe('test-workflow@execution-preview/v2');
+		expect(events).toEqual(['nodeView:unmount', 'toast:show']);
+		expect(mockDocumentStore.setViewport).toHaveBeenLastCalledWith(null);
 	});
 
 	it('keeps the canvas and fits it when switching between executions of the same version', async () => {
@@ -305,7 +318,36 @@ describe('ExecutionPreviewHost', () => {
 		const mountsBeforeSwitch = nodeViewMounts.count;
 		await rerender({ executionId: 'execution-2' });
 
-		await waitFor(() => expect(emitSpy).toHaveBeenCalledWith('fitView'));
+		await waitFor(() => expect(emitSpy).toHaveBeenCalledWith('fitView:onNodesInit'));
 		expect(nodeViewMounts.count).toBe(mountsBeforeSwitch);
+		expect(mockShowExecutionErrorToast).toHaveBeenCalledTimes(2);
+	});
+
+	it('shows no error toast for a load that a newer load replaced', async () => {
+		const loadPreview = async () => {
+			mockPreview.documentStore.value = mockDocumentStore;
+		};
+		let finishReplacedLoad = () => {};
+		mockLoad
+			.mockImplementationOnce(loadPreview)
+			.mockImplementationOnce(
+				async () =>
+					await new Promise<void>((resolve) => {
+						finishReplacedLoad = resolve;
+					}),
+			)
+			.mockImplementationOnce(loadPreview);
+		const { rerender } = renderComponent({
+			props: { workflowId: 'test-workflow', executionId: 'execution-1' },
+		});
+		await waitFor(() => expect(mockShowExecutionErrorToast).toHaveBeenCalledTimes(1));
+
+		await rerender({ executionId: 'execution-2' });
+		await rerender({ executionId: 'execution-3' });
+		await waitFor(() => expect(mockShowExecutionErrorToast).toHaveBeenCalledTimes(2));
+
+		finishReplacedLoad();
+		await flushPromises();
+		expect(mockShowExecutionErrorToast).toHaveBeenCalledTimes(2);
 	});
 });

@@ -82,7 +82,11 @@ function openDeepLinkedNode() {
 	}
 }
 
+let latestLoadRequest = 0;
+
 async function loadExecution() {
+	const loadRequest = ++latestLoadRequest;
+
 	// Parity with the iframe (which was recreated per execution): close any
 	// open NDV before swapping the displayed execution.
 	const previousDocumentId = preview.documentStore.value?.documentId;
@@ -99,7 +103,14 @@ async function loadExecution() {
 	openDeepLinkedNode();
 
 	await nextTick();
-	canvasEventBus.emit('fitView');
+	const documentStore = preview.documentStore.value;
+	if (loadRequest !== latestLoadRequest || !documentStore) {
+		return;
+	}
+
+	preview.showExecutionErrorToast();
+	documentStore.setViewport(null);
+	canvasEventBus.emit('fitView:onNodesInit');
 }
 
 onMounted(loadExecution);

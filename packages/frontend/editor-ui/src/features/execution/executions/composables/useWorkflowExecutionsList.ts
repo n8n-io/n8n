@@ -59,6 +59,7 @@ export function useWorkflowExecutionsList(workflowId: MaybeRefOrGetter<string>) 
 	const searchFilter = ref<WorkflowExecutionsListFilter>({});
 
 	let loadedPages = 0;
+	let hasSettledFirstPage = false;
 	let filterGeneration = 0;
 	let latestFirstPageRequest = 0;
 	let pollingIntervalMs: number | null = null;
@@ -88,6 +89,7 @@ export function useWorkflowExecutionsList(workflowId: MaybeRefOrGetter<string>) 
 		nextCursor.value = null;
 		error.value = null;
 		loadedPages = 0;
+		hasSettledFirstPage = false;
 	}
 
 	/**
@@ -149,7 +151,7 @@ export function useWorkflowExecutionsList(workflowId: MaybeRefOrGetter<string>) 
 			requestGeneration !== filterGeneration ||
 			(firstPageRequest !== undefined && firstPageRequest !== latestFirstPageRequest);
 		const loadingFlag = page === 'more' ? isLoadingMore : isLoading;
-		loadingFlag.value = true;
+		if (page === 'more' || !hasSettledFirstPage) loadingFlag.value = true;
 
 		try {
 			const data = await executionsStore.fetchExecutionsPage(filter.value, cursor ?? undefined);
@@ -166,7 +168,10 @@ export function useWorkflowExecutionsList(workflowId: MaybeRefOrGetter<string>) 
 			if (page === 'first') clearRows();
 			error.value = e;
 		} finally {
-			if (!isStale()) loadingFlag.value = false;
+			if (!isStale()) {
+				loadingFlag.value = false;
+				if (page !== 'more') hasSettledFirstPage = true;
+			}
 		}
 	}
 
