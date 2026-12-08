@@ -113,4 +113,6 @@ export const LLM_PROVIDER_PRIORITY: string[] = [
 	'moonshotai',
 	'alibaba',
 	'minimax',
+	// Offer installed models only when no provider with a default takes priority.
+	'ollama',
 ];

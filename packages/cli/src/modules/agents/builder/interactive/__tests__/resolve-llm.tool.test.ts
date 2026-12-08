@@ -434,6 +434,7 @@ describe('agent_builder_resolve_llm tool', () => {
 			const credentialProvider = makeProvider([
 				{ id: 'c1', name: 'My OpenAI', type: 'openAiApi' },
 				{ id: 'c2', name: 'My Anthropic', type: 'anthropicApi' },
+				{ id: 'ollama-1', name: 'Local Ollama', type: 'ollamaApi' },
 			]);
 			const modelLookup = makeModelLookupServingDefault('anthropicApi');
 			const tool = buildResolveLlmTool({
@@ -450,18 +451,37 @@ describe('agent_builder_resolve_llm tool', () => {
 				credentialId: 'c2',
 				credentialName: 'My Anthropic',
 				autoPicked: true,
-				otherProviders: ['openai'],
+				otherProviders: ['openai', 'ollama'],
 			});
 		});
 
-		it('LLM_PROVIDER_PRIORITY covers every provider with a default model', () => {
-			// A provider without a default model (Microsoft Foundry) is never auto-picked.
+		it('offers installed Ollama models when no higher-priority provider is configured', async () => {
+			const tool = buildResolveLlmTool({
+				credentialProvider: makeProvider([
+					{ id: 'foundry-1', name: 'My Foundry', type: 'azureOpenAiApi' },
+					{ id: 'ollama-1', name: 'Local Ollama', type: 'ollamaApi' },
+				]),
+				modelLookup: makeModelLookup(async () => [
+					{ name: 'gemma4:latest', value: 'gemma4:latest', metadata: { toolCall: true } },
+				]),
+				freeCredits: makeFreeCredits(),
+			});
+
+			expect(await tool.handler!({}, {})).toMatchObject({
+				ok: false,
+				provider: 'ollama',
+				reason: 'unknown_model',
+				availableModels: [{ value: 'gemma4:latest', metadata: { toolCall: true } }],
+			});
+		});
+
+		it('LLM_PROVIDER_PRIORITY covers Ollama and all providers with a default model', () => {
 			const definedProviders = new Set(
 				Object.values(LLM_PROVIDER_DEFAULTS)
 					.filter((d) => d.defaultModel !== undefined)
 					.map((d) => d.provider),
 			);
-			expect(new Set(LLM_PROVIDER_PRIORITY)).toEqual(definedProviders);
+			expect(new Set(LLM_PROVIDER_PRIORITY)).toEqual(new Set([...definedProviders, 'ollama']));
 		});
 	});
 
