@@ -201,10 +201,13 @@ describe('DerivedPackageReader parity with Promote export', () => {
 	}
 
 	it('keeps one credential row when two workflows share it', async () => {
-		const credential = await saveCredential(randomCredentialPayload({ name: 'Shared GitHub' }), {
-			project,
-			role: 'credential:owner',
-		});
+		const credential = await saveCredential(
+			{ ...randomCredentialPayload(), name: 'Shared GitHub' },
+			{
+				project,
+				role: 'credential:owner',
+			},
+		);
 		await buildWorkflowReferencingCredential({
 			name: 'Workflow A',
 			project,
@@ -228,10 +231,13 @@ describe('DerivedPackageReader parity with Promote export', () => {
 
 	it('uses the credential id as the name when the owner project is not promoted', async () => {
 		const other = await createTeamProject('Other', owner);
-		const credential = await saveCredential(randomCredentialPayload({ name: 'Other GitHub' }), {
-			project: other,
-			role: 'credential:owner',
-		});
+		const credential = await saveCredential(
+			{ ...randomCredentialPayload(), name: 'Other GitHub' },
+			{
+				project: other,
+				role: 'credential:owner',
+			},
+		);
 		await buildWorkflowReferencingCredential({
 			name: 'Caller',
 			project,
@@ -447,12 +453,15 @@ describe('DerivedPackageReader parity with Promote export', () => {
 	});
 
 	it('uses the draft nodes, not the published-only credential', async () => {
-		const draftCredential = await saveCredential(randomCredentialPayload({ name: 'Draft cred' }), {
-			project,
-			role: 'credential:owner',
-		});
+		const draftCredential = await saveCredential(
+			{ ...randomCredentialPayload(), name: 'Draft cred' },
+			{
+				project,
+				role: 'credential:owner',
+			},
+		);
 		const publishedCredential = await saveCredential(
-			randomCredentialPayload({ name: 'Published cred' }),
+			{ ...randomCredentialPayload(), name: 'Published cred' },
 			{ project, role: 'credential:owner' },
 		);
 		await buildVersionedWorkflow({
