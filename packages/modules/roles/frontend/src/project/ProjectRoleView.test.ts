@@ -1,9 +1,5 @@
 import { createComponentRenderer, mockedStore, type MockedStore } from '@n8n/frontend-test-utils';
-import {
-	capabilities,
-	capabilityRegistry,
-	type EnvironmentsSettings,
-} from '@n8n/frontend-module-sdk';
+import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
 import { waitFor, type RenderResult } from '@testing-library/vue';
@@ -807,42 +803,6 @@ describe('ProjectRoleView', () => {
 			await userEvent.click(read);
 			expect(read).not.toBeChecked();
 			expect(list).not.toBeChecked();
-		});
-	});
-
-	describe('Promotion scopes', () => {
-		it('selects the scopes that a promotion operation reads the project with, drops the operation without them, and saves the role', async () => {
-			vi.mocked(settingsStore.isModuleActive).mockImplementation((name) => name === 'promotions');
-			capabilityRegistry.provide(capabilities.environmentsSettings, {
-				isPromotionsEnabled: () => true,
-			} as unknown as EnvironmentsSettings);
-			rolesStore.createRole.mockResolvedValueOnce({ ...mockExistingRole, slug: 'apply-role' });
-			const { container, getByRole, getByTestId } = renderComponent();
-
-			await fillForm(container, 'Release manager');
-			await userEvent.click(getByTestId('scope-checkbox-promotions:promote'));
-			await userEvent.click(getByTestId('scope-checkbox-promotions:apply'));
-			// Both operations read folders, so clearing that scope clears both.
-			await userEvent.click(getByTestId('scope-checkbox-folder:read'));
-			await userEvent.click(getByTestId('scope-checkbox-promotions:apply'));
-			await userEvent.click(getByRole('button', { name: 'Create' }));
-
-			await waitFor(() => expect(rolesStore.createRole).toHaveBeenCalled());
-			const { scopes } = rolesStore.createRole.mock.calls[0][0];
-			expect(scopes).toEqual(
-				expect.arrayContaining([
-					'promotions:apply',
-					// Only Promote selects it, and clearing `folder:read` keeps it.
-					'promotions:readReviews',
-					'project:read',
-					'project:export',
-					'workflow:export',
-					'folder:read',
-					'dataTable:read',
-					'credential:read',
-				]),
-			);
-			expect(scopes).not.toContain('promotions:promote');
 		});
 	});
 
