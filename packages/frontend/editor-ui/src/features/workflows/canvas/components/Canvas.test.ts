@@ -466,6 +466,25 @@ describe('Canvas', () => {
 		await waitFor(() => expect(emitted()['copy:nodes']).toEqual([[['node-1']]]));
 	});
 
+	it('keeps nodes editable when interaction is suppressed and makes only menu actions read-only', async () => {
+		workflowDocumentStore.setScopes(['workflow:update']);
+		workflowDocumentStore.setNodes([createTestNode({ id: 'node-1', name: 'Node 1' })]);
+		const { getByTestId, emitted } = renderComponent({
+			props: {
+				suppressInteraction: true,
+				nodes: [createCanvasNodeElement({ id: 'node-1', label: 'Node 1' })],
+				renderData: createEmptyCanvasRenderData(),
+			},
+		});
+
+		await waitFor(() => expect(getByTestId('disable-node-button')).toBeInTheDocument());
+		await userEvent.click(getByTestId('disable-node-button'));
+		expect(emitted()['update:node:enabled']).toEqual([['node-1']]);
+		expect(getByTestId('delete-node-button')).toBeEnabled();
+		await userEvent.click(getByTestId('overflow-node-button'));
+		expect(getByTestId('canvas-node-menu-item-delete')).toHaveAttribute('aria-disabled', 'true');
+	});
+
 	it('tidies the whole workflow from the node dropdown menu even with a current selection', async () => {
 		workflowDocumentStore.setScopes(['workflow:update']);
 		vi.spyOn(useUIStore(), 'isReadOnlyView', 'get').mockReturnValue(false);

@@ -40,6 +40,7 @@ import { getAgentNodeHandleOffsetCss } from '@/features/agents/utils/agentNode';
 
 type Props = NodeProps<CanvasNodeData> & {
 	readOnly?: boolean;
+	menuReadOnly?: boolean;
 	canExecute?: boolean;
 	eventBus?: EventBus<CanvasEventBusEvents>;
 	hovered?: boolean;
@@ -421,6 +422,7 @@ onBeforeUnmount(() => {
 			v-model:menu-open="showToolbar"
 			data-test-id="canvas-node-toolbar"
 			:read-only="readOnly"
+			:menu-read-only="menuReadOnly"
 			:can-execute="canExecute"
 			:class="$style.canvasNodeToolbar"
 			:show-status-icons="isExperimentalNdvActive"

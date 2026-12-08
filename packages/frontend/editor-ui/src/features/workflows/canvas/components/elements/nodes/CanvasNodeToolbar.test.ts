@@ -182,17 +182,17 @@ describe('CanvasNodeToolbar', () => {
 	});
 
 	describe('node actions dropdown', () => {
-		function renderMenu(readOnly = false) {
+		function renderMenu(readOnly = false, menuReadOnly = false, canvas = createCanvasProvide()) {
 			const workflowDocumentStore = useWorkflowDocumentStore(createWorkflowDocumentId('menu-test'));
 			workflowDocumentStore.setNodes([createTestNode({ id: 'node-1', name: 'Test node' })]);
 			workflowDocumentStore.setScopes(['workflow:update']);
 			return renderComponent({
 				pinia,
-				props: { readOnly },
+				props: { readOnly, menuReadOnly },
 				global: {
 					provide: {
 						...createCanvasNodeProvide({ id: 'node-1', data: { name: 'Test node' } }),
-						...createCanvasProvide(),
+						...canvas,
 						[WorkflowDocumentStoreKey]: shallowRef(workflowDocumentStore),
 					},
 				},
@@ -226,6 +226,48 @@ describe('CanvasNodeToolbar', () => {
 			expect(screen.getByTestId('canvas-node-menu')).toBeInTheDocument();
 			await userEvent.keyboard('{Escape}');
 			await waitFor(() => expect(button).toHaveFocus());
+		});
+
+		it.each(['x', 'y', 'zoom'] as const)('closes when viewport %s changes', async (axis) => {
+			const canvas = createCanvasProvide();
+			const { getByTestId } = renderMenu(false, false, canvas);
+			await userEvent.click(getByTestId('overflow-node-button'));
+			expect(screen.getByTestId('canvas-node-menu')).toBeInTheDocument();
+
+			Object.values(canvas)[0].viewport.value[axis] += 1;
+
+			await waitFor(() => expect(screen.queryByTestId('canvas-node-menu')).not.toBeInTheDocument());
+		});
+
+		it.each(['{Escape}', 'copy'])(
+			'keeps the tooltip closed after closing with %s',
+			async (action) => {
+				const { getByTestId } = renderMenu();
+				const button = getByTestId('overflow-node-button');
+				await userEvent.click(button);
+				if (action === 'copy') {
+					await userEvent.click(screen.getByTestId('canvas-node-menu-item-copy'));
+				} else {
+					await userEvent.keyboard(action);
+				}
+
+				await waitFor(() => expect(button).toHaveFocus());
+				expect(document.querySelector('.n8n-tooltip')).not.toBeInTheDocument();
+			},
+		);
+
+		it('disables menu mutations without disabling other toolbar controls', async () => {
+			const { getByTestId, emitted } = renderMenu(false, true);
+			await userEvent.click(getByTestId('disable-node-button'));
+			expect(emitted('toggle')).toEqual([[]]);
+			expect(getByTestId('delete-node-button')).toBeEnabled();
+			expect(getByTestId('execute-node-button')).toBeEnabled();
+
+			await userEvent.click(getByTestId('overflow-node-button'));
+			expect(screen.getByTestId('canvas-node-menu-item-delete')).toHaveAttribute(
+				'aria-disabled',
+				'true',
+			);
 		});
 
 		it('disables mutating actions on a read-only canvas', async () => {

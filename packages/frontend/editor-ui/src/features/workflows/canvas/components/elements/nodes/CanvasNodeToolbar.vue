@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, ref, useCssModule } from 'vue';
+import { computed, ref, useCssModule, watch } from 'vue';
 import { useI18n } from '@n8n/i18n';
 import { useCanvasNode } from '@/features/workflows/canvas/composables/useCanvasNode';
 import { CanvasNodeRenderType } from '@/features/workflows/canvas/canvas.types';
 import { useCanvas } from '@/features/workflows/canvas/composables/useCanvas';
+import { useMenuTriggerTooltip } from '@/app/composables/useMenuTriggerTooltip';
 import { useEditorContext } from '@/app/composables/useEditorContext';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
@@ -42,6 +43,7 @@ const emit = defineEmits<{
 const props = withDefaults(
 	defineProps<{
 		readOnly?: boolean;
+		menuReadOnly?: boolean;
 		canExecute?: boolean;
 		showStatusIcons: boolean;
 		itemsClass: string;
@@ -54,13 +56,20 @@ const props = withDefaults(
 const $style = useCssModule();
 const i18n = useI18n();
 
-const { isExecuting, isExperimentalNdvActive } = useCanvas();
+const { isExecuting, isExperimentalNdvActive, viewport } = useCanvas();
 const { id, isDisabled, isRestricted, render, name, isDeprecated } = useCanvasNode();
 const menuOpen = defineModel<boolean>('menuOpen', { default: false });
+const { isTooltipDisabled } = useMenuTriggerTooltip(menuOpen);
+watch(
+	() => [viewport.value.x, viewport.value.y, viewport.value.zoom],
+	() => {
+		menuOpen.value = false;
+	},
+);
 const menuActions = useCanvasMenuItems(
 	computed(() => [id.value]),
 	undefined,
-	computed(() => !!props.readOnly),
+	computed(() => !!props.readOnly || !!props.menuReadOnly),
 );
 const menuItems = computed(() =>
 	menuOpen.value
@@ -326,7 +335,12 @@ function onAddToChat() {
 				@select="emit('menu:action', $event)"
 			>
 				<template #trigger>
-					<N8nTooltip placement="top" :content="i18n.baseText('node.moreActions')" as-child>
+					<N8nTooltip
+						placement="top"
+						:content="i18n.baseText('node.moreActions')"
+						:disabled="isTooltipDisabled"
+						as-child
+					>
 						<N8nIconButton
 							variant="ghost"
 							data-test-id="overflow-node-button"
