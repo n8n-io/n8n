@@ -131,7 +131,7 @@ function channelLabel(scenario: AgentTestScenario): string | undefined {
 			</N8nText>
 
 			<div
-				v-if="state === 'idle' || state === 'loading'"
+				v-if="state === 'loading'"
 				:class="$style.loading"
 				role="status"
 				data-testid="agent-test-run-scenarios-loading"

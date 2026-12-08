@@ -6,7 +6,7 @@ import { generateAgentTestScenarios } from '@/features/agents/composables/useAge
 import type { AgentJsonConfig } from '@/features/agents/types';
 
 /** `unavailable`: the agent cannot generate scenarios. `failed`: the request failed or returned none. */
-export type AgentTestScenariosState = 'idle' | 'loading' | 'ready' | 'unavailable' | 'failed';
+export type AgentTestScenariosState = 'loading' | 'ready' | 'unavailable' | 'failed';
 
 /** True when the agent has the instructions, model and credential that scenario generation needs. */
 export function canGenerateTestScenarios(config: AgentJsonConfig | null | undefined): boolean {
@@ -24,23 +24,37 @@ const MAX_CACHED_VERSIONS = 20;
 // One generation for each agent version, shared by every empty state in this tab.
 const scenarioCache = new Map<string, Promise<AgentTestScenario[]>>();
 
-function cacheKey(projectId: string, agentId: string, versionKey: string): string {
-	return JSON.stringify([projectId, agentId, versionKey]);
-}
-
-function rememberInCache(key: string, request: Promise<AgentTestScenario[]>) {
-	scenarioCache.delete(key);
-	scenarioCache.set(key, request);
-	while (scenarioCache.size > MAX_CACHED_VERSIONS) {
-		const oldest = scenarioCache.keys().next().value;
-		if (oldest === undefined) break;
-		scenarioCache.delete(oldest);
-	}
-}
-
 /** Clears the cached scenarios. Tests use it to isolate cases. */
 export function clearAgentTestScenariosCache() {
 	scenarioCache.clear();
+}
+
+/** Drops a request from the cache, unless a newer request took its place. */
+function forget(key: string, request: Promise<AgentTestScenario[]>) {
+	if (scenarioCache.get(key) === request) scenarioCache.delete(key);
+}
+
+async function cachedScenarios(
+	generate: () => Promise<AgentTestScenario[]>,
+	key: string,
+): Promise<AgentTestScenario[]> {
+	const cached = scenarioCache.get(key);
+	if (cached) return await cached;
+
+	const request = generate();
+	scenarioCache.set(key, request);
+	for (const oldest of scenarioCache.keys()) {
+		if (scenarioCache.size <= MAX_CACHED_VERSIONS) break;
+		scenarioCache.delete(oldest);
+	}
+	// A failed or empty generation is not cached, so the next open tries again.
+	void request.then(
+		(result) => {
+			if (result.length === 0) forget(key, request);
+		},
+		() => forget(key, request),
+	);
+	return await request;
 }
 
 /**
@@ -57,16 +71,19 @@ export function useAgentTestScenarios(options: {
 	beforeGenerate?: () => Promise<void> | void;
 }) {
 	const rootStore = useRootStore();
-	const state = ref<AgentTestScenariosState>('idle');
+	const state = ref<AgentTestScenariosState>('loading');
 	const scenarios = ref<AgentTestScenario[]>([]);
-	let requestVersion = 0;
+	// Only the latest load writes its result, and none writes after the scope ends.
+	let currentLoad: object | undefined;
 
 	onScopeDispose(() => {
-		requestVersion += 1;
+		currentLoad = undefined;
 	});
 
 	async function load() {
-		const currentRequest = ++requestVersion;
+		const thisLoad = {};
+		currentLoad = thisLoad;
+		const isCurrent = () => currentLoad === thisLoad;
 
 		if (!toValue(options.canGenerate)) {
 			scenarios.value = [];
@@ -75,49 +92,27 @@ export function useAgentTestScenarios(options: {
 		}
 
 		state.value = 'loading';
-		let key: string | undefined;
-		let request: Promise<AgentTestScenario[]> | undefined;
-
-		// A failed or empty generation is not cached, so the next open tries again.
-		// Another empty state can have cached a newer request under the same key: keep it.
-		const forget = () => {
-			if (key !== undefined && scenarioCache.get(key) === request) scenarioCache.delete(key);
-		};
-
+		let result: AgentTestScenario[];
 		try {
 			await options.beforeGenerate?.();
-			if (currentRequest !== requestVersion) return;
+			if (!isCurrent()) return;
 
 			const projectId = toValue(options.projectId);
 			const agentId = toValue(options.agentId);
-			key = cacheKey(projectId, agentId, toValue(options.versionKey) ?? '');
-
-			request = scenarioCache.get(key);
-			if (!request) {
-				request = generateAgentTestScenarios(rootStore.restApiContext, projectId, agentId).then(
-					(response) => response.scenarios.filter((scenario) => scenario.prompt.trim()),
-				);
-				rememberInCache(key, request);
-			}
-
-			const result = await request;
-			if (result.length === 0) forget();
-			if (currentRequest !== requestVersion) return;
-
-			if (result.length === 0) {
-				scenarios.value = [];
-				state.value = 'failed';
-				return;
-			}
-
-			scenarios.value = result;
-			state.value = 'ready';
+			result = await cachedScenarios(
+				async () =>
+					(
+						await generateAgentTestScenarios(rootStore.restApiContext, projectId, agentId)
+					).scenarios.filter((scenario) => scenario.prompt.trim()),
+				JSON.stringify([projectId, agentId, toValue(options.versionKey)]),
+			);
 		} catch {
-			forget();
-			if (currentRequest !== requestVersion) return;
-			scenarios.value = [];
-			state.value = 'failed';
+			result = [];
 		}
+
+		if (!isCurrent()) return;
+		scenarios.value = result;
+		state.value = result.length > 0 ? 'ready' : 'failed';
 	}
 
 	return { state, scenarios, load };

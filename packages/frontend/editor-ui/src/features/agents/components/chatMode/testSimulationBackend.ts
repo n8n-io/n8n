@@ -19,6 +19,6 @@ function isAgentTestSimulationBackend(value: unknown): value is AgentTestSimulat
 export function readAgentTestSimulationBackend(
 	response: object,
 ): AgentTestSimulationBackend | undefined {
-	if (!('backend' in response)) return undefined;
-	return isAgentTestSimulationBackend(response.backend) ? response.backend : undefined;
+	const backend: unknown = Reflect.get(response, 'backend');
+	return isAgentTestSimulationBackend(backend) ? backend : undefined;
 }
