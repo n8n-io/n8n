@@ -42,7 +42,6 @@ minimumReleaseAgeExclude:
   # Security patch (Aikido) newer than the minimumReleaseAge window; allow it in.
   - '@xmldom/xmldom'
   - '@ai-sdk/provider-utils@5.0.70'
-  - 'form-data@4.0.7' # Security patch needed to align the release install.
 
 packages:
   - packages/*
@@ -230,7 +229,7 @@ catalog:
   fflate: 0.8.3
   file-type: 21.3.3
   flatted: 3.4.2
-  form-data: 4.0.7
+  form-data: 4.0.6
   http-proxy-agent: 7.0.2
   https-proxy-agent: 7.0.6
   iconv-lite: 0.6.3
@@ -433,7 +432,7 @@ overrides:
   ws: '>=8.23.0'
   date-fns: 2.30.0
   date-fns-tz: 2.0.0
-  form-data: 4.0.7
+  form-data: 4.0.6
   pdf-parse: 'catalog:'
   pdfjs-dist: 'catalog:'
   tmp: 0.2.7

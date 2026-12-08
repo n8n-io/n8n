@@ -1071,7 +1071,7 @@ overrides:
   ws: '>=8.23.0'
   date-fns: 2.30.0
   date-fns-tz: 2.0.0
-  form-data: 4.0.7
+  form-data: 4.0.6
   pdf-parse: 2.4.5
   pdfjs-dist: 6.3.289
   tmp: 0.2.7
@@ -1959,8 +1959,8 @@ importers:
         specifier: 'catalog:'
         version: 5.2.3
       form-data:
-        specifier: 4.0.7
-        version: 4.0.7
+        specifier: 4.0.6
+        version: 4.0.6
       http-proxy-agent:
         specifier: 'catalog:'
         version: 7.0.2(supports-color@8.1.1)
@@ -4286,8 +4286,8 @@ importers:
         specifier: 'catalog:'
         version: 5.1.0(supports-color@8.1.1)
       form-data:
-        specifier: 4.0.7
-        version: 4.0.7
+        specifier: 4.0.6
+        version: 4.0.6
       html-to-text:
         specifier: 9.0.5
         version: 9.0.5
@@ -5798,8 +5798,8 @@ importers:
         specifier: ^0.28.1
         version: 0.28.1
       form-data:
-        specifier: 4.0.7
-        version: 4.0.7
+        specifier: 4.0.6
+        version: 4.0.6
       ioredis-mock:
         specifier: 'catalog:'
         version: 9.0.0(@types/ioredis-mock@8.2.2(supports-color@8.1.1))(ioredis@6.0.0(supports-color@8.1.1))
@@ -5918,8 +5918,8 @@ importers:
         specifier: 21.3.3
         version: 21.3.3(supports-color@8.1.1)
       form-data:
-        specifier: 4.0.7
-        version: 4.0.7
+        specifier: 4.0.6
+        version: 4.0.6
       jsonwebtoken:
         specifier: 'catalog:'
         version: 9.0.3
@@ -10243,8 +10243,8 @@ importers:
         specifier: 'catalog:'
         version: 0.8.3
       form-data:
-        specifier: 4.0.7
-        version: 4.0.7
+        specifier: 4.0.6
+        version: 4.0.6
       get-system-fonts:
         specifier: 2.0.2
         version: 2.0.2
@@ -11108,8 +11108,8 @@ importers:
         specifier: 5.8.4
         version: 5.8.4
       form-data:
-        specifier: 4.0.7
-        version: 4.0.7
+        specifier: 4.0.6
+        version: 4.0.6
       generate-schema:
         specifier: 2.6.0
         version: 2.6.0
@@ -21961,8 +21961,8 @@ packages:
     resolution: {integrity: sha512-KQVhvhK8ZkWzxKxOr56CPulAhH3dobtuQ4+hNQ+HekH/Wp5gSOafqRAeTphQUJAIk0GBvHZgJ2ZGRWd5kphMuw==}
     engines: {node: '>= 18'}
 
-  form-data@4.0.7:
-    resolution: {integrity: sha512-ih1mhUKO67ZUiadFzRnVmvt++G5h/Cvz2+NBUrxB9ll8z89J3sTnvxRWFXPNttCUE0+XYUnWm8zrBx2xJ89J5g==}
+  form-data@4.0.6:
+    resolution: {integrity: sha512-vKatAh4SlVfgbv+YtmhiRjhEMJsYpsG1Y2rMQtR+SVSbytsSD1YGzDIcrAJmdFec88u/+VoGmxnl+80gL1tRCQ==}
     engines: {node: '>= 6'}
 
   formatly@0.7.0:
@@ -31441,7 +31441,7 @@ snapshots:
   '@codspeed/core@6.1.1(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)':
     dependencies:
       axios: 1.20.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
-      form-data: 4.0.7
+      form-data: 4.0.6
       node-gyp-build: 4.8.4
       stack-trace: 1.0.0-pre2
     transitivePeerDependencies:
@@ -31629,7 +31629,7 @@ snapshots:
       dotenv: 17.4.2
       expand-tilde: 2.0.2
       fast-glob: 3.3.3
-      form-data: 4.0.7
+      form-data: 4.0.6
       isomorphic-ws: 5.0.0(ws@8.23.0(bufferutil@4.0.9)(utf-8-validate@5.0.10))
       pathe: 2.0.3
       shell-quote: 1.11.0
@@ -32037,7 +32037,7 @@ snapshots:
 
   '@getzep/zep-cloud@1.0.6(3a1cb3b9f59bb76e66f0a802c4550bb5)':
     dependencies:
-      form-data: 4.0.7
+      form-data: 4.0.6
       node-fetch: 2.7.0(encoding@0.1.13)
       qs: 6.16.0
       url-join: 4.0.1
@@ -35339,7 +35339,7 @@ snapshots:
       '@types/retry': 0.12.0
       axios: 1.20.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
       eventemitter3: 5.0.1
-      form-data: 4.0.7
+      form-data: 4.0.6
       is-electron: 2.2.2
       is-stream: 2.0.1
       p-queue: 6.6.2
@@ -36791,7 +36791,7 @@ snapshots:
   '@types/node-fetch@2.6.13':
     dependencies:
       '@types/node': 20.19.41
-      form-data: 4.0.7
+      form-data: 4.0.6
 
   '@types/node@20.19.41':
     dependencies:
@@ -36870,7 +36870,7 @@ snapshots:
       '@types/caseless': 0.12.5
       '@types/node': 20.19.41
       '@types/tough-cookie': 4.0.5
-      form-data: 4.0.7
+      form-data: 4.0.6
     optional: true
 
   '@types/resolve@1.17.1':
@@ -36956,7 +36956,7 @@ snapshots:
       '@types/cookiejar': 2.1.5
       '@types/methods': 1.1.4
       '@types/node': 20.19.41
-      form-data: 4.0.7
+      form-data: 4.0.6
 
   '@types/supertest@6.0.3':
     dependencies:
@@ -38496,7 +38496,7 @@ snapshots:
       cli-table3: 0.6.5
       color-support: 1.1.3
       cross-argv: 2.0.0
-      form-data: 4.0.7
+      form-data: 4.0.6
       has-async-hooks: 1.0.0
       hdr-histogram-js: 3.0.1
       hdr-histogram-percentiles-obj: 3.0.0
@@ -38551,7 +38551,7 @@ snapshots:
   axios@1.20.0(debug@4.3.4(supports-color@8.1.1))(supports-color@8.1.1):
     dependencies:
       follow-redirects: 1.16.2(debug@4.3.4(supports-color@8.1.1))
-      form-data: 4.0.7
+      form-data: 4.0.6
       https-proxy-agent: 5.0.1(supports-color@8.1.1)
       proxy-from-env: 2.1.0
     transitivePeerDependencies:
@@ -38561,7 +38561,7 @@ snapshots:
   axios@1.20.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1):
     dependencies:
       follow-redirects: 1.16.2(debug@4.4.3(supports-color@8.1.1))
-      form-data: 4.0.7
+      form-data: 4.0.6
       https-proxy-agent: 5.0.1(supports-color@8.1.1)
       proxy-from-env: 2.1.0
     transitivePeerDependencies:
@@ -39080,7 +39080,7 @@ snapshots:
       '@aws-sdk/credential-providers': 3.808.0
       '@aws-sdk/protocol-http': 3.374.0
       '@aws-sdk/signature-v4': 3.374.0
-      form-data: 4.0.7
+      form-data: 4.0.6
       form-data-encoder: 4.0.2
       formdata-node: 6.0.3
       js-base64: 3.7.2
@@ -41340,7 +41340,7 @@ snapshots:
 
   form-data-encoder@4.0.2: {}
 
-  form-data@4.0.7:
+  form-data@4.0.6:
     dependencies:
       asynckit: 0.4.0
       combined-stream: 1.0.8
@@ -42201,7 +42201,7 @@ snapshots:
       dotenv: 16.4.5
       extend: 3.0.2
       file-type: 21.3.3(supports-color@8.1.1)
-      form-data: 4.0.7
+      form-data: 4.0.6
       isstream: 0.1.2
       jsonwebtoken: 9.0.3
       load-esm: 1.0.3
@@ -42716,7 +42716,7 @@ snapshots:
       cssstyle: 3.0.0
       data-urls: 5.0.0
       decimal.js: 10.4.3
-      form-data: 4.0.7
+      form-data: 4.0.6
       html-encoding-sniffer: 4.0.0
       http-proxy-agent: 7.0.2(supports-color@5.5.0)
       https-proxy-agent: 7.0.6(supports-color@5.5.0)
@@ -42745,7 +42745,7 @@ snapshots:
       cssstyle: 3.0.0
       data-urls: 5.0.0
       decimal.js: 10.4.3
-      form-data: 4.0.7
+      form-data: 4.0.6
       html-encoding-sniffer: 4.0.0
       http-proxy-agent: 7.0.2(supports-color@8.1.1)
       https-proxy-agent: 7.0.6(supports-color@8.1.1)
@@ -47740,7 +47740,7 @@ snapshots:
       cookiejar: 2.1.4
       debug: 4.4.3(supports-color@8.1.1)
       fast-safe-stringify: 2.1.1
-      form-data: 4.0.7
+      form-data: 4.0.6
       formidable: 3.5.4
       methods: 1.1.2
       mime: 2.6.0
