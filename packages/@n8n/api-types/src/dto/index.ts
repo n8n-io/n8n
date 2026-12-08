@@ -87,6 +87,12 @@ export {
 	AssistantPreferenceCardEditRequestDto,
 } from './assistant/assistant-preference-card-request.dto';
 export {
+	ASSISTANT_USAGE_USERS_SORT_OPTIONS,
+	AssistantUsageQueryDto,
+	AssistantUsageUsersQueryDto,
+	type AssistantUsageUsersSortBy,
+} from './assistant/assistant-usage-query.dto';
+export {
 	InstanceAiPreferenceCardUndoRequestDto,
 	InstanceAiPreferenceCardEditRequestDto,
 } from './instance-ai/instance-ai-preference-card-request.dto';
@@ -215,6 +221,10 @@ export {
 	toExecutionUsage,
 	type ExecutionUsageSource,
 } from './execution-limits/execution-usage.dto';
+export {
+	ProjectExecutionUsageDto,
+	toProjectExecutionUsage,
+} from './execution-limits/project-execution-usage.dto';
 
 export { CommunityRegisteredRequestDto } from './license/community-registered-request.dto';
 
@@ -1004,5 +1014,11 @@ export {
 	PutInstanceExecutionLimitDto,
 	toInstanceExecutionLimit,
 } from './execution-limits/instance-execution-limit.dto';
+export {
+	ProjectExecutionLimitDto,
+	PutProjectExecutionLimitDto,
+	toProjectExecutionLimit,
+	type ResolvedProjectLimit,
+} from './execution-limits/project-execution-limit.dto';
 export { CreateTrustedSourceDto } from './trusted-source/create-trusted-source.dto';
 export { UpdateTrustedSourceDto } from './trusted-source/update-trusted-source.dto';

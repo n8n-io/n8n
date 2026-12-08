@@ -677,6 +677,20 @@ describe('createModel', () => {
 		});
 	});
 
+	it('should build the model on the transport that the config wraps', () => {
+		const injected = vi.fn<typeof globalThis.fetch>();
+		const wrapped = vi.fn<typeof globalThis.fetch>();
+		const wrapFetch = vi.fn(() => wrapped);
+
+		const model = createModel(
+			{ id: 'anthropic/claude-sonnet-5-5', apiKey: 'sk-test', wrapFetch },
+			injected,
+		) as unknown as Record<string, unknown>;
+
+		expect(wrapFetch).toHaveBeenCalledWith(injected);
+		expect(model.fetch).toBe(wrapped);
+	});
+
 	it('should prefer HTTPS_PROXY over HTTP_PROXY', () => {
 		process.env.HTTPS_PROXY = 'http://https-proxy:8080';
 		process.env.HTTP_PROXY = 'http://http-proxy:9090';

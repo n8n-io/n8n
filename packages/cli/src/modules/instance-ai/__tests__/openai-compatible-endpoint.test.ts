@@ -24,6 +24,7 @@ import type { AiService } from '@/services/ai.service';
 import type { SandboxSettingsService } from '@/services/sandbox-settings.service';
 
 import type { InstanceAiCloudBrowserService } from '../browser/instance-ai-cloud-browser.service';
+import type { CustomModelEndpointConnection } from '../custom-model-endpoint-connection';
 import type { InstanceAiModelService } from '../instance-ai-model.service';
 import { InstanceAiSettingsService } from '../instance-ai-settings.service';
 import { InstanceAiVerificationService } from '../instance-ai-verification.service';
@@ -149,6 +150,10 @@ const rejectMaxTokens: Reject = ({ body }) =>
 		: undefined;
 
 describe('Assistant on an OpenAI-compatible endpoint saved in settings', () => {
+	// A check of a draft connection needs the permission that the save needs
+	const connectionManager = mock<User>({
+		role: { scopes: [{ slug: 'credential:manageInstance' }] },
+	});
 	const logger = mock<Logger>();
 	const globalConfig = {
 		instanceAi: {
@@ -182,6 +187,7 @@ describe('Assistant on an OpenAI-compatible endpoint saved in settings', () => {
 			mock<InstanceAiThreadRepository>(),
 			mock<InstanceAiCloudBrowserService>(),
 			mock<CredentialsOverwrites>(),
+			mock<CustomModelEndpointConnection>(),
 		);
 	});
 
@@ -316,7 +322,7 @@ describe('Assistant on an OpenAI-compatible endpoint saved in settings', () => {
 			outboundHttp,
 			mock<TelemetryProxy>(),
 		);
-		return await verification.verifyModel(mock<User>(), {
+		return await verification.verifyModel(connectionManager, {
 			connection: { type: 'openAiApi', data: { apiKey: 'test-key', url } },
 			modelName: 'gateway-model',
 			...(modelApiFormat ? { modelApiFormat } : {}),
@@ -363,7 +369,7 @@ describe('Assistant on an OpenAI-compatible endpoint saved in settings', () => {
 			mock<TelemetryProxy>(),
 		);
 
-		const result = await verification.verifyModel(mock<User>(), {
+		const result = await verification.verifyModel(connectionManager, {
 			connection: {
 				type: 'openAiApi',
 				data: { apiKey: 'test-key', url: 'https://bedrock-mantle.us-east-1.api.aws/v1' },
