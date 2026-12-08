@@ -126,9 +126,10 @@ test.describe(
 			await page.setViewportSize({ width: 1440, height: 900 });
 			await n8n.instanceAi.gotoAgentChat(agent.id, threadId);
 
-			const userMessage = n8n.instanceAi.getAgentChatMessageText(prompt);
-			const toolStep = n8n.instanceAi.getAgentChatToolStepText(/^Close plan/i);
-			const taskReply = n8n.instanceAi.getAgentChatTaskSummaryText(reply);
+			const transcript = n8n.instanceAi.agentChatTranscript;
+			const userMessage = transcript.getMessageText(prompt);
+			const toolStep = transcript.getToolStepText(/^Close plan/i);
+			const taskReply = transcript.getTaskSummaryText(reply);
 			await expect(userMessage).toHaveCSS('font-size', '16px');
 			await expect(toolStep).toHaveCSS('font-size', '16px');
 			await expect(taskReply).toHaveCSS('font-size', '16px');
