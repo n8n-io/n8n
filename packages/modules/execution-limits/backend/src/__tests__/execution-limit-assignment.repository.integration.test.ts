@@ -170,6 +170,38 @@ describe('ExecutionLimitAssignmentRepository', () => {
 		});
 	});
 
+	describe('findPageOfProjectsWithPolicy', () => {
+		it('returns one page of distinct project IDs sorted by ID, and the count of all projects with a policy', async () => {
+			const projects = await Promise.all([1, 2, 3].map(async () => await createTeamProject()));
+			await createTeamProject();
+			const [named, unlimited] = [
+				await insertPolicy(),
+				await insertPolicy({ maxExecutions: null }),
+			];
+			await assignPolicyToProject(named, projects[0].id);
+			await assignPolicyToProject(unlimited, projects[1].id);
+			await assignPolicyToProject(await insertPolicy({ name: null }), projects[2].id);
+			// A second row for one project must not give a second item.
+			await assignPolicyToProject(unlimited, projects[0].id);
+			const sortedIds = projects.map(({ id }) => id).sort();
+
+			const first = await repository.findPageOfProjectsWithPolicy({ offset: 0, limit: 2 }, {});
+			const second = await repository.findPageOfProjectsWithPolicy({ offset: 2, limit: 2 }, {});
+
+			expect(first).toEqual({ items: sortedIds.slice(0, 2), count: 3 });
+			expect(second).toEqual({ items: sortedIds.slice(2), count: 3 });
+		});
+
+		it('returns an empty page and a count of 0 when no project has a policy', async () => {
+			await createTeamProject();
+
+			expect(await repository.findPageOfProjectsWithPolicy({ offset: 0, limit: 10 }, {})).toEqual({
+				items: [],
+				count: 0,
+			});
+		});
+	});
+
 	describe('shared policy assignments', () => {
 		it('gives each project this policy only', async () => {
 			const [first, second] = [await createTeamProject(), await createTeamProject()];
@@ -314,6 +346,55 @@ describe('ExecutionLimitAssignmentRepository', () => {
 			expect(await rowExists(own)).toBe(false);
 			expect(await repository.findProjectSpecificLimits(withOwn.id, {})).toBeNull();
 			expect(await policyIdsOf(withShared.id)).toEqual([shared]);
+		});
+
+		it('setProjectSpecificLimits returns the id of the project-specific policy', async () => {
+			const project = await createTeamProject();
+
+			const id = await repository.setProjectSpecificLimits(project.id, limits, {});
+			const again = await repository.setProjectSpecificLimits(project.id, limits, {});
+
+			expect(await policyIdsOf(project.id)).toEqual([id]);
+			expect(again).toBe(id);
+		});
+
+		it('removeAllAssignmentsOfProject removes the project-specific policy and every named assignment', async () => {
+			const project = await createTeamProject();
+			await repository.setProjectSpecificLimits(project.id, limits, {});
+			const [own] = await policyIdsOf(project.id);
+			const [named, otherNamed] = [await insertPolicy(), await insertPolicy()];
+			await assignPolicyToProject(named, project.id);
+			await assignPolicyToProject(otherNamed, project.id);
+
+			await repository.removeAllAssignmentsOfProject(project.id, {});
+
+			expect(await rowExists(own)).toBe(false);
+			expect(await policyIdsOf(project.id)).toEqual([]);
+			expect(await rowExists(named)).toBe(true);
+			expect(await rowExists(otherNamed)).toBe(true);
+		});
+
+		it('removeAllAssignmentsOfProject leaves other projects as they are', async () => {
+			const [target, other] = [await createTeamProject(), await createTeamProject()];
+			await repository.setProjectSpecificLimits(other.id, limits, {});
+			const [otherOwn] = await policyIdsOf(other.id);
+			const shared = await insertPolicy();
+			await assignPolicyToProject(shared, target.id);
+			await assignPolicyToProject(shared, other.id);
+
+			await repository.removeAllAssignmentsOfProject(target.id, {});
+
+			expect(await projectsOf(shared)).toEqual([other.id]);
+			expect(await policyIdsOf(other.id)).toEqual(expect.arrayContaining([otherOwn, shared]));
+			expect(await rowExists(otherOwn)).toBe(true);
+		});
+
+		it('removeAllAssignmentsOfProject does nothing for a project with no assignment', async () => {
+			const project = await createTeamProject();
+
+			await expect(
+				repository.removeAllAssignmentsOfProject(project.id, {}),
+			).resolves.toBeUndefined();
 		});
 	});
 

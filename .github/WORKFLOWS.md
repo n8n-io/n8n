@@ -311,6 +311,42 @@ file a template drops is deleted on the next run while starter-only files
 survive. The run is skipped when `latest` already matches the lockfile; a
 `workflow_dispatch` with `force: true` regenerates anyway.
 
+The starter gates and merges that PR itself. Its `verify-scaffold.yml` re-runs
+`refresh-starter-scaffold.mjs` from this repo against the PR checkout and fails
+when the tree is not clean, so a PR is merged only when its files are the exact
+output of the CLI version in its lockfile. `automerge-scaffold.yml` approves
+the bot PR through the shared `approve-and-set-automerge` workflow and enables
+squash auto-merge, except when the PR changes workflow files, which a human
+merges. `notify-scaffold-failure.yml` posts to `#alerts-community-engineering`
+when a check fails on the `refresh-scaffold` branch or the PR stays open for
+more than a day. The `notify-on-failure` job in this workflow covers failures
+before a PR exists. The starter accepts PRs from collaborators only. This is
+a repository setting ("Pull requests: Collaborators only"), not a workflow.
+The refresh bot and Dependabot count as collaborators. These three
+starter-owned workflows are in the script's `PROTECTED` list, so a refresh
+never deletes them. `PROTECTED` does not stop a write: a template
+that emitted one of these paths would overwrite it.
+### Release volumes
+
+After npm and Docker publication, `release-build-volume-reusable.yml` stages
+the Assistant inputs from the published image digest for each architecture. It
+builds and smoke tests AMD64 and ARM64 archives on native runners.
+`release-upload-volume-reusable.yml` waits for the versioned release, attests
+each tested archive, and attaches it. Retry failed volume jobs without
+republishing npm packages or images. A retried upload reuses the same archive
+and never replaces an asset.
+
+Volume failures turn the release workflow red and notify the release Slack
+channel, but they do not block release creation or promotion. The automatic
+starter scaffold refresh waits for a successful workflow run.
+
+Run `release-preview-assistant-volume.yml` manually to download a tested archive
+without changing a GitHub Release. A release-tag preview uses the published
+image. A checkout-only preview does not verify parity with a published image.
+
+See [release volume recipes](../packages/packaging/README.md) for local builds and
+tests.
+
 ### On Merge Queue Removal
 
 | Event                              | Workflow                               | Effect |
@@ -928,7 +964,7 @@ Scripts in `.github/scripts/`:
 | `docker/should-smoke-build.mjs`| Narrow the `pnpm-workspace.yaml` smoke trigger to native dependency pins | `docker-build-smoke.yml`|
 | `docker/base-debian-smoke-check.mjs`| Verify the Debian base image contract (tools, no package manager, fonts, global npm modules) on amd64 and arm64 | `build-base-image.yml`|
 | `docker/bake-inputs-changed.mjs`| Decide whether an image must build: compare its resolved bake inputs and Dockerfile between two commits | `build-base-image.yml`, `build-node-pc-image.yml`|
-| `docker/base-image-candidates.mjs`| Find the newest digest of each upstream base image pin and keep it when a Trivy scan shows that it removes fixable OS findings of any severity. A candidate is ready when its publisher is verified and it is at least 24 hours old. A manual run skips the age check. When the newest digest is less than 24 hours old, fails the publisher check, or has no publish time, the newest earlier digest of the same tag that passed the publisher check and the gate takes its place. For a normal pin, that digest must also remove a fixable finding. For a Node patch, the publisher check and the gate are sufficient. The candidates files of the last 5 runs on master list the earlier digests, and the script verifies the publisher of each one again. When a DHI signature has no Rekor entry, the script verifies it with the DHI key only and reads the publish time from the public [DHI log](https://github.com/docker-hardened-images/log). DHI controls that log, so such a pin goes to the review PR without auto-merge. When the tag has no fix, the moving tag of its line shows whether a newer patch removes findings, and a person updates the version. A newer patch of the Node minor on nodejs.org becomes a Node patch when every Node pin (`DHI_REF`, `DEBIAN_DHI_REF`, `BUILDER_IMAGE`, `DEBIAN_BUILDER_IMAGE`) publishes it: each pin passes the publisher check and the 24-hour gate, or the whole patch waits | `sec-base-image-refresh.yml`|
+| `docker/base-image-candidates.mjs`| Find the newest digest of each upstream base image pin and keep it when a Trivy scan shows that it removes fixable OS findings of any severity. Each scan must read the OS packages. Trivy reads only the `ID` of `/etc/os-release`, and the DHI images set `ID="dhi"`. Trivy still detects DHI Debian from `/etc/debian_version`, but not DHI Alpine. When Trivy detects no OS, the scan runs again with `--distro` and the OS and version of the image (for example `alpine/3.24` or `debian/13`): from the name of its pin, or from the DHI pin of the commit that built `n8nio/base`. Without a known OS, or when the scan still reads no OS package, the scan fails the run, so 0 findings never come from a scan that read nothing. The report and the rebuild use the same scan. A candidate is ready when its publisher is verified and it is at least 24 hours old. A manual run skips the age check. When the newest digest is less than 24 hours old, fails the publisher check, or has no publish time, the newest earlier digest of the same tag that passed the publisher check and the gate takes its place. For a normal pin, that digest must also remove a fixable finding. For a Node patch, the publisher check and the gate are sufficient. The candidates files of the last 5 runs on master list the earlier digests, and the script verifies the publisher of each one again. When a DHI signature has no Rekor entry, the script verifies it with the DHI key only and reads the publish time from the public [DHI log](https://github.com/docker-hardened-images/log). DHI controls that log, so such a pin goes to the review PR without auto-merge. When the tag has no fix, the moving tag of its line shows whether a newer patch removes findings, and a person updates the version. A newer patch of the Node minor on nodejs.org becomes a Node patch when every Node pin (`DHI_REF`, `DEBIAN_DHI_REF`, `BUILDER_IMAGE`, `DEBIAN_BUILDER_IMAGE`) publishes it: each pin passes the publisher check and the 24-hour gate, or the whole patch waits | `sec-base-image-refresh.yml`|
 | `docker/base-image-publisher.mjs`| Verify the publisher of a base image digest (cosign for DHI and distroless, SLSA provenance for Docker Official Images) and read its publication time | `sec-base-image-refresh.yml`|
 | `docker/base-image-pin-pr.mjs`| Update the pins of the ready candidates in `docker/docker-bake.hcl` and write the PR body: one daily PR, one review PR without auto-merge for digests that add a package or skipped the 24-hour gate, and one Node PR without auto-merge that updates `NODE_VERSION` and all Node pins, so the Alpine and the Debian images stay aligned. A preview run shows the PRs in the job summary and opens none | `sec-base-image-refresh.yml`|
 | `docker/base-image-alerts.mjs`| Plan the Slack alerts of a refresh run: a failed publisher check, a publish time missing for 2 runs, a version update, a finding of any severity fixable for 7 days without a new digest, a manual run that skipped the 24-hour gate, a refresh PR with failed checks, a daily, review or Node PR open for 48 hours, a Node patch check that fails for 2 runs (nodejs.org or a registry), a Node pin on another version than `NODE_VERSION` for 48 hours, and a chain that stops for 48 hours after master published its images. An artifact keeps the state from run to run, and an alert repeats every 7 days | `sec-base-image-refresh.yml`|
@@ -1118,7 +1154,7 @@ workflow checks out or runs PR code.
 
 All review events arrive through the `workflow_run` of
 `util-notify-pr-status.yml`. The dispatcher runs from the default branch,
-finds open PRs for the run's head repository and branch, and dispatches
+finds open PRs that match the run's head branch and commit SHA, and dispatches
 `ci-owners-required-reviews.yml` explicitly on `master`. This uses the current
 external workflow pin on `master` without a PR rebase. It handles both
 same-repository and fork PRs. It reads no artifacts from the triggering run.

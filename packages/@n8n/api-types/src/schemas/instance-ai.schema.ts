@@ -13,7 +13,7 @@ import type { AiPreferenceDto, AiPreferenceScope } from './ai-preference.schema'
 import { aiPreferenceScopeSchema } from './ai-preference.schema';
 import { assistantArtifactTypeSchema } from './assistant-thread-tabs.schema';
 import { appNameSchema, appNamespaceSchema, appPreviewElementSchema } from './app.schema';
-import { MAX_APP_BINDINGS } from './app-binding.schema';
+import { MAX_APP_BINDINGS, type AppBinding } from './app-binding.schema';
 import { folderNameSchema } from './folder.schema';
 import type { McpRegistryServerIconResponse } from './mcp-registry.schema';
 import { StrictTimeZoneSchema, TimeZoneSchema } from './timezone.schema';
@@ -188,6 +188,24 @@ export function buildDataTablesSessionGrantKey(action: string): string {
 /** Thread grant for a table the Assistant created in this thread. */
 export function buildOwnedDataTableGrantKey(dataTableId: string): string {
 	return `data-tables:owned:${encodeURIComponent(dataTableId)}`;
+}
+
+/**
+ * Builds the thread-level "always allow" grant key for binding one resource to
+ * one app. The permissions are part of the key, so approving read access never
+ * approves write access to the same resource.
+ */
+export function buildAppBindSessionGrantKey(appId: string, binding: AppBinding): string {
+	const resourceId =
+		binding.kind === 'workflow'
+			? binding.workflowId
+			: binding.kind === 'dataTable'
+				? binding.dataTableId
+				: binding.agentId;
+	const permissions = binding.kind === 'workflow' ? [] : [...binding.permissions].sort();
+	return `apps:bind:${[appId, binding.kind, resourceId, permissions.join(',')]
+		.map(encodeURIComponent)
+		.join(':')}`;
 }
 
 // --- Workflow-setup skips ---
@@ -2878,6 +2896,7 @@ export const INSTANCE_AI_MODEL_CREDENTIAL_TYPES = [
 	'xAiApi',
 	'openRouterApi',
 	'cohereApi',
+	'customModelEndpointApi',
 ] as const;
 
 export const INSTANCE_AI_SEARCH_CREDENTIAL_TYPES = ['braveSearchApi', 'searXngApi'] as const;
@@ -2901,6 +2920,7 @@ export interface InstanceAiEnvManagedFields {
 		apiKey: boolean;
 		baseUrl: boolean;
 		model: boolean;
+		apiFormat?: boolean;
 	};
 	sandbox: {
 		provider: boolean;
@@ -2926,6 +2946,13 @@ export interface InstanceAiEnvManagedFields {
 export const instanceAiSavedLoginsModeSchema = z.enum(['off', 'all', 'only', 'except']);
 export type InstanceAiSavedLoginsMode = z.infer<typeof instanceAiSavedLoginsModeSchema>;
 
+/**
+ * API that an OpenAI model on a custom URL uses. `auto` tries the Responses API
+ * and uses Chat Completions when the endpoint has no Responses route.
+ */
+export const instanceAiModelApiFormatSchema = z.enum(['auto', 'responses', 'chat']);
+export type InstanceAiModelApiFormat = z.infer<typeof instanceAiModelApiFormatSchema>;
+
 export interface InstanceAiAdminSettingsResponse {
 	enabled: boolean;
 	permissions: InstanceAiPermissions;
@@ -2937,6 +2964,8 @@ export interface InstanceAiAdminSettingsResponse {
 	searchCredentialId: string | null;
 	modelCredentialId: string | null;
 	modelName: string | null;
+	/** Missing means `auto`. */
+	modelApiFormat?: InstanceAiModelApiFormat;
 	modelEnvConfigured: boolean;
 	sandboxEnvConfigured: boolean;
 	searchEnvConfigured: boolean;
@@ -3056,6 +3085,7 @@ export class InstanceAiAdminSettingsUpdateRequest extends Z.class({
 	sandboxConnection: instanceAiConnectionSchema.nullable().optional(),
 	searchConnection: instanceAiConnectionSchema.nullable().optional(),
 	modelName: z.string().trim().min(1).nullable().optional(),
+	modelApiFormat: instanceAiModelApiFormatSchema.optional(),
 	searchDisabled: z.boolean().optional(),
 	n8nSandboxServiceUrl: z.string().url().nullable().optional(),
 	browserUseEnabled: z.boolean().optional(),
@@ -3079,7 +3109,11 @@ export type InstanceAiVerificationFailure = z.infer<typeof instanceAiVerificatio
 
 export class InstanceAiVerifyModelRequest extends Z.class({
 	connection: instanceAiConnectionSchema.optional(),
+	/** An instance credential to check before it is assigned. `connection` wins over it. */
+	credentialId: z.string().min(1).optional(),
 	modelName: z.string().trim().min(1).optional(),
+	/** Applies to `connection`. A check without a connection uses the saved configuration. */
+	modelApiFormat: instanceAiModelApiFormatSchema.optional(),
 }) {}
 
 export class InstanceAiVerifySandboxRequest extends Z.class({
