@@ -465,9 +465,8 @@ describe('WorkflowSettingsVue', () => {
 			await flushPromises();
 			const dropdownItems = await getDropdownItems(getByTestId('error-workflow'));
 
-			// first is `- No Workflow -`, second is the workflow returned by
-			// `workflowsStore.fetchAllWorkflows`
-			expect(dropdownItems).toHaveLength(2);
+			expect(dropdownItems).toHaveLength(1);
+			expect(dropdownItems[0]).toHaveTextContent('Test Workflow');
 			expect(searchWorkflowsSpy).toHaveBeenCalledTimes(1);
 			expect(searchWorkflowsSpy).toHaveBeenCalledWith(
 				expect.objectContaining({
@@ -476,7 +475,7 @@ describe('WorkflowSettingsVue', () => {
 			);
 		});
 
-		it('should initialize undefined errorWorkflow to DEFAULT', async () => {
+		it('shows the placeholder when no error workflow is set and saves that as no workflow', async () => {
 			workflowDocumentStore.setSettings({
 				executionOrder: 'v1',
 			});
@@ -484,8 +483,9 @@ describe('WorkflowSettingsVue', () => {
 			const { getByTestId, getByRole } = createComponent({ pinia });
 			await flushPromises();
 
-			const dropdownItems = await getDropdownItems(getByTestId('error-workflow'));
-			expect(dropdownItems[0]).toHaveTextContent('No Workflow');
+			const input = within(getByTestId('error-workflow')).getByRole('combobox');
+			expect(input).toHaveAttribute('placeholder', 'Select workflow');
+			expect(input).toHaveValue('');
 
 			await userEvent.click(getByRole('button', { name: 'Save' }));
 
@@ -497,7 +497,7 @@ describe('WorkflowSettingsVue', () => {
 			);
 		});
 
-		it('should send DEFAULT value for errorWorkflow to backend when set to "No Workflow"', async () => {
+		it('shows an empty field when the selection is cleared and still saves DEFAULT', async () => {
 			workflowDocumentStore.setSettings({
 				executionOrder: 'v1',
 				errorWorkflow: 'some-workflow-id',
@@ -506,9 +506,9 @@ describe('WorkflowSettingsVue', () => {
 			const { getByTestId, getByRole } = createComponent({ pinia });
 			await flushPromises();
 
-			const dropdownItems = await getDropdownItems(getByTestId('error-workflow'));
-			expect(dropdownItems[0]).toHaveTextContent('No Workflow');
-			await userEvent.click(dropdownItems[0]);
+			await userEvent.click(
+				within(getByTestId('error-workflow')).getByRole('button', { name: 'Clear selection' }),
+			);
 			await flushPromises();
 
 			await userEvent.click(getByRole('button', { name: 'Save' }));
@@ -530,8 +530,8 @@ describe('WorkflowSettingsVue', () => {
 			await flushPromises();
 
 			const dropdownItems = await getDropdownItems(getByTestId('error-workflow'));
-			expect(dropdownItems[1]).toHaveTextContent('Test Workflow');
-			await userEvent.click(dropdownItems[1]);
+			expect(dropdownItems[0]).toHaveTextContent('Test Workflow');
+			await userEvent.click(dropdownItems[0]);
 			await flushPromises();
 
 			await userEvent.click(getByRole('button', { name: 'Save' }));

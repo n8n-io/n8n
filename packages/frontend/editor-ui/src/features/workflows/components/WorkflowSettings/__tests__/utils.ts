@@ -1,6 +1,6 @@
 import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
-import type { RenderResult } from '@testing-library/vue';
+import { waitFor, within, type RenderResult } from '@testing-library/vue';
 import { flushPromises } from '@vue/test-utils';
 import type { FrontendSettings } from '@n8n/api-types';
 import type { Scope } from '@n8n/permissions';
@@ -142,15 +142,36 @@ function getOptionLabel(option: Element): string {
 	return (headline ?? option).textContent?.trim() ?? '';
 }
 
+// A combobox opens its menu on focus, so a click on a focused input does not open it again.
+// When the input has focus, use the open menu or open it with the keyboard.
+async function openDropdownItems(row: HTMLElement) {
+	const combobox = within(row).queryByRole('combobox');
+	if (!combobox || document.activeElement !== combobox) {
+		return await getDropdownItems(row);
+	}
+
+	if (combobox.getAttribute('aria-expanded') !== 'true') {
+		await userEvent.keyboard('{ArrowDown}');
+	}
+	const content = await waitFor(() => {
+		const node = document.getElementById(combobox.getAttribute('aria-controls') ?? '');
+		expect(node).toBeInTheDocument();
+		return node as HTMLElement;
+	});
+	// The menu is portaled onto the body. Keep it clickable under the dialog lock.
+	content.style.pointerEvents = 'auto';
+	return content.querySelectorAll('[role="option"]');
+}
+
 /** Opens the select inside `row` and returns the labels of its options. */
 export async function getOptionLabels(row: HTMLElement): Promise<string[]> {
-	const options = await getDropdownItems(row);
+	const options = await openDropdownItems(row);
 	return Array.from(options).map(getOptionLabel);
 }
 
 /** Opens the select inside `row` and clicks the option with the given label. */
 export async function selectOption(row: HTMLElement, label: string): Promise<void> {
-	const options = Array.from(await getDropdownItems(row));
+	const options = Array.from(await openDropdownItems(row));
 	const option = options.find((candidate) => getOptionLabel(candidate) === label);
 	if (!option) {
 		throw new Error(

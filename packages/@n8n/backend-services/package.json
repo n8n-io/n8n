@@ -52,7 +52,7 @@
     "@types/express": "catalog:",
     "bcryptjs": "2.4.3",
     "cache-manager": "catalog:",
-    "ioredis": "5.3.2",
+    "ioredis": "catalog:",
     "jose": "^6.2.9",
     "jsonwebtoken": "catalog:",
     "lodash": "catalog:",
