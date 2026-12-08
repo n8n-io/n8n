@@ -100,11 +100,12 @@ import {
 	N8nInfoTip,
 	N8nLink,
 	N8nSpinner,
+	N8nSelect2,
 	N8nTabs,
 	N8nText,
 	N8nTooltip,
+	type SelectValue,
 } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import { resolveContributedComponent } from '@/app/utils/resolveContributedComponent';
 import { isBuiltInDisplayMode, PANE_DEFAULT_DISPLAY_MODE } from '@/features/ndv/shared/ndv.utils';
@@ -1394,6 +1395,16 @@ function getRunLabel(option: number) {
 	return option + i18n.baseText('ndv.output.of') + runSelectorOptionsCount.value + itemsLabel;
 }
 
+const runItems = computed(() =>
+	Array.from({ length: runSelectorOptionsCount.value }, (_, index) => {
+		const option = index + 1;
+		return {
+			value: option - 1,
+			label: getRunLabel(option) ?? String(option),
+		};
+	}),
+);
+
 function getRawInputData(
 	runIndex: number,
 	outputIndex: number,
@@ -1549,8 +1560,10 @@ function updateShowData() {
 		dataSize.value < MAX_DISPLAY_DATA_SIZE;
 }
 
-function onRunIndexChange(run: number) {
-	emit('runChange', run);
+function onRunIndexChange(value: SelectValue | undefined) {
+	if (typeof value === 'number') {
+		emit('runChange', value);
+	}
 }
 
 function enableNode() {
@@ -1760,24 +1773,19 @@ defineExpose({ enterEditMode });
 				<div :class="$style.runSelectorInner">
 					<slot v-if="inputSelectLocation === 'runs'" name="input-select"></slot>
 
-					<N8nSelect
-						:model-value="runIndex"
-						:class="$style.runSelectorSelect"
-						size="small"
-						teleported
-						data-test-id="run-selector"
-						@update:model-value="onRunIndexChange"
-						@click.stop
-					>
-						<template #prepend>{{ i18n.baseText('ndv.output.run') }}</template>
-						<N8nOption
-							v-for="option in runSelectorOptionsCount"
-							:key="option"
-							:label="getRunLabel(option)"
-							:value="option - 1"
-							data-test-id="run-selection-option"
-						></N8nOption>
-					</N8nSelect>
+					<div :class="$style.runSelectorField">
+						<N8nSelect2
+							:model-value="runIndex"
+							:items="runItems"
+							size="small"
+							menu-width="content"
+							data-test-id="run-selector"
+							@update:model-value="onRunIndexChange"
+							@click.stop
+						>
+							<template #prefix>{{ i18n.baseText('ndv.output.run') }}</template>
+						</N8nSelect2>
+					</div>
 
 					<N8nTooltip v-if="canLinkRuns" placement="right">
 						<template #content>
@@ -2513,10 +2521,6 @@ defineExpose({ enterEditMode });
 	padding-right: var(--ndv--spacing);
 	margin-bottom: var(--ndv--spacing);
 	gap: var(--spacing--3xs);
-
-	:global(.el-input--suffix .el-input__inner) {
-		padding-right: var(--spacing--lg);
-	}
 }
 
 .runSelectorInner {
@@ -2525,8 +2529,11 @@ defineExpose({ enterEditMode });
 	align-items: center;
 }
 
-.runSelectorSelect {
+.runSelectorField {
+	display: flex;
+	align-items: stretch;
 	max-width: 205px;
+	min-width: 0;
 }
 
 .search {

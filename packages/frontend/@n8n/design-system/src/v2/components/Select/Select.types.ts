@@ -127,6 +127,11 @@ export type SelectItemSlots = {
 };
 
 export type SelectSlots<M extends boolean = false> = SelectItemSlots & {
+	/**
+	 * Content before the trigger, such as a field label.
+	 * The trigger start corners stay square so the prefix and the trigger read as one field.
+	 */
+	prefix?: () => unknown;
 	default?: (props: { modelValue?: SelectModelValue<M>; open: boolean }) => unknown;
 	item?: (props: { item: SelectOptionBase }) => unknown;
 	label?: (props: { item: SelectGroupItem }) => unknown;

@@ -91,7 +91,7 @@ test.describe(
 			await n8n.canvas.openNode('Set2');
 
 			await expect(n8n.ndv.inputPanel.get()).toContainText('6 items');
-			await expect(n8n.ndv.outputPanel.getRunSelectorInput()).toHaveValue('2 of 2 (6 items)');
+			await expect(n8n.ndv.outputPanel.getRunSelectorInput()).toHaveText('2 of 2 (6 items)');
 
 			await n8n.ndv.inputPanel.switchDisplayMode('table');
 			await n8n.ndv.outputPanel.switchDisplayMode('table');
@@ -138,12 +138,12 @@ test.describe(
 			await n8n.ndv.ensureOutputRunLinking(true);
 			await n8n.ndv.inputPanel.getTbodyCell(0, 0).click(); // remove tooltip
 
-			await expect(n8n.ndv.inputPanel.getRunSelectorInput()).toHaveValue('2 of 2 (6 items)');
-			await expect(n8n.ndv.outputPanel.getRunSelectorInput()).toHaveValue('2 of 2 (6 items)');
+			await expect(n8n.ndv.inputPanel.getRunSelectorInput()).toHaveText('2 of 2 (6 items)');
+			await expect(n8n.ndv.outputPanel.getRunSelectorInput()).toHaveText('2 of 2 (6 items)');
 
 			await n8n.ndv.changeOutputRunSelector('1 of 2 (6 items)');
-			await expect(n8n.ndv.inputPanel.getRunSelectorInput()).toHaveValue('1 of 2 (6 items)');
-			await expect(n8n.ndv.outputPanel.getRunSelectorInput()).toHaveValue('1 of 2 (6 items)');
+			await expect(n8n.ndv.inputPanel.getRunSelectorInput()).toHaveText('1 of 2 (6 items)');
+			await expect(n8n.ndv.outputPanel.getRunSelectorInput()).toHaveText('1 of 2 (6 items)');
 
 			await expect(n8n.ndv.inputPanel.getTableRow(1)).toContainText('1111');
 			await expect(n8n.ndv.inputPanel.getTableRow(1)).toHaveAttribute(

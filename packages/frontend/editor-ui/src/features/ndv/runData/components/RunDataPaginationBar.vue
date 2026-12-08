@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { useI18n } from '@n8n/i18n';
+import { computed } from 'vue';
 
-import { N8nPagination } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { N8nPagination, N8nSelect2, type SelectValue } from '@n8n/design-system';
+
 const { pageSize, total, currentPage } = defineProps<{
 	pageSize: number;
 	total: number;
@@ -13,6 +14,17 @@ const emit = defineEmits<{ 'update:current-page': [number]; 'update:page-size': 
 
 const i18n = useI18n();
 const pageSizes = [1, 10, 25, 50, 100];
+
+const pageSizeItems = computed(() => [
+	...pageSizes.map((size) => ({ value: size, label: String(size) })),
+	{ value: total, label: i18n.baseText('ndv.output.all') },
+]);
+
+function onPageSizeChange(value: SelectValue | undefined) {
+	if (typeof value === 'number') {
+		emit('update:page-size', value);
+	}
+}
 </script>
 
 <template>
@@ -28,16 +40,15 @@ const pageSizes = [1, 10, 25, 50, 100];
 		/>
 
 		<div :class="$style.pageSizeSelector">
-			<N8nSelect
+			<N8nSelect2
 				size="mini"
 				:model-value="pageSize"
-				teleported
-				@update:model-value="(value: number) => emit('update:page-size', value)"
+				:items="pageSizeItems"
+				menu-width="content"
+				@update:model-value="onPageSizeChange"
 			>
-				<template #prepend>{{ i18n.baseText('ndv.output.pageSize') }}</template>
-				<N8nOption v-for="size in pageSizes" :key="size" :label="size" :value="size"> </N8nOption>
-				<N8nOption :label="i18n.baseText('ndv.output.all')" :value="total"> </N8nOption>
-			</N8nSelect>
+				<template #prefix>{{ i18n.baseText('ndv.output.pageSize') }}</template>
+			</N8nSelect2>
 		</div>
 	</div>
 </template>
@@ -55,8 +66,11 @@ const pageSizes = [1, 10, 25, 50, 100];
 }
 
 .pageSizeSelector {
+	display: flex;
+	align-items: stretch;
 	text-transform: capitalize;
 	max-width: 150px;
+	min-width: 0;
 	flex: 0 1 auto;
 }
 </style>

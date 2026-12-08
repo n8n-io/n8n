@@ -4,12 +4,24 @@ import { injectNDVStore } from '@/features/ndv/shared/ndv.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import { isPresent } from '@/app/utils/typesUtils';
-import type { IConnectedNode } from 'n8n-workflow';
+import type { IConnectedNode, INodeTypeDescription } from 'n8n-workflow';
 import { computed } from 'vue';
 import NodeIcon from '@/app/components/NodeIcon.vue';
 import { truncate } from '@n8n/utils/string/truncate';
 
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { N8nCombobox2, type ComboboxOptionBase, type IconName } from '@n8n/design-system';
+
+// The closed combobox draws the leading slot only when the item has an icon.
+// The slot draws the node icon. This name stays hidden.
+const NODE_LIST_ICON: IconName = 'box';
+
+type InputNodeOption = ComboboxOptionBase & {
+	nodeDisabled: boolean;
+	nodeType: INodeTypeDescription | null;
+	titleText: string;
+	detail: string;
+};
+
 type Props = {
 	nodes: IConnectedNode[];
 	modelValue: string | null;
@@ -25,17 +37,6 @@ const i18n = useI18n();
 const workflowDocumentStore = injectWorkflowDocumentStore();
 const nodeTypesStore = useNodeTypesStore();
 const ndvStore = injectNDVStore();
-
-const selectedInputNode = computed(
-	() => workflowDocumentStore?.value?.getNodeByName(props.modelValue ?? '') ?? null,
-);
-
-const selectedInputNodeType = computed(() => {
-	const node = selectedInputNode.value;
-	if (!node) return null;
-
-	return nodeTypesStore.getNodeType(node.type, node.typeVersion);
-});
 
 const inputNodes = computed(
 	() =>
@@ -113,97 +114,92 @@ function subtitle(nodeName: string, depth: number) {
 	return i18n.baseText('ndv.input.nodeDistance', { adjustToNumber: depth });
 }
 
-function onInputNodeChange(value: string) {
-	emit('update:model-value', value);
+const inputNodeOptions = computed<InputNodeOption[]>(() =>
+	inputNodes.value.map(({ node, type, depth }) => {
+		const connectionLabel = connectedTo(node.name);
+		return {
+			value: node.name,
+			label: `${title(node.name)} ${getMultipleNodesText(node.name)}`,
+			icon: NODE_LIST_ICON,
+			nodeDisabled: Boolean(node.disabled),
+			nodeType: type,
+			titleText: title(node.name),
+			detail: connectionLabel ? connectionLabel : subtitle(node.name, depth),
+		};
+	}),
+);
+
+function inputNodeOption(value: string) {
+	return inputNodeOptions.value.find((option) => option.value === value);
+}
+
+function onInputNodeChange(value: string | string[] | undefined) {
+	if (typeof value === 'string') {
+		emit('update:model-value', value);
+	}
 }
 </script>
 
 <template>
-	<N8nSelect
-		:model-value="modelValue"
-		:no-data-text="i18n.baseText('ndv.input.noNodesFound')"
-		:placeholder="i18n.baseText('ndv.input.parentNodes')"
-		:class="$style.select"
-		teleported
+	<N8nCombobox2
+		:model-value="modelValue ?? undefined"
+		:items="inputNodeOptions"
 		size="small"
-		filterable
+		:placeholder="i18n.baseText('ndv.input.parentNodes')"
+		:empty-text="i18n.baseText('ndv.input.noNodesFound')"
+		:class="$style.select"
+		:content-class="$style.menu"
 		data-test-id="ndv-input-select"
 		@update:model-value="onInputNodeChange"
 	>
-		<template #prefix>
+		<template #item-leading="{ item, ui }">
 			<NodeIcon
-				:disabled="selectedInputNode?.disabled"
-				:node-type="selectedInputNodeType"
+				:disabled="inputNodeOption(item.value)?.nodeDisabled"
+				:node-type="inputNodeOption(item.value)?.nodeType ?? null"
 				:size="14"
 				:shrink="false"
+				:class="ui.class"
 			/>
 		</template>
-
-		<N8nOption
-			v-for="{ node, type, depth } of inputNodes"
-			:key="node.name"
-			:value="node.name"
-			:class="[$style.node, { [$style.disabled]: node.disabled }]"
-			:label="`${title(node.name)} ${getMultipleNodesText(node.name)}`"
-			data-test-id="ndv-input-option"
-		>
-			<NodeIcon
-				:disabled="node.disabled"
-				:node-type="type"
-				:size="14"
-				:shrink="false"
-				:class="$style.icon"
-			/>
-			<span :class="$style.title">
-				{{ title(node.name) }}
-				<span v-if="node.disabled">({{ i18n.baseText('node.disabled') }})</span>
+		<template #item-label="{ item }">
+			<span
+				:class="[
+					$style.title,
+					{ [$style.titleDisabled]: inputNodeOption(item.value)?.nodeDisabled },
+				]"
+			>
+				{{ inputNodeOption(item.value)?.titleText }}
+				<span v-if="inputNodeOption(item.value)?.nodeDisabled"
+					>({{ i18n.baseText('node.disabled') }})</span
+				>
 			</span>
-
-			<span :class="$style.subtitle">{{
-				connectedTo(node.name) ? connectedTo(node.name) : subtitle(node.name, depth)
-			}}</span>
-		</N8nOption>
-	</N8nSelect>
+		</template>
+		<template #item-trailing="{ item, ui }">
+			<span :class="[$style.subtitle, ui.class]">{{ inputNodeOption(item.value)?.detail }}</span>
+		</template>
+	</N8nCombobox2>
 </template>
 
 <style lang="scss" module>
 .select {
 	--node-input--select--max-width: 224px;
 	max-width: var(--node-input--select--max-width);
-
-	:global(.el-input--suffix .el-input__inner) {
-		padding-left: calc(var(--spacing--lg) + var(--spacing--4xs));
-		padding-right: var(--spacing--lg);
-	}
 }
 
-.node {
-	--select--option--padding: 0 var(--spacing--sm);
-	display: flex;
-	align-items: center;
+.menu {
 	font-size: var(--font-size--2xs);
-	gap: var(--spacing--4xs);
-}
-
-.icon {
-	padding-right: var(--spacing--4xs);
 }
 
 .title {
 	color: var(--color--text--shade-1);
 	font-weight: var(--font-weight--regular);
-	max-width: var(--node-input--select--max-width);
-	overflow: hidden;
-	white-space: nowrap;
-	text-overflow: ellipsis;
 }
 
-.disabled .title {
+.titleDisabled {
 	color: var(--color--text--tint-1);
 }
 
 .subtitle {
-	margin-left: auto;
 	padding-left: var(--spacing--2xs);
 	color: var(--color--text--tint-1);
 	font-weight: var(--font-weight--regular);

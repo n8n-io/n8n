@@ -56,8 +56,8 @@ test.describe(
 
 				await expect(n8n.ndv.getOutputRunSelector()).toBeVisible();
 				await expect(n8n.ndv.getInputRunSelector()).toBeVisible();
-				await expect(n8n.ndv.getInputRunSelectorInput()).toHaveValue('3 of 3');
-				await expect(n8n.ndv.getOutputRunSelectorInput()).toHaveValue('3 of 3');
+				await expect(n8n.ndv.getInputRunSelectorInput()).toHaveText('3 of 3');
+				await expect(n8n.ndv.getOutputRunSelectorInput()).toHaveText('3 of 3');
 				await assertInputOutputTextExists('Kyiv');
 				await assertInputOutputTextNotExists('Berlin');
 				await assertInputOutputTextNotExists('Prague');
@@ -74,8 +74,8 @@ test.describe(
 
 				await n8n.ndv.toggleInputRunLinking();
 				await n8n.ndv.changeOutputRunSelector('2 of 3');
-				await expect(n8n.ndv.getInputRunSelectorInput()).toHaveValue('1 of 3');
-				await expect(n8n.ndv.getOutputRunSelectorInput()).toHaveValue('2 of 3');
+				await expect(n8n.ndv.getInputRunSelectorInput()).toHaveText('1 of 3');
+				await expect(n8n.ndv.getOutputRunSelectorInput()).toHaveText('2 of 3');
 				await expect(n8n.ndv.getInputPanel()).toContainText('Prague');
 				await expect(n8n.ndv.getInputPanel()).not.toContainText('Berlin');
 
@@ -83,8 +83,8 @@ test.describe(
 				await expect(n8n.ndv.getOutputPanel()).not.toContainText('Prague');
 
 				await n8n.ndv.toggleInputRunLinking();
-				await expect(n8n.ndv.getInputRunSelectorInput()).toHaveValue('1 of 3');
-				await expect(n8n.ndv.getOutputRunSelectorInput()).toHaveValue('1 of 3');
+				await expect(n8n.ndv.getInputRunSelectorInput()).toHaveText('1 of 3');
+				await expect(n8n.ndv.getOutputRunSelectorInput()).toHaveText('1 of 3');
 				await assertInputOutputTextExists('Prague');
 				await assertInputOutputTextNotExists('Berlin');
 				await assertInputOutputTextNotExists('Kyiv');

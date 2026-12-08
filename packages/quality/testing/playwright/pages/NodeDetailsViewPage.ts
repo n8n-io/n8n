@@ -14,8 +14,6 @@ import { ResourceLocator } from './components/ResourceLocator';
 import { RunDataPanel } from './components/RunDataPanel';
 import { locatorByIndex } from '../utils/index-helper';
 
-const containsValue = (value: string) => new RegExp(value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-
 export class NodeDetailsViewPage extends BasePage {
 	readonly setupHelper: NodeParameterHelper;
 	readonly editFields: EditFieldsNode;
@@ -582,7 +580,7 @@ export class NodeDetailsViewPage extends BasePage {
 	}
 
 	getInputRunSelectorInput() {
-		return this.getInputRunSelector().locator('input');
+		return this.getInputRunSelector();
 	}
 
 	async toggleInputRunLinking(): Promise<void> {
@@ -620,36 +618,32 @@ export class NodeDetailsViewPage extends BasePage {
 		await this.expectOutputRunSelectorValue(value);
 	}
 
-	// The select teleports this list outside the NDV.
 	// Callers pass part of the run label, for example "(2 items)".
 	// The option name is the full label, for example "2 of 2 (2 items)".
-	// A pointer click misses this option: the menu hides it before the click lands.
-	// The option stays mounted on this control's list. Send the click there.
+	// Open the menu, then choose that option.
 	private async chooseRunSelectorOption(selector: Locator, value: string) {
-		const input = selector.getByRole('combobox');
 		await expect(async () => {
-			const listId = await input.getAttribute('aria-controls');
-			if (!listId) {
-				throw new Error('Run selector list is missing');
+			// A failed attempt can leave the menu open and block the next click.
+			// Escape while the menu is closed closes the node editor, so only press it when a list is open.
+			const openMenu = this.page.getByRole('listbox');
+			if (await openMenu.isVisible()) {
+				await selector.press('Escape', { timeout: 2_000 });
 			}
-
-			const option = this.page.locator(`[id="${listId}"]`).getByRole('option', {
-				name: value,
-				includeHidden: true,
-			});
-			await option.dispatchEvent('click', {}, { timeout: 2_000 });
-			await expect(input).toHaveValue(containsValue(value), { timeout: 1_000 });
+			await selector.click({ timeout: 2_000 });
+			const option = this.page.getByRole('listbox').getByRole('option', { name: value });
+			await option.click({ timeout: 2_000 });
+			await expect(selector).toContainText(value, { timeout: 1_000 });
 		}).toPass({ timeout: 15_000 });
 	}
 
 	// Run-selector updates can land asynchronously (notably cross-panel via
 	// run-linking), so assert with a retrying matcher rather than reading once.
 	async expectInputRunSelectorValue(value: string) {
-		await expect(this.inputPanel.getRunSelectorInput()).toHaveValue(containsValue(value));
+		await expect(this.inputPanel.getRunSelectorInput()).toContainText(value);
 	}
 
 	async expectOutputRunSelectorValue(value: string) {
-		await expect(this.outputPanel.getRunSelectorInput()).toHaveValue(containsValue(value));
+		await expect(this.outputPanel.getRunSelectorInput()).toContainText(value);
 	}
 
 	getExecuteNodeButton() {
@@ -928,7 +922,7 @@ export class NodeDetailsViewPage extends BasePage {
 	}
 
 	getOutputRunSelectorInput() {
-		return this.getOutputPanel().locator('[data-test-id="run-selector"] input');
+		return this.getOutputRunSelector();
 	}
 
 	getAiOutputModeToggle() {

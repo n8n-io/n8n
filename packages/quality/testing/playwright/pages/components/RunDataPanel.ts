@@ -24,7 +24,7 @@ export class RunDataPanel {
 	}
 
 	getRunSelectorInput() {
-		return this.root.locator('[data-test-id="run-selector"] input');
+		return this.getRunSelector();
 	}
 
 	getItemsCount() {

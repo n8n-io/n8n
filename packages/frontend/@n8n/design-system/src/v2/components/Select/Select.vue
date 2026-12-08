@@ -360,60 +360,78 @@ function resolveDisplayValue(value: unknown): string | undefined {
 		@update:model-value="handleModelValueUpdate"
 		@update:open="emit('update:open', $event)"
 	>
-		<SelectTrigger
-			:id="id"
-			ref="trigger"
-			as="div"
-			data-test-id="select-trigger"
-			v-bind="triggerAttrs()"
-			:tabindex="disabled ? undefined : 0"
-			:class="[$style.selectTrigger, variantClasses[variant], size, triggerClass()]"
+		<div
+			:class="[
+				$style.control,
+				size,
+				variantClasses[variant],
+				{ [$style.controlWithPrefix]: $slots.prefix },
+			]"
 		>
-			<template
-				v-for="selectedItem in [getSelectedItem(selectedValue)]"
-				:key="selectedItem?.value ?? 'none'"
+			<span v-if="$slots.prefix" :class="$style.prefix" data-test-id="select-prefix">
+				<slot name="prefix" />
+			</span>
+			<SelectTrigger
+				:id="id"
+				ref="trigger"
+				as="div"
+				data-test-id="select-trigger"
+				v-bind="triggerAttrs()"
+				:tabindex="disabled ? undefined : 0"
+				:class="[
+					$style.selectTrigger,
+					variantClasses[variant],
+					size,
+					{ [$style.triggerWithPrefix]: $slots.prefix },
+					triggerClass(),
+				]"
 			>
-				<span
-					v-if="!multiple && selectedItem && (selectedItem.icon || $slots['item-leading'])"
-					:class="$style.selectedIcon"
+				<template
+					v-for="selectedItem in [getSelectedItem(selectedValue)]"
+					:key="selectedItem?.value ?? 'none'"
 				>
-					<slot name="item-leading" :item="selectedItem" :ui="selectedIconUi()">
-						<Icon
-							v-if="selectedItem.icon"
-							:icon="selectedItem.icon"
-							color="text-base"
-							v-bind="selectedIconUi()"
-						/>
+					<span
+						v-if="!multiple && selectedItem && (selectedItem.icon || $slots['item-leading'])"
+						:class="$style.selectedIcon"
+					>
+						<slot name="item-leading" :item="selectedItem" :ui="selectedIconUi()">
+							<Icon
+								v-if="selectedItem.icon"
+								:icon="selectedItem.icon"
+								color="text-base"
+								v-bind="selectedIconUi()"
+							/>
+						</slot>
+					</span>
+					<span v-else-if="icon" :class="$style.selectedIcon">
+						<Icon :icon="icon" color="text-base" v-bind="selectedIconUi()" />
+					</span>
+				</template>
+				<RSelectValue :placeholder="resolvedPlaceholder()" :class="$style.selectValue">
+					<slot :model-value="slotModelValue(selectedValue)" :open="isMenuOpen">
+						{{ resolveDisplayValue(selectedValue) ?? resolvedPlaceholder() }}
 					</slot>
-				</span>
-				<span v-else-if="icon" :class="$style.selectedIcon">
-					<Icon :icon="icon" color="text-base" v-bind="selectedIconUi()" />
-				</span>
-			</template>
-			<RSelectValue :placeholder="resolvedPlaceholder()" :class="$style.selectValue">
-				<slot :model-value="slotModelValue(selectedValue)" :open="isMenuOpen">
-					{{ resolveDisplayValue(selectedValue) ?? resolvedPlaceholder() }}
-				</slot>
-			</RSelectValue>
-			<button
-				v-if="showClearButton(selectedValue)"
-				type="button"
-				data-test-id="select-clear"
-				:class="$style.clearButton"
-				:aria-label="t('nds.select.clear')"
-				@mousedown.prevent
-				@pointerdown.stop.prevent
-				@click.stop="onClear"
-			>
-				<Icon icon="x" size="small" />
-			</button>
-			<Icon
-				icon="chevron-down"
-				:class="$style.trailingIcon"
-				color="text-light"
-				aria-hidden="true"
-			/>
-		</SelectTrigger>
+				</RSelectValue>
+				<button
+					v-if="showClearButton(selectedValue)"
+					type="button"
+					data-test-id="select-clear"
+					:class="$style.clearButton"
+					:aria-label="t('nds.select.clear')"
+					@mousedown.prevent
+					@pointerdown.stop.prevent
+					@click.stop="onClear"
+				>
+					<Icon icon="x" size="small" />
+				</button>
+				<Icon
+					icon="chevron-down"
+					:class="$style.trailingIcon"
+					color="text-light"
+					aria-hidden="true"
+				/>
+			</SelectTrigger>
+		</div>
 
 		<SelectPortal>
 			<SelectContent
@@ -560,6 +578,57 @@ function resolveDisplayValue(value: unknown): string | undefined {
 		cursor: not-allowed;
 		opacity: 0.6;
 	}
+}
+
+// No box without a prefix, so the trigger stays the layout child of the caller.
+.control {
+	display: contents;
+	@include input-mixin.theme-variables(var(--border-color));
+}
+
+.controlWithPrefix {
+	display: flex;
+	align-items: stretch;
+	min-width: 0;
+	max-width: 100%;
+}
+
+.prefix {
+	display: flex;
+	align-items: center;
+	flex-shrink: 0;
+	min-height: var(--input--height);
+	padding-inline: var(--spacing--3xs);
+	border: 1px solid var(--input--border-color);
+	border-inline-end: none;
+	border-start-start-radius: var(--input--radius, var(--radius));
+	border-end-start-radius: var(--input--radius, var(--radius));
+	background-color: var(--input--color--background);
+	color: var(--input--color--text);
+	font-size: var(--font-size--2xs);
+	white-space: nowrap;
+}
+
+.controlWithPrefix:hover:not(:focus-within):not(:has(.selectTrigger[data-disabled])) .prefix {
+	border-color: var(--input--border-color--hover);
+}
+
+.controlWithPrefix:focus-within .prefix {
+	border-color: var(--input--border-color--focus);
+}
+
+.controlWithPrefix:has(.selectTrigger[data-disabled]) .prefix {
+	color: var(--input--color--disabled);
+	cursor: not-allowed;
+	opacity: 0.6;
+}
+
+.triggerWithPrefix {
+	width: auto;
+	min-width: 0;
+	flex: 1 1 auto;
+	border-start-start-radius: 0;
+	border-end-start-radius: 0;
 }
 
 .variantGhost {

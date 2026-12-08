@@ -32,8 +32,14 @@ import { useExecutionRedaction } from '@/features/execution/executions/composabl
 import { useUIStore } from '@/app/stores/ui.store';
 import { WORKFLOW_SETTINGS_MODAL_KEY } from '@/app/constants/modals';
 import RedactedDataState from '@/features/ndv/panel/components/RedactedDataState.vue';
-import { N8nButton, N8nIcon, N8nResizeWrapper, N8nText } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import {
+	N8nButton,
+	N8nIcon,
+	N8nResizeWrapper,
+	N8nSelect2,
+	N8nText,
+	type SelectValue,
+} from '@n8n/design-system';
 import { useMessageAgentSessionLink } from '@/features/agents/composables/useMessageAgentSessionLink';
 
 const {
@@ -97,6 +103,30 @@ watch(
 );
 const groupInput = computed(() => groupEntry.value?.boundaries.inputs[selectedInputIndex.value]);
 const groupOutput = computed(() => groupEntry.value?.boundaries.outputs[selectedOutputIndex.value]);
+const inputBoundaryItems = computed(() =>
+	(groupEntry.value?.boundaries.inputs ?? []).map((boundary, index) => ({
+		value: index,
+		label: boundary.label,
+	})),
+);
+const outputBoundaryItems = computed(() =>
+	(groupEntry.value?.boundaries.outputs ?? []).map((boundary, index) => ({
+		value: index,
+		label: boundary.label,
+	})),
+);
+
+function onInputBoundaryChange(value: SelectValue | undefined) {
+	if (typeof value === 'number') {
+		selectedInputIndex.value = value;
+	}
+}
+
+function onOutputBoundaryChange(value: SelectValue | undefined) {
+	if (typeof value === 'number') {
+		selectedOutputIndex.value = value;
+	}
+}
 const consumedTokens = computed(() => getSubtreeTotalConsumedTokens(logEntry, false));
 const respondingModel = computed(() =>
 	getRespondingModelName(
@@ -284,20 +314,15 @@ function handleResizeEnd() {
 					@resizeend="handleResizeEnd"
 				>
 					<div :class="$style.groupPane">
-						<N8nSelect
-							v-if="groupEntry.boundaries.inputs.length > 1"
-							v-model="selectedInputIndex"
-							:class="$style.boundarySelect"
-							size="small"
-							data-test-id="log-details-group-input-select"
-						>
-							<N8nOption
-								v-for="(boundary, index) in groupEntry.boundaries.inputs"
-								:key="boundary.id"
-								:value="index"
-								:label="boundary.label"
+						<div v-if="groupEntry.boundaries.inputs.length > 1" :class="$style.boundarySelect">
+							<N8nSelect2
+								:model-value="selectedInputIndex"
+								:items="inputBoundaryItems"
+								size="small"
+								data-test-id="log-details-group-input-select"
+								@update:model-value="onInputBoundaryChange"
 							/>
-						</N8nSelect>
+						</div>
 						<LogsViewRunData
 							data-test-id="log-details-input"
 							pane-type="input"
@@ -315,20 +340,15 @@ function handleResizeEnd() {
 					v-if="groupOutput && panels !== LOG_DETAILS_PANEL_STATE.INPUT"
 					:class="[$style.outputPanel, $style.groupPane]"
 				>
-					<N8nSelect
-						v-if="groupEntry.boundaries.outputs.length > 1"
-						v-model="selectedOutputIndex"
-						:class="$style.boundarySelect"
-						size="small"
-						data-test-id="log-details-group-output-select"
-					>
-						<N8nOption
-							v-for="(boundary, index) in groupEntry.boundaries.outputs"
-							:key="boundary.id"
-							:value="index"
-							:label="boundary.label"
+					<div v-if="groupEntry.boundaries.outputs.length > 1" :class="$style.boundarySelect">
+						<N8nSelect2
+							:model-value="selectedOutputIndex"
+							:items="outputBoundaryItems"
+							size="small"
+							data-test-id="log-details-group-output-select"
+							@update:model-value="onOutputBoundaryChange"
 						/>
-					</N8nSelect>
+					</div>
 					<LogsViewRunData
 						data-test-id="log-details-output"
 						pane-type="output"
