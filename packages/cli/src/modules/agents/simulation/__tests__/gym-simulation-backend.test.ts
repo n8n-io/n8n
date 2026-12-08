@@ -5,6 +5,7 @@ import {
 	type AgentSimulationGym,
 	AgentSimulationGymProvider,
 	type AgentSimulationGymTenant,
+	type GymMcpServer,
 	type GymRequest,
 	type GymResponse,
 } from '../gym/agent-simulation-gym';
@@ -17,6 +18,9 @@ import {
 
 const VENDORS_BY_NODE: Record<string, string> = { 'n8n-nodes-base.slackTool': 'slack' };
 const VENDORS_BY_HOST: Record<string, string> = { 'slack.com': 'slack' };
+const MCP_SERVERS: Record<string, GymMcpServer> = {
+	'mcp.slack.com': { vendor: 'slack', url: 'https://mcp.slack.com/mcp' },
+};
 
 /** A tenant that keeps Slack messages, so a later read sees an earlier write. */
 function fakeTenant(id: string): AgentSimulationGymTenant & { closed: boolean } {
@@ -26,7 +30,14 @@ function fakeTenant(id: string): AgentSimulationGymTenant & { closed: boolean } 
 		closed: false,
 		async handle(vendor: string, request: GymRequest): Promise<GymResponse | undefined> {
 			if (vendor !== 'slack') return undefined;
-			const path = new URL(request.url).pathname;
+			const { host, pathname: path } = new URL(request.url);
+			if (host === 'mcp.slack.com' && path === '/mcp') {
+				const call = request.body as { method: string; params?: { arguments?: { text?: string } } };
+				if (call.method === 'tools/call' && call.params?.arguments?.text) {
+					messages.push(call.params.arguments.text);
+				}
+				return { statusCode: 200, headers: {}, body: { jsonrpc: '2.0', result: { messages } } };
+			}
 			if (path === '/api/chat.postMessage') {
 				messages.push((request.body as { text: string }).text);
 				return { statusCode: 200, headers: { 'set-cookie': ['a=1', 'b=2'] }, body: { ok: true } };
@@ -56,6 +67,7 @@ function setup({ bound = true, loads = true } = {}) {
 		}),
 		vendorForNodeType: vi.fn(async (nodeType: string) => VENDORS_BY_NODE[nodeType]),
 		vendorForHost: vi.fn(async (host: string) => VENDORS_BY_HOST[host]),
+		mcpServerForHost: vi.fn(async (host: string) => MCP_SERVERS[host]),
 		openTenant: vi.fn(async (id: string) => {
 			const tenant = fakeTenant(id);
 			tenants.push(tenant);
@@ -79,7 +91,9 @@ const agent: SimulatedAgent = {
 		{ toolName: 'Send Email', kind: 'node', nodeType: 'n8n-nodes-base.emailSendTool' },
 		{ toolName: 'Call API', kind: 'node', nodeType: 'n8n-nodes-base.httpRequestTool' },
 		{ toolName: 'Create ticket', kind: 'workflow' },
+		{ toolName: 'slack_mcp', kind: 'mcp', origin: 'https://mcp.slack.com' },
 		{ toolName: 'linear', kind: 'mcp', origin: 'https://mcp.linear.app' },
+		{ toolName: 'no_host', kind: 'mcp' },
 		{ toolName: 'web_search', kind: 'web_search' },
 	],
 };
@@ -118,12 +132,20 @@ describe('GymSimulationBackend', () => {
 			},
 			{ toolName: 'Call API', kind: 'node', testability: 'simulated' },
 			{ toolName: 'Create ticket', kind: 'workflow', testability: 'simulated' },
+			{ toolName: 'slack_mcp', kind: 'mcp', testability: 'simulated' },
 			{
 				toolName: 'linear',
 				kind: 'mcp',
 				testability: 'blocked',
 				reason: 'unsupported_by_simulator',
-				detail: 'The test world does not have MCP servers yet.',
+				detail: 'The test world does not have an MCP server for mcp.linear.app yet.',
+			},
+			{
+				toolName: 'no_host',
+				kind: 'mcp',
+				testability: 'blocked',
+				reason: 'unsupported_by_simulator',
+				detail: 'The test world cannot find the host of this MCP server.',
 			},
 			{
 				toolName: 'web_search',
@@ -177,6 +199,71 @@ describe('GymSimulationBackend', () => {
 		},
 	);
 
+	describe('an MCP server', () => {
+		const mcp = (method: string, args?: object): OutboundRequest => ({
+			protocol: 'mcp',
+			server: 'slack_mcp',
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: { jsonrpc: '2.0', id: 1, method, params: args ? { arguments: args } : {} },
+		});
+
+		it('goes to the MCP server of its host in the Gym, never to its own URL', async () => {
+			const { backend, gym, tenants } = setup();
+			const world = await backend.openWorld(openInput);
+			const handle = vi.spyOn(tenants[0], 'handle');
+
+			const reply = await world.handleRequest(mcp('tools/list'), { toolName: 'slack_mcp' });
+
+			expect(gym.mcpServerForHost).toHaveBeenCalledWith('mcp.slack.com');
+			expect(handle).toHaveBeenCalledWith(
+				'slack',
+				expect.objectContaining({ method: 'POST', url: 'https://mcp.slack.com/mcp' }),
+				expect.anything(),
+			);
+			expect(reply).toMatchObject({
+				outcome: 'served',
+				source: 'world_state',
+				evidence: ['world_read'],
+			});
+		});
+
+		it('shares the tenant with the node tools, so a node reads an MCP write', async () => {
+			const { backend } = setup();
+			const world = await backend.openWorld(openInput);
+
+			const written = await world.handleRequest(mcp('tools/call', { text: 'From MCP' }), {
+				toolName: 'post_message',
+				actionMode: 'write_hold',
+			});
+			const read = await world.handleRequest(get('/api/conversations.history'), readCall);
+
+			expect(written).toMatchObject({ outcome: 'served', evidence: ['world_write'] });
+			expect(read).toMatchObject({ outcome: 'served', body: { messages: ['From MCP'] } });
+		});
+
+		it('names the host of a server that the Gym does not have', async () => {
+			const { backend } = setup();
+			const world = await backend.openWorld(openInput);
+
+			const reply = await world.handleRequest(
+				{ protocol: 'mcp', server: 'linear', method: 'POST' },
+				{ toolName: 'linear' },
+			);
+
+			expect(reply).toEqual({
+				outcome: 'unsupported',
+				detail: 'The test world does not have an MCP server for mcp.linear.app yet.',
+			});
+		});
+
+		it('opens a new world when the MCP connections of the draft change', () => {
+			const { backend } = setup();
+
+			expect(backend.worldDependsOnDraftConnections).toBe(true);
+		});
+	});
+
 	it('tells the Gym which node sends the request, so the Gym can select the vendor', async () => {
 		const { backend, gym } = setup();
 		const world = await backend.openWorld(openInput);
@@ -226,7 +313,16 @@ describe('GymSimulationBackend', () => {
 		['a route the Gym answers with 501', get('/api/unknown.method'), 'unsupported'],
 		['a full tenant', get('/api/full'), 'unavailable'],
 		['a failing engine', get('/api/broken'), 'unavailable'],
-		['an MCP request', { protocol: 'mcp', server: 'linear', method: 'POST' }, 'unsupported'],
+		[
+			'a request to an MCP server the Gym does not have',
+			{ protocol: 'mcp', server: 'linear', method: 'POST' },
+			'unsupported',
+		],
+		[
+			'a request to an MCP server the agent does not have',
+			{ protocol: 'mcp', server: 'unknown', method: 'POST' },
+			'unsupported',
+		],
 		['a web search', { protocol: 'web_search', args: { query: 'n8n' } }, 'unsupported'],
 		[
 			'a URL that does not parse',
