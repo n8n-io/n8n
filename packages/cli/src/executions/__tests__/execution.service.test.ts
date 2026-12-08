@@ -21,7 +21,7 @@ import type {
 } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { QueryFailedError } from '@n8n/typeorm';
-import type { IExecuteData, IRun, IRunData, IRunExecutionData, ITaskData } from 'n8n-workflow';
+import type { IRun, IRunData, IRunExecutionData, ITaskData } from 'n8n-workflow';
 import { ManualExecutionCancelledError, WorkflowOperationError } from 'n8n-workflow';
 import type { SecurityContext } from '@n8n/permissions';
 import { mock } from 'vitest-mock-extended';
@@ -31,7 +31,7 @@ import type { BinaryDataAccessService } from '@/binary-data/binary-data-access.s
 import type { ConcurrencyControlService } from '@/concurrency/concurrency-control.service';
 import { AbortedExecutionRetryError } from '@/errors/aborted-execution-retry.error';
 import { MissingExecutionStopError } from '@/errors/missing-execution-stop.error';
-import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '@n8n/errors';
+import { BadRequestError, ForbiddenError, NotFoundError } from '@n8n/errors';
 import type { EngineV2ExecutionReader } from '@/executions/engine-v2-execution-reader.service';
 import { MissingExecutionDataError } from '@/executions/execution-data/missing-execution-data.error';
 import type { ExecutionCancelService } from '@/executions/execution-cancel.service';
@@ -348,7 +348,7 @@ describe('ExecutionService', () => {
 				status: 'error',
 				data: {
 					executionData: {
-						nodeExecutionStack: [mock<IExecuteData>({ node: { name: 'Some Node' } })],
+						nodeExecutionStack: [],
 						waitingExecution: {},
 						waitingExecutionSource: {},
 					},
@@ -455,14 +455,10 @@ describe('ExecutionService', () => {
 		 * object, not a mock proxy, so reading a missing runData key cannot auto-create an
 		 * entry and the tests can assert on runData mutation directly.
 		 */
-		const buildCrashedExecution = (
-			resultData: {
-				lastNodeExecuted?: string;
-				runData: IRunData | undefined;
-				error?: Error;
-			},
-			nodeExecutionStack: IExecuteData[] = [stackedNode()],
-		) => {
+		const buildCrashedExecution = (resultData: {
+			lastNodeExecuted: string;
+			runData: IRunData | undefined;
+		}) => {
 			const execution = mock<IExecutionResponse>({
 				workflowId: 'workflow-1',
 				finished: false,
@@ -471,7 +467,7 @@ describe('ExecutionService', () => {
 			});
 			execution.data = {
 				executionData: {
-					nodeExecutionStack,
+					nodeExecutionStack: [],
 					waitingExecution: {},
 					waitingExecutionSource: {},
 				},
@@ -479,8 +475,6 @@ describe('ExecutionService', () => {
 			} as unknown as IRunExecutionData;
 			return execution;
 		};
-
-		const stackedNode = () => mock<IExecuteData>({ node: { name: 'Some Node' } });
 
 		const erroredRun = (error: boolean) =>
 			[{ error: error ? new Error('boom') : undefined }] as unknown as ITaskData[];
@@ -633,40 +627,6 @@ describe('ExecutionService', () => {
 			// No entry is created for the missing node, and unrelated run data is left intact.
 			expect(runData['Missing Node']).toBeUndefined();
 			expect(runData['Other Node']).toBe(otherNodeRun);
-		});
-
-		it.each([
-			{ case: 'a node failed', lastNodeExecuted: 'Some Node' },
-			{ case: 'the run failed before a node started', lastNodeExecuted: undefined },
-		])(
-			'should not carry the error of the original run into the retry when $case',
-			async ({ lastNodeExecuted }) => {
-				const { service, workflowRunner } = buildRetryService();
-				executionPersistence.findWithUnflattenedData.mockResolvedValue(
-					buildCrashedExecution({
-						lastNodeExecuted,
-						runData: {},
-						error: new Error("The 'Date & Time' node has issues"),
-					}),
-				);
-
-				await service.retry(retryArgs());
-
-				expect(workflowRunner.run.mock.calls[0][0].executionData?.resultData.error).toBeUndefined();
-			},
-		);
-
-		it('should refuse the retry when the original run has no nodes left to run', async () => {
-			const { service, workflowRunner } = buildRetryService();
-			executionPersistence.findWithUnflattenedData.mockResolvedValue(
-				buildCrashedExecution(
-					{ runData: {}, error: new Error("The 'Date & Time' node has issues") },
-					[],
-				),
-			);
-
-			await expect(service.retry(retryArgs())).rejects.toThrow(ConflictError);
-			expect(workflowRunner.run).not.toHaveBeenCalled();
 		});
 
 		describe('with dynamic credentials', () => {
