@@ -2,7 +2,6 @@ import { ExecutionLedgerParkedReplayService } from '@n8n/backend-module-executio
 import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { FoldStepRegistry } from '@n8n/db';
-import type { FoldStep } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { UserError } from '@n8n/errors';
 
@@ -11,14 +10,6 @@ import { ShutdownService } from '@/shutdown/shutdown.service';
 
 import { BaseCommand } from '../../base-command';
 import { ExecutionLedgerReplayCommand } from '../replay';
-
-class FakeModuleFoldStep implements FoldStep {
-	readonly name = 'fake_module_step';
-
-	async fold() {
-		return undefined;
-	}
-}
 
 describe('ExecutionLedgerReplayCommand', () => {
 	let command: ExecutionLedgerReplayCommand;
@@ -65,11 +56,9 @@ describe('ExecutionLedgerReplayCommand', () => {
 			expect(moduleRegistry.initModules).not.toHaveBeenCalled();
 		});
 
-		it('registers workflow_statistics and the module fold steps, then initializes execution-ledger', async () => {
-			mockInstance(FakeModuleFoldStep, { name: 'fake_module_step', fold: async () => undefined });
-			Object.defineProperty(moduleRegistry, 'foldSteps', {
-				value: [FakeModuleFoldStep],
-				configurable: true,
+		it('registers workflow_statistics, runs the module fold step hook, then initializes execution-ledger', async () => {
+			moduleRegistry.registerFoldSteps.mockImplementation(async () => {
+				registry.register({ name: 'fake_module_step', fold: async () => undefined });
 			});
 
 			await command.init();
@@ -78,17 +67,7 @@ describe('ExecutionLedgerReplayCommand', () => {
 				'workflow_statistics',
 				'fake_module_step',
 			]);
-			expect(moduleRegistry.initModules).toHaveBeenCalledExactlyOnceWith(expect.any(String), [
-				'execution-ledger',
-			]);
-		});
-
-		it('registers only workflow_statistics when no module declares fold steps', async () => {
-			Object.defineProperty(moduleRegistry, 'foldSteps', { value: [], configurable: true });
-
-			await command.init();
-
-			expect(registry.getAll().map((s) => s.name)).toEqual(['workflow_statistics']);
+			expect(moduleRegistry.registerFoldSteps).toHaveBeenCalledTimes(1);
 			expect(moduleRegistry.initModules).toHaveBeenCalledExactlyOnceWith(expect.any(String), [
 				'execution-ledger',
 			]);

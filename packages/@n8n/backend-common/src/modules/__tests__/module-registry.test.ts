@@ -761,26 +761,20 @@ describe('nodeLoaders', () => {
 	});
 });
 
-describe('foldSteps', () => {
-	it('should collect fold step classes defined by modules', async () => {
-		const FoldStepClass = class TestFoldStep {
-			readonly name = 'test-fold-step';
-			async fold() {
-				return undefined;
-			}
+describe('registerFoldSteps', () => {
+	it('should invoke registerFoldSteps on modules that define it and skip the rest', async () => {
+		const WithFoldSteps = {
+			registerFoldSteps: vi.fn().mockResolvedValue(undefined),
 		};
-		const ModuleClass = {
-			foldSteps: vi.fn().mockResolvedValue([FoldStepClass]),
-		};
+		const WithoutFoldSteps = {};
 		const moduleMetadata = mock<ModuleMetadata>({
-			getClasses: vi.fn().mockReturnValue([ModuleClass]),
+			getClasses: vi.fn().mockReturnValue([WithFoldSteps, WithoutFoldSteps]),
 		});
-		Container.get = vi.fn().mockReturnValue(ModuleClass);
+		Container.get = vi.fn().mockImplementation((moduleClass: unknown) => moduleClass);
 		const moduleRegistry = new ModuleRegistry(moduleMetadata, mock(), mock(), mock(), mock());
 
-		await moduleRegistry.loadModules([]); // empty to skip dynamic imports
+		await moduleRegistry.registerFoldSteps();
 
-		expect(ModuleClass.foldSteps).toHaveBeenCalled();
-		expect(moduleRegistry.foldSteps).toEqual([FoldStepClass]);
+		expect(WithFoldSteps.registerFoldSteps).toHaveBeenCalledTimes(1);
 	});
 });

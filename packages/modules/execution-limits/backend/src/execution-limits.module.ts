@@ -56,9 +56,11 @@ export class ExecutionLimitsModule implements ModuleInterface {
 		await Container.get(ExecutionUsageCache).start();
 	}
 
-	async foldSteps() {
+	async registerFoldSteps() {
+		const { FoldStepRegistry } = await import('@n8n/db');
 		const { ExecutionLimitUsageFoldStep } = await import('./execution-limit-usage.fold-step.js');
-		return [ExecutionLimitUsageFoldStep];
+
+		Container.get(FoldStepRegistry).register(Container.get(ExecutionLimitUsageFoldStep));
 	}
 
 	async systemTasks() {

@@ -1,8 +1,10 @@
 import { LicenseState } from '@n8n/backend-common';
 import { ProjectMutationHooksProxy } from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
+import { FoldStepRegistry } from '@n8n/db';
 import { ControllerRegistryMetadata, ModuleMetadata, PolicyCheckMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
+import { DataSource } from '@n8n/typeorm';
 import { InstanceSettings } from 'n8n-core';
 
 import { ExecutionLimitAudit } from '../execution-limit-audit.entity';
@@ -11,7 +13,6 @@ import { ExecutionLimitPolicy } from '../execution-limit-policy.entity';
 import { ExecutionLimitPolicyAssignment } from '../execution-limit-policy-assignment.entity';
 import { ExecutionLimitPolicyScopeAssignment } from '../execution-limit-policy-scope-assignment.entity';
 import { ExecutionLimitUsage } from '../execution-limit-usage.entity';
-import { ExecutionLimitUsageFoldStep } from '../execution-limit-usage.fold-step';
 import { ExecutionLimitUsagePruningTask } from '../execution-limit-usage-pruning.task';
 import { ExecutionUsageCache } from '../execution-usage-cache';
 import { ExecutionLimitsModule } from '../execution-limits.module';
@@ -173,8 +174,14 @@ describe('ExecutionLimitsModule', () => {
 		]);
 	});
 
-	it('declares the usage fold step', async () => {
-		expect(await new ExecutionLimitsModule().foldSteps()).toEqual([ExecutionLimitUsageFoldStep]);
+	it('registers the usage fold step', async () => {
+		const registry = new FoldStepRegistry();
+		Container.set(FoldStepRegistry, registry);
+		Container.set(DataSource, { manager: {} } as unknown as DataSource);
+
+		await new ExecutionLimitsModule().registerFoldSteps();
+
+		expect(registry.getAll().map((step) => step.name)).toEqual(['execution_limit_usage']);
 	});
 
 	it('declares the usage pruning task', async () => {

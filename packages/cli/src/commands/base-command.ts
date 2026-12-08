@@ -625,11 +625,8 @@ export abstract class BaseCommand<F = never> {
 		const { WorkflowStatisticsFoldStep } = await import(
 			'@/services/workflow-statistics.fold-step.js'
 		);
-		const registry = Container.get(FoldStepRegistry);
-		registry.register(Container.get(WorkflowStatisticsFoldStep));
-		for (const StepClass of this.moduleRegistry.foldSteps ?? []) {
-			registry.register(Container.get(StepClass));
-		}
+		Container.get(FoldStepRegistry).register(Container.get(WorkflowStatisticsFoldStep));
+		await this.moduleRegistry.registerFoldSteps?.();
 	}
 
 	/** Starts one code execution backend. An instance never loads both. */

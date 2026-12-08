@@ -37,17 +37,6 @@ export type EntityClass = new () =>
 	| CreatedAtEntity
 	| UpdatedAtEntity;
 
-/**
- * Structurally compatible with `ExecutionLedgerFoldStep` from `@n8n/db`
- * without importing `@n8n/db` into `@n8n/decorators`.
- */
-export interface FoldStep {
-	readonly name: string;
-	fold(rows: readonly never[], ctx: never): Promise<(() => Promise<void>) | undefined>;
-}
-
-export type FoldStepClass = Constructable<FoldStep>;
-
 export type ModuleSettings = Record<string, unknown>;
 export type ModuleContext = Record<string, unknown>;
 
@@ -107,11 +96,10 @@ export interface ModuleInterface {
 	systemTasks?(): Promise<SystemTaskClass[]>;
 
 	/**
-	 * Return the fold step classes this module contributes to the execution
-	 * ledger. Each returned class is collected when modules load, before
-	 * any module initializes.
+	 * Register the fold steps this module contributes to the execution ledger.
+	 * Runs after the database connects, without initializing the full module.
 	 */
-	foldSteps?(): Promise<FoldStepClass[]>;
+	registerFoldSteps?(): Promise<void>;
 
 	/**
 	 * Return zero or more node loaders contributed by this module.
