@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
 	N8nActionDropdown,
+	N8nButton,
 	N8nIcon,
 	N8nIconButton,
 	N8nText,
@@ -20,7 +21,7 @@ import {
 defineProps<{
 	environments: PromotionEnvironmentSummary[];
 	loading: boolean;
-	/** A removal reloads the whole table, so every row waits for it. */
+	/** A removal or a link reloads the whole table, so every row waits for it. */
 	busy?: boolean;
 }>();
 
@@ -29,6 +30,7 @@ defineSlots<{ empty?: () => unknown }>();
 const emit = defineEmits<{
 	edit: [environment: PromotionEnvironmentSummary];
 	remove: [environment: PromotionEnvironmentSummary];
+	link: [environment: PromotionEnvironmentSummary];
 }>();
 
 const i18n = useI18n();
@@ -130,6 +132,21 @@ function onAction(action: 'edit' | 'remove', environment: PromotionEnvironmentSu
 			<N8nText v-if="item.projects.length > 0" :class="$style.wrap">
 				{{ item.projects.map((project) => project.name).join(', ') }}
 			</N8nText>
+			<N8nButton
+				v-else-if="item.direction === 'promote'"
+				variant="outline"
+				size="small"
+				:disabled="busy"
+				:aria-label="
+					i18n.baseText('settings.promotions.projectEnvironments.link.button.label', {
+						interpolate: { name: item.name },
+					})
+				"
+				data-test-id="promotion-project-environment-link"
+				@click="emit('link', item)"
+			>
+				{{ i18n.baseText('settings.promotions.projectEnvironments.link.button') }}
+			</N8nButton>
 			<N8nText v-else color="text-light">
 				{{ i18n.baseText('settings.promotions.projectEnvironments.notLinked') }}
 			</N8nText>

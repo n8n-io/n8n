@@ -1,5 +1,6 @@
 import type { FrontendSettings } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
+import { isResponseError } from '@n8n/backend-services';
 import type { ClientOAuth2Options } from '@n8n/client-oauth2';
 import { GlobalConfig } from '@n8n/config';
 import type { TagEntity, User, ICredentialsDb, CloudHooksPeople, PublicUser } from '@n8n/db';
@@ -189,6 +190,13 @@ const hasRegisterFunction = (hookFile: unknown): hookFile is { register: Registe
 const isPlainError = (error: unknown): error is Error =>
 	error instanceof Error && Object.getPrototypeOf(error) === Error.prototype;
 
+// Matches the 400-404 response-error range handled for `user.profile.beforeUpdate` (IAM-1455).
+const isClientResponseError = (error: unknown): boolean =>
+	error instanceof Error &&
+	isResponseError(error) &&
+	error.httpStatusCode >= 400 &&
+	error.httpStatusCode <= 404;
+
 @Service()
 export class ExternalHooks {
 	private readonly registered: {
@@ -283,12 +291,18 @@ export class ExternalHooks {
 				this.logger.error(`There was a problem running hook "${hookName}"`);
 
 				// Cloud `workflow.preExecute` hooks throw a plain Error for expected business-gate
-				// refusals (such as trial-ended or execution-limit messages). Report error subclasses
-				// and all other hooks as fatal.
+				// refusals (such as trial-ended or execution-limit messages).
+				// `user.profile.beforeUpdate` hooks throw 400-404 response errors for both expected
+				// profile update rejections and upstream dashboard failures, so report them at
+				// warning instead of fatal. Report all other hook failures as fatal.
 				const isExpectedPreExecuteGate = hookName === 'workflow.preExecute' && isPlainError(cause);
 				if (!isExpectedPreExecuteGate) {
 					const error = new UnexpectedError(`External hook "${hookName}" failed`, { cause });
-					this.errorReporter.error(error, { level: 'fatal' });
+					const isProfileUpdateClientError =
+						hookName === 'user.profile.beforeUpdate' && isClientResponseError(cause);
+					this.errorReporter.error(error, {
+						level: isProfileUpdateClientError ? 'warning' : 'fatal',
+					});
 				}
 
 				// Throw original error, so that hooks control the error returned to use

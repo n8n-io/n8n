@@ -363,7 +363,8 @@ export type RelayEventMap = ModuleEventMap & {
 			| 'cli'
 			| 'integrated'
 			| 'evaluation'
-			| 'chat';
+			| 'chat'
+			| 'assistant';
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
 	};
@@ -1829,6 +1830,21 @@ export type RelayEventMap = ModuleEventMap & {
 		repository: string;
 		direction: PromotionDirection;
 		environmentScope: PromotionEnvironmentScope;
+		/** Login of the service account that acted. Absent for people and outside a request. */
+		loginId?: string;
+	};
+
+	/** A new project link. A repeated link sends nothing. */
+	'promotion-environment-project-linked': {
+		user: UserLike;
+		environmentId: string;
+		environmentName: string;
+		direction: PromotionDirection;
+		projectId: string;
+		/** The instance Promote environment that the project was removed from. Set with `commitSha`. */
+		instanceEnvironmentId?: string;
+		/** The pushed commit that removed the project. Absent when there was nothing to remove. */
+		commitSha?: string;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
 	};

@@ -3,6 +3,7 @@ import {
 	buildProviderCreatePayload,
 	buildProviderUpdatePayload,
 	emptyProviderForm,
+	isLikelyRepositoryUrl,
 	promotionRepositoryLabel,
 	providerFormFrom,
 } from './promotionsSettings.utils';
@@ -116,5 +117,32 @@ describe('promotionRepositoryLabel', () => {
 		['https://git.example.com', undefined, 'https://git.example.com'],
 	])('names %s by its repository path', (remoteUrl, repositoryPath, label) => {
 		expect(promotionRepositoryLabel({ schemaVersion: 1, remoteUrl, repositoryPath })).toBe(label);
+	});
+});
+
+describe('isLikelyRepositoryUrl', () => {
+	it.each([
+		'https://gitlab.com/acme/workflows.git',
+		'https://gitlab.com/acme/workflows',
+		'https://gitlab.example.com/acme/workflows.git',
+		'https://gitlab.example.com/acme/workflows/-/tree/main',
+		'https://gitlab.example.com/acme/workflows%2Egit',
+		'https://gitlab.example.com/acme/workflows.GIT',
+		'git@gitlab.com:acme/workflows.git',
+		'ssh://git@gitlab.example.com/acme/workflows.git',
+	])('flags %s', (value) => {
+		expect(isLikelyRepositoryUrl(value)).toBe(true);
+	});
+
+	it.each([
+		'',
+		'https://gitlab.com',
+		'https://gitlab.com/',
+		'https://GITLAB.example.com:443/',
+		'https://gitlab.example.com/gitlab',
+		'https://gitlab.example.com/gitlab%E0',
+		'not a url',
+	])('accepts %s', (value) => {
+		expect(isLikelyRepositoryUrl(value)).toBe(false);
 	});
 });

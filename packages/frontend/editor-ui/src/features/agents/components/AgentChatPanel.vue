@@ -11,9 +11,11 @@ import {
 	onBeforeUnmount,
 	useTemplateRef,
 	nextTick,
+	type ComponentPublicInstance,
 	type Ref,
 } from 'vue';
 import {
+	N8nSpinner,
 	N8nAiActivityStepGroup,
 	N8nAttachment,
 	N8nAttachmentGroup,
@@ -54,6 +56,7 @@ import { usePostHog } from '@/app/stores/posthog.store';
 import { useToast } from '@n8n/composables/useToast';
 import { useDeviceSupport } from '@n8n/composables/useDeviceSupport';
 import ChatInputBase from '@/features/ai/shared/components/ChatInputBase.vue';
+import { useScrollButtonBesideHeader } from '@/features/ai/shared/composables/useScrollButtonBesideHeader';
 import ChatMessageQueue from '@/features/ai/shared/components/ChatMessageQueue.vue';
 import type {
 	ChatMessageQueueSteerAction,
@@ -314,7 +317,11 @@ defineSlots<{
 	 * composer does not take input, as for the built-in attach button.
 	 */
 	'footer-start'?: (props: { disabled: boolean }) => unknown;
-	'composer-start'?: () => unknown;
+	/**
+	 * Content directly above the composer, or above a card that replaces it.
+	 * The scroll-to-bottom button shares its line.
+	 */
+	'composer-header'?: () => unknown;
 	/** Controls at the end of the composer footer, next to the send button. */
 	'composer-actions'?: () => unknown;
 	/**
@@ -547,7 +554,7 @@ function onChatInputKeydown(event: KeyboardEvent) {
 	) {
 		return;
 	}
-	const item = queuedMessages.value.at(-1);
+	const item = queueRows.value.at(-1);
 	if (!item || isQueueItemBusy(item)) return;
 	event.preventDefault();
 	event.stopPropagation();
@@ -1306,7 +1313,9 @@ const isCenteredEmpty = computed(
 /** The input renders under the centered empty state or in the scroll area overlay. Only one copy is mounted. */
 const [DefineInput, ReuseInput] = createReusableTemplate();
 
-const scrollArea = useTemplateRef<ChatScrollAreaExposed>('scrollArea');
+const scrollArea = useTemplateRef<ChatScrollAreaExposed & ComponentPublicInstance>('scrollArea');
+const composerHeader = useTemplateRef<HTMLElement>('composerHeader');
+const scrollAreaStyle = useScrollButtonBesideHeader(scrollArea, composerHeader);
 
 /** The user wants to see the reply to their own message, so follow it even after a scroll up. */
 watch(
@@ -2052,13 +2061,14 @@ onBeforeUnmount(() => {
 						content-position="above"
 					>
 						<template #prefix>
-							<N8nIcon
-								:icon="backgroundInProgress ? 'loader-circle' : 'circle'"
-								:spin="backgroundInProgress"
+							<N8nSpinner
+								v-if="backgroundInProgress"
+								type="dots"
 								size="small"
-								:class="{ [$style.jobSpinner]: backgroundInProgress }"
+								:class="$style.jobSpinner"
 								aria-hidden="true"
 							/>
+							<N8nIcon v-else icon="circle" size="small" aria-hidden="true" />
 						</template>
 						<template #header-trailing>
 							<span
@@ -2081,12 +2091,13 @@ onBeforeUnmount(() => {
 										]"
 										:data-status="job.status"
 									>
-										<N8nIcon
-											:icon="job.indicator.icon"
-											:spin="job.indicator.icon === 'loader-circle'"
+										<N8nSpinner
+											v-if="job.indicator.icon === 'loader-circle'"
+											type="dots"
 											size="small"
-											:class="{ [$style.jobSpinner]: job.indicator.icon === 'loader-circle' }"
+											:class="$style.jobSpinner"
 										/>
+										<N8nIcon v-else :icon="job.indicator.icon" size="small" />
 									</span>
 									<span :class="$style.jobLabel">{{ job.label }}</span>
 									<N8nText
@@ -2133,6 +2144,9 @@ onBeforeUnmount(() => {
 						</div>
 					</N8nAiActivityStepGroup>
 				</div>
+				<div v-if="$slots['composer-header']" ref="composerHeader" :class="$style.composerHeader">
+					<slot name="composer-header" />
+				</div>
 				<div v-if="hasDockedCard">
 					<AgentChatPlan
 						v-if="currentPlan && showPlanCard && planStopActive"
@@ -2176,7 +2190,6 @@ onBeforeUnmount(() => {
 							:disabled="pendingBackgroundResponses.has(backgroundApproval.approval.toolCallId)"
 							@submit="respondToBackgroundApproval(backgroundApproval.approval, $event)"
 						/>
-						<slot name="composer-start" />
 					</div>
 				</div>
 				<div v-else :class="$style.composer">
@@ -2273,7 +2286,6 @@ onBeforeUnmount(() => {
 							</N8nAttachmentGroup>
 						</template>
 						<template #footer-start>
-							<slot name="composer-start" />
 							<N8nTooltip
 								v-if="showAttach && showAttachButton"
 								as-child
@@ -2398,6 +2410,7 @@ onBeforeUnmount(() => {
 			v-else
 			ref="scrollArea"
 			:class="$style.scrollArea"
+			:style="scrollAreaStyle"
 			:loading-older="isLoadingOlderMessages"
 			@load-older="onLoadOlderMessages"
 		>
@@ -2543,6 +2556,12 @@ onBeforeUnmount(() => {
 .composer {
 	display: flex;
 	flex-direction: column;
+}
+
+/* As wide as its content, so the scroll-to-bottom button can share its line. */
+.composerHeader {
+	display: flex;
+	align-self: flex-start;
 }
 
 .inputArea {

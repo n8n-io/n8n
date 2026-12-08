@@ -1,11 +1,17 @@
 import { EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING } from '../../../schemas/execution-limit-settings.schema';
 import {
+	AssignExecutionLimitPolicyProjectsDto,
 	CreateExecutionLimitPolicyDto,
 	DuplicateExecutionLimitPolicyDto,
 	ExecutionLimitPolicyDto,
 	ExecutionLimitPolicyPageQueryDto,
+	UnassignExecutionLimitPolicyProjectsQueryDto,
 	UpdateExecutionLimitPolicyDto,
+	toExecutionLimitScopePolicy,
 } from '../execution-limit-policy.dto';
+
+const TOO_MANY_PROJECTS = 'A request can change at most 100 projects';
+const ids = (count: number) => Array.from({ length: count }, (_, i) => `project-${i}`);
 
 describe('CreateExecutionLimitPolicyDto', () => {
 	const valid = { name: 'Standard team', periodUnit: 'month' as const, maxExecutions: 10_000 };
@@ -103,6 +109,88 @@ describe('DuplicateExecutionLimitPolicyDto', () => {
 	});
 });
 
+describe('AssignExecutionLimitPolicyProjectsDto', () => {
+	test.each([1, 100])('accepts %i project ids', (count) => {
+		const result = AssignExecutionLimitPolicyProjectsDto.safeParse({ projectIds: ids(count) });
+
+		expect(result.success).toBe(true);
+	});
+
+	test('rejects 0 project ids', () => {
+		expect(AssignExecutionLimitPolicyProjectsDto.safeParse({ projectIds: [] }).success).toBe(false);
+	});
+
+	test('rejects 101 project ids with the limit message', () => {
+		const result = AssignExecutionLimitPolicyProjectsDto.safeParse({ projectIds: ids(101) });
+
+		expect(result.success).toBe(false);
+		expect(result.error?.issues[0].message).toBe(TOO_MANY_PROJECTS);
+	});
+
+	test('rejects an empty id and an id above 36 characters', () => {
+		expect(AssignExecutionLimitPolicyProjectsDto.safeParse({ projectIds: [''] }).success).toBe(
+			false,
+		);
+		expect(
+			AssignExecutionLimitPolicyProjectsDto.safeParse({ projectIds: ['a'.repeat(37)] }).success,
+		).toBe(false);
+	});
+
+	test('rejects an unknown field', () => {
+		const result = AssignExecutionLimitPolicyProjectsDto.safeParse({
+			projectIds: ['a'],
+			extra: true,
+		});
+
+		expect(result.success).toBe(false);
+	});
+});
+
+describe('UnassignExecutionLimitPolicyProjectsQueryDto', () => {
+	test('splits comma-separated ids and trims them', () => {
+		const result = UnassignExecutionLimitPolicyProjectsQueryDto.parse({ projectIds: 'a,b, c' });
+
+		expect(result.projectIds).toEqual(['a', 'b', 'c']);
+	});
+
+	test('drops empty entries between commas', () => {
+		const result = UnassignExecutionLimitPolicyProjectsQueryDto.parse({ projectIds: 'a,,b,' });
+
+		expect(result.projectIds).toEqual(['a', 'b']);
+	});
+
+	test.each([
+		['an empty string', ''],
+		['only commas', ',,'],
+	])('rejects %s', (_label, projectIds) => {
+		expect(UnassignExecutionLimitPolicyProjectsQueryDto.safeParse({ projectIds }).success).toBe(
+			false,
+		);
+	});
+
+	test('rejects 101 ids with the limit message', () => {
+		const result = UnassignExecutionLimitPolicyProjectsQueryDto.safeParse({
+			projectIds: ids(101).join(','),
+		});
+
+		expect(result.success).toBe(false);
+		expect(result.error?.issues[0].message).toBe(TOO_MANY_PROJECTS);
+	});
+
+	test('rejects a string longer than 3700 characters', () => {
+		const result = UnassignExecutionLimitPolicyProjectsQueryDto.safeParse({
+			projectIds: 'a'.repeat(3701),
+		});
+
+		expect(result.success).toBe(false);
+		expect(result.error?.issues[0].message).toBe(TOO_MANY_PROJECTS);
+	});
+
+	test('rejects a missing projectIds', () => {
+		expect(UnassignExecutionLimitPolicyProjectsQueryDto.safeParse({}).success).toBe(false);
+	});
+});
+
 describe('ExecutionLimitPolicyPageQueryDto', () => {
 	const Dto = ExecutionLimitPolicyPageQueryDto;
 
@@ -141,5 +229,18 @@ describe('ExecutionLimitPolicyDto', () => {
 			maxExecutions: null,
 			projectCount: 3,
 		});
+	});
+});
+
+describe('toExecutionLimitScopePolicy', () => {
+	test('maps the policy of a scope to its id and name', () => {
+		expect(toExecutionLimitScopePolicy({ id: 'policy-1', name: 'Standard team' })).toEqual({
+			policyId: 'policy-1',
+			policyName: 'Standard team',
+		});
+	});
+
+	test('maps a scope with no policy to null values', () => {
+		expect(toExecutionLimitScopePolicy(null)).toEqual({ policyId: null, policyName: null });
 	});
 });
