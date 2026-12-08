@@ -1,0 +1,19 @@
+packages/cli/src/server.ts
+  s_f87b06968b413e::t_f058f6ac9b08ca 575-579
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "30e3b09fac262e2e381ba5e1417d81157c211805",
+  "prompts": {},
+  "sessions": {
+    "s_f87b06968b413e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "75f84039-8064-4332-93b3-ade57989482d",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  }
+}
