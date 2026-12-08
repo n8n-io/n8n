@@ -1013,7 +1013,6 @@ describe('AppNavigation', () => {
 			sections: [
 				{
 					id: 'settings-general',
-					label: '',
 					links: [
 						{ id: 'personal', label: 'Personal', to: '/overview', active: true },
 						{ id: 'users', label: 'Users', to: '/workflows', active: false },

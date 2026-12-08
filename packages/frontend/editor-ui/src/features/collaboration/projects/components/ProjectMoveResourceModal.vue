@@ -56,7 +56,7 @@ const props = defineProps<{
 	modalName: string;
 	data: {
 		resource: IWorkflowDb | ICredentialsResponse;
-		resourceType: Exclude<ResourceType, 'dataTable'>;
+		resourceType: Exclude<ResourceType, 'dataTable' | 'agent'>;
 		resourceTypeLabel: string;
 		eventBus?: EventBus;
 	};
