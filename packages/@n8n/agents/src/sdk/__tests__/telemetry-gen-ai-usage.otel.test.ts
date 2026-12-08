@@ -108,7 +108,7 @@ describe('Telemetry — GenAI cache and reasoning usage attributes', () => {
 		['generateText', 'ai.generateText.doGenerate'],
 		['streamText', 'ai.streamText.doStream'],
 	] as const)(
-		'adds the semconv usage attributes to %s model-call spans and keeps the AI SDK ones',
+		'adds the semconv usage attributes only to %s model-call spans and keeps the AI SDK ones',
 		async (operation, modelCallSpanName) => {
 			const spans = await runModelCall(operation, usage(23_900, 675, 20));
 
@@ -125,11 +125,10 @@ describe('Telemetry — GenAI cache and reasoning usage attributes', () => {
 			});
 
 			const root = attributesOf(spans, `ai.${operation}`);
-			expect(root).toMatchObject({
-				'gen_ai.usage.cache_read.input_tokens': 23_900,
-				'gen_ai.usage.cache_write.input_tokens': 675,
-				'gen_ai.usage.reasoning.output_tokens': 20,
-			});
+			expect(root['ai.usage.inputTokenDetails.cacheReadTokens']).toBe(23_900);
+			for (const key of GEN_AI_CACHE_AND_REASONING_KEYS) {
+				expect(root).not.toHaveProperty([key]);
+			}
 		},
 	);
 
@@ -161,7 +160,7 @@ describe('Telemetry — GenAI cache and reasoning usage attributes', () => {
 	it('adds the semconv usage attributes when setAttributes is chained after another span method', async () => {
 		let isRecording: boolean | undefined;
 		const spans = await withWrappedTracer((tracer) => {
-			const span = tracer.startSpan('chained');
+			const span = tracer.startSpan('ai.streamText.doStream');
 			isRecording = span.isRecording();
 			span
 				.setAttribute('other', 1)
@@ -170,7 +169,7 @@ describe('Telemetry — GenAI cache and reasoning usage attributes', () => {
 		});
 
 		expect(isRecording).toBe(true);
-		expect(attributesOf(spans, 'chained')).toMatchObject({
+		expect(attributesOf(spans, 'ai.streamText.doStream')).toMatchObject({
 			other: 1,
 			'gen_ai.usage.cache_read.input_tokens': 5,
 		});
@@ -211,7 +210,7 @@ describe('Telemetry — GenAI cache and reasoning usage attributes', () => {
 		}
 		const tracer = createGenAiUsageTracer(new PrivateTracer() as unknown as Tracer);
 
-		const span = tracer.startSpan('private') as unknown as PrivateSpan;
+		const span = tracer.startSpan('ai.generateText.doGenerate') as unknown as PrivateSpan;
 		span.setAttribute('other', 1).setAttributes({
 			'ai.usage.inputTokenDetails.cacheReadTokens': 5,
 		});
@@ -228,7 +227,7 @@ describe('Telemetry — GenAI cache and reasoning usage attributes', () => {
 
 	it('does not add the semconv usage attributes when the values are not numbers', async () => {
 		const spans = await withWrappedTracer((tracer) => {
-			const span = tracer.startSpan('non-numeric');
+			const span = tracer.startSpan('ai.streamText.doStream');
 			span.setAttributes({
 				'ai.usage.inputTokenDetails.cacheReadTokens': '5',
 				'ai.usage.inputTokenDetails.cacheWriteTokens': true,
@@ -236,7 +235,7 @@ describe('Telemetry — GenAI cache and reasoning usage attributes', () => {
 			span.end();
 		});
 
-		const attributes = attributesOf(spans, 'non-numeric');
+		const attributes = attributesOf(spans, 'ai.streamText.doStream');
 		for (const key of GEN_AI_CACHE_AND_REASONING_KEYS) {
 			expect(attributes).not.toHaveProperty([key]);
 		}
