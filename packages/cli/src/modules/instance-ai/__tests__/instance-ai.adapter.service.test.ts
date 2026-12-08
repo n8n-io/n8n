@@ -2055,6 +2055,8 @@ import type {
 	OrchestrationContext,
 } from '@n8n/instance-ai';
 
+import { trace } from '@opentelemetry/api';
+import { OtelTestProvider } from '@/modules/otel/__tests__/support/otel-test-provider';
 import { InstanceAiAdapterService } from '../instance-ai.adapter.service';
 import { InstanceAiBuilderDelegateAdapterService } from '../instance-ai-builder-delegate.adapter';
 import { InstanceAiSkillsAdapterService } from '../instance-ai-skills.adapter';
@@ -6283,9 +6285,42 @@ function createRunAdapterForTests(
 	};
 }
 
+/** Runs `fn` inside an active tool call span and returns that span once it ends. */
+async function runInToolCallSpan(fn: () => Promise<unknown>) {
+	const otel = OtelTestProvider.create({ withContextManager: true });
+	try {
+		await trace.getTracer('test').startActiveSpan('execute_tool run_workflow', async (span) => {
+			try {
+				await fn();
+			} finally {
+				span.end();
+			}
+		});
+		const [span] = otel.getFinishedSpans();
+		return span;
+	} finally {
+		await otel.shutdown();
+	}
+}
+
 describe('createExecutionAdapter run()', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+	});
+
+	it('links the started execution to the active tool call span', async () => {
+		const { adapter } = createRunAdapterForTests(
+			{ id: 'wf-1', name: 'My workflow', nodes: [] },
+			{ execution: makeExecution({ status: 'success' }) },
+		);
+
+		const span = await runInToolCallSpan(async () => await adapter.run('wf-1'));
+
+		expect(span.attributes).toMatchObject({
+			'n8n.execution.id': 'exec-1',
+			'n8n.workflow.id': 'wf-1',
+		});
+		expect(span.events.map(({ name }) => name)).toEqual(['workflow execution started']);
 	});
 
 	it('names the trigger whose output the caller injected', async () => {
@@ -8583,6 +8618,18 @@ describe('createExecutionAdapter on engine v2', () => {
 				([name]) => name === 'workflow-executed',
 			);
 			expect(auditCalls).toHaveLength(1);
+		});
+
+		it('links the engine v2 execution to the active tool call span', async () => {
+			const { adapter } = createV2Harness();
+
+			const span = await runInToolCallSpan(async () => await adapter.run('wf-1'));
+
+			expect(span.attributes).toMatchObject({
+				'n8n.execution.id': V2_ID,
+				'n8n.workflow.id': 'wf-1',
+			});
+			expect(span.events.map(({ name }) => name)).toEqual(['workflow execution started']);
 		});
 
 		it('waits for the end of the run without polling, and reads the result from the data plane', async () => {
