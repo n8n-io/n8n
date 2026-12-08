@@ -1,64 +1,69 @@
 import { Container } from '@n8n/di';
 
-import { GlobalConfig, validateEndpointPaths } from '../src/index';
+import { GlobalConfig, findEndpointPathConflicts } from '../src/index';
 
-describe('validateEndpointPaths', () => {
+describe('findEndpointPathConflicts', () => {
 	const baseEndpoints = () => {
 		Container.reset();
 		return Container.get(GlobalConfig).endpoints;
 	};
 
-	it('accepts the default configuration', () => {
+	it('finds no conflicts in the default configuration', () => {
 		const endpoints = baseEndpoints();
 
-		expect(() => validateEndpointPaths(endpoints)).not.toThrow();
+		expect(findEndpointPathConflicts(endpoints, 'api')).toEqual([]);
 	});
 
-	it('rejects when a test endpoint is path-segment-prefixed by the production endpoint', () => {
+	it('finds a test endpoint that the production endpoint path-segment-prefixes', () => {
 		const endpoints = baseEndpoints();
 		endpoints.webhook = 'Aegie7beasha1aighoh4Ihi4ekoh1yee';
 		endpoints.webhookTest = 'Aegie7beasha1aighoh4Ihi4ekoh1yee/test';
 
-		expect(() => validateEndpointPaths(endpoints)).toThrow(
-			/N8N_ENDPOINT_WEBHOOK="Aegie7beasha1aighoh4Ihi4ekoh1yee" shadows N8N_ENDPOINT_WEBHOOK_TEST="Aegie7beasha1aighoh4Ihi4ekoh1yee\/test"/,
-		);
+		expect(findEndpointPathConflicts(endpoints, 'api')).toEqual([
+			'N8N_ENDPOINT_WEBHOOK="Aegie7beasha1aighoh4Ihi4ekoh1yee" overlaps N8N_ENDPOINT_WEBHOOK_TEST="Aegie7beasha1aighoh4Ihi4ekoh1yee/test"',
+		]);
 	});
 
-	it('rejects when two endpoints have the same value', () => {
+	it('finds a conflict when the longer path comes first in the list', () => {
 		const endpoints = baseEndpoints();
+		endpoints.form = 'shared/form';
 		endpoints.webhook = 'shared';
-		endpoints.form = 'shared';
 
-		expect(() => validateEndpointPaths(endpoints)).toThrow(/shadows/);
+		expect(findEndpointPathConflicts(endpoints, 'api')).toEqual([
+			'N8N_ENDPOINT_FORM="shared/form" overlaps N8N_ENDPOINT_WEBHOOK="shared"',
+		]);
 	});
 
-	it('reports all conflicts together', () => {
+	it.each([
+		['N8N_PUBLIC_API_ENDPOINT', 'api', 'webhook', 'api'],
+		['N8N_ENDPOINT_REST', 'rest', 'webhook', 'rest'],
+		['N8N_ENDPOINT_AGENT_WEBHOOK', 'agent-webhook', 'form', 'agent-webhook'],
+	] as const)('finds a webhook-style path equal to %s', (envVar, value, key, overlapping) => {
+		const endpoints = baseEndpoints();
+		endpoints[key] = overlapping;
+
+		expect(findEndpointPathConflicts(endpoints, 'api')).toEqual([
+			expect.stringContaining(`${envVar}="${value}" overlaps`),
+		]);
+	});
+
+	it('finds every conflict', () => {
 		const endpoints = baseEndpoints();
 		endpoints.webhook = 'wh';
 		endpoints.webhookTest = 'wh/test';
 		endpoints.webhookWaiting = 'wh/wait';
 
-		const error = (() => {
-			try {
-				validateEndpointPaths(endpoints);
-				return null;
-			} catch (e) {
-				return e as Error;
-			}
-		})();
-
-		expect(error).not.toBeNull();
-		expect(error?.message).toContain('N8N_ENDPOINT_WEBHOOK_TEST');
-		expect(error?.message).toContain('N8N_ENDPOINT_WEBHOOK_WAIT');
+		expect(findEndpointPathConflicts(endpoints, 'api')).toEqual([
+			'N8N_ENDPOINT_WEBHOOK="wh" overlaps N8N_ENDPOINT_WEBHOOK_WAIT="wh/wait"',
+			'N8N_ENDPOINT_WEBHOOK="wh" overlaps N8N_ENDPOINT_WEBHOOK_TEST="wh/test"',
+		]);
 	});
 
-	it('does not flag values that share a prefix substring but not a path segment', () => {
+	it('ignores values that share a prefix substring but not a path segment', () => {
 		const endpoints = baseEndpoints();
-		endpoints.webhook = 'webhook';
-		endpoints.webhookTest = 'webhook-test';
-		endpoints.webhookWaiting = 'webhook-waiting';
+		endpoints.webhook = 'api';
 
-		expect(() => validateEndpointPaths(endpoints)).not.toThrow();
+		expect(findEndpointPathConflicts(endpoints, 'api-public')).toEqual([]);
 	});
 
 	it('allows multi-segment values when no value is a path-segment prefix of another', () => {
@@ -66,6 +71,6 @@ describe('validateEndpointPaths', () => {
 		endpoints.webhook = 'a/prod';
 		endpoints.webhookTest = 'a/test';
 
-		expect(() => validateEndpointPaths(endpoints)).not.toThrow();
+		expect(findEndpointPathConflicts(endpoints, 'api')).toEqual([]);
 	});
 });

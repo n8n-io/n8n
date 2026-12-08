@@ -1,6 +1,6 @@
 import { inDevelopment, inTest, Logger, ModuleRegistry } from '@n8n/backend-common';
 import type { AppsHostingService } from '@n8n/backend-module-apps/hosting';
-import { GlobalConfig, validateEndpointPaths } from '@n8n/config';
+import { findEndpointPathConflicts, GlobalConfig } from '@n8n/config';
 import { DbConnection } from '@n8n/db';
 import { OnShutdown } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
@@ -99,7 +99,6 @@ export abstract class AbstractServer {
 		this.sslCert = this.globalConfig.ssl_cert;
 
 		const { endpoints } = this.globalConfig;
-		validateEndpointPaths(endpoints);
 		this.restEndpoint = endpoints.rest;
 
 		this.endpointForm = endpoints.form;
@@ -116,6 +115,23 @@ export abstract class AbstractServer {
 		this.endpointHealth = resolveBackendHealthEndpointPath(this.globalConfig);
 
 		this.logger = Container.get(Logger);
+
+		this.warnAboutEndpointPathConflicts();
+	}
+
+	/** Warn instead of failing, so an upgrade does not stop an instance that runs today. */
+	private warnAboutEndpointPathConflicts() {
+		const conflicts = findEndpointPathConflicts(
+			this.globalConfig.endpoints,
+			this.globalConfig.publicApi.path,
+		);
+		if (conflicts.length === 0) return;
+
+		this.logger.warn(
+			'Some endpoint paths overlap. Requests to one of these paths can reach the wrong handler and fail with a 404.\n' +
+				conflicts.map((conflict) => `  - ${conflict}`).join('\n') +
+				'\nChange one of these environment variables so that no path is equal to, or starts with, another path.',
+		);
 	}
 
 	async configure(): Promise<void> {

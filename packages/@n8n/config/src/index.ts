@@ -124,7 +124,7 @@ export { RedisConfig } from './configs/redis.config';
 export { SchedulerConfig } from './configs/scheduler.config';
 export { LeasesConfig } from './configs/leases.config';
 export { EndpointsConfig, PrometheusMetricsConfig };
-export { validateEndpointPaths } from './configs/endpoints.config';
+export { findEndpointPathConflicts } from './configs/endpoints.config';
 
 const protocolSchema = z.enum(['http', 'https']);
 

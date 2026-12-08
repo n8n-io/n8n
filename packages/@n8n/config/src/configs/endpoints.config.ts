@@ -199,7 +199,11 @@ export class EndpointsConfig {
 	@Env('N8N_ENDPOINT_FORM_WAIT')
 	formWaiting: string = 'form-waiting';
 
-	/** Path segment for webhook endpoints. */
+	/**
+	 * Path segment for webhook endpoints. Don't use the same value as another
+	 * endpoint path, such as the public API path. If you do, n8n logs a warning
+	 * at startup and requests to the other path fail with a 404.
+	 */
 	@Env('N8N_ENDPOINT_WEBHOOK')
 	webhook: string = 'webhook';
 
@@ -264,17 +268,24 @@ export class EndpointsConfig {
 }
 
 /**
- * Validates that no webhook-style endpoint is a path-segment prefix of another.
+ * Finds endpoint paths where one value is equal to, or a path-segment prefix
+ * of, another. For example, `api` overlaps `api` and `prefix` overlaps
+ * `prefix/test`, but `webhook` does not overlap `webhook-test`.
  *
- * The form/webhook/mcp/waiting routes are registered with greedy `*path` (or
- * multi-segment) Express patterns, and Express dispatches in registration
- * order. If one endpoint value equals or path-segment-prefixes another, the
- * earlier-registered route silently swallows the later one's traffic.
+ * The webhook, form and MCP routes use greedy `*path` patterns and Express
+ * dispatches in registration order. On an overlap, one route takes the
+ * requests of the other and answers them with a 404.
  *
- * For example, `prefix` shadows `prefix/test`.
+ * @returns One line for each overlapping pair. Empty when nothing overlaps.
  */
-export function validateEndpointPaths(endpoints: EndpointsConfig): void {
+export function findEndpointPathConflicts(
+	endpoints: EndpointsConfig,
+	publicApiPath: string,
+): string[] {
 	const routes = [
+		{ envVar: 'N8N_ENDPOINT_REST', value: endpoints.rest },
+		{ envVar: 'N8N_PUBLIC_API_ENDPOINT', value: publicApiPath },
+		{ envVar: 'N8N_ENDPOINT_AGENT_WEBHOOK', value: endpoints.agentWebhook },
 		{ envVar: 'N8N_ENDPOINT_FORM', value: endpoints.form },
 		{ envVar: 'N8N_ENDPOINT_WEBHOOK', value: endpoints.webhook },
 		{ envVar: 'N8N_ENDPOINT_FORM_WAIT', value: endpoints.formWaiting },
@@ -293,20 +304,11 @@ export function validateEndpointPaths(endpoints: EndpointsConfig): void {
 		for (let j = i + 1; j < routes.length; j++) {
 			const a = routes[i];
 			const b = routes[j];
-			if (isSegmentPrefixOrEqual(a.value, b.value)) {
-				conflicts.push(`${a.envVar}="${a.value}" shadows ${b.envVar}="${b.value}"`);
-			} else if (isSegmentPrefixOrEqual(b.value, a.value)) {
-				conflicts.push(`${b.envVar}="${b.value}" shadows ${a.envVar}="${a.value}"`);
+			if (isSegmentPrefixOrEqual(a.value, b.value) || isSegmentPrefixOrEqual(b.value, a.value)) {
+				conflicts.push(`${a.envVar}="${a.value}" overlaps ${b.envVar}="${b.value}"`);
 			}
 		}
 	}
 
-	if (conflicts.length > 0) {
-		throw new Error(
-			'Conflicting webhook endpoint configuration: one or more endpoint env vars share a leading path segment with another, ' +
-				"which causes the earlier-registered route to swallow the other's traffic.\n" +
-				conflicts.map((c) => `  - ${c}`).join('\n') +
-				"\nSet values that don't share a leading path segment.",
-		);
-	}
+	return conflicts;
 }

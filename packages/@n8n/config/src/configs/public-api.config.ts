@@ -75,7 +75,11 @@ export class PublicApiConfig {
 	@Env('N8N_PUBLIC_API_DISABLED')
 	disabled: boolean = false;
 
-	/** URL path segment for the Public API (for example, /api/v1/...). */
+	/**
+	 * URL path segment for the public API. For example, `public-api` serves the API at `/public-api/v1`.
+	 * Don't use the same value as a webhook, form, or MCP endpoint path. If you
+	 * do, n8n logs a warning at startup and public API requests fail with a 404.
+	 */
 	@Env('N8N_PUBLIC_API_ENDPOINT')
 	path: string = 'api';
 
