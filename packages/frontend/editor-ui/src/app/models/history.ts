@@ -1,5 +1,10 @@
 import type { INodeUi, XYPosition } from '@/Interface';
-import type { IConnection, INodeParameters, IWorkflowGroup } from 'n8n-workflow';
+import type {
+	IConnection,
+	INodeParameters,
+	IWorkflowGroup,
+	NodeConnectionType,
+} from 'n8n-workflow';
 import { deepCopy } from 'n8n-workflow';
 import { createEventBus } from '@n8n/utils/event-bus';
 
@@ -33,15 +38,22 @@ export type NodeVersionSnapshot = Pick<
 	'name' | 'typeVersion' | 'parameters' | 'credentials'
 >;
 
+/** A connection endpoint by node id, so it survives a rename of either node. */
+export type NodeConnectionEndpoint = { nodeId: string; type: NodeConnectionType; index: number };
+
+export type NodeVersionConnection = [NodeConnectionEndpoint, NodeConnectionEndpoint];
+
 export type RevertChangeNodeVersionPayload = {
 	nodeId: string;
 	/** The state to put back: the node before the update on undo, the node before the undo on redo. */
 	restoreTo: NodeVersionSnapshot;
 	/** The version the node must be on now, or the revert does nothing. */
 	fromVersion: number;
-	connectionsToRestore: Array<[IConnection, IConnection]>;
-	connectionsToRemove: Array<[IConnection, IConnection]>;
-	onBeforeRevert: (live: NodeVersionSnapshot) => void;
+	/** Every connection of the node to put back. The node's current connections are removed first. */
+	connections: NodeVersionConnection[];
+	onBeforeRevert: (live: NodeVersionSnapshot, liveConnections: NodeVersionConnection[]) => void;
+	/** Called when the node is gone or on another version. */
+	onStale: () => void;
 };
 
 export abstract class Undoable {
@@ -353,36 +365,23 @@ export function snapshotNode(node: NodeVersionSnapshot): NodeVersionSnapshot {
 	};
 }
 
-/** Moves the endpoints on `from` to `to`. Any other endpoint stays as it is. */
-export function renameConnectionEndpoints(
-	connections: Array<[IConnection, IConnection]>,
-	from: string,
-	to: string,
-): Array<[IConnection, IConnection]> {
-	if (from === to) return connections;
-	const rename = (endpoint: IConnection) =>
-		endpoint.node === from ? { ...endpoint, node: to } : endpoint;
-	return connections.map(([source, target]): [IConnection, IConnection] => [
-		rename(source),
-		rename(target),
-	]);
-}
-
-/** The stored connections name the node as `before.name` does. */
 export class ChangeNodeVersionCommand extends Command {
 	private before: NodeVersionSnapshot;
 
 	private after: NodeVersionSnapshot;
 
-	/** False when the last `revert()` was skipped: read-only canvas, or the node is on another version. */
+	/** False when the last `revert()` was skipped: read-only canvas, or the node is gone or on another version. */
 	reverted = true;
+
+	/** True when the last `revert()` found the node gone or on another version. The entry can never run again. */
+	stale = false;
 
 	constructor(
 		readonly nodeId: string,
 		before: NodeVersionSnapshot,
 		after: NodeVersionSnapshot,
-		private connectionsToRestore: Array<[IConnection, IConnection]>,
-		private connectionsToRemove: Array<[IConnection, IConnection]>,
+		private connectionsBefore: NodeVersionConnection[],
+		private connectionsAfter: NodeVersionConnection[],
 		timestamp: number,
 	) {
 		super(COMMANDS.CHANGE_NODE_VERSION, timestamp);
@@ -399,8 +398,8 @@ export class ChangeNodeVersionCommand extends Command {
 			this.nodeId,
 			this.after,
 			this.before,
-			this.connectionsToRemove,
-			this.connectionsToRestore,
+			this.connectionsAfter,
+			this.connectionsBefore,
 			timestamp,
 		);
 	}
@@ -418,27 +417,20 @@ export class ChangeNodeVersionCommand extends Command {
 	async revert(): Promise<void> {
 		return await new Promise<void>((resolve) => {
 			this.reverted = false;
+			this.stale = false;
 			const payload: RevertChangeNodeVersionPayload = {
 				nodeId: this.nodeId,
 				restoreTo: this.before,
 				fromVersion: this.after.typeVersion,
-				connectionsToRestore: this.connectionsToRestore,
-				connectionsToRemove: this.connectionsToRemove,
-				onBeforeRevert: (live) => {
+				connections: this.connectionsBefore,
+				onBeforeRevert: (live, liveConnections) => {
 					this.reverted = true;
-					// The reverse command restores to `live`, so its connections take that name.
-					const { name } = this.before;
-					this.connectionsToRestore = renameConnectionEndpoints(
-						this.connectionsToRestore,
-						name,
-						live.name,
-					);
-					this.connectionsToRemove = renameConnectionEndpoints(
-						this.connectionsToRemove,
-						name,
-						live.name,
-					);
+					// The reverse command restores the node as it is now.
 					this.after = snapshotNode(live);
+					this.connectionsAfter = liveConnections;
+				},
+				onStale: () => {
+					this.stale = true;
 				},
 			};
 			historyBus.emit('revertChangeNodeVersion', payload);

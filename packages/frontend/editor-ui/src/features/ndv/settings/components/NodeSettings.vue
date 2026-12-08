@@ -776,6 +776,7 @@ const setNodeVersion = (targetVersion: number): boolean => {
 	const fromVersion = currentNode.typeVersion;
 	// The store writes into the node object, so copy it before the write.
 	const before = snapshotNode(currentNode);
+	const connectionsBefore = canvasOperations.getNodeConnectionsById(currentNode.name);
 	const workflow = { expression: workflowDocumentStore.value.getExpressionHandler() };
 	// The write changes the node in place, so read the outputs of the current version first.
 	const previousOutputs = NodeHelpers.getNodeOutputs(workflow, currentNode, currentType);
@@ -824,8 +825,8 @@ const setNodeVersion = (targetVersion: number): boolean => {
 			currentNode.id,
 			before,
 			updatedNode,
-			removedConnections,
-			[],
+			connectionsBefore,
+			canvasOperations.getNodeConnectionsById(currentNode.name),
 			Date.now(),
 		),
 	);
@@ -871,7 +872,7 @@ const applyNodeVersion = async (targetVersion: number) => {
 const undoNodeVersion = async () => {
 	const command = undoableVersionChange.value;
 	// `readOnly` covers a click that races the prop.
-	if (!command || props.readOnly) return;
+	if (!command || props.readOnly || isSavingVersion.value) return;
 
 	historyStore.popUndoableToUndo();
 	// The banner hides itself once the node is off the version it describes, and comes back on Redo.
@@ -1082,14 +1083,16 @@ function handleSelectAction(params: INodeParameters) {
 					:node-type="nodeType"
 					:key="`${versionChange.fromVersion}-${node.typeVersion}`"
 					:change="versionChange"
-					:can-undo="!readOnly && !!undoableVersionChange"
+					:can-undo="!readOnly && !isSavingVersion && !!undoableVersionChange"
 					:class="$style.versionChangeBanner"
 					@undo="undoNodeVersion"
 				/>
 				<NodeWebhooks :node="node" :node-type-description="nodeType" />
 
+				<!-- A version change remounts the list: some inputs keep their own copy of the value. -->
 				<ParameterInputList
 					v-if="nodeValuesInitialized"
+					:key="node?.typeVersion"
 					:parameters="parametersByTab.params"
 					:hide-delete="true"
 					:node-values="nodeValues"

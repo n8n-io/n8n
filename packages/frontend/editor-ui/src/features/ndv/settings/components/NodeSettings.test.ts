@@ -1215,7 +1215,6 @@ describe('NodeSettings', () => {
 				nodes: [otherNode('A'), otherNode('B')],
 				connections: { [httpNode.name]: bothOutputs() },
 			});
-			const removedConnection = [main(httpNode.name, 1), main('B')];
 
 			const revertHandlers: Array<(payload: RevertChangeNodeVersionPayload) => void> = [];
 			const onRevert = (handler: (payload: RevertChangeNodeVersionPayload) => void) => {
@@ -1235,7 +1234,12 @@ describe('NodeSettings', () => {
 			});
 
 			it('adds one history entry that holds the node and the connections from before', async () => {
-				await renderAndUpdate(withRemovedConnection());
+				const { workflowDocumentStore } = await renderAndUpdate(withRemovedConnection());
+				const idOf = (name: string) => workflowDocumentStore.getNodeByName(name)!.id;
+				const wire = (target: string, index: number) => [
+					{ nodeId: httpNode.id, type: 'main', index },
+					{ nodeId: idOf(target), type: 'main', index: 0 },
+				];
 
 				expect(useHistoryStore().undoStack).toHaveLength(1);
 				const payloads: RevertChangeNodeVersionPayload[] = [];
@@ -1246,8 +1250,8 @@ describe('NodeSettings', () => {
 				expect(payloads[0]).toMatchObject({
 					nodeId: httpNode.id,
 					fromVersion: 2,
-					connectionsToRestore: [removedConnection],
-					connectionsToRemove: [],
+					// Every wire of the node from before, by node id.
+					connections: [wire('A', 0), wire('B', 1)],
 				});
 				// The store wrote into the node object after the copy was taken.
 				expect(payloads[0].restoreTo).toEqual({
@@ -1315,6 +1319,23 @@ describe('NodeSettings', () => {
 					});
 					// The banner returns with the version it describes.
 					expect(queryByTestId('node-version-change-banner')).toBeInTheDocument();
+				});
+
+				it('hides Undo while the save after the update runs', async () => {
+					let finishSave: (saved: boolean) => void = () => {};
+					saveCurrentWorkflow.mockImplementation(
+						async () => await new Promise<boolean>((resolve) => (finishSave = resolve)),
+					);
+					try {
+						const { findByTestId, queryByTestId } = await renderAndUpdate();
+						await findByTestId('node-version-change-banner');
+
+						expect(queryByTestId('node-version-change-undo')).not.toBeInTheDocument();
+						finishSave(true);
+						expect(await findByTestId('node-version-change-undo')).toBeInTheDocument();
+					} finally {
+						saveCurrentWorkflow.mockReset();
+					}
 				});
 
 				it('marks the workflow as changed', async () => {
@@ -1390,7 +1411,8 @@ describe('NodeSettings', () => {
 
 					expect(workflowDocumentStore.getNodeByName(httpNode.name)?.typeVersion).toBe(1);
 					expect(queryByTestId('node-version-change-undo')).not.toBeInTheDocument();
-					expect(renderedVersions).toEqual([2]);
+					// The banner can render again while the save runs, but never with the old version.
+					expect(new Set(renderedVersions)).toEqual(new Set([2]));
 				});
 
 				it('reverts only the last of two updates', async () => {

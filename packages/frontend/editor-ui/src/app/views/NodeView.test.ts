@@ -1040,9 +1040,9 @@ describe('NodeView', () => {
 			nodeId: 'set-1',
 			restoreTo: { name: 'Set', typeVersion: 1, parameters: { mode: 'manual' } },
 			fromVersion: 2,
-			connectionsToRestore: [],
-			connectionsToRemove: [],
+			connections: [],
 			onBeforeRevert: vi.fn(),
+			onStale: vi.fn(),
 		});
 
 		beforeEach(() => {
@@ -1100,6 +1100,8 @@ describe('NodeView', () => {
 			historyBus.emit('revertChangeNodeVersion', revert);
 
 			expect(revert.onBeforeRevert).not.toHaveBeenCalled();
+			// A read-only canvas keeps the entry: the revert can still run once editing is back.
+			expect(revert.onStale).not.toHaveBeenCalled();
 			expect(workflowDocumentStore.getNodeById('set-1')).toMatchObject({
 				typeVersion: 2,
 				parameters: { mode: 'raw' },
