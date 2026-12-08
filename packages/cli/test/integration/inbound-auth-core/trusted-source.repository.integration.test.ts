@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 
 import { testDb, testModules } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
-import { TransactionRunner, type OperationContext } from '@n8n/db';
+import { dbClockNowLiteral, parseDbTime, TransactionRunner, type OperationContext } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { sleep } from '@n8n/utils/sleep';
@@ -52,6 +52,16 @@ async function waitForPeerLock(ctx: OperationContext) {
 	});
 }
 
+async function readDbClock(ctx: OperationContext): Promise<Date> {
+	const transaction = ctx.trx;
+	if (!(transaction instanceof TypeOrmTransaction)) throw new Error('Expected a transaction');
+	const isPostgres = Container.get(GlobalConfig).database.type === 'postgresdb';
+	const [row] = await transaction
+		.getEntityManager()
+		.query<Array<{ now: Date | string }>>(`SELECT ${dbClockNowLiteral(isPostgres)} AS "now"`);
+	return parseDbTime(row.now);
+}
+
 beforeAll(async () => {
 	await testModules.loadModules(['inbound-auth-core']);
 	Container.get(GlobalConfig).database.postgresdb.poolSize = 2;
@@ -88,12 +98,14 @@ describe('TrustedSourceRepository (integration)', () => {
 			const { id } = await seedSource();
 			const order: string[] = [];
 			const holderClaimed = createDeferredPromise();
+			let holderCommitStartedAt: Date | undefined;
 
 			const holder = transactionRunner.run({}, async (ctx) => {
 				expect(await repository.claimForDiscovery(id, 'token-a', LEASE_SECONDS, ctx)).toBe(true);
 				holderClaimed.resolve();
 				await sleep(PAST_LEASE_MS);
 				await waitForPeerLock(ctx);
+				holderCommitStartedAt = await readDbClock(ctx);
 				order.push('holder committed');
 			});
 			holder.catch(holderClaimed.reject);
@@ -105,7 +117,11 @@ describe('TrustedSourceRepository (integration)', () => {
 
 			expect(order).toEqual(['holder committed', 'claimer finished']);
 			expect(claimed).toBe(true);
-			expect((await repository.findById(id, {}))?.discoveryClaimToken).toBe('token-b');
+			const row = await repository.findById(id, {});
+			expect(row?.discoveryClaimToken).toBe('token-b');
+			expect(row?.discoveryClaimedAt?.getTime()).toBeGreaterThanOrEqual(
+				holderCommitStartedAt!.getTime(),
+			);
 		});
 	});
 });
