@@ -8,7 +8,13 @@
  */
 
 import { isRecord } from '@n8n/utils/is-record';
-import type { IHttpRequestOptions, INode, INodeProperties, IRequestOptions } from 'n8n-workflow';
+import type {
+	IDataObject,
+	IHttpRequestOptions,
+	INode,
+	INodeProperties,
+	IRequestOptions,
+} from 'n8n-workflow';
 import { generateKeyPairSync } from 'node:crypto';
 import { STATUS_CODES } from 'node:http';
 import { Readable } from 'node:stream';
@@ -167,6 +173,9 @@ export function serializeMockToHttpResponse(
  * all into `body` so the mock layer sees the payload regardless of transport
  * encoding (the binary redactor reduces multipart to part metadata before the
  * LLM). `simple: false` becomes `ignoreHttpStatusErrors`.
+ *
+ * A `form` body keeps the content type that the request library sends with it, so that a mock
+ * reads the fields as a form and not as JSON.
  */
 export function normalizeLegacyRequest(
 	// oxlint-disable-next-line typescript/no-deprecated
@@ -174,26 +183,26 @@ export function normalizeLegacyRequest(
 	// oxlint-disable-next-line typescript/no-deprecated
 	options?: IRequestOptions,
 ): IHttpRequestOptions {
-	if (typeof uriOrObject === 'string') {
-		return {
-			url: uriOrObject,
-			method: options?.method,
-			headers: options?.headers,
-			body: (options?.body ?? options?.formData ?? options?.form) as IHttpRequestOptions['body'],
-			qs: options?.qs,
-			...(options?.simple === false ? { ignoreHttpStatusErrors: true } : {}),
-		};
-	}
+	const request = typeof uriOrObject === 'string' ? (options ?? {}) : uriOrObject;
+	const url = typeof uriOrObject === 'string' ? uriOrObject : (request.url ?? request.uri ?? '');
+	const isForm =
+		request.body === undefined && request.formData === undefined && request.form !== undefined;
 	return {
-		url: uriOrObject.url ?? uriOrObject.uri ?? '',
-		method: uriOrObject.method,
-		headers: uriOrObject.headers,
-		body: (uriOrObject.body ??
-			uriOrObject.formData ??
-			uriOrObject.form) as IHttpRequestOptions['body'],
-		qs: uriOrObject.qs,
-		...(uriOrObject.simple === false ? { ignoreHttpStatusErrors: true } : {}),
+		url,
+		method: request.method,
+		headers: isForm ? withFormContentType(request.headers) : request.headers,
+		body: (request.body ?? request.formData ?? request.form) as IHttpRequestOptions['body'],
+		qs: request.qs,
+		...(request.simple === false ? { ignoreHttpStatusErrors: true } : {}),
 	};
+}
+
+function withFormContentType(headers: IDataObject | undefined): IDataObject {
+	const hasContentType = Object.keys(headers ?? {}).some(
+		(name) => name.toLowerCase() === 'content-type',
+	);
+	if (hasContentType) return { ...headers };
+	return { ...headers, 'content-type': 'application/x-www-form-urlencoded' };
 }
 
 const AWS_CREDENTIAL_TYPES = new Set(['aws', 'awsAssumeRole']);
