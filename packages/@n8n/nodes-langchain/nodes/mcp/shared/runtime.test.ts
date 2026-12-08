@@ -14,6 +14,7 @@ import {
 } from 'n8n-workflow';
 
 import { McpClientsManager } from './McpClientsManager';
+import { McpToolListCache } from './McpToolListCache';
 import { buildMcpToolkit, executeMcpTool, loadMcpToolOptions } from './runtime';
 import type { ResolvedMcpConfig, McpConnectionConfig } from './runtime';
 import type { McpAuthenticationOption, McpTool } from './types';
@@ -801,16 +802,19 @@ describe('runtime', () => {
 			} as Partial<IExecuteFunctions>);
 		}
 
+		let toolListCache: McpToolListCache;
+
 		beforeEach(() => {
-			manager = new McpClientsManager({
-				cacheTtl: 300_000,
-				cacheMaxSize: 500,
-			} as never);
-			vi.mocked(Container.get).mockReturnValue(manager as never);
+			const cacheConfig = { cacheTtl: 300_000, cacheMaxSize: 500 } as never;
+			manager = new McpClientsManager(cacheConfig);
+			toolListCache = new McpToolListCache(cacheConfig);
+			vi.mocked(Container.get).mockImplementation(((cls: unknown) =>
+				cls === McpToolListCache ? toolListCache : manager) as never);
 		});
 
 		afterEach(() => {
 			manager.shutdown();
+			toolListCache.shutdown();
 		});
 
 		it('reuses one client across execute calls within the same execution', async () => {
@@ -899,21 +903,188 @@ describe('runtime', () => {
 				vi.spyOn(Client.prototype, 'callTool').mockResolvedValue({ content: [] });
 				const close = vi.spyOn(Client.prototype, 'close').mockResolvedValue();
 
-				let fire: () => void = () => {};
+				const handlers: Array<() => void> = [];
 				const ctx = createCachedCtx('exec-1', {
-					[hookName]: vi.fn((handler: () => void) => {
-						fire = handler;
-					}),
+					[hookName]: vi.fn((handler: () => void) => handlers.push(handler)),
 				});
 
 				await executeMcpTool(ctx, () => baseConfig, { enableSessionCache: true });
 				expect(manager.size).toBe(1);
+				expect(toolListCache.size).toBe(1);
 
-				fire();
+				for (const handler of handlers) handler();
 				expect(manager.size).toBe(0);
+				expect(toolListCache.size).toBe(0);
 				await vi.waitFor(() => expect(close).toHaveBeenCalledTimes(1));
 			},
 		);
+	});
+
+	describe('tool list reuse across agent iterations', () => {
+		const services = new Map<unknown, unknown>();
+		const cacheConfig = { cacheTtl: 300_000, cacheMaxSize: 500 };
+
+		function createIterationCtx(
+			executionId: string,
+			typeVersion: number,
+			overrides: Record<string, unknown> = {},
+		) {
+			return createSupplyDataCtx({
+				getNode: vi.fn(() => mock<INode>({ typeVersion, name: 'MCP', type: 'mcp' })),
+				getExecutionId: vi.fn(() => executionId),
+				getExecutionCancelSignal: vi.fn(() => undefined),
+				onExecutionCancellation: vi.fn(),
+				onExecutionFinish: vi.fn(),
+				...overrides,
+			});
+		}
+
+		beforeEach(() => {
+			services.clear();
+			// Build each DI service for real, once, with the test cache config.
+			vi.mocked(Container.get).mockImplementation(((cls: new (config: unknown) => unknown) => {
+				if (!services.has(cls)) services.set(cls, new cls(cacheConfig));
+				return services.get(cls);
+			}) as never);
+			vi.spyOn(Client.prototype, 'connect').mockResolvedValue();
+			vi.spyOn(Client.prototype, 'listTools').mockResolvedValue({
+				tools: [sampleTool, { ...sampleTool, name: 'fetch' }],
+			});
+			vi.spyOn(Client.prototype, 'callTool').mockResolvedValue({
+				content: [{ type: 'text', text: 'ok' }],
+			});
+			vi.spyOn(Client.prototype, 'close').mockResolvedValue();
+		});
+
+		afterEach(() => {
+			for (const service of services.values()) {
+				(service as { shutdown?: () => void }).shutdown?.();
+			}
+		});
+
+		it('connects and lists tools once when the agent builds the toolkit on every iteration', async () => {
+			const ctx = createIterationCtx('exec-1', 1.4);
+
+			for (let iteration = 0; iteration < 3; iteration++) {
+				const result = await buildMcpToolkit(ctx, 0, baseConfig, { enableSessionCache: true });
+				await result.closeFunction?.();
+			}
+
+			expect(Client.prototype.connect).toHaveBeenCalledTimes(1);
+			expect(Client.prototype.listTools).toHaveBeenCalledTimes(1);
+			expect(Client.prototype.close).not.toHaveBeenCalled();
+		});
+
+		it('gives the first tool call the connection that listed the tools', async () => {
+			// One mock serves as the supply-data and the execute context of the same node.
+			const ctx = createIterationCtx('exec-1', 1.4, {
+				getInputData: vi.fn(() => [{ json: { tool: buildMcpToolName('MCP', 'search') } }]),
+			});
+
+			const result = await buildMcpToolkit(ctx, 0, baseConfig, { enableSessionCache: true });
+			await executeMcpTool(ctx as unknown as IExecuteFunctions, () => baseConfig, {
+				enableSessionCache: true,
+			});
+
+			expect(result.closeFunction).toBeUndefined();
+			expect(Client.prototype.connect).toHaveBeenCalledTimes(1);
+			expect(Client.prototype.listTools).toHaveBeenCalledTimes(1);
+			expect(Client.prototype.callTool).toHaveBeenCalledTimes(1);
+		});
+
+		it('keeps a separate tool list for items that resolve to a different server', async () => {
+			vi.mocked(Client.prototype.listTools)
+				.mockResolvedValueOnce({ tools: [sampleTool] })
+				.mockResolvedValueOnce({ tools: [{ ...sampleTool, name: 'fetch' }] });
+			const ctx = createIterationCtx('exec-1', 1.4);
+			const otherServer = { ...baseConfig, endpointUrl: 'https://other.example.com/mcp' };
+
+			const first = await buildMcpToolkit(ctx, 0, baseConfig, { enableSessionCache: true });
+			const second = await buildMcpToolkit(ctx, 1, otherServer, { enableSessionCache: true });
+
+			expect((first.response as StructuredToolkit).getTools().map((t) => t.name)).toEqual([
+				'MCP_search',
+			]);
+			expect((second.response as StructuredToolkit).getTools().map((t) => t.name)).toEqual([
+				'MCP_fetch',
+			]);
+			expect(Client.prototype.connect).toHaveBeenCalledTimes(2);
+		});
+
+		it('applies the tool filter of each item to the cached tool list', async () => {
+			const ctx = createIterationCtx('exec-1', 1.4);
+
+			await buildMcpToolkit(ctx, 0, baseConfig, { enableSessionCache: true });
+			const filtered = await buildMcpToolkit(
+				ctx,
+				1,
+				{
+					...baseConfig,
+					toolFilter: { mode: 'except', includeTools: [], excludeTools: ['search'] },
+				},
+				{ enableSessionCache: true },
+			);
+
+			expect((filtered.response as StructuredToolkit).getTools().map((t) => t.name)).toEqual([
+				'MCP_fetch',
+			]);
+			expect(Client.prototype.listTools).toHaveBeenCalledTimes(1);
+		});
+
+		it('reconnects for a tool call after the idle timeout closed the cached client', async () => {
+			vi.useFakeTimers({ toFake: ['Date'] });
+			try {
+				const ctx = createIterationCtx('exec-1', 1.4);
+				const result = await buildMcpToolkit(ctx, 0, baseConfig, { enableSessionCache: true });
+				const [tool] = (result.response as StructuredToolkit).getTools();
+
+				vi.setSystemTime(Date.now() + cacheConfig.cacheTtl + 1);
+				(services.get(McpClientsManager) as McpClientsManager).evictStale();
+
+				expect(await tool.invoke({ query: 'sales' })).toBe(
+					JSON.stringify([{ type: 'text', text: 'ok' }]),
+				);
+				expect(Client.prototype.close).toHaveBeenCalledTimes(1);
+				expect(Client.prototype.connect).toHaveBeenCalledTimes(2);
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it('keeps one session per agent run for node versions without the session cache', async () => {
+			const ctx = createIterationCtx('exec-1', 1.3);
+
+			// First run: the connection that lists the tools serves the run and closes with it.
+			const first = await buildMcpToolkit(ctx, 0, baseConfig);
+			await first.closeFunction?.();
+			expect(Client.prototype.connect).toHaveBeenCalledTimes(1);
+			expect(Client.prototype.close).toHaveBeenCalledTimes(1);
+
+			// Next run: the tool list is cached, so the run connects only when a tool is called.
+			const second = await buildMcpToolkit(ctx, 0, baseConfig);
+			expect(Client.prototype.connect).toHaveBeenCalledTimes(1);
+			const [tool] = (second.response as StructuredToolkit).getTools();
+			await tool.invoke({ query: 'sales' });
+			await tool.invoke({ query: 'sales' });
+			expect(Client.prototype.connect).toHaveBeenCalledTimes(2);
+
+			await second.closeFunction?.();
+			expect(Client.prototype.close).toHaveBeenCalledTimes(2);
+			expect(Client.prototype.listTools).toHaveBeenCalledTimes(1);
+		});
+
+		it('removes the cached tool list when the execution finishes', async () => {
+			const finishHandlers: Array<() => void> = [];
+			const ctx = createIterationCtx('exec-1', 1.4, {
+				onExecutionFinish: vi.fn((handler: () => void) => finishHandlers.push(handler)),
+			});
+
+			await buildMcpToolkit(ctx, 0, baseConfig, { enableSessionCache: true });
+			for (const handler of finishHandlers) handler();
+			await buildMcpToolkit(ctx, 0, baseConfig, { enableSessionCache: true });
+
+			expect(Client.prototype.listTools).toHaveBeenCalledTimes(2);
+		});
 	});
 
 	describe('loadMcpToolOptions', () => {

@@ -62,7 +62,8 @@ export const getErrorDescriptionFromToolCall = (result: unknown): string | undef
 export const createCallTool =
 	(
 		name: string,
-		client: Client,
+		/** A function lets the caller reconnect if its cached client was closed. */
+		client: Client | (() => Promise<Client>),
 		timeout: number,
 		onError: (error: string) => void,
 		getAbortSignal?: () => AbortSignal | undefined,
@@ -87,10 +88,15 @@ export const createCallTool =
 		}
 
 		try {
-			result = await client.callTool({ name, arguments: args }, CompatibilityCallToolResultSchema, {
-				timeout,
-				signal: getAbortSignal?.(),
-			});
+			const connectedClient = typeof client === 'function' ? await client() : client;
+			result = await connectedClient.callTool(
+				{ name, arguments: args },
+				CompatibilityCallToolResultSchema,
+				{
+					timeout,
+					signal: getAbortSignal?.(),
+				},
+			);
 		} catch (error) {
 			// If the execution was cancelled mid-flight, treat it as cancellation, not a tool error
 			if (getAbortSignal?.()?.aborted) {

@@ -4,6 +4,7 @@ import { logWrapper } from '@n8n/ai-utilities';
 import { Container } from '@n8n/di';
 import type { JSONSchema7 } from 'json-schema';
 import pick from 'lodash/pick';
+import { createHash } from 'node:crypto';
 import { StructuredToolkit } from 'n8n-core';
 import {
 	type IDataObject,
@@ -22,7 +23,8 @@ import {
 	type SupplyData,
 } from 'n8n-workflow';
 
-import { McpClientsManager } from './McpClientsManager';
+import { McpClientsManager, type McpCacheLifecycle } from './McpClientsManager';
+import { McpToolListCache } from './McpToolListCache';
 import type { McpAuthenticationOption, McpServerTransport, McpTool } from './types';
 import {
 	connectMcpClientForCredential,
@@ -70,22 +72,60 @@ export type ResolvedMcpConfig = McpConnectionConfig & {
 	};
 };
 
+type McpRuntimeContext = ISupplyDataFunctions | IExecuteFunctions;
+
+/** Options shared by {@link buildMcpToolkit} and {@link executeMcpTool}. */
+export type McpRuntimeOptions = {
+	/**
+	 * Keep one MCP client per execution in {@link McpClientsManager} and reuse it
+	 * for every tool call. Required for stateful MCP servers. Off for older node
+	 * versions, which keep one session for each agent run.
+	 */
+	enableSessionCache?: boolean;
+};
+
 /**
- * Connects to an MCP server, retrieves available tools, and returns the connected client along with the filtered tools.
- *
- * Attempts to obtain authentication headers from the provided context, open an MCP client, and fetch all tools from the server.
- * On success returns the connected client and the tools filtered according to `config.toolFilter`. If the connection attempt fails,
- * returns the connection result with `mcpTools` set to `null` and `error` populated. If tool retrieval or filtering throws, the opened
- * client is closed before the error is rethrown.
- *
- * @param ctx - The n8n supply/execute context used to obtain node identity, authentication helpers, and an optional execution cancellation signal.
- * @param config - Resolved MCP connection configuration including transport, endpoint, authentication, timeout, and `toolFilter`.
- * @returns An object with `client` (the connected MCP client on success or the connection result on failure), `mcpTools` (the filtered tool list or `null` if connection failed), and `error` (`null` on success or the connection error on failure).
+ * Build the cache key for one MCP server within one execution. The key holds a
+ * hash of the connection settings, so items or loop runs that resolve to a
+ * different server or credential do not share an entry. Returns `undefined`
+ * without an execution id, because the key would then collide across executions.
  */
-async function connectAndGetTools(
-	ctx: ISupplyDataFunctions | IExecuteFunctions,
-	config: ResolvedMcpConfig,
-) {
+function getCacheKey(ctx: McpRuntimeContext, config: McpConnectionConfig): string | undefined {
+	const executionId = ctx.getExecutionId();
+	if (!executionId) return undefined;
+
+	const node = ctx.getNode();
+	const credentialIds = Object.entries(node.credentials ?? {})
+		.map(([type, credential]) => `${type}=${credential?.id ?? ''}`)
+		.sort();
+	const settings = JSON.stringify([
+		config.endpointUrl,
+		config.transport,
+		config.authentication,
+		credentialIds,
+	]);
+	// Hash so that the endpoint URL (which can hold a token) never shows in logs.
+	const settingsHash = createHash('sha256').update(settings).digest('hex').slice(0, 16);
+	return `${executionId}:${node.name}:${settingsHash}`;
+}
+
+function getLifecycle(ctx: McpRuntimeContext): McpCacheLifecycle {
+	return {
+		logger: ctx.logger,
+		onExecutionCancellation: ctx.onExecutionCancellation?.bind(ctx),
+		onExecutionFinish: ctx.onExecutionFinish?.bind(ctx),
+	};
+}
+
+/**
+ * Open an MCP client, or throw a `NodeOperationError` that explains why the
+ * connection failed. Used by every path that connects for tools or tool calls.
+ */
+async function connectOrThrow(
+	ctx: McpRuntimeContext,
+	config: McpConnectionConfig,
+	itemIndex: number,
+): Promise<Client> {
 	const client = await connectMcpClientForCredential(ctx, {
 		authentication: config.authentication,
 		serverTransport: config.transport,
@@ -96,43 +136,81 @@ async function connectAndGetTools(
 	});
 
 	if (!client.ok) {
-		return { client, mcpTools: null, error: client.error };
+		throw mapToNodeOperationError(ctx.getNode(), client.error, itemIndex);
 	}
+	return client.result;
+}
 
-	try {
-		const allTools = await getAllTools(client.result);
-		const mcpTools = getSelectedTools({
-			tools: allTools,
-			mode: config.toolFilter.mode,
-			includeTools: config.toolFilter.includeTools,
-			excludeTools: config.toolFilter.excludeTools,
-		});
-		for (const tool of mcpTools) {
-			if (Object.hasOwn(tool.inputSchema.properties ?? {}, INTERNAL_TOOL_ARG_STASH_KEY)) {
-				throw new NodeOperationError(
-					ctx.getNode(),
-					`MCP tool "${tool.name}" uses a reserved input name.`,
-				);
-			}
-		}
-		return { client: client.result, mcpTools, error: null };
-	} catch (error) {
-		await client.result.close();
-		throw error;
-	}
+/** Get the execution's shared client from {@link McpClientsManager}, connecting on a miss. */
+async function getSessionClient(
+	ctx: McpRuntimeContext,
+	cacheKey: string,
+	config: McpConnectionConfig,
+	itemIndex: number,
+): Promise<Client> {
+	return await Container.get(McpClientsManager).getOrConnect(
+		cacheKey,
+		async () => await connectOrThrow(ctx, config, itemIndex),
+		getLifecycle(ctx),
+	);
 }
 
 /**
- * Build a {@link StructuredToolkit} from a connected MCP server.
+ * Return the unfiltered tool list of the server. With a cache key, the list
+ * comes from {@link McpToolListCache} and `listTools` runs only on a miss.
+ */
+async function getToolList(
+	ctx: McpRuntimeContext,
+	cacheKey: string | undefined,
+	listTools: () => Promise<McpTool[]>,
+): Promise<McpTool[]> {
+	if (!cacheKey) return await listTools();
+	return await Container.get(McpToolListCache).getOrFetch(cacheKey, listTools, getLifecycle(ctx));
+}
+
+/**
+ * Apply the tool filter of `config`. The filter runs after the cache lookup,
+ * so items with different filters share one cached tool list.
+ */
+function selectTools(node: INode, allTools: McpTool[], config: ResolvedMcpConfig): McpTool[] {
+	const mcpTools = getSelectedTools({
+		tools: allTools,
+		mode: config.toolFilter.mode,
+		includeTools: config.toolFilter.includeTools,
+		excludeTools: config.toolFilter.excludeTools,
+	});
+	for (const tool of mcpTools) {
+		if (Object.hasOwn(tool.inputSchema.properties ?? {}, INTERNAL_TOOL_ARG_STASH_KEY)) {
+			throw new NodeOperationError(node, `MCP tool "${tool.name}" uses a reserved input name.`);
+		}
+	}
+	return mcpTools;
+}
+
+function noToolsError(node: INode, itemIndex: number): NodeOperationError {
+	return new NodeOperationError(node, 'MCP Server returned no tools', {
+		itemIndex,
+		description:
+			'Connected successfully to your MCP server but it returned an empty list of tools.',
+	});
+}
+
+/**
+ * Build a {@link StructuredToolkit} from an MCP server.
  *
- * Used by `supplyData` on every MCP-client-style node. Connects, lists tools,
- * filters them, wraps each in a `DynamicStructuredTool`, and returns the toolkit
- * along with a `closeFunction` that releases the client.
+ * Used by `supplyData` on every MCP-client-style node. Agent V3 calls it before
+ * every model call, so the tool list is cached for the execution. The tools get
+ * a function that returns a client, not a client object:
+ * - With the session cache, the client comes from {@link McpClientsManager} on
+ *   each call, so a client that the manager closed is opened again.
+ * - Without it, the toolkit opens its own client on first use and
+ *   `closeFunction` closes it, so a session lasts for one agent run.
  */
 export async function buildMcpToolkit(
 	ctx: ISupplyDataFunctions,
 	itemIndex: number,
 	config: ResolvedMcpConfig,
+	options: McpRuntimeOptions = {},
 ): Promise<SupplyData> {
 	const node = ctx.getNode();
 
@@ -146,86 +224,83 @@ export async function buildMcpToolkit(
 		return setError(new NodeOperationError(node, 'Execution was cancelled', { itemIndex }));
 	}
 
-	const { client, mcpTools, error } = await connectAndGetTools(ctx, config);
+	const cacheKey = getCacheKey(ctx, config);
+	const sessionCacheKey = options.enableSessionCache ? cacheKey : undefined;
 
-	if (error) {
-		ctx.logger.error('MCP client: Failed to connect to MCP Server', { error });
-		return setError(mapToNodeOperationError(node, error));
+	let ownClient: Promise<Client> | undefined;
+	const getOwnClient = async (): Promise<Client> => {
+		ownClient ??= connectOrThrow(ctx, config, itemIndex).catch((error: unknown) => {
+			// Let the next tool call try to connect again.
+			ownClient = undefined;
+			throw error;
+		});
+		return await ownClient;
+	};
+	const closeOwnClient = async (): Promise<void> => {
+		const pending = ownClient;
+		ownClient = undefined;
+		const client = await pending?.catch(() => undefined);
+		await client?.close();
+	};
+	const getClient = sessionCacheKey
+		? async () => await getSessionClient(ctx, sessionCacheKey, config, itemIndex)
+		: getOwnClient;
+
+	let mcpTools: McpTool[];
+	try {
+		const allTools = await getToolList(
+			ctx,
+			cacheKey,
+			async () => await getAllTools(await getClient()),
+		);
+		mcpTools = selectTools(node, allTools, config);
+	} catch (error) {
+		await closeOwnClient();
+		if (error instanceof NodeOperationError && !ctx.getExecutionCancelSignal()?.aborted) {
+			ctx.logger.error('MCP client: Failed to get tools from MCP Server', { error });
+		}
+		if (error instanceof NodeOperationError) return setError(error);
+		throw error;
 	}
 
-	ctx.logger.debug('MCP client: Successfully connected to MCP Server');
-
-	if (!mcpTools?.length) {
-		await client.close();
-		return setError(
-			new NodeOperationError(node, 'MCP Server returned no tools', {
-				itemIndex,
-				description:
-					'Connected successfully to your MCP server but it returned an empty list of tools.',
-			}),
-		);
+	if (!mcpTools.length) {
+		await closeOwnClient();
+		return setError(noToolsError(node, itemIndex));
 	}
 
 	const attribution = config.registryCredential?.connection.attribution;
 
-	try {
-		const tools = mcpTools.map((tool) => {
-			const prefixedName = buildMcpToolName(node.name, tool.name);
-			return logWrapper(
-				mcpToolToDynamicTool(
-					{ ...tool, name: prefixedName },
-					createCallTool(
-						tool.name,
-						client,
-						config.timeout,
-						(errorMessage) => {
-							const callError = new NodeOperationError(node, errorMessage, { itemIndex });
-							void ctx.addOutputData(NodeConnectionTypes.AiTool, itemIndex, callError);
-							ctx.logger.error(`MCP client: Tool "${tool.name}" failed to execute`, {
-								error: callError,
-							});
-						},
-						() => ctx.getExecutionCancelSignal(),
-					),
-					attribution,
+	const tools = mcpTools.map((tool) => {
+		const prefixedName = buildMcpToolName(node.name, tool.name);
+		return logWrapper(
+			mcpToolToDynamicTool(
+				{ ...tool, name: prefixedName },
+				createCallTool(
+					tool.name,
+					getClient,
+					config.timeout,
+					(errorMessage) => {
+						const callError = new NodeOperationError(node, errorMessage, { itemIndex });
+						void ctx.addOutputData(NodeConnectionTypes.AiTool, itemIndex, callError);
+						ctx.logger.error(`MCP client: Tool "${tool.name}" failed to execute`, {
+							error: callError,
+						});
+					},
+					() => ctx.getExecutionCancelSignal(),
 				),
-				ctx,
-			);
-		});
+				attribution,
+			),
+			ctx,
+		);
+	});
 
-		ctx.logger.debug(`MCP client: Connected to MCP Server with ${tools.length} tools`);
+	ctx.logger.debug(`MCP client: Toolkit ready with ${tools.length} tools`);
 
-		const toolkit = new StructuredToolkit(tools);
-
-		return { response: toolkit, closeFunction: async () => await client.close() };
-	} catch (e) {
-		await client.close();
-		throw e;
-	}
-}
-
-/**
- * Connect to the MCP server and return the client + filtered tools, or throw a
- * `NodeOperationError` on connection failure or an empty tool list. The
- * `connectOrThrow` counterpart to {@link connectAndGetTools}.
- */
-async function connectOrThrow(
-	ctx: IExecuteFunctions,
-	config: ResolvedMcpConfig,
-	itemIndex: number,
-): Promise<{ client: Client; mcpTools: McpTool[] }> {
-	const node = ctx.getNode();
-	const { client, mcpTools, error } = await connectAndGetTools(ctx, config);
-
-	if (error) {
-		throw new NodeOperationError(node, error.error, { itemIndex });
-	}
-	if (!mcpTools?.length) {
-		await client.close();
-		throw new NodeOperationError(node, 'MCP Server returned no tools', { itemIndex });
-	}
-
-	return { client, mcpTools };
+	return {
+		response: new StructuredToolkit(tools),
+		// The manager owns the session client and closes it when the execution ends.
+		closeFunction: sessionCacheKey ? undefined : closeOwnClient,
+	};
 }
 
 /**
@@ -309,13 +384,15 @@ async function runToolCall(opts: {
  *
  * When `enableSessionCache` is set, the connected client is kept alive in
  * {@link McpClientsManager} and reused across tool calls within the same execution,
- * so stateful MCP servers keep their session between Agent V3 tool calls. Otherwise
- * a fresh connection is opened and closed per call (legacy behaviour).
+ * so stateful MCP servers keep their session between Agent V3 tool calls. The tool
+ * list comes from {@link McpToolListCache}, which `supplyData` usually filled
+ * already. Otherwise a fresh connection is opened and closed per call (legacy
+ * behaviour).
  */
 export async function executeMcpTool(
 	ctx: IExecuteFunctions,
 	resolveConfig: (itemIndex: number) => ResolvedMcpConfig | Promise<ResolvedMcpConfig>,
-	options: { enableSessionCache?: boolean } = {},
+	options: McpRuntimeOptions = {},
 ): Promise<INodeExecutionData[][]> {
 	const node = ctx.getNode();
 	const items = ctx.getInputData();
@@ -327,59 +404,50 @@ export async function executeMcpTool(
 		}
 	};
 
-	// Require a real execution id: without one the cache key would collide across
-	// concurrent executions (e.g. `undefined:NodeName`) and leak a session between
-	// them. Fall back to the per-call connection in that case.
-	const executionId = ctx.getExecutionId();
-
-	if (options.enableSessionCache && executionId) {
+	if (options.enableSessionCache) {
 		assertNotCancelled(0);
-
-		const manager = Container.get(McpClientsManager);
-		const cacheKey = `${executionId}:${node.name}`;
-		// One cached client per execution+node, connected with the first item's
-		// config. Agent tool dispatch always sends a single item, so per-item
-		// connection config does not apply here (only per-item `timeout` below).
+		// One cached client per execution and connection settings, connected with
+		// the first item's config. Agent tool dispatch always sends a single item.
 		const firstConfig = await resolveConfig(0);
+		const cacheKey = getCacheKey(ctx, firstConfig);
 
-		const { client, mcpTools } = await manager.getOrConnect(
-			cacheKey,
-			async () => await connectOrThrow(ctx, firstConfig, 0),
-			{
-				logger: ctx.logger,
-				onExecutionCancellation: ctx.onExecutionCancellation?.bind(ctx),
-				onExecutionFinish: ctx.onExecutionFinish?.bind(ctx),
-			},
-		);
+		if (cacheKey) {
+			const client = await getSessionClient(ctx, cacheKey, firstConfig, 0);
+			const allTools = await getToolList(ctx, cacheKey, async () => await getAllTools(client));
 
-		for (let itemIndex = 0; itemIndex < items.length; itemIndex++) {
-			assertNotCancelled(itemIndex);
-			const config = await resolveConfig(itemIndex);
-			await runToolCall({
-				ctx,
-				node,
-				item: items[itemIndex],
-				mcpTools,
-				client,
-				timeout: config.timeout,
-				itemIndex,
-				returnData,
-			});
+			for (let itemIndex = 0; itemIndex < items.length; itemIndex++) {
+				assertNotCancelled(itemIndex);
+				const config = await resolveConfig(itemIndex);
+				const mcpTools = selectTools(node, allTools, config);
+				if (!mcpTools.length) throw noToolsError(node, itemIndex);
+				await runToolCall({
+					ctx,
+					node,
+					item: items[itemIndex],
+					mcpTools,
+					client,
+					timeout: config.timeout,
+					itemIndex,
+					returnData,
+				});
+			}
+
+			// Bump the entry's idle timer at the end so the session survives the gap
+			// until the next tool call (e.g. agent/LLM latency) without being evicted.
+			Container.get(McpClientsManager).refresh(cacheKey);
+			return [returnData];
 		}
-
-		// Bump the entry's idle timer at the end so the session survives the gap
-		// until the next tool call (e.g. agent/LLM latency) without being evicted.
-		manager.refresh(cacheKey);
-		return [returnData];
 	}
 
 	for (let itemIndex = 0; itemIndex < items.length; itemIndex++) {
 		assertNotCancelled(itemIndex);
 
 		const config = await resolveConfig(itemIndex);
-		const { client, mcpTools } = await connectOrThrow(ctx, config, itemIndex);
+		const client = await connectOrThrow(ctx, config, itemIndex);
 
 		try {
+			const mcpTools = selectTools(node, await getAllTools(client), config);
+			if (!mcpTools.length) throw noToolsError(node, itemIndex);
 			await runToolCall({
 				ctx,
 				node,

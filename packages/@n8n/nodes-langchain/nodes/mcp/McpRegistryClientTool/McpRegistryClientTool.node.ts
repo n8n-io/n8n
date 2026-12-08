@@ -22,6 +22,7 @@ import {
 	buildMcpToolkit,
 	executeMcpTool,
 	loadMcpToolOptions,
+	type McpRuntimeOptions,
 	type ResolvedMcpConfig,
 } from '../shared/runtime';
 
@@ -201,15 +202,26 @@ export class McpRegistryClientTool implements INodeType {
 	};
 
 	async supplyData(this: ISupplyDataFunctions, itemIndex: number): Promise<SupplyData> {
-		return await buildMcpToolkit(this, itemIndex, resolveConfig(this, itemIndex));
+		return await buildMcpToolkit(
+			this,
+			itemIndex,
+			resolveConfig(this, itemIndex),
+			getRuntimeOptions(this),
+		);
 	}
 
 	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
-		return await executeMcpTool(this, (itemIndex) => resolveConfig(this, itemIndex), {
-			// v1.1+ reuses one MCP session across tool calls within an execution.
-			enableSessionCache: this.getNode().typeVersion >= 1.1,
-		});
+		return await executeMcpTool(
+			this,
+			(itemIndex) => resolveConfig(this, itemIndex),
+			getRuntimeOptions(this),
+		);
 	}
+}
+
+function getRuntimeOptions(ctx: ISupplyDataFunctions | IExecuteFunctions): McpRuntimeOptions {
+	// v1.1+ reuses one MCP session across tool calls within an execution.
+	return { enableSessionCache: ctx.getNode().typeVersion >= 1.1 };
 }
 
 function resolveConfig(
