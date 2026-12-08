@@ -222,8 +222,13 @@ export {
 	type ExecutionUsageSource,
 } from './execution-limits/execution-usage.dto';
 export {
+	ListProjectExecutionUsageQueryDto,
 	ProjectExecutionUsageDto,
+	ProjectExecutionUsageListDto,
+	ProjectExecutionUsageListItemDto,
 	toProjectExecutionUsage,
+	toProjectExecutionUsageListItem,
+	type ProjectExecutionUsagePage,
 } from './execution-limits/project-execution-usage.dto';
 
 export { CommunityRegisteredRequestDto } from './license/community-registered-request.dto';
