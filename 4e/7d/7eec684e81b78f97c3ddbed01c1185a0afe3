@@ -1,0 +1,22 @@
+packages/cli/test/integration/inbound-auth-core/trusted-source.repository.integration.test.ts
+  s_a0102dc1f5fc9c::t_e1b379ab1b8bae 5
+  s_a0102dc1f5fc9c::t_597fd0d83496eb 120-124
+  s_a0102dc1f5fc9c::t_9dee3ca182a883 55-64
+  s_a0102dc1f5fc9c::t_2f9893d58f4ff9 101,108
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4e7d7eec684e81b78f97c3ddbed01c1185a0afe3",
+  "prompts": {},
+  "sessions": {
+    "s_a0102dc1f5fc9c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5dc52ef5-f234-488d-89cf-dc747cd4abc2",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}
