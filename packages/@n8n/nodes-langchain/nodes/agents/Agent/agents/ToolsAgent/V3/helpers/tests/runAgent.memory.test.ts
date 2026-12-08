@@ -121,7 +121,7 @@ describe('runAgent - chat memory across tool-calling rounds', () => {
 		onRequest: (
 			request: EngineRequest<RequestResponseMetadata>,
 		) => EngineResponse<RequestResponseMetadata> = (request) => engineResponse(request),
-		{ streaming = false } = {},
+		{ streaming = false, turnTools = tools } = {},
 	) => {
 		const invoke = vi.fn();
 		const stream = vi.fn();
@@ -145,7 +145,7 @@ describe('runAgent - chat memory across tool-calling rounds', () => {
 				itemIndex: 0,
 				input,
 				steps: buildSteps(hitl.processedResponse, 0),
-				tools,
+				tools: turnTools,
 				prompt: mock(),
 				options: { maxIterations: 10, returnIntermediateSteps: false, enableStreaming: streaming },
 				outputParser: undefined,
@@ -158,7 +158,7 @@ describe('runAgent - chat memory across tool-calling rounds', () => {
 				memory,
 				hitl.processedResponse,
 			);
-			if (!('actions' in result)) return { result, invoke };
+			if (!('actions' in result)) return { result, invoke, stream };
 			response = onRequest(result);
 		}
 		throw new Error('The agent did not finish the turn');
@@ -268,4 +268,36 @@ describe('runAgent - chat memory across tool-calling rounds', () => {
 			'ai:Deleted',
 		]);
 	});
+
+	it.each([false, true])(
+		'converts earlier tool-call history to plain text when no tools are available (streaming=%s)',
+		async (streaming) => {
+			await runTurn('First', [toolRound(['tool_a', 'call_a']), finalAnswer('First done')]);
+
+			const { invoke, stream } = await runTurn('Second', [finalAnswer('Second done')], undefined, {
+				streaming,
+				turnTools: [],
+			});
+
+			const sentHistory: BaseMessage[] = streaming
+				? stream.mock.calls[0][0].chat_history
+				: invoke.mock.calls[0][0].chat_history;
+			expect(sentHistory.map((m) => m.getType())).toEqual(['human', 'ai']);
+			expect((sentHistory[1] as AIMessage).tool_calls ?? []).toEqual([]);
+			expect(sentHistory[1].content).toBe(
+				'[Tool call: tool_a({})]\n[Tool result (tool_a): [{"result":"Tool A result"}]]\nFirst done',
+			);
+
+			// Memory keeps the structured history so a later turn with tools still gets tool calls.
+			const { invoke: thirdInvoke } = await runTurn('Third', [finalAnswer('Third done')]);
+			expect(describeMessages(thirdInvoke.mock.calls[0][0].chat_history)).toEqual([
+				'human:First',
+				'ai:call_a',
+				'tool:call_a',
+				'ai:First done',
+				'human:Second',
+				'ai:Second done',
+			]);
+		},
+	);
 });

@@ -20,6 +20,7 @@ import {
 	buildMessagesFromSteps,
 	cleanupOrphanedMessages,
 	removeEmptyTurns,
+	convertToolMessagesToText,
 } from '../memoryManagement';
 import type { ToolCallData } from '../types';
 
@@ -261,6 +262,224 @@ describe('memoryManagement', () => {
 
 			expect(result).toEqual(chatHistory);
 			expect(trimMessages).not.toHaveBeenCalled();
+		});
+
+		it('should convert tool-call messages to plain text when convertToolCallsToText is true', async () => {
+			const chatHistory = [
+				new HumanMessage('What is 2+2?'),
+				new AIMessage({
+					content: '',
+					tool_calls: [
+						{ id: 'call-1', name: 'Calculator', args: { input: '2+2' }, type: 'tool_call' },
+					],
+				}),
+				new ToolMessage({ content: '4', tool_call_id: 'call-1', name: 'Calculator' }),
+				new AIMessage('The answer is 4.'),
+			];
+			mockMemory.loadMemoryVariables.mockResolvedValue({ chat_history: chatHistory });
+
+			const result = await loadMemory(mockMemory, mockModel, undefined, {
+				convertToolCallsToText: true,
+			});
+
+			expect(result).toHaveLength(2);
+			expect(result?.[0]).toBe(chatHistory[0]);
+			expect(result?.[1]).toBeInstanceOf(AIMessage);
+			expect((result?.[1] as AIMessage).tool_calls).toEqual([]);
+			expect(result?.[1].content).toBe(
+				'[Tool call: Calculator({"input":"2+2"})]\n[Tool result (Calculator): 4]\nThe answer is 4.',
+			);
+			// Original messages in memory are not mutated.
+			expect((chatHistory[1] as AIMessage).tool_calls).toHaveLength(1);
+		});
+
+		it('should clean up orphaned tool messages before converting to text', async () => {
+			const chatHistory = [
+				new ToolMessage({ content: 'Orphan', tool_call_id: 'orphan-1', name: 'Calculator' }),
+				new HumanMessage('What is 2+2?'),
+				new AIMessage({
+					content: '',
+					tool_calls: [
+						{ id: 'call-1', name: 'Calculator', args: { input: '2+2' }, type: 'tool_call' },
+					],
+				}),
+				new ToolMessage({ content: '4', tool_call_id: 'call-1', name: 'Calculator' }),
+				new AIMessage('4'),
+			];
+			mockMemory.loadMemoryVariables.mockResolvedValue({ chat_history: chatHistory });
+
+			const result = await loadMemory(mockMemory, mockModel, undefined, {
+				convertToolCallsToText: true,
+			});
+
+			expect(result?.map((m) => m.getType())).toEqual(['human', 'ai']);
+			expect(result?.[1].content).toBe(
+				'[Tool call: Calculator({"input":"2+2"})]\n[Tool result (Calculator): 4]\n4',
+			);
+		});
+	});
+
+	describe('convertToolMessagesToText', () => {
+		it('should return the original array when no tool messages exist', () => {
+			const chatHistory = [new HumanMessage('Hi'), new AIMessage('Hello!')];
+
+			expect(convertToolMessagesToText(chatHistory)).toBe(chatHistory);
+		});
+
+		it('should fold parallel and multi-round tool calls with leading text into one plain-text AI message', () => {
+			const chatHistory = [
+				new HumanMessage('Check weather and math'),
+				new AIMessage({
+					content: 'Checking both.',
+					tool_calls: [
+						{ id: 'c1', name: 'Weather', args: { city: 'Berlin' }, type: 'tool_call' },
+						{ id: 'c2', name: 'Calculator', args: { input: '2+2' }, type: 'tool_call' },
+					],
+					additional_kwargs: {
+						tool_calls: [
+							{ id: 'c1', type: 'function', function: { name: 'Weather', arguments: '{}' } },
+						],
+					},
+				}),
+				new ToolMessage({ content: 'Sunny', tool_call_id: 'c1', name: 'Weather' }),
+				new ToolMessage({ content: '4', tool_call_id: 'c2', name: 'Calculator' }),
+				new AIMessage({
+					content: '',
+					tool_calls: [{ id: 'c3', name: 'Formatter', args: { value: 4 }, type: 'tool_call' }],
+				}),
+				new ToolMessage({ content: 'four', tool_call_id: 'c3', name: 'Formatter' }),
+				new AIMessage('Sunny in Berlin, and four.'),
+				new HumanMessage('Thanks'),
+				new AIMessage('Welcome!'),
+			];
+
+			const result = convertToolMessagesToText(chatHistory);
+
+			expect(result.map((m) => m.getType())).toEqual(['human', 'ai', 'human', 'ai']);
+			expect((result[1] as AIMessage).tool_calls).toEqual([]);
+			expect((result[1] as AIMessage).additional_kwargs).toEqual({});
+			expect(result[1].content).toBe(
+				[
+					'Checking both.',
+					'[Tool call: Weather({"city":"Berlin"})]',
+					'[Tool call: Calculator({"input":"2+2"})]',
+					'[Tool result (Weather): Sunny]',
+					'[Tool result (Calculator): 4]',
+					'[Tool call: Formatter({"value":4})]',
+					'[Tool result (Formatter): four]',
+					'Sunny in Berlin, and four.',
+				].join('\n'),
+			);
+			expect(result[2]).toBe(chatHistory[7]);
+			expect(result[3]).toBe(chatHistory[8]);
+		});
+
+		it('should convert Anthropic thinking and tool_use content blocks into plain text', () => {
+			const chatHistory = [
+				new HumanMessage('Calculate 5*5'),
+				new AIMessage({
+					content: [
+						{ type: 'thinking', thinking: 'Need calculator', signature: 'sig-1' },
+						{ type: 'text', text: 'Let me check.' },
+						{ type: 'tool_use', id: 'call_1', name: 'Calculator', input: { input: '5*5' } },
+					],
+				}),
+				new ToolMessage({
+					content: [{ type: 'text', text: '25' }],
+					tool_call_id: 'call_1',
+					name: 'Calculator',
+				}),
+				new AIMessage('It is 25.'),
+			];
+
+			const result = convertToolMessagesToText(chatHistory);
+
+			expect(result.map((m) => m.getType())).toEqual(['human', 'ai']);
+			expect((result[1] as AIMessage).tool_calls).toEqual([]);
+			expect(result[1].content).toBe(
+				'Let me check.\n[Tool call: Calculator({"input":"5*5"})]\n[Tool result (Calculator): 25]\nIt is 25.',
+			);
+		});
+
+		it('should convert legacy additional_kwargs tool_calls and function_call messages', () => {
+			const chatHistory = [
+				new HumanMessage('Run legacy tools'),
+				new AIMessage({
+					content: '',
+					additional_kwargs: {
+						tool_calls: [
+							{
+								id: 'c1',
+								type: 'function',
+								function: { name: 'LegacyTool', arguments: '{"a":1}' },
+							},
+						],
+					},
+				}),
+				new ToolMessage({ content: [{ type: 'json', value: 1 }], tool_call_id: 'c1' }),
+				new AIMessage({
+					content: '',
+					additional_kwargs: {
+						function_call: { name: 'LegacyFn', arguments: '{"b":2}' },
+					},
+				}),
+				new ToolMessage({ content: 'ok', tool_call_id: 'c2', name: 'LegacyFn' }),
+			];
+
+			const result = convertToolMessagesToText(chatHistory);
+
+			expect(result.map((m) => m.getType())).toEqual(['human', 'ai']);
+			expect((result[1] as AIMessage).additional_kwargs).toEqual({});
+			expect(result[1].content).toBe(
+				[
+					'[Tool call: LegacyTool({"a":1})]',
+					'[Tool result: [{"type":"json","value":1}]]',
+					'[Tool call: LegacyFn({"b":2})]',
+					'[Tool result (LegacyFn): ok]',
+				].join('\n'),
+			);
+		});
+
+		it('should convert Bedrock toolUse and raw HumanMessage tool_result blocks', () => {
+			const chatHistory = [
+				new HumanMessage('Lookup'),
+				new AIMessage({
+					content: [
+						{ toolUse: { toolUseId: 'c1', name: 'Lookup', input: { id: 7 } } },
+					] as unknown as AIMessage['content'],
+				}),
+				new HumanMessage({
+					content: [{ type: 'tool_result', tool_use_id: 'c1', content: 'found' }],
+				}),
+				new AIMessage('Found it.'),
+			];
+
+			const result = convertToolMessagesToText(chatHistory);
+
+			expect(result.map((m) => m.getType())).toEqual(['human', 'ai']);
+			expect(result[1].content).toBe(
+				'[Tool call: Lookup({"id":7})]\n[Tool result: found]\nFound it.',
+			);
+		});
+
+		it('should merge into a preceding plain AI message to avoid consecutive assistant messages', () => {
+			const chatHistory = [
+				new HumanMessage('Help'),
+				new AIMessage('Starting now.'),
+				new AIMessage({
+					content: '',
+					tool_calls: [{ id: 'c1', name: 'Helper', args: {}, type: 'tool_call' }],
+				}),
+				new ToolMessage({ content: 'done', tool_call_id: 'c1', name: 'Helper' }),
+				new AIMessage('All finished.'),
+			];
+
+			const result = convertToolMessagesToText(chatHistory);
+
+			expect(result.map((m) => m.getType())).toEqual(['human', 'ai']);
+			expect(result[1].content).toBe(
+				'Starting now.\n[Tool call: Helper({})]\n[Tool result (Helper): done]\nAll finished.',
+			);
 		});
 	});
 

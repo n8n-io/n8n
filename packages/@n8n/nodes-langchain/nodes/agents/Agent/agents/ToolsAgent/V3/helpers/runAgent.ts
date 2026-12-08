@@ -104,6 +104,8 @@ export async function runAgent(
 
 	// Check if streaming is actually available
 	const isStreamingAvailable = 'isStreaming' in ctx ? ctx.isStreaming?.() : undefined;
+	// Providers like Anthropic and Bedrock reject tool-call history when no tools are defined.
+	const memoryOptions = { convertToolCallsToText: tools.length === 0 };
 
 	if (
 		'isStreaming' in ctx &&
@@ -111,7 +113,7 @@ export async function runAgent(
 		isStreamingAvailable &&
 		ctx.getNode().typeVersion >= 2.1
 	) {
-		const chatHistory = await loadMemory(memory, model, options.maxTokensFromMemory);
+		const chatHistory = await loadMemory(memory, model, options.maxTokensFromMemory, memoryOptions);
 		if (memory && memoryHits) {
 			memoryHits.loads++;
 		}
@@ -152,7 +154,7 @@ export async function runAgent(
 		return result;
 	} else {
 		// Handle regular execution
-		const chatHistory = await loadMemory(memory, model, options.maxTokensFromMemory);
+		const chatHistory = await loadMemory(memory, model, options.maxTokensFromMemory, memoryOptions);
 		if (memory && memoryHits) {
 			memoryHits.loads++;
 		}

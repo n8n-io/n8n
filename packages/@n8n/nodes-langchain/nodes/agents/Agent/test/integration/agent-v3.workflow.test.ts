@@ -296,6 +296,162 @@ describe('Agent V3 Integration', () => {
 				},
 			);
 		});
+
+		describe('Chat memory with earlier tool calls when all tools become unavailable', () => {
+			const workflowData = testHarness.readWorkflowJSON('workflows/agent-v3-memory.json');
+			const sessionKey = `tool-availability-memory-v${version}`;
+			const firstAgent = workflowData.nodes.find(({ name }) => name === 'AI Agent')!;
+			firstAgent.typeVersion = version;
+			firstAgent.parameters.text = 'What is 5*5?';
+			firstAgent.parameters.toolAvailability = {
+				rules: [{ sourceNodeId: 'calculator-id', available: true }],
+			};
+			const firstMemory = workflowData.nodes.find(({ name }) => name === 'Simple Memory')!;
+			firstMemory.parameters.sessionKey = sessionKey;
+			const firstModel = workflowData.nodes.find(({ name }) => name === 'OpenAI Chat Model')!;
+			const calculator = testHarness
+				.readWorkflowJSON('workflows/agent-v3-with-tool.json')
+				.nodes.find(({ id }) => id === 'calculator-id')!;
+			workflowData.nodes.push(
+				calculator,
+				{
+					...firstAgent,
+					id: 'agent-turn-2-id',
+					name: 'AI Agent Turn 2',
+					position: [640, 0],
+					parameters: {
+						promptType: 'define',
+						text: 'Thanks, summarize without tools',
+						toolAvailability: {
+							rules: [{ sourceNodeId: 'calculator-turn-2-id', available: false }],
+						},
+					},
+				},
+				{
+					...firstModel,
+					id: 'model-turn-2-id',
+					name: 'OpenAI Chat Model Turn 2',
+					position: [640, 200],
+				},
+				{
+					...firstMemory,
+					id: 'memory-turn-2-id',
+					name: 'Simple Memory Turn 2',
+					position: [820, 200],
+				},
+				{
+					...calculator,
+					id: 'calculator-turn-2-id',
+					name: 'Calculator Turn 2',
+					position: [1000, 200],
+				},
+			);
+			workflowData.connections[calculator.name] = {
+				ai_tool: [[{ node: firstAgent.name, type: NodeConnectionTypes.AiTool, index: 0 }]],
+			};
+			workflowData.connections[firstAgent.name] = {
+				main: [[{ node: 'AI Agent Turn 2', type: NodeConnectionTypes.Main, index: 0 }]],
+			};
+			workflowData.connections['OpenAI Chat Model Turn 2'] = {
+				ai_languageModel: [
+					[{ node: 'AI Agent Turn 2', type: NodeConnectionTypes.AiLanguageModel, index: 0 }],
+				],
+			};
+			workflowData.connections['Simple Memory Turn 2'] = {
+				ai_memory: [[{ node: 'AI Agent Turn 2', type: NodeConnectionTypes.AiMemory, index: 0 }]],
+			};
+			workflowData.connections['Calculator Turn 2'] = {
+				ai_tool: [[{ node: 'AI Agent Turn 2', type: NodeConnectionTypes.AiTool, index: 0 }]],
+			};
+			const requests: Array<{
+				messages: Array<{ role: string; content?: unknown; tool_calls?: unknown[] }>;
+				tools?: Array<{ function: { name: string } }>;
+			}> = [];
+			beforeEach(() => {
+				requests.length = 0;
+			});
+			testHarness.setupTest(
+				{
+					description:
+						'converts prior tool-call memory to plain text when the next turn filters out all tools',
+					input: { workflowData },
+					output: {
+						nodeData: {
+							'AI Agent': [[{ json: { output: '5 times 5 equals 25.' } }]],
+							'AI Agent Turn 2': [[{ json: { output: 'The earlier result was 25.' } }]],
+						},
+					},
+					nock: {
+						baseUrl,
+						mocks: [
+							{
+								method: 'post',
+								path: '/v1/chat/completions',
+								statusCode: 200,
+								requestBody: (body: (typeof requests)[number]) => {
+									requests.push(body);
+									return true;
+								},
+								responseBody: toolCallResponse([
+									{
+										id: 'call_1',
+										name: 'Calculator',
+										arguments: JSON.stringify({ input: '5*5' }),
+									},
+								]),
+							},
+							{
+								method: 'post',
+								path: '/v1/chat/completions',
+								statusCode: 200,
+								requestBody: (body: (typeof requests)[number]) => {
+									requests.push(body);
+									return true;
+								},
+								responseBody: chatCompletionResponse('5 times 5 equals 25.'),
+							},
+							{
+								method: 'post',
+								path: '/v1/chat/completions',
+								statusCode: 200,
+								requestBody: (body: (typeof requests)[number]) => {
+									requests.push(body);
+									return true;
+								},
+								responseBody: chatCompletionResponse('The earlier result was 25.'),
+							},
+						],
+					},
+				},
+				{
+					credentials,
+					customAssertions: () => {
+						expect(requests).toHaveLength(3);
+						expect(requests[0].tools?.map(({ function: fn }) => fn.name)).toEqual(['Calculator']);
+						expect(requests[1].tools?.map(({ function: fn }) => fn.name)).toEqual(['Calculator']);
+						const secondTurnRequest = requests[2];
+						expect(secondTurnRequest.tools ?? []).toEqual([]);
+						const nonSystemMessages = secondTurnRequest.messages.filter(
+							({ role }) => role !== 'system',
+						);
+						expect(nonSystemMessages.map(({ role }) => role)).toEqual([
+							'user',
+							'assistant',
+							'user',
+						]);
+						expect(
+							secondTurnRequest.messages.some(
+								(m) =>
+									m.role === 'tool' || (Array.isArray(m.tool_calls) && m.tool_calls.length > 0),
+							),
+						).toBe(false);
+						expect(nonSystemMessages[1].content).toBe(
+							'[Tool call: Calculator({"input":"5*5"})]\n[Tool result (Calculator): [{"response":"25"}]]\n5 times 5 equals 25.',
+						);
+					},
+				},
+			);
+		});
 	});
 
 	describe('Basic Completion', () => {
