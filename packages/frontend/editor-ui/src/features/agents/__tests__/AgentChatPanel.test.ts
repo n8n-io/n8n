@@ -356,7 +356,7 @@ vi.mock('../components/AgentChatMessageList.vue', async () => {
 			name: 'AgentChatMessageList',
 			// Renders the message-actions slot once, as the real list does for a finished reply.
 			template:
-				'<div data-testid="message-list-stub" :data-extension-keys="extensionKeys"><slot name="message-actions" :message="{ id: \'reply-1\' }" execution-id="exec-1" /><slot name="status" /></div>',
+				'<div data-testid="message-list-stub" :data-extension-keys="extensionKeys"><slot name="message-actions" :message="{ id: \'reply-1\' }" execution-id="exec-1" /><slot name="reply-end" /><slot name="status" /></div>',
 			props: [
 				'messages',
 				'messagingState',
@@ -5671,7 +5671,7 @@ describe('AgentChatPanel', () => {
 			expect(checkLowBalanceAfterReplyMock).not.toHaveBeenCalled();
 		});
 
-		it('shows the card after the transcript and keeps it while the next reply streams', async () => {
+		it('shows the card at the end of the last reply and keeps it while the next reply streams', async () => {
 			messagesMock.value = [
 				{ id: 'assistant-1', role: 'assistant', content: 'Done', status: 'success' },
 			];

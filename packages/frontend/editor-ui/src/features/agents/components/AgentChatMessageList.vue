@@ -125,6 +125,11 @@ const emit = defineEmits<{
 const slots = defineSlots<{
 	/** Temporary status at the end of the transcript. */
 	status?: () => unknown;
+	/**
+	 * Content at the end of the last assistant reply, above its actions. The
+	 * hidden actions keep their space, so this sits closer to the reply than `status`.
+	 */
+	'reply-end'?: () => unknown;
 	/** Host actions for a finished agent reply, next to the default copy action. */
 	'message-actions'?: (props: { message: ChatMessage; executionId?: string }) => unknown;
 	/**
@@ -309,6 +314,16 @@ const visibleMessages = computed(() => {
 });
 
 const displayGroups = computed(() => buildAgentPlanDisplayGroups(visibleMessages.value));
+
+const lastAssistantGroupId = computed(
+	() =>
+		displayGroups.value.findLast(
+			(group) =>
+				group.kind === DISPLAY_GROUP_KIND.TOOL_RUN ||
+				(group.kind === DISPLAY_GROUP_KIND.MESSAGE &&
+					group.message.role === CHAT_MESSAGE_ROLE.ASSISTANT),
+		)?.id,
+);
 const taskSummaryGroupIds = computed(() =>
 	getTaskSummaryGroupIds(visibleMessages.value, displayGroups.value),
 );
@@ -854,6 +869,7 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						:reason="notice.reason"
 					/>
 					<AgentChatHostEvents :items="getGroupHostEventItems(group.id).end" />
+					<slot v-if="group.id === lastAssistantGroupId" name="reply-end" />
 					<template #actions v-if="shouldShowAssistantFooter(group.id)">
 						<div :class="$style.messageFooter" :data-open="openMemoryFooterGroupId === group.id">
 							<AgentChatMemoryUsed
@@ -1076,6 +1092,7 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						:reason="notice.reason"
 					/>
 					<AgentChatHostEvents :items="getGroupHostEventItems(group.id).end" />
+					<slot v-if="group.id === lastAssistantGroupId" name="reply-end" />
 					<template #after-actions>
 						<N8nCallout
 							v-if="group.id === changeRequestGroupId"

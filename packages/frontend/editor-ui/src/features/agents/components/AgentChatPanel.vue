@@ -2495,10 +2495,7 @@ onBeforeUnmount(() => {
 					<slot name="user-message-references" v-bind="referenceProps" />
 				</template>
 				<!-- Host offers end the transcript, so they share its column and scroll with it. -->
-				<template
-					v-if="stopNotice || lowBalanceNudge.nudge.value || $slots['inline-offers']"
-					#status
-				>
+				<template v-if="stopNotice || $slots['inline-offers']" #status>
 					<AgentChatTaskStopNotice
 						v-if="stopNotice"
 						:status="stopNotice"
@@ -2508,14 +2505,15 @@ onBeforeUnmount(() => {
 						"
 						@retry="stopTasks"
 					/>
+					<slot name="inline-offers" />
+				</template>
+				<template v-if="lowBalanceNudge.nudge.value" #reply-end>
 					<LowBalanceChatCard
-						v-if="lowBalanceNudge.nudge.value"
 						:nudge="lowBalanceNudge.nudge.value"
 						subject="agent"
 						:source="lowBalancePlacement"
 						@dismiss="lowBalanceNudge.dismiss"
 					/>
-					<slot name="inline-offers" />
 				</template>
 			</AgentChatMessageList>
 			<template #input>
