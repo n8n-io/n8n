@@ -3057,6 +3057,7 @@ describe('POST /workflows', () => {
 			{ key: 'isArchived', value: false },
 			{ key: 'versionId', value: 'a-version-id' },
 			{ key: 'triggerCount', value: 0 },
+			{ key: 'ownerUserId', value: null },
 			{ key: 'meta', value: {} },
 			{ key: 'tags', value: [] },
 			{ key: 'activeVersion', value: null },

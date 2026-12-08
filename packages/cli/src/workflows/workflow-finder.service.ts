@@ -35,6 +35,7 @@ export type FindWorkflowsForUserOptions = {
 		tagNames?: string[];
 		folderId?: string;
 		projectId?: string;
+		ownerUserId?: string | null;
 	};
 	offset?: number;
 	limit?: number;
@@ -458,7 +459,7 @@ export class WorkflowFinderService {
 			includeActiveVersion = false,
 			includeParentFolder = false,
 		} = options;
-		const { name, active, isArchived, tagNames, folderId, projectId } = filters;
+		const { name, active, isArchived, tagNames, folderId, projectId, ownerUserId } = filters;
 
 		const [projectRoles, workflowRoles] = await Promise.all([
 			this.roleService.rolesWithScope('project', scopes),
@@ -486,6 +487,7 @@ export class WorkflowFinderService {
 			meta: true,
 			versionId: true,
 			triggerCount: true,
+			ownerUserId: true,
 			// Shares and tags are passed as collections below, not selected here.
 			...(includeActiveVersion && { activeVersion: true }),
 			...(includePinnedData && { pinData: true }),
@@ -505,6 +507,7 @@ export class WorkflowFinderService {
 					...(isArchived !== undefined && { isArchived }),
 					...(tagNames?.length && { tags: tagNames }),
 					...(projectId && { projectId }),
+					...(ownerUserId !== undefined && { ownerUserId }),
 					...(parentFolderIds && { parentFolderIds }),
 				},
 				select,

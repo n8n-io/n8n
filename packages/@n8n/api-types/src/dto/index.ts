@@ -1,3 +1,4 @@
+export { HIDDEN_FROM_SPEC } from './openapi-hidden';
 export { GetNodeTypesByIdentifierRequestDto } from './node-types/get-node-types-by-identifier.dto';
 
 export { CreateAppDto } from './app/create-app.dto';
@@ -365,6 +366,7 @@ export {
 	type CallableSubworkflowsResponse,
 } from './workflows/list-callable-subworkflows-query.dto';
 export {
+	WorkflowOwnerPublicDto,
 	WorkflowPublicDto,
 	CreatedWorkflowPublicDto,
 	RetrievedWorkflowPublicDto,

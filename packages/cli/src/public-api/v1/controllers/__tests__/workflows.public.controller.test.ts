@@ -35,6 +35,8 @@ describe('WorkflowsPublicController', () => {
 			mock(), // redactionEnforcementService
 			mock(), // workflowDependencyQueryService
 			mock(), // workflowExecutionService
+			mock(), // resourceOwnerService
+			mock(), // globalConfig
 		);
 	});
 

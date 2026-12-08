@@ -136,6 +136,8 @@ export interface RouteMetadata {
 	errorResponses?: ErrorResponse[];
 	/** OpenAPI deprecation; also emits an RFC 9745 `Deprecation` header at request time. */
 	deprecated?: DeprecationInfo;
+	/** OpenAPI: leave the route out of the generated spec. */
+	hiddenFromSpec?: boolean;
 	args: Arg[];
 	router?: Router;
 }
