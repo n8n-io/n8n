@@ -262,7 +262,10 @@ describe('N8nTabs', () => {
 		);
 		if (!tabItemObserver) throw new Error('No ResizeObserver watches the tab item');
 
-		tabItemObserver.onResize([{ target: tabItem } as ResizeObserverEntry], {} as ResizeObserver);
+		tabItemObserver.onResize(
+			[{ target: tabItem } as unknown as ResizeObserverEntry],
+			{} as ResizeObserver,
+		);
 
 		await waitFor(() => expect(tabList.lastElementChild).not.toBe(indicatorBeforeResize));
 	});
