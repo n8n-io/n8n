@@ -635,7 +635,10 @@ export class AgentExecutionService {
 				ctx,
 			);
 		});
-		if (finalized) void this.notifyAbandonedExecution(execution);
+		if (finalized) {
+			this.eventService.emit('agent-run-ended', { threadId: execution.threadId });
+			void this.notifyAbandonedExecution(execution);
+		}
 		return finalized;
 	}
 

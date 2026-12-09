@@ -281,6 +281,32 @@ describe('CloudBrowserSessionManager', () => {
 		expect(JSON.stringify(logger.warn.mock.calls)).not.toContain('signingKey');
 	});
 
+	it('releases the session when the tools cannot be created for it', async () => {
+		createBrowserTools.mockImplementation(() => {
+			throw new Error('wss://connect.test/sess-1?signingKey=secret');
+		});
+
+		await expect(manager.start(scope)).rejects.toThrow();
+
+		expect(provider.releaseSession).toHaveBeenCalledWith(scope, 'sess-1');
+		expect(await toolkitOf('thread-1')).toBeUndefined();
+		expect(JSON.stringify(logger.warn.mock.calls)).not.toContain('signingKey');
+	});
+
+	it('disconnects and releases the session when its connection cannot be read after it connected', async () => {
+		const { toolkit, connection } = fakeToolkit();
+		connection.getConnection = () => {
+			throw new Error('not connected');
+		};
+		createBrowserTools.mockReturnValue(toolkit);
+
+		await expect(manager.start(scope)).rejects.toThrow('not connected');
+
+		expect(connection.disconnect).toHaveBeenCalledTimes(1);
+		expect(provider.releaseSession).toHaveBeenCalledWith(scope, 'sess-1');
+		expect(await toolkitOf('thread-1')).toBeUndefined();
+	});
+
 	it('ends the session when the browser closes the connection', async () => {
 		const { toolkit, drop } = fakeToolkit();
 		createBrowserTools.mockReturnValue(toolkit);

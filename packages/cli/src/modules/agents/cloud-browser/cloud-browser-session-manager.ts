@@ -125,41 +125,44 @@ export class CloudBrowserSessionManager {
 		const provider = this.selectProvider();
 		const { session, connectUrl } = await provider.createSession(scope, options);
 
-		const { createBrowserTools } = await import('@n8n/mcp-browser');
-		const toolkit = createBrowserTools(
-			{ mode: 'remote' },
-			{
-				cdpEndpoint: connectUrl,
-				maxPageEventEntries: MAX_PAGE_EVENT_ENTRIES,
-				releaseConsoleHandles: true,
-				trackVisitedOrigins: true,
-			},
-		);
+		let toolkit: BrowserToolkit | undefined;
 		try {
+			const { createBrowserTools } = await import('@n8n/mcp-browser');
+			toolkit = createBrowserTools(
+				{ mode: 'remote' },
+				{
+					cdpEndpoint: connectUrl,
+					maxPageEventEntries: MAX_PAGE_EVENT_ENTRIES,
+					releaseConsoleHandles: true,
+					trackVisitedOrigins: true,
+				},
+			);
 			await toolkit.connection.connect();
+			const connected: ConnectedSession = { session, scope, provider, toolkit, pendingCalls: 0 };
+			const { adapter } = toolkit.connection.getConnection();
+			// The connection uses this hook to clear its own state, so ours runs after it.
+			const onDisconnect = adapter.onDisconnect;
+			adapter.onDisconnect = (reason, details) => {
+				onDisconnect?.(reason, details);
+				void this.onConnectionLost(connected);
+			};
+
+			this.logger.info('Cloud browser session started', {
+				threadId: scope.threadId,
+				sessionId: session.id,
+			});
+			return connected;
 		} catch (error) {
+			// The session exists at the provider, so it is released also when no tool could use it.
 			this.logger.warn('Failed to connect to a cloud browser session', {
 				threadId: scope.threadId,
 				sessionId: session.id,
 				...safeErrorDetails(error),
 			});
+			await toolkit?.connection.disconnect().catch(() => {});
 			await this.releaseWithProvider(provider, scope, session.id);
 			throw error;
 		}
-
-		this.logger.info('Cloud browser session started', {
-			threadId: scope.threadId,
-			sessionId: session.id,
-		});
-		const connected: ConnectedSession = { session, scope, provider, toolkit, pendingCalls: 0 };
-		const { adapter } = toolkit.connection.getConnection();
-		// The connection uses this hook to clear its own state, so ours runs after it.
-		const onDisconnect = adapter.onDisconnect;
-		adapter.onDisconnect = (reason, details) => {
-			onDisconnect?.(reason, details);
-			void this.onConnectionLost(connected);
-		};
-		return connected;
 	}
 
 	/**

@@ -191,7 +191,7 @@ describe('AgentRuntimeReconstructionService — cloud browser', () => {
 		availability.isAvailable.mockClear();
 		availability.isAvailable.mockResolvedValue(false);
 
-		const output = await startTool?.handler?.(
+		const call = startTool?.handler?.(
 			{ url: 'https://example.com' },
 			{
 				persistence: { threadId: 'thread-1', resourceId: 'resource-1' },
@@ -199,12 +199,12 @@ describe('AgentRuntimeReconstructionService — cloud browser', () => {
 			},
 		);
 
+		await expect(call).rejects.toThrow('The cloud browser is no longer available');
 		expect(availability.isAvailable).toHaveBeenCalledWith({
 			rootAgentId: 'assistant',
 			agentId: 'browser-agent',
 		});
 		expect(Container.get(CloudBrowserSessionManager).start).not.toHaveBeenCalled();
-		expect(output).toMatchObject({ isError: true });
 	});
 
 	it('takes the agent itself as the root of a run that no agent delegated', async () => {

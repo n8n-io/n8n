@@ -245,6 +245,26 @@ describe('AgentExecutionService', () => {
 		expect(eventService.emit).toHaveBeenCalledWith('agent-run-ended', { threadId: 'thread-1' });
 	});
 
+	it.each([
+		['the sweep interrupted', true, [['agent-run-ended', { threadId: 'thread-1' }]]],
+		['another process settled first', false, []],
+	])('tells if a run that no process runs ended, when %s', async (_, finalized, events) => {
+		agentExecutionRepository.updateIfRunning.mockResolvedValue(finalized);
+
+		await service.finalizeInterruptedExecution(
+			{
+				id: 'execution-1',
+				threadId: 'thread-1',
+				startedAt: new Date(0),
+				updatedAt: new Date(0),
+				timeline: null,
+			},
+			new Date(),
+		);
+
+		expect(eventService.emit.mock.calls).toEqual(events);
+	});
+
 	it('broadcasts public usage fields without changing saved totals', () => {
 		const context = {
 			projectId: 'project-1',

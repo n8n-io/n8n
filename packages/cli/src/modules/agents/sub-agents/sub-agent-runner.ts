@@ -351,8 +351,8 @@ export class SubAgentRunner {
 		const { runtimeSource, agentServiceAccountId, resolvedConfig, model } = systemAgent
 			? await this.resolveInstanceSubAgent(systemAgent, operation, context)
 			: await this.resolveProjectSubAgent(operation, context);
-		// Background jobs have no ctx. A system agent's sub-agent gets one with the user, which its tools need.
-		const ctx = context.ctx ?? (systemAgent ? createRunOperationContext(context.user) : undefined);
+		// A system agent's sub-agent always runs for its user, which its tools need.
+		const ctx = systemAgent ? createRunOperationContext(context.user, context.ctx) : context.ctx;
 
 		// A delegated run uses the same fresh id for SDK memory and its session
 		// record. A background dispatcher supplies the id itself so the job row

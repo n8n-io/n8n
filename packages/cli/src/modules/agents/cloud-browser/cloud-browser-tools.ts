@@ -152,40 +152,41 @@ export async function createCloudBrowserTools({
 		});
 	};
 
+	const startSession = async (
+		{ url, proxyCountry }: z.infer<typeof startSessionInputSchema>,
+		ctx: BrowserToolRunContext,
+	) => {
+		if (!isWebsiteUrl(url)) return errorResult(NO_HOST_MESSAGE);
+
+		const threadId = ctx.persistence?.threadId;
+		const userId = getRunOperationContext(ctx.hostContext).requester?.id;
+		if (!threadId || !userId) return errorResult(NOT_AVAILABLE_MESSAGE);
+		if (!(await isAvailable())) return errorResult(TURNED_OFF_MESSAGE);
+		// A cancelled run has released its session. Do not open one that nothing releases.
+		if (ctx.abortSignal?.aborted) return errorResult(RUN_CANCELLED_MESSAGE);
+
+		let session: CloudBrowserSession;
+		try {
+			session = await sessions.start({ userId, agentId, threadId, attribution }, { proxyCountry });
+		} catch (error) {
+			// Any other message can contain the connect URL of the session, which holds a signing key.
+			return errorResult(
+				error instanceof UserError
+					? `Could not open a browser session: ${error.message}`
+					: 'Could not open a browser session.',
+			);
+		}
+		return withBrowserLocation(await runOnSession(threadId, 'browser_navigate', { url }), session);
+	};
+
 	const startSessionTool = new Tool(CLOUD_BROWSER_START_SESSION_TOOL_NAME)
 		.description(START_SESSION_DESCRIPTION)
 		.systemInstruction(SYSTEM_INSTRUCTION)
 		.input(startSessionInputSchema)
 		.untrustedOutput()
-		.handler(async ({ url, proxyCountry }, ctx: BrowserToolRunContext) => {
-			if (!isWebsiteUrl(url)) return errorResult(NO_HOST_MESSAGE);
-
-			const threadId = ctx.persistence?.threadId;
-			const userId = getRunOperationContext(ctx.hostContext).requester?.id;
-			if (!threadId || !userId) return errorResult(NOT_AVAILABLE_MESSAGE);
-			if (!(await isAvailable())) return errorResult(TURNED_OFF_MESSAGE);
-			// A cancelled run has released its session. Do not open one that nothing releases.
-			if (ctx.abortSignal?.aborted) return errorResult(RUN_CANCELLED_MESSAGE);
-
-			let session: CloudBrowserSession;
-			try {
-				session = await sessions.start(
-					{ userId, agentId, threadId, attribution },
-					{ proxyCountry },
-				);
-			} catch (error) {
-				// Any other message can contain the connect URL of the session, which holds a signing key.
-				return errorResult(
-					error instanceof UserError
-						? `Could not open a browser session: ${error.message}`
-						: 'Could not open a browser session.',
-				);
-			}
-			return withBrowserLocation(
-				await runOnSession(threadId, 'browser_navigate', { url }),
-				session,
-			);
-		})
+		.handler(async (input, ctx: BrowserToolRunContext) =>
+			throwIfFailed(await startSession(input, ctx)),
+		)
 		.toModelOutput(toModelOutput)
 		.build();
 
@@ -194,9 +195,8 @@ export async function createCloudBrowserTools({
 			.description(definition.description)
 			.input(definition.inputSchema)
 			.untrustedOutput()
-			.handler(
-				async (args: unknown, ctx: BrowserToolRunContext) =>
-					await runOnSession(ctx.persistence?.threadId, definition.name, args),
+			.handler(async (args: unknown, ctx: BrowserToolRunContext) =>
+				throwIfFailed(await runOnSession(ctx.persistence?.threadId, definition.name, args)),
 			)
 			.toModelOutput(toModelOutput)
 			.build(),
@@ -236,10 +236,22 @@ function errorResult(message: string): CallToolResult {
 	return { content: [{ type: 'text', text: message }], isError: true };
 }
 
+/**
+ * Throws a failed result, so the run records the call as failed. The model gets the error
+ * with the same text that it gets for a result.
+ */
+function throwIfFailed(result: CallToolResult): CallToolResult {
+	if (result.isError) throw new Error(modelTextOf(result));
+	return result;
+}
+
 /** The model reads the structured content when there is one. It is the compact form of the result. */
-function toModelOutput(result: CallToolResult) {
-	const text = result.structuredContent
+function modelTextOf(result: CallToolResult): string {
+	return result.structuredContent
 		? JSON.stringify(result.structuredContent)
 		: result.content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('\n');
-	return { type: 'content', value: [{ type: 'text', text }] };
+}
+
+function toModelOutput(result: CallToolResult) {
+	return { type: 'content', value: [{ type: 'text', text: modelTextOf(result) }] };
 }

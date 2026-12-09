@@ -947,6 +947,18 @@ describe('SubAgentRunner', () => {
 			expect(childAgent.stream.mock.calls[0][1]?.hostContext).toEqual({ requester });
 		});
 
+		it('runs the sub-agent for its user when the ctx of the caller has no user', async () => {
+			registerSystemAgent();
+
+			await runner.run(spawnRequest, { ...context(), ctx: {} });
+
+			const requester = expect.objectContaining({ id: 'user-1' });
+			expect(reconstructionService.reconstructFromResolvedSource).toHaveBeenCalledWith(
+				expect.objectContaining({ ctx: { requester } }),
+			);
+			expect(childAgent.stream.mock.calls[0][1]?.hostContext).toEqual({ requester });
+		});
+
 		it('sends no usage telemetry of project agents for the run', async () => {
 			registerSystemAgent();
 
