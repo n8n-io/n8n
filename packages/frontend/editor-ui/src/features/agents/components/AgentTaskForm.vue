@@ -49,8 +49,16 @@ const props = withDefaults(
 		/** The saved enabled state of the task. A new task is enabled. */
 		enabled?: boolean;
 		ensureAgentPersisted?: () => Promise<void>;
+		/** Shows an inline name input when the host modal does not provide an editable title. */
+		showNameInput?: boolean;
 	}>(),
-	{ task: null, isPublished: false, enabled: true, ensureAgentPersisted: undefined },
+	{
+		task: null,
+		isPublished: false,
+		enabled: true,
+		ensureAgentPersisted: undefined,
+		showNameInput: false,
+	},
 );
 
 const i18n = useI18n();
@@ -418,6 +426,22 @@ defineExpose({ save, remove, previewObjective, saving, deleting, visibleNameErro
 
 <template>
 	<div :class="$style.content">
+		<div v-if="showNameInput" :class="$style.field">
+			<N8nText size="small" bold>
+				{{ i18n.baseText('generic.name') }}
+				<N8nText color="primary" bold size="small">*</N8nText>
+			</N8nText>
+			<N8nInput
+				v-model="name"
+				:maxlength="AGENT_TASK_NAME_MAX_LENGTH"
+				:placeholder="i18n.baseText('agents.builder.tasks.name.placeholder')"
+				data-testid="agent-task-name-input"
+			/>
+			<N8nText v-if="visibleNameError" :class="$style.error" size="small">
+				{{ visibleNameError }}
+			</N8nText>
+		</div>
+
 		<div :class="$style.field">
 			<N8nText size="small" bold>
 				{{ i18n.baseText('agents.builder.tasks.objective.label') }}

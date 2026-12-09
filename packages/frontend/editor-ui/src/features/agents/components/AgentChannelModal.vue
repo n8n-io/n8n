@@ -7,7 +7,7 @@ import type {
 } from '@n8n/api-types';
 import { AGENT_TASK_NAME_MAX_LENGTH, N8N_CHAT_INTEGRATION_TYPE } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
-import { N8nButton, N8nIcon, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nIcon, N8nTabs, N8nText } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { computed, onUnmounted, ref, watch } from 'vue';
 
@@ -56,6 +56,8 @@ interface Props {
 	saveDescription?: (description: string) => Promise<void>;
 	/** Shows the schedule row and the schedule views. */
 	showSchedule?: boolean;
+	/** Shows Channels and Schedules as tabs at the top of the list view. */
+	triggerTabs?: boolean;
 	/** The task that the schedule edit view shows. */
 	task?: AgentTaskDto | null;
 	/** The saved enabled state of `task`. */
@@ -71,6 +73,7 @@ const props = withDefaults(defineProps<Props>(), {
 	simpleSetup: false,
 	ensureAgentPersisted: undefined,
 	showSchedule: false,
+	triggerTabs: false,
 	task: null,
 	taskEnabled: true,
 	isRunnable: false,
@@ -148,6 +151,15 @@ const isN8nChatSelected = computed(() => selectedChannelType.value === N8N_CHAT_
 const isScheduleSelected = computed(
 	() => props.showSchedule && selectedChannelType.value === AGENT_SCHEDULE_VIEW_TYPE,
 );
+const activeTriggerTab = ref<'channels' | 'schedules'>('channels');
+const triggerTabOptions = computed(() => [
+	{ value: 'channels' as const, label: i18n.baseText('agents.builder.channel.title') },
+	{ value: 'schedules' as const, label: i18n.baseText('agents.builder.tasks.title') },
+]);
+const isScheduleTabActive = computed(
+	() => props.triggerTabs && currentView.value === 'list' && activeTriggerTab.value === 'schedules',
+);
+const isScheduleFormVisible = computed(() => isScheduleSelected.value || isScheduleTabActive.value);
 
 const scheduleIntegration = computed<ChatIntegrationDescriptor>(() => ({
 	type: AGENT_SCHEDULE_VIEW_TYPE,
@@ -370,10 +382,11 @@ const setupCanFinish = computed(
 );
 const showFooterActions = computed(
 	() =>
-		selectedChannelType.value !== null &&
-		(isScheduleSelected.value ||
-			isEditMode.value ||
-			(isSetupMode.value && isN8nChatSelected.value)),
+		isScheduleTabActive.value ||
+		(selectedChannelType.value !== null &&
+			(isScheduleSelected.value ||
+				isEditMode.value ||
+				(isSetupMode.value && isN8nChatSelected.value))),
 );
 
 const currentChannelCredentialId = computed(() =>
@@ -392,7 +405,9 @@ const headerText = computed(() => {
 	}
 	return i18n.baseText('agents.builder.addTrigger.modal.title');
 });
-const currentStep = computed(() => (currentView.value === 'list' ? 'list' : 'configure'));
+const currentStep = computed(() =>
+	currentView.value === 'list' && !isScheduleTabActive.value ? 'list' : 'configure',
+);
 
 function isConnected(channelType: string): boolean {
 	return isIntegrationConnected(channelType);
@@ -707,6 +722,7 @@ watch(
 			viewSession.value += 1;
 			void loadChannelState();
 			openedFromList.value = props.view === 'list';
+			activeTriggerTab.value = 'channels';
 			saveAttempted.value = false;
 			connectReported.value = false;
 			currentView.value = props.view;
@@ -751,7 +767,17 @@ watch(
 		</template>
 
 		<div data-testid="agent-channel-modal" :class="$style.container">
-			<div v-show="currentView === 'list'" key="list" :class="$style.listView">
+			<N8nTabs
+				v-if="triggerTabs && currentView === 'list'"
+				v-model="activeTriggerTab"
+				:options="triggerTabOptions"
+				data-testid="agent-trigger-modal-tabs"
+			/>
+			<div
+				v-show="currentView === 'list' && !isScheduleTabActive"
+				key="list"
+				:class="$style.listView"
+			>
 				<ul :class="$style.channelList">
 					<AgentChannelCard
 						v-for="integration in channelList"
@@ -769,7 +795,7 @@ watch(
 						@edit="goToEdit"
 					/>
 					<AgentChannelCard
-						v-if="showSchedule"
+						v-if="showSchedule && !triggerTabs"
 						:integration="scheduleIntegration"
 						:description="i18n.baseText('agents.builder.tasks.description')"
 						:configured="false"
@@ -782,9 +808,9 @@ watch(
 				</ul>
 			</div>
 
-			<div v-if="isScheduleSelected" :class="$style.editView">
+			<div v-if="isScheduleFormVisible" :class="$style.editView">
 				<AgentTaskForm
-					:key="`${currentView}-${viewSession}-${scheduleTask?.id ?? 'new'}`"
+					:key="`${currentView}-${activeTriggerTab}-${viewSession}-${scheduleTask?.id ?? 'new'}`"
 					ref="taskFormRef"
 					v-model:name="taskName"
 					:project-id="projectId"
@@ -793,6 +819,7 @@ watch(
 					:is-published="isPublished"
 					:enabled="isEditMode ? taskEnabled : true"
 					:ensure-agent-persisted="ensureAgentPersisted"
+					:show-name-input="isScheduleTabActive"
 				/>
 			</div>
 
@@ -894,7 +921,7 @@ watch(
 				{{ removeChannelLabel }}
 			</N8nButton>
 		</template>
-		<template v-if="isScheduleSelected" #footerBeforeCancel>
+		<template v-if="isScheduleFormVisible" #footerBeforeCancel>
 			<AgentTestButton
 				:disabled-reason="previewDisabledReason"
 				:is-runnable="isRunnable"
@@ -906,11 +933,11 @@ watch(
 		</template>
 		<template v-if="showFooterActions" #footerActions>
 			<N8nButton
-				v-if="isScheduleSelected"
+				v-if="isScheduleFormVisible"
 				variant="solid"
 				size="medium"
 				:loading="taskFormRef?.saving"
-				:disabled="actionInFlight"
+				:disabled="disabled || actionInFlight"
 				data-testid="agent-task-save"
 				@click="saveTask"
 			>

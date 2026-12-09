@@ -326,6 +326,11 @@ function mountModal(
 						</div>
 					`,
 				},
+				AgentTaskForm: {
+					name: 'AgentTaskForm',
+					props: ['showNameInput'],
+					template: '<div data-testid="agent-task-form" :data-show-name="showNameInput" />',
+				},
 				AgentChannelCard: {
 					props: [
 						'integration',
@@ -1455,6 +1460,30 @@ describe('AgentChannelModal', () => {
 				deleteExternalResource: undefined,
 			});
 			expect(wrapper.emitted('update:open')).toEqual([[false]]);
+		});
+	});
+
+	describe('triggerTabs', () => {
+		it('renders Channels and Schedules tabs and switches to the schedule form', async () => {
+			const wrapper = mountModal('list', false, { triggerTabs: true });
+			await flushPromises();
+
+			expect(wrapper.get('[data-test-id="tab-channels"]').text()).toContain(
+				'agents.builder.channel.title',
+			);
+			expect(wrapper.get('[data-test-id="tab-schedules"]').text()).toContain(
+				'agents.builder.tasks.title',
+			);
+			expect(wrapper.find('[data-testid="agent-channel-schedule-row"]').exists()).toBe(false);
+			expect(wrapper.find('[data-testid="agent-task-save"]').exists()).toBe(false);
+
+			await wrapper
+				.get('[data-test-id="tab-schedules"] button')
+				.trigger('mousedown', { button: 0 });
+			await flushPromises();
+
+			expect(wrapper.find('[data-testid="agent-task-save"]').exists()).toBe(true);
+			expect(wrapper.findComponent({ name: 'AgentTaskForm' }).props('showNameInput')).toBe(true);
 		});
 	});
 });
