@@ -9,6 +9,7 @@ import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schem
 import { getWorkflowConsumerIds } from '@/modules/n8n-packages/spec/requirement-consumers';
 import type { PackageRequirementConsumer } from '@/modules/n8n-packages/spec/requirements.schema';
 
+import type { BranchPlacements } from './branch-index';
 import { isUnder, projectHolding } from './branch-placement';
 import { compare, consumersOf, variableKey, type ConsumerWorkflow } from './package-references';
 
@@ -25,7 +26,7 @@ export type PromoteDependencyFacts = {
 	manifest: PackageManifest;
 	promotedProjectIds: ReadonlySet<string>;
 	/** `null` when the branch holds no package, or when the Promote replaces the whole package. */
-	branchManifest: PackageManifest | null;
+	branchManifest: BranchPlacements | null;
 	existingCredentialIds: ReadonlySet<string>;
 	/** A credential without an entry has no owner project, as an instance credential. */
 	credentialOwners: ReadonlyMap<string, DependencyOwner>;

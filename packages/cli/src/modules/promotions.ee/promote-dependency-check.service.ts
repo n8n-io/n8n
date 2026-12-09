@@ -14,6 +14,7 @@ import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schem
 import { ProjectService } from '@/services/project.service.ee';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
+import type { BranchPlacements } from './branch-index';
 import {
 	checkPromoteDependencies,
 	type DependencyOwner,
@@ -45,7 +46,7 @@ export class PromoteDependencyCheckService {
 		manifest: PackageManifest;
 		projectIds: readonly string[];
 		/** `null` when the branch holds no package, or when the Promote replaces the whole package. */
-		branchManifest: PackageManifest | null;
+		branchManifest: BranchPlacements | null;
 	}): Promise<PromoteDependencyCheck> {
 		const { requirements } = manifest;
 		const credentialIds = (requirements?.credentials ?? []).map(({ id }) => id);

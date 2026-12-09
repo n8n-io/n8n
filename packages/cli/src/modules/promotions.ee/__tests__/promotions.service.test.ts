@@ -253,6 +253,8 @@ describe('PromotionsService', () => {
 		// The base commit a promote resets to holds no package by default.
 		gitService.prepareCheckoutForPromotion.mockResolvedValue({ commitSha: 'b'.repeat(40) });
 		gitService.findPathsAtCommit.mockResolvedValue(new Set());
+		// The base commit holds no package files by default, so its index is empty.
+		gitService.listFilesAtCommit.mockResolvedValue(new Map());
 		// The export of a Promote has no missing dependencies by default.
 		promotePreviewService.checkExport.mockResolvedValue({
 			missingDependencies: [],
@@ -705,6 +707,7 @@ describe('PromotionsService', () => {
 				expect(gitService.readTreeAtCommit).toHaveBeenCalledWith(
 					expect.objectContaining({ commitSha: 'a'.repeat(40), directory: 'n8n' }),
 				);
+				expect(gitService.readTreeAtCommit.mock.calls[0][0].projectId).toBeUndefined();
 				expect(n8nPackagesService.exportPackageToDirectory).not.toHaveBeenCalled();
 				expect(gitService.commitAndPush).not.toHaveBeenCalled();
 			});
@@ -2112,6 +2115,14 @@ describe('PromotionsService', () => {
 			});
 
 			it('writes nothing and returns the lists when the caller did not confirm them', async () => {
+				// The base commit holds the project under another directory than the checkout.
+				gitService.listFilesAtCommit.mockResolvedValue(
+					new Map([['n8n/projects/alpha-p1/project.json', 'blob']]),
+				);
+				gitService.readFilesAtCommit.mockResolvedValue(
+					new Map([['n8n/projects/alpha-p1/project.json', projectFile]]),
+				);
+
 				const result = await service.promoteProjectSelection('p1', actor, {
 					workflowIds: ['w1'],
 					commitMessage: 'm',
@@ -2123,13 +2134,20 @@ describe('PromotionsService', () => {
 					missingDependencies: [missingCredential],
 					dependencyWarnings: [brokenReference],
 				});
-				// The check reads the export of the selection and the manifest of the branch.
+				// The check reads the export of the selection and the base commit, not the checkout.
 				expect(promotePreviewService.checkExport).toHaveBeenCalledWith({
 					user: actor,
 					manifest: packageManifestSchema.parse(JSON.parse(exportedManifest)),
 					projectIds: ['p1'],
-					branchManifest: packageManifestSchema.parse(JSON.parse(branchManifest)),
+					branchManifest: {
+						projects: [{ id: 'p1', name: 'Alpha', target: 'projects/alpha-p1' }],
+						workflows: [],
+						credentials: [],
+					},
 				});
+				expect(gitService.listFilesAtCommit).toHaveBeenCalledWith(
+					expect.objectContaining({ commitSha: 'b'.repeat(40), directory: 'n8n' }),
+				);
 				expect(gitService.commitAndPush).not.toHaveBeenCalled();
 				expect(await readExported('manifest.json')).toBe(branchManifest);
 				await expect(stat(path.join(packageFolder, 'projects/alpha/workflows'))).rejects.toThrow();

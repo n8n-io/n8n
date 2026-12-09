@@ -275,6 +275,20 @@ describe('Promotion Git reads at a commit', () => {
 		await mkdir(path.join(repositoryFolder, 'n8n'), { recursive: true });
 		await writeFile(path.join(repositoryFolder, 'n8n', 'a.json'), '{}');
 		await writeFile(path.join(repositoryFolder, 'n8n', 'b.json'), '{}');
+		// Project beta holds a file over the size limit for one entry.
+		const alpha = path.join(repositoryFolder, 'n8n', 'projects', 'alpha-p1');
+		const betaWorkflow = path.join(
+			repositoryFolder,
+			'n8n',
+			'projects',
+			'beta-p2',
+			'workflows',
+			'big-w1',
+		);
+		await mkdir(alpha, { recursive: true });
+		await mkdir(betaWorkflow, { recursive: true });
+		await writeFile(path.join(alpha, 'project.json'), '{}');
+		await writeFile(path.join(betaWorkflow, 'workflow.json'), 'x'.repeat(2048));
 		git('add', '--all');
 		git(
 			'-c',
@@ -299,6 +313,38 @@ describe('Promotion Git reads at a commit', () => {
 		maxUncompressedBytes: 1024,
 		maxPathLength: 100,
 	};
+
+	const readTree = async (options: { limits: typeof limits; projectId?: string }) =>
+		await new PromotionsGitService(mockLogger()).readTreeAtCommit({
+			remoteUrl: pathToFileURL(repositoryFolder).href,
+			credentials: { authType: 'token', username: 'git-user', password: 'git-password' },
+			paths: {
+				rootFolder: tmpRoot,
+				repositoryFolder,
+				nextRepositoryFolder: path.join(tmpRoot, 'next'),
+				sshDir: path.join(tmpRoot, 'ssh'),
+				trashFolder: path.join(tmpRoot, 'trash'),
+			},
+			branchName: 'main',
+			environmentId: 'environment-1',
+			commitSha,
+			directory: 'n8n',
+			...options,
+		});
+
+	it('reads the slice of a project, and checks the limits only on the slice', async () => {
+		await expect(readTree({ limits })).rejects.toThrow(
+			'Package entry "projects/beta-p2/workflows/big-w1/workflow.json" exceeds the maximum allowed uncompressed size per entry',
+		);
+
+		const files = await readTree({ limits: { ...limits, maxEntries: 3 }, projectId: 'p1' });
+
+		expect([...files.keys()].sort()).toEqual([
+			'a.json',
+			'b.json',
+			'projects/alpha-p1/project.json',
+		]);
+	});
 
 	it.each([
 		{ limit: 'file count', lowered: { maxEntries: 1 }, error: 'Package contains too many entries' },
