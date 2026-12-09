@@ -100,6 +100,7 @@ packages/cli/src/events/maps/relay.event-map.ts
   s_2b4105044356ff::t_4591da217a4094 116
 packages/cli/src/events/__tests__/log-streaming-event-relay.test.ts
   s_2b4105044356ff::t_bd768b72462b72 1486-1520
+  s_2b4105044356ff::t_f9386bedc1de97 1485
 packages/cli/src/eventbus/event-message-classes/index.ts
   s_2b4105044356ff::t_adf417ba8f775c 156-157
 packages/cli/src/modules/oauth-server/__tests__/oauth-token-rate-limit.integration.test.ts
