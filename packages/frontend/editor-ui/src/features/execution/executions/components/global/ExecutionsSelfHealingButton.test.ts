@@ -57,6 +57,7 @@ const project = (overrides: Partial<Project>): Project => ({
 	updatedAt: '',
 	relations: [],
 	scopes: ['project:read', 'project:update'],
+	rolesManaged: false,
 	...overrides,
 });
 
