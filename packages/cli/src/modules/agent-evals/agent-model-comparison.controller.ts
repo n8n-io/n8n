@@ -12,7 +12,7 @@ import type { AuthenticatedRequest } from '@n8n/db';
 import { Body, Delete, Get, Post, Put, ProjectScope, RestController } from '@n8n/decorators';
 import type { Response } from 'express';
 
-import { AgentEvalsFlagGate } from './agent-evals-flag-gate';
+import { ModelComparisonFlagGate } from './model-comparison-flag-gate';
 import { GoldCaseService } from './gold-case/gold-case.service';
 import { ModelComparisonPlanner } from './model-comparison/comparison-planner.service';
 import { ModelComparisonService } from './model-comparison/model-comparison.service';
@@ -25,14 +25,14 @@ type ComparisonParam = AgentParam & { comparisonId: string };
 /**
  * REST surface for gold cases and model comparisons. Nested under the agent so `@ProjectScope`
  * rejects before the handler runs. It follows the rules of `AgentEvalsController`: every handler
- * checks the `101_agent_evals` flag, and the scopes are `agent:read` for reads, `agent:execute` for
+ * checks the `165_agents_model_comparison` flag, and the scopes are `agent:read` for reads, `agent:execute` for
  * starting a comparison, and `agent:update` for the other writes.
  */
 @RestController('/projects/:projectId/agents/v2')
 export class AgentModelComparisonController {
 	constructor(
 		private readonly goldCases: GoldCaseService,
-		private readonly flagGate: AgentEvalsFlagGate,
+		private readonly flagGate: ModelComparisonFlagGate,
 		private readonly comparisons: ModelComparisonService,
 		private readonly runner: ModelComparisonRunner,
 		private readonly planner: ModelComparisonPlanner,

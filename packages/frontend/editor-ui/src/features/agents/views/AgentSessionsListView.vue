@@ -13,7 +13,7 @@ import { useAgentSessionsStore } from '@/features/agents/agentSessions.store';
 import { useAgentGoldCasesStore } from '@/features/agents/agentGoldCases.store';
 import { useAgentPermissions } from '@/features/agents/composables/useAgentPermissions';
 import AgentGoldMedalIcon from '@/features/agents/components/AgentGoldMedalIcon.vue';
-import { useAgentEvalsFlag } from '@/features/ai/evaluation.ee/composables/useAgentEvalsFlag';
+import { useAgentsModelComparisonFlag } from '@/features/agents/composables/useAgentsModelComparisonFlag';
 import {
 	AGENT_MODEL_COMPARISON_LIST_VIEW,
 	AGENT_MODEL_COMPARISON_MODAL_KEY,
@@ -89,13 +89,13 @@ const agentId = computed(() => props.agentId ?? (route.params.agentId as string)
 const { canStop, stoppingSessionIds, stop: stopSession } = useAgentSessionStop(projectId, agentId);
 
 const goldCasesStore = useAgentGoldCasesStore();
-const isEvalsEnabled = useAgentEvalsFlag();
+const isComparisonFlagEnabled = useAgentsModelComparisonFlag();
 const { canUpdate, canExecute } = useAgentPermissions(projectId);
 const uiStore = useUIStore();
-// Starting a comparison needs the execute scope, and the same flag as the gold cases.
-const comparisonEnabled = computed(() => isEvalsEnabled.value && canExecute.value);
+// Starting a comparison needs the execute scope, and the model comparison flag.
+const comparisonEnabled = computed(() => isComparisonFlagEnabled.value && canExecute.value);
 // Marking a gold case writes eval data, so it needs the update scope as well as the flag.
-const goldCaseEnabled = computed(() => isEvalsEnabled.value && canUpdate.value);
+const goldCaseEnabled = computed(() => isComparisonFlagEnabled.value && canUpdate.value);
 
 watch(
 	[projectId, agentId, goldCaseEnabled],

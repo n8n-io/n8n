@@ -245,8 +245,8 @@ vi.mock('@n8n/composables/useClipboard', () => ({
 	useClipboard: () => ({ copy: clipboardCopy }),
 }));
 
-vi.mock('@/features/ai/evaluation.ee/composables/useAgentEvalsFlag', () => ({
-	useAgentEvalsFlag: () => goldCases.enabled,
+vi.mock('@/features/agents/composables/useAgentsModelComparisonFlag', () => ({
+	useAgentsModelComparisonFlag: () => goldCases.enabled,
 }));
 
 vi.mock('@/features/agents/agentGoldCases.store', () => ({

@@ -61,8 +61,8 @@ removes a gold case. The replayed sessions stay when a comparison is deleted.
 
 ## Routes
 
-All routes are under `/projects/:projectId/agents/v2/:agentId`. Every handler checks the `101_agent_evals`
-flag.
+All routes are under `/projects/:projectId/agents/v2/:agentId`. Every handler checks the
+`165_agents_model_comparison` flag. The flag is on by default in development.
 
 | Route | Scope |
 | --- | --- |

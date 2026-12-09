@@ -18,6 +18,7 @@ import {
 	AGENT_MODEL_COMPARISON_REPORT_VIEW,
 	PROJECT_AGENTS,
 } from '@/features/agents/constants';
+import { isAgentsModelComparisonFlagEnabledOnceEvaluated } from '@/features/agents/composables/useAgentsModelComparisonFlag';
 import { isAgentsN8nChatFlagEnabledOnceEvaluated } from '@/features/agents/composables/useAgentsN8nChatFlag';
 import { isAgentsN8nChatVariantCOnceEvaluated } from '@/features/agents/composables/useAgentsN8nChatVariantC';
 import { AGENTS_MODALS } from '@/features/agents/modals';
@@ -36,6 +37,12 @@ const AgentModelComparisonListView = async (): Promise<unknown> =>
 	await import('@/features/agents/views/AgentModelComparisonListView.vue');
 const AgentModelComparisonReportView = async (): Promise<unknown> =>
 	await import('@/features/agents/views/AgentModelComparisonReportView.vue');
+// A flag-off user who opens a comparison link lands on the agent instead.
+const modelComparisonRouteGuard = async (to: { params: Record<string, string | string[]> }) =>
+	(await isAgentsModelComparisonFlagEnabledOnceEvaluated())
+		? true
+		: { name: AGENT_BUILDER_VIEW, params: to.params };
+
 const AgentN8nChatView = async (): Promise<unknown> =>
 	await import('@/features/agents/n8nChatPage/AgentN8nChatView.vue');
 const N8nChatAgentLibraryView = async (): Promise<unknown> =>
@@ -126,11 +133,13 @@ export const AgentsModule = defineFrontendModule({
 					name: AGENT_MODEL_COMPARISON_LIST_VIEW,
 					path: 'comparisons',
 					component: AgentModelComparisonListView,
+					beforeEnter: modelComparisonRouteGuard,
 				},
 				{
 					name: AGENT_MODEL_COMPARISON_REPORT_VIEW,
 					path: 'comparisons/:comparisonId',
 					component: AgentModelComparisonReportView,
+					beforeEnter: modelComparisonRouteGuard,
 				},
 			],
 		},

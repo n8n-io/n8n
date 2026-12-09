@@ -51,8 +51,8 @@ const goldCaseState = ref<'gold' | 'rejected' | 'empty'>('empty');
 const goldCasesLoad = vi.fn().mockResolvedValue(undefined);
 const goldCasesSetState = vi.fn().mockResolvedValue(undefined);
 
-vi.mock('@/features/ai/evaluation.ee/composables/useAgentEvalsFlag', () => ({
-	useAgentEvalsFlag: () => evalsEnabled,
+vi.mock('@/features/agents/composables/useAgentsModelComparisonFlag', () => ({
+	useAgentsModelComparisonFlag: () => evalsEnabled,
 }));
 vi.mock('@/features/agents/agentGoldCases.store', () => ({
 	useAgentGoldCasesStore: () => ({

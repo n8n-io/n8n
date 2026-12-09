@@ -6,14 +6,16 @@ import { NotFoundError } from '@n8n/errors';
 import type { Response } from 'express';
 import { mock, type MockProxy } from 'vitest-mock-extended';
 
-import type { AgentEvalsFlagGate } from '../agent-evals-flag-gate';
+import type { ModelComparisonFlagGate } from '../model-comparison-flag-gate';
 import { AgentModelComparisonController } from '../agent-model-comparison.controller';
 import type { GoldCaseService } from '../gold-case/gold-case.service';
 import type { ModelComparisonPlanner } from '../model-comparison/comparison-planner.service';
 import type { ModelComparisonService } from '../model-comparison/model-comparison.service';
 import type { ModelComparisonRunner } from '../model-comparison/model-comparison-runner.service';
 
-vi.mock('../agent-evals-flag-gate', () => ({ AgentEvalsFlagGate: class AgentEvalsFlagGate {} }));
+vi.mock('../model-comparison-flag-gate', () => ({
+	ModelComparisonFlagGate: class ModelComparisonFlagGate {},
+}));
 vi.mock('../gold-case/gold-case.service', () => ({ GoldCaseService: class GoldCaseService {} }));
 vi.mock('../model-comparison/comparison-planner.service', () => ({
 	ModelComparisonPlanner: class ModelComparisonPlanner {},
@@ -28,7 +30,7 @@ vi.mock('../model-comparison/model-comparison-runner.service', () => ({
 describe('AgentModelComparisonController', () => {
 	const user = mock<User>({ id: 'user-1' });
 	let goldCases: MockProxy<GoldCaseService>;
-	let flagGate: MockProxy<AgentEvalsFlagGate>;
+	let flagGate: MockProxy<ModelComparisonFlagGate>;
 	let comparisons: MockProxy<ModelComparisonService>;
 	let runner: MockProxy<ModelComparisonRunner>;
 	let planner: MockProxy<ModelComparisonPlanner>;
@@ -44,7 +46,7 @@ describe('AgentModelComparisonController', () => {
 
 	beforeEach(() => {
 		goldCases = mock<GoldCaseService>();
-		flagGate = mock<AgentEvalsFlagGate>();
+		flagGate = mock<ModelComparisonFlagGate>();
 		flagGate.assertEnabled.mockResolvedValue(undefined);
 		comparisons = mock<ModelComparisonService>();
 		runner = mock<ModelComparisonRunner>();

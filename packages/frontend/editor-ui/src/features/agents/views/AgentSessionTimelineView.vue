@@ -9,7 +9,7 @@ import { MODAL_CONFIRM } from '@/app/constants';
 import { useAgentProjectBreadcrumb } from '@/features/agents/composables/useAgentProjectBreadcrumb';
 import { useAgentSessionsStore } from '@/features/agents/agentSessions.store';
 import { useAgentGoldCasesStore } from '@/features/agents/agentGoldCases.store';
-import { useAgentEvalsFlag } from '@/features/ai/evaluation.ee/composables/useAgentEvalsFlag';
+import { useAgentsModelComparisonFlag } from '@/features/agents/composables/useAgentsModelComparisonFlag';
 import {
 	AGENT_BUILDER_VIEW,
 	PROJECT_AGENTS,
@@ -293,11 +293,11 @@ function onStopSession() {
 }
 
 const goldCasesStore = useAgentGoldCasesStore();
-const isEvalsEnabled = useAgentEvalsFlag();
+const isComparisonFlagEnabled = useAgentsModelComparisonFlag();
 // Marking a gold case writes eval data, so it needs the update scope. A failed session cannot be one.
 const showGoldCase = computed(
 	() =>
-		isEvalsEnabled.value &&
+		isComparisonFlagEnabled.value &&
 		canUpdate.value &&
 		hasLoadedThread.value &&
 		executions.value.at(-1)?.status !== 'error',
@@ -307,7 +307,7 @@ const goldCaseState = computed(() =>
 );
 
 watch(
-	[projectId, agentId, () => isEvalsEnabled.value && canUpdate.value],
+	[projectId, agentId, () => isComparisonFlagEnabled.value && canUpdate.value],
 	async ([targetProjectId, targetAgentId, enabled]) => {
 		if (!enabled || !targetProjectId || !targetAgentId) return;
 		try {
