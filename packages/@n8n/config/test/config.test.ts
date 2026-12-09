@@ -1421,7 +1421,7 @@ describe('GlobalConfig', () => {
 			expect(globalConfig.taskRunners.mode).toEqual('internal');
 			expect(consoleWarnMock).toHaveBeenCalledWith(
 				expect.stringContaining(
-					"Invalid value for N8N_RUNNERS_MODE - Invalid enum value. Expected 'internal' | 'external', received 'non-existing-mode'. Falling back to default value.",
+					'Invalid value for N8N_RUNNERS_MODE - Invalid option: expected one of "internal"|"external". Falling back to default value.',
 				),
 			);
 
