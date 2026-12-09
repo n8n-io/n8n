@@ -1,10 +1,16 @@
 import type { Agent as RuntimeAgent } from '@n8n/agents';
 import { Logger } from '@n8n/backend-common';
 import { Time } from '@n8n/constants';
-import type { OperationContext, User } from '@n8n/db';
+import {
+	principalFromUser,
+	ServiceAccountRepository,
+	type OperationContext,
+	type User,
+} from '@n8n/db';
 import { OnPubSubEvent, type PubSubCommandMap } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { UserError } from '@n8n/errors';
+import type { Principal } from '@n8n/permissions';
 
 import { CredentialsService } from '@/credentials/credentials.service';
 import { TtlMap } from '@/utils/ttl-map';
@@ -88,6 +94,11 @@ export interface AgentRuntime extends ReconstructedAgentRuntime {
 	userToolAccessSnapshot?: UserToolAccessSnapshot;
 	/** Epoch ms of the last passing tool-access re-check (build counts as one). */
 	toolAccessCheckedAt: number;
+	/**
+	 * The agent's service account. Set only on a published runtime: a published
+	 * run acts as this account. Draft and preview runtimes keep the builder.
+	 */
+	agentAccount?: Principal;
 }
 
 interface RuntimeInitialization {
@@ -138,6 +149,7 @@ export class AgentRuntimeCacheService {
 		private readonly agentSandboxRuntimeService: AgentSandboxRuntimeService,
 		private readonly agentSkillRefs: AgentSkillRefsService,
 		private readonly goalBasedFlags: AgentGoalBasedFlagGate,
+		private readonly serviceAccountRepository: ServiceAccountRepository,
 	) {}
 
 	private computeRuntimeCacheKey(
@@ -352,6 +364,8 @@ export class AgentRuntimeCacheService {
 			`Agent ${agentId} not found`,
 		);
 
+		const agentAccount = await this.loadAgentAccount(agentEntity.identityId, usePublishedVersion);
+
 		const runSource = await resolveAgentRunSource(
 			agentEntity,
 			usePublishedVersion === true,
@@ -411,7 +425,18 @@ export class AgentRuntimeCacheService {
 			telemetryConfiguration: buildAgentConfigurationTelemetry(runSource),
 			...(userToolAccessSnapshot !== undefined ? { userToolAccessSnapshot } : {}),
 			toolAccessCheckedAt: Date.now(),
+			...(agentAccount !== undefined ? { agentAccount } : {}),
 		};
+	}
+
+	/** The principal of the agent's account, for a published runtime only. */
+	private async loadAgentAccount(
+		identityId: string,
+		usePublishedVersion: boolean | undefined,
+	): Promise<Principal | undefined> {
+		if (!usePublishedVersion) return undefined;
+		const account = await this.serviceAccountRepository.findWithRoleById(identityId);
+		return account ? principalFromUser(account) : undefined;
 	}
 
 	private async acquireCachedRuntime(
