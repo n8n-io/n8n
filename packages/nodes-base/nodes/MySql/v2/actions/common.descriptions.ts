@@ -2,6 +2,38 @@ import type { INodeProperties, INodePropertyOptions } from 'n8n-workflow';
 
 import { BATCH_MODE, SINGLE } from '../helpers/interfaces';
 
+// Update and Upsert take their columns and the column to match on here from version 2.7
+export const columnsResourceMapper = (mode: 'update' | 'upsert'): INodeProperties => ({
+	displayName: 'Columns',
+	name: 'columns',
+	type: 'resourceMapper',
+	noDataExpression: true,
+	default: {
+		mappingMode: 'defineBelow',
+		value: null,
+	},
+	required: true,
+	typeOptions: {
+		loadOptionsDependsOn: ['database.value', 'table.value', 'operation'],
+		resourceMapper: {
+			resourceMapperMethod: 'getMappingColumns',
+			mode,
+			fieldWords: {
+				singular: 'column',
+				plural: 'columns',
+			},
+			addAllFields: true,
+			multiKeyMatch: false,
+			allowEmptyValues: true,
+		},
+	},
+	displayOptions: {
+		show: {
+			'@version': [{ _cnd: { gte: 2.7 } }],
+		},
+	},
+});
+
 export const operatorOptions: INodePropertyOptions[] = [
 	{
 		name: 'Equal',

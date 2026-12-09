@@ -14,7 +14,7 @@ import {
 	RETRIEVER_WORKFLOW_LANGCHAIN_NODE_TYPE,
 	WORKFLOW_TOOL_LANGCHAIN_NODE_TYPE,
 } from './constants';
-import { UnexpectedError, UserError } from './errors';
+import { BaseError, OperationalError, UnexpectedError, UserError } from './errors';
 import { isExpression } from './expressions/expression-helpers';
 import { isFromAIOnlyExpression } from './from-ai-parse-utils';
 import { NodeConnectionTypes } from './interfaces';
@@ -2214,6 +2214,16 @@ function isINodeParameterResourceLocator(value: unknown): value is INodeParamete
 	return typeof value === 'object' && value !== null && 'value' in value && 'mode' in value;
 }
 
+function parameterCheckError(check: string, parameterPath: string, error: unknown) {
+	const reason = error instanceof Error ? error.message : String(error);
+	// Keep the level of the cause, so the reporter skips e.g. a regex timeout but reports a bug in a check
+	const level = error instanceof BaseError && error.level !== 'fatal' ? error.level : 'error';
+	return new OperationalError(
+		`Could not evaluate the ${check} of parameter "${parameterPath}" in the node description: ${reason}`,
+		{ cause: error, level },
+	);
+}
+
 /**
  * Returns all the issues with the given node-values
  *
@@ -2230,13 +2240,13 @@ export function getParameterIssues(
 	nodeTypeDescription: INodeTypeDescription | null,
 ): INodeIssues {
 	const foundIssues: INodeIssues = {};
-	const isDisplayed = displayParameterPath(
-		nodeValues,
-		nodeProperties,
-		path,
-		node,
-		nodeTypeDescription,
-	);
+	const parameterPath = path ? `${path}.${nodeProperties.name}` : nodeProperties.name;
+	let isDisplayed: boolean;
+	try {
+		isDisplayed = displayParameterPath(nodeValues, nodeProperties, path, node, nodeTypeDescription);
+	} catch (error) {
+		throw parameterCheckError('display conditions', parameterPath, error);
+	}
 	if (nodeProperties.required === true) {
 		if (isDisplayed) {
 			const value = getParameterValueByPath(nodeValues, nodeProperties.name, path);
@@ -2269,7 +2279,12 @@ export function getParameterIssues(
 		if (isINodeParameterResourceLocator(value)) {
 			const mode = nodeProperties.modes?.find((option) => option.name === value.mode);
 			if (mode) {
-				const errors = validateResourceLocatorParameter(value, mode);
+				let errors: string[];
+				try {
+					errors = validateResourceLocatorParameter(value, mode);
+				} catch (error) {
+					throw parameterCheckError('validation rules', parameterPath, error);
+				}
 				errors.forEach((error) => {
 					if (foundIssues.parameters === undefined) {
 						foundIssues.parameters = {};

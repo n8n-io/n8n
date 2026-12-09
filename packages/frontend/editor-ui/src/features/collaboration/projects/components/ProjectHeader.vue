@@ -11,7 +11,8 @@ import { canConfigureSelfHealing, selfHealingLocation } from '../projects.utils'
 import ProjectTabs from './ProjectTabs.vue';
 import ProjectIcon from './ProjectIcon.vue';
 import { getResourcePermissions } from '@n8n/permissions';
-import { EnterpriseEditionFeature, VIEWS } from '@/app/constants';
+import { EnterpriseEditionFeature } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import ProjectCreateResource from './ProjectCreateResource.vue';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -38,7 +39,7 @@ import { PROJECT_AGENTS } from '@/features/agents/constants';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { useFavoritesStore } from '@/app/stores/favorites.store';
 import { useCreateApp } from '@n8n/frontend-module-apps';
-import { openCreateMcpServerDialog } from '@n8n/frontend-module-mcp-servers';
+import { useOpenCreateMcpServerDialog } from '@n8n/frontend-module-mcp-servers';
 import { customMcpServersEnabled } from '@/experiments/customMcpServers/customMcpServersEnabled';
 
 // Lazy, so the badges and their preview code stay out of the boot chunk.
@@ -54,6 +55,7 @@ const uiStore = useUIStore();
 const telemetry = useTelemetry();
 const { createAgent } = useCreateAgent();
 const { createApp } = useCreateApp();
+const openCreateMcpServerDialog = useOpenCreateMcpServerDialog();
 const usersStore = useUsersStore();
 const favoritesStore = useFavoritesStore();
 
@@ -333,6 +335,14 @@ const menu = computed(() => {
 		});
 	}
 
+	if (settingsStore.isAgentsEnabled && selectedMainButtonType.value !== ACTION_TYPES.AGENT) {
+		items.push({
+			value: ACTION_TYPES.AGENT,
+			label: i18n.baseText('projects.header.create.agent'),
+			disabled: createAgentButton.value.disabled,
+		});
+	}
+
 	// Add credential to menu if it's not the main button
 	if (selectedMainButtonType.value !== ACTION_TYPES.CREDENTIAL) {
 		items.push({
@@ -381,19 +391,19 @@ const menu = computed(() => {
 		});
 	}
 
-	if (settingsStore.isAgentsEnabled && selectedMainButtonType.value !== ACTION_TYPES.AGENT) {
-		items.push({
-			value: ACTION_TYPES.AGENT,
-			label: i18n.baseText('projects.header.create.agent'),
-			disabled: createAgentButton.value.disabled,
-		});
-	}
-
 	if (settingsStore.isAppsEnabled && selectedMainButtonType.value !== ACTION_TYPES.APP) {
 		items.push({
 			value: ACTION_TYPES.APP,
 			label: i18n.baseText('projects.header.create.app'),
 			disabled: !canCreateApp.value,
+		});
+	}
+
+	if (isCustomMcpServersEnabled.value && selectedMainButtonType.value !== ACTION_TYPES.MCP_SERVER) {
+		items.push({
+			value: ACTION_TYPES.MCP_SERVER,
+			label: i18n.baseText('mcpServers.create.button'),
+			disabled: createMcpServerButton.value.disabled,
 		});
 	}
 
@@ -488,7 +498,7 @@ const actions: Record<ActionTypes, (projectId: string, source: CreateSource) => 
 		createApp(projectId);
 	},
 	[ACTION_TYPES.MCP_SERVER]: (projectId) => {
-		openCreateMcpServerDialog(projectPages.isOverviewSubPage ? undefined : projectId);
+		void openCreateMcpServerDialog(projectPages.isOverviewSubPage ? undefined : projectId);
 	},
 } as const;
 

@@ -226,6 +226,31 @@ describe('useAgentSessionsStore', () => {
 		expect(store.nextCursor).toBe('cursor-2');
 	});
 
+	it('requests Preview with previewOnly on load and on each background refresh', async () => {
+		listThreads
+			.mockResolvedValueOnce(page(['history'], null))
+			.mockResolvedValueOnce(page(['history'], null));
+		listPreviewThreads.mockResolvedValue(page(['private'], null));
+		const store = useAgentSessionsStore();
+
+		await store.fetchThreads('project-1', 'agent-1');
+		await store.refreshThreads('project-1', 'agent-1');
+
+		expect(listPreviewThreads).toHaveBeenCalledTimes(2);
+		for (const call of listPreviewThreads.mock.calls) {
+			expect(call).toEqual([
+				{ baseUrl: '/rest' },
+				'project-1',
+				'agent-1',
+				{ limit: 20, previewOnly: true },
+			]);
+		}
+		for (const [, , , options] of listThreads.mock.calls) {
+			expect(options).not.toHaveProperty('previewOnly');
+		}
+		expect(store.previewThreads.map(({ id }) => id)).toEqual(['private']);
+	});
+
 	it('keeps the newest result when background refreshes overlap', async () => {
 		const initialIds = Array.from({ length: 20 }, (_, index) => `session-${index + 1}`);
 		const olderRefresh = Promise.withResolvers<ThreadsPage>();

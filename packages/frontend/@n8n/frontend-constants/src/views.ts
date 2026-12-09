@@ -14,8 +14,6 @@
  * breaks dist consumption. The `no-raw-enum` rule (and the camelCase
  * naming-convention rule, since view identifiers are UPPER_CASE by convention)
  * are relaxed for this file in `eslint.config.mjs`.
- *
- * `editor-ui` re-exports this from `@/app/constants` for existing importers.
  */
 export enum VIEWS {
 	HOMEPAGE = 'Homepage',
@@ -86,6 +84,7 @@ export enum VIEWS {
 	FOLDERS = 'Folders',
 	PROJECTS_FOLDERS = 'ProjectsFolders',
 	INSIGHTS = 'Insights',
+	INSIGHTS_ASSISTANT = 'InsightsAssistant',
 	SHARED_WITH_ME = 'SharedWithMe',
 	SHARED_WORKFLOWS = 'SharedWorkflows',
 	SHARED_CREDENTIALS = 'SharedCredentials',

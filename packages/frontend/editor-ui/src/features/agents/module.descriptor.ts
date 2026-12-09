@@ -1,4 +1,4 @@
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { defineFrontendModule } from '@n8n/frontend-module-sdk';
 import { i18n } from '@n8n/i18n';
 import { hasPermission } from '@/app/utils/rbac/permissions';
