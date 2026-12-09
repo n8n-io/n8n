@@ -25,6 +25,7 @@ function fakeSdk() {
 	};
 	const gym = {
 		manifest: vi.fn(async () => manifest),
+		listMcpServers: vi.fn(async (): Promise<Array<{ slug: string; hosts: string[] }>> => []),
 		createTenant: vi.fn(async () => tenant),
 		close: vi.fn(),
 	};
@@ -156,6 +157,76 @@ describe('PackagedAiGym', () => {
 		it('serves a host that one vendor has for each node', async () => {
 			await expect(vendorFor('slack.com', 'n8n-nodes-base.httpRequest')).resolves.toBe('slack');
 			await expect(vendorFor('slack.com')).resolves.toBe('slack');
+		});
+	});
+
+	describe('the MCP servers that the Gym lists', () => {
+		const vendors = [
+			{ slug: 'linear', hosts: ['api.linear.app', 'mcp.linear.app'] },
+			{ slug: 'pipedrive', hosts: ['api.pipedrive.io', '*.pipedrive.io'] },
+			{ slug: 'jira', hosts: ['mcp.atlassian.com'] },
+			{ slug: 'confluence', hosts: ['mcp.atlassian.com'] },
+			{ slug: 'supabase', hosts: ['mcp.supabase.com'] },
+		];
+		const servers = [
+			{ slug: 'supabase', hosts: ['mcp.supabase.com'] },
+			{ slug: 'linear', hosts: ['MCP.Linear.app'] },
+			{ slug: 'pipedrive', hosts: ['api.pipedrive.io', '*.pipedrive.io'] },
+			{ slug: 'jira', hosts: ['mcp.atlassian.com'] },
+			{ slug: 'confluence', hosts: ['mcp.atlassian.com'] },
+			{ slug: 'not-in-manifest', hosts: ['mcp.unknown.example'] },
+		];
+
+		async function loaded() {
+			const { gym } = fakeSdk();
+			gym.manifest.mockResolvedValue({ vendors });
+			gym.listMcpServers.mockResolvedValue(servers);
+			return packagedGym();
+		}
+
+		it('serves each exact host of a listed vendor on /mcp', async () => {
+			const packaged = await loaded();
+
+			await expect(packaged.mcpServerForHost('mcp.linear.app:443')).resolves.toEqual({
+				vendor: 'linear',
+				url: 'https://mcp.linear.app/mcp',
+			});
+			await expect(packaged.mcpServerForHost('api.pipedrive.io')).resolves.toEqual({
+				vendor: 'pipedrive',
+				url: 'https://api.pipedrive.io/mcp',
+			});
+			await expect(packaged.mcpServerHosts()).resolves.toEqual([
+				'mcp.linear.app',
+				'api.pipedrive.io',
+			]);
+		});
+
+		it.each([
+			['a host that only a wildcard covers', 'acme.pipedrive.io'],
+			['a host that two vendors list', 'mcp.atlassian.com'],
+			['a host of a vendor that the manifest does not list', 'mcp.unknown.example'],
+			['a host that no MCP server has', 'api.linear.app'],
+			['a vendor whose MCP server rejects the minted token', 'mcp.supabase.com'],
+		])('serves no MCP server for %s', async (_case, host) => {
+			const packaged = await loaded();
+
+			await expect(packaged.mcpServerForHost(host)).resolves.toBeUndefined();
+		});
+
+		it('does not send /mcp of a host without a listed MCP server to the Gym', async () => {
+			const { gym, dispatch, mint } = fakeSdk();
+			gym.manifest.mockResolvedValue({ vendors });
+			gym.listMcpServers.mockResolvedValue(servers);
+			const tenant = await packagedGym().openTenant('tenant-1');
+			mint();
+
+			await expect(
+				tenant.handle('pipedrive', { method: 'POST', url: 'https://acme.pipedrive.io/mcp' }),
+			).resolves.toBeUndefined();
+			await expect(
+				tenant.handle('linear', { method: 'POST', url: 'https://mcp.linear.app/mcp' }),
+			).resolves.toMatchObject({ statusCode: 200 });
+			expect(dispatch).toHaveBeenCalledTimes(1);
 		});
 	});
 

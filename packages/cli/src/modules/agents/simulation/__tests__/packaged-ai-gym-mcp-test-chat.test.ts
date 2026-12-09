@@ -18,8 +18,7 @@ import type {
 	INodeExecutionData,
 	IWorkflowExecuteAdditionalData,
 } from 'n8n-workflow';
-import { NodeHelpers } from 'n8n-workflow';
-import type { MockInstance } from 'vitest';
+import { jsonParse, NodeHelpers } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import { NodeTypes } from '@/node-types';
@@ -35,7 +34,7 @@ import type { AgentExecutionRepository } from '../../repositories/agent-executio
 import type { AgentRepository } from '../../repositories/agent.repository';
 import { AgentSimulationGymProvider } from '../gym/agent-simulation-gym';
 import { GymSimulationBackend } from '../gym/gym-simulation-backend';
-import { GYM_MCP_SERVER_HOSTS, PackagedAiGym } from '../gym/packaged-ai-gym';
+import { GYM_MCP_VENDORS_WITHOUT_MINTED_AUTH, PackagedAiGym } from '../gym/packaged-ai-gym';
 import type { SafeTestingFlagGate } from '../safe-testing-flag-gate';
 import { SimulationBackendRegistry } from '../simulation-backend-registry';
 import type { SimulationSession } from '../simulation-session';
@@ -80,6 +79,15 @@ const readIssuesNode = {
 	credentials: { linearApi: { id: 'cred-linear', name: 'Linear' } },
 };
 
+const createIssueNodeParameters = {
+	authentication: 'apiToken',
+	resource: 'issue',
+	operation: 'create',
+	teamId: "={{ $fromAI('teamId') }}",
+	title: "={{ $fromAI('title') }}",
+	additionalFields: {},
+};
+
 const agentConfig = {
 	name: 'Release bot',
 	instructions: 'Track each release in Linear',
@@ -92,6 +100,15 @@ const agentConfig = {
 				nodeType: readIssuesNode.nodeType,
 				nodeTypeVersion: readIssuesNode.nodeTypeVersion,
 				nodeParameters: readIssuesNode.nodeParameters,
+			},
+		},
+		{
+			type: 'node',
+			name: 'Create_Issue',
+			node: {
+				nodeType: readIssuesNode.nodeType,
+				nodeTypeVersion: readIssuesNode.nodeTypeVersion,
+				nodeParameters: createIssueNodeParameters,
 			},
 		},
 	],
@@ -134,8 +151,6 @@ describe('a test chat with MCP servers on the packaged AI Gym', () => {
 	let gym: PackagedAiGym;
 	let loadFailure: string | undefined;
 	let toolCalls = 0;
-	let seedLinearWorkspace = true;
-	let createTenantSpy: MockInstance | undefined;
 	const clients: McpClient[] = [];
 
 	beforeAll(async () => {
@@ -199,23 +214,6 @@ describe('a test chat with MCP servers on the packaged AI Gym', () => {
 			if (process.env.CI) throw new Error(reason);
 			context.skip(reason);
 		}
-		// A new Linear tenant has no team, and an issue needs one. Each tenant gets the default
-		// Linear workspace of the Gym, with one team, unless the test turns that off.
-		// TODO(TRUST-1538): remove the seed when the Gym seeds a default Linear team itself.
-		// The shared config restores spies before each test, so the spy is set here, not in
-		// beforeAll. afterEach restores it too, so it never wraps an earlier spy.
-		seedLinearWorkspace = true;
-		const { Gym } = await import('@n8n/ai-gym');
-		const createTenant = Gym.prototype.createTenant;
-		expect(vi.isMockFunction(createTenant)).toBe(false);
-		createTenantSpy = vi.spyOn(Gym.prototype, 'createTenant').mockImplementation(async function (
-			this: InstanceType<typeof Gym>,
-			options,
-		) {
-			const tenant = await createTenant.call(this, options);
-			if (seedLinearWorkspace) await tenant.seed('linear', {});
-			return tenant;
-		});
 		nock.cleanAll();
 		credentialsRepository.findCredentialsUsableInProject.mockResolvedValue([
 			mock<CredentialsEntity>({ id: 'cred-linear', name: 'Linear', type: 'linearApi' }),
@@ -229,11 +227,6 @@ describe('a test chat with MCP servers on the packaged AI Gym', () => {
 			async (_credentials, _type, options) => options as IHttpRequestOptions,
 		);
 		mockGetBase.mockResolvedValue({ credentialsHelper, variables: {}, restApiUrl: '' });
-	});
-
-	afterEach(() => {
-		createTenantSpy?.mockRestore();
-		createTenantSpy = undefined;
 	});
 
 	async function openTestChat(testChatId: string): Promise<SimulationSession> {
@@ -269,27 +262,28 @@ describe('a test chat with MCP servers on the packaged AI Gym', () => {
 		return { toolCallId, output };
 	}
 
-	async function readIssues(session: SimulationSession) {
+	/** Runs the real Linear node as an agent tool of the test chat. */
+	async function runLinearNode(
+		session: SimulationSession,
+		toolName: string,
+		nodeParameters: Record<string, unknown>,
+	) {
 		const tool: BuiltTool = {
-			name: 'Read_Issues',
-			description: 'Read issues',
-			metadata: {
-				kind: 'node',
-				nodeType: readIssuesNode.nodeType,
-				nodeParameters: readIssuesNode.nodeParameters,
-			},
+			name: toolName,
+			description: toolName,
+			metadata: { kind: 'node', nodeType: readIssuesNode.nodeType, nodeParameters },
 			handler: async () => {
 				const result = await executor.executeInline({
 					nodeType: readIssuesNode.nodeType,
 					nodeTypeVersion: readIssuesNode.nodeTypeVersion,
-					nodeParameters: readIssuesNode.nodeParameters,
+					nodeParameters: nodeParameters as typeof readIssuesNode.nodeParameters,
 					inputData: [{ json: {} }],
 					projectId: 'project-1',
-					nodeName: 'Read_Issues',
+					nodeName: toolName,
 					credentialDetails: readIssuesNode.credentials,
 					configureAdditionalData: (additionalData: IWorkflowExecuteAdditionalData) =>
 						session.instrumentation().configureToolAdditionalData?.(additionalData, {
-							toolName: 'Read_Issues',
+							toolName,
 							toolKind: 'node',
 						}),
 				});
@@ -299,6 +293,10 @@ describe('a test chat with MCP servers on the packaged AI Gym', () => {
 		};
 		const { toolCallId, output } = await callTool(session, tool, {});
 		return { toolCallId, output: output as INodeExecutionData[] };
+	}
+
+	async function readIssues(session: SimulationSession) {
+		return await runLinearNode(session, 'Read_Issues', readIssuesNode.nodeParameters);
 	}
 
 	const toolNamed = (tools: BuiltTool[], name: string) => {
@@ -388,26 +386,85 @@ describe('a test chat with MCP servers on the packaged AI Gym', () => {
 		expect(realLinear.isDone()).toBe(false);
 	});
 
-	// TODO(TRUST-1538): n8n does not seed a Linear team. When the Gym seeds a default team, an
-	// issue create without a team succeeds, and this test changes.
-	it('returns a tool error, and holds nothing, when the Linear tenant has no team', async () => {
-		seedLinearWorkspace = false;
+	it('returns a tool error, and holds nothing, when a Linear issue names a team that does not exist', async () => {
 		const session = await openTestChat('chat-mcp-no-team');
 		const { tools } = await mcpTools(session, 'linear', LINEAR_MCP_URL);
 
 		const created = await callTool(session, toolNamed(tools, 'save_issue'), {
 			title: ISSUE_TITLE,
+			team: 'NOPE',
 		});
 
-		expect(created.output).toEqual({
-			isError: true,
-			content: [{ type: 'text', text: expect.stringContaining('team is required') }],
-		});
+		expect(created.output).toMatchObject({ isError: true });
 		expect(session.takeDecision(created.toolCallId)).toEqual({
 			route: 'simulated',
 			reason: 'served_from_world',
 		});
 		expect(session.listHeldActions()).toEqual([]);
+	});
+
+	describe('a new test chat world, with nothing seeded', () => {
+		const mcpJson = (output: unknown) =>
+			jsonParse<Record<string, unknown>>(
+				(output as { content: Array<{ text: string }> }).content[0].text,
+			);
+
+		it('has the default Linear team and viewer, and an MCP issue lands in that team', async () => {
+			const session = await openTestChat('chat-default-linear-mcp');
+			const { tools } = await mcpTools(session, 'linear', LINEAR_MCP_URL);
+
+			const team = await callTool(session, toolNamed(tools, 'get_team'), { query: 'ENG' });
+			expect(mcpJson(team.output)).toMatchObject({ key: 'ENG', name: 'Engineering' });
+			const viewer = await callTool(session, toolNamed(tools, 'get_user'), { query: 'me' });
+			expect(mcpJson(viewer.output)).toMatchObject({ email: 'mia@acme.test' });
+
+			const created = await callTool(session, toolNamed(tools, 'save_issue'), {
+				title: ISSUE_TITLE,
+				team: 'ENG',
+			});
+
+			expect(created.output).not.toMatchObject({ isError: true });
+			expect(resultText(created.output)).toContain(ISSUE_TITLE);
+			expect(resultText(created.output)).toContain('ENG-1');
+			expect(session.takeDecision(created.toolCallId)).toEqual({
+				route: 'simulated',
+				reason: 'served_from_world',
+				evidence: ['world_write'],
+			});
+			const listed = await callTool(session, toolNamed(tools, 'list_issues'), { team: 'ENG' });
+			expect(resultText(listed.output)).toContain(ISSUE_TITLE);
+		});
+
+		it('creates a Linear issue in the default team with the Linear node', async () => {
+			const session = await openTestChat('chat-default-linear-node');
+			const { tools } = await mcpTools(session, 'linear', LINEAR_MCP_URL);
+			const teamId = await firstTeamId(session, tools);
+
+			const created = await runLinearNode(session, 'Create_Issue', {
+				authentication: 'apiToken',
+				resource: 'issue',
+				operation: 'create',
+				teamId,
+				title: ISSUE_TITLE,
+				additionalFields: {},
+			});
+
+			expect(created.output).toEqual([
+				expect.objectContaining({
+					json: expect.objectContaining({
+						title: ISSUE_TITLE,
+						team: expect.objectContaining({ id: teamId }),
+					}),
+				}),
+			]);
+			expect(session.takeDecision(created.toolCallId)).toEqual({
+				route: 'simulated',
+				reason: 'served_from_world',
+				evidence: ['world_write'],
+			});
+			const read = await readIssues(session);
+			expect(read.output.map((item) => item.json.title)).toContain(ISSUE_TITLE);
+		});
 	});
 
 	it('keeps the MCP data of two test chats apart', async () => {
@@ -445,15 +502,19 @@ describe('a test chat with MCP servers on the packaged AI Gym', () => {
 		expect(realServer.isDone()).toBe(false);
 	});
 
-	describe.each(GYM_MCP_SERVER_HOSTS)('the MCP server on %s', (host) => {
-		it('is the MCP server of its vendor, in the tenant of the test chat', async () => {
+	it('serves each MCP server that the Gym lists from its vendor, in the tenant of the test chat', async () => {
+		const hosts = await gym.mcpServerHosts();
+		expect(hosts).toEqual(expect.arrayContaining(['mcp.linear.app', 'mcp.notion.com']));
+
+		for (const host of hosts) {
 			const server = await gym.mcpServerForHost(host);
-			expect(server).toEqual({ vendor: expect.any(String), url: `https://${host}/mcp` });
+			expect.soft(server, host).toEqual({ vendor: expect.any(String), url: `https://${host}/mcp` });
+			if (!server) continue;
 			const tenant = await gym.openTenant(`mcp-host-${++toolCalls}`);
 			try {
-				const reply = await tenant.handle(server!.vendor, {
+				const reply = await tenant.handle(server.vendor, {
 					method: 'POST',
-					url: server!.url,
+					url: server.url,
 					headers: {
 						'content-type': 'application/json',
 						accept: 'application/json, text/event-stream',
@@ -465,15 +526,58 @@ describe('a test chat with MCP servers on the packaged AI Gym', () => {
 					}),
 				});
 
-				expect(reply?.statusCode).toBe(200);
-				expect(reply?.body).toMatchObject({ result: { serverInfo: expect.any(Object) } });
+				expect.soft(reply?.statusCode, host).toBe(200);
+				expect
+					.soft(reply?.body, host)
+					.toMatchObject({ result: { serverInfo: expect.any(Object) } });
 				// The management MCP server of the Gym calls itself `ai-gym`.
-				expect(resultText(reply?.body)).not.toContain('"ai-gym"');
+				expect.soft(resultText(reply?.body), host).not.toContain('"ai-gym"');
 			} finally {
 				await tenant.close();
 			}
-		});
+		}
 	});
+
+	it.each([...GYM_MCP_VENDORS_WITHOUT_MINTED_AUTH])(
+		'does not offer the MCP server of %s, which still rejects the token that the tenant mints',
+		async (vendor) => {
+			const { Gym } = await import('@n8n/ai-gym');
+			const sdk = await Gym.create();
+			try {
+				const listed = (await sdk.listMcpServers()).find((server) => server.slug === vendor);
+				const hosts = (listed?.hosts ?? []).filter((host) => !host.includes('*'));
+				const tenant = await sdk.createTenant({ id: `mcp-unauth-${vendor}` });
+				const credential = await tenant.mintCredential(vendor);
+				const handler = tenant.requestHandler({ services: [vendor] });
+				// Signed as the binding signs a request.
+				const header = (credential.header ?? 'authorization').toLowerCase();
+				const prefix = credential.prefix ?? (header === 'authorization' ? 'Bearer ' : '');
+				expect(hosts.length).toBeGreaterThan(0);
+				for (const host of hosts) {
+					await expect(gym.mcpServerForHost(host)).resolves.toBeUndefined();
+					const reply = await handler({
+						method: 'POST',
+						url: `https://${host}/mcp`,
+						headers: {
+							[header]: `${prefix}${credential.token}`,
+							'content-type': 'application/json',
+							accept: 'application/json, text/event-stream',
+						},
+						body: jsonRpc('initialize', {
+							protocolVersion: '2025-03-26',
+							capabilities: {},
+							clientInfo: { name: 'n8n', version: '1' },
+						}),
+					});
+					// When this fails, the Gym accepts the token: remove the vendor from the list.
+					expect.soft(reply?.statusCode, host).toBe(401);
+				}
+				await tenant.destroy();
+			} finally {
+				sdk.close();
+			}
+		},
+	);
 
 	describe('the management MCP server of the Gym', () => {
 		it.each([

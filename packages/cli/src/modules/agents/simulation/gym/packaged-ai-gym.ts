@@ -1,4 +1,11 @@
-import type { CredentialResult, Gym, GymManifest, GymOptions, Tenant } from '@n8n/ai-gym';
+import type {
+	CredentialResult,
+	Gym,
+	GymManifest,
+	GymOptions,
+	McpServerEntry,
+	Tenant,
+} from '@n8n/ai-gym';
 import { Logger } from '@n8n/backend-common';
 import { LOWEST_SHUTDOWN_PRIORITY, OnShutdown } from '@n8n/decorators';
 import { Service } from '@n8n/di';
@@ -41,59 +48,30 @@ const SERVICE_ROUTES = new Set(['_sim', '_gym', 'readyz']);
 
 /**
  * The Gym serves its own management MCP server on `/mcp` of each vendor host, so a test chat tool
- * gets no reply from that route. The hosts in `MCP_SERVERS` are the exception.
+ * gets no reply from that route. The hosts of the vendor MCP servers are the exception.
  */
 const MCP_ROUTE = 'mcp';
 
+/** The Gym serves the MCP server of a vendor on this path of each of its MCP hosts. */
 const MCP_SERVER_PATH = '/mcp';
 
 /**
- * The host of the official MCP server of a vendor, and the Gym vendor that serves it. On these
- * hosts `/mcp` is the simulated MCP server of the vendor, which uses the data of the tenant. The
- * real-Gym tests check each entry against the pinned Gym.
- *
- * The Gym manifest does not list these hosts, so this list is kept by hand. It is the only list.
- * TODO(TRUST-1538): read the hosts from the Gym when it publishes them, and remove this list.
+ * The host of each vendor MCP server, and the Gym vendor that serves it. On these hosts `/mcp` is
+ * the simulated MCP server of the vendor, which uses the data of the tenant.
  */
-const MCP_SERVERS: Readonly<Record<string, string>> = {
-	'ai.todoist.net': 'todoist',
-	'analysis.mcp.cloudinary.com': 'cloudinary',
-	'api.eu.typeform.com': 'typeform',
-	'api.fireflies.ai': 'fireflies',
-	'api.githubcopilot.com': 'github',
-	'api.typeform.com': 'typeform',
-	'asset-management.mcp.cloudinary.com': 'cloudinary',
-	'environment-config.mcp.cloudinary.com': 'cloudinary',
-	'gitlab.com': 'gitlab',
-	'mcp.airtable.com': 'airtable',
-	'mcp.apify.com': 'apify',
-	'mcp.atlassian.com': 'jira',
-	'mcp.blotato.com': 'blotato',
-	'mcp.box.com': 'box',
-	'mcp.clickup.com': 'clickup',
-	'mcp.cloudinary.com': 'cloudinary',
-	'mcp.fireflies.ai': 'fireflies',
-	'mcp.intercom.com': 'intercom',
-	'mcp.jina.ai': 'jina_ai',
-	'mcp.linear.app': 'linear',
-	'mcp.monday.com': 'mondaycom',
-	'mcp.notion.com': 'notion',
-	'mcp.openweathermap.org': 'openweathermap',
-	'mcp.pdf.co': 'pdfco',
-	'mcp.phantombuster.com': 'phantombuster',
-	'mcp.pipedrive.com': 'pipedrive',
-	'mcp.qdrant.io': 'qdrant',
-	'mcp.resend.com': 'resend',
-	'mcp.respond.io': 'respond_io',
-	'mcp.serpapi.com': 'serpapi',
-	'mcp.tavily.com': 'tavily',
-	'mcp.trello.com': 'trello',
-	'mcp.webflow.com': 'webflow',
-	'services.leadconnectorhq.com': 'highlevel',
-};
+type McpServerIndex = ReadonlyMap<string, string>;
 
-/** The hosts of the MCP servers that test chats can use. The real-Gym tests read it. */
-export const GYM_MCP_SERVER_HOSTS: readonly string[] = Object.keys(MCP_SERVERS);
+/**
+ * The Gym lists an MCP server for these vendors, but that server rejects the token that a tenant
+ * mints for the vendor. A test chat would get only `401` from it, so the test chat reports the
+ * server as not simulated instead. The real-Gym tests fail when the pinned Gym accepts the token.
+ */
+export const GYM_MCP_VENDORS_WITHOUT_MINTED_AUTH: ReadonlySet<string> = new Set([
+	'baserow',
+	'lemlist',
+	'llm-compat',
+	'supabase',
+]);
 
 /** A path that still changes after this number of decode passes is not a path of a vendor API. */
 const MAX_DECODE_PASSES = 4;
@@ -129,6 +107,7 @@ interface VendorIndex {
 interface LoadedGym {
 	gym: Gym;
 	vendors: VendorIndex;
+	mcpServers: McpServerIndex;
 }
 
 /**
@@ -176,17 +155,22 @@ export class PackagedAiGym implements AgentSimulationGym {
 	}
 
 	async mcpServerForHost(host: string): Promise<GymMcpServer | undefined> {
-		const { vendors } = await this.load();
+		const { mcpServers } = await this.load();
 		const name = hostName(host);
-		const vendor = Object.hasOwn(MCP_SERVERS, name) ? MCP_SERVERS[name] : undefined;
-		// A vendor that the pinned Gym no longer has cannot serve the MCP server.
-		if (!vendor || vendors.bySlug.get(normalize(vendor)) !== vendor) return undefined;
+		const vendor = mcpServers.get(name);
+		if (!vendor) return undefined;
 		return { vendor, url: `https://${name}${MCP_SERVER_PATH}` };
 	}
 
+	/** The hosts of the MCP servers that test chats can use. The real-Gym tests read it. */
+	async mcpServerHosts(): Promise<string[]> {
+		const { mcpServers } = await this.load();
+		return [...mcpServers.keys()];
+	}
+
 	async openTenant(id: string): Promise<AgentSimulationGymTenant> {
-		const { gym } = await this.load();
-		return new PackagedAiGymTenant(await gym.createTenant({ id }));
+		const { gym, mcpServers } = await this.load();
+		return new PackagedAiGymTenant(await gym.createTenant({ id }), mcpServers);
 	}
 
 	/** Runs after the test chats closed their tenants. The Gym then frees its native memory. */
@@ -211,7 +195,9 @@ export class PackagedAiGym implements AgentSimulationGym {
 			const { Gym } = await import('@n8n/ai-gym');
 			const gym = await Gym.create(GYM_OPTIONS);
 			try {
-				return { gym, vendors: indexVendors(await gym.manifest()) };
+				const vendors = indexVendors(await gym.manifest());
+				const mcpServers = indexMcpServers(await gym.listMcpServers(), vendors);
+				return { gym, vendors, mcpServers };
 			} catch (error) {
 				// Nothing can use this Gym, so it must not keep its native memory.
 				try {
@@ -235,7 +221,10 @@ class PackagedAiGymTenant implements AgentSimulationGymTenant {
 
 	private readonly handlers = new Map<string, ReturnType<Tenant['requestHandler']>>();
 
-	constructor(private readonly tenant: Tenant) {}
+	constructor(
+		private readonly tenant: Tenant,
+		private readonly mcpServers: McpServerIndex,
+	) {}
 
 	get id(): string {
 		return this.tenant.id;
@@ -246,7 +235,7 @@ class PackagedAiGymTenant implements AgentSimulationGymTenant {
 		request: GymRequest,
 		options?: { signal?: AbortSignal },
 	): Promise<GymResponse | undefined> {
-		if (isServiceRequest(request.url)) return undefined;
+		if (isServiceRequest(request.url, this.mcpServers)) return undefined;
 		const credential = await this.credential(vendor);
 		// The Gym applies a request in one step that cannot stop. So a request that was stopped, or
 		// that timed out, must not start that step: it could change the tenant after n8n gave up.
@@ -264,7 +253,9 @@ class PackagedAiGymTenant implements AgentSimulationGymTenant {
 			headers: signedHeaders(request.headers, credential),
 			body: request.body,
 		});
-		return response && redirectsToServiceRoute(response, request.url) ? undefined : response;
+		return response && redirectsToServiceRoute(response, request.url, this.mcpServers)
+			? undefined
+			: response;
 	}
 
 	async signingSecret(vendor: string): Promise<string | undefined> {
@@ -297,7 +288,7 @@ class PackagedAiGymTenant implements AgentSimulationGymTenant {
  * Looks at the path as written and as a URL parser reads it. The Gym can use each of the two.
  * A URL that does not parse, or a path that does not decode, gets no reply.
  */
-function isServiceRequest(url: string): boolean {
+function isServiceRequest(url: string, mcpServers: McpServerIndex): boolean {
 	let parsed: URL;
 	try {
 		parsed = new URL(url);
@@ -310,17 +301,17 @@ function isServiceRequest(url: string): boolean {
 	const isServiceRoute = (route: (typeof routes)[number]) =>
 		route === UNREADABLE_PATH || (typeof route === 'string' && SERVICE_ROUTES.has(route));
 	if (routes.some(isServiceRoute)) return true;
-	return routes.includes(MCP_ROUTE) && !isVendorMcpRequest(parsed, written);
+	return routes.includes(MCP_ROUTE) && !isVendorMcpRequest(parsed, written, mcpServers);
 }
 
 /**
  * A request to the MCP server of a vendor, written in the one way that each reader of the URL
  * agrees on: no user info, and the path exactly as the Gym serves it.
  */
-function isVendorMcpRequest(url: URL, writtenPath: string): boolean {
+function isVendorMcpRequest(url: URL, writtenPath: string, mcpServers: McpServerIndex): boolean {
 	if (url.username !== '' || url.password !== '' || url.port !== '') return false;
 	if (writtenPath !== MCP_SERVER_PATH || url.pathname !== MCP_SERVER_PATH) return false;
-	return Object.hasOwn(MCP_SERVERS, url.hostname);
+	return mcpServers.has(url.hostname);
 }
 
 /**
@@ -352,14 +343,18 @@ function routeOf(path: string): string | typeof UNREADABLE_PATH | undefined {
 }
 
 /** A reply of the Gym must not send the tool to a route that the tool cannot ask for. */
-function redirectsToServiceRoute(response: GymResponse, requestUrl: string): boolean {
+function redirectsToServiceRoute(
+	response: GymResponse,
+	requestUrl: string,
+	mcpServers: McpServerIndex,
+): boolean {
 	if (response.statusCode < 300 || response.statusCode >= 400) return false;
 	const location = Object.entries(response.headers).find(
 		([name]) => name.toLowerCase() === 'location',
 	)?.[1];
 	if (typeof location !== 'string' || location === '') return false;
 	try {
-		return isServiceRequest(new URL(location, requestUrl).href);
+		return isServiceRequest(new URL(location, requestUrl).href, mcpServers);
 	} catch {
 		return true;
 	}
@@ -386,6 +381,27 @@ function indexVendors(manifest: GymManifest): VendorIndex {
 			}
 		}
 	}
+	return index;
+}
+
+/**
+ * Only exact hosts count: a wildcard pattern, such as `*.baserow.io`, does not name one MCP server.
+ * A host that two vendors claim, or a vendor that the manifest does not list, serves no MCP server.
+ */
+function indexMcpServers(servers: McpServerEntry[], vendors: VendorIndex): McpServerIndex {
+	const index = new Map<string, string>();
+	const ambiguous = new Set<string>();
+	for (const { slug, hosts } of servers) {
+		if (vendors.bySlug.get(normalize(slug)) !== slug) continue;
+		if (GYM_MCP_VENDORS_WITHOUT_MINTED_AUTH.has(slug)) continue;
+		for (const pattern of hosts) {
+			const host = pattern.toLowerCase();
+			if (host.includes('*')) continue;
+			if (index.has(host) && index.get(host) !== slug) ambiguous.add(host);
+			else index.set(host, slug);
+		}
+	}
+	for (const host of ambiguous) index.delete(host);
 	return index;
 }
 
