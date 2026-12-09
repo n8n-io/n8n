@@ -26,6 +26,13 @@ describe('parseEnvironmentPermissions', () => {
 		});
 	});
 
+	it('keeps the first mode of a repeated action and reports the repeat', () => {
+		expect(parseEnvironmentPermissions('fetchUrl=blocked,fetchUrl=always_allow')).toEqual({
+			permissions: { fetchUrl: 'blocked' },
+			invalidEntries: ['fetchUrl=always_allow'],
+		});
+	});
+
 	it('accepts the modes that the preference tool supports', () => {
 		expect(
 			parseEnvironmentPermissions('createPreference=blocked').permissions.createPreference,

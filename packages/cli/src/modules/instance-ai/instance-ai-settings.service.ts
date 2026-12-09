@@ -448,7 +448,7 @@ export class InstanceAiSettingsService {
 		this.getTrustedDomains();
 		if (this.invalidEnvironmentPermissions.length > 0) {
 			logger.warn(
-				`Ignoring N8N_INSTANCE_AI_PERMISSIONS entries without a known action and mode: ${this.invalidEnvironmentPermissions.join(', ')}`,
+				`Ignoring N8N_INSTANCE_AI_PERMISSIONS entries without a known action and mode, or with a repeated action: ${this.invalidEnvironmentPermissions.join(', ')}. Known actions: ${Object.keys(DEFAULT_INSTANCE_AI_PERMISSIONS).join(', ')}`,
 			);
 		}
 		await this.keepEnabledIfInUse();

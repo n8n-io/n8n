@@ -110,7 +110,8 @@ export class InstanceAiConfig {
 	 * pairs, for example `fetchUrl=blocked,webSearch=blocked`. The mode is one of
 	 * `require_approval`, `always_allow`, or `blocked`. Each action you list overrides its choice in
 	 * Settings > Assistant, and admins can't change it there. Blocking `runWorkflow` also blocks
-	 * `executeNode` unless you list it. n8n ignores and logs a pair it doesn't recognize.
+	 * `executeNode` unless you list it. n8n ignores a pair it doesn't recognize, or a second pair for
+	 * the same action, and logs a warning that lists the known actions.
 	 */
 	@Env('N8N_INSTANCE_AI_PERMISSIONS')
 	permissions: string = '';

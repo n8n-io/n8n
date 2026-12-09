@@ -3,7 +3,7 @@ import type { InstanceAiPermissions } from '@n8n/api-types';
 
 export interface EnvironmentPermissions {
 	permissions: Partial<InstanceAiPermissions>;
-	/** Pairs that name no approval setting or no valid mode. They have no effect. */
+	/** Pairs that name no approval setting, no valid mode, or an action listed before. They have no effect. */
 	invalidEntries: string[];
 }
 
@@ -36,6 +36,8 @@ export function parseEnvironmentPermissions(raw: string): EnvironmentPermissions
 		if (
 			rest.length > 0 ||
 			!isPermissionKey(key) ||
+			// A repeated action keeps its first mode, so the result does not depend on a silent override.
+			permissions[key] !== undefined ||
 			!parsedMode.success ||
 			// The preference tool has no approval step, so it supports only always_allow and blocked.
 			(key === 'createPreference' && parsedMode.data === 'require_approval')

@@ -1783,7 +1783,9 @@ describe('InstanceAiSettingsService', () => {
 			await service.loadFromDb();
 
 			expect(logger.warn).toHaveBeenCalledWith(
-				'Ignoring N8N_INSTANCE_AI_PERMISSIONS entries without a known action and mode: fetchUrl=deny, runWorkflows=blocked',
+				expect.stringMatching(
+					/^Ignoring N8N_INSTANCE_AI_PERMISSIONS entries .*: fetchUrl=deny, runWorkflows=blocked\. Known actions: createWorkflow, .*fetchUrl, webSearch/,
+				),
 			);
 			expect(service.getPermissions().webSearch).toBe('blocked');
 		});
