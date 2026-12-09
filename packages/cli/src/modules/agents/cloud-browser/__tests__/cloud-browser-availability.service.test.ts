@@ -10,7 +10,6 @@ import { CloudBrowserAvailabilityService } from '../cloud-browser-availability.s
 
 describe('CloudBrowserAvailabilityService', async () => {
 	function setup({ gatewayEnabled = true, singleProcess = true } = {}) {
-		const gateway = mock<AiGatewayBrowserUseService>();
 		gateway.isGatewayBrowserUseEnabled.mockReturnValue(gatewayEnabled);
 		const liveness = mock<AgentExecutionLiveness>();
 		liveness.isSingleProcess.mockReturnValue(singleProcess);
@@ -39,6 +38,7 @@ describe('CloudBrowserAvailabilityService', async () => {
 		return new CloudBrowserAvailabilityService(gateway, liveness, systemAgents, logger);
 	}
 
+	const gateway = mock<AiGatewayBrowserUseService>();
 	const logger = mock<Logger>();
 
 	beforeEach(() => {
@@ -71,6 +71,12 @@ describe('CloudBrowserAvailabilityService', async () => {
 		await expect(
 			setup().isAvailable({ rootAgentId: 'plain-system-agent', agentId: 'browser-agent' }),
 		).resolves.toBe(false);
+	});
+
+	it('does not check the gateway for a system agent that has no cloud browser hook', async () => {
+		await setup().isAvailable({ rootAgentId: 'plain-system-agent', agentId: 'browser-agent' });
+
+		expect(gateway.isGatewayBrowserUseEnabled).not.toHaveBeenCalled();
 	});
 
 	it('is not available for a run of a project agent', async () => {

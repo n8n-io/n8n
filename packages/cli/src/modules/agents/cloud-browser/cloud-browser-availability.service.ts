@@ -25,21 +25,15 @@ export class CloudBrowserAvailabilityService {
 		rootAgentId,
 		agentId,
 	}: { rootAgentId: string; agentId: string }): Promise<boolean> {
-		return (
-			this.gatewayBrowserUse.isGatewayBrowserUseEnabled() &&
-			// One process holds the connection of a session, and no other process can reach it.
-			this.liveness.isSingleProcess() &&
-			(await this.isEnabledForAgent({ rootAgentId, agentId }))
-		);
-	}
-
-	/** Only a system agent can turn the browser on, for itself or for a sub-agent. */
-	private async isEnabledForAgent({
-		rootAgentId,
-		agentId,
-	}: { rootAgentId: string; agentId: string }) {
+		// Only a system agent can turn the browser on, for itself or for a sub-agent.
 		const systemAgent = this.systemAgents.get(rootAgentId);
 		if (!systemAgent?.isCloudBrowserEnabled) return false;
+
+		if (!this.gatewayBrowserUse.isGatewayBrowserUseEnabled()) return false;
+
+		// No multi-main support for now: the browser session lives in the memory of the process that opened it.
+		if (!this.liveness.isSingleProcess()) return false;
+
 		try {
 			return await systemAgent.isCloudBrowserEnabled(agentId);
 		} catch (error) {
