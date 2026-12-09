@@ -31,9 +31,9 @@ describe('buildDiscoverResponse', () => {
 	it('should include null-scoped endpoints for any caller', async () => {
 		const result = await buildDiscoverResponse([] as ApiKeyScope[]);
 
-		// getCredentialType has no scope middleware - should always be visible
+		// getCredentialSchema has no scope middleware - should always be visible
 		const allEndpoints = Object.values(result.resources).flatMap((r) => r.endpoints);
-		expect(allEndpoints.some((e) => e.operationId === 'getCredentialType')).toBe(true);
+		expect(allEndpoints.some((e) => e.operationId === 'getCredentialSchema')).toBe(true);
 	});
 
 	it('should include caller scopes in response', async () => {
