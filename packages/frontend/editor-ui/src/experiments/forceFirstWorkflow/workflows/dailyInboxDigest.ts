@@ -2,6 +2,7 @@ import type { WorkflowDataCreate } from '@n8n/rest-api-client';
 
 export type DigestFormat = 'priority' | 'bullets' | 'briefing' | 'decide';
 export type DigestProvider = 'gmail' | 'outlook';
+export type DigestDestination = 'email' | 'slack';
 
 /** Credential type that each mailbox node uses to read the inbox. */
 export const MAILBOX_CREDENTIAL_TYPE: Record<DigestProvider, string> = {
@@ -13,6 +14,15 @@ export const MAILBOX_NODE_TYPE: Record<DigestProvider, string> = {
 	gmail: 'n8n-nodes-base.gmail',
 	outlook: 'n8n-nodes-base.microsoftOutlook',
 };
+
+export const SLACK_CREDENTIAL_TYPE = 'slackOAuth2Api';
+export const SLACK_NODE_TYPE = 'n8n-nodes-base.slack';
+export const SLACK_NODE_VERSION = 2.3;
+
+export interface SlackChannel {
+	id: string;
+	name: string;
+}
 
 export interface DigestCredential {
 	id: string;
@@ -26,10 +36,15 @@ export interface DailyInboxDigestOptions {
 	minute: number;
 	weekdaysOnly: boolean;
 	provider: DigestProvider;
-	/** The address the digest goes to. */
+	/** Where the digest goes: the user's email, or a Slack channel. */
+	destination: DigestDestination;
+	/** The address the digest goes to by email. */
 	recipientEmail: string;
 	/** The connected mailbox. It reads the inbox, and it also sends the digest by email. */
 	mailboxCredential?: DigestCredential;
+	slackCredential?: DigestCredential;
+	/** The channel the user chose. Without one, the Slack node has no channel. */
+	slackChannel?: SlackChannel;
 }
 
 /** Names of the nodes. They are shown on the canvas, so the caller translates them. */
@@ -46,6 +61,7 @@ export const DEFAULT_DIGEST_OPTIONS: DailyInboxDigestOptions = {
 	minute: 0,
 	weekdaysOnly: false,
 	provider: 'gmail',
+	destination: 'email',
 	recipientEmail: '',
 };
 
@@ -109,10 +125,33 @@ function withMailboxCredential(
 }
 
 function buildSendNode(
-	{ provider, recipientEmail }: DailyInboxDigestOptions,
+	{ provider, destination, recipientEmail, slackCredential, slackChannel }: DailyInboxDigestOptions,
 	name: string,
 ): WorkflowNode {
 	const base = { id: NODE_IDS.send, name, position: [720, 0] as [number, number] };
+
+	if (destination === 'slack') {
+		return {
+			...base,
+			type: SLACK_NODE_TYPE,
+			typeVersion: SLACK_NODE_VERSION,
+			parameters: {
+				authentication: 'oAuth2',
+				resource: 'message',
+				operation: 'post',
+				select: 'channel',
+				channelId: {
+					__rl: true,
+					mode: 'list',
+					value: slackChannel?.id ?? '',
+					...(slackChannel ? { cachedResultName: slackChannel.name } : {}),
+				},
+				text: '={{ $json.digest }}',
+				otherOptions: {},
+			},
+			...(slackCredential ? { credentials: { [SLACK_CREDENTIAL_TYPE]: slackCredential } } : {}),
+		};
+	}
 
 	if (provider === 'outlook') {
 		return {
@@ -202,7 +241,9 @@ export function buildDailyInboxDigestWorkflow(
 					options: {},
 				},
 			},
-			withMailboxCredential(buildSendNode(options, names.send), options),
+			options.destination === 'email'
+				? withMailboxCredential(buildSendNode(options, names.send), options)
+				: buildSendNode(options, names.send),
 		],
 		connections: {
 			[names.trigger]: { main: [[{ node: names.read, type: 'main', index: 0 }]] },

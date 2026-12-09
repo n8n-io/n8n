@@ -1,14 +1,15 @@
 import type { BaseTextKey } from '@n8n/i18n';
 
-import type { DigestFormat, DigestProvider } from './workflows/dailyInboxDigest';
+import type { DigestDestination, DigestFormat, DigestProvider } from './workflows/dailyInboxDigest';
 
-export const QUESTION_IDS = ['format', 'schedule', 'provider'] as const;
+export const QUESTION_IDS = ['format', 'schedule', 'provider', 'destination'] as const;
 export type QuestionId = (typeof QUESTION_IDS)[number];
 
 export type QuestionAnswer =
 	| { id: 'format'; value: DigestFormat }
 	| { id: 'schedule'; hour: number; minute: number; weekdaysOnly: boolean }
-	| { id: 'provider'; value: DigestProvider };
+	| { id: 'provider'; value: DigestProvider }
+	| { id: 'destination'; value: DigestDestination };
 
 export interface ChoiceOption<TValue extends string> {
 	value: TValue;
@@ -57,6 +58,21 @@ export const PROVIDER_OPTIONS: Array<ChoiceOption<DigestProvider>> = [
 		nodeTypeName: 'n8n-nodes-base.microsoftOutlook',
 		labelKey: 'experiments.forceFirstWorkflow.provider.outlook',
 		descriptionKey: 'experiments.forceFirstWorkflow.provider.outlook.description',
+	},
+];
+
+export const DESTINATION_OPTIONS: Array<ChoiceOption<DigestDestination>> = [
+	{
+		value: 'email',
+		nodeTypeName: 'n8n-nodes-base.emailSend',
+		labelKey: 'experiments.forceFirstWorkflow.destination.email',
+		descriptionKey: 'experiments.forceFirstWorkflow.destination.email.description',
+	},
+	{
+		value: 'slack',
+		nodeTypeName: 'n8n-nodes-base.slack',
+		labelKey: 'experiments.forceFirstWorkflow.destination.slack',
+		descriptionKey: 'experiments.forceFirstWorkflow.destination.slack.description',
 	},
 ];
 

@@ -15,7 +15,7 @@ describe('FirstWorkflowQuestionCard', () => {
 	it('shows the progress of the question', () => {
 		const { getByText } = renderCard({ props: { questionId: 'provider' } });
 
-		expect(getByText('Question 3 of 3')).toBeInTheDocument();
+		expect(getByText('Question 3 of 4')).toBeInTheDocument();
 	});
 
 	it('answers with the recommended choice when the user does not change it', async () => {
@@ -35,8 +35,17 @@ describe('FirstWorkflowQuestionCard', () => {
 		expect(emitted('answer')).toEqual([[{ id: 'provider', value: 'outlook' }]]);
 	});
 
+	it('answers the destination with Slack', async () => {
+		const { getByTestId, emitted } = renderCard({ props: { questionId: 'destination' } });
+
+		await fireEvent.click(getByTestId('first-workflow-option-slack'));
+		await fireEvent.click(getByTestId('first-workflow-next'));
+
+		expect(emitted('answer')).toEqual([[{ id: 'destination', value: 'slack' }]]);
+	});
+
 	it('offers Continue instead of Next on the last question', () => {
-		const { getByTestId } = renderCard({ props: { questionId: 'provider' } });
+		const { getByTestId } = renderCard({ props: { questionId: 'destination' } });
 
 		expect(getByTestId('first-workflow-next')).toHaveTextContent('Continue');
 	});
