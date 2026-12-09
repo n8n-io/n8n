@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
 	autoMergeOf,
+	autoMergeOutput,
 	removedFindings,
 	renderAutoMerge,
 	renderBody,
@@ -63,6 +64,22 @@ describe('autoMergeOf', () => {
 
 	it('makes a PR without pins not ready', () => {
 		assert.equal(autoMergeOf([]).ready, false);
+	});
+});
+
+describe('autoMergeOutput', () => {
+	it('writes the decision and an empty reason for a ready PR', () => {
+		assert.equal(
+			autoMergeOutput({ ready: true, reasons: [] }),
+			'auto-merge=true\nauto-merge-reason=\n',
+		);
+	});
+
+	it('writes the reasons of a PR that is not ready', () => {
+		assert.equal(
+			autoMergeOutput({ ready: false, reasons: ['a', 'b'] }),
+			'auto-merge=false\nauto-merge-reason=a; b\n',
+		);
 	});
 });
 

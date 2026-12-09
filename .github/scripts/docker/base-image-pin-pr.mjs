@@ -10,9 +10,9 @@
  *
  * Usage: node base-image-pin-pr.mjs --candidates <json> --group daily|review|node
  *   --body <file>
- * Writes changed=true|false, sources=<names>, title=<PR title> and
- * auto-merge=true|false to $GITHUB_OUTPUT, and the PR body to
- * $GITHUB_STEP_SUMMARY, so a preview run shows the PR.
+ * Writes changed=true|false, sources=<names>, title=<PR title>,
+ * auto-merge=true|false and auto-merge-reason=<reasons> to $GITHUB_OUTPUT, and
+ * the PR body to $GITHUB_STEP_SUMMARY, so a preview run shows the PR.
  */
 
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
@@ -52,6 +52,10 @@ export function autoMergeOf(pins) {
 	const reasons = [...new Set(pins.flatMap((pin) => reviewReasons(pin)))];
 	return { ready: pins.length > 0 && reasons.length === 0, reasons };
 }
+
+/** The auto-merge outputs of a PR: `auto-merge`, and `auto-merge-reason` (empty when ready). */
+export const autoMergeOutput = ({ ready, reasons }) =>
+	`auto-merge=${ready}\nauto-merge-reason=${reasons.join('; ')}\n`;
 
 /** The line of the PR body that tells the auto-merge decision. */
 export function renderAutoMerge({ ready, reasons }) {
@@ -206,10 +210,9 @@ function main() {
 	console.log(`${values.group}: ${sources || 'no ready candidate'}`);
 	if (process.env.GITHUB_OUTPUT) {
 		const title = results.length > 0 ? titleOf(values.group, results) : '';
-		const { ready } = autoMergeOf(results);
 		appendFileSync(
 			process.env.GITHUB_OUTPUT,
-			`changed=${results.length > 0}\nsources=${sources}\ntitle=${title}\nauto-merge=${ready}\n`,
+			`changed=${results.length > 0}\nsources=${sources}\ntitle=${title}\n${autoMergeOutput(autoMergeOf(results))}`,
 		);
 	}
 }

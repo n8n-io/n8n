@@ -278,13 +278,16 @@ export const GATE_MS = 24 * 60 * 60 * 1000;
  * CI builds and tests the images, but it does not check these facts. Empty
  * when the digest can auto-merge.
  */
-export function reviewReasons({ platforms = [], gateSkipped = false, publisher }) {
+export function reviewReasons({ platforms = [], gateSkipped = false, publisher, nodePatch }) {
 	const reasons = [];
 	if (platforms.some((platform) => (platform.addedPackages ?? []).length > 0))
 		reasons.push('a pin adds packages to the image');
 	if (gateSkipped) reasons.push('a manual run skipped the 24-hour gate');
-	// A publish time from the DHI log is weaker than Rekor: DHI controls that log.
-	if (publisher?.timeSource === 'dhi-log') reasons.push('a publish time comes from the DHI log');
+	// A publish time from the DHI log is weaker than Rekor: DHI controls that log. A Node
+	// update accepts it: the DHI key verified the signature, and by that log the image is
+	// at least 24 hours old.
+	if (publisher?.timeSource === 'dhi-log' && !nodePatch)
+		reasons.push('a publish time comes from the DHI log');
 	return reasons;
 }
 
@@ -294,7 +297,9 @@ export function reviewReasons({ platforms = [], gateSkipped = false, publisher }
  * least 24 hours old. A manual run skips the gate. A digest with a reason in
  * reviewReasons is ready without auto-merge, so that a person reviews it.
  * `group` names its PR: `daily`, `review`, or `node` for a Node patch. The Node
- * PR can auto-merge when none of its pins has a reason.
+ * PR can auto-merge when none of its pins has a reason: each pin passed the
+ * 24-hour gate (with a publish time from Rekor or from the DHI log) and adds no
+ * package.
  */
 export function applyGate(candidate, publisher, { now, skipGate }) {
 	const checked = { ...candidate, publisher };
@@ -304,7 +309,12 @@ export function applyGate(candidate, publisher, { now, skipGate }) {
 		return { ...checked, status: publisher.publishedAt ? 'in-24h-gate' : 'no-publish-time' };
 	}
 	const autoMerge =
-		reviewReasons({ platforms: candidate.platforms, gateSkipped: gated, publisher }).length === 0;
+		reviewReasons({
+			platforms: candidate.platforms,
+			gateSkipped: gated,
+			publisher,
+			nodePatch: candidate.nodePatch,
+		}).length === 0;
 	const group = candidate.nodePatch ? 'node' : autoMerge ? 'daily' : 'review';
 	return { ...checked, status: 'ready', autoMerge, group, gateSkipped: gated };
 }

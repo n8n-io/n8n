@@ -13,8 +13,8 @@
  *
  * Usage: node base-image-chain-pr.mjs --workflow <file> --sha <commit>
  *   --subject <commit subject> --run-url <url> --body <file> [--any-commit]
- * Writes changed=true|false, title=<PR title>, branch=<PR branch> and
- * auto-merge=true|false to $GITHUB_OUTPUT, and the PR body to
+ * Writes changed=true|false, title=<PR title>, branch=<PR branch>,
+ * auto-merge=true|false and auto-merge-reason (empty) to $GITHUB_OUTPUT, and the PR body to
  * $GITHUB_STEP_SUMMARY. A chain PR is ready for auto-merge: it pins images that
  * master built from merged PRs.
  */
@@ -26,7 +26,7 @@ import { pathToFileURL } from 'node:url';
 
 import { readNodeVersion } from '../resolve-node-version.mjs';
 import { readPin } from './base-image-candidates.mjs';
-import { GROUPS, renderAutoMerge, updatePins } from './base-image-pin-pr.mjs';
+import { GROUPS, autoMergeOutput, renderAutoMerge, updatePins } from './base-image-pin-pr.mjs';
 
 const BAKE_FILE = 'docker/docker-bake.hcl';
 
@@ -262,7 +262,7 @@ async function main() {
 	if (process.env.GITHUB_OUTPUT) {
 		appendFileSync(
 			process.env.GITHUB_OUTPUT,
-			`changed=${changes.length > 0}\ntitle=${title}\nbranch=${branch}\nauto-merge=${changes.length > 0}\n`,
+			`changed=${changes.length > 0}\ntitle=${title}\nbranch=${branch}\n${autoMergeOutput({ ready: changes.length > 0, reasons: [] })}`,
 		);
 	}
 }
