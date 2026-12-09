@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ProjectPolicySummary } from '@n8n/api-types';
 import { useDocumentTitle } from '@n8n/composables/useDocumentTitle';
+import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
 import {
 	N8nAlertDialog,
@@ -13,6 +14,7 @@ import {
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 
@@ -34,6 +36,7 @@ const router = useRouter();
 const toast = useToast();
 const rootStore = useRootStore();
 const documentTitle = useDocumentTitle();
+const telemetry = useTelemetry();
 const { entryRouteName, canManageProjectPolicies } = usePolicyAdminAccess();
 // The page redirects when this is false, so it renders nothing in the meantime.
 const canOpen = computed(
@@ -77,6 +80,10 @@ function onEdit(project: ProjectPolicySummary | null) {
 	if (!project) {
 		void router.push({ name: INSTANCE_POLICY_VIEW });
 	} else if (project.hasPolicy) {
+		telemetry.track(TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_OPENED_PROJECT_POLICY, {
+			project_id: project.projectId,
+			source: 'all_projects',
+		});
 		void router.push({ name: PROJECT_POLICY_VIEW, params: { teamProjectId: project.projectId } });
 	} else {
 		dialogProjectId.value = project.projectId;
