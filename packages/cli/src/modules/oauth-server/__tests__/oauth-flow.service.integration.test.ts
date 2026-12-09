@@ -654,12 +654,18 @@ describe('complete against a registered source', () => {
 		},
 	);
 
-	test('returns through the trigger callback and holds the ID token when the source borrows the SSO login client', async () => {
+	test('returns through the trigger callback and holds the ID token when the source holds the OIDC login', async () => {
 		const { endpoints } = Container.get(GlobalConfig);
 		const ssoCallback = `${instanceBaseUrl}/${endpoints.rest}/oauth2/trigger-callback`;
-		// The SSO settings save writes `login`; the admin store refuses it, so add it on read.
+		// The SSO settings save writes the SSO client into the source and adds `login`; the admin
+		// store refuses `login`, so add it on read.
 		const { source, resourceUrl } = await triggerAtIdp({
-			source: { authentication: { client: undefined, allowedTokenTypes: ['JWT', 'at+jwt'] } },
+			source: {
+				authentication: {
+					client: { kind: 'registered', clientId: 'sso-client', clientSecret: 'sso-secret' },
+					allowedTokenTypes: ['JWT', 'at+jwt'],
+				},
+			},
 		});
 		const trustedSources = Container.get(TrustedSourceStore);
 		const getById = trustedSources.getById.bind(trustedSources);

@@ -70,7 +70,7 @@ describe('OIDC service', () => {
 		it('should initialize with default config', () => {
 			expect(oidcService.getRedactedConfig()).toEqual({
 				clientId: '',
-				clientSecret: '',
+				clientSecret: OIDC_CLIENT_SECRET_REDACTED_VALUE,
 				discoveryEndpoint: 'http://n8n.io/not-set',
 				loginEnabled: false,
 				prompt: 'select_account',

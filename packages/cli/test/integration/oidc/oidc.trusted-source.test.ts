@@ -95,8 +95,18 @@ describe('OIDC settings as a trusted source', () => {
 
 		const source = await ssoSource();
 		expect(source).toMatchObject({ name: 'SSO (OIDC)', managedBy: 'admin', issuer: ISSUER });
-		expect(source.config.surfaces).toEqual({ 'sso-login': { audiences: ['sso-client'] } });
-		expect((source.config.authentication as { client?: unknown }).client).toBeUndefined();
+		expect(source.config.surfaces).toEqual({
+			trigger: {},
+			'public-api': {},
+			'instance-mcp': {},
+			apps: {},
+			'mcp-servers': {},
+			'sso-login': { audiences: ['sso-client'] },
+		});
+		expect((source.config.authentication as { client?: unknown }).client).toMatchObject({
+			kind: 'registered',
+			clientId: 'sso-client',
+		});
 		expect(source.config.login).toEqual({
 			enabled: true,
 			oidc: {
@@ -137,7 +147,14 @@ describe('OIDC settings as a trusted source', () => {
 		expect(await rows.count()).toBe(1);
 		const source = await ssoSource();
 		expect(source).toMatchObject({ id: admin.id, name: 'Okta triggers' });
-		expect(Object.keys(source.config.surfaces).sort()).toEqual(['sso-login', 'trigger']);
+		expect(Object.keys(source.config.surfaces).sort()).toEqual([
+			'apps',
+			'instance-mcp',
+			'mcp-servers',
+			'public-api',
+			'sso-login',
+			'trigger',
+		]);
 	});
 
 	it('moves the login when the provider changes', async () => {

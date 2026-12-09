@@ -3,7 +3,7 @@ import { defineStore } from 'pinia';
 import { useRootStore } from '@n8n/stores/useRootStore';
 
 import * as trustedSourcesApi from './trusted-sources.api';
-import type { TrustedSource, TrustedSourceConfigPayload } from './trusted-sources.types';
+import type { TrustedSource } from './trusted-sources.types';
 
 export const useTrustedSourcesStore = defineStore('trustedSources', () => {
 	const rootStore = useRootStore();
@@ -36,33 +36,10 @@ export const useTrustedSourcesStore = defineStore('trustedSources', () => {
 	const fetchSource = async (id: string) =>
 		remember(await trustedSourcesApi.getTrustedSource(rootStore.restApiContext, id));
 
-	const createSource = async (body: {
-		name: string;
-		issuer: string;
-		config: TrustedSourceConfigPayload;
-	}) => remember(await trustedSourcesApi.createTrustedSource(rootStore.restApiContext, body));
-
-	const updateSource = async (
-		id: string,
-		body: { name?: string; issuer?: string; config?: TrustedSourceConfigPayload },
-	) => remember(await trustedSourcesApi.updateTrustedSource(rootStore.restApiContext, id, body));
-
-	const checkSource = async (id: string) =>
-		remember(await trustedSourcesApi.checkTrustedSource(rootStore.restApiContext, id));
-
-	const deleteSource = async (id: string) => {
-		await trustedSourcesApi.deleteTrustedSource(rootStore.restApiContext, id);
-		sources.value = sources.value.filter((item) => item.id !== id);
-	};
-
 	return {
 		sources,
 		isLoading,
 		fetchSources,
 		fetchSource,
-		createSource,
-		updateSource,
-		checkSource,
-		deleteSource,
 	};
 });

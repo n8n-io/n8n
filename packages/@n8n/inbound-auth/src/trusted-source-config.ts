@@ -197,10 +197,8 @@ export type SamlAttributeMapping = z.infer<typeof SamlAttributeMappingSchema>;
 export const OidcPromptSchema = z.enum(['none', 'login', 'consent', 'select_account', 'create']);
 
 /**
- * What only the n8n SSO login reads: the switch, and the OIDC settings the login uses. The source
- * owns the provider's client (`authentication.client`); `oidc.clientId` overrides it for the SSO
- * login only and is empty to use the source client (`ssoClientOf`). Only the SSO settings save
- * writes this block.
+ * What only the n8n SSO login reads: the switch, and the OIDC settings the login uses. Only the
+ * SSO settings save writes this block.
  */
 export const SsoLoginSettingsSchema = z.object({
 	enabled: z.boolean().default(false),
@@ -209,7 +207,7 @@ export const SsoLoginSettingsSchema = z.object({
 		.object({
 			// As the admin entered it. Not `HttpsUrl`: the SSO page accepts an internal http IdP.
 			discoveryEndpoint: z.string().url(),
-			// Empty or absent: the login uses the source's client.
+			// Empty only in rows saved before the SSO form required a client: the login refuses them.
 			clientId: z.string().default(''),
 			// Plain text: the whole config document is encrypted at rest.
 			clientSecret: z.string().default(''),

@@ -129,11 +129,22 @@ function mergeSsoLogin(
 			// The source was SAML only: it becomes an OIDC source that also holds the SAML login.
 			authentication = incoming.authentication;
 			if (login.saml) login.saml = { ...login.saml, provider: current.authentication };
+		} else if (incoming.authentication.type === 'oauth2') {
+			// The source's client follows the SSO client, so a trigger sign-in uses the same app.
+			authentication = {
+				...current.authentication,
+				client: incoming.authentication.client ?? current.authentication.client,
+			};
 		}
 		return {
 			...current,
 			authentication,
-			surfaces: { ...current.surfaces, 'sso-login': incoming.surfaces['sso-login'] ?? {} },
+			// Surfaces the source lacks are added; the ones it has keep their settings.
+			surfaces: {
+				...incoming.surfaces,
+				...current.surfaces,
+				'sso-login': incoming.surfaces['sso-login'] ?? {},
+			},
 			login,
 		};
 	}
@@ -513,7 +524,7 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 		}
 
 		// Before the insert, so a deleted holder frees the name a new source may take.
-		const written = await this.removeSsoLoginExcept(protocol, target?.id, ctx);
+		const written = await this.removeSsoLoginExcept(protocol, target?.id, ctx, input.name);
 
 		try {
 			if (target) {
@@ -565,18 +576,21 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 
 	/**
 	 * Removes the `protocol` login from every source that holds it, except `keepId`. A source left
-	 * with no surface is deleted. Used by a save without an issuer (SAML without metadata).
+	 * with no surface is deleted, and so is one the SSO save created (`ssoSourceName`) once it holds
+	 * no login. Used by a save without an issuer (SAML without metadata).
 	 */
 	async removeSsoLoginExcept(
 		protocol: SsoProtocol,
 		keepId: string | undefined,
 		ctx: OperationContext,
+		ssoSourceName?: string,
 	): Promise<SsoSourceWrite['rows']> {
 		const written: SsoSourceWrite['rows'] = [];
 		for (const holder of await this.findSsoLoginHolders(protocol, ctx)) {
 			if (holder.row.id === keepId) continue;
 			const remaining = withoutSsoLogin(holder.config, protocol);
-			if (Object.keys(remaining.surfaces).length === 0) {
+			const createdBySso = holder.row.name === ssoSourceName && remaining.login === undefined;
+			if (Object.keys(remaining.surfaces).length === 0 || createdBySso) {
 				await this.trustedSourceRepository.deleteById(holder.row.id, ctx); // bindings cascade
 			} else {
 				await this.trustedSourceRepository.updateById(

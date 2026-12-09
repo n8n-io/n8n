@@ -59,8 +59,24 @@ export type TrustedSourceSamlAuthentication = {
 
 export type TrustedSourceLogin = {
 	enabled: boolean;
-	oidc?: { discoveryEndpoint: string; clientId: string; prompt: string };
-	saml?: { enabled: boolean; loginLabel: string };
+	emailVerifiedRequired?: boolean;
+	oidc?: {
+		discoveryEndpoint: string;
+		clientId: string;
+		prompt: string;
+		acrValues: string[];
+		additionalScopes: string;
+		rpInitiatedLogoutEnabled: boolean;
+	};
+	saml?: {
+		enabled: boolean;
+		emailVerifiedRequired?: boolean;
+		loginLabel: string;
+		ignoreSSL: boolean;
+		relayState: string;
+		provider?: { metadataUrl?: string };
+		mapping?: Record<string, string | string[] | undefined>;
+	};
 };
 
 export type TrustedSourceIdentity = {
@@ -69,17 +85,6 @@ export type TrustedSourceIdentity = {
 	provision: { person?: 'off' | 'jit'; human?: 'off' | 'jit' };
 	roleMapping: { mode: 'off' | 'on-provision' | 'continuous'; fallbackInstanceRole?: string };
 	[key: string]: unknown;
-};
-
-/**
- * The config that `POST` and `PATCH` take. The API refuses `login` and the `sso-login` surface:
- * the SSO settings own them, and the server keeps them on a `PATCH`.
- */
-export type TrustedSourceConfigPayload = {
-	version: 3;
-	authentication: TrustedSourceOauth2Authentication;
-	surfaces: Partial<Record<Exclude<TrustedSourceSurfaceId, 'sso-login'>, { audiences?: string[] }>>;
-	identity?: Partial<TrustedSourceIdentity>;
 };
 
 /** `GET /trusted-sources/:id`. The API already blanks every secret. */

@@ -18,15 +18,12 @@ import { Service } from '@n8n/di';
 import {
 	deriveCapabilities,
 	ResourceAdmission,
-	redirectLoginClientOf,
 	resolveOAuth2Endpoints,
 	TrustedSourceStore,
 	type Capability,
 	type Oauth2Authentication,
-	type RedirectLoginClient,
 	type SurfaceId,
 	type TrustedSource,
-	usesSsoLoginClient,
 } from '@n8n/inbound-auth';
 import { getJwtExpiry } from '@n8n/utils/get-jwt-expiry';
 import { isRecord } from '@n8n/utils/is-record';
@@ -118,8 +115,8 @@ type IssuedTokens = {
 };
 
 /**
- * The token a trigger holds. A trigger that borrows the SSO login's client holds the ID token:
- * a provider's access token for that client may target the provider's own APIs (an Okta org
+ * The token a trigger holds. A source that holds the OIDC login hands out the ID token: a
+ * provider's access token for that client may target the provider's own APIs (an Okta org
  * server), so its audience cannot be checked. The ID token's audience is the client id.
  * `expiresIn` belongs to the access token, so the ID token's own `exp` sets the lifetime then.
  */
@@ -128,7 +125,7 @@ function triggerTokenOf(
 	tokens: IssuedTokens,
 ): { token: string; expiresIn?: number } {
 	// With an OIDC login on the source, the ID token's audience (the client id) is accepted.
-	if (tokens.idToken && (usesSsoLoginClient(source.config) || source.config.login?.oidc)) {
+	if (tokens.idToken && source.config.login?.oidc) {
 		return { token: tokens.idToken, expiresIn: secondsUntilExpiry(tokens.idToken) };
 	}
 	return { token: tokens.accessToken, expiresIn: tokens.expiresIn };
@@ -383,7 +380,7 @@ export class OAuth2FlowService implements N8nOAuth2Flow {
 	 * provider, so every registered client returns to one fixed trigger callback, which forwards
 	 * the flow on to the resource URL. A virtual client returns to the resource URL directly.
 	 */
-	private redirectUriOf(client: RedirectLoginClient, resourceUrl: string): string {
+	private redirectUriOf(client: RedirectLogin['client'], resourceUrl: string): string {
 		if (client.kind === 'virtual') return resourceUrl;
 		return `${this.urlService.getInstanceBaseUrl()}/${this.globalConfig.endpoints.rest}/oauth2/trigger-callback`;
 	}
@@ -488,7 +485,7 @@ export class OAuth2FlowService implements N8nOAuth2Flow {
 			source.config,
 			source.metadata?.documents ?? [],
 		);
-		const client = redirectLoginClientOf(source.config);
+		const client = authentication.type === 'oauth2' ? authentication.client : undefined;
 		// The capability holds only when all three exist; this narrows the types.
 		if (authentication.type !== 'oauth2' || !client || !authorizationEndpoint || !tokenEndpoint) {
 			throw new UnexpectedError(

@@ -84,8 +84,6 @@ const DEFAULT_OIDC_RUNTIME_CONFIG: OidcRuntimeConfig = {
 	discoveryEndpoint: new URL('http://n8n.io/not-set'),
 };
 
-const NO_SOURCE_CLIENT_MESSAGE = 'The trusted source has no OAuth client. Add one on its page.';
-
 /** The login callback arrived while the login has no usable trusted source: answered with 401. */
 export class SsoLoginDisabledError extends AuthError {}
 
@@ -164,8 +162,7 @@ export class OidcService {
 		return {
 			...this.oidcConfig,
 			discoveryEndpoint: this.oidcConfig.discoveryEndpoint.toString(),
-			// Empty means the login uses the trusted source's client: nothing to redact.
-			clientSecret: this.oidcConfig.clientSecret ? OIDC_CLIENT_SECRET_REDACTED_VALUE : '',
+			clientSecret: OIDC_CLIENT_SECRET_REDACTED_VALUE,
 		};
 	}
 
@@ -302,7 +299,7 @@ export class OidcService {
 			throw new SsoLoginDisabledError('OIDC login is not enabled');
 		}
 		if (!settings.clientId) {
-			throw new SsoLoginDisabledError(NO_SOURCE_CLIENT_MESSAGE);
+			throw new SsoLoginDisabledError('OIDC login has no client. Enter one in the SSO settings.');
 		}
 		return {
 			config: { ...settings, discoveryEndpoint: new URL(settings.discoveryEndpoint) },
@@ -820,27 +817,18 @@ export class OidcService {
 		}
 		// Discovery makes network calls, so it runs before the transaction opens.
 		const store = this.trustedSourceStoreForSave();
-		// An empty client ID means "use the trusted source's client". Only the source can hold one.
-		if (!store && (!newConfig.clientId || !newConfig.clientSecret)) {
-			throw new UserError('Enter a client ID and a client secret.');
-		}
-		if (!newConfig.clientId) newConfig.clientSecret = '';
 		let issuer = '';
 		try {
-			const discoveryClient = newConfig.clientId
-				? { clientId: newConfig.clientId, clientSecret: newConfig.clientSecret }
-				: await this.sourceClientFor(discoveryEndpoint, store);
 			const discoveredMetadata = await this.createProxyAwareConfiguration(
 				discoveryEndpoint,
-				discoveryClient.clientId,
-				discoveryClient.clientSecret,
+				newConfig.clientId,
+				newConfig.clientSecret,
 			);
 			// TODO: validate Metadata against features
 			this.logger.debug(`Discovered OIDC metadata: ${JSON.stringify(discoveredMetadata)}`);
 			// The provider names its own issuer; a URL-derived guess can differ from the `iss` claim.
 			if (store) issuer = discoveredMetadata.serverMetadata().issuer;
 		} catch (error) {
-			if (error instanceof UserError) throw error;
 			this.logger.error('Failed to discover OIDC metadata', { error });
 			throw new UserError('Failed to discover OIDC metadata, based on the provided configuration');
 		}
@@ -857,9 +845,7 @@ export class OidcService {
 				OIDC_PREFERENCES_DB_KEY,
 				JSON.stringify({
 					...newConfig,
-					clientSecret: newConfig.clientSecret
-						? await this.cipher.encryptV2(newConfig.clientSecret)
-						: '',
+					clientSecret: await this.cipher.encryptV2(newConfig.clientSecret),
 				}),
 				true,
 				ctx,
@@ -897,28 +883,6 @@ export class OidcService {
 		}
 
 		await this.broadcastReloadOIDCConfigurationCommand();
-	}
-
-	/**
-	 * The registered client of the trusted source for the provider behind `discoveryEndpoint`.
-	 * Discovery without a client reads the issuer, which selects the source.
-	 */
-	private async sourceClientFor(
-		discoveryEndpoint: URL,
-		store: TrustedSourceDbStore | undefined,
-	): Promise<{ clientId: string; clientSecret: string }> {
-		const noClient = new UserError(
-			'Enter a client ID, or add a client to the trusted source for this issuer.',
-		);
-		if (!store) throw noClient;
-		const metadata = await this.createProxyAwareConfiguration(discoveryEndpoint, 'n8n', '');
-		const source = await store.getByIssuer(metadata.serverMetadata().issuer);
-		const client =
-			source?.config.authentication.type === 'oauth2'
-				? source.config.authentication.client
-				: undefined;
-		if (client?.kind !== 'registered') throw noClient;
-		return { clientId: client.clientId, clientSecret: client.clientSecret ?? '' };
 	}
 
 	/**

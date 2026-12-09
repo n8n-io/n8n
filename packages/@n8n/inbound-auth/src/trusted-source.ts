@@ -126,72 +126,6 @@ export function resolveOAuth2Endpoints(
 	};
 }
 
-export type RedirectLoginClient = NonNullable<
-	Extract<TrustedSourceAuthentication, { type: 'oauth2' }>['client']
->;
-
-/**
- * The client a trigger's browser sign-in uses: the source's own client, else (for older sources
- * that have none) the client of its OIDC SSO login.
- */
-export function redirectLoginClientOf(
-	config: TrustedSourceConfigLatest,
-): RedirectLoginClient | undefined {
-	if (config.authentication.type !== 'oauth2') return undefined;
-	const own = config.authentication.client;
-	const oidc = config.login?.oidc;
-	const ssoScopes = oidc
-		? ['openid', 'email', 'profile', ...oidc.additionalScopes.split(/\s+/)].filter(
-				(scope, index, all) => scope && all.indexOf(scope) === index,
-			)
-		: undefined;
-	if (own?.kind === 'registered') {
-		// The SSO login names the same client: fill in its secret when the source has none.
-		const sameAsSso = !!oidc?.clientId && own.clientId === oidc.clientId;
-		return {
-			...own,
-			clientSecret: own.clientSecret ?? (sameAsSso ? oidc.clientSecret || undefined : undefined),
-			// Providers such as Okta refuse an authorization request without a scope.
-			scopes: own.scopes?.length ? own.scopes : (ssoScopes ?? ['openid']),
-		};
-	}
-	if (own) return own;
-	if (!oidc?.clientId) return undefined;
-	return {
-		kind: 'registered',
-		clientId: oidc.clientId,
-		clientSecret: oidc.clientSecret || undefined,
-		scopes: ssoScopes,
-	};
-}
-
-export type SsoClient = { clientId: string; clientSecret?: string };
-
-/**
- * The client the OIDC SSO login uses: its own client when `login.oidc.clientId` is set, else the
- * source's registered client. `undefined` when neither exists.
- */
-export function ssoClientOf(config: TrustedSourceConfigLatest): SsoClient | undefined {
-	const oidc = config.login?.oidc;
-	if (oidc?.clientId) {
-		return { clientId: oidc.clientId, clientSecret: oidc.clientSecret || undefined };
-	}
-	const own = config.authentication.type === 'oauth2' ? config.authentication.client : undefined;
-	if (own?.kind !== 'registered') return undefined;
-	return { clientId: own.clientId, clientSecret: own.clientSecret };
-}
-
-/**
- * Whether the redirect-login client is the client the OIDC SSO login uses. The provider then
- * issues an ID token whose `aud` is that client, which the SSO login trusts.
- */
-export function usesSsoLoginClient(config: TrustedSourceConfigLatest): boolean {
-	if (!config.login?.oidc) return false;
-	const client = redirectLoginClientOf(config);
-	const sso = ssoClientOf(config);
-	return !!sso && client?.kind === 'registered' && client.clientId === sso.clientId;
-}
-
 /** Pure: capabilities come from the config and the discovered metadata, never from the network. */
 export function deriveCapabilities(
 	config: TrustedSourceConfigLatest,
@@ -207,7 +141,7 @@ export function deriveCapabilities(
 	);
 	// A local keystore is discovered like any other source, so it also needs a jwks_uri.
 	if (jwksUri) capabilities.add('verify-jwt');
-	if (redirectLoginClientOf(config) && authorizationEndpoint && tokenEndpoint) {
+	if (authentication.client && authorizationEndpoint && tokenEndpoint) {
 		capabilities.add('redirect-login');
 	}
 	return capabilities;

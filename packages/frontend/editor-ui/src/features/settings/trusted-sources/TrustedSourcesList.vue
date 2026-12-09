@@ -4,11 +4,9 @@ import { useRouter } from 'vue-router';
 import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
-import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useToast } from '@n8n/composables/useToast';
 import {
 	N8nBadge,
-	N8nButton,
 	N8nCallout,
 	N8nHeading,
 	N8nPreviewBadge,
@@ -22,7 +20,6 @@ import type { TableHeader } from '@n8n/design-system/legacy';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { VIEWS } from '@/app/constants';
 
-import TrustedSourceCreateDialog from './TrustedSourceCreateDialog.vue';
 import TrustedSourceStatus from './TrustedSourceStatus.vue';
 import { useTrustedSourcesStore } from './trusted-sources.store';
 import type { TrustedSource } from './trusted-sources.types';
@@ -34,15 +31,6 @@ const documentTitle = useDocumentTitle();
 const store = useTrustedSourcesStore();
 const { showError } = useToast();
 const { next: nextLoad } = useLatestFetch();
-const rbacStore = useRBACStore();
-
-const canCreate = computed(() => rbacStore.hasScope('trustedSource:create'));
-const showCreateDialog = ref(false);
-
-async function onCreated(source: TrustedSource) {
-	showCreateDialog.value = false;
-	await openSource(source);
-}
 
 const loadFailed = ref(false);
 const apiUnavailable = ref(false);
@@ -142,17 +130,6 @@ onMounted(async () => {
 			</template>
 		</N8nSettingsPageHeader>
 
-		<div v-if="canCreate && !apiUnavailable" :class="$style.toolbar">
-			<N8nButton
-				icon="plus"
-				data-test-id="trusted-source-add"
-				data-attr="trusted-source-add"
-				@click="showCreateDialog = true"
-			>
-				{{ i18n.baseText('settings.trustedSources.create.title') }}
-			</N8nButton>
-		</div>
-
 		<N8nCallout v-if="apiUnavailable" theme="warning" data-test-id="trusted-sources-unavailable">
 			{{ i18n.baseText('settings.trustedSources.unavailable') }}
 		</N8nCallout>
@@ -235,21 +212,10 @@ onMounted(async () => {
 				</div>
 			</template>
 		</N8nDataTableServer>
-
-		<TrustedSourceCreateDialog
-			v-if="showCreateDialog"
-			@close="showCreateDialog = false"
-			@created="onCreated"
-		/>
 	</N8nSettingsLayout>
 </template>
 
 <style lang="scss" module>
-.toolbar {
-	display: flex;
-	justify-content: flex-end;
-}
-
 .row {
 	cursor: pointer;
 }

@@ -1,7 +1,6 @@
 import type { OidcConfigDto } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import type { EventService, UrlService } from '@n8n/backend-services';
-import type { OAuth2FlowProxy } from '@n8n/backend-services/auth';
 import type { GlobalConfig, InstanceSettingsLoaderConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
 import { GLOBAL_MEMBER_ROLE, type AuthenticatedRequest, type Person } from '@n8n/db';
@@ -35,7 +34,6 @@ const logger = mock<Logger>();
 const instanceSettingsLoaderConfig = mock<InstanceSettingsLoaderConfig>({
 	ssoManagedByEnv: false,
 });
-const oauth2Flow = mock<OAuth2FlowProxy>();
 const controller = new OidcController(
 	oidcService,
 	authService,
@@ -44,7 +42,6 @@ const controller = new OidcController(
 	globalConfig,
 	logger,
 	instanceSettingsLoaderConfig,
-	oauth2Flow,
 );
 
 const person = mock<Person>({
@@ -69,57 +66,6 @@ describe('OidcController', () => {
 		beforeEach(() => {
 			// Default: non-test mode for regular login tests
 			oidcService.verifyState.mockReturnValue({ state: 'n8n_state:uuid' });
-			oauth2Flow.pendingFlowResourceUrl.mockResolvedValue(undefined);
-		});
-
-		describe('trigger flows', () => {
-			const resourceUrl = 'http://localhost:5678/form/abc';
-
-			test('forwards a pending trigger flow to its resource URL with the code and state', async () => {
-				oauth2Flow.pendingFlowResourceUrl.mockResolvedValue(resourceUrl);
-				const req = mock<AuthlessRequest>({
-					originalUrl: '/sso/oidc/callback?code=c1&state=s1',
-					query: { code: 'c1', state: 's1', redirect: 'https://evil.example.com' },
-					cookies: {},
-				});
-				const res = mock<Response>();
-
-				await controller.callbackHandler(req, res);
-
-				expect(oauth2Flow.pendingFlowResourceUrl).toHaveBeenCalledWith('s1');
-				expect(res.redirect).toHaveBeenCalledWith(302, `${resourceUrl}?code=c1&state=s1`);
-				expect(oidcService.loginUser).not.toHaveBeenCalled();
-			});
-
-			test('forwards an error response of the provider', async () => {
-				oauth2Flow.pendingFlowResourceUrl.mockResolvedValue(resourceUrl);
-				const req = mock<AuthlessRequest>({
-					originalUrl: '/sso/oidc/callback?error=access_denied&state=s1',
-					query: { error: 'access_denied', error_description: 'no', state: 's1' },
-					cookies: {},
-				});
-				const res = mock<Response>();
-
-				await controller.callbackHandler(req, res);
-
-				expect(res.redirect).toHaveBeenCalledWith(
-					302,
-					`${resourceUrl}?state=s1&error=access_denied&error_description=no`,
-				);
-			});
-
-			test('runs the SSO login when the state is not a trigger flow', async () => {
-				const req = mock<AuthlessRequest>({
-					originalUrl: '/sso/oidc/callback?code=c1&state=s1',
-					query: { code: 'c1', state: 's1' },
-					cookies: {},
-				});
-				const res = mock<Response>();
-
-				await controller.callbackHandler(req, res);
-
-				expect(res.redirect).not.toHaveBeenCalledWith(302, expect.stringContaining(resourceUrl));
-			});
 		});
 
 		test('Should issue cookie with MFA flag set to true on successful OIDC login', async () => {
@@ -624,7 +570,6 @@ describe('OidcController', () => {
 			globalConfig,
 			logger,
 			envManagedConfig,
-			oauth2Flow,
 		);
 
 		test('saveConfiguration should reject writes when managed by env', async () => {

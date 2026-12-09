@@ -15,7 +15,7 @@ import type {
 } from '@modelcontextprotocol/sdk/shared/auth.js';
 import type { McpClientConnectedPeriod, McpClientTypeFilter } from '@n8n/api-types';
 import { getMcpClientType, MCP_CLIENT_TYPE_FILTER_BUCKETS } from '@n8n/api-types';
-import { isEnvFeatureEnabled, Logger } from '@n8n/backend-common';
+import { Logger } from '@n8n/backend-common';
 import { EventService, UrlService } from '@n8n/backend-services';
 import { ProtectedResourceRegistry, type ProtectedResource } from '@n8n/backend-services/auth';
 import { GlobalConfig } from '@n8n/config';
@@ -27,7 +27,6 @@ import type { Response } from 'express';
 
 import { AuthService } from '@/auth/auth.service';
 import { ForbiddenError } from '@n8n/errors';
-import { isOidcLicensedAndEnabled, isSamlLicensedAndEnabled } from '@/sso.ee/sso-helpers';
 import { UserManagementMailer } from '@/user-management/email';
 
 import type { OAuthClient } from './database/entities/oauth-client.entity';
@@ -534,17 +533,15 @@ export class OAuthServerService implements OAuthServerProvider {
 				...(requestedScopes && requestedScopes.length > 0 && { requestedScopes }),
 			};
 
-			const session = await this.tryAutoApproveConsent(res, sessionPayload, client);
+			const autoApproval = await this.tryAutoApproveConsent(res, sessionPayload, client);
 
-			if (session.redirectUrl) {
-				res.redirect(session.redirectUrl);
+			if (autoApproval) {
+				res.redirect(autoApproval.redirectUrl);
 				return;
 			}
 
 			const flowId = this.oauthSessionService.createSession(res, sessionPayload);
-			const consentPath = `/oauth/consent?flow=${flowId}`;
-			// A visitor without a session goes to the SSO login, which returns to the consent page.
-			res.redirect((session.signedIn ? null : this.ssoLoginUrl(consentPath)) ?? consentPath);
+			res.redirect(`/oauth/consent?flow=${flowId}`);
 		} catch (error) {
 			if (error instanceof InvalidResourceIndicatorError) {
 				this.logger.warn('Rejecting OAuth authorization request with invalid resource', {
@@ -693,9 +690,8 @@ export class OAuthServerService implements OAuthServerProvider {
 		res: Response,
 		sessionPayload: OAuthSessionPayload,
 		client: OAuthClientInformationFull,
-	): Promise<{ signedIn: boolean; redirectUrl: string | null }> {
+	): Promise<{ redirectUrl: string } | null> {
 		const req = res.req;
-		let signedIn = false;
 		const cookie = this.authService.getCookieToken(req);
 		if (cookie) {
 			let user: User | undefined;
@@ -709,31 +705,14 @@ export class OAuthServerService implements OAuthServerProvider {
 			}
 
 			if (user) {
-				signedIn = true;
 				const reuseResult = await this.oauthConsentService.tryReuseConsent(user, sessionPayload);
 				if (reuseResult) {
-					return { signedIn, redirectUrl: reuseResult.redirectUrl };
+					return { redirectUrl: reuseResult.redirectUrl };
 				}
 			}
 		}
 
-		return { signedIn, redirectUrl: null };
-	}
-
-	/**
-	 * SSO login that returns to `consentPath`, or `null` to keep the consent page, whose
-	 * sign-in redirect shows the n8n sign-in page first.
-	 */
-	private ssoLoginUrl(consentPath: string): string | null {
-		if (!isEnvFeatureEnabled('N8N_ENV_FEAT_SSO_TRUSTED_SOURCE')) return null;
-		const loginPath = isOidcLicensedAndEnabled()
-			? 'sso/oidc/login?'
-			: isSamlLicensedAndEnabled()
-				? 'sso/saml/initsso?navigate=1&'
-				: null;
-		if (!loginPath) return null;
-		const restEndpoint = this.globalConfig.endpoints.rest;
-		return `${this.urlService.getInstanceBaseUrl()}/${restEndpoint}/${loginPath}redirect=${encodeURIComponent(consentPath)}`;
+		return null;
 	}
 
 	// Resources without `isAvailable` are treated as always available.

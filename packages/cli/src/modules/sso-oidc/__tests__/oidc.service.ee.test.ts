@@ -508,7 +508,10 @@ describe('OidcService', () => {
 					name: 'SSO (OIDC)',
 					issuer: 'https://example.com',
 					config: expect.objectContaining({
-						surfaces: { 'sso-login': { audiences: [mockOidcConfig.clientId] } },
+						surfaces: expect.objectContaining({
+							trigger: {},
+							'sso-login': { audiences: [mockOidcConfig.clientId] },
+						}),
 						login: expect.objectContaining({
 							enabled: true,
 							oidc: expect.objectContaining({
@@ -549,69 +552,6 @@ describe('OidcService', () => {
 			expect(oidcService.getRedactedConfig()).toEqual(before);
 			expect(ssoHelpers.applyAuthenticationMethod).not.toHaveBeenCalled();
 			expect(store.invalidateAfterSsoWrite).not.toHaveBeenCalled();
-		});
-
-		const sourceWithClient = (client?: {
-			kind: 'registered';
-			clientId: string;
-			clientSecret?: string;
-		}) =>
-			({
-				id: 'source-1',
-				issuer: 'https://example.com',
-				config: { authentication: { type: 'oauth2', client } },
-			}) as any;
-
-		it('discovers with the source client and stores an empty client when the client ID is empty', async () => {
-			process.env.N8N_ENV_FEAT_SSO_TRUSTED_SOURCE = 'true';
-			store.getByIssuer.mockResolvedValue(
-				sourceWithClient({ kind: 'registered', clientId: 'source-client', clientSecret: 's' }),
-			);
-
-			await oidcService.updateConfig({
-				...mockOidcConfig,
-				clientId: '',
-				clientSecret: '',
-			} as any as OidcConfigDto);
-
-			expect(store.getByIssuer).toHaveBeenCalledWith('https://example.com');
-			expect(client.discovery).toHaveBeenLastCalledWith(
-				expect.anything(),
-				'source-client',
-				's',
-				undefined,
-				expect.anything(),
-			);
-			expect(store.saveSsoLogin).toHaveBeenCalledWith(
-				expect.objectContaining({
-					config: expect.objectContaining({
-						surfaces: { 'sso-login': {} },
-						login: expect.objectContaining({
-							oidc: expect.objectContaining({ clientId: '', clientSecret: '' }),
-						}),
-					}),
-				}),
-				expect.anything(),
-			);
-			expect(oidcService.getRedactedConfig()).toMatchObject({ clientId: '', clientSecret: '' });
-		});
-
-		it('refuses an empty client ID when the source for the issuer has no client', async () => {
-			process.env.N8N_ENV_FEAT_SSO_TRUSTED_SOURCE = 'true';
-			store.getByIssuer.mockResolvedValue(sourceWithClient(undefined));
-
-			await expect(
-				oidcService.updateConfig({ ...mockOidcConfig, clientId: '', clientSecret: '' } as any),
-			).rejects.toThrow(
-				'Enter a client ID, or add a client to the trusted source for this issuer.',
-			);
-			expect(store.saveSsoLogin).not.toHaveBeenCalled();
-		});
-
-		it('refuses an empty client when the flag is off', async () => {
-			await expect(
-				oidcService.updateConfig({ ...mockOidcConfig, clientId: '', clientSecret: '' } as any),
-			).rejects.toThrow('Enter a client ID and a client secret.');
 		});
 	});
 
@@ -1089,38 +1029,6 @@ describe('OidcService', () => {
 				oidcService.generateState().signed,
 				oidcService.generateNonce().signed,
 			);
-
-		it('generateLoginUrl names the missing client when neither the login nor the source has one', async () => {
-			process.env.N8N_ENV_FEAT_SSO_TRUSTED_SOURCE = 'true';
-			const store = mockInstance(TrustedSourceDbStore);
-			store.listAll.mockResolvedValue([
-				{
-					id: 'source-1',
-					config: {
-						authentication: { type: 'oauth2' },
-						login: {
-							enabled: true,
-							oidc: {
-								discoveryEndpoint: mockOidcConfig.discoveryEndpoint,
-								clientId: '',
-								clientSecret: '',
-								prompt: 'select_account',
-								acrValues: [],
-								additionalScopes: '',
-								rpInitiatedLogoutEnabled: false,
-							},
-						},
-					},
-				} as any,
-			]);
-			try {
-				await expect(oidcService.generateLoginUrl()).rejects.toThrow(
-					'The trusted source has no OAuth client. Add one on its page.',
-				);
-			} finally {
-				delete process.env.N8N_ENV_FEAT_SSO_TRUSTED_SOURCE;
-			}
-		});
 
 		it('generateLoginUrl is rejected when login is disabled', async () => {
 			setOidcState(false, true);

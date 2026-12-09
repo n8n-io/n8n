@@ -4,8 +4,6 @@ import {
 	LocalAuthorizationServer,
 	Reject,
 	TrustedSourceStore,
-	redirectLoginClientOf,
-	ssoClientOf,
 	type AdvertisedResource,
 	type Extracted,
 	type Result,
@@ -95,19 +93,12 @@ export class Oauth2BearerDriver extends AuthenticationDriver {
 			};
 		}
 
-		// A source with an OIDC login accepts ID tokens for n8n's own clients: their `aud` is the
-		// client id. That covers the SSO client and the client a trigger's browser sign-in uses.
-		const n8nClientIds = new Set<string>();
-		if (source.config.login?.oidc) {
-			const ssoClientId = ssoClientOf(source.config)?.clientId;
-			if (ssoClientId) n8nClientIds.add(ssoClientId);
-			const redirectClient = redirectLoginClientOf(source.config);
-			if (redirectClient?.kind === 'registered') n8nClientIds.add(redirectClient.clientId);
-		}
+		// A source with an OIDC login accepts tokens for n8n's SSO client: their `aud` is that client.
+		const ssoClientId = source.config.login?.oidc?.clientId;
 		const allowedAudiences = [
 			...(source.config.surfaces[extracted.surface]?.audiences ??
 				extracted.resource.acceptedAudiences),
-			...n8nClientIds,
+			...(ssoClientId ? [ssoClientId] : []),
 		];
 
 		let token: Jwt;

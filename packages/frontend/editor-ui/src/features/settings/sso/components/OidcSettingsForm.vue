@@ -19,14 +19,6 @@ import RoleMappingRuleEditor from '../provisioning/components/RoleMappingRuleEdi
 import UserRoleProvisioningDropdown from '../provisioning/components/UserRoleProvisioningDropdown.vue';
 import { openSafeUrl } from '@/app/utils/htmlUtils';
 
-const props = defineProps<{
-	/**
-	 * Starting values for a provider that does not hold the SSO login yet. The stored settings
-	 * belong to another provider, so their client is cleared: the login uses the source client.
-	 */
-	prefill?: { discoveryEndpoint: string };
-}>();
-
 const i18n = useI18n();
 const ssoStore = useSSOStore();
 const telemetry = useTelemetry();
@@ -35,7 +27,10 @@ const message = useMessage();
 
 const savingForm = ref<boolean>(false);
 const roleMappingRuleEditorRef = ref<InstanceType<typeof RoleMappingRuleEditor> | null>(null);
-const isSsoManagedByEnv = computed(() => ssoStore.ssoManagedByEnv);
+const props = withDefaults(defineProps<{ readOnly?: boolean }>(), { readOnly: false });
+
+// Read-only: shown elsewhere (the trusted source page), locked like env-managed settings.
+const isSsoManagedByEnv = computed(() => ssoStore.ssoManagedByEnv || props.readOnly);
 const isRulesMappingInN8n = computed(() => mappingMethod.value === 'rules_in_n8n');
 
 const discoveryEndpoint = ref('');
@@ -125,8 +120,8 @@ const cannotSaveOidcSettings = computed(() => {
 
 	return (
 		isAdditionalScopesInvalid.value ||
-		((ssoStore.oidcConfig?.clientId ?? '') === clientId.value &&
-			(ssoStore.oidcConfig?.clientSecret ?? '') === clientSecret.value &&
+		(ssoStore.oidcConfig?.clientId === clientId.value &&
+			ssoStore.oidcConfig?.clientSecret === clientSecret.value &&
 			ssoStore.oidcConfig?.discoveryEndpoint === discoveryEndpoint.value &&
 			ssoStore.oidcConfig?.loginEnabled === ssoStore.isOidcLoginEnabled &&
 			ssoStore.oidcConfig?.prompt === prompt.value &&
@@ -253,11 +248,12 @@ function sendTrackingEvent(config: OidcConfigDto) {
 }
 
 const isTestEnabled = computed(
-	() => !!ssoStore.oidcConfig?.discoveryEndpoint && ssoStore.oidcConfig.discoveryEndpoint !== '',
+	() =>
+		!!ssoStore.oidcConfig?.discoveryEndpoint &&
+		ssoStore.oidcConfig.discoveryEndpoint !== '' &&
+		!!ssoStore.oidcConfig?.clientId &&
+		!!ssoStore.oidcConfig?.clientSecret,
 );
-
-/** The SSO settings set their own client. Without one, the login uses the trusted source client. */
-const usesOwnClient = computed(() => clientId.value.trim() !== '');
 
 const onTest = async () => {
 	try {
@@ -285,16 +281,10 @@ defineExpose({
 	saving: savingForm,
 	isTestEnabled,
 	onTest,
-	usesOwnClient,
 });
 
 onMounted(async () => {
 	await loadOidcConfig();
-	if (props.prefill) {
-		discoveryEndpoint.value = props.prefill.discoveryEndpoint;
-		clientId.value = '';
-		clientSecret.value = '';
-	}
 });
 </script>
 <template>
@@ -331,7 +321,9 @@ onMounted(async () => {
 					data-test-id="oidc-client-id"
 					@update:model-value="(v: string) => (clientId = v)"
 				/>
-				<small>{{ i18n.baseText('settings.sso.settings.oidc.clientId.hint') }}</small>
+				<small
+					>The client ID you received when registering your application with your provider</small
+				>
 			</div>
 			<div :class="$style.group">
 				<label>Client Secret</label>
@@ -342,7 +334,10 @@ onMounted(async () => {
 					data-test-id="oidc-client-secret"
 					@update:model-value="(v: string) => (clientSecret = v)"
 				/>
-				<small>{{ i18n.baseText('settings.sso.settings.oidc.clientSecret.hint') }}</small>
+				<small
+					>The client Secret you received when registering your application with your
+					provider</small
+				>
 			</div>
 			<div :class="$style.group">
 				<label>Prompt</label>
@@ -374,6 +369,7 @@ onMounted(async () => {
 			<RoleMappingRuleEditor
 				v-if="mappingMethod === 'rules_in_n8n'"
 				ref="roleMappingRuleEditorRef"
+				:read-only="readOnly"
 				v-model:default-instance-role="defaultInstanceRole"
 				:show-project-rules="roleAssignment === 'instance_and_project'"
 			/>

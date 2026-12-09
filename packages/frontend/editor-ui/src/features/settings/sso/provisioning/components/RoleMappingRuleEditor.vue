@@ -12,9 +12,11 @@ import RuleList from './RuleList.vue';
 const props = withDefaults(
 	defineProps<{
 		showProjectRules?: boolean;
+		readOnly?: boolean;
 	}>(),
 	{
 		showProjectRules: true,
+		readOnly: false,
 	},
 );
 
@@ -29,7 +31,7 @@ const rbacStore = useRBACStore();
 const rolesStore = useRolesStore();
 const projectsStore = useProjectsStore();
 
-const canEdit = computed(() => rbacStore.hasScope('roleMappingRule:create'));
+const canEdit = computed(() => !props.readOnly && rbacStore.hasScope('roleMappingRule:create'));
 
 const teamProjectOptions = computed(() =>
 	projectsStore.teamProjects.map((p) => ({ id: p.id, name: p.name ?? '' })),

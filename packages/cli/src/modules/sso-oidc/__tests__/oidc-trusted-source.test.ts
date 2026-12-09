@@ -21,7 +21,7 @@ const parse = (input: OidcConfigDto) =>
 	});
 
 describe('fromOidcSettings', () => {
-	it('puts every setting in the login block and keeps the shared blocks at their defaults', () => {
+	it('puts every setting in the login block, enables every surface and uses the SSO client', () => {
 		const config = parse(settings);
 
 		expect(config.login).toEqual({
@@ -38,7 +38,12 @@ describe('fromOidcSettings', () => {
 			},
 		});
 		if (config.authentication.type !== 'oauth2') throw new Error('expected an oauth2 source');
-		expect(config.authentication.client).toBeUndefined();
+		expect(config.authentication.client).toEqual({
+			kind: 'registered',
+			clientId: 'sso-client',
+			clientSecret: 'sso-secret',
+			scopes: ['openid', 'email', 'profile', 'groups'],
+		});
 		expect(config.authentication.allowedTokenTypes).toEqual([
 			'JWT',
 			'at+jwt',
@@ -48,7 +53,14 @@ describe('fromOidcSettings', () => {
 			mode: 'manual',
 			metadataUrl: settings.discoveryEndpoint,
 		});
-		expect(config.surfaces).toEqual({ 'sso-login': { audiences: ['sso-client'] } });
+		expect(config.surfaces).toEqual({
+			trigger: {},
+			'public-api': {},
+			'instance-mcp': {},
+			apps: {},
+			'mcp-servers': {},
+			'sso-login': { audiences: ['sso-client'] },
+		});
 		expect(config.identity).toEqual(
 			trustedSourceConfigSchemaFor('system').parse({
 				version: 3,
@@ -75,28 +87,6 @@ describe('fromOidcSettings', () => {
 describe('toOidcSettings', () => {
 	it('reads back the settings it was given', () => {
 		expect(toOidcSettings(parse(settings))).toEqual(settings);
-	});
-
-	it('reads the source client when the login has no client of its own', () => {
-		const config = parse({ ...settings, clientId: '', clientSecret: '' });
-		if (config.authentication.type !== 'oauth2') throw new Error('expected an oauth2 source');
-		config.authentication.client = {
-			kind: 'registered',
-			clientId: 'source-client',
-			clientSecret: 'source-secret',
-		};
-
-		expect(toOidcSettings(config)).toMatchObject({
-			clientId: 'source-client',
-			clientSecret: 'source-secret',
-		});
-	});
-
-	it('reads an empty client when neither the login nor the source has one', () => {
-		expect(toOidcSettings(parse({ ...settings, clientId: '', clientSecret: '' }))).toMatchObject({
-			clientId: '',
-			clientSecret: '',
-		});
 	});
 
 	it('returns undefined for a source without an OIDC login block', () => {

@@ -40,7 +40,10 @@ async function handleCopy(value: string, field: string) {
 	}
 }
 
-const isSsoManagedByEnv = computed(() => ssoStore.ssoManagedByEnv);
+const props = withDefaults(defineProps<{ readOnly?: boolean }>(), { readOnly: false });
+
+// Read-only: shown elsewhere (the trusted source page), locked like env-managed settings.
+const isSsoManagedByEnv = computed(() => ssoStore.ssoManagedByEnv || props.readOnly);
 const isRulesMappingInN8n = computed(() => mappingMethod.value === 'rules_in_n8n');
 
 const savingForm = ref<boolean>(false);
@@ -447,6 +450,7 @@ onMounted(async () => {
 			<RoleMappingRuleEditor
 				v-if="mappingMethod === 'rules_in_n8n'"
 				ref="roleMappingRuleEditorRef"
+				:read-only="readOnly"
 				v-model:default-instance-role="defaultInstanceRole"
 				:show-project-rules="roleAssignment === 'instance_and_project'"
 			/>

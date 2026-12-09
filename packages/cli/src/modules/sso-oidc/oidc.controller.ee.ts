@@ -1,7 +1,6 @@
 import { OidcConfigDto } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { EventService, UrlService } from '@n8n/backend-services';
-import { OAuth2FlowProxy } from '@n8n/backend-services/auth';
 import { GlobalConfig, InstanceSettingsLoaderConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
 import { AuthenticatedRequest } from '@n8n/db';
@@ -39,7 +38,6 @@ export class OidcController {
 		private readonly globalConfig: GlobalConfig,
 		private readonly logger: Logger,
 		private readonly instanceSettingsLoaderConfig: InstanceSettingsLoaderConfig,
-		private readonly oauth2Flow: OAuth2FlowProxy,
 	) {}
 
 	@Get('/config')
@@ -125,33 +123,11 @@ export class OidcController {
 		res.redirect(authorization.url.toString());
 	}
 
-	/** The trigger URL to forward this callback to, when its `state` names a pending trigger flow. */
-	private async triggerFlowRedirectOf(req: AuthlessRequest): Promise<string | undefined> {
-		const query: Record<string, unknown> = req.query;
-		const { state } = query;
-		if (typeof state !== 'string') return undefined;
-		const resourceUrl = await this.oauth2Flow.pendingFlowResourceUrl(state);
-		if (!resourceUrl) return undefined;
-
-		const target = new URL(resourceUrl);
-		for (const name of ['code', 'state', 'error', 'error_description']) {
-			const value = query[name];
-			if (typeof value === 'string') target.searchParams.set(name, value);
-		}
-		return target.toString();
-	}
-
 	@Get('/callback', { skipAuth: true, usesTemplates: true })
 	@Licensed('feat:oidc')
 	async callbackHandler(req: AuthlessRequest, res: Response) {
 		const fullUrl = `${this.urlService.getInstanceBaseUrl()}${req.originalUrl}`;
 		const callbackUrl = new URL(fullUrl);
-
-		// A trigger's browser sign-in that borrows the SSO client returns here, the one redirect
-		// URI the provider has registered. Send it on to the trigger. The target comes from the
-		// pending flow, never from the request.
-		const triggerFlowUrl = await this.triggerFlowRedirectOf(req);
-		if (triggerFlowUrl) return res.redirect(302, triggerFlowUrl);
 
 		try {
 			const state = req.cookies[OIDC_STATE_COOKIE_NAME];
