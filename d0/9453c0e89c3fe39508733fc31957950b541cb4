@@ -1,0 +1,18 @@
+packages/cli/scripts/ai-gym-compare-linux/README.md
+  h_8a472ace01776f 1-19
+packages/cli/scripts/ai-gym-compare.results-linux-0.11.5.md
+  h_8a472ace01776f 1-393
+packages/cli/scripts/ai-gym-compare.results-linux-alpine-0.11.5.md
+  h_8a472ace01776f 1-241
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d09453c0e89c3fe39508733fc31957950b541cb4",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
