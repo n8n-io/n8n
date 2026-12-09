@@ -252,6 +252,14 @@ export class InstanceAiConfig {
 	sandboxSharedVolumeEnabled: boolean = false;
 
 	/**
+	 * Whether n8n automatically downloads and publishes the versioned shared volume to your `n8n-sandbox` service.
+	 * Takes effect only when `N8N_INSTANCE_AI_SANDBOX_SHARED_VOLUME_ENABLED` is `true` and your sandbox API key has permission to publish shared volumes.
+	 * The published volume is for `linux/amd64`, so leave this off when your `n8n-sandbox` service runs on ARM64.
+	 */
+	@Env('N8N_INSTANCE_AI_SANDBOX_SHARED_VOLUME_AUTO_PUBLISH')
+	sandboxSharedVolumeAutoPublish: boolean = false;
+
+	/**
 	 * Set to true only on a throwaway instance that runs n8n Assistant evaluations. It turns on
 	 * the evaluation API routes and lets an evaluation reset Remove Duplicates history between
 	 * scenarios. Feature flags then come only from their defaults and environment overrides.
