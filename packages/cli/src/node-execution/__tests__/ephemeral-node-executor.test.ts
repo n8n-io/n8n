@@ -1085,6 +1085,7 @@ describe('EphemeralNodeExecutor', () => {
 			const result = await executor.supplyLanguageModel(request, onModel);
 
 			expect(result).toBe('built');
+			expect(logger.warn).not.toHaveBeenCalled();
 			expect(onModel).toHaveBeenCalledWith(model, {
 				egressFilter: expect.anything(),
 				assertAllowedUrl: expect.any(Function),
@@ -1161,6 +1162,25 @@ describe('EphemeralNodeExecutor', () => {
 			await expect(executor.supplyLanguageModel(request, async () => 'built')).resolves.toBe(
 				'built',
 			);
+			expect(logger.warn).toHaveBeenCalledWith('Error closing a resource', {
+				resource: 'model',
+				error: new Error('Close failed'),
+			});
+		});
+
+		it('does not run a node with a language model output but without supplyData', async () => {
+			nodeTypes.getByNameAndVersion.mockReturnValue(
+				mockNodeType({ description: chatModelDescription, supplyData: undefined }),
+			);
+
+			await expect(
+				executor.supplyLanguageModel(
+					request,
+					vi.fn(async () => undefined),
+				),
+			).rejects.toThrow(
+				'Node "n8n-nodes-eurouter.eUrouterChatModel" does not supply a language model',
+			);
 		});
 
 		it('does not run a node that does not supply a language model', async () => {
@@ -1196,6 +1216,15 @@ describe('EphemeralNodeExecutor', () => {
 			it('allows a base URL in the allowed domains of the credential', async () => {
 				await expect(
 					executor.supplyLanguageModel(request, checkUrl('https://api.eurouter.ai/v1')),
+				).resolves.toBeUndefined();
+			});
+
+			it('allows a request in the allowed domains of a credential without a URL to pin', async () => {
+				await expect(
+					executor.supplyLanguageModel(
+						request,
+						checkRequestUrl('https://api.eurouter.ai/v1/chat/completions'),
+					),
 				).resolves.toBeUndefined();
 			});
 
@@ -1238,14 +1267,15 @@ describe('EphemeralNodeExecutor', () => {
 				},
 			);
 
-			it.each(['https://api.eurouter.ai/v1', 'https://api.eurouter.ai/v1/chat/completions'])(
-				'allows a request to %s, which is the pinned URL or below it',
-				async (url) => {
-					await expect(
-						executor.supplyLanguageModel(request, checkRequestUrl(url)),
-					).resolves.toBeUndefined();
-				},
-			);
+			it.each([
+				'https://api.eurouter.ai/v1',
+				'https://api.eurouter.ai/v1?stream=true',
+				'https://api.eurouter.ai/v1/chat/completions',
+			])('allows a request to %s, which is the pinned URL or below it', async (url) => {
+				await expect(
+					executor.supplyLanguageModel(request, checkRequestUrl(url)),
+				).resolves.toBeUndefined();
+			});
 
 			it.each([
 				'https://api.eurouter.ai/v2/chat/completions',
@@ -1289,6 +1319,39 @@ describe('EphemeralNodeExecutor', () => {
 						).rejects.toThrow('Domain not allowed');
 					},
 				);
+			});
+
+			it('rejects a request URL that cannot be parsed', async () => {
+				await expect(
+					executor.supplyLanguageModel(request, checkRequestUrl('api.eurouter.ai/v1/chat')),
+				).rejects.toThrow('Domain not allowed');
+			});
+
+			it('rejects a request when the pinned URL cannot be parsed', async () => {
+				givenCredentialData({
+					apiKey: 'key',
+					url: 'api.eurouter.ai/v1',
+					allowedHttpRequestDomains: 'none',
+				});
+
+				await expect(
+					executor.supplyLanguageModel(request, checkRequestUrl(`${pinnedUrl}/chat/completions`)),
+				).rejects.toThrow('Domain not allowed');
+			});
+
+			it('rejects a request that keeps only one of two values of a pinned query parameter', async () => {
+				givenCredentialData({
+					apiKey: 'key',
+					url: `${pinnedUrl}?deployment=eu&deployment=fr`,
+					allowedHttpRequestDomains: 'none',
+				});
+
+				await expect(
+					executor.supplyLanguageModel(
+						request,
+						checkRequestUrl(`${pinnedUrl}/chat/completions?deployment=eu&deployment=us`),
+					),
+				).rejects.toThrow('Domain not allowed');
 			});
 
 			it('allows a request below a pinned URL that ends with a slash', async () => {
@@ -1378,6 +1441,23 @@ describe('EphemeralNodeExecutor', () => {
 				expect(credentialsHelper.getDecrypted).toHaveBeenCalledTimes(1);
 				expect(credentialsHelper.getDecrypted.mock.lastCall?.[1]).toMatchObject({ id: 'c2' });
 			});
+		});
+
+		it('does not read a credential that the node type does not declare', async () => {
+			nodeTypes.getByNameAndVersion.mockReturnValue(
+				mockNodeType({
+					description: { ...chatModelDescription, credentials: undefined },
+					supplyData: vi.fn(async () => ({ response: { type: 'openai' } })),
+				}),
+			);
+			credentialsRepository.findCredentialsUsableInProject.mockResolvedValue([
+				mock<CredentialsEntity>({ id: 'c1', name: 'EUrouter', type: 'eUrouterApi' }),
+			]);
+			const credentialsHelper = givenCredentialData({ apiKey: 'key' });
+
+			await executor.supplyLanguageModel(request, checkUrl('https://api.eurouter.ai/v1'));
+
+			expect(credentialsHelper.getDecrypted).not.toHaveBeenCalled();
 		});
 
 		it('does not read a Gateway credential for the URL checks', async () => {
