@@ -218,21 +218,23 @@ test.describe(
 				maxExecutions: 30,
 			});
 
-			const results: Array<{ main: number; status: number }> = [];
-			const end = Date.now() + 20_000;
-			for (let index = 0; Date.now() < end; index++) {
-				const main = index % 2;
-				results.push({ main, status: (await callWebhook(mains[main], path)).status });
-				await new Promise((resolve) => setTimeout(resolve, 100));
+			let accepted = 0;
+			for (let index = 0; index < 30; index++) {
+				expect((await callWebhook(mains[index % 2], path)).status).toBe(200);
+				accepted++;
 			}
 
-			expect(results.every(({ status }) => status === 200 || status === 429)).toBe(true);
-			const accepted = results.filter(({ status }) => status === 200).length;
-			expect(accepted).toBeGreaterThanOrEqual(30);
-			expect(accepted).toBeLessThanOrEqual(150);
-			for (const main of [0, 1]) {
-				expect(results.findLast((result) => result.main === main)?.status).toBe(429);
+			const limitReachedAt = Date.now();
+			for (const main of mains) {
+				await expect
+					.poll(async () => {
+						const { status } = await callWebhook(main, path);
+						if (status === 200) accepted++;
+						return status;
+					}, POLL)
+					.toBe(429);
 			}
+			expect(Date.now() - limitReachedAt).toBeLessThanOrEqual(12_000);
 
 			await expect
 				.poll(async () => (await limits.getProjectUsage(project.id)).workflowExecutions, POLL)
