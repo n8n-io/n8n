@@ -66,94 +66,95 @@ export const MAX_BUFFER_NESTING_DEPTH = 32;
  */
 const IN_PROGRESS = Symbol("inProgress");
 
+type WalkResult = { value: unknown; truncated: boolean };
+type BudgetCache = Map<number, WalkResult | typeof IN_PROGRESS>;
+
 function mapNested(
 	value: unknown,
 	depth: number,
 	transform: (candidate: unknown) => unknown,
-	seen: WeakMap<object, unknown>,
-	cutoff: WeakSet<object>,
+	seen: WeakMap<object, BudgetCache>,
 ): unknown {
-	return walkNested(value, depth, transform, seen, cutoff).value;
+	return walkNested(value, depth, transform, seen, new WeakSet()).value;
+}
+
+function cachedForBudget(cache: BudgetCache | undefined, budget: number): WalkResult | undefined {
+	if (!cache) return undefined;
+	let bestKey: number | undefined;
+	for (const key of cache.keys()) {
+		if (key <= budget && (bestKey === undefined || key > bestKey)) bestKey = key;
+	}
+	if (bestKey === undefined) return undefined;
+	const entry = cache.get(bestKey);
+	return entry === IN_PROGRESS || entry === undefined ? undefined : entry;
 }
 
 function walkNested(
 	value: unknown,
 	depth: number,
 	transform: (candidate: unknown) => unknown,
-	seen: WeakMap<object, unknown>,
-	cutoff: WeakSet<object>,
-): { value: unknown; truncated: boolean } {
+	seen: WeakMap<object, BudgetCache>,
+	path: WeakSet<object>,
+): WalkResult {
 	const transformed = transform(value);
 	if (transformed !== value) return { value: transformed, truncated: false };
 
-	// A payload that shares one subobject between many parents is walked once per parent,
-	// which is exponential in the number of sharing levels. A container is therefore registered
-	// as in progress before its children are walked, so a cycle meets the marker instead of
-	// descending again, and a shared subtree is transformed once and keeps its sharing.
-	if (seen.has(value as object)) {
-		const cached = seen.get(value as object);
-		if (cached === IN_PROGRESS) return { value, truncated: true };
-		// A subtree cached because it was reached at the cutoff was not walked below there. It is
-		// reusable from another path that also stops at the cutoff, and must be walked again from
-		// a shallower one, where its children are reachable.
-		if (cutoff.has(value as object)) {
-			if (depth >= MAX_BUFFER_NESTING_DEPTH) return { value, truncated: true };
-			seen.delete(value as object);
-			cutoff.delete(value as object);
-		} else {
-			return { value: cached, truncated: false };
+	// How much of the tree is still visible from here. A result computed with a smaller budget
+	// stopped at least as early, so it is valid for any path with at least this much left; a path
+	// with more left must look deeper.
+	const budget = MAX_BUFFER_NESTING_DEPTH - depth;
+	const cached = cachedForBudget(seen.get(value as object), budget);
+	if (cached) return cached;
+
+	const isContainer = Array.isArray(value) || isObjectLiteral(value);
+	if (budget <= 0) {
+		const result = { value, truncated: isContainer };
+		if (isContainer) {
+			const cache = seen.get(value as object) ?? new Map();
+			cache.set(0, result);
+			seen.set(value as object, cache);
 		}
+		return result;
 	}
 
-	// A container reached here may reappear shallower, where its children are reachable, so a
-	// walk that stopped at the cutoff is not a result that any other path may reuse. A leaf has
-	// nothing below it, so stopping there is a complete result and needs no marker.
-	if (depth >= MAX_BUFFER_NESTING_DEPTH) {
-		const isContainer = Array.isArray(value) || isObjectLiteral(value);
-		if (isContainer) {
-			seen.set(value as object, value);
-			cutoff.add(value as object);
+	if (!isContainer) return { value, truncated: false };
+
+	// A cycle is the same container on the current path: stop at the reference instead of
+	// descending until the budget runs out.
+	if (path.has(value as object)) return { value, truncated: true };
+	path.add(value as object);
+
+	// Register this (container, budget) pair before descending so a shared subtree is walked
+	// once per budget.
+	const cache = seen.get(value as object) ?? new Map();
+	if (cache.get(budget) === IN_PROGRESS) return { value, truncated: true };
+	cache.set(budget, IN_PROGRESS);
+	seen.set(value as object, cache);
+
+	let result: unknown[] | Record<string, unknown> | undefined;
+	let truncated = false;
+	const write = (key: string | number, mapped: WalkResult) => {
+		truncated = truncated || mapped.truncated;
+		if (mapped.value !== (value as never)[key]) {
+			if (result === undefined) result = Array.isArray(value) ? [...value] : { ...value };
+			(result as Record<string | number, unknown>)[key] = mapped.value;
 		}
-		return { value, truncated: isContainer };
-	}
+	};
 
 	if (Array.isArray(value)) {
-		seen.set(value, IN_PROGRESS);
-		let result: unknown[] | undefined;
-		let truncated = false;
 		value.forEach((item, index) => {
-			const mapped = walkNested(item, depth + 1, transform, seen, cutoff);
-			truncated = truncated || mapped.truncated;
-			if (mapped.value !== item) {
-				result ??= [...value];
-				result[index] = mapped.value;
-			}
+			write(index, walkNested(item, depth + 1, transform, seen, path));
 		});
-		// Only a complete walk is reusable; the truncation stays scoped to this subtree so sibling
-		// branches that fit inside the limit are still cached.
-		if (truncated) seen.delete(value);
-		else seen.set(value, result ?? value);
-		return { value: result ?? value, truncated };
-	}
-
-	if (isObjectLiteral(value)) {
-		seen.set(value, IN_PROGRESS);
-		let result: Record<string, unknown> | undefined;
-		let truncated = false;
+	} else {
 		for (const [key, nested] of Object.entries(value)) {
-			const mapped = walkNested(nested, depth + 1, transform, seen, cutoff);
-			truncated = truncated || mapped.truncated;
-			if (mapped.value !== nested) {
-				result ??= { ...value };
-				result[key] = mapped.value;
-			}
+			write(key, walkNested(nested, depth + 1, transform, seen, path));
 		}
-		if (truncated) seen.delete(value);
-		else seen.set(value, result ?? value);
-		return { value: result ?? value, truncated };
 	}
 
-	return { value, truncated: false };
+	path.delete(value as object);
+	const walkResult: WalkResult = { value: result ?? value, truncated };
+	cache.set(budget, walkResult);
+	return walkResult;
 }
 
 /**
@@ -168,7 +169,6 @@ export function serializeBuffers(value: unknown): unknown {
 		0,
 		(candidate) => (Buffer.isBuffer(candidate) ? serializeBuffer(candidate) : candidate),
 		new WeakMap(),
-		new WeakSet(),
 	);
 }
 
@@ -187,6 +187,5 @@ export function reviveBuffers(value: unknown): unknown {
 		0,
 		(candidate) => (isSerializedBuffer(candidate) ? toBuffer(candidate) : candidate),
 		new WeakMap(),
-		new WeakSet(),
 	);
 }
