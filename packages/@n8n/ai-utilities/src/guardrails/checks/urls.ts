@@ -20,19 +20,48 @@ function ipToInt(ip: string): number {
 	return (parts[0] << 24) + (parts[1] << 16) + (parts[2] << 8) + parts[3];
 }
 
+// Pattern for cleaning trailing punctuation (] must be escaped)
+const PUNCTUATION_CLEANUP = /[.,;:!?)\\]]+$/;
+
+// Characters allowed in a URL match. Brackets are excluded so that markdown
+// link syntax does not become part of a URL.
+const URL_CHAR = /[^\s<>"{}|\\^`[\]]/.source;
+
+// Bracketed IPv6 host (RFC 3986), with an optional zone ID. Every IPv6
+// address has at least two colons, which keeps other bracketed text out.
+const IPV6_HOST = /\[[0-9a-f.]*:[0-9a-f.]*:[0-9a-f:.]*(?:%[\w.~-]+)?\]/.source;
+
+// Optional userinfo in front of the host
+const USERINFO = /(?:[^\s<>"{}|\\^`[\]/?#@]*@)?/.source;
+
+/**
+ * Builds the pattern for a scheme with an authority (`scheme://`). The host can
+ * be a bracketed IPv6 literal.
+ */
+function authorityUrlPattern(scheme: string): RegExp {
+	return new RegExp(`${scheme}:\\/\\/(?:${USERINFO}${IPV6_HOST}${URL_CHAR}*|${URL_CHAR}+)`, 'gi');
+}
+
+/**
+ * Removes trailing punctuation from a match, but keeps the closing bracket of
+ * an IPv6 host.
+ */
+function cleanTrailingPunctuation(match: string): string {
+	const ipv6Host = new RegExp(IPV6_HOST, 'i').exec(match);
+	const hostEnd = ipv6Host ? ipv6Host.index + ipv6Host[0].length : 0;
+	return match.slice(0, hostEnd) + match.slice(hostEnd).replace(PUNCTUATION_CLEANUP, '');
+}
+
 /**
  * Detect URLs in text using robust regex patterns.
  */
 function detectUrls(text: string): string[] {
-	// Pattern for cleaning trailing punctuation (] must be escaped)
-	const PUNCTUATION_CLEANUP = /[.,;:!?)\\]]+$/;
-
 	const detectedUrls: string[] = [];
 
 	// Pattern 1: URLs with schemes (highest priority)
 	const schemePatterns = [
-		/https?:\/\/[^\s<>"{}|\\^`[\]]+/gi,
-		/ftp:\/\/[^\s<>"{}|\\^`[\]]+/gi,
+		authorityUrlPattern('https?'),
+		authorityUrlPattern('ftp'),
 		/data:[^\s<>"{}|\\^`[\]]+/gi,
 		/javascript:[^\s<>"{}|\\^`[\]]+/gi,
 		/vbscript:[^\s<>"{}|\\^`[\]]+/gi,
@@ -44,7 +73,7 @@ function detectUrls(text: string): string[] {
 		const matches = text.match(pattern) || [];
 		for (let match of matches) {
 			// Clean trailing punctuation
-			match = match.replace(PUNCTUATION_CLEANUP, '');
+			match = cleanTrailingPunctuation(match);
 			if (match) {
 				detectedUrls.push(match);
 				// Track the domain part to avoid duplicates
@@ -86,6 +115,19 @@ function detectUrls(text: string): string[] {
 			if (!schemeUrls.has(ipPart)) {
 				detectedUrls.push(match);
 			}
+		}
+	}
+
+	// Pattern 4: Bracketed IPv6 hosts without schemes (exclude already found).
+	// The lookbehind skips index access in code, such as `list[::2]`.
+	const ipv6Pattern = new RegExp(`(?<![\\w)\\]])${IPV6_HOST}(?::[0-9]+)?(?:\\/[^\\s]*)?`, 'gi');
+	const ipv6Matches = text.match(ipv6Pattern) || [];
+
+	for (const ipv6Match of ipv6Matches) {
+		const match = cleanTrailingPunctuation(ipv6Match);
+		const hostPart = match.split('/')[0].split('?')[0].split('#')[0].toLowerCase();
+		if (!schemeUrls.has(hostPart)) {
+			detectedUrls.push(match);
 		}
 	}
 
