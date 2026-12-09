@@ -75,6 +75,7 @@ The sandbox service mounts this volume at `/mnt/code-runtime`. It holds:
 - the official Node.js binary for Linux (glibc),
 - `libatomic.so.1`, because the code base image does not have it,
 - the V8 startup snapshot of `@n8n/code-runtime-js`,
+- the license notices of the software that it holds,
 - the runtime registry.
 
 The volume name is `code-runtime-n8n-js-<version>-<architecture>`. The version

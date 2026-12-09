@@ -22,6 +22,7 @@ COPY runtimes.json /
 COPY --from=self-contained-node /volume/ /
 COPY --from=node /usr/local/LICENSE /licenses/node/
 COPY --from=node /usr/share/doc/libatomic1/copyright /licenses/libatomic1/
+COPY --from=runtime third-party-licenses.txt /licenses/code-runtime-js/
 COPY --from=snapshot /build/snapshot.blob /
 
 FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS code-base
