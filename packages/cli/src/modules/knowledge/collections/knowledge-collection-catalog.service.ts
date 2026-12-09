@@ -391,7 +391,6 @@ export class KnowledgeCollectionCatalogService {
 			throw new NotFoundError('Knowledge collection not found');
 		}
 
-		const collectionId = summary.collection.id;
 		const agentCounts = await this.collectionUsage.countAgentsByCollection([collectionId]);
 		return toDto(summary, agentCounts.get(collectionId) ?? 0);
 	}
