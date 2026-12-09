@@ -176,6 +176,33 @@ describe('AgentRuntimeReconstructionService — cloud browser', () => {
 		expect(builtAgent.nativeToolDeferral).toHaveBeenCalledWith(eagerStartTool);
 	});
 
+	it('checks availability again when the run opens a session', async () => {
+		const { service, availability } = setup();
+		await reconstruct(service);
+		const startTool = builtAgent.tool.mock.calls
+			.flatMap(([tool]) => (Array.isArray(tool) ? tool : [tool]))
+			.find((tool) => (tool as unknown as { name: string }).name === 'browser_start_session') as
+			| agents.BuiltTool
+			| undefined;
+		availability.isAvailable.mockClear();
+		availability.isAvailable.mockResolvedValue(false);
+
+		const output = await startTool?.handler?.(
+			{ url: 'https://example.com' },
+			{
+				persistence: { threadId: 'thread-1', resourceId: 'resource-1' },
+				hostContext: { requester: { id: 'user-1' } },
+			},
+		);
+
+		expect(availability.isAvailable).toHaveBeenCalledWith({
+			rootAgentId: 'assistant',
+			agentId: 'browser-agent',
+		});
+		expect(Container.get(CloudBrowserSessionManager).start).not.toHaveBeenCalled();
+		expect(output).toMatchObject({ isError: true });
+	});
+
 	it('takes the agent itself as the root of a run that no agent delegated', async () => {
 		const { service, availability } = setup();
 

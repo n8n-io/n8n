@@ -9,6 +9,7 @@ import { createCloudBrowserTools } from '../cloud-browser-tools';
 
 describe('createCloudBrowserTools', () => {
 	const sessions = mock<CloudBrowserSessionManager>();
+	const isAvailable = vi.fn(async () => true);
 	/** The toolkit of the open session of each thread. */
 	const toolkits = new Map<string, BrowserToolkit>();
 	const runContext = {
@@ -39,11 +40,17 @@ describe('createCloudBrowserTools', () => {
 
 	beforeEach(async () => {
 		vi.clearAllMocks();
+		isAvailable.mockResolvedValue(true);
 		toolkits.clear();
 		sessions.use.mockImplementation(async (threadId, fn) => await fn(toolkits.get(threadId)));
 		sessions.start.mockResolvedValue({ id: 'sess-1', regionId: 'us-east-1' });
 		sessions.closedReason.mockReturnValue(undefined);
-		tools = await createCloudBrowserTools({ sessions, agentId: 'agent-1', projectId: 'project-1' });
+		tools = await createCloudBrowserTools({
+			sessions,
+			isAvailable,
+			agentId: 'agent-1',
+			projectId: 'project-1',
+		});
 	});
 
 	it('gives the model the start tool and only the allowed browser tools', () => {
@@ -140,6 +147,17 @@ describe('createCloudBrowserTools', () => {
 			expect(output).toEqual(modelText('The run was cancelled, so no browser session was opened.'));
 		});
 
+		it('opens no session when the cloud browser was turned off after the run started', async () => {
+			isAvailable.mockResolvedValue(false);
+
+			const output = await callTool('browser_start_session', { url: 'https://example.com' });
+
+			expect(sessions.start).not.toHaveBeenCalled();
+			expect(output).toEqual(
+				modelText('The cloud browser is no longer available, so no browser session was opened.'),
+			);
+		});
+
 		it('opens a session for the user and the thread of the run, then loads the URL', async () => {
 			sessions.start.mockImplementation(async () => {
 				openSessionWith('browser_navigate', {
@@ -201,7 +219,7 @@ describe('createCloudBrowserTools', () => {
 		});
 
 		it('attributes the session of an agent without a project to the agent alone', async () => {
-			tools = await createCloudBrowserTools({ sessions, agentId: 'agent-1' });
+			tools = await createCloudBrowserTools({ sessions, isAvailable, agentId: 'agent-1' });
 
 			await callTool('browser_start_session', { url: 'https://example.com' });
 

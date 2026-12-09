@@ -70,6 +70,8 @@ const SESSION_CLOSED_MESSAGES: Record<CloudBrowserSessionClosedReason, string> =
 };
 const NOT_AVAILABLE_MESSAGE = 'The browser is not available in this run.';
 const RUN_CANCELLED_MESSAGE = 'The run was cancelled, so no browser session was opened.';
+const TURNED_OFF_MESSAGE =
+	'The cloud browser is no longer available, so no browser session was opened.';
 
 /** Each field carries the error message the model sees when it is invalid. */
 const startSessionInputSchema = z.object({
@@ -102,10 +104,13 @@ interface BrowserToolRunContext {
  */
 export async function createCloudBrowserTools({
 	sessions,
+	isAvailable,
 	agentId,
 	projectId,
 }: {
 	sessions: CloudBrowserSessionManager;
+	/** Checked again before each new session: the browser can be turned off while a run lasts. */
+	isAvailable: () => Promise<boolean>;
 	agentId: string;
 	/** The project of the agent. An instance agent has none. */
 	projectId?: string;
@@ -151,6 +156,7 @@ export async function createCloudBrowserTools({
 			if (!threadId || !userId) return errorResult(NOT_AVAILABLE_MESSAGE);
 			// A cancelled run has released its session. Do not open one that nothing releases.
 			if (ctx.abortSignal?.aborted) return errorResult(RUN_CANCELLED_MESSAGE);
+			if (!(await isAvailable())) return errorResult(TURNED_OFF_MESSAGE);
 
 			let session: CloudBrowserSession;
 			try {

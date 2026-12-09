@@ -1575,14 +1575,27 @@ export class AgentRuntimeReconstructionService {
 		});
 	}
 
-	private async attachCloudBrowserTools({ agent, agentId, projectId }: RuntimeDependencies) {
-		const [{ createCloudBrowserTools }, { CloudBrowserSessionManager }] = await Promise.all([
+	private async attachCloudBrowserTools({
+		agent,
+		agentId,
+		projectId,
+		parentAgentIdForDelegation,
+	}: RuntimeDependencies) {
+		const [
+			{ createCloudBrowserTools },
+			{ CloudBrowserSessionManager },
+			{ CloudBrowserAvailabilityService },
+		] = await Promise.all([
 			import('./cloud-browser/cloud-browser-tools.js'),
 			import('./cloud-browser/cloud-browser-session-manager.js'),
+			import('./cloud-browser/cloud-browser-availability.service.js'),
 		]);
+		const availability = Container.get(CloudBrowserAvailabilityService);
 		agent.tool(
 			await createCloudBrowserTools({
 				sessions: Container.get(CloudBrowserSessionManager),
+				isAvailable: async () =>
+					await availability.isAvailable({ rootAgentId: parentAgentIdForDelegation, agentId }),
 				agentId,
 				projectId,
 			}),
