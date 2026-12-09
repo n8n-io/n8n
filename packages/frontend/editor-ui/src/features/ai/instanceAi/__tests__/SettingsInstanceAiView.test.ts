@@ -1202,13 +1202,16 @@ describe('SettingsInstanceAiView', () => {
 			await fireEvent.click(getByLabelText('Toggle settings.n8nAgent.permissions.group.web'));
 			await waitFor(() => expect(getByTestId('n8n-agent-permission-fetchUrl')).toBeVisible());
 
-			expect(getByTestId('n8n-agent-permission-fetchUrl').querySelector('input')).toBeDisabled();
-			expect(
-				getByTestId('n8n-agent-permission-webSearch').querySelector('input'),
-			).not.toBeDisabled();
-			expect(getByTestId('n8n-agent-permission-group-web-env-reason')).toHaveTextContent(
-				'settings.n8nAgent.permissions.envManaged',
-			);
+			const lockedInput = getByTestId('n8n-agent-permission-fetchUrl').querySelector('input');
+			const openInput = getByTestId('n8n-agent-permission-webSearch').querySelector('input');
+			const reason = getByTestId('n8n-agent-permission-group-web-env-reason');
+			expect(lockedInput).toBeDisabled();
+			expect(openInput).not.toBeDisabled();
+			expect(reason).toHaveTextContent('settings.n8nAgent.permissions.envManaged');
+			// The locked select can't take focus to open its tooltip, so screen readers get the reason.
+			expect(reason.id).not.toBe('');
+			expect(lockedInput).toHaveAttribute('aria-describedby', reason.id);
+			expect(openInput).not.toHaveAttribute('aria-describedby');
 
 			await fireEvent.click(getByLabelText('Toggle settings.n8nAgent.permissions.group.folders'));
 			await waitFor(() => expect(getByTestId('n8n-agent-permission-createFolder')).toBeVisible());

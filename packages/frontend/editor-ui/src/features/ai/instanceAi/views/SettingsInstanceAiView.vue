@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, useId } from 'vue';
 import {
 	N8nBadge,
 	N8nButton,
@@ -81,6 +81,10 @@ const {
 	modelTrainingEnvManagedReason,
 	isSandboxLockedOff,
 } = useEnvManagedSwitches();
+
+// A locked select can't take focus, so its tooltip never opens; screen readers get the group's reason instead.
+const permissionEnvReasonIdPrefix = useId();
+const permissionEnvReasonId = (groupId: string) => `${permissionEnvReasonIdPrefix}-${groupId}-env`;
 
 const { isEnabled: isCloudBrowserExperimentEnabled } = useInstanceAiCloudBrowserExperiment();
 
@@ -775,6 +779,11 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 											:disabled="
 												store.isSaving || isGroupLocked(group) || store.isEnvManagedPermission(key)
 											"
+											:aria-describedby="
+												store.isEnvManagedPermission(key)
+													? permissionEnvReasonId(group.id)
+													: undefined
+											"
 											:data-test-id="`n8n-agent-permission-${key}`"
 											@update:model-value="
 												handlePermissionChange(key, $event as InstanceAiPermissionMode)
@@ -791,6 +800,7 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 								</div>
 								<N8nText
 									v-if="group.keys.some((key) => store.isEnvManagedPermission(key))"
+									:id="permissionEnvReasonId(group.id)"
 									size="small"
 									color="text-light"
 									:data-test-id="`n8n-agent-permission-group-${group.id}-env-reason`"

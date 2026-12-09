@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useId } from 'vue';
+import { computed, useId } from 'vue';
 import { N8nSettingsRow, N8nSwitch, N8nText, N8nTooltip } from '@n8n/design-system';
 
 /**
@@ -30,6 +30,13 @@ const props = withDefaults(
 const emit = defineEmits<{ 'update:enabled': [value: boolean] }>();
 
 const reasonId = useId();
+
+// The locked row replaces the row's own description, so it clamps the text the same way.
+const descriptionLines = computed(() =>
+	props.maxDescriptionLines === undefined
+		? undefined
+		: Math.min(Math.max(props.maxDescriptionLines, 1), 3),
+);
 </script>
 
 <template>
@@ -40,7 +47,17 @@ const reasonId = useId();
 	>
 		<template v-if="lockReason" #info>
 			<N8nText bold size="medium" color="text-dark">{{ title }}</N8nText>
-			<N8nText size="small" color="text-light">{{ description }}</N8nText>
+			<N8nText
+				:class="{ [$style.clamped]: descriptionLines }"
+				:style="
+					descriptionLines ? { '--lockable-row--description-lines': descriptionLines } : undefined
+				"
+				size="small"
+				color="text-light"
+				data-test-id="lockable-row-description"
+			>
+				{{ description }}
+			</N8nText>
 			<N8nText :id="reasonId" size="small" color="text-light" :data-test-id="reasonTestId">
 				{{ lockReason }}
 			</N8nText>
@@ -59,3 +76,13 @@ const reasonId = useId();
 		</template>
 	</N8nSettingsRow>
 </template>
+
+<style lang="scss" module>
+.clamped {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: var(--lockable-row--description-lines);
+	overflow: hidden;
+	overflow-wrap: anywhere;
+}
+</style>
