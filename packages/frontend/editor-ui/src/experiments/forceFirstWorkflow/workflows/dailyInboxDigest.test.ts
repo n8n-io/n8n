@@ -90,6 +90,37 @@ describe('buildDailyInboxDigestWorkflow', () => {
 		expect(send?.parameters).toMatchObject({ operation: 'send', sendTo: 'me@example.com' });
 	});
 
+	describe('with an empty inbox', () => {
+		it('lets the run go on, because the read step still passes one item', () => {
+			const [, read] = build().nodes ?? [];
+			const [, outlookRead] = build({ provider: 'outlook' }).nodes ?? [];
+
+			expect(read?.alwaysOutputData).toBe(true);
+			expect(outlookRead?.alwaysOutputData).toBe(true);
+		});
+
+		it('builds one digest for all the emails, from the read step', () => {
+			const digest = build().nodes?.[2];
+			const value = (
+				digest?.parameters as { assignments: { assignments: Array<{ value: string }> } }
+			).assignments.assignments[0].value;
+
+			expect(digest?.executeOnce).toBe(true);
+			expect(value).toContain('$("Get unread emails").all()');
+			expect(value).toContain('No unread emails right now.');
+		});
+
+		it('reads the fields of the chosen provider', () => {
+			const digest = build({ provider: 'outlook', format: 'briefing' }).nodes?.[2];
+			const value = (
+				digest?.parameters as { assignments: { assignments: Array<{ value: string }> } }
+			).assignments.assignments[0].value;
+
+			expect(value).toContain('item.json.from?.emailAddress?.address');
+			expect(value).toContain('item.json.bodyPreview');
+		});
+	});
+
 	describe('with a Slack destination', () => {
 		const slackCredential = { id: 'cred-2', name: 'Slack account' };
 		const mailboxCredential = { id: 'cred-1', name: 'Gmail account' };
