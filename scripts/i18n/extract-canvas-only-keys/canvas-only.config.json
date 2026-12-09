@@ -12,7 +12,8 @@
 		"packages/frontend/editor-ui/src/features/ai/evaluation.ee/views/CompareCollectionView.vue",
 		"packages/frontend/editor-ui/src/app/views/ErrorView.vue",
 		"packages/frontend/editor-ui/src/app/views/EntityNotFound.vue",
-		"packages/frontend/editor-ui/src/app/views/EntityUnAuthorised.vue"
+		"packages/frontend/editor-ui/src/app/views/EntityUnAuthorised.vue",
+		"packages/frontend/editor-ui/src/app/router.ts"
 	],
 	"packageRoots": [
 		"packages/frontend/@n8n/*",
@@ -33,6 +34,38 @@
 		{
 			"path": "packages/frontend/editor-ui/src/app/components/app/AppSidebar.vue",
 			"reason": "WorkflowLayout.vue renders the sidebar only when isCanvasOnly is false"
+		},
+		{
+			"path": "packages/frontend/editor-ui/src/app/components/MainHeader/WorkflowDetails.vue",
+			"reason": "MainHeader.vue renders the workflow details only when isCanvasOnly is false"
+		},
+		{
+			"path": "packages/frontend/editor-ui/src/app/components/app/AppCommandBar.vue",
+			"reason": "AppCommandBar.vue shows the command bar only when isCanvasOnly is false"
+		},
+		{
+			"path": "packages/frontend/editor-ui/src/app/layouts/SettingsLayout.vue",
+			"reason": "Canvas-only mode does not include the pages of this layout"
+		},
+		{
+			"path": "packages/frontend/editor-ui/src/app/layouts/AuthLayout.vue",
+			"reason": "Canvas-only mode does not include the pages of this layout"
+		},
+		{
+			"path": "packages/frontend/editor-ui/src/app/layouts/DemoLayout.vue",
+			"reason": "Canvas-only mode does not include the pages of this layout"
+		},
+		{
+			"path": "packages/frontend/editor-ui/src/app/layouts/ChatLayout.vue",
+			"reason": "Canvas-only mode does not include the pages of this layout"
+		},
+		{
+			"path": "packages/frontend/editor-ui/src/app/layouts/InstanceAiLayout.vue",
+			"reason": "Canvas-only mode does not include the pages of this layout"
+		},
+		{
+			"path": "packages/frontend/editor-ui/src/app/layouts/AgentChatLayout.vue",
+			"reason": "Canvas-only mode does not include the pages of this layout"
 		},
 		{
 			"path": "packages/frontend/editor-ui/src/features/ai/assistant/components/Chat/AskAssistantFloatingButton.vue",
