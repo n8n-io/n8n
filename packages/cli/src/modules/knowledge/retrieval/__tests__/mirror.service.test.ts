@@ -8,13 +8,16 @@ import type { Logger } from '@n8n/backend-common';
 import type { AgentsConfig } from '@n8n/config';
 import { mock } from 'vitest-mock-extended';
 
-import type { AgentFile } from '../../entities';
 import type { KnowledgeFileStore } from '../../files/knowledge-file-store';
+import type {
+	AgentOwnFile,
+	AgentOwnFileSource,
+	KnowledgeOwnFileSourceService,
+} from '../../files/own-file-source.service';
 import { getKnowledgeMirrorPaths } from '../../files/storage-naming';
 import type { KnowledgeConsumerScope } from '../../knowledge-consumer-scope';
 import type { KnowledgeSandboxHandle } from '../../knowledge-sandbox-provider';
 import type { KnowledgeSandboxProviderProxy } from '../../knowledge-sandbox-provider-proxy';
-import type { KnowledgeFileRepository } from '../../repositories/knowledge-file.repository';
 import type {
 	KnowledgeCollectionSource,
 	KnowledgeCollectionSourceService,
@@ -32,7 +35,7 @@ type TestWorkspaceSandbox = WorkspaceSandbox & { provider: SandboxProvider } & R
 		Pick<WorkspaceSandbox, 'executeCommand'>
 	>;
 
-function makeAgentFile(overrides: Partial<AgentFile> = {}): AgentFile {
+function makeOwnFile(overrides: Partial<AgentOwnFile> = {}): AgentOwnFile {
 	const id = overrides.id ?? 'file-id';
 	const fileName = overrides.fileName ?? 'file.txt';
 	return {
@@ -44,9 +47,8 @@ function makeAgentFile(overrides: Partial<AgentFile> = {}): AgentFile {
 		mimeType: 'text/plain',
 		fileSizeBytes: 100,
 		createdAt: new Date('2024-01-01T00:00:00.000Z'),
-		updatedAt: new Date('2024-01-01T00:00:00.000Z'),
 		...overrides,
-	} as AgentFile;
+	};
 }
 
 function makeKnowledgeFileStore(): ReturnType<typeof mock<KnowledgeFileStore>> {
@@ -135,22 +137,24 @@ function makeCollectionFile(
 function makeService({
 	sandboxProviderProxy,
 	logger = mock<Logger>(),
-	fileRepository = mock<KnowledgeFileRepository>(),
+	ownSource = mock<AgentOwnFileSource>(),
 	fileStore = makeKnowledgeFileStore(),
 	collectionSourceService = makeCollectionSourceService(),
 }: {
 	sandboxProviderProxy: KnowledgeSandboxProviderProxy;
 	logger?: ReturnType<typeof mock<Logger>>;
-	fileRepository?: KnowledgeFileRepository;
+	ownSource?: AgentOwnFileSource;
 	fileStore?: KnowledgeFileStore;
 	collectionSourceService?: KnowledgeCollectionSourceService;
 }): KnowledgeMirrorService {
 	logger.scoped.mockReturnValue(logger);
+	const ownFileSource = mock<KnowledgeOwnFileSourceService>();
+	ownFileSource.forAgent.mockResolvedValue(ownSource);
 	return new KnowledgeMirrorService(
 		{ sandboxTimeout: 300_000 } as AgentsConfig,
 		logger,
 		sandboxProviderProxy,
-		fileRepository,
+		ownFileSource,
 		fileStore,
 		collectionSourceService,
 	);
@@ -186,9 +190,9 @@ describe('KnowledgeMirrorService', () => {
 			.fn()
 			.mockResolvedValueOnce(undefined)
 			.mockRejectedValueOnce(new Error('project is being deleted'));
-		const fileRepository = mock<KnowledgeFileRepository>();
-		fileRepository.findByAgentId.mockResolvedValue([makeAgentFile()]);
-		const service = makeService({ sandboxProviderProxy, fileRepository });
+		const ownSource = mock<AgentOwnFileSource>();
+		ownSource.list.mockResolvedValue([makeOwnFile()]);
+		const service = makeService({ sandboxProviderProxy, ownSource });
 		service.syncMirrorInBackground(scope, assertWritable);
 		await vi.waitFor(() => expect(sandboxProviderProxy.destroy).toHaveBeenCalledWith(scope));
 		expect(assertWritable).toHaveBeenCalledTimes(2);
@@ -203,16 +207,16 @@ describe('KnowledgeMirrorService', () => {
 
 	describe('findFiles', () => {
 		const fixtureFiles = [
-			makeAgentFile({ id: 'file-alpha', fileName: 'alpha.pdf' }),
-			makeAgentFile({ id: 'file-bravo', fileName: 'bravo.pdf' }),
-			makeAgentFile({ id: 'file-charlie', fileName: 'charlie.txt' }),
-			makeAgentFile({ id: 'file-delta', fileName: 'delta.md' }),
+			makeOwnFile({ id: 'file-alpha', fileName: 'alpha.pdf' }),
+			makeOwnFile({ id: 'file-bravo', fileName: 'bravo.pdf' }),
+			makeOwnFile({ id: 'file-charlie', fileName: 'charlie.txt' }),
+			makeOwnFile({ id: 'file-delta', fileName: 'delta.md' }),
 		];
 
-		function makeGlobService(files: AgentFile[] = fixtureFiles): KnowledgeMirrorService {
-			const fileRepository = mock<KnowledgeFileRepository>();
-			fileRepository.findByAgentId.mockResolvedValue(files);
-			return makeService({ sandboxProviderProxy, fileRepository });
+		function makeGlobService(files: AgentOwnFile[] = fixtureFiles): KnowledgeMirrorService {
+			const ownSource = mock<AgentOwnFileSource>();
+			ownSource.list.mockResolvedValue(files);
+			return makeService({ sandboxProviderProxy, ownSource });
 		}
 
 		it('lists all files with a catch-all pattern, sorted by display name', async () => {
@@ -230,13 +234,13 @@ describe('KnowledgeMirrorService', () => {
 		});
 
 		it('skips a file whose stored name cannot be a file name, with a warning, and lists the others', async () => {
-			const fileRepository = mock<KnowledgeFileRepository>();
-			fileRepository.findByAgentId.mockResolvedValue([
-				makeAgentFile({ id: 'file-bad', fileName: '..' }),
-				makeAgentFile({ id: 'file-alpha', fileName: 'alpha.pdf' }),
+			const ownSource = mock<AgentOwnFileSource>();
+			ownSource.list.mockResolvedValue([
+				makeOwnFile({ id: 'file-bad', fileName: '..' }),
+				makeOwnFile({ id: 'file-alpha', fileName: 'alpha.pdf' }),
 			]);
 			const logger = mock<Logger>();
-			const service = makeService({ sandboxProviderProxy, fileRepository, logger });
+			const service = makeService({ sandboxProviderProxy, ownSource, logger });
 
 			const result = await service.findFiles(scope, { pattern: '*' });
 
@@ -279,8 +283,8 @@ describe('KnowledgeMirrorService', () => {
 
 		it('matches regex metacharacters in the pattern literally', async () => {
 			const service = makeGlobService([
-				makeAgentFile({ id: 'file-grouped', fileName: 'report(v1).pdf' }),
-				makeAgentFile({ id: 'file-plain', fileName: 'reportv1-pdf' }),
+				makeOwnFile({ id: 'file-grouped', fileName: 'report(v1).pdf' }),
+				makeOwnFile({ id: 'file-plain', fileName: 'reportv1-pdf' }),
 			]);
 
 			const result = await service.findFiles(scope, {
@@ -301,7 +305,7 @@ describe('KnowledgeMirrorService', () => {
 		it('propagates glob matching timeouts', async () => {
 			const service = makeGlobService(
 				Array.from({ length: 200 }, (_, index) =>
-					makeAgentFile({
+					makeOwnFile({
 						id: `file-quarterly-${index}`,
 						fileName: `quarterly-knowledge-${index}.pdf`,
 					}),
@@ -315,9 +319,9 @@ describe('KnowledgeMirrorService', () => {
 	});
 
 	it('returns an empty search without acquiring a sandbox when no files exist', async () => {
-		const fileRepository = mock<KnowledgeFileRepository>();
-		fileRepository.findByAgentId.mockResolvedValue([]);
-		const service = makeService({ sandboxProviderProxy, fileRepository });
+		const ownSource = mock<AgentOwnFileSource>();
+		ownSource.list.mockResolvedValue([]);
+		const service = makeService({ sandboxProviderProxy, ownSource });
 
 		const result = await service.searchText(scope, { pattern: 'anything' });
 
@@ -330,23 +334,23 @@ describe('KnowledgeMirrorService', () => {
 			return command.startsWith('cat ') && command.includes('/manifest');
 		}
 
-		function makeMirrorFile(id: string, fileName: string): AgentFile {
-			return makeAgentFile({ id, fileName });
+		function makeMirrorFile(id: string, fileName: string): AgentOwnFile {
+			return makeOwnFile({ id, fileName });
 		}
 
 		function makeMirrorService({
-			fileRepository,
+			ownSource,
 			fileStore = makeKnowledgeFileStore(),
 			logger = mock<Logger>(),
 		}: {
-			fileRepository: KnowledgeFileRepository;
+			ownSource: AgentOwnFileSource;
 			fileStore?: KnowledgeFileStore;
 			logger?: ReturnType<typeof mock<Logger>>;
 		}): KnowledgeMirrorService {
 			return makeService({
 				sandboxProviderProxy,
 				logger,
-				fileRepository,
+				ownSource,
 				fileStore,
 			});
 		}
@@ -356,14 +360,14 @@ describe('KnowledgeMirrorService', () => {
 			sandbox.executeCommand.mockImplementation(async (command) =>
 				makeCommandResult(isManifestReadCommand(command) ? manifestState : ''),
 			);
-			const fileRepository = mock<KnowledgeFileRepository>();
-			fileRepository.findByAgentId.mockResolvedValue([
+			const ownSource = mock<AgentOwnFileSource>();
+			ownSource.list.mockResolvedValue([
 				makeMirrorFile('file-1', 'doc1.txt'),
 				makeMirrorFile('file-2', 'doc2.txt'),
 			]);
 			const fileStore = makeKnowledgeFileStore();
 			const service = makeMirrorService({
-				fileRepository,
+				ownSource,
 				fileStore,
 			});
 
@@ -403,7 +407,7 @@ describe('KnowledgeMirrorService', () => {
 			sandbox.executeCommand.mockClear();
 			fileStore.readAsBuffer.mockClear();
 			filesystem.writeFile.mockClear();
-			fileRepository.findByAgentId.mockResolvedValue([
+			ownSource.list.mockResolvedValue([
 				makeMirrorFile('file-1-replacement', 'doc1.txt'),
 				makeMirrorFile('file-2', 'doc2.txt'),
 			]);
@@ -421,9 +425,9 @@ describe('KnowledgeMirrorService', () => {
 			sandbox.executeCommand.mockImplementation(async (command) =>
 				makeCommandResult(isManifestReadCommand(command) ? 'file-id\tfile.txt\n' : '0\t1\thello\n'),
 			);
-			const fileRepository = mock<KnowledgeFileRepository>();
-			fileRepository.findByAgentId.mockResolvedValue([makeAgentFile()]);
-			const service = makeMirrorService({ fileRepository });
+			const ownSource = mock<AgentOwnFileSource>();
+			ownSource.list.mockResolvedValue([makeOwnFile()]);
+			const service = makeMirrorService({ ownSource });
 
 			const result = await service.readFile(scope, { file: 'file.txt' });
 
@@ -444,14 +448,14 @@ describe('KnowledgeMirrorService', () => {
 				}
 				return makeCommandResult();
 			});
-			const fileRepository = mock<KnowledgeFileRepository>();
-			fileRepository.findByAgentId
+			const ownSource = mock<AgentOwnFileSource>();
+			ownSource.list
 				.mockResolvedValueOnce([makeMirrorFile('file-1', 'doc1.txt')])
 				.mockResolvedValueOnce([
 					makeMirrorFile('file-1', 'doc1.txt'),
 					makeMirrorFile('file-2', 'doc2.txt'),
 				]);
-			const service = makeMirrorService({ fileRepository });
+			const service = makeMirrorService({ ownSource });
 
 			const firstSearch = service.searchText(scope, { pattern: 'first' });
 			await vi.waitFor(() =>
@@ -475,9 +479,9 @@ describe('KnowledgeMirrorService', () => {
 			sandbox = makeSandbox('n8n-sandbox', 'n8n-sandbox-id');
 			filesystem = mock<WorkspaceFilesystem>();
 			sandboxProviderProxy = makeSandboxProviderProxy(makeSandboxHandle(sandbox, filesystem));
-			const fileRepository = mock<KnowledgeFileRepository>();
-			fileRepository.findByAgentId.mockResolvedValue([makeMirrorFile('file-1', 'doc1.txt')]);
-			const service = makeMirrorService({ fileRepository });
+			const ownSource = mock<AgentOwnFileSource>();
+			ownSource.list.mockResolvedValue([makeMirrorFile('file-1', 'doc1.txt')]);
+			const service = makeMirrorService({ ownSource });
 
 			await service.searchText(scope, { pattern: 'foo' });
 
@@ -504,9 +508,9 @@ describe('KnowledgeMirrorService', () => {
 				sandboxProviderProxy.acquire
 					.mockResolvedValueOnce(makeSandboxHandle(staleSandbox, staleFilesystem))
 					.mockResolvedValueOnce(makeSandboxHandle(replacementSandbox, replacementFilesystem));
-				const fileRepository = mock<KnowledgeFileRepository>();
-				fileRepository.findByAgentId.mockResolvedValue([makeMirrorFile('file-1', 'doc1.txt')]);
-				const service = makeMirrorService({ fileRepository });
+				const ownSource = mock<AgentOwnFileSource>();
+				ownSource.list.mockResolvedValue([makeMirrorFile('file-1', 'doc1.txt')]);
+				const service = makeMirrorService({ ownSource });
 
 				await service.searchText(scope, { pattern: 'first' });
 				await service.searchText(scope, { pattern: 'second' });
@@ -523,9 +527,9 @@ describe('KnowledgeMirrorService', () => {
 					? makeCommandResult('', `failed with ${secret}`, 2)
 					: makeCommandResult(),
 			);
-			const fileRepository = mock<KnowledgeFileRepository>();
-			fileRepository.findByAgentId.mockResolvedValue([makeMirrorFile('file-1', 'doc1.txt')]);
-			const service = makeMirrorService({ fileRepository });
+			const ownSource = mock<AgentOwnFileSource>();
+			ownSource.list.mockResolvedValue([makeMirrorFile('file-1', 'doc1.txt')]);
+			const service = makeMirrorService({ ownSource });
 
 			const error = await service
 				.searchText(scope, { pattern: 'foo' })
@@ -539,9 +543,9 @@ describe('KnowledgeMirrorService', () => {
 		it('propagates filesystem write failures instead of finalizing a partial mirror', async () => {
 			const providerError = new Error('provider write failed');
 			filesystem.writeFile.mockRejectedValue(providerError);
-			const fileRepository = mock<KnowledgeFileRepository>();
-			fileRepository.findByAgentId.mockResolvedValue([makeMirrorFile('file-1', 'doc1.txt')]);
-			const service = makeMirrorService({ fileRepository });
+			const ownSource = mock<AgentOwnFileSource>();
+			ownSource.list.mockResolvedValue([makeMirrorFile('file-1', 'doc1.txt')]);
+			const service = makeMirrorService({ ownSource });
 
 			await expect(service.searchText(scope, { pattern: 'foo' })).rejects.toBe(providerError);
 			expect(
@@ -557,9 +561,9 @@ describe('KnowledgeMirrorService', () => {
 			sandbox.executeCommand.mockImplementation(async (command) =>
 				isMirrorSyncCommand(command) ? makeCommandResult('', 'disk full', 1) : makeCommandResult(),
 			);
-			const fileRepository = mock<KnowledgeFileRepository>();
-			fileRepository.findByAgentId.mockResolvedValue([makeMirrorFile('file-1', 'doc1.txt')]);
-			const service = makeMirrorService({ fileRepository });
+			const ownSource = mock<AgentOwnFileSource>();
+			ownSource.list.mockResolvedValue([makeMirrorFile('file-1', 'doc1.txt')]);
+			const service = makeMirrorService({ ownSource });
 
 			await expect(service.searchText(scope, { pattern: 'foo' })).rejects.toThrow(
 				/Agent knowledge mirror sync failed/,
@@ -568,13 +572,13 @@ describe('KnowledgeMirrorService', () => {
 
 		it('retries a knowledge file on the next sync after its first load fails', async () => {
 			sandbox.executeCommand.mockResolvedValue(makeCommandResult());
-			const fileRepository = mock<KnowledgeFileRepository>();
-			fileRepository.findByAgentId.mockResolvedValue([makeMirrorFile('file-1', 'doc1.txt')]);
+			const ownSource = mock<AgentOwnFileSource>();
+			ownSource.list.mockResolvedValue([makeMirrorFile('file-1', 'doc1.txt')]);
 			const fileStore = makeKnowledgeFileStore();
 			fileStore.readAsBuffer.mockRejectedValueOnce(new Error('missing on disk'));
 			const logger = mock<Logger>();
 			const service = makeMirrorService({
-				fileRepository,
+				ownSource,
 				fileStore,
 				logger,
 			});
@@ -601,9 +605,9 @@ describe('KnowledgeMirrorService', () => {
 			let manifestState: string;
 
 			function makeWaitService(files = [makeMirrorFile('file-1', 'doc1.txt')]) {
-				const agentFileRepository = mock<KnowledgeFileRepository>();
-				agentFileRepository.findByAgentId.mockResolvedValue(files);
-				return makeMirrorService({ fileRepository: agentFileRepository });
+				const ownSource = mock<AgentOwnFileSource>();
+				ownSource.list.mockResolvedValue(files);
+				return makeMirrorService({ ownSource });
 			}
 
 			beforeEach(() => {
@@ -796,19 +800,19 @@ describe('KnowledgeMirrorService', () => {
 		}
 
 		function makeCollectionService({
-			ownFiles = [makeAgentFile({ id: 'file-own', fileName: 'own.txt' })],
+			ownFiles = [makeOwnFile({ id: 'file-own', fileName: 'own.txt' })],
 			source = { collections: [handbook, docs], files: collectionFiles },
 			fileStore = makeKnowledgeFileStore(),
 		}: {
-			ownFiles?: AgentFile[];
+			ownFiles?: AgentOwnFile[];
 			source?: KnowledgeCollectionSource;
 			fileStore?: KnowledgeFileStore;
 		} = {}): KnowledgeMirrorService {
-			const fileRepository = mock<KnowledgeFileRepository>();
-			fileRepository.findByAgentId.mockResolvedValue(ownFiles);
+			const ownSource = mock<AgentOwnFileSource>();
+			ownSource.list.mockResolvedValue(ownFiles);
 			return makeService({
 				sandboxProviderProxy,
-				fileRepository,
+				ownSource,
 				fileStore,
 				collectionSourceService: makeCollectionSourceService(source),
 			});
