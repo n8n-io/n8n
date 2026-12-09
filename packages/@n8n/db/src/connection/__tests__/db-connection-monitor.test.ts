@@ -3,6 +3,7 @@ import type { Logger } from '@n8n/backend-common';
 import type { DatabaseConfig } from '@n8n/config';
 import type { DataSource } from '@n8n/typeorm';
 import type { ErrorReporter } from 'n8n-core';
+import { EventEmitter } from 'node:events';
 import type TimersPromises from 'timers/promises';
 import { setTimeout as setTimeoutP } from 'timers/promises';
 import type { Mock, MockedFunction } from 'vitest';
@@ -503,6 +504,145 @@ describe('DbConnectionMonitor', () => {
 				),
 			);
 			expect(errorReporter.error).not.toHaveBeenCalled();
+		});
+
+		describe('stuck pool', () => {
+			const startedAt = 1_000_000;
+			const stuckAfterMs = 305_000;
+			let now: number;
+			let stuckPool: EventEmitter & {
+				connect: Mock;
+				options: { host: string; max: number };
+				totalCount: number;
+				idleCount: number;
+			};
+			let stuckMonitor: DbConnectionMonitor;
+			let recoverSpy: Mock;
+
+			const buildMonitor = (statementTimeoutMs: number, { migrated = true } = {}) => {
+				const config = mock<DatabaseConfig>({
+					pingTimeoutMs: 5_000,
+					pingMaxFailuresBeforeRecovery: 3,
+					postgresdb: { statementTimeoutMs },
+				});
+				const built = new DbConnectionMonitor(
+					dataSource,
+					onConnectedChange,
+					config,
+					logger,
+					errorReporter,
+					dbConnectionMetrics,
+				);
+				// eslint-disable-next-line @typescript-eslint/no-explicit-any
+				vi.spyOn(built as any, 'scheduleNextPing').mockImplementation(() => {});
+				recoverSpy = vi
+					// eslint-disable-next-line @typescript-eslint/no-explicit-any
+					.spyOn(built as any, 'recoverDataSource')
+					.mockResolvedValue(undefined) as unknown as Mock;
+				built.start();
+				if (migrated) built.enableStuckPoolDetection();
+				return built;
+			};
+
+			const pingTimes = async (count: number) => {
+				for (let i = 0; i < count; i++) {
+					// @ts-expect-error private method
+					await stuckMonitor.ping();
+				}
+			};
+
+			beforeEach(() => {
+				now = startedAt;
+				vi.spyOn(Date, 'now').mockImplementation(() => now);
+				stuckPool = Object.assign(new EventEmitter(), {
+					connect: vi.fn().mockReturnValue(new Promise(() => {})),
+					options: { host: 'db.example', max: 2 },
+					totalCount: 2,
+					idleCount: 0,
+				});
+				(dataSource as unknown as { driver: unknown }).driver = {
+					master: stuckPool,
+					postgres,
+					obtainMasterConnection: vi.fn().mockResolvedValue(undefined),
+				};
+				mockedSetTimeoutP.mockResolvedValue(undefined);
+				// @ts-expect-error readonly property
+				dataSource.isInitialized = true;
+				stuckMonitor = buildMonitor(300_000);
+			});
+
+			afterEach(() => {
+				vi.mocked(Date.now).mockRestore();
+			});
+
+			it('should count pings and start recovery once the full pool made no progress for the statement timeout plus the ping timeout', async () => {
+				now = startedAt + stuckAfterMs - 1;
+				await pingTimes(1);
+
+				// @ts-expect-error private property
+				expect(stuckMonitor.consecutiveFailures).toBe(0);
+				expect(postgres.Client).not.toHaveBeenCalled();
+
+				now = startedAt + stuckAfterMs;
+				await pingTimes(3);
+
+				expect(postgres.Client).toHaveBeenCalledTimes(3);
+				expect(recoverSpy).toHaveBeenCalledOnce();
+				expect(logger.warn).toHaveBeenCalledWith(
+					'Every pooled connection is in use with no pool activity for 305000ms, so the pool is stuck',
+				);
+				expect(logger.warn).toHaveBeenCalledWith(
+					'Database ping failed (3/3): No pooled connection available for the ping: Database connection timed out',
+				);
+			});
+
+			it('should not count a stuck pool when the connection outside the pool fails too', async () => {
+				probeClient.connect.mockRejectedValue(new Error('connect ECONNREFUSED'));
+				now = startedAt + stuckAfterMs;
+
+				await pingTimes(3);
+
+				// @ts-expect-error private property
+				expect(stuckMonitor.consecutiveFailures).toBe(0);
+				expect(recoverSpy).not.toHaveBeenCalled();
+			});
+
+			it.each([
+				['a pooled connection was checked out', () => stuckPool.emit('acquire', {})],
+				[
+					'a query finished on a pooled connection that stays checked out',
+					() => {
+						const connection = new EventEmitter();
+						stuckPool.emit('acquire', { connection });
+						connection.emit('readyForQuery');
+					},
+				],
+				['a pooled connection is idle', () => (stuckPool.idleCount = 1)],
+				['the pool can still open a connection', () => (stuckPool.totalCount = 1)],
+				['the statement timeout is 0', () => (stuckMonitor = buildMonitor(0))],
+			])('should not count a busy pool when %s', async (_case, arrange) => {
+				now = startedAt + 1_000;
+				arrange();
+				now = startedAt + 1_000 + stuckAfterMs - 1;
+
+				await pingTimes(3);
+
+				// @ts-expect-error private property
+				expect(stuckMonitor.consecutiveFailures).toBe(0);
+				expect(postgres.Client).not.toHaveBeenCalled();
+				expect(recoverSpy).not.toHaveBeenCalled();
+			});
+
+			it('should not count a busy pool before migrations finish', async () => {
+				stuckMonitor = buildMonitor(300_000, { migrated: false });
+				now = startedAt + 10 * stuckAfterMs;
+
+				await pingTimes(3);
+
+				// @ts-expect-error private property
+				expect(stuckMonitor.consecutiveFailures).toBe(0);
+				expect(postgres.Client).not.toHaveBeenCalled();
+			});
 		});
 
 		it('should treat a pool.connect() rejection as a connection error, not as a busy pool', async () => {
@@ -1424,7 +1564,7 @@ describe('DbConnectionMonitor', () => {
 		});
 	});
 
-	describe('attachPoolErrorHandler', () => {
+	describe('attachPoolListeners', () => {
 		// DataSource['driver'] is a complex union of every driver TypeORM supports;
 		// going through this minimal shape avoids TS2590 ("union type too complex")
 		// and matches the unsafe cast the production code uses to reach driver.master.
@@ -1441,19 +1581,10 @@ describe('DbConnectionMonitor', () => {
 			};
 		};
 
-		it('should attach an error listener to the Postgres driver pool', () => {
-			const on = vi.fn();
-			setDriver({ master: { on } });
-
-			monitor.start();
-
-			expect(on).toHaveBeenCalledWith('error', expect.any(Function));
-		});
-
 		it('should mark the connection unhealthy when the pool emits an error', () => {
 			let handler: ((cause: unknown) => void) | undefined;
-			const on = vi.fn((_event: string, h: (cause: unknown) => void) => {
-				handler = h;
+			const on = vi.fn((event: string, h: (cause: unknown) => void) => {
+				if (event === 'error') handler = h;
 			});
 			setDriver({ master: { on } });
 			// @ts-expect-error private property
@@ -1475,8 +1606,8 @@ describe('DbConnectionMonitor', () => {
 			// 'error' while tearing down. Acting on it would mark the just-recovered instance
 			// unhealthy, so the stale pool's handler must be inert.
 			let staleHandler: ((cause: unknown) => void) | undefined;
-			const on = vi.fn((_event: string, h: (cause: unknown) => void) => {
-				staleHandler = h;
+			const on = vi.fn((event: string, h: (cause: unknown) => void) => {
+				if (event === 'error') staleHandler = h;
 			});
 			const stalePool = { on };
 			setDriver({ master: stalePool });
@@ -1514,7 +1645,7 @@ describe('DbConnectionMonitor', () => {
 
 			// driver.master is never read for non-postgres datasources.
 			expect(logger.debug).not.toHaveBeenCalledWith(
-				expect.stringContaining('Attached pool error listener'),
+				expect.stringContaining('Attached pool listeners'),
 			);
 		});
 
@@ -1530,7 +1661,7 @@ describe('DbConnectionMonitor', () => {
 	});
 
 	describe('connection acquisition during recovery', () => {
-		// Minimal driver shape, same rationale as the attachPoolErrorHandler block:
+		// Minimal driver shape, same rationale as the attachPoolListeners block:
 		// avoids TS2590 on the full driver union and mirrors the production cast.
 		type AcquisitionDriverShape = {
 			master?: { on?: (event: string, handler: (cause: unknown) => void) => void };

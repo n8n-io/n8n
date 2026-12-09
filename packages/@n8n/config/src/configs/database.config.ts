@@ -101,7 +101,8 @@ class PostgresConfig {
 	@Env('DB_POSTGRESDB_IDLE_CONNECTION_TIMEOUT')
 	idleTimeoutMs: number = 30_000;
 
-	/** Maximum time in milliseconds for a single query. Queries exceeding this are cancelled. Set to 0 to disable. */
+	/** Maximum time in milliseconds for a single query. Queries exceeding this are cancelled. n8n also uses this time to detect a stuck connection pool. Set to 0 to disable both the limit and the stuck pool check.
+	 */
 	@Env('DB_POSTGRESDB_STATEMENT_TIMEOUT')
 	statementTimeoutMs: number = DEFAULT_STATEMENT_TIMEOUT_MS;
 
@@ -177,7 +178,10 @@ export class DatabaseConfig {
 	 * was free and did not answer, while a new connection opened outside the pool
 	 * still answers within the ping timeout. A ping that found every pooled
 	 * connection busy, or that failed while the database was unreachable, does not
-	 * count, so n8n keeps the pool and waits for the next ping. Raise this if n8n rebuilds the pool on
+	 * count, so n8n keeps the pool and waits for the next ping. The exception is a
+	 * stuck pool: if every pooled connection stays busy and no query finishes for
+	 * longer than the statement timeout plus the ping timeout, a ping that finds no
+	 * free connection counts. Raise this if n8n rebuilds the pool on
 	 * brief network hiccups. Lower it to react faster to dead connections. Must be
 	 * at least 1. Has no effect on SQLite.
 	 */
