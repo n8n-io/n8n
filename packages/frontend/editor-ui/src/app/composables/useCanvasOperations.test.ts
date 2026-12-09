@@ -8809,6 +8809,19 @@ describe('useCanvasOperations', () => {
 			});
 		});
 
+		it('keeps a wire that is in both lists in place', () => {
+			const payload = setup(liveNode());
+			const unchanged: NodeVersionConnection = [
+				{ nodeId: 'http', type: NodeConnectionTypes.Main, index: 0 },
+				{ nodeId: 'other', type: NodeConnectionTypes.Main, index: 0 },
+			];
+
+			useCanvasOperations().revertChangeNodeVersion({ ...payload, connections: [unchanged] });
+
+			expect(workflowDocumentStoreInstance.removeConnection).not.toHaveBeenCalled();
+			expect(workflowDocumentStoreInstance.addConnection).not.toHaveBeenCalled();
+		});
+
 		it('updates the issues of the node under its current name', () => {
 			const payload = setup(liveNode({ name: 'HTTP renamed' }));
 			const parameterIssues = vi.fn();

@@ -592,10 +592,17 @@ export function useCanvasOperations() {
 		const liveConnections = getNodeConnectionsById(name);
 		onBeforeRevert(liveNode, liveConnections);
 
-		// Edits after the update can move connections without a history entry, so all of them are replaced.
-		liveConnections.map(toNamedConnection).forEach((connection) => {
-			if (connection) revertCreateConnection(connection);
-		});
+		// Edits after the update can move connections without a history entry, so the two lists are compared.
+		// A connection in both lists stays in place: on the legacy execution order, list order decides which branch runs first.
+		const keyOf = (connection: NodeVersionConnection) => JSON.stringify(connection);
+		const liveKeys = new Set(liveConnections.map(keyOf));
+		const storedKeys = new Set(connections.map(keyOf));
+		liveConnections
+			.filter((connection) => !storedKeys.has(keyOf(connection)))
+			.map(toNamedConnection)
+			.forEach((connection) => {
+				if (connection) revertCreateConnection(connection);
+			});
 		const hasCredentials =
 			restoreTo.credentials !== undefined || liveNode.credentials !== undefined;
 		// The node write comes before the restore: a connection is checked against the ports of the node's version.
@@ -611,9 +618,12 @@ export function useCanvasOperations() {
 			});
 		}
 		// A connection to a node that is gone stays removed.
-		connections.map(toNamedConnection).forEach((connection) => {
-			if (connection) revertDeleteConnection(connection);
-		});
+		connections
+			.filter((connection) => !liveKeys.has(keyOf(connection)))
+			.map(toNamedConnection)
+			.forEach((connection) => {
+				if (connection) revertDeleteConnection(connection);
+			});
 
 		nodeHelpers.updateNodeParameterIssuesByName(name);
 		nodeHelpers.updateNodeCredentialIssuesByName(name);
