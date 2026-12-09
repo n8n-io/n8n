@@ -74,8 +74,6 @@ type StepRun =
 	| { kind: 'actions'; actions: ActionsDeclaration }
 	| { kind: 'error'; error: StepError };
 
-const RESULT_KINDS = ['outputs', 'wait', 'subExecution', 'actions'] as const;
-
 /**
  * Handles the `step:ready` step event: claims the step (`queued -> running`),
  * runs it through the executor for its step type, records what came back, and
@@ -148,9 +146,6 @@ export class StepReadyHandler {
 		// misconfigured graph and fail the execution.
 		const dispatch = await this.dispatchFor(step, node, execution);
 
-		const describeStep = () =>
-			`step ${step.id} of node ${createNodeLabeler(execution.graph)(node.id)}`;
-
 		// Only a failure to run the step fails it. A store error propagates instead —
 		// recording `failed` on a step whose side effects happened would be a lie.
 		let run: StepRun;
@@ -165,7 +160,15 @@ export class StepReadyHandler {
 				};
 			} else {
 				const result = await this.runStep(step, execution, node, dispatch);
-				run = classifyResult(step.id, describeStep, result);
+				if (result.wait !== undefined) {
+					run = { kind: 'wait', wait: result.wait };
+				} else if (result.subExecution !== undefined) {
+					run = { kind: 'subExecution', subExecution: result.subExecution };
+				} else if (result.actions !== undefined) {
+					run = { kind: 'actions', actions: result.actions };
+				} else {
+					run = { kind: 'outputs', outputs: result.outputs, outputSources: null };
+				}
 			}
 		} catch (error) {
 			run = { kind: 'error', error: toStepError(error) };
@@ -177,10 +180,13 @@ export class StepReadyHandler {
 			(await this.stepStore.hasRounds(step.id))
 		) {
 			const declared = run.kind === 'wait' ? 'a wait' : 'a sub-execution';
+			const nodeLabel = createNodeLabeler(execution.graph)(node.id);
 			run = {
 				kind: 'error',
 				error: toStepError(
-					new UnexpectedError(`${describeStep()} declares ${declared} after it declared actions`),
+					new UnexpectedError(
+						`step ${step.id} of node ${nodeLabel} declares ${declared} after it declared actions`,
+					),
 				),
 			};
 		}
@@ -368,7 +374,12 @@ export class StepReadyHandler {
 		node: GraphNode,
 		{ executor, inputs, inputSources, subExecutionResult }: Extract<Dispatch, { kind: 'run' }>,
 	): Promise<StepExecutionResult> {
-		return await executor.execute({
+		// The slots are stored without inspection: which ones fired is the
+		// settlement handler's concern. A declaration is not opaque in the same
+		// way. The engine reads three of its fields to suspend and resume the
+		// step, so it checks them here, where the step can still record as
+		// failed. What the wait is for stays the node's.
+		const result = await executor.execute({
 			node,
 			inputs,
 			inputSources,
@@ -386,6 +397,10 @@ export class StepReadyHandler {
 			},
 			respond: createResponseEmitter(this.responseSender, execution),
 		});
+
+		if (result.wait) validateWaitDeclaration(step.id, result.wait);
+
+		return result;
 	}
 
 	/** Runs one pass of a batch node, in place of an executor. */
@@ -610,67 +625,10 @@ function recordedOutputs(step: StepRecord, cause: ReplayCause): StepSlots {
 }
 
 /**
- * The executor is code outside the engine, so its result may not match the
- * type. A malformed result throws here, and the caller records the step as
- * failed.
- */
-function classifyResult(
-	stepId: string,
-	describeStep: () => string,
-	result: StepExecutionResult,
-): StepRun {
-	const declared =
-		typeof result === 'object' && result !== null
-			? RESULT_KINDS.filter((kind) => result[kind] !== undefined)
-			: [];
-	const unknown = () =>
-		new UnexpectedError(
-			`${describeStep()} returned a result of no known kind: it needs exactly one of outputs (a list), wait, subExecution or actions`,
-		);
-	if (declared.length !== 1) throw unknown();
-	const [kind] = declared;
-	const value = result[kind];
-	if (typeof value !== 'object' || value === null) throw unknown();
-	if (kind === 'outputs' && !Array.isArray(value)) throw unknown();
-
-	if (result.outputs !== undefined) {
-		return { kind: 'outputs', outputs: result.outputs, outputSources: null };
-	} else if (result.wait !== undefined) {
-		validateWaitDeclaration(stepId, result.wait);
-		return { kind: 'wait', wait: result.wait };
-	} else if (result.subExecution !== undefined) {
-		return { kind: 'subExecution', subExecution: result.subExecution };
-	} else {
-		validateActionsDeclaration(describeStep, result.actions);
-		return { kind: 'actions', actions: result.actions };
-	}
-}
-
-/** The engine stores the actions as they are, so it checks only the shape of the round. */
-function validateActionsDeclaration(
-	describeStep: () => string,
-	declaration: ActionsDeclaration,
-): void {
-	if (!Array.isArray(declaration.actions)) {
-		throw new UnexpectedError(`${describeStep()} declares actions that are not a list`);
-	}
-	// The column is NOT NULL, so the round write would fail and leave the step running.
-	if (declaration.payload === null || declaration.payload === undefined) {
-		throw new UnexpectedError(`${describeStep()} declares actions without a round payload`);
-	}
-}
-
-/**
  * Rejects a declaration that would strand the execution. Throwing records the
  * step as failed, which a wait nothing can end would never do on its own.
  */
 function validateWaitDeclaration(stepId: string, wait: ExecutorWaitDeclaration): void {
-	if ('round' in wait || 'subExecutionId' in wait) {
-		throw new UnexpectedError(
-			`step ${stepId} declares a wait that only the engine writes: it names a round or a sub-execution`,
-		);
-	}
-
 	if (!hasResumeCondition(wait)) {
 		throw new UnexpectedError(
 			`step ${stepId} declares a wait that can never resume: it names neither a deadline nor a resume binding`,

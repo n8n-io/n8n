@@ -18,7 +18,6 @@ import {
 import {
 	stepKeyId,
 	type ActionsDeclaration,
-	type ExecutorWaitDeclaration,
 	type StepSlots,
 	type StepStatus,
 	type WaitDeclaration,
@@ -1334,27 +1333,6 @@ describe('StepReadyHandler waits', () => {
 		);
 	});
 
-	it.each([
-		['a round', { round: 0, resumeBinding: 'step' }],
-		['a sub-execution', { subExecutionId: 'exec-2', resumeBinding: 'step' }],
-	])('fails the step when the declaration of the executor names %s', async (_, declaration) => {
-		const stepStore = makeStepStore();
-		const handler = makeHandler(makeExecutionStore(), stepStore, makeQueue(), {
-			v1StepExecutor: makeExecutor({ wait: declaration as WaitDeclaration }),
-		});
-
-		await handler.handle(event);
-
-		expect(stepStore.suspendStep).not.toHaveBeenCalled();
-		expect(stepStore.failStep).toHaveBeenCalledWith(
-			'step-a',
-			1,
-			expect.objectContaining({
-				message: expect.stringContaining('a wait that only the engine writes') as string,
-			}),
-		);
-	});
-
 	it.each([{}, { resumeBinding: null }, { resumeBinding: 'bogus' }])(
 		'fails the step when the declaration can never resume %#',
 		async (declaration) => {
@@ -1922,28 +1900,6 @@ describe('StepReadyHandler actions', () => {
 	});
 
 	it.each([
-		[
-			'actions that are not a list',
-			{ actions: { 0: actions.actions[0] }, payload: {} },
-			'not a list',
-		],
-		['a null payload', { actions: [], payload: null }, 'without a round payload'],
-		['no payload', { actions: [] }, 'without a round payload'],
-	])('fails the step and records no round when it declares %s', async (_, declaration, message) => {
-		const { handler, stepStore, queue } = setup({ actions: declaration });
-
-		await handler.handle(event);
-
-		expect(stepStore.recordRound).not.toHaveBeenCalled();
-		expect(stepStore.failStep).toHaveBeenCalledWith('step-a', 1, failedWith(message));
-		expect(queue.publish).toHaveBeenCalledWith({
-			type: 'step:settled',
-			executionId: 'exec-1',
-			stepId: 'step-a',
-		});
-	});
-
-	it.each([
 		['a wait', { wait: { resumeBinding: 'execution' } }],
 		['an awaited sub-execution', { subExecution: { ...subExecution, awaited: true } }],
 		[
@@ -1988,39 +1944,6 @@ describe('StepReadyHandler actions', () => {
 			expect(queue.publish).not.toHaveBeenCalled();
 		},
 	);
-
-	it.each([
-		['no result', undefined],
-		['null', null],
-		['an empty object', {}],
-		['outputs that are undefined', { outputs: undefined }],
-		['outputs that are not a list', { outputs: { 0: [] } }],
-		['an unknown key', { foo: 1 }],
-		['two kinds at once', { outputs: [], actions }],
-		['a null wait', { wait: null }],
-		['a null sub-execution', { subExecution: null }],
-		['null actions', { actions: null }],
-		['a sub-execution that is not an object', { subExecution: 0 }],
-	])('fails the step instead of completing it when the executor returns %s', async (_, result) => {
-		const { handler, stepStore } = setup(result);
-
-		await handler.handle(event);
-
-		expect(stepStore.completeStep).not.toHaveBeenCalled();
-		expect(stepStore.recordRound).not.toHaveBeenCalled();
-		expect(stepStore.failStep).toHaveBeenCalledWith(
-			'step-a',
-			1,
-			failedWith('result of no known kind'),
-		);
-	});
-
-	it('does not let an executor declare a round wait', () => {
-		// @ts-expect-error only the engine writes a round wait
-		const wait: ExecutorWaitDeclaration = { round: 0 };
-
-		expect(wait).toEqual({ round: 0 });
-	});
 
 	it('completes a step whose result has outputs and other keys set to undefined', async () => {
 		const { handler, stepStore } = setup({ outputs: [[]], wait: undefined, actions: undefined });

@@ -1220,23 +1220,6 @@ describe('step execution (integration)', () => {
 		).toBeNull();
 	});
 
-	it('fails a step whose executor returns a result of no known kind', async () => {
-		const executor: IStepExecutor = {
-			execute: async () => {
-				await Promise.resolve();
-				return {} as StepExecutionResult;
-			},
-		};
-
-		const { execution, steps } = await runWorkflow(executor, [{}]);
-
-		expect(execution.status).toBe('failed');
-		const step = steps.find(({ nodeId }) => nodeId === 'node-a');
-		expect(step?.status).toBe('failed');
-		expect(step?.outputs).toBeNull();
-		expect(step?.error?.message).toContain('returned a result of no known kind');
-	});
-
 	async function deliverStepReadyTwice(result: StepExecutionResult) {
 		const { executionStore, stepStore } = createStores(dataSource);
 		const execute = vi.fn().mockResolvedValue(result);
