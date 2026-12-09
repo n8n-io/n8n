@@ -177,6 +177,7 @@ describe('DbConnectionOptions', () => {
 					migrations: mysqlMigrations,
 					timezone: 'Z',
 					poolSize: 10,
+					extra: { allowPublicKeyRetrieval: true },
 				});
 			});
 
@@ -196,6 +197,18 @@ describe('DbConnectionOptions', () => {
 					migrations: mysqlMigrations,
 					timezone: 'Z',
 					poolSize: 10,
+					extra: { allowPublicKeyRetrieval: true },
+				});
+			});
+
+			it('should allow public key retrieval in the MySQL overrides for bootstrap connections', () => {
+				expect(dbConnectionOptions.getOverrides('mysqldb')).toEqual({
+					database: 'test_db',
+					host: 'localhost',
+					port: 3306,
+					username: 'root',
+					password: 'password',
+					extra: { allowPublicKeyRetrieval: true },
 				});
 			});
 		});
