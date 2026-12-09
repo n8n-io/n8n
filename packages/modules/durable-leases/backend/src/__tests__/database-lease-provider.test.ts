@@ -7,13 +7,14 @@ import type {
 	NewLeaseSession,
 	TransactionRunner,
 } from '@n8n/db';
-import { UnexpectedError } from '@n8n/errors';
+import { OperationalError, UnexpectedError } from '@n8n/errors';
 import { InvalidLeaseKindOptionsError } from '@n8n/leases';
-import type { LeaseKindOptions } from '@n8n/leases';
+import type { LeaseKindOptions, LeaseSource } from '@n8n/leases';
 import { mock } from 'vitest-mock-extended';
 
 import { DatabaseLeaseProvider } from '../database-lease-provider';
 import { LeaseClaimer } from '../lease-claimer';
+import { LeaseKindSync } from '../lease-kind-sync';
 import { LeaseSessionManager } from '../lease-session-manager';
 import type { SessionClock } from '../lease-session-manager';
 
@@ -27,8 +28,10 @@ describe('DatabaseLeaseProvider', () => {
 		claimPollMs: 2000,
 		claimPollJitterRatio: 0.2,
 		claimBatch: 25,
+		heldLeaseCheckTimeoutMs: 4000,
 		backoffBaseSeconds: 5,
 		backoffMaxSeconds: 300,
+		syncLockSeconds: 30,
 	});
 	const options: LeaseKindOptions = { startTimeoutSeconds: 60, maxFailedStarts: 5 };
 	const hold = async () => {};
@@ -36,6 +39,7 @@ describe('DatabaseLeaseProvider', () => {
 	let kinds: ReturnType<typeof mock<LeaseKindRepository>>;
 	let sessions: ReturnType<typeof mock<LeaseSessionRepository>>;
 	let leases: ReturnType<typeof mock<LeaseRepository>>;
+	let txRunner: ReturnType<typeof mock<TransactionRunner>>;
 	let provider: DatabaseLeaseProvider;
 
 	const insertedSessions = () =>
@@ -52,12 +56,14 @@ describe('DatabaseLeaseProvider', () => {
 		sessions.deleteSession.mockResolvedValue();
 		leases = mock<LeaseRepository>();
 		leases.hasClaimableWithoutLocking.mockResolvedValue(false);
+		leases.fetchHeldKeysAndTokens.mockResolvedValue([]);
+		txRunner = mock<TransactionRunner>();
 		provider = new DatabaseLeaseProvider({
 			config,
 			kinds,
 			sessions,
 			leases,
-			txRunner: mock<TransactionRunner>(),
+			txRunner,
 			hostId: 'host-1',
 			bootId: 'boot-1',
 			clock,
@@ -173,8 +179,61 @@ describe('DatabaseLeaseProvider', () => {
 		expect(vi.getTimerCount()).toBe(0);
 	});
 
-	it('rejects sync with an unexpected error', async () => {
+	it('rejects a sync of a kind that registers after stop with an operational error', async () => {
+		await provider.stop();
+		provider.registerSource('test-kind', mock<LeaseSource>());
+		await provider.registerHolder('test-kind', options, hold);
+
+		await expect(provider.sync('test-kind', ['a'])).rejects.toThrow(OperationalError);
+	});
+
+	it('syncs the keys of a registered kind with the source registered for it', async () => {
+		const source = mock<LeaseSource>();
+		source.listDesired.mockResolvedValue([{ key: 'a', data: { name: 'a' } }]);
+		kinds.takeSyncLock.mockResolvedValue(true);
+		kinds.confirmAndExtendSyncLock.mockResolvedValue(true);
+		kinds.releaseSyncLock.mockResolvedValue();
+		leases.fetchStoredDigests.mockResolvedValue([]);
+		leases.insertMissing.mockResolvedValue();
+		txRunner.run.mockImplementation(async (ctx, work) => await work(ctx));
+		const otherSource = mock<LeaseSource>();
+		provider.registerSource('test-kind', source);
+		provider.registerSource('other-kind', otherSource);
+		await provider.registerHolder('test-kind', options, hold);
+		await provider.registerHolder('other-kind', options, hold);
+
+		await provider.sync('test-kind', ['a']);
+
+		expect(source.listDesired).toHaveBeenCalledWith(['a']);
+		expect(otherSource.listDesired).not.toHaveBeenCalled();
+		expect(leases.insertMissing).toHaveBeenCalledWith(
+			'test-kind',
+			[expect.objectContaining({ key: 'a', data: { name: 'a' } })],
+			expect.anything(),
+		);
+	});
+
+	it('rejects a sync of an unknown kind with an unexpected error', async () => {
+		await expect(provider.sync('unknown-kind', ['a'])).rejects.toThrow(UnexpectedError);
+	});
+
+	it('rejects a sync of a registered kind without keys', async () => {
+		provider.registerSource('test-kind', mock<LeaseSource>());
+		await provider.registerHolder('test-kind', options, hold);
+
 		await expect(provider.sync('test-kind')).rejects.toThrow(UnexpectedError);
+	});
+
+	it('stops the sync of each kind on stop', async () => {
+		const stopSync = vi.spyOn(LeaseKindSync.prototype, 'stop');
+		provider.registerSource('kind-a', mock<LeaseSource>());
+		provider.registerSource('kind-b', mock<LeaseSource>());
+		await provider.registerHolder('kind-a', options, hold);
+		await provider.registerHolder('kind-b', options, hold);
+
+		await provider.stop();
+
+		expect(stopSync).toHaveBeenCalledTimes(2);
 	});
 
 	it('rejects status with an unexpected error', async () => {

@@ -71,10 +71,12 @@ export {
 	LeaseRepository,
 	type ClaimableFilter,
 	type ClaimableLease,
+	type DesiredLease,
 	type FencedTransactionLimits,
 	type HeldLeaseToken,
 	type LeaseAssignment,
 	type LeaseHolderFence,
+	type StoredLeaseDigest,
 } from './lease.repository';
 export { LicenseMetricsRepository } from './license-metrics.repository';
 export { ProjectPoolSettingsRepository } from './project-pool-settings.repository.ee';
@@ -84,6 +86,7 @@ export {
 	ProjectRepository,
 	ProjectIdConflictError,
 	type ProjectListOptions,
+	type ServiceAccountProjectFilter,
 	type TeamProjectWithMemberCount,
 } from './project.repository';
 export { RoleRepository } from './role.repository';
@@ -128,6 +131,7 @@ export { SharedCredentialsRepository } from './shared-credentials.repository';
 export {
 	WorkflowRepository,
 	agentToolReferenceWhere,
+	type WorkflowCountByEngine,
 	type WorkflowIdsQuery,
 } from './workflow.repository';
 export { WorkflowPublicationOutboxRepository } from './workflow-publication-outbox.repository';

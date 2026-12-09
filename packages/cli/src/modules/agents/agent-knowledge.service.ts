@@ -1,7 +1,12 @@
-import type { AgentFileDto, AgentKnowledgeCollectionDto } from '@n8n/api-types';
+import type {
+	AgentFileDto,
+	AgentKnowledgeCollectionDto,
+	KnowledgeFileContentDto,
+} from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { NotFoundError } from '@n8n/errors';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 
 import { KnowledgeCollectionCatalogService } from '@/modules/knowledge/collections/knowledge-collection-catalog.service';
@@ -10,6 +15,7 @@ import {
 	KnowledgeFileService,
 	type KnowledgeWriteRunner,
 	type KnowledgeFileUploadResult,
+	type KnowledgeTextFile,
 } from '@/modules/knowledge/files/knowledge-file.service';
 import { cleanupUploadedTempFiles } from '@/modules/knowledge/files/knowledge-upload.middleware';
 import { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-availability.service';
@@ -59,9 +65,38 @@ export class AgentKnowledgeService {
 		return await this.knowledgeFileService.uploadFiles(scope, files, this.writeFence(projectId));
 	}
 
+	/** Attaches text documents without a multer request, through the checks of an upload. */
+	async uploadTextFiles(
+		agentId: string,
+		projectId: string,
+		files: KnowledgeTextFile[],
+	): Promise<KnowledgeFileUploadResult[]> {
+		const scope = await this.scopeFor(agentId, projectId, { forWrite: true });
+		return await this.knowledgeFileService.uploadTextFiles(
+			scope,
+			files,
+			this.writeFence(projectId),
+		);
+	}
+
 	async listFiles(agentId: string, projectId: string): Promise<AgentFileDto[]> {
 		const scope = await this.scopeFor(agentId, projectId);
 		return await this.knowledgeFileService.listFiles(scope);
+	}
+
+	/** An archived agent's files stay readable, like its file list. */
+	async readFileContent(
+		agentId: string,
+		projectId: string,
+		fileId: string,
+	): Promise<KnowledgeFileContentDto> {
+		const scope = await this.scopeFor(agentId, projectId);
+		const content = await this.knowledgeFileService.readFileContent(scope, fileId);
+		if (!content) {
+			throw new NotFoundError('Knowledge file not found');
+		}
+
+		return content;
 	}
 
 	async warmKnowledgeSandbox(agentId: string, projectId: string): Promise<void> {

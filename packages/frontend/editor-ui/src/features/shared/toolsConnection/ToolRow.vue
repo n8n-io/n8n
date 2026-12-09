@@ -347,6 +347,7 @@ function handleConnect() {
 				{{ item.summary }}
 			</N8nText>
 			<RestrictedNodePopover
+				telemetry-source="tools_connection"
 				v-if="restriction"
 				:node-type-name="item.title"
 				:restriction="restriction"
@@ -610,6 +611,7 @@ function handleConnect() {
 
 .title {
 	font-weight: var(--font-weight--medium);
+	overflow-wrap: anywhere;
 }
 
 .verifiedIcon {

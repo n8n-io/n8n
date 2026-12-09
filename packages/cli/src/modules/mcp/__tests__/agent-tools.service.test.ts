@@ -58,6 +58,7 @@ import { AgentModelCatalogService } from '@/modules/agents/agent-model-catalog.s
 import { AgentModificationTelemetryService } from '@/modules/agents/agent-modification-telemetry.service';
 import { AgentPublishService } from '@/modules/agents/agent-publish.service';
 import { AgentSaveCompletionService } from '@/modules/agents/agent-save-completion.service';
+import type { AgentSkillVersionTelemetryService } from '@/modules/agents/agent-skill-version-telemetry.service';
 import { AgentRuntimeCacheService } from '@/modules/agents/agent-runtime-cache.service';
 import type { AgentSetupCompletionService } from '@/modules/agents/agent-setup-completion.service';
 import { AgentSkillsService } from '@/modules/agents/agent-skills.service';
@@ -271,10 +272,12 @@ describe('McpAgentToolsService', () => {
 		agentsService.findByIdForUser.mockResolvedValue(agent);
 
 		const agentUpdateBroadcaster = mock<AgentUpdateBroadcaster>();
+		const skillVersionTelemetry = mock<AgentSkillVersionTelemetryService>();
 		const saveCompletion = new AgentSaveCompletionService(
 			mock<EventService>(),
 			agentUpdateBroadcaster,
 			modificationTelemetry,
+			skillVersionTelemetry,
 		);
 		const transactionRunner = mock<TransactionRunner>();
 		transactionRunner.run.mockImplementation(async (ctx, fn) => await fn(ctx));
@@ -309,6 +312,7 @@ describe('McpAgentToolsService', () => {
 			agentSkillRefs,
 			mock<ChatIntegrationRegistry>(),
 			mock<AgentDefinitionService>(),
+			skillVersionTelemetry,
 		);
 		agentCustomToolsService.buildCustomTool.mockImplementation(
 			async (agentId, projectId, code, descriptor, context, options) =>
@@ -2072,7 +2076,7 @@ describe('McpAgentToolsService', () => {
 	});
 
 	describe('discover_agent_assets', () => {
-		it('returns a provider summary for kind=models without a provider', async () => {
+		it('lists Ollama as a provider that needs a credential, without a static model count', async () => {
 			outboundHttp.transport.mockReturnValue({ asCustomFetch: () => vi.fn() } as never);
 			const result = await callTool('discover_agent_assets', {
 				projectId: 'project-1',
@@ -2083,8 +2087,16 @@ describe('McpAgentToolsService', () => {
 				ok: true,
 				kind: 'models',
 				data: {
-					providers: [{ provider: 'openai', name: 'OpenAI', modelCount: 2 }],
-					hint: expect.stringContaining('provider'),
+					providers: [
+						{ provider: 'openai', name: 'OpenAI', modelCount: 2 },
+						{
+							provider: 'ollama',
+							name: 'Ollama',
+							requiresCredential: true,
+							credentialType: 'ollamaApi',
+						},
+					],
+					hint: expect.stringContaining('list_credentials'),
 				},
 			});
 		});

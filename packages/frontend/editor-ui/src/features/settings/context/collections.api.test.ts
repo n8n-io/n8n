@@ -7,6 +7,7 @@ import {
 	deleteCollectionFile,
 	fetchCollections,
 	getCollection,
+	getCollectionFileContent,
 	listCollectionAgents,
 	listCollectionFiles,
 	updateCollection,
@@ -88,6 +89,19 @@ describe('collections.api', () => {
 		);
 		const formData = vi.mocked(makeRestApiRequest).mock.calls[0][3] as FormData;
 		expect(formData.getAll('files')).toEqual(files);
+	});
+
+	it('reads the text of one file of a collection', async () => {
+		const content = { content: 'Refunds', truncated: false };
+		vi.mocked(makeRestApiRequest).mockResolvedValue(content);
+
+		await expect(getCollectionFileContent(context, 'proj-1', 'c1', 'f1')).resolves.toBe(content);
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'GET',
+			'/projects/proj-1/knowledge/collections/c1/files/f1/content',
+		);
 	});
 
 	it('deletes one file of a collection', async () => {

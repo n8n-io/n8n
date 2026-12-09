@@ -1,5 +1,5 @@
 /* eslint-disable import-x/no-extraneous-dependencies -- test-only pattern: @vue/test-utils and @pinia/testing are transitive devDeps */
-import { inject, reactive } from 'vue';
+import { inject, reactive, ref } from 'vue';
 import { mount, flushPromises } from '@vue/test-utils';
 import { createTestingPinia } from '@pinia/testing';
 import { i18nInstance } from '@n8n/i18n';
@@ -68,6 +68,16 @@ vi.mock('vue-router', () => ({
 	}),
 }));
 
+const standalone = ref(false);
+vi.mock('../../composables/useStandaloneAgentChat', () => ({
+	useStandaloneAgentChat: () => ({ isStandaloneAgentChat: standalone }),
+}));
+
+const setDocumentTitleMock = vi.fn();
+vi.mock('@/app/composables/useDocumentTitle', () => ({
+	useDocumentTitle: () => ({ set: setDocumentTitleMock }),
+}));
+
 function renderView(
 	props: { agentId?: string; agentThreadId?: string } = {},
 	configureStore: (store: MockedStore<typeof useProjectsStore>) => void = () => {},
@@ -134,6 +144,43 @@ const agentItem: AgentN8nChatAgentDetails = {
 	subAgents: [],
 };
 
+describe('AgentN8nChatView as the standalone page (n8n Chat variant C)', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		historyBack.value = undefined;
+		standalone.value = true;
+		getN8nChatAgentMock.mockResolvedValue(agentItem);
+	});
+	afterEach(() => {
+		standalone.value = false;
+	});
+
+	it('leads with an h1 asking what the agent should do, and titles the tab with the agent', async () => {
+		const wrapper = renderView();
+		await flushPromises();
+
+		const heading = wrapper.get('[data-testid="agent-n8n-chat-empty-state"] h1');
+		expect(heading.text()).toContain('Support Agent');
+		expect(setDocumentTitleMock).toHaveBeenCalledWith('Support Agent');
+		expect(wrapper.find('[data-testid="agent-n8n-chat-open-page"]').exists()).toBe(false);
+	});
+
+	describe('for an agent the chat cannot serve', () => {
+		beforeEach(() => {
+			getN8nChatAgentMock.mockRejectedValue({ httpStatusCode: 404 });
+		});
+
+		it('shows a plain message, not the framed (dashed) empty state', async () => {
+			const wrapper = renderView();
+			await flushPromises();
+
+			const message = wrapper.get('[data-testid="agent-n8n-chat-unavailable"]');
+			expect(message.text()).toContain('This agent is not available');
+			expect(wrapper.find('[data-test-id="empty-state"]').exists()).toBe(false);
+		});
+	});
+});
+
 describe('AgentN8nChatView', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -185,14 +232,24 @@ describe('AgentN8nChatView', () => {
 			expect(toggleText(wrapper)).toBe('New conversation');
 		});
 
-		it('uses the first user message, cut to 60 characters, until the thread has a title', async () => {
+		it('uses the first user message, cut like the sidebar, until the thread has a title', async () => {
 			const wrapper = renderView({ agentThreadId: 'thread-9' });
 			await flushPromises();
 			const message = 'Please review this offer letter for the senior engineer role in Berlin';
 			wrapper.findComponent({ name: 'AgentChatPanel' }).vm.$emit('first-user-message', message);
 			await flushPromises();
 
-			expect(toggleText(wrapper)).toBe(`${message.slice(0, 60)}…`);
+			expect(toggleText(wrapper)).toBe(`${message.slice(0, 59).trimEnd()}…`);
+		});
+
+		it('uses the first-message preview of the thread summary until the thread has a title', async () => {
+			const wrapper = renderView({ agentThreadId: 'thread-9' });
+			mockedStore(useAgentN8nChatThreadsStore).recentThreads = [
+				{ ...recentThread(null), firstMessage: 'Budget questions for Q3' },
+			];
+			await flushPromises();
+
+			expect(toggleText(wrapper)).toBe('Budget questions for Q3');
 		});
 
 		it('keeps "Chat history" on a new chat', async () => {
@@ -209,7 +266,10 @@ describe('AgentN8nChatView', () => {
 			renderView({ agentThreadId: 'thread-9' });
 			await flushPromises();
 
-			expect(mockedStore(useAgentN8nChatThreadsStore).loadThread).toHaveBeenCalledWith('thread-9');
+			expect(mockedStore(useAgentN8nChatThreadsStore).loadThread).toHaveBeenCalledWith(
+				'thread-9',
+				undefined,
+			);
 		});
 
 		it('does not fetch it when the thread is already in the list', async () => {

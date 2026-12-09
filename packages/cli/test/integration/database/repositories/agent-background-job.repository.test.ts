@@ -24,6 +24,8 @@ import {
 } from '@/modules/agents/background/agent-background-job.service';
 import { APPROVAL_EXPIRED_ERROR } from '@/modules/agents/approval/approval-expiry';
 import { AgentWakeService, WAKE_DEBOUNCE_MS } from '@/modules/agents/background/agent-wake.service';
+import type { SystemAgentExecutionService } from '@/modules/agents/system-agents/system-agent-execution.service';
+import { SystemAgentRegistry } from '@/modules/agents/system-agents/system-agent-registry';
 import {
 	AGENT_BACKGROUND_WAKE_CLOSE_TAG,
 	AGENT_BACKGROUND_WAKE_OPEN_TAG,
@@ -1039,6 +1041,8 @@ describe('AgentBackgroundJobRepository', () => {
 			logger,
 			jobService,
 			mock<AgentPlanService>(),
+			new SystemAgentRegistry(),
+			mock<SystemAgentExecutionService>(),
 		);
 
 		await wakeService.attemptWake('thread-1');
@@ -1123,6 +1127,8 @@ describe('AgentBackgroundJobRepository', () => {
 				logger,
 				jobService,
 				planService,
+				new SystemAgentRegistry(),
+				mock<SystemAgentExecutionService>(),
 			);
 			Container.set(AgentWakeService, wakeService);
 

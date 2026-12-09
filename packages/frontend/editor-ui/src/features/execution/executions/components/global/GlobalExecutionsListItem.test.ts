@@ -3,7 +3,6 @@ import { fireEvent, waitFor } from '@testing-library/vue';
 import { WAIT_INDEFINITELY, type ExecutionSummary } from 'n8n-workflow';
 import GlobalExecutionsListItem from './GlobalExecutionsListItem.vue';
 import { createComponentRenderer } from '@/__tests__/render';
-import { DateTime } from 'luxon';
 import { setActivePinia } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -153,22 +152,25 @@ describe('GlobalExecutionsListItem', () => {
 		expect(getByTestId('execution-delete-dropdown-item')).not.toHaveClass('is-disabled');
 	});
 
-	it('should show formatted start date', () => {
-		const testDate = '2022-01-01T12:00:00Z';
+	it('should show formatted start date with the local time zone label', () => {
+		vitest.stubEnv('TZ', 'Europe/Berlin');
+		vitest.useFakeTimers({
+			now: new Date('2026-10-27T12:00:00.000Z'),
+			toFake: ['Date'],
+		});
+
 		const { getByText } = renderComponent({
 			props: {
 				execution: {
-					status: 'success',
+					status: 'error',
 					id: 123,
-					startedAt: testDate,
+					startedAt: '2026-10-27T10:20:28.000Z',
 				} as unknown as ExecutionSummary,
 				workflowPermissions: {},
 			},
 		});
 
-		expect(
-			getByText(`Jan 1, 2022, ${DateTime.fromJSDate(new Date(testDate)).toFormat('HH')}:00:00`),
-		).toBeInTheDocument();
+		expect(getByText('Oct 27, 11:20:28 GMT+1')).toBeInTheDocument();
 	});
 
 	it('should not render queued tooltip for a not indefinitely waiting execution', async () => {
@@ -287,6 +289,7 @@ describe('GlobalExecutionsListItem', () => {
 
 	afterEach(() => {
 		vitest.useRealTimers();
+		vitest.unstubAllEnvs();
 	});
 
 	it('uses `createdAt` to calculate running time if `startedAt` is undefined', async () => {

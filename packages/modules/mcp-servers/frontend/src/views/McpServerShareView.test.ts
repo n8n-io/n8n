@@ -11,12 +11,12 @@ import McpServerShareView from './McpServerShareView.vue';
 const api = vi.hoisted(() => ({
 	getMcpServerShare: vi.fn(),
 	getMcpServerPublicShare: vi.fn(),
+	trackMcpServerPublicShareClick: vi.fn(),
 }));
 vi.mock('../mcp-servers.api', () => api);
 
 const route = vi.hoisted(() => ({
 	params: { slug: 'sales-tools' },
-	fullPath: '/mcp-share/sales-tools',
 }));
 
 const usersStore = vi.hoisted(() => ({ currentUser: null as { id: string } | null }));
@@ -35,11 +35,6 @@ vi.mock('vue-router', async (importOriginal) => {
 	return {
 		...(await importOriginal()),
 		useRoute: () => live,
-		useRouter: () => ({
-			resolve: (to: { query?: { redirect?: string } }) => ({
-				href: `/signin?redirect=${to.query?.redirect ?? ''}`,
-			}),
-		}),
 	};
 });
 
@@ -74,6 +69,7 @@ beforeEach(() => {
 	usersStore.currentUser = null;
 	api.getMcpServerShare.mockReset();
 	api.getMcpServerPublicShare.mockReset();
+	api.trackMcpServerPublicShareClick.mockReset().mockResolvedValue(undefined);
 	track.mockReset();
 });
 
@@ -117,13 +113,11 @@ describe('McpServerShareView', () => {
 			expect(screen.queryByTestId('mcp-share-host-lock')).not.toBeInTheDocument();
 		});
 
-		it('offers a sign-in that comes back to the share page', async () => {
+		it('shows no sign-in prompt for the tools', async () => {
 			await renderPage();
 
-			expect(screen.getByTestId('mcp-share-sign-in')).toHaveAttribute(
-				'href',
-				`/signin?redirect=${encodeURIComponent('/mcp-share/sales-tools')}`,
-			);
+			expect(screen.queryByRole('link', { name: /sign in/i })).not.toBeInTheDocument();
+			expect(screen.queryByRole('button', { name: /sign in/i })).not.toBeInTheDocument();
 		});
 	});
 
@@ -140,17 +134,15 @@ describe('McpServerShareView', () => {
 			expect(api.getMcpServerPublicShare).not.toHaveBeenCalled();
 			expect(screen.getByText('Pipeline numbers for the sales team.')).toBeInTheDocument();
 			expect(screen.getByTestId('mcp-share-tools')).toHaveTextContent('get_pipeline_summary');
-			expect(screen.queryByTestId('mcp-share-sign-in')).not.toBeInTheDocument();
 		});
 
-		it('shows the public page with no sign-in when the person cannot connect', async () => {
+		it('shows the public page with no tools when the person cannot connect', async () => {
 			api.getMcpServerShare.mockResolvedValue(publicShare);
 
 			await renderPage();
 
 			expect(screen.getByTestId('mcp-share-who')).toBeInTheDocument();
 			expect(screen.queryByTestId('mcp-share-tools')).not.toBeInTheDocument();
-			expect(screen.queryByTestId('mcp-share-sign-in')).not.toBeInTheDocument();
 		});
 	});
 
@@ -222,11 +214,31 @@ describe('McpServerShareView', () => {
 	});
 
 	describe('client setup', () => {
-		beforeEach(() => {
+		it('posts signed-out share page clicks to the public click endpoint instead of editor telemetry', async () => {
 			api.getMcpServerPublicShare.mockResolvedValue(publicShare);
+			const user = userEvent.setup();
+			await renderPage();
+
+			await user.click(
+				within(screen.getByTestId('mcp-client-setup-steps')).getByTestId(
+					'mcp-server-copy-field-button',
+				),
+			);
+
+			expect(api.trackMcpServerPublicShareClick).toHaveBeenCalledWith(
+				expect.anything(),
+				publicShare.slug,
+				{
+					client: 'claude-ai',
+					method: 'copy_url',
+				},
+			);
+			expect(track).not.toHaveBeenCalled();
 		});
 
-		it('records a copy of the server URL from the share page', async () => {
+		it('records signed-in share page clicks with editor telemetry and does not call the public click endpoint', async () => {
+			usersStore.currentUser = { id: 'user-1' };
+			api.getMcpServerShare.mockResolvedValue(detailShare);
 			const user = userEvent.setup();
 			await renderPage();
 
@@ -239,12 +251,13 @@ describe('McpServerShareView', () => {
 			expect(track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CLICKED_CLIENT_ON_MCP_SERVER_SHARE_PAGE,
 				{
-					server_id: publicShare.id,
+					server_id: detailShare.id,
 					client: 'claude-ai',
 					method: 'copy_url',
-					surface: 'share_page',
+					signed_in: true,
 				},
 			);
+			expect(api.trackMcpServerPublicShareClick).not.toHaveBeenCalled();
 		});
 	});
 });

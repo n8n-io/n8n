@@ -5,7 +5,7 @@ import type {
 	KnowledgeCollectionListResponse,
 	UpdateKnowledgeCollectionDto,
 } from '@n8n/api-types';
-import { ProjectScopeService } from '@n8n/backend-services';
+import { EventService, ProjectScopeService } from '@n8n/backend-services';
 import { isUniqueConstraintError, ProjectRepository, TransactionRunner, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { ConflictError, ForbiddenError, NotFoundError, UnexpectedError } from '@n8n/errors';
@@ -19,7 +19,7 @@ import { KnowledgeFileCleanupService } from '../files/knowledge-file-cleanup.ser
 import type { KnowledgeWriteRunner } from '../files/knowledge-file.service';
 import { separateDatabaseContent } from '../files/knowledge-file-store';
 import { KnowledgeAvailabilityService } from '../knowledge-availability.service';
-import { KnowledgeChangeListenerProxy } from '../knowledge-change-listener-proxy';
+import { KnowledgeCollectionUsageProxy } from '../knowledge-collection-usage-proxy';
 import { KnowledgeCollectionFileRepository } from '../repositories/knowledge-collection-file.repository';
 import {
 	KnowledgeCollectionRepository,
@@ -53,9 +53,10 @@ export class KnowledgeCollectionCatalogService {
 		private readonly projectRepository: ProjectRepository,
 		private readonly projectScopeService: ProjectScopeService,
 		private readonly fileCleanupService: KnowledgeFileCleanupService,
-		private readonly changeListenerProxy: KnowledgeChangeListenerProxy,
+		private readonly eventService: EventService,
 		private readonly fileRepository: KnowledgeCollectionFileRepository,
 		private readonly transactions: TransactionRunner,
+		private readonly collectionUsage: KnowledgeCollectionUsageProxy,
 	) {}
 
 	async create(
@@ -210,7 +211,10 @@ export class KnowledgeCollectionCatalogService {
 		);
 
 		// After the delete, so a runtime rebuilt in between does not keep the collection.
-		await this.changeListenerProxy.onCollectionDeleted(agentIds);
+		if (agentIds.length > 0) {
+			this.eventService.emit('knowledge-collection-deleted', { agentIds });
+		}
+
 		await this.fileCleanupService.deleteStoredFiles(filesStoredOutsideDatabase, { collectionId });
 
 		return { success: true };
@@ -335,7 +339,12 @@ export class KnowledgeCollectionCatalogService {
 			listableProjectIds ?? 'all',
 			{},
 		);
-		const data = summaries.map(toDto);
+		const agentCounts = await this.collectionUsage.countAgentsByCollection(
+			summaries.map(({ collection }) => collection.id),
+		);
+		const data = summaries.map((summary) =>
+			toDto(summary, agentCounts.get(summary.collection.id) ?? 0),
+		);
 
 		return { count: data.length, data };
 	}
@@ -382,7 +391,8 @@ export class KnowledgeCollectionCatalogService {
 			throw new NotFoundError('Knowledge collection not found');
 		}
 
-		return toDto(summary);
+		const agentCounts = await this.collectionUsage.countAgentsByCollection([collectionId]);
+		return toDto(summary, agentCounts.get(collectionId) ?? 0);
 	}
 
 	private nameTakenError() {
@@ -390,13 +400,10 @@ export class KnowledgeCollectionCatalogService {
 	}
 }
 
-function toDto({
-	collection,
-	homeProject,
-	fileCount,
-	totalFileSizeBytes,
-	agentCount,
-}: KnowledgeCollectionSummary): KnowledgeCollectionDto {
+function toDto(
+	{ collection, homeProject, fileCount, totalFileSizeBytes }: KnowledgeCollectionSummary,
+	agentCount: number,
+): KnowledgeCollectionDto {
 	return {
 		id: collection.id,
 		name: collection.name,

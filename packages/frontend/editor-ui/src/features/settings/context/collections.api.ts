@@ -5,6 +5,7 @@ import type {
 	KnowledgeCollectionFileDto,
 	KnowledgeCollectionFileListResponse,
 	KnowledgeCollectionListResponse,
+	KnowledgeFileContentDto,
 	UpdateKnowledgeCollectionDto,
 } from '@n8n/api-types';
 import { makeRestApiRequest } from '@n8n/rest-api-client';
@@ -101,6 +102,19 @@ export async function uploadCollectionFiles(
 		'POST',
 		`/projects/${projectId}/knowledge/collections/${collectionId}/files`,
 		formData,
+	);
+}
+
+export async function getCollectionFileContent(
+	context: IRestApiContext,
+	projectId: string,
+	collectionId: string,
+	fileId: string,
+): Promise<KnowledgeFileContentDto> {
+	return await makeRestApiRequest<KnowledgeFileContentDto>(
+		context,
+		'GET',
+		`/projects/${projectId}/knowledge/collections/${collectionId}/files/${fileId}/content`,
 	);
 }
 

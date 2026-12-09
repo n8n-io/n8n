@@ -53,6 +53,14 @@ export class DatabaseMetricQueryService {
 		});
 	}
 
+	workflowCountByEngine(ttlMs: number) {
+		return this.cachedQueries.create({
+			cacheKey: 'metrics:workflow-count-by-engine:v1',
+			ttlMs,
+			query: async () => await this.workflowRepository.getCountByEngine(),
+		});
+	}
+
 	workflowInfo(ttlMs: number, activeOnly: boolean) {
 		return this.cachedQueries.create({
 			cacheKey: activeOnly ? 'metrics:active-workflow-info:v1' : 'metrics:workflow-info:v2',
@@ -94,6 +102,15 @@ export class DatabaseMetricQueryService {
 				const { rows, oldestOccurredAt } = await this.executionLedger.getBacklogStats();
 				return { rows, oldestMs: oldestOccurredAt?.getTime() ?? null, takenAtMs };
 			},
+		});
+	}
+
+	/** Call only while `ExecutionLedger.isEnabled`, that is once the module bound its writer. */
+	executionLedgerParkedRows(ttlMs: number) {
+		return this.cachedQueries.create({
+			cacheKey: 'metrics:execution-ledger:parked-rows:v1',
+			ttlMs,
+			query: async () => await this.executionLedger.getParkedRowCounts(),
 		});
 	}
 

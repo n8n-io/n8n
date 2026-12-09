@@ -27,8 +27,10 @@ describe('DurableLeaseService', () => {
 		claimPollMs: 2000,
 		claimPollJitterRatio: 0.2,
 		claimBatch: 25,
+		heldLeaseCheckTimeoutMs: 4000,
 		backoffBaseSeconds: 5,
 		backoffMaxSeconds: 300,
+		syncLockSeconds: 30,
 	};
 	const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -40,6 +42,8 @@ describe('DurableLeaseService', () => {
 
 	let sessions: ReturnType<typeof mockInstance<LeaseSessionRepository>>;
 	let leases: ReturnType<typeof mockInstance<LeaseRepository>>;
+	let kinds: ReturnType<typeof mockInstance<LeaseKindRepository>>;
+	let txRunner: ReturnType<typeof mock<TransactionRunner>>;
 
 	const build = (timings: Partial<typeof validTimings> = {}) => {
 		mockInstance(LeasesConfig, { ...validTimings, ...timings });
@@ -54,11 +58,13 @@ describe('DurableLeaseService', () => {
 		Container.reset();
 		mockInstance(Logger);
 		mockInstance(InstanceSettings, { hostId: 'host-1' });
-		const kinds = mockInstance(LeaseKindRepository);
+		kinds = mockInstance(LeaseKindRepository);
 		kinds.insertIfMissing.mockResolvedValue();
 		leases = mockInstance(LeaseRepository);
 		leases.hasClaimableWithoutLocking.mockResolvedValue(false);
-		Container.set(TransactionRunner, mock<TransactionRunner>());
+		leases.fetchHeldKeysAndTokens.mockResolvedValue([]);
+		txRunner = mock<TransactionRunner>();
+		Container.set(TransactionRunner, txRunner);
 		sessions = mockInstance(LeaseSessionRepository);
 		sessions.insertSession.mockResolvedValue();
 		sessions.renewLive.mockResolvedValue(true);
@@ -105,6 +111,28 @@ describe('DurableLeaseService', () => {
 		await expect(service.changed('test-kind', ['a'])).rejects.toThrow(UnknownLeaseKindError);
 	});
 
+	it('applies a change to keys of a registered kind', async () => {
+		const service = build();
+		const kind = kindNamed('kind-a');
+		vi.mocked(kind.source.listDesired).mockResolvedValue([{ key: 'a', data: { name: 'a' } }]);
+		kinds.takeSyncLock.mockResolvedValue(true);
+		kinds.confirmAndExtendSyncLock.mockResolvedValue(true);
+		kinds.releaseSyncLock.mockResolvedValue();
+		leases.fetchStoredDigests.mockResolvedValue([]);
+		leases.insertMissing.mockResolvedValue();
+		txRunner.run.mockImplementation(async (ctx, work) => await work(ctx));
+		await service.registerKind(kind);
+
+		await expect(service.changed('kind-a', ['a'])).resolves.toBeUndefined();
+
+		expect(leases.insertMissing).toHaveBeenCalledWith(
+			'kind-a',
+			[expect.objectContaining({ key: 'a' })],
+			expect.anything(),
+		);
+		await service.stop();
+	});
+
 	it('fails to sync a registered kind until the provider can sync', async () => {
 		const service = build();
 		await service.registerKind(kindNamed('kind-a'));
@@ -136,6 +164,16 @@ describe('DurableLeaseService', () => {
 			'N8N_LEASES_CLAIM_POLL_MS',
 		],
 		[
+			'a held lease check timeout above the shortest renewal wait',
+			{ heldLeaseCheckTimeoutMs: 4501 },
+			'N8N_LEASES_HELD_CHECK_TIMEOUT_MS',
+		],
+		[
+			'a held lease check timeout of 0',
+			{ heldLeaseCheckTimeoutMs: 0 },
+			'N8N_LEASES_HELD_CHECK_TIMEOUT_MS',
+		],
+		[
 			'a backoff base above the backoff maximum',
 			{ backoffBaseSeconds: 301, backoffMaxSeconds: 300 },
 			'N8N_LEASES_BACKOFF_BASE_SECONDS',
@@ -150,6 +188,10 @@ describe('DurableLeaseService', () => {
 		[
 			'a claim poll equal to the renewal interval when neither wait varies',
 			{ claimPollMs: 5000, claimPollJitterRatio: 0, renewJitterRatio: 0 },
+		],
+		[
+			'a held lease check timeout equal to the shortest renewal wait',
+			{ heldLeaseCheckTimeoutMs: 4500 },
 		],
 		[
 			'a backoff base equal to the backoff maximum',

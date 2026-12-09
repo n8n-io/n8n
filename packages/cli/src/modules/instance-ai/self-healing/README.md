@@ -418,7 +418,7 @@ Each service calls `Telemetry.track()` at the place where the change occurs.
 | `Self healing finished investigation`          | `SelfHealingInvestigationService`, also from reconciliation.       |
 | `Self healing changed result state`            | `SelfHealingResultService`: `complete()`, `act()` and `dismiss()`. |
 | `Instance changed self healing configuration`  | `SelfHealingConfigurationService`.                                 |
-| `Instance reported self healing configuration` | `SelfHealingConfigurationSnapshotTask`, one time each day.         |
+| `Instance reported self healing configuration` | `SelfHealingConfigurationSnapshotTask`, one time each day when the instance has at least one configuration. |
 | `User viewed self healing result`              | The Inbox result view.                                             |
 | `User clicked self healing action`             | The Inbox result view, before the request.                         |
 
@@ -479,6 +479,12 @@ The shared API uses `GET /inbox` and `GET /inbox/summary`.
 `GET /self-healing/status` tells the Inbox whether a configuration can send results to the current user.
 It applies the reviewer and workflow edit access rules of the result list.
 It also returns the ID of the user's personal project, where the Inbox offers the setup.
+`POST /self-healing/workflows/status` and `POST /self-healing/executions/status` accept up to 100 IDs each for workflow lists, workflow settings, and execution views.
+Both endpoints return an empty object when self-healing is unavailable and omit unreadable or empty items.
+`configurationId` is null unless the current user can configure that workflow's project.
+Open fix counts and execution links apply the Inbox reviewer rules.
+An open fix counts for the workflow that triggered it and for each workflow that its pending suggestions change.
+Execution links also require `execution:read`, like the execution reference in the result detail.
 Open and Closed derive from `reviewState`.
 Could not fix results are Closed. Inbox reads do not change either state.
 The review UI will provide review screens and chat and editor navigation.
