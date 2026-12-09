@@ -177,6 +177,7 @@ describe('DbConnectionOptions', () => {
 					migrations: mysqlMigrations,
 					timezone: 'Z',
 					poolSize: 10,
+					extra: { allowPublicKeyRetrieval: true },
 				});
 			});
 
@@ -196,6 +197,7 @@ describe('DbConnectionOptions', () => {
 					migrations: mysqlMigrations,
 					timezone: 'Z',
 					poolSize: 10,
+					extra: { allowPublicKeyRetrieval: true },
 				});
 			});
 		});
