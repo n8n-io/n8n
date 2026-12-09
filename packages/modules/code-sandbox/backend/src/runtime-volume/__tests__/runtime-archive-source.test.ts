@@ -3,7 +3,7 @@ import { startServer, type LocalServer } from '@n8n/backend-network/testing';
 import { Container } from '@n8n/di';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -132,6 +132,18 @@ describe('RuntimeArchiveSource', () => {
 			const read = source.withArchive(pathToFileURL(path), AbortSignal.abort(), use);
 
 			await expect(read).rejects.toHaveProperty('name', 'AbortError');
+			expect(use).not.toHaveBeenCalled();
+		});
+
+		it('fails when the file is larger than the sandbox service accepts, and does not call the use', async () => {
+			const path = join(directory, 'too-large.tar.gz');
+			await writeFile(path, '');
+			await truncate(path, 4 * 1024 ** 3 + 1);
+			const use = vi.fn();
+
+			const read = source.withArchive(pathToFileURL(path), signal, use);
+
+			await expect(read).rejects.toBeInstanceOf(RuntimeArchiveTooLargeError);
 			expect(use).not.toHaveBeenCalled();
 		});
 

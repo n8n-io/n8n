@@ -3,7 +3,7 @@ import { Service } from '@n8n/di';
 import { OperationalError } from '@n8n/errors';
 import { createHash, type Hash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Readable } from 'node:stream';
@@ -56,6 +56,14 @@ export function hashWithSizeLimit(hash: Hash, maxBytes: number) {
 	};
 }
 
+/** @throws {RuntimeArchiveTooLargeError} when the file holds more than `maxBytes` */
+async function assertFileSize(path: string, maxBytes: number) {
+	const { size } = await stat(path);
+	if (size > maxBytes) {
+		throw new RuntimeArchiveTooLargeError(maxBytes);
+	}
+}
+
 async function digestOfFile(path: string, signal: AbortSignal): Promise<string> {
 	const hash = createHash('sha256');
 	await pipeline(createReadStream(path), hash, { signal });
@@ -76,7 +84,7 @@ export class RuntimeArchiveSource {
 	 * Calls `use` with the archive of `url`. A downloaded archive exists only during the call.
 	 *
 	 * @throws {RuntimeArchiveDownloadError} when the server does not answer with a success status
-	 * @throws {RuntimeArchiveTooLargeError} when the download is larger than the sandbox service accepts
+	 * @throws {RuntimeArchiveTooLargeError} when the archive is larger than the sandbox service accepts
 	 */
 	async withArchive<T>(
 		url: URL,
@@ -94,6 +102,7 @@ export class RuntimeArchiveSource {
 		use: (archive: RuntimeArchive) => Promise<T>,
 	): Promise<T> {
 		const path = fileURLToPath(url);
+		await assertFileSize(path, MAX_ARCHIVE_BYTES);
 		return await use({ path, digest: await digestOfFile(path, signal) });
 	}
 
