@@ -1,0 +1,27 @@
+packages/frontend/editor-ui/src/features/agents/agents-design-language.md
+  s_6271067a7170c5::t_b2a1fbcca8afb0 648-650
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentChatPanel.test.ts
+  s_6271067a7170c5::t_fba9547598cf95 4991,4995
+  s_6271067a7170c5::t_39fb004f2a8f8d 844-847
+  s_6271067a7170c5::t_c922b221e812f9 839,880,882,884,3721,3725,3727-3729,3846-3851,3992,3997,4003-4005,4486-4487,4508,4510-4511,4910
+packages/frontend/editor-ui/src/features/agents/components/AgentChatPanel.vue
+  s_6271067a7170c5::t_39fb004f2a8f8d 2047
+  s_6271067a7170c5::t_87d33e757daea1 853,1606
+  s_6271067a7170c5::t_62b07635cac43e 697-700,703-704
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a065d0aa579636ff56fc90789ca4e607d4d0cb67",
+  "prompts": {},
+  "sessions": {
+    "s_6271067a7170c5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "176686c7-c99c-43fa-b39c-8624357543a2",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,40 @@
+packages/cli/src/modules/skills/__tests__/skill-snapshot-import.test.ts
+  s_49b08ab387b87a::t_817137023f6ba8 5,22,50,56-60,65-66
+  s_49b08ab387b87a::t_3e502c7d1a331c 17-21,28-32,34-43,53-54,62-64,68-72,81-89,92-94
+  s_49b08ab387b87a::t_b9881d776fd2c7 1-4,6-16,23-27,33,44-49,51-52,55,61,67,73-80,90-91,95
+packages/cli/src/modules/skills/__tests__/integration/skill-snapshot-import.integration.test.ts
+  s_49b08ab387b87a::t_7cdfd8eae5506c 84-85,87-90,180-183,186,222,248,421
+  s_49b08ab387b87a::t_38831f7318ebe4 419
+  s_49b08ab387b87a::t_3f9902abd9b069 424
+  s_49b08ab387b87a::t_135c8b9857d0b4 176-178
+  s_49b08ab387b87a::t_3e502c7d1a331c 28-31,162-169,184-185,187-193,423
+packages/cli/src/modules/skills/__tests__/skill.service.snapshot-import.test.ts
+  s_49b08ab387b87a::t_3e502c7d1a331c 6-12,19-32,43-50,57,63,66,69-96,108,122-128,130,132,137-139
+  s_49b08ab387b87a::t_135c8b9857d0b4 2,58-60,99-107,109-118
+  s_49b08ab387b87a::t_3f9902abd9b069 131
+  s_49b08ab387b87a::t_b9881d776fd2c7 1,3-5,13-18,33-42,51-56,61-62,64-65,67-68,97-98,119-121,129,133-136,140-141
+packages/cli/src/modules/skills/utils/skill-snapshot-import.ts
+  s_49b08ab387b87a::t_93eeca0382582c 6-7,9,17,25,30-33,42,50-56,63-65,68-71,74-75,78-99,103-106,109,116-118,129-131
+  s_49b08ab387b87a::t_e3b1c9f08fa5a7 1-5,10-16,57-62,66-67,72-73,76-77,100-102,107-108,110-115,119-128
+packages/cli/src/modules/skills/services/skill.service.ts
+  s_49b08ab387b87a::t_e3b1c9f08fa5a7 35-41,811-816,851-867,869-873
+  s_49b08ab387b87a::t_e3a5f25edf5177 81-87,760,766-774,777,795,799-801,806,817-819,824-826,828,833,836,838-839,847,849-850,868,874-875,877,882-883
+packages/cli/src/modules/skills/AGENTS.md
+  s_49b08ab387b87a::t_f13b11639e14e6 85
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "b9e4d7f902a659f594e989708ea586a4a50bd881",
+  "prompts": {},
+  "sessions": {
+    "s_49b08ab387b87a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b9c-536c-7932-8993-3224953becbe",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Arvin Ansari <arvin.ansari@n8n.io>"
+    }
+  }
+}

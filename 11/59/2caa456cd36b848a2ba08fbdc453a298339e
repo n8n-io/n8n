@@ -1,0 +1,24 @@
+.github/workflows/release-publish.yml
+  h_52a137d26d774c 94
+packages/packaging/README.md
+  h_52a137d26d774c 8-9,28-29,34
+packages/packaging/cli.mjs
+  h_52a137d26d774c 22
+packages/packaging/recipes/assistant/Dockerfile
+  h_52a137d26d774c 1-25
+packages/packaging/recipes/assistant/index.mjs
+  h_52a137d26d774c 1,4,6-19,23,25-33,36,49-55
+packages/packaging/recipes/assistant/stage-input.mjs
+  h_52a137d26d774c 7,18-21,26,45
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "11592caa456cd36b848a2ba08fbdc453a298339e",
+  "prompts": {},
+  "humans": {
+    "h_52a137d26d774c": {
+      "author": "Matsuuu <matias.huhta@n8n.io>"
+    }
+  }
+}

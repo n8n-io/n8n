@@ -1,0 +1,29 @@
+.claude/plugins/n8n/agents/autodev-architecture-reviewer.md
+  s_3ecb3921a06aae::t_78b92f0cf82e25 4
+.claude/plugins/n8n/agents/autodev-conventions-reviewer.md
+  s_3ecb3921a06aae::t_13b683444c872b 4
+.claude/plugins/n8n/agents/autodev-plan-reviewer.md
+  s_3ecb3921a06aae::t_fa05a0fe8c204f 4
+.claude/plugins/n8n/agents/autodev-security-reviewer.md
+  s_3ecb3921a06aae::t_9bce4d90bf8106 4
+.claude/plugins/n8n/agents/autodev-test-reviewer.md
+  s_3ecb3921a06aae::t_e6bf3bccd3d945 4
+.claude/plugins/n8n/agents/autodev-vue-reviewer.md
+  s_3ecb3921a06aae::t_951a9f23a5eb4f 4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f69bd8e72cfb29fd1d3fdf0b154a6f2bf7f5df0c",
+  "prompts": {},
+  "sessions": {
+    "s_3ecb3921a06aae": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f95c761d-3681-4aeb-9b08-974367fe3730",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}

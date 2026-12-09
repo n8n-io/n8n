@@ -1,0 +1,23 @@
+packages/workflow/src/node-helpers.ts
+  s_4c22e36aea821c::t_d6c439ccaf216f 68,1929-1943
+  s_4c22e36aea821c::t_eea89e26f0eac3 1944-1945
+packages/workflow/test/node-helpers.carry-over.test.ts
+  s_4c22e36aea821c::t_2d77c5edb706d2 12-15,1544-1597
+  s_4c22e36aea821c::t_078976112c05b2 11,1598-1599
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0f153a2e4254a25ad1e26956299482dfe3308bc4",
+  "prompts": {},
+  "sessions": {
+    "s_4c22e36aea821c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a48676df-db52-4f5f-9468-9f1f78fa9546",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}
