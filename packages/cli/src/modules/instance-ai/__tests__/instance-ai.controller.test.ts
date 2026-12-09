@@ -58,7 +58,7 @@ import { mock } from 'vitest-mock-extended';
 
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '@n8n/errors';
 import type { ProjectService } from '@/services/project.service.ee';
-import type { TelemetryProxy } from '@n8n/backend-services';
+import type { EventService, TelemetryProxy } from '@n8n/backend-services';
 
 import type { InstanceAiBrowserSessionService } from '../browser/instance-ai-browser-session.service';
 import type { DurableEventLog } from '../event-bus/durable-event-log';
@@ -89,6 +89,14 @@ function scopeOf(handlerName: string): { scope: Scope; globalOnly: boolean } | u
 	return route.accessScope;
 }
 
+function routeOf(handlerName: string): { method: string; path: string } {
+	const { method, path } = routeMetadata.getRouteMetadata(
+		InstanceAiController as unknown as Parameters<typeof routeMetadata.getRouteMetadata>[0],
+		handlerName,
+	);
+	return { method, path };
+}
+
 describe('InstanceAiController', () => {
 	const instanceAiService = mock<InstanceAiService>();
 	const browserSessionService = mock<InstanceAiBrowserSessionService>();
@@ -108,6 +116,7 @@ describe('InstanceAiController', () => {
 	const cloudBrowserService = mock<InstanceAiCloudBrowserService>();
 	const globalConfig = mock<GlobalConfig>({ instanceAi: { evalInstance: false } });
 	const telemetry = mock<TelemetryProxy>();
+	const eventService = mock<EventService>();
 
 	const controller = new InstanceAiController(
 		instanceAiService,
@@ -126,6 +135,7 @@ describe('InstanceAiController', () => {
 		threadTabsService,
 		telemetry,
 		cloudBrowserService,
+		eventService,
 	);
 
 	const req = mock<AuthenticatedRequest>({ user: { id: USER_ID } });
@@ -1237,8 +1247,61 @@ describe('InstanceAiController', () => {
 		});
 	});
 
+	describe('cloudBrowserLoginToSave', () => {
+		it('should require instanceAi:message scope', () => {
+			expect(scopeOf('cloudBrowserLoginToSave')).toEqual({
+				scope: 'instanceAi:message',
+				globalOnly: true,
+			});
+		});
+
+		it('should return the login the user can save', async () => {
+			memoryService.checkThreadOwnership.mockResolvedValue('owned');
+			cloudBrowserService.getLoginToSave.mockResolvedValue({
+				domain: 'example.com',
+				replacesSavedLoginFrom: '2026-11-12T10:00:00.000Z',
+			});
+
+			const result = await controller.cloudBrowserLoginToSave(req, res, THREAD_ID, 'task-1');
+
+			expect(result).toEqual({
+				domain: 'example.com',
+				replacesSavedLoginFrom: '2026-11-12T10:00:00.000Z',
+			});
+			expect(cloudBrowserService.getLoginToSave).toHaveBeenCalledWith(USER_ID, THREAD_ID, 'task-1');
+		});
+
+		it('should return no site when the user cannot save a login', async () => {
+			memoryService.checkThreadOwnership.mockResolvedValue('owned');
+			cloudBrowserService.getLoginToSave.mockResolvedValue({});
+
+			const result = await controller.cloudBrowserLoginToSave(req, res, THREAD_ID, 'task-1');
+
+			expect(result).toEqual({});
+		});
+
+		it('should not check a browser in a thread the user does not own', async () => {
+			memoryService.checkThreadOwnership.mockResolvedValue('other_user');
+
+			await expect(
+				controller.cloudBrowserLoginToSave(req, res, THREAD_ID, 'task-1'),
+			).rejects.toThrow(ForbiddenError);
+			expect(cloudBrowserService.getLoginToSave).not.toHaveBeenCalled();
+		});
+
+		it('should not check when Instance AI is disabled', async () => {
+			settingsService.isInstanceAiEnabled.mockReturnValue(false);
+
+			await expect(
+				controller.cloudBrowserLoginToSave(req, res, THREAD_ID, 'task-1'),
+			).rejects.toThrow(ForbiddenError);
+			expect(cloudBrowserService.getLoginToSave).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('returnCloudBrowserControl', () => {
-		const payload = (note?: string) => mock<InstanceAiCloudBrowserReturnControlRequest>({ note });
+		const payload = (note?: string) =>
+			mock<InstanceAiCloudBrowserReturnControlRequest>({ note, shouldSaveLogin: undefined });
 
 		it('should require instanceAi:message scope', () => {
 			expect(scopeOf('returnCloudBrowserControl')).toEqual({
@@ -1249,7 +1312,10 @@ describe('InstanceAiController', () => {
 
 		it("should give control back to the agent with the user's note", async () => {
 			memoryService.checkThreadOwnership.mockResolvedValue('owned');
-			cloudBrowserService.returnControlToAgent.mockReturnValue(undefined);
+			cloudBrowserService.returnControlToAgent.mockResolvedValue({
+				returned: true,
+				loginWillBeSaved: false,
+			});
 
 			const result = await controller.returnCloudBrowserControl(
 				req,
@@ -1259,12 +1325,12 @@ describe('InstanceAiController', () => {
 				payload('Signed in'),
 			);
 
-			expect(result).toEqual({ ok: true });
+			expect(result).toEqual({ ok: true, loginWillBeSaved: false });
 			expect(cloudBrowserService.returnControlToAgent).toHaveBeenCalledWith(
 				USER_ID,
 				THREAD_ID,
 				'task-1',
-				'Signed in',
+				{ note: 'Signed in', shouldSaveLogin: undefined },
 			);
 		});
 
@@ -1273,7 +1339,10 @@ describe('InstanceAiController', () => {
 			['no note', undefined],
 		])('should pass no note for %s', async (_, note) => {
 			memoryService.checkThreadOwnership.mockResolvedValue('owned');
-			cloudBrowserService.returnControlToAgent.mockReturnValue(undefined);
+			cloudBrowserService.returnControlToAgent.mockResolvedValue({
+				returned: true,
+				loginWillBeSaved: false,
+			});
 
 			await controller.returnCloudBrowserControl(req, res, THREAD_ID, 'task-1', payload(note));
 
@@ -1281,15 +1350,43 @@ describe('InstanceAiController', () => {
 				USER_ID,
 				THREAD_ID,
 				'task-1',
-				undefined,
+				{ note: undefined, shouldSaveLogin: undefined },
+			);
+		});
+
+		it('should save the login and say that it was saved', async () => {
+			memoryService.checkThreadOwnership.mockResolvedValue('owned');
+			cloudBrowserService.returnControlToAgent.mockResolvedValue({
+				returned: true,
+				loginWillBeSaved: true,
+			});
+
+			const result = await controller.returnCloudBrowserControl(
+				req,
+				res,
+				THREAD_ID,
+				'task-1',
+				mock<InstanceAiCloudBrowserReturnControlRequest>({
+					note: undefined,
+					shouldSaveLogin: true,
+				}),
+			);
+
+			expect(result).toEqual({ ok: true, loginWillBeSaved: true });
+			expect(cloudBrowserService.returnControlToAgent).toHaveBeenCalledWith(
+				USER_ID,
+				THREAD_ID,
+				'task-1',
+				{ note: undefined, shouldSaveLogin: true },
 			);
 		});
 
 		it('should throw ConflictError with the reason when control cannot be returned', async () => {
 			memoryService.checkThreadOwnership.mockResolvedValue('owned');
-			cloudBrowserService.returnControlToAgent.mockReturnValue(
-				'The user does not have control of the browser.',
-			);
+			cloudBrowserService.returnControlToAgent.mockResolvedValue({
+				returned: false,
+				error: 'The user does not have control of the browser.',
+			});
 
 			const call = controller.returnCloudBrowserControl(req, res, THREAD_ID, 'task-1', payload());
 
@@ -1317,12 +1414,77 @@ describe('InstanceAiController', () => {
 		});
 	});
 
+	describe('listSavedLogins', () => {
+		it('should require instanceAi:message scope', () => {
+			expect(scopeOf('listSavedLogins')).toEqual({ scope: 'instanceAi:message', globalOnly: true });
+		});
+
+		it('should be GET /cloud-browser/saved-logins', () => {
+			expect(routeOf('listSavedLogins')).toEqual({
+				method: 'get',
+				path: '/cloud-browser/saved-logins',
+			});
+		});
+
+		it("should return the user's saved logins", async () => {
+			const savedLogins = [
+				{
+					id: 'ctx-1',
+					domain: 'example.com',
+					savedAt: '2026-11-01T10:00:00.000Z',
+					lastUsedAt: '2026-11-02T09:30:00.000Z',
+				},
+			];
+			cloudBrowserService.listSavedLogins.mockResolvedValue(savedLogins);
+
+			expect(await controller.listSavedLogins(req)).toEqual({ savedLogins });
+			expect(cloudBrowserService.listSavedLogins).toHaveBeenCalledWith(USER_ID);
+		});
+
+		it('should not list saved logins when Instance AI is disabled', async () => {
+			settingsService.isInstanceAiEnabled.mockReturnValue(false);
+
+			await expect(controller.listSavedLogins(req)).rejects.toThrow(ForbiddenError);
+			expect(cloudBrowserService.listSavedLogins).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('deleteSavedLogin', () => {
+		it('should require instanceAi:message scope', () => {
+			expect(scopeOf('deleteSavedLogin')).toEqual({
+				scope: 'instanceAi:message',
+				globalOnly: true,
+			});
+		});
+
+		it('should be DELETE /cloud-browser/saved-logins/:savedLoginId', () => {
+			expect(routeOf('deleteSavedLogin')).toEqual({
+				method: 'delete',
+				path: '/cloud-browser/saved-logins/:savedLoginId',
+			});
+		});
+
+		it("should delete one of the user's saved logins", async () => {
+			const result = await controller.deleteSavedLogin(req, res, 'ctx-1');
+
+			expect(result).toEqual({ ok: true });
+			expect(cloudBrowserService.deleteSavedLogin).toHaveBeenCalledWith(USER_ID, 'ctx-1');
+		});
+
+		it('should not delete a saved login when Instance AI is disabled', async () => {
+			settingsService.isInstanceAiEnabled.mockReturnValue(false);
+
+			await expect(controller.deleteSavedLogin(req, res, 'ctx-1')).rejects.toThrow(ForbiddenError);
+			expect(cloudBrowserService.deleteSavedLogin).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('correctTask', () => {
 		it('should require instanceAi:message scope', () => {
 			expect(scopeOf('correctTask')).toEqual({ scope: 'instanceAi:message', globalOnly: true });
 		});
 
-		it('should send correction to the task', async () => {
+		it('should send correction to the task, and record it as a message of the user', async () => {
 			memoryService.checkThreadOwnership.mockResolvedValue('owned');
 			const payload = mock<InstanceAiCorrectTaskRequest>({ message: 'fix this' });
 
@@ -1334,6 +1496,7 @@ describe('InstanceAiController', () => {
 				'task-1',
 				'fix this',
 			);
+			expect(instanceAiService.recordMessage).toHaveBeenCalledWith(req.user, THREAD_ID);
 		});
 	});
 
@@ -1637,6 +1800,37 @@ describe('InstanceAiController', () => {
 			});
 		});
 
+		it('emits the audit event only when the thread is new', async () => {
+			memoryService.checkThreadOwnership.mockResolvedValue('not_found');
+			projectService.getProjectWithScope.mockResolvedValue({ id: 'project-1' } as never);
+			const payload = {
+				threadId: 'custom-id',
+				projectId: 'project-1',
+				source: 'assistant_page',
+			} as InstanceAiEnsureThreadRequest;
+
+			memoryService.ensureThread.mockResolvedValueOnce({
+				thread: { id: 'custom-id' },
+				created: true,
+			} as InstanceAiEnsureThreadResponse);
+			await controller.ensureThread(req, res, payload);
+
+			expect(eventService.emit).toHaveBeenCalledWith('assistant-thread-created', {
+				user: expect.objectContaining({ id: USER_ID }),
+				threadId: 'custom-id',
+				projectId: 'project-1',
+			});
+
+			eventService.emit.mockClear();
+			memoryService.ensureThread.mockResolvedValueOnce({
+				thread: { id: 'custom-id' },
+				created: false,
+			} as InstanceAiEnsureThreadResponse);
+			await controller.ensureThread(req, res, payload);
+
+			expect(eventService.emit).not.toHaveBeenCalled();
+		});
+
 		it('reports ensure-thread failures to observability before rethrowing', async () => {
 			memoryService.checkThreadOwnership.mockResolvedValue('not_found');
 			projectService.getProjectWithScope.mockResolvedValue({ id: 'project-1' } as never);
@@ -1672,6 +1866,28 @@ describe('InstanceAiController', () => {
 			expect(result).toEqual({ ok: true });
 			expect(instanceAiService.routeClearThreadState).toHaveBeenCalledWith(THREAD_ID, USER_ID);
 			expect(memoryService.deleteThread).toHaveBeenCalledWith(THREAD_ID);
+		});
+
+		it('emits the audit event with the project of the deleted thread', async () => {
+			memoryService.checkThreadOwnership.mockResolvedValue('owned');
+			memoryService.getThreadProjectId.mockResolvedValue('project-1');
+
+			await controller.deleteThread(req, res, THREAD_ID);
+
+			expect(eventService.emit).toHaveBeenCalledWith('assistant-thread-deleted', {
+				user: expect.objectContaining({ id: USER_ID }),
+				threadId: THREAD_ID,
+				projectId: 'project-1',
+			});
+		});
+
+		it('emits no audit event when the deletion fails', async () => {
+			memoryService.checkThreadOwnership.mockResolvedValue('owned');
+			memoryService.deleteThread.mockRejectedValueOnce(new Error('db down'));
+
+			await expect(controller.deleteThread(req, res, THREAD_ID)).rejects.toThrow('db down');
+
+			expect(eventService.emit).not.toHaveBeenCalled();
 		});
 
 		it('should throw ForbiddenError for other user thread', async () => {
@@ -2038,6 +2254,7 @@ describe('InstanceAiController — durable-log SSE replay', () => {
 		mock<InstanceAiThreadTabsService>(),
 		mock<TelemetryProxy>(),
 		mock<InstanceAiCloudBrowserService>(),
+		mock<EventService>(),
 	);
 
 	beforeEach(() => {

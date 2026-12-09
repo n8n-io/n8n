@@ -1,4 +1,4 @@
-import { Time, HUMAN_REVIEW_MODULE } from '@n8n/constants';
+import { Time, AGENT_APPROVAL_MODULE } from '@n8n/constants';
 import { z } from 'zod';
 
 import { CommaSeparatedStringArray } from '../custom-types';
@@ -14,7 +14,7 @@ const agentSandboxEgressPolicySchema = z.enum(AGENT_SANDBOX_EGRESS_POLICIES);
  * `N8N_AGENTS_MODULES`. The backend fails fast on unknown tokens so typos
  * surface at startup instead of silently disabling a feature.
  */
-export const AGENTS_MODULE_NAMES = [HUMAN_REVIEW_MODULE] as const;
+export const AGENTS_MODULE_NAMES = [AGENT_APPROVAL_MODULE] as const;
 
 export type AgentsModuleName = (typeof AGENTS_MODULE_NAMES)[number];
 
@@ -22,8 +22,12 @@ class AgentsModuleArray extends CommaSeparatedStringArray<AgentsModuleName> {
 	constructor(str: string) {
 		super(str);
 
-		for (const name of this) {
+		for (const [index, name] of this.entries()) {
 			const moduleName: string = name;
+			if (moduleName === 'human-review') {
+				this[index] = AGENT_APPROVAL_MODULE;
+				continue;
+			}
 			if (!AGENTS_MODULE_NAMES.includes(name)) {
 				const validTokens = AGENTS_MODULE_NAMES.join(', ');
 				throw new Error(
@@ -37,6 +41,8 @@ class AgentsModuleArray extends CommaSeparatedStringArray<AgentsModuleName> {
 		}
 	}
 }
+
+const simulationBackendSchema = z.enum(['llm-mock', 'gym']);
 
 @Config
 export class AgentsConfig {
@@ -76,15 +82,35 @@ export class AgentsConfig {
 	tracingRecordOutputs: boolean = true;
 
 	/**
-	 * Comma-separated list of optional Agent features to enable. Set `human-review`
-	 * to route tool approvals through workflows or connected channels. An empty list
-	 * keeps these features off, and n8n rejects unknown feature names at startup.
+	 * Whether OpenTelemetry traces of n8n Assistant turns include prompts,
+	 * responses, and tool inputs and outputs. These can hold workflow and
+	 * execution data from the whole instance. When enabled,
+	 * `N8N_AGENTS_TRACING_RECORD_INPUTS` and `N8N_AGENTS_TRACING_RECORD_OUTPUTS`
+	 * still decide which of them n8n records.
+	 */
+	@Env('N8N_AGENTS_TRACING_RECORD_ASSISTANT')
+	tracingRecordAssistant: boolean = false;
+
+	/**
+	 * Whether users can share agent traces with the n8n team. When enabled, each
+	 * agent shows a setting to collect its traces. New agents start with collection
+	 * on, and existing agents start with it off. Only works when Gateway credits are
+	 * available on the instance.
+	 */
+	@Env('N8N_AGENTS_ALLOW_REPORTING_TRACES')
+	allowReportingTraces: boolean = false;
+
+	/**
+	 * Comma-separated list of optional Agent features to enable. Set `approval`
+	 * to route tool approvals through workflows or connected channels, and to
+	 * turn on tool guardrails, for example `N8N_AGENTS_MODULES=approval`.
+	 * Existing configurations can still use `human-review` for this feature.
 	 */
 	@Env('N8N_AGENTS_MODULES')
 	modules: AgentsModuleArray = [];
 
 	get humanReviewEnabled(): boolean {
-		return this.modules.includes(HUMAN_REVIEW_MODULE);
+		return this.modules.includes(AGENT_APPROVAL_MODULE);
 	}
 
 	/**
@@ -96,12 +122,21 @@ export class AgentsConfig {
 	backgroundTasksEnabled: boolean = false;
 
 	/**
-	 * Whether users can share credentials and other resources with agents, and
-	 * see agent projects in project lists. Each agent has its own service account
-	 * either way. Set the same value on every main instance.
+	 * Whether agents act as their own service account. When enabled, users can
+	 * share credentials and other resources with agents, agent projects appear in
+	 * project lists, and log events name the agent. Set the same value on every
+	 * main instance.
 	 */
 	@Env('N8N_AGENTS_SERVICE_ACCOUNTS_ENABLED')
 	serviceAccountsEnabled: boolean = false;
+
+	/**
+	 * Which simulator answers the tools of an agent test chat. `llm-mock` invents each reply.
+	 * `gym` serves it from the in-process AI Gym, so a later read sees an earlier write; it needs
+	 * a module that binds the Gym, and without one every simulated call is blocked.
+	 */
+	@Env('N8N_AGENTS_SIMULATION_BACKEND', simulationBackendSchema)
+	simulationBackend: 'llm-mock' | 'gym' = 'llm-mock';
 
 	/** Enable sandbox-backed agent knowledge base operations. */
 	@Env('N8N_AGENTS_AI_SANDBOX_ENABLED')

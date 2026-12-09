@@ -1,12 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import {
-	N8nOption,
-	N8nSelect,
-	N8nSettingsRow,
-	N8nSettingsRowGroup,
-	N8nSettingsSection,
-} from '@n8n/design-system';
+import { N8nSettingsRow, N8nSettingsRowGroup, N8nSettingsSection } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 

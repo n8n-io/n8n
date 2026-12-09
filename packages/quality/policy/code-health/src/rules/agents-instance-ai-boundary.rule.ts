@@ -15,6 +15,7 @@ import {
 } from '../utils/cli-imports.js';
 
 const AGENT_ENTRY_POINTS = new Set([
+	'agent-archive.service',
 	'agent-context.service',
 	'agent-context.contracts',
 	'agent-credential-provider.contracts',
@@ -30,6 +31,7 @@ const AGENT_ENTRY_POINTS = new Set([
 	'simulation/simulation-backend-registry',
 	'simulation/tool-simulation.contracts',
 	'system-agents/system-agent.types',
+	'system-agents/system-agent-conversation.service',
 	'system-agents/system-agent-eval.service',
 	'system-agents/system-agent-registration.service',
 	'system-agents/system-agent-thread-metadata.service',

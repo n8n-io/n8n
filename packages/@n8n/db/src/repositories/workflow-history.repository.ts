@@ -89,6 +89,12 @@ export class WorkflowHistoryRepository extends BaseRepository<WorkflowHistory> {
 		});
 	}
 
+	/** The version-scoped settings of a version, or `null` when the version no longer exists. */
+	async findVersionSettings(versionId: string): Promise<WorkflowHistory['settings'] | null> {
+		const version = await this.findOne({ select: ['versionId', 'settings'], where: { versionId } });
+		return version?.settings ?? null;
+	}
+
 	/** The nodes of the given versions. A version that no longer exists is absent. */
 	async findNodesByVersionIds(
 		versionIds: string[],

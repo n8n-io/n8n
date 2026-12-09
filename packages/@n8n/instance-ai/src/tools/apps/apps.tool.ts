@@ -11,6 +11,8 @@ import {
 	type AppBlueprint,
 	appWorkflowBindingSchema,
 	APP_TOOL_NAME_BY_ACTION,
+	buildAppBindSessionGrantKey,
+	instanceAiApprovalResumeSchema,
 	type AppToolAction,
 } from '@n8n/api-types';
 import { nanoid } from 'nanoid';
@@ -29,6 +31,10 @@ import {
 } from './app-workspace';
 
 const MAX_LOG_CHARS = 4000;
+
+const APP_URL_NOTE =
+	'`url` is the address of the app. It works only after the user publishes the app. ' +
+	'`publishedUrl` is null until then.';
 
 const appIdSchema = z.string().uuid().describe('ID of the app');
 
@@ -50,11 +56,13 @@ const ACTION_SCHEMAS = {
 		blueprint: appBlueprintProposalSchema.describe('The app you propose to build'),
 	}),
 	list: z.object({
-		action: z.literal('list').describe('List the apps of the project with their ids and URLs'),
+		action: z
+			.literal('list')
+			.describe(`List the apps of the project with their ids and URLs. ${APP_URL_NOTE}`),
 		search: z.string().max(128).optional().describe('Only apps whose name contains this text'),
 	}),
 	get: z.object({
-		action: z.literal('get').describe('Get the state of an app'),
+		action: z.literal('get').describe(`Get the state of an app. ${APP_URL_NOTE}`),
 		appId: appIdSchema,
 	}),
 	open: z.object({
@@ -76,7 +84,10 @@ const ACTION_SCHEMAS = {
 	bind: z.object({
 		action: z
 			.literal('bind')
-			.describe('Add or replace one binding of an app. Saves a new version of the app.'),
+			.describe(
+				'Add or replace one binding of an app. Saves a new version of the app. ' +
+					'The user approves each binding first. If the user denies it, do not try again.',
+			),
 		appId: appIdSchema,
 		binding: z
 			.union([appWorkflowBindingSchema, appDataTableBindingSchema, appAgentBindingSchema])
@@ -106,10 +117,10 @@ const ACTION_SCHEMAS = {
 	}),
 } satisfies Record<AppToolAction, z.ZodDiscriminatedUnionOption<'action'>>;
 
-type NonCreateAction = Exclude<AppToolAction, 'create'>;
-type NonCreateInput = {
-	[A in NonCreateAction]: z.infer<(typeof ACTION_SCHEMAS)[A]>;
-}[NonCreateAction];
+type UngatedAction = Exclude<AppToolAction, 'create' | 'bind'>;
+type UngatedInput = {
+	[A in UngatedAction]: z.infer<(typeof ACTION_SCHEMAS)[A]>;
+}[UngatedAction];
 
 function commitResult({ versionId, status, diagnostics }: AppBuildResponse) {
 	return {
@@ -176,7 +187,6 @@ async function createApp(
 		(await apps.createApp({
 			name: blueprint.name,
 			namespace: blueprint.namespace,
-			visibility: blueprint.visibility,
 			id: pendingId,
 		}));
 	await reportChangedApp(context, app.id, async () => app);
@@ -211,6 +221,7 @@ async function commit(
 	});
 	return {
 		app: app ? { id: app.id, name: app.name, projectId: app.projectId } : { id: appId },
+		baseVersionId,
 		...commitResult(build),
 	};
 }
@@ -242,24 +253,24 @@ async function changeBindings(
 		});
 	}
 	await reportChangedApp(context, appId, async () => await apps.getApp(appId));
-	return result;
+	return { ...result, baseVersionId: current.versionId };
 }
 
 async function handle(
 	context: InstanceAiContext,
 	workspace: Workspace,
 	apps: InstanceAiAppService,
-	input: NonCreateInput,
+	input: UngatedInput,
 ) {
 	switch (input.action) {
 		case 'list': {
 			const { data, count } = await apps.listApps({ name: input.search });
 			return {
-				apps: data.map(({ id, name, namespace, visibility, publishedUrl }) => ({
+				apps: data.map(({ id, name, namespace, url, publishedUrl }) => ({
 					id,
 					name,
 					namespace,
-					visibility,
+					url,
 					publishedUrl,
 				})),
 				count,
@@ -271,13 +282,6 @@ async function handle(
 			return await open(context, workspace, apps, input.appId);
 		case 'bindings':
 			return await apps.getBindings(input.appId);
-		case 'bind': {
-			const { binding } = input;
-			return await changeBindings(context, workspace, apps, input.appId, (bindings) => [
-				...bindings.filter(({ key }) => key !== binding.key),
-				binding,
-			]);
-		}
 		case 'unbind':
 			return await changeBindings(context, workspace, apps, input.appId, (bindings) => {
 				if (!bindings.some(({ key }) => key === input.key)) {
@@ -362,13 +366,72 @@ function createCreateAppTool(context: InstanceAiContext) {
 		.build();
 }
 
+/** Names the resource when it is known, otherwise falls back to its ID. */
+function describeBinding(binding: AppBinding, name: string | undefined): string {
+	switch (binding.kind) {
+		case 'workflow':
+			return `workflow "${name ?? binding.workflowId}"`;
+		case 'dataTable':
+			return `data table "${name ?? binding.dataTableId}" (${binding.permissions.join(', ')})`;
+		case 'agent':
+			return `agent "${name ?? binding.agentId}" (${binding.permissions.join(', ')})`;
+	}
+}
+
+function createBindAppTool(context: InstanceAiContext) {
+	const schema = ACTION_SCHEMAS.bind;
+	return new Tool(APP_TOOL_NAME_BY_ACTION.bind)
+		.description(schema.shape.action.description ?? '')
+		.input(sanitizeInputSchema(schema.omit({ action: true })))
+		.suspend(
+			z.object({
+				requestId: z.string(),
+				message: z.string(),
+				resourceName: z.string(),
+				severity: z.literal('warning'),
+			}),
+		)
+		.resume(instanceAiApprovalResumeSchema)
+		.handler(
+			async ({ appId, binding }, ctx) =>
+				await withApps(context, async (apps, workspace) => {
+					const resumeData = ctx.resumeData;
+					if (resumeData && !resumeData.approved) {
+						return { denied: true, reason: 'User denied the action' };
+					}
+					const grantKey = buildAppBindSessionGrantKey(appId, binding);
+					if (!resumeData && context.sessionApprovedToolKeys?.has(grantKey) !== true) {
+						const [app, resource] = await Promise.all([
+							apps.getApp(appId),
+							apps.describeBinding(binding),
+						]);
+						return await ctx.suspend({
+							requestId: nanoid(),
+							message: `Give the app access to ${describeBinding(binding, resource?.name)}`,
+							resourceName: app.name,
+							severity: 'warning',
+						});
+					}
+					if (resumeData?.scope === 'session') {
+						await context.grantSessionToolApproval?.(grantKey);
+					}
+					return await changeBindings(context, workspace, apps, appId, (bindings) => [
+						...bindings.filter(({ key }) => key !== binding.key),
+						binding,
+					]);
+				}),
+		)
+		.build();
+}
+
 /** Builds the tool for one app action. */
 export function createAppTool(context: InstanceAiContext, action: AppToolAction) {
 	if (action === 'create') return createCreateAppTool(context);
+	if (action === 'bind') return createBindAppTool(context);
 	const schema: z.ZodDiscriminatedUnionOption<'action'> = ACTION_SCHEMAS[action];
 	// The input schema omits `action`, so restore it for the shared handler.
 	const withAction = (input: unknown) =>
-		({ ...(typeof input === 'object' && input !== null ? input : {}), action }) as NonCreateInput;
+		({ ...(typeof input === 'object' && input !== null ? input : {}), action }) as UngatedInput;
 	return new Tool(APP_TOOL_NAME_BY_ACTION[action])
 		.description(schema.shape.action.description ?? '')
 		.input(sanitizeInputSchema(schema.omit({ action: true })))

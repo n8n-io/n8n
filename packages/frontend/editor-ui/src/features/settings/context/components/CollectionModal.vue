@@ -15,12 +15,10 @@ import {
 	N8nDialogFooter,
 	N8nFormInput,
 	N8nInputLabel,
-	N8nOption,
-	N8nSelect,
 	N8nText,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import type { IconOrEmoji } from '@n8n/design-system';
-import type { Scope } from '@n8n/permissions';
 import { ResponseError } from '@n8n/rest-api-client';
 
 import type { Rule, RuleGroup } from '@/Interface';
@@ -28,6 +26,7 @@ import ProjectIcon from '@/features/collaboration/projects/components/ProjectIco
 import { DEFAULT_PROJECT_ICON } from '@/features/collaboration/projects/projects.constants';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useCollectionsStore } from '@/features/settings/context/collections.store';
+import { useCollectionPermissions } from '@/features/settings/context/composables/useCollectionPermissions';
 
 /**
  * Owned by the collections page: `open`, `saved` after every save, and `created` once the server
@@ -50,6 +49,7 @@ const i18n = useI18n();
 const { showError, showMessage } = useToast();
 const projectsStore = useProjectsStore();
 const collectionsStore = useCollectionsStore();
+const { creatableProjects } = useCollectionPermissions();
 
 const PERSONAL_ICON: IconOrEmoji = { type: 'icon', value: 'user' };
 
@@ -74,36 +74,23 @@ const descriptionRules: Array<Rule | RuleGroup> = [
 
 type ProjectOption = { id: string; label: string; icon: IconOrEmoji };
 
-// The server checks `agent:update` in the project of the URL, so only those projects are offered.
-function canCreateIn(scopes: Scope[] | undefined): boolean {
-	return scopes?.includes('agent:update') === true;
-}
-
-const projectOptions = computed<ProjectOption[]>(() => {
-	const options: ProjectOption[] = [];
-	const personal = projectsStore.personalProject;
-	if (personal && canCreateIn(personal.scopes)) {
-		options.push({
-			id: personal.id,
-			label: i18n.baseText('settings.context.collections.modal.project.personal'),
-			icon: PERSONAL_ICON,
-		});
-	}
-
-	for (const project of projectsStore.myProjects) {
-		if (project.type !== 'team' || !canCreateIn(project.scopes)) {
-			continue;
+const projectOptions = computed<ProjectOption[]>(() =>
+	creatableProjects.value.map((project) => {
+		if (project.type === 'personal') {
+			return {
+				id: project.id,
+				label: i18n.baseText('settings.context.collections.modal.project.personal'),
+				icon: PERSONAL_ICON,
+			};
 		}
 
-		options.push({
+		return {
 			id: project.id,
 			label: project.name ?? project.id,
 			icon: project.icon ?? DEFAULT_PROJECT_ICON,
-		});
-	}
-
-	return options;
-});
+		};
+	}),
+);
 
 const selectedProjectIcon = computed(
 	() =>
@@ -366,6 +353,8 @@ watch(
 					<N8nSelect
 						v-model="form.projectId"
 						size="large"
+						filterable
+						:no-match-text="i18n.baseText('settings.context.collections.modal.project.noMatch')"
 						:teleported="false"
 						data-test-id="collection-project-select"
 					>

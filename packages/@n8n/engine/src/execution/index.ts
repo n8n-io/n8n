@@ -1,12 +1,14 @@
 export { InvalidParentLinkError, StartExecutionService } from './start-execution.service';
 export { CancelExecutionService } from './cancel-execution.service';
 export type { CancelExecutionResult } from './cancel-execution.service';
+export { ErrorWorkflowStarter } from './error-workflow-starter';
+export type { ErrorWorkflowStartOutcome } from './error-workflow-starter';
 export type {
 	InvalidParentLinkReason,
 	StartExecutionRequest,
 	StartExecutionResult,
 } from './start-execution.service';
-export { stepKeyId } from './execution.types';
+export { isLiveExecutionStatus, STEP_KINDS, stepKeyId } from './execution.types';
 export type {
 	CallerContext,
 	SubExecutionOutcome,
@@ -20,6 +22,7 @@ export type {
 	StepError,
 	StepKey,
 	StepKeyId,
+	StepKind,
 	ResumeBinding,
 	ResumeCause,
 	StepSlots,
@@ -34,8 +37,11 @@ export type {
 export { ExecutionNotFoundError } from './execution-store';
 export type {
 	CreateExecutionResult,
+	DueErrorWorkflow,
+	ErrorWorkflowState,
 	ExecutionRecord,
 	ExecutionStore,
+	ExecutionWaitSummary,
 	NewExecutionRecord,
 	PrunableExecution,
 	PrunableExecutionQuery,
@@ -57,7 +63,10 @@ export type {
 	StaleQueuedStep,
 	StaleRunningStep,
 	StaleSettledStep,
+	GraphStepRecord,
+	SpawnedStepRecord,
 	StepRecord,
+	StepRecordBase,
 	StepStore,
 	StepSummary,
 } from './step-store';

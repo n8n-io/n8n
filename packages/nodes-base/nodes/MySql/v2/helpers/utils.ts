@@ -2,12 +2,13 @@ import type { RowDataPacket } from 'mysql2/promise';
 import type {
 	IDataObject,
 	IExecuteFunctions,
+	ILoadOptionsFunctions,
 	INode,
 	INodeExecutionData,
 	IPairedItemData,
 	NodeExecutionWithMetadata,
 } from 'n8n-workflow';
-import { NodeOperationError } from 'n8n-workflow';
+import { isExpression, NodeOperationError } from 'n8n-workflow';
 import { UserError } from '@n8n/errors';
 
 import {
@@ -20,6 +21,7 @@ import { isInsideQuotes } from '@utils/sql-query-parameters';
 import type {
 	Mysql2Pool,
 	Mysql2PoolConnection,
+	MysqlNodeCredentials,
 	ParameterMatch,
 	QueryMode,
 	QueryRunner,
@@ -28,7 +30,7 @@ import type {
 	SortRule,
 	WhereClause,
 } from './interfaces';
-import { BATCH_MODE } from './interfaces';
+import { BATCH_MODE, DATA_MODE } from './interfaces';
 import { operatorOptions } from '../actions/common.descriptions';
 
 // A $N:name placeholder needs text for the identifier; a value resolved from
@@ -40,8 +42,11 @@ function toIdentifierText(value: unknown, paramNumber: string): string {
 	return String(value);
 }
 
+// One part of a dotted name: a quoted part, or a run without dots and backticks
+const SQL_IDENTIFIER_PART = /(`(?:[^`]|``)*`|[^.`]+)/g;
+
 export function escapeSqlIdentifier(identifier: string): string {
-	const parts = identifier.match(/(`[^`]*`|[^.`]+)/g) ?? [];
+	const parts = identifier.match(SQL_IDENTIFIER_PART) ?? [];
 
 	return parts
 		.map((part) => {
@@ -54,6 +59,139 @@ export function escapeSqlIdentifier(identifier: string): string {
 			return `\`${trimmedPart}\``;
 		})
 		.join('.');
+}
+
+// The names that escapeSqlIdentifier quotes, without their quotes
+export function sqlIdentifierParts(identifier: string): string[] {
+	return (identifier.match(SQL_IDENTIFIER_PART) ?? []).map((part) => {
+		const name = part.trim();
+		return name.startsWith('`') && name.endsWith('`')
+			? name.slice(1, -1).replace(/``/g, '`')
+			: name;
+	});
+}
+
+// Quotes a value as one identifier. A dot or a backtick in the value stays part of the name.
+export function quoteSqlIdentifier(name: string): string {
+	return `\`${name.trim().replace(/`/g, '``')}\``;
+}
+
+// The table and database part of a SHOW COLUMNS or SHOW INDEX statement
+export function showTableSource(
+	ctx: ILoadOptionsFunctions,
+	credentials: MysqlNodeCredentials,
+): string {
+	const table = ctx.getNodeParameter('table', 0, { extractValue: true }) as string;
+	const database = ctx.getNodeParameter('database', '', { extractValue: true });
+
+	if (typeof database === 'string' && database) {
+		return `${escapeSqlIdentifier(table)} FROM ${quoteSqlIdentifier(database)}`;
+	}
+	// A FROM clause wins over the database in the table name, so only add it when there is none
+	if (sqlIdentifierParts(table).length > 1) return escapeSqlIdentifier(table);
+	return `${escapeSqlIdentifier(table)} FROM ${escapeSqlIdentifier(credentials.database)}`;
+}
+
+/**
+ * Reads the Columns resource mapper of Update and Upsert, from version 2.7.
+ * Returns the row values to write and the one column to match on.
+ * The column to match on has a value that is not null or blank text,
+ * and at least one other column has a value.
+ */
+export function getMappedColumns(
+	ctx: IExecuteFunctions,
+	inputItem: IDataObject,
+	itemIndex: number,
+): { item: IDataObject; columnToMatchOn: string } {
+	const node = ctx.getNode();
+	const matchingColumns = ctx.getNodeParameter(
+		'columns.matchingColumns',
+		itemIndex,
+		[],
+	) as string[];
+
+	if (!matchingColumns.length) {
+		throw new NodeOperationError(node, 'Select a column to match on', {
+			itemIndex,
+			description: 'Choose the column to match on in Columns',
+		});
+	}
+	if (matchingColumns.length > 1) {
+		throw new NodeOperationError(node, 'Select only one column to match on', {
+			itemIndex,
+			description: `Columns has ${matchingColumns.length} columns to match on. MySQL matches on one column.`,
+		});
+	}
+
+	const columnToMatchOn = matchingColumns[0];
+	const mappingMode = ctx.getNodeParameter('columns.mappingMode', itemIndex) as string;
+	const item =
+		mappingMode === DATA_MODE.AUTO_MAP
+			? inputItem
+			: ((ctx.getNodeParameter('columns.value', itemIndex, {}) as IDataObject | null) ?? {});
+	const fix =
+		mappingMode === DATA_MODE.AUTO_MAP ? 'add the field to the input item' : 'map it in Columns';
+
+	const valueToMatchOn = Object.hasOwn(item, columnToMatchOn) ? item[columnToMatchOn] : undefined;
+	// A null value would give `WHERE column = NULL`, which matches no row.
+	// MySQL casts blank text to 0 for a number column, so it would match the row with 0.
+	if (
+		valueToMatchOn == null ||
+		(typeof valueToMatchOn === 'string' && valueToMatchOn.trim() === '')
+	) {
+		throw new NodeOperationError(
+			node,
+			`The column to match on, "${columnToMatchOn}", has no value`,
+			{
+				itemIndex,
+				description: `Give "${columnToMatchOn}" a value: ${fix}`,
+			},
+		);
+	}
+	if (Object.keys(item).every((column) => column === columnToMatchOn)) {
+		throw new NodeOperationError(node, 'There are no columns to update', {
+			itemIndex,
+			description: `Give a column other than "${columnToMatchOn}" a value: ${fix}`,
+		});
+	}
+
+	return { item, columnToMatchOn };
+}
+
+// The raw read does not depend on the item, so index 0 is enough.
+export function isDatabaseExpression(ctx: IExecuteFunctions): boolean {
+	const raw = ctx.getNodeParameter('database', 0, '', { rawExpressions: true });
+	// No `__rl` check: extractValueRLC also resolves a locator without it.
+	return isExpression(typeof raw === 'object' && raw !== null && 'value' in raw ? raw.value : raw);
+}
+
+// Returns the raw table when Database is empty and an escaped `db`.`tbl` when it is set.
+// Callers still pass the result through escapeSqlIdentifier.
+export function getTableName(ctx: IExecuteFunctions, itemIndex: number): string {
+	const table = ctx.getNodeParameter('table', itemIndex, '', { extractValue: true }) as string;
+	const database = ctx.getNodeParameter('database', itemIndex, '', { extractValue: true });
+	// A literal empty Database keeps the unqualified table name.
+	if (!database && !isDatabaseExpression(ctx)) return table;
+
+	const databaseName =
+		typeof database === 'string' && database.trim() ? quoteSqlIdentifier(database) : '';
+	const tableName = typeof table === 'string' ? escapeSqlIdentifier(table) : '';
+	// An empty part would collapse to a one-part name in the next escape pass.
+	if (!databaseName || !tableName) {
+		throw new NodeOperationError(
+			ctx.getNode(),
+			`The ${databaseName ? 'Table' : 'Database'} value did not resolve to a name`,
+			{ itemIndex, description: 'Make sure the value is a non-empty string' },
+		);
+	}
+	if ((tableName.match(/`(?:[^`]|``)*`/g) ?? []).length > 1) {
+		throw new NodeOperationError(
+			ctx.getNode(),
+			'The Table value already contains a database name',
+			{ itemIndex, description: 'Remove the database from Table or clear Database' },
+		);
+	}
+	return `${databaseName}.${tableName}`;
 }
 
 function findParameterMatches(rawQuery: string, regex: RegExp): ParameterMatch[] {

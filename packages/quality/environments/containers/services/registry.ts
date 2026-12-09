@@ -1,3 +1,4 @@
+import { azurite, createAzuriteHelper } from './azurite';
 import { cadvisor } from './cadvisor';
 import { cloudflared } from './cloudflared';
 import { createEnginePostgresHelper, enginePostgres } from './engine-postgres';
@@ -17,7 +18,7 @@ import { createObservabilityHelper } from './observability';
 import { postgres, createPostgresHelper } from './postgres';
 import { postgresExporter } from './postgres-exporter';
 import { proxy, createProxyHelper } from './proxy';
-import { redis } from './redis';
+import { redis, createRedisHelper } from './redis';
 import { createRedisClusterHelper, redisCluster } from './redis-cluster';
 import { sandbox } from './sandbox';
 import { taskRunner } from './task-runner';
@@ -50,6 +51,7 @@ export const services: Record<ServiceName, Service<ServiceResult>> = {
 	kafka,
 	mysql: mysqlService,
 	localstack,
+	azurite,
 	vault,
 	kent,
 	postgresExporter,
@@ -68,8 +70,10 @@ export const helperFactories: Partial<HelperFactories> = {
 	observability: createObservabilityHelper,
 	tracing: createTracingHelper,
 	proxy: createProxyHelper,
+	redis: createRedisHelper,
 	kafka: createKafkaHelper,
 	localstack: createLocalStackHelper,
+	azurite: createAzuriteHelper,
 	vault: createVaultHelper,
 	kent: createKentHelper,
 	npmRegistry: createNpmRegistryHelper,

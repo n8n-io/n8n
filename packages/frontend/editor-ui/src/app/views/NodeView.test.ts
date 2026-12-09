@@ -20,6 +20,7 @@ import { useWorkflowExecutionStateStore } from '../stores/workflowExecutionState
 import { useNodeTypesStore } from '../stores/nodeTypes.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
+import { useRBACStore } from '@n8n/stores/rbac.store';
 import { renderComponent } from '@/__tests__/render';
 import NodeView from './NodeView.vue';
 import {
@@ -28,8 +29,8 @@ import {
 	SET_NODE_TYPE,
 	SPLIT_IN_BATCHES_NODE_TYPE,
 	STICKY_NODE_TYPE,
-	VIEWS,
 } from '../constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { WorkflowIdKey, WorkflowDocumentStoreKey } from '../constants/injectionKeys';
 import { computed, defineComponent, nextTick, shallowRef } from 'vue';
 import { nodeViewEventBus } from '@/app/event-bus';
@@ -48,6 +49,7 @@ import { DEFAULT_NODE_SIZE, snapPositionToGrid } from '@/app/utils/nodeViewUtils
 import { useTypeAvailabilityPoliciesStore } from '@n8n/frontend-module-type-availability-policies';
 import type { EngineCompatibilityReason } from '@n8n/frontend-module-engine-v2';
 import { mockEngineV2Compatibility } from '@n8n/frontend-module-engine-v2/__tests__/mocks';
+import { shouldIgnoreCanvasShortcut } from '@/features/workflows/canvas/canvas.utils';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { lazyModalLoaders, type LazyModalKey } from '@/app/modals/lazyModals';
 import {
@@ -100,6 +102,13 @@ const routeMock = vi.hoisted(() => ({
 	// mock has to carry it — a missing `meta` throws while Vue renders.
 	meta: {} as Record<string, unknown>,
 }));
+
+// Experiment cleanup (158_build_manually_by_default)
+const buildManuallyStore = vi.hoisted(() => ({ isComposerVariant: false }));
+vi.mock('@/experiments/buildManuallyByDefault/stores/buildManuallyByDefault.store', () => ({
+	useBuildManuallyByDefaultStore: () => buildManuallyStore,
+}));
+// EOF Experiment cleanup
 
 vi.mock('vue-router', () => ({
 	useRouter: () => routerMock,
@@ -227,6 +236,9 @@ describe('NodeView', () => {
 						</>`,
 					}),
 					LazySetupWorkflowCredentialsButton: { render: () => null },
+					LazyEmptyCanvasComposer: {
+						template: '<div data-test-id="empty-canvas-composer-stub" />',
+					},
 					WorkflowCanvas: defineComponent({
 						emits: [
 							'copy:nodes',
@@ -1021,6 +1033,91 @@ describe('NodeView', () => {
 		});
 	});
 
+	// Experiment cleanup (158_build_manually_by_default)
+	describe('Empty canvas composer', () => {
+		function setInstanceAi({ setupCompleted }: { setupCompleted: boolean }) {
+			const settingsStore = useSettingsStore();
+			settingsStore.settings.activeModules = ['instance-ai'];
+			settingsStore.moduleSettings = {
+				'instance-ai': {
+					enabled: true,
+					setupCompleted,
+					mcpConnectionsAvailable: true,
+					browserUseEnabled: true,
+					proxyEnabled: false,
+					cloudManaged: false,
+					sandboxEnabled: true,
+					workflowBuilderAvailable: true,
+					sandboxUnavailableReason: null,
+					runDebugEnabled: false,
+					workflowSuggestionsEnabled: false,
+					assistantAgentEnabled: false,
+				},
+			};
+			useRBACStore().setGlobalScopes(['instanceAi:message']);
+		}
+
+		beforeEach(() => {
+			buildManuallyStore.isComposerVariant = true;
+			setInstanceAi({ setupCompleted: true });
+			// An editable workflow, so only the case under test makes the canvas read-only.
+			routeMock.name = VIEWS.NEW_WORKFLOW;
+			routeMock.meta = { nodeView: true };
+			useWorkflowsListStore().addWorkflow(
+				createTestWorkflow({ id: 'w0', scopes: ['workflow:read', 'workflow:update'] }),
+			);
+		});
+
+		afterEach(() => {
+			buildManuallyStore.isComposerVariant = false;
+		});
+
+		it('shows the composer in the canvas-composer arm', async () => {
+			const { findByTestId } = renderNodeView();
+
+			expect(await findByTestId('empty-canvas-composer-stub')).toBeInTheDocument();
+		});
+
+		it('does not show the composer in the other arms', async () => {
+			buildManuallyStore.isComposerVariant = false;
+
+			const { findByTestId, queryByTestId } = renderNodeView();
+
+			await findByTestId('canvas-stub-copy');
+			expect(queryByTestId('empty-canvas-composer-stub')).not.toBeInTheDocument();
+		});
+
+		it('does not show the composer before the Assistant setup is finished', async () => {
+			setInstanceAi({ setupCompleted: false });
+			// An admin can open the Assistant before setup, but a prompt cannot start a thread yet.
+			useRBACStore().setGlobalScopes(['instanceAi:message', 'instanceAi:manage']);
+
+			const { findByTestId, queryByTestId } = renderNodeView();
+
+			await findByTestId('canvas-stub-copy');
+			expect(queryByTestId('empty-canvas-composer-stub')).not.toBeInTheDocument();
+		});
+
+		it('does not show the composer on a template import, which fills the canvas after it renders', async () => {
+			routeMock.name = VIEWS.TEMPLATE_IMPORT;
+
+			const { findByTestId, queryByTestId } = renderNodeView();
+
+			await findByTestId('canvas-stub-copy');
+			expect(queryByTestId('empty-canvas-composer-stub')).not.toBeInTheDocument();
+		});
+
+		it('does not show the composer on a read-only canvas', async () => {
+			routeMock.name = VIEWS.DEMO;
+
+			const { findByTestId, queryByTestId } = renderNodeView();
+
+			await findByTestId('canvas-stub-copy');
+			expect(queryByTestId('empty-canvas-composer-stub')).not.toBeInTheDocument();
+		});
+	});
+	// EOF Experiment cleanup
+
 	describe('Canvas-only mode', () => {
 		it('shows the n8n logo on the canvas when canvas-only mode is enabled', async () => {
 			useSettingsStore().settings.canvasOnly = true;
@@ -1156,10 +1253,10 @@ describe('NodeView', () => {
 
 		const incompatible = createTestNode({ type: SET_NODE_TYPE, name: 'Incompatible' });
 		const blockingReason: EngineCompatibilityReason = {
-			code: 'ERROR_WORKFLOW',
+			code: 'END_USER_CREDENTIALS',
 			kind: 'temporary',
 			severity: 'blocking',
-			message: 'Engine v2 does not run an error workflow yet.',
+			message: 'Engine v2 does not support end-user credentials yet.',
 		};
 
 		// A reason for every node of the incompatible type, so the button follows the canvas.
@@ -1195,8 +1292,18 @@ describe('NodeView', () => {
 			const aboveToolbar = await findByTestId('node-creation-stub-above-toolbar');
 			expect(aboveToolbar).toContainElement(await findByTestId(BUTTON));
 			expect(await reasonsText(findByTestId)).toContain(
-				"Engine v2 doesn't run error workflows yet.",
+				"End-user credentials aren't supported yet.",
 			);
+		});
+
+		// Enter on the focused button must open the findings, not the panel of the selected node.
+		it('keeps the button out of the canvas shortcuts', async () => {
+			setEngineV2Gate();
+			mockEngineV2Compatibility({ reasons: [blockingReason] });
+
+			const { findByTestId } = renderNodeView();
+
+			expect(shouldIgnoreCanvasShortcut(await findByTestId(BUTTON))).toBe(true);
 		});
 
 		it('shows the button on its own on a read-only canvas', async () => {
@@ -1284,20 +1391,13 @@ describe('NodeView', () => {
 		const imported = createTestNode({ type: MANUAL_TRIGGER_NODE_TYPE, name: 'Imported' });
 
 		const workflowData = { nodes: [imported], connections: {} };
-		let deferred: (() => void | Promise<void>) | undefined;
 
 		beforeEach(() => {
 			useNodeTypesStore().setNodeTypes([
 				mockNodeTypeDescription({ name: MANUAL_TRIGGER_NODE_TYPE, group: ['trigger'] }),
 			]);
-			// The nudge is "shown": the gate captures the action instead of running it.
-			deferred = undefined;
-			mockMcpJsonNudgeGate.mockReset().mockImplementation(async (_surface, action) => {
-				deferred = action;
-			});
 			// fetchWorkflowDataFromUrl needs a project and the URL fetch stubbed.
 			useProjectsStore().personalProject = { id: 'personal', name: 'Personal' } as Project;
-			vi.spyOn(workflowsStore, 'getWorkflowFromUrl').mockResolvedValue(workflowData as never);
 		});
 
 		// The AI builder's version restore emits the same event, so the nudge must not sit
@@ -1311,40 +1411,6 @@ describe('NodeView', () => {
 				expect(workflowDocumentStore.allNodes.map((node) => node.name)).toEqual(['Imported']),
 			);
 			expect(mockMcpJsonNudgeGate).not.toHaveBeenCalled();
-		});
-
-		it('holds a URL import behind the import_url nudge and lands the nodes when it continues', async () => {
-			renderNodeView();
-
-			nodeViewEventBus.emit('importWorkflowUrl', { url: 'https://example.com/workflow.json' });
-
-			await waitFor(() =>
-				expect(mockMcpJsonNudgeGate).toHaveBeenCalledWith('import_url', expect.any(Function)),
-			);
-			expect(workflowDocumentStore.allNodes).toHaveLength(0);
-
-			await deferred?.();
-
-			await waitFor(() =>
-				expect(workflowDocumentStore.allNodes.map((node) => node.name)).toEqual(['Imported']),
-			);
-		});
-
-		// The modal lives at the app root and outlives this view. If the user navigates away
-		// while it is open, continuing must not import into whatever workflow is now shown.
-		it('drops a deferred URL import once NodeView has unmounted', async () => {
-			const { unmount } = renderNodeView();
-
-			nodeViewEventBus.emit('importWorkflowUrl', { url: 'https://example.com/workflow.json' });
-
-			await waitFor(() =>
-				expect(mockMcpJsonNudgeGate).toHaveBeenCalledWith('import_url', expect.any(Function)),
-			);
-			unmount();
-
-			await deferred?.();
-
-			expect(workflowDocumentStore.allNodes).toHaveLength(0);
 		});
 	});
 

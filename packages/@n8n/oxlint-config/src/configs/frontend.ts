@@ -3,6 +3,10 @@ import { defineConfig } from 'oxlint';
 import { baseConfig } from './base.js';
 
 const require = createRequire(import.meta.url);
+const localRulesPlugin = {
+	name: 'n8n-local-rules',
+	specifier: require.resolve('@n8n/eslint-config/plugin'),
+};
 
 export const frontendConfig = defineConfig({
 	extends: [baseConfig],
@@ -18,6 +22,7 @@ export const frontendConfig = defineConfig({
 		'@stylistic/member-delimiter-style': 'off',
 		'unicorn/filename-case': 'off',
 		'@n8n/design-system/no-direct-component-imports': 'error',
+		'@n8n/design-system/no-removed-components': 'error',
 		'typescript/no-deprecated': 'off',
 		// The base layer leaves this rule off, because its fixer can remove an
 		// import that `emitDecoratorMetadata` needs. No frontend package uses decorators.
@@ -64,7 +69,7 @@ export const frontendConfig = defineConfig({
 	overrides: [
 		{
 			files: ['**/*.test.ts', '**/test/**/*.ts', '**/__tests__/**/*.ts', '**/*.stories.ts'],
-			jsPlugins: ['@n8n/eslint-config/plugin'],
+			jsPlugins: [localRulesPlugin],
 			rules: {
 				// TODO: remove these
 				'n8n-local-rules/no-internal-package-import': 'warn',
@@ -74,7 +79,7 @@ export const frontendConfig = defineConfig({
 			files: ['**/*.vue'],
 			// An override that names a jsPlugin rule must re-declare the plugin.
 			jsPlugins: [
-				'@n8n/eslint-config/plugin',
+				localRulesPlugin,
 				{
 					name: '@n8n/design-system',
 					specifier: require.resolve('@n8n/eslint-plugin-design-system'),

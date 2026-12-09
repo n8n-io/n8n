@@ -13,11 +13,17 @@ import type {
 	AgentToolGuardrailConfig,
 	BudgetGuardrailConfig,
 	AgentBudgetNotice,
+	AgentGuardrailReviewNotice,
 } from '@n8n/api-types';
 import { N8N_CHAT_INTEGRATION_TYPE } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { AiConfig } from '@n8n/config';
-import { AgentExecutionStatisticsRepository, UserRepository, type User } from '@n8n/db';
+import {
+	AgentExecutionStatisticsRepository,
+	UserRepository,
+	type OperationContext,
+	type User,
+} from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import { OperationalError, UserError } from '@n8n/errors';
 import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
@@ -34,6 +40,7 @@ import {
 	AgentChatExecutionService,
 	type CancelSuspendedRunParams,
 } from './agent-chat-execution.service';
+import { getBackgroundApproval } from './approval/decision-continuation';
 import { AgentN8nChatUnavailableError } from './agent-n8n-chat-unavailable.error';
 import type {
 	AgentRunTelemetryType,
@@ -45,6 +52,7 @@ import type { AgentChatSurface, AgentSessionMode } from './utils/agent-thread-ac
 import {
 	isTaskRunMemoryResourceId,
 	taskRunMemoryResourceId,
+	publicApiMemoryResourceId,
 	userIdFromDraftChatMemoryResourceId,
 	userIdFromProductionChatMemoryResourceId,
 } from './utils/agent-memory-scope';
@@ -52,6 +60,7 @@ import { episodicScopeHostMetadata } from './utils/episodic-scope-metadata';
 import {
 	chatSurfaceMemoryResourceId,
 	N8N_CHAT_PRODUCTION_SOURCE,
+	PUBLIC_API_SOURCE,
 } from './utils/agent-thread-access';
 import { AgentRunTracingService, modelIdFromSnapshot } from './agent-run-tracing.service';
 import {
@@ -71,8 +80,9 @@ import { AgentsSettingsService } from './agents-settings.service';
 import { AgentSkillRefsService } from './agent-skill-refs.service';
 import { buildAgentConfigurationTelemetry } from './agent-telemetry';
 import { AgentTurnExecutionService, type AgentTurnRequest } from './agent-turn-execution.service';
-import { withBudgetGuardrail } from './budget-guardrail';
-import { withToolGuardrails } from './tool-guardrails';
+import { budgetChargeOptions, withBudgetGuardrail } from './budget-guardrail';
+import { toReviewFailureSink, withToolGuardrails } from './tool-guardrails';
+import type { ToolGuardrailApprovalContext } from './guardrail-approval';
 import type { WorkflowToolContext } from './tools/workflow-tool-factory';
 import { AgentExecutionRecordingError } from './agent-execution-recording.error';
 import type { AgentChatBridge } from './integrations/agent-chat-bridge';
@@ -128,6 +138,8 @@ export interface AgentMemoryScope {
 interface AgentExecutionInput {
 	agentId: string;
 	projectId: string;
+	/** The `ctx` that the entry point created for this run. It carries the requester. */
+	ctx?: OperationContext;
 	/** User message recorded in the execution transcript. */
 	message: string;
 	/** Memory scope for this execution. Task runs use a separate resource ID. */
@@ -171,6 +183,8 @@ export interface ExecuteForChatConfig extends ChatExecutionInput, ChatExecutionC
 	previewChat?: boolean;
 	/** Preview chat sends the approaching-budget card. The run continues. */
 	onBudgetNotice?: (notice: AgentBudgetNotice) => void;
+	/** Preview chat sends the review-failed callout. The run continues. */
+	onGuardrailNotice?: (notice: AgentGuardrailReviewNotice) => void;
 	abortSignal?: AbortSignal;
 	simulation?: DraftSimulationResolver;
 }
@@ -206,7 +220,17 @@ export interface ExecuteForN8nChatPublishedConfig
 	hideUserMessageFromTranscript?: boolean;
 }
 
+/** A Public API run of the published version, owned by the API key's user. */
+export interface ExecuteForPublicApiPublishedConfig
+	extends ChatExecutionInput,
+		ChatExecutionCallbacks {
+	user: User;
+	abortSignal?: AbortSignal;
+}
+
 export interface ResumeForChatConfig extends ChatExecutionCallbacks {
+	/** The `ctx` of the caller who resumes. A resume never reuses the `ctx` of the suspended run. */
+	ctx?: OperationContext;
 	messageContext?: IntegrationMessageContext | null;
 	/** Platform conversation metadata scope. Execution memory can belong to a task. */
 	contextConversation?: SessionBinding;
@@ -240,6 +264,8 @@ export interface ResumeForChatConfig extends ChatExecutionCallbacks {
 	chatSurface?: AgentChatSurface;
 	/** Preview chat sends the approaching-budget card. The run continues. */
 	onBudgetNotice?: (notice: AgentBudgetNotice) => void;
+	/** Preview chat sends the review-failed callout. The run continues. */
+	onGuardrailNotice?: (notice: AgentGuardrailReviewNotice) => void;
 	/** Allows an automatic preview resume to overlap its predecessor's finalization. */
 	automaticPreviewContinuation?: boolean;
 	abortSignal?: AbortSignal;
@@ -302,8 +328,12 @@ export interface StreamChatResponseConfig extends ChatExecutionInput, ChatExecut
 	toolGuardrails?: AgentToolGuardrailConfig[];
 	/** Model instance for the model-based guardrail kinds. Absent when none is configured. */
 	guardrailModel?: LanguageModel;
+	/** Catalog id of `guardrailModel`. Absent when none is configured. */
+	guardrailModelId?: string;
 	/** Callable-workflow machinery for `workflow`-kind guardrail checks. Absent when none is configured. */
 	guardrailWorkflowContext?: WorkflowToolContext;
+	/** Approval identity for `approval`-response guardrails. Absent when none is configured. */
+	guardrailApproval?: ToolGuardrailApprovalContext;
 	/** See `AgentRuntime.mcpServerAttributions`. */
 	mcpServerAttributions: Map<string, string>;
 	userId?: string;
@@ -323,6 +353,8 @@ export interface StreamChatResponseConfig extends ChatExecutionInput, ChatExecut
 	chatSurface?: AgentChatSurface;
 	/** Preview chat sends the approaching-budget card. The run continues. */
 	onBudgetNotice?: (notice: AgentBudgetNotice) => void;
+	/** Preview chat sends the review-failed callout. The run continues. */
+	onGuardrailNotice?: (notice: AgentGuardrailReviewNotice) => void;
 	abortSignal?: AbortSignal;
 	sandboxPrincipalHash: AgentSandboxPrincipalHash;
 	/** Hide the internal wake instruction from the execution transcript. */
@@ -331,6 +363,7 @@ export interface StreamChatResponseConfig extends ChatExecutionInput, ChatExecut
 	isWakeRun?: boolean;
 	pauseReport?: boolean;
 	backgroundJobSignal?: AgentBackgroundJobSignal;
+	simulationSession?: SimulationSession;
 }
 
 /**
@@ -341,6 +374,7 @@ export interface StreamChatResponseConfig extends ChatExecutionInput, ChatExecut
  * live in `AgentWorkflowExecutionService`.
  */
 interface ResumeCheckpoint {
+	continuationInstruction?: string;
 	memoryScope: NonNullable<SerializableAgentState['persistence']>;
 	sandboxPrincipalHash: AgentSandboxPrincipalHash | undefined;
 	scope: ResumeScope;
@@ -502,12 +536,12 @@ export class AgentExecutionOrchestratorService {
 	}
 
 	private async loadResumeCheckpoint(config: ResumeChatConfig): Promise<ResumeCheckpoint> {
-		const memoryScope = await this.loadResumeMemory(config);
+		const { memoryScope, continuationInstruction } = await this.loadResumeMemory(config);
 		const { scope, sandboxPrincipalHash } = await this.resolveResumeScope(config, memoryScope);
-		return { memoryScope, sandboxPrincipalHash, scope };
+		return { memoryScope, sandboxPrincipalHash, scope, continuationInstruction };
 	}
 
-	private async loadResumeMemory({ agentId, runId, expectedMemory }: ResumeChatConfig) {
+	private async loadResumeMemory({ agentId, runId, expectedMemory, toolCallId }: ResumeChatConfig) {
 		const checkpointStatus = await this.n8nCheckpointStorage.getStatus(runId, agentId);
 		if (checkpointStatus.status === 'expired') {
 			throw new UserError(`Checkpoint ${runId} is expired and cannot be resumed`);
@@ -532,7 +566,20 @@ export class AgentExecutionOrchestratorService {
 		) {
 			throw new UserError(`Checkpoint ${runId} does not belong to this chat`);
 		}
-		return memoryScope;
+		const { checkpoint } = checkpointStatus;
+		if (getBackgroundApproval(checkpoint)?.call.toolCallId === toolCallId) {
+			return {
+				memoryScope,
+				continuationInstruction:
+					'The tool call that was waiting for external approval has returned. Use its result and the intervening conversation to continue the original request and tell the user what happened. Do not repeat this call.',
+			};
+		}
+		const continuation = checkpoint.messageList?.toolContinuation;
+		return {
+			memoryScope,
+			continuationInstruction:
+				continuation?.toolCallId === toolCallId ? continuation.instruction : undefined,
+		};
 	}
 
 	/**
@@ -979,6 +1026,7 @@ export class AgentExecutionOrchestratorService {
 					{
 						agentId,
 						projectId,
+						ctx: config.ctx,
 						integrationType,
 						usePublishedVersion: true,
 						sandboxPrincipalHash,
@@ -1012,6 +1060,7 @@ export class AgentExecutionOrchestratorService {
 				const conversation = config.contextConversation;
 				const episodicScope = config.episodicScope;
 				return this.streamChatResponse({
+					ctx: config.ctx,
 					admittedExecution: config.admittedExecution,
 					abortSignal: config.abortSignal,
 					onAdmitted:
@@ -1043,7 +1092,9 @@ export class AgentExecutionOrchestratorService {
 					modelCredentialGatewayManaged: runtime.modelCredentialGatewayManaged,
 					toolGuardrails: runtime.toolGuardrails,
 					guardrailModel: runtime.guardrailModel,
+					guardrailModelId: runtime.guardrailModelId,
 					guardrailWorkflowContext: runtime.guardrailWorkflowContext,
+					guardrailApproval: runtime.guardrailApproval,
 					agentId,
 					message,
 					modelMessage,
@@ -1095,6 +1146,7 @@ export class AgentExecutionOrchestratorService {
 					{
 						agentId,
 						projectId,
+						ctx: config.ctx,
 						integrationType: setup.runtime.integrationType,
 						usePublishedVersion: setup.runtime.usePublishedVersion,
 						sandboxPrincipalHash: setup.sandboxPrincipalHash,
@@ -1115,6 +1167,7 @@ export class AgentExecutionOrchestratorService {
 			async (runtime) => {
 				const messageContext = this.createN8nChatMessageContext(memory, user.id);
 				return this.streamChatResponse({
+					ctx: config.ctx,
 					admittedExecution: config.admittedExecution,
 					access: setup.access,
 					messageContext,
@@ -1131,7 +1184,9 @@ export class AgentExecutionOrchestratorService {
 					modelCredentialGatewayManaged: runtime.modelCredentialGatewayManaged,
 					toolGuardrails: runtime.toolGuardrails,
 					guardrailModel: runtime.guardrailModel,
+					guardrailModelId: runtime.guardrailModelId,
 					guardrailWorkflowContext: runtime.guardrailWorkflowContext,
+					guardrailApproval: runtime.guardrailApproval,
 					agentId,
 					projectId,
 					message,
@@ -1147,6 +1202,94 @@ export class AgentExecutionOrchestratorService {
 					abortSignal,
 					pauseReport: config.pauseReport,
 					hideUserMessageFromTranscript: config.hideUserMessageFromTranscript,
+					onExecutionStarted: config.onExecutionStarted,
+					onExecutionRecorded: config.onExecutionRecorded,
+				});
+			},
+		);
+	}
+
+	/**
+	 * Execute a published agent for the Public API run endpoint. Like n8n Chat,
+	 * the run belongs to an n8n user, but no chat surface shows it, so the
+	 * execution never registers as a chat execution — the stop endpoint aborts
+	 * it through the execution controller.
+	 */
+	async *executeForPublicApiPublished(
+		config: ExecuteForPublicApiPublishedConfig,
+	): AsyncGenerator<AgentExecutionStreamChunk> {
+		const {
+			agentId,
+			projectId,
+			message,
+			memory,
+			attachments,
+			user,
+			abortSignal,
+			sessionMode = 'new',
+		} = config;
+		const setup = await this.preparePublicApiChat({
+			agentId,
+			projectId,
+			threadId: memory.threadId,
+			resourceId: memory.resourceId,
+			userId: user.id,
+			sessionMode,
+		});
+		await this.beforeProductionExecution(agentId);
+		yield* this.withRuntimeLease(
+			async () =>
+				await this.getRuntimeOrRecordFailure(
+					{
+						agentId,
+						projectId,
+						ctx: config.ctx,
+						integrationType: setup.runtime.integrationType,
+						usePublishedVersion: setup.runtime.usePublishedVersion,
+						sandboxPrincipalHash: setup.sandboxPrincipalHash,
+						attributionUserId: setup.runtime.attributionUserId,
+						// The Public API is a synchronous channel: nothing can receive a
+						// background job wake, so the run schedules no background tasks.
+						allowBackgroundTasks: false,
+					},
+					{
+						threadId: memory.threadId,
+						resourceId: memory.resourceId,
+						userMessage: message,
+						attachments,
+						source: setup.source,
+						access: setup.access,
+						sessionMode,
+						abortSignal,
+						admittedExecution: config.admittedExecution,
+						onExecutionRecorded: config.onExecutionRecorded,
+					},
+				),
+			async (runtime) => {
+				return this.streamChatResponse({
+					ctx: config.ctx,
+					admittedExecution: config.admittedExecution,
+					access: setup.access,
+					agentInstance: runtime.agent,
+					toolRegistry: runtime.toolRegistry,
+					mcpServerAttributions: runtime.mcpServerAttributions,
+					budget: runtime.budget,
+					modelCredentialGatewayManaged: runtime.modelCredentialGatewayManaged,
+					toolGuardrails: runtime.toolGuardrails,
+					guardrailModel: runtime.guardrailModel,
+					guardrailWorkflowContext: runtime.guardrailWorkflowContext,
+					agentId,
+					projectId,
+					message,
+					memory,
+					attachments,
+					userId: user.id,
+					requester: reviewRequesterForUser(user, PUBLIC_API_SOURCE),
+					source: setup.source,
+					telemetry: { runType: 'production', configuration: runtime.telemetryConfiguration },
+					sandboxPrincipalHash: setup.sandboxPrincipalHash,
+					sessionMode,
+					abortSignal,
 					onExecutionStarted: config.onExecutionStarted,
 					onExecutionRecorded: config.onExecutionRecorded,
 				});
@@ -1172,6 +1315,7 @@ export class AgentExecutionOrchestratorService {
 					{
 						agentId,
 						projectId,
+						ctx: config.ctx,
 						integrationType: 'task',
 						usePublishedVersion: true,
 						sandboxPrincipalHash,
@@ -1189,6 +1333,7 @@ export class AgentExecutionOrchestratorService {
 				),
 			(runtime) =>
 				this.streamChatResponse({
+					ctx: config.ctx,
 					agentInstance: runtime.agent,
 					toolRegistry: runtime.toolRegistry,
 					mcpServerAttributions: runtime.mcpServerAttributions,
@@ -1196,7 +1341,9 @@ export class AgentExecutionOrchestratorService {
 					modelCredentialGatewayManaged: runtime.modelCredentialGatewayManaged,
 					toolGuardrails: runtime.toolGuardrails,
 					guardrailModel: runtime.guardrailModel,
+					guardrailModelId: runtime.guardrailModelId,
 					guardrailWorkflowContext: runtime.guardrailWorkflowContext,
+					guardrailApproval: runtime.guardrailApproval,
 					agentId,
 					message,
 					memory,
@@ -1236,6 +1383,7 @@ export class AgentExecutionOrchestratorService {
 					{
 						agentId,
 						projectId,
+						ctx: config.ctx,
 						user,
 						integrationType: 'task',
 						sandboxPrincipalHash,
@@ -1252,6 +1400,7 @@ export class AgentExecutionOrchestratorService {
 				),
 			(runtime) =>
 				this.streamChatResponse({
+					ctx: config.ctx,
 					agentInstance: runtime.agent,
 					toolRegistry: runtime.toolRegistry,
 					mcpServerAttributions: runtime.mcpServerAttributions,
@@ -1259,7 +1408,9 @@ export class AgentExecutionOrchestratorService {
 					modelCredentialGatewayManaged: runtime.modelCredentialGatewayManaged,
 					toolGuardrails: runtime.toolGuardrails,
 					guardrailModel: runtime.guardrailModel,
+					guardrailModelId: runtime.guardrailModelId,
 					guardrailWorkflowContext: runtime.guardrailWorkflowContext,
+					guardrailApproval: runtime.guardrailApproval,
 					agentId,
 					userId: user.id,
 					message,
@@ -1444,6 +1595,7 @@ export class AgentExecutionOrchestratorService {
 		}
 
 		yield* this.turnExecutionService.execute({
+			ctx: config.ctx,
 			admittedExecution: config.admittedExecution,
 			onAdmitted: config.onAdmitted,
 			onRuntimeStarted: config.onRuntimeStarted,
@@ -1464,6 +1616,12 @@ export class AgentExecutionOrchestratorService {
 				config.isWakeRun || config.skipBackgroundWake
 					? undefined
 					: async () => await this.requestPendingBackgroundWake(config.memory.threadId),
+			...(config.simulationSession
+				? {
+						getToolSimulation: (toolCallId: string) =>
+							config.simulationSession?.peekDecision(toolCallId),
+					}
+				: {}),
 			prepare: async () => await this.prepareChatTurn(config),
 		});
 	}
@@ -1598,6 +1756,7 @@ export class AgentExecutionOrchestratorService {
 			{
 				agentId,
 				projectId,
+				ctx: config.ctx,
 				usePublishedVersion,
 				integrationType,
 				allowBackgroundTasks,
@@ -1630,6 +1789,7 @@ export class AgentExecutionOrchestratorService {
 	) {
 		const threadId = checkpoint.memoryScope.threadId;
 		return this.turnExecutionService.execute({
+			ctx: config.ctx,
 			agentInstance: runtime.agent,
 			toolRegistry: runtime.toolRegistry,
 			mcpServerAttributions: runtime.mcpServerAttributions,
@@ -1639,12 +1799,18 @@ export class AgentExecutionOrchestratorService {
 			onAdmitted: async () => await config.simulationSession?.markTestChat(),
 			onExecutionStarted: config.onExecutionStarted,
 			onExecutionRecorded: config.onExecutionRecorded,
-			onSettled: async (suspended) => {
+			onSettled: async () => {
 				// A wake after a test turn would run unsimulated.
-				if (!suspended && !config.simulationSession) {
+				if (!config.simulationSession) {
 					await this.requestPendingBackgroundWake(threadId);
 				}
 			},
+			...(config.simulationSession
+				? {
+						getToolSimulation: (toolCallId: string) =>
+							config.simulationSession?.peekDecision(toolCallId),
+					}
+				: {}),
 			prepare: async () => await this.prepareChatResume(config, checkpoint, runtime),
 		});
 	}
@@ -1661,6 +1827,15 @@ export class AgentExecutionOrchestratorService {
 			runtime,
 		);
 		const messageContext = await this.resolveResumeMessageContext(config, memoryScope);
+		const budgetInput = {
+			budget: runtime.budget,
+			sessionId: memoryScope.threadId,
+			agentId: config.agentId,
+			...(runtime.modelCredentialGatewayManaged ? { modelCredentialGatewayManaged: true } : {}),
+			...(config.chatSurface === 'preview' && config.onBudgetNotice
+				? { onNotice: config.onBudgetNotice }
+				: {}),
+		};
 		const taskThread = isTaskRunMemoryResourceId(memoryScope.resourceId)
 			? await this.agentExecutionService.findThreadById(memoryScope.threadId)
 			: undefined;
@@ -1669,24 +1844,31 @@ export class AgentExecutionOrchestratorService {
 			resumeData: config.resumeData,
 			options: withToolGuardrails(
 				withBudgetGuardrail(
-					this.createResumeOptions(config, memoryScope, messageContext, executionSource, tracing),
 					{
-						budget: runtime.budget,
-						sessionId: memoryScope.threadId,
-						agentId: config.agentId,
-						...(runtime.modelCredentialGatewayManaged
-							? { modelCredentialGatewayManaged: true }
-							: {}),
-						...(config.chatSurface === 'preview' && config.onBudgetNotice
-							? { onNotice: config.onBudgetNotice }
-							: {}),
+						...this.createResumeOptions(
+							config,
+							memoryScope,
+							messageContext,
+							executionSource,
+							tracing,
+						),
+						...(checkpoint.continuationInstruction && {
+							continuationInstruction: checkpoint.continuationInstruction,
+						}),
 					},
+					budgetInput,
 				),
 				{
 					toolGuardrails: runtime.toolGuardrails,
 					toolRegistry: runtime.toolRegistry,
 					guardrailModel: runtime.guardrailModel,
+					guardrailModelId: runtime.guardrailModelId,
+					budget: budgetChargeOptions(budgetInput),
 					guardrailWorkflowContext: runtime.guardrailWorkflowContext,
+					guardrailApproval: runtime.guardrailApproval,
+					onNotice: toReviewFailureSink(
+						config.chatSurface === 'preview' ? config.onGuardrailNotice : undefined,
+					),
 				},
 			),
 			recording: {
@@ -1967,6 +2149,48 @@ export class AgentExecutionOrchestratorService {
 		};
 	}
 
+	/**
+	 * The Public API run setup: the caller's own session, the published
+	 * version, and no chat surface. Runs on the same user sandbox principal
+	 * as n8n Chat.
+	 */
+	private async preparePublicApiChat(params: {
+		agentId: string;
+		projectId: string;
+		threadId: string;
+		/** The memory scope the caller expects this run to use. Must match the user's Public API scope. */
+		resourceId: string;
+		userId: string;
+		sessionMode: AgentSessionMode;
+	}): Promise<ChatChannelSetup> {
+		const { agentId, projectId, threadId, resourceId, userId, sessionMode } = params;
+		const fail = () => new UserError('Session not found');
+		if (resourceId !== publicApiMemoryResourceId(userId)) throw fail();
+		if (
+			!(await this.agentExecutionService.canUsePublicApiThread(
+				threadId,
+				projectId,
+				agentId,
+				userId,
+				sessionMode,
+			))
+		) {
+			throw fail();
+		}
+		return {
+			access: { accessScope: 'user', ownerId: userId },
+			sandboxPrincipalHash: hashAgentSandboxPrincipal({ type: 'n8n-user', userId }),
+			alwaysSandboxed: true,
+			source: PUBLIC_API_SOURCE,
+			runtime: {
+				usePublishedVersion: true,
+				// No integration channel delivers this run's messages.
+				integrationType: PUBLIC_API_SOURCE,
+				attributionUserId: userId,
+			},
+		};
+	}
+
 	private async getDraftChatRuntime(config: DraftChatConfig, setup: ChatChannelSetup) {
 		const {
 			agentId,
@@ -1983,6 +2207,7 @@ export class AgentExecutionOrchestratorService {
 			{
 				agentId,
 				projectId,
+				ctx: config.ctx,
 				integrationType: setup.runtime.integrationType,
 				user: setup.runtime.user,
 				sandboxPrincipalHash: setup.sandboxPrincipalHash,
@@ -2023,6 +2248,7 @@ export class AgentExecutionOrchestratorService {
 		const messageContext = this.createN8nChatMessageContext(memory, user.id);
 
 		return this.streamChatResponse({
+			ctx: config.ctx,
 			pauseReport: config.pauseReport,
 			hideUserMessageFromTranscript: config.hideUserMessageFromTranscript,
 			admittedExecution: config.admittedExecution,
@@ -2045,7 +2271,9 @@ export class AgentExecutionOrchestratorService {
 			modelCredentialGatewayManaged: runtime.modelCredentialGatewayManaged,
 			toolGuardrails: runtime.toolGuardrails,
 			guardrailModel: runtime.guardrailModel,
+			guardrailModelId: runtime.guardrailModelId,
 			guardrailWorkflowContext: runtime.guardrailWorkflowContext,
+			guardrailApproval: runtime.guardrailApproval,
 			agentId,
 			userId: user.id,
 			requester: reviewRequesterForUser(
@@ -2062,9 +2290,11 @@ export class AgentExecutionOrchestratorService {
 			abortSignal,
 			chatSurface: setup.surface,
 			onBudgetNotice: config.onBudgetNotice,
+			onGuardrailNotice: config.onGuardrailNotice,
 			onExecutionStarted: config.onExecutionStarted,
 			sandboxPrincipalHash: setup.sandboxPrincipalHash,
 			sessionMode,
+			simulationSession: config.simulationSession,
 			...simulationEpisodicScope(config.simulationSession),
 		});
 	}
@@ -2113,6 +2343,15 @@ export class AgentExecutionOrchestratorService {
 			config.messageContext === undefined
 				? await this.integrationMessageContextService.getLatest(threadId)
 				: config.messageContext;
+		const budgetInput = {
+			budget: config.budget,
+			sessionId: threadId,
+			agentId,
+			...(config.modelCredentialGatewayManaged ? { modelCredentialGatewayManaged: true } : {}),
+			...(config.chatSurface === 'preview' && config.onBudgetNotice
+				? { onNotice: config.onBudgetNotice }
+				: {}),
+		};
 		const hostMetadata = {
 			...encodeAgentSandboxHostMetadata({
 				projectId,
@@ -2163,23 +2402,19 @@ export class AgentExecutionOrchestratorService {
 						...(tracing ? { telemetry: tracing } : {}),
 						...(abortSignal ? { abortSignal } : {}),
 					},
-					{
-						budget: config.budget,
-						sessionId: threadId,
-						agentId,
-						...(config.modelCredentialGatewayManaged
-							? { modelCredentialGatewayManaged: true }
-							: {}),
-						...(config.chatSurface === 'preview' && config.onBudgetNotice
-							? { onNotice: config.onBudgetNotice }
-							: {}),
-					},
+					budgetInput,
 				),
 				{
 					toolGuardrails: config.toolGuardrails,
 					toolRegistry: config.toolRegistry,
 					guardrailModel: config.guardrailModel,
+					guardrailModelId: config.guardrailModelId,
+					budget: budgetChargeOptions(budgetInput),
 					guardrailWorkflowContext: config.guardrailWorkflowContext,
+					guardrailApproval: config.guardrailApproval,
+					onNotice: toReviewFailureSink(
+						config.chatSurface === 'preview' ? config.onGuardrailNotice : undefined,
+					),
 				},
 			),
 			recording: this.createChatRecording(config),
@@ -2240,6 +2475,7 @@ export class AgentExecutionOrchestratorService {
 			{
 				agentId,
 				projectId,
+				ctx: config.ctx,
 				integrationType,
 				usePublishedVersion: identity.type !== 'draft',
 				...(setup?.runtime.previewChat ? { previewChat: setup.runtime.previewChat } : {}),
@@ -2309,6 +2545,7 @@ export class AgentExecutionOrchestratorService {
 		const { agentId, message, memory, identity, abortSignal } = config;
 
 		return this.streamChatResponse({
+			ctx: config.ctx,
 			access,
 			messageContext,
 			...(episodicScope ? { episodicScope } : {}),
@@ -2319,7 +2556,9 @@ export class AgentExecutionOrchestratorService {
 			modelCredentialGatewayManaged: runtime.modelCredentialGatewayManaged,
 			toolGuardrails: runtime.toolGuardrails,
 			guardrailModel: runtime.guardrailModel,
+			guardrailModelId: runtime.guardrailModelId,
 			guardrailWorkflowContext: runtime.guardrailWorkflowContext,
+			guardrailApproval: runtime.guardrailApproval,
 			agentId,
 			...(access.ownerId ? { userId: access.ownerId } : {}),
 			message,

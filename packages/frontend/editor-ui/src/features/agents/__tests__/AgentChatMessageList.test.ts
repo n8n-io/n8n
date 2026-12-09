@@ -12,7 +12,9 @@ import { planMessage, planTask, planView } from './fixtures/agent-plan';
 import { computed } from 'vue';
 import { AGENTS_CHAT_INTERACTION_EXTENSIONS } from '@/features/ai/shared/agentsChat/interactionRegistry';
 import { createStoppedMessage } from '@/features/ai/shared/agentsChat/messageMappers';
+import { INTERACTION_EXTENSION_TOOL_NAME } from '@/features/ai/shared/agentsChat/constants';
 import {
+	TEST_EXTENSION_KEY,
 	TEST_HOST_EVENT,
 	TEST_RESULT_TOOL_NAME,
 	testHostEventExtensions,
@@ -57,6 +59,7 @@ vi.mock('@n8n/design-system', () => ({
 		</div>`,
 	},
 	N8nIcon: { template: '<i />' },
+	N8nChatToken: { props: ['label', 'icon'], template: '<span v-bind="$attrs">{{ label }}</span>' },
 	N8nSpinner: { template: '<span />' },
 	N8nLink: { props: ['to', 'theme', 'size', 'underline'], template: '<a :href="to"><slot /></a>' },
 	N8nIconButton: {
@@ -534,6 +537,31 @@ describe('AgentChatMessageList', () => {
 		expect(group.contains(wrapper.get('[data-testid="reference"]').element)).toBe(true);
 		expect(bubble.contains(group)).toBe(false);
 		expect(group.compareDocumentPosition(bubble) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+		wrapper.unmount();
+	});
+
+	it('shows the inline tokens of a user message as chips in place', () => {
+		const wrapper = mount(AgentChatMessageList, {
+			props: {
+				messages: [
+					{
+						id: 'u-1',
+						role: 'user',
+						content:
+							'Do x with [@Foo](n8n-resource://workflow/1) and y with [@Bar](n8n-resource://agent/2)',
+					},
+				],
+				messagingState: 'idle',
+			},
+		});
+
+		const tokens = wrapper.findAll('[data-testid="agent-chat-message-token"]');
+		expect(tokens.map((token) => token.text())).toEqual(['Foo', 'Bar']);
+		const bubble = wrapper.get('[data-testid="chat-message-shell"]');
+		// The whole text in order, so a token drawn away from its place fails.
+		expect(bubble.text().replace(/\s+/g, ' ')).toContain('Do x with Foo and y with Bar');
+		expect(bubble.text()).not.toContain('n8n-resource://');
 
 		wrapper.unmount();
 	});
@@ -1508,6 +1536,53 @@ describe('AgentChatMessageList', () => {
 		expect(codes).toEqual(['budget.alert', 'budget.session']);
 	});
 
+	it('renders the review-failed callout when the run had only tool calls', () => {
+		const wrapper = mount(AgentChatMessageList, {
+			props: {
+				messages: [
+					{
+						id: 'assistant-tools',
+						role: 'assistant',
+						content: '',
+						toolCalls: [{ tool: 'search', toolCallId: 'tc-1', state: 'done' }],
+						status: 'success',
+						guardrailNotices: [{ id: 'g1', code: 'guardrail.keywords.g1', reason: 'no_trigger' }],
+					} satisfies ChatMessage,
+				],
+				messagingState: 'idle',
+			},
+		});
+
+		const callouts = wrapper.findAll('[data-testid="agent-chat-guardrail-review-failed"]');
+		expect(callouts).toHaveLength(1);
+		expect(callouts[0].attributes('data-reason')).toBe('no_trigger');
+	});
+
+	it('renders review-failed callouts of a text message, one for each reason', () => {
+		const wrapper = mount(AgentChatMessageList, {
+			props: {
+				messages: [
+					{
+						id: 'assistant-final',
+						role: 'assistant',
+						content: 'done',
+						status: 'success',
+						guardrailNotices: [
+							{ id: 'g1', code: 'guardrail.keywords.g1', reason: 'review_disabled' },
+							{ id: 'g2', code: 'guardrail.keywords.g1', reason: 'workflow_unavailable' },
+						],
+					} satisfies ChatMessage,
+				],
+				messagingState: 'idle',
+			},
+		});
+
+		const reasons = wrapper
+			.findAll('[data-testid="agent-chat-guardrail-review-failed"]')
+			.map((callout) => callout.attributes('data-reason'));
+		expect(reasons).toEqual(['review_disabled', 'workflow_unavailable']);
+	});
+
 	it('forwards the increase-budget event from a folded stop card', async () => {
 		const wrapper = mount(AgentChatMessageList, {
 			props: {
@@ -1905,6 +1980,44 @@ describe('AgentChatMessageList', () => {
 		},
 	);
 
+	it.each(['', 'A few questions.'])('leaves the docked card to the composer: %s', (content) => {
+		const wrapper = mount(AgentChatMessageList, {
+			props: {
+				messages: [
+					{
+						id: 'assistant-docked',
+						role: 'assistant',
+						content,
+						toolCalls: [{ tool: 'ask_host', toolCallId: 'tc-docked', state: 'suspended' }],
+						interactives: [
+							{
+								toolName: INTERACTION_EXTENSION_TOOL_NAME,
+								extensionKey: TEST_EXTENSION_KEY,
+								toolCallId: 'tc-docked',
+								runId: 'run-active',
+								input: { question: 'Continue?' },
+							},
+							{
+								toolName: 'chat_action',
+								toolCallId: 'tc-inline',
+								runId: 'run-active',
+								input: {
+									card: { components: [{ type: 'button', label: 'Approve', value: 'approve' }] },
+								},
+							},
+						],
+						status: 'awaitingUser',
+					} satisfies ChatMessage,
+				],
+				messagingState: 'idle',
+				dockedToolCallId: 'tc-docked',
+			},
+		});
+
+		const cards = wrapper.findAll('[data-testid="interactive-card-stub"]');
+		expect(cards.map((card) => card.attributes('data-tool-call-id'))).toEqual(['tc-inline']);
+	});
+
 	it('does not render external-wait notice for suspended chat_action tool (toolRun path)', () => {
 		// isGroupable: role=assistant, toolCalls.length>0, content is empty → toolRun group
 		const wrapper = mount(AgentChatMessageList, {
@@ -2159,19 +2272,21 @@ describe('AgentChatMessageList', () => {
 				'keeps the default step and renders a host footer after the steps',
 				[testToolFooterExtension],
 				['tc-http', 'tc-note'],
+				1,
 			],
 			[
-				'renders no footer for a call that a host result replaces',
+				'renders a host footer for a call that a host result replaces',
 				[testToolResultExtension, testToolFooterExtension],
 				['tc-http'],
+				2,
 			],
-		])('%s', (_, extensions, steps) => {
+		])('%s', (_, extensions, steps, hostComponents) => {
 			const wrapper = mount(AgentChatMessageList, {
 				props: { messages: [assistantMessage([httpCall, savedNote])], messagingState: 'idle' },
 				global: { provide: { [AGENTS_CHAT_INTERACTION_EXTENSIONS]: computed(() => extensions) } },
 			});
 
-			expect(wrapper.findAll('[data-testid="test-tool-result"]')).toHaveLength(1);
+			expect(wrapper.findAll('[data-testid="test-tool-result"]')).toHaveLength(hostComponents);
 			expect(stepToolCallIds(wrapper)).toEqual(steps);
 			wrapper.unmount();
 		});

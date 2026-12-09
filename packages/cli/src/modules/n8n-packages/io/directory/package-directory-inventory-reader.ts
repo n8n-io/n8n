@@ -19,7 +19,7 @@ import { ZodError } from 'zod';
 
 import { CredentialTypes } from '@/credential-types';
 
-import { dropUnconfirmedCredentialData } from '../../entities/credential/credential-display-controllers';
+import { dropUnshareableCredentialData } from '../../entities/credential/credential-shareable-values';
 import {
 	WorkflowSerializer,
 	type WorkflowPackageContent,
@@ -227,7 +227,7 @@ export class PackageDirectoryInventoryReader {
 		for (const file of files.filter((f) => f.kind === 'credentials')) {
 			if (!isCollectionLocation(file.segments, 'credentials')) throw unsupportedLocation(file);
 			// The Apply preview shows this data in the editor, so it follows the same rule as the import.
-			const { credential } = dropUnconfirmedCredentialData(
+			const { credential } = dropUnshareableCredentialData(
 				await this.readEntity(source, file, serializedCredentialSchema),
 				this.credentialTypes,
 			);

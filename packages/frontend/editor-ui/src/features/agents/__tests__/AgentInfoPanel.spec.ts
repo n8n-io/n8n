@@ -77,7 +77,15 @@ vi.mock('@n8n/design-system', () => ({
 	N8nVisuallyHidden: { template: '<slot />', props: ['asChild'] },
 	N8nMarkdownEditor: {
 		name: 'N8nMarkdownEditor',
-		props: ['modelValue', 'variant', 'showToolbar', 'placeholder', 'readonly', 'maxHeight'],
+		props: [
+			'modelValue',
+			'variant',
+			'showToolbar',
+			'placeholder',
+			'readonly',
+			'maxHeight',
+			'expandedViewMinHeight',
+		],
 		emits: ['update:modelValue'],
 		template:
 			'<div v-bind="$attrs" data-testid="markdown-editor">{{ modelValue }} {{ placeholder }}</div>',
@@ -123,7 +131,7 @@ vi.mock('../composables/useAgentModelCredentials', () => ({
 
 vi.mock('../composables/useModelCatalog', () => ({
 	useModelCatalog: () => ({
-		catalog: modelCatalog,
+		getModelInfo: (provider: string, model: string) => modelCatalog.value[provider]?.models[model],
 		ensureLoaded: ensureLoadedMock,
 		getModelsForPicker: () => ({
 			anthropic: {
@@ -157,7 +165,7 @@ vi.mock('../components/AgentModelSelector.vue', () => ({
 		name: 'AgentModelSelector',
 		template: '<div data-testid="agent-model-selector" />',
 		props: ['selectedModel', 'credentials', 'warnMissingCredentials', 'modelsByProvider'],
-		emits: ['change', 'select-credential', 'configure-credential'],
+		emits: ['change', 'select-credential', 'configure-credential', 'close'],
 	},
 }));
 
@@ -262,6 +270,7 @@ describe('AgentInfoPanel', () => {
 			variant: 'contained',
 			showToolbar: 'floating',
 			maxHeight: undefined,
+			expandedViewMinHeight: 'min(60dvh, calc(var(--height--5xl) * 5))',
 			placeholder: 'agents.builder.agent.instructions.placeholder',
 		});
 		expect(wrapper.find('[data-testid="agent-instructions-document"]').exists()).toBe(true);
@@ -412,6 +421,35 @@ describe('AgentInfoPanel', () => {
 	);
 
 	describe('model credential resolution', () => {
+		it('keeps the saved Ollama pair until a model is picked for the new credential', async () => {
+			const wrapper = mountModelPanel({
+				name: 'Support agent',
+				model: 'ollama/gemma4:latest',
+				credential: 'ollama-1',
+				instructions: 'Help users.',
+			});
+			const selector = wrapper.getComponent({ name: 'AgentModelSelector' });
+
+			selector.vm.$emit('select-credential', 'ollama', 'ollama-2');
+			await wrapper.vm.$nextTick();
+			expect(selector.props('credentials')).toMatchObject({ ollama: 'ollama-2' });
+			expect(wrapper.emitted('update:config')).toBeUndefined();
+
+			selector.vm.$emit('close');
+			await wrapper.vm.$nextTick();
+			expect(selector.props('credentials')).toMatchObject({ ollama: 'ollama-1' });
+			expect(selectCredentialMock).not.toHaveBeenCalled();
+			expect(wrapper.emitted('update:config')).toBeUndefined();
+
+			selector.vm.$emit('select-credential', 'ollama', 'ollama-2');
+			selector.vm.$emit('change', { provider: 'ollama', model: 'qwen3:8b' });
+			selector.vm.$emit('close');
+			expect(wrapper.emitted('update:config')).toEqual([
+				[expect.objectContaining({ model: 'ollama/qwen3:8b', credential: 'ollama-2' }), undefined],
+			]);
+			expect(selectCredentialMock).toHaveBeenCalledExactlyOnceWith('ollama', 'ollama-2');
+		});
+
 		it('persists the verified default after selecting a credential for an empty draft', async () => {
 			const wrapper = mountModelPanel({
 				name: 'Support agent',
@@ -468,6 +506,24 @@ describe('AgentInfoPanel', () => {
 				{ source: 'auto' },
 			]);
 			expect(wrapper.find('[data-testid="agent-default-model-hint"]').exists()).toBe(true);
+		});
+
+		it('seeds the Google default when both Google and Ollama have credentials', async () => {
+			credsHolder.value = { google: 'google-1', ollama: 'ollama-1' };
+			defaultModelHolder.value = {
+				provider: 'google',
+				model: 'gemini-2.5-pro',
+				name: 'Gemini 2.5 Pro',
+			};
+			const wrapper = mountModelPanel({ name: 'Support agent', model: '', instructions: '' });
+			await wrapper.vm.$nextTick();
+			await wrapper.vm.$nextTick();
+
+			expect(getDefaultModelForPickerMock).toHaveBeenCalledWith(credsHolder.value, 'google');
+			expect(wrapper.emitted('update:config')).toContainEqual([
+				expect.objectContaining({ model: 'google/gemini-2.5-pro', credential: 'google-1' }),
+				{ source: 'auto' },
+			]);
 		});
 
 		it('seeds the managed openai fallback on mount when only n8n credits are available', async () => {

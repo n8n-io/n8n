@@ -1,0 +1,56 @@
+operationId: putExecutionLimitScopePolicy
+tags:
+  - ExecutionLimits
+summary: 'Preview: Replace the execution limit policy of a scope'
+description: |-
+  **Preview** — breaking changes may still occur without major version bump.
+
+  Gives the scope a named policy, or removes its policy when `policyId` is `null`. Each new team project then gets the policy of the `newProjects` scope. Projects that exist keep their policy. Only the `newProjects` scope is supported. Another scope returns 400. An unknown policy returns 404. The policy of the project-specific limits of a project returns 400. A `GET` response is not a valid `PUT` body: send `policyId` only.
+
+  Requires the `executionLimit:update` API key scope.
+x-required-scope: executionLimit:update
+parameters:
+  - schema:
+      type: string
+      enum:
+        - newProjects
+    required: true
+    description: The scope of the policy. `newProjects` holds the policy of new team projects.
+    name: scope
+    in: path
+requestBody:
+  required: true
+  content:
+    application/json:
+      schema:
+        type: object
+        properties:
+          policyId:
+            type: string
+            nullable: true
+            format: uuid
+            description: The ID of a named policy, or null to remove the policy of the scope.
+        required:
+          - policyId
+        additionalProperties: false
+responses:
+  '200':
+    description: Operation successful.
+    content:
+      application/json:
+        schema:
+          $ref: ../../../../shared/spec/schemas/executionLimitScopePolicyDto.generated.yml
+  '400':
+    $ref: ../../../../shared/spec/responses/badRequest.yml
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '404':
+    $ref: ../../../../shared/spec/responses/notFound.yml
+  '415':
+    $ref: ../../../../shared/spec/responses/unsupportedMediaType.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml
+  '503':
+    $ref: ../../../../shared/spec/responses/serviceUnavailable.yml

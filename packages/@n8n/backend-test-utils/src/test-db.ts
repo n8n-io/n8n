@@ -216,11 +216,14 @@ type EntityName =
 	| 'InstanceMonitoringReport'
 	| 'DataTable'
 	| 'DataTableColumn'
+	| 'App'
 	| 'ChatHubSession'
 	| 'ChatHubMessage'
 	| 'ChatHubAgent'
 	| 'ChatHubTool'
 	| 'OAuthClient'
+	| 'OAuthClientCredential'
+	| 'ServiceAccountClientCredential'
 	| 'AuthorizationCode'
 	| 'AccessToken'
 	| 'RefreshToken'
@@ -240,7 +243,12 @@ type EntityName =
 	| 'AgentExecutionStatisticsDelta'
 	| 'ExecutionLedgerEntity'
 	| 'ExecutionLedgerParkedEntity'
-	| 'ExecutionLimitAudit';
+	| 'ExecutionLimitAudit'
+	| 'McpServer'
+	| 'McpServerTool'
+	| 'McpServerConnection'
+	| 'McpServerBlock'
+	| 'McpServerReservedSlug';
 
 /**
  * Truncate specific DB tables in a test DB.

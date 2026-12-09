@@ -24,7 +24,7 @@ type SelectOptionBase<TValue extends SelectValue = SelectValue> = {
 	type?: 'item';
 	value: TValue;
 	label: string;
-	icon?: IconName;
+	icon?: IconOrEmoji;
 	disabled?: boolean;
 	textValue?: string; // typeahead text; defaults to label (use for slot-rendered labels)
 	onSelect?: (event: Event) => void; // preventDefault() keeps the value from updating
@@ -52,8 +52,11 @@ type SelectModelValue<M extends boolean = false> = M extends true
 	? SelectValue[]
 	: SelectValue;
 
-type SelectItemUi = { class: string; strokeWidth?: number };
+type SelectItemUi = { class: string; strokeWidth?: number; size?: IconSize };
+type SelectItemTrailingUi = { class: string; strokeWidth?: number };
 ```
+
+`SelectItemUi.size` is an `IconSize` (`xsmall`, `small`, `medium`, `large`, `xlarge`, or `xxlarge`). The select sets it from the field `size` on leading glyphs. `mini` and `small` use `small`. `medium`, `large`, and `xlarge` use the same name. `SelectItemTrailingUi` omits `size`.
 
 Item `icon` is rendered in the menu automatically. In single select, the same leading content (`#item-leading` when provided, otherwise the item `icon`) is shown on the trigger for the selected value — including when `#item-leading` is used without `icon`.
 
@@ -84,12 +87,21 @@ Primitives, object values, and `valueKey` / `labelKey` mapping are intentionally
 - `name?: string` The name of the native select field used in form submission.
 - `autocomplete?: string` Native HTML `autocomplete` attribute.
 - `dir?: 'ltr' | 'rtl'` Reading direction. When omitted, inherits from `ConfigProvider` or defaults to LTR.
-- `icon?: IconName` Fallback leading icon on the trigger when nothing is selected, or the selected item has no leading visual. In single select, a selected item's `#item-leading` (or its `icon`) is shown on the trigger instead.
+- `icon?: IconOrEmoji` Fallback leading visual on the trigger when nothing is selected, or the selected item has no leading visual. An object is an icon or an emoji. In single select, a selected item's `#item-leading` (or its `icon`) is shown on the trigger instead.
 - `clearable?: boolean` When `true`, shows a clear button when a value is selected. Hidden when `disabled` or the value is empty. Default: `false`. The button's accessible name is `t('nds.select.clear')` (`Clear selection`).
 - `sideOffset?: number` Distance in pixels from the trigger. Default: `4`. The dropdown always opens below the trigger (`side` is not exposed).
 - `align?: 'start' | 'center' | 'end'` Alignment of the dropdown against the trigger. Default: `start`. Use `end` to line the menu up with the trigger's end edge (the right edge in LTR).
 - `contentClass?: string` Additional CSS class(es) applied to the dropdown content container (portaled).
+- `menuWidth?: 'trigger' | 'content'` How the menu width is chosen. `trigger` matches the trigger width. `content` sizes the menu to its labels and keeps it at least `--spacing--4xl` wide. Default: `trigger`. The content width tokens override either value.
+- `itemOverflow?: 'wrap' | 'truncate'` How a menu item label fits when it is wider than the menu. `truncate` keeps the label on one line and ends it with an ellipsis. `wrap` breaks the label onto more than one line. Default: `truncate`. The trigger label always stays on one line. `N8nSelect2Item` accepts the same prop when the `item` slot replaces the default row.
 
+**Content tokens**
+
+Set a token on the dropdown content, or on an ancestor of the portaled menu, to override `menuWidth`. When a token is unset, the menu uses `menuWidth`.
+
+- `--n8n-select--content-width` Width of the menu. | `trigger`: the trigger width. `content`: `max-content`
+- `--n8n-select--content-min-width` Minimum width of the menu. | `trigger`: the trigger width. `content`: `--spacing--4xl`
+- `--n8n-select--content-max-width` Maximum width of the menu. | `trigger`: the trigger width. `content`: `none`
 
 **UI Props**
 
@@ -105,11 +117,11 @@ Primitives, object values, and `valueKey` / `labelKey` mapping are intentionally
 **Slots**
 
 - `default?`: `{ modelValue?: SelectModelValue; open: boolean }` — trigger display. Default is the selected label(s), comma-separated in multiple mode. Unmatched values render as the raw string/number. In `multiple` mode, per-value leading visuals belong here (not `#item-leading`).
-- `item?`: `{ item: SelectOptionBase }` — replace the whole menu row (use `N8nSelect2Item` to keep selection behaviour; `v-bind` the item). `N8nSelect2Item` also accepts `class` and `strokeWidth` (passed through to `#item-leading` / `#item-trailing` `ui`) and the same `item-*` slots.
+- `item?`: `{ item: SelectOptionBase }` — replace the whole menu row (use `N8nSelect2Item` to keep selection behaviour; `v-bind` the item). `N8nSelect2Item` also accepts `class`, `strokeWidth`, and `iconSize`, and the same `item-*` slots. `class` and `strokeWidth` are passed through to `#item-leading` and `#item-trailing` `ui`. `iconSize` is passed through to `#item-leading` `ui.size`. The default row sets `iconSize` from the field size.
 - `label?`: `{ item: SelectGroupItem }` — section heading for `type: 'group'` entries that have a `label`
-- `item-leading?`: `{ item: SelectOptionBase; ui: SelectItemUi }` — bind `ui` onto custom leading content (`{ class, strokeWidth? }`). In single select, the same slot is reused on the trigger for the selected value, even when the item has no `icon`. Not used on the trigger in `multiple` mode.
+- `item-leading?`: `{ item: SelectOptionBase; ui: SelectItemUi }` — bind `ui` onto custom leading content (`{ class, strokeWidth?, size? }`). `size` is the glyph size for the field. In single select, the same slot is reused on the trigger for the selected value, even when the item has no `icon`. Not used on the trigger in `multiple` mode.
 - `item-label?`: `{ item: SelectOptionBase }` — replace the menu row label (does not change the trigger unless you also use `#default`)
-- `item-trailing?`: `{ item: SelectOptionBase; ui: SelectItemUi }` — bind `ui` onto custom trailing content
+- `item-trailing?`: `{ item: SelectOptionBase; ui: SelectItemTrailingUi }` — bind `ui` onto custom trailing content (`{ class, strokeWidth? }`). This slot does not receive `size`.
 - `header?: ()` — rendered above the list
 - `footer?: ()`
 - `empty?: ()` — shown when there are no selectable items. Defaults to `t('nds.select.noResults')` (`No results found`)
@@ -154,18 +166,18 @@ const items = ref([
 	{
 		value: 'system',
 		label: 'System Default',
-		icon: 'settings',
+		icon: { type: 'icon' as const, value: 'settings' },
 		disabled: true,
 	},
 	{
 		value: 'light',
 		label: 'Light',
-		icon: 'wrench',
+		icon: { type: 'icon' as const, value: 'wrench' },
 	},
 	{
 		value: 'dark',
 		label: 'Dark',
-		icon: 'filled-square',
+		icon: { type: 'icon' as const, value: 'filled-square' },
 	},
 ])
 const value = ref('light')
@@ -174,13 +186,13 @@ const value = ref('light')
 <template>
   <N8nSelect2 v-model="value" :items="items">
 	<template #item-leading="{ item, ui }">
-		<N8nIcon :icon="item.icon" color="primary" v-bind="ui" />
+		<N8nIcon v-if="item.icon?.type === 'icon'" :icon="item.icon.value" color="primary" v-bind="ui" />
 	</template>
 	<template #item-label="{ item }">
 		Custom label: {{ item.label }}
 	</template>
 	<template #item-trailing="{ item, ui }">
-		<N8nIcon :icon="item.icon" color="secondary" v-bind="ui" />
+		<N8nIcon v-if="item.icon?.type === 'icon'" :icon="item.icon.value" color="secondary" v-bind="ui" />
 	</template>
   </N8nSelect2>
 </template>
@@ -199,8 +211,8 @@ interface ModeOption extends SelectOptionBase<'build' | 'plan'> {
 }
 
 const items: ModeOption[] = [
-	{ value: 'build', label: 'Build', description: 'Generate a workflow from a prompt', icon: 'box' },
-	{ value: 'plan', label: 'Plan', description: 'Draft steps before building', icon: 'scroll-text' },
+	{ value: 'build', label: 'Build', description: 'Generate a workflow from a prompt', icon: { type: 'icon', value: 'box' } },
+	{ value: 'plan', label: 'Plan', description: 'Draft steps before building', icon: { type: 'icon', value: 'scroll-text' } },
 ]
 const value = ref<'build' | 'plan'>('build')
 const current = computed(() => items.find((item) => item.value === value.value) ?? items[0])
@@ -327,7 +339,7 @@ const items = computed(() => [
   {
     label: 'Add custom role',
     value: '__add_custom_role__',
-    icon: 'plus' as const,
+    icon: { type: 'icon' as const, value: 'plus' },
     onSelect: (event: Event) => {
       event.preventDefault()
       open.value = false

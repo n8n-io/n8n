@@ -33,6 +33,7 @@ import {
 	CORE_NODES_CATEGORY,
 	DATA_EDITING_DOCS_URL,
 	DATA_PINNING_DOCS_URL,
+	EnterpriseEditionFeature,
 	LOCAL_STORAGE_PIN_DATA_DISCOVERY_CANVAS_FLAG,
 	LOCAL_STORAGE_PIN_DATA_DISCOVERY_NDV_FLAG,
 	MAX_DISPLAY_DATA_SIZE,
@@ -40,6 +41,7 @@ import {
 	NODE_TYPES_EXCLUDED_FROM_OUTPUT_NAME_APPEND,
 	RUN_DATA_DEFAULT_PAGE_SIZE,
 } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { DUMMY_PIN_DATA } from '@/app/constants/samples';
 
 import BinaryDataDisplay from './BinaryDataDisplay.vue';
@@ -63,6 +65,9 @@ import { injectNDVStore } from '@/features/ndv/shared/ndv.store';
 import { useAiSimulatedDataGuard } from '@/app/composables/useAiSimulatedDataGuard';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
+import { useSettingsStore } from '@n8n/stores/settings.store';
+import { getResourcePermissions } from '@n8n/permissions';
+import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { useCollaborationStore } from '@/features/collaboration/collaboration/collaboration.store';
 import { injectWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionState.store';
@@ -94,13 +99,12 @@ import {
 	N8nIconButton,
 	N8nInfoTip,
 	N8nLink,
-	N8nOption,
-	N8nSelect,
 	N8nSpinner,
 	N8nTabs,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import { resolveContributedComponent } from '@/app/utils/resolveContributedComponent';
 import { isBuiltInDisplayMode, PANE_DEFAULT_DISPLAY_MODE } from '@/features/ndv/shared/ndv.utils';
@@ -145,6 +149,7 @@ type Props = {
 	disableDisplayModeSelection?: boolean;
 	disableEdit?: boolean;
 	disablePin?: boolean;
+	disableUnpin?: boolean;
 	compact?: boolean;
 	showActionsOnHover?: boolean;
 	tableHeaderBgColor?: 'base' | 'light';
@@ -171,6 +176,7 @@ const props = withDefaults(defineProps<Props>(), {
 	disableDisplayModeSelection: false,
 	disableEdit: false,
 	disablePin: false,
+	disableUnpin: false,
 	disableHoverHighlight: false,
 	disableSettingsHint: false,
 	compact: false,
@@ -246,6 +252,8 @@ const workflowDocumentStore = injectWorkflowDocumentStore();
 const sourceControlStore = useSourceControlStore();
 const collaborationStore = useCollaborationStore();
 const rootStore = useRootStore();
+const settingsStore = useSettingsStore();
+const workflowsListStore = useWorkflowsListStore();
 const schemaPreviewStore = useSchemaPreviewStore();
 
 const toast = useToast();
@@ -269,7 +277,14 @@ const { isSubNodeType } = useNodeType({
 	node,
 });
 
-const isArchivedWorkflow = computed(() => workflowDocumentStore?.value?.isArchived ?? false);
+const isArchivedWorkflow = computed(() => {
+	if (route.name === VIEWS.EXECUTION_PREVIEW) {
+		// The preview document reflects the workflow at execution time.
+		return workflowsListStore.getWorkflowById(workflowId.value)?.isArchived ?? false;
+	}
+
+	return workflowDocumentStore?.value?.isArchived ?? false;
+});
 const isReadOnlyRoute = computed(() => route.meta.readOnlyCanvas === true);
 const isWaitNodeWaiting = computed(() => {
 	return (
@@ -733,6 +748,34 @@ const showPinButton = computed(
 const pinButtonDisabled = computed(
 	() => hasNoData.value || hasBinaryData.value || isReadOnly.value,
 );
+
+const pinButtonDisabledTooltip = computed(() => {
+	if (route.name !== VIEWS.EXECUTION_PREVIEW) {
+		return i18n.baseText('ndv.pinData.disabled.readOnly');
+	}
+
+	const workflow = workflowsListStore.getWorkflowById(workflowId.value);
+	const redactionInfo = currentExecution.value?.data?.redactionInfo;
+	const hasDebugInEditor =
+		settingsStore.isEnterpriseFeatureEnabled[EnterpriseEditionFeature.DebugInEditor];
+	const canEditWorkflow =
+		!isArchivedWorkflow.value && getResourcePermissions(workflow?.scopes).workflow.update;
+	const canUseExecutionData = !redactionInfo?.isRedacted || redactionInfo.canReveal;
+
+	if (!currentExecution.value || !hasDebugInEditor || !canEditWorkflow || !canUseExecutionData) {
+		return i18n.baseText('ndv.pinData.disabled.execution');
+	}
+
+	return i18n.baseText('ndv.pinData.disabled.executionWithEditorAction', {
+		interpolate: {
+			action: i18n.baseText(
+				currentExecution.value?.status === 'success'
+					? 'executionsList.debug.button.copyToEditor'
+					: 'executionsList.debug.button.debugInEditor',
+			),
+		},
+	});
+});
 
 const activeTaskMetadata = computed((): ITaskMetadata | null => {
 	if (!node.value) return null;
@@ -1567,7 +1610,7 @@ defineExpose({ enterEditMode });
 			data-test-id="ndv-pinned-data-callout"
 		>
 			{{ i18n.baseText('runData.pindata.thisDataIsPinned') }}
-			<span v-if="!isReadOnlyRoute && !isArchivedWorkflow && !readOnlyEnv" class="ml-4xs">
+			<span v-if="!disableUnpin && !isReadOnly" class="ml-4xs">
 				<N8nLink
 					theme="secondary"
 					size="small"
@@ -1649,6 +1692,8 @@ defineExpose({ enterEditMode });
 				<N8nIconButton
 					variant="outline"
 					size="small"
+					icon-size="small"
+					icon-only
 					v-if="
 						!props.disableEdit &&
 						canPinData &&
@@ -1668,6 +1713,7 @@ defineExpose({ enterEditMode });
 				<RunDataPinButton
 					v-if="showPinButton"
 					:disabled="pinButtonDisabled"
+					:disabled-tooltip="pinButtonDisabledTooltip"
 					:tooltip-contents-visibility="{
 						binaryDataTooltipContent: !!binaryData?.length,
 						pinDataDiscoveryTooltipContent:
@@ -1868,7 +1914,7 @@ defineExpose({ enterEditMode });
 					{{ i18n.baseText('runData.trimmedData.corrupted') }}
 				</N8nText>
 				<N8nButton
-					v-if="pinnedData.hasData.value"
+					v-if="pinnedData.hasData.value && !disableUnpin && !isReadOnly"
 					class="mt-s"
 					size="small"
 					data-test-id="ndv-trimmed-corrupted-unpin"

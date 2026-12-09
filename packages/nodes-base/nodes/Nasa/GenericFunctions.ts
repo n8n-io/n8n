@@ -10,6 +10,18 @@ import type {
 } from 'n8n-workflow';
 import { NodeApiError, requestUrl } from 'n8n-workflow';
 
+const DONKI_PATH_PREFIX = '/DONKI/';
+
+// DONKI moved from api.nasa.gov to the CCMC API. The path names stay the same.
+function getRequestUrl(endpoint: RequestPath) {
+	if (endpoint.value.startsWith(DONKI_PATH_PREFIX)) {
+		const name = endpoint.value.slice(DONKI_PATH_PREFIX.length);
+		return requestUrl`https://ccmc.gsfc.nasa.gov/DONKI-API/get/${name}`;
+	}
+
+	return requestUrl`https://api.nasa.gov${endpoint}`;
+}
+
 export async function nasaApiRequest(
 	this: IHookFunctions | IExecuteFunctions,
 	method: IHttpRequestMethods,
@@ -25,7 +37,7 @@ export async function nasaApiRequest(
 	const options: WithRequestTarget<IRequestOptions, 'uri'> = {
 		method,
 		qs,
-		uri: requestUrl`https://api.nasa.gov${endpoint}`,
+		uri: getRequestUrl(endpoint),
 		json: true,
 	};
 

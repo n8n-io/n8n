@@ -7,6 +7,7 @@ import { userHasScopes } from '@/permissions.ee/check-access';
 
 import type { ApplyPreviewService } from '../apply-preview.service';
 import type { LocalPackageEntities } from '../local-package-entities.service';
+import type { PromoteDependencyCheckService } from '../promote-dependency-check.service';
 import type { PromotionCredentialSelectionService } from '../promotion-credential-selection.service';
 import { PromotePreviewService } from '../promote-preview.service';
 import { PromotionChangeService } from '../promotion-change.service';
@@ -51,6 +52,7 @@ describe('PromotionChangeService.getPreview review gate', () => {
 			mock<SharedWorkflowRepository>(),
 			reviewGate,
 			mock<PromotionCredentialSelectionService>(),
+			mock<PromoteDependencyCheckService>(),
 		),
 		mock<LocalPackageEntities>(),
 		environmentResolver,
@@ -68,7 +70,11 @@ describe('PromotionChangeService.getPreview review gate', () => {
 	});
 
 	it('returns an empty preview with the blocker and skips the git work', async () => {
-		reviewGate.findPromoteBlocker.mockResolvedValue({ code: 'reviewOpen', reviewId: 'review-1' });
+		reviewGate.findPromoteBlocker.mockResolvedValue({
+			code: 'reviewOpen',
+			reviewId: 'review-1',
+			viewerCanRead: true,
+		});
 
 		const preview = await service.getPreview(user, 'project-1', 'promote');
 
@@ -78,10 +84,10 @@ describe('PromotionChangeService.getPreview review gate', () => {
 			environment: { name: 'Staging', providerType: 'gitlab', createBranchOnPromotion: true },
 			resources: [],
 			dependencies: [],
-			blocker: { code: 'reviewOpen', reviewId: 'review-1' },
+			blocker: { code: 'reviewOpen', reviewId: 'review-1', viewerCanRead: true },
 			revision: expect.any(String),
 		});
-		expect(reviewGate.findPromoteBlocker).toHaveBeenCalledWith('project-1', 'env-1');
+		expect(reviewGate.findPromoteBlocker).toHaveBeenCalledWith(user, 'project-1', 'env-1');
 		expect(promotionsService.readBranchPackage).not.toHaveBeenCalled();
 	});
 
