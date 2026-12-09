@@ -60,6 +60,7 @@ import {
 	ReplaceNodeParametersCommand,
 	UpdateNodeGroupCommand,
 } from '@/app/models/history';
+import type { NodeVersionConnection, RevertChangeNodeVersionPayload } from '@/app/models/history';
 import * as workflowsApi from '@/app/api/workflows';
 import { useCanvasStore } from '@/app/stores/canvas.store';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
@@ -521,6 +522,113 @@ export function useCanvasOperations() {
 		newParameters: INodeParameters,
 	) {
 		replaceNodeParameters(nodeId, newParameters, currentParameters);
+	}
+
+	/** Every connection of the node, by node id. */
+	function getNodeConnectionsById(nodeName: string): NodeVersionConnection[] {
+		const idOf = (name: string) => workflowDocumentStore.value.getNodeByName(name)?.id;
+		const nodeId = idOf(nodeName);
+		if (!nodeId) return [];
+		const result: NodeVersionConnection[] = [];
+		const add = (source: IConnection, target: IConnection) => {
+			const sourceId = idOf(source.node);
+			const targetId = idOf(target.node);
+			if (!sourceId || !targetId) return;
+			result.push([
+				{ nodeId: sourceId, type: source.type, index: source.index },
+				{ nodeId: targetId, type: target.type, index: target.index },
+			]);
+		};
+		const outgoing = workflowDocumentStore.value.outgoingConnectionsByNodeName(nodeName);
+		for (const [type, outputs] of Object.entries(outgoing) as Array<
+			[NodeConnectionType, NodeInputConnections]
+		>) {
+			outputs.forEach((targets, index) =>
+				targets?.forEach((target) => add({ node: nodeName, type, index }, target)),
+			);
+		}
+		const incoming = workflowDocumentStore.value.incomingConnectionsByNodeName(nodeName);
+		for (const [type, inputs] of Object.entries(incoming) as Array<
+			[NodeConnectionType, NodeInputConnections]
+		>) {
+			inputs.forEach((sources, index) =>
+				sources?.forEach((source) => {
+					// A connection to itself is already in the outgoing list.
+					if (source.node !== nodeName) add(source, { node: nodeName, type, index });
+				}),
+			);
+		}
+		return result;
+	}
+
+	function toNamedConnection([source, target]: NodeVersionConnection):
+		| [IConnection, IConnection]
+		| undefined {
+		const sourceNode = workflowDocumentStore.value.getNodeById(source.nodeId);
+		const targetNode = workflowDocumentStore.value.getNodeById(target.nodeId);
+		if (!sourceNode || !targetNode) return undefined;
+		return [
+			{ node: sourceNode.name, type: source.type, index: source.index },
+			{ node: targetNode.name, type: target.type, index: target.index },
+		];
+	}
+
+	// Must stay synchronous: the command reads what `onBeforeRevert` captured right after `emit`. The caller enforces read-only.
+	function revertChangeNodeVersion({
+		nodeId,
+		restoreTo,
+		fromVersion,
+		connections,
+		onBeforeRevert,
+		onStale,
+	}: RevertChangeNodeVersionPayload) {
+		const liveNode = workflowDocumentStore.value.getNodeById(nodeId);
+		// Only revert a node that is on the version the command expects to leave.
+		if (!liveNode || liveNode.typeVersion !== fromVersion) {
+			onStale();
+			return;
+		}
+
+		const { name } = liveNode;
+		const liveConnections = getNodeConnectionsById(name);
+		onBeforeRevert(liveNode, liveConnections);
+
+		// Edits after the update can move connections without a history entry, so the two lists are compared.
+		// A connection in both lists stays in place: on the legacy execution order, list order decides which branch runs first.
+		const keyOf = (connection: NodeVersionConnection) => JSON.stringify(connection);
+		const liveKeys = new Set(liveConnections.map(keyOf));
+		const storedKeys = new Set(connections.map(keyOf));
+		liveConnections
+			.filter((connection) => !storedKeys.has(keyOf(connection)))
+			.map(toNamedConnection)
+			.forEach((connection) => {
+				if (connection) revertCreateConnection(connection);
+			});
+		const hasCredentials =
+			restoreTo.credentials !== undefined || liveNode.credentials !== undefined;
+		// The node write comes before the restore: a connection is checked against the ports of the node's version.
+		workflowDocumentStore.value.setNodeTypeVersion(
+			name,
+			restoreTo.typeVersion,
+			deepCopy(restoreTo.parameters),
+		);
+		if (hasCredentials) {
+			workflowDocumentStore.value.updateNodeProperties({
+				name,
+				properties: { credentials: deepCopy(restoreTo.credentials) },
+			});
+		}
+		// A connection to a node that is gone stays removed.
+		connections
+			.filter((connection) => !liveKeys.has(keyOf(connection)))
+			.map(toNamedConnection)
+			.forEach((connection) => {
+				if (connection) revertDeleteConnection(connection);
+			});
+
+		nodeHelpers.updateNodeParameterIssuesByName(name);
+		nodeHelpers.updateNodeCredentialIssuesByName(name);
+		nodeHelpers.updateNodeInputIssuesByName(name);
 	}
 
 	/**
@@ -4276,6 +4384,8 @@ export function useCanvasOperations() {
 		revertRenameNode,
 		replaceNodeParameters,
 		revertReplaceNodeParameters,
+		revertChangeNodeVersion,
+		getNodeConnectionsById,
 		deleteNode,
 		deleteNodes,
 		copyNodes,

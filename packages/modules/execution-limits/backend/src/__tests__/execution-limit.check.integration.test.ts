@@ -20,6 +20,8 @@ import { toUtcDay } from '../execution-usage-period';
 import { ExecutionUsageService } from '../execution-usage.service';
 import { assignPolicyToProject, insertPolicy } from './policy-rows';
 
+const ADMIN_USER_ID = '0b0f6f3e-6a53-4f0c-9d3b-2f2a8f1c5e21';
+
 describe('ExecutionLimitPolicyCheck with a database', () => {
 	let isLicensedSpy: ReturnType<typeof vi.spyOn>;
 
@@ -83,7 +85,7 @@ describe('ExecutionLimitPolicyCheck with a database', () => {
 		const project = await createTeamProject();
 		await Container.get(ExecutionLimitsService).updateSettings(
 			{ periodUnit: 'month', instanceMaxExecutions: 5 },
-			null,
+			{ userId: ADMIN_USER_ID, publicApi: false },
 		);
 		const usageRows = Container.get(DataSource).getRepository(ExecutionLimitInstanceUsage);
 		await usageRows.insert(usageRow(5));
@@ -133,7 +135,7 @@ describe('ExecutionLimitPolicyCheck with a database', () => {
 		await Container.get(ExecutionLimitAssignmentService).setProjectSpecificLimits(
 			project.id,
 			{ periodUnit: 'month', maxExecutions: 5 },
-			null,
+			{ userId: ADMIN_USER_ID, publicApi: false },
 		);
 		const [own] = await Container.get(ExecutionLimitAssignmentRepository).findAssignmentsOfProjects(
 			[project.id],

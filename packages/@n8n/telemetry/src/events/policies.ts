@@ -1,3 +1,4 @@
+import { projectTypeSchema } from '@n8n/api-types';
 import { z } from 'zod/v4';
 
 import { defineTelemetryEvents } from '../define';
@@ -62,6 +63,12 @@ export const POLICIES_TELEMETRY = defineTelemetryEvents({
 				.optional()
 				.describe('The node that asked to decrypt the credential'),
 			project_id: z.string().nullable(),
+			project_type: z
+				.enum(projectTypeSchema.options)
+				.optional()
+				.describe(
+					'The type of the project that owns the run. Only at executionAdmission, and absent when the run does not know it',
+				),
 		}),
 	},
 	USER_JUMPED_TO_POLICY_VIOLATION: {

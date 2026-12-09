@@ -134,7 +134,9 @@ test.describe(
 				await n8n.page.mouse.up();
 
 				const after = await getBox(n8n, 'Manual');
-				expect(after.x).not.toBeCloseTo(before.x, 0);
+				// A drag to the right in the minimap moves the view to the right, so the nodes move left.
+				// The view moves by more than the drag, because the minimap is smaller than the canvas.
+				expect(before.x - after.x).toBeGreaterThan(MINIMAP_DRAG_DISTANCE);
 			});
 
 			test('should render the background pattern', async ({ n8n }) => {

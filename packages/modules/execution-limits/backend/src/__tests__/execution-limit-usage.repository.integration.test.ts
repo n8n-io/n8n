@@ -15,6 +15,8 @@ import { ExecutionUsageService } from '../execution-usage.service';
 import { ledgerRow } from './ledger-rows';
 import { assignPolicyToProject, insertPolicy } from './policy-rows';
 
+const ADMIN_USER_ID = '0b0f6f3e-6a53-4f0c-9d3b-2f2a8f1c5e21';
+
 const FIRST_DAY = '2026-11-16';
 const LAST_DAY = '2026-11-22';
 const UPDATED_AT = new Date('2026-11-20T10:00:00.000Z');
@@ -337,7 +339,13 @@ describe('ExecutionLimitUsageRepository reads', () => {
 		it('gives the same count from memory and from the database', async () => {
 			const limits = Container.get(ExecutionLimitsService);
 			const projectId = await limitProject();
-			await limits.updateSettings({ periodUnit: 'week', instanceMaxExecutions: 1000 }, null);
+			await limits.updateSettings(
+				{ periodUnit: 'week', instanceMaxExecutions: 1000 },
+				{
+					userId: ADMIN_USER_ID,
+					publicApi: false,
+				},
+			);
 			const cache = Container.get(ExecutionUsageCache);
 			const service = Container.get(ExecutionUsageService);
 
