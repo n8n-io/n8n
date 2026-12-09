@@ -18,7 +18,11 @@ import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useCredentialOAuth } from '@/features/credentials/composables/useCredentialOAuth';
 import type { ICredentialsResponse } from '@/features/credentials/credentials.types';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
-import { INSTANCE_AI_VIEW } from '@/features/ai/instanceAi/constants';
+import {
+	ensurePersonalProjectId,
+	provisionLaunchedThread,
+} from '@/features/ai/instanceAi/composables/useInstanceAiHandoff';
+import { INSTANCE_AI_THREAD_VIEW, INSTANCE_AI_VIEW } from '@/features/ai/instanceAi/constants';
 import type { ForceFirstWorkflowStep } from '../constants';
 import {
 	DESTINATION_OPTIONS,
@@ -45,6 +49,7 @@ import FirstWorkflowCanvas from './FirstWorkflowCanvas.vue';
 import FirstWorkflowChannelCard from './FirstWorkflowChannelCard.vue';
 import FirstWorkflowConnectCard from './FirstWorkflowConnectCard.vue';
 import FirstWorkflowMessage from './FirstWorkflowMessage.vue';
+import FirstWorkflowPublished from './FirstWorkflowPublished.vue';
 import FirstWorkflowSlackKindCard from './FirstWorkflowSlackKindCard.vue';
 import FirstWorkflowQuestionCard from './FirstWorkflowQuestionCard.vue';
 import FirstWorkflowTopBar from './FirstWorkflowTopBar.vue';
@@ -683,13 +688,43 @@ async function onPublished() {
 	if (!workflowId.value || stage.value === 'live') return;
 
 	stage.value = 'live';
-	say('assistant', i18n.baseText('experiments.forceFirstWorkflow.chat.published'));
 	await forceFirstWorkflowStore.complete(workflowId.value);
+}
+
+/** Opens the Assistant on a new thread that already asks it to add Slack to this workflow. */
+async function addSlackToDigest() {
+	const id = workflowId.value;
+	const projectId = id ? await ensurePersonalProjectId() : null;
+	const threadId =
+		id && projectId
+			? await provisionLaunchedThread(
+					projectId,
+					{
+						message: i18n.baseText('experiments.forceFirstWorkflow.published.slack.prompt', {
+							interpolate: { name: workflowName },
+						}),
+						attachments: [{ type: 'workflow', id, name: workflowName }],
+						authorship: { kind: 'prefill', prefillType: 'cloud_onboarding_build' },
+					},
+					{ source: 'assistant_page', origin: 'internal', sourceContext: { workflowId: id } },
+				)
+			: null;
+
+	await router.replace(
+		threadId ? { name: INSTANCE_AI_THREAD_VIEW, params: { threadId } } : { name: INSTANCE_AI_VIEW },
+	);
 }
 </script>
 
 <template>
-	<div :class="$style.view" data-test-id="first-workflow-view">
+	<FirstWorkflowPublished
+		v-if="stage === 'live'"
+		:workflow-name="workflowName"
+		:schedule="nodeNames.trigger"
+		@add-slack="addSlackToDigest"
+		@start-new="leave"
+	/>
+	<div v-else :class="$style.view" data-test-id="first-workflow-view">
 		<FirstWorkflowTopBar
 			:workflow-name="workflowName"
 			:step-index="stepIndex"
@@ -765,14 +800,6 @@ async function onPublished() {
 							data-test-id="first-workflow-test-button"
 							data-attr="first-workflow-test-button"
 							@click="runTest"
-						/>
-						<N8nButton
-							v-else
-							:label="i18n.baseText('experiments.forceFirstWorkflow.success.cta')"
-							:class="$style.action"
-							data-test-id="first-workflow-continue"
-							data-attr="first-workflow-continue"
-							@click="leave"
 						/>
 						<N8nButton
 							v-if="isBackAvailable"
