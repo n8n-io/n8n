@@ -1,5 +1,6 @@
 import type * as AiImport from 'ai';
 import type { LanguageModel } from 'ai';
+import { MockLanguageModelV3 } from 'ai/test';
 
 import type { BuiltTelemetry } from '../../types';
 import {
@@ -232,12 +233,12 @@ Build a daily Berlin rain alert workflow
 		});
 	});
 
-	it('passes low effort providerOptions for Anthropic adaptive LanguageModels', async () => {
+	it('passes low effort providerOptions for Claude 5+ LanguageModels', async () => {
 		mockGenerateText.mockResolvedValue({ text: '{"title":"Berlin rain alert","emoji":"rain"}' });
-		const anthropicModel = {
+		const anthropicModel = new MockLanguageModelV3({
 			provider: 'anthropic.messages',
 			modelId: 'claude-haiku-5-5',
-		} as unknown as LanguageModel;
+		});
 
 		await generateTitleFromMessage(anthropicModel, 'Build a daily Berlin rain alert workflow');
 		await generateTitleAndEmojiFromMessage(

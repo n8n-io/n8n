@@ -138,7 +138,7 @@ describe('episodic memory defaults', () => {
 		expect(counter.incrementToolCallCount).not.toHaveBeenCalled();
 	});
 
-	it('passes low effort providerOptions for Anthropic adaptive models', async () => {
+	it('passes low effort providerOptions for Claude 5+ models', async () => {
 		const consolidation = {
 			facts: [
 				{

@@ -207,10 +207,11 @@ export function createObservationLogObserveFn(
 	model: ModelConfig,
 	options: CreateObservationLogObserveFnOptions = {},
 ): ObservationLogObserveFn {
-	const providerOptions = resolveBackgroundCallProviderOptions(model);
 	return async (input) => {
+		const languageModel = createModel(model, input.modelFetch, input.telemetry);
+		const providerOptions = resolveBackgroundCallProviderOptions(languageModel);
 		const { text, usage, finalStep } = await loadAi().generateText({
-			model: createModel(model, input.modelFetch, input.telemetry),
+			model: languageModel,
 			instructions: options.observerPrompt ?? DEFAULT_OBSERVATION_LOG_OBSERVER_PROMPT,
 			prompt: buildObservationLogObserverPrompt(input),
 			maxRetries: options.maxRetries ?? DEFAULT_OBSERVATION_LOG_OBSERVER_MAX_RETRIES,
@@ -374,7 +375,6 @@ export function createObservationLogReflectFn(
 	model: ModelConfig,
 	options: CreateObservationLogReflectFnOptions = {},
 ): ObservationLogReflectFn {
-	const providerOptions = resolveBackgroundCallProviderOptions(model);
 	return async (input) => {
 		const entries = input.activeObservationLog
 			.filter((entry) => entry.status === 'active')
@@ -388,8 +388,10 @@ export function createObservationLogReflectFn(
 				parentId: entry.parentId ? (referenceById.get(entry.parentId) ?? null) : null,
 			})),
 		);
+		const languageModel = createModel(model, input.modelFetch, input.telemetry);
+		const providerOptions = resolveBackgroundCallProviderOptions(languageModel);
 		const { text, usage, finalStep } = await loadAi().generateText({
-			model: createModel(model, input.modelFetch, input.telemetry),
+			model: languageModel,
 			instructions: options.reflectorPrompt ?? DEFAULT_OBSERVATION_LOG_REFLECTOR_PROMPT,
 			prompt: buildObservationLogReflectorPrompt({ ...input, renderedObservationLog }),
 			...(providerOptions ? { providerOptions } : {}),

@@ -362,7 +362,7 @@ describe('observation-log reflector defaults', () => {
 		expect(mockGenerateText.mock.calls[2][0].telemetry).toBeUndefined();
 	});
 
-	it('passes low effort providerOptions for Anthropic adaptive models and omits them otherwise', async () => {
+	it('passes low effort providerOptions for Claude 5+ models and omits them otherwise', async () => {
 		mockGenerateText.mockResolvedValue({ text: '{"drop":[],"merge":[]}' });
 		const baseInput = {
 			observationScopeId: 'thread-1',

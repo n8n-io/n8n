@@ -1,3 +1,4 @@
+import { MockLanguageModelV3 } from 'ai/test';
 import { describe, it, expect } from 'vitest';
 
 import {
@@ -351,32 +352,28 @@ describe('resolveBackgroundCallProviderOptions', () => {
 	it.each([
 		'anthropic/claude-haiku-5-5',
 		'anthropic/claude-sonnet-5-5',
-		'anthropic/claude-opus-5-5',
-		'anthropic/claude-sonnet-4-6',
-		'anthropic/claude-opus-4-8',
+		'anthropic/claude-opus-5-20261001',
+		'anthropic/claude-fable-5-2',
+		'anthropic/claude-haiku-6',
 		'google-vertex-anthropic/claude-haiku-5-5',
 		'google-vertex/claude-haiku-5-5',
-		'google-vertex/claude-sonnet-5-5',
-	] as const)('sets low effort for %s without forcing thinking mode', (modelId) => {
+		'google-vertex/claude-sonnet-5-5@20261001',
+	] as const)('sets low effort for Claude 5+ model %s', (modelId) => {
 		expect(resolveBackgroundCallProviderOptions(modelId)).toEqual({
 			anthropic: { effort: 'low' },
 		});
 	});
 
-	it('resolves a pre-built LanguageModel for Anthropic and Vertex Anthropic', () => {
-		expect(
-			resolveBackgroundCallProviderOptions({
-				provider: 'anthropic.messages',
-				modelId: 'claude-haiku-5-5',
-			} as never),
-		).toEqual({ anthropic: { effort: 'low' } });
-		expect(
-			resolveBackgroundCallProviderOptions({
-				provider: 'googleVertex.anthropic.messages',
-				modelId: 'claude-haiku-5-5',
-			} as never),
-		).toEqual({ anthropic: { effort: 'low' } });
-	});
+	it.each(['anthropic.messages', 'googleVertex.anthropic.messages'])(
+		'sets low effort for a pre-built %s Claude 5+ model',
+		(provider) => {
+			const model = new MockLanguageModelV3({ provider, modelId: 'claude-haiku-5-5' });
+
+			expect(resolveBackgroundCallProviderOptions(model)).toEqual({
+				anthropic: { effort: 'low' },
+			});
+		},
+	);
 
 	it('resolves an object ModelConfig with an explicit Vertex Anthropic sdk', () => {
 		expect(
@@ -388,11 +385,16 @@ describe('resolveBackgroundCallProviderOptions', () => {
 	});
 
 	it.each([
+		// Thinking is off by default before Claude 5, so there is nothing to cap.
+		'anthropic/claude-sonnet-4-6',
+		'anthropic/claude-opus-4-8',
 		'anthropic/claude-haiku-4-5-20251001',
 		'anthropic/claude-sonnet-4-5',
-		'anthropic/claude-opus-4-20250514',
+		'anthropic/claude-3-5-sonnet-20241022',
 		'google-vertex/claude-sonnet-4@20250514',
-		'google-vertex/claude-opus-4@20250514',
+		// Custom aliases may serve a model that rejects `effort`.
+		'anthropic/claude-team-memory',
+		'anthropic/claude-production',
 		'google-vertex/gemini-2.5-flash',
 		'openai/gpt-4o-mini',
 		'google/gemini-2.5-flash',

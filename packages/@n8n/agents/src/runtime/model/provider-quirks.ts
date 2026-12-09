@@ -1,7 +1,6 @@
-import { splitModelId } from '@n8n/ai-utilities/agent-config';
+import { getGoogleVertexUnderlyingProvider, splitModelId } from '@n8n/ai-utilities/agent-config';
 import { isRecord } from '@n8n/utils/is-record';
 
-import { getGoogleVertexQuirksProvider } from './google-vertex';
 import type { ProviderId } from './provider-credentials';
 import type {
 	AnthropicThinkingConfig,
@@ -93,23 +92,27 @@ function anthropicThinkingToProviderOptions(
 }
 
 /**
+ * Claude 5+ model ids (family name, then major version 5 or later). These models
+ * think by default. Custom aliases such as `claude-team-memory` do not match,
+ * because the model they serve may not accept `effort`.
+ */
+const ANTHROPIC_DEFAULT_THINKING = /claude-[a-z]+-(?:[5-9]|\d{2})/;
+
+/**
  * Shared Anthropic Messages background-call effort cap (also used by Vertex Anthropic).
- * Sending only `effort: 'low'` lowers default thinking depth on Claude 5+ models
- * without turning thinking on for Claude 4.6-4.8 where it defaults off.
+ * Sending only `effort: 'low'` lowers the default thinking depth without turning thinking on.
  */
 function anthropicBackgroundCallProviderOptions(
 	modelId: string,
 ): Record<string, JSONObject> | undefined {
-	if (!anthropicUsesAdaptiveThinking(modelId)) return undefined;
+	if (!ANTHROPIC_DEFAULT_THINKING.test(modelId)) return undefined;
 	return { anthropic: { effort: 'low' } };
 }
 
 /** Anthropic model families that take the adaptive thinking API. */
-const ANTHROPIC_ADAPTIVE_THINKING =
-	/claude-(?:opus-(?:5|4-6|4-7|4-8)|sonnet-(?:5|4-6)|haiku-5|fable-5)/;
+const ANTHROPIC_ADAPTIVE_THINKING = /claude-(?:opus-(?:5|4-6|4-7|4-8)|sonnet-(?:5|4-6)|fable-5)/;
 /** Anthropic model families that predate it and still take a fixed token budget. */
-const ANTHROPIC_BUDGET_THINKING =
-	/claude-(?:sonnet-4(?:-|@)|opus-4(?:-|@)|haiku-4-5|3|instant|v?2)/;
+const ANTHROPIC_BUDGET_THINKING = /claude-(?:sonnet-4-|opus-4-|haiku-4-5|3|instant|v?2)/;
 
 /**
  * Whether a model wants `thinking: { type: 'adaptive' }` rather than a fixed
@@ -264,16 +267,15 @@ export function getProviderQuirks(providerId: string): ProviderQuirks {
 
 /** Resolve the quirks entry for a model, unwrapping Google Vertex to its underlying API. */
 export function getModelProviderQuirks(model: ModelConfig): ProviderQuirks {
-	const modelId = getModelIdString(model);
-	if (modelId === 'unknown') return {};
-	const { provider, model: modelName } = splitModelId(modelId);
+	const { provider, model: modelName } = splitModelId(getModelIdString(model));
 	const sdk =
 		typeof model === 'object' && 'sdk' in model && typeof model.sdk === 'string'
 			? model.sdk
 			: undefined;
+	// `googleVertex` is the AI SDK provider prefix of a pre-built Vertex model.
 	const quirksProvider =
 		provider === 'google-vertex' || provider === 'googleVertex'
-			? getGoogleVertexQuirksProvider(modelName, sdk)
+			? getGoogleVertexUnderlyingProvider(modelName, sdk)
 			: provider;
 	return getProviderQuirks(quirksProvider);
 }
@@ -340,9 +342,7 @@ export function fitThinkingBudgetIntoOutputLimit(
 export function resolveBackgroundCallProviderOptions(
 	model: ModelConfig,
 ): Record<string, JSONObject> | undefined {
-	const modelId = getModelIdString(model);
-	if (modelId === 'unknown') return undefined;
-	return getModelProviderQuirks(model).backgroundCallProviderOptions?.(modelId);
+	return getModelProviderQuirks(model).backgroundCallProviderOptions?.(getModelIdString(model));
 }
 
 /** Merge every registered tool providerOptions default under its provider namespace; explicit tool values win. */

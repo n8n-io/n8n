@@ -69,11 +69,12 @@ export function createEpisodicMemoryConsolidateFn(
 	model: ModelConfig,
 	options: CreateEpisodicMemoryConsolidateFnOptions = {},
 ): EpisodicMemoryConsolidateFn {
-	const providerOptions = resolveBackgroundCallProviderOptions(model);
 	return async (input): Promise<EpisodicMemoryConsolidateResult> => {
 		const { generateText, Output } = await import('ai');
+		const languageModel = createModel(model, input.modelFetch);
+		const providerOptions = resolveBackgroundCallProviderOptions(languageModel);
 		const response = await generateText({
-			model: createModel(model, input.modelFetch),
+			model: languageModel,
 			instructions: options.consolidationPrompt ?? DEFAULT_EPISODIC_MEMORY_CONSOLIDATION_PROMPT,
 			prompt: buildEpisodicMemoryConsolidatorPrompt(input),
 			output: Output.object({ schema: EpisodicMemoryConsolidationSchema }),
