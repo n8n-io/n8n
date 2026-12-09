@@ -1293,7 +1293,13 @@ describe('ProjectPolicyView', () => {
 			expect(mocks.replace).toHaveBeenCalledWith({ query: { tab: 'node', details: SLACK } });
 		});
 
-		it('reports the opening with the project scope and the project of the page', async () => {
+		it('reports the opening with the project scope and the access that the project sets', async () => {
+			// The instance allows Slack, so a report of the instance access fails this test.
+			mocks.fetchProjectAccess.mockImplementation(
+				async (_context: unknown, kind: RestrictedTypeKind) =>
+					access(3, kind === 'node' ? [type(SLACK, 'deny', 'project')] : CREDENTIAL_TYPES),
+			);
+			mocks.fetchProjectPolicy.mockResolvedValue(policy(3, [DENY_SLACK]));
 			openDialog({ tab: 'node', details: SLACK });
 
 			await waitFor(() =>
@@ -1303,7 +1309,7 @@ describe('ProjectPolicyView', () => {
 						kind: 'node-types',
 						type_name: SLACK,
 						source: 'link',
-						current_access: 'allow',
+						current_access: 'deny',
 						scope: 'project',
 						project_id: 'security',
 					},
