@@ -1,7 +1,7 @@
 /* eslint-disable import-x/no-extraneous-dependencies -- test-only Vue mounting */
 import { mount } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
-import { h } from 'vue';
+import { h, type Slots } from 'vue';
 
 import AgentGoldCaseToggle from '@/features/agents/components/AgentGoldCaseToggle.vue';
 
@@ -12,7 +12,7 @@ vi.mock('@n8n/i18n', () => ({
 // The real tooltip shows its content in a portal after a hover. The stub shows it at once.
 const TooltipStub = {
 	name: 'N8nTooltip',
-	setup(_props: unknown, { slots }: { slots: Record<string, (() => unknown) | undefined> }) {
+	setup(_props: unknown, { slots }: { slots: Slots }) {
 		return () =>
 			h('div', [
 				slots.default?.(),
