@@ -381,6 +381,14 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 		expect(result.getByTestId('collection-modal')).toHaveAttribute('data-project-id', 'project-1');
 	});
 
+	it('hides the create row above existing collections when the user cannot edit agents in the agent project', async () => {
+		const result = await render({}, ['agent:read']);
+		await userEvent.click(result.getByTestId('agent-collections-add'));
+
+		expect(await result.findAllByTestId('picker-row')).not.toHaveLength(0);
+		expect(result.queryByTestId('agent-collections-picker-create')).not.toBeInTheDocument();
+	});
+
 	it('offers no create action when the user cannot edit agents in the agent project', async () => {
 		listAgentKnowledgeCollections.mockResolvedValue([]);
 		const result = await render({}, ['agent:read']);
