@@ -431,6 +431,26 @@ describe('getInfo()', () => {
 	});
 });
 
+describe('volumes', () => {
+	it('exposes the volume attach results returned by createSandbox', async () => {
+		const volumes = [
+			{
+				name: 'n8n-assistant-3.4.1',
+				mountPath: '/mnt/assistant',
+				optional: true,
+				attached: false,
+				reason: 'not_found',
+			},
+		];
+		mockCreateSandbox.mockResolvedValueOnce(makeSandboxRecord({ volumes }));
+		const sandbox = new N8nSandboxServiceSandbox(makeDefaultOptions());
+
+		await sandbox.start();
+
+		expect(sandbox.volumes).toEqual(volumes);
+	});
+});
+
 describe('recovery when the remote sandbox is gone', () => {
 	const id = '44444444-4444-4444-8444-444444444444';
 	const notFound = () => new SandboxServiceError('sandbox not found', 404);
