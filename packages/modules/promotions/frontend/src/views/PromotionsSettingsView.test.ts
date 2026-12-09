@@ -136,7 +136,7 @@ describe('PromotionsSettingsView', () => {
 		},
 	);
 
-	it('shows who can promote in the Project access section to a user who manages environments', async () => {
+	it('shows who can promote and who can apply in the Project access section to a user who manages environments', async () => {
 		useRBACStore().setGlobalScopes([
 			...PROMOTIONS_SETTINGS_SCOPES,
 			'promotions:manageEnvironments',
@@ -146,6 +146,7 @@ describe('PromotionsSettingsView', () => {
 			whoCanPromote: 'projectAdmins',
 			whoCanApprove: 'instanceAdmins',
 			whoCanApply: 'instanceAdmins',
+			reviewsEnabled: true,
 			requireApproval: 'whenConfigured',
 			projectEnvironments: false,
 		});
@@ -153,6 +154,7 @@ describe('PromotionsSettingsView', () => {
 
 		const section = await screen.findByTestId('promotion-project-access-section');
 		expect(within(section).getByRole('combobox', { name: 'Who can promote' })).toBeVisible();
+		expect(within(section).getByRole('combobox', { name: 'Who can apply' })).toBeVisible();
 	});
 
 	it('shows the Preview and limited enterprise readiness tags next to the title on enterprise', () => {
@@ -451,6 +453,7 @@ describe('PromotionsSettingsView', () => {
 				whoCanPromote: 'instanceAdmins',
 				whoCanApprove: 'instanceAdmins',
 				whoCanApply: 'instanceAdmins',
+				reviewsEnabled: true,
 				requireApproval: 'whenConfigured',
 				projectEnvironments: stored,
 			}));

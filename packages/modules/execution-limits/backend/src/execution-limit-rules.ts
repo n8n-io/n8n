@@ -12,18 +12,6 @@ import type {
 	SharedPolicyInput,
 } from './execution-limits.types';
 
-/** A default limit for new projects equal to the instance limit is allowed. */
-export function isDefaultProjectLimitAboveInstanceLimit({
-	instanceMaxExecutions,
-	defaultProjectMaxExecutions,
-}: ExecutionLimitSettings): boolean {
-	return (
-		instanceMaxExecutions !== null &&
-		defaultProjectMaxExecutions !== null &&
-		defaultProjectMaxExecutions > instanceMaxExecutions
-	);
-}
-
 /** The instance limit will move out of the settings, so read it from the settings only here. */
 export function instanceLimitsFrom(settings: ExecutionLimitSettings): ExecutionLimits {
 	return { periodUnit: settings.periodUnit, maxExecutions: settings.instanceMaxExecutions };

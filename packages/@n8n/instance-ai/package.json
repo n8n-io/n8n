@@ -1,6 +1,6 @@
 {
   "name": "@n8n/instance-ai",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "scripts": {
     "clean": "rimraf dist .turbo",
     "typecheck": "tsc --noEmit && tsc -p evaluations/tsconfig.json",
@@ -107,6 +107,7 @@
   "devDependencies": {
     "@langchain/anthropic": "catalog:",
     "@langchain/core": "catalog:",
+    "@n8n/eslint-config": "workspace:*",
     "@n8n/oxlint-config": "workspace:*",
     "@n8n/typescript-config": "workspace:*",
     "@n8n/vitest-config": "workspace:*",
@@ -115,10 +116,10 @@
     "@types/turndown": "catalog:",
     "@vitest/coverage-v8": "catalog:",
     "fast-glob": "catalog:",
-    "p-limit": "catalog:p-limit-v7",
-    "playwright-core": "catalog:",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
+    "p-limit": "catalog:p-limit-v7",
+    "playwright-core": "catalog:",
     "tsx": "catalog:",
     "typescript": "catalog:typescript",
     "undici": "catalog:undici-v7",

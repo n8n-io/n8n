@@ -13,7 +13,7 @@ import {
 import { ResponseError } from '@n8n/rest-api-client';
 import { unsavedAgentIds } from '../composables/useCreateAgent';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
-import { N8nButton } from '@n8n/design-system';
+import { N8nButton, N8nDropdownMenu, type DropdownMenuItemProps } from '@n8n/design-system';
 import { AGENT_PROMPT_INSPIRATION_TIMING } from '@/app/constants/durations';
 import {
 	AGENT_SETUP_HEADER_EXPERIMENT,
@@ -34,7 +34,11 @@ import type {
 	CustomToolEntry,
 } from '../types';
 import { getRandomAgentPersonalisationGradient } from '@n8n/api-types';
-import { agentsEventBus, type AgentCredentialHelpRequest } from '../agents.eventBus';
+import {
+	agentsEventBus,
+	type AgentCredentialHelpRequest,
+	type AgentWorkflowPublishHelpRequest,
+} from '../agents.eventBus';
 import AgentMarkdownChunk from '../components/AgentMarkdownChunk.vue';
 import type { SetupTask } from '../components/AgentSetupTasks/agentSetupTasks.registry';
 import { AGENT_TEMPLATES, AGENT_TEMPLATE_SUGGESTIONS_VERSION } from '../agentTemplates';
@@ -233,11 +237,24 @@ interface SessionThread {
 	id: string;
 	projectId?: string;
 	agentId?: string;
+	agentName?: string;
 	canContinueInPreview?: boolean;
+	parentThreadId?: string | null;
+	parentAgentId?: string | null;
+	taskId?: string | null;
+	createdAt?: string;
 	updatedAt: string;
 	title?: string | null;
 	firstMessage?: string | null;
 	sessionNumber?: number;
+	emoji?: string | null;
+	totalPromptTokens?: number;
+	totalCompletionTokens?: number;
+	totalCost?: number;
+	totalDuration?: number;
+	failureSummary?: null;
+	status?: 'running' | 'succeeded' | 'error' | 'cancelled' | 'interrupted' | 'awaiting';
+	source?: string | null;
 }
 const sessionThreads = reactive<SessionThread[]>([]);
 const fetchedSessionThreads: SessionThread[] = [];
@@ -469,6 +486,9 @@ vi.mock('../agentSessions.store', () => ({
 		threads: sessionThreads,
 		previewThreads: previewSessionThreads,
 		attentionFlags: [],
+		autoRefresh: true,
+		nextCursor: null,
+		filters: { status: 'all', origin: 'all', startDate: '', endDate: '' },
 		get previewLoading() {
 			return previewSessionsLoading.value;
 		},
@@ -559,6 +579,9 @@ ${String(options?.interpolate?.diagnostics ?? '')}
 	if (key === 'agents.builder.templates.prompt') {
 		return `Build ${String(options?.interpolate?.name ?? '')} agent to ${String(options?.interpolate?.description ?? '')}`;
 	}
+	if (key === 'agents.toolConfig.workflow.target.notPublished.prompt') {
+		return `Publish the "${String(options?.interpolate?.name ?? '')}" workflow (ID: ${String(options?.interpolate?.id ?? '')}) so this agent can call it.`;
+	}
 	return map[key] ?? key;
 }
 
@@ -592,7 +615,7 @@ async function renderView({
 	props?: Record<string, unknown>;
 	/** Runs against the fresh pinia before mount, for state the view reads on setup. */
 	seedStores?: () => void;
-	stubs?: Record<string, Component>;
+	stubs?: Record<string, Component | boolean>;
 	onBuilderUpdated?: () => void;
 } = {}) {
 	const pinia = createPinia();
@@ -898,7 +921,7 @@ const commonStubs = {
 	},
 	N8nIcon: {
 		template: '<i v-bind="$attrs" :data-icon="icon"></i>',
-		props: ['icon', 'size', 'spin'],
+		props: ['icon', 'size'],
 	},
 	N8nText: { template: '<span v-bind="$attrs"><slot/></span>' },
 	N8nActionDropdown: { template: '<div />' },
@@ -2213,6 +2236,76 @@ describe('AgentBuilderView — preview routing', () => {
 		agentsEventBus.emit('credentialHelpRequested', request);
 		expect(request.handle).toBeUndefined();
 		expect(handoffMock).not.toHaveBeenCalled();
+	});
+
+	it.each([true, false])(
+		'opens the left panel with a prefilled publish prompt for an unpublished workflow (accepted: %s)',
+		async (accepted) => {
+			setPrefillMock.mockReturnValueOnce(accepted);
+			modalsByIdMock[AGENT_TOOL_CONFIG_MODAL_KEY] = { open: true };
+			const wrapper = await renderView();
+			const onAccepted = vi.fn();
+			const request: AgentWorkflowPublishHelpRequest = {
+				projectId: 'p1',
+				agentId: 'a1',
+				workflow: { id: 'wf-42', name: 'Notify Sales' },
+				onAccepted,
+			};
+			agentsEventBus.emit('workflowPublishHelpRequested', request);
+			expect(await request.handle?.()).toBe(accepted);
+			await flushPromises();
+
+			expect(wrapper.find('[data-testid="agent-ai-dock"]').exists()).toBe(true);
+			expect(setPrefillMock).toHaveBeenCalledWith(
+				{
+					text: 'Publish the "Notify Sales" workflow (ID: wf-42) so this agent can call it.',
+					prefillType: 'handoff_agent_change_request',
+				},
+				{ preserveDirty: true },
+			);
+			expect(closeModalMock).toHaveBeenCalledTimes(accepted ? 1 : 0);
+			expect(onAccepted).toHaveBeenCalledTimes(accepted ? 1 : 0);
+			if (accepted) {
+				expect(onAccepted.mock.invocationCallOrder[0]).toBeLessThan(
+					closeModalMock.mock.invocationCallOrder[0],
+				);
+				expect(closeModalMock).toHaveBeenCalledWith(AGENT_TOOL_CONFIG_MODAL_KEY);
+			}
+			expect(routerPush).not.toHaveBeenCalled();
+		},
+	);
+
+	it('ignores workflow publish help for another agent, artifact mode, and after unmount', async () => {
+		const artifact = await renderView({
+			props: { artifactMode: true, artifactProjectId: 'p1', artifactAgentId: 'a1' },
+		});
+		const artifactRequest: AgentWorkflowPublishHelpRequest = {
+			projectId: 'p1',
+			agentId: 'a1',
+			workflow: { id: 'wf-42', name: 'Notify Sales' },
+		};
+		agentsEventBus.emit('workflowPublishHelpRequested', artifactRequest);
+		expect(artifactRequest.handle).toBeUndefined();
+		artifact.unmount();
+
+		const wrapper = await renderView();
+		const otherAgentRequest: AgentWorkflowPublishHelpRequest = {
+			projectId: 'p1',
+			agentId: 'a2',
+			workflow: { id: 'wf-42', name: 'Notify Sales' },
+		};
+		agentsEventBus.emit('workflowPublishHelpRequested', otherAgentRequest);
+		expect(otherAgentRequest.handle).toBeUndefined();
+		wrapper.unmount();
+
+		const afterUnmountRequest: AgentWorkflowPublishHelpRequest = {
+			projectId: 'p1',
+			agentId: 'a1',
+			workflow: { id: 'wf-42', name: 'Notify Sales' },
+		};
+		agentsEventBus.emit('workflowPublishHelpRequested', afterUnmountRequest);
+		expect(afterUnmountRequest.handle).toBeUndefined();
+		expect(setPrefillMock).not.toHaveBeenCalled();
 	});
 
 	it('queues a hand-off requested from the standalone preview route and applies it once the assistant panel mounts', async () => {
@@ -8649,5 +8742,164 @@ describe('AgentBuilderView — safe testing Hold & Replay (V1)', () => {
 		await flushPromises();
 		expect(sendHostMessage).toHaveBeenCalledTimes(2);
 		wrapper.unmount();
+	});
+});
+
+describe('AgentBuilderView — session list Open session action', () => {
+	// AGENT-1812: Hide "Open session" in AgentSessionsListView when the preview cannot open.
+	beforeEach(() => {
+		resetViewMocks();
+		agentPermissionsMock.canUpdate.value = true;
+		agentPermissionsMock.canExecute.value = true;
+	});
+
+	afterEach(() => {
+		agentPermissionsMock.canExecute.value = true;
+	});
+
+	async function renderSessionsTab({
+		artifactMode = false,
+		openAssistant = false,
+	}: {
+		artifactMode?: boolean;
+		openAssistant?: boolean;
+	} = {}) {
+		fetchedSessionThreads.push({
+			id: 'thread-1',
+			title: 'Preview session',
+			canContinueInPreview: true,
+			status: 'succeeded',
+			source: 'chat',
+			createdAt: '2026-01-01T00:00:00Z',
+			updatedAt: '2026-01-01T00:05:00Z',
+			totalPromptTokens: 100,
+			totalCompletionTokens: 50,
+			totalCost: 0,
+			totalDuration: 2_000,
+			parentThreadId: null,
+			parentAgentId: null,
+			taskId: null,
+			failureSummary: null,
+		});
+
+		const wrapper = await renderView({
+			props: artifactMode
+				? { artifactMode: true, artifactProjectId: 'p1', artifactAgentId: 'a1' }
+				: {},
+			stubs: {
+				AgentSessionsListView: false,
+			},
+		});
+
+		if (openAssistant && !wrapper.findComponent({ name: 'InstanceAiChatPanel' }).exists()) {
+			await wrapper.get('[data-testid="agent-builder-instance-ai-btn"]').trigger('click');
+			await nextTick();
+		}
+
+		wrapper
+			.getComponent({ name: 'AgentBuilderEditorColumn' })
+			.vm.$emit('update:activeMainTab', 'sessions');
+		await flushPromises();
+
+		return wrapper;
+	}
+
+	function rowMenu(wrapper: Awaited<ReturnType<typeof renderView>>) {
+		return wrapper
+			.getComponent({ name: 'AgentSessionListItem' })
+			.getComponent(N8nDropdownMenu as Component);
+	}
+
+	function rowActionIds(wrapper: Awaited<ReturnType<typeof renderView>>): string[] {
+		const { items } = rowMenu(wrapper).props() as { items: Array<DropdownMenuItemProps<string>> };
+		return items.map((item) => item.id);
+	}
+
+	it.each([false, true])(
+		'shows Open session and opens the preview dock when preview can open (artifactMode: %s)',
+		async (artifactMode) => {
+			const wrapper = await renderSessionsTab({ artifactMode });
+
+			expect(rowActionIds(wrapper)).toContain('openSession');
+
+			rowMenu(wrapper).vm.$emit('select', 'openSession');
+			await flushPromises();
+
+			expect(wrapper.getComponent({ name: 'AgentTestDock' }).props()).toMatchObject({
+				isOpen: true,
+				effectiveSessionId: 'thread-1',
+			});
+		},
+	);
+
+	it.each([
+		'not runnable',
+		'archived',
+		'no execute permission',
+		'assistant working',
+		'assistant building',
+	] as const)('hides Open session when preview cannot open: %s', async (reason) => {
+		if (reason === 'not runnable') {
+			getAgentMock.mockResolvedValue(makeAgentResponse({ isRunnable: false }));
+		}
+		if (reason === 'archived') {
+			getAgentMock.mockResolvedValue(makeAgentResponse({ isArchived: true }));
+		}
+		if (reason === 'no execute permission') {
+			agentPermissionsMock.canExecute.value = false;
+		}
+
+		const isAssistantBusy = reason === 'assistant working' || reason === 'assistant building';
+		const wrapper = await renderSessionsTab({ openAssistant: isAssistantBusy });
+
+		if (reason === 'assistant working') {
+			wrapper.getComponent({ name: 'InstanceAiChatPanel' }).vm.$emit('update:working', true);
+			await nextTick();
+		}
+		if (reason === 'assistant building') {
+			wrapper.getComponent({ name: 'InstanceAiChatPanel' }).vm.$emit('update:building', true);
+			await nextTick();
+		}
+
+		rowMenu(wrapper).vm.$emit('select', 'openSession');
+		await flushPromises();
+		expect(wrapper.getComponent({ name: 'AgentTestDock' }).props('isOpen')).toBe(false);
+		expect(rowActionIds(wrapper)).not.toContain('openSession');
+
+		if (reason === 'assistant working') {
+			wrapper.getComponent({ name: 'InstanceAiChatPanel' }).vm.$emit('update:working', false);
+			await nextTick();
+			expect(rowActionIds(wrapper)).toContain('openSession');
+		}
+		if (reason === 'assistant building') {
+			wrapper.getComponent({ name: 'InstanceAiChatPanel' }).vm.$emit('update:building', false);
+			await nextTick();
+			expect(rowActionIds(wrapper)).toContain('openSession');
+		}
+	});
+
+	it('hides Open session in artifact mode when the agent is not runnable', async () => {
+		getAgentMock.mockResolvedValue(makeAgentResponse({ isRunnable: false }));
+		const wrapper = await renderSessionsTab({ artifactMode: true });
+
+		rowMenu(wrapper).vm.$emit('select', 'openSession');
+		await flushPromises();
+		expect(wrapper.getComponent({ name: 'AgentTestDock' }).props('isOpen')).toBe(false);
+		expect(rowActionIds(wrapper)).not.toContain('openSession');
+	});
+
+	it('keeps Open session available in artifact mode when the agent is runnable without execute scope', async () => {
+		agentPermissionsMock.canExecute.value = false;
+		const wrapper = await renderSessionsTab({ artifactMode: true });
+
+		expect(rowActionIds(wrapper)).toContain('openSession');
+
+		rowMenu(wrapper).vm.$emit('select', 'openSession');
+		await flushPromises();
+
+		expect(wrapper.getComponent({ name: 'AgentTestDock' }).props()).toMatchObject({
+			isOpen: true,
+			effectiveSessionId: 'thread-1',
+		});
 	});
 });

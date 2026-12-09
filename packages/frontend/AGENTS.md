@@ -146,7 +146,7 @@ Run each check from the package folder, on the files that you changed:
 | `.scss`, `.vue` styles | `pnpm exec prettier --write <files>` | `pnpm exec stylelint <files>` |
 
 The lint configs load from `dist`. In a new checkout, build them first, from the repository root:
-`pnpm turbo run build --filter='@n8n/oxlint-config...' --filter='@n8n/stylelint-config...'`.
+`pnpm turbo run build:lint-config --filter='@n8n/oxlint-config...' --filter='@n8n/stylelint-config...'`.
 
 ## Local agent files
 
