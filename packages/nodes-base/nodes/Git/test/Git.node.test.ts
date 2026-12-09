@@ -170,6 +170,7 @@ describe('Git Node', () => {
 
 			const options = mockSimpleGit.mock.calls[0][0];
 			expect(options.config?.includes('safe.bareRepository=explicit')).toBeTruthy();
+			expect(options.allowConfig).toContain('safe.bareRepository');
 		});
 
 		it('should add safe.bareRepository=explicit when disableBareRepos is true', async () => {
