@@ -45,6 +45,7 @@ setup:
   it an `.svg` import is a data-URI string, which Vue renders as a tag name.
 
 Change the plugins in the preset, not in this package.
+
 `src/__tests__/design-system-icons.test.ts` renders one icon of each kind, so a
 plugin dropped from the preset fails this package's own suite. Keep that test
 while the module renders any design-system component.

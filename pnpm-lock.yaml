@@ -6698,6 +6698,9 @@ importers:
       '@pinia/testing':
         specifier: ^0.1.6
         version: 0.1.6(pinia@2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2)))(vue@3.5.47(typescript@6.0.2))
+      '@testing-library/jest-dom':
+        specifier: catalog:frontend
+        version: 6.9.1
       '@testing-library/vue':
         specifier: catalog:frontend
         version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(typescript@6.0.2))
@@ -6726,9 +6729,6 @@ importers:
       '@n8n/typescript-config':
         specifier: workspace:*
         version: link:../../../@n8n/typescript-config
-      '@testing-library/jest-dom':
-        specifier: catalog:frontend
-        version: 6.9.1
       '@types/lodash':
         specifier: 'catalog:'
         version: 4.17.17
