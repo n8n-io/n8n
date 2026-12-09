@@ -121,14 +121,31 @@ describe('buildDailyInboxDigestWorkflow', () => {
 		it('sets the chosen channel, and none before the user chooses', () => {
 			const withChannel = build({
 				destination: 'slack',
-				slackChannel: { id: 'C123', name: 'daily-digest' },
+				slackTarget: { kind: 'channel', id: 'C123', name: 'daily-digest' },
 			}).nodes?.at(-1);
-			const withoutChannel = build({ destination: 'slack' }).nodes?.at(-1);
+			const withoutTarget = build({ destination: 'slack' }).nodes?.at(-1);
 
 			expect(withChannel?.parameters).toMatchObject({
+				select: 'channel',
 				channelId: { mode: 'list', value: 'C123', cachedResultName: 'daily-digest' },
 			});
-			expect(withoutChannel?.parameters).toMatchObject({ channelId: { value: '' } });
+			expect(withoutTarget?.parameters).toMatchObject({
+				select: 'channel',
+				channelId: { value: '' },
+			});
+		});
+
+		it('sends a direct message when the user chose a person', () => {
+			const send = build({
+				destination: 'slack',
+				slackTarget: { kind: 'user', id: 'U123', name: 'Ada Lovelace' },
+			}).nodes?.at(-1);
+
+			expect(send?.parameters).toMatchObject({
+				select: 'user',
+				user: { mode: 'list', value: 'U123', cachedResultName: 'Ada Lovelace' },
+			});
+			expect(send?.parameters).not.toHaveProperty('channelId');
 		});
 
 		it('sets no Slack credential before Slack is connected', () => {
