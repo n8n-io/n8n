@@ -112,6 +112,27 @@ export class ServiceAccountRepository {
 	}
 
 	/**
+	 * Like `findStandaloneAccountById`, but locks the account row until the
+	 * transaction in `ctx` ends, so that two updates of the account run one
+	 * after the other. Call it inside a transaction.
+	 */
+	async findStandaloneAccountByIdForUpdate(
+		id: string,
+		ctx: OperationContext,
+	): Promise<ServiceAccount | null> {
+		const manager = this.table.managerFor(ctx);
+		return await manager.findOne(ServiceAccount, {
+			where: { id, ...standaloneAccount },
+			relations: { details: { createdBy: true }, role: true },
+			// SQLite runs one write transaction at a time, so it needs no lock.
+			// Postgres cannot lock the outer joins, so lock the account row only.
+			...(manager.connection.options.type === 'postgres'
+				? { lock: { mode: 'pessimistic_write' as const, tables: ['user'] } }
+				: {}),
+		});
+	}
+
+	/**
 	 * Creates the account, its details, its personal project and the owner
 	 * relation in one transaction. The project takes the account name, because a
 	 * service account has no email.

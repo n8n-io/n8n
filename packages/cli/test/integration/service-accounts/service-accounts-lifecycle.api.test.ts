@@ -343,7 +343,8 @@ describe('writes that race with another request', () => {
 
 	test('an update of an account that another request deleted answers 404 and sends no event', async () => {
 		const account = await createAccount();
-		vi.spyOn(repository(), 'update').mockResolvedValue(false);
+		// The other request deletes it between the first lookup and the locked read.
+		vi.spyOn(repository(), 'findStandaloneAccountByIdForUpdate').mockResolvedValue(null);
 		watchEventsAndHooks();
 
 		const response = await testServer
@@ -352,6 +353,47 @@ describe('writes that race with another request', () => {
 			.send({ name: 'Release bot' });
 
 		expect(response.statusCode).toBe(404);
+		expect(emit).not.toHaveBeenCalledWith('service-account-updated', expect.anything());
+	});
+
+	test('the event of an update names the values that its own write replaced', async () => {
+		const account = await createAccount();
+		const stale = await repository().findStandaloneAccountById(account.id);
+		// Another request renames the account after the first lookup of this one.
+		await repository().update(account.id, { name: 'Release bot' });
+		vi.spyOn(repository(), 'findStandaloneAccountById').mockResolvedValueOnce(stale);
+		watchEventsAndHooks();
+
+		const response = await testServer
+			.authAgentFor(owner)
+			.patch(`/service-accounts/${account.id}`)
+			.send({ name: 'Final bot' });
+
+		expect(response.statusCode).toBe(200);
+		expect(emit).toHaveBeenCalledWith(
+			'service-account-updated',
+			expect.objectContaining({
+				serviceAccountName: 'Final bot',
+				changedFields: ['name'],
+				previousName: 'Release bot',
+			}),
+		);
+	});
+
+	test('an update to the value that another request already set sends no event', async () => {
+		const account = await createAccount();
+		const stale = await repository().findStandaloneAccountById(account.id);
+		await repository().update(account.id, { name: 'Release bot' });
+		vi.spyOn(repository(), 'findStandaloneAccountById').mockResolvedValueOnce(stale);
+		watchEventsAndHooks();
+
+		const response = await testServer
+			.authAgentFor(owner)
+			.patch(`/service-accounts/${account.id}`)
+			.send({ name: 'Release bot' });
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.data.name).toBe('Release bot');
 		expect(emit).not.toHaveBeenCalledWith('service-account-updated', expect.anything());
 	});
 });

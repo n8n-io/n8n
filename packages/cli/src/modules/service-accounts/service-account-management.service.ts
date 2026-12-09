@@ -119,41 +119,57 @@ export class ServiceAccountManagementService {
 			throw new BadRequestError('Give a name, a description or a role to change');
 		}
 
-		const account = await this.findStandaloneOrFail(id);
-		const changes: { name?: string; description?: string | null; role?: Role } = {};
+		const found = await this.findStandaloneOrFail(id);
+		// Check a new role before the transaction, because the check reads other tables.
+		const requestedRole =
+			roleSlug !== undefined && roleSlug !== found.role.slug
+				? await this.resolveRole(roleSlug)
+				: undefined;
 
-		if (name !== undefined && name !== account.details.name) changes.name = name;
-		if (description !== undefined && (description || null) !== account.details.description) {
-			changes.description = description || null;
-		}
-		if (roleSlug !== undefined && roleSlug !== account.role.slug) {
-			changes.role = await this.resolveRole(roleSlug);
-		}
+		// Read the account again with a lock, so that two updates at the same time run one
+		// after the other, and each event names the values that its own write replaced.
+		const result = await this.transactionRunner.run(ctx, async (txCtx) => {
+			const account = await this.serviceAccountRepository.findStandaloneAccountByIdForUpdate(
+				id,
+				txCtx,
+			);
+			// Another request deleted the account after the first lookup.
+			if (!account) return null;
 
-		const changedFields = (['name', 'description', 'role'] as const).filter(
-			(field) => changes[field] !== undefined,
-		);
-		if (changedFields.length === 0) return await this.get(id);
-
-		const updated = await this.transactionRunner.run(ctx, async (txCtx) => {
-			if (!(await this.serviceAccountRepository.update(id, changes, txCtx))) return false;
-			if (changes.name !== undefined) {
-				await this.oauthClientRepository.renameServiceAccountClient(id, changes.name, txCtx);
+			const changes: { name?: string; description?: string | null; role?: Role } = {};
+			if (name !== undefined && name !== account.details.name) changes.name = name;
+			if (description !== undefined && (description || null) !== account.details.description) {
+				changes.description = description || null;
 			}
-			return true;
-		});
-		// Another request deleted the account after the lookup.
-		if (!updated) throw new NotFoundError('Service account not found');
+			if (roleSlug !== undefined && roleSlug !== account.role.slug) {
+				changes.role = requestedRole ?? (await this.resolveRole(roleSlug));
+			}
 
-		this.eventService.emit('service-account-updated', {
-			user: actor,
-			serviceAccountId: id,
-			serviceAccountName: changes.name ?? account.details.name,
-			changedFields,
-			...(changes.name !== undefined && { previousName: account.details.name }),
-			...(changes.role && { previousRole: account.role.slug, role: changes.role.slug }),
-			loginId: loginIdOf(ctx),
+			const changedFields = (['name', 'description', 'role'] as const).filter(
+				(field) => changes[field] !== undefined,
+			);
+			if (changedFields.length > 0) {
+				await this.serviceAccountRepository.update(id, changes, txCtx);
+				if (changes.name !== undefined) {
+					await this.oauthClientRepository.renameServiceAccountClient(id, changes.name, txCtx);
+				}
+			}
+			return { previous: account, changes, changedFields };
 		});
+		if (!result) throw new NotFoundError('Service account not found');
+
+		const { previous, changes, changedFields } = result;
+		if (changedFields.length > 0) {
+			this.eventService.emit('service-account-updated', {
+				user: actor,
+				serviceAccountId: id,
+				serviceAccountName: changes.name ?? previous.details.name,
+				changedFields,
+				...(changes.name !== undefined && { previousName: previous.details.name }),
+				...(changes.role && { previousRole: previous.role.slug, role: changes.role.slug }),
+				loginId: loginIdOf(ctx),
+			});
+		}
 
 		return await this.get(id);
 	}
