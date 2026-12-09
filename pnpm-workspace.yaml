@@ -355,7 +355,7 @@ catalogs:
     vite-svg-loader: 5.1.0
     vue: ^3.5.27
     vue-chartjs: ^5.2.0
-    vue-i18n: 11.4.14
+    vue-i18n: 11.4.26
     vue-markdown-render: ^2.3.1
     vue-router: ^4.5.0
     vue-tsc: ^2.2.8
