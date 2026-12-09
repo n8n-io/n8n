@@ -2,7 +2,10 @@ operationId: getCalls
 tags:
   - LLM usage
 summary: Retrieve LLM calls
-description: Retrieve the LLM calls of your instance in a date range, oldest first, with their token counts, estimated cost and the credential that paid for them.
+description: |-
+  Retrieve the LLM calls of your instance in a date range, oldest first, with their token counts, estimated cost and the credential that paid for them.
+
+  Requires the `llmUsage:read` API key scope.
 x-required-scope: llmUsage:read
 parameters:
   - $ref: ../../../../shared/spec/parameters/limit.yml

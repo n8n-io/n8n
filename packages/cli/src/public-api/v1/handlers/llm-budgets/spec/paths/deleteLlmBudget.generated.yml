@@ -2,6 +2,7 @@ operationId: deleteLlmBudget
 tags:
   - LLM budgets
 summary: Delete an LLM budget
+description: Requires the `llmBudget:manage` API key scope.
 x-required-scope: llmBudget:manage
 parameters:
   - schema:

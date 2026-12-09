@@ -2,7 +2,10 @@ operationId: listLlmBudgets
 tags:
   - LLM budgets
 summary: Retrieve LLM budgets
-description: Retrieve the LLM spending budgets of your instance, oldest first.
+description: |-
+  Retrieve the LLM spending budgets of your instance, oldest first.
+
+  Requires the `llmBudget:read` API key scope.
 x-required-scope: llmBudget:read
 parameters:
   - $ref: ../../../../shared/spec/parameters/limit.yml

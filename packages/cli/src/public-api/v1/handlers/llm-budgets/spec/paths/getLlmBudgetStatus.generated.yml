@@ -2,7 +2,10 @@ operationId: getLlmBudgetStatus
 tags:
   - LLM budgets
 summary: Retrieve the spend of an LLM budget
-description: Retrieve the counters of an enabled budget in its current window, highest spend first. A budget on all users has one counter for each user.
+description: |-
+  Retrieve the counters of an enabled budget in its current window, highest spend first. A budget on all users has one counter for each user.
+
+  Requires the `llmBudget:read` API key scope.
 x-required-scope: llmBudget:read
 parameters:
   - $ref: ../../../../shared/spec/parameters/limit.yml

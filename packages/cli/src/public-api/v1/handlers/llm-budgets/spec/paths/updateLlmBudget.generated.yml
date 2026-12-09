@@ -2,7 +2,10 @@ operationId: updateLlmBudget
 tags:
   - LLM budgets
 summary: Update an LLM budget
-description: 'Replace an LLM budget. Send the `version` you read: a newer stored version gives 409.'
+description: |-
+  Replace an LLM budget. Send the `version` you read: a newer stored version gives 409.
+
+  Requires the `llmBudget:manage` API key scope.
 x-required-scope: llmBudget:manage
 parameters:
   - schema:

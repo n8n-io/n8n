@@ -2,6 +2,7 @@ operationId: getLlmBudget
 tags:
   - LLM budgets
 summary: Retrieve an LLM budget
+description: Requires the `llmBudget:read` API key scope.
 x-required-scope: llmBudget:read
 parameters:
   - schema:
