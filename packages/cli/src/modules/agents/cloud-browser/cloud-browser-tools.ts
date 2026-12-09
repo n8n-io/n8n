@@ -1,5 +1,6 @@
 import type { BuiltTool, InterruptibleToolContext } from '@n8n/agents';
 import type { CloudBrowserSessionClosedReason } from '@n8n/api-types';
+import type { Logger } from '@n8n/backend-common';
 import {
 	APPROVAL_RESUME_SCHEMA,
 	APPROVAL_SUSPEND_SCHEMA,
@@ -7,14 +8,15 @@ import {
 	type ApprovalSuspendPayload,
 	Tool,
 } from '@n8n/agents/tool';
-import { UserError } from '@n8n/errors';
+import { OperationalError, UserError } from '@n8n/errors';
 import type { AffectedResource, CallToolResult, ToolDefinition } from '@n8n/mcp-browser';
 import { tmpdir } from 'node:os';
 import { z } from 'zod';
 
-import type {
-	CloudBrowserWindowChange,
-	CloudBrowserSessionManager,
+import {
+	safeErrorDetails,
+	type CloudBrowserWindowChange,
+	type CloudBrowserSessionManager,
 } from './cloud-browser-session-manager';
 import type { CloudBrowserSession } from './cloud-browser-session-provider';
 import {
@@ -80,6 +82,8 @@ const SESSION_CLOSED_MESSAGES: Record<CloudBrowserSessionClosedReason, string> =
 };
 const UNSUPPORTED_RESOURCE_MESSAGE = 'The cloud browser does not support this action.';
 const NOT_AVAILABLE_MESSAGE = 'The browser is not available in this run.';
+const TOOL_NOT_AVAILABLE_MESSAGE = 'This browser tool is not available.';
+const TOOL_FAILED_MESSAGE = 'The browser tool failed.';
 const RUN_CANCELLED_MESSAGE = 'The run was cancelled, so no browser session was opened.';
 const TURNED_OFF_MESSAGE =
 	'The cloud browser is no longer available, so no browser session was opened.';
@@ -132,6 +136,7 @@ export async function createCloudBrowserTools({
 	isAvailable,
 	agentId,
 	projectId,
+	logger,
 }: {
 	sessions: CloudBrowserSessionManager;
 	/** Checked again before each new session: the browser can be turned off while a run lasts. */
@@ -139,6 +144,7 @@ export async function createCloudBrowserTools({
 	agentId: string;
 	/** The project of the agent. An instance agent has none. */
 	projectId?: string;
+	logger: Logger;
 }): Promise<BuiltTool[]> {
 	const attribution = { agentId, ...(projectId && { projectId }) };
 	const { createBrowserTools } = await import('@n8n/mcp-browser');
@@ -212,7 +218,7 @@ export async function createCloudBrowserTools({
 				);
 			}
 			const tool = toolkit.tools.find((candidate) => candidate.name === name);
-			if (!tool) return errorResult(NO_SESSION_MESSAGE);
+			if (!tool) return errorResult(TOOL_NOT_AVAILABLE_MESSAGE);
 			try {
 				const parsedArgs: unknown = tool.inputSchema.parse(args);
 				const { activePageId, adapter } = toolkit.connection.getConnection();
@@ -234,9 +240,82 @@ export async function createCloudBrowserTools({
 				const pageUrl = adapter.getPageUrl(windowChange.pageId);
 				return withWindowChangeNote(result, windowChangeNote(windowChange, pageUrl));
 			} catch (error) {
-				return errorResult(error instanceof Error ? error.message : String(error));
+				// A failed tool returns an error result and does not throw, so this error is unexpected.
+				// Its message can contain data that the model must not see, so the model gets a fixed text.
+				logger.warn('A cloud browser tool failed outside the toolkit', {
+					threadId,
+					tool: name,
+					...safeErrorDetails(error),
+				});
+				return errorResult(TOOL_FAILED_MESSAGE);
 			}
 		});
+
+	/** Runs a toolkit tool for the run, after it records the user's answer on a hostname card. */
+	const runToolkitTool = async (ctx: BrowserToolRunContext, name: string, args: unknown) => {
+		const threadId = ctx.persistence?.threadId;
+		if (!threadId) return errorResult(NOT_AVAILABLE_MESSAGE);
+		const decision = readHostnameDecision(ctx);
+		if (decision) {
+			await recordHostnameDecision(ctx, decision);
+			if (!decision.approved) return errorResult(hostnameDeniedMessage(decision));
+			if (decision.scope !== 'session') sessions.allowHostname(threadId, decision.hostname);
+		}
+		// The gate runs again after an answer: the page can be on another hostname by now.
+		return await runOnSession(ctx, threadId, name, args);
+	};
+
+	const startSession = async (
+		{ url, proxyCountry }: z.infer<typeof startSessionInputSchema>,
+		ctx: BrowserToolRunContext,
+	) => {
+		if (!isWebsiteUrl(url)) return errorResult(NO_HOST_MESSAGE);
+		const hostname = new URL(url).hostname;
+
+		const threadId = ctx.persistence?.threadId;
+		const userId = getRunOperationContext(ctx.hostContext).requester?.id;
+		if (!threadId || !userId) return errorResult(NOT_AVAILABLE_MESSAGE);
+		if (!(await isAvailable())) return errorResult(TURNED_OFF_MESSAGE);
+		// A cancelled run has released its session. Do not open one that nothing releases.
+		if (ctx.abortSignal?.aborted) return errorResult(RUN_CANCELLED_MESSAGE);
+
+		// Asked before the session opens, so a hostname the user denies costs no browser.
+		const decision = readHostnameDecision(ctx);
+		if (decision) {
+			await recordHostnameDecision(ctx, decision);
+			if (!decision.approved) return errorResult(hostnameDeniedMessage(decision));
+		}
+		if (decision?.hostname !== hostname) {
+			const stop = await gateHostnames(threadId, ctx, CLOUD_BROWSER_START_SESSION_TOOL_NAME, [
+				{
+					toolGroup: 'browser',
+					kind: 'host',
+					resource: hostname,
+					description: `Browser: ${hostname}`,
+				},
+			]);
+			if (stop) return stop;
+		}
+
+		let session: CloudBrowserSession;
+		try {
+			session = await sessions.start({ userId, agentId, threadId, attribution }, { proxyCountry });
+		} catch (error) {
+			// Any other message can contain the connect URL of the session, which holds a signing key.
+			return errorResult(
+				error instanceof UserError
+					? `Could not open a browser session: ${error.message}`
+					: 'Could not open a browser session.',
+			);
+		}
+		// The new session holds what the user allowed for this session only.
+		if (decision && decision.scope !== 'session') sessions.allowHostname(threadId, hostname);
+		return withBrowserLocation(
+			// The hostname was checked before the session opened.
+			await runOnSession(ctx, threadId, 'browser_navigate', { url }, { checkHostnames: false }),
+			session,
+		);
+	};
 
 	const startSessionTool = new Tool(CLOUD_BROWSER_START_SESSION_TOOL_NAME)
 		.description(START_SESSION_DESCRIPTION)
@@ -245,57 +324,9 @@ export async function createCloudBrowserTools({
 		.suspend(APPROVAL_SUSPEND_SCHEMA)
 		.resume(APPROVAL_RESUME_SCHEMA)
 		.untrustedOutput()
-		.handler(async ({ url, proxyCountry }, ctx: BrowserToolRunContext) => {
-			if (!isWebsiteUrl(url)) return errorResult(NO_HOST_MESSAGE);
-			const hostname = new URL(url).hostname;
-
-			const threadId = ctx.persistence?.threadId;
-			const userId = getRunOperationContext(ctx.hostContext).requester?.id;
-			if (!threadId || !userId) return errorResult(NOT_AVAILABLE_MESSAGE);
-			// A cancelled run has released its session. Do not open one that nothing releases.
-			if (ctx.abortSignal?.aborted) return errorResult(RUN_CANCELLED_MESSAGE);
-			if (!(await isAvailable())) return errorResult(TURNED_OFF_MESSAGE);
-
-			// Asked before the session opens, so a hostname the user denies costs no browser.
-			const decision = readHostnameDecision(ctx);
-			if (decision) {
-				await recordHostnameDecision(ctx, decision);
-				if (!decision.approved) return errorResult(hostnameDeniedMessage(decision));
-			}
-			if (decision?.hostname !== hostname) {
-				const stop = await gateHostnames(threadId, ctx, CLOUD_BROWSER_START_SESSION_TOOL_NAME, [
-					{
-						toolGroup: 'browser',
-						kind: 'host',
-						resource: hostname,
-						description: `Browser: ${hostname}`,
-					},
-				]);
-				if (stop) return stop;
-			}
-
-			let session: CloudBrowserSession;
-			try {
-				session = await sessions.start(
-					{ userId, agentId, threadId, attribution },
-					{ proxyCountry },
-				);
-			} catch (error) {
-				// Any other message can contain the connect URL of the session, which holds a signing key.
-				return errorResult(
-					error instanceof UserError
-						? `Could not open a browser session: ${error.message}`
-						: 'Could not open a browser session.',
-				);
-			}
-			// The new session holds what the user allowed for this session only.
-			if (decision && decision.scope !== 'session') sessions.allowHostname(threadId, hostname);
-			return withBrowserLocation(
-				// The hostname was checked before the session opened.
-				await runOnSession(ctx, threadId, 'browser_navigate', { url }, { checkHostnames: false }),
-				session,
-			);
-		})
+		.handler(async (input, ctx: BrowserToolRunContext) =>
+			throwIfFailed(await startSession(input, ctx)),
+		)
 		.toModelOutput(toModelOutput)
 		.build();
 
@@ -306,18 +337,9 @@ export async function createCloudBrowserTools({
 			.suspend(APPROVAL_SUSPEND_SCHEMA)
 			.resume(APPROVAL_RESUME_SCHEMA)
 			.untrustedOutput()
-			.handler(async (args: unknown, ctx: BrowserToolRunContext) => {
-				const threadId = ctx.persistence?.threadId;
-				if (!threadId) return errorResult(NOT_AVAILABLE_MESSAGE);
-				const decision = readHostnameDecision(ctx);
-				if (decision) {
-					await recordHostnameDecision(ctx, decision);
-					if (!decision.approved) return errorResult(hostnameDeniedMessage(decision));
-					if (decision.scope !== 'session') sessions.allowHostname(threadId, decision.hostname);
-				}
-				// The gate runs again after an answer: the page can be on another hostname by now.
-				return await runOnSession(ctx, threadId, definition.name, args);
-			})
+			.handler(async (args: unknown, ctx: BrowserToolRunContext) =>
+				throwIfFailed(await runToolkitTool(ctx, definition.name, args)),
+			)
 			.toModelOutput(toModelOutput)
 			.build(),
 	);
@@ -403,10 +425,22 @@ function errorResult(message: string): CallToolResult {
 	return { content: [{ type: 'text', text: message }], isError: true };
 }
 
+/**
+ * Throws a failed result, so the run records the call as failed. The model gets the error
+ * with the same text that it gets for a result.
+ */
+function throwIfFailed(result: CallToolResult): CallToolResult {
+	if (result.isError) throw new OperationalError(modelTextOf(result));
+	return result;
+}
+
 /** The model reads the structured content when there is one. It is the compact form of the result. */
-function toModelOutput(result: CallToolResult) {
-	const text = result.structuredContent
+function modelTextOf(result: CallToolResult): string {
+	return result.structuredContent
 		? JSON.stringify(result.structuredContent)
 		: result.content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('\n');
-	return { type: 'content', value: [{ type: 'text', text }] };
+}
+
+function toModelOutput(result: CallToolResult) {
+	return { type: 'content', value: [{ type: 'text', text: modelTextOf(result) }] };
 }

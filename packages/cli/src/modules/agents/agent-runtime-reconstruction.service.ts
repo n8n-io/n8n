@@ -1598,6 +1598,7 @@ export class AgentRuntimeReconstructionService {
 					await availability.isAvailable({ rootAgentId: parentAgentIdForDelegation, agentId }),
 				agentId,
 				projectId,
+				logger: this.logger,
 			}),
 		);
 	}

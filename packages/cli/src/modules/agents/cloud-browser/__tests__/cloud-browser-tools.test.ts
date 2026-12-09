@@ -1,6 +1,7 @@
 import type { BuiltTool } from '@n8n/agents';
+import type { Logger } from '@n8n/backend-common';
 import type { BrowserToolkit, CallToolResult } from '@n8n/mcp-browser';
-import { UserError } from '@n8n/errors';
+import { OperationalError, UserError } from '@n8n/errors';
 import { APPROVAL_RESUME_SCHEMA } from '@n8n/agents/tool';
 import { mock } from 'vitest-mock-extended';
 import { z } from 'zod';
@@ -11,6 +12,7 @@ import { createCloudBrowserTools } from '../cloud-browser-tools';
 describe('createCloudBrowserTools', () => {
 	const sessions = mock<CloudBrowserSessionManager>();
 	const isAvailable = vi.fn(async () => true);
+	const logger = mock<Logger>();
 	/** The toolkit of the open session of each thread. */
 	const toolkits = new Map<string, BrowserToolkit>();
 	/** The grants of the thread, as the approval context of the run loads them. */
@@ -42,6 +44,8 @@ describe('createCloudBrowserTools', () => {
 
 	/** What the model gets for a result with this text. */
 	const modelText = (text: string) => ({ type: 'content', value: [{ type: 'text', text }] });
+	/** The handler threw with this message, so the run records the call as failed. */
+	const failedWith = (message: string) => ({ failedWith: message });
 
 	/** Opens a session for `thread-1` whose toolkit has one tool with this name. */
 	function openSessionWith(toolName: string, result: CallToolResult) {
@@ -77,8 +81,13 @@ describe('createCloudBrowserTools', () => {
 	async function callTool(name: string, input: unknown, ctx: object = runContext) {
 		const tool = tools.find((candidate) => candidate.name === name);
 		if (!tool?.handler) throw new Error(`No tool ${name}`);
-		// The runtime gives the handler the parsed input.
-		const output = await tool.handler((tool.inputSchema as z.ZodType).parse(input), ctx);
+		let output: unknown;
+		try {
+			// The runtime gives the handler the parsed input.
+			output = await tool.handler((tool.inputSchema as z.ZodType).parse(input), ctx);
+		} catch (error) {
+			return failedWith((error as Error).message);
+		}
 		if (output === suspended) return output;
 		return tool.toModelOutput ? tool.toModelOutput(output) : output;
 	}
@@ -123,6 +132,7 @@ describe('createCloudBrowserTools', () => {
 			isAvailable,
 			agentId: 'agent-1',
 			projectId: 'project-1',
+			logger,
 		});
 	});
 
@@ -176,12 +186,32 @@ describe('createCloudBrowserTools', () => {
 			isError: true,
 		});
 
-		expect(await callTool('browser_back', {})).toEqual(modelText('No previous page.\nStay here.'));
+		expect(await callTool('browser_back', {})).toEqual(failedWith('No previous page.\nStay here.'));
+	});
+
+	it('gives only the text parts of a result to the model', async () => {
+		openSessionWith('browser_back', {
+			content: [
+				{ type: 'image', data: 'aW1hZ2U=', mimeType: 'image/png' },
+				{ type: 'text', text: 'Went back.' },
+			],
+		});
+
+		expect(await callTool('browser_back', {})).toEqual(modelText('Went back.'));
+	});
+
+	it('runs no browser tool for a run without a thread', async () => {
+		openSessionWith('browser_back', { content: [{ type: 'text', text: 'Went back.' }] });
+
+		expect(await callTool('browser_back', {}, { hostContext: runContext.hostContext })).toEqual(
+			failedWith('The browser is not available in this run.'),
+		);
+		expect(sessions.use).not.toHaveBeenCalled();
 	});
 
 	it('tells the model to start a session when the thread has none', async () => {
 		expect(await callTool('browser_back', {})).toEqual(
-			modelText(
+			failedWith(
 				'No browser session is open. Call browser_start_session with a URL to open a session.',
 			),
 		);
@@ -199,36 +229,49 @@ describe('createCloudBrowserTools', () => {
 	])('tells the model why the session of the thread closed: %s', async (reason, message) => {
 		sessions.closedReason.mockReturnValue(reason);
 
-		expect(await callTool('browser_back', {})).toEqual(modelText(message));
+		expect(await callTool('browser_back', {})).toEqual(failedWith(message));
 		expect(sessions.closedReason).toHaveBeenCalledWith('thread-1');
 	});
 
-	it('runs no browser tool in a run without a thread', async () => {
-		const execute = openSessionWith('browser_click', { content: [] });
+	it('gives the model a fixed text and logs no message when a browser tool throws', async () => {
+		const execute = openSessionWith('browser_back', { content: [] });
+		// The message can contain the connect URL of the session.
+		execute.mockRejectedValue(new Error('wss://connect.example.com?signingKey=secret'));
 
-		expect(await callTool('browser_click', { element: { ref: 'e1' } }, {})).toEqual(
-			modelText('The browser is not available in this run.'),
-		);
-		expect(execute).not.toHaveBeenCalled();
+		expect(await callTool('browser_back', {})).toEqual(failedWith('The browser tool failed.'));
+		expect(logger.warn).toHaveBeenCalledWith('A cloud browser tool failed outside the toolkit', {
+			threadId: 'thread-1',
+			tool: 'browser_back',
+			errorName: 'Error',
+		});
 	});
 
-	it('gives the message of a failed browser tool to the model', async () => {
-		const execute = openSessionWith('browser_back', { content: [] });
-		execute.mockRejectedValue(new Error('Page crashed'));
+	it('does not tell the model to start a session when the session has no such tool', async () => {
+		openSessionWith('browser_navigate', { content: [] });
 
-		expect(await callTool('browser_back', {})).toEqual(modelText('Page crashed'));
+		expect(await callTool('browser_back', {})).toEqual(
+			failedWith('This browser tool is not available.'),
+		);
 	});
 
 	describe('browser_start_session', () => {
-		it('opens no session for a run that was cancelled', async () => {
+		it('opens no session for a run that was cancelled while the availability check ran', async () => {
+			const run = new AbortController();
+			isAvailable.mockImplementation(async () => {
+				run.abort();
+				return true;
+			});
+
 			const output = await callTool(
 				'browser_start_session',
 				{ url: 'https://example.com' },
-				{ ...runContext, abortSignal: AbortSignal.abort() },
+				{ ...runContext, abortSignal: run.signal },
 			);
 
 			expect(sessions.start).not.toHaveBeenCalled();
-			expect(output).toEqual(modelText('The run was cancelled, so no browser session was opened.'));
+			expect(output).toEqual(
+				failedWith('The run was cancelled, so no browser session was opened.'),
+			);
 		});
 
 		it('opens no session when the cloud browser was turned off after the run started', async () => {
@@ -238,7 +281,7 @@ describe('createCloudBrowserTools', () => {
 
 			expect(sessions.start).not.toHaveBeenCalled();
 			expect(output).toEqual(
-				modelText('The cloud browser is no longer available, so no browser session was opened.'),
+				failedWith('The cloud browser is no longer available, so no browser session was opened.'),
 			);
 		});
 
@@ -290,6 +333,81 @@ describe('createCloudBrowserTools', () => {
 			);
 		});
 
+		it('tells the model the region country of a session without a proxy', async () => {
+			sessions.start.mockImplementation(async () => {
+				openSessionWith('browser_navigate', {
+					content: [],
+					structuredContent: { url: 'https://example.com/' },
+				});
+				return { id: 'sess-1', regionId: 'us-east-1', regionCountry: 'US' };
+			});
+
+			expect(await callTool('browser_start_session', { url: 'https://example.com' })).toEqual(
+				modelText('{"browserLocation":{"regionCountry":"US"},"url":"https://example.com/"}'),
+			);
+		});
+
+		it('adds no location to a session whose countries are not known', async () => {
+			sessions.start.mockImplementation(async () => {
+				openSessionWith('browser_navigate', {
+					content: [],
+					structuredContent: { url: 'https://example.com/' },
+				});
+				return { id: 'sess-1', regionId: 'us-east-1' };
+			});
+
+			expect(await callTool('browser_start_session', { url: 'https://example.com' })).toEqual(
+				modelText('{"url":"https://example.com/"}'),
+			);
+		});
+
+		it('adds no location to a page that failed to load, also when the error has structured content', async () => {
+			sessions.start.mockImplementation(async () => {
+				openSessionWith('browser_navigate', {
+					content: [],
+					structuredContent: { error: 'Navigation failed' },
+					isError: true,
+				});
+				return { id: 'sess-1', regionId: 'us-east-1', regionCountry: 'US' };
+			});
+
+			expect(await callTool('browser_start_session', { url: 'https://example.com' })).toEqual(
+				failedWith('{"error":"Navigation failed"}'),
+			);
+		});
+
+		it('opens a session for an http address', async () => {
+			await callTool('browser_start_session', { url: 'http://example.com' });
+
+			expect(sessions.start).toHaveBeenCalledTimes(1);
+		});
+
+		it('opens no session for a URL that does not parse', async () => {
+			const tool = tools.find((candidate) => candidate.name === 'browser_start_session');
+
+			const call = tool?.handler?.({ url: 'not a url' }, runContext);
+
+			await expect(call).rejects.toThrow(
+				'This browser action only works on websites. Use a website address.',
+			);
+			await expect(call).rejects.toBeInstanceOf(OperationalError);
+			expect(sessions.start).not.toHaveBeenCalled();
+		});
+
+		it.each(['DEU', 'D', 'D1'])('refuses %s as a proxy country', (proxyCountry) => {
+			const schema = tools.find((candidate) => candidate.name === 'browser_start_session')
+				?.inputSchema as z.ZodType;
+
+			const parsed = schema.safeParse({
+				url: 'https://example.com',
+				proxyCountry,
+			});
+
+			expect(parsed.error?.issues.map((issue) => issue.message)).toEqual([
+				'proxyCountry must be a two-letter country code, for example "DE".',
+			]);
+		});
+
 		it('adds no location to a page that failed to load', async () => {
 			sessions.start.mockImplementation(async () => {
 				openSessionWith('browser_navigate', {
@@ -300,12 +418,12 @@ describe('createCloudBrowserTools', () => {
 			});
 
 			expect(await callTool('browser_start_session', { url: 'https://example.com' })).toEqual(
-				modelText('Navigation failed'),
+				failedWith('Navigation failed'),
 			);
 		});
 
 		it('attributes the session of an agent without a project to the agent alone', async () => {
-			tools = await createCloudBrowserTools({ sessions, isAvailable, agentId: 'agent-1' });
+			tools = await createCloudBrowserTools({ sessions, isAvailable, agentId: 'agent-1', logger });
 
 			await callTool('browser_start_session', { url: 'https://example.com' });
 
@@ -330,7 +448,7 @@ describe('createCloudBrowserTools', () => {
 
 			expect(sessions.start).not.toHaveBeenCalled();
 			expect(output).toEqual(
-				modelText('This browser action only works on websites. Use a website address.'),
+				failedWith('This browser action only works on websites. Use a website address.'),
 			);
 		});
 
@@ -341,14 +459,14 @@ describe('createCloudBrowserTools', () => {
 			const output = await callTool('browser_start_session', { url: 'https://example.com' }, ctx);
 
 			expect(sessions.start).not.toHaveBeenCalled();
-			expect(output).toEqual(modelText('The browser is not available in this run.'));
+			expect(output).toEqual(failedWith('The browser is not available in this run.'));
 		});
 
 		it('gives the reason to the model when the session cannot open for a reason the user can act on', async () => {
 			sessions.start.mockRejectedValue(new UserError('Not enough credits'));
 
 			expect(await callTool('browser_start_session', { url: 'https://example.com' })).toEqual(
-				modelText('Could not open a browser session: Not enough credits'),
+				failedWith('Could not open a browser session: Not enough credits'),
 			);
 		});
 
@@ -356,7 +474,7 @@ describe('createCloudBrowserTools', () => {
 			sessions.start.mockRejectedValue(new Error('connect failed: wss://host?signingKey=secret'));
 
 			expect(await callTool('browser_start_session', { url: 'https://example.com' })).toEqual(
-				modelText('Could not open a browser session.'),
+				failedWith('Could not open a browser session.'),
 			);
 		});
 	});
@@ -366,17 +484,17 @@ describe('createCloudBrowserTools', () => {
 			'Browser tools work only in the current window. When a site opens a new window, the tools move to it.';
 
 		it.each([
-			['refuses', 'page-0', OTHER_WINDOW_MESSAGE, 0],
-			['runs', 'page-1', 'done', 1],
+			['refuses', 'page-0', failedWith(OTHER_WINDOW_MESSAGE), 0],
+			['runs', 'page-1', modelText('done'), 1],
 		])(
 			'%s a call with the pageId %s when the current window is page-1',
-			async (_, pageId, text, runs) => {
+			async (_, pageId, modelOutput, runs) => {
 				const execute = openSessionWith('browser_click', {
 					content: [{ type: 'text', text: 'done' }],
 				});
 
 				expect(await callTool('browser_click', { element: { ref: 'e1' }, pageId })).toEqual(
-					modelText(text),
+					modelOutput,
 				);
 				expect(execute).toHaveBeenCalledTimes(runs);
 			},
@@ -386,7 +504,7 @@ describe('createCloudBrowserTools', () => {
 			const execute = openSessionWith('browser_tab_close', { content: [] });
 
 			expect(await callTool('browser_tab_close', { pageId: 'page-1' })).toEqual(
-				modelText(
+				failedWith(
 					'This is the first window of the session, so it cannot be closed. Only a window that a site opened can be closed.',
 				),
 			);
@@ -495,7 +613,7 @@ describe('createCloudBrowserTools', () => {
 			});
 
 			expect(await callTool('browser_click', { element: { ref: 'e1' } })).toEqual(
-				modelText('The cloud browser does not support this action.'),
+				failedWith('The cloud browser does not support this action.'),
 			);
 			expect(suspend).not.toHaveBeenCalled();
 			expect(execute).not.toHaveBeenCalled();
@@ -521,7 +639,7 @@ describe('createCloudBrowserTools', () => {
 			const execute = openSessionWith('browser_click', { content: [] });
 
 			expect(await callTool('browser_click', { element: { ref: 'e1' } })).toEqual(
-				modelText('This browser action only works on websites. Use a website address.'),
+				failedWith('This browser action only works on websites. Use a website address.'),
 			);
 			expect(suspend).not.toHaveBeenCalled();
 			expect(execute).not.toHaveBeenCalled();
@@ -619,7 +737,7 @@ describe('createCloudBrowserTools', () => {
 				resumeContext('browser_click', 'github.com', { approved: false }),
 			);
 
-			expect(output).toEqual(modelText('The user did not allow the browser on github.com.'));
+			expect(output).toEqual(failedWith('The user did not allow the browser on github.com.'));
 			expect(execute).not.toHaveBeenCalled();
 			expect(hostnamesAllowedInSession).toEqual(new Set());
 		});
@@ -663,7 +781,7 @@ describe('createCloudBrowserTools', () => {
 				resumeContext('browser_start_session', 'github.com', resumeData),
 			);
 
-			expect(output).toEqual(modelText(message));
+			expect(output).toEqual(failedWith(message));
 			expect(sessions.start).not.toHaveBeenCalled();
 			expect(hostnamesAllowedInSession).toEqual(new Set());
 			expect(approvedKeys).toEqual(new Set([hostnameKey('example.com')]));
@@ -691,9 +809,9 @@ describe('createCloudBrowserTools', () => {
 				scope: 'session',
 			});
 
-			await expect(
-				callTool('browser_start_session', { url: 'https://github.com/n8n' }, ctx),
-			).rejects.toThrow('Session approvals are not available for this tool.');
+			expect(
+				await callTool('browser_start_session', { url: 'https://github.com/n8n' }, ctx),
+			).toEqual(failedWith('Session approvals are not available for this tool.'));
 			expect(sessions.start).not.toHaveBeenCalled();
 		});
 

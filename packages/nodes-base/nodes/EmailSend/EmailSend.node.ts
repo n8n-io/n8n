@@ -12,7 +12,7 @@ export class EmailSend extends VersionedNodeType {
 			icon: 'node:send-mail',
 			iconColor: 'black',
 			group: ['output'],
-			defaultVersion: 2.1,
+			defaultVersion: 2.2,
 			description: 'Sends an email using SMTP protocol',
 		};
 
@@ -20,6 +20,7 @@ export class EmailSend extends VersionedNodeType {
 			1: new EmailSendV1(baseDescription),
 			2: new EmailSendV2(baseDescription),
 			2.1: new EmailSendV2(baseDescription),
+			2.2: new EmailSendV2(baseDescription),
 		};
 
 		super(nodeVersions, baseDescription);

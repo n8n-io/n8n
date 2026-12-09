@@ -13,13 +13,13 @@ public API endpoint gets into the node with no manual node code.
 
 | Command | What it does |
 |---------|--------------|
-| `pnpm --filter @n8n/n8n-node-codegen generate` | Prints the operations of the node and writes `properties.generated.ts`. When the file is up to date, it does not change the file. |
-| `pnpm --filter @n8n/n8n-node-codegen generate --check` | Fails when `properties.generated.ts` is out of date, and names the new and the removed operations. It does not write the file. |
+| `pnpm --filter @n8n/n8n-node-codegen generate` | Prints the operations of the node and writes the generated files again. It deletes the file of a tag that is not in the spec. |
+| `pnpm --filter @n8n/n8n-node-codegen generate --check` | Fails when a generated file is out of date, missing or extra. It names these files, and the new and the removed operations. It does not write the files. |
 | `pnpm --filter @n8n/n8n-node-codegen generate --check --base <file>` | Runs `generate --check`, and also fails when your changes break saved workflows. See [Check for breaking changes](#check-for-breaking-changes). |
 | `pnpm --filter @n8n/n8n-node-codegen test` | Runs the tests. |
 
 The `generate` commands fail when the node has errors, and then they do not
-write the file. Do not edit `properties.generated.ts` manually.
+write the files. Do not edit the generated files manually.
 
 ## How it works
 
@@ -29,7 +29,7 @@ flowchart LR
   routes["cli: openapi.decorator-routes.generated.yml"] -->|redocly bundle| bundle["dist/routes.yml"] --> generator
   overrides["nodes-base: nodes/N8n/v2/overrides.ts"] --> generator
   generator --> report["operations of the node"]
-  generator --> properties["nodes-base: nodes/N8n/v2/generated/properties.generated.ts"]
+  generator --> generated["nodes-base: nodes/N8n/v2/generated"]
 ```
 
 - `packages/cli/src/public-api/v1/openapi.yml` gives the tags, their display
@@ -49,6 +49,12 @@ flowchart LR
   The entry `'*'` has only `fields`. These fields apply to all operations.
   The file also exports `defaultResource`, the default resource of the node.
   See [Defaults](#defaults).
+- `packages/nodes-base/nodes/N8n/v2/generated` gets the generated files:
+  - `<resource>.generated.ts` for each tag of the spec, for example
+    `workflow.generated.ts`. It has the operation field and the fields of the
+    resource. When the node has no operations of the tag, the file has no fields.
+  - `properties.generated.ts`. It has the resource field and imports each
+    resource file. `N8nV2.node.ts` imports this file.
 
 The generator makes these parts of the node:
 
@@ -84,10 +90,15 @@ The tests in `src/__tests__/build-properties.test.ts` show each rule.
 2. Run `generate`. If it shows errors, correct them. See [Errors](#errors).
 3. If the operation sends a request in a way that no workflow test covers, for
    example the first flattened list or the first empty response, add one test
-   to `packages/nodes-base/nodes/N8n/test/v2/node/N8nV2.test.ts`.
-4. Commit `overrides.ts` and `properties.generated.ts` together.
+   to the test file of the resource in
+   `packages/nodes-base/nodes/N8n/test/v2/node`, for example `workflow.test.ts`.
+   If the resource has no test file, add one. `helpers.ts` has the shared setup.
+4. Commit `overrides.ts` and the generated files together. The changes are in
+   the file of the resource. `properties.generated.ts` changes only when the
+   resource gets its first operation.
 
 To keep an operation out of the node, give its entry `exclude` with a reason.
+Put a new entry in the group of its resource.
 
 ### Send one item of a list
 
@@ -217,14 +228,15 @@ workflows. The check compares the node with the node in `<file>`, for example
 with `properties.generated.ts` on master. It fails on the changes from the
 table above. The path is relative to `packages/@n8n/n8n-node-codegen`.
 
-To compare with master, save `properties.generated.ts` from the commit where
-your branch starts from master, and give this file to the check. Run these
-commands from the repository root:
+`<file>` imports the resource files next to it. To compare with master, save
+the generated files from the commit where your branch starts from master, and
+give `properties.generated.ts` to the check. Run these commands from the
+repository root:
 
 ```bash
-mkdir -p packages/@n8n/n8n-node-codegen/dist
-git show "$(git merge-base HEAD origin/master)":packages/nodes-base/nodes/N8n/v2/generated/properties.generated.ts > packages/@n8n/n8n-node-codegen/dist/base.ts
-pnpm --filter @n8n/n8n-node-codegen generate --check --base dist/base.ts
+mkdir -p packages/@n8n/n8n-node-codegen/dist/base
+git archive "$(git merge-base HEAD origin/master):packages/nodes-base/nodes/N8n/v2/generated" | tar -x -C packages/@n8n/n8n-node-codegen/dist/base
+pnpm --filter @n8n/n8n-node-codegen generate --check --base dist/base/properties.generated.ts
 ```
 
 In a pull request, the n8n node check compares the node with the base branch.
@@ -241,7 +253,7 @@ The label applies to all later commits of the pull request.
   `overrides.ts`. A change in the spec also corrects the API docs, and a text
   change does not change the API. Use `fields` when the node needs a different
   field, for example a resource locator, or a text that only the node needs.
-- The node lint checks the texts in `properties.generated.ts`. If it reports a
+- The node lint checks the texts in the generated files. If it reports a
   text, correct the text in the spec. For example, a description with one
   sentence must not end with a period, and `id` must be `ID`. If the text
   contains code, for example the field `id`, change the words around the code,

@@ -101,7 +101,7 @@ export class CloudBrowserSessionManager {
 		await this.locks.get(threadId);
 		const connected = this.sessions.get(threadId);
 		if (!connected?.toolkit.connection.isConnected) {
-			if (connected) await this.releaseBecause(threadId, 'connectionLost');
+			if (connected) await this.releaseBecause(connected, 'connectionLost');
 			return await fn(undefined);
 		}
 
@@ -207,60 +207,63 @@ export class CloudBrowserSessionManager {
 		const provider = this.selectProvider();
 		const { session, connectUrl } = await provider.createSession(scope, options);
 
-		const { createBrowserTools } = await import('@n8n/mcp-browser');
-		const toolkit = createBrowserTools(
-			{ mode: 'remote' },
-			{
-				cdpEndpoint: connectUrl,
-				maxPageEventEntries: MAX_PAGE_EVENT_ENTRIES,
-				releaseConsoleHandles: true,
-				trackVisitedOrigins: true,
-			},
-		);
+		let toolkit: BrowserToolkit | undefined;
 		try {
+			const { createBrowserTools } = await import('@n8n/mcp-browser');
+			toolkit = createBrowserTools(
+				{ mode: 'remote' },
+				{
+					cdpEndpoint: connectUrl,
+					maxPageEventEntries: MAX_PAGE_EVENT_ENTRIES,
+					releaseConsoleHandles: true,
+					trackVisitedOrigins: true,
+				},
+			);
 			await toolkit.connection.connect();
+			const { adapter, activePageId } = toolkit.connection.getConnection();
+			const connected: ConnectedSession = {
+				session,
+				scope,
+				provider,
+				toolkit,
+				allowedHostnames: new Set(),
+				windows: [activePageId],
+				windowReportedToAgent: activePageId,
+				pendingCalls: 0,
+			};
+			// The connection uses this hook to clear its own state, so ours runs after it.
+			const onDisconnect = adapter.onDisconnect;
+			adapter.onDisconnect = (reason, details) => {
+				onDisconnect?.(reason, details);
+				void this.onConnectionLost(connected);
+			};
+			const onPageChange = adapter.onPageChange;
+			adapter.onPageChange = (change) => {
+				onPageChange?.(change);
+				const { windows } = connected;
+				if (change.type === 'opened') windows.push(change.pageId);
+				// A page that was open before the session connected is not in the list.
+				const closed = windows.indexOf(change.pageId);
+				if (change.type === 'closed' && closed !== -1) windows.splice(closed, 1);
+				this.moveToCurrentWindow(connected);
+			};
+
+			this.logger.info('Cloud browser session started', {
+				threadId: scope.threadId,
+				sessionId: session.id,
+			});
+			return connected;
 		} catch (error) {
+			// The session exists at the provider, so it is released also when no tool could use it.
 			this.logger.warn('Failed to connect to a cloud browser session', {
 				threadId: scope.threadId,
 				sessionId: session.id,
 				...safeErrorDetails(error),
 			});
+			await toolkit?.connection.disconnect().catch(() => {});
 			await this.releaseWithProvider(provider, scope, session.id);
 			throw error;
 		}
-
-		this.logger.info('Cloud browser session started', {
-			threadId: scope.threadId,
-			sessionId: session.id,
-		});
-		const { adapter, activePageId } = toolkit.connection.getConnection();
-		const connected: ConnectedSession = {
-			session,
-			scope,
-			provider,
-			toolkit,
-			allowedHostnames: new Set(),
-			windows: [activePageId],
-			windowReportedToAgent: activePageId,
-			pendingCalls: 0,
-		};
-		// The connection uses this hook to clear its own state, so ours runs after it.
-		const onDisconnect = adapter.onDisconnect;
-		adapter.onDisconnect = (reason, details) => {
-			onDisconnect?.(reason, details);
-			void this.onConnectionLost(connected);
-		};
-		const onPageChange = adapter.onPageChange;
-		adapter.onPageChange = (change) => {
-			onPageChange?.(change);
-			const { windows } = connected;
-			if (change.type === 'opened') windows.push(change.pageId);
-			// A page that was open before the session connected is not in the list.
-			const closed = windows.indexOf(change.pageId);
-			if (change.type === 'closed' && closed !== -1) windows.splice(closed, 1);
-			this.moveToCurrentWindow(connected);
-		};
-		return connected;
 	}
 
 	/**
@@ -298,7 +301,7 @@ export class CloudBrowserSessionManager {
 		// A session that this manager closed is no longer the session of the thread.
 		if (this.sessions.get(threadId) !== connected) return;
 		this.logger.warn('Cloud browser session lost', { threadId, sessionId: connected.session.id });
-		await this.releaseBecause(threadId, 'connectionLost');
+		await this.releaseBecause(connected, 'connectionLost');
 	}
 
 	/** Disconnects the tools from the thread's session and releases it. Call it under the lock. */
@@ -349,15 +352,25 @@ export class CloudBrowserSessionManager {
 				threadId: connected.scope.threadId,
 				sessionId: connected.session.id,
 			});
-			await this.releaseBecause(connected.scope.threadId, 'idleTimeout');
+			await this.releaseBecause(connected, 'idleTimeout');
 		}, CLOUD_BROWSER_SESSION_IDLE_TIMEOUT_MS);
 		// The timer alone must not keep the process running.
 		connected.idleTimer.unref();
 	}
 
-	/** Releases a session that the agent did not close, and keeps the reason for the agent. */
-	private async releaseBecause(threadId: string, reason: CloudBrowserSessionClosedReason) {
-		await this.withLock(threadId, async () => await this.end(threadId, reason));
+	/**
+	 * Releases a session that the agent did not close, and keeps the reason for the agent.
+	 * Does nothing when the thread has another session by the time the lock is free.
+	 */
+	private async releaseBecause(
+		connected: ConnectedSession,
+		reason: CloudBrowserSessionClosedReason,
+	) {
+		const { threadId } = connected.scope;
+		await this.withLock(threadId, async () => {
+			if (this.sessions.get(threadId) !== connected) return;
+			await this.end(threadId, reason);
+		});
 	}
 
 	/** Runs `fn` after every earlier start or release of the thread has settled. */
@@ -384,7 +397,7 @@ function currentWindow({ windows }: ConnectedSession) {
  * connect URL of the session, which holds a signing key, or the sites the user
  * visited.
  */
-function safeErrorDetails(error: unknown) {
+export function safeErrorDetails(error: unknown) {
 	const { extra } = error instanceof BaseError ? error : {};
 	return {
 		errorName: ensureError(error).name,
