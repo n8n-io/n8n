@@ -83,24 +83,46 @@ async function runInteractive(command, args, options = {}) {
 async function main() {
 	const rawArgs = process.argv.slice(2);
 	const dryRun = rawArgs.includes('--dry-run');
-	const packagePathArg = rawArgs.find((arg) => !arg.startsWith('--'));
+	const skipVerify = rawArgs.includes('--skip-verify');
+	const refIndex = rawArgs.indexOf('--ref');
+	const verifyRefValueIndex = refIndex !== -1 ? refIndex + 1 : -1;
+	const verifyRef =
+		verifyRefValueIndex !== -1 && rawArgs[verifyRefValueIndex]
+			? rawArgs[verifyRefValueIndex]
+			: 'master';
+	const packagePathArg = rawArgs.find(
+		(arg, index) => !arg.startsWith('--') && index !== verifyRefValueIndex,
+	);
 
 	const projects = await getMonorepoProjects();
 	const pkg = resolveOnboardPackage(packagePathArg ?? '', projects);
+	const relativePkgPath = path.relative(process.cwd(), pkg.path);
 	const exists = await isPackagePublishedOnNpm(pkg.name);
 
 	const pnpmHomeBin = process.env.PNPM_HOME ? path.join(process.env.PNPM_HOME, 'pnpm') : null;
 	const pnpmBin = pnpmHomeBin && existsSync(pnpmHomeBin) ? pnpmHomeBin : 'pnpm';
 	const trustArgs = buildNpmTrustArgs(pkg.name);
+	const dispatchArgs = [
+		'workflow',
+		'run',
+		TRUST_WORKFLOW_FILE,
+		'--ref',
+		verifyRef,
+		'-f',
+		`verify-package-path=${relativePkgPath}`,
+	];
 
 	if (dryRun) {
-		console.log(`[dry-run] Package: ${pkg.name} (${pkg.path})`);
+		console.log(`[dry-run] Package: ${pkg.name} (${relativePkgPath})`);
 		console.log(
 			exists
 				? `[dry-run] Already exists on npm — would skip ${BOOTSTRAP_VERSION} bootstrap publish`
 				: `[dry-run] Would publish ${pkg.name}@${BOOTSTRAP_VERSION} under tag '${BOOTSTRAP_TAG}'`,
 		);
 		console.log(`[dry-run] Would run: npm ${trustArgs.join(' ')}`);
+		if (!skipVerify) {
+			console.log(`[dry-run] Would run: gh ${dispatchArgs.join(' ')}`);
+		}
 		return;
 	}
 
@@ -134,6 +156,11 @@ async function main() {
 
 	console.log(`Configuring npm Trusted Publishing for ${pkg.name}...`);
 	await runInteractive('npm', trustArgs);
+
+	if (!skipVerify) {
+		console.log(`Dispatching OIDC verification in ${TRUST_WORKFLOW_FILE} (ref: ${verifyRef})...`);
+		await runInteractive('gh', dispatchArgs);
+	}
 	console.log(
 		`Done. ${pkg.name} is onboarded for ${TRUST_REPO}/${TRUST_WORKFLOW_FILE} (env: ${TRUST_ENVIRONMENT}).`,
 	);

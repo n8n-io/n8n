@@ -809,4 +809,29 @@ describe('unpublished package handling', () => {
 		assert.deepEqual(publish.needs, ['determine-version-info']);
 		assert.equal(publish.if, 'github.event.pull_request.merged == true');
 	});
+
+	it('isolates workflow_dispatch in release-publish.yml to verify-trusted-publishing only', () => {
+		const { jobs } = releasePublish;
+		assert.equal(jobs['verify-trusted-publishing'].if, "github.event_name == 'workflow_dispatch'");
+		assert.equal(
+			jobs['determine-version-info'].if,
+			"github.event_name == 'pull_request' && github.event.pull_request.merged == true",
+		);
+
+		for (const [name, job] of Object.entries(jobs)) {
+			if (name === 'verify-trusted-publishing' || name === 'determine-version-info') continue;
+			const needs = Array.isArray(job.needs) ? job.needs : job.needs ? [job.needs] : [];
+			assert.ok(
+				needs.includes('determine-version-info'),
+				`Job '${name}' must depend on determine-version-info so workflow_dispatch skips it`,
+			);
+			if (typeof job.if === 'string' && job.if.includes('always()')) {
+				assert.ok(
+					job.if.includes('github.event.pull_request.merged == true') ||
+						job.if.includes("needs.publish-to-npm.result == 'success'"),
+					`Job '${name}' uses always() without guarding against workflow_dispatch`,
+				);
+			}
+		}
+	});
 });
