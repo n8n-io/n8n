@@ -40,6 +40,7 @@ describe('ExecutionLimitsSnapshot', () => {
 		vi.resetAllMocks();
 		assignmentRepository.findInstanceLimits.mockResolvedValue(INSTANCE_LIMITS);
 		assignmentRepository.findAllAssignments.mockResolvedValue(PROJECT_POLICIES);
+		assignmentRepository.findScopePolicy.mockResolvedValue(null);
 		publisher.publishCommand.mockResolvedValue();
 		licenseState.isExecutionLimitsLicensed.mockReturnValue(true);
 		snapshot = new ExecutionLimitsSnapshot(
@@ -58,39 +59,39 @@ describe('ExecutionLimitsSnapshot', () => {
 	it('reads the limits of a project after a load', async () => {
 		await snapshot.reload();
 
-		expect(snapshot.read('limited')).toEqual(LIMITED);
-		expect(snapshot.read('other')).toEqual(UNLIMITED);
+		expect(snapshot.read('limited', 'team')).toEqual(LIMITED);
+		expect(snapshot.read('other', 'team')).toEqual(UNLIMITED);
 	});
 
 	it('gives only the instance limit to a run with no project', async () => {
 		await snapshot.reload();
 
-		expect(snapshot.read(null)).toEqual(UNLIMITED);
+		expect(snapshot.read(null, 'team')).toEqual(UNLIMITED);
 	});
 
 	it('has nothing to read until a load succeeds', async () => {
 		assignmentRepository.findInstanceLimits.mockRejectedValueOnce(new Error('database is down'));
 
 		await snapshot.reload();
-		expect(snapshot.read('limited')).toBeNull();
+		expect(snapshot.read('limited', 'team')).toBeNull();
 
 		await snapshot.reload();
-		expect(snapshot.read('limited')).toEqual(LIMITED);
+		expect(snapshot.read('limited', 'team')).toEqual(LIMITED);
 	});
 
 	it('reloads on every refresh interval after the start, until the stop', async () => {
 		vi.useFakeTimers();
 		await snapshot.start();
-		expect(snapshot.read('limited')).toEqual(LIMITED);
+		expect(snapshot.read('limited', 'team')).toEqual(LIMITED);
 
 		assignmentRepository.findAllAssignments.mockResolvedValue([]);
 		await vi.advanceTimersByTimeAsync(REFRESH_INTERVAL_MS);
-		expect(snapshot.read('limited')).toEqual(UNLIMITED);
+		expect(snapshot.read('limited', 'team')).toEqual(UNLIMITED);
 
 		snapshot.stop();
 		assignmentRepository.findAllAssignments.mockResolvedValue(PROJECT_POLICIES);
 		await vi.advanceTimersByTimeAsync(REFRESH_INTERVAL_MS);
-		expect(snapshot.read('limited')).toEqual(UNLIMITED);
+		expect(snapshot.read('limited', 'team')).toEqual(UNLIMITED);
 	});
 
 	it.each([
@@ -102,7 +103,7 @@ describe('ExecutionLimitsSnapshot', () => {
 
 		await snapshot.reload();
 
-		expect(snapshot.read('limited')).toEqual(LIMITED);
+		expect(snapshot.read('limited', 'team')).toEqual(LIMITED);
 	});
 
 	it('loads the changed limits on a reload request, with no instance limit when there is no instance policy', async () => {
@@ -112,7 +113,7 @@ describe('ExecutionLimitsSnapshot', () => {
 
 		await snapshot.reload();
 
-		expect(snapshot.read('limited')).toEqual({ instance: null, project: null });
+		expect(snapshot.read('limited', 'team')).toEqual({ instance: null, project: null });
 	});
 
 	it('applies the lowest policy of a project that has several policies', async () => {
@@ -123,9 +124,101 @@ describe('ExecutionLimitsSnapshot', () => {
 
 		await snapshot.reload();
 
-		expect(snapshot.read('limited')?.project).toMatchObject({
+		expect(snapshot.read('limited', 'team')?.project).toMatchObject({
 			maxExecutions: 5,
 			policy: { id: 'low', name: 'name-low' },
+		});
+	});
+
+	describe('personal projects policy', () => {
+		const PERSONAL_POLICY = { id: 'personal-1', name: 'Personal cap' };
+		const scopePolicy = (maxExecutions: number | null) => ({
+			policyId: PERSONAL_POLICY.id,
+			name: PERSONAL_POLICY.name,
+			periodUnit: 'week' as const,
+			maxExecutions,
+		});
+		const PERSONAL_LIMIT = { periodUnit: 'week', maxExecutions: 7, policy: PERSONAL_POLICY };
+
+		beforeEach(() => {
+			assignmentRepository.findScopePolicy.mockResolvedValue(scopePolicy(7));
+		});
+
+		it('gives a personal project the policy of the scope, with the id and name of the policy', async () => {
+			await snapshot.reload();
+
+			expect(snapshot.read('mine', 'personal')?.project).toEqual(PERSONAL_LIMIT);
+			expect(assignmentRepository.findScopePolicy).toHaveBeenCalledWith('personalProjects', {});
+		});
+
+		it('does not give the policy of the scope to a team project', async () => {
+			await snapshot.reload();
+
+			expect(snapshot.read('other', 'team')?.project).toBeNull();
+			expect(snapshot.read('limited', 'team')?.project).toMatchObject({ maxExecutions: 50 });
+		});
+
+		it('reads the assignments when the type of the project is unknown', async () => {
+			await snapshot.reload();
+
+			expect(snapshot.read('limited', null)?.project).toMatchObject({ maxExecutions: 50 });
+			expect(snapshot.read('mine', null)?.project).toBeNull();
+		});
+
+		it('gives a personal project no limit when the scope has no policy', async () => {
+			assignmentRepository.findScopePolicy.mockResolvedValue(null);
+
+			await snapshot.reload();
+
+			expect(snapshot.read('mine', 'personal')?.project).toBeNull();
+			expect(snapshot.read('limited', 'personal')?.project).toBeNull();
+		});
+
+		it('gives a personal project with its own assignment the policy of the scope', async () => {
+			await snapshot.reload();
+
+			expect(snapshot.read('limited', 'personal')?.project).toEqual(PERSONAL_LIMIT);
+		});
+
+		it('gives no project limit and no limited scope when the policy of the scope has no maximum', async () => {
+			assignmentRepository.findScopePolicy.mockResolvedValue(scopePolicy(null));
+
+			await snapshot.reload();
+
+			expect(snapshot.read('mine', 'personal')?.project).toBeNull();
+			expect(snapshot.readLoaded()?.limitedScopes.map(({ scope }) => scope.type)).toEqual([
+				'instance',
+				'project',
+			]);
+		});
+
+		it('lists the personal projects scope among the limited scopes', async () => {
+			await snapshot.reload();
+
+			expect(snapshot.readLoaded()?.limitedScopes).toContainEqual({
+				scope: { type: 'personalProjects' },
+				limit: PERSONAL_LIMIT,
+			});
+		});
+
+		it('gives every personal project the new limit after a reload with a changed policy', async () => {
+			await snapshot.reload();
+			expect(snapshot.read('old', 'personal')?.project?.maxExecutions).toBe(7);
+
+			assignmentRepository.findScopePolicy.mockResolvedValue(scopePolicy(3));
+			await snapshot.reload();
+
+			expect(snapshot.read('old', 'personal')?.project?.maxExecutions).toBe(3);
+			expect(snapshot.read('new', 'personal')?.project?.maxExecutions).toBe(3);
+		});
+
+		it('keeps the loaded limits when the read of the scope policy fails', async () => {
+			await snapshot.reload();
+			assignmentRepository.findScopePolicy.mockRejectedValueOnce(new Error('database is down'));
+
+			await snapshot.reload();
+
+			expect(snapshot.read('mine', 'personal')?.project).toEqual(PERSONAL_LIMIT);
 		});
 	});
 
@@ -231,9 +324,11 @@ describe('ExecutionLimitsSnapshot', () => {
 			await snapshot.reload();
 
 			const loaded = snapshot.readLoaded();
-			expect(loaded?.limitOf({ type: 'project', projectId: 'open' })).toBeNull();
+			expect(
+				loaded?.limitOf({ type: 'project', projectId: 'open', projectType: 'team' }),
+			).toBeNull();
 			expect(scopesOf(loaded)?.map(({ scope }) => scope.type)).toEqual(['instance']);
-			expect(snapshot.read('open')?.project).toBeNull();
+			expect(snapshot.read('open', 'team')?.project).toBeNull();
 		});
 
 		it('gives each project the period of its own policy', async () => {
@@ -245,8 +340,12 @@ describe('ExecutionLimitsSnapshot', () => {
 			await snapshot.reload();
 
 			const loaded = snapshot.readLoaded();
-			expect(loaded?.limitOf({ type: 'project', projectId: 'daily' })?.periodUnit).toBe('day');
-			expect(loaded?.limitOf({ type: 'project', projectId: 'monthly' })?.periodUnit).toBe('month');
+			expect(
+				loaded?.limitOf({ type: 'project', projectId: 'daily', projectType: 'team' })?.periodUnit,
+			).toBe('day');
+			expect(
+				loaded?.limitOf({ type: 'project', projectId: 'monthly', projectType: 'team' })?.periodUnit,
+			).toBe('month');
 		});
 
 		it('gives a new object at each successful load only', async () => {
@@ -268,7 +367,7 @@ describe('ExecutionLimitsSnapshot', () => {
 		it('reloads this process and tells the other processes to reload', async () => {
 			await snapshot.refreshAfterWrite();
 
-			expect(snapshot.read('limited')).toEqual(LIMITED);
+			expect(snapshot.read('limited', 'team')).toEqual(LIMITED);
 			expect(publisher.publishCommand).toHaveBeenCalledExactlyOnceWith({
 				command: 'reload-execution-limits',
 			});
@@ -283,7 +382,7 @@ describe('ExecutionLimitsSnapshot', () => {
 
 	it('skips reading from the database and clears loaded limits when unlicensed', async () => {
 		await snapshot.reload();
-		expect(snapshot.read('limited')).toEqual(LIMITED);
+		expect(snapshot.read('limited', 'team')).toEqual(LIMITED);
 		vi.clearAllMocks();
 
 		licenseState.isExecutionLimitsLicensed.mockReturnValue(false);
@@ -291,7 +390,7 @@ describe('ExecutionLimitsSnapshot', () => {
 
 		expect(assignmentRepository.findInstanceLimits).not.toHaveBeenCalled();
 		expect(assignmentRepository.findAllAssignments).not.toHaveBeenCalled();
-		expect(snapshot.read('limited')).toBeNull();
+		expect(snapshot.read('limited', 'team')).toBeNull();
 		expect(snapshot.readLoaded()).toBeNull();
 	});
 
@@ -301,12 +400,12 @@ describe('ExecutionLimitsSnapshot', () => {
 
 		await snapshot.start();
 		expect(assignmentRepository.findInstanceLimits).not.toHaveBeenCalled();
-		expect(snapshot.read('limited')).toBeNull();
+		expect(snapshot.read('limited', 'team')).toBeNull();
 
 		licenseState.isExecutionLimitsLicensed.mockReturnValue(true);
 		await vi.advanceTimersByTimeAsync(REFRESH_INTERVAL_MS);
 
-		expect(snapshot.read('limited')).toEqual(LIMITED);
+		expect(snapshot.read('limited', 'team')).toEqual(LIMITED);
 	});
 
 	it.each(['reload-execution-limits', 'pubsub-reconnected'])('reloads on %s', (eventName) => {

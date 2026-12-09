@@ -176,8 +176,27 @@ describe('ProjectService', () => {
 
 				expect(await assignmentsOf(project.id)).toEqual([policyId]);
 				expect(
-					Container.get(ExecutionLimitsService).getApplicableLimits(project.id)?.project,
+					Container.get(ExecutionLimitsService).getApplicableLimits(project.id, 'team')?.project,
 				).toMatchObject({ policy: { id: policyId }, maxExecutions: 10 });
+			});
+
+			it('writes no assignment for a personal project and gives a new team project only the newProjects policy', async () => {
+				const [personalPolicy, newProjectsPolicy] = [
+					await createPolicy('Personal'),
+					await createPolicy('New projects'),
+				];
+				await assignmentService.assignPolicyToScope(personalPolicy, 'personalProjects', actor());
+				await assignmentService.assignPolicyToScope(newProjectsPolicy, 'newProjects', actor());
+
+				const personal = await getPersonalProject(await createUser());
+				const team = await createProject('New');
+
+				expect(await assignmentsOf(personal.id)).toEqual([]);
+				expect(await assignmentsOf(team.id)).toEqual([newProjectsPolicy]);
+				expect(
+					Container.get(ExecutionLimitsService).getApplicableLimits(personal.id, 'personal')
+						?.project,
+				).toMatchObject({ policy: { id: personalPolicy }, maxExecutions: 10 });
 			});
 
 			it('assigns no policy when newProjects has no policy', async () => {
