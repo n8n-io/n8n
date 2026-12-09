@@ -32,6 +32,33 @@ export async function indexColumnsInOrder(
 	return definition ? columnsOfDefinition(definition) : undefined;
 }
 
+/**
+ * Columns of every index of a table, each in the order the index declares them. Includes the
+ * index of the primary key on Postgres. Read the DDL back for the reason `indexColumnsInOrder` gives.
+ */
+export async function indexColumnListsOfTable(
+	context: TestMigrationContext,
+	tableName: string,
+): Promise<string[][]> {
+	const name = `${context.tablePrefix}${tableName}`;
+
+	const definitions = context.isSqlite
+		? (
+				await context.runQuery<Array<{ sql: string }>>(
+					"SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = :name AND sql IS NOT NULL",
+					{ name },
+				)
+			).map(({ sql }) => sql)
+		: (
+				await context.runQuery<Array<{ indexdef: string }>>(
+					'SELECT indexdef FROM pg_indexes WHERE tablename = :name',
+					{ name },
+				)
+			).map(({ indexdef }) => indexdef);
+
+	return definitions.map(columnsOfDefinition);
+}
+
 function columnsOfDefinition(definition: string): string[] {
 	// The column list is the last parenthesised group: `... ON "t" ("a", "b")`, and on Postgres
 	// `... USING btree ("a", b)` — where unreserved identifiers come back unquoted.
