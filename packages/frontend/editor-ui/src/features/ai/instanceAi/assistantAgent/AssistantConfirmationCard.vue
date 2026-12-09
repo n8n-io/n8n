@@ -468,6 +468,7 @@ function onApprovalSelect(key: string) {
 			v-else-if="variant === 'domain-access' && input.domainAccess"
 			:url="input.domainAccess.url"
 			:host="input.domainAccess.host"
+			:requests="input.domainAccess.requests"
 			:severity="input.severity"
 			:ask-reason="input.askReason"
 			@decide="submit"

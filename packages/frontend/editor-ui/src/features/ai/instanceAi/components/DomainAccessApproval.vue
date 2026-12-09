@@ -14,6 +14,8 @@ interface DomainProps {
 	askReason?: InstanceAiApprovalAskReason;
 	url: string;
 	host: string;
+	/** Every request that one decision covers, when there is more than one. */
+	requests?: Array<{ url: string; host: string }>;
 	query?: never;
 }
 
@@ -23,6 +25,7 @@ interface WebSearchProps {
 	query: string;
 	url?: never;
 	host?: never;
+	requests?: never;
 }
 
 const props = defineProps<DomainProps | WebSearchProps>();
@@ -38,23 +41,37 @@ const resolved = ref(false);
 const isWebSearch = computed(() => props.query !== undefined);
 const isDestructive = computed(() => props.severity === 'destructive');
 
-const promptText = computed(() =>
-	isWebSearch.value
-		? i18n.baseText('instanceAi.webSearch.prompt')
-		: i18n.baseText('instanceAi.domainAccess.prompt', {
-				interpolate: { domain: props.host ?? '' },
-			}),
-);
+const hosts = computed(() => [
+	...new Set(props.requests?.map(({ host }) => host) ?? (props.host ? [props.host] : [])),
+]);
+const isMultiHost = computed(() => hosts.value.length > 1);
 
-const previewText = computed(() => (isWebSearch.value ? props.query : props.url) ?? '');
+const promptText = computed(() => {
+	if (isWebSearch.value) return i18n.baseText('instanceAi.webSearch.prompt');
+	if (isMultiHost.value) {
+		return i18n.baseText('instanceAi.domainAccess.promptHosts', {
+			interpolate: { count: String(hosts.value.length) },
+		});
+	}
+	return i18n.baseText('instanceAi.domainAccess.prompt', {
+		interpolate: { domain: props.host ?? '' },
+	});
+});
 
-const persistentLabel = computed(() =>
-	isWebSearch.value
-		? i18n.baseText('instanceAi.webSearch.allowThread')
-		: i18n.baseText('instanceAi.domainAccess.allowDomain', {
-				interpolate: { domain: props.host ?? '' },
-			}),
-);
+// One decision covers every listed request, so the card shows all of them.
+const previewText = computed(() => {
+	if (isWebSearch.value) return props.query ?? '';
+	if (props.requests?.length) return props.requests.map(({ url }) => url).join('\n');
+	return props.url ?? '';
+});
+
+const persistentLabel = computed(() => {
+	if (isWebSearch.value) return i18n.baseText('instanceAi.webSearch.allowThread');
+	if (isMultiHost.value) return i18n.baseText('instanceAi.domainAccess.allowHosts');
+	return i18n.baseText('instanceAi.domainAccess.allowDomain', {
+		interpolate: { domain: props.host ?? '' },
+	});
+});
 
 // Mirrors the floating-approval layout: persistent option first, single-use
 // allow next, deny last. Destructive hides the persistent row by design.

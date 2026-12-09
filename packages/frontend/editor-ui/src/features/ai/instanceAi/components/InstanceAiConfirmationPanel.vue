@@ -591,6 +591,7 @@ function handleQuestionsSubmit(conf: InstanceAiConfirmation, answers: QuestionAn
 				data-test-id="instance-ai-confirmation-panel"
 				:url="chunk.item.toolCall.confirmation.domainAccess.url"
 				:host="chunk.item.toolCall.confirmation.domainAccess.host"
+				:requests="chunk.item.toolCall.confirmation.domainAccess.requests"
 				:severity="chunk.item.toolCall.confirmation.severity"
 				:ask-reason="chunk.item.toolCall.confirmation.askReason"
 				@decide="handleDomainDecision(chunk.item.toolCall.confirmation, $event)"

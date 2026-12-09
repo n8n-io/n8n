@@ -43,6 +43,43 @@ describe('DomainAccessApproval', () => {
 		);
 	});
 
+	it('lists every request when one decision covers several domains', async () => {
+		const requests = [
+			{ url: 'https://api.example.com/a', host: 'api.example.com' },
+			{ url: 'https://other.example.org/b', host: 'other.example.org' },
+		];
+		const { getByText, getByTestId, emitted } = render({
+			props: { ...requests[0], requests },
+		});
+
+		expect(getByText('Allow n8n Assistant to access 2 domains?')).toBeVisible();
+		expect(
+			getByText(/https:\/\/api\.example\.com\/a\s+https:\/\/other\.example\.org\/b/),
+		).toBeVisible();
+		expect(getByTestId('domain-access-allow-domain')).toHaveTextContent(
+			'Always allow these domains',
+		);
+
+		await fireEvent.click(getByTestId('domain-access-allow-domain'));
+
+		expect(emitted().decide).toEqual([
+			[{ kind: 'domainAccessApprove', domainAccessAction: 'allow_domain' }],
+		]);
+	});
+
+	it('names the domain when every request goes to the same one', () => {
+		const requests = [
+			{ url: 'https://api.example.com/a', host: 'api.example.com' },
+			{ url: 'https://api.example.com/b', host: 'api.example.com' },
+		];
+		const { getByText } = render({ props: { ...requests[0], requests } });
+
+		expect(getByText('Allow n8n Assistant to access api.example.com?')).toBeVisible();
+		expect(
+			getByText(/https:\/\/api\.example\.com\/a\s+https:\/\/api\.example\.com\/b/),
+		).toBeVisible();
+	});
+
 	it('shows no reason without one', () => {
 		const { getByText, queryByTestId } = render({ props: { query: 'n8n release notes' } });
 

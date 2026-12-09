@@ -6,6 +6,8 @@ import {
 	mcpToolWorkflow,
 } from '../../../__tests__/agent-tool-workflow';
 import { executeTool } from '../../../__tests__/tool-test-utils';
+import { applyApprovalReview } from '../../../approval-review/approval-review';
+import { createToolRegistry } from '../../../tool-registry';
 import { createDomainAccessTracker, type DomainAccessTracker } from '../../../domain-access';
 import { successfulVerification } from '../../../__tests__/verification-fixtures';
 import type { WorkflowLoopStorage } from '../../../storage/workflow-loop-storage';
@@ -2660,5 +2662,97 @@ describe('workflow_builder_verify_built_workflow tool — request hosts', () => 
 
 		const run = vi.mocked(ctx.domainContext.executionService.run);
 		expect(run.mock.calls[0][2]).toMatchObject({ verificationPinData: { Fetch: [{}] } });
+	});
+
+	describe('with several hosts', () => {
+		const twoHostNodes = [
+			...workflowNodes,
+			{
+				name: 'Lookup',
+				type: 'n8n-nodes-base.httpRequest',
+				parameters: { method: 'GET', url: 'https://lookup.example.org/v1' },
+			},
+		];
+
+		function setupTwoHosts() {
+			const context = makeContext(
+				makeBuildOutcome({
+					nodeSimulationPlan: [executeVerdict('Fetch'), executeVerdict('Lookup')],
+				}),
+				{ executionId: 'exec-1', status: 'success', data: {} },
+				{ workflowNodes: twoHostNodes },
+			);
+			context.ctx.domainContext.domainAccessTracker = createDomainAccessTracker();
+			const tool = createVerifyBuiltWorkflowTool(context.ctx as unknown as OrchestrationContext);
+			return { ...context, tool };
+		}
+
+		it('asks about every host on one card and runs once after one answer', async () => {
+			const { ctx, tool } = setupTwoHosts();
+			const suspend = vi.fn(async (payload: unknown) => await Promise.resolve(payload));
+			const card = await executeTool(tool, { workItemId: 'wi-1', workflowId: 'wf-1' }, { suspend });
+
+			expect(card).toMatchObject({
+				domainAccess: {
+					requests: [
+						{ host: 'api.example.com', url: 'https://api.example.com/items' },
+						{ host: 'lookup.example.org', url: 'https://lookup.example.org/v1' },
+					],
+				},
+			});
+
+			await executeTool<VerifyBuiltWorkflowOutput>(
+				tool,
+				{ workItemId: 'wi-1', workflowId: 'wf-1' },
+				{
+					suspend,
+					resumeData: { approved: true, domainAccessAction: 'allow_once' },
+					suspendPayload: card,
+				},
+			);
+
+			expect(suspend).toHaveBeenCalledTimes(1);
+			const run = vi.mocked(ctx.domainContext.executionService.run);
+			expect(run).toHaveBeenCalledTimes(1);
+			expect(run.mock.calls[0][2].verificationPinData).toBeUndefined();
+		});
+
+		it.each(['approve', 'ask'] as const)(
+			'reviews every host at once in Auto mode (%s)',
+			async (decision) => {
+				const { ctx, tool } = setupTwoHosts();
+				const judge = vi.fn(async () => await Promise.resolve({ decision, reason: 'stub' }));
+				const wrapped = applyApprovalReview(createToolRegistry([[tool.name, tool]]), {
+					approvalReviewer: { judge, onReviewed: vi.fn() },
+					logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+				}).get(tool.name)!;
+				const suspend = vi.fn(async (payload: unknown) => await Promise.resolve(payload));
+
+				await executeTool(wrapped, { workItemId: 'wi-1', workflowId: 'wf-1' }, { suspend });
+
+				expect(judge).toHaveBeenCalledTimes(1);
+				expect(judge).toHaveBeenCalledWith(
+					expect.objectContaining({
+						message: expect.stringMatching(
+							/https:\/\/api\.example\.com\/items[\s\S]*https:\/\/lookup\.example\.org\/v1/,
+						),
+					}),
+				);
+				const run = vi.mocked(ctx.domainContext.executionService.run);
+				if (decision === 'approve') {
+					// No host is left over for a card that the review did not see.
+					expect(suspend).not.toHaveBeenCalled();
+					expect(run).toHaveBeenCalledTimes(1);
+					expect(run.mock.calls[0][2].verificationPinData).toBeUndefined();
+				} else {
+					expect(suspend).toHaveBeenCalledTimes(1);
+					expect(suspend.mock.calls[0][0]).toMatchObject({
+						askReason: { kind: 'judge' },
+						domainAccess: { requests: expect.arrayContaining([expect.anything()]) },
+					});
+					expect(run).not.toHaveBeenCalled();
+				}
+			},
+		);
 	});
 });

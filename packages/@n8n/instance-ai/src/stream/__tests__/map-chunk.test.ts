@@ -532,6 +532,42 @@ describe('mapAgentChunkToEvent', () => {
 		});
 	});
 
+	it('keeps every request of a domain card', () => {
+		const requests = [
+			{ url: 'https://api.example.com/a', host: 'api.example.com' },
+			{ url: 'https://other.example.org/b', host: 'other.example.org' },
+		];
+		const event = map({
+			type: 'tool-call-suspended',
+			toolCallId: 'tc-1',
+			suspendPayload: {
+				message: 'Workflow verification wants to call two hosts',
+				severity: 'info',
+				domainAccess: { ...requests[0], requests },
+			},
+		});
+
+		expect(event).toHaveProperty('payload.domainAccess', { ...requests[0], requests });
+	});
+
+	it('drops a domain card whose request list is malformed', () => {
+		const event = map({
+			type: 'tool-call-suspended',
+			toolCallId: 'tc-1',
+			suspendPayload: {
+				message: 'Workflow verification wants to call two hosts',
+				severity: 'info',
+				domainAccess: {
+					url: 'https://api.example.com/a',
+					host: 'api.example.com',
+					requests: [{ url: 'https://other.example.org/b' }],
+				},
+			},
+		});
+
+		expect(event).not.toHaveProperty('payload.domainAccess');
+	});
+
 	it('maps target approval details without replacing the outer routing fields', () => {
 		expect(
 			map({

@@ -29,6 +29,9 @@ import {
 
 type WorkflowNode = WorkflowJSON['nodes'][number];
 
+/** Keeps a long URL expression from filling the card and the approval review. */
+const MAX_CARD_URL_LENGTH = 500;
+
 /** Nodes that keep their request URL in a parameter other than `url`. */
 const URL_PARAMETER_BY_NODE_TYPE = new Map<string, string>([
 	['n8n-nodes-base.graphql', 'endpoint'],
@@ -36,8 +39,9 @@ const URL_PARAMETER_BY_NODE_TYPE = new Map<string, string>([
 
 export const verificationHostGateSuspendSchema = domainGatingSuspendSchema.extend({
 	/**
-	 * Host decisions already made in this verification call. The card handles
-	 * one host at a time, so the decisions travel with each card.
+	 * Host decisions already made in this verification call. One card asks
+	 * about every pending host, but a later card can still come when the
+	 * workflow changes between calls, so the decisions travel with each card.
 	 */
 	verificationHosts: z
 		.object({
@@ -144,20 +148,19 @@ export async function gateRequestHosts(args: {
 	const approved = new Set(suspendPayload?.verificationHosts?.approved ?? []);
 	const denied = new Set(suspendPayload?.verificationHosts?.denied ?? []);
 
-	const decidedHost = suspendPayload?.domainAccess?.host;
-	if (resumeData && decidedHost) {
-		const { proceed } = await applyDomainAccessResume({
-			resumeData,
-			host: decidedHost,
-			tracker,
-			runId,
-		});
-		if (proceed) approved.add(decidedHost);
-		else denied.add(decidedHost);
+	const card = suspendPayload?.domainAccess;
+	if (resumeData && card) {
+		// One decision covers every host that the card listed.
+		const decidedHosts = new Set(card.requests?.map(({ host }) => host) ?? [card.host]);
+		for (const host of decidedHosts) {
+			const { proceed } = await applyDomainAccessResume({ resumeData, host, tracker, runId });
+			if (proceed) approved.add(host);
+			else denied.add(host);
+		}
 	}
 
 	const simulatedNodes: Array<{ nodeName: string; reason: string }> = [];
-	const pending: RequestNode[] = [];
+	const pending: Array<RequestNode & { host: string }> = [];
 	for (const node of requestNodes) {
 		const { nodeName, host } = node;
 		if (host === undefined) {
@@ -183,21 +186,14 @@ export async function gateRequestHosts(args: {
 				reason: `The user did not allow requests to ${host}, so verification did not call it. Simulated output was used`,
 			});
 		} else {
-			pending.push(node);
+			pending.push({ ...node, host });
 		}
 	}
 
-	const next = pending[0];
-	if (next?.host !== undefined && args.canAsk) {
+	if (pending.length > 0 && args.canAsk) {
 		return {
 			kind: 'suspend',
-			payload: {
-				requestId: nanoid(),
-				message: `Workflow verification wants to call ${next.host} from the "${next.nodeName}" node`,
-				severity: 'info',
-				domainAccess: { url: next.url ?? next.host, host: next.host },
-				verificationHosts: { approved: [...approved], denied: [...denied] },
-			},
+			payload: buildHostCard(pending, { approved: [...approved], denied: [...denied] }),
 		};
 	}
 
@@ -208,6 +204,46 @@ export async function gateRequestHosts(args: {
 		});
 	}
 	return { kind: 'ready', simulatedNodes };
+}
+
+function cardUrl(url: string): string {
+	return url.length > MAX_CARD_URL_LENGTH ? `${url.slice(0, MAX_CARD_URL_LENGTH)}…` : url;
+}
+
+/**
+ * One card for every pending host. Auto mode reviews a card only on the
+ * first call of a tool, so a card per host would send all hosts after the
+ * first one to the user without a review. The message names every node and
+ * URL, because the approval review reads the message and not the card.
+ */
+function buildHostCard(
+	pending: Array<RequestNode & { host: string }>,
+	verificationHosts: { approved: string[]; denied: string[] },
+): VerificationHostGateSuspendPayload {
+	const requests: Array<{ url: string; host: string }> = [];
+	const seen = new Set<string>();
+	for (const { host, url } of pending) {
+		const shown = cardUrl(url ?? host);
+		const key = `${host}\n${shown}`;
+		if (seen.has(key)) continue;
+		seen.add(key);
+		requests.push({ url: shown, host });
+	}
+	const hosts = [...new Set(pending.map(({ host }) => host))];
+	const lines = pending.map(
+		({ nodeName, host, url }) => `- "${nodeName}" node: ${cardUrl(url ?? host)}`,
+	);
+	return {
+		requestId: nanoid(),
+		message: `Workflow verification wants to call ${hosts.join(', ')}:\n${lines.join('\n')}`,
+		severity: 'info',
+		domainAccess: {
+			url: requests[0].url,
+			host: requests[0].host,
+			...(requests.length > 1 ? { requests } : {}),
+		},
+		verificationHosts,
+	};
 }
 
 /**

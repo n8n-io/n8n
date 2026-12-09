@@ -406,6 +406,11 @@ export type DomainAccessAction = z.infer<typeof domainAccessActionSchema>;
 export const domainAccessMetaSchema = z.object({
 	url: z.string(),
 	host: z.string(),
+	/**
+	 * Every request that the decision covers, when there is more than one. The
+	 * card lists them all, and one decision applies to each host in the list.
+	 */
+	requests: z.array(z.object({ url: z.string(), host: z.string() })).optional(),
 });
 export type DomainAccessMeta = z.infer<typeof domainAccessMetaSchema>;
 

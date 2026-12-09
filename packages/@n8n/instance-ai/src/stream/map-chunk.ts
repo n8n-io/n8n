@@ -10,6 +10,7 @@ import {
 	workflowSetupNodeSchema,
 	gatewayConfirmationRequiredPayloadSchema,
 	webSearchMetaSchema,
+	domainAccessMetaSchema,
 	skillUpdatePayloadSchema,
 	channelConfigSchema,
 	mcpConnectRequestSchema,
@@ -261,13 +262,6 @@ function parseInputType(value: unknown): InstanceAiConfirmationInputType | undef
 	return parsed.success ? parsed.data : undefined;
 }
 
-function parseDomainAccess(value: unknown): { url: string; host: string } | undefined {
-	const raw = isRecord(value) ? value : undefined;
-	return raw && typeof raw.url === 'string' && typeof raw.host === 'string'
-		? { url: raw.url, host: raw.host }
-		: undefined;
-}
-
 function parseCredentialFlow(value: unknown): { stage: 'generic' | 'finalize' } | undefined {
 	const raw = isRecord(value) ? value : undefined;
 	const validStages = new Set<'generic' | 'finalize'>(['generic', 'finalize']);
@@ -330,7 +324,8 @@ function mapSuspendedChunk(
 	const inputType = parseInputType(suspendPayload.inputType);
 	const questions = parseSchemaArray(suspendPayload.questions, instanceAiQuestionSchema);
 	const introMessage = presentString(suspendPayload.introMessage);
-	const domainAccess = parseDomainAccess(suspendPayload.domainAccess);
+	// A malformed request list drops the domain card: the card must never show fewer hosts than one decision covers.
+	const domainAccess = parseSchemaRecord(suspendPayload.domainAccess, domainAccessMetaSchema);
 	const webSearch = parseSchemaRecord(suspendPayload.webSearch, webSearchMetaSchema);
 	const credentialFlow = parseCredentialFlow(suspendPayload.credentialFlow);
 	const credentialDestination = parseSchemaRecord(
