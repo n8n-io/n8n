@@ -1,0 +1,23 @@
+packages/modules/durable-leases/backend/src/database-lease-provider.ts
+  s_e84188d8029e10::t_643aabab66cb1a 9
+  s_e84188d8029e10::t_5c1da757476712 132
+packages/modules/durable-leases/backend/src/__tests__/database-lease-provider.test.ts
+  s_e84188d8029e10::t_024365e04eacd9 10
+  s_e84188d8029e10::t_fe99ebb39290c0 182-189
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2f532bc9f67d0c066227c3ac4dd4c0445bddbb1f",
+  "prompts": {},
+  "sessions": {
+    "s_e84188d8029e10": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a50111d1-4cf8-4f14-a984-2307540671f7",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}
