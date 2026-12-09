@@ -125,6 +125,29 @@ describe('workflow start selection', () => {
 		).toThrow(CliWorkflowOperationError);
 	});
 
+	it('names the Manual Trigger in the CLI error when no start node exists', () => {
+		const scheduleTrigger = mock<INode>({
+			name: 'Schedule Trigger',
+			type: 'n8n-nodes-base.scheduleTrigger',
+			disabled: false,
+		});
+
+		expect(() => findCliWorkflowStart([scheduleTrigger])).toThrow(
+			expect.objectContaining({
+				message: 'Missing node to start execution',
+				description: expect.stringContaining('Manual Trigger'),
+			}),
+		);
+	});
+
+	it('keeps the subworkflow error about the Execute Workflow Trigger', () => {
+		expect(() => findSubworkflowStart([])).toThrow(
+			expect.objectContaining({
+				description: expect.not.stringContaining('Manual Trigger'),
+			}),
+		);
+	});
+
 	it('keeps disabled subworkflow triggers eligible for subworkflow execution', () => {
 		expect(findSubworkflowStart([manualTrigger, disabledExecuteWorkflowTrigger])).toBe(
 			disabledExecuteWorkflowTrigger,
