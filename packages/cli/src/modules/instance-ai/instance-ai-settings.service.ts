@@ -5,12 +5,10 @@ import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 
 import {
-	buildTrustedDomains,
 	DEFAULT_INSTANCE_AI_PERMISSIONS,
 	deriveInstanceAiSetupState,
 	INSTANCE_AI_MODEL_CREDENTIAL_TYPES,
 	INSTANCE_AI_SEARCH_CREDENTIAL_TYPES,
-	normalizeTrustedDomain,
 	resolveInstanceAiPermissions,
 } from '@n8n/api-types';
 import type {
@@ -33,6 +31,7 @@ import { DbLock, DbLockService, SettingsRepository } from '@n8n/db';
 import type { CredentialsEntity, ICredentialsDb, OperationContext, User } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import {
+	buildTrustedDomains,
 	hasCustomModelDefaults,
 	parseModelHeadersJson,
 	resolveCustomModelExperimentDefaultsFromEnv,
@@ -1432,24 +1431,20 @@ export class InstanceAiSettingsService {
 	getTrustedDomains(): ReadonlySet<string> {
 		if (this.trustedDomains) return this.trustedDomains;
 
-		const customDomains = this.config.trustedDomains;
-		const invalidCount = customDomains.filter(
-			(entry) => entry.trim() !== '' && normalizeTrustedDomain(entry) === undefined,
-		).length;
-		// Log only the count: a rejected entry can be a pasted URL with credentials in it.
-		if (invalidCount > 0) {
+		const { domains, invalidEntries } = buildTrustedDomains({
+			includeDefaults: this.config.defaultTrustedDomainsEnabled,
+			customDomains: this.config.trustedDomains,
+		});
+		if (invalidEntries.length > 0) {
 			Container.get(Logger)
 				.scoped('instance-ai')
-				.warn(
-					`Ignoring ${invalidCount} invalid ${invalidCount === 1 ? 'entry' : 'entries'} in N8N_INSTANCE_AI_TRUSTED_DOMAINS`,
-				);
+				.warn('Ignoring invalid entries in N8N_INSTANCE_AI_TRUSTED_DOMAINS', {
+					entries: invalidEntries,
+				});
 		}
 
-		this.trustedDomains = buildTrustedDomains({
-			includeDefaults: this.config.defaultTrustedDomainsEnabled,
-			customDomains,
-		});
-		return this.trustedDomains;
+		this.trustedDomains = domains;
+		return domains;
 	}
 
 	/** The admin's current rules for saved cloud browser logins. */
