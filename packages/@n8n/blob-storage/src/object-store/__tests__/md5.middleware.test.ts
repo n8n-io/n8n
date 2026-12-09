@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { DeleteObjectsCommand, S3Client } from '@aws-sdk/client-s3';
+import { DeleteObjectsCommand, HeadBucketCommand, S3Client } from '@aws-sdk/client-s3';
 import { md5Middleware } from '../object-store.service.ee';
 import type { HttpRequest } from '@smithy/protocol-http';
 
@@ -47,6 +47,33 @@ describe('md5Middleware', () => {
 		expect(headers).not.toHaveProperty('x-amz-checksum-crc32');
 		expect(headers).not.toHaveProperty('x-amz-sdk-checksum-algorithm');
 		expect(headers).toHaveProperty('Content-MD5');
+	});
+
+	it('should replace an existing Content-MD5 header', async () => {
+		const body = '<Delete></Delete>';
+		const headers: Record<string, string> = {
+			'content-md5': 'old-md5-value',
+		};
+
+		const next = vi.fn(async (args) => args);
+
+		const middleware = md5Middleware(next, {
+			commandName: 'DeleteObjectsCommand',
+		} as never);
+
+		await middleware({
+			request: { headers, body },
+		} as never);
+
+		const expectedMD5 = createHash('md5').update(body).digest('base64');
+
+		const contentMD5Headers = Object.keys(headers).filter(
+			(header) => header.toLowerCase() === 'content-md5',
+		);
+
+		expect(contentMD5Headers).toHaveLength(1);
+		expect(headers['Content-MD5']).toBe(expectedMD5);
+		expect(next).toHaveBeenCalledTimes(1);
 	});
 
 	it('should not modify requests for other commands', async () => {
@@ -102,9 +129,9 @@ describe('md5Middleware', () => {
 			},
 		});
 
-		client.middlewareStack.addRelativeTo(md5Middleware, {
-			relation: 'after',
-			toMiddleware: 'flexibleChecksumsMiddleware',
+		client.middlewareStack.add(md5Middleware, {
+			step: 'build',
+			priority: 'low',
 			name: 'addMD5ChecksumForDeleteObjects',
 		});
 
@@ -128,6 +155,39 @@ describe('md5Middleware', () => {
 			.digest('base64');
 
 		expect(capturedRequest?.headers['Content-MD5']).toBe(expectedMD5);
+
+		client.destroy();
+	});
+
+	it('should not fail when sending HeadBucketCommand', async () => {
+		const client = new S3Client({
+			region: 'us-east-1',
+			credentials: {
+				accessKeyId: 'test',
+				secretAccessKey: 'test',
+			},
+			endpoint: 'http://localhost:9000',
+			forcePathStyle: true,
+			requestHandler: {
+				handle: async () => ({
+					response: {
+						statusCode: 200,
+						headers: {},
+						body: new Uint8Array(),
+					},
+				}),
+			},
+		});
+
+		client.middlewareStack.add(md5Middleware, {
+			step: 'build',
+			priority: 'low',
+			name: 'addMD5ChecksumForDeleteObjects',
+		});
+
+		await expect(
+			client.send(new HeadBucketCommand({ Bucket: 'test-bucket' })),
+		).resolves.toBeDefined();
 
 		client.destroy();
 	});

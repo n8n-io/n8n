@@ -59,6 +59,7 @@ export const md5Middleware: BuildMiddleware<ServiceInputTypes, ServiceOutputType
 					const normalizedHeader = header.toLowerCase();
 
 					if (
+						normalizedHeader === 'content-md5' ||
 						normalizedHeader.startsWith('x-amz-checksum-') ||
 						normalizedHeader.startsWith('x-amz-sdk-checksum-')
 					) {
@@ -94,9 +95,9 @@ export class ObjectStoreService {
 
 		this.bucket = bucket.name;
 		this.s3Client = new S3Client(this.getClientConfig());
-		this.s3Client.middlewareStack.addRelativeTo(md5Middleware, {
-			relation: 'after',
-			toMiddleware: 'flexibleChecksumsMiddleware',
+		this.s3Client.middlewareStack.add(md5Middleware, {
+			step: 'build',
+			priority: 'low',
 			name: 'addMD5ChecksumForDeleteObjects',
 			tags: ['MD5_FALLBACK'],
 		});
