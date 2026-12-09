@@ -138,10 +138,19 @@ const effectiveTextSize = computed(function getEffectiveTextSize() {
 }
 
 .xxxsmall {
-	--n8n-badge--height: var(--height--3xs);
+	/* The height follows the label: no height token fits a tab counter. */
+	--n8n-badge--height: auto;
 	--n8n-badge--padding-inline-start: var(--spacing--4xs);
 	--n8n-badge--padding-inline-end: var(--spacing--4xs);
 	--n8n-badge--radius: var(--radius--2xs);
+
+	padding-block: var(--spacing--5xs);
+	/* Equal-width digits keep a single-digit count close to square. */
+	font-variant-numeric: tabular-nums;
+
+	.label {
+		line-height: var(--line-height--xs);
+	}
 }
 
 .xxsmall {

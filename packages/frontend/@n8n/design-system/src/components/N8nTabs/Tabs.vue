@@ -402,9 +402,9 @@ function scroll(direction: 'left' | 'right') {
 }
 
 .container {
-	--n8n-tabs--height: var(--height--md);
+	--n8n-tabs--height: var(--height--lg);
 	--n8n-tabs--tab--padding: 0 var(--spacing--sm);
-	--n8n-tabs--tab--gap: var(--spacing--4xs);
+	--n8n-tabs--tab--gap: var(--spacing--3xs);
 	--n8n-tabs--font-size: var(--font-size--sm);
 	--n8n-tabs--indicator--width: 2px;
 	--n8n-tabs--indicator--duration: var(--duration--snappy);
