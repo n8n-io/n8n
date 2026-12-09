@@ -5,7 +5,7 @@ summary: 'Preview: Replace the execution limit policy of a scope'
 description: |-
   **Preview** — breaking changes may still occur without major version bump.
 
-  Gives the scope a named policy, or removes its policy when `policyId` is `null`. Each new team project then gets the policy of the `newProjects` scope. Projects that exist keep their policy. Only the `newProjects` scope is supported. Another scope returns 400. An unknown policy returns 404. The policy of the project-specific limits of a project returns 400. A `GET` response is not a valid `PUT` body: send `policyId` only. The `defaultProjectMaxExecutions` of the instance execution limit is a different setting, and this route does not change it.
+  Gives the scope a named policy, or removes its policy when `policyId` is `null`. Each new team project gets the policy of the `newProjects` scope, while existing team projects keep their policy. Every personal project uses the policy of the `personalProjects` scope, with each personal project counting its own executions. Supported scopes are `newProjects` and `personalProjects`. Another scope returns 400. An unknown policy returns 404. The policy of the project-specific limits of a project returns 400. A `GET` response is not a valid `PUT` body: send `policyId` only. The `defaultProjectMaxExecutions` of the instance execution limit is a different setting, and this route does not change it.
 
   Requires the `executionLimit:update` API key scope.
 x-required-scope: executionLimit:update
@@ -14,8 +14,9 @@ parameters:
       type: string
       enum:
         - newProjects
+        - personalProjects
     required: true
-    description: The scope of the policy. `newProjects` holds the policy of new team projects.
+    description: The scope of the policy. `newProjects` holds the policy of new team projects. `personalProjects` holds the policy of all personal projects.
     name: scope
     in: path
 requestBody:

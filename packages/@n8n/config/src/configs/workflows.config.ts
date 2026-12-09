@@ -121,4 +121,10 @@ export class WorkflowsConfig {
 	 */
 	@Env('N8N_WORKFLOW_LEASED_TRIGGER_NODE_TYPES', leasedTriggerNodeTypesSchema)
 	leasedTriggerNodeTypes: LeasedTriggerNodeEntry[] = [];
+
+	/**
+	 * Whether you can set your own workflow ID when you create a workflow through the internal REST API, instead of only an ID in the format n8n generates. Your ID must have 1 to 36 letters, digits, `-`, or `_`, start with a letter or digit, and can't be a Windows reserved name such as `con`. Imports and source control pulls don't use this setting, and n8n removes it in v4.
+	 */
+	@Env('N8N_WORKFLOWS_ALLOW_CUSTOM_IDS')
+	allowCustomIds: boolean = false;
 }

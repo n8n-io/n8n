@@ -37,7 +37,9 @@ describe('KnowledgeCollectionAgentsController', () => {
 			projectId: 'project-1',
 			collectionId: 'collection-1',
 		});
-		expect(agentRepository.findSummariesByIds).toHaveBeenCalledWith(['agent-1', 'agent-2']);
+		expect(agentRepository.findSummariesByIds).toHaveBeenCalledWith(['agent-1', 'agent-2'], {
+			includeArchived: false,
+		});
 	});
 
 	it('reads no agent when the collection is not in the project', async () => {

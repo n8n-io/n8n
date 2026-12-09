@@ -5,12 +5,14 @@ import {
 	ExecutionLimitsService,
 } from '@n8n/backend-module-execution-limits';
 import { LICENSE_FEATURES } from '@n8n/constants';
-import type { AuthenticatedRequest, User } from '@n8n/db';
+import type { User } from '@n8n/db';
 import { ControllerRegistryMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { NotFoundError, ServiceUnavailableError } from '@n8n/errors';
 import type { Response } from 'express';
 import { mock } from 'vitest-mock-extended';
+
+import type { PublicApiRequest } from '@/public-api/public-api-client';
 
 import { ExecutionLimitsPublicController } from '../execution-limits.public.controller';
 
@@ -95,7 +97,7 @@ describe('ExecutionLimitsPublicController route metadata', () => {
 		},
 	);
 
-	it.each(['getProjectExecutionLimit', 'putProjectExecutionLimit', 'deleteProjectExecutionLimit'])(
+	it.each(['putProjectExecutionLimit', 'deleteProjectExecutionLimit'])(
 		'%s documents 400 for a personal project and 404 for an unknown project',
 		(handlerName) => {
 			const route = metadata.routes.get(handlerName);
@@ -104,12 +106,19 @@ describe('ExecutionLimitsPublicController route metadata', () => {
 			expect(route?.errorResponses?.some((response) => response.status === 404)).toBe(true);
 		},
 	);
+
+	it('getProjectExecutionLimit documents 404 only, as personal projects are readable', () => {
+		const route = metadata.routes.get('getProjectExecutionLimit');
+
+		expect(route?.errorResponses?.some((response) => response.status === 404)).toBe(true);
+		expect(route?.errorResponses?.some((response) => response.status === 400)).toBe(false);
+	});
 });
 
 describe('ExecutionLimitsPublicController with the module disabled', () => {
 	const moduleRegistry = mock<ModuleRegistry>();
 	const controller = new ExecutionLimitsPublicController(moduleRegistry);
-	const req = mock<AuthenticatedRequest>();
+	const req = mock<PublicApiRequest>();
 	const res = mock<Response>();
 
 	beforeEach(() => {
@@ -170,20 +179,6 @@ describe('ExecutionLimitsPublicController handler bodies', () => {
 		Container.reset();
 	});
 
-	it('getInstanceExecutionLimit maps instanceMaxExecutions to maxExecutions', async () => {
-		service.getSettings.mockResolvedValue({
-			periodUnit: 'month',
-			instanceMaxExecutions: 100_000,
-			defaultProjectMaxExecutions: 10_000,
-		});
-
-		expect(await controller.getInstanceExecutionLimit()).toEqual({
-			periodUnit: 'month',
-			maxExecutions: 100_000,
-			defaultProjectMaxExecutions: 10_000,
-		});
-	});
-
 	it('getInstanceExecutionUsage maps the usage and the limit to the usage DTO', async () => {
 		service.getInstanceUsage.mockResolvedValue({
 			usage: {
@@ -233,9 +228,7 @@ describe('ExecutionLimitsPublicController handler bodies', () => {
 	it('getProjectExecutionUsage maps the usage and the policy to the project usage DTO', async () => {
 		service.getProjectUsage.mockResolvedValue(projectUsage('p1'));
 
-		expect(
-			await controller.getProjectExecutionUsage(mock<AuthenticatedRequest>(), res, 'p1'),
-		).toEqual({
+		expect(await controller.getProjectExecutionUsage(mock<PublicApiRequest>(), res, 'p1')).toEqual({
 			projectId: 'p1',
 			periodUnit: 'day',
 			periodStart: '2026-12-04',
@@ -253,7 +246,7 @@ describe('ExecutionLimitsPublicController handler bodies', () => {
 		service.listProjectUsage.mockResolvedValue({ items: [projectUsage('p2')], count: 3 });
 		const cursor = Buffer.from(JSON.stringify({ offset: 1, limit: 1 })).toString('base64');
 
-		const result = await controller.listProjectExecutionUsage(mock<AuthenticatedRequest>(), res, {
+		const result = await controller.listProjectExecutionUsage(mock<PublicApiRequest>(), res, {
 			limit: 100,
 			cursor,
 		});
@@ -267,55 +260,47 @@ describe('ExecutionLimitsPublicController handler bodies', () => {
 	});
 
 	it('putInstanceExecutionLimit forwards fields, user id and loginId', async () => {
-		service.updateSettings.mockResolvedValue({
-			periodUnit: 'day',
-			instanceMaxExecutions: 500,
-			defaultProjectMaxExecutions: 100,
-		});
-		const req = mock<AuthenticatedRequest>({
+		service.updateInstanceLimits.mockResolvedValue({ periodUnit: 'day', maxExecutions: 500 });
+		const req = mock<PublicApiRequest>({
 			user: mock<User>({ id: 'user-1' }),
+			publicApiClient: 'n8n_cli',
 			ctx: {
 				security: {
 					subIdentityId: 'login-1',
-				} as AuthenticatedRequest['ctx'] extends { security?: infer S } ? S : never,
+				} as PublicApiRequest['ctx'] extends { security?: infer S } ? S : never,
 			},
 		});
 		const dto = {
 			periodUnit: 'day',
 			maxExecutions: 500,
-			defaultProjectMaxExecutions: 100,
 		} as PutInstanceExecutionLimitDto;
 
 		const result = await controller.putInstanceExecutionLimit(req, res, dto);
 
-		expect(service.updateSettings).toHaveBeenCalledWith(
-			{
-				periodUnit: 'day',
-				instanceMaxExecutions: 500,
-				defaultProjectMaxExecutions: 100,
-			},
-			'user-1',
-			'login-1',
+		expect(service.updateInstanceLimits).toHaveBeenCalledWith(
+			{ periodUnit: 'day', maxExecutions: 500 },
+			{ userId: 'user-1', loginId: 'login-1', publicApi: 'n8n_cli' },
 		);
 		expect(result).toEqual({
 			periodUnit: 'day',
 			maxExecutions: 500,
-			defaultProjectMaxExecutions: 100,
 		});
 	});
 });
 
 describe('ExecutionLimitsPublicController project handler bodies', () => {
+	const actor = { userId: 'user-1', loginId: 'login-1', publicApi: 'n8n_cli' };
 	const moduleRegistry = mock<ModuleRegistry>();
 	const assignments = mock<ExecutionLimitAssignmentService>();
 	const controller = new ExecutionLimitsPublicController(moduleRegistry);
 	const res = mock<Response>();
-	const req = mock<AuthenticatedRequest>({
+	const req = mock<PublicApiRequest>({
 		user: mock<User>({ id: 'user-1' }),
+		publicApiClient: 'n8n_cli',
 		ctx: {
 			security: {
 				subIdentityId: 'login-1',
-			} as AuthenticatedRequest['ctx'] extends { security?: infer S } ? S : never,
+			} as PublicApiRequest['ctx'] extends { security?: infer S } ? S : never,
 		},
 	});
 
@@ -390,7 +375,7 @@ describe('ExecutionLimitsPublicController project handler bodies', () => {
 
 		const result = await controller.putProjectExecutionLimit(req, res, 'project-1', dto);
 
-		expect(assignments.setProjectLimit).toHaveBeenCalledWith('project-1', dto, 'user-1', 'login-1');
+		expect(assignments.setProjectLimit).toHaveBeenCalledWith('project-1', dto, actor);
 		expect(result).toEqual({
 			source: 'project',
 			policyId: null,
@@ -410,7 +395,7 @@ describe('ExecutionLimitsPublicController project handler bodies', () => {
 
 		const result = await controller.putProjectExecutionLimit(req, res, 'project-1', dto);
 
-		expect(assignments.setProjectLimit).toHaveBeenCalledWith('project-1', dto, 'user-1', 'login-1');
+		expect(assignments.setProjectLimit).toHaveBeenCalledWith('project-1', dto, actor);
 		expect(result).toEqual({
 			source: 'policy',
 			policyId: 'policy-1',
@@ -434,7 +419,7 @@ describe('ExecutionLimitsPublicController project handler bodies', () => {
 
 		const result = await controller.deleteProjectExecutionLimit(req, res, 'project-1');
 
-		expect(assignments.removeProjectLimits).toHaveBeenCalledWith('project-1', 'user-1', 'login-1');
+		expect(assignments.removeProjectLimits).toHaveBeenCalledWith('project-1', actor);
 		expect(result).toBeUndefined();
 	});
 });

@@ -74,6 +74,7 @@ function createSetupFactory() {
 			})),
 			getPermissions: vi.fn(() => ({})),
 			getCloudBrowserSavedLoginPolicy: vi.fn(() => ({ mode: 'all', sites: [] as string[] })),
+			getTrustedDomains: vi.fn((): ReadonlySet<string> => new Set(['docs.example.com'])),
 			getSandboxStatus: vi.fn(() => ({ workflowBuilderAvailable: true })),
 			isMcpAccessEnabled: vi.fn(() => false),
 		},
@@ -237,6 +238,16 @@ describe('AssistantTurnEnvironmentFactory', () => {
 			expect(runtime.sessionGrants.load).toHaveBeenCalledTimes(1);
 			expect(context.sessionApprovedToolKeys).toEqual(new Set(['tool:run']));
 			expect(runtime.onDomainAccessTracker).toHaveBeenCalledWith(context.domainAccessTracker);
+		});
+
+		it('trusts only the domains from the settings in the domain access tracker', async () => {
+			const { factory } = createSetupFactory();
+
+			const { context } = await factory.create(params, createRuntime());
+
+			expect(context.domainAccessTracker?.isHostAllowed('api.docs.example.com')).toBe(true);
+			// On the built-in list, but not in the settings.
+			expect(context.domainAccessTracker?.isHostAllowed('docs.n8n.io')).toBe(false);
 		});
 
 		it('bills helper usage and gives its tokens to the runtime', async () => {

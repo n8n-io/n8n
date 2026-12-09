@@ -274,6 +274,16 @@ describe('ImportService', () => {
 		);
 	});
 
+	test('should reject a new workflow with an invalid id before writing anything', async () => {
+		const workflowToImport = newWorkflow({ id: '-abc' });
+
+		await expect(
+			importService.importWorkflows([workflowToImport], ownerPersonalProject.id, owner.id, {}),
+		).rejects.toThrow('Invalid workflow ids: -abc');
+
+		expect(await workflowRepository.existsBy({ id: '-abc' })).toBe(false);
+	});
+
 	test('should always create a record in workflow history', async () => {
 		const workflowToImport = newWorkflow();
 

@@ -199,7 +199,12 @@ export class EndpointsConfig {
 	@Env('N8N_ENDPOINT_FORM_WAIT')
 	formWaiting: string = 'form-waiting';
 
-	/** Path segment for webhook endpoints. */
+	/**
+	 * Path segment for webhook endpoints. Don't use the same value as another
+	 * endpoint path, such as the public API path, or a value that another path
+	 * starts with. Letter case doesn't matter. If the paths overlap, n8n logs a
+	 * warning at startup and requests to one of the paths fail with a 404.
+	 */
 	@Env('N8N_ENDPOINT_WEBHOOK')
 	webhook: string = 'webhook';
 

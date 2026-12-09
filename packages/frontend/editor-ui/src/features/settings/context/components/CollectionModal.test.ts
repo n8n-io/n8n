@@ -129,9 +129,8 @@ describe('CollectionModal', () => {
 			String(KNOWLEDGE_COLLECTION_DESCRIPTION_MAX_LENGTH),
 		);
 		expect(modal).toHaveTextContent('Agents read this to decide when to search the collection.');
-		expect(modal).toHaveTextContent(
-			'Every agent in this project can use the collection. You can share it with other projects later.',
-		);
+		expect(modal).toHaveTextContent('Every agent in this project can use the collection.');
+		expect(modal).not.toHaveTextContent('You can share it with other projects later.');
 		expect(getByTestId('collection-modal-submit')).toHaveTextContent('Create collection');
 		expect(getByTestId('collection-modal-cancel')).toHaveTextContent('Cancel');
 	});

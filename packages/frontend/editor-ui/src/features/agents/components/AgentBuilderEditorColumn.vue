@@ -4,7 +4,11 @@ import { useAgentsN8nChatVariantC } from '../composables/useAgentsN8nChatVariant
 import { missingRequiredFieldIssues } from '../utils/validationIssues';
 import { N8nCard, N8nIcon, N8nTabs, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import type { AgentConfigValidationIssue, AgentFileDto } from '@n8n/api-types';
+import type {
+	AgentConfigValidationIssue,
+	AgentFileDto,
+	KnowledgeFileContentDto,
+} from '@n8n/api-types';
 
 import { useTestButtonPrimaryColorExperiment } from '@/experiments/testButtonPrimaryColor/useTestButtonPrimaryColorExperiment';
 import type { AgentBuilderMainTab } from '../composables/useAgentBuilderMainTabs';
@@ -48,6 +52,7 @@ import AgentEvalsSection from './AgentEvalsSection.vue';
 import AgentTestButton from './AgentTestButton.vue';
 import AgentSetupTasks from './AgentSetupTasks/AgentSetupTasks.vue';
 import AgentSkillsSection from './AgentSkillsSection.vue';
+import type { KnowledgeFileSummary } from '@/features/agents/utils/knowledgeFile';
 
 const props = defineProps<{
 	activeMainTab: AgentBuilderMainTab['value'];
@@ -61,6 +66,7 @@ const props = defineProps<{
 	agentFilesUploading: boolean;
 	knowledgeBaseEnabled: boolean;
 	deletingAgentFileId?: string | null;
+	loadAgentFileContent: (file: KnowledgeFileSummary) => Promise<KnowledgeFileContentDto>;
 	appliedSkills: Array<{ id: string; skill: AgentSkill; enabled?: boolean }>;
 	connectedTriggers: string[];
 	canEditAgent: boolean;
@@ -507,6 +513,7 @@ defineExpose({ onSetupTaskAction });
 						<AgentFilesPanel
 							:agent-id="agentId"
 							:files="agentFiles"
+							:load-file-content="loadAgentFileContent"
 							:disabled="childrenDisabled"
 							:loading="agentFilesLoading"
 							:uploading="agentFilesUploading"

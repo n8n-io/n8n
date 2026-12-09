@@ -2076,7 +2076,7 @@ describe('McpAgentToolsService', () => {
 	});
 
 	describe('discover_agent_assets', () => {
-		it('returns a provider summary for kind=models without a provider', async () => {
+		it('lists Ollama as a provider that needs a credential, without a static model count', async () => {
 			outboundHttp.transport.mockReturnValue({ asCustomFetch: () => vi.fn() } as never);
 			const result = await callTool('discover_agent_assets', {
 				projectId: 'project-1',
@@ -2087,8 +2087,16 @@ describe('McpAgentToolsService', () => {
 				ok: true,
 				kind: 'models',
 				data: {
-					providers: [{ provider: 'openai', name: 'OpenAI', modelCount: 2 }],
-					hint: expect.stringContaining('provider'),
+					providers: [
+						{ provider: 'openai', name: 'OpenAI', modelCount: 2 },
+						{
+							provider: 'ollama',
+							name: 'Ollama',
+							requiresCredential: true,
+							credentialType: 'ollamaApi',
+						},
+					],
+					hint: expect.stringContaining('list_credentials'),
 				},
 			});
 		});
