@@ -38,10 +38,12 @@ describe('runtimeArchiveUrl', () => {
 });
 
 describe('toLoggableUrl', () => {
-	it('leaves out the credentials and the query', () => {
-		const url = new URL('https://user:secret@mirror.example.com:8443/runtime.tar.gz?token=abc#x');
+	it('keeps only the origin of an https URL', () => {
+		const url = new URL(
+			'https://user:secret@mirror.example.com:8443/abc/runtime.tar.gz?token=abc#x',
+		);
 
-		expect(toLoggableUrl(url)).toBe('https://mirror.example.com:8443/runtime.tar.gz');
+		expect(toLoggableUrl(url)).toBe('https://mirror.example.com:8443');
 	});
 
 	it('keeps the path of a file URL', () => {

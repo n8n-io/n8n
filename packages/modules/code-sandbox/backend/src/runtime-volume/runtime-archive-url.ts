@@ -57,7 +57,7 @@ export function runtimeArchiveUrl(
 	return configuredUrl === '' ? releaseArchiveUrl(runtime, architecture) : new URL(configuredUrl);
 }
 
-/** The URL without its credentials and its query, safe to log. */
+/** The URL in a form that is safe to log: the path of a file URL, the origin of any other URL. */
 export function toLoggableUrl(url: URL): string {
-	return `${url.protocol}//${url.host}${url.pathname}`;
+	return url.protocol === 'file:' ? `file://${url.pathname}` : url.origin;
 }
