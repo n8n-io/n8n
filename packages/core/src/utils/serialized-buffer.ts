@@ -64,6 +64,8 @@ export const MAX_BUFFER_NESTING_DEPTH = 32;
  * Containers without a transformed descendant are returned as-is, so payloads without
  * buffers are not copied.
  */
+const IN_PROGRESS = Symbol("inProgress");
+
 function mapNested(
 	value: unknown,
 	depth: number,
@@ -82,20 +84,26 @@ function walkNested(
 	const transformed = transform(value);
 	if (transformed !== value) return { value: transformed, truncated: false };
 
+	// A payload that shares one subobject between many parents is walked once per parent,
+	// which is exponential in the number of sharing levels. A container is therefore registered
+	// as in progress before its children are walked, so a cycle meets the marker instead of
+	// descending again, and a shared subtree is transformed once and keeps its sharing.
+	if (seen.has(value as object)) {
+		const cached = seen.get(value as object);
+		if (cached === IN_PROGRESS) return { value, truncated: true };
+		return { value: cached, truncated: false };
+	}
+
 	// A container reached here may reappear shallower, where its children are reachable, so a
 	// walk that stopped at the cutoff is not a result that any other path may reuse. A leaf has
-	// nothing below it, so stopping there is a complete result and may still be cached.
+	// nothing below it, so stopping there is a complete result and needs no marker.
 	if (depth >= MAX_BUFFER_NESTING_DEPTH) {
 		const isContainer = Array.isArray(value) || isObjectLiteral(value);
 		return { value, truncated: isContainer };
 	}
 
-	// A payload that shares one subobject between many parents is walked once per parent,
-	// which is exponential in the number of sharing levels. Remember what each container
-	// mapped to, so a shared subtree is transformed once and keeps its sharing.
-	if (seen.has(value as object)) return { value: seen.get(value as object), truncated: false };
-
 	if (Array.isArray(value)) {
+		seen.set(value, IN_PROGRESS);
 		let result: unknown[] | undefined;
 		let truncated = false;
 		value.forEach((item, index) => {
@@ -108,11 +116,13 @@ function walkNested(
 		});
 		// Only a complete walk is reusable; the truncation stays scoped to this subtree so sibling
 		// branches that fit inside the limit are still cached.
-		if (!truncated) seen.set(value, result ?? value);
+		if (truncated) seen.delete(value);
+		else seen.set(value, result ?? value);
 		return { value: result ?? value, truncated };
 	}
 
 	if (isObjectLiteral(value)) {
+		seen.set(value, IN_PROGRESS);
 		let result: Record<string, unknown> | undefined;
 		let truncated = false;
 		for (const [key, nested] of Object.entries(value)) {
@@ -123,7 +133,8 @@ function walkNested(
 				result[key] = mapped.value;
 			}
 		}
-		if (!truncated) seen.set(value, result ?? value);
+		if (truncated) seen.delete(value);
+		else seen.set(value, result ?? value);
 		return { value: result ?? value, truncated };
 	}
 

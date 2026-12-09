@@ -122,6 +122,21 @@ describe('serializeBuffers', () => {
 		return result;
 	};
 
+	it('terminates on a cycle instead of descending until the cutoff', () => {
+		const cyclic: Record<string, unknown> = { body: bytes };
+		const level = { child: cyclic };
+		cyclic.self = level;
+		cyclic.list = [level];
+
+		const result = serializeBuffers(cyclic) as Record<string, unknown>;
+
+		expect(result.body).toEqual(serialized);
+		// The back reference cannot be rewritten, since the walk never re-enters the cycle, so
+		// the original container is kept as is.
+		const self = result.self as Record<string, unknown>;
+		expect(self.child).toBe(cyclic);
+	});
+
 	it('serializes a top-level buffer', () => {
 		expect(serializeBuffers(bytes)).toEqual(serialized);
 	});
