@@ -140,6 +140,36 @@ describe('secretKeys guardrail', () => {
 		);
 	});
 
+	describe('short or partly hex tokens with a vendor prefix', () => {
+		// GitLab tokens are shorter than the permissive minimum length, the others
+		// are mostly hex. Zeros keep the entropy low, so only the prefix can match.
+		const tokens = [
+			`glpat-${'0'.repeat(20)}`,
+			`gldt-${'0'.repeat(20)}`,
+			`glrt-${'0'.repeat(20)}`,
+			`sntryu_${'0'.repeat(64)}`,
+			`pplx-${'0'.repeat(48)}`,
+			`HRKU-${'0'.repeat(60)}`,
+			`pul-${'0'.repeat(40)}`,
+			`pat-na1-${'0'.repeat(8)}-0000-0000-0000-${'0'.repeat(12)}`,
+			`pat-eu1-${'0'.repeat(8)}-0000-0000-0000-${'0'.repeat(12)}`,
+		];
+
+		it.each(['strict', 'balanced', 'permissive'] as const)(
+			'detects GitLab, Sentry, Perplexity, Heroku, Pulumi and HubSpot tokens in %s mode',
+			(threshold) => {
+				const config: SecretKeysConfig = { threshold, customRegex: [] };
+
+				for (const token of tokens) {
+					const result = secretKeysCheck(`token ${token}`, config);
+
+					expect(result.tripwireTriggered).toBe(true);
+					expect(result.info?.maskEntities?.SECRET).toContain(token);
+				}
+			},
+		);
+	});
+
 	it('detects vendor-prefixed keys that end with a file suffix in strict mode', () => {
 		const config: SecretKeysConfig = {
 			threshold: 'strict',

@@ -41,6 +41,21 @@ const VENDOR_KEY_PREFIXES = [
 	// Shippo live and test API tokens
 	'shippo_live_',
 	'shippo_test_',
+	// GitLab personal access, deploy and runner tokens
+	'glpat-',
+	'gldt-',
+	'glrt-',
+	// Sentry user auth tokens
+	'sntryu_',
+	// Perplexity API keys
+	'pplx-',
+	// Heroku API keys
+	'HRKU-',
+	// Pulumi access tokens
+	'pul-',
+	// HubSpot private app tokens
+	'pat-na1-',
+	'pat-eu1-',
 ];
 const GENERIC_KEY_PREFIXES = ['key-', 'api-', 'apikey-', 'token-', 'secret-', 'SHA:', 'Bearer '];
 const COMMON_KEY_PREFIXES = [...VENDOR_KEY_PREFIXES, ...GENERIC_KEY_PREFIXES];
