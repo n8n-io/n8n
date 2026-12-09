@@ -26,7 +26,7 @@
 | repeatIndex | integer |  | false |  |  |  |
 | sessionId | varchar(128) |  | true |  |  | The replayed session. Kept after the report |
 | startedAt | timestamp(3) with time zone |  | true |  |  |  |
-| status | varchar(16) |  | false |  |  |  |
+| status | varchar(16) |  | false |  |  | queued, running, completed, failed or cancelled |
 | stopReason | varchar(32) |  | true |  |  |  |
 | totalTokens | integer |  | true |  |  |  |
 | turns | integer | 0 | false |  |  |  |

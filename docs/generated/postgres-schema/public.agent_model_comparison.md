@@ -16,7 +16,7 @@
 | repeats | integer |  | false |  |  |  |
 | skipped | json |  | true |  |  | The gold cases left out, with the reason. NULL when none |
 | startedAt | timestamp(3) with time zone |  | true |  |  |  |
-| status | varchar(16) |  | false |  |  |  |
+| status | varchar(16) |  | false |  |  | queued, running, completed, failed or cancelled |
 | updatedAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
 
 ## Constraints

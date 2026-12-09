@@ -8,6 +8,7 @@ const AGENTS_TABLE = 'agents';
 const USER_TABLE = 'user';
 
 const COMPARISON_STATUSES = ['queued', 'running', 'completed', 'failed', 'cancelled'];
+const STATUS_COMMENT = 'queued, running, completed, failed or cancelled';
 
 /**
  * Gold cases (sessions that a user marked as good examples) and the model comparisons that replay them.
@@ -15,11 +16,11 @@ const COMPARISON_STATUSES = ['queued', 'running', 'completed', 'failed', 'cancel
  * comparison. The thread ids have no foreign key: sessions can be deleted while a gold case or a report
  * stays.
  */
-export class CreateAgentGoldCaseAndComparisonTables1796380276504 implements ReversibleMigration {
+export class CreateAgentGoldCaseAndComparisonTables1796802985408 implements ReversibleMigration {
 	async up({ schemaBuilder: { createTable, column } }: MigrationContext) {
 		await createTable(GOLD_CASE_TABLE)
 			.withColumns(
-				column('id').varchar(36).primary.notNull,
+				column('id').varchar(36).primary,
 				column('agentId').varchar(36).notNull,
 				column('threadId').varchar(128).notNull.comment('The original session of the gold case'),
 				column('state')
@@ -40,11 +41,14 @@ export class CreateAgentGoldCaseAndComparisonTables1796380276504 implements Reve
 
 		await createTable(COMPARISON_TABLE)
 			.withColumns(
-				column('id').varchar(36).primary.notNull,
+				column('id').varchar(36).primary,
 				column('agentId').varchar(36).notNull,
 				column('projectId').varchar(36).notNull,
 				column('createdBy').uuid,
-				column('status').varchar(16).notNull.withEnumCheck(COMPARISON_STATUSES),
+				column('status')
+					.varchar(16)
+					.notNull.withEnumCheck(COMPARISON_STATUSES)
+					.comment(STATUS_COMMENT),
 				column('baseline').json.notNull.comment('Model and credential of the agent at the start'),
 				column('models').json.notNull.comment(
 					'The candidate models: a list of model and credential',
@@ -65,7 +69,7 @@ export class CreateAgentGoldCaseAndComparisonTables1796380276504 implements Reve
 
 		await createTable(RUN_TABLE)
 			.withColumns(
-				column('id').varchar(36).primary.notNull,
+				column('id').varchar(36).primary,
 				column('comparisonId').varchar(36).notNull,
 				column('goldCaseId').varchar(36).comment('NULL after the user removes the gold case'),
 				column('originalThreadId').varchar(128).notNull,
@@ -74,7 +78,10 @@ export class CreateAgentGoldCaseAndComparisonTables1796380276504 implements Reve
 				column('model').varchar(255).notNull,
 				column('isBaseline').bool.notNull.default(false),
 				column('repeatIndex').int.notNull,
-				column('status').varchar(16).notNull.withEnumCheck(COMPARISON_STATUSES),
+				column('status')
+					.varchar(16)
+					.notNull.withEnumCheck(COMPARISON_STATUSES)
+					.comment(STATUS_COMMENT),
 				column('stopReason').varchar(32),
 				column('sessionId').varchar(128).comment('The replayed session. Kept after the report'),
 				column('verdict').varchar(16).comment('achieved, not_achieved or inconclusive'),
@@ -107,7 +114,7 @@ export class CreateAgentGoldCaseAndComparisonTables1796380276504 implements Reve
 
 		await createTable(RECORDING_TABLE)
 			.withColumns(
-				column('id').varchar(128).primary.notNull.comment('comparisonId:goldCaseId'),
+				column('id').varchar(128).primary.comment('comparisonId:goldCaseId'),
 				column('comparisonId').varchar(36).notNull,
 				column('goldCaseId').varchar(36),
 				column('entries').json.notNull.comment('The reads that the baseline run recorded'),
