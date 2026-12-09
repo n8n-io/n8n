@@ -3,7 +3,12 @@ import { AST_NODE_TYPES, parse, simpleTraverse } from '@typescript-eslint/typesc
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { findObjectProperty, getStringLiteralValue } from './ast-utils.js';
+import {
+	findObjectProperty,
+	getPropertyKeyName,
+	getStringLiteralValue,
+	unwrapExpression,
+} from './ast-utils.js';
 import { codexPathOf, isContainedWithin, readPackageJsonN8n } from './file-utils.js';
 
 export type CodexOwner =
@@ -65,16 +70,88 @@ export function parseNodeFile(nodeFile: string): TSESTree.Program | null {
 	}
 }
 
+type ObjectBindings = ReadonlyMap<string, TSESTree.ObjectExpression>;
+
+/** Object literals bound to a name that the file declares only once */
+function collectObjectBindings(program: TSESTree.Program): ObjectBindings {
+	const bindings = new Map<string, TSESTree.ObjectExpression | null>();
+	simpleTraverse(program, {
+		enter(node) {
+			if (
+				node.type !== AST_NODE_TYPES.VariableDeclarator ||
+				node.id.type !== AST_NODE_TYPES.Identifier
+			) {
+				return;
+			}
+			const init = unwrapExpression(node.init);
+			const isOnlyBinding = !bindings.has(node.id.name);
+			bindings.set(
+				node.id.name,
+				isOnlyBinding && init?.type === AST_NODE_TYPES.ObjectExpression ? init : null,
+			);
+		},
+	});
+
+	const objects = new Map<string, TSESTree.ObjectExpression>();
+	for (const [name, object] of bindings) {
+		if (object) objects.set(name, object);
+	}
+	return objects;
+}
+
+function expandSpreads(
+	object: TSESTree.ObjectExpression,
+	bindings: ObjectBindings,
+	expanding: ReadonlySet<TSESTree.ObjectExpression>,
+): TSESTree.ObjectLiteralElement[] {
+	return object.properties.flatMap((property) => {
+		if (
+			property.type !== AST_NODE_TYPES.SpreadElement ||
+			property.argument.type !== AST_NODE_TYPES.Identifier
+		) {
+			return [property];
+		}
+		const source = bindings.get(property.argument.name);
+		return source && !expanding.has(source)
+			? expandSpreads(source, bindings, new Set([...expanding, source]))
+			: [property];
+	});
+}
+
+/**
+ * The object with the properties of spread variables in place, keeping the
+ * last property for each key, as JavaScript does
+ */
+function withSpreadSources(
+	object: TSESTree.ObjectExpression,
+	bindings: ObjectBindings,
+): TSESTree.ObjectExpression {
+	const seenKeys = new Set<string>();
+	const properties = expandSpreads(object, bindings, new Set([object]))
+		.reverse()
+		.filter((property) => {
+			const key = property.type === AST_NODE_TYPES.Property ? getPropertyKeyName(property) : null;
+			if (key === null) return true;
+			if (seenKeys.has(key)) return false;
+			seenKeys.add(key);
+			return true;
+		})
+		.reverse();
+	return { ...object, properties };
+}
+
 /** Reads a value from the first node description that `read` returns a value for */
 function findInDescriptions<T>(
 	program: TSESTree.Program,
 	read: (description: TSESTree.ObjectExpression) => T | null,
 ): T | null {
+	const bindings = collectObjectBindings(program);
 	let result: T | null = null;
 	simpleTraverse(program, {
 		enter(node) {
 			if (result === null && node.type === AST_NODE_TYPES.ObjectExpression) {
-				result = isNodeDescription(node) ? read(node) : null;
+				const description = withSpreadSources(node, bindings);
+				result = isNodeDescription(description) ? read(description) : null;
 			}
 		},
 	});

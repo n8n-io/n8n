@@ -14,7 +14,7 @@ Checks the `.node.json` codex file of a node against the [codex files](https://d
 - a missing `node`, `nodeVersion`, `codexVersion` or `resources`
 - a `node` or `nodeVersion` that doesn't match the node, a `codexVersion` other than `"1.0"`, or a non-object `resources`
 
-The rule can add a missing field and correct a wrong value when it knows the right one. It reads the node from the file registered in `n8n.nodes` in `package.json`, so it only compares `node` and `nodeVersion` when it can read the node's `name` and version there.
+The rule can add a missing field and correct a wrong value when it knows the right one. It reads the node from the file registered in `n8n.nodes` in `package.json`, so it only compares `node` and `nodeVersion` when it can read the node's `name` and version there. It follows spreads of object variables that the node file declares, but not values that the node file imports.
 
 ## Examples
 
