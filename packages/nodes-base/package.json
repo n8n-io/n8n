@@ -1,6 +1,6 @@
 {
   "name": "n8n-nodes-base",
-  "version": "1.121.65",
+  "version": "1.121.66",
   "description": "Base nodes of n8n",
   "main": "index.js",
   "scripts": {
@@ -893,7 +893,7 @@
     "@n8n/di": "workspace:*",
     "@n8n/errors": "workspace:*",
     "@n8n/imap": "workspace:*",
-    "alasql": "4.4.0",
+    "alasql": "4.4.3",
     "amqplib": "0.10.6",
     "aws4": "1.11.0",
     "basic-auth": "catalog:",
