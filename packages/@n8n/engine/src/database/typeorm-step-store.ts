@@ -374,10 +374,6 @@ export class TypeOrmStepStore implements StepStore {
 	): Promise<boolean> {
 		// The execution-row lock orders the round with the end of the execution, as
 		// in `suspendStep`.
-		//
-		// The step-row lock comes before the count of the rounds. A second writer of
-		// the same step waits for it, and then finds the step `waiting` and writes
-		// nothing. So no two writers count the same rounds.
 		return await this.repo.manager.transaction(async (manager) => {
 			const [execution] = await manager.query<Array<{ id: string; status: ExecutionStatus }>>(
 				`SELECT id, status FROM workflow_execution
@@ -392,22 +388,15 @@ export class TypeOrmStepStore implements StepStore {
 				return false;
 			}
 
-			const [held] = await manager.query<Array<{ id: string }>>(
-				`SELECT id FROM workflow_step_execution
-				 WHERE id = $1 AND status = 'running' AND attempt = $2
-				 FOR NO KEY UPDATE`,
-				[id, attempt],
-			);
-			if (!held) return false;
-
 			const round = await manager.count(WorkflowStepRound, { where: { stepId: id } });
-			await this.transition(
+			const suspended = await this.transition(
 				id,
 				'running',
 				'waiting',
 				{ waitDeclaration: { round }, waitTill: null },
 				{ attempt, manager },
 			);
+			if (!suspended) return false;
 			await manager.insert(WorkflowStepRound, {
 				stepId: id,
 				round,

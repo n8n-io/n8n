@@ -151,7 +151,7 @@ describe('TypeOrmStepStore rounds (integration)', () => {
 		const recorded = await recordRoundBehind(
 			stepId,
 			'SELECT id FROM workflow_step_execution WHERE id = $1 FOR NO KEY UPDATE',
-			'FOR NO KEY UPDATE',
+			'UPDATE "workflow_step_execution"',
 			async (runner) => {
 				await runner.manager.update(
 					WorkflowStepExecution,
