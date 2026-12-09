@@ -46,6 +46,7 @@ const drainQueuedMessages = new WeakMap<object, () => Promise<void>>();
 function makeQueuedBridge(...args: ConstructorParameters<typeof AgentChatBridge>) {
 	const [bot, agentId, executor, mapper, logger, projectId, integration, contexts, attachments] =
 		args;
+	const loadCurrentConnection = args[10];
 	const pending: Array<{ payload: QueuedIntegrationMessage; threadId: string }> = [];
 	const queue = mock<AgentMessageQueueService>();
 	queue.enqueue.mockImplementation(async ({ payload, threadId }) => {
@@ -67,16 +68,19 @@ function makeQueuedBridge(...args: ConstructorParameters<typeof AgentChatBridge>
 		contexts,
 		attachments,
 		queue,
+		loadCurrentConnection,
 	);
 	drainQueuedMessages.set(bot, async () => {
 		for (const item of pending.splice(0)) {
+			const current = loadCurrentConnection ? await loadCurrentConnection() : integration;
+			if (!current) continue;
 			await bridge
 				.consumeQueuedMessage(
 					item.payload,
 					item.threadId,
 					{ executionId: 'execution-1', startedAt: new Date(), inputMessageIds: ['message-1'] },
 					new AbortController().signal,
-					integration,
+					current,
 				)
 				.catch(() => {});
 		}
@@ -89,8 +93,10 @@ interface FakeThread {
 	channelId?: string;
 	adapter?: { botUserId?: string };
 	subscribe: Mock;
+	unsubscribe: Mock;
 	post: Mock;
 	startTyping: Mock;
+	postEphemeral: Mock;
 	messages?: AsyncIterable<unknown>;
 }
 
@@ -152,8 +158,10 @@ function makeThread(
 		channelId: 'channel-1',
 		adapter,
 		subscribe: vi.fn().mockResolvedValue(undefined),
+		unsubscribe: vi.fn().mockResolvedValue(undefined),
 		post: vi.fn().mockResolvedValue(undefined),
 		startTyping: vi.fn().mockResolvedValue(undefined),
+		postEphemeral: vi.fn().mockResolvedValue({ id: 'private-notice' }),
 		...(messages ? { messages } : {}),
 	};
 }
@@ -2988,8 +2996,10 @@ describe('AgentChatBridge — consumeStream', () => {
 				expect(deleteMessage).not.toHaveBeenCalled();
 				if (decision === 'unavailable') {
 					expect(editMessage).not.toHaveBeenCalled();
-					expect(thread.post).toHaveBeenCalledWith(
+					expect(thread.postEphemeral).toHaveBeenCalledWith(
+						event.user,
 						'This approval request is no longer available or has already been handled',
+						{ fallbackToDM: false },
 					);
 				} else
 					expect(editMessage).toHaveBeenCalledWith(
@@ -4128,6 +4138,218 @@ describe('AgentChatBridge — Slack thread history', () => {
 		Container.reset();
 		vi.clearAllMocks();
 	});
+
+	const restrictedIntegration: AgentIntegrationConfig = {
+		type: 'slack',
+		credentialId: 'cred-1',
+		settings: {
+			messagingExperience: 'agent',
+			chatAllowlist: [
+				{ kind: 'conversation', id: 'C_ALLOWED', name: 'allowed-channel' },
+				{ kind: 'identity', id: 'U_ALLOWED', name: 'allowed-user' },
+			],
+		},
+	};
+
+	it.each([
+		['C_ALLOWED', 'U_OTHER', 'channel', true, true],
+		['C_OTHER', 'U_ALLOWED', 'channel', true, false],
+		['D_OTHER', 'U_ALLOWED', 'im', true, true],
+		['G_MPIM', 'U_ALLOWED', 'mpim', true, false],
+		['G_MPIM', 'U_OTHER', 'mpim', false, false],
+		['D_OTHER', 'U_OTHER', 'im', false, false],
+		['C_OTHER', 'U_OTHER', 'channel', false, false],
+	] as const)(
+		'checks channel or user access in %s for %s',
+		async (channel, userId, channelType, allowed, shouldSubscribe) => {
+			const { bot, handlers } = makeBot();
+			const executor = makeAgentExecutor([{ type: 'finish', finishReason: 'stop' }]);
+			const thread = makeThread(`slack:${channel}:1779466577.518139`);
+			const author = { userId, userName: 'alice' };
+			makeQueuedBridge(
+				bot as unknown as ChatBotLike,
+				'agent-1',
+				executor as never,
+				componentMapper,
+				logger,
+				'project-1',
+				restrictedIntegration,
+			);
+			await handlers.mention!(thread, {
+				id: 'message',
+				text: 'hello',
+				author,
+				raw: { channel, channel_type: channelType },
+			});
+			expect(executor.captured).toHaveLength(allowed ? 1 : 0);
+			if (allowed) {
+				expect(thread.postEphemeral).not.toHaveBeenCalled();
+				if (shouldSubscribe) expect(thread.subscribe).toHaveBeenCalledOnce();
+				else expect(thread.subscribe).not.toHaveBeenCalled();
+			} else {
+				expect(thread.postEphemeral).toHaveBeenCalledWith(author, expect.any(String), {
+					fallbackToDM: false,
+				});
+				expect(thread.subscribe).not.toHaveBeenCalled();
+				expect(thread.post).not.toHaveBeenCalled();
+			}
+		},
+	);
+
+	it('denies everyone when chatAllowlist is empty and denies bots even with a matching userId', async () => {
+		const { bot, handlers } = makeBot();
+		const executor = makeAgentExecutor([{ type: 'finish', finishReason: 'stop' }]);
+		const emptyAllowlist: AgentIntegrationConfig = {
+			type: 'slack',
+			credentialId: 'cred-1',
+			settings: { messagingExperience: 'agent', chatAllowlist: [] },
+		};
+		makeQueuedBridge(
+			bot as unknown as ChatBotLike,
+			'agent-1',
+			executor as never,
+			componentMapper,
+			logger,
+			'project-1',
+			emptyAllowlist,
+		);
+		const emptyThread = makeThread('slack:C_ALLOWED:1779466577.518139');
+		await handlers.mention!(emptyThread, {
+			id: 'msg-1',
+			text: 'hello',
+			author: { userId: 'U_ALLOWED', userName: 'alice' },
+			raw: { channel: 'C_ALLOWED', channel_type: 'channel' },
+		});
+		expect(executor.captured).toHaveLength(0);
+		expect(emptyThread.postEphemeral).toHaveBeenCalledOnce();
+
+		const { bot: bot2, handlers: handlers2 } = makeBot();
+		const executor2 = makeAgentExecutor([{ type: 'finish', finishReason: 'stop' }]);
+		makeQueuedBridge(
+			bot2 as unknown as ChatBotLike,
+			'agent-1',
+			executor2 as never,
+			componentMapper,
+			logger,
+			'project-1',
+			restrictedIntegration,
+		);
+		const botThread = makeThread('slack:D_OTHER:1779466577.518139');
+		await handlers2.mention!(botThread, {
+			id: 'msg-2',
+			text: 'hello',
+			author: { userId: 'U_ALLOWED', userName: 'bot', isBot: true },
+			raw: { channel: 'D_OTHER', channel_type: 'im' },
+		});
+		expect(executor2.captured).toHaveLength(0);
+		expect(botThread.postEphemeral).toHaveBeenCalledOnce();
+	});
+
+	it('fails closed when loading current access settings rejects or returns undefined', async () => {
+		for (const loadConnection of [
+			vi.fn().mockRejectedValue(new Error('db unavailable')),
+			vi.fn().mockResolvedValue(undefined),
+		]) {
+			const { bot, handlers } = makeBot();
+			const executor = makeAgentExecutor([{ type: 'finish', finishReason: 'stop' }]);
+			const thread = makeThread('slack:C_ALLOWED:1779466577.518139');
+			makeQueuedBridge(
+				bot as unknown as ChatBotLike,
+				'agent-1',
+				executor as never,
+				componentMapper,
+				logger,
+				'project-1',
+				slackIntegration,
+				undefined,
+				undefined,
+				undefined,
+				loadConnection,
+			);
+			await handlers.mention!(thread, {
+				id: 'message',
+				text: 'hello',
+				author: { userId: 'U_ALLOWED', userName: 'alice' },
+				raw: { channel: 'C_ALLOWED', channel_type: 'channel' },
+			});
+			expect(executor.captured).toHaveLength(0);
+			expect(thread.subscribe).not.toHaveBeenCalled();
+			expect(thread.post).not.toHaveBeenCalled();
+		}
+	});
+
+	it('blocks unauthorized non-HITL interactive actions with a private notice', async () => {
+		const { bot, handlers } = makeBot();
+		const executor = makeAgentExecutor([{ type: 'finish', finishReason: 'stop' }]);
+		const thread = makeThread('slack:C_OTHER:1779466577.518139');
+		const user = { userId: 'U_OTHER', userName: 'alice' };
+		makeQueuedBridge(
+			bot as unknown as ChatBotLike,
+			'agent-1',
+			executor as never,
+			componentMapper,
+			logger,
+			'project-1',
+			restrictedIntegration,
+		);
+		await handlers.action!({
+			actionId: 'resume:run-1:tool-1',
+			value: 'approve',
+			user,
+			threadId: thread.id,
+			thread,
+			raw: { type: 'block_actions', channel: { id: 'C_OTHER' } },
+		});
+		expect(executor.captured).toHaveLength(0);
+		expect(thread.postEphemeral).toHaveBeenCalledWith(user, expect.any(String), {
+			fallbackToDM: false,
+		});
+		expect(thread.post).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		{ afterEnqueue: false, isMention: false, expectNotice: false, expectUnsubscribe: true },
+		{ afterEnqueue: false, isMention: true, expectNotice: true, expectUnsubscribe: true },
+		{ afterEnqueue: true, isMention: true, expectNotice: true, expectUnsubscribe: false },
+		{ afterEnqueue: true, isMention: false, expectNotice: false, expectUnsubscribe: false },
+	])(
+		'denies a subscribed reply when settings changed (afterEnqueue: $afterEnqueue, isMention: $isMention)',
+		async ({ afterEnqueue, isMention, expectNotice, expectUnsubscribe }) => {
+			const { bot, handlers } = makeBot();
+			const executor = makeAgentExecutor([{ type: 'finish', finishReason: 'stop' }]);
+			const thread = makeThread('slack:C_OTHER:1779466577.518139');
+			const loadConnection = vi
+				.fn<() => Promise<AgentIntegrationConfig>>()
+				.mockResolvedValue(restrictedIntegration);
+			if (afterEnqueue) loadConnection.mockResolvedValueOnce(slackIntegration);
+			makeQueuedBridge(
+				bot as unknown as ChatBotLike,
+				'agent-1',
+				executor as never,
+				componentMapper,
+				logger,
+				'project-1',
+				slackIntegration,
+				undefined,
+				undefined,
+				undefined,
+				loadConnection,
+			);
+			await handlers.subscribed!(thread, {
+				id: 'reply',
+				text: 'hello',
+				isMention,
+				author: { userId: 'U_OTHER', userName: 'alice' },
+				raw: { channel: 'C_OTHER', channel_type: 'channel' },
+			});
+			expect(executor.captured).toHaveLength(0);
+			if (expectNotice) expect(thread.postEphemeral).toHaveBeenCalledOnce();
+			else expect(thread.postEphemeral).not.toHaveBeenCalled();
+			if (expectUnsubscribe) expect(thread.unsubscribe).toHaveBeenCalledOnce();
+			else expect(thread.unsubscribe).not.toHaveBeenCalled();
+			expect(thread.post).not.toHaveBeenCalled();
+		},
+	);
 
 	it('prepends prior thread messages as context on a new mention inside a real thread', async ({
 		onTestFinished,

@@ -1299,3 +1299,7 @@ export class AgentTestRunResetDto extends Z.class({
 }) {}
 
 export class AgentHitlOptionsQueryDto extends Z.class(AgentHitlOptionsQuerySchema.shape) {}
+
+export class AgentSlackAccessOptionsQueryDto extends Z.class(
+	AgentHitlOptionsQuerySchema.pick({ credentialId: true, query: true, cursor: true }).shape,
+) {}

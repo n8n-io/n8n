@@ -92,7 +92,8 @@ it('fills a Slack destination page across sparse provider pages and resumes with
 	const first = await slackHitl.listOptions(context);
 	expect(first.options.map(({ id }) => id)).toEqual([
 		'C1',
-		...Array.from({ length: 19 }, (_, index) => `U${index + 1}`),
+		'C2',
+		...Array.from({ length: 18 }, (_, index) => `U${index + 1}`),
 	]);
 	expect(first.nextCursor).toBeDefined();
 	expect(httpClient.request).toHaveBeenCalledTimes(3);
@@ -103,7 +104,7 @@ it('fills a Slack destination page across sparse provider pages and resumes with
 		query: { ...context.query, cursor: first.nextCursor },
 	});
 	expect(second.options.map(({ id }) => id)).toEqual(
-		Array.from({ length: 7 }, (_, index) => `U${index + 20}`),
+		Array.from({ length: 8 }, (_, index) => `U${index + 19}`),
 	);
 	expect(second.nextCursor).toBeUndefined();
 	expect(httpClient.request).toHaveBeenCalledExactlyOnceWith(

@@ -1,4 +1,5 @@
 import type { ChannelHitlDefinition } from './channel-hitl';
+import type { ChatAccessConversation } from './channel-chat-access';
 import {
 	AgentIntegrationConfig,
 	type AgentIntegrationAccountResponse,
@@ -736,6 +737,7 @@ export abstract class AgentChatIntegration {
 		author: Author,
 		settings: AgentIntegrationConfig | undefined,
 		sender?: VerifiedSender,
+		conversation?: ChatAccessConversation,
 	): boolean;
 
 	/**
@@ -744,6 +746,12 @@ export abstract class AgentChatIntegration {
 	 * individual user as its sender.
 	 */
 	verifiedSender?(raw: unknown): VerifiedSender | undefined;
+
+	/** Controls how the bridge reads and enforces the channel's chat access settings. */
+	chatAccess?: {
+		refreshSettings?: boolean;
+		notifyOnDenial?: boolean;
+	};
 
 	/**
 	 * Optional platform context needed by the bridge before execution. Slack uses
@@ -813,6 +821,7 @@ export abstract class AgentChatIntegration {
 	shouldSubscribeToNewMention?(params: {
 		thread: Thread<unknown, unknown>;
 		message: Message<unknown>;
+		integration?: AgentIntegrationConfig;
 	}): boolean;
 
 	/**

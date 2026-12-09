@@ -218,6 +218,25 @@ describe('SlackIntegration', () => {
 		expect(subscribe).toHaveBeenCalledOnce();
 	});
 
+	it.each([
+		['slack:C_ALLOWED:123', 1],
+		['slack:C_OTHER:123', 0],
+		['slack:D123:123', 1],
+	] as const)('subscribes to sent thread %s only when permitted', async (id, calls) => {
+		const thread = mock<Thread<unknown, unknown>>({ id });
+
+		await integration.prepareSentThread(thread, {
+			type: 'slack',
+			credentialId: 'credential-1',
+			settings: {
+				messagingExperience: 'assistant',
+				chatAllowlist: [{ kind: 'conversation', id: 'C_ALLOWED', name: 'allowed-channel' }],
+			},
+		});
+
+		expect(thread.subscribe).toHaveBeenCalledTimes(calls);
+	});
+
 	it('rejects a credential already connected to another agent', async () => {
 		const agentRepository = mock<AgentRepository>();
 		agentRepository.findByIntegrationCredential.mockResolvedValue([

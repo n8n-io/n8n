@@ -8,7 +8,7 @@ import type {
 } from '@n8n/api-types';
 import { Container, Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
-import type { Thread } from 'chat';
+import type { Author, Thread } from 'chat';
 
 import { AgentRepository } from '../../../repositories/agent.repository';
 import {
@@ -24,7 +24,9 @@ import {
 	type PlatformContextQueryParams,
 	type UnauthenticatedWebhookContext,
 	type UnauthenticatedWebhookResponse,
+	type VerifiedSender,
 } from '../../agent-chat-integration';
+import { matchesChatAllowlist, type ChatAccessConversation } from '../../channel-chat-access';
 import type { ChatInstance } from '../../chat-integration.service';
 import { assertCredentialNotClaimed } from '../../credential-claim';
 import { connectionUnavailable } from '../../integration-helpers';
@@ -43,6 +45,7 @@ import {
 	prepareSlackInboundText,
 	type SlackThreadContext,
 } from './slack-bridge-behavior';
+import { canSubscribeToSlackThread, getSlackChatAccessConversationId } from './slack-chat-access';
 import { SlackManagedSetupService } from './slack-managed-setup.service';
 import { SlackMethodsService } from './slack-methods.service';
 import { executeSlackContextQuery, subscribeSlackThread } from './slack-operations';
@@ -164,6 +167,14 @@ export class SlackIntegration extends AgentChatIntegration {
 		if (this.usesAgentMessagingExperience(integration) && this.isConversationScopedDm(thread.id)) {
 			return;
 		}
+		if (
+			!canSubscribeToSlackThread(integration, {
+				threadId: thread.id,
+				isOneToOneDm: thread.id.startsWith('slack:D'),
+			})
+		) {
+			return;
+		}
 		await subscribeSlackThread(thread);
 	}
 
@@ -195,6 +206,37 @@ export class SlackIntegration extends AgentChatIntegration {
 
 	prepareInboundText(text: string, context: PlatformAgentContext): string {
 		return prepareSlackInboundText(text, context);
+	}
+
+	readonly chatAccess = { refreshSettings: true, notifyOnDenial: true };
+
+	isUserAllowed(
+		author: Author,
+		integration: AgentIntegrationConfig | undefined,
+		_sender?: VerifiedSender,
+		conversation?: ChatAccessConversation,
+	): boolean {
+		if (integration?.type !== 'slack') return false;
+		return matchesChatAllowlist(integration.settings?.chatAllowlist, {
+			conversation: getSlackChatAccessConversationId(conversation),
+			identity: author.isBot ? undefined : author.userId,
+		});
+	}
+
+	shouldSubscribeToNewMention({
+		thread,
+		message,
+		integration,
+	}: {
+		thread: Thread<unknown, unknown>;
+		message: BridgeMessageContextParams['message'];
+		integration?: AgentIntegrationConfig;
+	}): boolean {
+		return canSubscribeToSlackThread(integration, {
+			threadId: thread.id,
+			raw: message.raw,
+			isOneToOneDm: isSlackDirectMessage(message.raw),
+		});
 	}
 
 	shouldHandleInboundMessage({

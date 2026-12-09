@@ -75,6 +75,27 @@ describe('AgentIntegrationSchema', () => {
 		expect(result.success).toBe(true);
 	});
 
+	it.each([
+		{ chatAllowlist: [] },
+		{
+			chatAllowlist: [
+				{ kind: 'conversation', id: 'C1', name: '#general' },
+				{ kind: 'identity', id: 'U1', name: 'Alex' },
+			],
+		},
+	])(
+		'preserves a chat allowlist in draft and published Slack configurations: %j',
+		({ chatAllowlist }) => {
+			const integration = {
+				type: 'slack',
+				credentialId: 'cred-123',
+				settings: { messagingExperience: 'agent', chatAllowlist },
+			};
+			expect(AgentIntegrationConfigSchema.parse(integration)).toEqual(integration);
+			expect(AgentIntegrationSchema.parse(integration)).toEqual(integration);
+		},
+	);
+
 	it('rejects an unknown Slack messaging experience', () => {
 		const result = AgentIntegrationSchema.safeParse({
 			type: 'slack',

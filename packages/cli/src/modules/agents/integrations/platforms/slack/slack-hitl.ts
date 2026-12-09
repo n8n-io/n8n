@@ -15,9 +15,7 @@ import { jsonParse } from 'n8n-workflow';
 const resultSchema = z.object({
 	ok: z.boolean(),
 	error: z.string().optional(),
-	channels: z
-		.array(z.object({ id: z.string(), name: z.string(), is_member: z.boolean().optional() }))
-		.optional(),
+	channels: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
 	members: z
 		.array(
 			z.object({
@@ -161,9 +159,7 @@ async function listSlackPage(
 					id: user.id,
 					name: user.profile?.display_name || user.profile?.real_name || user.name,
 				}))
-		: (data.channels ?? [])
-				.filter((channel) => channel.is_member !== false)
-				.map((channel) => ({ id: channel.id, name: `#${channel.name}` }));
+		: (data.channels ?? []).map((channel) => ({ id: channel.id, name: `#${channel.name}` }));
 	return {
 		options: options.filter((option) =>
 			option.name.toLowerCase().includes(query.query.toLowerCase().replace(/^[@#]/, '')),

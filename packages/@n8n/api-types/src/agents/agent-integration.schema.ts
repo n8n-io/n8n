@@ -49,6 +49,19 @@ const createDraftCredIntegrationSchema = <
 		approval,
 	});
 
+export const AgentChatAccessEntrySchema = z
+	.object({
+		kind: z.enum(['conversation', 'identity']),
+		id: z.string().min(1).max(128),
+		name: z.string().min(1).max(256),
+	})
+	.strict();
+
+export type AgentChatAccessEntry = z.infer<typeof AgentChatAccessEntrySchema>;
+
+/** An unset list allows everyone. An empty list allows no one. */
+export const AgentChatAllowlistSchema = z.array(AgentChatAccessEntrySchema).optional();
+
 export const AGENT_TELEGRAM_ACCESS_MODES = ['private', 'public'] as const;
 
 /** Minutes of inactivity after which a channel starts a fresh session. Unset or `null` disables rotation. */
@@ -96,6 +109,7 @@ export const AgentSlackSettingsSchema = z
 		messagingExperience: z.enum(SLACK_MESSAGING_EXPERIENCES),
 		/** Require a mention in shared conversations. Unset keeps automatic thread replies. */
 		onlyRespondWhenMentioned: z.boolean().optional(),
+		chatAllowlist: AgentChatAllowlistSchema,
 		sessionIdleTimeoutMinutes,
 	})
 	.strict();
