@@ -66,21 +66,6 @@ export type ApplicableLimits = {
 	project: ProjectLimits | null;
 };
 
-/** The audit keeps the field names of the settings row that held the instance limit. */
-export type ExecutionLimitField = 'periodUnit' | 'instanceMaxExecutions' | 'projectMaxExecutions';
-
-export type ExecutionLimitChange = {
-	projectId: string | null;
-	field: ExecutionLimitField;
-	oldValue: ExecutionLimitPeriodUnit | number | null;
-	newValue: ExecutionLimitPeriodUnit | number | null;
-};
-
-export type RecordedExecutionLimitChange = ExecutionLimitChange & {
-	updatedBy: string | null;
-	loginId?: string;
-};
-
 export type ExecutionLimitAuditAction =
 	| 'created'
 	| 'updated'

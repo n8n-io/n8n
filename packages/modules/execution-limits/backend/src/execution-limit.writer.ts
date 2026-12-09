@@ -6,17 +6,17 @@ import { ExecutionLimitAssignmentRepository } from './execution-limit-assignment
 import { ExecutionLimitAuditRepository } from './execution-limit-audit.repository';
 import { ExecutionLimitsSnapshot } from './execution-limits-snapshot';
 import type {
-	ExecutionLimitChange,
+	ExecutionLimitAuditEntry,
 	ExecutionLimits,
 	LimitWriteActor,
 	LimitWriteReport,
-	RecordedExecutionLimitChange,
+	RecordedExecutionLimitAuditEntry,
 	SystemWriteOrigin,
 } from './execution-limits.types';
 
 type LimitWriteResult<T> = {
 	result: T;
-	changes: ExecutionLimitChange[];
+	changes: ExecutionLimitAuditEntry[];
 	report?: LimitWriteReport | LimitWriteReport[];
 };
 
@@ -90,7 +90,7 @@ export class ExecutionLimitWriter {
 		await this.settingsRepository.getOrCreateWithWriteLock(LOCK_SETTINGS_KEY, '{}', false, ctx);
 		const instance = await this.assignmentRepository.findInstanceLimits(ctx);
 		const { result, changes, report } = await write(ctx, instance);
-		const recorded: RecordedExecutionLimitChange[] = changes.map((change) => ({
+		const recorded: RecordedExecutionLimitAuditEntry[] = changes.map((change) => ({
 			...change,
 			updatedBy: origin.userId,
 			loginId: origin.loginId,
@@ -100,9 +100,9 @@ export class ExecutionLimitWriter {
 		return { result, recorded, report };
 	}
 
-	private async announce(recorded: RecordedExecutionLimitChange[]): Promise<void> {
-		for (const change of recorded) {
-			this.eventService.emit('execution-limit-updated', change);
+	private async announce(recorded: RecordedExecutionLimitAuditEntry[]): Promise<void> {
+		for (const entry of recorded) {
+			this.eventService.emit('execution-limit-audit-recorded', entry);
 		}
 		await this.snapshot.refreshAfterWrite();
 	}

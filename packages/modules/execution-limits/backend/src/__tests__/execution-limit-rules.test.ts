@@ -1,7 +1,6 @@
 import type { ExecutionLimitPeriodUnit } from '@n8n/api-types';
 
 import {
-	diffInstanceLimits,
 	diffProjectAssignments,
 	diffScopeAssignment,
 	diffSharedPolicy,
@@ -34,23 +33,6 @@ describe('isAboveInstanceLimit', () => {
 			expect(isAboveInstanceLimit({ periodUnit, maxExecutions }, instance)).toBe(expected);
 		},
 	);
-});
-
-describe('diffInstanceLimits', () => {
-	const before = { periodUnit: 'month' as const, maxExecutions: 100 as number | null };
-
-	it('returns one change with the audit field name for each field with a new value', () => {
-		const after = { periodUnit: 'week' as const, maxExecutions: null };
-
-		expect(diffInstanceLimits(before, after)).toEqual([
-			{ projectId: null, field: 'periodUnit', oldValue: 'month', newValue: 'week' },
-			{ projectId: null, field: 'instanceMaxExecutions', oldValue: 100, newValue: null },
-		]);
-	});
-
-	it('returns nothing when no field has a new value', () => {
-		expect(diffInstanceLimits(before, { ...before })).toEqual([]);
-	});
 });
 
 describe('diffSharedPolicy', () => {

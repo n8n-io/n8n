@@ -38,7 +38,7 @@ describe('ExecutionLimitsService', () => {
 	let policyService: ExecutionLimitPolicyService;
 	let assignmentService: ExecutionLimitAssignmentService;
 	let isLicensedSpy: ReturnType<typeof vi.spyOn>;
-	const events: Array<ExecutionLimitsEventMap['execution-limit-updated']> = [];
+	const events: Array<ExecutionLimitsEventMap['execution-limit-audit-recorded']> = [];
 
 	beforeAll(async () => {
 		await testModules.loadModules(['execution-limits'], {
@@ -48,7 +48,7 @@ describe('ExecutionLimitsService', () => {
 		service = Container.get(ExecutionLimitsService);
 		policyService = Container.get(ExecutionLimitPolicyService);
 		assignmentService = Container.get(ExecutionLimitAssignmentService);
-		Container.get(EventService).on('execution-limit-updated', (event) => events.push(event));
+		Container.get(EventService).on('execution-limit-audit-recorded', (event) => events.push(event));
 	});
 
 	beforeEach(async () => {
@@ -67,7 +67,7 @@ describe('ExecutionLimitsService', () => {
 
 	async function readAuditRows() {
 		return await Container.get(DataSource).manager.find(ExecutionLimitAudit, {
-			select: { projectId: true, field: true, oldValue: true, newValue: true, updatedBy: true },
+			select: ['action', 'policyId', 'projectId', 'scope', 'before', 'after', 'updatedBy'],
 			order: { id: 'ASC' },
 		});
 	}
@@ -166,11 +166,18 @@ describe('ExecutionLimitsService', () => {
 
 			await service.updateInstanceLimits({ periodUnit: 'day', maxExecutions: 200 }, ACTOR);
 
+			const [instancePolicyId] = await scopePolicyIds('instance');
 			expect((await settingsRepository.findByKey(SETTINGS_KEY))?.value).toBe(oldRow);
-			const instance = { projectId: null, updatedBy: USER_ID };
 			expect(await readAuditRows()).toEqual([
-				{ ...instance, field: 'periodUnit', oldValue: 'month', newValue: 'day' },
-				{ ...instance, field: 'instanceMaxExecutions', oldValue: null, newValue: 200 },
+				{
+					action: 'created',
+					policyId: instancePolicyId,
+					projectId: null,
+					scope: 'instance',
+					before: null,
+					after: { name: null, periodUnit: 'day', maxExecutions: 200 },
+					updatedBy: USER_ID,
+				},
 			]);
 		});
 	});
@@ -227,24 +234,42 @@ describe('ExecutionLimitsService', () => {
 	});
 
 	describe('audit', () => {
-		it('records one row and emits one event for each instance limit field that is set, changed or removed', async () => {
+		it('records created on the first instance limit write and updated on each later write, with one event for each row', async () => {
 			await service.updateInstanceLimits({ periodUnit: 'week', maxExecutions: 1000 }, ACTOR);
 			await service.updateInstanceLimits({ periodUnit: 'week', maxExecutions: 500 }, ACTOR);
 			await service.updateInstanceLimits({ periodUnit: 'week', maxExecutions: null }, ACTOR);
 
-			const instance = { projectId: null, updatedBy: USER_ID };
+			const [policyId] = await scopePolicyIds('instance');
+			const instance = { policyId, projectId: null, scope: 'instance', updatedBy: USER_ID };
+			const values = (maxExecutions: number | null) => ({
+				name: null,
+				periodUnit: 'week',
+				maxExecutions,
+			});
 			expect(events).toEqual([
-				{ ...instance, field: 'periodUnit', oldValue: 'month', newValue: 'week' },
-				{ ...instance, field: 'instanceMaxExecutions', oldValue: null, newValue: 1000 },
-				{ ...instance, field: 'instanceMaxExecutions', oldValue: 1000, newValue: 500 },
-				{
-					...instance,
-					field: 'instanceMaxExecutions',
-					oldValue: 500,
-					newValue: null,
-				},
+				{ ...instance, action: 'created', before: null, after: values(1000) },
+				{ ...instance, action: 'updated', before: values(1000), after: values(500) },
+				{ ...instance, action: 'updated', before: values(500), after: values(null) },
 			]);
 			expect(await readAuditRows()).toEqual(events);
+		});
+
+		it('records created on the first instance limit write also with the default values', async () => {
+			await service.updateInstanceLimits({ periodUnit: 'month', maxExecutions: null }, ACTOR);
+
+			const [policyId] = await scopePolicyIds('instance');
+			expect(await readAuditRows()).toEqual([
+				{
+					action: 'created',
+					policyId,
+					projectId: null,
+					scope: 'instance',
+					before: null,
+					after: { name: null, periodUnit: 'month', maxExecutions: null },
+					updatedBy: USER_ID,
+				},
+			]);
+			expect(events).toHaveLength(1);
 		});
 
 		it('records and emits nothing for a write that changes no value', async () => {

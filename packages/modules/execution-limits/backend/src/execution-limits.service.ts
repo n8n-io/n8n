@@ -1,10 +1,13 @@
 import type { ProjectType } from '@n8n/api-types';
 import { Service } from '@n8n/di';
 
-import { ExecutionLimitAssignmentRepository } from './execution-limit-assignment.repository';
+import {
+	ExecutionLimitAssignmentRepository,
+	type ScopeAssignmentRow,
+} from './execution-limit-assignment.repository';
 import { ExecutionLimitAssignmentService } from './execution-limit-assignment.service';
 import { toValidLimits } from './execution-limit-policy-input';
-import { DEFAULT_INSTANCE_LIMITS, diffInstanceLimits } from './execution-limit-rules';
+import { DEFAULT_INSTANCE_LIMITS, diffScopeAssignment } from './execution-limit-rules';
 import { ExecutionLimitWriter } from './execution-limit.writer';
 import { ExecutionLimitsSnapshot } from './execution-limits-snapshot';
 import type { ExecutionUsage } from './execution-usage';
@@ -115,11 +118,21 @@ export class ExecutionLimitsService {
 		const validLimits = toValidLimits(limits);
 
 		return await this.writer.commit(actor, async (ctx, current) => {
-			await this.assignmentRepository.setInstanceLimits(validLimits, ctx);
+			const policyId = await this.assignmentRepository.setInstanceLimits(validLimits, ctx);
+			const instanceRow = (values: ExecutionLimits): ScopeAssignmentRow => ({
+				scope: 'instance',
+				policyId,
+				name: null,
+				...values,
+			});
 
 			return {
 				result: validLimits,
-				changes: diffInstanceLimits(current ?? DEFAULT_INSTANCE_LIMITS, validLimits),
+				changes: diffScopeAssignment(
+					'instance',
+					current && instanceRow(current),
+					instanceRow(validLimits),
+				),
 				// The telemetry contract has no policy id and always `updated` for the instance limit.
 				report: {
 					kind: 'policySaved',

@@ -9,7 +9,6 @@ import type { ExecutionLimitPolicyScope } from './execution-limit-policy-scope-a
 import type {
 	ExecutionLimitAuditAction,
 	ExecutionLimitAuditEntry,
-	ExecutionLimitChange,
 	ExecutionLimitPolicyValues,
 	ExecutionLimits,
 	ProjectLimits,
@@ -38,24 +37,6 @@ export function isAboveInstanceLimit(
 		maxExecutions !== null &&
 		maxExecutions > instance.maxExecutions
 	);
-}
-
-export function diffInstanceLimits(
-	before: ExecutionLimits,
-	after: ExecutionLimits,
-): ExecutionLimitChange[] {
-	const fields = [
-		{ field: 'periodUnit', oldValue: before.periodUnit, newValue: after.periodUnit },
-		{
-			field: 'instanceMaxExecutions',
-			oldValue: before.maxExecutions,
-			newValue: after.maxExecutions,
-		},
-	] as const;
-
-	return fields
-		.filter(({ oldValue, newValue }) => oldValue !== newValue)
-		.map((change) => ({ projectId: null, ...change }));
 }
 
 /** True when the name, the period and the maximum stay the same. */
