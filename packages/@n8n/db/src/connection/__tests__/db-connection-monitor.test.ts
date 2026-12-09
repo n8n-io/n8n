@@ -636,6 +636,15 @@ describe('DbConnectionMonitor', () => {
 				expect(recoverSpy).not.toHaveBeenCalled();
 			});
 
+			it('should attach one readyForQuery listener per pooled client', () => {
+				const client = { connection: new EventEmitter() };
+
+				stuckPool.emit('acquire', client);
+				stuckPool.emit('acquire', client);
+
+				expect(client.connection.listenerCount('readyForQuery')).toBe(1);
+			});
+
 			it('should not count a busy pool before migrations finish', async () => {
 				stuckMonitor = buildMonitor(300_000, { migrated: false });
 				now = startedAt + 10 * stuckAfterMs;

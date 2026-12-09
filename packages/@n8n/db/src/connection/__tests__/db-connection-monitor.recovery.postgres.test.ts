@@ -737,10 +737,12 @@ describe('DbConnectionMonitor recovery against real Postgres', () => {
 			monitor.start();
 			monitor.enableStuckPoolDetection();
 			const internals = monitor as unknown as MonitorInternals;
+			const leakedClients: PgPoolClient[] = [];
 
 			try {
 				const pool = (dataSource.driver as unknown as PgDriver).master;
 				for (const leaked of [await pool.connect(), await pool.connect()]) {
+					leakedClients.push(leaked);
 					leaked.on('error', () => {});
 					await leaked.query('SELECT 1');
 				}
@@ -765,6 +767,10 @@ describe('DbConnectionMonitor recovery against real Postgres', () => {
 				expect(await dataSource.query('SELECT 1 AS ok')).toEqual([{ ok: 1 }]);
 			} finally {
 				await monitor.stop();
+				// Recovery discards the leaked clients. Without it, the pool cannot end while they stay checked out.
+				if (!internals.recoveryPromise) {
+					for (const leaked of leakedClients) leaked.release(new Error('test teardown'));
+				}
 				if (dataSource.isInitialized) {
 					await dataSource.destroy();
 				}
