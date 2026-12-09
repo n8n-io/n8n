@@ -1,39 +1,63 @@
-// Shared row layout for the workflow settings dialog and its child components.
-@use '@/app/css/variables' as *;
+// Overrides for `N8nSettingsRow` in the workflow settings dialog. The dialog is a dense form,
+// and the row has no props for that yet. Move these to the design system when it has them.
+//
+// `[data-layout]` is on the row root. It makes these rules win over the row's own classes.
+// `> :first-child` is the title area of the row, and `> :first-child > *` is its text box.
 
-// The settings dialog content is the query container for the rows.
-$settings-container: workflow-settings;
-
-@mixin settings-container {
-	container: #{$settings-container} / inline-size;
-}
-
-// Styles for a narrow dialog, where the rows stack.
-@mixin settings-narrow {
-	@container #{$settings-container} (max-width: #{$breakpoint-2xs}) {
-		@content;
-	}
-}
-
-// One setting: a label column and a control column of equal width, 56px high.
-// In a narrow dialog, the label goes above the control, so the control gets the full width.
+// One setting: 56px high, with a tighter narrow layout.
 @mixin settings-row {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-	column-gap: var(--spacing--2xs);
-	align-items: center;
-	box-sizing: border-box;
-	min-height: var(--height--3xl);
-	padding-block: var(--spacing--xs);
+	&[data-layout] {
+		min-height: var(--height--3xl);
+	}
 
-	@include settings-narrow {
-		grid-template-columns: minmax(0, 1fr);
-		row-gap: var(--spacing--3xs);
+	&[data-layout='horizontal'] > :first-child {
+		min-height: var(--height--3xl);
+	}
+
+	&[data-layout='vertical'] {
+		gap: var(--spacing--3xs);
+		padding-block: var(--spacing--xs);
+	}
+
+	&[data-layout='vertical'] > :first-child > * {
+		padding-block: 0;
 	}
 }
 
-// Content with no label. The last grid line puts it in the control column in the wide layout
-// and in the only column in the narrow layout.
-@mixin settings-control-column {
-	grid-column: -2;
+// A row with no title. The empty title area keeps the content in the control column.
+// In the narrow layout, the content uses the full width.
+@mixin settings-control-row {
+	@include settings-row;
+
+	&[data-layout] {
+		padding-block: var(--spacing--xs);
+	}
+
+	&[data-layout] > :first-child {
+		min-height: 0;
+	}
+
+	&[data-layout] > :first-child > * {
+		padding-block: 0;
+	}
+
+	&[data-layout='vertical'] > :first-child {
+		display: none;
+	}
+}
+
+// A row with no title that adds a note to the row above it.
+@mixin settings-hint-row {
+	@include settings-control-row;
+
+	&[data-layout] {
+		min-height: 0;
+		padding-top: 0;
+	}
+}
+
+// The control fills the control column.
+@mixin settings-control {
+	width: 100%;
+	min-width: 0;
 }

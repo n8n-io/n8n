@@ -179,14 +179,21 @@ describe('WorkflowSettings rows', () => {
 			]);
 		});
 
-		// The panel draws a divider between its direct children. Returns the child that holds the element.
-		function panelCellOf(element: HTMLElement): HTMLElement {
-			let cell = element;
-			while (cell.parentElement?.getAttribute('data-test-id') !== 'settings-row-group') {
-				if (!cell.parentElement) throw new Error('The element is not in a settings panel');
-				cell = cell.parentElement;
+		// Each setting is a row in the group. Returns the row that holds the element.
+		function rowOf(element: HTMLElement): HTMLElement {
+			let row = element;
+			while (row.parentElement?.getAttribute('data-test-id') !== 'settings-row-group') {
+				if (!row.parentElement) throw new Error('The element is not in a settings row group');
+				row = row.parentElement;
 			}
-			return cell;
+			return row;
+		}
+
+		// Only the divider of the row itself, not one in a nested row.
+		function hasDivider(row: HTMLElement): boolean {
+			return Array.from(row.children).some(
+				(child) => child.getAttribute('data-test-id') === 'settings-row-divider',
+			);
 		}
 
 		it.each([
@@ -198,15 +205,32 @@ describe('WorkflowSettings rows', () => {
 
 			const rendered = await renderSettings();
 
-			expect(panelCellOf(rendered.getByTestId(dependent))).toBe(
-				panelCellOf(rendered.getByTestId(parent)),
-			);
+			const parentRow = rowOf(rendered.getByTestId(parent));
+			expect(parentRow.nextElementSibling).toBe(rowOf(rendered.getByTestId(dependent)));
+			expect(hasDivider(parentRow)).toBe(false);
+		});
+
+		it.each([
+			['workflow-settings-timeout-workflow', 'workflow-settings-timeout-hours'],
+			['workflow-caller-policy-select', 'workflow-caller-policy-workflow-ids'],
+		])('shows the divider below %s when %s is hidden', async (parent, dependent) => {
+			setupSections();
+			context.workflowDocumentStore.setSettings({
+				executionOrder: 'v1',
+				callerPolicy: 'workflowsFromSameOwner',
+				executionTimeout: -1,
+			});
+
+			const rendered = await renderSettings();
+
+			expect(rendered.queryByTestId(dependent)).not.toBeInTheDocument();
+			expect(hasDivider(rowOf(rendered.getByTestId(parent)))).toBe(true);
 		});
 
 		it.each([
 			['workflow-settings-timezone', 'workflow-settings-timeout-workflow'],
-			['workflow-caller-policy-select', 'workflow-settings-available-in-mcp'],
-			['workflow-settings-redact-production-select', 'workflow-settings-redact-manual-select'],
+			['workflow-caller-policy-workflow-ids', 'workflow-settings-available-in-mcp'],
+			['workflow-settings-redact-manual-select', 'workflow-settings-redact-caller-executions'],
 		])('shows a divider between %s and %s', async (first, second) => {
 			setupSections();
 
@@ -214,7 +238,9 @@ describe('WorkflowSettings rows', () => {
 
 			const [firstControl] = rendered.getAllByTestId(first);
 			const [secondControl] = rendered.getAllByTestId(second);
-			expect(panelCellOf(secondControl)).not.toBe(panelCellOf(firstControl));
+			const firstRow = rowOf(firstControl);
+			expect(firstRow.nextElementSibling).toBe(rowOf(secondControl));
+			expect(hasDivider(firstRow)).toBe(true);
 		});
 
 		it.each([

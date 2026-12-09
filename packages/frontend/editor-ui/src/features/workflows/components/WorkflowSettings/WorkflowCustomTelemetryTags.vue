@@ -12,17 +12,21 @@ import {
 	N8nIconButton,
 	N8nInput,
 	N8nInputLabel,
+	N8nSettingsRow,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import type { ICustomTelemetryTag } from 'n8n-workflow';
+import WorkflowSettingsRowTitle from '@/features/workflows/components/WorkflowSettings/WorkflowSettingsRowTitle.vue';
+import type { WorkflowSettingsRowLayout } from '@/features/workflows/components/WorkflowSettings/useWorkflowSettingsLayout';
 
 const OPEN_TELEMETRY_DOCS_URL = 'https://docs.n8n.io/hosting/logging-monitoring/opentelemetry/';
 
 type Props = {
 	modelValue?: ICustomTelemetryTag[];
 	isReadOnly: boolean;
+	layout?: WorkflowSettingsRowLayout;
 	saveTags?: (tags: ICustomTelemetryTag[]) => Promise<void> | void;
 };
 
@@ -31,7 +35,7 @@ type Emits = {
 	'validity-change': [hasErrors: boolean];
 };
 
-const props = defineProps<Props>();
+const props = withDefaults(defineProps<Props>(), { layout: 'horizontal' });
 const emit = defineEmits<Emits>();
 
 const i18n = useI18n();
@@ -194,197 +198,200 @@ const onModalOpenChange = (open: boolean) => {
 </script>
 
 <template>
-	<div :class="$style.wrapper">
-		<div :class="$style.customTelemetryTags" data-test-id="workflow-settings-custom-telemetry-tags">
-			<div :class="$style.settingName">
-				<label>
-					{{ i18n.baseText('workflowSettings.customSpanAttributes.displayName') }}
-					<N8nTooltip placement="top">
-						<template #content>
-							{{ i18n.baseText('workflowSettings.customSpanAttributes.description') }}
-						</template>
-						<N8nIcon icon="circle-help" />
-					</N8nTooltip>
-				</label>
+	<!-- The rows are direct children of the parent row group, so the group draws their dividers. -->
+	<N8nSettingsRow
+		:layout="layout"
+		action-fill
+		:show-divider="!validationError"
+		:class="$style.row"
+		data-test-id="workflow-settings-custom-telemetry-tags"
+	>
+		<template #info>
+			<WorkflowSettingsRowTitle
+				:title="i18n.baseText('workflowSettings.customSpanAttributes.displayName')"
+				:tooltip="i18n.baseText('workflowSettings.customSpanAttributes.description')"
+			/>
+		</template>
+		<template #action>
+			<div :class="$style.summary">
+				<N8nButton
+					variant="outline"
+					size="large"
+					native-type="button"
+					:class="$style.customTelemetryTagsConfigure"
+					:aria-label="configureButtonAriaLabel"
+					data-test-id="workflow-settings-custom-telemetry-tags-configure"
+					@click="openModal"
+				>
+					{{ i18n.baseText('workflowSettings.customSpanAttributes.configure') }}
+				</N8nButton>
+				<span
+					v-if="hasConfiguredTags"
+					:class="$style.customTelemetryTagsCount"
+					data-test-id="workflow-settings-custom-telemetry-tags-count"
+				>
+					{{ configuredTagsCountLabel }}
+				</span>
 			</div>
-			<div :class="$style.customTelemetryTagsControl">
-				<div :class="$style.customTelemetryTagsSummary">
+		</template>
+	</N8nSettingsRow>
+	<N8nSettingsRow v-if="validationError" :layout="layout" action-fill :class="$style.hintRow">
+		<template #action>
+			<N8nText
+				size="small"
+				color="danger"
+				tag="p"
+				:class="$style.error"
+				data-test-id="workflow-settings-custom-telemetry-tags-error"
+			>
+				{{ validationError }}
+			</N8nText>
+		</template>
+	</N8nSettingsRow>
+	<N8nDialog :open="showModal" size="large" @update:open="onModalOpenChange">
+		<N8nDialogHeader>
+			<div :class="$style.customTelemetryTagsModalTitle">
+				<N8nIconButton
+					icon="chevron-left"
+					variant="ghost"
+					size="medium"
+					icon-size="large"
+					:disabled="isSaving"
+					:aria-label="i18n.baseText('generic.back')"
+					@click="cancelModal"
+				/>
+				<N8nDialogTitle>
+					{{ i18n.baseText('workflowSettings.customSpanAttributes.modal.title') }}
+				</N8nDialogTitle>
+			</div>
+			<N8nDialogDescription>
+				{{ i18n.baseText('workflowSettings.customSpanAttributes.description') }}
+				{{ ' ' }}
+				{{ i18n.baseText('workflowSettings.customSpanAttributes.modal.learnMore') }}
+				{{ ' ' }}
+				<a
+					:class="$style.customTelemetryTagsDocsLink"
+					:href="OPEN_TELEMETRY_DOCS_URL"
+					target="_blank"
+				>
+					{{ i18n.baseText('workflowSettings.customSpanAttributes.modal.documentation') }}
+					<N8nIcon icon="arrow-up-right" size="xsmall" />
+				</a>
+			</N8nDialogDescription>
+		</N8nDialogHeader>
+		<N8nDialogBody :class="$style.body">
+			<div data-test-id="workflow-settings-custom-telemetry-tags-modal">
+				<div
+					v-for="(tag, index) in draft"
+					:key="index"
+					:class="$style.customTelemetryTagsRow"
+					data-test-id="workflow-settings-custom-telemetry-tags-row"
+				>
+					<N8nInputLabel
+						:class="$style.customTelemetryTagsField"
+						:label="
+							index === 0
+								? i18n.baseText('workflowSettings.customSpanAttributes.tag.key.displayName')
+								: undefined
+						"
+						size="small"
+						:input-name="`workflow-custom-telemetry-tag-key-${index}`"
+					>
+						<N8nInput
+							:id="`workflow-custom-telemetry-tag-key-${index}`"
+							:model-value="tag.key"
+							size="medium"
+							:disabled="areControlsDisabled"
+							:placeholder="
+								i18n.baseText('workflowSettings.customSpanAttributes.tag.key.placeholder')
+							"
+							:aria-label="
+								i18n.baseText('workflowSettings.customSpanAttributes.tag.key.displayName')
+							"
+							data-test-id="workflow-settings-custom-telemetry-tags-key"
+							@update:model-value="updateDraftTag(index, 'key', String($event))"
+						/>
+					</N8nInputLabel>
+					<N8nInputLabel
+						:class="$style.customTelemetryTagsField"
+						:label="
+							index === 0
+								? i18n.baseText('workflowSettings.customSpanAttributes.tag.value.displayName')
+								: undefined
+						"
+						size="small"
+						:input-name="`workflow-custom-telemetry-tag-value-${index}`"
+					>
+						<N8nInput
+							:id="`workflow-custom-telemetry-tag-value-${index}`"
+							:model-value="tag.value"
+							size="medium"
+							:disabled="areControlsDisabled"
+							:placeholder="
+								i18n.baseText('workflowSettings.customSpanAttributes.tag.value.placeholder')
+							"
+							:aria-label="
+								i18n.baseText('workflowSettings.customSpanAttributes.tag.value.displayName')
+							"
+							data-test-id="workflow-settings-custom-telemetry-tags-value"
+							@update:model-value="updateDraftTag(index, 'value', String($event))"
+						/>
+					</N8nInputLabel>
+					<N8nIconButton
+						icon="trash-2"
+						variant="ghost"
+						size="small"
+						:disabled="areControlsDisabled"
+						:title="i18n.baseText('workflowSettings.customSpanAttributes.delete')"
+						:aria-label="i18n.baseText('workflowSettings.customSpanAttributes.delete')"
+						data-test-id="workflow-settings-custom-telemetry-tags-delete"
+						@click="deleteTag(index)"
+					/>
+				</div>
+				<div ref="addRow">
 					<N8nButton
+						icon="plus"
 						variant="outline"
-						size="large"
+						size="small"
 						native-type="button"
-						:class="$style.customTelemetryTagsConfigure"
-						:aria-label="configureButtonAriaLabel"
-						data-test-id="workflow-settings-custom-telemetry-tags-configure"
-						@click="openModal"
+						:disabled="areControlsDisabled"
+						:class="$style.customTelemetryTagsAdd"
+						data-test-id="workflow-settings-custom-telemetry-tags-add"
+						@click="addTag"
 					>
-						{{ i18n.baseText('workflowSettings.customSpanAttributes.configure') }}
+						{{ i18n.baseText('workflowSettings.customSpanAttributes.placeholder') }}
 					</N8nButton>
-					<span
-						v-if="hasConfiguredTags"
-						:class="$style.customTelemetryTagsCount"
-						data-test-id="workflow-settings-custom-telemetry-tags-count"
-					>
-						{{ configuredTagsCountLabel }}
-					</span>
 				</div>
 				<N8nText
-					v-if="validationError"
+					v-if="draftValidationError"
 					size="small"
 					color="danger"
 					tag="p"
 					:class="$style.customTelemetryTagsError"
-					data-test-id="workflow-settings-custom-telemetry-tags-error"
+					data-test-id="workflow-settings-custom-telemetry-tags-modal-error"
 				>
-					{{ validationError }}
+					{{ draftValidationError }}
 				</N8nText>
 			</div>
-		</div>
-		<N8nDialog :open="showModal" size="large" @update:open="onModalOpenChange">
-			<N8nDialogHeader>
-				<div :class="$style.customTelemetryTagsModalTitle">
-					<N8nIconButton
-						icon="chevron-left"
-						variant="ghost"
-						size="medium"
-						icon-size="large"
-						:disabled="isSaving"
-						:aria-label="i18n.baseText('generic.back')"
-						@click="cancelModal"
-					/>
-					<N8nDialogTitle>
-						{{ i18n.baseText('workflowSettings.customSpanAttributes.modal.title') }}
-					</N8nDialogTitle>
-				</div>
-				<N8nDialogDescription>
-					{{ i18n.baseText('workflowSettings.customSpanAttributes.description') }}
-					{{ ' ' }}
-					{{ i18n.baseText('workflowSettings.customSpanAttributes.modal.learnMore') }}
-					{{ ' ' }}
-					<a
-						:class="$style.customTelemetryTagsDocsLink"
-						:href="OPEN_TELEMETRY_DOCS_URL"
-						target="_blank"
-					>
-						{{ i18n.baseText('workflowSettings.customSpanAttributes.modal.documentation') }}
-						<N8nIcon icon="arrow-up-right" size="xsmall" />
-					</a>
-				</N8nDialogDescription>
-			</N8nDialogHeader>
-			<N8nDialogBody :class="$style.body">
-				<div data-test-id="workflow-settings-custom-telemetry-tags-modal">
-					<div
-						v-for="(tag, index) in draft"
-						:key="index"
-						:class="$style.customTelemetryTagsRow"
-						data-test-id="workflow-settings-custom-telemetry-tags-row"
-					>
-						<N8nInputLabel
-							:class="$style.customTelemetryTagsField"
-							:label="
-								index === 0
-									? i18n.baseText('workflowSettings.customSpanAttributes.tag.key.displayName')
-									: undefined
-							"
-							size="small"
-							:input-name="`workflow-custom-telemetry-tag-key-${index}`"
-						>
-							<N8nInput
-								:id="`workflow-custom-telemetry-tag-key-${index}`"
-								:model-value="tag.key"
-								size="medium"
-								:disabled="areControlsDisabled"
-								:placeholder="
-									i18n.baseText('workflowSettings.customSpanAttributes.tag.key.placeholder')
-								"
-								:aria-label="
-									i18n.baseText('workflowSettings.customSpanAttributes.tag.key.displayName')
-								"
-								data-test-id="workflow-settings-custom-telemetry-tags-key"
-								@update:model-value="updateDraftTag(index, 'key', String($event))"
-							/>
-						</N8nInputLabel>
-						<N8nInputLabel
-							:class="$style.customTelemetryTagsField"
-							:label="
-								index === 0
-									? i18n.baseText('workflowSettings.customSpanAttributes.tag.value.displayName')
-									: undefined
-							"
-							size="small"
-							:input-name="`workflow-custom-telemetry-tag-value-${index}`"
-						>
-							<N8nInput
-								:id="`workflow-custom-telemetry-tag-value-${index}`"
-								:model-value="tag.value"
-								size="medium"
-								:disabled="areControlsDisabled"
-								:placeholder="
-									i18n.baseText('workflowSettings.customSpanAttributes.tag.value.placeholder')
-								"
-								:aria-label="
-									i18n.baseText('workflowSettings.customSpanAttributes.tag.value.displayName')
-								"
-								data-test-id="workflow-settings-custom-telemetry-tags-value"
-								@update:model-value="updateDraftTag(index, 'value', String($event))"
-							/>
-						</N8nInputLabel>
-						<N8nIconButton
-							icon="trash-2"
-							variant="ghost"
-							size="small"
-							:disabled="areControlsDisabled"
-							:title="i18n.baseText('workflowSettings.customSpanAttributes.delete')"
-							:aria-label="i18n.baseText('workflowSettings.customSpanAttributes.delete')"
-							data-test-id="workflow-settings-custom-telemetry-tags-delete"
-							@click="deleteTag(index)"
-						/>
-					</div>
-					<div ref="addRow">
-						<N8nButton
-							icon="plus"
-							variant="outline"
-							size="small"
-							native-type="button"
-							:disabled="areControlsDisabled"
-							:class="$style.customTelemetryTagsAdd"
-							data-test-id="workflow-settings-custom-telemetry-tags-add"
-							@click="addTag"
-						>
-							{{ i18n.baseText('workflowSettings.customSpanAttributes.placeholder') }}
-						</N8nButton>
-					</div>
-					<N8nText
-						v-if="draftValidationError"
-						size="small"
-						color="danger"
-						tag="p"
-						:class="$style.customTelemetryTagsError"
-						data-test-id="workflow-settings-custom-telemetry-tags-modal-error"
-					>
-						{{ draftValidationError }}
-					</N8nText>
-				</div>
-			</N8nDialogBody>
-			<N8nDialogFooter>
-				<N8nButton
-					variant="outline"
-					:disabled="isSaving"
-					data-test-id="workflow-settings-custom-telemetry-tags-cancel"
-					@click="cancelModal"
-				>
-					{{ i18n.baseText('generic.cancel') }}
-				</N8nButton>
-				<N8nButton
-					:disabled="areControlsDisabled || hasDraftErrors"
-					data-test-id="workflow-settings-custom-telemetry-tags-save"
-					@click="saveModal"
-				>
-					{{ i18n.baseText('generic.save') }}
-				</N8nButton>
-			</N8nDialogFooter>
-		</N8nDialog>
-	</div>
+		</N8nDialogBody>
+		<N8nDialogFooter>
+			<N8nButton
+				variant="outline"
+				:disabled="isSaving"
+				data-test-id="workflow-settings-custom-telemetry-tags-cancel"
+				@click="cancelModal"
+			>
+				{{ i18n.baseText('generic.cancel') }}
+			</N8nButton>
+			<N8nButton
+				:disabled="areControlsDisabled || hasDraftErrors"
+				data-test-id="workflow-settings-custom-telemetry-tags-save"
+				@click="saveModal"
+			>
+				{{ i18n.baseText('generic.save') }}
+			</N8nButton>
+		</N8nDialogFooter>
+	</N8nDialog>
 </template>
 
 <style module lang="scss">
@@ -394,48 +401,24 @@ const onModalOpenChange = (open: boolean) => {
 	max-height: 400px;
 }
 
-.wrapper {
-	display: contents;
-}
-
-.customTelemetryTags {
+.row {
 	@include settings-row;
 }
 
-.settingName {
-	min-width: 0;
-
-	&,
-	& label {
-		display: flex;
-		align-items: center;
-		gap: var(--spacing--4xs);
-	}
-
-	svg {
-		display: inline-flex;
-		opacity: 0;
-		transition: opacity 0.3s ease;
-	}
-
-	&:hover {
-		svg {
-			opacity: 1;
-		}
-	}
+.hintRow {
+	@include settings-hint-row;
 }
 
-// The summary and the error are row items. The label then centers on the summary,
-// and the error goes below it.
-.customTelemetryTagsControl {
-	display: contents;
-}
-
-.customTelemetryTagsSummary {
-	min-width: 0;
+.summary {
+	@include settings-control;
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--2xs);
+}
+
+.error {
+	@include settings-control;
+	margin: 0;
 }
 
 .customTelemetryTagsCount {
@@ -486,7 +469,6 @@ const onModalOpenChange = (open: boolean) => {
 }
 
 .customTelemetryTagsError {
-	@include settings-control-column;
 	margin-top: var(--spacing--2xs);
 }
 </style>
