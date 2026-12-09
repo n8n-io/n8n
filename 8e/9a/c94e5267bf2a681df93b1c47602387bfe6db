@@ -1,0 +1,24 @@
+packages/cli/src/events/maps/relay.event-map.ts
+  s_2b4105044356ff::t_86dc271e88543f 121
+packages/cli/src/modules/oauth-server/__tests__/oauth-client-credentials-grant.integration.test.ts
+  s_2b4105044356ff::t_86dc271e88543f 696-702
+packages/cli/src/modules/oauth-server/oauth-client-credentials.service.ts
+  s_2b4105044356ff::t_86dc271e88543f 69,87-88,158-161
+  s_2b4105044356ff::t_5f1390345904fc 162
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8e9ac94e5267bf2a681df93b1c47602387bfe6db",
+  "prompts": {},
+  "sessions": {
+    "s_2b4105044356ff": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "142dfba0-9e04-4eb8-9ce1-2ab3f61a966d",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}
