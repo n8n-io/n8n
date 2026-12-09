@@ -1,5 +1,5 @@
 import { NodeApiError } from 'n8n-workflow';
-import type { IBinaryData, IExecuteFunctions, INode } from 'n8n-workflow';
+import type { IBinaryData, IExecuteFunctions, INode, ResolvedFilePath } from 'n8n-workflow';
 import { Readable } from 'stream';
 import { mock, mockDeep } from 'vitest-mock-extended';
 
@@ -17,7 +17,7 @@ describe('Read/Write Files from Disk, write operation', () => {
 			mock<IBinaryData>({ id: 'filesystem-v2:workflows/w/executions/1/binary_data/b' }),
 		);
 		context.helpers.getBinaryStream.mockResolvedValue(stream);
-		context.helpers.resolvePath.mockResolvedValue('/home/node/out.txt');
+		context.helpers.resolvePath.mockResolvedValue('/home/node/out.txt' as ResolvedFilePath);
 		context.helpers.writeContentToFile.mockResolvedValue(undefined);
 		return { context, stream };
 	};
