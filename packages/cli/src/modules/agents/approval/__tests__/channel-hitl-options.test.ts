@@ -115,6 +115,22 @@ it('fills a Slack destination page across sparse provider pages and resumes with
 	);
 });
 
+it.each([429, 403])('handles Slack HTTP %s while searching for recipients', async (status) => {
+	const httpClient = mock<HttpRequestClient>();
+	const error = Object.assign(new Error('Slack request failed'), { response: { status } });
+	httpClient.request.mockRejectedValue(error);
+	const result = slackHitl.listOptions({
+		httpClient,
+		credential: { accessToken: 'test' },
+		query: { channel: 'slack', credentialId: 'credential', field: 'recipient', query: 'sam' },
+	});
+	if (status === 429) {
+		await expect(result).rejects.toMatchObject({ httpStatusCode: 429 });
+	} else {
+		await expect(result).rejects.toBe(error);
+	}
+});
+
 it('searches the next Slack page when the first has no matches', async () => {
 	const httpClient = mock<HttpRequestClient>();
 	httpClient.request.mockImplementation(async ({ url }) =>

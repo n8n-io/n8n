@@ -12188,6 +12188,7 @@
 	"agents.channels.slack.settings.chatAccessAdd": "Add channels or users",
 	"agents.channels.slack.settings.chatAccessSaveCredential": "Save the Slack credential to choose channels and users.",
 	"agents.channels.slack.settings.chatAccessLoadFailed": "Couldn’t load Slack channels and users. Check the Slack credential permissions or try again.",
+	"agents.channels.slack.settings.chatAccessRateLimited": "Slack temporarily limited requests. Wait a moment, then retry.",
 	"agents.channels.slack.settings.chatAccessNoResults": "No matching Slack channels or users",
 	"agents.channels.slack.settings.onlyRespondWhenMentioned": "Reply only when {'@'}mentioned",
 	"agents.channels.slack.settings.onlyRespondWhenMentionedHint": "Includes threads and group direct messages. Always replies to one-to-one direct messages.",

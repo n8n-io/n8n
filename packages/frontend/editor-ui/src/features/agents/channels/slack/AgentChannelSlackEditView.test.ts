@@ -1,7 +1,8 @@
+import { ResponseError } from '@n8n/rest-api-client';
 import { createTestingPinia } from '@pinia/testing';
 import { within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
-import { mount } from '@vue/test-utils';
+import { enableAutoUnmount, mount } from '@vue/test-utils';
 import { nextTick, ref } from 'vue';
 
 import { getAgentSlackAccessOptions } from '@/features/agents/composables/useAgentApi';
@@ -15,7 +16,13 @@ vi.mock('@/features/agents/composables/useAgentApi', async (importOriginal) => (
 	getAgentSlackAccessOptions: vi.fn(),
 }));
 
-function mountForm(overrides: Partial<AgentChannelViewProps> = {}, managed = false) {
+enableAutoUnmount(afterEach);
+
+function mountForm(
+	overrides: Partial<AgentChannelViewProps> = {},
+	managed = false,
+	attachTo?: HTMLElement,
+) {
 	const runtime = {
 		loading: ref(false),
 		settingsLoading: ref(false),
@@ -26,6 +33,7 @@ function mountForm(overrides: Partial<AgentChannelViewProps> = {}, managed = fal
 		saveSettings: vi.fn(),
 	} as unknown as SlackChannelRuntime;
 	const wrapper = mount(AgentChannelSlackEditView, {
+		attachTo,
 		props: {
 			modelValue: 'slack-credential',
 			mode: 'edit',
@@ -96,16 +104,69 @@ describe('AgentChannelSlackEditView', () => {
 		});
 
 		await userEvent.click(view.getByRole('button', { name: 'Remove general' }));
+		expect(trigger).toHaveTextContent('Selected channels and users');
 		await userEvent.click(view.getByRole('button', { name: 'Remove Alex' }));
-		expect(wrapper.vm.currentSettings).toEqual({
-			messagingExperience: 'assistant',
-			chatAllowlist: [],
-		});
-		expect(wrapper.text()).not.toContain('No one can chat');
-
-		if (trigger.getAttribute('aria-expanded') === 'false') await userEvent.click(trigger);
-		await userEvent.click(await view.findByRole('button', { name: 'Anyone', exact: true }));
+		expect(trigger).toHaveTextContent('Anyone');
 		expect(wrapper.vm.currentSettings).toBeUndefined();
+		wrapper.unmount();
+	});
+
+	it.each([
+		[429, 'Slack temporarily limited requests. Wait a moment, then retry.'],
+		[
+			403,
+			'Couldn’t load Slack channels and users. Check the Slack credential permissions or try again.',
+		],
+	])(
+		'shows recovery for Slack search HTTP %s and retries the same query',
+		async (status, message) => {
+			vi.mocked(getAgentSlackAccessOptions)
+				.mockReset()
+				.mockResolvedValueOnce({ options: [{ id: 'U1', kind: 'user', name: 'Alex' }] })
+				.mockRejectedValueOnce(new ResponseError('Slack lookup failed', { httpStatusCode: status }))
+				.mockResolvedValueOnce({ options: [{ id: 'U2', kind: 'user', name: 'Sam' }] });
+			const { wrapper } = mountForm(
+				{ savedCredentialId: 'slack-credential' },
+				false,
+				document.body,
+			);
+			const view = within(wrapper.element);
+			await userEvent.click(view.getByRole('button', { name: 'Who can chat with this agent' }));
+			await view.findByRole('button', { name: 'Alex', exact: true });
+			await userEvent.type(view.getByRole('textbox', { name: 'Search' }), 'Sam');
+
+			await view.findByText(message);
+			await userEvent.click(view.getByRole('button', { name: 'Retry', exact: true }));
+			expect(await view.findByRole('button', { name: 'Sam', exact: true })).toBeVisible();
+			expect(view.queryByText(message)).not.toBeInTheDocument();
+			expect(getAgentSlackAccessOptions).toHaveBeenLastCalledWith(
+				expect.anything(),
+				'project-1',
+				'agent-1',
+				{ credentialId: 'slack-credential', query: 'Sam', cursor: undefined },
+			);
+			wrapper.unmount();
+		},
+	);
+
+	it('clears the saved restriction when the last saved pill is removed', async () => {
+		const { wrapper } = mountForm({
+			savedCredentialId: 'slack-credential',
+			savedSettings: {
+				messagingExperience: 'agent',
+				onlyRespondWhenMentioned: true,
+				chatAllowlist: [{ id: 'C1', kind: 'conversation', name: '#general' }],
+			},
+		});
+		const view = within(wrapper.element);
+		await userEvent.click(view.getByRole('button', { name: 'Remove general' }));
+		expect(view.getByRole('button', { name: 'Who can chat with this agent' })).toHaveTextContent(
+			'Anyone',
+		);
+		expect(wrapper.vm.currentSettings).toEqual({
+			messagingExperience: 'agent',
+			onlyRespondWhenMentioned: true,
+		});
 		wrapper.unmount();
 	});
 

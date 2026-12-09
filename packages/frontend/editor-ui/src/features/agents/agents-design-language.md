@@ -349,8 +349,10 @@ Keep each control on the right and its full description on the left. Keep the
 approval action selector inside its setting row.
 For Slack chat access, use one picker with `Anyone` as the default. Load channels
 and users when the picker opens. Keep it open when users select a result and show
-the selected pills below the control in the same row. Use full-width dividers
-between permission rows, but not between the picker and its pills.
+the selected pills below the control in the same row. Return to `Anyone` when the
+user removes the last pill. Show Slack rate limits separately from access errors.
+Keep Retry visible below the results. Use full-width dividers between permission
+rows, but not between the picker and its pills.
 When channel approval is on, show a full-width action picker directly below
 Actions that need approval. Do not show a mode picker or helper text for this
 field. Show saved approval for all actions as a selection of every action.

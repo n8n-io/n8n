@@ -4,6 +4,7 @@ import { createReusableTemplate, useDebounceFn } from '@vueuse/core';
 import { APP_Z_INDEXES } from '@n8n/frontend-constants/z-indexes';
 import { N8nButton, N8nIcon, N8nInput, N8nPopover } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
+import { ResponseError } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useToast } from '@n8n/composables/useToast';
 import {
@@ -76,7 +77,7 @@ interface DestinationPage {
 	cursor?: string;
 	hasMore: boolean;
 	loading: boolean;
-	failed: boolean;
+	failure?: 'loadFailed' | 'rateLimited';
 	target: number;
 }
 
@@ -92,7 +93,7 @@ const options = computed(() =>
 	page.value ? visibleOptions(page.value).slice(0, page.value.target) : [],
 );
 const loading = computed(() => page.value?.loading ?? false);
-const failed = computed(() => page.value?.failed ?? false);
+const failure = computed(() => page.value?.failure);
 const searchArea = ref<HTMLElement>();
 const sources = ref<HTMLElement>();
 const list = ref<HTMLElement>();
@@ -116,7 +117,7 @@ const showDiscordSearchHint = computed(
 		!requiresGuild.value &&
 		!query.value.trim() &&
 		!loading.value &&
-		!failed.value &&
+		!failure.value &&
 		!options.value.some((row) => row.kind === 'user'),
 );
 const groups = computed<Array<{ label: string; rows: AgentHitlOption[]; hint?: string }>>(() => {
@@ -192,7 +193,6 @@ function currentPage() {
 			options: [],
 			hasMore: true,
 			loading: false,
-			failed: false,
 			target: PAGE_SIZE,
 		});
 		cache.set(key, entry);
@@ -206,7 +206,7 @@ async function load(entry: DestinationPage | undefined = page.value) {
 	const session = menuSession;
 	const projectId = props.projectId;
 	entry.loading = true;
-	entry.failed = false;
+	entry.failure = undefined;
 	try {
 		while (open.value && entry.hasMore && visibleOptions(entry).length < entry.target) {
 			if (selected === 'workflow') {
@@ -257,8 +257,11 @@ async function load(entry: DestinationPage | undefined = page.value) {
 			// Stop fetching a cached page if this menu session has ended.
 			if (session !== menuSession) return;
 		}
-	} catch {
-		entry.failed = true;
+	} catch (error) {
+		entry.failure =
+			props.slackAccess && error instanceof ResponseError && error.httpStatusCode === 429
+				? 'rateLimited'
+				: 'loadFailed';
 	} finally {
 		entry.loading = false;
 	}
@@ -267,12 +270,12 @@ async function load(entry: DestinationPage | undefined = page.value) {
 watch(
 	() => props.excludedRecipients,
 	() => {
-		if (open.value && props.slackAccess && !page.value?.failed) void load();
+		if (open.value && props.slackAccess && !failure.value) void load();
 	},
 );
 
 const search = useDebounceFn((entry: DestinationPage | undefined) => {
-	if (entry === page.value) void load(entry);
+	if (entry === page.value && !(props.slackAccess && entry?.failure)) void load(entry);
 }, getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH));
 
 function showPage(debounce = false) {
@@ -300,7 +303,7 @@ function onScroll(event: Event) {
 		entry &&
 		(entry.hasMore || visibleOptions(entry).length > entry.target) &&
 		!entry.loading &&
-		!entry.failed &&
+		!entry.failure &&
 		target instanceof HTMLElement &&
 		target.scrollHeight - target.scrollTop - target.clientHeight < 40
 	) {
@@ -538,20 +541,16 @@ async function enter(value: typeof source.value) {
 									}}
 								</button>
 							</div>
-							<div v-if="failed" :class="$style.caption">
-								{{
-									i18n.baseText(
-										slackAccess
-											? 'agents.channels.slack.settings.chatAccessLoadFailed'
-											: 'agents.hitl.destinationLoadFailed',
-									)
-								}}
+							<div v-if="failure && !slackAccess" :class="$style.caption">
+								{{ i18n.baseText('agents.hitl.destinationLoadFailed') }}
 							</div>
 							<div v-else-if="loading" :class="$style.caption" role="status">
 								{{ i18n.baseText('agents.hitl.loading') }}
 							</div>
 							<div
-								v-else-if="!groups.some(({ rows }) => rows.length) && !showDiscordSearchHint"
+								v-else-if="
+									!failure && !groups.some(({ rows }) => rows.length) && !showDiscordSearchHint
+								"
 								:class="$style.caption"
 							>
 								{{
@@ -562,8 +561,27 @@ async function enter(value: typeof source.value) {
 									)
 								}}
 							</div>
-							<button v-if="failed" :class="$style.item" type="button" @click="load()">
+							<button
+								v-if="failure && !slackAccess"
+								:class="$style.item"
+								type="button"
+								@click="load()"
+							>
 								{{ i18n.baseText('agents.hitl.retry') }}
+							</button>
+						</div>
+						<div v-if="slackAccess && failure">
+							<div :class="$style.caption" role="status">
+								{{
+									i18n.baseText(
+										failure === 'rateLimited'
+											? 'agents.channels.slack.settings.chatAccessRateLimited'
+											: 'agents.channels.slack.settings.chatAccessLoadFailed',
+									)
+								}}
+							</div>
+							<button :class="$style.item" type="button" @click="load()">
+								{{ i18n.baseText('generic.retry') }}
 							</button>
 						</div>
 					</div>

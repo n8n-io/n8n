@@ -82,7 +82,8 @@ function selectRecipient(destination: ApprovalDestination) {
 }
 
 function removeRecipient(value: string) {
-	chatAllowlist.value = chatAllowlist.value?.filter(({ id, kind }) => `${kind}:${id}` !== value);
+	const remaining = chatAllowlist.value?.filter(({ id, kind }) => `${kind}:${id}` !== value);
+	chatAllowlist.value = remaining?.length ? remaining : undefined;
 }
 watch(
 	savedSlackSettings,

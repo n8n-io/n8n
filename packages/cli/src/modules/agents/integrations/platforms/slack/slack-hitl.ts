@@ -1,4 +1,5 @@
 import type { AgentHitlOption, AgentHitlOptionsPage } from '@n8n/api-types';
+import { retryabilityFromError } from '@n8n/backend-network';
 import type { ChannelHitlDefinition, ChannelHitlOptionsContext } from '../../channel-hitl';
 import {
 	approvalNode,
@@ -8,7 +9,7 @@ import {
 	APPROVAL_DESTINATION_PAGE_SIZE,
 } from '../../channel-hitl';
 import { requireCredentialField } from '../../credential-fields';
-import { OperationalError, UserError } from '@n8n/errors';
+import { OperationalError, TooManyRequestsError, UserError } from '@n8n/errors';
 import { z } from 'zod';
 import { jsonParse } from 'n8n-workflow';
 
@@ -138,15 +139,22 @@ async function listSlackPage(
 		params.set('types', 'public_channel,private_channel');
 		params.set('exclude_archived', 'true');
 	}
-	const response = await httpClient.request<unknown>({
-		method: 'GET',
-		url: `https://slack.com/api/${users ? 'users.list' : 'conversations.list'}?${params}`,
-		headers: {
-			Authorization: `Bearer ${requireCredentialField(credential, 'accessToken', 'The Slack access token is missing')}`,
-		},
-		json: true,
-		disableFollowRedirect: true,
-	});
+	const response = await httpClient
+		.request<unknown>({
+			method: 'GET',
+			url: `https://slack.com/api/${users ? 'users.list' : 'conversations.list'}?${params}`,
+			headers: {
+				Authorization: `Bearer ${requireCredentialField(credential, 'accessToken', 'The Slack access token is missing')}`,
+			},
+			json: true,
+			disableFollowRedirect: true,
+		})
+		.catch((error: unknown) => {
+			if (retryabilityFromError(error).status === 429) {
+				throw new TooManyRequestsError('Slack temporarily limited recipient lookup requests');
+			}
+			throw error;
+		});
 	const data = resultSchema.parse(response);
 	if (!data.ok)
 		throw new OperationalError(
