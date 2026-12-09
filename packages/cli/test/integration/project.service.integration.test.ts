@@ -90,7 +90,9 @@ describe('ProjectService', () => {
 		beforeAll(() => {
 			policyService = Container.get(ExecutionLimitPolicyService);
 			assignmentService = Container.get(ExecutionLimitAssignmentService);
-			Container.get(EventService).on('execution-limit-updated', (event) => changes.push(event));
+			Container.get(EventService).on('execution-limit-audit-recorded', (event) =>
+				changes.push(event),
+			);
 		});
 
 		beforeEach(async () => {
