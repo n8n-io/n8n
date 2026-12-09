@@ -15,7 +15,7 @@ import type {
 import { AiService } from '@/services/ai.service';
 
 import { InstanceAiSettingsService } from '../instance-ai-settings.service';
-import { InstanceAiSandboxService } from '../sandbox';
+import { AssistantBundlePublisherService, InstanceAiSandboxService } from '../sandbox';
 
 /**
  * The Assistant sandbox of one turn. Getting the lease does not start the
@@ -51,6 +51,7 @@ export class AssistantSandboxWorkspaceSource
 		errorReporter: ErrorReporter,
 		aiService: AiService,
 		private readonly settingsService: InstanceAiSettingsService,
+		bundlePublisher?: AssistantBundlePublisherService,
 	) {
 		this.sandboxService = new InstanceAiSandboxService({
 			config: globalConfig.instanceAi,
@@ -63,6 +64,7 @@ export class AssistantSandboxWorkspaceSource
 			backgroundTasks: { getRunningTasks: () => [] },
 			settingsService,
 			aiService,
+			bundlePublisher,
 			// A v1 thread can have the same id, so the sandbox identity needs its own base name.
 			identityScheme: 'assistant',
 		});

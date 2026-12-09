@@ -56,6 +56,7 @@ const fakeUser = { id: 'user-1' } as User;
 type Overrides = {
 	resolveTracingConfig?: InstanceAiSandboxServiceOptions['resolveTracingConfig'];
 	identityScheme?: InstanceAiSandboxServiceOptions['identityScheme'];
+	bundlePublisher?: InstanceAiSandboxServiceOptions['bundlePublisher'];
 	config?: Partial<InstanceAiConfig>;
 	runState?: Partial<InstanceAiSandboxRunState>;
 	backgroundTasks?: Partial<InstanceAiSandboxBackgroundTasks>;
@@ -95,6 +96,7 @@ function createSandboxService(overrides: Overrides = {}) {
 		aiService,
 		resolveTracingConfig: overrides.resolveTracingConfig,
 		identityScheme: overrides.identityScheme,
+		bundlePublisher: overrides.bundlePublisher,
 	};
 	const service = new InstanceAiSandboxService(options);
 	return { service, logger, errorReporter, runState, backgroundTasks, settingsService, aiService };
@@ -1507,6 +1509,98 @@ describe('InstanceAiSandboxService', () => {
 					error: 'service unreachable',
 				}),
 			);
+		});
+	});
+
+	describe('assistant bundle auto-publish hooks', () => {
+		it('triggers background publish on n8n-sandbox create and notifies on volume not_found', async () => {
+			const ensurePublishedInBackground = vi.fn();
+			const notifyVolumeNotFound = vi.fn();
+			const { service } = createSandboxService({
+				config: {
+					sandboxEnabled: true,
+					sandboxProvider: 'n8n-sandbox',
+					n8nSandboxServiceUrl: 'https://sandbox.example',
+					n8nSandboxServiceApiKey: 'admin-key',
+					sandboxSharedVolumeEnabled: true,
+				},
+				bundlePublisher: {
+					ensurePublishedInBackground,
+					notifyVolumeNotFound,
+				},
+			});
+			(createSandbox as Mock).mockResolvedValue({
+				id: 'sandbox-1',
+				provider: 'n8n-sandbox',
+				volumes: [
+					{
+						name: 'n8n-assistant-2.49.9',
+						mountPath: '/mnt/assistant',
+						optional: true,
+						attached: false,
+						reason: 'not_found',
+					},
+				],
+			});
+			(createWorkspace as Mock).mockReturnValue({
+				init: vi.fn(async () => {}),
+				destroy: vi.fn(async () => {}),
+			});
+
+			await service.getOrCreateWorkspaceEntry('thread-1', fakeUser);
+
+			expect(ensurePublishedInBackground).toHaveBeenCalledWith({
+				serviceUrl: 'https://sandbox.example',
+				apiKey: 'admin-key',
+				n8nVersion: getN8nVersion(),
+			});
+			expect(notifyVolumeNotFound).toHaveBeenCalledWith({
+				serviceUrl: 'https://sandbox.example',
+				apiKey: 'admin-key',
+				n8nVersion: getN8nVersion(),
+			});
+			service.stopSandboxExpiryTimers();
+		});
+
+		it('does not notify volume not_found when the volume attached', async () => {
+			const ensurePublishedInBackground = vi.fn();
+			const notifyVolumeNotFound = vi.fn();
+			const { service } = createSandboxService({
+				config: {
+					sandboxEnabled: true,
+					sandboxProvider: 'n8n-sandbox',
+					n8nSandboxServiceUrl: 'https://sandbox.example',
+					sandboxSharedVolumeEnabled: true,
+				},
+				bundlePublisher: {
+					ensurePublishedInBackground,
+					notifyVolumeNotFound,
+				},
+			});
+			(createSandbox as Mock).mockResolvedValue({
+				id: 'sandbox-1',
+				provider: 'n8n-sandbox',
+				volumes: [
+					{
+						name: 'n8n-assistant-2.49.9',
+						digest: 'sha256:abc',
+						scope: 'shared',
+						mountPath: '/mnt/assistant',
+						optional: true,
+						attached: true,
+					},
+				],
+			});
+			(createWorkspace as Mock).mockReturnValue({
+				init: vi.fn(async () => {}),
+				destroy: vi.fn(async () => {}),
+			});
+
+			await service.getOrCreateWorkspaceEntry('thread-1', fakeUser);
+
+			expect(ensurePublishedInBackground).toHaveBeenCalledTimes(1);
+			expect(notifyVolumeNotFound).not.toHaveBeenCalled();
+			service.stopSandboxExpiryTimers();
 		});
 	});
 });

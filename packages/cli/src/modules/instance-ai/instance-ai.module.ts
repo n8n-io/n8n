@@ -9,6 +9,9 @@ export class InstanceAiModule implements ModuleInterface {
 	/** Whether this main registered the n8n Assistant agent on the agents runtime. */
 	private assistantAgentRegistered = false;
 
+	/** Whether this main started the background Assistant bundle publisher at boot. */
+	private bundlePublisherStarted = false;
+
 	private isMain(): boolean {
 		return Container.get(InstanceSettings).instanceType === 'main';
 	}
@@ -116,6 +119,19 @@ export class InstanceAiModule implements ModuleInterface {
 				.scoped('instance-ai')
 				.error('Startup run reconciliation failed', { error });
 		});
+
+		const instanceAiConfig = Container.get(InstanceAiConfig);
+		if (
+			instanceAiConfig.sandboxEnabled &&
+			instanceAiConfig.sandboxSharedVolumeEnabled &&
+			instanceAiConfig.sandboxSharedVolumeAutoPublish
+		) {
+			const { AssistantBundlePublisherService } = await import(
+				'./sandbox/assistant-bundle-publisher.service.js'
+			);
+			Container.get(AssistantBundlePublisherService).ensurePublishedAtBoot();
+			this.bundlePublisherStarted = true;
+		}
 
 		if (process.env.E2E_TESTS === 'true' && process.env.NODE_ENV !== 'production') {
 			await import('./instance-ai-test.controller.js');
@@ -341,6 +357,13 @@ export class InstanceAiModule implements ModuleInterface {
 					.scoped('instance-ai')
 					.warn('Failed to close the Assistant agent traces at shutdown', { error });
 			}
+		}
+
+		if (this.bundlePublisherStarted) {
+			const { AssistantBundlePublisherService } = await import(
+				'./sandbox/assistant-bundle-publisher.service.js'
+			);
+			Container.get(AssistantBundlePublisherService).shutdown();
 		}
 
 		const { InstanceAiService } = await import('./instance-ai.service.js');

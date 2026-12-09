@@ -15,6 +15,7 @@ import {
 } from '../assistant-workspace-source';
 
 vi.mock('../../sandbox', () => ({
+	AssistantBundlePublisherService: vi.fn(),
 	InstanceAiSandboxService: vi.fn(function () {
 		return {
 			resolveSandboxConfig: vi.fn(),

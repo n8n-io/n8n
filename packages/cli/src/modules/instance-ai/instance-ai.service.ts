@@ -163,7 +163,7 @@ import { InstanceAiObservationCursorRepository } from './repositories/instance-a
 import { InstanceAiObservationRepository } from './repositories/instance-ai-observation.repository';
 import { InstanceAiPendingConfirmationRepository } from './repositories/instance-ai-pending-confirmation.repository';
 import { InstanceAiThreadGrantRepository } from './repositories/instance-ai-thread-grant.repository';
-import { InstanceAiSandboxService } from './sandbox';
+import { AssistantBundlePublisherService, InstanceAiSandboxService } from './sandbox';
 import {
 	SelfHealingAgentService,
 	type SelfHealingRunInput,
@@ -508,6 +508,7 @@ export class InstanceAiService {
 		private readonly turnInput: AssistantTurnInputBuilder,
 		private readonly agentFactory: AssistantAgentFactory,
 		private readonly usageService: AssistantUsageService,
+		private readonly bundlePublisher?: AssistantBundlePublisherService,
 	) {
 		this.logger = logger.scoped('instance-ai');
 		runProbe.registerActiveRunCountProvider(() => this.runState.activeRunCount());
@@ -583,6 +584,7 @@ export class InstanceAiService {
 			backgroundTasks: this.backgroundTasks,
 			settingsService: this.settingsService,
 			aiService: this.aiService,
+			bundlePublisher: this.bundlePublisher,
 			resolveTracingConfig: async (threadId, userId) => {
 				const ownerId = userId ?? (await this.memoryService.getThreadActorId(threadId));
 				if (!ownerId) return { userId: 'system' };
@@ -1848,6 +1850,7 @@ export class InstanceAiService {
 
 		await this.browserSessionService.shutdown();
 		this.sandboxService.stopSandboxExpiryTimers();
+		this.bundlePublisher?.shutdown();
 
 		// Thread-scoped sandboxes survive service shutdown so a restarted process
 		// can reuse them. Explicit thread cleanup and idle TTL remain the
