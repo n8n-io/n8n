@@ -51,7 +51,7 @@ import type {
 	ExecutionOptions,
 	ResumeOptions,
 } from '../../types/sdk/agent';
-import type { GuardrailStop } from '../../types/sdk/guardrail';
+import type { GuardrailModelCallOutcome, GuardrailStop } from '../../types/sdk/guardrail';
 import { isRuntimeContextCue } from '../../sdk/message';
 import { detectLoadedSkills, detectSeenSkillVersions } from '../../skills/loaded-skills';
 import type {
@@ -63,6 +63,12 @@ import type {
 import { getCatalogModelId, getModelIdString } from '../../utils/model';
 import { removeToolResultRun } from '../../workspace';
 import { GuardrailRunner } from '../guardrails/guardrail-runner';
+import {
+	lastUserMessageText,
+	modelOutputText,
+	withLastUserMessageText,
+	withModelOutputText,
+} from '../guardrails/model-call-content';
 import { createFilteredLogger } from '../logger';
 import { MemoryOrchestrator } from '../memory/memory-orchestrator';
 import { sanitizeOffloadedToolResultsForMemory } from '../memory/tool-result-memory';
@@ -1318,14 +1324,27 @@ export class AgentRuntime {
 	): Promise<ModelTurnResult | undefined> {
 		const guardrails = GuardrailRunner.from(ctx.options?.guardrails);
 		const callModel = async (): Promise<ModelTurnResult | undefined> => {
-			const guardCtx = guardrails?.modelCallContext('turn', this.modelIdString);
+			// Before-model check: the last user message. A redact rewrites the
+			// in-memory copy the model receives; the stored history is untouched.
+			const userInput = lastUserMessageText(modelCallContext.messages);
+			const guardCtx = guardrails?.modelCallContext('turn', this.modelIdString, userInput);
 			if (guardrails && guardCtx) {
 				const stop = await guardrails.before(guardCtx);
 				if (stop) {
 					state.guardrailStop = stop;
 					return undefined;
 				}
+				if (guardCtx.input !== userInput) {
+					modelCallContext.messages = withLastUserMessageText(
+						modelCallContext.messages,
+						String(guardCtx.input),
+					);
+				}
 			}
+			// An after-model guardrail may block or redact the output, so hold
+			// the streamed text until the check completes.
+			const buffering = guardrails?.hasAfterModelHooks === true;
+			if (buffering) sink.setModelOutputBuffering?.(true);
 			let turn: ModelTurnResult;
 			try {
 				turn = await sink.callModel(modelCallContext).catch(async (error: unknown) => {
@@ -1347,6 +1366,7 @@ export class AgentRuntime {
 				const stop = ctx.options?.classifyModelError?.(error);
 				if (stop) {
 					state.guardrailStop = stop;
+					if (buffering) await sink.releaseBufferedModelOutput?.({ action: 'block' });
 					return undefined;
 				}
 				throw error;
@@ -1354,7 +1374,36 @@ export class AgentRuntime {
 			// Price the turn before guardrails see it. The finish chunk prices
 			// the summed tokens later; mergeUsage drops per-turn cost.
 			turn.usage = this.applyCost(turn.usage);
-			if (guardrails && guardCtx) await guardrails.after(guardCtx, turn.usage);
+			if (buffering) {
+				if (guardrails && guardCtx) {
+					guardCtx.input = modelOutputText(turn.newMessages);
+					const outcome: GuardrailModelCallOutcome | undefined = await guardrails.after(
+						guardCtx,
+						turn.usage,
+					);
+					if (outcome && 'stop' in outcome) {
+						state.guardrailStop = outcome.stop;
+						await sink.releaseBufferedModelOutput?.({ action: 'block' });
+						return undefined;
+					}
+					if (outcome && 'redacted' in outcome) {
+						turn.newMessages = withModelOutputText(turn.newMessages, String(outcome.redacted));
+						await sink.releaseBufferedModelOutput?.({
+							action: 'redact',
+							value: outcome.redacted,
+						});
+					} else {
+						await sink.releaseBufferedModelOutput?.({ action: 'allow' });
+					}
+				} else {
+					await sink.releaseBufferedModelOutput?.({ action: 'allow' });
+				}
+			} else if (guardrails && guardCtx) {
+				// No after-model hooks to run (e.g. only a budget guardrail): the
+				// `after` hook charges spend but never blocks or redacts.
+				guardCtx.input = modelOutputText(turn.newMessages);
+				await guardrails.after(guardCtx, turn.usage);
+			}
 			return turn;
 		};
 		const retryModel = async () => {

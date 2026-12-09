@@ -30,6 +30,7 @@ const modelCtx: GuardrailModelCallContext = {
 	callId: 'call-1',
 	model: 'openai/gpt-4o-mini',
 	source: 'turn',
+	input: 'hello',
 };
 
 const toolCtx: GuardrailToolCallContext = {
@@ -54,27 +55,40 @@ describe('GuardrailRunner', () => {
 		});
 	});
 
+	describe('hasAfterModelHooks', () => {
+		it('is true when any hook has an after method', () => {
+			const runner = runnerFor([makeHook({ after: vi.fn() })]);
+			expect(runner.hasAfterModelHooks).toBe(true);
+		});
+
+		it('is false when no hook has an after method', () => {
+			const runner = runnerFor([{ before: vi.fn() }]);
+			expect(runner.hasAfterModelHooks).toBe(false);
+		});
+	});
+
 	describe('modelCallContext()', () => {
 		it('mints a distinct callId for every call', () => {
 			const runner = runnerFor([makeHook()]);
 
-			const first = runner.modelCallContext('turn', 'openai/gpt-4o-mini');
-			const second = runner.modelCallContext('turn', 'openai/gpt-4o-mini');
+			const first = runner.modelCallContext('turn', 'openai/gpt-4o-mini', 'hello');
+			const second = runner.modelCallContext('turn', 'openai/gpt-4o-mini', 'hello');
 
 			expect(first.callId).toEqual(expect.any(String));
 			expect(first.callId).not.toBe(second.callId);
 		});
 
-		it('copies ids, model and source', () => {
+		it('copies ids, model, source and input', () => {
 			const runner = runnerFor([makeHook()]);
 
-			const ctx = runner.modelCallContext('turn', 'openai/gpt-4o-mini');
+			const ctx = runner.modelCallContext('turn', 'openai/gpt-4o-mini', 'hello');
 
 			expect(ctx).toMatchObject({
 				agentId: 'agent-1',
 				threadId: 'thread-1',
 				model: 'openai/gpt-4o-mini',
 				source: 'turn',
+				input: 'hello',
 			});
 		});
 	});
@@ -114,6 +128,23 @@ describe('GuardrailRunner', () => {
 			expect(allowing.before).toHaveBeenCalledTimes(1);
 			expect(silent.before).toHaveBeenCalledTimes(1);
 		});
+
+		it('threads a before-stage redact into the context and later hooks', async () => {
+			const redact = makeHook({
+				before: vi
+					.fn<NonNullable<ModelGuardrail['before']>>()
+					.mockResolvedValue({ action: 'redact', code: 'guardrail.redact', value: 'redacted' }),
+			});
+			const later = makeHook();
+
+			const ctx = { ...modelCtx };
+			const result = await runnerFor([redact, later]).before(ctx);
+
+			expect(result).toBeUndefined();
+			expect(ctx.input).toBe('redacted');
+			expect(later.before).toHaveBeenCalledWith(ctx);
+			expect(vi.mocked(later.before).mock.calls[0]?.[0].input).toBe('redacted');
+		});
 	});
 
 	describe('after()', () => {
@@ -123,10 +154,41 @@ describe('GuardrailRunner', () => {
 			const noAfter: ModelGuardrail = { before: vi.fn() };
 			const second = makeHook();
 
-			await runnerFor([first, noAfter, second]).after(modelCtx, usage);
+			const result = await runnerFor([first, noAfter, second]).after(modelCtx, usage);
 
 			expect(first.after).toHaveBeenCalledWith(modelCtx, usage);
 			expect(second.after).toHaveBeenCalledWith(modelCtx, usage);
+			expect(result).toBeUndefined();
+		});
+
+		it('returns the first stop and does not call later hooks', async () => {
+			const first = makeHook();
+			const second = makeHook({ after: vi.fn().mockResolvedValue(stop('after.a')) });
+			const third = makeHook({ after: vi.fn().mockResolvedValue(stop('after.b')) });
+			const usage: TokenUsage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+
+			const result = await runnerFor([first, second, third]).after(modelCtx, usage);
+
+			expect(result).toEqual({ stop: { code: 'after.a' } });
+			expect(third.after).not.toHaveBeenCalled();
+		});
+
+		it('returns the redacted output and lets later hooks see it', async () => {
+			const redact = makeHook({
+				after: vi
+					.fn<NonNullable<ModelGuardrail['after']>>()
+					.mockResolvedValue({ action: 'redact', code: 'guardrail.redact', value: 'clean' }),
+			});
+			const later = makeHook();
+			const usage: TokenUsage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+
+			const result = await runnerFor([redact, later]).after(modelCtx, usage);
+
+			expect(result).toEqual({ redacted: 'clean' });
+			expect(later.after).toHaveBeenCalledWith(modelCtx, usage);
+			// The later hook saw the original input, not the redacted value: an
+			// after-stage redact rewrites the output the user receives, not the
+			// value later checks read.
 		});
 	});
 

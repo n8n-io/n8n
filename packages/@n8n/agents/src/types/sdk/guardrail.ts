@@ -18,11 +18,14 @@ export type GuardrailDecision =
 	| { action: 'redact'; code: string; value: unknown };
 
 /**
- * A model-call hook can only allow or stop: the model-call runner has no
- * redact handling, so a redact there would silently send the unredacted
- * request. Redaction belongs to the tool-call stages.
+ * A model-call hook can allow, stop, or redact: a before-stage redact
+ * rewrites the last user message the model receives; an after-stage redact
+ * rewrites the model output the user sees.
  */
-export type GuardrailModelCallDecision = { action: 'allow' } | { action: 'stop'; code: string };
+export type GuardrailModelCallDecision =
+	| { action: 'allow' }
+	| { action: 'stop'; code: string }
+	| { action: 'redact'; code: string; value: unknown };
 
 export type GuardrailStop = { code: string };
 export type GuardrailModelCallSource = 'turn' | 'title' | 'memory';
@@ -34,6 +37,13 @@ export interface GuardrailModelCallContext {
 	threadId?: string;
 	model: string;
 	source: GuardrailModelCallSource;
+	/**
+	 * The content the check reads: the last user message for a before-model
+	 * hook, the model output text for an after-model hook. A before-stage
+	 * redact rewrites this value in place, so the model receives the redacted
+	 * text.
+	 */
+	input: unknown;
 }
 
 export interface GuardrailToolCallContext {
@@ -49,12 +59,16 @@ export interface GuardrailToolCallContext {
  * Hooks around model and tool calls. A tool-call hook returns `undefined` or
  * `allow` to continue, `stop` to refuse the call, or `redact` to continue
  * with the rewritten value: a before-stage redact rewrites the tool input,
- * an after-stage redact rewrites the tool result. A model-call hook can only
- * allow or stop.
+ * an after-stage redact rewrites the tool result. A model-call hook can
+ * allow, stop, or redact: a before-stage redact rewrites the user message,
+ * an after-stage redact rewrites the model output.
  */
 export interface ModelGuardrail {
 	before?(ctx: GuardrailModelCallContext): Promise<GuardrailModelCallDecision | undefined>;
-	after?(ctx: GuardrailModelCallContext, usage: TokenUsage | undefined): Promise<void>;
+	after?(
+		ctx: GuardrailModelCallContext,
+		usage: TokenUsage | undefined,
+	): Promise<GuardrailModelCallDecision | undefined>;
 	beforeTool?(ctx: GuardrailToolCallContext): Promise<GuardrailDecision | undefined>;
 	afterTool?(
 		ctx: GuardrailToolCallContext,
@@ -67,6 +81,12 @@ export interface ModelGuardrail {
  * redacted result.
  */
 export type GuardrailToolCallOutcome = { stop: GuardrailStop } | { redacted: unknown };
+
+/**
+ * What an after-stage model check decided: stop the turn, or continue with
+ * the redacted output.
+ */
+export type GuardrailModelCallOutcome = { stop: GuardrailStop } | { redacted: unknown };
 
 /** Host-supplied on `ExecutionOptions`. The SDK never looks up settings. */
 export interface GuardrailsOptions {

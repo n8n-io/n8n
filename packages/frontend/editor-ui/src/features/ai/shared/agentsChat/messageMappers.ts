@@ -455,6 +455,9 @@ export function convertDbMessages(
 			...(role === CHAT_MESSAGE_ROLE.ASSISTANT && msg.backgroundTaskSignal
 				? { backgroundJobSignal: msg.backgroundTaskSignal }
 				: {}),
+			...(role === CHAT_MESSAGE_ROLE.ASSISTANT && msg.guardrailStopCode
+				? { guardrailStopCode: msg.guardrailStopCode }
+				: {}),
 			...(Number.isFinite(createdAt) && { createdAt }),
 		};
 		setMessageInteractives(chatMessage, interactives);

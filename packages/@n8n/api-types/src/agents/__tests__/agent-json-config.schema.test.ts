@@ -1274,6 +1274,158 @@ describe('AgentJsonConfigSchema — config.guardrails.tools', () => {
 	});
 });
 
+describe('AgentJsonConfigSchema — config.guardrails.main', () => {
+	const parseMain = (main: unknown[]) =>
+		AgentJsonConfigSchema.safeParse({
+			...minimalConfig,
+			config: { guardrails: { main } },
+		});
+
+	it('accepts a keywords model guardrail with stage before and no tools', () => {
+		expect(
+			parseMain([
+				{ kind: 'keywords', id: 'g1', stage: 'before', response: 'block', keywords: ['secret'] },
+			]).success,
+		).toBe(true);
+	});
+
+	it('accepts a keywords model guardrail with stage after', () => {
+		expect(
+			parseMain([
+				{ kind: 'keywords', id: 'g1', stage: 'after', response: 'redact', keywords: ['secret'] },
+			]).success,
+		).toBe(true);
+	});
+
+	it('accepts a model guardrail with absent stage: it runs at both', () => {
+		expect(
+			parseMain([{ kind: 'keywords', id: 'g1', response: 'block', keywords: ['secret'] }]).success,
+		).toBe(true);
+	});
+
+	it.each([
+		{ kind: 'keywords', keywords: ['secret'] },
+		{ kind: 'pii', type: 'all' },
+		{ kind: 'pii', type: 'selected', entities: ['EMAIL_ADDRESS'] },
+		{ kind: 'secretKeys', permissiveness: 'balanced' },
+		{
+			kind: 'urls',
+			allowedUrls: ['https://example.com'],
+			allowedSchemes: ['https'],
+			blockUserinfo: true,
+			allowSubdomains: false,
+		},
+		{ kind: 'jailbreak', stage: 'after', threshold: 0.7 },
+		{ kind: 'nsfw', stage: 'after', threshold: 0 },
+		{ kind: 'topicalAlignment', prompt: 'Stay on topic', threshold: 1 },
+		{ kind: 'workflow', workflowId: 'wf-1' },
+	])('accepts a valid %s model guardrail', (guardrail) => {
+		expect(
+			parseMain([{ id: 'g1', stage: 'before', response: 'block', ...guardrail }]).success,
+		).toBe(true);
+	});
+
+	it('rejects a model guardrail that includes a tools array', () => {
+		expect(
+			parseMain([
+				{
+					kind: 'keywords',
+					id: 'g1',
+					stage: 'before',
+					response: 'block',
+					keywords: ['secret'],
+					tools: [{ type: 'workflow', workflowId: 'wf-1' }],
+				},
+			]).success,
+		).toBe(false);
+	});
+
+	it('rejects a model guardrail with an unknown kind', () => {
+		expect(
+			parseMain([{ id: 'g1', stage: 'before', response: 'block', kind: 'profanity' }]).success,
+		).toBe(false);
+	});
+
+	it('accepts a config with only guardrails.tools and no main (backward compat)', () => {
+		const result = AgentJsonConfigSchema.safeParse({
+			...minimalConfig,
+			config: {
+				guardrails: {
+					tools: [
+						{
+							kind: 'keywords',
+							id: 'g1',
+							stage: 'before',
+							response: 'block',
+							keywords: ['secret'],
+							tools: [{ type: 'workflow', workflowId: 'wf-1' }],
+						},
+					],
+				},
+			},
+		});
+		expect(result.success).toBe(true);
+		expect(result.data?.config?.guardrails?.main).toBeUndefined();
+	});
+
+	it('accepts a config with both guardrails.tools and guardrails.main', () => {
+		const result = AgentJsonConfigSchema.safeParse({
+			...minimalConfig,
+			config: {
+				guardrails: {
+					tools: [
+						{
+							kind: 'keywords',
+							id: 'tool_g1',
+							stage: 'before',
+							response: 'block',
+							keywords: ['secret'],
+							tools: [{ type: 'workflow', workflowId: 'wf-1' }],
+						},
+					],
+					main: [
+						{
+							kind: 'keywords',
+							id: 'model_g1',
+							stage: 'before',
+							response: 'redact',
+							keywords: ['secret'],
+						},
+					],
+				},
+			},
+		});
+		expect(result.success).toBe(true);
+	});
+
+	it('rejects a duplicate id within guardrails.main', () => {
+		const result = AgentJsonConfigSchema.safeParse({
+			...minimalConfig,
+			config: {
+				guardrails: {
+					main: [
+						{
+							kind: 'keywords',
+							id: 'dup',
+							stage: 'before',
+							response: 'block',
+							keywords: ['secret'],
+						},
+						{
+							kind: 'keywords',
+							id: 'dup',
+							stage: 'after',
+							response: 'block',
+							keywords: ['secret'],
+						},
+					],
+				},
+			},
+		});
+		expect(result.success).toBe(false);
+	});
+});
+
 describe('findToolGuardrailRefIssues', () => {
 	const configuredTools = [
 		{ type: 'workflow' as const, workflow: 'My Workflow', workflowId: 'wf-1' },

@@ -18,6 +18,7 @@ import {
 import { chargeModelSpend, type BudgetGuardrailOptions, type GuardrailDecision } from '@n8n/agents';
 import {
 	TOOL_GUARDRAIL_RESPONSES,
+	type AgentModelGuardrailConfig,
 	type AgentToolGuardrailConfig,
 	type AgentToolGuardrailKind,
 } from '@n8n/api-types';
@@ -68,7 +69,9 @@ type PatternToolGuardrailConfig = Exclude<AgentToolGuardrailConfig, { kind: Mode
 type ModelToolGuardrailConfig = Extract<AgentToolGuardrailConfig, { kind: ModelGuardrailKind }>;
 
 /** The configured response, with the kind's default for configs saved before the field existed. */
-export function responseOf(guardrail: AgentToolGuardrailConfig): 'block' | 'redact' | 'approval' {
+export function responseOf<
+	T extends { kind: AgentToolGuardrailKind; response?: 'block' | 'redact' | 'approval' },
+>(guardrail: T): 'block' | 'redact' | 'approval' {
 	return guardrail.response ?? TOOL_GUARDRAIL_RESPONSES[guardrail.kind].default;
 }
 
@@ -150,9 +153,9 @@ export const MODEL_KINDS: ReadonlySet<AgentToolGuardrailKind> = new Set([
 	'topicalAlignment',
 ]);
 
-export function isModelKind(
-	guardrail: AgentToolGuardrailConfig,
-): guardrail is ModelToolGuardrailConfig {
+export function isModelKind<T extends { kind: AgentToolGuardrailKind }>(
+	guardrail: T,
+): guardrail is T & ModelToolGuardrailConfig {
 	return (
 		guardrail.kind === 'jailbreak' ||
 		guardrail.kind === 'nsfw' ||
@@ -254,13 +257,17 @@ export async function decide(
 	return { action: 'redact', code: rc.code, value: rewritten };
 }
 
+/** A tool or model guardrail config — the kind-specific fields match across both. */
+type AnyGuardrailConfig = AgentToolGuardrailConfig | AgentModelGuardrailConfig;
+
 /**
  * The check for one guardrail. Returns undefined when the check cannot run:
  * a model kind has no model, or the kind has no local check. A model check is
- * built on each run, so parallel runs do not share one ledger id.
+ * built on each run, so parallel runs do not share one ledger id. Accepts
+ * both tool and model guardrail configs; the kind-specific fields match.
  */
 export function createGuardrailRunner(
-	guardrail: AgentToolGuardrailConfig,
+	guardrail: AnyGuardrailConfig,
 	deps: {
 		model: LanguageModel | undefined;
 		spend: Omit<GuardrailSpend, 'callId'> | undefined;
@@ -278,7 +285,7 @@ export function createGuardrailRunner(
 		return async (spendCallId, value, rc) =>
 			await decide(
 				buildModelCheck(
-					guardrail,
+					guardrail as ModelToolGuardrailConfig,
 					model,
 					deps.spend ? { ...deps.spend, callId: spendCallId } : undefined,
 				),
@@ -286,7 +293,7 @@ export function createGuardrailRunner(
 				rc,
 			);
 	}
-	const check = buildPatternCheck(guardrail);
+	const check = buildPatternCheck(guardrail as PatternToolGuardrailConfig);
 	if (!check) return undefined;
 	return async (_spendCallId, value, rc) => await decide(check, value, rc);
 }
@@ -295,9 +302,10 @@ export function createGuardrailRunner(
  * Pattern kinds come first. A cheap stop then short-circuits the model call,
  * so a configuration cannot pay LLM spend for a call a pattern already
  * refuses. Workflow checks come last, as the most expensive stop. The runner
- * stops at the first stop, in this order.
+ * stops at the first stop, in this order. Works for both tool and model
+ * guardrail configs — only the `kind` drives the order.
  */
-export function orderByCost(guardrails: AgentToolGuardrailConfig[]): AgentToolGuardrailConfig[] {
+export function orderByCost<T extends { kind: AgentToolGuardrailKind }>(guardrails: T[]): T[] {
 	return [
 		...guardrails.filter(
 			(guardrail) => guardrail.kind !== 'workflow' && !MODEL_KINDS.has(guardrail.kind),

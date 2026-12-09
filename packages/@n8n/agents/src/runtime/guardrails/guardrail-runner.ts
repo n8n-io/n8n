@@ -1,5 +1,6 @@
 import type {
 	GuardrailModelCallContext,
+	GuardrailModelCallOutcome,
 	GuardrailModelCallSource,
 	GuardrailStop,
 	GuardrailToolCallContext,
@@ -31,8 +32,17 @@ export class GuardrailRunner {
 		});
 	}
 
-	modelCallContext(source: GuardrailModelCallSource, model: string): GuardrailModelCallContext {
-		return { callId: crypto.randomUUID(), ...this.ids, model, source };
+	/** True when any hook can stop or redact the model output, so the caller buffers the stream. */
+	get hasAfterModelHooks(): boolean {
+		return this.hooks.some((hook) => hook.after !== undefined);
+	}
+
+	modelCallContext(
+		source: GuardrailModelCallSource,
+		model: string,
+		input: unknown,
+	): GuardrailModelCallContext {
+		return { callId: crypto.randomUUID(), ...this.ids, model, source, input };
 	}
 
 	toolCallContext(call: {
@@ -48,14 +58,29 @@ export class GuardrailRunner {
 		for (const hook of this.hooks) {
 			const decision = await hook.before?.(ctx);
 			if (decision?.action === 'stop') return { code: decision.code };
+			// A redact rewrites the input the model receives; later hooks see
+			// the rewritten value.
+			if (decision?.action === 'redact') ctx.input = decision.value;
 		}
 		return undefined;
 	}
 
-	async after(ctx: GuardrailModelCallContext, usage: TokenUsage | undefined): Promise<void> {
+	async after(
+		ctx: GuardrailModelCallContext,
+		usage: TokenUsage | undefined,
+	): Promise<GuardrailModelCallOutcome | undefined> {
+		let result = ctx.input;
+		let redacted = false;
 		for (const hook of this.hooks) {
-			await hook.after?.(ctx, usage);
+			const decision = await hook.after?.(ctx, usage);
+			if (decision?.action === 'stop') return { stop: { code: decision.code } };
+			// A redact rewrites the output the user receives.
+			if (decision?.action === 'redact') {
+				result = decision.value;
+				redacted = true;
+			}
 		}
+		return redacted ? { redacted: result } : undefined;
 	}
 
 	async beforeTool(ctx: GuardrailToolCallContext): Promise<GuardrailStop | undefined> {

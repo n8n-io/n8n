@@ -1,11 +1,16 @@
 import type {
+	AgentModelGuardrailConfig,
 	AgentToolGuardrailConfig,
 	AgentToolGuardrailKind,
 	AgentToolGuardrailToolRef,
 	ToolGuardrailPiiEntity,
 	ToolGuardrailResponse,
 } from '@n8n/api-types';
-import { TOOL_GUARDRAIL_RESPONSES, TOOL_GUARDRAIL_STAGE_SCOPE } from '@n8n/api-types';
+import {
+	MODEL_GUARDRAIL_STAGE_SCOPE,
+	TOOL_GUARDRAIL_RESPONSES,
+	TOOL_GUARDRAIL_STAGE_SCOPE,
+} from '@n8n/api-types';
 import type { BaseTextKey } from '@n8n/i18n';
 
 import type { AgentJsonConfig, AgentJsonToolRef } from '../types';
@@ -43,19 +48,32 @@ export function guardrailResponseLabelKey(response: ToolGuardrailResponse): Base
 
 export type GuardrailStage = 'before' | 'after';
 
-/** The workflow kind runs before the call only; the schema rejects `after` for it. */
-export function guardrailAllowedStages(kind: AgentToolGuardrailKind): GuardrailStage[] {
+/** Where a guardrail runs: around a tool call (`tool`) or the model call (`model`). */
+export type GuardrailTarget = 'tool' | 'model';
+
+/** The stages a kind is allowed to run at for the given target. */
+export function guardrailAllowedStages(
+	kind: AgentToolGuardrailKind,
+	target: GuardrailTarget = 'tool',
+): GuardrailStage[] {
+	if (target === 'model') return ['before', 'after'];
 	return kind === 'workflow' ? ['before'] : ['before', 'after'];
 }
 
 /** The stages a kind runs at when `stage` is absent. */
-export function guardrailDefaultStages(kind: AgentToolGuardrailKind): readonly GuardrailStage[] {
-	return TOOL_GUARDRAIL_STAGE_SCOPE[kind];
+export function guardrailDefaultStages(
+	kind: AgentToolGuardrailKind,
+	target: GuardrailTarget = 'tool',
+): readonly GuardrailStage[] {
+	return target === 'model' ? MODEL_GUARDRAIL_STAGE_SCOPE[kind] : TOOL_GUARDRAIL_STAGE_SCOPE[kind];
 }
 
-function guardrailStageLabelKey(stages: readonly GuardrailStage[]): BaseTextKey {
+function guardrailStageLabelKey(
+	stages: readonly GuardrailStage[],
+	target: GuardrailTarget = 'tool',
+): BaseTextKey {
 	const suffix = stages.length > 1 ? 'both' : stages[0];
-	return `agents.builder.guardrails.stage.${suffix}` as BaseTextKey;
+	return `agents.builder.guardrails.stage${target === 'model' ? '.model' : ''}.${suffix}` as BaseTextKey;
 }
 
 /**
@@ -65,14 +83,15 @@ function guardrailStageLabelKey(stages: readonly GuardrailStage[]): BaseTextKey 
  */
 export function guardrailStageOptions(
 	kind: AgentToolGuardrailKind,
+	target: GuardrailTarget = 'tool',
 ): Array<{ value: 'default' | GuardrailStage; labelKey: BaseTextKey }> {
-	const defaults = guardrailDefaultStages(kind);
+	const defaults = guardrailDefaultStages(kind, target);
 	const options: Array<{ value: 'default' | GuardrailStage; labelKey: BaseTextKey }> = [
-		{ value: 'default', labelKey: guardrailStageLabelKey(defaults) },
+		{ value: 'default', labelKey: guardrailStageLabelKey(defaults, target) },
 	];
-	for (const stage of guardrailAllowedStages(kind)) {
+	for (const stage of guardrailAllowedStages(kind, target)) {
 		if (defaults.length === 1 && defaults[0] === stage) continue;
-		options.push({ value: stage, labelKey: guardrailStageLabelKey([stage]) });
+		options.push({ value: stage, labelKey: guardrailStageLabelKey([stage], target) });
 	}
 	return options;
 }
@@ -121,6 +140,12 @@ export function configuredToolGuardrails(
 	return config?.config?.guardrails?.tools ?? [];
 }
 
+export function configuredModelGuardrails(
+	config: AgentJsonConfig | null,
+): AgentModelGuardrailConfig[] {
+	return config?.config?.guardrails?.main ?? [];
+}
+
 /** Builds the update payload for the guardrails list; `onConfigFieldUpdate` shallow-assigns top-level keys. */
 export function withToolGuardrails(
 	config: AgentJsonConfig | null,
@@ -132,6 +157,22 @@ export function withToolGuardrails(
 			guardrails: {
 				...config?.config?.guardrails,
 				tools,
+			},
+		},
+	};
+}
+
+/** Builds the update payload for the model guardrails list (`guardrails.main`). */
+export function withModelGuardrails(
+	config: AgentJsonConfig | null,
+	main: AgentModelGuardrailConfig[] | undefined,
+): Partial<AgentJsonConfig> {
+	return {
+		config: {
+			...config?.config,
+			guardrails: {
+				...config?.config?.guardrails,
+				main,
 			},
 		},
 	};

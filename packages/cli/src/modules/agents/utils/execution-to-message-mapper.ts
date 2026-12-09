@@ -25,6 +25,18 @@ type ToolCallContentPart = AgentPersistedMessageContentPart & {
 	toolCallId: string;
 };
 
+/** A model-call stop code. Budget codes (`budget.*`) do not match. */
+const MODEL_GUARDRAIL_STOP_CODE = /^guardrail\.[a-zA-Z]+\.[A-Za-z0-9_-]+$/;
+
+/** The model-guardrail stop code on this turn, when the timeline recorded one. */
+function modelGuardrailStopCode(timeline: TimelineEvent[] | null | undefined): string | undefined {
+	for (const event of timeline ?? []) {
+		if (event.type !== 'guardrail') continue;
+		if (MODEL_GUARDRAIL_STOP_CODE.test(event.code)) return event.code;
+	}
+	return undefined;
+}
+
 function textPart(text: string): AgentPersistedMessageContentPart | null {
 	if (!text.trim()) return null;
 	return { type: 'text', text };
@@ -250,13 +262,17 @@ function executionSegmentToMessagesDto(execution: ExecutionTranscript): AgentPer
 		!isFatalSessionOutcomeError(execution.error, execution.timeline)
 			? execution.error
 			: undefined;
+	// A model guardrail stop persists as success with no assistant text.
+	// Keep an assistant message so history can show the callout.
+	const guardrailStopCode = modelGuardrailStopCode(execution.timeline);
 
 	if (
 		execution.stopReport ||
 		backgroundJobSignal ||
 		assistantContent.length > 0 ||
 		executionError !== undefined ||
-		execution.status === 'cancelled'
+		execution.status === 'cancelled' ||
+		guardrailStopCode !== undefined
 	) {
 		messages.push({
 			id: `${execution.id}:assistant`,
@@ -267,6 +283,7 @@ function executionSegmentToMessagesDto(execution: ExecutionTranscript): AgentPer
 			executionId: execution.id,
 			...(execution.status ? { executionStatus: execution.status } : {}),
 			...(executionError !== undefined ? { executionError } : {}),
+			...(guardrailStopCode !== undefined ? { guardrailStopCode } : {}),
 			createdAt,
 		});
 	}
@@ -319,6 +336,7 @@ export function executionsToMessagesDto(
 			message.backgroundTaskSignal ||
 			message.content.length > 0 ||
 			message.executionError !== undefined ||
-			message.executionStatus === 'cancelled',
+			message.executionStatus === 'cancelled' ||
+			message.guardrailStopCode !== undefined,
 	);
 }

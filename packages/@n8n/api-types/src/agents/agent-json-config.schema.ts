@@ -571,6 +571,30 @@ const modelToolGuardrailShape = {
 export type ToolGuardrailResponse = 'block' | 'redact' | 'approval';
 
 /**
+ * Base shape for model-call guardrails (`guardrails.main`). Same fields as
+ * `toolGuardrailBaseShape` minus `tools`: a model guardrail checks the model
+ * input or output, not a tool, so a tool selection does not apply.
+ */
+const modelGuardrailBaseShape = {
+	id: z
+		.string()
+		.min(1)
+		.regex(
+			/^[A-Za-z0-9_-]+$/,
+			'Guardrail id can only contain letters, numbers, hyphens, and underscores',
+		),
+	name: z.string().trim().min(1).optional(),
+	/** When absent, runs at every model stage the kind supports. */
+	stage: z.enum(['before', 'after']).optional(),
+	/**
+	 * The human-review configuration the `approval` response routes flagged
+	 * content to. Required for `approval`, rejected for every other response.
+	 * Refers to an entry of the agent's `hitlConfigurations`.
+	 */
+	approvalConfigurationId: z.string().min(1).optional(),
+};
+
+/**
  * Stage scope per kind: absent `stage` means these stages, so a kind cannot
  * run outside its scope. Single source for the backend hook builder and the
  * builder modal presets.
@@ -587,6 +611,24 @@ export const TOOL_GUARDRAIL_STAGE_SCOPE: Record<
 	nsfw: ['after'],
 	topicalAlignment: ['before', 'after'],
 	workflow: ['before'],
+};
+
+/**
+ * Stage scope for model-call guardrails: every kind can run before and after
+ * the model call. Absent `stage` means both.
+ */
+export const MODEL_GUARDRAIL_STAGE_SCOPE: Record<
+	AgentToolGuardrailKind,
+	ReadonlyArray<'before' | 'after'>
+> = {
+	keywords: ['before', 'after'],
+	pii: ['before', 'after'],
+	secretKeys: ['before', 'after'],
+	urls: ['before', 'after'],
+	jailbreak: ['before', 'after'],
+	nsfw: ['before', 'after'],
+	topicalAlignment: ['before', 'after'],
+	workflow: ['before', 'after'],
 };
 
 /**
@@ -671,6 +713,84 @@ export const ToolGuardrailConfigSchema = z.discriminatedUnion('kind', [
 		/** The check workflow, run before each covered call. */
 		workflowId: z.string().min(1),
 	}),
+]);
+
+/**
+ * A guardrail running before or after the model call. Same kinds and
+ * kind-specific fields as `ToolGuardrailConfigSchema`, but without a `tools`
+ * selection: the check reads the last user message (before) or the model
+ * output (after).
+ */
+export const ModelGuardrailConfigSchema = z.discriminatedUnion('kind', [
+	z
+		.object({
+			kind: z.literal('keywords'),
+			...modelGuardrailBaseShape,
+			response: toolGuardrailResponseSchema('keywords'),
+			keywords: z.array(z.string().min(1)).min(1),
+		})
+		.strict(),
+	z
+		.object({
+			kind: z.literal('pii'),
+			...modelGuardrailBaseShape,
+			response: toolGuardrailResponseSchema('pii'),
+			type: z.enum(['all', 'selected']),
+			entities: z.array(z.enum(TOOL_GUARDRAIL_PII_ENTITIES)).min(1).optional(),
+		})
+		.strict(),
+	z
+		.object({
+			kind: z.literal('secretKeys'),
+			...modelGuardrailBaseShape,
+			response: toolGuardrailResponseSchema('secretKeys'),
+			permissiveness: z.enum(['strict', 'balanced', 'permissive']),
+		})
+		.strict(),
+	z
+		.object({
+			kind: z.literal('urls'),
+			...modelGuardrailBaseShape,
+			response: toolGuardrailResponseSchema('urls'),
+			allowedUrls: z.array(z.string().min(1)).optional(),
+			allowedSchemes: z.array(z.string().min(1)).optional(),
+			blockUserinfo: z.boolean().optional(),
+			allowSubdomains: z.boolean().optional(),
+		})
+		.strict(),
+	z
+		.object({
+			kind: z.literal('jailbreak'),
+			...modelGuardrailBaseShape,
+			response: toolGuardrailResponseSchema('jailbreak'),
+			...modelToolGuardrailShape,
+		})
+		.strict(),
+	z
+		.object({
+			kind: z.literal('nsfw'),
+			...modelGuardrailBaseShape,
+			response: toolGuardrailResponseSchema('nsfw'),
+			...modelToolGuardrailShape,
+		})
+		.strict(),
+	z
+		.object({
+			kind: z.literal('topicalAlignment'),
+			...modelGuardrailBaseShape,
+			response: toolGuardrailResponseSchema('topicalAlignment'),
+			...modelToolGuardrailShape,
+		})
+		.strict(),
+	z
+		.object({
+			kind: z.literal('workflow'),
+			...modelGuardrailBaseShape,
+			response: toolGuardrailResponseSchema('workflow'),
+			/** The check workflow, run before or after the model call. */
+			workflowId: z.string().min(1),
+		})
+		.strict(),
 ]);
 
 export const AGENT_SANDBOX_EGRESS_POLICIES = ['disabled', 'opt-in', 'opt-out'] as const;
@@ -858,6 +978,48 @@ export const AgentJsonConfigBaseSchema = z.object({
 							}
 						})
 						.optional(),
+					main: z
+						.array(ModelGuardrailConfigSchema)
+						.superRefine((guardrails, ctx) => {
+							const seen = new Set<string>();
+							for (let index = 0; index < guardrails.length; index++) {
+								const guardrail = guardrails[index];
+								if (seen.has(guardrail.id)) {
+									ctx.addIssue({
+										code: z.ZodIssueCode.custom,
+										path: [index, 'id'],
+										message: `Duplicate model guardrail id: "${guardrail.id}"`,
+									});
+								}
+								seen.add(guardrail.id);
+								if (
+									guardrail.kind === 'pii' &&
+									guardrail.type === 'selected' &&
+									!guardrail.entities?.length
+								) {
+									ctx.addIssue({
+										code: z.ZodIssueCode.custom,
+										path: [index, 'entities'],
+										message: 'Select at least one PII entity or set type to "all"',
+									});
+								}
+								if (guardrail.response === 'approval' && !guardrail.approvalConfigurationId) {
+									ctx.addIssue({
+										code: z.ZodIssueCode.custom,
+										path: [index, 'approvalConfigurationId'],
+										message: 'Send to review requires a human-review configuration',
+									});
+								}
+								if (guardrail.response !== 'approval' && guardrail.approvalConfigurationId) {
+									ctx.addIssue({
+										code: z.ZodIssueCode.custom,
+										path: [index, 'approvalConfigurationId'],
+										message: 'A human-review configuration only applies to send to review',
+									});
+								}
+							}
+						})
+						.optional(),
 				})
 				.optional(),
 		})
@@ -949,6 +1111,7 @@ export type BudgetGuardrailConfig = z.infer<typeof BudgetGuardrailConfigSchema>;
 export type AgentToolGuardrailToolRef = z.infer<typeof ToolGuardrailToolRefSchema>;
 export type AgentToolGuardrailConfig = z.infer<typeof ToolGuardrailConfigSchema>;
 export type AgentToolGuardrailKind = AgentToolGuardrailConfig['kind'];
+export type AgentModelGuardrailConfig = z.infer<typeof ModelGuardrailConfigSchema>;
 
 /** In-memory monthly spend for one agent. This process only. */
 export interface AgentBudgetSpend {

@@ -28,6 +28,8 @@ import {
 	type AgentJsonNodeToolConfig,
 	type AgentJsonWorkflowToolConfig,
 	type AgentSkill,
+	type AgentToolGuardrailConfig,
+	type AgentModelGuardrailConfig,
 } from '@n8n/api-types';
 import { WorkflowRepository, type User, type WorkflowEntity } from '@n8n/db';
 import type { PolicyViolation } from '@n8n/decorators';
@@ -784,36 +786,43 @@ export class AgentValidationService {
 		issues: AgentConfigValidationIssue[],
 		scope: AgentValidationScope,
 	) {
-		const guardrails = config.config?.guardrails?.tools ?? [];
-		for (let index = 0; index < guardrails.length; index++) {
-			const guardrail = guardrails[index];
-			if (guardrail.kind !== 'workflow') continue;
+		const checkArray = (
+			guardrails: AgentToolGuardrailConfig[] | AgentModelGuardrailConfig[] | undefined,
+			pathPrefix: 'config.guardrails.tools' | 'config.guardrails.main',
+		) => {
+			if (!guardrails) return;
+			for (let index = 0; index < guardrails.length; index++) {
+				const guardrail = guardrails[index];
+				if (guardrail.kind !== 'workflow') continue;
 
-			const path = `config.guardrails.tools.${index}.workflowId`;
-			const capability: AgentConfigValidationIssue['capability'] = {
-				kind: 'guardrail',
-				id: guardrail.id,
-			};
+				const path = `${pathPrefix}.${index}.workflowId`;
+				const capability: AgentConfigValidationIssue['capability'] = {
+					kind: 'guardrail',
+					id: guardrail.id,
+				};
 
-			const workflow = guardrailWorkflowsById.get(guardrail.workflowId);
-			if (!workflow) {
-				issues.push(issue('missing_reference', path, capability));
-				continue;
+				const workflow = guardrailWorkflowsById.get(guardrail.workflowId);
+				if (!workflow) {
+					issues.push(issue('missing_reference', path, capability));
+					continue;
+				}
+
+				// A check may also start with the decision trigger, unlike a tool.
+				const incompatibility = getGuardrailCheckWorkflowIncompatibilityReason(workflow);
+				if (incompatibility) {
+					issues.push(issue('incompatible_reference', path, capability, incompatibility.reason));
+					continue;
+				}
+
+				// Production runs load the published check workflow version, like
+				// workflow tools, so an unpublished check blocks publishing the agent.
+				if (scope === 'publish' && !workflow.activeVersionId) {
+					issues.push(issue('incompatible_reference', path, capability, 'not_published'));
+				}
 			}
-
-			// A check may also start with the decision trigger, unlike a tool.
-			const incompatibility = getGuardrailCheckWorkflowIncompatibilityReason(workflow);
-			if (incompatibility) {
-				issues.push(issue('incompatible_reference', path, capability, incompatibility.reason));
-				continue;
-			}
-
-			// Production runs load the published check workflow version, like
-			// workflow tools, so an unpublished check blocks publishing the agent.
-			if (scope === 'publish' && !workflow.activeVersionId) {
-				issues.push(issue('incompatible_reference', path, capability, 'not_published'));
-			}
-		}
+		};
+		checkArray(config.config?.guardrails?.tools, 'config.guardrails.tools');
+		checkArray(config.config?.guardrails?.main, 'config.guardrails.main');
 	}
 
 	private async collectChannelIssues(
