@@ -8771,6 +8771,44 @@ describe('useCanvasOperations', () => {
 			expect(written).toBeLessThan(restored);
 		});
 
+		it('replaces and restores a wire that enters the node', () => {
+			const live = liveNode();
+			const payload = setup(live);
+			vi.spyOn(workflowDocumentStoreInstance, 'incomingConnectionsByNodeName').mockImplementation(
+				(name): INodeConnections =>
+					name === 'HTTP' ? { main: [[{ node: 'Other', type: 'main', index: 1 }]] } : {},
+			);
+			const incoming: NodeVersionConnection = [
+				{ nodeId: 'other', type: NodeConnectionTypes.Main, index: 0 },
+				{ nodeId: 'http', type: NodeConnectionTypes.Main, index: 1 },
+			];
+
+			useCanvasOperations().revertChangeNodeVersion({ ...payload, connections: [incoming] });
+
+			expect(payload.onBeforeRevert).toHaveBeenCalledWith(live, [
+				[
+					{ nodeId: 'http', type: 'main', index: 0 },
+					{ nodeId: 'other', type: 'main', index: 0 },
+				],
+				[
+					{ nodeId: 'other', type: 'main', index: 1 },
+					{ nodeId: 'http', type: 'main', index: 0 },
+				],
+			]);
+			expect(workflowDocumentStoreInstance.removeConnection).toHaveBeenCalledWith({
+				connection: [
+					{ node: 'Other', type: 'main', index: 1 },
+					{ node: 'HTTP', type: 'main', index: 0 },
+				],
+			});
+			expect(workflowDocumentStoreInstance.addConnection).toHaveBeenCalledWith({
+				connection: [
+					{ node: 'Other', type: 'main', index: 0 },
+					{ node: 'HTTP', type: 'main', index: 1 },
+				],
+			});
+		});
+
 		it('updates the issues of the node under its current name', () => {
 			const payload = setup(liveNode({ name: 'HTTP renamed' }));
 			const parameterIssues = vi.fn();

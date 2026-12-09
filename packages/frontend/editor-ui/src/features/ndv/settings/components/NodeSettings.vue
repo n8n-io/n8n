@@ -1089,10 +1089,10 @@ function handleSelectAction(params: INodeParameters) {
 				/>
 				<NodeWebhooks :node="node" :node-type-description="nodeType" />
 
-				<!-- A version change remounts the list: some inputs keep their own copy of the value. -->
+				<!-- A node or version change remounts the list: some inputs keep their own copy of the value. -->
 				<ParameterInputList
 					v-if="nodeValuesInitialized"
-					:key="node?.typeVersion"
+					:key="`${node?.id}-${node?.typeVersion}`"
 					:parameters="parametersByTab.params"
 					:hide-delete="true"
 					:node-values="nodeValues"
