@@ -362,6 +362,26 @@ describe('observation-log reflector defaults', () => {
 		expect(mockGenerateText.mock.calls[2][0].telemetry).toBeUndefined();
 	});
 
+	it('passes low effort providerOptions for Anthropic adaptive models and omits them otherwise', async () => {
+		mockGenerateText.mockResolvedValue({ text: '{"drop":[],"merge":[]}' });
+		const baseInput = {
+			observationScopeId: 'thread-1',
+			now: new Date('2026-05-12T14:30:00.000Z'),
+			activeObservationLog: [],
+			renderedObservationLog: '',
+			tokenCount: 10,
+			tokenBudget: 12_000,
+		};
+
+		await createObservationLogReflectFn('anthropic/claude-haiku-5-5')(baseInput);
+		await createObservationLogReflectFn('openai/gpt-4o-mini')(baseInput);
+
+		expect(mockGenerateText.mock.calls[0][0].providerOptions).toEqual({
+			anthropic: { effort: 'low' },
+		});
+		expect(mockGenerateText.mock.calls[1][0].providerOptions).toBeUndefined();
+	});
+
 	it('reports usage with task="reflector" and the configured model through onUsage', async () => {
 		mockGenerateText.mockResolvedValue({
 			text: '{"drop":[],"merge":[]}',

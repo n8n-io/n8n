@@ -14,6 +14,7 @@ import { getCatalogModelId } from '../../utils/model';
 import { incrementTokenCountFromUsage } from '../loop/execution-counter';
 import { loadAi } from '../model/lazy-ai';
 import { createModel } from '../model/model-factory';
+import { resolveBackgroundCallProviderOptions } from '../model/provider-quirks';
 import { toTokenUsage } from '../streaming/stream';
 import { buildFunctionIdHeaders } from '../telemetry/function-id';
 import { buildAiSdkTelemetry } from '../telemetry/telemetry-options';
@@ -206,12 +207,14 @@ export function createObservationLogObserveFn(
 	model: ModelConfig,
 	options: CreateObservationLogObserveFnOptions = {},
 ): ObservationLogObserveFn {
+	const providerOptions = resolveBackgroundCallProviderOptions(model);
 	return async (input) => {
 		const { text, usage, finalStep } = await loadAi().generateText({
 			model: createModel(model, input.modelFetch, input.telemetry),
 			instructions: options.observerPrompt ?? DEFAULT_OBSERVATION_LOG_OBSERVER_PROMPT,
 			prompt: buildObservationLogObserverPrompt(input),
 			maxRetries: options.maxRetries ?? DEFAULT_OBSERVATION_LOG_OBSERVER_MAX_RETRIES,
+			...(providerOptions ? { providerOptions } : {}),
 			...buildFunctionIdHeaders(input.functionId, 'memory-observer'),
 			...buildAiSdkTelemetry(input.telemetry, { functionSuffix: 'memory-observer' }),
 		});
@@ -371,6 +374,7 @@ export function createObservationLogReflectFn(
 	model: ModelConfig,
 	options: CreateObservationLogReflectFnOptions = {},
 ): ObservationLogReflectFn {
+	const providerOptions = resolveBackgroundCallProviderOptions(model);
 	return async (input) => {
 		const entries = input.activeObservationLog
 			.filter((entry) => entry.status === 'active')
@@ -388,6 +392,7 @@ export function createObservationLogReflectFn(
 			model: createModel(model, input.modelFetch, input.telemetry),
 			instructions: options.reflectorPrompt ?? DEFAULT_OBSERVATION_LOG_REFLECTOR_PROMPT,
 			prompt: buildObservationLogReflectorPrompt({ ...input, renderedObservationLog }),
+			...(providerOptions ? { providerOptions } : {}),
 			...buildFunctionIdHeaders(input.functionId, 'memory-reflector'),
 			...buildAiSdkTelemetry(input.telemetry, { functionSuffix: 'memory-reflector' }),
 		});

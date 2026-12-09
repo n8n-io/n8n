@@ -11,6 +11,7 @@ type GenerateTextCall = {
 	instructions?: string;
 	messages: Array<{ role: string; content: string }>;
 	telemetry?: Record<string, unknown>;
+	providerOptions?: Record<string, Record<string, unknown>>;
 };
 
 type GenerateTextResult = { text: string; usage?: { totalTokens?: number } };
@@ -228,6 +229,27 @@ Here's the conversation:
 <conversation>
 Build a daily Berlin rain alert workflow
 </conversation>`,
+		});
+	});
+
+	it('passes low effort providerOptions for Anthropic adaptive LanguageModels', async () => {
+		mockGenerateText.mockResolvedValue({ text: '{"title":"Berlin rain alert","emoji":"rain"}' });
+		const anthropicModel = {
+			provider: 'anthropic.messages',
+			modelId: 'claude-haiku-5-5',
+		} as unknown as LanguageModel;
+
+		await generateTitleFromMessage(anthropicModel, 'Build a daily Berlin rain alert workflow');
+		await generateTitleAndEmojiFromMessage(
+			anthropicModel,
+			'Build a daily Berlin rain alert workflow',
+		);
+
+		expect(mockGenerateText.mock.calls[0][0].providerOptions).toEqual({
+			anthropic: { effort: 'low' },
+		});
+		expect(mockGenerateText.mock.calls[1][0].providerOptions).toEqual({
+			anthropic: { effort: 'low' },
 		});
 	});
 });

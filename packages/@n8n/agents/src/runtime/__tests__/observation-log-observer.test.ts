@@ -218,6 +218,27 @@ describe('observation-log observer defaults', () => {
 		expect(observeSettled).toBe(true);
 		expect(onUsage).toHaveBeenCalledTimes(1);
 	});
+
+	it('passes low effort providerOptions for Anthropic adaptive models and omits them otherwise', async () => {
+		mockGenerateText.mockResolvedValue({ text: 'NO_OBSERVATIONS' });
+		const baseInput = {
+			observationScopeId: 'thread-1',
+			now: new Date('2026-05-12T14:30:00.000Z'),
+			deltaMessages: [],
+			transcript: 'user:\nHello',
+			transcriptTokenCount: 10,
+			observationLogTail: [],
+			renderedObservationLogTail: null,
+		};
+
+		await createObservationLogObserveFn('anthropic/claude-haiku-5-5')(baseInput);
+		await createObservationLogObserveFn('openai/gpt-4o-mini')(baseInput);
+
+		expect(mockGenerateText.mock.calls[0][0].providerOptions).toEqual({
+			anthropic: { effort: 'low' },
+		});
+		expect(mockGenerateText.mock.calls[1][0].providerOptions).toBeUndefined();
+	});
 });
 
 describe('parseObservationLogMarkdown', () => {

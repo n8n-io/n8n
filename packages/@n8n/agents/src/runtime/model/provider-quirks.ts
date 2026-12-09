@@ -1,15 +1,19 @@
+import { splitModelId } from '@n8n/ai-utilities/agent-config';
 import { isRecord } from '@n8n/utils/is-record';
 
+import { getGoogleVertexQuirksProvider } from './google-vertex';
 import type { ProviderId } from './provider-credentials';
 import type {
 	AnthropicThinkingConfig,
 	GoogleThinkingConfig,
 	JSONObject,
+	ModelConfig,
 	OpenAIReasoningEffort,
 	OpenAIThinkingConfig,
 	ThinkingConfig,
 	XaiThinkingConfig,
 } from '../../types';
+import { getModelIdString } from '../../utils/model';
 
 export interface ProviderQuirks {
 	/**
@@ -87,9 +91,11 @@ function anthropicThinkingToProviderOptions(
 }
 
 /** Anthropic model families that take the adaptive thinking API. */
-const ANTHROPIC_ADAPTIVE_THINKING = /claude-(?:opus-(?:5|4-6|4-7|4-8)|sonnet-(?:5|4-6)|fable-5)/;
+const ANTHROPIC_ADAPTIVE_THINKING =
+	/claude-(?:opus-(?:5|4-6|4-7|4-8)|sonnet-(?:5|4-6)|haiku-5|fable-5)/;
 /** Anthropic model families that predate it and still take a fixed token budget. */
-const ANTHROPIC_BUDGET_THINKING = /claude-(?:sonnet-4-|opus-4-|haiku-4-5|3|instant|v?2)/;
+const ANTHROPIC_BUDGET_THINKING =
+	/claude-(?:sonnet-4(?:-|@)|opus-4(?:-|@)|haiku-4-5|3|instant|v?2)/;
 
 /**
  * Whether a model wants `thinking: { type: 'adaptive' }` rather than a fixed
@@ -296,6 +302,33 @@ export function fitThinkingBudgetIntoOutputLimit(
 			anthropic: { ...anthropic, thinking: { ...thinking, budgetTokens } },
 		},
 	};
+}
+
+/**
+ * Cap effort on background LLM calls (observation, reflection, consolidation,
+ * title generation) for Anthropic models that accept `output_config.effort`.
+ * Sending only `effort: 'low'` lowers default thinking depth on Claude 5+
+ * models without turning thinking on for Claude 4.6-4.8 where it defaults off.
+ */
+export function resolveBackgroundCallProviderOptions(
+	model: ModelConfig,
+): Record<string, JSONObject> | undefined {
+	const modelId = getModelIdString(model);
+	if (modelId === 'unknown') return undefined;
+	const { provider, model: modelName } = splitModelId(modelId);
+	const sdk =
+		typeof model === 'object' && 'sdk' in model && typeof model.sdk === 'string'
+			? model.sdk
+			: undefined;
+	const quirksProvider =
+		provider === 'google-vertex' || provider === 'googleVertex'
+			? getGoogleVertexQuirksProvider(modelName, sdk)
+			: provider;
+	if (quirksProvider !== 'anthropic' && quirksProvider !== 'google-vertex-anthropic') {
+		return undefined;
+	}
+	if (!anthropicUsesAdaptiveThinking(modelName)) return undefined;
+	return { anthropic: { effort: 'low' } };
 }
 
 /** Merge every registered tool providerOptions default under its provider namespace; explicit tool values win. */

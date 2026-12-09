@@ -1,6 +1,6 @@
 import type { LanguageModel } from 'ai';
 
-import type { BuiltMemory, BuiltTelemetry, TitleGenerationConfig } from '../../types';
+import type { BuiltMemory, BuiltTelemetry, JSONObject, TitleGenerationConfig } from '../../types';
 import type {
 	AgentExecutionCounter,
 	ModelConfig,
@@ -16,6 +16,7 @@ import { incrementTokenCountFromUsage } from '../loop/execution-counter';
 import { computeSideCallCost } from '../loop/side-call-cost';
 import { loadAi } from '../model/lazy-ai';
 import { createModel, type FetchFn } from '../model/model-factory';
+import { resolveBackgroundCallProviderOptions } from '../model/provider-quirks';
 import { toTokenUsage } from '../streaming/stream';
 import { buildFunctionIdHeaders } from '../telemetry/function-id';
 import { buildAiSdkTelemetry } from '../telemetry/telemetry-options';
@@ -67,6 +68,8 @@ interface GenerateTitleFromMessageOptions {
 	executionCounter?: AgentExecutionCounter;
 	/** Sent verbatim as the `x-n8n-function-id` header. */
 	functionId?: string;
+	/** Provider-specific options forwarded to `generateText` (defaults to background-call options resolved from `model`). */
+	providerOptions?: Record<string, JSONObject>;
 }
 
 /**
@@ -130,6 +133,7 @@ export async function generateTitleFromMessage(
 		return null;
 	}
 
+	const providerOptions = opts?.providerOptions ?? resolveBackgroundCallProviderOptions(model);
 	const result = await loadAi().generateText({
 		model,
 		instructions: opts?.instructions ?? DEFAULT_TITLE_INSTRUCTIONS,
@@ -139,6 +143,7 @@ export async function generateTitleFromMessage(
 				content: `Generate a title for the following first message of a conversation. Do not answer the message — only produce the title.\n\n<message>\n${trimmed}\n</message>`,
 			},
 		],
+		...(providerOptions ? { providerOptions } : {}),
 		...buildFunctionIdHeaders(opts?.functionId),
 		...buildAiSdkTelemetry(opts?.telemetry, { fallbackFunctionId: 'title-generation' }),
 	});
@@ -181,10 +186,12 @@ Here's the conversation:
 ${trimmed}
 </conversation>`;
 
+	const providerOptions = opts?.providerOptions ?? resolveBackgroundCallProviderOptions(model);
 	const result = await loadAi().generateText({
 		model,
 		instructions: opts?.instructions ?? DEFAULT_TITLE_AND_EMOJI_INSTRUCTIONS,
 		messages: [{ role: 'user', content: wrappedMessage }],
+		...(providerOptions ? { providerOptions } : {}),
 		...buildFunctionIdHeaders(opts?.functionId),
 		...buildAiSdkTelemetry(opts?.telemetry, { fallbackFunctionId: 'title-generation' }),
 	});
@@ -275,10 +282,12 @@ export async function generateThreadTitle(opts: {
 
 		const titleModelId = opts.titleConfig.model ?? opts.agentModel;
 		const titleModel = createModel(titleModelId, opts.modelFetch, opts.telemetry);
+		const providerOptions = resolveBackgroundCallProviderOptions(titleModelId);
 		const generated = await generateTitleAndEmojiFromMessage(titleModel, userText, {
 			instructions: opts.titleConfig.instructions,
 			telemetry: opts.telemetry,
 			executionCounter: opts.executionCounter,
+			...(providerOptions ? { providerOptions } : {}),
 			...(opts.functionId ? { functionId: `${opts.functionId}.title` } : {}),
 		});
 		if (!generated) return;

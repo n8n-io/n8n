@@ -5,6 +5,7 @@ import {
 	applyToolProviderOptionDefaults,
 	fitThinkingBudgetIntoOutputLimit,
 	getProviderQuirks,
+	resolveBackgroundCallProviderOptions,
 	resolveDefaultMaxOutputTokens,
 } from '../model/provider-quirks';
 
@@ -343,5 +344,60 @@ describe('fitThinkingBudgetIntoOutputLimit', () => {
 			maxOutputTokens: 5_000,
 			providerOptions,
 		});
+	});
+});
+
+describe('resolveBackgroundCallProviderOptions', () => {
+	it.each([
+		'anthropic/claude-haiku-5-5',
+		'anthropic/claude-sonnet-5-5',
+		'anthropic/claude-opus-5-5',
+		'anthropic/claude-sonnet-4-6',
+		'anthropic/claude-opus-4-8',
+		'google-vertex-anthropic/claude-haiku-5-5',
+		'google-vertex/claude-haiku-5-5',
+		'google-vertex/claude-sonnet-5-5',
+	] as const)('sets low effort for %s without forcing thinking mode', (modelId) => {
+		expect(resolveBackgroundCallProviderOptions(modelId)).toEqual({
+			anthropic: { effort: 'low' },
+		});
+	});
+
+	it('resolves a pre-built LanguageModel for Anthropic and Vertex Anthropic', () => {
+		expect(
+			resolveBackgroundCallProviderOptions({
+				provider: 'anthropic.messages',
+				modelId: 'claude-haiku-5-5',
+			} as never),
+		).toEqual({ anthropic: { effort: 'low' } });
+		expect(
+			resolveBackgroundCallProviderOptions({
+				provider: 'googleVertex.anthropic.messages',
+				modelId: 'claude-haiku-5-5',
+			} as never),
+		).toEqual({ anthropic: { effort: 'low' } });
+	});
+
+	it('resolves an object ModelConfig with an explicit Vertex Anthropic sdk', () => {
+		expect(
+			resolveBackgroundCallProviderOptions({
+				id: 'google-vertex/claude-haiku-5-5',
+				sdk: '@ai-sdk/google-vertex/anthropic',
+			}),
+		).toEqual({ anthropic: { effort: 'low' } });
+	});
+
+	it.each([
+		'anthropic/claude-haiku-4-5-20251001',
+		'anthropic/claude-sonnet-4-5',
+		'anthropic/claude-opus-4-20250514',
+		'google-vertex/claude-sonnet-4@20250514',
+		'google-vertex/claude-opus-4@20250514',
+		'google-vertex/gemini-2.5-flash',
+		'openai/gpt-4o-mini',
+		'google/gemini-2.5-flash',
+		'openrouter/anthropic/claude-haiku-5-5',
+	] as const)('returns undefined for %s', (modelId) => {
+		expect(resolveBackgroundCallProviderOptions(modelId)).toBeUndefined();
 	});
 });
