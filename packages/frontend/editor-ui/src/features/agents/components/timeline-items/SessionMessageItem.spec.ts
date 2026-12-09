@@ -105,10 +105,11 @@ describe('SessionMessageItem', () => {
 			kind: 'agent',
 			executionId: 'e1',
 			timestamp: 0,
-			content: 'See refund-policy.md and [Policy](handbook/policy.txt)',
+			content:
+				'See refund-policy.md, [Policy](handbook/policy.txt) and [Flow](n8n-resource://workflow/w1)',
 		});
 		expect(wrapper.find('a').exists()).toBe(false);
-		expect(wrapper.text()).toContain('See refund-policy.md and Policy');
+		expect(wrapper.text()).toContain('See refund-policy.md, Policy and Flow');
 	});
 
 	it('does not render attachments without download scope', () => {

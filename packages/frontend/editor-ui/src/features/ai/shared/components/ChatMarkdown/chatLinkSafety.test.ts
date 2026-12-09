@@ -1,12 +1,12 @@
 import MarkdownIt from 'markdown-it';
 import { describe, expect, it } from 'vitest';
-import { chatLinkSafetyPlugin } from './chatLinkSafety';
+import { createChatLinkSafetyPlugin } from './chatLinkSafety';
 
-function render(content: string) {
-	return new MarkdownIt({ linkify: true }).use(chatLinkSafetyPlugin).render(content);
+function render(content: string, options?: Parameters<typeof createChatLinkSafetyPlugin>[0]) {
+	return new MarkdownIt({ linkify: true }).use(createChatLinkSafetyPlugin(options)).render(content);
 }
 
-describe('chatLinkSafetyPlugin', () => {
+describe('createChatLinkSafetyPlugin', () => {
 	it.each(['See refund-policy.md for details', 'Open example.com now', 'Open www.example.com'])(
 		'does not link an address without a scheme: %s',
 		(content) => {
@@ -41,10 +41,19 @@ describe('chatLinkSafetyPlugin', () => {
 		['[Call](tel:123)', 'href="tel:123"'],
 		['[Flow](/workflow/abc)', 'href="/workflow/abc"'],
 		['[Build](#agent-build)', 'href="#agent-build"'],
-		['[Flow](n8n-resource://workflow/abc)', 'href="n8n-resource://workflow/abc"'],
 	])('keeps the link %s', (content, expected) => {
 		const html = render(content);
 		expect(html).toContain(expected);
 		expect(html).toMatch(/>[A-Za-z]+<\/a>/);
+	});
+
+	it('renders a resource link as its text by default', () => {
+		expect(render('[Flow](n8n-resource://workflow/abc)')).toBe('<p>Flow</p>\n');
+	});
+
+	it('keeps a resource link when the renderer resolves resource links', () => {
+		expect(render('[Flow](n8n-resource://workflow/abc)', { keepResourceLinks: true })).toBe(
+			'<p><a href="n8n-resource://workflow/abc">Flow</a></p>\n',
+		);
 	});
 });

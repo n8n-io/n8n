@@ -10,7 +10,7 @@ import type { TimelineItem } from '../../session-timeline.types';
 import AgentPersonalisationIcon from '../AgentPersonalisationIcon.vue';
 import AgentChatMessageAttachments from '../AgentChatMessageAttachments.vue';
 import SessionTurnUsage from './SessionTurnUsage.vue';
-import { chatLinkSafetyPlugin } from '@/features/ai/shared/components/ChatMarkdown/chatLinkSafety';
+import { createChatLinkSafetyPlugin } from '@/features/ai/shared/components/ChatMarkdown/chatLinkSafety';
 
 interface MessageItem {
 	item: TimelineItem;
@@ -23,7 +23,7 @@ interface MessageItem {
 }
 
 const COLLAPSED_MAX_HEIGHT = 256;
-const markdownPlugins = [chatLinkSafetyPlugin];
+const markdownPlugins = [createChatLinkSafetyPlugin()];
 
 const props = defineProps<MessageItem>();
 const i18n = useI18n();

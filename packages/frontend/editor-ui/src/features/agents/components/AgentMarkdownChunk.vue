@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import ChatMarkdown from '@/features/ai/shared/components/ChatMarkdown/ChatMarkdown.vue';
-import { chatLinkSafetyPlugin } from '@/features/ai/shared/components/ChatMarkdown/chatLinkSafety';
+import { createChatLinkSafetyPlugin } from '@/features/ai/shared/components/ChatMarkdown/chatLinkSafety';
 import { AGENT_PREVIEW_BUILD_HREF, AGENT_PREVIEW_EDIT_HREF } from '@n8n/api-types';
 import type { PluginSimple } from 'markdown-it';
 import { inject } from 'vue';
@@ -35,6 +35,7 @@ const buildLinks: PluginSimple = (parser) => {
 	});
 };
 
+const linkSafety = createChatLinkSafetyPlugin({ keepResourceLinks: true });
 const standaloneBuilder = inject(AGENT_BUILDER_STANDALONE_KEY, false);
 const router = useRouter();
 const openAgentChatPreview = inject<((agentId: string, projectId: string) => boolean) | undefined>(
@@ -100,7 +101,7 @@ function handleLinkClick(event: MouseEvent) {
 <template>
 	<ChatMarkdown
 		:content="source"
-		:plugins="standaloneBuilder ? [chatLinkSafetyPlugin, buildLinks] : [chatLinkSafetyPlugin]"
+		:plugins="standaloneBuilder ? [linkSafety, buildLinks] : [linkSafety]"
 		:resources="markdownHost?.resources()"
 		:linkable-resources="markdownHost?.linkableResources()"
 		:artifact-links="markdownHost?.artifactLinks"

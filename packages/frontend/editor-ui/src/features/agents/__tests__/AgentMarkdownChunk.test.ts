@@ -217,12 +217,15 @@ describe('AgentMarkdownChunk', () => {
 		'renders knowledge file names as text in standalone %s',
 		async (standalone) => {
 			const wrapper = mount(AgentMarkdownChunk, {
-				props: { source: 'See refund-policy.md and [Policy](handbook/policy.txt)' },
+				props: {
+					source:
+						'See refund-policy.md, [Policy](handbook/policy.txt) and [Flow](n8n-resource://workflow/w1)',
+				},
 				global: { provide: { [AGENT_BUILDER_STANDALONE_KEY as symbol]: standalone } },
 			});
 			await flushPromises();
-			expect(wrapper.find('a').exists()).toBe(false);
-			expect(wrapper.text()).toBe('See refund-policy.md and Policy');
+			expect(wrapper.findAll('a').map((link) => link.attributes('href'))).toEqual(['/workflow/w1']);
+			expect(wrapper.text()).toBe('See refund-policy.md, Policy and Flow');
 		},
 	);
 });
