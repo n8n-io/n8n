@@ -130,7 +130,7 @@ The two kinds of files have different rules, because the editor needs them at di
 | URL | `/locales/<code>.<hash>.json` | `/types/nodes.<code>.json`, `/types/credentials.<code>.json` |
 | Authentication | None | A signed-in user, as for the English type files |
 | Cache header | `immutable`, one year | `no-cache, must-revalidate` |
-| Served by | `express.static` on the `locales` folder | One exact route for each file |
+| Served by | `express.static` on the `locales` folder | One route for each kind of file, with the code as a parameter |
 
 For `ui.json`, the steps are:
 
@@ -152,7 +152,9 @@ the settings, which it loads on each page load and which the browser does not ke
 
 The node and credential copies stay behind authentication, because the English type files are
 behind it. Their file names have no hash, so the browser checks them again on each load. The
-server accepts only the codes of the available languages.
+server accepts only the codes of the available languages. One route covers all languages, because
+the exemption from the browser-id check matches a route path, and a fixed path needs no list of
+the languages.
 
 **Translations in a node package.** A node package can ship one file for each language at the
 fixed path `dist/translations/<locale>.json`. The file holds one entry for each node and each

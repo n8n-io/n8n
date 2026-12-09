@@ -31,7 +31,8 @@ import { Push } from '@/push';
 import * as ResponseHelper from '@/response-helper';
 import { resolveContentSecurityPolicies } from '@/security/content-security-policy';
 import type { FrontendService } from '@/services/frontend.service';
-import { LOCALE_CATALOGS_PATH } from '@/services/locales/locales.service';
+import { LOCALE_CATALOGS_PATH, LocalesService } from '@/services/locales/locales.service';
+import { TRANSLATED_TYPE_FILE_NAMES } from '@/services/locales/translated-type-files.service';
 import { Telemetry } from '@/telemetry';
 import * as requestPath from '@/utils/request-path';
 import { setImmutableAssetHeaders } from '@/utils/static-asset-cache';
@@ -609,6 +610,29 @@ export class Server extends AbstractServer {
 				res.setHeader('Cache-Control', 'no-cache, must-revalidate');
 				res.sendFile(typeFile.substring(1), { root: staticCacheDir });
 			});
+		});
+
+		// One route covers all languages, so that the browser-id exemption of AuthService, which
+		// matches a route path, needs no list of the languages.
+		const localesService = Container.get(LocalesService);
+		TRANSLATED_TYPE_FILE_NAMES.forEach((name) => {
+			this.app.get(
+				`/types/${name}.:locale.json`,
+				authMiddleware,
+				async (req: express.Request, res: express.Response) => {
+					const locale = localesService
+						.getAvailableLocales()
+						.find(({ code }) => code !== 'en' && code === req.params.locale);
+					if (!locale) {
+						res.status(404).end();
+						return;
+					}
+
+					res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+					// The file name has the code of the instance, and not the text of the request.
+					res.sendFile(`types/${name}.${locale.code}.json`, { root: staticCacheDir });
+				},
+			);
 		});
 
 		// Deny any request that can reach /types/* that isn't caught above, rather than

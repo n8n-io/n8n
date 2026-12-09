@@ -8,6 +8,7 @@ import { mock } from 'vitest-mock-extended';
 
 import { CanvasOnlyLocalesService } from '../canvas-only-locales.service';
 import { LocalesService } from '../locales.service';
+import { NodeTranslationsService } from '../node-translations.service';
 
 describe('CanvasOnlyLocalesService', () => {
 	let rootDir: string;
@@ -28,6 +29,7 @@ describe('CanvasOnlyLocalesService', () => {
 			logger,
 			globalConfig,
 			mock<InstanceSettings>({ staticCacheDir }),
+			new NodeTranslationsService(logger),
 		);
 		return {
 			localesService,

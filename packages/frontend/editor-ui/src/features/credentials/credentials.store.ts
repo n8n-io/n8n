@@ -19,6 +19,7 @@ import type { ProjectSharingData } from '@/features/collaboration/projects/proje
 import { makeRestApiRequest } from '@n8n/rest-api-client';
 import { getAppNameFromCredType } from '@/app/utils/nodeTypesUtils';
 import { splitName } from '@/features/collaboration/projects/projects.utils';
+import { getTypeFilesLocale } from '@/app/utils/typeFilesLocale';
 import { isEmpty } from '@/app/utils/typesUtils';
 import type {
 	ICredentialsDecrypted,
@@ -369,7 +370,7 @@ export const useCredentialsStore = defineStore(STORES.CREDENTIALS, () => {
 
 		const request = ++credentialTypesRequestCount;
 		const load = credentialsApi
-			.getCredentialTypes(rootStore.baseUrl)
+			.getCredentialTypes(rootStore.baseUrl, getTypeFilesLocale())
 			.then((credentialTypes) => {
 				if (request < appliedCredentialTypesRequest) return;
 				appliedCredentialTypesRequest = request;

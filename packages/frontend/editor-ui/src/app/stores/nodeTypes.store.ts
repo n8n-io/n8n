@@ -12,6 +12,7 @@ import { AGENTS_MODULE_NAME } from '@/features/agents/constants';
 import { STORES } from '@n8n/stores';
 import type { NodeTypesByTypeNameAndVersion } from '@/Interface';
 import { addHeaders, addNodeTranslation } from '@n8n/i18n';
+import { getTypeFilesLocale } from '@/app/utils/typeFilesLocale';
 import { omit } from '@/app/utils/typesUtils';
 import type {
 	INode,
@@ -433,7 +434,7 @@ export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
 			return;
 		}
 
-		const nodeTypes = await nodeTypesApi.getNodeTypes(rootStore.baseUrl);
+		const nodeTypes = await nodeTypesApi.getNodeTypes(rootStore.baseUrl, getTypeFilesLocale());
 
 		if (nodeTypes.length) {
 			setNodeTypes(nodeTypes);
