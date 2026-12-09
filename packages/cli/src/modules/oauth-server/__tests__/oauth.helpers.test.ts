@@ -278,6 +278,13 @@ describe('OAuthHelpers', () => {
 			});
 		});
 
+		it('should decode a plus sign as a space, and an encoded plus sign as a plus sign', () => {
+			expect(OAuthHelpers.basicAuthCredentials(basicHeader('client+123:se+cr%2Bet'))).toEqual({
+				clientId: 'client 123',
+				clientSecret: 'se cr+et',
+			});
+		});
+
 		it('should return values that are not form-encoded as sent', () => {
 			expect(OAuthHelpers.basicAuthCredentials(basicHeader('client-123:sec%ret'))).toEqual({
 				clientId: 'client-123',

@@ -222,7 +222,9 @@ const clientCredentialsGrant: RequestHandler = async (req, res, next) => {
 		return;
 	}
 
+	// RFC 6749 section 5.1 requires both headers on a token response.
 	res.setHeader('Cache-Control', 'no-store');
+	res.setHeader('Pragma', 'no-cache');
 
 	const parseResult = ClientCredentialRequestSchema.safeParse(body);
 

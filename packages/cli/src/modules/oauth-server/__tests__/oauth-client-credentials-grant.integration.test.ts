@@ -34,6 +34,7 @@ const testServer = setupTestServer({
 });
 
 const FLAG = 'N8N_ENV_FEAT_SERVICE_ACCOUNTS';
+const ORIGINAL_FLAG = process.env[FLAG];
 const SECRET = 'first-secret-of-the-deploy-bot';
 const OTHER_SECRET = 'second-secret-of-the-deploy-bot';
 
@@ -149,13 +150,19 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
+	// Each test starts with the flag off, also when the environment of the run has it on.
+	delete process.env[FLAG];
 	account = await createServiceAccountWithProject();
 	client = await createServiceAccountClient(account.id);
 	await createCredential(SECRET);
 });
 
+afterAll(() => {
+	if (ORIGINAL_FLAG === undefined) delete process.env[FLAG];
+	else process.env[FLAG] = ORIGINAL_FLAG;
+});
+
 afterEach(async () => {
-	delete process.env[FLAG];
 	await testDb.truncate([
 		'AccessToken',
 		'RefreshToken',
@@ -208,6 +215,7 @@ describe('with the feature flag on', () => {
 
 				expect(response.statusCode).toBe(200);
 				expect(response.headers['cache-control']).toBe('no-store');
+				expect(response.headers.pragma).toBe('no-cache');
 				expect(response.body).toEqual({
 					access_token: expect.any(String),
 					token_type: 'Bearer',

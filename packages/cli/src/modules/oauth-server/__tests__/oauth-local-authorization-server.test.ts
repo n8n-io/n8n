@@ -57,9 +57,15 @@ describe('OAuthServerLocalAuthorizationServer', () => {
 
 		describe('grant types', () => {
 			const FLAG = 'N8N_ENV_FEAT_SERVICE_ACCOUNTS';
+			const originalValue = process.env[FLAG];
+
+			beforeEach(() => {
+				delete process.env[FLAG];
+			});
 
 			afterEach(() => {
-				delete process.env[FLAG];
+				if (originalValue === undefined) delete process.env[FLAG];
+				else process.env[FLAG] = originalValue;
 			});
 
 			test('advertises the grants of the authorization-code flow when service accounts are off', async () => {
