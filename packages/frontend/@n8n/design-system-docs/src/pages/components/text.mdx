@@ -1,0 +1,106 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: Text
+description: Text with consistent styles and typography.
+source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/components/N8nText
+---
+
+import TextDemo from "../../components/demos/Text/TextDemo.vue";
+import CodeExample from "../../components/docs/CodeExample.astro";
+import RefTable from "../../components/docs/RefTable.astro";
+import CodeLink from "../../components/docs/CodeLink.astro";
+import TextDemoHeadings from "../../components/demos/Text/TextDemoHeadings.vue";
+import TextDemoColor from "../../components/demos/Text/TextDemoColor.vue";
+import TextDemoMessages from "../../components/demos/Text/TextDemoMessages.vue";
+import TextExampleSkillUpload from "../../components/demos/Text/TextExampleSkillUpload.vue";
+import TextExampleParameterError from "../../components/demos/Text/TextExampleParameterError.vue";
+import TextExampleSetupPanel from "../../components/demos/Text/TextExampleSetupPanel.vue";
+
+<CodeExample code="TextDemo">
+  <TextDemo client:only="vue" />
+</CodeExample>
+
+## Import
+
+```ts
+import { N8nText } from "@n8n/design-system";
+```
+
+## Usage
+
+Use Text for body copy, supporting text, short headings, labels, and inline
+messages. Set `tag` to give the correct HTML element. The default is `span`. Use
+`step` to set the size in new code. `size` is the older scale.
+
+### Headings and body copy
+
+Use `tag` to set the heading level and `step` to set the size. The level comes
+from the page structure, not from the size. Use `tag="p"` for paragraphs.
+
+<CodeExample code="TextDemoHeadings">
+  <TextDemoHeadings client:only="vue" />
+</CodeExample>
+
+### Color
+
+Use `text-dark` for primary text, `text-base` for body copy, and `text-light`
+for supporting or meta text. Use `success`, `warning`, and `danger` only with a
+message that tells the status in words.
+
+<CodeExample code="TextDemoColor">
+  <TextDemoColor client:only="vue" />
+</CodeExample>
+
+### Labels and error messages
+
+Use `tag="label"` to label a form field. Give error text `color="danger"` and
+`role="alert"` so that screen readers announce it when it appears.
+
+<CodeExample code="TextDemoMessages">
+  <TextDemoMessages client:only="vue" />
+</CodeExample>
+
+## Examples
+
+### Skill upload error
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/agents/components/AgentSkillUpload.vue">AgentSkillUpload</CodeLink> shows an error below the import buttons when the
+upload fails. The text has `color="danger"` and `role="alert"`. Click a button
+to show the error.
+
+<CodeExample showCode={false}>
+  <TextExampleSkillUpload client:only="vue" />
+</CodeExample>
+
+### Parameter loading error
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/ndv/parameters/components/ParameterInputList.vue">ParameterInputList</CodeLink> shows a warning icon and a message when the
+parameters do not load. The icon and the words show the status, not the color
+alone.
+
+<CodeExample showCode={false}>
+  <TextExampleParameterError client:only="vue" />
+</CodeExample>
+
+### Switch label
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/setupPanel/components/SetupPanel.vue">SetupPanel</CodeLink> footer uses `tag="label"` around a switch. A click on
+the text also changes the switch.
+
+<CodeExample showCode={false}>
+  <TextExampleSetupPanel client:only="vue" />
+</CodeExample>
+
+## Rules
+
+- **Must** set `tag` to a heading element when the text is a heading. Choose
+  the level from the page structure, not the size.
+- **Must** add `role="alert"` to error text that appears after a user action.
+- **Must** use `N8nText` instead of native text tags. Use `<span>` for plain text.
+- **Use** use only 1 or 2 font sizes per UI section
+- **Use** `color="text-light"` for supporting or meta text.
+- **Use** `step` to determine size, leading, and tracking.
+
+## API Reference
+
+<RefTable component="N8nText" />

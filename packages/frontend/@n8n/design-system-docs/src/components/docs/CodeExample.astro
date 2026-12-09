@@ -1,0 +1,56 @@
+---
+import CodeBlock from './CodeBlockWrapper.astro';
+import { getDemoSource } from '../../lib/demo-sources';
+
+interface Props {
+	code?: string;
+	lang?: string;
+	showCode?: boolean;
+}
+
+const { code, lang = 'vue', showCode = true } = Astro.props;
+const resolvedCode = code ? getDemoSource(code) : '';
+---
+
+<div class="code-example">
+<div class="not-prose code-example--demo">
+  <slot />
+</div>
+{showCode && (<div  class="code-example--code">
+  <CodeBlock code={resolvedCode} lang={lang} variant="ghost" defaultCollapsed={true} />
+</div>)}
+</div>
+
+<style lang="scss">
+.code-example {
+  display:flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items:center;
+  border:1px solid var(--border-color);
+  background-clip:padding-box;
+  box-shadow:var(--shadow--xs);
+  border-radius:var(--radius--md);
+  overflow:hidden;
+}
+.code-example--demo {
+  width:100%;
+  min-width:0;
+  padding:var(--spacing--xl);
+  min-height:12rem;
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  background-color:light-dark(var(--background--subtle), var(--background--surface));
+}
+.code-example--code {
+  flex:1;
+  width:100%;
+  border-top:1px solid var(--border-color);
+
+  :global(.code-block) {
+    margin-block-start:0 !important;
+  }
+}
+
+</style>

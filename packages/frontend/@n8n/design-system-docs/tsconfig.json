@@ -1,0 +1,20 @@
+{
+	"extends": "astro/tsconfigs/strict",
+	"include": [".astro/types.d.ts", "src/**/*", "scripts/**/*", "*.ts", "*.mts"],
+	"exclude": ["dist"],
+	"compilerOptions": {
+		"allowJs": true,
+		"checkJs": true,
+		"skipLibCheck": true,
+		"types": [
+			"vite/client",
+			"vitest/globals",
+			"unplugin-icons/types/vue",
+			"../design-system/src/shims-modules.d.ts"
+		],
+		"paths": {
+			"@n8n/design-system": ["../design-system/src/index.ts"],
+			"@n8n/design-system/*": ["../design-system/src/*"]
+		}
+	}
+}

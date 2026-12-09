@@ -1,0 +1,120 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: Hover Card
+description: A preview of content shown when the user hovers.
+source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/components/N8nHoverCard
+---
+
+import HoverCardDemo from "../../components/demos/HoverCard/HoverCardDemo.vue";
+import HoverCardDemoPreview from "../../components/demos/HoverCard/HoverCardDemoPreview.vue";
+import HoverCardDemoInteractive from "../../components/demos/HoverCard/HoverCardDemoInteractive.vue";
+import HoverCardDemoSides from "../../components/demos/HoverCard/HoverCardDemoSides.vue";
+import HoverCardExampleDocumentation from "../../components/demos/HoverCard/HoverCardExampleDocumentation.vue";
+import HoverCardExampleMemory from "../../components/demos/HoverCard/HoverCardExampleMemory.vue";
+import HoverCardExampleTokenUsage from "../../components/demos/HoverCard/HoverCardExampleTokenUsage.vue";
+import CodeExample from "../../components/docs/CodeExample.astro";
+import CodeLink from "../../components/docs/CodeLink.astro";
+import MarkdownOnly from "../../components/docs/MarkdownOnly.astro";
+import RefTable from "../../components/docs/RefTable.astro";
+
+<CodeExample code="HoverCardDemo">
+  <HoverCardDemo client:only="vue" />
+</CodeExample>
+
+## Import
+
+```ts
+import { N8nHoverCard } from "@n8n/design-system";
+```
+
+## Usage
+
+Use HoverCard to show a preview of content behind a link or a compact value,
+such as a workflow, a user, or a usage total. The card opens when the user
+hovers over or focuses the trigger. Use a <CodeLink href="/components/tooltip">Tooltip</CodeLink> for a short text label, and a
+<CodeLink href="/components/popover">Popover</CodeLink> for content the user must interact with.
+
+### Showing a preview
+
+Show the important attributes and metadata of an object, so the user does not
+need to open it. Keep the content read-only and short. Put the title and
+summary first, then the attributes, then the metadata.
+
+<CodeExample code="HoverCardDemoPreview">
+  <HoverCardDemoPreview client:only="vue" />
+</CodeExample>
+
+### Interactive content
+
+Use a hover card instead of a <CodeLink href="/components/tooltip">Tooltip</CodeLink> when the content has links or other
+clickable elements. The card stays open while the pointer moves from the trigger
+to the card, so the user can click the content.
+
+<CodeExample code="HoverCardDemoInteractive">
+  <HoverCardDemoInteractive client:only="vue" />
+</CodeExample>
+
+### Sides
+
+Use `side` to set where the card opens relative to the trigger. Use `align`
+to move the card along that side. The card moves to the opposite side when
+there is not sufficient space.
+
+<CodeExample code="HoverCardDemoSides">
+  <HoverCardDemoSides client:only="vue" />
+</CodeExample>
+
+## Examples
+
+### Documentation link
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/agents/components/AgentBuilderHeader.vue">AgentBuilderHeader</CodeLink> uses a help icon button as the trigger. The card shows a
+title and a short description of the linked documentation. The button and the
+card both open the same link.
+
+<CodeExample showCode={false}>
+  <HoverCardExampleDocumentation client:only="vue" />
+</CodeExample>
+
+### Memory used
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/agents/components/AgentChatMemoryUsed.vue">AgentChatMemoryUsed</CodeLink> shows the number of memories an agent used for a reply.
+The card lists the memories. It uses `max-height` and `enable-scrolling`
+because the list can be long.
+
+<CodeExample showCode={false}>
+  <HoverCardExampleMemory client:only="vue" />
+</CodeExample>
+
+### Token usage
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/agents/components/timeline-items/SessionTurnUsage.vue">SessionTurnUsage</CodeLink> shows a compact token count. The card shows the
+full breakdown. It uses `v-model:open` so that a click also opens the card on
+touch devices.
+
+<CodeExample showCode={false}>
+  <HoverCardExampleTokenUsage client:only="vue" />
+</CodeExample>
+
+## Rules
+
+- Use a hover card only for supplementary content. Do not put information that
+  the user must have only in a hover card.
+- Use a focusable element, such as a link or button, as the trigger.
+- Limit interactive content to links. Use a <CodeLink href="/components/popover">Popover</CodeLink> for forms and controls.
+
+## API reference
+
+<RefTable component="N8nHoverCard" />
+
+<MarkdownOnly>
+
+## Guidance for agents
+
+`AgentChatMemoryUsed.vue` in `n8n-io/n8n` at
+`packages/frontend/editor-ui/src/features/agents/components/` shows a hover
+card with `max-height` and `enable-scrolling` for a long list.
+`timeline-items/SessionTurnUsage.vue` shows `v-model:open` with a click toggle,
+so the card also opens on touch devices.
+
+</MarkdownOnly>

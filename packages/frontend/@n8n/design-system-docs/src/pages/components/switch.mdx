@@ -1,0 +1,101 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: Switch
+description: A control to turn a setting on or off.
+related: [forms]
+source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/components/N8nSwitch
+---
+
+import SwitchDemo from "../../components/demos/Switch/SwitchDemo.vue";
+import CodeExample from "../../components/docs/CodeExample.astro";
+import RefTable from "../../components/docs/RefTable.astro";
+import CodeLink from "../../components/docs/CodeLink.astro";
+import SwitchDemoOnOff from "../../components/demos/Switch/SwitchDemoOnOff.vue";
+import SwitchDemoImmediateEffect from "../../components/demos/Switch/SwitchDemoImmediateEffect.vue";
+import SwitchDemoDisabled from "../../components/demos/Switch/SwitchDemoDisabled.vue";
+import SwitchExampleSecuritySettings from "../../components/demos/Switch/SwitchExampleSecuritySettings.vue";
+import SwitchExampleNodeParameters from "../../components/demos/Switch/SwitchExampleNodeParameters.vue";
+
+<CodeExample code="SwitchDemo">
+  <SwitchDemo client:only="vue" />
+</CodeExample>
+
+## Import
+
+```ts
+import { N8nSwitch2 } from "@n8n/design-system";
+```
+
+## Usage
+
+Switches are one of the 3 main controls, along with <CodeLink href="/components/radio-group">Radio Group</CodeLink> and <CodeLink href="/components/checkbox">Checkbox</CodeLink>, to help users make choices.
+Use a switch for one setting that changes immediately, such as a feature that
+the user turns on.
+
+Alternatively, if the user can select more than one option from a list, use a <CodeLink href="/components/checkbox">Checkbox</CodeLink> instead.
+If the user can select only one option from a list, use a <CodeLink href="/components/radio-group">Radio Group</CodeLink> instead.
+
+### Immediate efect
+
+Any change to a switch applies immediately. Show the result of the change near the switch when possible.
+Give each switch a visible `label`, or an `aria-label` when the text is outside the component
+
+<CodeExample code="SwitchDemoImmediateEffect">
+  <SwitchDemoImmediateEffect client:only="vue" />
+</CodeExample>
+
+### On/off toggle
+
+A switch controls a binary option, not two opposing options. A binary option
+is one selection that is on or off. The label names that selection, for
+example "Retry on fail". Do not use a switch to select between two different
+values, such as "Light" and "Dark". Use a radio group or a segmented control
+for that.
+
+<CodeExample code="SwitchDemoOnOff">
+  <SwitchDemoOnOff client:only="vue" />
+</CodeExample>
+
+### Disabled with reason
+
+When the user cannot change a setting, put the reason next to the disabled
+switch. Use `aria-describedby` to link the switch to the text.
+
+<CodeExample code="SwitchDemoDisabled">
+  <SwitchDemoDisabled client:only="vue" />
+</CodeExample>
+
+## Examples
+
+### Security settings
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/settings/security/SecuritySettings.vue">SecuritySettings</CodeLink> page uses large switches as row actions. When the
+license does not include a feature, the switch is disabled and a tooltip tells
+the user to upgrade.
+
+<CodeExample showCode={false}>
+  <SwitchExampleSecuritySettings client:only="vue" />
+</CodeExample>
+
+### Boolean node parameters
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/ndv/parameters/components/ParameterInput.vue">ParameterInput</CodeLink> shows each boolean node parameter as a small switch.
+A change updates the node parameter immediately.
+
+<CodeExample showCode={false}>
+  <SwitchExampleNodeParameters client:only="vue" />
+</CodeExample>
+
+## Rules
+
+- **Must** give each switch an accessible name. Use `label`, or `aria-label`
+  when the text is outside the component.
+- **Must** keep the same label text when the state changes.
+- **Use** a switch only when the change applies immediately. Use a checkbox for
+  choices that the user submits with a form.
+- **Use** `size="large"` on settings pages and `size="small"` in parameter panels.
+- **Use** visible text to explain why a switch is disabled.
+
+## API reference
+
+<RefTable component="N8nSwitch2" />

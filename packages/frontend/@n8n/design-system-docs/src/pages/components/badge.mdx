@@ -1,0 +1,130 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: Badge
+description: A compact label for status or metadata.
+source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/components/N8nBadge
+---
+
+import BadgeDemo from "../../components/demos/Badge/BadgeDemo.vue";
+import BadgeDemoLabel from "../../components/demos/Badge/BadgeDemoLabel.vue";
+import BadgeDemoNew from "../../components/demos/Badge/BadgeDemoNew.vue";
+import BadgeDemoStatus from "../../components/demos/Badge/BadgeDemoStatus.vue";
+import BadgeExampleCredentialCard from "../../components/demos/Badge/BadgeExampleCredentialCard.vue";
+import BadgeExampleMenu from "../../components/demos/Badge/BadgeExampleMenu.vue";
+import BadgeExamplePublication from "../../components/demos/Badge/BadgeExamplePublication.vue";
+import CodeExample from "../../components/docs/CodeExample.astro";
+import CodeLink from "../../components/docs/CodeLink.astro";
+import MarkdownOnly from "../../components/docs/MarkdownOnly.astro";
+import RefTable from "../../components/docs/RefTable.astro";
+
+<CodeExample code="BadgeDemo">
+  <BadgeDemo client:only="vue" />
+</CodeExample>
+
+## Import
+
+```ts
+import { N8nBadge, N8nNewBadge, N8nPreviewBadge } from "@n8n/design-system";
+```
+
+## Usage
+
+A badge can give metadata about the object, draw attention to something new, or show
+a status. Keep the label to one or two words.
+
+### Label objects
+
+Use Badge to put a short, non-interactive label next to an object.
+Consider adding a `leading-icon` to make the type of metadata easy to identify.
+
+<CodeExample code="BadgeDemoLabel">
+  <BadgeDemoLabel client:only="vue" />
+</CodeExample>
+
+### Draw attention
+
+Use `N8nNewBadge` to draw attention to a new feature or item. Use
+`N8nPreviewBadge` for a feature that is in preview. Do not make your own
+"New" or "Preview" badge with `N8nBadge`. Show these badges for a limited time.
+
+<CodeExample code="BadgeDemoNew">
+  <BadgeDemoNew client:only="vue" />
+</CodeExample>
+
+### Display status
+
+Use `success`, `info`, `warning`, and `danger` to show the state of
+an object. Always include a text label, because color alone does not give the
+state to all users. For a live state, such as "Published", put an
+`N8nStatusDot` in the `leading` slot.
+
+<CodeExample code="BadgeDemoStatus">
+  <BadgeDemoStatus client:only="vue" />
+</CodeExample>
+
+## Examples
+
+### Credential card
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/credentials/components/CredentialCard.vue">CredentialCard</CodeLink> puts badges after the credential name. An
+`outline` badge labels a read-only credential. A `warning` badge shows that
+the credential needs setup.
+
+<CodeExample showCode={false}>
+  <BadgeExampleCredentialCard client:only="vue" />
+</CodeExample>
+
+### Menu items
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/%40n8n/design-system/src/components/N8nMenuItem/MenuItem.vue">MenuItem</CodeLink> shows `N8nPreviewBadge` when an item has
+`preview: true`, and `N8nNewBadge` when an item has `new: true`. The
+settings sidebar uses this to mark features in preview, such as Agents and
+Context. The badge is hidden when the menu is compact.
+
+<CodeExample showCode={false}>
+  <BadgeExampleMenu client:only="vue" />
+</CodeExample>
+
+### Publication indicator
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/app/components/PublicationIndicator.vue">PublicationIndicator</CodeLink> shows a "Published" badge on workflow list
+cards. An `N8nStatusDot` in the `leading` slot shows the live state. Only
+published workflows show the badge.
+
+<CodeExample showCode={false}>
+  <BadgeExamplePublication client:only="vue" />
+</CodeExample>
+
+## Rules
+
+- **Must** include a text label. Do not use color or an icon as the only
+  source of meaning.
+- **Use** `outline` or `filled` for metadata, and status variants only for
+  a state.
+- **Use** `clickable` only when the badge does an action. Do not use a badge
+  for navigation. Use a link.
+- **Use** `N8nNewBadge` and `N8nPreviewBadge` for new and preview
+  features.
+- **Consider** `xxsmall` when the badge is next to small text or in a dense
+  list.
+
+## API reference
+
+<RefTable component="N8nBadge" />
+
+<RefTable component="N8nNewBadge" />
+
+<RefTable component="N8nPreviewBadge" />
+
+<MarkdownOnly>
+
+## Guidance for agents
+
+- `n8n-io/n8n`: `packages/frontend/editor-ui/src/features/credentials/components/CredentialCard.vue`
+  shows metadata and status badges after an object name.
+- `n8n-io/n8n`: `packages/frontend/editor-ui/src/app/components/PublicationIndicator.vue`
+  shows a status badge with `N8nStatusDot` in the `leading` slot.
+- `n8n-io/n8n`: `packages/frontend/editor-ui/src/app/components/BottomMenu.vue`
+  shows `N8nNewBadge` and `N8nPreviewBadge` on menu items.
+
+</MarkdownOnly>

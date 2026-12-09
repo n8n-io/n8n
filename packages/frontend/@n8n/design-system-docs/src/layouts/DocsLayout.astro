@@ -1,0 +1,58 @@
+---
+import Layout from './Layout.astro';
+import TableOfContents from '../components/docs/TableOfContents.vue';
+import CopyPage from '../components/docs/CopyPage.vue';
+import '../styles/docs.css';
+
+interface Props {
+	title?: string;
+	frontmatter?: { title: string; description?: string; source?: string; disableToC?: boolean };
+	headings?: Array<{ depth: number; slug: string; text: string }>;
+}
+
+const { title, frontmatter, headings = [] } = Astro.props;
+const pageTitle = title ?? frontmatter?.title ?? 'Overview';
+const pagePath = Astro.url.pathname.replace(/\/$/, '');
+const hasMarkdown = /^\/(components|patterns)\/[^/]+$/.test(pagePath);
+const markdownUrl = `${pagePath}.md`;
+---
+<Layout title={pageTitle} description={frontmatter?.description}>
+  {!frontmatter?.disableToC && headings.length > 0 && (
+    <TableOfContents slot="toc" headings={headings} client:load />
+  )}
+  <div class="docs-shell docs-prose">
+    {hasMarkdown && <h1>{pageTitle}</h1>}
+    {hasMarkdown && frontmatter?.description && <p>{frontmatter.description}</p>}
+    <slot />
+    {hasMarkdown && (
+      <div class="docs-page-actions">
+        <CopyPage markdownUrl={markdownUrl} sourceUrl={pagePath.startsWith("/components/") ? frontmatter?.source : undefined} client:visible />
+      </div>
+    )}
+  </div>
+</Layout>
+
+<style>
+  .docs-page-actions {
+    grid-row: 1;
+    justify-self: end;
+    align-self: end;
+    z-index: 1;
+  }
+
+  .docs-shell:has(> .docs-page-actions) > :global(h1) {
+    grid-row: 1;
+    padding-inline-end: 11rem;
+  }
+
+  @media (width < 48rem) {
+    .docs-page-actions {
+      grid-row: 2;
+      justify-self: start;
+    }
+
+    .docs-shell:has(> .docs-page-actions) > :global(h1) {
+      padding-inline-end: 0;
+    }
+  }
+</style>
