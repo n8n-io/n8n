@@ -321,9 +321,10 @@ test.describe(
 				.toBeLessThanOrEqual(1);
 			const resizedRatio = await builder.getConfigurationWidthRatio();
 			await n8n.page.setViewportSize({ width: 1920, height: 900 });
+			// Tolerate sub-pixel rounding of the panel width after the resize (about 1px in 1000).
 			await expect
 				.poll(async () => await builder.getConfigurationWidthRatio())
-				.toBeCloseTo(resizedRatio, 3);
+				.toBeCloseTo(resizedRatio, 2);
 			await n8n.page.setViewportSize({ width: 1100, height: 900 });
 			await builder.getChatResizeHandle().dblclick();
 			await expect
