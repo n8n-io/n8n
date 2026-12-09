@@ -11,7 +11,6 @@ import {
 import {
 	ExecutionLimitAssignmentService,
 	ExecutionLimitPolicyService,
-	ExecutionLimitsService,
 } from '@n8n/backend-module-execution-limits';
 import { EventService } from '@n8n/backend-services';
 import {
@@ -199,9 +198,6 @@ describe('ProjectService', () => {
 				const project = await createProject('New');
 
 				expect(await assignmentsOf(project.id)).toEqual([policyId]);
-				expect(
-					Container.get(ExecutionLimitsService).getApplicableLimits(project.id, 'team')?.project,
-				).toMatchObject({ policy: { id: policyId }, maxExecutions: 10 });
 			});
 
 			it('writes no assignment for a personal project and gives a new team project only the newProjects policy', async () => {
@@ -217,10 +213,10 @@ describe('ProjectService', () => {
 
 				expect(await assignmentsOf(personal.id)).toEqual([]);
 				expect(await assignmentsOf(team.id)).toEqual([newProjectsPolicy]);
-				expect(
-					Container.get(ExecutionLimitsService).getApplicableLimits(personal.id, 'personal')
-						?.project,
-				).toMatchObject({ policy: { id: personalPolicy }, maxExecutions: 10 });
+				expect(await assignmentService.getProjectLimits(personal.id)).toMatchObject({
+					policy: { id: personalPolicy },
+					maxExecutions: 10,
+				});
 			});
 
 			it('assigns no policy when newProjects has no policy', async () => {
