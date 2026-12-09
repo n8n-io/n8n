@@ -118,6 +118,8 @@ export const prepareAdditionalResponsesParams = (options: ModelOptions) => {
 				type: textOptions.type,
 				name: textOptions.name as string,
 				schema: parseJsonParameter(textOptions.schema, 'Failed to parse schema'),
+				description: textOptions.description,
+				strict: textOptions.strict,
 			};
 		} else {
 			textConfig.format = {
