@@ -227,4 +227,29 @@ describe('AgentTestRunEmptyState', () => {
 		);
 		expect(generateAgentTestScenariosMock).toHaveBeenCalledTimes(2);
 	});
+
+	it('loads again when the version changes and drops the result for the old version', async () => {
+		let resolveOld!: (value: GenerateAgentTestScenariosResponse) => void;
+		generateAgentTestScenariosMock
+			.mockReturnValueOnce(
+				new Promise((res) => {
+					resolveOld = res;
+				}),
+			)
+			.mockResolvedValueOnce(response([{ prompt: 'Version two scenario' }]));
+
+		const { getByTestId, getAllByTestId, rerender } = renderEmptyState();
+		await waitFor(() => expect(generateAgentTestScenariosMock).toHaveBeenCalledTimes(1));
+
+		await rerender({ versionKey: 'v2' });
+		await flushPromises();
+		expect(generateAgentTestScenariosMock).toHaveBeenCalledTimes(2);
+		expect(getByTestId('agent-test-run-scenario-card')).toHaveTextContent('Version two scenario');
+
+		resolveOld(response([{ prompt: 'Version one scenario' }]));
+		await flushPromises();
+		const cards = getAllByTestId('agent-test-run-scenario-card');
+		expect(cards).toHaveLength(1);
+		expect(cards[0]).toHaveTextContent('Version two scenario');
+	});
 });

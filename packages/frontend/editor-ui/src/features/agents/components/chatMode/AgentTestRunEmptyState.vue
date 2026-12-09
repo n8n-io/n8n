@@ -55,8 +55,9 @@ const { state, scenarios, load } = useAgentTestScenarios({
 // Generate as soon as the empty state shows, so the cards are ready by the time the user reads the intro.
 // Load again when the agent becomes ready (or stops being ready) while the empty state shows,
 // for example after the user adds instructions or a credential.
+// Load again on a new version (autosave), so a pending load for the old version cannot fill the cards.
 watch(
-	[canGenerate, () => props.projectId, () => props.agentId],
+	[canGenerate, () => props.projectId, () => props.agentId, () => props.versionKey],
 	() => {
 		void load();
 	},
