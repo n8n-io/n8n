@@ -133,11 +133,18 @@ export class ExecutionLimitAssignmentService {
 	}
 
 	/**
-	 * Returns the limit that applies to a team project, read from the database so it shows
-	 * the last write. Several policies resolve to the stricter one, as at an execution start.
+	 * The limit of a project, read from the database. A personal project takes the
+	 * `personalProjects` scope policy. A team project takes its stricter policy. `null` means
+	 * no limit. An unknown project is not found.
 	 */
 	async getProjectLimits(projectId: string): Promise<ProjectLimits | null> {
-		await this.rejectUnlessTeamProjects([projectId]);
+		const [project] = await this.projectRepository.findTypesByIds([projectId]);
+		if (!project) throw new NotFoundError(`These projects do not exist: ${projectId}`);
+
+		if (project.type === 'personal') {
+			const row = await this.assignmentRepository.findScopePolicy('personalProjects', {});
+			return row ? toProjectLimits(row) : null;
+		}
 
 		const [limits] = await this.findLimitsOfProjects([projectId]);
 		return limits;
@@ -276,7 +283,7 @@ export class ExecutionLimitAssignmentService {
 		const notTeamIds = projects.filter(({ type }) => type !== 'team').map(({ id }) => id);
 		if (notTeamIds.length > 0) {
 			throw new BadRequestError(
-				`Only a team project can have an execution limit policy: ${notTeamIds.join(', ')}`,
+				`Only a team project can have its own execution limit policy: ${notTeamIds.join(', ')}`,
 			);
 		}
 	}

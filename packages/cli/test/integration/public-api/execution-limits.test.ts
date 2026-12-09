@@ -304,6 +304,22 @@ describe('Public API /api/v1/execution-limits/projects/.../usage', () => {
 		return id;
 	};
 
+	/** Inserts a named policy, assigns it to the personalProjects scope, and returns the policy ID. */
+	const givePersonalScopePolicy = async (policy: {
+		name: string;
+		periodUnit: 'day' | 'week' | 'month';
+		maxExecutions: number | null;
+	}) => {
+		const id = randomUUID();
+		await dataSource()
+			.getRepository('ExecutionLimitPolicy')
+			.insert({ id, ...policy });
+		await dataSource()
+			.getRepository('ExecutionLimitPolicyScopeAssignment')
+			.insert({ policyId: id, scope: 'personalProjects' });
+		return id;
+	};
+
 	const projectIdsOf = (items: Array<{ projectId: string }>) =>
 		items.map(({ projectId }) => projectId);
 
@@ -389,14 +405,62 @@ describe('Public API /api/v1/execution-limits/projects/.../usage', () => {
 			});
 		});
 
-		test('returns 404 for an unknown project and 400 for a personal project', async () => {
+		test('returns 404 for an unknown project', async () => {
 			const unknown = await testServer.publicApiAgentFor(owner).get(projectUsagePath('unknown'));
-			const personal = await testServer
-				.publicApiAgentFor(owner)
-				.get(projectUsagePath((await getPersonalProject(owner)).id));
 
 			expect(unknown.statusCode).toBe(404);
-			expect(personal.statusCode).toBe(400);
+		});
+
+		test('returns 200 with source none for a personal project when the personalProjects scope has no policy', async () => {
+			const personal = await getPersonalProject(owner);
+
+			const response = await testServer.publicApiAgentFor(owner).get(projectUsagePath(personal.id));
+
+			expect(response.statusCode).toBe(200);
+			expect(response.body).toEqual({
+				periodUnit: null,
+				periodStart: null,
+				resetsAt: null,
+				maxExecutions: null,
+				workflowExecutions: null,
+				remaining: null,
+				projectId: personal.id,
+				source: 'none',
+				policyId: null,
+				policyName: null,
+			});
+		});
+
+		test('returns 200 with the usage of a personal project against the personalProjects policy', async () => {
+			const personal = await getPersonalProject(owner);
+			const policyId = await givePersonalScopePolicy({
+				name: 'Personal',
+				periodUnit: 'week',
+				maxExecutions: 50,
+			});
+			await dataSource()
+				.getRepository('ExecutionLimitUsage')
+				.insert({
+					projectId: personal.id,
+					day: new Date().toISOString().slice(0, 10),
+					entityType: 'workflow',
+					startedCount: 12,
+					blockedCount: 0,
+				});
+
+			const response = await testServer.publicApiAgentFor(owner).get(projectUsagePath(personal.id));
+
+			expect(response.statusCode).toBe(200);
+			expect(response.body).toMatchObject({
+				projectId: personal.id,
+				periodUnit: 'week',
+				maxExecutions: 50,
+				workflowExecutions: 12,
+				remaining: 38,
+				source: 'policy',
+				policyId,
+				policyName: 'Personal',
+			});
 		});
 
 		test('allows a key with the read scope and rejects a missing API key or RBAC scope with 403', async () => {
@@ -455,6 +519,17 @@ describe('Public API /api/v1/execution-limits/projects/.../usage', () => {
 				policyId: null,
 				policyName: null,
 			});
+		});
+
+		test('does not list a personal project, even when the personalProjects scope has a policy', async () => {
+			const personal = await getPersonalProject(owner);
+			await givePersonalScopePolicy({ name: 'Personal', periodUnit: 'month', maxExecutions: 10 });
+
+			const response = await testServer.publicApiAgentFor(owner).get(PROJECT_LIST_PATH);
+
+			expect(response.statusCode).toBe(200);
+			expect(projectIdsOf(response.body.data)).not.toContain(personal.id);
+			expect(response.body.data).toEqual([]);
 		});
 
 		test('pages with a cursor and returns a null cursor on the last page', async () => {

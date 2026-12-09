@@ -1325,12 +1325,43 @@ describe('ExecutionLimitsService', () => {
 			);
 		});
 
-		it('getProjectLimits throws BadRequestError for a personal project', async () => {
+		it('getProjectLimits reads null for a personal project when the personalProjects scope has no policy', async () => {
 			const personal = await createPersonalProject();
 
-			await expect(assignmentService.getProjectLimits(personal.id)).rejects.toThrow(
-				BadRequestError,
-			);
+			await expect(assignmentService.getProjectLimits(personal.id)).resolves.toBeNull();
+		});
+
+		it('getProjectLimits reads the personalProjects policy for a personal project', async () => {
+			const personal = await createPersonalProject();
+			const policyId = await insertPolicy({
+				name: 'Personal cap',
+				periodUnit: 'week',
+				maxExecutions: 9,
+			});
+			await assignPolicyToScope(policyId, 'personalProjects');
+
+			await expect(assignmentService.getProjectLimits(personal.id)).resolves.toEqual({
+				periodUnit: 'week',
+				maxExecutions: 9,
+				policy: { id: policyId, name: 'Personal cap' },
+			});
+		});
+
+		it('getProjectLimits ignores a direct assignment of a personal project', async () => {
+			const personal = await createPersonalProject();
+			const direct = await insertPolicy({ name: 'Direct', maxExecutions: 3 });
+			await assignPolicyToProject(direct, personal.id);
+
+			await expect(assignmentService.getProjectLimits(personal.id)).resolves.toBeNull();
+
+			const scoped = await insertPolicy({ name: 'Scoped', maxExecutions: 40 });
+			await assignPolicyToScope(scoped, 'personalProjects');
+
+			await expect(assignmentService.getProjectLimits(personal.id)).resolves.toEqual({
+				periodUnit: 'month',
+				maxExecutions: 40,
+				policy: { id: scoped, name: 'Scoped' },
+			});
 		});
 
 		it('removeProjectLimits throws NotFoundError for an unknown project', async () => {
@@ -1838,14 +1869,57 @@ describe('ExecutionLimitsService', () => {
 				expect(limits).toMatchObject({ periodUnit: 'day', maxExecutions: 5 });
 			});
 
-			it('rejects an unknown project with NotFoundError and a personal project with BadRequestError', async () => {
-				const projects = Container.get(ProjectRepository);
-				const personal = await projects.save(
-					projects.create({ name: 'Personal', type: 'personal' }),
-				);
+			it('returns null usage and null limits for a personal project when the personalProjects scope has no policy', async () => {
+				const personal = await createPersonalProject();
+				await countToday(personal.id, 4);
 
+				expect(await service.getProjectUsage(personal.id)).toEqual({
+					projectId: personal.id,
+					usage: null,
+					limits: null,
+				});
+			});
+
+			it('returns the usage of a personal project against the personalProjects policy', async () => {
+				const personal = await createPersonalProject();
+				const policyId = await insertPolicy({
+					name: 'Personal cap',
+					periodUnit: 'week',
+					maxExecutions: 50,
+				});
+				await assignPolicyToScope(policyId, 'personalProjects');
+				await countToday(personal.id, 12, 2);
+
+				expect(await service.getProjectUsage(personal.id)).toEqual({
+					projectId: personal.id,
+					usage: {
+						scope: { type: 'project', projectId: personal.id },
+						period: periodRange('week', NOW),
+						executions: 10,
+						lastCountedAt: expect.any(Date),
+					},
+					limits: {
+						periodUnit: 'week',
+						maxExecutions: 50,
+						policy: { id: policyId, name: 'Personal cap' },
+					},
+				});
+			});
+
+			it('returns the usage of a personal project when the personalProjects policy has no maximum', async () => {
+				const personal = await createPersonalProject();
+				const policyId = await insertPolicy({ name: 'Personal', maxExecutions: null });
+				await assignPolicyToScope(policyId, 'personalProjects');
+				await countToday(personal.id, 7);
+
+				expect(await service.getProjectUsage(personal.id)).toMatchObject({
+					usage: { executions: 7 },
+					limits: { maxExecutions: null, policy: { id: policyId, name: 'Personal' } },
+				});
+			});
+
+			it('rejects an unknown project with NotFoundError', async () => {
 				await expect(service.getProjectUsage('unknown-project')).rejects.toThrow(NotFoundError);
-				await expect(service.getProjectUsage(personal.id)).rejects.toThrow(BadRequestError);
 			});
 		});
 
@@ -1910,6 +1984,19 @@ describe('ExecutionLimitsService', () => {
 				expect(await service.listProjectUsage({ offset: 0, limit: 10 })).toEqual({
 					items: [],
 					count: 0,
+				});
+			});
+
+			it('leaves out personal projects, even when the personalProjects scope has a policy', async () => {
+				const personal = await createPersonalProject();
+				await assignPolicyToScope(await insertPolicy(), 'personalProjects');
+
+				expect(await service.listProjectUsage({ offset: 0, limit: 10 })).toEqual({
+					items: [],
+					count: 0,
+				});
+				expect(await service.getProjectUsage(personal.id)).toMatchObject({
+					limits: { policy: { name: expect.any(String) } },
 				});
 			});
 		});

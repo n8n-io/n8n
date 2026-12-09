@@ -157,11 +157,10 @@ export class ExecutionLimitsPublicController {
 	@GlobalScope('executionLimit:read')
 	@ApiSummary('Preview: Retrieve the execution usage of a project')
 	@ApiDescription(
-		`${PREVIEW}Returns the execution usage of one team project for the current period of its policy: the period unit, the start date of the period, the time of the next reset, the execution limit, the workflow executions counted, the executions that remain, and the policy that sets the limit.\n\n${PROJECT_USAGE_RULES}\n- When the project has no policy, it has no period to count over. Returns 200 with \`source: none\`, and every field except \`source\` and \`projectId\` is \`null\`.\n- Returns 404 when no project has this ID, and 400 for a personal project, because a personal project cannot have a policy yet.`,
+		`${PREVIEW}Returns the execution usage of one project for the current period of its policy: the period unit, the start date, the next reset, the limit, the executions counted, the executions that remain, and the policy. A personal project uses the policy of the \`personalProjects\` scope.\n\n${PROJECT_USAGE_RULES}\n- With no policy, returns 200 with \`source: none\`, and every field except \`source\` and \`projectId\` is \`null\`.\n- Returns 404 for an unknown project.`,
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, ProjectExecutionUsageDto)
-	@ApiErrorResponse(400)
 	@ApiErrorResponse(404)
 	@ApiErrorResponse(503)
 	async getProjectExecutionUsage(
@@ -206,11 +205,10 @@ export class ExecutionLimitsPublicController {
 	@GlobalScope('executionLimit:read')
 	@ApiSummary('Preview: Retrieve the execution limit of a project')
 	@ApiDescription(
-		`${PREVIEW}Returns the execution limit that applies to a team project. \`source\` is \`policy\` for a named policy, with its ID and name, \`project\` for the limits of this project only, and \`none\` when the project has no limit. A personal project is rejected with 400.`,
+		`${PREVIEW}Returns the limit that applies to a project. A team project has \`source\` \`policy\` (a named policy, with its ID and name), \`project\` (its own limits), or \`none\`. A personal project uses the \`personalProjects\` scope policy: \`policy\` when that scope has one, otherwise \`none\`. Returns 404 for an unknown project.`,
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, ProjectExecutionLimitDto)
-	@ApiErrorResponse(400)
 	@ApiErrorResponse(404)
 	@ApiErrorResponse(503)
 	async getProjectExecutionLimit(

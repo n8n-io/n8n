@@ -39,13 +39,15 @@ of its policy.
 
 - A team project with no policy has no period to count over, so its usage and its limits are
   `null`.
-- An unknown project is not found. A personal project is rejected with 400, because it has no
-  assignment of its own (it uses the `personalProjects` scope instead). The same check guards
-  the policy writes.
+- A personal project uses the policy of the `personalProjects` scope, even when it has an
+  assignment of its own. When that scope has no policy, its usage and its limits are `null`.
+- An unknown project is not found.
 - `source` names where the limit comes from: `policy` (a named policy), `project` (the own
   limits of the project) or `none`. Only `policy` returns the policy ID and name.
-- The list pages over the projects that have a policy, sorted by project ID, and sums the
-  usage of that page only, with one query for each period unit.
+- `listProjectUsage` pages over the team projects that have a per-project assignment, sorted
+  by project ID. It sums the usage of that page only, with one query for each period unit.
+  Personal projects are not in the list.
+- Per-project writes reject a personal project with 400.
 
 A period is a sum of UTC days. A week starts on Monday. Main and webhook processes hold
 the usage in memory, and a timer reloads it every 5 seconds. The count can be up to
