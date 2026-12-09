@@ -143,7 +143,9 @@ describe('workflow start selection', () => {
 	it('keeps the subworkflow error about the Execute Workflow Trigger', () => {
 		expect(() => findSubworkflowStart([])).toThrow(
 			expect.objectContaining({
-				description: expect.not.stringContaining('Manual Trigger'),
+				message: 'Missing node to start execution',
+				description:
+					"Please make sure the workflow you're calling contains an Execute Workflow Trigger node",
 			}),
 		);
 	});
