@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import { computed, useCssModule } from 'vue';
 import type { SkillVersionSummary } from '@n8n/api-types';
-import { N8nActionDropdown, N8nIconButton, N8nSwitch, N8nText } from '@n8n/design-system';
+import {
+	N8nActionDropdown,
+	N8nIconButton,
+	N8nSwitch,
+	N8nText,
+	N8nTooltip,
+} from '@n8n/design-system';
 import type { ActionDropdownItem } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 
@@ -37,6 +43,27 @@ const emit = defineEmits<{
 
 const i18n = useI18n();
 const $style = useCssModule();
+
+const versionsWithNotes = computed(() =>
+	props.versions.map((version) => {
+		const note = version.versionNote?.system;
+		let explanation: { label: string; tooltip: string } | undefined;
+		if (note?.type === 'imported') {
+			explanation = {
+				label: i18n.baseText('agents.builder.skills.versions.imported'),
+				tooltip: i18n.baseText('agents.builder.skills.versions.importedTooltip'),
+			};
+		} else if (note?.type === 'import-kept-current') {
+			explanation = {
+				label: i18n.baseText('agents.builder.skills.versions.copiedDuringImport', {
+					interpolate: { version: note.previousVersion },
+				}),
+				tooltip: i18n.baseText('agents.builder.skills.versions.copiedDuringImportTooltip'),
+			};
+		}
+		return { version, explanation };
+	}),
+);
 
 function savedBy(version: SkillVersionSummary): string {
 	const { date, time } = convertToDisplayDate(version.createdAt);
@@ -117,7 +144,7 @@ function dotClass(version: number, index: number) {
 		</div>
 		<ol :class="$style.list">
 			<li
-				v-for="(version, index) in props.versions"
+				v-for="({ version, explanation }, index) in versionsWithNotes"
 				:key="version.id"
 				:class="[$style.row, isShown(version) && $style.shown]"
 				:data-testid="`skill-version-row-${version.version}`"
@@ -146,6 +173,12 @@ function dotClass(version: number, index: number) {
 						</N8nText>
 					</span>
 					<N8nText size="small" color="text-light">{{ savedBy(version) }}</N8nText>
+					<N8nTooltip v-if="explanation" as-child>
+						<template #content>{{ explanation.tooltip }}</template>
+						<N8nText size="small" color="text-light" :class="$style.importNote" tabindex="0">
+							{{ explanation.label }}
+						</N8nText>
+					</N8nTooltip>
 				</div>
 				<span :class="$style.actions" @click.stop>
 					<!-- The shown version cannot compare with itself. The button keeps its place, so the
@@ -194,6 +227,8 @@ function dotClass(version: number, index: number) {
 </template>
 
 <style module lang="scss">
+@use '@n8n/design-system/css/mixins/focus';
+
 .panel {
 	display: flex;
 	flex-direction: column;
@@ -293,6 +328,14 @@ function dotClass(version: number, index: number) {
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--5xs);
+}
+
+.importNote {
+	@include focus.focus-visible-ring;
+	align-self: flex-start;
+	cursor: help;
+	text-decoration: underline dotted;
+	text-underline-offset: var(--spacing--5xs);
 }
 
 .placeholder {

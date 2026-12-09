@@ -598,9 +598,11 @@ export class SkillRepository {
 	async findVersionList(
 		skillId: string,
 		ctx: OperationContext = {},
-	): Promise<Array<Pick<SkillVersion, 'id' | 'version' | 'createdById' | 'createdAt'>>> {
+	): Promise<
+		Array<Pick<SkillVersion, 'id' | 'version' | 'createdById' | 'createdAt' | 'versionNote'>>
+	> {
 		return await this.table.managerFor(ctx).find(SkillVersion, {
-			select: ['id', 'version', 'createdById', 'createdAt'],
+			select: ['id', 'version', 'createdById', 'createdAt', 'versionNote'],
 			where: { skillId },
 			order: { version: 'DESC' },
 		});

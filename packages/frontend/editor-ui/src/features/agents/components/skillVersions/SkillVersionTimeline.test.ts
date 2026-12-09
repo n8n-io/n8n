@@ -1,7 +1,7 @@
 import { createTestingPinia } from '@pinia/testing';
-import { configure } from '@testing-library/vue';
+import { configure, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
-import type { SkillVersionSummary } from '@n8n/api-types';
+import type { SkillVersionNote, SkillVersionSummary } from '@n8n/api-types';
 
 import { createComponentRenderer } from '@/__tests__/render';
 
@@ -22,12 +22,13 @@ const renderTimeline = createComponentRenderer(SkillVersionTimeline, {
 	global: { stubs: { N8nActionDropdown: actionDropdownStub, ActionDropdown: actionDropdownStub } },
 });
 
-function version(n: number): SkillVersionSummary {
+function version(n: number, versionNote: SkillVersionNote | null = null): SkillVersionSummary {
 	return {
 		id: `v${n}`,
 		version: n,
 		createdAt: '2026-11-01T10:00:00.000Z',
 		createdBy: null,
+		versionNote,
 	} as SkillVersionSummary;
 }
 
@@ -41,6 +42,56 @@ function render(props: Partial<InstanceType<typeof SkillVersionTimeline>['$props
 }
 
 describe('SkillVersionTimeline', () => {
+	it('explains an imported version on hover', async () => {
+		const importedVersion = version(2, { system: { type: 'imported' } });
+		const { getByText } = render({ versions: [version(3), importedVersion] });
+		const label = getByText('Imported');
+
+		await userEvent.hover(label);
+
+		await waitFor(() =>
+			expect(label).toHaveAccessibleDescription('This version was added during a package import.'),
+		);
+	});
+
+	it('explains a preservation copy on keyboard focus after another version becomes latest', async () => {
+		const preserved = version(9, {
+			user: 'Reviewed the wording.',
+			system: { type: 'import-kept-current', previousVersion: 7 },
+		});
+		const { getByText, getByTestId, queryByText } = render({
+			versions: [version(10), preserved],
+			shownVersion: 10,
+			canRestore: false,
+		});
+		const label = getByText('Copied from v7 during import');
+
+		await userEvent.tab();
+
+		expect(label).toHaveFocus();
+		await waitFor(() =>
+			expect(label).toHaveAccessibleDescription(
+				'This copy kept the current content in place while the import added older versions.',
+			),
+		);
+		expect(
+			within(getByTestId('skill-version-row-9')).queryByText(/Latest/),
+		).not.toBeInTheDocument();
+		expect(within(getByTestId('skill-version-row-10')).getByText(/Latest/)).toBeVisible();
+		expect(queryByText('Reviewed the wording.')).not.toBeInTheDocument();
+	});
+
+	it.each<SkillVersionNote | null>([null, {}, { user: 'Imported' }])(
+		'shows no automatic explanation for a version with note %j',
+		(versionNote) => {
+			const { queryByText, getByText } = render({ versions: [version(1, versionNote)] });
+
+			expect(getByText('v1')).toBeVisible();
+			expect(queryByText('Imported')).not.toBeInTheDocument();
+			expect(queryByText(/Copied from/)).not.toBeInTheDocument();
+		},
+	);
+
 	it('has no "Open version" item in the menu of a version', () => {
 		const { getByTestId } = render({
 			agent: { name: 'Support', draft: 3, published: null, pinned: false },
