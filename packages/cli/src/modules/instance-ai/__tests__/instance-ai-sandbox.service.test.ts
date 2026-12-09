@@ -1,4 +1,5 @@
 import type { Mock } from 'vitest';
+import { getN8nVersion } from '@n8n/backend-common';
 import {
 	SandboxAcquisitionError,
 	SandboxNameConflictError,
@@ -477,6 +478,42 @@ describe('InstanceAiSandboxService', () => {
 				enabled: true,
 				provider: 'n8n-sandbox',
 				ephemeral: true,
+			});
+		});
+
+		it('omits the assistant shared volume when the flag is off', () => {
+			const { service } = createSandboxService({
+				config: {
+					sandboxEnabled: true,
+					sandboxProvider: 'n8n-sandbox',
+					n8nSandboxServiceUrl: 'https://env.sandbox',
+					sandboxSharedVolumeEnabled: false,
+				},
+			});
+
+			expect(service.getSandboxConfigFromEnv()).not.toHaveProperty('volumes');
+		});
+
+		it('attaches the versioned assistant shared volume when the flag is on', () => {
+			const { service } = createSandboxService({
+				config: {
+					sandboxEnabled: true,
+					sandboxProvider: 'n8n-sandbox',
+					n8nSandboxServiceUrl: 'https://env.sandbox',
+					sandboxSharedVolumeEnabled: true,
+				},
+			});
+
+			expect(service.getSandboxConfigFromEnv()).toMatchObject({
+				enabled: true,
+				provider: 'n8n-sandbox',
+				volumes: [
+					{
+						name: `n8n-assistant-${getN8nVersion()}`,
+						mountPath: '/mnt/assistant',
+						optional: true,
+					},
+				],
 			});
 		});
 	});

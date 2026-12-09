@@ -161,6 +161,19 @@ describe('AddProjectPolicyDialog', () => {
 		expect(getByTestId('add-project-policy-submit')).toBeDisabled();
 	});
 
+	it('starts with the given project picked', async () => {
+		const { findByTestId, getByTestId, rerender } = renderDialog({
+			pinia: createTestingPinia(),
+			props: { open: false, projects: PROJECTS, initialProjectId: 'security' },
+		});
+
+		await rerender({ open: true });
+		await findByTestId('add-project-policy-dialog');
+
+		expect(getByTestId('add-project-policy-select')).toHaveValue('security');
+		expect(getByTestId('add-project-policy-submit')).toBeEnabled();
+	});
+
 	it('starts with no pick and no error when it opens again', async () => {
 		createProjectPolicy.mockRejectedValue(new Error('Could not add the policy'));
 		const { findByTestId, getByTestId, queryByTestId, rerender } = render();

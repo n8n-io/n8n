@@ -170,7 +170,7 @@ describe('AgentTestRunEmptyState', () => {
 			'Test Support Agent safely',
 		);
 		expect(getByTestId('agent-test-run-empty-bullets')).toHaveTextContent(
-			'Looks things up in your apps for real',
+			'Makes up app replies instead of reading your real data',
 		);
 		expect(getByTestId('agent-test-run-empty-bullets')).toHaveTextContent(
 			'Holds every send and change for you to review',

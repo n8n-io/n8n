@@ -118,6 +118,25 @@ by default) for a fast recovery: it cleans build outputs and force-rebuilds
 use `pnpm reset --full`, which also wipes untracked files and reinstalls
 dependencies.
 
+### Turbo task arguments in CI
+
+Turbo hashes the arguments after `--` into every task of the run. This
+includes the `build` tasks that the named task depends on, although they do
+not receive the arguments. `turbo run test -- --shard=1/4` gives each build a
+new hash, so the test step builds again what `pnpm build` built.
+
+- Do not pass arguments after `--` to a turbo task in a workflow or a CI
+  script. This includes `janitor test-run`, which calls turbo.
+- Give the option through an environment variable. In `turbo.json`, list the
+  variable in the `env` of the tasks that read it. Use `passThroughEnv` when
+  the value must not change the hash. Do not use `globalEnv`: it changes the
+  hash of every task.
+- For Vitest, set `VITEST_SHARD` (read by `@n8n/vitest-config`) and
+  `VITEST_MAX_WORKERS` (read by Vitest, an integer).
+- To check a change, compare the `build` hashes of
+  `turbo run <task> --dry=json` and `turbo run build --dry=json`. They must be
+  equal.
+
 ### Seeding a local instance
 
 An empty instance is a bad place to test anything that reads a user's work.
@@ -366,6 +385,9 @@ extends one of those layers):
   the package's configured tools through `pnpm exec` with explicit file paths.
   Do not append file paths to `pnpm lint`; package scripts can still check
   the whole package.
+- Before you fix a bug or add or change logic, load the `n8n:unit-testing`
+  skill, also when the request does not mention tests. It tells when a change
+  needs a unit test and how to write one.
 - Run tests that cover the changed behavior from the owning package:
   `pnpm test <test-file> --maxWorkers=1`. Or use the root wrapper:
   `pnpm agent:test --filter <package> -- <test-file> --maxWorkers=1`.

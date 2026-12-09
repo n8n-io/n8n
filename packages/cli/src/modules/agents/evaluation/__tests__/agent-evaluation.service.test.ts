@@ -1,6 +1,8 @@
 import type { Agent as RuntimeAgent } from '@n8n/agents';
 import type { AgentJsonConfig } from '@n8n/api-types';
+import { GlobalConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
+import { Container } from '@n8n/di';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { mock } from 'vitest-mock-extended';
 
@@ -268,6 +270,26 @@ describe('AgentEvaluationService', () => {
 		});
 	});
 
+	it.each([
+		[true, true],
+		[undefined, undefined],
+	])('forwards previewChat %s to the runtime reconstruction', async (previewChat, expected) => {
+		const { service, reconstruction } = setup(baseConfig);
+		const result = await service.prepare(user, 'proj-1', 'agent-1', { previewChat });
+		if (!result.preparation) throw new Error(result.error);
+		reconstruction.reconstructFromAgentEntity.mockResolvedValue({
+			agent: mock(),
+			toolRegistry: new Map(),
+			mcpServerAttributions: new Map(),
+		});
+
+		await result.preparation.buildRuntime({});
+
+		expect(reconstruction.reconstructFromAgentEntity.mock.calls[0][8]).toMatchObject({
+			previewChat: expected,
+		});
+	});
+
 	it('retains draft skill refs and resolves their bodies when building the runtime', async () => {
 		const refs = [
 			{ type: 'skill' as const, id: 'zeta' },
@@ -402,6 +424,24 @@ describe('AgentEvaluationService', () => {
 
 			await expect(service.pendingMemoryCandidateCount('agent-1', 'user-a')).resolves.toBe(3);
 			expect(memoryReader.pendingCandidateCount).toHaveBeenCalledWith('agent-1', 'user-a');
+		});
+	});
+
+	describe('environmentTimeZone', () => {
+		it("returns the pinned clock's zone", () => {
+			const { service } = setup();
+
+			expect(
+				service.environmentTimeZone({ now: '2026-11-25T09:00:00Z', timezone: 'Europe/Berlin' }),
+			).toBe('Europe/Berlin');
+		});
+
+		it('returns the instance zone when the pin sets no zone', () => {
+			const { service } = setup();
+
+			expect(service.environmentTimeZone({ now: '2026-11-25T09:00:00Z' })).toBe(
+				Container.get(GlobalConfig).generic.timezone,
+			);
 		});
 	});
 });

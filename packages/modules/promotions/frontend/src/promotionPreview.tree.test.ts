@@ -51,7 +51,12 @@ describe('promotion preview tree', () => {
 
 	describe('a project without workflows', () => {
 		const project = resource({ key: 'project:p1', name: 'Platform', change: 'modified' });
-		const folder = resource({ key: 'folder:f1', name: 'Shared', parentKey: 'project:p1' });
+		const folder = resource({
+			key: 'folder:f1',
+			name: 'Shared',
+			parentKey: 'project:p1',
+			change: 'modified',
+		});
 		const crmKey = resource({
 			key: 'credential:c1',
 			name: 'CRM key',
@@ -69,6 +74,19 @@ describe('promotion preview tree', () => {
 
 		it('should keep the folders below the project row', () => {
 			expect(outline(buildPreviewTree({ resources: [project, folder] }, labels))).toEqual([
+				{ 'project:p1': ['folder:f1'] },
+			]);
+		});
+
+		it('should leave out an unchanged project that holds nothing to show', () => {
+			const unchanged = { ...project, change: 'unchanged' as const };
+			const unchangedFolder = { ...folder, change: 'unchanged' as const };
+
+			expect(
+				outline(buildPreviewTree({ resources: [unchanged, unchangedFolder, crmKey] }, labels)),
+			).toEqual([{ 'group:credential': ['credential:c1'] }]);
+			// A changed folder keeps its unchanged project as the parent row.
+			expect(outline(buildPreviewTree({ resources: [unchanged, folder] }, labels))).toEqual([
 				{ 'project:p1': ['folder:f1'] },
 			]);
 		});

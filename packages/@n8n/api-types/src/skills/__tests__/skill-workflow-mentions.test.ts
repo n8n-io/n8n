@@ -43,6 +43,37 @@ describe('parseSkillWorkflowMentions', () => {
 		]);
 	});
 
+	it.each([
+		['balanced brackets', '[[Test] Send report](n8n://workflow/abc123)'],
+		['escaped brackets', '[\\[Test\\] Send report](n8n://workflow/abc123)'],
+	])('reads a workflow name with %s around a prefix', (_, body) => {
+		expect(parseSkillWorkflowMentions(body)).toEqual([
+			{ workflowId: 'abc123', name: '[Test] Send report' },
+		]);
+	});
+
+	it('reads balanced brackets in the middle of the link text', () => {
+		expect(parseSkillWorkflowMentions('Call [Run [v2] now](n8n://workflow/abc).')).toEqual([
+			{ workflowId: 'abc', name: 'Run [v2] now' },
+		]);
+	});
+
+	it('reads nested balanced brackets in the link text', () => {
+		expect(parseSkillWorkflowMentions('[[a [b] c] d](n8n://workflow/abc)')).toEqual([
+			{ workflowId: 'abc', name: '[a [b] c] d' },
+		]);
+	});
+
+	it('starts the link text after an opening bracket that is not closed', () => {
+		expect(parseSkillWorkflowMentions('[[Test Send report](n8n://workflow/abc)')).toEqual([
+			{ workflowId: 'abc', name: 'Test Send report' },
+		]);
+	});
+
+	it('ignores a link text with a closing bracket that is not opened', () => {
+		expect(parseSkillWorkflowMentions('[Test]] Send](n8n://workflow/abc)')).toEqual([]);
+	});
+
 	it('keeps a backslash that does not escape a bracket or a backslash', () => {
 		expect(parseSkillWorkflowMentions('[Path\\folder](n8n://workflow/abc)')).toEqual([
 			{ workflowId: 'abc', name: 'Path\\folder' },
@@ -122,6 +153,16 @@ describe('renameSkillWorkflowMentions', () => {
 		expect(parseSkillWorkflowMentions(renamed)).toEqual([{ workflowId: 'abc', name: 'Two lines' }]);
 	});
 
+	it('renames a mention with balanced brackets in the link text', () => {
+		const renamed = renameSkillWorkflowMentions(
+			'Call [[Test] Old](n8n://workflow/abc?instance=x).',
+			new Map([['abc', 'New [v2]']]),
+		);
+
+		expect(renamed).toBe('Call [New \\[v2\\]](n8n://workflow/abc?instance=x).');
+		expect(parseSkillWorkflowMentions(renamed)).toEqual([{ workflowId: 'abc', name: 'New [v2]' }]);
+	});
+
 	it('returns the body unchanged when no name is known', () => {
 		const body = 'See [Name](n8n://workflow/abc) and [Web](https://example.com)';
 
@@ -152,6 +193,14 @@ describe('replaceSkillWorkflowMentionUrls', () => {
 
 		expect(replaceSkillWorkflowMentionUrls(body, (id) => `/workflow/${id}`)).toBe(
 			'Run [A \\] b](/workflow/wf1) and [Web](https://example.com).',
+		);
+	});
+
+	it('points a mention with balanced brackets in the link text at the given URL', () => {
+		const body = 'Run [[Test] Send report](n8n://workflow/wf1?instance=x).';
+
+		expect(replaceSkillWorkflowMentionUrls(body, (id) => `/workflow/${id}`)).toBe(
+			'Run [[Test] Send report](/workflow/wf1).',
 		);
 	});
 });

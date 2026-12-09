@@ -1,4 +1,4 @@
-import { LicenseState, type Logger } from '@n8n/backend-common';
+import { LicenseState } from '@n8n/backend-common';
 import { ProjectMutationHooksProxy } from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { FoldStepRegistry } from '@n8n/db';
@@ -6,7 +6,6 @@ import { ControllerRegistryMetadata, ModuleMetadata, PolicyCheckMetadata } from 
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { InstanceSettings } from 'n8n-core';
-import { mock } from 'vitest-mock-extended';
 
 import { ExecutionLimitAudit } from '../execution-limit-audit.entity';
 import { ExecutionLimitInstanceUsage } from '../execution-limit-instance-usage.entity';
@@ -17,9 +16,8 @@ import { ExecutionLimitUsage } from '../execution-limit-usage.entity';
 import { ExecutionLimitUsagePruningTask } from '../execution-limit-usage-pruning.task';
 import { ExecutionUsageCache } from '../execution-usage-cache';
 import { ExecutionLimitsModule } from '../execution-limits.module';
-import { ExecutionLimitsService } from '../execution-limits.service';
+import { ExecutionLimitAssignmentService } from '../execution-limit-assignment.service';
 import { ExecutionLimitsSnapshot } from '../execution-limits-snapshot';
-import { ProjectExecutionLimit } from '../project-execution-limit.entity';
 
 const registeredCheckNames = () =>
 	Container.get(PolicyCheckMetadata)
@@ -27,22 +25,16 @@ const registeredCheckNames = () =>
 		.map((checkClass) => checkClass.name);
 
 describe('ExecutionLimitsModule', () => {
-	let registry: FoldStepRegistry;
-	let hooks: ProjectMutationHooksProxy;
 	let licenseState: ReturnType<typeof mockInstance<LicenseState>>;
 	let usageCache: ReturnType<typeof mockInstance<ExecutionUsageCache>>;
+	let hooks: ReturnType<typeof mockInstance<ProjectMutationHooksProxy>>;
 
 	beforeEach(() => {
 		licenseState = mockInstance(LicenseState);
 		usageCache = mockInstance(ExecutionUsageCache);
+		hooks = mockInstance(ProjectMutationHooksProxy);
 		mockInstance(ExecutionLimitsSnapshot);
 		mockInstance(InstanceSettings, { instanceType: 'main' });
-		registry = new FoldStepRegistry();
-		Container.set(FoldStepRegistry, registry);
-		hooks = new ProjectMutationHooksProxy(mock<Logger>());
-		Container.set(ProjectMutationHooksProxy, hooks);
-		// The repository of the step reads the manager when it is built.
-		Container.set(DataSource, { manager: {} } as unknown as DataSource);
 	});
 
 	it('registers the module entrypoint', () => {
@@ -56,7 +48,7 @@ describe('ExecutionLimitsModule', () => {
 	});
 
 	// By class name for the check: importing it here would register it and make the test vacuous.
-	it('registers the fold step, controller and limit check and starts the caches when unlicensed', async () => {
+	it('registers the controller and limit check and starts the caches when unlicensed', async () => {
 		const controllerMetadata = new ControllerRegistryMetadata();
 		Container.set(ControllerRegistryMetadata, controllerMetadata);
 		licenseState.isExecutionLimitsLicensed.mockReturnValue(false);
@@ -67,7 +59,6 @@ describe('ExecutionLimitsModule', () => {
 		await new ExecutionLimitsModule().init();
 
 		const registeredControllers = [...controllerMetadata.controllerClasses];
-		expect(registry.getAll().map((step) => step.name)).toEqual(['execution_limit_usage']);
 		expect(registeredControllers).toHaveLength(1);
 		const { ExecutionLimitsController } = await import('../execution-limits.controller.js');
 		expect(registeredControllers).toEqual([ExecutionLimitsController]);
@@ -78,6 +69,67 @@ describe('ExecutionLimitsModule', () => {
 		expect(snapshot.start).toHaveBeenCalledTimes(1);
 		expect(usageCache.start).toHaveBeenCalledTimes(1);
 	});
+
+	const registeredProvider = () => {
+		expect(hooks.registerProvider).toHaveBeenCalledTimes(1);
+		return hooks.registerProvider.mock.calls[0][0];
+	};
+
+	it.each([false, true])(
+		'registers the project hooks at boot when licensed is %s',
+		async (licensed) => {
+			licenseState.isExecutionLimitsLicensed.mockReturnValue(licensed);
+
+			await new ExecutionLimitsModule().init();
+
+			expect(Object.keys(registeredProvider())).toEqual([
+				'beforeProjectDeleted',
+				'afterTeamProjectCreated',
+			]);
+		},
+	);
+
+	it('removes the policy of a deleted project also when unlicensed', async () => {
+		licenseState.isExecutionLimitsLicensed.mockReturnValue(false);
+		const service = mockInstance(ExecutionLimitAssignmentService);
+		const announce = async () => {};
+		service.removePolicyOfDeletedProject.mockResolvedValue(announce);
+		await new ExecutionLimitsModule().init();
+		const ctx = {};
+
+		const result = await registeredProvider().beforeProjectDeleted?.(
+			{ projectId: 'project-1', userId: 'user-1', loginId: 'login-1' },
+			ctx,
+		);
+
+		expect(service.removePolicyOfDeletedProject).toHaveBeenCalledExactlyOnceWith(
+			'project-1',
+			'user-1',
+			'login-1',
+			ctx,
+		);
+		expect(result).toBe(announce);
+	});
+
+	it.each([
+		[false, false, 0],
+		[true, false, 0],
+		[false, true, 1],
+		[true, true, 1],
+	])(
+		'when licensed at boot is %s and at the call is %s, assigns the newProjects policy %i times',
+		async (bootLicensed, callLicensed, calls) => {
+			const service = mockInstance(ExecutionLimitAssignmentService);
+			licenseState.isExecutionLimitsLicensed.mockReturnValue(bootLicensed);
+			await new ExecutionLimitsModule().init();
+			licenseState.isExecutionLimitsLicensed.mockReturnValue(callLicensed);
+
+			await registeredProvider().afterTeamProjectCreated?.('project-1');
+
+			expect(service.assignPolicyToNewProject).toHaveBeenCalledTimes(calls);
+			if (calls) expect(service.assignPolicyToNewProject).toHaveBeenCalledWith('project-1');
+		},
+	);
 
 	it.each([
 		['worker', 0],
@@ -109,37 +161,10 @@ describe('ExecutionLimitsModule', () => {
 		expect(onInitDone).toHaveBeenCalledTimes(1);
 	});
 
-	it('applies the default limit to a new team project when the license turns on after boot', async () => {
-		licenseState.isExecutionLimitsLicensed.mockReturnValue(false);
-		const service = mockInstance(ExecutionLimitsService);
-
-		await new ExecutionLimitsModule().init();
-
-		licenseState.isExecutionLimitsLicensed.mockReturnValue(true);
-		await hooks.afterTeamProjectCreated('project-1');
-
-		expect(service.applyDefaultLimitToNewProject).toHaveBeenCalledWith('project-1');
-	});
-
-	it('does not apply the default limit to a new team project when the license turns off after boot', async () => {
-		licenseState.isExecutionLimitsLicensed.mockReturnValue(true);
-		const snapshot = mockInstance(ExecutionLimitsSnapshot);
-		snapshot.start.mockResolvedValue();
-		const service = mockInstance(ExecutionLimitsService);
-
-		await new ExecutionLimitsModule().init();
-
-		licenseState.isExecutionLimitsLicensed.mockReturnValue(false);
-		await hooks.afterTeamProjectCreated('project-1');
-
-		expect(service.applyDefaultLimitToNewProject).not.toHaveBeenCalled();
-	});
-
-	it('owns the project limit entity, the policy entities, the two usage entities and the audit entity', async () => {
+	it('owns the policy entities, the two usage entities and the audit entity', async () => {
 		const module = new ExecutionLimitsModule();
 
 		expect(await module.entities()).toEqual([
-			ProjectExecutionLimit,
 			ExecutionLimitPolicy,
 			ExecutionLimitPolicyAssignment,
 			ExecutionLimitPolicyScopeAssignment,
@@ -147,6 +172,16 @@ describe('ExecutionLimitsModule', () => {
 			ExecutionLimitInstanceUsage,
 			ExecutionLimitAudit,
 		]);
+	});
+
+	it('registers the usage fold step', async () => {
+		const registry = new FoldStepRegistry();
+		Container.set(FoldStepRegistry, registry);
+		Container.set(DataSource, { manager: {} } as unknown as DataSource);
+
+		await new ExecutionLimitsModule().registerFoldSteps();
+
+		expect(registry.getAll().map((step) => step.name)).toEqual(['execution_limit_usage']);
 	});
 
 	it('declares the usage pruning task', async () => {

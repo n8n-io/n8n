@@ -5,7 +5,7 @@ import type {
 	AgentToolGuardrailKind,
 } from '@n8n/api-types';
 import type { AgentHitlContext } from './agent-hitl.types';
-import { N8nIcon } from '@n8n/design-system';
+import { N8nCallout, N8nIcon } from '@n8n/design-system';
 import type { IconName } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed, ref } from 'vue';
@@ -42,12 +42,15 @@ const props = withDefaults(
 		validationIssues?: AgentConfigValidationIssue[];
 		/** Write access to the agent's configurations, for the modal's add-reviewer flow. */
 		approvalContext?: AgentHitlContext;
+		/** Whether tool guardrails are available on this instance (the approvals module). */
+		toolGuardrailsEnabled?: boolean;
 	}>(),
 	{
 		tools: () => [],
 		disabled: false,
 		validationIssues: () => [],
 		approvalContext: undefined,
+		toolGuardrailsEnabled: true,
 	},
 );
 
@@ -172,6 +175,7 @@ function onModalRemove() {
 <template>
 	<div :class="$style.section" data-testid="agent-guardrails-section">
 		<AgentPanelDisclosure
+			v-if="toolGuardrailsEnabled"
 			:title="i18n.baseText('agents.builder.guardrails.title')"
 			:description="i18n.baseText('agents.builder.guardrails.description')"
 			default-open
@@ -233,6 +237,16 @@ function onModalRemove() {
 				/>
 			</div>
 		</AgentPanelDisclosure>
+
+		<!-- Saved guardrails stay inert while human review is off: no run applies them. -->
+		<N8nCallout
+			v-else-if="guardrails.length > 0"
+			theme="warning"
+			slim
+			data-testid="agent-guardrails-review-disabled"
+		>
+			{{ i18n.baseText('agents.builder.guardrails.reviewDisabled') }}
+		</N8nCallout>
 
 		<AgentPanelDisclosure
 			v-if="$slots.approval"

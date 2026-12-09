@@ -906,6 +906,40 @@ describe('KnowledgeFileService', () => {
 		});
 	});
 
+	describe('readFileContent', () => {
+		it('returns the stored text of a file of the scope', async () => {
+			await fileRepository.save(makeAgentFile({ id: 'file-1', storedAt: 's3' }));
+			fileStore.readHead.mockResolvedValue(Buffer.from('Check-in starts at 3 pm.'));
+
+			await expect(service.readFileContent(scope, 'file-1')).resolves.toEqual({
+				content: 'Check-in starts at 3 pm.',
+				truncated: false,
+			});
+			// One byte above the limit tells the cut whether the file is longer.
+			expect(fileStore.readHead).toHaveBeenCalledWith(
+				{ storedAt: 's3', storageKey: `agents/${agentId}/knowledge-files/file-1/content` },
+				1_048_577,
+			);
+			expect(fileStore.readAsBuffer).not.toHaveBeenCalled();
+		});
+
+		it('returns null for a file of another agent', async () => {
+			await fileRepository.save(makeAgentFile({ id: 'other-agent-file', agentId: 'agent-2' }));
+
+			await expect(service.readFileContent(scope, 'other-agent-file')).resolves.toBeNull();
+			expect(fileStore.readHead).not.toHaveBeenCalled();
+		});
+
+		it('rejects a file whose stored content is missing', async () => {
+			await fileRepository.save(makeAgentFile({ id: 'file-1' }));
+			fileStore.readHead.mockResolvedValue(null);
+
+			await expect(service.readFileContent(scope, 'file-1')).rejects.toThrow(
+				'The stored content of the knowledge file is missing',
+			);
+		});
+	});
+
 	it('lists the files of the scope as DTOs', async () => {
 		const createdAt = new Date('2026-06-01T10:00:00.000Z');
 		await fileRepository.save(makeAgentFile({ id: 'file-1', createdAt }));
@@ -921,5 +955,83 @@ describe('KnowledgeFileService', () => {
 				createdAt: createdAt.toISOString(),
 			},
 		]);
+	});
+
+	describe('text uploads', () => {
+		it('stores each text as a file of the scope, typed by its extension, and syncs the mirror', async () => {
+			const result = await service.uploadTextFiles(
+				scope,
+				[
+					{ fileName: 'checkin.md', content: 'Check-in starts at 3 pm.' },
+					{ fileName: 'rates.csv', content: 'room,price\nsingle,90' },
+					{ fileName: 'notes.txt', content: 'Café closes at 10.' },
+				],
+				writeFence,
+			);
+
+			expect(result.map(({ file }) => file)).toEqual([
+				expect.objectContaining({ agentId, fileName: 'checkin.md', mimeType: 'text/markdown' }),
+				expect.objectContaining({ agentId, fileName: 'rates.csv', mimeType: 'text/csv' }),
+				// The size is in bytes: "é" takes two.
+				expect.objectContaining({
+					fileName: 'notes.txt',
+					mimeType: 'text/plain',
+					fileSizeBytes: 19,
+				}),
+			]);
+			expect(fileStore.write.mock.calls[0][1]).toEqual(Buffer.from('Check-in starts at 3 pm.'));
+			expect(fileRepository.all()).toHaveLength(3);
+			expect(mirrorService.syncMirrorInBackground).toHaveBeenCalledExactlyOnceWith(
+				scope,
+				expect.any(Function),
+			);
+		});
+
+		it('hashes the text for telemetry like the bytes of an upload', async () => {
+			const [{ contentHash }] = await service.uploadTextFiles(
+				scope,
+				[{ fileName: 'checkin.md', content: 'hello' }],
+				writeFence,
+			);
+
+			expect(contentHash).toBe(knowledgeHash('hello'));
+		});
+
+		it('rejects a PDF name, because the text is not a PDF', async () => {
+			const upload = service.uploadTextFiles(
+				scope,
+				[{ fileName: 'manual.pdf', content: 'not a pdf' }],
+				writeFence,
+			);
+
+			await expect(upload).rejects.toMatchObject({ reason: 'file_type' });
+			expect(fileStore.write).not.toHaveBeenCalled();
+		});
+
+		it('rejects a text above the configured file size limit', async () => {
+			service = makeService(true, { maxFileSizeMb: 1 });
+
+			const upload = service.uploadTextFiles(
+				scope,
+				[{ fileName: 'big.md', content: 'x'.repeat(1024 * 1024 + 1) }],
+				writeFence,
+			);
+
+			await expect(upload).rejects.toMatchObject({ reason: 'file_size' });
+			expect(fileStore.write).not.toHaveBeenCalled();
+		});
+
+		it('rejects a name that the scope already has', async () => {
+			await fileRepository.save(makeAgentFile({ fileName: 'checkin.md' }));
+
+			const upload = service.uploadTextFiles(
+				scope,
+				[{ fileName: 'checkin.md', content: 'hello' }],
+				writeFence,
+			);
+
+			await expect(upload).rejects.toMatchObject({ reason: 'duplicate_name' });
+			expect(mirrorService.syncMirrorInBackground).not.toHaveBeenCalled();
+		});
 	});
 });

@@ -24,9 +24,7 @@ import {
 } from '../mcp-guard/mcp-guard-fetch';
 import type { HydrationModel } from '../mcp-guard/hydration-llm';
 import { wrapToolForApproval } from '@n8n/agents/tool';
-import { isRecord } from '@n8n/utils/is-record';
 import { actionNeedsApproval } from './integrations/integration-tool-definitions';
-import { getProviderPrefix } from '@n8n/ai-utilities/agent-config';
 import type { LanguageModel } from 'ai';
 import {
 	AI_GATEWAY_MANAGED_TAG,
@@ -54,7 +52,7 @@ import {
 } from '@n8n/api-types';
 import { getN8nVersion, Logger } from '@n8n/backend-common';
 import { OutboundHttp } from '@n8n/backend-network';
-import { AgentsConfig } from '@n8n/config';
+import { AgentsConfig, isHumanReviewEnabled } from '@n8n/config';
 import type { OperationContext, User } from '@n8n/db';
 import { WorkflowRepository } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
@@ -208,6 +206,11 @@ export interface ReconstructAgentRuntimeParams extends AgentRuntimeAssets {
 	memoryOwnerAgentId: string;
 	projectId: string;
 	credentialProvider: AgentCredentialProvider;
+	/**
+	 * The model of the agent, for the run and for model-based guardrails. It
+	 * replaces the model that the config and its credential give.
+	 */
+	model?: ModelConfig;
 	/**
 	 * The `ctx` of the run that builds this runtime. A cached runtime outlives the
 	 * run, so tool handlers read the `ctx` of their own run from the run options.
@@ -950,14 +953,20 @@ export class AgentRuntimeReconstructionService {
 			if (options.abortSignal?.aborted) void this.closeCancelledRuntime(runtime.agent);
 			throw error;
 		}
-		const guardrailWorkflowContext = hasWorkflowGuardrail(options.config)
-			? await this.buildWorkflowToolContext(
-					this.toolRunIdentity(options, backgroundTasksEnabled),
-					options.instrumentation?.configureToolAdditionalData,
-					options.user,
-				)
+		// Tool guardrails ride the approvals module: without it, saved guardrail
+		// configs stay inert at run time and a stale entry must not run checks.
+		const toolGuardrailsEnabled = await isHumanReviewEnabled(Container.get(AgentsConfig));
+		const guardrailWorkflowContext =
+			toolGuardrailsEnabled && hasWorkflowGuardrail(options.config)
+				? await this.buildWorkflowToolContext(
+						this.toolRunIdentity(options, backgroundTasksEnabled),
+						options.instrumentation?.configureToolAdditionalData,
+						options.user,
+					)
+				: undefined;
+		const guardrailApproval = toolGuardrailsEnabled
+			? buildToolGuardrailApprovalContext(options)
 			: undefined;
-		const guardrailApproval = buildToolGuardrailApprovalContext(options);
 		return {
 			agent: runtime.agent,
 			toolRegistry: buildToolRegistry(runtime.resolvedTools),
@@ -968,11 +977,13 @@ export class AgentRuntimeReconstructionService {
 			...(options.config.credential === AI_GATEWAY_MANAGED_TAG
 				? { modelCredentialGatewayManaged: true }
 				: {}),
-			...(options.config.config?.guardrails?.tools?.length
+			...(toolGuardrailsEnabled && options.config.config?.guardrails?.tools?.length
 				? { toolGuardrails: options.config.config.guardrails.tools }
 				: {}),
-			...(runtime.guardrailModel !== undefined ? { guardrailModel: runtime.guardrailModel } : {}),
-			...(runtime.guardrailModelId !== undefined
+			...(toolGuardrailsEnabled && runtime.guardrailModel !== undefined
+				? { guardrailModel: runtime.guardrailModel }
+				: {}),
+			...(toolGuardrailsEnabled && runtime.guardrailModelId !== undefined
 				? { guardrailModelId: runtime.guardrailModelId }
 				: {}),
 			...(guardrailWorkflowContext !== undefined ? { guardrailWorkflowContext } : {}),
@@ -1055,11 +1066,17 @@ export class AgentRuntimeReconstructionService {
 			wrapApproval,
 		);
 		const modelFetch = instrumentation?.modelFetch ?? aiProxyFetch;
-		const guardrail = await this.resolveGuardrailModel(config, credentialProvider, modelFetch);
+		const guardrail = await this.resolveGuardrailModel(
+			config,
+			credentialProvider,
+			modelFetch,
+			options.model,
+		);
 		const reconstructed = await buildFromJson(config, toolDescriptors, {
 			wrapApproval: (tool, ref) => wrapApproval(tool, ref.approvalRoute),
 			toolExecutor,
 			credentialProvider,
+			model: options.model,
 			resolveTool: async (ref) => {
 				const resolved = await toolResolver(ref);
 				if (resolved) resolvedTools.push(resolved);
@@ -1097,18 +1114,22 @@ export class AgentRuntimeReconstructionService {
 		config: AgentJsonConfig,
 		credentialProvider: AgentCredentialProvider,
 		modelFetch: ReturnType<typeof createAiProxyFetch>,
+		model?: ModelConfig,
 	): Promise<{ model: LanguageModel; modelId: string } | undefined> {
 		const guardrails = config.config?.guardrails?.tools;
 		if (!guardrails?.some(isModelBasedKind) || config.model.trim() === '') return undefined;
 
 		try {
-			const modelConfig = config.credential
-				? await resolveCredentialAwareModelConfig(
-						config.model,
-						config.credential,
-						credentialProvider,
-					)
-				: config.model;
+			const modelConfig =
+				model ??
+				(config.credential
+					? await resolveCredentialAwareModelConfig(
+							config.model,
+							config.credential,
+							credentialProvider,
+							{ responsesApiEnabled: config.config?.responsesApiEnabled },
+						)
+					: config.model);
 			return {
 				model: createModel(
 					modelConfig,
@@ -1531,7 +1552,7 @@ export class AgentRuntimeReconstructionService {
 		throwIfAborted(abortSignal);
 		agent.nativeToolDeferral({ eagerToolNames: harnessEagerToolNames(params) });
 
-		agent.tool(createGetEnvironmentTool());
+		agent.tool(createGetEnvironmentTool(params.instrumentation?.pinnedClock));
 		const parentWorkspaceHandle = await this.attachWorkspaceAndKnowledge(params);
 		throwIfAborted(abortSignal);
 		if (runtimeProfile === 'top-level') {
@@ -1554,12 +1575,13 @@ export class AgentRuntimeReconstructionService {
 				),
 			);
 		}
-		const provider = getProviderPrefix(config.model);
-		agent.fileStore(this.agentChatAttachmentService.getFileStore({ agentId, projectId }, provider));
+		agent.fileStore(
+			this.agentChatAttachmentService.getFileStore({ agentId, projectId }, config.model),
+		);
 		agent.tool(
 			createReadBinaryDataTool({
 				projectId,
-				provider,
+				provider: config.model,
 				attachmentService: this.agentChatAttachmentService,
 			}),
 		);
@@ -1702,15 +1724,12 @@ export class AgentRuntimeReconstructionService {
 					actionExecutor,
 				}),
 			);
+			const approvalActions = descriptor.actionToolDefinitions
+				.map(({ name }) => name)
+				.filter((action) => actionNeedsApproval(descriptor.approval, action));
 			agent.tool(
-				descriptor.approval
-					? withApprovalDescription(actionTool, (input) => {
-							if (!isRecord(input)) return false;
-							const action = descriptor.actionToolDefinitions.find(
-								(entry) => entry.name === input.action,
-							)?.name;
-							return action !== undefined && actionNeedsApproval(descriptor.approval, action);
-						})
+				approvalActions.length > 0
+					? withApprovalDescription(actionTool, approvalActions)
 					: actionTool,
 			);
 		}

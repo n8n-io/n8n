@@ -17,6 +17,7 @@ import {
 } from 'n8n-core';
 import type {
 	ExecutionError,
+	IDataObject,
 	IExecuteResponsePromiseData,
 	INode,
 	INodeExecutionData,
@@ -66,6 +67,8 @@ export type TriggerFailureHandler = (opts: {
 	workflowData: IWorkflowDb;
 	mode: WorkflowExecuteMode;
 	activation: WorkflowActivateMode;
+	/** Whether the registration whose trigger failed is still the current one of the node. */
+	isCurrentRegistration: () => boolean;
 }) => void;
 
 /** A poll run by a claimed occurrence: the fence of its writes, and the timeout of the occurrence. */
@@ -187,7 +190,14 @@ export class TriggerExecutionContextFactory {
 		// attempt collected, never a concurrent attempt's.
 		scheduleCollectionSession: ScheduleTriggerCollectionSession,
 	): IGetExecuteTriggerFunctions {
-		return (workflow: Workflow, node: INode) => {
+		return (
+			workflow: Workflow,
+			node: INode,
+			_additionalData,
+			_mode,
+			_activation,
+			isCurrentRegistration = () => true,
+		) => {
 			const emit = (
 				data: INodeExecutionData[][],
 				responsePromise?: IDeferredPromise<IExecuteResponsePromiseData>,
@@ -262,7 +272,7 @@ export class TriggerExecutionContextFactory {
 			};
 
 			const emitError = (error: Error): void => {
-				onTriggerFailure({ error, node, workflowData, mode, activation });
+				onTriggerFailure({ error, node, workflowData, mode, activation, isCurrentRegistration });
 			};
 
 			const saveFailedExecution = (error: ExecutionError) => {
@@ -327,17 +337,19 @@ export class TriggerExecutionContextFactory {
 			// than in a variable per node: only the poll that staged it can commit it, and
 			// two overlapping polls of the same node never share a slot. An unmigrated
 			// node gets no snapshot: it reads and writes the real static-data bucket
-			// directly.
+			// directly, captured when the poll starts. A publication can replace the bucket
+			// while the poll runs, and a superseded poll must not change the new one.
 			const stagedCursorStore = new AsyncLocalStorage<
 				| { migrated: true; snapshot: PollCursor; seed: PollCursor; bounded: boolean }
-				| { migrated: false }
+				| { migrated: false; nodeStaticData: IDataObject }
 			>();
 
 			const __runPoll = async <T>(poll: () => Promise<T>): Promise<T> => {
+				const nodeStaticData = workflow.getStaticData('node', node);
 				const resolved = await this.pollCursorService.resolveCursor(
 					workflowData.id,
 					node.id,
-					workflow.getStaticData('node', node),
+					nodeStaticData,
 					prefetchedCursor,
 				);
 				const store = resolved.migrated
@@ -347,7 +359,7 @@ export class TriggerExecutionContextFactory {
 							seed: resolved.cursor,
 							bounded: false,
 						}
-					: { migrated: false as const };
+					: { migrated: false as const, nodeStaticData };
 				return await stagedCursorStore.run(store, poll);
 			};
 
@@ -475,7 +487,7 @@ export class TriggerExecutionContextFactory {
 						{ extra: { workflowId: workflowData.id, nodeId: node.id, nodeName: node.name } },
 					);
 				}
-				return staged.migrated ? staged.snapshot : workflow.getStaticData('node', node);
+				return staged.migrated ? staged.snapshot : staged.nodeStaticData;
 			};
 
 			const declareBoundedPoll = () => {

@@ -79,16 +79,23 @@ export const splitName = (
 
 /**
  * Order for a list of who something is shared with: people (their personal
- * projects) first, then team projects, each by name.
+ * projects) first, then team projects, each by display name (falling back to
+ * email for unnamed personal projects).
  */
 export const compareSharingEntries = (
 	entryA: { type?: string | null; name?: string | null },
 	entryB: { type?: string | null; name?: string | null },
 ): number => {
 	const isPerson = (entry: { type?: string | null }) => (entry.type === 'personal' ? 0 : 1);
-	return (
-		isPerson(entryA) - isPerson(entryB) || (entryA.name ?? '').localeCompare(entryB.name ?? '')
-	);
+	const typeOrder = isPerson(entryA) - isPerson(entryB);
+	if (typeOrder !== 0) return typeOrder;
+
+	const parsedA = splitName(entryA.name ?? '');
+	const parsedB = splitName(entryB.name ?? '');
+	const labelA = parsedA.name ?? parsedA.email ?? '';
+	const labelB = parsedB.name ?? parsedB.email ?? '';
+
+	return labelA.localeCompare(labelB) || (parsedA.email ?? '').localeCompare(parsedB.email ?? '');
 };
 
 export const MAX_NAME_LENGTH = 25;
@@ -123,13 +130,18 @@ export function isSelfHealingEnabled(): boolean {
 
 export function canConfigureSelfHealing(
 	project:
-		| (Pick<Project, 'type'> & Partial<Pick<Project, 'scopes' | 'relations'>>)
+		| (Pick<Project, 'type'> &
+				Partial<Pick<Project, 'scopes' | 'relations'> & Pick<ProjectListItem, 'role'>>)
 		| null
 		| undefined,
 ): boolean {
 	if (!project || !isSelfHealingEnabled()) return false;
 	if (project.type !== ProjectTypes.Personal) {
 		return !!getResourcePermissions(project.scopes).project.update;
+	}
+
+	if (project.role !== undefined) {
+		return project.role === 'project:personalOwner';
 	}
 
 	const userId = useUsersStore().currentUserId;
