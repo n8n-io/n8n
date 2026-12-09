@@ -73,10 +73,8 @@ row, and no longer change it.
 Write shared policies through `ExecutionLimitPolicyService`, and assignments and
 project-specific limits through `ExecutionLimitAssignmentService`. Each has its own
 repository. Write the instance limit through `ExecutionLimitsService`. Every write runs
-through `ExecutionLimitWriter`, which locks the settings row and reads the instance limit.
-Policy writes add no audit row and emit no event, on purpose: a follow-up change adds their
-audit. A write of the instance limit adds one audit row and emits one event for each field
-that changes, with the field names `periodUnit` and `instanceMaxExecutions`. Each policy write still reloads the limits in memory.
+through `ExecutionLimitWriter`, which locks the settings row, reads the instance limit and adds
+the audit rows. After the commit, it reloads the limits in memory.
 
 - A project and a scope have one policy. An assignment replaces the policy that is there.
 - Unassigning a named policy from a project leaves a different policy or project-specific
@@ -98,6 +96,53 @@ that changes, with the field names `periodUnit` and `instanceMaxExecutions`. Eac
 - A project delete takes no lock when the project has no policy. Project-specific limits
   that are set on the project at the same moment can stay as a policy with no project. It
   has no effect.
+
+### Audit rows
+
+Each write adds rows to `execution_limit_audit` in the transaction of the write. If the insert
+fails, the write rolls back. A row is one action on one policy:
+
+- `action`: `created`, `updated`, `deleted`, `assigned` or `unassigned`.
+- `policyId`, and the `projectId` or the `scope` that the row is about.
+- `before` and `after`: the `name`, `periodUnit` and `maxExecutions` of the policy. `before` is
+  empty for `created` and `assigned`. `after` is empty for `deleted` and `unassigned`.
+- `updatedBy` and `loginId`: the user and the login of the write. A write that n8n made has no
+  user.
+
+After the commit, the writer sends one log streaming event for each row, named
+`n8n.audit.execution-limit.policy.<action>`. The payload is the row.
+
+A policy that its owner holds gets `created`, `updated` or `deleted`. The owner is a project (the
+project-specific limits), the instance, or the policy itself (a shared policy). A named policy that
+a project or a scope gets or loses gets `assigned` or `unassigned`. A write that gives a project or
+a scope a new policy writes one row for each action, in this order: `deleted`, `unassigned`,
+`updated`, `created`, `assigned`. A write on many projects writes the rows of each project, in
+project id order. A write that changes nothing writes no row and sends no event.
+
+| Write | Rows |
+| -- | -- |
+| Create or duplicate a shared policy | `created` |
+| Update a shared policy | `updated` |
+| Delete a shared policy | `deleted` |
+| Assign policy B to a project with no limit | `assigned` B |
+| Assign policy B to a project that has policy A | `unassigned` A, `assigned` B |
+| Assign policy B to a project that has project-specific limits | `deleted` for those limits, `assigned` B |
+| Set project-specific limits on a project that has policy A | `unassigned` A, `created` for the limits |
+| Change the project-specific limits of a project | `updated` |
+| Remove the limit of a project | `unassigned`, or `deleted` for project-specific limits |
+| Assign policy B to a scope that has policy A | `unassigned` A, `assigned` B |
+| Remove the policy of a scope | `unassigned` |
+| Set the instance limit | `created` when there is no instance policy, `updated` when there is one |
+| A new project gets the `newProjects` policy | `assigned`, with no `updatedBy` |
+| A project is deleted | `unassigned`, or `deleted` for project-specific limits |
+
+- The project delete takes the user and the login of the delete. It writes rows also when the
+  instance has no licence. It reads the assignments again under the lock, and treats the
+  shared assignments as removed, because the delete of the project removes them next.
+  A project with no limit takes no lock and writes no row.
+- A source-control pull that deletes a team project writes no row.
+- A policy delete writes no assignment row, because the delete rejects a policy that a project
+  or a scope uses.
 
 ## Limit check
 
