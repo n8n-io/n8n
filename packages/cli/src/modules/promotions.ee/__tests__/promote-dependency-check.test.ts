@@ -6,7 +6,6 @@ import type { PackageRequirements } from '@/modules/n8n-packages/spec/requiremen
 
 import {
 	checkPromoteDependencies,
-	confirmedMissingRows,
 	markRequirementRows,
 	type DependencyOwner,
 	type PromoteDependencyFacts,
@@ -534,35 +533,5 @@ describe('markRequirementRows', () => {
 
 		expect(requirements?.credentials).toEqual([{ ...credentialRow, id: 'sub' }]);
 		expect(requirements?.workflows).toEqual([{ ...workflowRow, reason: 'confirmed-missing' }]);
-	});
-});
-
-describe('confirmedMissingRows', () => {
-	it('keeps only the credential and workflow rows that a Promote confirmed', () => {
-		const confirmedCredential = { ...credentialRow, reason: 'confirmed-missing' as const };
-		const confirmedWorkflow = { ...workflowRow, reason: 'confirmed-missing' as const };
-		const manifest = exportOf({
-			credentials: [confirmedCredential, { ...credentialRow, id: 'C2' }],
-			workflows: [
-				confirmedWorkflow,
-				{ id: 'gone', reason: 'missing-on-source', usedBy: usedBy('wf') },
-			],
-			variables: [{ name: 'region', usedBy: usedBy('wf') }],
-		});
-
-		const kept = confirmedMissingRows(manifest);
-
-		expect(kept.requirements).toEqual({
-			credentials: [confirmedCredential],
-			workflows: [confirmedWorkflow],
-		});
-		expect(kept.workflows).toEqual(manifest.workflows);
-	});
-
-	it('keeps no row of a manifest without requirements', () => {
-		expect(confirmedMissingRows(exportOf({})).requirements).toEqual({
-			credentials: [],
-			workflows: [],
-		});
 	});
 });

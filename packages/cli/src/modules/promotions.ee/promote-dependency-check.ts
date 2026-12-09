@@ -197,19 +197,6 @@ export function markRequirementRows(
 	};
 }
 
-/** The manifest with only the requirement rows of the dependencies that a Promote confirmed. */
-export function confirmedMissingRows(manifest: PackageManifest): PackageManifest {
-	const confirmed = <T extends { reason?: PackageRequirementReason }>(rows: T[] = []) =>
-		rows.filter(({ reason }) => reason === 'confirmed-missing');
-	return {
-		...manifest,
-		requirements: {
-			credentials: confirmed(manifest.requirements?.credentials),
-			workflows: confirmed(manifest.requirements?.workflows),
-		},
-	};
-}
-
 /** How to report a dependency that a project owns. `null` when the Promote does not miss it. */
 function placementOf(
 	facts: PromoteDependencyFacts,

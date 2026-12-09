@@ -420,7 +420,7 @@ it('lists context for credential changes the review viewer can read', async () =
 	});
 }, 60_000);
 
-it('lists the missing dependencies that the author confirmed, as each reviewer sees them now', async () => {
+it('lists the missing dependencies that the head uses, as each reviewer sees them now', async () => {
 	const sales = await createTeamProject('Sales', owner);
 	const support = await createTeamProject('Support', owner);
 	const credential = await saveCredential(
