@@ -20,7 +20,6 @@ Complete reference for n8n's `.github/` folder.
 │   ├── config.yml                        # Routes to community/security
 │   └── 01-bug.yml                        # Structured bug report form
 ├── scripts/                              # Automation scripts
-│   ├── owners/                           # Owners scripts (the OWNERS file lives at the repo root)
 │   ├── bump-versions.mjs                 # Calculate next version
 │   ├── update-changelog.mjs              # Generate CHANGELOG
 │   ├── trim-fe-packageJson.js            # Strip frontend devDeps
@@ -1047,34 +1046,39 @@ See **[CI-TELEMETRY.md](CI-TELEMETRY.md)** for:
 
 ## OWNERS
 
-Team ownership lives in the top-level `OWNERS` file. The scripts that validate
-it and assign reviewers live in `.github/scripts/owners/`. DevHub evaluates
-required reviews and writes the review overview comment. Line format:
+Team ownership lives in the top-level `OWNERS` file. The `ownership-checks`
+actions in `n8n-io/github-actions` validate it, assign reviewers, and evaluate
+required reviews. DevHub writes the review overview comment with the same
+parser. Line format:
 
 ```
-<pattern> <@org/team> [required[(k)] | involved[(k)]]
+<pattern> <owner> [required[(k)] | involved[(k)]]
 ```
+
+The owner is a team (`@n8n-io/<team>`), a team alias from `TEAM_ALIASES` in
+`ownership-checks`, or a user (`user:@<login>`). See
+`ownership-checks/README.md` in `n8n-io/github-actions`.
 
 Patterns are a catch-all (`*`), a directory prefix (`packages/x/`), or an
 exact file path. Matching is last-match-wins, so specific rules must come
 after general rules.
 
-The format is strict, enforced by `node .github/scripts/owners/owners.mjs --check`:
+The format is strict, enforced by the `validate-owners` action:
 
-- Tokens on a line come in a fixed order: pattern, one team, then at most
+- Tokens on a line come in a fixed order: pattern, one owner, then at most
   one review option (`required` or `involved`).
-- A review count `(k)` is from 1 to 5.
+- A review count `(k)` is from 1 to 5. A user owner takes a count of 1.
 - Directory patterns end with `/` and must be existing directories; all other
   patterns must be existing files. Duplicate patterns are rejected.
 
-Team existence is not checked by `--check` (it needs an org read token, which
-fork PRs do not have); a separate workflow covers it (DEVP-891).
+Team existence is not checked by the validation (it needs an org read token,
+which fork PRs do not have); a separate workflow covers it (DEVP-891).
 
 The file drives three workflows:
 
 | Workflow                          | Purpose                                                                  |
 |-----------------------------------|--------------------------------------------------------------------------|
-| `ci-owners-validation.yml`        | Validates OWNERS (syntax, dead paths) via `owners.mjs --check` |
+| `ci-owners-validation.yml`        | Validates OWNERS (syntax, dead paths) with the `validate-owners` action |
 | `ci-owners-assign-reviewers.yml`  | Opt-in reviewer auto-assignment (label-triggered)                        |
 | `ci-owners-required-reviews.yml`  | Enforces `required` and `involved` entries through the "Required Reviews" commit status, and calls DevHub for the advisory PR comment |
 

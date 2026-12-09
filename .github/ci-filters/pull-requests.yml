@@ -189,7 +189,6 @@ filters:
       - .github/workflows/**
       - packages/packaging/**
       - .devcontainer/codespaces/*.mjs
-      - OWNERS
       - .gitignore
       - scripts/*.test.mjs
       - scripts/agent-harness.mjs

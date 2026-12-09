@@ -1,6 +1,8 @@
 # n8n OWNERS
 #
-# Format: <pattern> <@org/team> [required[(k)] | involved[(k)]]
+# Format: <pattern> <owner> [required[(k)] | involved[(k)]]
+# An owner is a team (@n8n-io/team), a team alias, or a user (user:@login).
+# See ownership-checks/README.md in n8n-io/github-actions.
 #
 # Examples:
 #   packages/foo/        @n8n-io/team-a              advisory reviewer recommendation
@@ -19,7 +21,7 @@
 # All other entries are advisory (reviewer recommendations and opt-in
 # reviewer auto-assignment).
 #
-# Validated by ci-owners-validation.yml (`node .github/scripts/owners/owners.mjs --check`).
+# Validated by ci-owners-validation.yml.
 
 # Default catch-all (ensures every file gets at least one reviewer).
 # Developer Platform finds the right owner for unassigned files.

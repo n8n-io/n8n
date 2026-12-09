@@ -1,7 +1,7 @@
 name: 'CI: Validate OWNERS'
 
-# Validates OWNERS strictly: line syntax (pattern, one team,
-# then options), duplicate patterns, and patterns that no longer point at an
+# Validates OWNERS with the shared validate-owners action: line syntax, team
+# aliases, duplicate patterns, and patterns that no longer point at an
 # existing file or directory. Runs on OWNERS changes and on changes to the
 # owned paths, so a move or delete that orphans an OWNERS entry fails here.
 #
@@ -41,5 +41,4 @@ jobs:
         with:
           persist-credentials: false
 
-      # owners.mjs only uses node built-ins, so no dependency install is needed.
-      - run: node .github/scripts/owners/owners.mjs --check
+      - uses: n8n-io/github-actions/ownership-checks/actions/validate-owners@668eb5034837e75a4803443bd0eb88d5969b6ce1 # ownership-checks/v1.4.0
