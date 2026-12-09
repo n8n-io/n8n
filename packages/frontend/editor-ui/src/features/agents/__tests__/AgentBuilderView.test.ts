@@ -9036,6 +9036,60 @@ describe('AgentBuilderView — full-width AI panel', () => {
 		expect(dock().attributes('data-full-width')).toBeUndefined();
 	});
 
+	it('should end full width when a build ends and the agent is not runnable', async () => {
+		useBlankSavedAgent();
+		getAgentMock.mockResolvedValue(makeAgentResponse({ isRunnable: false }));
+		const wrapper = await renderView();
+		expect(dockOf(wrapper).attributes('data-full-width')).toBe('true');
+
+		await wrapper.get('[data-testid="ai-panel-emit-building"]').trigger('click');
+		await wrapper.get('[data-testid="ai-panel-stop-building"]').trigger('click');
+		await flushPromises();
+
+		expect(dockOf(wrapper).attributes('data-full-width')).toBeUndefined();
+		expect(
+			wrapper.getComponent({ name: 'AgentBuilderEditorColumn' }).attributes('inert'),
+		).toBeUndefined();
+	});
+
+	it('should not return to full width when the user reopens the closed assistant', async () => {
+		useBlankSavedAgent();
+		const wrapper = await renderView();
+		const vm = wrapper.vm as unknown as { toggleAiPanel: () => void };
+		expect(dockOf(wrapper).attributes('data-full-width')).toBe('true');
+
+		vm.toggleAiPanel();
+		await nextTick();
+		vm.toggleAiPanel();
+		await nextTick();
+
+		expect(dockOf(wrapper).attributes('data-full-width')).toBeUndefined();
+		expect(
+			wrapper.getComponent({ name: 'AgentBuilderEditorColumn' }).attributes('inert'),
+		).toBeUndefined();
+	});
+
+	it('should not carry full width over to the next agent while it loads', async () => {
+		useBlankSavedAgent();
+		const wrapper = await renderView();
+		expect(dockOf(wrapper).attributes('data-full-width')).toBe('true');
+
+		getAgentMock.mockReturnValue(new Promise(() => {}));
+		localStorage.setItem('N8N_AGENT_AI_PANEL_OPEN:p1:a2', 'true');
+		routeParams.agentId = 'a2';
+		await flushPromises();
+
+		expect(dockOf(wrapper).attributes('data-full-width')).toBeUndefined();
+	});
+
+	it('should not start full width when a blank agent is archived', async () => {
+		useBlankSavedAgent();
+		getAgentMock.mockResolvedValue(makeAgentResponse({ isArchived: true }));
+		const wrapper = await renderView();
+
+		expect(dockOf(wrapper).attributes('data-full-width')).toBeUndefined();
+	});
+
 	it('when isRunnable is reset ai panel shouldnt be full width', async () => {
 		history.replaceState({ instanceAiPendingAgentId: 'a1' }, '');
 		const wrapper = await renderView();
@@ -9147,6 +9201,22 @@ describe('AgentBuilderView — full-width AI panel', () => {
 	it('should not animate the dock width while the user resizes it', async () => {
 		const wrapper = await renderView();
 		const resizer = dockOf(wrapper).getComponent({ name: 'ResizeWrapper' });
+
+		resizer.vm.$emit('resizestart');
+		await nextTick();
+		expect(dockOf(wrapper).classes()).not.toContain('aiDockAnimated');
+
+		resizer.vm.$emit('resizeend');
+		await nextTick();
+		expect(dockOf(wrapper).classes()).toContain('aiDockAnimated');
+	});
+
+	it('should not animate the dock width while the user resizes the preview dock', async () => {
+		const wrapper = await renderView();
+		const resizer = wrapper
+			.findAllComponents({ name: 'ResizeWrapper' })
+			.find((candidate) => candidate.findComponent({ name: 'AgentTestDock' }).exists());
+		if (!resizer) throw new Error('Preview dock resizer not found');
 
 		resizer.vm.$emit('resizestart');
 		await nextTick();

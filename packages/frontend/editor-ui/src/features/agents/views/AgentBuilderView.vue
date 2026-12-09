@@ -431,6 +431,7 @@ function closeBuilderChat() {
 		showConfiguration.value = true;
 	} else {
 		isAiPanelOpen.value = false;
+		setAiPanelFullWidth(false);
 	}
 }
 function closeTestChat() {
@@ -805,6 +806,7 @@ function toggleAiPanel() {
 		});
 	}
 	isAiPanelOpen.value = opening;
+	if (!opening) setAiPanelFullWidth(false);
 }
 
 const agentBuilderHref = computed(function getAgentBuilderHref() {
@@ -1227,13 +1229,8 @@ const isAiPanelFullWidth = computed(
 function setAiPanelFullWidth(value: boolean) {
 	aiPanelFullWidthRequested.value = value;
 }
-const hasCompletedBuildTurn = ref(false);
 watch(embeddedAiBuilding, (building, wasBuilding) => {
-	if (wasBuilding && !building) hasCompletedBuildTurn.value = true;
-});
-const hasFinishedFirstBuild = computed(() => isBuilt.value && hasCompletedBuildTurn.value);
-watch(hasFinishedFirstBuild, (finished) => {
-	if (finished) setAiPanelFullWidth(false);
+	if (wasBuilding && !building) setAiPanelFullWidth(false);
 });
 watch([isAiPanelFullWidth, isPreviewDockOpen, isVersionHistoryOpen], ([fullWidth]) => {
 	if (!fullWidth) return;
@@ -1241,7 +1238,11 @@ watch([isAiPanelFullWidth, isPreviewDockOpen, isVersionHistoryOpen], ([fullWidth
 	isVersionHistoryOpen.value = false;
 });
 const isAiDockAnimated = computed(
-	() => initialized.value && isFullWidthAiPanelEnabled.value && !isAiPanelResizing.value,
+	() =>
+		initialized.value &&
+		isFullWidthAiPanelEnabled.value &&
+		!isAiPanelResizing.value &&
+		!isPreviewDockResizing.value,
 );
 defineExpose({ setChatMode });
 watch(
@@ -3188,7 +3189,7 @@ async function initialize({ preserveState = false }: { preserveState?: boolean }
 			activeChatSessionId.value = null;
 			localConfig.value = null;
 			connectedTriggers.value = [];
-			hasCompletedBuildTurn.value = false;
+			setAiPanelFullWidth(openedForPendingAgent.value);
 			resetAgentKnowledge();
 			repointConfig(targetProjectId, targetAgentId);
 			repointConfigValidation(targetProjectId, targetAgentId);
@@ -3251,7 +3252,10 @@ async function initialize({ preserveState = false }: { preserveState?: boolean }
 			if (!isCurrentInitialization()) return;
 			if (!preserveState) {
 				setAiPanelFullWidth(
-					canEditAgent.value && localConfig.value !== null && isAgentConfigBlank(localConfig.value),
+					canEditAgent.value &&
+						!isAgentArchived.value &&
+						localConfig.value !== null &&
+						isAgentConfigBlank(localConfig.value),
 				);
 			}
 			persistMissingPersonalisationGradient();
