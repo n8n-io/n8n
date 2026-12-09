@@ -50,6 +50,7 @@ import {
 	moveCallCacheControlToLastMessage,
 } from '../model/prompt-cache';
 import {
+	fitThinkingBudgetIntoOutputLimit,
 	getProviderQuirks,
 	PROVIDER_QUIRKS,
 	resolveDefaultMaxOutputTokens,
@@ -92,6 +93,7 @@ export interface StaticLoopContext {
 	providerOptions?: Record<string, JSONObject>;
 	outputSpec?: ReturnType<typeof Output.object>;
 	maxOutputTokens?: number;
+	outputLimit?: number;
 }
 
 /**
@@ -134,14 +136,27 @@ export class RuntimeContextBuilder {
 		);
 
 		const outputSpec = this.buildOutputSpec(outputSchema, ai);
+		// Only a limit set on the agent holds the thinking budget. A limit of the run
+		// or of the model quirks goes to the SDK unchanged.
+		const outputLimit =
+			execOptions?.maxOutputTokens === undefined ? this.config.maxOutputTokens : undefined;
+		const fitted =
+			outputLimit !== undefined
+				? fitThinkingBudgetIntoOutputLimit(outputLimit, providerOptions)
+				: {
+						maxOutputTokens:
+							execOptions?.maxOutputTokens ?? resolveDefaultMaxOutputTokens(this.modelId),
+						providerOptions,
+					};
 
 		return {
 			model,
 			aiProviderTools,
 			reasoning: this.resolveReasoning(),
-			providerOptions: providerOptions as Record<string, JSONObject> | undefined,
+			providerOptions: fitted.providerOptions as Record<string, JSONObject> | undefined,
 			outputSpec,
-			maxOutputTokens: execOptions?.maxOutputTokens ?? resolveDefaultMaxOutputTokens(this.modelId),
+			maxOutputTokens: fitted.maxOutputTokens,
+			...(outputLimit !== undefined ? { outputLimit } : {}),
 		};
 	}
 

@@ -18,6 +18,26 @@ describe('AgentMarkdownChunk', () => {
 	beforeEach(() => {
 		routerPush.mockReset();
 	});
+	it.each(['/projects/p1/agents/a1/preview', '/projects/p1/agents/a1?openPreview=true'])(
+		'renders agent Preview links as Test in standalone Assistant agent conversations for %s',
+		async (href) => {
+			const openAgentChatPreview = vi.fn(() => true);
+			const wrapper = mount(AgentMarkdownChunk, {
+				props: { source: `Try it in [Preview](${href}).` },
+				global: { provide: { openAgentChatPreview } },
+			});
+			await flushPromises();
+
+			const link = wrapper.get('a');
+			expect(link.text()).toBe('Test');
+			expect(wrapper.text()).toContain('Try it in Test.');
+
+			await link.trigger('click');
+			expect(openAgentChatPreview).toHaveBeenCalledExactlyOnceWith('a1', 'p1');
+			expect(routerPush).not.toHaveBeenCalled();
+		},
+	);
+
 	it('opens agent Preview links outside the standalone Agents UI through the provider', async () => {
 		const openAgentChatPreview = vi.fn(() => true);
 		const wrapper = mount(AgentMarkdownChunk, {

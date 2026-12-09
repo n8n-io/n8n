@@ -95,7 +95,9 @@ describe('McpServerToolsService.addNodeTool', () => {
 		expect(events.emit).toHaveBeenCalledWith('mcp-server-tool-added', {
 			...ACTOR,
 			serverId: SERVER_ID,
+			toolId: expect.any(String),
 			toolKind: 'node',
+			draftSource: 'defaults',
 		});
 	});
 
@@ -110,18 +112,46 @@ describe('McpServerToolsService.addNodeTool', () => {
 	});
 });
 
+describe('McpServerToolsService.checkNodeTool', () => {
+	it('runs the check of addNodeTool and saves nothing', async () => {
+		const { service, tools, nodes } = setup();
+
+		await service.checkNodeTool(USER, PROJECT_ID, slackNode());
+
+		expect(nodes.check).toHaveBeenCalledWith(USER, PROJECT_ID, slackNode());
+		expect(tools.addNodeTool).not.toHaveBeenCalled();
+	});
+
+	it('throws the message of the check', async () => {
+		const { service, nodes } = setup();
+		nodes.check.mockResolvedValue({ ok: false, message: 'The node "x" cannot be a tool.' });
+
+		await expect(service.checkNodeTool(USER, PROJECT_ID, slackNode())).rejects.toThrow(
+			'The node "x" cannot be a tool.',
+		);
+	});
+});
+
 describe('McpServerToolsService.updateNodeTool', () => {
-	it('keeps the tool name when the node name stays, and takes the new description', async () => {
-		const { service, tools, nodes } = setup([toolRow({ toolName: 'post_message' })]);
+	it('keeps the tool name when the node name stays, takes the new description, and emits tool updated', async () => {
+		const { service, tools, nodes, events } = setup([toolRow({ toolName: 'post_message' })]);
 		nodes.check.mockResolvedValue({ ok: true, description: 'Update a message in Slack' });
 		const node = { ...slackNode(), nodeParameters: { resource: 'message', operation: 'update' } };
 
-		await service.updateNodeTool(USER, PROJECT_ID, SERVER_ID, TOOL_ID, node);
+		await service.updateNodeTool(USER, PROJECT_ID, SERVER_ID, TOOL_ID, node, ACTOR);
 
 		expect(tools.updateInServer).toHaveBeenCalledWith(SERVER_ID, TOOL_ID, {
 			toolName: 'post_message',
 			description: 'Update a message in Slack',
 			toolData: { node },
+		});
+		expect(events.emit).toHaveBeenCalledWith('mcp-server-tool-updated', {
+			...ACTOR,
+			serverId: SERVER_ID,
+			toolId: TOOL_ID,
+			toolKind: 'node',
+			fields: ['description', 'inputs'],
+			draftSource: 'defaults',
 		});
 	});
 
@@ -132,17 +162,24 @@ describe('McpServerToolsService.updateNodeTool', () => {
 		]);
 		const renamed = { ...slackNode(), name: 'Notify team' };
 
-		await service.updateNodeTool(USER, PROJECT_ID, SERVER_ID, TOOL_ID, renamed);
+		await service.updateNodeTool(USER, PROJECT_ID, SERVER_ID, TOOL_ID, renamed, ACTOR);
 		expect(tools.updateInServer).toHaveBeenLastCalledWith(
 			SERVER_ID,
 			TOOL_ID,
 			expect.objectContaining({ toolName: 'notify_team' }),
 		);
 
-		await service.updateNodeTool(USER, PROJECT_ID, SERVER_ID, TOOL_ID, {
-			...slackNode(),
-			name: 'Post update',
-		});
+		await service.updateNodeTool(
+			USER,
+			PROJECT_ID,
+			SERVER_ID,
+			TOOL_ID,
+			{
+				...slackNode(),
+				name: 'Post update',
+			},
+			ACTOR,
+		);
 		expect(tools.updateInServer).toHaveBeenLastCalledWith(
 			SERVER_ID,
 			TOOL_ID,
@@ -154,7 +191,7 @@ describe('McpServerToolsService.updateNodeTool', () => {
 		const { service, tools } = setup([toolRow({ kind: 'workflow', targetId: 'wf-1' })]);
 
 		await expect(
-			service.updateNodeTool(USER, PROJECT_ID, SERVER_ID, TOOL_ID, slackNode()),
+			service.updateNodeTool(USER, PROJECT_ID, SERVER_ID, TOOL_ID, slackNode(), ACTOR),
 		).rejects.toThrow(BadRequestError);
 		expect(tools.updateInServer).not.toHaveBeenCalled();
 	});
@@ -202,7 +239,7 @@ describe('McpServerToolsService node tool reads and edits', () => {
 		const { service, tools } = setup([toolRow()]);
 
 		await expect(
-			service.updateTool(PROJECT_ID, SERVER_ID, TOOL_ID, { toolName: 'other_name' }),
+			service.updateTool(PROJECT_ID, SERVER_ID, TOOL_ID, { toolName: 'other_name' }, ACTOR),
 		).rejects.toThrow(BadRequestError);
 		expect(tools.updateInServer).not.toHaveBeenCalled();
 	});

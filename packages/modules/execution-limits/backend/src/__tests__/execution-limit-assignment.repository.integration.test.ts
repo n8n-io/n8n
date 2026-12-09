@@ -170,6 +170,38 @@ describe('ExecutionLimitAssignmentRepository', () => {
 		});
 	});
 
+	describe('findPageOfProjectsWithPolicy', () => {
+		it('returns one page of distinct project IDs sorted by ID, and the count of all projects with a policy', async () => {
+			const projects = await Promise.all([1, 2, 3].map(async () => await createTeamProject()));
+			await createTeamProject();
+			const [named, unlimited] = [
+				await insertPolicy(),
+				await insertPolicy({ maxExecutions: null }),
+			];
+			await assignPolicyToProject(named, projects[0].id);
+			await assignPolicyToProject(unlimited, projects[1].id);
+			await assignPolicyToProject(await insertPolicy({ name: null }), projects[2].id);
+			// A second row for one project must not give a second item.
+			await assignPolicyToProject(unlimited, projects[0].id);
+			const sortedIds = projects.map(({ id }) => id).sort();
+
+			const first = await repository.findPageOfProjectsWithPolicy({ offset: 0, limit: 2 }, {});
+			const second = await repository.findPageOfProjectsWithPolicy({ offset: 2, limit: 2 }, {});
+
+			expect(first).toEqual({ items: sortedIds.slice(0, 2), count: 3 });
+			expect(second).toEqual({ items: sortedIds.slice(2), count: 3 });
+		});
+
+		it('returns an empty page and a count of 0 when no project has a policy', async () => {
+			await createTeamProject();
+
+			expect(await repository.findPageOfProjectsWithPolicy({ offset: 0, limit: 10 }, {})).toEqual({
+				items: [],
+				count: 0,
+			});
+		});
+	});
+
 	describe('shared policy assignments', () => {
 		it('gives each project this policy only', async () => {
 			const [first, second] = [await createTeamProject(), await createTeamProject()];
@@ -315,6 +347,55 @@ describe('ExecutionLimitAssignmentRepository', () => {
 			expect(await repository.findProjectSpecificLimits(withOwn.id, {})).toBeNull();
 			expect(await policyIdsOf(withShared.id)).toEqual([shared]);
 		});
+
+		it('setProjectSpecificLimits returns the id of the project-specific policy', async () => {
+			const project = await createTeamProject();
+
+			const id = await repository.setProjectSpecificLimits(project.id, limits, {});
+			const again = await repository.setProjectSpecificLimits(project.id, limits, {});
+
+			expect(await policyIdsOf(project.id)).toEqual([id]);
+			expect(again).toBe(id);
+		});
+
+		it('removeAllAssignmentsOfProject removes the project-specific policy and every named assignment', async () => {
+			const project = await createTeamProject();
+			await repository.setProjectSpecificLimits(project.id, limits, {});
+			const [own] = await policyIdsOf(project.id);
+			const [named, otherNamed] = [await insertPolicy(), await insertPolicy()];
+			await assignPolicyToProject(named, project.id);
+			await assignPolicyToProject(otherNamed, project.id);
+
+			await repository.removeAllAssignmentsOfProject(project.id, {});
+
+			expect(await rowExists(own)).toBe(false);
+			expect(await policyIdsOf(project.id)).toEqual([]);
+			expect(await rowExists(named)).toBe(true);
+			expect(await rowExists(otherNamed)).toBe(true);
+		});
+
+		it('removeAllAssignmentsOfProject leaves other projects as they are', async () => {
+			const [target, other] = [await createTeamProject(), await createTeamProject()];
+			await repository.setProjectSpecificLimits(other.id, limits, {});
+			const [otherOwn] = await policyIdsOf(other.id);
+			const shared = await insertPolicy();
+			await assignPolicyToProject(shared, target.id);
+			await assignPolicyToProject(shared, other.id);
+
+			await repository.removeAllAssignmentsOfProject(target.id, {});
+
+			expect(await projectsOf(shared)).toEqual([other.id]);
+			expect(await policyIdsOf(other.id)).toEqual(expect.arrayContaining([otherOwn, shared]));
+			expect(await rowExists(otherOwn)).toBe(true);
+		});
+
+		it('removeAllAssignmentsOfProject does nothing for a project with no assignment', async () => {
+			const project = await createTeamProject();
+
+			await expect(
+				repository.removeAllAssignmentsOfProject(project.id, {}),
+			).resolves.toBeUndefined();
+		});
 	});
 
 	describe('scope assignments', () => {
@@ -346,6 +427,89 @@ describe('ExecutionLimitAssignmentRepository', () => {
 
 			expect(await scopesOf(newProjects)).toEqual([]);
 			expect(await scopesOf(personal)).toEqual(['personalProjects']);
+		});
+
+		it('finds no policy for a scope with no policy, also when another scope has one', async () => {
+			await assignPolicyToScope(await insertPolicy(), 'personalProjects');
+
+			expect(await repository.findScopePolicyId('newProjects', {})).toBeNull();
+		});
+
+		it('finds the policy of the given scope only', async () => {
+			const [newProjects, personal] = [await insertPolicy(), await insertPolicy()];
+			await assignPolicyToScope(newProjects, 'newProjects');
+			await assignPolicyToScope(personal, 'personalProjects');
+
+			expect(await repository.findScopePolicyId('newProjects', {})).toBe(newProjects);
+		});
+
+		it('finds the lowest policy id when a scope has two policies', async () => {
+			const ids = [await insertPolicy(), await insertPolicy()];
+			for (const id of ids) await assignPolicyToScope(id, 'newProjects');
+
+			expect(await repository.findScopePolicyId('newProjects', {})).toBe(ids.sort()[0]);
+		});
+
+		it('finds the same policy inside a transaction', async () => {
+			const policyId = await insertPolicy();
+			await assignPolicyToScope(policyId, 'newProjects');
+
+			const found = await Container.get(TransactionRunner).run(
+				{},
+				async (ctx) => await repository.findScopePolicyId('newProjects', ctx),
+			);
+
+			expect(found).toBe(policyId);
+		});
+	});
+
+	describe('findProjectsOfPolicy', () => {
+		it('returns only the projects of that policy, as id and name', async () => {
+			const [policy, other] = [await insertPolicy(), await insertPolicy()];
+			const mine = await createTeamProject('Mine');
+			const theirs = await createTeamProject('Theirs');
+			await createTeamProject('Unassigned');
+			await assignPolicyToProject(policy, mine.id);
+			await assignPolicyToProject(other, theirs.id);
+
+			const page = await repository.findProjectsOfPolicy(policy, { offset: 0, limit: 10 }, {});
+
+			expect(page).toEqual({ items: [{ id: mine.id, name: 'Mine' }], count: 1 });
+		});
+
+		it('returns an empty page for a policy with no projects', async () => {
+			const policy = await insertPolicy();
+
+			const page = await repository.findProjectsOfPolicy(policy, { offset: 0, limit: 10 }, {});
+
+			expect(page).toEqual({ items: [], count: 0 });
+		});
+
+		it('sorts by name, then by id', async () => {
+			const policy = await insertPolicy();
+			const charlie = await createTeamProject('Charlie');
+			const twins = [await createTeamProject('Alpha'), await createTeamProject('Alpha')];
+			const bravo = await createTeamProject('Bravo');
+			for (const project of [charlie, ...twins, bravo]) {
+				await assignPolicyToProject(policy, project.id);
+			}
+
+			const { items } = await repository.findProjectsOfPolicy(policy, { offset: 0, limit: 10 }, {});
+
+			const [firstTwin, secondTwin] = twins.map(({ id }) => id).sort();
+			expect(items.map(({ id }) => id)).toEqual([firstTwin, secondTwin, bravo.id, charlie.id]);
+		});
+
+		it('returns a page with offset and limit, and the total as count', async () => {
+			const policy = await insertPolicy();
+			for (const name of ['Alpha', 'Bravo', 'Charlie']) {
+				await assignPolicyToProject(policy, (await createTeamProject(name)).id);
+			}
+
+			const page = await repository.findProjectsOfPolicy(policy, { offset: 1, limit: 1 }, {});
+
+			expect(page.items.map(({ name }) => name)).toEqual(['Bravo']);
+			expect(page.count).toBe(3);
 		});
 	});
 });

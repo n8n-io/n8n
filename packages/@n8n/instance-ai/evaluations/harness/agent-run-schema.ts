@@ -1,11 +1,12 @@
 // ---------------------------------------------------------------------------
 // Agent runtime case contract. Shared with lang-tracer:
-// `agentRun` on the case says how its seeded Agent is run, and `userTurns` /
-// `sessions` on a scenario say how the simulated user talks to it.
+// `agentRun` on the case says how its seeded Agent is run, and `sessions` on a
+// scenario say how the simulated user talks to it.
 // ---------------------------------------------------------------------------
 
 import {
 	agentConfigOverrideError,
+	instanceAiEvalAgentApprovalPolicySchema,
 	instanceAiEvalAgentRunOptionsSchema,
 	mergeAgentConfigOverrides,
 } from '@n8n/api-types';
@@ -29,13 +30,18 @@ export const AgentRunSchema = z
 		/** The seed id of the Agent under test. Defaults to the first seeded Agent. */
 		agent: z.string().min(1).optional(),
 		configOverrides: instanceAiEvalAgentRunOptionsSchema.shape.configOverrides,
+		/** The time the Agent sees as now (ISO date-time with offset), so a
+		 *  date-dependent case gives the same result on any day. */
+		now: instanceAiEvalAgentRunOptionsSchema.shape.now,
+		/** The IANA timezone the Agent sees with `now`. Default: the instance's. */
+		timezone: instanceAiEvalAgentRunOptionsSchema.shape.timezone,
 		/** Removed and ignored: a direct run always keeps the seeded memory. Still
 		 *  accepted so stored cases load; `selectCases` warns about it. */
 		keepMemory: z.boolean().optional(),
 		previewChat: instanceAiEvalAgentRunOptionsSchema.shape.previewChat,
 	})
 	.strict(
-		'agentRun takes only agent, configOverrides and previewChat. Any agentRun runs the seeded Agent directly, so there is no mode — remove it',
+		'agentRun takes only agent, configOverrides, now, timezone and previewChat. Any agentRun runs the seeded Agent directly, so there is no mode — remove it',
 	);
 
 export type AgentRun = z.infer<typeof AgentRunSchema>;
@@ -80,10 +86,12 @@ function runsWithMemory(testCase: AgentRunOptionsCase): boolean {
 export function agentRunOptions(testCase: AgentRunOptionsCase) {
 	const { agentRun } = testCase;
 	if (!agentRun) return undefined;
-	const { configOverrides, previewChat } = agentRun;
+	const { configOverrides, now, timezone, previewChat } = agentRun;
 	return {
 		...(runsWithMemory(testCase) ? { keepMemory: true } : {}),
 		...(configOverrides !== undefined ? { configOverrides } : {}),
+		...(now !== undefined ? { now } : {}),
+		...(timezone !== undefined ? { timezone } : {}),
 		...(previewChat === true ? { previewChat } : {}),
 	};
 }
@@ -131,9 +139,20 @@ export const AgentExpectationsSchema = z.array(z.string().min(1)).superRefine((l
 	}
 });
 
-/** A session may grade what happened in it, e.g. recall in a later session. */
+/** What the eval answers when a tool call asks for approval:
+ *  `approve` (the default), `deny`, or `{ deny: [tool names] }`. */
+export const AgentApprovalsSchema = instanceAiEvalAgentApprovalPolicySchema;
+
+export type AgentApprovals = z.infer<typeof AgentApprovalsSchema>;
+
+/** A session may grade what happened in it, e.g. recall in a later session.
+ *  `firstMessage` is sent word for word as the session's first message;
+ *  without it the simulated user writes the opening from `goal`. Its
+ *  `approvals` replaces the scenario's for the session. */
 export const AgentSessionSchema = AgentUserTurnsSchema.extend({
+	firstMessage: z.string().min(1).optional(),
 	expectations: AgentExpectationsSchema.optional(),
+	approvals: AgentApprovalsSchema.optional(),
 }).strict();
 
 export type AgentSession = z.infer<typeof AgentSessionSchema>;
@@ -144,10 +163,14 @@ export const AgentSessionsSchema = z.array(AgentSessionSchema).min(1).max(MAX_SE
 export const agentScenarioFields = {
 	/** Required (≥1, here or on a session) in direct mode. */
 	expectations: AgentExpectationsSchema.optional(),
-	/** Omitted = a single opening message, as today. */
+	/** Deprecated: use one session instead. Still runs, as one session that
+	 *  opens with the seed's message; `selectCases` warns about it. */
 	userTurns: AgentUserTurnsSchema.optional(),
-	/** One thread per session, all for the same user (episodic memory). */
+	/** Omitted = a single opening message. One thread per session, all for the
+	 *  same user (episodic memory). */
 	sessions: AgentSessionsSchema.optional(),
+	/** Omitted = every approval request is granted. */
+	approvals: AgentApprovalsSchema.optional(),
 };
 
 /** Case fields that drive the assistant build. A direct run has no assistant
@@ -194,6 +217,7 @@ export interface AgentScenarioView {
 	successCriteria?: string;
 	seedDataTables?: TableShape[];
 	userTurns?: unknown;
+	approvals?: unknown;
 	expectations?: string[];
 	sessions?: Array<Partial<AgentSession>>;
 }
@@ -303,6 +327,17 @@ function agentRefIssues(c: AgentRunCaseView): CaseIssue[] {
 	];
 }
 
+/** A timezone only says how the pinned `now` reads. */
+function pinnedClockIssues(c: AgentRunCaseView): CaseIssue[] {
+	if (c.agentRun?.timezone === undefined || c.agentRun.now !== undefined) return [];
+	return [
+		{
+			path: ['agentRun', 'timezone'],
+			message: 'agentRun.timezone sets the zone of the pinned date — set agentRun.now too',
+		},
+	];
+}
+
 /** Overrides must give the Agent under test a valid config, as the server checks too. */
 function configOverrideIssues(c: AgentRunCaseView): CaseIssue[] {
 	const overrides = c.agentRun?.configOverrides;
@@ -335,13 +370,14 @@ function scenarioTurnIssues(c: AgentRunCaseView): CaseIssue[] {
 		const hasTurns = scenario.userTurns !== undefined;
 		const hasSessions = scenario.sessions !== undefined;
 		const hasExpectations = scenario.expectations !== undefined;
-		if (!hasTurns && !hasSessions && !hasExpectations) return [];
+		const hasApprovals = scenario.approvals !== undefined;
+		if (!hasTurns && !hasSessions && !hasExpectations && !hasApprovals) return [];
 		if (!c.agentRun) {
 			return [
 				{
 					path: ['executionScenarios', index],
 					message:
-						'userTurns, sessions and expectations drive an Agent run — they need agentRun on the case',
+						'userTurns, sessions, expectations and approvals drive an Agent run — they need agentRun on the case',
 				},
 			];
 		}
@@ -440,6 +476,7 @@ export function findAgentRunIssues(c: AgentRunCaseView): CaseIssue[] {
 		...seedIssues(c),
 		...agentRefIssues(c),
 		...configOverrideIssues(c),
+		...pinnedClockIssues(c),
 		...scenarioCountIssues(c),
 		...scenarioNameIssues(c),
 		...scenarioExpectationIssues(c),

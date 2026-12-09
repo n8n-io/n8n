@@ -23,7 +23,8 @@ import {
 	watch,
 } from 'vue';
 
-import { BASE_NODE_SURVEY_URL, NodeVersionNewParameterKey, VIEWS } from '@/app/constants';
+import { BASE_NODE_SURVEY_URL, NodeVersionNewParameterKey } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 
 import NDVSubConnections from '@/features/ndv/panel/components/NDVSubConnections.vue';
 import NodeCredentials from '@/features/credentials/components/NodeCredentials.vue';

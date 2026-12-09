@@ -23,6 +23,7 @@ const configs = {
 		plugins,
 		rules: {
 			'@n8n/design-system/no-direct-component-imports': 'error',
+			'@n8n/design-system/no-removed-components': 'error',
 			'@n8n/design-system/require-teleported-tooltip-in-dropdown': 'error',
 		},
 	},
@@ -31,6 +32,7 @@ const configs = {
 		plugins,
 		rules: {
 			'@n8n/design-system/no-direct-component-imports': 'error',
+			'@n8n/design-system/no-removed-components': 'error',
 		},
 	},
 } satisfies Record<string, Linter.Config>;

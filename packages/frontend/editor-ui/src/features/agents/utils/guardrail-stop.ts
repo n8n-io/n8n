@@ -25,14 +25,19 @@ export interface GuardrailStop {
 const GUARDRAIL_STOP_PATTERN =
 	/Tool (call stopped|result blocked) by guardrail: guardrail\.([a-zA-Z]+)\.[A-Za-z0-9_-]+/;
 
-/** Parses a tool guardrail stop from a failed call's error output. */
-export function parseGuardrailStop(toolCall: ToolCall): GuardrailStop | undefined {
-	if (toolCall.state !== TOOL_CALL_STATE.ERROR) return undefined;
-	const match = GUARDRAIL_STOP_PATTERN.exec(String(toolCall.output ?? '').trim());
+/** Parses a tool guardrail stop from the text of a failed call's error output. */
+export function parseGuardrailStopOutput(output: unknown): GuardrailStop | undefined {
+	const match = GUARDRAIL_STOP_PATTERN.exec(String(output ?? '').trim());
 	if (!match) return undefined;
 	const kind = match[2] as AgentToolGuardrailKind;
 	if (!(TOOL_GUARDRAIL_KINDS as readonly string[]).includes(kind)) return undefined;
 	return { kind, stage: match[1] === 'call stopped' ? 'before' : 'after' };
+}
+
+/** Parses a tool guardrail stop from a failed call's error output. */
+export function parseGuardrailStop(toolCall: ToolCall): GuardrailStop | undefined {
+	if (toolCall.state !== TOOL_CALL_STATE.ERROR) return undefined;
+	return parseGuardrailStopOutput(toolCall.output);
 }
 
 /** The callout label for a guardrail stop: names the kind that stopped the call. */

@@ -2836,6 +2836,41 @@ describe('TelemetryEventRelay', () => {
 			});
 		});
 
+		it('should track `workflow-created` for a `ui` create and not for an `n8n-ai` create', async () => {
+			const event: RelayEventMap['workflow-created'] = {
+				user: {
+					id: 'user123',
+					email: 'user@example.com',
+					firstName: 'John',
+					lastName: 'Doe',
+					role: { slug: GLOBAL_OWNER_ROLE.slug },
+				},
+				workflow: mock<IWorkflowBase>({
+					id: 'workflow123',
+					name: 'Test Workflow',
+					nodes: [],
+					connections: {},
+					staticData: {},
+				}),
+				publicApi: false,
+				projectId: 'project123',
+				projectType: 'personal',
+			};
+
+			eventService.emit('workflow-created', { ...event, source: 'n8n-ai' });
+			await flushPromises();
+
+			expect(telemetry.track).not.toHaveBeenCalledWith('User created workflow', expect.anything());
+
+			eventService.emit('workflow-created', { ...event, source: 'ui' });
+			await flushPromises();
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				'User created workflow',
+				expect.objectContaining({ workflow_id: 'workflow123', source: 'ui' }),
+			);
+		});
+
 		it('should track OTEL custom telemetry tag counts on `workflow-created` event', async () => {
 			const event: RelayEventMap['workflow-created'] = {
 				user: {
@@ -6894,10 +6929,12 @@ describe('TelemetryEventRelay', () => {
 	});
 
 	describe('instance AI MCP events', () => {
-		it('tracks on `instance-ai-mcp-registry-connection-created`', () => {
-			eventService.emit('instance-ai-mcp-registry-connection-created', {
-				userId: 'user-1',
+		it('tracks on `assistant-mcp-connection-created`', () => {
+			eventService.emit('assistant-mcp-connection-created', {
+				user: { id: 'user-1' },
+				connectionId: 'conn-1',
 				serverSlug: 'linear',
+				credentialId: 'cred-1',
 			});
 
 			expect(telemetry.track).toHaveBeenCalledWith('Instance AI mcp connected', {
@@ -6906,10 +6943,12 @@ describe('TelemetryEventRelay', () => {
 			});
 		});
 
-		it('tracks on `instance-ai-mcp-registry-connection-deleted`', () => {
-			eventService.emit('instance-ai-mcp-registry-connection-deleted', {
-				userId: 'user-1',
+		it('tracks on `assistant-mcp-connection-deleted`', () => {
+			eventService.emit('assistant-mcp-connection-deleted', {
+				user: { id: 'user-1' },
+				connectionId: 'conn-1',
 				serverSlug: 'linear',
+				credentialId: 'cred-1',
 			});
 
 			expect(telemetry.track).toHaveBeenCalledWith('Instance AI mcp disconnected', {
@@ -7307,32 +7346,78 @@ describe('TelemetryEventRelay', () => {
 			).init();
 		});
 
-		it.each([
-			['mcp-server-created', TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CREATED_CUSTOM_MCP_SERVER],
-			['mcp-server-deleted', TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_DELETED_CUSTOM_MCP_SERVER],
-		] as const)('should track on `%s` event with the user and the source', (eventName, entry) => {
-			mcpEventService.emit(eventName, {
+		it('should track on `mcp-server-created` event with the user and the source', () => {
+			mcpEventService.emit('mcp-server-created', {
 				serverId: 'server-1',
 				projectId: 'p-1',
 				userId: 'user-1',
 				source: 'ui',
 			});
 
-			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(entry, {
-				server_id: 'server-1',
-				project_id: 'p-1',
-				user_id: 'user-1',
-				source: 'ui',
-				thread_id: undefined,
-			});
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CREATED_CUSTOM_MCP_SERVER,
+				{
+					server_id: 'server-1',
+					project_id: 'p-1',
+					user_id: 'user-1',
+					source: 'ui',
+					thread_id: undefined,
+				},
+			);
 		});
 
-		it('tracks a tool that a builder added, with the user id and the source', () => {
+		it('tracks server updates with changed fields', () => {
+			mcpEventService.emit('mcp-server-updated', {
+				serverId: 'server-1',
+				userId: 'user-1',
+				fields: ['name', 'description'],
+				source: 'ui',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_UPDATED_CUSTOM_MCP_SERVER,
+				{
+					server_id: 'server-1',
+					user_id: 'user-1',
+					fields: ['name', 'description'],
+					source: 'ui',
+					thread_id: undefined,
+				},
+			);
+		});
+
+		it('tracks server deletion with server age and tool count', () => {
+			mcpEventService.emit('mcp-server-deleted', {
+				serverId: 'server-1',
+				projectId: 'p-1',
+				userId: 'user-1',
+				serverAgeSeconds: 3600,
+				toolCount: 4,
+				source: 'ui',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_DELETED_CUSTOM_MCP_SERVER,
+				{
+					server_id: 'server-1',
+					project_id: 'p-1',
+					user_id: 'user-1',
+					server_age_seconds: 3600,
+					tool_count: 4,
+					source: 'ui',
+					thread_id: undefined,
+				},
+			);
+		});
+
+		it('tracks a tool that a builder added, with tool_id, draft_source, user id, and source', () => {
 			mcpEventService.emit('mcp-server-tool-added', {
 				serverId: 'server-1',
 				userId: 'user-1',
+				toolId: 'tool-1',
 				source: 'ui',
 				toolKind: 'workflow',
+				draftSource: 'ai',
 			});
 
 			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
@@ -7340,8 +7425,12 @@ describe('TelemetryEventRelay', () => {
 				{
 					server_id: 'server-1',
 					user_id: 'user-1',
+					tool_id: 'tool-1',
 					source: 'ui',
+					thread_id: undefined,
 					tool_kind: 'workflow',
+					draft_source: 'ai',
+					workflow_trigger: undefined,
 				},
 			);
 		});
@@ -7350,18 +7439,74 @@ describe('TelemetryEventRelay', () => {
 			mcpEventService.emit('mcp-server-tool-added', {
 				serverId: 'server-1',
 				userId: 'user-1',
+				toolId: 'tool-1',
 				source: 'ui',
 				toolKind: 'workflow',
+				draftSource: 'defaults',
 				workflowTrigger: 'formTrigger',
 			});
 
 			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
 				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_ADDED_TOOL_TO_CUSTOM_MCP_SERVER,
-				expect.objectContaining({ tool_kind: 'workflow', workflow_trigger: 'formTrigger' }),
+				expect.objectContaining({
+					tool_id: 'tool-1',
+					tool_kind: 'workflow',
+					draft_source: 'defaults',
+					workflow_trigger: 'formTrigger',
+				}),
 			);
 		});
 
-		it('tracks a tool draft, with the field and the status', () => {
+		it('tracks tool updates and tool removals', () => {
+			mcpEventService.emit('mcp-server-tool-updated', {
+				serverId: 'server-1',
+				userId: 'user-1',
+				toolId: 'tool-1',
+				toolKind: 'workflow',
+				fields: ['tool_name', 'inputs'],
+				draftSource: 'edited',
+				source: 'ui',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_UPDATED_CUSTOM_MCP_SERVER_TOOL,
+				{
+					server_id: 'server-1',
+					user_id: 'user-1',
+					tool_id: 'tool-1',
+					tool_kind: 'workflow',
+					fields: ['tool_name', 'inputs'],
+					draft_source: 'edited',
+					source: 'ui',
+					thread_id: undefined,
+				},
+			);
+
+			mcpEventService.emit('mcp-server-tool-removed', {
+				serverId: 'server-1',
+				userId: 'user-1',
+				toolId: 'tool-1',
+				toolKind: 'workflow',
+				toolAgeSeconds: 180,
+				source: 'assistant',
+				threadId: 'thread-1',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_REMOVED_TOOL_FROM_CUSTOM_MCP_SERVER,
+				{
+					server_id: 'server-1',
+					user_id: 'user-1',
+					tool_id: 'tool-1',
+					tool_kind: 'workflow',
+					tool_age_seconds: 180,
+					source: 'assistant',
+					thread_id: 'thread-1',
+				},
+			);
+		});
+
+		it('tracks a tool draft, with the field, status, and duration_ms', () => {
 			mcpEventService.emit('mcp-server-tool-drafted', {
 				serverId: 'server-1',
 				userId: 'user-1',
@@ -7369,6 +7514,7 @@ describe('TelemetryEventRelay', () => {
 				field: 'both',
 				stage: 'add_step',
 				status: 'invalid_answer',
+				durationMs: 850,
 			});
 
 			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
@@ -7381,6 +7527,7 @@ describe('TelemetryEventRelay', () => {
 					field: 'both',
 					stage: 'add_step',
 					status: 'invalid_answer',
+					duration_ms: 850,
 				},
 			);
 		});
@@ -7417,15 +7564,38 @@ describe('TelemetryEventRelay', () => {
 			);
 		});
 
-		it('tracks a tool call with the client, the status, and the duration', () => {
+		it('tracks a signed-out share page client click with signed_in: false and no user_id', () => {
+			mcpEventService.emit('mcp-server-share-clicked', {
+				serverId: 'server-1',
+				client: 'cursor',
+				method: 'deep_link',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CLICKED_CLIENT_ON_MCP_SERVER_SHARE_PAGE,
+				{
+					server_id: 'server-1',
+					client: 'cursor',
+					method: 'deep_link',
+					signed_in: false,
+				},
+			);
+		});
+
+		it('tracks a tool call with tool_id, error_reason, refusal_reason, is_creator, client brand/type, and result_bytes', () => {
 			mcpEventService.emit('mcp-server-tool-called', {
 				serverId: 'server-1',
 				userId: 'user-1',
+				toolId: 'tool-1',
 				clientName: 'Claude Code',
+				isCreator: true,
 				toolKind: 'workflow',
 				workflowTrigger: 'webhook',
 				status: 'error',
+				errorReason: 'refused',
+				refusalReason: 'not_published',
 				durationMs: 1200,
+				resultBytes: 94,
 			});
 
 			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
@@ -7433,16 +7603,23 @@ describe('TelemetryEventRelay', () => {
 				{
 					server_id: 'server-1',
 					user_id: 'user-1',
+					tool_id: 'tool-1',
 					client_name: 'Claude Code',
+					client_brand: 'claude',
+					client_type: 'cli',
+					is_creator: true,
 					tool_kind: 'workflow',
 					workflow_trigger: 'webhook',
 					status: 'error',
+					error_reason: 'refused',
+					refusal_reason: 'not_published',
 					duration_ms: 1200,
+					result_bytes: 94,
 				},
 			);
 		});
 
-		it('tracks a skill read with the client and the skill', () => {
+		it('tracks a skill read with client brand and type', () => {
 			mcpEventService.emit('mcp-server-skill-read', {
 				serverId: 'server-1',
 				userId: 'user-1',
@@ -7456,21 +7633,122 @@ describe('TelemetryEventRelay', () => {
 					server_id: 'server-1',
 					user_id: 'user-1',
 					client_name: 'Claude Code',
+					client_brand: 'claude',
+					client_type: 'cli',
 					skill_id: 'skill-1',
 				},
 			);
 		});
 
-		it('tracks a new connection with the client name', () => {
+		it('tracks a new connection with is_creator, client brand, and client type', () => {
 			mcpEventService.emit('mcp-server-connected', {
 				serverId: 'server-1',
 				userId: 'user-1',
 				clientName: 'Claude Code',
+				isCreator: false,
 			});
 
 			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
 				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CONNECTED_TO_CUSTOM_MCP_SERVER,
-				{ server_id: 'server-1', user_id: 'user-1', client_name: 'Claude Code' },
+				{
+					server_id: 'server-1',
+					user_id: 'user-1',
+					client_name: 'Claude Code',
+					client_brand: 'claude',
+					client_type: 'cli',
+					is_creator: false,
+				},
+			);
+		});
+
+		it('tracks agent run hard stop and client initialize events', () => {
+			mcpEventService.emit('mcp-server-agent-run-stopped', {
+				serverId: 'server-1',
+				userId: 'user-1',
+				toolId: 'tool-1',
+				durationMs: 300_000,
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.CUSTOM_MCP_SERVER_AGENT_RUN_STOPPED,
+				{
+					server_id: 'server-1',
+					user_id: 'user-1',
+					tool_id: 'tool-1',
+					duration_ms: 300_000,
+				},
+			);
+
+			mcpEventService.emit('mcp-server-client-initialized', {
+				serverId: 'server-1',
+				userId: 'user-1',
+				clientName: 'Cursor',
+				clientVersion: '0.50.0',
+				protocolVersion: '2025-06-18',
+				capabilities: ['extensions', 'roots'],
+				extensions: ['io.modelcontextprotocol/skills'],
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.CUSTOM_MCP_CLIENT_INITIALIZED,
+				{
+					server_id: 'server-1',
+					user_id: 'user-1',
+					client_name: 'Cursor',
+					client_brand: 'cursor',
+					client_type: 'ide',
+					client_version: '0.50.0',
+					protocol_version: '2025-06-18',
+					capabilities: ['extensions', 'roots'],
+					extensions: ['io.modelcontextprotocol/skills'],
+				},
+			);
+		});
+
+		it('tracks daily snapshot and hourly requests summary events', () => {
+			mcpEventService.emit('mcp-server-snapshot', {
+				enabled: true,
+				serverCount: 3,
+				projectCount: 2,
+				serversWithoutTools: 1,
+				toolCountByKind: { workflow: 4, agent: 1, node: 0, skill: 2 },
+				brokenToolCountByReason: { deleted: 1 },
+				activeConnectionCount: 5,
+				blockedPersonCount: 1,
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.CUSTOM_MCP_SERVERS_SNAPSHOT,
+				{
+					enabled: true,
+					server_count: 3,
+					project_count: 2,
+					servers_without_tools: 1,
+					tool_count_by_kind: { workflow: 4, agent: 1, node: 0, skill: 2 },
+					broken_tool_count_by_reason: { deleted: 1 },
+					active_connection_count: 5,
+					blocked_person_count: 1,
+				},
+			);
+
+			const requests = [{ method: 'tools/call', outcome: 'ok' as const, count: 10 }];
+			const durations = [{ method: 'tools/call', count: 10, p50: 100, p95: 300, max: 500 }];
+			const oauthSteps = [{ step: 'authorize' as const, outcome: 'ok' as const, count: 2 }];
+			mcpEventService.emit('mcp-server-requests-summary', {
+				requests,
+				durations,
+				oauthSteps,
+				serverCountWithRequests: 2,
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.CUSTOM_MCP_SERVER_REQUESTS_SUMMARY,
+				{
+					requests: JSON.stringify(requests),
+					durations: JSON.stringify(durations),
+					oauth: JSON.stringify(oauthSteps),
+					server_count_with_requests: 2,
+				},
 			);
 		});
 
@@ -7530,6 +7808,57 @@ describe('TelemetryEventRelay', () => {
 					user_id: 'user-1',
 					connection_count: 4,
 					source: 'ui',
+					thread_id: undefined,
+				},
+			);
+		});
+
+		it('tracks a failed builder action with server_id, tool_kind, and thread_id when present', () => {
+			mcpEventService.emit('mcp-server-builder-action-failed', {
+				action: 'add_tool',
+				errorReason: 'conflict',
+				errorName: 'McpServerToolNameTakenError',
+				serverId: 'server-1',
+				toolKind: 'workflow',
+				userId: 'user-1',
+				source: 'assistant',
+				threadId: 'thread-1',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.CUSTOM_MCP_SERVER_BUILDER_ACTION_FAILED,
+				{
+					action: 'add_tool',
+					error_reason: 'conflict',
+					error_name: 'McpServerToolNameTakenError',
+					server_id: 'server-1',
+					tool_kind: 'workflow',
+					user_id: 'user-1',
+					source: 'assistant',
+					thread_id: 'thread-1',
+				},
+			);
+		});
+
+		it('tracks a failed create_server action without server_id, tool_kind, or thread_id', () => {
+			mcpEventService.emit('mcp-server-builder-action-failed', {
+				action: 'create_server',
+				errorReason: 'conflict',
+				errorName: 'McpServerUrlTakenError',
+				userId: 'user-1',
+				source: 'mcp',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.CUSTOM_MCP_SERVER_BUILDER_ACTION_FAILED,
+				{
+					action: 'create_server',
+					error_reason: 'conflict',
+					error_name: 'McpServerUrlTakenError',
+					server_id: undefined,
+					tool_kind: undefined,
+					user_id: 'user-1',
+					source: 'mcp',
 					thread_id: undefined,
 				},
 			);

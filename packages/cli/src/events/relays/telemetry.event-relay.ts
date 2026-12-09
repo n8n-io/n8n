@@ -1,4 +1,4 @@
-import { EMPTY_CANVAS_GROUPS_FLAG } from '@n8n/api-types';
+import { EMPTY_CANVAS_GROUPS_FLAG, getMcpClientBrand, getMcpClientType } from '@n8n/api-types';
 import { LicenseState, ModuleRegistry } from '@n8n/backend-common';
 import { EventService, PostHogClient, EventRelay } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
@@ -414,9 +414,9 @@ export class TelemetryEventRelay extends EventRelay {
 			'custom-role-created': (event) => this.customRoleCreated(event),
 			'custom-role-updated': (event) => this.customRoleUpdated(event),
 			'custom-role-deleted': (event) => this.customRoleDeleted(event),
-			'instance-ai-mcp-registry-connection-created': (event) =>
+			'assistant-mcp-connection-created': (event) =>
 				this.instanceAiMcpRegistryConnectionCreated(event),
-			'instance-ai-mcp-registry-connection-deleted': (event) =>
+			'assistant-mcp-connection-deleted': (event) =>
 				this.instanceAiMcpRegistryConnectionDeleted(event),
 			'hitl-response-actioned': (event) => this.hitlResponseActioned(event),
 			'runner-disconnected': (event) => this.runnerDisconnected(event),
@@ -436,16 +436,25 @@ export class TelemetryEventRelay extends EventRelay {
 			'app-interacted': (event) => this.appInteracted(event),
 			'app-bindings-changed': (event) => this.appBindingsChanged(event),
 			'mcp-server-created': (event) => this.mcpServerCreated(event),
+			'mcp-server-updated': (event) => this.mcpServerUpdated(event),
 			'mcp-server-url-changed': (event) => this.mcpServerUrlChanged(event),
 			'mcp-server-deleted': (event) => this.mcpServerDeleted(event),
 			'mcp-server-tool-added': (event) => this.mcpServerToolAdded(event),
+			'mcp-server-tool-updated': (event) => this.mcpServerToolUpdated(event),
+			'mcp-server-tool-removed': (event) => this.mcpServerToolRemoved(event),
+			'mcp-server-builder-action-failed': (event) => this.mcpServerBuilderActionFailed(event),
 			'mcp-server-tool-called': (event) => this.mcpServerToolCalled(event),
 			'mcp-server-skill-read': (event) => this.mcpServerSkillRead(event),
+			'mcp-server-agent-run-stopped': (event) => this.mcpServerAgentRunStopped(event),
+			'mcp-server-client-initialized': (event) => this.mcpServerClientInitialized(event),
 			'mcp-server-connected': (event) => this.mcpServerConnected(event),
 			'mcp-server-person-blocked': (event) => this.mcpServerPersonBlocked(event),
 			'mcp-server-access-restored': (event) => this.mcpServerAccessRestored(event),
 			'mcp-server-share-viewed': (event) => this.mcpServerShareViewed(event),
+			'mcp-server-share-clicked': (event) => this.mcpServerShareClicked(event),
 			'mcp-server-tool-drafted': (event) => this.mcpServerToolDrafted(event),
+			'mcp-server-snapshot': (event) => this.mcpServerSnapshot(event),
+			'mcp-server-requests-summary': (event) => this.mcpServerRequestsSummary(event),
 		});
 	}
 
@@ -468,21 +477,21 @@ export class TelemetryEventRelay extends EventRelay {
 	// #region Instance AI MCP
 
 	private instanceAiMcpRegistryConnectionCreated({
-		userId,
+		user,
 		serverSlug,
-	}: RelayEventMap['instance-ai-mcp-registry-connection-created']) {
+	}: RelayEventMap['assistant-mcp-connection-created']) {
 		this.telemetry.track('Instance AI mcp connected', {
-			user_id: userId,
+			user_id: user.id,
 			server_slug: serverSlug,
 		});
 	}
 
 	private instanceAiMcpRegistryConnectionDeleted({
-		userId,
+		user,
 		serverSlug,
-	}: RelayEventMap['instance-ai-mcp-registry-connection-deleted']) {
+	}: RelayEventMap['assistant-mcp-connection-deleted']) {
 		this.telemetry.track('Instance AI mcp disconnected', {
-			user_id: userId,
+			user_id: user.id,
 			server_slug: serverSlug,
 		});
 	}
@@ -659,6 +668,22 @@ export class TelemetryEventRelay extends EventRelay {
 		});
 	}
 
+	private mcpServerUpdated({
+		serverId,
+		userId,
+		fields,
+		source,
+		threadId,
+	}: RelayEventMap['mcp-server-updated']) {
+		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_UPDATED_CUSTOM_MCP_SERVER, {
+			server_id: serverId,
+			user_id: userId,
+			fields,
+			source,
+			thread_id: threadId,
+		});
+	}
+
 	private mcpServerUrlChanged({
 		serverId,
 		userId,
@@ -679,6 +704,8 @@ export class TelemetryEventRelay extends EventRelay {
 		serverId,
 		projectId,
 		userId,
+		serverAgeSeconds,
+		toolCount,
 		source,
 		threadId,
 	}: RelayEventMap['mcp-server-deleted']) {
@@ -686,6 +713,8 @@ export class TelemetryEventRelay extends EventRelay {
 			server_id: serverId,
 			project_id: projectId,
 			user_id: userId,
+			server_age_seconds: serverAgeSeconds,
+			tool_count: toolCount,
 			source,
 			thread_id: threadId,
 		});
@@ -694,38 +723,124 @@ export class TelemetryEventRelay extends EventRelay {
 	private mcpServerToolAdded({
 		serverId,
 		userId,
+		toolId,
 		source,
 		threadId,
 		toolKind,
+		draftSource,
 		workflowTrigger,
 	}: RelayEventMap['mcp-server-tool-added']) {
 		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_ADDED_TOOL_TO_CUSTOM_MCP_SERVER, {
 			server_id: serverId,
 			user_id: userId,
+			tool_id: toolId,
 			source,
 			thread_id: threadId,
 			tool_kind: toolKind,
+			draft_source: draftSource,
 			workflow_trigger: workflowTrigger,
 		});
+	}
+
+	private mcpServerToolUpdated({
+		serverId,
+		userId,
+		toolId,
+		toolKind,
+		fields,
+		draftSource,
+		source,
+		threadId,
+	}: RelayEventMap['mcp-server-tool-updated']) {
+		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_UPDATED_CUSTOM_MCP_SERVER_TOOL, {
+			server_id: serverId,
+			user_id: userId,
+			tool_id: toolId,
+			tool_kind: toolKind,
+			fields,
+			draft_source: draftSource,
+			source,
+			thread_id: threadId,
+		});
+	}
+
+	private mcpServerToolRemoved({
+		serverId,
+		userId,
+		toolId,
+		toolKind,
+		toolAgeSeconds,
+		source,
+		threadId,
+	}: RelayEventMap['mcp-server-tool-removed']) {
+		this.telemetry.track(
+			TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_REMOVED_TOOL_FROM_CUSTOM_MCP_SERVER,
+			{
+				server_id: serverId,
+				user_id: userId,
+				tool_id: toolId,
+				tool_kind: toolKind,
+				tool_age_seconds: toolAgeSeconds,
+				source,
+				thread_id: threadId,
+			},
+		);
+	}
+
+	private mcpServerBuilderActionFailed({
+		action,
+		errorReason,
+		errorName,
+		serverId,
+		toolKind,
+		userId,
+		source,
+		threadId,
+	}: RelayEventMap['mcp-server-builder-action-failed']) {
+		this.telemetry.track(
+			TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.CUSTOM_MCP_SERVER_BUILDER_ACTION_FAILED,
+			{
+				action,
+				error_reason: errorReason,
+				error_name: errorName,
+				server_id: serverId,
+				tool_kind: toolKind,
+				user_id: userId,
+				source,
+				thread_id: threadId,
+			},
+		);
 	}
 
 	private mcpServerToolCalled({
 		serverId,
 		userId,
+		toolId,
 		clientName,
+		isCreator,
 		toolKind,
 		workflowTrigger,
 		status,
+		errorReason,
+		refusalReason,
 		durationMs,
+		resultBytes,
 	}: RelayEventMap['mcp-server-tool-called']) {
 		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CALLED_CUSTOM_MCP_SERVER_TOOL, {
 			server_id: serverId,
 			user_id: userId,
+			tool_id: toolId,
 			client_name: clientName,
+			client_brand: getMcpClientBrand(clientName),
+			client_type: getMcpClientType(clientName),
+			is_creator: isCreator,
 			tool_kind: toolKind,
 			workflow_trigger: workflowTrigger,
 			status,
+			error_reason: errorReason,
+			refusal_reason: refusalReason,
 			duration_ms: durationMs,
+			result_bytes: resultBytes,
 		});
 	}
 
@@ -739,7 +854,45 @@ export class TelemetryEventRelay extends EventRelay {
 			server_id: serverId,
 			user_id: userId,
 			client_name: clientName,
+			client_brand: getMcpClientBrand(clientName),
+			client_type: getMcpClientType(clientName),
 			skill_id: skillId,
+		});
+	}
+
+	private mcpServerAgentRunStopped({
+		serverId,
+		userId,
+		toolId,
+		durationMs,
+	}: RelayEventMap['mcp-server-agent-run-stopped']) {
+		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.CUSTOM_MCP_SERVER_AGENT_RUN_STOPPED, {
+			server_id: serverId,
+			user_id: userId,
+			tool_id: toolId,
+			duration_ms: durationMs,
+		});
+	}
+
+	private mcpServerClientInitialized({
+		serverId,
+		userId,
+		clientName,
+		clientVersion,
+		protocolVersion,
+		capabilities,
+		extensions,
+	}: RelayEventMap['mcp-server-client-initialized']) {
+		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.CUSTOM_MCP_CLIENT_INITIALIZED, {
+			server_id: serverId,
+			user_id: userId,
+			client_name: clientName,
+			client_brand: getMcpClientBrand(clientName),
+			client_type: getMcpClientType(clientName),
+			client_version: clientVersion,
+			protocol_version: protocolVersion,
+			capabilities,
+			extensions,
 		});
 	}
 
@@ -747,11 +900,15 @@ export class TelemetryEventRelay extends EventRelay {
 		serverId,
 		userId,
 		clientName,
+		isCreator,
 	}: RelayEventMap['mcp-server-connected']) {
 		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CONNECTED_TO_CUSTOM_MCP_SERVER, {
 			server_id: serverId,
 			user_id: userId,
 			client_name: clientName,
+			client_brand: getMcpClientBrand(clientName),
+			client_type: getMcpClientType(clientName),
+			is_creator: isCreator,
 		});
 	}
 
@@ -808,6 +965,22 @@ export class TelemetryEventRelay extends EventRelay {
 		});
 	}
 
+	private mcpServerShareClicked({
+		serverId,
+		client,
+		method,
+	}: RelayEventMap['mcp-server-share-clicked']) {
+		this.telemetry.track(
+			TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CLICKED_CLIENT_ON_MCP_SERVER_SHARE_PAGE,
+			{
+				server_id: serverId,
+				client,
+				method,
+				signed_in: false,
+			},
+		);
+	}
+
 	private mcpServerToolDrafted({
 		serverId,
 		userId,
@@ -816,6 +989,7 @@ export class TelemetryEventRelay extends EventRelay {
 		field,
 		stage,
 		status,
+		durationMs,
 	}: RelayEventMap['mcp-server-tool-drafted']) {
 		this.telemetry.track(
 			TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_DRAFTED_TOOL_OF_CUSTOM_MCP_SERVER,
@@ -827,8 +1001,46 @@ export class TelemetryEventRelay extends EventRelay {
 				field,
 				stage,
 				status,
+				duration_ms: durationMs,
 			},
 		);
+	}
+
+	private mcpServerSnapshot({
+		enabled,
+		serverCount,
+		projectCount,
+		serversWithoutTools,
+		toolCountByKind,
+		brokenToolCountByReason,
+		activeConnectionCount,
+		blockedPersonCount,
+	}: RelayEventMap['mcp-server-snapshot']) {
+		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.CUSTOM_MCP_SERVERS_SNAPSHOT, {
+			enabled,
+			server_count: serverCount,
+			project_count: projectCount,
+			servers_without_tools: serversWithoutTools,
+			tool_count_by_kind: toolCountByKind,
+			broken_tool_count_by_reason: brokenToolCountByReason,
+			active_connection_count: activeConnectionCount,
+			blocked_person_count: blockedPersonCount,
+		});
+	}
+
+	private mcpServerRequestsSummary({
+		requests,
+		durations,
+		oauthSteps,
+		serverCountWithRequests,
+	}: RelayEventMap['mcp-server-requests-summary']) {
+		// JSON text keeps one warehouse column per property, whatever methods and outcomes occur.
+		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.CUSTOM_MCP_SERVER_REQUESTS_SUMMARY, {
+			requests: JSON.stringify(requests),
+			durations: JSON.stringify(durations),
+			oauth: JSON.stringify(oauthSteps),
+			server_count_with_requests: serverCountWithRequests,
+		});
 	}
 
 	// #endregion
@@ -1818,6 +2030,9 @@ export class TelemetryEventRelay extends EventRelay {
 		uiContext,
 		source = 'ui',
 	}: RelayEventMap['workflow-created']) {
+		// The Assistant reports its builds through its own events.
+		if (source === 'n8n-ai') return;
+
 		const { nodeGraph } = TelemetryHelpers.generateNodesGraph(workflow, this.nodeTypes);
 
 		this.telemetry.track('User created workflow', {

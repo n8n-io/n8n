@@ -15,6 +15,7 @@ on:
 
 jobs:
   pr-policy:
+    if: github.event_name != 'issue_comment'
     uses: ./.github/workflows/ci-pr-policy-reusable.yml
 
   handle-size-override:
@@ -181,7 +182,7 @@ jobs:
       - name: Setup Node.js
         uses: ./.github/actions/setup-nodejs
         with:
-          build-command: pnpm turbo run build --filter=@n8n/code-health --filter=@n8n/playwright-janitor
+          build-command: pnpm turbo run build build:test-tooling --filter=@n8n/code-health --filter=@n8n/playwright-janitor
 
       # `github.base_ref` is empty on merge_group events.
       - name: Resolve base branch
@@ -277,7 +278,7 @@ jobs:
         with:
           # knip loads every vite, vitest, eslint and stylelint config file. These
           # import the shared config packages from `dist`, so build those first.
-          build-command: pnpm turbo run build --filter=@n8n/vitest-config --filter=@n8n/eslint-config --filter=@n8n/stylelint-config --filter=@n8n/frontend-vite-config --filter=@n8n/eslint-plugin-community-nodes --filter=@n8n/node-cli
+          build-command: pnpm turbo run build build:lint-config build:test-tooling --filter=@n8n/vitest-config --filter=@n8n/oxlint-config --filter=@n8n/eslint-config --filter=@n8n/stylelint-config --filter=@n8n/frontend-vite-config --filter=@n8n/eslint-plugin-community-nodes --filter=@n8n/node-cli
 
       - name: Run knip
         run: pnpm knip
@@ -307,7 +308,7 @@ jobs:
   required-pr-quality-checks:
     name: Required PR Quality Checks
     needs: [pr-policy, check-pr-size, check-merge-queue-guard, check-static-analysis, check-n8n-node, check-knip, check-do-not-merge]
-    if: always()
+    if: always() && needs.pr-policy.result != 'skipped'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
