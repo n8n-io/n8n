@@ -32,6 +32,8 @@ export class DbConnectionOptions {
 			port: dbConfig.port,
 			username: dbConfig.user,
 			password: dbConfig.password,
+			// The connection has no TLS, and MySQL 8 needs the server's RSA key to sign in with caching_sha2_password
+			...(dbType === 'mysqldb' && { extra: { allowPublicKeyRetrieval: true } }),
 		};
 	}
 
@@ -143,8 +145,6 @@ export class DbConnectionOptions {
 			poolSize: mysqlConfig.poolSize,
 			migrations: mysqlMigrations,
 			timezone: 'Z', // set UTC as default
-			// The connection has no TLS, and MySQL 8 needs the server's RSA key to sign in with caching_sha2_password
-			extra: { allowPublicKeyRetrieval: true },
 		};
 	}
 }
