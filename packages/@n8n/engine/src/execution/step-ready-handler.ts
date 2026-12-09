@@ -610,9 +610,9 @@ function recordedOutputs(step: StepRecord, cause: ReplayCause): StepSlots {
 }
 
 /**
- * Checks a result that crossed the executor seam, where the step can still
- * record as failed. The slots must be a list, but their content is not
- * inspected: which ones fired is the settlement handler's concern.
+ * The executor is code outside the engine, so its result may not match the
+ * type. A malformed result throws here, and the caller records the step as
+ * failed.
  */
 function classifyResult(
 	stepId: string,
