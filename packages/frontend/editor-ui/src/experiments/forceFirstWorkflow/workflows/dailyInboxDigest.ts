@@ -67,14 +67,36 @@ export const DEFAULT_DIGEST_OPTIONS: DailyInboxDigestOptions = {
 	recipientEmail: '',
 };
 
-// The format only labels the digest for now. A real summary needs an AI node, which the flow
-// does not add yet.
-const DIGEST_TEXT: Record<DigestFormat, string> = {
-	priority: '={{ $json.From }}: {{ $json.Subject }}',
-	bullets: '={{ $json.From }}: {{ $json.Subject }}',
-	briefing: '={{ $json.From }}: {{ $json.Subject }}\n{{ $json.snippet }}',
-	decide: '={{ $json.From }}: {{ $json.Subject }}\n{{ $json.snippet }}',
+const NO_UNREAD_TEXT = 'No unread emails right now.';
+
+/** The fields of an email that the digest shows. They differ by provider. */
+const EMAIL_FIELDS: Record<DigestProvider, { sender: string; subject: string; preview: string }> = {
+	gmail: { sender: 'From', subject: 'Subject', preview: 'snippet' },
+	outlook: { sender: 'from?.emailAddress?.address', subject: 'subject', preview: 'bodyPreview' },
 };
+
+/**
+ * One message for all the unread emails, built in a single step. The format only changes how each
+ * email shows for now. A real summary needs an AI node, which the flow does not add yet.
+ */
+function buildDigestExpression(
+	format: DigestFormat,
+	provider: DigestProvider,
+	readNodeName: string,
+): string {
+	const fields = EMAIL_FIELDS[provider];
+	const bullet = format === 'bullets' ? '• ' : '';
+	const showsPreview = format === 'briefing' || format === 'decide';
+	const preview = showsPreview ? ` + '\\n' + item.json.${fields.preview}` : '';
+	const line = `'${bullet}' + item.json.${fields.sender} + ': ' + item.json.${fields.subject}${preview}`;
+
+	return (
+		`={{ $(${JSON.stringify(readNodeName)}).all()` +
+		`.filter((item) => item.json.${fields.subject})` +
+		`.map((item) => ${line})` +
+		`.join('\\n') || '${NO_UNREAD_TEXT}' }}`
+	);
+}
 
 const NODE_IDS = {
 	trigger: '5f1d5c0e-6d1a-4f0e-9a51-0c2b6f6a0001',
@@ -97,6 +119,8 @@ function buildReadNode(provider: DigestProvider, name: string): WorkflowNode {
 			typeVersion: 2,
 			position: [240, 0],
 			parameters: { resource: 'message', operation: 'getAll', returnAll: false, limit: 10 },
+			// An empty inbox still passes one empty item on. Without it, the run stops here.
+			alwaysOutputData: true,
 		};
 	}
 
@@ -113,6 +137,7 @@ function buildReadNode(provider: DigestProvider, name: string): WorkflowNode {
 			limit: 10,
 			filters: { readStatus: 'unread' },
 		},
+		alwaysOutputData: true,
 	};
 }
 
@@ -237,6 +262,8 @@ export function buildDailyInboxDigestWorkflow(
 				type: 'n8n-nodes-base.set',
 				typeVersion: 3.4,
 				position: [480, 0],
+				// The digest covers all the emails, so one item goes on to the delivery step.
+				executeOnce: true,
 				parameters: {
 					mode: 'manual',
 					assignments: {
@@ -245,7 +272,7 @@ export function buildDailyInboxDigestWorkflow(
 								id: NODE_IDS.buildField,
 								name: 'digest',
 								type: 'string',
-								value: DIGEST_TEXT[format],
+								value: buildDigestExpression(format, provider, names.read),
 							},
 						],
 					},
