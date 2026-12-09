@@ -42,7 +42,7 @@ interface PgPoolInternals {
 	_clients?: PgForceCloseClient[];
 }
 
-// pg types pool clients as `ClientBase`, which hides `connection`.
+// pg's `PoolClient` type omits `connection`.
 function hasProtocolConnection(client: object): client is { connection: EventEmitter } {
 	return 'connection' in client && client.connection instanceof EventEmitter;
 }
@@ -81,8 +81,8 @@ class PooledConnectionUnavailableError extends OperationalError {
  *   saturated pool rather than a lost connection, and destroying the pool would abort
  *   every pending acquisition (failing in-flight executions) with nothing to re-establish.
  *   Non-Postgres drivers only get ping-based `connected` state tracking.
- * - Attaches listeners to the pg pool (Postgres only): an error listener so terminated
- *   idle clients are caught instead of crashing the process, and progress listeners.
+ * - Listens to the pg pool (Postgres only): errors, so terminated idle clients do not
+ *   crash the process, and checkouts and finished queries for `isPoolStuck`.
  * - Suspends connection acquisition during recovery so in-flight queries wait
  *   for the new pool instead of hitting the torn-down one.
  *   Recovery destroys and recreates the shared pool.
@@ -593,8 +593,6 @@ export class DbConnectionMonitor {
 		return this.dataSource.driver as PostgresDriver;
 	}
 
-	// pg-pool emits 'error' for idle clients that fail (e.g. server-side pg_terminate_backend or RDS failover).
-	// Without a listener Node treats these as unhandled and crashes the process.
 	private attachPoolListeners() {
 		// Postgres-only: the other supported driver (sqlite-pooled) does not expose a pool-level error stream.
 		if (!this.isPostgres) {
@@ -614,6 +612,8 @@ export class DbConnectionMonitor {
 			this.lastPoolProgressAt = Date.now();
 		};
 
+		// pg-pool emits 'error' for idle clients that fail (e.g. server-side pg_terminate_backend or RDS failover).
+		// Without a listener Node treats these as unhandled and crashes the process.
 		pool.on('error', (cause: unknown) => {
 			if (!this.isPostgres || this.postgresDriver.master !== pool) {
 				this.logger.debug('Ignoring Postgres pool error from a pool replaced by recovery');
