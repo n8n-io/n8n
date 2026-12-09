@@ -107,6 +107,39 @@ describe('VariableRequirementsExtractor', () => {
 		]);
 	});
 
+	it('finds references in a Code Tool node and ignores its plain parameters', () => {
+		const workflow = makeWorkflow({
+			id: 'wf-code-tool',
+			nodes: [
+				makeNode(
+					{
+						name: 'tool_$vars.PROSE',
+						description: 'Reads $vars.PROSE_DESC',
+						jsCode: 'return $vars?.TOOL_KEY;',
+					},
+					{ type: '@n8n/n8n-nodes-langchain.toolCode' },
+				),
+			],
+		});
+
+		expect(extractor.extract(workflow)).toEqual([
+			{ workflowId: 'wf-code-tool', variableName: 'TOOL_KEY' },
+		]);
+	});
+
+	it('ignores a jsCode parameter on a non-code node', () => {
+		const workflow = makeWorkflow({
+			nodes: [
+				makeNode(
+					{ jsCode: 'Documentation example: $vars.LITERAL_ONLY' },
+					{ type: 'n8n-nodes-base.set' },
+				),
+			],
+		});
+
+		expect(extractor.extract(workflow)).toEqual([]);
+	});
+
 	it('ignores the other parameters of a code node', () => {
 		const workflow = makeWorkflow({
 			nodes: [

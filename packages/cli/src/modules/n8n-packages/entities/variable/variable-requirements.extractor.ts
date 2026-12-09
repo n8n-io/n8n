@@ -1,9 +1,7 @@
 import { Service } from '@n8n/di';
 import {
-	CODE_LANGCHAIN_NODE_TYPE,
 	CODE_TOOL_LANGCHAIN_NODE_TYPE,
 	ExpressionParser,
-	isExpression,
 	NODES_WITH_RENAMABLE_CONTENT,
 	STICKY_NODE_TYPE,
 } from 'n8n-workflow';
@@ -27,14 +25,13 @@ const VARS_REFERENCE_PATTERN =
 	/\$vars\s*(?:\??\.\s*([A-Za-z_][A-Za-z0-9_]*)|(?:\?\.\s*)?\[\s*(?:'([^']+)'|"([^"]+)"|`((?:[^`$]|\$(?!\{))+)`)\s*\])/g;
 
 /** Nodes that run a fixed (non-expression) parameter value as code, where `$vars` is in scope. */
-const CODE_NODE_TYPES = new Set([
+const CODE_NODE_TYPES: ReadonlySet<string | undefined> = new Set([
 	...NODES_WITH_RENAMABLE_CONTENT,
 	CODE_TOOL_LANGCHAIN_NODE_TYPE,
-	CODE_LANGCHAIN_NODE_TYPE,
 ]);
 
-/** The parameters of those nodes that hold the source. Their other parameters are plain values. */
-const CODE_PARAMETER_NAMES = new Set(['jsCode', 'pythonCode', 'functionCode', 'code']);
+/** The parameter of those nodes that holds JavaScript source. Their other parameters are plain values. */
+const CODE_PARAMETER_NAME = 'jsCode';
 
 /**
  * Describes the workflow fields needed to find variable references.
@@ -63,23 +60,20 @@ export class VariableRequirementsExtractor
 		for (const node of source.nodes ?? []) {
 			// A sticky note never runs, so its text is never evaluated.
 			if (node.type === STICKY_NODE_TYPE) continue;
-			this.scan(node.parameters, names, node.type);
+			this.scan(node.parameters, names, CODE_NODE_TYPES.has(node.type));
 		}
 		this.scan(source.settings, names);
 
 		return [...names];
 	}
 
-	private scan(value: unknown, names: Set<string>, nodeType?: string, key?: string): void {
+	private scan(value: unknown, names: Set<string>, isCodeNode?: boolean, key?: string): void {
 		if (typeof value === 'string') {
-			const isSource =
-				nodeType !== undefined &&
-				key !== undefined &&
-				CODE_NODE_TYPES.has(nodeType) &&
-				CODE_PARAMETER_NAMES.has(key);
+			const isSource = Boolean(isCodeNode && key === CODE_PARAMETER_NAME);
 			for (const code of evaluatedParts(value, isSource)) {
 				for (const match of code.matchAll(VARS_REFERENCE_PATTERN)) {
 					const name = match[1] ?? match[2] ?? match[3] ?? match[4];
+					// Stryker disable next-line ConditionalExpression: every regex alternative captures a non-empty name
 					if (name) names.add(name);
 				}
 			}
@@ -87,13 +81,13 @@ export class VariableRequirementsExtractor
 		}
 
 		if (Array.isArray(value)) {
-			for (const item of value) this.scan(item, names, nodeType, key);
+			for (const item of value) this.scan(item, names, isCodeNode, key);
 			return;
 		}
 
 		if (value !== null && typeof value === 'object') {
 			for (const [nestedKey, nested] of Object.entries(value)) {
-				this.scan(nested, names, nodeType, nestedKey);
+				this.scan(nested, names, isCodeNode, nestedKey);
 			}
 		}
 	}
@@ -107,10 +101,9 @@ export class VariableRequirementsExtractor
  * fixed, so a `$vars` mention in it is not a reference.
  */
 function evaluatedParts(value: string, isSource: boolean): string[] {
-	const template = isExpression(value) ? value.slice(1) : value;
-	// Code parameters set `noDataExpression`, so the runtime drops a leading `=` and runs the rest.
-	if (isSource) return [template];
-	return ExpressionParser.splitExpression(template)
+	// Code parameters set `noDataExpression`, so the runtime drops any leading `=` and runs the rest.
+	if (isSource) return [value];
+	return ExpressionParser.splitExpression(value)
 		.filter((chunk) => chunk.type === 'code')
 		.map((chunk) => chunk.text);
 }
