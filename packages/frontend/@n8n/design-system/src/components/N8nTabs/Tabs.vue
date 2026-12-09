@@ -430,7 +430,7 @@ function scroll(direction: 'left' | 'right') {
 	}
 
 	/** An N8nCount needs more room above the indicator than a plain label. */
-	&:not(.small, .large):has(:global(.n8n-count)) {
+	&:not(.small, .large):has(.tab :global(.n8n-count)) {
 		--n8n-tabs--height: var(--height--lg);
 	}
 }
