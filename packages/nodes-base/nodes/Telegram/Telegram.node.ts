@@ -45,6 +45,19 @@ const messageThreadId: INodeProperties = {
 	description: 'The unique identifier of the forum topic',
 };
 
+const parseMode: INodeProperties = {
+	displayName: 'Parse Mode',
+	name: 'parse_mode',
+	type: 'options',
+	options: [
+		{ name: 'Markdown (Legacy)', value: 'Markdown' },
+		{ name: 'MarkdownV2', value: 'MarkdownV2' },
+		{ name: 'HTML', value: 'HTML' },
+	],
+	default: 'HTML',
+	description: 'How to parse the text',
+};
+
 export class Telegram implements INodeType {
 	description: INodeTypeDescription = {
 		displayName: 'Telegram',
@@ -1107,27 +1120,7 @@ export class Telegram implements INodeType {
 										default: '',
 										description: 'Caption text to set, 0-1024 characters',
 									},
-									{
-										displayName: 'Parse Mode',
-										name: 'parse_mode',
-										type: 'options',
-										options: [
-											{
-												name: 'Markdown (Legacy)',
-												value: 'Markdown',
-											},
-											{
-												name: 'MarkdownV2',
-												value: 'MarkdownV2',
-											},
-											{
-												name: 'HTML',
-												value: 'HTML',
-											},
-										],
-										default: 'HTML',
-										description: 'How to parse the text',
-									},
+									parseMode,
 								],
 							},
 						],
@@ -1748,23 +1741,7 @@ export class Telegram implements INodeType {
 						description: 'Height of the video',
 					},
 					{
-						displayName: 'Parse Mode',
-						name: 'parse_mode',
-						type: 'options',
-						options: [
-							{
-								name: 'Markdown (Legacy)',
-								value: 'Markdown',
-							},
-							{
-								name: 'MarkdownV2',
-								value: 'MarkdownV2',
-							},
-							{
-								name: 'HTML',
-								value: 'HTML',
-							},
-						],
+						...parseMode,
 						displayOptions: {
 							show: {
 								'/operation': [
@@ -1778,8 +1755,6 @@ export class Telegram implements INodeType {
 								],
 							},
 						},
-						default: 'HTML',
-						description: 'How to parse the text',
 					},
 					{
 						displayName: 'Performer',
@@ -1930,30 +1905,7 @@ export class Telegram implements INodeType {
 					},
 				},
 				default: {},
-				options: [
-					messageThreadId,
-					{
-						displayName: 'Parse Mode',
-						name: 'parse_mode',
-						type: 'options',
-						options: [
-							{
-								name: 'Markdown (Legacy)',
-								value: 'Markdown',
-							},
-							{
-								name: 'MarkdownV2',
-								value: 'MarkdownV2',
-							},
-							{
-								name: 'HTML',
-								value: 'HTML',
-							},
-						],
-						default: 'HTML',
-						description: 'How to parse the text',
-					},
-				],
+				options: [messageThreadId, parseMode],
 			},
 
 			// ----------------------------------
@@ -2055,7 +2007,7 @@ export class Telegram implements INodeType {
 					noButtonStyle: true,
 					defaultApproveLabel: '✅ Approve',
 					defaultDisapproveLabel: '❌ Decline',
-					extraOptions: [messageThreadId],
+					extraOptions: [messageThreadId, { ...parseMode, default: 'Markdown' }],
 				},
 			).filter((p) => p.name !== 'subject'),
 		],

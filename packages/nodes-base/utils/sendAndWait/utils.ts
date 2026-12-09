@@ -516,10 +516,14 @@ function validateCustomFormFields(context: IExecuteFunctions) {
 	parseJsonFormFields(context, getJsonOutput);
 }
 
-export function getSendAndWaitConfig(context: IExecuteFunctions): SendAndWaitConfig {
-	const message = escapeHtml((context.getNodeParameter('message', 0, '') as string).trim())
-		.replace(/\\n/g, '\n')
-		.replace(/<br>/g, '\n');
+export function getSendAndWaitConfig(
+	context: IExecuteFunctions,
+	{ preserveMessageFormatting = false } = {},
+): SendAndWaitConfig {
+	const rawMessage = context.getNodeParameter('message', 0, '') as string;
+	const message = preserveMessageFormatting
+		? rawMessage
+		: escapeHtml(rawMessage.trim()).replace(/\\n/g, '\n').replace(/<br>/g, '\n');
 	const subject = escapeHtml(context.getNodeParameter('subject', 0, '') as string);
 	const approvalOptions = context.getNodeParameter('approvalOptions.values', 0, {}) as {
 		approvalType?: 'single' | 'double';

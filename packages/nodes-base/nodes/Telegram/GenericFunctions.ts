@@ -1,3 +1,4 @@
+import escape from 'lodash/escape';
 import type {
 	IDataObject,
 	IExecuteFunctions,
@@ -480,15 +481,23 @@ export function getSecretToken(this: IHookFunctions | IWebhookFunctions) {
 export function createSendAndWaitMessageBody(context: IExecuteFunctions, chatApproval = false) {
 	const chat_id = context.getNodeParameter('chatId', 0) as string;
 
-	const { message_thread_id } = context.getNodeParameter('options', 0, {});
-	const config = getSendAndWaitConfig(context);
+	const { message_thread_id, parse_mode = 'Markdown' } = context.getNodeParameter('options', 0, {});
+	const config = getSendAndWaitConfig(context, {
+		preserveMessageFormatting: parse_mode !== 'Markdown',
+	});
 	let text = config.message;
 
 	if (config.appendAttribution !== false) {
 		const instanceId = context.getInstanceId();
 		const attributionText = 'This message was sent automatically with ';
 		const link = createUtmCampaignLink('n8n-nodes-base.telegram', instanceId);
-		text = `${text}\n\n_${attributionText}_[n8n](${link})`;
+		if (parse_mode === 'HTML') {
+			text += `\n\n<em>${attributionText}</em><a href="${escape(link)}">n8n</a>`;
+		} else {
+			// Percent-encode characters that can end or escape a Markdown link destination.
+			const destination = link.replaceAll(')', '%29').replaceAll('\\', '%5C');
+			text += `\n\n_${attributionText}_[n8n](${destination})`;
+		}
 	}
 
 	const body = {
@@ -497,7 +506,7 @@ export function createSendAndWaitMessageBody(context: IExecuteFunctions, chatApp
 		text,
 
 		disable_web_page_preview: true,
-		parse_mode: 'Markdown',
+		parse_mode,
 		reply_markup: {
 			inline_keyboard: [
 				config.options.map((option) => {
